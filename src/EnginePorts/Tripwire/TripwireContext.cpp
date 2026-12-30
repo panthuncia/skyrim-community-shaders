@@ -251,10 +251,6 @@ namespace RenderGraph::Engine::Tripwire
 		TW_SITE(CopySubresourceRegion);
 		TW_FOREIGN_ORDERED(a_destination, a_source,
 			context->CopySubresourceRegion(a_destination, a_destinationSubresource, a_x, a_y, a_z, twWork.source, a_sourceSubresource, a_box));
-		if (DropsUnbacked("CopySubresourceRegion", false, { a_destination, a_source }))
-			return;
-		if (twNative)
-			return twNative->copySubresourceRegion(a_destination, a_destinationSubresource, a_x, a_y, a_z, a_source, a_sourceSubresource, a_box);
 		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
 

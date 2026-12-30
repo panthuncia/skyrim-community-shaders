@@ -296,8 +296,6 @@ namespace RenderGraph::Engine::Tripwire
 		void (*updateSubresource)(ID3D11Resource* a_resource, UINT a_subresource, const D3D11_BOX* a_box, const void* a_data, UINT a_rowPitch,
 			UINT a_depthPitch) = nullptr;
 		void (*copyResource)(ID3D11Resource* a_destination, ID3D11Resource* a_source) = nullptr;
-		void (*copySubresourceRegion)(ID3D11Resource* a_destination, UINT a_destinationSubresource, UINT a_x, UINT a_y, UINT a_z, ID3D11Resource* a_source,
-			UINT a_sourceSubresource, const D3D11_BOX* a_box) = nullptr;
 		void (*clearRenderTargetView)(ID3D11RenderTargetView* a_view, const FLOAT a_color[4]) = nullptr;
 		void (*clearDepthStencilView)(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil) = nullptr;
 		/** @brief End marks the context's work so far, and GetData answers once it is done. */

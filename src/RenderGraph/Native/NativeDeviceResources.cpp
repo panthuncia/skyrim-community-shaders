@@ -432,12 +432,6 @@ namespace RenderGraph::Engine::Native
 			return a_format;
 		}
 
-		/** @brief 4 for D24S8, 8 for D32S8X24, 0 without stencil. */
-		uint32_t StencilTexelBytes(const Shape& a_shape)
-		{
-			return (a_shape.aspects & VK_IMAGE_ASPECT_STENCIL_BIT) ? a_shape.blockBytes : 0u;
-		}
-
 		void NoteRequest(NativeResource& a_record, const TextureRequest& a_request)
 		{
 			a_record.bindFlags = a_request.bindFlags;
@@ -717,18 +711,6 @@ namespace RenderGraph::Engine::Native
 					offset = (offset + uint64_t(entry.depthPitch) * shape.Depth(mip) + 511) & ~uint64_t(511);
 				}
 			}
-			// Depth-stencil staging keeps room for the GPU's two planes after the CPU's texels. Image copies go through them.
-			if (StencilTexelBytes(shape)) {
-				for (auto& entry : record->layout) {
-					const uint32_t mip = static_cast<uint32_t>(&entry - record->layout.data()) % mips;
-					entry.depthRowPitch = (shape.Width(mip) * 4u + 255u) & ~255u;
-					entry.depthOffset = offset;
-					offset = (offset + uint64_t(entry.depthRowPitch) * shape.Height(mip) + 511) & ~uint64_t(511);
-					entry.stencilRowPitch = (shape.Width(mip) + 255u) & ~255u;
-					entry.stencilOffset = offset;
-					offset = (offset + uint64_t(entry.stencilRowPitch) * shape.Height(mip) + 511) & ~uint64_t(511);
-				}
-			}
 			record->readback = (a_request.cpuAccess & D3D11_CPU_ACCESS_READ) != 0;
 			if (!MakeBufferResource(*record, (std::max)(offset, uint64_t(1)), record->readback ? rhi::HeapType::Readback : rhi::HeapType::Upload, false))
 				return E_OUTOFMEMORY;
@@ -864,15 +846,6 @@ namespace RenderGraph::Engine::Native
 			a_record.address = static_cast<VkDeviceAddress>(info.deviceAddress);
 			a_record.usage = static_cast<VkBufferUsageFlags>(info.usage);
 			return true;
-		}
-
-		std::shared_ptr<NativeResource> NativeState::MakeBounce(uint64_t a_size)
-		{
-			auto record = std::make_shared<NativeResource>();
-			record->name = "Native::Bounce";
-			if (!MakeBufferResource(*record, (std::max)(a_size, uint64_t(1)), rhi::HeapType::DeviceLocal, false))
-				return nullptr;
-			return record;
 		}
 
 		std::shared_ptr<NativeResource> NativeState::MakeUpload(uint64_t a_size)

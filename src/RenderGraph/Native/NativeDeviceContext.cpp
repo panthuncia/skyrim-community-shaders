@@ -11,55 +11,6 @@ namespace RenderGraph::Engine::Native
 {
 	namespace
 	{
-		/** @brief Converts one subresource between D3D11's interleaved depth-stencil texels and the GPU's planes: 4 bytes of depth (float or
-		*  24-bit UNORM) and 1 of stencil. */
-		void RepackDepthStencil(bool a_unpack, uint32_t a_texel, bool a_float, std::byte* a_main, uint32_t a_mainPitch, std::byte* a_depth, uint32_t a_depthPitch,
-			std::byte* a_stencil, uint32_t a_stencilPitch, uint32_t a_width, uint32_t a_rows)
-		{
-			constexpr float kUnorm24 = 16777215.0f;
-			for (uint32_t row = 0; row < a_rows; ++row) {
-				std::byte* main = a_main + uint64_t(row) * a_mainPitch;
-				std::byte* depth = a_depth + uint64_t(row) * a_depthPitch;
-				std::byte* stencil = a_stencil + uint64_t(row) * a_stencilPitch;
-				for (uint32_t x = 0; x < a_width; ++x) {
-					std::byte* texel = main + uint64_t(x) * a_texel;
-					uint32_t plane = 0;
-					if (a_unpack) {
-						std::memcpy(&plane, depth + uint64_t(x) * 4, 4);
-						if (a_texel == 4) {
-							uint32_t unorm = plane & 0xFFFFFFu;
-							if (a_float) {
-								float value = 0.0f;
-								std::memcpy(&value, &plane, 4);
-								unorm = static_cast<uint32_t>(std::clamp(value, 0.0f, 1.0f) * kUnorm24 + 0.5f);
-							}
-							const uint32_t packed = unorm | (uint32_t(std::to_integer<uint8_t>(stencil[x])) << 24);
-							std::memcpy(texel, &packed, 4);
-						} else {
-							std::memcpy(texel, &plane, 4);
-							texel[4] = stencil[x];
-							std::memset(texel + 5, 0, 3);
-						}
-					} else {
-						if (a_texel == 4) {
-							uint32_t packed = 0;
-							std::memcpy(&packed, texel, 4);
-							plane = packed & 0xFFFFFFu;
-							if (a_float) {
-								const float value = static_cast<float>(plane) / kUnorm24;
-								std::memcpy(&plane, &value, 4);
-							}
-							stencil[x] = static_cast<std::byte>(packed >> 24);
-						} else {
-							std::memcpy(&plane, texel, 4);
-							stencil[x] = texel[4];
-						}
-						std::memcpy(depth + uint64_t(x) * 4, &plane, 4);
-					}
-				}
-			}
-		}
-
 		/** @brief rhi::FormatUsage bits, none for a format BasicRHI does not know. */
 		std::uint32_t UsageOf(DXGI_FORMAT a_format)
 		{
@@ -341,351 +292,49 @@ namespace RenderGraph::Engine::Native
 			return a_shape.blocks ? (a_texels + 3u) & ~3u : a_texels;
 		}
 
-		/** @brief Block-compressed extents count in whole blocks. */
-		bool RegionInside(const Shape& a_shape, uint32_t a_mip, uint32_t a_x, uint32_t a_y, uint32_t a_z, uint32_t a_width, uint32_t a_height, uint32_t a_depth)
+		/** @brief The texels an update writes in a subresource: a_box, or all of it. */
+		VkExtent3D UpdateExtent(const Shape& a_shape, uint32_t a_sub, const D3D11_BOX* a_box)
 		{
-			const uint32_t block = a_shape.BlockSize();
-			const auto fits = [](uint64_t a_start, uint64_t a_size, uint64_t a_limit) { return a_start + a_size <= a_limit; };
-			return fits(a_x, a_width, uint64_t(a_shape.Rows(a_shape.Width(a_mip))) * block) && fits(a_y, a_height, uint64_t(a_shape.Rows(a_shape.Height(a_mip))) * block) &&
-			       fits(a_z, a_depth, a_shape.Depth(a_mip));
+			return a_box ? VkExtent3D{ a_box->right - a_box->left, a_box->bottom - a_box->top, a_box->back - a_box->front } : MipExtent(a_shape, a_sub % a_shape.mips);
 		}
 
-		/** @brief The texels a copy takes from a subresource: a_box, or all of it. */
-		VkExtent3D CopyExtent(const Shape& a_source, uint32_t a_sub, const D3D11_BOX* a_box)
+		/** @brief Records the copy of a whole texture into another or into staging memory. The destination's first a_skippedMips mips are ones the
+		*  source lacks. */
+		void RecordCopyRhi(rhi::CommandList& a_list, const NativeResource& a_destination, rhi::ResourceHandle a_destinationHandle, uint32_t a_skippedMips,
+			const NativeResource& a_source, rhi::ResourceHandle a_sourceHandle)
 		{
-			return a_box ? VkExtent3D{ a_box->right - a_box->left, a_box->bottom - a_box->top, a_box->back - a_box->front } : MipExtent(a_source, a_sub % a_source.mips);
-		}
-
-		/** @brief Where a copy starts in its source: a_box's corner, or the subresource's. */
-		std::array<uint32_t, 3> OriginOf(const D3D11_BOX* a_box)
-		{
-			return a_box ? std::array<uint32_t, 3>{ a_box->left, a_box->top, a_box->front } : std::array<uint32_t, 3>{};
-		}
-
-		/** @brief The destination's and the source's region. A null a_box copies the whole source subresource. */
-		std::pair<rhi::TextureCopyRegion, rhi::TextureCopyRegion> ImageCopyRegions(const NativeResource& a_destination, rhi::ResourceHandle a_destinationHandle,
-			uint32_t a_destinationSub, uint32_t a_x, uint32_t a_y, uint32_t a_z, const NativeResource& a_source, rhi::ResourceHandle a_sourceHandle,
-			uint32_t a_sourceSub, const D3D11_BOX* a_box)
-		{
-			const Shape& sourceShape = a_source.shape;
-			const auto extent = CopyExtent(sourceShape, a_sourceSub, a_box);
-			rhi::TextureCopyRegion from{};
-			from.texture = a_sourceHandle;
-			from.mip = a_sourceSub % sourceShape.mips;
-			from.arraySlice = a_sourceSub / sourceShape.mips;
-			from.x = a_box ? a_box->left : 0;
-			from.y = a_box ? a_box->top : 0;
-			from.z = a_box ? a_box->front : 0;
-			from.width = extent.width;
-			from.height = extent.height;
-			from.depth = extent.depth;
-			rhi::TextureCopyRegion to = from;
-			to.texture = a_destinationHandle;
-			to.mip = a_destinationSub % a_destination.shape.mips;
-			to.arraySlice = a_destinationSub / a_destination.shape.mips;
-			to.x = a_x;
-			to.y = a_y;
-			to.z = a_z;
-			return { to, from };
-		}
-
-		/** @brief Whether the depth plane holds floats in a buffer copy: D32S8X24, and D24 where BasicRHI stores it as D32S8. */
-		bool DepthPlaneFloat(const NativeResource& a_image)
-		{
-			if (a_image.shape.blockBytes == 8)
-				return true;
-			return !OnD3D12() && a_image.image.format == VK_FORMAT_D32_SFLOAT_S8_UINT;
-		}
-
-		void BounceBarrier(rhi::CommandList& a_list, const NativeResource& a_bounce, rhi::ResourceAccessType a_before, rhi::ResourceAccessType a_after)
-		{
-			rhi::BufferBarrier barrier{};
-			barrier.buffer = a_bounce.resource->GetHandle();
-			barrier.beforeSync = a_before == rhi::ResourceAccessType::Common ? rhi::ResourceSyncState::All : rhi::ResourceSyncState::Copy;
-			barrier.afterSync = rhi::ResourceSyncState::Copy;
-			barrier.beforeAccess = a_before;
-			barrier.afterAccess = a_after;
-			a_list.Barriers({ {}, { &barrier, 1 }, {} });
-		}
-
-		struct StagingRows
-		{
-			uint32_t rows = 0, rowBytes = 0, depth = 1;
-			uint64_t start = 0;
-			uint32_t rowPitch = 0, depthPitch = 0;
-			uint64_t At(uint32_t a_z, uint32_t a_row) const { return start + uint64_t(a_z) * depthPitch + uint64_t(a_row) * rowPitch; }
-		};
-
-		StagingRows RowsOf(const NativeResource& a_staging, uint32_t a_sub, const std::array<uint32_t, 3>& a_at, uint32_t a_width, uint32_t a_height, uint32_t a_depth)
-		{
-			const auto& shape = a_staging.shape;
-			const auto& entry = a_staging.layout[a_sub];
-			const uint32_t block = shape.BlockSize();
-			StagingRows rows;
-			rows.rows = shape.Rows(a_height);
-			rows.rowBytes = shape.RowBytes(a_width);
-			rows.depth = a_depth;
-			rows.rowPitch = entry.rowPitch;
-			rows.depthPitch = entry.depthPitch;
-			rows.start = entry.offset + uint64_t(a_at[2]) * entry.depthPitch + uint64_t(a_at[1] / block) * entry.rowPitch + uint64_t(a_at[0] / block) * shape.blockBytes;
-			return rows;
-		}
-
-		/** @brief Whether a footprint of a_height rows steps from slice to slice as a_staging does. A footprint has no slice pitch: its
-		*  slices follow each other at its own height. */
-		bool SlicesLineUp(const NativeResource& a_staging, uint32_t a_sub, uint32_t a_height, uint32_t a_depth)
-		{
-			const auto& shape = a_staging.shape;
-			return a_depth <= 1 || shape.Rows(a_height) == shape.Rows(shape.Height(a_sub % shape.mips));
-		}
-
-		/** @brief Every backend's footprints require rows aligned to 256 bytes. */
-		uint32_t BouncePitch(const StagingRows& a_rows)
-		{
-			return (a_rows.rowBytes + 255u) & ~255u;
-		}
-
-		/** @brief Records one subresource region copy between buffers, images and staging textures. Footprints need aligned offsets, so a
-		*  staging region inside a subresource goes through a_bounce. False when the pair cannot be copied. */
-		bool RecordCopyRhi(rhi::CommandList& a_list, const NativeResource& a_destination, rhi::ResourceHandle a_destinationHandle, uint32_t a_destinationSub,
-			uint32_t a_x, uint32_t a_y, uint32_t a_z, const NativeResource& a_source, rhi::ResourceHandle a_sourceHandle, uint32_t a_sourceSub, const D3D11_BOX* a_box,
-			const NativeResource* a_bounce)
-		{
-			using Kind = NativeResource::Kind;
-			const bool sourceBuffer = a_source.kind == Kind::Buffer;
-			const bool destinationBuffer = a_destination.kind == Kind::Buffer;
-			if (sourceBuffer || destinationBuffer) {
-				if (!sourceBuffer || !destinationBuffer)
-					return false;
-				const uint64_t from = a_box ? a_box->left : 0;
-				const uint64_t size = a_box ? a_box->right - a_box->left : (std::min)(a_source.size, a_destination.size);
-				if (from + size > a_source.size || a_x + size > a_destination.size)
-					return false;
-				a_list.CopyBufferRegion(a_destinationHandle, a_x, a_sourceHandle, from, size);
-				return true;
-			}
-			const Shape& sourceShape = a_source.shape;
-			const Shape& destinationShape = a_destination.shape;
-			if (a_sourceSub >= sourceShape.Subresources() || a_destinationSub >= destinationShape.Subresources())
-				return false;
-			const auto [width, height, depth] = CopyExtent(sourceShape, a_sourceSub, a_box);
-			if (a_source.kind == Kind::Image && a_destination.kind == Kind::Image) {
-				auto [to, from] = ImageCopyRegions(a_destination, a_destinationHandle, a_destinationSub, a_x, a_y, a_z, a_source, a_sourceHandle, a_sourceSub, a_box);
-				// D3D11's runtime drops a copy past either subresource, and such a write loses the device. Formats of different block sizes
-				// copy in blocks, which this check does not cover.
-				if (sourceShape.blocks == destinationShape.blocks &&
-					(!RegionInside(sourceShape, from.mip, from.x, from.y, from.z, from.width, from.height, from.depth) ||
-						!RegionInside(destinationShape, to.mip, to.x, to.y, to.z, to.width, to.height, to.depth))) {
-					static std::atomic<uint32_t> logged{ 0 };
-					if (logged.fetch_add(1, std::memory_order_relaxed) < 32)
-						logger::error(
-							"[ORG native] a copy from \"{}\" ({}x{}x{}, mip {}) to \"{}\" ({}x{}x{}, mip {}) of {}x{}x{} at ({}, {}, {}) is outside a "
-							"subresource; dropped as D3D11 drops it",
-							a_source.name, sourceShape.Width(from.mip), sourceShape.Height(from.mip), sourceShape.Depth(from.mip), from.mip, a_destination.name,
-							destinationShape.Width(to.mip), destinationShape.Height(to.mip), destinationShape.Depth(to.mip), to.mip, from.width, from.height,
-							from.depth, to.x, to.y, to.z);
-					return false;
-				}
-				// No extent names the whole subresource: D3D12 takes no box of a block-compressed mip smaller than a block.
-				if (!a_box)
-					from.width = from.height = from.depth = 0;
-				a_list.CopyTextureRegion(to, from);
-				return true;
-			}
-			const std::array<uint32_t, 3> origin = OriginOf(a_box), target{ a_x, a_y, a_z };
-			const bool toStaging = a_source.kind == Kind::Image;
-			if (toStaging || a_destination.kind == Kind::Image) {
-				const auto& image = toStaging ? a_source : a_destination;
-				const auto& staging = toStaging ? a_destination : a_source;
-				const uint32_t imageSub = toStaging ? a_sourceSub : a_destinationSub;
-				const uint32_t stagingSub = toStaging ? a_destinationSub : a_sourceSub;
-				const auto stagingHandle = toStaging ? a_destinationHandle : a_sourceHandle;
-				const auto& entry = staging.layout[stagingSub];
-				rhi::BufferTextureCopyFootprint copy{};
-				copy.texture = toStaging ? a_sourceHandle : a_destinationHandle;
-				copy.buffer = stagingHandle;
-				copy.mip = imageSub % image.shape.mips;
-				copy.arraySlice = imageSub / image.shape.mips;
-				const auto record = [&] {
-					if (toStaging)
+			const Shape& source = a_source.shape;
+			const Shape& destination = a_destination.shape;
+			const uint32_t layers = (std::min)(source.layers, destination.layers);
+			for (uint32_t layer = 0; layer < layers; ++layer) {
+				for (uint32_t mip = 0; mip < source.mips && mip + a_skippedMips < destination.mips; ++mip) {
+					const auto [width, height, depth] = MipExtent(source, mip);
+					if (a_destination.kind == NativeResource::Kind::Staging) {
+						const auto& entry = a_destination.layout[mip + a_skippedMips + layer * destination.mips];
+						rhi::BufferTextureCopyFootprint copy{};
+						copy.texture = a_sourceHandle;
+						copy.buffer = a_destinationHandle;
+						copy.mip = mip;
+						copy.arraySlice = layer;
+						copy.footprint = { entry.offset, entry.rowPitch, FootprintExtent(source, width), FootprintExtent(source, height), depth };
 						a_list.CopyTextureToBuffer(copy);
-					else
-						a_list.CopyBufferToTexture(copy);
-				};
-				if (image.shape.aspects != VK_IMAGE_ASPECT_COLOR_BIT) {
-					// D3D11 copies a depth subresource whole.
-					if (a_box || a_x || a_y || a_z)
-						return false;
-					copy.footprint = { entry.offset, entry.rowPitch, image.shape.Width(copy.mip), image.shape.Height(copy.mip), 1 };
-					if (StencilTexelBytes(image.shape)) {
-						if (!StencilTexelBytes(staging.shape))
-							return false;
-						copy.footprint.offset = entry.depthOffset;
-						copy.footprint.rowPitch = entry.depthRowPitch;
-						record();
-						copy.footprint.offset = entry.stencilOffset;
-						copy.footprint.rowPitch = entry.stencilRowPitch;
-						copy.plane = 1;
+						continue;
 					}
-					record();
-					return true;
-				}
-				const auto& inImage = toStaging ? origin : target;
-				copy.x = inImage[0];
-				copy.y = inImage[1];
-				copy.z = inImage[2];
-				copy.footprint = { entry.offset, entry.rowPitch, FootprintExtent(sourceShape, width), FootprintExtent(sourceShape, height), depth };
-				const auto& inStaging = toStaging ? target : origin;
-				if (inStaging == std::array<uint32_t, 3>{} && SlicesLineUp(staging, stagingSub, height, depth)) {
-					record();
-					return true;
-				}
-				if (!a_bounce)
-					return false;
-				const auto rows = RowsOf(staging, stagingSub, inStaging, width, height, depth);
-				const uint32_t pitch = BouncePitch(rows);
-				const auto bounce = a_bounce->resource->GetHandle();
-				copy.buffer = bounce;
-				copy.footprint.offset = 0;
-				copy.footprint.rowPitch = pitch;
-				const auto copyRows = [&] {
-					for (uint32_t z = 0; z < rows.depth; ++z)
-						for (uint32_t row = 0; row < rows.rows; ++row) {
-							const uint64_t packed = (uint64_t(z) * rows.rows + row) * pitch;
-							if (toStaging)
-								a_list.CopyBufferRegion(stagingHandle, rows.At(z, row), bounce, packed, rows.rowBytes);
-							else
-								a_list.CopyBufferRegion(bounce, packed, stagingHandle, rows.At(z, row), rows.rowBytes);
-						}
-				};
-				BounceBarrier(a_list, *a_bounce, rhi::ResourceAccessType::Common, rhi::ResourceAccessType::CopyDest);
-				if (toStaging)
-					record();
-				else
-					copyRows();
-				BounceBarrier(a_list, *a_bounce, rhi::ResourceAccessType::CopyDest, rhi::ResourceAccessType::CopySource);
-				if (toStaging)
-					copyRows();
-				else
-					record();
-				return true;
-			}
-			if (sourceShape.blockBytes != destinationShape.blockBytes || sourceShape.BlockSize() != destinationShape.BlockSize())
-				return false;
-			const auto& sourceEntry = a_source.layout[a_sourceSub];
-			const auto& destinationEntry = a_destination.layout[a_destinationSub];
-			if (!a_box && !a_x && !a_y && !a_z && sourceEntry.rowPitch == destinationEntry.rowPitch && sourceEntry.depthPitch == destinationEntry.depthPitch) {
-				a_list.CopyBufferRegion(a_destinationHandle, destinationEntry.offset, a_sourceHandle, sourceEntry.offset,
-					uint64_t(sourceEntry.depthPitch) * sourceShape.Depth(a_sourceSub % sourceShape.mips));
-				return true;
-			}
-			const auto from = RowsOf(a_source, a_sourceSub, origin, width, height, depth);
-			const auto to = RowsOf(a_destination, a_destinationSub, target, width, height, depth);
-			for (uint32_t z = 0; z < from.depth; ++z)
-				for (uint32_t row = 0; row < from.rows; ++row)
-					a_list.CopyBufferRegion(a_destinationHandle, to.At(z, row), a_sourceHandle, from.At(z, row), from.rowBytes);
-			return true;
-		}
-
-		/** @brief Converts depth-stencil staging between CPU texels and planes. The caller must have waited for the GPU. */
-		void RepackStaging(NativeResource& a_staging, bool a_unpack, bool a_float, uint32_t a_sub = UINT32_MAX)
-		{
-			const uint32_t texel = StencilTexelBytes(a_staging.shape);
-			if (!texel)
-				return;
-			void* data = nullptr;
-			a_staging.resource->Map(&data);
-			if (!data)
-				return;
-			auto* base = static_cast<std::byte*>(data);
-			for (uint32_t sub = 0; sub < a_staging.layout.size(); ++sub) {
-				if (a_sub != UINT32_MAX && sub != a_sub)
-					continue;
-				const auto& entry = a_staging.layout[sub];
-				const uint32_t mip = sub % a_staging.shape.mips;
-				RepackDepthStencil(a_unpack, texel, a_float, base + entry.offset, entry.rowPitch, base + entry.depthOffset, entry.depthRowPitch, base + entry.stencilOffset,
-					entry.stencilRowPitch, a_staging.shape.Width(mip), a_staging.shape.Height(mip));
-			}
-			a_staging.resource->Unmap(0, a_unpack ? 0 : a_staging.size);
-		}
-
-		/** @brief Rebuilds the CPU texels if a copy wrote the planes since. */
-		void UnpackStagingIfNewer(NativeResource& a_staging)
-		{
-			if (a_staging.planesNewer.exchange(false, std::memory_order_acq_rel))
-				RepackStaging(a_staging, true, a_staging.planeFloat);
-		}
-
-		/** @brief A copy through RunOp, of one subresource or with a_all every shared one. a_recorded is false when native cannot make that
-		*  copy. Returns 0 when nothing was submitted. */
-		uint64_t CopyRhi(const std::string& a_label, const std::shared_ptr<NativeResource>& a_destination, const std::shared_ptr<NativeResource>& a_source, bool a_all,
-			uint32_t a_destinationSub, uint32_t a_x, uint32_t a_y, uint32_t a_z, uint32_t a_sourceSub, const D3D11_BOX* a_box, bool& a_recorded, bool* a_routed)
-		{
-			using Kind = NativeResource::Kind;
-			a_recorded = false;
-			const bool buffers = a_destination->kind == Kind::Buffer || a_source->kind == Kind::Buffer;
-			const uint32_t count = buffers || !a_all ? 1u : (std::min)(a_destination->shape.Subresources(), a_source->shape.Subresources());
-			const auto rangeOf = [&](NativeResource& a_record, uint32_t a_sub) {
-				if (a_record.kind != Kind::Image)
-					return rhi::TextureSubresourceRange{};
-				return a_all ? AllOf(a_record) : SubresourceOf(a_record, a_sub);
-			};
-			if (!buffers && !a_all && (a_sourceSub >= a_source->shape.Subresources() || a_destinationSub >= a_destination->shape.Subresources()))
-				return 0;
-			std::vector<std::shared_ptr<const void>> keep{ a_destination, a_source };
-			std::shared_ptr<NativeResource> bounce;
-			if (!buffers && !a_all) {
-				const auto [width, height, depth] = CopyExtent(a_source->shape, a_sourceSub, a_box);
-				const bool intoStaging = a_source->kind == Kind::Image && a_destination->kind == Kind::Staging &&
-				                         (a_x || a_y || a_z || !SlicesLineUp(*a_destination, a_destinationSub, height, depth));
-				const bool fromStaging = a_source->kind == Kind::Staging && a_destination->kind == Kind::Image &&
-				                         ((a_box && (a_box->left || a_box->top || a_box->front)) || !SlicesLineUp(*a_source, a_sourceSub, height, depth));
-				if (intoStaging || fromStaging) {
-					const auto& staging = intoStaging ? *a_destination : *a_source;
-					const uint32_t sub = intoStaging ? a_destinationSub : a_sourceSub;
-					const auto rows = RowsOf(staging, sub, {}, width, height, depth);
-					bounce = g_device->MakeBounce(uint64_t(BouncePitch(rows)) * rows.rows * rows.depth);
-					if (!bounce)
-						return 0;
-					keep.push_back(bounce);
+					// The source has no extent, which names the whole subresource: D3D12 takes no box of a block-compressed mip smaller than a block.
+					rhi::TextureCopyRegion from{};
+					from.texture = a_sourceHandle;
+					from.mip = mip;
+					from.arraySlice = layer;
+					rhi::TextureCopyRegion to{};
+					to.texture = a_destinationHandle;
+					to.mip = mip + a_skippedMips;
+					to.arraySlice = layer;
+					to.width = width;
+					to.height = height;
+					to.depth = depth;
+					a_list.CopyTextureRegion(to, from);
 				}
 			}
-			// The planes must be made from the CPU texels before a copy reads them.
-			const bool stencilSource = a_source->kind == Kind::Staging && StencilTexelBytes(a_source->shape);
-			const bool stencilDestination = a_destination->kind == Kind::Staging && StencilTexelBytes(a_destination->shape);
-			if (stencilSource) {
-				if (!g_device->immediate.Wait(a_source->lastUse.load(std::memory_order_acquire)))
-					return 0;
-				UnpackStagingIfNewer(*a_source);
-				if (a_destination->kind == Kind::Image)
-					RepackStaging(*a_source, false, DepthPlaneFloat(*a_destination), a_all ? UINT32_MAX : a_sourceSub);
-			}
-			if (stencilDestination && a_source->kind == Kind::Staging) {
-				// The CPU texels first, so a partial region keeps the rest.
-				if (!g_device->immediate.Wait(a_destination->lastUse.load(std::memory_order_acquire)))
-					return 0;
-				UnpackStagingIfNewer(*a_destination);
-			}
-			const std::array uses{ CopySource(*a_source, rangeOf(*a_source, a_sourceSub)), CopyDest(*a_destination, rangeOf(*a_destination, a_destinationSub)) };
-			a_recorded = true;
-			const uint64_t value = RunOp(
-				a_label, uses,
-				[&](rhi::CommandList& a_list, const Immediate::Descriptors&, std::span<const rhi::Resource> a_handles) {
-					const auto from = a_handles[0].GetHandle();
-					const auto to = a_handles[1].GetHandle();
-					if (!a_all || buffers) {
-						a_recorded = RecordCopyRhi(a_list, *a_destination, to, a_destinationSub, a_x, a_y, a_z, *a_source, from, a_sourceSub, a_box, bounce.get());
-						return;
-					}
-					for (uint32_t sub = 0; sub < count; ++sub)
-						a_recorded = RecordCopyRhi(a_list, *a_destination, to, sub, 0, 0, 0, *a_source, from, sub, nullptr, nullptr) && a_recorded;
-				},
-				std::move(keep), a_routed);
-			if (value && a_recorded && stencilDestination && a_source->kind == Kind::Image) {
-				a_destination->planeFloat = DepthPlaneFloat(*a_source);
-				a_destination->planesNewer.store(true, std::memory_order_release);
-			}
-			return value;
 		}
 
 		/** @brief The use a clear outside a pass writes. The clear layouts, not the attachment ones: Vulkan clears the image as a transfer. */
@@ -849,8 +498,7 @@ namespace RenderGraph::Engine::Native
 		struct ShellWindow
 		{
 			std::shared_ptr<NativeResource> record;  // null when it has none, or none that is an image
-			uint32_t shellMips = 1;
-			uint32_t missing = 0;  // the shell's first levels, which the window does not hold
+			uint32_t missing = 0;                    // the shell's first levels, which the window does not hold
 		};
 
 		ShellWindow ReadWindow(NativeResource& a_shell, ID3D11Resource* a_texture)
@@ -863,7 +511,7 @@ namespace RenderGraph::Engine::Native
 			D3D11_TEXTURE2D_DESC desc{};
 			texture->GetDesc(&desc);
 			const uint32_t shellMips = (std::max)(desc.MipLevels, 1u), held = record->shape.mips;
-			return { std::move(record), shellMips, shellMips > held ? shellMips - held : 0 };
+			return { std::move(record), shellMips > held ? shellMips - held : 0 };
 		}
 
 		template <class ViewDesc>
@@ -1121,8 +769,6 @@ namespace RenderGraph::Engine::Native
 				if (const HRESULT graph = WaitGraphReaders(*record, (a_flags & D3D11_MAP_FLAG_DO_NOT_WAIT) != 0); FAILED(graph))
 					return graph;
 			}
-			if (record->kind == NativeResource::Kind::Staging && a_type != D3D11_MAP_WRITE_NO_OVERWRITE)
-				UnpackStagingIfNewer(*record);
 			void* data = nullptr;
 			if (MappedForLife(*record))
 				data = MapForLife(*record);
@@ -1173,10 +819,8 @@ namespace RenderGraph::Engine::Native
 				RefuseShell("UpdateSubresource into", *record);
 				return;
 			}
-			// Image updates are noted by NoteRun.
-			if (record->kind != NativeResource::Kind::Image)
-				MarkWritten(*record);
 			if (record->kind == NativeResource::Kind::Buffer) {
+				MarkWritten(*record);
 				const uint64_t from = a_box ? a_box->left : 0;
 				const uint64_t size = a_box ? a_box->right - a_box->left : record->size;
 				if (!size || from + size > record->size)
@@ -1208,73 +852,28 @@ namespace RenderGraph::Engine::Native
 			}
 
 			const Shape& shape = record->shape;
+			if (record->kind != NativeResource::Kind::Image || (shape.aspects & VK_IMAGE_ASPECT_STENCIL_BIT)) {
+				if (FirstTime("UpdateSubresource: no such write"))
+					logger::warn("[ORG native] UpdateSubresource into \"{}\", a staging or depth-stencil texture: native makes no such write (logged once)", record->name);
+				return;
+			}
 			if (a_subresource >= shape.Subresources())
 				return;
 			const uint32_t mip = a_subresource % shape.mips;
-			const auto at = OriginOf(a_box);
-			const VkExtent3D extent = CopyExtent(shape, a_subresource, a_box);
+			const VkExtent3D extent = UpdateExtent(shape, a_subresource, a_box);
 			if (!extent.width || !extent.height || !extent.depth)
 				return;
 			const uint32_t rows = shape.Rows(extent.height);
 			const uint32_t rowBytes = shape.RowBytes(extent.width);
 			const uint32_t rowPitch = (rowBytes + 255u) & ~255u;
-			const auto writeRows = [&](std::byte* a_to, uint64_t a_toRow, uint64_t a_toSlice) {
-				for (uint32_t z = 0; z < extent.depth; ++z)
-					for (uint32_t row = 0; row < rows; ++row)
-						std::memcpy(a_to + z * a_toSlice + row * a_toRow, static_cast<const std::byte*>(a_data) + size_t(z) * a_depthPitch + size_t(row) * a_rowPitch, rowBytes);
-			};
-			if (record->kind == NativeResource::Kind::Staging) {
-				if (!g_device->immediate.Wait(record->lastUse.load(std::memory_order_acquire)))
-					return;
-				UnpackStagingIfNewer(*record);
-				auto* const data = map(record.get());
-				if (!data)
-					return;
-				const auto& entry = record->layout[a_subresource];
-				writeRows(data + RowsOf(*record, a_subresource, at, extent.width, extent.height, extent.depth).start, entry.rowPitch, entry.depthPitch);
-				record->resource->Unmap(0, record->size);
-				return;
-			}
 			NoteWrite(*record);
-			// D3D11 takes no box for depth-stencil.
-			if (const uint32_t texel = StencilTexelBytes(shape)) {
-				const uint32_t width = shape.Width(mip), height = shape.Height(mip);
-				const uint32_t depthPitch = (width * 4u + 255u) & ~255u, stencilPitch = (width + 255u) & ~255u;
-				const uint64_t stencilOffset = (uint64_t(depthPitch) * height + 511) & ~uint64_t(511);
-				auto planes = g_device->MakeUpload(stencilOffset + uint64_t(stencilPitch) * height);
-				auto* const base = map(planes.get());
-				if (!base)
-					return;
-				// Packing only reads the D3D11 texels.
-				RepackDepthStencil(false, texel, DepthPlaneFloat(*record), const_cast<std::byte*>(static_cast<const std::byte*>(a_data)), a_rowPitch, base, depthPitch,
-					base + stencilOffset, stencilPitch, width, height);
-				planes->resource->Unmap(0, planes->size);
-				bool routed = false;
-				const std::array uses{ CopySource(*planes, {}), CopyDest(*record, SubresourceOf(*record, a_subresource)) };
-				RunOp(
-					"update depth-stencil " + record->name, uses,
-					[&](rhi::CommandList& a_list, const Immediate::Descriptors&, std::span<const rhi::Resource> a_handles) {
-						rhi::BufferTextureCopyFootprint copy{};
-						copy.texture = a_handles[1].GetHandle();
-						copy.buffer = a_handles[0].GetHandle();
-						copy.mip = mip;
-						copy.arraySlice = a_subresource / shape.mips;
-						copy.footprint = { 0, depthPitch, width, height, 1 };
-						copy.plane = 0;
-						a_list.CopyBufferToTexture(copy);
-						copy.footprint = { stencilOffset, stencilPitch, width, height, 1 };
-						copy.plane = 1;
-						a_list.CopyBufferToTexture(copy);
-					},
-					{ planes, record }, &routed);
-				NoteRun("UpdateSubresource (texture)", *record, routed);
-				return;
-			}
 			auto upload = g_device->MakeUpload(uint64_t(rowPitch) * rows * extent.depth);
 			auto* const data = map(upload.get());
 			if (!data)
 				return;
-			writeRows(data, rowPitch, uint64_t(rows) * rowPitch);
+			for (uint32_t z = 0; z < extent.depth; ++z)
+				for (uint32_t row = 0; row < rows; ++row)
+					std::memcpy(data + (uint64_t(z) * rows + row) * rowPitch, static_cast<const std::byte*>(a_data) + size_t(z) * a_depthPitch + size_t(row) * a_rowPitch, rowBytes);
 			upload->resource->Unmap(0, upload->size);
 			bool routed = false;
 			const std::array uses{ CopySource(*upload, {}), CopyDest(*record, SubresourceOf(*record, a_subresource)) };
@@ -1286,55 +885,16 @@ namespace RenderGraph::Engine::Native
 					copy.buffer = a_handles[0].GetHandle();
 					copy.mip = mip;
 					copy.arraySlice = a_subresource / shape.mips;
-					copy.x = at[0];
-					copy.y = at[1];
-					copy.z = at[2];
+					if (a_box) {
+						copy.x = a_box->left;
+						copy.y = a_box->top;
+						copy.z = a_box->front;
+					}
 					copy.footprint = { 0, rowPitch, FootprintExtent(shape, extent.width), FootprintExtent(shape, extent.height), extent.depth };
 					a_list.CopyBufferToTexture(copy);
 				},
 				{ upload, record }, &routed);
 			NoteRun("UpdateSubresource (texture)", *record, routed);
-		}
-
-		/** @brief CopyRhi for a D3D11 copy call. */
-		static void RunCopy(const char* a_operation, const char* a_label, const std::shared_ptr<NativeResource>& a_destination, const std::shared_ptr<NativeResource>& a_source,
-			bool a_all, uint32_t a_destinationSub, uint32_t a_x, uint32_t a_y, uint32_t a_z, uint32_t a_sourceSub, const D3D11_BOX* a_box)
-		{
-			bool recorded = false, routed = false;
-			CopyRhi(a_label + a_source->name + " to " + a_destination->name, a_destination, a_source, a_all, a_destinationSub, a_x, a_y, a_z, a_sourceSub, a_box, recorded,
-				&routed);
-			NoteRun(a_operation, *a_destination, routed);
-			if (!recorded && FirstTime(std::string(a_operation) + ": no such copy"))
-				logger::warn("[ORG native] {} from \"{}\" to \"{}\" is not a copy native makes (logged once)", a_operation, a_source->name, a_destination->name);
-		}
-
-		void ContextCopySubresourceRegion(ID3D11Resource* a_destination, UINT a_destinationSub, UINT a_x, UINT a_y, UINT a_z, ID3D11Resource* a_source,
-			UINT a_sourceSub, const D3D11_BOX* a_box)
-		{
-			const auto destination = Resolve(a_destination);
-			auto source = Resolve(a_source);
-			if (!destination || !source) {
-				Unknown("CopySubresourceRegion", destination ? static_cast<const void*>(a_source) : a_destination);
-				return;
-			}
-			if (destination->kind == NativeResource::Kind::Shell) {
-				RefuseShell("CopySubresourceRegion into", *destination);
-				return;
-			}
-			if (source->kind == NativeResource::Kind::Shell) {
-				const auto window = ReadWindow(*source, a_source);
-				if (!window.record || a_sourceSub % window.shellMips < window.missing) {
-					RefuseShell("CopySubresourceRegion of a level not loaded from", *source);
-					return;
-				}
-				a_sourceSub = a_sourceSub % window.shellMips - window.missing + a_sourceSub / window.shellMips * window.record->shape.mips;
-				source = window.record;
-			}
-			// D3D11's runtime drops a copy onto itself, and Vulkan copies must not overlap.
-			if (destination == source && a_destinationSub == a_sourceSub)
-				return;
-			NoteWrite(*destination);
-			RunCopy("CopySubresourceRegion", "copy region ", destination, source, false, a_destinationSub, a_x, a_y, a_z, a_sourceSub, a_box);
 		}
 
 		void ContextCopyResource(ID3D11Resource* a_destination, ID3D11Resource* a_source)
@@ -1349,20 +909,16 @@ namespace RenderGraph::Engine::Native
 				RefuseShell("CopyResource into", *destination);
 				return;
 			}
+			uint32_t skippedMips = 0;
 			if (source->kind == NativeResource::Kind::Shell) {
-				const auto window = ReadWindow(*source, a_source);
-				if (!window.record || window.missing) {
+				auto window = ReadWindow(*source, a_source);
+				if (!window.record || window.missing)
 					RefuseShell("CopyResource of levels not loaded from", *source);
-					if (!window.record)
-						return;
-					// What is loaded still goes to its place.
-					for (uint32_t sub = 0; sub < window.record->shape.Subresources(); ++sub) {
-						const uint32_t level = sub % window.record->shape.mips + window.missing, layer = sub / window.record->shape.mips;
-						ContextCopySubresourceRegion(a_destination, level + layer * window.shellMips, 0, 0, 0, a_source, level + layer * window.shellMips, nullptr);
-					}
+				if (!window.record)
 					return;
-				}
-				source = window.record;
+				// What is loaded still goes to its place.
+				skippedMips = window.missing;
+				source = std::move(window.record);
 			}
 			// D3D11's runtime drops a copy onto itself.
 			if (destination == source)
@@ -1372,7 +928,28 @@ namespace RenderGraph::Engine::Native
 				MarkWritten(*destination);
 				return;
 			}
-			RunCopy("CopyResource", "copy ", destination, source, true, 0, 0, 0, 0, 0, nullptr);
+			using Kind = NativeResource::Kind;
+			const Shape& from = source->shape;
+			const Shape& to = destination->shape;
+			// The engine copies whole textures, and reads back only a save's picture. A write past a subresource would lose the device.
+			const bool known = source->kind == Kind::Image &&
+			                   (destination->kind == Kind::Image || (destination->kind == Kind::Staging && from.aspects == VK_IMAGE_ASPECT_COLOR_BIT));
+			if (!known || from.width > to.Width(skippedMips) || from.height > to.Height(skippedMips) || from.depth > to.Depth(skippedMips)) {
+				if (FirstTime("CopyResource: no such copy"))
+					logger::warn("[ORG native] CopyResource from \"{}\" ({}x{}x{}) to \"{}\" ({}x{}x{}) is not a copy native makes (logged once)", source->name,
+						from.width, from.height, from.depth, destination->name, to.width, to.height, to.depth);
+				return;
+			}
+			const auto all = [](const NativeResource& a_record) { return a_record.kind == Kind::Image ? AllOf(a_record) : rhi::TextureSubresourceRange{}; };
+			const std::array uses{ CopySource(*source, all(*source)), CopyDest(*destination, all(*destination)) };
+			bool routed = false;
+			RunOp(
+				"copy " + source->name + " to " + destination->name, uses,
+				[&](rhi::CommandList& a_list, const Immediate::Descriptors&, std::span<const rhi::Resource> a_handles) {
+					RecordCopyRhi(a_list, *destination, a_handles[1].GetHandle(), skippedMips, *source, a_handles[0].GetHandle());
+				},
+				{ destination, source }, &routed);
+			NoteRun("CopyResource", *destination, routed);
 		}
 
 		void ContextClearRenderTargetView(ID3D11RenderTargetView* a_view, const FLOAT a_color[4])

@@ -90,9 +90,6 @@ namespace RenderGraph::Engine::Native
 			uint64_t offset = 0;
 			uint32_t rowPitch = 0;
 			uint32_t depthPitch = 0;
-			// Depth-stencil staging keeps the GPU's separate planes at these offsets. The CPU sees D3D11's interleaved texels at offset.
-			uint64_t depthOffset = 0, stencilOffset = 0;
-			uint32_t depthRowPitch = 0, stencilRowPitch = 0;
 		};
 
 		/** @brief A texture's shape. Rows and row bytes count blocks for compressed formats. */
@@ -159,9 +156,6 @@ namespace RenderGraph::Engine::Native
 			std::vector<SubresourceLayout> layout;
 			// Map waits only for the last immediate work that used this resource.
 			std::atomic<uint64_t> lastUse{ 0 };
-			// A GPU copy wrote the depth-stencil planes since Map last rebuilt the CPU texels.
-			std::atomic<bool> planesNewer{ false };
-			bool planeFloat = false;
 			std::mutex windowLock;
 			winrt::com_ptr<ID3D11ShaderResourceView> window;
 			winrt::com_ptr<ID3D11ShaderResourceView> Window()
@@ -446,7 +440,6 @@ namespace RenderGraph::Engine::Native
 
 		void LogOnce(std::atomic<bool>& a_logged, std::string_view a_name, std::string_view a_why);
 		DXGI_FORMAT ResolveTypeless(DXGI_FORMAT a_format, UINT a_bindFlags);
-		uint32_t StencilTexelBytes(const Shape& a_shape);
 
 		struct TextureRequest : ::RenderGraph::TextureShape
 		{
@@ -631,9 +624,6 @@ namespace RenderGraph::Engine::Native
 
 			static bool DescribeBuffer(NativeResource& a_record, const rhi::Resource& a_buffer);
 
-			/** @brief A device buffer for one copy. */
-			std::shared_ptr<NativeResource> MakeBounce(uint64_t a_size);
-
 			/** @brief An upload buffer for one operation. */
 			std::shared_ptr<NativeResource> MakeUpload(uint64_t a_size);
 
@@ -788,8 +778,6 @@ namespace RenderGraph::Engine::Native
 		HRESULT ContextMap(ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out);
 		void ContextUnmap(ID3D11Resource* a_resource, UINT);
 		void ContextUpdateSubresource(ID3D11Resource* a_resource, UINT a_subresource, const D3D11_BOX* a_box, const void* a_data, UINT a_rowPitch, UINT a_depthPitch);
-		void ContextCopySubresourceRegion(ID3D11Resource* a_destination, UINT a_destinationSub, UINT a_x, UINT a_y, UINT a_z, ID3D11Resource* a_source,
-			UINT a_sourceSub, const D3D11_BOX* a_box);
 		void ContextCopyResource(ID3D11Resource* a_destination, ID3D11Resource* a_source);
 		void ContextClearRenderTargetView(ID3D11RenderTargetView* a_view, const FLOAT a_color[4]);
 		void ContextClearDepthStencilView(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil);

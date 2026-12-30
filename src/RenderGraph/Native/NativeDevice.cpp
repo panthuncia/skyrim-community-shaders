@@ -643,7 +643,6 @@ namespace RenderGraph::Engine::Native
 		services.unmap = &ContextUnmap;
 		services.updateSubresource = &ContextUpdateSubresource;
 		services.copyResource = &ContextCopyResource;
-		services.copySubresourceRegion = &ContextCopySubresourceRegion;
 		services.clearRenderTargetView = &ContextClearRenderTargetView;
 		services.clearDepthStencilView = &ContextClearDepthStencilView;
 		services.queryContext = &ContextQueryInterface;
