@@ -337,6 +337,13 @@ namespace SceneRenderer
 		std::vector<ShadowPipelineKey> shadowKeysUsed;
 		// Per view. Occluders use complete techniques, RenderDepth included.
 		std::array<std::vector<ShadowPipelineKey>, kOcclusionViews> occlusionKeysUsed;
+		std::size_t ShadowKeyCount() const
+		{
+			std::size_t count = shadowKeysUsed.size();
+			for (const auto& used : occlusionKeysUsed)
+				count += used.size();
+			return count;
+		}
 
 		/**
 		 * @brief The three shared tables keep their slots across frames. A slot lives while objects reference it, and the drain runs before the

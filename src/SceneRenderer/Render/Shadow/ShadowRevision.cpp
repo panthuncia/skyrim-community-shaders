@@ -9,7 +9,6 @@ namespace SceneRenderer
 	void ShadowEngine::RequireSequences(RevisionMake& a_make, GrowthBuild& a_build)
 	{
 		auto& producer = a_make.producer.producer;
-		const auto& request = a_make.publication.revision;
 		const auto& inputs = producer.inputs;
 		const auto& latches = producer.latches;
 		auto& scratch = revisionScratch;
@@ -34,8 +33,7 @@ namespace SceneRenderer
 		if (shadowState && scratch.indirect.valid) {
 			RequireShadowSequences(a_make.producer, a_build);
 			// For every view, key slot, registered state and sun process the epoch could name.
-			const std::size_t slotKeys = std::max(a_make.lookups.shadowSlotKeys.size(), request.shadowSlotKeys);
-			const std::size_t keys = slotKeys + request.shadowKeys;
+			const std::size_t keys = a_make.lookups.shadowSlotKeys.size() + a_make.tables.ShadowKeyCount();
 			const auto views = static_cast<std::uint32_t>(inputs.shadowPlacements.size());
 			ReserveShadowLatch(a_make.producer, a_build, *shadowState, views, static_cast<std::uint32_t>(keys), inputs.shadowRasterStates,
 				std::max(views, latches.shadow.sunProcesses));

@@ -6,12 +6,12 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Gpu/FrameData.h"
 #include "SceneRenderer/Gpu/OwnedRows.h"
-#include "SceneRenderer/Render/Payload/ContentOwners.h"
 #include "SceneRenderer/Render/Payload/Latched.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "Utils/Zones.h"
 
 #include <ORGModuleServices/CommitUploads.h>
+#include <ORGModuleServices/ContentOwners.h>
 #include <Render/LatchBlock.h>
 #include <Render/Runtime/IUploadService.h>
 #include <Render/Runtime/StagedUploadBatch.h>
@@ -37,15 +37,11 @@ namespace SceneRenderer::Draws
 	class CommitUploads : public org::services::CommitUploads
 	{
 	public:
-		CommitUploads(std::vector<std::shared_ptr<org::runtime::StagedUploadBatch>>& a_pool, const NamedVersions& a_adopted, ContentOwners* a_content = nullptr) :
+		CommitUploads(std::vector<std::shared_ptr<org::runtime::StagedUploadBatch>>& a_pool, const NamedVersions& a_adopted, org::services::ContentOwners* a_content = nullptr) :
 			org::services::CommitUploads(AcquireCommitBatch(a_pool), a_adopted, CommitHooks(), a_content)
 		{}
 	};
 
 	/** @brief Per-frame values, copied to their targets by the epoch's first pass. A value with no latched copy is staged instead. */
-	class LatchedUploads : public org::services::LatchedUploads
-	{
-	public:
-		using org::services::LatchedUploads::LatchedUploads;
-	};
+	using LatchedUploads = org::services::LatchedUploads;
 }

@@ -132,10 +132,10 @@ namespace SceneRenderer
 			std::uint32_t a_generation, std::uint32_t a_frame);
 		/** @brief Depth commit. Hands the last visibility events to the decode task. */
 		void ArmVisibilityReadback(SceneBuffers& a_scene, CommitUploads& a_uploads);
-		HeldDraws<"the installed draws"> installedDraws;
 		std::uint32_t InstalledPipelineSlots() const
 		{
-			return installedDraws && installedDraws->tables ? static_cast<std::uint32_t>(installedDraws->tables->pipelines.size()) : 0u;
+			const auto* draws = InstalledDraws();
+			return draws && draws->tables ? static_cast<std::uint32_t>(draws->tables->pipelines.size()) : 0u;
 		}
 		// Builds ahead run one at a time in publication order, so they can share these buffers.
 		std::shared_ptr<SceneBuffers> scene;
@@ -292,7 +292,7 @@ namespace SceneRenderer
 		std::string RevisionReport();
 		using FamilyPipelinesSet = std::array<const FamilyPipelines*, Extensions::kDrawFamilies>;
 		/** @brief The key of the make's shapes. */
-		ShapesKey RevisionShapesKey(const NamedVersions& a_sealed, const RevisionMake& a_make, std::size_t a_pipelines) const;
+		ShapesKey RevisionShapesKey(const NamedVersions& a_sealed, const RevisionMake& a_make) const;
 		/** @brief Parity runs only. Makes kept shapes again to compare, and names the first field that differs. */
 		void AuditKeptShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout);
 		void MixMainShapesKey(const RevisionMake& a_make, ShapesKeyMixer& a_mixer) const;

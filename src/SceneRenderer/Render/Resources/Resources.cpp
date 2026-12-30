@@ -167,20 +167,6 @@ namespace SceneRenderer::Draws
 		return layout;
 	}
 
-	bool GrowableRows::Create(std::uint32_t a_stride, std::uint32_t a_rows, const char* a_name, org::services::GrowthPolicy a_policy, org::services::GrowableContents a_contents,
-		org::services::GrowableCapture a_capture)
-	{
-		auto* host = RenderGraphRuntime::Get().Host();
-		if (!host)
-			return false;
-		stride = a_stride;
-		name = a_name;
-		buffer = MakeVersioned(DeviceBuffer(std::uint64_t(std::max(a_rows, 1u)) * stride, a_name),
-			{ .extent = { 0, a_stride, 0 }, .policy = a_policy, .contents = a_contents, .capture = std::move(a_capture) });
-		// Readers take the address from the sealed set.
-		return PooledBackings::DeviceAddressOf(*buffer->Get()) != 0;
-	}
-
 	namespace
 	{
 		/** @brief The slot's share of the scene draw bound, and the pipeline whose Z-prepass bucket it counts toward (none for decals). */
@@ -257,61 +243,6 @@ namespace SceneRenderer::Draws
 				a_state.count.push_back(CreateWords(kCountWords, true, fmt::format("cs.dclf.shadow.draw-count{}", s).c_str()));
 				a_state.bucketCounts.push_back(MakeVersioned(CreateWords(std::max(a_words, 64u), true, fmt::format("cs.dclf.shadow.bucket-counts{}", s).c_str()),
 					{ .extent = { 0, 4, 4 }, .policy = org::services::GrowthPolicy::Headroom(0) }));
-			}
-		}
-
-		/** @brief For diagnostic captures (PassStatsCapture::Read). */
-		std::mutex g_capturePassStatsMutex;
-		std::weak_ptr<PassStats> g_capturePassStats;
-
-		/** @brief Made in every session, so a diagnostic capture can turn the statistics on. Passes record them only while PassStats::Active. */
-		void CreatePassStats(Resources& a_state, rhi::Device a_device)
-		{
-			auto passStats = std::make_shared<PassStats>();
-			const std::uint32_t slots = PassStats::kRanges;
-			rhi::QueryPoolDesc desc{};
-			desc.type = rhi::QueryType::PipelineStatistics;
-			desc.count = slots * PassStats::kKinds;
-			desc.statsMask = rhi::PipelineStatBits::PS_IAVertices | rhi::PipelineStatBits::PS_IAPrimitives | rhi::PipelineStatBits::PS_VSInvocations |
-			                 rhi::PipelineStatBits::PS_PSInvocations;
-			desc.requireAllStats = true;
-			if (a_device.CreateQueryPool(desc, passStats->pool) != rhi::Result::Ok || !passStats->pool) {
-				if (PassStats::Enabled())
-					logger::warn("[DCLF] pass statistics: no pipeline statistics query pool");
-				else
-					logger::info("[DCLF] pass statistics: no pipeline statistics query pool; diagnostic captures go without them");
-			} else {
-				// Each counter's place in a result follows the backend's layout.
-				constexpr std::array<rhi::PipelineStatTypes, PassStats::kFields> kFieldTypes{ rhi::PipelineStatTypes::IAVertices,
-					rhi::PipelineStatTypes::IAPrimitives, rhi::PipelineStatTypes::VSInvocations, rhi::PipelineStatTypes::PSInvocations };
-				std::array<rhi::PipelineStatsFieldDesc, PassStats::kFields> fields{};
-				for (std::uint32_t f = 0; f < PassStats::kFields; ++f)
-					fields[f].field = kFieldTypes[f];
-				const auto layout = passStats->pool->GetPipelineStatsLayout(fields.data(), PassStats::kFields);
-				for (std::uint32_t i = 0; i < layout.fields.size; ++i)
-					for (std::uint32_t f = 0; f < PassStats::kFields; ++f)
-						if (layout.fields.data[i].field == kFieldTypes[f] && layout.fields.data[i].supported)
-							passStats->offsets[f] = layout.fields.data[i].byteOffset;
-				if (const auto elementSize = passStats->pool->GetQueryResultInfo().elementSize)
-					passStats->stride = elementSize;
-				const std::uint64_t bytes = passStats->RangeAt(slots, PassStats::kDepth);
-				passStats->readback = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, rhi::HeapType::Readback, bytes);
-				passStats->readback->SetName("cs.dclf.pass-stats-readback");
-				// The sentinel until the GPU first resolves into a range (PassStats::ReadLatest).
-				auto resource = passStats->readback->GetAPIResource();
-				void* mapped = nullptr;
-				resource.Map(&mapped);
-				if (mapped) {
-					std::memset(mapped, 0xFF, static_cast<std::size_t>(bytes));
-					resource.Unmap(0, 0);
-				}
-				passStats->written.resize(slots);
-				{
-					std::lock_guard lock(g_capturePassStatsMutex);
-					g_capturePassStats = passStats;
-				}
-				a_state.passStats = std::move(passStats);
-				logger::info("[DCLF] pass statistics {}: {} run ranges", PassStats::Enabled() ? "on" : "ready for diagnostic captures", slots);
 			}
 		}
 
@@ -598,7 +529,6 @@ namespace SceneRenderer
 		a_state.frustum = MakeVersioned(CreateWords(objects, true, "cs.dclf.frustum"), { .extent = { 0, 4, 4 } });
 		a_state.retests = MakeVersioned(CreateWords(objects, true, "cs.dclf.retests"), { .extent = { 0, 4, 4 } });
 		a_state.retestDispatch = CreateWords(4, true, "cs.dclf.retest-dispatch");
-		CreatePassStats(a_state, a_device);
 		a_state.portalQuerySignature = CreateDispatchSignature(a_device, a_state.preparePortalQueries->layout->GetHandle());
 		if (!a_state.portalQuerySignature)
 			return NotReady(7, "the main member portal query signature could not be created");
@@ -864,8 +794,11 @@ namespace SceneRenderer
 		state->scene = std::move(scene);
 		const auto firstLayout = InitialShadowLatchLayout();
 		AddShadowViewSlots(*state, firstLayout.viewSlots, 64u, 64u);
-		if (!state->viewBlocks.Create(static_cast<std::uint32_t>(kShadowViewSlotBytes), firstLayout.viewSlots, "cs.dclf.shadow.view-blocks",
-				org::services::GrowthPolicy::Headroom(0)))
+		constexpr auto viewBlockStride = static_cast<std::uint32_t>(kShadowViewSlotBytes);
+		state->viewBlocks.buffer = MakeVersioned(DeviceBuffer(std::uint64_t(firstLayout.viewSlots) * viewBlockStride, "cs.dclf.shadow.view-blocks"),
+			{ .extent = { 0, viewBlockStride, 0 }, .policy = org::services::GrowthPolicy::Headroom(0) });
+		// Readers take the address from the sealed set.
+		if (!PooledBackings::DeviceAddressOf(*state->viewBlocks.buffer->Get()))
 			return fail(ShadowWait::Addresses, "no device address for the shadow view blocks");
 		const std::uint32_t objects = kInitialObjects;
 		state->casterRows = MakeVersioned(CreateWords(64u * sizeof(DrawSequence) / 4, true, "cs.dclf.shadow.caster-rows"),
@@ -1167,14 +1100,4 @@ namespace SceneRenderer
 			info.image.arrayLayers, static_cast<int>(dsvDesc.Format));
 		return true;
 	}
-}
-
-SceneRenderer::PassStatsCapture::Sample SceneRenderer::PassStatsCapture::Read()
-{
-	std::shared_ptr<Draws::PassStats> stats;
-	{
-		std::lock_guard lock(Draws::g_capturePassStatsMutex);
-		stats = Draws::g_capturePassStats.lock();
-	}
-	return stats ? stats->ReadLatest() : Sample{};
 }

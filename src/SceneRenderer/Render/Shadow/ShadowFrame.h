@@ -14,10 +14,6 @@
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
 
-#include <string>
-// Not self-contained: needs Versioned.h and <string> above.
-#include "SceneRenderer/Render/Payload/GrowableRows.h"
-
 #include "RenderGraph/ComputeProgram.h"
 #include <Render/LatchBlock.h>
 #include <Resources/ExternalTextureResource.h>
@@ -30,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace SceneRenderer::Draws
@@ -163,7 +160,7 @@ namespace SceneRenderer::Draws
 		std::vector<Versioned> bucketCounts;
 		std::shared_ptr<IndexPool> pool;
 		// Each view slot's b0 and b12 blocks.
-		GrowableRows viewBlocks;
+		org::services::GrowableRows viewBlocks;
 		std::uint64_t constantsAddress = 0;
 		RenderGraph::BufferRef constantsRef;
 		// D3D12's CBVs for SharedData, FeatureData and the frame record, which a view's push words name. Null on Vulkan.

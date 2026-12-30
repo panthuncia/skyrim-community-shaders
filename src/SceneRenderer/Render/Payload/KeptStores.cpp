@@ -90,7 +90,7 @@ namespace SceneRenderer::Draws
 			}
 			for (const auto& change : s.cursor.Unread(a_tables.changeLog)) {
 				// Each event reads the final table row.
-				if (!(change.causes & kObjectRecordCauses) || change.slot >= count || (org::async::keptStorageOptions.reuseStorage && !s.changedObjects.Add(change.slot)))
+				if (!(change.causes & kObjectRecordCauses) || change.slot >= count || !s.changedObjects.Add(change.slot))
 					continue;
 				BuildObjectRecord(a_tables, change.slot, fresh);
 				s.rewritten += s.records.Set(change.slot, fresh) ? 1u : 0u;

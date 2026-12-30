@@ -218,18 +218,21 @@ namespace SceneRenderer
 		std::uint32_t samplers = 0;
 	};
 
-	/** @brief Per Lighting variable, its float offset in its block. 0 means absent, except for a group's first variable. */
-	struct ConstantTables
-	{
-		std::vector<std::uint8_t> vs, ps;
-	};
-
 	struct Lookups;
 
 	/** @brief The main colour pass with depth EQUAL, and the Z-prepass with depth LESS and writes. */
 	inline constexpr std::uint32_t kColorVariant = 0;
 	inline constexpr std::uint32_t kDepthVariant = 1;
 	inline constexpr std::uint32_t kVariantCount = 2;
+
+	/** @brief What a pipeline's modules read. A build makes one, which never changes, so its address tells whether two are the same. */
+	struct PipelineReflection
+	{
+		std::array<RegisterUsage, kVariantCount> usage{};
+		// Per Lighting variable, its float offset in its block. 0 means absent, except for a group's first variable.
+		std::vector<std::uint8_t> vsTable, psTable;
+	};
+
 	/** @brief The refraction draw's Utility technique. The pulled build reads the engine's other options per draw. */
 	inline constexpr std::uint32_t kRefractionTechnique = 0x20Au;
 
@@ -279,8 +282,7 @@ namespace SceneRenderer
 		{
 			std::uint32_t setIndex = kNone;  // kNone while pending, and for good once failed
 			bool failed = false;
-			std::array<RegisterUsage, kVariantCount> usage{};
-			std::shared_ptr<const ConstantTables> tables;
+			std::shared_ptr<const PipelineReflection> reflection;  // null while setIndex is kNone
 		};
 		ankerl::unordered_dense::map<PipelineKey, Entry, PipelineKeyHash> entries;
 		std::uint64_t revision = 0;

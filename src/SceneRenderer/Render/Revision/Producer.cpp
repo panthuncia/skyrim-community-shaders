@@ -443,6 +443,7 @@ namespace SceneRenderer
 				MixWitness(hash, (std::uint64_t(key.rasterFlags) << 32) | key.passDescriptor);
 				MixWitness(hash, key.vertexLayout);
 			}
+			MixWitness(hash, a_tables.ShadowKeyCount());
 			MixWitness(hash, a_tables.usedPipelineBits.size());
 			for (const std::uint64_t word : a_tables.usedPipelineBits)
 				MixWitness(hash, word);
@@ -467,9 +468,6 @@ namespace SceneRenderer
 			note(a_last.tables != a_next.tables, Reuse::kMovedTables);
 			note(!same(a_last.catalog, a_next.catalog), Reuse::kMovedCatalog);
 			note(a_last.tablesGeneration != a_next.tablesGeneration, Reuse::kMovedGeneration);
-			note(a_last.request.pipelines != a_next.request.pipelines || a_last.request.shadowSlotKeys != a_next.request.shadowSlotKeys ||
-					 a_last.request.shadowKeys != a_next.request.shadowKeys,
-				Reuse::kMovedRequest);
 			note(a_last.inputs != a_next.inputs || a_last.toggles != a_next.toggles, Reuse::kMovedInputs);
 			note(a_last.lookups != a_next.lookups, Reuse::kMovedLookups);
 			note(a_last.shadowRows != a_next.shadowRows, Reuse::kMovedShadowRows);
@@ -486,7 +484,7 @@ namespace SceneRenderer
 			const auto& producer = a_producer.producer;
 			const auto& inputs = producer.inputs;
 			a_producer.UpdateDrawBound(tables, a_publication.tablesGeneration);
-			a_key = { TablesWitness(tables, producer.drawBound), a_publication.catalog, a_publication.tablesGeneration, a_publication.revision, inputs.generation,
+			a_key = { TablesWitness(tables, producer.drawBound), a_publication.catalog, a_publication.tablesGeneration, inputs.generation,
 				a_publication.toggles, LookupsWitness(a_lookups, tables), ShadowRowsWitness(a_lookups, inputs.shadowPlacements, producer.occlusionLayouts),
 				VolatileInputs(inputs) };
 			return a_reuse.valid ? MovedRequirements(a_reuse.key, a_key) : ~0u;
@@ -580,7 +578,6 @@ namespace SceneRenderer
 
 	void IndirectDraws::Impl::MakeRevision(const ScenePublication& a_publication, std::uint32_t a_frame)
 	{
-		const auto& request = a_publication.revision;
 		DCLF_ZONE("CS.DCLF.MakeRevisionShapes");
 		auto& reuse = revisionReuse;
 		reuse.reusedNow = false;
@@ -665,7 +662,7 @@ namespace SceneRenderer
 			participant->NoteSealed(make);
 		const auto shapesKey = [&] {
 			DCLF_ZONE("CS.DCLF.MakeRevisionShapes.ShapesKey");
-			return RevisionShapesKey(sealed, make, request.pipelines);
+			return RevisionShapesKey(sealed, make);
 		}();
 		if (shapesKey == revisionShapesKey) {
 			++shapesKept;
@@ -713,7 +710,6 @@ namespace SceneRenderer
 
 	void IndirectDraws::Impl::RequireRevisionSet(RevisionMake& a_make, GrowthBuild& a_build)
 	{
-		const auto& request = a_make.publication.revision;
 		const auto& tables = a_make.tables;
 		const auto& inputs = producer.inputs;
 		auto& r = *inputs.main;
@@ -732,13 +728,12 @@ namespace SceneRenderer
 		{
 			const std::uint32_t views = inputs.shadowCandidates;
 			const auto& layout = latches.main;
-			ReserveMainLatch(std::max(views, layout.cascades), std::max(views, layout.shadowVolumes), std::max(layout.buckets, request.pipelines));
+			ReserveMainLatch(std::max(views, layout.cascades), std::max(views, layout.shadowVolumes), std::max(layout.buckets, static_cast<std::uint32_t>(tables.pipelines.size())));
 		}
 	}
 
 	void IndirectDraws::Impl::RequireRevisionViews(RevisionMake& a_make, GrowthBuild& a_build)
 	{
-		const auto& request = a_make.publication.revision;
 		const auto& tables = a_make.tables;
 		const auto& inputs = producer.inputs;
 		// From the main layout its shape is made from later, so the shape never indexes past its buffers.
@@ -757,7 +752,7 @@ namespace SceneRenderer
 			for (std::size_t d = 0; traits.trees && d < Extensions::kDrawFamilies; ++d) {
 				const auto family = static_cast<Api::DrawFamily>(d);
 				viewRevisionFaces[d] = viewOn[v] && Extensions::DrawFamilyHasFaces(family) && Extensions::DrawFamilyOn(family) ?
-				                           ForwardPipelineOf(a_make.catalog, ForwardPipelineKey{ 0, 0, FamilySlotOf(family).forwardFlags }, view.targets) :
+				                           ForwardPipelineOf(a_make.catalog, ForwardPipelineKey{ 0, 0, DrawFamilyLaneSlotOf(family).forwardFlags }, view.targets) :
 				                           rhi::PipelineHandle{};
 			}
 			if (!view.resources || (traits.OverMainView() && !viewOn[v]))
@@ -771,7 +766,7 @@ namespace SceneRenderer
 			}
 			ViewPlan plan;
 			PlanViewBuckets(traits, producer.mainLayout, &a_make.lookups, a_make.indirect, viewRevisionPipelines[v], traits.OverMainView() ? std::span<const std::uint8_t>(viewForwardSlots) : std::span<const std::uint8_t>{}, plan);
-			RequireView(a_build, *view.resources, static_cast<std::uint32_t>(std::max<std::size_t>(plan.map.size(), request.pipelines)),
+			RequireView(a_build, *view.resources, static_cast<std::uint32_t>(std::max<std::size_t>(plan.map.size(), tables.pipelines.size())),
 				static_cast<std::uint32_t>(plan.buckets.size()), plan.draws);
 		}
 	}
@@ -893,7 +888,7 @@ namespace SceneRenderer
 		}
 	}
 
-	IndirectDraws::Impl::ShapesKey IndirectDraws::Impl::RevisionShapesKey(const NamedVersions& a_sealed, const RevisionMake& a_make, std::size_t a_pipelines) const
+	IndirectDraws::Impl::ShapesKey IndirectDraws::Impl::RevisionShapesKey(const NamedVersions& a_sealed, const RevisionMake& a_make) const
 	{
 		ShapesKey key;
 		key.fill(Util::Fnv1a::kOffset);
@@ -922,7 +917,7 @@ namespace SceneRenderer
 		group = kKeyLookups;
 		mix(a_make.lookupsWitness);
 		mix(ShadowRowsWitness(lookups, inputs.shadowPlacements, producer.occlusionLayouts));
-		mix(a_pipelines);  // the publication's, not the coordinator's
+		mix(a_make.tables.pipelines.size());
 		// No shadow input carries the SharedData and FeatureData sizes.
 		if (inputs.shadow) {
 			group = kKeyShadow;

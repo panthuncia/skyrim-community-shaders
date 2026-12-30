@@ -136,12 +136,9 @@ namespace SceneRenderer
 		if (!shared || impl->committedFrame[kAsyncColour] != frame || Scene::FrameView::Get().NotDrawingYet() || Draws::CpuFrame())
 			return out;
 		// The one the colour epoch was submitted from, since a frame adopts only at its start.
-		using R = Impl::SceneRevisions;
-		const auto& active = impl->revisions.active;
 		const auto revision = impl->RevisionOf(EpochOfShape(ShapeKind::Main, static_cast<std::uint32_t>(kColourShape)));
-		const auto& versionsFragment = active ? active->Fragment(R::kVersionsSlot) : nullptr;
 		out.shape = revision.shape ? revision.shape->Value<PassFrame>() : nullptr;
-		out.versions = versionsFragment ? versionsFragment->Value<NamedVersions>() : nullptr;
+		out.versions = impl->adoptedSnapshot ? impl->adoptedSnapshot->versions : nullptr;
 		out.resources = impl->resources;
 		if (!out.shape || !out.versions || !out.resources) {
 			out.missing = ColourCommit::Missing::NoShape;
@@ -248,7 +245,8 @@ namespace SceneRenderer
 			return;
 		// DecideCoverage has checked the revision and payload. A payload built for other main resources names their buffers.
 		const auto revision = impl->RevisionOf(EpochOfShape(ShapeKind::Main, static_cast<std::uint32_t>(a_depthOnly ? kDepthShape : kColourShape)));
-		std::shared_ptr<MainPayload> ahead = impl->installedDraws ? impl->installedDraws->payloads[jobIndex] : nullptr;
+		const auto* draws = impl->InstalledDraws();
+		std::shared_ptr<MainPayload> ahead = draws ? draws->payloads[jobIndex] : nullptr;
 		if (!revision || !ahead || ahead->inputs.addresses.identity != resources.get()) {
 			// Only resources made at this frame's Setup lead here. A payload adopted mid-frame would not match the claims, so a later Begin adopts
 			// a matching snapshot. Anything else is a defect.

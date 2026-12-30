@@ -13,12 +13,6 @@ namespace SceneRenderer::Draws
 {
 	namespace
 	{
-		bool SameUsage(const Lookups::RegisterUsageBits& a_bits, const RegisterUsage& a_usage)
-		{
-			return a_bits.vertexConstants == a_usage.vertexConstants && a_bits.pixelConstants == a_usage.pixelConstants && a_bits.textures == a_usage.textures &&
-			       a_bits.samplers == a_usage.samplers;
-		}
-
 		void ResolvePipelineSlot(const SceneTables& a_tables, const PipelineCatalog* a_catalog, Lookups& a_lookups, std::size_t p)
 		{
 			// A write copies the entry's shared chunk, so unchanged entries must not be written.
@@ -28,54 +22,24 @@ namespace SceneRenderer::Draws
 					auto& entry = a_lookups.pipelines.Mutable(p);
 					entry.version = a_lookups.NextVersion();
 					entry.setIndex = Lookups::kNone;
+					entry.reflection.reset();
 				}
 				return;
 			}
 			const auto& key = a_tables.pipelines[p];
 			const auto* built = a_catalog ? a_catalog->Find(key) : nullptr;
 			const std::uint32_t resolved = built ? built->setIndex : Lookups::kNone;
-			bool same = current.key == key && current.requested && current.setIndex == resolved;
-			if (same && resolved != Lookups::kNone)
-				same = current.vsTable == built->tables->vs && current.psTable == built->tables->ps && SameUsage(current.usage[0], built->usage[0]) &&
-				       SameUsage(current.usage[1], built->usage[1]);
-			if (same)
+			const auto reflection = built ? built->reflection : nullptr;
+			if (current.key == key && current.setIndex == resolved && current.reflection == reflection)
 				return;
 			auto& entry = a_lookups.pipelines.Mutable(p);
-			// An entry's version moves only when it changed. A re-keyed entry keeps its technique mask, which belongs to the shared bindings.
-			bool changed = false;
-			if (!(entry.key == key)) {
-				entry.key = key;
-				entry.setIndex = Lookups::kNone;
-				entry.requested = false;
-				changed = true;
-			}
-			entry.requested = true;
-			if (entry.setIndex != Lookups::kNone && entry.setIndex != resolved)
+			// A re-keyed entry keeps its technique mask, which belongs to the shared bindings.
+			if (entry.key == key && entry.setIndex != Lookups::kNone && entry.setIndex != resolved)
 				++a_lookups.generation;  // a build may hold the old index
-			changed |= entry.setIndex != resolved;
+			entry.key = key;
 			entry.setIndex = resolved;
-			if (resolved != Lookups::kNone) {
-				// Reflected from DCLF's own modules.
-				auto assign = [&](std::vector<std::uint8_t>& a_table, const std::vector<std::uint8_t>& a_source) {
-					if (a_table != a_source) {
-						a_table = a_source;
-						changed = true;
-					}
-				};
-				assign(entry.vsTable, built->tables->vs);
-				assign(entry.psTable, built->tables->ps);
-				for (std::uint32_t variant = 0; variant < 2; ++variant) {
-					const auto& usage = built->usage[variant];
-					auto& bits = entry.usage[variant];
-					changed |= !SameUsage(bits, usage);
-					bits.vertexConstants = usage.vertexConstants;
-					bits.pixelConstants = usage.pixelConstants;
-					bits.textures = usage.textures;
-					bits.samplers = usage.samplers;
-				}
-			}
-			if (changed)
-				entry.version = a_lookups.NextVersion();
+			entry.reflection = reflection;
+			entry.version = a_lookups.NextVersion();
 		}
 
 		/** @brief The lane holds exactly the keys posted last, so a key whose last slot left is released. */

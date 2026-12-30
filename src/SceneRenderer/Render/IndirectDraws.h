@@ -244,7 +244,7 @@ namespace SceneRenderer
 		 * @brief Main thread at Main::Update's entry, while no cull or job list runs. Writes the decoded kAccumulated bits, which the engine's
 		 * main cull would leave on the nodes it saw and game code reads.
 		 */
-		void WriteAccumulated(const std::function<bool(const void*)>& a_owned);
+		void WriteAccumulated();
 		/** @brief Render thread, when the world ended. Drops the armed regions and undecoded batches, which name the last world's tables. */
 		void LeaveWorldVisibility();
 		/** @brief Main thread, when the world ended. Drops the last write pass's tables and the writes not yet made. */

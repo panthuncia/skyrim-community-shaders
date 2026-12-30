@@ -31,6 +31,8 @@ namespace org
 
 namespace SceneRenderer
 {
+	struct FamilyBuild;
+
 	namespace Draws
 	{
 		struct SceneBuffers;
@@ -47,6 +49,7 @@ namespace SceneRenderer::Api
 		std::uint32_t frame = 0;
 		Draws::SceneBuffers* scene = nullptr;  // null during serve
 		DrawFamily family = DrawFamily::Count;
+		FamilyBuild* build = nullptr;  // for decide, which Pipelines fills
 		// Set by Pipelines when the family can draw something and is waiting for it.
 		bool* waits = nullptr;
 		// Set by decide when the family has nothing to draw, so leaving it out leaves nothing missing.

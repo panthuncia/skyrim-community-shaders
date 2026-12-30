@@ -44,9 +44,8 @@ namespace SceneRenderer::Draws
 	struct RevisionInputs
 	{
 		std::uint64_t generation = 0;
-		// Moves when Setup replaces the main resources, which can be mid-frame.
+		// Setup can replace them mid-frame.
 		std::shared_ptr<Resources> main;
-		std::uint64_t mainGeneration = 0;
 		std::shared_ptr<ShadowResources> shadow;
 		std::shared_ptr<SceneBuffers> scene;
 		// The build each segment's recordings are of: its staged one if any, else its attached one.
@@ -89,7 +88,7 @@ namespace SceneRenderer::Draws
 		auto Fields() const
 		{
 			using enum FieldUse;
-			const auto& [generation_, main_, mainGeneration_, shadow_, scene_, epochBuilds_, dclfBuilds_, resourceHeap_, samplerHeap_, shadowRasterStates_,
+			const auto& [generation_, main_, shadow_, scene_, epochBuilds_, dclfBuilds_, resourceHeap_, samplerHeap_, shadowRasterStates_,
 				shadowCandidates_, occlusionLayouts_, shadowPlacements_, shadowActiveViews_, shadowHoldableViews_, mainKnown_, viewport_, blockSizes_, views_, resourceInputs_, poolRows_,
 				shadowSlots_, asyncEpochs_, timestampMode_, uploads_, cpuPipeline_, build_, frameVersions_, frameVersionsSerial_] = *this;
 			return std::make_tuple(FieldOf("main", main_), FieldOf("shadow", shadow_), FieldOf("scene", scene_), FieldOf("dclfBuilds", dclfBuilds_),
@@ -100,8 +99,7 @@ namespace SceneRenderer::Draws
 				FieldOf("asyncEpochs", asyncEpochs_), FieldOf("timestampMode", timestampMode_), FieldOf("uploads", uploads_), FieldOf("cpuPipeline", cpuPipeline_), FieldOf("build", build_),
 				FieldOf("frameVersionsSerial", frameVersionsSerial_),
 				// It goes once its revision is adopted, under the same serial. Otherwise it would hold every texture the revision made.
-				FieldOf("frameVersions", frameVersions_), FieldOf<Ignored>("epochBuilds", epochBuilds_), FieldOf<Ignored>("generation", generation_),
-				FieldOf<Ignored>("mainGeneration", mainGeneration_));
+				FieldOf("frameVersions", frameVersions_), FieldOf<Ignored>("epochBuilds", epochBuilds_), FieldOf<Ignored>("generation", generation_));
 		}
 	};
 
@@ -187,13 +185,6 @@ namespace SceneRenderer::Draws
 				return composed ? composed.get() : static_cast<const org::IResourceVersions*>(versions.get());
 			return nullptr;
 		}
-	};
-
-	/** @brief Why a sealed revision has no recording, per epoch. Empty where it has one. */
-	struct EmptyRecordings
-	{
-		std::uint64_t sequence = 0;
-		std::array<std::string, kMaxEpochs> why;
 	};
 
 	/** @brief The shadow epoch's shapes in a revision, one recording each. */

@@ -146,7 +146,7 @@ namespace SceneRenderer
 	{
 		if (!impl->shadowEngine->shadow || impl->shadowEngine->shadowPlacements.empty())
 			return;
-		if (!impl->EpochCovered(EpochOfShape(ShapeKind::Shadow, kShadowShape)) || !impl->installedDraws || !impl->installedDraws->shadow) {
+		if (!impl->EpochCovered(EpochOfShape(ShapeKind::Shadow, kShadowShape)) || !impl->InstalledDraws() || !impl->InstalledDraws()->shadow) {
 			ShadowViews::Get().SetDrawable(false);
 			// Outside a hold this is a tap error. A missing payload alone is not, since a scene with no casters has none.
 			if (!impl->EpochCovered(EpochOfShape(ShapeKind::Shadow, kShadowShape)))

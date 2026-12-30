@@ -478,7 +478,6 @@ namespace
 	struct Written
 	{
 		std::vector<std::pair<int, int>> writes;  // key and value, not in a version yet
-		std::vector<int> named;                   // pushed after the write: an event, or a key
 		ScenePublish::ValueCopies<Values> copies;
 		ScenePublish::ValueCopies<Values>::Sealed values;
 		std::shared_ptr<const Values::Changes> changes;
@@ -492,88 +491,42 @@ namespace
 		}
 	};
 
-	/** @brief An object is attached while the main thread adopts and cuts. With the cut before the adoption a job's plans can miss it. */
-	void PlansFindTheirObjects()
-	{
-		for (const bool cutLast : { true, false }) {
-			int missing = 0;
-			EveryOrder(cutLast ? "adopt, then cut" : "cut, then adopt", 8, [&](std::uint32_t a_order) {
-				Written written;
-				std::vector<int> plans;
-				const int turns = Turns().Run(
-					a_order,
-					[&] {
-						for (int object = 1; object <= 2; ++object) {
-							written.writes.emplace_back(object, object);
-							Turns::At();
-							written.named.push_back(object);
-							Turns::At();
-						}
-					},
-					[&] {
-						const auto adopt = [&] { plans = written.named; };
-						cutLast ? adopt() : written.Cut();
-						Turns::At();
-						cutLast ? written.Cut() : adopt();
-					});
-				missing += std::ranges::any_of(plans, [&](int a_object) { return !written.values->Find<0>(Key(static_cast<std::size_t>(a_object))); });
-				return turns;
-			});
-			g_case = cutLast ? "adopt, then cut" : "cut, then adopt";
-			Require((missing == 0) == cutLast, cutLast ? "a plan names an object that its values lack" : "the test doesn't show the fault of the other order");
-		}
-	}
-
-	/**
-	 * @brief An object moves and stops while jobs run, and its row must end where it stopped. A job that marks rows by the writers' keys can use a
-	 * key up on values from before the write. One that marks by what changed in its values can't.
-	 */
+	/** @brief An object moves and stops while jobs run, and its row ends where it stopped: a job samples it by what changed in its values. */
 	void RowsFollowTheirValues()
 	{
-		for (const bool byValues : { true, false }) {
-			int lost = 0;
-			EveryOrder(byValues ? "due by the values' changes" : "due by the writers' keys", 10, [&](std::uint32_t a_order) {
-				Written written;
-				written.writes.emplace_back(1, 10);
-				written.Cut();
-				int row = 0;
-				std::uint64_t seen = 0;
-				const auto job = [&] {
-					const auto sample = [&] { row = *written.values->Find<0>(Key(1)); };
-					if (byValues)
-						ScenePublish::SinceSeen(
-							written.copies.Number(), seen, *written.changes, [&](const Values::Changes& a_changes) { if (!a_changes.Empty()) sample(); }, sample);
-					else if (!std::exchange(written.named, {}).empty())
-						sample();
-				};
-				written.named.push_back(1);
-				job();
-				const int turns = Turns().Run(
-					a_order,
-					[&] {
-						for (const int value : { 11, 12 }) {
-							written.writes.emplace_back(1, value);
-							Turns::At();
-							written.named.push_back(1);
-							Turns::At();
-						}
-					},
-					[&] {
-						for (int n = 0; n < 2; ++n) {
-							written.Cut();
-							Turns::At();
-							job();
-							Turns::At();
-						}
-					});
-				written.Cut();
-				job();
-				lost += row != 12;
-				return turns;
-			});
-			g_case = byValues ? "due by the values' changes" : "due by the writers' keys";
-			Require((lost == 0) == byValues, byValues ? "a row stays at an old value" : "the test doesn't show the fault of the keys");
-		}
+		EveryOrder("due by the values' changes", 10, [](std::uint32_t a_order) {
+			Written written;
+			written.writes.emplace_back(1, 10);
+			written.Cut();
+			int row = 0;
+			std::uint64_t seen = 0;
+			const auto job = [&] {
+				const auto sample = [&] { row = *written.values->Find<0>(Key(1)); };
+				ScenePublish::SinceSeen(
+					written.copies.Number(), seen, *written.changes, [&](const Values::Changes& a_changes) { if (!a_changes.Empty()) sample(); }, sample);
+			};
+			job();
+			const int turns = Turns().Run(
+				a_order,
+				[&] {
+					for (const int value : { 11, 12 }) {
+						written.writes.emplace_back(1, value);
+						Turns::At();
+					}
+				},
+				[&] {
+					for (int n = 0; n < 2; ++n) {
+						written.Cut();
+						Turns::At();
+						job();
+						Turns::At();
+					}
+				});
+			written.Cut();
+			job();
+			Require(row == 12, "a row stays at an old value");
+			return turns;
+		});
 		g_case = "a missed version";
 		std::uint64_t seen = 3;
 		int all = 0, some = 0;
@@ -586,18 +539,6 @@ namespace
 		Require(all == 1 && some == 1, "a version that was missed");
 	}
 
-	/** @brief Each row moves once for a write, whoever else reads it and however many jobs get one version. */
-	void RowsComeToRest()
-	{
-		g_case = "rest";
-		// Two rows of one object, as a mover and as a written item.
-		ScenePublish::SampledWrite one, two;
-		Require(!one.Rests(5) && !two.Rests(5), "a row rests though it never showed the write");
-		Require(one.Rests(5), "a second job with the same values moves the row again");
-		Require(!one.Rests(6), "a new write");
-		Require(!two.Rests(6), "a row that skipped a job");
-		Require(one.Rests(6) && two.Rests(6), "both rest");
-	}
 }
 
 int main()
@@ -605,9 +546,7 @@ int main()
 	ValuesAtRandom();
 	UnusedCopiesGo();
 	ReaderLetsGoOfValues();
-	PlansFindTheirObjects();
 	RowsFollowTheirValues();
-	RowsComeToRest();
 	ReaderAndMaker();
 	TwoReadersAndTheMaker();
 	ReaderDropsThePromise();

@@ -200,8 +200,6 @@ namespace SceneRenderer
 		CheckBindings(vertex, false);
 		CheckBindings(pixel, true);
 		auto built = std::make_shared<Built>();
-		AddUsage(vertex, false, built->usage[kColorVariant]);
-		AddUsage(pixel, true, built->usage[kColorVariant]);
 		// The vertex stage pulls its attributes.
 		PipelineDesc desc(a_layout, a_program->vertex, a_program->pixel, a_state.depthFormat);
 		desc.raster.rs.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : a_state.cull;

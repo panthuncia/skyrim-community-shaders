@@ -136,7 +136,5 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kForwardSortGroup = 64;  // must match ForwardSortCS.hlsl
 	inline bool DeferredRangeDrawn(const PassFrame& a_frame, std::uint32_t a_range) { return a_range < kDeferredRanges && !a_frame.deferred[a_range].empty(); }
 
-	struct PassStats;
-
 	struct IndexPool;
 }

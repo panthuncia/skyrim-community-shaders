@@ -174,10 +174,10 @@ namespace SceneRenderer
 			return false;
 		}
 		// Nothing draws into the map, so it stays empty.
-		if (!impl->installedDraws || !impl->installedDraws->shadow)
+		if (!impl->InstalledDraws() || !impl->InstalledDraws()->shadow)
 			return false;
 		const auto layout = LayoutOf(engine.occlusion[a_view].view, OcclusionSlot(a_view), OcclusionModeOf(a_view), OcclusionDepthTarget(a_view));
-		if (const auto& active = impl->revisions.active)
+		if (const auto& active = impl->AdoptedRevision())
 			if (const auto& fragment = active->Fragment(Impl::SceneRevisions::kShapeSlot + epoch))
 				if (const auto variants = fragment->Value<ShadowVariants>(); variants && !variants->shapes.empty() && variants->shapes.front()) {
 					const auto layouts = LayoutOf(*variants->shapes.front());
@@ -527,7 +527,7 @@ namespace SceneRenderer
 		const std::vector<ShadowViewLayout>& layouts = engine.shadowPlacements;
 		const std::uint32_t epoch = EpochOfShape(ShapeKind::Shadow, kShadowShape);
 		const auto revision = impl->RevisionOf(epoch);
-		const std::shared_ptr<const ShadowPayload> ahead = impl->installedDraws ? impl->installedDraws->shadow : nullptr;
+		const std::shared_ptr<const ShadowPayload> ahead = impl->InstalledDraws() ? impl->InstalledDraws()->shadow : nullptr;
 		if (!revision || !ahead || ahead->inputs.addresses.identity != in.addresses.identity) {
 			if (revision && impl->shadowUnbuilt++ == 0)
 				logger::warn("[DCLF] the shadow epoch of frame {} has no payload for its resources in the installed publication: not submitted <- UNBUILT", frameNumber);

@@ -10,11 +10,6 @@
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
-#include "SceneRenderer/Observe/Hooks.h"
-#include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Observe/ReportEvents.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
-#include "SceneRenderer/Render/Main/PassStatsCapture.h"
 #include "SceneRenderer/Render/Payload/Latched.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
@@ -37,7 +32,6 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <vector>
 
 namespace SceneRenderer
@@ -131,7 +125,6 @@ namespace SceneRenderer::Draws
 		Versioned retests;
 		// Phase 2's dispatch arguments, reset by the depth commit.
 		std::shared_ptr<org::Buffer> retestDispatch;
-		std::shared_ptr<PassStats> passStats;
 		std::shared_ptr<const ComputeProgram> forwardSort;
 		// A bit per register whose frame buffer is registered on the graph, such as LightLimitFix's t35-t37. Read instead of the captured ones.
 		std::uint32_t graphBuffers = 0;
@@ -285,171 +278,6 @@ namespace SceneRenderer::Draws
 	MainShapeInputs MainShapeInputsOf(const MainLayout& a_layout, bool a_depthOnly, CullMode a_cullMode);
 	std::shared_ptr<PassFrame> MakeMainShape(const MainShapeInputs& a_in);
 
-	/**
-	 * @brief The main draw passes' pipeline statistics per run lease index, recorded while Active. CS_DCLF_PASS_STATS logs them when an
-	 * index records again; a diagnostic capture reads every index's last results (PassStatsCapture::Read).
-	 */
-	struct PassStats
-	{
-		static constexpr std::uint32_t kRanges = 64;
-		enum Kind : std::uint32_t
-		{
-			kDepth,
-			kDepthPhaseTwo,
-			kColour,
-			kDecals,  // the colour segment's second pass
-			kKinds
-		};
-		static constexpr std::uint32_t kFields = 4;  // IA vertices, IA primitives, VS invocations, PS invocations
-		// Fills a readback range until the GPU resolves into it. No counter reaches it.
-		static constexpr std::uint64_t kNotRun = ~0ull;
-		rhi::QueryPoolPtr pool;
-		std::shared_ptr<org::Buffer> readback;          // a range per index and kind
-		std::vector<std::array<bool, kKinds>> written;  // by index
-		std::vector<std::uint32_t> rangeOf;             // by lease index, UINT32_MAX for none
-		std::uint32_t ranges = 0;
-		std::mutex mutex;
-		std::array<std::array<std::uint64_t, kFields>, kKinds> totals{};
-		std::array<std::uint32_t, kKinds> samples{};
-		std::array<std::uint32_t, kKinds> recorded{};  // recordings that resolve each kind, for the capture
-		std::uint32_t refused = 0;                     // runs without a range
-		// One query's result in the backend's layout: Vulkan writes the 4 counters asked for, D3D12 all 11 of its struct.
-		std::uint32_t stride = kFields * sizeof(std::uint64_t);
-		std::array<std::uint32_t, kFields> offsets{ 0, 8, 16, 24 };
-
-		std::uint64_t RangeAt(std::size_t a_slot, Kind a_kind) const { return (std::uint64_t(a_slot) * kKinds + a_kind) * stride; }
-		/** @brief The range's counters in kFields order. False while it holds kNotRun. */
-		bool Values(const void* a_mapped, std::size_t a_slot, Kind a_kind, std::array<std::uint64_t, kFields>& a_values) const
-		{
-			const auto* range = static_cast<const std::byte*>(a_mapped) + RangeAt(a_slot, a_kind);
-			for (std::uint32_t f = 0; f < kFields; ++f) {
-				std::memcpy(&a_values[f], range + offsets[f], sizeof(std::uint64_t));
-				if (a_values[f] == kNotRun)
-					return false;
-			}
-			return true;
-		}
-		void MarkNotRun(void* a_mapped, std::size_t a_slot, Kind a_kind) const
-		{
-			auto* range = static_cast<std::byte*>(a_mapped) + RangeAt(a_slot, a_kind);
-			for (std::uint32_t f = 0; f < kFields; ++f)
-				std::memcpy(range + offsets[f], &kNotRun, sizeof(std::uint64_t));
-		}
-
-		/** @brief CS_DCLF_PASS_STATS. */
-		static bool Enabled()
-		{
-			return DCLF::Diagnostics::Observe().passStats;
-		}
-
-		/** @brief A change re-records the passes, since their revision includes it. */
-		static bool Active()
-		{
-			return Enabled() || PassStatsCapture::active.load(std::memory_order_relaxed);
-		}
-
-		/** @brief Every range's last resolved results, summed per kind. */
-		PassStatsCapture::Sample ReadLatest()
-		{
-			PassStatsCapture::Sample sample;
-			sample.available = true;
-			const std::lock_guard lock(mutex);
-			sample.recorded = recorded;
-			sample.rangesUsed = ranges;
-			sample.rangesRefused = refused;
-			auto resource = readback->GetAPIResource();
-			void* mapped = nullptr;
-			resource.Map(&mapped);
-			if (!mapped)
-				return sample;
-			for (std::size_t slot = 0; slot < written.size(); ++slot) {
-				for (std::uint32_t kind = 0; kind < kKinds; ++kind) {
-					if (!written[slot][kind])
-						continue;
-					// written is set when a resolve is recorded, but a kept recording may not run again. The sentinel goes back after each read, so
-					// a range still holding it was not run since the last sample.
-					std::array<std::uint64_t, kFields> run{};
-					if (!Values(mapped, slot, Kind(kind), run)) {
-						++sample.notRun[kind];
-						continue;
-					}
-					for (std::uint32_t f = 0; f < kFields; ++f)
-						sample.sums[kind][f] += run[f];
-					++sample.runs[kind];
-					MarkNotRun(mapped, slot, Kind(kind));
-				}
-			}
-			resource.Unmap(0, 0);
-			return sample;
-		}
-
-		/**
-		 * @brief The run's range by its lease index, given on first use. An index is reused only once its run retired, so the next run reads
-		 * complete results. A run past kRanges gets UINT32_MAX and is not counted.
-		 */
-		std::uint32_t RangeOf(const org::RunRef& a_run)
-		{
-			const std::lock_guard lock(mutex);
-			if (rangeOf.size() <= a_run.lease)
-				rangeOf.resize(std::size_t(a_run.lease) + 1, UINT32_MAX);
-			auto& range = rangeOf[a_run.lease];
-			if (range == UINT32_MAX && ranges < written.size())
-				range = ranges++;
-			if (range == UINT32_MAX)
-				++refused;
-			return range;
-		}
-
-		/** @brief Reads the range's last results, then resets its query. Call before the pass begins. */
-		void Start(rhi::CommandList& a_commands, std::uint32_t a_slot, Kind a_kind)
-		{
-			if (a_slot >= written.size())
-				return;
-			const std::lock_guard lock(mutex);
-			if (written[a_slot][a_kind]) {
-				auto resource = readback->GetAPIResource();
-				void* mapped = nullptr;
-				resource.Map(&mapped);
-				if (mapped) {
-					std::array<std::uint64_t, kFields> values{};
-					if (Values(mapped, a_slot, a_kind, values)) {
-						for (std::uint32_t f = 0; f < kFields; ++f)
-							totals[a_kind][f] += values[f];
-						++samples[a_kind];
-					}
-					resource.Unmap(0, 0);
-				}
-			}
-			if (a_kind == kColour && samples[kColour] >= DCLF::Reports::Interval() && Enabled()) {
-				DCLF::Diagnostics::Notify(DCLF::Diagnostics::PassStatsReport{ totals, samples });
-				totals = {};
-				samples = {};
-			}
-			a_commands.ResetQueries(pool->GetHandle(), a_slot * kKinds + a_kind, 1);
-		}
-		void Begin(rhi::CommandList& a_commands, std::uint32_t a_slot, Kind a_kind) const
-		{
-			if (a_slot < written.size())
-				a_commands.BeginQuery(pool->GetHandle(), a_slot * kKinds + a_kind);
-		}
-		void End(rhi::CommandList& a_commands, std::uint32_t a_slot, Kind a_kind) const
-		{
-			if (a_slot < written.size())
-				a_commands.EndQuery(pool->GetHandle(), a_slot * kKinds + a_kind);
-		}
-		/** @brief Call after the pass ends. */
-		void Resolve(rhi::CommandList& a_commands, std::uint32_t a_slot, Kind a_kind)
-		{
-			if (a_slot >= written.size())
-				return;
-			a_commands.ResolveQueryData(pool->GetHandle(), a_slot * kKinds + a_kind, 1, readback->GetAPIResource().GetHandle(),
-				RangeAt(a_slot, a_kind));
-			const std::lock_guard lock(mutex);
-			written[a_slot][a_kind] = true;
-			++recorded[a_kind];
-		}
-	};
-
 	/** @brief The pipelines a main pass draws a draw family with, null for nothing, and its row's ref. */
 	struct FamilyPrepared
 	{
@@ -459,7 +287,6 @@ namespace SceneRenderer::Draws
 
 	struct PreparedDraws
 	{
-		PassStats* stats = nullptr;
 		std::array<std::uint32_t, kFramePushWords> framePushWords{};
 		std::shared_ptr<FrameTextureTables> frameTextures;  // PushFrameWords
 		std::shared_ptr<const PassFrame> frame;

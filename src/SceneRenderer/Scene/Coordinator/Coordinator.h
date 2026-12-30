@@ -273,7 +273,6 @@ namespace SceneRenderer
 		};
 		AccumulateInputStats TakeAccumulateInputStats();
 
-		using RevisionRequest = SceneRenderer::RevisionRequest;
 		using ScenePublication = SceneRenderer::ScenePublication;
 		struct ConstantsPostStats
 		{

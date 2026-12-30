@@ -290,8 +290,6 @@ namespace SceneRenderer
 		auto* host = RenderGraphRuntime::Get().Host();
 		const bool recordable = host && producer.inputs.asyncEpochs;
 		std::vector<std::shared_ptr<const RevisionFragment>> inputs;
-		// Why this revision names no recording for an epoch, for CoverageState.
-		std::array<std::string, kMaxEpochs> whyEmpty{};
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
 			const std::uint32_t slot = R::kRecordingSlot + e;
 			const auto& traits = EpochTraitsOf(e);
@@ -310,11 +308,6 @@ namespace SceneRenderer
 			const bool hasGraph = producer.inputs.epochBuilds[static_cast<std::size_t>(traits.segment)] != 0;
 			if (!recordable || !shapeFragment || traits.hostedBy != kNoEpoch || !hasGraph ||
 				(producer.inputs.cpuPipeline && !CpuPipelineRecords(e))) {
-				whyEmpty[e] = !recordable                 ? "nothing records: no host, or no async epochs" :
-				              !shapeFragment              ? "it has no shape" :
-				              traits.hostedBy != kNoEpoch ? "it is recorded in its host's" :
-				              !hasGraph                   ? "it has no graph yet" :
-				                                            "it has no CPU pipeline passes to record";
 				draft.Set(slot, nullptr);
 				continue;
 			}
@@ -331,7 +324,6 @@ namespace SceneRenderer
 			if (!fragment) {
 				// Async epochs stopped.
 				++rv.epochs[e].refused;
-				whyEmpty[e] = "the host refused its request: async epochs stopped";
 				draft.Set(slot, nullptr);
 				continue;
 			}
@@ -340,8 +332,7 @@ namespace SceneRenderer
 		}
 
 		try {
-			const std::uint64_t sequence = rv.assembler.Seal(std::move(draft));
-			rv.emptyRecordings = std::make_shared<const EmptyRecordings>(EmptyRecordings{ sequence, std::move(whyEmpty) });
+			rv.assembler.Seal(std::move(draft));
 			rv.revisionVersions = versions;
 			rv.revisionLayout = rv.layout;
 			++rv.seals;
@@ -355,7 +346,7 @@ namespace SceneRenderer
 	{
 		using R = SceneRevisions;
 		EpochRevision out;
-		if (const auto& active = revisions.active) {
+		if (const auto& active = AdoptedRevision()) {
 			out.shape = active->Fragment(R::kShapeSlot + a_epoch);
 			out.recordings = active->Get<RevisionRecordings>(R::kRecordingSlot + a_epoch);
 		}
