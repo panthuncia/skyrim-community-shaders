@@ -516,7 +516,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		void QueueSideContents(const winrt::com_ptr<ID3D11Texture2D>& a_copy, const Tripwire::ForeignDraws::SideTextureMapping& a_contents)
 		{
 			const auto sequence = g_uploadSequence.load(std::memory_order_acquire);
-			for (std::size_t level = 0; level < a_contents.levels.size(); ++level) {
+			for (std::size_t level = 0; level < a_contents.desc.MipLevels; ++level) {
 				const auto& from = a_contents.levels[level];
 				QueueLevel(sequence, a_copy.get(), level, from.SysMemPitch, from.pSysMem, from.SysMemSlicePitch);
 			}
@@ -537,6 +537,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			if (D3D11_TEXTURE2D_DESC desc{}; Tripwire::ForeignDraws::DescribeSideTexture(a_texture, desc)) {
 				a_self->made = static_cast<std::uint8_t>(TextureMade::SideCopy);
 				a_self->desc = desc;
+				a_self->desc.ArraySize = 1;  // a movie shows the first slice
 				a_self->desc.Usage = D3D11_USAGE_DEFAULT;
 				a_self->desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 				a_self->desc.CPUAccessFlags = 0;

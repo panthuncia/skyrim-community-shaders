@@ -424,13 +424,13 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				a_immediate->Unmap(a_staging, static_cast<UINT>(level));
 		}
 
-		/** @brief Maps every level without waiting. Null when that fails, or while the GPU has not finished the copy or there is no memory (a_later). */
+		/** @brief Maps every level of every slice without waiting. Null when that fails, or while the GPU has not finished the copy or there is no memory (a_later). */
 		std::shared_ptr<SideTextureMapping> MapStaging(ID3D11DeviceContext* a_immediate, ID3D11Texture2D* a_staging, const D3D11_TEXTURE2D_DESC& a_desc, bool& a_later)
 		{
 			a_later = false;
 			auto mapping = std::make_shared<SideTextureMapping>();
 			mapping->desc = a_desc;
-			for (UINT level = 0; level < a_desc.MipLevels; ++level) {
+			for (UINT level = 0; level < a_desc.MipLevels * a_desc.ArraySize; ++level) {
 				D3D11_MAPPED_SUBRESOURCE mapped{};
 				const HRESULT hr = a_immediate->Map(a_staging, level, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
 				if (FAILED(hr) || !mapped.pData) {
@@ -1772,7 +1772,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			return false;
 		a_texture->GetDesc(&a_desc);
 		// Read level by level.
-		return a_desc.ArraySize == 1 && a_desc.SampleDesc.Count == 1 && a_desc.MipLevels != 0;
+		return a_desc.SampleDesc.Count == 1 && a_desc.MipLevels != 0;
 	}
 
 	std::uint64_t WatchSideTexture(ID3D11Texture2D* a_texture, SideMappedCallback a_onMapped)

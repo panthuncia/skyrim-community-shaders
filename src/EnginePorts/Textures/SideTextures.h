@@ -20,7 +20,9 @@
  *   One that can never be made is settled at once, and only the plugin's next write tries again.
  * - The render thread only records the copy into the staging texture, maps and unmaps it. A lane reads the mapped bytes.
  * - A request for the view is answered once the copy is there, so its object joins the scene with the texture.
- * - A texture array or a multisampled texture is not copied: its materials get the null texture.
+ * - The copy holds what the view shows a game slot (SlotView.h): of an array one slice, of a cube array one cube, each with all mips. A write to any
+ *   part of the texture makes it again.
+ * - A multisampled or 3D texture is not copied. No game shader declares a slot for one, so its materials get the null texture, as D3D11 reads zero.
  */
 namespace RenderGraph::Engine::SideTextures
 {

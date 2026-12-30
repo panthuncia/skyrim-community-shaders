@@ -326,6 +326,7 @@ namespace RenderGraph::Engine::Textures
 			.BindFlags = a_info.bindFlags,
 			.MiscFlags = a_info.miscFlags,
 		};
+		record->srv = a_info.srv;
 		record->components[0] = info.image.components.r;
 		record->components[1] = info.image.components.g;
 		record->components[2] = info.image.components.b;
@@ -379,6 +380,20 @@ namespace RenderGraph::Engine::Textures
 		return true;
 	}
 
+	namespace
+	{
+		std::shared_ptr<const Texture> FindGraph(const std::shared_ptr<org::Resource>& a_graph)
+		{
+			if (!a_graph)
+				return nullptr;
+			std::shared_lock lock(g_registryMutex);
+			const auto found = g_registry.find(a_graph.get());
+			return found == g_registry.end() ? nullptr : found->second.lock();
+		}
+	}
+
+	std::shared_ptr<const Texture> Find(const ID3D11Resource& a_texture) { return FindGraph(Tripwire::GraphResourceOf(&a_texture)); }
+
 	std::shared_ptr<const Texture> Find(const ID3D11ShaderResourceView* a_view)
 	{
 		if (!a_view)
@@ -390,11 +405,7 @@ namespace RenderGraph::Engine::Textures
 			const_cast<ID3D11ShaderResourceView*>(a_view)->GetResource(resource.put());
 			graph = Tripwire::GraphResourceOf(resource.get());
 		}
-		if (!graph)
-			return nullptr;
-		std::shared_lock lock(g_registryMutex);
-		const auto found = g_registry.find(graph.get());
-		return found == g_registry.end() ? nullptr : found->second.lock();
+		return FindGraph(graph);
 	}
 
 	Stats GetStats()

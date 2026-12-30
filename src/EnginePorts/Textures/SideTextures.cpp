@@ -1,6 +1,7 @@
 #include "EnginePorts/Textures/SideTextures.h"
 
 #include "EnginePorts/Textures/GpuTextures.h"
+#include "EnginePorts/Textures/SlotView.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/ForeignDraws/EngineMirrors.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
@@ -94,14 +95,21 @@ namespace RenderGraph::Engine::SideTextures
 			if (!DirectX::IsTypeless(a_contents.desc.Format) && (FAILED(DirectX::ComputePitch(a_contents.desc.Format, width, height, ownRow, slice)) ||
 																	FAILED(DirectX::ComputePitch(a_view.Format, width, height, viewRow, slice)) || ownRow != viewRow))
 				return nullptr;
+			// The first slice's levels come first, then the next one's.
+			const auto slot = Textures::SlotViewOf(a_view);
+			if (!slot || std::size_t(slot->firstSlice + slot->slices) * a_contents.desc.MipLevels > a_contents.levels.size())
+				return nullptr;
 			Textures::CreateInfo info;
 			info.width = a_contents.desc.Width;
 			info.height = a_contents.desc.Height;
 			info.mips = a_contents.desc.MipLevels;
 			// A typeless texture has the same bytes in the view's own format.
 			info.format = a_view.Format;
-			info.initialData = a_contents.levels.data();
-			info.srv = a_view;
+			info.initialData = a_contents.levels.data() + std::size_t(slot->firstSlice) * info.mips;
+			info.srv = slot->desc;
+			info.depthOrArraySize = slot->slices;
+			if (slot->desc.ViewDimension == D3D11_SRV_DIMENSION_TEXTURECUBE)
+				info.miscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE;
 			info.name = fmt::format("Plugin texture {}x{}", info.width, info.height);
 			info.writtenOnce = true;
 			info.convert = true;
@@ -144,8 +152,8 @@ namespace RenderGraph::Engine::SideTextures
 			}
 			static std::atomic<std::uint32_t> s_logged{ 0 };
 			if (first && s_logged.fetch_add(1, std::memory_order_relaxed) < 16)
-				logger::info("[ORG] side textures: another plugin's texture ({}x{}, {} mips, {}) is on a material; {} after {:.1f} ms", a_copy.texture.Width, a_copy.texture.Height,
-					a_copy.texture.MipLevels, Util::FormatName(a_copy.desc.Format), copied ? "native made its copy" : "it could not be copied",
+				logger::info("[ORG] side textures: another plugin's texture ({}x{}, {} mips, {} slices, {}) is on a material; {} after {:.1f} ms", a_copy.texture.Width, a_copy.texture.Height,
+					a_copy.texture.MipLevels, a_copy.texture.ArraySize, Util::FormatName(a_copy.desc.Format), copied ? "native made its copy" : "it could not be copied",
 					std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - a_copy.asked).count());
 			if (copied)
 				DCLF::GpuTextures::Get().NoteViewChanged(a_copy.view);

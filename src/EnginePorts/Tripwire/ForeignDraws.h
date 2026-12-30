@@ -153,14 +153,14 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 	HRESULT CreateSideDepthStencilView(ID3D11Resource* a_resource, const D3D11_DEPTH_STENCIL_VIEW_DESC* a_desc, ID3D11DepthStencilView** a_out);
 
-	/** @brief Whether a_texture is another plugin's on the side device that CS can read (one slice, one sample). Any thread. */
+	/** @brief Whether a_texture is another plugin's on the side device that CS can read (one sample). Any thread. */
 	bool DescribeSideTexture(ID3D11Texture2D* a_texture, D3D11_TEXTURE2D_DESC& a_desc);
 
 	/** @brief A side texture's contents in a mapped staging texture, for one reader. */
 	struct SideTextureMapping
 	{
 		D3D11_TEXTURE2D_DESC desc{};
-		std::vector<D3D11_SUBRESOURCE_DATA> levels;  // pointers into the mapping, valid until read is set
+		std::vector<D3D11_SUBRESOURCE_DATA> levels;  // every mip of the first slice, then of the next. Pointers into the mapping, valid until read is set
 		bool again = false;                          // the reader sets it before read, for the same contents again: it had no memory for them
 		std::atomic<bool> read{ false };             // the reader's last act: a later present unmaps
 
