@@ -21,7 +21,7 @@ namespace SceneRenderer::Draws
 		Extensions::FrameBindingValues frameBindings{};
 		std::uint32_t sequenceDecals = 0;  // the sequences' decal range per group. A decal past it waits for their growth
 		SceneFit fit;                      // what the scene's buffers hold. An object past them waits
-		const void* identity = nullptr;  // the resources they are of
+		const void* identity = nullptr;    // the resources they are of
 	};
 
 	/** @brief Per-object records, rewritten only when the change log names a column they use. */

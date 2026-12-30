@@ -227,7 +227,6 @@ namespace SceneRenderer
 		void RegisterGraphBuilds();
 		bool graphBuildsRegistered = false;
 		void UpdateConditionsAtAdoption();
-		/** @brief Render thread, after the scene step. */
 		/** @brief Render thread. Gives back ready tickets of epochs not in a_submitted while recordings are outstanding. */
 		void ReleaseTicketsForRecordings(org::GraphHost& a_host, std::uint64_t a_submitted);
 		void PostRevisionInputs() override;
