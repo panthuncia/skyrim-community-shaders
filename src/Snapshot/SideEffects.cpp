@@ -68,9 +68,6 @@ namespace Snapshot::SideEffects
 		};
 		Stats stats;
 
-		// The main thread's render-unsafe bit (TLS +0x688), read at each capture.
-		std::atomic<std::uint32_t> g_mainBit{ 0 };
-
 		std::uint32_t& FrameCounter()
 		{
 			// BSGraphics::State+0x4C, AE 1.7.104 +0x54.
@@ -147,6 +144,11 @@ namespace Snapshot::SideEffects
 			{
 				if (t_renderHalf && a_stage >= 5 && a_stage <= 9)
 					return;
+				Signal(a_stage);
+			}
+
+			static void Signal(std::uint32_t a_stage)
+			{
 				func(a_stage);
 				if (a_stage >= 5 && a_stage <= 9)
 					StallProbe::OnLookHop(StallProbe::LookHop::Stage, static_cast<float>(a_stage));
@@ -160,23 +162,6 @@ namespace Snapshot::SideEffects
 			static void thunk([[maybe_unused]] bool a_set) {}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-
-		/**
-		 * @brief Sets event a_stage of the main thread's stage set (BSThreadStagesManager +8, set 1). The engine's SetJobTaskEvent would set the calling
-		 * thread's own set.
-		 */
-		void SignalMainStage(std::uint32_t a_stage)
-		{
-			// BSThreadStagesManager's global, which WaitForJobTask (SE 68167, AE 69516) reads first.
-			static REL::Relocation<const std::uintptr_t*> stagesManager{ REL::RelocationID(516849, 403108) };
-			const auto manager = *stagesManager;
-			const auto* sets = manager ? *reinterpret_cast<const std::uintptr_t* const*>(manager + 8) : nullptr;
-			const auto set = sets ? sets[1] : 0;
-			const auto* events = set ? *reinterpret_cast<const HANDLE* const*>(set) : nullptr;
-			if (!events || !::SetEvent(events[a_stage]))
-				RenderGraph::Fatal("snapshot side effects", fmt::format("stage event {} of the main thread's set could not be set ({})", a_stage, ::GetLastError()));
-			StallProbe::OnLookHop(StallProbe::LookHop::Stage, static_cast<float>(a_stage));
-		}
 
 		// HighActorCuller. +0x148 is null until its first run initialises it.
 		constexpr std::size_t kCullerReady = 0x148;
@@ -602,15 +587,15 @@ namespace Snapshot::SideEffects
 			animatedVerdicts.clear();
 		}
 
-		/** @brief TLS +0x688 and +0x880. */
-		void ReadMainBit()
+		/** @brief The main thread's render-unsafe bit (TLS +0x688). Fatal unless the thread signals stage set 1 (+0x880). */
+		std::uint32_t MainThreadBit()
 		{
 			const auto* tls = EngineTls();
 			const auto bit = tls ? *reinterpret_cast<const std::uint32_t*>(tls + 0x688) : 0u;
 			const auto set = tls ? *reinterpret_cast<const std::uint32_t*>(tls + 0x880) : 0u;
 			if (set != 1 || std::popcount(bit) != 1)
 				RenderGraph::Fatal("snapshot side effects", fmt::format("the main thread's stage set is {} and its render-unsafe bit {:#x}; expected set 1 and one bit", set, bit));
-			g_mainBit.store(bit, std::memory_order_relaxed);
+			return bit;
 		}
 
 		/**
@@ -705,7 +690,6 @@ namespace Snapshot::SideEffects
 	void AfterCapture(const FrameSnapshot& a_snapshot)
 	{
 		++stats.updates;
-		ReadMainBit();
 		AcceptQueuedDecals();
 		CountFadeEnable(a_snapshot.kind == FrameKind::World);
 		WriteCsEngineState();
@@ -749,10 +733,10 @@ namespace Snapshot::SideEffects
 		std::atomic_ref<std::uint32_t>(FrameCounter()).fetch_add(1, std::memory_order_relaxed);
 		// While the bit is set the jobs queue their scene graph changes, so it goes only once nothing on this thread walks the graph for the frame (SE
 		// 38080, AE 39034).
-		std::atomic_ref<std::uint32_t>(RenderUnsafeMask()).fetch_and(~g_mainBit.load(std::memory_order_relaxed), std::memory_order_acq_rel);
+		std::atomic_ref<std::uint32_t>(RenderUnsafeMask()).fetch_and(~MainThreadBit(), std::memory_order_acq_rel);
 		// Last, since the engine's later writers start here.
 		for (std::uint32_t stage = 5; stage <= 9; ++stage)
-			SignalMainStage(stage);
+			SetStageEvent::Signal(stage);
 	}
 
 	std::byte* EngineTls()
