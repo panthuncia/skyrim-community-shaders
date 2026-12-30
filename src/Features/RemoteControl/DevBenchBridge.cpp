@@ -244,22 +244,13 @@ namespace
 				return json{ { "error", "unknown or missing shortName" }, { "shortName", shortName } };
 			if (target->IsAlwaysEnabled())
 				return json{ { "error", "feature is always enabled" }, { "shortName", shortName } };
-			const uint frame = EnqueuedFrame();
-			// If `enabled` is omitted we flip the CURRENT value — but that read must happen on
-			// the render thread INSIDE the job: computing !target->loaded here on the listener
-			// thread lets concurrent toggles all observe the same stale value and enqueue
-			// identical results. With an explicit `enabled`, apply it verbatim.
-			// Threading contract: Feature::loaded is a public flag the render pipeline reads
-			// per-frame via ForEachLoadedFeature without synchronization, hot-toggled by direct
-			// assignment — change it ONLY on the render thread. The applied value is reported via
-			// the communityshaders.feature.changed event (authoritative; the response can't know an
-			// implicit flip's result synchronously).
-			const bool hasExplicit = a_args.contains("enabled");
-			const bool explicitVal = a_args.value("enabled", false);
-			RenderJobs().Push([target, hasExplicit, explicitVal, shortName]() {
-				const bool applied = hasExplicit ? explicitVal : !target->loaded;
+			// Feature::loaded is a public flag that the render pipeline reads every frame without synchronization, so it changes only on
+			// the render thread. Flipping it reads it there too, or two calls at once could both see the old value.
+			const auto enabled = a_args.contains("enabled") ? std::optional(a_args.value("enabled", false)) : std::nullopt;
+			return RunOnRenderThread([target, enabled, shortName]() -> json {
+				const bool applied = enabled.value_or(!target->loaded);
 				if (applied && !target->loaded && !g_toggledOffFeatures.contains(target))
-					return;
+					return json{ { "error", "the feature did not load at the start, so it cannot be turned on now" }, { "shortName", shortName } };
 				SceneSettingsManager::SceneLayerGuard sceneLayerGuard;
 				if (target->loaded && !applied)
 					g_toggledOffFeatures.insert(target);
@@ -268,18 +259,15 @@ namespace
 					const std::string payload = DumpForDevBench(json{ { "shortName", shortName }, { "enabled", applied } });
 					dvb->EmitEvent("communityshaders.feature.changed", payload.c_str());
 				}
+				return json{ { "action", "toggle" }, { "shortName", shortName }, { "applied", true }, { "enabled", applied } };
 			});
-			json r{ { "action", "toggle" }, { "shortName", shortName }, { "queued", true }, { "enqueued_at_frame", frame } };
-			if (hasExplicit)
-				r["requested"] = explicitVal;  // implicit flip's result arrives via the event
-			return r;
 		}
 
 		if (shortName.empty())
 			return json{ { "error", "missing required parameter 'shortName'" }, { "action", action } };
 
 		// get / set / reset operate on a loaded feature. FindFeatureByShortName filters on
-		// Feature::loaded, which queued toggles change on the render thread — so resolve the
+		// Feature::loaded, which toggles change on the render thread — so resolve the
 		// target INSIDE the job for each action, never on the listener thread.
 
 		if (action == "get") {
@@ -306,13 +294,9 @@ namespace
 				if (!feature)
 					return json{ { "error", "feature not found or not loaded" }, { "shortName", shortName } };
 				SceneSettingsManager::SceneLayerGuard sceneLayerGuard;
-				try {
-					feature->LoadSettings(blob);
-					logger::info("DevBenchBridge: feature(set, {}) applied", shortName);
-					return json{ { "action", "set" }, { "shortName", shortName }, { "applied", true } };
-				} catch (const std::exception& e) {
-					return json{ { "error", "LoadSettings threw" }, { "shortName", shortName }, { "detail", e.what() } };
-				}
+				feature->LoadSettings(blob);
+				logger::info("DevBenchBridge: feature(set, {}) applied", shortName);
+				return json{ { "action", "set" }, { "shortName", shortName }, { "applied", true } };
 			});
 		}
 
@@ -322,13 +306,9 @@ namespace
 				if (!feature)
 					return json{ { "error", "feature not found or not loaded" }, { "shortName", shortName } };
 				SceneSettingsManager::SceneLayerGuard sceneLayerGuard;
-				try {
-					feature->RestoreDefaultSettings();
-					logger::info("DevBenchBridge: feature(reset, {}) applied", shortName);
-					return json{ { "action", "reset" }, { "shortName", shortName }, { "applied", true } };
-				} catch (const std::exception& e) {
-					return json{ { "error", "RestoreDefaultSettings threw" }, { "shortName", shortName }, { "detail", e.what() } };
-				}
+				feature->RestoreDefaultSettings();
+				logger::info("DevBenchBridge: feature(reset, {}) applied", shortName);
+				return json{ { "action", "reset" }, { "shortName", shortName }, { "applied", true } };
 			});
 		}
 
@@ -478,7 +458,7 @@ namespace
 			uint32_t frameCount = 1;
 			if (a_args.contains("frames") && a_args["frames"].is_number())
 				frameCount = static_cast<uint32_t>(std::clamp(a_args["frames"].get<int>(), 1, 120));
-			// All on the render thread: queued toggles change Feature::loaded there,
+			// All on the render thread: toggles change Feature::loaded there,
 			// and TriggerCapture invalidates RenderDoc's non-atomic capture-list cache the
 			// UI/render thread reads.
 			return RunOnRenderThread([frameCount, frame]() -> json {
@@ -759,17 +739,7 @@ namespace
 		return json{ { "error", "unknown action (reload|status)" }, { "action", action } };
 	}
 
-	/**
-	 * @brief Builds a JSON response for global settings operations.
-	 *
-	 * Enqueues a render thread job to perform the specified action on the global Community Shaders
-	 * configuration. Returns immediately with queuing status and frame information.
-	 *
-	 * @param a_args JSON object containing an "action" field: `save`, `load`, or `reset`.
-	 * @return JSON object with `action`, `queued`, and `enqueued_at_frame` on success;
-	 *         `error` and optionally `action` on validation failure.
-	 */
-
+	/** @brief The global settings: save, load or reset them on the render thread, and answer with the outcome. */
 	json BuildSettingsResult(const json& a_args)
 	{
 		const std::string action = a_args.value("action", std::string{});
@@ -778,63 +748,42 @@ namespace
 		auto* state = globals::state;
 		if (!state)
 			return json{ { "error", "State singleton unavailable" } };
-		const uint frame = EnqueuedFrame();
 
-		// State::Save/Load read and write the on-disk USER config and touch every feature's
-		// settings; both must run on the render thread for the same reason feature(set) does.
-		// Contain failures inside the job: HandleCall's guard no longer applies once this runs
-		// on the render thread, so a malformed config / Save|Load throw would end the
-		// game after we already replied "queued". Degrade to a logged error instead.
-		if (action == "save") {
-			RenderJobs().Push([state]() {
-				try {
-					state->Save();
-					logger::info("DevBenchBridge: settings(save) applied");
-				} catch (const std::exception& e) {
-					logger::error("DevBenchBridge: settings(save) failed: {}", e.what());
-				} catch (...) {
-					logger::error("DevBenchBridge: settings(save) failed (unknown)");
-				}
-			});
-			return json{ { "action", "save" }, { "queued", true }, { "enqueued_at_frame", frame } };
-		}
+		// Both read or write the settings of every feature, which belong to the render thread.
+		const auto save = [action, state]() -> json {
+			if (!state->Save())
+				return json{ { "error", "the settings were not saved; CommunityShaders.log says why" }, { "action", action } };
+			logger::info("DevBenchBridge: settings({}) applied", action);
+			return json{ { "action", action }, { "applied", true } };
+		};
+		if (action == "save")
+			return RunOnRenderThread(save);
 		if (action == "load") {
-			RenderJobs().Push([state]() {
-				try {
-					state->Load(/*allowReload=*/true);
-					logger::info("DevBenchBridge: settings(load) applied");
-				} catch (const std::exception& e) {
-					logger::error("DevBenchBridge: settings(load) failed: {}", e.what());
-				} catch (...) {
-					logger::error("DevBenchBridge: settings(load) failed (unknown)");
-				}
+			return RunOnRenderThread([state]() -> json {
+				state->Load(/*allowReload=*/true);
+				logger::info("DevBenchBridge: settings(load) applied");
+				return json{ { "action", "load" }, { "applied", true } };
 			});
-			return json{ { "action", "load" }, { "queued", true }, { "enqueued_at_frame", frame } };
 		}
 		if (action == "reset") {
-			// Restore every feature to its defaults, then persist. Mirrors what the UI's
-			// global reset does: per-feature RestoreDefaultSettings followed by a Save.
-			RenderJobs().Push([state]() {
+			// As the menu's global reset: every feature's defaults, then a save.
+			return RunOnRenderThread([save]() -> json {
 				SceneSettingsManager::SceneLayerGuard sceneLayerGuard;
+				json failed = json::array();
 				for (auto* f : Feature::GetFeatureList()) {
+					// One feature's failure does not stop the rest.
 					try {
 						f->RestoreDefaultSettings();
 					} catch (const std::exception& e) {
 						logger::error("DevBenchBridge: settings(reset) {} threw: {}", f->GetShortName(), e.what());
-					} catch (...) {
-						logger::error("DevBenchBridge: settings(reset) {} threw (unknown)", f->GetShortName());
+						failed.push_back(f->GetShortName());
 					}
 				}
-				try {
-					state->Save();
-					logger::info("DevBenchBridge: settings(reset) applied");
-				} catch (const std::exception& e) {
-					logger::error("DevBenchBridge: settings(reset) save failed: {}", e.what());
-				} catch (...) {
-					logger::error("DevBenchBridge: settings(reset) save failed (unknown)");
-				}
+				json result = save();
+				if (!failed.empty())
+					result["failed"] = std::move(failed);
+				return result;
 			});
-			return json{ { "action", "reset" }, { "queued", true }, { "enqueued_at_frame", frame } };
 		}
 		return json{ { "error", "unknown action (save|load|reset)" }, { "action", action } };
 	}
@@ -879,7 +828,7 @@ namespace
 	// the input schemas.
 	constexpr DevBenchBridge::Tool kTools[] = {
 		{ "communityshaders.feature", &BuildFeatureResult,
-			R"({"description":"All Community Shaders graphics-feature operations — enumerate, inspect settings, mutate settings, restore defaults, toggle on/off. Action-dispatched. list: returns an array of {name,shortName,loaded,version,category,isCore,inMenu}; features with restart-gated settings also include restartFields:[{key,label,pending}]. get: params shortName, returns the SaveSettings blob (null if the feature has no override; set/reset then no-op). set: params shortName, settings (object). reset: params shortName, calls RestoreDefaultSettings. toggle: params shortName, enabled (boolean, OPTIONAL — omit to flip the current loaded state); flips Feature::loaded.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["list","get","set","reset","toggle"]},"shortName":{"type":"string"},"settings":{"type":"object"},"enabled":{"type":"boolean"}}}})" },
+			R"({"description":"All Community Shaders graphics-feature operations — enumerate, inspect settings, mutate settings, restore defaults, toggle on/off. Action-dispatched. list: returns an array of {name,shortName,loaded,version,category,isCore,inMenu}; features with restart-gated settings also include restartFields:[{key,label,pending}]. get: params shortName, returns the SaveSettings blob (null if the feature has no override; set/reset then no-op). set: params shortName, settings (object). reset: params shortName, calls RestoreDefaultSettings. toggle: params shortName, enabled (boolean, OPTIONAL — omit to flip the current loaded state); flips Feature::loaded -> {applied,enabled}; a feature that did not load at the start cannot be turned on. set, reset and toggle answer once applied, or with {error,detail}.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["list","get","set","reset","toggle"]},"shortName":{"type":"string"},"settings":{"type":"object"},"enabled":{"type":"boolean"}}}})" },
 		{ "communityshaders.inspect", &BuildInspectResult,
 			R"({"description":"Read non-feature Community Shaders engine state. Kind-dispatched; response is a JSON object. kind=state -> {plugin,frame_count}. kind=shadercache -> {compiling,completedTasks,totalTasks,frame_count}. kind=profiler -> {frame:{ms,avgMs,p95Ms,p99Ms,samples,frameGeneration} (engine-frame wall clock; presents run ~2x when frameGeneration),totalGpuMs,frame_count,passes:[{name,gpuMs,gpuAvgMs,gpuP95Ms,gpuP99Ms,gpuHistory:[...]}]}; optional filter param to match pass names.","readOnly":true,"inputSchema":{"type":"object","properties":{"kind":{"type":"string","enum":["state","shadercache","profiler"]},"filter":{"type":"string"}},"required":["kind"]}})" },
 		{ "communityshaders.shadercache", &BuildShadercacheResult,
@@ -891,7 +840,7 @@ namespace
 		{ "communityshaders.frames", &BuildFramesResult,
 			R"({"description":"Per-frame timings for benchmarks: Present-to-Present frame time, CPU time of the Present thread and of the whole process, frame-generation flag. Idle until started. Action-dispatched. start -> {id} or {error} while a recording is pending or running; recording begins at the next Present and ends at stop or after 16384 frames (full). stop -> {id,recording,frames,full}; takes effect at the next Present, so poll status until recording is false. status -> {id,recording,frames,full}. read -> {id,recording,frames,full,tscHz,presentThreadId,columns:{frameMs,presentThreadCpuMs,processCpuMs,frameGeneration}}: equal-length arrays, one entry per frame, ms rounded to 4 decimals.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["start","stop","status","read"]}},"required":["action"]}})" },
 		{ "communityshaders.settings", &BuildSettingsResult,
-			R"({"description":"Save, load, or reset the GLOBAL Community Shaders user configuration (the *.json files in Data/SKSE/Plugins/CommunityShaders). Action-dispatched, all fire-and-forget on the render thread. save: persist current settings (State::Save). load: re-read settings from disk and apply (State::Load). reset: restore every feature to its defaults then persist. Use after communityshaders.feature set/reset to make changes durable, or to roll an A/B session back to the saved baseline.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["save","load","reset"]}},"required":["action"]}})" },
+			R"({"description":"Save, load, or reset the GLOBAL Community Shaders user configuration (the *.json files in Data/SKSE/Plugins/CommunityShaders). Action-dispatched; each answers {action,applied} once it ran on the render thread, or {error,detail}. save: persist current settings (State::Save). load: re-read settings from disk and apply (State::Load). reset: restore every feature to its defaults then persist. Use after communityshaders.feature set/reset to make changes durable, or to roll an A/B session back to the saved baseline.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["save","load","reset"]}},"required":["action"]}})" },
 		{ "communityshaders.devflags", &BuildDevFlagsResult,
 			R"({"description":"Named runtime booleans guarding temporary candidate code paths (DEV_FLAG(\"tmp::name\") in C++), for screening a change on and off in one launch. Flags read false until set and reset at every launch. Action-dispatched. set: params flags (object of name -> boolean; all validated before any is applied). list (default): every flag a call site has read or set. reset: every flag false. All return {flags:{name:bool}}.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["set","list","reset"]},"flags":{"type":"object","additionalProperties":{"type":"boolean"}}}}})" },
 		{ "communityshaders.pipelines", &BuildPipelinesResult,

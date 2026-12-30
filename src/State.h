@@ -118,8 +118,8 @@ public:
 	 * @param a_allowReload If true, retries once after a parse error.
 	 */
 	void Load(bool a_allowReload = true);
-	/** @brief Writes the user's edits and the core settings to SettingsUser.json. */
-	void Save();
+	/** @brief Writes the user's edits and the core settings to SettingsUser.json. @return False when that failed, which is logged. */
+	bool Save();
 	/**
 	 * @brief Writes every feature's code defaults to FeatureDefaults.json, for reference.
 	 * @return The written file, or an empty path if the write failed.

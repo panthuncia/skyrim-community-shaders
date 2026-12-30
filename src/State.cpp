@@ -723,7 +723,7 @@ void State::LoadFromJson(nlohmann::json& settings)
 	InvalidateEditsUnderBaselines();
 }
 
-void State::Save()
+bool State::Save()
 {
 	const auto configPath = Util::PathHelpers::GetSettingsUserPath().string();
 
@@ -738,15 +738,16 @@ void State::Save()
 		settings[UnifiedPresetCatalog::kUserSettingsKey] = catalog.SerializeActiveState();
 	} catch (const std::exception& e) {
 		logger::error("Failed to serialize settings, leaving {} untouched. Error: {}", configPath, e.what());
-		return;
+		return false;
 	}
 
-	if (Util::FileHelpers::WriteJsonAtomically(configPath, settings, 1, "config")) {
-		logger::info("Saving settings to {}", configPath);
-		userFeatureEdits = std::move(savedEdits);
-		releasedFeatureEdits.clear();
-		MarkSettingsSaved();
-	}
+	if (!Util::FileHelpers::WriteJsonAtomically(configPath, settings, 1, "config"))
+		return false;
+	logger::info("Saving settings to {}", configPath);
+	userFeatureEdits = std::move(savedEdits);
+	releasedFeatureEdits.clear();
+	MarkSettingsSaved();
+	return true;
 }
 
 std::filesystem::path State::DumpFeatureDefaults() const
