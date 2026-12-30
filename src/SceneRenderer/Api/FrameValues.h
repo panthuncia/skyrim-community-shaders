@@ -27,10 +27,15 @@ namespace SceneRenderer::Api
 		std::shared_ptr<const void> input;
 	};
 
+	/** @brief The bytes a copy of the frame values' scatter writes at once (FrameValuesScatterCS.hlsl). */
+	inline constexpr std::uint32_t kFrameRowAlignment = 16;
+
 	/**
 	 * @brief A frame row set. The feature journals its rows, and each frame only the missing runs are sent, into one buffer that the frame
 	 * values' scatter writes in place.
 	 *
+	 * - stride: a multiple of kFrameRowAlignment. The scatter copies whole blocks of that size, so a shorter row's copy would write over
+	 *   the start of the next row.
 	 * - require: snapshot builder, per revision. The rows the buffer must hold for the revision's tables. It may read only the tables and
 	 *   the posted rows, because a revision whose inputs did not change is kept without calling it.
 	 * - postRows: render thread, each frame. A row count that the tables do not hold. A change makes a new revision.
