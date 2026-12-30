@@ -636,10 +636,9 @@ namespace SceneRenderer
 		std::string DescribeUncaptured(const RE::BSGeometry* a_geometry, const JoinResult& a_result) const;
 		void RecordJoinDerivation(const OrderEntry& a_entry, const JoinResult& a_result, const JoinFrame& a_frame,
 			const LightingDescriptors& a_descriptors, const JoinBinding& a_binding, Tracked::Derived& a_derived);
-		void PatchJoin(const OrderEntry& a_entry, const JoinResult& a_result, JoinFrame& a_frame, ObjectRecord& a_object, std::uint32_t a_objectId,
-			const LightingDescriptors& a_descriptors, const JoinBinding& a_binding);
+		/** @brief Writes the binding into the slot's record, which becomes a resident. */
+		void PatchJoin(const OrderEntry& a_entry, std::uint32_t a_slot, const LightingDescriptors& a_descriptors, const JoinBinding& a_binding);
 		void SettleJoinResidency();
-		void ApplyAccumulatePatch(const AccumulatePatch& a_patch);
 		void LeaveMainForRebind(std::uint32_t a_slot);
 		bool RebindKeepsDrawing(std::uint32_t a_slot) const;
 		bool RefractionGroupWaits(std::uint32_t a_slot, const void* a_group, std::uint32_t a_pipeline) const;

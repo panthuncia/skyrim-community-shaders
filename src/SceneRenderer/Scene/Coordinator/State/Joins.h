@@ -4,7 +4,7 @@
 #include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
-// The pass's membership passes, the bind queue and its evaluations, and the patches they make.
+// The pass's membership passes, the bind queue and its evaluations.
 
 namespace SceneRenderer::Scene
 {
@@ -14,16 +14,6 @@ namespace SceneRenderer::Scene
 		ankerl::unordered_dense::map<const RE::BSGeometry*, AccumulatedPass> accumulatedLayerPasses;
 		// Settled fades' pipelines asked for ahead of their rebind. The pipeline lane builds a key once, so each is asked for once per table set.
 		ankerl::unordered_dense::set<PipelineKey, PipelineKeyHash> settledAsked;
-		// Values only, so nothing is dereferenced when it is applied.
-		struct AccumulatePatch
-		{
-			std::uint32_t object = 0, material = 0, pipeline = 0, flags = 0;
-			std::uint32_t featureBits = 0;
-			float fadeDistance = 0.0f;
-			ObjectAncestorValue ancestorValue{};
-			bool projectedUV = false, landBlend = false;
-			std::uint64_t decalKey = 0;
-		};
 		/** @brief Pure. The merge stores the results in queue order. */
 		struct JoinPre
 		{
@@ -65,8 +55,6 @@ namespace SceneRenderer::Scene
 			PipelineKey key{};
 			std::uint32_t staticFlags = 0;
 			std::uint32_t featureBits = 0;  // made with the static flags
-			bool ancestorSet = false;       // taken again, since the ancestor map moved
-			std::int32_t ancestorValue = -1;
 		};
 		std::vector<JoinPre> joinPres;
 		std::vector<JoinResult> joinResults;

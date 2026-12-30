@@ -33,36 +33,6 @@ namespace SceneRenderer::Scene
 		}
 	}
 
-	void Coordinator::ApplyAccumulatePatch(const AccumulatePatch& a_patch)
-	{
-		const std::uint32_t objectId = a_patch.object;
-		const AccumulateSnapshot before(tables, objectId);
-		auto& object = tables.objects[objectId];
-		object.materialIndex = a_patch.material;
-		object.pipelineIndex = a_patch.pipeline;
-		object.flags = a_patch.flags;
-		tables.fadeDistance[objectId] = a_patch.fadeDistance;
-		tables.featureBits[objectId] = a_patch.featureBits;
-		tables.draws[objectId].pipelineIndex = a_patch.pipeline;
-		tables.ancestorValue[objectId] = a_patch.ancestorValue;
-		bool extrasWritten = false;
-		if (a_patch.projectedUV || a_patch.landBlend) {
-			if (tables.extraOffset[objectId] == kNoExtraRows)
-				tables.extraOffset[objectId] = tables.AllocateExtras();
-			// Rows rewritten in a kept block change no offset, so without this the uploads would never send them.
-			extrasWritten = WriteObjectExtras(objectId);
-		} else {
-			tables.FreeExtras(objectId);
-		}
-		tables.residentSlot[objectId] = 1;
-		before.NoteWrite(tables, objectId);
-		if (extrasWritten)
-			tables.NoteChange(objectId, kChangeExtras);
-		// The earliest it can join the set is the next frame's values.
-		NameShading(objectId, true);
-		ComponentsAccumulated(objectId, a_patch.decalKey);
-	}
-
 	void Coordinator::RefreshAncestorValues()
 	{
 		for (auto& [geometry, entry] : tracked)
@@ -118,7 +88,6 @@ namespace SceneRenderer::Scene
 	{
 		bool interior;
 		std::uint32_t biasWitness;
-		bool ancestorValueOn;
 	};
 
 	struct Coordinator::JoinBinding
@@ -143,8 +112,7 @@ namespace SceneRenderer::Scene
 
 		TracyCZoneEnd(captureZone);
 
-		const bool ancestorValueOn = Api::AncestorValueOn();
-		JoinFrame frame{ frameInterior, DecalBiasWitness(), ancestorValueOn };
+		JoinFrame frame{ frameInterior, DecalBiasWitness() };
 
 		// Every other record keeps its binding, or has none and is only a culling candidate.
 		accumulateOrder.clear();
@@ -216,7 +184,6 @@ namespace SceneRenderer::Scene
 		if (a_result.kind == JoinResult::Kind::Skip)
 			return;
 		const std::uint32_t objectId = layer ? trackedEntry->layerSlot : trackedEntry->slot;
-		auto& object = tables.objects[objectId];
 		// Earlier joins in this loop may have re-keyed the cached derivation's slots.
 		auto& derived = layer ? trackedEntry->layerDerived : trackedEntry->derived;
 		bool derivedHit = a_result.derivedWitness && derived.pipelineSlot < tables.pipelines.size() && tables.pipelineSlots.Alive(derived.pipelineSlot) &&
@@ -283,7 +250,7 @@ namespace SceneRenderer::Scene
 			}
 			LeaveMainForRebind(objectId);
 		}
-		PatchJoin(a_entry, a_result, a_frame, object, objectId, descriptors, binding);
+		PatchJoin(a_entry, objectId, descriptors, binding);
 	}
 
 	void Coordinator::RequestSettledPipeline(const OrderEntry& a_entry, const JoinResult& a_result)
@@ -452,48 +419,51 @@ namespace SceneRenderer::Scene
 		derived.materialSlot = materialSlot;
 	}
 
-	void Coordinator::PatchJoin(const OrderEntry& a_entry, const JoinResult& a_result, JoinFrame& a_frame, ObjectRecord& a_object, std::uint32_t a_objectId,
-		const LightingDescriptors& a_descriptors, const JoinBinding& a_binding)
+	void Coordinator::PatchJoin(const OrderEntry& a_entry, std::uint32_t a_slot, const LightingDescriptors& a_descriptors, const JoinBinding& a_binding)
 	{
-		RE::BSGeometry* geometry = a_entry.geometry;
-		Tracked* trackedEntry = a_entry.tracked;
-		const AccumulatedPass* accumulated = a_entry.accumulated;
-		const bool layer = a_entry.layer;
-		const std::uint32_t objectId = a_objectId;
-		const auto& descriptors = a_descriptors;
-		const std::uint32_t pipelineSlot = a_binding.pipelineSlot, materialSlot = a_binding.materialSlot;
-		const bool landBlendRecord = Extensions::TechniqueExtras(descriptors.technique) == Api::ObjectExtras::LandBlend;
-		AccumulatePatch patch;
-		patch.object = objectId;
-		patch.material = materialSlot;
-		patch.pipeline = pipelineSlot;
-		patch.projectedUV = descriptors.projectedUV;
-		patch.landBlend = landBlendRecord;
-		// Membership is CommitSet's, which keeps a record being bound out of the set.
-		patch.flags = (a_object.flags & kSceneKeptFlags) | a_binding.staticFlags | (accumulated->sunTest ? kObjectSunTest : 0u) |
-		              (accumulated->fadeDistance != 0.0f ? kObjectFadeTest : 0u) | (accumulated->heightTest ? kObjectHeightTest : 0u) |
-		              (patch.projectedUV ? kObjectProjectedUV : 0u) | (patch.landBlend ? kObjectLandBlend : 0u) |
-		              ((PhasesIn(tables, objectId) & kSetMain) ? kObjectMember : 0u);
-		if (PhasesIn(tables, objectId) & kSetMain)
+		const AccumulatedPass& pass = *a_entry.accumulated;
+		if (Api::AncestorValueOn() && a_entry.tracked->ancestorMapGeneration != ancestorMapGeneration)
+			RefreshAncestorValue(*a_entry.tracked);
+		const auto columnsBefore = tables.ColumnsOf(a_slot);
+		const bool member = (PhasesIn(tables, a_slot) & kSetMain) != 0;
+		if (member)
 			++defects.patchedMembers;
-		patch.fadeDistance = accumulated->fadeDistance;
-		patch.featureBits = a_binding.featureBits;
-		if (a_frame.ancestorValueOn) {
-			if (a_result.ancestorSet) {
-				trackedEntry->ancestorValue = a_result.ancestorValue;
-				trackedEntry->ancestorMapGeneration = ancestorMapGeneration;
-			}
-			patch.ancestorValue.value = trackedEntry->ancestorValue;
+		const bool landBlend = Extensions::TechniqueExtras(a_descriptors.technique) == Api::ObjectExtras::LandBlend;
+		auto& object = tables.objects[a_slot];
+		object.materialIndex = a_binding.materialSlot;
+		object.pipelineIndex = a_binding.pipelineSlot;
+		// Membership is CommitSet's, which keeps a record being bound out of the set.
+		object.flags = (object.flags & kSceneKeptFlags) | a_binding.staticFlags | (pass.sunTest ? kObjectSunTest : 0u) |
+		               (pass.fadeDistance != 0.0f ? kObjectFadeTest : 0u) | (pass.heightTest ? kObjectHeightTest : 0u) |
+		               (a_descriptors.projectedUV ? kObjectProjectedUV : 0u) | (landBlend ? kObjectLandBlend : 0u) | (member ? kObjectMember : 0u);
+		tables.fadeDistance[a_slot] = pass.fadeDistance;
+		tables.featureBits[a_slot] = a_binding.featureBits;
+		tables.draws[a_slot].pipelineIndex = a_binding.pipelineSlot;
+		ObjectAncestorValue ancestor{};
+		if (Api::AncestorValueOn())
+			ancestor.value = a_entry.tracked->ancestorValue;
+		tables.ancestorValue[a_slot] = ancestor;
+		if (a_descriptors.projectedUV || landBlend) {
+			if (tables.extraOffset[a_slot] == kNoExtraRows)
+				tables.extraOffset[a_slot] = tables.AllocateExtras();
+			WriteObjectExtras(a_slot);
+		} else {
+			tables.FreeExtras(a_slot);
 		}
+		tables.residentSlot[a_slot] = 1;
+		tables.NoteWrite(a_slot, columnsBefore);
+		// The earliest it can join the set is the next frame's values.
+		NameShading(a_slot, true);
 		// The engine draws a group's buckets in ascending pass enum, so effect decals precede Lighting ones.
-		if (descriptors.decalGroup) {
-			const std::uint32_t passEnum = accumulated->technique + Extensions::PortRules(descriptors.port).passEnumBase;
-			patch.decalKey = (std::uint64_t(descriptors.decalGroup) << 60) | (std::uint64_t(passEnum) << 27) | (std::uint64_t(accumulated->subPass & 7) << 24);
+		std::uint64_t decalKey = 0;
+		if (a_descriptors.decalGroup) {
+			const std::uint32_t passEnum = pass.technique + Extensions::PortRules(a_descriptors.port).passEnumBase;
+			decalKey = (std::uint64_t(a_descriptors.decalGroup) << 60) | (std::uint64_t(passEnum) << 27) | (std::uint64_t(pass.subPass & 7) << 24);
 		}
-		ApplyAccumulatePatch(patch);
-		UnstageBinding(objectId);
-		MarkResidentSlot(objectId, accumulated->fading);
-		(layer ? residentLayerJoining : residentJoining).erase(geometry);
+		ComponentsAccumulated(a_slot, decalKey);
+		UnstageBinding(a_slot);
+		MarkResidentSlot(a_slot, pass.fading);
+		(a_entry.layer ? residentLayerJoining : residentJoining).erase(a_entry.geometry);
 	}
 
 	void Coordinator::SettleJoinResidency()
@@ -755,13 +725,6 @@ namespace SceneRenderer::Scene
 		r.kind = JoinResult::Kind::Joined;
 		if (r.classified)
 			KeyJoin(layer, *propertyRecord, frameInterior, r);
-		if (Api::AncestorValueOn() && entry.ancestorMapGeneration != ancestorMapGeneration) {
-			r.ancestorSet = true;
-			r.ancestorValue = Api::kNoAncestorValue;
-			if (ancestorMap && entry.ancestorKey)
-				if (const auto it = ancestorMap->find(entry.ancestorKey); it != ancestorMap->end())
-					r.ancestorValue = it->second;
-		}
 	}
 
 	namespace
