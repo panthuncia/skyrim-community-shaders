@@ -4,13 +4,13 @@
 #include "Snapshot/Holders.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "RenderGraph/Async/TripleSlots.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include <ORGModuleServices/Async/LeasedArraySlots.h>
+#include <ORGModuleServices/Async/TripleSlots.h>
 
 #include <algorithm>
 #include <array>
@@ -97,7 +97,7 @@ namespace DCLF::Features::Faces
 			org::async::LeasedArraySlots<float, 3> storage;
 			// Set before the slot is published, read after it is taken.
 			std::array<std::uint64_t, 3> slotGeneration{};
-			::RenderGraph::Frame::TripleSlots handover;  // one writer at a time, a job then the stage join
+			org::async::TripleSlots handover;  // one writer at a time, a job then the stage join
 			// The writer's: the slot published last, and each shape's data it copied.
 			std::uint32_t publishedSlot = 0;
 			std::vector<const void*> publishedData;
@@ -426,7 +426,7 @@ namespace DCLF::Features::Faces
 		++d.walk;
 		d.FreeRetired();
 		for (auto* record : d.live) {
-			if (record->handover.Take() == ::RenderGraph::Frame::TripleSlots::Taken::Newest)
+			if (record->handover.Take() == org::async::TripleSlots::Taken::Newest)
 				a_published.push_back(record->head.get());
 			if (!record->staleReported && record->stale.load(std::memory_order_relaxed)) {
 				record->staleReported = true;

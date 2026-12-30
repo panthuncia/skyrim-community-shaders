@@ -69,7 +69,6 @@ target_sources(
         ../../src/SceneRenderer/Gpu/Pipelines/PulledSource.cpp
 )
 dclf_test(BuildKeyTests BuildKeyTests.cpp)
-dclf_test(TripleSlotsTests TripleSlotsTests.cpp)
 dclf_test(DclfChangeOrderTests ChangeOrderTests.cpp)
 dclf_test(DclfLodFadeTests LodFadeTests.cpp)
 dclf_test(DclfLodEndsTests LodEndsTests.cpp)

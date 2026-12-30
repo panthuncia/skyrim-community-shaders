@@ -2,7 +2,6 @@
 #include "Snapshot/Holders.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "RenderGraph/Async/TripleSlots.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
@@ -12,6 +11,8 @@
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Settings/Toggles.h"
+
+#include <ORGModuleServices/Async/TripleSlots.h>
 
 #include <algorithm>
 #include <bit>
@@ -125,7 +126,7 @@ namespace DCLF::Features::Particles
 		};
 
 		std::array<Slot, 3> slots;
-		::RenderGraph::Frame::TripleSlots handover;
+		org::async::TripleSlots handover;
 		std::atomic<bool> writing{ false };
 		std::uint64_t written = 0;
 		// The engine passes a system twice a frame, so an update pass with no system update and no movement copies nothing.
