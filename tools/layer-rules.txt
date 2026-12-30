@@ -107,8 +107,6 @@ except EnginePorts/Engine.cpp -> Features/VolumetricLighting/VolumetricLightingP
 except EnginePorts/ImageSpace/ChainSteps.cpp -> Features/PostProcessing.h
 except EnginePorts/ImageSpace/ChainSteps.cpp -> Features/PostProcessing/PostProcessingPasses.h
 except EnginePorts/ImageSpace/ChainSteps.cpp -> Features/Upscaling.h
-except EnginePorts/ImageSpace/Core.cpp -> Features/DynamicCubemaps/DynamicCubemapsPasses.h
-except EnginePorts/ImageSpace/Core.cpp -> Features/ExponentialHeightFog/ExponentialHeightFogPasses.h
 except EnginePorts/ImageSpace/Core.cpp -> Features/HDRDisplay.h
 except EnginePorts/ImageSpace/Core.cpp -> Features/IBL/IBLPasses.h
 except EnginePorts/ImageSpace/Core.cpp -> Features/PhysicalSky/PhysicalSkyPasses.h

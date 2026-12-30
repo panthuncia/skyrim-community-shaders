@@ -15,8 +15,6 @@
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "EnginePorts/UiTargets.h"
-#include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
-#include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
 #include "Features/HDRDisplay.h"
 #include "Features/IBL/IBLPasses.h"
 #include "Features/PhysicalSky/PhysicalSkyPasses.h"
@@ -62,7 +60,7 @@ namespace RenderGraph::Engine::ImageSpace
 {
 	namespace
 	{
-		constexpr std::uint32_t kFeatureWords = 7;
+		constexpr std::uint32_t kFeatureWords = 2;
 
 		/** @brief This source lists Physical Sky's transmittance LUT after its samplers in every form. */
 		bool ListsSkyTransmittance(const EffectInfo& a_effect)
@@ -225,23 +223,12 @@ namespace RenderGraph::Engine::ImageSpace
 			return wide;
 		}
 
-		/** @brief Each header the effect includes reads its feature's published output, which orders the pass after that feature. */
+		/** @brief IBL's header reads its published outputs, which order the pass after IBL. */
 		void FeatureBinds(std::size_t a_effect, std::vector<AnchorPasses::Bind>& a_out)
 		{
-			const auto has = [defines = LiveDefinesOf(a_effect)](std::string_view a_name) { return Defined(defines, a_name); };
-			const bool fog = has("EXP_HEIGHT_FOG") && has("APPLY_FOG");
-			// CS binds nothing at s9 here, so D3D11 reads its default linear clamp sampler.
-			a_out.push_back(fog ? AnchorPasses::Bind::Handle(ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp).Index()) : AnchorPasses::Bind::Unused());
-			const auto read = [&](bool a_included, std::string_view a_id) {
-				a_out.push_back(a_included ? AnchorPasses::Bind::Published(a_id) : AnchorPasses::Bind::Unused());
-			};
-			read(has("IBL"), IBLPasses::kEnvId);
-			read(has("IBL"), IBLPasses::kSkyId);
-			read(fog, ExponentialHeightFogPasses::kNearIntegratedId);
-			read(fog, ExponentialHeightFogPasses::kFarIntegratedId);
-			read(fog && has("DYNAMIC_CUBEMAPS"), DynamicCubemapsPasses::kEnvBC6HId);
-			// The fog header takes the directional light's inscattering from it.
-			read(fog && has("PHYSICAL_SKY"), PhysicalSkyPasses::kTransmittanceLutId);
+			const bool ibl = Defined(LiveDefinesOf(a_effect), "IBL");
+			for (const std::string_view id : { IBLPasses::kEnvId, IBLPasses::kSkyId })
+				a_out.push_back(ibl ? AnchorPasses::Bind::Published(id) : AnchorPasses::Bind::Unused());
 		}
 
 		/** @brief Only a form that draws the rays with Physical Sky reads the LUT. */

@@ -227,8 +227,7 @@ namespace RenderGraph::Engine::ImageSpace
 								d.inputs[1] = Owned(world.sao);
 							d.inputs[2] = depthCopy;
 							d.inputs[3] = Normals(p);
-							// t4 and t5, the engine's kSNOW_SPECALPHA and kSHADOW_MASK, stay empty: the shader does not read them.
-							d.Read(6, Engine(blur ? T::kSSR : T::kSSR_RAW), { 0, 1 });
+							d.Read(4, Engine(blur ? T::kSSR : T::kSSR_RAW), { 0, 1 });
 							Add(WorldScope::SsaoComposite, kComposite[form], Variant::SaoComposite(form, blur != 0, p), std::move(d));
 						}
 			}

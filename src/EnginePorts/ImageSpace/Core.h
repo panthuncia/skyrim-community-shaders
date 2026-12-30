@@ -111,7 +111,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t cubes = 0;    // bit per slot CS binds the reflection cubemap to itself
 		bool compute = false;       // UAVs from u0, constants at CS b0
 		std::uint32_t targets = 1;  // render targets, or a dispatch's UAVs
-		// SAO composite only: adds s9 and the feature resources that CS's headers read.
+		// SAO composite only: adds IBL's outputs.
 		bool features = false;
 		// Draws its own geometry, which the vertex stage pulls by device address from the latch.
 		bool geometry = false;
@@ -184,11 +184,10 @@ namespace RenderGraph::Engine::ImageSpace
 		{ .id = Effects::ISSAORawAONoTemporal, .effectName = "ISSAORawAONoTemporal", .source = "ISSAORawAO.hlsl", .slots = 4, .reads = 0b0011, .samplers = 4 },
 		{ .id = Effects::ISSAOBlurH, .effectName = "ISSAOBlurH", .source = "ISSAOBlur.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		{ .id = Effects::ISSAOBlurV, .effectName = "ISSAOBlurV", .source = "ISSAOBlur.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
-		// t0 source, t1 kSAO, t2 depth, t3 SSR mask, t6 reflections. t4 and t5 are not read.
-		// CS's IBL and fog headers also read their features' outputs.
-		{ .id = Effects::ISSAOCompositeSAO, .effectName = "ISSAOCompositeSAO", .source = "ISSAOComposite.hlsl", .slots = 7, .reads = 0b1001111, .samplers = 7, .features = true },
-		{ .id = Effects::ISSAOCompositeFog, .effectName = "ISSAOCompositeFog", .source = "ISSAOComposite.hlsl", .slots = 7, .reads = 0b1001101, .samplers = 7, .features = true },
-		{ .id = Effects::ISSAOCompositeSAOFog, .effectName = "ISSAOCompositeSAOFog", .source = "ISSAOComposite.hlsl", .slots = 7, .reads = 0b1001111, .samplers = 7, .features = true },
+		// t0 source, t1 kSAO, t2 depth, t3 SSR mask, t4 reflections. CS's IBL header also reads IBL's outputs.
+		{ .id = Effects::ISSAOCompositeSAO, .effectName = "ISSAOCompositeSAO", .source = "ISSAOComposite.hlsl", .slots = 5, .reads = 0b11111, .samplers = 5, .features = true },
+		{ .id = Effects::ISSAOCompositeFog, .effectName = "ISSAOCompositeFog", .source = "ISSAOComposite.hlsl", .slots = 5, .reads = 0b11101, .samplers = 5, .features = true },
+		{ .id = Effects::ISSAOCompositeSAOFog, .effectName = "ISSAOCompositeSAOFog", .source = "ISSAOComposite.hlsl", .slots = 5, .reads = 0b11111, .samplers = 5, .features = true },
 		// SSR: mask downsample, ray march (t4 is the cubemap CS binds), then the compute blur.
 		{ .id = Effects::ISDownsampleIgnoreBrightest, .effectName = "ISDownsampleIgnoreBrightest", .source = "ISDownsample.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
 		{ .id = Effects::ISReflectionsRayTracing, .effectName = "ISReflectionsRayTracing", .source = "ISReflectionsRayTracing.hlsl", .slots = 5, .reads = 0b11111, .samplers = 4, .cubes = 0b10000 },
