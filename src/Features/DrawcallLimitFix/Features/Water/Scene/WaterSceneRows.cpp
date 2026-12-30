@@ -88,7 +88,7 @@ namespace DCLF::Features::Water::WaterScene
 		}
 
 		/** @brief Pure. */
-		WaterObjectRow RowOf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf)
+		WaterObjectRow RowOf(const SceneCapture::PropertyRecord& a_property)
 		{
 			WaterObjectRow row;
 			const auto& values = a_property.projected;
@@ -97,9 +97,7 @@ namespace DCLF::Features::Water::WaterScene
 			row.flowX = std::bit_cast<std::int32_t>(values[kValueOffsets + 2]);
 			row.flowY = std::bit_cast<std::int32_t>(values[kValueOffsets + 3]);
 			row.plane = { values[kValuePlane + 0], values[kValuePlane + 1], values[kValuePlane + 2], values[kValuePlane + 3] };
-			const auto classification = ClassifyLeaf(a_property, a_leaf);
-			row.waterFlags = classification.waterFlags | ((a_property.feature & kFeatureGlobalCube) ? kRowGlobalCube : 0u);
-			row.surfaceDescriptor = classification.surfaceDescriptor;
+			row.waterFlags = (a_property.feature & kFeatureFlagsMask) | ((a_property.feature & kFeatureGlobalCube) ? kRowGlobalCube : 0u);
 			return row;
 		}
 
@@ -121,8 +119,7 @@ namespace DCLF::Features::Water::WaterScene
 		{
 			auto& tables = a_context.tables;
 			const auto* geometry = a_slot < tables.objectGeometry.size() ? tables.objectGeometry[a_slot] : nullptr;
-			const auto leaf = geometry ? a_context.Mirror().Leaf(geometry) : SceneCapture::LeafView{};
-			const auto* property = SceneCapture::LeafView::Port(leaf.property);
+			const auto* property = geometry ? SceneCapture::LeafView::Port(a_context.Mirror().Leaf(geometry).property) : nullptr;
 			if (!property || property->port != kMaterialKindWater || !(property->feature & kFeatureCaptured)) {
 				UnlistWater(a_context, a_slot);
 				return;
@@ -133,7 +130,7 @@ namespace DCLF::Features::Water::WaterScene
 				family.NoteWrite();
 				family.objectRow.resize(std::size_t(a_slot) + 1, Extensions::kNoFamilyRow);
 			}
-			WaterObjectRow row = RowOf(*property, leaf);
+			WaterObjectRow row = RowOf(*property);
 			auto& current = family.objectRow[a_slot];
 			if (current != Extensions::kNoFamilyRow && current < rows.rows.size()) {
 				row.generation = rows.rows[current].generation;

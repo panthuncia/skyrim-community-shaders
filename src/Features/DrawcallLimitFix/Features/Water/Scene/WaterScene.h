@@ -61,9 +61,9 @@ namespace DCLF::Features::Water::WaterScene
 	{
 		std::int32_t cellX = 0, cellY = 0, flowX = 0, flowY = 0;  // as the property holds them
 		std::array<float, 4> plane{};
-		std::uint32_t waterFlags = 0;         // +0x88 without kUnderwater
-		std::uint32_t surfaceDescriptor = 0;  // the surface pass's raw descriptor as classified (Port::kNeutralPassFrame)
-		std::uint32_t generation = 0;         // the row's listing, also its tag in the record
+		std::uint32_t waterFlags = 0;  // +0x88 without kUnderwater
+		std::uint32_t unused = 0;      // Water.hlsl's row still names it
+		std::uint32_t generation = 0;  // the row's listing, also its tag in the record
 		std::uint32_t padding = 0;
 	};
 	static_assert(sizeof(WaterObjectRow) == 48);

@@ -24,7 +24,6 @@ namespace RenderGraph::Engine::Native::WorldPass
 		thread_local bool inRenderDepth = false;
 		thread_local bool shiftWindow = false;
 		bool rawWater = false;
-		std::int32_t taaForm = 0;
 		thread_local Point current = Point::Count;  // the open Scope's
 		thread_local State state;
 
@@ -173,9 +172,9 @@ namespace RenderGraph::Engine::Native::WorldPass
 
 	bool WaterBlendRuns()
 	{
-		// TAA's form is CS's (SetTaaForm): 1 after the water mask point.
+		// The engine also tests that TAA's form (ImageSpaceManager +0x1f0 +0x2c) is 1, as it is after the water mask point.
 		const auto& frame = Scene::Current();
-		if (!frame.valid || frame.taaWaterHistory || taaForm != 1)
+		if (!frame.valid || frame.taaWaterHistory)
 			return false;
 		// 1 or 2 under water. At 1 the blend runs only with the drawn camera above the water.
 		const auto underwater = Underwater();
@@ -213,11 +212,6 @@ namespace RenderGraph::Engine::Native::WorldPass
 	void SetRawWater(bool a_raw)
 	{
 		rawWater = a_raw;
-	}
-
-	void SetTaaForm(std::int32_t a_form)
-	{
-		taaForm = a_form;
 	}
 
 	bool RawWater()

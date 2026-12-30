@@ -122,9 +122,6 @@ namespace RenderGraph::Engine::Native::WorldPass
 
 	bool RawWater();
 
-	/** @brief TAA's form for WaterBlendRuns: 1 when the water mask point ran, else 0 (the engine's ImageSpaceManager +0x1f0 +0x2c). Render thread. */
-	void SetTaaForm(std::int32_t a_form);
-
 	/** @brief Whether CS's RenderDepth is running on this thread. DCLF's depth capture then takes the main depth from CS's frame. */
 	bool InRenderDepth();
 
