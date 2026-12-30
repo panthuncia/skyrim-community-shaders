@@ -239,12 +239,9 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/**
 		* @brief Game thread, in a snapshot's capture. Takes PrintScreen's request (MenuControls' screenshot handler +0x10) before Main::DrawFrame
-		* does, the files asked for since the last capture, and the save screenshot handshake.
+		* does, and does the save screenshot handshake.
 		*/
 		void CaptureScreenshots(Block& a_block);
-
-		/** @brief Render owner, at each Begin. The snapshot's new files go to the Screenshot feature. */
-		void RenderScreenshots();
 
 		/** @brief The engine globals the reflections, RenderSSAO and the water blend read. */
 		struct WorldGlobals

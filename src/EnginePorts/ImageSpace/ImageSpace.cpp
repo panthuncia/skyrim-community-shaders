@@ -104,7 +104,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void OnFrameBegin()
 	{
-		NativePost::RenderScreenshots();
 		if (!Usable())
 			return;
 		NoteWorldBegin();

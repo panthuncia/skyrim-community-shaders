@@ -1,7 +1,7 @@
 // The vanilla screenshot: the capture takes PrintScreen's request before Main::DrawFrame sees it and runs the engine's function (SE 35882 / AE
-// 36853), which names the file, shows the message, moves iScreenShotIndex and saves the INI. Its Renderer::SaveRenderTargetToFile call only records
-// the file, and the render side has CS's Screenshot feature save the frame. The capture mode (AE 36591) and Papyrus's TakeScreenshot call the same
-// function.
+// 36853), which names the file, shows the message, moves iScreenShotIndex and saves the INI. Its Renderer::SaveRenderTargetToFile call asks CS's
+// Screenshot feature for the frame of the update being captured, or of the next one. The capture mode (AE
+// 36591) and Papyrus's TakeScreenshot call the same function.
 // A save's screenshot: the manager's +0x211 asks for it. The render side copies the frame into kSAVE_GAME_SCREENSHOT (SaveShot). Once that is
 // submitted, a later capture completes the request as the engine did (+0x211 cleared, +0x218 the frame counter), and the save is written.
 
@@ -15,12 +15,10 @@
 #include "Utils/FileSystem.h"
 
 #include <algorithm>
-#include <array>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <utility>
-#include <vector>
 
 namespace RenderGraph::Engine::ImageSpace
 {
@@ -28,21 +26,6 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		namespace
 		{
-			/** @brief The files asked for since the last capture. Any thread: Papyrus calls in from its own. */
-			struct VanillaScreenshots
-			{
-				std::mutex lock;  // never held while a file is written or the game is called
-				std::vector<std::filesystem::path> files;
-				std::uint32_t count = 0;                                             // game thread: every file so far
-				std::array<std::filesystem::path, Block::kScreenshotRing> recent{};  // game thread: file n at n % kScreenshotRing
-			};
-
-			VanillaScreenshots& Vanilla()
-			{
-				static VanillaScreenshots vanilla;
-				return vanilla;
-			}
-
 			/** @brief A file name, or null for the next numbered one, and the format. */
 			using SaveScreenshot = void (*)(const char*, std::int32_t);
 			constexpr std::int32_t kPng = 3;
@@ -83,9 +66,10 @@ namespace RenderGraph::Engine::ImageSpace
 					auto path = std::filesystem::absolute(name, error);
 					if (error)
 						path = name;
-					auto& vanilla = Vanilla();
-					const std::lock_guard guard(vanilla.lock);
-					vanilla.files.push_back(std::move(path));
+					// The capture calls in before its snapshot counts, and Papyrus from its own threads.
+					const auto snapshot = Snapshot::LastGameId() + 1;
+					logger::info("[ORG] ImageSpace: vanilla screenshot to {} (snapshot {})", Util::PathHelpers::ToUtf8(path), snapshot);
+					globals::features::screenshotFeature.RequestCapture(std::move(path), snapshot);
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
@@ -94,7 +78,7 @@ namespace RenderGraph::Engine::ImageSpace
 		void InstallScreenshots()
 		{
 			stl::write_thunk_call<SaveScreenshotTarget>(REL::RelocationID(35882, 36853).address() + REL::Relocate(0x73, 0x69));
-			logger::info("[ORG] ImageSpace: the vanilla screenshot is a snapshot event, saved by the Screenshot feature");
+			logger::info("[ORG] ImageSpace: the Screenshot feature saves the vanilla screenshot");
 		}
 
 		void CaptureScreenshots(Block& a_block)
@@ -109,17 +93,6 @@ namespace RenderGraph::Engine::ImageSpace
 				reinterpret_cast<SaveScreenshot>(REL::RelocationID(35882, 36853).address())(nullptr, kPng);
 				s_pluginsDue = PluginsOnDrawFrame() != nullptr;
 			}
-			auto& vanilla = Vanilla();
-			{
-				const std::lock_guard guard(vanilla.lock);
-				for (auto& file : vanilla.files) {
-					++vanilla.count;
-					vanilla.recent[vanilla.count % Block::kScreenshotRing] = std::move(file);
-				}
-				vanilla.files.clear();
-			}
-			a_block.screenshots = vanilla.count;
-			a_block.screenshotPaths = vanilla.recent;
 
 			static std::uint32_t s_saveShots = 0, s_inFlight = 0;
 			const auto base = ManagerBase();
@@ -137,28 +110,6 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!s_inFlight && Field<bool>(base, 0x211))
 				s_inFlight = ++s_saveShots;
 			a_block.saveShots = s_saveShots;
-		}
-
-		void RenderScreenshots()
-		{
-			const auto* block = Snapshot::CurrentBlock<Block>();
-			if (!block)
-				return;
-			static std::uint32_t s_done = 0;
-			if (block->screenshots == s_done)
-				return;
-			// More files than the ring holds: the oldest are lost.
-			if (block->screenshots - s_done > Block::kScreenshotRing) {
-				logger::warn("[ORG] ImageSpace: {} vanilla screenshots came in one render frame; the oldest {} are not saved", block->screenshots - s_done,
-					block->screenshots - s_done - Block::kScreenshotRing);
-				s_done = block->screenshots - Block::kScreenshotRing;
-			}
-			while (s_done != block->screenshots) {
-				++s_done;
-				const auto& file = block->screenshotPaths[s_done % Block::kScreenshotRing];
-				logger::info("[ORG] ImageSpace: vanilla screenshot {} to {} (snapshot {})", s_done, Util::PathHelpers::ToUtf8(file), Snapshot::CurrentId());
-				globals::features::screenshotFeature.RequestCapture(file);
-			}
 		}
 	}
 }

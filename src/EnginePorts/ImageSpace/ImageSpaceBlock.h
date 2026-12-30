@@ -10,7 +10,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <filesystem>
 #include <optional>
 
 namespace RenderGraph::Engine::ImageSpace
@@ -126,10 +125,6 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t heightmapSteps = 9;
 		// Save screenshots (manager +0x211; Screenshots.cpp).
 		std::uint32_t saveShots = 0;
-		// Vanilla screenshots, and the newest files: request n is at n % kScreenshotRing.
-		static constexpr std::uint32_t kScreenshotRing = 4;
-		std::uint32_t screenshots = 0;
-		std::array<std::filesystem::path, kScreenshotRing> screenshotPaths{};
 		LensFlareInputs lensFlares{};
 		Compat::LocalMapLook mapLook{};  // how the map menu's local map is drawn
 
