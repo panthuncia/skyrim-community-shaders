@@ -90,28 +90,6 @@ namespace SceneRenderer
 			return setIndex != Lookups::kNone && setIndex < a_indirect.zGroups.size() ? a_indirect.zGroups[setIndex] : kNoBucket;
 		}
 
-		void ApplyViewCullShape(const org::cpu::CullShape& a_cull, BuildDrawsLatch& a_latch)
-		{
-			if (!a_latch.cullFlags)
-				return;
-			const std::uint32_t planes = a_cull.planeMask & 0x1Fu;
-			for (std::uint32_t p = 0; p < 5; ++p)
-				if (planes & (1u << p))
-					std::memcpy(a_latch.cullPlanes[p], a_cull.planes[p].data(), sizeof(a_latch.cullPlanes[p]));
-			a_latch.cullPlaneMask = planes;
-			if (a_cull.flags & org::cpu::CullShape::kSphere) {
-				std::memcpy(a_latch.cullPlanes[5], a_cull.sphere.data(), sizeof(a_latch.cullPlanes[5]));
-				a_latch.cullFlags |= kCullSphere;
-			}
-			if ((a_cull.flags & org::cpu::CullShape::kMinProjected) && a_cull.pixelScale > 0.0f) {
-				a_latch.minPixels = a_cull.minPixels;
-				a_latch.pixelScale = a_cull.pixelScale;
-				a_latch.cullFlags |= kCullMinProjected;
-			}
-			if (a_cull.flags & org::cpu::CullShape::kNoNearPlane)
-				a_latch.cullFlags |= kCullNoNearPlane;
-		}
-
 		namespace
 		{
 			// Render thread. The latch regions already holding the shape's maps and face tables.
@@ -323,7 +301,6 @@ namespace SceneRenderer
 			latch.fadeSeedsIndex = CullBindingIndex(Api::CullBindingSlot::RootSeeds, *scene, frameNumber, Adopted());
 			PayloadLatch(*InstalledPayload(), latch);
 			LatchCullCamera(latch, face.viewProj, face.eye);
-			ApplyViewCullShape(face.cull, latch);
 			LatchMapHide(latch);
 			latch.bucketMapOffset = region + layout.MapOffset();
 			latch.bucketTableOffset = region + layout.TableOffset(f);

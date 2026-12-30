@@ -72,7 +72,7 @@ Later passes read an array DCLF made as the graph resource `"<prefix>.<target>"`
 
 | Field   | Values                                                                                             |
 | ------- | -------------------------------------------------------------------------------------------------- |
-| `cull`  | `None`: every member is drawn. `Frustum`: each face's frustum and cull shape                       |
+| `cull`  | `None`: every member is drawn. `Frustum`: each face's frustum                                      |
 | `depth` | `None`: the colour pass writes depth. `Main`: a depth stage into the main depth, before the colour |
 
 First person's `cull` is `None`: the bounds of a skinned weapon are not exact, and at some angles a frustum test drops it. No set tests occlusion.
@@ -109,14 +109,7 @@ Register the work with `RegisterViewWork` at two points of the frame (`Api::View
 2. **Execute**, inside the host's commit (`DepthCommitted`), or at `DepthSubmitted` for an epoch of its own: ask `ViewCovered`, fill the faces, call
    `TakeViewInputs` and then `SubmitViewEpoch`. Its result says why nothing was drawn; count the reasons in the feature's report.
 
-A `Draws::ViewFace` holds the camera's `viewProj` relative to its `eye`, a per-frame constant block, `drawn`, and a cull shape (`org::cpu::CullShape`)
-that can drop more than the frustum does:
-
-```cpp
-face.cull = org::cpu::CullShape{}
-	.WithSphere(probe.x, probe.y, probe.z, probe.radius)  // drops what is out of reach
-	.MinProjected(2.0f, pixelsPerUnitAtUnitDistance);     // drops what is under 2 pixels in radius
-```
+A `Draws::ViewFace` holds the camera's `viewProj` relative to its `eye`, a per-frame constant block, and `drawn`.
 
 Give the set a fixed number of faces and set `drawn` on the ones in use. A face that is not drawn costs no culling and no draws, and the recordings
 stay valid.

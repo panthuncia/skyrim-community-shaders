@@ -35,9 +35,8 @@ static const uint kLatchCullEye = 368;                  // Mirrors offsetof(Buil
 static const uint kLatchMaterialRowsRef = 384;          // Mirrors offsetof(BuildDrawsLatch, materialRowsRef)
 static const uint kLatchPreviousVisibilityStamp = 400;  // Mirrors offsetof(BuildDrawsLatch, previousVisibilityStamp)
 static const uint kLatchAnimatedRowsCount = 404;        // Mirrors offsetof(BuildDrawsLatch, animatedRowsCount)
-static const uint kLatchMinPixels = 408;                // Mirrors offsetof(BuildDrawsLatch, minPixels), then pixelScale
-static const uint kLatchPyramidCamera = 416;            // Mirrors offsetof(BuildDrawsLatch, pyramidCameraOffset), then viewExcludedFeatureBits
-static const uint kLatchBytes = 432;                    // Mirrors sizeof(BuildDrawsLatch)
+static const uint kLatchPyramidCamera = 408;            // Mirrors offsetof(BuildDrawsLatch, pyramidCameraOffset), then viewExcludedFeatureBits
+static const uint kLatchBytes = 416;                    // Mirrors sizeof(BuildDrawsLatch)
 
 // cullFlags: the mode in bits 0-3, the phase in bits 4-7 and the view's key word from kCullKeyShift.
 static const uint kCullNoNearPlane = 0x200;            // Mirrors kCullNoNearPlane
@@ -50,8 +49,6 @@ static const uint kCullKeyShift = 16;                  // Mirrors kCullKeyShift
 static const uint kCullParabolic = 0x80000;            // Mirrors kCullParabolic
 static const uint kCullParabolicBack = 0x100000;       // Mirrors kCullParabolicBack
 static const uint kCullParabolicBothSides = 0x200000;  // Mirrors kCullParabolicBothSides
-static const uint kCullSphere = 0x400000;              // Mirrors kCullSphere
-static const uint kCullMinProjected = 0x800000;        // Mirrors kCullMinProjected
 static const uint kCullMapHidesShift = 24;
 static const uint kCullMapHides = 1u << kCullMapHidesShift;  // Mirrors kCullMapHides
 

@@ -426,15 +426,11 @@ namespace SceneRenderer::Draws
 		std::uint32_t previousVisibilityStamp = ~0u;
 		// BuildDrawsCS reads the installed row for a header naming one past it.
 		std::uint32_t animatedRowsCount = 0;
-		// Under kCullMinProjected: the least projected radius in pixels, and the projection's pixels per unit at unit distance.
-		float minPixels = 0.0f, pixelScale = 0.0f;
 		// Depth phase 1: the camera that drew the depth pyramid (GpuPyramidCamera), bytes into the latch block, or 0 for an empty pyramid.
 		std::uint32_t pyramidCameraOffset = 0;
 		// A sun view drops each input whose DrawInput::sunCasterExclusion meets these (ShadowViewSet::excludedFeatureBits), such as Interior
 		// Sun's panes while their window entries are drawn. 0 for other views.
 		std::uint32_t viewExcludedFeatureBits = 0;
-		// To a multiple of 16 bytes, since latches follow each other.
-		std::uint32_t pad[2] = {};
 	};
 	struct GpuPyramidCamera
 	{
@@ -449,12 +445,11 @@ namespace SceneRenderer::Draws
 	static_assert(offsetof(BuildDrawsLatch, drawCount) == 12 && offsetof(BuildDrawsLatch, cullFlags) == 16 && offsetof(BuildDrawsLatch, visibilityStamp) == 20 &&
 				  offsetof(BuildDrawsLatch, hzbUvScalePacked) == 24 && offsetof(BuildDrawsLatch, cullPlaneMask) == 28);
 	static_assert(offsetof(BuildDrawsLatch, geometriesIndex) == 260 && offsetof(BuildDrawsLatch, pipelineRowsLo) == 280 && offsetof(BuildDrawsLatch, pipelineRowsHi) == 284 &&
-				  offsetof(BuildDrawsLatch, strictGatesIndex) == 328 && offsetof(BuildDrawsLatch, animatedRowsHi) == 352 && offsetof(BuildDrawsLatch, frameRowsCount) == 364 &&
-				  offsetof(BuildDrawsLatch, pixelScale) == 412);
-	static_assert(offsetof(BuildDrawsLatch, minPixels) == 408, "BuildDrawsCS reads minPixels and pixelScale at byte 408");
-	static_assert(offsetof(BuildDrawsLatch, pyramidCameraOffset) == 416, "BuildDrawsCS reads pyramidCameraOffset at byte 416");
-	static_assert(offsetof(BuildDrawsLatch, viewExcludedFeatureBits) == 420, "BuildDrawsCS reads viewExcludedFeatureBits at byte 420");
-	static_assert(sizeof(BuildDrawsLatch) == 432 && offsetof(BuildDrawsLatch, previousVisibilityStamp) == 400 && offsetof(BuildDrawsLatch, animatedRowsCount) == 404 && offsetof(BuildDrawsLatch, materialRowsRef) == 384 && offsetof(BuildDrawsLatch, animatedRowsRef) == 392 &&
+				  offsetof(BuildDrawsLatch, strictGatesIndex) == 328 && offsetof(BuildDrawsLatch, animatedRowsHi) == 352 && offsetof(BuildDrawsLatch, frameRowsCount) == 364);
+	static_assert(offsetof(BuildDrawsLatch, pyramidCameraOffset) == 408, "BuildDrawsCS reads pyramidCameraOffset at byte 408");
+	static_assert(offsetof(BuildDrawsLatch, viewExcludedFeatureBits) == 412, "BuildDrawsCS reads viewExcludedFeatureBits at byte 412");
+	static_assert(sizeof(BuildDrawsLatch) % 16 == 0, "latches follow each other in a block");
+	static_assert(sizeof(BuildDrawsLatch) == 416 && offsetof(BuildDrawsLatch, previousVisibilityStamp) == 400 && offsetof(BuildDrawsLatch, animatedRowsCount) == 404 && offsetof(BuildDrawsLatch, materialRowsRef) == 384 && offsetof(BuildDrawsLatch, animatedRowsRef) == 392 &&
 				  offsetof(BuildDrawsLatch, cullEye) == 368 && offsetof(BuildDrawsLatch, animatedRowsLo) == 348 && offsetof(BuildDrawsLatch, frameRowsRef) == 356 && offsetof(BuildDrawsLatch, fadeRootBoundsIndex) == 344 && offsetof(BuildDrawsLatch, slotLayoutsOffset) == 336 && offsetof(BuildDrawsLatch, minCasterRadius) == 340 && offsetof(BuildDrawsLatch, portalProgramsIndex) == 320 &&
 				  offsetof(BuildDrawsLatch, lightContextsIndex) == 324 && offsetof(BuildDrawsLatch, strictContext) == 332 && offsetof(BuildDrawsLatch, terrainNear) == 304 &&
 				  offsetof(BuildDrawsLatch, plainMapOffset) == 296 && offsetof(BuildDrawsLatch, focusRoot) == 268 && offsetof(BuildDrawsLatch, fadeSeedsIndex) == 288 && offsetof(BuildDrawsLatch, inputsIndex) == 256 &&
@@ -678,10 +673,6 @@ namespace SceneRenderer::Draws
 		std::uint32_t Bytes() const { return PreviousCameraOffset() + static_cast<std::uint32_t>(sizeof(GpuPyramidCamera)); }
 		bool operator==(const MainLatchLayout&) const = default;
 	};
-	// A view set's reach: cullPlanes[5] is a world sphere (centre, radius) a bound must touch, and cullPlaneMask leaves plane 5 out.
-	constexpr std::uint32_t kCullSphere = 0x400000;
-	// Drops bounds whose projected radius is under minPixels.
-	constexpr std::uint32_t kCullMinProjected = 0x800000;
 	// The world map hides the world: inputs with kObjectMapHidden draw nothing in any view.
 	constexpr std::uint32_t kCullMapHides = 0x1000000;
 	// A clamped view (0xE) pancakes casters in front of its near plane onto it, so the near plane rejects nothing.

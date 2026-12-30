@@ -31,7 +31,6 @@
 #include <d3d11.h>
 
 #include <ORGModuleServices/Async/PublishedValue.h>
-#include <ORGModuleServices/Cpu/CullShape.h>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -302,12 +301,7 @@ namespace SceneRenderer::Draws
 		std::span<const std::byte> block;  // written when not empty
 		std::array<float, 16> viewProj{};
 		RE::NiPoint3 eye;
-		// On top of the frustum: absolute planes 0-4, a sphere reach and a least projected size.
-		org::cpu::CullShape cull;
 	};
-
-	/** @brief Writes a face's cull shape into its latch, the sphere in plane 5. A latch with cullFlags 0 stays untested. The CPU cull reads the same values. */
-	void ApplyViewCullShape(const org::cpu::CullShape& a_cull, BuildDrawsLatch& a_latch);
 
 	struct ViewInputs
 	{

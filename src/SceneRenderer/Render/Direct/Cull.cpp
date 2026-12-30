@@ -431,22 +431,6 @@ namespace SceneRenderer::Direct
 			       DecalLodFade(a_frame.lodFade, a_frame.decalFade, fadeRows[a_lane.object].data(), a_lane.bound) > 0.0f;
 		}
 
-		/** @brief Whether a view set's reach drops a bound: outside its sphere, or projected smaller than its least size. */
-		bool ReachRejected(const CullView& a_view, const float (&a_bound)[4])
-		{
-			if (a_view.cullFlags & Draws::kCullSphere) {
-				const float dx = a_bound[0] - a_view.reachSphere[0], dy = a_bound[1] - a_view.reachSphere[1], dz = a_bound[2] - a_view.reachSphere[2];
-				if (!((std::sqrt((dx * dx + dy * dy) + dz * dz) - a_bound[3]) - a_view.reachSphere[3] < 0.0f))
-					return true;
-			}
-			if (a_view.cullFlags & Draws::kCullMinProjected) {
-				const float dx = a_bound[0] - a_view.cullEye[0], dy = a_bound[1] - a_view.cullEye[1], dz = a_bound[2] - a_view.cullEye[2];
-				const float distance = std::sqrt((dx * dx + dy * dy) + dz * dz);
-				return distance > a_bound[3] && a_bound[3] * a_view.pixelScale < a_view.minPixels * distance;
-			}
-			return false;
-		}
-
 		/** @brief Any other view's lane. */
 		bool ViewKept(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane, bool a_inFrustum, bool a_parabolicDecided)
 		{
@@ -459,8 +443,6 @@ namespace SceneRenderer::Direct
 			// The wide paraboloid pass may already have decided it.
 			const bool rejected = (a_view.cullFlags & Draws::kCullParabolic) && !a_parabolicDecided ? ParabolicRejected(a_view, a_lane.bound) : !a_inFrustum;
 			if (rejected)
-				return false;
-			if ((a_view.cullFlags & (Draws::kCullSphere | Draws::kCullMinProjected)) && a_lane.bound[3] >= 0.0f && ReachRejected(a_view, a_lane.bound))
 				return false;
 			if (a_view.strictContext && a_view.strict && a_view.strict->rejects && a_lane.bound[3] >= 0.0f &&
 				a_view.strict->rejects(*a_view.strict, a_view.strictContext - 1, a_lane.object, a_lane.bound, a_lane.bound[3] + a_view.planeMargin))
@@ -989,11 +971,6 @@ namespace SceneRenderer::Direct
 		ApplyPlaneMargin(view);
 		view.minCasterRadius = a_latch.minCasterRadius;
 		view.excludedFeatureBits = a_latch.viewExcludedFeatureBits;
-		if (a_latch.cullFlags & Draws::kCullSphere)
-			view.reachSphere = { a_latch.cullPlanes[5][0], a_latch.cullPlanes[5][1], a_latch.cullPlanes[5][2], a_latch.cullPlanes[5][3] + view.planeMargin };
-		view.cullEye = { a_latch.cullEye[0], a_latch.cullEye[1], a_latch.cullEye[2] };
-		view.minPixels = a_latch.minPixels;
-		view.pixelScale = a_latch.pixelScale;
 		view.strictContext = a_latch.lightContextsIndex && a_latch.strictGatesIndex ? a_latch.strictContext : 0u;
 		view.sunTest = (a_latch.sunState & Draws::kSunTestOn) != 0;
 		return view;

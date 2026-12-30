@@ -274,11 +274,6 @@ namespace SceneRenderer::Direct
 		float planeMargin = 0.0f;
 		float minCasterRadius = 0.0f;           // kCullMinTexels
 		std::uint32_t excludedFeatureBits = 0;  // BuildDrawsLatch::viewExcludedFeatureBits
-		// A view set's reach (BuildDrawsCS's ReachRejected): kCullSphere's world sphere, grown by planeMargin, and kCullMinProjected's
-		// least size against the cull eye.
-		std::array<float, 4> reachSphere{};
-		std::array<float, 3> cullEye{};
-		float minPixels = 0.0f, pixelScale = 0.0f;
 		std::uint32_t strictContext = 0;  // portal-strict point light's atlas entry + 1, 0 when not gated
 		bool sunTest = false;             // the colour pass's sun test (kSunTestOn)
 		// The water surface's view: the mask's culls the same lanes and stamps them.

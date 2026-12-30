@@ -366,7 +366,6 @@ namespace SceneRenderer
 			latch.cullFlags = traits.frustumCull ? 1u : 0u;
 			latch.visibilityStamp = frameNumber & kFrustumStampMask;
 			LatchCullCamera(latch, a_faces[f].viewProj, a_faces[f].eye);
-			ApplyViewCullShape(a_faces[f].cull, latch);
 			LatchMapHide(latch);
 			auto& cull = faces.emplace_back(Direct::CullViewOfLatch(type, f, latch));
 			if (volumes) {
