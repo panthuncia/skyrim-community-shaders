@@ -192,11 +192,11 @@ namespace SceneRenderer
 		spec.what = fmt::format("{}: {}", member ? std::string_view(Extensions::ProgramFamilyOf(family).name) : std::string_view("Lighting"), DescribeKey(a_key));
 		spec.shader = member ? static_cast<const RE::BSShader*>(a_input.familySource[static_cast<std::size_t>(family)]) : a_input.lighting;
 		spec.programs = { ProgramId::Of(a_key) };
+		spec.line = MainManifestLine(a_key, a_input.targets, *a_input.frontCCW);
 		if (member && Extensions::FamilyRules(a_key.rasterFlags).deferredRanges) {
 			AddDeferred(a_input, a_key, spec);
 			return spec;
 		}
-		spec.line = { MainManifestTag(a_key), MainManifestIdentity(a_key, a_input.targets, *a_input.frontCCW) };
 		const std::uint32_t stateBits = EngineStateBitsOf(a_key);
 		std::string stateError;
 		auto state = EngineStateOf(*a_input.states, stateBits, stateError);
@@ -664,8 +664,6 @@ namespace SceneRenderer
 
 	void DrawPipelines::Impl::AddDeferred(const FrameInput& a_input, const PipelineKey& a_key, PipelineSpec& a_spec) const
 	{
-		// The line has the key and the winding, and the build reads the session's range states and targets.
-		a_spec.line = { DeferredManifestTag(a_key), DeferredManifestIdentity(a_key, *a_input.frontCCW) };
 		const auto draws = Extensions::DeferredDrawsOf(a_key);
 		if (!draws.ranges) {
 			a_spec.error = "no deferred range draws it";

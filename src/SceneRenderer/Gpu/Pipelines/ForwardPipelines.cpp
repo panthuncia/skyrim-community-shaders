@@ -10,7 +10,7 @@ namespace SceneRenderer
 			return;
 		input.refractionFormat = a_format;
 		input.refractionWriteMask = a_writeMask;
-		impl->PostInput(*this);
+		impl->PostInput();
 	}
 
 	void DrawPipelines::PostUsedForwardKeys(Api::ViewSetId a_view, bool a_faces, std::vector<ForwardPipelineKey> a_keys)
@@ -30,7 +30,7 @@ namespace SceneRenderer
 														   a_view.index, static_cast<int>(viewTargets.colour), static_cast<int>(viewTargets.depth), static_cast<int>(a_targets.colour),
 														   static_cast<int>(a_targets.depth)));
 		viewTargets = a_targets;
-		impl->PostInput(*this);
+		impl->PostInput();
 	}
 
 	DrawPipelines::Impl::PipelineSpec DrawPipelines::Impl::RefractionSpec(const RE::BSShader& a_utility, const OwnKey& a_key, DXGI_FORMAT a_depthFormat, bool a_frontCCW) const

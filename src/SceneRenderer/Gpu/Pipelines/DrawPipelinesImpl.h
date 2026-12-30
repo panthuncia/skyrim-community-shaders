@@ -566,9 +566,8 @@ namespace SceneRenderer
 		std::array<org::async::LatestSlot<std::vector<ForwardPipelineKey>>, 2 * Extensions::kViewSets> usedForwardSlots;  // by view, slots then faces
 
 		/** @brief Render thread. */
-		void PostInput(const DrawPipelines& a_owner)
+		void PostInput()
 		{
-			renderInput.targets = a_owner.targets;
 			inputSlot.Post(std::make_unique<FrameInput>(renderInput));
 			WakePipelineLane();
 		}
@@ -766,7 +765,7 @@ namespace SceneRenderer
 			// Main thread.
 			bool started = false;
 			// The lane's.
-			bool active = false;  // the startup step runs
+			std::unique_ptr<WarmUpJob> job;  // while the startup step runs
 			struct Build
 			{
 				PipelineSpec spec;
@@ -776,9 +775,6 @@ namespace SceneRenderer
 			};
 			std::map<PipelineLine, Build> builds;  // unfinished
 			ankerl::unordered_dense::map<ProgramId, std::vector<PipelineLine>, ProgramIdHash> programWaiters;
-			std::uint32_t otherTargets = 0;
-			std::string sources;
-			std::chrono::steady_clock::time_point startedAt;
 			std::uint64_t pumpBusyAtStart = 0;  // for the average builds at once
 		};
 		WarmUp warmUp;
@@ -787,13 +783,13 @@ namespace SceneRenderer
 		// The same for the session, so no key holds it.
 		DXGI_FORMAT taaMaskFormat = DXGI_FORMAT_UNKNOWN;
 
+		/** @brief A deferred range key's has kDeferredPipelineTagPrefix. */
 		static std::string MainManifestTag(const PipelineKey& a_key);
-		// Manifest identities hold what a pipeline is built for: the key's words, the target formats and the winding. The decoders return false when malformed.
-		static PipelineWords MainManifestIdentity(const PipelineKey& a_key, const TargetFormats& a_targets, bool a_frontCCW);
-		static std::string DeferredManifestTag(const PipelineKey& a_key);
-		static PipelineWords DeferredManifestIdentity(const PipelineKey& a_key, bool a_frontCCW);
-		static bool DeferredFromManifest(std::string_view a_tag, const PipelineWords& a_identity, PipelineKey& a_key, bool& a_frontCCW);
-		static bool MainFromManifest(const PipelineWords& a_identity, PipelineKey& a_key, TargetFormats& a_targets, bool& a_frontCCW);
+		// A manifest line's words hold what a pipeline is built for: the key's words, the target formats and the winding. The decoders return false when malformed.
+		/** @brief A deferred range key's line has no targets, since the build reads the session's. */
+		static PipelineLine MainManifestLine(const PipelineKey& a_key, const TargetFormats& a_targets, bool a_frontCCW);
+		/** @brief Leaves a_targets as they are for a deferred range key. */
+		static bool MainFromManifest(std::string_view a_tag, const PipelineWords& a_identity, PipelineKey& a_key, TargetFormats& a_targets, bool& a_frontCCW);
 		/** @brief Leaves out the view state id, which is the session's. */
 		static PipelineWords ShadowManifestIdentity(const ShadowPipelineKey& a_key, const ShadowRasterState& a_state);
 		/** @brief Leaves the key's view state 0. */

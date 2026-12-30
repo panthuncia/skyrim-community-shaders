@@ -64,7 +64,7 @@ namespace SceneRenderer
 		input.shadowFormat = a_format;
 		input.occlusionFormat = a_occlusionFormat;
 		input.utility = &a_utility;
-		impl->PostInput(*this);
+		impl->PostInput();
 	}
 
 	DrawPipelines::Impl::PipelineSpec DrawPipelines::Impl::ShadowSpec(const RE::BSShader& a_utility, const ShadowPipelineKey& a_key, const ShadowRasterState& a_state) const
@@ -164,7 +164,7 @@ namespace SceneRenderer
 			state.depthClip ? "clipped" : "clamped", static_cast<int>(state.depthFormat));
 		// Keys of this id wait in the lane until it arrives with the inputs.
 		if (Enabled())
-			impl->PostInput(*this);
+			impl->PostInput();
 		return id;
 	}
 
@@ -191,7 +191,7 @@ namespace SceneRenderer
 		if (added) {
 			logger::info("[DCLF] shadow view rasterizer state {}: state {} with window-clip casters", id, a_state);
 			if (Enabled())
-				impl->PostInput(*this);
+				impl->PostInput();
 		}
 		return id;
 	}
