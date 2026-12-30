@@ -156,10 +156,9 @@ namespace SceneRenderer
 			bool covered = false;
 			/** @brief The shadow epoch that draws it was submitted this render. */
 			bool drawn = false;
-			/** @brief DCLF's prediction of the depth target and slice. A sun cascade with volumetricCopy is drawn twice, the copy first. */
+			/** @brief DCLF's prediction of the depth target and slice. */
 			std::uint32_t drawTarget = ~0u;
 			std::uint32_t drawSlice = 0;
-			bool volumetricCopy = false;
 			bool dropped = false;  // render side: its light is not drawn this render
 		};
 
@@ -201,17 +200,9 @@ namespace SceneRenderer
 		std::uint32_t ViewOfAccumulator(const void* a_accumulator) const;
 
 		const View* At(std::uint32_t a_id) const { return a_id < views.size() ? &views[a_id] : nullptr; }
-		/** @brief The view's captures so far this frame, then counts this one. A cascade with a volumetric copy captures the copy first. */
-		std::uint32_t NextCapture(std::uint32_t a_id)
-		{
-			if (a_id >= captures.size())
-				return 0;
-			return captures[a_id]++;
-		}
 
 	private:
 		std::vector<View> views;
-		std::vector<std::uint32_t> captures;
 		void PredictTargets();
 		/** @brief A light's descriptor views, then its focus views. */
 		void AddLightViews(RE::BSShadowLight& a_light, std::uint32_t a_focusCount);

@@ -48,7 +48,6 @@
     "src/SceneRenderer/Gpu/WriterPublish.cpp": 1,
     "src/SceneRenderer/Handoff/EntryOwnership.cpp": 1,
     "src/SceneRenderer/Render/Readback/Visibility.cpp": 2,
-    "src/SceneRenderer/Render/Shadow/ShadowEpochs.cpp": 1,
     "src/SceneRenderer/Scene/Coordinator/ApplyEvents.cpp": 4,
     "src/SceneRenderer/Scene/Coordinator/Classification.cpp": 17,
     "src/SceneRenderer/Scene/Coordinator/Components.cpp": 1,

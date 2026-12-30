@@ -343,7 +343,7 @@ namespace SceneRenderer::Draws::detail
 			for (std::uint32_t v = 0; v < Api::kMaxViewSets; ++v)
 				if (const auto set = Api::ViewSetAt(v); Extensions::ViewInCpuPipeline(set)) {
 					setBits[v] = Extensions::ViewEntryOf(set).viewBit;
-					setForward[v] = Extensions::ViewEntryOf(set).shape.forwardPart;
+					setForward[v] = Extensions::ViewEntryOf(set).shape.OverMainView();
 				}
 			for (std::uint32_t v = 0; v < kOcclusionViews; ++v) {
 				const std::uint32_t bit = Extensions::OcclusionMapOf(v).viewBit;

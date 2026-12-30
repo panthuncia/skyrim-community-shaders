@@ -338,7 +338,7 @@ namespace DCLF::Diagnostics::ObjectPicture
 			a_why = "the main view's GPU resources do not exist yet";
 			return false;
 		}
-		if (GraphBuiltForCpu()) {
+		if (CpuFrame()) {
 			a_why = "this cell is drawn by the CPU-driven pipeline (interiors, and GPUs without the GPU pipeline), which the picture does not cover";
 			return false;
 		}
@@ -393,7 +393,7 @@ namespace DCLF::Diagnostics::ObjectPicture
 			return state;
 		if (current->pipelines.pipelines.empty())
 			return Fail(fmt::format("no pipeline for it could be built ({})", current->error.empty() ? current->pipelines.error : current->error));
-		if (GraphBuiltForCpu())
+		if (CpuFrame())
 			return Fail("the cell changed to one the CPU-driven pipeline draws");
 		return state = AttachedGraphConditions().objectPicture ? State::Ready : State::Building;
 	}

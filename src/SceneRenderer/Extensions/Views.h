@@ -162,6 +162,6 @@ namespace SceneRenderer::Extensions
 	// Whether decals on a_view's entries draw in its forward part.
 	inline bool ViewForwardDecals(Api::ViewSetId a_view)
 	{
-		return ViewEntryOf(a_view).forwardDecals;
+		return ViewEntryOf(a_view).shape.OverMainView();
 	}
 }

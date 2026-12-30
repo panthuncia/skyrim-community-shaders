@@ -38,12 +38,9 @@ namespace SceneRenderer
 			const std::uint32_t renderMode = IsOcclusionMode(m) ? kOcclusionRenderMode : kFirstShadowMode + m;
 			auto& states = readyStates[m];
 			const auto add = [&](const D3D11_RASTERIZER_DESC& a_desc) {
-				if (const std::uint32_t id = pipelines.ShadowRasterStateId(a_desc, renderMode)) {
-					states.Add(id, false);
-					// The volumetric class is the sun's alone.
-					if (m == kSunShadowMode)
-						states.Add(id, true);
-				}
+				if (const std::uint32_t id = pipelines.ShadowRasterStateId(a_desc, renderMode))
+					AddRasterState(states, id);
+			}
 			};
 			for (const auto& desc : engine)
 				add(desc);
@@ -53,16 +50,16 @@ namespace SceneRenderer
 		}
 		shadowCatalogBuilt = true;
 		logger::info("[DCLF] shadow rasterizer state catalog: {} states ({} engine entries, {} cascade clones); sun {}, paraboloid {}, occlusion {}",
-			pipelines.ShadowRasterStateCount(), engine.size(), cascades.size(), readyStates[kSunShadowMode].All().size(), readyStates[kParabolicShadowMode].All().size(),
-			readyStates[kFirstOcclusionMode].All().size());
+			pipelines.ShadowRasterStateCount(), engine.size(), cascades.size(), readyStates[kSunShadowMode].size(), readyStates[kParabolicShadowMode].size(),
+			readyStates[kFirstOcclusionMode].size());
 	}
 
 	namespace
 	{
-		/** @brief A sun cascade (target 0) or its volumetric copy (target 2). */
+		/** @brief Whether it is a sun cascade's. */
 		bool SunWindowClips(const Draws::ShadowViewLayout& a_placement)
 		{
-			return a_placement.modeIndex == kSunShadowMode && (a_placement.target == 0 || a_placement.target == 2);
+			return a_placement.modeIndex == kSunShadowMode && a_placement.target == 0;
 		}
 	}
 
@@ -88,7 +85,7 @@ namespace SceneRenderer
 			placements.push_back({ kFirstShadowViewSlot + static_cast<std::uint32_t>(placements.size()), a_mode, a_target, a_slice, 0u, a_y, a_width, a_height, a_state });
 		};
 		using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
-		for (const auto [index, target] : { std::pair{ 0u, T::kSHADOWMAPS_ESRAM }, std::pair{ 1u, T::kSHADOWMAPS }, std::pair{ 2u, T::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM } }) {
+		for (const auto [index, target] : { std::pair{ 0u, T::kSHADOWMAPS_ESRAM }, std::pair{ 1u, T::kSHADOWMAPS } }) {
 			auto* texture = renderer->GetDepthStencilData().depthStencils[target].texture;
 			if (!texture)
 				continue;
@@ -122,7 +119,7 @@ namespace SceneRenderer
 				[&](const CasterStateTwins& a_twins) { return a_twins.mode == placement.modeIndex && a_twins.plain == placement.rasterState; });
 			if (twins == casterTwins.end())
 				twins = casterTwins.insert(twins, { .mode = placement.modeIndex, .plain = placement.rasterState });
-			(clips && SunWindowClips(placement) ? twins->clipClasses : twins->others) |= placement.target == 2 ? 2u : 1u;
+			(clips && SunWindowClips(placement) ? twins->clips : twins->others) = true;
 		}
 		const auto unculledTwin = [&](std::uint32_t a_state) {
 			const std::uint32_t twin = unculls && a_state ? DrawPipelines::Get().ShadowTwoSidedTwin(a_state) : 0u;
@@ -131,7 +128,7 @@ namespace SceneRenderer
 			return twin;
 		};
 		for (auto& twins : casterTwins) {
-			twins.clip = twins.clipClasses ? DrawPipelines::Get().ShadowWindowClipTwin(twins.plain) : 0u;
+			twins.clip = twins.clips ? DrawPipelines::Get().ShadowWindowClipTwin(twins.plain) : 0u;
 			twins.unculled = unculledTwin(twins.plain);
 			twins.clipUnculled = unculledTwin(twins.clip);
 		}
@@ -167,22 +164,23 @@ namespace SceneRenderer
 		std::string changed;
 		for (const auto& twins : casterTwins) {
 			auto& states = readyStates[twins.mode];
-			std::uint32_t held = 0;
-			for (const std::uint32_t state : { twins.plain, twins.clip, twins.unculled, twins.clipUnculled })
-				held |= state ? states.Remove(state) : 0u;
-			const auto add = [&](std::uint32_t a_state, std::uint32_t a_classes) {
-				for (std::uint32_t c = 0; c < 2; ++c)
-					if (a_state && (a_classes & (1u << c)))
-						states.Add(a_state, c != 0);
+			const bool held = std::erase_if(states, [&](std::uint32_t a_state) {
+				return a_state == twins.plain || a_state == twins.clip || a_state == twins.unculled || a_state == twins.clipUnculled;
+			}) != 0;
+			const auto add = [&](std::uint32_t a_state) {
+				if (held && a_state)
+					AddRasterState(states, a_state);
 			};
 			const bool clip = a_states.windowClip && twins.clip;
-			add(twins.plain, clip ? held & twins.others : held);
-			if (clip)
-				add(twins.clip, held & twins.clipClasses);
-			if (a_states.unculledReady) {
-				add(twins.unculled, held & (clip ? twins.others : twins.others | twins.clipClasses));
-				if (clip)
-					add(twins.clipUnculled, held & twins.clipClasses);
+			if (!clip || twins.others) {
+				add(twins.plain);
+				if (a_states.unculledReady)
+					add(twins.unculled);
+			}
+			if (clip) {
+				add(twins.clip);
+				if (a_states.unculledReady)
+					add(twins.clipUnculled);
 			}
 			changed += fmt::format("{}{}", changed.empty() ? "" : ", ", twins.plain);
 		}
@@ -298,7 +296,7 @@ namespace SceneRenderer
 			const std::uint32_t technique = ModeTechnique(a_tables, m, a_slot);
 			if (!technique)
 				continue;
-			const auto& states = inputs->rasterStates[m].casters;
+			const auto& states = inputs->rasterStates[m];
 			if (states.empty())
 				continue;
 			const ShadowPipelineKey key{ BaseTechnique(a_tables, m, a_slot), (object.flags & kObjectTwoSided) ? kRasterTwoSided : 0u,

@@ -86,7 +86,7 @@ namespace SceneRenderer::Draws
 	{
 		a_variant = 0;
 		a_owners.reset();
-		if (a_range >= kDeferredRanges || AttachedGraphConditions().cpuPipeline)
+		if (a_range >= kDeferredRanges || CpuFrame())
 			return nullptr;
 		const auto& entry = Extensions::DeferredRanges()[a_range];
 		if (!entry.taken)
@@ -206,7 +206,7 @@ namespace SceneRenderer::Draws
 	Direct::detail::SiteRun* TakeCpuRange(std::uint32_t a_range, std::uint32_t& a_variant)
 	{
 		a_variant = 0;
-		if (a_range >= kDeferredRanges || !AttachedGraphConditions().cpuPipeline)
+		if (a_range >= kDeferredRanges || !CpuFrame())
 			return nullptr;
 		const auto& entry = Extensions::DeferredRanges()[a_range];
 		if (!entry.taken)

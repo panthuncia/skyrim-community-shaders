@@ -1,7 +1,6 @@
 // Assembles a scene revision on the snapshot builder, and submits the selected one on the render thread.
 
 #include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Extensions/Triggers.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
@@ -22,9 +21,6 @@ namespace SceneRenderer
 
 	namespace
 	{
-		// Render thread. Only an epoch's first submission outside its trigger is logged.
-		std::array<std::uint64_t, kMaxEpochs> outsideTrigger{};
-
 		/** @brief a_old when the shape is the same, so its fragment and recording stay valid. */
 		template <class Frame>
 		std::shared_ptr<const Frame> Kept(const std::shared_ptr<const Frame>& a_old, const std::shared_ptr<const Frame>& a_made, bool& a_changed)
@@ -96,10 +92,10 @@ namespace SceneRenderer
 					if (changed)
 						setShape(e, std::shared_ptr<const ShadowVariants>(std::move(variants)));
 				} else {
-					// Without a new shape, a DropWhenNone view loses its last one and a KeepLast view keeps it.
+					// Without a new shape, a view over the main targets loses its last one and any other keeps it.
 					if (const auto& made = a_shapes.views[traits.index])
 						keepOrSet(made);
-					else if (current && current->Value<ViewFrame>() && Extensions::Views().views[traits.index].life == Api::ViewShapeLife::DropWhenNone)
+					else if (current && current->Value<ViewFrame>() && Extensions::Views().views[traits.index].shape.OverMainView())
 						a_draft.Set(R::kShapeSlot + e, nullptr);
 				}
 			}
@@ -309,15 +305,14 @@ namespace SceneRenderer
 						inputs.push_back(hostedFragment);
 						hosted |= 1u << h;
 					}
-			// Nothing to record for an epoch that is dormant or has no CPU pipeline passes on the CPU pipeline. Without a graph the host drops
+			// Nothing to record for an epoch that has no CPU pipeline passes on the CPU pipeline. Without a graph the host drops
 			// requests until the first build, which posts new inputs.
 			const bool hasGraph = producer.inputs.epochBuilds[static_cast<std::size_t>(traits.segment)] != 0;
-			if (!recordable || !shapeFragment || traits.hostedBy != kNoEpoch || traits.dormant || !hasGraph ||
+			if (!recordable || !shapeFragment || traits.hostedBy != kNoEpoch || !hasGraph ||
 				(producer.inputs.cpuPipeline && !CpuPipelineRecords(e))) {
 				whyEmpty[e] = !recordable                 ? "nothing records: no host, or no async epochs" :
 				              !shapeFragment              ? "it has no shape" :
 				              traits.hostedBy != kNoEpoch ? "it is recorded in its host's" :
-				              traits.dormant              ? "it is dormant" :
 				              !hasGraph                   ? "it has no graph yet" :
 				                                            "it has no CPU pipeline passes to record";
 				draft.Set(slot, nullptr);
@@ -363,8 +358,6 @@ namespace SceneRenderer
 		if (const auto& active = revisions.active) {
 			out.shape = active->Fragment(R::kShapeSlot + a_epoch);
 			out.recordings = active->Get<RevisionRecordings>(R::kRecordingSlot + a_epoch);
-			// Those of the attached graphs, which the selected revision was recorded on.
-			out.direct = Draws::AttachedGraphConditions().cpuPipeline;
 		}
 		if (!out) {
 			if (revisions.unrevised[a_epoch]++ == 0)
@@ -377,10 +370,6 @@ namespace SceneRenderer
 
 	void IndirectDraws::Impl::SubmitRevisionRecording(std::uint32_t a_epoch, const RevisionRecordings& a_recordings, std::size_t a_index)
 	{
-		// Otherwise a hook is out of step with the schedule.
-		if (const auto trigger = EpochTrigger(a_epoch); Extensions::ActiveTrigger() != trigger && outsideTrigger[a_epoch]++ == 0) [[unlikely]]
-			logger::warn("[DCLF] the {} epoch was submitted outside its trigger {} (active: {})", EpochTraitsOf(a_epoch).name, TriggerName(trigger),
-				TriggerName(Extensions::ActiveTrigger()));
 		if (auto* host = RenderGraphRuntime::Get().Host(); host && a_index < a_recordings.recordings.size()) {
 			host->UseEpochRecording(a_recordings.recordings[a_index]);
 			// The recording binds the run's own table of the main record's textures. A commit that wrote the record filled it.

@@ -121,7 +121,7 @@ namespace DCLF::Diagnostics
 		const std::uint32_t armedEpoch = state.plainBucketEpochs - 1;
 		if (!ticket) {
 			logger::info("[DCLF] plain buckets (GPU, colour epoch {}): not checked, {}", armedEpoch,
-				Draws::AttachedGraphConditions().cpuPipeline ? "the CPU draws the view" : "the epoch made no copy");
+				Draws::CpuFrame() ? "the CPU draws the view" : "the epoch made no copy");
 			return;
 		}
 		// The adopted revision's shape, which holds its buckets.

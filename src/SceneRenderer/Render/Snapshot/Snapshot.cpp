@@ -135,7 +135,7 @@ namespace SceneRenderer
 		fitShadow = shadow;
 		const auto units = [&](const Versioned& a_buffer) { return static_cast<std::uint32_t>(std::min<std::uint64_t>(NamedUnits(adopted, a_buffer), UINT32_MAX)); };
 		const std::array<SceneFit, 2> fit{ SceneFitOf(adopted, *resources->scene, std::min(units(resources->visibility), units(resources->frustum))),
-			shadow && shadow->scene ? SceneFitOf(adopted, *shadow->scene, units(shadow->visibility)) : SceneFit{} };
+			shadow && shadow->scene ? SceneFitOf(adopted, *shadow->scene, units(shadow->casterFirsts)) : SceneFit{} };
 		if (fit != postedFit) {
 			postedFit = fit;
 			++postedFitSerial;

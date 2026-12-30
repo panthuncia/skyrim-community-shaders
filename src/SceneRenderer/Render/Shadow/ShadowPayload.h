@@ -20,40 +20,18 @@ namespace SceneRenderer::Draws
 	};
 	static_assert(sizeof(ShadowMaterialRow) == kConstantAlignment && offsetof(ShadowMaterialRow, diffuse) == kShadowRowDiffuseOffset);
 
-	/** @brief A shadow mode's rasterizer states, sorted, by caster class. A caster needs its pipeline ready under every state of its class. */
-	struct ModeRasterStates
-	{
-		std::vector<std::uint32_t> casters, volumetric;
+	/** @brief A shadow mode's rasterizer states, sorted. A caster needs its pipeline ready under each of them. */
+	using ModeRasterStates = std::vector<std::uint32_t>;
 
-		void Add(std::uint32_t a_state, bool a_volumetric)
-		{
-			auto& ids = a_volumetric ? volumetric : casters;
-			if (const auto it = std::lower_bound(ids.begin(), ids.end(), a_state); it == ids.end() || *it != a_state)
-				ids.insert(it, a_state);
-		}
-		/** @brief Removes a_state. Returns which class held it: bit 0 the casters, bit 1 the volumetric. */
-		std::uint32_t Remove(std::uint32_t a_state)
-		{
-			std::uint32_t held = 0;
-			for (std::uint32_t c = 0; c < 2; ++c) {
-				auto& ids = c ? volumetric : casters;
-				if (const auto it = std::lower_bound(ids.begin(), ids.end(), a_state); it != ids.end() && *it == a_state) {
-					ids.erase(it);
-					held |= 1u << c;
-				}
-			}
-			return held;
-		}
-		const std::vector<std::uint32_t>& Of(bool a_volumetric) const { return a_volumetric ? volumetric : casters; }
-		bool Empty() const { return casters.empty() && volumetric.empty(); }
-		std::vector<std::uint32_t> All() const
-		{
-			std::vector<std::uint32_t> all;
-			std::set_union(casters.begin(), casters.end(), volumetric.begin(), volumetric.end(), std::back_inserter(all));
-			return all;
-		}
-		bool operator==(const ModeRasterStates&) const = default;
-	};
+	/** @brief False if a_states already holds it. */
+	inline bool AddRasterState(ModeRasterStates& a_states, std::uint32_t a_state)
+	{
+		const auto it = std::lower_bound(a_states.begin(), a_states.end(), a_state);
+		if (it != a_states.end() && *it == a_state)
+			return false;
+		a_states.insert(it, a_state);
+		return true;
+	}
 
 	struct ShadowInputs
 	{
@@ -114,7 +92,7 @@ namespace SceneRenderer::Draws
 		GeometryDrawsOut geometries;
 		// Into the published tables, which outlive the payload.
 		std::span<const Api::VertexStreamRow> streamRows;
-		std::uint32_t skippedTexture = 0, skippedPipeline = 0, deferredPipelines = 0;
+		std::uint32_t skippedTexture = 0, deferredPipelines = 0;
 		// Set members a mode could not draw. A defect, because nothing else draws them.
 		std::uint32_t setWaiting = 0;
 		std::string setWaitingFirst;  // the first one, and why
@@ -134,7 +112,7 @@ namespace SceneRenderer::Draws
 			geometries.Reset();
 			streams.reset();
 			streamRows = {};
-			skippedTexture = skippedPipeline = deferredPipelines = 0;
+			skippedTexture = deferredPipelines = 0;
 		}
 	};
 

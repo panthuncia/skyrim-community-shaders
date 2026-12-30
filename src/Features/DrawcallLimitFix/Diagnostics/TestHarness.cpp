@@ -334,7 +334,7 @@ namespace DCLF
 				return true;
 			const auto& requested = SceneRenderer::Toggles::Get().Requested();
 			return SceneRenderer::Toggles::Get().Frame() == requested &&
-			       SceneRenderer::Draws::GraphBuiltForCpu() == SceneRenderer::Draws::CpuPipelineForCell(requested, SceneRenderer::Draws::AttachedGraphConditions().interior);
+			       SceneRenderer::Draws::CpuFrame() == SceneRenderer::Draws::CpuPipelineForCell(requested, SceneRenderer::Draws::AttachedGraphConditions().interior);
 		});
 		Testing::RegisterExitReport([] {
 			const auto moves = SceneRenderer::Extensions::TransformMoveStats();

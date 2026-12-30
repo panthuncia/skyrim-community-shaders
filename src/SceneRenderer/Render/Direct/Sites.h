@@ -41,9 +41,6 @@ namespace SceneRenderer::Direct
 	/** @brief The draw sites' late passes, last in each site's epoch, in the CPU pipeline's graph only. */
 	std::span<const Api::PassDef> SitePassDefs();
 
-	/** @brief Any thread. Whether the frame draws through the direct sites. */
-	bool CpuFrame();
-
 	/**
 	 * @brief Render thread, frame start, after adoption and before coverage and FrameValues::Kick. In CPU mode takes the frame's slot and
 	 * waits for its last signal. Otherwise releases CPU slots as they complete.

@@ -2,8 +2,6 @@
 
 // Types for the frame schedule in Schedule/Frame.cpp.
 
-#include "SceneRenderer/Api/ObjectContributors.h"
-
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -23,26 +21,11 @@ namespace SceneRenderer::Api
 		Colour,
 	};
 
-	/**
-	 * @brief An engine point an epoch is submitted at. Its owner's hook marks it active around its DCLF work, and submitting an epoch
-	 * under another trigger is counted and logged once.
-	 */
-	struct TriggerDef
-	{
-		std::string_view id;     // "shadow-maps.after", "depth.committed", ...
-		std::string_view owner;  // whose hook fires it, such as "Core" or "Features/Forward"
-		std::string_view where;  // the engine point and the hook
-	};
-
-	/** @brief A schedule trigger's row in FrameSchedule::triggers. */
-	using TriggerId = RegistrationId<struct TriggerTag>;
-
 	/** @brief An epoch and its pass keys in order. Its index in FrameSchedule::epochs is its index in the scene revisions. */
 	struct EpochDef
 	{
 		std::string_view id;        // "main.depth", ...
 		std::string_view label;     // name in reports
-		std::string_view trigger;   // TriggerDef id
 		std::uint32_t segment = 0;  // RenderGraphRuntime::Segment value
 		EpochShape shape = EpochShape::Main;
 		// Main uses MainShape, Shadow uses 0. View uses viewSet instead.
@@ -61,7 +44,6 @@ namespace SceneRenderer::Api
 	/** @brief frameOrder names every epoch once, except the hosted ones. The host's async ticket loop runs the same order. */
 	struct FrameSchedule
 	{
-		std::span<const TriggerDef> triggers;
 		std::span<const EpochDef> epochs;
 		std::span<const std::string_view> frameOrder;
 	};

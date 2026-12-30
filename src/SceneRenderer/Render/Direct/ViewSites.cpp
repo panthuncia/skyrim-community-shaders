@@ -546,6 +546,6 @@ namespace SceneRenderer::Direct
 
 	bool DrawsOwnTarget(ViewType a_type)
 	{
-		return IsViewSetType(a_type) && Extensions::ViewInCpuPipeline(SetOfViewType(a_type)) && Extensions::ViewEntryOf(SetOfViewType(a_type)).shape.pipeline.depth != Api::ViewPipeline::Depth::Main;
+		return IsViewSetType(a_type) && Extensions::ViewInCpuPipeline(SetOfViewType(a_type)) && !Extensions::ViewEntryOf(SetOfViewType(a_type)).shape.OverMainView();
 	}
 }

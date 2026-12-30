@@ -1182,11 +1182,6 @@ namespace SceneRenderer::Direct
 		s.siteRuns.Store(key, std::make_shared<const AdoptedRun>(AdoptedRun{ run }));
 	}
 
-	bool CpuFrame()
-	{
-		return Draws::GraphBuiltForCpu();
-	}
-
 	const ViewBatchSet* ForwardBatches()
 	{
 		const auto* slot = S().current;
@@ -1264,7 +1259,7 @@ namespace SceneRenderer::Direct
 		bool cpu = false;
 		{
 			DCLF_ZONE("CS.DCLF.Cpu.FrameStart.EnsureDevice");
-			cpu = CpuFrame() && host && EnsureDevice();
+			cpu = Draws::CpuFrame() && host && EnsureDevice();
 		}
 		if (!cpu) {
 			// After CPU frames, the retirement points and latch regions are the host's own again.
@@ -1415,7 +1410,7 @@ namespace SceneRenderer::Direct
 		{
 			auto& s = S();
 			a_submitted = false;
-			if (!CpuFrame() || !s.current || !s.current->ownsEpochs) {
+			if (!Draws::CpuFrame() || !s.current || !s.current->ownsEpochs) {
 				a_submitted = RenderGraphRuntime::Get().ExecuteEpoch(a_segment, [&](org::RenderGraph&) {
 				a_body();
 				AdoptSiteRun(); }, std::move(a_owner));

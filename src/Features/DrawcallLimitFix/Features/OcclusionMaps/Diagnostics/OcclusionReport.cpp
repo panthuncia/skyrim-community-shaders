@@ -16,9 +16,9 @@ namespace DCLF::Features::OcclusionMaps
 			for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
 				if (shadow.occlusionDrawn[v] || shadow.occlusionNotReady[v] || frames.empty[v])
 					logger::info(
-						"[DCLF] {} occlusion: DCLF drew {} maps in the shadow epoch ({} of the set's occluders, last), {} taken it could not draw, {} left "
+						"[DCLF] {} occlusion: DCLF drew {} maps in the shadow epoch, {} taken it could not draw, {} left "
 						"empty; {} frames drawn while occluders were still joining (left out until members; {} now)",
-						Extensions::OcclusionMapOf(v).report, shadow.occlusionDrawn[v], shadow.occlusionInputs[v], shadow.occlusionNotReady[v],
+						Extensions::OcclusionMapOf(v).report, shadow.occlusionDrawn[v], shadow.occlusionNotReady[v],
 						frames.empty[v], frames.joining[v], frames.lacking[v]);
 			if (shadow.occlusionEpochs)
 				logger::info("[DCLF] occlusion maps: in {} shadow epochs, render thread {:.3f} ms per epoch (their latches)", shadow.occlusionEpochs,

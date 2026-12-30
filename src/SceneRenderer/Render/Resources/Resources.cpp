@@ -487,11 +487,11 @@ namespace SceneRenderer
 		formats = targets;
 		width = target.Width;
 		height = target.Height;
-		// A depth target's view gets its graph again at its next import.
+		// A main view's set gets its graph again at its next import.
 		for (const auto& slot : ViewSlots())
 			if (const auto& view = View(slot.view).resources) {
 				view->main = state;
-				view->rebuildPending = Extensions::ViewEntryOf(slot.view).targetImport == Api::ViewTargetImport::DepthTarget;
+				view->rebuildPending = Extensions::ViewEntryOf(slot.view).shape.OverMainView();
 				MatchViewFrameBuffers(*view, state->frameBuffers);
 				state->views[ViewIndex(slot.view)] = view;
 			}
@@ -820,7 +820,7 @@ namespace SceneRenderer
 	void ShareDrawArgs(ShadowResources& a_state, std::span<const ShadowViewLayout> a_placements)
 	{
 		// A light's map slice holds one light a frame, so its views can share draw arguments, except for a pair of paraboloid halves, which
-		// draws together. So do cascades, their volumetric copies and the occlusion maps, which keep their own.
+		// draws together. So do cascades and the occlusion maps, which keep their own.
 		std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>, std::uint32_t> owners;
 		for (const auto& placement : a_placements) {
 			if (a_state.drawArgsOwner.size() <= placement.slot) {
@@ -868,7 +868,6 @@ namespace SceneRenderer
 				org::services::GrowthPolicy::Headroom(0)))
 			return fail(ShadowWait::Addresses, "no device address for the shadow view blocks");
 		const std::uint32_t objects = kInitialObjects;
-		state->visibility = MakeVersioned(CreateWords(objects, true, "cs.dclf.shadow.visibility"), { .extent = { 0, 4, 4 } });
 		state->casterRows = MakeVersioned(CreateWords(64u * sizeof(DrawSequence) / 4, true, "cs.dclf.shadow.caster-rows"),
 			{ .extent = { 0, sizeof(DrawSequence), 4 }, .policy = org::services::GrowthPolicy::Headroom(25, 64) });
 		state->casterFirsts = MakeVersioned(CreateWords(objects, true, "cs.dclf.shadow.caster-firsts"), { .extent = { 0, 4, 4 } });
@@ -1158,7 +1157,7 @@ namespace SceneRenderer
 		// An occlusion map's readers sample it.
 		desc.hasSRV = true;
 		desc.srvFormat = rhi::helpers::DepthReadFormat(desc.format);
-		static constexpr const char* kNames[kFirstOcclusionTarget] = { "DCLF shadow maps (ESRAM)", "DCLF shadow maps", "DCLF volumetric shadow maps (ESRAM)" };
+		static constexpr const char* kNames[kFirstOcclusionTarget] = { "DCLF shadow maps (ESRAM)", "DCLF shadow maps" };
 		const char* name = IsOcclusionTarget(a_index) ? Extensions::OcclusionMapOf(a_index - kFirstOcclusionTarget).targetName.c_str() : kNames[a_index];
 		auto imported = FrameAnchors::ShareImage(a_texture, info.image, desc, name);
 		if (!imported)

@@ -26,20 +26,6 @@ namespace SceneRenderer::Draws
 	void RegisterCorePasses();
 	/** @brief Main thread, once at the end of InstallFeatures. Fails the install on any inconsistency, naming the key or epoch at fault. */
 	void ResolveSchedule(const Api::FrameSchedule& a_schedule);
-	/** @brief Main thread, during InstallFeatures. Fails the install, naming a_who, for an unknown id. */
-	Api::TriggerId FindTrigger(const Api::FrameSchedule& a_schedule, std::string_view a_id, std::string_view a_who);
-
-	/** @brief Core's trigger points. A schedule without one fails the install. */
-	enum class CoreTrigger : std::uint32_t
-	{
-		DepthCommitted,
-		Count,
-	};
-	// Any thread, after InstallFeatures.
-	Api::TriggerId CoreTriggerOf(CoreTrigger a_trigger);
-	std::uint32_t EpochTrigger(std::uint32_t a_epoch);
-	/** @brief "none" for Extensions::kNoTrigger. */
-	std::string_view TriggerName(std::uint32_t a_trigger);
 
 	/** @brief Render thread, after every table. Runs each pass's setup in registration order. Null where a pass has none. */
 	std::vector<std::shared_ptr<const void>> SetUpPassStates(rhi::Device a_device, const SceneBuffers& a_scene);

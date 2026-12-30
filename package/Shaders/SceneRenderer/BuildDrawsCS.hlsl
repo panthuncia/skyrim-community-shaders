@@ -498,11 +498,6 @@ static const uint kInputDrawable = 1u << 16;  // Mirrors kInputDrawable
 static const uint kCountDrawn = 0;   // Mirrors kCountDrawnWord * 4: sequences written
 static const uint kCountCulled = 4;  // Mirrors kCountCulledWord * 4: rejected by this frame's culling
 static const uint kCountTested = 8;  // Mirrors kCountTestedWord * 4: looked at by the culling at all
-// Dropped by a shadow view before culling.
-static const uint kCountSunEntryOut = 12;  // Mirrors kCountSunEntryOutWord * 4
-static const uint kCountMinRadius = 16;    // Mirrors kCountMinRadiusWord * 4
-static const uint kCountRootFading = 20;   // Mirrors kCountRootFadingWord * 4
-static const uint kCountCasters = 64;      // Mirrors kCountCastersWord * 4
 static const uint kCountOccluded = 24;     // Mirrors kCountOccludedWord * 4: rejected by the HZB rather than by the frustum
 // What the HZB held under tested objects, to tell a suspicious rejection count from an empty or full HZB.
 static const uint kCountHzbNear = 28;     // Mirrors kCountHzbNearWord * 4: farthest depth ~0, the build wrote nothing
@@ -529,7 +524,6 @@ static const uint kCountTerrainNear = 124;        // Mirrors kCountTerrainNearWo
 static const uint kCountUnplanned = 160;       // Mirrors kCountUnplannedWord * 4
 static const uint kCountBucketOverflow = 164;  // Mirrors kCountBucketOverflowWord * 4
 static const uint kCountRetests = 168;      // Mirrors kCountRetestsWord * 4
-static const uint kCountBelowTexels = 172;  // Mirrors kCountBelowTexelsWord * 4
 static const uint kCountDeferredTested = 176;    // Mirrors kCountDeferredTestedWord * 4
 static const uint kCountDeferredInView = 180;    // Mirrors kCountDeferredInViewWord * 4
 static const uint kCountDeferredOccluded = 184;  // Mirrors kCountDeferredOccludedWord * 4
@@ -537,7 +531,6 @@ static const uint kCountDeferredDropped = 188;   // Mirrors kCountDeferredDroppe
 static const uint kCountMemberStaleRooted = 192;  // Mirrors kCountMemberStaleRootedWord * 4
 static const uint kCountMemberStale = 196;        // Mirrors kCountMemberStaleWord * 4
 static const uint kCountMemberRejected = 200;     // Mirrors kCountMemberRejectedWord * 4
-static const uint kCountCasterRowsLost = 208;  // Mirrors kCountCasterRowsLostWord * 4
 
 static const uint kFrustumStampMask = 0x0FFFFFFFu;   // Mirrors kFrustumStampMask
 static const uint kFrustumFadeHidden = 0x80000000u;  // Mirrors kFrustumFadeHidden
@@ -1068,34 +1061,21 @@ bool InputKept(DrawInputWords a_words, uint a_drawKey, uint a_phase, inout uint 
 	}
 	if (LocalShadowOffset != 0)
 		a_objectWord |= (LocalShadowMask(bound.xyz, bound.w + CullMargin, (input.w & kObjectLandscapeLights) != 0, objectIndex) & 0xFu) << kObjectLocalShadowShift;
-	// The volumetric lighting copy of a cascade: no object casts into it alone.
-	if ((CullFlags & kCullNoCasters) != 0)
-		return false;
 	// Such as Interior Sun's window panes while their entries are drawn.
 	if ((a_words.words[3].z & ViewExcludedFeatureBits) != 0)  // DrawInput::sunCasterExclusion
 		return false;
-	if (a_phase == kPhaseSingle)
-		count.InterlockedAdd(kCountCasters, 1, scratch);
-	if ((CullFlags & kCullSunEntry) != 0 && OutsideSunEntry(ObjectRow(objectIndex, kObjectSunEntryRow))) {
-		count.InterlockedAdd(kCountSunEntryOut, 1, scratch);
+	if ((CullFlags & kCullSunEntry) != 0 && OutsideSunEntry(ObjectRow(objectIndex, kObjectSunEntryRow)))
 		return false;
-	}
 	// Skylighting's occlusion map draws nothing with a bound radius of 32 or less.
-	if ((CullFlags & kCullMinRadius) != 0 && bound.w <= 32.0) {
-		count.InterlockedAdd(kCountMinRadius, 1, scratch);
+	if ((CullFlags & kCullMinRadius) != 0 && bound.w <= 32.0)
 		return false;
-	}
 	// The CPU folds the projection scale into MinCasterRadius.
-	if ((CullFlags & kCullMinTexels) != 0 && bound.w < MinCasterRadius) {
-		count.InterlockedAdd(kCountBelowTexels, 1, scratch);
+	if ((CullFlags & kCullMinTexels) != 0 && bound.w < MinCasterRadius)
 		return false;
-	}
 	// The engine casts no caster under a fading or faded-out root.
 	if (a_phase == kPhaseSingle && FadeRootsIndex != 0 &&
-		((CullFlags & kCullFadeOnVisible) != 0 ? FadedOutOfOcclusion(a_words.words[3].x) : RootFading(a_words.words[3].x))) {
-		count.InterlockedAdd(kCountRootFading, 1, scratch);
+		((CullFlags & kCullFadeOnVisible) != 0 ? FadedOutOfOcclusion(a_words.words[3].x) : RootFading(a_words.words[3].x)))
 		return false;
-	}
 	return true;
 }
 
@@ -1218,7 +1198,10 @@ void BuildInput(uint draw, DrawInputWords a_words)
 	}
 
 	// Depth and colour must draw the same set: under EQUAL, colour without depth is invisible and depth without colour is a hole.
-	const uint published = visibility.Load(objectIndex * 4);
+	// A single phase publishes no verdict, and a shadow view binds no buffer for one.
+	uint published = 0;
+	[branch] if (phase != kPhaseSingle)
+		published = visibility.Load(objectIndex * 4);
 	const bool publishedThisFrame = (published >> kVisibilityStampShift) == VisibilityStamp;
 	const uint verdict = publishedThisFrame ? (published & kVisibilityVerdictMask) : kVisibilityVisible;
 	if (phase == kPhaseTwo && !(publishedThisFrame && verdict == kVisibilityOccludedRetest))
@@ -1331,10 +1314,8 @@ void BuildInput(uint draw, DrawInputWords a_words)
 			return;
 		ByteAddressBuffer casterFirsts = ResourceDescriptorHeap[CasterFirstsIndex];
 		casterFirst = casterFirsts.Load(objectIndex * 4);
-		if (casterFirst == 0xFFFFFFFFu) {
-			count.InterlockedAdd(kCountCasterRowsLost, 1, scratch);
-			return;
-		}
+		if (casterFirst == 0xFFFFFFFFu)
+			return;  // no caster rows left
 		casterSpan = CasterSpan(ranges);
 		const uint4 keys = a_words.words[1];
 		casterFirst += casterSpan * ((keyWord >= 2 && keys.y != 0xFFFFFFFFu ? 1u : 0u) + (keyWord == 3 && keys.z != 0xFFFFFFFFu ? 1u : 0u));
@@ -1367,10 +1348,8 @@ void BuildInput(uint draw, DrawInputWords a_words)
 			uint slot;
 			if (BucketTableOffset != 0) {
 				// The slot is the instance the pulled vertex stage finds the sequence by.
-				if (CasterRowsIndex != 0 && link >= casterSpan) {
-					count.InterlockedAdd(kCountCasterRowsLost, 1, scratch);
+				if (CasterRowsIndex != 0 && link >= casterSpan)
 					continue;
-				}
 				RWByteAddressBuffer bucketCounts = ResourceDescriptorHeap[BucketCountsIndex];
 				bucketCounts.InterlockedAdd(BucketCountsBase + bucketKey * 4, 1, slot);
 				if (slot < bucket.y) {

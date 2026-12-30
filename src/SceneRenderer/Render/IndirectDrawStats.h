@@ -120,37 +120,25 @@ namespace SceneRenderer
 
 	struct ShadowDrawStats
 	{
-		std::uint32_t views = 0;           // views captured, per report interval
+		std::uint32_t views = 0;  // views captured, per report interval
 		std::uint32_t viewsDrawn = 0;
-		std::uint32_t narrowedEpochs = 0;  // drew a variant recording only the placements in use (ShadowFrame::activeViews)
-		std::uint32_t retainedViews = 0;   // view slots kept in a shape with no work
-		std::uint32_t epochs = 0;          // one per frame with views
-		std::uint32_t notReady = 0;        // captured views no epoch drew
+		std::uint32_t epochs = 0;    // one per frame with views
+		std::uint32_t notReady = 0;  // captured views no epoch drew
 		std::array<std::uint32_t, static_cast<std::size_t>(ShadowViewNotReady::Count)> notReadyReasons{};
 		std::uint32_t faceUploads = 0;  // a head's snapshot changed, per report interval
-		// One sampled view's culling, read back a few frames later.
-		std::uint32_t cullDrawn = 0, cullRejected = 0, cullTested = 0;
-		// Its caster inputs dropped before culling, by reason.
-		std::uint32_t cullCasters = 0, cullSunEntryOut = 0, cullMinRadius = 0, cullRootFading = 0, cullBelowTexels = 0, cullRowsLost = 0;
-		std::uint32_t cullSampledView = ~0u, cullSampledMode = 0;
 		// Per render mode at the last epoch. setWaiting counts set members a mode could not draw, which is a defect.
 		std::array<std::uint32_t, 3> casters{};
 		std::uint64_t setWaiting = 0;
 		std::string setWaitingFirst;
-		std::uint32_t inputs = 0;           // casters submitted over the modes the last shadow commit used
-		std::uint32_t skippedPipeline = 0;  // casters without a ready shadow pipeline, last view
-		std::uint32_t skippedTexture = 0;   // alpha-tested casters whose diffuse could not be resolved, last view
-		std::uint32_t records = 0;          // material rows, last frame
-		double cpuMs = 0.0;                 // per report interval, all views
-		double captureMs = 0.0;             // per report interval, the captures
-		double prepareMs = 0.0;             // of which the once-per-frame preparation
-		double inputsMs = 0.0;              // of which building (per mode) and uploading the inputs
-		double blocksMs = 0.0;              // of which the view's constant blocks and their uploads
-		double executeMs = 0.0;             // of which the graph's own execution (compile, prepare, record)
+		std::uint32_t inputs = 0;             // casters submitted over the modes the last shadow commit used
+		std::uint32_t deferredPipelines = 0;  // casters without a ready shadow pipeline, last commit
+		std::uint32_t skippedTexture = 0;     // alpha-tested casters whose diffuse could not be resolved, last commit
+		std::uint32_t records = 0;            // material rows, last frame
+		double cpuMs = 0.0;                   // per report interval, the epochs
+		double captureMs = 0.0;               // per report interval, the captures
 		// Occlusion maps per occlusion view and report interval.
 		std::array<std::uint32_t, kOcclusionViews> occlusionDrawn{};     // maps DCLF drew
 		std::array<std::uint32_t, kOcclusionViews> occlusionNotReady{};  // maps taken at the shadow maps that the epoch could not draw
-		std::array<std::uint32_t, kOcclusionViews> occlusionInputs{};    // occluders, last map
 		double occlusionMs = 0.0;                                        // render thread, their latches in the shadow commits
 		std::uint32_t occlusionEpochs = 0;                               // shadow epochs that drew a map
 	};

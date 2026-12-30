@@ -40,7 +40,6 @@ static const uint kLatchBytes = 416;                    // Mirrors sizeof(BuildD
 
 // cullFlags: the mode in bits 0-3, the phase in bits 4-7 and the view's key word from kCullKeyShift.
 static const uint kCullNoNearPlane = 0x200;            // Mirrors kCullNoNearPlane
-static const uint kCullNoCasters = 0x800;              // Mirrors kCullNoCasters
 static const uint kCullSunEntry = 0x1000;              // Mirrors kCullSunEntry
 static const uint kCullMinRadius = 0x2000;             // Mirrors kCullMinRadius
 static const uint kCullFadeOnVisible = 0x4000;         // Mirrors kCullFadeOnVisible

@@ -222,8 +222,7 @@ namespace SceneRenderer::Draws
 	{
 		std::shared_ptr<const org::async::RevisionFragment> shape;
 		std::shared_ptr<const RevisionRecordings> recordings;
-		// The CPU pipeline records nothing, and the direct sites draw from the shape. In the GPU pipeline they draw the forward families.
-		bool direct = false;
-		explicit operator bool() const { return shape && (direct || (recordings && !recordings->recordings.empty())); }
+		// In a CPU frame the direct sites draw from the shape, so it may have no recordings.
+		explicit operator bool() const { return shape && (CpuFrame() || (recordings && !recordings->recordings.empty())); }
 	};
 }

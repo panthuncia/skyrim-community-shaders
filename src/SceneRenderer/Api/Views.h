@@ -67,45 +67,31 @@ namespace SceneRenderer::Api
 		// A define for the view's Lighting pixel stages, for a view that writes something other than shaded colour.
 		std::string_view pixelDefine;
 	};
-	/**
-	 * @brief How a view set's faces are culled and drawn.
-	 *
-	 * - cull: None draws every member untested (first person, whose skinned bounds do not follow its camera).
-	 * - depth: Main draws into the main depth before the colour (first person). With None the colour draws write depth.
-	 */
-	struct ViewPipeline
+	/** @brief What a view set's faces draw into. The rest of how they are drawn follows from it. */
+	enum class ViewTargets : std::uint8_t
 	{
-		enum class Cull : std::uint8_t
-		{
-			None,
-			Frustum,
-		};
-		enum class Depth : std::uint8_t
-		{
-			None,
-			Main,
-		};
-		Cull cull = Cull::Frustum;
-		Depth depth = Depth::None;
+		// An engine colour target the feature hands to ImportViewTarget, with Core's depth. Each face culls by its frustum.
+		EngineColour,
+		// A colour array with a layer per face, and a depth, both made by Core and cleared by each face, which culls by its frustum. Later passes
+		// read the array as "<prefix>.<target>". A feature whose own passes read it may make the array itself (IndirectDraws::SetViewOwnedTarget).
+		Owned,
+		// The main depth, then the main colour targets, in the main colour viewport. Every member is drawn untested, because skinned bounds do
+		// not follow such a view's camera. The view has blended draws and decals of its own, which the CPU pipeline sorts and draws after the
+		// buckets, and its shape goes when it has no members.
+		MainView,
 	};
 
 	/**
-	 * @brief The pass keys a_pipeline takes, in order: view.build-draws, then view.depth and view.colour with a depth stage, else
-	 * view.faces. The set's epochs must name each once, in this order.
+	 * @brief The pass keys a_targets takes, in order: view.build-draws, then view.depth and view.colour for MainView, else view.faces. The
+	 * set's epochs must name each once, in this order.
 	 */
-	std::span<const std::string_view> ViewPipelineStages(const ViewPipeline& a_pipeline);
+	std::span<const std::string_view> ViewStages(ViewTargets a_targets);
 
-	/**
-	 * @brief A view's shape, which tells its epochs apart.
-	 *
-	 * - forwardPart: the view has blended draws of its own. The CPU pipeline sorts them and draws them after the buckets.
-	 * - depthRange: the viewport's maximum depth until the view's work sets one.
-	 */
+	/** @brief A view's shape, which tells its epochs apart. depthRange is the viewport's maximum depth until the view's work sets one. */
 	struct ViewShape
 	{
 		std::uint32_t faces = 1;
 		bool trees = false;
-		bool forwardPart = false;
 		std::uint32_t viewBits = 0;
 		std::string_view name, prefix, blocks, target;
 		struct Labels
@@ -115,50 +101,26 @@ namespace SceneRenderer::Api
 		float depthRange = 1.0f;
 		// Owned targets only: a face's size. The colour target has a layer per face.
 		std::uint32_t width = 0, height = 0;
-		ViewPipeline pipeline;
+		ViewTargets targets = ViewTargets::EngineColour;
+		constexpr bool OverMainView() const { return targets == ViewTargets::MainView; }
 	};
-	enum class ViewShapeLife : std::uint8_t
-	{
-		KeepLast,
-		DropWhenNone,
-	};
-	enum class ViewArea : std::uint8_t
-	{
-		Target,
-		MainColourViewport,
-	};
-	enum class ViewTargetImport : std::uint8_t
-	{
-		ColourWithOwnDepth,  // an engine colour target the feature hands to ImportViewTarget, with Core's depth
-		DepthTarget,         // the main depth copy, drawn with the main colour targets (depth Main)
-		// A colour array with a layer per face, and a depth, both made by Core. Later passes read the array as "<prefix>.<target>".
-		// A feature whose own passes read it may make the array itself (IndirectDraws::SetViewOwnedTarget).
-		Owned,
-	};
-
 	/**
 	 * @brief A view that is DCLF's. Its callbacks run once per frame.
 	 *
-	 * - forwardDecals: decals on the view's entries draw in the view's forward part instead of the engine.
 	 * - membership: CategoryRoot also stops the hidden-chain test at the root, whose hidden bit belongs to the view.
 	 * - covered: render thread at the frame's start. Returns whether the view's epochs draw its members this frame.
 	 * - captureRoot: CategoryRoot only. Returns the view's root and the engine pointers it is found from.
 	 */
 	struct ViewContribution
 	{
-		bool forwardDecals = false;
 		std::uint8_t phase = 0;
 		ViewMembership membership = ViewMembership::LodTechniques;
 		ViewKeyRule keys;
 		ViewShape shape;
-		ViewShapeLife life = ViewShapeLife::KeepLast;
-		ViewArea area = ViewArea::Target;
-		ViewTargetImport targetImport = ViewTargetImport::ColourWithOwnDepth;
-		bool coveredInitially = false;
 		bool (*covered)(const ViewCoverage& a_coverage) = nullptr;
 		void (*captureRoot)(ViewRootCapture& a_capture) = nullptr;
 		// CPU frames draw the set too, frustum-culled. Without it they draw nothing for the set, because they record none of its passes.
-		// Only one set with depth Main can take part: its colour is drawn at the first-person site.
+		// Only one MainView set can take part: its colour is drawn at the first-person site.
 		bool cpuPipeline = false;
 		// Null draws every slot with its own descriptors.
 		ViewSetPipelineRule pipelines = nullptr;

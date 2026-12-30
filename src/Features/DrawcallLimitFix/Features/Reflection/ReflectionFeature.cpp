@@ -37,11 +37,7 @@ namespace DCLF::Features::Reflection
 					.target = "cube",
 					.labels = { "reflection bucket map", "reflection bucket tables", "reflection culling latches", "reflection face per-frame data",
 						"reflection tree rows" },
-					.pipeline = { .cull = Api::ViewPipeline::Cull::Frustum } },
-				.life = Api::ViewShapeLife::KeepLast,
-				.area = Api::ViewArea::Target,
-				.targetImport = Api::ViewTargetImport::ColourWithOwnDepth,
-				.coveredInitially = true,
+					.targets = Api::ViewTargets::EngineColour },
 				.covered = &Covered,
 				.cpuPipeline = true,
 				.pipelines = &LodPipelines };

@@ -19,7 +19,6 @@ namespace SceneRenderer::Draws
 		{
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.shadow.constants"), resources->constants);
 			RegisterSceneBuffers(a_graph, *resources->scene);
-			Register(a_graph, org::ResourceIdentifier("cs.dclf.shadow.visibility"), resources->visibility);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.shadow.view-blocks"), resources->viewBlocks.buffer);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.shadow.caster-rows"), resources->casterRows);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.shadow.caster-firsts"), resources->casterFirsts);

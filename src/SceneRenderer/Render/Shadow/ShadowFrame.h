@@ -49,8 +49,6 @@ namespace SceneRenderer::Draws
 		std::uint32_t cullPlaneMask = 0;
 		// The placement's, at cull mode 1, which the Utility shader sets for every pass except two-sided ones.
 		std::uint32_t rasterState = 0;
-		// 1 for the volumetric lighting copy, which draws only volumetric-only casters.
-		std::uint32_t casterClass = 0;
 		bool sunView = false;
 		bool sunEntry = false;  // also drops the casters whose shadows miss the whole view frustum
 		bool focus = false;     // draws only focusTarget's members
@@ -148,7 +146,6 @@ namespace SceneRenderer::Draws
 	{
 		std::shared_ptr<org::Buffer> constants;
 		bool zerosStaged = false;  // render thread
-		Versioned visibility;
 		std::shared_ptr<SceneBuffers> scene;
 		// One row per caster, drawn range and view family, laid out like the DrawSequence fields the vertex stage reads. Each frame's culling
 		// writes the rows it draws.
@@ -180,12 +177,6 @@ namespace SceneRenderer::Draws
 		// Declared by the latched-copies pass.
 		std::atomic<std::shared_ptr<const std::vector<const void*>>> latchedTargets;
 		rhi::CommandSignaturePtr dispatchSignature;
-		// This frame's engine views, for the culling report.
-		struct ViewLabel
-		{
-			std::uint32_t viewId = 0, renderMode = 0, slot = 0;
-		};
-		std::vector<ViewLabel> labels;
 	};
 
 	/** @brief The variant a pass is being prepared for, or null. */

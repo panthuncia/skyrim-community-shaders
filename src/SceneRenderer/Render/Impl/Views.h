@@ -14,17 +14,6 @@ namespace SceneRenderer
 		std::array<ViewEpochState, kViews> viewStates;
 		ViewEpochState& View(ViewKind a_kind) { return viewStates[ViewIndex(a_kind)]; }
 		const ViewEpochState& View(ViewKind a_kind) const { return viewStates[ViewIndex(a_kind)]; }
-		bool ViewCovered(ViewKind a_kind) const
-		{
-			const auto& view = View(a_kind);
-			return view.coverageDecided ? view.covered : Extensions::ViewEntryOf(a_kind).coveredInitially;
-		}
-		void SetViewCovered(ViewKind a_kind, bool a_covered)
-		{
-			auto& view = View(a_kind);
-			view.covered = a_covered;
-			view.coverageDecided = true;
-		}
 		float DepthRangeOf(ViewKind a_kind) const
 		{
 			const float range = View(a_kind).depthRange;

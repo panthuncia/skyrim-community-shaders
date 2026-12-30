@@ -114,7 +114,7 @@ namespace SceneRenderer
 			buffers.Require(a_build, s.foliage->posed, s.foliage->demand->Groups());
 		}
 		if (inputs.shadow)
-			objects.Add(inputs.shadow->visibility).Add(inputs.shadow->casterFirsts);
+			objects.Add(inputs.shadow->casterFirsts);
 		objects.Require(a_build, a_tables.objects.size());
 		// Each bone block's current half, then its previous half (PaletteRowsOf).
 		UnitGroup palettes;

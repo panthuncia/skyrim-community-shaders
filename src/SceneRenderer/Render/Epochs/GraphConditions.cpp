@@ -13,35 +13,22 @@
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <algorithm>
 #include <atomic>
-#include <functional>
-#include <memory>
-#include <mutex>
 #include <rhi_interop_vulkan.h>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace SceneRenderer::Draws
 {
 	namespace
 	{
 		// The adoption point's thread. The defaults until the first UpdateGraphConditions.
-		std::shared_ptr<const GraphConditions> requested = std::make_shared<const GraphConditions>();
-		// Every attached value is kept, so a reference that AttachedGraphConditions gave out stays valid.
-		std::mutex attachedMutex;
-		std::vector<std::shared_ptr<const GraphConditions>> attachedKept;  // attachedMutex
-		std::atomic<const GraphConditions*> attachedConditions{ nullptr };
-		std::atomic<bool> builtForCpu{ false };
+		GraphConditions requested;
+		std::atomic<GraphConditions> attachedConditions{ GraphConditions{} };
+		static_assert(std::atomic<GraphConditions>::is_always_lock_free);
 		// The adoption point's thread.
 		bool firstMade = false;
 		// DCLF's first build point ran, so the next adoption point makes the first conditions.
 		bool firstWanted = false;
-
-	}
-
-	bool GraphBuiltForCpu()
-	{
-		return builtForCpu.load(std::memory_order_acquire);
 	}
 
 	GpuPipelineSupport GpuPipelineSupported()
@@ -102,11 +89,11 @@ namespace SceneRenderer::Draws
 		// Frames keep the old graphs until a Begin adopts a scene recorded on the new ones, with these conditions.
 		next.cpuPipeline = CpuPipelineForCell(toggles, next.interior);
 		next.objectPicture = !next.cpuPipeline && DCLF::Diagnostics::objectPicture.wanted && DCLF::Diagnostics::objectPicture.wanted();
-		if (next == *requested)
+		if (next == requested)
 			return;
 		logger::info("[DCLF] graph conditions: {} cell, {}, {} pipeline{}; the graph is rebuilt", next.interior ? "interior" : "exterior",
 			next.twoPassOcclusion ? "two-pass occlusion" : "no occlusion pass (portal and frustum culling)", next.cpuPipeline ? "CPU" : "GPU", next.objectPicture ? ", with a capture's object picture" : "");
-		requested = std::make_shared<const GraphConditions>(std::move(next));
+		requested = next;
 		// Only DCLF's epochs. A hosted segment has no graph of its own.
 		RenderGraph::Builds::Wanted rebuild;
 		for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(RenderGraphRuntime::Segment::Count); ++segment)
@@ -115,31 +102,19 @@ namespace SceneRenderer::Draws
 		RenderGraph::Builds::Ask(std::move(rebuild), "Drawcall Limit Fix's graph conditions changed");
 	}
 
-	std::shared_ptr<const GraphConditions> RequestedGraphConditions()
+	GraphConditions RequestedGraphConditions()
 	{
 		return requested;
 	}
 
-	void AttachGraphConditions(std::shared_ptr<const GraphConditions> a_conditions)
+	void AttachGraphConditions(GraphConditions a_conditions)
 	{
-		if (!a_conditions)
-			return;
-		const auto* raw = a_conditions.get();
-		{
-			std::scoped_lock lock(attachedMutex);
-			if (attachedConditions.load(std::memory_order_relaxed) == raw)
-				return;
-			attachedKept.push_back(std::move(a_conditions));
-		}
-		attachedConditions.store(raw, std::memory_order_release);
-		builtForCpu.store(raw->cpuPipeline, std::memory_order_release);
+		attachedConditions.store(a_conditions, std::memory_order_release);
 	}
 
-	const GraphConditions& AttachedGraphConditions()
+	GraphConditions AttachedGraphConditions()
 	{
-		static const GraphConditions kDefaults;
-		const auto* conditions = attachedConditions.load(std::memory_order_acquire);
-		return conditions ? *conditions : kDefaults;
+		return attachedConditions.load(std::memory_order_acquire);
 	}
 
 	bool OcclusionTested(const GraphConditions& a_conditions, const Resources& a_resources, const PassFrame& a_frame)

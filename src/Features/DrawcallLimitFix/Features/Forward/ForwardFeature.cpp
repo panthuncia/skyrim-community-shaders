@@ -11,7 +11,6 @@ namespace DCLF::Features::Forward
 			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::Forward });
 			// Refraction geometry's only main pass is a Utility RENDER_NORMAL pass into kREFRACTION_NORMALS.
 			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::Refraction });
-			BindTrigger(a_context);
 			RegisterReport(a_context);
 		}
 	}

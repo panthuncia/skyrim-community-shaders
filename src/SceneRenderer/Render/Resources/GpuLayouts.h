@@ -63,10 +63,10 @@ namespace SceneRenderer::Draws
 	// 256-byte aligned for D3D12 constant buffer views. The descriptor-buffer model needs 16.
 	static_assert(kShadowPerFrameOffset % 256 == 0 && kShadowViewSlotBytes % 256 == 0 && kShadowFrameRecordOffset % 256 == 0 &&
 				  kShadowArenaBlocksOffset % 256 == 0 && kShadowZeroBlockBytes % 256 == 0);
-	// Depth targets: [0] cascades and spot lights, [1] point and focus lights, [2] each cascade's volumetric copy, which draws only
-	// batch group 15 (AE 106592), [3] depth target 10 as Skylighting swaps it in, [4] the precipitation mask.
+	// Depth targets: [0] cascades and spot lights, [1] point and focus lights, [2] depth target 10 as Skylighting swaps it in, [3] the
+	// precipitation mask.
 	constexpr std::uint32_t kShadowLightTarget = 1;
-	constexpr std::uint32_t kFirstOcclusionTarget = 3;
+	constexpr std::uint32_t kFirstOcclusionTarget = 2;
 	constexpr std::uint32_t kShadowDepthTargets = kFirstOcclusionTarget + kOcclusionViews;
 	inline constexpr std::uint32_t OcclusionDepthTarget(std::uint32_t a_view) { return kFirstOcclusionTarget + a_view; }
 	inline constexpr bool IsOcclusionTarget(std::uint32_t a_target) { return a_target >= kFirstOcclusionTarget; }
@@ -83,15 +83,11 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kInitialPoolIndices = 1u << 23;  // shadow index pool, 16 MB
 	constexpr std::uint32_t kNoRecord = ~0u;
 	constexpr std::uint32_t kNoSkip = ~0u;
-	// BuildDrawsCS counter words. Free: 19, 20, 27, 32 to 39 and 51.
+	// BuildDrawsCS counter words. Free: 3 to 5, 16, 19, 20, 27, 32 to 39, 43, 51 and 52.
 	constexpr std::uint32_t kCountWords = 91;
 	constexpr std::uint32_t kCountDrawnWord = 0;
 	constexpr std::uint32_t kCountCulledWord = 1;
 	constexpr std::uint32_t kCountTestedWord = 2;
-	// What a shadow view drops before its culling.
-	constexpr std::uint32_t kCountSunEntryOutWord = 3;
-	constexpr std::uint32_t kCountMinRadiusWord = 4;
-	constexpr std::uint32_t kCountRootFadingWord = 5;
 	// Rejected by the HZB, then what the HZB held under the tested bounds.
 	constexpr std::uint32_t kCountOccludedWord = 6;
 	constexpr std::uint32_t kCountHzbNearWord = 7;
@@ -104,13 +100,9 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kSampleUvMinWord = 13;
 	constexpr std::uint32_t kSampleUvMaxWord = 14;
 	constexpr std::uint32_t kSampleMipWord = 15;
-	// The casters a shadow view looked at.
-	constexpr std::uint32_t kCountCastersWord = 16;
 	// Draws phase 2 appended, and objects it brought back.
 	constexpr std::uint32_t kCountDrawnPhaseTwoWord = 17;
 	constexpr std::uint32_t kCountRescuedByPhaseTwoWord = 18;
-	// Casters a shadow view dropped because it ran out of caster rows.
-	constexpr std::uint32_t kCountCasterRowsLostWord = 52;
 	// The foliage visibility path (FoliageVisibility.hlsli): numbers and pose groups asked for, objects without room (drawn as before),
 	// pixels listed, IDs that name no draw or vertex, IDs of draws not lit, and the ID check's pixels, those outside their triangle and
 	// those whose triangle is nearer than the depth buffer.
@@ -148,7 +140,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCountBucketOverflowWord = 41;
 	// Length of depth phase 1's retest list, where phase 2's threads stop.
 	constexpr std::uint32_t kCountRetestsWord = 42;
-	constexpr std::uint32_t kCountBelowTexelsWord = 43;
 	// Deferred ranges: inputs tested, in the frustum, rejected by the HZB, and draws dropped for want of a bucket or room.
 	constexpr std::uint32_t kCountDeferredTestedWord = 44;
 	constexpr std::uint32_t kCountDeferredInViewWord = 45;
@@ -317,7 +308,7 @@ namespace SceneRenderer::Draws
 		// Row strides, for the slots packed as RowsOf does.
 		std::uint32_t materialRowStride;
 		std::uint32_t phaseBits;        // the culling phase in bits 4-7 (CullFlags' phase field)
-		std::uint32_t visibilityIndex;  // RWByteAddressBuffer: one uint per object in the tables
+		std::uint32_t visibilityIndex;  // RWByteAddressBuffer: one uint per object in the tables. The single phase does not use it
 		std::uint32_t latchOffset;      // set at record time
 		std::uint32_t frustumIndex;     // per object, the last frame it was in the frustum (depth phase 1 only)
 		std::uint32_t hzbIndex;         // 0 when there is no HZB to test against
@@ -677,8 +668,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCullMapHides = 0x1000000;
 	// A clamped view (0xE) pancakes casters in front of its near plane onto it, so the near plane rejects nothing.
 	constexpr std::uint32_t kCullNoNearPlane = 0x200;
-	// The volumetric lighting copy of a cascade. No object casts into it alone, so the view draws nothing.
-	constexpr std::uint32_t kCullNoCasters = 0x800;
 	constexpr std::uint32_t kCullSunEntry = 0x1000;
 	// Skylighting's occlusion size test: a bound radius <= 32 draws nothing.
 	constexpr std::uint32_t kCullMinRadius = 0x2000;

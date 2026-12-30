@@ -681,7 +681,7 @@ namespace SceneRenderer
 		else
 			Direct::ColourCommitted(site);
 		// The CPU pipeline's site draws from this commit, and its graph may have no recording.
-		if (!a_revision.direct || (a_revision.recordings && !a_revision.recordings->recordings.empty())) {
+		if (!Draws::CpuFrame() || (a_revision.recordings && !a_revision.recordings->recordings.empty())) {
 			const auto& recordings = *a_revision.recordings;
 			// Variant 1 skips the index pool's dispatch, for a commit that gave out no range.
 			const std::size_t variant = depthOnly && !poolCopies && recordings.Variants() > 1 ? 1 : 0;

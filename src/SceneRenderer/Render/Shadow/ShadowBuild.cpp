@@ -267,14 +267,14 @@ namespace SceneRenderer::Draws
 					return wait("scene buffers", o);
 				if (record != 0 && !(record < k.slotReady.size() && k.slotReady[record]))
 					return wait("material row", record);
-				const auto& classStates = in.modeRasterStates[m].casters;
-				if (classStates.empty())
+				const auto& states = in.modeRasterStates[m];
+				if (states.empty())
 					return 0;
 				const std::uint32_t technique = BaseTechnique(tables, m, o);
 				const std::uint32_t slot = KeySlotOf(tables, lookups, o, technique);
 				if (slot == ~0u)
 					return wait("no key slot for technique", technique);
-				for (const std::uint32_t state : classStates)
+				for (const std::uint32_t state : states)
 					if (lookups.ShadowMapPipeline(m, state, slot) == Lookups::kNone)
 						return wait("no pipeline under state", state);
 				if (IsStreamObject(tables, o) || PositionInSecondStream(VertexLayoutOf(tables.geometries[object.geometryIndex].vertexDesc)))
@@ -431,10 +431,10 @@ namespace SceneRenderer::Draws
 					for (std::uint32_t o = 0; o < k.heldModes.size(); ++o)
 						if (k.Holds(m, o))
 							b.Hold(m, o, false);
-					if (!states.Empty())
+					if (!states.empty())
 						for (std::uint32_t o = 0; o < b.objects; ++o)
 							b.Take(m, o);
-				} else if (!states.Empty()) {
+				} else if (!states.empty()) {
 					for (const std::uint32_t o : a_changed)
 						b.Take(m, o);
 					std::vector<std::uint32_t> waiting;
@@ -472,7 +472,6 @@ namespace SceneRenderer::Draws
 				}
 				mode.faces.resize(keptFaces);
 				out.deferredPipelines += static_cast<std::uint32_t>(mode.waiting.size());
-				out.skippedPipeline += static_cast<std::uint32_t>(mode.waiting.size());
 				for (const std::uint32_t o : mode.waiting)
 					out.setWaiting += o < mode.waitingMark.size() && mode.waitingMark[o] ? 1 : 0;
 			}
@@ -658,8 +657,8 @@ namespace SceneRenderer::Draws
 					++a_out.setWaiting;
 					if (a_records[o] == ~0u || !ObjectFits(a_tables, static_cast<std::uint32_t>(o), a_in.addresses.fit))
 						continue;
-					const auto& classStates = a_in.modeRasterStates[m].casters;
-					if (classStates.empty())
+					const auto& states = a_in.modeRasterStates[m];
+					if (states.empty())
 						--a_out.setWaiting;
 					const std::uint32_t technique = ModeTechnique(a_tables, m, o);
 					const ShadowPipelineKey key{ BaseTechnique(a_tables, m, o), (object.flags & kObjectTwoSided) ? kRasterTwoSided : 0u,
@@ -667,24 +666,22 @@ namespace SceneRenderer::Draws
 					const auto slotIt = a_lookups.shadowSlots.find(key);
 					if (slotIt == a_lookups.shadowSlots.end()) {
 						++a_out.deferredPipelines;
-						++a_out.skippedPipeline;
 						continue;
 					}
 					// Every view of the mode must be able to draw it, or none does.
 					bool deferred = false, missing = false;
-					for (const std::uint32_t state : classStates) {
+					for (const std::uint32_t state : states) {
 						if (a_lookups.ShadowMapPipeline(m, state, slotIt->second) == Lookups::kNone) {
 							// Tells "not resolved yet" apart from "resolved to nothing".
 							const auto pipelineIt = a_lookups.shadowPipelines.find({ technique, key.rasterFlags, key.vertexLayout, state });
 							(pipelineIt == a_lookups.shadowPipelines.end() ? deferred : missing) = true;
 						}
 					}
-					if (deferred || missing || classStates.empty()) {
+					if (deferred || missing || states.empty()) {
 						if (missing)
 							NoteDropped("shadows", "no shadow pipeline exists for its technique, layout and state",
 								fmt::format("technique {:X}, layout {:X}", technique, key.vertexLayout));
 						a_out.deferredPipelines += deferred ? 1 : 0;
-						++a_out.skippedPipeline;
 						continue;
 					}
 					// Needs this walk's positions.
