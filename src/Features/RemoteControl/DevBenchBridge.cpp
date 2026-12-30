@@ -5,10 +5,8 @@
 // otherwise this file compiles to an empty Install(). Inert at runtime when no
 // devbench plugin is present (GetDevBenchInterface001() returns null).
 //
-// The communityshaders.* tools below (Install registers them) are reached through the single devbench
-// host over both MCP and REST. Each is namespaced to avoid collisions in devbench's
-// shared registry; the action / kind / inputSchema shapes are stable so clients can
-// rely on them.
+// The communityshaders.* tools below (kTools) are reached through the single devbench
+// host over both MCP and REST.
 //
 // What a tool may change: the features' settings and on/off state, the global settings, the developer flags and the shader cache. It may
 // start captures and reload pipelines. The files these write lie in CS's own folders: a tool gives a label, never a
@@ -76,17 +74,20 @@ namespace
 	}
 
 	/**
-	 * @brief The body of every tool handler: parses the arguments, calls a_build and writes its answer. No exception crosses the DLL
+	 * @brief Every tool's handler: parses the arguments, calls the tool's build and writes its answer. No exception crosses the DLL
 	 * boundary: each becomes a JSON error. a_write is called exactly once.
 	 *
-	 * @param a_tool Registered tool name, recorded as the last request for the Developer Tools panel.
-	 * @param a_build Builds the answer from the arguments. A plain function pointer, as the C interface's handlers are.
+	 * @param a_tool The registered DevBenchBridge::Tool.
 	 * @param a_argsJson The arguments as JSON text; null or empty means none.
 	 * @param a_sink Passed on to a_write.
 	 */
-	void RunHandler(const char* a_tool, json (*a_build)(const json&), const char* a_argsJson, void* a_sink, DevBenchAPI::WriteFn a_write)
+	void HandleCall(void* a_tool, const char* a_argsJson, void* a_sink, DevBenchAPI::WriteFn a_write)
 	{
-		DevBenchBridge::NoteRequest(a_tool);
+		const auto& tool = *static_cast<const DevBenchBridge::Tool*>(a_tool);
+		{
+			std::scoped_lock lock(g_lastRequestMutex);
+			g_lastRequest = DevBenchBridge::Request{ tool.name, std::filesystem::file_time_type::clock::now() };
+		}
 		json out;
 		try {
 			json args = json::object();
@@ -94,7 +95,7 @@ namespace
 				args = json::parse(a_argsJson);  // throws on malformed input
 			if (!args.is_object())
 				throw std::runtime_error("arguments must be a JSON object");
-			out = a_build(args);
+			out = tool.build(args);
 		} catch (const std::exception& e) {
 			out = json{ { "error", "invalid request" }, { "detail", e.what() } };
 		} catch (...) {
@@ -335,18 +336,6 @@ namespace
 	}
 
 	/**
-	 * @brief Handles feature-related DevBench tool requests.
-	 *
-	 * Routes feature operations (list, get, set, reset, toggle) through the standard
-	 * handler wrapper to ensure exceptions do not cross the DLL boundary and exactly
-	 * one response is written to the output sink.
-	 */
-	void FeatureToolHandler(void*, const char* a_argsJson, void* a_sink, DevBenchAPI::WriteFn a_write)
-	{
-		RunHandler("communityshaders.feature", &BuildFeatureResult, a_argsJson, a_sink, a_write);
-	}
-
-	/**
 	 * @brief Builds inspection data for the specified kind query (state, profiler, or shader cache).
 	 *
 	 * @param a_args JSON object containing the inspection query; must include a required `kind` field.
@@ -427,14 +416,6 @@ namespace
 	}
 
 	/**
-	 * @brief Handles DevBench inspection requests for plugin state, profiler metrics, and shader cache status.
-	 */
-	void InspectToolHandler(void*, const char* a_argsJson, void* a_sink, DevBenchAPI::WriteFn a_write)
-	{
-		RunHandler("communityshaders.inspect", &BuildInspectResult, a_argsJson, a_sink, a_write);
-	}
-
-	/**
 	 * @brief Dispatches shader cache operations (clear or deleteDisk) to the main thread.
 	 *
 	 * Validates that the shader cache and task interface are available, then enqueues
@@ -474,14 +455,6 @@ namespace
 			return json{ { "action", "deleteDisk" }, { "queued", true }, { "enqueued_at_frame", frame }, { "note", "disk cache deleted; every live pipeline is compiled again (cold-compile benchmark)" } };
 		}
 		return json{ { "error", "unknown action (clear|deleteDisk)" }, { "action", action } };
-	}
-
-	/**
-	 * @brief Processes DevBench requests for shader cache operations.
-	 */
-	void ShadercacheToolHandler(void*, const char* a_argsJson, void* a_sink, DevBenchAPI::WriteFn a_write)
-	{
-		RunHandler("communityshaders.shadercache", &BuildShadercacheResult, a_argsJson, a_sink, a_write);
 	}
 
 	/**
@@ -534,17 +507,6 @@ namespace
 		}
 
 		return json{ { "error", "unknown kind" }, { "kind", kind }, { "supported", json::array({ "renderdoc", "screenshot" }) } };
-	}
-
-	/**
-	 * @brief Processes capture requests for RenderDoc and screenshot operations.
-	 *
-	 * DevBench tool handler that triggers RenderDoc frame captures or screenshot
-	 * captures based on the provided `kind` parameter.
-	 */
-	void CaptureToolHandler(void*, const char* a_argsJson, void* a_sink, DevBenchAPI::WriteFn a_write)
-	{
-		RunHandler("communityshaders.capture", &BuildCaptureResult, a_argsJson, a_sink, a_write);
 	}
 
 	// ---- nvperf: status / metrics / capture / cancel / result ---------------------------
@@ -711,11 +673,6 @@ namespace
 		return json{ { "error", "unknown action (status|metrics|capture|cancel|result)" }, { "action", action } };
 	}
 
-	void NvPerfToolHandler(void*, const char* a_argsJson, void* a_sink, DevBenchAPI::WriteFn a_write)
-	{
-		RunHandler("communityshaders.nvperf", &BuildNvPerfResult, a_argsJson, a_sink, a_write);
-	}
-
 	// ---- frames: start / stop / status / read --------------------------------------------
 
 	constexpr double kMsRounding = 1e4;  // 4 decimals keeps a 10 s window around 60 KB
@@ -777,12 +734,6 @@ namespace
 		return json{ { "error", "unknown action (start|stop|status|read)" }, { "action", action } };
 	}
 
-	/** @brief DevBench entry point of the communityshaders.frames tool. */
-	void FramesToolHandler(void*, const char* a_argsJson, void* a_sink, DevBenchAPI::WriteFn a_write)
-	{
-		RunHandler("communityshaders.frames", &BuildFramesResult, a_argsJson, a_sink, a_write);
-	}
-
 	/**
 	 * @brief The render graph's pipeline hot reload (docs/development/dclf-hot-reload.md). A reload publishes a new generation; the
 	 * adopted generation follows when a frame revision takes the rebuilt graphs.
@@ -808,11 +759,6 @@ namespace
 		return json{ { "error", "unknown action (reload|status)" }, { "action", action } };
 	}
 
-	void PipelinesToolHandler(void*, const char* a_argsJson, void* a_sink, DevBenchAPI::WriteFn a_write)
-	{
-		RunHandler("communityshaders.pipelines", &BuildPipelinesResult, a_argsJson, a_sink, a_write);
-	}
-
 	/**
 	 * @brief Builds a JSON response for global settings operations.
 	 *
@@ -836,7 +782,7 @@ namespace
 
 		// State::Save/Load read and write the on-disk USER config and touch every feature's
 		// settings; both must run on the render thread for the same reason feature(set) does.
-		// Contain failures inside the job: RunHandler's guard no longer applies once this runs
+		// Contain failures inside the job: HandleCall's guard no longer applies once this runs
 		// on the render thread, so a malformed config / Save|Load throw would end the
 		// game after we already replied "queued". Degrade to a logged error instead.
 		if (action == "save") {
@@ -893,14 +839,6 @@ namespace
 		return json{ { "error", "unknown action (save|load|reset)" }, { "action", action } };
 	}
 
-	/**
-	 * @brief Processes DevBench settings tool requests (save, load, reset).
-	 */
-	void SettingsToolHandler(void*, const char* a_argsJson, void* a_sink, DevBenchAPI::WriteFn a_write)
-	{
-		RunHandler("communityshaders.settings", &BuildSettingsResult, a_argsJson, a_sink, a_write);
-	}
-
 	/** @brief Every known dev flag and its value, as {"flags": {name: value}}. */
 	json DevFlagsJson()
 	{
@@ -937,11 +875,28 @@ namespace
 		return DevFlagsJson();
 	}
 
-	/** @brief DevBench entry point of the communityshaders.devflags tool. */
-	void DevFlagsToolHandler(void*, const char* a_argsJson, void* a_sink, DevBenchAPI::WriteFn a_write)
-	{
-		RunHandler("communityshaders.devflags", &BuildDevFlagsResult, a_argsJson, a_sink, a_write);
-	}
+	// The names carry the plugin's prefix, since devbench's registry is shared across plugins. Clients rely on the names, the actions and
+	// the input schemas.
+	constexpr DevBenchBridge::Tool kTools[] = {
+		{ "communityshaders.feature", &BuildFeatureResult,
+			R"({"description":"All Community Shaders graphics-feature operations — enumerate, inspect settings, mutate settings, restore defaults, toggle on/off. Action-dispatched. list: returns an array of {name,shortName,loaded,version,category,isCore,inMenu}; features with restart-gated settings also include restartFields:[{key,label,pending}]. get: params shortName, returns the SaveSettings blob (null if the feature has no override; set/reset then no-op). set: params shortName, settings (object). reset: params shortName, calls RestoreDefaultSettings. toggle: params shortName, enabled (boolean, OPTIONAL — omit to flip the current loaded state); flips Feature::loaded.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["list","get","set","reset","toggle"]},"shortName":{"type":"string"},"settings":{"type":"object"},"enabled":{"type":"boolean"}}}})" },
+		{ "communityshaders.inspect", &BuildInspectResult,
+			R"({"description":"Read non-feature Community Shaders engine state. Kind-dispatched; response is a JSON object. kind=state -> {plugin,frame_count}. kind=shadercache -> {compiling,completedTasks,totalTasks,frame_count}. kind=profiler -> {frame:{ms,avgMs,p95Ms,p99Ms,samples,frameGeneration} (engine-frame wall clock; presents run ~2x when frameGeneration),totalGpuMs,frame_count,passes:[{name,gpuMs,gpuAvgMs,gpuP95Ms,gpuP99Ms,gpuHistory:[...]}]}; optional filter param to match pass names.","readOnly":true,"inputSchema":{"type":"object","properties":{"kind":{"type":"string","enum":["state","shadercache","profiler"]},"filter":{"type":"string"}},"required":["kind"]}})" },
+		{ "communityshaders.shadercache", &BuildShadercacheResult,
+			R"({"description":"Manage Community Shaders' compiled shader cache. Action-dispatched, fire-and-forget on the main thread. clear: build every live pipeline again from the shader files; unchanged shaders come from Data/ShaderCache, so this does NOT guarantee a recompile. deleteDisk: delete the on-disk cache too, which forces a full cold recompile (use this for compile benchmarks). communityshaders.inspect kind=shadercache and the communityshaders.shaderRecompiled event report the start's compiles.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["clear","deleteDisk"]}},"required":["action"]}})" },
+		{ "communityshaders.capture", &BuildCaptureResult,
+			R"({"description":"Trigger a frame capture on the next render. Kind-dispatched. kind=renderdoc: RenderDoc multi-frame capture via the in-app API, honors frames (1-120, default 1); RenderDoc must be attached/loaded (check communityshaders.feature list for DeveloperTools.loaded). kind=screenshot: lossless screenshot via the Screenshot feature; frames is ignored. Fire-and-forget — no artifact path is returned synchronously.","inputSchema":{"type":"object","properties":{"kind":{"type":"string","enum":["renderdoc","screenshot"]},"frames":{"type":"number"}},"required":["kind"]}})" },
+		{ "communityshaders.nvperf", &BuildNvPerfResult,
+			R"({"description":"GPU hardware counters per render pass, with native Vulkan: Nsight Perf on NVIDIA GPUs (builds with NVPERF_SUPPORT), the driver's counters on Intel GPUs. Ranges are the render graph's passes. Action-dispatched. status -> {built,available,gpuSupported,device,chip,deviceError,library,capture:{state,captureId,sample,samples,pass,passes,error}}. metrics -> {defaults:[{metric,label}],kinds}. capture: optional metrics (array of name[:counter|ratio|throughput|active|elapsed|percycle] strings, default the defaults), ranges (array of names, trailing * = prefix; default every outermost range), samples (1-64, default 1), delayFrames (default 0) -> {queued,captureId}; runs over the next frames, one profiler pass per frame. cancel: stop the running capture. result: optional captureId (default latest), detail (boolean: include every range of every sample) -> {pending,capture} while running, else {captureId,success,error,chip,startFrame,endFrame,samples,passesPerSample,metrics:[{metric,label}],unsupportedMetrics,summary:[{range,perFrame,incomplete,values:{label:value},perSample:{label:[one value per sample]}}],csvPath}. Summary values are per frame: counters summed (gpu__time_duration in ns), rates weighted by range time. perSample: the same per sample (counters 0 in a sample without the range, rates null). Event communityshaders.nvperf.completed {captureId,success,error} fires when a capture ends.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["status","metrics","capture","cancel","result"]},"metrics":{"type":"array","items":{"type":"string"}},"ranges":{"type":"array","items":{"type":"string"}},"samples":{"type":"number"},"delayFrames":{"type":"number"},"captureId":{"type":"number"},"detail":{"type":"boolean"}},"required":["action"]}})" },
+		{ "communityshaders.frames", &BuildFramesResult,
+			R"({"description":"Per-frame timings for benchmarks: Present-to-Present frame time, CPU time of the Present thread and of the whole process, frame-generation flag. Idle until started. Action-dispatched. start -> {id} or {error} while a recording is pending or running; recording begins at the next Present and ends at stop or after 16384 frames (full). stop -> {id,recording,frames,full}; takes effect at the next Present, so poll status until recording is false. status -> {id,recording,frames,full}. read -> {id,recording,frames,full,tscHz,presentThreadId,columns:{frameMs,presentThreadCpuMs,processCpuMs,frameGeneration}}: equal-length arrays, one entry per frame, ms rounded to 4 decimals.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["start","stop","status","read"]}},"required":["action"]}})" },
+		{ "communityshaders.settings", &BuildSettingsResult,
+			R"({"description":"Save, load, or reset the GLOBAL Community Shaders user configuration (the *.json files in Data/SKSE/Plugins/CommunityShaders). Action-dispatched, all fire-and-forget on the render thread. save: persist current settings (State::Save). load: re-read settings from disk and apply (State::Load). reset: restore every feature to its defaults then persist. Use after communityshaders.feature set/reset to make changes durable, or to roll an A/B session back to the saved baseline.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["save","load","reset"]}},"required":["action"]}})" },
+		{ "communityshaders.devflags", &BuildDevFlagsResult,
+			R"({"description":"Named runtime booleans guarding temporary candidate code paths (DEV_FLAG(\"tmp::name\") in C++), for screening a change on and off in one launch. Flags read false until set and reset at every launch. Action-dispatched. set: params flags (object of name -> boolean; all validated before any is applied). list (default): every flag a call site has read or set. reset: every flag false. All return {flags:{name:bool}}.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["set","list","reset"]},"flags":{"type":"object","additionalProperties":{"type":"boolean"}}}}})" },
+		{ "communityshaders.pipelines", &BuildPipelinesResult,
+			R"({"description":"Render graph pipeline hot reload (one registry for every ORG/DCLF pipeline: compute programs, DCLF's draw pipelines, Light Limit Fix's). reload: rebuild every live pipeline from the shader files as they are now (file: only those built from it, e.g. Lighting.hlsl; force: publish even unchanged ones) as new versions; every graph is rebuilt off the render thread and a frame revision adopts them -> {queued,reloadSerialBefore,generationBefore}. status -> {generation (moves when a reload publishes new versions),adoptedGeneration (moves when the frames bind them),sourcesGeneration,entries,lastReload:{serial,entries,rebuilt,failed,unchanged,generation,seconds,errors}}. Wait for lastReload.serial > reloadSerialBefore, then adoptedGeneration >= lastReload.generation (when rebuilt > 0) before measuring.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["reload","status"]},"file":{"type":"string"},"force":{"type":"boolean"}},"required":["action"]}})" },
+	};
 }
 
 namespace DevBenchBridge
@@ -951,12 +906,12 @@ namespace DevBenchBridge
 		RenderJobs().Drain([](std::function<void()>&& a_job) { a_job(); });
 	}
 
-	/**
-	 * @brief Registers Community Shaders tools with the DevBench API if available.
-	 *
-	 * Registers tools for feature management, engine state inspection, shader cache control,
-	 * frame capture, per-frame timing, settings persistence and dev flags, provided the DevBench interface is available.
-	 */
+	void Register(const Tool& a_tool)
+	{
+		if (auto* dvb = DevBenchAPI::GetDevBenchInterface001())
+			dvb->RegisterTool(a_tool.name, a_tool.descriptor, &HandleCall, const_cast<Tool*>(&a_tool));
+	}
+
 	void Install()
 	{
 		auto* dvb = DevBenchAPI::GetDevBenchInterface001();
@@ -965,59 +920,14 @@ namespace DevBenchBridge
 			return;
 		}
 		logger::info("DevBenchBridge: devbench build {} present — registering CS tools", dvb->GetBuildNumber());
-
-		// Namespaced tool names — devbench's registry is shared across plugins, so bare
-		// names ("feature", "inspect"…) could collide with devbench's own or another mod's.
-		// Descriptors preserve the actions/kinds/inputSchema of CS's former embedded server
-		// so existing MCP clients keep working under the new prefix.
-
-		static constexpr const char* featureDesc =
-			R"({"description":"All Community Shaders graphics-feature operations — enumerate, inspect settings, mutate settings, restore defaults, toggle on/off. Action-dispatched. list: returns an array of {name,shortName,loaded,version,category,isCore,inMenu}; features with restart-gated settings also include restartFields:[{key,label,pending}]. get: params shortName, returns the SaveSettings blob (null if the feature has no override; set/reset then no-op). set: params shortName, settings (object). reset: params shortName, calls RestoreDefaultSettings. toggle: params shortName, enabled (boolean, OPTIONAL — omit to flip the current loaded state); flips Feature::loaded.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["list","get","set","reset","toggle"]},"shortName":{"type":"string"},"settings":{"type":"object"},"enabled":{"type":"boolean"}}}})";
-		dvb->RegisterTool("communityshaders.feature", featureDesc, &FeatureToolHandler, nullptr);
-
-		static constexpr const char* inspectDesc =
-			R"({"description":"Read non-feature Community Shaders engine state. Kind-dispatched; response is a JSON object. kind=state -> {plugin,frame_count}. kind=shadercache -> {compiling,completedTasks,totalTasks,frame_count}. kind=profiler -> {frame:{ms,avgMs,p95Ms,p99Ms,samples,frameGeneration} (engine-frame wall clock; presents run ~2x when frameGeneration),totalGpuMs,frame_count,passes:[{name,gpuMs,gpuAvgMs,gpuP95Ms,gpuP99Ms,gpuHistory:[...]}]}; optional filter param to match pass names.","readOnly":true,"inputSchema":{"type":"object","properties":{"kind":{"type":"string","enum":["state","shadercache","profiler"]},"filter":{"type":"string"}},"required":["kind"]}})";
-		dvb->RegisterTool("communityshaders.inspect", inspectDesc, &InspectToolHandler, nullptr);
-
-		static constexpr const char* shadercacheDesc =
-			R"({"description":"Manage Community Shaders' compiled shader cache. Action-dispatched, fire-and-forget on the main thread. clear: build every live pipeline again from the shader files; unchanged shaders come from Data/ShaderCache, so this does NOT guarantee a recompile. deleteDisk: delete the on-disk cache too, which forces a full cold recompile (use this for compile benchmarks). communityshaders.inspect kind=shadercache and the communityshaders.shaderRecompiled event report the start's compiles.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["clear","deleteDisk"]}},"required":["action"]}})";
-		dvb->RegisterTool("communityshaders.shadercache", shadercacheDesc, &ShadercacheToolHandler, nullptr);
-
-		static constexpr const char* captureDesc =
-			R"({"description":"Trigger a frame capture on the next render. Kind-dispatched. kind=renderdoc: RenderDoc multi-frame capture via the in-app API, honors frames (1-120, default 1); RenderDoc must be attached/loaded (check communityshaders.feature list for DeveloperTools.loaded). kind=screenshot: lossless screenshot via the Screenshot feature; frames is ignored. Fire-and-forget — no artifact path is returned synchronously.","inputSchema":{"type":"object","properties":{"kind":{"type":"string","enum":["renderdoc","screenshot"]},"frames":{"type":"number"}},"required":["kind"]}})";
-		dvb->RegisterTool("communityshaders.capture", captureDesc, &CaptureToolHandler, nullptr);
-
-		static constexpr const char* nvperfDesc =
-			R"({"description":"GPU hardware counters per render pass, with native Vulkan: Nsight Perf on NVIDIA GPUs (builds with NVPERF_SUPPORT), the driver's counters on Intel GPUs. Ranges are the render graph's passes. Action-dispatched. status -> {built,available,gpuSupported,device,chip,deviceError,library,capture:{state,captureId,sample,samples,pass,passes,error}}. metrics -> {defaults:[{metric,label}],kinds}. capture: optional metrics (array of name[:counter|ratio|throughput|active|elapsed|percycle] strings, default the defaults), ranges (array of names, trailing * = prefix; default every outermost range), samples (1-64, default 1), delayFrames (default 0) -> {queued,captureId}; runs over the next frames, one profiler pass per frame. cancel: stop the running capture. result: optional captureId (default latest), detail (boolean: include every range of every sample) -> {pending,capture} while running, else {captureId,success,error,chip,startFrame,endFrame,samples,passesPerSample,metrics:[{metric,label}],unsupportedMetrics,summary:[{range,perFrame,incomplete,values:{label:value},perSample:{label:[one value per sample]}}],csvPath}. Summary values are per frame: counters summed (gpu__time_duration in ns), rates weighted by range time. perSample: the same per sample (counters 0 in a sample without the range, rates null). Event communityshaders.nvperf.completed {captureId,success,error} fires when a capture ends.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["status","metrics","capture","cancel","result"]},"metrics":{"type":"array","items":{"type":"string"}},"ranges":{"type":"array","items":{"type":"string"}},"samples":{"type":"number"},"delayFrames":{"type":"number"},"captureId":{"type":"number"},"detail":{"type":"boolean"}},"required":["action"]}})";
-		dvb->RegisterTool("communityshaders.nvperf", nvperfDesc, &NvPerfToolHandler, nullptr);
+		for (const auto& tool : kTools)
+			Register(tool);
 		GpuCounters::SetCompletionCallback([](const GpuCounters::CaptureResult& a_result) {
 			if (auto* host = DevBenchAPI::GetDevBenchInterface001()) {
 				const std::string payload = DumpForDevBench(json{ { "captureId", a_result.id }, { "success", a_result.success }, { "error", a_result.error } });
 				host->EmitEvent("communityshaders.nvperf.completed", payload.c_str());
 			}
 		});
-
-		static constexpr const char* framesDesc =
-			R"({"description":"Per-frame timings for benchmarks: Present-to-Present frame time, CPU time of the Present thread and of the whole process, frame-generation flag. Idle until started. Action-dispatched. start -> {id} or {error} while a recording is pending or running; recording begins at the next Present and ends at stop or after 16384 frames (full). stop -> {id,recording,frames,full}; takes effect at the next Present, so poll status until recording is false. status -> {id,recording,frames,full}. read -> {id,recording,frames,full,tscHz,presentThreadId,columns:{frameMs,presentThreadCpuMs,processCpuMs,frameGeneration}}: equal-length arrays, one entry per frame, ms rounded to 4 decimals.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["start","stop","status","read"]}},"required":["action"]}})";
-		dvb->RegisterTool("communityshaders.frames", framesDesc, &FramesToolHandler, nullptr);
-
-		static constexpr const char* settingsDesc =
-			R"({"description":"Save, load, or reset the GLOBAL Community Shaders user configuration (the *.json files in Data/SKSE/Plugins/CommunityShaders). Action-dispatched, all fire-and-forget on the render thread. save: persist current settings (State::Save). load: re-read settings from disk and apply (State::Load). reset: restore every feature to its defaults then persist. Use after communityshaders.feature set/reset to make changes durable, or to roll an A/B session back to the saved baseline.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["save","load","reset"]}},"required":["action"]}})";
-		dvb->RegisterTool("communityshaders.settings", settingsDesc, &SettingsToolHandler, nullptr);
-
-		static constexpr const char* devflagsDesc =
-			R"({"description":"Named runtime booleans guarding temporary candidate code paths (DEV_FLAG(\"tmp::name\") in C++), for screening a change on and off in one launch. Flags read false until set and reset at every launch. Action-dispatched. set: params flags (object of name -> boolean; all validated before any is applied). list (default): every flag a call site has read or set. reset: every flag false. All return {flags:{name:bool}}.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["set","list","reset"]},"flags":{"type":"object","additionalProperties":{"type":"boolean"}}}}})";
-		dvb->RegisterTool("communityshaders.devflags", devflagsDesc, &DevFlagsToolHandler, nullptr);
-
-		static constexpr const char* pipelinesDesc =
-			R"({"description":"Render graph pipeline hot reload (one registry for every ORG/DCLF pipeline: compute programs, DCLF's draw pipelines, Light Limit Fix's). reload: rebuild every live pipeline from the shader files as they are now (file: only those built from it, e.g. Lighting.hlsl; force: publish even unchanged ones) as new versions; every graph is rebuilt off the render thread and a frame revision adopts them -> {queued,reloadSerialBefore,generationBefore}. status -> {generation (moves when a reload publishes new versions),adoptedGeneration (moves when the frames bind them),sourcesGeneration,entries,lastReload:{serial,entries,rebuilt,failed,unchanged,generation,seconds,errors}}. Wait for lastReload.serial > reloadSerialBefore, then adoptedGeneration >= lastReload.generation (when rebuilt > 0) before measuring.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["reload","status"]},"file":{"type":"string"},"force":{"type":"boolean"}},"required":["action"]}})";
-		dvb->RegisterTool("communityshaders.pipelines", pipelinesDesc, &PipelinesToolHandler, nullptr);
-	}
-
-	void NoteRequest(const char* a_tool)
-	{
-		std::scoped_lock lock(g_lastRequestMutex);
-		g_lastRequest = Request{ a_tool, std::filesystem::file_time_type::clock::now() };
 	}
 
 	std::optional<Request> GetLastRequest()
@@ -1031,18 +941,9 @@ namespace DevBenchBridge
 
 namespace DevBenchBridge
 {
-	/**
- * @brief Registers Community Shaders tools with the DevBench bridge if available.
- *
- * When the DevBench interface is present, registers tool handlers for feature management,
- * inspection, shader caching, capture operations, and settings persistence.
- * If DevBench is unavailable, no action is taken.
- */
 	void Install() {}  // inert until built with DEVBENCH_BRIDGE_ENABLED
 
 	void RunRenderJobs() {}
-
-	void NoteRequest(const char*) {}
 
 	std::optional<Request> GetLastRequest() { return std::nullopt; }
 }
