@@ -17,6 +17,7 @@
 #include <rhi_interop.h>
 
 #include <Render/Capture/Journal.h>
+#include <Resources/VersionedTexture.h>
 
 namespace RenderGraph::Engine::Native
 {
