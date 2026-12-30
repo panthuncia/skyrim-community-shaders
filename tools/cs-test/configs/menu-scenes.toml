@@ -16,12 +16,13 @@ world-ready  console tgm
 +60          key Right
 +150         shot inventory-item
 +1           menu InventoryMenu=hide
-# Flicker back in the world after the menu.
-+0           burst exit-inventory:60
+# Flicker back in the world after the menu. The update that closes a menu still shows its blurred background, so the bursts start
+# one update later.
++1           burst exit-inventory:60
 +60          menu Journal Menu=show
 +120         shot journal
 +1           menu Journal Menu=hide
-+0           burst exit-journal:60
++1           burst exit-journal:60
 +60          menu StatsMenu=show
 +180         shot stats
 +1           menu StatsMenu=hide

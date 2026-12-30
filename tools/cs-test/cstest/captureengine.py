@@ -67,6 +67,6 @@ def check_run(harness, run_dir):
     if len(rows) < expect.get("updates", 1):
         failures.append(f"capture_engine: {len(rows)} whole updates, not {expect.get('updates', 1)}")
     failures += [f"capture_engine: {text}" for text in enginewaits.problems(rows)[:3]]
-    if failure := wait_failure(expect, opened.csv("engine/waits.csv")):
+    if failure := wait_failure(expect, opened.table("engine/waits.csv")):
         failures.append(failure)
     return {"checked": True, "capture": capture.name, "updates": len(rows), "failures": failures}
