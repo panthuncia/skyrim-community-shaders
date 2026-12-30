@@ -74,7 +74,35 @@ namespace SceneRenderer
 		bool operator==(const ProgramDescriptors&) const = default;
 	};
 	static_assert(std::has_unique_object_representations_v<ProgramDescriptors>);
-	using ProgramDescriptorsHash = BytesHash<ProgramDescriptors>;
+
+	enum class ProgramKind : std::uint32_t
+	{
+		Lighting,           // a main pipeline's
+		Family,             // the same of a program family's shader
+		Shadow,             // Utility's, for the shadow and occlusion views and refraction
+		Forward,            // Lighting's in the view sets' forward passes
+		DrawFamily,         // a draw family's depth and colour
+		DrawFamilyForward,  // and its forward pass
+	};
+
+	/** @brief Names a program: the stages that some pipelines are built from. */
+	struct ProgramId
+	{
+		ProgramKind kind = ProgramKind::Lighting;
+		std::uint32_t family = 0;        // the program family's or the draw family's index
+		ProgramDescriptors descriptors;  // none for a draw family. Utility's technique is both lookup descriptors.
+
+		/** @brief A main pipeline's. */
+		static ProgramId Of(const PipelineKey& a_key);
+		static ProgramId Shadow(std::uint32_t a_technique) { return { ProgramKind::Shadow, 0, { a_technique, a_technique } }; }
+		static ProgramId Forward(const ProgramDescriptors& a_descriptors) { return { ProgramKind::Forward, 0, a_descriptors }; }
+		static ProgramId DrawFamily(Api::DrawFamily a_family) { return { ProgramKind::DrawFamily, static_cast<std::uint32_t>(a_family), {} }; }
+		static ProgramId DrawFamilyForward(Api::DrawFamily a_family) { return { ProgramKind::DrawFamilyForward, static_cast<std::uint32_t>(a_family), {} }; }
+
+		bool operator==(const ProgramId&) const = default;
+	};
+	static_assert(std::has_unique_object_representations_v<ProgramId>);
+	using ProgramIdHash = BytesHash<ProgramId>;
 
 	class StageModule;
 	struct SpirvReflection;
@@ -145,8 +173,8 @@ namespace SceneRenderer
 	/**
 	 * @brief The SPIR-V or DXIL programs of the shader permutations DCLF draws.
 	 *
-	 * Each stage is compiled once, asynchronously, and cached on disk by content. Completions wake the pipeline lane, which owns the
-	 * program entries. When a shader reload moves the sources generation, the lane drops them all.
+	 * Each stage is compiled once, asynchronously, and cached on disk by content. The last stage of a program wakes the pipeline lane, which owns
+	 * the program entries. When a shader reload moves the sources generation, the lane drops them all.
 	 */
 	class ShaderPrograms
 	{
@@ -184,18 +212,13 @@ namespace SceneRenderer
 			std::uint32_t requested = 0;
 			std::uint32_t ready = 0;
 			std::uint32_t failed = 0;
-			std::uint32_t fromCache = 0;
-			std::uint32_t shadowRequested = 0;
-			std::uint32_t shadowReady = 0;
-			std::uint32_t shadowFailed = 0;
+			std::uint32_t fromCache = 0;  // stages
 		};
 
 		static ShaderPrograms& Get();
 
 		bool Enabled() const;
 
-		/** @brief The pipeline lane. Requests the program on the first call. Null until it is made. */
-		std::shared_ptr<const Program> Find(const PipelineKey& a_key, RE::BSShader& a_lighting, ProgramFailure* a_failed = nullptr);
 		/** @brief Whether the colour build can discard: Lighting.hlsl does so only under DO_ALPHA_TEST and SPARKLE. */
 		static constexpr bool LightingPixelDiscards(std::uint32_t a_pixel)
 		{
@@ -221,15 +244,8 @@ namespace SceneRenderer
 			const bool writesDepth = RasterDecalGroup(flags) == 3 || RasterTerrainGroup(flags) == 1 || (RasterForward(flags) && (flags & kRasterForwardDepthWrite));
 			return writesDepth && (LightingPixelDiscards(a_key.pixelDescriptor) || (flags & kRasterAlphaToCoverage));
 		}
-		static ProgramDescriptors ProgramDescriptorsOf(const PipelineKey& a_key)
-		{
-			return { a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.runtimeVertex, a_key.runtimePixel, LateDepthOf(a_key) ? 1u : 0u };
-		}
-		/** @brief The pipeline lane. Below every family's program id bit. */
-		std::uint64_t LightingProgramId(const PipelineKey& a_key) { return ProgramId(ProgramDescriptorsOf(a_key)); }
 		/** @brief In Program's member order. Without foliage stages the last four repeat the first. */
 		static constexpr std::size_t kLightingStages = 12;
-		static std::array<ShaderStageSpec, kLightingStages> LightingStages(const PipelineKey& a_key);
 
 		/** @brief One Utility technique for the shadow views. Per-object values come from the record table, since a pipeline draws every object. */
 		struct ShadowProgram
@@ -244,8 +260,6 @@ namespace SceneRenderer
 				a_visit(pixel);
 			}
 		};
-		/** @brief The pipeline lane. Null while they build. */
-		std::shared_ptr<const ShadowProgram> FindShadow(std::uint32_t a_technique, RE::BSShader& a_utility, ProgramFailure* a_failed = nullptr);
 
 		struct DrawProgram
 		{
@@ -260,7 +274,6 @@ namespace SceneRenderer
 					a_visit(*stage);
 			}
 		};
-		std::shared_ptr<const DrawProgram> FindDrawFamily(Api::DrawFamily a_family, RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
 
 		/** @brief Forward passes draw colour and depth together, with pulled stages. */
 		struct ForwardProgram
@@ -274,48 +287,16 @@ namespace SceneRenderer
 				a_visit(pixel);
 			}
 		};
-		/** @brief The pipeline lane. Null until both stages are compiled. */
-		std::shared_ptr<const ForwardProgram> FindForward(const ProgramDescriptors& a_descriptors, RE::BSShader& a_lighting, ProgramFailure* a_failed = nullptr);
-		/** @brief The pipeline lane. Below every draw family's forward program id. */
-		std::uint64_t ForwardProgramId(const ProgramDescriptors& a_descriptors) { return ProgramId(a_descriptors); }
-		/** @brief The pipeline lane. Only vertex and pixel stages, since forward objects have no Z-prepass. Null until both are compiled. */
-		std::shared_ptr<const Program> FindFamily(Api::ProgramFamily a_family, const PipelineKey& a_key, const RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
-		/** @brief The pipeline lane. Distinct from every LightingProgramId. */
-		std::uint64_t FamilyProgramId(Api::ProgramFamily a_family, const PipelineKey& a_key) { return LightingProgramId(a_key) | ProgramFamilySlotOf(a_family).programIdBit; }
-		std::shared_ptr<const ForwardProgram> FindDrawFamilyForward(Api::DrawFamily a_family, RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
 
-		/** @brief The programs one UpdateLane made or failed. */
-		struct Finished
-		{
-			std::vector<std::uint64_t> lighting;
-			std::vector<std::uint32_t> shadow;
-			std::vector<std::uint64_t> forward;
-			std::array<std::vector<std::uint64_t>, Extensions::kProgramFamilies> families;
-			std::array<bool, kDrawFamilyLanes> drawFamily{}, drawFamilyForward{};
+		/** @brief The pipeline lane. Each requests the program on the first call. Null until it is made. */
+		std::shared_ptr<const Program> Find(const ProgramId& a_key, const RE::BSShader& a_lighting, ProgramFailure* a_failed = nullptr);
+		std::shared_ptr<const Program> FindFamily(const ProgramId& a_key, const RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
+		std::shared_ptr<const ShadowProgram> FindShadow(const ProgramId& a_key, const RE::BSShader& a_utility, ProgramFailure* a_failed = nullptr);
+		std::shared_ptr<const ForwardProgram> FindForward(const ProgramId& a_key, const RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
+		std::shared_ptr<const DrawProgram> FindDrawFamily(const ProgramId& a_key, const RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
 
-			bool Empty() const
-			{
-				for (const auto& ids : families)
-					if (!ids.empty())
-						return false;
-				for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
-					if (drawFamily[f] || drawFamilyForward[f])
-						return false;
-				return lighting.empty() && shadow.empty() && forward.empty();
-			}
-			void Clear()
-			{
-				lighting.clear();
-				shadow.clear();
-				forward.clear();
-				for (auto& ids : families)
-					ids.clear();
-				drawFamily.fill(false);
-				drawFamilyForward.fill(false);
-			}
-		};
-		/** @brief The pipeline lane. Takes the finished compiles. */
-		void UpdateLane(Finished& a_finished);
+		/** @brief The pipeline lane. Makes the programs whose stages are done, and adds them and the failed ones to a_finished. */
+		void UpdateLane(std::vector<ProgramId>& a_finished);
 
 		/** @brief The pipeline lane, before UpdateLane. Drops every entry and returns true when a shader reload moved the sources. */
 		bool FollowSources();
@@ -336,12 +317,10 @@ namespace SceneRenderer
 
 			void operator()(std::shared_ptr<const P> a_program, std::string a_error) const { done(std::move(a_program), std::move(a_error)); }
 		};
-		void RebuildLighting(const PipelineKey& a_key, const RE::BSShader& a_lighting, Rebuilt<Program> a_done);
-		void RebuildFamily(Api::ProgramFamily a_family, const PipelineKey& a_key, const RE::BSShader& a_shader, Rebuilt<Program> a_done);
-		void RebuildShadow(std::uint32_t a_technique, const RE::BSShader& a_utility, Rebuilt<ShadowProgram> a_done);
-		void RebuildDrawFamily(Api::DrawFamily a_family, const RE::BSShader& a_shader, Rebuilt<DrawProgram> a_done);
-		void RebuildForward(const ProgramDescriptors& a_descriptors, const RE::BSShader& a_lighting, Rebuilt<ForwardProgram> a_done);
-		void RebuildDrawFamilyForward(Api::DrawFamily a_family, const RE::BSShader& a_shader, Rebuilt<ForwardProgram> a_done);
+		void Rebuild(const ProgramId& a_key, const RE::BSShader& a_shader, Rebuilt<Program> a_done);
+		void RebuildShadow(const ProgramId& a_key, const RE::BSShader& a_utility, Rebuilt<ShadowProgram> a_done);
+		void RebuildDrawFamily(const ProgramId& a_key, const RE::BSShader& a_shader, Rebuilt<DrawProgram> a_done);
+		void RebuildForward(const ProgramId& a_key, const RE::BSShader& a_shader, Rebuilt<ForwardProgram> a_done);
 
 		/**
 		 * @brief Any thread. Asks for the stages of a descriptor before the first world (StartupStages): Lighting, Utility and the families of the
@@ -358,8 +337,8 @@ namespace SceneRenderer
 		static const RE::BSShader* LoadedLightingShader();
 		/** @brief Any thread. */
 		bool CanPrepareStages();
-		/** @brief Any thread. Requests the stages Find or FindFamily will ask for. a_family is Count for a Lighting key. */
-		void PrepareStages(const PipelineKey& a_key, Api::ProgramFamily a_family, const RE::BSShader& a_shader);
+		/** @brief Any thread. Requests the stages of a main pipeline's program before Find asks for them. */
+		void PrepareStages(const ProgramId& a_key, const RE::BSShader& a_shader);
 		/** @brief Since the start. */
 		struct StageCounts
 		{
@@ -376,9 +355,6 @@ namespace SceneRenderer
 			result.ready = laneStats.ready.load(std::memory_order_relaxed);
 			result.failed = laneStats.failed.load(std::memory_order_relaxed);
 			result.fromCache = laneStats.fromCache.load(std::memory_order_relaxed);
-			result.shadowRequested = laneStats.shadowRequested.load(std::memory_order_relaxed);
-			result.shadowReady = laneStats.shadowReady.load(std::memory_order_relaxed);
-			result.shadowFailed = laneStats.shadowFailed.load(std::memory_order_relaxed);
 			return result;
 		}
 
@@ -404,37 +380,27 @@ namespace SceneRenderer
 		std::shared_ptr<const Sources> SourcesLocked();
 		/** @brief Any thread. */
 		std::shared_ptr<const Sources> CurrentSources();
+		template <class E>
+		using EntryMap = ankerl::unordered_dense::map<ProgramId, std::unique_ptr<E>, ProgramIdHash>;
+		/** @brief The pipeline lane. Finds the entry or makes it with a_makeStages's stages. */
+		template <class E, class MakeStages>
+		auto FindIn(EntryMap<E>& a_entries, const ProgramId& a_key, const RE::BSShader& a_shader, MakeStages&& a_makeStages, ProgramFailure* a_failed);
+		/** @brief The pipeline lane. Makes the program of an entry whose stages are all done, or fails it at the first failed one. */
+		template <class E>
+		void FinishEntry(E& a_entry, const ProgramId& a_key);
 		/** @brief Any thread. */
 		template <class P, std::size_t N>
-		void CompileProgram(const RE::BSShader& a_shader, const std::array<ShaderStageSpec, N>& a_stages, Rebuilt<P> a_done);
-		/** @brief The pipeline lane. */
-		template <class E, class MakeStages>
-		E& MakeEntry(std::unique_ptr<E>& a_slot, std::uint8_t a_user, std::uint64_t a_id, std::atomic<std::uint32_t>* a_requested, std::atomic<std::uint32_t>& a_failed,
-			MakeStages&& a_makeStages);
-		/** @brief The pipeline lane. Completes an entry whose stages are all done, or fails it at the first failed one. */
-		template <class E, class Describe>
-		void FinishEntry(E& a_entry, std::atomic<std::uint32_t>* a_ready, std::atomic<std::uint32_t>& a_failed, Describe&& a_describe);
-		void FinishDrawFamily(std::uint8_t a_user, Finished& a_finished);
+		void CompileProgram(const ProgramId& a_key, const RE::BSShader& a_shader, const std::array<ShaderStageSpec, N>& a_stages, Rebuilt<P> a_done);
 
-		/** @brief The pipeline lane. A small id per descriptors, kept for the process. */
-		std::uint64_t ProgramId(const ProgramDescriptors& a_descriptors);
-		const ProgramDescriptors& DescriptorsOfId(std::uint64_t a_id) const { return programDescriptors[static_cast<std::uint32_t>(a_id)]; }
-		ankerl::unordered_dense::map<ProgramDescriptors, std::uint32_t, ProgramDescriptorsHash> programIds;
-		std::vector<ProgramDescriptors> programDescriptors;  // by id
-
-		ankerl::unordered_dense::map<std::uint64_t, std::unique_ptr<Entry>> entries;
-		ankerl::unordered_dense::map<std::uint32_t, std::unique_ptr<ShadowEntry>> shadowEntries;
-		ankerl::unordered_dense::map<std::uint64_t, std::unique_ptr<ForwardEntry>> forwardEntries;
-		std::array<std::unique_ptr<DrawFamilyEntry>, kDrawFamilyLanes> drawFamilyEntries;
-		std::array<std::unique_ptr<ForwardEntry>, kDrawFamilyLanes> drawFamilyForwardEntries;
-		std::array<ankerl::unordered_dense::map<std::uint64_t, std::unique_ptr<FamilyEntry>>, Extensions::kProgramFamilies> familyEntries;
-		std::atomic<std::uint32_t> loggedFailures{ 0 };
+		EntryMap<Entry> entries;
+		EntryMap<ShadowEntry> shadowEntries;
+		EntryMap<ForwardEntry> forwardEntries;  // the draw families' too
+		EntryMap<DrawFamilyEntry> drawFamilyEntries;
+		EntryMap<FamilyEntry> familyEntries;
 		std::uint64_t entriesGeneration = 0;
-		// Utility programs count apart.
 		struct LaneStats
 		{
 			std::atomic<std::uint32_t> requested{ 0 }, ready{ 0 }, failed{ 0 }, fromCache{ 0 };
-			std::atomic<std::uint32_t> shadowRequested{ 0 }, shadowReady{ 0 }, shadowFailed{ 0 };
 		};
 		LaneStats laneStats;
 	};

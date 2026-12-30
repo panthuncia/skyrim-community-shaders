@@ -329,7 +329,7 @@ namespace SceneRenderer
 						const auto* shader = family == Api::ProgramFamily::Count ? lighting : ShaderPrograms::FamilyShader(family);
 						if (!shader)
 							continue;
-						programs.PrepareStages(key, family, *shader);
+						programs.PrepareStages(ProgramId::Of(key), *shader);
 						++asked;
 					}
 				}

@@ -76,7 +76,7 @@ namespace SceneRenderer
 			!shadowLayout)
 			return;
 		ProgramFailure programFailed;
-		const auto program = ShaderPrograms::Get().FindShadow(kRefractionTechnique, *input->refractionUtility, &programFailed);
+		const auto program = ShaderPrograms::Get().FindShadow(ProgramId::Shadow(kRefractionTechnique), *input->refractionUtility, &programFailed);
 		if (programFailed.failed) {
 			if (!a_lines && precompile.refractionStartupOnly)
 				return ForgetStartupRefraction(ProgramFailureReason(programFailed));
@@ -93,7 +93,7 @@ namespace SceneRenderer
 			const auto own = ProgramForBuild(a_program);
 			return BuildRefraction(device, layout, &own, format, depthFormat, writeMask, frontCCW, a_lines);
 		};
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->refractionUtility), *program, [utility = input->refractionUtility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(kRefractionTechnique, *utility, std::move(a_done)); }, build);
+		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->refractionUtility), *program, [utility = input->refractionUtility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(ProgramId::Shadow(kRefractionTechnique), *utility, std::move(a_done)); }, build);
 		r.requested = true;
 		r.format = format;
 		RequestBuild([build, program] { return build(*program); },
@@ -130,9 +130,9 @@ namespace SceneRenderer
 		}
 		ProgramFailure programFailed;
 		const std::uint32_t pixelView = Extensions::ViewEntryOf(view).keys.pixelDefine.empty() ? 0u : view.index + 1u;
-		const ProgramDescriptors descriptors{ a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.runtimeVertex, a_key.runtimePixel, 0, pixelView };
-		const auto program = familyKey ? ShaderPrograms::Get().FindDrawFamilyForward(family, *source, &programFailed) :
-		                                 ShaderPrograms::Get().FindForward(descriptors, *source, &programFailed);
+		const auto programId = familyKey ? ProgramId::DrawFamilyForward(family) :
+		                                   ProgramId::Forward({ a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.runtimeVertex, a_key.runtimePixel, 0, pixelView });
+		const auto program = ShaderPrograms::Get().FindForward(programId, *source, &programFailed);
 		auto manifestIdentity = ForwardManifestIdentity(a_key, *keyTargets, *input->frontCCW);
 		if (programFailed.failed) {
 			if (StartupOnly(a_key))
@@ -140,7 +140,7 @@ namespace SceneRenderer
 			FailProgram(programFailed);
 		}
 		if (!program) {
-			f.programWaiters[familyKey ? kDrawFamilyLaneSlots[d].forwardProgramId : ShaderPrograms::Get().ForwardProgramId(descriptors)].push_back(a_key);
+			f.programWaiters[programId].push_back(a_key);
 			return;
 		}
 		const ForwardTargets forwardTargets = *keyTargets;
@@ -155,11 +155,7 @@ namespace SceneRenderer
 			return BuildForward(device, zLayout, &own, forwardTargets, cull, frontCCW, lines);
 		};
 		const RE::BSShader* shader = source;
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *program, [family, familyKey, shader, descriptors](ShaderPrograms::Rebuilt<ShaderPrograms::ForwardProgram> a_done) {
-				if (familyKey)
-					ShaderPrograms::Get().RebuildDrawFamilyForward(family, *shader, std::move(a_done));
-				else
-					ShaderPrograms::Get().RebuildForward(descriptors, *shader, std::move(a_done)); }, build);
+		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *program, [programId, shader](ShaderPrograms::Rebuilt<ShaderPrograms::ForwardProgram> a_done) { ShaderPrograms::Get().RebuildForward(programId, *shader, std::move(a_done)); }, build);
 		f.entries.try_emplace(a_key).first->second.requested = true;
 		// Listed in the manifest as the shadow set's keys. Until play asks for an expanded key, its build queues behind play's.
 		const bool expanded = precompile.forward.expanded.contains(a_key);

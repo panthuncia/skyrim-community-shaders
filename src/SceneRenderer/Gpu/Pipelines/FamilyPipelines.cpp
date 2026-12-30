@@ -47,16 +47,6 @@ namespace SceneRenderer
 			}
 	}
 
-	void DrawPipelines::Impl::RetryFamilyPrograms(const ShaderPrograms::Finished& a_finished)
-	{
-		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f) {
-			if (a_finished.drawFamilyForward[f])
-				lane.forward.RetryProgram(kDrawFamilyLaneSlots[f].forwardProgramId, [&](const auto& a_key) { TryRequestForward(a_key); });
-			if (a_finished.drawFamily[f])
-				TryRequestFamily(static_cast<Api::DrawFamily>(f));
-		}
-	}
-
 	void DrawPipelines::Impl::TryRequestFamily(Api::DrawFamily a_family)
 	{
 		const auto f = static_cast<std::size_t>(a_family);
@@ -80,7 +70,7 @@ namespace SceneRenderer
 		}
 		// Needs no engine state, so it compiles while that is still to come.
 		ProgramFailure programFailed;
-		const auto drawProgram = ShaderPrograms::Get().FindDrawFamily(a_family, *source, &programFailed);
+		const auto drawProgram = ShaderPrograms::Get().FindDrawFamily(ProgramId::DrawFamily(a_family), *source, &programFailed);
 		if (programFailed.failed) {
 			if (precompile.familyStartupOnly[f])
 				return ForgetStartupFamily(f, ProgramFailureReason(programFailed));
@@ -126,7 +116,7 @@ namespace SceneRenderer
 			const auto own = ProgramForBuild(a_program);
 			return BuildDrawFamily(device, zLayout, &own, colours, visibility, formats, blend, frontCCW, label);
 		};
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*source), *drawProgram, [a_family, shader = source](ShaderPrograms::Rebuilt<ShaderPrograms::DrawProgram> a_done) { ShaderPrograms::Get().RebuildDrawFamily(a_family, *shader, std::move(a_done)); }, build);
+		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*source), *drawProgram, [a_family, shader = source](ShaderPrograms::Rebuilt<ShaderPrograms::DrawProgram> a_done) { ShaderPrograms::Get().RebuildDrawFamily(ProgramId::DrawFamily(a_family), *shader, std::move(a_done)); }, build);
 		t.requested = true;
 		RequestBuild([build, drawProgram] { return build(*drawProgram); },
 			[completions = completions, f, live = std::move(live), manifestTag = DrawFamilyManifestTag(a_family),

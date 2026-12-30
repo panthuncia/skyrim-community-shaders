@@ -371,25 +371,21 @@ namespace SceneRenderer
 		// Tried every pass. Cheap once requested, built or failed.
 		TryRequestFamilies();
 		TryRequestRefraction();
-		// Loop until none, because a fully cached program finishes with no completion to wake the lane.
+		// Loop until none, since a program whose stages are there already is finished when it is asked for.
 		auto& finished = l.finishedPrograms;
 		for (;;) {
-			finished.Clear();
+			finished.clear();
 			ShaderPrograms::Get().UpdateLane(finished);
-			if (finished.Empty())
+			if (finished.empty())
 				break;
-			// Family program ids are distinct from Lighting ones, so their keys share the map.
-			for (const auto& ids : finished.families)
-				finished.lighting.insert(finished.lighting.end(), ids.begin(), ids.end());
-			for (const std::uint64_t id : finished.lighting)
-				l.RetryProgram(id, [&](const auto& a_key) { TryRequest(a_key); });
-			for (const std::uint32_t technique : finished.shadow)
-				s.RetryProgram(technique, [&](const auto& a_key) { TryRequestShadow(a_key); });
-			for (const std::uint64_t id : finished.forward)
-				f.RetryProgram(id, [&](const auto& a_key) { TryRequestForward(a_key); });
-			RetryFamilyPrograms(finished);
-			if (!finished.shadow.empty())
-				TryRequestRefraction();
+			for (const auto& program : finished) {
+				l.RetryProgram(program, [&](const auto& a_key) { TryRequest(a_key); });
+				s.RetryProgram(program, [&](const auto& a_key) { TryRequestShadow(a_key); });
+				f.RetryProgram(program, [&](const auto& a_key) { TryRequestForward(a_key); });
+			}
+			// These keep no list of waiting keys.
+			TryRequestFamilies();
+			TryRequestRefraction();
 		}
 		// Before this pass's admissions publish the sets.
 		AdoptLivePipelines();

@@ -102,8 +102,8 @@ namespace SceneRenderer
 		ProgramFailure programFailed;
 		const ShadowRasterState rasterState = (*input->shadowStates)[a_key.viewState - 1];
 		// A window-clip state's casters are clipped at the window entries by their program.
-		const std::uint32_t programTechnique = a_key.technique | (rasterState.windowClip ? kShadowWindowCasterTechnique : 0u);
-		const auto program = ShaderPrograms::Get().FindShadow(programTechnique, *input->utility, &programFailed);
+		const auto programId = ProgramId::Shadow(a_key.technique | (rasterState.windowClip ? kShadowWindowCasterTechnique : 0u));
+		const auto program = ShaderPrograms::Get().FindShadow(programId, *input->utility, &programFailed);
 		auto manifestIdentity = ShadowManifestIdentity(a_key, rasterState);
 		if (programFailed.failed) {
 			if (StartupOnly(a_key))
@@ -111,7 +111,7 @@ namespace SceneRenderer
 			FailProgram(programFailed);
 		}
 		if (!program) {
-			s.programWaiters[programTechnique].push_back(a_key);
+			s.programWaiters[programId].push_back(a_key);
 			return;
 		}
 		if (s.Full()) {
@@ -123,7 +123,7 @@ namespace SceneRenderer
 			const auto own = ProgramForBuild(a_program);
 			return BuildShadow(device, layout, key, &own, rasterState);
 		};
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->utility), *program, [technique = programTechnique, utility = input->utility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(technique, *utility, std::move(a_done)); }, build);
+		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->utility), *program, [programId, utility = input->utility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(programId, *utility, std::move(a_done)); }, build);
 		s.entries.try_emplace(a_key);
 		// The manifest lists a built key for the next startup and drops a failed one. An expanded key is listed only once play asked for it too
 		// (Promote). The startup step's build queues behind play's until play asks for its key.

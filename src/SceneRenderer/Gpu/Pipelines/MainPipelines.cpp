@@ -174,8 +174,9 @@ namespace SceneRenderer
 		const bool warmed = l.warmed.contains(a_key);
 		ProgramFailure programFailed;
 		const auto* shader = member ? static_cast<const RE::BSShader*>(input->familySource[f]) : input->lighting;
-		const auto program = member ? ShaderPrograms::Get().FindFamily(family, a_key, *shader, &programFailed) :
-		                              ShaderPrograms::Get().Find(a_key, *input->lighting, &programFailed);
+		const auto programId = ProgramId::Of(a_key);
+		const auto program = member ? ShaderPrograms::Get().FindFamily(programId, *shader, &programFailed) :
+		                              ShaderPrograms::Get().Find(programId, *shader, &programFailed);
 		const auto manifestTag = MainManifestTag(a_key);
 		auto manifestIdentity = MainManifestIdentity(a_key, input->targets, *input->frontCCW);
 		const auto fail = [&] {
@@ -191,7 +192,7 @@ namespace SceneRenderer
 			FailProgram(programFailed);
 		}
 		if (!program) {
-			l.programWaiters[member ? ShaderPrograms::Get().FamilyProgramId(family, a_key) : ShaderPrograms::Get().LightingProgramId(a_key)].push_back(a_key);
+			l.programWaiters[programId].push_back(a_key);
 			return;
 		}
 		if (l.Full()) {
@@ -245,11 +246,7 @@ namespace SceneRenderer
 			const auto own = ProgramForBuild(a_program);
 			return Build(device, layout, zLayout, key, &own, formats, state, frontCCW);
 		};
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *program, [family, member, key = a_key, shader](ShaderPrograms::Rebuilt<ShaderPrograms::Program> a_done) {
-			if (member)
-				ShaderPrograms::Get().RebuildFamily(family, key, *shader, std::move(a_done));
-			else
-				ShaderPrograms::Get().RebuildLighting(key, *shader, std::move(a_done)); }, build);
+		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *program, [programId, shader](ShaderPrograms::Rebuilt<ShaderPrograms::Program> a_done) { ShaderPrograms::Get().Rebuild(programId, *shader, std::move(a_done)); }, build);
 		l.entries.try_emplace(a_key);
 		// A built key is listed in the pipeline manifest for the next startup, and a failed one dropped. An expanded key is listed once play asked for
 		// it (Promote). The startup step's build queues behind play's until play asks for its key.
@@ -865,18 +862,19 @@ namespace SceneRenderer
 				logger::warn("[DCLF] {} pipeline {}: its objects {}: {}", familyEntry.name, DescribeKey(a_key), LeftOutPhrase(true), a_why);
 			NoteDropped("pipelines", "a program family's pipeline cannot be built", fmt::format("{} pipeline {}", familyEntry.name, DescribeKey(a_key)));
 		};
-		const auto own = ShaderPrograms::Get().FindFamily(family, a_key, *shader, &programFailed);
+		const auto ownId = ProgramId::Of(a_key);
+		const auto own = ShaderPrograms::Get().FindFamily(ownId, *shader, &programFailed);
 		if (programFailed.failed)
 			return fail(ProgramFailureReason(programFailed));
 		if (!own) {
-			l.programWaiters[ShaderPrograms::Get().FamilyProgramId(family, a_key)].push_back(a_key);
+			l.programWaiters[ownId].push_back(a_key);
 			return;
 		}
 		const auto draws = Extensions::DeferredDrawsOf(a_key);
 		if (!draws.ranges)
 			return fail("no deferred range draws it");
 		std::array<DeferredRangeBuild, Api::kDeferredRanges> ranges{};
-		std::vector<PipelineKey> programKeys{ a_key };
+		std::vector<ProgramId> programIds{ ownId };
 		std::vector<std::shared_ptr<const ShaderPrograms::Program>> programs{ own };
 		for (std::uint32_t r = 0; r < Api::kDeferredRanges; ++r) {
 			if (!((draws.ranges >> r) & 1u))
@@ -889,24 +887,24 @@ namespace SceneRenderer
 			const auto programOf = [&](Api::ProgramKey (*a_programKey)(const Api::ProgramKey&), std::uint32_t& a_out) {
 				if (!a_programKey)
 					return true;
-				const auto programKey = a_programKey(a_key);
-				PipelineKey other = a_key;
-				other.vertexDescriptor = programKey.vertexDescriptor;
-				other.pixelDescriptor = programKey.pixelDescriptor;
-				if (other.vertexDescriptor == a_key.vertexDescriptor && other.pixelDescriptor == a_key.pixelDescriptor)
+				const auto wanted = a_programKey(a_key);
+				auto other = ownId;
+				other.descriptors.vertex = wanted.vertexDescriptor;
+				other.descriptors.pixel = wanted.pixelDescriptor;
+				if (other == ownId)
 					return true;
-				const auto program = ShaderPrograms::Get().FindFamily(family, other, *shader, &programFailed);
+				const auto program = ShaderPrograms::Get().FindFamily(other, *shader, &programFailed);
 				if (programFailed.failed) {
-					fail(fmt::format("range {}'s program (VS {:08X} PS {:08X}) failed", entry.name, other.vertexDescriptor, other.pixelDescriptor));
+					fail(fmt::format("range {}'s program (VS {:08X} PS {:08X}) failed", entry.name, wanted.vertexDescriptor, wanted.pixelDescriptor));
 					return false;
 				}
 				if (!program) {
-					l.programWaiters[ShaderPrograms::Get().FamilyProgramId(family, other)].push_back(a_key);
+					l.programWaiters[other].push_back(a_key);
 					return false;
 				}
 				a_out = static_cast<std::uint32_t>(programs.size());
 				programs.push_back(program);
-				programKeys.push_back(other);
+				programIds.push_back(other);
 				return true;
 			};
 			if (!programOf(entry.programKey, range.program) || !programOf(entry.alternateKey, range.alternate))
@@ -954,7 +952,7 @@ namespace SceneRenderer
 			return BuildDeferred(ProgramFamilySlotOf(family), keyName, device, zLayout, key, own, ranges, depth, frontCCW);
 		};
 		const auto joined = JoinDeferredPrograms(std::move(programs));
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *joined, [family, keys = std::move(programKeys), shader](ShaderPrograms::Rebuilt<DeferredPrograms> a_done) { RebuildDeferredPrograms(family, keys, *shader, std::move(a_done)); }, build);
+		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *joined, [keys = std::move(programIds), shader](ShaderPrograms::Rebuilt<DeferredPrograms> a_done) { RebuildDeferredPrograms(keys, *shader, std::move(a_done)); }, build);
 		l.entries.try_emplace(a_key);
 		// As in TryRequest.
 		const bool startup = precompile.main.keys.contains(a_key);
@@ -987,7 +985,7 @@ namespace SceneRenderer
 		return joined;
 	}
 
-	void DrawPipelines::Impl::RebuildDeferredPrograms(Api::ProgramFamily a_family, const std::vector<PipelineKey>& a_keys, const RE::BSShader& a_shader,
+	void DrawPipelines::Impl::RebuildDeferredPrograms(const std::vector<ProgramId>& a_keys, const RE::BSShader& a_shader,
 		ShaderPrograms::Rebuilt<DeferredPrograms> a_done)
 	{
 		// Each completion writes its own place. The last one joins them.
@@ -1014,7 +1012,7 @@ namespace SceneRenderer
 						return rebuilds->done(nullptr, std::move(rebuilds->errors[p]));
 				rebuilds->done(JoinDeferredPrograms(std::move(rebuilds->programs)), {});
 			};
-			ShaderPrograms::Get().RebuildFamily(a_family, a_keys[i], a_shader, ShaderPrograms::Rebuilt<ShaderPrograms::Program>{ std::move(done), rebuilds->done.superseded });
+			ShaderPrograms::Get().Rebuild(a_keys[i], a_shader, ShaderPrograms::Rebuilt<ShaderPrograms::Program>{ std::move(done), rebuilds->done.superseded });
 		}
 	}
 

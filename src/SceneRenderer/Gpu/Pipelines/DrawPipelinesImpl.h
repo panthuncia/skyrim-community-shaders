@@ -673,7 +673,7 @@ namespace SceneRenderer
 			std::uint32_t failedEntries = 0;
 			Asked asked;
 			// Retried when their program finishes, and when an input changes.
-			ankerl::unordered_dense::map<std::uint64_t, std::vector<Key>> programWaiters;
+			ankerl::unordered_dense::map<ProgramId, std::vector<Key>, ProgramIdHash> programWaiters;
 			std::vector<Key> blocked;
 			std::uint32_t loggedFailures = 0;
 			// Per program family, so Lighting's failures cannot use up the log for another's.
@@ -699,7 +699,7 @@ namespace SceneRenderer
 				++failedEntries;
 			}
 			template <class Request>
-			void RetryProgram(std::uint64_t a_program, Request&& a_request)
+			void RetryProgram(const ProgramId& a_program, Request&& a_request)
 			{
 				const auto waiting = programWaiters.find(a_program);
 				if (waiting == programWaiters.end())
@@ -732,7 +732,7 @@ namespace SceneRenderer
 			std::array<RE::BSShader*, kDrawFamilyLanes> drawFamilySource{};
 			ankerl::unordered_dense::set<std::uint32_t> statesAsked;
 			ankerl::unordered_dense::set<std::uint64_t> deferredStatesAsked;
-			ShaderPrograms::Finished finishedPrograms;
+			std::vector<ProgramId> finishedPrograms;
 			Versions<SetVersion> versions;
 			// By set index, null for a free one. Not necessarily published yet.
 			std::vector<org::services::PipelinePayload> setPipelines;
@@ -1080,7 +1080,6 @@ namespace SceneRenderer
 		void TryRequestFamily(Api::DrawFamily a_family);
 		void TryRequestFamilies();
 		void TakeFamilyRequests();
-		void RetryFamilyPrograms(const ShaderPrograms::Finished& a_finished);
 		void TryRequestForward(const ForwardPipelineKey& a_key);
 		void TryRequestRefraction();
 		void TryRequestRefraction(Lane::Refraction& a_entry, bool a_lines);
@@ -1245,7 +1244,7 @@ namespace SceneRenderer
 		};
 		static std::shared_ptr<const DeferredPrograms> JoinDeferredPrograms(std::vector<std::shared_ptr<const ShaderPrograms::Program>> a_programs);
 		/** @brief a_done gets all the programs, or the first error, on the thread that finished the last one. */
-		static void RebuildDeferredPrograms(Api::ProgramFamily a_family, const std::vector<PipelineKey>& a_keys, const RE::BSShader& a_shader,
+		static void RebuildDeferredPrograms(const std::vector<ProgramId>& a_keys, const RE::BSShader& a_shader,
 			ShaderPrograms::Rebuilt<DeferredPrograms> a_done);
 		struct DeferredRangeBuild
 		{

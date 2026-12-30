@@ -544,16 +544,14 @@ namespace SceneRenderer::LoadHold
 			// programs count too.
 			const auto pipelines = DrawPipelines::Get().GetStats();
 			const auto programs = ShaderPrograms::Get().GetStats();
-			const std::uint64_t programsDone =
-				std::uint64_t(programs.ready) + programs.failed + programs.shadowReady + programs.shadowFailed + a_familyDone;
-			// The stages cover the programs these counts leave out (the draw families' and the forward ones). A startup key counts by the
-			// step's list, since a pipeline no object uses is let go without a ready count.
+			const std::uint64_t programsDone = std::uint64_t(programs.ready) + programs.failed + a_familyDone;
+			// A startup key counts by the step's list, since a pipeline no object uses is let go without a ready count.
 			const auto stages = ShaderPrograms::CountStages();
 			const std::uint64_t builds =
 				std::uint64_t(pipelines.ready) + pipelines.failed + pipelines.shadowReady + pipelines.shadowFailed + pipelines.playBuildsFinished + stages.finished + programsDone;
 			const auto startupKeys = DrawPipelines::Get().PrecompileKeysHoldingLoads();
 			const bool compiling = pipelines.buildsInFlight > 0 || startupKeys > 0 || stages.requested > stages.finished ||
-			                       std::uint64_t(programs.requested) + programs.shadowRequested + a_familyRequested > programsDone;
+			                       std::uint64_t(programs.requested) + a_familyRequested > programsDone;
 			if (builds != std::exchange(hold.builds, builds) || startupKeys < std::exchange(hold.startupKeys, startupKeys))
 				hold.progress = std::chrono::steady_clock::now();
 			// A load posts hundreds of base windows, and on a slow disk a material's count stands still for seconds while they build.
