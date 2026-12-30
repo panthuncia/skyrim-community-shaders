@@ -5,7 +5,6 @@
 
 #include "Scheduling/EngineTrace.h"
 #include "Simulation/Lane/Lane.h"
-#include "Utils/AtomicStats.h"
 
 #include <algorithm>
 #include <atomic>
@@ -84,10 +83,6 @@ namespace Simulation::Physics
 		constexpr std::uint32_t kWorldFront = 1, kWorldQuiet = 2, kWorldStep = 4, kWorldJoining = 8, kWorldTick = 16, kWorldIdle = 32, kWorldPlugin = 64;
 		std::atomic<std::uint32_t> g_world{ 0 };
 		std::atomic<std::uint64_t> g_frontEnds{ 0 };
-		// A main thread that starts no player phase soon after its tick (a capped rate, or a lane pass next, which joins first) lets the step start.
-		std::atomic<std::uint64_t> g_tickEnds{ 0 }, g_tickEndNs{ 0 };
-		// A guess, and too early is safe: a player phase and the step still take turns by the bits above.
-		constexpr std::uint64_t kIdleAfterTickNs = 500'000;
 
 		void WakeWorld() noexcept { ::WakeByAddressAll(&g_world); }
 
@@ -153,13 +148,8 @@ namespace Simulation::Physics
 		/** @brief Main thread, after the callbacks of the frame-job wait. */
 		void AtTickEnd()
 		{
-			if (g_tailStep.load(std::memory_order_relaxed)) {
-				// Before the wake: the waiting tail reads them as soon as it wakes, and nothing wakes it again for them.
-				g_tickEndNs.store(Util::SteadyNowNs(), std::memory_order_relaxed);
-				g_tickEnds.fetch_add(1, std::memory_order_release);
-				if (g_world.fetch_and(~kWorldTick, std::memory_order_acq_rel) & kWorldTick)
-					WakeWorld();
-			}
+			if (g_world.fetch_and(~kWorldTick, std::memory_order_acq_rel) & kWorldTick)
+				WakeWorld();
 		}
 	}
 
@@ -200,20 +190,12 @@ namespace Simulation::Physics
 	void StepWindowOpen() noexcept
 	{
 		const auto ends = g_frontEnds.load(std::memory_order_acquire);
-		const auto ticks = g_tickEnds.load(std::memory_order_acquire);
 		for (auto s = g_world.load(std::memory_order_acquire);;) {
-			// Idle: the main thread sleeps in the update-rate cap, or a tick ended after the release and no player phase began for a while.
-			const bool ticked = g_tickEnds.load(std::memory_order_acquire) != ticks;
-			const std::uint64_t sinceTick = ticked ? Util::SteadyNowNs() - g_tickEndNs.load(std::memory_order_relaxed) : 0;
-			const bool idle = (s & kWorldIdle) || (ticked && sinceTick > kIdleAfterTickNs);
-			const bool due = (s & kWorldJoining) || g_frontEnds.load(std::memory_order_acquire) != ends || idle;
+			const bool due = (s & (kWorldJoining | kWorldIdle)) || g_frontEnds.load(std::memory_order_acquire) != ends;
 			if (due && !(s & kWorldFront))
 				return;
-			// Every way a pass without a player phase goes on wakes the word. After a tick's end the wait lasts until kIdleAfterTickNs has passed.
-			DWORD timeout = INFINITE;
-			if (ticked && !idle)
-				timeout = static_cast<DWORD>((kIdleAfterTickNs - sinceTick + 999'999) / 1'000'000);
-			::WaitOnAddress(&g_world, &s, sizeof(s), timeout);
+			// Every way a pass goes on wakes the word.
+			::WaitOnAddress(&g_world, &s, sizeof(s), INFINITE);
 			s = g_world.load(std::memory_order_acquire);
 		}
 	}
