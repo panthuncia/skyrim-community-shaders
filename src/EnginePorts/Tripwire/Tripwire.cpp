@@ -115,7 +115,6 @@ namespace RenderGraph::Engine::Tripwire
 			std::unordered_map<SiteKey, Site, SiteKeyHash> sites;
 			std::uint64_t calls = 0;
 			std::uint64_t reportedCalls = 0;
-			std::atomic<bool> selfTest{ false };
 		};
 		Sites& GetSites()
 		{
@@ -582,11 +581,6 @@ namespace RenderGraph::Engine::Tripwire
 		Detail::nativeServices.store(&s_services, std::memory_order_release);
 	}
 
-	namespace
-	{
-		bool NativeServicesInstalled() { return Detail::nativeServices.load(std::memory_order_acquire) != nullptr; }
-	}
-
 	bool IsOwnCode(const void* a_address) { return OwnImage().Holds(a_address); }
 
 	bool IsGameCode(const void* a_address) { return GameImage().Holds(a_address); }
@@ -731,7 +725,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		auto& sites = GetSites();
 		// Nothing is behind the native handles, so what fails there is a call some plugin needed.
-		if (!a_forwarded && !sites.selfTest && (NativeServicesInstalled() || kind == Kind::DeviceContext) && !IsGameCode(a_caller))
+		if (!a_forwarded && !IsGameCode(a_caller))
 			PluginGaps::Note(a_caller, InterfaceName(kind), a_method, "not supported, so it fails or returns null", a_detail);
 		const SiteKey key{ a_caller, a_slot, kind };
 		{
@@ -755,13 +749,8 @@ namespace RenderGraph::Engine::Tripwire
 			entry->second.forwarded = a_forwarded;
 			entry->second.where = where;
 		}
-		const auto message = fmt::format("[ORG] tripwire: {}::{}{} from {}, {} (handle \"{}\"){}", InterfaceName(kind), a_method,
-			a_detail.empty() ? std::string() : fmt::format("({})", a_detail), where, a_forwarded ? "forwarded" : "failed",
-			Name(), sites.selfTest ? " [self-test]" : "");
-		if (sites.selfTest)
-			logger::info("{}", message);
-		else
-			logger::warn("{}", message);
+		logger::warn("[ORG] tripwire: {}::{}{} from {}, {} (handle \"{}\")", InterfaceName(kind), a_method,
+			a_detail.empty() ? std::string() : fmt::format("({})", a_detail), where, a_forwarded ? "forwarded" : "failed", Name());
 	}
 
 	namespace Detail
@@ -861,7 +850,7 @@ namespace RenderGraph::Engine::Tripwire
 				return S_OK;
 			}
 			// The engine's texture save helper probes this way.
-			if (IsOtherObjectIid(a_riid) || (!a_core.Wrapped() && NativeServicesInstalled() && IsNativeUpgradeIid(a_riid))) {
+			if (IsOtherObjectIid(a_riid) || (!a_core.Wrapped() && IsNativeUpgradeIid(a_riid))) {
 				*a_out = nullptr;
 				return E_NOINTERFACE;
 			}
@@ -891,42 +880,34 @@ namespace RenderGraph::Engine::Tripwire
 				entries.push_back(std::move(a_entry));
 		}
 
-		HRESULT SetPrivateData(HandleCore& a_core, std::uint16_t a_slot, REFGUID a_guid, UINT a_size, const void* a_data, void* a_caller)
+		HRESULT SetPrivateData(HandleCore& a_core, REFGUID a_guid, UINT a_size, const void* a_data)
 		{
 			if (IsDebugName(a_guid)) {
 				std::string name = a_data ? std::string(static_cast<const char*>(a_data), strnlen(static_cast<const char*>(a_data), a_size)) : std::string();
 				// Memory dumps and captures then name what made a native texture. Views share their texture's owner, so only its own name is passed on.
 				const bool texture = a_core.kind == Kind::Texture1D || a_core.kind == Kind::Texture2D || a_core.kind == Kind::Texture3D;
-				if (texture && !a_core.Wrapped() && !name.empty()) {
-					const auto* services = Detail::nativeServices.load(std::memory_order_acquire);
-					if (const auto owner = a_core.Owner(); owner && services)
-						services->nameResource(owner.get(), name);
-				}
+				if (texture && !a_core.Wrapped() && !name.empty())
+					if (const auto owner = a_core.Owner())
+						Services().nameResource(owner.get(), name);
 				a_core.SetName(std::move(name));
 				if (a_core.Wrapped())
 					Child(a_core)->SetPrivateData(a_guid, a_size, a_data);
 				return S_OK;
 			}
 			// The icon loader and Landscape Seams Fix use tags.
-			if (!a_core.Wrapped() && NativeServicesInstalled()) {
-				HandleCore::PrivateData entry{ .guid = a_guid };
-				if (a_data)
-					entry.bytes.assign(static_cast<const std::uint8_t*>(a_data), static_cast<const std::uint8_t*>(a_data) + a_size);
-				KeepPrivateData(a_core, std::move(entry));
-				return S_OK;
-			}
-			if (a_core.Enter(a_slot, "SetPrivateData", a_caller))
+			if (a_core.Wrapped())
 				return Child(a_core)->SetPrivateData(a_guid, a_size, a_data);
-			return E_FAIL;
+			HandleCore::PrivateData entry{ .guid = a_guid };
+			if (a_data)
+				entry.bytes.assign(static_cast<const std::uint8_t*>(a_data), static_cast<const std::uint8_t*>(a_data) + a_size);
+			KeepPrivateData(a_core, std::move(entry));
+			return S_OK;
 		}
 
-		HRESULT SetPrivateDataInterface(HandleCore& a_core, std::uint16_t a_slot, REFGUID a_guid, const IUnknown* a_data, void* a_caller)
+		HRESULT SetPrivateDataInterface(HandleCore& a_core, REFGUID a_guid, const IUnknown* a_data)
 		{
-			if (a_core.Wrapped() || !NativeServicesInstalled()) {
-				if (a_core.Enter(a_slot, "SetPrivateDataInterface", a_caller))
-					return Child(a_core)->SetPrivateDataInterface(a_guid, a_data);
-				return E_FAIL;
-			}
+			if (a_core.Wrapped())
+				return Child(a_core)->SetPrivateDataInterface(a_guid, a_data);
 			HandleCore::PrivateData entry{ .guid = a_guid };
 			entry.held.copy_from(const_cast<IUnknown*>(a_data));
 			KeepPrivateData(a_core, std::move(entry));
@@ -942,7 +923,7 @@ namespace RenderGraph::Engine::Tripwire
 				result = a_data && room < a_bytes ? DXGI_ERROR_MORE_DATA : S_OK;
 				return a_data && room >= a_bytes;
 			};
-			if (!a_core.Wrapped() && a_size && NativeServicesInstalled()) {
+			if (!a_core.Wrapped() && a_size) {
 				std::lock_guard guard(a_core.privateLock);
 				const auto& entries = a_core.privateData;
 				if (const auto found = std::ranges::find_if(entries, [&](const auto& a_entry) { return a_entry.guid == a_guid; }); found != entries.end()) {
@@ -973,27 +954,6 @@ namespace RenderGraph::Engine::Tripwire
 			Zero(a_size);
 			return E_FAIL;
 		}
-
-		std::uint64_t Calls(Kind a_kind, std::string_view a_method)
-		{
-			auto& sites = GetSites();
-			std::lock_guard guard(sites.lock);
-			std::uint64_t calls = 0;
-			for (const auto& [key, site] : sites.sites)
-				if (key.kind == a_kind && a_method == site.method)
-					calls += site.calls;
-			return calls;
-		}
-
-		void ClearSites()
-		{
-			auto& sites = GetSites();
-			std::lock_guard guard(sites.lock);
-			sites.sites.clear();
-			sites.calls = sites.reportedCalls = 0;
-		}
-
-		void SetSelfTestRunning(bool a_running) { GetSites().selfTest = a_running; }
 	}
 
 	bool IsHandle(const void* a_object) { return Detail::CoreOf(a_object) != nullptr; }
@@ -1086,7 +1046,7 @@ namespace RenderGraph::Engine::Tripwire
 		if (!a_object)
 			return {};
 		// A native handle without its own resource may carry one from AttachGraphResource.
-		if (const auto* core = Detail::CoreOf(a_object); core && (core->Graph() || core->Wrapped() || !NativeServicesInstalled()))
+		if (const auto* core = Detail::CoreOf(a_object); core && (core->Graph() || core->Wrapped()))
 			return core->Graph();
 		const auto tag = TagOf(a_object);
 		return tag ? static_cast<GraphTag*>(tag.get())->Graph() : nullptr;
@@ -1244,10 +1204,7 @@ namespace RenderGraph::Engine::Tripwire
 	}
 	winrt::com_ptr<ID3D11DeviceContext> CreateDeviceContext(Options a_options) { return DeviceContextHandle::Make(std::move(a_options), nullptr); }
 	winrt::com_ptr<ID3D11Device> CreateDevice(Options a_options) { return DeviceHandle::Make(std::move(a_options), nullptr); }
-	winrt::com_ptr<IDXGISwapChain> CreateSwapChain(const DXGI_SWAP_CHAIN_DESC& a_desc, Options a_options)
-	{
-		return SwapChainHandle::Make(std::move(a_options), nullptr, a_desc);
-	}
+	winrt::com_ptr<IDXGISwapChain> CreateSwapChain(Options a_options) { return SwapChainHandle::Make(std::move(a_options), nullptr); }
 	winrt::com_ptr<ID3D11Texture2D> CreateUnbackedTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, Options a_options)
 	{
 		return MakeUnbacked<Texture2DHandle>(a_desc, std::move(a_options));
@@ -1265,9 +1222,6 @@ namespace RenderGraph::Engine::Tripwire
 
 	namespace
 	{
-		/** @brief The self-test is let through. */
-		bool AtAdoptionPoint() { return GetSites().selfTest.load(std::memory_order_relaxed) || Frame::Boundary::InAdoptionPoint(); }
-
 		template <class HandleT, class Interface, class Desc>
 		void RetargetAs(Interface* a_handle, Target<Desc>&& a_target)
 		{
@@ -1276,7 +1230,7 @@ namespace RenderGraph::Engine::Tripwire
 				RenderGraph::Fatal("tripwire retarget", "the object is not a tripwire handle");
 			if (core->kind != HandleT::kKind)
 				RenderGraph::Fatal("tripwire retarget", fmt::format("handle \"{}\" is a {}, not a {}", core->Name(), InterfaceName(core->kind), InterfaceName(HandleT::kKind)));
-			if (!AtAdoptionPoint())
+			if (!Frame::Boundary::InAdoptionPoint())
 				RenderGraph::Fatal("tripwire retarget", fmt::format("handle \"{}\" was retargeted outside the frame's adoption point, or off the render owner", core->Name()));
 			IUnknown* next = a_target.wrap;
 			if (next && Detail::CoreOf(next) == core)
@@ -1319,16 +1273,14 @@ namespace RenderGraph::Engine::Tripwire
 		RetargetAs<UnorderedAccessViewHandle>(a_handle, std::move(a_target));
 	}
 
-	std::vector<std::shared_ptr<const void>> TakeRetired()
-	{
-		auto& retired = GetRetired();
-		std::lock_guard guard(retired.lock);
-		return std::exchange(retired.owners, {});
-	}
-
 	void ServiceRetired()
 	{
-		auto owners = TakeRetired();
+		std::vector<std::shared_ptr<const void>> owners;
+		{
+			auto& retired = GetRetired();
+			std::lock_guard guard(retired.lock);
+			owners.swap(retired.owners);
+		}
 		auto& runtime = RenderGraphRuntime::Get();
 		for (auto& owner : owners)
 			runtime.ReleaseAfterGpu(std::move(owner));
@@ -1346,8 +1298,6 @@ namespace RenderGraph::Engine::Tripwire
 
 	void Start()
 	{
-		if (SelfTest::Requested())
-			SelfTest::Run();
 		if (!LogRequested())
 			return;
 		const auto seconds = Switches::Number("CS_ORG_TRIPWIRE_LOG_INTERVAL", 60);

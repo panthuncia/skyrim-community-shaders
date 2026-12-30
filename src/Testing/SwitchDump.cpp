@@ -95,7 +95,6 @@ namespace Testing
 			{ .name = "CS_ORG_SHUFFLE_PASSES", .key = "org.shuffle_passes" },
 			{ .name = "CS_ORG_TRIPWIRE_LOG", .key = "org.tripwire_log", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_ORG_TRIPWIRE_LOG_INTERVAL", .key = "org.tripwire_log_interval", .type = Int },
-			{ .name = "CS_ORG_TRIPWIRE_SELFTEST", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_ORG_VK_QUEUES", .key = "org.vk_queues", .type = Int, .defaultValue = "0" },
 			{ .name = "CS_ORG_VK_RESOURCE_HEAP", .key = "org.vk_resource_heap", .type = Int, .defaultValue = "0" },
 			{ .name = "CS_PAGE_HEAP_READS", .key = "cs.page_heap_reads" },

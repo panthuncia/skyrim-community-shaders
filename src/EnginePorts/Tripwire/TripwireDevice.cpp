@@ -274,12 +274,11 @@ namespace RenderGraph::Engine::Tripwire
 
 	HRESULT STDMETHODCALLTYPE DeviceHandle::QueryInterface(REFIID a_riid, void** a_out)
 	{
-		if (const auto* native = NativeOf(core); native && a_out &&
-												 (a_riid == __uuidof(IDXGIDevice) || a_riid == __uuidof(IDXGIDevice1)))
-			return native->queryDxgiDevice(a_riid, a_out);
-		if (NativeOf(core) && a_out && a_riid == __uuidof(ID3D10Multithread) && ForeignDraws::IsForeign(Detail::ThroughPatches(_ReturnAddress())))
+		if (a_out && (a_riid == __uuidof(IDXGIDevice) || a_riid == __uuidof(IDXGIDevice1)))
+			return Detail::Services().queryDxgiDevice(a_riid, a_out);
+		if (a_out && a_riid == __uuidof(ID3D10Multithread) && ForeignDraws::IsForeign(Detail::ThroughPatches(_ReturnAddress())))
 			return ForeignDraws::QueryMultithread(static_cast<ID3D11Device*>(this), a_out);
-		if (NativeOf(core) && IsNativeUpgradeIid(a_riid))
+		if (IsNativeUpgradeIid(a_riid))
 			NoteUpgradeRefused(core, a_riid, _ReturnAddress());
 		return Detail::QueryInterface(core, static_cast<ID3D11Device*>(this), kIids, a_riid, a_out, _ReturnAddress());
 	}
@@ -289,8 +288,8 @@ namespace RenderGraph::Engine::Tripwire
 	{                                                                                                                                            \
 		TW_SITE(Create##Resource);                                                                                                               \
 		TW_FOREIGN_CREATE(Create##Resource(a_desc, a_data, a_out));                                                                              \
-		if (twNative && a_desc && a_out)                                                                                                         \
-			return twNative->create##Resource(*a_desc, a_data, a_out);                                                                           \
+		if (a_desc && a_out)                                                                                                                     \
+			return Detail::Services().create##Resource(*a_desc, a_data, a_out);                                                                  \
 		return Detail::Fail(core, twSite, a_out);                                                                                                \
 	}
 
@@ -304,7 +303,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_SITE(CreateShaderResourceView);
 		// It reads an engine texture through its mirror (ForeignDraws/EngineMirrors.h).
-		if (ForeignDraws::NativeDevice(twCaller) && twNative && a_out && IsTexture2DWithoutGraph(a_resource)) {
+		if (ForeignDraws::NativeDevice(twCaller) && a_out && IsTexture2DWithoutGraph(a_resource)) {
 			// No mirror can be made. The plugin gets the engine's own kind of view, which the game's materials can read.
 			const auto desc = a_desc ? FullViewDesc(a_resource, *a_desc) : D3D11_SHADER_RESOURCE_VIEW_DESC{};
 			bool exact = true;
@@ -318,7 +317,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 		if (ForeignDraws::NativeDevice(twCaller))
 			return ForeignDraws::Adopted(ForeignDraws::CreateSideShaderResourceView(a_resource, a_desc, a_out), a_out);
-		if (twNative && IsHandle(a_resource))
+		if (IsHandle(a_resource))
 			return MakeNativeView(a_resource, a_desc, a_out, "SRV", &::RenderGraph::Engine::Tripwire::CreateShaderResourceView);
 		return Detail::Fail(core, twSite, a_out);
 	}
@@ -329,7 +328,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_SITE(CreateUnorderedAccessView);
 		NoteEngineView(twCaller, "CreateUnorderedAccessView", a_resource);
 		TW_FOREIGN_CREATE(CreateUnorderedAccessView(ForeignDraws::Plain(a_resource), a_desc, a_out));
-		if (twNative && IsHandle(a_resource))
+		if (IsHandle(a_resource))
 			return MakeNativeView(a_resource, a_desc, a_out, "UAV", &::RenderGraph::Engine::Tripwire::CreateUnorderedAccessView);
 		return Detail::Fail(core, twSite, a_out);
 	}
@@ -340,7 +339,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_SITE(CreateRenderTargetView);
 		NoteEngineView(twCaller, "CreateRenderTargetView", a_resource);
 		TW_FOREIGN_CREATE(CreateRenderTargetView(ForeignDraws::Plain(a_resource), a_desc, a_out));
-		if (twNative && IsHandle(a_resource))
+		if (IsHandle(a_resource))
 			return MakeNativeView(a_resource, a_desc, a_out, "RTV", &::RenderGraph::Engine::Tripwire::CreateRenderTargetView);
 		return Detail::Fail(core, twSite, a_out);
 	}
@@ -351,7 +350,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_SITE(CreateDepthStencilView);
 		if (ForeignDraws::NativeDevice(twCaller))
 			return ForeignDraws::Adopted(ForeignDraws::CreateSideDepthStencilView(a_resource, a_desc, a_out), a_out);
-		if (twNative && IsHandle(a_resource))
+		if (IsHandle(a_resource))
 			return MakeNativeView(a_resource, a_desc, a_out, "DSV", &::RenderGraph::Engine::Tripwire::CreateDepthStencilView);
 		return Detail::Fail(core, twSite, a_out);
 	}
@@ -361,7 +360,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_SITE(CreateInputLayout);
 		TW_FOREIGN_CREATE(CreateInputLayout(a_elements, a_count, a_bytecode, a_length, a_out));
-		if (twNative && a_out && (a_elements || !a_count)) {
+		if (a_out && (a_elements || !a_count)) {
 			*a_out = ::RenderGraph::Engine::Tripwire::CreateInputLayout(NativeOptions("InputLayout")).detach();
 			return S_OK;
 		}
@@ -373,7 +372,7 @@ namespace RenderGraph::Engine::Tripwire
 	{                                                                                                                                            \
 		TW_SITE(Create##Shader);                                                                                                                 \
 		TW_FOREIGN_CREATE(Create##Shader(a_bytecode, a_length, nullptr, a_out));                                                                 \
-		if (twNative && a_out && a_bytecode) {                                                                                                   \
+		if (a_out && a_bytecode) {                                                                                                               \
 			*a_out = ::RenderGraph::Engine::Tripwire::Create##Shader(NativeOptions(#Shader)).detach();                                           \
 			return S_OK;                                                                                                                         \
 		}                                                                                                                                        \
@@ -451,7 +450,7 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateClassLinkage(ID3D11ClassLinkage** a_out)
 	{
 		TW_SITE(CreateClassLinkage);
-		if (twNative && a_out) {
+		if (a_out) {
 			*a_out = new NullClassLinkage(static_cast<ID3D11Device*>(this));
 			return S_OK;
 		}
@@ -462,7 +461,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_SITE(CreateBlendState);
 		TW_FOREIGN_CREATE(CreateBlendState(a_desc, a_out));
-		if (twNative && a_out && a_desc) {
+		if (a_out && a_desc) {
 			*a_out = ::RenderGraph::Engine::Tripwire::CreateBlendState(NormalizedBlend(*a_desc), NativeOptions("BlendState")).detach();
 			return S_OK;
 		}
@@ -473,7 +472,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_SITE(CreateDepthStencilState);
 		TW_FOREIGN_CREATE(CreateDepthStencilState(a_desc, a_out));
-		if (twNative && a_out && a_desc) {
+		if (a_out && a_desc) {
 			if (std::string error; !::RenderGraph::Engine::Pipeline::ValidDepthStencil(*a_desc, error))
 				return RefuseState("depth stencil state", error, reinterpret_cast<void**>(a_out));
 			*a_out = ::RenderGraph::Engine::Tripwire::CreateDepthStencilState(NormalizedDepthStencil(*a_desc), NativeOptions("DepthStencilState")).detach();
@@ -486,7 +485,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_SITE(CreateRasterizerState);
 		TW_FOREIGN_CREATE(CreateRasterizerState(a_desc, a_out));
-		if (twNative && a_out && a_desc) {
+		if (a_out && a_desc) {
 			if (std::string error; !::RenderGraph::Engine::Pipeline::ValidRasterizer(*a_desc, error))
 				return RefuseState("rasterizer state", error, reinterpret_cast<void**>(a_out));
 			*a_out = ::RenderGraph::Engine::Tripwire::CreateRasterizerState(*a_desc, NativeOptions("RasterizerState")).detach();
@@ -499,7 +498,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_SITE(CreateSamplerState);
 		TW_FOREIGN_CREATE(CreateSamplerState(a_desc, a_out));
-		if (twNative && a_out && a_desc) {
+		if (a_out && a_desc) {
 			if (std::string error; !::RenderGraph::Engine::Pipeline::ValidSampler(*a_desc, error))
 				return RefuseState("sampler state", error, reinterpret_cast<void**>(a_out));
 			*a_out = ::RenderGraph::Engine::Tripwire::CreateSamplerState(NormalizedSampler(*a_desc), NativeOptions("SamplerState")).detach();
@@ -512,7 +511,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_SITE(CreateQuery);
 		TW_FOREIGN_CREATE(CreateQuery(a_desc, a_out));
-		if (twNative && a_out && a_desc) {
+		if (a_out && a_desc) {
 			*a_out = ::RenderGraph::Engine::Tripwire::CreateQuery(*a_desc, NativeOptions("Query")).detach();
 			return S_OK;
 		}
@@ -531,20 +530,14 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_SITE(CheckFormatSupport);
 		TW_FOREIGN_DEVICE(CheckFormatSupport(a_format, a_support));
-		if (twNative)
-			return twNative->checkFormatSupport(a_format, a_support);
-		return Detail::Fail(core, twSite, a_support);
+		return Detail::Services().checkFormatSupport(a_format, a_support);
 	}
 
 	HRESULT STDMETHODCALLTYPE DeviceHandle::CheckFeatureSupport(D3D11_FEATURE a_feature, void* a_data, UINT a_size)
 	{
 		TW_SITE(CheckFeatureSupport);
 		TW_FOREIGN_DEVICE(CheckFeatureSupport(a_feature, a_data, a_size));
-		if (twNative)
-			return twNative->checkFeatureSupport(a_feature, a_data, a_size);
-		core.Record(twSite.slot, twSite.method, twCaller, false, {});
-		Detail::ZeroBytes(a_data, a_size);
-		return E_FAIL;
+		return Detail::Services().checkFeatureSupport(a_feature, a_data, a_size);
 	}
 
 	namespace
@@ -569,7 +562,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_SITE(CreateDeferredContext);
 		// Magelight UI records its pages this way on a thread of its own. On D3D12 its frame faults inside D3D11On12 with such lists, so there the
 		// call fails and Magelight runs its pages in its frame. Nothing translates an engine handle on such a context.
-		if (twNative && !::RenderGraph::Backend::IsD3D12())
+		if (!::RenderGraph::Backend::IsD3D12())
 			if (auto* const side = ForeignDraws::NativeDevice(twCaller)) {
 				const HRESULT result = ForeignDraws::Adopted(side->CreateDeferredContext(a_flags, a_out), a_out);
 				// Its command lists need adopting too, and an empty one gives their class.
@@ -620,7 +613,7 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE DeviceHandle::OpenSharedResource(HANDLE a_handle, REFIID a_riid, void** a_out)
 	{
 		TW_SITE(OpenSharedResource);
-		if (auto* const side = twNative ? ForeignDraws::NativeDevice(twCaller) : nullptr) {
+		if (auto* const side = ForeignDraws::NativeDevice(twCaller)) {
 			const HRESULT result = side->OpenSharedResource(a_handle, a_riid, a_out);
 			if (winrt::com_ptr<ID3D11DeviceChild> child; SUCCEEDED(result) && a_out && *a_out && SUCCEEDED(static_cast<IUnknown*>(*a_out)->QueryInterface(IID_PPV_ARGS(child.put()))))
 				ForeignDraws::AdoptSideObject(child.get());
@@ -672,170 +665,84 @@ namespace RenderGraph::Engine::Tripwire
 #undef TW_FOREIGN_CREATE
 #undef TW_FOREIGN_DEVICE
 
-	D3D_FEATURE_LEVEL STDMETHODCALLTYPE DeviceHandle::GetFeatureLevel()
-	{
-		TW_SITE(GetFeatureLevel);
-		if (twNative)
-			return D3D_FEATURE_LEVEL_11_1;
-		core.Record(twSite.slot, twSite.method, twCaller, false, {});
-		return D3D_FEATURE_LEVEL{};
-	}
-
-	UINT STDMETHODCALLTYPE DeviceHandle::GetCreationFlags()
-	{
-		TW_SITE(GetCreationFlags);
-		if (!twNative)
-			core.Record(twSite.slot, twSite.method, twCaller, false, {});
-		return 0;
-	}
-
-	HRESULT STDMETHODCALLTYPE DeviceHandle::GetDeviceRemovedReason()
-	{
-		TW_SITE(GetDeviceRemovedReason);
-		// A lost Vulkan device shows in BasicRHI's device-loss report and the graph's stop.
-		if (twNative)
-			return S_OK;
-		return Detail::Fail(core, twSite);
-	}
-
-#define TW_SWAP_CHAIN_SITE(Name) TW_SITE_FROM(Name, _ReturnAddress())
-
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetDevice(REFIID a_riid, void** a_out)
 	{
-		TW_SWAP_CHAIN_SITE(GetDevice);
 		// Overlays take the device to draw with from the swap chain they present on.
-		if (twNative)
-			if (auto* const device = EngineDevice())
-				return device->QueryInterface(a_riid, a_out);
-		return Detail::Fail(core, twSite, a_out);
+		return EngineDevice()->QueryInterface(a_riid, a_out);
 	}
 
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetDesc(DXGI_SWAP_CHAIN_DESC* a_out)
 	{
-		if (!a_out)
-			return E_INVALIDARG;
 		// After a resize the native swap chain has the current size and format.
-		if (const auto* native = NativeOf(core))
-			return native->getDesc(a_out);
-		*a_out = desc;
-		return S_OK;
+		return a_out ? Detail::Services().getDesc(a_out) : E_INVALIDARG;
 	}
 
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::Present(UINT a_syncInterval, UINT a_flags)
 	{
-		TW_SWAP_CHAIN_SITE(Present);
 		if (Native::PluginPresents::Running())
 			return Native::PluginPresents::Answer();
-		if (twNative) {
-			Native::PluginPresents::NotePresent();
-			return twNative->present(a_syncInterval, a_flags);
-		}
-		return Detail::Fail(core, twSite);
+		Native::PluginPresents::NotePresent();
+		return Detail::Services().present(a_syncInterval, a_flags);
 	}
 
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetBuffer(UINT a_buffer, REFIID a_riid, void** a_out)
 	{
-		TW_SWAP_CHAIN_SITE(GetBuffer);
-		if (twNative) {
-			const HRESULT twResult = ForeignDraws::NativeBackBuffer(twCaller, a_riid, a_out);
-			return twResult != E_NOINTERFACE ? twResult : twNative->getBuffer(a_buffer, a_riid, a_out);
-		}
-		return Detail::Fail(core, twSite, a_out);
+		const HRESULT overlay = ForeignDraws::NativeBackBuffer(_ReturnAddress(), a_riid, a_out);
+		return overlay != E_NOINTERFACE ? overlay : Detail::Services().getBuffer(a_buffer, a_riid, a_out);
 	}
 
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::ResizeBuffers(UINT a_count, UINT a_width, UINT a_height, DXGI_FORMAT a_format, UINT a_flags)
 	{
-		TW_SWAP_CHAIN_SITE(ResizeBuffers);
 		// The render thread draws beside the plugins' Present hooks, and the swap chain follows the window by itself.
-		if (twNative && Native::PluginPresents::Running()) {
+		if (Native::PluginPresents::Running()) {
 			DXGI_SWAP_CHAIN_DESC current{};
-			if (SUCCEEDED(twNative->getDesc(&current)) && ((!a_width && !a_height) || (a_width == current.BufferDesc.Width && a_height == current.BufferDesc.Height)))
+			if (SUCCEEDED(Detail::Services().getDesc(&current)) &&
+				((!a_width && !a_height) || (a_width == current.BufferDesc.Width && a_height == current.BufferDesc.Height)))
 				return S_OK;
-			PluginGaps::Note(twCaller, "IDXGISwapChain", "ResizeBuffers", "from a Present hook, where the swap chain keeps the window's size");
+			PluginGaps::Note(_ReturnAddress(), "IDXGISwapChain", "ResizeBuffers", "from a Present hook, where the swap chain keeps the window's size");
 			return DXGI_ERROR_INVALID_CALL;
 		}
-		if (twNative)
-			return twNative->resizeBuffers(a_count, a_width, a_height, a_format, a_flags);
-		return Detail::Fail(core, twSite);
+		return Detail::Services().resizeBuffers(a_count, a_width, a_height, a_format, a_flags);
 	}
 
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetFullscreenState(BOOL* a_fullscreen, IDXGIOutput** a_target)
 	{
-		TW_SWAP_CHAIN_SITE(GetFullscreenState);
 		// Native presents to a borderless window only.
-		if (twNative) {
-			Detail::Zero(a_fullscreen);
-			Detail::Zero(a_target);
-			return S_OK;
-		}
-		return Detail::Fail(core, twSite, a_fullscreen, a_target);
+		Detail::Zero(a_fullscreen);
+		Detail::Zero(a_target);
+		return S_OK;
 	}
 
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::SetFullscreenState(BOOL a_fullscreen, IDXGIOutput*)
 	{
-		TW_SWAP_CHAIN_SITE(SetFullscreenState);
-		if (twNative) {
-			if (a_fullscreen) {
-				static std::atomic_flag logged;
-				if (!logged.test_and_set())
-					logger::info("[ORG native] the engine asked for exclusive fullscreen; CS stays in the borderless window");
-			}
-			return S_OK;
-		}
-		return Detail::Fail(core, twSite);
+		static std::atomic_flag logged;
+		if (a_fullscreen && !logged.test_and_set())
+			logger::info("[ORG native] the engine asked for exclusive fullscreen; CS stays in the borderless window");
+		return S_OK;
 	}
 
-	HRESULT STDMETHODCALLTYPE SwapChainHandle::ResizeTarget(const DXGI_MODE_DESC*)
-	{
-		TW_SWAP_CHAIN_SITE(ResizeTarget);
-		// The window keeps its size. The engine's next resize follows it via WM_WINDOWPOSCHANGED.
-		if (twNative)
-			return S_OK;
-		return Detail::Fail(core, twSite);
-	}
-
-	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetContainingOutput(IDXGIOutput** a_out)
-	{
-		TW_SWAP_CHAIN_SITE(GetContainingOutput);
-		if (twNative)
-			return twNative->getContainingOutput(a_out);
-		return Detail::Fail(core, twSite, a_out);
-	}
+	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetContainingOutput(IDXGIOutput** a_out) { return Detail::Services().getContainingOutput(a_out); }
 
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetParent(REFIID a_riid, void** a_out)
 	{
-		TW_SWAP_CHAIN_SITE(GetParent);
 		// An overlay takes the factory from here, for its own window's swap chain or to look at the adapters.
-		if (twNative)
-			return twNative->getFactory(a_riid, a_out);
-		return Detail::Fail(core, twSite, a_out);
+		return Detail::Services().getFactory(a_riid, a_out);
 	}
 
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetLastPresentCount(UINT* a_out)
 	{
-		TW_SWAP_CHAIN_SITE(GetLastPresentCount);
-		if (twNative) {
-			if (!a_out)
-				return E_POINTER;
-			*a_out = twNative->lastPresentCount();
-			return S_OK;
-		}
-		return Detail::Fail(core, twSite, a_out);
+		if (!a_out)
+			return E_POINTER;
+		*a_out = Detail::Services().lastPresentCount();
+		return S_OK;
 	}
 
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetFrameStatistics(DXGI_FRAME_STATISTICS* a_out)
 	{
-		TW_SWAP_CHAIN_SITE(GetFrameStatistics);
 		// Vulkan has no such counts, and D3D12's real swap chain can't be asked while a present runs. So this answers as DXGI does for a window
 		// that isn't presented by flips. DISJOINT would tell the caller to try again.
-		if (twNative) {
-			Detail::Zero(a_out);
-			PluginGaps::Note(twCaller, "IDXGISwapChain", "GetFrameStatistics", "the refresh counts are not known, so it fails as for a window without flips");
-			return DXGI_ERROR_INVALID_CALL;
-		}
-		return Detail::Fail(core, twSite, a_out);
+		Detail::Zero(a_out);
+		PluginGaps::Note(_ReturnAddress(), "IDXGISwapChain", "GetFrameStatistics", "the refresh counts are not known, so it fails as for a window without flips");
+		return DXGI_ERROR_INVALID_CALL;
 	}
-
-#undef TW_SWAP_CHAIN_SITE
-
 }

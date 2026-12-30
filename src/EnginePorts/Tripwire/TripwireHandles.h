@@ -26,6 +26,7 @@ namespace RenderGraph::Engine::Tripwire
 		extern std::atomic<ContextObserver> contextObserver;
 
 		extern std::atomic<const NativeServices*> nativeServices;
+		inline const NativeServices& Services() { return *nativeServices.load(std::memory_order_acquire); }
 
 		extern std::atomic<const MapHooks*> mapHooks;
 	}
@@ -218,11 +219,6 @@ namespace RenderGraph::Engine::Tripwire
 				return false;
 			}
 		}
-
-		/** @brief For the self-test. */
-		std::uint64_t Calls(Kind a_kind, std::string_view a_method);
-		void ClearSites();
-		void SetSelfTestRunning(bool a_running);
 	}
 }
 
@@ -331,8 +327,8 @@ namespace RenderGraph::Engine::Tripwire
 		bool IsDebugName(REFGUID a_guid);
 
 		HRESULT QueryInterface(HandleCore& a_core, IUnknown* a_self, std::span<const IID> a_iids, REFIID a_riid, void** a_out, void* a_caller);
-		HRESULT SetPrivateData(HandleCore& a_core, std::uint16_t a_slot, REFGUID a_guid, UINT a_size, const void* a_data, void* a_caller);
-		HRESULT SetPrivateDataInterface(HandleCore& a_core, std::uint16_t a_slot, REFGUID a_guid, const IUnknown* a_data, void* a_caller);
+		HRESULT SetPrivateData(HandleCore& a_core, REFGUID a_guid, UINT a_size, const void* a_data);
+		HRESULT SetPrivateDataInterface(HandleCore& a_core, REFGUID a_guid, const IUnknown* a_data);
 		HRESULT GetPrivateData(HandleCore& a_core, std::uint16_t a_slot, REFGUID a_guid, UINT* a_size, void* a_data, void* a_caller);
 	}
 
@@ -359,7 +355,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 		HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID a_guid, UINT a_size, const void* a_data) override
 		{
-			return Detail::SetPrivateData(this->core, static_cast<std::uint16_t>(Slot::SetPrivateData), a_guid, a_size, a_data, _ReturnAddress());
+			return Detail::SetPrivateData(this->core, a_guid, a_size, a_data);
 		}
 		HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID a_guid, UINT* a_size, void* a_data) override
 		{
@@ -367,7 +363,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 		HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID a_guid, const IUnknown* a_data) override
 		{
-			return Detail::SetPrivateDataInterface(this->core, static_cast<std::uint16_t>(Slot::SetPrivateDataInterface), a_guid, a_data, _ReturnAddress());
+			return Detail::SetPrivateDataInterface(this->core, a_guid, a_data);
 		}
 
 		static HandleCore* CoreOf(void* a_object) { return &static_cast<Self*>(static_cast<Interface*>(a_object))->core; }
@@ -548,9 +544,10 @@ namespace RenderGraph::Engine::Tripwire
 		HRESULT STDMETHODCALLTYPE CreateRasterizerState(const D3D11_RASTERIZER_DESC* a_desc, ID3D11RasterizerState** a_out) override;
 		HRESULT STDMETHODCALLTYPE CreateSamplerState(const D3D11_SAMPLER_DESC* a_desc, ID3D11SamplerState** a_out) override;
 		HRESULT STDMETHODCALLTYPE CreateQuery(const D3D11_QUERY_DESC* a_desc, ID3D11Query** a_out) override;
-		D3D_FEATURE_LEVEL STDMETHODCALLTYPE GetFeatureLevel() override;
-		UINT STDMETHODCALLTYPE GetCreationFlags() override;
-		HRESULT STDMETHODCALLTYPE GetDeviceRemovedReason() override;
+		D3D_FEATURE_LEVEL STDMETHODCALLTYPE GetFeatureLevel() override { return D3D_FEATURE_LEVEL_11_1; }
+		UINT STDMETHODCALLTYPE GetCreationFlags() override { return 0; }
+		/** @brief A lost device shows in BasicRHI's device-loss report and the graph's stop. */
+		HRESULT STDMETHODCALLTYPE GetDeviceRemovedReason() override { return S_OK; }
 		HRESULT STDMETHODCALLTYPE CheckFeatureSupport(D3D11_FEATURE a_feature, void* a_data, UINT a_size) override;
 		HRESULT STDMETHODCALLTYPE CheckFormatSupport(DXGI_FORMAT a_format, UINT* a_support) override;
 		HRESULT STDMETHODCALLTYPE CheckMultisampleQualityLevels(DXGI_FORMAT a_format, UINT a_sampleCount, UINT* a_levels) override;
@@ -692,8 +689,6 @@ namespace RenderGraph::Engine::Tripwire
 	class SwapChainHandle final : public Handle<SwapChainHandle, IDXGISwapChainTrips, Kind::SwapChain>
 	{
 	public:
-		explicit SwapChainHandle(const DXGI_SWAP_CHAIN_DESC& a_desc) :
-			desc(a_desc) {}
 		HRESULT STDMETHODCALLTYPE GetDevice(REFIID a_riid, void** a_out) override;
 		HRESULT STDMETHODCALLTYPE GetDesc(DXGI_SWAP_CHAIN_DESC* a_out) override;
 		HRESULT STDMETHODCALLTYPE Present(UINT a_syncInterval, UINT a_flags) override;
@@ -701,13 +696,12 @@ namespace RenderGraph::Engine::Tripwire
 		HRESULT STDMETHODCALLTYPE ResizeBuffers(UINT a_count, UINT a_width, UINT a_height, DXGI_FORMAT a_format, UINT a_flags) override;
 		HRESULT STDMETHODCALLTYPE GetFullscreenState(BOOL* a_fullscreen, IDXGIOutput** a_target) override;
 		HRESULT STDMETHODCALLTYPE SetFullscreenState(BOOL a_fullscreen, IDXGIOutput* a_target) override;
-		HRESULT STDMETHODCALLTYPE ResizeTarget(const DXGI_MODE_DESC* a_parameters) override;
+		/** @brief The window keeps its size. The engine's next resize follows it via WM_WINDOWPOSCHANGED. */
+		HRESULT STDMETHODCALLTYPE ResizeTarget(const DXGI_MODE_DESC*) override { return S_OK; }
 		HRESULT STDMETHODCALLTYPE GetContainingOutput(IDXGIOutput** a_out) override;
 		HRESULT STDMETHODCALLTYPE GetParent(REFIID a_riid, void** a_out) override;
 		HRESULT STDMETHODCALLTYPE GetLastPresentCount(UINT* a_out) override;
 		HRESULT STDMETHODCALLTYPE GetFrameStatistics(DXGI_FRAME_STATISTICS* a_out) override;
-
-		const DXGI_SWAP_CHAIN_DESC desc;
 	};
 
 	using Texture1DHandle = ResourceHandle<ID3D11Texture1DTrips, Kind::Texture1D, D3D11_TEXTURE1D_DESC, D3D11_RESOURCE_DIMENSION_TEXTURE1D>;

@@ -27,7 +27,7 @@ namespace org
  * (NativeServices) answer the device, the context and the swap chain, and the context keeps binds and drops draws. Every other method logs
  * its call site once and fails harmlessly. Never pass a handle to the side device (ForeignDraws), which casts it to its own class and
  * crashes. The last Release frees the handle on any thread, but its ORG resource goes through ServiceRetired.
- * CS_ORG_TRIPWIRE_LOG=1 logs call site reports, and CS_ORG_TRIPWIRE_SELFTEST=1 runs a self-test at startup.
+ * CS_ORG_TRIPWIRE_LOG=1 logs call site reports. Testing/HandleChecks.h tests the handles in a running game.
  */
 namespace RenderGraph::Engine::Tripwire
 {
@@ -103,7 +103,7 @@ namespace RenderGraph::Engine::Tripwire
 	winrt::com_ptr<ID3D11Query> CreateQuery(const D3D11_QUERY_DESC& a_desc, Options a_options = {});
 	winrt::com_ptr<ID3D11DeviceContext> CreateDeviceContext(Options a_options = {});
 	winrt::com_ptr<ID3D11Device> CreateDevice(Options a_options = {});
-	winrt::com_ptr<IDXGISwapChain> CreateSwapChain(const DXGI_SWAP_CHAIN_DESC& a_desc, Options a_options = {});
+	winrt::com_ptr<IDXGISwapChain> CreateSwapChain(Options a_options = {});
 	/** @} */
 
 	/** @brief What a handle stands for after Retarget. */
@@ -211,18 +211,8 @@ namespace RenderGraph::Engine::Tripwire
 	/** @brief Hands what released handles stood for to the runtime, which keeps it until the GPU finished with it. Render thread. */
 	void ServiceRetired();
 
-	/** @brief Takes it instead of ServiceRetired. */
-	std::vector<std::shared_ptr<const void>> TakeRetired();
-
-	/** @brief Runs the self-test and starts the periodic report when their switches are on. */
+	/** @brief Starts the periodic report when its switch is on. */
 	void Start();
-
-	/** @brief In tests/Tripwire/TripwireSelfTest.cpp. */
-	namespace SelfTest
-	{
-		bool Requested();
-		void Run();
-	}
 
 	/** @brief Logs PluginGaps' summary, and every call site with CS_ORG_TRIPWIRE_LOG=1. */
 	void Report(std::string_view a_reason);
@@ -254,7 +244,7 @@ namespace RenderGraph::Engine::Tripwire
 
 	std::shared_ptr<const void> OwnerOf(const void* a_object);
 
-	/** @brief What native device, context and swap chain handles answer. A null entry leaves its method a tripwire. */
+	/** @brief What native device, context and swap chain handles answer. Every entry is set. */
 	struct NativeServices
 	{
 		/** @name Resources. Each returns S_OK with one reference in the last argument, or a failure with it null. */
@@ -301,7 +291,7 @@ namespace RenderGraph::Engine::Tripwire
 		/** @} */
 	};
 
-	/** @brief Installs the native services once, before the native handles reach the engine. */
+	/** @brief Installs the native services once, before the device, context and swap chain handles are made. */
 	void SetNativeServices(const NativeServices& a_services);
 
 	/** @brief Told of every context call that reaches nothing. It must be cheap and must not call the context. Any thread. */

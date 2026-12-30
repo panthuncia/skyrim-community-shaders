@@ -155,7 +155,6 @@ namespace SwitchRegistry
 		{ .name = "CS_ORG_SHUFFLE_PASSES", .kind = Kind::Diagnostic, .description = "a number: every graph runs the passes that nothing orders in an order shuffled by this seed, to find passes that use something they do not declare. An image that changes with the seed names one. Unset or 0: off" },
 		{ .name = "CS_ORG_TRIPWIRE_LOG", .kind = Kind::Diagnostic, .description = "1: Tripwire logs every call site with its count" },
 		{ .name = "CS_ORG_TRIPWIRE_LOG_INTERVAL", .kind = Kind::Diagnostic, .description = "seconds between Tripwire's call site reports (default 60)" },
-		{ .name = "CS_ORG_TRIPWIRE_SELFTEST", .kind = Kind::Test, .description = "1: at startup, the Tripwire handles' self-test (refcounting, QueryInterface, GetDesc, debug names, forbidden calls, forwarding and unwrapping)" },
 		{ .name = "CS_ORG_VK_QUEUES", .kind = Kind::Diagnostic, .description = "<n>: native Vulkan: the device uses at most n queues of each queue family, and FSR frame generation is chosen by that number; 1 plays an Intel GPU" },
 		{ .name = "CS_ORG_VK_RESOURCE_HEAP", .kind = Kind::Diagnostic, .description = "<n>: native Vulkan: the shader-visible resource heap holds at most n descriptors (at least 65535), as on Intel Arc under Mesa" },
 		{ .name = "CS_PAGE_HEAP_READS", .kind = Kind::Test, .description = "log: a read of freed or past-the-end heap memory outside this DLL is logged and let through, so a run under Windows page heap goes on (PageHeapReads.h)" },

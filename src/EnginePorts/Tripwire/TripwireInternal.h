@@ -34,18 +34,10 @@ namespace RenderGraph::Engine::Tripwire
 			PluginGaps::Note(Detail::ThroughPatches(a_caller), InterfaceName(a_core.kind), "QueryInterface", "a later interface, answered with E_NOINTERFACE",
 				fmt::format("{:08X}", a_riid.Data1));
 		}
-
-		/** @brief Null for a wrapping handle or before the services are set. */
-		inline const NativeServices* NativeOf(const HandleCore& a_core)
-		{
-			return a_core.Wrapped() ? nullptr : Detail::nativeServices.load(std::memory_order_acquire);
-		}
 	}
 }
 
-// The start of a handle's method: who called it, and the native services that answer it.
-#define TW_SITE_FROM(Name, Caller)                                                                             \
-	void* const twCaller = const_cast<void*>(Caller);                                                          \
-	[[maybe_unused]] const Detail::CallSite twSite{ static_cast<std::uint16_t>(Slot::Name), #Name, twCaller }; \
-	[[maybe_unused]] const NativeServices* const twNative = NativeOf(core)
-#define TW_SITE(Name) TW_SITE_FROM(Name, Detail::ThroughPatches(_ReturnAddress()))
+// The start of a handle's method: who called it.
+#define TW_SITE(Name)                                                                   \
+	void* const twCaller = const_cast<void*>(Detail::ThroughPatches(_ReturnAddress())); \
+	[[maybe_unused]] const Detail::CallSite twSite{ static_cast<std::uint16_t>(Slot::Name), #Name, twCaller }

@@ -10,6 +10,7 @@
  * - Each state getter answers what the plugin's setter bound, null and empty values included.
  * - A plugin that saves the whole context state, changes all of it and restores it gets the same state back.
  * - The multithread interface is there, and later device and context interfaces are refused.
+ * - References from several threads add up, and hooks on the context change neither what it answers nor whom (HandleChecks.h).
  * - Over several updates: a texture drawn once and shown in each, one drawn into in every update, two passes through one texture, a
  *   no-overwrite map after a draw, and copies of its own and of engine textures read back, without waiting and at once.
  *

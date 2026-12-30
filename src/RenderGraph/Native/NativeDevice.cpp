@@ -655,9 +655,7 @@ namespace RenderGraph::Engine::Native
 		auto device = Tripwire::CreateDevice({ .name = "Engine::Device (native)" });
 		auto context = Tripwire::CreateDeviceContext({ .name = "Engine::ImmediateContext (native)" });
 		Tripwire::PairDeviceAndContext(device.get(), context.get());
-		DXGI_SWAP_CHAIN_DESC handleDesc{};
-		state->FillDesc(handleDesc);
-		auto swapChain = Tripwire::CreateSwapChain(handleDesc, { .name = "Engine::SwapChain (native)" });
+		auto swapChain = Tripwire::CreateSwapChain({ .name = "Engine::SwapChain (native)" });
 		state->deviceHandle = device.get();
 		Tripwire::InstallNativeDevice(device.get(), context.get());
 		Tripwire::KeepEngineObject(swapChain.get());

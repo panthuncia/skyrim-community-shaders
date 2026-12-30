@@ -226,7 +226,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 		{
 			Diagnostics::Memory::Profile::InstallGame();
 			if (errors.empty()) {
-				// Self-test and report only (CS_ORG_TRIPWIRE_SELFTEST, CS_ORG_TRIPWIRE_LOG).
+				// Reports only (CS_ORG_TRIPWIRE_LOG).
 				RenderGraph::Engine::Tripwire::Start();
 				// Nothing unless CS_UPROF_WINDOW names a zone.
 				UProfWindow::Install();

@@ -93,14 +93,13 @@ namespace RenderGraph::Engine::Tripwire
 
 	HRESULT STDMETHODCALLTYPE DeviceContextHandle::QueryInterface(REFIID a_riid, void** a_out)
 	{
-		if (const auto* native = NativeOf(core); native && a_out && a_riid == __uuidof(ID3DUserDefinedAnnotation))
-			return native->queryContext(a_riid, a_out);
-		if (NativeOf(core) && a_out && a_riid == __uuidof(ID3D10Multithread) && ForeignDraws::IsForeign(Detail::ThroughPatches(_ReturnAddress())))
+		if (a_out && a_riid == __uuidof(ID3DUserDefinedAnnotation))
+			return Detail::Services().queryContext(a_riid, a_out);
+		if (a_out && a_riid == __uuidof(ID3D10Multithread) && ForeignDraws::IsForeign(Detail::ThroughPatches(_ReturnAddress())))
 			return ForeignDraws::QueryMultithread(static_cast<ID3D11DeviceContext*>(this), a_out);
 		// A later context interface has methods the handle does not answer, so it is refused.
 		if (a_out && IsNativeUpgradeIid(a_riid)) {
-			if (NativeOf(core))
-				NoteUpgradeRefused(core, a_riid, _ReturnAddress());
+			NoteUpgradeRefused(core, a_riid, _ReturnAddress());
 			*a_out = nullptr;
 			return E_NOINTERFACE;
 		}
@@ -131,14 +130,9 @@ namespace RenderGraph::Engine::Tripwire
 			Detail::Zero(a_out);
 			return E_INVALIDARG;
 		}
-		if (const auto* hooks = Detail::mapHooks.load(std::memory_order_acquire); hooks && hooks->map && twNative && a_out &&
-																				  hooks->map(a_resource, a_subresource, a_type, a_flags, a_out))
+		if (const auto* hooks = Detail::mapHooks.load(std::memory_order_acquire); hooks && hooks->map && a_out && hooks->map(a_resource, a_subresource, a_type, a_flags, a_out))
 			return S_OK;
-		if (twNative)
-			return twNative->map(a_resource, a_subresource, a_type, a_flags, a_out);
-		core.Trip(twSite.slot, twSite.method, twCaller);
-		Detail::Zero(a_out);
-		return E_FAIL;
+		return Detail::Services().map(a_resource, a_subresource, a_type, a_flags, a_out);
 	}
 
 	void STDMETHODCALLTYPE DeviceContextHandle::Unmap(ID3D11Resource* a_resource, UINT a_subresource)
@@ -152,12 +146,9 @@ namespace RenderGraph::Engine::Tripwire
 		TW_FOREIGN_IMMEDIATE(return, Unmap(a_resource, a_subresource), a_resource);
 		if (DropsUnbacked("Unmap", false, { a_resource }))
 			return;
-		if (const auto* hooks = Detail::mapHooks.load(std::memory_order_acquire); hooks && hooks->unmap && twNative &&
-																				  hooks->unmap(a_resource, a_subresource))
+		if (const auto* hooks = Detail::mapHooks.load(std::memory_order_acquire); hooks && hooks->unmap && hooks->unmap(a_resource, a_subresource))
 			return;
-		if (twNative)
-			return twNative->unmap(a_resource, a_subresource);
-		core.Trip(twSite.slot, twSite.method, twCaller);
+		Detail::Services().unmap(a_resource, a_subresource);
 	}
 
 	namespace
@@ -193,12 +184,10 @@ namespace RenderGraph::Engine::Tripwire
 				const std::uint64_t size = a_box ? std::uint64_t(a_box->right) - a_box->left : desc.ByteWidth;
 				const bool pooled = Buffers::WriteGeometry(buffer, from, a_data, size);
 				if (engines) {
-					if (!pooled && !twNative)
-						return core.Trip(twSite.slot, twSite.method, twCaller);
 					if (foreignVertexWrites.fetch_add(1, std::memory_order_relaxed) == 0)
 						logger::info("[Tripwire] another plugin writes engine vertex buffers (a GPU body morph); the writes are applied");
 					if (!pooled)
-						twNative->updateSubresource(a_resource, a_subresource, a_box, a_data, a_rowPitch, a_depthPitch);
+						Detail::Services().updateSubresource(a_resource, a_subresource, a_box, a_data, a_rowPitch, a_depthPitch);
 					return;
 				}
 				// A plugin's own mesh buffer has a copy in the geometry pool, which the graph draws.
@@ -209,9 +198,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_FOREIGN_ORDERED(a_resource, nullptr, Update(a_subresource, a_box, a_data, a_rowPitch, a_depthPitch));
 		if (DropsUnbacked("UpdateSubresource", false, { a_resource }))
 			return;
-		if (twNative)
-			return twNative->updateSubresource(a_resource, a_subresource, a_box, a_data, a_rowPitch, a_depthPitch);
-		core.Trip(twSite.slot, twSite.method, twCaller);
+		Detail::Services().updateSubresource(a_resource, a_subresource, a_box, a_data, a_rowPitch, a_depthPitch);
 	}
 
 	void STDMETHODCALLTYPE DeviceContextHandle::CopyResource(ID3D11Resource* a_destination, ID3D11Resource* a_source)
@@ -220,9 +207,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_FOREIGN_ORDERED(a_destination, a_source, context->CopyResource(a_destination, twWork.source));
 		if (DropsUnbacked("CopyResource", false, { a_destination, a_source }))
 			return;
-		if (twNative)
-			return twNative->copyResource(a_destination, a_source);
-		core.Trip(twSite.slot, twSite.method, twCaller);
+		Detail::Services().copyResource(a_destination, a_source);
 	}
 
 	void STDMETHODCALLTYPE DeviceContextHandle::CopySubresourceRegion(ID3D11Resource* a_destination, UINT a_destinationSubresource, UINT a_x, UINT a_y, UINT a_z,
@@ -267,9 +252,7 @@ namespace RenderGraph::Engine::Tripwire
 			return ForeignClear(twForeign, twSite, &ID3D11DeviceContext::ClearRenderTargetView, a_view, a_color);
 		if (DropsUnbacked("ClearRenderTargetView", true, { a_view }))
 			return;
-		if (twNative)
-			return twNative->clearRenderTargetView(a_view, a_color);
-		core.Trip(twSite.slot, twSite.method, twCaller);
+		Detail::Services().clearRenderTargetView(a_view, a_color);
 	}
 
 	// The engine clears no unordered access view.
@@ -301,9 +284,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 		if (DropsUnbacked("ClearDepthStencilView", true, { a_view }))
 			return;
-		if (twNative)
-			return twNative->clearDepthStencilView(a_view, a_flags, a_depth, a_stencil);
-		core.Trip(twSite.slot, twSite.method, twCaller);
+		Detail::Services().clearDepthStencilView(a_view, a_flags, a_depth, a_stencil);
 	}
 
 	void STDMETHODCALLTYPE DeviceContextHandle::Begin(ID3D11Asynchronous* a_query)
@@ -311,9 +292,6 @@ namespace RenderGraph::Engine::Tripwire
 		TW_SITE(Begin);
 		TW_FOREIGN_IMMEDIATE(return, Begin(a_query), a_query);
 		// Intervals are not measured.
-		if (twNative)
-			return;
-		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
 
 	void STDMETHODCALLTYPE DeviceContextHandle::End(ID3D11Asynchronous* a_query)
@@ -322,20 +300,14 @@ namespace RenderGraph::Engine::Tripwire
 		if (a_query && !IsHandle(a_query) && ForeignDraws::NativeImmediate(twCaller))
 			NoteMeasured(twCaller, a_query);
 		TW_FOREIGN_IMMEDIATE(return, End(a_query), a_query);
-		if (twNative)
-			return twNative->end(a_query);
-		core.Trip(twSite.slot, twSite.method, twCaller);
+		Detail::Services().end(a_query);
 	}
 
 	HRESULT STDMETHODCALLTYPE DeviceContextHandle::GetData(ID3D11Asynchronous* a_query, void* a_data, UINT a_size, UINT a_flags)
 	{
 		TW_SITE(GetData);
 		TW_FOREIGN_IMMEDIATE(Detail::ZeroBytes(a_data, a_size); return E_INVALIDARG, GetData(a_query, a_data, a_size, a_flags), a_query);
-		if (twNative)
-			return twNative->getData(a_query, a_data, a_size, a_flags);
-		core.Trip(twSite.slot, twSite.method, twCaller);
-		Detail::ZeroBytes(a_data, a_size);
-		return E_FAIL;
+		return Detail::Services().getData(a_query, a_data, a_size, a_flags);
 	}
 
 #define TW_STAGE_SLOTS(Stage, Name, Item)                                                                          \
@@ -537,9 +509,6 @@ namespace RenderGraph::Engine::Tripwire
 		if (ForeignDraws::NativeImmediate(twCaller))
 			ForeignDraws::EndWorkerList();
 		TW_FOREIGN_IMMEDIATE(return, Flush());
-		if (twNative)
-			return;
-		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
 
 	void STDMETHODCALLTYPE DeviceContextHandle::ExecuteCommandList(ID3D11CommandList* a_list, BOOL a_restore)

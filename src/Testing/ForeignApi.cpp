@@ -9,6 +9,7 @@
 #	include "RenderGraph/Backend.h"
 #	include "RenderGraph/Native/Native.h"
 #	include "Testing/ForeignCall.h"
+#	include "Testing/HandleChecks.h"
 
 #	include <d3d11_4.h>
 
@@ -952,6 +953,7 @@ float4 PSMain(float4 position : SV_Position) : SV_Target { return Source.Load(in
 		} else {
 			CheckEngineDevices();
 			CheckInterfaces();
+			HandleChecks::Run(&Expect);
 			PluginObjects objects;
 			const bool made = Make(objects);
 			CheckPluginDevices(objects);
