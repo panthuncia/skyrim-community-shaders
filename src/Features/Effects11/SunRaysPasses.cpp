@@ -146,10 +146,9 @@ namespace
 		RF::DeclaredTexture2D vlScattering, vlBlur, vlDepth, sunA, sunB;
 	};
 
-	/** @brief The areas are part of it, since a kept recording fixes its viewports. */
+	/** @brief What the client is made for. */
 	struct Shape
 	{
-		SunRaysPasses::Sizes sizes;
 		FrameAnchors::Texture main;
 		std::string depth, shadowHeights, cloudShadows;  // published textures' ids, empty for none
 		std::shared_ptr<const RaysPrograms> programs;
@@ -179,22 +178,11 @@ namespace
 		std::uint32_t index = 0;
 	};
 
-	/**
-	* @brief The area a pass draws on the target version it is prepared for. A resize can record a client once more for the new versions before the
-	* client made for them switches in, so one that draws whole textures takes the version's size, not its shape's.
-	*/
-	RasterProgram::Viewport AreaOn(const RaysState& a_state, const FrameAnchors::Texture& a_target, bool a_half, const org::PassPrepareContext& a_context)
+	/** @brief The whole target, in the version a pass is prepared for. */
+	RasterProgram::Viewport AreaOf(const FrameAnchors::Texture& a_target, const org::PassPrepareContext& a_context)
 	{
-		const auto& sizes = a_state.shape.sizes;
-		const auto target = a_target.PreparedSize(a_context);
-		RasterProgram::Viewport area{};
-		area.width = target.width;
-		area.height = target.height;
-		if (sizes.halfWidth != sizes.halfTexWidth || sizes.halfHeight != sizes.halfTexHeight) {
-			area.width = (std::min)(area.width, a_half ? sizes.halfWidth : sizes.width);
-			area.height = (std::min)(area.height, a_half ? sizes.halfHeight : sizes.height);
-		}
-		return area;
+		const auto size = a_target.PreparedSize(a_context);
+		return { .width = size.width, .height = size.height };
 	}
 
 	/** @brief Does no work on runs whose commit did not open the entry. */
@@ -236,7 +224,7 @@ namespace
 
 		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, state.get()); }
 
-		RaysFrame Prepare(const RaymarchBindings&, const org::PassPrepareContext& a_context) const { return { state, AreaOn(*state, Slot(state->fixed->vlScattering), true, a_context) }; }
+		RaysFrame Prepare(const RaymarchBindings&, const org::PassPrepareContext& a_context) const { return { state, AreaOf(Slot(state->fixed->vlScattering), a_context) }; }
 
 		static void Record(const RaymarchBindings& a_bindings, const RaysFrame& a_frame, org::PassRecordContext& a_recording)
 		{
@@ -288,7 +276,7 @@ namespace
 
 		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, state.get()); }
 
-		RaysFrame Prepare(const ApplyBindings&, const org::PassPrepareContext& a_context) const { return { state, AreaOn(*state, state->shape.main, false, a_context) }; }
+		RaysFrame Prepare(const ApplyBindings&, const org::PassPrepareContext& a_context) const { return { state, AreaOf(state->shape.main, a_context) }; }
 
 		static void Record(const ApplyBindings& a_bindings, const RaysFrame& a_frame, org::PassRecordContext& a_recording)
 		{
@@ -353,7 +341,7 @@ namespace
 		{
 			const bool composite = pass == SunRaysPasses::kSunRaysPasses - 1;
 			const auto target = composite ? state->shape.main : Slot(pass % 2 == 0 ? state->fixed->sunA : state->fixed->sunB);
-			return { state, AreaOn(*state, target, !composite, a_context), pass };
+			return { state, AreaOf(target, a_context), pass };
 		}
 
 		static void Record(const SunRaysBindings& a_bindings, const RaysFrame& a_frame, org::PassRecordContext& a_recording)
@@ -506,35 +494,6 @@ namespace
 		return programs;
 	}
 
-	/** @brief The half-size textures come from kMAIN, and the rays cover the render size, the part of kMAIN the world draws in every mode. */
-	SunRaysPasses::Sizes SizesFor(const RF::Inputs& a_in)
-	{
-		const auto display = RF::Vars::WorldSize(a_in);
-		const auto render = a_in.Get(RF::Vars::RenderSize());
-		SunRaysPasses::Sizes sizes;
-		sizes.halfTexWidth = (display.width + 1) / 2;
-		sizes.halfTexHeight = (display.height + 1) / 2;
-		sizes.width = render.width;
-		sizes.height = render.height;
-		sizes.halfWidth = (sizes.width + 1) / 2;
-		sizes.halfHeight = (sizes.height + 1) / 2;
-		return sizes;
-	}
-
-	D3D11_TEXTURE2D_DESC HalfDesc(const RF::Inputs& a_in, DXGI_FORMAT a_format, UINT a_bindFlags)
-	{
-		const auto display = RF::Vars::WorldSize(a_in);
-		return CD3D11_TEXTURE2D_DESC(a_format, (display.width + 1) / 2, (display.height + 1) / 2, 1, 1, a_bindFlags);
-	}
-
-	/** @brief One blur's thread groups over the drawn area. */
-	std::array<std::uint32_t, 3> BlurGroups(const SunRaysPasses::Sizes& a_sizes, bool a_horizontal)
-	{
-		if (a_horizontal)
-			return { Util::DivideRoundUp(a_sizes.halfWidth, kBlurGroupPixels), a_sizes.halfHeight, 1 };
-		return { a_sizes.halfWidth, Util::DivideRoundUp(a_sizes.halfHeight, kBlurGroupPixels), 1 };
-	}
-
 	/** @brief What the last frame that wanted rays found. Not frame variables: the client's key reads it from the revision. */
 	struct RaysSeen
 	{
@@ -569,7 +528,7 @@ struct SunRaysPasses::Impl
 	// Why a frame drew no rays.
 	Util::ReasonLog frameReasons{ "[ORG] Effects11 rays" };
 
-	/** @brief The run's values, at the areas of the registration the run holds. */
+	/** @brief The run's values. */
 	void Commit(const std::shared_ptr<const RaysState>& a_state)
 	{
 		const auto& shape = a_state->shape;
@@ -578,26 +537,22 @@ struct SunRaysPasses::Impl
 		pendingVolumetric = pendingSun = false;
 		if (!volumetric && !sun)
 			return;
-		const auto& sizes = shape.sizes;
+		const auto size = Util::RenderSize();
+		const std::uint32_t halfWidth = (static_cast<std::uint32_t>(size.x) + 1) / 2, halfHeight = (static_cast<std::uint32_t>(size.y) + 1) / 2;
 		LatchData data = pending;
-		const auto width = static_cast<std::int32_t>(sizes.halfWidth), height = static_cast<std::int32_t>(sizes.halfHeight);
+		const auto width = static_cast<std::int32_t>(halfWidth), height = static_cast<std::int32_t>(halfHeight);
 		data.vl = { width, height, width - 1, height - 1 };
-		// The passes draw these areas, which can be a revision behind the frame's.
 		for (auto& pass : data.sun) {
-			pass.uvScale = float2{ static_cast<float>(sizes.halfWidth) / static_cast<float>(sizes.halfTexWidth),
-				static_cast<float>(sizes.halfHeight) / static_cast<float>(sizes.halfTexHeight) };
-			pass.uvMax = float2{ (static_cast<float>(sizes.halfWidth) - 0.5f) / static_cast<float>(sizes.halfTexWidth),
-				(static_cast<float>(sizes.halfHeight) - 0.5f) / static_cast<float>(sizes.halfTexHeight) };
-			pass.invScreenWidth = 1.0f / (std::max)(static_cast<float>(sizes.width), 1.0f);
+			pass.uvScale = float2{ 1.0f, 1.0f };
+			pass.uvMax = float2{ 1.0f, 1.0f };
+			pass.invScreenWidth = 1.0f / size.x;
 		}
 		const auto& gate = *a_state->fixed->gate;
 		a_state->fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, data);
 		if (volumetric) {
-			const auto h = BlurGroups(sizes, true);
-			const auto v = BlurGroups(sizes, false);
 			gate.OpenDraw(kVolumetricDraws);
-			gate.OpenDispatch(kBlurH, h[0], h[1], h[2]);
-			gate.OpenDispatch(kBlurV, v[0], v[1], v[2]);
+			gate.OpenDispatch(kBlurH, Util::DivideRoundUp(halfWidth, kBlurGroupPixels), halfHeight);
+			gate.OpenDispatch(kBlurV, halfWidth, Util::DivideRoundUp(halfHeight, kBlurGroupPixels));
 		}
 		if (sun)
 			gate.OpenDraw(kSunDraws);
@@ -656,11 +611,8 @@ struct SunRaysPasses::Impl
 				Commit(frameState);
 		};
 		a_client.sharedConstants = true;
-		const auto& sizes = a_shape.sizes;
-		logger::info(
-			"[ORG] Effects11 rays: client for the next revision (volumetric {}, sun {}, half-res {}x{}, kMAIN format {}, terrain shadows {}, cloud "
-			"shadows {})",
-			a_shape.volumetric ? "on" : "off", a_shape.sun ? "on" : "off", sizes.halfTexWidth, sizes.halfTexHeight, static_cast<std::uint32_t>(shapePrograms.mainFormat),
+		logger::info("[ORG] Effects11 rays: client for the next revision (volumetric {}, sun {}, kMAIN format {}, terrain shadows {}, cloud shadows {})",
+			a_shape.volumetric ? "on" : "off", a_shape.sun ? "on" : "off", static_cast<std::uint32_t>(shapePrograms.mainFormat),
 			a_shape.shadowHeights.empty() ? "off" : "on", a_shape.cloudShadows.empty() ? "off" : "on");
 		return shared;
 	}
@@ -684,7 +636,6 @@ struct SunRaysPasses::Impl
 		shape.programs = programs.For(a_in);
 		if (!shape.programs)
 			return std::nullopt;
-		shape.sizes = SizesFor(a_in);
 		shape.depth = seen->depth;
 		shape.shadowHeights = seen->shadowHeights;
 		shape.cloudShadows = seen->cloudShadows;
@@ -727,7 +678,8 @@ void SunRaysPasses::Setup()
 	if (!fixed->linearSampler)
 		Fatal("the sampler could not be made");
 
-	// Declared textures keep their own memory, so Persistent. A new size, or an effect turned on or off, is a new version of the same slot.
+	// Declared textures keep their own memory, so Persistent. They are half the render size. A new size, or an effect turned on or off, is a
+	// new version of the same slot.
 	{
 		const GraphResources::Options own{ .lifetime = GraphResources::Lifetime::Persistent };
 		constexpr UINT kTarget = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
@@ -737,7 +689,7 @@ void SunRaysPasses::Setup()
 		// Each is one texel while its effect is off (the existence rule).
 		const auto declare = [&](const char* a_name, std::uint32_t a_bits, DXGI_FORMAT a_format, UINT a_bind) {
 			return RF::DeclareTexture2D(
-				a_name, RF::DependsOn(RF::Vars::DisplaySize(), RF::Vars::RenderSize()), [a_format, a_bind](const RF::Inputs& a_in) { return HalfDesc(a_in, a_format, a_bind); }, own,
+				a_name, RF::RenderSized(CD3D11_TEXTURE2D_DESC(a_format, 1, 1, 1, 1, a_bind), 2), own,
 				RF::ExistsWhen(RF::DependsOn(effects11.raysToggles),
 					[a_bits](const RF::Inputs& a_in) { return (a_in.Get(globals::features::effects11.raysToggles) & a_bits) != 0; }));
 		};
@@ -761,7 +713,7 @@ void SunRaysPasses::Setup()
 	state->fixed = fixed;
 
 	auto* self = state.get();
-	state->client = RF::DeclareClient<Shape, const RaysState>(kClientId, RF::DependsOn(RF::Vars::DisplaySize(), RF::Vars::RenderSize(), effects11.raysToggles, effects11.shaderCacheClears, state->observed.Var()), [self](const RF::Inputs& a_in) { return self->KeyFor(a_in); }, [self](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const RaysState> { return self->MakeClient(a_shape, a_client); });
+	state->client = RF::DeclareClient<Shape, const RaysState>(kClientId, RF::DependsOn(effects11.raysToggles, effects11.shaderCacheClears, state->observed.Var()), [self](const RF::Inputs& a_in) { return self->KeyFor(a_in); }, [self](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const RaysState> { return self->MakeClient(a_shape, a_client); });
 	impl = std::move(state);
 	logger::info("[ORG] Effects11 rays run on the render graph; their textures, programs and client follow the frame revisions");
 }

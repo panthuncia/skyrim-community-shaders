@@ -27,21 +27,11 @@ public:
 	/** @brief At Effects11's ClearShaderCache, before it counts the clear: the build that starts takes CS's common defines as they are now. */
 	void ResolveDefines();
 
-	/** @brief kMAIN's half-res texture size, and the half-res and full dynamic resolution areas. */
-	struct Sizes
-	{
-		std::uint32_t halfTexWidth = 0, halfTexHeight = 0;
-		std::uint32_t halfWidth = 0, halfHeight = 0;
-		std::uint32_t width = 0, height = 0;
-
-		bool operator==(const Sizes&) const = default;
-	};
-
 	static constexpr std::uint32_t kSunRaysPasses = 5;
 
 	void VolumetricRays();
 
-	/** @brief a_passes' areas are filled in with the adopted revision's. */
+	/** @brief The sizes in a_passes are filled in. */
 	void SunRays(const std::array<Effects11::SunRaysData, kSunRaysPasses>& a_passes);
 	~SunRaysPasses();
 
