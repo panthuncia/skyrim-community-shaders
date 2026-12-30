@@ -274,7 +274,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 				a_state.adapted = true;
 				// The bloom (ImageSpaceEffectBlur::UpdateParams). Post Processing's own replaces it.
-				if (!(globals::features::postProcessing.loaded && PostProcessing::SkipsVanillaBloom())) {
+				if (!globals::features::postProcessing.SkipsVanillaBloom()) {
 					const auto r = static_cast<std::uint32_t>(std::clamp(static_cast<std::int32_t>(a_f.base.hdr.bloomBlurRadius) - 1, 0, 6));
 					const float threshold = a_f.bloomBoost + a_f.base.hdr.bloomThreshold;
 					// The HDR effect clears the blur effect's dynamic-viewport flag (+0x88) for its draw, so the row's flag is 1.

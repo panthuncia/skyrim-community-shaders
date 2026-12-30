@@ -45,14 +45,6 @@ namespace RenderGraph::AnchorPasses
 			std::span<const std::uint32_t> Span() const { return { data.data(), count }; }
 		};
 
-		std::uint32_t WordCount(const std::vector<Bind>& a_bindings)
-		{
-			std::uint32_t words = 0;
-			for (const auto& bind : a_bindings)
-				words += bind.kind == Bind::Kind::Latch || bind.kind == Bind::Kind::Table ? 2u : (bind.kind == Bind::Kind::Shared ? SharedConstants::kWords : 1u);
-			return words;
-		}
-
 		bool ReadsShared(const std::vector<Bind>& a_bindings)
 		{
 			return std::ranges::any_of(a_bindings, [](const Bind& a_bind) { return a_bind.kind == Bind::Kind::Shared; });
@@ -781,6 +773,14 @@ namespace RenderGraph::AnchorPasses
 		std::shared_ptr<const RunGate> a_gate) :
 		anchor(a_anchor), prefix(std::move(a_prefix)), orderBase(a_orderBase), latch(std::move(a_latch)), gate(std::move(a_gate))
 	{}
+
+	std::uint32_t WordCount(const std::vector<Bind>& a_bindings)
+	{
+		std::uint32_t words = 0;
+		for (const auto& bind : a_bindings)
+			words += bind.kind == Bind::Kind::Latch || bind.kind == Bind::Kind::Table ? 2u : (bind.kind == Bind::Kind::Shared ? SharedConstants::kWords : 1u);
+		return words;
+	}
 
 	bool Builder::Check(std::string_view a_name, const std::vector<Bind>& a_bindings, std::uint32_t a_programWords, std::optional<std::uint32_t> a_gate,
 		const std::vector<Bind>& a_table, std::uint32_t a_steps)

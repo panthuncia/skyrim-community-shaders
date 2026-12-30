@@ -8,6 +8,7 @@
 	X(LATCH, GlareConstants, Glare, 1)
 ORG_PUSH_BLOCK(TEAR_FILM_RESOURCES(ORG_HANDLE))
 TEAR_FILM_RESOURCES(ORG_RESOURCE)
+GLARE_CB_FIELDS(ORG_GLOBAL_STATIC)
 
 static const float PI = 3.14159265358979323846;
 
@@ -22,12 +23,12 @@ float HashToFloat(uint seed)
 }
 
 [numthreads(8, 8, 1)] void CS_TearFilm(uint2 tid : SV_DispatchThreadID) {
-	if (tid.x >= Glare.FFTResolution || tid.y >= Glare.FFTResolution)
+	if (tid.x >= FFTResolution || tid.y >= FFTResolution)
 		return;
 
-	float2 center = float2(Glare.FFTResolution, Glare.FFTResolution) * 0.5;
-	float aspect = Glare.ScreenWidth / max(Glare.ScreenHeight, 1.0);
-	float radius = float(Glare.FFTResolution) * Glare.ApertureSize;
+	float2 center = float2(FFTResolution, FFTResolution) * 0.5;
+	float aspect = ScreenWidth / max(ScreenHeight, 1.0);
+	float radius = float(FFTResolution) * ApertureSize;
 	float2 pos = float2(tid) + 0.5 - center;
 	pos.y *= aspect;
 
@@ -35,15 +36,15 @@ float HashToFloat(uint seed)
 	float theta = atan2(pos.y, pos.x);
 	float edgeFactor = smoothstep(radius * 0.55, radius * 0.95, r);
 	float phaseOffset = 0.0;
-	uint complexity = min(Glare.TearFilmComplexity, 16u);
+	uint complexity = min(TearFilmComplexity, 16u);
 	for (uint h = 0; h < complexity; h++) {
 		float amp = HashToFloat(h * 3u + 7000u) * 0.6 + 0.4;
 		float angularFreq = float(h + 2);
-		float timeSpeed = (HashToFloat(h * 3u + 7001u) * 1.6 + 0.2) * Glare.TearFilmSpeed;
+		float timeSpeed = (HashToFloat(h * 3u + 7001u) * 1.6 + 0.2) * TearFilmSpeed;
 		float timePhase = HashToFloat(h * 3u + 7002u) * 2.0 * PI;
-		phaseOffset += amp * sin(angularFreq * theta + timeSpeed * Glare.TearFilmTime + timePhase);
+		phaseOffset += amp * sin(angularFreq * theta + timeSpeed * TearFilmTime + timePhase);
 	}
-	phaseOffset *= Glare.TearFilmStrength * edgeFactor * 2.5;
+	phaseOffset *= TearFilmStrength * edgeFactor * 2.5;
 
 	float s, c;
 	sincos(phaseOffset, s, c);

@@ -4,7 +4,6 @@
 #include "Features/LinearLighting.h"
 #include "Features/PostProcessing.h"
 #include "I18n/I18n.h"
-#include "Menu/MenuIcons.h"
 #include "State.h"
 #include "Util.h"
 
@@ -29,7 +28,7 @@ float HistogramAutoExposure::GetPreExposure() const
 		return 1.0f;
 	const auto parameters = GetExposureParameters();
 	return parameters.ExposureTarget * exp2(parameters.CompensationEV) /
-	       std::clamp(preExposureLuminance, parameters.LuminanceRange.x, parameters.LuminanceRange.y);
+	       std::clamp(meteredLuminance, parameters.LuminanceRange.x, parameters.LuminanceRange.y);
 }
 
 HistogramAutoExposure::ExposureParameters HistogramAutoExposure::GetExposureParameters() const
@@ -51,8 +50,8 @@ HistogramAutoExposure::ExposureParameters HistogramAutoExposure::GetExposurePara
 			parameters.LuminanceRange = float2{ targetLuminance / maxExposure, targetLuminance / minExposure };
 		} else {
 			parameters.CompensationEV = 0.0f;
-			const float meteredLuminance = exp2(cam->EV100 - 3.0f);
-			parameters.LuminanceRange = float2{ meteredLuminance, meteredLuminance };
+			const float exposedLuminance = exp2(cam->EV100 - 3.0f);
+			parameters.LuminanceRange = float2{ exposedLuminance, exposedLuminance };
 		}
 	}
 	return parameters;
@@ -82,17 +81,6 @@ std::array<uint32_t, 2> HistogramAutoExposure::HistogramGroups(uint a_width, uin
 	return { (dispatchX + 7) / 8, (dispatchY + 7) / 8 };
 }
 
-HistogramAutoExposure::Readbacks HistogramAutoExposure::WantedReadbacks() const
-{
-	const auto frame = static_cast<int64_t>(globals::state->frameCount);
-	const bool ui = ImGui::GetCurrentContext() != nullptr;
-	Readbacks wanted;
-	wanted.histogram = histogramReadbackRequested && ui && histogramReadbackRequestFrame >= frame - 1;
-	const bool exposure = ui && exposureReadbackRequestFrame >= 0 && exposureReadbackRequestFrame >= frame - 1;
-	wanted.adaptation = wanted.histogram || exposure;
-	return wanted;
-}
-
 void HistogramAutoExposure::DrawCameraExposureReadout()
 {
 	const auto* cam = owner ? owner->GetActivePhysicalCameraState() : nullptr;
@@ -102,13 +90,12 @@ void HistogramAutoExposure::DrawCameraExposureReadout()
 	const auto parameters = GetExposureParameters();
 	float iso = cam->ISO;
 	if (cam->Exposure == CinematicCamera::ExposureMode::AutoISO) {
-		exposureReadbackRequestFrame = static_cast<int64_t>(globals::state->frameCount);
 		if (adaptationReadbackFrame < 0 || adaptationReadbackFrame < static_cast<int64_t>(globals::state->frameCount) - 1) {
 			ImGui::TextDisabled("%s", T("feature.post_processing.cinematic_camera.metering", "Metering..."));
 			return;
 		}
 		const float requestedISO = 100.0f * parameters.ExposureTarget * exp2(parameters.CompensationEV) /
-		                           (std::max(adaptationValue, 1e-5f) * parameters.ExposureAtISO100);
+		                           (std::max(meteredLuminance, 1e-5f) * parameters.ExposureAtISO100);
 		iso = std::clamp(requestedISO, cam->MinISO, cam->MaxISO);
 		ImGui::Text(T("feature.post_processing.cinematic_camera.auto_iso_readout", "Metered ISO: %.0f (range %.0f - %.0f)"), iso, cam->MinISO, cam->MaxISO);
 		if (requestedISO < cam->MinISO || requestedISO > cam->MaxISO) {
@@ -172,99 +159,94 @@ void HistogramAutoExposure::DrawSettings()
 	ImGui::SliderFloat(T("feature.post_processing.histogram_auto_exposure.max_effect_ev", "Max Effect EV100"), &settings.PurkinjeMaxEV, -7.f, 3.f, "%.2f EV100");
 	if (auto _tt = Util::HoverTooltipWrapper())
 		ImGui::TextUnformatted(T("feature.post_processing.histogram_auto_exposure.from_this_point_onward_the_purkinje_effect_remains", "From this point onward, the Purkinje effect remains the greatest."));
-}
 
-void HistogramAutoExposure::DrawDebugSection()
-{
-	Util::SectionCard card("##AutoExposureHistogram", ICON_TI_CHART_BAR, T("feature.post_processing.histogram_auto_exposure.histogram", "Histogram"));
-	histogramReadbackRequested = true;
-	histogramReadbackRequestFrame = static_cast<int64_t>(globals::state->frameCount);
+	if (ImGui::CollapsingHeader(T("feature.post_processing.histogram_auto_exposure.histogram", "Histogram"))) {
+		constexpr float kMinEV100 = -10.f;
+		constexpr float kMaxEV100 = 21.f;
+		constexpr int kHistogramBins = 256;
+		constexpr int kFirstLuminanceBin = 1;
+		constexpr int kLastLuminanceBin = kHistogramBins - 1;
 
-	constexpr float kMinEV100 = -10.f;
-	constexpr float kMaxEV100 = 21.f;
-	constexpr int kHistogramBins = 256;
-	constexpr int kFirstLuminanceBin = 1;
-	constexpr int kLastLuminanceBin = kHistogramBins - 1;
+		const float adaptedLum = std::max(meteredLuminance, 1e-5f);
+		const float adaptedEV100 = log2(adaptedLum) + 3.0f;
+		const auto parameters = GetExposureParameters();
+		const float compensationScale = exp2(parameters.CompensationEV);
+		const float clampedAdaptedLum = std::clamp(adaptedLum, parameters.LuminanceRange.x, parameters.LuminanceRange.y);
+		const float compensatedTargetLum = clampedAdaptedLum / compensationScale;
+		const float compensatedTargetEV100 = log2(compensatedTargetLum) + 3.0f;
+		const float finalExposure = parameters.ExposureTarget * compensationScale / clampedAdaptedLum;
+		const float finalExposureEV = log2(finalExposure);
 
-	const float adaptedLum = std::max(adaptationValue, 1e-5f);
-	const float adaptedEV100 = log2(adaptedLum) + 3.0f;
-	const auto parameters = GetExposureParameters();
-	const float compensationScale = exp2(parameters.CompensationEV);
-	const float clampedAdaptedLum = std::clamp(adaptedLum, parameters.LuminanceRange.x, parameters.LuminanceRange.y);
-	const float compensatedTargetLum = clampedAdaptedLum / compensationScale;
-	const float compensatedTargetEV100 = log2(compensatedTargetLum) + 3.0f;
-	const float finalExposure = parameters.ExposureTarget * compensationScale / clampedAdaptedLum;
-	const float finalExposureEV = log2(finalExposure);
+		ImGui::Text(T("feature.post_processing.histogram_auto_exposure.adapted_luminance_ev", "Adapted Luminance: %.6g cd/m2 (%.2f EV100)"), adaptedLum, adaptedEV100);
+		ImGui::Text(T("feature.post_processing.histogram_auto_exposure.compensated_target_ev", "Exposure Target: %.6g cd/m2 (%.2f EV100)"), compensatedTargetLum, compensatedTargetEV100);
+		if (auto _tt = Util::HoverTooltipWrapper())
+			ImGui::TextUnformatted(T("feature.post_processing.histogram_auto_exposure.target_hint", "Scene luminance after adaptation limits and exposure compensation. It maps to 0.18 in standalone auto exposure, or 0.104167 with Cinematic Camera (K = 12.5, q = 0.65), before tone mapping. The exposure gain readout is log2(gain) in stops, not EV100."));
+		ImGui::Text(T("feature.post_processing.histogram_auto_exposure.final_global_exposure_ev", "Global Exposure Gain: %.6g (%+.2f stops)"), finalExposure, finalExposureEV);
 
-	ImGui::Text(T("feature.post_processing.histogram_auto_exposure.adapted_luminance_ev", "Adapted Luminance: %.6g cd/m2 (%.2f EV100)"), adaptedLum, adaptedEV100);
-	ImGui::Text(T("feature.post_processing.histogram_auto_exposure.compensated_target_ev", "Exposure Target: %.6g cd/m2 (%.2f EV100)"), compensatedTargetLum, compensatedTargetEV100);
-	if (auto _tt = Util::HoverTooltipWrapper())
-		ImGui::TextUnformatted(T("feature.post_processing.histogram_auto_exposure.target_hint", "Scene luminance after adaptation limits and exposure compensation. It maps to 0.18 in standalone auto exposure, or 0.104167 with Cinematic Camera (K = 12.5, q = 0.65), before tone mapping. The exposure gain readout is log2(gain) in stops, not EV100."));
-	ImGui::Text(T("feature.post_processing.histogram_auto_exposure.final_global_exposure_ev", "Global Exposure Gain: %.6g (%+.2f stops)"), finalExposure, finalExposureEV);
-
-	float maxBin = 1.f;
-	for (int i = 0; i < kHistogramBins; i++) {
-		maxBin = std::max(maxBin, static_cast<float>(histogramData[i]));
-	}
-
-	ImGui::Text(T("feature.post_processing.histogram_auto_exposure.luminance_histogram_ev", "Luminance Histogram (%.0f - %.0f EV100)"), kMinEV100, kMaxEV100);
-	const ImVec2 canvasPos = ImGui::GetCursorScreenPos();
-	const ImVec2 canvasSize = ImVec2(ImGui::GetContentRegionAvail().x, 120.f);
-	ImGui::InvisibleButton("##histogram_canvas", canvasSize);
-
-	auto* drawList = ImGui::GetWindowDrawList();
-	drawList->AddRectFilled(canvasPos, ImVec2(canvasPos.x + canvasSize.x, canvasPos.y + canvasSize.y), ImGui::GetColorU32(IM_COL32(18, 18, 18, 255)));
-	drawList->AddRect(canvasPos, ImVec2(canvasPos.x + canvasSize.x, canvasPos.y + canvasSize.y), ImGui::GetColorU32(IM_COL32(80, 80, 80, 255)));
-
-	const float binWidth = canvasSize.x / static_cast<float>(kHistogramBins);
-	for (int i = 0; i < kHistogramBins; i++) {
-		const float binValue = static_cast<float>(histogramData[i]);
-		const float barHeight = canvasSize.y * std::clamp(binValue / maxBin, 0.f, 1.f);
-		const float x0 = canvasPos.x + static_cast<float>(i) * binWidth;
-		const float x1 = canvasPos.x + static_cast<float>(i + 1) * binWidth;
-		const float y0 = canvasPos.y + canvasSize.y - barHeight;
-		const ImU32 color = i == 0 ? IM_COL32(90, 90, 90, 180) : IM_COL32(90, 150, 220, 220);
-		drawList->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, canvasPos.y + canvasSize.y), ImGui::GetColorU32(color));
-	}
-
-	auto evToX = [&](float ev) {
-		const float norm = std::clamp((ev - kMinEV100) / (kMaxEV100 - kMinEV100), 0.f, 1.f);
-		const float bin = static_cast<float>(kFirstLuminanceBin) + norm * static_cast<float>(kLastLuminanceBin - kFirstLuminanceBin);
-		return canvasPos.x + (bin + 0.5f) * binWidth;
-	};
-
-	auto drawMarker = [&](float ev, ImU32 color) {
-		const float x = evToX(ev);
-		drawList->AddLine(ImVec2(x, canvasPos.y), ImVec2(x, canvasPos.y + canvasSize.y), ImGui::GetColorU32(color), 2.f);
-	};
-
-	drawMarker(log2(parameters.LuminanceRange.x) + 3.0f, IM_COL32(255, 200, 0, 255));
-	drawMarker(log2(parameters.LuminanceRange.y) + 3.0f, IM_COL32(255, 200, 0, 255));
-	drawMarker(adaptedEV100, IM_COL32(0, 255, 0, 255));
-	drawMarker(compensatedTargetEV100, IM_COL32(0, 220, 255, 255));
-
-	if (ImGui::IsItemHovered()) {
-		const float mouseX = ImGui::GetIO().MousePos.x;
-		const int bin = std::clamp(static_cast<int>((mouseX - canvasPos.x) / binWidth), 0, kHistogramBins - 1);
-		ImGui::BeginTooltip();
-		if (bin == 0) {
-			ImGui::TextUnformatted(T("feature.post_processing.histogram_auto_exposure.bin_0_below_luminance_threshold", "Bin 0: below luminance threshold"));
-		} else {
-			const float histogramPos = static_cast<float>(bin - kFirstLuminanceBin) / static_cast<float>(kLastLuminanceBin - kFirstLuminanceBin);
-			const float ev = histogramPos * (kMaxEV100 - kMinEV100) + kMinEV100;
-			ImGui::Text(T("feature.post_processing.histogram_auto_exposure.bin", "Bin: %d"), bin);
-			ImGui::Text(T("feature.post_processing.histogram_auto_exposure.luminance", "Luminance: %.6g cd/m2"), exp2(ev - 3.0f));
-			ImGui::Text(T("feature.post_processing.histogram_auto_exposure.ev", "EV100: %.2f"), ev);
+		float maxBin = 1.f;
+		for (int i = 0; i < kHistogramBins; i++) {
+			maxBin = std::max(maxBin, static_cast<float>(histogramData[i]));
 		}
-		ImGui::Text(T("feature.post_processing.histogram_auto_exposure.samples", "Samples: %u"), histogramData[bin]);
-		ImGui::EndTooltip();
-	}
 
-	ImGui::TextColored(ImVec4(0, 1, 0, 1), T("feature.post_processing.histogram_auto_exposure.green_adapted_ev", "Green: Adapted EV100"));
-	ImGui::SameLine();
-	ImGui::TextColored(ImVec4(0, 0.86f, 1, 1), T("feature.post_processing.histogram_auto_exposure.cyan_compensation_target", "Cyan: Compensation Target"));
-	ImGui::SameLine();
-	ImGui::TextColored(ImVec4(1, 0.8f, 0, 1), T("feature.post_processing.histogram_auto_exposure.yellow_adaptation_range", "Yellow: Adaptation Range"));
+		ImGui::Text(T("feature.post_processing.histogram_auto_exposure.luminance_histogram_ev", "Luminance Histogram (%.0f - %.0f EV100)"), kMinEV100, kMaxEV100);
+		const ImVec2 canvasPos = ImGui::GetCursorScreenPos();
+		const ImVec2 canvasSize = ImVec2(ImGui::GetContentRegionAvail().x, 120.f);
+		ImGui::InvisibleButton("##histogram_canvas", canvasSize);
+
+		auto* drawList = ImGui::GetWindowDrawList();
+		drawList->AddRectFilled(canvasPos, ImVec2(canvasPos.x + canvasSize.x, canvasPos.y + canvasSize.y), ImGui::GetColorU32(IM_COL32(18, 18, 18, 255)));
+		drawList->AddRect(canvasPos, ImVec2(canvasPos.x + canvasSize.x, canvasPos.y + canvasSize.y), ImGui::GetColorU32(IM_COL32(80, 80, 80, 255)));
+
+		const float binWidth = canvasSize.x / static_cast<float>(kHistogramBins);
+		for (int i = 0; i < kHistogramBins; i++) {
+			const float binValue = static_cast<float>(histogramData[i]);
+			const float barHeight = canvasSize.y * std::clamp(binValue / maxBin, 0.f, 1.f);
+			const float x0 = canvasPos.x + static_cast<float>(i) * binWidth;
+			const float x1 = canvasPos.x + static_cast<float>(i + 1) * binWidth;
+			const float y0 = canvasPos.y + canvasSize.y - barHeight;
+			const ImU32 color = i == 0 ? IM_COL32(90, 90, 90, 180) : IM_COL32(90, 150, 220, 220);
+			drawList->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, canvasPos.y + canvasSize.y), ImGui::GetColorU32(color));
+		}
+
+		auto evToX = [&](float ev) {
+			const float norm = std::clamp((ev - kMinEV100) / (kMaxEV100 - kMinEV100), 0.f, 1.f);
+			const float bin = static_cast<float>(kFirstLuminanceBin) + norm * static_cast<float>(kLastLuminanceBin - kFirstLuminanceBin);
+			return canvasPos.x + (bin + 0.5f) * binWidth;
+		};
+
+		auto drawMarker = [&](float ev, ImU32 color) {
+			const float x = evToX(ev);
+			drawList->AddLine(ImVec2(x, canvasPos.y), ImVec2(x, canvasPos.y + canvasSize.y), ImGui::GetColorU32(color), 2.f);
+		};
+
+		drawMarker(log2(parameters.LuminanceRange.x) + 3.0f, IM_COL32(255, 200, 0, 255));
+		drawMarker(log2(parameters.LuminanceRange.y) + 3.0f, IM_COL32(255, 200, 0, 255));
+		drawMarker(adaptedEV100, IM_COL32(0, 255, 0, 255));
+		drawMarker(compensatedTargetEV100, IM_COL32(0, 220, 255, 255));
+
+		if (ImGui::IsItemHovered()) {
+			const float mouseX = ImGui::GetIO().MousePos.x;
+			const int bin = std::clamp(static_cast<int>((mouseX - canvasPos.x) / binWidth), 0, kHistogramBins - 1);
+			ImGui::BeginTooltip();
+			if (bin == 0) {
+				ImGui::TextUnformatted(T("feature.post_processing.histogram_auto_exposure.bin_0_below_luminance_threshold", "Bin 0: below luminance threshold"));
+			} else {
+				const float histogramPos = static_cast<float>(bin - kFirstLuminanceBin) / static_cast<float>(kLastLuminanceBin - kFirstLuminanceBin);
+				const float ev = histogramPos * (kMaxEV100 - kMinEV100) + kMinEV100;
+				ImGui::Text(T("feature.post_processing.histogram_auto_exposure.bin", "Bin: %d"), bin);
+				ImGui::Text(T("feature.post_processing.histogram_auto_exposure.luminance", "Luminance: %.6g cd/m2"), exp2(ev - 3.0f));
+				ImGui::Text(T("feature.post_processing.histogram_auto_exposure.ev", "EV100: %.2f"), ev);
+			}
+			ImGui::Text(T("feature.post_processing.histogram_auto_exposure.samples", "Samples: %u"), histogramData[bin]);
+			ImGui::EndTooltip();
+		}
+
+		ImGui::TextColored(ImVec4(0, 1, 0, 1), T("feature.post_processing.histogram_auto_exposure.green_adapted_ev", "Green: Adapted EV100"));
+		ImGui::SameLine();
+		ImGui::TextColored(ImVec4(0, 0.86f, 1, 1), T("feature.post_processing.histogram_auto_exposure.cyan_compensation_target", "Cyan: Compensation Target"));
+		ImGui::SameLine();
+		ImGui::TextColored(ImVec4(1, 0.8f, 0, 1), T("feature.post_processing.histogram_auto_exposure.yellow_adaptation_range", "Yellow: Adaptation Range"));
+	}
 }
 
 void HistogramAutoExposure::OnShadersRecompiled()

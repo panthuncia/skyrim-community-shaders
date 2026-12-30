@@ -1,18 +1,16 @@
 
 #include "Features/PostProcessing/PostEffect.h"
 
-#include "Features/LinearLighting.h"
 #include "Features/PostProcessing/PhysicalGlare.h"
 #include "Globals.h"
+#include "RenderGraph/Frame/KeyedBake.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "RenderGraph/SharedConstants.h"
 #include "Snapshot/Publication.h"
 
 #include <algorithm>
 #include <array>
 #include <format>
-#include <optional>
 
 namespace PostChain
 {
@@ -21,48 +19,6 @@ namespace PostChain
 		constexpr DXGI_FORMAT kComplexFormat = DXGI_FORMAT_R32G32_FLOAT;
 		constexpr DXGI_FORMAT kPackedFormat = DXGI_FORMAT_R32G32B32A32_FLOAT;
 		constexpr const char* kChannels[3] = { "R", "G", "B" };
-
-		// Each shader's resource list in order.
-		struct ThresholdBlock
-		{
-			SharedConstants::Handles shared;
-			ShaderBindings::Handle texColor, fftR, fftG, fftB;
-			ShaderBindings::Latch glare;
-		};
-		struct ApertureBlock
-		{
-			ShaderBindings::Handle aperture;
-			ShaderBindings::Latch glare;
-		};
-		struct TearFilmBlock
-		{
-			ShaderBindings::Handle apertureBase, aperture;
-			ShaderBindings::Latch glare;
-		};
-		struct PsfBlock
-		{
-			ShaderBindings::Handle diffraction, psfR, psfG, psfB, wrapSampler;
-			ShaderBindings::Latch glare;
-		};
-		struct FftBlock
-		{
-			ShaderBindings::Handle input, output;
-		};
-		struct MultiplyBlock
-		{
-			ShaderBindings::Handle sceneR, psfR, sceneG, psfG, sceneB, psfB, resultR, resultG, resultB;
-			ShaderBindings::Latch glare;
-		};
-		struct PackBlock
-		{
-			ShaderBindings::Handle ifftR, ifftG, ifftB, packed;
-		};
-		struct CompositeBlock
-		{
-			SharedConstants::Handles shared;
-			ShaderBindings::Handle scene, ifft, output;
-			ShaderBindings::Latch glare;
-		};
 
 		/** @brief The PSF then starts from the tear-film pass and is made every frame. */
 		bool TearFilmAnimated(const PhysicalGlare::Settings& a_effective) { return a_effective.ApertureMode == 1 && a_effective.TearFilmStrength > 0.f; }
@@ -73,30 +29,28 @@ namespace PostChain
 			return *globals::features::postProcessing.GetPipelineFeature<PhysicalGlare>(PostProcessing::FeaturePipelineIndex::PhysicalGlare);
 		}
 
-		/** @brief What every build shares: the declared aperture and PSF spectrum, and what the PSF in them was made from. */
-		struct Persistent
-		{
-			RenderGraph::Frame::DeclaredTexture2D apertureBase;
-			std::array<RenderGraph::Frame::DeclaredTexture2D, 3> psfSpectrum;
-			PhysicalGlare::PSFParams made{};
-			bool madeValid = false;
-		};
+		using GlareBake = RenderGraph::Frame::KeyedBake<std::array<std::byte, sizeof(PhysicalGlare::GlareCB)>>;
 
-		/** @brief One build's latch regions, gate entries and sizes, and what its frames asked for until Executed. */
+		/** @brief One build's latch regions, sizes and bakes. */
 		class PhysicalGlareRun final : public Run
 		{
 		public:
 			struct Regions
 			{
 				LatchRegion<PhysicalGlare::GlareCB> constants, apertureConstants;
-				GateEntry apertureGate, psfGate, psfFftGate;
+				Condition aperture, psf;
 				uint fftSize = PhysicalGlare::FFT_MIN;
-				uint groups = 0;
 				float width = 0.f, height = 0.f;
 			};
 
-			PhysicalGlareRun(Persistent& a_persistent, const Regions& a_regions) :
-				persistent(a_persistent), regions(a_regions) {}
+			PhysicalGlareRun(const Regions& a_regions, const RenderGraph::Frame::DeclaredTexture2D& a_aperture,
+				std::span<const RenderGraph::Frame::DeclaredTexture2D> a_psf) :
+				regions(a_regions)
+			{
+				apertureBake.Output(a_aperture);
+				for (const auto& texture : a_psf)
+					psfBake.Output(texture);
+			}
 
 			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
 			{
@@ -106,65 +60,37 @@ namespace PostChain
 				// The tear film's clock runs while it animates.
 				if (TearFilmAnimated(effective))
 					glare.tearFilmTimeAccum += deltaTime;
-				const bool useAP1 = globals::features::linearLighting.IsACEScgActive();
-
-				pending.reset();
-
-				// A version no bake wrote holds only its birth, so make the PSF again. A new build may have new programs, so its
-				// first bake is an explicit per-build remake (bakedThisBuild).
-				const auto& adopted = RenderGraph::Frame::Revision::Adopted();
-				if (!bakedThisBuild || !adopted.Written(persistent.apertureBase) || !adopted.Written(persistent.psfSpectrum[0]))
-					persistent.madeValid = false;
-				apertureVersion = adopted.Version(persistent.apertureBase);
-				for (std::size_t i = 0; i < psfVersions.size(); ++i)
-					psfVersions[i] = adopted.Version(persistent.psfSpectrum[i]);
-
-				const uint fftSize = regions.fftSize;
-				const bool remakeAperture = !persistent.madeValid || PhysicalGlare::NeedsApertureRegeneration(persistent.made, effective, fftSize);
-				const bool remakePsf = remakeAperture || PhysicalGlare::NeedsPSFRegeneration(persistent.made, effective, fftSize, useAP1);
-				if (remakePsf)
-					pending = PhysicalGlare::CapturePSFParams(effective, fftSize, useAP1);
-
-				const auto data = glare.BuildConstants(effective, deltaTime, fftSize, regions.width, regions.height);
+				const auto data = glare.BuildConstants(effective, deltaTime, regions.fftSize, regions.width, regions.height);
 				a_commit.Write(regions.constants, data);
 				// The static aperture leaves out the tear film, which has its own pass.
 				auto apertureData = data;
 				apertureData.TearFilmStrength = 0.f;
 				a_commit.Write(regions.apertureConstants, apertureData);
-				if (remakeAperture)
-					a_commit.Open(regions.apertureGate, regions.groups, regions.groups);
-				if (remakePsf) {
-					a_commit.Open(regions.psfGate, regions.groups, regions.groups);
-					a_commit.Open(regions.psfFftGate, fftSize);
+
+				// The bakes read all but the scene passes' own constants. While the tear film animates, its time makes the PSF again every frame.
+				auto psfKey = data;
+				psfKey.Threshold = psfKey.Intensity = psfKey.AdaptSpeed = psfKey.DeltaTime = psfKey.PaddingRatio = 0.f;
+				auto apertureKey = psfKey;
+				apertureKey.TearFilmStrength = apertureKey.TearFilmTime = 0.f;
+				const bool aperture = apertureBake.Due(BytesOf(apertureKey));
+				if (aperture) {
+					a_commit.Open(regions.aperture);
+					apertureBake.Take();
+				}
+				if (psfBake.Due(BytesOf(psfKey)) || aperture) {
+					a_commit.Open(regions.psf);
+					psfBake.Take();
 				}
 			}
 
-			void Executed() override
-			{
-				if (!pending)
-					return;
-				persistent.made = *pending;
-				persistent.madeValid = true;
-				pending.reset();
-				bakedThisBuild = true;
-				// A PSF bake writes the aperture and every spectrum texture.
-				RenderGraph::Frame::NoteWritten(persistent.apertureBase, apertureVersion);
-				for (std::size_t i = 0; i < psfVersions.size(); ++i)
-					RenderGraph::Frame::NoteWritten(persistent.psfSpectrum[i], psfVersions[i]);
-			}
-
 		private:
-			Persistent& persistent;
 			Regions regions;
-			std::optional<PhysicalGlare::PSFParams> pending;
-			bool bakedThisBuild = false;            // a bake of this build was submitted
-			const void* apertureVersion = nullptr;  // the versions the last commit's bake writes
-			std::array<const void*, 3> psfVersions{};
+			GlareBake apertureBake{ "the glare aperture" }, psfBake{ "the glare PSF" };
 		};
 
 		/**
-		* @brief The aperture and PSF spectrum are persistent and remade only when their settings change, through gated passes. A request repeats
-		* until a frame with it reached the GPU with this build. The glare is a published side output for Composite.
+		* @brief The aperture and PSF spectrum are persistent and remade through gated passes when their settings change, and by each build. The
+		* glare is a published side output for Composite.
 		*/
 		class PhysicalGlareEffect final : public Effect
 		{
@@ -183,9 +109,9 @@ namespace PostChain
 				};
 				const auto dependencies = DependsOn(glare.settings.FFTResolution);
 				const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::Persistent };
-				persistent.apertureBase = DeclareTexture2D("PostProcessing::PhysicalGlare::ApertureBase", dependencies, desc, options, ExistsWhen(glare.enabled));
+				apertureBase = DeclareTexture2D("PostProcessing::PhysicalGlare::ApertureBase", dependencies, desc, options, ExistsWhen(glare.enabled));
 				for (int channel = 0; channel < 3; ++channel)
-					persistent.psfSpectrum[channel] =
+					psfSpectrum[channel] =
 						DeclareTexture2D(std::format("PostProcessing::PhysicalGlare::PSF_FFT_{}", kChannels[channel]), dependencies, desc, options, ExistsWhen(glare.enabled));
 			}
 
@@ -197,18 +123,11 @@ namespace PostChain
 				a_key.push_back(a_values.Get(glare.settings.ApertureMode) == 1 ? 1u : 0u);
 			}
 
-			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed) override
+			void Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed) override
 			{
 				auto& glare = static_cast<PhysicalGlare&>(a_feature);
 				// The tear film's strength is no variable yet.
 				a_observed.push_back(glare.GetEffectiveSettings().TearFilmStrength > 0.f ? 1u : 0u);
-				return nullptr;
-			}
-
-			void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs) override
-			{
-				LoadPrograms(a_programs, static_cast<uint>(a_inputs.key[0]), TearFilm(a_inputs));
-				a_programs.Publishes(Published::kGlare);
 			}
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
@@ -217,13 +136,9 @@ namespace PostChain
 				const bool tearFilm = TearFilm(a_inputs);
 				const auto& shape = a_builder.GetShape();
 
-				const auto& apertureBase = persistent.apertureBase;
-				const auto& psfSpectrum = persistent.psfSpectrum;
 				a_builder.Register(*apertureBase);
 				for (const auto& texture : psfSpectrum)
 					a_builder.Register(*texture);
-
-				const auto programs = LoadPrograms(a_builder, size, tearFilm);
 
 				// The FFT ping-pong pair per channel, the packed result, and the output.
 				Image work[3][2];
@@ -237,115 +152,94 @@ namespace PostChain
 				PhysicalGlareRun::Regions regions;
 				regions.constants = a_builder.Latch<PhysicalGlare::GlareCB>();
 				regions.apertureConstants = a_builder.Latch<PhysicalGlare::GlareCB>();
-				regions.apertureGate = a_builder.Gate();
-				regions.psfGate = a_builder.Gate();
-				regions.psfFftGate = a_builder.Gate();
-				regions.groups = (size + 7) >> 3;
+				regions.aperture = a_builder.When();
+				regions.psf = a_builder.When();
 				regions.fftSize = size;
 				regions.width = static_cast<float>(shape.width);
 				regions.height = static_cast<float>(shape.height);
-				const auto groups = regions.groups;
+				const uint groups = (size + 7) >> 3;
 
 				const auto glareLatch = Bind::Latch(regions.constants);
-				const auto dispatchFft = [&](std::string a_name, const std::shared_ptr<const ComputeProgram>& a_program, const auto& a_input, const auto& a_output,
-											 bool a_psf) {
+				const auto shader = [](const char* a_file, const wchar_t* a_entry) { return Shader{ std::format("PostProcessing/PhysicalGlare/{}.cs.hlsl", a_file), a_entry }; };
+				struct Fft
+				{
+					const char *axis, *direction;
+				};
+				constexpr Fft rowForward{ "ROW_PASS", "FORWARD" }, colForward{ "COL_PASS", "FORWARD" }, rowInverse{ "ROW_PASS", "INVERSE" }, colInverse{ "COL_PASS", "INVERSE" };
+				const auto dispatchFft = [&](std::string a_name, Fft a_fft, const auto& a_input, const auto& a_output, bool a_psf) {
+					auto fft = shader("fft", L"CS_FFT");
+					fft.defines = { { a_fft.axis, "" }, { a_fft.direction, "" }, { "FFT_SIZE", std::to_string(size) } };
 					a_builder.Dispatch({ .name = std::move(a_name),
-						.program = a_program,
+						.shader = std::move(fft),
 						.bindings = { Bind::Srv(a_input), Bind::Uav(a_output) },
 						.groups = { size, 1, 1 },
-						.gate = a_psf ? std::optional(regions.psfFftGate) : std::nullopt });
+						.when = a_psf ? regions.psf : Condition{} });
 				};
 
 				// The PSF: static aperture, tear film, FFT, chromatic blur, then each channel's FFT into the spectrum.
 				a_builder.Dispatch({ .name = "aperture",
-					.program = programs.aperture,
+					.shader = shader("aperture", L"CS_Aperture"),
 					.bindings = { Bind::Uav(*apertureBase), Bind::Latch(regions.apertureConstants) },
-					.gate = regions.apertureGate });
+					.groups = { groups, groups, 1 },
+					.when = regions.aperture });
 				if (tearFilm) {
 					a_builder.Dispatch({ .name = "tear-film",
-						.program = programs.tearFilm,
+						.shader = shader("tearfilm", L"CS_TearFilm"),
 						.bindings = { Bind::Srv(*apertureBase), Bind::Uav(work[0][0]), glareLatch },
-						.gate = regions.psfGate });
-					dispatchFft("psf-aperture-row", programs.rowForward, work[0][0], work[0][1], true);
+						.groups = { groups, groups, 1 },
+						.when = regions.psf });
+					dispatchFft("psf-aperture-row", rowForward, work[0][0], work[0][1], true);
 				} else {
-					dispatchFft("psf-aperture-row", programs.rowForward, *apertureBase, work[0][1], true);
+					dispatchFft("psf-aperture-row", rowForward, *apertureBase, work[0][1], true);
 				}
-				dispatchFft("psf-aperture-col", programs.colForward, work[0][1], work[0][0], true);
+				dispatchFft("psf-aperture-col", colForward, work[0][1], work[0][0], true);
 				a_builder.Dispatch({ .name = "psf",
-					.program = programs.psf,
+					.shader = shader("psf", L"CS_ChromaticBlur"),
 					.bindings = { Bind::Srv(work[0][0]), Bind::Uav(work[0][1]), Bind::Uav(work[1][1]), Bind::Uav(work[2][1]), Bind::Sampler(ShaderBindings::SamplerPreset::LinearWrap), glareLatch },
-					.gate = regions.psfGate });
+					.groups = { groups, groups, 1 },
+					.when = regions.psf });
 				for (int channel = 0; channel < 3; ++channel) {
-					dispatchFft(std::format("psf-row-{}", kChannels[channel]), programs.rowForward, work[channel][1], work[channel][0], true);
-					dispatchFft(std::format("psf-col-{}", kChannels[channel]), programs.colForward, work[channel][0], *psfSpectrum[channel], true);
+					dispatchFft(std::format("psf-row-{}", kChannels[channel]), rowForward, work[channel][1], work[channel][0], true);
+					dispatchFft(std::format("psf-col-{}", kChannels[channel]), colForward, work[channel][0], *psfSpectrum[channel], true);
 				}
 
 				// The glare: threshold, forward FFT, multiply by the PSF, inverse FFT, pack, composite.
 				a_builder.Dispatch({ .name = "threshold",
-					.program = programs.threshold,
+					.shader = shader("threshold", L"CS_Threshold"),
 					.bindings = { Bind::Shared(), Bind::Srv(a_builder.Current()), Bind::Uav(work[0][0]), Bind::Uav(work[1][0]), Bind::Uav(work[2][0]), glareLatch },
 					.groups = { groups, groups, 1 } });
 				for (int channel = 0; channel < 3; ++channel) {
-					dispatchFft(std::format("row-{}", kChannels[channel]), programs.rowForward, work[channel][0], work[channel][1], false);
-					dispatchFft(std::format("col-{}", kChannels[channel]), programs.colForward, work[channel][1], work[channel][0], false);
+					dispatchFft(std::format("row-{}", kChannels[channel]), rowForward, work[channel][0], work[channel][1], false);
+					dispatchFft(std::format("col-{}", kChannels[channel]), colForward, work[channel][1], work[channel][0], false);
 				}
 				a_builder.Dispatch({ .name = "multiply",
-					.program = programs.multiply,
+					.shader = shader("multiply", L"CS_Multiply"),
 					.bindings = { Bind::Srv(work[0][0]), Bind::Srv(*psfSpectrum[0]), Bind::Srv(work[1][0]), Bind::Srv(*psfSpectrum[1]), Bind::Srv(work[2][0]),
 						Bind::Srv(*psfSpectrum[2]), Bind::Uav(work[0][1]), Bind::Uav(work[1][1]), Bind::Uav(work[2][1]), glareLatch },
 					.groups = { groups, groups, 1 } });
 				for (int channel = 0; channel < 3; ++channel) {
-					dispatchFft(std::format("inverse-row-{}", kChannels[channel]), programs.rowInverse, work[channel][1], work[channel][0], false);
-					dispatchFft(std::format("inverse-col-{}", kChannels[channel]), programs.colInverse, work[channel][0], work[channel][1], false);
+					dispatchFft(std::format("inverse-row-{}", kChannels[channel]), rowInverse, work[channel][1], work[channel][0], false);
+					dispatchFft(std::format("inverse-col-{}", kChannels[channel]), colInverse, work[channel][0], work[channel][1], false);
 				}
 				a_builder.Dispatch({ .name = "pack",
-					.program = programs.pack,
+					.shader = shader("pack", L"CS_Pack"),
 					.bindings = { Bind::Srv(work[0][1]), Bind::Srv(work[1][1]), Bind::Srv(work[2][1]), Bind::Uav(packed) },
 					.groups = { groups, groups, 1 } });
 				a_builder.Dispatch({ .name = "composite",
-					.program = programs.composite,
+					.shader = shader("composite", L"CS_Composite"),
 					.bindings = { Bind::Shared(), Bind::Srv(a_builder.Current()), Bind::Srv(packed), Bind::Uav(output), glareLatch },
 					.groups = { (shape.width + 7) >> 3, (shape.height + 7) >> 3, 1 } });
 				a_builder.Publish(Published::kGlare, output);
-				return std::make_shared<PhysicalGlareRun>(persistent, regions);
+				return std::make_shared<PhysicalGlareRun>(regions, apertureBase, psfSpectrum);
 			}
 
 		private:
-			struct GlarePrograms
-			{
-				std::shared_ptr<const ComputeProgram> threshold, aperture, tearFilm, psf, multiply, pack, composite;
-				std::shared_ptr<const ComputeProgram> rowForward, colForward, rowInverse, colInverse;  // at the FFT size
-			};
-
 			/** @brief Whether the build has the tear film's pass: pupil mode (Key), and the strength Update observed. */
 			static bool TearFilm(const EffectInputs& a_inputs) { return a_inputs.key[1] != 0 && a_inputs.observed[0] != 0; }
 
-			static GlarePrograms LoadPrograms(ProgramSource& a_programs, uint a_size, bool a_tearFilm)
-			{
-				constexpr const char* kDir = "PostProcessing/PhysicalGlare/";
-				const auto program = [&](const char* a_file, std::uint32_t a_words, const wchar_t* a_entry, std::vector<std::pair<std::string, std::string>> a_defines = {}) {
-					return a_programs.Compute(std::format("{}{}", kDir, a_file), a_words, std::move(a_defines), a_entry);
-				};
-				const auto fft = [&](const char* a_axis, const char* a_direction) {
-					return program("fft.cs.hlsl", ShaderBindings::Words<FftBlock>(), L"CS_FFT", { { a_axis, "" }, { a_direction, "" }, { "FFT_SIZE", std::to_string(a_size) } });
-				};
-				GlarePrograms programs;
-				programs.threshold = program("threshold.cs.hlsl", ShaderBindings::Words<ThresholdBlock>(), L"CS_Threshold");
-				programs.aperture = program("aperture.cs.hlsl", ShaderBindings::Words<ApertureBlock>(), L"CS_Aperture");
-				if (a_tearFilm)
-					programs.tearFilm = program("tearfilm.cs.hlsl", ShaderBindings::Words<TearFilmBlock>(), L"CS_TearFilm");
-				programs.psf = program("psf.cs.hlsl", ShaderBindings::Words<PsfBlock>(), L"CS_ChromaticBlur");
-				programs.multiply = program("multiply.cs.hlsl", ShaderBindings::Words<MultiplyBlock>(), L"CS_Multiply");
-				programs.pack = program("pack.cs.hlsl", ShaderBindings::Words<PackBlock>(), L"CS_Pack");
-				programs.composite = program("composite.cs.hlsl", ShaderBindings::Words<CompositeBlock>(), L"CS_Composite");
-				programs.rowForward = fft("ROW_PASS", "FORWARD");
-				programs.colForward = fft("COL_PASS", "FORWARD");
-				programs.rowInverse = fft("ROW_PASS", "INVERSE");
-				programs.colInverse = fft("COL_PASS", "INVERSE");
-				return programs;
-			}
-
-			Persistent persistent;
+			// Declared once, for every build.
+			RenderGraph::Frame::DeclaredTexture2D apertureBase;
+			std::array<RenderGraph::Frame::DeclaredTexture2D, 3> psfSpectrum;
 		};
 	}
 

@@ -53,18 +53,12 @@ namespace
 		       std::ranges::any_of(kActivateKeys, [](auto key) { return ImGui::IsKeyPressed(key); });
 	}
 
-	bool skipVanillaBloom = false;
 	std::optional<bool> savedVanillaLensFlare;  // game thread
 	bool lensFlareReplaced = false;             // the choice last handed to the game thread
 
 	// Which pipeline page the settings UI shows: 0 the effect list, 1 one effect's settings, 2 Cinematic Camera.
 	int pipelinePageNum = 0;
 	int pipelineFeatIdx = 0;
-}
-
-bool PostProcessing::SkipsVanillaBloom()
-{
-	return skipVanillaBloom;
 }
 
 PostProcessFeature* PostProcessing::GetOpenEffectWithDebug() const
@@ -361,6 +355,8 @@ void PostProcessing::ProcessSettings(json& o_json)
 		if (feat)
 			LoadEffectSettings(*feat, o_json);
 	LoadCameraSettings(o_json);
+	// A preset may bring new LUT files under the same paths. A scene blend, which loads only what moved, brings none.
+	++GetPipelineFeature<ColorGrading>(FeaturePipelineIndex::ColorGrading)->lutCheck;
 }
 
 void PostProcessing::LoadEffectSettings(PostProcessFeature& a_effect, const json& a_settings)
@@ -555,11 +551,6 @@ void PostProcessing::SetupResources()
 	PostProcessingPasses::Get().Setup();
 }
 
-void PostProcessing::Reset()
-{
-	skipVanillaBloom = false;
-}
-
 PostProcessing::CopyCB PostProcessing::OutputConversion(bool a_colorGraded, bool a_exposureResolved) const
 {
 	auto& ll = globals::features::linearLighting;
@@ -606,6 +597,12 @@ bool PostProcessing::Replaces(FeaturePipelineIndex a_index, bool a_active) const
 	       (!globals::state->IsMainOrLoadingMenuOpen() || (!globals::features::linearLighting.IsLinearLightingActive() && !feature->DisableInMainLoadingMenu()));
 }
 
+bool PostProcessing::SkipsVanillaBloom() const
+{
+	const bool active = globals::state->PeekTonemapOwner() == State::TonemapOwner::kPostProcessing;
+	return Replaces(FeaturePipelineIndex::PhysicalGlare, active) || Replaces(FeaturePipelineIndex::CODBloom, active);
+}
+
 bool PostProcessing::SkipsVanillaDoF() const
 {
 	return Replaces(FeaturePipelineIndex::DoF, globals::state->PeekTonemapOwner() == State::TonemapOwner::kPostProcessing);
@@ -613,11 +610,8 @@ bool PostProcessing::SkipsVanillaDoF() const
 
 void PostProcessing::UpdateVanillaEffects(bool active)
 {
-	const auto replaces = [&](FeaturePipelineIndex idx) { return Replaces(idx, active); };
-
-	skipVanillaBloom = replaces(FeaturePipelineIndex::PhysicalGlare) || replaces(FeaturePipelineIndex::CODBloom);
 	// A settings change writes the vanilla lens flare's INI value: game state, written on the game thread when the choice changes.
-	const bool replaceLensFlare = replaces(FeaturePipelineIndex::LensFlare);
+	const bool replaceLensFlare = Replaces(FeaturePipelineIndex::LensFlare, active);
 	if (std::exchange(lensFlareReplaced, replaceLensFlare) != replaceLensFlare)
 		GameThread::Write(GameWrite::kLensFlareIni, [replaceLensFlare] {
 			static auto* lensFlare = CS_ENGINE_READ(Ini, RE::GetINISetting("bLensFlare:ImageSpace"));
@@ -643,17 +637,6 @@ void PostProcessing::Prepass()
 		pendingSettings = {};
 		UpdateVanillaEffects(globals::state->GetTonemapOwner() == State::TonemapOwner::kPostProcessing);
 	}
-
-	if (const Block* block = Snapshot::CurrentBlock<Block>())
-		imageSpaceManager->gameISData = block->imageSpace;
-}
-
-PostProcessing::Block::Target PostProcessing::Block::Target::Drawn() const
-{
-	Target drawn = *this;
-	if (hasPoint)
-		CinematicCamera::FocusResolver::DrawnFocus(point, drawn.projected, drawn.coord, drawn.distance);
-	return drawn;
 }
 
 void PostProcessing::Capture(Snapshot::Builder& a_builder)
@@ -693,22 +676,17 @@ void PostProcessing::Capture(Snapshot::Builder& a_builder)
 	static const CS::AdoptedSetting<bool> targetFocus{ "PostProcessing.DoF.targetFocus" };
 	const bool console = consoleSelection.Get();
 	auto& resolver = self.cinematicCamera.focusResolver;
-	const auto resolve = [&](RE::TESObjectREFR* a_ref) {
-		// Only the point: the render side measures it from the drawn camera (Target::Drawn).
-		return Block::Target{ .found = true, .hasPoint = true, .point = resolver.GetReferenceFocusPosition(a_ref) };
-	};
 	block.consoleRefSet = console;
 	if (block.cameraValid && block.camera.Mode == CinematicCamera::FocusMode::Target)
 		block.cameraTarget = resolver.ResolveTarget(console, block.consoleRef);
 	else if (targetFocus.Get()) {
 		if (auto* target = resolver.FindTarget(console, block.consoleRef))
-			block.dofTarget = resolve(target);
+			block.dofTarget = resolver.GetReferenceFocusPosition(target);
 	}
 	if (auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton())) {
 		auto* ui = CS_ENGINE_READ(UI, globals::game::ui);
-		block.raceMenu = ui && ui->IsMenuOpen(RE::RaceSexMenu::MENU_NAME);
-		if (block.raceMenu)
-			block.player = resolve(player);
+		if (ui && ui->IsMenuOpen(RE::RaceSexMenu::MENU_NAME))
+			block.player = resolver.GetReferenceFocusPosition(player);
 	}
 	a_builder.Set(block);
 }
@@ -732,11 +710,12 @@ std::string PostProcessing::DescribeState() const
 	for (const auto index : ChainOrder())
 		chain.push_back(pipeline[static_cast<std::size_t>(index)]->GetType());
 	if (const auto* block = Snapshot::CurrentBlock<Block>()) {
-		const auto target = [](const Block::Target& a_target) {
-			return json{ { "found", a_target.found }, { "projected", a_target.projected }, { "distance", a_target.distance } };
+		const auto target = [](const std::optional<RE::NiPoint3>& a_point) {
+			const auto seen = CinematicCamera::FocusResolver::See(a_point).value_or(CinematicCamera::FocusResolver::Seen{});
+			return json{ { "found", a_point.has_value() }, { "projected", seen.projected }, { "distance", seen.distance } };
 		};
 		j["cinematicCamera"] = block->cameraValid;
-		j["focus"] = { { "dof", target(block->dofTarget) }, { "player", target(block->player) }, { "raceMenu", block->raceMenu } };
+		j["focus"] = { { "dof", target(block->dofTarget) }, { "player", target(block->player) }, { "raceMenu", block->player.has_value() } };
 	}
 	return j.dump(1);
 }

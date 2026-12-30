@@ -350,92 +350,48 @@ DoF::Frame DoF::PrepareFrame(float a_width, float a_height)
 	float sensorWidthMM = renderSettings.SensorWidthMM;
 	float transitionSpeed = renderSettings.TransitionSpeed;
 	float nearBlur = renderSettings.NearPlaneMaxBlur;
-	float manualFocus = renderSettings.ManualFocusPlane / 1000.0f;
-	float2 focusCoord = renderSettings.FocusCoord;
-	debugFocusPlane = manualFocus;
-	bool autoFocus = renderSettings.AutoFocus;
+	CinematicCamera::FocusResolver::Focus focus{ renderSettings.AutoFocus, renderSettings.FocusCoord, renderSettings.ManualFocusPlane };
 	int bladeCount = renderSettings.BokehBladeCount;
 	float bladeRoundness = renderSettings.BokehBladeRoundness;
 	bool noTarget = false;
 
-	// The focus targets come from the adopted snapshot (PostProcessing::Block), measured from the drawn camera.
-	const auto* focus = owner ? Snapshot::CurrentBlock<PostProcessing::Block>() : nullptr;
-	const auto* cam = focus && focus->cameraValid ? &focus->camera : nullptr;
-	if (focus && focus->consoleRefSet)
-		currentRef = focus->consoleRef;
+	// The focus points come from the adopted snapshot.
+	const auto* block = owner ? Snapshot::CurrentBlock<PostProcessing::Block>() : nullptr;
+	const auto* cam = block && block->cameraValid ? &block->camera : nullptr;
+	if (block && block->consoleRefSet)
+		currentRef = block->consoleRef;
 	if (cam) {
 		focusLen = cam->FocalLengthMM;
 		fNumber = cam->FNumber;
 		sensorWidthMM = cam->EffectiveSensorWidthMM;
 		transitionSpeed = cam->TransitionSpeed;
-		manualFocus = cam->ManualDistanceM / 1000.0f;
-		focusCoord = cam->ScreenPointUV;
 		bladeCount = cam->ApertureBladeCount;
 		bladeRoundness = cam->ApertureRoundness;
-		autoFocus = false;
-
-		switch (cam->Mode) {
-		case CinematicCamera::FocusMode::Manual:
-			break;
-		case CinematicCamera::FocusMode::ScreenPoint:
-			autoFocus = true;
-			break;
-		case CinematicCamera::FocusMode::Target:
-			{
-				// Target focus keeps the DoF console-selection preference. Target mode
-				// never swaps the focal length; the unified lens always wins.
-				const auto result = focus->cameraTarget.Drawn();
-				if (result.hasTarget) {
-					if (result.projected) {
-						autoFocus = true;
-						focusCoord = result.focusCoord;
-					} else {
-						manualFocus = result.distanceM / 1000.0f;
-					}
-				}
-				break;
+		// The Target mode never swaps the focal length: the unified lens always wins.
+		focus = CinematicCamera::FocusResolver::Resolve(*cam, block->cameraTarget, block->player);
+	} else if (block) {
+		if (renderSettings.targetFocus) {
+			// Without a target the frame keeps its constants (a 1 mm lens, no near blur), and run says the image stays as it is.
+			focusLen = 1.0f;
+			nearBlur = 0.0f;
+			focus.automatic = false;
+			const auto target = CinematicCamera::FocusResolver::See(block->dofTarget);
+			noTarget = !target;
+			if (target) {
+				debugDistance = target->distance;
+				nearBlur = renderSettings.NearPlaneMaxBlur;
+				focusLen = renderSettings.targetFocusFocalLength;
+				focus.On(*target);
 			}
-		default:
-			break;
 		}
-		debugFocusPlane = manualFocus;
-	} else if (renderSettings.targetFocus && focus) {
-		focusLen = 1.0f;
-		nearBlur = 0.0f;
-		float targetFocusDistanceGame = 0;
-		autoFocus = false;
-
-		const auto target = focus->dofTarget.Drawn();
-		// Without a target the frame keeps its constants (a 1 mm lens, no near blur), and run says the image stays as it is.
-		noTarget = !target.found;
-		if (target.found) {
-			targetFocusDistanceGame = target.distance;
-			debugDistance = targetFocusDistanceGame;
-			nearBlur = renderSettings.NearPlaneMaxBlur;
-			focusLen = renderSettings.targetFocusFocalLength;
-			if (target.projected) {
-				focusCoord = target.coord;
-				// Sample the visible surface at the projected head/object position. This matches the
-				// view-space depth convention used by the CoC pass and avoids focusing behind a face.
-				autoFocus = true;
-			} else {
-				manualFocus = Util::Units::GameUnitsToMeters(targetFocusDistanceGame) * 0.001f;  // in KM
-			}
-			debugFocusPlane = manualFocus;
-		}
-	}
-	// RaceMenu always autofocuses the player, regardless of the configured mode.
-	if (focus && focus->raceMenu) {
-		if (!cam)
+		// RaceMenu always autofocuses the player, regardless of the configured mode.
+		if (const auto player = CinematicCamera::FocusResolver::See(block->player)) {
 			focusLen = RaceMenuFocalLengthMM;
-		const auto player = focus->player.Drawn();
-		autoFocus = player.projected;
-		if (autoFocus)
-			focusCoord = player.coord;
-		else
-			manualFocus = Util::Units::GameUnitsToMeters(player.distance) * 0.001f;
-		debugFocusPlane = manualFocus;
+			focus.On(*player);
+		}
 	}
+	const float manualFocus = focus.manualM * 0.001f;  // in KM
+	debugFocusPlane = manualFocus;
 
 	frame.postSmoothing = renderSettings.PostBlurSmoothing >= 0.01f;
 	frame.cameraLens = cam != nullptr;
@@ -467,7 +423,7 @@ DoF::Frame DoF::PrepareFrame(float a_width, float a_height)
 
 	frame.constants = {
 		.TransitionSpeed = transitionSpeed,
-		.FocusCoord = focusCoord,
+		.FocusCoord = focus.uv,
 		.ManualFocusPlane = manualFocus,
 		.FocalLength = focusLen,
 		.FNumber = fNumber,
@@ -481,7 +437,7 @@ DoF::Frame DoF::PrepareFrame(float a_width, float a_height)
 		.HighlightShape = bokehMode == 1 ? (uint)renderSettings.HighlightShape : 0u,
 		.HighlightShapeRotationAngle = cam ? std::fmod(cam->ApertureBladeRotationDeg, 360.0f) / 360.0f : renderSettings.HighlightShapeRotationAngle,
 		.PetzvalStrength = renderSettings.PetzvalStrength,
-		.AutoFocus = autoFocus,
+		.AutoFocus = focus.automatic,
 		.MaxNearCoCRadius = std::max(renderSettings.MaxNearCoCRadius, 1e-4f),
 		.MaxFarCoCRadius = std::max(renderSettings.MaxFarCoCRadius, 1e-4f),
 		.TileDilateRadius = tileDilateRadius,

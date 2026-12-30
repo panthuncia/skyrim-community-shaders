@@ -174,50 +174,6 @@ struct PhysicalGlare : public PostProcessFeature
 	};
 	static_assert(sizeof(GlareCB) == 192 && offsetof(GlareCB, KernelScale) == 184, "PhysicalGlare/glare.hlsli's GlareConstants has this layout");
 
-	// What a PSF is generated from: it is regenerated only when one of these changes.
-	struct PSFParams
-	{
-		int ApertureMode = 0;
-		int ApertureBlades = 0;
-		float ApertureRotation = 0.f;
-		float ScatterStrength = 0.f;
-		int FFTResolution = 0;
-		float FresnelExponent = 0.f;
-		float ChromaticSpread = 0.f;
-		float FStop = 0.f;
-		float PSFSharpness = 0.f;
-		float PSFNoiseFloor = 0.f;
-		// Eye mode
-		bool EnableEyelashes = false;
-		int EyelashCount = 0;
-		float EyelashLength = 0.f;
-		float EyelashCurvature = 0.f;
-		int ParticleCount = 0;
-		float ParticleSize = 0.f;
-		int GratingCount = 0;
-		float GratingStrength = 0.f;
-		float TearFilmStrength = 0.f;
-		float TearFilmSpeed = 0.f;
-		int TearFilmComplexity = 0;
-		int SutureBranches = 0;
-		float SutureStrength = 0.f;
-		float SutureWidth = 0.f;
-		int StarburstCount = 0;
-		float StarburstStrength = 0.f;
-		float StarburstIrregularity = 0.f;
-		// Lens mode
-		int DustCount = 0;
-		float DustSize = 0.f;
-		int BladeRoughnessFreq = 0;
-		float BladeRoughnessAmp = 0.f;
-		int ScratchCount = 0;
-		float ScratchOpacity = 0.f;
-		float ScratchLength = 0.f;
-		float ScratchWidth = 0.f;
-		float SphericalAberration = 0.f;
-		bool UseAP1 = false;
-		float KernelScale = 0.f;
-	};
 	float tearFilmTimeAccum = 0.f;
 
 	virtual void RestoreDefaultSettings() override;
@@ -236,11 +192,4 @@ struct PhysicalGlare : public PostProcessFeature
 
 	/** @brief a_width x a_height is the output's size. */
 	[[nodiscard]] GlareCB BuildConstants(const Settings& a_effective, float a_deltaTime, uint a_resolution, float a_width, float a_height) const;
-
-	[[nodiscard]] static PSFParams CapturePSFParams(const Settings& a_effective, uint currentFFTResolution, bool a_useAP1);
-
-	/** @brief Always true while an animated tear film is on (pupil mode), which changes the PSF every frame. */
-	[[nodiscard]] static bool NeedsPSFRegeneration(const PSFParams& cachedPSFParams, const Settings& a_effective, uint currentFFTResolution, bool a_useAP1);
-
-	[[nodiscard]] static bool NeedsApertureRegeneration(const PSFParams& cachedPSFParams, const Settings& a_effective, uint currentFFTResolution);
 };

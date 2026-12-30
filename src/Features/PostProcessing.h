@@ -141,25 +141,13 @@ struct PostProcessing : Feature
 		CinematicCamera::PhysicalCameraState camera{};                                                      // valid while cameraValid
 		CinematicCamera::Controller::FovState cameraFov = CinematicCamera::Controller::FovState::Inactive;  // for the menu
 
-		/** @brief By the DoF console-selection preference: console pick, TDM lock, dialogue speaker. */
-		struct Target
-		{
-			bool found = false;      // a reference was selected this update
-			bool projected = false;  // it is on screen: focus at coord
-			float2 coord = { 0.5f, 0.5f };
-			float distance = 0.0f;  // game units from the camera
-			bool hasPoint = false;  // point is the reference's focus point
-			RE::NiPoint3 point{};
-			/** @brief Measured from the drawn camera (FocusResolver::DrawnFocus). Render owner. */
-			Target Drawn() const;
-			bool operator==(const Target&) const = default;
-		};
-		CinematicCamera::FocusResolver::TargetFocusResult cameraTarget{};  // the Cinematic Camera's Target mode (holds a lost target)
-		Target dofTarget{};                                                // DoF's own target focus, while it is on
-		bool consoleRefSet = false;                                        // console selection was allowed: consoleRef is current
-		uint consoleRef = 0;                                               // the console pick's form id, for the DoF settings readout
-		bool raceMenu = false;                                             // RaceMenu is open: focus on the player
-		Target player{};
+		// Focus points. The render side measures them from the drawn camera (FocusResolver::See).
+		// The targets go by the DoF console-selection preference: console pick, TDM lock, dialogue speaker.
+		std::optional<RE::NiPoint3> cameraTarget;  // the Cinematic Camera's Target mode (holds a lost target)
+		std::optional<RE::NiPoint3> dofTarget;     // DoF's own target focus, while it is on
+		std::optional<RE::NiPoint3> player;        // while RaceMenu is open: it wins over every other focus
+		bool consoleRefSet = false;                // console selection was allowed: consoleRef is current
+		uint consoleRef = 0;                       // the console pick's form id, for the DoF settings readout
 
 		bool operator==(const Block&) const = default;
 	};
@@ -172,6 +160,13 @@ struct PostProcessing : Feature
 	{
 		const Block* block = Snapshot::CurrentBlock<Block>();
 		return block && block->cameraValid ? &block->camera : nullptr;
+	}
+
+	/** @brief The game's image space values, before Post Processing changes them. */
+	[[nodiscard]] static Snapshot::ImageSpaceValues GetImageSpace()
+	{
+		const Block* block = Snapshot::CurrentBlock<Block>();
+		return block ? block->imageSpace : Snapshot::ImageSpaceValues{};
 	}
 
 	[[nodiscard]] static CinematicCamera::Controller::FovState GetCameraFovState()
@@ -192,17 +187,14 @@ struct PostProcessing : Feature
 	virtual void ClearShaderCache() override;
 
 	virtual void SetupResources() override;
-	virtual void Reset() override;
 
 	virtual void PostPostLoad() override;
 	/** @brief For a diagnostic capture. Render thread. */
 	std::string DescribeState() const;
 	virtual void Prepass() override;
 
-	/** @brief Whether a Post Processing bloom replaces the vanilla one this frame, outside the UI's 3D scenes. */
-	static bool SkipsVanillaBloom();
-
-	/** @brief Render thread. */
+	/** @brief Whether a Post Processing effect replaces the vanilla one this frame. Render thread. */
+	bool SkipsVanillaBloom() const;
 	bool SkipsVanillaDoF() const;
 
 	enum class Gamut : uint
@@ -229,11 +221,4 @@ struct PostProcessing : Feature
 	/////////////////////////////////////////////////////////////////////////////////
 
 	std::atomic<bool> bypass = false;  // the menu writes it, and the game thread's capture reads it
-
-	struct ImageSpaceManager
-	{
-		RE::ImageSpaceData gameISData;
-	};
-
-	std::unique_ptr<ImageSpaceManager> imageSpaceManager = std::make_unique<ImageSpaceManager>();
 };

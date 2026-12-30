@@ -2,44 +2,26 @@
 #include "Features/PostProcessing/PostEffect.h"
 
 #include "Features/PostProcessing/Vignette.h"
-#include "RenderGraph/ShaderBindings.h"
 
 namespace PostChain
 {
 	namespace
 	{
-		// VIGNETTE_RESOURCES order.
-		struct VignetteBlock
-		{
-			ShaderBindings::Handle texColor;
-			ShaderBindings::Latch vignette;
-		};
-
 		class VignetteEffect final : public Effect
 		{
 		public:
-			void Programs(ProgramSource& a_programs, const EffectInputs&) override { LoadProgram(a_programs); }
-
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
 			{
-				const auto format = a_builder.GetShape().mainCopyFormat;
-				auto program = LoadProgram(a_builder);
-				auto image = a_builder.CreateImage("PostProcessing::Vignette::Output", format, D3D11_BIND_RENDER_TARGET);
+				auto image = a_builder.CreateImage("PostProcessing::Vignette::Output", a_builder.GetShape().mainCopyFormat, D3D11_BIND_RENDER_TARGET);
 				const auto constants = a_builder.Latch<Vignette::VignetteCB>();
 				a_builder.Draw({ .name = "draw",
-					.program = std::move(program),
+					.shader = { "PostProcessing/Vignette/vignette.ps.hlsl" },
 					.bindings = { Bind::Srv(a_builder.Current()), Bind::Latch(constants) },
 					.target = image });
 				a_builder.SetCurrent(image);
 				return MakeRun([constants](const CommitContext& a_commit, PostProcessFeature& a_feature) {
 					a_commit.Write(constants, static_cast<Vignette&>(a_feature).Constants(a_commit.DisplaySize()));
 				});
-			}
-
-		private:
-			static std::shared_ptr<const RasterProgram> LoadProgram(ProgramSource& a_programs)
-			{
-				return a_programs.Raster("PostProcessing/Vignette/vignette.ps.hlsl", ShaderBindings::Words<VignetteBlock>(), { a_programs.GetShape().mainCopyFormat });
 			}
 		};
 	}
