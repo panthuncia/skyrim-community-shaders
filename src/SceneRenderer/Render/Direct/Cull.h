@@ -111,7 +111,6 @@ namespace SceneRenderer::Direct
 		LodFadeFrame lodFade{};
 		DecalFadeFrame decalFade{};
 		// What the frame's visibility batch is judged against.
-		std::uint64_t publication = 0;
 		HeldRetirement<"CPU cull frame (retirement)"> retirement;
 		HeldTables<"CPU cull frame"> tables;
 		std::shared_ptr<const EntrySpace> candidates;

@@ -1145,7 +1145,6 @@ namespace SceneRenderer::Scene
 	{
 		RetireIntoChain();
 		if (!retirement.Open().Empty()) {
-			retirement.Open().lastPublication = publicationSequence;
 			publishedRetirement = std::make_shared<const RetirementNode>(retirement.Publish(), publishedTables ? publishedTables->holds : nullptr);
 		}
 		RecycleRetired();
@@ -1262,7 +1261,7 @@ namespace SceneRenderer::Scene
 			for (auto& owner : a_batch.imports)
 				retiredImports.push_back(std::move(owner));
 			referencesReleased += a_batch.references.size() + a_batch.owners.size();
-			EngineReleases::PushRetired(a_batch.lastPublication, std::move(a_batch.references), std::move(a_batch.owners), std::move(a_batch.plain));
+			EngineReleases::PushRetired(std::move(a_batch.references), std::move(a_batch.owners), std::move(a_batch.plain));
 		});
 		// Past the last slot alive or retiring nothing names a pipeline slot. Every GPU table sized from the columns is cut with them.
 		if (const auto top = tables.pipelineSlots.TrimTop(); top < tables.pipelines.size()) {
@@ -1967,7 +1966,6 @@ namespace SceneRenderer::Scene
 		tables.publicationLog.Trim(1u << 16);
 		{
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.Retirement");
-			retirement.Open().lastPublication = publicationSequence;
 			// The publication made of these tables takes the next number.
 			snapshot.holds = ::Snapshot::VersionHolds::Get().Begin(publicationSequence + 1);
 			publishedRetirement = std::make_shared<const RetirementNode>(retirement.Publish(), snapshot.holds);

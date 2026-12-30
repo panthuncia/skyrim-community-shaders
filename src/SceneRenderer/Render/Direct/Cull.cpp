@@ -899,7 +899,6 @@ namespace SceneRenderer::Direct
 		if (batch->reset)
 			visibilityResetFrame.compare_exchange_strong(reset, 0, std::memory_order_acq_rel);
 		batch->tables = a_frame.tables;
-		batch->publication = a_frame.publication;
 		batch->retirement = a_frame.retirement;
 		batch->candidates = a_frame.candidates;
 		if (batch->reset) {

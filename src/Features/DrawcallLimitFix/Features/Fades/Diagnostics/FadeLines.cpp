@@ -28,7 +28,7 @@ namespace DCLF::Features::Fades
 			if (const auto* fades = scene ? SceneOf(*scene) : nullptr; fades && fades->fadeWriteBack) {
 				auto& writeBack = *fades->fadeWriteBack;
 				const auto applied = writeBack.applied.exchange(0), stale = writeBack.stale.exchange(0);
-				const auto storeNs = writeBack.storeNs.exchange(0), notWritten = writeBack.notWritten.exchange(0), dropped = writeBack.dropped.exchange(0);
+				const auto storeNs = writeBack.storeNs.exchange(0), notWritten = writeBack.notWritten.exchange(0);
 				const auto harvested = writeBack.harvested.exchange(0), withEvents = writeBack.harvestedWithEvents.exchange(0), events = writeBack.events.exchange(0);
 				const auto list = writeBack.list->Stats(true);
 				const auto overflowed = list.overflowed, missed = list.missed, setsAdded = list.setsAdded;
@@ -36,10 +36,10 @@ namespace DCLF::Features::Fades
 				if (applied || stale || harvested || missed)
 					a_text += fmt::format(
 						"[DCLF] fade write-back: {} milestones written onto owned roots' nodes by the main thread at Main::Update's entry "
-						"({:.1f} us in all), {} left (no longer DCLF's to write), {} dropped (DCLF off), {} stale (the root listed again or no longer "
+						"({:.1f} us in all), {} left (no longer DCLF's to write), {} stale (the root listed again or no longer "
 						"owned); readback {} frames read ({} with events), {} events, {} past their list, {} arms "
 						"missed, {} staging sets (+{}), event list {}\n",
-						applied, static_cast<double>(storeNs) / 1000.0, notWritten, dropped, stale, harvested, withEvents, events, overflowed, missed, sets, setsAdded,
+						applied, static_cast<double>(storeNs) / 1000.0, notWritten, stale, harvested, withEvents, events, overflowed, missed, sets, setsAdded,
 						listEvents);
 			}
 		}

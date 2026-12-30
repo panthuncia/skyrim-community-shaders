@@ -10,7 +10,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
@@ -60,13 +59,7 @@ namespace DCLF::Features::Fades
 		if (!stores)
 			return;
 		writeBack.readyStores.store(0, std::memory_order_relaxed);
-		// The nodes may be gone once the publication is released. That is a defect, so it is logged.
-		if (!EngineReleases::Alive(stores->publication)) {
-			for (const auto& store : stores->stores)
-				LogLost("[DCLF] fade write-back: store dropped (publication released): node {} fade {:.3f}", store.node, store.fade);
-			writeBack.dropped.fetch_add(stores->stores.size(), std::memory_order_relaxed);
-			return;
-		}
+		// The stores hold their publications' retirement node, so the nodes live.
 		DCLF_ZONE("CS.DCLF.FadeWriteBack.Stores");
 		const auto start = std::chrono::steady_clock::now();
 		std::uint64_t applied = 0, notWritten = 0;
@@ -240,7 +233,6 @@ namespace DCLF::Features::Fades
 		census.applied = w.applied.load(std::memory_order_relaxed);
 		census.stale = w.stale.load(std::memory_order_relaxed);
 		census.notWritten = w.notWritten.load(std::memory_order_relaxed);
-		census.dropped = w.dropped.load(std::memory_order_relaxed);
 		census.harvested = w.harvested.load(std::memory_order_relaxed);
 		census.harvestedWithEvents = w.harvestedWithEvents.load(std::memory_order_relaxed);
 		census.events = w.events.load(std::memory_order_relaxed);

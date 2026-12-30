@@ -105,7 +105,7 @@ namespace SceneRenderer::Scene
 		std::shared_ptr<const InstalledFrame> TakeInstalledFrame();
 		/** @brief Render half, frame start. Null, for a frame on one thread, keeps reading the members. */
 		void AdoptInstalledFrame(std::shared_ptr<const InstalledFrame> a_frame);
-		/** @brief 0 before the first publication. A reader that keeps data checks it against EngineReleases::Alive. */
+		/** @brief 0 before the first publication. */
 		std::uint64_t InstalledSequence() const;
 		/** @brief For a reader whose slot indices must outlive the frame. */
 		std::shared_ptr<const RetirementNode> InstalledRetirement() const;

@@ -313,11 +313,11 @@ namespace SceneRenderer
 					heldText += fmt::format("; {} held by: {}", std::get<0>(held[i]), ::Snapshot::VersionHolds::Describe(*holds));
 			return fmt::format(
 				"{} retired, {} recycled in {} batches, {} dropped by a clear; {} object slots retiring; pipeline slots {} of {} alive "
-				"({} top cuts); {} snapshots held past the pool (publication:holders){}, published {}; engine references {} released "
-				"(through publication {}, publication {})",
+				"({} top cuts); {} snapshots held past the pool (publication:holders){}, published {}; engine references {} released, "
+				"publication {}",
 				s.retired, s.recycled, s.batches, s.dropped, tables.objectsRetiring, tables.pipelineSlots.AliveCount(), tables.pipelines.size(),
 				s.pipelinesTrimmed, held.size(), heldText, publishedTables ? publishedTables->publishedSequence : 0, std::exchange(referencesReleased, 0),
-				EngineReleases::pushedThrough.load(std::memory_order_relaxed), publicationSequence);
+				publicationSequence);
 		}
 		TablesPublication TakeTablesPublication() { return std::exchange(tablesPublication, TablesPublication{ .pool = tablesPool.size() }); }
 		const Stats& GetStats() const { return stats; }
@@ -441,7 +441,6 @@ namespace SceneRenderer
 			std::vector<RE::NiPointer<RE::NiRefObject>> references;
 			std::vector<std::shared_ptr<void>> owners;  // their last release runs the engine's destructors
 			std::vector<std::shared_ptr<void>> plain;   // no engine references inside
-			std::uint64_t lastPublication = 0;          // the last one that held its node
 			bool Empty() const { return slots.empty() && imports.empty() && references.empty() && owners.empty() && plain.empty(); }
 		};
 		// Wakes a pass to recycle a returned batch. Out of the world the last holder can go after the lane's last pass.

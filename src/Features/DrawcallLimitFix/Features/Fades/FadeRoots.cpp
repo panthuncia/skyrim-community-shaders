@@ -681,7 +681,7 @@ namespace SceneRenderer::Scene
 				{ "enableFrames", *REL::Relocation<const std::int32_t*>(REL::RelocationID(527629, 414558)).get() } };
 			if (writeBack.present)
 				totals["writeBack"] = { { "applied", writeBack.applied }, { "stale", writeBack.stale }, { "notWritten", writeBack.notWritten },
-					{ "dropped", writeBack.dropped }, { "harvested", writeBack.harvested }, { "harvestedWithEvents", writeBack.harvestedWithEvents }, { "events", writeBack.events },
+					{ "harvested", writeBack.harvested }, { "harvestedWithEvents", writeBack.harvestedWithEvents }, { "events", writeBack.events },
 					{ "overflowed", writeBack.overflowed }, { "missed", writeBack.missed }, { "setsAdded", writeBack.setsAdded }, { "pendingBatches", writeBack.pendingBatches },
 					{ "readyStores", writeBack.readyStores }, { "sinceLastReport", true } };
 			else
