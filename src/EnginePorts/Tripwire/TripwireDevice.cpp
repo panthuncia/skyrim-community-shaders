@@ -606,7 +606,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_SITE(CheckCounter);
 		TW_FOREIGN_DEVICE(CheckCounter(a_desc, a_type, a_active, a_name, a_nameLength, a_units, a_unitsLength, a_description, a_descriptionLength));
-		core.Record(twSite.slot, twSite.method, twCaller, false, {});
+		core.Record(twSite.method, twCaller);
 		Detail::ZeroAt(a_name, a_nameLength);
 		Detail::ZeroAt(a_units, a_unitsLength);
 		Detail::ZeroAt(a_description, a_descriptionLength);
@@ -622,7 +622,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_SITE(CheckCounterInfo);
 		TW_FOREIGN_DEVICE(CheckCounterInfo(a_info));
-		core.Record(twSite.slot, twSite.method, twCaller, false, {});
+		core.Record(twSite.method, twCaller);
 		Detail::Zero(a_info);
 	}
 
@@ -637,7 +637,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_SITE(GetExceptionMode);
 		TW_FOREIGN_DEVICE(GetExceptionMode());
-		core.Record(twSite.slot, twSite.method, twCaller, false, {});
+		core.Record(twSite.method, twCaller);
 		return 0;
 	}
 

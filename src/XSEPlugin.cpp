@@ -11,7 +11,6 @@
 #include "Diagnostics/Sections/Recovery.h"
 #include "Diagnostics/Sections/Sections.h"
 #include "EngineFix.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "EngineZones.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/GraphicsAPI.h"
@@ -226,8 +225,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 		{
 			Diagnostics::Memory::Profile::InstallGame();
 			if (errors.empty()) {
-				// Reports only (CS_ORG_TRIPWIRE_LOG).
-				RenderGraph::Engine::Tripwire::Start();
 				// Nothing unless CS_UPROF_WINDOW names a zone.
 				UProfWindow::Install();
 				// The render graph's test commands (org:). Not in Release builds.

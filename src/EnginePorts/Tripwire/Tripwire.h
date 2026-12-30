@@ -6,12 +6,10 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
-#include <initializer_list>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 #include <winrt/base.h>
 
 namespace org
@@ -27,7 +25,7 @@ namespace org
  * (NativeServices) answer the device, the context and the swap chain, and the context keeps binds and drops draws. Every other method logs
  * its call site once and fails harmlessly. Never pass a handle to the side device (ForeignDraws), which casts it to its own class and
  * crashes. The last Release frees the handle on any thread, but its ORG resource waits for the GPU (RenderGraphRuntime::ReleaseAtFrameEnd).
- * CS_ORG_TRIPWIRE_LOG=1 logs call site reports. Testing/HandleChecks.h tests the handles in a running game.
+ * Testing/HandleChecks.h tests the handles in a running game.
  */
 namespace RenderGraph::Engine::Tripwire
 {
@@ -218,15 +216,6 @@ namespace RenderGraph::Engine::Tripwire
 		using Real = std::remove_pointer_t<decltype(real)>;
 		return Unwrap(static_cast<std::conditional_t<std::is_const_v<T>, const Real, Real>*>(real));
 	}
-
-	/** @brief Starts the periodic report when its switch is on. */
-	void Start();
-
-	/** @brief Logs PluginGaps' summary, and every call site with CS_ORG_TRIPWIRE_LOG=1. */
-	void Report(std::string_view a_reason);
-
-	/** @brief Stops the periodic report and logs the exit report. */
-	void Stop();
 
 	/** @brief Names a code address for logs, with the Address Library ID and offset for game code. */
 	std::string DescribeCaller(const void* a_address);

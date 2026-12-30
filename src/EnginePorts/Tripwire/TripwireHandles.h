@@ -44,19 +44,19 @@ namespace RenderGraph::Engine::Tripwire
 		void Init(Kind a_kind, Options&& a_options, IUnknown* a_wrap);
 
 		/** @brief Whether to forward the call. Records one that is not. */
-		bool Enter(std::uint16_t a_slot, const char* a_method, void* a_caller)
+		bool Enter(const char* a_method, const void* a_caller) const
 		{
 			const bool forward = Wrapped() != nullptr;
 			if (!forward)
-				Record(a_slot, a_method, a_caller, false, {});
+				Record(a_method, a_caller);
 			return forward;
 		}
 
 		/** @brief A context call that reaches nothing. */
 		void Trip(std::uint16_t a_slot, const char* a_method, void* a_caller) const;
 
-		/** @brief Counts a call at a_caller and logs the first one. */
-		void Record(std::uint16_t a_slot, const char* a_method, void* a_caller, bool a_forwarded, std::string_view a_detail) const;
+		/** @brief Logs a call that failed, once per caller (PluginGaps). a_method is a string literal. */
+		void Record(const char* a_method, const void* a_caller, std::string_view a_detail = {}) const;
 
 		std::string Name() const;
 		void SetName(std::string a_name);
@@ -164,7 +164,7 @@ namespace RenderGraph::Engine::Tripwire
 		template <class... Out>
 		HRESULT Fail(const HandleCore& a_core, const CallSite& a_site, Out*... a_outs)
 		{
-			a_core.Record(a_site.slot, a_site.method, a_site.caller, false, {});
+			a_core.Record(a_site.method, a_site.caller);
 			(Zero(a_outs), ...);
 			return E_FAIL;
 		}
@@ -236,7 +236,7 @@ namespace RenderGraph::Engine::Tripwire
 	Ret STDMETHODCALLTYPE Name Params override                                                         \
 	{                                                                                                  \
 		void* const twCaller = _ReturnAddress();                                                       \
-		if (core.Enter(static_cast<std::uint16_t>(Slot::Name), #Name, twCaller)) {                     \
+		if (core.Enter(#Name, twCaller)) {                                                             \
 			[[maybe_unused]] const ::RenderGraph::Engine::Tripwire::Detail::CallSite twSite{          \
 				static_cast<std::uint16_t>(Slot::Name), #Name, twCaller };                             \
 			const ::RenderGraph::Engine::Tripwire::ForeignDraws::OuterCaller twOuter(twCaller);        \
@@ -328,7 +328,7 @@ namespace RenderGraph::Engine::Tripwire
 		HRESULT QueryInterface(HandleCore& a_core, IUnknown* a_self, std::span<const IID> a_iids, REFIID a_riid, void** a_out, void* a_caller);
 		HRESULT SetPrivateData(HandleCore& a_core, REFGUID a_guid, UINT a_size, const void* a_data);
 		HRESULT SetPrivateDataInterface(HandleCore& a_core, REFGUID a_guid, const IUnknown* a_data);
-		HRESULT GetPrivateData(HandleCore& a_core, std::uint16_t a_slot, REFGUID a_guid, UINT* a_size, void* a_data, void* a_caller);
+		HRESULT GetPrivateData(HandleCore& a_core, REFGUID a_guid, UINT* a_size, void* a_data, void* a_caller);
 	}
 
 	/** @brief IUnknown and the private data for every handle class. */
@@ -358,7 +358,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 		HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID a_guid, UINT* a_size, void* a_data) override
 		{
-			return Detail::GetPrivateData(this->core, static_cast<std::uint16_t>(Slot::GetPrivateData), a_guid, a_size, a_data, _ReturnAddress());
+			return Detail::GetPrivateData(this->core, a_guid, a_size, a_data, _ReturnAddress());
 		}
 		HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID a_guid, const IUnknown* a_data) override
 		{
@@ -464,7 +464,7 @@ namespace RenderGraph::Engine::Tripwire
 					resource.copy_to(a_out);
 				return;
 			}
-			if (this->core.Enter(static_cast<std::uint16_t>(Trips::Slot::GetResource), "GetResource", _ReturnAddress())) {
+			if (this->core.Enter("GetResource", _ReturnAddress())) {
 				static_cast<typename Trips::Interface*>(this->core.Wrapped())->GetResource(a_out);
 				return;
 			}

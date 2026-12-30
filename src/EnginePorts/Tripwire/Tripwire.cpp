@@ -9,32 +9,23 @@
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "Utils/D3D.h"
+#include "Utils/Logging.h"
 #include "Utils/Modules.h"
-#include "Utils/Switches.h"
 
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
-#include <condition_variable>
 #include <cstring>
 #include <mutex>
-#include <thread>
-#include <unordered_map>
+#include <vector>
 
 namespace RenderGraph::Engine::Tripwire
 {
 	namespace
 	{
 		constexpr std::size_t kKinds = static_cast<std::size_t>(Kind::Count);
-
-		bool LogRequested()
-		{
-			static const bool requested = Switches::On("CS_ORG_TRIPWIRE_LOG");
-			return requested;
-		}
 
 		struct ImageRange
 		{
@@ -83,42 +74,6 @@ namespace RenderGraph::Engine::Tripwire
 			a_id = after->id;
 			a_within = a_offset - after->offset;
 			return true;
-		}
-
-		struct SiteKey
-		{
-			void* caller;
-			std::uint16_t slot;
-			Kind kind;
-			bool operator==(const SiteKey&) const = default;
-		};
-		struct SiteKeyHash
-		{
-			std::size_t operator()(const SiteKey& a_key) const noexcept
-			{
-				return std::hash<void*>{}(a_key.caller) ^ (static_cast<std::size_t>(a_key.slot) << 40) ^ (static_cast<std::size_t>(a_key.kind) << 56);
-			}
-		};
-		struct Site
-		{
-			const char* method = nullptr;
-			std::string where;
-			std::uint64_t calls = 0;
-			std::uint64_t reported = 0;  // calls at the last report
-			bool forwarded = false;
-		};
-
-		struct Sites
-		{
-			std::mutex lock;
-			std::unordered_map<SiteKey, Site, SiteKeyHash> sites;
-			std::uint64_t calls = 0;
-			std::uint64_t reportedCalls = 0;
-		};
-		Sites& GetSites()
-		{
-			static Sites sites;
-			return sites;
 		}
 
 		struct Classes
@@ -426,78 +381,6 @@ namespace RenderGraph::Engine::Tripwire
 				a_iid.Data4[1], a_iid.Data4[2], a_iid.Data4[3], a_iid.Data4[4], a_iid.Data4[5], a_iid.Data4[6], a_iid.Data4[7]);
 		}
 
-		// Periodic reports list only new or recalled sites so long tours stay short. The exit report lists all.
-		void ReportLocked(Sites& a_sites, std::string_view a_reason, bool a_full)
-		{
-			struct Totals
-			{
-				std::uint64_t sites = 0, calls = 0, failedSites = 0;
-				std::vector<const std::pair<const SiteKey, Site>*> entries;
-			};
-			std::array<Totals, kKinds> perKind{};
-			std::size_t changed = 0;
-			for (const auto& entry : a_sites.sites) {
-				auto& totals = perKind[static_cast<std::size_t>(entry.first.kind)];
-				++totals.sites;
-				totals.calls += entry.second.calls;
-				totals.failedSites += entry.second.forwarded ? 0 : 1;
-				const bool active = entry.second.calls != entry.second.reported;
-				changed += active ? 1 : 0;
-				if (a_full || active)
-					totals.entries.push_back(&entry);
-			}
-			logger::info("[ORG] tripwire report ({}): {} call sites, {} calls, {} sites new or called since the last report{}", a_reason,
-				a_sites.sites.size(), a_sites.calls, changed, a_full ? "" : " (only those are listed)");
-			for (std::size_t kind = 0; kind < kKinds; ++kind) {
-				auto& totals = perKind[kind];
-				if (!totals.sites)
-					continue;
-				logger::info("[ORG] tripwire   {}: {} sites ({} failed, {} forwarded), {} calls", InterfaceName(static_cast<Kind>(kind)), totals.sites,
-					totals.failedSites, totals.sites - totals.failedSites, totals.calls);
-				std::sort(totals.entries.begin(), totals.entries.end(), [](const auto* a_left, const auto* a_right) { return a_left->second.calls > a_right->second.calls; });
-				for (const auto* entry : totals.entries) {
-					const auto& site = entry->second;
-					logger::info("[ORG] tripwire     {} x{}{} from {}, {}", site.method, site.calls,
-						site.reported == 0 ? std::string(" (new)") : fmt::format(" (+{})", site.calls - site.reported), site.where,
-						site.forwarded ? "forwarded" : "failed");
-				}
-			}
-			for (auto& entry : a_sites.sites)
-				entry.second.reported = entry.second.calls;
-			a_sites.reportedCalls = a_sites.calls;
-		}
-
-		struct Reporter
-		{
-			std::mutex lock;
-			std::condition_variable_any wake;
-			std::jthread thread;
-		};
-
-		Reporter& GetReporter()
-		{
-			static Reporter s_reporter;
-			return s_reporter;
-		}
-
-		void ReportLoop(std::stop_token a_stop, std::chrono::seconds a_interval)
-		{
-			SetThreadDescription(GetCurrentThread(), L"CS tripwire report");
-			auto& reporter = GetReporter();
-			for (;;) {
-				{
-					std::unique_lock wait(reporter.lock);
-					if (reporter.wake.wait_for(wait, a_stop, a_interval, [] { return false; }) || a_stop.stop_requested())
-						return;
-				}
-				PluginGaps::Report("periodic");
-				auto& sites = GetSites();
-				std::lock_guard guard(sites.lock);
-				if (sites.calls != sites.reportedCalls)
-					ReportLocked(sites, "periodic", false);
-			}
-		}
-
 		struct KindInfo
 		{
 			const char* name;
@@ -680,39 +563,20 @@ namespace RenderGraph::Engine::Tripwire
 	void HandleCore::Trip(std::uint16_t a_slot, const char* a_method, void* a_caller) const
 	{
 		DrawCensus::NoteCall(a_slot, a_caller);
-		Record(a_slot, a_method, a_caller, false, {});
+		Record(a_method, a_caller);
 	}
 
-	void HandleCore::Record(std::uint16_t a_slot, const char* a_method, void* a_caller, bool a_forwarded, std::string_view a_detail) const
+	void HandleCore::Record(const char* a_method, const void* a_caller, std::string_view a_detail) const
 	{
-		auto& sites = GetSites();
-		// Nothing is behind the native handles, so what fails there is a call some plugin needed.
-		if (!a_forwarded && !IsGameCode(a_caller))
+		a_caller = ForeignDraws::JudgedCaller(a_caller);
+		if (!IsOwnCode(a_caller) && !IsGameCode(a_caller)) {
 			PluginGaps::Note(a_caller, InterfaceName(kind), a_method, "not supported, so it fails or returns null", a_detail);
-		const SiteKey key{ a_caller, a_slot, kind };
-		{
-			std::lock_guard guard(sites.lock);
-			if (const auto known = sites.sites.find(key); known != sites.sites.end()) {
-				++sites.calls;
-				++known->second.calls;
-				return;
-			}
+			return;
 		}
-		// Naming a module takes the loader's lock, and a DLL's entry point may call a handle, so it is done outside this one.
-		const std::string where = DescribeCaller(a_caller);
-		{
-			std::lock_guard guard(sites.lock);
-			++sites.calls;
-			auto [entry, added] = sites.sites.try_emplace(key);
-			++entry->second.calls;
-			if (!added)
-				return;
-			entry->second.method = a_method;
-			entry->second.forwarded = a_forwarded;
-			entry->second.where = where;
-		}
-		logger::warn("[ORG] tripwire: {}::{}{} from {}, {} (handle \"{}\")", InterfaceName(kind), a_method,
-			a_detail.empty() ? std::string() : fmt::format("({})", a_detail), where, a_forwarded ? "forwarded" : "failed", Name());
+		static auto* const seen = new Util::OnceSet;  // never destroyed: handles are called during shutdown
+		if (seen->First(a_caller, a_method, a_detail))
+			logger::warn("[ORG] tripwire: {}::{}{} from {}, failed (handle \"{}\")", InterfaceName(kind), a_method,
+				a_detail.empty() ? std::string() : fmt::format("({})", a_detail), DescribeCaller(a_caller), Name());
 	}
 
 	namespace Detail
@@ -813,12 +677,11 @@ namespace RenderGraph::Engine::Tripwire
 				*a_out = nullptr;
 				return E_NOINTERFACE;
 			}
-			// Another interface escapes the handle, so it is always logged.
-			a_core.Record(0, "QueryInterface", a_caller, a_core.Wrapped() != nullptr, IidText(a_riid));
 			if (a_core.Wrapped()) {
 				const ForeignDraws::OuterCaller outer(a_caller);
 				return a_core.Wrapped()->QueryInterface(a_riid, a_out);
 			}
+			a_core.Record("QueryInterface", a_caller, IidText(a_riid));
 			*a_out = nullptr;
 			return E_NOINTERFACE;
 		}
@@ -873,7 +736,7 @@ namespace RenderGraph::Engine::Tripwire
 			return S_OK;
 		}
 
-		HRESULT GetPrivateData(HandleCore& a_core, std::uint16_t a_slot, REFGUID a_guid, UINT* a_size, void* a_data, void* a_caller)
+		HRESULT GetPrivateData(HandleCore& a_core, REFGUID a_guid, UINT* a_size, void* a_data, void* a_caller)
 		{
 			// D3D11 answers the size alone without a buffer, and MORE_DATA when the entry doesn't fit.
 			HRESULT result = S_OK;
@@ -908,7 +771,7 @@ namespace RenderGraph::Engine::Tripwire
 					std::memcpy(a_data, name.data(), name.size());
 				return result;
 			}
-			if (a_core.Enter(a_slot, "GetPrivateData", a_caller))
+			if (a_core.Enter("GetPrivateData", a_caller))
 				return Child(a_core)->GetPrivateData(a_guid, a_size, a_data);
 			Zero(a_size);
 			return E_FAIL;
@@ -1213,35 +1076,5 @@ namespace RenderGraph::Engine::Tripwire
 	void Retarget(ID3D11UnorderedAccessView* a_handle, Target<D3D11_UNORDERED_ACCESS_VIEW_DESC> a_target)
 	{
 		RetargetAs<UnorderedAccessViewHandle>(a_handle, std::move(a_target));
-	}
-
-	void Report(std::string_view a_reason)
-	{
-		PluginGaps::Report(a_reason);
-		if (!LogRequested())
-			return;
-		auto& sites = GetSites();
-		std::lock_guard guard(sites.lock);
-		ReportLocked(sites, a_reason, true);
-	}
-
-	void Start()
-	{
-		if (!LogRequested())
-			return;
-		const auto seconds = Switches::Number("CS_ORG_TRIPWIRE_LOG_INTERVAL", 60);
-		logger::info("[ORG] tripwire log on (CS_ORG_TRIPWIRE_LOG=1): a report {}", seconds ? fmt::format("every {} s when calls changed, and at exit", seconds) : std::string("at exit"));
-		if (seconds)
-			GetReporter().thread = std::jthread(ReportLoop, std::chrono::seconds(seconds));
-	}
-
-	void Stop()
-	{
-		auto& reporter = GetReporter();
-		if (reporter.thread.joinable()) {
-			reporter.thread.request_stop();
-			reporter.thread.join();
-		}
-		Report("exit");
 	}
 }

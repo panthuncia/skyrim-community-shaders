@@ -1,7 +1,6 @@
 #include "GameExit.h"
 
 #include "Diagnostics/Sections/Recovery.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
 #include "HangWatchdog.h"
 #include "NativeMenu/NativeMenu.h"
@@ -116,7 +115,6 @@ namespace GameExit
 		RenderThread::StopForClose([] {
 			NativeMenu::FinishSaves();
 			Util::FileLane::FinishSaves();
-			RenderGraph::Engine::Tripwire::Stop();
 			RenderGraph::Engine::Native::Shutdown();
 		});
 		if (globals::shaderCache)

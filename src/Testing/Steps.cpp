@@ -22,7 +22,6 @@
 #	include "Utils/Switches.h"
 #	include "Vram/MemProbe.h"
 
-#	include "EnginePorts/Tripwire/Tripwire.h"
 #	include "RenderGraph/Frame/Revision.h"
 
 namespace Testing
@@ -328,7 +327,6 @@ namespace Testing
 			for (const auto& report : exitReports)
 				report();
 		}
-		RenderGraph::Engine::Tripwire::Report("exit");
 		std::string reason;
 		for (const auto& failure : failures)
 			reason += (reason.empty() ? "" : "; ") + failure;

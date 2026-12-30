@@ -305,11 +305,11 @@ Texture contents, host-visible memory and D3D12 are not covered.
 
 The objects in the engine's `ID3D11*` fields are tripwire handles (`src/EnginePorts/Tripwire/Tripwire.h`). A handle counts references, answers its own
 interfaces and returns its description. Every other method fails harmlessly and logs its caller once, as module and offset, so the log's tripwire
-lines name code that still expects a real D3D11 device. `CS_ORG_TRIPWIRE_LOG=1` adds reports with counts.
+lines name code that still expects a real D3D11 device.
 
 - A wrapping handle has another object behind it and forwards calls to it. The device, context and swap chain wrap nothing; CS answers them.
 - `Tripwire::GraphResourceOf(pointer)` gives the ORG resource behind a handle.
-- The last release can come from any thread. The ORG resource goes through `ReleaseAfterGpu`, so the memory outlives the GPU's use.
+- The last release can come from any thread. The ORG resource goes through `RenderGraphRuntime::ReleaseAtFrameEnd`, so the memory outlives the GPU's use.
 - Never give a handle to another D3D11 device, such as the one for other plugins' overlays. It takes the object for one of its own class and crashes.
 
 `tools/generate-tripwire-interfaces.py` makes the method lists (`TripwireInterfaces.inl`) from the Windows SDK's headers. A list that does not match

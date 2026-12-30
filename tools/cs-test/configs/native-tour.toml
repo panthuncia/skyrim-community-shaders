@@ -17,10 +17,6 @@ world-ready+300  shot dragonsreach
 +200             exit
 """
 
-[org]
-tripwire_log = true
-tripwire_log_interval = 20
-
 [expect]
 reach = "world-ready"
 shots = ["start", "whiterun", "dragonsreach"]
