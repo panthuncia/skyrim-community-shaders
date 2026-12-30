@@ -170,9 +170,8 @@ namespace SceneRenderer::Draws
 		std::uint32_t rootsIndex = 0, statesIndex = 0, frameIndex = 0, frustumIndex = 0;
 		std::uint32_t rootReportedIndex = 0, objectReportedIndex = 0, eventsIndex = 0, eventCapacity = 0;
 		std::uint32_t rootSlots = 0, objectSlots = 0;
-		std::uint32_t latchIndex = 0, latchOffset = 0;  // the depth latch while the fade track runs, else 0
 	};
-	static_assert(sizeof(VisibilityEventsConstants) == 48);
+	static_assert(sizeof(VisibilityEventsConstants) == 40);
 	constexpr std::uint32_t kVisibilityEventsConstantWords = sizeof(VisibilityEventsConstants) / 4;
 	constexpr std::uint32_t kVisibilityEventsGroup = 64;
 	/** @brief A slot whose visibility changed since it was last reported. A root's generation is its listing's, an object's is 0. */
@@ -185,10 +184,6 @@ namespace SceneRenderer::Draws
 	};
 	static_assert(sizeof(VisibilityEvent) == 16);
 	constexpr std::uint32_t kVisibilityKindRoot = 0, kVisibilityKindObject = 1;
-	// The fade track's kinds. A root's drawn fade: bits 0-15 the fade in 1/65535ths, 16-17 its source (1 FadeStateCS's state, 2 the seed,
-	// 3 the listed row), then kTrack*. A frame mark: slot and generation are the fade eye's x and y as floats, bits the roots stepped.
-	constexpr std::uint32_t kVisibilityKindRootFade = 2, kVisibilityKindFrame = 3;
-	constexpr std::uint32_t kTrackSourceShift = 16, kTrackInView = 1u << 18, kTrackServiced = 1u << 19, kTrackDrawn = 1u << 20;
 	constexpr std::uint32_t kVisibilityBitVisible = 1u << 0;     // root: InView. object: stamped and not fade-hidden
 	constexpr std::uint32_t kVisibilityBitVerdict = 1u << 2;     // root: FadeStateCS updated it this frame
 	constexpr std::uint32_t kVisibilityBitFadeHidden = 1u << 3;  // object: in view but hidden by its root's fade

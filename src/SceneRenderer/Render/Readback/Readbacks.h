@@ -102,7 +102,6 @@ namespace SceneRenderer::Draws
 			// The reset epoch its frame ran with, 0 for a CPU diff's batch. The verdicts start again at another one.
 			std::uint32_t resetEpoch = 0;
 			bool reset = false;                                          // a CPU diff that reported every verdict again
-			bool complete = true;                                        // every change fit, so no verdict arrives a frame late
 			HeldRetirement<"visibility batch (retirement)"> retirement;  // keeps the slots the events name theirs until decoded
 			HeldTables<"visibility batch"> tables;
 			std::shared_ptr<const EntrySpace> candidates;
@@ -168,20 +167,6 @@ namespace SceneRenderer::Draws
 		std::atomic<std::uint64_t> writeLists{ 0 }, fullWrites{ 0 }, writeNs{ 0 };  // writeNs: the main thread's time
 		std::atomic<std::uint64_t> writesSet{ 0 }, writesCleared{ 0 };
 	};
-
-	/**
-	 * @brief The fade track (`dclf:fade-track`), a diagnostic of what DCLF draws per root and object. VisibilityEventsCS also reports each
-	 * listed root's drawn fade and a frame mark. The decoder flags roots whose state is lost or whose fade jumps or turns back within a few
-	 * frames, and objects that leave or join the drawn set for at most three frames.
-	 */
-	namespace FadeTrack
-	{
-		/** @brief Starting begins the counts again. These may be called from any thread. */
-		void Enable(bool a_on);
-		bool Enabled();
-		/** @brief Logs the counts since the track began. */
-		void Report();
-	}
 
 	/** @brief The readback CPU culls post to from now on. */
 	void AdoptVisibilityReadback(const std::shared_ptr<VisibilityReadback>& a_readback);

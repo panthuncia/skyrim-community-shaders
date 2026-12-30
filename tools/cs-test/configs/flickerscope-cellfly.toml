@@ -8,13 +8,11 @@ steps = """
 world-ready  pin SkyrimClear 13
 +1           pov first
 +1           console tcl
-+1           dclf:fade-track 1
 +60          fly 1:2500:1500:random:1:6:start=2
 +60          [wait=signal:2 wait_s=300] flicker-scope fly
 +0           flicker-watch watch
 +0           [wait=signal:1 wait_s=900] mark fly-end
 +0           flicker-scope-stop fly
-+1           dclf:fade-track report
 +60          exit
 """
 

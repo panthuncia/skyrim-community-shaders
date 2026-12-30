@@ -11,7 +11,6 @@
 #include "Globals.h"
 #include "SceneRenderer/Extensions/MaterialWrites.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
-#include "SceneRenderer/Render/Readback/Readbacks.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Render/Snapshot/ViewBatches.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -126,15 +125,6 @@ namespace DCLF
 			// "dclf:compat=0|1" toggles the compatibility monitor. "dclf:compat-report" writes its report.
 			if (command == "dclf:compat=0" || command == "dclf:compat=1") {
 				Diagnostics::PlayerParity::Request(command == "dclf:compat=1");
-				return true;
-			}
-			// "dclf:fade-track=1|0" starts or stops the fade track, "dclf:fade-track=report" logs its counts (Readbacks.h, FadeTrack).
-			if (command == "dclf:fade-track=1" || command == "dclf:fade-track=0") {
-				Draws::FadeTrack::Enable(command.back() == '1');
-				return true;
-			}
-			if (command == "dclf:fade-track=report") {
-				Draws::FadeTrack::Report();
 				return true;
 			}
 			if (command == "dclf:compat-report") {
