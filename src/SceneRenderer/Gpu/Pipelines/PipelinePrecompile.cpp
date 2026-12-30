@@ -800,11 +800,11 @@ namespace SceneRenderer
 		const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(PipelinePrecompileDetail::Clock::now() - p.startedAt).count();
 		// Builds at once on average, play's included.
 		const double atOnce = ms > 0 ? static_cast<double>(BuildPumpBusyNanoseconds() - p.pumpBusyAtStart) / 1e6 / static_cast<double>(ms) : 0.0;
-		logger::info("[DCLF] pipeline precompile: done in {} ms ({:.1f} builds at once on average): {} keys ({}{}), {} built, {} failed{}, {} left for play, {} shader stages no precompile asked for, {} moved ahead when play asked for them", ms, atOnce,
+		logger::info("[DCLF] pipeline precompile: done in {} ms ({:.1f} builds at once on average): {} keys ({}{}), {} built, {} failed{}, {} left for play, {} moved ahead when play asked for them", ms, atOnce,
 			p.total.load(std::memory_order_relaxed), p.sources, p.otherTargets ? fmt::format("; {} for other targets or features skipped", p.otherTargets) : std::string(),
 			p.built.load(std::memory_order_relaxed), p.failed.load(std::memory_order_relaxed),
 			p.expandedFailed ? fmt::format(" ({} of them expanded keys, now listed as unbuildable)", p.expandedFailed) : std::string(),
-			p.deferred.load(std::memory_order_relaxed), p.stageCompiles, p.promoted);
+			p.deferred.load(std::memory_order_relaxed), p.promoted);
 		// So a session that crashes later does not compile these stages again. The save writes a large file, so not on the lane.
 		(void)::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Background, org::async::TaskDispatch::Cpu,
 			"DCLF startup stages", [](const org::async::TaskContext&) { Util::FinishShaderStoreBatch("DCLF pipelines"); });

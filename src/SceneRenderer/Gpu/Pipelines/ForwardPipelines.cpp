@@ -76,7 +76,7 @@ namespace SceneRenderer
 			!shadowLayout)
 			return;
 		ProgramFailure programFailed;
-		const auto program = ShaderPrograms::Get().FindShadow(kRefractionTechnique, *input->refractionUtility, nullptr, &programFailed);
+		const auto program = ShaderPrograms::Get().FindShadow(kRefractionTechnique, *input->refractionUtility, &programFailed);
 		if (programFailed.failed) {
 			if (!a_lines && precompile.refractionStartupOnly)
 				return ForgetStartupRefraction(ProgramFailureReason(programFailed));

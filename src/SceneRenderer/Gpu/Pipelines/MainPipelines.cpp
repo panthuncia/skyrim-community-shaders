@@ -179,17 +179,10 @@ namespace SceneRenderer
 		// one built before and released, which comes back from warm caches.
 		const bool startup = precompile.main.keys.contains(a_key);
 		const bool warmed = l.warmed.contains(a_key);
-		std::uint8_t onDemand = 0;
 		ProgramFailure programFailed;
 		const auto* shader = member ? static_cast<const RE::BSShader*>(input->familySource[f]) : input->lighting;
 		const auto program = member ? ShaderPrograms::Get().FindFamily(family, a_key, *shader, &programFailed) :
-		                              ShaderPrograms::Get().Find(a_key, *input->lighting, &onDemand, &programFailed);
-		if (onDemand && startup)
-			++precompile.stageCompiles;
-		else if (onDemand)
-			logger::warn("[DCLF] on-demand SPIR-V compile: Lighting {} that no precompile requested ({}), for pipeline slot {}: {}", ShaderPrograms::OnDemandStages(onDemand),
-				SIE::ShaderCache::Instance().IsCompiling() ? "Community Shaders' compile workers still busy" : "Community Shaders' compile workers idle", slot,
-				DescribeKey(a_key));
+		                              ShaderPrograms::Get().Find(a_key, *input->lighting, &programFailed);
 		const auto manifestTag = MainManifestTag(a_key);
 		auto manifestIdentity = MainManifestIdentity(a_key, input->targets, *input->frontCCW);
 		const auto fail = [&] {

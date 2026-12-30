@@ -228,21 +228,8 @@ namespace SceneRenderer
 		std::uint8_t remaining = 0;
 		std::shared_ptr<P> program;  // shared with the builds made from it
 		bool failed = false;
-		std::string error;          // a failed stage's name and messages. Empty without a compiler
-		std::uint8_t onDemand = 0;  // stages no precompile had asked for
-		std::chrono::steady_clock::time_point requested;
+		std::string error;  // a failed stage's name and messages. Empty without a compiler
 	};
-
-	std::string ShaderPrograms::OnDemandStages(std::uint8_t a_stages)
-	{
-		std::string text;
-		for (const auto& [bit, name] : { std::pair{ kOnDemandVertex, "VS" }, std::pair{ kOnDemandPixel, "PS" }, std::pair{ kOnDemandDepthPixel, "depth PS" },
-				 std::pair{ kOnDemandPulledVertex, "pulled VS" }, std::pair{ kOnDemandPulledDepthPixel, "pulled depth PS" }, std::pair{ kOnDemandPulledPixel, "pulled PS" },
-				 std::pair{ kOnDemandPulledDepthVertex, "pulled depth VS" }, std::pair{ kOnDemandPulledDepthTexVertex, "pulled depth texture VS" } })
-			if (a_stages & bit)
-				text += fmt::format("{}{}", text.empty() ? "" : ", ", name);
-		return text;
-	}
 
 	ShaderPrograms& ShaderPrograms::Get()
 	{
@@ -795,8 +782,8 @@ namespace SceneRenderer
 		ankerl::unordered_dense::map<StageKey, std::vector<StageWaiter>, StageKeyHash> waiting;
 		std::vector<StageWaiter> ready;
 
-		// a_created: this call made the request. a_startup: StartupStages counts it then. Null without a compiler. Stages belong to one sources generation.
-		StagePtr Request(ShaderPrograms& owner, const RE::BSShader& shader, const ShaderStageSpec& spec, bool* a_created = nullptr, bool a_startup = false)
+		// a_startup: StartupStages counts it if this call makes the request. Null without a compiler. Stages belong to one sources generation.
+		StagePtr Request(ShaderPrograms& owner, const RE::BSShader& shader, const ShaderStageSpec& spec, bool a_startup = false)
 		{
 			bool effectivePulled = false;
 			const StageKey key = StageKeyOf(shader, spec, effectivePulled);
@@ -832,17 +819,15 @@ namespace SceneRenderer
 				std::lock_guard lock(mutex);
 				stages.insert_or_assign(key, stage);
 			}
-			if (a_created)
-				*a_created = true;
 			return stage;
 		}
 
 		template <std::size_t N>
-		std::array<StagePtr, N> RequestAll(ShaderPrograms& owner, const RE::BSShader& shader, const std::array<ShaderStageSpec, N>& a_stages, bool* a_created)
+		std::array<StagePtr, N> RequestAll(ShaderPrograms& owner, const RE::BSShader& shader, const std::array<ShaderStageSpec, N>& a_stages)
 		{
 			std::array<StagePtr, N> out;
 			for (std::size_t i = 0; i < N; ++i)
-				out[i] = Request(owner, shader, a_stages[i], a_created ? &a_created[i] : nullptr);
+				out[i] = Request(owner, shader, a_stages[i]);
 			return out;
 		}
 
@@ -915,9 +900,9 @@ namespace SceneRenderer
 	void ShaderPrograms::PrepareStages(const PipelineKey& a_key, Api::ProgramFamily a_family, const RE::BSShader& a_shader)
 	{
 		if (a_family == Api::ProgramFamily::Count)
-			(void)stages->RequestAll(*this, a_shader, LightingStages(a_key), nullptr);
+			(void)stages->RequestAll(*this, a_shader, LightingStages(a_key));
 		else
-			(void)stages->RequestAll(*this, a_shader, FamilyStages(a_key), nullptr);
+			(void)stages->RequestAll(*this, a_shader, FamilyStages(a_key));
 	}
 
 	ShaderPrograms::StageCounts ShaderPrograms::CountStages()
@@ -949,7 +934,7 @@ namespace SceneRenderer
 			// A pulled pixel stage, and a family's pulled vertex stage, take their key's runtime descriptors as literals, which are not known here.
 			// They compile on demand.
 			const auto request = [&](const ShaderStageSpec& a_stage) {
-				const auto stage = stages->Request(*this, *shader, a_stage, nullptr, true);
+				const auto stage = stages->Request(*this, *shader, a_stage, true);
 				if (!stage || !(lighting || utility))
 					return;
 				stage->required.store(true);
@@ -979,7 +964,7 @@ namespace SceneRenderer
 			// Not required: the set is closed form, so it may hold a technique no caster draws with. What uses it is not drawn.
 			for (const std::uint32_t technique : derived.techniques)
 				for (const auto& stage : ShadowStages(technique))
-					(void)stages->Request(*this, *utility, stage, nullptr, true);
+					(void)stages->Request(*this, *utility, stage, true);
 		});
 	}
 
@@ -1021,17 +1006,11 @@ namespace SceneRenderer
 	{
 		a_slot = std::make_unique<E>();
 		auto& entry = *a_slot;
-		std::array<bool, std::tuple_size_v<decltype(entry.stages)>> created{};
-		entry.stages = a_makeStages(created.data());
+		entry.stages = a_makeStages();
 		if (!stages->Await(static_cast<StageUser>(a_user), a_id, entry.stages, entry.remaining)) {
 			entry.failed = true;
 			a_failed.fetch_add(1, std::memory_order_relaxed);
 		}
-		// After a reload every stage is requested here, so skip the on-demand warning.
-		// The foliage stages past the flags' bits follow from the key, as the literal ones do.
-		for (std::size_t i = 0; i < std::min<std::size_t>(created.size(), 8) && !entriesGeneration; ++i)
-			entry.onDemand |= created[i] ? static_cast<std::uint8_t>(1u << i) : std::uint8_t(0);
-		entry.requested = std::chrono::steady_clock::now();
 		if (a_requested)
 			a_requested->fetch_add(1, std::memory_order_relaxed);
 		return entry;
@@ -1048,24 +1027,15 @@ namespace SceneRenderer
 		}
 	}
 
-	std::shared_ptr<const ShaderPrograms::Program> ShaderPrograms::Find(const PipelineKey& a_key, RE::BSShader& a_lighting, std::uint8_t* a_onDemand, ProgramFailure* a_failed)
+	std::shared_ptr<const ShaderPrograms::Program> ShaderPrograms::Find(const PipelineKey& a_key, RE::BSShader& a_lighting, ProgramFailure* a_failed)
 	{
-		if (a_onDemand)
-			*a_onDemand = 0;
 		if (!Enabled())
 			return Found<Entry>(nullptr, a_failed);
 		const std::uint64_t id = LightingProgramId(a_key);
 		auto& slot = entries[id];
-		if (!slot) {
+		if (!slot)
 			MakeEntry(slot, static_cast<std::uint8_t>(StageUser::Lighting), id, &laneStats.requested, laneStats.failed,
-				[&](bool* a_created) { return stages->RequestAll(*this, a_lighting, LightingStages(a_key), a_created); });
-			// The literal stages follow from the key, so no precompile asks for them and their compile here is expected. Nor does one
-			// ask for a late depth pixel stage, which follows from the key's raster flags.
-			slot->onDemand &= static_cast<std::uint8_t>(
-				~(kOnDemandPulledDepthPixel | kOnDemandPulledPixel | kOnDemandPulledDepthTexVertex | (LateDepthOf(a_key) ? kOnDemandPixel : 0)));
-			if (a_onDemand)
-				*a_onDemand = slot->onDemand;
-		}
+				[&] { return stages->RequestAll(*this, a_lighting, LightingStages(a_key)); });
 		return Found(slot.get(), a_failed);
 	}
 
@@ -1077,24 +1047,18 @@ namespace SceneRenderer
 		auto& slot = familyEntries[static_cast<std::size_t>(a_family)][id];
 		if (!slot)
 			MakeEntry(slot, static_cast<std::uint8_t>(FamilyUser(a_family)), id, &laneStats.requested, laneStats.failed,
-				[&](bool*) { return stages->RequestAll(*this, a_shader, FamilyStages(a_key), nullptr); });
+				[&] { return stages->RequestAll(*this, a_shader, FamilyStages(a_key)); });
 		return Found(slot.get(), a_failed);
 	}
 
-	std::shared_ptr<const ShaderPrograms::ShadowProgram> ShaderPrograms::FindShadow(std::uint32_t a_technique, RE::BSShader& a_utility,
-		std::uint8_t* a_onDemand, ProgramFailure* a_failed)
+	std::shared_ptr<const ShaderPrograms::ShadowProgram> ShaderPrograms::FindShadow(std::uint32_t a_technique, RE::BSShader& a_utility, ProgramFailure* a_failed)
 	{
-		if (a_onDemand)
-			*a_onDemand = 0;
 		if (!Enabled())
 			return Found<ShadowEntry>(nullptr, a_failed);
 		auto& slot = shadowEntries[a_technique];
-		if (!slot) {
+		if (!slot)
 			MakeEntry(slot, static_cast<std::uint8_t>(StageUser::Shadow), a_technique, &laneStats.shadowRequested, laneStats.shadowFailed,
-				[&](bool* a_created) { return stages->RequestAll(*this, a_utility, ShadowStages(a_technique), a_created); });
-			if (a_onDemand)
-				*a_onDemand = slot->onDemand;
-		}
+				[&] { return stages->RequestAll(*this, a_utility, ShadowStages(a_technique)); });
 		return Found(slot.get(), a_failed);
 	}
 
@@ -1105,7 +1069,7 @@ namespace SceneRenderer
 		auto& slot = drawFamilyEntries[static_cast<std::size_t>(a_family)];
 		if (!slot)
 			MakeEntry(slot, static_cast<std::uint8_t>(DrawFamilyUser(a_family, false)), 0, nullptr, laneStats.failed,
-				[&](bool*) { return stages->RequestAll(*this, a_shader, DrawFamilyStages(a_family), nullptr); });
+				[&] { return stages->RequestAll(*this, a_shader, DrawFamilyStages(a_family)); });
 		return Found(slot.get(), a_failed);
 	}
 
@@ -1117,7 +1081,7 @@ namespace SceneRenderer
 		auto& slot = forwardEntries[id];
 		if (!slot)
 			MakeEntry(slot, static_cast<std::uint8_t>(StageUser::Forward), id, nullptr, laneStats.failed,
-				[&](bool*) { return stages->RequestAll(*this, a_lighting, ForwardStages(a_descriptors), nullptr); });
+				[&] { return stages->RequestAll(*this, a_lighting, ForwardStages(a_descriptors)); });
 		return Found(slot.get(), a_failed);
 	}
 
@@ -1128,33 +1092,13 @@ namespace SceneRenderer
 		auto& slot = drawFamilyForwardEntries[static_cast<std::size_t>(a_family)];
 		if (!slot)
 			MakeEntry(slot, static_cast<std::uint8_t>(DrawFamilyUser(a_family, true)), 0, nullptr, laneStats.failed,
-				[&](bool*) { return stages->RequestAll(*this, a_shader, DrawFamilyForwardStages(a_family), nullptr); });
+				[&] { return stages->RequestAll(*this, a_shader, DrawFamilyForwardStages(a_family)); });
 		return Found(slot.get(), a_failed);
 	}
 
 	namespace
 	{
 		const CompiledStage& ArtifactOf(const StagePtr& a_stage) { return a_stage->result; }
-
-		// Report how an on-demand stage turned out: compiled, or found in the disk cache.
-		// An entry's onDemand bit i is its stage i.
-		template <class E>
-		void OnDemandOutcome(const std::string& a_what, const E& a_entry)
-		{
-			if (!a_entry.onDemand)
-				return;
-			std::uint8_t compiled = 0, cached = 0, failed = 0;
-			for (std::size_t i = 0; i < std::min<std::size_t>(a_entry.stages.size(), 8); ++i) {
-				const auto bit = static_cast<std::uint8_t>(1u << i);
-				const auto& artifact = ArtifactOf(a_entry.stages[i]);
-				if (a_entry.onDemand & bit)
-					(!artifact ? failed : artifact.fromCache ? cached :
-															   compiled) |= bit;
-			}
-			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a_entry.requested).count();
-			logger::warn("[DCLF] on-demand SPIR-V {} done after {:.0f} ms: compiled now [{}], from the disk cache [{}], failed [{}]", a_what, ms,
-				ShaderPrograms::OnDemandStages(compiled), ShaderPrograms::OnDemandStages(cached), ShaderPrograms::OnDemandStages(failed));
-		}
 
 		/**
 		 * @brief Fans completed stages out to the entries waiting for them. a_arrive returns -1 if not done yet, 0 if counted, 1 if last.
@@ -1279,7 +1223,6 @@ namespace SceneRenderer
 				{
 					const auto technique = static_cast<std::uint32_t>(id);
 					auto& entry = *shadowEntries.find(technique)->second;
-					OnDemandOutcome(fmt::format("Utility technique {:08X}", technique), entry);
 					FinishEntry(entry, &laneStats.shadowReady, laneStats.shadowFailed,
 						[&](std::size_t a_stage) { return fmt::format("SPIR-V build of Utility {} {:08X} failed", a_stage ? "PS" : "VS", technique); });
 					a_finished.shadow.push_back(technique);
@@ -1315,7 +1258,6 @@ namespace SceneRenderer
 			}
 			auto& entry = *entries.find(id)->second;
 			a_finished.lighting.push_back(id);
-			OnDemandOutcome(fmt::format("Lighting VS {:08X} PS {:08X}", vertex, pixel), entry);
 			FinishEntry(entry, &laneStats.ready, laneStats.failed, [&](std::size_t a_stage) {
 				static constexpr const char* kStages[] = { "VS", "PS", "PS (depth)", "VS (pulled)", "PS (pulled depth)", "PS (pulled)", "VS (pulled depth)",
 					"VS (pulled depth texture)", "VS (foliage IDs)", "PS (foliage IDs)", "CS (foliage pose)", "CS (foliage lighting)" };

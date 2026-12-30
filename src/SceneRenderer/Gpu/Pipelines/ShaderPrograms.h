@@ -183,14 +183,8 @@ namespace SceneRenderer
 
 		bool Enabled() const;
 
-		/** @brief The stages a runtime request had to compile because no precompile had asked for them. */
-		static constexpr std::uint8_t kOnDemandVertex = 1, kOnDemandPixel = 2, kOnDemandDepthPixel = 4, kOnDemandPulledVertex = 8,
-									  kOnDemandPulledDepthPixel = 16, kOnDemandPulledPixel = 32, kOnDemandPulledDepthVertex = 64,
-									  kOnDemandPulledDepthTexVertex = 128;
-		static std::string OnDemandStages(std::uint8_t a_stages);
-
 		/** @brief The pipeline lane. Requests the program on the first call. Null until it is made. */
-		std::shared_ptr<const Program> Find(const PipelineKey& a_key, RE::BSShader& a_lighting, std::uint8_t* a_onDemand = nullptr, ProgramFailure* a_failed = nullptr);
+		std::shared_ptr<const Program> Find(const PipelineKey& a_key, RE::BSShader& a_lighting, ProgramFailure* a_failed = nullptr);
 		/** @brief Whether the colour build can discard: Lighting.hlsl does so only under DO_ALPHA_TEST and SPARKLE. */
 		static constexpr bool LightingPixelDiscards(std::uint32_t a_pixel)
 		{
@@ -240,8 +234,7 @@ namespace SceneRenderer
 			}
 		};
 		/** @brief The pipeline lane. Null while they build. */
-		std::shared_ptr<const ShadowProgram> FindShadow(std::uint32_t a_technique, RE::BSShader& a_utility,
-			std::uint8_t* a_onDemand = nullptr, ProgramFailure* a_failed = nullptr);
+		std::shared_ptr<const ShadowProgram> FindShadow(std::uint32_t a_technique, RE::BSShader& a_utility, ProgramFailure* a_failed = nullptr);
 
 		struct DrawProgram
 		{

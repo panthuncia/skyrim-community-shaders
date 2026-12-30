@@ -99,18 +99,11 @@ namespace SceneRenderer
 		const std::string casters = asked != s.asked.end() ? DescribeShadowCasters(asked->second.casterKey, asked->second.occlusion) : std::string("for no recorded caster");
 		// Built before play, so not logged as on demand.
 		const bool startup = precompile.shadow.keys.contains(a_key);
-		std::uint8_t onDemand = 0;
 		ProgramFailure programFailed;
 		const ShadowRasterState rasterState = (*input->shadowStates)[a_key.viewState - 1];
 		// A window-clip state's casters are clipped at the window entries by their program.
 		const std::uint32_t programTechnique = a_key.technique | (rasterState.windowClip ? kShadowWindowCasterTechnique : 0u);
-		const auto program = ShaderPrograms::Get().FindShadow(programTechnique, *input->utility, &onDemand, &programFailed);
-		if (onDemand && startup)
-			++precompile.stageCompiles;
-		else if (onDemand)
-			logger::warn("[DCLF] on-demand SPIR-V compile: Utility {} of technique {:08X} outside the derived stage batch, unexpected ({}), {}", ShaderPrograms::OnDemandStages(onDemand),
-				a_key.technique, SIE::ShaderCache::Instance().IsCompiling() ? "Community Shaders' compile workers still busy" : "Community Shaders' compile workers idle",
-				casters);
+		const auto program = ShaderPrograms::Get().FindShadow(programTechnique, *input->utility, &programFailed);
 		auto manifestIdentity = ShadowManifestIdentity(a_key, rasterState);
 		if (programFailed.failed) {
 			if (StartupOnly(a_key))
