@@ -35,14 +35,8 @@ namespace SceneRenderer::Api
 		GateReleases,
 		// Coordinator gate lines, on the scene lane. Logged.
 		SceneCoordinatorGates,
-		// Coordinator set lines, on the scene lane, right after the "DCLF set:" line. Logged.
-		SceneCoordinatorSet,
 		// Coordinator scene lines, on the scene lane. Text.
 		SceneCoordinatorSegments,
-		// Coordinator lines after the material records, on the scene lane. Text.
-		SceneCoordinatorMaterials,
-		// Fragments appended inside the coordinator's delta line. Each starts with "; " and has no newline. Only when the line prints.
-		SceneCoordinatorDelta,
 		// Coordinator statistics for its last pass, on the scene lane, under CS_DCLF_STATS. Logged.
 		SceneCoordinatorLastPass,
 		// Shadow view statistics on report frames with CS_DCLF_STATS and shadows on. Logged.
@@ -58,15 +52,13 @@ namespace SceneRenderer::Api
 	constexpr bool ReportPointComposesText(ReportPoint a_point)
 	{
 		return a_point == ReportPoint::AsyncWorkWriteBack || a_point == ReportPoint::AsyncWorkViews || a_point == ReportPoint::AccumulatedWrites || a_point == ReportPoint::AsyncWorkForward || a_point == ReportPoint::AsyncWork ||
-		       a_point == ReportPoint::AsyncWorkFamilies || a_point == ReportPoint::SceneFrame || a_point == ReportPoint::SceneCoordinatorSegments ||
-		       a_point == ReportPoint::SceneCoordinatorMaterials || a_point == ReportPoint::SceneCoordinatorDelta || a_point == ReportPoint::CaptureCensus ||
+		       a_point == ReportPoint::AsyncWorkFamilies || a_point == ReportPoint::SceneFrame || a_point == ReportPoint::SceneCoordinatorSegments || a_point == ReportPoint::CaptureCensus ||
 		       a_point == ReportPoint::CaptureGrowth;
 	}
 
 	constexpr bool ReportPointTakesComponents(ReportPoint a_point)
 	{
-		return a_point == ReportPoint::SceneCoordinatorGates || a_point == ReportPoint::SceneCoordinatorSet || a_point == ReportPoint::SceneCoordinatorSegments ||
-		       a_point == ReportPoint::SceneCoordinatorMaterials || a_point == ReportPoint::SceneCoordinatorDelta ||
+		return a_point == ReportPoint::SceneCoordinatorGates || a_point == ReportPoint::SceneCoordinatorSegments ||
 		       a_point == ReportPoint::SceneCoordinatorLastPass || a_point == ReportPoint::CaptureCensus || a_point == ReportPoint::CaptureGrowth;
 	}
 

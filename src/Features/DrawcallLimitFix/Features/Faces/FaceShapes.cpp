@@ -13,9 +13,7 @@
 #include <ORGModuleServices/Buffers/RangeAllocator.h>
 #include <ankerl/unordered_dense.h>
 
-#include <algorithm>
 #include <memory>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -37,10 +35,6 @@ namespace DCLF::Features::Faces
 			ankerl::unordered_dense::map<const RE::NiNode*, std::vector<RE::BSGeometry*>> faceHeads;
 			std::vector<const RE::NiNode*> facePublished, faceStale;
 			ankerl::unordered_dense::map<const RE::BSGeometry*, const RE::NiNode*> listedHeads;  // each is in its head's list in faceHeads
-			struct Counts
-			{
-				std::uint64_t walks = 0, published = 0, updated = 0, written = 0;
-			} counts;
 		};
 
 		std::uint32_t StreamRowOf(const SceneTables& a_tables, std::uint32_t a_slot)
@@ -82,7 +76,7 @@ namespace DCLF::Features::Faces
 		}
 
 		// Shapes that are waiting, mismatched or under a stale head are rewritten instead.
-		void ApplyFacePublications(const Api::CoordinatorComponentContext& a_context, FaceShapes& a_state, Api::WalkScheduling& a_scheduling)
+		void ApplyFacePublications(const Api::CoordinatorComponentContext& a_context, FaceShapes& a_state)
 		{
 			auto& tables = a_context.tables;
 			for (const auto* head : a_state.faceStale) {
@@ -90,12 +84,10 @@ namespace DCLF::Features::Faces
 				if (it == a_state.faceHeads.end())
 					continue;
 				for (auto* geometry : it->second)
-					if (a_context.ScheduleWrite(geometry))
-						++a_scheduling.written;
+					a_context.ScheduleWrite(geometry);
 			}
 			a_state.faceStale.clear();
 			auto& snapshots = FaceSnapshots::Get();
-			a_scheduling.events += a_state.facePublished.size();
 			for (const auto* head : a_state.facePublished) {
 				const auto it = a_state.faceHeads.find(head);
 				if (it == a_state.faceHeads.end())
@@ -106,24 +98,20 @@ namespace DCLF::Features::Faces
 						continue;
 					const std::uint32_t index = StreamRowOf(tables, entry.slot);
 					if (index == kNoStreamRow) {
-						if (entry.streamWaiting) {
+						if (entry.streamWaiting)
 							a_context.ScheduleWrite(geometry);
-							++a_scheduling.written;
-						}
 						continue;
 					}
 					auto& stream = tables.streamRows[index];
 					auto view = snapshots.View(geometry, head);
 					if (!view.positions || view.vertexCount != stream.count) {
 						a_context.ScheduleWrite(geometry);
-						++a_scheduling.written;
 						continue;
 					}
 					stream.vertices = view.positions;
 					stream.generation = view.generation;
 					stream.owner = std::move(view.owner);
 					++tables.streamStamp;
-					++a_scheduling.updated;
 				}
 			}
 			a_state.facePublished.clear();
@@ -147,25 +135,12 @@ namespace DCLF::Features::Faces
 		void Scheduling(const Api::CoordinatorComponentContext& a_context, Api::WalkScheduling& a_scheduling)
 		{
 			auto& state = a_context.State<FaceShapes>();
-			++state.counts.walks;
 			if (a_scheduling.full) {
 				state.facePublished.clear();
 				state.faceStale.clear();
 				return;
 			}
-			ApplyFacePublications(a_context, state, a_scheduling);
-			state.counts.published += a_scheduling.events;
-			state.counts.updated += a_scheduling.updated;
-			state.counts.written += a_scheduling.written;
-		}
-
-		void DeltaLine(const Api::CoordinatorComponentContext& a_context, std::string& a_text)
-		{
-			auto& c = a_context.State<FaceShapes>().counts;
-			const double n = static_cast<double>(std::max<std::uint64_t>(c.walks, 1));
-			a_text += fmt::format("; face publications {:.1f}/frame: {:.1f} streams updated in place, {:.2f} shapes written", c.published / n, c.updated / n,
-				c.written / n);
-			c = {};
+			ApplyFacePublications(a_context, state);
 		}
 
 		void WalkEnded(const Api::CoordinatorComponentContext& a_context)
@@ -267,11 +242,10 @@ namespace DCLF::Features::Faces
 
 	void RegisterShapes(Api::InstallContext& a_context)
 	{
-		const auto component = a_context.RegisterCoordinatorComponent({ .name = "faces",
+		a_context.RegisterCoordinatorComponent({ .name = "faces",
 			.make = &Make,
 			.walk = { .begun = &WalkBegun, .scheduling = &Scheduling, .ended = &WalkEnded },
 			.retirement = { .reset = &Reset, .forgot = &Forgot, .recycled = &Recycled },
 			.entryClass = { .follows = Api::EntryClass::DynamicShape, .takes = true, .listed = &Listed, .resolve = &Resolve, .streamed = &Streamed } });
-		a_context.RegisterReportLines({ .name = "face publications", .point = Api::ReportPoint::SceneCoordinatorDelta, .component = component, .componentText = &DeltaLine });
 	}
 }

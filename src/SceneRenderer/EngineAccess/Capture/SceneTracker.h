@@ -150,9 +150,6 @@ namespace SceneRenderer
 		/** @brief Any thread. Since the start, with those CountUnheldEdit counted. */
 		static std::uint64_t UnheldEdits();
 
-		/** @brief Any thread. Held detaches PushCaptured pushed ahead of a capture of their root since the last call. */
-		static std::uint64_t TakeHeldDetachesBeforeCapture();
-
 	private:
 		void Push(Event* a_event);
 		void PushAttachedHeld(RE::NiAVObject* a_child, const RE::NiAVObject* a_parent);

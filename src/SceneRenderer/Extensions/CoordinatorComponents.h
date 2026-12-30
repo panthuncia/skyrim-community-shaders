@@ -166,9 +166,6 @@ namespace SceneRenderer::Api
 	{
 	public:
 		bool full;
-		std::uint64_t events = 0;   // these three are the component's own counts, for its report lines
-		std::uint64_t updated = 0;  // slots updated in place
-		std::uint64_t written = 0;  // writes scheduled through ScheduleWrite
 	};
 
 	// A walk's write of an entry of the followed class, and the second vertex stream resolve gives it. Lives on the merge's stack.
