@@ -474,7 +474,7 @@ struct VolumetricLightingPasses::Impl
 		if (!(interior ? a_in.Get(s.InteriorEnabled) : a_in.Get(s.ExteriorEnabled)))
 			return {};
 		return SizeOf(interior ? feature.VolumeSizeFor(a_in.Get(s.InteriorQuality), a_in.Get(s.InteriorCustomSize)) :
-		                         feature.VolumeSizeFor(a_in.Get(s.ExteriorQuality), a_in.Get(s.ExteriorCustomSize)));
+								 feature.VolumeSizeFor(a_in.Get(s.ExteriorQuality), a_in.Get(s.ExteriorCustomSize)));
 	}
 
 	/** @brief Whether the client exists: the VL render has run with the sky's noise gradient. */
