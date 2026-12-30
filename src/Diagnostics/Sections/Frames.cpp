@@ -8,12 +8,13 @@
 #include "Utils/Clocks.h"
 #include "Utils/Format.h"
 #include "Utils/FrameTiming.h"
-#include "Vram/VramLedger.h"
 
 #include <BasicTelemetry/ProcessMemory.h>
+#include <ORGModuleServices/Async/LatestSlot.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <iterator>
 #include <map>
 #include <numeric>
@@ -130,53 +131,30 @@ namespace Diagnostics::Sections
 
 		struct SlowFigures
 		{
-			std::uint64_t vram = 0;  // device-local usage as the driver reports it
 			basic_telemetry::process_memory::Gpu gpu;
 			basic_telemetry::process_memory::Process process;
 			basic_telemetry::process_memory::GpuClocks clocks;
 		};
 
-		/** @brief Reads SlowFigures on a worker, one read at a time: the driver can take a millisecond. The render thread calls it. */
-		class SlowReader
+		/** @brief Reads SlowFigures on a worker, one read at a time: the driver can take a millisecond. */
+		struct SlowReader
 		{
-		public:
 			void Ask(Luid a_adapter)
 			{
-				auto idle = State::Idle;
-				if (!state.compare_exchange_strong(idle, State::Reading, std::memory_order_acquire))
+				if (reading.exchange(true, std::memory_order_acquire))
 					return;
 				const bool posted = RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "capture memory figures", [this, a_adapter] {
 					namespace Memory = basic_telemetry::process_memory;
-					figures = { Vram::DeviceLocalUsage(), Memory::ReadGpu(a_adapter.low, a_adapter.high), Memory::ReadProcess(),
-						Memory::ReadGpuClocks(a_adapter.low, a_adapter.high) };
-					state.store(State::Ready, std::memory_order_release);
+					read.Post(std::make_unique<SlowFigures>(SlowFigures{ Memory::ReadGpu(a_adapter.low, a_adapter.high), Memory::ReadProcess(),
+						Memory::ReadGpuClocks(a_adapter.low, a_adapter.high) }));
+					reading.store(false, std::memory_order_release);
 				});
 				if (!posted)
-					state.store(State::Idle, std::memory_order_release);
-			}
-			void Take(SlowFigures& a_figures)
-			{
-				if (state.load(std::memory_order_acquire) != State::Ready)
-					return;
-				a_figures = figures;
-				state.store(State::Idle, std::memory_order_release);
-			}
-			/** @brief Lets go of a finished read, which is from before now. */
-			void Drop()
-			{
-				SlowFigures old;
-				Take(old);
+					reading.store(false, std::memory_order_release);
 			}
 
-		private:
-			enum class State : std::uint8_t
-			{
-				Idle,     // the render thread's
-				Reading,  // the worker's
-				Ready     // the render thread's, a finished read
-			};
-			std::atomic<State> state{ State::Idle };
-			SlowFigures figures;
+			std::atomic<bool> reading{ false };
+			org::async::LatestSlot<SlowFigures> read;
 		};
 
 		/** @brief What the columns carry from one Present to the next. */
@@ -203,14 +181,9 @@ namespace Diagnostics::Sections
 											   a_row.Whole(c.keys.frame);
 											   a_row.Real(Util::TicksToMs(c.keys.qpc - std::exchange(c.lastQpc, c.keys.qpc)), 3);
 										   } });
-			Capture::RegisterFrameColumns({ 20, { "queued_coordinator", "queued_preparation", "queued_scene", "queued_streaming" }, [](Row& a_row) {
-											   const auto stats = RenderGraph::Frame::SharedExecutor().GetStatistics();
-											   for (std::size_t domain = 0; domain < 4; ++domain)
-												   a_row.Whole(stats.queued[domain]);
-										   } });
 			Capture::RegisterFrameColumns({ 40, { "vram_mb", "budget_mb", "non_local_mb", "private_mb", "working_set_mb" }, [](Row& a_row) {
 											   const auto& slow = g_carried.slow;
-											   for (const auto bytes : { slow.vram, slow.gpu.localBudget, slow.gpu.nonLocalUsage, slow.process.privateBytes, slow.process.workingSet })
+											   for (const auto bytes : { slow.gpu.localUsage, slow.gpu.localBudget, slow.gpu.nonLocalUsage, slow.process.privateBytes, slow.process.workingSet })
 												   a_row.Whole(static_cast<std::uint64_t>(bytes) >> 20);
 										   } });
 			// Of present_ms, the render thread's wait for the GPU or the display. Then the threads' CPU times.
@@ -496,13 +469,13 @@ namespace Diagnostics::Sections
 				for (std::size_t i = 0; i < kThreads.size(); ++i)
 					c.lastCpuMs[i] = FrameTiming::ThreadCpuMs(kThreads[i]);
 				c.adapter = GameAdapter();
-				g_slow.Drop();
+				(void)g_slow.read.Take();  // from before now
 			}
 			void Sample(Capture::Context& a_context) override
 			{
 				auto& c = g_carried;
 				c.keys = a_context.Now();
-				g_slow.Take(c.slow);
+				g_slow.read.TakeInto(c.slow);
 				if (c.presents++ % kSlowEvery == 0)
 					g_slow.Ask(c.adapter);
 				table.Sample();
