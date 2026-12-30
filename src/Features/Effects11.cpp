@@ -30,24 +30,6 @@
 #include "Utils/Moon.h"
 #include "Utils/ThreadSide.h"
 
-#include <mutex>
-
-Effects11::Effects11()
-{
-	raysToggles.Bind(CS::SettingRegistry::Declare("Effects11.raysToggles"));
-}
-
-void Effects11::NoteSettingsWrite()
-{
-	// Writers come from the render, menu and cs-test threads. Under the lock the last write is of the newest settings.
-	static std::mutex s_mutex;
-	const std::lock_guard lock(s_mutex);
-	const auto isOn = [](SettingName a_key, SettingName a_category) { return SettingManager::GetSingleton().GetValue<bool>(a_key, a_category); };
-	// With Effects11 off nothing draws the rays, so their textures are not kept.
-	const auto bit = [&, on = isOn("UseEffect", "GLOBAL")](SettingName a_key, std::uint32_t a_bit) { return on && isOn(a_key, "EFFECT") ? a_bit : 0u; };
-	raysToggles = bit("EnableVolumetricRays", kVolumetricRaysBit) | bit("EnableSunRays", kSunRaysBit) | bit("EnableMoonRays", kMoonRaysBit);
-}
-
 bool Effects11::HasShaderDefine(RE::BSShader::Type)
 {
 	return IsActive();
@@ -533,6 +515,7 @@ void Effects11::Reset()
 {
 	if (resourcesReady)
 		SyncPresetActive(true);
+	SunRaysPasses::Get().ObserveSwitches();
 }
 
 void Effects11::SyncPresetActive(bool a_reloadShaders)

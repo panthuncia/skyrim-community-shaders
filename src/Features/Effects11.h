@@ -4,7 +4,6 @@
 #include "Effects11/SettingManager.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/ImageSpaceValues.h"
-#include "Utils/Setting.h"
 
 #include <array>
 #include <cstdint>
@@ -19,8 +18,6 @@
 struct Effects11 : Feature
 {
 public:
-	Effects11();
-
 	virtual inline std::string GetName() override { return "Effects11"; }
 	virtual inline std::string GetShortName() override { return "Effects11"; }
 	virtual inline std::string GetDisplayName() override { return "Effects 11"; }
@@ -216,15 +213,6 @@ public:
 	float proceduralSunAngularRadius = 0.0f;
 	/** @brief Per-channel sunlight before over after the [ENVIRONMENT] direct lighting grade, from the last OverrideWeather. Game side: the frame reads Block's. */
 	float3 directLightingUngradeScale = { 1.0f, 1.0f, 1.0f };
-
-	/** @brief What the render graph's declarations follow. Not saved. */
-	static constexpr std::uint32_t kVolumetricRaysBit = 1u;
-	static constexpr std::uint32_t kSunRaysBit = 2u;
-	static constexpr std::uint32_t kMoonRaysBit = 4u;
-	CS::Setting<std::uint32_t> raysToggles = 0;  // the bits above; 0 while UseEffect is off
-
-	/** @brief Sets raysToggles after a setting changed. Any thread, with SettingManager's lock released. */
-	void NoteSettingsWrite();
 
 	PerFrame GetCommonBufferData();
 	/** @brief Fills the [SKYSCATTERING] and cloud lighting fields of the per-frame buffer. */

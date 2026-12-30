@@ -19,6 +19,9 @@ public:
 	/** @brief At Effects11's SetupResources. */
 	void Setup();
 
+	/** @brief Once a frame. An effect that was switched gets or loses its textures and passes with the next revision. */
+	void ObserveSwitches();
+
 	~SunRaysPasses();
 
 	struct Impl;

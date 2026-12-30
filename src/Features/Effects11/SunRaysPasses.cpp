@@ -4,6 +4,7 @@
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/Effects11.h"
+#include "Features/Effects11/SettingManager.h"
 #include "Features/TerrainBlending.h"
 #include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Features/TerrainShadows.h"
@@ -12,6 +13,7 @@
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Frame/Declare.h"
+#include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
@@ -213,15 +215,41 @@ namespace
 		a_fixed.latch->WriteValue(RenderGraph::RunGate::Current(), 0, data);
 	}
 
-	/** @brief Nothing while both effects are off. */
-	std::optional<Shape> ShapeFor(const RF::Inputs& a_in)
+	/** @brief The effects whose textures and passes exist. */
+	struct Switches
 	{
-		const auto toggles = a_in.Get(globals::features::effects11.raysToggles);
+		bool volumetric = false, sun = false;
+
+		bool operator==(const Switches&) const = default;
+	};
+
+	/** @brief Both off while Effects11 is off, since nothing draws them then. */
+	Switches ReadSwitches()
+	{
+		auto& settings = SettingManager::GetSingleton();
+		if (!settings.GetValue<bool>("UseEffect", "GLOBAL"))
+			return {};
+		return { .volumetric = settings.GetValue<bool>("EnableVolumetricRays", "EFFECT"),
+			.sun = settings.GetValue<bool>("EnableSunRays", "EFFECT") || settings.GetValue<bool>("EnableMoonRays", "EFFECT") };
+	}
+
+	using ObservedSwitches = RF::Observed<Switches>;
+
+	Switches SwitchesIn(const ObservedSwitches& a_observed, const RF::Inputs& a_in)
+	{
+		const auto* switches = a_observed.Get(a_in);
+		return switches ? *switches : Switches{};
+	}
+
+	/** @brief Nothing while both effects are off. */
+	std::optional<Shape> ShapeFor(const Switches& a_switches, const RF::Inputs& a_in)
+	{
+		if (!a_switches.volumetric && !a_switches.sun)
+			return std::nullopt;
 		// The scene depth of the frame's shared data (SceneDepth::NotedId), from the values that make Terrain Blending blend it.
-		const Shape shape{ .volumetric = (toggles & Effects11::kVolumetricRaysBit) != 0,
-			.sun = (toggles & (Effects11::kSunRaysBit | Effects11::kMoonRaysBit)) != 0,
+		return Shape{ .volumetric = a_switches.volumetric,
+			.sun = a_switches.sun,
 			.depth = TerrainBlendingPasses::BlendsDepthIn(a_in) ? TerrainBlendingPasses::kBlendedDepth16Id : SceneDepth::kDepthCopyId };
-		return shape.volumetric || shape.sun ? std::optional(shape) : std::nullopt;
 	}
 
 	bool MakeClient(const std::shared_ptr<const Fixed>& a_fixed, const Shape& a_shape, FrameAnchors::ClientDesc& a_client)
@@ -303,6 +331,7 @@ namespace
 
 struct SunRaysPasses::Impl
 {
+	std::shared_ptr<ObservedSwitches> switches;
 	RF::DeclaredClient client;
 };
 
@@ -313,7 +342,8 @@ void SunRaysPasses::Setup()
 {
 	if (!BeginSetup())
 		return;
-	auto& effects11 = globals::features::effects11;
+	const auto switches = std::make_shared<ObservedSwitches>("Effects11.Rays.Switches");
+	switches->Observe(ReadSwitches());
 	auto fixed = std::make_shared<Fixed>();
 	fixed->latch = RenderGraph::MakeLatch("cs.e11-rays.latch", static_cast<std::uint32_t>(sizeof(LatchData)));
 	fixed->gate = RenderGraph::RunGate::Create("cs.e11-rays.gate", kGateEntries);
@@ -330,20 +360,17 @@ void SunRaysPasses::Setup()
 		const GraphResources::Options own{ .lifetime = GraphResources::Lifetime::Persistent };
 		constexpr UINT kTarget = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
 		constexpr UINT kStorage = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		constexpr std::uint32_t kVolumetric = Effects11::kVolumetricRaysBit;
-		constexpr std::uint32_t kSun = Effects11::kSunRaysBit | Effects11::kMoonRaysBit;
 		// Each is one texel while its effect is off (the existence rule).
-		const auto declare = [&](const char* a_name, std::uint32_t a_bits, DXGI_FORMAT a_format, UINT a_bind) {
+		const auto declare = [&](const char* a_name, bool Switches::*a_effect, DXGI_FORMAT a_format, UINT a_bind) {
 			return RF::DeclareTexture2D(
 				a_name, RF::RenderSized(CD3D11_TEXTURE2D_DESC(a_format, 1, 1, 1, 1, a_bind), 2), own,
-				RF::ExistsWhen(RF::DependsOn(effects11.raysToggles),
-					[a_bits](const RF::Inputs& a_in) { return (a_in.Get(globals::features::effects11.raysToggles) & a_bits) != 0; }));
+				RF::ExistsWhen(RF::DependsOn(switches->Var()), [switches, a_effect](const RF::Inputs& a_in) { return SwitchesIn(*switches, a_in).*a_effect; }));
 		};
-		fixed->vlScattering = declare("Effects11::VLTexA", kVolumetric, DXGI_FORMAT_R16_FLOAT, kTarget | kStorage);
-		fixed->vlBlur = declare("Effects11::VLTexB", kVolumetric, DXGI_FORMAT_R16_FLOAT, kStorage);
-		fixed->vlDepth = declare("Effects11::VLDepthHalf", kVolumetric, DXGI_FORMAT_R32_FLOAT, kTarget);
-		fixed->sunA = declare("Effects11::SunRaysTexA", kSun, DXGI_FORMAT_R16_FLOAT, kTarget);
-		fixed->sunB = declare("Effects11::SunRaysTexB", kSun, DXGI_FORMAT_R16_FLOAT, kTarget);
+		fixed->vlScattering = declare("Effects11::VLTexA", &Switches::volumetric, DXGI_FORMAT_R16_FLOAT, kTarget | kStorage);
+		fixed->vlBlur = declare("Effects11::VLTexB", &Switches::volumetric, DXGI_FORMAT_R16_FLOAT, kStorage);
+		fixed->vlDepth = declare("Effects11::VLDepthHalf", &Switches::volumetric, DXGI_FORMAT_R32_FLOAT, kTarget);
+		fixed->sunA = declare("Effects11::SunRaysTexA", &Switches::sun, DXGI_FORMAT_R16_FLOAT, kTarget);
+		fixed->sunB = declare("Effects11::SunRaysTexB", &Switches::sun, DXGI_FORMAT_R16_FLOAT, kTarget);
 		for (const auto* texture : { &fixed->vlScattering, &fixed->vlBlur, &fixed->vlDepth, &fixed->sunA, &fixed->sunB }) {
 			if (!*texture || !**texture)
 				Fatal("the half-res textures could not be made");
@@ -354,8 +381,16 @@ void SunRaysPasses::Setup()
 
 	auto made = std::make_unique<Impl>();
 	made->client = RF::DeclareClient<Shape>(
-		kClientId, RF::DependsOn(effects11.raysToggles, globals::features::terrainBlending.settings.Enabled, TerrainBlendingPasses::PagesVar()), &ShapeFor,
+		kClientId, RF::DependsOn(switches->Var(), globals::features::terrainBlending.settings.Enabled, TerrainBlendingPasses::PagesVar()),
+		[switches](const RF::Inputs& a_in) { return ShapeFor(SwitchesIn(*switches, a_in), a_in); },
 		[shared = std::shared_ptr<const Fixed>(fixed)](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return MakeClient(shared, a_shape, a_client); });
+	made->switches = switches;
 	impl = std::move(made);
 	logger::info("[ORG] Effects11 rays run on the render graph; their textures and client follow the frame revisions");
+}
+
+void SunRaysPasses::ObserveSwitches()
+{
+	if (IsActive())
+		impl->switches->Observe(ReadSwitches());
 }
