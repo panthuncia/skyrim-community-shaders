@@ -482,6 +482,7 @@ namespace
 				if (const auto update = f.voxelCloudManager.PlanLighting(f.cloudPlacement.Voxels(), c.dirlightDir)) {
 					Impl::Put(frame, kVoxelUpdateOffset, std::array<std::uint32_t, 4>{ (*update)[0], (*update)[1], 0u, 0u });
 					state.Open(frame, kVoxelLighting, 64, 64, ((*update)[1] + 3u) / 4u);
+					frame.marks.push_back([&f = f, count = (*update)[1]] { f.voxelCloudManager.LightingBuilt(count); });
 				}
 			state.Open(frame, kAmbientSH, 8);
 			state.Open(frame, kAmbientReduce, 1);
@@ -533,14 +534,19 @@ namespace
 		{
 			if (ambient) {
 				const bool resetField = !f.cloudAmbientValid;
-				if (resetField) {
+				if (resetField)
 					state.Open(frame, kAmbientReset, 1);
-					f.cloudAmbientIterations.fill(0);
-					f.cloudAmbientUpdateIndex = 0;
-					f.cloudAmbientValid = true;
-				}
+				const std::uint32_t updateIndex = resetField ? 0u : f.cloudAmbientUpdateIndex;
 				static constexpr std::uint32_t schedule[] = { 0, 1, 0, 2, 0, 3 };
-				const std::uint32_t cascade = schedule[f.cloudAmbientUpdateIndex++ % std::size(schedule)];
+				const std::uint32_t cascade = schedule[updateIndex % std::size(schedule)];
+				const std::uint32_t iterations = resetField ? 1u : f.cloudAmbientIterations[cascade] + 1u;
+				frame.marks.push_back([&f = f, resetField, updateIndex, cascade, iterations] {
+					if (resetField)
+						f.cloudAmbientIterations.fill(0);
+					f.cloudAmbientIterations[cascade] = iterations;
+					f.cloudAmbientUpdateIndex = updateIndex + 1u;
+					f.cloudAmbientValid = true;
+				});
 				const std::uint32_t width = cascade == 0 ? PhysicalSky::kCloudAmbientVolumeWidth : PhysicalSky::kCloudAmbientVolumeWidth / 2;
 				const std::uint32_t depth = width / 2;
 				const PhysicalSky::CloudAmbientVolumeCB volume{
@@ -548,7 +554,7 @@ namespace
 					.cascade = cascade,
 					.width = width,
 					.reset = resetField ? 1u : 0u,
-					.iterations = ++f.cloudAmbientIterations[cascade]
+					.iterations = iterations
 				};
 				Impl::Put(frame, kAmbientOffset, volume);
 				state.Open(frame, kAmbientBoundary, 1, 5);
@@ -650,16 +656,19 @@ namespace
 
 		void FinishHistory()
 		{
-			f.lightning.CloudFrameComplete(f.volMainHistoryValid && !mapMenu);
-			f.volMainHistoryValid = true;
-			f.volHistoryWind = f.volWind;
-			f.cloudStormManager.Storms().CommitMotion();
-			f.cloudPlacement.CommitMotion();
-			f.volHistoryViewProj = Snapshot::FrameCamera::Main().GetCameraViewProj();
-			f.volHistoryCamera = a_frame.camera;
-			f.volHistoryCurvatureRadius = c.cloudCurvatureRadius;
-			f.volHistoryFrameDim = mapMenu ? float2{} : a_frame.frameDim;
-			++f.volFrameIndex;
+			frame.marks.push_back([&f = f, usedHistory = f.volMainHistoryValid && !mapMenu, wind = f.volWind, viewProj = Snapshot::FrameCamera::Main().GetCameraViewProj(),
+									  camera = a_frame.camera, curvatureRadius = c.cloudCurvatureRadius, frameDim = mapMenu ? float2{} : a_frame.frameDim] {
+				f.lightning.CloudFrameComplete(usedHistory);
+				f.volMainHistoryValid = true;
+				f.volHistoryWind = wind;
+				f.cloudStormManager.Storms().CommitMotion();
+				f.cloudPlacement.CommitMotion();
+				f.volHistoryViewProj = viewProj;
+				f.volHistoryCamera = camera;
+				f.volHistoryCurvatureRadius = curvatureRadius;
+				f.volHistoryFrameDim = frameDim;
+				++f.volFrameIndex;
+			});
 		}
 	};
 }

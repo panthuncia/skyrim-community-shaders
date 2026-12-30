@@ -347,15 +347,21 @@ std::optional<std::array<uint32_t, 2>> VoxelCloudManager::PlanLighting(const Vox
 		lightingDirection = direction;
 		lightingNextSlice = 0;
 		lightingRemaining = slices;
+		// Until LightingBuilt, so a dropped run's rebuild is planned again whole.
+		if (rebuild)
+			lightingValid = false;
 	}
 	if (lightingRemaining == 0)
 		return std::nullopt;
 	const uint32_t count = rebuild ? lightingRemaining : std::min(lightingRemaining, 4u);
-	const std::array<uint32_t, 2> update{ lightingNextSlice, count };
+	return std::array<uint32_t, 2>{ lightingNextSlice, count };
+}
+
+void VoxelCloudManager::LightingBuilt(uint32_t count)
+{
 	lightingNextSlice += count;
 	lightingRemaining -= count;
 	lightingValid = true;
-	return update;
 }
 
 Util::ScreenRect VoxelCloudSet::ScreenRect(float bottomZ, uint32_t width, uint32_t height) const

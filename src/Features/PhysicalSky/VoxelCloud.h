@@ -67,6 +67,8 @@ struct VoxelCloudManager
 	ID3D11ShaderResourceView* Noise();
 	/** @brief The first slice and the slice count of the lighting cache to build for the drawn clouds this frame, if any. */
 	std::optional<std::array<uint32_t, 2>> PlanLighting(const VoxelCloudSet& drawn, float3 direction);
+	/** @brief The run that builds the planned slices was committed. */
+	void LightingBuilt(uint32_t count);
 	const VoxelCloudSet& Clouds() const { return clouds; }
 	uint64_t MapSet() const { return mapSet; }
 	/** @brief The lighting cache is a new texture, so PlanLighting builds it all again. */

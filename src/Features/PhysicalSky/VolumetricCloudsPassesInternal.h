@@ -38,6 +38,7 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <optional>
 #include <span>
@@ -419,6 +420,8 @@ struct VolumetricCloudsPasses::Impl
 		ShadowVolumeKey shadowKey;
 		float3 shadowIncrement{};  // the march's step in voxels
 		bool shadowRebuild = false;
+		// What this run makes true for the next ones. Commit calls them: a staged run can be dropped.
+		std::vector<std::function<void()>> marks;
 	};
 	std::optional<Pending> pending;
 	std::uint64_t pendingFrame = UINT64_MAX;  // the FrameClock frame that staged pending
@@ -500,6 +503,8 @@ struct VolumetricCloudsPasses::Impl
 			middleBoundsShot.Take();
 		if (frame.heightBounds)
 			heightBoundsShot.Take();
+		for (const auto& mark : frame.marks)
+			mark();
 		pending.reset();
 	}
 
