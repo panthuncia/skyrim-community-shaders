@@ -64,7 +64,7 @@ namespace SceneRenderer
 		input.shadowFormat = a_format;
 		input.occlusionFormat = a_occlusionFormat;
 		input.utility = &a_utility;
-		impl->PostInput(*this);
+		impl->PostInput();
 	}
 
 	DrawPipelines::Impl::PipelineSpec DrawPipelines::Impl::ShadowSpec(const RE::BSShader& a_utility, const ShadowPipelineKey& a_key, const ShadowRasterState& a_state) const
@@ -83,11 +83,10 @@ namespace SceneRenderer
 		return spec;
 	}
 
-	void DrawPipelines::Impl::TryRequestShadow(const ShadowPipelineKey& a_key)
+	void DrawPipelines::Impl::TryRequest(const ShadowPipelineKey& a_key)
 	{
 		auto& s = lane.shadow;
-		// A parked key may have lost its last user.
-		if (s.entries.contains(a_key) || !s.used.contains(a_key))
+		if (!s.Wants(a_key))
 			return;
 		// An inexpressible rasterizer state, which ShadowRasterStateId logged.
 		if (a_key.viewState == 0) {
@@ -98,8 +97,7 @@ namespace SceneRenderer
 		}
 		// The rasterizer state reaches the lane with the inputs, after the render thread registers it.
 		const auto* input = lane.input.get();
-		if (!input || !input->utility || input->shadowFormat == DXGI_FORMAT_UNKNOWN || !input->shadowStates || a_key.viewState > input->shadowStates->size() ||
-			!shadowLayout || !shadowDrawSignature || !shadowViewDrawSignature) {
+		if (!input || !input->utility || input->shadowFormat == DXGI_FORMAT_UNKNOWN || !input->shadowStates || a_key.viewState > input->shadowStates->size()) {
 			s.blocked.push_back(a_key);
 			return;
 		}
@@ -109,21 +107,8 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::AdmitShadow()
 	{
 		auto& s = lane.shadow;
-		AdmitFinished(s, completions->shadow, [&](const ShadowPipelineKey& a_key, Entry& a_entry, const Done<ShadowPipelineKey>& a_build) {
-			const auto& payload = a_build.artifact.payload;
-			if (s.freeIndices.empty()) {
-				s.freeIndices.push_back(static_cast<std::uint32_t>(s.setPipelines.size()));
-				s.setPipelines.emplace_back();
-				s.setSlots.emplace_back();
-				s.layouts.emplace_back();
-				s.discards.emplace_back();
-			}
-			a_entry.index = s.freeIndices.back();
-			s.freeIndices.pop_back();
-			s.setPipelines[a_entry.index] = payload;
-			s.setSlots[a_entry.index] = RegisterLive(a_build.live, payload);
-			s.layouts[a_entry.index] = a_key.vertexLayout;
-			s.discards[a_entry.index] = static_cast<const Built*>(payload.get())->discards ? 1 : 0;
+		AdmitFinished(s, completions->shadow, [&](const ShadowPipelineKey&, Entry& a_entry, LivePipeline a_pipeline) {
+			a_entry.setIndex = s.set.Add(std::move(a_pipeline));
 			++s.versions.serial;
 		});
 	}
@@ -179,7 +164,7 @@ namespace SceneRenderer
 			state.depthClip ? "clipped" : "clamped", static_cast<int>(state.depthFormat));
 		// Keys of this id wait in the lane until it arrives with the inputs.
 		if (Enabled())
-			impl->PostInput(*this);
+			impl->PostInput();
 		return id;
 	}
 
@@ -206,7 +191,7 @@ namespace SceneRenderer
 		if (added) {
 			logger::info("[DCLF] shadow view rasterizer state {}: state {} with window-clip casters", id, a_state);
 			if (Enabled())
-				impl->PostInput(*this);
+				impl->PostInput();
 		}
 		return id;
 	}
@@ -239,7 +224,6 @@ namespace SceneRenderer
 		auto version = std::static_pointer_cast<const DrawPipelines::Impl::ShadowSetVersion>(a_catalog.shadowSetVersion);
 		state.layout = impl.ShadowLayout();
 		state.pipelines = version->handles;
-		state.vertexLayouts = version->layouts;
 		state.discards = version->discards;
 		state.drawSignature = impl.shadowViewDrawSignature->GetHandle();
 		state.version = std::move(version);

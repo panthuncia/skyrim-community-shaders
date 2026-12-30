@@ -13,18 +13,17 @@ namespace SceneRenderer
 	using PipelineWords = org::services::KeyWords;
 	using PipelineManifestLines = org::services::KeyLines;
 
-	// The tags. A main key's is "lighting" or its program family's key name.
+	// The tags. A main key's is "lighting" or its program family's key name, after the deferred prefix for a deferred range's.
 	inline constexpr std::string_view kShadowPipelineTag = "shadow";
 	inline constexpr std::string_view kForwardPipelineTag = "forward";
 	inline constexpr std::string_view kRefractionPipelineTag = "refraction";
 	inline constexpr std::string_view kDrawFamilyPipelineTagPrefix = "draw-family-";
 	inline constexpr std::string_view kDeferredPipelineTagPrefix = "deferred-";
 
-	/** @brief Lighting or a program family. */
+	/** @brief Lighting or a program family, also one of a deferred range. */
 	inline bool IsMainPipelineTag(std::string_view a_tag)
 	{
-		return a_tag != kShadowPipelineTag && a_tag != kForwardPipelineTag && a_tag != kRefractionPipelineTag && !a_tag.starts_with(kDrawFamilyPipelineTagPrefix) &&
-		       !a_tag.starts_with(kDeferredPipelineTagPrefix);
+		return a_tag != kShadowPipelineTag && a_tag != kForwardPipelineTag && a_tag != kRefractionPipelineTag && !a_tag.starts_with(kDrawFamilyPipelineTagPrefix);
 	}
 
 	// The key (VS, PS, raster, pass, layout low and high, runtime VS and PS), the main targets (count, 8 formats, depth) and the winding.

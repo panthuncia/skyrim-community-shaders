@@ -93,9 +93,8 @@ namespace SceneRenderer::Direct
 		}
 
 		/** @brief The pulled pipeline a bucket binds in a pass, null for none. */
-		rhi::PipelineHandle PulledBucketPipeline(const ViewBatchSet& a_set, ViewType a_view, RecordPass a_pass, const RecordBindings& a_bindings, std::uint32_t a_bucket, std::uint64_t& a_vertexLayout)
+		rhi::PipelineHandle PulledBucketPipeline(const ViewBatchSet& a_set, ViewType a_view, RecordPass a_pass, const RecordBindings& a_bindings, std::uint32_t a_bucket)
 		{
-			a_vertexLayout = 0;
 			const auto* main = a_bindings.main;
 			if (a_pass == RecordPass::Refraction)
 				return a_bucket ? main->refractionLines : main->refraction;
@@ -116,13 +115,8 @@ namespace SceneRenderer::Direct
 			case RecordPass::WaterSurface:
 				return At((a_bindings.alternatePrograms ? main->deferredAlternate : main->deferred)[a_pass == RecordPass::WaterMask ? 0 : 1], index);
 			case RecordPass::Shadow:
-				{
-					// The bucket is a key slot, so its pipeline comes from the view's map row.
-					const auto& shadow = *a_bindings.shadow;
-					const std::uint32_t pipeline = At(a_bindings.shadowMapRow, index, ~0u);
-					a_vertexLayout = At(shadow.vertexLayouts, pipeline);
-					return At(shadow.pipelines, pipeline);
-				}
+				// The bucket is a key slot, so its pipeline comes from the view's map row.
+				return At(a_bindings.shadow->pipelines, At(a_bindings.shadowMapRow, index, ~0u));
 			default:
 				return {};
 			}
@@ -137,7 +131,7 @@ namespace SceneRenderer::Direct
 			const rhi::PipelineHandle previous = a_context.boundPipeline;
 			const rhi::PipelineHandle pushed = PushedPipeline(a_context, a_bucket);
 			a_context.boundPipeline = pushed.valid() ? pushed :
-			                                           PulledBucketPipeline(a_context.set, a_context.view, a_context.pass, a_context.bindings, a_bucket, a_context.boundVertexLayout);
+			                                           PulledBucketPipeline(a_context.set, a_context.view, a_context.pass, a_context.bindings, a_bucket);
 			if (a_context.boundPipeline.valid()) {
 				if (pushed.valid() != a_context.mainLayoutBound)
 					BindListLayout(a_context, pushed.valid());
@@ -226,7 +220,6 @@ namespace SceneRenderer::Direct
 			Split(words + kZDrawPushSequences, set.sequencesRef + std::uint64_t(a_sequence) * sizeof(DrawSequence));
 			switch (a_context.pass) {
 			case RecordPass::Shadow:
-				Split(words + kShadowDrawPushVertexLayout, a_context.boundVertexLayout);
 				break;
 			case RecordPass::Refraction:
 				if (bindings.lodFadeFrameRef)
@@ -338,12 +331,10 @@ namespace SceneRenderer::Direct
 			const std::span<const IndirectRun> runs(a_batch.runs + a_batch.runStart[a_part], a_batch.runStart[a_part + 1] - a_batch.runStart[a_part]);
 			const org::services::IndirectRunSource source{ .signature = signature, .buffer = buffer.buffer, .stride = IndirectDrawStride(), .argumentsOffset = rows ? 0u : buffer.argumentsOffset };
 			org::services::IndirectRunState state{ .bound = a_context.boundPipeline, .wordsPushed = a_context.runWordsPushed, .binds = a_context.binds, .pushes = a_context.pushes, .indirects = a_context.indirects };
-			a_context.drawn += org::services::RecordIndirectRuns(a_context.list, runs, source, state, [&a_context](rhi::CommandList& a_list, const IndirectRun& a_run) {
+			a_context.drawn += org::services::RecordIndirectRuns(a_context.list, runs, source, state, [&a_context](rhi::CommandList& a_list, const IndirectRun&) {
 				std::uint32_t words[kDirectDrawWords]{};
 				Split(words + kZDrawPushSequences, a_context.set.sequencesRef);
-				if (a_context.pass == RecordPass::Shadow)
-					Split(words + kShadowDrawPushVertexLayout, a_run.tag);  // a shadow pipeline's vertex layout
-				else
+				if (a_context.pass != RecordPass::Shadow)
 					words[kZDrawPushOffsetDepth] = a_context.bindings.offsetDepth ? 1u : 0u;
 				words[kDirectDrawPushFlags] = kDirectFlagDrawRecords | kDirectFlagRelativeRows;
 				a_list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, 0, kDirectDrawWords, words);
@@ -353,11 +344,9 @@ namespace SceneRenderer::Direct
 			a_context.binds = state.binds;
 			a_context.pushes = state.pushes;
 			a_context.indirects = state.indirects;
-			if (!runs.empty()) {
-				// Forces a later direct draw to bind its bucket again.
+			// Forces a later direct draw to bind its bucket again.
+			if (!runs.empty())
 				a_context.boundBucket = ~0u;
-				a_context.boundVertexLayout = runs.back().tag;
-			}
 		}
 	}
 
@@ -401,7 +390,6 @@ namespace SceneRenderer::Direct
 		a_context.pass = a_context.markRef ? RecordPass::FocusMark : PassOf(a_context.view, a_context.depthPass);
 		a_context.boundBucket = ~0u;
 		a_context.boundPipeline = {};
-		a_context.boundVertexLayout = 0;
 		a_context.stencilRef = ~0u;
 		const auto& bindings = a_context.bindings;
 		if (a_context.pass == RecordPass::Shadow ? !bindings.shadow || !bindings.shadow->valid : !bindings.main || !bindings.main->valid)
@@ -462,7 +450,7 @@ namespace SceneRenderer::Direct
 		org::services::IndirectRunWriter<3> writer(counts, *first, runs);
 		const auto bind = [&](std::uint32_t a_bucket) {
 			org::services::IndirectRunBinding binding;
-			binding.pipeline = PulledBucketPipeline(a_set, a_view, a_pass, a_bindings, a_bucket, binding.tag);
+			binding.pipeline = PulledBucketPipeline(a_set, a_view, a_pass, a_bindings, a_bucket);
 			return binding;
 		};
 		std::byte* const mapped = a_buffer.mapped;

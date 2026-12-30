@@ -50,7 +50,6 @@ namespace SceneRenderer
 		state.blend = blend->state;
 		// The builds change single attachments.
 		state.blend.independentBlend = true;
-		state.valid = true;
 		return state;
 	}
 
@@ -173,14 +172,10 @@ namespace SceneRenderer
 			return fail("the Z-prepass's draw signature");
 		if (::RenderGraph::Backend::BoundDrawRows() && !create(BoundRowsDrawArguments(), sizeof(DrawSequence), zLayoutHandle, boundRowsDrawSignature))
 			return fail("the colour draws' signature");
-		// Every slot's, because this may run before InstallFeatures resolves them.
 		rhi::IndirectArg familyDraw{};
 		familyDraw.kind = rhi::IndirectArgKind::Draw;
-		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
-			if (!create({ &familyDraw, 1 }, 4 * sizeof(std::uint32_t), zLayoutHandle, familySignatures[f])) {
-				const auto label = Extensions::DrawFamilies()[f].program.label;
-				logger::warn("[DCLF] Could not create {}'s draw signature; it {}", label.empty() ? std::string_view("a draw family") : label, LeftOutPhrase(false));
-			}
+		if (!create({ &familyDraw, 1 }, 4 * sizeof(std::uint32_t), zLayoutHandle, familyDrawSignature))
+			logger::warn("[DCLF] Could not create the draw families' draw signature; the families that draw with it {}", LeftOutPhrase(true));
 		// The first instance word, then the indexed draw. Without the instance word signature the draw starts past the word.
 		if (!create(indexedDraw, 6 * sizeof(std::uint32_t), zLayoutHandle, familyInstanceWordIndexedSignature))
 			logger::warn("[DCLF] Could not create the draw families' indexed first instance word signature; the families that draw with it {}", LeftOutPhrase(true));
@@ -228,12 +223,12 @@ namespace SceneRenderer
 															   describe(targets), describe(a_formats)));
 			return;
 		}
-		targets = a_formats;
+		targets = impl->renderInput.targets = a_formats;
 		impl->taaMaskFormat = a_taaMask;
 		impl->targetsKnown.store(true, std::memory_order_release);
 		logger::info("[DCLF] Main pass target formats: {}, TAA mask {}", describe(targets), static_cast<int>(a_taaMask));
 		if (Enabled())
-			impl->PostInput(*this);
+			impl->PostInput();
 	}
 
 	std::shared_ptr<const PipelineCatalog> DrawPipelines::TakeCatalog()
@@ -310,8 +305,7 @@ namespace SceneRenderer
 	{
 		DCLF_ZONE("CS.DCLF.PipelineLane");
 		auto& l = lane;
-		auto& s = l.shadow;
-		auto& own = l.own;
+		const auto request = [&](const auto& a_key) { TryRequest(a_key); };
 		bool inputsChanged = TakeFinishedWarmUps();
 		if (auto input = inputSlot.Take()) {
 			l.input = std::shared_ptr<const FrameInput>(std::move(input));
@@ -329,11 +323,8 @@ namespace SceneRenderer
 		TakeUsedOwnKeys();
 		TakeWarmUpJob();
 		TakeWarmRequests();
-		if (inputsChanged) {
-			l.RetryBlocked([&](const auto& a_key) { TryRequest(a_key); });
-			s.RetryBlocked([&](const auto& a_key) { TryRequestShadow(a_key); });
-			own.RetryBlocked([&](const auto& a_key) { TryRequestOwn(a_key); });
-		}
+		if (inputsChanged)
+			ForEachFamily([&](auto& a_family) { a_family.RetryBlocked(request); });
 		// Loop until none, since a program whose stages are there already is finished when it is asked for.
 		auto& finished = l.finishedPrograms;
 		for (;;) {
@@ -342,9 +333,7 @@ namespace SceneRenderer
 			if (finished.empty())
 				break;
 			for (const auto& program : finished) {
-				l.RetryProgram(program, [&](const auto& a_key) { TryRequest(a_key); });
-				s.RetryProgram(program, [&](const auto& a_key) { TryRequestShadow(a_key); });
-				own.RetryProgram(program, [&](const auto& a_key) { TryRequestOwn(a_key); });
+				ForEachFamily([&](auto& a_family) { a_family.RetryProgram(program, request); });
 				if (const auto waiting = warmUp.programWaiters.find(program); waiting != warmUp.programWaiters.end()) {
 					const auto lines = std::move(waiting->second);
 					warmUp.programWaiters.erase(waiting);
@@ -358,16 +347,14 @@ namespace SceneRenderer
 		AdmitLane();
 		AdmitShadow();
 		AdmitOwn();
-		l.RetryRefused([&](const auto& a_key) { TryRequest(a_key); });
-		s.RetryRefused([&](const auto& a_key) { TryRequestShadow(a_key); });
-		own.RetryRefused([&](const auto& a_key) { TryRequestOwn(a_key); });
+		ForEachFamily([&](auto& a_family) { a_family.RetryRefused(request); });
 		UpdateWarmUp();
 		if (std::exchange(l.dirty, false)) {
 			PublishCatalog();
 			WakeScenePass(SceneWake::Catalog);
 		}
 		l.versions.FreeUnheld();
-		s.versions.FreeUnheld();
+		l.shadow.versions.FreeUnheld();
 	}
 
 	void DrawPipelines::Impl::RetryAfterSourcesMoved()
@@ -405,37 +392,15 @@ namespace SceneRenderer
 		if (registryGeneration == l.registryGeneration)
 			return;
 		l.registryGeneration = registryGeneration;
-		const auto swapped = [](const std::shared_ptr<org::services::LivePipelineSlot>& a_slot, const org::services::PipelinePayload& a_payload) {
-			return a_slot && a_slot->Current()->payload != a_payload;
-		};
+		const std::uint32_t main = l.set.Adopt(), shadow = l.shadow.set.Adopt();
+		std::uint32_t others = 0;
+		for (auto& [key, entry] : l.own.entries)
+			others += entry.Adopt() ? 1u : 0u;
 		// A new pipeline may now defer depth or share a depth pipeline, so the Z groups are rebuilt.
-		std::uint32_t main = 0, shadow = 0, others = 0;
-		for (std::size_t i = 0; i < l.setSlots.size(); ++i) {
-			if (!swapped(l.setSlots[i], l.setPipelines[i]))
-				continue;
-			l.setPipelines[i] = l.setSlots[i]->Load();
-			const auto* built = static_cast<const Built*>(l.setPipelines[i].get());
-			l.reflections[i] = built->reflection;
-			++main;
-		}
 		if (main)
 			ReindexMainSet();
-		auto& s = l.shadow;
-		for (std::size_t i = 0; i < s.setSlots.size(); ++i) {
-			if (!swapped(s.setSlots[i], s.setPipelines[i]))
-				continue;
-			s.setPipelines[i] = s.setSlots[i]->Load();
-			s.discards[i] = static_cast<const Built*>(s.setPipelines[i].get())->discards ? 1 : 0;
-			++shadow;
-		}
 		if (shadow)
-			++s.versions.serial;
-		for (auto& [key, entry] : l.own.entries) {
-			if (!swapped(entry.slot, entry.built))
-				continue;
-			entry.built = entry.slot->Load();
-			++others;
-		}
+			++l.shadow.versions.serial;
 		if (others)
 			++l.versions.serial;
 		if (!main && !shadow && !others)
@@ -453,18 +418,12 @@ namespace SceneRenderer
 		auto catalog = std::make_unique<PipelineCatalog>();
 		catalog->entries.reserve(l.entries.size());
 		for (const auto& [key, entry] : l.entries) {
-			PipelineCatalog::Entry out;
-			out.failed = entry.failed;
-			if (entry.index != kNotReady) {
-				out.setIndex = entry.index;
-				out.reflection = l.reflections[entry.index];
-			}
-			catalog->entries.emplace(key, out);
+			catalog->entries.emplace(key, PipelineCatalog::Entry{ entry.setIndex, entry.failed, entry.Built() ? l.set.At(entry.setIndex)->reflection : nullptr });
 		}
 		catalog->revision = ++l.revision;
 		catalog->setVersion = l.versions.Current([&] {
 			auto version = std::make_shared<SetVersion>();
-			version->pipelines = l.setPipelines;
+			version->pipelines = l.set.Payloads();
 			version->zGroupOf = l.zGroupOf;
 			version->zGroupFirst = l.zGroupFirst;
 			for (const auto& [key, entry] : l.own.entries)
@@ -473,23 +432,17 @@ namespace SceneRenderer
 			return version;
 		});
 		auto& s = l.shadow;
-		catalog->shadowEntries.reserve(s.entries.size());
-		for (const auto& [key, entry] : s.entries) {
-			PipelineCatalog::ShadowEntry out;
-			out.failed = entry.failed;
-			out.setIndex = entry.index != kNotReady ? entry.index : PipelineCatalog::kNone;
-			catalog->shadowEntries.emplace(key, out);
-		}
+		catalog->shadowEntries = s.entries;
 		catalog->shadowFormat = l.input ? l.input->shadowFormat : DXGI_FORMAT_UNKNOWN;
 		catalog->occlusionFormat = l.input ? l.input->occlusionFormat : DXGI_FORMAT_UNKNOWN;
 		catalog->shadowSetVersion = s.versions.Current([&] {
 			auto version = std::make_shared<ShadowSetVersion>();
-			version->pipelines = s.setPipelines;
-			version->layouts = s.layouts;
-			version->discards = s.discards;
-			version->handles.reserve(s.setPipelines.size());
-			for (const auto& payload : s.setPipelines)
-				version->handles.push_back(payload ? static_cast<const Built*>(payload.get())->pipelines[kColorVariant]->GetHandle() : rhi::PipelineHandle{});
+			version->pipelines = s.set.Payloads();
+			for (std::size_t i = 0; i < version->pipelines.size(); ++i) {
+				const auto* built = s.set.At(i);
+				version->handles.push_back(built ? built->pipelines[kColorVariant]->GetHandle() : rhi::PipelineHandle{});
+				version->discards.push_back(built && built->discards ? 1 : 0);
+			}
 			return version;
 		});
 		catalog->shadowReleases = s.releases;
@@ -519,7 +472,7 @@ namespace SceneRenderer
 	void DrawPipelines::CaptureInputs()
 	{
 		if (Enabled() && impl->ReadInputs())
-			impl->PostInput(*this);
+			impl->PostInput();
 	}
 
 	bool DrawPipelines::Impl::ReadInputs()
@@ -570,7 +523,6 @@ namespace SceneRenderer
 		}
 		out.blend = blend->state;
 		out.depthStencil = state;
-		out.valid = true;
 		return out;
 	}
 

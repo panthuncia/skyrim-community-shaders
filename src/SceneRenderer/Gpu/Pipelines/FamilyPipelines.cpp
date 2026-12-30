@@ -43,7 +43,7 @@ namespace SceneRenderer
 		}
 		std::string stateError;
 		const auto state = EngineStateOf(*a_input.states, std::uint32_t(program.writeMode) << kRasterWriteModeShift, stateError);
-		if (!state.valid) {
+		if (!stateError.empty()) {
 			spec.error = fmt::format("write mode {}'s state cannot be built: {}", program.writeMode, stateError);
 			return spec;
 		}

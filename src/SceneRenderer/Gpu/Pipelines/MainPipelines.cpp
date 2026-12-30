@@ -165,7 +165,7 @@ namespace SceneRenderer
 
 	bool DrawPipelines::Impl::MainInputsIn(const FrameInput& a_input, const PipelineKey& a_key) const
 	{
-		if (!a_input.lighting || !a_input.states || !a_input.frontCCW || a_input.targets.colorCount == 0 || a_input.targets.depth == DXGI_FORMAT_UNKNOWN || !layout || !zLayout)
+		if (!a_input.lighting || !a_input.states || !a_input.frontCCW || a_input.targets.colorCount == 0 || a_input.targets.depth == DXGI_FORMAT_UNKNOWN)
 			return false;
 		const auto family = KeyFamily(a_key.rasterFlags);
 		if (family == Api::ProgramFamily::Count)
@@ -192,21 +192,21 @@ namespace SceneRenderer
 		spec.what = fmt::format("{}: {}", member ? std::string_view(Extensions::ProgramFamilyOf(family).name) : std::string_view("Lighting"), DescribeKey(a_key));
 		spec.shader = member ? static_cast<const RE::BSShader*>(a_input.familySource[static_cast<std::size_t>(family)]) : a_input.lighting;
 		spec.programs = { ProgramId::Of(a_key) };
+		spec.line = MainManifestLine(a_key, a_input.targets, *a_input.frontCCW);
 		if (member && Extensions::FamilyRules(a_key.rasterFlags).deferredRanges) {
 			AddDeferred(a_input, a_key, spec);
 			return spec;
 		}
-		spec.line = { MainManifestTag(a_key), MainManifestIdentity(a_key, a_input.targets, *a_input.frontCCW) };
-		bool blendOnly = false;
-		const std::uint32_t stateBits = EngineStateBitsOf(a_key, blendOnly);
+		const std::uint32_t stateBits = EngineStateBitsOf(a_key);
 		std::string stateError;
 		auto state = EngineStateOf(*a_input.states, stateBits, stateError);
-		if (!state.valid) {
+		if (!stateError.empty()) {
 			spec.error = fmt::format("the engine's state {:05X} cannot be built: {}", stateBits, stateError);
 			return spec;
 		}
-		if (blendOnly)
-			state = EngineState{ .blend = state.blend, .blendOnly = true };
+		// An opaque key takes only the blend.
+		if (!RasterStateBits(a_key.rasterFlags))
+			state = EngineState{ .blend = state.blend };
 		spec.build = [device = device, layout = layout->GetHandle(), zLayout = zLayout->GetHandle(), key = a_key, formats = a_input.targets, state,
 						 frontCCW = *a_input.frontCCW](const ProgramList& a_programs) {
 			const auto own = a_programs.front()->ForBuild();
@@ -220,7 +220,7 @@ namespace SceneRenderer
 		// Every program is asked for at once, so none waits for another's compile.
 		std::optional<ProgramId> missing;
 		for (const auto& id : a_spec.programs) {
-			a_programs.push_back(ShaderPrograms::Get().Find(id, *a_spec.shader, &a_failure));
+			a_programs.push_back(ShaderPrograms::Get().Find(id, *a_spec.shader, a_failure));
 			if (a_failure.failed)
 				return std::nullopt;
 			if (!a_programs.back() && !missing)
@@ -238,8 +238,7 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::TryRequest(const PipelineKey& a_key)
 	{
 		auto& l = lane;
-		// A parked key may have lost its last scene user. The next use asks again.
-		if (l.entries.contains(a_key) || !l.used.contains(a_key))
+		if (!l.Wants(a_key))
 			return;
 		if (!l.input || !MainInputsIn(*l.input, a_key)) {
 			l.blocked.push_back(a_key);
@@ -251,21 +250,9 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::AdmitLane()
 	{
 		auto& l = lane;
-		AdmitFinished(l, completions->main, [&](const PipelineKey& a_key, Entry& a_entry, const Done<PipelineKey>& a_build) {
-			const auto& payload = a_build.artifact.payload;
-			const auto* built = static_cast<const Built*>(payload.get());
-			if (l.freeIndices.empty()) {
-				l.freeIndices.push_back(static_cast<std::uint32_t>(l.setPipelines.size()));
-				l.setPipelines.emplace_back();
-				l.setSlots.emplace_back();
-				l.reflections.emplace_back();
-			}
-			a_entry.index = l.freeIndices.back();
-			l.freeIndices.pop_back();
-			l.setPipelines[a_entry.index] = payload;
-			l.setSlots[a_entry.index] = RegisterLive(a_build.live, payload);
-			l.reflections[a_entry.index] = built->reflection;
-			IndexMainBuilt(a_entry.index, *built);
+		AdmitFinished(l, completions->main, [&](const PipelineKey& a_key, Entry& a_entry, LivePipeline a_pipeline) {
+			a_entry.setIndex = l.set.Add(std::move(a_pipeline));
+			IndexMainBuilt(a_entry.setIndex);
 			++l.versions.serial;
 			if (const auto since = l.usedSince.find(a_key); since != l.usedSince.end()) {
 				const auto micros = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - since->second).count());
@@ -275,20 +262,29 @@ namespace SceneRenderer
 					l.longestWaitMicros.store(micros, std::memory_order_relaxed);
 			}
 		});
-		l.resident.store(static_cast<std::uint32_t>(l.setPipelines.size() - l.freeIndices.size()), std::memory_order_relaxed);
+		l.resident.store(static_cast<std::uint32_t>(l.set.pipelines.size() - l.set.freeIndices.size()), std::memory_order_relaxed);
 	}
 
-	template <class Key, class Hash, class E, class Release, class Request>
-	void DrawPipelines::Impl::TakeUsed(PipelineFamily<Key, Hash, E>& a_family, const std::vector<Key>& a_used, Release&& a_release, Request&& a_request)
+	template <class Key, class Hash, class E, class Release>
+	void DrawPipelines::Impl::TakeUsed(PipelineFamily<Key, Hash, E>& a_family, const std::vector<Key>& a_used, Release&& a_release)
 	{
 		ankerl::unordered_dense::set<Key, Hash> before(a_used.begin(), a_used.end());
 		std::swap(before, a_family.used);
-		for (const auto& key : before)
-			if (!a_family.used.contains(key))
-				a_release(key);
+		for (const auto& key : before) {
+			if (a_family.used.contains(key))
+				continue;
+			const auto found = a_family.entries.find(key);
+			// A failed key keeps its verdict. The build of one still building is dropped when it comes in, a parked key when it is retried.
+			if (found == a_family.entries.end() || found->second.failed)
+				continue;
+			const auto entry = std::move(found->second);
+			a_family.entries.erase(found);
+			if (entry.Built())
+				a_release(entry);
+		}
 		for (const auto& key : a_family.used)
 			if (!before.contains(key))
-				a_request(key);
+				TryRequest(key);
 	}
 
 	void DrawPipelines::Impl::TakeUsedKeys()
@@ -297,17 +293,12 @@ namespace SceneRenderer
 		if (!used)
 			return;
 		auto& l = lane;
-		TakeUsed(
-			l, *used,
-			[&](const PipelineKey& a_key) {
-				l.usedSince.erase(a_key);
-				ReleaseMain(a_key);
-			},
-			[&](const PipelineKey& a_key) { TryRequest(a_key); });
+		TakeUsed(l, *used, [&](const Entry& a_entry) { ReleaseIndex(a_entry.setIndex); });
+		std::erase_if(l.usedSince, [&](const auto& a_since) { return !l.used.contains(a_since.first); });
 		if (!warmUp.pending.load(std::memory_order_relaxed)) {
 			const auto now = std::chrono::steady_clock::now();
 			for (const auto& key : l.used)
-				if (const auto entry = l.entries.find(key); entry == l.entries.end() || (entry->second.index == kNotReady && !entry->second.failed))
+				if (const auto entry = l.entries.find(key); entry == l.entries.end() || (!entry->second.Built() && !entry->second.failed))
 					l.usedSince.try_emplace(key, now);
 		}
 		l.refractionUsed = std::ranges::any_of(l.used, [](const PipelineKey& a_key) { return RasterRefraction(a_key.rasterFlags); });
@@ -317,8 +308,13 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::TakeUsedShadowKeys()
 	{
 		if (const auto used = usedShadowSlot.Take())
-			TakeUsed(
-				lane.shadow, *used, [&](const ShadowPipelineKey& a_key) { ReleaseShadow(a_key); }, [&](const ShadowPipelineKey& a_key) { TryRequestShadow(a_key); });
+			TakeUsed(lane.shadow, *used, [&](const Entry& a_entry) {
+				auto& s = lane.shadow;
+				s.set.Remove(a_entry.setIndex);
+				++s.releases;
+				++s.versions.serial;
+				lane.dirty = true;
+			});
 	}
 
 	void DrawPipelines::Impl::TakeUsedOwnKeys()
@@ -347,8 +343,7 @@ namespace SceneRenderer
 		if (used == l.own.lastUsed)
 			return;
 		l.dirty = true;  // the catalog has the used ones
-		TakeUsed(
-			l.own, used, [&](const OwnKey& a_key) { ReleaseOwn(a_key); }, [&](const OwnKey& a_key) { TryRequestOwn(a_key); });
+		TakeUsed(l.own, used, [&](const OwnEntry&) { ++l.versions.serial; });
 		l.own.lastUsed = std::move(used);
 	}
 
@@ -360,194 +355,113 @@ namespace SceneRenderer
 		});
 	}
 
-	void DrawPipelines::Impl::ReleaseMain(const PipelineKey& a_key)
-	{
-		auto& l = lane;
-		const auto found = l.entries.find(a_key);
-		// A failed key keeps its verdict. The build of one still building is dropped when it comes in, a parked key when it is retried.
-		if (found == l.entries.end() || found->second.failed)
-			return;
-		const std::uint32_t index = found->second.index;
-		l.entries.erase(found);
-		if (index != kNotReady)
-			ReleaseIndex(index);
-	}
-
-	void DrawPipelines::Impl::ReleaseShadow(const ShadowPipelineKey& a_key)
-	{
-		auto& s = lane.shadow;
-		const auto found = s.entries.find(a_key);
-		if (found == s.entries.end() || found->second.failed)
-			return;
-		const std::uint32_t index = found->second.index;
-		s.entries.erase(found);
-		if (index == kNotReady)
-			return;
-		s.setPipelines[index] = {};
-		s.setSlots[index] = {};
-		s.freeIndices.push_back(index);
-		++s.releases;
-		++s.versions.serial;
-		lane.dirty = true;
-	}
-
-	void DrawPipelines::Impl::ReleaseOwn(const OwnKey& a_key)
-	{
-		auto& own = lane.own;
-		const auto found = own.entries.find(a_key);
-		if (found == own.entries.end() || found->second.failed)
-			return;
-		own.entries.erase(found);
-		++lane.versions.serial;
-	}
-
 	void DrawPipelines::Impl::ReleaseIndex(std::uint32_t a_index)
 	{
 		auto& l = lane;
-		if (a_index < l.zGroupOf.size() && l.zGroupOf[a_index] != kNoZGroup) {
-			const std::uint32_t group = std::exchange(l.zGroupOf[a_index], kNoZGroup);
-			if (--l.zGroupMembers[group] == 0) {
-				l.zGroups.erase(l.zGroupKeys[group]);
-				l.zGroupFirst[group] = kNoZGroup;
-				l.freeZGroups.push_back(group);
-			} else if (l.zGroupFirst[group] == a_index) {
-				// Every member holds the group's pipelines.
-				const auto other = std::ranges::find(l.zGroupOf, group);
+		const std::uint32_t group = std::exchange(l.zGroupOf[a_index], kNone);
+		if (l.zGroupFirst[group] == a_index) {
+			// Every member holds the group's pipelines.
+			const auto other = std::ranges::find(l.zGroupOf, group);
+			if (other != l.zGroupOf.end()) {
 				l.zGroupFirst[group] = static_cast<std::uint32_t>(other - l.zGroupOf.begin());
+			} else {
+				l.zGroups.erase(l.set.At(a_index)->zKey);
+				l.zGroupFirst[group] = kNone;
+				l.freeZGroups.push_back(group);
 			}
 		}
-		l.setPipelines[a_index] = {};
-		l.setSlots[a_index] = {};
-		l.reflections[a_index] = {};
-		l.freeIndices.push_back(a_index);
+		l.set.Remove(a_index);
 		++l.versions.serial;
 		l.dirty = true;
 	}
 
-	void DrawPipelines::Impl::IndexMainBuilt(std::uint32_t a_index, const Built& a_built)
+	void DrawPipelines::Impl::IndexMainBuilt(std::uint32_t a_index)
 	{
 		auto& l = lane;
-		const auto [group, added] = l.zGroups.try_emplace(a_built.zKey, kNoZGroup);
+		const auto [group, added] = l.zGroups.try_emplace(l.set.At(a_index)->zKey, kNone);
 		if (added) {
-			if (!l.freeZGroups.empty()) {
+			if (l.freeZGroups.empty()) {
+				group->second = static_cast<std::uint32_t>(l.zGroupFirst.size());
+				l.zGroupFirst.push_back(a_index);
+			} else {
 				group->second = l.freeZGroups.back();
 				l.freeZGroups.pop_back();
-			} else {
-				group->second = static_cast<std::uint32_t>(l.zGroupFirst.size());
-				l.zGroupFirst.push_back(kNoZGroup);
-				l.zGroupMembers.push_back(0);
-				l.zGroupKeys.emplace_back();
+				l.zGroupFirst[group->second] = a_index;
 			}
-			l.zGroupFirst[group->second] = a_index;
-			l.zGroupKeys[group->second] = a_built.zKey;
 		}
-		++l.zGroupMembers[group->second];
 		if (l.zGroupOf.size() <= a_index)
-			l.zGroupOf.resize(std::size_t(a_index) + 1, kNoZGroup);
+			l.zGroupOf.resize(std::size_t(a_index) + 1, kNone);
 		l.zGroupOf[a_index] = group->second;
 	}
 
 	void DrawPipelines::Impl::ReindexMainSet()
 	{
 		auto& l = lane;
-		l.zGroupOf.assign(l.setPipelines.size(), kNoZGroup);
+		l.zGroupOf.assign(l.set.pipelines.size(), kNone);
 		l.zGroupFirst.clear();
-		l.zGroupMembers.clear();
-		l.zGroupKeys.clear();
 		l.freeZGroups.clear();
 		l.zGroups.clear();
-		for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(l.setPipelines.size()); ++i)
-			if (l.setPipelines[i])
-				IndexMainBuilt(i, *static_cast<const Built*>(l.setPipelines[i].get()));
+		for (std::uint32_t i = 0; i < l.set.pipelines.size(); ++i)
+			if (l.set.At(i))
+				IndexMainBuilt(i);
 		++l.versions.serial;
 	}
 
 	void DrawPipelines::Impl::BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const StageBinary& a_vertex,
-		const StageBinary& a_pixel, const PipelineDesc& a_colour, std::string_view a_name, Built& a_built, rhi::PipelinePtr Built::* a_into)
+		const StageBinary& a_pixel, const PipelineDesc& a_colour, std::string_view a_name, rhi::PipelinePtr& a_out)
 	{
 		CheckPulledBindings(a_vertex.Reflection(), false);
 		CheckPulledBindings(a_pixel.Reflection(), true, true);
-		PipelineDesc plain(a_zLayout, a_vertex, a_pixel, DXGI_FORMAT_UNKNOWN);
-		plain.depthFormat = a_colour.depthFormat;
-		plain.raster = a_colour.raster;
-		plain.depth = a_colour.depth;
-		plain.blend = a_colour.blend;
-		plain.targets = a_colour.targets;
-		plain.topology = a_colour.topology;
-		plain.Create(a_device, a_built.*a_into, fmt::format("{} pulled {}", a_name, a_into == &Built::pulledColour ? "color" : "depth"));
+		PipelineDesc plain = a_colour;
+		plain.SetStages(a_zLayout, a_vertex, a_pixel);
+		plain.Create(a_device, a_out, a_name);
 	}
 
-	org::services::PipelinePayload DrawPipelines::Impl::BuildForwardOrDecal(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
-		rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderProgram& a_program, TargetFormats a_targets,
-		EngineState a_state, bool a_frontCCW)
+	org::services::PipelinePayload DrawPipelines::Impl::BuildForwardOrDecal(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout,
+		const PipelineKey& a_key, const ShaderProgram& a_program, const TargetFormats& a_targets, const EngineState& a_state, bool a_frontCCW)
 	{
-		// BuildDeferred builds these.
-		if (Extensions::FamilyRules(a_key.rasterFlags).deferredRanges)
-			throw std::runtime_error(fmt::format("{} key: a deferred range key reached the forward and decal build", a_keyName));
+		const auto keyName = Extensions::ProgramFamilyOf(KeyFamily(a_key.rasterFlags)).keyName;
 		const auto &vertex = a_program[StageRole::PushedVertex].Reflection(), &pixel = a_program[StageRole::PushedPixel].Reflection();
 		const std::uint32_t decalGroup = RasterDecalGroup(a_key.rasterFlags);
-		if (!a_state.valid || (!RasterForward(a_key.rasterFlags) && decalGroup != 1 && decalGroup != 2))
-			throw std::runtime_error(fmt::format("an {} key without the forward or a decal group's state", a_keyName));
+		if (!RasterForward(a_key.rasterFlags) && decalGroup != 1 && decalGroup != 2)
+			throw std::runtime_error(fmt::format("an {} key without the forward or a decal group's state", keyName));
 		CheckBindings(vertex, false);
 		CheckBindings(pixel, true);
 		CheckVertexAttributes(a_program.vertexAttributes, a_key.vertexLayout);
 		auto built = std::make_shared<Built>();
-		auto reflection = std::make_shared<PipelineReflection>();
-		for (auto& usage : reflection->usage) {
-			AddUsage(vertex, false, usage);
-			AddUsage(pixel, true, usage);
-		}
-		CheckConstantRegisters(reflection->usage[kColorVariant]);
+		RegisterUsage usage;
+		AddUsage(vertex, false, usage);
+		AddUsage(pixel, true, usage);
+		CheckConstantRegisters(usage);
 		CheckConstantPlaces({ &vertex }, false, a_key);
 		CheckConstantPlaces({ &pixel }, true, a_key);
-		built->reflection = std::move(reflection);
-		built->zKey.vertex = a_program[StageRole::PushedVertex].Hash() ^ a_slot.zSalt;  // never shared with a Lighting pipeline
-		built->zKey.vertexBytes = static_cast<std::uint32_t>(a_program[StageRole::PushedVertex].size());
-		built->zKey.pixel = a_program[StageRole::PushedPixel].Hash();
-		built->zKey.pixelBytes = static_cast<std::uint32_t>(a_program[StageRole::PushedPixel].size());
-		const bool test = (a_key.rasterFlags & kRasterForwardDepthTest) != 0, write = (a_key.rasterFlags & kRasterForwardDepthWrite) != 0;
-		for (std::uint32_t variant = 0; variant < kVariantCount; ++variant) {
-			const bool depthOnly = variant == kDepthVariant;
-			PipelineDesc desc(a_layout, a_program[StageRole::PushedVertex], a_program[StageRole::PushedPixel], a_targets.depth);
-			desc.raster.rs.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : rhi::CullMode::Back;
-			desc.raster.rs.fill = RasterWireframe(a_key.rasterFlags) ? rhi::FillMode::Wireframe : rhi::FillMode::Solid;
-			desc.Lines(RasterLines(a_key.rasterFlags));
-			desc.raster.rs.frontCCW = a_frontCCW;
-			auto& depth = desc.depth.ds;
-			depth.depthWrite = !depthOnly && write;
-			depth.depthEnable = depthOnly || test || write;
-			depth.depthFunc = (depthOnly || test) ? rhi::CompareOp::LessEqual : rhi::CompareOp::Always;
-			// Only the opaque group's depth variant writes depth. Decals draw with the engine's bias.
-			if (a_key.rasterFlags & kRasterDecalNudge) {
-				desc.raster.rs.depthBias = a_state.depthBias;
-				desc.raster.rs.depthBiasClamp = a_state.depthBiasClamp;
-				desc.raster.rs.slopeScaledDepthBias = a_state.slopeScaledDepthBias;
-			}
-			if (decalGroup) {
-				depth.depthEnable = true;
-				depth.depthWrite = depthOnly && decalGroup == 1;
-				depth.depthFunc = rhi::CompareOp::LessEqual;
-			}
-			if (!depthOnly) {
-				desc.blend.bs = a_state.blend;
-				if (!decalGroup)
-					desc.ForwardColours(a_targets, WritesTaaMask(a_key.rasterFlags, pixel));
-				else
-					desc.Colours(a_targets);
-				for (std::uint32_t i = 0; decalGroup && i < a_targets.colorCount && i < 8; ++i) {
-					if ((pixel.outputLocations >> i) & 1)
-						continue;
-					desc.blend.bs.attachments[i].enable = false;
-					desc.blend.bs.attachments[i].writeMask = static_cast<rhi::ColorWriteEnable>(0);
-				}
-			}
-			// D3D12 has only the pulled pipelines. Only the first person's depth draws are pushed, which leave these keys out.
-			if (!DrawPipelines::Get().impl->d3d12 && !depthOnly)
-				desc.Create(a_device, built->pipelines[variant], fmt::format("{} color", a_keyName));
-			if (!depthOnly)
-				BuildPulledColour(a_device, a_zLayout, a_program[StageRole::Vertex], a_program[StageRole::Pixel], desc, a_keyName, *built);
-			else if (decalGroup == 1)
-				BuildPulledColour(a_device, a_zLayout, a_program[StageRole::Vertex], a_program[StageRole::Pixel], desc, a_keyName, *built, &Built::pulledDecalDepth);
+		built->reflection = std::make_shared<const PipelineReflection>(PipelineReflection{ usage.textures });
+		built->SetFamilyZKey(a_key, a_program);
+		PipelineDesc desc(a_layout, a_program[StageRole::PushedVertex], a_program[StageRole::PushedPixel], a_targets.depth);
+		desc.MainRaster(a_key, a_state, a_frontCCW);
+		desc.raster.rs.fill = RasterWireframe(a_key.rasterFlags) ? rhi::FillMode::Wireframe : rhi::FillMode::Solid;
+		desc.blend.bs = a_state.blend;
+		if (decalGroup) {
+			desc.depth.ds.depthEnable = true;
+			desc.depth.ds.depthWrite = false;
+			desc.depth.ds.depthFunc = rhi::CompareOp::LessEqual;
+			desc.Colours(a_targets);
+			desc.KeepUnwritten(pixel.outputLocations);
+		} else {
+			desc.ForwardDepth(a_key.rasterFlags);
+			desc.ForwardColours(a_targets, WritesTaaMask(a_key.rasterFlags, pixel));
+		}
+		// D3D12 has only the pulled pipelines.
+		if (!DrawPipelines::Get().impl->d3d12)
+			desc.Create(a_device, built->pipelines[kColorVariant], fmt::format("{} color", keyName));
+		BuildPulledColour(a_device, a_zLayout, a_program[StageRole::Vertex], a_program[StageRole::Pixel], desc, fmt::format("{} pulled color", keyName), built->pulledColour);
+		// The decal depth pass draws the opaque group, which writes depth.
+		if (decalGroup == 1) {
+			desc.depth.ds.depthWrite = true;
+			desc.targets = {};
+			desc.blend = {};
+			desc.blend.bs.numAttachments = 0;
+			BuildPulledColour(a_device, a_zLayout, a_program[StageRole::Vertex], a_program[StageRole::Pixel], desc, fmt::format("{} pulled depth", keyName), built->pulledDecalDepth);
 		}
 		return built;
 	}
@@ -629,13 +543,10 @@ namespace SceneRenderer
 			perVertex = Util::Spirv::PerVertexWithoutFlat({ reinterpret_cast<const std::uint32_t*>(idPixelStage.data()), idPixelStage.size() / sizeof(std::uint32_t) });
 			idPixelStage = std::as_bytes(std::span<const std::uint32_t>(perVertex));
 		}
-		PipelineDesc ids(impl.zLayout->GetHandle(), a_program[StageRole::FoliageIdVertex], idPixelStage, DXGI_FORMAT_UNKNOWN);
-		ids.depthFormat = a_depth.depthFormat;
-		ids.raster = a_depth.raster;
-		ids.depth = a_depth.depth;
+		PipelineDesc ids = a_depth;
+		ids.SetStages(impl.zLayout->GetHandle(), a_program[StageRole::FoliageIdVertex], idPixelStage);
 		// Of leaf faces at the same place, the colour draw (EQUAL) shows the last. The ID kept must be that one's.
 		ids.depth.ds.depthFunc = rhi::CompareOp::LessEqual;
-		ids.topology = a_depth.topology;
 		ids.Colour(kFamilyIdFormat);
 		ids.Create(a_device, a_built.foliageIds, fmt::format("{} foliage IDs", a_keyName));
 		const auto compute = [&](const StageBinary& a_stage, const rhi::PipelineLayoutPtr& a_layout, rhi::PipelinePtr& a_out, const char* a_what) {
@@ -657,9 +568,8 @@ namespace SceneRenderer
 	org::services::PipelinePayload DrawPipelines::Impl::Build(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key,
 		const ShaderProgram& a_program, TargetFormats a_targets, EngineState a_state, bool a_frontCCW)
 	{
-		if (const auto family = KeyFamily(a_key.rasterFlags); family != Api::ProgramFamily::Count)
-			return BuildForwardOrDecal(ProgramFamilySlotOf(family), Extensions::ProgramFamilyOf(family).keyName, a_device, a_layout, a_zLayout, a_key, a_program, a_targets, a_state,
-				a_frontCCW);
+		if (KeyFamily(a_key.rasterFlags) != Api::ProgramFamily::Count)
+			return BuildForwardOrDecal(a_device, a_layout, a_zLayout, a_key, a_program, a_targets, a_state, a_frontCCW);
 		DCLF_ZONE("CS.DCLF.Pipelines.BuildMain");
 		const auto &vertex = a_program[StageRole::PushedVertex].Reflection(), &pixel = a_program[StageRole::PushedPixel].Reflection(), &depthPixel = a_program[StageRole::PushedDepthPixel].Reflection();
 		CheckBindings(vertex, false);
@@ -670,115 +580,92 @@ namespace SceneRenderer
 		CheckVertexAttributes(a_program.vertexAttributes, a_key.vertexLayout);
 		auto built = std::make_shared<Built>();
 		const bool pulledPixel = a_program[StageRole::DepthPixel].DefersDepth();
-		auto reflection = std::make_shared<PipelineReflection>();
-		AddUsage(vertex, false, reflection->usage[kColorVariant]);
-		AddUsage(pixel, true, reflection->usage[kColorVariant]);
-		AddUsage(vertex, false, reflection->usage[kDepthVariant]);
-		AddUsage(depthPixel, true, reflection->usage[kDepthVariant]);
-		CheckConstantRegisters(reflection->usage[kColorVariant]);
-		// A forward key's depth variant is never drawn.
-		if (!RasterForward(a_key.rasterFlags)) {
-			CheckConstantRegisters(reflection->usage[kDepthVariant]);
-			CheckDepthTextures(reflection->usage[kDepthVariant]);
+		RegisterUsage colourUsage;
+		AddUsage(vertex, false, colourUsage);
+		AddUsage(pixel, true, colourUsage);
+		CheckConstantRegisters(colourUsage);
+		// Drawn after the deferred composite, on targets of its own (ForwardColours). Its depth variant is never drawn.
+		const bool forward = RasterForward(a_key.rasterFlags);
+		if (!forward) {
+			RegisterUsage depthUsage;
+			AddUsage(vertex, false, depthUsage);
+			AddUsage(depthPixel, true, depthUsage);
+			CheckConstantRegisters(depthUsage);
+			CheckDepthTextures(depthUsage);
 		}
 		CheckConstantPlaces({ &vertex }, false, a_key);
 		CheckConstantPlaces({ &pixel, &depthPixel }, true, a_key);
-		built->reflection = std::move(reflection);
+		built->reflection = std::make_shared<const PipelineReflection>(PipelineReflection{ colourUsage.textures });
 		// An opaque-group decal writes depth in the decal depth pass, a blended one writes none, and a multi-index layer writes depth from its colour
 		// draw after its host is shaded.
-		const std::uint32_t decalGroup = a_state.valid ? RasterDecalGroup(a_key.rasterFlags) : 0u;
+		const std::uint32_t decalGroup = RasterDecalGroup(a_key.rasterFlags);
 		// A terrain key has the engine's blend but no decal depth. Its colour variant tests as Terrain Blending's replay does: group 1 LESS_EQUAL with
 		// writes, group 2 EQUAL.
 		const std::uint32_t terrainGroup = RasterTerrainGroup(a_key.rasterFlags);
-		const bool engineDepth = a_state.valid && terrainGroup == 0;
-		// Drawn after the deferred composite, on targets of its own (ForwardColours). Its depth variant is never drawn.
-		const bool forward = a_state.valid && RasterForward(a_key.rasterFlags);
-		bool writesPlainly = false;  // the colour variant's, which is built first
-		for (std::uint32_t variant = 0; variant < kVariantCount; ++variant) {
-			const bool depthOnly = variant == kDepthVariant;
-			PipelineDesc desc(a_layout, a_program[StageRole::PushedVertex], depthOnly ? a_program[StageRole::PushedDepthPixel] : a_program[StageRole::PushedPixel], a_targets.depth);
-			desc.Lines(RasterLines(a_key.rasterFlags));
-			auto& raster = desc.raster.rs;
-			raster.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : rhi::CullMode::Back;
-			if (a_key.rasterFlags & kRasterDecalNudge) {
-				raster.depthBias = a_state.depthBias;
-				raster.depthBiasClamp = a_state.depthBiasClamp;
-				raster.slopeScaledDepthBias = a_state.slopeScaledDepthBias;
-			}
-			raster.frontCCW = a_frontCCW;
-			auto& depth = desc.depth.ds;
-			depth.depthEnable = true;
+		const bool engineDepth = RasterStateBits(a_key.rasterFlags) && terrainGroup == 0;
+		const std::string keyName = fmt::format("vs {:08X} ps {:08X} flags {:08X} runtime {:08X} {:08X}", a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.rasterFlags,
+			a_key.runtimeVertex, a_key.runtimePixel);
+		// D3D12 has only the pulled pipelines.
+		const bool pushed = !DrawPipelines::Get().impl->d3d12;
+
+		PipelineDesc colour(a_layout, a_program[StageRole::PushedVertex], a_program[StageRole::PushedPixel], a_targets.depth);
+		colour.MainRaster(a_key, a_state, a_frontCCW);
+		colour.blend.bs = a_state.blend;
+		if (forward) {
+			colour.ForwardDepth(a_key.rasterFlags);
+			colour.ForwardColours(a_targets, WritesTaaMask(a_key.rasterFlags, pixel));
+		} else {
 			// Colour tests EQUAL against DCLF's Z-prepass: LESS_EQUAL would light foliage fragments the prepass's alpha test discarded. Decals keep
 			// LESS_EQUAL because their bias never passes EQUAL.
-			depth.depthWrite = depthOnly ? decalGroup != 2 : (decalGroup == 3 || terrainGroup == 1);
-			depth.depthFunc = depthOnly ? (engineDepth ? rhi::CompareOp::LessEqual : rhi::CompareOp::Less) :
-			                              ((engineDepth || terrainGroup == 1) ? rhi::CompareOp::LessEqual : rhi::CompareOp::Equal);
-			if (forward) {
-				const bool test = (a_key.rasterFlags & kRasterForwardDepthTest) != 0, write = (a_key.rasterFlags & kRasterForwardDepthWrite) != 0;
-				depth.depthWrite = !depthOnly && write;
-				depth.depthEnable = depthOnly || test || write;
-				depth.depthFunc = (depthOnly || test) ? rhi::CompareOp::LessEqual : rhi::CompareOp::Always;
-			}
-			if (!depthOnly) {
-				// Keys without engine state do not blend.
-				if (a_state.valid || a_state.blendOnly)
-					desc.blend.bs = a_state.blend;
-				if (forward)
-					desc.ForwardColours(a_targets, WritesTaaMask(a_key.rasterFlags, pixel));
-				else
-					desc.Colours(a_targets);
-				writesPlainly = WritesPlainly(desc.targets.rt, desc.blend.bs);
-			}
-			const std::string keyName = fmt::format("vs {:08X} ps {:08X} flags {:08X} runtime {:08X} {:08X}", a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.rasterFlags,
-				a_key.runtimeVertex, a_key.runtimePixel);
-			// As above: no unpulled pipelines on D3D12, and no pushed depth draws of forward keys and decals.
-			if (!DrawPipelines::Get().impl->d3d12 && !(depthOnly && (forward || decalGroup)))
-				desc.Create(a_device, built->pipelines[variant], fmt::format("{} {}", keyName, depthOnly ? "depth" : "color"));
-			if (!depthOnly) {
-				BuildPulledColour(a_device, a_zLayout, a_program[StageRole::Vertex], a_program[StageRole::Pixel], desc,
-					fmt::format("{} {}", forward ? "Lighting forward" : terrainGroup                    ? "Lighting terrain" :
-																	RasterDecalGroup(a_key.rasterFlags) ? "Lighting decal" :
-																										  "Lighting main",
-						keyName),
-					*built);
-				continue;
-			}
-			// The Z-prepass plain-draw pipeline. Without a pixel stage it uses the depth-only vertex build, else the build that passes its pixel stage the
-			// texture indices (ShaderStageSpec::depthTex).
-			const auto& zVertex = a_program[pulledPixel ? StageRole::DepthTexVertex : StageRole::DepthVertex];
-			CheckPulledBindings(zVertex.Reflection(), false);
-			auto& zKey = built->zKey;
-			zKey.vertex = zVertex.Hash();
-			zKey.vertexBytes = static_cast<std::uint32_t>(zVertex.size());
-			zKey.pixel = pulledPixel ? a_program[StageRole::DepthPixel].Hash() : 0;
-			zKey.pixelBytes = pulledPixel ? static_cast<std::uint32_t>(a_program[StageRole::DepthPixel].size()) : 0;
-			zKey.cull = static_cast<std::uint32_t>(raster.cull);
-			zKey.depthWrite = depth.depthWrite ? 1u : 0u;
-			zKey.depthFunc = static_cast<std::uint32_t>(depth.depthFunc);
-			zKey.depthBias = std::bit_cast<std::uint32_t>(static_cast<float>(raster.depthBias));
-			zKey.depthBiasClamp = std::bit_cast<std::uint32_t>(raster.depthBiasClamp);
-			zKey.slopeScaledDepthBias = std::bit_cast<std::uint32_t>(raster.slopeScaledDepthBias);
-			zKey.terrainNear = terrainGroup == 1 ? 1u : 0u;
-			zKey.topology = static_cast<std::uint32_t>(desc.topology);
-			PipelineDesc pulled(a_zLayout, zVertex, pulledPixel ? std::span<const std::byte>(a_program[StageRole::DepthPixel]) : std::span<const std::byte>{}, a_targets.depth);
-			pulled.raster = desc.raster;
-			pulled.depth = desc.depth;
-			pulled.blend = desc.blend;
-			pulled.targets = desc.targets;
-			pulled.topology = desc.topology;
-			built->z = ZPipelinesOf(a_device, zKey, pulled, zVertex, a_targets.depth, keyName);
-			// The Z key names the stages, so its groups hold either only pipelines that write IDs or none.
-			if (FoliageVisibility::KeyDrawsIds(a_key) && writesPlainly)
-				BuildFoliage(a_device, a_program, pulled, keyName, *built);
+			colour.depth.ds.depthEnable = true;
+			colour.depth.ds.depthWrite = decalGroup == 3 || terrainGroup == 1;
+			colour.depth.ds.depthFunc = (engineDepth || terrainGroup == 1) ? rhi::CompareOp::LessEqual : rhi::CompareOp::Equal;
+			colour.Colours(a_targets);
 		}
+		if (pushed)
+			colour.Create(a_device, built->pipelines[kColorVariant], fmt::format("{} color", keyName));
+		const std::string_view kind = forward ? "forward" : terrainGroup ? "terrain" :
+		                                                decalGroup       ? "decal" :
+		                                                                   "main";
+		BuildPulledColour(a_device, a_zLayout, a_program[StageRole::Vertex], a_program[StageRole::Pixel], colour, fmt::format("Lighting {} {} pulled color", kind, keyName),
+			built->pulledColour);
+
+		PipelineDesc depth(a_layout, a_program[StageRole::PushedVertex], a_program[StageRole::PushedDepthPixel], a_targets.depth);
+		depth.MainRaster(a_key, a_state, a_frontCCW);
+		depth.depth.ds.depthEnable = true;
+		depth.depth.ds.depthWrite = !forward && decalGroup != 2;
+		depth.depth.ds.depthFunc = engineDepth ? rhi::CompareOp::LessEqual : rhi::CompareOp::Less;
+		// Only the first person's depth draws are pushed, which leave out forward keys and decals.
+		if (pushed && !forward && !decalGroup)
+			depth.Create(a_device, built->pipelines[kDepthVariant], fmt::format("{} depth", keyName));
+		// The Z-prepass plain-draw pipeline. Without a pixel stage it uses the depth-only vertex build, else the build that passes its pixel stage the
+		// texture indices (ShaderStageSpec::depthTex).
+		const auto& zVertex = a_program[pulledPixel ? StageRole::DepthTexVertex : StageRole::DepthVertex];
+		const StageBinary zPixel = pulledPixel ? a_program[StageRole::DepthPixel] : StageBinary{};
+		CheckPulledBindings(zVertex.Reflection(), false);
+		depth.SetStages(a_zLayout, zVertex, zPixel);
+		const auto& raster = depth.raster.rs;
+		built->zKey = {
+			.vertex = zVertex.Hash(),
+			.pixel = pulledPixel ? zPixel.Hash() : 0,
+			.cull = static_cast<std::uint32_t>(raster.cull),
+			.depthWrite = depth.depth.ds.depthWrite ? 1u : 0u,
+			.depthFunc = static_cast<std::uint32_t>(depth.depth.ds.depthFunc),
+			.depthBias = std::bit_cast<std::uint32_t>(raster.depthBias),
+			.depthBiasClamp = std::bit_cast<std::uint32_t>(raster.depthBiasClamp),
+			.slopeScaledDepthBias = std::bit_cast<std::uint32_t>(raster.slopeScaledDepthBias),
+			.terrainNear = terrainGroup == 1 ? 1u : 0u,
+			.topology = static_cast<std::uint32_t>(depth.topology),
+		};
+		built->z = ZPipelinesOf(a_device, built->zKey, depth, zVertex, a_targets.depth, keyName);
+		// The Z key names the stages, so its groups hold either only pipelines that write IDs or none.
+		if (FoliageVisibility::KeyDrawsIds(a_key) && WritesPlainly(colour.targets.rt, colour.blend.bs))
+			BuildFoliage(a_device, a_program, depth, keyName, *built);
 		return built;
 	}
 
 	void DrawPipelines::Impl::AddDeferred(const FrameInput& a_input, const PipelineKey& a_key, PipelineSpec& a_spec) const
 	{
-		const auto family = KeyFamily(a_key.rasterFlags);
-		// The line has the key and the winding, and the build reads the session's range states and targets.
-		a_spec.line = { DeferredManifestTag(a_key), DeferredManifestIdentity(a_key, *a_input.frontCCW) };
 		const auto draws = Extensions::DeferredDrawsOf(a_key);
 		if (!draws.ranges) {
 			a_spec.error = "no deferred range draws it";
@@ -814,37 +701,32 @@ namespace SceneRenderer
 			range.twoSided = wanted.twoSided;
 			std::string stateError;
 			range.state = DeferredStateOf(*a_input.states, wanted, stateError);
-			if (!range.state.valid) {
+			if (!stateError.empty()) {
 				a_spec.error = fmt::format("the engine's state for range {} (blend [{}][{}][{}][{}], depth {}, stencil {}) cannot be built: {}", entry.name, wanted.blendMode,
 					wanted.alphaToCoverage, wanted.writeMode, wanted.blendExtra, wanted.depthMode, wanted.stencilMode, stateError);
 				return;
 			}
 			range.targets = a_input.deferredTargets[r];
 		}
-		a_spec.build = [device = device, zLayout = zLayout->GetHandle(), key = a_key, ranges, depth = a_input.targets.depth, frontCCW = *a_input.frontCCW,
-						   family](const ProgramList& a_programs) {
+		a_spec.build = [device = device, zLayout = zLayout->GetHandle(), key = a_key, ranges, depth = a_input.targets.depth, frontCCW = *a_input.frontCCW](
+						   const ProgramList& a_programs) {
 			ProgramList own;
 			for (const auto& program : a_programs)
 				own.push_back(std::make_shared<const ShaderProgram>(program->ForBuild()));
-			return BuildDeferred(ProgramFamilySlotOf(family), Extensions::ProgramFamilyOf(family).keyName, device, zLayout, key, own, ranges, depth, frontCCW);
+			return BuildDeferred(device, zLayout, key, own, ranges, depth, frontCCW);
 		};
 	}
 
-	org::services::PipelinePayload DrawPipelines::Impl::BuildDeferred(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
-		rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ProgramList& a_programs, const std::array<DeferredRangeBuild, Api::kDeferredRanges>& a_ranges,
-		DXGI_FORMAT a_depthFormat, bool a_frontCCW)
+	org::services::PipelinePayload DrawPipelines::Impl::BuildDeferred(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const PipelineKey& a_key,
+		const ProgramList& a_programs, const std::array<DeferredRangeBuild, Api::kDeferredRanges>& a_ranges, DXGI_FORMAT a_depthFormat, bool a_frontCCW)
 	{
+		const auto keyName = Extensions::ProgramFamilyOf(KeyFamily(a_key.rasterFlags)).keyName;
 		const auto& own = *a_programs.front();
 		auto built = std::make_shared<Built>();
-		auto reflection = std::make_shared<PipelineReflection>();
-		built->reflection = reflection;
+		RegisterUsage usage;
 		CheckConstantPlaces({ &own[StageRole::PushedVertex].Reflection() }, false, a_key);
 		CheckConstantPlaces({ &own[StageRole::PushedPixel].Reflection() }, true, a_key);
-		// A Z key that no bucket ever takes.
-		built->zKey.vertex = own[StageRole::PushedVertex].Hash() ^ a_slot.zSalt;
-		built->zKey.vertexBytes = static_cast<std::uint32_t>(own[StageRole::PushedVertex].size());
-		built->zKey.pixel = own[StageRole::PushedPixel].Hash();
-		built->zKey.pixelBytes = static_cast<std::uint32_t>(own[StageRole::PushedPixel].size());
+		built->SetFamilyZKey(a_key, own);
 		built->deferredStencil = Extensions::DeferredDrawsOf(a_key).stencilRef;
 		for (std::uint32_t r = 0; r < Api::kDeferredRanges; ++r) {
 			const auto& range = a_ranges[r];
@@ -859,10 +741,8 @@ namespace SceneRenderer
 				CheckPulledBindings(pulledPixel, true);
 				CheckVertexAttributes(a_from.vertexAttributes, a_key.vertexLayout);
 				// The unpulled stages bind the registers the pulled ones read, so the commit resolves them for both.
-				for (auto& usage : reflection->usage) {
-					AddUsage(vertex, false, usage);
-					AddUsage(pixel, true, usage);
-				}
+				AddUsage(vertex, false, usage);
+				AddUsage(pixel, true, usage);
 				PipelineDesc desc(a_zLayout, a_from[StageRole::Vertex], a_from[StageRole::Pixel], a_depthFormat);
 				desc.raster.rs.cull = range.twoSided ? rhi::CullMode::None : rhi::CullMode::Back;
 				desc.raster.rs.frontCCW = a_frontCCW;
@@ -872,21 +752,17 @@ namespace SceneRenderer
 				for (std::uint32_t i = 0; i < range.targets.count; ++i)
 					desc.targets.rt.formats[desc.targets.rt.count++] = range.targets.formats[i];
 				desc.blend.bs.numAttachments = desc.targets.rt.count;
-				// An attachment the pixel stage has no output for must keep its contents.
-				for (std::uint32_t i = 0; i < desc.targets.rt.count; ++i)
-					if (!((pulledPixel.outputLocations >> i) & 1u)) {
-						desc.blend.bs.attachments[i].enable = false;
-						desc.blend.bs.attachments[i].writeMask = static_cast<rhi::ColorWriteEnable>(0);
-					}
-				desc.Create(a_device, a_into, fmt::format("{} {}{} VS {:08X} PS {:08X} layout {:016X}", a_keyName, name, a_use, a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.vertexLayout));
+				desc.KeepUnwritten(pulledPixel.outputLocations);
+				desc.Create(a_device, a_into, fmt::format("{} {}{} VS {:08X} PS {:08X} layout {:016X}", keyName, name, a_use, a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.vertexLayout));
 				if (!a_into)
-					throw std::runtime_error(fmt::format("{} key: its {}{} pipeline was not created", a_keyName, name, a_use));
+					throw std::runtime_error(fmt::format("{} key: its {}{} pipeline was not created", keyName, name, a_use));
 			};
 			create(*a_programs[range.program], built->pulledDeferred[r], "");
 			if (range.alternate)
 				create(*a_programs[range.alternate], built->pulledDeferredAlternate[r], " alternate");
 		}
-		CheckConstantRegisters(reflection->usage[kColorVariant]);
+		CheckConstantRegisters(usage);
+		built->reflection = std::make_shared<const PipelineReflection>(PipelineReflection{ usage.textures });
 		return built;
 	}
 

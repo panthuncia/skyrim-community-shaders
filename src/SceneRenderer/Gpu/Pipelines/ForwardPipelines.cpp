@@ -10,7 +10,7 @@ namespace SceneRenderer
 			return;
 		input.refractionFormat = a_format;
 		input.refractionWriteMask = a_writeMask;
-		impl->PostInput(*this);
+		impl->PostInput();
 	}
 
 	void DrawPipelines::PostUsedForwardKeys(Api::ViewSetId a_view, bool a_faces, std::vector<ForwardPipelineKey> a_keys)
@@ -30,7 +30,7 @@ namespace SceneRenderer
 														   a_view.index, static_cast<int>(viewTargets.colour), static_cast<int>(viewTargets.depth), static_cast<int>(a_targets.colour),
 														   static_cast<int>(a_targets.depth)));
 		viewTargets = a_targets;
-		impl->PostInput(*this);
+		impl->PostInput();
 	}
 
 	DrawPipelines::Impl::PipelineSpec DrawPipelines::Impl::RefractionSpec(const RE::BSShader& a_utility, const OwnKey& a_key, DXGI_FORMAT a_depthFormat, bool a_frontCCW) const
@@ -93,15 +93,14 @@ namespace SceneRenderer
 		}
 	}
 
-	void DrawPipelines::Impl::TryRequestOwn(const OwnKey& a_key)
+	void DrawPipelines::Impl::TryRequest(const OwnKey& a_key)
 	{
 		auto& own = lane.own;
-		// A parked key may have lost its last user.
-		if (own.entries.contains(a_key) || !own.used.contains(a_key))
+		if (!own.Wants(a_key))
 			return;
 		auto spec = [&]() -> std::optional<PipelineSpec> {
 			const auto* input = lane.input.get();
-			if (!input || !input->frontCCW || !zLayout || !shadowLayout)
+			if (!input || !input->frontCCW)
 				return std::nullopt;
 			const bool mainTargets = input->targets.colorCount != 0 && input->targets.depth != DXGI_FORMAT_UNKNOWN;
 			switch (a_key.kind) {
@@ -139,9 +138,8 @@ namespace SceneRenderer
 
 	void DrawPipelines::Impl::AdmitOwn()
 	{
-		AdmitFinished(lane.own, completions->own, [&](const OwnKey&, OwnEntry& a_entry, const Done<OwnKey>& a_build) {
-			a_entry.built = a_build.artifact.payload;
-			a_entry.slot = RegisterLive(a_build.live, a_entry.built);
+		AdmitFinished(lane.own, completions->own, [&](const OwnKey&, OwnEntry& a_entry, LivePipeline a_pipeline) {
+			static_cast<LivePipeline&>(a_entry) = std::move(a_pipeline);
 			++lane.versions.serial;
 		});
 	}

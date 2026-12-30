@@ -50,6 +50,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kZDrawPushSequences = 0;
 	// Terrain Blending's depth offset (Utility.hlsl OFFSET_DEPTH), 1 for a terrain twin bucket's call.
 	inline constexpr std::uint32_t kZDrawPushOffsetDepth = 4;
+	// A shadow draw's vertex layout is in its caster's row, so its pushed one stays 0.
 	inline constexpr std::uint32_t kShadowDrawPushSequences = 0, kShadowDrawPushMaterialRows = 2, kShadowDrawPushVertexLayout = 4;
 	// CPU-driven direct draws push the per-frame object word, which the resident sequence does not hold. The GPU path pushes 0 for both.
 	inline constexpr std::uint32_t kDirectDrawPushObjectWord = 6, kDirectDrawPushFlags = 7;

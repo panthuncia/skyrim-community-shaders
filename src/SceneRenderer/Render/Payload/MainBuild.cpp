@@ -189,7 +189,7 @@ namespace SceneRenderer::Draws
 				continue;
 			setIndexOf[p] = entry.setIndex;
 			// For the commit's check of the frame record.
-			const auto& textures = entry.reflection->usage[kColorVariant].textures;
+			const auto& textures = entry.reflection->textures;
 			for (std::size_t w = 0; w < textures.size(); ++w)
 				out.frameRegisters[w] |= textures[w] & frameTextures[w];
 			WritePipelineRow(static_cast<std::uint32_t>(p));

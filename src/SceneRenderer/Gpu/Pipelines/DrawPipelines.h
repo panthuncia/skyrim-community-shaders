@@ -26,14 +26,6 @@
 
 namespace SceneRenderer
 {
-	struct RegisterUsage
-	{
-		std::uint32_t vertexConstants = 0;  // bit per register
-		std::uint32_t pixelConstants = 0;
-		std::array<std::uint64_t, kTextureRegisters / 64> textures{};
-		std::uint32_t samplers = 0;
-	};
-
 	struct Lookups;
 
 	/** @brief The main colour pass with depth EQUAL, and the Z-prepass with depth LESS and writes. */
@@ -41,10 +33,10 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kDepthVariant = 1;
 	inline constexpr std::uint32_t kVariantCount = 2;
 
-	/** @brief What a pipeline's modules read. A build makes one, which never changes, so its address tells whether two are the same. */
+	/** @brief What the rows of a pipeline need to know of its modules. A build makes one, which never changes, so its address tells whether two are the same. */
 	struct PipelineReflection
 	{
-		std::array<RegisterUsage, kVariantCount> usage{};
+		std::array<std::uint64_t, kTextureRegisters / 64> textures{};  // a bit per register the colour stages read
 	};
 
 	/** @brief The refraction draw's Utility technique. The pulled build reads the engine's other options per draw. */
@@ -104,8 +96,9 @@ namespace SceneRenderer
 
 		struct ShadowEntry
 		{
-			std::uint32_t setIndex = kNone;
+			std::uint32_t setIndex = kNone;  // as Entry's
 			bool failed = false;
+			bool Built() const { return setIndex != kNone; }
 		};
 		ankerl::unordered_dense::map<ShadowPipelineKey, ShadowEntry, ShadowPipelineKeyHash> shadowEntries;
 		DXGI_FORMAT shadowFormat = DXGI_FORMAT_UNKNOWN, occlusionFormat = DXGI_FORMAT_UNKNOWN;
@@ -160,7 +153,6 @@ namespace SceneRenderer
 	class DrawPipelines
 	{
 	public:
-		static constexpr std::uint32_t kNotReady = ~0u;
 		static constexpr std::uint32_t kMaxPipelines = 4096;
 
 		struct Stats

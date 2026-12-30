@@ -142,7 +142,6 @@ namespace SceneRenderer
 		struct ZPipelineKey
 		{
 			std::uint64_t vertex = 0, pixel = 0;  // the modules' hashes, pixel 0 without a pixel stage
-			std::uint32_t vertexBytes = 0, pixelBytes = 0;
 			std::uint32_t cull = 0, depthWrite = 0, depthFunc = 0;
 			std::uint32_t depthBias = 0, depthBiasClamp = 0, slopeScaledDepthBias = 0;  // the floats' bits
 			// 1 for terrain group 1, whose bucket has a near-block twin.
@@ -155,6 +154,13 @@ namespace SceneRenderer
 		static_assert(std::has_unique_object_representations_v<ZPipelineKey>);
 		using ZPipelineKeyHash = BytesHash<ZPipelineKey>;
 
+		/** @brief The registers that stages read, a bit each. */
+		struct RegisterUsage
+		{
+			std::uint32_t vertexConstants = 0;
+			std::uint32_t pixelConstants = 0;
+			std::array<std::uint64_t, kTextureRegisters / 64> textures{};
+		};
 		inline void AddUsage(const SpirvReflection& a_module, bool a_pixel, RegisterUsage& a_usage)
 		{
 			using Kind = SpirvReflection::BindingKind;
@@ -175,9 +181,6 @@ namespace SceneRenderer
 						const std::uint32_t t = binding.binding - kBindingShiftT;
 						a_usage.textures[t / 64] |= 1ull << (t % 64);
 					}
-					break;
-				case Kind::Sampler:
-					a_usage.samplers |= 1u << (binding.binding - kBindingShiftS);
 					break;
 				default:
 					break;
@@ -254,13 +257,8 @@ namespace SceneRenderer
 
 	struct DrawPipelines::Impl
 	{
-		struct Entry
-		{
-			std::uint32_t index = kNotReady;  // in the set
-			bool failed = false;
-			bool Built() const { return index != kNotReady; }
-		};
-		static constexpr std::uint32_t kNoZGroup = ~0u;
+		using Entry = PipelineCatalog::ShadowEntry;
+		static constexpr std::uint32_t kNone = PipelineCatalog::kNone;
 		/** @brief One version of the main set. Recordings keep the version they used, and with it its pipelines. */
 		struct SetVersion
 		{
@@ -274,7 +272,6 @@ namespace SceneRenderer
 		{
 			std::vector<org::services::PipelinePayload> pipelines;
 			std::vector<rhi::PipelineHandle> handles;
-			std::vector<std::uint64_t> layouts;
 			std::vector<std::uint8_t> discards;
 		};
 		/** @brief The lane's. A version never changes. The next catalog has a new one when the set moved. */
@@ -313,15 +310,15 @@ namespace SceneRenderer
 		rhi::CommandSignaturePtr zDrawSignature;
 		// With bound rows, the draw's rows and then its arguments. Else null, and zDrawSignature serves.
 		rhi::CommandSignaturePtr boundRowsDrawSignature;
-		std::array<rhi::CommandSignaturePtr, kDrawFamilyLanes> familySignatures;
+		// The draw families' plain draws.
+		rhi::CommandSignaturePtr familyDrawSignature;
 		// An instance word, then DrawIndexedInstanced's arguments. Only D3D12 below Shader Model 6.8 reads the word.
 		rhi::CommandSignaturePtr familyInstanceWordIndexedSignature;
 		/** @brief Null if it could not be made. Valid after InstallFeatures. */
 		const rhi::CommandSignaturePtr& FamilySignature(Api::DrawFamily a_family) const
 		{
-			if (Extensions::DrawFamilyOf(a_family).program.signature == Api::DrawFamilySignature::InstanceWordDrawIndexedInstanced)
-				return familyInstanceWordIndexedSignature;
-			return familySignatures[static_cast<std::size_t>(a_family)];
+			const bool indexed = Extensions::DrawFamilyOf(a_family).program.signature == Api::DrawFamilySignature::InstanceWordDrawIndexedInstanced;
+			return indexed ? familyInstanceWordIndexedSignature : familyDrawSignature;
 		}
 		struct FamilyBuilt
 		{
@@ -357,23 +354,6 @@ namespace SceneRenderer
 		bool instanceWord = false;
 		bool gpuDriven = false;
 		bool attempted = false;
-		struct Artifact
-		{
-			org::services::PipelinePayload payload;
-			std::string error;
-			explicit operator bool() const noexcept { return payload != nullptr; }
-		};
-		/** @brief Any thread. a_done runs on the thread that built it. */
-		template <class Finish>
-		static void RequestBuild(std::function<org::services::PipelinePayload()> a_build, Finish a_done)
-		{
-			buildsInFlight.fetch_add(1, std::memory_order_relaxed);
-			org::services::BuildPipeline(BuildSubmitter(), std::move(a_build), [a_done = std::move(a_done)](org::services::LiveBuild a_built) {
-				buildsFinished.fetch_add(1, std::memory_order_relaxed);
-				buildsInFlight.fetch_sub(1, std::memory_order_relaxed);
-				a_done(Artifact{ std::move(a_built.payload), std::move(a_built.error) });
-			});
-		}
 		/** @brief Play's unfinished builds, which the load hold waits for. Any thread. */
 		static inline std::atomic<std::uint32_t> buildsInFlight{ 0 };
 		static inline std::atomic<std::uint32_t> buildsFinished{ 0 };
@@ -392,9 +372,7 @@ namespace SceneRenderer
 		static std::shared_ptr<org::services::LivePipelineSlot> RegisterLive(const std::shared_ptr<const Live>& a_live, const org::services::PipelinePayload& a_payload)
 		{
 			auto* registry = RenderGraphRuntime::PipelineRegistry();
-			if (!a_live || !registry)
-				return {};
-			return registry->Register(a_live->desc, a_payload, a_live->fingerprint, a_live->builtFor);
+			return registry ? registry->Register(a_live->desc, a_payload, a_live->fingerprint, a_live->builtFor) : nullptr;
 		}
 
 		struct FrameInput;
@@ -435,13 +413,13 @@ namespace SceneRenderer
 		{
 			Key key;
 			std::string what;
-			Artifact artifact;
+			org::services::LiveBuild build;
 			std::shared_ptr<const Live> live;
 		};
 		struct WarmUpDone
 		{
 			PipelineLine line;
-			Artifact artifact;
+			org::services::LiveBuild build;
 		};
 		struct Completions
 		{
@@ -509,6 +487,12 @@ namespace SceneRenderer
 			std::array<rhi::PipelinePtr, Api::kDeferredRanges> pulledDeferredAlternate;
 			std::array<std::uint8_t, Api::kDeferredRanges> deferredStencil{};
 			ZPipelineKey zKey;
+			/** @brief The Z key of a program family's pipelines, which no bucket ever takes. */
+			void SetFamilyZKey(const PipelineKey& a_key, const ShaderProgram& a_program)
+			{
+				zKey.vertex = a_program[StageRole::PushedVertex].Hash() ^ ProgramFamilySlotOf(KeyFamily(a_key.rasterFlags)).zSalt;
+				zKey.pixel = a_program[StageRole::PushedPixel].Hash();
+			}
 			std::shared_ptr<const PipelineReflection> reflection;  // null for a shadow pipeline
 		};
 
@@ -519,27 +503,22 @@ namespace SceneRenderer
 			float depthBiasClamp = 0.0f;
 			float slopeScaledDepthBias = 0.0f;
 			rhi::BlendState blend{};
-			bool valid = false;  // false when it has an error
-			// An opaque key takes only the blend write masks.
-			bool blendOnly = false;
 		};
 		// The engine lets alpha-tested draws write every channel and keeps plain opaque from writing RT0's alpha.
 		static constexpr std::uint32_t kOpaqueWriteMode = 1, kAlphaTestedWriteMode = 10;
-		/** @brief The engine state bits a key's build reads. An opaque key has none, and takes only the blend (a_blendOnly) of its write mode's state. */
-		static std::uint32_t EngineStateBitsOf(const PipelineKey& a_key, bool& a_blendOnly)
+		/** @brief The engine state bits a key's build reads: an opaque key, which has none, reads its write mode's. */
+		static std::uint32_t EngineStateBitsOf(const PipelineKey& a_key)
 		{
-			if (const auto bits = RasterStateBits(a_key.rasterFlags)) {
-				a_blendOnly = false;
+			if (const auto bits = RasterStateBits(a_key.rasterFlags))
 				return bits;
-			}
 			constexpr std::uint32_t kDoAlphaTest = 1u << 20;
 			// LOD techniques draw in write mode 1 even when alpha-tested, as the engine's main pass does, so G-buffer alpha keeps what lies beneath.
 			const std::uint32_t technique = (a_key.passDescriptor >> 24) & 0x3f;
 			const bool lod = technique == 9 || technique == 13 || technique == 15 || technique == 18;
 			const std::uint32_t writeMode = (a_key.pixelDescriptor & kDoAlphaTest) && !lod ? kAlphaTestedWriteMode : kOpaqueWriteMode;
-			a_blendOnly = true;
 			return writeMode << kRasterWriteModeShift;
 		}
+		/** @brief a_error is empty when it can be built. */
 		static EngineState EngineStateOf(const EngineStateTable& a_states, std::uint32_t a_stateBits, std::string& a_error);
 
 		/** @brief A deferred range's state, from the engine's state objects. */
@@ -547,7 +526,6 @@ namespace SceneRenderer
 		{
 			rhi::BlendState blend{};
 			rhi::DepthStencilState depthStencil{};
-			bool valid = false;  // false when it has an error
 		};
 		struct DeferredTargets
 		{
@@ -556,6 +534,7 @@ namespace SceneRenderer
 			bool read = false;  // every target had a format
 			bool operator==(const DeferredTargets&) const = default;
 		};
+		/** @brief a_error is empty when it can be built. */
 		static DeferredEngineState DeferredStateOf(const EngineStateTable& a_states, const Api::DeferredRangeState& a_state, std::string& a_error);
 		/** @brief Reads what the builds need of the engine and is not in renderInput yet. True on a change. Render thread, or the main thread at startup. */
 		bool ReadInputs();
@@ -587,9 +566,8 @@ namespace SceneRenderer
 		std::array<org::async::LatestSlot<std::vector<ForwardPipelineKey>>, 2 * Extensions::kViewSets> usedForwardSlots;  // by view, slots then faces
 
 		/** @brief Render thread. */
-		void PostInput(const DrawPipelines& a_owner)
+		void PostInput()
 		{
-			renderInput.targets = a_owner.targets;
 			inputSlot.Post(std::make_unique<FrameInput>(renderInput));
 			WakePipelineLane();
 		}
@@ -601,10 +579,63 @@ namespace SceneRenderer
 			void NoteFailed() { failed.fetch_add(1, std::memory_order_relaxed); }
 			Stats::Kind Read() const { return { ready.load(std::memory_order_relaxed), failed.load(std::memory_order_relaxed) }; }
 		};
-		struct OwnEntry
+		/** @brief A built pipeline and its hot reload slot. */
+		struct LivePipeline
 		{
-			org::services::PipelinePayload built;
+			org::services::PipelinePayload built;  // the version in use
 			std::shared_ptr<org::services::LivePipelineSlot> slot;
+			/** @brief Takes the version that a reload swapped in, if there is one. */
+			bool Adopt()
+			{
+				if (!slot || slot->Current()->payload == built)
+					return false;
+				built = slot->Load();
+				return true;
+			}
+		};
+		/** @brief A set's pipelines by index. A free index has none. */
+		struct PipelineSet
+		{
+			std::vector<LivePipeline> pipelines;
+			std::vector<std::uint32_t> freeIndices;
+
+			std::uint32_t Add(LivePipeline a_pipeline)
+			{
+				if (freeIndices.empty()) {
+					pipelines.push_back(std::move(a_pipeline));
+					return static_cast<std::uint32_t>(pipelines.size() - 1);
+				}
+				const std::uint32_t index = freeIndices.back();
+				freeIndices.pop_back();
+				pipelines[index] = std::move(a_pipeline);
+				return index;
+			}
+			void Remove(std::uint32_t a_index)
+			{
+				pipelines[a_index] = {};
+				freeIndices.push_back(a_index);
+			}
+			/** @brief How many pipelines a reload swapped. */
+			std::uint32_t Adopt()
+			{
+				std::uint32_t swapped = 0;
+				for (auto& pipeline : pipelines)
+					swapped += pipeline.Adopt() ? 1u : 0u;
+				return swapped;
+			}
+			/** @brief Null for a free index. */
+			const Built* At(std::size_t a_index) const { return static_cast<const Built*>(pipelines[a_index].built.get()); }
+			std::vector<org::services::PipelinePayload> Payloads() const
+			{
+				std::vector<org::services::PipelinePayload> payloads;
+				payloads.reserve(pipelines.size());
+				for (const auto& pipeline : pipelines)
+					payloads.push_back(pipeline.built);
+				return payloads;
+			}
+		};
+		struct OwnEntry : LivePipeline
+		{
 			bool failed = false;
 			bool Built() const { return built != nullptr; }
 		};
@@ -621,6 +652,8 @@ namespace SceneRenderer
 			Counters counters;
 			bool refusedFull = false;  // Full turned a key away, which waits in blocked
 
+			/** @brief Whether the scene uses a key that has no entry. A parked key may have lost its last user, and the next use asks again. */
+			bool Wants(const Key& a_key) const { return used.contains(a_key) && !entries.contains(a_key); }
 			bool HasRoom() const { return entries.size() - failedEntries < kMaxPipelines; }
 			/** @brief At capacity, counting queued builds: no further pipeline is made, which is a frame error. */
 			bool Full()
@@ -666,17 +699,12 @@ namespace SceneRenderer
 			std::array<RE::BSShader*, kDrawFamilyLanes> drawFamilySource{};
 			std::vector<ProgramId> finishedPrograms;
 			Versions<SetVersion> versions;
-			// By set index, null for a free one.
-			std::vector<org::services::PipelinePayload> setPipelines;
-			std::vector<std::shared_ptr<org::services::LivePipelineSlot>> setSlots;
-			std::vector<std::uint32_t> freeIndices;
+			PipelineSet set;
 			std::uint64_t registryGeneration = 0;
-			// Z groups by set index, and each group's first member, member count and key. An empty group is free.
-			std::vector<std::uint32_t> zGroupOf, zGroupFirst, zGroupMembers;
-			std::vector<ZPipelineKey> zGroupKeys;
+			// Z groups by set index, and each group's first member. An empty group is free.
+			std::vector<std::uint32_t> zGroupOf, zGroupFirst;
 			std::vector<std::uint32_t> freeZGroups;
 			ankerl::unordered_dense::map<ZPipelineKey, std::uint32_t, ZPipelineKeyHash> zGroups;
-			std::vector<std::shared_ptr<const PipelineReflection>> reflections;  // by set index
 			// The first use of each key the catalog does not name yet.
 			ankerl::unordered_dense::map<PipelineKey, std::chrono::steady_clock::time_point, PipelineKeyHash> usedSince;
 			std::atomic<std::uint32_t> resident{ 0 };
@@ -692,11 +720,7 @@ namespace SceneRenderer
 			struct Shadow : PipelineFamily<ShadowPipelineKey, ShadowPipelineKeyHash, Entry>
 			{
 				Versions<ShadowSetVersion> versions;
-				std::vector<org::services::PipelinePayload> setPipelines;
-				std::vector<std::shared_ptr<org::services::LivePipelineSlot>> setSlots;
-				std::vector<std::uint64_t> layouts;
-				std::vector<std::uint8_t> discards;
-				std::vector<std::uint32_t> freeIndices;
+				PipelineSet set;
 				std::uint32_t releases = 0;
 			};
 			Shadow shadow;
@@ -741,7 +765,7 @@ namespace SceneRenderer
 			// Main thread.
 			bool started = false;
 			// The lane's.
-			bool active = false;  // the startup step runs
+			std::unique_ptr<WarmUpJob> job;  // while the startup step runs
 			struct Build
 			{
 				PipelineSpec spec;
@@ -751,9 +775,6 @@ namespace SceneRenderer
 			};
 			std::map<PipelineLine, Build> builds;  // unfinished
 			ankerl::unordered_dense::map<ProgramId, std::vector<PipelineLine>, ProgramIdHash> programWaiters;
-			std::uint32_t otherTargets = 0;
-			std::string sources;
-			std::chrono::steady_clock::time_point startedAt;
 			std::uint64_t pumpBusyAtStart = 0;  // for the average builds at once
 		};
 		WarmUp warmUp;
@@ -762,13 +783,13 @@ namespace SceneRenderer
 		// The same for the session, so no key holds it.
 		DXGI_FORMAT taaMaskFormat = DXGI_FORMAT_UNKNOWN;
 
+		/** @brief A deferred range key's has kDeferredPipelineTagPrefix. */
 		static std::string MainManifestTag(const PipelineKey& a_key);
-		// Manifest identities hold what a pipeline is built for: the key's words, the target formats and the winding. The decoders return false when malformed.
-		static PipelineWords MainManifestIdentity(const PipelineKey& a_key, const TargetFormats& a_targets, bool a_frontCCW);
-		static std::string DeferredManifestTag(const PipelineKey& a_key);
-		static PipelineWords DeferredManifestIdentity(const PipelineKey& a_key, bool a_frontCCW);
-		static bool DeferredFromManifest(std::string_view a_tag, const PipelineWords& a_identity, PipelineKey& a_key, bool& a_frontCCW);
-		static bool MainFromManifest(const PipelineWords& a_identity, PipelineKey& a_key, TargetFormats& a_targets, bool& a_frontCCW);
+		// A manifest line's words hold what a pipeline is built for: the key's words, the target formats and the winding. The decoders return false when malformed.
+		/** @brief A deferred range key's line has no targets, since the build reads the session's. */
+		static PipelineLine MainManifestLine(const PipelineKey& a_key, const TargetFormats& a_targets, bool a_frontCCW);
+		/** @brief Leaves a_targets as they are for a deferred range key. */
+		static bool MainFromManifest(std::string_view a_tag, const PipelineWords& a_identity, PipelineKey& a_key, TargetFormats& a_targets, bool& a_frontCCW);
 		/** @brief Leaves out the view state id, which is the session's. */
 		static PipelineWords ShadowManifestIdentity(const ShadowPipelineKey& a_key, const ShadowRasterState& a_state);
 		/** @brief Leaves the key's view state 0. */
@@ -782,11 +803,11 @@ namespace SceneRenderer
 		/** @brief Ends the session, since nothing else draws what needs the program. */
 		[[noreturn]] static void FailProgram(const ProgramFailure& a_failure);
 		/** @brief Lists a built pipeline in the manifest, and takes a failed one's line out. */
-		static void NoteBuild(const Artifact& a_artifact, const PipelineLine& a_line)
+		static void NoteBuild(const org::services::LiveBuild& a_build, const PipelineLine& a_line)
 		{
 			if (a_line.tag.empty())
 				return;
-			if (a_artifact)
+			if (a_build.payload)
 				PipelineManifest().Record(a_line.tag, a_line.words);
 			else
 				PipelineManifest().Forget(a_line.tag, a_line.words);
@@ -845,14 +866,18 @@ namespace SceneRenderer
 			if (!a_spec.line.tag.empty() && lane.known.insert(a_spec.line).second)
 				logger::warn("[DCLF] on-demand pipeline build: {}", a_spec.what);
 			auto live = MakeLive(std::move(a_spec.id), *a_spec.shader, std::move(a_spec.programs), programs, a_spec.build);
-			RequestBuild([build = std::move(a_spec.build), programs = std::move(programs)] { return build(programs); },
-				[&a_done, key = a_key, what = std::move(a_spec.what), line = std::move(a_spec.line), live = std::move(live)](Artifact a_artifact) {
-					NoteBuild(a_artifact, line);
-					a_done.Push({ key, what, std::move(a_artifact), live });
-					WakePipelineLane();
-				});
+			buildsInFlight.fetch_add(1, std::memory_order_relaxed);
+			auto done = [&a_done, key = a_key, what = std::move(a_spec.what), line = std::move(a_spec.line), live = std::move(live)](org::services::LiveBuild a_built) {
+				buildsFinished.fetch_add(1, std::memory_order_relaxed);
+				buildsInFlight.fetch_sub(1, std::memory_order_relaxed);
+				NoteBuild(a_built, line);
+				a_done.Push({ key, what, std::move(a_built), live });
+				WakePipelineLane();
+			};
+			org::services::BuildPipeline(
+				BuildSubmitter(), [build = std::move(a_spec.build), programs = std::move(programs)] { return build(programs); }, std::move(done));
 		}
-		/** @brief Takes the finished builds of a family. a_admit(key, entry, build) gives a pipeline its place. */
+		/** @brief Takes the finished builds of a family. a_admit(key, entry, pipeline) gives a pipeline its place. */
 		template <class Family, class Queue, class Admit>
 		void AdmitFinished(Family& a_family, Queue& a_done, Admit&& a_admit)
 		{
@@ -861,9 +886,9 @@ namespace SceneRenderer
 				// Released while building. One used again since builds twice, and the first build in is taken.
 				if (found == a_family.entries.end() || found->second.Built() || found->second.failed)
 					return;
-				if (!a_build.artifact)
-					return FailKey(a_family, a_build.key, a_build.what, a_build.artifact.error);
-				a_admit(a_build.key, found->second, a_build);
+				if (!a_build.build.payload)
+					return FailKey(a_family, a_build.key, a_build.what, a_build.build.error);
+				a_admit(a_build.key, found->second, LivePipeline{ a_build.build.payload, RegisterLive(a_build.live, a_build.build.payload) });
 				lane.dirty = true;
 				a_family.counters.NoteReady();
 				if (auto* counters = KindCounters(a_build.key))
@@ -893,28 +918,33 @@ namespace SceneRenderer
 		Counters* KindCounters(const OwnKey& a_key);
 		/** @brief Each asks for a key the scene uses, unless it has an entry. */
 		void TryRequest(const PipelineKey& a_key);
-		void TryRequestShadow(const ShadowPipelineKey& a_key);
-		void TryRequestOwn(const OwnKey& a_key);
+		void TryRequest(const ShadowPipelineKey& a_key);
+		void TryRequest(const OwnKey& a_key);
+		/** @brief Calls a_visit(family) for the main, shadow and other pipelines. */
+		template <class Visit>
+		void ForEachFamily(Visit&& a_visit)
+		{
+			a_visit(lane);
+			a_visit(lane.shadow);
+			a_visit(lane.own);
+		}
 		/** @brief Requests every parked or failed key again. */
 		void RetryAfterSourcesMoved();
 		/** @brief Takes the payloads a reload swapped in, of every kind, and publishes the changed sets and the catalog. */
 		void AdoptLivePipelines();
-		void IndexMainBuilt(std::uint32_t a_index, const Built& a_built);
+		void IndexMainBuilt(std::uint32_t a_index);
 		void ReindexMainSet();
 		void AdmitLane();
-		/** @brief Requests the keys the scene newly uses and releases those it no longer uses. */
-		template <class Key, class Hash, class E, class Release, class Request>
-		void TakeUsed(PipelineFamily<Key, Hash, E>& a_family, const std::vector<Key>& a_used, Release&& a_release, Request&& a_request);
+		/** @brief Requests the keys the scene newly uses and drops the entries of those it no longer uses. a_release(entry) is for a built one. */
+		template <class Key, class Hash, class E, class Release>
+		void TakeUsed(PipelineFamily<Key, Hash, E>& a_family, const std::vector<Key>& a_used, Release&& a_release);
 		void TakeUsedKeys();
 		void TakeUsedShadowKeys();
 		void TakeUsedOwnKeys();
 		void TakeWarmRequests();
 		/** @brief True when a draw family's shader changed. */
 		bool TakeDrawFamilySources();
-		/** @brief A key's last scene user left. Older set versions keep its pipeline until their holders retire. */
-		void ReleaseMain(const PipelineKey& a_key);
-		void ReleaseShadow(const ShadowPipelineKey& a_key);
-		void ReleaseOwn(const OwnKey& a_key);
+		/** @brief The last scene user of a main pipeline left. Older set versions keep it until their holders retire. */
 		void ReleaseIndex(std::uint32_t a_index);
 		void AdmitShadow();
 		void AdmitOwn();
@@ -947,11 +977,18 @@ namespace SceneRenderer
 		struct PipelineDesc
 		{
 			PipelineDesc(rhi::PipelineLayoutHandle a_layout, std::span<const std::byte> a_vertex, std::span<const std::byte> a_pixel, DXGI_FORMAT a_depthFormat) :
-				layout{ a_layout }, vertex{ rhi::ShaderStage::Vertex, { a_vertex.data(), static_cast<std::uint32_t>(a_vertex.size()) }, "main" },
-				pixel{ rhi::ShaderStage::Pixel, { a_pixel.data(), static_cast<std::uint32_t>(a_pixel.size()) }, "main" }, hasPixel(!a_pixel.empty()),
 				depthFormat{ rhi::helpers::ToRHI(a_depthFormat) }
 			{
 				blend.bs.numAttachments = 0;
+				SetStages(a_layout, a_vertex, a_pixel);
+			}
+			/** @brief Replaces the layout and the stages and keeps the state. */
+			void SetStages(rhi::PipelineLayoutHandle a_layout, std::span<const std::byte> a_vertex, std::span<const std::byte> a_pixel)
+			{
+				layout.layout = a_layout;
+				vertex = { rhi::ShaderStage::Vertex, { a_vertex.data(), static_cast<std::uint32_t>(a_vertex.size()) }, "main" };
+				pixel = { rhi::ShaderStage::Pixel, { a_pixel.data(), static_cast<std::uint32_t>(a_pixel.size()) }, "main" };
+				hasPixel = !a_pixel.empty();
 				// AMD's Vulkan driver runs pixel shaders in waves of 64. The large lighting shaders need nearly every register and branch a
 				// lot, and run faster in waves of 32: fewer lanes wait on a branch only some take, and small triangles leave fewer empty.
 				// Small shaders (depth, shadows, effects) run faster in waves of 64.
@@ -961,7 +998,7 @@ namespace SceneRenderer
 			static constexpr std::size_t kWave32PixelBytes = 128 * 1024;
 			rhi::SubobjLayout layout;
 			rhi::SubobjShader vertex, pixel;
-			bool hasPixel;
+			bool hasPixel = false;
 			rhi::SubobjRaster raster{};
 			rhi::SubobjDepth depth{};
 			rhi::SubobjBlend blend{};
@@ -990,6 +1027,35 @@ namespace SceneRenderer
 				mask = blend.bs.attachments[0];
 				mask.enable = a_mask && mask.enable;
 				mask.writeMask = static_cast<rhi::ColorWriteEnable>(a_mask ? 0x7 : 0);
+			}
+			/** @brief A target the pixel stage has no output for keeps its contents. a_outputs: SpirvReflection::outputLocations. */
+			void KeepUnwritten(std::uint32_t a_outputs)
+			{
+				for (std::uint32_t i = 0; i < targets.rt.count; ++i)
+					if (!((a_outputs >> i) & 1u)) {
+						blend.bs.attachments[i].enable = false;
+						blend.bs.attachments[i].writeMask = static_cast<rhi::ColorWriteEnable>(0);
+					}
+			}
+			/** @brief The raster state of a main key. Decals draw with the engine's bias. */
+			void MainRaster(const PipelineKey& a_key, const EngineState& a_state, bool a_frontCCW)
+			{
+				Lines(RasterLines(a_key.rasterFlags));
+				raster.rs.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : rhi::CullMode::Back;
+				raster.rs.frontCCW = a_frontCCW;
+				if (a_key.rasterFlags & kRasterDecalNudge) {
+					raster.rs.depthBias = a_state.depthBias;
+					raster.rs.depthBiasClamp = a_state.depthBiasClamp;
+					raster.rs.slopeScaledDepthBias = a_state.slopeScaledDepthBias;
+				}
+			}
+			/** @brief The depth state of a forward key's colour draw. */
+			void ForwardDepth(std::uint32_t a_rasterFlags)
+			{
+				const bool test = (a_rasterFlags & kRasterForwardDepthTest) != 0, write = (a_rasterFlags & kRasterForwardDepthWrite) != 0;
+				depth.ds.depthWrite = write;
+				depth.ds.depthEnable = test || write;
+				depth.ds.depthFunc = test ? rhi::CompareOp::LessEqual : rhi::CompareOp::Always;
 			}
 			void Create(rhi::Device a_device, rhi::PipelinePtr& a_out, std::string_view a_what) const
 			{
@@ -1051,10 +1117,9 @@ namespace SceneRenderer
 		{
 			return !(a_rasterFlags & kRasterEffect) && !RasterBlockOutHost(a_rasterFlags) && ((a_pixel.outputLocations >> 1) & 1u);
 		}
-		/** @brief A forward or decal key's pipelines. An attachment the pixel stage does not output keeps its contents. */
-		static org::services::PipelinePayload BuildForwardOrDecal(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
-			rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderProgram& a_program, TargetFormats a_targets,
-			EngineState a_state, bool a_frontCCW);
+		/** @brief A forward or decal key's pipelines. */
+		static org::services::PipelinePayload BuildForwardOrDecal(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout,
+			const PipelineKey& a_key, const ShaderProgram& a_program, const TargetFormats& a_targets, const EngineState& a_state, bool a_frontCCW);
 		/** @brief a_key's Z-prepass pipelines, shared with every live build of the same key. Throws on failure. */
 		static std::shared_ptr<const ZPipelines> ZPipelinesOf(rhi::Device a_device, const ZPipelineKey& a_key, const PipelineDesc& a_depth, const StageBinary& a_stage,
 			DXGI_FORMAT a_depthFormat, const std::string& a_name);
@@ -1062,7 +1127,7 @@ namespace SceneRenderer
 		static void BuildFoliage(rhi::Device a_device, const ShaderProgram& a_program, const PipelineDesc& a_depth, const std::string& a_keyName, Built& a_built);
 		/** @brief a_colour in the Z-prepass layout with the pulled stages, for plain draws. Throws on failure. */
 		static void BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const StageBinary& a_vertex, const StageBinary& a_pixel,
-			const PipelineDesc& a_colour, std::string_view a_name, Built& a_built, rhi::PipelinePtr Built::* a_into = &Built::pulledColour);
+			const PipelineDesc& a_colour, std::string_view a_name, rhi::PipelinePtr& a_out);
 
 		static org::services::PipelinePayload Build(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key,
 			const ShaderProgram& a_program, TargetFormats a_targets, EngineState a_state, bool a_frontCCW);
@@ -1078,8 +1143,7 @@ namespace SceneRenderer
 			bool twoSided = true;
 		};
 		/** @brief A pipeline per range the key draws in, and one per alternate program. Throws when one cannot be built, so the key draws nothing. */
-		static org::services::PipelinePayload BuildDeferred(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
-			rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ProgramList& a_programs,
+		static org::services::PipelinePayload BuildDeferred(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const PipelineKey& a_key, const ProgramList& a_programs,
 			const std::array<DeferredRangeBuild, Api::kDeferredRanges>& a_ranges, DXGI_FORMAT a_depthFormat, bool a_frontCCW);
 
 		/** @brief Depth only, LESS with writes. Two-sided casters are not culled, as in the engine's Utility pass. */

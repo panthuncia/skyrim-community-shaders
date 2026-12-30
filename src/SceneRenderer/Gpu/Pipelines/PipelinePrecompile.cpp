@@ -53,15 +53,6 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief A tag is one word of a manifest line. */
-		std::string ManifestTag(std::string_view a_prefix, std::string_view a_name)
-		{
-			std::string tag(a_prefix);
-			tag += a_name;
-			std::ranges::replace_if(tag, [](char a_c) { return a_c == ' ' || a_c == '\t'; }, '-');
-			return tag;
-		}
-
 		/** @brief The first kMainManifestKeyWords of a main or deferred range line's identity. */
 		PipelineWords KeyWords(const PipelineKey& a_key)
 		{
@@ -85,59 +76,29 @@ namespace SceneRenderer
 		const auto family = KeyFamily(a_key.rasterFlags);
 		if (family == Api::ProgramFamily::Count)
 			return "lighting";
-		std::string tag = ManifestTag({}, Extensions::ProgramFamilyOf(family).keyName);
-		// Never another kind's tag or Lighting's.
-		if (tag.empty() || !IsMainPipelineTag(tag) || tag == "lighting")
-			tag.insert(0, "family-");
-		return tag;
+		std::string tag(Extensions::FamilyRules(a_key.rasterFlags).deferredRanges ? kDeferredPipelineTagPrefix : std::string_view());
+		return tag += Extensions::ProgramFamilyOf(family).keyName;
 	}
 
-	PipelineWords DrawPipelines::Impl::MainManifestIdentity(const PipelineKey& a_key, const TargetFormats& a_targets, bool a_frontCCW)
+	PipelineLine DrawPipelines::Impl::MainManifestLine(const PipelineKey& a_key, const TargetFormats& a_targets, bool a_frontCCW)
 	{
-		auto words = KeyWords(a_key);
-		PipelinePrecompileDetail::AppendTargetWords(words, a_targets);
-		words.push_back(a_frontCCW ? 1u : 0u);
-		return words;
+		PipelineLine line{ MainManifestTag(a_key), KeyWords(a_key) };
+		if (!line.tag.starts_with(kDeferredPipelineTagPrefix))
+			PipelinePrecompileDetail::AppendTargetWords(line.words, a_targets);
+		line.words.push_back(a_frontCCW ? 1u : 0u);
+		return line;
 	}
 
-	std::string DrawPipelines::Impl::DeferredManifestTag(const PipelineKey& a_key)
+	bool DrawPipelines::Impl::MainFromManifest(std::string_view a_tag, const PipelineWords& a_identity, PipelineKey& a_key, TargetFormats& a_targets, bool& a_frontCCW)
 	{
-		return ManifestTag(kDeferredPipelineTagPrefix, Extensions::ProgramFamilyOf(KeyFamily(a_key.rasterFlags)).keyName);
-	}
-
-	PipelineWords DrawPipelines::Impl::DeferredManifestIdentity(const PipelineKey& a_key, bool a_frontCCW)
-	{
-		auto words = KeyWords(a_key);
-		words.push_back(a_frontCCW ? 1u : 0u);
-		return words;
-	}
-
-	bool DrawPipelines::Impl::DeferredFromManifest(std::string_view a_tag, const PipelineWords& a_identity, PipelineKey& a_key, bool& a_frontCCW)
-	{
-		if (a_identity.size() != kMainManifestKeyWords + 1 || a_identity.back() > 1)
+		const bool deferred = a_tag.starts_with(kDeferredPipelineTagPrefix);
+		if (a_identity.size() != (deferred ? kMainManifestKeyWords + 1 : kMainManifestIdentityWords) || a_identity.back() > 1)
+			return false;
+		if (!deferred && !PipelinePrecompileDetail::ReadTargetWords(a_identity.data() + kMainManifestKeyWords, a_targets))
 			return false;
 		ReadKeyWords(a_identity, a_key);
 		a_frontCCW = a_identity.back() != 0;
-		const auto family = KeyFamily(a_key.rasterFlags);
-		return family != Api::ProgramFamily::Count && Extensions::FamilyRules(a_key.rasterFlags).deferredRanges && DeferredManifestTag(a_key) == a_tag;
-	}
-
-	bool DrawPipelines::Impl::MainFromManifest(const PipelineWords& a_identity, PipelineKey& a_key, TargetFormats& a_targets, bool& a_frontCCW)
-	{
-		using namespace PipelinePrecompileDetail;
-		if (a_identity.size() != kMainManifestIdentityWords)
-			return false;
-		ReadKeyWords(a_identity, a_key);
-		const auto* w = a_identity.data() + kMainManifestKeyWords;
-		if (!ReadTargetWords(w, a_targets))
-			return false;
-		const std::uint32_t frontCCW = w[2 + a_targets.colors.size()];
-		if (frontCCW > 1)
-			return false;
-		a_frontCCW = frontCCW != 0;
-		// A deferred range key has a tag of its own.
-		const auto family = KeyFamily(a_key.rasterFlags);
-		return family == Api::ProgramFamily::Count || !Extensions::FamilyRules(a_key.rasterFlags).deferredRanges;
+		return MainManifestTag(a_key) == a_tag;
 	}
 
 	PipelineWords DrawPipelines::Impl::ShadowManifestIdentity(const ShadowPipelineKey& a_key, const ShadowRasterState& a_state)
@@ -192,7 +153,7 @@ namespace SceneRenderer
 
 	std::string DrawPipelines::Impl::DrawFamilyManifestTag(Api::DrawFamily a_family)
 	{
-		return ManifestTag(kDrawFamilyPipelineTagPrefix, Extensions::DrawFamilyOf(a_family).program.keyName);
+		return std::string(kDrawFamilyPipelineTagPrefix) += Extensions::DrawFamilyOf(a_family).program.keyName;
 	}
 
 	PipelineWords DrawPipelines::Impl::DrawFamilyManifestIdentity(const TargetFormats& a_targets, bool a_frontCCW)
@@ -227,16 +188,14 @@ namespace SceneRenderer
 				auto& programs = ShaderPrograms::Get();
 				std::uint32_t asked = 0;
 				for (const auto& [tag, tagLines] : lines) {
-					const bool deferred = tag.starts_with(kDeferredPipelineTagPrefix);
-					if (!deferred && !IsMainPipelineTag(tag))
+					if (!IsMainPipelineTag(tag))
 						continue;
 					for (const auto& identity : tagLines) {
 						PipelineKey key{};
-						TargetFormats lineTargets{};
+						TargetFormats lineTargets = Targets();
 						bool frontCCW = false;
 						// The lines the step skips are skipped here too. The step reports the malformed ones.
-						if (deferred ? !Impl::DeferredFromManifest(tag, identity, key, frontCCW) :
-									   !Impl::MainFromManifest(identity, key, lineTargets, frontCCW) || !(lineTargets == Targets()))
+						if (!Impl::MainFromManifest(tag, identity, key, lineTargets, frontCCW) || !(lineTargets == Targets()))
 							continue;
 						const auto family = KeyFamily(key.rasterFlags);
 						const auto* shader = family == Api::ProgramFamily::Count ? lighting : ShaderPrograms::FamilyShader(family);
@@ -266,9 +225,8 @@ namespace SceneRenderer
 		const auto startedAt = Clock::now();
 		// What a world frame's capture posts, and none has run yet.
 		if (impl->ReadInputs())
-			impl->PostInput(*this);
-		Impl::FrameInput input = impl->renderInput;
-		input.targets = Targets();
+			impl->PostInput();
+		const Impl::FrameInput& input = impl->renderInput;
 		const auto* utility = CS_ENGINE_READ(Shaders, globals::game::utilityShader);
 		std::array<const RE::BSShader*, kDrawFamilyLanes> familySource{};
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
@@ -284,7 +242,6 @@ namespace SceneRenderer
 		const auto specOf = [&](const std::string& a_tag, const PipelineWords& a_words) -> std::optional<Spec> {
 			auto& other = job->otherTargets;
 			bool frontCCW = false;
-			TargetFormats lineTargets{};
 			if (a_tag == kShadowPipelineTag) {
 				ShadowPipelineKey key{};
 				Impl::ShadowRasterState raster{};
@@ -321,13 +278,9 @@ namespace SceneRenderer
 			if (a_tag.starts_with(kDrawFamilyPipelineTagPrefix))
 				return std::nullopt;
 			PipelineKey key{};
-			if (a_tag.starts_with(kDeferredPipelineTagPrefix)) {
-				if (!Impl::DeferredFromManifest(a_tag, a_words, key, frontCCW))
-					return skip(malformed);
-				lineTargets = Targets();
-			} else if (!Impl::MainFromManifest(a_words, key, lineTargets, frontCCW) || Impl::MainManifestTag(key) != a_tag) {
+			TargetFormats lineTargets = Targets();
+			if (!Impl::MainFromManifest(a_tag, a_words, key, lineTargets, frontCCW))
 				return skip(malformed);
-			}
 			if (!(lineTargets == Targets()) || frontCCW != input.frontCCW || !impl->MainInputsIn(input, key))
 				return skip(other);
 			// The world map's come first, since opening the map asks for all of them at once.
@@ -343,7 +296,7 @@ namespace SceneRenderer
 			for (const auto& words : tagLines)
 				if (auto spec = specOf(tag, words))
 					others.push_back(std::move(*spec));
-		if (input.frontCCW && input.states)
+		if (input.frontCCW)
 			for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
 				if (familySource[f])
 					others.push_back(impl->FamilySpec(input, *familySource[f], static_cast<Api::DrawFamily>(f)));
@@ -410,18 +363,15 @@ namespace SceneRenderer
 
 	void DrawPipelines::Impl::TakeWarmUpJob()
 	{
-		const auto job = warmUpSlot.Take();
+		auto job = warmUpSlot.Take();
 		if (!job)
 			return;
 		auto& w = warmUp;
-		w.active = true;
-		w.sources = std::move(job->sources);
-		w.otherTargets = job->otherTargets;
-		w.startedAt = job->started;
 		w.pumpBusyAtStart = BuildPumpBusyNanoseconds();
 		for (auto& spec : job->specs)
 			if (!AddWarmUp(std::move(spec)))
 				w.leftForPlay.fetch_add(1, std::memory_order_relaxed);
+		w.job = std::move(job);
 	}
 
 	bool DrawPipelines::Impl::AddWarmUp(PipelineSpec a_spec)
@@ -462,7 +412,7 @@ namespace SceneRenderer
 			},
 			[build = std::move(build.spec.build), programs = std::move(programs)] { return build(programs); },
 			[completions = completions, line = a_line](org::services::LiveBuild a_built) {
-				completions->warmUps.Push({ line, { std::move(a_built.payload), std::move(a_built.error) } });
+				completions->warmUps.Push({ line, std::move(a_built) });
 				WakePipelineLane();
 			});
 	}
@@ -495,10 +445,10 @@ namespace SceneRenderer
 		completions->warmUps.Drain([&](WarmUpDone&& a_done) {
 			const auto found = warmUp.builds.find(a_done.line);
 			awaited = awaited || found->second.awaited;
-			if (!a_done.artifact)
-				return FailWarmUp(a_done.line, a_done.artifact.error);
+			if (!a_done.build.payload)
+				return FailWarmUp(a_done.line, a_done.build.error);
 			// The caches have it now. The pipeline, which no GPU work ever saw, goes.
-			NoteBuild(a_done.artifact, a_done.line);
+			NoteBuild(a_done.build, a_done.line);
 			warmUp.built.fetch_add(1, std::memory_order_relaxed);
 			warmUp.builds.erase(found);
 		});
@@ -523,19 +473,19 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::UpdateWarmUp()
 	{
 		auto& w = warmUp;
-		if (!w.active)
+		if (!w.job)
 			return;
 		w.left.store(static_cast<std::uint32_t>(w.builds.size()), std::memory_order_release);
 		if (!w.builds.empty())
 			return;
-		w.active = false;
+		const auto job = std::move(w.job);
 		// The driver cache holds every pipeline built, so the next start reads them instead of compiling.
 		::RenderGraph::PipelineCache::RequestSave();
-		const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(PipelinePrecompileDetail::Clock::now() - w.startedAt).count();
+		const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(PipelinePrecompileDetail::Clock::now() - job->started).count();
 		// Builds at once on average, play's included.
 		const double atOnce = ms > 0 ? static_cast<double>(BuildPumpBusyNanoseconds() - w.pumpBusyAtStart) / 1e6 / static_cast<double>(ms) : 0.0;
 		logger::info("[DCLF] pipeline precompile: done in {} ms ({:.1f} builds at once on average): {} pipelines ({}{}), {} built, {} failed, {} left for play", ms, atOnce,
-			w.total.load(std::memory_order_relaxed), w.sources, w.otherTargets ? fmt::format("; {} for other targets or features skipped", w.otherTargets) : std::string(),
+			w.total.load(std::memory_order_relaxed), job->sources, job->otherTargets ? fmt::format("; {} for other targets or features skipped", job->otherTargets) : std::string(),
 			w.built.load(std::memory_order_relaxed), w.failed.load(std::memory_order_relaxed), w.leftForPlay.load(std::memory_order_relaxed));
 		// So a session that crashes later does not compile these stages again. The save writes a large file, so not on the lane.
 		(void)::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Background, org::async::TaskDispatch::Cpu,

@@ -245,7 +245,7 @@ namespace SceneRenderer
 			return writesDepth && (LightingPixelDiscards(a_key.pixelDescriptor) || (flags & kRasterAlphaToCoverage));
 		}
 		/** @brief The pipeline lane. Requests the program on the first call. Null until it is made. */
-		std::shared_ptr<const ShaderProgram> Find(const ProgramId& a_id, const RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
+		std::shared_ptr<const ShaderProgram> Find(const ProgramId& a_id, const RE::BSShader& a_shader, ProgramFailure& a_failed);
 
 		/** @brief The pipeline lane. Makes the programs whose stages are done, and adds them and the failed ones to a_finished. */
 		void UpdateLane(std::vector<ProgramId>& a_finished);

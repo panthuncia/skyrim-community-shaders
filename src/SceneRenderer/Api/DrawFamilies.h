@@ -58,7 +58,7 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief What Core builds a draw family's pipelines from.
 	 *
-	 * - The strings are literals.
+	 * - The strings are literals. keyName is one word, which names the family's lines in the pipeline key lists.
 	 * - shaderType: the engine shader whose defines the programs use. It must not be Lighting or another family's.
 	 * - descriptors.forward is 0 without faces. colour2 is used only when colours is 2.
 	 * - writeMode: the engine alphaBlendWriteMode (0-12) whose blend state the colour pipelines use.
@@ -142,6 +142,7 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief Draws a material port's keys with the main pipeline set.
 	 *
+	 * - keyName: one word, and not "lighting", "shadow", "forward" or "refraction". It is the tag of the family's lines in the pipeline key lists.
 	 * - rootViewsForwardOnly: a category root's view, such as first person, draws these keys only when forward.
 	 * - records.alphaRefPassBits: pass bits whose keys keep the alpha threshold as reference whatever the alpha test.
 	 */

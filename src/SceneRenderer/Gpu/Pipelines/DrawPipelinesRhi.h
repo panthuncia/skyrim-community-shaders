@@ -124,7 +124,6 @@ namespace SceneRenderer
 		rhi::PipelineLayoutHandle layout{};
 		// Discarding pipelines draw after the others.
 		std::span<const rhi::PipelineHandle> pipelines;
-		std::span<const std::uint64_t> vertexLayouts;
 		std::span<const std::uint8_t> discards;
 		rhi::CommandSignatureHandle drawSignature{};
 		std::shared_ptr<const void> version;
@@ -134,9 +133,9 @@ namespace SceneRenderer
 		auto Fields() const
 		{
 			using enum FieldUse;
-			const auto& [layout_, pipelines_, vertexLayouts_, discards_, drawSignature_, version_, valid_] = *this;
+			const auto& [layout_, pipelines_, discards_, drawSignature_, version_, valid_] = *this;
 			return std::make_tuple(FieldOf("indirect.valid", valid_), FieldOf("indirect.version", version_), FieldOf("indirect.layout", layout_),
-				FieldOf<Implied>("indirect.pipelines", pipelines_), FieldOf<Implied>("indirect.vertexLayouts", vertexLayouts_),
+				FieldOf<Implied>("indirect.pipelines", pipelines_),
 				FieldOf<Implied>("indirect.discards", discards_), FieldOf<Implied>("indirect.drawSignature", drawSignature_));
 		}
 	};
