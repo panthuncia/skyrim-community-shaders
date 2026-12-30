@@ -109,21 +109,15 @@ namespace DCLF::Reports
 				"a reload's {}; background builds {}",
 				pump.width, pump.backgroundWidth, pump.peakRunning, pump.deepest, kind(pump.kinds[0]), kind(pump.kinds[1]), kind(pump.kinds[2]), kind(pump.kinds[3]));
 		const auto& indirect = DrawPipelines::Get().GetStats();
+		const auto failed = [](std::uint32_t a_count) { return a_count ? fmt::format("{} failed <- FAILED", a_count) : std::string("0 failed"); };
 		std::string familyLanes;
-		for (const auto& family : indirect.drawFamilies)
-			if (family.label)
-				familyLanes += fmt::format("{} (lane): {} requested, {} built, {} failed{}, frames waited {}; ", family.label, family.requested, family.ready, family.failed,
-					family.failed ? " <- FAILED" : "", family.waits);
+		for (std::size_t d = 0; d < indirect.drawFamilies.size(); ++d)
+			if (const auto& family = indirect.drawFamilies[d]; family.ready || family.failed)
+				familyLanes += fmt::format("; {}: {} built, {}", Extensions::DrawFamilies()[d].program.label, family.ready, failed(family.failed));
 		logger::info(
-			"[DCLF] indirect pipelines: {} requested, {} in the set, {} failed ({} Z-prepass pipelines, {} without a pixel stage); "
-			"resident {}, released {} ({} keys three times or more, at most {}), built and dropped {}, built again {}; play's waits for a key {} ({:.1f} ms mean, {:.1f} ms longest, over 1/2/4 frames {}/{}/{}); "
-			"shadow: {} requested, {} in the set, {} failed; "
-			"set versions published {}, shadow {}; catalogs published {}, {} without a wake; {}forward (lane): {} requested, {} built, {} failed{}, frames waited {}",
-			indirect.requested, indirect.ready, indirect.failed, indirect.zPipelines, indirect.zDepthOnly,
-			indirect.resident, indirect.released, indirect.keysReleasedThrice, indirect.mostReleases, indirect.dropped, indirect.recreated, indirect.waits, indirect.waitMeanMs, indirect.waitLongestMs, indirect.waitsOver1,
-			indirect.waitsOver2, indirect.waitsOver4, indirect.shadowRequested, indirect.shadowReady, indirect.shadowFailed,
-			indirect.setPublishes, indirect.shadowSetPublishes, indirect.catalogs, indirect.catalogsUnannounced, familyLanes, indirect.forwardRequested, indirect.forwardReady,
-			indirect.forwardFailed, indirect.forwardFailed ? " <- FAILED" : "", indirect.forwardWaits);
+			"[DCLF] pipelines: main {} built, {} held, {}; the scene waited for {} keys in play ({:.1f} ms longest); shadow {} built, {}; forward {} built, {}{}",
+			indirect.main.ready, indirect.resident, failed(indirect.main.failed), indirect.waits, indirect.waitLongestMs, indirect.shadow.ready, failed(indirect.shadow.failed),
+			indirect.forward.ready, failed(indirect.forward.failed), familyLanes);
 		std::string skipped;
 		for (std::size_t i = 0; i < draws.skipped.size(); ++i)
 			if (draws.skipped[i])
@@ -206,7 +200,7 @@ namespace DCLF::Reports
 				!draws.terrainCpu ? std::string() :
 									fmt::format("; the CPU over the same inputs: {} tested, {} near{}", draws.terrainCpuTested, draws.terrainCpuNear,
 										(draws.terrainNearTested == draws.terrainCpuTested && draws.terrainNear == draws.terrainCpuNear) ? " <- OK" : " <- TB NEAR"));
-		if (indirect.ready)
+		if (indirect.main.ready)
 			logger::info("[DCLF] plain buckets (sampled frame): {} colour draws without a bucket, {} past their bucket's capacity{}", draws.unplannedDraws,
 				draws.bucketOverflow, draws.unplannedDraws || draws.bucketOverflow ? " <- BUCKET DROP" : " <- OK");
 		if (draws.deferredTested || draws.deferredDropped)

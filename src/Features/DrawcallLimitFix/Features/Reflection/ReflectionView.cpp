@@ -82,9 +82,8 @@ namespace DCLF::Features::Reflection
 			}
 		}
 		const bool on = state->targets.colour != DXGI_FORMAT_UNKNOWN && Extensions::ViewRegistered(gView);
-		auto& drawPipelines = DrawPipelines::Get();
 		if (on)
-			drawPipelines.SetViewForwardTargets(gView, state->targets);
+			DrawPipelines::Get().SetViewForwardTargets(gView, state->targets);
 		// A root left out by bReflectLODLand, bReflectLODObjects or bReflectLODTrees also leaves out its techniques' slots, and the tree families'
 		// faces draw nothing. The roots are the last captured faces', so a changed setting reaches the faces with the next revision.
 		const std::uint32_t roots = reflection.lodRoots;
@@ -103,8 +102,7 @@ namespace DCLF::Features::Reflection
 		IndirectDraws::ViewPipelineCounts pipelines;
 		if (on)
 			pipelines = draws.ResolveViewPipelines(gView, *a_context.tables, a_context.catalog, {}, true);
-		const bool facesWaited = draws.ResolveViewFaces(gView, on, a_context.catalog);
-		drawPipelines.NoteForwardWait(pipelines.waited || facesWaited);
+		draws.ResolveViewFaces(gView, on, a_context.catalog);
 		reflection.lodSlots = pipelines.slots;
 		reflection.programsReady = pipelines.programs;
 		reflection.pipelinesReady = pipelines.ready;

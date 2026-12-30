@@ -376,38 +376,21 @@ namespace SceneRenderer
 
 		struct Stats
 		{
-			std::uint32_t requested = 0;
-			std::uint32_t ready = 0;
-			std::uint32_t failed = 0;
-			std::uint32_t zPipelines = 0, zDepthOnly = 0;
-			std::uint32_t shadowRequested = 0;
-			std::uint32_t shadowReady = 0;
-			std::uint32_t shadowFailed = 0;
+			struct Kind
+			{
+				std::uint32_t ready = 0, failed = 0;  // since the start
+			};
+			Kind main, shadow, forward;
+			std::array<Kind, kDrawFamilyLanes> drawFamilies{};
+			std::array<Kind, Extensions::kProgramFamilies> families{};  // also in main
+			std::uint32_t resident = 0;                                 // main pipelines the scene holds
 			// Unfinished builds of every kind.
 			std::uint32_t buildsInFlight = 0;
 			// Finished builds, without the startup step's.
 			std::uint32_t playBuildsFinished = 0;
-			std::uint32_t setPublishes = 0, shadowSetPublishes = 0;
-			std::uint32_t catalogs = 0, catalogsUnannounced = 0;  // published, and of them without a wake of the scene lane
-			struct DrawFamilyCounters
-			{
-				const char* label = nullptr;
-				std::uint32_t requested = 0, ready = 0, failed = 0, waits = 0;
-			};
-			std::array<DrawFamilyCounters, kDrawFamilyLanes> drawFamilies{};
-			// Released: the last scene user left. Dropped: built with no scene user, to warm the caches. Recreated: built again after either.
-			std::uint32_t resident = 0, released = 0, dropped = 0, recreated = 0;
-			std::uint32_t keysReleasedThrice = 0, mostReleases = 0;
-			// The scene's waits for keys during play, and how many took over one, two and four 60 Hz frames.
-			std::uint32_t waits = 0, waitsOver1 = 0, waitsOver2 = 0, waitsOver4 = 0;
-			double waitMeanMs = 0.0, waitLongestMs = 0.0;
-			std::uint32_t forwardRequested = 0, forwardReady = 0, forwardFailed = 0;
-			std::uint32_t forwardWaits = 0;
-			struct Family
-			{
-				std::uint32_t requested = 0, ready = 0, failed = 0;
-			};
-			std::array<Family, Extensions::kProgramFamilies> families{};
+			// Keys the scene waited for during play.
+			std::uint32_t waits = 0;
+			double waitLongestMs = 0.0;
 		};
 
 		static DrawPipelines& Get();
@@ -464,10 +447,6 @@ namespace SceneRenderer
 		void RequestForward(const ForwardPipelineKey& a_key);
 		/** @brief Render thread. A change rebuilds every forward pipeline. */
 		void SetViewForwardTargets(Api::ViewSetId a_view, const ForwardTargets& a_targets);
-		/** @brief Render thread. */
-		void NoteFamilyWait(Api::DrawFamily a_family, bool a_waited) { stats.drawFamilies[static_cast<std::size_t>(a_family)].waits += a_waited ? 1u : 0u; }
-		/** @brief Render thread. */
-		void NoteForwardWait(bool a_waited) { stats.forwardWaits += a_waited ? 1u : 0u; }
 
 		/** @brief Render thread, inside the deferred pass: CS swaps in its deferred blend states only between StartDeferred and ResetBlendStates. */
 		void CaptureEngineStates();
@@ -510,7 +489,6 @@ namespace SceneRenderer
 		TargetFormats targets;
 		std::shared_ptr<const PipelineCatalog> heldCatalog;
 		std::shared_ptr<const PipelineCatalog> gameCatalog;
-		Stats stats;
 
 		friend struct IndirectState GetIndirectState(const PipelineCatalog&);
 		friend std::vector<std::uint32_t> ZGroupsOf(const PipelineCatalog&);

@@ -124,10 +124,8 @@ namespace DCLF::Integrations::ExtendedMaterials
 				draws.SetViewTargets(gView, targets);
 				draws.PostViewInputs();
 			}
-			auto& pipelines = DrawPipelines::Get();
-			pipelines.SetViewForwardTargets(gView, targets);
+			DrawPipelines::Get().SetViewForwardTargets(gView, targets);
 			const auto counts = draws.ResolveViewPipelines(gView, *a_context.tables, a_context.catalog, {}, true);
-			pipelines.NoteForwardWait(counts.waited);
 			State().slots = counts.slots;
 			State().ready = counts.ready;
 			if (draws.SetUpView(gView))

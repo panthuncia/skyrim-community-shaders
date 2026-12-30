@@ -46,8 +46,8 @@ namespace DCLF::Features::Effects
 			const auto& pipelines = pipelineStats.families[static_cast<std::size_t>(Api::ProgramFamily::Effect)];
 			a_text += fmt::format(
 				"[DCLF] effects: {} members bound ({} the Lighting variant, {} decals, {} skinned; {} forward "
-				"members in all; {} opaque, hint 0, in decal group 1), {} effect materials in use; pipelines {} requested, {} ready, {} failed{}{}\n",
-				members, lit, decals, skinned, forwardMembers, opaque, materials, pipelines.requested, pipelines.ready, pipelines.failed,
+				"members in all; {} opaque, hint 0, in decal group 1), {} effect materials in use; pipelines {} built, {} failed{}{}\n",
+				members, lit, decals, skinned, forwardMembers, opaque, materials, pipelines.ready, pipelines.failed,
 				pipelines.failed ? " <- EFFECT PIPELINE FAILED" : "", firstOpaque);
 		}
 	}

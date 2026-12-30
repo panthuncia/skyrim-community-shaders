@@ -73,7 +73,7 @@ namespace SceneRenderer
 		// Made once with the layouts, so it never comes. Its creation logged why.
 		if (!FamilySignature(a_family)) {
 			t.failed = true;
-			t.counters.failed.fetch_add(1, std::memory_order_relaxed);
+			t.counters.NoteFailed();
 			lane.dirty = true;
 			NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.program.label);
 			return;
@@ -107,7 +107,7 @@ namespace SceneRenderer
 			if (precompile.familyStartupOnly[f])
 				return ForgetStartupFamily(f, fmt::format("write mode {}'s state cannot be read", program.writeMode));
 			t.failed = true;
-			t.counters.failed.fetch_add(1, std::memory_order_relaxed);
+			t.counters.NoteFailed();
 			lane.dirty = true;
 			logger::warn("[DCLF] {}'s pipelines cannot be built: write mode {}'s state cannot be read; it {}", family.program.label, program.writeMode, LeftOutPhrase(false));
 			NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.program.label);
@@ -135,7 +135,6 @@ namespace SceneRenderer
 				completions->family[f].Push({ a_artifact, live });
 				WakePipelineLane();
 			});
-		t.counters.requested.fetch_add(1, std::memory_order_relaxed);
 		if (!precompile.listedFamilies[f])
 			logger::warn("[DCLF] on-demand pipeline build: {} (draw family), write mode {}", family.program.label, program.writeMode);
 	}
@@ -151,14 +150,14 @@ namespace SceneRenderer
 					if (precompile.familyStartupOnly[d])
 						return ForgetStartupFamily(d, a_done.artifact.error);
 					t.failed = true;
-					t.counters.failed.fetch_add(1, std::memory_order_relaxed);
+					t.counters.NoteFailed();
 					logger::warn("[DCLF] {}'s pipelines failed: {}; it {}", family.program.label, a_done.artifact.error, LeftOutPhrase(false));
 					NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.program.label);
 					return;
 				}
 				t.built = a_done.artifact.payload;
 				t.slot = RegisterLive(a_done.live, t.built);
-				t.counters.ready.fetch_add(1, std::memory_order_relaxed);
+				t.counters.NoteReady();
 				logger::info("[DCLF] {} pipelines ready", family.program.label);
 			});
 		}
@@ -171,14 +170,12 @@ namespace SceneRenderer
 				if (!a_done.lines && precompile.refractionStartupOnly)
 					return ForgetStartupRefraction(a_done.artifact.error);
 				r.failed = true;
-				r.counters.failed.fetch_add(1, std::memory_order_relaxed);
 				logger::warn("[DCLF] the refraction pipeline{} failed: {}; its objects draw nothing", a_done.lines ? " of line lists" : "", a_done.artifact.error);
 				NoteDropped("pipelines", "the refraction pipeline cannot be built", "refraction");
 				return;
 			}
 			r.built = a_done.artifact.payload;
 			r.slot = RegisterLive(a_done.live, r.built);
-			r.counters.ready.fetch_add(1, std::memory_order_relaxed);
 			logger::info("[DCLF] refraction pipeline{} ready (Utility {:08X}, refraction normals format {})", a_done.lines ? " of line lists" : "", kRefractionTechnique,
 				static_cast<int>(a_done.format));
 			if (!a_done.lines)
@@ -196,7 +193,7 @@ namespace SceneRenderer
 				if (StartupOnly(a_done.key))
 					return ForgetStartupKey(a_done.key, a_done.artifact.error);
 				entry.failed = true;
-				f.counters.failed.fetch_add(1, std::memory_order_relaxed);
+				f.counters.NoteFailed();
 				if (f.loggedFailures++ < kMaxLoggedFailures)
 					logger::warn("[DCLF] forward pipeline VS {:08X} PS {:08X} flags {:X} failed: {}", a_done.key.vertexDescriptor, a_done.key.pixelDescriptor, a_done.key.flags,
 						a_done.artifact.error);
@@ -206,7 +203,7 @@ namespace SceneRenderer
 			entry.built = a_done.artifact.payload;
 			entry.slot = RegisterLive(a_done.live, entry.built);
 			ListBuilt(precompile.forward.listWhenBuilt, a_done.key);
-			f.counters.ready.fetch_add(1, std::memory_order_relaxed);
+			f.counters.NoteReady();
 		});
 	}
 

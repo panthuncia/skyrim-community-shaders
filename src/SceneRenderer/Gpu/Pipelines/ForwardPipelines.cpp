@@ -103,7 +103,6 @@ namespace SceneRenderer
 				completions->refraction.Push({ a_lines, generation, format, a_artifact, live });
 				WakePipelineLane();
 			});
-		r.counters.requested.fetch_add(1, std::memory_order_relaxed);
 		if (!precompile.refraction && !a_lines)
 			logger::warn("[DCLF] on-demand pipeline build: refraction, normals format {}, depth format {}, write mask {:X}", static_cast<int>(format),
 				static_cast<int>(depthFormat), writeMask);
@@ -174,7 +173,6 @@ namespace SceneRenderer
 				WakePipelineLane();
 			},
 			std::move(background));
-		f.counters.requested.fetch_add(1, std::memory_order_relaxed);
 		(StartupOnly(a_key) ? lane.dirtyUnasked : lane.dirty) = true;
 		if (!precompile.forward.keys.contains(a_key))
 			logger::warn("[DCLF] on-demand pipeline build: {} runtime VS {:08X} PS {:08X}, colour {} colour 2 {} depth {}", DescribeKey(a_key), a_key.runtimeVertex,

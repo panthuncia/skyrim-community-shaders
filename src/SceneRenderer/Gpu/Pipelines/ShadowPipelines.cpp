@@ -145,7 +145,6 @@ namespace SceneRenderer
 				WakePipelineLane();
 			},
 			std::move(background));
-		s.counters.requested.fetch_add(1, std::memory_order_relaxed);
 		if (!startup)
 			logger::warn("[DCLF] on-demand pipeline build: {}, format {}, {}", DescribeKey(a_key), static_cast<int>(rasterState.depthFormat), casters);
 	}
@@ -167,7 +166,7 @@ namespace SceneRenderer
 					return ForgetStartupKey(key, artifact.error);
 				entry.failed = true;
 				++s.failedEntries;
-				s.counters.failed.fetch_add(1, std::memory_order_relaxed);
+				s.counters.NoteFailed();
 				if (s.loggedFailures++ < kMaxLoggedFailures)
 					logger::warn("[DCLF] shadow pipeline technique {:08X} layout {:016X} failed: {}", key.technique, key.vertexLayout, artifact.error);
 				NoteDropped("pipelines", "a shadow pipeline failed to build", fmt::format("technique {:08X} layout {:016X}", key.technique, key.vertexLayout));

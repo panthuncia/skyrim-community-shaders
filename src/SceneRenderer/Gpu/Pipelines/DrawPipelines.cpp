@@ -257,54 +257,20 @@ namespace SceneRenderer
 
 	DrawPipelines::Stats DrawPipelines::GetStats() const
 	{
-		Stats result = stats;
-		const auto& counters = impl->lane.counters;
-		result.requested = counters.requested.load(std::memory_order_relaxed);
-		result.ready = counters.ready.load(std::memory_order_relaxed);
-		result.failed = counters.failed.load(std::memory_order_relaxed);
-		result.zPipelines = counters.zPipelines.load(std::memory_order_relaxed);
-		result.zDepthOnly = counters.zDepthOnly.load(std::memory_order_relaxed);
-		result.setPublishes = counters.setPublishes.load(std::memory_order_relaxed);
-		result.catalogs = impl->lane.catalogs.load(std::memory_order_relaxed);
-		result.catalogsUnannounced = impl->lane.catalogsUnannounced.load(std::memory_order_relaxed);
-		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f) {
-			const auto& programCounters = impl->lane.programFamilyCounters[f];
-			result.families[f] = { programCounters.requested.load(std::memory_order_relaxed), programCounters.ready.load(std::memory_order_relaxed),
-				programCounters.failed.load(std::memory_order_relaxed) };
-		}
-		const auto& shadowCounters = impl->lane.shadow.counters;
-		result.shadowRequested = shadowCounters.requested.load(std::memory_order_relaxed);
-		result.shadowReady = shadowCounters.ready.load(std::memory_order_relaxed);
-		result.shadowFailed = shadowCounters.failed.load(std::memory_order_relaxed);
+		const auto& l = impl->lane;
+		Stats result;
+		result.main = l.counters.Read();
+		result.shadow = l.shadow.counters.Read();
+		result.forward = l.forward.counters.Read();
+		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
+			result.drawFamilies[f] = l.families[f].counters.Read();
+		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f)
+			result.families[f] = l.programFamilyCounters[f].Read();
+		result.resident = l.resident.load(std::memory_order_relaxed);
 		result.buildsInFlight = Impl::buildsInFlight.load(std::memory_order_relaxed);
 		result.playBuildsFinished = Impl::playBuildsFinished.load(std::memory_order_relaxed);
-		result.shadowSetPublishes = shadowCounters.setPublishes.load(std::memory_order_relaxed);
-		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f) {
-			const auto& family = Extensions::DrawFamilies()[f];
-			const auto& familyCounters = impl->lane.families[f].counters;
-			auto& out = result.drawFamilies[f];
-			out.label = family.program.label.data();
-			out.requested = familyCounters.requested.load(std::memory_order_relaxed);
-			out.ready = familyCounters.ready.load(std::memory_order_relaxed);
-			out.failed = familyCounters.failed.load(std::memory_order_relaxed);
-		}
-		const auto& forwardCounters = impl->lane.forward.counters;
-		result.forwardRequested = forwardCounters.requested.load(std::memory_order_relaxed);
-		result.forwardReady = forwardCounters.ready.load(std::memory_order_relaxed);
-		result.forwardFailed = forwardCounters.failed.load(std::memory_order_relaxed);
-		const auto& residency = impl->lane.residency;
-		result.resident = residency.resident.load(std::memory_order_relaxed);
-		result.released = residency.released.load(std::memory_order_relaxed);
-		result.dropped = residency.dropped.load(std::memory_order_relaxed);
-		result.recreated = residency.recreated.load(std::memory_order_relaxed);
-		result.keysReleasedThrice = impl->lane.keysReleasedThrice.load(std::memory_order_relaxed);
-		result.mostReleases = impl->lane.mostReleases.load(std::memory_order_relaxed);
-		result.waits = residency.waits.load(std::memory_order_relaxed);
-		result.waitsOver1 = residency.waitsOver1.load(std::memory_order_relaxed);
-		result.waitsOver2 = residency.waitsOver2.load(std::memory_order_relaxed);
-		result.waitsOver4 = residency.waitsOver4.load(std::memory_order_relaxed);
-		result.waitMeanMs = result.waits ? static_cast<double>(residency.waitMicros.load(std::memory_order_relaxed)) / 1000.0 / result.waits : 0.0;
-		result.waitLongestMs = static_cast<double>(residency.longestWaitMicros.load(std::memory_order_relaxed)) / 1000.0;
+		result.waits = l.waits.load(std::memory_order_relaxed);
+		result.waitLongestMs = static_cast<double>(l.longestWaitMicros.load(std::memory_order_relaxed)) / 1000.0;
 		return result;
 	}
 
@@ -406,16 +372,13 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::PublishMoved()
 	{
 		auto& l = lane;
-		if (l.dirty || l.dirtyUnasked) {
+		if (l.dirty || l.dirtyUnasked)
 			PublishCatalog();
-			l.catalogs.fetch_add(1, std::memory_order_relaxed);
-		}
 		if (l.dirty || l.announce) {
 			WakeScenePass(SceneWake::Catalog);
 			l.unannounced = false;
 		} else if (l.dirtyUnasked) {
 			l.unannounced = true;
-			l.catalogsUnannounced.fetch_add(1, std::memory_order_relaxed);
 		}
 		l.dirty = l.dirtyUnasked = l.announce = false;
 	}

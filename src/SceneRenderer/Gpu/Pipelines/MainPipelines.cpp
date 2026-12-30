@@ -196,7 +196,7 @@ namespace SceneRenderer
 			l.FailForGood(a_key);
 			l.dirty = true;
 			if (member)
-				l.programFamilyCounters[f].failed.fetch_add(1, std::memory_order_relaxed);
+				l.programFamilyCounters[f].NoteFailed();
 			PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
 		};
 		if (programFailed.failed) {
@@ -236,7 +236,7 @@ namespace SceneRenderer
 			// Read once, so no later input changes this. The render thread logged why it cannot be built.
 			if (StartupOnly(a_key))
 				return ForgetStartupKey(a_key, fmt::format("the engine's state {:05X} cannot be built", stateBits));
-			l.counters.failed.fetch_add(1, std::memory_order_relaxed);
+			l.counters.NoteFailed();
 			if (l.loggedFailures++ < kMaxLoggedFailures)
 				logger::warn("[DCLF] pipeline {}: its objects {}: the engine's state {:05X} cannot be built", DescribeKey(a_key), LeftOutPhrase(true), stateBits);
 			NoteDropped("pipelines", "a pipeline's engine state cannot be built", DescribeKey(a_key));
@@ -280,9 +280,6 @@ namespace SceneRenderer
 			WakePipelineLane();
 		};
 		RequestBuild([build, program] { return build(*program); }, std::move(done), std::move(background));
-		l.counters.requested.fetch_add(1, std::memory_order_relaxed);
-		if (member)
-			l.programFamilyCounters[f].requested.fetch_add(1, std::memory_order_relaxed);
 		if (!startup && !warmed)
 			LogOnDemandBuild(a_key, family, slot);
 	}
@@ -314,11 +311,11 @@ namespace SceneRenderer
 				entry.failed = true;
 				++l.failedEntries;
 				l.usedSince.erase(key);
-				l.counters.failed.fetch_add(1, std::memory_order_relaxed);
+				l.counters.NoteFailed();
 				const auto family = KeyFamily(key.rasterFlags);
 				const bool member = family != Api::ProgramFamily::Count;
 				if (member)
-					l.programFamilyCounters[static_cast<std::size_t>(family)].failed.fetch_add(1, std::memory_order_relaxed);
+					l.programFamilyCounters[static_cast<std::size_t>(family)].NoteFailed();
 				auto& logged = member ? l.familyLoggedFailures[static_cast<std::size_t>(family)] : l.loggedFailures;
 				if (logged++ < kMaxLoggedFailures)
 					logger::warn("[DCLF] Indirect pipeline {} VS {:08X} PS {:08X} layout {:016X} failed: {}",
@@ -337,7 +334,6 @@ namespace SceneRenderer
 					precompile.built.fetch_add(1, std::memory_order_relaxed);
 				l.entries.erase(found);
 				l.asked.erase(key);
-				l.residency.dropped.fetch_add(1, std::memory_order_relaxed);
 				return;
 			}
 			l.dirty = true;
@@ -359,7 +355,7 @@ namespace SceneRenderer
 			IndexMainBuilt(index, *built);
 			++l.setSerial;
 		});
-		l.residency.resident.store(ResidentMain(), std::memory_order_relaxed);
+		l.resident.store(static_cast<std::uint32_t>(l.setPipelines.size() - l.freeIndices.size()), std::memory_order_relaxed);
 		if (l.setSerial == 0)
 			return;
 		PublishAdmitted(l, l.versions, l.setSerial, [&](SetVersion& a_version) {
@@ -368,24 +364,14 @@ namespace SceneRenderer
 			a_version.zGroupOf.resize(l.setPipelines.size(), kNoZGroup);
 			a_version.zGroupFirst = l.zGroupFirst; }, [&](const PipelineKey& a_key) {
 			if (const auto family = KeyFamily(a_key.rasterFlags); family != Api::ProgramFamily::Count)
-				l.programFamilyCounters[static_cast<std::size_t>(family)].ready.fetch_add(1, std::memory_order_relaxed);
+				l.programFamilyCounters[static_cast<std::size_t>(family)].NoteReady();
 			if (const auto since = l.usedSince.find(a_key); since != l.usedSince.end()) {
 				const auto micros = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - since->second).count());
 				l.usedSince.erase(since);
-				auto& r = l.residency;
-				r.waits.fetch_add(1, std::memory_order_relaxed);
-				r.waitMicros.fetch_add(micros, std::memory_order_relaxed);
-				r.waitsOver1.fetch_add(micros > 16667 ? 1u : 0u, std::memory_order_relaxed);
-				r.waitsOver2.fetch_add(micros > 33333 ? 1u : 0u, std::memory_order_relaxed);
-				r.waitsOver4.fetch_add(micros > 66667 ? 1u : 0u, std::memory_order_relaxed);
-				if (micros > r.longestWaitMicros.load(std::memory_order_relaxed))
-					r.longestWaitMicros.store(micros, std::memory_order_relaxed);
+				l.waits.fetch_add(1, std::memory_order_relaxed);
+				if (micros > l.longestWaitMicros.load(std::memory_order_relaxed))
+					l.longestWaitMicros.store(micros, std::memory_order_relaxed);
 			} });
-	}
-
-	std::uint32_t DrawPipelines::Impl::ResidentMain() const
-	{
-		return static_cast<std::uint32_t>(lane.setPipelines.size() - lane.freeIndices.size());
 	}
 
 	void DrawPipelines::Impl::TakeCodeRequests()
@@ -436,11 +422,8 @@ namespace SceneRenderer
 				l.usedSince.try_emplace(key, now);
 			const bool first = l.asked.try_emplace(key, slot).second;
 			Promote(l, precompile.main, key);
-			if (first) {
-				if (l.warmed.contains(key))
-					l.residency.recreated.fetch_add(1, std::memory_order_relaxed);
+			if (first)
 				TryRequest(key);
-			}
 		}
 	}
 
@@ -459,48 +442,26 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::ReleaseMain(const PipelineKey& a_key)
 	{
 		auto& l = lane;
-		const auto asked = l.asked.find(a_key);
-		const std::uint32_t slot = asked != l.asked.end() ? asked->second : ~0u;
-		if (asked != l.asked.end())
-			l.asked.erase(asked);
+		l.asked.erase(a_key);
 		const auto found = l.entries.find(a_key);
 		// A failed key keeps its verdict. One still building is dropped when its build comes in, a parked one when retried.
 		if (found == l.entries.end() || found->second.failed)
 			return;
 		const std::uint32_t index = found->second.slot;
 		l.entries.erase(found);
-		if (index == kNotReady)
-			return;
-		ReleaseIndex(index);
-		l.residency.released.fetch_add(1, std::memory_order_relaxed);
-		auto& releases = l.releases[a_key];
-		const auto now = std::chrono::steady_clock::now();
-		const std::uint32_t times = ++releases.count;
-		if (times == 3) {
-			l.keysReleasedThrice.fetch_add(1, std::memory_order_relaxed);
-			static std::uint32_t logged = 0;
-			if (logged++ < 24)
-				logger::info("[DCLF] pipeline residency: {} released a third time, {:.0f} ms after the last; its slot {}", DescribeKey(a_key),
-					std::chrono::duration<double, std::milli>(now - releases.last).count(), slot);
-		}
-		releases.last = now;
-		if (times > l.mostReleases.load(std::memory_order_relaxed))
-			l.mostReleases.store(times, std::memory_order_relaxed);
+		if (index != kNotReady)
+			ReleaseIndex(index);
 	}
 
 	void DrawPipelines::Impl::ReleaseIndex(std::uint32_t a_index)
 	{
 		auto& l = lane;
-		const auto* built = static_cast<const Built*>(l.setPipelines[a_index].get());
 		if (a_index < l.zGroupOf.size() && l.zGroupOf[a_index] != kNoZGroup) {
 			const std::uint32_t group = std::exchange(l.zGroupOf[a_index], kNoZGroup);
 			if (--l.zGroupMembers[group] == 0) {
 				l.zGroups.erase(l.zGroupKeys[group]);
 				l.zGroupFirst[group] = kNoZGroup;
 				l.freeZGroups.push_back(group);
-				l.counters.zPipelines.fetch_sub(1, std::memory_order_relaxed);
-				if (built && built->zKey.pixel == 0)
-					l.counters.zDepthOnly.fetch_sub(1, std::memory_order_relaxed);
 			} else if (l.zGroupFirst[group] == a_index) {
 				// Every member holds the group's pipelines.
 				const auto other = std::ranges::find(l.zGroupOf, group);
@@ -531,9 +492,6 @@ namespace SceneRenderer
 			}
 			l.zGroupFirst[group->second] = a_index;
 			l.zGroupKeys[group->second] = a_built.zKey;
-			l.counters.zPipelines.fetch_add(1, std::memory_order_relaxed);
-			if (a_built.zKey.pixel == 0)
-				l.counters.zDepthOnly.fetch_add(1, std::memory_order_relaxed);
 		}
 		++l.zGroupMembers[group->second];
 		if (l.zGroupOf.size() <= a_index)
@@ -550,8 +508,6 @@ namespace SceneRenderer
 		l.zGroupKeys.clear();
 		l.freeZGroups.clear();
 		l.zGroups.clear();
-		l.counters.zPipelines.store(0, std::memory_order_relaxed);
-		l.counters.zDepthOnly.store(0, std::memory_order_relaxed);
 		for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(l.setPipelines.size()); ++i)
 			if (l.setPipelines[i])
 				IndexMainBuilt(i, *static_cast<const Built*>(l.setPipelines[i].get()));
@@ -906,7 +862,7 @@ namespace SceneRenderer
 			PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
 			l.FailForGood(a_key);
 			l.dirty = true;
-			l.programFamilyCounters[f].failed.fetch_add(1, std::memory_order_relaxed);
+			l.programFamilyCounters[f].NoteFailed();
 			if (l.loggedFailures++ < kMaxLoggedFailures)
 				logger::warn("[DCLF] {} pipeline {}: its objects {}: {}", familyEntry.name, DescribeKey(a_key), LeftOutPhrase(true), a_why);
 			NoteDropped("pipelines", "a program family's pipeline cannot be built", fmt::format("{} pipeline {}", familyEntry.name, DescribeKey(a_key)));
@@ -1015,8 +971,6 @@ namespace SceneRenderer
 				WakePipelineLane();
 			},
 			std::move(background));
-		l.counters.requested.fetch_add(1, std::memory_order_relaxed);
-		l.programFamilyCounters[f].requested.fetch_add(1, std::memory_order_relaxed);
 		if (!startup && !l.warmed.contains(a_key))
 			LogOnDemandBuild(a_key, family, a_slot);
 	}

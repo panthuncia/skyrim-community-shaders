@@ -97,16 +97,16 @@ namespace DCLF::Features::Reflection
 		if (!state)
 			return {};
 		auto& reflection = FrameState();
-		const auto forward = DrawPipelines::Get().GetStats();
+		const auto forward = DrawPipelines::Get().GetStats().forward;
 		const auto& s = reflection.skipped;
 		const bool facesReady = std::ranges::any_of(state->faces, [](const auto& a_faces) { return a_faces.ready; });
 		const bool facesOwned = std::ranges::any_of(state->facesOwned, [](bool a_owned) { return a_owned; });
 		std::string text = fmt::format(
 			"[DCLF] reflection faces: {} captured (targets colour {}, depth {}); {} LOD pipeline slots, {} forward programs and {} forward pipelines ready, "
-			"tree LOD's {}; forward pipelines {} requested, {} built, {} failed{}\n",
+			"tree LOD's {}; forward pipelines {} built, {} failed{}\n",
 			reflection.facesCaptured, static_cast<int>(state->targets.colour), static_cast<int>(state->targets.depth), reflection.lodSlots, reflection.programsReady,
-			reflection.pipelinesReady, facesReady ? "ready" : "not ready", forward.forwardRequested, forward.forwardReady, forward.forwardFailed,
-			forward.forwardFailed ? " <- FAILED" : "");
+			reflection.pipelinesReady, facesReady ? "ready" : "not ready", forward.ready, forward.failed,
+			forward.failed ? " <- FAILED" : "");
 		text += fmt::format(
 			"[DCLF] reflection faces drawn: {} frames, {} epochs, {} faces drawn, {} captured after their frame's epoch{}; not drawn: {} not the set's, {} without faces, "
 			"{} not covered, {} stale inputs, {} without resources, {} failed{}; faces' tree LOD {}; "

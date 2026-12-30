@@ -312,15 +312,15 @@ namespace SceneRenderer
 				handedOut = 0;
 			}
 
-			/** @brief Brings a free or new version up to a_admitted and publishes it. False if the published one is there already. */
+			/** @brief Brings a free or new version up to a_admitted and publishes it. */
 			template <class Apply>
-			bool Publish(std::uint32_t a_admitted, Apply&& a_apply)
+			void Publish(std::uint32_t a_admitted, Apply&& a_apply)
 			{
 				published.Collect();
 				std::erase_if(retired, [](const std::shared_ptr<Version>& a_version) { return a_version.use_count() == 1; });
 				const auto current = published.Load();
 				if (current && current->applied == a_admitted)
-					return false;
+					return;
 				auto free = std::ranges::find_if(owned, [&](const std::shared_ptr<Version>& a_version) {
 					return !a_version || (a_version != current && a_version.use_count() == 1);
 				});
@@ -338,7 +338,6 @@ namespace SceneRenderer
 				for (auto& other : owned)
 					if (other && other != version && Util::SoleOwner(other))
 						other->pipelines = {};
-				return true;
 			}
 		};
 
@@ -665,9 +664,12 @@ namespace SceneRenderer
 			WakePipelineLane();
 		}
 
-		struct FamilyCounters
+		struct Counters
 		{
-			std::atomic<std::uint32_t> requested{ 0 }, ready{ 0 }, failed{ 0 }, setPublishes{ 0 }, zPipelines{ 0 }, zDepthOnly{ 0 };
+			std::atomic<std::uint32_t> ready{ 0 }, failed{ 0 };
+			void NoteReady() { ready.fetch_add(1, std::memory_order_relaxed); }
+			void NoteFailed() { failed.fetch_add(1, std::memory_order_relaxed); }
+			Stats::Kind Read() const { return { ready.load(std::memory_order_relaxed), failed.load(std::memory_order_relaxed) }; }
 		};
 		struct ForwardEntry
 		{
@@ -688,7 +690,7 @@ namespace SceneRenderer
 			std::uint32_t loggedFailures = 0;
 			// Per program family, so Lighting's failures cannot use up the log for another's.
 			std::array<std::uint32_t, Extensions::kProgramFamilies> familyLoggedFailures{};
-			FamilyCounters counters;
+			Counters counters;
 			bool refusedFull = false;  // Full turned a key away, which waits in blocked
 
 			bool HasRoom() const { return entries.size() - failedEntries < kMaxPipelines; }
@@ -765,36 +767,19 @@ namespace SceneRenderer
 			ankerl::unordered_dense::set<PipelineKey, PipelineKeyHash> warmed;
 			// Asked for by WarmLighting and not built yet.
 			ankerl::unordered_dense::set<PipelineKey, PipelineKeyHash> warming;
-			struct Residency
-			{
-				std::atomic<std::uint32_t> resident{ 0 }, released{ 0 }, dropped{ 0 }, recreated{ 0 };
-				// The scene's waits from a key's first use to the catalog naming it, and how many took over one, two and four 60 Hz frames.
-				std::atomic<std::uint32_t> waits{ 0 }, waitsOver1{ 0 }, waitsOver2{ 0 }, waitsOver4{ 0 };
-				std::atomic<std::uint64_t> waitMicros{ 0 }, longestWaitMicros{ 0 };
-			};
-			// To show keys that leave and come back again and again.
-			struct Releases
-			{
-				std::uint32_t count = 0;
-				std::chrono::steady_clock::time_point last;
-			};
-			ankerl::unordered_dense::map<PipelineKey, Releases, PipelineKeyHash> releases;
-			std::atomic<std::uint32_t> keysReleasedThrice{ 0 }, mostReleases{ 0 };
 			// The first use of each key the catalog does not name yet.
 			ankerl::unordered_dense::map<PipelineKey, std::chrono::steady_clock::time_point, PipelineKeyHash> usedSince;
-			Residency residency;
+			std::atomic<std::uint32_t> resident{ 0 };
+			// The scene's waits, from a key's first use to the catalog naming it.
+			std::atomic<std::uint32_t> waits{ 0 };
+			std::atomic<std::uint64_t> longestWaitMicros{ 0 };
 			std::uint64_t revision = 0;
 			bool dirty = false;  // publish the catalog at the end of the pass, and wake a scene pass for it
 			// Publish it without a wake: what moved is only keys the startup step asked for, which no draw waits for.
 			bool dirtyUnasked = false;
 			bool unannounced = false;  // a catalog was published without a wake since the last one
 			bool announce = false;     // play asked for a key that such a catalog may hold
-			std::atomic<std::uint32_t> catalogs{ 0 }, catalogsUnannounced{ 0 };
-			struct ProgramFamilyCounters
-			{
-				std::atomic<std::uint32_t> requested{ 0 }, ready{ 0 }, failed{ 0 };
-			};
-			std::array<ProgramFamilyCounters, Extensions::kProgramFamilies> programFamilyCounters;
+			std::array<Counters, Extensions::kProgramFamilies> programFamilyCounters;
 			/** @brief The shadow views' set, for the shadow map format. */
 			struct Shadow : PipelineFamily<ShadowPipelineKey, ShadowPipelineKeyHash, Entry, ankerl::unordered_dense::map<ShadowPipelineKey, ShadowRequest, ShadowPipelineKeyHash>>
 			{
@@ -814,7 +799,7 @@ namespace SceneRenderer
 				std::shared_ptr<org::services::LivePipelineSlot> slot;
 				// Kept for the process, because a recording may still draw with them.
 				std::vector<org::services::PipelinePayload> retired;
-				ProgramFamilyCounters counters;
+				Counters counters;
 			};
 			std::array<FamilyLane, kDrawFamilyLanes> families;
 			struct Refraction
@@ -827,7 +812,6 @@ namespace SceneRenderer
 				org::services::PipelinePayload built;
 				std::shared_ptr<org::services::LivePipelineSlot> slot;
 				std::vector<org::services::PipelinePayload> retired;
-				ProgramFamilyCounters counters;
 				void Reset();
 			};
 			Refraction refraction;
@@ -1051,14 +1035,13 @@ namespace SceneRenderer
 		template <class Family, class Version, class Publish, class OnReady>
 		void PublishAdmitted(Family& a_family, Versions<Version>& a_versions, std::uint32_t a_admitted, Publish&& a_publish, OnReady&& a_onReady)
 		{
-			if (a_versions.Publish(a_admitted, a_publish))
-				a_family.counters.setPublishes.fetch_add(1, std::memory_order_relaxed);
+			a_versions.Publish(a_admitted, a_publish);
 			if (a_versions.handedOut != a_admitted) {
 				a_versions.handedOut = a_admitted;
 				for (auto& [key, entry] : a_family.entries)
 					if (entry.index == kNotReady && entry.slot != kNotReady) {
 						entry.index = entry.slot;
-						a_family.counters.ready.fetch_add(1, std::memory_order_relaxed);
+						a_family.counters.NoteReady();
 						a_onReady(key);
 					}
 				lane.dirtyUnasked = true;  // the admissions marked what a draw waits for
@@ -1088,7 +1071,6 @@ namespace SceneRenderer
 		/** @brief The key's last scene user left. Older set versions keep its pipeline until their holders retire. */
 		void ReleaseMain(const PipelineKey& a_key);
 		void ReleaseIndex(std::uint32_t a_index);
-		std::uint32_t ResidentMain() const;
 		void TryRequestShadow(const ShadowPipelineKey& a_key);
 		void AdmitShadow();
 		void TryRequestFamily(Api::DrawFamily a_family);

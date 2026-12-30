@@ -58,7 +58,6 @@ namespace SceneRenderer::Api
 			if (!current || *current != build->pipelines)
 				published.Publish(std::make_shared<const FamilyPipelines>(build->pipelines));
 		}
-		DrawPipelines::Get().NoteFamilyWait(family, !build->built && !build->failed);
 		// A failed build's objects are never drawn, so waiting would not help.
 		if (waits)
 			*waits = a_drawable && !owned && !build->failed;

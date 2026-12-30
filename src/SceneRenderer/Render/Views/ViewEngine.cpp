@@ -83,13 +83,9 @@ namespace SceneRenderer
 				continue;
 			++counts.slots;
 			drawPipelines.RequestForward(key);
-			// The frame waits on built programs whose pipelines are still to come.
 			const auto* entry = a_programs && a_catalog ? a_catalog->FindForward(key) : nullptr;
 			counts.programs += entry && entry->program ? 1u : 0u;
-			if (ForwardPipelineOf(a_catalog, key, state.targets).valid())
-				++counts.ready;
-			else
-				counts.waited |= a_programs && !(entry && entry->failed);
+			counts.ready += ForwardPipelineOf(a_catalog, key, state.targets).valid() ? 1u : 0u;
 		}
 		state.resolved = ViewEpochState::ResolvedPipelines{ generation, a_tables.pipelinesStamp, revision, leftOut, state.targets, a_programs, a_tables.usedPipelineBits,
 			std::vector<std::uint8_t>(a_wanted.begin(), a_wanted.end()), counts };
