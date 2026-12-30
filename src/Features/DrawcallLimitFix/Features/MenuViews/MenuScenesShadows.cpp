@@ -50,6 +50,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			kept[a_slot] = a_light;
 		}
 
+		/** @brief Whether the scene's render runs the menu light loop (AE 52729): scheme 4 while iLoadingMenuShadowLightFlags is set. */
+		bool RunsLightLoop(const RE::UI3DSceneManager& a_manager)
+		{
+			static const REL::Relocation<const std::int32_t*> shadowFlags{ RELOCATION_ID(510351, 383327) };
+			return a_manager.GetSchemeData().currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kLoading && *shadowFlags.get() != 0;
+		}
+
 		/** @brief Appends the geometry under a_object a shadow camera sees: hidden subtrees skipped, a switch node's active child, bounds by a_inside. */
 		template <class Inside>
 		void Casters(RE::NiAVObject* a_object, const Inside& a_inside, std::vector<RE::BSGeometry*>& a_out)
@@ -179,12 +186,11 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		if (!node)
 			::RenderGraph::Fatal("menu scenes", "a loading model's render with no menu scene node");
 
-		// The menu light loop (AE 52729), which scheme 4 runs while iLoadingMenuShadowLightFlags is set: the first four active shadow lights whose camera
-		// update passes are kept, each with the next mask channel, its scissor and its Accumulate bookkeeping; the others return their maps.
-		static const REL::Relocation<const std::int32_t*> shadowFlags{ RELOCATION_ID(510351, 383327) };
+		// The menu light loop: the first four active shadow lights whose camera update passes are kept, each with the next mask channel, its
+		// scissor and its Accumulate bookkeeping; the others return their maps.
 		auto shadows = std::make_shared<Run>();
 		shadows->view = View::MenuShadow;
-		if (a_manager.GetSchemeData().currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kLoading && *shadowFlags.get() != 0) {
+		if (RunsLightLoop(a_manager)) {
 			ResetKept(*node);
 			std::uint32_t count = 0, kept = 0;
 			for (const auto& pointer : node->GetRuntimeData().activeShadowLights) {
@@ -232,5 +238,15 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		// The menu masks (AE 52728) from the kept lights, the depth pass's depth and the menu camera.
 		ShadowMask::DrawMenuMasks(a_in.eye);
+	}
+
+	void DimShadowLights(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera)
+	{
+		if (!RunsLightLoop(a_manager) || !a_manager.GetRuntimeData().shadowSceneNode)
+			return;
+		std::uint32_t kept = 0;
+		for (const auto& light : a_manager.GetRuntimeData().shadowSceneNode->GetRuntimeData().activeShadowLights)
+			if (light && kept < kMaxShadowSlices && Shadows::Native::UpdateLightCamera(*light, a_camera))
+				++kept;
 	}
 }

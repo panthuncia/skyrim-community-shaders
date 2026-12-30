@@ -194,18 +194,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return (a_pass & (EF::Particles | EF::StripParticles)) && netimmerse_cast<const RE::NiParticleSystem*>(&a_geometry) != nullptr;
 		}
 
-		/** @brief A light's LOD dimmer: a shadow light's as MistMenu's shadow render sets it (Inputs::shadowDimmers), else the light's own. */
-		float DimmerOf(const Inputs& a_in, const RE::BSLight& a_light)
-		{
-			for (const auto& [light, dimmer] : a_in.shadowDimmers)
-				if (light == &a_light)
-					return dimmer;
-			return a_light.lodDimmer;
-		}
-
 		/** @brief The point light rows (c15, c22, c29.x) as the latch writes Light Limit Fix's strict lights for a pass outside the world.
 		 * Returns the shadow lights' mask channels, each at its light's row: a light Light Limit Fix has turned off takes no row. */
-		std::array<float, 4> PointLightRows(const Inputs& a_in, const Lights& a_lights, const RE::NiPoint3& a_eye, LightingSceneConstants& a_out)
+		std::array<float, 4> PointLightRows(const Lights& a_lights, const RE::NiPoint3& a_eye, LightingSceneConstants& a_out)
 		{
 			std::array<float, 4> channels{};
 			const auto channelOf = [&](std::uint32_t a_light) {
@@ -225,7 +216,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				if (!niLight)
 					continue;
 				auto light = llf.ProcessLight(bsLight, niLight);
-				light.fade *= DimmerOf(a_in, *bsLight);
+				light.fade *= bsLight->lodDimmer;
 				if (light.lightFlags.any(LightLimitFix::LightFlags::Disabled))
 					continue;
 				const auto position = niLight->world.translate - a_eye;
@@ -243,46 +234,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 	}
 
-	/**
-	 * @brief The scene node's shadow lights' dimmers as MistMenu's shadow render leaves them (scheme 4 with iLoadingMenuShadowLightFlags set,
-	 * AE 52729): for each active shadow light in order, until four were visible, the camera update (vtable +0x80, AE 108625) sets
-	 * it to 1 when the light's bound sphere is in the camera's frustum and, for a light that fades by distance, (d^2 - r^2) times the
-	 * camera's LOD adjust is below the shadow fade distance (SE 528316, AE 415264); else to 0.
-	 */
-	std::vector<std::pair<const RE::BSLight*, float>> ShadowLightDimmers(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera)
-	{
-		std::vector<std::pair<const RE::BSLight*, float>> out;
-		static const REL::Relocation<const std::int32_t*> shadowFlags{ RELOCATION_ID(510351, 383327) };
-		static const REL::Relocation<const float*> fadeDistance{ RELOCATION_ID(528316, 415264) };
-		if (a_manager.GetSchemeData().currentlightScheme != RE::INTERFACE_LIGHT_SCHEME::kLoading || *shadowFlags.get() == 0 || !a_manager.GetRuntimeData().shadowSceneNode)
-			return out;
-		ShadowCameras::Planes planes;
-		const auto& camera = a_camera.GetRuntimeData2();
-		ShadowCameras::FrustumPlanes(camera.viewFrustum, a_camera.world, planes);
-		std::uint32_t visible = 0;
-		for (const auto& light : a_manager.GetRuntimeData().shadowSceneNode->GetRuntimeData().activeShadowLights) {
-			if (!light || !light->light || visible >= kMaxShadowSlices)
-				continue;
-			const auto* niLight = light->light.get();
-			const float radius = niLight->GetLightRuntimeData().radius.x;
-			bool inside = true;
-			for (std::uint32_t i = 0; i < 6 && inside; ++i) {
-				const auto& p = planes.plane[i];
-				const auto& c = niLight->world.translate;
-				inside = !(planes.mask & (1u << i)) || p[0] * c.x + p[1] * c.y + p[2] * c.z - p[3] >= -radius;
-			}
-			float dimmer = inside ? 1.0f : 0.0f;
-			if (inside && light->lodFade) {
-				const auto d = niLight->world.translate - a_camera.world.translate;
-				if (*fadeDistance.get() <= ((d.x * d.x + d.y * d.y + d.z * d.z) - radius * radius) * camera.lodAdjust)
-					dimmer = 0.0f;
-			}
-			visible += dimmer != 0.0f ? 1u : 0u;
-			out.emplace_back(light.get(), dimmer);
-		}
-		return out;
-	}
-
 	Inputs SampleInputs(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera, bool a_shadowMaps)
 	{
 		// DirLightColor scales by the ImageSpace data's HDR multiplier. MistMenu's scenes (main menu, loading model) have no world update
@@ -295,7 +246,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		auto in = SampleSceneInputs(a_manager.GetRuntimeData().shadowSceneNode, a_camera, override ? &override->hdr.sunlightScale : nullptr);
 		in.shadowMaps = a_shadowMaps;
 		in.closestPoint = SortsByClosestPoint(a_manager);
-		in.shadowDimmers = ShadowLightDimmers(a_manager, a_camera);
 		return in;
 	}
 
@@ -556,7 +506,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			for (std::uint32_t r = 15; r < 29; ++r)
 				for (std::uint32_t i = 0; i < 4; ++i)
 					c.psGeometry[r][i] = 0.0f;
-			const auto maskChannels = PointLightRows(a_in, a_facts.lights, a_in.eye, c);
+			const auto maskChannels = PointLightRows(a_facts.lights, a_in.eye, c);
 			if (a_in.shadowMaps && a_facts.lights.shadow) {
 				// The point light routine (AE 107313) zeroes ShadowLightMaskSelect, then gives each shadow light its mask channel.
 				ConstantBlock select;
@@ -767,7 +717,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				const auto* light = bsLight ? bsLight->light.get() : nullptr;
 				if (light) {
 					const auto& data = light->GetLightRuntimeData();
-					const float dimmer = DimmerOf(a_in, *bsLight);
+					const float dimmer = bsLight->lodDimmer;
 					if (a_linear) {
 						const auto colour = linear.LightColorToWorking(light) * (data.fade * dimmer);
 						rgb[0] = colour.red;
@@ -2570,6 +2520,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The shadow maps, the depth pass the colour pass keeps, and the masks its Lighting draws read.
 		if (shadowMaps)
 			RenderShadowsAndDepth(*a_manager, *camera, root, in, passes);
+		else
+			DimShadowLights(*a_manager, *camera);
 		auto run = std::make_shared<Run>();
 		run->view = View::MenuColour;
 		std::uint32_t frame = ~0u;

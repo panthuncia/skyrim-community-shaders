@@ -357,8 +357,6 @@ namespace DCLF::Features::MenuViews::Scenes
 			// their viewport, with no depth bias in its range.
 			std::span<const std::byte> frameBlock;
 			Family::Viewport viewport;
-			// The scene node's shadow lights' dimmers as MistMenu's shadow render sets them (ShadowLightDimmers); empty outside scheme 4.
-			std::vector<std::pair<const RE::BSLight*, float>> shadowDimmers;
 		};
 		Inputs SampleInputs(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera, bool a_shadowMaps);
 		/** @brief The inputs a scene node and a camera give, with a_hdrOverride the ImageSpace HDR row to light by (null: the current data's). */
@@ -724,6 +722,8 @@ namespace DCLF::Features::MenuViews::Scenes
 		 */
 		void RenderShadowsAndDepth(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera, RE::NiAVObject* a_root, const Inputs& a_in,
 			std::span<const ScenePass> a_passes);
+		/** @brief The menu light loop's camera updates alone, for a render without a depth pass: they set the shadow lights' lodDimmer. */
+		void DimShadowLights(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera);
 
 		/**
 		 * @brief LocalMapRenderer::Render (AE 16335) by CS: the land and objects, their water and the fog of war computed from the
