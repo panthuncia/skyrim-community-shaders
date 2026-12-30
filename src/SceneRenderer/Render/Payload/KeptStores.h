@@ -145,9 +145,9 @@ namespace SceneRenderer::Draws
 		KeptArray<GeometryDraw> packed;
 	};
 
-	/** @brief Snapshot builder only. Brings the stores up to a_tables and returns them as views. */
+	/** @brief Snapshot builder only. Brings the stores up to a_tables and returns them as views, which keep the tables. */
 	std::shared_ptr<const StreamViews> MakeStreamViews(ObjectRecordStore& a_objects, ExtrasStore& a_extras, GeometryStore& a_geometries, const TablesContentEpochs& a_oldest,
-		std::shared_ptr<const SceneTables> a_hold, const SceneTables& a_tables, std::uint32_t a_generation, std::uint32_t a_frame);
+		std::shared_ptr<const SceneTables> a_tables, std::uint32_t a_generation, std::uint32_t a_frame);
 
 	// The change causes a record is built from.
 	constexpr std::uint32_t kObjectRecordCauses = kChangeBindings | kChangeAncestorValue | kChangeSkin | kChangeExtras;

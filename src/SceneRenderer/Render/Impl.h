@@ -220,9 +220,9 @@ namespace SceneRenderer
 		void ResolveFrameTextures(const MainCommit& a_commit, std::array<std::uint32_t, kTextureRegisters>& a_frameTextures);
 		void UploadSceneStreams(const MainCommit& a_commit);
 		void ZeroCommitCounts(const MainCommit& a_commit);
-		std::uint32_t WriteDepthBuckets(const MainCommit& a_commit, const org::RunRef& a_latchRun, BuildDrawsLatch& a_latch);
-		void WriteShadowLatch(const MainCommit& a_commit, const org::RunRef& a_latchRun, BuildDrawsLatch& a_latch);
-		void WriteClassRegion(const MainCommit& a_commit, const org::RunRef& a_latchRun, BuildDrawsLatch& a_latch);
+		std::uint32_t WriteDepthBuckets(const MainCommit& a_commit, BuildDrawsLatch& a_latch);
+		void WriteShadowLatch(const MainCommit& a_commit, BuildDrawsLatch& a_latch);
+		void WriteClassRegion(const MainCommit& a_commit, BuildDrawsLatch& a_latch);
 
 		// Colour commits whose sun test ran without the sun's cascades.
 		DCLF::Reports::Window sunTestWindow;

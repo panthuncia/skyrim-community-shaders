@@ -696,7 +696,7 @@ namespace SceneRenderer
 			const bool depthOnly = shape == kDepthShape;
 			if (depthOnly && r.pool)
 				PlanZBuckets(producer.mainLayout, a_make.lookups, a_make.tables, a_make.indirect, zPlans[shape]);
-			const std::uint32_t plainWords = !depthOnly && a_make.plainPlan ? a_make.plainPlan->Words() : 0u;
+			const std::uint32_t plainWords = depthOnly ? 0u : a_make.plainPlan->Words();
 			mainLatched[shape] = MainLatchedLayout(r, depthOnly, inputs.blockSizes[shape], static_cast<std::uint32_t>(zPlans[shape].calls.size()), plainWords);
 			RequireLatchedBlock(a_build, producer.latchHandles.mainLatched[shape], mainLatched[shape]);
 		}

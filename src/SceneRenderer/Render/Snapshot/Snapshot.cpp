@@ -264,7 +264,7 @@ namespace SceneRenderer
 		const AheadBuild build{ *out, from.ahead, buildShadow ? &shadowAddresses : nullptr, *a_tables, a_lookups, a_generation, a_frame, mainRegion };
 		const auto stage = [&](std::size_t a_stage) {
 			if (a_stage == 0) {
-				out->streams = MakeStreamViews(objectStore, extrasStore, geometryStore, oldestTables, a_tables, *a_tables, a_generation, a_frame);
+				out->streams = MakeStreamViews(objectStore, extrasStore, geometryStore, oldestTables, a_tables, a_generation, a_frame);
 				// Every shared half must be followed by BuildPayload.
 				if (buildMain)
 					for (auto* participant : participants)
