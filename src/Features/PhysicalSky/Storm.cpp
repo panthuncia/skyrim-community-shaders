@@ -274,20 +274,18 @@ void CloudStormManager::Update(TextureManager& textures, const CloudTexture& pat
 		++mapSet;
 	}
 	using Input = CloudMaps::Input;
-	CloudMaps::Work work;
+	std::vector<CloudMaps::Step> steps;
 	for (uint32_t i = 0; i < count; ++i) {
-		CloudMaps::Dispatch dispatch{ .step = std::format("storm.{}", i),
-			.order = CloudMaps::kStormOrder + static_cast<std::int32_t>(i),
+		CloudMaps::Step step{ .name = std::format("storm.{}", i),
 			.program = CloudMaps::Program::StormNdf,
 			.inputs = { Input::Srv(sources[i][0]), Input::Srv(sources[i][1]), Input::Srv(sources[i][2]), Input::Srv(sources[i][3]), Input::Srv(sources[i][4]),
 				Input::UavArray(height), Input::UavArray(modeling), Input::SamplerOf(CloudMaps::Sampler::WrapLinear),
 				Input::Latch(), Input::Word(i) },
 			.groups = { kDimension / 8, kDimension / 8, 1 } };
-		dispatch.Constants(storms.active[i]);
-		work.dispatches.push_back(std::move(dispatch));
+		step.Constants(storms.active[i]);
+		steps.push_back(std::move(step));
 	}
-	work.owner = "storm";
-	CloudMaps::Get().Submit(std::move(work));
+	CloudMaps::Get().Submit(CloudMaps::Owner::Storm, std::move(steps));
 }
 
 void CloudStormSet::UpdatePlume(CloudStormData& instance, WindState& motion, float2 lowWind, float2 highWind, float lowAltitude, float highAltitude, double time)

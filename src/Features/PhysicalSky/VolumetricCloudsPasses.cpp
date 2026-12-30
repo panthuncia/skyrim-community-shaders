@@ -500,7 +500,7 @@ namespace
 				f.middleBoundsDirty = f.cloudHeightBoundsDirty = true;
 			}
 			// The middle weather map can be made frames after the manager's update, so its bounds follow each committed update.
-			if (const auto middleCommits = CloudMaps::Get().Committed("middle"); middleCommits != state.middleCommits) {
+			if (const auto middleCommits = CloudMaps::Get().Committed(CloudMaps::Owner::Middle); middleCommits != state.middleCommits) {
 				state.middleCommits = middleCommits;
 				f.middleBoundsDirty = true;
 			}
@@ -517,8 +517,8 @@ namespace
 			if (c.middleLayer.z > 0.f || a_frame.renderCirrus)
 				state.Open(frame, kUpperSunDepth, 32, 32);
 			// The same for the NDF maps and the noise LUTs, which the height bounds read.
-			if (const auto& maps = CloudMaps::Get(); maps.Committed("ndf") + maps.Committed("noise") != state.ndfCommits) {
-				state.ndfCommits = maps.Committed("ndf") + maps.Committed("noise");
+			if (const auto& maps = CloudMaps::Get(); maps.Committed(CloudMaps::Owner::Ndf) + maps.Committed(CloudMaps::Owner::Noise) != state.ndfCommits) {
+				state.ndfCommits = maps.Committed(CloudMaps::Owner::Ndf) + maps.Committed(CloudMaps::Owner::Noise);
 				f.cloudHeightBoundsDirty = true;
 			}
 			if (std::exchange(f.cloudHeightBoundsDirty, false) || !f.volMainHistoryValid)

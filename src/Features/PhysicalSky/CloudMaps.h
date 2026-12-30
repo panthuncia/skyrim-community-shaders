@@ -19,8 +19,8 @@ struct PhysicalSky;
 /**
 * @brief Physical Sky's cloud map generators, one client at the Prepass anchor ahead of the cloud renderer.
 *
-* The managers detect changes and describe each dispatch. This class turns them into gated steps. The client's key is the set of
-* steps and their maps, so a changed step registers the client again, and work waits until a registration holds its steps.
+* Each manager describes all its steps and gives new values to those that must run. The client's key is these lists and the maps
+* that the cloud renderer reads, so a changed step registers the client again. Values wait until a registration holds their list.
 * A setup failure is fatal. Render thread throughout.
 */
 class CloudMaps : public RenderGraph::Port<CloudMaps>
@@ -52,6 +52,20 @@ public:
 		ShapeMip,
 		Adjustment,
 		AdjustmentMip,
+		CrossSection,
+		Count,
+		Mips = Count,  // MipsOf's; the graph's own program
+	};
+
+	/** @brief Whose steps. They run in this order, producers before readers. */
+	enum class Owner : std::uint32_t
+	{
+		Noise,
+		Ndf,
+		Middle,
+		Cirrus,
+		Local,
+		Storm,
 		CrossSection,
 		Count
 	};
@@ -87,17 +101,20 @@ public:
 		static Input SamplerOf(Sampler a_sampler) { return { Kind::Sampler, nullptr, UINT32_MAX, static_cast<std::uint32_t>(a_sampler) }; }
 		static Input Latch() { return { Kind::Latch }; }
 		static Input Word(std::uint32_t a_value) { return { Kind::Word, nullptr, UINT32_MAX, a_value }; }
+
+		bool Writes() const { return kind == Kind::Uav || kind == Kind::UavArray; }
+		bool operator==(const Input&) const = default;
 	};
 
-	/** @brief One dispatch. Its step name is stable across frames, and its inputs decide its registration. */
-	struct Dispatch
+	/** @brief One dispatch. Its name, inputs and size of constants decide its registration. */
+	struct Step
 	{
-		std::string step;
-		std::int32_t order = 0;  // producers before readers
+		std::string name;  // no other step has it
 		Program program = Program::Count;
 		std::vector<Input> inputs;
 		std::vector<std::byte> constants;  // in cbuffer packing
 		std::array<std::uint32_t, 3> groups{ 1, 1, 1 };
+		bool due = true;  // false: only listed, as its output needs no new values
 
 		template <class T>
 		void Constants(const T& a_value)
@@ -107,47 +124,28 @@ public:
 		}
 	};
 
-	/** @brief Mips 1 to N-1 of a 2D map, made from mip 0. */
-	struct Mips
-	{
-		std::string step;
-		std::int32_t order = 0;
-		CloudMap2D map;
-	};
+	/** @brief A step that makes mips 1 to N-1 of a 2D map from mip 0. */
+	static Step MipsOf(std::string a_name, const CloudMap2D& a_map);
 
-	/** @brief One manager update's work, which runs in one commit. */
-	struct Work
-	{
-		std::vector<Dispatch> dispatches;
-		std::vector<Mips> mips;
-		// The manager's name. Its updates run in order, one per commit.
-		std::string owner;
-		// Every update must run. Otherwise a later update with the same steps replaces a queued one, as each step rewrites its whole output.
-		bool sequential = false;
-	};
+	/**
+	* @brief Takes all of a manager's steps, in their order. They replace its last list, and maps and files that no list names are let go.
+	* The due ones run together once a registration holds the list. A step writes its whole output, so only its newest values run.
+	* A step that writes to a file texture is fatal.
+	*/
+	void Submit(Owner a_owner, std::vector<Step> a_steps);
 
-	/** @brief Takes an update's work, which runs once a registration holds its steps. A file texture written to is fatal. */
-	void Submit(Work a_work);
-
-	/** @brief A map for a pass of another client. Empty until the registration that makes it holds it. */
+	/** @brief A map for a pass of another client. Empty until a registration holds it and a step wrote it. */
 	static FrameAnchors::Texture Registered(const CloudTexture& a_map);
 
 	/** @brief At the feature's Prepass, after the managers updated. */
 	void EndFrame();
 
-	/** @brief How many of a manager's updates have been committed. A reader of its maps reads them again when this changes. */
-	std::uint64_t Committed(std::string_view a_owner) const;
+	/** @brief How often a manager's due steps ran. A reader of its maps reads them again when this changes. */
+	std::uint64_t Committed(Owner a_owner) const;
 
-	/** @brief Whether all of a manager's updates have been committed, so its maps hold what it asked for. */
-	bool Idle(std::string_view a_owner) const;
+	/** @brief Whether no step of a manager waits to run, so its maps hold what it asked for. */
+	bool Idle(Owner a_owner) const;
 
-	// The order bands of the managers' steps.
-	static constexpr std::int32_t kNoiseOrder = 0;
-	static constexpr std::int32_t kNdfOrder = 1000;
-	static constexpr std::int32_t kWeatherOrder = 2000;
-	static constexpr std::int32_t kLocalOrder = 3000;
-	static constexpr std::int32_t kStormOrder = 4000;
-	static constexpr std::int32_t kCrossSectionOrder = 5000;
 	~CloudMaps();
 
 	struct Impl;

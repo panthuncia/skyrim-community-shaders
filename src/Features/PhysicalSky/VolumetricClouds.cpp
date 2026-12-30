@@ -571,18 +571,14 @@ void PhysicalSky::RenderCloudCrossSection()
 	data.shape = float4(low.bottomSpreadScale, low.bottomSpreadHeight, low.bottomSoftness, low.bottomSoftnessHeight);
 	data.shape2 = float4(low.topExpansionScale, low.densityScale, 0.f, 0.f);
 	using Input = CloudMaps::Input;
-	CloudMaps::Dispatch step{ .step = "cross-section",
-		.order = CloudMaps::kCrossSectionOrder,
+	CloudMaps::Step step{ .name = "cross-section",
 		.program = CloudMaps::Program::CrossSection,
 		.inputs = { Input::Srv(ndfManager.texHeight), Input::Srv(ndfManager.texModeling), Input::Srv(cloudProfileLut),
 			Input::Srv(cloudAdjustmentLut), Input::Uav(texCloudCrossSection, 0), Input::SamplerOf(CloudMaps::Sampler::WrapLinear),
 			Input::SamplerOf(CloudMaps::Sampler::ClampLinear), Input::Latch() },
 		.groups = { (kCloudCrossSectionW + 7u) >> 3, (kCloudCrossSectionH + 7u) >> 3, 1 } };
 	step.Constants(data);
-	CloudMaps::Work work;
-	work.dispatches.push_back(std::move(step));
-	work.owner = "cross-section";
-	CloudMaps::Get().Submit(std::move(work));
+	CloudMaps::Get().Submit(CloudMaps::Owner::CrossSection, { step });
 	cloudCrossSectionCamera = cameraMeters;
 	cloudCrossSectionDirty = false;
 	cloudCrossSectionReady = true;

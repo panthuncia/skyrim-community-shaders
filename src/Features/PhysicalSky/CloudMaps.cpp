@@ -25,9 +25,9 @@
 #include <Render/LatchBlock.h>
 
 #include <algorithm>
-#include <deque>
-#include <map>
-#include <unordered_map>
+#include <memory>
+#include <optional>
+#include <set>
 #include <unordered_set>
 
 CloudMaps::CloudMaps() = default;
@@ -65,64 +65,59 @@ namespace
 		{ "PhysicalSky/CloudCrossSection.cs.hlsl", L"main", 9 },
 	} };
 
-	struct Twin
-	{
-		std::shared_ptr<GraphResources::Resource> resource;
-		std::weak_ptr<const void> held;  // expired when no manager holds the map
-		std::uint32_t width = 0, height = 0, mips = 1;
-	};
+	constexpr auto kOwners = static_cast<std::size_t>(CloudMaps::Owner::Count);
+
+	using MapPtr = std::shared_ptr<const GraphResources::Resource>;
 
 	/** @brief One registered step. Two equal descs are the same pass. */
 	struct StepDesc
 	{
 		std::string name;
-		std::int32_t order = 0;
-		bool mips = false;
 		Program program = Program::Count;
-		std::vector<Bind> bindings;  // the latch's offset is 0 until the registration places it
+		std::vector<CloudMaps::Input> inputs;
 		std::uint32_t latchBytes = 0;
-		std::shared_ptr<Twin> mipsTexture;
-		std::vector<std::shared_ptr<Twin>> twins;
-		std::uint64_t serial = 0;  // grows with each change of a step
+		bool operator==(const StepDesc&) const = default;
 	};
-	using StepPtr = std::shared_ptr<const StepDesc>;
+	using StepList = std::shared_ptr<const std::vector<StepDesc>>;
 
-	bool SameStep(const StepDesc& a_left, const StepDesc& a_right)
+	/** @brief The client's key. It holds every map and file that a step uses or the cloud renderer reads. */
+	struct StepSet
 	{
-		return a_left.name == a_right.name && a_left.order == a_right.order && a_left.mips == a_right.mips && a_left.program == a_right.program &&
-		       a_left.latchBytes == a_right.latchBytes && a_left.mipsTexture == a_right.mipsTexture && a_left.bindings == a_right.bindings;
-	}
+		std::array<StepList, kOwners> lists;
+		std::vector<MapPtr> read;
+		bool operator==(const StepSet&) const = default;
+	};
 
 	struct Registration
 	{
 		struct Placed
 		{
-			StepPtr desc;
-			std::uint32_t entry = 0;  // dispatches only
+			std::uint32_t entry = 0;
 			std::uint32_t offset = 0;
-			std::uint32_t bytes = 0;
-			std::uint32_t width = 0, height = 0, mips = 0;  // mips only
 		};
-		std::unordered_map<std::string, Placed> steps;
+		std::array<StepList, kOwners> lists;
+		std::array<std::vector<Placed>, kOwners> placed;
 		std::shared_ptr<RenderGraph::RunGate> gate;
 		std::shared_ptr<org::LatchBlock> latch;
 	};
 
-	/** @brief The client's key: every step the generators hold, and the maps the client registers. */
-	struct StepSet
+	/** @brief What a step runs with. */
+	struct StepValues
 	{
-		std::vector<StepPtr> steps;  // in their order inside the client
-		std::vector<std::shared_ptr<Twin>> twins;
-		std::unordered_set<const Twin*> twinSet;
-	};
-	using StepSetKey = std::shared_ptr<const StepSet>;
-
-	struct PendingStep
-	{
-		StepPtr step;
 		std::vector<std::byte> constants;
 		std::array<std::uint32_t, 3> groups{ 1, 1, 1 };
 	};
+
+	// Every live map.
+	std::vector<std::weak_ptr<const GraphResources::Resource>> s_maps;
+	// Held by the latest registration.
+	std::unordered_set<MapPtr> s_registered;
+	// The maps that a step wrote. The contents of the others are undefined.
+	std::set<std::weak_ptr<const GraphResources::Resource>, std::owner_less<>> s_written;
+	// What Gather read last stays registered, though no step uses it.
+	std::vector<MapPtr> s_read;
+	// Whether the key may differ from the one observed last.
+	bool s_changed = false;
 }
 
 struct CloudMaps::Impl
@@ -131,163 +126,116 @@ struct CloudMaps::Impl
 	RenderGraph::Programs::Fixed<ComputeProgram> mips;
 	std::array<org::OwnedDescriptorBinding, static_cast<std::size_t>(Sampler::Count)> samplers;
 
-	// The next step set, by name.
-	std::map<std::string, StepPtr> steps;
-	std::uint64_t stepSerial = 0;
-	bool dirty = false;
-
-	RenderGraph::Frame::Observed<StepSetKey> stepSet{ "PhysicalSky.CloudMaps.Steps" };
-	StepSetKey observedSet;
-	RenderGraph::Frame::DeclaredClient client;
-
-	struct Queued
+	struct Manager
 	{
-		std::vector<PendingStep> steps;
-		bool sequential = false;
+		StepList steps;
+		std::vector<std::optional<StepValues>> waiting;  // by step
+		std::uint64_t committed = 0;
+
+		bool Waits() const
+		{
+			return std::ranges::any_of(waiting, [](const auto& a_values) { return a_values.has_value(); });
+		}
 	};
-	// By manager, oldest first. A commit runs at most one update per manager, so the steps of two updates never mix in a run.
-	std::map<std::string, std::deque<Queued>, std::less<>> queues;
-	// By manager.
-	std::map<std::string, std::uint64_t, std::less<>> committed;
+	std::array<Manager, kOwners> managers;
+
+	RenderGraph::Frame::Observed<StepSet> stepSet{ "PhysicalSky.CloudMaps.Steps" };
+	RenderGraph::Frame::DeclaredClient client;
 
 	// Whether the frame's description has the client on.
 	bool declared = false;
 
-	bool Pending() const
-	{
-		return std::ranges::any_of(queues, [](const auto& a_entry) { return !a_entry.second.empty(); });
-	}
+	bool Pending() const { return std::ranges::any_of(managers, &Manager::Waits); }
 
-	/** @brief Queues an update. It replaces the one queued last if neither is sequential and it has every step of that one. */
-	void Push(const std::string& a_owner, Queued a_work)
-	{
-		auto& queue = queues[a_owner];
-		const auto covers = [&](const Queued& a_older) {
-			return std::ranges::all_of(a_older.steps, [&](const PendingStep& a_old) {
-				return std::ranges::any_of(a_work.steps, [&](const PendingStep& a_new) { return a_new.step->name == a_old.step->name; });
-			});
-		};
-		while (!a_work.sequential && !queue.empty() && !queue.back().sequential && covers(queue.back()))
-			queue.pop_back();
-		queue.push_back(std::move(a_work));
-	}
-
-	template <class RunRef>
-	static void Run(const Registration& a_registration, const PendingStep& a_pending, const RunRef& a_run)
-	{
-		const auto& placed = a_registration.steps.at(a_pending.step->name);
-		if (a_pending.step->mips) {
-			const auto groups = org::services::PlanGenerateMipsGroups(placed.width, placed.height, placed.mips, 1);
-			a_registration.latch->Write(a_run, placed.offset, std::as_bytes(std::span(groups)).first((std::min)(groups.size() * sizeof(org::services::GenerateMipsGroups), std::size_t(placed.bytes))));
-			return;
-		}
-		// A newer desc may bind other textures, which these groups and constants don't fit. Its own work is queued behind this one.
-		if (placed.desc->serial != a_pending.step->serial)
-			return;
-		if (!a_pending.constants.empty())
-			a_registration.latch->Write(a_run, placed.offset, std::span(a_pending.constants).first((std::min)(a_pending.constants.size(), std::size_t(placed.bytes))));
-		a_registration.gate->OpenDispatch(placed.entry, a_pending.groups[0], a_pending.groups[1], a_pending.groups[2]);
-	}
-
-	/** @brief Runs each manager's oldest update whose steps the registration holds. */
+	/** @brief Runs the waiting steps of each manager whose list the registration holds. */
 	void Commit(const Registration& a_registration)
 	{
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host)
 			return;
 		const auto run = org::host::CurrentRun(*host);
-		const auto holds = [&](const PendingStep& a_pending) {
-			const auto found = a_registration.steps.find(a_pending.step->name);
-			// A newer desc serves too: Run leaves this work's dispatch out, and the newer work follows.
-			return found != a_registration.steps.end() && found->second.desc->serial >= a_pending.step->serial;
-		};
-		for (auto& [owner, queue] : queues) {
-			if (queue.empty() || !std::ranges::all_of(queue.front().steps, holds))
+		for (std::size_t owner = 0; owner < kOwners; ++owner) {
+			auto& manager = managers[owner];
+			if (!manager.Waits() || a_registration.lists[owner] != manager.steps)
 				continue;
-			for (const auto& pending : queue.front().steps)
-				Run(a_registration, pending, run);
-			queue.pop_front();
-			++committed[owner];
+			for (std::size_t i = 0; i < manager.waiting.size(); ++i) {
+				const auto values = std::exchange(manager.waiting[i], std::nullopt);
+				if (!values)
+					continue;
+				const auto& step = (*manager.steps)[i];
+				const auto& placed = a_registration.placed[owner][i];
+				if (step.latchBytes)
+					a_registration.latch->Write(run, placed.offset, std::span(values->constants).first((std::min)(values->constants.size(), std::size_t(step.latchBytes))));
+				// The mips' group counts are their constants.
+				if (step.program != Program::Mips)
+					a_registration.gate->OpenDispatch(placed.entry, values->groups[0], values->groups[1], values->groups[2]);
+				for (const auto& input : step.inputs)
+					if (input.Writes())
+						s_written.insert(input.texture.map);
+			}
+			++manager.committed;
 		}
 	}
 };
 
 namespace
 {
-	std::unordered_map<const GraphResources::Resource*, std::shared_ptr<Twin>>& Twins()
+	/** @brief A name no live map has, as the graph registers resources by name. */
+	std::string UniqueName(std::string_view a_name)
 	{
-		static std::unordered_map<const GraphResources::Resource*, std::shared_ptr<Twin>> s_twins;
-		return s_twins;
-	}
-
-	bool s_twinsChanged = false;
-	// Registered by the latest registration.
-	std::unordered_set<const Twin*> s_registeredTwins;
-	// What Gather read last stays registered, though no step uses it.
-	std::unordered_map<const Twin*, std::shared_ptr<Twin>> s_inputTwins;
-
-	std::shared_ptr<Twin> TwinOf(const CloudTexture& a_texture)
-	{
-		const auto found = Twins().find(a_texture.map.get());
-		return found != Twins().end() ? found->second : nullptr;
-	}
-
-	/** @brief A name no live twin has, as the graph registers resources by name. */
-	std::string UniqueName(const char* a_name)
-	{
-		std::string base = a_name ? a_name : "PhysicalSky::CloudMap";
-		std::string name = base;
-		for (std::uint32_t i = 1; std::ranges::any_of(Twins(), [&](const auto& a_entry) { return a_entry.second->resource->Name() == name; }); ++i)
-			name = std::format("{}#{}", base, i);
+		std::string name(a_name);
+		const auto taken = [&](const auto& a_map) {
+			const auto map = a_map.lock();
+			return map && map->Name() == name;
+		};
+		for (std::uint32_t i = 1; std::ranges::any_of(s_maps, taken); ++i)
+			name = std::format("{}#{}", a_name, i);
 		return name;
 	}
 
-	void PruneTwins()
+	/** @brief A texture's graph handle, null for an empty one. Clears a_ok when a pass can't read it yet. a_byStep: a cloud map step writes it. */
+	FrameAnchors::Texture HandleOf(const CloudTexture& a_texture, bool& a_ok, bool a_byStep = true)
 	{
-		std::erase_if(Twins(), [](const auto& a_entry) {
-			return a_entry.second->held.expired();
-		});
-	}
-
-	template <class T>
-	std::shared_ptr<const T> Remember(std::shared_ptr<T> a_map)
-	{
-		// A count of its own, so the graph's references are not counted as a manager's.
-		std::shared_ptr<const T> held(a_map.get(), [a_map](const T*) {});
-		auto twin = std::make_shared<Twin>();
-		twin->held = held;
-		twin->width = a_map->Desc().Width;
-		twin->height = a_map->Desc().Height;
-		twin->mips = a_map->Desc().MipLevels;
-		twin->resource = std::move(a_map);
-		Twins()[twin->resource.get()] = twin;
-		s_twinsChanged = true;
-		return held;
-	}
-
-	/** @brief A texture's graph handle, null for an empty one. Clears a_ok when it can't have one. */
-	FrameAnchors::Texture HandleOf(const CloudTexture& a_texture, bool& a_ok)
-	{
-		if (!a_texture)
-			return {};
-		if (const auto twin = TwinOf(a_texture)) {
-			// The next registration adds a twin that the latest one lacks.
-			s_inputTwins.emplace(twin.get(), twin);
-			if (!s_registeredTwins.contains(twin.get())) {
-				a_ok = false;
-				s_twinsChanged = true;
-			}
-			return RenderGraph::AnchorPasses::TextureOf(*twin->resource);
-		}
 		if (a_texture.file)
 			return a_texture.file->texture;
-		a_ok = false;
-		return {};
+		if (!a_texture.map)
+			return {};
+		s_read.push_back(a_texture.map);
+		// The next registration adds it.
+		if (!s_registered.contains(a_texture.map)) {
+			a_ok = false;
+			s_changed = true;
+		}
+		if (a_byStep && !s_written.contains(a_texture.map))
+			a_ok = false;
+		return RenderGraph::AnchorPasses::TextureOf(*a_texture.map);
 	}
-}
 
-namespace
-{
+	/** @brief a_latch is the offset of the step's constants. */
+	Bind BindOf(const CloudMaps::Input& a_input, std::span<const org::OwnedDescriptorBinding> a_samplers, std::uint32_t a_latch)
+	{
+		using Kind = CloudMaps::Input::Kind;
+		const auto& [map, file] = a_input.texture;
+		switch (a_input.kind) {
+		case Kind::Srv:
+			if (map)
+				return Bind::Srv(*map, a_input.mip);
+			if (file)
+				return file->dimension == D3D11_SRV_DIMENSION_TEXTURE2DARRAY ? Bind::SrvArray(file->texture) : Bind::Srv(file->texture);
+			return Bind::Handle(DCLF::GpuTextures::Get().NullIndex());
+		case Kind::Uav:
+			return Bind::Uav(*map, a_input.mip);
+		case Kind::UavArray:
+			return Bind::UavArray(RenderGraph::AnchorPasses::TextureOf(*map));
+		case Kind::Sampler:
+			return Bind::Handle(a_samplers[a_input.value].Index());
+		case Kind::Latch:
+			return Bind::Latch(a_latch);
+		default:
+			return Bind::Handle(a_input.value);
+		}
+	}
+
 	template <class Texture, class Desc>
 	std::shared_ptr<const Texture> MakeMap(Desc a_desc, UINT a_depth, const char* a_name, bool a_array = false,
 		GraphResources::Export a_d3d11 = GraphResources::Export::None)
@@ -297,12 +245,16 @@ namespace
 		a_desc.Usage = D3D11_USAGE_DEFAULT;
 		if (!a_desc.MipLevels)
 			a_desc.MipLevels = static_cast<UINT>(std::bit_width((std::max)({ a_desc.Width, a_desc.Height, a_depth, 1u })));
+		const auto expired = [](const auto& a_map) { return a_map.expired(); };
+		std::erase_if(s_maps, expired);
+		std::erase_if(s_written, expired);
 		const auto name = UniqueName(a_name);
-		auto twin = std::make_shared<Texture>(a_desc, name,
+		auto map = std::make_shared<const Texture>(a_desc, name,
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = a_d3d11, .array = a_array });
-		if (!twin->Graph())
+		if (!map->Graph())
 			RenderGraph::Fatal(CloudMaps::kName, fmt::format("{} could not be made on the render graph", name));
-		return Remember(std::move(twin));
+		s_maps.push_back(map);
+		return map;
 	}
 }
 
@@ -318,8 +270,7 @@ CloudMap3D CloudMaps::MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const ch
 
 FrameAnchors::Texture CloudMaps::Registered(const CloudTexture& a_map)
 {
-	const auto twin = TwinOf(a_map);
-	return twin && s_registeredTwins.contains(twin.get()) ? RenderGraph::AnchorPasses::TextureOf(*twin->resource) : FrameAnchors::Texture{};
+	return s_registered.contains(a_map.map) && s_written.contains(a_map.map) ? RenderGraph::AnchorPasses::TextureOf(*a_map.map) : FrameAnchors::Texture{};
 }
 
 void CloudMaps::Setup(const PhysicalSky& a_feature)
@@ -338,52 +289,56 @@ void CloudMaps::Setup(const PhysicalSky& a_feature)
 	using namespace RenderGraph::Frame;
 	const auto makeClient = [](const std::shared_ptr<Impl>& a_state, const StepSet& a_set, FrameAnchors::ClientDesc& a_client) {
 		auto registration = std::make_shared<Registration>();
+		registration->lists = a_set.lists;
 		std::uint32_t entries = 0, bytes = 0;
-		for (const auto& step : a_set.steps) {
-			Registration::Placed placed{ .desc = step, .offset = bytes, .bytes = step->latchBytes };
-			if (step->mips) {
-				placed.width = step->mipsTexture->width;
-				placed.height = step->mipsTexture->height;
-				placed.mips = step->mipsTexture->mips;
-			} else
-				placed.entry = entries++;
-			bytes += (step->latchBytes + 15u) & ~15u;
-			registration->steps[step->name] = placed;
+		for (std::size_t owner = 0; owner < kOwners; ++owner) {
+			if (!a_set.lists[owner])
+				continue;
+			for (const auto& step : *a_set.lists[owner]) {
+				registration->placed[owner].push_back({ entries++, bytes });
+				bytes += (step.latchBytes + 15u) & ~15u;
+			}
 		}
 		registration->gate = RenderGraph::RunGate::Create(std::format("{}.gate", kClientId), (std::max)(entries, 1u));
 		registration->latch = RenderGraph::MakeLatch(std::format("{}.latch", kClientId), (std::max)(bytes, 16u));
 
 		namespace AnchorPasses = RenderGraph::AnchorPasses;
-		const auto base = (std::min)(kClientOrder, kRendererOrder - 1 - static_cast<std::int32_t>(a_set.steps.size()));
+		const auto base = (std::min)(kClientOrder, kRendererOrder - 1 - static_cast<std::int32_t>(entries));
 		AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kClientId, base, registration->latch, registration->gate);
-		for (const auto& step : a_set.steps) {
-			const auto& placed = registration->steps[step->name];
-			if (step->mips) {
-				builder.Add(step->name, FrameAnchors::PassKind::Compute,
-					[program = org::services::GenerateMipsProgram{ a_state->mips.Get(), false }, texture = step->mipsTexture->resource->Graph(), latch = registration->latch, offset = placed.offset]() {
-						return org::services::MakeGenerateMipsPass(program, texture, { latch, offset });
-					});
-			} else {
-				auto bindings = step->bindings;
-				for (auto& bind : bindings)
-					if (bind.kind == Bind::Kind::Latch)
-						bind.value = placed.offset;
-				builder.Add(AnchorPasses::Dispatch{ .name = step->name,
-					.program = a_state->programs[static_cast<std::size_t>(step->program)].Get(),
+		std::unordered_set<MapPtr> maps(a_set.read.begin(), a_set.read.end());
+		for (std::size_t owner = 0; owner < kOwners; ++owner) {
+			for (std::size_t i = 0; i < registration->placed[owner].size(); ++i) {
+				const auto& step = (*a_set.lists[owner])[i];
+				const auto& placed = registration->placed[owner][i];
+				for (const auto& input : step.inputs)
+					if (input.texture.map)
+						maps.insert(input.texture.map);
+				if (step.program == Program::Mips) {
+					builder.Add(step.name, FrameAnchors::PassKind::Compute,
+						[program = org::services::GenerateMipsProgram{ a_state->mips.Get(), false }, texture = step.inputs.front().texture.map->Graph(), latch = registration->latch,
+							offset = placed.offset]() {
+							return org::services::MakeGenerateMipsPass(program, texture, { latch, offset });
+						});
+					continue;
+				}
+				std::vector<Bind> bindings;
+				for (const auto& input : step.inputs)
+					bindings.push_back(BindOf(input, a_state->samplers, placed.offset));
+				builder.Add(AnchorPasses::Dispatch{ .name = step.name,
+					.program = a_state->programs[static_cast<std::size_t>(step.program)].Get(),
 					.bindings = std::move(bindings),
 					.gate = placed.entry });
 			}
 		}
-		std::vector<std::shared_ptr<GraphResources::Resource>> resources;
-		for (const auto& twin : a_set.twins)
-			resources.push_back(twin->resource);
 
 		a_client.id = kClientId;
 		a_client.passes = builder.TakeOrFatal(kName);
-		a_client.registerResources = [resources = std::move(resources)](org::RenderGraph& a_graph) {
-			for (const auto& resource : resources)
-				resource->Register(a_graph);
+		a_client.registerResources = [maps](org::RenderGraph& a_graph) {
+			for (const auto& map : maps)
+				map->Register(a_graph);
 		};
+		logger::info("[ORG] Physical Sky cloud maps: {} registered with {} steps, {} maps and {} latch bytes", kClientId, entries, maps.size(), bytes);
+		s_registered = std::move(maps);
 		const std::weak_ptr<Impl> weak = a_state;
 		// The maps rarely change. In the other frames the passes record only their barriers. Work submitted after a frame started waits.
 		a_client.declared = [weak] {
@@ -398,180 +353,92 @@ void CloudMaps::Setup(const PhysicalSky& a_feature)
 			if (const auto state = weak.lock())
 				state->Commit(*registration);
 		};
-		logger::info("[ORG] Physical Sky cloud maps: {} registered with {} steps ({} gated dispatches, {} latch bytes)", kClientId, a_set.steps.size(), entries,
-			bytes);
 	};
 	const auto& settings = a_feature.settings;
 	const std::weak_ptr<Impl> weak = next;
-	next->client = DeclareClient<StepSetKey>(
+	next->client = DeclareClient<StepSet>(
 		kClientId, DependsOn(settings.enabled, settings.enableVolumetricClouds, next->stepSet.Var()),
-		[weak](const Inputs& a_in) -> std::optional<StepSetKey> {
+		[weak](const Inputs& a_in) -> std::optional<StepSet> {
 			const auto state = weak.lock();
 			const auto& sky = globals::features::physicalSky.settings;
 			if (!state || !a_in.Get(sky.enabled) || !a_in.Get(sky.enableVolumetricClouds))
 				return std::nullopt;
 			const auto* set = state->stepSet.Get(a_in);
-			if (!set || !*set || (*set)->steps.empty())
+			if (!set || std::ranges::none_of(set->lists, [](const StepList& a_list) { return bool(a_list); }))
 				return std::nullopt;
 			return *set;
 		},
-		[weak, makeClient](const StepSetKey& a_set, FrameAnchors::ClientDesc& a_client) {
+		[weak, makeClient](const StepSet& a_set, FrameAnchors::ClientDesc& a_client) {
 			const auto state = weak.lock();
 			if (!state)
 				return false;
-			makeClient(state, *a_set, a_client);
-			s_registeredTwins = a_set->twinSet;
+			makeClient(state, a_set, a_client);
 			return true;
 		});
 	impl = std::move(next);
 	logger::info("[ORG] Physical Sky cloud maps: the generators run on the render graph ({}, Prepass)", kClientId);
 }
 
-void CloudMaps::Submit(Work a_work)
+CloudMaps::Step CloudMaps::MipsOf(std::string a_name, const CloudMap2D& a_map)
+{
+	const auto& desc = a_map->Desc();
+	const auto groups = org::services::PlanGenerateMipsGroups(desc.Width, desc.Height, desc.MipLevels, 1);
+	const auto bytes = std::as_bytes(std::span(groups));
+	Step step{ .name = std::move(a_name), .program = Program::Mips, .inputs = { Input::Uav(a_map) } };
+	step.constants.assign(bytes.begin(), bytes.end());
+	// The pass reads this many, also those that no mip needs.
+	step.constants.resize((std::max)(desc.MipLevels, 2u) * sizeof(org::services::GenerateMipsGroups));
+	return step;
+}
+
+void CloudMaps::Submit(Owner a_owner, std::vector<Step> a_steps)
 {
 	if (!IsActive())
 		return;
-	auto& state = *impl;
-	std::vector<StepDesc> needed;
-	std::vector<PendingStep> work;
-	std::string missing;
-	const auto twinBind = [&](const CloudTexture& a_map, StepDesc& a_step, auto&& a_make) {
-		const auto twin = TwinOf(a_map);
-		if (!twin) {
-			missing = std::format("step {} uses a texture that is not a cloud map as one", a_step.name);
-			return Bind::Handle(DCLF::GpuTextures::Get().NullIndex());
-		}
-		a_step.twins.push_back(twin);
-		return a_make(*twin->resource);
-	};
-	const auto srvBind = [&](const Input& a_input, StepDesc& a_step) {
-		if (!a_input.texture)
-			return Bind::Handle(DCLF::GpuTextures::Get().NullIndex());
-		if (const auto& file = a_input.texture.file)
-			return file->dimension == D3D11_SRV_DIMENSION_TEXTURE2DARRAY ? Bind::SrvArray(file->texture) : Bind::Srv(file->texture);
-		return twinBind(a_input.texture, a_step, [&](const GraphResources::Resource& a_twin) { return Bind::Srv(a_twin, a_input.mip); });
-	};
-	for (auto& dispatch : a_work.dispatches) {
-		StepDesc step{ .name = dispatch.step, .order = dispatch.order, .program = dispatch.program, .latchBytes = static_cast<std::uint32_t>(dispatch.constants.size()) };
-		for (const auto& input : dispatch.inputs) {
-			switch (input.kind) {
-			case Input::Kind::Srv:
-				step.bindings.push_back(srvBind(input, step));
-				break;
-			case Input::Kind::Uav:
-				step.bindings.push_back(twinBind(input.texture, step, [&](const GraphResources::Resource& a_twin) { return Bind::Uav(a_twin, input.mip); }));
-				break;
-			case Input::Kind::UavArray:
-				step.bindings.push_back(twinBind(input.texture, step,
-					[&](const GraphResources::Resource& a_twin) { return Bind::UavArray(RenderGraph::AnchorPasses::TextureOf(a_twin)); }));
-				break;
-			case Input::Kind::Sampler:
-				step.bindings.push_back(Bind::Handle(state.samplers[input.value].Index()));
-				break;
-			case Input::Kind::Latch:
-				step.bindings.push_back(Bind::Latch(0));
-				break;
-			case Input::Kind::Word:
-				step.bindings.push_back(Bind::Handle(input.value));
-				break;
-			}
-		}
-		needed.push_back(std::move(step));
-		work.push_back({ {}, std::move(dispatch.constants), dispatch.groups });
+	auto& manager = impl->managers[static_cast<std::size_t>(a_owner)];
+	auto steps = std::make_shared<std::vector<StepDesc>>();
+	std::vector<std::optional<StepValues>> waiting(a_steps.size());
+	for (std::size_t i = 0; i < a_steps.size(); ++i) {
+		auto& step = a_steps[i];
+		if (std::ranges::any_of(step.inputs, [](const Input& a_input) { return a_input.Writes() && !a_input.texture.map; }))
+			Fatal(std::format("step {} writes a texture that is not a cloud map", step.name));
+		steps->push_back({ std::move(step.name), step.program, std::move(step.inputs), static_cast<std::uint32_t>(step.constants.size()) });
+		if (step.due)
+			waiting[i] = StepValues{ std::move(step.constants), step.groups };
+		else if (i < manager.waiting.size() && (*manager.steps)[i].name == steps->back().name)
+			waiting[i] = std::move(manager.waiting[i]);  // it still has to run
 	}
-	for (const auto& mips : a_work.mips) {
-		StepDesc step{ .name = mips.step, .order = mips.order, .mips = true };
-		step.mipsTexture = TwinOf(mips.map);
-		if (!step.mipsTexture) {
-			missing = std::format("step {} makes the mips of no cloud map", mips.step);
-			break;
-		}
-		step.twins.push_back(step.mipsTexture);
-		step.latchBytes = (std::max)(step.mipsTexture->mips, 2u) * static_cast<std::uint32_t>(sizeof(org::services::GenerateMipsGroups));
-		needed.push_back(std::move(step));
-		work.push_back({});
+	manager.waiting = std::move(waiting);
+	if (!manager.steps || *manager.steps != *steps) {
+		manager.steps = std::move(steps);
+		s_changed = true;
 	}
-	if (!missing.empty())
-		Fatal(missing);
-	// EndFrame makes a new step set of new or changed steps. Their work waits for its registration.
-	for (std::size_t i = 0; i < needed.size(); ++i) {
-		auto& step = needed[i];
-		auto found = state.steps.find(step.name);
-		if (found == state.steps.end() || !SameStep(*found->second, step)) {
-			step.serial = ++state.stepSerial;
-			std::string name = step.name;
-			found = state.steps.insert_or_assign(std::move(name), std::make_shared<const StepDesc>(std::move(step))).first;
-			state.dirty = true;
-		}
-		work[i].step = found->second;
-	}
-	if (a_work.owner.empty())
-		Fatal("a manager's work names no owner");
-	state.Push(a_work.owner, Impl::Queued{ .steps = std::move(work), .sequential = a_work.sequential });
 }
 
-std::uint64_t CloudMaps::Committed(std::string_view a_owner) const
+std::uint64_t CloudMaps::Committed(Owner a_owner) const
 {
-	if (!impl)
-		return 0;
-	const auto found = impl->committed.find(a_owner);
-	return found == impl->committed.end() ? 0 : found->second;
+	return impl ? impl->managers[static_cast<std::size_t>(a_owner)].committed : 0;
 }
 
-bool CloudMaps::Idle(std::string_view a_owner) const
+bool CloudMaps::Idle(Owner a_owner) const
 {
-	if (!impl)
-		return true;
-	const auto found = impl->queues.find(a_owner);
-	return found == impl->queues.end() || found->second.empty();
+	return !impl || !impl->managers[static_cast<std::size_t>(a_owner)].Waits();
 }
 
 void CloudMaps::EndFrame()
 {
-	if (!IsActive() || (!impl->dirty && !s_twinsChanged))
+	if (!IsActive() || !std::exchange(s_changed, false))
 		return;
-	auto& state = *impl;
-	state.dirty = false;
-	s_twinsChanged = false;
-	PruneTwins();
-	std::erase_if(state.steps, [](const auto& a_entry) {
-		return std::ranges::any_of(a_entry.second->twins, [](const auto& a_twin) { return !Twins().contains(a_twin->resource.get()); });
-	});
-	// No registration would hold a dropped step's work.
-	for (auto& [owner, queue] : state.queues)
-		std::erase_if(queue, [&](const Impl::Queued& a_queued) {
-			return std::ranges::any_of(a_queued.steps, [&](const PendingStep& a_pending) { return !state.steps.contains(a_pending.step->name); });
-		});
-
-	auto next = std::make_shared<StepSet>();
-	for (const auto& [name, step] : state.steps)
-		next->steps.push_back(step);
-	std::ranges::stable_sort(next->steps, [](const StepPtr& a_left, const StepPtr& a_right) { return a_left->order < a_right->order; });
-	// The maps that the steps use or the cloud renderer reads. An idle one of a ping-pong pair would enter the graph with no state.
-	const auto add = [&](const std::shared_ptr<Twin>& a_twin) {
-		if (a_twin && Twins().contains(a_twin->resource.get()) && next->twinSet.insert(a_twin.get()).second)
-			next->twins.push_back(a_twin);
-	};
-	for (const auto& step : next->steps) {
-		for (const auto& twin : step->twins)
-			add(twin);
-		add(step->mipsTexture);
-	}
-	for (const auto& [_, twin] : s_inputTwins)
-		add(twin);
-	// Observing an equal set again would restage the pending revision every frame, and it would never be adopted.
-	if (const auto& last = state.observedSet; last && last->steps == next->steps && last->twinSet == next->twinSet)
-		return;
-	logger::info("[ORG] Physical Sky cloud maps: a step set of {} steps and {} twins for the next revision", next->steps.size(), next->twins.size());
-	state.observedSet = next;
-	state.stepSet.Observe(StepSetKey(std::move(next)));
+	StepSet next{ .read = s_read };
+	std::ranges::transform(impl->managers, next.lists.begin(), &Impl::Manager::steps);
+	impl->stepSet.Observe(next);
 }
 
 bool CloudInputs::Gather(const PhysicalSky& a_feature, Inputs& a_out)
 {
 	a_out = {};
 	static Util::ReasonLog s_reasons("[ORG] Physical Sky clouds: no clouds this frame", spdlog::level::warn);
-	s_inputTwins.clear();
+	s_read.clear();
 	const auto fail = [](const char* a_reason) {
 		s_reasons.Report(a_reason);
 		return false;
@@ -615,12 +482,12 @@ bool CloudInputs::Gather(const PhysicalSky& a_feature, Inputs& a_out)
 			a_out.voxelDistance[i] = HandleOf(bindings[VoxelCloudManager::kAssetSlots + i], ok);
 		}
 		a_out.voxelNoise = HandleOf(bindings[VoxelCloudManager::kAssetSlots * 2], ok);
-		a_out.voxelLighting = HandleOf(voxel.Lighting(), ok);
+		a_out.voxelLighting = HandleOf(voxel.Lighting(), ok, false);
 	}
 	// The shaders read one voxel noise volume, and this setting gives it to the NDF clouds.
 	if (settings.cloudNoise.useVoxelNoise)
 		a_out.voxelNoise = HandleOf(voxel.LoadedNoise(), ok);
 	if (!ok)
-		return fail("a map is not on the render graph yet");
+		return fail("a map is not made yet");
 	return true;
 }

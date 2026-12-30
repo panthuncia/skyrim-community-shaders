@@ -195,18 +195,17 @@ bool LocalNdfManager::Update(const NdfSettings& settings, TextureManager& textur
 		++mapSet;
 	}
 	using Input = CloudMaps::Input;
-	CloudMaps::Work work;
+	std::vector<CloudMaps::Step> steps;
 	// Each layer writes its own slice, and the shader clears every texel it covers.
-	const auto add = [&](std::string a_step, const Parameters& a_data, const std::array<CloudTexture, 3>& a_sources, uint32_t a_slice) {
-		CloudMaps::Dispatch step{ .step = std::move(a_step),
-			.order = CloudMaps::kLocalOrder + static_cast<std::int32_t>(a_slice),
+	const auto add = [&](std::string a_name, const Parameters& a_data, const std::array<CloudTexture, 3>& a_sources, uint32_t a_slice) {
+		CloudMaps::Step step{ .name = std::move(a_name),
 			.program = CloudMaps::Program::LocalNdf,
 			.inputs = { Input::Srv(a_sources[0]), Input::Srv(a_sources[1]), Input::Srv(a_sources[2]), Input::UavArray(height),
 				Input::UavArray(modeling), Input::UavArray(maximum), Input::SamplerOf(CloudMaps::Sampler::ClampLinear),
 				Input::Latch(), Input::Word(a_slice) },
 			.groups = { (dimension + 7u) / 8u, (dimension + 7u) / 8u, 1 } };
 		step.Constants(a_data);
-		work.dispatches.push_back(std::move(step));
+		steps.push_back(std::move(step));
 	};
 	for (size_t index = 0; index < layers.size(); ++index) {
 		auto& layer = layers[index];
@@ -219,8 +218,7 @@ bool LocalNdfManager::Update(const NdfSettings& settings, TextureManager& textur
 	// No layer: zero weights write zeros.
 	if (layers.empty())
 		add("local.empty", Parameters{ .dimension = dimension }, {}, 0);
-	work.owner = "local";
-	CloudMaps::Get().Submit(std::move(work));
+	CloudMaps::Get().Submit(CloudMaps::Owner::Local, std::move(steps));
 	textureRevision = textures.revision;
 	key = std::move(nextKey);
 	return true;
