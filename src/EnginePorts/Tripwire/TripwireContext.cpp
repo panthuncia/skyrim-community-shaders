@@ -34,7 +34,7 @@ namespace RenderGraph::Engine::Tripwire
 			PluginGaps::Note(a_caller, "ID3D11DeviceContext", a_method, "on an engine resource, dropped");
 		}
 
-		/** @brief A plugin's query runs at once and its draws at the present, so one that measures draws finds none. */
+		/** @brief A plugin's query runs at once and its draws when its frame ends, so one that measures draws finds none. */
 		void NoteMeasured(const void* a_caller, ID3D11Asynchronous* a_query)
 		{
 			winrt::com_ptr<ID3D11Query> query;
@@ -53,7 +53,12 @@ namespace RenderGraph::Engine::Tripwire
 		{
 			if (IsHandle(a_view))
 				return NoteDropped(a_site.caller, a_site.method);
-			ForeignDraws::NoteClear(a_view);
+			if constexpr (std::is_same_v<View, ID3D11RenderTargetView>) {
+				a_view = ForeignDraws::ClearTarget(a_view);
+				if (!a_view)
+					return;
+			} else
+				ForeignDraws::NoteOwnClear();
 			(a_foreign->*a_clear)(a_view, a_values);
 			ForeignDraws::NoteListWrite(a_view);
 		}
@@ -259,7 +264,6 @@ namespace RenderGraph::Engine::Tripwire
 		TW_SITE(ClearDepthStencilView);
 		if (auto* const twForeign = ForeignDraws::For(twCaller, false)) {
 			if (!IsHandle(a_view)) {
-				// Draws on either kind of target may test against it, so it doesn't cut the list.
 				ForeignDraws::NoteKept();
 				twForeign->ClearDepthStencilView(a_view, a_flags, a_depth, a_stencil);
 			} else {

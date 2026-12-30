@@ -136,10 +136,14 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 			}
 
 			/**
-			 * @brief A copy of a few bytes. Once the process has a resource in a GPU upload heap, D3D11On12 frees discarded maps only when it submits
+			 * @brief Copies a few bytes first, so there is always work. Once the process has a resource in a GPU upload heap, D3D11On12 frees discarded maps only when it submits
 			 * commands. A hidden ImGui menu maps its buffers every frame and draws nothing, so memory would run out.
 			 */
-			void EnsureWork() override { immediate->CopyResource(workTo.get(), workFrom.get()); }
+			void Submit() override
+			{
+				immediate->CopyResource(workTo.get(), workFrom.get());
+				immediate->Flush();
+			}
 
 			winrt::com_ptr<ID3D11Buffer> workFrom;
 			winrt::com_ptr<ID3D11Buffer> workTo;

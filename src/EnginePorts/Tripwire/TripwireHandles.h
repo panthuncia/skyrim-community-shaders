@@ -248,7 +248,8 @@ namespace RenderGraph::Engine::Tripwire
 				::RenderGraph::Engine::Tripwire::ForeignDraws::Draws(#Name),                                          \
 				::RenderGraph::Engine::Tripwire::ForeignDraws::Dispatches(#Name));                                    \
 		else if constexpr (::RenderGraph::Engine::Tripwire::ForeignDraws::Reads(#Name))                               \
-			twForeign = ::RenderGraph::Engine::Tripwire::ForeignDraws::Reader(twCaller);                              \
+			twForeign = ::RenderGraph::Engine::Tripwire::ForeignDraws::Reader(twCaller,                               \
+				::RenderGraph::Engine::Tripwire::ForeignDraws::ReadsTargets(#Name));                                  \
 		if (twForeign) {                                                                                              \
 			[[maybe_unused]] ::RenderGraph::Engine::Tripwire::ForeignDraws::Unwrapper twUnwrap(twCaller, #Name);      \
 			return twForeign->Name Args;                                                                              \

@@ -23,13 +23,12 @@
  * A call from outside CS and the game goes to its thread's deferred context on a side D3D11 device (ForeignDraws/SideDevice.h), with
  * handles unwrapped and the overlay in place of the engine's render targets.
  *
- * A thread's list ends at its frame boundary: its present, or the game update's end on the main thread. Every present runs it again until the
- * next boundary, since more frames are rendered than game updates run. A boundary without a draw removes it, and so does a second without
- * a boundary. A piece that writes the plugin's own resources runs exactly once, even if a newer frame replaced it. A replaced piece that only
- * draws on the overlay is dropped, unless it holds maps.
+ * A thread's list runs exactly once, on that thread: when its frame ends (its present, or the game update's end on the main thread), or before.
+ * A list that reads an engine texture waits for the next present, which copies the texture first, and so does everything after it.
  *
- * The present copies the overlay into one of three ring textures, and CS's ImGui frame draws the newest finished one, a frame or two late.
- * Draws in a menu's PostDisplay hook become UI layers instead, which the next display draws under its movie.
+ * What stays on the screen between two frames of a plugin is a picture. Each thread that draws has an overlay of its own. When its frame ends, the
+ * overlay is copied into a texture of a ring, and CS's ImGui frame draws the newest finished one. A frame without a draw ends the picture, and so
+ * does a second without a frame. Draws in a menu's PostDisplay hook become UI layers instead, which the next display draws under its movie.
  */
 namespace RenderGraph::Engine::Tripwire::ForeignDraws
 {
@@ -55,20 +54,20 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 	/**
 	 * @brief The deferred context a call from a_caller goes to. Null for the engine's and CS's calls and with the switch off.
-	 * a_draws and a_dispatches make the thread's list worth running. Any thread.
+	 * Called before the call is recorded. a_draws and a_dispatches make the thread's list worth running. Any thread.
 	 */
 	ID3D11DeviceContext* For(const void* a_caller, bool a_draws, bool a_dispatches = false);
 
-	/** @brief The deferred context whose binds answer a getter called from a_caller, or null when the engine's do. Any thread. */
-	ID3D11DeviceContext* Reader(const void* a_caller);
+	/** @brief The deferred context whose binds answer a getter called from a_caller, or null when the engine's do. a_targets: it asks for the render targets. Any thread. */
+	ID3D11DeviceContext* Reader(const void* a_caller, bool a_targets);
 
 	/**
 	 * @brief Before a plugin's copy, update, map or query on the side immediate context: runs the thread's open list there if it holds dispatches
-	 * and no draws, so compute and the copies that read its results stay in order. Other lists run at the present.
+	 * and no draws, so compute and the copies that read its results stay in order. Other lists run when the thread's frame ends.
 	 */
 	void RunCompute();
 
-	/** @brief Another plugin's Flush. It ends the open list of a thread that never ends a frame, because nothing else would. */
+	/** @brief Another plugin's Flush. It runs the open list of a thread that never ends a frame, because nothing else would. */
 	void EndWorkerList();
 
 	/** @brief A plugin bound a_buffer as vertices, indices or a drawing stage's constants, so the thread's draws may read it from now on. */
@@ -76,7 +75,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 	/**
 	 * @brief One copy, update, resolve or mip generation of another plugin, for the call's duration. It runs at once on the side immediate context,
-	 * or goes into the thread's list if it must follow recorded work: while the thread's work on the plugin's own resources waits for a present,
+	 * or goes into the thread's list if it must follow recorded work: while the thread's work on the plugin's own resources has not run,
 	 * for an engine texture as source (only a present fills its mirror), and for an update of a buffer the thread's draws read (NoteDrawBuffer).
 	 */
 	class OrderedWork
@@ -114,11 +113,13 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	/** @brief After a foreign ExecuteCommandList that did not restore the state, which leaves D3D11's default state bound. */
 	void NoteStateReset();
 
-	/** @brief Before a foreign clear of a_view, which may cut the thread's list. */
-	void NoteClear(ID3D11RenderTargetView* a_view);
-	void NoteClear(ID3D11UnorderedAccessView* a_view);
+	/** @brief Before a foreign clear of a_view: the view to clear, which is the thread's own overlay for a view of any overlay. Null when there is none. */
+	ID3D11RenderTargetView* ClearTarget(ID3D11RenderTargetView* a_view);
 
-	/** @brief The open list holds something the plugin may not do again (a depth clear, a list of its own), so it runs even when replaced. */
+	/** @brief Before a foreign clear of one of the plugin's unordered access views. */
+	void NoteOwnClear();
+
+	/** @brief The open list holds a depth clear or a list of the plugin's, so it is worth running. */
 	void NoteKept();
 
 	/** @brief A foreign SOSetTargets: whether draws write buffers of the plugin's from now on. */
@@ -136,7 +137,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	/** @brief True for a map that Map took. */
 	bool Unmap(ID3D11Resource* a_resource, UINT a_subresource);
 
-	/** @brief The calling thread's frame boundary: what it recorded since the last one becomes what presents run. */
+	/** @brief The calling thread's frame boundary: what it recorded since the last one runs, and its picture is shown. */
 	void EndThreadFrame();
 
 	/** @brief The view a plugin's bind takes: for an engine view its mirror's, or null without one. The thread's list holds the mirror. Any thread. */
@@ -205,7 +206,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	/** @brief The side immediate context a copy, update, map or query from a_caller goes to, or null. */
 	ID3D11DeviceContext* NativeImmediate(const void* a_caller);
 
-	/** @brief The back buffer as another plugin sees it: the overlay target. E_NOINTERFACE for other callers. */
+	/** @brief The back buffer as another plugin sees it: the calling thread's overlay. E_NOINTERFACE for other callers. */
 	HRESULT NativeBackBuffer(const void* a_caller, REFIID a_riid, void** a_out);
 
 	/**
@@ -233,12 +234,13 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	/** @brief Whether any of a_objects is an engine handle, which the side device cannot use. */
 	bool AnyHandle(std::initializer_list<const void*> a_objects);
 
-	/** @brief At the present, render thread: the thread's boundary, then the lists into a ring texture when they changed. */
-	void ComposeNative();
+	/**
+	 * @brief At each present, and for a frame that is rendered and not presented: the render owner's own boundary, the work that waits for a present, and
+	 * the textures of pictures that are gone.
+	 */
+	void AtPresent();
 
-	/** @brief For a frame that is rendered and not presented: the boundary, then what has to run whatever is shown. Render thread. */
-	void RunHeldPresent();
-
+	/** @brief Whether DrawNativeOverlay would draw. Any thread. */
 	bool HasNativeOverlay();
 
 	/**
@@ -247,11 +249,11 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	 */
 	void DescribeForPlugin(const void* a_caller, const ID3D11Texture2D* a_texture, D3D11_TEXTURE2D_DESC& a_desc);
 
-	/** @brief Inside CS's ImGui frame, render thread: the newest overlay texture on the background draw list. */
+	/** @brief Inside CS's ImGui frame, render owner: each thread's newest finished picture on the background draw list. */
 	void DrawNativeOverlay();
 
-	/** @brief The descriptor of a texture DrawNativeOverlay drew. False for any other texture. */
-	bool ResolveNativeOverlay(std::uint64_t a_texture, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner);
+	/** @brief The descriptor of a view that DrawNativeOverlay drew or UiLayerView returned. False for any other view, which is only compared. */
+	bool ResolvePicture(const ID3D11ShaderResourceView* a_view, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner);
 
 	inline constexpr int kMaxUiLayers = 4;
 
@@ -278,8 +280,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	/** @brief Where a display starts: layer a_index's newest finished texture, premultiplied, or null without one. Render owner. */
 	winrt::com_ptr<ID3D11ShaderResourceView> UiLayerView(int a_index);
 
-	bool ResolveNativeUiLayer(const ID3D11ShaderResourceView* a_view, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner);
-
 	/** @brief Registers the main thread's boundary at the game update's end. */
 	void Install();
 
@@ -288,6 +288,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	{
 		return a_name == "GetPredication" || (a_name.size() > 2 && a_name.substr(2).starts_with("Get"));
 	}
+
+	/** @brief Whether a context method asks for the render targets, so the overlay has to be bound (Reader). */
+	constexpr bool ReadsTargets(std::string_view a_name) { return a_name.starts_with("OMGetRenderTargets"); }
 
 	/** @brief Whether a context method sets or asks for a stage's binds. */
 	constexpr bool Binds(std::string_view a_name)
@@ -306,12 +309,13 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		return !a_name.starts_with("Get") && !Reads(a_name) && a_name.find("PrivateData") == std::string_view::npos && a_name != "FinishCommandList";
 	}
 
-	/** @brief Whether a context method draws, so its list runs at the present. */
+	/** @brief Whether a context method draws. */
 	constexpr bool Draws(std::string_view a_name) { return a_name.starts_with("Draw") || a_name == "ExecuteCommandList"; }
 
 	constexpr bool Dispatches(std::string_view a_name) { return a_name.starts_with("Dispatch"); }
 
 	static_assert(Reads("PSGetShaderResources") && Reads("OMGetRenderTargets") && Reads("GetPredication"));
+	static_assert(ReadsTargets("OMGetRenderTargets") && ReadsTargets("OMGetRenderTargetsAndUnorderedAccessViews") && !ReadsTargets("RSGetViewports"));
 	static_assert(!Reads("GetData") && !Reads("GetDevice") && !Reads("PSSetShaderResources"));
 	static_assert(Forwards("DrawIndexed") && Forwards("ClearState") && Forwards("ExecuteCommandList") && Forwards("SetPredication"));
 	static_assert(!Forwards("FinishCommandList") && !Forwards("GetData") && !Forwards("GetPredication") && !Forwards("SetPrivateData"));

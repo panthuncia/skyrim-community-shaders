@@ -415,14 +415,14 @@ struct IDXGISwapChain_Present
 			// Not with frame generation, which presents itself.
 			if (holdsPresent) {
 				presenter.HoldPresent();
-				// Other plugins go on drawing into their own textures.
-				RenderGraph::Engine::Tripwire::ForeignDraws::RunHeldPresent();
+				// Other plugins go on drawing.
+				RenderGraph::Engine::Tripwire::ForeignDraws::AtPresent();
 				// Driver memory waits for a present to be freed, and frames go on without one.
 				RenderGraph::Engine::Native::FreeSlice::AfterPresent(!RenderGraph::Engine::Native::RenderThread::InRoutedRender());
 				return S_OK;
 			}
-			// Other plugins' overlays, composed into a texture that CS's ImGui frame draws from the next frame on.
-			RenderGraph::Engine::Tripwire::ForeignDraws::ComposeNative();
+			// What plugins' draws need of a present. CS's ImGui frame draws their finished pictures.
+			RenderGraph::Engine::Tripwire::ForeignDraws::AtPresent();
 			const auto presented = a_present(sc, si, f);
 			// Queued driver frees. A present the render thread did not make (a menu's, a loading screen's) frees some here.
 			RenderGraph::Engine::Native::FreeSlice::AfterPresent(!RenderGraph::Engine::Native::RenderThread::InRoutedRender());
