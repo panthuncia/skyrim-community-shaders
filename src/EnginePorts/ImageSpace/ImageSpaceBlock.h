@@ -30,7 +30,7 @@ namespace RenderGraph::Engine::ImageSpace
 		ImageSpaceBase base{};
 		std::array<float, RE::ImageSpaceModData::kDOFMode + 1> mod{};
 		// HDR and adaptation settings (:Display), or their world map forms.
-		bool filmic = false, worldMap = false, adaptOff = false, stopAt2 = false, menu = false;
+		bool filmic = false, worldMap = false, adaptOff = false, menu = false;
 		float reinhardWhite = 0, filmicWhite = 0, saturationBoost = 0, brightnessBoost = 0, contrastBoost = 0, adaptSpeed = 0, adaptStrength = 0, bloomBoost = 0;
 		float frameTime = 0, menuTimer = 0, range = 1;
 		// The bloom's blur effects (Slot::kFirstBloomBlur + r).
@@ -58,7 +58,6 @@ namespace RenderGraph::Engine::ImageSpace
 		bool worldMapDynamic = false;
 		bool dofDynamic = false, radialDynamic = false;
 		std::array<std::int32_t, 7> slotBlurRadius{};
-		std::array<bool, 7> slotBlurDynamic{};
 		bool fullBlurDynamic = false, getHitDynamic = false;
 		float getHitScale = 0, getHitAmount = 0, timer = 0;
 

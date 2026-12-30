@@ -20,7 +20,6 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -63,7 +62,6 @@ namespace RenderGraph::Engine::ImageSpace
 			const float* menuTimer = At<float>(513482, 391327);           // fConstHDRAdaptTimerForMenu
 			const float* bloomBoost = At<float>(513474, 391315);          // fGlobalBloomThresholdBoost
 			const float* bloomBoostMap = At<float>(513476, 391318);
-			const bool* stopAt2 = At<bool>(513488, 391336);  // the luminance chain stops at 2x2
 			const bool* worldMap = At<bool>(528107, 415052);
 			const bool* adaptOff = At<bool>(528106, 415051);  // no adaptation, and the chain goes to 1x1
 			bool* adaptReset = At<bool>(528108, 415053);      // Sky::Update sets it, the HDR effect clears it
@@ -152,8 +150,6 @@ namespace RenderGraph::Engine::ImageSpace
 			// StepBlurCamera's last camera.
 			std::array<float, 3> blurRotation{}, blurPosition{};
 			bool blurMoved = false;
-			// The flag get hit last gave the blur it shares with the full-screen blur. Until then the engine's holds.
-			std::optional<bool> hitBlurDynamic;
 		};
 		/** @brief The save screenshot's copy, numbered as the snapshot's count. Render owner, but the capture reads Completed on the game thread. */
 		Frame::OneShot& SaveShot();

@@ -1022,7 +1022,7 @@ namespace RenderGraph::Engine::ImageSpace
 	}
 
 	std::optional<HdrStep> HdrStepOf(const HdrPlace& a_place, Effects::ImageSpaceEffectEnum a_effect, std::uint32_t a_parity, std::uint32_t a_level,
-		std::uint32_t a_levels, std::optional<bool> a_last)
+		std::uint32_t a_levels)
 	{
 		using E = Effects;
 		const auto scope = [&](WorldScope a_world) { return a_place.menu ? WorldScope::MenuHdr : a_world; };
@@ -1033,7 +1033,7 @@ namespace RenderGraph::Engine::ImageSpace
 		case E::ISHDRDownSample16Lum:
 		case E::ISHDRDownSample16LightAdapt:
 			{
-				const bool last = a_last.value_or(a_level + 1 == a_levels);
+				const bool last = a_level + 1 == a_levels;
 				const auto group = last ? (a_effect == E::ISHDRDownSample16LightAdapt ? ChainGroup::kHdrAdapt : ChainGroup::kHdrLum) : ChainGroup::kHdr;
 				return HdrStep{ { scope(WorldScope::Hdr), a_effect, Variant::Luminance(a_level, a_levels, a_parity) }, group };
 			}

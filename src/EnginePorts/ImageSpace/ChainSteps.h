@@ -146,11 +146,11 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/**
 	* @brief The key of an HDR effect step: the downsample, luminance level a_level of a_levels or its light adaptation, a bloom bright pass or blur,
-	* a tonemap. The last level, the bright passes and the tonemap carry a_parity. a_last overrides a_level + 1 == a_levels. The world chain keys the
-	* tonemap by its parity, a menu scene the downsample and tonemap by its targets. Empty for any other effect.
+	* a tonemap. The last level, the bright passes and the tonemap carry a_parity. The world chain keys the tonemap by its
+	* parity, a menu scene the downsample and tonemap by its targets. Empty for any other effect.
 	*/
 	std::optional<HdrStep> HdrStepOf(const HdrPlace& a_place, Effects::ImageSpaceEffectEnum a_effect, std::uint32_t a_parity, std::uint32_t a_level = 0,
-		std::uint32_t a_levels = 0, std::optional<bool> a_last = std::nullopt);
+		std::uint32_t a_levels = 0);
 
 	/** @brief The HDR effect's steps after its downsample, in the engine's order. a_add(step, desc) takes each, keyed for a_place. */
 	template <class Add>
