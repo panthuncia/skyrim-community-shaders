@@ -26,6 +26,17 @@ namespace Shader
 		float values[4];
 		float operator[](uint a_at) const { return values[a_at]; }
 	};
+	// Only the shader's helpers for its buffers name it. No test here reads one.
+	template <class T>
+	struct StructuredBuffer
+	{
+		void GetDimensions(uint& a_count, uint& a_stride) const
+		{
+			a_count = 0;
+			a_stride = sizeof(T);
+		}
+		T operator[](uint) const { return {}; }
+	};
 // The C++ side builds without fused multiplies, so every sum is rounded where the shader's precise ones are.
 #define precise
 #include "FadeUpdateShader.h"
