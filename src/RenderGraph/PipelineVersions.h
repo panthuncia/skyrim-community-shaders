@@ -20,9 +20,6 @@ namespace RenderGraph::PipelineVersions
 	/** @brief Render owner, once at setup. Installs ShaderGeneration's input producer. */
 	void Install();
 
-	/** @brief Owner thread. The generation that build a_build of a_epoch pins. 0 when it is neither attached nor staged. */
-	std::uint64_t BuildPin(org::GraphHost& a_host, std::uint32_t a_epoch, std::uint64_t a_build);
-
 	/** @brief Any thread. 0 before the first reload's adoption. */
 	std::uint64_t Adopted();
 }

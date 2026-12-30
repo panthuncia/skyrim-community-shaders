@@ -15,7 +15,6 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameClock.h"
 #include "RenderGraph/GraphResources.h"
-#include "RenderGraph/PipelineVersions.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/Logging.h"
@@ -183,9 +182,7 @@ namespace RenderGraph::Frame::Revision
 			bool reshapeBuildsAsked = false;
 			std::vector<std::uint32_t> reshapeEpochs;
 			// The frame placement it adopts, or null. reshapeEpochs are then the epochs it changes, and twins the textures it moves.
-			// buildsAttached: every staged build attached, as one set with the layout.
 			std::shared_ptr<const org::FramePlacementVersion> layout;
-			bool buildsAttached = false;
 			// What Advance waited for last, and whether a long wait was logged.
 			std::string blocked;
 			bool stuckLogged = false;
@@ -303,12 +300,10 @@ namespace RenderGraph::Frame::Revision
 		RenderGraph::BuildManager& RequireBuilds(std::string_view a_what);
 		void HoldForRevision(Coordinator& a_coordinator, std::optional<Fragment>& a_fragment);
 		std::vector<std::uint32_t> ReshapeClosure(const PreparedRevision& a_revision);
-		bool FragmentOnReshapeBuilds(const PreparedRevision& a_revision, const Fragment& a_fragment);
-		bool AttachLayoutBuilds(Coordinator& a_coordinator, PreparedRevision& a_revision, std::string& a_why);
+		void DropHeldOnOldBuild(Coordinator& a_coordinator, const PreparedRevision& a_revision);
 		bool AttachFragmentBuilds(Coordinator& a_coordinator, Fragment& a_fragment);
 		void InstallFragment(const Coordinator& a_coordinator, const Fragment& a_fragment);
 		void AdoptAlone(Coordinator& a_coordinator, std::optional<Fragment>& a_fragment);
-		bool FragmentPinned(const Fragment& a_fragment, std::uint64_t a_generation);
 		void DropHeldFragment(Coordinator& a_coordinator, std::string_view a_why);
 
 		// RevisionPrepare.cpp

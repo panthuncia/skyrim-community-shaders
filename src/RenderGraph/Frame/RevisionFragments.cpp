@@ -141,47 +141,30 @@ namespace RenderGraph::Frame::Revision
 			return host->EpochsDeclaring(slots);
 		}
 
-		/** @brief Whether the fragment is on the staged builds of a_revision's reshape epochs, where one is staged. */
-		bool FragmentOnReshapeBuilds(const PreparedRevision& a_revision, const Fragment& a_fragment)
+		/** @brief Drops the held fragment when it has a recording on another build than its epoch's staged one, or attached one with none staged. */
+		void DropHeldOnOldBuild(Coordinator& a_coordinator, const PreparedRevision& a_revision)
 		{
-			if (a_fragment.builds.empty())
-				return true;
-			auto* host = &RequireHost("a fragment's reshape builds");
-			for (const auto& [epoch, build] : a_fragment.builds) {
-				if (std::ranges::find(a_revision.reshapeEpochs, epoch) == a_revision.reshapeEpochs.end())
+			auto& state = *a_coordinator.source;
+			if (!state.held)
+				return;
+			const auto& host = *a_revision.host;
+			std::vector<std::uint32_t> replaced;
+			std::string why;
+			for (const auto& [epoch, build] : state.held->builds) {
+				const std::uint64_t staged = host.StagedGeneration(epoch);
+				const std::uint64_t newest = staged ? staged : host.BuildGeneration(epoch);
+				if (build == newest)
 					continue;
-				const std::uint64_t staged = host->StagedGeneration(epoch);
-				if (staged && build != staged)
-					return false;
+				why += fmt::format("{}{} was recorded on build {}, and its newest is {}", why.empty() ? "" : "; ", EpochText(epoch), build, newest);
+				if (staged)
+					replaced.push_back(epoch);
 			}
-			return true;
-		}
-
-		/**
-		* @brief Attaches the layout's staged builds, its stages' and its held fragment's as one set, and the host switches to the layout. On false
-		* nothing attached. Inside the adoption point.
-		*/
-		bool AttachLayoutBuilds(Coordinator& a_coordinator, PreparedRevision& a_revision, std::string& a_why)
-		{
-			auto& host = RequireHost("a frame placement's staged builds");
-			std::vector<std::uint32_t> epochs;
-			const auto add = [&](std::span<const std::uint32_t> a_epochs) {
-				for (const auto epoch : a_epochs)
-					if (host.StagedGeneration(epoch) && std::ranges::find(epochs, epoch) == epochs.end())
-						epochs.push_back(epoch);
-			};
-			add(a_revision.reshapeEpochs);
-			if (a_revision.recordings)
-				add(FrameAnchors::RevisionStagedEpochs(*a_revision.recordings));
-			if (a_revision.sourceMember && a_coordinator.source->held) {
-				std::vector<std::uint32_t> staged;
-				if (!FragmentBuildsReady(*a_coordinator.source->held, staged, a_why))
-					return false;
-				add(staged);
-			}
-			a_why = RequireBuilds("a frame placement's staged builds").AttachStaged(epochs);
-			a_revision.buildsAttached = a_why.empty();
-			return a_revision.buildsAttached;
+			if (why.empty())
+				return;
+			// A staged build is a new input of the source. Without one, fragments that never fit are a schedule bug.
+			if (replaced.empty())
+				state.watch.NoteMiss(fmt::format("a fragment for revision {} was dropped for its builds", a_revision.serial));
+			DropFragment(a_coordinator, std::move(*std::exchange(state.held, std::nullopt)), FragmentDrop::BuildReplaced, why, replaced);
 		}
 
 		/** @brief Attaches the staged builds a_fragment was recorded on, or drops it and returns false. Inside the adoption point. */
@@ -196,7 +179,7 @@ namespace RenderGraph::Frame::Revision
 			}
 			if (staged.empty())
 				return true;
-			// The source stops the game then. Nothing of the revision was adopted yet.
+			// The source stops the game then.
 			if (const auto refused = RequireBuilds("a fragment's staged builds").AttachStaged(staged); !refused.empty()) {
 				DropFragment(a_coordinator, std::move(a_fragment), FragmentDrop::Refused, refused, staged);
 				return false;
@@ -233,18 +216,6 @@ namespace RenderGraph::Frame::Revision
 				return;
 			InstallFragment(a_coordinator, fragment);
 			a_coordinator.Count([](RevisionStats& a_stats) { ++a_stats.fragmentsAlone; });
-		}
-
-		/** @brief Whether every build the fragment was recorded on pins pipeline generation a_generation or a newer one. */
-		bool FragmentPinned(const Fragment& a_fragment, std::uint64_t a_generation)
-		{
-			if (a_fragment.builds.empty())
-				return true;
-			auto* host = &RequireHost("a fragment's pipeline pins");
-			// Without a graph the epoch binds no pipeline.
-			return std::ranges::all_of(a_fragment.builds, [&](const auto& a_build) {
-				return !host->Graph(a_build.first) || PipelineVersions::BuildPin(*host, a_build.first, a_build.second) >= a_generation;
-			});
 		}
 
 		void DropHeldFragment(Coordinator& a_coordinator, std::string_view a_why)

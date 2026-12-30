@@ -52,7 +52,7 @@ namespace RenderGraph::Frame::Revision
 		// Render thread, inside the revision's adoption point. May be empty.
 		std::function<void()> adopt;
 		// Nonzero for a change that reaches every graph (a shader reload, PipelineVersions.h). Every fragment source is then a member of
-		// the revision, and a drawing source's fragment must be recorded on builds of this generation or newer.
+		// the revision, and poll says ready only once each epoch runs or has staged a build of it.
 		std::uint64_t pipelineGeneration = 0;
 	};
 
@@ -118,14 +118,14 @@ namespace RenderGraph::Frame::Revision
 		std::shared_ptr<const void> value;                // the source owns it: a drop hands it back
 		std::uint64_t serial = 0;                         // for the logs
 		std::uint64_t frameVersions = kAnyFrameVersions;  // the FragmentVersions serial its recordings named
-		// (epoch, build generation) of each recording. Each must be attached or staged at the adoption.
+		// (epoch, build generation) of each recording. Adopted with a revision, each must be the newest: the staged one, else the attached one.
 		std::vector<std::pair<std::uint32_t, std::uint64_t>> builds;
 	};
 
 	enum class FragmentDrop
 	{
 		Stale,          // recorded against other frame versions
-		BuildReplaced,  // the build it was recorded on is gone or outdated
+		BuildReplaced,  // the build it was recorded on is gone, outdated or not the newest
 		Refused,        // ORG refused its staged builds
 		Superseded,     // a newer fragment, or its revision was superseded
 	};
