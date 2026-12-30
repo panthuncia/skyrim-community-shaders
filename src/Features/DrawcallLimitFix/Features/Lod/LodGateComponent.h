@@ -23,8 +23,8 @@ namespace DCLF::Features::Lod::Gates
 	inline Api::CoordinatorComponentId component;
 	inline Api::EngineChannelId channel;
 
-	/** @brief A span of Util::SteadyNowNs in ms (0 without a start). */
-	inline double GateMs(std::uint64_t a_from, std::uint64_t a_to)
+	/** @brief A span of Util::ClockNs in ms (0 without a start). */
+	inline double GateMs(std::int64_t a_from, std::int64_t a_to)
 	{
 		return a_from && a_to > a_from ? static_cast<double>(a_to - a_from) / 1.0e6 : 0.0;
 	}
@@ -48,7 +48,7 @@ namespace DCLF::Features::Lod::Gates
 		ankerl::unordered_dense::set<RE::BSGeometry*> incomingGeometries, outgoingGeometries;
 		std::uint32_t pending = 0;     // incoming geometries neither whole members nor ineligible
 		std::uint32_t unmirrored = 0;  // incoming roots or nodes under them without a mirror record
-		std::uint64_t stampNs = 0;
+		std::int64_t stampNs = 0;
 	};
 	struct GateTag
 	{

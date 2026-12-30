@@ -3,7 +3,6 @@
 #include "Internal.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "Snapshot/Holders.h"
-#include "Utils/AtomicStats.h"
 #include "Utils/Zones.h"
 
 #include "RenderGraph/Async/Lanes.h"

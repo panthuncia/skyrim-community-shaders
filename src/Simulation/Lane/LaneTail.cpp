@@ -11,6 +11,7 @@
 #include "Scheduling/EngineTrace.h"
 #include "Snapshot/SideEffects.h"
 #include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <algorithm>
@@ -37,7 +38,7 @@ namespace Simulation::Lane::detail::Tail
 	std::atomic<void*> g_afterRagdollsArg{ nullptr };
 
 	Stats g_stats;
-	std::atomic<std::uint64_t> g_releaseNs{ 0 }, g_lastWriterEndNs{ 0 };
+	std::atomic<std::int64_t> g_releaseNs{ 0 }, g_lastWriterEndNs{ 0 };
 
 	bool OnMainThread() { return ::FrameAnchors::IsMainThread(); }
 
@@ -205,7 +206,7 @@ namespace Simulation::Lane::detail::Tail
 					func(a_data);
 					return;
 				}
-				g_releaseNs.store(Util::SteadyNowNs(), std::memory_order_relaxed);
+				g_releaseNs.store(Util::ClockNs(), std::memory_order_relaxed);
 				g_lastWriterEndNs.store(0, std::memory_order_relaxed);
 				// Before the release: this job's writer span and the main thread's next pass must see the tail outstanding.
 				g_outstanding.store(true, std::memory_order_release);
@@ -392,7 +393,7 @@ namespace Simulation::Lane::detail::Tail
 		};
 		std::optional<Trace::Scope> waiting;
 		waiting.emplace(Trace::Part::JoinWait, nullptr, static_cast<std::uint8_t>(a_reason));
-		const auto start = Util::SteadyNowNs();
+		const auto start = Util::ClockNs();
 		const bool waited = !Finished();
 		// The writers wait while a read window is open, and the step for a player phase. Neither may hold the join.
 		CloseWindow();
@@ -401,7 +402,7 @@ namespace Simulation::Lane::detail::Tail
 		RunHead();
 		RenderGraph::Engine::MainTick::WaitForFrameJobsOriginal();
 		Physics::JoinEnd();
-		g_stats.joinWaitNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
+		g_stats.joinWaitNs.fetch_add(Util::ClockNs() - start, std::memory_order_relaxed);
 		waiting.reset();
 		if (const auto release = g_releaseNs.load(std::memory_order_relaxed)) {
 			const auto end = std::max(g_lastWriterEndNs.load(std::memory_order_relaxed), release);

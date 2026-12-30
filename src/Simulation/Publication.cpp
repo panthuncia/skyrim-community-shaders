@@ -3,7 +3,7 @@
 
 #include "Diagnostics/Capture/Helpers.h"
 #include "Testing/Testing.h"
-#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 
 #include <ORGModuleServices/Async/PublishedValue.h>
 
@@ -77,24 +77,24 @@ namespace Simulation::Publication
 
 	void Seal(float a_game, float a_real)
 	{
-		const auto start = Util::SteadyNowNs();
+		const auto start = Util::ClockNs();
 		g_laneTime += a_real;
 		g_laneSeconds = a_game;
-		g_sealAt = static_cast<std::int64_t>(start);
+		g_sealAt = start;
 		for (std::size_t f = 0; f < kFamilies; ++f)
 			if (g_hooks[f].beforeSeal)
 				g_hooks[f].beforeSeal();
 		g_sealed.fetch_add(1, std::memory_order_release);
 		Store(Make(true));
-		g_sealNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
+		g_sealNs.fetch_add(Util::ClockNs() - start, std::memory_order_relaxed);
 	}
 
 	std::shared_ptr<const Step> Take()
 	{
-		const auto start = Util::SteadyNowNs();
+		const auto start = Util::ClockNs();
 		g_takes.fetch_add(1, std::memory_order_relaxed);
 		Store(Make(false));
-		g_takeNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
+		g_takeNs.fetch_add(Util::ClockNs() - start, std::memory_order_relaxed);
 		return g_current;
 	}
 

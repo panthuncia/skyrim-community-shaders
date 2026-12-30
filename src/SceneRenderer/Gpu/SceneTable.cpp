@@ -15,6 +15,7 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Retire.h"
 #include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 #include "Utils/MenuState.h"
 #include "Utils/Switches.h"
 
@@ -396,8 +397,8 @@ namespace SceneRenderer::ScenePublish
 
 		std::atomic<bool> g_woken{ false };
 		// Writes within kPassGapNs of the last pass's start wait for a later write or the next cut, so a burst makes a few passes.
-		std::atomic<std::uint64_t> g_lastPassNs{ 0 };
-		constexpr std::uint64_t kPassGapNs = 250'000;
+		std::atomic<std::int64_t> g_lastPassNs{ 0 };
+		constexpr std::int64_t kPassGapNs = 250'000;
 
 		void ComposerPass();
 
@@ -430,7 +431,7 @@ namespace SceneRenderer::ScenePublish
 				g_dirtyPending.store(true, std::memory_order_seq_cst);
 			if (g_woken.load(std::memory_order_seq_cst))
 				return;
-			const auto since = Util::SteadyNowNs() - g_lastPassNs.load(std::memory_order_relaxed);
+			const auto since = Util::ClockNs() - g_lastPassNs.load(std::memory_order_relaxed);
 			if (since < kPassGapNs) {
 				if (!g_delayedWake.exchange(true, std::memory_order_acq_rel))
 					RenderGraph::Frame::DetachAfter(std::chrono::nanoseconds(kPassGapNs - since), RenderGraph::Frame::Executor::Preparation, "CS.SimPub.Scene wake", [] {
@@ -447,7 +448,7 @@ namespace SceneRenderer::ScenePublish
 		struct Cut
 		{
 			std::vector<TableReader> readers;
-			std::uint64_t sentNs = 0;
+			std::int64_t sentNs = 0;
 		};
 		org::async::InboxQueue<Cut>& Cuts()
 		{
@@ -585,7 +586,7 @@ namespace SceneRenderer::ScenePublish
 		{
 			// Never destroyed: nothing may release engine objects at the process's end.
 			static auto& state = *new State();
-			const auto start = Util::SteadyNowNs();
+			const auto start = Util::ClockNs();
 			// Before the work is looked for: what comes later wakes another pass.
 			g_woken.store(false, std::memory_order_seq_cst);
 			MakeTables(state);
@@ -608,7 +609,7 @@ namespace SceneRenderer::ScenePublish
 					g_tidyWake.store(false, std::memory_order_release);
 					Wake();
 				});
-			const auto ns = Util::SteadyNowNs() - start;
+			const auto ns = Util::ClockNs() - start;
 			g_stats.passes.fetch_add(1, std::memory_order_relaxed);
 			g_stats.passNs.fetch_add(ns, std::memory_order_relaxed);
 			Util::AtomicMax(g_stats.passMaxNs, ns);
@@ -648,7 +649,7 @@ namespace SceneRenderer::ScenePublish
 			(void)ShareTable(Cuts(), [&](const std::vector<Cut>& a_cuts) {
 				g_cutsWaiting.fetch_sub(static_cast<std::uint32_t>(a_cuts.size()), std::memory_order_relaxed);
 				auto table = MakeTable(a_state);
-				const auto now = Util::SteadyNowNs();
+				const auto now = Util::ClockNs();
 				for (const auto& cut : a_cuts) {
 					g_stats.tableNs.fetch_add(now - cut.sentNs, std::memory_order_relaxed);
 					Util::AtomicMax(g_stats.tableMaxNs, now - cut.sentNs);
@@ -834,7 +835,7 @@ namespace SceneRenderer::ScenePublish
 		ValueLane::PublishOwed();
 		NoteCut(SceneCapture::NextSequence());
 		g_cutsWaiting.fetch_add(1, std::memory_order_relaxed);
-		Cuts().Push({ std::move(readers), Util::SteadyNowNs() });
+		Cuts().Push({ std::move(readers), Util::ClockNs() });
 		// Frame-critical, as the job that waits for the table: the lane's own wakes are Preparation jobs, which can wait behind long ones.
 		if (!RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(::RenderGraph::Frame::DetachedScope(), "CS.SimPub.Scene cut", [](const auto&) { RunLaneNow(ComposerLane()); }))
 			RenderGraph::Fatal("scene publication", "the scene table's cut was refused by the executor");
