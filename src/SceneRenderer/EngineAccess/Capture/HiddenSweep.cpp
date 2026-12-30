@@ -35,7 +35,6 @@ namespace SceneRenderer::HiddenSweep
 		};
 		using Cursor = TreeCursor<LiveTree, Engine::kMaxParentDepth>;
 
-		std::atomic<std::uint32_t> g_site{ ~0u };
 		std::atomic<bool> g_many{ false };  // the last batch judged had many wrong bits
 
 		// Leaked with the process: the scene lane may still hold one at its end.
@@ -83,7 +82,7 @@ namespace SceneRenderer::HiddenSweep
 				if (a_firstPerson)
 					FrameGlobals::NoteFirstPersonBit(a_object, hidden);
 				if (const auto* geometry = a_object.AsGeometry())
-					GeometryRoots::Recheck(*geometry, Site());
+					GeometryRoots::Recheck(*geometry);
 				else if (!a_object.AsNode())
 					ScenePublish::LightLane::Recheck(a_object, hidden);
 			}
@@ -196,15 +195,12 @@ namespace SceneRenderer::HiddenSweep
 		}
 	}
 
-	void Install(std::uint32_t a_site)
+	void Install()
 	{
 		for (auto& batch : g_batches)
 			g_returned.Push(&batch);
-		g_site.store(a_site, std::memory_order_release);
 		::RenderGraph::Engine::MainTick::AddIdle("DCLF's hidden bit reads", &Sweep);
 	}
-
-	std::uint32_t Site() { return g_site.load(std::memory_order_acquire); }
 
 	Batch* Take(std::uint64_t a_floor)
 	{

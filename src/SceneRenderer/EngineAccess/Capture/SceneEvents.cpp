@@ -756,16 +756,16 @@ namespace SceneRenderer::Scene
 		PushSwitchIndex(static_cast<RE::NiAVObject*>(const_cast<void*>(reinterpret_cast<const SWF_SwitchIndexEvent*>(a_event)->node)));
 	}
 
-	void PushHiddenUpdate(const void* a_object, std::uint32_t a_site)
+	void PushHiddenUpdate(const void* a_object)
 	{
 		// The mirror's bit and the hidden event in one update, so both land in the same batch.
 		SceneTracker::Get().PushWritten(a_object, [&] {
 			SceneCapture::Update update{ SceneCapture::NodeRecord::kHidden, SceneCapture::CaptureNodeFields(*static_cast<const RE::NiAVObject*>(a_object), SceneCapture::NodeRecord::kHidden) };
-			update.hiddenSite = a_site;
+			update.hiddenEvent = true;
 			return update;
 		});
 		if (a_object)
-			GeometryRoots::NoteHidden(*static_cast<const RE::NiAVObject*>(a_object), a_site);  // lifetime-ok: the hook's object
+			GeometryRoots::NoteHidden(*static_cast<const RE::NiAVObject*>(a_object));  // lifetime-ok: the hook's object
 	}
 
 	void InstallSceneEvents()
@@ -809,11 +809,10 @@ namespace SceneRenderer::Extensions
 			WakeScenePass(SceneWake::Channel);
 	}
 
-	void PushReservedHidden(const RE::NiAVObject* a_object, std::uint32_t a_site)
+	void PushReservedHidden(const RE::NiAVObject* a_object)
 	{
-		// A feature's own stores as events, on its reserved site.
 		if (a_object)
-			Scene::PushHiddenUpdate(a_object, a_site);
+			Scene::PushHiddenUpdate(a_object);
 	}
 
 	void PushRangesUpdate(const RE::BSGeometry* a_geometry)

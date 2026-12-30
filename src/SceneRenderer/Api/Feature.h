@@ -65,8 +65,6 @@ namespace SceneRenderer::Api
 		/** @brief Looks up a channel by name, from any feature. Pushes are dropped until every install has run. */
 		virtual EngineChannelId NeedEngineChannel(std::string_view a_name) = 0;
 		virtual void RegisterShowVeto(const ShowVeto& a_veto) = 0;
-		/** @brief Reserves a hidden-event site for the feature's own hidden events. */
-		virtual std::uint32_t ReserveHiddenSite() = 0;
 		virtual void RegisterNodeCapture(const NodeCaptureContribution& a_capture) = 0;
 		/**
 		 * @brief Declares that the feature writes every material row's frame variables each frame, such as TexcoordOffset.

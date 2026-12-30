@@ -481,7 +481,7 @@ namespace SceneRenderer
 			kept.record = std::move(a_update.record);
 			kept.leaf = a_update.leaf;
 			kept.sequence = a_update.sequence;
-			kept.hiddenSite = a_update.hiddenSite;
+			kept.hiddenEvent = a_update.hiddenEvent;
 			kept.child = a_update.child;
 			kept.childSlot = a_update.childSlot;
 			const std::uint64_t sequence = kept.sequence;

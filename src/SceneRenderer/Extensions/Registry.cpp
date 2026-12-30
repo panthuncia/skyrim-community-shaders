@@ -68,7 +68,6 @@ namespace SceneRenderer::Extensions
 			// Its address stays fixed for the session.
 			Api::ShowVeto showVeto{ &kShowVetoClosed, &NoShowVeto };
 			bool showVetoRegistered = false;
-			std::uint32_t reservedHiddenSites = 0;
 			std::vector<Api::TableFamily> tableFamilies;
 			std::vector<Api::CoordinatorComponent> coordinatorComponents;
 			// Per entry class, whether the component that follows it takes it.
@@ -472,7 +471,6 @@ namespace SceneRenderer::Extensions
 				lists.showVeto = { a_veto.open, a_veto.vetoes };
 			}
 
-			std::uint32_t ReserveHiddenSite() override { return HiddenSourceSites() + lists.reservedHiddenSites++; }
 			void RegisterNodeCapture(const Api::NodeCaptureContribution& a_capture) override { AddNodeCapture(feature, a_capture); }
 			void RegisterFrameVSVariablePatch() override { NoteFrameVSVariablePatch(); }
 

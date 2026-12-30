@@ -342,7 +342,7 @@ namespace SceneRenderer::SceneCapture
 		std::shared_ptr<const Records> leaf;
 		// Taken after the write and before the values were read, so a capture that started later has this update in it.
 		std::uint64_t sequence = 0;
-		std::uint32_t hiddenSite = ~0u;
+		bool hiddenEvent = false;  // a store to the hidden bit, by a hook or the sweep
 		// With kChildren, the child an attach put into childSlot. Null when the record has the whole list.
 		const void* child = nullptr;
 		std::uint32_t childSlot = 0;

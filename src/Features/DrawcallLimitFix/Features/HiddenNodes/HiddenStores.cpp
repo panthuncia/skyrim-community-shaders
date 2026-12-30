@@ -6,7 +6,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
-#include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Extensions/Registry.h"
 
 namespace DCLF::Features::HiddenNodes
@@ -15,22 +14,20 @@ namespace DCLF::Features::HiddenNodes
 	{
 		// Set before any event arrives.
 		const Api::ShowVeto* showVeto = nullptr;
-		// The site id for plugins' writes through SWF. It comes right after SWF's own stores.
-		std::uint32_t writeSite = 0;
 		// InstallStores ran, so the hair detour goes in once the data has loaded.
 		bool storesInstalled = false;
 
 		void OnHidden(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			const auto& event = *reinterpret_cast<const SWF_HiddenEvent*>(a_event);
-			Scene::PushHiddenUpdate(event.object, event.site);
+			Scene::PushHiddenUpdate(event.object);
 		}
 
 		void OnSceneWrite(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			const auto& write = *reinterpret_cast<const SWF_SceneWriteEvent*>(a_event);
 			if (write.kind == SWF_WRITE_HIDDEN)
-				Scene::PushHiddenUpdate(write.object, writeSite);
+				Scene::PushHiddenUpdate(write.object);
 		}
 
 		// A plugin's report of a hidden store it made itself. Write fires nothing for a bit the object already holds.
@@ -38,7 +35,7 @@ namespace DCLF::Features::HiddenNodes
 		{
 			const auto& written = *reinterpret_cast<const SWF_WrittenEvent*>(a_event);
 			if ((written.fields & SWF_FIELD_HIDDEN) && written.object)
-				Scene::PushHiddenUpdate(written.object, writeSite);
+				Scene::PushHiddenUpdate(written.object);
 		}
 
 		/**
@@ -57,7 +54,7 @@ namespace DCLF::Features::HiddenNodes
 				func(a_biped, a_reference, a_face);
 				if (face)
 					RE::BSVisit::TraverseScenegraphGeometries(face.get(), [](RE::BSGeometry* a_geometry) {
-						Scene::PushHiddenUpdate(a_geometry, writeSite);
+						Scene::PushHiddenUpdate(a_geometry);
 						return RE::BSVisit::BSVisitControl::kContinue;
 					});
 			}
@@ -75,16 +72,13 @@ namespace DCLF::Features::HiddenNodes
 		void InstallStores()
 		{
 			showVeto = &Extensions::RegisteredShowVeto();
-			writeSite = SceneWriter::Api()->SiteCount(SWF_EVENT_HIDDEN);
-			// One site more, for what the sweep finds.
-			Extensions::NoteHiddenSourceSites(writeSite + 2);
-			HiddenSweep::Install(writeSite + 1);
+			HiddenSweep::Install();
 			SceneWriter::AddFilter(SWF_FILTER_SHOW, &VetoShow);
 			SceneWriter::Follow(SWF_EVENT_HIDDEN, &OnHidden);
 			SceneWriter::Follow(SWF_EVENT_SCENE_WRITE, &OnSceneWrite);
 			SceneWriter::Follow(SWF_EVENT_WRITTEN, &OnWritten);
 			storesInstalled = true;
-			logger::info("[DCLF] hidden events: {} SceneWriterFramework stores", writeSite);
+			logger::info("[DCLF] hidden events: {} SceneWriterFramework stores", SceneWriter::Api()->SiteCount(SWF_EVENT_HIDDEN));
 		}
 	}
 

@@ -593,8 +593,8 @@ namespace SceneRenderer::Scene
 						fadingBefore = before->currentFade < 1.0f;
 						doorBefore = before->fadeDoor;
 					}
-			const auto* hidden = a_event.update.hiddenSite != ~0u ? std::get_if<SceneCapture::NodeRecord>(&a_event.update.record) : nullptr;
-			const CoordinatorHidden::BatchHidden hiddenEvent = hidden ? CoordinatorHidden::BatchHidden{ hidden->key, a_event.update.hiddenSite, (hidden->flags & 1u) != 0, a_event.update.sequence } : CoordinatorHidden::BatchHidden{};
+			const auto* hidden = a_event.update.hiddenEvent ? std::get_if<SceneCapture::NodeRecord>(&a_event.update.record) : nullptr;
+			const CoordinatorHidden::BatchHidden hiddenEvent = hidden ? CoordinatorHidden::BatchHidden{ hidden->key, (hidden->flags & 1u) != 0, a_event.update.sequence } : CoordinatorHidden::BatchHidden{};
 			// A skin update applies to every geometry on the skin. RaceMenu's overlays share their base's skin instance, so armour over a painted
 			// body hides the paint's partitions too.
 			if (auto* skinUpdate = std::get_if<SceneCapture::GeometryRecord>(&a_event.update.record); skinUpdate && !skinUpdate->key && skinUpdate->skin) {
@@ -734,7 +734,7 @@ namespace SceneRenderer::Scene
 				event.type = SceneTracker::EventType::Updated;
 				event.update = SceneCapture::Update{ Node::kHidden, std::move(bit) };
 				event.update.sequence = batch->sequence;
-				event.update.hiddenSite = HiddenSweep::Site();
+				event.update.hiddenEvent = true;
 				ApplyMirrorUpdate(mirror, event, mirrorMotionNodes, mirrorSkinGeometries, batchHidden, propertyChanged);
 			}
 			HiddenSweep::NoteShare(differ, batch->count);

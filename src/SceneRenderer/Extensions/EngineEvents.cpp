@@ -9,7 +9,6 @@ namespace SceneRenderer::Extensions
 	{
 		// Both written on the main thread by the early hooks, before InstallFeatures reads them.
 		bool entryOwnershipInstalled = false;
-		std::uint32_t hiddenSourceSites = 0;
 		// Per need slot, its channel's index, or ~0u when unbound. Written at the end of InstallFeatures.
 		std::array<std::uint32_t, kEngineChannelNeedSlots> boundChannelNeeds = [] {
 			std::array<std::uint32_t, kEngineChannelNeedSlots> bound;
@@ -43,8 +42,6 @@ namespace SceneRenderer::Extensions
 
 	void NoteEntryOwnershipInstalled() { entryOwnershipInstalled = true; }
 	bool EntryOwnershipInstalled() { return entryOwnershipInstalled; }
-	void NoteHiddenSourceSites(std::uint32_t a_sites) { hiddenSourceSites = a_sites; }
-	std::uint32_t HiddenSourceSites() { return hiddenSourceSites; }
 
 	void OwnedRootsChanged(const Api::OwnedRootsChange& a_change)
 	{

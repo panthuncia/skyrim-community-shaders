@@ -54,10 +54,6 @@ namespace SceneRenderer::Extensions
 	// Any thread, lock-free, after the store it reports. Dropped before needs are bound, for an unbound need, or for a channel without push.
 	void PushChannelKey(Api::EngineChannelId a_channel, const void* a_key);
 
-	// Main thread, before InstallFeatures. The hidden-node source's site count. Reserved sites come after these.
-	void NoteHiddenSourceSites(std::uint32_t a_sites);
-	std::uint32_t HiddenSourceSites();
-
 	// Pushes from the features' engine hooks. Any thread, after InstallFeatures, after the store they report and in order with the
 	// thread's earlier pushes.
 	// a_pinned stay pinned until the batch is released. Ignored for token 0 or once the tracker has stopped.
@@ -65,7 +61,7 @@ namespace SceneRenderer::Extensions
 	// Only if the channel's wake is Pass.
 	void WakeChannel(Api::EngineChannelId a_channel);
 	// A store to a_object's kHidden bit.
-	void PushReservedHidden(const RE::NiAVObject* a_object, std::uint32_t a_site);
+	void PushReservedHidden(const RE::NiAVObject* a_object);
 	// A store to a ranged geometry's segments.
 	void PushRangesUpdate(const RE::BSGeometry* a_geometry);
 	// A palette geometry outgrew its block (GeometryTypeContribution::paletteUnits). Its record is captured again and its block regrown.

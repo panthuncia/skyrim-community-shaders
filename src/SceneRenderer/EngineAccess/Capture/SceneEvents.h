@@ -147,7 +147,7 @@ namespace SceneRenderer::Scene
 	// paths, Update3DPosition, the cells' update passes, Projectile::Update3D and features' reserved ones. Thousands a frame, so no wake.
 	inline RenderGraph::Frame::EventQueue<const void*> moveEvents;
 	/** @brief On the storing thread after the store. One update carries the mirror's bit and the event, so both land in the same batch. */
-	void PushHiddenUpdate(const void* a_object, std::uint32_t a_site);
+	void PushHiddenUpdate(const void* a_object);
 
 	inline void PushMove(const void* a_key)
 	{

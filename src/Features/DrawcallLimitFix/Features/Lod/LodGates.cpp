@@ -268,7 +268,6 @@ namespace DCLF::Features::Lod::LodGates
 		std::atomic<std::uint32_t> flipActive{ 0 };
 		std::atomic<std::uint32_t> engineWork{ 0 };  // open + pending + deferred. At 0 the hooks take no lock
 		Api::EngineChannelId gatesChannel;
-		std::uint32_t gatesHiddenSite = 0;
 
 		enum class Flush : std::uint8_t
 		{
@@ -445,7 +444,7 @@ namespace DCLF::Features::Lod::LodGates
 		{
 			for (auto* node : a_nodes)
 				if (node && SetHidden(node, false))
-					Extensions::PushReservedHidden(node, gatesHiddenSite);
+					Extensions::PushReservedHidden(node);
 		}
 
 		void EraseIfHeldBy(EngineSide& a_side, std::uintptr_t a_block, std::uint64_t a_token)
@@ -998,10 +997,9 @@ namespace DCLF::Features::Lod::LodGates
 		logger::info("[DCLF] LOD gates: {} call sites (the swaps', the initial loads', the early return's, the full rebuild's), the drain, the retirement and 6 forced paths' functions hooked", kCallSites.size());
 	}
 
-	void NoteRegistered(Api::EngineChannelId a_channel, std::uint32_t a_hiddenSite)
+	void NoteRegistered(Api::EngineChannelId a_channel)
 	{
 		gatesChannel = a_channel;
-		gatesHiddenSite = a_hiddenSite;
 	}
 
 	const std::atomic<std::uint32_t>& OpenGates()
@@ -1061,7 +1059,7 @@ namespace DCLF::Features::Lod::LodGates
 				continue;
 			for (auto* node : block.nodes)
 				if (node && SetHidden(node, true))
-					Extensions::PushReservedHidden(node, gatesHiddenSite);
+					Extensions::PushReservedHidden(node);
 		}
 		gate->flippedTicks = Util::ClockTicks();
 		const auto ticks = gate->flippedTicks - gate->openedTicks;

@@ -216,7 +216,7 @@ namespace SceneRenderer
 			source = SceneWake::Detach;
 			break;
 		case EventType::Updated:
-			if (a_event->update.hiddenSite != ~0u)
+			if (a_event->update.hiddenEvent)
 				source = SceneWake::Hidden;
 			else if (a_event->update.leaf)
 				source = SceneWake::Leaf;
@@ -490,7 +490,7 @@ namespace SceneRenderer
 			EndPartitionWatches(*geometry);
 		if (a_update.leaf)
 			EndPartitionWatches(*a_update.leaf);
-		if (a_update.hiddenSite != ~0u && watchedRoot.load(std::memory_order_acquire))
+		if (a_update.hiddenEvent && watchedRoot.load(std::memory_order_acquire))
 			// The stored object may be under construction with no parent yet.
 			if (const auto* record = std::get_if<SceneCapture::NodeRecord>(&a_update.record); record && subtreeMembers.Has(record->key))
 				SubtreeEvents().Push(SubtreeEvent{ static_cast<const RE::NiAVObject*>(record->key), (record->flags & 1u) ? SubtreeEvent::Kind::Hidden : SubtreeEvent::Kind::Shown });
