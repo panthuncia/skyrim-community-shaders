@@ -27,15 +27,10 @@ struct EngineFix
 	/** @brief Applies the engine fix. A fix is optional: one that can't be applied says why (Refuse), and the game goes on without it. */
 	virtual Result Install() = 0;
 
-	/** @brief Requests shader permutations this fix selects at draw time, so they precompile with the rest. */
-	virtual void GenerateShaderPermutations(RE::BSShader*) {}
-
 	/** @brief Installs all fixes registered for the post-post-load stage. */
 	static void InstallOnPostPostLoadFixes();
 	/** @brief Installs all fixes registered for the data-loaded stage. */
 	static void InstallOnDataLoadedFixes();
-	/** @brief Generates shader permutations for all fixes installed before shaders load. */
-	static void GenerateAllShaderPermutations(RE::BSShader* a_shader);
 
 protected:
 	Result Refuse(std::string_view a_reason);

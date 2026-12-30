@@ -194,7 +194,6 @@ struct BSShader_LoadShaders
 			Feature::ForEachLoadedFeature("GenerateShaderPermutations", [shader](Feature* feature) {
 				feature->GenerateShaderPermutations(shader);
 			});
-			EngineFix::GenerateAllShaderPermutations(shader);
 		}
 	};
 	static inline REL::Relocation<decltype(thunk)> func;
