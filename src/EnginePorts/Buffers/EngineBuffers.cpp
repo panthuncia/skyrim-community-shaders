@@ -120,8 +120,7 @@ namespace RenderGraph::Engine::Buffers
 					RenderGraph::Fatal("engine buffers", "the graph has no upload service");
 				const char* const kind = KindName(a_creator, vertex);
 				const auto* state = globals::state;
-				const auto origin = std::make_shared<const Origin>(Origin{ .checksum = Checksum(a_contents, a_desc.ByteWidth), .bytes = a_desc.ByteWidth,
-					.frame = state ? static_cast<std::uint32_t>(state->frameCountAtomic.load(std::memory_order_relaxed)) : 0u, .maker = a_maker });
+				const auto origin = std::make_shared<const Origin>(Origin{ .checksum = Checksum(a_contents, a_desc.ByteWidth), .bytes = a_desc.ByteWidth, .frame = state ? static_cast<std::uint32_t>(state->frameCountAtomic.load(std::memory_order_relaxed)) : 0u, .maker = a_maker });
 				item = WithMemory(kind, MemoryNeed::Must, [&] { return pool->Create(a_contents, a_desc.ByteWidth, kind, *uploads, origin); });
 			} catch (const std::exception& e) {
 				RenderGraph::Fatal("engine buffers", fmt::format("a static buffer of {} bytes could not be made ({})", a_desc.ByteWidth, e.what()));

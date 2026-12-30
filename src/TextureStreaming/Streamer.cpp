@@ -310,7 +310,9 @@ namespace TextureStreaming
 			a_read.resident = a_texture.residentTop.load(std::memory_order_relaxed);
 			const bool pinned = a_texture.pinned.load(std::memory_order_acquire);
 			// What there is to see comes first, so a pinned texture starts with its base too.
-			a_read.top = LimitTop(a_texture, a_read.resident == Policy::kNoWindow ? a_texture.baseTop : pinned ? 0u : a_texture.wantedTop.load(std::memory_order_relaxed));
+			const bool first = a_read.resident == Policy::kNoWindow;
+			const auto wanted = pinned ? 0u : a_texture.wantedTop.load(std::memory_order_relaxed);
+			a_read.top = LimitTop(a_texture, first ? a_texture.baseTop : wanted);
 			if (a_read.resident == a_read.top || !Policy::Shows(pinned, a_read.resident, a_read.top))
 				return false;
 			a_read.bytes = BytesFrom(a_texture.desc, a_read.top);
@@ -680,7 +682,7 @@ namespace TextureStreaming
 		struct Controller
 		{
 			Policy::Pullback pullback;
-			Stats stats;  // what each tick publishes
+			Stats stats;                                                  // what each tick publishes
 			std::uint64_t outsideBytes = 0;                               // device-local memory that is not ORG's allocator's: the swap chain, the driver
 			std::uint64_t otherBytes = 0;                                 // what is not windows, smoothed
 			bool measured = false;

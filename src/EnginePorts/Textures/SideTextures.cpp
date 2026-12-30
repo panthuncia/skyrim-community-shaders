@@ -58,7 +58,10 @@ namespace RenderGraph::Engine::SideTextures
 		struct CopyToken
 		{
 			std::shared_ptr<SideCopy> copy;
-			~CopyToken() { (void)Lane().Post([ended = std::move(copy)] {}); }
+			~CopyToken()
+			{
+				(void)Lane().Post([ended = std::move(copy)] {});
+			}
 		};
 
 		/**

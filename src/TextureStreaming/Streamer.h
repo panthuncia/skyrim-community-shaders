@@ -183,10 +183,10 @@ namespace TextureStreaming
 		std::uint64_t textures = 0;  // live shells
 		std::uint64_t pinned = 0;
 		std::uint64_t wantedBytes = 0;
-		std::uint64_t visibleBytes = 0;  // of the wanted bytes, for what is on screen
-		std::uint64_t behind = 0;        // textures on screen with a coarser window than wanted
+		std::uint64_t visibleBytes = 0;              // of the wanted bytes, for what is on screen
+		std::uint64_t behind = 0;                    // textures on screen with a coarser window than wanted
 		std::uint64_t upgrades = 0, downgrades = 0;  // asked for since the start
-		float distancePullback = 0.0f;  // in mips
+		float distancePullback = 0.0f;               // in mips
 		float visiblePullback = 0.0f;
 		// All zero until it has measured.
 		std::uint64_t cardBytes = 0;
