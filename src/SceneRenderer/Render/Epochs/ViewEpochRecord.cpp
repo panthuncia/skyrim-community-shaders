@@ -62,9 +62,8 @@ namespace SceneRenderer
 					auto& constants = dispatch.constants;
 					SetRowStrides(constants);
 					constants.phaseBits = 0;  // frustum only, nothing published
-					// ViewFaces reads the face count and the counts' face stride from these two words.
-					constants.rootProgramsIndex = resources->traits->faces;
-					constants.memberQueriesIndex = frame->latchLayout.buckets;
+					constants.faceCount = resources->traits->faces;
+					constants.faceBucketStride = frame->latchLayout.buckets;
 					return dispatch;
 				};
 				return org::services::MakeDispatchPass(std::move(desc));
@@ -249,52 +248,6 @@ namespace SceneRenderer
 				DrawMode mode;
 			};
 
-			class ViewExtension final : public org::IRenderGraphExtension
-			{
-			public:
-				ViewExtension(std::shared_ptr<const BuildState> a_build, ViewBuild a_view) :
-					build(std::move(a_build)), view(std::move(a_view)), resources(view.resources) {}
-
-				void PrepareForBuild(org::RenderGraph& a_graph) override
-				{
-					// Under the main extension's identifiers.
-					const auto& main = *view.main;
-					Register(a_graph, org::ResourceIdentifier("cs.dclf.visibility"), main.visibility);
-					RegisterSceneBuffers(a_graph, *main.scene);
-					const auto& traits = *resources->traits;
-					const auto id = [&](std::string_view a_name) { return org::ResourceIdentifier(fmt::format("{}.{}", traits.prefix, a_name)); };
-					Register(a_graph, id("draw-count"), resources->count);
-					Register(a_graph, id(traits.blocks), resources->blocks);
-					Register(a_graph, id("frame-constants"), resources->frameConstants);
-					if (const auto& frameBuffers = view.frameBuffers)
-						for (const auto& frameBuffer : *frameBuffers)
-							Register(a_graph, id(fmt::format("frame-buffer.t{}", frameBuffer.textureRegister)), frameBuffer.copy);
-					Register(a_graph, id("depth"), view.depth);
-					Register(a_graph, id(traits.target), view.target);
-					for (std::size_t d = 0; d < Extensions::kDrawFamilies && traits.trees; ++d)
-						if (Extensions::DrawFamilyHasFaces(static_cast<Api::DrawFamily>(d)))
-							for (std::uint32_t f = 0; f < traits.faces; ++f)
-								Register(a_graph, id(fmt::format("{}{}", Extensions::DrawFamilies()[d].rowName, f)), resources->faceRows[d][f]);
-				}
-
-				void GatherStructuralPasses(org::RenderGraph& a_graph, std::vector<org::ExternalPassDesc>& a_out) override
-				{
-					if (!view.main || !ViewPassesReady(view, *view.main))
-						return;
-					// A hosted epoch's passes are in its host's extension.
-					Api::PassContext context{};
-					context.main = &view.main;
-					context.view = &resources;
-					context.build = build.get();
-					GatherScheduled(Api::EpochShape::View, resources->traits->kind, context, a_graph.PassEpochFilter(), a_out);
-				}
-
-			private:
-				std::shared_ptr<const BuildState> build;  // held for the build
-				ViewBuild view;
-				std::shared_ptr<ViewResources> resources;
-			};
-
 			std::shared_ptr<org::RenderPass> ViewLatchedCopies(const Api::PassContext& a_context)
 			{
 				auto view = ViewBuildOf(a_context);
@@ -364,10 +317,31 @@ namespace SceneRenderer
 		{
 			if (!a_build)
 				return nullptr;
-			auto view = a_build->View(a_kind);
-			if (!view.resources)
+			const auto& built = a_build->View(a_kind);
+			if (!built.resources)
 				return nullptr;
-			return std::make_unique<ViewExtension>(std::move(a_build), std::move(view));
+			auto registers = [view = built](org::RenderGraph& a_graph) {
+				// Under the main extension's identifiers.
+				const auto& main = *view.main;
+				Register(a_graph, org::ResourceIdentifier("cs.dclf.visibility"), main.visibility);
+				RegisterSceneBuffers(a_graph, *main.scene);
+				const auto& resources = view.resources;
+				const auto& traits = *resources->traits;
+				const auto id = [&](std::string_view a_name) { return org::ResourceIdentifier(fmt::format("{}.{}", traits.prefix, a_name)); };
+				Register(a_graph, id("draw-count"), resources->count);
+				Register(a_graph, id(traits.blocks), resources->blocks);
+				Register(a_graph, id("frame-constants"), resources->frameConstants);
+				if (const auto& frameBuffers = view.frameBuffers)
+					for (const auto& frameBuffer : *frameBuffers)
+						Register(a_graph, id(fmt::format("frame-buffer.t{}", frameBuffer.textureRegister)), frameBuffer.copy);
+				Register(a_graph, id("depth"), view.depth);
+				Register(a_graph, id(traits.target), view.target);
+				for (std::size_t d = 0; d < Extensions::kDrawFamilies && traits.trees; ++d)
+					if (Extensions::DrawFamilyHasFaces(static_cast<Api::DrawFamily>(d)))
+						for (std::uint32_t f = 0; f < traits.faces; ++f)
+							Register(a_graph, id(fmt::format("{}{}", Extensions::DrawFamilies()[d].rowName, f)), resources->faceRows[d][f]);
+			};
+			return MakeEpochExtension(std::move(a_build), Api::EpochShape::View, a_kind, std::move(registers));
 		}
 	}
 }

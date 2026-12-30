@@ -31,7 +31,6 @@
 
 namespace SceneRenderer::Draws
 {
-	class FrameBlockViews;
 	struct GraphConditions;
 
 	/** @brief A declared buffer's view ref at recording, null without a graph host device. The pass must declare it for the shader read too. */
@@ -66,14 +65,6 @@ namespace SceneRenderer::Draws
 
 	/** @brief Declares the late-bound buffers of the installed payload's parts. DeclareFrameBuffers does this too. */
 	void DeclarePayloadReads(org::PassBuilder& a_builder);
-
-	/** @brief The main frame constants' push words, for draw passes outside IndirectDraws. */
-	std::array<std::uint32_t, kFramePushWords> MainFramePushWords(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews* a_blocks);
-	/** @brief The main camera's frame push block in the shadow views' layout, with the zeroed shared light block as the zero block. */
-	void MainShadowLayoutPush(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, std::uint32_t (&a_out)[kShadowPushWords]);
-	/** @brief D3D12's form of MainShadowLayoutPush's words 4-13, read by ref and by view. Leaves words 0-3. */
-	void MainShadowLayoutViews(RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews& a_blocks, std::uint32_t (&a_out)[kShadowPushWords]);
-	std::uint64_t LodFadeFrameAddress(std::uint64_t a_frameConstants);
 
 	/** @brief D3D12 below Shader Model 6.8 starts one word earlier: the instance word the signature writes into kDrawPushInstance. */
 	inline std::uint64_t PlainDrawArgumentsOffset() { return ::RenderGraph::Backend::D3D12InstanceWord() ? kSequenceDrawOffset - 4 : kSequenceDrawOffset; }

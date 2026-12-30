@@ -69,7 +69,7 @@ namespace SceneRenderer::Draws
 
 		std::shared_ptr<org::RenderPass> MemberQueries(const Api::PassContext& a_context)
 		{
-			return MakeBuildDrawsPass(a_context.Main(), a_context.Conditions(), a_context.segment, 1, true);
+			return MakeMemberQueriesPass(a_context.Main(), a_context.segment);
 		}
 
 		// Before the draws read them. The depth variant without the index pool records nothing.
