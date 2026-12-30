@@ -174,11 +174,6 @@ namespace SceneRenderer::Draws
 					// A failed key is final for its catalog.
 					resolved &= !inSet || (built && (built->setIndex != PipelineCatalog::kNone || built->failed));
 					failed |= built && built->failed;
-					auto [it, inserted] = a_lookups.shadowPipelines.try_emplace(viewKey, index);
-					if (inserted || it->second != index) {
-						++a_lookups.shadowGeneration;
-						it->second = index;
-					}
 					auto& rows = a_lookups.shadowMapRows[m];
 					if (rows.size() <= state) {
 						rows.resize(std::size_t(state) + 1);
@@ -199,7 +194,6 @@ namespace SceneRenderer::Draws
 			}
 			ClearUnusedShadowCells(a_lookups, m, modeStates[m], slotUsed);
 		}
-		std::erase_if(a_lookups.shadowPipelines, [&](const auto& a_pipeline) { return !used.contains(a_pipeline.first); });
 		// A member without its pipeline is not drawn, so it waits as a new caster would.
 		if (lost)
 			RetakeShadowMembers(a_lookups);

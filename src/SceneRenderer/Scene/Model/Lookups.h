@@ -107,7 +107,6 @@ namespace SceneRenderer
 		std::shared_ptr<const void> shadowMaskOwner;
 		// The projected diffuse view (slot 3) is sRGB, so sampling decodes it and Lighting.hlsl skips its own decode.
 		bool projectedDiffuseSRGB = false;
-		ankerl::unordered_dense::map<ShadowPipelineKey, std::uint32_t, ShadowPipelineKeyHash> shadowPipelines;
 		// A shadow input names its caster's key slot, not a pipeline, so one slot serves every mode. Append-only.
 		// shadowMapRows[mode][state][slot] is that slot's pipeline, or kNone while missing.
 		ankerl::unordered_dense::map<ShadowPipelineKey, std::uint32_t, ShadowPipelineKeyHash> shadowSlots;

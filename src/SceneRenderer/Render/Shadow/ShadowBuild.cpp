@@ -609,7 +609,6 @@ namespace SceneRenderer::Draws
 					const auto& states = a_in.modeRasterStates[m];
 					if (states.empty())
 						--a_out.setWaiting;
-					const std::uint32_t technique = ModeTechnique(a_tables, m, o);
 					const ShadowPipelineKey key{ BaseTechnique(a_tables, m, o), (object.flags & kObjectTwoSided) ? kRasterTwoSided : 0u,
 						VertexLayoutOf(a_tables.geometries[object.geometryIndex].vertexDesc) };
 					const auto slotIt = a_lookups.shadowSlots.find(key);
@@ -618,18 +617,8 @@ namespace SceneRenderer::Draws
 						continue;
 					}
 					// Every view of the mode must be able to draw it, or none does.
-					bool deferred = false, missing = false;
-					for (const std::uint32_t state : states) {
-						if (a_lookups.ShadowMapPipeline(m, state, slotIt->second) == Lookups::kNone) {
-							// Tells "not resolved yet" apart from "resolved to nothing".
-							const auto pipelineIt = a_lookups.shadowPipelines.find({ technique, key.rasterFlags, key.vertexLayout, state });
-							(pipelineIt == a_lookups.shadowPipelines.end() ? deferred : missing) = true;
-						}
-					}
-					if (deferred || missing || states.empty()) {
-						if (missing)
-							NoteDropped("shadows", "no shadow pipeline exists for its technique, layout and state",
-								fmt::format("technique {:X}, layout {:X}", technique, key.vertexLayout));
+					const bool deferred = std::ranges::any_of(states, [&](std::uint32_t a_state) { return a_lookups.ShadowMapPipeline(m, a_state, slotIt->second) == Lookups::kNone; });
+					if (deferred || states.empty()) {
 						a_out.deferredPipelines += deferred ? 1 : 0;
 						continue;
 					}
