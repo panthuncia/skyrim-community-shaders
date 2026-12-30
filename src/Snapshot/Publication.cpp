@@ -145,6 +145,7 @@ namespace Snapshot
 
 		std::atomic<std::uint64_t> g_currentId{ 0 };
 		std::atomic<std::uint64_t> g_lastGameId{ 0 };
+		std::atomic<std::uint64_t> g_loadEpoch{ 0 };
 		// The window proc's newest resize request: the width in the low word, and the serial stored last.
 		std::atomic<std::uint64_t> g_windowSize{ 0 };
 		std::atomic<std::uint64_t> g_windowSizeSerial{ 0 };
@@ -828,10 +829,9 @@ namespace Snapshot
 	void OnLoadingScreen(bool a_active)
 	{
 		if (a_active) {
-			Holders::Begin(Holders::Scope::Load);
+			g_loadEpoch.fetch_add(1, std::memory_order_acq_rel);
 			g_loadStartedPending.store(true, std::memory_order_release);
 		} else {
-			Holders::End(Holders::Scope::Load);
 			g_loadEndedPending.store(true, std::memory_order_release);
 		}
 	}
@@ -839,9 +839,5 @@ namespace Snapshot
 	void RegisterKeepWorldLive(KeepWorldLiveFn a_fn) { keepWorldLive = a_fn; }
 	bool WorldKeptLive() { return worldKeptLive; }
 
-	std::uint64_t LoadEpoch()
-	{
-		// The holder table's load epoch is odd while a load is open. This counts the loads begun.
-		return (Holders::Epoch(Holders::Scope::Load) + 1) / 2;
-	}
+	std::uint64_t LoadEpoch() { return g_loadEpoch.load(std::memory_order_acquire); }
 }

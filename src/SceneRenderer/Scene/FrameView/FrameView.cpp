@@ -264,7 +264,7 @@ namespace SceneRenderer::Scene
 
 	void FrameView::DropLeftWorldDeltas()
 	{
-		if (const auto world = ::Snapshot::Holders::Epoch(::Snapshot::Holders::Scope::World); !world || (world & 1))
+		if (!::Snapshot::Holders::WorldLeft())
 			return;
 		using Log = org::async::PublicationLog<PublicationDeltas>;
 		Log::Node* at = deltasCursor ? deltasCursor : channels.publicationLog.First();

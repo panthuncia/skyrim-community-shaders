@@ -116,7 +116,7 @@ namespace SceneRenderer::Scene
 	bool Coordinator::LeftWorld()
 	{
 		namespace H = ::Snapshot::Holders;
-		return H::Left(H::Scope::World) && !H::EndsDue(H::Scope::World, H::Side::Game);
+		return H::WorldLeft() && !H::EndsDue(H::Side::Game);
 	}
 
 	void Coordinator::RetiredReturned()

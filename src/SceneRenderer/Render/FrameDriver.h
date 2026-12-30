@@ -139,7 +139,7 @@ namespace SceneRenderer
 		void TicketSuperseded(const FrameTicket& a_old, const FrameTicket* a_fresh);
 		/**
 		 * @brief Main thread, when a loading screen starts or the main menu opens. Lets go of DCLF's last world scene, which would otherwise
-		 * keep the whole world in memory. Runs the World rows' game-side ends (Holders::End). The render side runs its own at its next frame
+		 * keep the whole world in memory. Runs the World rows' game-side ends (Holders::EndWorld). The render side runs its own at its next frame
 		 * end that draws no world, the scene lane at its next pass.
 		 */
 		void LeaveWorld();

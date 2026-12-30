@@ -344,8 +344,8 @@ namespace SceneRenderer
 	void FrameDriver::EndWorldBefore(const FrameTicket& a_ticket)
 	{
 		namespace H = ::Snapshot::Holders;
-		if (H::EndsDue(H::Scope::World, H::Side::Render) && H::Current(a_ticket.world))
-			H::RunEnds(H::Scope::World, H::Side::Render);
+		if (H::EndsDue(H::Side::Render) && H::Current(a_ticket.world))
+			H::RunEnds(H::Side::Render);
 	}
 
 	void FrameDriver::ExpectTicket(std::shared_ptr<const FrameTicket> a_ticket)
@@ -377,7 +377,7 @@ namespace SceneRenderer
 
 	void FrameDriver::MakeTicket(TicketScene a_scene)
 	{
-		::Snapshot::Holders::Begin(::Snapshot::Holders::Scope::World);
+		::Snapshot::Holders::BeginWorld();
 		auto previous = std::move(gameTicket);
 		{
 			const StallProbe::SlowScope slow("dclf: ticket", nullptr, kPartUs);
@@ -653,13 +653,13 @@ namespace SceneRenderer
 
 	void FrameDriver::LeaveWorld()
 	{
-		if (::Snapshot::Holders::End(::Snapshot::Holders::Scope::World))
+		if (::Snapshot::Holders::EndWorld())
 			logger::info("[DCLF] the world ended: DCLF lets go of its last world scene");
 	}
 
 	bool FrameDriver::OutOfWorld()
 	{
-		return ::Snapshot::Holders::Left(::Snapshot::Holders::Scope::World);
+		return ::Snapshot::Holders::WorldLeft();
 	}
 
 	namespace
@@ -757,10 +757,10 @@ namespace SceneRenderer
 		lastFrameUs = std::exchange(frameUs, 0.0);
 		const TimedPoint timed(frameUs);
 		// Only after a frame that draws no world, since a world frame still running may read the scene.
-		if (::Snapshot::Holders::EndsDue(::Snapshot::Holders::Scope::World, ::Snapshot::Holders::Side::Render)) {
+		if (::Snapshot::Holders::EndsDue(::Snapshot::Holders::Side::Render)) {
 			const auto kind = RenderGraph::Frame::Driver::Current().kind;
 			if (kind != RenderGraph::Frame::Kind::World && kind != RenderGraph::Frame::Kind::FrozenWorld)
-				::Snapshot::Holders::RunEnds(::Snapshot::Holders::Scope::World, ::Snapshot::Holders::Side::Render);
+				::Snapshot::Holders::RunEnds(::Snapshot::Holders::Side::Render);
 		}
 		LoadHold::OnFrameEnd();
 		Family::RecentOwners::EndFrame();

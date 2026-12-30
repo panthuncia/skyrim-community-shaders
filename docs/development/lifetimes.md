@@ -10,7 +10,7 @@ rules apply to every holder, and what the checks below read.
 | Bound     | Lives                                          | Let go by                                |
 | --------- | ---------------------------------------------- | ---------------------------------------- |
 | `Frame`   | until a render frame's GPU work is done        | the release lanes                        |
-| `World`   | from the first world frame to the world's end  | the row's end, at `End(World)`           |
+| `World`   | from the first world frame to the world's end  | the row's end, at `EndWorld`             |
 | `Record`  | as long as the scene mirror records the object | the mirror's let-go of that record       |
 | `Process` | caches, pools, persistent targets              | never ended, so the row states its limit |
 
@@ -28,9 +28,9 @@ point, which answers census requests, runs the side's out-of-world drains, and l
 
 | Side        | Thread                 | Ends run                                                                      | Counts run                                                     |
 | ----------- | ---------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `Game`      | the game's main thread | in `End(World)`, from `FrameDriver::LeaveWorld`                               | at the engine lane's drain                                     |
+| `Game`      | the game's main thread | in `EndWorld`, from `FrameDriver::LeaveWorld`                                 | at the engine lane's drain                                     |
 | `Render`    | the render thread      | `FrameDriver::EndFrame`, at the first frame that draws no world after the end | at the render lane's drain                                     |
-| `SceneLane` | the coordinator strand | at its first pass after the end (`End` wakes it)                              | at each pass; a request wakes it                               |
+| `SceneLane` | the coordinator strand | at its first pass after the end (`EndWorld` wakes it)                         | at each pass; a request wakes it                               |
 | `Any`       | none                   | ends run on the Game side                                                     | from any thread: the count takes its own lock or reads atomics |
 
 Ends run in the order of `Holders::EndOrder`; reading that enum gives the whole world-end sequence. Rows that one
@@ -44,7 +44,7 @@ holds, the end queues the release behind that job, and the row keeps counting th
 2. A hold is let go only through a release lane. Engine references go through `SceneRenderer::EngineReleases`
    (`PushOwner`, `PushReferences`), from any thread: the last release of an engine object runs on the main thread.
    `EngineReleases` is the scene renderer's way into `Snapshot::Retire`'s engine lane, so both names mean one queue.
-3. A scope's end comes from `Holders` only. Ask `Holders::Open(Scope::World)`, `Left`, or compare a stamp
+3. A world's end comes from `Holders` only. Ask `Holders::WorldOpen()`, `WorldLeft()`, or compare a stamp
    (`WorldStamp()` / `Current(stamp)`). Keep no "world ended" flag of your own.
 4. A `World` row has an end. After the end, and whatever it queued, has run, the row counts zero.
 5. A value handed between threads that belongs to a world carries the world stamp it was made in. The reader drops
@@ -116,7 +116,7 @@ A submodule exposes statistics getters only; its rows are adapters in CS (`Rende
 
 These run in every build. Each line below is an error.
 
-- **Settle check.** After `End(World)`, once all three sides ran their ends, the table is counted every 30
+- **Settle check.** After `EndWorld`, once all three sides ran their ends, the table is counted every 30
   main-thread ticks. When every `World` row reads zero: `[HOLDERS] world <n> released in <n> frames`. After 600 render
   frames, one error per row still holding: `[HOLDERS] held past world end: <row> ...`.
 - **Record check.** At the same count, the scene lane compares the mirror's geometry records with the record pins

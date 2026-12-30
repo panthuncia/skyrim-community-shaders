@@ -821,7 +821,7 @@ namespace SceneRenderer::Scene
 		// Out of the world no frame runs the walk that frees slots, and no publication takes the open batch. The first pass after the end resets
 		// the tables as at a load and closes the batch, which goes once the frame side let go of the earlier publications.
 		if (LeftWorld()) {
-			::Snapshot::Holders::RunEnds(::Snapshot::Holders::Scope::World, ::Snapshot::Holders::Side::SceneLane);
+			::Snapshot::Holders::RunEnds(::Snapshot::Holders::Side::SceneLane);
 			// The frame side returns the publications it held and then wakes a pass. Each batch returns as the last publication that may name it
 			// goes. Its leases go now, since no epoch runs.
 			DropReturnedPublications();
