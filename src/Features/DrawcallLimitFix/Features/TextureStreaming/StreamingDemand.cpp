@@ -7,7 +7,6 @@
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/Pipelines/ProgramFamilySlots.h"
 #include "SceneRenderer/Render/Direct/Direct.h"
-#include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
@@ -112,7 +111,7 @@ namespace DCLF::Features::Streaming
 		}
 	}
 
-	bool Demand(TextureStreaming::DemandSink& a_sink)
+	void Demand(TextureStreaming::DemandSink& a_sink)
 	{
 		if (auto taken = FrameValues::Get().TakeSpheres(FrameValues::SphereReader::Streaming)) {
 			spheres = std::move(taken);
@@ -126,19 +125,12 @@ namespace DCLF::Features::Streaming
 		const auto settings = TextureStreaming::GetSettings();
 		const bool useDistance = settings.distance, useFeedback = settings.feedback;
 		const float distanceScale = settings.distanceScale;
-		static std::uint64_t worldChanges = 0;
-		if (const auto changes = TextureStreaming::WorldChanges(); changes != worldChanges) {
-			worldChanges = changes;
-			materialReports.clear();
-			grassReports.clear();
-			spheres.reset();
-		}
 		const auto scene = LatestPublishedScene();
 		// The next scene's objects have other bounds.
 		if (!scene.tables)
 			spheres.reset();
 		if (!scene.tables || !scene.lookups || shownCamera.pixelsPerRadian <= 0.0f)
-			return false;
+			return;
 		const bool hidden = shownCamera.worldHidden;
 		const auto& tables = *scene.tables;
 		const auto& lookups = *scene.lookups;
@@ -188,18 +180,13 @@ namespace DCLF::Features::Streaming
 				previous = epoch == 1 ? TextureFeedback::kLastEpoch : epoch - 1;
 				next = epoch == TextureFeedback::kLastEpoch ? 1 : epoch + 1;
 			});
-			std::uint64_t reported = 0, finer = 0;
 			for (std::uint32_t material = 0; material < materials; ++material) {
 				auto& asked = footprints[material];
 				auto& report = materialReports[material];
-				const auto now = reportedBy(material);
-				reported += now ? 1 : 0;
-				finer += now && *now < asked.distance ? 1 : 0;
-				report.Step(lookups.materials[material].key.first, now, hidden);
+				report.Step(lookups.materials[material].key.first, reportedBy(material), hidden);
 				if (report.Kept())
 					asked.visible = std::min(asked.visible, report.footprint);
 			}
-			TextureStreaming::NoteFeedback(reported, finer);
 		}
 		GrassDemand(a_sink, measuring, worldCamera.pixelsPerRadian, distanceScale, hidden, reportedBy);
 		for (std::size_t material = 0; material < materials; ++material) {
@@ -215,7 +202,5 @@ namespace DCLF::Features::Streaming
 				note(footprints[material].distance, TextureStreaming::DemandKind::Distance);
 			note(footprints[material].visible, TextureStreaming::DemandKind::Visible);
 		}
-		// Under a load hold the scene still fills, so what it does not want yet may be needed at the hold's end. Memory pressure doesn't ask this.
-		return (!useDistance || spheres) && !LoadHold::Active();
 	}
 }

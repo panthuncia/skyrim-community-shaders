@@ -1,7 +1,7 @@
 #include "ViewAtmosphereVolume.h"
 
 #include "Deferred.h"
-#include "EnginePorts/Textures/NullTextures.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/DynamicCubemaps.h"
@@ -185,7 +185,6 @@ struct ViewAtmosphereVolume::Impl
 	RenderGraph::Programs::Fixed<ComputeProgram> inject, integrate, pyramidBase, pyramidMips;
 	RenderGraph::Frame::DeclaredTexture2D depthPyramid;
 	org::OwnedDescriptorBinding linearSampler, shadowSampler;
-	DCLF::NullTextures nulls{ kName };
 	std::shared_ptr<org::LatchBlock> latch;
 	std::shared_ptr<RenderGraph::RunGate> gate;
 	// Each version is born zero, which Written keeps from being read as history.
@@ -293,8 +292,8 @@ ViewAtmosphereVolume::Inputs ViewAtmosphereVolume::KeyAt(const RenderGraph::Fram
 void ViewAtmosphereVolume::AddPasses(const Inputs& a_inputs, RenderGraph::AnchorPasses::Builder& a_builder, const GraphResources::Resource& a_luminance,
 	const GraphResources::Resource& a_transmittance, const GraphResources::Resource& a_parameters)
 {
-	using Null = DCLF::NullTextures::Kind;
-	const auto null = [&](Null a_kind) { return Bind::Handle(impl->nulls(a_kind)); };
+	using Null = org::runtime::NullViewKind;
+	const auto null = [](Null a_kind) { return Bind::Handle(DCLF::GpuTextures::Get().NullIndex(a_kind)); };
 	const auto published = [&](bool a_bound, std::string_view a_id, Null a_kind) { return a_bound ? Bind::Published(a_id) : null(a_kind); };
 
 	// The pair's entries are set per direction.

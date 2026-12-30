@@ -30,19 +30,20 @@ stay whole and the engine's:
 
 A streamed texture's import waits for its base window, through two artifacts of DCLF's graph: `TextureWindow` reads the file and makes the window, and
 `TextureGate` waits for it and then runs the import. A worker submits the window's upload. When it is done, a lane shows the window: the graph's
-retired callback wakes it, and `GraphWindows::FrameTick`, after each Present, shows what no submission followed. Only a first window that nobody can
-hold yet goes that way. The render thread shows the others, after a Present. Until then the material stays unresolved, which keeps its objects out of the set. That is a
-short hole in every view. Drawing only the depth would be worse: a flat silhouette of the empty G-buffer.
+retired callback wakes it, and `GraphWindows::FrameTick`, after each Present, wakes it for uploads that no submission followed. Until then the
+material stays unresolved, which keeps its objects out of the set. That is a short hole in every view. Drawing only the depth would be worse: a flat
+silhouette of the empty G-buffer.
 
-**A new window** takes the old one's place as any moved texture does: it is named in `GpuTextures::RelocatedViews`, and holders resolve it again. The
-old window lives until its last user lets go. Objects never leave the set for it. Holders that don't follow such changes use `ResolveBinding`, which
-pins their texture at full size: tree LOD, landscape seams, frame textures.
+**A new window** takes the old one's place as any moved texture does, at any point of a frame: it is named in
+`GpuTextures::RelocatedViews`, and holders resolve it again. The old window lives until its last user lets go. Objects never leave the set for it.
+Holders that don't follow such changes use `ResolveBinding`, which pins their texture at full size: tree LOD, landscape seams, frame textures.
 
 **Grass** tells complex grass by one texel of the diffuse's finest mip, which a coarse window doesn't have. A job reads that texel from the file
 (`TextureStreaming::FileTexel`), and the grass row carries it.
 
-**A window that failed to load** leaves what was there. The worker asks again, for a missing base after about a second and for an upgrade after ten,
-until 8 tries in a row have failed (`TextureStreaming::TriesAgain`). A file that is given up is still tried now and then.
+**A window that failed to load** leaves what was there. The worker asks again after a second, and each further failure doubles the wait, up to about
+4 minutes. After 4 failed reads the file counts as broken (`TextureStreaming::TriesAgain`), but it is still tried. A lack of memory or descriptors
+never counts as a broken file.
 
 **A texture the game loaded but we could not take over** is a failure, never a normal state. `GpuTextures` logs each one with its path, its reason and
 `FAILURE`, once when it fails and once when it is given up, and says when a later try works. The regular report and a diagnostic capture hold the
@@ -60,9 +61,8 @@ A file that doesn't exist is no failure here: the engine puts its default textur
 
 One low-priority worker ticks four times a second, since memory use, waits, the rate limit and retries have no event to follow. Before a tick, the
 timer asks a frame for the objects' bounds, and the frame's answer runs the tick. While no frame runs, the next timer runs it with the last bounds.
-A change of worldspace (`WatchPlayerWorld`) runs a tick at once. For 32 ticks what the new scene does not want then goes without its wait. Ticks
-without a scene and its bounds, or under a load hold, release nothing that way and don't count. Memory over the target is freed at every tick. The render thread publishes its cameras once a frame, as one value. All demand is a **footprint**: log2 of the UV distance that one screen pixel covers. It doesn't
-depend on a texture's size, so one value serves all textures of a material.
+The render thread publishes its cameras once a frame, as one value. All demand is a **footprint**: log2 of the UV distance that one screen pixel
+covers. It doesn't depend on a texture's size, so one value serves all textures of a material.
 
 | Source                                  | What it gives                                                                                                                                                                                                 |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -85,11 +85,13 @@ and particle shaders report nothing and stay on the estimate.
 
 **When a size changes** (`TextureStreaming/Policy.h`):
 
-- An upgrade waits one tick, or none when 3 or more mips are missing. The rate setting limits how much is started per second. What is on screen comes
-  first. The workers have at most 8 upgrades at a time, so that a new object's base window doesn't queue behind them, and start the next one as
-  each is built.
-- A downgrade needs 2 mips of slack for about 5 s.
-- For about 8 s after the player goes to another worldspace, or between interior and exterior, what nothing wants goes at once.
+- An upgrade waits one tick, or none when 3 or more mips are missing. The rate setting limits how much is started per second, less
+  what is still on its way. What is on screen comes first.
+- A texture has one build at a time. It reads the wanted size when it starts, so a request in the queue is never out of date, and its end lets the
+  next one start.
+- One lane builds all windows but the first ones. The streaming domain's other thread stays free, so a new object's base window doesn't queue behind
+  them.
+- A downgrade needs 2 mips of slack for about 5 s. Over the allowance, the largest go without that until the rest fits.
 - The base window's largest side is 128 by default and always above 32: Lighting takes a texture of 32 or less for "no texture".
 
 ## The budget
@@ -132,24 +134,22 @@ There is no cache of base windows on disk: loading one takes about a millisecond
 
 ## The memory report
 
-Lines marked `[TextureReport]` say where file textures' memory is: when use first passes the target, at each new high, after a change of place, and at
-a diagnostic capture's start and end.
+Lines marked `[TextureReport]` say where file textures' memory is: when use first passes the target, at each new high, and at a diagnostic
+capture's start and end.
 
-| Part            | Read it as                                                                                                                         |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `streamed`      | What the windows take, and why each has its size. `pinned to full size` can't be taken back; the next line names who pinned it     |
-| `windows alive` | `LEFT BEHIND` counts windows that nothing shows and that should be gone: a leak, listed with the holders                           |
-| Loaded whole    | What the engine loaded itself, by the reason                                                                                       |
-| `UNEXPLAINED`   | Memory beyond those lists. It is large only while many textures are being freed. If it stays, something was let go and never freed |
+| Part           | Read it as                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| First line     | What the process uses against the target, what the windows may take, and how far detail is pulled back                         |
+| `streamed`     | What the windows take, and why each has its size. `pinned to full size` can't be taken back; the next line names who pinned it |
+| `LEFT BEHIND`  | Windows that nothing shows and that should be gone: a leak, listed with the holders. The line is missing when there are none   |
+| `loaded whole` | What the engine loaded itself, by the reason                                                                                   |
 
 A leak is a figure that grows from report to report while the place stays the same.
 
 ## Switches
 
-| Switch                                                                                                                                                            | Effect                                                                                               |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `CS_DCLF_TEX_STREAM`                                                                                                                                              | `0` turns streaming off, for comparisons. Over the menu's setting                                    |
-| `CS_DCLF_TEX_STREAM_DELAY_MS`                                                                                                                                     | Delays each window, to show what late ones look like                                                 |
-| `CS_DCLF_TEX_DISTANCE`, `CS_DCLF_TEX_FEEDBACK`                                                                                                                    | `0` turns one source off                                                                             |
-| `CS_DCLF_TEX_STREAM_BASE`, `CS_DCLF_TEX_STREAM_BUDGET_MB`, `CS_DCLF_TEX_STREAM_RATE_MB`, `CS_DCLF_TEX_STREAM_DISTANCE_SCALE`, `CS_DCLF_TEX_STREAM_VISIBLE_OFFSET` | Over the menu's settings                                                                             |
-| `CS_VRAM_BUDGET_MIB`                                                                                                                                              | A smaller budget for everything that reads the target, to test a smaller card. Not in Release builds |
+| Switch                        | Effect                                                                                               |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `CS_DCLF_TEX_STREAM`          | `0` turns streaming off, for comparisons. Over the menu's setting                                    |
+| `CS_DCLF_TEX_STREAM_DELAY_MS` | Delays each window, to show what late ones look like                                                 |
+| `CS_VRAM_BUDGET_MIB`          | A smaller budget for everything that reads the target, to test a smaller card. Not in Release builds |

@@ -68,28 +68,20 @@ namespace DCLF
 			TextureStreaming::SetSettings(settings);
 		}
 
-		// Texture streaming commands. tex-stats, tex-force=<top or -1>, tex-distance and tex-feedback=<0|1>, tex-budget=<MiB, 0 for driver>,
-		// tex-offset=<mips> and tex-dump=<name> to texture-<name>.tsv.
+		// Texture streaming commands. tex-stats, tex-budget=<MiB, 0 for none>, tex-offset=<mips> and tex-dump=<name> to
+		// texture-<name>.tsv.
 		bool RunTextureStreamingCommand(const std::string& a_command)
 		{
 			if (a_command == "dclf:tex-stats") {
 				const auto stats = TextureStreaming::GetStats();
-				logger::info("[TextureStreaming] {} textures ({} with windows, {} pinned), {} MiB resident, {} MiB wanted, of {} MiB; {} windows built ({} upgrades, {} downgrades, {} under pressure asked), {} MiB read, {} notes, {} feedback reports ({} finer than distance), {} failed, {} left to the engine",
-					stats.textures, stats.withWindow, stats.pinned, stats.residentBytes >> 20, stats.wantedBytes >> 20, stats.fullBytes >> 20, stats.windowsBuilt, stats.upgrades, stats.downgrades, stats.pressureDowngrades,
-					stats.bytesRead >> 20, stats.noted, stats.feedbackReported, stats.feedbackFiner, stats.loadFailures, stats.passedThrough);
+				logger::info("[TextureStreaming] {} textures ({} with windows, {} pinned), {} MiB resident, {} MiB wanted, of {} MiB; {} windows built ({} upgrades, {} downgrades asked), {} failed, {} left to the engine ({} of them failed)",
+					stats.textures, stats.withWindow, stats.pinned, stats.residentBytes >> 20, stats.wantedBytes >> 20, stats.fullBytes >> 20, stats.windowsBuilt, stats.upgrades, stats.downgrades,
+					stats.loadFailures, stats.passedThrough, stats.engineFailures);
 				logger::info("[TextureStreaming] target {} of budget {} MiB (card {}, driver {}): {} used, {} of it in system memory, {} not windows ({} outside ORG's allocator), {} allowed for windows, {} wanted, {} of that on screen; pulled back {:.2f} mips by distance, {:.2f} on screen; {} textures on screen coarser than asked for",
 					stats.targetBytes >> 20, stats.budgetBytes >> 20, stats.cardBytes >> 20, stats.driverBudgetBytes >> 20, stats.usedBytes >> 20, stats.overflowBytes >> 20, stats.otherBytes >> 20, stats.outsideBytes >> 20, stats.allowanceBytes >> 20, stats.wantedBytes >> 20, stats.visibleBytes >> 20, stats.distancePullback, stats.visiblePullback, stats.behind);
 				const auto readback = TextureFeedback::TakeReadbackStats();
 				logger::info("[TextureStreaming] feedback readback since the last report: {} copies read, {:.1f} frames old on average when read, {} at most", readback.reads,
 					readback.reads ? double(readback.ageFrames) / double(readback.reads) : 0.0, readback.maxAge);
-				logger::info("[TextureStreaming] left to the engine: {} loads, {} of them failed", stats.passedThrough, stats.engineFailures);
-				logger::info("[TextureStreaming] builds: {} first windows (read {} ms, create {} ms in all), {} later (read {} ms, create {} ms in all)", stats.baseBuilds, stats.baseReadMicroseconds / 1000,
-					stats.baseCreateMicroseconds / 1000, stats.otherBuilds, stats.otherReadMicroseconds / 1000, stats.otherCreateMicroseconds / 1000);
-				logger::info("[TextureStreaming] render graph windows: {} made, {} of them installed by a lane, the others in {} frames", stats.graphWindows, stats.graphWindowsOnLane, stats.graphInstallFrames);
-				return true;
-			}
-			if (const auto* top = ArgumentOf(a_command, "dclf:tex-force=")) {
-				TextureStreaming::ForceTop(std::atoi(top));
 				return true;
 			}
 			if (a_command == "dclf:tex-dump" || a_command.starts_with("dclf:tex-dump=")) {
@@ -105,11 +97,6 @@ namespace DCLF
 			}
 			if (const auto* megabytes = ArgumentOf(a_command, "dclf:tex-budget=")) {
 				EditStreaming([&](auto& a_settings) { a_settings.budgetMB = static_cast<std::uint32_t>(std::atoi(megabytes)); });
-				return true;
-			}
-			const bool distance = a_command.starts_with("dclf:tex-distance=");
-			if (distance || a_command.starts_with("dclf:tex-feedback=")) {
-				EditStreaming([&](auto& a_settings) { (distance ? a_settings.distance : a_settings.feedback) = a_command.back() != '0'; });
 				return true;
 			}
 			return false;

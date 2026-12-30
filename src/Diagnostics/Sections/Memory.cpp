@@ -116,7 +116,7 @@ namespace Diagnostics::Sections
 			j["windows"] = { { "allowance", stats.allowanceBytes }, { "resident", stats.residentBytes }, { "wanted", stats.wantedBytes }, { "wantedOnScreen", stats.visibleBytes },
 				{ "full", stats.fullBytes }, { "distancePullback", stats.distancePullback }, { "onScreenPullback", stats.visiblePullback } };
 			j["textures"] = { { "streamed", stats.textures }, { "withWindow", stats.withWindow }, { "pinned", stats.pinned },
-				{ "upgrades", stats.upgrades }, { "downgrades", stats.downgrades }, { "pressureDowngrades", stats.pressureDowngrades }, { "failed", stats.loadFailures },
+				{ "upgrades", stats.upgrades }, { "downgrades", stats.downgrades }, { "failed", stats.loadFailures },
 				{ "leftToTheEngine", stats.passedThrough } };
 			j["settings"] = { { "distance", settings.distance }, { "feedback", settings.feedback }, { "budgetMB", settings.budgetMB }, { "rateMB", settings.rateMB },
 				{ "onScreenOffset", settings.visibleOffset } };

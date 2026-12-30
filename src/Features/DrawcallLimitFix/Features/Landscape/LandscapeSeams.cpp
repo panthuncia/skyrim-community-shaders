@@ -181,7 +181,7 @@ namespace DCLF::Features::Landscape
 		{
 			auto& textures = GpuTextures::Get();
 			if (!a_view)
-				return textures.NullBinding();
+				return { .index = textures.NullIndex() };
 			auto& state = Bindings();
 			auto [it, inserted] = state.views.try_emplace(a_view);
 			auto& entry = it->second;
@@ -269,9 +269,8 @@ namespace DCLF::Features::Landscape
 			bool invalid = false, superseded = false;
 			for (std::size_t t = kFirstTexture; t < previous.bindings.size(); ++t) {
 				const auto& binding = previous.bindings[t];
-				// Null descriptors have device owners, not imports that Superseded can inspect.
 				invalid |= binding.index == GpuTextures::kInvalid || binding.pending;
-				superseded |= previous.views[t] && GpuTextures::Superseded(binding.owner.get());
+				superseded |= GpuTextures::Superseded(binding.owner.get());
 			}
 			const bool sourceChanged = previous.source != source, viewsChanged = previous.views != views;
 			const std::array why{ inserted, sourceChanged, viewsChanged, a_forced, invalid, superseded };

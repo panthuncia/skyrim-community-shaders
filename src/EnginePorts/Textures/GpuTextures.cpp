@@ -3,7 +3,6 @@
 #include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Backend.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
@@ -14,8 +13,9 @@
 
 #include "Globals.h"
 #include "Utils/D3D.h"
+#include "Utils/PrivateData.h"
 
-#include "EnginePorts/Pipeline/StateConversion.h"
+#include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Textures/EngineTextures.h"
 #include "EnginePorts/Textures/SideTextures.h"
 #include "EnginePorts/Textures/SlotView.h"
@@ -69,7 +69,6 @@ namespace DCLF
 		// Indexed by the shadow state's PSTextureAddressMode and PSTextureFilterMode. The engine's table is [6][5], and DCLF uses the first four rows.
 		constexpr std::uint32_t kAddressModes = 4;
 		constexpr std::uint32_t kFilterModes = 5;
-		const REL::RelocationID kSamplerTable{ 524751, 411366 };
 		static_assert(kAddressModes * kFilterModes == GpuTextures::kEngineSamplerCount);
 		// Alpha-tested foliage fills most of a shadow map, so each anisotropic sample costs there. Two keep nearly the coverage of the engine's full
 		// anisotropy. Trilinear blurs the mask and darkens shadows under trees.
@@ -175,9 +174,6 @@ namespace DCLF
 
 	struct GpuTextures::Impl
 	{
-		// Swapped whole, since preparation jobs read them too.
-		std::array<org::async::PublishedValue<const Binding>, 4> nullOf;
-
 		struct Entry;
 		struct Importer;
 		struct Work
@@ -187,7 +183,6 @@ namespace DCLF
 			Replies* replies = nullptr;
 			std::uint64_t cookie = 0;
 			std::uint64_t serial = 0;  // its entry in Importer::waiting
-			std::chrono::steady_clock::time_point queued = std::chrono::steady_clock::now();
 		};
 		struct Registry
 		{
@@ -210,9 +205,6 @@ namespace DCLF
 			std::uint64_t nextSerial = 0;
 			// Imports of a graph texture's own image, by its ID, for FollowMovedTextures.
 			ankerl::unordered_dense::map<std::uint64_t, std::vector<std::weak_ptr<Entry>>> byTexture;
-			// Superseded imports of streamed windows, for DescribeSuperseded.
-			std::vector<std::weak_ptr<Entry>> oldWindows;
-			std::size_t oldWindowsPruneAt = 256;
 			// Superseded views, oldest first, covering [logEnd - log.size(), logEnd).
 			std::deque<ID3D11ShaderResourceView*> log;
 			std::uint64_t logEnd = 0;
@@ -260,7 +252,7 @@ namespace DCLF
 			// Keeps the memory the descriptor reads after a move, until the import's owners let go.
 			std::shared_ptr<const org::BackingVersion> graphMemory;
 		};
-		struct Entry : std::enable_shared_from_this<Entry>
+		struct Entry
 		{
 			RoomNote room;  // of a graph window's import, which has no backing
 			winrt::com_ptr<ID3D11ShaderResourceView> view;
@@ -305,21 +297,6 @@ namespace DCLF
 			// Textures, each counted once until it is taken over.
 			std::atomic<std::uint32_t> failedTextures{ 0 }, givenUpTextures{ 0 }, takenOverLater{ 0 };
 			std::atomic<std::uint64_t> importedAsync{ 0 };
-			// For CS_DCLF_STATS, under timesLock.
-			std::mutex timesLock;
-			float queuedMax = 0, answerMax = 0;
-			std::vector<std::pair<float, std::string>> slowest;
-		};
-		struct ImportSteps
-		{
-			float window = 0, describe = 0, wrap = 0, view = 0;
-		};
-		static thread_local ImportSteps t_importSteps;  // defined after Impl: Clang needs its member initializers complete
-		struct StepTimer
-		{
-			float& step;
-			std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-			~StepTimer() { step += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count(); }
 		};
 		// Retained from the graph, not the epoch, so imports can run outside any epoch.
 		struct ImportContext
@@ -360,11 +337,10 @@ namespace DCLF
 			};
 			struct Waiting
 			{
-				const ID3D11ShaderResourceView* view = nullptr;  // an identity, alive while the entry is
+				ID3D11ShaderResourceView* view = nullptr;  // alive while the entry is
 				std::uint32_t sourceTag = ~0u;
 				Stage stage = Stage::Queued;
 				std::chrono::steady_clock::time_point since;
-				std::string path;
 			};
 			std::mutex waitingLock;
 			std::map<std::uint64_t, Waiting> waiting;
@@ -410,21 +386,14 @@ namespace DCLF
 				return made;
 			});
 		}
-		std::array<std::uint32_t, kSamplerCount> samplers{};
-		std::array<org::OwnedDescriptorBinding, kSamplerCount> samplerBindings{};
-		std::array<bool, kSamplerCount> samplerFailed{};
-		struct BiasedSamplerSet
-		{
-			std::array<std::uint32_t, kEngineSamplerCount> indices{};
-			std::array<org::OwnedDescriptorBinding, kEngineSamplerCount> bindings{};
-		};
-		std::map<float, BiasedSamplerSet> biasedSamplers;
-		/** @brief False while the engine has none. */
-		static bool EngineSamplerDesc(std::size_t a_tableKey, D3D11_SAMPLER_DESC& a_out);
-		/** @brief Made once, with the anisotropy of the engine's state at a_tableKey capped. */
-		std::uint32_t SamplerAt(std::size_t a_key, std::size_t a_tableKey, UINT a_maxAnisotropy, Stats& a_stats);
+		// All made at the first use after the engine's. Never replaced.
+		org::async::PublishedValue<const EngineSamplers> samplers;
+		/** @brief Null before the engine and the graph are up. Any thread. */
+		std::shared_ptr<const EngineSamplers> Samplers();
 		// By NullViewKind. Never replaced.
 		std::array<org::async::PublishedValue<const org::OwnedDescriptorBinding>, static_cast<std::size_t>(org::runtime::NullViewKind::Count)> nullViews;
+		/** @brief Its owner is no import, so Superseded and KindOf must not be asked about it. Any thread. */
+		Binding Null(org::runtime::NullViewKind a_kind);
 
 		~Impl()
 		{
@@ -464,51 +433,30 @@ namespace DCLF
 		// Set while a view is tagged under the registry lock: a token the tag replaces must not take the lock again.
 		static inline thread_local bool t_tagging = false;
 		/** @brief The private data of a view whose import failed. The view releases it when it dies, which erases the slot. */
-		struct FailedToken final : IUnknown
+		struct FailedToken
 		{
-			std::atomic<ULONG> references{ 1 };
 			std::weak_ptr<Registry> registry;
 			ID3D11ShaderResourceView* key = nullptr;  // an identity
 			std::uint64_t serial = 0;
 			// What was logged of the texture. Under the registry lock.
 			bool givenUp = false, takenOver = false;
 
-			HRESULT STDMETHODCALLTYPE QueryInterface(REFIID a_iid, void** a_out) override
+			~FailedToken()
 			{
-				if (!a_out)
-					return E_POINTER;
-				if (a_iid != __uuidof(IUnknown)) {
-					*a_out = nullptr;
-					return E_NOINTERFACE;
-				}
-				AddRef();
-				*a_out = static_cast<IUnknown*>(this);
-				return S_OK;
-			}
-			ULONG STDMETHODCALLTYPE AddRef() override { return references.fetch_add(1, std::memory_order_relaxed) + 1; }
-			ULONG STDMETHODCALLTYPE Release() override
-			{
-				const ULONG left = references.fetch_sub(1, std::memory_order_acq_rel) - 1;
-				if (!left) {
-					if (!t_tagging)
-						if (const auto owner = registry.lock()) {
-							std::scoped_lock lock(owner->mutex);
-							if (const auto found = owner->entries.find(key); found != owner->entries.end() && found->second.failed && found->second.serial == serial)
-								owner->entries.erase(found);
-						}
-					delete this;
-				}
-				return left;
+				const auto owner = t_tagging ? nullptr : registry.lock();
+				if (!owner)
+					return;
+				std::scoped_lock lock(owner->mutex);
+				if (const auto found = owner->entries.find(key); found != owner->entries.end() && found->second.failed && found->second.serial == serial)
+					owner->entries.erase(found);
 			}
 		};
 		/** @brief a_use gets the view's FailedToken, if it has one. a_view must be alive. */
 		template <class Use>
 		static void WithToken(ID3D11ShaderResourceView* a_view, Use&& a_use)
 		{
-			winrt::com_ptr<IUnknown> stored;
-			UINT size = sizeof(IUnknown*);
-			if (SUCCEEDED(a_view->GetPrivateData(kFailedTag, &size, stored.put_void())) && size == sizeof(IUnknown*) && stored)
-				a_use(*static_cast<FailedToken*>(stored.get()));
+			if (const auto token = Util::PrivateData<FailedToken>::Of(a_view, kFailedTag))
+				a_use(token->value);
 		}
 		/**
 		 * @brief Tags a failed import's view. Returns whether to log it: a texture's first failure, and the one that gives it up. Under the registry
@@ -521,15 +469,9 @@ namespace DCLF
 				known = !a_token.takenOver;
 				knownGivenUp = known && a_token.givenUp;
 			});
-			auto* token = new FailedToken();
-			token->registry = a_entry.registry;
-			token->key = a_entry.key;
-			token->serial = a_entry.serial;
-			token->givenUp = a_givenUp || knownGivenUp;
 			t_tagging = true;
-			a_entry.view->SetPrivateDataInterface(kFailedTag, token);
+			Util::PrivateData<FailedToken>::Make(a_entry.registry, a_entry.key, a_entry.serial, a_givenUp || knownGivenUp)->Attach(a_entry.view.get(), kFailedTag);
 			t_tagging = false;
-			token->Release();
 			if (!known)
 				a_counters.failedTextures.fetch_add(1, std::memory_order_relaxed);
 			const bool giveUp = a_givenUp && !knownGivenUp;
@@ -556,13 +498,6 @@ namespace DCLF
 				return;
 			if (const auto found = a_registry.entries.find(a_entry.key); found != a_registry.entries.end() && found->second.serial == a_entry.serial)
 				a_registry.entries.erase(found);
-			if (a_entry.graphWindow) {
-				if (a_registry.oldWindows.size() >= a_registry.oldWindowsPruneAt) {
-					std::erase_if(a_registry.oldWindows, [](const auto& a_old) { return a_old.expired(); });
-					a_registry.oldWindowsPruneAt = std::max<std::size_t>(256, a_registry.oldWindows.size() * 2);
-				}
-				a_registry.oldWindows.push_back(a_entry.weak_from_this());
-			}
 			LogChanged(a_registry, a_entry.key);
 		}
 
@@ -716,26 +651,6 @@ namespace DCLF
 				a_registry.entries.erase(found);
 			}
 			return Found::Unknown;
-		}
-
-		// A streamed shell has no storage, so its current window is imported. A worker makes a missing base window. A frame thread never reads the
-		// file: without a window there the load has failed, and the streamer tries again. a_graph gets an owner when the render graph owns the window.
-		static bool StreamedWindow(Entry& a_entry, winrt::com_ptr<ID3D11ShaderResourceView>& a_window, TextureStreaming::GraphWindow& a_graph)
-		{
-			a_window.attach(TextureStreaming::CurrentWindow(a_entry.view.get(), a_graph));
-			if (!a_window) {
-				const auto streamed = TextureStreaming::IdOf(a_entry.view.get());
-				if (!streamed)
-					return true;
-				if (!RenderGraph::Frame::OnExecutorThread())
-					return false;
-				TextureStreaming::BuildWindow(streamed, TextureStreaming::kBaseTop);
-				a_window.attach(TextureStreaming::CurrentWindow(a_entry.view.get(), a_graph));
-				if (!a_window)
-					return false;
-			}
-			a_entry.window = a_window.get();
-			return true;
 		}
 
 		static void NoteImported([[maybe_unused]] std::uint32_t a_sourceTag)
@@ -948,105 +863,59 @@ namespace DCLF
 				const auto view = copy->srv;
 				return ImportEngineTexture(a_entry, std::move(copy), view, a_context, a_sourceTag);
 			}
-			winrt::com_ptr<ID3D11ShaderResourceView> window;
-			TextureStreaming::GraphWindow graph;
-			{
-				StepTimer timer{ t_importSteps.window };
-				if (!StreamedWindow(a_entry, window, graph)) {
-					a_entry.retry = ImportRetry::Contents;  // also for a file that counts as broken: its window may come much later
-					return FailImport(a_entry, ImportFailure::NotImage, "no part of its file could be loaded");
-				}
-			}
-			if (graph.owner) {
-				a_entry.graphWindow = std::move(graph.owner);
-				a_entry.index = graph.index;
+			// A streamed shell has no storage, so its window is read.
+			if (auto streamed = TextureStreaming::CurrentWindow(a_entry.view.get()); streamed.owner) {
+				a_entry.window = streamed.owner.get();
+				a_entry.index = streamed.index;
+				a_entry.graphWindow = std::move(streamed.owner);
 				NoteImported(a_sourceTag);
 				return ImportFailure::None;
 			}
-			auto* view = RenderGraph::Engine::Tripwire::Unwrap(window ? window.get() : a_entry.view.get());
+			if (TextureStreaming::IdOf(a_entry.view.get())) {
+				a_entry.retry = ImportRetry::Contents;  // also for a file that counts as broken: its window may come much later
+				return FailImport(a_entry, ImportFailure::NotImage, "no part of its file could be loaded");
+			}
+			auto* view = RenderGraph::Engine::Tripwire::Unwrap(a_entry.view.get());
 			D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
 			view->GetDesc(&viewDesc);
 			rhi::SrvDesc srv{};
-			winrt::com_ptr<ID3D11Resource> bufferResource;
-			const bool structured = viewDesc.ViewDimension == D3D11_SRV_DIMENSION_BUFFER && viewDesc.Format == DXGI_FORMAT_UNKNOWN;
-			if (structured) {
-				view->GetResource(bufferResource.put());
-				auto buffer = bufferResource.try_as<ID3D11Buffer>();
-				D3D11_BUFFER_DESC desc{};
-				if (!buffer)
-					RenderGraph::Fatal("Texture import", std::format("a structured buffer view has no buffer. Asked for by {}", SourceName(a_sourceTag)));
-				buffer->GetDesc(&desc);
-				if (!desc.StructureByteStride || desc.StructureByteStride % 4)
-					return FailImport(a_entry, ImportFailure::View, "its structure size is not a multiple of 4 bytes");
-				// Vulkan reads structured and raw views alike. The range is in words, so the buffer's own offset need not be a multiple of the stride.
-				srv.dimension = rhi::SrvDim::Buffer;
-				srv.buffer.kind = rhi::BufferViewKind::Raw;
-				srv.buffer.firstElement = std::uint64_t(viewDesc.Buffer.FirstElement) * desc.StructureByteStride / 4;
-				srv.buffer.numElements = viewDesc.Buffer.NumElements * (desc.StructureByteStride / 4);
-			} else if (!DescribeView(viewDesc, srv)) {
+			if (!DescribeView(viewDesc, srv))
 				return FailImport(a_entry, ImportFailure::View,
 					std::format("its view's format {} or dimension {} is not supported", static_cast<int>(viewDesc.Format), static_cast<int>(viewDesc.ViewDimension)));
-			}
 
 			NativeResourceInfo info{};
 			std::shared_ptr<org::Resource> graphResource;
 			{
 				DCLF_ZONE("CS.DCLF.Texture.Import.DescribeResource");
-				StepTimer timer{ t_importSteps.describe };
-				// WhyNotDescribed and DescribeResource take an image's view but the buffer itself.
-				IUnknown* object = structured ? static_cast<IUnknown*>(bufferResource.get()) : view;
-				if (!RenderGraph::Engine::Native::DescribeResource(object, info))
+				if (!RenderGraph::Engine::Native::DescribeResource(view, info))
 					return FailImport(a_entry, ImportFailure::NotImage,
-						std::format("native could not describe its {}: {}", window ? "window" : "view", RenderGraph::Engine::Native::WhyNotDescribed(object)));
-				if (info.kind != (structured ? NativeResourceKind::Buffer : NativeResourceKind::Image))
-					return FailImport(a_entry, ImportFailure::NotImage, std::format("its view is {} but its GPU resource is kind {}", structured ? "a buffer's" : "an image's", static_cast<int>(info.kind)));
+						std::format("native could not describe its view: {}", RenderGraph::Engine::Native::WhyNotDescribed(view)));
+				if (info.kind != NativeResourceKind::Image)
+					return FailImport(a_entry, ImportFailure::NotImage, std::format("its view is an image's but its GPU resource is kind {}", static_cast<int>(info.kind)));
 			}
-			if (structured && ::RenderGraph::Backend::IsD3D12()) {
-				const auto& buffer = info.buffer;
-				if (buffer.offset % 4)
-					return FailImport(a_entry, ImportFailure::Import, "its buffer offset is not a multiple of 4");
-				a_entry.image = RenderGraph::ImportD3D12Resource(a_context.device, reinterpret_cast<void*>(buffer.buffer), "DCLF imported structured buffer");
+			const auto& image = info.image;
+			// The descriptor names the layout the image rests in. The graph never moves these images.
+			if (!RenderGraph::HomeLayoutOf(image.layout))
+				RenderGraph::Fatal("Texture import", std::format("the image of '{}' rests in Vulkan layout {}, and native keeps its images in GENERAL or SHADER_READ_ONLY",
+														 Describe(a_entry.view.get()).name, static_cast<int>(image.layout)));
+
+			// Aftermath reports Vulkan object names at a fault.
+			const auto importName = std::format("DCLF texture image {:#x} SRV {:#x}",
+				reinterpret_cast<std::uintptr_t>(image.image), reinterpret_cast<std::uintptr_t>(view));
+			// A raw import of a GENERAL image names GENERAL, but the graph reads it in a read-only layout, so the graph's own image is viewed.
+			if (image.layout == VK_IMAGE_LAYOUT_GENERAL)
+				if (auto entry = RenderGraph::ImageRegistry::Find(reinterpret_cast<std::uint64_t>(image.image));
+					entry && entry->resource && !entry->resource->CommonLayoutOnly())
+					graphResource = std::move(entry->resource);
+			if (!graphResource) {
+				DCLF_ZONE("CS.DCLF.Texture.Import.WrapImage");
+				a_entry.image = RenderGraph::ImportRawImage(a_context.device, image, importName.c_str());
 				if (!a_entry.image)
-					return FailImport(a_entry, ImportFailure::Import, "its D3D12 buffer could not be imported");
-				srv.buffer.firstElement += buffer.offset / 4;
-			} else if (structured) {
-				const auto& buffer = info.buffer;
-				if (buffer.offset % 4 || !(buffer.usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT))
-					return FailImport(a_entry, ImportFailure::Import, "its buffer has a bad offset or no device address");
-				rhi::vulkan::ImportedBufferDesc import{};
-				import.buffer = reinterpret_cast<VkBuffer>(buffer.buffer);
-				import.size = buffer.offset + buffer.size;
-				import.usage = buffer.usage;
-				import.debugName = "DCLF imported structured buffer";
-				if (rhi::vulkan::import_buffer(a_context.device, import, a_entry.image) != rhi::Result::Ok || !a_entry.image)
-					return FailImport(a_entry, ImportFailure::Import, "its Vulkan buffer could not be imported");
-				srv.buffer.firstElement += buffer.offset / 4;
-			} else {
-				const auto& image = info.image;
-				// The descriptor names the layout the image rests in. The graph never moves these images.
-				if (!RenderGraph::HomeLayoutOf(image.layout))
-					RenderGraph::Fatal("Texture import", std::format("the image of '{}' rests in Vulkan layout {}, and native keeps its images in GENERAL or SHADER_READ_ONLY",
-															 Describe(a_entry.view.get()).name, static_cast<int>(image.layout)));
-
-				// Aftermath reports Vulkan object names at a fault.
-				const auto importName = std::format("DCLF texture image {:#x} SRV {:#x}",
-					reinterpret_cast<std::uintptr_t>(image.image), reinterpret_cast<std::uintptr_t>(view));
-				// A raw import of a GENERAL image names GENERAL, but the graph reads it in a read-only layout, so the graph's own image is viewed.
-				if (image.layout == VK_IMAGE_LAYOUT_GENERAL)
-					if (auto entry = RenderGraph::ImageRegistry::Find(reinterpret_cast<std::uint64_t>(image.image));
-						entry && entry->resource && !entry->resource->CommonLayoutOnly())
-						graphResource = std::move(entry->resource);
-				if (!graphResource) {
-					DCLF_ZONE("CS.DCLF.Texture.Import.WrapImage");
-					StepTimer timer{ t_importSteps.wrap };
-					a_entry.image = RenderGraph::ImportRawImage(a_context.device, image, importName.c_str());
-					if (!a_entry.image)
-						return FailImport(a_entry, ImportFailure::Import, std::format("BasicRHI could not import its image ({})", Describe(image)));
-				}
-
-				if (!ViewMappingOf(a_context.device, srv.formatOverride, image.components, image.viewFormat, srv.componentMapping))
-					return FailImport(a_entry, ImportFailure::View, std::format("BasicRHI and the D3D11 device store its format differently ({})", Describe(image)));
+					return FailImport(a_entry, ImportFailure::Import, std::format("BasicRHI could not import its image ({})", Describe(image)));
 			}
+
+			if (!ViewMappingOf(a_context.device, srv.formatOverride, image.components, image.viewFormat, srv.componentMapping))
+				return FailImport(a_entry, ImportFailure::View, std::format("BasicRHI and the D3D11 device store its format differently ({})", Describe(image)));
 			auto backing = a_context.cleanup->Make<ImportedBacking>();
 			backing->view.copy_from(view);
 			backing->image = std::move(a_entry.image);
@@ -1062,10 +931,9 @@ namespace DCLF
 			                                                      backing->image.Get();
 			{
 				DCLF_ZONE("CS.DCLF.Texture.Import.CreateView");
-				StepTimer timer{ t_importSteps.view };
 				if (std::string error; !MakeDescriptor(a_entry, a_context, viewed, backing, srv, error))
 					return FailImport(a_entry, ImportFailure::View,
-						std::format("its descriptor could not be created: {}; {}", error, structured ? std::string("a structured buffer") : Describe(info.image)));
+						std::format("its descriptor could not be created: {}; {}", error, Describe(image)));
 			}
 			a_entry.index = a_entry.binding.Index();
 			NoteImported(a_sourceTag);
@@ -1128,9 +996,7 @@ namespace DCLF
 		{
 			if (const auto copy = SideTextures::Current(a_view))
 				return copy.get();
-			winrt::com_ptr<ID3D11ShaderResourceView> window;
-			window.attach(TextureStreaming::CurrentWindow(a_view));
-			return window.get();
+			return TextureStreaming::CurrentWindow(a_view).owner.get();
 		}
 
 		static bool HasWindow(ID3D11ShaderResourceView* a_view) { return WindowOf(a_view) != nullptr; }
@@ -1254,34 +1120,6 @@ namespace DCLF
 		static void Answer(Importer& a_importer, Work& a_work, const Published& a_published)
 		{
 			DCLF_ZONE("CS.DCLF.Texture.Answer");
-			const auto started = std::chrono::steady_clock::now();
-			t_importSteps = {};
-			struct Timing
-			{
-				const Work& work;
-				const Published& published;
-				std::chrono::steady_clock::time_point started;
-				std::uint32_t sourceTag;
-				~Timing()
-				{
-					if (!GpuTextures::sceneHooks.statistics || !GpuTextures::sceneHooks.statistics())
-						return;
-					const auto ms = [](std::chrono::steady_clock::duration a_span) { return std::chrono::duration<float, std::milli>(a_span).count(); };
-					const float queued = ms(started - work.queued), answer = ms(std::chrono::steady_clock::now() - started);
-					auto& counters = *published.counters;
-					std::scoped_lock lock(counters.timesLock);
-					counters.queuedMax = (std::max)(counters.queuedMax, queued);
-					counters.answerMax = (std::max)(counters.answerMax, answer);
-					if (answer < 20.0f)
-						return;
-					const auto& s = t_importSteps;
-					counters.slowest.emplace_back(answer, std::format("{:.0f} ms (queued {:.0f} ms; window {:.0f}, describe {:.0f}, wrap {:.0f}, view {:.0f}; tag {})", answer, queued,
-															  s.window, s.describe, s.wrap, s.view, sourceTag));
-					std::ranges::sort(counters.slowest, std::greater{}, &std::pair<float, std::string>::first);
-					if (counters.slowest.size() > 6)
-						counters.slowest.resize(6);
-				}
-			} timing{ a_work, a_published, started, a_work.sourceTag };
 			a_importer.Enter(a_work.serial, Importer::Stage::Importing);
 			auto* key = a_work.view.get();
 			if (!key) {
@@ -1365,7 +1203,6 @@ namespace DCLF
 			importer->Notify();
 		}
 	};
-	thread_local GpuTextures::Impl::ImportSteps GpuTextures::Impl::t_importSteps;
 
 	GpuTextures::GpuTextures() :
 		impl(std::make_unique<Impl>())
@@ -1389,7 +1226,7 @@ namespace DCLF
 		static constexpr std::pair<Source, const char*> kSources[] = { { Source::DeferredComposite, "deferred composite" },
 			{ Source::VolumetricClouds, "volumetric clouds" }, { Source::PhysicalSky, "physical sky" }, { Source::CloudMaps, "cloud maps" },
 			{ Source::Scaleform, "Scaleform" }, { Source::ImGui, "ImGui" },
-			{ Source::ShadowDiffuse, "shadow diffuse" }, { Source::FamilyNull, "family null view" }, { Source::FamilyHeader, "family header" },
+			{ Source::ShadowDiffuse, "shadow diffuse" }, { Source::FamilyHeader, "family header" },
 			{ Source::FrameSlot, "frame slot" }, { Source::Mask, "pipeline mask" }, { Source::Projected, "projected decal" },
 			{ Source::Feature, "material feature" }, { Source::Material, "material slot" } };
 		if (a_tag == ~0u)
@@ -1415,7 +1252,7 @@ namespace DCLF
 
 	Util::Resolved<GpuTextures::Binding> GpuTextures::ResolveFollowingWindow(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, std::source_location a_where)
 	{
-		// An import without a window would read its file here.
+		// An import without a window fails.
 		if (a_view && !TextureStreaming::BaseReady(a_view)) {
 			TextureStreaming::RequestBase(a_view);
 			return Util::Resolved<Binding>::Pending(Util::Wake::WindowInstalled, "it is streaming in");
@@ -1537,97 +1374,9 @@ namespace DCLF
 		}
 	}
 
-	ID3D11ShaderResourceView* GpuTextures::NullView(ViewKind a_kind)
-	{
-		if (a_kind == ViewKind::Buffer)
-			return nullptr;
-		// The null descriptor is a 2D view, so each other kind needs a texture.
-		struct NullViews
-		{
-			winrt::com_ptr<ID3D11ShaderResourceView> texture2D, texture2DArray, texture3D, cube;
-		};
-		static const NullViews nulls = [] {
-			NullViews out;
-			auto* device = globals::d3d::device;
-			if (!device)
-				return out;
-			const float zero[4 * 6]{};
-			std::array<D3D11_SUBRESOURCE_DATA, 6> data{};
-			for (auto& slice : data)
-				slice = { .pSysMem = zero, .SysMemPitch = 16, .SysMemSlicePitch = 16 };
-			const auto make2D = [&](std::uint32_t a_slices, std::uint32_t a_misc, const D3D11_SHADER_RESOURCE_VIEW_DESC* a_view, const char* a_name,
-									winrt::com_ptr<ID3D11ShaderResourceView>& a_out) {
-				const D3D11_TEXTURE2D_DESC desc{ .Width = 1,
-					.Height = 1,
-					.MipLevels = 1,
-					.ArraySize = a_slices,
-					.Format = DXGI_FORMAT_R32G32B32A32_FLOAT,
-					.SampleDesc = { .Count = 1 },
-					.Usage = D3D11_USAGE_DEFAULT,
-					.BindFlags = D3D11_BIND_SHADER_RESOURCE,
-					.MiscFlags = a_misc };
-				winrt::com_ptr<ID3D11Texture2D> texture;
-				if (FAILED(device->CreateTexture2D(&desc, data.data(), texture.put())) || FAILED(device->CreateShaderResourceView(texture.get(), a_view, a_out.put())))
-					return;
-				Util::SetResourceName(texture.get(), a_name);
-			};
-			make2D(1, 0, nullptr, "DCLF::GpuTextures::Null2D", out.texture2D);
-			D3D11_SHADER_RESOURCE_VIEW_DESC arrayView{ .Format = DXGI_FORMAT_R32G32B32A32_FLOAT, .ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY };
-			arrayView.Texture2DArray = { .MostDetailedMip = 0, .MipLevels = 1, .FirstArraySlice = 0, .ArraySize = 1 };
-			make2D(1, 0, &arrayView, "DCLF::GpuTextures::Null2DArray", out.texture2DArray);
-			make2D(6, D3D11_RESOURCE_MISC_TEXTURECUBE, nullptr, "DCLF::GpuTextures::NullCube", out.cube);
-			const D3D11_TEXTURE3D_DESC volume{ .Width = 1,
-				.Height = 1,
-				.Depth = 1,
-				.MipLevels = 1,
-				.Format = DXGI_FORMAT_R32G32B32A32_FLOAT,
-				.Usage = D3D11_USAGE_DEFAULT,
-				.BindFlags = D3D11_BIND_SHADER_RESOURCE };
-			winrt::com_ptr<ID3D11Texture3D> texture3D;
-			if (SUCCEEDED(device->CreateTexture3D(&volume, data.data(), texture3D.put())) &&
-				SUCCEEDED(device->CreateShaderResourceView(texture3D.get(), nullptr, out.texture3D.put())))
-				Util::SetResourceName(texture3D.get(), "DCLF::GpuTextures::Null3D");
-			if (!out.texture2D || !out.texture2DArray || !out.cube || !out.texture3D)
-				logger::error("[DCLF] textures: the null views by kind could not be made; a family's draw with an empty slot is refused");
-			return out;
-		}();
-		return a_kind == ViewKind::Cube           ? nulls.cube.get() :
-		       a_kind == ViewKind::Texture3D      ? nulls.texture3D.get() :
-		       a_kind == ViewKind::Texture2DArray ? nulls.texture2DArray.get() :
-		                                            nulls.texture2D.get();
-	}
-
-	GpuTextures::Binding GpuTextures::NullOf(ViewKind a_kind)
-	{
-		if (a_kind == ViewKind::Buffer)
-			return { .index = NullIndex(org::runtime::NullViewKind::StructuredBuffer) };
-		// Two threads that miss together both resolve, and either result is valid.
-		auto& cached = impl->nullOf[static_cast<std::size_t>(a_kind)];
-		if (const auto hit = cached.Read(); hit && !Superseded(hit->owner.get()))
-			return *hit;
-		auto* view = NullView(a_kind);
-		Impl::ImportContext context;
-		if (!view || !Impl::MakeContext(context))
-			return {};
-		impl->cleanup.store(context.cleanup, std::memory_order_release);
-		const auto registry = impl->RegistryOrMake(*context.cleanup);
-		std::shared_ptr<Impl::Entry> entry;
-		{
-			// Outside the registry, so nobody ever waits for a null view.
-			std::scoped_lock lock(registry->mutex);
-			entry = Impl::MakeEntry(registry, context, view);
-		}
-		if (Impl::ImportAndRegister(*impl->importer, *registry, context, *impl->counters, entry, Tag(Source::FamilyNull, static_cast<std::uint32_t>(a_kind))) != ImportFailure::None ||
-			entry->index == kInvalid)
-			return {};
-		Binding binding{ entry->index, entry };
-		cached.Publish(std::make_shared<const Binding>(binding));
-		return binding;
-	}
-
 	GpuTextures::Binding GpuTextures::OfKind(Binding a_import, ViewKind a_kind)
 	{
-		return !a_import.owner || KindOf(a_import.owner.get()) == a_kind ? std::move(a_import) : NullOf(a_kind);
+		return !a_import.owner || KindOf(a_import.owner.get()) == a_kind ? std::move(a_import) : Binding{ .index = NullIndex(a_kind) };
 	}
 
 	Util::Resolved<GpuTextures::Binding> GpuTextures::OrNull(Util::Resolved<Binding> a_resolved, ViewKind a_kind)
@@ -1635,8 +1384,9 @@ namespace DCLF
 		if (a_resolved.State().Waits())
 			return a_resolved;
 		Binding binding;
-		auto null = a_resolved.Take(binding).Ready() ? OfKind(std::move(binding), a_kind) : NullOf(a_kind);
-		return null ? Util::Resolved<Binding>::Ready(std::move(null)) : Util::Resolved<Binding>::Never("the null view of its kind could not be made");
+		if (a_resolved.Take(binding).Ready())
+			return Util::Resolved<Binding>::Ready(OfKind(std::move(binding), a_kind));
+		return Util::Resolved<Binding>::Ready({ .index = NullIndex(a_kind) });
 	}
 
 	std::string GpuTextures::DescribeFailure(ID3D11ShaderResourceView* a_view, std::uint32_t a_slot, const Util::Outcome& a_outcome)
@@ -1670,15 +1420,10 @@ namespace DCLF
 		const bool gate = streamed && !TextureStreaming::BaseReady(a_view);
 		const bool sideGate = !streamed && SideTextures::Waiting(a_view);
 		{
-			Impl::Importer::Waiting waiting{ a_view, a_sourceTag, gate || sideGate ? Impl::Importer::Stage::Gated : Impl::Importer::Stage::Queued, std::chrono::steady_clock::now(), {} };
-			std::uint32_t resident = 0, wanted = 0;
-			if (streamed)
-				TextureStreaming::Describe(a_view, waiting.path, resident, wanted);
-			else if (sideGate)
-				waiting.path = "another plugin's texture";
+			const Impl::Importer::Waiting waiting{ a_view, a_sourceTag, gate || sideGate ? Impl::Importer::Stage::Gated : Impl::Importer::Stage::Queued, std::chrono::steady_clock::now() };
 			std::scoped_lock lock(importer.waitingLock);
 			work.serial = ++importer.nextSerial;
-			importer.waiting.emplace(work.serial, std::move(waiting));
+			importer.waiting.emplace(work.serial, waiting);
 		}
 		if (!gate && !sideGate)
 			return impl->Queue(std::move(work));
@@ -1696,7 +1441,7 @@ namespace DCLF
 				importer->queue.Push(std::move(*gated));
 				importer->Run();
 			};
-			if (!sceneHooks.postGate || !sceneHooks.postGate(streamed, TextureStreaming::kBaseRevision, importHere))
+			if (!postGate || !postGate(streamed, importHere))
 				queue();
 		} else if (!SideTextures::WhenSettled(a_view, queue)) {
 			queue();
@@ -1713,14 +1458,11 @@ namespace DCLF
 			TextureFeedback::Ensure();
 		impl->cleanup.store(context.cleanup, std::memory_order_release);
 		const auto registry = impl->RegistryOrMake(*context.cleanup);
-		// Reads the engine's sampler table, so this is the render thread's. Scene work takes the samplers from Fixed.
 		FixedBindings fixed;
-		fixed.null = NullBinding();
-		fixed.nullCube = NullBinding(org::runtime::NullViewKind::TextureCube);
-		for (std::uint32_t address = 0; address < kAddressModes; ++address)
-			for (std::uint32_t filter = 0; filter < kFilterModes; ++filter)
-				fixed.samplers[address * kFilterModes + filter] = SamplerBinding(address, filter);
-		fixed.samplers[kShadowAlphaSampler] = ShadowAlphaSamplerBinding();
+		fixed.null = impl->Null(org::runtime::NullViewKind::Texture2D);
+		fixed.nullCube = impl->Null(org::runtime::NullViewKind::TextureCube);
+		if (const auto samplers = impl->Samplers())
+			fixed.samplers = *samplers;
 		auto same = [](const Binding& a_a, const Binding& a_b) { return a_a.index == a_b.index && a_a.owner == a_b.owner; };
 		auto& importer = *impl->importer;
 		const auto current = importer.published.Load();
@@ -1753,101 +1495,54 @@ namespace DCLF
 		return org::ExecutionResourceLease::Create(published->context.cleanup, std::move(a_owners)).Owner();
 	}
 
-	std::uint32_t GpuTextures::NullIndex(org::runtime::NullViewKind a_kind) { return NullBinding(a_kind).index; }
+	std::uint32_t GpuTextures::NullIndex(org::runtime::NullViewKind a_kind) { return impl->Null(a_kind).index; }
 
-	GpuTextures::Binding GpuTextures::NullBinding(org::runtime::NullViewKind a_kind)
+	GpuTextures::Binding GpuTextures::Impl::Null(org::runtime::NullViewKind a_kind)
 	{
-		static_assert(org::runtime::NullViewKind{} == org::runtime::NullViewKind::Texture2D, "the default kind is a Texture2D");
-		const auto binding = impl->nullViews[static_cast<std::size_t>(a_kind)].LoadOrPublish([&]() -> std::shared_ptr<const org::OwnedDescriptorBinding> {
+		const auto binding = nullViews[static_cast<std::size_t>(a_kind)].LoadOrPublish([&]() -> std::shared_ptr<const org::OwnedDescriptorBinding> {
 			std::shared_ptr<org::runtime::IDescriptorService> retained;
-			auto* service = Impl::ServiceNow(retained);
+			auto* service = ServiceNow(retained);
 			if (!service)
 				return nullptr;
 			auto made = service->Null(RenderGraphRuntime::Get().DeviceOwner(), a_kind);
-			if (!made) {
-				logger::warn("[DCLF] Null descriptors are unsupported (VK_EXT_robustness2 nullDescriptor)");
-				return nullptr;
-			}
+			if (!made)
+				RenderGraph::Fatal("textures", "null descriptors are unsupported (VK_EXT_robustness2 nullDescriptor)");
 			return std::make_shared<const org::OwnedDescriptorBinding>(std::move(made));
 		});
 		return binding ? Binding{ binding->Index(), binding->Owner() } : Binding{};
 	}
 
-	bool GpuTextures::Impl::EngineSamplerDesc(std::size_t a_tableKey, D3D11_SAMPLER_DESC& a_out)
+	std::shared_ptr<const GpuTextures::EngineSamplers> GpuTextures::Impl::Samplers()
 	{
-		auto* state = reinterpret_cast<ID3D11SamplerState* const*>(kSamplerTable.address())[a_tableKey];
-		if (!state)
-			return false;
-		state->GetDesc(&a_out);
-		return true;
-	}
-
-	std::uint32_t GpuTextures::Impl::SamplerAt(std::size_t a_key, std::size_t a_tableKey, UINT a_maxAnisotropy, Stats& a_stats)
-	{
-		auto& index = samplers[a_key];
-		if (index != kInvalid)
-			return index;
-		std::shared_ptr<org::runtime::IDescriptorService> retained;
-		auto* service = ServiceNow(retained);
-		D3D11_SAMPLER_DESC desc{};
-		if (!service || !EngineSamplerDesc(a_tableKey, desc))
-			return kInvalid;
-		// Not retried, since the engine's table is fixed.
-		if (samplerFailed[a_key])
-			return kInvalid;
-		desc.MaxAnisotropy = (std::min)(desc.MaxAnisotropy, a_maxAnisotropy);
-		try {
-			samplerBindings[a_key] = service->SharedSampler(RenderGraphRuntime::Get().DeviceOwner(), RenderGraph::Engine::Pipeline::SamplerFromD3D11(desc));
-			if (!samplerBindings[a_key])
-				throw std::runtime_error("owned sampler creation failed");
-			index = samplerBindings[a_key].Index();
-		} catch (const std::exception& e) {
-			samplerFailed[a_key] = true;
-			logger::error("[DCLF] Sampler {} (engine address mode {}, filter mode {}) could not be created; draws that sample with it are skipped: {}", a_key,
-				a_tableKey / kFilterModes, a_tableKey % kFilterModes, e.what());
-			return kInvalid;
-		}
-		++a_stats.samplers;
-		return index;
-	}
-
-	std::uint32_t GpuTextures::Sampler(std::uint32_t a_addressMode, std::uint32_t a_filterMode)
-	{
-		if (a_addressMode >= kAddressModes || a_filterMode >= kFilterModes)
-			return kInvalid;
-		const std::size_t key = a_addressMode * kFilterModes + a_filterMode;
-		return impl->SamplerAt(key, key, D3D11_MAX_MAXANISOTROPY, stats);
+		namespace Pipeline = RenderGraph::Engine::Pipeline;
+		return samplers.LoadOrPublish([]() -> std::shared_ptr<const EngineSamplers> {
+			std::shared_ptr<org::runtime::IDescriptorService> retained;
+			if (!ServiceNow(retained) || !Pipeline::EngineSamplerState(0, 0))
+				return nullptr;
+			const auto make = [](std::uint32_t a_addressMode, std::uint32_t a_filterMode, UINT a_maxAnisotropy) {
+				auto* state = Pipeline::EngineSamplerState(a_addressMode, a_filterMode);
+				if (!state)
+					return Binding{};
+				D3D11_SAMPLER_DESC desc{};
+				state->GetDesc(&desc);
+				desc.MaxAnisotropy = (std::min)(desc.MaxAnisotropy, a_maxAnisotropy);
+				const auto sampler = ShaderBindings::CreateSamplerFromD3D11(desc);
+				return Binding{ sampler.Index(), sampler.Owner() };
+			};
+			auto made = std::make_shared<EngineSamplers>();
+			for (std::uint32_t address = 0; address < kAddressModes; ++address)
+				for (std::uint32_t filter = 0; filter < kFilterModes; ++filter)
+					(*made)[address * kFilterModes + filter] = make(address, filter, D3D11_MAX_MAXANISOTROPY);
+			(*made)[kShadowAlphaSampler] = make(static_cast<std::uint32_t>(RE::BSGraphics::TextureAddressMode::kWrapSWrapT),
+				static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kAnisotropic), kShadowAlphaAnisotropy);
+			return made;
+		});
 	}
 
 	GpuTextures::Binding GpuTextures::SamplerBinding(std::uint32_t a_addressMode, std::uint32_t a_filterMode)
 	{
-		const auto index = Sampler(a_addressMode, a_filterMode);
-		return { index, index == kInvalid ? std::shared_ptr<const void>{} : impl->samplerBindings[a_addressMode * kFilterModes + a_filterMode].Owner() };
-	}
-
-	const std::array<std::uint32_t, GpuTextures::kEngineSamplerCount>& GpuTextures::BiasedSamplers(float a_bias)
-	{
-		const auto [entry, made] = impl->biasedSamplers.try_emplace(a_bias);
-		auto& set = entry->second;
-		if (made)
-			set.indices.fill(kInvalid);
-		for (std::size_t key = 0; key < kEngineSamplerCount; ++key) {
-			D3D11_SAMPLER_DESC desc{};
-			if (set.indices[key] != kInvalid || !Impl::EngineSamplerDesc(key, desc))
-				continue;
-			desc.MipLODBias += a_bias;
-			set.bindings[key] = ShaderBindings::CreateSamplerFromD3D11(desc);
-			set.indices[key] = set.bindings[key].Index();
-		}
-		return set.indices;
-	}
-
-	GpuTextures::Binding GpuTextures::ShadowAlphaSamplerBinding()
-	{
-		constexpr std::size_t kWrapAnisotropic = static_cast<std::size_t>(RE::BSGraphics::TextureAddressMode::kWrapSWrapT) * kFilterModes +
-		                                         static_cast<std::size_t>(RE::BSGraphics::TextureFilterMode::kAnisotropic);
-		const auto index = impl->SamplerAt(kShadowAlphaSampler, kWrapAnisotropic, kShadowAlphaAnisotropy, stats);
-		return { index, index == kInvalid ? std::shared_ptr<const void>{} : impl->samplerBindings[kShadowAlphaSampler].Owner() };
+		const auto samplers = a_addressMode < kAddressModes && a_filterMode < kFilterModes ? impl->Samplers() : nullptr;
+		return samplers ? (*samplers)[a_addressMode * kFilterModes + a_filterMode] : Binding{};
 	}
 
 	bool GpuTextures::RelocatedViews(std::uint64_t& a_cursor, std::vector<ID3D11ShaderResourceView*>& a_out) const
@@ -1900,97 +1595,25 @@ namespace DCLF
 
 	std::uint32_t GpuTextures::ImportedIndex(const void* a_owner) { return a_owner ? static_cast<const Impl::Entry*>(a_owner)->index : kInvalid; }
 
-	std::string GpuTextures::DescribeSuperseded() const
-	{
-		const auto registry = impl->registry.Load();
-		if (!registry)
-			return {};
-		std::map<std::uint32_t, std::uint32_t> counts;
-		std::uint32_t total = 0;
-		std::map<std::string, std::uint32_t> windows;
-		std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> shells;  // a few to name
-		{
-			std::scoped_lock lock(registry->mutex);
-			for (const auto& weak : registry->oldWindows)
-				if (const auto entry = weak.lock()) {
-					++windows[SourceName(entry->sourceTag)];
-					if (shells.size() < 8)
-						shells.push_back(entry->view);
-				}
-		}
-		std::string names;
-		for (const auto& shell : shells) {
-			std::string path;
-			std::uint32_t resident = 0, wanted = 0;
-			TextureStreaming::Describe(shell.get(), path, resident, wanted);
-			names += std::format("\n    {}: {}", path, TextureStreaming::DescribeState(shell.get()));
-		}
-		std::scoped_lock lock(registry->mutex);
-		for (const auto& [id, entries] : registry->byTexture) {
-			for (const auto& weak : entries) {
-				if (const auto entry = weak.lock(); entry && entry->superseded.load(std::memory_order_acquire)) {
-					++counts[entry->sourceTag];
-					++total;
-				}
-			}
-		}
-		std::string text = std::format("{} alive, by first requester's tag:", total);
-		for (const auto& [tag, count] : counts)
-			text += std::format(" {}={}", tag, count);
-		text += "; streamed windows replaced and still held:";
-		for (const auto& [name, count] : windows)
-			text += std::format(" {} first asked for by {},", count, name);
-		return text + names;
-	}
-
-	GpuTextures::ImportTimes GpuTextures::TakeImportTimes()
-	{
-		auto& counters = *impl->counters;
-		std::scoped_lock lock(counters.timesLock);
-		ImportTimes out;
-		out.queuedMax = std::exchange(counters.queuedMax, 0.0f);
-		out.answerMax = std::exchange(counters.answerMax, 0.0f);
-		for (auto& [ms, text] : std::exchange(counters.slowest, {}))
-			out.slowest.push_back(std::move(text));
-		return out;
-	}
-
 	std::string GpuTextures::DescribeWaiting(std::size_t a_max) const
 	{
-		auto& importer = *impl->importer;
 		static constexpr const char* kStages[] = { "waiting for its base window", "queued for the import lane", "being imported", "failed, to be tried again," };
 		const auto now = std::chrono::steady_clock::now();
-		std::array<std::size_t, std::size(kStages)> byStage{};
 		std::string listed;
 		std::size_t shown = 0;
+		auto& importer = *impl->importer;
 		std::scoped_lock lock(importer.waitingLock);
 		if (importer.waiting.empty())
 			return "none";
 		for (const auto& [serial, waiting] : importer.waiting) {
-			const auto stage = static_cast<std::size_t>(waiting.stage);
-			++byStage[stage];
-			if (shown++ >= a_max)
-				continue;
-			const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - waiting.since).count();
-			const std::string texture = waiting.path.empty() ? std::format("view {}", static_cast<const void*>(waiting.view)) : waiting.path;
-			std::string window;
-			if (const auto streamed = TextureStreaming::IdOf(waiting.view))
-				window = std::format("; base ready {}, {}", TextureStreaming::BaseReady(waiting.view), (GpuTextures::sceneHooks.describeWindow ? GpuTextures::sceneHooks.describeWindow(streamed) : std::string("no scene gate")));
-			listed += std::format("{}[{}] {} ({}) {} for {} ms{}", listed.empty() ? "" : "; ", serial, texture, SourceName(waiting.sourceTag), kStages[stage], ms, window);
+			if (shown++ == a_max)
+				break;
+			listed += std::format("; {} ({}) {} for {} ms", waiting.view ? Impl::Describe(waiting.view).name : std::string("no view"), SourceName(waiting.sourceTag),
+				kStages[static_cast<std::size_t>(waiting.stage)], std::chrono::duration_cast<std::chrono::milliseconds>(now - waiting.since).count());
+			if (const auto streamed = waiting.view ? TextureStreaming::DescribeState(waiting.view) : std::string(); !streamed.empty())
+				listed += std::format(", {}", streamed);
 		}
-		// Queued requests also wait behind the lane's own pool, and gated ones behind the streaming workers.
-		const auto lane = importer.lane->GetStats();
-		const auto scheduler = ::RenderGraph::Frame::SharedExecutor().GetStatistics();
-		const auto jobs = [&](org::async::TaskClass a_class) {
-			const auto row = static_cast<std::size_t>(a_class.domain);
-			return std::format("{} queued, {} running", row < scheduler.queued.size() ? scheduler.queued[row] : 0, row < scheduler.active.size() ? scheduler.active[row] : 0);
-		};
-		return std::format(
-			"{} requests ({} waiting for a base window, {} queued, {} being imported, {} failed and to be tried again); import lane: {}, context {}, epochs {} asked {} drained, "
-			"{} passes; preparation jobs: {}; streaming jobs: {}; oldest: {}",
-			importer.waiting.size(), byStage[0], byStage[1], byStage[2], byStage[3], lane.runnerActive ? "scheduled or running" : "idle",
-			importer.published.Load() ? "published" : "not published", lane.requestedEpoch, lane.drainedEpoch, lane.drainPasses,
-			jobs(::RenderGraph::Frame::Executor::Preparation), jobs(::RenderGraph::Frame::Executor::Streaming), listed);
+		return std::format("{}, the oldest first{}", importer.waiting.size(), listed);
 	}
 
 	std::string GpuTextures::DescribeFailures() const
@@ -2005,7 +1628,7 @@ namespace DCLF
 
 	GpuTextures::Stats GpuTextures::GetStats() const
 	{
-		auto result = stats;
+		Stats result;
 		const auto& counters = *impl->counters;
 		result.importedAsync = counters.importedAsync.load(std::memory_order_relaxed);
 		result.requestsPending = impl->importer->requestsPending.load(std::memory_order_relaxed);

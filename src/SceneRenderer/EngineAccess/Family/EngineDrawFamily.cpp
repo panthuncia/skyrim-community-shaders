@@ -216,7 +216,7 @@ namespace SceneRenderer::Family
 		// A ready binding is kept for the rest of the frame (GpuTextures::ResolveBinding), so a shared texture resolves once.
 		DCLF::GpuTextures::Binding binding;
 		if (!a_view) {
-			binding = textures.NullOf(a_kind);
+			binding.index = textures.NullIndex(a_kind);
 		} else {
 			auto resolved = a_window == SlotWindow::Current ? textures.ResolveFollowingWindow(a_view, a_tag) : textures.ResolveBinding(a_view, a_tag);
 			const auto outcome = resolved.Take(binding);
@@ -225,7 +225,7 @@ namespace SceneRenderer::Family
 			// The engine's own default cube map is a flat picture. A cube slot then gets the null descriptor, whose size is zero: the shader
 			// takes a real cube of one texel for a request of a dynamic cubemap.
 			if (a_kind == DCLF::GpuTextures::ViewKind::Cube && binding.owner && DCLF::GpuTextures::KindOf(binding.owner.get()) != a_kind)
-				binding = textures.NullBinding(org::runtime::NullViewKind::TextureCube);
+				binding = { .index = textures.NullIndex(a_kind) };
 			else
 				binding = textures.OfKind(std::move(binding), a_kind);
 		}
@@ -429,67 +429,24 @@ namespace SceneRenderer::Family
 		return sampler.index;
 	}
 
-	bool ResolveHeader(std::uint32_t a_register, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
-		Util::Outcome* a_failure, ID3D11ShaderResourceView** a_view)
+	std::string_view HeaderId(std::uint32_t a_register)
 	{
-		a_out = {};
-		if (a_view)
-			*a_view = nullptr;
-		if (const auto at = Extensions::FrameTextureIndices()[a_register]; at != Extensions::kNoFrameTexture) {
-			const auto& texture = Extensions::RegisteredFrameTextures()[at];
-			if (texture.graphId) {
-				a_out.publishedId = Extensions::MainGraphIdOf(texture);
-				return !a_out.publishedId.empty() || ResolveHeaderView(nullptr, a_kind, a_tag, a_out, a_owners, a_failure);
-			}
-			auto* view = Extensions::MainViewOf(texture);
-			if (a_view)
-				*a_view = view;
-			return ResolveHeaderView(view, a_kind, a_tag, a_out, a_owners, a_failure);
-		}
-		Extensions::UnprovidedFrameRegister("a header", a_register);
+		const auto at = Extensions::FrameTextureIndices()[a_register];
+		if (at == Extensions::kNoFrameTexture)
+			Extensions::UnprovidedFrameRegister("a header", a_register);
+		return Extensions::MainGraphIdOf(Extensions::RegisteredFrameTextures()[at]);
 	}
 
-	bool ResolveHeaderView(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
-		Util::Outcome* a_failure)
-	{
-		a_out = {};
-		if (!a_view) {
-			a_out.index = DCLF::GpuTextures::Get().NullOf(a_kind).index;
-			return a_out.index != DCLF::GpuTextures::kInvalid;
-		}
-		a_out.publishedId = PublishedResources::ExportedId(a_view);
-		if (!a_out.publishedId.empty())
-			return true;
-		DCLF::GpuTextures::Binding binding;
-		const auto outcome = DCLF::GpuTextures::Get().ResolveBinding(a_view, a_tag).Take(binding);
-		if (a_failure)
-			*a_failure = outcome;
-		if (!outcome.Ready())
-			return false;
-		binding = DCLF::GpuTextures::Get().OfKind(std::move(binding), a_kind);
-		a_out.index = binding.index;
-		if (binding.owner)
-			a_owners.push_back(std::move(binding.owner));
-		return a_out.index != DCLF::GpuTextures::kInvalid;
-	}
-
-	bool ResolveHeaders(std::span<const std::uint32_t> a_registers, std::span<const DCLF::GpuTextures::ViewKind> a_kinds, std::span<std::uint32_t> a_indices, Owners& a_owners,
+	bool ResolveHeaders(std::span<const std::uint32_t> a_registers, std::span<const DCLF::GpuTextures::ViewKind> a_kinds, std::span<std::uint32_t> a_indices,
 		const PublishedReader& a_read, RefusalLog& a_refusals, std::string_view a_batch)
 	{
-		using GpuTextures = DCLF::GpuTextures;
 		for (std::size_t h = 0; h < a_registers.size(); ++h) {
-			Header header;
-			Util::Outcome failure;
-			ID3D11ShaderResourceView* view = nullptr;
-			if (!ResolveHeader(a_registers[h], a_kinds[h], GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)), header, a_owners, &failure, &view)) {
-				a_refusals.Report(ResultOf(failure), std::format("{} whose t{} could not be imported", a_batch, a_registers[h]),
-					GpuTextures::DescribeFailure(view, a_registers[h], failure));
-				return false;
-			}
-			a_indices[h] = header.index;
+			const auto id = HeaderId(a_registers[h]);
 			std::string why;
-			if (!header.publishedId.empty() && !a_read(header.publishedId, a_indices[h], why)) {
-				a_refusals.Report(std::format("{} whose t{} holds '{}'", a_batch, a_registers[h], header.publishedId), why);
+			if (id.empty()) {
+				a_indices[h] = DCLF::GpuTextures::Get().NullIndex(a_kinds[h]);
+			} else if (!a_read(id, a_indices[h], why)) {
+				a_refusals.Report(std::format("{} whose t{} holds '{}'", a_batch, a_registers[h], id), why);
 				return false;
 			}
 		}

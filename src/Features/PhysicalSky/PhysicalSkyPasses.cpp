@@ -6,7 +6,7 @@
 #include "Deferred.h"
 #include "DeferredComposite.h"
 #include "EnginePorts/Targets/TargetRef.h"
-#include "EnginePorts/Textures/NullTextures.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/DynamicCubemaps.h"
@@ -198,7 +198,6 @@ struct PhysicalSkyPasses::Impl
 	RenderGraph::Programs::Fixed<ComputeProgram> shadowFull, shadowHalf, applyAp, skyTail;
 	std::shared_ptr<RenderGraph::RunGate> prepassGate, compositeGate;
 	std::shared_ptr<org::LatchBlock> prepassLatch;
-	DCLF::NullTextures nulls{ PhysicalSkyPasses::kName };
 
 	RenderGraph::Frame::DeclaredClient lutClient;
 	RenderGraph::Frame::DeclaredClientOf<const ShadowInputs> prepassClient;
@@ -305,8 +304,8 @@ struct PhysicalSkyPasses::Impl
 			return false;
 		}
 		const auto& output = *SkyTextures().apShadow;
-		using Null = DCLF::NullTextures::Kind;
-		const auto null = [this](Null a_kind) { return Bind::Handle(nulls(a_kind)); };
+		using Null = org::runtime::NullViewKind;
+		const auto null = [](Null a_kind) { return Bind::Handle(DCLF::GpuTextures::Get().NullIndex(a_kind)); };
 		// ShadowAccum's resource list order.
 		const std::vector<Bind> bindings{ Bind::Shared(), Bind::Srv(depth), a_inputs.shadowMap ? Bind::SrvArray(a_inputs.shadowMap) : null(Null::Texture2DArray), Bind::Latch(0),
 			a_inputs.terrain.empty() ? null(Null::Texture2D) : Bind::Published(a_inputs.terrain),
@@ -351,7 +350,7 @@ struct PhysicalSkyPasses::Impl
 			logger::error("[ORG] Physical Sky: the main target {} or the depth copy cannot be imported for the aerial perspective", a_inputs.main);
 			return false;
 		}
-		const auto null = Bind::Handle(nulls(DCLF::NullTextures::Kind::Texture2D));
+		const auto null = Bind::Handle(DCLF::GpuTextures::Get().NullIndex());
 		const auto srvOr = [&](const FrameAnchors::Texture& a_texture) { return a_texture ? Bind::Srv(a_texture) : null; };
 		// ApplyAerialPerspectiveCS's resource list order. A null depth reads zero.
 		const auto bindings = [&](std::string_view a_tr, std::string_view a_lum) {

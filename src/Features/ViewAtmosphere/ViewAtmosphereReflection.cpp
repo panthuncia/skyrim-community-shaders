@@ -1,6 +1,6 @@
 #include "ViewAtmosphereReflection.h"
 
-#include "EnginePorts/Textures/NullTextures.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/ExponentialHeightFog.h"
@@ -99,7 +99,6 @@ struct ViewAtmosphereReflection::Impl
 	org::OwnedDescriptorBinding sampler;
 	std::shared_ptr<RenderGraph::RunGate> gate;
 	std::shared_ptr<org::LatchBlock> latch;
-	DCLF::NullTextures nulls{ ViewAtmosphereReflection::kName };
 
 	RenderGraph::Frame::DeclaredTexture3D luminance, transmittance;
 	// The medium's last output, which the next run blends with. A copy, not a swapped pair, so the published textures keep one id.
@@ -212,8 +211,8 @@ struct ViewAtmosphereReflection::Impl
 	void Make(const ReflectionInputs& a_inputs, FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
 	{
 		namespace AnchorPasses = RenderGraph::AnchorPasses;
-		using Null = DCLF::NullTextures::Kind;
-		const auto null = [this](Null a_kind) { return Bind::Handle(nulls(a_kind)); };
+		using Null = org::runtime::NullViewKind;
+		const auto null = [](Null a_kind) { return Bind::Handle(DCLF::GpuTextures::Get().NullIndex(a_kind)); };
 		const auto cloud = [&](std::string_view a_id, Null a_kind) { return a_inputs.clouds ? Bind::Published(a_id) : null(a_kind); };
 		// In Reflection.cs.hlsl's list order. The transport (t70), the environment SH (t76) and the sky SH (t77) follow, then the tail.
 		const auto common = [&](Bind a_luminanceHistory, Bind a_transmittanceHistory) {

@@ -2,6 +2,7 @@
 
 #include "RenderGraph/Native/NativeDeviceInternal.h"
 #include "Utils/D3D.h"
+#include "Utils/PrivateData.h"
 
 #include "EnginePorts/CodeCheck.h"
 
@@ -136,41 +137,11 @@ namespace RenderGraph::Engine::Native
 		constexpr GUID kStreamGoneGuid = { 0x7d1e2c44, 0x9b3a, 0x4f61, { 0x8e, 0x25, 0x3c, 0x6a, 0x0b, 0x9d, 0x4f, 0x12 } };
 
 		/** @brief Held as a shell SRV's private data, so releasing the view runs the streamer's gone callback. */
-		class StreamGoneTag final : public IUnknown
+		struct StreamGoneTag
 		{
-		public:
-			StreamGoneTag(void (*a_gone)(std::uint64_t), std::uint64_t a_user) :
-				gone(a_gone), user(a_user) {}
-			~StreamGoneTag()
-			{
-				if (gone)
-					gone(user);
-			}
-			HRESULT STDMETHODCALLTYPE QueryInterface(REFIID a_riid, void** a_out) override
-			{
-				if (!a_out)
-					return E_POINTER;
-				if (a_riid == __uuidof(IUnknown)) {
-					AddRef();
-					*a_out = static_cast<IUnknown*>(this);
-					return S_OK;
-				}
-				*a_out = nullptr;
-				return E_NOINTERFACE;
-			}
-			ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
-			ULONG STDMETHODCALLTYPE Release() override
-			{
-				const ULONG left = --refs;
-				if (!left)
-					delete this;
-				return left;
-			}
-
-		private:
-			std::atomic<ULONG> refs{ 1 };
-			void (*gone)(std::uint64_t) = nullptr;
-			std::uint64_t user = 0;
+			void (*gone)(std::uint64_t);
+			std::uint64_t user;
+			~StreamGoneTag() { gone(user); }
 		};
 
 		/** @brief Vulkan views for external commands. */
@@ -595,9 +566,7 @@ namespace RenderGraph::Engine::Native
 			if (std::exchange(record->streamEnabled, true))
 				return E_FAIL;  // already enabled
 		}
-		winrt::com_ptr<IUnknown> tag;
-		tag.attach(new StreamGoneTag(a_gone, a_user));
-		return a_shell->SetPrivateDataInterface(kStreamGoneGuid, tag.get());
+		return Util::PrivateData<StreamGoneTag>::Make(a_gone, a_user)->Attach(a_shell, kStreamGoneGuid);
 	}
 
 	void StreamSetWindow(ID3D11ShaderResourceView* a_shell, ID3D11ShaderResourceView* a_window)
@@ -606,14 +575,6 @@ namespace RenderGraph::Engine::Native
 			std::lock_guard guard(record->windowLock);
 			record->window.copy_from(a_window);
 		}
-	}
-
-	ID3D11ShaderResourceView* StreamGetWindow(ID3D11ShaderResourceView* a_shell)
-	{
-		const auto record = Resolve(a_shell);
-		if (!record || record->kind != NativeResource::Kind::Shell)
-			return nullptr;
-		return record->Window().detach();
 	}
 
 	bool DescribeForCommands(rhi::CommandList& a_list, const std::string& a_work, std::span<const rhi::Resource> a_images, void*& a_nativeList, std::vector<ExternalImageInfo>& a_infos,

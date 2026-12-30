@@ -59,19 +59,6 @@ namespace DCLF::Integrations::PhysicalSky
 			return a_slot.id;
 		}
 
-		template <PhysSkyKind Kind>
-		void* PhysSkyNullView()
-		{
-			return GpuTextures::NullView(Kind);
-		}
-
-		constexpr org::runtime::NullViewKind NullKindOf(PhysSkyKind a_kind)
-		{
-			return a_kind == PhysSkyKind::Texture3D ? org::runtime::NullViewKind::Texture3D :
-			       a_kind == PhysSkyKind::Cube      ? org::runtime::NullViewKind::TextureCube :
-			                                          org::runtime::NullViewKind::Texture2D;
-		}
-
 		std::string_view PhysSkyMediumCloudDepthId()
 		{
 			const auto& sky = globals::features::physicalSky;
@@ -90,10 +77,10 @@ namespace DCLF::Integrations::PhysicalSky
 			constexpr PhysSkySlot slot = kPhysSkySlots[Slot];
 			a_context.RegisterFrameTexture({ .name = slot.name,
 				.textureRegister = kLatchedTextureRegisters[Slot],
-				.view = &PhysSkyNullView<slot.kind>,
+				.faces = true,
 				.graphResources = { slot.id },
 				.graphId = [] { return PhysSkyIdOf(kPhysSkySlots[Slot]); },
-				.declared = NullKindOf(slot.kind) });
+				.declared = GpuTextures::NullKindOf(slot.kind) });
 		}
 
 		void Install(Api::InstallContext& a_context)
@@ -104,12 +91,12 @@ namespace DCLF::Integrations::PhysicalSky
 			// Only the object and grass shaders read it (PHYSSKY_CACHED_DIRLIGHT_TR).
 			a_context.RegisterFrameTexture({ .name = "physical sky sun transmittance",
 				.textureRegister = 54,
-				.view = &PhysSkyNullView<PhysSkyKind::Texture2D>,
+				.faces = true,
 				.graphResources = { PhysicalSkyPasses::kDirLightTransmittanceId },
 				.graphId = &PhysSkyDirLightTransmittanceId });
 			a_context.RegisterFrameTexture({ .name = "physical sky medium cloud depth",
 				.textureRegister = kMediumCloudDepthRegister,
-				.view = &PhysSkyNullView<PhysSkyKind::Texture2D>,
+				.faces = true,
 				.graphResources = { VolumetricCloudsPasses::kVolAuxId },
 				.graphId = &PhysSkyMediumCloudDepthId });
 			StormReplacement::Register(a_context);
@@ -122,19 +109,8 @@ namespace DCLF::Integrations::PhysicalSky
 		constexpr MediumIds kMainMediumIds{ ViewAtmospherePasses::kLuminanceId, ViewAtmospherePasses::kTransmittanceId, ViewAtmospherePasses::kParametersId };
 		constexpr MediumIds kFacesMediumIds{ ViewAtmosphereReflection::kLuminanceId, ViewAtmosphereReflection::kTransmittanceId, ViewAtmosphereReflection::kParametersId };
 
-		bool TakeNullView(PhysSkyKind a_kind, std::uint32_t& a_out, std::vector<std::shared_ptr<const void>>& a_owners)
-		{
-			auto binding = GpuTextures::Get().NullOf(a_kind);
-			if (!binding)
-				return false;
-			a_out = binding.index;
-			if (binding.owner)
-				a_owners.push_back(std::move(binding.owner));
-			return true;
-		}
-
 		/** @brief As DCLF's frame textures at t104, t107 and t108 (ViewAtmosphereIntegration.cpp). Null views read as no medium. */
-		bool ResolveMedium(LatchedHandles& a_out, std::vector<std::shared_ptr<const void>>& a_owners, const ReadPublished& a_read, std::string& a_why, bool a_faces)
+		bool ResolveMedium(LatchedHandles& a_out, const ReadPublished& a_read, std::string& a_why, bool a_faces)
 		{
 			const bool published = a_faces ? PublishedResources::IsPublished(ViewAtmosphereReflection::kParametersId) : ViewAtmospherePasses::Get().MediumPublished();
 			if (published) {
@@ -150,15 +126,12 @@ namespace DCLF::Integrations::PhysicalSky
 			}
 			constexpr std::array kKinds{ PhysSkyKind::Texture3D, PhysSkyKind::Texture3D, PhysSkyKind::Buffer };
 			for (std::size_t i = 0; i < kKinds.size(); ++i)
-				if (!TakeNullView(kKinds[i], a_out.medium[i], a_owners)) {
-					a_why = "Atmosphere and Fog's medium has no null view";
-					return false;
-				}
+				a_out.medium[i] = GpuTextures::Get().NullIndex(kKinds[i]);
 			return true;
 		}
 
 		/** @brief a_id while it is published, else the null view of a_kind. */
-		bool ResolveTexture(std::string_view a_id, PhysSkyKind a_kind, std::uint32_t a_register, std::uint32_t& a_out, std::vector<std::shared_ptr<const void>>& a_owners,
+		bool ResolveTexture(std::string_view a_id, PhysSkyKind a_kind, std::uint32_t a_register, std::uint32_t& a_out,
 			const ReadPublished& a_read, std::string& a_why)
 		{
 			if (!a_id.empty() && PublishedResources::IsPublished(a_id)) {
@@ -168,10 +141,7 @@ namespace DCLF::Integrations::PhysicalSky
 				a_why = std::format("Physical Sky's t{} holds '{}': {}", a_register, a_id, why);
 				return false;
 			}
-			if (!TakeNullView(a_kind, a_out, a_owners)) {
-				a_why = std::format("Physical Sky's t{} has no null view", a_register);
-				return false;
-			}
+			a_out = GpuTextures::Get().NullIndex(a_kind);
 			return true;
 		}
 	}
@@ -187,15 +157,15 @@ namespace DCLF::Integrations::PhysicalSky
 	{
 		a_out = {};
 		// The medium is Atmosphere and Fog's, which height fog alone can run, so it is resolved without Physical Sky too.
-		if (!ResolveMedium(a_out, a_owners, a_read, a_why, a_faces))
+		if (!ResolveMedium(a_out, a_read, a_why, a_faces))
 			return false;
 		if (!globals::features::physicalSky.loaded)
 			return true;
 		if (a_cloudDepth &&
-			!ResolveTexture(PhysSkyMediumCloudDepthId(), PhysSkyKind::Texture2D, kMediumCloudDepthRegister, a_out.medium[3], a_owners, a_read, a_why))
+			!ResolveTexture(PhysSkyMediumCloudDepthId(), PhysSkyKind::Texture2D, kMediumCloudDepthRegister, a_out.medium[3], a_read, a_why))
 			return false;
 		for (std::size_t i = 0; i < kLatchedTextureRegisters.size(); ++i)
-			if (!ResolveTexture(PhysSkyIdOf(kPhysSkySlots[i]), kPhysSkySlots[i].kind, kLatchedTextureRegisters[i], a_out.textures[i], a_owners, a_read, a_why))
+			if (!ResolveTexture(PhysSkyIdOf(kPhysSkySlots[i]), kPhysSkySlots[i].kind, kLatchedTextureRegisters[i], a_out.textures[i], a_read, a_why))
 				return false;
 		const auto& graph = PhysicalSkyPasses::Get();
 		for (const auto [at, which] : { std::pair{ 0, PhysicalSkyPasses::Sampler::Transmittance }, std::pair{ 1, PhysicalSkyPasses::Sampler::SkyView } }) {

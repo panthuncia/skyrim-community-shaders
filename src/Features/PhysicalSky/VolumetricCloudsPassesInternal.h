@@ -438,7 +438,6 @@ struct VolumetricCloudsPasses::Impl
 
 	// For what a pass does not have: they read zero.
 	std::optional<CloudNulls> nulls;
-	std::array<std::shared_ptr<const void>, std::tuple_size_v<CloudNulls>> nullOwners;
 	std::uint32_t samplerTr = PhysicalSkyPasses::kNoSampler, samplerSv = PhysicalSkyPasses::kNoSampler;
 	std::shared_ptr<const void> samplerTrOwner, samplerSvOwner;
 
@@ -564,13 +563,8 @@ struct VolumetricCloudsPasses::Impl
 	{
 		if (!nulls) {
 			CloudNulls made{};
-			for (std::size_t i = 0; i < made.size(); ++i) {
-				auto binding = DCLF::GpuTextures::Get().NullBinding(static_cast<org::runtime::NullViewKind>(i));
-				if (!binding)
-					Fatal("a null descriptor could not be made");
-				made[i] = binding.index;
-				nullOwners[i] = std::move(binding.owner);
-			}
+			for (std::size_t i = 0; i < made.size(); ++i)
+				made[i] = DCLF::GpuTextures::Get().NullIndex(static_cast<org::runtime::NullViewKind>(i));
 			nulls = made;
 		}
 		auto& sky = PhysicalSkyPasses::Get();

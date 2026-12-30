@@ -1654,12 +1654,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					// A plugin can put any of the world's objects in a menu. A target the client cannot read is the null texture there.
 					static Util::ReasonLog s_unread("[DCLF] menu scenes: a slot reads the null texture", spdlog::level::warn);
 					s_unread.Report(std::format("t{} holds '{}': {}", a_slot, id, Family::ReasonOf(result)));
-					auto null = GpuTextures::Get().NullOf(a_kind);
-					if (null.index == GpuTextures::kInvalid)
-						return "no null view";
-					a_index = null.index;
-					if (null.owner)
-						a_run.owners.push_back(std::move(null.owner));
+					a_index = GpuTextures::Get().NullIndex(a_kind);
 				}
 			} else if (slot != Family::SlotResult::Ok) {
 				a_detail = GpuTextures::DescribeFailure(view, a_slot, failure);
@@ -1778,12 +1773,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			c.renderToUI = a_run.view == View::LocalMap ? 0u : permutation.renderToUI;
 			if (const NotDrawn why = AddShape(a_shape, a_run, draw, c, a_detail))
 				return why;
-			auto null = GpuTextures::Get().NullOf(Kind::Texture2D);
-			if (null.index == GpuTextures::kInvalid)
-				return "no null view";
-			c.nullTexture = null.index;
-			if (null.owner)
-				a_run.owners.push_back(std::move(null.owner));
+			c.nullTexture = GpuTextures::Get().NullIndex();
 			for (std::uint32_t t = 0; t < kLightingSlots; ++t) {
 				const bool written = (r.record.textureWritten >> t) & 1;
 				const std::uint32_t filter = r.record.filterModes[t] == kUnwrittenFilterMode ? 0u : r.record.filterModes[t];
@@ -1953,12 +1943,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					return nullptr;
 			} else if (const NotDrawn why = AddGeometry(a_geometry, a_run, draw, c.vertexRef, c.indexRef, c.vertexLayout, c.vertexStride, c.firstIndex, a_detail, a_facts))
 				return why;
-			auto null = GpuTextures::Get().NullOf(Kind::Texture2D);
-			if (null.index == GpuTextures::kInvalid)
-				return "no null view";
-			c.nullTexture = null.index;
-			if (null.owner)
-				a_run.owners.push_back(std::move(null.owner));
+			c.nullTexture = GpuTextures::Get().NullIndex();
 			for (std::uint32_t t = 0; t < kEffectSlots; ++t) {
 				const bool written = t < kEffectSlotsRead && ((a_result.record.textureWritten >> t) & 1);
 				const std::uint32_t filter = a_result.record.filterModes[t] == kUnwrittenFilterMode ? 0u : a_result.record.filterModes[t];

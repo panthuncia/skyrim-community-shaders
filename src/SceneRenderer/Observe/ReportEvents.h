@@ -3,7 +3,6 @@
 // The points where Core hands work to the diagnostics' reports and captures. Diagnostics subscribes to them at Install (Hooks.h),
 // so Core names no diagnostics code: with nothing subscribed each point costs one flag test.
 
-#include "SceneRenderer/Api/EntryRanges.h"
 
 #include <array>
 #include <cstdint>
@@ -41,13 +40,6 @@ namespace DCLF::Diagnostics
 	{
 		SceneRenderer::Scene::Coordinator& store;
 		std::uint32_t sceneFrame;
-	};
-
-	/** @brief A shape's entry ranges changed, for the mesh history. */
-	struct EntryRangesChanged
-	{
-		const void* shape;
-		std::span<const SceneRenderer::Api::EntryRange> ranges;
 	};
 
 	/**

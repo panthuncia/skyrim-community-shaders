@@ -245,31 +245,20 @@ namespace SceneRenderer::Family
 	/** @brief kInvalid without a sampler for the modes. */
 	std::uint32_t SlotSampler(std::uint32_t a_addressMode, std::uint32_t a_filterMode, Owners& a_owners);
 
-	struct Header
-	{
-		std::string publishedId;                            // read by its index
-		std::uint32_t index = DCLF::GpuTextures::kInvalid;  // otherwise a D3D11 view's import or the null view
-	};
-
 	/**
-	 * @brief Render thread. Resolves PS t<a_register> as the main view's colour draws read it (Api/FrameBindings.h). Fatal when nothing is
-	 * registered. False when a texture could not be imported or the device has no null view. a_view is for a failure's message.
+	 * @brief Render thread. The published id that PS t<a_register> of the main view's colour draws reads (Api/FrameBindings.h), or empty for the
+	 * null view. Fatal when nothing is registered.
 	 */
-	bool ResolveHeader(std::uint32_t a_register, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
-		Util::Outcome* a_failure = nullptr, ID3D11ShaderResourceView** a_view = nullptr);
-
-	/** @brief As a header would read a_view: a published id, an import, or the null view of a_kind when a_view is null. */
-	bool ResolveHeaderView(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
-		Util::Outcome* a_failure = nullptr);
+	std::string_view HeaderId(std::uint32_t a_register);
 
 	/** @brief How a client reads a published id: false, with a_why set, when it cannot (Client::Reader). */
 	using PublishedReader = std::function<bool(std::string_view a_id, std::uint32_t& a_index, std::string& a_why)>;
 
 	/**
-	 * @brief Render thread. ResolveHeader for each of a_registers, with the published ones read by a_read. False, reported as a_batch's, when one
+	 * @brief Render thread. The index of each of a_registers: HeaderId's texture, read by a_read, or the null view of its kind. False, reported as a_batch's, when one
 	 * cannot be read.
 	 */
-	bool ResolveHeaders(std::span<const std::uint32_t> a_registers, std::span<const DCLF::GpuTextures::ViewKind> a_kinds, std::span<std::uint32_t> a_indices, Owners& a_owners,
+	bool ResolveHeaders(std::span<const std::uint32_t> a_registers, std::span<const DCLF::GpuTextures::ViewKind> a_kinds, std::span<std::uint32_t> a_indices,
 		const PublishedReader& a_read, RefusalLog& a_refusals, std::string_view a_batch);
 
 	/**

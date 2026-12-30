@@ -354,21 +354,16 @@ namespace SceneRenderer::Extensions
 		return index.has_value();
 	}
 
-	ID3D11ShaderResourceView* MainViewOf(const Api::FrameTexture& a_texture)
-	{
-		return a_texture.view ? static_cast<ID3D11ShaderResourceView*>(a_texture.view()) : nullptr;
-	}
-
 	std::string_view MainGraphIdOf(const Api::FrameTexture& a_texture)
 	{
-		const auto id = a_texture.graphId();
+		const auto id = a_texture.graphId ? a_texture.graphId() : std::string_view{};
 		return id.empty() && a_texture.standingGraphId ? a_texture.standingGraphId() : id;
 	}
 
-	bool FrameTextureIndex(const Api::FrameTexture& a_texture, const ID3D11ShaderResourceView* a_view, std::uint32_t& a_index, bool a_faces)
+	bool FrameTextureIndex(const Api::FrameTexture& a_texture, std::uint32_t& a_index, bool a_faces)
 	{
 		if (!a_texture.graphId)
-			return GraphTextureIndex(a_view, a_texture.graphResources, a_index);
+			return false;
 		// Only an id the registration lists: that string is static, so the answers may keep it.
 		const std::string_view asked = a_faces ? a_texture.graphId() : MainGraphIdOf(a_texture);
 		const auto listed = asked.empty() ? a_texture.graphResources.end() : std::ranges::find(a_texture.graphResources, asked);
@@ -438,30 +433,6 @@ namespace SceneRenderer::Extensions
 	{
 		return a_register == kCharacterLightRegister || FrameTextureIndices()[a_register] != kNoFrameTexture ||
 		       std::ranges::any_of(RegisteredFrameData(), [&](const auto& a_data) { return a_data.textureRegister == a_register; });
-	}
-
-	std::string DescribeView(ID3D11ShaderResourceView* a_view)
-	{
-		if (!a_view)
-			return "nothing";
-		D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
-		a_view->GetDesc(&viewDesc);
-		std::string what = fmt::format("a view of dimension {}, format {}", static_cast<std::uint32_t>(viewDesc.ViewDimension), static_cast<std::uint32_t>(viewDesc.Format));
-		winrt::com_ptr<ID3D11Resource> resource;
-		a_view->GetResource(resource.put());
-		if (auto buffer = resource.try_as<ID3D11Buffer>()) {
-			D3D11_BUFFER_DESC bufferDesc{};
-			buffer->GetDesc(&bufferDesc);
-			what += fmt::format(", buffer of {} bytes, stride {}, usage {}, CPU access {:X}, bind {:X}, misc {:X}", bufferDesc.ByteWidth, bufferDesc.StructureByteStride,
-				static_cast<std::uint32_t>(bufferDesc.Usage), bufferDesc.CPUAccessFlags, bufferDesc.BindFlags, bufferDesc.MiscFlags);
-		}
-		if (const auto id = PublishedResources::ExportedId(a_view); !id.empty())
-			return what + fmt::format(", the export of '{}'", id);
-		char name[128]{};
-		UINT size = sizeof(name) - 1;
-		if (resource && SUCCEEDED(resource->GetPrivateData(Util::WKPDID_D3DDebugObjectNameT, &size, name)))
-			what += fmt::format(", '{}'", name);
-		return what;
 	}
 
 	void UnprovidedFrameRegister(std::string_view a_reader, std::uint32_t a_register)

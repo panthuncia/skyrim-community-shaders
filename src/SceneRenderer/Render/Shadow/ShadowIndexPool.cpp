@@ -115,7 +115,6 @@ namespace SceneRenderer
 				p.firstsSerial = ++s_firstsSerials;
 			p.cursor.Advance(a_tables.geometryLog);
 			p.indicesFilled.Filled(indices);
-			DCLF::Diagnostics::Notify(DCLF::Diagnostics::IndexPoolUpdated{ update, p });
 
 			UploadFirsts(p, update, firsts, count, a_uploads);
 			return UploadCopies(p, update, copiesCapacity, a_latch, a_latchRun, a_poolOffset, a_uploads);

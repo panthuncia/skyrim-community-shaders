@@ -78,7 +78,8 @@ def suspects(capture):
         lines.append(f"{len(stale)} of {need_mesh(capture)['check']['objectsCompared']} objects are drawn with another mesh than their shape has")
         for row in stale[:30]:
             own = row["the shape's mesh"]
-            lines += [f"  object {row['object']} at {row['x']} {row['y']} {row['z']}: {row['name < parents']}", f"    {own}", *shape_lines(capture, row["object"])]
+            lines += [f"  object {row['object']} at {row['x']} {row['y']} {row['z']}: {row['name < parents']}", f"    {own}",
+                      *([f"    its range in the index pool: {pool}"] if (pool := row.get("index pool", "same")) != "same" else []), *shape_lines(capture, row["object"])]
     return lines
 
 

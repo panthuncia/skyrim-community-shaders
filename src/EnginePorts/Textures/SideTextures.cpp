@@ -7,6 +7,7 @@
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "Utils/D3D.h"
+#include "Utils/PrivateData.h"
 
 #include <DirectXTex.h>
 
@@ -54,32 +55,12 @@ namespace RenderGraph::Engine::SideTextures
 		 * @brief A followed view's private data. The copy ends on the lane, since the view may die under the side device's lock, and the end of a
 		 * watch takes a lock under which that device is used.
 		 */
-		struct CopyToken final : IUnknown
+		struct CopyToken
 		{
-			std::atomic<ULONG> references{ 1 };
 			std::shared_ptr<SideCopy> copy;
-
-			HRESULT STDMETHODCALLTYPE QueryInterface(REFIID a_iid, void** a_out) override
+			~CopyToken()
 			{
-				if (!a_out)
-					return E_POINTER;
-				if (a_iid != __uuidof(IUnknown)) {
-					*a_out = nullptr;
-					return E_NOINTERFACE;
-				}
-				AddRef();
-				*a_out = static_cast<IUnknown*>(this);
-				return S_OK;
-			}
-			ULONG STDMETHODCALLTYPE AddRef() override { return references.fetch_add(1, std::memory_order_relaxed) + 1; }
-			ULONG STDMETHODCALLTYPE Release() override
-			{
-				const ULONG left = references.fetch_sub(1, std::memory_order_acq_rel) - 1;
-				if (!left) {
-					(void)Lane().Post([ended = std::move(copy)] {});
-					delete this;
-				}
-				return left;
+				(void)Lane().Post([ended = std::move(copy)] {});
 			}
 		};
 
@@ -177,11 +158,8 @@ namespace RenderGraph::Engine::SideTextures
 
 		std::shared_ptr<SideCopy> Tagged(ID3D11ShaderResourceView* a_view)
 		{
-			winrt::com_ptr<IUnknown> stored;
-			UINT size = sizeof(IUnknown*);
-			if (FAILED(a_view->GetPrivateData(kCopyTag, &size, stored.put_void())) || size != sizeof(IUnknown*) || !stored)
-				return nullptr;
-			return static_cast<CopyToken*>(stored.get())->copy;
+			const auto token = Util::PrivateData<CopyToken>::Of(a_view, kCopyTag);
+			return token ? token->value.copy : nullptr;
 		}
 
 		std::shared_ptr<SideCopy> CopyOf(ID3D11ShaderResourceView* a_view)
@@ -219,10 +197,7 @@ namespace RenderGraph::Engine::SideTextures
 			});
 			if (!copy->watch)
 				return nullptr;
-			auto* const token = new CopyToken();
-			token->copy = copy;
-			a_view->SetPrivateDataInterface(kCopyTag, token);
-			token->Release();
+			Util::PrivateData<CopyToken>::Make(copy)->Attach(a_view, kCopyTag);
 			return copy;
 		}
 	}

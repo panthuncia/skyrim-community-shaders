@@ -4,7 +4,6 @@
 // main path pre-fills with its own answer.
 
 #include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Render/Resources/IndexRanges.h"
 #include "Snapshot/ShadowCameras.h"
 
 namespace DCLF::Diagnostics
@@ -28,13 +27,6 @@ namespace DCLF::Diagnostics
 		// The count readback's region for this run (kNoRegion for none), and what the region's last run counted, or null.
 		std::uint32_t countRegion = org::RunReadback::kNoRegion;
 		const std::array<std::uint32_t, Draws::kCountWords>* lastCounts = nullptr;
-	};
-
-	/** @brief Render thread. */
-	struct IndexPoolUpdated
-	{
-		const Draws::IndexRanges::Update& update;
-		const Draws::IndexRanges& pool;
 	};
 
 	/** @brief The colour epoch's graph passes are being listed, after the colour draws. An observer may append its own. */

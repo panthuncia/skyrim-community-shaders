@@ -110,7 +110,6 @@ namespace DCLF::Features::Sky::SkyDraws
 			FrameAnchors::Texture clouds;                            // Cloud Shadows' cubemap of all clouds, for the faces
 			std::array<FrameAnchors::Texture, kCloudLayers> layers;  // and of the clouds up to each layer, null without Physical Sky
 			std::uint32_t null2D = GpuTextures::kInvalid, nullCube = GpuTextures::kInvalid;
-			Family::Owners nullOwners;
 			// Kept per run, since a pass may record after the render thread published the next one.
 			std::array<Family::RunDraws<Run>, kFaceInstances> draws;
 			std::uint32_t instances = 1;
@@ -476,14 +475,8 @@ namespace DCLF::Features::Sky::SkyDraws
 				client->depth = depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, "the main depth");
 				client->sceneDepth = depth(static_cast<std::uint32_t>(kSceneDepth), "the Z-prepass copy (t17)");
 			}
-			auto& textures = GpuTextures::Get();
-			for (const auto kind : { GpuTextures::ViewKind::Texture2D, GpuTextures::ViewKind::Cube }) {
-				auto binding = textures.NullOf(kind);
-				if (binding.index == GpuTextures::kInvalid)
-					::RenderGraph::Fatal("sky", "the null views could not be made");
-				(kind == GpuTextures::ViewKind::Cube ? client->nullCube : client->null2D) = binding.index;
-				client->nullOwners.push_back(std::move(binding.owner));
-			}
+			client->null2D = GpuTextures::Get().NullIndex();
+			client->nullCube = GpuTextures::Get().NullIndex(GpuTextures::ViewKind::Cube);
 			// SunOcclude samples nothing.
 			if (a_view == View::Sun)
 				return client;

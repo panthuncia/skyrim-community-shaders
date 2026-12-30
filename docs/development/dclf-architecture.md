@@ -645,6 +645,7 @@ registers the shader register and the ids it can hold (`Api::FrameTexture`, `Sce
 
 - `graphResources`: the ids the register can hold. A register that can hold either of two textures lists both.
 - `graphId`: names the id for this frame.
+- `imported`: gives a texture from outside the graph, for when `graphId` names none. The water's flow map uses it, since a mod can bring its own.
 - `standingGraphId`: what an earlier frame left, for when `graphId` is empty. The reflection faces do not read it.
 - `facesGraphResources`: the ids the reflection faces read. The faces are drawn before most producers run, so they read the previous frame's contents.
 

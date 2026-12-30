@@ -103,17 +103,11 @@ namespace DCLF::Reports
 			indirect.main.ready, indirect.resident, failed(indirect.main.failed), indirect.waits, indirect.waitLongestMs, indirect.shadow.ready, failed(indirect.shadow.failed),
 			indirect.forward.ready, failed(indirect.forward.failed), familyLanes);
 		const auto& textures = GpuTextures::Get().GetStats();
-		logger::info("[DCLF] indirect draws (last frame): {} candidates built from {} material rows; {:.1f} MB written by the build (the delta: the payload parts' versions), {:.3f} ms CPU; {} epochs, {} not ready; textures {} live in {} registry slots, {} cleanup pending, {} samplers; imports: {} made off the render thread; requests (the scene work's): {} answered, {} not answered yet",
+		logger::info("[DCLF] indirect draws (last frame): {} candidates built from {} material rows; {:.1f} MB written by the build (the delta: the payload parts' versions), {:.3f} ms CPU; {} epochs, {} not ready; textures {} live in {} registry slots, {} cleanup pending; imports: {} made off the render thread; requests (the scene work's): {} answered, {} not answered yet",
 			draws.drawn, draws.records, draws.uploadBytes / 1048576.0,
 			draws.cpuMs, draws.epochs, draws.notReady, textures.cached, textures.registrySlots, textures.cleanupPending,
-			textures.samplers, textures.importedAsync,
+			textures.importedAsync,
 			textures.requestsAnswered, textures.requestsPending);
-		if (auto times = GpuTextures::Get().TakeImportTimes(); times.queuedMax > 0 || times.answerMax > 0) {
-			std::string slow;
-			for (const auto& text : times.slowest)
-				slow += (slow.empty() ? "; the slowest: " : "; ") + text;
-			logger::info("[DCLF] texture imports: a request queued at most {:.0f} ms, an answer took at most {:.0f} ms{}", times.queuedMax, times.answerMax, slow);
-		}
 		if (draws.frameTexturesMissing) {
 			std::string registers;
 			for (std::uint32_t t = 0; t < 128; ++t)

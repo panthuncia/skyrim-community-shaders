@@ -223,8 +223,6 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto outcome = textures.OrNull(std::move(resolved)).Take(binding);
 				if (outcome.Waits())
 					return false;
-				if (!outcome.Ready())
-					RenderGraph::Fatal("ImageSpace", "the zero Texture2D view could not be made");
 				a_out.sources[slot] = binding.index;
 				if (binding.owner)
 					owners->push_back(std::move(binding.owner));

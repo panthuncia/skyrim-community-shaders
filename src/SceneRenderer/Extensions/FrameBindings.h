@@ -101,14 +101,11 @@ namespace SceneRenderer::Extensions
 	// returns true. Otherwise the caller imports a_view.
 	bool GraphTextureIndex(const ID3D11ShaderResourceView* a_view, std::span<const std::string_view> a_ids, std::uint32_t& a_index);
 
-	// Render thread. What the main view's draws read of a_texture now, or null.
-	ID3D11ShaderResourceView* MainViewOf(const Api::FrameTexture& a_texture);
-	// Render thread. a_texture's graphId, or its standingGraphId when that is empty.
+	// Render thread. a_texture's graphId, or its standingGraphId when that is empty. Empty when it has neither.
 	std::string_view MainGraphIdOf(const Api::FrameTexture& a_texture);
-	// Render thread. GraphTextureIndex for a registered frame texture. With Api::FrameTexture::graphId, reads the id it names if a graph build
-	// declared it and it is published, matching no view, so the producer needs no D3D11 export. An empty id reads no graph resource.
+	// Render thread. The index of the id that Api::FrameTexture::graphId names, if a graph build declared it and it is published.
 	// a_faces: for the reflection faces, which do not read a standing id.
-	bool FrameTextureIndex(const Api::FrameTexture& a_texture, const ID3D11ShaderResourceView* a_view, std::uint32_t& a_index, bool a_faces = false);
+	bool FrameTextureIndex(const Api::FrameTexture& a_texture, std::uint32_t& a_index, bool a_faces = false);
 
 	// Render thread. For a per-epoch view (Api::FrameTexture::facesGraphResources): the index of the first of a_ids a graph build declared
 	// and that is published. False when none is, and the reader reads the null texture.
@@ -133,8 +130,6 @@ namespace SceneRenderer::Extensions
 	bool FrameRegisterProvided(std::uint32_t a_register);
 	// Render thread. Stops the game: a_reader reads a_register and nothing registers it.
 	[[noreturn]] void UnprovidedFrameRegister(std::string_view a_reader, std::uint32_t a_register);
-	// A view's shape and its resource's debug name, for a message.
-	std::string DescribeView(ID3D11ShaderResourceView* a_view);
 
 	// Constant buffers Core treats as bound per draw.
 	inline constexpr std::uint32_t kCorePerDrawVS = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 4) | (1u << 9) | (1u << 10);

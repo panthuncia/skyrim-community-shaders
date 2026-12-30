@@ -3,6 +3,7 @@
 
 #include "EnginePorts/Buffers/EngineBuffers.h"
 #include "EnginePorts/CodeCheck.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Gpu/SceneTreeQueries.h"
@@ -27,7 +28,7 @@ namespace DCLF::Diagnostics::MeshCapture
 {
 	namespace
 	{
-		namespace History = ::RenderGraph::Engine::Buffers::GeometryHistory;
+		namespace Buffers = ::RenderGraph::Engine::Buffers;
 		using ByteSpan = std::span<const std::byte>;
 
 		constexpr const char* kSame = "same";
@@ -38,9 +39,10 @@ namespace DCLF::Diagnostics::MeshCapture
 		constexpr float kFarRadii = 1.5f, kFarUnits = 64.0f;
 
 		/** @brief The bytes a buffer was made with. Its range is rounded up. */
-		std::uint64_t BytesOf(const std::shared_ptr<const org::Range>& a_range, const std::optional<History::Record>& a_record, std::uint64_t a_bytes)
+		std::uint64_t BytesOf(const std::shared_ptr<const org::Range>& a_range, std::uint64_t a_bytes)
 		{
-			return a_range ? std::min<std::uint64_t>(a_record ? a_record->bytes : a_bytes, a_range->Size()) : 0;
+			const auto* origin = Buffers::OriginOf(a_range.get());
+			return a_range ? std::min<std::uint64_t>(origin ? origin->bytes : a_bytes, a_range->Size()) : 0;
 		}
 
 		/** @brief Whether a geometry slot's range in the index pool is what a_sequence draws. */
@@ -52,19 +54,16 @@ namespace DCLF::Diagnostics::MeshCapture
 			return a_pool->slotFirst[a_slot] + geometry.firstIndex == a_sequence.firstIndex && geometry.indexCount == a_sequence.indexCount;
 		}
 
-		/** @brief Fills in where a mesh's bytes lie and what the history has of them. */
+		/** @brief Fills in where a mesh's bytes lie. */
 		void Describe(const FrameScene& a_scene, const Draws::IndexPool* a_now, Mesh& a_mesh)
 		{
 			const auto& tables = *a_scene.tables;
-			const auto& geometry = tables.geometries[a_mesh.slot];
 			if (a_mesh.slot < tables.geometryImports.size()) {
 				const auto& import = tables.geometryImports[a_mesh.slot];
 				a_mesh.vertexRange = GpuResources::RangeOf(import.vertexOwner);
 				a_mesh.indexRange = GpuResources::RangeOf(import.indexOwner);
 				a_mesh.vertexContents = GpuResources::ContentsOf(import.vertexOwner);
 			}
-			a_mesh.vertexRecord = History::Find(a_mesh.vertexContents);
-			a_mesh.indexRecord = History::Find(geometry.indexContents);
 			// A slot given out again since the frame may have other indices in its range by now.
 			if (a_scene.pool && a_mesh.slot < a_scene.pool->slots.size() && a_now && a_mesh.slot < a_now->slots.size() &&
 				a_now->slots[a_mesh.slot].first == a_scene.pool->slots[a_mesh.slot].first && a_now->slots[a_mesh.slot].contents == a_scene.pool->slots[a_mesh.slot].contents)
@@ -126,13 +125,13 @@ namespace DCLF::Diagnostics::MeshCapture
 			const auto& drawn = a_tables.geometries[a_slot];
 			if (vertices == drawn.vertexBuffer && indices == drawn.indexBuffer)
 				return "same";
-			using ::RenderGraph::Engine::Buffers::ContentsOf;
 			const auto& shape = static_cast<const RE::BSTriShape&>(a_shape).GetTrishapeRuntimeData();
-			const auto vertexContents = ContentsOf(vertices);
-			const auto made = History::Find(vertexContents);
-			return fmt::format("DIFFERS: {} vertices of contents {} ({}), {} indices of contents {}. Drawn: {} vertices, {} indices of contents {}", shape.vertexCount, vertexContents,
+			const auto own = vertices ? ::RenderGraph::Engine::Tripwire::GeometryOf(vertices) : nullptr;
+			const auto range = own ? own->Current() : nullptr;
+			const auto* made = Buffers::OriginOf(range.get());
+			return fmt::format("DIFFERS: {} vertices of contents {} ({}), {} indices of contents {}. Drawn: {} vertices, {} indices of contents {}", shape.vertexCount, own ? own->Contents() : 0,
 				made ? fmt::format("made at frame {} by {}", made->frame, ::RenderGraph::Engine::CodeCheck::ModuleName(made->maker)) : std::string("not in the geometry pool"),
-				shape.triangleCount * 3u, ContentsOf(indices), drawn.vertexCount, drawn.indexCount, drawn.indexContents);
+				shape.triangleCount * 3u, Buffers::ContentsOf(indices), drawn.vertexCount, drawn.indexCount, drawn.indexContents);
 		}
 
 		ObjectFacts FactsOfShape(const RE::BSGeometry& a_shape, std::string&& a_ownMesh)
@@ -199,15 +198,17 @@ namespace DCLF::Diagnostics::MeshCapture
 		}
 
 		/** @brief A buffer's bytes on the GPU against the checksum it was made with. */
-		Check CheckSource(Mesh& a_mesh, ByteSpan a_gpu, const std::optional<History::Record>& a_record, const char* a_what)
+		Check CheckSource(Mesh& a_mesh, ByteSpan a_gpu, const std::shared_ptr<const org::Range>& a_range, const char* a_what)
 		{
-			if (a_gpu.empty() || !a_record || a_record->rewritten)
+			const auto* origin = Buffers::OriginOf(a_range.get());
+			if (a_gpu.empty() || !origin || a_range->Origin()->written.load(std::memory_order_relaxed))
 				return Check::None;
-			if (History::Checksum(a_gpu.data(), a_gpu.size()) == a_record->checksum)
+			if (Buffers::Checksum(a_gpu.data(), a_gpu.size()) == origin->checksum)
 				return Check::Good;
-			a_mesh.Blame(a_record->moves ? "move" : "upload",
-				fmt::format("its {} on the GPU are not those the engine gave at frame {} ({})", a_what, a_record->frame,
-					a_record->moves ? fmt::format("the pool has moved them {} times", a_record->moves) : std::string("the pool never moved them: the upload, or a later write over them")));
+			const auto moves = a_range->Origin()->moves.load(std::memory_order_relaxed);
+			a_mesh.Blame(moves ? "move" : "upload",
+				fmt::format("its {} on the GPU are not those the engine gave at frame {} ({})", a_what, origin->frame,
+					moves ? fmt::format("the pool has moved them {} times", moves) : std::string("the pool never moved them: the upload, or a later write over them")));
 			return Check::Bad;
 		}
 
@@ -473,11 +474,11 @@ namespace DCLF::Diagnostics::MeshCapture
 				const auto bytes = a_batch.copy->Bytes(static_cast<std::size_t>(a_at));
 				return bytes.first(static_cast<std::size_t>(std::min<std::uint64_t>(a_size, bytes.size())));
 			};
-			const Bytes gpu{ part(place.vertices, BytesOf(mesh.vertexRange, mesh.vertexRecord, geometry.vertexBytes)),
-				part(place.indices, BytesOf(mesh.indexRange, mesh.indexRecord, geometry.indexBytes)),
+			const Bytes gpu{ part(place.vertices, BytesOf(mesh.vertexRange, geometry.vertexBytes)),
+				part(place.indices, BytesOf(mesh.indexRange, geometry.indexBytes)),
 				part(place.pool, std::min<std::uint64_t>(mesh.pool.bytes, std::uint64_t(mesh.pool.count) * 2)) };
-			mesh.vertices = CheckSource(mesh, gpu.vertices, mesh.vertexRecord, "vertices");
-			mesh.indices = CheckSource(mesh, gpu.indices, mesh.indexRecord, "indices");
+			mesh.vertices = CheckSource(mesh, gpu.vertices, mesh.vertexRange, "vertices");
+			mesh.indices = CheckSource(mesh, gpu.indices, mesh.indexRange, "indices");
 			CheckIndices(mesh, geometry, gpu);
 			MeasureExtent(a_scene, mesh, gpu);
 			a_totals.failed += mesh.Failed() ? 1u : 0u;

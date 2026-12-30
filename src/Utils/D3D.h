@@ -28,9 +28,6 @@ namespace Util
 	 */
 	void SetResourceName(ID3D11DeviceChild* Resource, const char* Format, ...);
 
-	/** @brief Names a D3D11 object unless it already has a name; null does nothing. Callers serialise writes to one object themselves. */
-	void SetResourceNameIfUnnamed(ID3D11DeviceChild* a_resource, std::string_view a_name);
-
 	/** @brief a_value / a_divisor rounded up: the groups a dispatch needs to cover a_value threads. */
 	template <class T, class U>
 	constexpr auto DivideRoundUp(T a_value, U a_divisor)

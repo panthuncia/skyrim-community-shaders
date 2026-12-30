@@ -4,7 +4,7 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 
 #include "Deferred.h"
-#include "EnginePorts/Textures/NullTextures.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DynamicCubemaps.h"
 #include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
 #include "Features/IBL/IBLPasses.h"
@@ -54,7 +54,7 @@ namespace
 	};
 	static_assert(sizeof(CompositeBlock) == 100, "matches the shader's push block (check-dual-target-shaders reports 100 bytes)");
 
-	using Null = DCLF::NullTextures::Kind;
+	using Null = org::runtime::NullViewKind;
 
 	/** @brief A producer's published id, and the dimension the shader declares. */
 	struct SlotSource
@@ -121,7 +121,6 @@ namespace
 		Handle null = 0;                                       // for no reflectance
 		std::array<Handle, kSlotSources.size()> inputNulls{};  // for a slot with no input
 		Handle sampler = 0;
-		std::shared_ptr<const DCLF::NullTextures> nulls;  // kept through GPU completion
 	};
 
 	struct Shared
@@ -239,7 +238,6 @@ struct DeferredComposite::Impl
 	// By interior, then by Screen Space GI's specular, which a setting switches without a new revision.
 	std::array<std::array<RenderGraph::Programs::Fixed<ComputeProgram>, 2>, 2> programs;
 	org::OwnedDescriptorBinding sampler;
-	std::shared_ptr<DCLF::NullTextures> nulls = std::make_shared<DCLF::NullTextures>(DeferredComposite::kName);
 	// The declared client's key.
 	RenderGraph::Frame::Observed<Seen> seen{ "DeferredComposite.Targets" };
 	RenderGraph::Frame::DeclaredClient client;
@@ -376,11 +374,10 @@ struct DeferredComposite::Impl
 		next->groupsX = frame.groupsX;
 		next->groupsY = frame.groupsY;
 		next->normals = normals;
-		next->null = (*nulls)(Null::Texture2D);
+		next->null = DCLF::GpuTextures::Get().NullIndex();
 		for (std::size_t i = 0; i < kSlotSources.size(); ++i)
-			next->inputNulls[i] = (*nulls)(kSlotSources[i].dimension);
+			next->inputNulls[i] = DCLF::GpuTextures::Get().NullIndex(kSlotSources[i].dimension);
 		next->sampler = sampler.Index();
-		next->nulls = nulls;
 		cached = std::move(next);
 		return cached;
 	}

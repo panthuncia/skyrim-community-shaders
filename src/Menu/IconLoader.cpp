@@ -8,10 +8,10 @@
 #include "Utils/D3D.h"
 #include "Utils/FileLane.h"
 #include "Utils/FileSystem.h"
+#include "Utils/PrivateData.h"
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <filesystem>
 #include <stb_image.h>
@@ -27,7 +27,7 @@ namespace Util
 		/// Private data on an icon's single-level view: its IconMipViews, without a reference as the full view owns it, and its level.
 		constexpr GUID kIconLevelGuid = { 0x0e6a3b4d, 0x2f71, 0x4c9a, { 0x8b, 0x52, 0x6d, 0x1e, 0x9a, 0x7c, 0x3f, 0x20 } };
 
-		class IconMipViews;
+		struct IconMipViews;
 		struct IconLevelTag
 		{
 			IconMipViews* holder;
@@ -35,44 +35,14 @@ namespace Util
 		};
 
 		/** @brief One view per mip of an icon, owned by the full view through D3D private data. */
-		class IconMipViews final : public IUnknown
+		struct IconMipViews
 		{
-		public:
-			IconMipViews(std::vector<ID3D11ShaderResourceView*> levelViews, int texWidth, int texHeight) :
-				views(std::move(levelViews)), width(texWidth), height(texHeight) {}
-
-			HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override
-			{
-				if (riid == __uuidof(IUnknown)) {
-					*out = static_cast<IUnknown*>(this);
-					AddRef();
-					return S_OK;
-				}
-				*out = nullptr;
-				return E_NOINTERFACE;
-			}
-			ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
-			ULONG STDMETHODCALLTYPE Release() override
-			{
-				const ULONG left = --refs;
-				if (left == 0) {
-					for (auto* view : views)
-						if (view)
-							view->Release();
-					delete this;
-				}
-				return left;
-			}
-
-			std::vector<ID3D11ShaderResourceView*> views;
+			std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> views;
 			int width;
 			int height;
 			std::vector<std::vector<uint8_t>> levels;  // the pixels, until the ORG copy is made
 			std::shared_ptr<ImGuiBasicRHI::Texture> graphTexture;
 			bool graphFailed = false;
-
-		private:
-			std::atomic<ULONG> refs{ 1 };
 		};
 
 		/** @brief sRGB byte to linear light, so downsampling averages light rather than encoded values. */
@@ -196,23 +166,22 @@ namespace Util
 		Util::SetResourceName(*out_srv, "IconLoader::%s SRV", filename);
 
 		// One view per level, so a draw can start from the level nearest its size (see IconLoader::ViewForSize)
-		std::vector<ID3D11ShaderResourceView*> levelViews(levels.size(), nullptr);
+		std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> levelViews(levels.size());
 		for (size_t i = 0; i < levels.size(); i++) {
 			D3D11_SHADER_RESOURCE_VIEW_DESC levelDesc = srvDesc;
 			levelDesc.Texture2D.MipLevels = 1;
 			levelDesc.Texture2D.MostDetailedMip = static_cast<UINT>(i);
-			if (FAILED(device->CreateShaderResourceView(pTexture, &levelDesc, &levelViews[i])))
-				levelViews[i] = nullptr;
+			device->CreateShaderResourceView(pTexture, &levelDesc, levelViews[i].put());
 		}
-		auto* holder = new IconMipViews(std::move(levelViews), image_width, image_height);
-		for (std::uint32_t i = 0; i < holder->views.size(); i++) {
-			const IconLevelTag tag{ holder, i };
-			if (holder->views[i])
-				holder->views[i]->SetPrivateData(kIconLevelGuid, sizeof(tag), &tag);
+		const auto holder = PrivateData<IconMipViews>::Make(std::move(levelViews), image_width, image_height);
+		auto& mips = holder->value;
+		for (std::uint32_t i = 0; i < mips.views.size(); i++) {
+			const IconLevelTag tag{ &mips, i };
+			if (mips.views[i])
+				mips.views[i]->SetPrivateData(kIconLevelGuid, sizeof(tag), &tag);
 		}
-		holder->levels = std::move(levels);
-		(*out_srv)->SetPrivateDataInterface(kIconMipViewsGuid, holder);
-		holder->Release();  // The view keeps its own reference
+		mips.levels = std::move(levels);
+		holder->Attach(*out_srv, kIconMipViewsGuid);
 
 		pTexture->Release();
 
@@ -227,21 +196,19 @@ namespace Util::IconLoader
 	{
 		if (!texture || drawSize.x <= 0.0f || drawSize.y <= 0.0f)
 			return texture;
-		IUnknown* raw = nullptr;
-		UINT dataSize = sizeof(raw);
-		if (FAILED(texture->GetPrivateData(Util::kIconMipViewsGuid, &dataSize, &raw)) || !raw)
+		const auto holder = Util::PrivateData<Util::IconMipViews>::Of(texture, Util::kIconMipViewsGuid);
+		if (!holder)
 			return texture;
-		auto* holder = static_cast<Util::IconMipViews*>(raw);
+		const auto& mips = holder->value;
 		// How many times smaller the icon is drawn than stored; each level halves the source
-		const float ratio = std::min(static_cast<float>(holder->width) / drawSize.x, static_cast<float>(holder->height) / drawSize.y);
+		const float ratio = std::min(static_cast<float>(mips.width) / drawSize.x, static_cast<float>(mips.height) / drawSize.y);
 		ID3D11ShaderResourceView* view = texture;
 		if (ratio > 1.0f) {
 			const int level = std::clamp(static_cast<int>(std::floor(std::log2(ratio) + ThemeManager::Constants::ICON_MIP_SELECT_BIAS)), 0,
-				static_cast<int>(holder->views.size()) - 1);
-			if (holder->views[level])
-				view = holder->views[level];
+				static_cast<int>(mips.views.size()) - 1);
+			if (mips.views[level])
+				view = mips.views[level].get();
 		}
-		raw->Release();  // GetPrivateData added a reference
 		return view;
 	}
 
@@ -249,19 +216,19 @@ namespace Util::IconLoader
 	{
 		if (!texture)
 			return {};
+		winrt::com_ptr<Util::PrivateData<Util::IconMipViews>> full;
 		Util::IconMipViews* holder = nullptr;
 		int level = -1;
 		Util::IconLevelTag tag{};
 		UINT dataSize = sizeof(tag);
-		IUnknown* raw = nullptr;
 		if (SUCCEEDED(texture->GetPrivateData(Util::kIconLevelGuid, &dataSize, &tag)) && dataSize == sizeof(tag)) {
 			holder = tag.holder;
 			level = static_cast<int>(tag.level);
 		} else {
-			dataSize = sizeof(raw);
-			if (FAILED(texture->GetPrivateData(Util::kIconMipViewsGuid, &dataSize, &raw)) || !raw)
+			full = Util::PrivateData<Util::IconMipViews>::Of(texture, Util::kIconMipViewsGuid);
+			if (!full)
 				return {};
-			holder = static_cast<Util::IconMipViews*>(raw);
+			holder = &full->value;
 		}
 		if (!holder->graphTexture && !holder->graphFailed && !holder->levels.empty()) {
 			std::vector<std::span<const std::byte>> spans;
@@ -271,10 +238,7 @@ namespace Util::IconLoader
 			holder->graphFailed = !holder->graphTexture;
 			holder->levels.clear();
 		}
-		auto binding = ImGuiBasicRHI::BindingOf(holder->graphTexture, level);
-		if (raw)
-			raw->Release();  // GetPrivateData added a reference
-		return binding;
+		return ImGuiBasicRHI::BindingOf(holder->graphTexture, level);
 	}
 
 	UIIcons& GetIcons()

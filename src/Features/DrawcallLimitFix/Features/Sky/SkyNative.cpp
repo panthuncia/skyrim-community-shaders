@@ -490,9 +490,7 @@ namespace DCLF::Features::Sky::Native
 				const auto layer = cloudShadows.SelfShadowLayer(cloud.layer);
 				if (layer < 0) {
 					// No shadow until the faces hold clouds.
-					auto none = GpuTextures::Get().NullOf(GpuTextures::ViewKind::Cube);
-					c.textures[3] = none.index;
-					a_owners.push_back(std::move(none.owner));
+					c.textures[3] = GpuTextures::Get().NullIndex(GpuTextures::ViewKind::Cube);
 				} else if (const auto id = CloudShadowsPasses::PublishedLayerId(layer); SkyDraws::Clients().ReadPublished(id, c.textures[3], View::Main) != Family::InputResult::Graph) {
 					a_why = std::format("a cloud layer whose occlusion '{}' its client cannot read", id);
 					return PassResult::Failed;
@@ -1065,14 +1063,7 @@ namespace DCLF::Features::Sky::Native
 			c.renderToUI = 0;
 
 			// A slot the record leaves unwritten reads the null view.
-			auto null = GpuTextures::Get().NullOf(GpuTextures::ViewKind::Texture2D);
-			if (null.index == GpuTextures::kInvalid) {
-				a_why = "no null view";
-				return PassResult::Failed;
-			}
-			c.nullTexture = null.index;
-			if (null.owner)
-				a_owners.push_back(std::move(null.owner));
+			c.nullTexture = GpuTextures::Get().NullIndex();
 			const auto read = SkyDraws::Clients().Reader(inputs.view);
 			for (std::uint32_t t = 0; t < Scenes::kEffectSlots; ++t) {
 				const bool written = t < Scenes::kEffectSlotsRead && ((result.record.textureWritten >> t) & 1);

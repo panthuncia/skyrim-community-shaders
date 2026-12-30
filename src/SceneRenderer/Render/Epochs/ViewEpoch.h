@@ -338,9 +338,7 @@ namespace SceneRenderer
 		// DrawPipelines::PostUsedForwardKeys, for the slots and the faces.
 		ankerl::unordered_dense::set<ForwardPipelineKey, ForwardPipelineKeyHash> forwardKeys;
 		std::vector<ForwardPipelineKey> faceKeys;
-		// Frame textures (t16 up) of its last commit. A binding is kept while its register names the same view.
+		// Frame textures (t16 up) of its last commit.
 		std::array<std::uint32_t, kTextureRegisters> frameTextures{};
-		std::array<ID3D11ShaderResourceView*, kTextureRegisters> frameTextureViews{};
-		std::array<DCLF::GpuTextures::Binding, kTextureRegisters> frameTextureBindings{};
 	};
 }

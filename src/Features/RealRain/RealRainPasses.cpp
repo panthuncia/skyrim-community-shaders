@@ -1,7 +1,7 @@
 #include "RealRainPasses.h"
 
 #include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Textures/NullTextures.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/ExponentialHeightFog.h"
 #include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
 #include "Features/PhysicalSky.h"
@@ -211,8 +211,6 @@ struct RealRainPasses::Impl
 	org::OwnedDescriptorBinding sampler;
 	std::shared_ptr<org::LatchBlock> latch;
 	std::shared_ptr<RenderGraph::RunGate> gate;
-	// Zero through any view: for what a pass's table names and this session or frame does not have
-	DCLF::NullTextures nulls{ RealRainPasses::kName };
 
 	Frame::Observed<Seen> seen{ "RealRain.Seen" };
 	Frame::Observed<std::uint32_t> programReloads{ "RealRain.Programs" };
@@ -280,8 +278,8 @@ struct RealRainPasses::Impl
 	/** @brief The handle table every pass reads the sky, the clouds and the fog through. Mirrors RAIN_SKY_TABLE in RainOrg.hlsli. */
 	std::vector<Bind> SkyTable(const Reads& a_reads)
 	{
-		using Null = DCLF::NullTextures::Kind;
-		const auto when = [&](bool a_have, std::string_view a_id, Null a_null = Null::Texture2D) { return a_have ? Bind::Published(a_id) : Bind::Handle(nulls(a_null)); };
+		using Null = org::runtime::NullViewKind;
+		const auto when = [&](bool a_have, std::string_view a_id, Null a_null = Null::Texture2D) { return a_have ? Bind::Published(a_id) : Bind::Handle(DCLF::GpuTextures::Get().NullIndex(a_null)); };
 		return { when(a_reads.sky, PhysicalSkyPasses::kTransmittanceLutId), when(a_reads.sky, PhysicalSkyPasses::kSkyViewLutId), when(a_reads.sky, PhysicalSkyPasses::kSkyTailId),
 			when(a_reads.clouds, VolumetricCloudsPasses::kVolTrId), when(a_reads.clouds, VolumetricCloudsPasses::kVolLumId), when(a_reads.clouds, VolumetricCloudsPasses::kVolAuxId),
 			when(a_reads.clouds, VolumetricCloudsPasses::kVolCubeTrId, Null::TextureCube), when(a_reads.clouds, VolumetricCloudsPasses::kVolCubeLumId, Null::TextureCube),
@@ -332,7 +330,7 @@ struct RealRainPasses::Impl
 			dispatch("shells.fields", built.fields, { Bind::Srv(depth), Bind::UavArray(RenderGraph::AnchorPasses::TextureOf(*shellFields)) }, kFieldsEntry);
 			draw("shells", built.shells,
 				{ Bind::Srv(depth), Bind::Srv(occlusion), Bind::Srv(underwater), Bind::SrvArray(RenderGraph::AnchorPasses::TextureOf(*shellFields)), Bind::Srv(*skyTable),
-					a_key.reads.zenith ? Bind::Published(SkylightingPasses::kZenithId) : Bind::Handle(nulls(DCLF::NullTextures::Kind::Texture2D)) },
+					a_key.reads.zenith ? Bind::Published(SkylightingPasses::kZenithId) : Bind::Handle(DCLF::GpuTextures::Get().NullIndex()) },
 				kShellsEntry);
 		}
 		a_client.id = kClientId;

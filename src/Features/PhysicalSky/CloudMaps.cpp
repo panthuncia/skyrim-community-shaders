@@ -140,7 +140,6 @@ struct CloudMaps::Impl
 	std::array<RenderGraph::Programs::Fixed<ComputeProgram>, static_cast<std::size_t>(Program::Count)> programs;
 	RenderGraph::Programs::Fixed<ComputeProgram> mips;
 	std::array<org::OwnedDescriptorBinding, static_cast<std::size_t>(Sampler::Count)> samplers;
-	DCLF::GpuTextures::Binding null;
 
 	// The next step set, by name.
 	std::map<std::string, StepPtr> steps;
@@ -387,9 +386,6 @@ void CloudMaps::Setup(const PhysicalSky& a_feature)
 	}
 	next->mips = RenderGraph::Programs::Queue("CloudMaps", ComputeProgram::GenerateMips(false));
 	next->samplers = { ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearWrap), ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp) };
-	next->null = DCLF::GpuTextures::Get().NullBinding();
-	if (!next->null)
-		Fatal("the null descriptor could not be made");
 	if (!std::ranges::all_of(next->samplers, [](const auto& a_sampler) { return static_cast<bool>(a_sampler); }))
 		Fatal("the samplers could not be made");
 	using namespace RenderGraph::Frame;
@@ -496,14 +492,14 @@ void CloudMaps::Submit(Work a_work)
 		const auto twin = TwinOf(a_map);
 		if (!twin) {
 			missing = std::format("step {} uses a texture that is not a cloud map as one", a_step.name);
-			return Bind::Handle(state.null.index);
+			return Bind::Handle(DCLF::GpuTextures::Get().NullIndex());
 		}
 		a_step.twins.push_back(twin);
 		return a_make(*twin->resource);
 	};
 	const auto srvBind = [&](const Input& a_input, StepDesc& a_step) {
 		if (!a_input.texture)
-			return Bind::Handle(state.null.index);
+			return Bind::Handle(DCLF::GpuTextures::Get().NullIndex());
 		if (!a_input.texture.file)
 			return twinBind(a_input.texture, a_step, [&](const GraphResources::Resource& a_twin) { return Bind::Srv(a_twin, a_input.mip); });
 		if (const auto import = ImportOf(a_input.texture.file.get())) {
@@ -511,7 +507,7 @@ void CloudMaps::Submit(Work a_work)
 			return import->array ? Bind::SrvArray(import->texture) : Bind::Srv(import->texture);
 		}
 		missing = std::format("step {} reads a file texture that is not on the render graph", a_step.name);
-		return Bind::Handle(state.null.index);
+		return Bind::Handle(DCLF::GpuTextures::Get().NullIndex());
 	};
 	for (auto& dispatch : a_work.dispatches) {
 		StepDesc step{ .name = dispatch.step, .order = dispatch.order, .program = dispatch.program, .latchBytes = static_cast<std::uint32_t>(dispatch.constants.size()) };

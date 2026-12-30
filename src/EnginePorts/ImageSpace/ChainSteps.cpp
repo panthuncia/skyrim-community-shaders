@@ -915,8 +915,6 @@ namespace RenderGraph::Engine::ImageSpace
 			// A texture that is still loading.
 			if (outcome.Waits())
 				return;
-			if (!outcome.Ready())
-				RenderGraph::Fatal("ISLensFlare", "the zero Texture2D view could not be made");
 			if (binding.owner)
 				owners->push_back(std::move(binding.owner));
 			const LensFlareSpriteRecord record{ .pixelSrv = pixelAt.srvIndex,

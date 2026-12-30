@@ -10,32 +10,21 @@
 #include <string>
 #include <vector>
 
+#include <Render/Runtime/NullViews.h>
+
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "Utils/Resolved.h"
 
 struct ID3D11ShaderResourceView;
 
-namespace org::runtime
-{
-	enum class NullViewKind : std::uint32_t;
-}
-
 namespace DCLF
 {
-	/** @brief What the scene renderer adds: its gate for a streamed texture's base window, and its statistics switch. Set at static initialisation. */
-	struct GpuTextureSceneHooks
-	{
-		bool (*postGate)(std::uint64_t a_texture, std::uint64_t a_revision, std::function<void()> a_run) = nullptr;
-		std::string (*describeWindow)(std::uint64_t a_texture) = nullptr;
-		bool (*statistics)() = nullptr;
-	};
-
 	/**
 	 * @brief Shader-visible descriptors for the game's textures and samplers. Each D3D11 view is imported once, and every index comes with
 	 * ownership of its descriptor and view.
 	 *
-	 * An import can take milliseconds, because it can build a streamed window and waits on the driver. So Request leaves it to the import lane, and
+	 * An import can take milliseconds, because it waits on the driver. So Request leaves it to the import lane, and
 	 * an object still waiting is not drawn. ResolveBinding imports inline for the frame's own textures, whose draws cannot be deferred.
 	 *
 	 * ORG may move a graph texture. That supersedes the import, which keeps the old memory until its last owner goes.
@@ -60,20 +49,10 @@ namespace DCLF
 			std::uint32_t cached = 0;
 			std::uint32_t registrySlots = 0;
 			std::uint64_t cleanupPending = 0;
-			std::uint32_t samplers = 0;
 			std::uint64_t importedAsync = 0;
 			std::uint32_t requestsPending = 0;
 			std::uint64_t requestsAnswered = 0;
 		};
-		/** @brief For CS_DCLF_STATS, in ms since the last take. */
-		struct ImportTimes
-		{
-			float queuedMax = 0;
-			float answerMax = 0;
-			std::vector<std::string> slowest;  // of 20 ms or more
-		};
-		/** @brief Render thread, on report frames. */
-		ImportTimes TakeImportTimes();
 		struct Binding
 		{
 			std::uint32_t index = kInvalid;
@@ -98,12 +77,14 @@ namespace DCLF
 		/** @brief The anisotropic wrap sampler at a low anisotropy, for the alpha test of shadow casters. */
 		static constexpr std::uint32_t kShadowAlphaSampler = kEngineSamplerCount;
 		static constexpr std::uint32_t kSamplerCount = kEngineSamplerCount + 1;
-		/** @brief Bindings that never change once made. The engine's samplers are at address * 5 + filter. */
+		/** @brief The engine's are at address * 5 + filter. */
+		using EngineSamplers = std::array<Binding, kSamplerCount>;
+		/** @brief Bindings that never change once made. */
 		struct FixedBindings
 		{
 			Binding null;      // of a Texture2D
 			Binding nullCube;  // of a TextureCube
-			std::array<Binding, kSamplerCount> samplers{};
+			EngineSamplers samplers{};
 		};
 
 		/** @brief Who first asked for a view, for diagnostics. */
@@ -115,7 +96,6 @@ namespace DCLF
 			Mask = 48,
 			FrameSlot = 64,     // + N
 			FamilyHeader = 96,  // + the header's index
-			FamilyNull = 120,   // + its ViewKind
 			ShadowDiffuse = 192,
 			ImGui = 256,
 			Scaleform = 257,
@@ -139,10 +119,8 @@ namespace DCLF
 
 		static GpuTextures& Get();
 
-		static inline GpuTextureSceneHooks sceneHooks;
-
-		/** @brief Who asked for the superseded imports still alive, each holding old memory. */
-		std::string DescribeSuperseded() const;
+		/** @brief The scene renderer's: runs a_run once a streamed texture's first window is there. Set at static initialisation. */
+		static inline bool (*postGate)(std::uint64_t a_texture, std::function<void()> a_run) = nullptr;
 
 		/**
 		 * @brief Imports inline if needed. No view is Empty. A texture whose import or full window is on its way is Pending, one whose load is tried
@@ -158,24 +136,18 @@ namespace DCLF
 		Util::Resolved<Binding> ResolveFollowingWindow(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag = ~0u,
 			std::source_location a_where = std::source_location::current());
 
-		/** @brief A zero-reading binding for an empty slot, or kInvalid if it could not be made. Any thread that resolves. */
-		Binding NullOf(ViewKind a_kind);
-
 		/**
-		 * @brief a_import, or a_kind's zero-reading view when the import is of another kind: some files are, and a shader's read of such a
+		 * @brief a_import, or a_kind's null view when the import is of another kind: some files are, and a shader's read of such a
 		 * descriptor is undefined, where D3D11 reads zero. a_import is ResolveBinding's or a reply's, whose owner is an import. Any thread that
 		 * resolves.
 		 */
 		Binding OfKind(Binding a_import, ViewKind a_kind);
 
 		/**
-		 * @brief a_resolved, or a_kind's zero-reading view for an empty slot, a texture of another kind or one that can never be read. What is still waited for stays so:
+		 * @brief a_resolved, or a_kind's null view for an empty slot, a texture of another kind or one that can never be read. What is still waited for stays so:
 		 * drawn as zero it would show, or bake, the wrong image.
 		 */
 		Util::Resolved<Binding> OrNull(Util::Resolved<Binding> a_resolved, ViewKind a_kind = ViewKind::Texture2D);
-
-		/** @brief The D3D11 view that NullOf imports, or null for a buffer or when it could not be made. Render thread. */
-		static ID3D11ShaderResourceView* NullView(ViewKind a_kind);
 
 		/** @brief Whether the texture is importing or streaming in. */
 		static bool OnItsWay(const Util::Outcome& a_outcome) { return a_outcome.Waits() && a_outcome.wake != Util::Wake::ContextPublished; }
@@ -198,18 +170,31 @@ namespace DCLF
 		std::shared_ptr<const void> Seal(std::vector<std::shared_ptr<const void>> a_owners) const;
 
 		/**
-		 * @brief A null view of the kind the shader declares, or kInvalid when unsupported. Sampling one through another dimension is undefined on
-		 * D3D12, and a null texture read as a buffer is not zero on every GPU, RDNA for one. Any thread.
+		 * @brief The heap index of a null view, which reads zero and has zero size, of the kind the shader declares. kInvalid before the graph is
+		 * up. It lives as long as the device, so it needs no owner. Sampling one through another dimension is undefined on D3D12, and a null
+		 * texture read as a buffer is not zero on every GPU, RDNA for one. Any thread.
 		 */
-		std::uint32_t NullIndex(org::runtime::NullViewKind a_kind = {});
-		Binding NullBinding(org::runtime::NullViewKind a_kind = {});
+		std::uint32_t NullIndex(org::runtime::NullViewKind a_kind = org::runtime::NullViewKind::Texture2D);
+		std::uint32_t NullIndex(ViewKind a_kind) { return NullIndex(NullKindOf(a_kind)); }
+		static constexpr org::runtime::NullViewKind NullKindOf(ViewKind a_kind)
+		{
+			using Null = org::runtime::NullViewKind;
+			switch (a_kind) {
+			case ViewKind::Cube:
+				return Null::TextureCube;
+			case ViewKind::Texture3D:
+				return Null::Texture3D;
+			case ViewKind::Texture2DArray:
+				return Null::Texture2DArray;
+			case ViewKind::Buffer:
+				return Null::StructuredBuffer;
+			default:
+				return Null::Texture2D;
+			}
+		}
 
-		/** @brief kInvalid if unknown. */
-		std::uint32_t Sampler(std::uint32_t a_addressMode, std::uint32_t a_filterMode);
+		/** @brief One of the engine's samplers. Invalid for modes that DCLF doesn't use, and before the engine made them. Any thread. */
 		Binding SamplerBinding(std::uint32_t a_addressMode, std::uint32_t a_filterMode);
-		/** @brief The engine's samplers with a_bias added to their mip bias. Kept for good, so ask for few biases. Render thread. */
-		const std::array<std::uint32_t, kEngineSamplerCount>& BiasedSamplers(float a_bias);
-		Binding ShadowAlphaSamplerBinding();
 
 		/**
 		 * @brief Views superseded since a_cursor, which it advances, and failed ones that can be imported again. False when the log no longer
@@ -238,7 +223,7 @@ namespace DCLF
 
 		Stats GetStats() const;
 
-		/** @brief For reports: the requests not answered yet by where they wait, and the oldest a_max. Any thread. */
+		/** @brief For reports: how many requests are not answered yet, and where the oldest a_max wait. Any thread. */
 		std::string DescribeWaiting(std::size_t a_max) const;
 
 		/** @brief For reports: the session's textures that the game loaded and we could not take over, also when there are none. Any thread. */
@@ -252,6 +237,5 @@ namespace DCLF
 
 		struct Impl;
 		std::unique_ptr<Impl> impl;
-		Stats stats;
 	};
 }

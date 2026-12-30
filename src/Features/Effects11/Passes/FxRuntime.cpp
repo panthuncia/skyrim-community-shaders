@@ -15,7 +15,7 @@
 #include "EnginePorts/Pipeline/StateConversion.h"
 #include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Textures/NullTextures.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/TonemapAnchor.h"
 #include "Features/Effects11.h"
 #include "Features/Effects11/EffectManager.h"
@@ -1567,7 +1567,6 @@ struct FxRuntime::Impl
 	RF::DeclaredProgram<FxPlan> programs;
 	std::shared_ptr<ProgramStore> store = std::make_shared<ProgramStore>();
 	std::uint64_t generation = 0;  // Invalidate's count
-	DCLF::NullTextures nulls{ "Effects11" };
 	// The plan this frame's schedule holds. Every registration's commit runs it, since the client taps by id.
 	std::shared_ptr<Frame> heldFrame;
 	// Why a frame drew no chain.
@@ -1791,7 +1790,7 @@ struct FxRuntime::Impl
 					if (word.kind == PushWord::Kind::Input) {
 						const auto& image = fx->inputs[word.value];
 						if (image.kind == PlanImage::Kind::Null)
-							word = { PushWord::Kind::Literal, nulls(static_cast<org::runtime::NullViewKind>(image.index)) };
+							word = { PushWord::Kind::Literal, DCLF::GpuTextures::Get().NullIndex(static_cast<org::runtime::NullViewKind>(image.index)) };
 						else
 							word.value = draw->Input(texture(image));
 					} else if (word.kind == PushWord::Kind::Sampler) {

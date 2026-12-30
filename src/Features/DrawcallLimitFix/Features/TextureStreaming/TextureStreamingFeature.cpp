@@ -54,9 +54,8 @@ namespace DCLF::Features::Streaming
 				return;
 			a_context.RegisterCommitHook({ .name = "texture-streaming", .commit = &Commit });
 
-			TextureStreaming::SetScheduler({ [](TextureStreaming::TextureId a_id, std::uint64_t a_revision, std::uint32_t a_top) {
-												SceneRenderer::Runtime::SceneGraph::Shared().PostTextureWindow(a_id, a_revision,
-													[a_id, a_top] { return Readiness(TextureStreaming::BuildWindowAsync(a_id, a_top)); });
+			TextureStreaming::SetScheduler({ [](TextureStreaming::TextureId a_id) {
+												SceneRenderer::Runtime::SceneGraph::Shared().PostTextureWindow(a_id, [a_id] { return Readiness(TextureStreaming::BuildWindowAsync(a_id)); });
 											},
 				[](TextureStreaming::TextureId a_id) { SceneRenderer::Runtime::SceneGraph::Shared().RetireTextureWindow(a_id); } });
 			TextureStreaming::SetWindowListener([](const ID3D11ShaderResourceView* a_shell) { GpuTextures::Get().NoteViewChanged(a_shell); });
@@ -93,9 +92,7 @@ namespace DCLF::Features::Streaming
 					++unresolved;
 					continue;
 				}
-				winrt::com_ptr<ID3D11ShaderResourceView> window;
-				window.attach(TextureStreaming::CurrentWindow(const_cast<ID3D11ShaderResourceView*>(view)));
-				if (GpuTextures::ImportedWindow(owner) == window.get()) {
+				if (GpuTextures::ImportedWindow(owner) == TextureStreaming::CurrentWindow(view).owner.get()) {
 					++current;
 					continue;
 				}

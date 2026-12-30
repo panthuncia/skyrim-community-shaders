@@ -4,7 +4,7 @@
 #include <winrt/base.h>
 
 #include "EnginePorts/Pipeline/Descriptions.h"
-#include "EnginePorts/Textures/NullTextures.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Feature.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
@@ -190,8 +190,6 @@ namespace
 		// The feature is off: no feature define, no other feature's input, the engine's volume size.
 		bool vanilla = false;
 		bool windows = false;  // the generate reads Interior Sun's window entry maps (INTERIOR_SUN_WINDOWS)
-		// For the clouds' shadow volume and mean while they are not on the graph.
-		DCLF::NullTextures nulls{ VolumetricLightingPasses::kName };
 	};
 
 	/** @brief What the last VL render found of the client's inputs that are not frame variables. */
@@ -541,8 +539,9 @@ struct VolumetricLightingPasses::Impl
 		AnchorPasses::Builder passes(kAnchor, kClientId, 0, fixed->latch, fixed->gate);
 		// Each list is its shader's resource list.
 		passes.Add(Dispatch{ .name = "noise", .program = fixed->noise.Get(), .bindings = { Bind::Uav(*fixed->noiseVolume), Bind::Latch(offsetof(LatchData, noise)) }, .gate = kNoiseEntry });
-		const auto nullTexture = Bind::Handle(fixed->nulls(DCLF::NullTextures::Kind::Texture2D));
-		const auto nullVolume = Bind::Handle(fixed->nulls(DCLF::NullTextures::Kind::Texture3D));
+		// For the clouds' shadow volume and mean while they are not on the graph.
+		const auto nullTexture = Bind::Handle(DCLF::GpuTextures::Get().NullIndex());
+		const auto nullVolume = Bind::Handle(DCLF::GpuTextures::Get().NullIndex(org::runtime::NullViewKind::Texture3D));
 		const auto feature = [](const std::string& a_id) { return a_id.empty() ? Bind::Unused() : Bind::Published(a_id); };
 		std::vector<Bind> generate{
 			Bind::Shared(),
