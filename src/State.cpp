@@ -1158,8 +1158,6 @@ void State::SetupResources()
 {
 	featureDataBytes = static_cast<std::uint32_t>(GetFeatureBufferData(false, true).size());
 	lastFeatureData.clear();
-
-	globals::profiler->Initialize();
 }
 
 void State::ModifyShaderLookup(const RE::BSShader& a_shader, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_forceDeferred)

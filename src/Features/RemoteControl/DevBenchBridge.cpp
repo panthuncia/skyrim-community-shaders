@@ -378,21 +378,19 @@ namespace
 					return json{ { "error", "profiler unavailable" } };
 				profiler->KeepActive(3600);
 				json passes = json::array();
-				for (const auto& r : profiler->GetStatistics()) {
-					if (!r.valid)
-						continue;
-					if (!filter.empty() && r.name.find(filter) == std::string::npos)
+				for (const auto& timer : profiler->GetTimers()) {
+					if (!filter.empty() && timer.name.find(filter) == std::string::npos)
 						continue;
 					json entry{
-						{ "name", r.name },
-						{ "gpuMs", r.gpuTimeMs },
-						{ "gpuAvgMs", r.avgMs },
-						{ "gpuP95Ms", r.p95Ms },
-						{ "gpuP99Ms", r.p99Ms },
+						{ "name", timer.name },
+						{ "gpuMs", timer.gpu.lastMs },
+						{ "gpuAvgMs", timer.gpu.GetAverage() },
+						{ "gpuP95Ms", timer.gpu.GetPercentile(95.0f) },
+						{ "gpuP99Ms", timer.gpu.GetPercentile(99.0f) },
 					};
 					json hist = json::array();
-					for (uint32_t i = 0; i < r.historyCount; ++i)
-						hist.push_back(r.GetHistorySample(i));
+					for (uint32_t i = 0; i < timer.gpu.count; ++i)
+						hist.push_back(timer.gpu.GetSample(i));
 					entry["gpuHistory"] = hist;
 					passes.push_back(entry);
 				}

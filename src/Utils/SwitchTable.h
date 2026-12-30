@@ -160,7 +160,6 @@ namespace SwitchRegistry
 		{ .name = "CS_ORG_VK_RESOURCE_HEAP", .kind = Kind::Diagnostic, .description = "<n>: native Vulkan: the shader-visible resource heap holds at most n descriptors (at least 65535), as on Intel Arc under Mesa" },
 		{ .name = "CS_PAGE_HEAP_READS", .kind = Kind::Test, .description = "log: a read of freed or past-the-end heap memory outside this DLL is logged and let through, so a run under Windows page heap goes on (PageHeapReads.h)" },
 		{ .name = "CS_PRESENT_TRACE", .kind = Kind::Diagnostic, .description = "1: present-trace.csv at the end of a test run: each present's interval, its wait for an image, the limiters' sleeps and the frame's time from its start to the GPU's end (tools/cs-test/pacing.py)" },
-		{ .name = "CS_PROFILER_LOG", .kind = Kind::Diagnostic, .description = "<frames>: the profiling window's rolling averages, logged every that many collected frames, sorted by cost" },
 		{ .name = "CS_REFLEX_REPORT", .kind = Kind::Diagnostic, .description = "1: every five seconds, the driver's Reflex frame report (GPU busy time and frame period, simulation and submit to GPU end) in the log's [Reflex] lines" },
 		{ .name = "CS_RENDERDOC_DLL", .kind = Kind::Diagnostic, .description = "the RenderDoc DLL to load instead of the installed one" },
 		{ .name = "CS_RENDERDOC_REF_ALL", .kind = Kind::Diagnostic, .description = "0: RenderDoc's \"reference all resources\" option off (on by default: DXVK resources outlive its frame tracking)" },

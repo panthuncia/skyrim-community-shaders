@@ -103,16 +103,10 @@ namespace GpuTimingSource
 			std::uint32_t dropped = 0;
 		};
 
-		// How many epochs of a segment since have left out each profiler name. A segment can run several epochs a frame with different
-		// passes, so a pass counts as stopped only after kStoppedEpochs. Its row then reads 0 until it retires.
-		constexpr std::uint32_t kStoppedEpochs = 32;
-		constexpr std::uint32_t kForgottenEpochs = 512;
-
 		/** @brief The render owner's, but for what the collector takes from other threads. */
 		struct State
 		{
 			org::services::host::PresentTimings timings;
-			std::array<std::unordered_map<std::string, std::uint32_t>, kSegments> profiled;
 			Events events;
 			Capture capture;
 			Trace trace;
@@ -156,28 +150,18 @@ namespace GpuTimingSource
 			return a_range.queue != Queue::Graphics && a_range.kind == RangeKind::Pass && a_range.Timed();
 		}
 
-		void Profile(State& a_state, const Epoch& a_epoch, const QueueTimes& a_passes)
+		/** @brief Adds an epoch's pass times to its present's, by the profiler's names. */
+		void Profile(std::vector<Profiler::PassTime>& a_to, const Epoch& a_epoch, const QueueTimes& a_passes)
 		{
-			const auto segment = static_cast<Segment>(a_epoch.id);
-			auto& absent = a_state.profiled[a_epoch.id];
-			for (auto& [name, epochs] : absent)
-				++epochs;
-			const auto report = [&](const std::string& a_pass, double a_ms) {
-				if (a_ms < kProfilerMinMs)
-					return;
-				auto name = ProfilerName(segment, a_pass);
-				globals::profiler->AddExternalSample(name, static_cast<float>(a_ms), a_epoch.ownerFrame);
-				absent.insert_or_assign(std::move(name), 0u);
+			const auto add = [&](const std::string& a_pass, double a_ms) {
+				if (a_ms >= kProfilerMinMs)
+					a_to.push_back({ ProfilerName(static_cast<Segment>(a_epoch.id), a_pass), static_cast<float>(a_ms) });
 			};
 			for (const auto& range : a_epoch.ranges)
 				if (IsOtherQueuePass(range))
-					report(range.name + " [compute]", range.ms);
+					add(range.name + " [compute]", range.ms);
 			for (const auto& pass : a_passes.items)
-				report(pass.range->name, pass.selfMs);
-			for (const auto& [name, epochs] : absent)
-				if (epochs > kStoppedEpochs)
-					globals::profiler->MarkPassSkipped(name);
-			std::erase_if(absent, [](const auto& a_entry) { return a_entry.second > kForgottenEpochs; });
+				add(pass.range->name, pass.selfMs);
 		}
 
 		void CaptureEpoch(Capture& a_capture, const Epoch& a_epoch, const QueueTimes& a_passes, double a_msPerTick)
@@ -337,13 +321,14 @@ namespace GpuTimingSource
 		if (!FrameAnchors::IsRenderOwner())
 			return;  // a loading screen's thread presents too
 		auto& state = Get();
+		std::vector<Profiler::PassTime> profiled;
 		const bool profile = globals::profiler && globals::profiler->IsActive();
 		for (auto& frame : state.timings.OnPresent()) {
 			for (const auto& epoch : frame.epochs) {
 				if (profile || state.capture.on) {
 					const auto passes = TimesOf({ &epoch, 1 }, Queue::Graphics, { RangeKind::Pass }, frame.msPerTick);
 					if (profile)
-						Profile(state, epoch, passes);
+						Profile(profiled, epoch, passes);
 					if (state.capture.on)
 						CaptureEpoch(state.capture, epoch, passes, frame.msPerTick);
 				}
@@ -352,6 +337,9 @@ namespace GpuTimingSource
 					Dump(epoch, frame.msPerTick);
 				}
 			}
+			if (profile && frame.complete)
+				globals::profiler->AddFrame(profiled);
+			profiled.clear();
 			if (Collecting())
 				OnEventFrame(state.events, frame);
 			if (state.trace.on && frame.present >= state.trace.fromPresent) {

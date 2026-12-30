@@ -1100,10 +1100,10 @@ namespace Testing
 				}
 				if (a_arg != "dump")
 					return Refuse(a_error, "profiler takes on or dump");
-				const auto stats = globals::profiler->GetStatistics();
-				logger::info("[TEST] profiler: {} passes, {:.3f} ms GPU in the last frame", stats.size(), globals::profiler->GetTotalTimeMs());
-				for (const auto& pass : stats)
-					logger::info("[TEST] profiler pass '{}': GPU {:.3f} ms (avg {:.3f}), valid {}", pass.name, pass.gpuTimeMs, pass.avgMs, pass.valid);
+				const auto& timers = globals::profiler->GetTimers();
+				logger::info("[TEST] profiler: {} passes, {:.3f} ms GPU in the last frame", timers.size(), globals::profiler->GetTotalTimeMs());
+				for (const auto& timer : timers)
+					logger::info("[TEST] profiler pass '{}': GPU {:.3f} ms (avg {:.3f})", timer.name, timer.gpu.lastMs, timer.gpu.GetAverage());
 				return true;
 			});
 			// "call": <owner>.<name>[=<arg>], a command of RegisterFeatureCommand.
