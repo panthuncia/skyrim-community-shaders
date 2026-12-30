@@ -35,7 +35,6 @@ namespace SceneRenderer::Api
 		std::uint64_t sample = 0;                       // the sampling job that takes this capture's values
 		std::uint64_t settledSample = 0;                // every upload from now on draws this sampling job's values or later ones
 		std::uint32_t rowRoom = 0;                      // the rows of the field's rowsOf that the adopted scene was made for (NamedRows)
-		std::uint64_t waiting = 0;                      // out: the slots that wait for a row
 
 		// Applied after the frame's shading sample.
 		void Put(std::uint32_t a_slot, std::span<const float> a_value, std::shared_ptr<const void> a_resources = {}) const

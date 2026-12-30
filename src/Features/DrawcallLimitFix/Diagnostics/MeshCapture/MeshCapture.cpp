@@ -3,6 +3,7 @@
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshCapture.h"
 
 #include "Diagnostics/Capture/Helpers.h"
+#include "Diagnostics/Sections/Anchor.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/ScreenshotFeature.h"
 #include "Globals.h"
@@ -12,7 +13,6 @@
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
-#include "Utils/FileSystem.h"
 
 #include <atomic>
 #include <chrono>
@@ -30,8 +30,7 @@ namespace DCLF::Diagnostics::MeshCapture
 			Waiting,  // for the anchor frame
 			Picture,  // a worker reads it from the frame's copies
 			Meshes,   // batches of their bytes: copied by the GPU, then checked by a worker
-			Writing,
-			Done
+			Files     // a worker makes the texts
 		};
 
 		/** @brief A worker's job. Its last act is done. */
@@ -44,8 +43,6 @@ namespace DCLF::Diagnostics::MeshCapture
 		/** @brief Everything of one capture. A job holds it, and touches the parts it was given while the render thread leaves them alone. */
 		struct Run
 		{
-			std::filesystem::path dir;
-			std::shared_ptr<const void> keep;  // of dir
 			Stage stage = Stage::Waiting;
 			Clock::time_point start;
 			std::shared_ptr<Job> job;
@@ -53,28 +50,25 @@ namespace DCLF::Diagnostics::MeshCapture
 			bool wantsPicture = false;  // one is still expected
 			std::string noPicture;      // why there is none
 			ObjectPicture::Shot shot;
-			std::shared_ptr<const org::capture::ContentsRecord> contents;
 			std::optional<ObjectPicture::Picture> picture;
 
 			// The anchor frame's.
 			std::uint64_t askedFrame = 0, frame = 0;
 			std::uint32_t snapshot = 0;
-			std::string screenshot;
 			json camera;
 			float resolution[2]{ 1.0f, 1.0f };
 			FrameScene scene;
 
 			DrawnMeshes drawn;
 			std::optional<Batch> batch;
-			Clock::time_point copyStart;
 			Totals totals;
 			std::vector<Suspect> suspects;
 			std::vector<File> files;
 			std::string pools;
-			std::vector<std::pair<std::string, std::string>> notes;
 		};
 		std::shared_ptr<Run> run;  // render thread
 		bool (*runs)() = nullptr;
+		constexpr const char* kScreenshot = "screenshot.png";
 
 		constexpr const char* kReadme =
 			"The meshes drawn in one frame, and whether the bytes they were drawn from are still the engine's.\n"
@@ -105,7 +99,7 @@ namespace DCLF::Diagnostics::MeshCapture
 			"                    \"index pool\": whether its range there was copied from the index buffer it is drawn with\n"
 			"shapes.txt          per drawn or stale object: when its shape was read, detached and given a mesh, and with which buffers\n"
 			"pools.txt           both pools' counters\n"
-			"bytes/              the bytes of suspect meshes and of drawn object LOD, up to a size: the GPU's vertices and indices, and where\n"
+			"bytes/              the bytes of suspect meshes, up to a size: the GPU's vertices and indices, and where\n"
 			"                    they differ the index pool's indices and the engine's own copy. Indices have 16 bits, meshes.tsv has the stride\n"
 			"\n"
 			"The picture has what the GPU-driven Z-prepass draws: object LOD, terrain, statics, trees and skinned meshes. It has no grass, tree\n"
@@ -171,47 +165,28 @@ namespace DCLF::Diagnostics::MeshCapture
 			}
 			json j;
 			j["renderFrame"] = a_run.frame;
-			j["screenshot"] = { { "file", a_run.screenshot }, { "askedAtRenderFrame", a_run.askedFrame }, { "frame", "the picture's: one Present gave both" } };
+			j["screenshot"] = { { "file", kScreenshot }, { "askedAtRenderFrame", a_run.askedFrame }, { "frame", "the picture's: one Present gave both" } };
 			j["snapshot"] = a_run.snapshot;
 			j["camera"] = a_run.camera;
 			if (picture) {
 				// Below the display's resolution the frame fills the picture's top left part only.
 				j["picture"] = { { "width", picture->width }, { "height", picture->height }, { "drawnWidth", std::lround(picture->width * a_run.resolution[0]) },
 					{ "drawnHeight", std::lround(picture->height * a_run.resolution[1]) }, { "draws", picture->draws.size() }, { "drawsWithoutMesh", a_run.drawn.unmatched },
-					{ "pipelines", picture->pipelines }, { "pipelinesFailed", picture->pipelinesFailed }, { "drawnWithoutPipeline", picture->pipelinesMissing },
-					{ "pipelineMs", picture->pipelineMs }, { "stageBytesHeldForIt", picture->stageBytes } };
+					{ "pipelines", picture->pipelines }, { "pipelinesFailed", picture->pipelinesFailed }, { "drawnWithoutPipeline", picture->pipelinesMissing } };
 			} else
 				j["picture"] = "skipped: " + a_run.noPicture;
 			const auto& totals = a_run.totals;
 			j["check"] = { { "meshes", a_run.drawn.meshes.size() }, { "objectLod", lod }, { "failed", totals.failed }, { "leaveTheirBound", leaves },
 				{ "objectsCompared", a_run.scene.compared }, { "objectsStale", a_run.scene.stale.size() },
 				{ "withoutChecksum", unchecked }, { "bytesRead", totals.bytes }, { "bytesKept", totals.keptBytes }, { "leftOutOfBytes", totals.leftOut },
-				{ "copyMs", totals.copyMs }, { "checkMs", totals.checkMs }, { "ms", MillisecondsSince(a_run.start) } };
+				{ "ms", MillisecondsSince(a_run.start) } };
 			return ::Diagnostics::Capture::JsonText(j);
-		}
-
-		/** @brief A worker's. */
-		void WriteFolder(Run& a_run)
-		{
-			const auto* picture = a_run.picture ? &*a_run.picture : nullptr;
-			WriteTables(a_run.scene, a_run.drawn, picture, a_run.files);
-			AddText(a_run.files, "pools.txt", a_run.pools);
-			AddText(a_run.files, "README.txt", kReadme);
-			AddText(a_run.files, "frame.json", FrameText(a_run));
-			std::filesystem::create_directories(a_run.dir / "bytes");
-			bool all = true;
-			for (const auto& file : a_run.files)
-				all = Util::FileHelpers::WriteFileAtomically(a_run.dir / file.name, { reinterpret_cast<const char*>(file.bytes.data()), file.bytes.size() }, "capture") && all;
-			a_run.files.clear();
-			if (!all)
-				throw std::runtime_error("a file could not be written");
 		}
 
 		/** @brief The next meshes' bytes, or the end of the check when there are none left. */
 		void NextBatch(std::size_t a_begin)
 		{
 			if (a_begin < run->drawn.meshes.size()) {
-				run->copyStart = Clock::now();
 				run->batch = ReadMeshes(run->scene, run->drawn.meshes, a_begin);
 				run->stage = Stage::Meshes;
 				return;
@@ -220,57 +195,64 @@ namespace DCLF::Diagnostics::MeshCapture
 			run->pools = PoolsText();
 			Pause(false);
 			CompareWithEngine(run->scene, run->drawn.meshes, run->suspects, run->totals, run->files);
-			OnWorker("capture meshes", [](Run& a_run) { WriteFolder(a_run); });
-			run->stage = Stage::Writing;
+			OnWorker("capture meshes", [](Run& a_run) {
+				WriteTables(a_run.scene, a_run.drawn, a_run.picture ? &*a_run.picture : nullptr, a_run.files);
+				a_run.files.push_back({ "pools.txt", a_run.pools });
+				a_run.files.push_back({ "README.txt", kReadme });
+				a_run.files.push_back({ "frame.json", FrameText(a_run) });
+			});
+			run->stage = Stage::Files;
 		}
 
-		void Finish()
+		void NoteResults(::Diagnostics::Capture::Context& a_context)
 		{
 			std::string failed;
 			for (const auto& mesh : run->drawn.meshes)
 				if (mesh.Failed() && failed.size() < 2000)
 					failed += fmt::format("\n  mesh {} of object {} ({} pixels{}): {}: {}", mesh.slot, mesh.objects[0], mesh.pixels, mesh.lod ? ", object LOD" : "", mesh.step, mesh.detail);
-			run->notes.emplace_back("mesh/meshes.tsv", fmt::format("ok: {} failed of {} meshes", run->totals.failed, run->drawn.meshes.size()));
-			run->notes.emplace_back("mesh/stale.tsv", fmt::format("ok: {} of {} objects drawn with another mesh than their shape's", run->scene.stale.size(), run->scene.compared));
+			a_context.Note("mesh/meshes.tsv", fmt::format("ok: {} failed of {} meshes", run->totals.failed, run->drawn.meshes.size()));
+			a_context.Note("mesh/stale.tsv", fmt::format("ok: {} of {} objects drawn with another mesh than their shape's", run->scene.stale.size(), run->scene.compared));
 			if (!run->scene.stale.empty())
 				logger::warn("[DCLF] capture: {} of {} objects are drawn with another mesh than their shape has: mesh/stale.tsv", run->scene.stale.size(), run->scene.compared);
-			run->notes.emplace_back("mesh/object-picture.bin", run->picture ? std::string("ok") : "skipped: " + run->noPicture);
+			a_context.Note("mesh/object-picture.bin", run->picture ? std::string("ok") : "skipped: " + run->noPicture);
 			logger::info("[DCLF] capture: checked {} drawn meshes ({:.0f} MB, {:.0f} ms from the frame to the files): {} failed{}{}{}", run->drawn.meshes.size(), run->totals.bytes / 1048576.0,
 				MillisecondsSince(run->start), run->totals.failed, run->picture ? "" : "; no object picture: ", run->picture ? "" : run->noPicture, failed);
-			run->stage = Stage::Done;
 		}
 
-		void Step()
+		/** @brief The next step, once the last one's work is done. True when the files are there. */
+		bool Step()
 		{
 			auto& r = *run;
 			switch (r.stage) {
 			case Stage::Waiting:
-			case Stage::Done:
-				return;
+				break;
 			case Stage::Picture:
-				if (!JobDone())
-					return;
-				r.drawn = r.picture ? MeshesOf(r.scene, *r.picture) : MeshesInSets(r.scene);
-				return NextBatch(0);
-			case Stage::Meshes:
-				if (!r.job) {
-					if (r.batch->copy && !r.batch->copy->Done())
-						return;
-					r.totals.copyMs += MillisecondsSince(r.copyStart);
-					return OnWorker("capture meshes", [](Run& a_run) {
-						const auto start = Clock::now();
-						CheckMeshes(a_run.scene, a_run.drawn.meshes, *a_run.batch, a_run.totals, a_run.files, a_run.suspects);
-						a_run.totals.checkMs += MillisecondsSince(start);
-					});
+				if (JobDone()) {
+					r.drawn = r.picture ? MeshesOf(r.scene, *r.picture) : MeshesInSets(r.scene);
+					NextBatch(0);
 				}
-				if (JobDone())
-					NextBatch(run->batch->end);
-				return;
-			case Stage::Writing:
-				if (JobDone())
-					Finish();
-				return;
+				break;
+			case Stage::Meshes:
+				if (r.job) {
+					if (JobDone())
+						NextBatch(r.batch->end);
+				} else if (!r.batch->copy || r.batch->copy->Done())
+					OnWorker("capture meshes", [](Run& a_run) { CheckMeshes(a_run.scene, a_run.drawn.meshes, *a_run.batch, a_run.totals, a_run.files, a_run.suspects); });
+				break;
+			case Stage::Files:
+				return JobDone();
 			}
+			return false;
+		}
+
+		/** @brief Gives back what the anchor's Begin took. */
+		void Stop()
+		{
+			if (!run)
+				return;
+			Pause(false);
+			ObjectPicture::End();
+			run.reset();
 		}
 
 		class Frame final : public ::Diagnostics::Anchor::Client
@@ -278,7 +260,7 @@ namespace DCLF::Diagnostics::MeshCapture
 		public:
 			void Begin() override
 			{
-				MeshCapture::Cancel();
+				Stop();
 				if (!runs())
 					return;
 				run = std::make_shared<Run>();
@@ -306,11 +288,8 @@ namespace DCLF::Diagnostics::MeshCapture
 			{
 				if (!run)
 					return;
-				run->dir = a_context.Folder("mesh");
-				run->keep = a_context.Hold();
 				run->askedFrame = RenderFrame();
-				run->screenshot = "screenshot.png";
-				globals::features::screenshotFeature.RequestCapture(run->dir / run->screenshot, 0, -1, run->keep);
+				globals::features::screenshotFeature.RequestCapture(a_context.Folder("mesh") / kScreenshot, 0, -1, a_context.Hold());
 			}
 			void Taken() override
 			{
@@ -329,71 +308,73 @@ namespace DCLF::Diagnostics::MeshCapture
 				r.shot = ObjectPicture::Take();
 				ObjectPicture::End();
 			}
-			void Cancel() override { MeshCapture::Cancel(); }
+			void Cancel() override { Stop(); }
 			std::optional<org::capture::CopyChoice> Choose(const org::capture::WriteInfo& a_info) const override { return ObjectPicture::Choose(a_info); }
 			bool WantsInputs(std::string_view a_pass) const override { return ObjectPicture::WantsInputs(a_pass); }
+		};
+
+		class Section final : public ::Diagnostics::Capture::Contributor
+		{
+		public:
+			std::string Unavailable() const override
+			{
+				return RenderGraphRuntime::Get().IsActive() && runs() ? std::string{} : "DCLF is not running its scene work on the render graph this session";
+			}
+			void Begin(::Diagnostics::Capture::Context& a_context) override
+			{
+				files.clear();
+				const auto anchor = ::Diagnostics::Anchor::Last();
+				if (!run || !anchor || !run->scene.tables) {
+					a_context.Note("mesh/", run && anchor ? "skipped: the scene has no tables" : "skipped: no anchor frame was taken");
+					Stop();
+					return;
+				}
+				run->stage = Stage::Picture;
+				if (!run->wantsPicture)
+					return;
+				if (!anchor->contents) {
+					run->noPicture = "the frame's copies failed: " + anchor->noContents;
+					return;
+				}
+				OnWorker("capture object picture", [contents = anchor->contents](Run& a_run) {
+					ObjectPicture::Picture picture;
+					if (ObjectPicture::Read(a_run.shot, *contents, picture, a_run.noPicture))
+						a_run.picture = std::move(picture);
+				});
+			}
+			bool Poll(::Diagnostics::Capture::Context& a_context) override
+			{
+				if (!run)
+					return true;
+				if (!Step())
+					return false;
+				NoteResults(a_context);
+				files = std::move(run->files);
+				run.reset();
+				return true;
+			}
+			void Cancel() override
+			{
+				Stop();
+				files.clear();
+			}
+			bool Armed() const override { return run != nullptr; }
+			void Write(::Diagnostics::Capture::Writer& a_writer) override
+			{
+				for (const auto& [name, bytes] : std::exchange(files, {}))
+					name.ends_with(".bin") ? a_writer.Binary("mesh/" + name, bytes, "mesh/files") : a_writer.Text("mesh/" + name, bytes, "mesh/files");
+			}
+
+		private:
+			std::vector<File> files;
 		};
 	}
 
 	void Install(bool (*a_runs)())
 	{
+		namespace Capture = ::Diagnostics::Capture;
 		runs = a_runs;
 		::Diagnostics::Anchor::Add(std::make_unique<Frame>());
-	}
-
-	bool Active() { return run != nullptr; }
-
-	bool Begin(const ::Diagnostics::Anchor::Result* a_anchor, std::string& a_why)
-	{
-		if (!run || !a_anchor || !run->scene.tables) {
-			a_why = run && a_anchor ? "the scene has no tables" : "no anchor frame was taken";
-			Cancel();
-			return false;
-		}
-		run->contents = a_anchor->contents;
-		run->stage = Stage::Picture;
-		if (run->wantsPicture && !run->contents)
-			run->noPicture = "the frame's copies failed: " + a_anchor->noContents;
-		else if (run->wantsPicture)
-			OnWorker("capture object picture", [](Run& a_run) {
-				ObjectPicture::Picture picture;
-				if (ObjectPicture::Read(a_run.shot, *a_run.contents, picture, a_run.noPicture))
-					a_run.picture = std::move(picture);
-				a_run.contents.reset();
-			});
-		return true;
-	}
-
-	bool OnPresent()
-	{
-		if (!run)
-			return true;
-		try {
-			Step();
-		} catch (const std::exception& e) {
-			logger::error("[DCLF] capture: the mesh check failed: {}", e.what());
-			run->notes.emplace_back("mesh/", fmt::format("failed: {}", e.what()));
-			Pause(false);
-			run->stage = Stage::Done;
-		}
-		return run->stage == Stage::Done;
-	}
-
-	std::vector<std::pair<std::string, std::string>> TakeNotes()
-	{
-		std::vector<std::pair<std::string, std::string>> notes;
-		if (run)
-			notes = std::move(run->notes);
-		run.reset();
-		return notes;
-	}
-
-	void Cancel()
-	{
-		if (!run)
-			return;
-		Pause(false);
-		ObjectPicture::End();
-		run.reset();
+		Capture::Register({ .name = "mesh/", .stage = Capture::Stage::Contents, .deadline = 60s, .order = Capture::kOrderMesh }, std::make_unique<Section>());
 	}
 }

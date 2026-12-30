@@ -211,9 +211,6 @@ namespace SceneRenderer
 	struct PublicationDeltas
 	{
 		std::uint64_t publication = 0;
-		// For the event-to-adoption latency: the oldest event the publication is the first of, 0 for none.
-		std::uint64_t eventNs = 0;
-		std::uint32_t eventFrame = 0;
 		std::uint64_t stamp = 0;  // at its pass's start, so the frame side can let go of an ended world's
 		std::vector<std::shared_ptr<const PlacementPlan>> plans;
 		std::vector<ShadingItem> shading;

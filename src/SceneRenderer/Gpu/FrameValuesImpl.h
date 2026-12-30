@@ -129,7 +129,7 @@ namespace SceneRenderer
 	 * - Render thread: the frame's kicked buffers, its scatter and what the last submission still holds.
 	 * A sampling job's results wait in a ticket (Staged) for an upload whose render names that sample or a later one.
 	 */
-	struct FrameValues::Impl : FrameValues::Counts<std::atomic<std::uint64_t>>
+	struct FrameValues::Impl
 	{
 		enum Part : std::size_t
 		{
@@ -137,26 +137,15 @@ namespace SceneRenderer
 			kPalettes,
 			kShading
 		};
-		static constexpr std::array<const char*, kBuiltInPools> kPartNames{ "placements", "palettes", "shading" };
-
-		/** @brief One buffer's counts since the last take. */
-		struct Sent
-		{
-			std::atomic<std::uint64_t> runs{ 0 }, bytes{ 0 };
-		};
 
 		Impl();
 
 		struct Registered
 		{
 			const Api::FrameRowSet* entry = nullptr;
-			Sent sent;
 			std::optional<std::uint64_t> sampleFloor;  // chain: of a game-side sample's build
 		};
 
-		std::array<Sent, kBuiltInPools> builtInSent;
-		/** @brief By FrameValueBuffers index. A late twin counts with its buffer. */
-		Sent& SentOf(std::size_t a_buffer) { return a_buffer < kFrameValueBuffers ? builtInSent[a_buffer % kBuiltInPools] : registered[a_buffer - kFrameValueBuffers].sent; }
 		// Render thread.
 		struct LateStage
 		{
@@ -708,8 +697,6 @@ namespace SceneRenderer
 		std::atomic<std::uint64_t> settledSample{ 0 };
 		void NoteSampleDone(std::uint64_t a_seq) { sampledSeq.store(a_seq, std::memory_order_release); }
 
-		std::atomic<std::uint64_t> sliceBytes{ 0 };  // of the last upload, for the report
-
 		/** @brief A first-person member, sampled in the game half before Main::Draw moves the skeleton into its root's space. */
 		struct RootViewSample
 		{
@@ -810,7 +797,6 @@ namespace SceneRenderer
 			std::vector<HeldBlock> held;
 			// Had no good sample this time.
 			std::vector<std::uint32_t> unsampledSlots, unsampledBlocks;
-			std::uint64_t unplannedSkins = 0, waitingSkins = 0;
 			void Clear()
 			{
 				slots.clear();
@@ -818,7 +804,6 @@ namespace SceneRenderer
 				held.clear();
 				unsampledSlots.clear();
 				unsampledBlocks.clear();
-				unplannedSkins = waitingSkins = 0;
 			}
 		};
 		// Kept across frames so nothing allocates per frame.
@@ -1021,8 +1006,6 @@ namespace SceneRenderer
 		const auto send = [](void* a_owner, std::size_t a_pool, std::size_t a_count, std::uint64_t a_contentEpoch, const void* a_view,
 							  Api::FrameRowSetProducer::EmitRowsFn a_emit) {
 			auto& [impl, job] = *static_cast<Owner*>(a_owner);
-			if (const std::size_t b = kFrameValueBuffers + a_pool; b < job.targets.size() && a_count > job.targets[b].units)
-				impl.rowsPastVersion += a_count - job.targets[b].units;
 			impl.GatherPool(job, a_pool, a_contentEpoch, a_view, a_emit);
 		};
 		for (std::size_t i = 0; i < a_job.registered.size(); ++i) {

@@ -55,8 +55,6 @@ namespace DCLF::Diagnostics::ObjectPicture
 		std::uint32_t slots = 0, phaseTwoBase = 0;
 		bool tooSmall = false;
 		std::uint32_t pipelines = 0, pipelinesFailed = 0, pipelinesMissing = 0;
-		std::uint64_t stageBytes = 0;
-		double pipelineMs = 0.0;
 	};
 	/** @brief Render thread, at the Present that ends the frame, before End. */
 	Shot Take();

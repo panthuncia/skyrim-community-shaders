@@ -453,38 +453,21 @@ namespace SceneRenderer
 			return hash;
 		}
 
-		/** @brief A bit per RevisionReuse::Moved part that changed. */
-		std::uint32_t MovedRequirements(const ImplSnapshotBuilder::RevisionReuse::Key& a_last, const ImplSnapshotBuilder::RevisionReuse::Key& a_next)
-		{
-			using Reuse = ImplSnapshotBuilder::RevisionReuse;
-			const auto same = [](const auto& a_left, const auto& a_right) { return !a_left.owner_before(a_right) && !a_right.owner_before(a_left); };
-			std::uint32_t moved = 0;
-			const auto note = [&moved](bool a_moved, Reuse::Moved a_part) { moved |= a_moved ? 1u << a_part : 0u; };
-			note(a_last.tables != a_next.tables, Reuse::kMovedTables);
-			note(!same(a_last.catalog, a_next.catalog), Reuse::kMovedCatalog);
-			note(a_last.tablesGeneration != a_next.tablesGeneration, Reuse::kMovedGeneration);
-			note(a_last.inputs != a_next.inputs, Reuse::kMovedInputs);
-			note(a_last.lookups != a_next.lookups, Reuse::kMovedLookups);
-			note(a_last.shadowRows != a_next.shadowRows, Reuse::kMovedShadowRows);
-			note(a_last.volatiles != a_next.volatiles, Reuse::kMovedVolatiles);
-			return moved;
-		}
-
-		/** @brief What moved since the last seal, ~0u when there is nothing to keep. */
-		std::uint32_t RequirementsMoved(ImplProducer& a_producer, const ImplSnapshotBuilder::RevisionReuse& a_reuse, const ScenePublication& a_publication,
+		/** @brief Fills a_key, and says whether it differs from the last sealed revision's or there is none to keep. */
+		bool RequirementsMoved(ImplProducer& a_producer, const ImplSnapshotBuilder::RevisionReuse& a_reuse, const ScenePublication& a_publication,
 			const Lookups& a_lookups, ImplSnapshotBuilder::RevisionReuse::Key& a_key)
 		{
 			DCLF_ZONE("CS.DCLF.MakeRevisionShapes.Key");
 			const auto& tables = *a_publication.tables;
 			const auto& producer = a_producer.producer;
 			const auto& inputs = producer.inputs;
-			a_producer.UpdateDrawBound(tables, a_publication.tablesGeneration);
+			Draws::UpdateDrawBound(a_producer.producer.drawBound, tables, a_publication.tablesGeneration);
+			DCLF::Diagnostics::Notify(DCLF::Diagnostics::StoreUpdated<Draws::DrawBoundStore>{ producer.drawBound, tables, producer.frame });
 			a_key = { TablesWitness(tables, producer.drawBound), a_publication.catalog, a_publication.tablesGeneration, inputs.generation,
 				LookupsWitness(a_lookups, tables), ShadowRowsWitness(a_lookups, inputs.shadowPlacements, producer.occlusionLayouts),
 				VolatileInputs(inputs) };
-			return a_reuse.valid ? MovedRequirements(a_reuse.key, a_key) : ~0u;
+			return !a_reuse.valid || !(a_reuse.key == a_key);
 		}
-
 	}
 
 	std::uint64_t Draws::VolatileInputs(const RevisionInputs& a_inputs)
@@ -575,6 +558,7 @@ namespace SceneRenderer
 	{
 		DCLF_ZONE("CS.DCLF.MakeRevisionShapes");
 		auto& reuse = revisionReuse;
+		revisions.waitsFor = "the builds of a newer build state";
 		revisionInputsSlot.TakeInto(producer.inputs);
 		producer.frame = a_frame;
 		auto& buffers = SceneBufferSet::Get();
@@ -595,16 +579,11 @@ namespace SceneRenderer
 		const PipelineCatalog* catalog = a_publication.catalog.get();
 		EnsureRevisionLatches();
 		ImplSnapshotBuilder::RevisionReuse::Key key;
-		std::uint32_t moved = RequirementsMoved(*this, reuse, a_publication, lookups, key);
+		const bool moved = RequirementsMoved(*this, reuse, a_publication, lookups, key);
 		// Two things change the seal without moving the key: a shrink whose smaller version is ready, and a buffer move, whose new addresses
 		// frames wait for (SceneBufferSet::AddressesCurrent).
-		if (!moved && (SceneBufferSet::Get().ShrinkPending() || SceneBufferSet::Get().AddressesMoved()))
-			moved = 1u << ImplSnapshotBuilder::RevisionReuse::kMovedShrink;
-		if (moved == 0) {
-			++reuse.kept;
+		if (!moved && !SceneBufferSet::Get().ShrinkPending() && !SceneBufferSet::Get().AddressesMoved())
 			return true;
-		}
-		reuse.NoteRan(moved);
 		reuse.valid = false;
 		const auto assemble = [&] {
 			DCLF_ZONE("CS.DCLF.MakeRevisionShapes.Assemble");
@@ -631,7 +610,7 @@ namespace SceneRenderer
 			return buffers.Seal(std::move(build));
 		}();
 		if (!seal) {
-			++revisions.growthWaits;
+			revisions.waitsFor = "a buffer growth";
 			return false;
 		}
 		const auto& sealed = *seal.named;
@@ -654,14 +633,10 @@ namespace SceneRenderer
 			return RevisionShapesKey(sealed, make);
 		}();
 		if (shapesKey == revisionShapesKey) {
-			++shapesKept;
 			AuditKeptShapes(make, sealed, mainLayout);
 			return assemble();
 		}
-		for (std::size_t g = 0; g < shapesKey.size(); ++g)
-			shapesMadeBy[g] += shapesKey[g] != revisionShapesKey[g] ? 1 : 0;
 		revisionShapesKey = shapesKey;
-		++shapesMade;
 		{
 			DCLF_ZONE("CS.DCLF.MakeRevisionShapes.Shapes");
 			for (auto* participant : participants)
@@ -694,6 +669,7 @@ namespace SceneRenderer
 		for (std::size_t v = 0; v < std::max(kept.shadow.size(), remade.shadow.size()); ++v)
 			compare(v < kept.shadow.size() ? kept.shadow[v] : none, v < remade.shadow.size() ? remade.shadow[v] : none, "shadow", v);
 		producer.made = kept;
+		keptShapes.Report("kept revision shapes");
 	}
 
 	void IndirectDraws::Impl::RequireRevisionSet(RevisionMake& a_make, GrowthBuild& a_build)

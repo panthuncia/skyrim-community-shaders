@@ -58,7 +58,7 @@ namespace DCLF::Diagnostics::PlayerParity
 	void Request(bool a_on);
 	bool Requested();
 
-	/** @brief Turns the monitor's observers on or off as last requested. Game half, at the mirror's probe point. */
+	/** @brief Turns the monitor's observers on or off as last requested, or on with CS_DCLF_PARITY. Game half, at the mirror's probe point. */
 	void TakeRequest();
 
 	/** @brief On while the monitor runs. */

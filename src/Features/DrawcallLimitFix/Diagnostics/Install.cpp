@@ -21,7 +21,6 @@ namespace DCLF::Diagnostics
 	{
 		// Always, whatever the switches.
 		Subscribe<RenderThreadReport>([](const RenderThreadReport& a_event) { Reports::RenderThread(a_event.frame); });
-		Subscribe<GameHalfReport>([](const GameHalfReport& a_event) { Reports::GameHalf(a_event.frame); });
 		Subscribe<ScenePassReport>([](const ScenePassReport& a_event) { Reports::ScenePassEnd(a_event.store, a_event.sceneFrame); });
 		Subscribe<MirrorCaptureApplied>([](const MirrorCaptureApplied& a_event) { MeshHistory::NoteCapture(a_event.records); });
 		Subscribe<MirrorUpdateApplied>([](const MirrorUpdateApplied& a_event) {

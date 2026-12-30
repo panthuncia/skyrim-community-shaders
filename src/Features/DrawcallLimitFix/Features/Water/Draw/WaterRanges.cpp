@@ -18,7 +18,7 @@ namespace DCLF::Features::Water::Indirect
 {
 	void RegisterReport(Api::InstallContext& a_context)
 	{
-		a_context.RegisterReportLines({ .name = "water ranges", .point = Api::ReportPoint::AsyncWorkForward, .text = [](std::string& a_text) { a_text += Draws::TakeGpuRangeReport(); } });
+		a_context.RegisterReportLines({ .name = "water ranges", .text = [](std::string& a_text) { a_text += Draws::TakeGpuRangeReport(); } });
 	}
 
 	void ReachBatch(View a_view, ClaimedWater& a_claimed, std::vector<std::shared_ptr<const void>>& a_owners)

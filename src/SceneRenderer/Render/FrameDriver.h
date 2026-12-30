@@ -83,20 +83,6 @@ namespace SceneRenderer
 		/** @brief Start-up: registers the frame driver's rows in the holder table (Snapshot/Holders.h). */
 		static bool RegisterHolders();
 
-		/** @brief The render half's time in DCLF's frame points since the last report. */
-		struct Counters
-		{
-			struct Timing
-			{
-				double eventsMs = 0.0;  // Present
-				double buildMs = 0.0;
-				double buildMaxMs = 0.0;
-				double sceneMs = 0.0;  // shadow view points only
-				double sceneMaxMs = 0.0;
-				std::uint32_t frames = 0;
-			} timing;
-		};
-		Counters& ReportCounters() { return counters; }
 		/** @brief Render thread: the time in DCLF's frame points from the last Present but one to the last, in microseconds. */
 		double LastFrameUs() const { return lastFrameUs; }
 
@@ -123,15 +109,6 @@ namespace SceneRenderer
 		std::string DescribeClaimsGate() const;
 		/** @brief Render thread. The ticket the frame renders, or null. */
 		const FrameTicket* Ticket() const { return ticket.get(); }
-		/**
-		 * @brief Since the last take: tickets made and never rendered, renders whose ticket's scene was not the adopted one (unpaired), scenes
-		 * a superseded ticket handed on (carried), and scenes a retired ticket put back in the post (returned) or let go for a newer one (released).
-		 */
-		struct TicketCounts
-		{
-			std::uint64_t made = 0, unrendered = 0, unpaired = 0, carried = 0, returned = 0, released = 0;
-		};
-		TicketCounts TakeTicketCounts();
 		/**
 		 * @brief Game thread, at a publish: a_old's snapshot was never rendered. Its fragment goes to a_fresh when that took none, and its
 		 * parts fold into it. a_fresh is null when the newer snapshot has no ticket (a frozen-background menu, a loading screen, a movie).
@@ -203,7 +180,6 @@ namespace SceneRenderer
 		/** @brief Runs every view's work at a_point, in slot order. */
 		void RunViewWork(Api::ViewPoint a_point);
 
-		Counters counters;
 		double frameUs = 0.0, lastFrameUs = 0.0;
 		std::uint32_t occlusionWanted = 0;  // the maps the shadow epoch must draw, until AfterShadowMaps
 		std::uint32_t occlusionDrawn = 0;
@@ -223,7 +199,6 @@ namespace SceneRenderer
 		std::mutex recentTicketsMutex;
 		RecentTickets recentTickets, leftTickets;  // leftTickets: the world's, taken when it ended
 		std::size_t recentTicketNext = 0;
-		std::atomic<std::uint64_t> ticketsMade{ 0 }, ticketsUnrendered{ 0 }, ticketsUnpaired{ 0 }, ticketScenesCarried{ 0 };
 		// The World rows' ends (Holders::EndOrder), registered with the rows in RegisterHolders.
 		static void EndGameTickets();
 		static void EndSceneFragment();

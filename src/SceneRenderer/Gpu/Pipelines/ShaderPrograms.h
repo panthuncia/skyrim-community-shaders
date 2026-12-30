@@ -123,8 +123,6 @@ namespace SceneRenderer
 
 		std::size_t size() const;
 		bool empty() const { return size() == 0; }
-		/** @brief The stage itself, the same for every copy. */
-		const StageModule* Module() const { return module.get(); }
 
 		/** @brief A copy that can give the bytes. One thread's, and not the render thread's: the first use reads a file. */
 		StageBinary ForBuild() const;

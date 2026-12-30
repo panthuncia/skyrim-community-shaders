@@ -50,8 +50,7 @@ namespace DCLF::Features::Grass
 
 	void RegisterReport(Api::InstallContext& a_context)
 	{
-		// After tree LOD's lines, which register first.
-		a_context.RegisterReportLines({ .name = "grass draws", .point = Api::ReportPoint::AsyncWorkFamilies, .text = &DrawsText });
-		a_context.RegisterReportLines({ .name = "grass mirror", .point = Api::ReportPoint::SceneFrame, .text = &MirrorText });
+		a_context.RegisterReportLines({ .name = "grass draws", .text = &DrawsText });
+		a_context.RegisterReportLines({ .name = "grass mirror", .text = &MirrorText });
 	}
 }

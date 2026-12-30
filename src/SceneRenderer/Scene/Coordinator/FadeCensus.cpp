@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <string>
-#include <vector>
 
 namespace SceneRenderer::Scene
 {
@@ -23,11 +22,7 @@ namespace SceneRenderer::Scene
 		for (const auto& reportLines : Extensions::RegisteredReportLines()) {
 			if (reportLines.point != Api::ReportPoint::CaptureCensus)
 				continue;
-			std::string text;
-			if (reportLines.text)
-				reportLines.text(text);
-			else if (reportLines.componentText)
-				reportLines.componentText({ tables, ComponentState(reportLines.component.index), *this, reportLines.component.index }, text);
+			const std::string text = ReportTextOf(reportLines);
 			// A document that does not parse is kept as text.
 			auto parsed = json::parse(text, nullptr, false);
 			if (parsed.is_discarded())
@@ -58,18 +53,5 @@ namespace SceneRenderer::Scene
 				name(entry.accumulateReason));
 		}
 		return text;
-	}
-
-	std::vector<std::string> Coordinator::SceneGrowthLines()
-	{
-		std::vector<std::string> lines;
-		lines.push_back(fmt::format("tracked {}", tracked.size()));
-		lines.push_back(fmt::format("walk order capacity {}", order.capacity()));
-		lines.push_back(fmt::format("geometry index {}", geometryIndex.size()));
-		lines.push_back(fmt::format("pipeline index {}", pipelineIndex.size()));
-		lines.push_back(fmt::format("material index {}", materialIndex.size()));
-		lines.push_back(fmt::format("material dependents {}", materialDependents.size()));
-		lines.push_back(fmt::format("material owners {}", materialOwners.size()));
-		return lines;
 	}
 }

@@ -150,10 +150,8 @@ namespace SceneRenderer::Draws
 			rows.active = true;
 			rows.identity = in.addresses.identity;
 			rows.generation = in.tablesGeneration;
-			++rows.resyncs;
 			rows.productDirty.MarkEvery();
 		}
-		++rows.builds;
 		// New rows are marked whole: a write marks only what differs from the zeros here, and the GPU's new rows hold anything.
 		if (const std::size_t held = rows.material.Size(), slots = tables.materials.size(); held < slots) {
 			rows.material.Mutable().resize(slots);
@@ -227,9 +225,7 @@ namespace SceneRenderer::Draws
 		header.vertexLayout = vertexLayout;
 		state.key = key;
 		state.written = true;
-		if (rows.pipeline.Set(p, row))
-			++out.pipelineRowsWritten;
-		++rows.pipelinesWritten;
+		(void)rows.pipeline.Set(p, row);
 	}
 
 	void MainBuild::UpdateMaterialRows()
@@ -279,8 +275,6 @@ namespace SceneRenderer::Draws
 			// An animated effect moves one part, not the whole row.
 			rows.material.MarkParts(slots[n], writes[n].parts, kMaterialRowParts);
 			rows.productDirty.Mark(slots[n]);
-			++rows.materialsWritten;
-			out.materialRowsWritten += writes[n].parts ? 1u : 0u;
 		}
 	}
 
@@ -545,7 +539,6 @@ namespace SceneRenderer::Draws
 			r.indexOf.assign(tables.objects.size(), kNoRegion);
 			r.setIndexOf = setIndexOf;
 			++out.residentResyncs;
-			++rows.stats.resyncs;
 			if (tables.objects.size() >= kResyncFanoutMin) {
 				ResyncRegionParallel();
 			} else {
@@ -628,7 +621,6 @@ namespace SceneRenderer::Draws
 					list[r.indexOf[n]] = entries[n];
 		});
 		r.inputs.Resync();
-		++rows.stats.resyncsFannedOut;
 	}
 
 	void MainBuild::FollowPipelineSet()
@@ -647,10 +639,8 @@ namespace SceneRenderer::Draws
 			if (!(r.sideOf[i] & kSideMain))
 				continue;
 			const std::uint32_t o = r.inputs.Get()[i].objectIndex;
-			if (const auto& object = tables.objects[o]; Bound(object) && moved[object.pipelineIndex]) {
+			if (const auto& object = tables.objects[o]; Bound(object) && moved[object.pipelineIndex])
 				RegionWrite(i, o);
-				++rows.stats.entriesRewritten;
-			}
 		}
 	}
 
@@ -724,19 +714,4 @@ namespace SceneRenderer::Draws
 	void MainBuildStages::Run() { state->build.Run(); }
 
 	void MainBuildStages::Finish(std::shared_ptr<const StreamViews> a_streams) { state->build.Finish(std::move(a_streams)); }
-
-	std::string MainBuildReport(MainRows& a_rows)
-	{
-		auto& s = a_rows.stats;
-		std::string text;
-		if (s.aheads) {
-			const double aheads = static_cast<double>(s.aheads);
-			text = fmt::format(
-				"[DCLF] main build: {} aheads, {} overlapped; {} entries rewritten for a moved pipeline; {} resyncs ({} on the pool); an ahead: stream views {:.3f} ms, "
-				"main {:.3f} ms, both {:.3f} ms, shadow {:.3f} ms\n",
-				s.aheads, s.overlapped, s.entriesRewritten, s.resyncs, s.resyncsFannedOut, s.streamsMs / aheads, s.mainMs / aheads, s.stagesMs / aheads, s.shadowMs / aheads);
-		}
-		s = {};
-		return text;
-	}
 }

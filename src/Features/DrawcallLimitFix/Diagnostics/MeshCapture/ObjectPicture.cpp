@@ -28,7 +28,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstring>
 #include <fstream>
 
@@ -69,7 +68,6 @@ namespace DCLF::Diagnostics::ObjectPicture
 			std::atomic<bool> built{ false };
 			PicturePipelines pipelines;  // before built
 			std::string error;
-			double pipelineMs = 0.0;
 			std::atomic<std::uint32_t> missing{ 0 }, phaseTwoBase{ 0 };
 			std::atomic<bool> tooSmall{ false };
 
@@ -368,10 +366,8 @@ namespace DCLF::Diagnostics::ObjectPicture
 			return false;
 		}
 		const bool posted = ::RenderGraph::Frame::Detach(::RenderGraph::Frame::Executor::Streaming, "DCLF object picture pipelines", [shared, catalog, device = org::host::Device(*host)] {
-			const auto start = std::chrono::steady_clock::now();
 			if (const auto pixel = CompilePixelStage(shared->error); !pixel.empty())
 				shared->pipelines = MakePicturePipelines(*catalog, device, pixel, kTarget);
-			shared->pipelineMs = MillisecondsSince(start);
 			shared->built.store(true, std::memory_order_release);
 		});
 		if (!posted) {
@@ -425,8 +421,6 @@ namespace DCLF::Diagnostics::ObjectPicture
 		shot.pipelines = static_cast<std::uint32_t>(s.pipelines.pipelines.size());
 		shot.pipelinesFailed = s.pipelines.failed;
 		shot.pipelinesMissing = s.missing.load(std::memory_order_relaxed);
-		shot.stageBytes = s.pipelines.stageBytes;
-		shot.pipelineMs = s.pipelineMs;
 		return shot;
 	}
 

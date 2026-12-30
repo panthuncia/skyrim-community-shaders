@@ -9,16 +9,10 @@ namespace DCLF::Diagnostics
 {
 	namespace
 	{
-		/** @brief One buffer's uploaded rows against the view they were sent from. A shorter mirror differs. a_first gets the first difference. */
-		bool CompareExtras(const std::vector<float>& a_mirror, const ExtrasOut& a_out, const SceneTables* a_tables, std::uint64_t& a_freedRows,
-			std::string* a_first)
+		/** @brief One buffer's uploaded rows against the view they were sent from. a_first gets the first difference. */
+		bool CompareExtras(const std::vector<float>& a_mirror, const ExtrasOut& a_out, const SceneTables* a_tables, std::string* a_first)
 		{
 			const std::uint32_t rows = a_out.Rows();
-			if (a_mirror.size() < std::size_t(rows) * 4) {
-				if (a_first)
-					*a_first = fmt::format("{} rows (version {}), the mirror holds {}: rows never sent", rows, a_out.ContentEpoch(), a_mirror.size() / 4);
-				return false;
-			}
 			// A freed block's rows are neither read nor journalled, so only blocks a live object owns are compared.
 			std::vector<std::uint8_t> owned;
 			if (a_tables) {
@@ -32,10 +26,8 @@ namespace DCLF::Diagnostics
 				const float* t = a_out.Row(row);
 				if (std::memcmp(u, t, 16) == 0)
 					continue;
-				if (!owned.empty() && !owned[row / kExtraRows]) {
-					++a_freedRows;
+				if (!owned.empty() && !owned[row / kExtraRows])
 					continue;
-				}
 				if (a_first)
 					*a_first = fmt::format("row {} of {} (version {}): uploaded ({} {} {} {}), tables ({} {} {} {})", row, rows, a_out.ContentEpoch(), u[0], u[1], u[2], u[3],
 						t[0], t[1], t[2], t[3]);
@@ -45,29 +37,23 @@ namespace DCLF::Diagnostics
 		}
 	}
 
-	void MirrorExtras(const ExtrasSending& a_sending)
-	{
-		// Keep the predecessor's mirror, since a failed build is made again from it, and write the delta over it.
-		auto& mirrors = DrawsState::Get().kept.extrasMirrors;
-		std::vector<float> base;
-		if (const auto it = mirrors.find(a_sending.previous); a_sending.previous && it != mirrors.end())
-			base = it->second;
-		for (auto it = mirrors.begin(); it != mirrors.end();)
-			it = it->first != a_sending.previous ? mirrors.erase(it) : std::next(it);
-		auto& mirror = mirrors[a_sending.version] = std::move(base);
-		a_sending.mirror = &mirror;
-	}
-
 	void CheckExtras(const ExtrasSent& a_sent)
 	{
-		// A delta that missed a change differs here.
+		// The same delta, written over a mirror of the predecessor. One that missed a change differs. The predecessor's mirror
+		// stays, since a failed build is made again from it.
 		auto& kept = DrawsState::Get().kept;
-		const auto it = kept.extrasMirrors.find(a_sent.version);
-		static const std::vector<float> none;
+		auto& mirrors = kept.extrasMirrors;
+		std::vector<float> mirror;
+		if (const auto it = mirrors.find(a_sent.previous); a_sent.previous && it != mirrors.end())
+			mirror = it->second;
+		mirror.resize(std::max(mirror.size(), std::size_t(a_sent.rows.Rows()) * 4), 0.0f);
+		a_sent.rows.Emit(a_sent.from, [&](const void* a_data, std::size_t a_bytes, std::size_t a_offset) { std::memcpy(mirror.data() + a_offset / sizeof(float), a_data, a_bytes); });
 		std::string first;
-		const bool same = CompareExtras(it != kept.extrasMirrors.end() ? it->second : none, a_sent.rows, a_sent.tables, kept.extrasFreedRows,
-			kept.extras.mismatches ? nullptr : &first);
+		const bool same = CompareExtras(mirror, a_sent.rows, a_sent.tables, kept.extras.mismatches ? nullptr : &first);
 		kept.extras.Check(same, [&] { return fmt::format("extras version {}: {}", a_sent.version, first); });
+		kept.extras.Report("kept extras rows");
+		std::erase_if(mirrors, [&](const auto& a_entry) { return a_entry.first != a_sent.previous; });
+		mirrors[a_sent.version] = std::move(mirror);
 	}
 
 	void CheckObjectRecords(const StoreUpdated<Draws::ObjectRecordStore>& a_updated)
@@ -86,6 +72,7 @@ namespace DCLF::Diagnostics
 				return fmt::format("record {} '{}'", r, GeometryName(geometry));
 			});
 		}
+		parity.Report("kept object records");
 	}
 
 	void CheckGeometryDraws(const StoreUpdated<Draws::GeometryStore>& a_updated)
@@ -101,7 +88,9 @@ namespace DCLF::Diagnostics
 			if (std::memcmp(&fresh, &packed[g], sizeof(fresh)) != 0)
 				differs = g;
 		}
-		DrawsState::Get().kept.geometry.Check(differs == count, [&] { return fmt::format("slot {}", differs); });
+		auto& parity = DrawsState::Get().kept.geometry;
+		parity.Check(differs == count, [&] { return fmt::format("slot {}", differs); });
+		parity.Report("kept geometry table");
 	}
 
 	void CheckDrawBound(const StoreUpdated<Draws::DrawBoundStore>& a_updated)
@@ -109,28 +98,24 @@ namespace DCLF::Diagnostics
 		if (!ParityDue(a_updated.frame))
 			return;
 		const auto& s = a_updated.store;
-		const auto scan = ScanDrawBound(a_updated.tables);
-		const auto& perPipeline = scan.perPipeline;
-		const std::uint32_t scanned = scan.draws;
-		bool same = scanned == s.Draws();
-		std::size_t differs = perPipeline.size();
-		for (std::size_t p = 0; same && p < perPipeline.size(); ++p)
-			if (perPipeline[p] != s.PipelineDraws(p)) {
-				same = false;
-				differs = p;
-			}
-		const auto& modeKeys = scan.modeKeys;
-		std::uint32_t modeDiffers = kShadowModeCount;
-		for (std::uint32_t m = 0; same && m < kShadowModeCount; ++m)
-			if (modeKeys[m] != s.modeKeyDraws[m]) {
-				same = false;
-				modeDiffers = m;
-			}
-		DrawsState::Get().kept.drawBound.Check(same, [&] {
-			return differs < perPipeline.size()   ? fmt::format("pipeline slot {}: {} kept, {} scanned", differs, s.PipelineDraws(differs), perPipeline[differs]) :
-			       modeDiffers < kShadowModeCount ? fmt::format("shadow mode {}: {} keys kept, {} scanned", modeDiffers, s.modeKeyDraws[modeDiffers].size(), modeKeys[modeDiffers].size()) :
-			                                        fmt::format("{} draws kept, {} scanned", s.Draws(), scanned);
+		Draws::DrawBoundStore fresh;
+		UpdateDrawBound(fresh, a_updated.tables, 0);
+		const auto differs = [](std::size_t a_count, auto&& a_same) {
+			std::size_t i = 0;
+			while (i < a_count && a_same(i))
+				++i;
+			return i;
+		};
+		const std::size_t pipelines = std::max(s.perPipeline.size(), fresh.perPipeline.size());
+		const std::size_t pipeline = differs(pipelines, [&](std::size_t p) { return s.PipelineDraws(p) == fresh.PipelineDraws(p); });
+		const std::size_t mode = differs(kShadowModeCount, [&](std::size_t m) { return s.modeKeyDraws[m] == fresh.modeKeyDraws[m]; });
+		auto& parity = DrawsState::Get().kept.drawBound;
+		parity.Check(s.draws == fresh.draws && s.casterRows == fresh.casterRows && pipeline == pipelines && mode == kShadowModeCount, [&] {
+			return pipeline < pipelines    ? fmt::format("pipeline slot {}: {} kept, {} fresh", pipeline, s.PipelineDraws(pipeline), fresh.PipelineDraws(pipeline)) :
+			       mode < kShadowModeCount ? fmt::format("shadow mode {}: {} keys kept, {} fresh", mode, s.modeKeyDraws[mode].size(), fresh.modeKeyDraws[mode].size()) :
+			                                 fmt::format("{} draws and {} caster rows kept, {} and {} fresh", s.draws, s.casterRows, fresh.draws, fresh.casterRows);
 		});
+		parity.Report("kept draw bound");
 	}
 
 	void CheckKeptShadow(const ShadowBuilt& a_built)
@@ -143,8 +128,7 @@ namespace DCLF::Diagnostics
 		const auto& k = a_built.kept;
 		if (!ParityDue(a_in.frameNumber))
 			return;
-		auto& kept = DrawsState::Get().kept;
-		auto& parity = kept.shadow;
+		auto& parity = DrawsState::Get().kept.shadow;
 		ShadowPayload reference;
 		BuildShadowPayload(a_in, a_tables, a_built.lookups, reference, a_kept.streams);
 		auto fail = [&](std::uint32_t a_object, const std::string& a_what) {
@@ -169,14 +153,9 @@ namespace DCLF::Diagnostics
 					                  o < mode.faceMark.size() && mode.faceMark[o]       ? "a face" :
 					                  k.Holds(m, o)                                      ? "held" :
 					                                                                       "not held";
-					auto& count = kept.shadowMissingBy[why];
-					if (!count++) {
-						const auto* geometry = o < a_tables.objectGeometry.size() ? a_tables.objectGeometry[o] : nullptr;
-						kept.shadowMissingFirst[why] = fmt::format("'{}' (object {}, flags {:#x}, technique {:#x}, record {} against {})",
-							GeometryName(geometry), o, a_tables.objects[o].flags, a_tables.shadowTechnique[o], record,
-							input.recordIndex);
-					}
-					fail(o, fmt::format("mode {}: an input of the per-frame build only ({})", m, why));
+					const auto* geometry = o < a_tables.objectGeometry.size() ? a_tables.objectGeometry[o] : nullptr;
+					fail(o, fmt::format("mode {}: an input of the per-frame build only ({}): '{}', flags {:#x}, technique {:#x}, record {} against {}", m, why,
+								GeometryName(geometry), a_tables.objects[o].flags, a_tables.shadowTechnique[o], record, input.recordIndex));
 					return;
 				}
 				++matched;
@@ -200,6 +179,7 @@ namespace DCLF::Diagnostics
 			if (matched != keptInputs.size())
 				fail(~0u, fmt::format("mode {}: {} inputs of the kept build only", m, keptInputs.size() - matched));
 		}
+		parity.Report("kept shadow inputs");
 	}
 
 	void CheckShadingSampled(const SceneTables& a_tables)
@@ -209,20 +189,20 @@ namespace DCLF::Diagnostics
 		const auto* shading = FrameValues::Get().ShadingIfDone();
 		if (!shading)
 			return;
-		auto& s = DrawsState::Get().frameValues;
+		auto& parity = DrawsState::Get().shading;
 		auto& before = DrawsState::Get().shadingUnsampledBefore;
 		const std::size_t count = std::min(a_tables.objects.size(), a_tables.residentSlot.size());
 		before.resize(count, 0);
 		for (std::uint32_t slot = 0; slot < count; ++slot) {
 			const bool resident = a_tables.residentSlot[slot] && !(a_tables.objects[slot].flags & (kObjectNoBindings | kObjectFree));
 			const bool unsampled = resident && (slot >= shading->size() || (*shading)[slot].written == 0);
-			s.shadingChecks += resident ? 1 : 0;
-			if (unsampled && before[slot] && s.shadingUnsampled++ == 0) {
-				const auto* geometry = slot < a_tables.objectGeometry.size() ? a_tables.objectGeometry[slot] : nullptr;
-				s.shadingFirst = fmt::format("slot {} '{}' (flags {:08X})", slot, GeometryName(geometry),
-					a_tables.objects[slot].flags);
-			}
+			if (resident)
+				parity.Check(!unsampled || !before[slot], [&] {
+					const auto* geometry = slot < a_tables.objectGeometry.size() ? a_tables.objectGeometry[slot] : nullptr;
+					return fmt::format("slot {} '{}' (flags {:08X})", slot, GeometryName(geometry), a_tables.objects[slot].flags);
+				});
 			before[slot] = unsampled ? 1 : 0;
 		}
+		parity.Report("sampled shading rows", "UNSAMPLED");
 	}
 }

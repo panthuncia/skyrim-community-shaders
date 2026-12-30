@@ -1001,7 +1001,6 @@ namespace SceneRenderer
 				return out;
 			const auto version = std::static_pointer_cast<const Impl::SetVersion>(a_catalog.setVersion);
 			out.version = version;
-			ankerl::unordered_dense::set<const StageModule*> stages;
 			for (const auto first : version->zGroupFirst) {
 				if (first >= version->pipelines.size() || !version->pipelines[first])
 					continue;
@@ -1009,8 +1008,6 @@ namespace SceneRenderer
 				if (!built.z)
 					continue;
 				const auto& z = *built.z;
-				if (stages.insert(z.stage.Module()).second)
-					out.stageBytes += z.stage.size();
 				try {
 					const auto stage = z.stage.ForBuild();
 					Impl::PipelineDesc desc(DrawPipelines::Get().impl->zLayout->GetHandle(), stage, a_pixel, z.depthFormat);

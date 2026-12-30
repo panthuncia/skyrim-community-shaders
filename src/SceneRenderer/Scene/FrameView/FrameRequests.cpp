@@ -373,7 +373,7 @@ namespace SceneRenderer::Scene
 		 * @brief Pushes new parentless roots and detaches gone ones, for the mirror only. Each is read and pushed at once, since other threads
 		 * attach and detach meanwhile. A gone unheld root is left to its own hooked detach.
 		 */
-		void PushCategoryRootsHeld(const CategoryCapture& a_capture, const CategoryCapture* a_previous, std::uint64_t& a_records, std::uint64_t& a_captures)
+		void PushCategoryRootsHeld(const CategoryCapture& a_capture, const CategoryCapture* a_previous)
 		{
 			const auto& currentRoots = a_capture.roots;
 			auto& tracker = SceneTracker::Get();
@@ -398,8 +398,6 @@ namespace SceneRenderer::Scene
 			for (const auto& [root, entry] : currentRoots)
 				if ((!a_previous || !a_previous->roots.contains(root)) && !followed(root))
 					if (auto records = SceneCapture::CaptureAttached(*root)) {
-						a_records += records->nodes.size();
-						++a_captures;
 						auto* event = new SceneTracker::Event{};
 						event->type = SceneTracker::EventType::Attached;
 						// Named as an attach's is, so a pass that drains this before the category capture keeps the pins of the subtree.
@@ -408,9 +406,9 @@ namespace SceneRenderer::Scene
 						tracker.PushCaptured(event, root);
 					}
 		}
-		void PushCategoryRoots(const CategoryCapture& a_capture, const CategoryCapture* a_previous, std::uint64_t& a_records, std::uint64_t& a_captures)
+		void PushCategoryRoots(const CategoryCapture& a_capture, const CategoryCapture* a_previous)
 		{
-			SceneCapture::HoldSequence("the parentless roots' capture", nullptr, [&] { PushCategoryRootsHeld(a_capture, a_previous, a_records, a_captures); });
+			SceneCapture::HoldSequence("the parentless roots' capture", nullptr, [&] { PushCategoryRootsHeld(a_capture, a_previous); });
 		}
 	}
 
@@ -504,8 +502,6 @@ namespace SceneRenderer::Scene
 	{
 		// The signature is read again only after a watched edit or an input move. The unheld roots change every few frames apart from it.
 		DCLF_ZONE("CS.DCLF.Ingest.CaptureCategories");
-		const auto start = std::chrono::steady_clock::now();
-		const auto timed = [&] { categoryCaptureNs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()); };
 		SceneTracker::RetireCategoryNodes();
 		// The coordinator dropped its copy before it moved the generation, so the references are released here.
 		const std::uint64_t applied = channels.categoryAppliedGeneration.load(std::memory_order_acquire);
@@ -527,7 +523,7 @@ namespace SceneRenderer::Scene
 		if (categoryCapture)
 			CheckSceneCoverage(*categoryCapture);
 		if (!full && unheldEdits == categoryWatch.unheldEdits)
-			return timed();
+			return;
 		categoryWatch.unheldEdits = unheldEdits;
 		UnheldRootsScope unheldScope;
 		unheldScope.Enter();
@@ -535,7 +531,6 @@ namespace SceneRenderer::Scene
 		capture->generation = ++categoryCaptures;
 		capture->signature = signature;
 		if (full) {
-			++categoryCapturesMade;
 			GatherCategoryNodes(*capture);
 		} else {
 			DeriveUnheldCapture(*categoryCapture, *capture);
@@ -544,7 +539,7 @@ namespace SceneRenderer::Scene
 		for (auto* node : capture->nodes)
 			if (!capture->unheld.contains(node))
 				capture->held.emplace_back(node);
-		PushCategoryRoots(*capture, categoryCapture.get(), categoryMirrorRecords, categoryMirrorCaptures);
+		PushCategoryRoots(*capture, categoryCapture.get());
 		std::vector<const void*> keys(capture->nodes.begin(), capture->nodes.end());
 		for (const auto& [root, entry] : capture->roots)
 			keys.push_back(root);
@@ -556,7 +551,6 @@ namespace SceneRenderer::Scene
 		categoryCapturesHeld.push_back(capture);
 		categoryCapture = std::move(capture);
 		loadSinceCapture = false;
-		timed();
 	}
 
 	void FrameView::PostAccumulateInputs()

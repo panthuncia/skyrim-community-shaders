@@ -42,13 +42,14 @@ namespace SceneRenderer::Draws
 
 	CountReadback::Committed CountReadback::Commit(const org::RunRef& a_run, const Run& a_noted, Words& a_words)
 	{
-		Committed committed{ .region = readback->RegionOf(a_run) };
-		if (committed.region >= runs.size())
-			return {};
-		auto& noted = runs[committed.region];
+		Committed committed;
+		const std::uint32_t region = readback->RegionOf(a_run);
+		if (region >= runs.size())
+			return committed;
+		auto& noted = runs[region];
 		if (noted.pending) {
 			committed.last = noted.run;
-			readback->ReadRegion(committed.region, [&](const std::byte* a_bytes) {
+			readback->ReadRegion(region, [&](const std::byte* a_bytes) {
 				std::uint32_t stamp = 0;
 				std::memcpy(&stamp, a_bytes + kCountBytes, sizeof(stamp));
 				committed.read = stamp == noted.run.stamp;

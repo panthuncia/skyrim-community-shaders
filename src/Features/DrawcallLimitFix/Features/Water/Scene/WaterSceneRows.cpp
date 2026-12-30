@@ -376,7 +376,6 @@ namespace DCLF::Features::Water::WaterScene
 			// what changed. A slot that leaves takes the last member's place, which this backward walk has already seen.
 			for (std::size_t i = state.members.size(); i-- > 0;)
 				ResolveSlot(state, a_capture, state.members[i]);
-			a_capture.waiting = static_cast<std::uint64_t>(std::ranges::count_if(state.members, [&](std::uint32_t a_slot) { return !state.slots[a_slot].material; }));
 		}
 
 		Api::FrameRowSetId materialPool;  // install

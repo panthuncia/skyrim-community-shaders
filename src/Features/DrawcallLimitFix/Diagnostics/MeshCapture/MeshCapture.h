@@ -4,30 +4,8 @@
 // from are still the engine's. The render thread submits the copies and asks for them each Present. Workers read and check them.
 // mesh/README.txt (kReadme) describes the files. "tools/capture/capture.py mesh" reads them for a pixel.
 
-#include "Diagnostics/Sections/Anchor.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
-
-#include <string>
-#include <utility>
-#include <vector>
-
 namespace DCLF::Diagnostics::MeshCapture
 {
-	/** @brief Adds what the check needs of the anchor frame. a_runs: whether the scene renderer draws this session. */
+	/** @brief Registers the section and what it needs of the anchor frame. a_runs: whether the scene renderer draws this session. */
 	void Install(bool (*a_runs)());
-
-	/** @brief Render thread. True from the anchor's Begin until TakeNotes or Cancel. */
-	bool Active();
-
-	/** @brief Render thread, once the anchor frame is there. False, with the reason, when there is nothing to check. */
-	bool Begin(const ::Diagnostics::Anchor::Result* a_anchor, std::string& a_why);
-
-	/** @brief Render thread, every Present after Begin, until it returns true: the folder is written. */
-	bool OnPresent();
-
-	/** @brief Render thread, once OnPresent returned true: the manifest's sections and their states. */
-	std::vector<std::pair<std::string, std::string>> TakeNotes();
-
-	/** @brief Render thread. Gives back what the anchor's Begin took. Does nothing without one. */
-	void Cancel();
 }

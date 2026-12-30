@@ -15,7 +15,6 @@
 #include "SceneRenderer/Extensions/DepthPyramid.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
-#include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Render/Readback/CountReadback.h"
 #include "SceneRenderer/Render/Resources/DepthPyramids.h"
@@ -567,27 +566,9 @@ namespace SceneRenderer
 		return true;
 	}
 
-	ScannedDrawBound Draws::ScanDrawBound(const SceneTables& a_tables)
+	void Draws::UpdateDrawBound(DrawBoundStore& a_store, const SceneTables& a_tables, std::uint32_t a_generation)
 	{
-		ScannedDrawBound out;
-		std::uint64_t draws = 0;
-		const std::size_t objects = a_tables.objects.size();
-		const bool ranged = a_tables.drawnRanges.size() >= objects;
-		out.perPipeline.assign(a_tables.pipelines.size(), 0u);
-		for (std::size_t o = 0; o < objects; ++o) {
-			const auto [produced, pipeline] = DrawShareOf(a_tables, o, ranged);
-			draws += produced;
-			if (pipeline < out.perPipeline.size())
-				out.perPipeline[pipeline] += produced;
-			CountShadowShare(out.modeKeys, ShadowShareOf(a_tables, o, produced), true);
-		}
-		out.draws = static_cast<std::uint32_t>(std::min<std::uint64_t>(draws, UINT32_MAX));
-		return out;
-	}
-
-	void ImplProducer::UpdateDrawBound(const SceneTables& a_tables, std::uint32_t a_generation)
-	{
-		auto& s = producer.drawBound;
+		auto& s = a_store;
 		const std::size_t count = a_tables.objects.size();
 		const bool ranged = a_tables.drawnRanges.size() >= count;
 		constexpr auto kNoPipeline = DrawBoundStore::kNoPipeline;
@@ -613,7 +594,6 @@ namespace SceneRenderer
 				s.perPipeline[pipeline] += produced;
 			}
 		};
-		++s.updates;
 		// The ranges column coming or going is not logged.
 		if (!s.cursor.Continues(a_tables.changeLog, a_generation) || s.produced.size() > count || s.ranged != ranged) {
 			s.produced.assign(count, 0u);
@@ -628,7 +608,6 @@ namespace SceneRenderer
 			for (std::size_t o = 0; o < count; ++o)
 				set(o);
 			s.cursor.Restart(a_generation);
-			++s.resyncs;
 			++s.shadowVersion;
 		} else {
 			if (const std::size_t first = s.produced.size(); first < count) {
@@ -639,14 +618,11 @@ namespace SceneRenderer
 					set(o);
 			}
 			for (const auto& change : s.cursor.Unread(a_tables.changeLog)) {
-				if (change.slot >= count)
-					continue;
-				set(change.slot);
-				++s.changes;
+				if (change.slot < count)
+					set(change.slot);
 			}
 		}
 		s.cursor.Advance(a_tables.changeLog);
-		DCLF::Diagnostics::Notify(DCLF::Diagnostics::StoreUpdated<DrawBoundStore>{ s, a_tables, producer.frame });
 	}
 
 	void IndirectDraws::Impl::EnsureSceneBuffers(rhi::Device a_device)

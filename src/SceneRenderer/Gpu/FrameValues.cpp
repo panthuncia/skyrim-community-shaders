@@ -480,8 +480,6 @@ namespace SceneRenderer
 
 	std::uint64_t FrameValues::SettledSample() const { return impl->settledSample.load(std::memory_order_acquire); }
 
-	void FrameValues::NoteFieldsWaiting(std::uint64_t a_values) { impl->fieldsWaiting.fetch_add(a_values, std::memory_order_relaxed); }
-
 	void FrameValues::LeaveWorld()
 	{
 		auto& s = *impl;
@@ -808,23 +806,6 @@ namespace SceneRenderer
 
 	const org::async::KeptChunks<BindlessShading>* FrameValues::ShadingIfDone() const { return impl->UploadDone() ? impl->renderShading.get() : nullptr; }
 
-	FrameValues::Counters FrameValues::TakeCounters()
-	{
-		auto& s = *impl;
-		Counters c;
-		if (!s.frames.load(std::memory_order_relaxed))
-			return c;
-		// Both are the same list of 64-bit counts.
-		using Live = Counts<std::atomic<std::uint64_t>>;
-		static_assert(sizeof(Live) == sizeof(Counts<std::uint64_t>));
-		auto* from = reinterpret_cast<std::atomic<std::uint64_t>*>(static_cast<Live*>(&s));
-		auto* to = reinterpret_cast<std::uint64_t*>(static_cast<Counts<std::uint64_t>*>(&c));
-		for (std::size_t i = 0; i < sizeof(Live) / sizeof(std::uint64_t); ++i)
-			to[i] = from[i].exchange(0);
-		c.stagingSlice = s.sliceBytes.load(std::memory_order_relaxed);
-		return c;
-	}
-
 	std::uint32_t FrameValues::RowSetIndex(Api::FrameRowSetId a_pool) const
 	{
 		const auto& indices = impl->registeredIndex;
@@ -871,19 +852,4 @@ namespace SceneRenderer
 	}
 
 	bool FrameValues::Available() const { return RenderGraphRuntime::Get().Host() && RenderGraphRuntime::Get().FrameWaitTimeline(); }
-
-	std::vector<FrameValues::BufferStats> FrameValues::TakeBufferStats()
-	{
-		auto& s = *impl;
-		const std::size_t registered = s.registeredCount;
-		std::vector<BufferStats> out(kBuiltInPools + registered);
-		for (std::size_t part = 0; part < out.size(); ++part) {
-			auto& sent = part < kBuiltInPools ? s.builtInSent[part] : s.registered[part - kBuiltInPools].sent;
-			auto& stats = out[part];
-			stats.name = part < kBuiltInPools ? Impl::kPartNames[part] : s.registered[part - kBuiltInPools].entry->name.data();
-			stats.runs = sent.runs.exchange(0, std::memory_order_relaxed);
-			stats.bytes = sent.bytes.exchange(0, std::memory_order_relaxed);
-		}
-		return out;
-	}
 }

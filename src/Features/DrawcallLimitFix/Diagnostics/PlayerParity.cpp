@@ -12,6 +12,7 @@
 #	include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #	include "SceneRenderer/Observe/Hooks.h"
 #	include "SceneRenderer/Observe/MirrorEvents.h"
+#	include "SceneRenderer/Observe/Observation.h"
 #	include "SceneRenderer/Scene/Model/SceneMirror.h"
 #	include "Utils/FileSystem.h"
 #	include "Utils/Format.h"
@@ -105,7 +106,7 @@ namespace DCLF::Diagnostics::PlayerParity
 
 	void TakeRequest()
 	{
-		const bool want = requested.load(std::memory_order_relaxed);
+		const bool want = requested.load(std::memory_order_relaxed) || Observe().parity;
 		if (want == active.On())
 			return;
 		if (want)
@@ -222,18 +223,6 @@ namespace DCLF::Diagnostics::PlayerParity
 				offender.references > 1 ? fmt::format(" and {} other references sharing it", offender.references - 1) : "", named.plugin,
 				named.lastPlugin.empty() ? "" : fmt::format(" (last edited by {})", named.lastPlugin), offender.count, offender.firstFrame, offender.lastFrame, offender.example);
 		}
-		if (auto* handler = CS_ENGINE_READ(Data, RE::TESDataHandler::GetSingleton())) {
-			out << "\nLoad order:\n";
-			for (const auto* file : handler->files)
-				if (file && file->compileIndex != 0xFF)
-					out << (file->compileIndex == 0xFE ? fmt::format("  FE:{:03X} {}\n", file->smallFileCompileIndex, file->GetFilename()) :
-														 fmt::format("  {:02X}     {}\n", file->compileIndex, file->GetFilename()));
-		}
-		out << "\nSKSE plugins:\n";
-		std::error_code ec;
-		for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::current_path(ec) / "Data" / "SKSE" / "Plugins", ec))
-			if (entry.path().extension() == ".dll")
-				out << "  " << Util::PathHelpers::ToUtf8(entry.path().filename()) << "\n";
 		logger::info("[DCLF] compatibility monitor: report written to {}", Util::PathHelpers::ToUtf8(a_path));
 		return Util::PathHelpers::ToUtf8(a_path);
 	}

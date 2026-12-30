@@ -1,6 +1,6 @@
 #pragma once
 
-// A feature's lines in DCLF's periodic report (CS_DCLF_STATS), placed at a named point.
+// A feature's lines in DCLF's periodic report, and its part of a diagnostic capture's census.
 
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 
@@ -10,57 +10,24 @@
 
 namespace SceneRenderer::Api
 {
-	/** @brief Where in the report a feature's lines go. Lines at one point run in registration order. */
+	/** @brief When a feature's lines are asked for. Lines at one point run in registration order. */
 	enum class ReportPoint : std::uint8_t
 	{
-		// Render thread, every frame. The lines must check Reports::Due themselves. Logged.
-		RenderThread,
-		// What DCLF writes onto the owned roots, on report frames. Logged.
-		OwnedRoots,
-		// Write-back lines in the draws' async report, every report. Text.
-		AsyncWorkWriteBack,
-		// View lines in the draws' async report, every report. Text.
-		AsyncWorkViews,
-		// Accumulated write lines, only when the scene has the visibility readback. Text.
-		AccumulatedWrites,
-		// Forward epoch lines. Text.
-		AsyncWorkForward,
-		// The draws' async report, every report. Text.
-		AsyncWork,
-		// Draw family lines in the draws' async report, every report. Text.
-		AsyncWorkFamilies,
-		// Render thread scene lines, every report. Text.
-		SceneFrame,
-		// Coordinator gate lines, on the scene lane. Logged.
-		SceneCoordinatorGates,
-		// Coordinator scene lines, on the scene lane. Text.
-		SceneCoordinatorSegments,
-		// Coordinator statistics for its last pass, on the scene lane, under CS_DCLF_STATS. Logged.
-		SceneCoordinatorLastPass,
-		// The last statistics on report frames with CS_DCLF_STATS.
-		Statistics,
-		// Diagnostic capture census, on the scene lane. One JSON document per registration. Not part of the periodic report.
+		// Render thread, on report frames. Set text.
+		Frame,
+		// Scene lane, on the coordinator's reports. Set component and componentText.
+		Coordinator,
+		// Scene lane, for a diagnostic capture. One JSON document per registration. Set component and componentText.
 		CaptureCensus,
 	};
 
-	constexpr bool ReportPointComposesText(ReportPoint a_point)
-	{
-		return a_point == ReportPoint::AsyncWorkWriteBack || a_point == ReportPoint::AsyncWorkViews || a_point == ReportPoint::AccumulatedWrites || a_point == ReportPoint::AsyncWorkForward || a_point == ReportPoint::AsyncWork ||
-		       a_point == ReportPoint::AsyncWorkFamilies || a_point == ReportPoint::SceneFrame || a_point == ReportPoint::SceneCoordinatorSegments || a_point == ReportPoint::CaptureCensus;
-	}
-
-	constexpr bool ReportPointTakesComponents(ReportPoint a_point)
-	{
-		return a_point == ReportPoint::SceneCoordinatorGates || a_point == ReportPoint::SceneCoordinatorSegments ||
-		       a_point == ReportPoint::SceneCoordinatorLastPass || a_point == ReportPoint::CaptureCensus;
-	}
-
-	/** @brief Set `lines` for a point that logs, or `text` for one that composes text. componentText replaces either at a coordinator point. */
+	/** @brief The text of a report is whole lines, each with its line end. */
 	struct ReportLines
 	{
 		std::string_view name;
-		ReportPoint point = ReportPoint::RenderThread;
-		void (*lines)(std::uint32_t a_frame) = nullptr;
+		ReportPoint point = ReportPoint::Frame;
+		// Also in reports without full statistics (CS_DCLF_STATS or a capture).
+		bool always = false;
 		void (*text)(std::string& a_text) = nullptr;
 		CoordinatorComponentId component;
 		void (*componentText)(const CoordinatorComponentContext& a_context, std::string& a_text) = nullptr;

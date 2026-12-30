@@ -20,15 +20,14 @@ namespace DCLF::Features::TreeWind
 				s.noMultiBound);
 		}
 
-		void Lines(std::uint32_t)
+		void Lines(std::string& a_text)
 		{
-			logger::info("{}", TreeAnimationLine());
-			logger::info("{}", LodWindLine());
+			a_text += TreeAnimationLine() + '\n' + LodWindLine() + '\n';
 		}
 	}
 
 	void RegisterReport(Api::InstallContext& a_context)
 	{
-		a_context.RegisterReportLines({ .name = "tree-wind", .point = Api::ReportPoint::OwnedRoots, .lines = &Lines });
+		a_context.RegisterReportLines({ .name = "tree-wind", .always = true, .text = &Lines });
 	}
 }

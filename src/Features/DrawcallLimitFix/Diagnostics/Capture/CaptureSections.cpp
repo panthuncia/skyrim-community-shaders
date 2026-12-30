@@ -8,7 +8,6 @@
 #include "Diagnostics/Sections/Sections.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix.h"
-#include "Features/DrawcallLimitFix/Diagnostics/Draws/CullHistory.h"
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshCapture.h"
 #include "Features/DrawcallLimitFix/Diagnostics/PlayerParity.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Reports/FrameSummary.h"
@@ -17,15 +16,12 @@
 #include "Features/DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterShapes.h"
-#include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
-#include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
 #include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Frame/SizeHistory.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
 #include "SceneRenderer/Gpu/Pipelines/ProgramFamilySlots.h"
@@ -44,9 +40,6 @@
 #include "Snapshot/FaceTint.h"
 #include "Utils/Switches.h"
 
-#include <algorithm>
-#include <iterator>
-
 namespace DCLF::CaptureSections
 {
 	namespace
@@ -54,11 +47,8 @@ namespace DCLF::CaptureSections
 		namespace Capture = ::Diagnostics::Capture;
 		using Capture::Context;
 		using Capture::Contributor;
-		using Capture::Files;
-		using Capture::Section;
 		using Capture::Stage;
 		using Capture::Writer;
-		using namespace std::chrono_literals;
 
 		bool Installed() { return globals::features::drawcallLimitFix.Installed(); }
 
@@ -70,12 +60,6 @@ namespace DCLF::CaptureSections
 			for (const auto& line : a_lines)
 				text += line + '\n';
 			return text;
-		}
-
-		void AddFiles(Files& a_files, const std::string& a_folder, std::vector<std::pair<std::string, std::string>> a_from)
-		{
-			for (auto& [name, text] : a_from)
-				a_files.push_back({ a_folder + name, std::move(text) });
 		}
 
 		/** @brief Runs a_make on a_thread and keeps its text as the file a_name. */
@@ -182,10 +166,8 @@ namespace DCLF::CaptureSections
 				Take(a_context, "end");
 				AddFile(a_context, Capture::Thread::Game, "end/actor-shapes.tsv", &ActorShapes::Text);
 				AddFile(a_context, Capture::Thread::Game, "end/face-tints.tsv", &Snapshot::FaceTint::Text);
-				if (auto tables = Installed() ? Scene::FrameView::Get().AcceptedTables() : nullptr)
-					AddFile(a_context, Capture::Thread::Game, "end/slots.txt", [tables = std::move(tables)] { return Diagnostics::SlotTableText(*tables); });
-				else
-					a_context.Note("end/slots.txt", fmt::format("skipped: {}", kNoSceneWork));
+				if (Installed())
+					AddFile(a_context, Capture::Thread::Render, "end/drawn-audit.txt", &Diagnostics::AuditDrawnValues);
 			}
 
 		private:
@@ -194,12 +176,9 @@ namespace DCLF::CaptureSections
 				AddFile(a_context, Capture::Thread::Render, a_label + "/snapshot.txt", [&] { return FrameState(a_label); });
 				if (!Installed())
 					return a_context.Note(a_label + "/scene", fmt::format("skipped: {}", kNoSceneWork));
-				AddFile(a_context, Capture::Thread::Render, a_label + "/drawn-audit.txt", [] { return Diagnostics::AuditDrawnValues(); });
-				AddFile(a_context, Capture::Thread::Game, a_label + "/game-growth.txt", [] { return JoinLines(Integrations::AdvancedSkin::GrowthLines()); });
 				a_context.RunOn(Capture::Thread::SceneLane, a_label + "/scene", [a_label](Capture::Answer& a_answer) {
 					auto& coordinator = Scene::Coordinator::Get();
 					a_answer.File(a_label + "/fades.json", coordinator.FadeCensus().dump(1));
-					a_answer.File(a_label + "/scene-growth.txt", JoinLines(coordinator.SceneGrowthLines()));
 					if (a_label == "end")
 						a_answer.File("end/left-out.tsv", coordinator.LeftOutText());
 				});
@@ -237,31 +216,6 @@ namespace DCLF::CaptureSections
 			::RenderGraph::Frame::SizeHistory::History history;
 		};
 
-		class Meshes final : public Contributor
-		{
-		public:
-			std::string Unavailable() const override
-			{
-				return RenderGraphRuntime::Get().IsActive() && Installed() ? std::string{} : "DCLF is not running its scene work on the render graph this session";
-			}
-			void Begin(Context& a_context) override
-			{
-				std::string why;
-				if (!Diagnostics::MeshCapture::Begin(::Diagnostics::Anchor::Last().get(), why))
-					a_context.Note("mesh/", "skipped: " + why);
-			}
-			bool Poll(Context& a_context) override
-			{
-				if (!Diagnostics::MeshCapture::OnPresent())
-					return false;
-				for (auto& [section, state] : Diagnostics::MeshCapture::TakeNotes())
-					a_context.Note(std::move(section), std::move(state));
-				return true;
-			}
-			void Cancel() override { Diagnostics::MeshCapture::Cancel(); }
-			bool Armed() const override { return Diagnostics::MeshCapture::Active(); }
-		};
-
 		class Poses final : public Contributor
 		{
 		public:
@@ -283,77 +237,6 @@ namespace DCLF::CaptureSections
 
 		private:
 			PoseCapture::Result result;
-		};
-
-		class PortalRows final : public Contributor
-		{
-		public:
-			void Begin(Context& a_context) override { Features::Portals::History::Begin(a_context.Id()); }
-			void End(Context&) override { Features::Portals::History::End(); }
-			bool Poll(Context&) override
-			{
-				rows = Features::Portals::History::Take();
-				return true;
-			}
-			void Cancel() override
-			{
-				Features::Portals::History::Cancel();
-				rows.reset();
-			}
-			bool Armed() const override { return Features::Portals::History::Active(); }
-			void Write(Writer& a_writer) override
-			{
-				const auto recording = std::exchange(rows, nullptr);
-				if (!recording)
-					return a_writer.Note("portals/", "skipped: nothing was recorded");
-				Files files;
-				AddFiles(files, "portals/", Features::Portals::History::Files(*recording));
-				Capture::WriteFiles(a_writer, std::move(files));
-			}
-
-		private:
-			std::shared_ptr<Features::Portals::History::Recording> rows;
-		};
-
-		class Water final : public Contributor
-		{
-		public:
-			std::string Unavailable() const override { return Installed() ? std::string{} : "DCLF is not installed"; }
-			void Begin(Context&) override
-			{
-				files.clear();
-				reading = false;
-				Features::Water::Trace::Begin();
-				Features::Water::Shapes::Begin();
-			}
-			void End(Context&) override
-			{
-				AddFiles(files, "water/", Features::Water::Trace::End());
-				Features::Water::Shapes::End();
-				reading = true;
-			}
-			bool Poll(Context& a_context) override
-			{
-				if (!Features::Water::Shapes::Read() && !a_context.LastPoll())
-					return false;
-				AddFiles(files, "water/", Features::Water::Shapes::Files());
-				reading = false;
-				return true;
-			}
-			void Cancel() override
-			{
-				if (Features::Water::Trace::Active())
-					(void)Features::Water::Trace::End();
-				Features::Water::Shapes::Cancel();
-				reading = false;
-				files.clear();
-			}
-			bool Armed() const override { return reading || Features::Water::Trace::Active() || Features::Water::Shapes::Active(); }
-			void Write(Writer& a_writer) override { Capture::WriteFiles(a_writer, std::exchange(files, {})); }
-
-		private:
-			Files files;
-			bool reading = false;  // the GPU's words are on their way
 		};
 
 		/** @brief pipelines.csv and stages.csv, with every pipeline and stage DCLF made this session, and compat.txt when the monitor is on. */
@@ -459,23 +342,16 @@ namespace DCLF::CaptureSections
 
 		// The surface pictures of screen/ are read against the poses of the anchor frame.
 		Capture::Register({ .name = "poses/poses.bin", .stage = Stage::AsPlayed }, std::make_unique<Poses>());
-		// It reaches back before the capture's start.
-		Capture::RegisterRing({ .name = "cull/" }, [](const Capture::Keys& a_start, const Capture::Keys& a_end) {
-			Files files;
-			AddFiles(files, "cull/", Diagnostics::CullHistory::Files(a_start.frame, a_end.frame));
-			return files;
-		});
 
-		// The mesh check adds the object picture to the anchor frame, which frame/contents takes before these begin.
-		Diagnostics::MeshCapture::Install(&Installed);
+		// Both read the anchor frame, which frame/contents takes before they begin. The mesh check adds the object picture to it.
 		Capture::Register({ .name = "screen/", .stage = Stage::Contents, .order = Capture::kOrderScreen }, std::make_unique<ScreenBuffers>());
-		Capture::Register({ .name = "mesh/", .stage = Stage::Contents, .deadline = 60s, .order = Capture::kOrderMesh }, std::make_unique<Meshes>());
+		Diagnostics::MeshCapture::Install(&Installed);
 
 		Capture::Register({ .name = "reports", .order = Capture::kOrderReports }, std::make_unique<ReportWindow>());
 		Capture::Register({ .name = "telemetry", .order = Capture::kOrderTelemetry }, std::make_unique<Telemetry>());
 		Capture::Register({ .name = "scene" }, std::make_unique<SceneState>());
-		Capture::Register({ .name = "water/" }, std::make_unique<Water>());
-		Capture::Register({ .name = "portals/" }, std::make_unique<PortalRows>());
+		Features::Water::Shapes::RegisterCapture(&Installed);
+		Features::Portals::History::RegisterCapture();
 		Capture::Register({ .name = "pipelines, compatibility", .stage = Stage::Finish }, std::make_unique<SessionReports>());
 	}
 }

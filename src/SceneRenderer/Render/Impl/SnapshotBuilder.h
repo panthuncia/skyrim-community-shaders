@@ -91,12 +91,6 @@ namespace SceneRenderer
 			std::shared_ptr<const Direct::ViewBatchSet> viewBatches;
 			::Snapshot::Holders::Live<SceneSnapshot> live;  // DCLF.SceneSnapshots
 		};
-		/** @brief One snapshot build's times. */
-		struct SnapshotTiming
-		{
-			double aheadMs = 0.0, shapesMs = 0.0, recordingsMs = 0.0;
-			bool ahead = false;
-		};
 		org::async::LatestSlot<SnapshotWork> snapshotWorkSlot;  // the coordinator -> the builder
 		// Publication pacing: the coordinator waits for the builder.
 		std::atomic<std::uint64_t> snapshotWorkTaken{ 0 };
@@ -130,10 +124,7 @@ namespace SceneRenderer
 			static const std::shared_ptr<const Direct::ViewBatchSet> kNone;
 			return adoptedSnapshot ? adoptedSnapshot->viewBatches : kNone;
 		}
-		// Render thread. Whether this Begin took a scene (snapshotFramesKept counts the others).
-		bool sceneTakenThisBegin = false;
-		// Scenes not adopted since the last report, by FragmentDrop, and in the session for the log's rate limit.
-		std::array<std::uint64_t, 4> scenesDropped{};
+		// Scenes not adopted in the session, for the log's rate limit.
 		std::uint64_t scenesDroppedLogged = 0;
 		// Scenes dropped for their builds since the last new build state (restageInputSerial).
 		::RenderGraph::Frame::StarvationWatch restageWatch{ "DCLF's staged builds" };
@@ -146,7 +137,6 @@ namespace SceneRenderer
 		std::uint64_t versionsCheckedScene = ~0ull;  // the scene checked last
 		// See IndirectDraws::SceneRecordedFrames.
 		std::atomic<std::uint64_t> sceneRecordedFrames{ 0 };
-		std::uint64_t stagedAdoptions = 0;
 		/** @brief The adopted set, or an empty one. Commits and latch writes take every versioned buffer's address, SRV index and capacity from it. */
 		const NamedVersions& Adopted() const
 		{
@@ -184,20 +174,9 @@ namespace SceneRenderer
 			std::shared_ptr<Draws::ViewBatchBuilder> viewBatches;
 			// The last posted snapshot's, kept while the sets name the same version.
 			std::shared_ptr<const FrameValueStaging> frameStaging;
-			std::uint64_t serial = 0, lastPublication = 0;
+			std::uint64_t serial = 0;
 			std::uint64_t stamp = 0;  // the work's world, which the posted scene carries
-			std::chrono::steady_clock::time_point sealedAt{};
-			SnapshotTiming timing;
-			// Report counters.
-			std::uint64_t publicationsWaited = 0;
-			bool publicationWaited = false;  // publicationsWaited counted this publication
-			std::uint64_t passes = 0, idlePasses = 0, passedThrough = 0;
-			std::uint64_t buildsStarted = 0, buildsDiscarded = 0, heldPasses = 0, stagesInline = 0, stagesPooled = 0;
-			// With full statistics: since when the gate holds a publication back, and how long it held earlier ones, in ms.
-			std::optional<std::chrono::steady_clock::time_point> heldSince;
-			std::vector<double> heldMs;
-			bool drawsPosted = false;  // in a snapshot (buildsDiscarded counts the others)
-			bool fresh = false;        // work taken and not yet made: PassThrough is tried once for it
+			bool fresh = false;       // work taken and not yet made: PassThrough is tried once for it
 			// A make took the frame's inputs but posted no snapshot of them yet. The last posted one is of older inputs, so nothing passes
 			// through to it.
 			bool inputsUnposted = false;
@@ -230,37 +209,15 @@ namespace SceneRenderer
 				std::uint64_t lookups = 0;     // RevisionMake::lookupsWitness
 				std::uint64_t shadowRows = 0;  // ShadowRowsWitness
 				std::uint64_t volatiles = 0;   // other inputs, such as the event lists' asks
+				bool operator==(const Key& a_other) const
+				{
+					const auto of = [](const Key& a_key) {
+						return std::tie(a_key.tables, a_key.tablesGeneration, a_key.inputs, a_key.lookups, a_key.shadowRows, a_key.volatiles);
+					};
+					return of(*this) == of(a_other) && !catalog.owner_before(a_other.catalog) && !a_other.catalog.owner_before(catalog);
+				}
 			} key;
 			bool valid = false;  // key is the last sealed revision's, which has not failed since
-			std::uint64_t kept = 0, ran = 0;
-			// Report counters: makes that kept the revision, those that ran, and which part of the key had moved.
-			enum Moved : std::size_t
-			{
-				kMovedTables,
-				kMovedCatalog,
-				kMovedGeneration,
-				kMovedInputs,
-				kMovedLookups,
-				kMovedShadowRows,
-				kMovedVolatiles,
-				kMovedShrink,  // a shrink settled (SceneBufferSet::ShrinkPending)
-				kMovedParts
-			};
-			static constexpr std::array<const char*, kMovedParts> kMovedNames{ "tables", "catalog", "tables generation", "inputs", "lookups", "shadow rows",
-				"volatiles", "shrink" };
-			std::uint64_t ranUnkept = 0;
-			std::array<std::uint64_t, kMovedParts> movedBy{};
-			/** @brief Counts a make that ran the pass. a_moved has a bit per Moved. */
-			void NoteRan(std::uint32_t a_moved)
-			{
-				++ran;
-				if (!valid) {
-					++ranUnkept;
-					return;
-				}
-				for (std::size_t part = 0; part < movedBy.size(); ++part)
-					movedBy[part] += (a_moved >> part) & 1u;
-			}
 		} revisionReuse;
 		std::atomic<bool> snapshotInputsMoved{ false };  // the frame posted revision inputs since the builder's last make
 		/** @brief The newest work, once a build may start from it. Otherwise null, with the work held and the gate's opening armed to wake the builder. */
@@ -269,8 +226,5 @@ namespace SceneRenderer
 		 * @brief Whether the held work's world ended after it was posted. No frame would adopt it. The next world's first publication replaces it.
 		 */
 		bool HeldBetweenWorlds() const;
-		std::atomic<bool> producerReportWanted{ false };
-		org::async::LatestSlot<std::string> producerReportSlot;  // for the frame's report
-		std::string producerReport;                              // the frame's
 	};
 }

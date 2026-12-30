@@ -97,7 +97,6 @@ namespace SceneRenderer::Draws
 		// Merged into IndirectDraws::Stats by the commit.
 		std::uint32_t decalsDrawn = 0;
 		std::uint32_t residentDraws = 0, residentUndrawable = 0;
-		std::uint64_t materialRowsWritten = 0, pipelineRowsWritten = 0;
 		std::uint32_t residentResyncs = 0;
 		std::uint32_t residentResyncReasons = 0;  // bit k: kResyncReasons' k
 		std::uint32_t residentDecalRetakes = 0;   // builds whose decal groups' counts moved
@@ -118,7 +117,6 @@ namespace SceneRenderer::Draws
 			frameRegisters = {};
 			decalsDrawn = 0;
 			residentDraws = residentUndrawable = 0;
-			materialRowsWritten = pipelineRowsWritten = 0;
 			residentResyncs = residentResyncReasons = residentDecalRetakes = 0;
 		}
 	};

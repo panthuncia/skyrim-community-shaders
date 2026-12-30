@@ -54,6 +54,6 @@ namespace DCLF::Features::Effects
 
 	void RegisterReport(Api::InstallContext& a_context)
 	{
-		a_context.RegisterReportLines({ .name = "effects", .point = Api::ReportPoint::AsyncWorkForward, .text = &Lines });
+		a_context.RegisterReportLines({ .name = "effects", .text = &Lines });
 	}
 }

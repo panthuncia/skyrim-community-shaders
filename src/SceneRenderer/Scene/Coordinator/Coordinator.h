@@ -169,8 +169,6 @@ namespace SceneRenderer
 		ScenePumpState DescribeScenePump() const;
 		/** @brief Scene lane only. JSON, from the registrations at Api::ReportPoint::CaptureCensus. */
 		json FadeCensus();
-		/** @brief Scene lane only. The sizes of the growable containers. */
-		std::vector<std::string> SceneGrowthLines();
 		/** @brief Scene lane only. The tracked shapes DCLF does not draw, a tab separated line each with the reason. */
 		std::string LeftOutText() const;
 
@@ -714,8 +712,8 @@ namespace SceneRenderer
 		Api::TrackedState TrackedStateOf(const void* a_entry) const;
 		/** @brief Whether a component asked for it or an entry is vetoed. */
 		bool CommitLive() const;
-		void ComponentsReportText(Api::ReportPoint a_point, std::string& a_text);
-		void ComponentsReportLines(Api::ReportPoint a_point, std::uint32_t a_frame);
+		/** @brief Scene lane only, for lines at one of its two report points. */
+		std::string ReportTextOf(const Api::ReportLines& a_lines);
 		/** @brief Scene lane only. */
 		const std::shared_ptr<void>& ComponentState(std::uint32_t a_component);
 		void ComponentsStacked(Api::EngineChannelId a_channel, const Api::Stacked& a_event);

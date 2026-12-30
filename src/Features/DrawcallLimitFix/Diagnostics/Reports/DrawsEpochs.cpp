@@ -1,14 +1,26 @@
-#include "Engine.h"
-#include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsState.h"
-#include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Extensions/Reports.h"
 #include "SceneRenderer/Render/Internal.h"
-
-#include <fmt/ranges.h>
 
 namespace SceneRenderer
 {
-	std::string IndirectDraws::ForwardReport()
+	std::string IndirectDraws::Impl::RevisionReport()
+	{
+		// The first of each window logged itself.
+		auto& rv = revisions;
+		std::string text;
+		for (std::uint32_t e = 0, count = EpochCount(); e < count; ++e) {
+			if (const auto unrevised = std::exchange(rv.unrevised[e], 0))
+				text += fmt::format("[DCLF] {} epoch: {} frames without the revision's shape <- UNREVISED\n", EpochTraitsOf(e).name, unrevised);
+			if (const auto clamped = std::exchange(rv.latchClamped[e], 0))
+				text += fmt::format("[DCLF] {} epoch: {} frames with values past its latch <- LATCH\n", EpochTraitsOf(e).name, clamped);
+		}
+		const auto main = std::exchange(unbuilt, {});
+		if (const auto shadow = std::exchange(shadowUnbuilt, 0); main[kAsyncZPrepass] || main[kAsyncColour] || shadow)
+			text += fmt::format("[DCLF] covered epochs without the installed publication's payload: Z-prepass {}, colour {}, shadow {} <- UNBUILT\n", main[kAsyncZPrepass],
+				main[kAsyncColour], shadow);
+		return text;
+	}
+
+	std::string IndirectDraws::EpochReport()
 	{
 		const auto f = std::exchange(impl->forward, { .submittedFrame = impl->forward.submittedFrame });
 		return fmt::format(
@@ -21,26 +33,7 @@ namespace SceneRenderer
 				   "[DCLF] refraction: {} forward epochs drew the refraction normals, {} with refraction slots did not "
 				   "(no refracting object, no refraction pipeline yet, or no refraction normals){}\n",
 				   f.refraction, f.noRefraction,
-				   f.noRefraction && !f.refraction ? " <- NO REFRACTION DRAW" : "");
-	}
-
-	std::string IndirectDraws::VisibilityReport()
-	{
-		if (!impl->scene || !impl->scene->visibilityReadback)
-			return {};
-		auto& r = *impl->scene->visibilityReadback;
-		const auto take = [](std::atomic<std::uint64_t>& a_counter) { return a_counter.exchange(0, std::memory_order_relaxed); };
-		std::string text = fmt::format(
-			"[DCLF] accumulated writes: {} batches decoded, {} late events dropped; {} write lists made at Main::Update's entry ({} full), {} set, {} cleared; "
-			"{:.1f} us on the main thread\n",
-			take(r.batches), take(r.stale), take(r.writeLists), take(r.fullWrites), take(r.writesSet), take(r.writesCleared),
-			double(take(r.writeNs)) / 1000.0);
-		Extensions::ReportTextAt(Api::ReportPoint::AccumulatedWrites, text);
-		return text;
-	}
-
-	std::string IndirectDraws::ShadowCapabilityReport() const
-	{
-		return fmt::format("[DCLF] shadow capability: phases {:#x}, {} rasterizer states", ShadowCapability(), DrawPipelines::Get().ShadowRasterStateCount());
+				   f.noRefraction && !f.refraction ? " <- NO REFRACTION DRAW" : "") +
+		       impl->RevisionReport();
 	}
 }

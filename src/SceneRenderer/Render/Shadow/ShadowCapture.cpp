@@ -130,7 +130,6 @@ namespace SceneRenderer
 		}
 		const bool recorded = impl->EpochCovered(EpochOfShape(ShapeKind::Shadow, kShadowShape));
 		if (!recorded || !impl->InstalledDraws() || !impl->InstalledDraws()->shadow) {
-			impl->shadowUnrecorded += a_views ? 1 : 0;
 			// Outside a hold this is a tap error. A missing payload alone is not, since a scene with no casters has none.
 			if (!recorded)
 				LoadHold::NoteUndrawable(LoadHold::View::Shadow, "the shadow epoch is not recorded");
@@ -166,7 +165,6 @@ namespace SceneRenderer
 
 	std::string IndirectDraws::CaptureShadowView(const ShadowView& a_view)
 	{
-		const auto start = std::chrono::steady_clock::now();
 		auto& engine = *impl->shadowEngine;
 		if (!DrawPipelines::Get().Enabled() || !TicketUtilityShader() || !engine.SetupShadow())
 			return "the shadow resources or the Utility shader are not set up";
@@ -228,7 +226,6 @@ namespace SceneRenderer
 			FocusToSlice(view, camera, target);
 		engine.pendingViews.push_back(std::move(view));
 		++shadowStats.views;
-		shadowStats.captureMs += MillisecondsSince(start);
 		return {};
 	}
 

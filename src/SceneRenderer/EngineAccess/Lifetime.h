@@ -40,7 +40,7 @@ namespace SceneRenderer::Engine::Lifetime
 
 	/**
 	 * @brief a_property's fade node when it is one of a_geometry's parents (a parent owns its children, so it is alive) or the engine's shared
-	 * EmptyFadeNode. Null otherwise and counted (TakeCounts), since a node off the chain may be freed, as a kept weapon's is after its actor's
+	 * EmptyFadeNode. Null otherwise, since a node off the chain may be freed, as a kept weapon's is after its actor's
 	 * 3D was released. a_property is a_geometry's shader property or its layer's.
 	 */
 	RE::BSFadeNode* FadeNodeOf(const RE::NiAVObject& a_geometry, const RE::BSShaderProperty* a_property);
@@ -54,16 +54,7 @@ namespace SceneRenderer::Engine::Lifetime
 	/**
 	 * @brief Whether the geometry is under a_reference's current 3D (third or first person), whose skeleton its bones are in. One kept from
 	 * an earlier 3D (Reset3D, a race change, Disable then Enable) keeps raw bone pointers into a freed skeleton. Call where a_reference is
-	 * alive, such as its update, and the chain is stable. Refusals are counted (TakeCounts).
+	 * alive, such as its update, and the chain is stable.
 	 */
 	bool SkinBonesReadable(const RE::BSGeometry& a_geometry, const RE::TESObjectREFR& a_reference);
-
-	/** @brief What the accessors refused since the last TakeCounts. */
-	struct Counts
-	{
-		std::uint64_t offChainFadeNodes = 0;
-		std::uint64_t unreadableSkins = 0;
-	};
-	/** @brief Resets them too. */
-	Counts TakeCounts();
 }

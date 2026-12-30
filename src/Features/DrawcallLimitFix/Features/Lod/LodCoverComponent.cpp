@@ -149,7 +149,7 @@ namespace DCLF::Features::Lod::Covers
 			.commit = { .settle = &SettleCovers },
 			.adoption = { .adopt = &AdoptCovers } });
 		a_context.RegisterReportLines({ .name = "LOD covers",
-			.point = Api::ReportPoint::SceneCoordinatorSegments,
+			.point = Api::ReportPoint::Coordinator,
 			.component = component,
 			.componentText = &CoverRootsLines });
 		Install();

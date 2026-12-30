@@ -115,7 +115,6 @@ namespace SceneRenderer
 		std::shared_ptr<const void> version;                                      // keeps the Z-prepass pipelines
 		std::uint32_t failed = 0;
 		std::string error;
-		std::uint64_t stageBytes = 0;  // of the vertex stages kept for this
 	};
 	/** @brief Any thread. Builds every pipeline here, which takes a while. */
 	PicturePipelines MakePicturePipelines(const PipelineCatalog& a_catalog, rhi::Device a_device, std::span<const std::byte> a_pixel, DXGI_FORMAT a_target);

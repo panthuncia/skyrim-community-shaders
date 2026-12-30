@@ -113,12 +113,6 @@ namespace SceneRenderer
 		using ShadowNotReady = ShadowViewNotReady;
 		using ShadowStats = ShadowDrawStats;
 
-		void ResetCommitTimings()
-		{
-			stats.commitUs = {};
-			stats.commitEpochs = 0;
-		}
-
 		static IndirectDraws& Get();
 		/** @brief Start-up: registers the snapshot builder's rows in the holder table (Snapshot/Holders.h). */
 		static bool RegisterHolders();
@@ -127,7 +121,6 @@ namespace SceneRenderer
 		std::uint8_t ShadowCapability() const;
 		/** @brief Render thread, frame start. */
 		void UpdateShadowCapability();
-		std::string ShadowCapabilityReport() const;
 		/**
 		 * @brief Render thread, at the start of the shadow maps. Decides whether DCLF draws this render's a_views shadow views, all or none.
 		 * None can be drawn until their placements are set up and a revision has recorded the shape.
@@ -196,8 +189,6 @@ namespace SceneRenderer
 		bool SnapshotWorkTaken(std::uint64_t a_publication);
 		/** @brief Any thread. What the snapshot builder waits for, for a log line. */
 		std::string DescribeBuilderWait() const;
-		/** @brief For the snapshot report: the age of the oldest event an installed publication carried. */
-		void NoteEventAdoption(double a_ms, std::uint32_t a_frames);
 		/** @brief Render thread, at Begin. The frame revision took a_scene, adopted or not. Opens the builder's publication gate. */
 		void SceneTaken(const std::shared_ptr<const void>& a_scene);
 		/** @brief Render thread, inside the adoption point, after the staged builds attached: the frame revision adopts a_scene. */
@@ -248,8 +239,6 @@ namespace SceneRenderer
 		bool AccumulatedVerdictOf(const void* a_root, bool& a_visible) const;
 		/** @brief After a camera cut every owned root counts as visible until a batch from a_frame or later. */
 		void NoteCameraCut(std::uint32_t a_frame);
-		std::string VisibilityReport();
-		std::string ForwardReport();
 		/** @brief Game half. Decides which draw families DCLF draws this frame. One waiting for its pipelines is not drawn. */
 		void DecideDrawFamilies(std::uint32_t a_frame);
 		/** @brief Any thread. Whether a_family's draws are DCLF's, as the game half last decided. */
@@ -398,8 +387,8 @@ namespace SceneRenderer
 		/** @brief The coverage inputs and verdicts, for a defect report. */
 		std::string CoverageState() const;
 
-		/** @brief The async report lines. Resets their counters. */
-		std::string AsyncReport();
+		/** @brief The forward epoch's lines and every epoch's defects. Resets their counters. */
+		std::string EpochReport();
 
 		/** @brief Starts the shadow frame. Shadow views are captured from here on. */
 		void BeginShadowFrame();
@@ -430,6 +419,7 @@ namespace SceneRenderer
 		void ResetShadowStats() { shadowStats = {}; }
 
 		const Stats& GetStats() const { return stats; }
+		CountedFaults TakeCountedFaults() { return std::exchange(stats.faults, {}); }
 
 		~IndirectDraws();
 

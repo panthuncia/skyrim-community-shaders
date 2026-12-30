@@ -132,8 +132,6 @@ namespace SceneRenderer
 		std::vector<const void*> properties;
 		std::vector<RE::NiPointer<RE::NiAVObject>> nodes;
 		std::array<std::vector<const void*>, Extensions::kEngineChannelSlots> channelKeys;
-		std::uint64_t oldestNs = 0;
-		std::uint32_t oldestFrame = 0;
 		std::uint64_t heldDetachRounds = 0;  // before the drains
 		std::uint64_t floor = 0;             // SceneCapture::SequenceFloor before the drains: every older event is in this batch or an earlier one
 

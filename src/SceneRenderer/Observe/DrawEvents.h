@@ -4,6 +4,7 @@
 // main path pre-fills with its own answer.
 
 #include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Readback/CountReadback.h"
 #include "Snapshot/ShadowCameras.h"
 
 namespace DCLF::Diagnostics
@@ -17,16 +18,15 @@ namespace DCLF::Diagnostics
 		const Draws::MainPayload& payload;
 		bool afterDepth;
 		bool depthOnly;
-		IndirectDrawStats& stats;
 	};
 
 	/** @brief The colour commit's culling latch. */
 	struct CullLatchWritten
 	{
 		const Draws::BuildDrawsLatch& latch;
-		// The count readback's region for this run (kNoRegion for none), and what the region's last run counted, or null.
-		std::uint32_t countRegion = org::RunReadback::kNoRegion;
-		const std::array<std::uint32_t, Draws::kCountWords>* lastCounts = nullptr;
+		// The last colour run whose counts this commit read, and the counts, or null when it read none.
+		Draws::CountReadback::Run counted;
+		const Draws::CountReadback::Words* counts = nullptr;
 	};
 
 	/** @brief The colour epoch's graph passes are being listed, after the colour draws. An observer may append its own. */
@@ -46,17 +46,10 @@ namespace DCLF::Diagnostics
 
 	// Stores the builds keep, on the builder's thread or the render thread while the builder is idle.
 
-	/** @brief About to be built from `previous`, or written whole when that is 0. An observer may supply the mirror the delta is copied into. */
-	struct ExtrasSending
-	{
-		std::uint64_t version, previous;
-		std::vector<float>*& mirror;
-	};
-
-	/** @brief Rows in blocks no live object owns in `tables` are never read. */
+	/** @brief A version of the extras rows was written: what `rows` journalled since `from`, over the version `previous` (0 for none). Rows in blocks no live object owns in `tables` are never read. */
 	struct ExtrasSent
 	{
-		std::uint64_t version;
+		std::uint64_t version, previous, from;
 		const Draws::ExtrasOut& rows;
 		const SceneTables* tables = nullptr;
 	};

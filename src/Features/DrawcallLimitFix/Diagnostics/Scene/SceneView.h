@@ -14,14 +14,9 @@ namespace DCLF::Diagnostics
 		static const auto& mirror(const Scene::Coordinator& s) { return s.mirror; }
 		static const auto& stats(const Scene::Coordinator& s) { return s.stats; }
 		static std::uint32_t sceneFrame(const Scene::Coordinator& s) { return s.sceneFrame; }
-		static const auto& mirrorGeometries(const SceneMirror& m) { return m.geometries; }
 
 		/** @brief Logs the coordinator's lines. Coordinator thread. */
 		static void Report(Scene::Coordinator& s, std::uint32_t a_sceneFrame);
-		/** @brief The lines of what the render thread keeps, newline-terminated. Render thread. */
-		static std::string FrameLines();
-		/** @brief The lines of the game half's captures, newline-terminated. */
-		static std::string CaptureLines();
 
 	private:
 		/** @brief How many slots wait for each reason, and the first of them. */

@@ -14,7 +14,6 @@
 #include <memory>
 #include <span>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace DCLF::Features::Portals::History
@@ -34,17 +33,8 @@ namespace DCLF::Features::Portals::History
 	/** @brief True until the window has its roots. Any thread. */
 	inline bool RootsWanted() { return Detail::rootsWanted.load(std::memory_order_relaxed); }
 
-	/** @brief Clears the last recording and starts one. The capture's render thread, as End, Take and Cancel. */
-	void Begin(std::uint32_t a_capture);
-	void End();
-	void Cancel();
-
-	struct Recording;
-	/** @brief Takes the window's rows, or null when none were recorded. */
-	std::shared_ptr<Recording> Take();
-
-	/** @brief The folder's files (name, text). The packaging worker. */
-	std::vector<std::pair<std::string, std::string>> Files(const Recording& a_recording);
+	/** @brief The capture's section. Install only. */
+	void RegisterCapture();
 
 	/** @brief The graph's room names, once per a_version (Context::roomsGeneration). Game thread, in Build, while Active. */
 	void NoteRooms(std::uint64_t a_version, std::span<const void* const> a_rooms);

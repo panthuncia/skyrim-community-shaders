@@ -3,11 +3,11 @@
 #include "SceneRenderer/Render/Shadow/ShadowEpochs.h"
 #include "Diagnostics/History/History.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/SunVolume.h"
-#include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Direct/ShadowSite.h"
@@ -214,7 +214,7 @@ namespace SceneRenderer
 				const auto& adopted = a_commit.adopted;
 				auto& uploads = a_commit.uploads;
 				auto& scene = *a_commit.resources.scene;
-				shadowStats.faceUploads += Api::UploadVertexStream(adopted, payload.streamRows, scene, uploads);
+				Api::UploadVertexStream(adopted, payload.streamRows, scene, uploads);
 				Extensions::SunCasters().BeginCommit();
 				Extensions::RunCommitHooks({ Api::CommitKind::Shadow, adopted, Scene::FrameView::Get().GetTables(), Scene::FrameView::Get().SceneStep(), scene, uploads, nullptr,
 					a_frameOwners, &a_commit.pending });
@@ -388,9 +388,9 @@ namespace SceneRenderer
 
 			/**
 			 * @brief Latches the patched frame record, and SharedData and FeatureData as they are now, since the water reflection prepasses refresh
-			 * the two after the build. Returns the latch misses.
+			 * the two after the build.
 			 */
-			std::uint32_t LatchShadowConstants(const ShadowCommit& a_commit, const org::RunRef& a_latchRun)
+			void LatchShadowConstants(const ShadowCommit& a_commit, const org::RunRef& a_latchRun)
 			{
 				auto& resources = a_commit.resources;
 				const auto& parts = a_commit.parts;
@@ -419,7 +419,6 @@ namespace SceneRenderer
 				writeBlock(blocks.sharedData, blocks.sharedBytes, in.sharedData);
 				writeBlock(blocks.featureData, blocks.featureBytes, in.featureData);
 				(void)latched.Finish();
-				return latched.Misses();
 			}
 
 			/** @brief What the frame's execution must keep alive until it retires. */
@@ -487,7 +486,6 @@ namespace SceneRenderer
 			pending.clear();
 			return 0;
 		}
-		const auto start = std::chrono::steady_clock::now();
 		auto notReady = [&](ShadowNotReady a_reason) {
 			shadowStats.notReady += static_cast<std::uint32_t>(pending.size());
 			if (!pending.empty())
@@ -534,7 +532,6 @@ namespace SceneRenderer
 		const bool ok = Direct::ExecuteEpoch(EpochTraitsOf(epoch).segment, [&] {
 			DCLF_ZONE("CS.DCLF.ShadowInputs");
 			TracyCZoneN(shadowPrepareZone, "CS.DCLF.ShadowInputs.Prepare", true);
-			++stats.async[kAsyncShadow].used;
 			const ShadowPayload& payload = *ahead;
 			const PayloadVersions& parts = *impl->InstalledPayload();
 			Draws::HoldShadowCommit(payload, impl->adoptedSnapshot, owners.List());
@@ -570,7 +567,7 @@ namespace SceneRenderer
 			mapsDrawn = Draws::LatchOcclusionViews(commit, latchRun, revisionShape, engine.occlusion, maps, active, cpuFrame ? &directViews : nullptr);
 			TracyCZoneEnd(occlusionZone);
 			TracyCZoneN(constantsZone, "CS.DCLF.ShadowInputs.Constants", true);
-			impl->revisions.latchedMisses += Draws::LatchShadowConstants(commit, latchRun);
+			Draws::LatchShadowConstants(commit, latchRun);
 			TracyCZoneEnd(constantsZone);
 			engine.lastActiveViews = active | engine.heldViews;
 			engine.holdableViews |= engine.heldViews;
@@ -602,12 +599,10 @@ namespace SceneRenderer
 				Draws::LogShadowEpoch(commit);
 			}
 			TracyCZoneEnd(shadowViewsZone); }, owners.Handle());
-		shadowStats.cpuMs += MillisecondsSince(start);
 		// This one ran out of published copies, which the runtime notes.
 		if (!ok)
 			return notReady(ShadowNotReady::Epoch);
 		engine.NoteShadowEpochDrawn(*ahead, modeUsed, shadowStats);
-		impl->revisions.occlusionSubmitted += mapsDrawn != 0;
 		return mapsDrawn;
 	}
 
@@ -632,7 +627,6 @@ namespace SceneRenderer
 		const auto& payload = a_payload;
 		const auto& modeUsed = a_modeUsed;
 		auto& epochStats = a_stats;
-		++epochStats.epochs;
 		epochStats.viewsDrawn += static_cast<std::uint32_t>(pendingViews.size());
 		for (std::uint32_t m = 0; m < kFirstOcclusionMode && m < epochStats.casters.size(); ++m)
 			if (modeUsed[m])

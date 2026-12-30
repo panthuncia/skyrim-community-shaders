@@ -99,8 +99,6 @@ namespace SceneRenderer::Direct
 		std::span<const FadeNodeState> rootStates;
 		std::span<const std::uint32_t> rootGenerations;
 		std::span<const std::uint32_t> rootPrograms;
-		// By root slot, the bounds the fade stage tested (diagnostics).
-		std::span<const FadeRootBound> rootBounds;
 		// The main camera's portal programs. Empty leaves the frustum alone.
 		std::span<const std::uint32_t> programs;
 		PortalTestBatchFn portalTestBatch = nullptr;  // null: no portal test

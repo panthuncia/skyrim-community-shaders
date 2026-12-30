@@ -2,7 +2,6 @@
 
 #include "Snapshot/EngineReads.h"
 
-#include "Diagnostics/History/MenuTimes.h"
 #include "EnginePorts/CodeCheck.h"
 #include "EnginePorts/Scaleform/Display.h"
 #include "EnginePorts/Scaleform/DueMenu.h"
@@ -23,7 +22,6 @@
 #include "Snapshot/Publication.h"
 #include "Snapshot/UiCommandStream.h"
 #include "State.h"
-#include "Utils/Clocks.h"
 #include "Utils/Game.h"
 
 #include <algorithm>
@@ -189,7 +187,6 @@ namespace RenderGraph::Engine::Scaleform
 			// The GPU may still read the views the stream before holds.
 			RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::exchange(a_replay.stream, a_stream));
 			g_streamsReplayed.fetch_add(1, std::memory_order_relaxed);
-			Diagnostics::History::MenuTimes::NoteUiDrawn(a_stream->begun);
 			a_replay.cursor = 0;
 			a_replay.vertexAt = a_replay.indexAt = std::nullopt;
 			a_replay.textures.clear();
@@ -310,7 +307,6 @@ namespace RenderGraph::Engine::Scaleform
 				recorder.stream->payload.reserve(recorder.payload);
 				recorder.stream->textures.reserve(recorder.textures);
 				recorder.stream->sequence = ++recorder.sequence;
-				recorder.stream->begun = Util::ClockNs();
 				recorder.stream->header = recorder.next;
 				// The new stream carries its own copies.
 				recorder.vertexPending = recorder.mirror.vertexData != nullptr;

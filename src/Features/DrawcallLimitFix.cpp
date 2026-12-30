@@ -8,7 +8,6 @@
 #include "DrawcallLimitFix/Diagnostics/Install.h"
 #include "DrawcallLimitFix/Diagnostics/PlayerParity.h"
 #include "DrawcallLimitFix/Diagnostics/Reports/FrameSummary.h"
-#include "DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
 #include "DrawcallLimitFix/Diagnostics/TestHarness.h"
 #include "DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
 #include "Features/DrawcallLimitFix/Features/FeatureList.h"
@@ -57,8 +56,8 @@
 #include "ShaderCache.h"
 #include "ShaderTools/StartupStages.h"
 #include "Utils/FileSystem.h"
-#include "Utils/Switches.h"
 #include "Utils/NativeHooks.h"
+#include "Utils/Switches.h"
 #include "Utils/VersionedRelocation.h"
 
 #include "RenderGraph/MemoryWindow.h"
@@ -246,7 +245,7 @@ DrawcallLimitFix::DrawCounts DrawcallLimitFix::GetDrawCounts()
 		counts.otherViews = std::accumulate(sets.begin(), sets.end(), of(ViewType::SkyOccluder) + of(ViewType::PrecipOccluder));
 	} else {
 		const auto& stats = SceneRenderer::IndirectDraws::Get().GetStats();
-		counts.main = stats.cullDrawn;
+		counts.main = stats.counts[SceneRenderer::Draws::kCountDrawnWord];
 		counts.decals = stats.decalsDrawn;
 	}
 	return counts;
@@ -344,7 +343,6 @@ void DrawcallLimitFix::SetupResources()
 
 void DrawcallLimitFix::Reset()
 {
-	DCLF::Diagnostics::TelemetryFrame();
 	// At every Present, menus included: the coordinator's queues hold references to attached subtrees and must not grow while no world is drawn.
 	SceneRenderer::FrameDriver::Get().EndFrame();
 }

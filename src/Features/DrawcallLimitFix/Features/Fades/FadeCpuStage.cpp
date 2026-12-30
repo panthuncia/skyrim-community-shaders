@@ -104,7 +104,6 @@ namespace DCLF::Features::Fades
 			std::vector<std::uint32_t> rootWords, rootGenerations, rootPrograms;
 			std::shared_ptr<const ::DCLF::Portals::DrawnWalk> portals;
 			std::vector<FadeNodeState> rootStates;
-			std::vector<FadeRootBound> rootBounds;
 			FrameStorage* next = nullptr;
 		};
 		std::atomic<FrameStorage*> freeStorage{ nullptr };
@@ -425,7 +424,6 @@ namespace DCLF::Features::Fades
 			frame->rootStates = s.rootStates;
 			frame->rootGenerations = s.rootGenerations;
 			frame->rootPrograms = s.rootPrograms;
-			frame->rootBounds = s.rootBounds;
 			if (s.portals)
 				frame->programs = s.portals->words;
 			// Portal tests only decide visibility stamps, and an observer's culls stamp nothing.
@@ -510,7 +508,6 @@ namespace DCLF::Features::Fades
 			std::vector<std::vector<std::uint32_t>> chunkMarked(chunks);
 			const auto& seeds = ProducerSeeds();
 			const auto& bounds = ProducerRootBounds();
-			storage->rootBounds.assign(bounds.begin(), bounds.end());
 			const auto animated = CountAnimated(*input, list);
 			TracyCZoneValue(fPrep, steps);
 			TracyCZoneEnd(fPrep);

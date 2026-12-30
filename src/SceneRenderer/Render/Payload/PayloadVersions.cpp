@@ -230,14 +230,9 @@ namespace SceneRenderer::Draws
 				a_source.views->objects.Emit(from, sink);
 				break;
 			case PayloadPart::Extras:
-				{
-					// For a diagnostic that checks the extras rows against the observer's mirror.
-					std::vector<float>* mirror = nullptr;
-					DCLF::Diagnostics::Notify(DCLF::Diagnostics::ExtrasSending{ a_version, a_previous, mirror });
-					EmitExtras(a_source.views->extras, from, mirror, sink);
-					DCLF::Diagnostics::Notify(DCLF::Diagnostics::ExtrasSent{ a_version, a_source.views->extras, a_source.views->tables.get() });
-					break;
-				}
+				a_source.views->extras.Emit(from, sink);
+				DCLF::Diagnostics::Notify(DCLF::Diagnostics::ExtrasSent{ a_version, a_previous, from, a_source.views->extras, a_source.views->tables.get() });
+				break;
 			case PayloadPart::Geometries:
 				{
 					const auto& geometries = *a_source.geometries;
@@ -426,15 +421,6 @@ namespace SceneRenderer::Draws
 		std::optional<std::uint64_t> OldestContentEpoch(PayloadPart a_part)
 		{
 			return Parts().chains.OldestContentEpoch(Part(a_part));
-		}
-
-		std::array<PartReport, kPayloadParts> TakeReport()
-		{
-			const auto reports = Parts().chains.TakeReport();
-			std::array<PartReport, kPayloadParts> out{};
-			for (std::size_t k = 0; k < kPayloadParts && k < reports.size(); ++k)
-				out[k] = reports[k];
-			return out;
 		}
 	}
 }

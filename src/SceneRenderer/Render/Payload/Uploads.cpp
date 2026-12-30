@@ -23,6 +23,7 @@
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
+#include "State.h"
 #include "Utils/Zones.h"
 
 #include "RenderGraph/Fatal.h"
@@ -40,36 +41,9 @@ namespace SceneRenderer
 	static_assert(Draws::FrameConstantRowOffset(Extensions::kFrameConstantRowFirst) == Draws::kExtrasPixelFrameOffset + sizeof(ExtrasFrame::projectedGlobals),
 		"Core's first frame constant row is not right after the extras' pixel row");
 
-	namespace
-	{
-		std::string FrameDataWhere(std::string_view a_route, std::optional<std::string_view> a_target, std::uint64_t a_offset)
-		{
-			std::string where(a_route);
-			where += ": ";
-			if (!a_target)
-				return where + "other";
-			if (*a_target == "cs.dclf.frame-constants")
-				return where + Draws::FrameConstantsPart(a_offset);
-			where += a_target->empty() ? std::string("unnamed") : std::string(*a_target);
-			return where;
-		}
-
-		// Counted by destination under the stats switch.
-		class FrameDataSink final : public org::services::IUploadBytesSink
-		{
-		public:
-			bool Enabled() const override { return FrameData::Enabled(); }
-			void Note(std::string_view a_route, std::optional<std::string_view> a_target, std::uint64_t a_offset, std::size_t a_bytes) override
-			{
-				FrameData::Note(FrameDataWhere(a_route, a_target, a_offset), a_bytes);
-			}
-		};
-	}
-
 	const org::services::CommitUploadHooks& Draws::CommitHooks()
 	{
-		static FrameDataSink sink;
-		static const org::services::CommitUploadHooks hooks{ .onError = ::RenderGraph::FatalHandler("Drawcall Limit Fix"), .bytes = &sink };
+		static const org::services::CommitUploadHooks hooks{ .onError = ::RenderGraph::FatalHandler("Drawcall Limit Fix") };
 		return hooks;
 	}
 
@@ -235,8 +209,6 @@ namespace SceneRenderer
 			auto& stats = a_commit.stats;
 			if (!a_commit.depthOnly)
 				stats.decalsDrawn = payload.decalsDrawn;
-			// PayloadVersions counts the snapshot builder's own uploads.
-			stats.uploadBytes = (payload.materialRowsWritten * sizeof(MaterialRow)) + (payload.pipelineRowsWritten * sizeof(PipelineRow));
 			stats.records = static_cast<std::uint32_t>(payload.materialRows.Count());
 		}
 
@@ -284,7 +256,6 @@ namespace SceneRenderer
 			std::memcpy(a_cull.viewProj.data(), &Snapshot::FrameCamera::Main().data.CameraViewProjUnjittered, sizeof(float) * 16);
 			CheckDepthRange(shape, depthOnly, a_commit.frameNumber);
 			a_commit.stats.drawn = drawCount;
-			++a_commit.stats.commitEpochs;
 		}
 
 		void FillCullLatch(const MainCommit& a_commit, const MainCullInputs& a_cull, BuildDrawsLatch& a_latch)
@@ -494,13 +465,18 @@ namespace SceneRenderer
 		const auto& foliage = a_commit.resources->scene->foliage;
 		CountReadback::Words words;
 		CountReadback::Committed counts;
-		if (conditions.cpuPipeline)
+		if (conditions.cpuPipeline) {
 			a_commit.resources->countReadback->Drop();
-		else
-			counts = a_commit.resources->countReadback->Commit(a_latchRun, { a_latch.visibilityStamp, foliage && !conditions.interior }, words);
+			a_commit.stats.counts = {};
+		} else {
+			counts = a_commit.resources->countReadback->Commit(a_latchRun,
+				{ .stamp = a_latch.visibilityStamp, .foliage = foliage && !conditions.interior, .inputs = a_latch.drawCount, .renderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0 }, words);
+		}
+		if (counts.read)
+			a_commit.stats.NoteCounts(words);
 		if (foliage && counts.read && counts.last.foliage)
 			foliage->demand->Note(words[kCountFoliagePoseGroupsWord]);
-		DCLF::Diagnostics::Notify(DCLF::Diagnostics::CullLatchWritten{ a_latch, counts.region, counts.read ? &words : nullptr });
+		DCLF::Diagnostics::Notify(DCLF::Diagnostics::CullLatchWritten{ a_latch, counts.last, counts.read ? &words : nullptr });
 	}
 
 	// The bucket map that routes every colour draw. Without a plan every colour draw is dropped.
@@ -546,11 +522,6 @@ namespace SceneRenderer
 		const MainLatchLayout& latchLayout = shape.latchLayout;
 		// The epoch's first pass copies the latch.
 		auto latched = LatchedUploads(shape.latched, uploads, org::host::CurrentRun(*RenderGraphRuntime::Get().Host()));
-		auto lap = [&, last = std::chrono::steady_clock::now()](CommitPart a_part) mutable {
-			const auto now = std::chrono::steady_clock::now();
-			a_stats.commitUs[static_cast<std::size_t>(a_part)] += std::chrono::duration<double, std::micro>(now - last).count();
-			last = now;
-		};
 		const MainCommit commit{ a_capture, in, a_payload, a_resources, a_stats, a_bindingOwners, tables, parts, adopted, uploads, latched, shape,
 			revisionShape, writePlan, latchBlock, latchLayout, frameNumber, depthOnly };
 
@@ -570,14 +541,12 @@ namespace SceneRenderer
 			DCLF_ZONE("CS.DCLF.CMP.WriteFrameRecord");
 			WriteFrameRecord(commit, latchRun, frameTextures);
 		}
-		lap(CommitPart::FrameTextures);
 		TracyCZoneEnd(cTex);
 
 		TracyCZoneN(cSlots, "CS.DCLF.CMP.LatchFrameSlots", true);
 		LatchFrameSlots(commit, a_blocks);
 		TracyCZoneEnd(cSlots);
 
-		lap(CommitPart::FrameBlocks);
 		TracyCZoneN(cStreams, "CS.DCLF.CMP.SceneStreamsAndHooks", true);
 		// After the commit hooks, since the visibility readback reads the root states the depth epoch steps.
 		UploadSceneStreams(commit);
@@ -588,7 +557,6 @@ namespace SceneRenderer
 		ZeroCommitCounts(commit);
 		CopyResidentStats(commit);
 
-		lap(CommitPart::Uploads);
 		CopyBuildStats(commit);
 
 		TracyCZoneEnd(cCounts);
@@ -617,15 +585,12 @@ namespace SceneRenderer
 			(void)latched.Finish();
 		}
 		TracyCZoneEnd(cLatch);
-		revisions.latchedMisses += latched.Misses();
 		// Reflection faces, first person depth. Their latches and owners join this execution.
 		std::uint32_t hostedDrawn = 0;
 		if (const auto hosts = EpochTraitsOf(revisionEpoch).hostsMask; hosts && hostedWork && *hostedWork) {
 			hostedCommit = { revisionEpoch, &a_bindingOwners, 0 };
 			(*hostedWork)();
 			hostedDrawn = std::exchange(hostedCommit, {}).drawn & hosts;
-			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e)
-				revisions.submitted[e] += (hostedDrawn >> e) & 1;
 		}
 		const Direct::MainCommitInputs site{ revisionShape, a_resources, &adopted, &latch, sunCascades, shadowVolumes };
 		if (depthOnly)
@@ -642,7 +607,6 @@ namespace SceneRenderer
 				FrameValues::Get().LatchScatter(latchRun);
 			SubmitRevisionRecording(revisionEpoch, recordings, recordings.IndexOf(variant, hostedDrawn));
 		}
-		lap(CommitPart::Rest);
 		return true;
 	}
 

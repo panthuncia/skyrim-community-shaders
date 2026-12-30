@@ -29,12 +29,6 @@ namespace DCLF::Diagnostics
 		std::uint32_t frame;
 	};
 
-	/** @brief The game half's lines are due, for the frame's scene step. Game half, frame start. */
-	struct GameHalfReport
-	{
-		std::uint32_t frame;
-	};
-
 	/** @brief A coordinator pass ended at sceneFrame. Coordinator. */
 	struct ScenePassReport
 	{

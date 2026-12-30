@@ -6,9 +6,6 @@
 
 namespace DCLF::Reports
 {
-	// The lines are empty when nothing ran.
-	std::string FrameValuesLine();
-	/** @brief Uploaded bytes a frame through the render thread, by where. */
-	std::string FrameDataLine();
+	/** @brief Empty when nothing ran. */
 	std::string CpuPipelineLine();
 }

@@ -871,9 +871,7 @@ namespace SceneRenderer
 			return UnsampledPalette(item, a_own, a_out, a_mine);
 		if (a_published && a_record && a_published->paletteRows == item.boneRows) {
 			// A skin its publish saw replaced outside the engine's writers (its capture is asked for) still takes the record's palette. Holding the last
-			// rows would freeze the skin in place while the body moves. Counted.
-			if (a_published->skinUnplanned)
-				++a_mine.unplannedSkins;
+			// rows would freeze the skin in place while the body moves.
 			clock = ActorClockOf(*a_record);
 			current = a_record->palette[a_published->paletteAt].data();
 			pivots = &a_published->pivots;
@@ -885,10 +883,8 @@ namespace SceneRenderer
 			// The skin was replaced by one with another bone count, and the plan still draws the old one, whose bones may be freed: the block
 			// waits for the new skin's plan as a stale one does. A plan that doesn't follow the capture its publish asked for is a miss.
 			constexpr std::uint32_t kSkinPlanPublishes = 64;
-			if (a_published && a_published->skinUnplanned && a_published->skinUnplanned <= kSkinPlanPublishes) {
-				++a_mine.waitingSkins;
+			if (a_published && a_published->skinUnplanned && a_published->skinUnplanned <= kSkinPlanPublishes)
 				return UnsampledPalette(item, a_own, a_out, a_mine);
-			}
 			// Out of the world (it draws nothing), or placed before the world update wrote its bones: no palette yet.
 			if (placedState == ScenePublish::ChainState::OutOfWorld || placedState == ScenePublish::ChainState::Pending)
 				return UnsampledPalette(item, a_own, a_out, a_mine);
@@ -943,8 +939,6 @@ namespace SceneRenderer
 		for (const auto& chunk : a_changed) {
 			for (const auto slot : chunk.slots)
 				rows.Mark(slot);
-			unplannedSkins += chunk.unplannedSkins;
-			waitingSkins += chunk.waitingSkins;
 			sampledBlocks.insert(sampledBlocks.end(), chunk.blocks.begin(), chunk.blocks.end());
 			sampledHeld.insert(sampledHeld.end(), chunk.held.begin(), chunk.held.end());
 			for (const auto slot : chunk.unsampledSlots)

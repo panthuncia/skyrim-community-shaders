@@ -258,9 +258,7 @@ namespace SceneRenderer
 		a.payload = AcquireShadowPayload();
 		a.publication = &a_build.out;
 		a.frame = a_build.frame;
-		const auto shadowStart = std::chrono::steady_clock::now();
 		BuildShadowPayloadShared(in, a_build.tables, a_build.lookups, *a.payload, a_build.out.streams, shadowKept, a.split);
-		a_build.stats.shadowMs += MillisecondsSince(shadowStart);
 	}
 
 	void ShadowEngine::BuildPayload(const AheadBuild& a_build)
@@ -274,9 +272,7 @@ namespace SceneRenderer
 			// The region half writes into the finished main region.
 			if (!a.split.pending || a.publication != &a_build.out || a.frame != a_build.frame)
 				BuildPayloadShared(a_build);
-			const auto shadowStart = std::chrono::steady_clock::now();
 			BuildShadowPayloadRegion(a.in, tables, a_build.lookups, *a.payload, shadowKept, a_build.mainRegion, a.split);
-			a_build.stats.shadowMs += MillisecondsSince(shadowStart);
 		}
 		a.publication = nullptr;
 		auto payload = std::move(a.payload);

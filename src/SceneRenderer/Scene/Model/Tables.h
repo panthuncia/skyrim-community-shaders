@@ -46,8 +46,6 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kChangeCauseCount = 7;
 	// Not placement: a caster's bound and sun entry come from its record.
 	inline constexpr std::uint32_t kShadowChangeCauses = kChangeShadow | kChangeBindings | kChangeGeometry | kChangeSkin | kChangeMembership;
-	inline constexpr std::array<const char*, kChangeCauseCount> kChangeCauseNames{ "bindings", "lights", "skin", "extras", "shadow", "geometry",
-		"membership" };
 	inline constexpr std::uint32_t kChangeAll = (1u << kChangeCauseCount) - 1;
 
 	/** @brief The flags the accumulate patch keeps. It owns the rest. */
@@ -388,14 +386,10 @@ namespace SceneRenderer
 		/** @brief Writes a walked slot's record. A kept member's flags outside kSceneKeptFlags, its material and its pipeline are the accumulate patch's. */
 		void WriteObject(std::uint32_t a_slot, ObjectRecord a_object, bool a_kept);
 
-		std::array<std::uint64_t, kChangeCauseCount> changeCounts{};  // for the report
 		void NoteChange(std::uint32_t a_slot, std::uint32_t a_causes)
 		{
-			if (!a_causes)
-				return;
-			changeLog.Push({ a_slot, a_causes });
-			for (std::uint32_t bits = a_causes; bits; bits &= bits - 1)
-				++changeCounts[std::countr_zero(bits)];
+			if (a_causes)
+				changeLog.Push({ a_slot, a_causes });
 		}
 		/** @brief What a persistent consumer builds from, for writers to compare against. */
 		struct Columns

@@ -133,8 +133,6 @@ namespace SceneRenderer::Draws
 		/** @brief Any thread. The oldest journal position any backing of a_part holds. nullopt means everything may be trimmed. */
 		std::optional<std::uint64_t> OldestContentEpoch(PayloadPart a_part);
 
-		using PartReport = org::services::BufferChains::Report;
-		std::array<PartReport, kPayloadParts> TakeReport();
 		inline constexpr std::array<const char*, kPayloadParts> kPartNames{ "objects", "extras", "geometries", "material rows", "pipeline rows", "inputs",
 			"shadow rows" };
 	}

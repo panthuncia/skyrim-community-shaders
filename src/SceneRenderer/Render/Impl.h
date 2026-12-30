@@ -113,9 +113,6 @@ namespace SceneRenderer
 		/** @brief Builder. Posts the snapshot of its work item with the completed revision. */
 		void PostSnapshot(std::shared_ptr<const SceneRevision> a_revision);
 		// The report functions reset their counters.
-		std::string ProducerReport();
-		std::string StoresReport();
-		std::string SnapshotReport();
 		/** @brief Builder. Makes a publication's stream views and payloads, in publication order. */
 		std::shared_ptr<const DrawPublication> RunAhead(std::shared_ptr<const SceneTables> a_tables, const NamedVersions* a_sealed, const MainLayout* a_layout,
 			const Lookups& a_lookups, std::uint32_t a_generation, std::uint32_t a_frame);
@@ -253,7 +250,6 @@ namespace SceneRenderer
 		bool graphBuildsRegistered = false;
 		void UpdateConditionsAtAdoption();
 		/** @brief Render thread, after the scene step. */
-		void CountSceneKept();
 		/** @brief Render thread. Gives back ready tickets of epochs not in a_submitted while recordings are outstanding. */
 		void ReleaseTicketsForRecordings(org::GraphHost& a_host, std::uint64_t a_submitted);
 		void PostRevisionInputs() override;

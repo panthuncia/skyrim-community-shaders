@@ -91,7 +91,6 @@ namespace SceneRenderer
 		void StampWoken(SceneTracker::Event* a_event)
 		{
 			a_event->stampNs = Util::SteadyNowNs();
-			a_event->stampFrame = SceneRenderer::SceneClock::Step();
 		}
 
 		void OnChildAttached(const SWF_EventHeader* a_event, std::uintptr_t*, void*)

@@ -13,8 +13,6 @@ namespace SceneRenderer::Scene
 	struct CoordinatorPump
 	{
 		std::atomic<bool> passesFull{ false };
-		std::uint64_t unpublishedNs = 0;
-		std::uint32_t unpublishedFrame = 0;
 		using PublishKey = SceneRenderer::PublishKey;
 		std::optional<PublishKey> publishedKey;  // empty before the first
 		std::uint64_t publishedWorld = 0;        // the last publication's world stamp

@@ -477,10 +477,8 @@ namespace DCLF::Integrations::AdvancedSkin
 				// A slot that waits for a row draws the one it has, unless that is another object's.
 				const std::uint32_t row = resolved ? *resolved : sameMesh ? slot.row :
 				                                                            0u;
-				if (!resolved) {
+				if (!resolved)
 					slot.complete = false;
-					++a_capture.waiting;
-				}
 				if (row == slot.row && !slot.force)
 					continue;
 				AcquireRow(state, row);
@@ -571,13 +569,5 @@ namespace DCLF::Integrations::AdvancedSkin
 				return Snapshot::Holders::Count{ .items = static_cast<std::size_t>(keyed) };
 			},
 			.holds = "an actor-owned surface's material slot keyed under its actor: it holds the slot's geometry" });
-	}
-
-	std::vector<std::string> MaterialGrowthLines()
-	{
-		const auto& state = SkinMaterialState();
-		return { fmt::format("advanced skin material members {}", state.members.size()),
-			fmt::format("advanced skin material rows {} ({} free)", state.table.size(), state.named.Free()),
-			fmt::format("advanced skin material views {}", state.views.size()) };
 	}
 }

@@ -10,7 +10,6 @@ namespace DCLF::Diagnostics
 {
 	struct MainEpochDone;
 	struct CullLatchWritten;
-	struct ExtrasSending;
 	struct ExtrasSent;
 	template <class Store>
 	struct StoreUpdated;
@@ -22,9 +21,8 @@ namespace DCLF::Diagnostics
 
 	void InstallDraws();
 
-	// Culling counters, every run.
-	void NoteCullLatch(const CullLatchWritten& a_written);
-	void ReadCullCounters(const MainEpochDone& a_epoch);
+	// The cull counts per frame, every run (CullCounters.cpp).
+	void InstallCullCounters();
 	// Every build but a release profile (LeaseCheck.cpp).
 	void CheckGeometryLeases(const GeometryPosted& a_posted);
 	void CheckMeshLease(const MeshRowSent& a_sent);
@@ -33,13 +31,7 @@ namespace DCLF::Diagnostics
 	void AppendSetParityPass(const MainGraphPasses& a_passes);
 	void ReadSetParityCopies(const CullLatchWritten& a_written);
 	void CheckSetParity(const MainEpochDone& a_epoch);
-	// CS_DCLF_PARITY: the colour segment's plain buckets against the shape's plan (PlainBucketParity.cpp).
-	void GrowPlainBucketCopies(const MainVersionsSealed& a_sealed);
-	void AppendPlainBucketPass(const MainGraphPasses& a_passes);
-	void ReadPlainBucketCopies(const CullLatchWritten& a_written);
-	void CheckPlainBucketParity(const MainEpochDone& a_epoch);
 	// CS_DCLF_PARITY: kept stores against rebuilds (KeptChecks.cpp).
-	void MirrorExtras(const ExtrasSending& a_sending);
 	void CheckExtras(const ExtrasSent& a_sent);
 	void CheckObjectRecords(const StoreUpdated<Draws::ObjectRecordStore>& a_updated);
 	void CheckGeometryDraws(const StoreUpdated<Draws::GeometryStore>& a_updated);

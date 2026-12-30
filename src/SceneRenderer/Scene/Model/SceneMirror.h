@@ -212,7 +212,6 @@ namespace SceneRenderer
 			return text;
 		}
 		static constexpr std::size_t kTypes = std::to_underlying(RecordType::Count);
-		static constexpr std::uint32_t kMaxFields = 32;
 
 	private:
 		template <class T>

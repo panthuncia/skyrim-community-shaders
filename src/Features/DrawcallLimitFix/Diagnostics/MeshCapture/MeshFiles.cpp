@@ -96,11 +96,11 @@ namespace DCLF::Diagnostics::MeshCapture
 				text += fmt::format("{},{},{},{},{},{},{},{},{},{},{}\n", draw.slot, draw.phaseTwo ? 2 : 1, s.objectIndex & kObjectIndexMask, mesh, draw.pixels, s.indexCount,
 					s.firstIndex, s.firstInstance, s.vertexBufferRef.viewSlot, s.vertexBufferRef.byteOffset, s.vertexStride);
 			}
-			AddText(a_files, "draws.csv", text);
+			a_files.push_back({ "draws.csv", text });
 			auto& file = a_files.emplace_back(File{ "object-picture.bin", {} });
 			for (const auto* plane : { &a_picture.draw, &a_picture.triangle, &a_picture.depth }) {
 				const auto bytes = std::as_bytes(std::span(*plane));
-				file.bytes.insert(file.bytes.end(), bytes.begin(), bytes.end());
+				file.bytes.append(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 			}
 		}
 
@@ -198,12 +198,6 @@ namespace DCLF::Diagnostics::MeshCapture
 		}
 	}
 
-	void AddText(std::vector<File>& a_files, std::string a_name, const std::string& a_text)
-	{
-		const auto bytes = std::as_bytes(std::span(a_text));
-		a_files.push_back({ std::move(a_name), { bytes.begin(), bytes.end() } });
-	}
-
 	std::string PoolsText()
 	{
 		const auto* draws = DrawsView::Find();
@@ -233,12 +227,12 @@ namespace DCLF::Diagnostics::MeshCapture
 
 	void WriteTables(const FrameScene& a_scene, const DrawnMeshes& a_drawn, const ObjectPicture::Picture* a_picture, std::vector<File>& a_files)
 	{
-		AddText(a_files, "objects.tsv", ObjectsText(a_scene, a_drawn));
-		AddText(a_files, "meshes.tsv", MeshesText(*a_scene.tables, a_drawn));
+		a_files.push_back({ "objects.tsv", ObjectsText(a_scene, a_drawn) });
+		a_files.push_back({ "meshes.tsv", MeshesText(*a_scene.tables, a_drawn) });
 		if (a_picture)
 			AddPicture(*a_picture, a_drawn, a_files);
-		AddText(a_files, "history.txt", HistoryText(*a_scene.tables, a_drawn));
-		AddText(a_files, "stale.tsv", StaleText(a_scene));
-		AddText(a_files, "shapes.txt", ShapesText(a_scene));
+		a_files.push_back({ "history.txt", HistoryText(*a_scene.tables, a_drawn) });
+		a_files.push_back({ "stale.tsv", StaleText(a_scene) });
+		a_files.push_back({ "shapes.txt", ShapesText(a_scene) });
 	}
 }

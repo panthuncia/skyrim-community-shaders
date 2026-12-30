@@ -47,18 +47,17 @@ It only reports: a fault it finds stays in the picture, in every build.
 
 `CS_DCLF_PARITY=1` runs these:
 
-| Check                                   | Compares                                                                                          | A fault's tag                                                                                                                                                                                                                                                                                                                 |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Set parity (`SetParity.cpp`)            | The set of objects with what the GPU drew, read back some frames later                            | `<- SET PARITY`: drawn by nobody, drawn outside the set, or in only one of depth and colour. `<- FADE`: rejected by the fade test while the engine shows it. `<- CLAIMS`: claims and members differ. `<- WRONG CULLS`: the GPU rejected what its own query has in view. `<- LOST PLACE`: a placed object's row is empty again |
-| Plain buckets (`PlainBucketParity.cpp`) | Each drawn sequence with its object's set indices and the bucket it was drawn in                  | `<- PLAIN BUCKETS`; `<- BUCKET DROP`: a draw was dropped                                                                                                                                                                                                                                                                      |
-| Kept stores (`KeptChecks.cpp`)          | Records, draws, bounds and shadow builds that are kept, with ones computed again. Every 60 frames | `<- DIFFER`; `<- UNSAMPLED`: an object whose shading row nobody wrote                                                                                                                                                                                                                                                         |
-| Mirror parity (`SceneMirrorParity.cpp`) | A slice of the engine's live objects with the scene mirror, every frame                           | `<- MIRROR`: a change that no hook reported                                                                                                                                                                                                                                                                                   |
+| Check                                   | Compares                                                                                          | A fault's tag                                                                                                                                                                                                                                                                                |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Set parity (`SetParity.cpp`)            | The set of objects with what the GPU drew, read back some frames later                            | `<- SET PARITY`: drawn by nobody, drawn outside the set, or in only one of depth and colour. `<- CLAIMS`: claims and members differ. `<- WRONG CULLS`: the GPU's frustum rejected an object that its own query has in view on the CPU. `<- LOST PLACE`: a placed object's row is empty again |
+| Kept stores (`KeptChecks.cpp`)          | Records, draws, bounds and shadow builds that are kept, with ones computed again. Every 60 frames | `<- DIFFER`; `<- UNSAMPLED`: an object whose shading row nobody wrote                                                                                                                                                                                                                        |
+| Mirror parity (`SceneMirrorParity.cpp`) | A slice of the engine's live objects with the scene mirror, every frame                           | `<- MIRROR`: a change that no hook reported. The `<- OFFENDER` lines name it                                                                                                                                                                                                                                                  |
 
 Reading a log:
 
 - `<- OK` is a pass. A line that checked nothing has no verdict.
-- `<- NOTHING JUDGED` is not a pass. Set parity and the plain buckets read what the GPU-driven pipeline culled and drew. In a cell that the CPU
-  pipeline draws, set parity checks only the claims and the records, and the plain buckets say `not checked, the CPU draws the view`.
+- `<- NOTHING JUDGED` is not a pass. Set parity reads what the GPU-driven pipeline culled and drew. In a cell that the CPU pipeline draws, it checks
+  only the claims and the records.
 - Read every report, not only the last. Each covers its own window.
 - A flag that the unchanged build also shows in the same run is not yours. Anything else is, until shown otherwise.
 
@@ -67,9 +66,10 @@ next one.
 
 ### The compatibility monitor
 
-For players: "Watch for changes other plugins make" in the menu, or `CS_DCLF_PLAYER_PARITY=1`. It runs mirror parity's check and lists each reference
-or shared material that changed with no hook seeing it (`Diagnostics/PlayerParity.cpp`). Each new one logs a line that ends in `<- OFFENDER`. A
-diagnostic capture has the report as `compat.txt`. Turning the monitor on starts a new list.
+For players: "Watch for changes other plugins make" in the menu, or `CS_DCLF_PLAYER_PARITY=1`. `CS_DCLF_PARITY` turns it on too.
+It runs mirror parity's check and lists each reference or shared material that changed with no hook seeing it
+(`Diagnostics/PlayerParity.cpp`). Each new one logs a line that ends in `<- OFFENDER`. A diagnostic capture has the report as
+`compat.txt`. Turning the monitor on starts a new list.
 
 The CMake option `CS_DCLF_DIAGNOSTICS` builds the monitor and mirror parity. The Release preset turns it off.
 

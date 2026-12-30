@@ -53,6 +53,7 @@ namespace DCLF::Features::Foliage
 		void Install(Api::InstallContext& a_context)
 		{
 			RegisterPasses(a_context);
+			InstallCheck();
 			a_context.RegisterFrameData({ .name = "foliage samplers", .textureRegister = kSamplersRegister, .stride = 16, .elements = sizeof(SamplerTable) / 16, .contents = &Samplers });
 		}
 	}

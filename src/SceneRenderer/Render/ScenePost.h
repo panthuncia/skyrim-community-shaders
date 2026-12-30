@@ -32,7 +32,4 @@ namespace SceneRenderer::ScenePost
 
 	/** @brief Any thread. For the holder table's count. */
 	bool Posted();
-
-	/** @brief Any thread. The scenes returned to the slot and released by Return since the last call. */
-	std::pair<std::uint64_t, std::uint64_t> TakeReturnCounts();
 }

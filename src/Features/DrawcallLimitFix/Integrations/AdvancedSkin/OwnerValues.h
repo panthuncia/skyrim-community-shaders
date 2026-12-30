@@ -27,8 +27,6 @@ namespace DCLF::Integrations::AdvancedSkin
 			groupIndex.clear();
 			slots.clear();
 		}
-		std::size_t GroupCount() const { return groups.size(); }
-		std::size_t SlotCount() const { return slots.size(); }
 		void Set(std::uint32_t slot, std::uint64_t group, std::uint64_t identity)
 		{
 			if (slots.size() <= slot)

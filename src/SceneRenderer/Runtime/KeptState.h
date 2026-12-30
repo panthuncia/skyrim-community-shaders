@@ -10,7 +10,6 @@ namespace SceneRenderer
 	using org::async::EventLog;
 	using org::async::KeptArray;
 	using org::async::KeptChunkStore;
-	using org::async::KeptCopyStats;
 	using org::async::KeptSharing;
 	using org::async::KeptView;
 	using org::async::KeptWholeArray;
