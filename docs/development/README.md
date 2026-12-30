@@ -63,7 +63,8 @@
 
 **Working on it**
 
-- **[Debugging](./debugging.md)** - Start here when something looks wrong, is slow or crashes
+- **[Debugging](./debugging.md)** - Start here when something looks wrong or is slow
+- **[Crashes, hangs and lost devices](./crashes.md)** - What each leaves behind, the validation layers, and how to catch one
 - **[Diagnostic capture](./diagnostic-capture.md)** - What a user's capture holds, and how to read it
 - **[Developer tools](./devtools.md)** - Automated game runs with cs-test
 - **[Testing](./testing.md)** - The contract between cs-test and the game

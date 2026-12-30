@@ -3,9 +3,7 @@
 Where to start when something looks wrong, is slow, or crashes, and how to prove a fix. This page picks the tool. The linked pages
 hold the details.
 
-Switches go in the environment, in `CommunityShaders.env` beside `CommunityShaders.log`, or in DCLF's ini
-([how switches are read](./dclf-validation.md#how-switches-are-read)). Those that only tests read are not in Release builds. Use
-`Dev-Fast` or another non-Release build.
+Use `Dev-Fast` or another non-Release build: switches that only tests read are not in Release builds ([how to set one](#how-switches-are-read)).
 
 ## The workflow
 
@@ -36,6 +34,18 @@ The "Graphics API" settings choose the mode for the next start. The switches ove
 - Wrong in every mode: a port, a feature, the engine or another mod. Switch features off first, then start the game without Community
   Shaders.
 
+## How switches are read
+
+- Everything reads through `src/Utils/Switches.h`. The environment wins, then `CommunityShaders-DCLF.ini` beside the log, a flat
+  `NAME=value` file.
+- `CommunityShaders.env`, also beside the log, is written into the environment at load. A variable that is already set wins. The Vulkan loader and
+  DXVK read only the environment, so their variables go there.
+- The files exist because Mod Organizer 2 gives the game an environment of its own: variables a launcher sets may never arrive.
+- A switch keeps the value it had when first read. A few only give a menu setting its first value, and the menu changes that live.
+- Release builds read switches of the kind `Test` as unset.
+- The log's `[DCLF] switches:` line lists what is set. `UNKNOWN (read by nothing)` is a misspelt or removed `CS_DCLF_*` name.
+  `[DCLF] featureset: REDUCED by` names switches that turn part of DCLF off. A validation or timing run must say `full`.
+
 ## Pick the tool
 
 | You see                                                  | Start with                                                                                                          |
@@ -45,10 +55,10 @@ The "Graphics API" settings choose the mode for the next start. The switches ove
 | Something is missing or wrongly placed in DCLF's drawing | `CS_DCLF_PARITY=1` and a [diagnostic capture](./diagnostic-capture.md)                                              |
 | Wrong values on the GPU                                  | [Looking at GPU data](#looking-at-gpu-data)                                                                         |
 | Wrong order, barriers or waits in the graph              | The [graph's schedule](./render-graph-schedule.md)                                                                  |
-| Vulkan or D3D12 misuse suspected                         | `CS_ORG_NATIVE_VALIDATION=1`; [validation](./dclf-validation.md#the-vulkan-validation-layer)                        |
+| Vulkan or D3D12 misuse suspected                         | `CS_ORG_NATIVE_VALIDATION=1`; [validation](./crashes.md#the-validation-layers)                                      |
 | Stutter, low frame rate                                  | [Performance](#performance)                                                                                         |
 | Growing or high memory                                   | [Memory](#memory)                                                                                                   |
-| A crash, hang or lost device                             | [Crashes, hangs and lost devices](#crashes-hangs-and-lost-devices)                                                  |
+| A crash, hang or lost device                             | [Crashes, hangs and lost devices](./crashes.md)                                                                     |
 | The game stops at an address lookup                      | [Address Library audit](#address-library-audit)                                                                     |
 | A problem on a player's machine                          | Ask for a [diagnostic capture](./diagnostic-capture.md): one zip with logs, settings, timings and the scene's state |
 
@@ -101,8 +111,7 @@ the frames.
 
 ## Performance
 
-1. **Get the numbers right first** ([Timing runs](./dclf-validation.md#timing-runs)). No validation, no parity, nothing else busy on
-   the machine, the same card, and alternating runs: A, B, A, B. Two runs of the same build can differ by more than your change.
+1. **Get the numbers right first** ([Timing runs](#timing-runs)).
 2. **Frame rate:** the same save, place, hour and weather, with no frame limit, after the picture has settled.
 3. **Find the side.** A long frame with little render thread time is the GPU's or a wait. A diagnostic capture shows both
    (`capture.py timing`).
@@ -112,6 +121,19 @@ the frames.
 6. **Uneven motion at a good frame rate:** a diagnostic capture's `motion/` folder ([the bundle](./diagnostic-capture.md#the-bundle)).
 
 Report what your change adds or saves in its own passes, hooks or jobs. A whole frame includes the engine and hides it.
+
+### Timing runs
+
+- **Wait for the pipelines.** They compile in the first frames of play.
+- **The game window needs the focus.** CS skips its upscaler while the window is unusable (`Upscaling::IsWindowUnusable`), which makes the run faster.
+  The log must have `[Streamline] DLSS evaluate` if you compare DLSS runs.
+- **Nothing else runs:** no builds, no background recording.
+- **No parity and no validation layer.** The Vulkan Configurator can force the layer on for every program, and `VK_LOADER_LAYERS_DISABLE` doesn't
+  override it. Check that `VkLayer_khronos_validation.dll` is not loaded.
+- **Alternate the builds:** A, B, A, B. Two runs of one build can differ by more than your change.
+- Compare whole frames first (`[Perf] rendered` in the log, with `CS_FRAME_RATE_LOG=1`). `CS_GPU_EVENT_TIMERS=<frames>` then times every pass ([GPU
+  timers](./render-graph.md#gpu-timers-from-the-graph)). Range profilers wait for the GPU around each range, so many small passes look dearer than one
+  large one ([nsight-perf.md](./nsight-perf.md)).
 
 ## Memory
 
@@ -127,35 +149,6 @@ Report what your change adds or saves in its own passes, hooks or jobs. A whole 
   `BASICRHI_LOCAL_BUDGET_ONLY=1` system memory does not step in.
 - What CS still holds after a world's end, and which caches grow: the holder table's census and checks
   ([lifetimes.md](./lifetimes.md)).
-
-## Crashes, hangs and lost devices
-
-**First copy the log folder** (`Documents\My Games\Skyrim Special Edition\SKSE`): the next start writes a new log.
-
-| You have                         | Look at                                                                                                               |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| A crash                          | The `[CRASH]` lines, the crash logger's file, `CommunityShaders.dmp`: [CPU crashes](./dclf-validation.md#cpu-crashes) |
-| A hang                           | `CommunityShaders-Hang-<time>.txt`, the stuck thread first: [Hangs](./dclf-validation.md#hangs)                       |
-| A lost device                    | The last errors in `CommunityShaders.log`, then [GPU crashes](./dclf-validation.md#gpu-crashes)                       |
-| A message box that ends the game | It names the rule that was broken. These stops are deliberate.                                                        |
-
-- `DXVK_DEBUG=hang` records how far the GPU got. Set it before you try to catch a lost device: without it the loss says nothing.
-- Then do the same with `CS_ORG_NATIVE_VALIDATION=1`.
-- Leave the menu's "Crash dump (RGD)" mode off unless you need it: AMD's crash capture can freeze or crash the game at start.
-- The GPU memory ledger names memory that was reused or freed while the GPU still used it. `ORG_GPU_LEDGER=2`
-  turns all of it on, and its findings are `[GPULEDGER]` lines; a device loss or a GPU stall also leaves `GpuLedger-<n>.json` beside
-  the log. It is only in builds with `CS_GPU_LEDGER` (Dev-Fast and debug builds). For a fault that needs full speed, compare
-  with `ORG_GPU_LEDGER=1` and `0`. `extern/OpenRenderGraph/docs/gpu-memory-ledger.md` describes the checks and the report.
-- `ORG_GPU_LEDGER_HANDLES=1` (with `ORG_GPU_LEDGER=2`) also checks the textures and buffers that passes read through descriptors. Use it for a page fault or
-  a lost device after textures were replaced (a resize, an upscaler change), and for garbage that looks like another texture. `[GPULEDGER] handle of a dead
-resource` names the pass, the binding and the slot: a kept list was not recorded again when its texture went.
-- If it finds nothing and a freed texture is still read, the index didn't come from a pass's declared views, or the shader didn't use the index that we gave it.
-  The second is a known fault of NVIDIA's D3D12 driver, with a workaround (`ORG_NV_STABLE_SLOTS`):
-  [how to tell](./render-graph.md#hazard-nvidias-d3d12-driver-keeps-old-descriptor-indices).
-- `ORG_RELOCATION_POISON=1` and `BASICRHI_VK_VIEW_REF_POISON=1` turn late reads of freed memory into visible faults.
-- An intermittent fault needs many tries. At one loss in twenty, 14 clean tries are a coin toss and about 60 are 95 % sure. Run the
-  unfixed build again at the end, to show that it still fails.
-- If the render graph itself is suspected, reproduce it in OpenRenderGraph's own tests, without the game.
 
 ## Address Library audit
 

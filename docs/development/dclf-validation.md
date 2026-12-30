@@ -1,23 +1,11 @@
 # DCLF validation
 
-How to check a change to DCLF, the scene renderer: its switches, the parity checks, the lines its reports print, how to test, and what to do after a crash.
-[debugging.md](./debugging.md) helps you pick a tool. [dclf-architecture.md](./dclf-architecture.md) describes the renderer.
+How to check a change to DCLF, the scene renderer: its switches, the parity checks, the lines its reports print, and how to test.
+[debugging.md](./debugging.md) helps you pick a tool, and [crashes.md](./crashes.md) is for crashes. [dclf-architecture.md](./dclf-architecture.md) describes the renderer.
 
 ## Switches
 
-`src/Utils/SwitchTable.h` lists every switch with its values.
-
-### How switches are read
-
-- Everything reads through `src/Utils/Switches.h`. The environment wins, then `CommunityShaders-DCLF.ini` beside the log, a flat
-  `NAME=value` file.
-- `CommunityShaders.env`, also beside the log, is written into the environment at load. A variable that is already set wins. The Vulkan loader and
-  DXVK read only the environment, so their variables go there.
-- The files exist because Mod Organizer 2 gives the game an environment of its own: variables a launcher sets may never arrive.
-- A switch keeps the value it had when first read. A few only give a menu setting its first value, and the menu changes that live.
-- Release builds read switches of the kind `Test` as unset.
-- The log's `[DCLF] switches:` line lists what is set. `UNKNOWN (read by nothing)` is a misspelt or removed `CS_DCLF_*` name.
-  `[DCLF] featureset: REDUCED by` names switches that turn part of DCLF off. A validation or timing run must say `full`.
+`src/Utils/SwitchTable.h` lists every switch with its values, and [debugging.md](./debugging.md#how-switches-are-read) says where to set one.
 
 ### Probes and diagnostics
 
@@ -94,9 +82,7 @@ Without a parity or diagnostic switch the reports come every 18,000 frames, so a
 
 Every other `<- NAME` in capitals, except `OK` and `SAME`, marks a count that should be 0. Search `src` for the name: the line that prints it says what it counts.
 
-## How to validate a change
-
-### The validation run
+## The validation run
 
 About a minute, with `CS_DCLF_PARITY=1` and `CS_DCLF_STATS=1`. Walk and turn, so that cells
 load and LOD swaps: a still camera hides most culling faults and holes in alpha-tested surfaces, and turning alone reaches few cases. It is clean when
@@ -108,85 +94,6 @@ above, and for 0 `in the set and drawn by nobody` in set parity.
 Places that cover the kinds of draws: Riverwood (waterfall, mist, river), an inn (refraction, particles, candles), Dragonsreach (rooms and portals), a
 dungeon, a save and a load. `coc` between cells stresses loading. Rain (`fw 10a241`), a drawn weapon in first person and a fight (blood decals) reach
 other paths.
-
-### Timing runs
-
-- **Wait for the pipelines.** They compile in the first frames of play.
-- **The game window needs the focus.** CS skips its upscaler while the window is unusable (`Upscaling::IsWindowUnusable`), which makes the run faster.
-  The log must have `[Streamline] DLSS evaluate` if you compare DLSS runs.
-- **Nothing else runs:** no builds, no background recording.
-- **No parity and no validation layer.** The Vulkan Configurator can force the layer on for every program, and `VK_LOADER_LAYERS_DISABLE` doesn't
-  override it. Check that `VkLayer_khronos_validation.dll` is not loaded.
-- **Alternate the builds:** A, B, A, B. Two runs of one build can differ by more than your change.
-- Compare whole frames first (`[Perf] rendered` in the log, with `CS_FRAME_RATE_LOG=1`). `CS_GPU_EVENT_TIMERS=<frames>` then times every pass ([GPU
-  timers](./render-graph.md#gpu-timers-from-the-graph)). Range profilers wait for the GPU around each range, so many small passes look dearer than one
-  large one ([nsight-perf.md](./nsight-perf.md)).
-
-### The Vulkan validation layer
-
-`CS_ORG_NATIVE_VALIDATION=1` loads it on Vulkan, and the debug layer on D3D12. Messages are `Vulkan validation:` lines in `CommunityShaders.log`. The
-layer reads its own settings from the environment:
-
-- `VK_KHRONOS_VALIDATION_VALIDATE_CORE`, `VK_KHRONOS_VALIDATION_VALIDATE_SYNC` and `VK_KHRONOS_VALIDATION_GPUAV_ENABLE`, each `=1`, turn on core,
-  synchronization and GPU-assisted validation.
-- On D3D12, `SARP_D3D12_GPU_VALIDATION=1` as well as `CS_ORG_NATIVE_VALIDATION=1` turns on GPU-based validation.
-- It stops after 10 reports of one id, which hides how many places have the fault. `VK_KHRONOS_VALIDATION_DUPLICATE_MESSAGE_LIMIT=400` raises that.
-
-Core validation must be clean. Check the menus, upscalers, frame generation, a resize and cell loads. Synchronization
-validation doesn't check DCLF's main passes, because it doesn't see reads through descriptor heaps.
-
-**Messages that are not ours.** They come from the vendors' SDKs:
-
-- `VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-03328`
-- `VUID-VkImageMemoryBarrier-newLayout-01198`: Streamline copies inputs that are valid only at the call, and moves them to an undefined layout.
-- `VUID-vkQueueSubmit2-semaphore-03868` and `VUID-vkAcquireNextImageKHR-semaphore-01779`: the semaphores of a swap chain.
-- `VUID-VkGraphicsPipelineCreateInfo-pDynamicStates-00749`: FSR frame generation makes its UI pipelines with a line width of 0. It also warns of the
-  format of `rw_luma_history`, and of a descriptor pool without storage buffers.
-
-## Crash triage
-
-### CPU crashes
-
-- **`CommunityShaders.dmp`**, beside the game's executable, is written by a helper process, `tools/crash-dump-helper`: `MiniDumpWriteDump` inside the
-  game can deadlock on the heap's lock. It is for the exception that ends the game, and is also written at once for a first fault in DXVK, `ntdll` or
-  Engine Fixes, after which the process may end without calling any handler (`src/CrashDump.cpp`). Open it in WinDbg.
-- **`[CRASH]` lines** in the log name the exception, module and offset. `first-chance exception` lines may be harmless: a handler can still catch
-  them. Only the first 16 are logged. A fault in our own DLL is followed by its callers (`[CRASH] stack`), as module and offset.
-- **`an exception ended ... on thread`** means that a plugin or the game caught a fault in one of our write hooks. The scene lacks what that hook would
-  have captured. `STUCK` in a `[SimPub]` line names a thread that never let go of its numbers: the scene's lists then grow without limit.
-- **A crash logger plugin** writes its own file beside the log. It may end the process before our handler runs, so there may be no dump. It labels an
-  address by the nearest known symbol, which can be wrong: look at the function itself first.
-- **Heap corruption** faults later, somewhere else. In DCLF look for an engine object that is read while nothing holds it, and for a last release on
-  the wrong thread (`CS_DCLF_RELEASE_GUARD`).
-- `CS_TEST_CRASH=<seconds>` faults a thread on purpose, to test the path. `<seconds> abort` calls `abort`, `<seconds> caught` catches a fault in ntdll first.
-
-### Hangs
-
-`src/HangWatchdog.cpp` watches both threads. It does nothing under a debugger. `CS_HANG_WATCHDOG=<seconds>` sets its threshold, `0` turns it off.
-
-- **No Present for 15 s:** it writes `CommunityShaders-Hang-<time>.txt` beside the log, with every thread's stack and the stuck one first, and a
-  `.dmp`. At most three a session. `[HANG]` lines give the state of the graph and the queues.
-- **No game update for 5 s:** the render thread goes on showing the last scene. The log gets the main thread's stack (`the game has not updated for`),
-  and no report is written.
-- **`[HANG] engine lock` lines** name the thread that holds one of the engine's global locks. If that thread's stack is in none of the lock's
-  functions, it left without unlocking.
-- `CS_TEST_HANG=<seconds>` and `CS_TEST_MAIN_HANG=<seconds>` stop a thread on purpose.
-
-### GPU crashes
-
-- **Turn the crash markers on before you try again:** `DXVK_DEBUG=hang` (a name kept from DXVK; BasicRHI's markers read it). They record how far the
-  GPU got. They cost speed.
-- **NVIDIA:** a build with `AFTERMATH=ON` writes `gpu-crash-<time>.nv-gpudmp` beside the log, and `.nvdbg` files with the shaders' debug information.
-  Nsight Graphics opens it. With `CS_DCLF_SHADER_DEBUG` it shows HLSL lines.
-- **Shader hashes in a Vulkan dump** are those of modules that BasicRHI rewrote for its binding model, so no stored shader matches. Run the same build
-  on the same GPU with `BASICRHI_VK_DUMP_LOWERED=<dir>` and look the hash up there. The rewrite gives the same bytes each time.
-- **AMD:** [the crash dump mode](./diagnostic-capture.md#amd-and-intel-gpu-captures) of the diagnostic capture, with its warnings.
-
-### Reproducing and bisecting
-
-- For a fault in the first frames, start the game, leave soon after the world is there, and start it again at once.
-- An intermittent fault needs many tries per variant. Run the unchanged build again at the end: a GPU fault can leave a state that outlives the process.
-- `CS_DCLF_PIPELINE=cpu` tells the GPU's culling and indirect draws from the rest.
 
 ## Engine behaviour that DCLF departs from
 

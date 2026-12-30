@@ -317,7 +317,7 @@ lines name code that still expects a real D3D11 device. `CS_ORG_TRIPWIRE_LOG=1` 
 ## Switches
 
 `src/Utils/SwitchTable.h` lists every switch with its description; the graph's start with `CS_ORG_`, `ORG_` and `BASICRHI_`.
-[How switches are read](./dclf-validation.md#how-switches-are-read) says where to set one. Code reads one only through `src/Utils/Switches.h`, which keeps
+[How switches are read](./debugging.md#how-switches-are-read) says where to set one. Code reads one only through `src/Utils/Switches.h`, which keeps
 its value for the session.
 
 ## Building

@@ -334,7 +334,7 @@ const uint2 readCoord = min(pixCoord, max(uint2(OUT_FRAME_DIM), 2) - 2);
 
 **Check.** Compare dispatch sizes and read footprints at the real internal resolution, with upscaling on (the `[Upscaling]`
 internal resolution line). `ORG_RELOCATION_POISON=1` and `BASICRHI_VK_VIEW_REF_POISON=1` turn late reads of freed memory into
-visible faults ([debugging.md](./debugging.md#crashes-hangs-and-lost-devices)).
+visible faults ([crashes.md](./crashes.md#memory-used-after-it-was-freed)).
 
 ## Waves
 
@@ -492,7 +492,7 @@ The log names the adapter. What each generation finds:
 | AMD RDNA3 iGPU (780M class) | Scratch spills and bandwidth costs, which a small GPU magnifies.                                 |
 | AMD GCN (Vega and older)    | The endless helper-lane store loop.                                                              |
 
-Run on Vulkan and on D3D12, with the [validation layer](./dclf-validation.md#the-vulkan-validation-layer), GPU-assisted validation included, and once in a
+Run on Vulkan and on D3D12, with the [validation layer](./crashes.md#the-validation-layers), GPU-assisted validation included, and once in a
 development build, which stops at an undeclared bindless access. `CS_DCLF_PARITY=1` checks the GPU's culling against the CPU.
 
 Tools for reading what the driver made of a shader:
@@ -505,4 +505,4 @@ Tools for reading what the driver made of a shader:
 - RGP (Radeon GPU Profiler): AMD timing per pass and per wave.
 - [Nsight Perf](./nsight-perf.md) on NVIDIA from Turing on. Pascal and Maxwell have no range profiler; time those by removing a
   pass or feature live.
-- RGD (Radeon GPU Detective) for AMD crashes: see [debugging.md](./debugging.md#crashes-hangs-and-lost-devices).
+- RGD (Radeon GPU Detective) for AMD crashes: see [crashes.md](./crashes.md#gpu-crashes).

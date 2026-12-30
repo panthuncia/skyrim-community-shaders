@@ -230,8 +230,8 @@ All options are in [FlickerScope](../../tools/cs-test/README.md#flickerscope).
 ## Crashes, hangs and lost devices
 
 **First copy the run folder.** For a crash without a finished run, also copy the logs from the slot's `home` folder
-(`cs_test.py status` names them): the next run in that slot deletes them. The debugging page says
-[what to look at](./debugging.md#crashes-hangs-and-lost-devices) in them.
+(`cs_test.py status` names them): the next run in that slot deletes them. The page on crashes says
+[what to look at](./crashes.md) in them.
 
 | Outcome                | It means                                                                          |
 | ---------------------- | --------------------------------------------------------------------------------- |
