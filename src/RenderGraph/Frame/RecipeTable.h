@@ -118,7 +118,7 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::EngineFrameClear, .clients = { "cs.engine.skeleton.frame@pre-depth" } },
 				{ .point = true },
 			} },
-			.commit = "just before DCLF's Z-prepass, or Main::RenderDepth's depth copy",
+			.commit = "just before DCLF's Z-prepass, or Main::RenderDepth's end",
 			.epochs = { Own(StageSegment(SegmentId::PreDepth)) } },
 		{ .id = StageId::Depth,
 			.owner = Owner::Fragment,
@@ -155,7 +155,7 @@ namespace RenderGraph::Frame::Recipes::Table
 			.names = { "CS stage: deferred+water", "CS stage: deferred+water inputs", "FrameSegments::Deferred / " },
 			.steps = { {
 				{ .anchor = Anchor::DeferredPasses,
-					.clients = { "cs.dyncubemaps", "cs.emat.terrain-vt.feedback", "cs.engine.skeleton.depth-copy@deferred-passes", "cs.ssgi", "cs.subsurface", "cs.test.ray-probe" },
+					.clients = { "cs.dyncubemaps", "cs.emat.terrain-vt.feedback", "cs.engine.skeleton.opaque-depth-copy", "cs.ssgi", "cs.subsurface", "cs.test.ray-probe" },
 					.whole = true },
 				// Physical Sky's aerial perspective comes right after the composite, which is built without it (PhysicalSkyPasses).
 				{ .anchor = Anchor::DeferredComposite, .clients = { "cs.deferred", "cs.physical-sky.composite" }, .whole = true },
@@ -206,7 +206,7 @@ namespace RenderGraph::Frame::Recipes::Table
 			.segment = SegmentId::Ui,
 			.names = { "CS stage: post+UI", "CS stage: post+UI inputs", "FrameSegments::Ui / " },
 			.steps = { {
-				// Before the post chain. A menu scene's copy after it is main-copy@ui's.
+				// Before the post chain.
 				{ .anchor = Anchor::EngineCopy, .clients = { "cs.engine.skeleton.main-copy" } },
 				// First person's sun glare.
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.sky.glare" } },
@@ -238,8 +238,6 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.menu-shadow" } },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.menu-depth" } },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.shadow-mask.menu" } },
-				{ .anchor = Anchor::EngineDepthCopy, .clients = { "cs.engine.skeleton.depth-copy@ui" } },
-				{ .anchor = Anchor::EngineCopy, .clients = { "cs.engine.skeleton.main-copy@ui" } },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.menu-colour" }, .nextWhenFull = true, .firstInstance = 0, .instanceCount = 1 },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.menu" } },
 				{ .anchor = Anchor::EngineFrameClear, .clients = { "cs.engine.skeleton.frame@menu-after", "cs.engine.skeleton.shadow@menu-after" } },

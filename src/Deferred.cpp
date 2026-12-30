@@ -16,7 +16,6 @@
 #include "DeferredClears.h"
 #include "DeferredComposite.h"
 #include "EnginePorts/Pipeline/Descriptions.h"
-#include "EnginePorts/Skeleton/Skeleton.h"
 #include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargets.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
@@ -24,7 +23,6 @@
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
 #include "Features/DrawcallLimitFix/Native/RenderWorld.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/Native/EngineAccess.h"
 
 namespace
 {
@@ -121,9 +119,6 @@ void Deferred::EarlyPrepasses()
 {
 	ZoneScoped;
 
-	// Main::RenderShadowMaps returned: a main depth copy from here on is RenderDepth's, not the reflection cubemap's.
-	RenderGraph::Engine::Skeleton::ShadowMapsReturned();
-
 	sceneDepthFinal = false;
 
 	globals::state->UpdateSharedData(false);
@@ -150,11 +145,8 @@ void Deferred::DeferredPasses()
 {
 	ZoneScoped;
 
-	// Publish the finished opaque depth before any post-geometry pass reads it. The z-prepass
-	// depth omits alpha-tested geometry (rocks, cliffs, road edges), so SSGI, SSS and the
-	// composite would otherwise see the background where those objects stand. Water also
-	// samples this copy for edge fade and refraction.
-	RenderGraph::Engine::Native::Access::MustTake(RenderGraph::Engine::Skeleton::CopyPostZPrepassDepth(), "the finished opaque depth's copy");
+	// The pre-main stage ends here at the latest. This stage's first pass copies the finished opaque depth (the skeleton's opaque-depth-copy).
+	(void)FrameAnchors::TapPoint(RenderGraph::Frame::SegmentId::PreMain);
 	sceneDepthFinal = true;
 	FrameAnchors::Run(FrameAnchors::Anchor::DeferredPasses);
 

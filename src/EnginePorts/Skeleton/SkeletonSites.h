@@ -16,11 +16,8 @@ namespace RenderGraph::Engine::Skeleton::Sites
 
 	bool TakeDepthClear(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil);
 
-	// Clears and copies that reach the immediate context outside the patched sites. False lets the context record them.
+	// Clears that reach the immediate context outside the patched sites. False lets the context record them.
 	bool TakeContextColourClear(ID3D11RenderTargetView* a_view, const FLOAT a_colour[4]);
 
 	bool TakeContextDepthClear(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil);
-
-	/** @brief The main depth into kPOST_ZPREPASS_COPY, or kMAIN into its copy texture. */
-	bool TakeContextCopy(ID3D11Resource* a_destination, ID3D11Resource* a_source);
 }

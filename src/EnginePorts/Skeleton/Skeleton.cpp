@@ -16,7 +16,6 @@
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Native/SceneClient.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
@@ -103,24 +102,8 @@ namespace RenderGraph::Engine::Skeleton
 		constexpr std::array<const char*, kGroups> kGroupIds{ "cs.engine.skeleton.shadow", "cs.engine.skeleton.frame" };
 		constexpr std::array<const char*, kGroups> kGroupNames{ "shadow", "frame" };
 
-		enum class CopyKind : std::uint8_t
-		{
-			Depth,  // native's RenderDepth, Deferred::DeferredPasses, or at the immediate context's CopyResource
-			Main,   // at the immediate context's CopyResource
-			Count
-		};
-		constexpr std::size_t kCopies = static_cast<std::size_t>(CopyKind::Count);
-		constexpr std::array<Anchor, kCopies> kCopyAnchors{ Anchor::EngineDepthCopy, Anchor::EngineCopy };
-		constexpr std::array<const char*, kCopies> kCopyIds{ "cs.engine.skeleton.depth-copy", "cs.engine.skeleton.main-copy" };
-		constexpr std::array<const char*, kCopies> kCopySteps{ "post-zprepass", "main" };
-		constexpr std::array<const char*, kCopies> kCopyNames{ "the depth copy (kMAIN into kPOST_ZPREPASS_COPY)", "the kMAIN copy (kMAIN into kMAIN Copy)" };
-		// The UI stage runs every frame but the engine copies only when a scene draws, so these are gated.
-		constexpr const char* kUiDepthCopyId = "cs.engine.skeleton.depth-copy@ui";
-		constexpr std::array<const char*, kCopies> kUiCopyIds{ kUiDepthCopyId, "cs.engine.skeleton.main-copy@ui" };
-		constexpr std::array<const char*, kCopies> kUiCopySteps{ "post-zprepass@ui", "main@ui" };
-
 		/**
-		* @brief Where a world frame's clear or copy runs: in the graph of the epoch that writes the target first after the engine's call
+		* @brief Where a world frame's clear runs: in the graph of the epoch that writes the target first after the engine's call
 		* (HostFor). Own is the skeleton's own anchor. A host whose graph does not hold the clear yet skips it for that frame. A menu scene's
 		* clears have no host and run at a Place of the UI stage.
 		*/
@@ -455,39 +438,14 @@ namespace RenderGraph::Engine::Skeleton
 			std::uint64_t placed = 0;
 		};
 
-		struct CopyFacts
-		{
-			const void* source = nullptr;
-			const void* target = nullptr;
-			bool operator==(const CopyFacts&) const = default;
-		};
-
-		enum class CopyAt : std::uint8_t
-		{
-			Own,
-			Hosted,
-			Ui,
-		};
-
-		struct CopyState
-		{
-			std::unique_ptr<RF::Observed<CopyFacts>> facts;
-			std::shared_ptr<RunGate> gate;  // the kMAIN copy's
-			std::shared_ptr<RunGate> uiGate;
-			RF::DeclaredClientOf<CopyFacts> client, hostedClient, uiClient;
-			bool announced = false;
-			std::uint64_t dropped = 0;  // copies with no reader
-		};
-
 		struct SkeletonState
 		{
 			bool installed = false;
 			bool setUp = false;
-			bool flushing = false;
 			std::array<GroupState, kGroups> groups;
-			std::array<CopyState, kCopies> copies;
+			RF::DeclaredClient depthCopy, opaqueDepthCopy;
+			RF::DeclaredClientOf<void> mainCopy;
 			std::map<Target, std::string> noClearPass;  // the reason, by view
-			std::uint64_t shadowMapsFrame = 0;          // the last frame whose Main::RenderShadowMaps returned
 		};
 
 		SkeletonState& Skel()
@@ -498,14 +456,12 @@ namespace RenderGraph::Engine::Skeleton
 
 		GroupState& GroupOf(Group a_group) { return Skel().groups[static_cast<std::size_t>(a_group)]; }
 
-		CopyState& CopyOf(CopyKind a_kind) { return Skel().copies[static_cast<std::size_t>(a_kind)]; }
-
 		std::size_t IndexOf(Group a_group) { return static_cast<std::size_t>(a_group); }
 
 		bool Usable()
 		{
 			auto& state = Skel();
-			return state.setUp && !state.flushing && FrameAnchors::IsRenderOwner() && RenderGraphRuntime::Get().IsActive();
+			return state.setUp && FrameAnchors::IsRenderOwner() && RenderGraphRuntime::Get().IsActive();
 		}
 
 		std::string TargetName(const Target& a_target)
@@ -1084,20 +1040,6 @@ namespace RenderGraph::Engine::Skeleton
 			return true;
 		}
 
-		bool SameImage(const void* a_engine, const void* a_call)
-		{
-			if (a_engine == a_call)
-				return true;
-			if (!a_engine || !a_call)
-				return false;
-			// An engine field's handle may wrap the native handle a call names.
-			if (Tripwire::UnwrapObject(static_cast<IUnknown*>(const_cast<void*>(a_engine))) == a_call)
-				return true;
-			NativeResourceInfo engine{}, call{};
-			return Native::DescribeResource(static_cast<const IUnknown*>(a_engine), engine) && Native::DescribeResource(static_cast<const IUnknown*>(a_call), call) &&
-			       engine.image.image && engine.image.image == call.image.image;
-		}
-
 		/** @brief Whether a DCLF host's graph holds the adopted build's passes. */
 		bool HostReady(Group a_group, const GroupBuild& a_build, Host a_host)
 		{
@@ -1252,209 +1194,6 @@ namespace RenderGraph::Engine::Skeleton
 			return true;
 		}
 
-		std::pair<const void*, const void*> EngineTexturesOf(CopyKind a_kind)
-		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			if (a_kind == CopyKind::Depth) {
-				const auto& depths = renderer->GetDepthStencilData().depthStencils;
-				return { depths[DepthTarget::kMAIN].texture, depths[DepthTarget::kPOST_ZPREPASS_COPY].texture };
-			}
-			const auto& main = renderer->GetRuntimeData().renderTargets[ColourTarget::kMAIN];
-			return { main.texture, main.textureCopy };
-		}
-
-		std::pair<FrameAnchors::Texture, FrameAnchors::Texture> GraphTexturesOf(CopyKind a_kind)
-		{
-			if (a_kind == CopyKind::Depth)
-				return { FrameAnchors::EngineTexture(FrameAnchors::Depth(DepthTarget::kMAIN)), FrameAnchors::EngineTexture(FrameAnchors::Depth(DepthTarget::kPOST_ZPREPASS_COPY)) };
-			return { FrameAnchors::EngineTexture(FrameAnchors::Colour(ColourTarget::kMAIN)), Targets::Slot(Targets::ColourCopy(ColourTarget::kMAIN)) };
-		}
-
-		const std::string& CopyClientId(CopyKind a_kind, CopyAt a_at)
-		{
-			// Asked for at every copy, so the ids are made once. In CopyAt's order.
-			static const auto ids = [] {
-				std::array<std::array<std::string, 3>, kCopies> table;
-				for (std::size_t kind = 0; kind < kCopies; ++kind)
-					table[kind] = { kCopyIds[kind], fmt::format("{}@{}", kCopyIds[kind], kHostInfo[HostIndex(Host::DeferredPasses)].name), kUiCopyIds[kind] };
-				return table;
-			}();
-			return ids[static_cast<std::size_t>(a_kind)][static_cast<std::size_t>(a_at)];
-		}
-
-		/**
-		* @brief Own runs only from RunCopy. It has no gate for the depth copy, since Main::RenderDepth always copies. Hosted has none either,
-		* since every world frame copies. Ui's entry is opened by the engine's call.
-		*/
-		FrameAnchors::ClientDesc CopyClient(CopyKind a_kind, CopyAt a_at)
-		{
-			const auto index = static_cast<std::size_t>(a_kind);
-			auto& copy = CopyOf(a_kind);
-			auto [source, target] = GraphTexturesOf(a_kind);
-			// In the UI stage a menu scene has drawn into the display pair.
-			if (a_at == CopyAt::Ui)
-				if (auto display = DisplayTwin(a_kind == CopyKind::Depth ? Target{ Kind::Depth, DepthTarget::kMAIN } : Target{ Kind::Colour, ColourTarget::kMAIN }))
-					source = std::move(display);
-			if (!source || !target)
-				RenderGraph::Fatal("engine skeleton", fmt::format("{}: a texture has no graph texture", kCopyNames[index]));
-			if (source.Width() != target.Width() || source.Height() != target.Height() || source.Format() != target.Format())
-				RenderGraph::Fatal("engine skeleton", fmt::format("{}: the textures differ in size or format", kCopyNames[index]));
-			const auto& hostInfo = kHostInfo[HostIndex(Host::DeferredPasses)];
-			const auto& id = CopyClientId(a_kind, a_at);
-			auto anchor = kCopyAnchors[index];
-			std::int32_t order = 0;
-			std::string step = kCopySteps[index];
-			std::shared_ptr<RunGate> gate;
-			std::optional<std::uint32_t> entry;
-			switch (a_at) {
-			case CopyAt::Own:
-				gate = copy.gate;
-				if (gate)
-					entry = 0u;
-				break;
-			case CopyAt::Hosted:
-				anchor = hostInfo.anchor;
-				order = std::numeric_limits<std::int32_t>::min();
-				step = fmt::format("{}@{}", step, hostInfo.name);
-				break;
-			case CopyAt::Ui:
-				gate = copy.uiGate;
-				entry = 0u;
-				step = kUiCopySteps[index];
-				break;
-			}
-			AnchorPasses::Builder builder(anchor, id, order, {}, gate);
-			builder.Add(AnchorPasses::Copy{
-				.name = std::move(step),
-				.source = std::move(source),
-				.target = std::move(target),
-				.width = 0,
-				.height = 0,
-				.gate = entry,
-				.mayNotWrite = entry.has_value() });
-			FrameAnchors::ClientDesc client{};
-			client.id = id;
-			client.passes = builder.TakeOrFatal("engine copies");
-			if (a_at == CopyAt::Own) {
-				client.commit = [a_kind](const FrameAnchors::Point&) {
-					if (const auto& own = CopyOf(a_kind).gate)
-						own->OpenDispatch(0, 1);
-				};
-			} else {
-				// The stage runs it, so the step has no tap.
-				client.active = [] { return false; };
-			}
-			return client;
-		}
-
-		/** @brief Whether the open stage has this copy. */
-		bool CopyDeclared(CopyKind a_kind, bool a_hostable)
-		{
-			auto& copy = CopyOf(a_kind);
-			using RenderGraph::Frame::SegmentId;
-			if (a_kind != CopyKind::Depth) {
-				// While the post chain's steps take taps the copy is theirs (the own client).
-				if (!copy.uiClient.Registered() || FrameAnchors::WorldStepsOpen(SegmentId::Ui) || !FrameAnchors::Stage(static_cast<std::uint32_t>(SegmentId::Ui)).InStage())
-					return false;
-				if (!FrameAnchors::StageInputs(kUiCopyIds[static_cast<std::size_t>(a_kind)], [&] { copy.uiGate->OpenDispatch(RunGate::Current(), 0, 1); })) {
-					static Util::ReasonLog s_lag("[ORG] engine skeleton: a menu scene's copy lags (the UI stage's schedule does not have it on yet); nothing copies this frame");
-					s_lag.Report(kCopyNames[static_cast<std::size_t>(a_kind)]);
-				}
-				return true;
-			}
-			if (copy.uiClient.Registered() && FrameAnchors::StageInputs(kUiDepthCopyId, [&] { copy.uiGate->OpenDispatch(RunGate::Current(), 0, 1); }))
-				return true;
-			if (!WorldFrame()) {
-				static Util::ReasonLog s_notDeclared("[ORG] engine skeleton: a depth copy outside a world frame is not the UI stage's pass");
-				const auto reason = copy.uiClient.Registered() ? fmt::format("{}: the UI stage is not open, or its schedule does not have the copy on",
-																	 RenderGraph::Frame::KindName(RenderGraph::Frame::Driver::Current().kind)) :
-				                                                 std::string("the UI stage's copy is not registered");
-				s_notDeclared.Report(reason);
-				return false;
-			}
-			if (a_hostable)
-				return copy.hostedClient.Registered() && FrameAnchors::Place(CopyClientId(a_kind, CopyAt::Hosted)).built;
-			return copy.client.Registered() && FrameAnchors::Place(kCopyIds[static_cast<std::size_t>(a_kind)]).built;
-		}
-
-		/** @brief False when the caller copies. a_hostable makes a world frame's depth copy wait for its host. */
-		bool RunCopy(CopyKind a_kind, bool a_hostable = false)
-		{
-			const auto index = static_cast<std::size_t>(a_kind);
-			auto& copy = CopyOf(a_kind);
-			if (!Usable())
-				return false;
-			const bool worldDepth = a_kind == CopyKind::Depth && WorldFrame();
-			// The reflection cubemap's render, before Main::RenderShadowMaps returns, copies the main depth too.
-			const bool cubemapCopy = worldDepth && !a_hostable && Skel().shadowMapsFrame != RF::Driver::Current().frame;
-			// RenderDepth's copy is its last act, and CS's is the deferred+water stage's first pass, so the stage before each ends here at the latest.
-			if (worldDepth && !cubemapCopy)
-				(void)FrameAnchors::TapPoint(a_hostable ? RF::SegmentId::PreMain : RF::SegmentId::PreDepth);
-			const auto adopted = copy.client.Adopted();
-			const auto [sourceTexture, targetTexture] = EngineTexturesOf(a_kind);
-			if (!adopted || adopted->source != sourceTexture || adopted->target != targetTexture) {
-				static Util::ReasonLog s_remade("[ORG] engine skeleton: a copy lags (a texture was made again; it registers with the next revision); nothing copies this frame");
-				s_remade.Report(kCopyNames[index]);
-				return true;
-			}
-			if (CopyDeclared(a_kind, a_hostable))
-				return true;
-			if (!copy.client.Registered()) {
-				SkeletonError(RF::Driver::TapError::EngineWork, fmt::format("{}: the engine copied a texture the skeleton did not register", kCopyNames[index]));
-				return true;
-			}
-			using RF::SegmentId;
-			// The pre-main copy overwrites kPOST_ZPREPASS_COPY before anyone reads it, so the cubemap render's copy is dropped.
-			if (cubemapCopy) {
-				if (copy.dropped++ == 0)
-					logger::info("[ORG] engine skeleton: {} before Main::RenderShadowMaps returns (the cubemap's render) is dropped: pre-main's copy writes it again before any reader",
-						kCopyNames[index]);
-				return true;
-			}
-			// The copy's anchor has no epoch of its own, so every copy is a stage's pass or dropped.
-			const auto& frame = RenderGraph::Frame::Driver::Current();
-			if (a_kind == CopyKind::Depth) {
-				auto holder = SegmentId::Ui;
-				std::string holderId(kUiDepthCopyId);
-				if (WorldFrame()) {
-					holder = a_hostable ? SegmentId::Deferred : SegmentId::PreMain;
-					holderId = CopyClientId(a_kind, a_hostable ? CopyAt::Hosted : CopyAt::Own);
-				}
-				const auto reasonOf = [](SegmentId a_segment) { return FrameAnchors::Stage(static_cast<std::uint32_t>(a_segment)).reason; };
-				if (reasonOf(holder) == FrameAnchors::Reason::Absent || FrameAnchors::Place(holderId).MayLag()) {
-					static Util::ReasonLog s_lag("[ORG] engine skeleton: a copy lags (its stage has no schedule yet); nothing copies this frame");
-					s_lag.Report(kCopyNames[index]);
-					return true;
-				}
-				const auto isOpen = [&](SegmentId a_segment) { return reasonOf(a_segment) == FrameAnchors::Reason::None; };
-				SkeletonError(RF::Driver::TapError::NotDeclared,
-					fmt::format("{} in a {} frame came while no open stage holds it (open: pre-depth {}, pre-main {}, deferred+water {}; hostable {})",
-						kCopyNames[index], RF::KindName(frame.kind), isOpen(SegmentId::PreDepth), isOpen(SegmentId::PreMain), isOpen(SegmentId::Deferred), a_hostable));
-				return true;
-			}
-			const auto hold = FrameAnchors::Place(kCopyIds[index], kCopyAnchors[index]);
-			if (!hold.InStage()) {
-				SkeletonError(RF::Driver::TapError::NotDeclared, fmt::format("{} in a {} frame came while no open stage holds it", kCopyNames[index], RF::KindName(frame.kind)));
-				return true;
-			}
-			if (!hold.draws || !hold.built) {
-				static Util::ReasonLog s_lag("[ORG] engine skeleton: a copy lags (its stage's schedule does not hold it yet); nothing copies this frame");
-				s_lag.Report(kCopyNames[index]);
-				return true;
-			}
-			auto& state = Skel();
-			state.flushing = true;
-			const auto result = FrameAnchors::Tap(kCopyIds[index]);
-			state.flushing = false;
-			const bool done = result && result.committed;
-			if (done && !std::exchange(copy.announced, true))
-				logger::info("[ORG] engine skeleton: {} runs on the graph ({} anchor)", kCopyNames[index], FrameAnchors::Name(kCopyAnchors[index]));
-			if (!done)
-				SkeletonError(RF::Driver::TapError::NotExecuted, fmt::format("a run of the skeleton's {} did not execute (run status {})",
-																	 kCopyNames[index], static_cast<int>(result.status)));
-			return true;
-		}
-
 		/** @brief At a frame start. A remade target registers again with the next revision. */
 		void ObserveTargets()
 		{
@@ -1474,15 +1213,6 @@ namespace RenderGraph::Engine::Skeleton
 				const bool remade = latest != nullptr;
 				if (group.facts->Observe(facts) && remade)
 					logger::info("[ORG] engine skeleton: an engine target of the {} clears was made again; they register with the next revision", kGroupNames[g]);
-			}
-			for (std::size_t i = 0; i < kCopies; ++i) {
-				auto& copy = state.copies[i];
-				if (!copy.facts)
-					continue;
-				const auto [source, target] = EngineTexturesOf(static_cast<CopyKind>(i));
-				const bool had = copy.facts->Latest() != nullptr;
-				if (copy.facts->Observe(CopyFacts{ source, target }) && had)
-					logger::info("[ORG] engine skeleton: {}: a texture was made again; it registers with the next revision", kCopyNames[i]);
 			}
 		}
 
@@ -1529,21 +1259,42 @@ namespace RenderGraph::Engine::Skeleton
 					[place](const GroupBuild& a_build) { return a_build.placeSpecs[place] | std::views::values; });
 		}
 
-		/** @brief No client while the engine has either texture missing. */
-		RF::DeclaredClientOf<CopyFacts> DeclareCopy(CopyKind a_kind, CopyAt a_at)
+		/** @brief A client of one whole copy. A gated copy runs where it is tapped. Any other runs in every frame of its stages, without a tap. */
+		RF::DeclaredClientOf<void> DeclareCopy(const char* a_id, Anchor a_anchor, std::int32_t a_order, Targets::TargetRef a_source, Targets::TargetRef a_target,
+			std::shared_ptr<RunGate> a_gate = nullptr)
 		{
-			return RF::DeclareClient<CopyFacts, CopyFacts>(
-				CopyClientId(a_kind, a_at), RF::DependsOn(CopyOf(a_kind).facts->Var()),
-				[a_kind](const RF::Inputs& a_in) -> std::optional<CopyFacts> {
-					const auto* facts = CopyOf(a_kind).facts->Get(a_in);
-					if (!facts || !facts->source || !facts->target)
-						return std::nullopt;
-					return *facts;
-				},
-				[a_kind, a_at](const CopyFacts& a_facts, FrameAnchors::ClientDesc& a_client) {
-					a_client = CopyClient(a_kind, a_at);
-					return std::make_shared<CopyFacts>(a_facts);
+			return RF::DeclareClient<bool>(
+				a_id, {}, [](const RF::Inputs&) -> std::optional<bool> { return true; },
+				[=](const bool&, FrameAnchors::ClientDesc& a_client) {
+					AnchorPasses::Builder builder(a_anchor, a_id, a_order, {}, a_gate);
+					builder.Add(AnchorPasses::Copy{ .name = "copy",
+						.source = Targets::Slot(a_source),
+						.target = Targets::Slot(a_target),
+						.gate = a_gate ? std::optional(0u) : std::nullopt,
+						.mayNotWrite = a_gate != nullptr });
+					a_client.passes = builder.TakeOrFatal("engine copies");
+					if (a_gate)
+						a_client.commit = [a_gate](const FrameAnchors::Point&) { a_gate->OpenDispatch(0, 1); };
+					else
+						a_client.active = [] { return false; };
+					return true;
 				});
+		}
+
+		constexpr const char* kMainCopyId = "cs.engine.skeleton.main-copy";
+
+		void DeclareCopies()
+		{
+			auto& state = Skel();
+			const auto depth = Targets::Depth(DepthTarget::kMAIN), depthCopy = Targets::Depth(DepthTarget::kPOST_ZPREPASS_COPY);
+			// The depth pass's depth, first in the pre-main stage.
+			state.depthCopy = DeclareCopy("cs.engine.skeleton.depth-copy", Anchor::EngineDepthCopy, 0, depth, depthCopy);
+			// The finished opaque depth, before any deferred pass reads it. The Z-prepass leaves out alpha-tested geometry (rocks, cliffs, road
+			// edges), so SSGI, SSS and the composite would see the background there. Water also samples this copy for edge fade and refraction.
+			state.opaqueDepthCopy = DeclareCopy("cs.engine.skeleton.opaque-depth-copy", Anchor::DeferredPasses, std::numeric_limits<std::int32_t>::min(), depth, depthCopy);
+			// Gated: several stages have a place for it, and the water draws decide which one takes it.
+			state.mainCopy = DeclareCopy(kMainCopyId, Anchor::EngineCopy, 0, Targets::Colour(ColourTarget::kMAIN), Targets::ColourCopy(ColourTarget::kMAIN),
+				RunGate::Create(kMainCopyId, 1));
 		}
 
 		/** @brief a_engineSite: from a patched engine call. False when the caller calls the context. */
@@ -1669,40 +1420,14 @@ namespace RenderGraph::Engine::Skeleton
 			RenderGraph::Fatal("engine skeleton", "the render graph is not active");
 		for (std::size_t i = 0; i < kGroups; ++i)
 			state.groups[i].facts = std::make_unique<RF::Observed<GroupFacts>>(fmt::format("EngineSkeleton.{}", kGroupNames[i]));
-		for (std::size_t i = 0; i < kCopies; ++i) {
-			auto& copy = state.copies[i];
-			if (static_cast<CopyKind>(i) == CopyKind::Main)
-				copy.gate = RunGate::Create(kCopyIds[i], 1);
-			copy.uiGate = RunGate::Create(kUiCopyIds[i], 1);
-			copy.facts = std::make_unique<RF::Observed<CopyFacts>>(fmt::format("EngineSkeleton.{}", kCopyIds[i]));
-		}
 		ObserveTargets();
 		for (std::size_t i = 0; i < kGroups; ++i)
 			DeclareGroup(static_cast<Group>(i));
-		for (std::size_t i = 0; i < kCopies; ++i) {
-			const auto kind = static_cast<CopyKind>(i);
-			auto& copy = state.copies[i];
-			copy.client = DeclareCopy(kind, CopyAt::Own);
-			// The kMAIN copy has no host: water draws follow it outdoors and the ImageSpace chain indoors.
-			if (kind == CopyKind::Depth) {
-				copy.hostedClient = DeclareCopy(kind, CopyAt::Hosted);
-				logger::info("[ORG] engine skeleton: in a world frame {} runs first at the {} anchor", kCopyNames[i],
-					FrameAnchors::Name(kHostInfo[HostIndex(Host::DeferredPasses)].anchor));
-			}
-			copy.uiClient = DeclareCopy(kind, CopyAt::Ui);
-		}
+		DeclareCopies();
 		state.setUp = true;
 		RenderGraphRuntime::Get().SetEpochHooks({ .starting = &EpochStarting, .commit = &EpochCommit });
-		logger::info("[ORG] engine skeleton: on; the engine's clears and its main depth copy are declared and register with the first revision");
+		logger::info("[ORG] engine skeleton: on; the engine's clears and copies are declared and register with the first revision");
 	}
-
-	void ShadowMapsReturned()
-	{
-		if (FrameAnchors::IsRenderOwner())
-			Skel().shadowMapsFrame = RenderGraph::Frame::Driver::Current().frame;
-	}
-
-	bool CopyPostZPrepassDepth() { return RunCopy(CopyKind::Depth, true); }
 
 	void MarkInstalled() { Skel().installed = true; }
 
@@ -1720,9 +1445,16 @@ namespace RenderGraph::Engine::Skeleton
 		return view && Sites::TakeDepthClear(view, a_flags, 1.0f, 0);
 	}
 
-	bool CopyMain() { return CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) && !FrameAnchors::InRun() && RunCopy(CopyKind::Main); }
-
-	bool CopyDepthPassDepth() { return CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) && RunCopy(CopyKind::Depth); }
+	void CopyMain()
+	{
+		if (Skel().mainCopy.Held(Anchor::EngineCopy).Lagging()) {
+			static Util::ReasonLog s_lag("[ORG] engine skeleton: the copy of kMAIN lags (its stage's schedule does not hold it yet); nothing copies this frame");
+			s_lag.Report("no place");
+			return;
+		}
+		if (!FrameAnchors::Tap(kMainCopyId))
+			SkeletonError(RF::Driver::TapError::NotExecuted, "the copy of kMAIN did not run");
+	}
 
 	namespace Sites
 	{
@@ -1733,19 +1465,5 @@ namespace RenderGraph::Engine::Skeleton
 		bool TakeContextColourClear(ID3D11RenderTargetView* a_view, const FLOAT a_colour[4]) { return TakeColour(a_view, a_colour, false); }
 
 		bool TakeContextDepthClear(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil) { return TakeDepth(a_view, a_flags, a_depth, a_stencil, false); }
-
-		bool TakeContextCopy(ID3D11Resource* a_destination, ID3D11Resource* a_source)
-		{
-			// The frame's copies are the rendering thread's. A context copy the game makes on another thread is none of them.
-			if (!FrameAnchors::IsRenderOwner() || !a_destination || FrameAnchors::InRun() || !CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer))
-				return false;
-			for (std::size_t i = 0; i < kCopies; ++i) {
-				const auto kind = static_cast<CopyKind>(i);
-				const auto [source, target] = EngineTexturesOf(kind);
-				if (SameImage(source, a_source) && SameImage(target, a_destination))
-					return RunCopy(kind);
-			}
-			return false;
-		}
 	}
 }

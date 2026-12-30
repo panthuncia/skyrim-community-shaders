@@ -924,10 +924,6 @@ namespace RenderGraph::Engine::Native
 			if (destination == source)
 				return;
 			NoteWrite(*destination);
-			if (Skeleton::Sites::TakeContextCopy(a_destination, a_source)) {
-				MarkWritten(*destination);
-				return;
-			}
 			using Kind = NativeResource::Kind;
 			const Shape& from = source->shape;
 			const Shape& to = destination->shape;

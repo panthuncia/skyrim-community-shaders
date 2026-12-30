@@ -66,7 +66,7 @@ namespace RenderGraph::Engine::Native
 				DCLF::Features::Precipitation::NativePrecipitation();
 			}
 			// SetRenderTarget(0, kMAIN, SRTM_FORCE_COPY_RESTORE) with kMAIN bound copies it into its copy.
-			Access::MustTake(Skeleton::CopyMain(), "the post-resolve's copy of kMAIN");
+			Skeleton::CopyMain();
 			const bool blend = WorldPass::WaterBlendRuns();
 			WorldPass::SetRawWater(blend);
 			DCLF::Features::Water::NativeSurfaceBatch(Scene::Current().wadingBatch);

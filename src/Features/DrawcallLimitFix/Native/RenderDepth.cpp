@@ -5,6 +5,7 @@
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
 #include "Features/TerrainBlending.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/RenderScene.h"
 #include "RenderGraph/Native/SceneClient.h"
@@ -32,8 +33,8 @@ namespace RenderGraph::Engine::Native
 			sceneClient.depthPassDrawn();
 			if (a_firstPerson && Scene::Current().firstPersonNode)
 				DCLF::Features::FirstPerson::TakeDepthRange(a_controlDriven);
-			// CopyResource(kPOST_ZPREPASS_COPY, the main depth).
-			Access::MustTake(Skeleton::CopyDepthPassDepth(), "RenderDepth's copy of the main depth");
+			// The pre-depth stage ends here at the latest. The engine's CopyResource(kPOST_ZPREPASS_COPY, the main depth) is the next stage's first pass.
+			(void)::FrameAnchors::TapPoint(::RenderGraph::Frame::SegmentId::PreDepth);
 			// The shadow state RenderDepth leaves is not written, since nothing after reads it.
 			globals::state->EndPerfEvent();
 		}
