@@ -17,6 +17,7 @@ struct NativeVulkanDeviceInfo
 	VkDevice device;
 	VkQueue graphicsQueue;
 	std::uint32_t graphicsQueueFamily;
+	bool mutableDescriptors;  // the GPU has VK_EXT_mutable_descriptor_type
 };
 
 enum class NativeResourceKind : std::uint32_t

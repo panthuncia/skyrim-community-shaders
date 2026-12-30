@@ -15,8 +15,8 @@
 * @brief Upscaling's own passes on the render graph. Render thread throughout.
 *
 * At the Upscale anchor: the masks the upscalers take, Streamline's evaluate, which writes the display pair's colour, and the display
-* client, which fills what the evaluate did not write. At the UI stage's FrameGeneration step: the hudless copy, then frame generation's
-* inputs.
+* client, which fills what the evaluate did not write. At the UI stage's FrameGeneration step: the finished frame without the interface, then
+* frame generation's inputs.
 */
 class UpscalingPasses : public RenderGraph::Port<UpscalingPasses>
 {
@@ -50,9 +50,10 @@ public:
 	void QueueEvaluate(std::string a_label, EvaluateRecord a_record);
 
 	/**
-	* @brief Runs frame generation's inputs pass now, after the hudless copy. a_record runs once, in the pass's Record, on whichever
-	* thread records the UI stage. Images in order: kMAIN's depth, motion vectors, hudless.
-	* False when the pass cannot run this frame: no graph hudless, an engine target missing, or its build not switched in yet.
+	* @brief Runs frame generation's passes now: the hudless colour, which is the finished frame without the interface (the back buffer, or
+	* with HDR output on HDR Display's composite of the scene alone, in the presented 10-bit format; FFX subtracts one from the other), then
+	* the inputs pass. a_record runs once, in that pass's Record, on whichever thread records the UI stage. Images in order: kMAIN's depth,
+	* motion vectors, hudless. False when the passes cannot run this frame: their build has not switched in yet.
 	*/
 	bool QueueFrameGenInputs(std::string a_label, EvaluateRecord a_record);
 
@@ -76,13 +77,6 @@ public:
 
 	/** @brief One line on a render frame's outcome, for captures and the flicker watch. Kept for the last 256 render frames. */
 	static std::string DescribeFrame(std::uint64_t a_frame);
-
-	/**
-	* @brief Copies the finished frame without the interface for frame generation: the back buffer, or with HDR output on HDR Display's
-	* composite of the scene alone, in the presented 10-bit format. FFX subtracts one from the other. Render thread.
-	* @return False when nothing was drawn.
-	*/
-	bool CopyHudless();
 	~UpscalingPasses();
 
 	struct Impl;

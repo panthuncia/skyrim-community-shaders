@@ -67,11 +67,8 @@ namespace
 		// One id an update, so this counts the dropped ones too.
 		const std::uint64_t now = Snapshot::CurrentId();
 		const auto updates = static_cast<float>(now - std::exchange(snapshot, now)) / seconds;
-		const auto& upscaling = globals::features::upscaling;
 		logger::info("[Perf] rendered {:.1f} fps ({:.2f} ms), longest {:.2f} ms | game {:.1f} updates/s | fg={} mult={}", Util::CalcFPS(meanMs), meanMs, longestMs, updates,
-			!upscaling.IsFrameGenerationActive()                               ? "off" :
-			upscaling.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG ? "DLSS-G" :
-																				 "FSR-FG",
+			FrameGen::Name(globals::features::upscaling.FrameGenerationMethod()),
 			Streamline::GetSingleton()->GetFrameGenerationMultiplier());
 		seconds = presentMs = longestMs = 0.0f;
 		presents = 0;
@@ -160,7 +157,7 @@ double OverlayMetrics::CountPresented(float a_seconds, std::size_t a_rendered)
 	// prepared frame, which is common with FSR-FG, so its rate would flicker. The counter is never reset, so after a switch to DLSS-G
 	// it holds a stale value: choose by who owns present, not by whether it reads zero.
 	auto* streamline = Streamline::GetSingleton();
-	const bool fsrOwnsPresent = streamline->IsFSRFGPresentOwner();
+	const bool fsrOwnsPresent = globals::features::upscaling.FrameGenerationMethod() == FrameGen::Method::kFSR;
 	const std::uint64_t counter = fsrOwnsPresent ? streamline->GetTotalPresentedFrames() : 0;
 	const std::uint64_t last = std::exchange(lastPresentedFrames, counter);
 	if (fsrOwnsPresent) {

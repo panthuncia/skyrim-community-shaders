@@ -25,7 +25,6 @@ namespace rhi
 	class CommandList;
 	class DevicePtr;
 	class Resource;
-	struct TimelinePoint;
 	struct QueueProgress;
 }
 
@@ -36,7 +35,6 @@ namespace org
 	class Range;
 	class RangeItem;
 	class Runtime;
-	class VersionedTexture;
 }
 
 /** @brief The native renderer. CS makes a BasicRHI device, and the engine's device, context and swap chain are tripwire handles over it. */
@@ -81,21 +79,6 @@ namespace RenderGraph::Engine::Native
 
 	/** @brief ORG's runtime, made with the device. RenderGraphRuntime::Initialize takes it once; null after that. */
 	std::shared_ptr<org::Runtime> TakeGraphRuntime();
-
-	/** @brief kFRAMEBUFFER's slot, which every present copies. Native makes its versions until the engine target set adopts it. Render thread. */
-	std::shared_ptr<org::VersionedTexture> BackBufferSlot();
-
-	/**
-	 * @brief The engine target set adopted BackBufferSlot (another slot is fatal). From then on GetBuffer answers a_field, and a resize
-	 * makes no version. Render thread, once, at Engine::Setup.
-	 */
-	void AdoptBackBufferSlot(const std::shared_ptr<org::VersionedTexture>& a_slot, winrt::com_ptr<ID3D11Texture2D> a_field);
-
-	/** @brief The swap chain's format without sRGB, for the set's kFRAMEBUFFER. UNKNOWN without the native device. Any thread after stage 3. */
-	DXGI_FORMAT DeclaredBackBufferFormat();
-
-	/** @brief Resizes the swap chain on the submission thread, after the presents queued so far. Render owner. Fatal on failure. */
-	void ResizeSwapChain(std::uint32_t a_width, std::uint32_t a_height);
 
 	/** @brief The Vulkan or D3D12 resource behind a buffer, texture or view the native device made. */
 	bool DescribeResource(const IUnknown* a_object, NativeResourceInfo& a_info);
@@ -145,15 +128,6 @@ namespace RenderGraph::Engine::Native
 	/** @brief False when native did not make a_object. Any thread. */
 	bool DescribeFacts(const void* a_object, ResourceFacts& a_out);
 
-	/** @brief The engine's Present. */
-	HRESULT Present(UINT a_syncInterval, UINT a_flags);
-
-	/** @brief Render owner: waits until its next present may be queued. Call it before taking Renderer::Lock, which the present would hold meanwhile. */
-	void PacePresent();
-
-	/** @brief For a stall report on D3D12: queued and done presents, the swap chain's statistics and the window's state. Any thread; racy. */
-	std::string DescribePresentation();
-
 	/** @name The device, for profilers, vendor SDKs and other plugins' side device. */
 	/** @{ */
 	/** @brief False on D3D12. */
@@ -167,6 +141,9 @@ namespace RenderGraph::Engine::Native
 
 	/** @brief 0 without an adapter. */
 	std::uint64_t AdapterLuid();
+
+	/** @brief Whether the device has too few graphics queues for a Streamline feature (an sl::Feature), which must stay unused then. */
+	bool StreamlineLacksQueues(std::uint32_t a_feature);
 
 	/** @brief Null before the native device exists. */
 	HWND Window();
@@ -226,10 +203,6 @@ namespace RenderGraph::Engine::Native
 	 * whoever asked may keep the address. Null on failure. Any thread.
 	 */
 	winrt::com_ptr<ID3D11Buffer> WrapGeometry(std::shared_ptr<org::RangeItem> a_item, const D3D11_BUFFER_DESC& a_desc, const char* a_name);
-
-	/** @brief Submits a_record now on the graphics queue, between full memory barriers. It runs exactly once on success. */
-	bool EmitCommands(void (*a_record)(void*, rhi::CommandList&), void* a_user, const rhi::TimelinePoint* a_waits, std::uint32_t a_waitCount,
-		const rhi::TimelinePoint* a_signals, std::uint32_t a_signalCount, const char* a_label);
 
 	/** @brief An image with an allocation of its own, for the memory reports. */
 	struct OwnImage

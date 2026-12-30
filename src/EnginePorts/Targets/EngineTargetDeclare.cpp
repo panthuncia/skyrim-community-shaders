@@ -1,6 +1,7 @@
 /** @brief The engine targets' declaration: the plans, DeclareSet, InstallHandles and CheckFields. */
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
+#include "RenderGraph/Native/Presentation.h"
 
 namespace RenderGraph::Engine::Targets
 {
@@ -327,7 +328,7 @@ namespace RenderGraph::Engine::Targets
 		auto& state = Set();
 		if (!state.colours[kMain].known)
 			RenderGraph::Fatal("engine targets", "the engine's first set did not reach the create detours (kMAIN is unknown)");
-		g_framebufferFormat.store(static_cast<std::uint32_t>(Native::DeclaredBackBufferFormat()), std::memory_order_release);
+		g_framebufferFormat.store(static_cast<std::uint32_t>(Native::Presentation::Get().Format()), std::memory_order_release);
 		// The engine makes kFRAMEBUFFER from the swap chain's buffer, not through the create detour. ColourShape gives its shape.
 		if (auto& framebuffer = state.colours[kFramebuffer]; !framebuffer.known) {
 			framebuffer.props = {};
@@ -390,7 +391,7 @@ namespace RenderGraph::Engine::Targets
 				// Native made kFRAMEBUFFER's slot with the swap chain, and the present copies it.
 				std::shared_ptr<org::VersionedTexture> join;
 				if (i == kFramebuffer) {
-					join = Native::BackBufferSlot();
+					join = Native::Presentation::Get().BackBufferSlot();
 					if (!join)
 						RenderGraph::Fatal("engine targets", "the device made no kFRAMEBUFFER slot with its swap chain");
 				}
@@ -471,7 +472,7 @@ namespace RenderGraph::Engine::Targets
 		const auto& framebuffer = state.colours[kFramebuffer];
 		if (framebuffer.mode != Mode::Backed || !framebuffer.main)
 			RenderGraph::Fatal("engine targets", "kFRAMEBUFFER is not declared, so native present has no back buffer slot");
-		Native::AdoptBackBufferSlot(framebuffer.main->Versioned(), framebuffer.texture.handle);
+		Native::Presentation::Get().AdoptBackBufferSlot(framebuffer.main->Versioned(), framebuffer.texture.handle);
 		AliasWindowViews();
 		g_handles.store(true, std::memory_order_release);
 		logger::info("[ORG] engine target set: tripwire handles in the fields ({} handles known to Identify)", state.identify.size());

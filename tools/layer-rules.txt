@@ -133,7 +133,6 @@ except RenderGraph/Frame/FrameDriver.cpp -> Features/Upscaling.h
 except RenderGraph/Native/FrameLimiter.cpp -> Features/Upscaling.h
 except RenderGraph/Native/FrameLimiter.cpp -> Features/Upscaling/Streamline.h
 except RenderGraph/Native/NativeDeviceInternal.h -> Features/Upscaling.h
-except RenderGraph/Native/NativeDeviceInternal.h -> Features/Upscaling/NativePresenter.h
 except RenderGraph/Native/NativeDeviceInternal.h -> Features/Upscaling/Streamline.h
 except RenderGraph/Native/RenderThread.cpp -> Features/Upscaling.h
 except RenderGraph/Native/RenderThread.cpp -> Features/Upscaling/Streamline.h
