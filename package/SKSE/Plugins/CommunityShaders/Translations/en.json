@@ -1570,7 +1570,6 @@
     "feature.grass_collision.wind_gust_status": "Gust now: {:.2f}",
     "feature.grass_collision.wind_gust_strength": "Gust Strength",
     "feature.grass_collision.wind_gust_strength_tooltip": "How hard a gust pushes the grass over along the wind, and how much the ripple fades while it lasts. Gusts are rarer and weaker in calm weather. 0 = no gusts.",
-    "feature.grass_collision.wind_requires_optimizations": "Applies to grass drawn by Grass Optimizations.",
     "feature.grass_collision.wind_storm_boost": "Storm Sway Boost",
     "feature.grass_collision.wind_storm_boost_tooltip": "Extra grass sway in a full storm, on top of the weather's own grass wind. 1 = twice as strong at full storminess. 0 = off.",
     "feature.grass_collision.wind_storm_ripple": "Storm Ripple",

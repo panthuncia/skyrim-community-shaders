@@ -705,7 +705,7 @@ namespace DCLF::Features::Grass
 				a_tables.timeBase = now;
 				const float eye[3]{ Taken(kCameraPosition), Taken(kCameraPosition + 1), Taken(kCameraPosition + 2) };
 				a_tables.wind = {};
-				a_tables.windy = GrassShared::Settings().valid && GrassShared::StepWind(eye, a_tables.timeBase - a_tables.prevTimeBase, a_tables.wind);
+				a_tables.windy = GrassShared::StepWind(eye, a_tables.timeBase - a_tables.prevTimeBase, a_tables.wind);
 			}
 			WriteWind(a_tables, row);
 			row.timeBase = a_tables.timeBase;

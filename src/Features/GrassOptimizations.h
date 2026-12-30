@@ -26,6 +26,9 @@ public:
 				T("feature.grass_optimizations.key_feature_5", "Optional mesh-swap LOD and simplified shading for distant grass") } };
 	};
 
+	// Grass Collision fades the bend out by then (nearFactor in GrassCollision.hlsli) and takes no actor farther away.
+	static constexpr float kMaxCollisionDistance = 2048.0f;
+
 	struct Settings
 	{
 		float FullDetailPixelSize = 10.0f;

@@ -29,6 +29,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 void GrassOptimizations::LoadSettings(json& o_json)
 {
 	settings = o_json;
+	settings.CollisionDistance = std::clamp(settings.CollisionDistance, 0.0f, kMaxCollisionDistance);
 	PublishSettings();
 }
 
@@ -210,7 +211,7 @@ void GrassOptimizations::DrawSettings()
 		ImGui::Spacing();
 		ImGui::SeparatorText(T(TKEY("collision"), "Collision"));
 
-		ImGui::SliderFloat(T(TKEY("collision_distance"), "Collision Distance"), &settings.CollisionDistance, 0.0f, 8192.0f, "%.0f");
+		ImGui::SliderFloat(T(TKEY("collision_distance"), "Collision Distance"), &settings.CollisionDistance, 0.0f, kMaxCollisionDistance, "%.0f");
 		if (auto _tt = Util::HoverTooltipWrapper()) {
 			std::vector<std::string> tooltipLines = {
 				T(TKEY("collision_distance_tooltip"),

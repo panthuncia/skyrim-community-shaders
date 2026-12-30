@@ -258,7 +258,6 @@ void GrassCollision::DrawSettings()
 void GrassCollision::DrawWindSettings()
 {
 	ImGui::SeparatorText(T(TKEY("wind"), "Wind"));
-	ImGui::TextDisabled("%s", T(TKEY("wind_requires_optimizations"), "Applies to grass drawn by Grass Optimizations."));
 	{
 		const auto& wind = Wind::Get();
 		const float gustNow = Wind::GetCameraGust() * settings.WindGustStrength;
