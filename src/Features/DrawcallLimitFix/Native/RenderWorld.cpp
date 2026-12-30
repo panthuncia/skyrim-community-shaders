@@ -90,7 +90,6 @@ namespace RenderGraph::Engine::Native
 	void RenderWorld()
 	{
 		ZoneScopedN("CS.Native.RenderWorld");
-		globals::state->BeginPerfEvent("World");
 		const WorldPass::RenderWorldScope worldPass;
 		// Not written: the render mode (411475, 7 for the world), read only by the engine's RenderSSAO and effect shader setup, which
 		// do not run, and the reflections' camera (415299), which Main::RenderScene already set to this camera.
@@ -104,6 +103,5 @@ namespace RenderGraph::Engine::Native
 		if (const auto& snapshot = Snapshot::Current())
 			DCLF::Features::Sky::SubmitSunQuery(snapshot->id);
 		// Main::RenderWorld's clears of 414748 and 414749 are not made, since nothing reads those.
-		globals::state->EndPerfEvent();
 	}
 }

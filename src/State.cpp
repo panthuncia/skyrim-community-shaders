@@ -61,11 +61,6 @@
 #include "Utils/Switches.h"
 #include "Wind.h"
 
-#ifdef TRACY_ENABLE
-// The thread's open perf events. One that began with no Tracy client connected is empty, so ends stay paired if a client comes or goes.
-static thread_local std::vector<std::optional<TracyCZoneCtx>> s_perfEventZones;
-#endif
-
 namespace
 {
 	/** @brief Whether a_switch (CS_DISABLE_FEATURES or CS_ENABLE_FEATURES, short names) sets this feature at boot, for this run only. */
@@ -1287,38 +1282,6 @@ uint32_t State::GetRuntimePixelBits(const RE::BSShader& a_shader)
 {
 	// Water's pixel stage branches on Wading at runtime; losing the bit skips the wading displacement without any error.
 	return a_shader.shaderType.get() == RE::BSShader::Type::Water ? static_cast<uint32_t>(SIE::ShaderCache::WaterShaderFlags::Wading) : 0u;
-}
-
-void State::BeginPerfEvent([[maybe_unused]] std::string_view title)
-{
-#ifdef TRACY_ENABLE
-	auto& zone = s_perfEventZones.emplace_back();
-	if (!TracyIsConnected)
-		return;
-	// Use dynamic source location so Tracy displays the title as the zone name
-	// rather than the static function name "BeginPerfEvent".
-	const auto srcloc = ___tracy_alloc_srcloc_name(
-		static_cast<uint32_t>(__LINE__),
-		__FILE__, sizeof(__FILE__) - 1,
-		__func__, sizeof(__func__) - 1,
-		title.data(), title.size(),
-		0);
-	zone = ___tracy_emit_zone_begin_alloc(srcloc, true);
-#endif
-}
-
-void State::EndPerfEvent()
-{
-#ifdef TRACY_ENABLE
-	if (s_perfEventZones.empty()) {
-		logger::warn("EndPerfEvent called without a matching BeginPerfEvent");
-		return;
-	}
-	const auto zone = s_perfEventZones.back();
-	s_perfEventZones.pop_back();
-	if (zone)
-		TracyCZoneEnd(*zone);
-#endif
 }
 
 void State::SetAdapterDescription(const std::wstring& description)

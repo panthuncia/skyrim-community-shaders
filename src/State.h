@@ -316,11 +316,6 @@ public:
 	 */
 	[[nodiscard]] static uint32_t GetRuntimePixelBits(const RE::BSShader& a_shader);
 
-	/** @brief Opens a named perf event: a Tracy CPU zone on this thread, while a Tracy client is connected. */
-	void BeginPerfEvent(std::string_view title);
-	/** @brief Closes the most recent perf event of this thread. */
-	void EndPerfEvent();
-
 	/** @brief Converts and stores the GPU adapter description from wide string. */
 	void SetAdapterDescription(const std::wstring& description);
 

@@ -348,14 +348,12 @@ namespace RenderGraph::Engine::Native::Scene
 			if (!snapshot)
 				RenderGraph::Fatal("native frame skeleton", "Main::DrawFrame drew the world before any game update's snapshot");
 			ZoneScopedN("CS.Native.RenderScene");
-			globals::state->BeginPerfEvent("Player View");
 			// The capture runs SetupSunAndSky for world snapshots only. A menu's frozen background needs it too: it gives the first-person shift the
 			// player's current first-person root, else null or a freed one.
 			if (snapshot->kind != Snapshot::FrameKind::World)
 				WaterEffects::SetupSunAndSky();
 			const auto prepared = PrepareFrame(a_main, *player, camera, *snapshot);
 			RecordFrame(prepared, a_target);
-			globals::state->EndPerfEvent();
 		}
 
 		/** @brief Main::DrawFrame's two calls of Main::RenderScene: the world's, and the one that draws it once into kMENUBG when a menu
@@ -406,9 +404,7 @@ namespace RenderGraph::Engine::Native::Scene
 	void RecordRouted(const Prepared& a_frame)
 	{
 		ZoneScopedN("CS.Native.RenderScene");
-		globals::state->BeginPerfEvent("Player View");
 		RecordFrame(a_frame, 0);
-		globals::state->EndPerfEvent();
 	}
 
 	bool InGameHalf()

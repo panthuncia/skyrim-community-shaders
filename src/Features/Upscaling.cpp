@@ -769,12 +769,10 @@ void Upscaling::Upscale()
 		return;
 	}
 
-	auto state = globals::state;
 	auto* streamline = Streamline::GetSingleton();
 	const auto method = FrameUpscaleMethod();
 	const uint qualityMode = FrameQualityMode();
 
-	state->BeginPerfEvent("Upscaling");
 	auto result = Streamline::EvaluationResult::kSkipped;
 	if (method == UpscaleMethod::kFSR)
 		result = streamline->EvaluateFSR(qualityMode, settings.sharpnessFSR);
@@ -794,7 +792,6 @@ void Upscaling::Upscale()
 			logger::warn("[Upscaling] render frame {}: the evaluate (method {}) was {}; kMAIN is not upscaled", Snapshot::Render().frame, static_cast<int>(method),
 				result == Streamline::EvaluationResult::kSkipped ? "skipped" : "not made");
 	}
-	state->EndPerfEvent();
 }
 
 void Upscaling::PerformUpscaling()
