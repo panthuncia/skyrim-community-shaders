@@ -15,6 +15,7 @@
 #include "State.h"
 
 #include "Snapshot/Publication.h"
+#include "Utils/CodeAddress.h"
 #include "Utils/D3D.h"
 #include "Utils/Switches.h"
 #include <imgui.h>
@@ -927,18 +928,18 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		previous(t_outerCaller)
 	{
 		// A caller inside another plugin's patch of a handle slot is judged by the patch's caller.
-		if (!previous || !IsOwnCode(a_caller))
+		if (!previous || !Util::CodeAddress::IsOwnCode(a_caller))
 			t_outerCaller = Detail::ThroughPatches(a_caller);
 	}
 
 	OuterCaller::~OuterCaller() { t_outerCaller = previous; }
 
-	const void* JudgedCaller(const void* a_caller) { return t_outerCaller && IsOwnCode(a_caller) ? t_outerCaller : a_caller; }
+	const void* JudgedCaller(const void* a_caller) { return t_outerCaller && Util::CodeAddress::IsOwnCode(a_caller) ? t_outerCaller : a_caller; }
 
 	bool IsForeign(const void* a_caller)
 	{
 		a_caller = JudgedCaller(a_caller);
-		return !IsGameCode(a_caller) && !IsOwnCode(a_caller) && Enabled();
+		return !Util::CodeAddress::IsGameCode(a_caller) && !Util::CodeAddress::IsOwnCode(a_caller) && Enabled();
 	}
 
 	namespace
@@ -950,7 +951,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 				return nullptr;
 			auto* record = Record();
 			if (record && record->firstCaller.empty()) {
-				record->firstCaller = DescribeCaller(JudgedCaller(a_caller));
+				record->firstCaller = Util::CodeAddress::Describe(JudgedCaller(a_caller));
 				logger::info("[ORG] foreign draws: thread {} records {} on the engine's context into a deferred context", ::GetCurrentThreadId(), record->firstCaller);
 			}
 			return record;
@@ -1641,7 +1642,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		}
 		static std::once_flag s_logged;
 		std::call_once(s_logged, [&] {
-			logger::info("[ORG] foreign draws: {} asked for the back buffer and gets the overlay target", DescribeCaller(a_caller));
+			logger::info("[ORG] foreign draws: {} asked for the back buffer and gets the overlay target", Util::CodeAddress::Describe(a_caller));
 		});
 		return texture ? texture->QueryInterface(a_riid, a_out) : E_FAIL;
 	}
@@ -1718,7 +1719,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		static std::once_flag s_logged;
 		std::call_once(s_logged, [&] {
 			logger::info("[ORG] foreign draws: {} hooks menus' PostDisplay or Present, which native can run on two threads; its calls take turns",
-				DescribeCaller(a_target));
+				Util::CodeAddress::Describe(a_target));
 		});
 		return std::unique_lock(s_lock);
 	}
@@ -2127,7 +2128,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	{
 		// CS's own calls get the real size, also inside a plugin's call, so an OuterCaller doesn't count here.
 		a_caller = Detail::ThroughPatches(a_caller);
-		if (IsOwnCode(a_caller) || IsGameCode(a_caller) || !Enabled())
+		if (Util::CodeAddress::IsOwnCode(a_caller) || Util::CodeAddress::IsGameCode(a_caller) || !Enabled())
 			return;
 		if (const auto demand = Targets::DemandTargetOf(a_texture))
 			a_desc = demand->desc;

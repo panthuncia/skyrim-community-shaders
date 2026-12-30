@@ -6,7 +6,6 @@
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Targets/EngineTargets.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/Upscaling.h"
 #include "Features/Upscaling/Streamline.h"
 #include "RenderGraph/Fatal.h"
@@ -31,6 +30,7 @@
 #include "StallProbe.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/Clocks.h"
+#include "Utils/CodeAddress.h"
 #include "Utils/Switches.h"
 
 #include "Globals.h"
@@ -144,13 +144,10 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 			std::uintptr_t Site() { return REL::RelocationID(75461, 77246).address() + 0x9; }
 
-			/** @brief Looks past an SKSE trampoline's jmp [rip+0] into the hook. */
+			/** @brief Looks past an SKSE trampoline into the hook. */
 			std::string Owner(std::uintptr_t a_target)
 			{
-				const auto* code = reinterpret_cast<const std::uint8_t*>(a_target);
-				if (code[0] == 0xFF && code[1] == 0x25)
-					a_target = *reinterpret_cast<const std::uintptr_t*>(code + 6 + *reinterpret_cast<const std::int32_t*>(code + 2));
-				return RenderGraph::Engine::Tripwire::DescribeCaller(reinterpret_cast<const void*>(a_target));
+				return Util::CodeAddress::Describe(Util::CodeAddress::PastStubs(reinterpret_cast<const void*>(a_target)));
 			}
 
 			struct TimerStart

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "RenderGraph/Fatal.h"
+#include "Utils/CodeAddress.h"
 #include "Utils/Modules.h"
 
 #include <cstdint>
@@ -17,6 +18,13 @@
  */
 namespace RenderGraph::Engine::CodeCheck
 {
+	using ::Util::ModuleAt;
+	using ::Util::CodeAddress::FollowJumps;
+	using ::Util::CodeAddress::IsExecutable;
+	using ::Util::CodeAddress::IsGameCode;
+	using ::Util::CodeAddress::IsOwnCode;
+	using ::Util::CodeAddress::IsReadable;
+
 	/** @brief Relative to the game module, for messages. */
 	inline std::uintptr_t Offset(std::uintptr_t a_site) noexcept { return a_site - REL::Module::get().base(); }
 
@@ -28,60 +36,6 @@ namespace RenderGraph::Engine::CodeCheck
 		return a_site + 5 + relative;
 	}
 
-	inline bool IsExecutable(std::uintptr_t a_address) noexcept
-	{
-		MEMORY_BASIC_INFORMATION info{};
-		return VirtualQuery(reinterpret_cast<LPCVOID>(a_address), &info, sizeof(info)) && info.State == MEM_COMMIT &&
-		       (info.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
-	}
-
-	inline bool IsReadable(std::uintptr_t a_address, std::size_t a_size) noexcept
-	{
-		for (const auto at : { a_address, a_address + a_size - 1 }) {
-			MEMORY_BASIC_INFORMATION info{};
-			if (!VirtualQuery(reinterpret_cast<LPCVOID>(at), &info, sizeof(info)) || info.State != MEM_COMMIT ||
-				(info.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
-				return false;
-		}
-		return true;
-	}
-
-	/**
-	 * @brief Through E9, EB and FF 25 jumps, a few hops at most. a_address may be any number, since a scan takes bytes that only look like a branch.
-	 */
-	inline std::uintptr_t FollowJumps(std::uintptr_t a_address) noexcept
-	{
-		// The longest jump read here.
-		constexpr std::size_t kJumpBytes = 6;
-		for (int hop = 0; hop < 8 && IsExecutable(a_address) && IsReadable(a_address, kJumpBytes); ++hop) {
-			const auto* code = reinterpret_cast<const std::uint8_t*>(a_address);
-			if (code[0] == 0xE9)
-				a_address = BranchTarget(a_address);
-			else if (code[0] == 0xEB)
-				a_address = a_address + 2 + static_cast<std::int8_t>(code[1]);
-			else if (code[0] == 0xFF && code[1] == 0x25) {
-				std::int32_t displacement = 0;
-				std::memcpy(&displacement, code + 2, sizeof(displacement));
-				const auto slot = a_address + 6 + static_cast<std::intptr_t>(displacement);
-				if (!IsReadable(slot, sizeof(a_address)))
-					break;
-				std::memcpy(&a_address, reinterpret_cast<const void*>(slot), sizeof(a_address));
-			} else
-				break;
-		}
-		return a_address;
-	}
-
-	using ::Util::ModuleAt;
-
-	inline HMODULE OwnModule() noexcept
-	{
-		static const HMODULE own = ModuleAt(reinterpret_cast<std::uintptr_t>(&OwnModule));
-		return own;
-	}
-
-	inline bool InModule(std::uintptr_t a_address, HMODULE a_module) noexcept { return a_module && ModuleAt(a_address) == a_module; }
-
 	/** @brief The file name of the module a_address leads to, or the address when it is in no module. */
 	inline std::string ModuleName(std::uintptr_t a_address)
 	{
@@ -91,6 +45,7 @@ namespace RenderGraph::Engine::CodeCheck
 		return fmt::format("{:#x} ({})", a_address, IsExecutable(a_address) ? "generated code" : "no module");
 	}
 
+	/** @brief In the game's code section. IsGameCode takes the whole module. */
 	inline bool InGameCode(std::uintptr_t a_address) noexcept
 	{
 		const auto text = REL::Module::get().segment(REL::Segment::textx);
@@ -104,8 +59,7 @@ namespace RenderGraph::Engine::CodeCheck
 	inline bool IsHook(std::uintptr_t a_address) noexcept
 	{
 		const auto address = FollowJumps(a_address);
-		const auto module = ModuleAt(address);
-		return module ? reinterpret_cast<std::uintptr_t>(module) != REL::Module::get().base() : IsExecutable(address);
+		return ModuleAt(address) ? !IsGameCode(address) : IsExecutable(address);
 	}
 
 	inline bool StartsWithHook(std::uintptr_t a_address) noexcept
@@ -126,8 +80,8 @@ namespace RenderGraph::Engine::CodeCheck
 			if (InGameCode(target) || !IsExecutable(target))
 				continue;
 			// Code in no module is left out: CS puts stubs of its own there, and nothing tells them from a plugin's.
-			const auto module = ModuleAt(FollowJumps(target));
-			if (module && module != OwnModule() && reinterpret_cast<std::uintptr_t>(module) != REL::Module::get().base())
+			const auto to = FollowJumps(target);
+			if (ModuleAt(to) && !IsOwnCode(to) && !IsGameCode(to))
 				return at;
 		}
 		return 0;

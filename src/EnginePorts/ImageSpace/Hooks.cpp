@@ -177,7 +177,7 @@ namespace RenderGraph::Engine::ImageSpace
 		bool IsOtherPlugins(std::uintptr_t a_address)
 		{
 			const auto target = CodeCheck::FollowJumps(a_address);
-			return !CodeCheck::InModule(target, GetModuleHandleW(nullptr)) && !CodeCheck::InModule(target, CodeCheck::OwnModule());
+			return !CodeCheck::IsGameCode(target) && !CodeCheck::IsOwnCode(target);
 		}
 
 		void SaveHookedEntries()

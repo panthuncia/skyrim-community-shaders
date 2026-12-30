@@ -8,6 +8,7 @@
 
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
+#include "Utils/CodeAddress.h"
 #include "Utils/D3D.h"
 #include "Utils/Logging.h"
 #include "Utils/Modules.h"
@@ -26,55 +27,6 @@ namespace RenderGraph::Engine::Tripwire
 	namespace
 	{
 		constexpr std::size_t kKinds = static_cast<std::size_t>(Kind::Count);
-
-		struct ImageRange
-		{
-			std::uintptr_t begin = 0, end = 0;
-
-			bool Holds(const void* a_address) const
-			{
-				const auto address = reinterpret_cast<std::uintptr_t>(a_address);
-				return address >= begin && address < end;
-			}
-		};
-
-		ImageRange RangeOf(std::uintptr_t a_base)
-		{
-			if (!a_base)
-				return {};
-			const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(a_base);
-			const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(a_base + dos->e_lfanew);
-			return { a_base, a_base + nt->OptionalHeader.SizeOfImage };
-		}
-
-		/** @brief CS's own image, where every handle class's vtable lives. */
-		const ImageRange& OwnImage()
-		{
-			static const ImageRange range = RangeOf(reinterpret_cast<std::uintptr_t>(Util::ModuleAt(reinterpret_cast<const void*>(&OwnImage))));
-			return range;
-		}
-
-		const ImageRange& GameImage()
-		{
-			static const ImageRange range = RangeOf(REL::Module::get().base());
-			return range;
-		}
-
-		/** @brief The nearest Address Library ID at or before the offset, within the engine's longest function. */
-		bool GameId(std::uint64_t a_offset, std::uint64_t& a_id, std::uint64_t& a_within)
-		{
-			constexpr std::uint64_t kLongestFunction = 0x4000;
-			static const REL::Offset2ID table;
-			auto after = std::upper_bound(table.begin(), table.end(), a_offset, [](std::uint64_t a_value, const auto& a_entry) { return a_value < a_entry.offset; });
-			if (after == table.begin())
-				return false;
-			--after;
-			if (a_offset - after->offset >= kLongestFunction)
-				return false;
-			a_id = after->id;
-			a_within = a_offset - after->offset;
-			return true;
-		}
 
 		struct Classes
 		{
@@ -116,61 +68,6 @@ namespace RenderGraph::Engine::Tripwire
 			return pristine;
 		}
 
-		bool Readable(const void* a_address, std::size_t a_bytes)
-		{
-			MEMORY_BASIC_INFORMATION info{};
-			if (!a_address || !::VirtualQuery(a_address, &info, sizeof(info)) || info.State != MEM_COMMIT || (info.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
-				return false;
-			const auto end = reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize;
-			return end - reinterpret_cast<std::uintptr_t>(a_address) >= a_bytes;
-		}
-
-		/** @brief The target of the jump a_code starts with (jmp rel32, jmp [rip+disp32], mov rax, imm64; jmp rax), or null. */
-		const void* JumpTarget(const void* a_code)
-		{
-			const auto* code = static_cast<const std::uint8_t*>(a_code);
-			if (code[0] == 0xE9)
-				return code + 5 + *reinterpret_cast<const std::int32_t*>(code + 1);
-			if (code[0] == 0xFF && code[1] == 0x25)
-				return *reinterpret_cast<const void* const*>(code + 6 + *reinterpret_cast<const std::int32_t*>(code + 2));
-			if (code[0] == 0x48 && code[1] == 0xB8 && code[10] == 0xFF && code[11] == 0xE0)
-				return *reinterpret_cast<const void* const*>(code + 2);
-			return nullptr;
-		}
-
-		/** @brief The start of the function containing a_address, from its unwind data, or 0. */
-		std::uintptr_t FunctionStart(const void* a_address)
-		{
-			DWORD64 base = 0;
-			const auto* function = ::RtlLookupFunctionEntry(reinterpret_cast<DWORD64>(a_address), &base, nullptr);
-			for (int i = 0; function && i < 32; ++i) {
-				// An odd UnwindData points at another entry instead of unwind info.
-				if (function->UnwindData & 1) {
-					function = reinterpret_cast<const RUNTIME_FUNCTION*>(base + (function->UnwindData & ~1u));
-					continue;
-				}
-				const auto* info = reinterpret_cast<const std::uint8_t*>(base + function->UnwindData);
-				constexpr std::uint8_t kChainInfo = 0x4;  // UNW_FLAG_CHAININFO
-				if (!((info[0] >> 3) & kChainInfo))
-					break;
-				const std::uint32_t codes = (info[2] + 1u) & ~1u;
-				function = reinterpret_cast<const RUNTIME_FUNCTION*>(info + 4 + codes * 2);
-			}
-			return function ? static_cast<std::uintptr_t>(base + function->BeginAddress) : 0;
-		}
-
-		/** @brief a_code past jump stubs without unwind data, such as a hook library's trampoline. */
-		const void* PastStubs(const void* a_code)
-		{
-			for (int i = 0; i < 4 && a_code && !FunctionStart(a_code); ++i) {
-				const void* next = JumpTarget(a_code);
-				if (!next)
-					break;
-				a_code = next;
-			}
-			return a_code;
-		}
-
 		/** @brief Where other plugins' patches of the device's and the context's slots lead (ThroughPatches). Immutable once published. */
 		struct PatchMap
 		{
@@ -184,7 +81,7 @@ namespace RenderGraph::Engine::Tripwire
 			};
 			struct Hook
 			{
-				std::uintptr_t function = 0;  // start of the function the patch leads to
+				const void* function = nullptr;  // start of the function the patch leads to
 				const void* address = nullptr;
 				Kind kind{};
 				std::uint16_t slot = 0;
@@ -264,13 +161,13 @@ namespace RenderGraph::Engine::Tripwire
 					seen.entries[slot] = seen.table[slot];
 					seen.heads[slot] = CodeHead(own);
 					// A patched slot, else an inline detour on CS's own method.
-					const void* hook = seen.entries[slot] != own ? seen.entries[slot] : JumpTarget(own);
+					const void* hook = seen.entries[slot] != own ? seen.entries[slot] : Util::CodeAddress::JumpTarget(own);
 					if (!hook)
 						continue;
-					hook = PastStubs(hook);
-					if (IsOwnCode(hook))
+					hook = Util::CodeAddress::PastStubs(hook);
+					if (Util::CodeAddress::IsOwnCode(hook))
 						continue;
-					if (const auto function = FunctionStart(hook))
+					if (const auto function = Util::CodeAddress::FunctionStart(hook))
 						made->hooks.push_back({ function, hook, kind, static_cast<std::uint16_t>(slot) });
 				}
 			}
@@ -290,7 +187,7 @@ namespace RenderGraph::Engine::Tripwire
 				// Outside the lock: naming a module takes the loader's, and a DLL's entry point may call a handle.
 				std::string hooks;
 				for (const auto& hook : map->hooks)
-					hooks += fmt::format("; {} slot {} leads to {}", InterfaceName(hook.kind), hook.slot, DescribeCaller(hook.address));
+					hooks += fmt::format("; {} slot {} leads to {}", InterfaceName(hook.kind), hook.slot, Util::CodeAddress::Describe(hook.address));
 				logger::info("[ORG] tripwire: handle slot state {}: {} patched by other plugins{}", added, map->hooks.size(), hooks);
 			}
 			return map;
@@ -421,52 +318,11 @@ namespace RenderGraph::Engine::Tripwire
 		Detail::nativeServices.store(&s_services, std::memory_order_release);
 	}
 
-	bool IsOwnCode(const void* a_address) { return OwnImage().Holds(a_address); }
-
-	bool IsGameCode(const void* a_address) { return GameImage().Holds(a_address); }
-
-	bool GameFunction(const void* a_address, std::uint64_t& a_id, std::uint64_t& a_within)
-	{
-		return IsGameCode(a_address) && GameId(reinterpret_cast<std::uintptr_t>(a_address) - GameImage().begin, a_id, a_within);
-	}
-
-	std::string DescribeCaller(const void* a_address)
-	{
-		const HMODULE module = Util::ModuleAt(a_address);
-		if (!module)
-			return fmt::format("{:#x} (no module)", reinterpret_cast<std::uintptr_t>(a_address));
-		const auto place = Util::ModuleOffset(a_address);
-		if (reinterpret_cast<std::uintptr_t>(module) == REL::Module::get().base()) {
-			std::uint64_t id = 0, within = 0;
-			if (GameId(reinterpret_cast<std::uintptr_t>(a_address) - GameImage().begin, id, within))
-				return fmt::format("{} (ID {}+{:#x})", place, id, within);
-			return fmt::format("{} (no Address Library ID)", place);
-		}
-		static const HMODULE self = Util::ModuleAt(reinterpret_cast<const void*>(&DescribeCaller));
-		if (module != self)
-			return fmt::format("{} (another plugin calls D3D11)", place);
-		return place;
-	}
-
-	std::string ModuleNameAt(const void* a_address)
-	{
-		const HMODULE module = Util::ModuleAt(a_address);
-		return module ? Util::ModuleFileName(module) : std::string("code outside any module");
-	}
-
-	std::string DescribeCode(const void* a_address)
-	{
-		if (!a_address)
-			return "null";
-		const void* const code = Readable(a_address, 16) ? PastStubs(a_address) : a_address;
-		return Util::ModuleAt(code) ? Util::ModuleOffset(code) : fmt::format("{} (no module)", fmt::ptr(code));
-	}
-
 	std::string DescribeObject(const void* a_object, Kind a_expected)
 	{
 		if (!a_object)
 			return "null";
-		if (!Readable(a_object, sizeof(void*)))
+		if (!Util::CodeAddress::IsReadable(a_object, sizeof(void*)))
 			return fmt::format("{} (unreadable)", fmt::ptr(a_object));
 		const auto* const table = *static_cast<const void* const* const*>(a_object);
 		const auto index = static_cast<std::size_t>(a_expected);
@@ -476,7 +332,7 @@ namespace RenderGraph::Engine::Tripwire
 		                                                       a_expected == Kind::SwapChain         ? 18 :
 		                                                                                               3;
 		const std::size_t count = pristine.state[index].load(std::memory_order_acquire) == 2 ? (std::min)(pristine.counts[index], base) : 0;
-		if (!Readable(table, (std::max)(count, std::size_t{ 3 }) * sizeof(void*)))
+		if (!Util::CodeAddress::IsReadable(table, (std::max)(count, std::size_t{ 3 }) * sizeof(void*)))
 			return fmt::format("{} (its vtable {} is unreadable)", fmt::ptr(a_object), fmt::ptr(table));
 
 		const auto names = SlotNames(a_expected);
@@ -488,14 +344,11 @@ namespace RenderGraph::Engine::Tripwire
 			// An inline detour leaves the slot as it was and changes the method's code.
 			if (target == method) {
 				++own;
-				target = JumpTarget(method);
-				if (!target)
-					continue;
-				target = PastStubs(target);
-				if (IsOwnCode(target))
+				target = Util::CodeAddress::JumpTarget(method);
+				if (!target || Util::CodeAddress::IsOwnCode(Util::CodeAddress::PastStubs(target)))
 					continue;
 			}
-			others += fmt::format("{}{} -> {}", others.empty() ? "" : ", ", slot < names.size() ? names[slot] : "?", DescribeCode(target));
+			others += fmt::format("{}{} -> {}", others.empty() ? "" : ", ", slot < names.size() ? names[slot] : "?", Util::CodeAddress::DescribeTarget(target));
 		}
 
 		if (IsHandle(a_object)) {
@@ -510,17 +363,17 @@ namespace RenderGraph::Engine::Tripwire
 
 	std::string ReplacingModule(const void* a_object)
 	{
-		if (!Readable(a_object, sizeof(void*)) || IsHandle(a_object))
+		if (!Util::CodeAddress::IsReadable(a_object, sizeof(void*)) || IsHandle(a_object))
 			return {};
 		const auto* const table = *static_cast<const void* const* const*>(a_object);
-		if (const HMODULE module = Util::ModuleAt(table); module && !IsOwnCode(table))
+		if (const HMODULE module = Util::ModuleAt(table); module && !Util::CodeAddress::IsOwnCode(table))
 			return Util::ModuleFileName(module);
 		// A copied vtable lives on the heap: the first method that is not CS's names its maker. Every swap chain has 18.
-		if (!Readable(table, 18 * sizeof(void*)))
+		if (!Util::CodeAddress::IsReadable(table, 18 * sizeof(void*)))
 			return {};
 		for (std::size_t slot = 0; slot < 18; ++slot) {
-			const void* const method = Readable(table[slot], 16) ? PastStubs(table[slot]) : nullptr;
-			if (const HMODULE module = method ? Util::ModuleAt(method) : nullptr; module && !IsOwnCode(method))
+			const void* const method = Util::CodeAddress::PastStubs(table[slot]);
+			if (const HMODULE module = Util::ModuleAt(method); module && !Util::CodeAddress::IsOwnCode(method))
 				return Util::ModuleFileName(module);
 		}
 		return {};
@@ -569,14 +422,14 @@ namespace RenderGraph::Engine::Tripwire
 	void HandleCore::Record(const char* a_method, const void* a_caller, std::string_view a_detail) const
 	{
 		a_caller = ForeignDraws::JudgedCaller(a_caller);
-		if (!IsOwnCode(a_caller) && !IsGameCode(a_caller)) {
+		if (!Util::CodeAddress::IsOwnCode(a_caller) && !Util::CodeAddress::IsGameCode(a_caller)) {
 			PluginGaps::Note(a_caller, InterfaceName(kind), a_method, "not supported, so it fails or returns null", a_detail);
 			return;
 		}
 		static auto* const seen = new Util::OnceSet;  // never destroyed: handles are called during shutdown
 		if (seen->First(a_caller, a_method, a_detail))
 			logger::warn("[ORG] tripwire: {}::{}{} from {}, failed (handle \"{}\")", InterfaceName(kind), a_method,
-				a_detail.empty() ? std::string() : fmt::format("({})", a_detail), DescribeCaller(a_caller), Name());
+				a_detail.empty() ? std::string() : fmt::format("({})", a_detail), Util::CodeAddress::Describe(a_caller), Name());
 	}
 
 	namespace Detail
@@ -598,7 +451,7 @@ namespace RenderGraph::Engine::Tripwire
 
 		const void* ThroughPatches(const void* a_caller)
 		{
-			if (!a_caller || IsGameCode(a_caller) || IsOwnCode(a_caller))
+			if (!a_caller || Util::CodeAddress::IsGameCode(a_caller) || Util::CodeAddress::IsOwnCode(a_caller))
 				return a_caller;
 			// A patch's code only runs once the patch is in place, so the first call from it finds it in the slots, and later calls need no check.
 			const auto address = reinterpret_cast<std::uintptr_t>(a_caller);
@@ -606,7 +459,7 @@ namespace RenderGraph::Engine::Tripwire
 			if (verdict.caller != a_caller) {
 				const PatchMap* const map = CurrentPatchMap();
 				verdict = { a_caller, map, -1, 0 };
-				if (const auto function = FunctionStart(a_caller))
+				if (const auto function = Util::CodeAddress::FunctionStart(a_caller))
 					if (const auto hook = std::ranges::find(map->hooks, function, &PatchMap::Hook::function); hook != map->hooks.end())
 						verdict.hook = static_cast<std::int32_t>(hook - map->hooks.begin());
 			}
@@ -634,7 +487,7 @@ namespace RenderGraph::Engine::Tripwire
 				logger::info(
 					"[ORG] tripwire: {} vtable slot {} leads to {}, a patch by another plugin; a call through it is judged by the patch's "
 					"caller (first: {})",
-					InterfaceName(hook.kind), hook.slot, DescribeCaller(hook.address), DescribeCaller(patchCaller));
+					InterfaceName(hook.kind), hook.slot, Util::CodeAddress::Describe(hook.address), Util::CodeAddress::Describe(patchCaller));
 			return patchCaller;
 		}
 
@@ -645,7 +498,7 @@ namespace RenderGraph::Engine::Tripwire
 			const void* vtable = *static_cast<const void* const*>(a_object);
 			if (!vtable)
 				return nullptr;  // a kind with no handle yet has a null entry
-			if (!OwnImage().Holds(vtable)) {
+			if (!Util::CodeAddress::IsOwnCode(vtable)) {
 				// Unless another plugin gave one of the engine's own objects a vtable of its own.
 				if (const auto* const kept = g_kept.load(std::memory_order_acquire))
 					for (const auto& entry : kept->entries)

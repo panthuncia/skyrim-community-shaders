@@ -1,7 +1,6 @@
 #include "MeshReleaseWatch.h"
 
 #include "EnginePorts/Buffers/EngineBuffers.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
@@ -10,6 +9,7 @@
 #include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "Snapshot/Holders.h"
+#include "Utils/CodeAddress.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -94,7 +94,7 @@ namespace SceneRenderer::MeshReleaseWatch
 		{
 			static std::atomic_flag logged;
 			if (!logged.test_and_set(std::memory_order_relaxed))
-				logger::info("[DCLF] {} releases meshes itself: the shapes that drew them are compared", ::RenderGraph::Engine::Tripwire::ModuleNameAt(a_caller));
+				logger::info("[DCLF] {} releases meshes itself: the shapes that drew them are compared", Util::CodeAddress::ModuleNameAt(a_caller));
 			// The mark on the mesh refuses a capture from a load that has it.
 			SceneTracker::Get().PushWritten(a_mesh, [&] {
 				SceneCapture::Update update;

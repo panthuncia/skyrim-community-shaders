@@ -7,6 +7,7 @@
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "RenderGraph/Fatal.h"
+#include "Utils/CodeAddress.h"
 #include "Utils/Switches.h"
 #include "Utils/WinApi.h"
 
@@ -166,12 +167,12 @@ namespace RenderGraph::Engine::Native
 
 	void NoteDeviceCreationCaller(const void* a_caller)
 	{
-		logger::info("[ORG native] device creation: CS's hook was called by {}", Tripwire::DescribeCode(a_caller));
+		logger::info("[ORG native] device creation: CS's hook was called by {}", Util::CodeAddress::DescribeTarget(a_caller));
 	}
 
 	void BeforeInitD3D(const void* a_caller, const void* a_target)
 	{
-		logger::info("[ORG native] InitD3D: CS's hook was called by {} and calls {}", Tripwire::DescribeCode(a_caller), Tripwire::DescribeCode(a_target));
+		logger::info("[ORG native] InitD3D: CS's hook was called by {} and calls {}", Util::CodeAddress::DescribeTarget(a_caller), Util::CodeAddress::DescribeTarget(a_target));
 		LogOtherModules();
 		const auto problems = FieldProblems();
 		g_replacedBefore = !problems.empty();

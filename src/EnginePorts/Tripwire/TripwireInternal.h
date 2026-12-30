@@ -4,6 +4,7 @@
 
 #include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
+#include "Utils/CodeAddress.h"
 
 #include <d3d11_4.h>
 #include <dxgi1_6.h>
@@ -29,7 +30,7 @@ namespace RenderGraph::Engine::Tripwire
 		inline void NoteUpgradeRefused(const HandleCore& a_core, REFIID a_riid, const void* a_caller)
 		{
 			// CS's own code probes these often.
-			if (IsOwnCode(a_caller))
+			if (Util::CodeAddress::IsOwnCode(a_caller))
 				return;
 			PluginGaps::Note(Detail::ThroughPatches(a_caller), InterfaceName(a_core.kind), "QueryInterface", "a later interface, answered with E_NOINTERFACE",
 				fmt::format("{:08X}", a_riid.Data1));

@@ -526,7 +526,7 @@ namespace RenderGraph::Engine::Tripwire
 		{
 			static std::mutex lock;
 			static auto* const logged = new std::unordered_set<std::string>;  // never destroyed: plugins may call during shutdown
-			auto plugin = ModuleNameAt(a_caller);                             // takes the loader's lock, so before this one
+			auto plugin = Util::CodeAddress::ModuleNameAt(a_caller);                             // takes the loader's lock, so before this one
 			{
 				const std::scoped_lock guard(lock);
 				if (!logged->insert(plugin).second)

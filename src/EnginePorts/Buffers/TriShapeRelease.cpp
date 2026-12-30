@@ -2,7 +2,7 @@
 
 #include "EnginePorts/Buffers/BufferBacking.h"
 #include "EnginePorts/Buffers/EngineBuffers.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
+#include "Utils/CodeAddress.h"
 
 #include <atomic>
 #include <intrin.h>
@@ -21,7 +21,7 @@ namespace RenderGraph::Engine::Buffers
 				// whoever dropped the geometry's last reference.
 				const void* caller = _ReturnAddress();
 				// Before the release: the address can't belong to another mesh yet when the handler takes its place in the order of writes.
-				if (a_triShape && !Tripwire::IsGameCode(caller) && !Tripwire::IsOwnCode(caller))
+				if (a_triShape && !Util::CodeAddress::IsGameCode(caller) && !Util::CodeAddress::IsOwnCode(caller))
 					if (const auto handler = g_onPluginRelease.load(std::memory_order_acquire))
 						handler(a_triShape, caller);
 				func(a_renderer, a_triShape);

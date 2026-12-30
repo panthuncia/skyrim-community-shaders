@@ -17,20 +17,12 @@ namespace CameraLatency::LookHooks
 		// The most branches into other modules listed for one function.
 		constexpr std::size_t kMaxBranchesListed = 8;
 
-		/** @brief A vtable's entries are code; the next vtable's RTTI pointer is not. */
-		bool IsCode(std::uintptr_t a_address)
-		{
-			MEMORY_BASIC_INFORMATION info{};
-			return a_address && VirtualQuery(reinterpret_cast<LPCVOID>(a_address), &info, sizeof(info)) && info.State == MEM_COMMIT &&
-			       (info.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
-		}
-
 		std::string Where(std::uintptr_t a_address)
 		{
 			const auto to = CC::FollowJumps(a_address);
 			if (CC::InGameCode(to))
 				return fmt::format("the game (+{:#x})", CC::Offset(to));
-			const bool own = CC::ModuleAt(to) == CC::OwnModule();
+			const bool own = CC::IsOwnCode(to);
 			return fmt::format("{}{}", CC::ModuleName(a_address), own ? " (CS)" : "");
 		}
 
@@ -54,10 +46,9 @@ namespace CameraLatency::LookHooks
 				if (op != 0xE8 && op != 0xE9)
 					continue;
 				const auto target = CC::BranchTarget(at);
-				if (CC::InGameCode(target) || !IsCode(target))
+				if (CC::InGameCode(target) || !CC::IsExecutable(target))
 					continue;
-				const auto module = CC::ModuleAt(CC::FollowJumps(target));
-				if (!module || reinterpret_cast<std::uintptr_t>(module) == REL::Module::get().base())
+				if (const auto to = CC::FollowJumps(target); !CC::ModuleAt(to) || CC::IsGameCode(to))
 					continue;
 				if (++listed > kMaxBranchesListed) {
 					out.push_back("more branches not listed");
@@ -117,7 +108,7 @@ namespace CameraLatency::LookHooks
 			std::string held;
 			if (!now)
 				held = "overwritten: the site is no longer a branch, so CS's hook does not run";
-			else if (CC::ModuleAt(CC::FollowJumps(now)) == CC::OwnModule())
+			else if (CC::IsOwnCode(CC::FollowJumps(now)))
 				held = "held by CS";
 			else
 				held = fmt::format("taken over by {}: CS's hook runs only if it calls on", Where(now));
@@ -163,11 +154,12 @@ namespace CameraLatency::LookHooks
 				continue;
 			for (std::size_t i = 0; i < table.cap; ++i) {
 				const auto entry = reinterpret_cast<const std::uintptr_t*>(vtable)[i];
-				if (!IsCode(entry))
+				// The table's entries are code; the next table's RTTI pointer is not.
+				if (!CC::IsExecutable(entry))
 					break;
 				if (!CC::InGameCode(entry)) {
 					// CS's own slots are listed above.
-					if (CC::ModuleAt(CC::FollowJumps(entry)) == CC::OwnModule())
+					if (CC::IsOwnCode(CC::FollowJumps(entry)))
 						continue;
 					lines.push_back(fmt::format("{} slot {:#x}: replaced by {}", table.name, i, Where(entry)));
 					++found;

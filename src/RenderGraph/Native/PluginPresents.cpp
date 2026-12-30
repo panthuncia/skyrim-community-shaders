@@ -2,11 +2,11 @@
 #include "RenderGraph/Native/PluginPresents.h"
 
 #include "EnginePorts/Tripwire/ForeignDraws.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "StallProbe.h"
 #include "Utils/AtomicStats.h"
+#include "Utils/CodeAddress.h"
 #include "Utils/Modules.h"
 #include "Utils/Switches.h"
 
@@ -209,7 +209,7 @@ namespace RenderGraph::Engine::Native::PluginPresents
 			static std::once_flag s_full;
 			std::call_once(s_full, [&] {
 				logger::warn("[ORG native] the swap chain's Present has more than {} hooks; {} runs on the render thread", kMaxHooks,
-					Tripwire::DescribeCaller(reinterpret_cast<const void*>(found)));
+					Util::CodeAddress::Describe(reinterpret_cast<const void*>(found)));
 			});
 			return;
 		}
@@ -217,7 +217,7 @@ namespace RenderGraph::Engine::Native::PluginPresents
 			return;
 		g_top.store(entry, std::memory_order_release);
 		logger::info("[ORG native] the swap chain's Present is hooked by {}; the hook runs on the game thread at each routed update's end, and not on the render thread",
-			found == g_entries[top] ? std::string("a patch of its code") : Tripwire::DescribeCaller(reinterpret_cast<const void*>(found)));
+			found == g_entries[top] ? std::string("a patch of its code") : Util::CodeAddress::Describe(reinterpret_cast<const void*>(found)));
 	}
 
 	void RunAtUpdateEnd()

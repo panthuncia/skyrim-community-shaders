@@ -9,6 +9,7 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
+#include "Utils/CodeAddress.h"
 #include "Utils/Switches.h"
 
 #include <algorithm>
@@ -86,7 +87,7 @@ namespace RenderGraph::Engine::DrawCensus
 			if (a_caller == lastCaller)
 				return lastResult;
 			std::uint64_t id = 0, within = 0;
-			lastResult = Tripwire::GameFunction(a_caller, id, within) && DrawFunctionOf(id) != nullptr;
+			lastResult = Util::CodeAddress::GameFunction(a_caller, id, within) && DrawFunctionOf(id) != nullptr;
 			lastCaller = a_caller;
 			return lastResult;
 		}
@@ -175,13 +176,13 @@ namespace RenderGraph::Engine::DrawCensus
 				}
 			}
 			if (first)
-				logger::info("[ORG] scene views: the engine renders a scene from {} on {}", Tripwire::DescribeCaller(a_view.caller), thread);
+				logger::info("[ORG] scene views: the engine renders a scene from {} on {}", Util::CodeAddress::Describe(a_view.caller), thread);
 			if (firstFall) {
-				logger::error("[ORG] scene views: the scene from {} on {} fell through to the engine: {} of its draws were dropped", Tripwire::DescribeCaller(a_view.caller),
+				logger::error("[ORG] scene views: the scene from {} on {} fell through to the engine: {} of its draws were dropped", Util::CodeAddress::Describe(a_view.caller),
 					thread, a_view.dropped);
 				if (EngineDrawTap())
 					::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::EngineDraw, ::RenderGraph::Frame::SegmentId::Count,
-						fmt::format("the engine's scene from {} fell through: {} draws dropped", Tripwire::DescribeCaller(a_view.caller), a_view.dropped));
+						fmt::format("the engine's scene from {} fell through: {} draws dropped", Util::CodeAddress::Describe(a_view.caller), a_view.dropped));
 			}
 		}
 
@@ -199,7 +200,7 @@ namespace RenderGraph::Engine::DrawCensus
 					calls += counts.calls;
 					fellCalls += counts.fellThrough;
 					auto& out = counts.fellThrough ? fell : claimed;
-					out += fmt::format("{}{} on {}: {} calls", out.empty() ? "" : "; ", Tripwire::DescribeCaller(key.first), key.second, counts.calls);
+					out += fmt::format("{}{} on {}: {} calls", out.empty() ? "" : "; ", Util::CodeAddress::Describe(key.first), key.second, counts.calls);
 					if (counts.fellThrough)
 						out += fmt::format(", {} fell through ({} draws)", counts.fellThrough, counts.dropped);
 					counts.calls = counts.fellThrough = counts.dropped = 0;
@@ -234,15 +235,15 @@ namespace RenderGraph::Engine::DrawCensus
 			} else {
 				// DispatchCSShader tail-jumps into the context, so walk from the first frame outside CS.
 				i = 0;
-				while (i < count && Tripwire::IsOwnCode(frames[i]))
+				while (i < count && Util::CodeAddress::IsOwnCode(frames[i]))
 					++i;
 			}
 			std::size_t up = 0;
 			for (; i < count && up < a_key.up.size(); ++i) {
 				void* frame = frames[i];
-				if (Tripwire::IsGameCode(frame))
+				if (Util::CodeAddress::IsGameCode(frame))
 					a_key.up[up++] = frame;
-				else if (!a_key.viaCs && t_dispatchScope == 0 && Tripwire::IsOwnCode(frame))
+				else if (!a_key.viaCs && t_dispatchScope == 0 && Util::CodeAddress::IsOwnCode(frame))
 					a_key.viaCs = frame;
 			}
 		}
@@ -267,12 +268,12 @@ namespace RenderGraph::Engine::DrawCensus
 		std::string FunctionName(const void* a_site)
 		{
 			std::uint64_t id = 0, within = 0;
-			if (Tripwire::GameFunction(a_site, id, within)) {
+			if (Util::CodeAddress::GameFunction(a_site, id, within)) {
 				if (const auto* function = DrawFunctionOf(id))
 					return fmt::format("{} ({}/{})", function->name, function->se, function->ae);
 				return fmt::format("ID {}", id);
 			}
-			return Tripwire::DescribeCaller(a_site);
+			return Util::CodeAddress::Describe(a_site);
 		}
 
 		const char* SlotName(std::uint16_t a_slot)
@@ -339,7 +340,7 @@ namespace RenderGraph::Engine::DrawCensus
 		bool GroupDraw(const void* a_site)
 		{
 			std::uint64_t id = 0, within = 0;
-			return Tripwire::GameFunction(a_site, id, within) && id == REL::RelocationID(75479, 77265).id();
+			return Util::CodeAddress::GameFunction(a_site, id, within) && id == REL::RelocationID(75479, 77265).id();
 		}
 
 		/** @brief Whether a game draw outside every draw function is a tap error. */
@@ -360,7 +361,7 @@ namespace RenderGraph::Engine::DrawCensus
 				if (!EngineDrawTap() && !GroupDraw(site))
 					return;
 				::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::EngineDraw, ::RenderGraph::Frame::SegmentId::Count,
-					fmt::format("engine {} in {} at {}, dropped by the engine's context", SlotName(a_slot), FunctionName(site), Tripwire::DescribeCaller(site)));
+					fmt::format("engine {} in {} at {}, dropped by the engine's context", SlotName(a_slot), FunctionName(site), Util::CodeAddress::Describe(site)));
 			};
 			DrawKey key;
 			Walk(a_caller, key);
@@ -377,21 +378,21 @@ namespace RenderGraph::Engine::DrawCensus
 			std::string chain;
 			for (const void* frame : key.up)
 				if (frame)
-					chain += fmt::format(" <- {}", Tripwire::DescribeCaller(frame));
+					chain += fmt::format(" <- {}", Util::CodeAddress::Describe(frame));
 			{
 				std::lock_guard guard(callers.lock);
 				callers.byChain[{ site, key.up[0], key.up[1], key.up[2] }].name = fmt::format("{}{}", FunctionName(site), chain);
 			}
 			if (key.viaCs)
-				chain += fmt::format(" (via CS {})", Tripwire::DescribeCaller(key.viaCs));
+				chain += fmt::format(" (via CS {})", Util::CodeAddress::Describe(key.viaCs));
 			{
 				std::array<void*, 48> frames{};
 				const USHORT count = RtlCaptureStackBackTrace(0, static_cast<DWORD>(frames.size()), frames.data(), nullptr);
 				std::size_t game = 0;
 				std::string further;
 				for (USHORT i = 0; i < count; ++i)
-					if (Tripwire::IsGameCode(frames[i]) && game++ >= 4 && game <= 12)
-						further += fmt::format(" <- {}", Tripwire::DescribeCaller(frames[i]));
+					if (Util::CodeAddress::IsGameCode(frames[i]) && game++ >= 4 && game <= 12)
+						further += fmt::format(" <- {}", Util::CodeAddress::Describe(frames[i]));
 				if (!further.empty())
 					chain += fmt::format("; further up{}", further);
 			}
@@ -399,7 +400,7 @@ namespace RenderGraph::Engine::DrawCensus
 			View(key);
 			chain += fmt::format("; vertex shader {:#x}, pixel shader {:#x}, target {} depth {}", key.vertex, key.pixel, key.target, key.depth);
 			logger::error("[ORG] engine draws: engine {} in {} at {}{} was dropped by the engine's context (first from these callers)", SlotName(a_slot),
-				FunctionName(site), Tripwire::DescribeCaller(site), chain);
+				FunctionName(site), Util::CodeAddress::Describe(site), chain);
 			tapError();
 		}
 
@@ -413,11 +414,11 @@ namespace RenderGraph::Engine::DrawCensus
 			(void)a_slot;
 			(void)a_caller;
 #else
-			if (!EngineCensusTap() || !Tripwire::IsGameCode(a_caller))
+			if (!EngineCensusTap() || !Util::CodeAddress::IsGameCode(a_caller))
 				return;
 			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::EngineDraw, ::RenderGraph::Frame::SegmentId::Count,
 				fmt::format("engine {} at {} came from outside every draw function, and the engine's context dropped it", SlotName(a_slot),
-					Tripwire::DescribeCaller(a_caller)));
+					Util::CodeAddress::Describe(a_caller)));
 #endif
 		}
 

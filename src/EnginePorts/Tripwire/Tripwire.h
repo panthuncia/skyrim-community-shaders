@@ -217,27 +217,11 @@ namespace RenderGraph::Engine::Tripwire
 		return Unwrap(static_cast<std::conditional_t<std::is_const_v<T>, const Real, Real>*>(real));
 	}
 
-	/** @brief Names a code address for logs, with the Address Library ID and offset for game code. */
-	std::string DescribeCaller(const void* a_address);
-
-	/** @brief The module and offset a code address leads to, past the jump stubs of hook libraries. */
-	std::string DescribeCode(const void* a_address);
-
 	/** @brief For logs: whose vtable the object has and which slots other plugins patched. Safe on a pointer that is not an object. Slow. */
 	std::string DescribeObject(const void* a_object, Kind a_expected);
 
 	/** @brief The DLL that made or patched an object that is not CS's handle, or empty when it cannot be told. */
 	std::string ReplacingModule(const void* a_object);
-
-	/** @brief The file name of the module a_address lies in. */
-	std::string ModuleNameAt(const void* a_address);
-
-	bool IsOwnCode(const void* a_address);
-
-	bool IsGameCode(const void* a_address);
-
-	/** @brief The Address Library ID of the game function holding a_address and the offset in it. Any thread. */
-	bool GameFunction(const void* a_address, std::uint64_t& a_id, std::uint64_t& a_within);
 
 	std::shared_ptr<const void> OwnerOf(const void* a_object);
 

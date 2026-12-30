@@ -1,6 +1,7 @@
 #include "EnginePorts/Tripwire/ForeignDraws/SideObjects.h"
 
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Utils/CodeAddress.h"
 #include "Utils/Modules.h"
 
 #include <intrin.h>
@@ -65,7 +66,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideObjects
 			auto& kept = s_verdicts[(address ^ (address >> 8)) % s_verdicts.size()];
 			if (const auto value = kept.load(std::memory_order_relaxed); value >> 1 == address)
 				return (value & 1) != 0;
-			bool plugin = !IsOwnCode(a_caller) && !IsGameCode(a_caller);
+			bool plugin = !Util::CodeAddress::IsOwnCode(a_caller) && !Util::CodeAddress::IsGameCode(a_caller);
 			// Code in no module is a plugin's: a hook library's trampoline or a script engine's.
 			if (const HMODULE module = plugin ? Util::ModuleAt(a_caller) : nullptr) {
 				plugin = !IsSystemCode(module);
@@ -155,6 +156,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideObjects
 		DWORD ignored = 0;
 		::VirtualProtect(slot, sizeof(*slot), protection, &ignored);
 		if (index == 0)
-			logger::info("[ORG] foreign draws: plugins' own D3D11 objects answer GetDevice with the engine's device ({} patched)", ModuleNameAt(vtable));
+			logger::info("[ORG] foreign draws: plugins' own D3D11 objects answer GetDevice with the engine's device ({} patched)", Util::CodeAddress::ModuleNameAt(vtable));
 	}
 }

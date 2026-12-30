@@ -45,7 +45,7 @@ namespace RenderGraph::Engine::Native
 			const auto count = RtlCaptureStackBackTrace(1, static_cast<ULONG>(std::size(frames)), frames, nullptr);
 			std::uintptr_t caller = 0;
 			for (USHORT i = 0; i < count && !caller; ++i)
-				if (const auto at = reinterpret_cast<std::uintptr_t>(frames[i]); !CodeCheck::InModule(at, CodeCheck::OwnModule()))
+				if (const auto at = reinterpret_cast<std::uintptr_t>(frames[i]); !CodeCheck::IsOwnCode(at))
 					caller = at;
 			static std::mutex lock;
 			static std::set<HMODULE> seen;
