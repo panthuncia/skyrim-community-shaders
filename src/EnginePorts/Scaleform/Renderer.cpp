@@ -885,25 +885,18 @@ namespace RenderGraph::Engine::Scaleform
 		using BookPreDisplay = OffscreenPreDisplay<Frame::MemoryDemand::Use::Book>;
 		using MapPreDisplay = OffscreenPreDisplay<Frame::MemoryDemand::Use::LocalMap>;
 
-		/** @brief Marks the thread's allocations as the UI's, as DrawInterface does: the context id in the executable's TLS block. */
+		/** @brief Marks the thread's allocations as the UI's, as DrawInterface does. */
 		class UiMemoryContext
 		{
 		public:
-			UiMemoryContext()
-			{
-				constexpr std::uint32_t kUiContext = 0x46;
-				constexpr std::size_t kContextInTls = 0x768;
-				static const REL::Relocation<std::uint32_t*> tlsIndex{ RELOCATION_ID(528600, 415542) };
-				auto* const* tls = reinterpret_cast<std::byte* const*>(__readgsqword(0x58));  // the thread's TLS blocks, one a module
-				context = reinterpret_cast<std::uint32_t*>(tls[*tlsIndex.get()] + kContextInTls);
-				saved = std::exchange(*context, kUiContext);
-			}
-			~UiMemoryContext() { *context = saved; }
+			UiMemoryContext() :
+				saved(std::exchange(RE::GetStaticTLSData()->taskFlag, 0x46))
+			{}
+			~UiMemoryContext() { RE::GetStaticTLSData()->taskFlag = saved; }
 			UiMemoryContext(const UiMemoryContext&) = delete;
 			UiMemoryContext& operator=(const UiMemoryContext&) = delete;
 
 		private:
-			std::uint32_t* context;
 			std::uint32_t saved;
 		};
 

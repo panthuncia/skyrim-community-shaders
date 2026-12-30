@@ -44,7 +44,4 @@ namespace Snapshot::SideEffects
 
 	/** @brief One log line of the counters since the last call. */
 	std::string TakeStatsLine();
-
-	/** @brief Null before the calling thread has a slot in Skyrim's TLS. */
-	std::byte* EngineTls();
 }

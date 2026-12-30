@@ -566,9 +566,9 @@ namespace Snapshot::SideEffects
 		/** @brief The main thread's render-unsafe bit (TLS +0x688). Fatal unless the thread signals stage set 1 (+0x880). */
 		std::uint32_t MainThreadBit()
 		{
-			const auto* tls = EngineTls();
-			const auto bit = tls ? *reinterpret_cast<const std::uint32_t*>(tls + 0x688) : 0u;
-			const auto set = tls ? *reinterpret_cast<const std::uint32_t*>(tls + 0x880) : 0u;
+			const auto* tls = reinterpret_cast<const std::byte*>(RE::GetStaticTLSData());
+			const auto bit = *reinterpret_cast<const std::uint32_t*>(tls + 0x688);
+			const auto set = *reinterpret_cast<const std::uint32_t*>(tls + 0x880);
 			if (set != 1 || std::popcount(bit) != 1)
 				RenderGraph::Fatal("snapshot side effects", fmt::format("the main thread's stage set is {} and its render-unsafe bit {:#x}; expected set 1 and one bit", set, bit));
 			return bit;
@@ -713,22 +713,6 @@ namespace Snapshot::SideEffects
 		// Last, since the engine's later writers start here.
 		for (std::uint32_t stage = 5; stage <= 9; ++stage)
 			SetStageEvent::Signal(stage);
-	}
-
-	std::byte* EngineTls()
-	{
-		static const DWORD index = [] {
-			const auto base = REL::Module::get().base();
-			const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-			const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
-			const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS];
-			if (!dir.VirtualAddress)
-				RenderGraph::Fatal("snapshot side effects", "the game has no TLS directory, so the main thread's render-unsafe bit cannot be read");
-			const auto* tls = reinterpret_cast<const IMAGE_TLS_DIRECTORY64*>(base + dir.VirtualAddress);
-			return *reinterpret_cast<const DWORD*>(tls->AddressOfIndex);
-		}();
-		auto** slots = reinterpret_cast<std::byte**>(__readgsqword(0x58));
-		return slots ? slots[index] : nullptr;
 	}
 
 	RenderHalfScope::RenderHalfScope() { t_renderHalf = true; }

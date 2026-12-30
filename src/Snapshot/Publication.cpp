@@ -87,11 +87,11 @@ namespace Snapshot
 			std::vector<CaptureFn> captures;
 			std::vector<CaptureFn> firstFrames;
 			std::vector<UpdateEndFn> updateEnds;
-			std::shared_ptr<const FrameSnapshot> previous;   // the last published
-			std::shared_ptr<const FrameSnapshot> building;   // the newest game update's, never a frame-only one
-			std::shared_ptr<const FrameSnapshot> updateEnd;  // for UpdateEndAtTick
-			bool stepsAtTick = false;                        // whether a routed update's test steps run there too
-			std::int64_t pacedNs = 0;                        // the update-rate cap's waits since the last publish
+			std::shared_ptr<const FrameSnapshot> previous;  // the last published
+			std::shared_ptr<const FrameSnapshot> building;  // the newest game update's, never a frame-only one
+			bool endsAtTick = false;                        // an update waits for UpdateEndAtTick
+			bool stepsAtTick = false;                       // and its test steps too, for a routed one
+			std::int64_t pacedNs = 0;                       // the update-rate cap's waits since the last publish
 			std::uint64_t nextId = 1;
 			RE::FormID previousCell = 0;   // by form id, since an address can be reused
 			RE::FormID previousWorld = 0;  // 0 for an interior
@@ -364,16 +364,14 @@ namespace Snapshot
 		void UpdateEndAtTick()
 		{
 			auto& game = Game();
-			auto snapshot = std::exchange(game.updateEnd, nullptr);
-			if (!snapshot)
+			if (!std::exchange(game.endsAtTick, false))
 				return;
 			const bool outer = std::exchange(t_inGameUpdate, true);
 			for (const auto fn : game.updateEnds)
-				fn(*snapshot);
+				fn(*game.building);
 			if (std::exchange(game.stepsAtTick, false))
 				Testing::OnGamePresent();
 			t_inGameUpdate = outer;
-			Retire::LetGo(std::move(snapshot));
 		}
 
 		::Diagnostics::Capture::Rows updateRows{ "motion/updates.csv",
@@ -523,7 +521,7 @@ namespace Snapshot
 				}
 				StallProbe::OnLookHop(StallProbe::LookHop::DrawOut, 0.0f, 0.0f, published->id);
 				EndGameHalf();
-				Game().updateEnd = Game().previous;
+				Game().endsAtTick = true;
 				t_inGameUpdate = outer;
 				EndUpdate(false);
 			}
@@ -546,7 +544,7 @@ namespace Snapshot
 				}
 				// The update's end can run engine code, which must not run beside the engine's writers, so it waits for the main tick (UpdateEndAtTick).
 				EndGameHalf();
-				Game().updateEnd = a_fresh;
+				Game().endsAtTick = true;
 				Game().stepsAtTick = true;
 				const bool interfaceInline = static_cast<const Routed::FramePayload*>(a_fresh->nativeFrame.get())->interfaceInline;
 				// The producer draws the interface itself, and lockstep has no render thread, so this thread renders the update.
