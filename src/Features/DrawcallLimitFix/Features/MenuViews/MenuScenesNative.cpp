@@ -61,7 +61,6 @@
 #include "RenderGraph/FrameClock.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/WorldPass.h"
-#include "RenderGraph/PublishedResources.h"
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "ShaderCache.h"
@@ -544,49 +543,51 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return true;
 		}
 
-		/** @brief The extra shader descriptor every menu draw starts from: the frame's bits, without those that are a draw's own. */
-		std::uint32_t FrameExtraDescriptor()
+		/** @brief CS's permutation block every menu draw starts from: the frame's bits, without those that are a draw's own. */
+		Permutation MenuPermutation()
 		{
 			using Extra = State::ExtraShaderDescriptors;
-			return globals::state->permutationData.ExtraShaderDescriptor &
-			       ~(static_cast<std::uint32_t>(Extra::InWorld) | static_cast<std::uint32_t>(Extra::SourceAlphaBlend) | static_cast<std::uint32_t>(Extra::ProjectedTextureIsSRGB) | static_cast<std::uint32_t>(Extra::HairNormalFlow));
+			Permutation out;
+			out.extra = globals::state->permutationData.ExtraShaderDescriptor &
+			            ~(static_cast<std::uint32_t>(Extra::InWorld) | static_cast<std::uint32_t>(Extra::SourceAlphaBlend) | static_cast<std::uint32_t>(Extra::ProjectedTextureIsSRGB) | static_cast<std::uint32_t>(Extra::HairNormalFlow));
+			// A menu scene is shown as UI, so with linear lighting its shaders write display values.
+			auto& linear = globals::features::linearLighting;
+			out.renderToUI = linear.loaded && linear.IsLinearLightingActive() ? 1u : 0u;
+			return out;
 		}
 
-		/** @brief CS's permutation block for a Lighting draw. */
+		/** @brief The permutation block of a Lighting draw. */
 		Permutation PermutationOf(const LightingFacts& a_facts)
 		{
-			Permutation out;
-			out.extra = FrameExtraDescriptor();
+			auto out = MenuPermutation();
 			if (a_facts.hairNormalFlow)
 				out.extra |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::HairNormalFlow);
 			if (a_facts.projected && a_facts.projected->diffuseSRGB)
 				out.extra |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::ProjectedTextureIsSRGB);
-			auto& linear = globals::features::linearLighting;
-			if (!linear.loaded || !linear.IsLinearLightingActive())
-				return out;
-			// A menu scene is shown as UI, so its shaders write display values.
-			out.renderToUI = 1;
 			// With RenderToUI set only a water reflection source is in working space.
-			out.baseTextureIsWorking = a_facts.waterReflection;
+			out.baseTextureIsWorking = out.renderToUI && a_facts.waterReflection;
 			return out;
 		}
 
-		/** @brief CS's permutation block for an Effect draw of a_geometry. */
-		Permutation EffectPermutationOf(const RE::BSGeometry& a_geometry)
+		/** @brief The permutation block of an Effect draw of a_geometry, whose properties a_facts holds when it is a copied membrane. */
+		Permutation EffectPermutationOf(const RE::BSGeometry& a_geometry, const MembraneFacts* a_facts)
 		{
-			Permutation out;
-			out.extra = FrameExtraDescriptor();
-			auto& linear = globals::features::linearLighting;
-			if (!linear.loaded || !linear.IsLinearLightingActive())
+			auto out = MenuPermutation();
+			if (!out.renderToUI)
 				return out;
-			out.renderToUI = 1;
-			const auto* property = a_geometry.GetGeometryRuntimeData().shaderProperty.get();
-			const auto* alpha = a_geometry.GetGeometryRuntimeData().alphaProperty.get();
-			if (property && alpha && LinearLighting::DecodesSourceAlpha(property->flags.underlying(), alpha->alphaFlags))
+			bool decodes = false;
+			if (a_facts)
+				decodes = a_facts->alpha && LinearLighting::DecodesSourceAlpha(a_facts->flags, a_facts->alphaFlags);
+			else {
+				const auto& runtime = a_geometry.GetGeometryRuntimeData();
+				const auto* property = runtime.shaderProperty.get();
+				const auto* alpha = runtime.alphaProperty.get();
+				decodes = property && alpha && LinearLighting::DecodesSourceAlpha(property->flags.underlying(), alpha->alphaFlags);
+			}
+			if (decodes)
 				out.extra |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::SourceAlphaBlend);
 			return out;
 		}
-
 	}
 
 	std::vector<float> BoneRows(const RE::BSGeometry& a_geometry)
@@ -990,23 +991,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			f.alphaThreshold = alpha->alphaThreshold;
 		}
 		return f;
-	}
-
-	namespace
-	{
-		/** @brief PermutationOf for an effect pass, from a_facts. */
-		Permutation PermutationOf(const MembraneFacts& a_facts)
-		{
-			Permutation out;
-			out.extra = FrameExtraDescriptor();
-			auto& linear = globals::features::linearLighting;
-			if (!linear.loaded || !linear.IsLinearLightingActive())
-				return out;
-			out.renderToUI = 1;
-			if (a_facts.alpha && LinearLighting::DecodesSourceAlpha(a_facts.flags, a_facts.alphaFlags))
-				out.extra |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::SourceAlphaBlend);
-			return out;
-		}
 	}
 
 	std::uint32_t MembranePassOf(const MembraneFacts& a_facts)
@@ -1561,62 +1545,58 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 	namespace
 	{
-		/** @brief Leases a_shape's buffers and gives a draw their refs, layout and range. */
-		NotDrawn LatchShape(const ShapeFacts& a_shape, bool a_dynamic, Run& a_run, Draw& a_draw,
-			RenderGraph::BufferRef& a_vertexRef, RenderGraph::BufferRef& a_indexRef, std::uint32_t* a_layout, std::uint32_t& a_stride, std::uint32_t& a_firstIndex,
-			std::string& a_detail)
+		/** @brief Leases a_shape's buffers and gives a draw and its constants their refs, layout and range. */
+		template <class Constants>
+		NotDrawn LatchShape(const ShapeFacts& a_shape, bool a_dynamic, Run& a_run, Draw& a_draw, Constants& a_constants, std::string& a_detail)
 		{
-			Family::Geometry geometry;
 			const Family::TriShape shape{ a_shape.vertexBuffer.get(), a_shape.indexBuffer.get(), a_shape.vertexDesc };
-			const auto result = Family::LatchGeometry(&shape, 0, a_shape.triangles, Family::kEveryAttribute, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, geometry, a_run.owners, &a_detail);
+			const auto result = Family::LatchTriangles(&shape, a_shape.triangles, Family::kEveryAttribute, a_draw, a_constants, a_run.owners, a_detail);
 			if (result == Family::GeometryResult::Missing)
 				return kNoBuffers;
 			if (result != Family::GeometryResult::Ok)
-				return Family::ReasonOf(result);
-			a_vertexRef = geometry.vertexRef;
-			a_indexRef = geometry.indexRef;
-			if (a_dynamic)
-				geometry.layout = (geometry.layout & ~Draws::kPositionInFirstStream) | Draws::kPositionInSecondStream;
-			a_layout[0] = static_cast<std::uint32_t>(geometry.layout);
-			a_layout[1] = static_cast<std::uint32_t>(geometry.layout >> 32);
-			a_stride = geometry.stride;
-			a_firstIndex = geometry.firstIndex;
-			a_draw.indexCount = geometry.indexCount;
+				return "its geometry could not be used";
+			if (a_dynamic) {
+				auto& high = a_constants.vertexLayout[1];
+				high = (high & ~static_cast<std::uint32_t>(Draws::kPositionInFirstStream >> 32)) | static_cast<std::uint32_t>(Draws::kPositionInSecondStream >> 32);
+			}
 			return nullptr;
 		}
-	}
 
-	NotDrawn AddGeometry(const RE::BSGeometry& a_geometry, Run& a_run, Draw& a_draw, RenderGraph::BufferRef& a_vertexRef,
-		RenderGraph::BufferRef& a_indexRef, std::uint32_t* a_layout, std::uint32_t& a_stride, std::uint32_t& a_firstIndex, std::string& a_detail,
-		const MembraneFacts* a_facts, bool a_layer)
-	{
-		const auto type = a_geometry.GetType().get();
-		// Only the Lighting and Effect builds read latched positions.
-		const bool dynamic = type == RE::BSGeometry::Type::kDynamicTriShape && (a_draw.shader == Shader::Lighting || a_draw.shader == Shader::Effect);
-		if (!MenuGeometryType(static_cast<std::uint8_t>(type)) && !dynamic)
-			return "not a BSTriShape";
-		if (dynamic && a_draw.positionsAt == ~0u) {
-			a_draw.positionsAt = a_facts ? a_facts->positionsAt : AppendPositions(a_geometry, a_run);
-			if (a_draw.positionsAt == ~0u)
-				return kNoPositions;
+		/**
+		 * @brief The draw's geometry by device address, and its index count. A skin whose palette update makes no matrices (a first-person
+		 * hand on a loading model) is left out. A world membrane (a_facts) reads only the game half's buffers and the drawn palettes. A
+		 * menu scene's draw reads its geometry: Render runs right after the root's update on the same thread, under the manager's lock, so
+		 * the palette update and the skin are read where the scene is written, as the engine's own render reads them.
+		 */
+		template <class Constants>
+		NotDrawn AddGeometry(const RE::BSGeometry& a_geometry, Run& a_run, Draw& a_draw, Constants& a_constants, std::string& a_detail, const MembraneFacts* a_facts,
+			bool a_layer)
+		{
+			const auto type = a_geometry.GetType().get();
+			// Only the Lighting and Effect builds read latched positions.
+			const bool dynamic = type == RE::BSGeometry::Type::kDynamicTriShape && (a_draw.shader == Shader::Lighting || a_draw.shader == Shader::Effect);
+			if (!MenuGeometryType(static_cast<std::uint8_t>(type)) && !dynamic)
+				return "not a BSTriShape";
+			if (dynamic && a_draw.positionsAt == ~0u) {
+				a_draw.positionsAt = a_facts ? a_facts->positionsAt : AppendPositions(a_geometry, a_run);
+				if (a_draw.positionsAt == ~0u)
+					return kNoPositions;
+			}
+			if (a_facts) {
+				if (a_facts->shape->skinMesh && !(a_facts->object && a_facts->object->paletteRows))
+					return kHidden;
+				return LatchShape(*a_facts->shape, dynamic, a_run, a_draw, a_constants, a_detail);
+			}
+			const auto shape = ShapeFactsOf(a_geometry, a_layer);
+			if (shape.skinMesh) {
+				auto* skin = a_geometry.GetGeometryRuntimeData().skinInstance.get();
+				SkinPalettes::Update(skin, a_geometry.world);
+				if (!skin->numMatrices || !skin->boneMatrices)
+					return kNoBuffers;
+			}
+			return LatchShape(shape, dynamic, a_run, a_draw, a_constants, a_detail);
 		}
-		if (a_facts) {
-			if (a_facts->shape->skinMesh && !(a_facts->object && a_facts->object->paletteRows))
-				return kHidden;
-			return LatchShape(*a_facts->shape, dynamic, a_run, a_draw, a_vertexRef, a_indexRef, a_layout, a_stride, a_firstIndex, a_detail);
-		}
-		const auto shape = ShapeFactsOf(a_geometry, a_layer);
-		if (shape.skinMesh) {
-			auto* skin = a_geometry.GetGeometryRuntimeData().skinInstance.get();
-			SkinPalettes::Update(skin, a_geometry.world);
-			if (!skin->numMatrices || !skin->boneMatrices)
-				return kNoBuffers;
-		}
-		return LatchShape(shape, dynamic, a_run, a_draw, a_vertexRef, a_indexRef, a_layout, a_stride, a_firstIndex, a_detail);
-	}
 
-	namespace
-	{
 		/** @brief Points constants about to be appended to a_run at the positions of a_draw's dynamic shape, which it holds. */
 		template <class Constants>
 		void PlacePositions(const Draw& a_draw, const Run& a_run, Constants& a_constants)
@@ -1638,48 +1618,52 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		template <class Constants>
 		NotDrawn AddShape(const DrawnShape& a_shape, Run& a_run, Draw& a_draw, Constants& a_constants, std::string& a_detail)
 		{
-			auto& c = a_constants;
 			if (a_shape.live)
-				return AddGeometry(*a_shape.live, a_run, a_draw, c.vertexRef, c.indexRef, c.vertexLayout, c.vertexStride, c.firstIndex, a_detail, nullptr, a_shape.layer);
+				return AddGeometry(*a_shape.live, a_run, a_draw, a_constants, a_detail, nullptr, a_shape.layer);
 			const auto& copied = *a_shape.copied;
 			if (!copied.triShape)
 				return "not a BSTriShape";
-			return LatchShape(copied, false, a_run, a_draw, c.vertexRef, c.indexRef, c.vertexLayout, c.vertexStride, c.firstIndex, a_detail);
+			return LatchShape(copied, false, a_run, a_draw, a_constants, a_detail);
 		}
 
-		/** @brief A texture slot of a material record and its sampler. A slot the record leaves unwritten reads the null view. */
-		NotDrawn AddTexture(ID3D11ShaderResourceView* a_view, std::uint32_t a_address, std::uint32_t a_filter, std::uint32_t a_slot, Run& a_run, std::uint32_t& a_index,
-			std::uint32_t& a_sampler, std::string& a_detail, Kind a_kind = Kind::Texture2D)
+		/** @brief The run's index of the null view of a_kind, kInvalid when it could not be made. */
+		std::uint32_t AddNullView(Kind a_kind, Run& a_run)
 		{
-			auto* view = Unwrap(a_view);
-			Util::Outcome failure;
+			auto null = GpuTextures::Get().NullOf(a_kind);
+			if (null.owner)
+				a_run.owners.push_back(std::move(null.owner));
+			return null.index;
+		}
+
+		/** @brief Slot a_slot's texture and sampler in a draw's constants. Null a_view: a slot the material leaves unwritten reads the null view. */
+		template <class Constants>
+		NotDrawn AddTexture(ID3D11ShaderResourceView* a_view, std::uint32_t a_address, std::uint32_t a_filter, std::uint32_t a_slot, Run& a_run, Constants& a_constants,
+			std::string& a_detail, Kind a_kind = Kind::Texture2D)
+		{
+			// A target a graph pass writes, such as the shadow mask, is read by its published id.
+			const auto read = [&](const std::string& a_id, std::uint32_t& a_index, std::string& a_why) {
+				const auto result = SceneDraws::Clients().ReadPublished(a_id, a_index, a_run.view);
+				if (result == Family::InputResult::Graph)
+					return true;
+				// A plugin can put any of the world's objects in a menu. A target the client cannot read is the null texture there.
+				static Util::ReasonLog s_unread("[DCLF] menu scenes: a slot reads the null texture", spdlog::level::warn);
+				s_unread.Report(std::format("t{} holds '{}': {}", a_slot, a_id, Family::ReasonOf(result)));
+				a_index = AddNullView(a_kind, a_run);
+				a_why = "no null view";
+				return a_index != GpuTextures::kInvalid;
+			};
 			// The local map draws every loaded cell from far above. Full windows of all their textures would cost far more than it shows,
 			// and waiting for them would leave holes in it.
 			const bool map = a_run.view == View::LocalMap || a_run.view == View::LocalMapFog;
-			const auto slot = Family::SlotTexture(view, a_kind, GpuTextures::Tag(GpuTextures::Source::FrameSlot, a_slot), a_index, a_run.owners, &failure,
-				map ? Family::SlotWindow::Current : Family::SlotWindow::Full);
-			if (slot == Family::SlotResult::Published) {
-				// A target a graph pass writes, such as the shadow mask, is read by its published id, so the graph orders the write first.
-				const auto id = PublishedResources::ExportedId(view);
-				const auto result = SceneDraws::Clients().ReadPublished(id, a_index, a_run.view);
-				if (result != Family::InputResult::Graph) {
-					// A plugin can put any of the world's objects in a menu. A target the client cannot read is the null texture there.
-					static Util::ReasonLog s_unread("[DCLF] menu scenes: a slot reads the null texture", spdlog::level::warn);
-					s_unread.Report(std::format("t{} holds '{}': {}", a_slot, id, Family::ReasonOf(result)));
-					auto null = GpuTextures::Get().NullOf(a_kind);
-					if (null.index == GpuTextures::kInvalid)
-						return "no null view";
-					a_index = null.index;
-					if (null.owner)
-						a_run.owners.push_back(std::move(null.owner));
-				}
-			} else if (slot != Family::SlotResult::Ok) {
-				a_detail = GpuTextures::DescribeFailure(view, a_slot, failure);
-				const bool streaming = failure.Waits();
-				return streaming ? kStreaming : "one of its textures could not be used";
+			switch (Family::BindSlot(Unwrap(a_view), a_kind, a_slot, a_address, a_filter, read, a_constants, a_run.owners, a_detail,
+				map ? Family::SlotWindow::Current : Family::SlotWindow::Full)) {
+			case Family::PassResult::Drawn:
+				return nullptr;
+			case Family::PassResult::LeftOut:
+				return kStreaming;
+			default:
+				return "one of its textures could not be used";
 			}
-			a_sampler = Family::SlotSampler(a_address, a_filter, a_run.owners);
-			return a_sampler == GpuTextures::kInvalid ? "its sampler modes have no graph sampler" : nullptr;
 		}
 
 		/** @brief The frame rows a draw reads (b12), appended once per run. */
@@ -1790,16 +1774,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			c.renderToUI = a_run.view == View::LocalMap ? 0u : permutation.renderToUI;
 			if (const NotDrawn why = AddShape(a_shape, a_run, draw, c, a_detail))
 				return why;
-			auto null = GpuTextures::Get().NullOf(Kind::Texture2D);
-			if (null.index == GpuTextures::kInvalid)
+			c.nullTexture = AddNullView(Kind::Texture2D, a_run);
+			if (c.nullTexture == GpuTextures::kInvalid)
 				return "no null view";
-			c.nullTexture = null.index;
-			if (null.owner)
-				a_run.owners.push_back(std::move(null.owner));
 			for (std::uint32_t t = 0; t < kLightingSlots; ++t) {
 				const bool written = (r.record.textureWritten >> t) & 1;
 				const std::uint32_t filter = r.record.filterModes[t] == kUnwrittenFilterMode ? 0u : r.record.filterModes[t];
-				if (const NotDrawn why = AddTexture(written ? r.record.textures[t] : nullptr, r.record.addressModes[t], filter, t, a_run, c.textures[t], c.samplers[t], a_detail,
+				if (const NotDrawn why = AddTexture(written ? r.record.textures[t] : nullptr, r.record.addressModes[t], filter, t, a_run, c, a_detail,
 						LightingSlotKind(a_facts.pixel, t)))
 					return why;
 			}
@@ -1943,7 +1924,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			c.alphaTestRef = a_state.alphaRef;
 			c.descriptors[0] = a_result.vertex;
 			c.descriptors[1] = a_result.rawPixel & ~a_result.pixel;
-			const auto permutation = a_facts ? PermutationOf(*a_facts) : EffectPermutationOf(a_geometry);
+			const auto permutation = EffectPermutationOf(a_geometry, a_facts);
 			c.descriptors[2] = permutation.extra;
 			c.descriptors[3] = globals::state->permutationData.ExtraFeatureDescriptor;
 			c.effectRadius = a_facts ? a_facts->bound.radius : a_geometry.worldBound.radius;
@@ -1963,19 +1944,16 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				// No particles: the engine draws nothing.
 				if (!draw.indexCount)
 					return nullptr;
-			} else if (const NotDrawn why = AddGeometry(a_geometry, a_run, draw, c.vertexRef, c.indexRef, c.vertexLayout, c.vertexStride, c.firstIndex, a_detail, a_facts))
+			} else if (const NotDrawn why = AddGeometry(a_geometry, a_run, draw, c, a_detail, a_facts, false))
 				return why;
-			auto null = GpuTextures::Get().NullOf(Kind::Texture2D);
-			if (null.index == GpuTextures::kInvalid)
+			c.nullTexture = AddNullView(Kind::Texture2D, a_run);
+			if (c.nullTexture == GpuTextures::kInvalid)
 				return "no null view";
-			c.nullTexture = null.index;
-			if (null.owner)
-				a_run.owners.push_back(std::move(null.owner));
 			for (std::uint32_t t = 0; t < kEffectSlots; ++t) {
 				const bool written = t < kEffectSlotsRead && ((a_result.record.textureWritten >> t) & 1);
 				const std::uint32_t filter = a_result.record.filterModes[t] == kUnwrittenFilterMode ? 0u : a_result.record.filterModes[t];
-				if (const NotDrawn why = AddTexture(written ? a_result.record.textures[t] : nullptr, written ? a_result.record.addressModes[t] : 0u, written ? filter : 0u, t, a_run, c.textures[t],
-						c.samplers[t], a_detail))
+				if (const NotDrawn why = AddTexture(written ? a_result.record.textures[t] : nullptr, written ? a_result.record.addressModes[t] : 0u, written ? filter : 0u, t, a_run, c,
+						a_detail))
 					return why;
 			}
 			if (a_facts && a_facts->object)
@@ -2139,7 +2117,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// UTILITY_ORG_SCENE reads t0 and t7; every other slot, and t0 without a texture, gets the null view and the first sampler.
 			for (std::uint32_t slot = 0; slot < kUtilitySlots; ++slot) {
 				if (slot == 0 && r.textured) {
-					if (const NotDrawn why = AddTexture(r.texture, r.address, r.filter, slot, a_run, c.textures[slot], c.samplers[slot], a_detail))
+					if (const NotDrawn why = AddTexture(r.texture, r.address, r.filter, slot, a_run, c, a_detail))
 						return why;
 					continue;
 				}
@@ -2339,7 +2317,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// LOD's pixel stage reads t4 (and t3 with Reflections, which the local map's passes never carry); every other slot is null.
 		for (std::uint32_t t = 0; t < Water::kMaterialSlots; ++t) {
 			const auto slot = t == 4 ? r.normals : WaterResult::Slot{};
-			if (const NotDrawn why = AddTexture(slot.view, slot.address, slot.filter, t, a_run, c.textures[t], c.samplers[t], a_detail, Water::MaterialKind(t)))
+			if (const NotDrawn why = AddTexture(slot.view, slot.address, slot.filter, t, a_run, c, a_detail, Water::MaterialKind(t)))
 				return why;
 		}
 		bool building = false;

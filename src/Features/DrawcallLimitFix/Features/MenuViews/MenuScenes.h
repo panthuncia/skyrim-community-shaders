@@ -807,16 +807,6 @@ namespace DCLF::Features::MenuViews::Scenes
 		bool CutsHoles(const MembraneFacts& a_facts);
 
 		/**
-		 * @brief The draw's geometry by device address, and its index count. A skin whose palette update makes no matrices (a first-person
-		 * hand on a loading model) is left out. A world membrane (a_facts) reads only the game half's buffers and the drawn palettes. A
-		 * menu scene's draw reads its geometry: Render runs right after the root's update on the same thread, under the manager's lock, so
-		 * the palette update and the skin are read where the scene is written, as the engine's own render reads them.
-		 */
-		NotDrawn AddGeometry(const RE::BSGeometry& a_geometry, Run& a_run, Draw& a_draw, RenderGraph::BufferRef& a_vertexRef,
-			RenderGraph::BufferRef& a_indexRef, std::uint32_t* a_layout, std::uint32_t& a_stride, std::uint32_t& a_firstIndex, std::string& a_detail,
-			const MembraneFacts* a_facts = nullptr, bool a_layer = false);
-
-		/**
 		 * @brief A Lighting property's membrane pass, in the membrane group (accumulation hint 3), whatever its fade node's
 		 * fade (0 for a menu model). a_copied: the facts are the game half's copy, which
 		 * the draw reads instead of the geometry's values.
