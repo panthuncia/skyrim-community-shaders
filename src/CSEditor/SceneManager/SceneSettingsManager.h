@@ -1048,9 +1048,8 @@ private:
 	bool locationUserSettingsModified = false;
 	bool locationTransitionModified = false;
 	std::optional<PresetMetadata> activePresetMetadata;
-	std::shared_ptr<const SceneOverwriteFiles> overwriteFiles;  // held until every layer has its entries
+	std::shared_ptr<const SceneOverwriteFiles> overwriteFiles;  // the last complete read
 	Util::FileRead<std::shared_ptr<const SceneOverwriteFiles>> overwriteRead;
-	bool overwriteReloadPending = false;
 	TransitionControlValues userTransitionControls;
 	std::array<float, kTransitionControlCount> transitionControls = GetDefaultTransitionControls();
 	bool dataLoaded = false;
@@ -1486,14 +1485,11 @@ private:
 		std::string_view formKey);
 	/** @brief The active packs' scene folders. */
 	static std::vector<std::filesystem::path> GetOverwriteRoots();
-	/** @brief Reads them on a worker. */
-	void RequestOverwriteFiles();
-	/** @brief Once a frame: takes over what a worker read. */
+	/** @brief Once a frame: takes over what a worker read, and applies it. */
 	void TakeOverwriteFiles();
-	/** @brief Whether the files are held. Asks for them otherwise. */
-	bool HoldOverwriteFiles();
-	void ReleaseOverwriteFiles();
-	/** @brief Replaces the mod layer with what the held files say. */
+	/** @brief Whether the files are read and no newer read is under way. */
+	bool OverwriteFilesReady() const { return overwriteFiles && !overwriteRead.Pending(); }
+	/** @brief Replaces the mod layer with what the files say. */
 	void ApplyOverwriteReload();
 	/** @brief Loads the active pack's location overwrites, one folder per target. */
 	void DiscoverLocationOverwrites();

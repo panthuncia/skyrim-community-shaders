@@ -1187,8 +1187,8 @@ void SceneSettingsManager::ReloadOverwrites()
 		return;
 	// The entries follow when they are read.
 	DiscoverPresetMetadata();
-	overwriteReloadPending = true;
-	RequestOverwriteFiles();
+	static auto* lane = new Util::FileLane("Scene overwrite files");
+	overwriteRead.Start(*lane, [roots = GetOverwriteRoots()] { return SceneOverwriteFiles::Read(roots); });
 }
 
 std::vector<std::filesystem::path> SceneSettingsManager::GetOverwriteRoots()
@@ -1201,43 +1201,17 @@ std::vector<std::filesystem::path> SceneSettingsManager::GetOverwriteRoots()
 	return roots;
 }
 
-void SceneSettingsManager::RequestOverwriteFiles()
-{
-	static auto* lane = new Util::FileLane("Scene overwrite files");
-	overwriteRead.Start(*lane, [roots = GetOverwriteRoots()] { return SceneOverwriteFiles::Read(roots); });
-}
-
 void SceneSettingsManager::TakeOverwriteFiles()
 {
 	auto files = overwriteRead.Take();
 	if (!files)
 		return;
 	overwriteFiles = std::move(*files);
-	if (overwriteReloadPending)
-		ApplyOverwriteReload();
-	else
-		ReleaseOverwriteFiles();
-}
-
-bool SceneSettingsManager::HoldOverwriteFiles()
-{
-	if (overwriteFiles)
-		return true;
-	if (!overwriteRead.Pending())
-		RequestOverwriteFiles();
-	return false;
-}
-
-void SceneSettingsManager::ReleaseOverwriteFiles()
-{
-	if (weatherDataLoaded && locationDataLoaded)
-		overwriteFiles.reset();
+	ApplyOverwriteReload();
 }
 
 void SceneSettingsManager::ApplyOverwriteReload()
 {
-	overwriteReloadPending = false;
-
 	const auto dropOverwrites = [](std::vector<SettingEntry>& sourceEntries) {
 		std::erase_if(sourceEntries,
 			[](const SettingEntry& entry) { return entry.source == EntrySource::Overwrite; });
@@ -1263,7 +1237,6 @@ void SceneSettingsManager::ApplyOverwriteReload()
 	// A target no active pack supplies anymore has nothing left unless the user authored it.
 	std::erase_if(locationSceneConfigs, [](const auto& item) { return !item.second.userAuthored && item.second.entries.empty(); });
 	RefreshTimeOfDayModes();
-	ReleaseOverwriteFiles();
 
 	BumpEntryPresentationRevision();
 	ReapplyIfActive();
@@ -1296,7 +1269,7 @@ bool SceneSettingsManager::TryEnsureLocationDataLoaded()
 	const auto* context = CapturedContext();
 	if (!gameDataReady || !context || !context->dataReady)
 		return false;
-	if (!HoldOverwriteFiles())
+	if (!OverwriteFilesReady())
 		return false;
 	if (!userSettingsDocumentLoaded)
 		LoadAllUserSettings();
@@ -1308,7 +1281,6 @@ bool SceneSettingsManager::TryEnsureLocationDataLoaded()
 		RefreshTimeOfDayModes();
 		locationDataLoaded = true;
 		locationTargetsCached = false;
-		ReleaseOverwriteFiles();
 		MarkEntriesLoaded();
 		return true;
 	} catch (const std::exception& e) {
@@ -1324,14 +1296,13 @@ bool SceneSettingsManager::TryEnsureWeatherDataLoaded()
 	const auto* context = CapturedContext();
 	if (!gameDataReady || !context || !context->skyReady || !context->dataReady)
 		return false;
-	if (!HoldOverwriteFiles())
+	if (!OverwriteFilesReady())
 		return false;
 	if (!userSettingsDocumentLoaded)
 		LoadAllUserSettings();
 
 	weatherDataLoaded = true;
 	LoadWeatherData();
-	ReleaseOverwriteFiles();
 	MarkEntriesLoaded();
 	return true;
 }
