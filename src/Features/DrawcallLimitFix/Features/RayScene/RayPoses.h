@@ -73,8 +73,7 @@ namespace DCLF::Features::RayScene
 		{
 			New,  // its first pose, or a run that may not have happened made the last
 			Posed,
-			Still,
-			Late  // it changed, and the run's limit was reached
+			Still
 		};
 		What what = What::New;
 		bool compared = false;  // the GPU compared what the positions had with this run's pose
@@ -93,8 +92,6 @@ namespace DCLF::Features::RayScene
 		float windReach = 0.0f, windFadeStart = 0.0f;
 		std::uint64_t windFades = 0;  // the count for trees whose clocks stand
 		std::uint32_t stamp = 0;
-		std::uint32_t mostTriangles = kBodyTriangles;
-		bool poseAll = false, keepAll = false;  // tests': every object counts as changed, or as unchanged once it has a pose
 
 		// The objects whose vertices' weights this run looks at, which needs no choice. ~0: no region of the readback, and none.
 		std::uint32_t weightsRegion = ~0u;

@@ -38,7 +38,6 @@ namespace DCLF::Features::RayScene
 				a_context.RegisterFeatureObjectBit({ .bit = kFeatureFading, .applies = &FadesOnly });
 				a_context.RegisterFeatureObjectBit({ .bit = kFeatureObjectLod, .applies = &IsObjectLodShape });
 			}
-			RegisterSmoke(a_context);
 			RegisterGrass(a_context);
 			RegisterTreeLod(a_context);
 			RegisterStructures(a_context);
@@ -66,12 +65,6 @@ namespace DCLF::Features::RayScene
 	{
 		static const std::uint64_t bytes = ::Switches::Number("CS_DCLF_RAY_SCENE_BUDGET_MB", 2048) << 20;
 		return bytes;
-	}
-
-	std::uint32_t MostPosedTriangles()
-	{
-		static const auto most = static_cast<std::uint32_t>(std::min<std::uint64_t>(::Switches::Number("CS_DCLF_RAY_SCENE_POSED_TRIANGLES", kBodyTriangles), kBodyTriangles));
-		return most;
 	}
 
 	bool Available(rhi::Device a_device)

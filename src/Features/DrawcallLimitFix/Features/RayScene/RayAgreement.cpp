@@ -3,22 +3,42 @@
 
 #include "SceneRenderer/Render/Main/Resources.h"
 
+#include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPersonView.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayPoses.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayStructures.h"
+#include "Features/DrawcallLimitFix/Features/RayScene/RayVerify.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/PassContext.h"
+#include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 
+#include "RenderGraph/Fatal.h"
+#include "RenderGraph/Native/WorldPass.h"
+#include "RenderGraph/RenderGraphRuntime.h"
+#include "Snapshot/FrameCamera.h"
+#include "Snapshot/Holders.h"
+
+#include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/PassBuilders.h>
+#include <Render/RunReadback.h>
+#include <Render/RunSlots.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <bit>
 #include <charconv>
+#include <chrono>
+#include <cstring>
+#include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -140,6 +160,48 @@ namespace DCLF::Features::RayScene
 		/** @brief Whether a check judges the worst of several frames. */
 		constexpr bool TakesFrames(Kind a_kind) { return a_kind == Kind::Skins || a_kind == Kind::Sway; }
 
+		constexpr std::uint32_t kReadbackRegions = 64;  // checked frames out at a time: a whole burst, however many frames the results take
+		constexpr std::uint32_t kCounters = 48, kSamples = 8, kSampleWords = 5;
+		constexpr std::uint32_t kWords = kCounters + kSamples * kSampleWords;
+
+		/** @brief The agreement pass's work in one colour epoch, over the same frame's depth run. */
+		struct Check
+		{
+			std::uint32_t region = 0;           // of the readback
+			Surface surface = Surface::Solid;   // the one asked for besides
+			float depthRange = 1.0f;            // the largest depth of the camera's viewport
+			std::shared_ptr<const Run> run;     // the depth epoch's
+			BodyCensus bodies;                  // the run's, but for what the choice of the poses adds (WithPoses)
+			std::array<float, 16> clipToEye{};  // of the depth pass's camera, by rows
+			std::array<float, 3> eye{};         // relative to the run's anchor
+			std::array<float, 2> ratio{ 1.0f, 1.0f };
+			mutable std::atomic<bool> recorded{ false };  // its readback was recorded
+			mutable std::atomic<bool> ended{ false };     // the GPU is done with the epoch, or it was let go
+		};
+
+		/** @brief Lives as long as a checked colour epoch's execution, and keeps the depth epoch's, so nothing it traces is freed. */
+		struct CheckExecution
+		{
+			std::shared_ptr<const Check> check;
+			std::shared_ptr<const void> depth;
+			~CheckExecution() { check->ended.store(true, std::memory_order_release); }
+		};
+
+		struct Result
+		{
+			std::uint32_t stamp = 0;           // the depth run's
+			BodyCensus bodies;                 // as that run had them
+			std::vector<std::uint32_t> words;  // empty: the frame's colour epoch did not reach the GPU, so there is no picture to compare
+		};
+
+		struct Checks
+		{
+			std::shared_ptr<org::Buffer> results;
+			std::shared_ptr<org::RunReadback> readback;
+			org::RunSlots<Check> runs;
+		};
+		Api::SceneResourcesId checksId;  // install
+
 		struct Ask
 		{
 			Kind kind = Kind::Static;
@@ -147,15 +209,37 @@ namespace DCLF::Features::RayScene
 									   // pixels whose ray hits a skin that nothing hides for "skins", and likewise for "sway", "land" and "tree-lod". For a kind
 									   // of surface, percent of all pixels that show it
 			std::uint32_t frames = 1;  // one after the other
-			std::vector<AgreementResult> results;
-			bool traced = false;  // its agreement run was asked for
+			std::vector<Result> results;
+			bool traced = false;  // its frames were asked for
 		};
 		std::optional<Ask> ask;  // render thread
 		TileHits tileHits;       // likewise
 
+		// Render thread. The frames that are checked.
+		struct Trace
+		{
+			std::uint32_t left = 0;                  // that still get a check
+			Surface surface = Surface::Solid;        // Check::surface of those
+			std::shared_ptr<Check> check;            // from the depth epoch's commit to the colour epoch's
+			std::shared_ptr<const void> depth;       // likewise: keeps what the depth run uses
+			std::deque<std::shared_ptr<Check>> out;  // those whose results are waited for, oldest first
+			bool Done() const { return !left && !check && out.empty(); }
+		};
+		Trace& trace = *new Trace;  // never destroyed, as the structures it may keep
+
+		// Render thread. For the log: how long meshes have waited to be built.
+		struct Backlog
+		{
+			std::chrono::steady_clock::time_point since = std::chrono::steady_clock::now();
+			std::uint32_t runs = 0, most = 0;
+			std::uint64_t peakBytes = 0;
+		};
+		std::optional<Backlog> backlog;
+
 		struct State
 		{
 			std::shared_ptr<const Resources> resources;
+			std::shared_ptr<const Checks> checks;
 			std::shared_ptr<const ComputeProgram> program;
 		};
 		struct Frame
@@ -170,7 +254,7 @@ namespace DCLF::Features::RayScene
 
 		bool Skips(const Frame& a_frame, const org::PassRecordContext& a_recording)
 		{
-			return !a_frame.state->resources->checks.Find(a_recording.Run());
+			return !a_frame.state->checks->runs.Find(a_recording.Run());
 		}
 
 		class AgreementPass final : public org::TypedRenderGraphPass<AgreementPass, Frame, Bindings>
@@ -185,11 +269,9 @@ namespace DCLF::Features::RayScene
 			{
 				a_builder.PreferQueue(org::QueueKind::Graphics);
 				a_builder.AccelerationStructureRead(*state->resources->top);
-				// A trace reads the bottom level structures too, though the shader names only the top level one.
-				a_builder.AccelerationStructureRead(state->resources->buildPage);
 				(void)a_builder.ShaderResource(*state->resources->objects);
 				FrameValues::Get().DeclareReads(a_builder, FrameValues::kReadPlacements);
-				return { a_builder.ShaderResource(main->nativeDepth).View(), a_builder.UnorderedAccess(state->resources->agreement).View(),
+				return { a_builder.ShaderResource(main->nativeDepth).View(), a_builder.UnorderedAccess(state->checks->results).View(),
 					a_builder.ShaderResource(state->resources->frame).View() };
 			}
 			void Revision(std::vector<std::uint64_t>&) const {}
@@ -198,14 +280,14 @@ namespace DCLF::Features::RayScene
 
 			static void Record(const Bindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
 			{
-				const auto check = a_frame.state->resources->checks.Find(a_recording.Run());
+				const auto check = a_frame.state->checks->runs.Find(a_recording.Run());
 				if (!check)
 					return;
-				AgreementConstants constants{ .clipToEye = check->clipToEye, .eye = check->eye, .placements = check->placementsIndex, .size = { static_cast<std::uint32_t>(a_frame.width * check->ratio[0] + 0.5f), static_cast<std::uint32_t>(a_frame.height * check->ratio[1] + 0.5f) }, .depth = a_recording.Index(a_bindings.depth), .results = a_recording.Index(a_bindings.results), .stamp = check->stamp, .begin = 1, .frame = a_recording.Index(a_bindings.frame), .surface = static_cast<std::uint32_t>(check->surface), .depthRange = check->depthRange };
+				AgreementConstants constants{ .clipToEye = check->clipToEye, .eye = check->eye, .placements = check->run->placementsIndex, .size = { static_cast<std::uint32_t>(a_frame.width * check->ratio[0] + 0.5f), static_cast<std::uint32_t>(a_frame.height * check->ratio[1] + 0.5f) }, .depth = a_recording.Index(a_bindings.depth), .results = a_recording.Index(a_bindings.results), .stamp = check->run->stamp, .begin = 1, .frame = a_recording.Index(a_bindings.frame), .surface = static_cast<std::uint32_t>(check->surface), .depthRange = check->depthRange };
 				const auto dispatch = [&](std::uint32_t a_x, std::uint32_t a_y) {
 					a_frame.state->program->Dispatch(a_recording, std::span(reinterpret_cast<const std::uint32_t*>(&constants), sizeof(constants) / 4), a_x, a_y, 1);
 				};
-				dispatch((kAgreementWords + 63) / 64, 1);
+				dispatch((kWords + 63) / 64, 1);
 				const rhi::GlobalBarrier barrier = rhi::FullMemoryBarrier();
 				a_recording.Commands().Barriers({ {}, {}, { &barrier, 1 } });
 				constants.begin = 0;
@@ -232,17 +314,17 @@ namespace DCLF::Features::RayScene
 			CopyBindings Declare(org::PassBuilder& a_builder)
 			{
 				a_builder.PreferQueue(org::QueueKind::Graphics);
-				return { a_builder.CopySource(state->resources->agreement) };
+				return { a_builder.CopySource(state->checks->results) };
 			}
 			void Revision(std::vector<std::uint64_t>&) const {}
 			Frame Prepare(const CopyBindings&, const org::PassPrepareContext&) const { return { state }; }
 			static bool SkipsAtExecution(const CopyBindings&, const Frame& a_frame, const org::PassRecordContext& a_recording) { return Skips(a_frame, a_recording); }
 			static void Record(const CopyBindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
 			{
-				const auto check = a_frame.state->resources->checks.Find(a_recording.Run());
+				const auto check = a_frame.state->checks->runs.Find(a_recording.Run());
 				if (!check)
 					return;
-				a_frame.state->resources->agreementReadback->RecordCopy(a_recording.Commands(), check->region, 0, a_recording.Resolve(a_bindings.results).GetHandle(), 0, kAgreementWords * 4);
+				a_frame.state->checks->readback->RecordCopy(a_recording.Commands(), check->region, 0, a_recording.Resolve(a_bindings.results).GetHandle(), 0, kWords * 4);
 				check->recorded.store(true, std::memory_order_release);
 			}
 
@@ -254,8 +336,8 @@ namespace DCLF::Features::RayScene
 
 		void LogSamples(const SceneTables& a_tables, const std::vector<std::uint32_t>& a_words)
 		{
-			for (std::uint32_t i = 0; i < kAgreementSamples; ++i) {
-				const auto* sample = a_words.data() + kAgreementCounters + i * kAgreementSampleWords;
+			for (std::uint32_t i = 0; i < kSamples; ++i) {
+				const auto* sample = a_words.data() + kCounters + i * kSampleWords;
 				if (!sample[1])
 					continue;
 				const std::uint32_t slot = sample[1] - 1;
@@ -279,7 +361,7 @@ namespace DCLF::Features::RayScene
 		double FrameMatch(Kind a_kind, const std::vector<std::uint32_t>& a_words) { return a_kind == Kind::Skins ? SkinMatch(a_words) : a_kind == Kind::Sway ? SwayMatch(a_words) :
 		                                                                                                                                                       0.0; }
 
-		void Judge(const Ask& a_ask, const Census& a_census, const AgreementResult& a_result, std::string a_failed)
+		void Judge(const Ask& a_ask, const Census& a_census, const Result& a_result, std::string a_failed)
 		{
 			constexpr double kMB = 1024.0 * 1024.0;
 			const auto& a_words = a_result.words;
@@ -315,12 +397,11 @@ namespace DCLF::Features::RayScene
 			} else if (a_ask.kind == Kind::Skins) {
 				need(a_words[kSkinPixels] >= kLeastSkinShare * a_words[kPixels], "too few pixels of deformed objects");
 				need(SkinMatch(a_words) >= a_ask.leastMatch, "skin match");
-				need(!bodies.late, "an old pose");
+				need(!bodies.late, "an object that waits for its rows or first build");
 				need(!bodies.noRoom, "a deformed object without a structure");
 			} else if (a_ask.kind == Kind::Sway) {
 				need(a_words[kSwayPixels] >= kLeastSkinShare * a_words[kPixels], "too few pixels of trees");
 				need(bodies.swaying > 0, "no tree has a structure of its own");
-				// A forest has more triangles than a run poses. The farthest trees keep an old pose, and the match says what that does.
 				need(SwayMatch(a_words) >= a_ask.leastMatch, "sway match");
 				need(!bodies.noRoom, "a deformed object without a structure");
 			} else if (a_ask.kind == Kind::Land) {
@@ -334,7 +415,7 @@ namespace DCLF::Features::RayScene
 				need(a_census.pending > 0, "nothing over the budget");
 				need(a_words[kNearPixels] != 0, "no near pixels");
 				need(nearMatch >= a_ask.leastMatch, "near match");
-				need(a_census.arenaBytes + a_census.buildUsed <= BudgetBytes(), "budget");
+				need(a_census.arenaBytes <= BudgetBytes(), "budget");
 			} else if (SurfaceOf(a_ask.kind) != Surface::Solid) {
 				need(a_words[kSurfacePixels] && Percent(a_words[kSurfacePixels], a_words[kPixels]) >= a_ask.leastMatch, "too few pixels of the surface");
 				need(!a_words[kSurfaceMissing], "missing");
@@ -358,26 +439,24 @@ namespace DCLF::Features::RayScene
 					pixels ? a_words[kSurfaceOpacity] / 255.0 / pixels : 0.0, a_words[kSurfaceActive], a_words[kSurfaceMissing]);
 				if (asked == Surface::FirstPerson)
 					surfaceText += fmt::format(", {} px with a depth of the first person", a_words[kSurfaceRaster]);
-				if (asked == Surface::Grass)
-					surfaceText += fmt::format(", {} meshes of {} triangles, {:.1f} MB of structures", a_census.grass.meshes, a_census.grass.triangles, a_census.grass.bytes / kMB);
 			}
 			const auto line = fmt::format(
 				"[RayScene] VERIFY {} {}: match {:.2f}% (least {:.2f}%), near match {:.2f}%, bvhFront {} px, edge {} px, alphaEdge {} px, rasterOnly {} px, fading {} px, sky {} px of {}, "
 				"cutouts match {} px, movers match {} of {} px, ranges match {} px, object LOD match {} of {} px; instances {} eligible, {} active, {} missing, {} without their texture, {} moving; blas {} of {} built, {} compacted, {} refused, pendingOverBudget {}; {:.1f} MB built, {:.1f} MB compacted, "
-				"{:.1f} of {:.1f} MB of pages, {:.1f} MB in the build page; skins match {} of {} px ({:.2f}%, the worst of {} frames), skinEdge {} px, {} deformed objects, {} posed, {} still, {} with an old pose, {} without a structure, {} vertices, {} triangles, {:.1f} MB of structures, {:.1f} MB of positions; sway match {} of {} px ({:.2f}%), swayEdge {} px, {} rigid trees sway, {} rest; LOD land match {} of {} px; tree LOD match {} of {} px ({:.2f}%), {} px in front, {} of its trees, {} meshes of {} triangles; object LOD {} structures ({} structures of several ranges), {:.1f} MB compacted; {} range changes, {} stand-ins now, {} by runs, {} holes; {} px of surfaces not asked for{}{}",
+				"{:.1f} of {:.1f} MB of pages; skins match {} of {} px ({:.2f}%, the worst of {} frames), skinEdge {} px, {} deformed objects, {} posed, {} still, {} with an old pose, {} without a structure, {} vertices, {} triangles, {:.1f} MB of structures, {:.1f} MB of positions; sway match {} of {} px ({:.2f}%), swayEdge {} px, {} rigid trees sway, {} rest; LOD land match {} of {} px; tree LOD match {} of {} px ({:.2f}%), {} px in front, {} of its trees; object LOD {} structures ({} structures of several ranges), {:.1f} MB compacted; {} range changes, {} stand-ins now, {} by runs, {} holes; {} px of surfaces not asked for{}{}",
 				failed.empty() ? "PASS" : "FAIL", NameOf(a_ask.kind), match, a_ask.leastMatch, nearMatch, a_words[kFront], a_words[kEdge], a_words[kAlphaEdge], a_words[kRasterOnly],
 				a_words[kFadingPixels], a_words[kSky], a_words[kPixels], a_words[kCutoutMatch], a_words[kMovingMatch], a_words[kMovingPixels], a_words[kRangedMatch], a_words[kLodMatch], a_words[kLodPixels], eligible, a_words[kActiveInstances], a_words[kMissingInstances],
 				a_words[kWaitingInstances], a_words[kMovingInstances], built, a_census.geometries, a_census.ready, a_census.refused, a_census.pending,
-				a_census.builtBytes / kMB, a_census.compactedBytes / kMB, a_census.arenaUsed / kMB, a_census.arenaBytes / kMB, a_census.buildUsed / kMB,
+				a_census.builtBytes / kMB, a_census.compactedBytes / kMB, a_census.arenaUsed / kMB, a_census.arenaBytes / kMB,
 				a_words[kSkinMatch], a_words[kSkinPixels], SkinMatch(a_words), a_ask.frames, a_words[kSkinEdge], bodies.objects, bodies.posed, bodies.still, bodies.late, bodies.noRoom, bodies.vertices, bodies.triangles,
-				bodies.structureBytes / kMB, bodies.positionBytes / kMB, a_words[kSwayMatch], a_words[kSwayPixels], SwayMatch(a_words), a_words[kSwayEdge], bodies.swaying, bodies.resting, a_words[kLandMatch], a_words[kLandPixels], a_words[kTreeLodMatch], a_words[kTreeLodPixels], Percent(a_words[kTreeLodMatch], a_words[kTreeLodPixels]), a_words[kTreeLodFront], a_words[kTreeLodActive], a_census.treeLod.meshes, a_census.treeLod.triangles, a_census.objectLods, a_census.severalRanges, a_census.objectLodBytes / kMB, a_census.rangeChanges, a_census.standIns, a_census.standInFrames, a_census.uncoveredFrames, a_words[kForeign], surfaceText, failed);
+				bodies.structureBytes / kMB, bodies.positionBytes / kMB, a_words[kSwayMatch], a_words[kSwayPixels], SwayMatch(a_words), a_words[kSwayEdge], bodies.swaying, bodies.resting, a_words[kLandMatch], a_words[kLandPixels], a_words[kTreeLodMatch], a_words[kTreeLodPixels], Percent(a_words[kTreeLodMatch], a_words[kTreeLodPixels]), a_words[kTreeLodFront], a_words[kTreeLodActive], a_census.objectLods, a_census.severalRanges, a_census.objectLodBytes / kMB, a_census.rangeChanges, a_census.standIns, a_census.standInFrames, a_census.uncoveredFrames, a_words[kForeign], surfaceText, failed);
 			if (failed.empty())
 				logger::info("{}", line);
 			else
 				logger::error("{}", line);
 		}
 
-		void LogFrames(Kind a_kind, const std::vector<AgreementResult>& a_results)
+		void LogFrames(Kind a_kind, const std::vector<Result>& a_results)
 		{
 			std::string line;
 			for (const auto& result : a_results)
@@ -391,30 +470,146 @@ namespace DCLF::Features::RayScene
 				logger::info("[RayScene] agreement: in front of the raster:{} of {}", front, a_results.size());
 		}
 
+		/** @brief The objects must be in view, or nothing is asked of the check. */
+		void SetFirstPersonCamera(Check& a_check, const Run& a_run)
+		{
+			const auto& frame = FirstPerson::FrameState();
+			if (frame.depthFrame != SceneRenderer::Scene::FrameView::Get().SceneStep())
+				return;
+			// The drawn view projection, by rows and with its jitter: ViewProj of VS_PerFrame.
+			std::array<float, 16> clip{};
+			std::memcpy(clip.data(), frame.perFrame.data() + 8 * 16, sizeof(clip));
+			a_check.clipToEye = ::Snapshot::FrameCamera::Inverse(clip);
+			a_check.eye = { frame.eye.x - a_run.anchor[0], frame.eye.y - a_run.anchor[1], frame.eye.z - a_run.anchor[2] };
+			a_check.depthRange = IndirectDraws::Get().ViewDepthRange(FirstPerson::gView);
+		}
+
+		void SetCamera(Check& a_check, const Run& a_run)
+		{
+			const auto& block = ::Snapshot::FrameCamera::Main();
+			std::array<float, 16> clip{};
+			std::memcpy(clip.data(), &block.GetCameraViewProj(), sizeof(clip));
+			a_check.clipToEye = ::Snapshot::FrameCamera::Inverse(clip);
+			const auto eye = ::Snapshot::FrameCamera::DrawnEye();
+			a_check.eye = { eye.x - a_run.anchor[0], eye.y - a_run.anchor[1], eye.z - a_run.anchor[2] };
+			const auto& ratio = block.GetDynamicResolutionParams1();
+			a_check.ratio = { ratio.x, ratio.y };
+			// As the main draws take it.
+			a_check.depthRange = ::RenderGraph::Engine::Native::WorldPass::DepthRange(true)[1];
+		}
+
+		/** @brief After the ray scene's commit, which made the run. */
+		void CommitDepth(const Api::CommitContext& a_commit)
+		{
+			// The last frame's colour epoch never came.
+			if (trace.check) {
+				trace.check->ended.store(true, std::memory_order_release);
+				trace.out.push_back(std::exchange(trace.check, nullptr));
+				trace.depth.reset();
+			}
+			std::uint32_t region = 0;
+			while (std::ranges::any_of(trace.out, [&](const auto& a_out) { return a_out->region == region; }))
+				++region;
+			if (!trace.left || region >= kReadbackRegions)
+				return;
+			auto last = NewestRun(a_commit.frame);
+			if (!last.run)
+				return;
+			--trace.left;
+			trace.check = std::make_shared<Check>();
+			trace.check->region = region;
+			trace.check->surface = trace.surface;
+			trace.check->bodies = TakeCensus().bodies;
+			SetCamera(*trace.check, *last.run);
+			trace.check->run = std::move(last.run);
+			trace.depth = std::move(last.owner);
+		}
+
+		void CommitColour(const Api::CommitContext& a_commit)
+		{
+			auto check = std::exchange(trace.check, nullptr);
+			auto depth = std::exchange(trace.depth, nullptr);
+			const auto* checks = Extensions::SceneResourcesOf<Checks>(a_commit.scene, checksId);
+			auto* host = RenderGraphRuntime::Get().Host();
+			if (!check || !checks || !host)
+				return;
+			if (check->surface == Surface::FirstPerson)
+				SetFirstPersonCamera(*check, *check->run);
+			trace.out.push_back(check);
+			auto execution = std::make_shared<CheckExecution>();
+			execution->check = check;
+			execution->depth = std::move(depth);
+			a_commit.executionOwners.push_back(std::move(execution));
+			checks->runs.Store(org::host::CurrentRun(*host), std::shared_ptr<const Check>(std::move(check)));
+		}
+
+		/** @brief Takes the results the GPU is done with, in order. */
+		void TakeResults(const Checks& a_checks)
+		{
+			while (!trace.out.empty() && trace.out.front()->ended.load(std::memory_order_acquire)) {
+				const auto check = std::move(trace.out.front());
+				trace.out.pop_front();
+				const std::uint32_t stamp = check->run->stamp;
+				Result result{ stamp, WithPoses(check->bodies, *check->run), {} };
+				const bool recorded = check->recorded.load(std::memory_order_acquire);
+				if (recorded) {
+					result.words.resize(kWords);
+					a_checks.readback->ReadRegion(check->region, [&](const std::byte* a_bytes) { std::memcpy(result.words.data(), a_bytes, result.words.size() * 4); });
+				}
+				if (!recorded || result.words[kStamp] != stamp) {
+					logger::info("[RayScene] agreement: no answer for run {}: {}", stamp, recorded ? fmt::format("the GPU never wrote it, the last was run {}", result.words[kStamp]) : "its colour epoch was let go");
+					result.words.clear();
+				}
+				ask->results.push_back(std::move(result));
+			}
+		}
+
+		void NoteBacklog(const Census& a_census)
+		{
+			if (a_census.pending) {
+				if (!backlog)
+					backlog.emplace();
+				++backlog->runs;
+				backlog->most = std::max(backlog->most, a_census.pending);
+				backlog->peakBytes = std::max(backlog->peakBytes, a_census.arenaBytes);
+			} else if (const auto ended = std::exchange(backlog, std::nullopt)) {
+				const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - ended->since).count();
+				if (seconds >= 1.0)
+					logger::info("[RayScene] caught up: at most {} meshes waited, for {} runs and {:.1f} s; at most {:.1f} MB of pages", ended->most, ended->runs, seconds, ended->peakBytes / 1048576.0);
+			}
+		}
+
 		/** @brief Once the structures settled, one frame with the agreement pass answers the check. */
 		void Commit(const Api::CommitContext& a_commit)
 		{
-			if (a_commit.kind != Api::CommitKind::Depth || !ask)
+			if (a_commit.kind == Api::CommitKind::Colour)
+				CommitColour(a_commit);
+			if (a_commit.kind != Api::CommitKind::Depth)
 				return;
-			const auto resources = ResourcesOf(a_commit.scene);
-			if (!resources) {
+			CommitDepth(a_commit);
+			const auto census = TakeCensus();
+			NoteBacklog(census);
+			if (!ask)
+				return;
+			const auto* checks = Extensions::SceneResourcesOf<Checks>(a_commit.scene, checksId);
+			if (!checks) {
 				logger::error("[RayScene] VERIFY FAIL {}: the ray scene is unavailable", NameOf(ask->kind));
 				ask.reset();
 				return;
 			}
 			if (!ask->traced) {
-				if (!NeedsSettled(ask->kind) || TakeCensus().settled)
-					ask->traced = AskAgreement(ask->frames, SurfaceOf(ask->kind));
+				if (trace.Done() && (!NeedsSettled(ask->kind) || census.settled)) {
+					trace.left = ask->frames;
+					trace.surface = SurfaceOf(ask->kind);
+					ask->traced = true;
+				}
 				return;
 			}
-			bool done = false;
-			for (auto& result : TakeAgreements(*resources, done))
-				ask->results.push_back(std::move(result));
-			if (!done)
+			TakeResults(*checks);
+			if (!trace.Done())
 				return;
 			// Asked again when no frame was drawn, or when the scene moved on while the run was out: what it saw was not settled.
-			const auto census = TakeCensus();
-			const bool drawn = std::ranges::any_of(ask->results, [](const AgreementResult& a_result) { return !a_result.words.empty(); });
+			const bool drawn = std::ranges::any_of(ask->results, [](const Result& a_result) { return !a_result.words.empty(); });
 			if (!drawn || (NeedsSettled(ask->kind) && !census.settled)) {
 				ask->traced = false;
 				ask->results.clear();
@@ -426,15 +621,15 @@ namespace DCLF::Features::RayScene
 					failed = fmt::format("; failed: frames left out between runs {} and {}", ask->results[i - 1].stamp, ask->results[i].stamp);
 					break;
 				}
-			if (const auto undrawn = std::erase_if(ask->results, [](const AgreementResult& a_result) { return a_result.words.empty(); })) {
+			if (const auto undrawn = std::erase_if(ask->results, [](const Result& a_result) { return a_result.words.empty(); })) {
 				logger::info("[RayScene] agreement: {} of the frames were not drawn", undrawn);
 				if (undrawn * kFramesPerUndrawn > ask->results.size())
 					failed += fmt::format("{}too many frames not drawn", failed.empty() ? "; failed: " : ", ");
 			}
-			const auto& worst = *std::ranges::min_element(ask->results, {}, [&](const AgreementResult& a_result) { return FrameMatch(ask->kind, a_result.words); });
+			const auto& worst = *std::ranges::min_element(ask->results, {}, [&](const Result& a_result) { return FrameMatch(ask->kind, a_result.words); });
 			if (TakesFrames(ask->kind)) {
 				LogFrames(ask->kind, ask->results);
-				const auto& front = *std::ranges::max_element(ask->results, {}, [](const AgreementResult& a_result) { return a_result.words[kFront]; });
+				const auto& front = *std::ranges::max_element(ask->results, {}, [](const Result& a_result) { return a_result.words[kFront]; });
 				if (&front != &worst)
 					LogSamples(a_commit.tables, front.words);
 			}
@@ -444,13 +639,35 @@ namespace DCLF::Features::RayScene
 			ask.reset();
 		}
 
+		/** @brief A check that is out goes with the world. */
+		void EndWorld()
+		{
+			trace = {};
+			backlog.reset();
+			DropPoseCheck();
+		}
+		[[maybe_unused]] const bool g_checkHolders = ::Snapshot::Holders::Register({ .name = "DCLF.RayScene.Checks", .bound = ::Snapshot::Holders::Bound::World, .side = ::Snapshot::Holders::Side::Render, .count = [] { return ::Snapshot::Holders::Count{ .items = trace.out.size() + (trace.check ? 1 : 0) }; }, .holds = "a frame the agreement check compares, with its depth run", .end = &EndWorld, .endSide = ::Snapshot::Holders::Side::Render, .order = ::Snapshot::Holders::EndOrder::IndirectDraws });
+
+		std::shared_ptr<void> SetupChecks(Api::SceneResourcesSetup& a_setup)
+		{
+			if (!Available(a_setup.device))
+				return nullptr;
+			auto made = std::make_shared<Checks>();
+			made->results = a_setup.StructuredBuffer(kWords, 4, "RayScene::Agreement", true);
+			made->readback = org::RunReadback::CreateRegions("RayScene::AgreementReadback", kWords * 4, kReadbackRegions, ::RenderGraph::FatalHandler("DCLF ray scene"));
+			a_setup.Plain(made->results);
+			return made;
+		}
+
 		std::shared_ptr<const void> Setup(const Api::PassSetup& a_setup)
 		{
 			auto resources = ResourcesOf(a_setup.scene);
-			if (!resources)
+			auto checks = Extensions::SharedSceneResourcesOf<Checks>(a_setup.scene, checksId);
+			if (!resources || !checks)
 				return nullptr;
 			auto state = std::make_shared<State>();
 			state->resources = std::move(resources);
+			state->checks = std::move(checks);
 			state->program = kProgram.Get();
 			return state;
 		}
@@ -473,8 +690,10 @@ namespace DCLF::Features::RayScene
 	{
 		AgreementCheck::RegisterPass<AgreementCheck::AgreementPass>(a_context, "ray-scene.agreement", "cs.dclf.ray-scene.agreement", Api::PassKind::Compute);
 		AgreementCheck::RegisterPass<AgreementCheck::AgreementReadbackPass>(a_context, "ray-scene.agreement-readback", "cs.dclf.ray-scene.agreement-readback", Api::PassKind::Copy);
-		if (Verifying())
-			a_context.RegisterCommitHook({ .name = "ray scene agreement", .commit = &AgreementCheck::Commit });
+		if (!Verifying())
+			return;
+		AgreementCheck::checksId = a_context.RegisterSceneResources({ .name = "ray scene agreement", .setup = &AgreementCheck::SetupChecks });
+		a_context.RegisterCommitHook({ .name = "ray scene agreement", .commit = &AgreementCheck::Commit });
 	}
 
 	bool AskVerify(const std::string& a_arg, std::string& a_error)
@@ -501,7 +720,7 @@ namespace DCLF::Features::RayScene
 		const auto kind = std::ranges::find(AgreementCheck::kKindNames, name);
 		AgreementCheck::Ask made{ .kind = static_cast<Kind>(kind - AgreementCheck::kKindNames.begin()) };
 		if (kind == AgreementCheck::kKindNames.end()) {
-			a_error = fmt::format("'{}' is not a ray scene check: smoke, static[:<least match %>], movers[:<least match %>], walk[:<least match %>], skins[:<least match %>[:<frames>]], sway[:<least match %>[:<frames>]], land[:<least match %>], poses[:<most posed for nothing %>[:<frames>]], tree-lod[:<least match %>], budget[:<least near match %>], blended, effects, water, shadow-only, first-person or grass[:<least share of the picture in %>]", a_arg);
+			a_error = fmt::format("'{}' is not a ray scene check: static[:<least match %>], movers[:<least match %>], walk[:<least match %>], skins[:<least match %>[:<frames>]], sway[:<least match %>[:<frames>]], land[:<least match %>], poses[:<most posed for nothing %>[:<frames>]], tree-lod[:<least match %>], budget[:<least near match %>], blended, effects, water, shadow-only, first-person or grass[:<least share of the picture in %>]", a_arg);
 			return false;
 		}
 		if (colon != std::string::npos) {

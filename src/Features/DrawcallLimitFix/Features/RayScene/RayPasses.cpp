@@ -1,20 +1,15 @@
-// The ray scene's passes in the depth epoch. All are recorded at execution from the run's value, and skip a run that has none.
+// The ray scene's passes in the depth epoch, but for those that place the grass and the tree LOD.
 
 #include "SceneRenderer/Render/Main/Resources.h"
 
+#include "Features/DrawcallLimitFix/Features/RayScene/RayPass.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayPoses.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
-#include "Features/DrawcallLimitFix/Features/RayScene/RayStructures.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
-#include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 
-#include <Render/PassBuilders.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
-
 #include <memory>
-#include <utility>
 #include <vector>
 
 namespace DCLF::Features::RayScene
@@ -28,20 +23,19 @@ namespace DCLF::Features::RayScene
 			std::uint32_t rows = 0, addresses = 0, placements = 0, instances = 0;
 			float anchor[3] = {};
 			std::uint32_t frame = 0;
-			float instanceAnchor[3] = {};
 			std::uint32_t objectCount = 0;
 			std::uint32_t stampOrSeeds = 0;
 			std::uint32_t begin = 0;  // 1: write the frame row, 0: write the instances
-			std::uint32_t meshes = 0, objectsOut = 0;
+			std::uint32_t meshes = 0;
 			RenderGraph::BufferRef materialRows;
-			std::uint32_t materialFrames = 0;
+			std::uint32_t materialFrames = 0, objectsOut = 0;
 			std::uint32_t topOrShading = 0, objects = 0;
-			std::uint32_t testFlags = 0;
+			std::uint32_t mapHides = 0;
 			std::uint32_t fadeRoots = 0, fadeStates = 0, ranges = 0, parts = 0;
-			std::uint32_t padding[2]{};
+			std::uint32_t padding = 0;
 			float fadeEye[4] = {};
 		};
-		static_assert(sizeof(InstanceConstants) == 128 && offsetof(InstanceConstants, fadeEye) == 112);
+		static_assert(sizeof(InstanceConstants) == 112 && offsetof(InstanceConstants, fadeEye) == 96);
 
 		const SetupPrograms::Compute kInstanceProgram{ "DCLF ray scene",
 			[] { return ComputeProgram::Desc{ .source = "DrawcallLimitFix/Features/RayScene/RayInstancesCS.hlsl", .constantWords = sizeof(InstanceConstants) / 4 }; }, &Wanted };
@@ -56,36 +50,7 @@ namespace DCLF::Features::RayScene
 			std::shared_ptr<org::VersionedBuffer> vertexStream;  // null when nothing has a second vertex stream
 			std::shared_ptr<org::VersionedBuffer> fadeRoots;     // null when nothing keeps fade rows
 		};
-		struct Frame
-		{
-			std::shared_ptr<const State> state;
-		};
-
-		void Barrier(rhi::CommandList& a_commands)
-		{
-			const rhi::GlobalBarrier barrier = rhi::FullMemoryBarrier();
-			a_commands.Barriers({ {}, {}, { &barrier, 1 } });
-		}
-
-		template <class Pass, class Bindings, bool kBatchOnly>
-		class RunPass : public org::TypedRenderGraphPass<Pass, Frame, Bindings>
-		{
-		public:
-			static constexpr bool kRecordOnWorker = true;
-
-			explicit RunPass(std::shared_ptr<const State> a_state) :
-				state(std::move(a_state)) {}
-			void Revision(std::vector<std::uint64_t>&) const {}
-			Frame Prepare(const Bindings&, const org::PassPrepareContext&) const { return { state }; }
-			static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
-			{
-				const auto run = a_frame.state->resources->runs.Find(a_recording.Run());
-				return !run || (kBatchOnly && run->region == ~0u);
-			}
-
-		protected:
-			std::shared_ptr<const State> state;
-		};
+		using Frame = RunFrame<State>;
 
 		PoseRun* PosesOf(const Frame& a_frame, const org::PassRecordContext& a_recording)
 		{
@@ -115,7 +80,7 @@ namespace DCLF::Features::RayScene
 		{};
 
 		/** @brief Writes the changed poses. The pages are not declared, but the scratch buffer is, which keeps the pass before the builds that read them. */
-		class DeformPass final : public RunPass<DeformPass, DeformBindings, false>
+		class DeformPass final : public RunPass<DeformPass, State, DeformBindings>
 		{
 		public:
 			using RunPass::RunPass;
@@ -176,20 +141,19 @@ namespace DCLF::Features::RayScene
 		};
 
 		/** @brief Refits the deformed objects' structures, and builds those that are new. Their addresses are in the table already. */
-		class RefitPass final : public RunPass<RefitPass, RefitBindings, false>
+		class RefitPass final : public RunPass<RefitPass, State, RefitBindings>
 		{
 		public:
 			using RunPass::RunPass;
 			RefitBindings Declare(org::PassBuilder& a_builder)
 			{
 				a_builder.PreferQueue(org::QueueKind::Graphics);
-				a_builder.AccelerationStructureBuild(state->resources->buildPage);
 				return { a_builder.AccelerationStructureBuildOutput(state->resources->scratch).Resource() };
 			}
 			static bool SkipsAtExecution(const RefitBindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
 				const auto run = a_frame.state->resources->runs.Find(a_recording.Run());
-				return !run || (!run->poses && run->meshes.empty());
+				return !run || !run->poses;
 			}
 			static void WhenRecordable(const RefitBindings&, const Frame& a_frame, const org::PassRecordContext& a_recording, std::function<void()> a_ready) { WhenChosen(a_frame, a_recording, std::move(a_ready)); }
 
@@ -199,34 +163,27 @@ namespace DCLF::Features::RayScene
 				if (!run)
 					return;
 				const auto* poses = ChosenPosesOf(a_frame, a_recording);
-				const auto scratch = a_recording.Resolve(a_bindings.scratch).GetHandle();
-				if (poses)
-					RecordBuilds(a_recording.Commands(), poses->builds, poses->geometries, scratch);
-				RecordBuilds(a_recording.Commands(), run->meshes, run->meshGeometries, scratch);
-			}
-
-		private:
-			static void RecordBuilds(rhi::CommandList& a_commands, const std::vector<BodyBuild>& a_builds, const std::vector<rhi::RayTracingGeometryDesc>& a_geometries, rhi::ResourceHandle a_scratch)
-			{
-				if (a_builds.empty())
+				if (!poses || poses->builds.empty())
 					return;
+				const auto scratch = a_recording.Resolve(a_bindings.scratch).GetHandle();
+				auto& commands = a_recording.Commands();
 				std::vector<rhi::AccelerationStructureBuildDesc> builds;
-				Barrier(a_commands);
-				for (std::size_t i = 0; i < a_builds.size();) {
-					const std::uint32_t wave = a_builds[i].wave;
+				Barrier(commands);
+				for (std::size_t i = 0; i < poses->builds.size();) {
+					const std::uint32_t wave = poses->builds[i].wave;
 					builds.clear();
-					for (; i < a_builds.size() && a_builds[i].wave == wave; ++i) {
-						const auto& body = a_builds[i];
+					for (; i < poses->builds.size() && poses->builds[i].wave == wave; ++i) {
+						const auto& body = poses->builds[i];
 						auto& build = builds.emplace_back();
 						build.mode = body.update ? rhi::RayTracingAccelerationStructureBuildMode::Update : rhi::RayTracingAccelerationStructureBuildMode::Build;
 						build.destination = body.structure;
 						if (body.update)
 							build.source = body.structure;
-						build.inputs = BodyInputs({ a_geometries.data() + body.firstGeometry, body.geometryCount });
-						build.scratch = { a_scratch, body.scratchOffset, body.scratchBytes };
+						build.inputs = BodyInputs({ poses->geometries.data() + body.firstGeometry, body.geometryCount });
+						build.scratch = { scratch, body.scratchOffset, body.scratchBytes };
 					}
-					a_commands.BuildAccelerationStructures(builds.data(), static_cast<std::uint32_t>(builds.size()));
-					Barrier(a_commands);
+					commands.BuildAccelerationStructures(builds.data(), static_cast<std::uint32_t>(builds.size()));
+					Barrier(commands);
 				}
 			}
 		};
@@ -242,7 +199,7 @@ namespace DCLF::Features::RayScene
 		 * commands that make its structure ran. The structures' and meshes' pages are not declared: they come and go without a graph build and
 		 * have no layout, so the full barriers order every use of them on this queue.
 		 */
-		class BuildPass final : public RunPass<BuildPass, BuildBindings, true>
+		class BuildPass final : public RunPass<BuildPass, State, BuildBindings, true>
 		{
 		public:
 			using RunPass::RunPass;
@@ -251,7 +208,6 @@ namespace DCLF::Features::RayScene
 				a_builder.PreferQueue(org::QueueKind::Graphics);
 				const auto& resources = *state->resources;
 				BuildBindings bindings{};
-				a_builder.AccelerationStructureBuild(resources.buildPage);
 				bindings.scratch = a_builder.AccelerationStructureBuildOutput(resources.scratch).Resource();
 				const auto sizes = a_builder.UnorderedAccess(resources.sizes);
 				bindings.sizes = sizes.Resource();
@@ -313,7 +269,7 @@ namespace DCLF::Features::RayScene
 			org::DeclaredViewToken rows, addresses, meshes, ranges, parts, instances, objects, frame;
 		};
 
-		class InstancePass final : public RunPass<InstancePass, InstanceBindings, false>
+		class InstancePass final : public RunPass<InstancePass, State, InstanceBindings>
 		{
 		public:
 			using RunPass::RunPass;
@@ -348,14 +304,13 @@ namespace DCLF::Features::RayScene
 				constants.materialFrames = run->materialFramesIndex;
 				constants.topOrShading = run->topIndex;
 				constants.objects = run->objectsIndex;
-				constants.testFlags = run->testFlags;
+				constants.mapHides = run->mapHides ? 1u : 0u;
 				constants.fadeRoots = run->fadeRootsIndex;
 				constants.fadeStates = run->fadeStatesIndex;
 				constants.ranges = a_recording.Index(a_bindings.ranges);
 				constants.parts = a_recording.Index(a_bindings.parts);
 				std::copy_n(run->fadeEye.data(), 4, constants.fadeEye);
 				std::copy_n(run->anchor.data(), 3, constants.anchor);
-				std::copy_n(run->instanceAnchor.data(), 3, constants.instanceAnchor);
 				// Consumers of the last run declare only the frame buffer, so this also orders their traces before the writes below.
 				Barrier(a_recording.Commands());
 				Draws::RecordDispatch(a_recording, *a_frame.state->instances, constants, 1);
@@ -373,7 +328,7 @@ namespace DCLF::Features::RayScene
 		};
 
 		/** @brief Builds the top level structure anew each frame. A consumer declares only the frame buffer, so this declares it as written too. */
-		class TopPass final : public RunPass<TopPass, TopBindings, false>
+		class TopPass final : public RunPass<TopPass, State, TopBindings>
 		{
 		public:
 			using RunPass::RunPass;
@@ -383,7 +338,6 @@ namespace DCLF::Features::RayScene
 				const auto& resources = *state->resources;
 				TopBindings bindings{};
 				bindings.instances = a_builder.AccelerationStructureBuildInput(*resources.instances).Resource();
-				a_builder.AccelerationStructureRead(resources.buildPage);
 				bindings.scratch = a_builder.AccelerationStructureBuildOutput(*resources.topScratch).Resource();
 				a_builder.AccelerationStructureBuild(*resources.top);
 				(void)a_builder.UnorderedAccess(resources.frame);
@@ -411,7 +365,7 @@ namespace DCLF::Features::RayScene
 			org::ResourceBindingToken frame, sizes;
 		};
 
-		class ReadbackPass final : public RunPass<ReadbackPass, ReadbackBindings, true>
+		class ReadbackPass final : public RunPass<ReadbackPass, State, ReadbackBindings, true>
 		{
 		public:
 			using RunPass::RunPass;
@@ -440,9 +394,9 @@ namespace DCLF::Features::RayScene
 		};
 		/** @brief Copies one kind of the deform pass's measurements into the run's region of the readback. */
 		template <std::shared_ptr<org::Buffer> Resources::* kBuffer, std::shared_ptr<org::RunReadback> Resources::* kReadback, std::uint32_t kRows, std::uint32_t PoseRun::* kRegion>
-		class ResultsPass final : public RunPass<ResultsPass<kBuffer, kReadback, kRows, kRegion>, ResultsBindings, false>
+		class ResultsPass final : public RunPass<ResultsPass<kBuffer, kReadback, kRows, kRegion>, State, ResultsBindings>
 		{
-			using Base = RunPass<ResultsPass, ResultsBindings, false>;
+			using Base = RunPass<ResultsPass, State, ResultsBindings>;
 
 		public:
 			using Base::Base;
@@ -480,28 +434,21 @@ namespace DCLF::Features::RayScene
 		}
 
 		template <class Pass>
-		std::shared_ptr<org::RenderPass> Make(const Api::PassContext& a_context)
+		void Register(Api::InstallContext& a_context, std::string_view a_key, std::string_view a_name, Api::PassKind a_kind, bool (*a_present)() = &Wanted)
 		{
-			auto state = a_context.State<State>();
-			return state ? std::make_shared<Pass>(std::move(state)) : nullptr;
-		}
-
-		template <class Pass>
-		void RegisterPass(Api::InstallContext& a_context, std::string_view a_key, std::string_view a_name, Api::PassKind a_kind, bool (*a_present)() = &Wanted)
-		{
-			a_context.RegisterPass({ .key = a_key, .passName = a_name, .kind = a_kind, .make = &Make<Pass>, .setup = a_present() ? &Setup : nullptr, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = a_present });
+			RegisterRunPass<Pass, State>(a_context, a_key, a_name, a_kind, &Setup, a_present);
 		}
 	}
 
 	void RegisterPasses(Api::InstallContext& a_context)
 	{
-		Passes::RegisterPass<Passes::DeformPass>(a_context, "ray-scene.deform", "cs.dclf.ray-scene.deform", Api::PassKind::Compute);
-		Passes::RegisterPass<Passes::RefitPass>(a_context, "ray-scene.refit", "cs.dclf.ray-scene.refit", Api::PassKind::Compute);
-		Passes::RegisterPass<Passes::BuildPass>(a_context, "ray-scene.build", "cs.dclf.ray-scene.build", Api::PassKind::Compute);
-		Passes::RegisterPass<Passes::InstancePass>(a_context, "ray-scene.instances", "cs.dclf.ray-scene.instances", Api::PassKind::Compute);
-		Passes::RegisterPass<Passes::TopPass>(a_context, "ray-scene.top", "cs.dclf.ray-scene.top", Api::PassKind::Compute);
-		Passes::RegisterPass<Passes::ReadbackPass>(a_context, "ray-scene.readback", "cs.dclf.ray-scene.readback", Api::PassKind::Copy);
-		Passes::RegisterPass<Passes::WeightsPass>(a_context, "ray-scene.weights-readback", "cs.dclf.ray-scene.weights-readback", Api::PassKind::Copy);
-		Passes::RegisterPass<Passes::PoseCheckPass>(a_context, "ray-scene.pose-check-readback", "cs.dclf.ray-scene.pose-check-readback", Api::PassKind::Copy, &Verifying);
+		Passes::Register<Passes::DeformPass>(a_context, "ray-scene.deform", "cs.dclf.ray-scene.deform", Api::PassKind::Compute);
+		Passes::Register<Passes::RefitPass>(a_context, "ray-scene.refit", "cs.dclf.ray-scene.refit", Api::PassKind::Compute);
+		Passes::Register<Passes::BuildPass>(a_context, "ray-scene.build", "cs.dclf.ray-scene.build", Api::PassKind::Compute);
+		Passes::Register<Passes::InstancePass>(a_context, "ray-scene.instances", "cs.dclf.ray-scene.instances", Api::PassKind::Compute);
+		Passes::Register<Passes::TopPass>(a_context, "ray-scene.top", "cs.dclf.ray-scene.top", Api::PassKind::Compute);
+		Passes::Register<Passes::ReadbackPass>(a_context, "ray-scene.readback", "cs.dclf.ray-scene.readback", Api::PassKind::Copy);
+		Passes::Register<Passes::WeightsPass>(a_context, "ray-scene.weights-readback", "cs.dclf.ray-scene.weights-readback", Api::PassKind::Copy);
+		Passes::Register<Passes::PoseCheckPass>(a_context, "ray-scene.pose-check-readback", "cs.dclf.ray-scene.pose-check-readback", Api::PassKind::Copy, &Verifying);
 	}
 }

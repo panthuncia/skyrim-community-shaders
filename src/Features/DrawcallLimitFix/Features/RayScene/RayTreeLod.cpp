@@ -2,19 +2,14 @@
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayTreeLod.h"
 
+#include "Features/DrawcallLimitFix/Features/RayScene/RayPass.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
-#include "Features/DrawcallLimitFix/Features/RayScene/RayStructures.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
 #include "SceneRenderer/Extensions/Commits.h"
-#include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 
-#include <Render/PassBuilders.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
-
 #include <algorithm>
-#include <optional>
 #include <utility>
 
 namespace DCLF::Features::RayScene
@@ -29,9 +24,9 @@ namespace DCLF::Features::RayScene
 			std::uint32_t meshes = 0, instances = 0;
 			std::uint32_t objects = 0, frame = 0, mode = 0, most = 0;
 			std::uint32_t firstInstance = 0, firstRow = 0, rows = 0;
-			std::uint32_t pad = 0;
+			std::uint32_t addresses = 0;
 			float anchor[3] = {};
-			std::uint32_t pad2 = 0;
+			std::uint32_t pad = 0;
 		};
 		static_assert(sizeof(Constants) == 64);
 		enum Mode : std::uint32_t
@@ -49,23 +44,15 @@ namespace DCLF::Features::RayScene
 			std::shared_ptr<const TreeLod::TreeLodTables> tables;
 			std::shared_ptr<const ComputeProgram> program;
 		};
-		struct Frame
-		{
-			std::shared_ptr<const State> state;
-		};
 		struct Bindings
 		{
-			org::DeclaredViewToken meshes, instances, objects, frame;
+			org::DeclaredViewToken meshes, addresses, instances, objects, frame;
 		};
 
-		class TreeLodPass final : public org::TypedRenderGraphPass<TreeLodPass, Frame, Bindings>
+		class TreeLodPass final : public RunPass<TreeLodPass, State, Bindings>
 		{
 		public:
-			static constexpr bool kRecordOnWorker = true;
-
-			explicit TreeLodPass(std::shared_ptr<const State> a_state) :
-				state(std::move(a_state)) {}
-
+			using RunPass::RunPass;
 			Bindings Declare(org::PassBuilder& a_builder)
 			{
 				a_builder.PreferQueue(org::QueueKind::Graphics);
@@ -76,21 +63,20 @@ namespace DCLF::Features::RayScene
 				(void)a_builder.ShaderResource(*tables.shapes);
 				(void)a_builder.ShaderResource(*tables.meshes);
 				Bindings bindings{};
-				bindings.meshes = a_builder.ShaderResource(resources.treeLodMeshes).View();
+				bindings.meshes = a_builder.ShaderResource(resources.meshes).View();
+				bindings.addresses = a_builder.ShaderResource(resources.addresses).View();
 				bindings.instances = a_builder.UnorderedAccess(*resources.instances).View();
 				bindings.objects = a_builder.UnorderedAccess(*resources.objects).View();
 				bindings.frame = a_builder.UnorderedAccess(resources.frame).View();
 				return bindings;
 			}
-			void Revision(std::vector<std::uint64_t>&) const {}
-			Frame Prepare(const Bindings&, const org::PassPrepareContext&) const { return { state }; }
-			static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
+			static bool SkipsAtExecution(const Bindings&, const RunFrame<State>& a_frame, const org::PassRecordContext& a_recording)
 			{
 				const auto run = a_frame.state->resources->runs.Find(a_recording.Run());
 				return !run || !run->treeLod.most;
 			}
 
-			static void Record(const Bindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
+			static void Record(const Bindings& a_bindings, const RunFrame<State>& a_frame, org::PassRecordContext& a_recording)
 			{
 				const auto run = a_frame.state->resources->runs.Find(a_recording.Run());
 				if (!run || !run->treeLod.most)
@@ -98,6 +84,7 @@ namespace DCLF::Features::RayScene
 				const auto& trees = run->treeLod;
 				Constants constants{ .draw = a_frame.state->tables->drawRef };
 				constants.meshes = a_recording.Index(a_bindings.meshes);
+				constants.addresses = a_recording.Index(a_bindings.addresses);
 				constants.instances = a_recording.Index(a_bindings.instances);
 				constants.objects = a_recording.Index(a_bindings.objects);
 				constants.frame = a_recording.Index(a_bindings.frame);
@@ -105,19 +92,15 @@ namespace DCLF::Features::RayScene
 				constants.firstInstance = run->objectCount + run->grass.most;
 				constants.firstRow = run->objectCount + run->grass.buckets;
 				constants.rows = trees.meshes;
-				std::copy_n(run->instanceAnchor.data(), 3, constants.anchor);
+				std::copy_n(run->anchor.data(), 3, constants.anchor);
 				const auto dispatch = [&](Mode a_mode, std::uint32_t a_threads) {
-					const rhi::GlobalBarrier barrier = rhi::FullMemoryBarrier();
-					a_recording.Commands().Barriers({ {}, {}, { &barrier, 1 } });
+					Barrier(a_recording.Commands());
 					constants.mode = a_mode;
 					Draws::RecordDispatch(a_recording, *a_frame.state->program, constants, (a_threads + kGroup - 1) / kGroup);
 				};
 				dispatch(kClear, std::max(trees.most, trees.meshes));
 				dispatch(kPlace, trees.recordSlots);
 			}
-
-		private:
-			std::shared_ptr<const State> state;
 		};
 
 		std::shared_ptr<const void> Setup(const Api::PassSetup& a_setup)
@@ -128,12 +111,6 @@ namespace DCLF::Features::RayScene
 				return nullptr;
 			return std::make_shared<State>(State{ std::move(resources), std::move(tables), kProgram.Get() });
 		}
-
-		std::shared_ptr<org::RenderPass> Make(const Api::PassContext& a_context)
-		{
-			auto state = a_context.State<State>();
-			return state ? std::make_shared<TreeLodPass>(std::move(state)) : nullptr;
-		}
 	}
 
 	std::uint32_t TreeLodRoom()
@@ -142,21 +119,16 @@ namespace DCLF::Features::RayScene
 		return std::max(static_cast<std::uint32_t>(mirror.InstanceCount()), mirror.MeshSlots());
 	}
 
-	void PlanTreeLod(MeshSet& a_meshes, const MeshSet::Planning& a_planning, std::uint32_t a_room)
+	TreeLodRun PlanTreeLod(std::uint32_t a_room)
 	{
 		const auto& mirror = TreeLod::RenderMirror();
-		std::vector<std::optional<MeshSet::Source>> sources(std::min(mirror.MeshSlots(), a_meshes.MostMeshes()));
-		for (std::uint32_t slot = 0; slot < sources.size(); ++slot)
-			if (const auto* mesh = mirror.MeshIn(slot); mesh && mesh->resolved && !mesh->failed && mesh->vertexOwner && mesh->indexOwner)
-				sources[slot] = { &mesh->vertexOwner, &mesh->indexOwner, mesh->source.vertexDesc, mesh->row.vertexStride, mesh->row.indexCount };
-		a_meshes.Plan(a_planning, sources, a_planning.resources.treeLodMeshes);
-		a_planning.run->treeLod = { .most = std::min(static_cast<std::uint32_t>(mirror.InstanceCount()), a_room),
-			.meshes = std::min(static_cast<std::uint32_t>(sources.size()), a_room),
-			.recordSlots = mirror.ShapeSlots() * TreeInstances::kMaxGroupInstances };
+		return { .most = std::min(static_cast<std::uint32_t>(mirror.InstanceCount()), a_room), .meshes = std::min({ mirror.MeshSlots(), kMaxTreeLodMeshes, a_room }), .recordSlots = mirror.ShapeSlots() * TreeInstances::kMaxGroupInstances };
 	}
+
+	MeshSource TreeLodMesh(std::uint32_t a_slot) { return MeshSourceOf(TreeLod::RenderMirror().MeshIn(a_slot)); }
 
 	void RegisterTreeLod(Api::InstallContext& a_context)
 	{
-		a_context.RegisterPass({ .key = "ray-scene.tree-lod", .passName = "cs.dclf.ray-scene.tree-lod", .kind = Api::PassKind::Compute, .make = &TreeLodSet::Make, .setup = Wanted() ? &TreeLodSet::Setup : nullptr, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &Wanted });
+		RegisterRunPass<TreeLodSet::TreeLodPass, TreeLodSet::State>(a_context, "ray-scene.tree-lod", "cs.dclf.ray-scene.tree-lod", Api::PassKind::Compute, &TreeLodSet::Setup, &Wanted);
 	}
 }

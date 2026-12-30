@@ -35,11 +35,10 @@ cbuffer DeformJob : register(b0)
 	float4 Lowered;     // the loaded cells' centre and half extents
 }
 
-static const uint kDeformLowers = 1u << 0;     // Mirrors kDeformLowers
-static const uint kDeformOtherWind = 1u << 1;  // Mirrors kDeformOtherWind
-static const uint kDeformClear = 1u << 2;      // Mirrors kDeformClear: the results
-static const uint kDeformWeigh = 1u << 3;      // Mirrors kDeformWeigh: how far bone weights are from summing to one, and the most of the wind a vertex takes. Else: how far the pose is from the positions
-static const uint kDeformRowShift = 8;         // Mirrors kDeformRowShift
+static const uint kDeformLowers = 1u << 0;  // Mirrors kDeformLowers
+static const uint kDeformClear = 1u << 1;   // Mirrors kDeformClear: the results
+static const uint kDeformWeigh = 1u << 2;   // Mirrors kDeformWeigh: how far bone weights are from summing to one, and the most of the wind a vertex takes. Else: how far the pose is from the positions
+static const uint kDeformRowShift = 8;      // Mirrors kDeformRowShift
 
 // Must match BindlessShading in LightingConstants.h.
 struct ShadingRow
@@ -70,7 +69,7 @@ float Sway(float3 a_position, float a_weight)
 			timers = wind[Tree * 3 + 1].xy;
 		}
 	}
-	const float2 turns = float2(0.1f, 0.25f) * (params.w * params.y * timers.x) + dot(a_position, 1.0f) + ((Flags & kDeformOtherWind) ? 0.37f : 0.0f);
+	const float2 turns = float2(0.1f, 0.25f) * (params.w * params.y * timers.x) + dot(a_position, 1.0f);
 	const float2 waves = abs(2.0f * frac(0.5f + turns) - 1.0f);
 	const float2 smoothed = waves * waves * (3.0f - 2.0f * waves);
 	return (smoothed.x + 0.1f * smoothed.y) * params.z * a_weight;

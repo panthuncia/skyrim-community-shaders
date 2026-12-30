@@ -38,7 +38,8 @@ static const uint kRaySceneSurfaceFirstPerson = 5;  // Mirrors Surface::FirstPer
 static const uint kRaySceneSurfaceGrass = 6;        // Mirrors Surface::Grass
 
 // RaySceneObject::Geometry of grass and of tree LOD: this, and the mesh's slot.
-static const uint kRaySceneGrassGeometry = 0x100000, kRaySceneTreeLodGeometry = 0x200000;
+static const uint kRaySceneGrassGeometry = 0;
+static const uint kRaySceneTreeLodGeometry = 1024;  // Mirrors kFirstTreeLodMesh
 
 uint RayScene_MaskOf(uint a_surface)
 {

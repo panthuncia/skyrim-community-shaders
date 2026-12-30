@@ -7,7 +7,6 @@
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "ShaderCache.h"
-#include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
 #include <ORGModuleServices/Buffers/RangeAllocator.h>
@@ -22,13 +21,6 @@ namespace DCLF::Features::RayScene
 	namespace RegistryState
 	{
 		constexpr std::uint8_t kFreeSlot = 0xFF;
-
-		/** @brief CS_DCLF_RAY_SCENE_TEST_KEEP_RANGES. */
-		bool KeepsRanges()
-		{
-			static const bool keeps = ::Switches::On("CS_DCLF_RAY_SCENE_TEST_KEEP_RANGES");
-			return keeps;
-		}
 
 		/** @brief a_slot's partitions of the same vertex buffer share the positions. */
 		Skin SkinOf(const SceneTables& a_tables, std::uint32_t a_slot)
@@ -116,10 +108,10 @@ namespace DCLF::Features::RayScene
 			std::vector<SlotRow> rows;           // Scene::rows
 			std::vector<std::uint8_t> verdicts;  // by object slot, or kFreeSlot
 			std::array<std::uint32_t, static_cast<std::size_t>(Refusal::Count)> counts{};
-			std::vector<std::shared_ptr<const Geometry>> geometries;
-			std::vector<MeshRow> meshes;  // by geometry index, like the next
-			std::vector<std::shared_ptr<const Skin>> skins;
-			std::vector<std::uint32_t> users;
+			std::vector<std::shared_ptr<const Geometry>> geometries{ kFirstGeometry };
+			std::vector<MeshRow> meshes{ kFirstGeometry };  // by geometry index, like the next
+			std::vector<std::shared_ptr<const Skin>> skins{ kFirstGeometry };
+			std::vector<std::uint32_t> users = std::vector<std::uint32_t>(kFirstGeometry);
 			std::vector<std::uint32_t> freeIndices;
 			ankerl::unordered_dense::map<GeometryKey, std::uint32_t, GeometryKeyHash> indexOf;
 			RangeTable rangeTable{ kMaxRanges }, partTable{ kMaxParts };
@@ -132,12 +124,6 @@ namespace DCLF::Features::RayScene
 			std::optional<std::uint32_t> Acquire(const SceneTables& a_tables, std::uint32_t a_slot, bool a_own = false)
 			{
 				const auto key = a_own ? OwnKeyOf(a_tables, a_slot, ranges) : KeyOf(a_tables, a_slot, ranges);
-				if (!a_own && KeepsRanges())
-					if (const std::uint32_t held = rows[a_slot].geometry & kRowGeometryMask; held && geometries[held - 1]->key.SameBuffers(key)) {
-						rangeChanges += geometries[held - 1]->key != key ? 1 : 0;
-						++users[held - 1];
-						return held - 1;
-					}
 				if (const auto at = indexOf.find(key); at != indexOf.end()) {
 					++users[at->second];
 					return at->second;

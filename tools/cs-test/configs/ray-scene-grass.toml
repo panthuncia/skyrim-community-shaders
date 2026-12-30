@@ -1,0 +1,35 @@
+# Grass in the ray scene, which only a ray that asks for it finds: the meadow beside Riverwood, looking north and down at the ground. The
+# raster has it in the wind and the ray scene as planted, so the hits must be near the depth, and no other ray may find any.
+# Compose it: native-vulkan+ray-scene-grass, native-d3d12+ray-scene-grass.
+extends = ["base"]
+steps = """
+world-ready     console tgm
++1              console tai
++1              console tcai
++1              console set timescale to 0
++1              console set gamehour to 13
++1              weather SkyrimClear
++10             pov first
++1              console coc Riverwood
+world-ready+60  moveto 19300 -45300 -80 look 0 0
++240            call rayscene.verify=grass:5
++1              [wait=rayscene] shot meadow
++1              console player.setangle x 25
++60             call rayscene.verify=grass:5
++1              [wait=rayscene] shot ground
++10             exit
+"""
+
+[run]
+timeout_s = 420
+
+[env]
+CS_DCLF_RAY_SCENE = "1"
+CS_DCLF_RAY_SCENE_VERIFY = "1"
+CS_DCLF_RAY_SCENE_GRASS = "4096"
+
+[expect]
+reach = "world-ready"
+shots = ["meadow", "ground"]
+log = ["[RayScene] VERIFY PASS grass"]
+no_log = ["[RayScene] VERIFY FAIL", "[RayScene] refused build", "[GPULEDGER] ending the process"]

@@ -76,9 +76,11 @@ To look through a blended surface, blend what `RayScene_SurfaceAt` gives and tra
 size, then copied to its smaller, compacted size once the GPU has reported that. Each batch is limited, nearest meshes first.
 
 **An address exists only if its structure does.** The commands that build a mesh's structure also write its address, by mesh index. Deformed
-objects, grass and tree LOD get theirs from an upload at the commit. The instance shader goes
-from slot to mesh to address, and an address of zero makes the instance inactive. So a run that is dropped before it executes leaves nothing behind.
+objects get theirs from an upload at the commit. The instance shader goes from slot to mesh to address, and an address of zero makes the instance inactive. So a run that is dropped before it executes leaves nothing behind.
 Results come back with a stamp that proves the run, and nothing waits for them.
+
+**Grass and tree LOD** have no object slots. Their meshes have the first mesh indices (`kFirstGeometry`) and are built like all others, before
+them. Two GPU passes place their instances after the object slots, from the tables the draws read.
 
 **When an object's ranges change**, as object LOD's do when a cell loads, the object keeps its old mesh until the new one is built
 (`Registry::Replace`). It is never without a structure in between.
@@ -96,12 +98,12 @@ its own (`RayBodies.cpp`):
   when the eye moves.
 - The choice needs the frame's rows, which a job computes after the commit. It is made at the end of that job, so the render thread doesn't wait
   (`FrameValues::AfterValues`).
-- `CS_DCLF_RAY_SCENE_POSED_TRIANGLES` limits one run. What has no room keeps its last pose and goes first later.
 
-**Budget.** `CS_DCLF_RAY_SCENE_BUDGET_MB` (2048 by default) covers the structures of meshes and deformed objects, not those of grass and tree LOD, the scratch
-memory or the top level. When it is full, a nearer mesh takes a farther one's place
-(`MakeRoom`), so the far field goes first. Meshes arrive in any order and the player moves, so this must go on after the first build. It ends when the
-eye rests, because a mesh only ever gives way to a nearer one.
+**Budget.** `CS_DCLF_RAY_SCENE_BUDGET_MB` (2048 by default) covers the structures of meshes and deformed objects, not the scratch memory or the top
+level. `RayBudget.h` has the rule: sorted by distance, structures are kept up to where their sizes fill the room, and those beyond are let go or not
+built. Meshes and deformed objects have a cut each, with the same rule. It is made again when meshes, sizes or distances change. A structure that is
+there stays up to the cut, and a new one has to be a tenth nearer, so nothing goes back and forth at the edge. One that takes more than half of the
+room is left out. Stand-ins, grass and tree LOD count as nearest. A size is known after the first build, and guessed from the others before.
 
 **The end of a world** frees all structures at once. The next world's builds start when the old ones are gone.
 
@@ -128,5 +130,5 @@ match. It depends on how much foliage is in view, so it belongs to one place and
 | `land`, `tree-lod`, and the masks' names, such as `water`       | That kind alone                                                                                   |
 | `budget`                                                        | A small budget: only what is near must match                                                      |
 
-Check a city, an interior, a place with many actors and trees, and one with a wide view of the LOD. The `CS_DCLF_RAY_SCENE_TEST_` switches break one
-thing each, to show that the check can fail.
+Check a city, an interior, a place with many actors and trees, and one with a wide view of the LOD. `CS_DCLF_RAY_SCENE_TEST_DROP_EVERY=N` leaves
+out every Nth mesh, to show that the check can fail.

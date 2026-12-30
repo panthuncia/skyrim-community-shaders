@@ -69,10 +69,10 @@ namespace DCLF::Features::TreeWind
 		std::shared_ptr<const SeedInput> idle;
 
 		KeptWholeArray<TreeStatic> seeds;
-		// For StillListings.
-		std::vector<std::uint32_t> still;
-		bool stillChanged = false;
-		org::async::PublishedValue<const std::vector<std::uint32_t>> stillShared;
+		// For ListedTrees.
+		std::vector<ListedTree> listed;
+		bool listedChanged = false;
+		org::async::PublishedValue<const std::vector<ListedTree>> listedShared;
 
 		/** The main thread's tree manager and culls write these fields, and none runs at the ticket's start, so the held nodes are read here. */
 		void FrameStart(const Api::FrameRowSetFrameStart& a_start)
@@ -117,19 +117,17 @@ namespace DCLF::Features::TreeWind
 						continue;
 					trees[at] = row;
 					seeds.Mark(at);
-					still.resize(trees.size());
-					if (const std::uint32_t listing = row.animated ? 0u : row.generation; still[at] != listing) {
-						still[at] = listing;
-						stillChanged = true;
-					}
+					listed.resize(trees.size());
+					const ListedTree tree{ row.generation, !row.animated, { row.position[0], row.position[1], row.position[2] } };
+					listedChanged |= std::exchange(listed[at], tree) != tree;
 				}
 		}
 
 		void Send(Api::FrameRowSetProducer& a_producer)
 		{
 			a_producer.Send(seeds);
-			if (std::exchange(stillChanged, false))
-				stillShared.Publish(std::make_shared<const std::vector<std::uint32_t>>(still));
+			if (std::exchange(listedChanged, false))
+				listedShared.Publish(std::make_shared<const std::vector<ListedTree>>(listed));
 		}
 	}
 
@@ -140,7 +138,7 @@ namespace DCLF::Features::TreeWind
 											  } });
 	}
 
-	std::shared_ptr<const std::vector<std::uint32_t>> StillListings() { return stillShared.Load(); }
+	std::shared_ptr<const std::vector<ListedTree>> ListedTrees() { return listedShared.Load(); }
 
 	std::uint32_t SeedsIndex()
 	{

@@ -1,0 +1,36 @@
+# The ray scene with a budget that is much too small: the nearest objects have their structures, and the others have none. The second place is a
+# flight away, so the structures there have to take the room of those at the first. Compose it: native-vulkan+ray-scene-budget,
+# native-d3d12+ray-scene-budget.
+extends = ["base"]
+steps = """
+world-ready     console tgm
++1              console tcai
++1              console set timescale to 0
++1              console set gamehour to 13
++1              weather SkyrimClear
++10             pov first
++1              console cow Tamriel 5 -1
+world-ready+60  console tai
++1              console tcl
++1              moveto 22790 -9849 -2600
++240            call rayscene.verify=budget:0
++1              [wait=rayscene] console tcl
++1              moveto 22790 -3849 -2972 look 0 0
++240            call rayscene.verify=budget:60
++1              [wait=rayscene] shot city
++10             exit
+"""
+
+[run]
+timeout_s = 420
+
+[env]
+CS_DCLF_RAY_SCENE = "1"
+CS_DCLF_RAY_SCENE_VERIFY = "1"
+CS_DCLF_RAY_SCENE_BUDGET_MB = "16"
+
+[expect]
+reach = "world-ready"
+shots = ["city"]
+log = ["[RayScene] VERIFY PASS budget"]
+no_log = ["[RayScene] VERIFY FAIL", "[RayScene] refused build", "[GPULEDGER] ending the process"]

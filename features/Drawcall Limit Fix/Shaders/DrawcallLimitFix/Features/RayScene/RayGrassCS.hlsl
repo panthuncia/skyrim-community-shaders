@@ -14,7 +14,7 @@
 cbuffer GrassConstants : register(b0)
 {
 	uint2 Draw;           // ref: GrassInstances::DrawRow
-	uint MeshesIndex;     // StructuredBuffer<MeshSetRow>, by grass mesh slot
+	uint MeshesIndex;     // StructuredBuffer<Mesh>, by geometry
 	uint InstancesIndex;  // RWStructuredBuffer<Instance>
 	uint ObjectsIndex;    // RWStructuredBuffer<RaySceneObject>
 	uint FrameIndex;      // RWStructuredBuffer<uint>: FrameRow in RayStructures.h
@@ -27,7 +27,7 @@ cbuffer GrassConstants : register(b0)
 	float3 Anchor;
 	float Radius;
 	float3 Eye;
-	uint Padding;
+	uint AddressesIndex;  // StructuredBuffer<uint2>, by geometry
 }
 
 static const uint kClear = 0;   // Mirrors GrassSet::Mode::kClear
@@ -64,11 +64,11 @@ void WriteBucket(uint a_bucket)
 	const BucketEntry bucket = BucketAt(a_bucket);
 	const uint slot = bucket.row.mesh[0];
 	if (slot != kNoMesh && bucket.row.instanceCount != 0) {
-		StructuredBuffer<MeshSetRow> meshes = ResourceDescriptorHeap[MeshesIndex];
+		StructuredBuffer<Mesh> meshes = ResourceDescriptorHeap[MeshesIndex];
 		const MeshRow mesh = DeviceLoad(MeshRow, DeviceRefAdd(Tables().meshes, slot * sizeof(MeshRow)));
 		object.Vertices = mesh.vertexRef;
 		object.Indices = mesh.indexRef;
-		object.Layout = meshes[slot].Layout;
+		object.Layout = meshes[kRaySceneGrassGeometry + slot].Layout;
 		object.Flags = kRaySceneObjectCutout | kRaySceneObjectSways | (kRaySceneSurfaceGrass << kRaySceneObjectSurfaceShift);
 		// The full mesh's.
 		object.Texture = bucket.textures[0].diffuseIndex;
@@ -115,8 +115,8 @@ void Place(uint a_slot, ShapeRow a_shape)
 		InterlockedAdd(frame[kWaitingInstancesWord], 1);
 		return;
 	}
-	StructuredBuffer<MeshSetRow> meshes = ResourceDescriptorHeap[MeshesIndex];
-	const uint2 structure = meshes[slot].Structure;
+	StructuredBuffer<uint2> addresses = ResourceDescriptorHeap[AddressesIndex];
+	const uint2 structure = slot < kRaySceneTreeLodGeometry ? addresses[kRaySceneGrassGeometry + slot] : 0;
 	if (!any(structure)) {
 		InterlockedAdd(frame[kMissingInstancesWord], 1);
 		InterlockedAdd(frame[kSurfacesMissingWord + kRaySceneSurfaceGrass], 1);

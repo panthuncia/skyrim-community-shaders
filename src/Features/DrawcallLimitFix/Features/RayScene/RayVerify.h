@@ -1,26 +1,32 @@
 #pragma once
 
-// The ray scene's checks, all behind CS_DCLF_RAY_SCENE_VERIFY=1: a self-contained build and trace on the device ("smoke"), and a
-// census of what the scene would put in the acceleration structures.
+// The ray scene's checks (CS_DCLF_RAY_SCENE_VERIFY=1).
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/Extensions/Commits.h"
 
+#include <cstdint>
 #include <string>
 
 namespace DCLF::Features::RayScene
 {
-	/** @brief Install. The smoke check's resources, passes and commit hook. The schedule names the passes, so they are always registered. */
-	void RegisterSmoke(Api::InstallContext& a_context);
-	/** @brief Render thread. Asks for one smoke run, whose result is logged once the GPU is done with it. */
-	void AskSmoke();
-	/** @brief Render thread. Whether every smoke run asked for was logged. */
-	bool SmokeAnswered();
-
-	/** @brief Install. The census' commit hook. */
+	/** @brief Install. The census logs what the scene would put in the acceleration structures. */
 	void RegisterCensus(Api::InstallContext& a_context);
 	/** @brief Render thread. Asks the next depth commit to log a census of its tables. */
 	void AskCensus();
 	bool CensusAnswered();
+
+	/** @brief Install. Only with the checks on. */
+	void RegisterAgreement(Api::InstallContext& a_context);
+	/** @brief Render thread. A test command's kind of check, with an optional ":<least share in percent>". */
+	bool AskVerify(const std::string& a_arg, std::string& a_error);
+	bool VerifyAnswered();
+
+	/** @brief The rays through the 8x8 tiles' centres in the last agreement run. Render thread. */
+	struct TileHits
+	{
+		std::uint32_t rays = 0, hits = 0;
+	};
+	TileHits LastTileHits();
 }
