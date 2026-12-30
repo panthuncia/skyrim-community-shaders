@@ -370,8 +370,6 @@ public:
 		THLandHasDisplacement = 1 << 9
 	};
 
-	/** @brief This thread draws the main world pass now. Another plugin can draw a scene of its own on the game thread at the same time. */
-	static inline thread_local bool inWorld = false;
 	bool activeReflections = false;
 
 	// The adopted snapshot's menu states, set at each render frame's Begin (AdoptMenus).
