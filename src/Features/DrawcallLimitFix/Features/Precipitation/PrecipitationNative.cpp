@@ -82,10 +82,10 @@ namespace DCLF::Features::Precipitation
 			std::uint32_t layers = 0;     // the density rounded up
 			std::uint32_t depthMode = 0;  // 1 test, 3 test and write
 			winrt::com_ptr<ID3D11ShaderResourceView> source;
-			// BSParticleShaderCubeEmitter's values, as Precipitation::Update left them.
-			std::array<float, 16> occlusionProjection{};
-			// offset is the volume's drift in the world, velocity what moves it, per game second.
-			RE::NiPoint3 cameraOffset, compositeOffset, offset, velocity, frameVelocity, windVelocity;
+			// BSParticleShaderCubeEmitter's values, as Precipitation::Update left them. offset is the volume's drift in the world, velocity what moves
+			// it, per game second.
+			RE::NiPoint3 offset, velocity, frameVelocity, windVelocity;
+			RE::NiPoint3 cameraOffset, compositeOffset;  // PlaceFall's
 			float rotation = 0.0f, cubeSize = 0.0f, density = 0.0f;
 			std::array<RE::NiPoint3, kMaxLayers> instanceOffsets{};
 		};
@@ -142,7 +142,8 @@ namespace DCLF::Features::Precipitation
 			const auto& shape = static_cast<const RE::BSTriShape&>(a_geometry).GetTrishapeRuntimeData();
 			if (!shape.vertexCount || !data.rendererData)
 				return false;
-			a_out.layers = LayersOf(emitter->density);
+			// A volume of no size shows nothing.
+			a_out.layers = emitter->cubeSize > 0.0f ? LayersOf(emitter->density) : 0u;
 			if (!a_out.layers)
 				return false;
 			a_out.geometry.reset(const_cast<RE::BSGeometry*>(&a_geometry));
@@ -152,9 +153,6 @@ namespace DCLF::Features::Precipitation
 			const auto flags = property->flags.underlying();
 			a_out.depthMode = (flags & kZBufferTest) ? ((flags & kZBufferWrite) ? 3u : 1u) : 0u;
 			a_out.source.copy_from(Family::ViewOf(Engine::At<const void*>(property, kSourceTexture)));
-			std::memcpy(a_out.occlusionProjection.data(), &emitter->occlusionProjection, sizeof(a_out.occlusionProjection));
-			a_out.cameraOffset = emitter->cameraOffsetVector;
-			a_out.compositeOffset = emitter->compositeOffsetVector;
 			a_out.offset = emitter->offsetVector;
 			a_out.velocity = emitter->windVelocity + emitter->gravityVelocity;
 			a_out.frameVelocity = emitter->frameVelocityVector;
@@ -202,8 +200,7 @@ namespace DCLF::Features::Precipitation
 			std::array<std::uint32_t, kTargets.size()> colourFormats{};
 			std::uint32_t depthFormat = 0;
 			float viewProj[16]{};               // unjittered, as the engine's constant rows
-			std::array<float, 16> occlusion{};  // the occlusion projection from the drawn eye, or none (Fall::occlusionProjection)
-			bool occlusionValid = false;
+			std::array<float, 16> occlusion{};  // the occlusion projection from the drawn eye
 			float inverseWidth = 0.0f, inverseHeight = 0.0f;  // kMAIN's
 			bool underwater = false;
 			ID3D11ShaderResourceView* occlusionMap = nullptr;
@@ -218,14 +215,11 @@ namespace DCLF::Features::Precipitation
 		/** @brief Moves the volume as Precipitation::Update does, but for the presented time and the drawn eye: half a cube ahead of it. */
 		void PlaceFall(Fall& a_fall, const Frame& a_frame)
 		{
-			const auto& view = Snapshot::FrameCamera::View();
 			const float cube = a_fall.cubeSize;
-			if (!view.valid || !(cube > 0.0f))
-				return;
 			const auto behind = static_cast<float>(a_frame.behind);
 			const RE::NiPoint3 offset = a_fall.offset - a_fall.velocity * behind - Snapshot::FrameCamera::DrawnEye();
 			a_fall.compositeOffset = { std::fmod(offset.x, cube), std::fmod(offset.y, cube), std::fmod(offset.z, cube) };
-			const auto& r = view.rotation.entry;
+			const auto& r = Snapshot::FrameCamera::View().rotation.entry;
 			a_fall.cameraOffset = RE::NiPoint3{ r[0][0], r[1][0], r[2][0] } * (cube * 0.5f);
 		}
 
@@ -280,7 +274,7 @@ namespace DCLF::Features::Precipitation
 			// The view-projection has no world, since the cube is camera-relative. The rows not set here are zero.
 			auto& g = a_out.vsGeometry;
 			std::memcpy(&g[kRowViewProj][0], a_frame.viewProj, sizeof(a_frame.viewProj));
-			std::memcpy(&g[kRowOcclusion][0], a_frame.occlusionValid ? a_frame.occlusion.data() : a_fall.occlusionProjection.data(), 16 * sizeof(float));
+			std::memcpy(&g[kRowOcclusion][0], a_frame.occlusion.data(), sizeof(a_frame.occlusion));
 			const auto& offset = a_fall.instanceOffsets[a_layer];
 			g[kRowVars0][0] = (a_fall.compositeOffset.x - a_fall.cameraOffset.x) + offset.x;
 			g[kRowVars0][1] = (a_fall.compositeOffset.y - a_fall.cameraOffset.y) + offset.y;
@@ -331,11 +325,12 @@ namespace DCLF::Features::Precipitation
 			a_frame.underwaterMask = Unwrap(renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kUNDERWATER_MASK].SRV);
 			const auto& frame = Snapshot::FrameCamera::Main().data;
 			std::memcpy(a_frame.viewProj, &frame.CameraViewProjUnjittered, sizeof(a_frame.viewProj));
-			// The emitter's projection is from the game camera's eye, but the cube is drawn around the drawn eye.
-			if (const auto* occlusion = Snapshot::PrecipitationOcclusion::Current(); occlusion && occlusion->rainEmitter && occlusion->mask.valid) {
-				a_frame.occlusion = Snapshot::PrecipitationOcclusion::DrawnProjection(*occlusion);
-				a_frame.occlusionValid = true;
-			}
+			if (!Snapshot::FrameCamera::View().valid)
+				return "no camera view";
+			const auto* occlusion = Snapshot::PrecipitationOcclusion::Current();
+			if (!occlusion || !occlusion->mask.valid)
+				return "no camera of the occlusion map";
+			a_frame.occlusion = Snapshot::PrecipitationOcclusion::DrawnProjection(*occlusion);
 			if (const auto& snapshot = Snapshot::Current())
 				a_frame.behind = std::clamp(snapshot->gameTime - Snapshot::PresentationClock::GameTime(*snapshot), 0.0, 1.0);
 			ReadRain(a_frame);
@@ -476,6 +471,6 @@ namespace DCLF::Features::Precipitation
 			logger::info("[DCLF] precipitation: the first precipitation run ({} draws, from the frame ticket)", run->draws.size());
 		const bool drawn = PrecipitationDraws::Clients().Submit(std::move(run));
 		if (drawn && rainDrawn && frame.rain.enable)
-			RealRainPasses::Get().Draw({ .occlusion = frame.occlusionValid ? frame.occlusion : densest->occlusionProjection, .occlusionSize = kOcclusionMapSize, .cubeSize = densest->cubeSize });
+			RealRainPasses::Get().Draw({ .occlusion = frame.occlusion, .occlusionSize = kOcclusionMapSize, .cubeSize = densest->cubeSize });
 	}
 }
