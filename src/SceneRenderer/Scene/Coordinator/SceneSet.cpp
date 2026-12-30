@@ -92,7 +92,7 @@ namespace SceneRenderer::Scene
 
 	std::optional<WaitReason> Coordinator::MainWaitWith(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_material) const
 	{
-		// What a main build's pair resolution needs. A member that fails the tables' own checks is a defect set parity reports.
+		// All a main draw reads. The build ahead draws every member and asks nothing of its own.
 		const auto& object = tables.objects[a_slot];
 		const std::uint32_t p = a_pipeline, m = a_material;
 		if ((object.flags & kObjectNoBindings) || !PipelineDrawableIn(tables, lookups, p))
@@ -101,13 +101,16 @@ namespace SceneRenderer::Scene
 			return WaitReason::RefractionPipeline;
 		if (m >= lookups.materials.size() || m >= tables.materialSlotKey.size() || !lookups.materials[m].resolved || lookups.materials[m].key != tables.materialSlotKey[m])
 			return WaitReason::Material;
+		const auto& family = Extensions::FamilyRules(tables.pipelines[p].rasterFlags);
+		// A property can name a material of another shader's class, whose record the pipeline cannot read.
+		if (tables.materials[m].kind != family.kind)
+			return WaitReason::Material;
 		if (!tables.PipelineConstantsCurrent(p) || !tables.TechniqueConstantsValid(p))
 			return WaitReason::Constants;
 		if (tables.TechniqueShadowMask(p) && lookups.shadowMask == Lookups::kNone)
 			return WaitReason::ShadowMask;
 		if (!lookups.samplersResolved || lookups.nullTexture == Lookups::kNone)
 			return WaitReason::SharedLookups;
-		const auto& family = Extensions::FamilyRules(tables.pipelines[p].rasterFlags);
 		if (const auto pass = tables.pipelines[p].passDescriptor; (pass & family.projectedPassBit) && (family.kind || LightingTechniqueOf(pass) != kLightingTechniqueHair))
 			for (const auto index : lookups.projectedTextures)
 				if (index == Lookups::kNone)
