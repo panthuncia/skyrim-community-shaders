@@ -365,14 +365,11 @@ namespace SceneRenderer
 		return drawn;
 	}
 
-	ExecutionOwners IndirectDraws::Impl::EpochOwners(std::span<const MainPayload* const> a_payloads)
+	ExecutionOwners IndirectDraws::Impl::EpochOwners()
 	{
 		auto owners = ExecutionOwners::Make();
 		if (!owners)
 			return owners;
-		for (const auto* payload : a_payloads)
-			if (payload)
-				owners.AddPayload(*payload);
 		// The colour segment's record names these, and the shared epochs and first person read it.
 		for (const auto& held : frameTextureBindings)
 			owners.Add(held.binding.owner);

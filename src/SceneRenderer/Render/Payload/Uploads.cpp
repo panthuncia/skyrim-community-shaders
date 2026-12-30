@@ -479,7 +479,7 @@ namespace SceneRenderer
 		const bool depthOnly = a_commit.depthOnly;
 		Extensions::UploadVertexStream(adopted, a_commit.payload.body->streamRows, *epochResources->scene, a_commit.uploads);
 		Extensions::RunCommitHooks({ depthOnly ? Api::CommitKind::Depth : Api::CommitKind::Colour, adopted, Scene::FrameView::Get().GetTables(),
-			Scene::FrameView::Get().SceneStep(), *epochResources->scene, a_commit.uploads, &a_commit.latched, a_commit.bindingOwners, nullptr, a_commit.parts[Draws::PayloadPart::MaterialRows].ref, a_commit.payload.body,
+			Scene::FrameView::Get().SceneStep(), *epochResources->scene, a_commit.uploads, &a_commit.latched, a_commit.bindingOwners, nullptr, a_commit.parts[Draws::PayloadPart::MaterialRows].ref, adoptedSnapshot->publication->lookups,
 			a_commit.payload.body->streamRows });
 	}
 
@@ -696,7 +696,7 @@ namespace SceneRenderer
 		// Reflection faces, first person depth. Their latches and owners join this execution.
 		std::uint32_t hostedDrawn = 0;
 		if (const auto hosts = EpochTraitsOf(revisionEpoch).hostsMask; hosts && hostedWork && *hostedWork) {
-			hostedCommit = { revisionEpoch, &a_bindingOwners, &a_payload, 0 };
+			hostedCommit = { revisionEpoch, &a_bindingOwners, 0 };
 			(*hostedWork)();
 			hostedDrawn = std::exchange(hostedCommit, {}).drawn & hosts;
 			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e)

@@ -61,7 +61,9 @@ namespace SceneRenderer::Draws
 	struct ShadowPayload
 	{
 		ShadowInputs inputs;
-		std::vector<std::shared_ptr<const void>> bindingOwners;
+		// Of the diffuse textures its rows name. A shared row keeps its last texture until the new one resolves, so it can be older than the
+		// publication, whose lookups own every other descriptor.
+		std::shared_ptr<const void> rowOwners;
 		std::shared_ptr<const StreamViews> streams;
 		DrawBindings frameRecord{};  // every texture and sampler except the diffuse
 		KeptView<ShadowMaterialRow> materialRows;
@@ -109,7 +111,7 @@ namespace SceneRenderer::Draws
 			setWaitingFirst.clear();
 			frameRecord = {};
 			materialRows.Reset();
-			bindingOwners.clear();
+			rowOwners.reset();
 			inputList.clear();
 			regionInputs = {};
 			mainTail = 0;

@@ -82,10 +82,9 @@ namespace SceneRenderer
 			return {};
 		}
 		// Its draws read what the shared commit bound.
-		const std::array<const MainPayload*, 1> payloads{ shared };
 		auto owners = [&] {
 			DCLF_ZONE("CS.DCLF.Shared.Owners");
-			return impl->EpochOwners(payloads);
+			return impl->EpochOwners();
 		}();
 		if (!owners) {
 			++f.failed;
@@ -149,8 +148,7 @@ namespace SceneRenderer
 			out.missing = ColourCommit::Missing::Empty;
 			return out;
 		}
-		const std::array<const MainPayload*, 1> payloads{ shared };
-		auto owners = impl->EpochOwners(payloads);
+		auto owners = impl->EpochOwners();
 		if (!owners) {
 			out.missing = ColourCommit::Missing::NoOwners;
 			return out;
@@ -267,10 +265,8 @@ namespace SceneRenderer
 		const bool ok = Direct::ExecuteEpoch(segment, [&] {
 			++async.used;
 			committed = ahead.get();
-			// Copied, since a frame that keeps the publication commits the payload again.
-			owners.AddPayload(*ahead);
 			owners.Add(ahead);
-			// Released through the cleanup queue after the GPU is done.
+			// Its lookups own the descriptors the rows name. Released through the cleanup queue after the GPU is done.
 			owners.Add(impl->adoptedSnapshot);
 			impl->CommitMainPayload(capture, blocks, in, *ahead, resources, stats, owners.List(), revision);
 			// An earlier frame's depth commit may have latched them.

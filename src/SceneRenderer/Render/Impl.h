@@ -167,13 +167,13 @@ namespace SceneRenderer
 		std::uint32_t CommitView(const ViewFrame& a_shape, std::span<const ViewFace> a_faces, std::uint32_t a_inputs, const ViewFamilyRows* a_rows);
 		// CPU mode. Posts a hosted epoch's committed view for the depth site to draw.
 		void PostHostedView(ViewKind a_view, std::uint32_t a_epoch, std::span<const ViewFace> a_faces);
-		IndirectDraws::ViewSubmit SubmitDirectViewEpoch(ViewKind a_view, std::uint32_t a_epoch, RenderGraphRuntime::Segment a_segment, const IndirectDraws::ViewListed& a_listed,
+		IndirectDraws::ViewSubmit SubmitDirectViewEpoch(ViewKind a_view, std::uint32_t a_epoch, RenderGraphRuntime::Segment a_segment,
 			std::span<const ViewFace> a_faces);
 		/** @brief Commits a hosted view epoch. Returns NoRevision outside its host's commit or when uncovered. */
 		IndirectDraws::ViewSubmit CommitHostedView(ViewKind a_view, std::uint32_t a_epoch, const IndirectDraws::ViewListed& a_listed, std::span<const ViewFace> a_faces,
 			std::uint32_t* a_drawn, std::array<std::uint64_t, 2>* a_nullTextures);
-		/** @brief What an epoch drawing a_payloads must keep alive until it retires. False without a cleanup lane. */
-		ExecutionOwners EpochOwners(std::span<const MainPayload* const> a_payloads);
+		/** @brief What a main epoch must keep alive until it retires. False without a cleanup lane. */
+		ExecutionOwners EpochOwners();
 		/** @brief Render thread. Makes the tables of the scene on the first call. */
 		void EnsureSceneBuffers(rhi::Device a_device);
 		std::shared_ptr<SceneBuffers> ShadowSceneBuffers(rhi::Device a_device) override

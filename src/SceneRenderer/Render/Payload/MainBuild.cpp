@@ -116,7 +116,6 @@ namespace SceneRenderer::Draws
 				std::uint64_t key = 0, witness = 0;
 				std::uint32_t slot = 0, skip = kNoSkip;
 				bool ok = false;
-				const void* binding = nullptr;
 			};
 			std::vector<Verdict> verdicts;
 
@@ -220,9 +219,6 @@ namespace SceneRenderer::Draws
 			std::uint16_t RegionEntry(std::uint32_t o, DrawInput& a_input) const;
 			void RegionAcquire(std::uint64_t a_key, std::uint32_t o);
 			void RegionRelease(std::uint64_t a_key, std::uint32_t o);
-			void SetPairOwners(ResidentRegion::Pair& a_pair, std::uint32_t m, const void* a_binding);
-			void AcquireOwner(const void* a_owner, const std::shared_ptr<const void>& a_held);
-			void ReleaseOwner(const void* a_owner);
 			/** @brief After a Reset, on the pool. */
 			void ResyncRegionParallel();
 			void ResolvePairsChunk(const std::vector<std::uint64_t>& a_check, std::size_t a_begin, std::size_t a_end, bool a_everyPair, PairWork& a_work);
@@ -243,7 +239,7 @@ namespace SceneRenderer::Draws
 			void PairsToCheck(bool a_everyPair, const std::vector<std::uint32_t>& a_moved, std::vector<std::uint64_t>& a_check);
 			std::vector<PairWork> ResolveCheckedPairs(const std::vector<std::uint64_t>& a_check, bool a_everyPair);
 			void ApplyVerdicts(std::vector<PairWork>& a_works, std::vector<std::uint64_t>& a_changedPairs);
-			void BundleRegionPairs();
+			void CountRegionPairs();
 			void RewriteChangedEntries(const std::vector<std::uint32_t>& a_changedPipelines, const std::vector<std::uint64_t>& a_changedPairs);
 			std::uint64_t PipelineWitness(std::uint32_t p) const;
 			/** @brief Gives every touched slot to the region, the loop or nobody. */
@@ -273,8 +269,6 @@ namespace SceneRenderer::Draws
 		out.Reset();
 		out.inputs = in;
 		out.body = heldBody;
-		if (lookups.sharedBindingBlock)
-			body.bindingOwners.push_back(lookups.sharedBindingBlock);
 		BeginRows();
 		TracyCZoneEnd(resetMainZone);
 	}
@@ -776,7 +770,6 @@ namespace SceneRenderer::Draws
 			if (pair.objects.empty()) {
 				if (!pair.ok && pair.skip != kNoSkip)
 					--r.skipCounts[pair.skip];
-				ReleaseOwner(pair.bindingSeen);
 				// The last one takes its place.
 				auto unlist = [&](auto& a_lists, std::uint32_t a_list, std::uint32_t a_at, std::uint32_t ResidentRegion::Pair::* a_place) {
 					const auto list = a_lists.find(a_list);
@@ -801,37 +794,6 @@ namespace SceneRenderer::Draws
 		}
 		if (const auto state = r.pipelines.find(static_cast<std::uint32_t>(a_key)); state != r.pipelines.end() && --state->second.second == 0)
 			r.pipelines.erase(state);
-	}
-
-	void MainBuild::AcquireOwner(const void* a_owner, const std::shared_ptr<const void>& a_held)
-	{
-		if (!a_owner)
-			return;
-		auto& r = region;
-		auto [owner, fresh] = r.ownerCounts.try_emplace(a_owner, std::pair{ a_held, 0u });
-		r.ownersChanged |= fresh;
-		++owner->second.second;
-	}
-
-	void MainBuild::ReleaseOwner(const void* a_owner)
-	{
-		if (!a_owner)
-			return;
-		auto& r = region;
-		if (const auto owner = r.ownerCounts.find(a_owner); owner != r.ownerCounts.end() && --owner->second.second == 0) {
-			r.ownerCounts.erase(owner);
-			r.ownersChanged = true;
-		}
-	}
-
-	void MainBuild::SetPairOwners(ResidentRegion::Pair& a_pair, std::uint32_t m, const void* a_binding)
-	{
-		// The count keeps the owner alive, so a new one never reuses a counted one's address.
-		if (a_binding != a_pair.bindingSeen) {
-			AcquireOwner(a_binding, a_binding ? lookups.materials[m].bindingBlock : nullptr);
-			ReleaseOwner(a_pair.bindingSeen);
-			a_pair.bindingSeen = a_binding;
-		}
 	}
 
 	void MainBuild::RegionSetDraws(std::uint32_t i, std::uint16_t a_draws)
@@ -1065,16 +1027,15 @@ namespace SceneRenderer::Draws
 			const auto p = static_cast<std::uint32_t>(key);
 			const auto m = static_cast<std::uint32_t>(key >> 32);
 			const bool pipelineOk = p < pipelineBlocks.size() && pipelineBlocks[p].setIndex != Lookups::kNone;
-			const void* binding = m < lookups.materials.size() ? lookups.materials[m].bindingBlock.get() : nullptr;
 			// The row always follows the material's frame values.
 			std::uint64_t witness = 1ull;
 			if (pipelineOk) {
 				WriteMaterialRow(m, p, a_work);
 				witness = Mix(r.pipelineWitnessNow[p], MaterialStateWitness(rows.materials[m])) | 1;  // never 0, which is "never resolved"
 			}
-			if (!a_everyPair && witness == pair.witness && binding == pair.bindingSeen)
+			if (!a_everyPair && witness == pair.witness)
 				continue;
-			PairWork::Verdict verdict{ &pair, key, witness, pair.slot, kNoSkip, pipelineOk, binding };
+			PairWork::Verdict verdict{ &pair, key, witness, pair.slot, kNoSkip, pipelineOk };
 			if (pipelineOk) {
 				ResolvedBindings resolved;
 				ResolvePair(m, p, pipelineBlocks[p], rows.materials[m], resolved, a_work);
@@ -1215,13 +1176,11 @@ namespace SceneRenderer::Draws
 		for (auto& work : a_works) {
 			for (const auto& verdict : work.verdicts) {
 				auto& pair = *verdict.pair;
-				const auto m = static_cast<std::uint32_t>(verdict.key >> 32);
 				if (!pair.ok && pair.skip != kNoSkip)
 					--r.skipCounts[pair.skip];
 				pair.skip = verdict.skip;
 				if (!verdict.ok && verdict.skip != kNoSkip)
 					++r.skipCounts[verdict.skip];
-				SetPairOwners(pair, m, verdict.binding);
 				pair.witness = verdict.witness;
 				if (verdict.ok != pair.ok || (verdict.ok && verdict.slot != pair.slot)) {
 					pair.ok = verdict.ok;
@@ -1235,28 +1194,17 @@ namespace SceneRenderer::Draws
 		}
 	}
 
-	void MainBuild::BundleRegionPairs()
+	void MainBuild::CountRegionPairs()
 	{
 		auto& r = region;
 		for (std::size_t reason = 0; reason < r.skipCounts.size(); ++reason)
 			body.skipped[reason] += r.skipCounts[reason];
-		if (r.ownersChanged) {
-			r.ownersChanged = false;
-			auto owners = std::make_shared<std::vector<std::shared_ptr<const void>>>();
-			owners->reserve(r.ownerCounts.size());
-			for (const auto& [pointer, held] : r.ownerCounts)
-				owners->push_back(held.first);
-			r.owners = std::move(owners);
-			++rows.pairStats.bundles;
-		}
 		// For the commit's check of the frame record.
 		const auto& classes = TextureClassesOf();
 		for (const auto& blocks : pipelineBlocks)
 			if (const auto* usage = colourBuilt ? blocks.usage[kAsyncColour] : nullptr)
 				for (std::size_t w = 0; w < 2; ++w)
 					out.frameRegisters[w] |= usage->textures[w] & classes.frame[w];
-		if (r.owners)
-			body.bindingOwners.push_back(r.owners);
 	}
 
 	void MainBuild::RewriteChangedEntries(const std::vector<std::uint32_t>& a_changedPipelines, const std::vector<std::uint64_t>& a_changedPairs)
@@ -1307,15 +1255,11 @@ namespace SceneRenderer::Draws
 		auto works = ResolveCheckedPairs(check, everyPair);
 		ApplyVerdicts(works, changedPairs);
 		TracyCZoneEnd(pairsResolveZone);
-		const auto bundleStart = std::chrono::steady_clock::now();
-		const double resolveMs = std::chrono::duration<double, std::milli>(bundleStart - resolveStart).count();
+		const double resolveMs = MillisecondsSince(resolveStart);
 		stats.resolveMs += resolveMs;
 		stats.resolveMaxMs = std::max(stats.resolveMaxMs, resolveMs);
-		TracyCZoneN(pairsBundleZone, "CS.DCLF.BuildMain.Pairs.Bundle", true);
-		BundleRegionPairs();
-		TracyCZoneEnd(pairsBundleZone);
+		CountRegionPairs();
 		const auto inputsStart = std::chrono::steady_clock::now();
-		stats.bundleMs += std::chrono::duration<double, std::milli>(inputsStart - bundleStart).count();
 		RewriteChangedEntries(changedPipelines, changedPairs);
 		stats.inputsMs += MillisecondsSince(inputsStart);
 	}
@@ -1543,10 +1487,10 @@ namespace SceneRenderer::Draws
 			const double builds = static_cast<double>(std::max<std::uint64_t>(s.builds, 1)), aheads = static_cast<double>(std::max<std::uint64_t>(s.aheads, 1));
 			text = fmt::format(
 				"[DCLF] main pairs: {} builds; a build: {:.1f} pairs checked, {:.1f} resolved, {:.1f} entries rewritten, {:.1f} loop list slots; {} checked every pair, {} pipelines "
-				"moved; Pairs.Resolve {:.3f} ms a build (max {:.3f}), {} on the pool in {} chunks; bundle {:.3f} ms, {} made; inputs {:.3f} ms; resyncs {} ({} on "
+				"moved; Pairs.Resolve {:.3f} ms a build (max {:.3f}), {} on the pool in {} chunks; inputs {:.3f} ms; resyncs {} ({} on "
 				"the pool); stages: {} aheads, {} overlapped, stream views {:.3f} ms, main {:.3f} ms, both {:.3f} ms, shadow {:.3f} ms\n",
 				s.builds, s.checked / builds, s.resolved / builds, s.entriesRewritten / builds, s.loopListed / builds, s.everyPair, s.pipelinesMoved, s.resolveMs / builds, s.resolveMaxMs,
-				s.fannedOut, s.chunks, s.bundleMs / builds, s.bundles, s.inputsMs / builds, s.resyncs, s.resyncsFannedOut, s.aheads, s.overlapped, s.streamsMs / aheads,
+				s.fannedOut, s.chunks, s.inputsMs / builds, s.resyncs, s.resyncsFannedOut, s.aheads, s.overlapped, s.streamsMs / aheads,
 				s.mainMs / aheads, s.stagesMs / aheads, s.shadowMs / aheads);
 		}
 		s = {};

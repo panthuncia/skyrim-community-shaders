@@ -157,10 +157,9 @@ namespace SceneRenderer::Draws
 			std::uint64_t pipelinesMoved = 0;         // pipelines whose witness moved
 			std::uint64_t fannedOut = 0, chunks = 0;  // builds that resolved on the pool, and their chunks
 			std::uint64_t entriesRewritten = 0;       // region entries Pairs.Inputs rewrote
-			std::uint64_t bundles = 0;                // owner bundles made again
 			std::uint64_t resyncs = 0, resyncsFannedOut = 0;
 			std::uint64_t loopListed = 0;  // the region's loop list, summed over its builds
-			double resolveMs = 0, resolveMaxMs = 0, inputsMs = 0, bundleMs = 0;
+			double resolveMs = 0, resolveMaxMs = 0, inputsMs = 0;
 			std::uint64_t aheads = 0, overlapped = 0;
 			double streamsMs = 0, mainMs = 0, stagesMs = 0, shadowMs = 0;
 		} pairStats;

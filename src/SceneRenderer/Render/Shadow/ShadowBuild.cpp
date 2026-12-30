@@ -412,7 +412,7 @@ namespace SceneRenderer::Draws
 				k.owners = std::move(owners);
 				k.ownersChanged = false;
 			}
-			b.out.bindingOwners.push_back(k.owners);
+			b.out.rowOwners = k.owners;
 		}
 
 		/** @brief A mode whose view states changed reads every object again. */
@@ -562,9 +562,6 @@ namespace SceneRenderer::Draws
 			a_out.inputs = a_in;
 			for (std::uint32_t m = 0; m < kShadowModeCount; ++m)
 				a_out.modeBits[m] = ModeViewBits(m);
-			if (a_lookups.sharedBindingBlock)
-				a_out.bindingOwners.push_back(a_lookups.sharedBindingBlock);
-
 			a_out.geometries.slots = a_streams->geometries;
 			a_out.streams = std::move(a_streams);
 			AppendStreamRows(a_tables, a_in.addresses.streamBuffer, a_out.geometries);
@@ -622,8 +619,6 @@ namespace SceneRenderer::Draws
 					continue;
 				}
 				row.diffuse = textureIt->second;
-				if (const auto owner = a_lookups.shadowTextureOwners.find(srv); owner != a_lookups.shadowTextureOwners.end())
-					a_out.bindingOwners.push_back(owner->second);
 				const auto index = static_cast<std::uint32_t>(rows.size());
 				rows.push_back(row);
 				recordByMaterial.emplace(material, index);

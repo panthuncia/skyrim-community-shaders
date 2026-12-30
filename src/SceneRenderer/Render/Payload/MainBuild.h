@@ -150,17 +150,11 @@ namespace SceneRenderer::Draws
 			bool ok = true;  // its rows can draw
 			// What the last resolution read, 0 before the first. It is resolved again only when this changes.
 			std::uint64_t witness = 0;
-			std::uint32_t skip = 0;             // its skip reason when it cannot draw
-			const void* bindingSeen = nullptr;  // the owner it adds to ownerCounts
+			std::uint32_t skip = 0;  // its skip reason when it cannot draw
 		};
 		ankerl::unordered_dense::map<std::uint64_t, Pair> pairs;
-		// The frame inputs the resolutions read, plus every pair's binding owners, counted. The owner bundle is
-		// rebuilt only when an owner joins or leaves.
-		std::uint64_t frameWitness = 0;
-		std::uint64_t rowsClears = 0;  // MainRows::clears when its pairs last wrote their rows
-		ankerl::unordered_dense::map<const void*, std::pair<std::shared_ptr<const void>, std::uint32_t>> ownerCounts;
-		std::shared_ptr<const void> owners;
-		bool ownersChanged = true;
+		std::uint64_t frameWitness = 0;  // of the frame inputs the resolutions read
+		std::uint64_t rowsClears = 0;    // MainRows::clears when its pairs last wrote their rows
 		// A build checks the pairs of materials the logs name, new pairs, and pairs of pipelines whose witness moved. After a log it cannot
 		// continue, or a moved frame witness, it checks every pair.
 		LogCursor materialCursor, lookupCursor;

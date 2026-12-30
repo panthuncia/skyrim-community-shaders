@@ -80,7 +80,6 @@ namespace SceneRenderer::Draws
 	/** @brief What one main build makes for both segments. Immutable once Finish hands it over. The build cache reuses a body no payload holds. */
 	struct MainBody
 	{
-		std::vector<std::shared_ptr<const void>> bindingOwners;  // of this payload, clean kept rows included
 		std::vector<DrawInput> inputList;
 		GeometryDrawsOut geometryDraws;
 		// Into the publication's tables, which the draws holding this payload keep alive.
@@ -103,7 +102,6 @@ namespace SceneRenderer::Draws
 		void Reset()
 		{
 			residentDraws = residentPairs = residentUndrawable = 0;
-			bindingOwners.clear();
 			inputList.clear();
 			geometryDraws.Reset();
 			streams.reset();

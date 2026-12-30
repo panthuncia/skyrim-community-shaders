@@ -15,11 +15,6 @@ namespace SceneRenderer::Draws
 		return owners;
 	}
 
-	void ExecutionOwners::AddPayload(const MainPayload& a_payload)
-	{
-		list->insert(list->end(), a_payload.body->bindingOwners.begin(), a_payload.body->bindingOwners.end());
-	}
-
 	void ExecutionOwners::Seal(SceneBuffers* a_scene)
 	{
 		if (a_scene)
