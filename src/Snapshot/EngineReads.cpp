@@ -22,8 +22,6 @@ namespace Snapshot::EngineReads
 
 	CaptureScope::~CaptureScope() { --t_captureDepth; }
 
-	bool InCapture() noexcept { return t_captureDepth != 0; }
-
 #ifndef CS_RELEASE_PROFILE
 	namespace
 	{

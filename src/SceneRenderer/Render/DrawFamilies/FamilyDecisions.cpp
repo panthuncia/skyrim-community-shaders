@@ -94,7 +94,7 @@ namespace SceneRenderer
 		auto* scene = impl->scene.get();
 		// The world map opened in an interior shows none of the families' objects, and an interior's graph has no passes for them.
 		const auto& update = Snapshot::Building();
-		const bool exterior = !Util::IsInterior() && !(update && update->engine.interior);
+		const bool exterior = !Util::IsGameInterior() && !(update && update->engine.interior);
 		for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f) {
 			const auto& entry = Extensions::DrawFamilies()[f];
 			const auto family = static_cast<Api::DrawFamily>(f);

@@ -100,7 +100,7 @@ namespace Snapshot
 		if (const auto* gamma = CS_ENGINE_READ(Ini, gammaSetting); gamma && gamma->data.f > 0.0f)
 			core.inverseGamma = 1.0f / gamma->data.f;
 		core.fovDegrees = Util::GetGameWorldFOVDegrees();
-		core.noSky = Util::IsInterior();
+		core.noSky = Util::IsGameInterior();
 		if (const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()))
 			core.worldspace = player->GetWorldspace();
 		CaptureLight(core, a_builder.Built().menus.loading);

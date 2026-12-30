@@ -268,10 +268,12 @@ namespace Util
 
 	/**
 	* @brief Whether the main view shows an interior cell, or a worldspace without sky or with fixed dimensions. The world map shows its
-	* worldspace, also in an interior; the graph's size follows the loaded cell instead (Frame::Vars::Interior). Inside a snapshot
-	* capture it reads the game; elsewhere the adopted snapshot (Snapshot::CoreFrame::noSky).
+	* worldspace, also in an interior; the graph's size follows the loaded cell instead (Frame::Vars::Interior). From the adopted
+	* snapshot (Snapshot::CoreFrame::noSky). Render owner.
 	*/
 	bool IsInterior();
+	/** @brief The same, read from the game, for captures and the sky's update. Game thread. */
+	bool IsGameInterior();
 
 	/**
 	* @brief Whether the main view shows this interior cell. False for an exterior cell, and for the player's interior while the world map

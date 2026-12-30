@@ -527,8 +527,11 @@ namespace Util
 
 	bool IsInterior()
 	{
-		if (!Snapshot::EngineReads::InCapture())
-			return Snapshot::Core().noSky;
+		return Snapshot::Core().noSky;
+	}
+
+	bool IsGameInterior()
+	{
 		auto tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
 		if (tes && !ShowsInterior(tes->interiorCell)) {
 			if (auto worldSpace = tes->GetRuntimeData2().worldSpace) {

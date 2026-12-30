@@ -642,7 +642,7 @@ namespace
 	{
 		const float pct = a_sky->currentWeatherPct;
 		if (!(pct > 0.0f && pct < 1.0f) || !a_sky->currentWeather || !a_sky->lastWeather || a_sky->mode.get() != RE::Sky::Mode::kFull ||
-			a_sky->extLightingOverride || a_sky->currentRoom || a_sky->previousRoom || Util::IsInterior())
+			a_sky->extLightingOverride || a_sky->currentRoom || a_sky->previousRoom || Util::IsGameInterior())
 			return std::nullopt;
 
 		// The effect manager's weather ids are the render side's.
@@ -734,7 +734,7 @@ float3 Effects11::GradeSkyColors(std::span<RE::NiColor, RE::TESWeather::ColorTyp
 		const float ambientMean = ColorMean(NiToF3(a_colors[(uint)RE::TESWeather::ColorTypes::kAmbient]));
 		const float ambientGradingRatio = settingManager.GetInterpolatedTimeOfDayValue("AmbientLightingIntensity", "ENVIRONMENT");
 		const float totalMean = rawSunMean + ambientMean;
-		const float sunShare = !Util::IsInterior() && totalMean > minColorMean ? rawSunMean / totalMean : 0.0f;
+		const float sunShare = !Util::IsGameInterior() && totalMean > minColorMean ? rawSunMean / totalMean : 0.0f;
 		const float scale = std::clamp(std::lerp(ambientGradingRatio, sunGradingRatio, sunShare), minEffectLightingScale, maxEffectLightingScale);
 		effectLightingColor = F3ToNi(NiToF3(effectLightingColor) * scale);
 	}
@@ -970,7 +970,7 @@ void Effects11::OverrideWeather(RE::Sky* a_sky)
 	// Cells lit by Interior Sun keep the game's rays, so scene and Interior Sun settings still shape the beams. Elsewhere,
 	// presets zero [GAMEVOLUMETRICRAYS] interior values since vanilla interiors have no sun VL; keep the game's value there
 	if (!InInteriorSunCell()) {
-		auto applyMultiplier = [interior = Util::IsInterior()](float& a_value, float a_multiplier) {
+		auto applyMultiplier = [interior = Util::IsGameInterior()](float& a_value, float a_multiplier) {
 			if (!interior || a_multiplier > 0.0f)
 				a_value *= a_multiplier;
 		};

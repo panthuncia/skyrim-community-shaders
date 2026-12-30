@@ -103,7 +103,7 @@ void SceneSettingsManager::CaptureLocation(ContextBlock& a_block)
 	if (!player || !cell)
 		return;
 	a_block.hasPlayerCell = true;
-	a_block.interior = Util::IsInterior();
+	a_block.interior = Util::IsGameInterior();
 	auto* location = player->GetCurrentLocation();
 	if (!location)
 		location = cell->GetLocation();

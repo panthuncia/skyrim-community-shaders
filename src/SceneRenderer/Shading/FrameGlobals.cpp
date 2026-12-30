@@ -268,7 +268,7 @@ namespace SceneRenderer
 		g->loading = Scene::FrameView::LoadPhaseNow() == Scene::LoadPhase::Loading;
 		if (const auto& building = Snapshot::Building())
 			g->gameTime = building->gameTime;
-		g->interior = Util::IsInterior();
+		g->interior = Util::IsGameInterior();
 		g->decalBias = { 0u, DecalDepthBiasMode(1), DecalDepthBiasMode(2), DecalDepthBiasMode(3) };
 		g->specularStart = iniSpecularStart.Get();
 		g->specularEnd = iniSpecularEnd.Get();
