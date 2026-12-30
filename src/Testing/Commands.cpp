@@ -40,7 +40,7 @@
 #	include "Menu.h"
 #	include "Profiler.h"
 #	include "EnginePorts/Targets/EngineTargetSet.h"
-#	include "EnginePorts/Tripwire/ForeignDraws.h"
+#	include "EnginePorts/Tripwire/Tripwire.h"
 #	include "RenderGraph/Async/Lanes.h"
 #	include "RenderGraph/Frame/Recipe.h"
 #	include "SaveManager.h"
@@ -2030,14 +2030,6 @@ namespace Testing
 					std::erase_if(keys, [&](const HeldKey& a_key) { return a_key.code == code; });
 					keys.push_back({ code, userEvent, release ? 0.1f : 0.0f, !release, !release && !once });
 				});
-				return true;
-			});
-			// "presentshot": <name>, the next present's back buffer as shots/<name>.png: what the window shows, with the other plugins'
-			// overlays. "shot" captures before them.
-			RegisterCommand("presentshot", [](const std::string& a_arg, std::string& a_error) {
-				if (a_arg.empty())
-					return Refuse(a_error, "a presented shot needs a name");
-				RenderGraph::Engine::Tripwire::ForeignDraws::RequestPresentedShot(MakeShotFolder() / (a_arg + ".png"));
 				return true;
 			});
 			// "foreignpresent": <count>, that many swap chain presents in a row from the main thread, as a plugin that shows its own progress

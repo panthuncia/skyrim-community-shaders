@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <filesystem>
 #include <functional>
 #include <initializer_list>
 #include <memory>
@@ -138,12 +137,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 	/** @brief The calling thread's frame boundary: what it recorded since the last one becomes what presents run. */
 	void EndThreadFrame();
-
-	/** @brief For the test runner: the next present saves the overlays as a PNG at a_path. Any thread. */
-	void RequestPresentedShot(std::filesystem::path a_path);
-
-	/** @brief At the present: serves a requested shot, with a GPU wait. It holds only the plugins' draws. */
-	void ServePresentedShot();
 
 	/** @brief The view a plugin's bind takes: for an engine view its mirror's, or null without one. The thread's list holds the mirror. Any thread. */
 	ID3D11ShaderResourceView* ShaderResource(ID3D11ShaderResourceView* a_view);

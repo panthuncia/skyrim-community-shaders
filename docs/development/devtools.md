@@ -157,7 +157,6 @@ These make the stores [mod-compatibility.md](./mod-compatibility.md) describes, 
 | `ck-markers show,<radius>[,plain]`                                                                    | Shows Creation Kit markers, plainly or through SWF                                                                                                         |
 | `plugin-texture <rrggbb>[,<kind>]`, `again=<rrggbb>`, `every=<n>`, `check`                            | A texture made with `CreateTexture2D` on the player's hair, and drawn again. More below                                                                    |
 | `tint <static\|npc\|weapon>,<asked\|setter\|reported>[,clear]`                                        | Changes an effect property's data in each way (`effect-data` config)                                                                                       |
-| `presentshot <name>`                                                                                  | Saves the next present as `shots/<name>.png`                                                                                                               |
 | `dikey <scan code>[,up]`                                                                              | Presses a key through the device poll's input dispatch, which plugin overlays read; `key` does not reach them                                              |
 
 `plugin-texture` also makes other kinds: `bgrx`, `bgra4`, `rgbg`, `grgb`, `array`, `cube` and `cubearray`. `file=<path>` puts a file the

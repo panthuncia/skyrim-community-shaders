@@ -1,6 +1,5 @@
 # ImGui menus of more plugins: SKSE Menu Framework (F1; OBody NG adds its window to it), dMenu (Home) and Wheeler (held
-# CapsLock). Keys go through the device poll's input dispatch ("dikey"). Each menu gets a shot while open and
-# a presented shot.
+# CapsLock). Keys go through the device poll's input dispatch ("dikey"). Each menu gets a shot while open.
 # Compose it with a mode: native-vulkan+compat-imgui2.
 extends = ["base"]
 steps = """
@@ -10,14 +9,12 @@ world-ready+30  menu Tutorial Menu=hide
 +10             dikey 59
 +2              dikey 59,up
 +60             shot smf
-+1              presentshot smf-presented
 +10             dikey 59
 +2              dikey 59,up
 # dMenu: Home
 +30             dikey 199
 +2              dikey 199,up
 +60             shot dmenu
-+1              presentshot dmenu-presented
 +10             dikey 199
 +2              dikey 199,up
 # OBody NG: O, with SKSE Menu Framework drawing its window (for the actor under the crosshair, else the player)
@@ -30,7 +27,6 @@ world-ready+30  menu Tutorial Menu=hide
 # Wheeler: hold CapsLock
 +30             dikey 58
 +60             shot wheeler
-+1              presentshot wheeler-presented
 +2              dikey 58,up
 +20             exit
 """

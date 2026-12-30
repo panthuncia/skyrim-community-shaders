@@ -425,7 +425,6 @@ struct IDXGISwapChain_Present
 			}
 			// Other plugins' overlays, composed into a texture that CS's ImGui frame draws from the next frame on.
 			RenderGraph::Engine::Tripwire::ForeignDraws::ComposeNative();
-			RenderGraph::Engine::Tripwire::ForeignDraws::ServePresentedShot();
 			const auto presented = a_present(sc, si, f);
 			// Queued driver frees. A present the render thread did not make (a menu's, a loading screen's) frees some here.
 			RenderGraph::Engine::Native::FreeSlice::AfterPresent(!RenderGraph::Engine::Native::RenderThread::InRoutedRender());
