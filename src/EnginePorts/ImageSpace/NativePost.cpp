@@ -914,7 +914,8 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!block)
 				return;
 			f.slots = f.gameSlots;
-			if (globals::features::postProcessing.SkipsVanillaDoF())
+			// The answer of the frame's description: the setting behind it can change after Begin.
+			if (!(PostChain::Current().slots & PostChain::kDepthOfFieldSlot))
 				f.slots &= static_cast<std::uint8_t>(~PostChain::kDepthOfFieldSlot);
 			if (f.eof && PostChain::RefractionDrawn())
 				f.slots |= 1u << Slot::kRefraction;
