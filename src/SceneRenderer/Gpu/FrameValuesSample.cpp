@@ -113,7 +113,6 @@ namespace SceneRenderer
 		// Game-side pools' builds open at the floors the last upload opened its builds at.
 		for (std::size_t i = 0; i < a_job.registered.size(); ++i)
 			a_job.registered[i].oldestContentEpoch = registered[i].sampleFloor;
-		const auto start = std::chrono::steady_clock::now();
 		{
 			const Snapshot::CopyGroup::MemberScope scope;
 			try {
@@ -132,9 +131,6 @@ namespace SceneRenderer
 			ApplyStaged(staged[staged.size() - kMaxStaged - 1]->seq);
 			DedupeMoving();
 		}
-		const auto us = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
-		sampleUs += us;
-		pendingSampleUs += us;
 		EndTurn(a_job.chain);
 	}
 
@@ -232,14 +228,10 @@ namespace SceneRenderer
 			for (const auto m : it->second.movers) {
 				if (m < keptMovers.size() && keptMovers[m].live && OwnedByPlayer(keptMovers[m].item.geometry.get()))
 					MarkMover(m);
-				else
-					++npcSettlesSkipped;
 			}
 			for (const auto r : it->second.roots) {
 				if (r < keptRoots.size() && keptRoots[r].live && OwnedByPlayer(keptRoots[r].root.get()))
 					MarkRoot(r);
-				else
-					++npcSettlesSkipped;
 			}
 		};
 		for (const void* key : lastKeys)
@@ -346,8 +338,7 @@ namespace SceneRenderer
 		const auto* simStep = a_job.sim.get();
 		const SampleOut sampleOut{ out, paletteOut, rowPrevious, rowClock, rowTurn, rowWrite, hiddenRoot, WriterPublish::ReadActors(simStep),
 			WriterPublish::ReadObjects(simStep), *a_job.scene, &watchedPartitions };
-		std::uint64_t rootViewMarked = 0, rootViewPaletteMarked = 0;
-		ApplyRootViewSamples(a_job, sampleOut, rootViewMarked, rootViewPaletteMarked);
+		ApplyRootViewSamples(a_job, sampleOut);
 		auto& changed = sampleChanged;
 		for (auto& chunk : changed)
 			chunk.Clear();
@@ -368,18 +359,12 @@ namespace SceneRenderer
 		TracyCZoneEnd(sRoots);
 		part.emplace(StallProbe::GroupPart::SampleMark, t_partSnapshot);
 		TracyCZoneN(sMarked, "CS.DCLF.FV.S.MarkSampled", true);
-		std::uint64_t marked = 0, paletteMarked = 0;
-		MarkSampled(changed, rootChanged, marked, paletteMarked);
+		MarkSampled(changed, rootChanged);
 		if (ShadowEvents::On())
 			TellShadowEvents(a_job);
 		// The chunks' scratch must not keep the held copies until the next job.
 		for (auto& chunk : changed)
 			chunk.held.clear();
-		sampled += static_cast<std::uint64_t>(items.size() + a_job.rootViewSamples.size());
-		rowsChanged += marked + rootViewMarked;
-		paletteRowsChanged += paletteMarked + rootViewPaletteMarked;
-		movers += liveMovers;
-		roots += liveRoots;
 		for (const auto slot : listedSlots)
 			listed[slot] = 0;
 		for (const auto block : listedBlocks)
@@ -584,7 +569,7 @@ namespace SceneRenderer
 					MarkRoot(r);
 	}
 
-	void FrameValues::Impl::ApplyRootViewSamples(const Job& a_job, const SampleOut& a_out, std::uint64_t& a_marked, std::uint64_t& a_paletteMarked)
+	void FrameValues::Impl::ApplyRootViewSamples(const Job& a_job, const SampleOut& a_out)
 	{
 		auto& out = a_out.out;
 		auto& paletteOut = a_out.paletteOut;
@@ -619,7 +604,6 @@ namespace SceneRenderer
 				a_out.rowPrevious[a_slot] = mode;
 				a_out.rowClock[a_slot] = clock;
 				rows.Mark(a_slot);
-				++a_marked;
 			};
 			// A new owner's row is staged even when equal, so the drawn rows start anew.
 			write(sample.slot, row, RowTurn(sample.turn, sample.boneOffset, sample.boneRows));
@@ -631,23 +615,20 @@ namespace SceneRenderer
 			if (std::size_t(at.previous) + sample.boneRows > paletteOut.size() || std::size_t(at.current) + sample.boneRows > paletteOut.size())
 				continue;
 			const auto block = ClaimOwner(blockOwners, sample.boneOffset, sample.geometry, sample.blockGeneration);
-			bool written = false;
 			if (sample.current.size() != sample.boneRows || sample.previous.size() != sample.boneRows) {
 				// The live sample failed: as SamplePalette's.
 				Plan::Item item;
 				item.boneOffset = sample.boneOffset;
 				item.boneRows = sample.boneRows;
 				unsampledChange.Clear();
-				written = UnsampledPalette(item, block.own, a_out, unsampledChange);
+				UnsampledPalette(item, block.own, a_out, unsampledChange);
 				blockOwners[sample.boneOffset].continues = false;
 				sampledBlocks.insert(sampledBlocks.end(), unsampledChange.blocks.begin(), unsampledChange.blocks.end());
 			} else {
 				// Nor has a new owner's first palette.
 				const auto* previous = block.continued ? sample.previous.data() : sample.current.data();
-				written = WritePalette(a_out, sample.boneOffset, sample.boneRows, block.own, block.continued, clock, sample.current.data(), previous, sampledBlocks, sample.pivots);
+				WritePalette(a_out, sample.boneOffset, sample.boneRows, block.own, block.continued, clock, sample.current.data(), previous, sampledBlocks, sample.pivots);
 			}
-			if (written)
-				a_paletteMarked += 2 * sample.boneRows;
 		}
 	}
 
@@ -1067,7 +1048,6 @@ namespace SceneRenderer
 		const auto at = PaletteRowsOf(item.boneOffset, item.boneRows);
 		const bool lastKnown = a_continued && std::size_t(at.current) + item.boneRows <= a_out.paletteOut.size();
 		const float* previous = lastKnown ? a_out.paletteOut[at.current].v : current;
-		++a_mine.skins;
 		::DCLF::Diagnostics::Notify(::DCLF::Diagnostics::PaletteBlockSampled{ clock != kNoClock && a_record ? a_record->actor : nullptr, &geometry,
 			a_published ? a_published->skinPartition : item.skinPartition, item.boneOffset, item.boneRows });
 		return WritePalette(a_out, item.boneOffset, item.boneRows, a_own, a_continued, clock, current, previous, a_mine.blocks,
@@ -1107,8 +1087,7 @@ namespace SceneRenderer
 		});
 	}
 
-	void FrameValues::Impl::MarkSampled(const std::vector<Changed>& a_changed, const std::vector<std::vector<std::uint32_t>>& a_rootChanged, std::uint64_t& a_marked,
-		std::uint64_t& a_paletteMarked)
+	void FrameValues::Impl::MarkSampled(const std::vector<Changed>& a_changed, const std::vector<std::vector<std::uint32_t>>& a_rootChanged)
 	{
 		for (const auto& chunk : a_changed) {
 			for (const auto* item : chunk.settling)
@@ -1116,14 +1095,8 @@ namespace SceneRenderer
 			owedKeys.insert(owedKeys.end(), chunk.owed.begin(), chunk.owed.end());
 			for (const auto slot : chunk.slots)
 				rows.Mark(slot);
-			a_marked += chunk.slots.size();
-			for (const auto& [first, count] : chunk.paletteRuns) {
+			for (const auto& [first, count] : chunk.paletteRuns)
 				palettes.MarkRange(first, count);
-				a_paletteMarked += count;
-			}
-			for (const auto& block : chunk.blocks)
-				a_paletteMarked += 2 * block.rows;
-			skins += chunk.skins;
 			unplannedSkins += chunk.unplannedSkins;
 			waitingSkins += chunk.waitingSkins;
 			sampledBlocks.insert(sampledBlocks.end(), chunk.blocks.begin(), chunk.blocks.end());
@@ -1135,11 +1108,9 @@ namespace SceneRenderer
 				if (offset < blockOwners.size())
 					blockOwners[offset].continues = false;
 		}
-		settled += settling.size();
 		for (std::size_t r = 0; r < dueRoots.size(); ++r) {
 			for (const auto slot : a_rootChanged[r])
 				rows.Mark(slot);
-			a_marked += a_rootChanged[r].size();
 			if (!a_rootChanged[r].empty())
 				owedKeys.push_back(keptRoots[dueRoots[r]].root.get());
 		}
@@ -1198,12 +1169,9 @@ namespace SceneRenderer
 				}
 			}
 		});
-		std::uint64_t marked = 0, wetMarked = 0;
-		for (const auto& slots : changed) {
+		for (const auto& slots : changed)
 			for (const auto slot : slots)
 				shading.Mark(slot);
-			marked += slots.size();
-		}
 		for (const auto& [slot, field, value, resources] : pendingFieldValues) {
 			if (slot >= out.size())
 				continue;
@@ -1223,12 +1191,8 @@ namespace SceneRenderer
 			}
 			std::memcpy(fieldBytes, value.data(), range.bytes);
 			shading.Mark(slot);
-			++wetMarked;
 		}
 		pendingFieldValues.clear();
-		shadingSampled += items.size();
-		shadingChanged += marked;
-		wetnessChanged += wetMarked;
 	}
 
 	void FrameValues::Impl::RunPendingSample(PendingSample& a_pending)

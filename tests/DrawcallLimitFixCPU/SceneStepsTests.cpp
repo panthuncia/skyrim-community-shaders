@@ -345,18 +345,6 @@ namespace
 			(void)c.chain.Meet(2, Condition::Group);
 			Require(c.Ran({ "s1", "u1", "u1b", "s2", "u2", "u1c" }), "the rest runs in order");
 		}
-		{
-			g_case = "the table's wait";
-			Chain c;
-			c.chain.PushSampling(1, c.Job("s1"));
-			(void)c.chain.Meet(1, Condition::Table);
-			(void)c.chain.Meet(1, Condition::Group);
-			Require(c.chain.TakeTableWaits().count == 0, "a table that was there isn't a wait");
-			c.chain.PushSampling(2, c.Job("s2"));
-			(void)c.chain.Meet(2, Condition::Group);
-			(void)c.chain.Meet(2, Condition::Table);
-			Require(c.chain.TakeTableWaits().count == 1, "a started group waited for its table");
-		}
 	}
 
 	// ---- The values a job reads ----

@@ -478,7 +478,7 @@ namespace SceneRenderer::ScenePublish
 	public:
 		struct Counts
 		{
-			std::uint64_t taken = 0, same = 0, older = 0, waited = 0, refused = 0, keys = 0, keysChecked = 0, owed = 0;
+			std::uint64_t same = 0, older = 0, waited = 0, refused = 0, owed = 0;
 		};
 		Counts counts;
 
@@ -503,11 +503,7 @@ namespace SceneRenderer::ScenePublish
 				std::get<std::vector<Waiting<W>>>(waiting).push_back({ a_write, { a_bytes.begin(), a_bytes.end() } });
 			}
 		}
-		void Log(const KeyWrite& a_write)
-		{
-			++counts.keys;
-			keys.push_back(a_write);
-		}
+		void Log(const KeyWrite& a_write) { keys.push_back(a_write); }
 
 		/**
 		 * @brief After the logs were taken. a_floor: every attach numbered below it was in a_tree before that, so what waits for one goes.
@@ -519,7 +515,6 @@ namespace SceneRenderer::ScenePublish
 			std::apply([&](auto&... a_list) { (Again(a_list, a_tree, a_floor, a_out), ...); }, waiting);
 			std::erase_if(keys, [&](KeyWrite& a_write) {
 				if (a_write.version < a_lastEntered) {
-					++counts.keysChecked;
 					const auto look = [&](const auto& a_entry) {
 						// The hook read what its thread had attached itself.
 						const TreeEntered entered = a_entered(a_entry.key);
@@ -640,7 +635,6 @@ namespace SceneRenderer::ScenePublish
 			}
 			if (!a_may())
 				return false;
-			++counts.taken;
 			part.order = a_write.order;
 			seen();
 			if constexpr (target.kind == Types::kPointers) {

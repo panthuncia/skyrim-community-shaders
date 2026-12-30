@@ -3,7 +3,6 @@
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
 #include "SceneRenderer/Render/Direct/CullSimd.h"
-#include "Utils/AtomicStats.h"
 
 namespace SceneRenderer
 {
@@ -17,16 +16,14 @@ namespace SceneRenderer
 		return kernels;
 	}
 
-	void FrameValues::Impl::ExpandHeld(const Job& a_job, bool a_repeat)
+	void FrameValues::Impl::ExpandHeld(const Job& a_job)
 	{
 		if (heldBlocks.empty())
 			return;
 		DCLF_ZONE("CS.DCLF.FrameValues.ExpandHeld");
-		const auto start = std::chrono::steady_clock::now();
 		// First-person blocks of a ticket without an anchor face the drawn eye: their placement rows are the sampled ones.
 		const auto unanchored = a_job.havePlace ? PaletteCameraOf(a_job.place) : a_job.drawnCamera;
 		std::vector<PaletteRow>* out = nullptr;
-		std::uint64_t blocks = 0, rowCount = 0, skipped = 0;
 		for (std::uint8_t c = 0; c < Api::kPaletteRowsClasses; ++c) {
 			const auto* entry = Extensions::PaletteRows(static_cast<Api::FrameValueItemClass>(c + 1));
 			if (!entry || !entry->expand)
@@ -42,10 +39,8 @@ namespace SceneRenderer
 				const auto& camera = !held.firstPerson ? a_job.drawnCamera : held.anchor.valid ? held.anchor :
 				                                                                                 unanchored;
 				// A frozen system seen from where it was last expanded, or a first-person one between two samples, whose anchor stays, draws the rows it has.
-				if (held.expanded == held.copy && held.expandedCamera == camera) {
-					++skipped;
+				if (held.expanded == held.copy && held.expandedCamera == camera)
 					continue;
-				}
 				if (!out)
 					out = &drawn.palettes.Mutable();
 				// Until its first expansion the block's drawn rows hold what was there before: all of them are written.
@@ -70,16 +65,8 @@ namespace SceneRenderer
 				held.liveRows = heldWrites[w].liveRows;
 				if (written)
 					drawn.palettes.MarkRange(PaletteRowsOf(heldOffsets[w], held.rows).current, written);
-				rowCount += written;
 			}
-			blocks += heldWrites.size();
 		}
-		heldExpanded += blocks;
-		heldExpandedRows += rowCount;
-		heldSkipped += skipped;
-		if (a_repeat)
-			heldRepeats += blocks;
-		heldUs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
 	}
 
 	// After the blend.
@@ -219,7 +206,6 @@ namespace SceneRenderer
 	{
 		if (rowBlends.Empty())
 			return;
-		blendRows += rowBlends.Size();
 		auto& out = drawn.rows.Mutable();
 		RowBatch batch;
 		auto& tracks = rowBlends.All();
@@ -293,7 +279,6 @@ namespace SceneRenderer
 	{
 		if (blockBlends.Empty())
 			return;
-		blendBlocks += blockBlends.Size();
 		auto& out = drawn.palettes.Mutable();
 		auto& tracks = blockBlends.All();
 		for (std::size_t t = 0; t < tracks.size();) {
@@ -333,7 +318,6 @@ namespace SceneRenderer
 	// The value stays in the track, where TurnDrawn takes it.
 	void FrameValues::Impl::BlendTurns(const Blending& a_blending)
 	{
-		blendRows += turnBlends.size();
 		for (auto it = turnBlends.begin(); it != turnBlends.end();) {
 			auto& track = it->second;
 			const auto at = a_blending.At(track);
@@ -381,7 +365,6 @@ namespace SceneRenderer
 		if (rowBlends.Empty() && blockBlends.Empty() && turnBlends.empty())
 			return;
 		DCLF_ZONE("CS.DCLF.FrameValues.Blend");
-		const auto start = std::chrono::steady_clock::now();
 		if (probedAt) {
 			probed.blendRows = static_cast<std::uint32_t>(rowBlends.Size() + turnBlends.size());
 			probed.blendBlocks = static_cast<std::uint32_t>(blockBlends.Size());
@@ -399,7 +382,6 @@ namespace SceneRenderer
 		EndStep(StallProbe::ValuesStep::BlendRows);
 		BlendBlocks(blending);
 		BlendTurns(blending);
-		blendUs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
 	}
 
 	void FrameValues::Impl::TurnDrawn(const Job& a_job)
@@ -408,7 +390,6 @@ namespace SceneRenderer
 		if (turnedRows.empty() || !a_job.drawnCamera.valid)
 			return;
 		DCLF_ZONE("CS.DCLF.FrameValues.Turn");
-		const auto start = std::chrono::steady_clock::now();
 		const auto& camera = a_job.drawnCamera;
 		const bool sameCamera = turnCamera.valid && std::memcmp(camera.rotation, turnCamera.rotation, sizeof(camera.rotation)) == 0 &&
 		                        std::memcmp(camera.eye, turnCamera.eye, sizeof(camera.eye)) == 0;
@@ -421,7 +402,6 @@ namespace SceneRenderer
 		std::vector<BindlessPlacement>* out = nullptr;
 		std::vector<PaletteRow>* palettesOut = nullptr;
 		std::vector<PaletteRow> previousPalette;
-		std::uint64_t computed = 0;
 		for (auto& [slot, entry] : turnedRows) {
 			if (slot >= drawn.rows.Size())
 				continue;
@@ -436,7 +416,6 @@ namespace SceneRenderer
 					entry.palette.empty() ? nullptr : entry.palette.front().v);
 				// The render after a blend ends still has its last value to replace.
 				entry.changed = blend != turnBlends.end();
-				++computed;
 			}
 			std::memcpy(row.world, entry.world, sizeof(row.world));
 			if (!entry.drawn)
@@ -468,10 +447,5 @@ namespace SceneRenderer
 			(*out)[slot] = row;
 			drawn.rows.Mark(slot);
 		}
-		turnRows += turnedRows.size();
-		turnComputed += computed;
-		const auto us = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
-		turnUs += us;
-		Util::AtomicMax(turnMaxUs, us);
 	}
 }

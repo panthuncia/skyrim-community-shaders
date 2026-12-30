@@ -99,12 +99,6 @@ namespace SceneRenderer::Api
 				static_cast<const KeptWholeArray<Row>*>(a_view)->Emit(a_contentEpoch, a_sink, static_cast<std::size_t>(a_target.capacityUnits));
 			});
 		}
-		// Sample. Counts rows seeded from frame-start engine reads.
-		void NoteSeeded(std::uint64_t a_rows) const
-		{
-			if (seeded && a_rows)
-				seeded->fetch_add(a_rows);
-		}
 
 		// Set by FrameValues.
 		std::optional<std::uint64_t> oldestContentEpoch;
@@ -112,7 +106,6 @@ namespace SceneRenderer::Api
 		SendRowsFn send = nullptr;
 		void* owner = nullptr;
 		std::size_t pool = 0;
-		std::atomic<std::uint64_t>* seeded = nullptr;
 	};
 }
 

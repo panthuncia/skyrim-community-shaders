@@ -53,6 +53,7 @@
 #include "SceneRenderer/Gpu/FrameValuesScatter.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/SceneValues.h"
+#include "SceneRenderer/Gpu/ValuesChain.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/LoadHold.h"
@@ -170,6 +171,8 @@ namespace SceneRenderer
 		};
 
 		std::array<Sent, kBuiltInPools> builtInSent;
+		/** @brief By FrameValueBuffers index. A late twin counts with its buffer. */
+		Sent& SentOf(std::size_t a_buffer) { return a_buffer < kFrameValueBuffers ? builtInSent[a_buffer % kBuiltInPools] : registered[a_buffer - kFrameValueBuffers].sent; }
 		// Render thread.
 		struct LateStage
 		{
@@ -255,7 +258,6 @@ namespace SceneRenderer
 		std::atomic<std::uint64_t> shadingSlots{ 0 };
 		// Chain: the last upload's floors, for tickets applied outside an upload. Floors only rise, so an older one is safe.
 		std::array<std::optional<std::uint64_t>, kBuiltInPools> drawnFloors;
-		std::uint64_t pendingSampleUs = 0;  // chain: since the last upload
 
 		// Sampling jobs only. What each job changes is staged, so a render never sends a later ticket's rows than its own.
 		KeptWholeArray<BindlessPlacement> rows;
@@ -863,7 +865,7 @@ namespace SceneRenderer
 			std::vector<HeldBlock> held;
 			// Had no good sample this time.
 			std::vector<std::uint32_t> unsampledSlots, unsampledBlocks;
-			std::uint64_t skins = 0, unplannedSkins = 0, waitingSkins = 0;
+			std::uint64_t unplannedSkins = 0, waitingSkins = 0;
 			void Clear()
 			{
 				slots.clear();
@@ -874,7 +876,7 @@ namespace SceneRenderer
 				held.clear();
 				unsampledSlots.clear();
 				unsampledBlocks.clear();
-				skins = unplannedSkins = waitingSkins = 0;
+				unplannedSkins = waitingSkins = 0;
 			}
 		};
 		// Kept across frames so nothing allocates per frame.
@@ -939,7 +941,7 @@ namespace SceneRenderer
 		};
 		void ListItem(const Plan::Item& a_item, bool a_settles, bool a_mover, std::size_t a_rows, std::size_t a_blocks, std::vector<Listed>& a_items);
 		void MarkSampledRoots();
-		void ApplyRootViewSamples(const Job& a_job, const SampleOut& a_out, std::uint64_t& a_marked, std::uint64_t& a_paletteMarked);
+		void ApplyRootViewSamples(const Job& a_job, const SampleOut& a_out);
 		static void SampleBounds(const std::vector<Listed>& a_items, std::vector<std::size_t>& a_bounds);
 		void SampleItems(const Job& a_job, const std::vector<Listed>& a_items, const SampleOut& a_out, std::vector<Changed>& a_changed);
 		static void BeginPaletteRuns(const Job& a_job, const std::vector<Listed>& a_items, PaletteRuns& a_runs);
@@ -954,8 +956,7 @@ namespace SceneRenderer
 		/** @brief The block had no good sample. A new owner's is zeroed, so it does not draw the last owner's rows. Returns whether it wrote. */
 		static bool UnsampledPalette(const Plan::Item& a_item, bool a_own, const SampleOut& a_out, Changed& a_mine);
 		void SampleRoots(const SampleOut& a_out, std::vector<std::vector<std::uint32_t>>& a_rootChanged);
-		void MarkSampled(const std::vector<Changed>& a_changed, const std::vector<std::vector<std::uint32_t>>& a_rootChanged, std::uint64_t& a_marked,
-			std::uint64_t& a_paletteMarked);
+		void MarkSampled(const std::vector<Changed>& a_changed, const std::vector<std::vector<std::uint32_t>>& a_rootChanged);
 		/** @brief Once the job's rows are marked and before they are staged. */
 		void TellShadowEvents(const Job& a_job);
 		// Game half.
@@ -987,8 +988,8 @@ namespace SceneRenderer
 		void BlendDrawn(const Job& a_job);
 		/** @brief Turns the rows under billboards, and their palettes, to the render's camera. After BlendDrawn. */
 		void TurnDrawn(const Job& a_job);
-		/** @brief Expands the held class blocks whose copy or camera changed. After BlendDrawn. a_repeat: the render applied no new ticket. */
-		void ExpandHeld(const Job& a_job, bool a_repeat);
+		/** @brief Expands the held class blocks whose copy or camera changed. After BlendDrawn. */
+		void ExpandHeld(const Job& a_job);
 		/** @brief Dispatched once its copy group has started and the chain reaches it. */
 		struct PendingSample
 		{
@@ -1036,7 +1037,7 @@ namespace SceneRenderer
 		template <class T>
 		void Gather(const Job& a_job, FrameValueBuffer a_buffer, const KeptWholeArray<T>& a_rows, std::span<const org::StreamingUploadRange> a_overrides = {});
 		/** @brief Queues gatherRanges as a buffer's scatter pieces. */
-		void QueueGathered(const Job& a_job, std::size_t a_buffer, Sent& a_sent, std::uint64_t a_contentEpoch);
+		void QueueGathered(const Job& a_job, std::size_t a_buffer, std::uint64_t a_contentEpoch);
 		std::uint64_t gathered = 0;  // chain: buffers, by bit
 		/** @brief Copies the pieces into the staging and makes the sends pending. False, writing nothing, when they do not fit. */
 		bool WriteScatter(const Job& a_job);
@@ -1108,7 +1109,6 @@ namespace SceneRenderer
 			producer.send = send;
 			producer.owner = &owner;
 			producer.pool = i;
-			producer.seeded = &seeded;
 			a_call(entry, producer);
 		}
 	}

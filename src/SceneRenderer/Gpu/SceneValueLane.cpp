@@ -34,17 +34,14 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			std::uint64_t attach = 0;
 			bool updated = false;  // by the engine's world update since
 		};
-		org::async::SingleConsumerInbox<std::vector<PlacedSkin>> g_placedSkins;                     // for the main thread, only with HDT-SMP
-		std::atomic<std::uint64_t> g_followedSkins{ 0 }, g_waitingSkins{ 0 }, g_physicsSkins{ 0 };  // followed now, those without a world update yet, and reads that found moved bones
+		org::async::SingleConsumerInbox<std::vector<PlacedSkin>> g_placedSkins;  // for the main thread, only with HDT-SMP
 
 		struct
 		{
-			std::atomic<std::uint64_t> keys{ 0 }, under{ 0 }, keysLogged{ 0 }, nodes{ 0 }, places{ 0 }, palettes{ 0 }, logged{ 0 }, own{ 0 }, unreadable{ 0 };
-			std::atomic<std::uint64_t> beforeUpdate{ 0 }, owedRead{ 0 }, owedGone{ 0 };
+			std::atomic<std::uint64_t> unreadable{ 0 };  // skins whose bones can't be read
 			std::atomic<std::uint64_t> checks{ 0 }, checked{ 0 }, unreported{ 0 }, missing{ 0 };
 			// Copied after the lane's passes.
-			std::atomic<std::uint64_t> taken{ 0 }, same{ 0 }, older{ 0 }, waited{ 0 }, refused{ 0 }, keysChecked{ 0 }, owed{ 0 }, waits{ 0 }, owes{ 0 };
-			std::array<std::atomic<std::uint64_t>, std::tuple_size_v<ValueTypes::Values>> held{};
+			std::atomic<std::uint64_t> refused{ 0 }, waits{ 0 };
 		} g_stats;
 		void CountTo(std::atomic<std::uint64_t>& a_stat, std::uint64_t a_by = 1)
 		{
@@ -141,13 +138,13 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		/** @brief False in its constructor, which calls the hooked setters while other members still hold whatever the memory held. */
 		bool Named(const RE::BSShaderProperty& a_property) { return a_property.GetRefCount() != 0; }
 
-		/** @brief What one hook read and logged. Its end counts it and wakes the lane. */
+		/** @brief What one hook read and logged. Its end wakes the lane. */
 		struct HookReads
 		{
 			const std::uint64_t number;
 			const bool always;
 			const PlacementSampler sample = g_sampler.load(std::memory_order_acquire);
-			std::uint32_t nodes = 0, places = 0, logged = 0;
+			std::uint32_t logged = 0;
 			const void* under = nullptr;  // HangsUnder's a_last
 
 			explicit HookReads(std::uint64_t a_number, bool a_always = false) :
@@ -156,20 +153,17 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			HookReads& operator=(const HookReads&) = delete;
 			~HookReads()
 			{
-				CountTo(g_stats.nodes, nodes), CountTo(g_stats.places, places), CountTo(g_stats.logged, logged);
 				if (logged)
 					g_wake();
 			}
 			void Node(const RE::NiAVObject& a_node)
 			{
-				++nodes;
 				logged += Log(&a_node, number, always, [&](Bytes&) { return ReadNode(a_node); });
 			}
 			void Place(const RE::BSGeometry& a_geometry)
 			{
 				if (!sample)
 					return;
-				++places;
 				logged += Log(&a_geometry, number, always, [&](Bytes& a_bytes) { return ReadPlacement(a_geometry, sample, true, a_bytes); });
 			}
 			/** @brief For what answers to a_under by the tree. */
@@ -241,7 +235,6 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			const void* const key;
 			HookReads& reads;
 			std::vector<std::shared_ptr<const SceneCapture::Records>>& held;
-			std::uint32_t own = 0;
 
 			void DropTaken() { ValueLane::DropTaken(&held); }
 			std::uint64_t Applied() const { return TreeLane::Applied(); }
@@ -254,7 +247,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			void Own(Visit&& a_visit)
 			{
 				for (const auto& attach : t_attaches)
-					a_visit(attach.objects), ++own;
+					a_visit(attach.objects);
 			}
 			void Object(const void* a_object, bool a_geometry, bool a_watched) { reads.Object(a_object, a_geometry, a_watched, key); }
 			void Log(const KeyWrite& a_write)
@@ -306,7 +299,6 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			PlacementSampler sample = nullptr;
 			bool physics = false;
 			std::vector<PlacedSkin> skins{};
-			std::uint64_t before = 0;  // places read before the engine's world update
 
 			const std::vector<AttachedObjects::Object>& Objects()
 			{
@@ -351,7 +343,6 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			}
 			PlacementWrite Place(const void* a_key, bool a_updated, Bytes& a_bytes)
 			{
-				before += !a_updated;
 				return ReadPlacement(Geometry(a_key), sample, a_updated, a_bytes);
 			}
 			GeometryValues Pointers(const void* a_key) const { return ReadPointers(Geometry(a_key)); }
@@ -424,11 +415,8 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		static thread_local std::vector<std::shared_ptr<const SceneCapture::Records>> held;
 		HookReads reads(SceneCapture::NextSequence());
 		KeyHook hook{ a_key, reads, held };
-		const bool whole = PublishWritten(hook, a_key, a_under, reads.number, ThreadNumber(), g_attaching);
+		(void)PublishWritten(hook, a_key, a_under, reads.number, ThreadNumber(), g_attaching);
 		held.clear();
-		CountTo(a_under ? g_stats.under : g_stats.keys);
-		CountTo(g_stats.keysLogged, !whole);
-		CountTo(g_stats.own, hook.own);
 	}
 
 	void PublishNode(const RE::NiAVObject& a_node) { HookReads(SceneCapture::NextSequence()).Node(a_node); }
@@ -498,7 +486,6 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		static thread_local ankerl::unordered_dense::set<const void*> shared;
 		AttachReads reads{ a_root, a_number, *a_records, placed, shared };
 		SeedAttach<ValueTypes>(g_attaching, *g_orders, a_number, reads);
-		CountTo(g_stats.beforeUpdate, reads.before);
 		if (!reads.skins.empty())
 			g_placedSkins.Push(std::move(reads.skins));
 		DropTaken(nullptr);
@@ -515,7 +502,6 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			return;
 		// For the hook that could not. The tree's version holds the object.
 		HookReads reads(SceneCapture::NextSequence(), true);
-		std::uint64_t gone = 0;
 		Util::WhileHeld([] { return TreeLane::Read(); }, [&](const TreeLane::Tree::Reader& a_tree) {
 			for (const auto& [key, place] : owed)
 				// The tree holds a kept entry's object. One that ended since it was owed may be freed.
@@ -524,10 +510,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 						reads.Place(static_cast<const RE::BSGeometry&>(At(key)));
 					else
 						reads.Node(At(key));
-				} else
-					++gone; });
-		CountTo(g_stats.owedRead, owed.size() - gone);
-		CountTo(g_stats.owedGone, gone);
+				} });
 	}
 
 	void PublishPhysicsSkins()
@@ -541,7 +524,6 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		if (followed.empty())
 			return;
 		HookReads reads(SceneCapture::NextSequence());
-		std::uint64_t waiting = 0;
 		// Before the version is read: an attach below it is in that version.
 		const auto applied = TreeLane::Applied();
 		const auto table = NewestTable();
@@ -559,17 +541,12 @@ namespace SceneRenderer::ScenePublish::ValueLane
 					skin.updated = skin.updated || updated(skin);
 					if (skin.updated)
 						reads.Place(static_cast<const RE::BSGeometry&>(At(key)));
-					else
-						++waiting;
 					++it;
 				} else if (applied > skin.attach)
 					it = followed.erase(it);  // it left the world
 				else
 					++it;
 			} });
-		g_followedSkins.store(followed.size(), std::memory_order_relaxed);
-		g_waitingSkins.store(waiting, std::memory_order_relaxed);
-		CountTo(g_physicsSkins, reads.logged);
 	}
 
 	void SendOwed(std::vector<Latest::OwedRead>&& a_owed)
@@ -782,26 +759,18 @@ namespace SceneRenderer::ScenePublish::ValueLane
 
 	void NoteCounts(const Latest& a_latest)
 	{
-		const auto keep = [](auto& a_stat, std::uint64_t a_value) { a_stat.store(a_value, std::memory_order_relaxed); };
-		const auto& counts = a_latest.counts;
-		keep(g_stats.taken, counts.taken), keep(g_stats.same, counts.same), keep(g_stats.older, counts.older), keep(g_stats.waited, counts.waited), keep(g_stats.refused, counts.refused);
-		keep(g_stats.keysChecked, counts.keysChecked), keep(g_stats.owed, counts.owed), keep(g_stats.waits, a_latest.Waits()), keep(g_stats.owes, a_latest.Owed());
-		[&]<std::size_t... Kind>(std::index_sequence<Kind...>) { (keep(g_stats.held[Kind], a_latest.template Size<Kind>()), ...); }(std::make_index_sequence<std::tuple_size_v<ValueTypes::Values>>{});
+		g_stats.refused.store(a_latest.counts.refused, std::memory_order_relaxed);
+		g_stats.waits.store(a_latest.Waits(), std::memory_order_relaxed);
 	}
 
 	std::string Stats()
 	{
 		const auto load = [](const auto& a_stat) { return a_stat.load(std::memory_order_relaxed); };
-		auto out = fmt::format(
-			"; values: {} keys published and {} subtrees ({} with an attach under way), {} nodes and {} placements read ({} skins without readable bones), {} logged, {} attaches asked that the tree might lack; "
-			"the lane: {} taken, {} the same, {} older, {} waited for their object and {} of those refused, {} keys looked at again; {} owed, {} read for that and {} gone by then; now {} wait and {} are owed; "
-			"{} nodes, {} properties, {} alphas, {} geometries and {} placements held; {} placements attached before their world update",
-			load(g_stats.keys), load(g_stats.under), load(g_stats.keysLogged), load(g_stats.nodes), load(g_stats.places), load(g_stats.unreadable), load(g_stats.logged), load(g_stats.own), load(g_stats.taken), load(g_stats.same),
-			load(g_stats.older), load(g_stats.waited), load(g_stats.refused), load(g_stats.keysChecked), load(g_stats.owed), load(g_stats.owedRead), load(g_stats.owedGone), load(g_stats.waits), load(g_stats.owes),
-			load(g_stats.held[ValueTypes::kNode]), load(g_stats.held[ValueTypes::kProperty]), load(g_stats.held[ValueTypes::kAlpha]), load(g_stats.held[ValueTypes::kPointers]), load(g_stats.held[ValueTypes::kPlace]),
-			load(g_stats.beforeUpdate));
-		if (const auto followed = load(g_followedSkins))
-			out += fmt::format("; {} skins of placed objects followed for HDT-SMP, {} of them before their first world update, {} reads found moved bones", followed, load(g_waitingSkins), load(g_physicsSkins));
+		std::string out;
+		if (const auto unreadable = load(g_stats.unreadable))
+			out += fmt::format("; values: {} reads of skins without readable bones", unreadable);
+		if (const auto refused = load(g_stats.refused))
+			out += fmt::format("; {} values refused after they waited for their object", refused);
 		if (const auto checks = load(g_stats.checks))
 			out += fmt::format("; value checks: {} ({} values), {} changed with no hook, {} missing", checks, load(g_stats.checked), load(g_stats.unreported), load(g_stats.missing));
 		// A hook holds its numbers for microseconds, so one held from report to report is stuck, and nothing that waits can go.

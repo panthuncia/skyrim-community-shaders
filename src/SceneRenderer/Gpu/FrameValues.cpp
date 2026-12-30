@@ -844,7 +844,6 @@ namespace SceneRenderer
 		auto* to = reinterpret_cast<std::uint64_t*>(static_cast<Counts<std::uint64_t>*>(&c));
 		for (std::size_t i = 0; i < sizeof(Live) / sizeof(std::uint64_t); ++i)
 			to[i] = from[i].exchange(0);
-		c.tableWaits = s.chain.TakeTableWaits();
 		c.overflowBytes = s.overflowSize.load(std::memory_order_relaxed);
 		return c;
 	}

@@ -344,10 +344,9 @@ namespace SceneRenderer
 			track.drawn.assign(from->front().data(), from->front().data() + std::size_t(blended) * 4);
 			if (const double until = HeldUntil(a_applying, a_clock); until > 0.0)
 				track.Add({ from }, until, camera ? &appliedCameraBefore : nullptr);
-			++blendMade;
 		}
 		const std::size_t c = (a_clock & kClockMask) - 1;
-		const auto pushed = track.Push({ turn }, a_applying.ticket.times.clock[c], appliedBefore[c], camera, [&](const InTurn& a_last, const InTurn& a_next) {
+		(void)track.Push({ turn }, a_applying.ticket.times.clock[c], appliedBefore[c], camera, [&](const InTurn& a_last, const InTurn& a_next) {
 			for (std::uint32_t m = 0; m < blended / 3; ++m) {
 				const float* last = a_last.Matrices() + m * 12;
 				const float* next = a_next.Matrices() + m * 12;
@@ -364,7 +363,6 @@ namespace SceneRenderer
 			}
 			return false;
 		});
-		blendBreaks += pushed == TurnTrack::Pushed::Broke;
 	}
 
 	void FrameValues::Impl::PushRow(Applying& a_applying, std::uint32_t a_slot, std::size_t a_at, RowPrevious a_mode, BindlessPlacement& a_held)
@@ -399,7 +397,6 @@ namespace SceneRenderer
 				start.Take();
 				track->Add(start, until, camera ? &appliedCameraBefore : nullptr);
 			}
-			++blendMade;
 		}
 		std::memcpy(a_held.lodFadeNode, row.lodFadeNode, sizeof(a_held.lodFadeNode));
 		std::memcpy(a_held.forwardSort, row.forwardSort, sizeof(a_held.forwardSort));
@@ -422,7 +419,6 @@ namespace SceneRenderer
 			Blend::ToCamera(*camera, next.world, nextLocal);
 			return Blend::Discontinuous(lastLocal, nextLocal);
 		});
-		blendBreaks += pushed == RowTrack::Pushed::Broke;
 		if (camera && pushed != RowTrack::Pushed::Replaced) {
 			float local[12];
 			Blend::ToCamera(*camera, row.world, local);
@@ -548,7 +544,6 @@ namespace SceneRenderer
 				const auto* before = camera ? &appliedCameraBefore : nullptr;
 				track->Add(make(a_current, before), until, before);
 			}
-			++blendMade;
 		} else if (track->pivots != a_block.pivots &&
 				   !(track->pivots && a_block.pivots && std::memcmp(track->pivots->data(), a_block.pivots->data(), std::size_t(matrices) * 3 * sizeof(float)) == 0)) {
 			// The older samples' columns hold the images of their own pivots, and a blend is about one: the newest.
@@ -564,9 +559,8 @@ namespace SceneRenderer
 		sample.Take();
 		const std::size_t c = (a_block.clock & kClockMask) - 1;
 		// In their anchor's space, as the rows.
-		const auto pushed = track->Push(sample, ticket.times.clock[c], appliedBefore[c], camera,
+		(void)track->Push(sample, ticket.times.clock[c], appliedBefore[c], camera,
 			[&](const InTicket& a_last, const InTicket& a_next) { return kernels.jumps(a_last.Columns(), a_next.Columns(), matrices, Blend::kJump); });
-		blendBreaks += pushed == BlockTrack::Pushed::Broke;
 	}
 
 	// The newest replaces the older. A recycled block can start inside an older one's rows.
@@ -597,9 +591,8 @@ namespace SceneRenderer
 				return false;
 			return a_entry.first < end && a_offset < std::uint64_t(a_entry.first) + a_entry.second;
 		};
-		const auto erased = std::erase_if(drawn.movingBlocks, stale) + std::erase_if(drawn.drawnMovingBlocks, stale);
-		if (erased)
-			staleBlocks.fetch_add(erased, std::memory_order_relaxed);
+		std::erase_if(drawn.movingBlocks, stale);
+		std::erase_if(drawn.drawnMovingBlocks, stale);
 	}
 
 	void FrameValues::Impl::EraseHeld(std::uint32_t a_offset, std::uint32_t a_rows, bool a_keepSame)
@@ -645,7 +638,6 @@ namespace SceneRenderer
 				out = &drawn.rows.Mutable();
 			std::memcpy((*out)[slot].previousWorld, (*out)[slot].world, sizeof(BindlessPlacement::world));
 			drawn.rows.Mark(slot);
-			++stillRows;
 		}
 		std::vector<PaletteRow>* paletteOut = nullptr;
 		for (const auto& [offset, count] : drawn.drawnMovingBlocks) {
@@ -660,7 +652,6 @@ namespace SceneRenderer
 				paletteOut = &drawn.palettes.Mutable();
 			std::memcpy(&(*paletteOut)[at.previous], &(*paletteOut)[at.current], blockBytes);
 			drawn.palettes.MarkRange(at.previous, count);
-			++stillBlocks;
 		}
 		drawn.drawnMoving.swap(drawn.moving);
 		drawn.moving.clear();

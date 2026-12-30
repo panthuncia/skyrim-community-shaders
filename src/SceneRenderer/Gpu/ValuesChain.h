@@ -1,7 +1,6 @@
 #pragma once
 
 #include <algorithm>
-#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -28,15 +27,9 @@ namespace SceneRenderer
 			Table = 2
 		};
 
-		/** @brief Copy groups that started before their job's scene table was made, and how long the jobs waited for it. */
-		struct Waits
-		{
-			std::uint64_t count = 0, ns = 0, maxNs = 0;
-		};
-
-		void PushSampling(std::uint64_t a_seq, Dispatch a_dispatch) { Push({ true, kBoth, a_seq, {}, std::move(a_dispatch) }); }
+		void PushSampling(std::uint64_t a_seq, Dispatch a_dispatch) { Push({ true, kBoth, a_seq, std::move(a_dispatch) }); }
 		/** @brief a_ticketSample: the sampling job whose rows it sends, which it waits for. */
-		void PushUpload(std::uint64_t a_ticketSample, Dispatch a_dispatch) { Push({ false, 0, a_ticketSample, {}, std::move(a_dispatch) }); }
+		void PushUpload(std::uint64_t a_ticketSample, Dispatch a_dispatch) { Push({ false, 0, a_ticketSample, std::move(a_dispatch) }); }
 
 		/** @brief False when no such job waits. */
 		[[nodiscard]] bool Meet(std::uint64_t a_seq, Condition a_condition)
@@ -46,23 +39,8 @@ namespace SceneRenderer
 			if (job == queue.end())
 				return false;
 			job->missing &= ~static_cast<std::uint8_t>(a_condition);
-			if (a_condition == Condition::Group) {
-				if (job->missing)
-					job->groupStarted = std::chrono::steady_clock::now();
-			} else if (!job->missing) {
-				const auto waited = static_cast<std::uint64_t>(std::chrono::nanoseconds(std::chrono::steady_clock::now() - job->groupStarted).count());
-				++waits.count;
-				waits.ns += waited;
-				waits.maxNs = (std::max)(waits.maxNs, waited);
-			}
 			Pump();
 			return true;
-		}
-
-		[[nodiscard]] Waits TakeTableWaits()
-		{
-			const std::scoped_lock guard(lock);
-			return std::exchange(waits, {});
 		}
 
 	private:
@@ -72,7 +50,6 @@ namespace SceneRenderer
 			bool sampling;
 			std::uint8_t missing;  // the conditions that don't hold yet
 			std::uint64_t seq;     // a sampling job's own, or its ticket's for an upload
-			std::chrono::steady_clock::time_point groupStarted;
 			Dispatch dispatch;
 		};
 
@@ -105,6 +82,5 @@ namespace SceneRenderer
 		std::mutex lock;
 		std::deque<Job> queue;     // in kick order
 		std::uint64_t placed = 0;
-		Waits waits;
 	};
 }

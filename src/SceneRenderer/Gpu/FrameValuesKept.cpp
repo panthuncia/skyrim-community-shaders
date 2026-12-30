@@ -66,13 +66,10 @@ namespace SceneRenderer
 
 	void FrameValues::Impl::ApplyPlan(const Plan& a_plan)
 	{
-		++plansApplied;
 		if (a_plan.reset || !a_plan.moversLeft.empty() || !a_plan.rootsLeft.empty() || !a_plan.dependentsLeft.empty() || !a_plan.movers.empty() || !a_plan.roots.empty())
 			keptChanged = true;
-		if (a_plan.reset) {
-			++planResets;
+		if (a_plan.reset)
 			ClearKept();
-		}
 		// First, so an item that names a released owner is stale from here.
 		for (const auto& released : a_plan.slotsReleased) {
 			ReleaseOwner(rowOwners, released.at, released.generation);
@@ -83,7 +80,6 @@ namespace SceneRenderer
 			ReleaseOwner(blockOwners, released.at, released.generation);
 			sampledRetired.push_back({ released.at, released.rows, true });
 		}
-		planItems += a_plan.moversLeft.size() + a_plan.rootsLeft.size() + a_plan.dependentsLeft.size() + a_plan.movers.size() + a_plan.roots.size();
 		for (const void* geometry : a_plan.moversLeft)
 			RemoveMover(geometry);
 		for (const void* node : a_plan.rootsLeft)
