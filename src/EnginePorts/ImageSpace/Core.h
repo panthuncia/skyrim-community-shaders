@@ -131,8 +131,6 @@ namespace RenderGraph::Engine::ImageSpace
 		{ .id = Effects::ISHDRDownSample4, .effectName = "ISHDRDownSample4", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
 		{ .id = Effects::ISHDRDownSample16Lum, .effectName = "ISHDRDownSample16Lum", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
 		{ .id = Effects::ISHDRDownSample4RGB2Lum, .effectName = "ISHDRDownSample4RGB2Lum", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
-		{ .id = Effects::ISHDRDownSample4LumClamp, .effectName = "ISHDRDownSample4LumClamp", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
-		{ .id = Effects::ISHDRDownSample16LumClamp, .effectName = "ISHDRDownSample16LumClamp", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
 		{ .id = Effects::ISHDRDownSample4LightAdapt, .effectName = "ISHDRDownSample4LightAdapt", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b011, .samplers = 3 },
 		{ .id = Effects::ISHDRDownSample16LightAdapt, .effectName = "ISHDRDownSample16LightAdapt", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b011, .samplers = 3 },
 		{ .id = Effects::ISBrightPassBlur3, .effectName = "ISBrightPassBlur3", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b11, .samplers = 2 },
@@ -161,9 +159,6 @@ namespace RenderGraph::Engine::ImageSpace
 		{ .id = Effects::ISHDRTonemapBlendCinematic, .effectName = "ISHDRTonemapBlendCinematic", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b111, .samplers = 3 },
 		{ .id = Effects::ISHDRTonemapBlendCinematicFade, .effectName = "ISHDRTonemapBlendCinematicFade", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b111, .samplers = 3 },
 		{ .id = Effects::ISCopy, .effectName = "ISCopy", .source = "ISCopy.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
-		{ .id = Effects::ISCopyDynamicFetchDisabled, .effectName = "ISCopyDynamicFetchDisabled", .source = "ISCopy.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
-		{ .id = Effects::ISCopyCustomViewport, .effectName = "ISCopyCustomViewport", .source = "ISCopy.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
-		{ .id = Effects::ISCopyGrayScale, .effectName = "ISCopyGrayScale", .source = "ISCopy.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		// t0 image, t1 its blurred copy.
 		{ .id = Effects::ISDoubleVision, .effectName = "ISDoubleVision", .source = "ISDoubleVision.hlsl", .slots = 2, .reads = 0b11, .samplers = 2 },
 		// Water displacement simulation. The ripple makers draw one quad per ripple.
@@ -171,7 +166,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{ .id = Effects::ISWaterDisplacementTexOffset, .effectName = "ISWaterDisplacementTexOffset", .source = "ISWaterDisplacement.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		{ .id = Effects::ISWaterWadingHeightmap, .effectName = "ISWaterWadingHeightmap", .source = "ISWaterDisplacement.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		{ .id = Effects::ISWaterDisplacementWadingRipple, .effectName = "ISWaterDisplacementWadingRipple", .source = "ISWaterDisplacement.hlsl", .slots = 0, .reads = 0, .samplers = 0, .geometry = true },
-		{ .id = Effects::ISCompositeVolumetricLighting, .effectName = "ISCompositeVolumetricLighting", .source = "ISCompositeLensFlareVolumetricLighting.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
+		{ .id = Effects::ISCompositeVolumetricLighting, .effectName = "ISCompositeVolumetricLighting", .source = "ISCompositeLensFlareVolumetricLighting.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		// Lens flares (SE 100274, in RenderWorldPostProcess). The visibility pass reads depth and writes a texel per light into
 		// kLENSFLAREVIS. Each sprite draws the engine's sprite quad: t0 is its loaded texture, read by heap index, t1 the visibility.
 		{ .id = Effects::ISLensFlareVisibility, .effectName = "ISLensFlareVisibility", .source = "LensFlare.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
@@ -189,7 +184,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{ .id = Effects::ISSAOCompositeFog, .effectName = "ISSAOCompositeFog", .source = "ISSAOComposite.hlsl", .slots = 5, .reads = 0b11101, .samplers = 5, .features = true },
 		{ .id = Effects::ISSAOCompositeSAOFog, .effectName = "ISSAOCompositeSAOFog", .source = "ISSAOComposite.hlsl", .slots = 5, .reads = 0b11111, .samplers = 5, .features = true },
 		// SSR: mask downsample, ray march (t4 is the cubemap CS binds), then the compute blur.
-		{ .id = Effects::ISDownsampleIgnoreBrightest, .effectName = "ISDownsampleIgnoreBrightest", .source = "ISDownsample.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
+		{ .id = Effects::ISDownsampleIgnoreBrightest, .effectName = "ISDownsampleIgnoreBrightest", .source = "ISDownsample.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		{ .id = Effects::ISReflectionsRayTracing, .effectName = "ISReflectionsRayTracing", .source = "ISReflectionsRayTracing.hlsl", .slots = 5, .reads = 0b11111, .samplers = 4, .cubes = 0b10000 },
 		{ .id = Effects::ISReflectionBlurHCS, .effectName = "ISReflectionBlurHCS", .source = "ISBlurCS.hlsl", .slots = 2, .reads = 0b01, .samplers = 2, .compute = true },
 		{ .id = Effects::ISReflectionBlurVCS, .effectName = "ISReflectionBlurVCS", .source = "ISBlurCS.hlsl", .slots = 2, .reads = 0b01, .samplers = 2, .compute = true },
