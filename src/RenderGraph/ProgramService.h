@@ -44,15 +44,7 @@ namespace RenderGraph::Programs
 	/** @brief Drops queued builds. Teardown only, before the device goes. */
 	void Stop();
 
-	namespace Detail
-	{
-		using Slot = org::services::ProgramSlot;
-
-		/** @brief Render thread. Fatal when the pool refuses a_build. a_gates: no revision starts while it builds. */
-		std::shared_ptr<Slot> Queue(std::string a_label, std::function<std::shared_ptr<const void>()> a_build, bool a_gates);
-	}
-
-	/** @brief Any thread. The unfinished builds queued here, for the overlay's progress bar. */
+	/** @brief Any thread. The unfinished builds, for the overlay's progress bar. */
 	std::uint32_t PendingBuilds();
 
 	/** @brief A program queued at setup. Get is fatal before the build is done, so call it only in passes and client make functions. */
@@ -60,8 +52,8 @@ namespace RenderGraph::Programs
 	using Fixed = org::services::FixedProgram<P>;
 
 	/** @brief Render thread, at setup. a_owner names the feature in the logs. An empty handle without the graph. */
-	Fixed<RasterProgram> Queue(std::string_view a_owner, RasterProgram::Desc a_desc);
-	Fixed<ComputeProgram> Queue(std::string_view a_owner, ComputeProgram::Desc a_desc);
+	inline Fixed<RasterProgram> Queue(std::string_view a_owner, RasterProgram::Desc a_desc) { return Service().Queue(a_owner, std::move(a_desc)); }
+	inline Fixed<ComputeProgram> Queue(std::string_view a_owner, ComputeProgram::Desc a_desc) { return Service().Queue(a_owner, std::move(a_desc)); }
 
 	/** @brief Render thread. Fatal when a build failed. True when no gating build is in flight, so that a revision may start. */
 	inline bool Collect() { return Service().Collect(); }

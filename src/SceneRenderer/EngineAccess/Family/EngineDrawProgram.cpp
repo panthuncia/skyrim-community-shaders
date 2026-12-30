@@ -32,7 +32,6 @@ namespace SceneRenderer::Family
 {
 	namespace Pipeline = ::RenderGraph::Engine::Pipeline;
 	namespace ProgramsDetail = ::RenderGraph::Programs;
-	namespace Service = ::RenderGraph::Programs::Detail;
 
 	namespace
 	{
@@ -343,7 +342,7 @@ namespace SceneRenderer::Family
 		// A slot is null when the key has no ORG form, and a failure is null for a key a draw asked for.
 		struct Build
 		{
-			std::shared_ptr<Service::Slot> slot;
+			std::shared_ptr<org::services::ProgramSlot> slot;
 			std::shared_ptr<BuildFailure> failure;
 
 			bool Failed() const { return failure && slot->program == failure; }
@@ -441,12 +440,12 @@ namespace SceneRenderer::Family
 		 * failed one is fatal at the next revision start (Programs::Collect). The manifest lists the key once its program is built, so a key
 		 * that ends the session is not built again at the next start.
 		 */
-		std::shared_ptr<Service::Slot> Queue(const ProgramKey& a_key, std::string& a_why) const
+		std::shared_ptr<org::services::ProgramSlot> Queue(const ProgramKey& a_key, std::string& a_why) const
 		{
 			auto desc = DescOf(a_key, a_why);
 			if (!desc)
 				return nullptr;
-			return Service::Queue(LabelOf(a_key), [desc = std::move(*desc), key = a_key, tag = tag]() -> std::shared_ptr<const void> {
+			return ProgramsDetail::Service().Queue(LabelOf(a_key), [desc = std::move(*desc), key = a_key, tag = tag]() -> std::shared_ptr<const void> {
 				auto program = ProgramsDetail::Load(desc);
 				if (program && Manifest::Get().Add(tag, key))
 					ProgramsDetail::Service().Post([] { Manifest::Get().Save(); });
@@ -463,7 +462,7 @@ namespace SceneRenderer::Family
 			if (!desc)
 				return {};
 			auto failure = std::make_shared<BuildFailure>();
-			auto slot = Service::Queue(LabelOf(a_key), [desc = std::move(*desc), failure, onFailure = std::move(a_onFailure)]() -> std::shared_ptr<const void> {
+			auto slot = ProgramsDetail::Service().Queue(LabelOf(a_key), [desc = std::move(*desc), failure, onFailure = std::move(a_onFailure)]() -> std::shared_ptr<const void> {
 				if (failure->superseded.load(std::memory_order_acquire))
 					return failure;
 				try {
