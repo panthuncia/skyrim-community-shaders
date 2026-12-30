@@ -5,7 +5,6 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Gpu/SceneLights.h"
 
@@ -85,7 +84,6 @@ namespace SceneRenderer::ScenePublish::LightLane
 			const auto* node = a_light.light.get();
 			if (!node)
 				return;
-			const Engine::LiveReads::HookScope hook;
 			thread_local std::vector<const void*> t_keys;
 			t_keys.clear();
 			const auto read = ReadLightInOrder<LightRecord>(g_order, &a_light, a_keyed, [&](LightRead<LightRecord>& a_read) {

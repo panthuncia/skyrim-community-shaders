@@ -1003,7 +1003,6 @@ namespace SceneRenderer::ScenePublish
 		if (!a_node)
 			return;
 		// These hooks' reads are on the writer's thread.
-		const Engine::LiveReads::HookScope hook;
 		ValueLane::PublishKey(a_node, true);
 		LightLane::Refresh(a_node);
 	}
@@ -1162,7 +1161,6 @@ namespace SceneRenderer::ScenePublish
 	{
 		if (!a_fadeNode)
 			return;
-		const Engine::LiveReads::HookScope hook;
 		ValueLane::PublishNode(*static_cast<const RE::NiAVObject*>(a_fadeNode));
 	}
 
@@ -1172,7 +1170,6 @@ namespace SceneRenderer::ScenePublish
 		using PropertyField = SceneCapture::PropertyRecord::Field;
 		using GeometryField = SceneCapture::GeometryRecord::Field;
 		const auto fields = a_update.fields;
-		const Engine::LiveReads::HookScope hook;
 		if (const auto* node = std::get_if<SceneCapture::NodeRecord>(&a_update.record)) {
 			const bool flags = fields & (NodeField::kHidden | NodeField::kFlags);
 			if (flags)
@@ -1209,7 +1206,6 @@ namespace SceneRenderer::ScenePublish
 					PublishBounds(key);
 					return;
 				}
-				const Engine::LiveReads::HookScope hook;
 				ValueLane::PublishObject(key);
 			}
 		};
@@ -1296,7 +1292,6 @@ namespace SceneRenderer::ScenePublish
 			auto* object = SceneWriter::Arg<RE::NiAVObject*>(a_event, 1);
 			if (!object)
 				return;
-			const Engine::LiveReads::HookScope hook;
 			Engine::ForEachLive(object, [](RE::NiAVObject& a_object, std::uint32_t) {
 				const auto* geometry = a_object.AsGeometry();
 				if (const auto* property = geometry ? geometry->GetGeometryRuntimeData().shaderProperty.get() : nullptr)
@@ -1362,7 +1357,6 @@ namespace SceneRenderer::ScenePublish
 	{
 		if (!a_property)
 			return;
-		const Engine::LiveReads::HookScope hook;
 		ValueLane::PublishShading(*a_property);
 	}
 
@@ -1388,7 +1382,6 @@ namespace SceneRenderer::ScenePublish
 
 	void NoteMaterialAlpha(const RE::BSShaderProperty& a_property)
 	{
-		const Engine::LiveReads::HookScope hook;
 		ValueLane::PublishMaterialAlpha(a_property);
 	}
 
@@ -1396,7 +1389,6 @@ namespace SceneRenderer::ScenePublish
 	{
 		if (!a_key)
 			return;
-		const Engine::LiveReads::HookScope hook;
 		ValueLane::PublishKey(a_key, false);
 		LightLane::Refresh(a_key);
 	}
@@ -1411,7 +1403,6 @@ namespace SceneRenderer::ScenePublish
 	{
 		if (!a_child)
 			return;
-		const Engine::LiveReads::HookScope hook;
 		// The engine draws a child in a portal graph's always-render list from there, so it stays in the world without a parent.
 		const bool listed = AlwaysRender::Listed(a_child);
 		t_listedLeaves = listed ? a_child : nullptr;
@@ -1425,7 +1416,6 @@ namespace SceneRenderer::ScenePublish
 	{
 		if (!a_child)
 			return;
-		const Engine::LiveReads::HookScope hook;
 		LightLane::Rekey(a_child);
 		// BSParticleSystemManager's AttachChild sets no parent, so a master particle system it takes looks out of the world at its attach, though it
 		// is drawn as the world's and its detach is seen in the world.
@@ -1445,13 +1435,11 @@ namespace SceneRenderer::ScenePublish
 
 	void NoteBound(const RE::NiAVObject& a_node)
 	{
-		const Engine::LiveReads::HookScope hook;
 		ValueLane::PublishNode(a_node);
 	}
 
 	void NoteSlots(const RE::NiNode& a_node)
 	{
-		const Engine::LiveReads::HookScope hook;
 		if (SceneCapture::InWorld(&a_node))
 			TreeLane::Slots(a_node);
 	}
@@ -1469,7 +1457,6 @@ namespace SceneRenderer::ScenePublish
 
 	void NoteDetached(const RE::NiAVObject& a_child, const RE::NiAVObject& a_parent)
 	{
-		const Engine::LiveReads::HookScope hook;
 		TreeLane::Left(a_child, a_parent);
 		// Only the list draws it now. Its subtree came into the world with this when the parent was out of it, and an attach above on another
 		// thread may have captured it under the parent since this detach began.
@@ -1483,7 +1470,6 @@ namespace SceneRenderer::ScenePublish
 		// still queued (NoteDetaching keeps it in the world at that detach).
 		if (a_root.parent)  // lifetime-ok: in the list writer's event, which holds the root
 			return;
-		const Engine::LiveReads::HookScope hook;
 		if (!a_listed) {
 			TreeLane::Leaving(a_root, false);
 			return;

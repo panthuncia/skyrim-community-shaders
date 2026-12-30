@@ -3,7 +3,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
@@ -495,7 +494,6 @@ namespace SceneRenderer::ScenePublish::ValueLane
 
 	std::shared_ptr<const AttachValues> ReadAttached(const RE::NiAVObject& a_root, std::uint64_t a_number, const std::shared_ptr<const SceneCapture::Records>& a_records)
 	{
-		const Engine::LiveReads::HookScope hook;
 		static thread_local ankerl::unordered_dense::set<const RE::NiAVObject*> placed;
 		static thread_local ankerl::unordered_dense::set<const void*> shared;
 		AttachReads reads{ a_root, a_number, *a_records, placed, shared };
@@ -516,7 +514,6 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		if (owed.empty())
 			return;
 		// For the hook that could not. The tree's version holds the object.
-		const Engine::LiveReads::HookScope hook;
 		HookReads reads(SceneCapture::NextSequence(), true);
 		std::uint64_t gone = 0;
 		Util::WhileHeld([] { return TreeLane::Read(); }, [&](const TreeLane::Tree::Reader& a_tree) {
@@ -543,7 +540,6 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		});
 		if (followed.empty())
 			return;
-		const Engine::LiveReads::HookScope hook;
 		HookReads reads(SceneCapture::NextSequence());
 		std::uint64_t waiting = 0;
 		// Before the version is read: an attach below it is in that version.
@@ -589,7 +585,6 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			return;
 		if (SceneCapture::WorldRoot() != RE::Main::WorldRootNode())
 			RenderGraph::Fatal("scene publication", "the engine has another world root");
-		const Engine::LiveReads::HookScope hook;
 		auto reads = std::make_unique<Reads>();
 		reads->version = tree->number;
 		const auto sample = g_sampler.load(std::memory_order_acquire);

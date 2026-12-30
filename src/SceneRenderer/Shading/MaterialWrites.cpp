@@ -8,7 +8,6 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/MaterialWrites.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Shading/FollowedWrites.h"
@@ -568,7 +567,6 @@ namespace SceneRenderer::MaterialWrites
 		if (ready.empty())
 			return;
 		// The writers that store beside a setter run on this thread or have finished, so these reads are a write point's.
-		const Engine::LiveReads::HookScope hook;
 		for (auto& entry : ready) {
 			auto* property = entry.property.get();
 			// A property that has another material since was named by its swap's hook.
@@ -635,7 +633,6 @@ namespace SceneRenderer::Api
 		if (!writer.followed.Size())
 			return;
 		// The writer returned on this thread, so these reads are its write point's.
-		const Engine::LiveReads::HookScope hook;
 		writer.followed.Compare(
 			&OnlyFollowed,
 			[](const EffectProperty& a_property) { return Seen(*a_property); },

@@ -5,7 +5,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/EngineAccess/SkinMesh.h"
 #include "Snapshot/Holders.h"
 
@@ -176,7 +175,6 @@ namespace SceneRenderer::SkinPartitionWatch
 		if (taken.empty())
 			return;
 		// skee's stores and the engine's skin writers run on this thread, so these reads are a write point's.
-		const Engine::LiveReads::HookScope hook;
 		for (auto& holder : taken) {
 			auto* geometry = holder.geometry.get();
 			const auto* skin = geometry->GetGeometryRuntimeData().skinInstance.get();

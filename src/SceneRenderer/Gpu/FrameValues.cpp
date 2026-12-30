@@ -284,7 +284,6 @@ namespace SceneRenderer
 	void FrameValues::Impl::SampleRootViews(const std::vector<std::shared_ptr<const Plan>>& a_plans, const SetSnapshot& a_claims, std::vector<RootViewSample>& a_out)
 	{
 		// Nothing but the main thread writes the first-person skeleton, so it is read here, after its update and before Main::Draw moves it.
-		const Engine::LiveReads::HookScope hook;
 		std::vector<const void*> watched;
 		if (SkinPartitionWatch::Any())
 			SkinPartitionWatch::Collect(watched);
@@ -344,7 +343,6 @@ namespace SceneRenderer
 
 	void FrameValues::CaptureDeriveNodes(std::vector<ShadingItem>& a_shading)
 	{
-		const Engine::LiveReads::HookScope hook;
 		ankerl::unordered_dense::map<const void*, std::shared_ptr<const std::array<std::byte, kDeriveNodeBytes>>> copies;
 		for (auto& item : a_shading) {
 			auto* property = item.property.get();

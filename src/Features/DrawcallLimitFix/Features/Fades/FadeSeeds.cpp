@@ -7,7 +7,6 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Runtime/KeptState.h"
@@ -49,7 +48,6 @@ namespace DCLF::Features::Fades
 		/** @brief Game half, before this frame's culls and fade updates write the nodes. */
 		void FadeSeedsFrameStart(const Api::FrameRowSetFrameStart& a_start)
 		{
-			const SceneRenderer::Engine::LiveReads::HookScope hook;
 			RecheckPlayerFades();
 			auto seeds = Scene::FrameView::Get().TakeComponentSeeds(Scene::FadeRootComponentId());
 			// A seed is drawn before FadeStateCS steps it, so it takes the engine's first OnVisible: a node last visible more than a frame ago

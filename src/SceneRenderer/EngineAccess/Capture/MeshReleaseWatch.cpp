@@ -8,7 +8,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "Snapshot/Holders.h"
 
 #include <ankerl/unordered_dense.h>
@@ -83,7 +82,6 @@ namespace SceneRenderer::MeshReleaseWatch
 			auto& entry = named[a_holder.geometry.get()];
 			Release(std::exchange(entry, std::move(a_holder)));
 		});
-		const Engine::LiveReads::HookScope hook;
 		for (auto& [key, holder] : named) {
 			const auto* geometry = holder.geometry.get();
 			const void* now = geometry->GetGeometryRuntimeData().rendererData;

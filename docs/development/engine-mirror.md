@@ -14,15 +14,14 @@ material or skin can be freed by the engine at any time outside its own writers.
   before and after each engine write: attaches and detaches, moves, fades, switch indices, property and material writes,
   controllers, render passes. Handlers live in `SceneRenderer/EngineAccess/Capture/SceneEvents.cpp`, `SceneRenderer/Gpu/WriterPublish.cpp`,
   `SceneRenderer/Shading/MaterialWrites.cpp` and in features (`Features/Effects/EffectWrites.cpp`, `Features/Water/Scene/`).
-  A handler runs under `Engine::LiveReads::HookScope`, so its reads are not counted.
 - **Records.** `ScenePublish` keeps records by address: nodes (transform, bound, fade), properties (flags, fade node, shading
   inputs), alphas, geometries, placements (with skin palettes), and each geometry's structure (its parent chain keys, ordered
   node, fade nodes, owner). `WriterPublish` keeps the actor and object families, sealed per lane step; an object record that
   repeats the one before it isn't sent (`SceneRenderer/Gpu/ObjectRecords.h` says when that is safe). The coordinator's
   `SceneMirror` holds the scene's node, geometry and property records, built from the same events.
 - **Write points on the main thread.** State the engine writes only on the main thread can be read on the main thread at the
-  frame's start or at the frame values' input point (`FrameValues::TakeRootViews`), where none of its writers runs. Those reads
-  also run under `HookScope`. Today: fade and tree seeds, the fade amounts of the player's two roots (camera mods store them),
+  frame's start or at the frame values' input point (`FrameValues::TakeRootViews`), where none of its writers runs.
+  Today: fade and tree seeds, the fade amounts of the player's two roots (camera mods store them),
   the materials and properties a setter's hook named (`MaterialWrites::ReadAfterSetters`: a plugin may store into them after the
   call), first-person root views, the shading derives' fade-node copies, the
   water materials' kick, and RaceMenu's skin partition stores (`SkinPartitionWatch::CheckHolders`: skee stores partitions only on

@@ -14,7 +14,6 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
@@ -484,7 +483,6 @@ namespace SceneRenderer::Scene
 	{
 		DCLF_ZONE("CS.DCLF.Ingest.SwitchCatchUps");
 		// Makes the write of NiSwitchNode::OnVisible, so it reads the held switch's state as a hook does.
-		const Engine::LiveReads::HookScope hook;
 		const auto start = std::chrono::steady_clock::now();
 		std::uint64_t caughtUp = 0;
 		for (const auto& node : a_request) {

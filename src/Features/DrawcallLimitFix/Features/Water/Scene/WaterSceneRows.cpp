@@ -10,7 +10,6 @@
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
@@ -467,7 +466,6 @@ namespace DCLF::Features::Water::WaterScene
 		/** @brief Game half, right after this frame's capture. TESWaterSystem::Update writes the materials on the same main thread. */
 		Api::FrameValueInput KickMaterials(const Api::FrameRowSetKick&)
 		{
-			const Engine::LiveReads::HookScope hook;
 			auto& state = Pool();
 			const auto count = static_cast<std::uint32_t>(state.rows.size());
 			materialRows.store(count, std::memory_order_release);

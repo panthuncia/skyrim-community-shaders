@@ -4,7 +4,6 @@
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 #include "SceneRenderer/EngineAccess/Capture/HiddenSweepRules.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Gpu/SceneLightLane.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -186,7 +185,6 @@ namespace SceneRenderer::HiddenSweep
 			auto* batch = FreeBatch();
 			if (!batch)
 				return;
-			const Engine::LiveReads::HookScope reads;
 			batch->count = 0;
 			// Before the reads: a store that is numbered after this may have come after them, and wins.
 			batch->sequence = SceneCapture::NextSequence();

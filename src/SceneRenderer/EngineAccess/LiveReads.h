@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -16,30 +15,6 @@ namespace RE
 
 namespace SceneRenderer::Engine::LiveReads
 {
-	/** @brief Marks a write hook's dispatch on this thread. */
-	class HookScope
-	{
-	public:
-		HookScope() noexcept;
-		~HookScope();
-		HookScope(const HookScope&) = delete;
-		HookScope& operator=(const HookScope&) = delete;
-	};
-
-	bool InHook() noexcept;
-
-	/** @brief For state that no write hook may wait for: with CS_DCLF_MIRROR_STRICT a hook that takes it ends the process. */
-	class OutsideHooks
-	{
-	public:
-		void lock();
-		bool try_lock();
-		void unlock() { mutex.unlock(); }
-
-	private:
-		std::mutex mutex;
-	};
-
 	/** @brief A value the mirror should hold for a downstream reader but does not: a gap in the write hooks' coverage. */
 	enum class Miss : std::uint8_t
 	{
