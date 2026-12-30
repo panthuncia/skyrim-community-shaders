@@ -334,6 +334,9 @@ namespace RenderGraph::Engine::Native
 		const auto record = g_device ? ImageRecordOf(a_object) : nullptr;
 		if (!record || record->ownership != NativeResource::Ownership::Exempt || !record->promoted.load(std::memory_order_acquire))
 			return nullptr;
+		// ImmutableTextureOf would wait. Until then the texture still rests untracked in shader-read, for readers on the graphics queue.
+		if (!g_device->creations.Done(record->readyValue))
+			return nullptr;
 		return ImmutableTextureOf(a_object, DXGI_FORMAT_UNKNOWN);
 	}
 

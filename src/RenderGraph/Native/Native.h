@@ -126,7 +126,7 @@ namespace RenderGraph::Engine::Native
 	/** @brief An exempt texture as a read-only graph resource whose view has a_srvFormat (UNKNOWN: any). Null for other textures. Any thread. */
 	std::shared_ptr<org::ExternalTextureResource> ImmutableTextureOf(const IUnknown* a_texture, DXGI_FORMAT a_srvFormat);
 
-	/** @brief The graph resource of an exempt texture that the context wrote later. Null for any other. Any thread. */
+	/** @brief The graph resource of an exempt texture that the context wrote later. Null for any other, and until its first contents are in. Any thread. */
 	std::shared_ptr<org::ExternalTextureResource> PromotedTextureOf(const IUnknown* a_object);
 
 	/** @brief False for exempt textures, promoted or not. Any thread. */
