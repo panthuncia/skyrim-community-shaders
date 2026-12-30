@@ -38,7 +38,6 @@
 #include "SceneRenderer/Observe/SceneEvents.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/Render/Main/PassStatsCapture.h"
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/SceneWake.h"
@@ -265,75 +264,6 @@ namespace DCLF::CaptureSections
 			}
 			void Cancel() override { Diagnostics::MeshCapture::Cancel(); }
 			bool Armed() const override { return Diagnostics::MeshCapture::Active(); }
-		};
-
-		/** @brief pass-stats.csv: per pass kind, the mean of each run's last pipeline statistics over the samples. */
-		class PassStatistics final : public Contributor
-		{
-		public:
-			void Begin(Context& a_context) override
-			{
-				sum = {};
-				samples = presents = 0;
-				on = Installed();
-				if (on)
-					PassStatsCapture::active.store(true, std::memory_order_relaxed);
-				else
-					a_context.Note("pass-stats.csv", fmt::format("skipped: {}", kNoSceneWork));
-			}
-			void Sample(Context&) override
-			{
-				if (!on || presents++ % 10)
-					return;
-				const auto stats = PassStatsCapture::Read();
-				if (!stats.available)
-					return;
-				sum.available = true;
-				for (std::size_t kind = 0; kind < stats.sums.size(); ++kind) {
-					for (std::size_t field = 0; field < stats.sums[kind].size(); ++field)
-						sum.sums[kind][field] += stats.sums[kind][field];
-					sum.runs[kind] += stats.runs[kind];
-					sum.notRun[kind] += stats.notRun[kind];
-				}
-				// Counted since the session started, so the latest sample holds them.
-				sum.recorded = stats.recorded;
-				sum.rangesUsed = stats.rangesUsed;
-				sum.rangesRefused = stats.rangesRefused;
-				++samples;
-			}
-			void End(Context&) override { Cancel(); }
-			void Cancel() override { PassStatsCapture::active.store(false, std::memory_order_relaxed); }
-			bool Armed() const override { return PassStatsCapture::active.load(std::memory_order_relaxed); }
-			void Write(Writer& a_writer) override
-			{
-				a_writer.Manifest("passStatsSamples", samples);
-				if (!on)
-					return;
-				if (!sum.available)
-					return a_writer.Note("pass-stats.csv", "skipped: no pipeline statistics query pool on this device");
-				a_writer.Text("pass-stats.csv", Csv());
-				a_writer.Note("pass-stats.csv ranges", fmt::format("{} run ranges used, {} runs refused one", sum.rangesUsed, sum.rangesRefused));
-			}
-
-		private:
-			std::string Csv() const
-			{
-				std::string out = "pass,samples,runs,ranges_not_run,recordings";
-				for (const auto* field : PassStatsCapture::kFieldNames)
-					out += fmt::format(",{}_per_run", field);
-				out += '\n';
-				for (std::size_t kind = 0; kind < PassStatsCapture::kKindNames.size(); ++kind) {
-					out += fmt::format("{},{},{},{},{}", PassStatsCapture::kKindNames[kind], samples, sum.runs[kind], sum.notRun[kind], sum.recorded[kind]);
-					for (std::size_t field = 0; field < PassStatsCapture::kFieldNames.size(); ++field)
-						out += sum.runs[kind] ? fmt::format(",{:.0f}", double(sum.sums[kind][field]) / double(sum.runs[kind])) : std::string(",");
-					out += '\n';
-				}
-				return out;
-			}
-
-			bool on = false;
-			PassStatsCapture::Sample sum;
-			std::uint32_t samples = 0, presents = 0;
 		};
 
 		class Poses final : public Contributor
@@ -614,7 +544,7 @@ namespace DCLF::CaptureSections
 			a_json["reducedFeatures"] = ReducedFeatures();
 			a_json["reportInterval"] = Reports::Interval();
 			const auto& o = Diagnostics::Observe();
-			const std::pair<const char*, bool> observers[] = { { "CS_DCLF_PARITY", o.parity }, { "CS_DCLF_STATS", o.stats }, { "CS_DCLF_PASS_STATS", o.passStats },
+			const std::pair<const char*, bool> observers[] = { { "CS_DCLF_PARITY", o.parity }, { "CS_DCLF_STATS", o.stats },
 				{ "CS_DCLF_PROFILE", o.profile }, { "CS_DCLF_RELEASE_GUARD", o.releaseGuard } };
 			json set = json::array();
 			for (const auto& [name, on] : observers)
@@ -680,7 +610,6 @@ namespace DCLF::CaptureSections
 		Diagnostics::MeshCapture::Install(&Installed);
 		Capture::Register({ .name = "screen/", .stage = Stage::Contents, .order = Capture::kOrderScreen }, std::make_unique<ScreenBuffers>());
 		Capture::Register({ .name = "mesh/", .stage = Stage::Contents, .perturbs = Perturbs::Yes, .deadline = 60s, .order = Capture::kOrderMesh }, std::make_unique<Meshes>());
-		Capture::Register({ .name = "pass-stats.csv", .stage = Stage::Contents, .perturbs = Perturbs::Yes, .order = Capture::kOrderPassStatistics }, std::make_unique<PassStatistics>());
 
 		Capture::Register({ .name = "reports", .order = Capture::kOrderReports }, std::make_unique<ReportWindow>());
 		Capture::Register({ .name = "telemetry", .order = Capture::kOrderTelemetry }, std::make_unique<Telemetry>());

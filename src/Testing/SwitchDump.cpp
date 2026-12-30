@@ -52,7 +52,6 @@ namespace Testing
 			{ .name = "CS_DCLF_LIFETIME_CHECK", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_MIRROR_STRICT", .key = "dclf.mirror_strict", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_PARITY", .key = "dclf.parity", .type = Bool, .defaultValue = "0" },
-			{ .name = "CS_DCLF_PASS_STATS", .key = "dclf.pass_stats", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_PIPELINE_PRECOMPILE", .key = "dclf.pipeline_precompile", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_DCLF_PLAIN_SNOW_SPARKLE", .key = "dclf.plain_snow_sparkle", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_DCLF_PLAYER_PARITY", .key = "dclf.player_parity", .type = Bool, .defaultValue = "0" },

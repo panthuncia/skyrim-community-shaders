@@ -29,7 +29,6 @@ namespace SceneRenderer
 
 		// Diagnostics: stats, shader debugging, and probes. See dclf-validation.md, "Probes and diagnostics".
 		Stats,
-		PassStats,
 		Profile,
 		ShaderDebug,
 		ShaderSourceDir,

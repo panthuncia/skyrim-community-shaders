@@ -52,7 +52,6 @@ namespace Diagnostics::Capture
 		kOrderFrameContents = -5,   // takes the anchor frame, which the screen and mesh sections need
 		kOrderScreen = 0,           // after frame/contents
 		kOrderMesh = 10,            // after frame/contents
-		kOrderPassStatistics = 20,  // after the sections that look at the anchor frame
 		kOrderEngineWaits = 100,    // after every section that holds the window's start for seconds
 		kOrderGpuTiming = 1000,     // last: the window's frames are timed without the other sections' passes
 		// Window.
