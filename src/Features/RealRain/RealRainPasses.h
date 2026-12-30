@@ -33,7 +33,6 @@ public:
 	/** @brief After the precipitation draws of a frame that drew rain with Real Rain's drops: draws what the adopted revision holds. */
 	void Draw(const Rain& a_rain);
 
-	/** @brief The adopted programs draw until the new ones are built. */
 	~RealRainPasses();
 
 private:

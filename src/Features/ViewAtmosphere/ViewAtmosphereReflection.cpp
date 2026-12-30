@@ -191,7 +191,7 @@ struct ViewAtmosphereReflection::Impl
 		const std::vector<Bind> tail{ globals::features::skylighting.loaded ? Bind::Published(SkylightingPasses::kProbeArrayId) : null(Null::Texture3D),
 			globals::features::terrainShadows.loaded ? Bind::Published(TerrainShadowsPasses::kShadowHeightId) : null(Null::Texture2D),
 			globals::features::cloudShadows.loaded ? Bind::Published(CloudShadowsPasses::kTotalId, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)) :
-			                                         null(Null::TextureCube) };
+													 null(Null::TextureCube) };
 		auto skyBindings = common(null(Null::Texture3D), null(Null::Texture3D));
 		skyBindings.insert(skyBindings.end(), { null(Null::Texture2D), environment, null(Null::Texture2D) });
 		skyBindings.insert(skyBindings.end(), tail.begin(), tail.end());

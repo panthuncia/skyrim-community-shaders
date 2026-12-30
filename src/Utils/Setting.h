@@ -255,11 +255,11 @@ namespace CS
  * CS_BIND_SETTINGS("MyFeature", settings, Enabled, Quality). List the settings that shape a frame. Built with nlohmann's list macros, so
  * the file must include nlohmann/json.hpp, and a call takes at most 63 members.
  */
-#define CS_BIND_SETTINGS(a_feature, a_settings, ...)                                      \
-	do {                                                                                  \
-		constexpr std::string_view csBoundFeature = a_feature;                            \
-		auto& csBoundSettings = a_settings;                                               \
-		NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(CS_BIND_SETTING, __VA_ARGS__))           \
+#define CS_BIND_SETTINGS(a_feature, a_settings, ...)                            \
+	do {                                                                        \
+		constexpr std::string_view csBoundFeature = a_feature;                  \
+		auto& csBoundSettings = a_settings;                                     \
+		NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(CS_BIND_SETTING, __VA_ARGS__)) \
 	} while (false)
 #define CS_BIND_SETTING(a_member) CS::BindSetting(csBoundSettings.a_member, csBoundFeature, #a_member);
 
