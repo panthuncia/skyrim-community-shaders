@@ -4,9 +4,6 @@
 /** @brief Manages cached water placement instructions for all worldspaces and LOD levels. */
 class WaterCache
 {
-private:
-	struct RuntimeCache;
-
 public:
 	/** @brief Largest plausible worldspace extent in cells; plugins can set bounds far past any landscape. */
 	static constexpr int32_t kMaxWorldspaceCells = 512;
@@ -28,13 +25,6 @@ public:
 		float waterHeight{};
 	};
 
-	/** @brief Instruction list for a LOD chunk, plus the runtime cache instance backing it so the caller can keep it alive. */
-	struct InstructionResult
-	{
-		std::shared_ptr<RuntimeCache> cache;
-		std::vector<Instruction>* instructions = nullptr;
-	};
-
 	/** @brief Thread-safe snapshot of asynchronous cache build progress. */
 	struct BuildProgressSnapshot
 	{
@@ -46,21 +36,8 @@ public:
 		int64_t elapsedMs{};
 	};
 
-	/**
-	 * @brief Sets the active worldspace and loads its runtime cache.
-	 * @param worldSpace The worldspace to activate, or nullptr to clear.
-	 * @return True if the worldspace cache was successfully activated.
-	 */
-	bool SetCurrentWorldSpace(const RE::TESWorldSpace* worldSpace);
-	/**
-	 * @brief Retrieves water placement instructions for a specific LOD chunk.
-	 * @param worldSpace The worldspace to query.
-	 * @param lodLevel The LOD level (0 = closest).
-	 * @param x The chunk X coordinate.
-	 * @param y The chunk Y coordinate.
-	 * @return Result with a null instructions pointer if unavailable; otherwise the cache keeps the instructions alive for as long as the result is held.
-	 */
-	InstructionResult GetInstructions(const RE::TESWorldSpace* worldSpace, uint32_t lodLevel, uint32_t x, uint32_t y);
+	/** @brief Any thread. The tiles of the LOD chunk that starts at cell x, y, or null if it has none. */
+	std::shared_ptr<const std::vector<Instruction>> GetInstructions(RE::TESWorldSpace* worldSpace, uint32_t lodLevel, int32_t x, int32_t y) const;
 
 	/** @brief Loads caches from disk, or generates them if not found. */
 	bool LoadOrGenerateCaches();
@@ -130,15 +107,10 @@ private:
 		std::vector<Instruction> instructions;
 	};
 
-	// Per WorldSpace RuntimeCache that is the disk cache processed into a runtime optimised format with fast lookups
-	struct RuntimeCache
-	{
-		WorldSpaceHeader header;
-		// LODLevel -> LODChunk -> Instructions
-		std::vector<std::vector<std::vector<Instruction>>> instructions;
-
-		std::vector<Instruction>* GetInstructions(int32_t lodLevel, int32_t x, int32_t y);
-	};
+	/** @brief The instructions of each LOD chunk with water, by ChunkKey. */
+	using Chunks = ankerl::unordered_dense::map<std::uint64_t, std::vector<Instruction>>;
+	/** @brief By worldspace. */
+	using Worlds = ankerl::unordered_dense::map<RE::FormID, Chunks>;
 
 	struct AsyncBuild
 	{
@@ -201,22 +173,13 @@ private:
 
 	BuildProgress buildProgress;
 
-	using CacheMap = std::unordered_map<std::string, std::shared_ptr<RuntimeCache>>;
-
-	std::atomic<std::shared_ptr<const CacheMap>> cacheMap{ std::make_shared<CacheMap>() };
-
-	// Guards currentCache/currentWorldSpace against concurrent terrain-streaming and cache-reload threads.
-	std::mutex currentCacheMutex;
-	std::shared_ptr<RuntimeCache> currentCache;
-	std::string currentWorldSpace;
+	/** @brief Never null. Replaced as a whole. */
+	std::atomic<std::shared_ptr<const Worlds>> worlds{ std::make_shared<const Worlds>() };
 
 	AsyncBuild async;
 	// Each job adds its thread's copy at its end.
 	std::mutex pluginCopiesMutex;
 	ankerl::unordered_dense::set<RE::TESFile*> pluginCopies;
-
-	/** @brief Same as SetCurrentWorldSpace, but assumes currentCacheMutex is already held. */
-	bool SetCurrentWorldSpaceLocked(const RE::TESWorldSpace* worldSpace);
 
 	bool LoadCaches();
 	/** @brief The last one loads the caches and ends the build. */
@@ -225,7 +188,7 @@ private:
 	using PluginCopies = ankerl::unordered_dense::set<RE::TESFile*>;
 	bool BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCache);
 	static void GenerateInstructions(int32_t lodLevel, DiskCache& diskCache, const std::vector<CellData>& cellData, int32_t& instructionCount);
-	static bool TryBuildRuntimeCache(const DiskCache& diskCache, RuntimeCache& cache);
+	static Chunks ChunksOf(const std::vector<Instruction>& instructions);
 	static std::vector<RE::TESWorldSpace*> GetValidWorldSpaces();
 	static void GetLODCoords(int32_t lodLevel, int32_t x, int32_t y, int32_t& outX, int32_t& outY);
 

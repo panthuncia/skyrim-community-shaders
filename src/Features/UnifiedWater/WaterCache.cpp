@@ -1,6 +1,7 @@
 #include "WaterCache.h"
 #include "Snapshot/EngineReads.h"
 
+#include <bit>
 #include <cmath>
 
 #include "RenderGraph/Async/Lanes.h"
@@ -32,93 +33,38 @@ namespace
 
 		return form;
 	}
+
+	/** @brief The worldspace whose water a_worldSpace shows. */
+	RE::TESWorldSpace* WaterParent(RE::TESWorldSpace* a_worldSpace)
+	{
+		while (a_worldSpace->parentWorld && a_worldSpace->parentUseFlags.all(RE::TESWorldSpace::ParentUseFlag::kUseWaterData))
+			a_worldSpace = a_worldSpace->parentWorld;
+		return a_worldSpace;
+	}
+
+	/** @brief The chunk of a_lodLevel cells a side that holds a cell. */
+	std::uint64_t ChunkKey(const uint32_t a_lodLevel, const int32_t a_x, const int32_t a_y)
+	{
+		// The levels are powers of two, so the shift rounds down for cells below zero too.
+		const auto shift = std::countr_zero(a_lodLevel);
+		const auto x = static_cast<std::uint16_t>(a_x >> shift);
+		const auto y = static_cast<std::uint16_t>(a_y >> shift);
+		return static_cast<std::uint64_t>(a_lodLevel) << 32 | static_cast<std::uint32_t>(x) << 16 | y;
+	}
 }
 
-bool WaterCache::SetCurrentWorldSpace(const RE::TESWorldSpace* worldSpace)
+std::shared_ptr<const std::vector<WaterCache::Instruction>> WaterCache::GetInstructions(RE::TESWorldSpace* worldSpace, const uint32_t lodLevel, const int32_t x, const int32_t y) const
 {
-	std::scoped_lock lock(currentCacheMutex);
-	return SetCurrentWorldSpaceLocked(worldSpace);
-}
-
-bool WaterCache::SetCurrentWorldSpaceLocked(const RE::TESWorldSpace* worldSpace)
-{
-	if (!worldSpace) {
-		currentCache.reset();
-		currentWorldSpace.clear();
-		return false;
-	}
-
-	while (worldSpace->parentWorld && worldSpace->parentUseFlags.all(RE::TESWorldSpace::ParentUseFlag::kUseWaterData))
-		worldSpace = worldSpace->parentWorld;
-
-	const auto newWorldSpace = worldSpace->GetFormEditorID();
-	if (currentWorldSpace == newWorldSpace) {
-		logger::debug("[Unified Water] [Cache] Runtime cache for {} already active", currentWorldSpace);
-		return true;
-	}
-
-	currentWorldSpace = newWorldSpace;
-
-	const auto snap = std::atomic_load_explicit(&cacheMap, std::memory_order_acquire);
-	if (!snap) {
-		logger::error("[Unified Water] [Cache] Failed to get cache snapshot");
-		return false;
-	}
-
-	const auto it = snap->find(newWorldSpace);
-	if (it == snap->end()) {
-		logger::error("[Unified Water] [Cache] Failed to get runtime cache for {}", newWorldSpace);
-		currentCache.reset();
-		currentWorldSpace.clear();
-		return false;
-	}
-
-	currentCache = it->second;
-	currentWorldSpace = std::move(newWorldSpace);
-	logger::debug("[Unified Water] [Cache] Runtime cache for {} activated", currentWorldSpace);
-
-	return true;
-}
-
-WaterCache::InstructionResult WaterCache::GetInstructions(const RE::TESWorldSpace* worldSpace, const uint32_t lodLevel, const uint32_t x, const uint32_t y)
-{
-	std::scoped_lock lock(currentCacheMutex);
-
-	if (!SetCurrentWorldSpaceLocked(worldSpace)) {
-		logger::error("[Unified Water] [Cache] Failed to set current cache to {} while getting instructions", worldSpace->GetFormEditorID());
-		return {};
-	}
-
-	// Held alongside the pointer so a concurrent LoadCaches can't free it mid-use.
-	InstructionResult result;
-	result.cache = currentCache;
-	result.instructions = currentCache->GetInstructions(lodLevel, x, y);
-	return result;
-}
-
-std::vector<WaterCache::Instruction>* WaterCache::RuntimeCache::GetInstructions(const int32_t lodLevel, const int32_t x, const int32_t y)
-{
-	if (lodLevel <= 0)
+	if (!std::has_single_bit(lodLevel))
 		return nullptr;
-
-	const auto lodIndex = std::countr_zero(static_cast<uint32_t>(lodLevel)) - 2;
-	if (lodIndex < 0 || lodIndex >= instructions.size())
+	const auto loaded = worlds.load(std::memory_order_acquire);
+	const auto world = loaded->find(WaterParent(worldSpace)->GetFormID());
+	if (world == loaded->end())
 		return nullptr;
-
-	auto& lodInstructions = instructions[lodIndex];
-
-	const auto& bounds = header.bounds;
-	int32_t lodCellX, lodCellY, lodMinX, lodMinY, lodMaxX, lodMaxY;
-	GetLODCoords(lodLevel, x, y, lodCellX, lodCellY);
-	GetLODCoords(lodLevel, bounds.minX, bounds.minY, lodMinX, lodMinY);
-	GetLODCoords(lodLevel, bounds.maxX, bounds.maxY, lodMaxX, lodMaxY);
-	const int32_t lodWidth = lodMaxX - lodMinX + 1;
-
-	const auto lodCellIndex = (lodCellY - lodMinY) * lodWidth + lodCellX - lodMinX;
-	if (lodCellIndex < 0 || lodCellIndex >= lodInstructions.size())
+	const auto chunk = world->second.find(ChunkKey(lodLevel, x, y));
+	if (chunk == world->second.end())
 		return nullptr;
-
-	return &lodInstructions[lodCellIndex];
+	return { loaded, &chunk->second };
 }
 
 bool WaterCache::LoadOrGenerateCaches()
@@ -171,12 +117,7 @@ bool WaterCache::DropForms()
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 	async.cancelled.store(false);
 
-	cacheMap.store(std::make_shared<const CacheMap>());
-	{
-		std::scoped_lock lock(currentCacheMutex);
-		currentCache.reset();
-		currentWorldSpace.clear();
-	}
+	worlds.store(std::make_shared<const Worlds>(), std::memory_order_release);
 	return HasBuildFailed();
 }
 
@@ -188,7 +129,7 @@ bool WaterCache::LoadCaches()
 
 	auto worldSpaces = GetValidWorldSpaces();
 
-	auto newCacheMap = std::make_shared<CacheMap>();
+	auto loaded = std::make_shared<Worlds>();
 	uint32_t unavailableCount = 0;
 
 	for (auto& worldSpace : worldSpaces) {
@@ -198,55 +139,28 @@ bool WaterCache::LoadCaches()
 			continue;
 		}
 
-		std::string key{ editorID };
-
-		if (newCacheMap->contains(key))
-			continue;
-
 		DiskCache diskCache;
-		const auto fileName = std::format("{}_cache.wc", key);
+		const auto fileName = std::format("{}_cache.wc", editorID);
 		if (!TryReadCacheFromFile(fileName, diskCache.header, diskCache.instructions)) {
-			logger::info("[Unified Water] [Cache] Could not locate disk cache for {}", key);
+			logger::info("[Unified Water] [Cache] Could not locate disk cache for {}", editorID);
 			unavailableCount++;
 			continue;
 		}
 
 		logger::debug("[Unified Water] [Cache] Loaded cache for {} - Bounds {},{}  {},{} - Instructions {}", editorID, diskCache.header.bounds.minX, diskCache.header.bounds.minY, diskCache.header.bounds.maxX, diskCache.header.bounds.maxY, diskCache.header.dataCount);
 
-		auto newCache = std::make_unique<RuntimeCache>();
-		if (!TryBuildRuntimeCache(diskCache, *newCache)) {
-			logger::warn("[Unified Water] [Cache] Failed to build runtime cache for {}", key);
-			unavailableCount++;
-			continue;
-		}
-
-		newCacheMap->emplace(std::move(key), std::move(newCache));
+		loaded->emplace(worldSpace->GetFormID(), ChunksOf(diskCache.instructions));
 	}
 
 	if (unavailableCount) {
-		logger::info("[Unified Water] [Cache] Loaded {} / {} worldspace caches ({} unavailable)", newCacheMap->size(), worldSpaces.size(), unavailableCount);
+		logger::info("[Unified Water] [Cache] Loaded {} / {} worldspace caches ({} unavailable)", loaded->size(), worldSpaces.size(), unavailableCount);
 	}
 
-	if (newCacheMap->empty()) {
+	if (loaded->empty()) {
 		return false;
 	}
 
-	std::atomic_store_explicit(&cacheMap, std::const_pointer_cast<const CacheMap>(newCacheMap), std::memory_order_release);
-
-	{
-		std::scoped_lock lock(currentCacheMutex);
-		if (!currentWorldSpace.empty()) {
-			if (const auto snap = std::atomic_load_explicit(&cacheMap, std::memory_order_acquire)) {
-				if (const auto it = snap->find(currentWorldSpace); it != snap->end()) {
-					currentCache = it->second;
-				} else {
-					// Dropped from the reloaded map - clear so a name match can't fast-return stale.
-					currentCache.reset();
-					currentWorldSpace.clear();
-				}
-			}
-		}
-	}
+	worlds.store(std::move(loaded), std::memory_order_release);
 
 	const auto t1 = std::chrono::steady_clock::now();
 	const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
@@ -659,97 +573,55 @@ void WaterCache::GenerateInstructions(const int32_t lodLevel, DiskCache& diskCac
 	}
 }
 
-bool WaterCache::TryBuildRuntimeCache(const DiskCache& diskCache, RuntimeCache& cache)
+WaterCache::Chunks WaterCache::ChunksOf(const std::vector<Instruction>& instructions)
 {
-	// For LOD4, 8, 16 and 32
-	cache.instructions = std::vector<std::vector<std::vector<Instruction>>>(4);
-
-	const auto& hdr = diskCache.header;
-	const auto& [minX, minY, maxX, maxY] = hdr.bounds;
-
-	cache.header = hdr;
-
-	int32_t diskReadIndex = 0;
+	Chunks chunks;
 	int32_t skippedInvalidInstructionCount = 0;
 	int32_t skippedUnresolvedFormCount = 0;
 
-	for (int32_t lodLevelIdx = 0; lodLevelIdx < 4; ++lodLevelIdx) {
-		auto& lodInstructions = cache.instructions[lodLevelIdx];
-
-		const int32_t lodLevel = 1 << (lodLevelIdx + 2);
-		int32_t lodMinX, lodMinY, lodMaxX, lodMaxY;
-		GetLODCoords(lodLevel, minX, minY, lodMinX, lodMinY);
-		GetLODCoords(lodLevel, maxX, maxY, lodMaxX, lodMaxY);
-		const int32_t lodWidth = lodMaxX - lodMinX + 1;
-		const int32_t lodHeight = lodMaxY - lodMinY + 1;
-
-		lodInstructions.resize(lodWidth * lodHeight);
-
-		while (diskReadIndex < diskCache.instructions.size()) {
-			auto instruction = diskCache.instructions[diskReadIndex];
-			if (instruction.lodLevel != static_cast<uint32_t>(lodLevel))
-				break;
-
-			if (!IsValidCellHeight(instruction.waterHeight)) {
-				// Keep old or malformed disk caches from restoring bad water tiles
-				skippedInvalidInstructionCount++;
-				diskReadIndex++;
-				continue;
-			}
-
-			int32_t lodX, lodY;
-			GetLODCoords(lodLevel, instruction.x, instruction.y, lodX, lodY);
-			lodX -= lodMinX;
-			lodY -= lodMinY;
-
-			if (lodX < 0 || lodY < 0 || lodX >= lodWidth || lodY >= lodHeight) {
-				logger::warn("[Unified Water] [Cache] Skipping out-of-bounds LOD{} instruction at {},{}", lodLevel, instruction.x, instruction.y);
-				diskReadIndex++;
-				continue;
-			}
-
-			instruction.form.ptr = LookupWaterForm(instruction.form.id);
-			if (!instruction.form.ptr) {
-				if (!skippedUnresolvedFormCount) {
-					logger::warn("[Unified Water] [Cache] Failed to load WaterForm {:08X} at LOD{} cell {},{} - skipping instruction",
-						instruction.form.id, lodLevel, instruction.x, instruction.y);
-				}
-				skippedUnresolvedFormCount++;
-				diskReadIndex++;
-				continue;
-			}
-
-			if (!instruction.form.ptr->IsInitialized()) {
-				logger::warn("[Unified Water] [Cache] WaterForm {:08X} is not initialized", instruction.form.id);
-				instruction.form.ptr->InitItemImpl();
-			}
-
-			lodInstructions[lodY * lodWidth + lodX].push_back(instruction);
-
-			diskReadIndex++;
+	for (auto instruction : instructions) {
+		// The file could be damaged.
+		if (!std::has_single_bit(instruction.lodLevel) || !IsValidCellHeight(instruction.waterHeight)) {
+			skippedInvalidInstructionCount++;
+			continue;
 		}
+
+		const auto formID = instruction.form.id;
+		instruction.form.ptr = LookupWaterForm(formID);
+		if (!instruction.form.ptr) {
+			if (!skippedUnresolvedFormCount) {
+				logger::warn("[Unified Water] [Cache] Failed to load WaterForm {:08X} at LOD{} cell {},{} - skipping instruction",
+					formID, instruction.lodLevel, instruction.x, instruction.y);
+			}
+			skippedUnresolvedFormCount++;
+			continue;
+		}
+
+		if (!instruction.form.ptr->IsInitialized()) {
+			logger::warn("[Unified Water] [Cache] WaterForm {:08X} is not initialized", formID);
+			instruction.form.ptr->InitItemImpl();
+		}
+
+		chunks[ChunkKey(instruction.lodLevel, instruction.x, instruction.y)].push_back(instruction);
 	}
 
 	if (skippedInvalidInstructionCount) {
-		logger::debug("[Unified Water] [Cache] Skipped {} cached instructions with invalid water heights", skippedInvalidInstructionCount);
+		logger::warn("[Unified Water] [Cache] Skipped {} invalid cached instructions", skippedInvalidInstructionCount);
 	}
 
 	if (skippedUnresolvedFormCount > 1) {
 		logger::warn("[Unified Water] [Cache] Skipped {} cached instructions with unresolvable water forms", skippedUnresolvedFormCount);
 	}
 
-	return true;
+	return chunks;
 }
 
 std::vector<RE::TESWorldSpace*> WaterCache::GetValidWorldSpaces()
 {
-	auto worldSpaces = CS_ENGINE_READ(Data, RecordTime, RE::TESDataHandler::GetSingleton())->GetFormArray<RE::TESWorldSpace>();
 	auto validWorldSpaces = std::vector<RE::TESWorldSpace*>();
 
-	for (auto& worldSpace : worldSpaces) {
-		while (worldSpace->parentWorld && worldSpace->parentUseFlags.all(RE::TESWorldSpace::ParentUseFlag::kUseWaterData))
-			worldSpace = worldSpace->parentWorld;
-
+	for (auto* child : CS_ENGINE_READ(Data, RecordTime, RE::TESDataHandler::GetSingleton())->GetFormArray<RE::TESWorldSpace>()) {
+		auto* worldSpace = WaterParent(child);
 		if (!worldSpace->worldWater)
 			continue;
 

@@ -638,8 +638,6 @@ void UnifiedWater::TES_SetWorldSpace::thunk(RE::TES* tes, RE::TESWorldSpace* wor
 
 	auto& singleton = globals::features::unifiedWater;
 	singleton.exteriorWorldspaceActive.store(worldSpace && isExterior, std::memory_order_release);
-	if (singleton.IsWaterDataReady())
-		singleton.waterCache->SetCurrentWorldSpace(worldSpace);
 }
 
 void UnifiedWater::TES_DestroySkyCell::thunk(RE::TES* tes)
@@ -648,8 +646,6 @@ void UnifiedWater::TES_DestroySkyCell::thunk(RE::TES* tes)
 
 	auto& singleton = globals::features::unifiedWater;
 	singleton.exteriorWorldspaceActive.store(false, std::memory_order_release);
-	if (singleton.IsWaterDataReady())
-		singleton.waterCache->SetCurrentWorldSpace(nullptr);
 }
 
 void UnifiedWater::BGSTerrainNode_UpdateWaterMeshSubVisibility::thunk(const RE::BGSTerrainNode* node, RE::BSMultiBoundNode* waterParent)
@@ -714,10 +710,9 @@ void UnifiedWater::BGSTerrainChunk_Attach::thunk(RE::BGSTerrainChunk* block)
 	const auto& singleton = globals::features::unifiedWater;
 
 	std::vector<std::pair<RE::BSTriShape*, const WaterCache::Instruction*>> built;
-	bool attaching = false;
 	RE::NiPointer<RE::BSMultiBoundNode> water;
-	// Keeps the backing RuntimeCache alive for as long as `built` holds pointers into it.
-	WaterCache::InstructionResult instructionResult;
+	// Keeps what `built` points to alive.
+	std::shared_ptr<const std::vector<WaterCache::Instruction>> instructions;
 
 	if (singleton.IsWaterDataReady() && block && block->doneLoading && !block->attached && block->chunk && block->waterNode) {
 		// Keep terrain water alive while moving it out of its owning node
@@ -732,26 +727,9 @@ void UnifiedWater::BGSTerrainChunk_Attach::thunk(RE::BGSTerrainChunk* block)
 		const auto lodLevel = node->GetLODLevel();
 		const auto worldSpace = block->terrainNode->manager->worldSpace;
 
-		instructionResult = singleton.waterCache->GetInstructions(worldSpace, lodLevel, node->baseCellX, node->baseCellY);
-		const auto instructions = instructionResult.instructions;
+		instructions = singleton.waterCache->GetInstructions(worldSpace, lodLevel, node->baseCellX, node->baseCellY);
 		if (!instructions) {
-			logger::warn("[Unified Water] No instructions found for {} chunk at {}, {}", worldSpace->GetFormEditorID(), node->baseCellX, node->baseCellY);
-			// Reattach the saved node before falling back to vanilla
-			block->chunk->AttachChild(water.get(), true);
-			func(block);
-			return;
-		}
-
-		bool hasInstruction = false;
-		for (const auto& instruction : *instructions) {
-			if (instruction.form.ptr) {
-				hasInstruction = true;
-				break;
-			}
-		}
-
-		if (!hasInstruction) {
-			// Empty instruction sets mean this block should stay vanilla
+			// Without tiles the chunk stays vanilla.
 			block->chunk->AttachChild(water.get(), true);
 			func(block);
 			return;
@@ -767,10 +745,7 @@ void UnifiedWater::BGSTerrainChunk_Attach::thunk(RE::BGSTerrainChunk* block)
 			water->DetachChildAt(--count);
 		}
 
-		for (auto& instruction : *instructions) {
-			if (!instruction.form.ptr)
-				continue;
-
+		for (const auto& instruction : *instructions) {
 			RE::NiCloningProcess cloningProcess;
 
 			RE::BSTriShape* shape = singleton.waterMesh->CreateClone(cloningProcess)->AsTriShape();
@@ -785,18 +760,11 @@ void UnifiedWater::BGSTerrainChunk_Attach::thunk(RE::BGSTerrainChunk* block)
 
 			block->waterAttached = true;
 		}
-
-		if (built.empty()) {
-			// If every UW tile failed to build, keep the original water visible
-			block->chunk->AttachChild(water.get(), true);
-		} else {
-			attaching = true;
-		}
 	}
 
 	func(block);
 
-	if (!attaching || !block->waterAttached)
+	if (built.empty() || !block->waterAttached)
 		return;
 
 	// Reserve up front so AddWater can't reallocate waterObjects mid-loop and free a buffer other threads may be iterating.
