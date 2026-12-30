@@ -1,4 +1,4 @@
-# The world map while it moves, with updates at 30 a second, so several frames are drawn between two updates. A burst of
+# The world map while it moves, with the simulation lane at 30 a second, so several frames are drawn between two of its passes. A burst of
 # consecutive frames while it moves: what is painted on the mountains must move with them.
 # Compose it: native-vulkan+map-pan.
 extends = ["map"]
@@ -22,8 +22,9 @@ world-ready      console tgm
 [game_ini.Interface]
 bShowTutorials = 0  # its box covers the middle of the map
 
-[saved_settings.Advanced]
-"Update Rate Cap" = 30
+[saved_settings.Advanced."Simulation Lane"]
+Mode = "Decoupled"
+Rate = 30
 
 [expect]
 reach = "world-ready"
