@@ -937,7 +937,7 @@ namespace SceneRenderer::Scene
 		if (!record)
 			return;
 		// An actor's entries are placed every frame and its sun entry is never tested.
-		if (Extensions::OwnerClassOf(*record).ownMotion)
+		if (Extensions::ActorOwned(*record))
 			return;
 		++MirrorReads().reads[static_cast<std::size_t>(MirrorRead::NodeEvent)];
 		auto placedEveryFrame = [](const Tracked& a_tracked) {
@@ -970,7 +970,7 @@ namespace SceneRenderer::Scene
 		bool unmirrored = false;
 		if (!record || !MirrorCategoryNode(a_node, reason, unmirrored))
 			return;
-		if (Extensions::OwnerClassOf(*record).ownMotion)
+		if (Extensions::ActorOwned(*record))
 			return;
 		for (const void* key = a_node; key;) {
 			const auto* at = mirror.Node(key);
@@ -1178,7 +1178,7 @@ namespace SceneRenderer::Scene
 				const bool underMap = UnderMapNode(kept);
 				const bool recorded = kept.objectStamp == objectStamp && kept.objectId < tables.objects.size();
 				const bool marked = recorded ? (tables.objects[kept.objectId].flags & kObjectMapHidden) != 0 : underMap;
-				if ((kept.owner.everyFrame || underMap) && marked == underMap && kept.candidateFrame) {
+				if ((kept.actorOwned || underMap) && marked == underMap && kept.candidateFrame) {
 					const auto reason = kept.candidateReason;
 					const bool frameVerdict = reason == Ineligible::None || reason == Ineligible::Switch || reason == Ineligible::Hidden;
 					stats.verdictsChecked += frameVerdict ? 1u : 0u;

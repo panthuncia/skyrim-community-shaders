@@ -41,7 +41,6 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <functional>
 #include <vector>
 
 namespace SceneRenderer::Extensions
@@ -75,9 +74,6 @@ namespace SceneRenderer::Extensions
 			// geometryType 0xFF means none.
 			GeometryTypeContributions geometryTypeContributions{};
 			EntryClassRules entryClassRules{};
-			OwnerClasses ownerClasses{};
-			std::array<bool, static_cast<std::size_t>(Api::EntryClass::Count)> ownerClassRegistered{};
-			std::string ownedLabel = "owned", ownedWithoutRecordLabel = "owned without a record";
 			std::vector<Api::CategoryRootsContribution> categoryRoots;
 			Api::UnheldRootsContribution unheldRoots{};
 			std::vector<std::pair<const void*, Api::GeometryRootContribution>> geometryRoots;  // by class
@@ -508,8 +504,8 @@ namespace SceneRenderer::Extensions
 				contribution = a_type;
 				// One rule per entry class. A second type naming it must name it the same way.
 				if (entry.entryClass != Api::EntryClass::None) {
-					if (lists.ownerClassRegistered[static_cast<std::size_t>(entry.entryClass)])
-						Refuse("{}'s geometry type {} names entry class {}, an owner class", feature, a_type.geometryType, fmt::underlying(entry.entryClass));
+					if (entry.entryClass == Api::EntryClass::ActorOwned)
+						Refuse("{}'s geometry type {} names entry class {}, which an entry's owner decides", feature, a_type.geometryType, fmt::underlying(entry.entryClass));
 					auto& rule = lists.entryClassRules[static_cast<std::size_t>(entry.entryClass)];
 					if (rule.entryClass != Api::EntryClass::None && (rule.perFrame != entry.perFrame || rule.holdsParent != entry.holdsParent))
 						Refuse("{}'s geometry type {} names entry class {} unlike another contribution", feature, a_type.geometryType, fmt::underlying(entry.entryClass));
@@ -549,24 +545,6 @@ namespace SceneRenderer::Extensions
 				if (a_claim.family.empty() || !a_claim.claims)
 					Refuse("{} registered an incomplete geometry claim", feature);
 				lists.geometryClaims.push_back(a_claim);
-			}
-
-			void RegisterEntryClass(const Api::EntryClassContribution& a_class) override
-			{
-				// ownMotion means no events, so it requires everyFrame.
-				if (a_class.entryClass == Api::EntryClass::None || a_class.entryClass >= Api::EntryClass::Count || a_class.name.empty() || !a_class.ownerFormType ||
-					(a_class.ownMotion && !a_class.everyFrame))
-					Refuse("{} registered an incomplete entry class contribution", feature);
-				const auto index = static_cast<std::size_t>(a_class.entryClass);
-				auto& owner = lists.ownerClasses[a_class.ownerFormType];
-				if (lists.ownerClassRegistered[index] || owner.ownerClass != Api::EntryClass::None ||
-					lists.entryClassRules[index].entryClass != Api::EntryClass::None)
-					Refuse("{} contributes entry class {} (form type {}), which another contribution has", feature, fmt::underlying(a_class.entryClass), a_class.ownerFormType);
-				const bool first = std::ranges::none_of(lists.ownerClassRegistered, std::identity{});
-				lists.ownerClassRegistered[index] = true;
-				owner = { a_class.entryClass, a_class.everyFrame, a_class.ownMotion, a_class.published };
-				lists.ownedLabel = first ? std::string(a_class.name) : lists.ownedLabel + "/" + std::string(a_class.name);
-				lists.ownedWithoutRecordLabel = lists.ownedLabel + " without a record";
 			}
 
 			void RegisterShading(const Api::ShadingContribution& a_shading) override
@@ -1133,7 +1111,6 @@ namespace SceneRenderer::Extensions
 		ResolveDrawFamilies(lists.drawFamilies);
 		ResolveMainRanges(lists.mainRanges);
 		ResolveSceneResourcesOrder();
-		ResolvePublishedEntryClasses();
 		ResolveMaterialPorts(lists.materialPorts, lists.materialPortCount);
 		ResolveMaterialContributors(lists.materialContributors);
 		ResolveProgramFamilies(lists.programFamilies);
@@ -1163,8 +1140,6 @@ namespace SceneRenderer::Extensions
 	const TechniqueEntries& RegisteredTechniques() { return Registered().techniques; }
 	const GeometryTypeContributions& RegisteredGeometryTypeContributions() { return Registered().geometryTypeContributions; }
 	const EntryClassRules& RegisteredEntryClassRules() { return Registered().entryClassRules; }
-	const OwnerClasses& RegisteredOwnerClasses() { return Registered().ownerClasses; }
-	std::string_view OwnedEntriesLabel(bool a_withoutRecord) { return a_withoutRecord ? Registered().ownedWithoutRecordLabel : Registered().ownedLabel; }
 	std::span<const Api::CategoryRootsContribution> RegisteredCategoryRoots() { return Registered().categoryRoots; }
 	const Api::UnheldRootsContribution& RegisteredUnheldRoots() { return Registered().unheldRoots; }
 	const Api::GeometryRootContribution* GeometryRootOf(const void* a_rtti)

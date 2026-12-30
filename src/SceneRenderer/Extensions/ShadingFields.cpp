@@ -15,9 +15,6 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written only during InstallFeatures.
-		std::vector<Api::EntryClass> publishedClasses;
-
 		// Render thread only. Per published class, its member slots, and the slots that left since the last capture, to be zeroed first.
 		struct Members
 		{
@@ -26,19 +23,6 @@ namespace SceneRenderer::Extensions
 		};
 		std::array<Members, kPublishedEntryClasses> members;
 	}
-
-	void ResolvePublishedEntryClasses()
-	{
-		std::array<bool, kPublishedEntryClasses> published{};
-		for (const auto& owner : RegisteredOwnerClasses())
-			if (owner.published && owner.ownerClass != Api::EntryClass::None && owner.ownerClass < Api::EntryClass::Count)
-				published[static_cast<std::size_t>(owner.ownerClass)] = true;
-		for (std::size_t c = 0; c < published.size(); ++c)
-			if (published[c])
-				publishedClasses.push_back(static_cast<Api::EntryClass>(c));
-	}
-
-	std::span<const Api::EntryClass> PublishedEntryClasses() { return publishedClasses; }
 
 	void ForwardClassMembers(Api::EntryClass a_class, std::span<const Api::ClassMemberChange> a_changes)
 	{

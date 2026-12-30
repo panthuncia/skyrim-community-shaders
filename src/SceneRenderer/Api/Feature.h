@@ -76,8 +76,6 @@ namespace SceneRenderer::Api
 		virtual void RegisterUnheldRoots(const UnheldRootsContribution& a_roots) = 0;
 		virtual void RegisterGeometryRoot(const GeometryRootContribution& a_root) = 0;
 		virtual void RegisterGeometryClaim(const GeometryClaimContribution& a_claim) = 0;
-		/** @brief ownMotion requires everyFrame. */
-		virtual void RegisterEntryClass(const EntryClassContribution& a_class) = 0;
 		virtual void RegisterShading(const ShadingContribution& a_shading) = 0;
 		/** @brief All registrations share Extensions::kFrameGlobalsFloats floats. */
 		virtual FrameGlobalsSlot RegisterFrameGlobals(const FrameGlobalsContribution& a_globals) = 0;

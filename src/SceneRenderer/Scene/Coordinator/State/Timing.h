@@ -79,25 +79,15 @@ namespace SceneRenderer
 	{
 		Light,          // the light path kept or moved it
 		LightMissed,    // the light path fell through to the full write
-		Owned,          // an owner class's, such as an actor's, with a record
-		OwnedNoRecord,  // an owner class's without one (hidden, fading, ...)
+		Owned,          // an actor's, with a record
+		OwnedNoRecord,  // an actor's without one (hidden, fading, ...)
 		EntryClass,     // an entry class's, such as a face shape
 		PerFrame,       // any other per-frame entry
 		Event,          // scheduled by an event, a pending evaluation or a full walk
 		Count
 	};
 
-	struct EvaluateKindNames
-	{
-		std::string_view operator[](std::size_t a_kind) const
-		{
-			constexpr std::array<std::string_view, static_cast<std::size_t>(EvaluateKind::Count)> kNames{
-				"light path", "light path missed", "", "", "face", "other per-frame", "event"
-			};
-			return a_kind == static_cast<std::size_t>(EvaluateKind::Owned)         ? Extensions::OwnedEntriesLabel(false) :
-			       a_kind == static_cast<std::size_t>(EvaluateKind::OwnedNoRecord) ? Extensions::OwnedEntriesLabel(true) :
-			                                                                         kNames[a_kind];
-		}
+	inline constexpr std::array<const char*, static_cast<std::size_t>(EvaluateKind::Count)> kEvaluateKindNames{
+		"light path", "light path missed", "actor", "actor without a record", "face", "other per-frame", "event"
 	};
-	inline constexpr EvaluateKindNames kEvaluateKindNames{};
 }

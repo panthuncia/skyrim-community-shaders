@@ -79,7 +79,7 @@ namespace SceneRenderer::Eligibility
 	inline constexpr std::uint8_t kEntryNotOurs = 0, kEntryMember = 1, kEntryHiddenStatic = 2;
 
 	/** @brief A hidden leaf whose hidden bit changes only by events. An actor's parts change it through the behaviour graph instead. */
-	inline bool HiddenStatic(const SceneCapture::LeafView& a_leaf) { return !(a_leaf.node && Extensions::OwnerClassOf(*a_leaf.node).everyFrame); }
+	inline bool HiddenStatic(const SceneCapture::LeafView& a_leaf) { return !(a_leaf.node && Extensions::ActorOwned(*a_leaf.node)); }
 
 	/** @brief DCLF draws the geometry or no cascade does, so its scene entry can be a candidate. a_leaf() is called only where a rule reads it. */
 	template <class Leaf>

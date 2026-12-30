@@ -587,9 +587,7 @@ namespace SceneRenderer::Scene
 		a_out.reason = a_reason;
 		const auto* record = mirror.Node(a_geometry);
 		a_out.mirrored = record != nullptr;
-		a_out.ownerReference = record && Extensions::OwnerClassOf(*record).ownerClass != Api::EntryClass::None ?
-		                           static_cast<const RE::TESObjectREFR*>(record->userData) :
-		                           nullptr;
+		a_out.ownerReference = record && Extensions::ActorOwned(*record) ? static_cast<const RE::TESObjectREFR*>(record->userData) : nullptr;
 		a_out.ancestorKey = AncestorKeyOf(a_geometry);
 		const auto* g = mirror.Geometry(a_geometry);
 		const auto* parent = record && record->parent ? mirror.Node(record->parent) : nullptr;

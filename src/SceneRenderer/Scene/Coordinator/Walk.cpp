@@ -171,7 +171,7 @@ namespace SceneRenderer::Scene
 		const bool classifiedEveryFrame = PerFrameEntryClass(entryClassOf);
 		if (!entry.ownerResolved) {
 			d.ownerSet = true;
-			d.owner = Extensions::OwnerClassOf(*leaf.node);
+			d.actorOwned = Extensions::ActorOwned(*leaf.node);
 		}
 		// A classification stands until an event writes the entry again.
 		const bool cached = !classifiedEveryFrame && entry.candidateFrame != 0;
@@ -346,7 +346,7 @@ namespace SceneRenderer::Scene
 			ComponentsListed(*geometry, a_tracked, a_tracked.entryClass);
 		if (d.ownerSet) {
 			a_tracked.ownerResolved = true;
-			a_tracked.owner = d.owner;
+			a_tracked.actorOwned = d.actorOwned;
 		}
 		if (d.candidateSet) {
 			a_tracked.candidateFrame = d.candidateFrame;
@@ -561,10 +561,9 @@ namespace SceneRenderer::Scene
 		tables.objectGroup[objectId] = a_tracked.groupIdentity;
 		const std::uint32_t keptPipeline = tables.draws[objectId].pipelineIndex;
 		tables.WriteObject(objectId, object, keepHalf);
-		tables.SetClassMembers(objectId, a_tracked.owner.ownerClass, a_tracked.owner.published ? a_tracked.groupIdentity : 0,
-			a_tracked.identity);
-		if (a_tracked.owner.published)
-			tables.classMembers[static_cast<std::size_t>(a_tracked.owner.ownerClass)].objects.push_back(objectId);
+		tables.SetClassMembers(objectId, a_tracked.actorOwned ? Api::EntryClass::ActorOwned : Api::EntryClass::None, a_tracked.groupIdentity, a_tracked.identity);
+		if (a_tracked.actorOwned)
+			tables.classMembers[static_cast<std::size_t>(Api::EntryClass::ActorOwned)].objects.push_back(objectId);
 		ComponentsRewritten(objectId, true);
 		tables.drawnRanges[objectId] = drawnRanges;
 		a_tracked.objectStamp = objectStamp;
@@ -1154,13 +1153,13 @@ namespace SceneRenderer::Scene
 		a_tracked.bucket = bucket;
 	}
 
-	std::uint32_t Coordinator::PerFrameTraitsOf(bool a_entryClassTrait, bool a_ownerClassTrait, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const
+	std::uint32_t Coordinator::PerFrameTraitsOf(bool a_entryClassTrait, bool a_actorOwned, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const
 	{
 		// A static reference never moves in place, so what moves is actor-owned, controller-animated or Havok-simulated. A controller on the
 		// shading is not per frame, since its events name the change.
 		std::uint32_t traits = 0;
 		traits |= a_entryClassTrait ? kTraitEntryClass : 0u;
-		traits |= a_ownerClassTrait ? kTraitOwnerClass : 0u;
+		traits |= a_actorOwned ? kTraitActor : 0u;
 		const auto leaf = mirror.Leaf(&a_geometry);
 		traits |= leaf.Skinned() ? kTraitSkin : 0u;
 		// A geometry type whose objects change every frame unseen by the walk, such as a particle system, is a mover.
@@ -1197,7 +1196,7 @@ namespace SceneRenderer::Scene
 	std::pair<bool, std::uint32_t> Coordinator::PerFrameMerge(const Tracked& a_tracked, const EvalResult& a_result)
 	{
 		std::uint32_t traits = a_result.traits;
-		if (a_result.mayRecord && !(traits & kTraitEntryClass) && !a_tracked.owner.ownMotion && a_tracked.entryRoot) {
+		if (a_result.mayRecord && !(traits & kTraitEntryClass) && !a_tracked.actorOwned && a_tracked.entryRoot) {
 			const bool* now = a_tracked.entryRoot == a_result.rootCandidate ? &a_result.rootMovesNow : nullptr;
 			if (RootMoves(a_tracked.entryRoot, now))
 				traits |= kTraitRootMoves;
@@ -1232,11 +1231,11 @@ namespace SceneRenderer::Scene
 		const Tracked& entry = *order[a_index].tracked;
 		auto& r = a_out;
 		a_timer.Add(BuildPart::LoopTail);
-		r.kind = entry.lightTraits && entry.perFrame             ? EvaluateKind::Light :
-		         !entry.perFrame                                 ? EvaluateKind::Event :
-		         entry.entryClass != Api::EntryClass::None       ? EvaluateKind::EntryClass :
-		         entry.owner.ownerClass != Api::EntryClass::None ? (entry.candidateReason == Ineligible::None ? EvaluateKind::Owned : EvaluateKind::OwnedNoRecord) :
-		                                                           EvaluateKind::PerFrame;
+		r.kind = entry.lightTraits && entry.perFrame       ? EvaluateKind::Light :
+		         !entry.perFrame                           ? EvaluateKind::Event :
+		         entry.entryClass != Api::EntryClass::None ? EvaluateKind::EntryClass :
+		         entry.actorOwned                          ? (entry.candidateReason == Ineligible::None ? EvaluateKind::Owned : EvaluateKind::OwnedNoRecord) :
+		                                                     EvaluateKind::PerFrame;
 		const KindSample kindSample{ a_light && DCLF::Diagnostics::Observe().profile ? &a_counters.evaluateKindMs : nullptr, nullptr, r.kind };
 		if (a_light && entry.lightTraits && entry.perFrame && entry.fullWalk != walkSerial && entry.candidateFrame != 0) {
 			const bool recorded = entry.slot != kNoObjectSlot && entry.objectStamp == objectStamp;
@@ -1273,12 +1272,12 @@ namespace SceneRenderer::Scene
 		a_out.classified = candidateFrame == PassStamp();
 		if (a_out.classified) {
 			const Api::EntryClass entryClass = d.entryClassSet ? d.entryClass : entry.entryClass;
-			const auto& owner = d.ownerSet ? d.owner : entry.owner;
-			a_out.traits = PerFrameTraitsOf(PerFrameEntryClass(entryClass), owner.everyFrame, entry.categoryNode, *geometry);
+			const bool actorOwned = d.ownerSet ? d.actorOwned : entry.actorOwned;
+			a_out.traits = PerFrameTraitsOf(PerFrameEntryClass(entryClass), actorOwned, entry.categoryNode, *geometry);
 			// A hidden part the focus shadow draws (HiddenFocusCaster) is written like any other shadow-only caster, so its palette follows its motion.
 			a_out.mayRecord = reason == Ineligible::None || Eligibility::ShadowOnlyCaster(reason, a_out.leaf) ||
 			                  HiddenFocusCaster(entry, reason, a_out.leaf);
-			if (a_out.mayRecord && !(a_out.traits & kTraitEntryClass) && !owner.ownMotion) {
+			if (a_out.mayRecord && !(a_out.traits & kTraitEntryClass) && !actorOwned) {
 				a_out.rootCandidate = entry.entryRoot;
 				if (a_out.rootCandidate) {
 					const auto [motion, inserted] = a_counters.rootMotion.try_emplace(a_out.rootCandidate, false);
@@ -1353,10 +1352,10 @@ namespace SceneRenderer::Scene
 			for (std::uint32_t bit = 0; bit < stats.lightByTrait.size(); ++bit)
 				stats.lightByTrait[bit] += (entry.lightTraits >> bit) & 1u;
 			const bool recorded = r.lightRecorded;
-			if (recorded && entry.owner.published)
-				tables.classMembers[static_cast<std::size_t>(entry.owner.ownerClass)].objects.push_back(entry.slot);
+			if (recorded && entry.actorOwned)
+				tables.classMembers[static_cast<std::size_t>(Api::EntryClass::ActorOwned)].objects.push_back(entry.slot);
 			// An actor's skeleton moves with no controller or body on its chain, through Havok's behaviour graph.
-			if (recorded && ((entry.lightTraits & (kTraitMoves | kTraitRootMoves | kTraitSkin)) || ((entry.lightTraits & kTraitOwnerClass) && entry.owner.ownMotion))) {
+			if (recorded && (entry.lightTraits & (kTraitMoves | kTraitRootMoves | kTraitSkin | kTraitActor))) {
 				++stats.lightPlaced;
 				++delta.moved;
 			} else {
@@ -1748,8 +1747,7 @@ namespace SceneRenderer::Scene
 				if (o >= tables.objects.size() || !tables.objectGeometry[o] || (tables.objects[o].flags & kObjectFree))
 					continue;
 				const auto it = tracked.find(const_cast<RE::BSGeometry*>(tables.objectGeometry[o]));
-				if (it != tracked.end() && it->second.owner.published && static_cast<std::size_t>(it->second.owner.ownerClass) == c && it->second.slot == o &&
-					it->second.objectStamp == objectStamp)
+				if (it != tracked.end() && it->second.actorOwned && it->second.slot == o && it->second.objectStamp == objectStamp)
 					members.push_back(o);
 			}
 			SortUnique(members);

@@ -170,26 +170,9 @@ namespace SceneRenderer::Api
 		None,
 		// An NPC's face shape or one under any other node. Its positions come from its dynamic data, not its buffers.
 		DynamicShape,
-		// Includes carried items. An entry can be both this and DynamicShape.
+		// An actor's, with its carried items (Extensions::ActorOwned). An entry can be both this and DynamicShape.
 		ActorOwned,
 		Count,
-	};
-
-	/**
-	 * @brief An owner class: the tracked entries whose leaf's reference has form type ownerFormType.
-	 *
-	 * - everyFrame: the records change without events, such as an actor's equipment, so they are rebuilt every frame.
-	 * - ownMotion: the entries move with nothing on their chain to say so, such as an actor's skeleton. Needs everyFrame.
-	 * - published: the members are listed each frame for shading fields that name the class.
-	 */
-	struct EntryClassContribution
-	{
-		EntryClass entryClass = EntryClass::None;
-		std::string_view name;
-		std::uint8_t ownerFormType = 0;
-		bool everyFrame = false;
-		bool ownMotion = false;
-		bool published = false;
 	};
 
 	/** @brief Size of the feature block in the shading row and object record, as in DCLFObjects.hlsli. */

@@ -104,7 +104,7 @@ namespace SceneRenderer
 		/** @brief Also clears a_slot in every other published class. */
 		void SetClassMembers(std::uint32_t a_slot, Api::EntryClass a_class, std::uint64_t a_group, std::uint64_t a_identity)
 		{
-			for (const auto c : Extensions::PublishedEntryClasses()) {
+			for (const auto c : Extensions::kListedEntryClasses) {
 				auto& members = classMembers[static_cast<std::size_t>(c)];
 				const std::uint64_t group = c == a_class ? a_group : 0;
 				GrownTo(members.owners, a_slot) = { group, a_identity };
@@ -113,7 +113,7 @@ namespace SceneRenderer
 		}
 		void ClearClassMembers()
 		{
-			for (const auto c : Extensions::PublishedEntryClasses()) {
+			for (const auto c : Extensions::kListedEntryClasses) {
 				auto& members = classMembers[static_cast<std::size_t>(c)];
 				members.owners.clear();
 				members.changes.clear();

@@ -155,32 +155,14 @@ namespace SceneRenderer::Extensions
 		return RegisteredEntryClassRules()[a_class < Api::EntryClass::Count ? static_cast<std::size_t>(a_class) : 0];
 	}
 
-	// Tracked entries hold a copy, resolved once.
-	struct OwnerClassRule
+	/**
+	 * @brief Whether a mirrored node's reference is an actor. Equipment is shown, hidden and swapped with no event, and a skeleton moves with
+	 * nothing on its chain to say so, so an actor's entries are checked and placed every frame.
+	 */
+	inline bool ActorOwned(const SceneCapture::NodeRecord& a_record)
 	{
-		Api::EntryClass ownerClass = Api::EntryClass::None;
-		bool everyFrame = false;
-		bool ownMotion = false;
-		bool published = false;
-	};
-	// By RE::FormType.
-	using OwnerClasses = std::array<OwnerClassRule, 256>;
-	const OwnerClasses& RegisteredOwnerClasses();
-
-	inline const OwnerClassRule& OwnerClassOfForm(std::uint8_t a_formType)
-	{
-		return RegisteredOwnerClasses()[a_formType];
+		return a_record.userData && a_record.formType == static_cast<std::uint8_t>(RE::FormType::ActorCharacter);
 	}
-
-	// Of a mirrored node's reference.
-	inline const OwnerClassRule& OwnerClassOf(const SceneCapture::NodeRecord& a_record)
-	{
-		static constexpr OwnerClassRule kNone{};
-		return a_record.userData ? OwnerClassOfForm(a_record.formType) : kNone;
-	}
-
-	// The timing report's label for owner class entries. "owned" while none is registered.
-	std::string_view OwnedEntriesLabel(bool a_withoutRecord);
 
 	// By CategoryRootId.
 	std::span<const Api::CategoryRootsContribution> RegisteredCategoryRoots();
