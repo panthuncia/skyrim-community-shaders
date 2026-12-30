@@ -9,7 +9,6 @@
 #include "Features/DynamicCubemaps.h"
 #include "Features/Effects11.h"
 #include "Features/Skylighting.h"
-#include "Features/SubsurfaceScattering.h"
 #include "Features/TerrainBlending.h"
 #include "Features/Upscaling.h"
 
@@ -150,12 +149,6 @@ void Deferred::DeferredPasses()
 	(void)FrameAnchors::TapPoint(RenderGraph::Frame::SegmentId::PreMain);
 	sceneDepthFinal = true;
 	FrameAnchors::Run(FrameAnchors::Anchor::DeferredPasses);
-
-	auto& sss = globals::features::subsurfaceScattering;
-	if (sss.loaded) {
-		ZoneScopedN("CS.Deferred.SSS");
-		sss.AfterDeferredPasses();
-	}
 
 	// Deferred Composite
 	{
