@@ -13,6 +13,7 @@
 
 #include "Globals.h"
 #include "Utils/D3D.h"
+#include "Utils/PrivateData.h"
 
 #include "EnginePorts/Pipeline/StateConversion.h"
 #include "EnginePorts/Textures/EngineTextures.h"
@@ -443,51 +444,30 @@ namespace DCLF
 		// Set while a view is tagged under the registry lock: a token the tag replaces must not take the lock again.
 		static inline thread_local bool t_tagging = false;
 		/** @brief The private data of a view whose import failed. The view releases it when it dies, which erases the slot. */
-		struct FailedToken final : IUnknown
+		struct FailedToken
 		{
-			std::atomic<ULONG> references{ 1 };
 			std::weak_ptr<Registry> registry;
 			ID3D11ShaderResourceView* key = nullptr;  // an identity
 			std::uint64_t serial = 0;
 			// What was logged of the texture. Under the registry lock.
 			bool givenUp = false, takenOver = false;
 
-			HRESULT STDMETHODCALLTYPE QueryInterface(REFIID a_iid, void** a_out) override
+			~FailedToken()
 			{
-				if (!a_out)
-					return E_POINTER;
-				if (a_iid != __uuidof(IUnknown)) {
-					*a_out = nullptr;
-					return E_NOINTERFACE;
-				}
-				AddRef();
-				*a_out = static_cast<IUnknown*>(this);
-				return S_OK;
-			}
-			ULONG STDMETHODCALLTYPE AddRef() override { return references.fetch_add(1, std::memory_order_relaxed) + 1; }
-			ULONG STDMETHODCALLTYPE Release() override
-			{
-				const ULONG left = references.fetch_sub(1, std::memory_order_acq_rel) - 1;
-				if (!left) {
-					if (!t_tagging)
-						if (const auto owner = registry.lock()) {
-							std::scoped_lock lock(owner->mutex);
-							if (const auto found = owner->entries.find(key); found != owner->entries.end() && found->second.failed && found->second.serial == serial)
-								owner->entries.erase(found);
-						}
-					delete this;
-				}
-				return left;
+				const auto owner = t_tagging ? nullptr : registry.lock();
+				if (!owner)
+					return;
+				std::scoped_lock lock(owner->mutex);
+				if (const auto found = owner->entries.find(key); found != owner->entries.end() && found->second.failed && found->second.serial == serial)
+					owner->entries.erase(found);
 			}
 		};
 		/** @brief a_use gets the view's FailedToken, if it has one. a_view must be alive. */
 		template <class Use>
 		static void WithToken(ID3D11ShaderResourceView* a_view, Use&& a_use)
 		{
-			winrt::com_ptr<IUnknown> stored;
-			UINT size = sizeof(IUnknown*);
-			if (SUCCEEDED(a_view->GetPrivateData(kFailedTag, &size, stored.put_void())) && size == sizeof(IUnknown*) && stored)
-				a_use(*static_cast<FailedToken*>(stored.get()));
+			if (const auto token = Util::PrivateData<FailedToken>::Of(a_view, kFailedTag))
+				a_use(token->value);
 		}
 		/**
 		 * @brief Tags a failed import's view. Returns whether to log it: a texture's first failure, and the one that gives it up. Under the registry
@@ -500,15 +480,9 @@ namespace DCLF
 				known = !a_token.takenOver;
 				knownGivenUp = known && a_token.givenUp;
 			});
-			auto* token = new FailedToken();
-			token->registry = a_entry.registry;
-			token->key = a_entry.key;
-			token->serial = a_entry.serial;
-			token->givenUp = a_givenUp || knownGivenUp;
 			t_tagging = true;
-			a_entry.view->SetPrivateDataInterface(kFailedTag, token);
+			Util::PrivateData<FailedToken>::Make(a_entry.registry, a_entry.key, a_entry.serial, a_givenUp || knownGivenUp)->Attach(a_entry.view.get(), kFailedTag);
 			t_tagging = false;
-			token->Release();
 			if (!known)
 				a_counters.failedTextures.fetch_add(1, std::memory_order_relaxed);
 			const bool giveUp = a_givenUp && !knownGivenUp;
