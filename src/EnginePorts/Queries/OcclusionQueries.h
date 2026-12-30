@@ -104,6 +104,4 @@ namespace RenderGraph::Engine::OcclusionQueries
 
 	/** @brief Game thread. Gives a slot's answer once, with the tag it was begun with. False while there is none. */
 	bool Take(std::int32_t a_slot, std::uint32_t& a_count, std::uint64_t& a_tag);
-
-	std::string Status();
 }

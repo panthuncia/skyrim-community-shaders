@@ -1,8 +1,6 @@
 #include "Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatter.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
-#include <string>
-
 namespace DCLF::Features::BloodSplatter
 {
 	namespace
@@ -11,15 +9,10 @@ namespace DCLF::Features::BloodSplatter
 		{
 			InstallHooks();
 		}
-
-		std::string Status()
-		{
-			return BloodSplatterDraws::Status();
-		}
 	}
 
 	Api::Feature Feature()
 	{
-		return { .name = "blood splatter", .install = &Install, .preflight = &PreflightHooks, .status = &Status };
+		return { .name = "blood splatter", .install = &Install, .preflight = &PreflightHooks };
 	}
 }

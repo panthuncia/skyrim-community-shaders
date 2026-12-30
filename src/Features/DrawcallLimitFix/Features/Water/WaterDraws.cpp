@@ -346,10 +346,6 @@ namespace DCLF::Features::Water::WaterDraws
 					client->claimedRuns.Store(latchRun, std::make_shared<const ClaimedDraws>(ClaimedDraws{ run->claimed, client->shape.view == View::Mask ? 0u : 1u, written }));
 			};
 			a_desc.repeats = true;
-			a_desc.executed = [client = a_client](const FrameAnchors::Point&) {
-				if (client->CountExecuted())
-					logger::info("[DCLF] water: the first {} run drawn by the graph", client->id);
-			};
 			const auto late = a_client->inputs.Unregistered();
 			logger::info("[DCLF] water: the {} client is made (published inputs it may read: {}{})", a_client->id, a_client->inputs.Describe(),
 				late.empty() ? std::string() : std::format("; not published yet: {}", late));
@@ -409,11 +405,5 @@ namespace DCLF::Features::Water::WaterDraws
 			return false;
 		const auto view = static_cast<std::size_t>(a_run->view);
 		return GetState().clients.Submit(view, std::move(a_run));
-	}
-
-	std::string Status()
-	{
-		const auto& state = GetState();
-		return fmt::format("{} runs ({} drawn), {} draws, {} programs", state.clients.Runs(), state.clients.Executed(), state.clients.Draws(), state.programs.Built());
 	}
 }

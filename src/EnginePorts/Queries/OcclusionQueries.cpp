@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <format>
 #include <mutex>
 #include <utility>
@@ -54,7 +53,6 @@ namespace RenderGraph::Engine::OcclusionQueries
 			// registry's lock, so a slot's ring is let go only after this one, and never below MoveRun or DropRun.
 			std::mutex mutex;
 			std::array<Slot, kSlots> slots;
-			std::atomic<std::uint64_t> answers{ 0 }, notReady{ 0 }, skipped{ 0 };
 			std::uint32_t logged = 0;
 		};
 
@@ -100,10 +98,9 @@ namespace RenderGraph::Engine::OcclusionQueries
 			}
 		}
 
-		void SkipSlot(Globals& a_globals, Slot& a_slot, std::string_view a_why)
+		void SkipSlot(Slot& a_slot, std::string_view a_why)
 		{
 			Deliver(a_slot, a_slot.last);
-			a_globals.skipped.fetch_add(1, std::memory_order_relaxed);
 			Skips().Report(a_why);
 		}
 	}
@@ -215,7 +212,7 @@ namespace RenderGraph::Engine::OcclusionQueries
 				// A run that failed after its commit, or a pass built before its readback existed, counted nothing.
 				for (const auto index : run.slots)
 					if (auto* slot = bound(index))
-						SkipSlot(a_globals, *slot, run.unresolved ? "its readback was not declared yet" : "its run was committed but not submitted");
+						SkipSlot(*slot, run.unresolved ? "its readback was not declared yet" : "its run was committed but not submitted");
 				run.harvested = true;
 				return true;
 			}
@@ -244,7 +241,7 @@ namespace RenderGraph::Engine::OcclusionQueries
 				if (slot && counts)
 					Deliver(*slot, static_cast<std::uint32_t>((std::min)(sums[index], std::uint64_t{ UINT32_MAX })));
 				else if (slot)
-					SkipSlot(a_globals, *slot, "its readback could not be mapped");
+					SkipSlot(*slot, "its readback could not be mapped");
 			}
 			if (mapped)
 				chunk->readback->GetAPIResource().Unmap(0, 0);
@@ -466,7 +463,7 @@ namespace RenderGraph::Engine::OcclusionQueries
 		const auto* run = entry.ring ? &entry.ring->runs[entry.range] : nullptr;
 		// A stage run is submitted at the stage's commit, after the bracket. Its count comes then, or the slot skips when the lease comes round.
 		if (!run || run->generation != entry.generation || !run->committed)
-			SkipSlot(globals, entry, "its bracket's draw was not submitted");
+			SkipSlot(entry, "its bracket's draw was not submitted");
 	}
 
 	void Bracket::Skip(std::string_view a_why)
@@ -475,7 +472,7 @@ namespace RenderGraph::Engine::OcclusionQueries
 		const std::scoped_lock lock(globals.mutex);
 		auto& entry = globals.slots[slot];
 		if (!entry.ready)
-			SkipSlot(globals, entry, a_why);
+			SkipSlot(entry, a_why);
 	}
 
 	bool Pending(std::int32_t a_slot)
@@ -498,21 +495,13 @@ namespace RenderGraph::Engine::OcclusionQueries
 			Harvest(globals, *entry.ring, entry.range, false);
 		if (!entry.ready) {
 			++entry.notReady;
-			globals.notReady.fetch_add(1, std::memory_order_relaxed);
 			return false;
 		}
-		globals.answers.fetch_add(1, std::memory_order_relaxed);
 		NoteAnswer(globals, a_slot, entry);
 		entry.taken = true;
 		released = std::move(entry.ring);
 		a_count = entry.value;
 		a_tag = entry.tag;
 		return true;
-	}
-
-	std::string Status()
-	{
-		const auto& c = Get();
-		return std::format("{} answers, {} not-ready polls, {} skipped", c.answers.load(), c.notReady.load(), c.skipped.load());
 	}
 }
