@@ -288,19 +288,10 @@ namespace Simulation::Physics
 		logger::info("[Physics] iSimType:HAVOK {}, iNumThreads:HAVOK {}, bUseWorldLock:HAVOK {}", setting("iSimType:HAVOK"), setting("iNumThreads:HAVOK"),
 			RE::GetINISetting("bUseWorldLock:HAVOK") ? (RE::GetINISetting("bUseWorldLock:HAVOK")->GetBool() ? "1" : "0") : "?");
 		PhysicsCost::OnDataLoaded();
-		// Plugins that use the Havok world from their own threads or hooks and were not checked against a step beside the main passes.
-		std::string loaded;
-		for (const auto mod : Compat::UncheckedHavokMods()) {
-			if (Compat::IsLoaded(mod))
-				loaded += (loaded.empty() ? "" : ", ") + std::string(Compat::Name(mod));
-		}
 		// Precision runs beside the step only through its compat hooks (Compat/Precision.h).
-		if (Compat::IsLoaded(Compat::Mod::Precision) && !Compat::Precision::Install())
-			loaded += std::string(loaded.empty() ? "" : ", ") + "Precision (its compat hooks are not in)";
-		g_tailStep.store(loaded.empty(), std::memory_order_release);
-		if (loaded.empty())
-			logger::info("[Physics] no unchecked Havok plugin is loaded: an overlapped lane step runs its Havok step in the tail");
-		else
-			logger::warn("[Physics] {} use the Havok world and are not checked against a step beside the main passes: every lane step runs inside its pass, which costs frame time", loaded);
+		const bool allowed = !Compat::IsLoaded(Compat::Mod::Precision) || Compat::Precision::Install();
+		g_tailStep.store(allowed, std::memory_order_release);
+		if (!allowed)
+			logger::warn("[Physics] Precision's compat hooks are not in: every lane step runs inside its pass, which costs frame time");
 	}
 }

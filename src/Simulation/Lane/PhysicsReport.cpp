@@ -32,7 +32,7 @@ namespace Simulation::Physics::detail
 			"[Physics] segment '{}' tail ({}): {} passes, {} main-only; {} steps in the tail; their start waited {} times ({:.3f} ms mean, {:.3f} ms max, "
 			"{} opened by a join, {} by an idle main thread); player phases {} ({} waited, {:.4f} ms a pass, {:.3f} ms mean, {:.3f} ms max); main ticks {} ({} waited, {:.4f} ms a pass, "
 			"{:.3f} ms mean, {:.3f} ms max); the step proper waited for a player phase or tick {} times ({:.3f} ms mean, {:.3f} ms max); Havok reads skipped beside a step {}",
-			g_segment, g_tailStep.load() ? "on" : "off: an unchecked Havok plugin is loaded", s.passes.load(), s.mainOnly.load(), s.tailSteps.load(), s.gateWaits.load(),
+			g_segment, g_tailStep.load() ? "on" : "off: Precision's compat hooks are not in", s.passes.load(), s.mainOnly.load(), s.tailSteps.load(), s.gateWaits.load(),
 			per(s.gateNs.load(), s.gateWaits.load()), s.gateMaxNs.load() / 1e6, s.gateAtJoin.load(), s.gateIdle.load(), s.fronts.load(), s.frontWaits.load(),
 			per(s.frontWaitNs.load(), s.fronts.load()), per(s.frontWaitNs.load(), s.frontWaits.load()), s.frontWaitMaxNs.load() / 1e6, s.ticks.load(), s.tickWaits.load(),
 			per(s.tickWaitNs.load(), s.ticks.load()), per(s.tickWaitNs.load(), s.tickWaits.load()), s.tickWaitMaxNs.load() / 1e6, s.stepStartWaits.load(),

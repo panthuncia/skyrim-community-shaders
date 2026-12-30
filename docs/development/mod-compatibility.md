@@ -17,10 +17,11 @@ Contents: [src/Compat](#where-a-workaround-goes-srccompat), [overlays](#overlays
 ## Where a workaround goes: src/Compat
 
 `src/Compat/Compat.h` lists the mods CS knows, each by its DLL. `Compat::Detect()` runs once at SKSE's kPostLoad and logs
-`[Compat] known mods loaded: ...`. After that `Compat::IsLoaded(Compat::Mod::...)` answers from any thread.
+`[Compat] loaded mods that CS works around: ...`. After that `Compat::IsLoaded(Compat::Mod::...)` answers from any thread.
 
 A workaround for one mod goes in its own file there. One that belongs to a feature (EVLaS in Sky Sync, SSE Display Tweaks in Upscaling)
-stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and to the table in `Compat.cpp`, in the same order. A mod that is only named in the log goes in `kNamedOnly`.
+stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and to the table in `Compat.cpp`, in the same order. The log line
+`[ORG native] loaded DLLs in SKSE's plugin folder: ...` lists every plugin by its file.
 
 | File               | What it does                                                                                                                     |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -29,8 +30,7 @@ stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and t
 | `LocalMapUpgrade`  | Reads the look the mod asks for, since CS draws the local map with its own shader                                                |
 | `LocalMapEnhanced` | Reads the mod's filter settings, since CS draws the local map with its own shader                                                |
 
-`Compat::UncheckedHavokMods()` names the mods that use the Havok world from their own hooks and were not checked against a step that runs beside
-the main thread's work. While one is loaded, every lane step runs inside its pass, which costs frame time.
+When Precision is loaded but its compat hooks are not in, every lane step runs inside its pass, which costs frame time.
 
 ## Overlays other plugins draw with D3D11
 
