@@ -32,9 +32,6 @@ namespace Diagnostics::Sections
 			return Capture::JsonText(j);
 		}
 
-		// A dropped capture still holds the graphs' runs.
-		bool releasing = false;
-
 		std::weak_ptr<const org::capture::FrameRecord> played;
 
 		class FrameCapture final : public Capture::Contributor
@@ -47,47 +44,29 @@ namespace Diagnostics::Sections
 
 			void Begin(Capture::Context& a_context) override
 			{
-				record.reset();
-				failure.clear();
-				const auto keys = a_context.Now();
-				armed = org::capture::Begin(*RenderGraphRuntime::Get().Host(), FrameRequest(keys, keys.renderFrame + 1), failure);
+				take.Begin(a_context.Now());
 			}
 
 			bool Poll(Capture::Context& a_context) override
 			{
-				auto* host = RenderGraphRuntime::Get().Host();
-				if (!armed || !host)
-					return true;
-				const auto state = org::capture::Poll(*host);
-				if (state == org::capture::State::Ready)
-					played = record = org::capture::Take(*host);
-				else if (state == org::capture::State::Failed)
-					failure = org::capture::Failure();
-				else if (state == org::capture::State::Idle)
-					failure = "it was dropped";
-				else if (a_context.LastPoll()) {
-					failure = state == org::capture::State::Taking ? "the frame did not end in time" : "the frame's files were not ready in time";
-					DropFrameCapture();
-				} else
+				if (!take.Poll(a_context.LastPoll()))
 					return false;
-				armed = false;
+				played = take.record;
 				return true;
 			}
 
 			void Cancel() override
 			{
-				if (std::exchange(armed, false))
-					DropFrameCapture();
-				record.reset();
+				take.Cancel();
 			}
 
-			bool Armed() const override { return armed; }
+			bool Armed() const override { return take.Running(); }
 
 			void Write(Capture::Writer& a_writer) override
 			{
-				const auto taken = std::exchange(record, nullptr);
+				const auto taken = std::exchange(take.record, nullptr);
 				if (!taken) {
-					a_writer.Note("frame/", fmt::format("failed: {}", failure.empty() ? "nothing was taken" : failure));
+					a_writer.Note("frame/", fmt::format("failed: {}", take.failure.empty() ? "nothing was taken" : take.failure));
 					return;
 				}
 				WriteFiles(a_writer, taken->files, "frame/", "frame/files");
@@ -96,9 +75,7 @@ namespace Diagnostics::Sections
 			}
 
 		private:
-			std::shared_ptr<const org::capture::FrameRecord> record;
-			std::string failure;
-			bool armed = false;
+			FrameTake take;
 		};
 	}
 
@@ -111,9 +88,11 @@ namespace Diagnostics::Sections
 		return {};
 	}
 
-	org::capture::Request FrameRequest(const Capture::Keys& a_keys, std::uint64_t a_renderFrame)
+	void FrameTake::Begin(const Capture::Keys& a_keys)
 	{
-		return {
+		record.reset();
+		failure.clear();
+		org::capture::Request request{
 			.worker =
 				[](std::function<void()> a_job) {
 					return RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "frame capture", std::move(a_job));
@@ -122,11 +101,42 @@ namespace Diagnostics::Sections
 			.backend = RenderGraph::Backend::IsD3D12() ? "d3d12" : "vulkan",
 			.keys = {
 				{ "frame", std::to_string(a_keys.frame) },
-				{ "renderFrame", std::to_string(a_renderFrame) },
+				{ "renderFrame", std::to_string(a_keys.renderFrame + 1) },
 				{ "snapshot", std::to_string(a_keys.snapshot) },
 				{ "qpc", std::to_string(a_keys.qpc) },
 			},
 		};
+		running = org::capture::Begin(*RenderGraphRuntime::Get().Host(), std::move(request), failure);
+	}
+
+	bool FrameTake::Poll(bool a_last)
+	{
+		using org::capture::State;
+		auto* host = RenderGraphRuntime::Get().Host();
+		if (!running || !host)
+			return true;
+		const auto state = org::capture::Poll(*host);
+		if (state == State::Ready)
+			record = org::capture::Take(*host);
+		else if (state == State::Failed)
+			failure = org::capture::Failure();
+		else if (state == State::Idle)
+			failure = "it was dropped";
+		else if (a_last) {
+			failure = state == State::Taking ? "the frame did not end in time" : "the frame's files were not ready in time";
+			Cancel();
+		} else
+			return false;
+		running = false;
+		return true;
+	}
+
+	void FrameTake::Cancel()
+	{
+		record.reset();
+		auto* host = RenderGraphRuntime::Get().Host();
+		if (std::exchange(running, false) && host)
+			org::capture::Cancel(*host);
 	}
 
 	std::string FrameNote(const org::capture::FrameRecord& a_record)
@@ -150,22 +160,6 @@ namespace Diagnostics::Sections
 	}
 
 	std::shared_ptr<const org::capture::FrameRecord> PlayedFrame() { return played.lock(); }
-
-	void DropFrameCapture()
-	{
-		if (auto* host = RenderGraphRuntime::Get().Host()) {
-			org::capture::Cancel(*host);
-			releasing = true;
-		}
-	}
-
-	void ReleaseFrameCapture()
-	{
-		if (!releasing)
-			return;
-		auto* host = RenderGraphRuntime::Get().Host();
-		releasing = host && org::capture::Poll(*host) != org::capture::State::Idle;
-	}
 
 	void RegisterFrameCapture()
 	{

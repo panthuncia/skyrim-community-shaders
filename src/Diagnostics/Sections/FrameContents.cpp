@@ -235,7 +235,7 @@ namespace Diagnostics::Sections
 				began = lastPoll = Clock::now();
 				longest = {};
 				frames = 0;
-				copying = framing = false;
+				copying = false;
 				step = Step::Clients;
 				patience = began + kClientPatience;
 				const auto program = [](std::vector<std::pair<std::wstring, std::wstring>> a_defines) {
@@ -303,22 +303,10 @@ namespace Diagnostics::Sections
 					}
 					copying = !result->contents && result->noContents.empty();
 				}
-				if (framing) {
-					const auto state = Contents::Poll(*host);
-					if (state == Contents::State::Ready)
-						result->frame = Contents::Take(*host);
-					else if (state == Contents::State::Failed)
-						result->noFrame = Contents::Failure();
-					else if (state == Contents::State::Idle)
-						result->noFrame = "it was dropped";
-					else if (last) {
-						result->noFrame = "the frame's files were not ready in time";
-						DropFrameCapture();
-					}
-					framing = !result->frame && result->noFrame.empty();
-				}
-				if (copying || framing)
+				if (!take.Poll(last) || copying)
 					return false;
+				result->frame = std::move(take.record);
+				result->noFrame = std::move(take.failure);
 				result->presents = frames;
 				result->milliseconds = Milliseconds(now - began);
 				step = Step::Done;
@@ -328,12 +316,9 @@ namespace Diagnostics::Sections
 
 			void Cancel() override
 			{
-				if (auto* host = RenderGraphRuntime::Get().Host()) {
-					if (std::exchange(copying, false))
-						Contents::CancelContents(*host);
-					if (std::exchange(framing, false))
-						DropFrameCapture();
-				}
+				if (auto* host = RenderGraphRuntime::Get().Host(); std::exchange(copying, false) && host)
+					Contents::CancelContents(*host);
+				take.Cancel();
 				if (result)
 					for (const auto& client : Anchor::Clients())
 						client->Cancel();
@@ -341,7 +326,7 @@ namespace Diagnostics::Sections
 				result.reset();
 			}
 
-			bool Armed() const override { return copying || framing || (result && step != Step::Done); }
+			bool Armed() const override { return copying || take.Running() || (result && step != Step::Done); }
 
 			void Write(Capture::Writer& a_writer) override
 			{
@@ -414,8 +399,7 @@ namespace Diagnostics::Sections
 				// Without an epoch that can take copies the request ended already, and Files gets what it says.
 				if (copying && (a_state == Contents::State::Prepared || a_state == Contents::State::Taking))
 					(void)Contents::ArmContents(a_host);
-				const auto keys = a_context.Now();
-				framing = Contents::Begin(a_host, FrameRequest(keys, keys.renderFrame + 1), result->noFrame);
+				take.Begin(a_context.Now());
 				result->cameras.push_back(CameraNow());
 				for (const auto& client : Anchor::Clients())
 					client->Armed(a_context);
@@ -425,7 +409,8 @@ namespace Diagnostics::Sections
 			std::shared_ptr<Anchor::Result> result;
 			std::array<RenderGraph::Programs::Fixed<ComputeProgram>, 3> programs;
 			Step step = Step::Done;
-			bool copying = false, framing = false;
+			FrameTake take;
+			bool copying = false;
 			std::uint64_t budget = 0;
 			std::uint32_t frames = 0;
 			Clock::time_point began, patience, lastPoll;
