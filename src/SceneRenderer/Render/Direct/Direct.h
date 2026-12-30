@@ -13,7 +13,6 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <span>
 #include <vector>
 
@@ -218,7 +217,7 @@ namespace SceneRenderer::Direct
 		std::vector<std::uint32_t> decalGroupFirst;
 		// Per geometry slot, the index buffer its sequences were resolved against (IndexContentsOf).
 		std::vector<std::uint64_t> indexContents;
-		std::uint64_t geometrySerial = 0;      // the same for sets with the same indexContents (IndexContentsSerials)
+		std::uint64_t geometrySerial = 0;      // the same for sets with the same indexContents (IndexContentsSerial)
 		std::vector<LaneRef> moverLanes;       // the lanes FrameValues writes the live spheres of
 		std::shared_ptr<std::byte[]> storage;  // recycled block, returned when the set goes
 		// Bound to the retirement point of every frame that draws the set, so its backing is not reused while read.
@@ -231,17 +230,8 @@ namespace SceneRenderer::Direct
 		const std::vector<ViewBatch>& List(ViewType a_view) const { return lists[static_cast<std::size_t>(a_view)]; }
 	};
 
-	/** @brief Gives sets with the same indexContents the same serial, so the render thread can keep what it derived. Not for the render thread. */
-	class IndexContentsSerials
-	{
-	public:
-		std::uint64_t Of(const std::vector<std::uint64_t>& a_contents);
-
-	private:
-		std::mutex lock;
-		std::vector<std::uint64_t> last;
-		std::uint64_t serial = 0;
-	};
+	/** @brief The same serial for the same contents as the last call's, so the render thread can keep what it derived. Not for the render thread. */
+	std::uint64_t IndexContentsSerial(const std::vector<std::uint64_t>& a_contents);
 
 	/** @brief The live sphere column of a frame. */
 	inline std::size_t LiveParity(std::uint64_t a_frameValuesSeq) { return static_cast<std::size_t>(a_frameValuesSeq & 1u); }

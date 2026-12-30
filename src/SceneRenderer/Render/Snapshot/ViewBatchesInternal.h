@@ -263,8 +263,7 @@ namespace SceneRenderer::Draws::detail
 		auto set = std::make_shared<Direct::ViewBatchSet>();
 		set->keep = a_in.keep;
 		set->indexContents = Direct::IndexContentsOf(a_in.tables->geometries);  // the tables the payloads were built from
-		static Direct::IndexContentsSerials s_contentsSerials;
-		set->geometrySerial = s_contentsSerials.Of(set->indexContents);
+		set->geometrySerial = Direct::IndexContentsSerial(set->indexContents);
 		set->pipelineRowsBase = a_rows.pipelineRows;
 		set->materialRowsBase = a_rows.materialRows;
 		set->pipelineRowsRef = a_rows.pipelineRowsRef;

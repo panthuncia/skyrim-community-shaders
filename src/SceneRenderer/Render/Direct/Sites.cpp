@@ -45,22 +45,24 @@
 #include <chrono>
 #include <cstdlib>
 #include <deque>
+#include <mutex>
 #include <string_view>
 #include <thread>
 #include <vector>
 
 namespace SceneRenderer::Direct
 {
-	std::uint64_t IndexContentsSerials::Of(const std::vector<std::uint64_t>& a_contents)
+	std::uint64_t IndexContentsSerial(const std::vector<std::uint64_t>& a_contents)
 	{
-		// Unique across instances, so two builders never share a serial for different contents.
-		static std::atomic<std::uint64_t> s_serials{ 0 };
-		std::scoped_lock held(lock);
-		if (!serial || a_contents != last) {
-			last = a_contents;
-			serial = s_serials.fetch_add(1, std::memory_order_relaxed) + 1;
+		static std::mutex s_lock;
+		static std::vector<std::uint64_t> s_last;
+		static std::uint64_t s_serial = 0;
+		std::scoped_lock held(s_lock);
+		if (!s_serial || a_contents != s_last) {
+			s_last = a_contents;
+			++s_serial;
 		}
-		return serial;
+		return s_serial;
 	}
 }
 
@@ -755,6 +757,16 @@ namespace SceneRenderer::Direct::detail
 	{
 		constexpr std::uint32_t kMinimumIndirectDraws = 1u << 15;
 
+		/** @brief Render thread. A signature of draws at a draw record's stride. A null layout suits arguments that write no root constants. */
+		void MakeDrawSignature(std::span<const rhi::IndirectArg> a_args, rhi::PipelineLayoutHandle a_layout, rhi::CommandSignaturePtr& a_out)
+		{
+			rhi::CommandSignatureDesc desc{};
+			desc.args = { a_args.data(), static_cast<std::uint32_t>(a_args.size()) };
+			desc.byteStride = IndirectDrawStride();
+			if (S().device.CreateCommandSignature(desc, a_layout, a_out) != rhi::Result::Ok || !a_out)
+				::RenderGraph::Fatal("Drawcall Limit Fix", "a signature of the CPU pipeline's indirect draws could not be made");
+		}
+
 		/** @brief Render thread, once. A root constant argument names its root signature, so each layout the recorders bind needs its own. */
 		void EnsureLayoutSignatures(const DirectDrawLayouts& a_layouts)
 		{
@@ -765,15 +777,11 @@ namespace SceneRenderer::Direct::detail
 			args[0].kind = rhi::IndirectArgKind::Constant;
 			args[0].u.rootConstants = { 0, kDrawPushInstance, 1 };
 			args[1].kind = rhi::IndirectArgKind::DrawIndexed;
-			rhi::CommandSignatureDesc desc{};
-			desc.args = { args, 2 };
-			desc.byteStride = IndirectDrawStride();
 			const std::array<rhi::PipelineLayoutHandle, 2> bound{ a_layouts.main, a_layouts.shadow };
 			for (std::size_t i = 0; i < bound.size(); ++i) {
 				auto& entry = s.layoutSignatures[i];
 				entry.layout = bound[i];
-				if (s.device.CreateCommandSignature(desc, bound[i], entry.signature) != rhi::Result::Ok || !entry.signature)
-					::RenderGraph::Fatal("Drawcall Limit Fix", "a D3D12 indirect draws' signature could not be made");
+				MakeDrawSignature(args, bound[i], entry.signature);
 			}
 		}
 
@@ -789,20 +797,10 @@ namespace SceneRenderer::Direct::detail
 			if (!s.indirectSignature) {
 				rhi::IndirectArg draw{};
 				draw.kind = rhi::IndirectArgKind::DrawIndexed;
-				rhi::CommandSignatureDesc desc{};
-				desc.args = { &draw, 1 };
-				desc.byteStride = IndirectDrawStride();
-				if (s.device.CreateCommandSignature(desc, {}, s.indirectSignature) != rhi::Result::Ok || !s.indirectSignature)
-					::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's indirect draws' signature could not be made");
+				MakeDrawSignature({ &draw, 1 }, {}, s.indirectSignature);
 			}
-			if (::RenderGraph::Backend::BoundDrawRows() && !s.rowsSignature) {
-				const auto args = BoundRowsDrawArguments();
-				rhi::CommandSignatureDesc desc{};
-				desc.args = { args.data(), static_cast<std::uint32_t>(args.size()) };
-				desc.byteStride = IndirectDrawStride();
-				if (s.device.CreateCommandSignature(desc, layouts.main, s.rowsSignature) != rhi::Result::Ok || !s.rowsSignature)
-					::RenderGraph::Fatal("Drawcall Limit Fix", "the signature of the indirect draws that bind their rows could not be made");
-			}
+			if (::RenderGraph::Backend::BoundDrawRows() && !s.rowsSignature)
+				MakeDrawSignature(BoundRowsDrawArguments(), layouts.main, s.rowsSignature);
 			// D3D12 below Shader Model 6.8 writes the instance word through a per-layout signature.
 			const bool instanceWord = ::RenderGraph::Backend::D3D12InstanceWord();
 			if (instanceWord)
