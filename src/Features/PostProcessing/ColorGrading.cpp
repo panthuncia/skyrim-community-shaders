@@ -1111,9 +1111,6 @@ bool ColorGrading::WantsAutoHDR() const
 
 void ColorGrading::LoadSettings(json& o_json)
 {
-	// A preset may bring new files under the same paths.
-	++lutCheck;
-
 	try {
 		settings = o_json;
 		auto& spaces = getAvailableColorSpaces();

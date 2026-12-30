@@ -300,7 +300,7 @@ struct ColorGrading : public PostProcessFeature
 	std::unordered_map<std::string, CachedLutTexture> lutCache;
 	// Shared by every instance: the graph's copies are kept by version, and PostProcessing::SetupResources makes new instances.
 	static inline uint64_t nextLutResourceVersion = 1;
-	// Raised by a rescan, a picked file and loaded settings. Every used LUT's file is then checked again.
+	// Raised by a rescan, a picked file and a whole load of the settings. Every used LUT's file is then checked again.
 	std::atomic<uint64_t> lutCheck{ 1 };
 	std::vector<std::string> discoveredLutPaths;
 	Util::FileRead<std::vector<std::string>> lutListRead;

@@ -361,6 +361,8 @@ void PostProcessing::ProcessSettings(json& o_json)
 		if (feat)
 			LoadEffectSettings(*feat, o_json);
 	LoadCameraSettings(o_json);
+	// A preset may bring new LUT files under the same paths. A scene blend, which loads only what moved, brings none.
+	++GetPipelineFeature<ColorGrading>(FeaturePipelineIndex::ColorGrading)->lutCheck;
 }
 
 void PostProcessing::LoadEffectSettings(PostProcessFeature& a_effect, const json& a_settings)
