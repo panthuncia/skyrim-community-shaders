@@ -5,6 +5,7 @@
 #include "EnginePorts/Tripwire/TripwireInternal.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/Native/PluginPresents.h"
+#include "TextureStreaming/Streamer.h"
 
 #include <algorithm>
 #include <atomic>
@@ -164,6 +165,31 @@ namespace RenderGraph::Engine::Tripwire
 			return S_OK;
 		}
 
+		/** @brief A plugin's description with the parts it leaves to D3D11 filled in: the texture's own format, and the mips down to the last. */
+		D3D11_SHADER_RESOURCE_VIEW_DESC FullViewDesc(ID3D11Resource* a_resource, const D3D11_SHADER_RESOURCE_VIEW_DESC& a_desc)
+		{
+			auto desc = a_desc;
+			ViewSource source;
+			if (!ViewSourceOf(a_resource, source))
+				return desc;
+			if (desc.Format == DXGI_FORMAT_UNKNOWN)
+				desc.Format = source.format;
+			// The 2D, array and cube descriptions all start with these two.
+			if (desc.Texture2D.MipLevels == ~0u && desc.Texture2D.MostDetailedMip < source.mips)
+				desc.Texture2D.MipLevels = source.mips - desc.Texture2D.MostDetailedMip;
+			return desc;
+		}
+
+		/** @brief An engine texture that is no render graph resource: a streamed texture's shell, or one in a format the graph can't have. */
+		bool IsTexture2DWithoutGraph(ID3D11Resource* a_resource)
+		{
+			if (!a_resource || !IsHandle(a_resource) || GraphResourceOf(a_resource))
+				return false;
+			D3D11_RESOURCE_DIMENSION dimension{};
+			a_resource->GetType(&dimension);
+			return dimension == D3D11_RESOURCE_DIMENSION_TEXTURE2D;
+		}
+
 		/** @brief The side device has no engine textures, so a plugin's view that writes one fails. */
 		void NoteEngineView(const void* a_caller, const char* a_method, ID3D11Resource* a_resource)
 		{
@@ -278,6 +304,16 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_SITE(CreateShaderResourceView);
 		// It reads an engine texture through its mirror (ForeignDraws/EngineMirrors.h).
+		if (ForeignDraws::NativeDevice(twCaller) && twNative && a_out && IsTexture2DWithoutGraph(a_resource)) {
+			// No mirror can be made. The plugin gets the engine's own kind of view, which the game's materials can read.
+			const auto desc = a_desc ? FullViewDesc(a_resource, *a_desc) : D3D11_SHADER_RESOURCE_VIEW_DESC{};
+			if (!TextureStreaming::ShellViewOf(a_resource, a_desc, a_out))
+				return MakeNativeView(a_resource, a_desc ? &desc : nullptr, a_out, "SRV", &::RenderGraph::Engine::Tripwire::CreateShaderResourceView);
+			if (*a_out)
+				return S_OK;
+			PluginGaps::Note(twCaller, "ID3D11Device", "CreateShaderResourceView", "for some mips or another format of a streamed game texture, so it fails");
+			return E_INVALIDARG;
+		}
 		if (ForeignDraws::NativeDevice(twCaller))
 			return ForeignDraws::Adopted(ForeignDraws::CreateSideShaderResourceView(a_resource, a_desc, a_out), a_out);
 		if (twNative && IsHandle(a_resource))

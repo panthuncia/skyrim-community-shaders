@@ -242,7 +242,8 @@ What a plugin creates with the engine's device belongs to the side device, which
   texture array the material reads the first slice its view shows, and of a cube array the first cube. Multisampled and 3D textures are not copied,
   since no game shader has a slot for them.
 - **A view of a game texture** in a material reads the game's own texture with the view's format and mips, without a copy. A view of a texture the
-  game draws into, or one that starts at another slice than the first, can't be read.
+  game draws into, or one that starts at another slice than the first, can't be read. For a
+  [streamed](./texture-streaming.md) texture the plugin gets the game's own view, and a view of only some of its mips fails.
 
 ## Input and motion
 
