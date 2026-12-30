@@ -21,10 +21,7 @@
 // - BSShaderProperty::fadeNode, NiSkinInstance::bones and boneWorldTransforms, BSLightingShaderProperty::emissiveColor and
 //   NiAVObject's user data are raw and unowned, and the engine does not clear them when what they name goes away.
 
-#include <atomic>
-#include <cstddef>
 #include <cstdint>
-#include <string>
 
 namespace RE
 {
@@ -61,25 +58,12 @@ namespace SceneRenderer::Engine::Lifetime
 	 */
 	bool SkinBonesReadable(const RE::BSGeometry& a_geometry, const RE::TESObjectREFR& a_reference);
 
-	/** @brief What the accessors refused since the last TakeCounts. The freed counts need the check (EnableCheck). */
+	/** @brief What the accessors refused since the last TakeCounts. */
 	struct Counts
 	{
 		std::uint64_t offChainFadeNodes = 0;
-		std::uint64_t freedFadeNodes = 0;  // of those, ones that named a freed object
 		std::uint64_t unreadableSkins = 0;
-		std::uint64_t freedSkins = 0;  // of those, ones whose first bone was a freed object
-		std::uint64_t persistent = 0;  // geometries refused for a freed pointer in every window for 10 s or more: DCLF kept them long after their detach
-		std::string examples;          // the first refusals that named freed objects, with what named them
 	};
 	/** @brief Resets them too. */
 	Counts TakeCounts();
-
-	/** @brief CS_DCLF_LIFETIME_CHECK: remembers freed objects' addresses, so a refused pointer is reported as freed or alive. Once, before any NoteFreed. */
-	void EnableCheck();
-	bool CheckEnabled();
-	/**
-	 * @brief Any thread, from the NiRefObject::DeleteThis patch, before the destructor. The table is lossy: a later free in the same slot
-	 * replaces it, so "not freed" means "not seen freed", and "freed" also covers an address the engine has used again.
-	 */
-	void NoteFreed(const void* a_object);
 }

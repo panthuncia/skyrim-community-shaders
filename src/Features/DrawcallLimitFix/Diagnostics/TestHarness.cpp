@@ -166,7 +166,7 @@ namespace DCLF
 				return true;
 			}
 			// "dclf:reset3d=<n>" rebuilds the 3D of n nearby actors, so their old skeletons, skins and worn weapons are released while
-			// DCLF may still keep geometry from them. For CS_DCLF_LIFETIME_CHECK.
+			// DCLF may still keep geometry from them.
 			if (const auto* count = ArgumentOf(command, "dclf:reset3d=")) {
 				ForReferencesNearPlayer(CountOf(count), [](RE::TESObjectREFR& a_reference) {
 					auto* actor = a_reference.As<RE::Actor>();

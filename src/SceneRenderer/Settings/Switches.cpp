@@ -63,7 +63,6 @@ namespace SceneRenderer
 			{ ShaderSourceDir, "CS_DCLF_SHADER_SOURCE_DIR", N },
 			{ StageDump, "CS_DCLF_STAGE_DUMP", N },
 			{ ReleaseGuard, "CS_DCLF_RELEASE_GUARD", N },
-			{ LifetimeCheck, "CS_DCLF_LIFETIME_CHECK", N },
 			{ CoverageStrict, "CS_DCLF_COVERAGE_STRICT", N },
 			{ FoliageCheck, "CS_DCLF_FOLIAGE_CHECK", N },
 		};

@@ -18,7 +18,6 @@ namespace DCLF::Diagnostics
 		bool stats = false;          // CS_DCLF_STATS, the periodic report
 		bool profile = false;        // CS_DCLF_PROFILE, scene-phase timings
 		bool releaseGuard = false;   // CS_DCLF_RELEASE_GUARD, engine releases on DCLF's threads
-		bool lifetimeCheck = false;  // CS_DCLF_LIFETIME_CHECK, freed addresses remembered for Engine::Lifetime's refusals
 	};
 
 	const Observation& Observe();

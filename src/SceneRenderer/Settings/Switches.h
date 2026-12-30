@@ -34,7 +34,6 @@ namespace SceneRenderer
 		ShaderSourceDir,
 		StageDump,
 		ReleaseGuard,
-		LifetimeCheck,
 		CoverageStrict,
 		FoliageCheck,
 
