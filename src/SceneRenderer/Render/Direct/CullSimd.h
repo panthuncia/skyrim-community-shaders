@@ -15,7 +15,7 @@ namespace SceneRenderer::Direct::Simd
 
 	inline constexpr std::uint32_t kParabolicBothSides = 1u, kParabolicBack = 2u;
 
-	/** @brief BuildDrawsCS's ParabolicRejected, in ParabolicSphereMask's exact operation order. a_pass[i] is 1 where the lane is kept. */
+	/** @brief ViewCull.hlsli's ViewCullParabolicMask (AE 108609) for one hemisphere, in its exact operation order. a_pass[i] is 1 where the lane is kept. */
 	using ParabolicFn = void (*)(const Spheres& a_spheres, std::uint32_t a_count, const float* a_sphere, const float* a_plane, std::uint32_t a_flags,
 		const std::uint64_t* a_dead, std::uint8_t* a_pass);
 
@@ -31,7 +31,7 @@ namespace SceneRenderer::Direct::Simd
 			return true;
 		const float dx = a_x - a_sphere[0], dy = a_y - a_sphere[1], dz = a_z - a_sphere[2];
 		const float squared = (dx * dx + dy * dy) + dz * dz;
-		// The vector sqrt is correctly rounded, like the scalar one.
+		// Keep the strict comparisons. The vector sqrt is correctly rounded, like the scalar one.
 		if (!((std::sqrt(squared) - a_r) - a_sphere[3] < 0.0f))
 			return false;
 		const float side = ((a_y * a_plane[1] + a_x * a_plane[0]) + a_z * a_plane[2]) - a_plane[3];

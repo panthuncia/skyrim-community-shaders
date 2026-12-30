@@ -80,7 +80,7 @@ namespace SceneRenderer::Direct
 			return org::cpu::WideFrustum(Simd::Supported());
 		}
 
-		/** @brief Null for the SSE pre-pass and per-lane test. */
+		/** @brief Null for ParabolicSse. */
 		Simd::ParabolicFn WideParabolic()
 		{
 			const Simd::Level level = Simd::Supported();
@@ -93,9 +93,13 @@ namespace SceneRenderer::Direct
 			return ((a_view.cullFlags & Draws::kCullParabolicBothSides) ? Simd::kParabolicBothSides : 0u) | ((a_view.cullFlags & Draws::kCullParabolicBack) ? Simd::kParabolicBack : 0u);
 		}
 
-		/** @brief ParabolicSphereMask's first test, four lanes at a time. */
-		void ParabolicPass(const Spheres& a_spheres, std::uint32_t a_count, const std::array<float, 4>& a_sphere, std::uint8_t* a_pass)
+		/** @brief ParabolicFn for CPUs without AVX2, without the dead lanes: the light's sphere four lanes at a time, then ParabolicKept for what meets it. */
+		void ParabolicSse(const Spheres& a_spheres, std::uint32_t a_count, const std::array<float, 4>& a_sphere, const std::array<float, 4>& a_plane, std::uint32_t a_flags,
+			std::uint8_t* a_pass)
 		{
+			const auto kept = [&](std::uint32_t a_i) {
+				return Simd::ParabolicKept(a_spheres.x[a_i], a_spheres.y[a_i], a_spheres.z[a_i], a_spheres.r[a_i], a_sphere.data(), a_plane.data(), a_flags);
+			};
 			const __m128 sx = _mm_set1_ps(a_sphere[0]), sy = _mm_set1_ps(a_sphere[1]), sz = _mm_set1_ps(a_sphere[2]), sr = _mm_set1_ps(a_sphere[3]);
 			std::uint32_t i = 0;
 			for (; i + 4 <= a_count; i += 4) {
@@ -105,33 +109,10 @@ namespace SceneRenderer::Direct
 				const __m128 reach = _mm_sub_ps(_mm_sub_ps(_mm_sqrt_ps(_mm_add_ps(_mm_add_ps(_mm_mul_ps(dx, dx), _mm_mul_ps(dy, dy)), _mm_mul_ps(dz, dz))), r), sr);
 				const int bits = _mm_movemask_ps(_mm_or_ps(_mm_cmplt_ps(reach, _mm_setzero_ps()), _mm_cmplt_ps(r, _mm_setzero_ps())));
 				for (std::uint32_t k = 0; k < 4; ++k)
-					a_pass[i + k] = static_cast<std::uint8_t>((bits >> k) & 1);
+					a_pass[i + k] = ((bits >> k) & 1) && kept(i + k) ? 1u : 0u;
 			}
-			for (; i < a_count; ++i) {
-				const float dx = a_spheres.x[i] - a_sphere[0], dy = a_spheres.y[i] - a_sphere[1], dz = a_spheres.z[i] - a_sphere[2];
-				a_pass[i] = a_spheres.r[i] < 0.0f || (std::sqrt((dx * dx + dy * dy) + dz * dz) - a_spheres.r[i]) - a_sphere[3] < 0.0f ? 1u : 0u;
-			}
-		}
-
-		/** @brief ViewCull.hlsli's ViewCullParabolicMask (AE 108609). Keep its sqrt, subtraction order and strict comparisons. */
-		std::uint32_t ParabolicSphereMask(const float a_bound[4], const std::array<float, 4>& a_sphere, const std::array<float, 4>& a_plane, bool a_bothSides)
-		{
-			const float dx = a_bound[0] - a_sphere[0], dy = a_bound[1] - a_sphere[1], dz = a_bound[2] - a_sphere[2];
-			if (!((std::sqrt((dx * dx + dy * dy) + dz * dz) - a_bound[3]) - a_sphere[3] < 0.0f))
-				return 0;
-			const float side = ((a_bound[1] * a_plane[1] + a_bound[0] * a_plane[0]) + a_bound[2] * a_plane[2]) - a_plane[3];
-			if (side - a_bound[3] < 0.0f)
-				return a_bothSides ? 3u : 1u;
-			return side > 0.0f ? 1u : (a_bothSides ? 2u : 0u);
-		}
-
-		/** @brief The front hemisphere takes codes 1 and 3, the back one 2 and 3. */
-		bool ParabolicRejected(const CullView& a_view, const float a_bound[4])
-		{
-			if (a_bound[3] < 0.0f)
-				return false;
-			const std::uint32_t code = ParabolicSphereMask(a_bound, a_view.planes[0], a_view.planes[1], (a_view.cullFlags & Draws::kCullParabolicBothSides) != 0);
-			return (a_view.cullFlags & Draws::kCullParabolicBack) ? (code & 2u) == 0 : (code & 1u) == 0;
+			for (; i < a_count; ++i)
+				a_pass[i] = kept(i) ? 1u : 0u;
 		}
 
 		/** @brief The local shadow lights whose sphere the bound meets and whose planes it is inside. */
@@ -301,7 +282,7 @@ namespace SceneRenderer::Direct
 		}
 
 		/** @brief Any other view's lane. */
-		bool ViewKept(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane, bool a_inFrustum, bool a_parabolicDecided)
+		bool ViewKept(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane, bool a_inView)
 		{
 			if (a_lane.flags & kLaneCullOnly)
 				return false;
@@ -309,9 +290,7 @@ namespace SceneRenderer::Direct
 				return false;
 			if (!a_view.frustumCull)
 				return true;
-			// The wide paraboloid pass may already have decided it.
-			const bool rejected = (a_view.cullFlags & Draws::kCullParabolic) && !a_parabolicDecided ? ParabolicRejected(a_view, a_lane.bound) : !a_inFrustum;
-			if (rejected)
+			if (!a_inView)
 				return false;
 			if (a_view.strictContext && a_view.strict && a_lane.bound[3] >= 0.0f &&
 				a_view.strict->rejects(*a_view.strict, a_view.strictContext - 1, a_lane.object, a_lane.bound, a_lane.bound[3] + a_view.planeMargin))
@@ -399,10 +378,10 @@ namespace SceneRenderer::Direct
 
 	namespace
 	{
-		/** @brief Runs the frustum or paraboloid test into a_pass. True when that is a paraboloid view's whole verdict. */
-		bool PassOf(const ViewBatch& a_batch, const Spheres& a_spheres, std::uint32_t a_count, const CullView& a_view, std::uint8_t* a_pass)
+		/** @brief Runs the frustum or paraboloid test into a_pass. */
+		void PassOf(const ViewBatch& a_batch, const Spheres& a_spheres, std::uint32_t a_count, const CullView& a_view, std::uint8_t* a_pass)
 		{
-			bool deadFolded = false, parabolicDecided = false;
+			bool deadFolded = false;
 			if (a_view.frustumCull && !(a_view.cullFlags & Draws::kCullParabolic)) {
 				const PlaneSet planes = PlanesOf(a_view);
 				if (const auto wide = WideFrustum()) {
@@ -414,9 +393,9 @@ namespace SceneRenderer::Direct
 			} else if (a_view.frustumCull) {
 				if (const auto wide = WideParabolic()) {
 					wide(a_spheres.simd, a_count, a_view.planes[0].data(), a_view.planes[1].data(), ParabolicFlagsOf(a_view), a_batch.dead, a_pass);
-					deadFolded = parabolicDecided = true;
+					deadFolded = true;
 				} else {
-					ParabolicPass(a_spheres, a_count, a_view.planes[0], a_pass);
+					ParabolicSse(a_spheres, a_count, a_view.planes[0], a_view.planes[1], ParabolicFlagsOf(a_view), a_pass);
 				}
 			}
 			// A lane gone from this set.
@@ -424,7 +403,6 @@ namespace SceneRenderer::Direct
 				for (std::uint32_t i = 0; i < a_count; ++i)
 					if ((a_batch.dead[i >> 6] >> (i & 63)) & 1u)
 						a_pass[i] = 0;
-			return parabolicDecided;
 		}
 
 		/** @brief Calls a_test(i) for each lane a_pass keeps. */
@@ -454,7 +432,7 @@ namespace SceneRenderer::Direct
 		thread_local std::vector<std::uint8_t> pass;
 		pass.assign(count, 1u);
 		const Spheres spheres = SpheresOf(a_batch, a_parity);
-		const bool parabolicDecided = PassOf(a_batch, spheres, count, a_view, pass.data());
+		PassOf(a_batch, spheres, count, a_view, pass.data());
 		const bool mainCamera = MainCamera(a_view.type) && !a_view.focusMark;
 		const bool mainFamily = mainCamera || IsViewSetType(a_view.type);
 		thread_local std::vector<std::uint8_t> portalRejected;
@@ -478,7 +456,7 @@ namespace SceneRenderer::Direct
 			if (lane.bound[3] < 0.0f && !(a_view.focusMark && a_frame.spheresUnknown))
 				return;
 			const bool keep = mainCamera ? MainCameraKept(a_view, a_frame, lane, pass[i] != 0, portalBatch && portalRejected[i]) :
-			                               ViewKept(a_view, a_frame, lane, pass[i] != 0, parabolicDecided);
+			                               ViewKept(a_view, a_frame, lane, pass[i] != 0);
 			if (!keep)
 				return;
 			std::uint32_t mask = kDrawAllSequences;
