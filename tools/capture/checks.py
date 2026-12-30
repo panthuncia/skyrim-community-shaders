@@ -184,7 +184,7 @@ def summary(capture):
         about[-1] = f"{capture.path}: what the session of {recovered.get('started', '?')} left, packaged by the next one"
         rows = [f"  faults/{f['file']} ({f['of']})" for f in recovered.get("faults", [])]
         rows += [f"  {name}: {state}" for name, state in sections.items() if name.startswith("cut-off/")]
-        findings.append((f"The session ended badly: {recovered.get('end', 'unknown')}. Its last lines are at the end of logs/CommunityShaders-Last.log.", rows))
+        findings.append((f"The session ended badly: {recovered.get('end', 'unknown')}. Its last lines are at the end of its CommunityShaders log in logs/.", rows))
     if not manifest:
         findings.append(("The capture has no manifest: it was cut short.", []))
 
