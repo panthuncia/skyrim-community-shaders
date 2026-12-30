@@ -15,7 +15,6 @@
 #include <Resources/Buffers/Buffer.h>
 
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -77,16 +76,15 @@ namespace DCLF::Features::Grass
 	/** @brief Render thread, except for the handles. */
 	struct GrassTables
 	{
-		Draws::Versioned instances, owners, frame, visible, shapes, buckets, meshes;
+		Draws::Versioned instances, owners, frame, visible, shapes, meshes;
 		// The index buffer the draws bind, in units of kArenaUnitIndices. A new version needs no copy, since GrassIndicesCS writes all of it each
 		// frame.
 		Draws::Versioned indexArena;
-		std::array<org::services::FilledVersion, 5> filled;  // instances, owners, shapes, buckets, meshes
-		std::shared_ptr<org::Buffer> draw, draws, light;
-		RenderGraph::BufferRef drawRef, lightRef;
+		std::array<org::services::FilledVersion, 4> filled;  // instances, owners, shapes, meshes
+		std::shared_ptr<org::Buffer> draw, draws, light, buckets;  // of a fixed size
+		RenderGraph::BufferRef drawRef, lightRef, bucketsRef;
 		org::OwnedDescriptorBinding wrapSampler;
 		std::shared_ptr<const ComputeProgram> cull, args, copyIndices, lighting;
-		std::atomic<bool> ready{ false };
 		// Stepped once per render (timeFrame), so a second depth commit in it sends the same pair.
 		float timeBase = 0.0f, prevTimeBase = 0.0f;
 		std::uint32_t timeFrame = ~0u;

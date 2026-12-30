@@ -51,7 +51,7 @@ namespace SceneRenderer::Draws
 				a_views.Bind(&Constants::instancesIndex, a_builder.ShaderResource(*tables->instances).View());
 				a_views.Bind(&Constants::ownersIndex, a_builder.ShaderResource(*tables->owners).View());
 				a_views.Bind(&Constants::shapesIndex, a_builder.ShaderResource(*tables->shapes).View());
-				a_views.Bind(&Constants::bucketsIndex, a_builder.ShaderResource(*tables->buckets).View());
+				a_views.Bind(&Constants::bucketsIndex, a_builder.ShaderResource(tables->buckets).View());
 				a_views.Bind(&Constants::frameIndex, a_builder.UnorderedAccess(*tables->frame).View());
 				a_views.Bind(&Constants::visibleIndex, a_builder.UnorderedAccess(*tables->visible).View());
 				a_views.Bind(&Constants::drawsIndex, a_builder.UnorderedAccess(tables->draws).View());
@@ -94,18 +94,15 @@ namespace SceneRenderer::Draws
 			org::services::DispatchPassDesc<Constants> desc;
 			desc.declare = [tables = a_tables](org::PassBuilder& a_builder, auto& a_views) {
 				a_views.Bind(&Constants::drawIndex, a_builder.ShaderResource(tables->draw).View());
-				a_views.Bind(&Constants::bucketsIndex, a_builder.ShaderResource(*tables->buckets).View());
+				a_views.Bind(&Constants::bucketsIndex, a_builder.ShaderResource(tables->buckets).View());
 				a_views.Bind(&Constants::meshesIndex, a_builder.ShaderResource(*tables->meshes).View());
 				a_views.Bind(&Constants::drawsIndex, a_builder.UnorderedAccess(tables->draws).View());
 			};
-			desc.prepare = [tables = std::move(a_tables), a_mode](const org::PassPrepareContext& a_preparation) {
+			desc.prepare = [tables = std::move(a_tables), a_mode](const org::PassPrepareContext&) {
 				org::services::Dispatch<Constants> dispatch;
-				const auto buckets = std::min<std::uint64_t>(NamedUnitsOf(a_preparation, tables->buckets), DCLF::GrassInstances::kMaxBuckets);
-				if (!buckets)
-					return dispatch;
 				dispatch.kernel = tables->args;
 				dispatch.constants.mode = a_mode;
-				dispatch.constants.drawSlots = static_cast<std::uint32_t>(buckets * DCLF::GrassInstances::kTiers);
+				dispatch.constants.drawSlots = DCLF::GrassInstances::kMaxDrawSlots;
 				dispatch.Groups(::RenderGraph::LinearGroups(GroupsOf(dispatch.constants.drawSlots, DCLF::Features::Grass::kGrassArgsGroup)));
 				return dispatch;
 			};
@@ -178,8 +175,9 @@ namespace SceneRenderer::Draws
 			GrassLightingBindings bindings{};
 			bindings.draws = a_builder.ShaderResource(tables->draws).Resource();
 			bindings.light = a_builder.UnorderedAccess(tables->light).View();
-			for (const auto& table : { tables->instances, tables->owners, tables->frame, tables->shapes, tables->buckets })
+			for (const auto& table : { tables->instances, tables->owners, tables->frame, tables->shapes })
 				a_builder.ShaderResource(*table, noViews);
+			a_builder.ShaderResource(tables->buckets, noViews);
 			a_builder.ShaderResource(tables->draw, noViews);
 			DeclareFrameBuffers(a_builder, *resources, FrameRecordKind::Colour);
 			a_builder.ShaderResource(resources->frameConstants, noViews);
@@ -244,8 +242,9 @@ namespace SceneRenderer::Draws
 			bindings.depth = a_builder.ShaderResource(resources->nativeDepth).View();
 			a_builder.ShaderResource(*tables->indexArena, noViews);
 			bindings.draws = a_builder.ShaderResource(tables->draws).Resource();
-			for (const auto& table : { tables->instances, tables->owners, tables->frame, tables->visible, tables->shapes, tables->buckets, tables->meshes })
+			for (const auto& table : { tables->instances, tables->owners, tables->frame, tables->visible, tables->shapes, tables->meshes })
 				a_builder.ShaderResource(*table, noViews);
+			a_builder.ShaderResource(tables->buckets, noViews);
 			a_builder.ShaderResource(tables->draw, noViews);
 			a_builder.ShaderResource(tables->light, noViews);
 			static constexpr std::string_view kCollisionIds[] = { GrassShared::kCollisionGraphId };

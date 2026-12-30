@@ -136,8 +136,7 @@ namespace DCLF::Features::Grass
 		// The bucket holds the record's activeBuckets while it lives.
 		void* lodMesh = nullptr;
 		bool lodPending = false;
-		OwnedRow<GrassInstances::BucketRow> row;
-		bool samplersBound = false;
+		GrassInstances::BucketRow row;  // without the samplers
 		bool live = false;
 	};
 
@@ -191,8 +190,9 @@ namespace DCLF::Features::Grass
 		 * the arena has grown or another mesh gives its range back.
 		 */
 		void TakeChanges(Changes& a_changes, std::uint32_t a_arenaIndices);
-		const GrassInstances::ShapeRow& SlotRow(std::uint32_t a_slot) const;
-		const std::vector<GrassInstances::Instance>* SlotInstances(std::uint32_t a_slot) const;
+		/** @brief A free slot has a count of 0 and no instances. */
+		const GrassInstances::ShapeRow& SlotRow(std::uint32_t a_slot) const { return groups[a_slot].row; }
+		const std::vector<GrassInstances::Instance>& SlotInstances(std::uint32_t a_slot) const { return groups[a_slot].instances; }
 		const GrassInstances::MeshRow& MeshSlotRow(std::uint32_t a_slot) const;
 		/** @brief Null when the slot is free. */
 		const Mesh* MeshIn(std::uint32_t a_slot) const { return meshes.In(a_slot); }
@@ -226,8 +226,7 @@ namespace DCLF::Features::Grass
 		Buckets buckets;
 		ankerl::unordered_dense::map<BucketKey, std::uint32_t, BucketKeyHash> bucketIndex;
 		MarkedSlots shapeSlots, bucketSlots;
-		std::vector<const void*> slotShapes;  // null when free
-		std::vector<Group> groups;            // by shape slot
+		std::vector<Group> groups;  // by shape slot, empty when free
 		bool totalsChanged = false;
 		LeasedMeshes<Mesh> meshes;
 		// A mesh's range stays where it is while the mesh lives. GrassIndicesCS writes every range again each frame before the draws, so a range

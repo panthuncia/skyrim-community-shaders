@@ -322,32 +322,24 @@ namespace DCLF::Features::Grass
 			return kBound;
 		}
 
-		Util::Outcome BindSamplers(Bucket& a_bucket)
+		// Clamped as BSGrassShader::SetupTechnique does. With wrap, the opposite edge's stems bleed into the card's corners.
+		bool BindSamplers(OwnedRow<BucketRow>& a_row, const BucketKey& a_key)
 		{
-			if (a_bucket.samplersBound)
-				return kBound;
-			OwnedRow<BucketRow> row(a_bucket.row.Plain());
-			// Clamped as BSGrassShader::SetupTechnique does. With wrap, the opposite edge's stems bleed into the card's corners.
 			constexpr std::uint32_t kDiffuseAddress = 0;
-			if (!BindSampler(row, &BucketRow::depthSampler, kDiffuseAddress, 2) || !BindSampler(row, &BucketRow::colourSampler, kDiffuseAddress, 3) ||
-				(a_bucket.key.pbr && !BindSampler(row, &BucketRow::pbrSampler, std::min(a_bucket.key.clampMode, 3u), 3)))
-				return { .why = "it has no sampler" };
-			a_bucket.row = std::move(row);
-			a_bucket.samplersBound = true;
-			return kBound;
+			return BindSampler(a_row, &BucketRow::depthSampler, kDiffuseAddress, 2) && BindSampler(a_row, &BucketRow::colourSampler, kDiffuseAddress, 3) &&
+			       (!a_key.pbr || BindSampler(a_row, &BucketRow::pbrSampler, std::min(a_key.clampMode, 3u), 3));
 		}
 
 		// False when a tier has to be tried again.
 		bool BindBucket(Bucket& a_bucket)
 		{
-			const Util::Outcome samplers = BindSamplers(a_bucket);
-			a_bucket.row.Plain().pbrParams1[3] = ViewOf(a_bucket.tiers[0].textures.displacement) ? a_bucket.source.displacementScale : 0.0f;
+			a_bucket.row.pbrParams1[3] = ViewOf(a_bucket.tiers[0].textures.displacement) ? a_bucket.source.displacementScale : 0.0f;
 			bool bound = true;
 			for (std::uint32_t t = 0; t < kTiers; ++t) {
 				auto& tier = a_bucket.tiers[t];
 				if (!a_bucket.meshes[t])
 					continue;
-				const Util::Outcome outcome = samplers.Ready() ? BindTier(tier, a_bucket.key.pbr) : samplers;
+				const Util::Outcome outcome = BindTier(tier, a_bucket.key.pbr);
 				if (outcome.Ready())
 					continue;
 				bound = false;
@@ -359,17 +351,19 @@ namespace DCLF::Features::Grass
 			return bound;
 		}
 
-		// Until a LOD tier has all its textures, a more detailed one stands in for it. Without the full mesh's, the bucket draws nothing.
-		void SendBucket(const Bucket& a_bucket, const GrassTables& a_tables, Draws::LatchedUploads& a_uploads, std::uint64_t a_offset)
+		// Until a LOD tier has all its textures, a more detailed one stands in for it. Without the full mesh's, or without the samplers, the bucket draws
+		// nothing. False without the samplers, which can be there at a later commit.
+		bool SendBucket(const Bucket& a_bucket, const GrassTables& a_tables, Draws::LatchedUploads& a_uploads, std::uint64_t a_offset)
 		{
-			OwnedRow<BucketRow> row = a_bucket.row;
+			OwnedRow<BucketRow> row(a_bucket.row);
+			const bool samplers = BindSamplers(row, a_bucket.key);
 			auto& plain = row.Plain();
 			plain.pbrParams1[2] *= a_tables.emissiveScale;
 			constexpr std::array<std::uint32_t, kTiers> kTierFlags{ 0u, kBucketTierOne, kBucketTierTwo };
 			for (std::uint32_t t = 0; t < kTiers; ++t) {
 				const auto& tier = a_bucket.tiers[t];
 				const std::uint64_t offset = a_offset + offsetof(BucketEntry, textures) + t * sizeof(TextureRow);
-				if (tier.drawable && a_bucket.samplersBound) {
+				if (tier.drawable && samplers) {
 					a_uploads(a_tables.buckets, tier.row, offset);
 					continue;
 				}
@@ -382,6 +376,7 @@ namespace DCLF::Features::Grass
 					plain.mesh[t] = kNoMesh;
 			}
 			a_uploads(a_tables.buckets, row, a_offset);
+			return samplers;
 		}
 
 		// A superseded import still holds its old storage until its tier is bound again.
@@ -465,7 +460,7 @@ namespace DCLF::Features::Grass
 			tables->frame = make(instances, sizeof(InstanceFrame), true, "cs.dclf.grass-frame", instanceGrowth, instanceShrink);
 			tables->visible = make(instances, kVisibleUnitBytes, true, "cs.dclf.grass-visible", instanceGrowth, instanceShrink);
 			tables->shapes = make(kInitialShapes, sizeof(ShapeRow), false, "cs.dclf.grass-shapes");
-			tables->buckets = make(kMaxBuckets, sizeof(BucketEntry), false, "cs.dclf.grass-buckets");
+			tables->buckets = Draws::CreateWords(kMaxBuckets * sizeof(BucketEntry) / 4, false, "cs.dclf.grass-buckets");
 			tables->meshes = make(kInitialMeshes, sizeof(MeshRow), false, "cs.dclf.grass-meshes");
 			tables->draw = Draws::CreateWords(sizeof(DrawRow) / 4, false, "cs.dclf.grass-draw");
 			tables->draws = Draws::CreateWords(kDrawsBytes / 4, true, "cs.dclf.grass-draws");
@@ -475,14 +470,16 @@ namespace DCLF::Features::Grass
 			// Only checks that refs can be made. Each frame's draw row carries the real ones.
 			auto refOf = [&](org::Buffer& a_buffer) { return RenderGraph::DeclaredRefOf(device, a_buffer); };
 			tables->drawRef = refOf(*tables->draw);
+			tables->bucketsRef = refOf(*tables->buckets);
 			tables->lightRef = refOf(*tables->light);
-			bool addressed = tables->drawRef && tables->lightRef;
-			for (const auto* table : { &tables->instances, &tables->owners, &tables->frame, &tables->visible, &tables->shapes, &tables->buckets, &tables->meshes, &tables->indexArena })
+			bool addressed = tables->drawRef && tables->bucketsRef && tables->lightRef;
+			for (const auto* table : { &tables->instances, &tables->owners, &tables->frame, &tables->visible, &tables->shapes, &tables->meshes, &tables->indexArena })
 				addressed = addressed && static_cast<bool>(refOf(*(*table)->Get()));
 			if (!addressed)
 				::RenderGraph::Fatal("Drawcall Limit Fix", "grass's tables have no buffer view ref");
 			a_setup.Plain(tables->draw);
 			a_setup.Plain(tables->draws);
+			a_setup.Plain(tables->buckets);
 			a_setup.Plain(tables->light);
 			a_setup.Latched(tables->draw, sizeof(DrawRow));
 			a_setup.Latched(tables->draws, sizeof(DrawsHeader));
@@ -513,7 +510,6 @@ namespace DCLF::Features::Grass
 			const auto floor = [&](std::uint32_t a_input, std::uint32_t a_initial) { return std::max<std::uint64_t>(inputs[a_input], a_initial); };
 			RequireInstances(a_requirements.build, tables, floor(kInstanceSlotsInput, kInitialInstances));
 			set.Require(a_requirements.build, tables.shapes, floor(kShapeSlotsInput, kInitialShapes));
-			set.Require(a_requirements.build, tables.buckets, kMaxBuckets);
 			set.Require(a_requirements.build, tables.meshes, floor(kMeshSlotsInput, kInitialMeshes));
 			set.Require(a_requirements.build, tables.indexArena, (floor(kArenaIndicesInput, kInitialArenaIndices) + kArenaUnitIndices - 1) / kArenaUnitIndices);
 		}
@@ -537,7 +533,6 @@ namespace DCLF::Features::Grass
 			const std::uint64_t instances = std::min({ a_sealed.Of(*a_tables.instances).units, a_sealed.Of(*a_tables.owners).units, a_sealed.Of(*a_tables.frame).units,
 				a_sealed.Of(*a_tables.visible).units });
 			return a_mirror.InstanceSlots() <= instances && a_mirror.ShapeSlots() <= a_sealed.Of(*a_tables.shapes).units &&
-			       a_mirror.BucketSlots() <= a_sealed.Of(*a_tables.buckets).units &&
 			       a_mirror.MeshSlots() <= a_sealed.Of(*a_tables.meshes).units && a_mirror.IndexArenaEnd() <= ArenaIndices(a_sealed, a_tables);
 		}
 
@@ -558,7 +553,7 @@ namespace DCLF::Features::Grass
 		void ClearUnsentMeshes(const Draws::NamedVersions& a_sealed, const GrassTables& a_tables, Draws::LatchedUploads& a_uploads, std::uint32_t a_first)
 		{
 			const auto& meshes = a_sealed.Of(*a_tables.meshes);
-			if (a_tables.filled[4].Holds(meshes) || meshes.units <= a_first)
+			if (a_tables.filled[3].Holds(meshes) || meshes.units <= a_first)
 				return;
 			const std::vector<MeshRow> none(meshes.units - a_first);
 			a_uploads(a_tables.meshes, none.data(), none.size() * sizeof(MeshRow), std::uint64_t(a_first) * sizeof(MeshRow));
@@ -571,9 +566,8 @@ namespace DCLF::Features::Grass
 			const auto& instances = a_sealed.Of(*a_tables.instances);
 			const auto& owners = a_sealed.Of(*a_tables.owners);
 			const auto& shapes = a_sealed.Of(*a_tables.shapes);
-			const auto& buckets = a_sealed.Of(*a_tables.buckets);
 			const auto& meshes = a_sealed.Of(*a_tables.meshes);
-			if (!filled[0].Holds(instances) || !filled[1].Holds(owners) || !filled[2].Holds(shapes) || !filled[3].Holds(buckets) || !filled[4].Holds(meshes))
+			if (!filled[0].Holds(instances) || !filled[1].Holds(owners) || !filled[2].Holds(shapes) || !filled[3].Holds(meshes))
 				a_mirror.MarkAllChanged();
 			ClearUnsentMeshes(a_sealed, a_tables, a_uploads, a_mirror.MeshSlots());
 			for (const std::uint32_t slot : std::exchange(a_tables.unbound, {}))
@@ -592,11 +586,11 @@ namespace DCLF::Features::Grass
 			for (const std::uint32_t slot : changes.shapes) {
 				const auto& row = a_mirror.SlotRow(slot);
 				a_uploads(a_tables.shapes, &row, sizeof(row), std::uint64_t(slot) * sizeof(ShapeRow));
-				const auto* records = a_mirror.SlotInstances(slot);
-				if (!records || records->empty())
+				const auto& records = a_mirror.SlotInstances(slot);
+				if (records.empty())
 					continue;
-				a_uploads(a_tables.instances, records->data(), records->size() * sizeof(Instance), std::uint64_t(row.firstInstance) * sizeof(Instance));
-				const std::vector<std::uint32_t> owner(records->size(), slot);
+				a_uploads(a_tables.instances, records.data(), records.size() * sizeof(Instance), std::uint64_t(row.firstInstance) * sizeof(Instance));
+				const std::vector<std::uint32_t> owner(records.size(), slot);
 				a_uploads(a_tables.owners, owner.data(), owner.size() * 4, std::uint64_t(row.firstInstance) * 4);
 			}
 			for (const std::uint32_t mesh : changes.meshes) {
@@ -612,13 +606,13 @@ namespace DCLF::Features::Grass
 					a_uploads(a_tables.buckets, &none, sizeof(none), offset);
 					continue;
 				}
-				if (!BindBucket(*bucket)) {
+				const bool bound = BindBucket(*bucket);
+				if (!SendBucket(*bucket, a_tables, a_uploads, offset) || !bound) {
 					a_tables.unbound.push_back(slot);
 					++a_tables.unboundBuckets;
 				}
-				SendBucket(*bucket, a_tables, a_uploads, offset);
 			}
-			for (std::size_t i = 0; const auto* named : { &instances, &owners, &shapes, &buckets, &meshes })
+			for (std::size_t i = 0; const auto* named : { &instances, &owners, &shapes, &meshes })
 				filled[i++].Filled(*named);
 			if (!changes.buckets.empty() && TextureStreaming::Enabled())
 				PublishViews(a_mirror);
@@ -682,14 +676,15 @@ namespace DCLF::Features::Grass
 		}
 
 		// Every depth commit zeroes the header and both count arrays, so no pass that may not run owns the reset.
-		void WriteDrawRow(const Draws::NamedVersions& a_sealed, const Mirror& a_mirror, GrassTables& a_tables, Draws::LatchedUploads& a_uploads, bool a_draw,
+		// False when the row draws nothing.
+		bool WriteDrawRow(const Draws::NamedVersions& a_sealed, const Mirror& a_mirror, GrassTables& a_tables, Draws::LatchedUploads& a_uploads, bool a_draw,
 			std::uint32_t a_frame)
 		{
 			OwnedRow<DrawRow> owned;
 			auto& row = owned.Plain();
 			row.instances = DCLF::RefOf(a_sealed.Of(*a_tables.instances));
 			row.shapes = DCLF::RefOf(a_sealed.Of(*a_tables.shapes));
-			row.buckets = DCLF::RefOf(a_sealed.Of(*a_tables.buckets));
+			row.buckets = a_tables.bucketsRef;
 			row.meshes = DCLF::RefOf(a_sealed.Of(*a_tables.meshes));
 			row.owners = DCLF::RefOf(a_sealed.Of(*a_tables.owners));
 			row.frame = DCLF::RefOf(a_sealed.Of(*a_tables.frame));
@@ -725,8 +720,7 @@ namespace DCLF::Features::Grass
 			a_uploads(a_tables.draws, &header, sizeof(header), 0);
 			static const std::vector<std::uint32_t> zeroCounts(2 * kMaxDrawSlots, 0u);
 			a_uploads(a_tables.draws, zeroCounts.data(), zeroCounts.size() * 4, kCountsOffset);
-			if (row.instanceSlots)
-				a_tables.ready.store(true, std::memory_order_release);
+			return row.instanceSlots != 0;
 		}
 
 		// A version made since the last upload holds undefined memory, and a smaller one may have no room for the last sent instances.
@@ -734,18 +728,14 @@ namespace DCLF::Features::Grass
 		{
 			const auto& filled = a_tables.filled;
 			return filled[0].Holds(a_sealed.Of(*a_tables.instances)) && filled[1].Holds(a_sealed.Of(*a_tables.owners)) &&
-			       filled[2].Holds(a_sealed.Of(*a_tables.shapes)) && filled[3].Holds(a_sealed.Of(*a_tables.buckets)) &&
-			       filled[4].Holds(a_sealed.Of(*a_tables.meshes)) &&
+			       filled[2].Holds(a_sealed.Of(*a_tables.shapes)) && filled[3].Holds(a_sealed.Of(*a_tables.meshes)) &&
 			       a_tables.sentInstanceSlots <= std::min(a_sealed.Of(*a_tables.frame).units, a_sealed.Of(*a_tables.visible).units);
 		}
 
-		// An outgrown mirror keeps its changes, and the commit draws the last sent state until the tables have grown.
-		void UploadGrass(const Draws::NamedVersions& a_sealed, Mirror& a_mirror, GrassTables& a_tables, Draws::LatchedUploads& a_uploads,
+		// An outgrown mirror keeps its changes, and the commit draws the last sent state until the tables have grown. False when it draws nothing.
+		bool UploadGrass(const Draws::NamedVersions& a_sealed, Mirror& a_mirror, GrassTables& a_tables, Draws::LatchedUploads& a_uploads,
 			std::vector<std::shared_ptr<const void>>& a_owners, bool a_owned, std::uint32_t a_frame)
 		{
-			a_tables.ready.store(false, std::memory_order_release);
-			if (!a_tables.instances)
-				return;
 			a_mirror.FollowMoves();
 			const bool fits = Fits(a_sealed, a_mirror, a_tables);
 			if (fits) {
@@ -760,7 +750,7 @@ namespace DCLF::Features::Grass
 				++a_tables.outgrown;
 			}
 			++a_tables.uploads;
-			WriteDrawRow(a_sealed, a_mirror, a_tables, a_uploads, a_owned && HoldsSentRows(a_sealed, a_tables), a_frame);
+			return WriteDrawRow(a_sealed, a_mirror, a_tables, a_uploads, a_owned && HoldsSentRows(a_sealed, a_tables), a_frame);
 		}
 
 		void Commit(const Api::CommitContext& a_commit)
@@ -772,13 +762,13 @@ namespace DCLF::Features::Grass
 				return;
 			auto& mirror = RenderMirror();
 			const bool owned = IndirectDraws::Get().DrawFamilyOwned(Api::DrawFamily::Grass);
-			UploadGrass(a_commit.adopted, mirror, *tables, *a_commit.latched, a_commit.executionOwners, owned, a_commit.frame);
+			const bool drawn = UploadGrass(a_commit.adopted, mirror, *tables, *a_commit.latched, a_commit.executionOwners, owned, a_commit.frame);
 			// Nothing else draws grass, so this leaves a visible hole.
-			if (owned && mirror.InstanceSlots() && !tables->ready.load(std::memory_order_acquire) && tables->missedCommits++ < 8)
+			if (owned && mirror.InstanceSlots() && !drawn && tables->missedCommits++ < 8)
 				logger::warn(
-					"[DCLF] grass: frame {}: the depth commit could not draw (tables {} of {} instance slots, {} of {} bucket "
+					"[DCLF] grass: frame {}: the depth commit could not draw (tables {} of {} instance slots, {} bucket "
 					"slots, {} of {} shape slots, {} of {} mesh slots)",
-					a_commit.frame, mirror.InstanceSlots(), a_commit.adopted.Of(*tables->instances).units, mirror.BucketSlots(), a_commit.adopted.Of(*tables->buckets).units,
+					a_commit.frame, mirror.InstanceSlots(), a_commit.adopted.Of(*tables->instances).units, mirror.BucketSlots(),
 					mirror.ShapeSlots(), a_commit.adopted.Of(*tables->shapes).units, mirror.MeshSlots(), a_commit.adopted.Of(*tables->meshes).units);
 		}
 	}
