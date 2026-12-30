@@ -276,11 +276,6 @@ namespace SceneRenderer
 		bool MirrorSubtree(const void* a_root, Ineligible a_reason, std::vector<std::pair<RE::BSGeometry*, Ineligible>>& a_out) const;
 		RE::NiNode* MirrorCategoryNode(const void* a_object, Ineligible& a_reason, bool& a_unmirrored) const;
 		void PrepareMirrorCaptures(const std::vector<const SceneCapture::Records*>& a_captures, std::size_t a_records);
-		void PinBatch(const std::vector<RE::NiPointer<RE::NiRefObject>>& a_pins)
-		{
-			for (const auto& pin : a_pins)
-				batchPins.insert_or_assign(pin.get(), pin.get());
-		}
 		template <class T>
 		RE::NiPointer<T> Pinned(const T* a_key)
 		{
@@ -310,6 +305,8 @@ namespace SceneRenderer
 		/** @brief The nearest ancestor of the ancestor value's classes, or null. */
 		const void* AncestorKeyOf(const void* a_object) const;
 		void ApplyMirrorEvents(const EventBatch& a_batch, BatchIndex& a_index);
+		/** @brief Also names what the walk must look at for it. */
+		void ApplyMirrorUpdate(SceneCapture::Update& a_update);
 		/** @brief Hands back the pins of the records let go, then keeps the batch's pins of the records the mirror holds. */
 		void PinRecords(const EventBatch& a_batch, std::span<const void* const> a_letGo);
 		/** @brief The main thread compares the mesh of each geometry whose record names one a plugin released. */
@@ -431,6 +428,9 @@ namespace SceneRenderer
 		{
 			return (a_switch.kind & SceneCapture::kKindSwitch) && a_switch.switchChild && a_switch.switchChild == a_child && a_switch.switchCurrent;
 		}
+		/** @brief a_visit(RE::BSGeometry*, Tracked&) for a_node and all below it in the mirror. */
+		template <class Visit>
+		void ForEachTrackedUnder(const void* a_node, Visit&& a_visit);
 		void ApplySwitchesSelected(bool a_full);
 		/** @brief Takes each engine queue only up to where it stood when the pass began. */
 		std::shared_ptr<EventBatch> CollectEvents();
