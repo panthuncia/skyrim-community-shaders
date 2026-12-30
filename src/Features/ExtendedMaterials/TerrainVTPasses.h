@@ -147,9 +147,6 @@ public:
 	/** @brief a_on: this frame has land to page. */
 	void SetFeedback(bool a_on);
 
-	/** @brief A commit's land programs sample the pages. The health line fails without any. */
-	void NoteRead();
-
 	/** @brief Drops the feedback of every run committed so far: after a worldspace change it names the previous world's pages. */
 	void DropFeedback();
 

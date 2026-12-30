@@ -9,12 +9,13 @@
 
 #include <ORGModuleServices/Async/LatestSlot.h>
 #include <atomic>
-#include <chrono>
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -60,6 +61,15 @@ public:
 	/** @brief Render thread: the pages whose loaded land this frame should draw, or null. Draw all of them or none (LandDrawn). */
 	const Plan* LandToDraw() const;
 	void LandDrawn() { landDrawn = true; }
+	/** @brief Why LandToDraw's pages were not drawn this frame. */
+	enum class NotDrawn : std::uint8_t
+	{
+		NotCovered,   // the land view has no draws of this scene yet
+		StaleInputs,  // its culling inputs are not this frame's
+		NoResources,
+		Failed,
+	};
+	void LandNotDrawn(NotDrawn a_why) { ++notDrawn[static_cast<std::size_t>(a_why)]; }
 
 	/** @brief Adds the loaded land quads of one scene, which it holds. The lane calls it at most once, and drops it. */
 	using LandQuads = std::function<void(std::vector<TerrainVTBake::GraphQuad>&)>;
@@ -74,8 +84,10 @@ public:
 	/** @brief Any thread. The LAND is read again as well, as in a new worldspace: its textures can differ with the season. */
 	void Reread() { reread.store(true, std::memory_order_relaxed); }
 
-	/** @brief Render thread. Over the last window. */
+	/** @brief Render thread. Over the last window of kWindow passes with land on screen. */
 	const TerrainVT::Counters& Shown();
+	/** @brief Shown() as the log's line. Render thread. */
+	std::string Describe() { return Describe(Shown()); }
 
 	/** @brief TerrainVT::Crowded, as of the lane's last pass. Any thread. */
 	bool Crowded() const { return crowded.load(std::memory_order_relaxed); }
@@ -90,6 +102,9 @@ public:
 	void SetTestMode(TestMode a_mode) { testMode.store(a_mode, std::memory_order_relaxed); }
 
 private:
+	static constexpr std::uint32_t kWindow = 600;
+	using NotDrawnCounts = decltype(TerrainVT::Counters::notDrawn);
+
 	struct State
 	{
 		LodTerrain::View view;
@@ -99,6 +114,7 @@ private:
 		std::uint32_t tileRows = 0;  // changes only with view.world
 		bool pages = true;
 		bool broken = false;
+		bool counts = false;  // land is on screen, and no load holds the picture back
 	};
 	struct Feedback
 	{
@@ -109,6 +125,7 @@ private:
 	{
 		std::uint32_t baked = 0;                           // bit i is set when page i of the plan baked
 		std::shared_ptr<const LandscapeSeamsDrawn> seams;  // the drawn land has these seams or newer ones
+		NotDrawnCounts notDrawn{};                         // since the last report
 	};
 	using Event = std::variant<std::monostate, Done, LandQuads>;
 
@@ -122,6 +139,7 @@ private:
 	void ScanLand(const LandQuads& a_land);
 	void Finish(const Done& a_done);
 	void Report();
+	static std::string Describe(const TerrainVT::Counters& a_window);
 
 	TerrainVT& residency;
 	TerrainVTBake& bake;
@@ -151,6 +169,7 @@ private:
 	bool tableStale = false;     // the GPU's page table is another worldspace's or another pool's
 	bool windowStale = false;    // and so are its window's constants
 	bool landDrawn = false;
+	NotDrawnCounts notDrawn{};
 	std::vector<std::shared_ptr<const TerrainVTPasses::Upload>> groundTaken;  // until submitted. A dropped stage's go with the next.
 	bool workTaken = false;                                                   // work was taken and is not submitted yet
 	std::optional<Done> report;                                               // that work's plan, for the lane
@@ -164,6 +183,5 @@ private:
 	std::vector<PlannedPage> planned;
 	std::uint64_t laneWorld = 0;
 	std::vector<TerrainVTBake::GraphQuad> quads;
-	std::chrono::steady_clock::time_point windowStart{};
-	bool reported = false;  // the last window's line was logged with bakes in it
+	bool baked = false, bakedLand = false;  // a page ever finished, and one with loaded land
 };

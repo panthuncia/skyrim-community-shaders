@@ -1,11 +1,14 @@
 #include "Features/ExtendedMaterials/TerrainPages.h"
 
+#include "Features/DrawcallLimitFix.h"
+#include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "Snapshot/Holders.h"
 #include "Utils/Zones.h"
 
 #include <algorithm>
 #include <cstddef>
+#include <format>
 #include <utility>
 
 namespace
@@ -89,7 +92,9 @@ void TerrainPages::BeginFrame(const std::vector<LandCell>& a_landCells, const st
 	// Without land there is nothing to page, and the lane has cleared its state once it saw the change.
 	if (!worldSpace && !changed)
 		return;
-	states.Post(std::make_unique<State>(view, a_landCells, seams, a_contentKey * 31 + resets.load(std::memory_order_relaxed), tileRows, mode != TestMode::Direct, mode == TestMode::Broken));
+	// The world's frames under a kept loading screen wait for shaders and textures, for as long as those take.
+	const bool counts = a_land && !globals::features::drawcallLimitFix.LoadHeld();
+	states.Post(std::make_unique<State>(view, a_landCells, seams, a_contentKey * 31 + resets.load(std::memory_order_relaxed), tileRows, mode != TestMode::Direct, mode == TestMode::Broken, counts));
 	(void)lane->Notify();
 }
 
@@ -140,7 +145,7 @@ TerrainVTPasses::Work TerrainPages::TakeWork()
 	if (!plan)
 		return work;
 	workTaken = true;
-	Done done{ .seams = seams };
+	Done done{ .seams = seams, .notDrawn = std::exchange(notDrawn, {}) };
 	if (current) {
 		for (std::uint32_t i = 0; i < plan->pages.size(); ++i) {
 			const auto& [page, rect, land] = plan->pages[i];
@@ -180,12 +185,17 @@ void TerrainPages::ScanLand(const LandQuads& a_land)
 void TerrainPages::Finish(const Done& a_done)
 {
 	outstanding = false;
+	for (std::size_t i = 0; i < a_done.notDrawn.size(); ++i)
+		residency.counters.notDrawn[i] += a_done.notDrawn[i];
 	// Seams that came since the frame drew the land mark its pages stale after this.
 	bake.SetSeams(residency, a_done.seams);
 	for (std::uint32_t i = 0; i < planned.size(); ++i) {
 		const auto& [page, rect, land] = planned[i];
 		if (!((a_done.baked >> i) & 1))
 			continue;
+		baked = true;
+		bakedLand |= land;
+		residency.counters.landPages += land;
 		// The quads are now those of the scene that drew the land, so land that left it meanwhile makes the page incomplete.
 		residency.FinishPage(page, bake.GraphBakeOf(residency, page) == TerrainVTBake::GraphBake::Complete && land == bake.GraphQuadsUnder(page));
 	}
@@ -270,18 +280,26 @@ void TerrainPages::Run()
 
 void TerrainPages::Report()
 {
-	++residency.counters.frames;
-	const auto now = std::chrono::steady_clock::now();
-	if (now - windowStart < std::chrono::seconds(2))
+	if (!state.counts || ++residency.counters.frames < kWindow)
 		return;
-	windowStart = now;
-	residency.CloseWindow();
-	const auto& k = residency.shown;
+	const auto k = residency.CloseWindow();
 	windows.Post(std::make_unique<TerrainVT::Counters>(k));
-	// A line per window with bakes, and one for the first window without, which says that the pages have settled.
-	const bool baked = k.finished + k.incomplete != 0;
-	if (std::exchange(reported, baked) || baked)
-		logger::debug("[Extended Materials] terrain pages: {} asked for now, {} waiting; {} baked, {} of them again, {} without all their land, over {} passes; first shown after {:.0f} ms (median), {:.0f} ms (95%), {:.0f} ms (longest); {} of {} tiles, {} taken from other pages, {} not found; {:.2f}% of the view blends its layers itself, {:.1f}% shows a coarser page; {} passes had no free staging",
-			k.requested, k.pending, k.finished + k.incomplete, k.finished + k.incomplete - k.firstShown, k.incomplete, k.frames, k.delayMedian, k.delayP95, k.delayMax, k.tilesUsed, k.tileCount, k.lruEvicted, k.allocFailed,
-			k.blocks ? 100.0 * k.directBlocks / k.blocks : 0.0, k.blocks ? 100.0 * k.coarseBlocks / k.blocks : 0.0, k.stagingWaits);
+	logger::info("{}", Describe(k));
+	// A still view bakes nothing, so only a page ever baked counts.
+	const char* missing = !k.readbacks ? "no feedback readback arrived" :
+	                      !k.marked    ? "no page marked" :
+	                      !baked       ? "no page baked" :
+	                      !bakedLand   ? "no page baked with loaded land" :
+	                                     nullptr;
+	if (missing)
+		logger::error("[Extended Materials] terrain pages: {} over {} frames with land", missing, k.frames);
+}
+
+std::string TerrainPages::Describe(const TerrainVT::Counters& a_window)
+{
+	const auto& k = a_window;
+	return std::format("[Extended Materials] terrain pages: over {} frames with land {} readbacks, {} pages baked, {} with loaded land, {} without all of it; {} asked for now, {} waiting; "
+					   "{} of {} tiles, {} taken from other pages, {} not found; land not drawn in {} frames without its draws, {} with stale inputs, {} without resources, {} failed; {} passes had no free staging",
+		k.frames, k.readbacks, k.finished + k.incomplete, k.landPages, k.incomplete, k.requested, k.pending, k.tilesUsed, k.tileCount, k.lruEvicted, k.allocFailed, k.notDrawn[0], k.notDrawn[1],
+		k.notDrawn[2], k.notDrawn[3], k.stagingWaits);
 }

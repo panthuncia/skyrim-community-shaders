@@ -1,7 +1,6 @@
 #pragma once
 
 #include <array>
-#include <chrono>
 #include <functional>
 #include <memory>
 #include <unordered_map>
@@ -35,9 +34,8 @@ public:
 	/// between neighbouring pages, so a shorter age evicts pages still on screen.
 	static constexpr uint32_t kEvictAge = 16;
 
-	/// Request buffer layout in uints: 16 header (the last 8 its view, from kViewOffset), kMips x 128 bitmap words, kMips x int2 window origins.
-	static constexpr uint32_t kHeaderUints = 16;
-	static constexpr uint32_t kViewOffset = 8;
+	/// Request buffer layout in uints: the view, kMips x 128 bitmap words, kMips x int2 window origins.
+	static constexpr uint32_t kHeaderUints = 8;
 	static constexpr uint32_t kBitmapUints = kTableSize * kTableSize / 32;
 	static constexpr uint32_t kOriginsOffset = kHeaderUints + kMips * kBitmapUints;
 	static constexpr uint32_t kRequestUints = kOriginsOffset + kMips * 2;
@@ -130,23 +128,22 @@ public:
 	 */
 	bool Crowded() const { return crowded; }
 
-	/** @brief Starts a new window of the counters, with the last one in `shown`. */
-	void CloseWindow();
-
-	/// Residency counters, summed over a window of a few seconds; the Debug section shows the last window.
+	/// What the pages did, summed over a window of TerrainPages' passes.
 	struct Counters
 	{
 		uint32_t frames = 0, readbacks = 0, requested = 0, taken = 0, allocFailed = 0, lruEvicted = 0, rectEvicted = 0,
 				 allEvicted = 0, entriesCleared = 0, finished = 0, incomplete = 0, skipped = 0, cellChanges = 0, lodUploads = 0;
-		uint32_t pending = 0, tilesUsed = 0, tilesReady = 0;      // at the end of the window
-		std::array<uint32_t, 12> requestedPerMip{};               // last readback, ready pages included
-		uint32_t stagingWaits = 0;                                // lane passes that planned nothing: no staging region was free
-		uint32_t firstShown = 0;                                  // finished pages that showed nothing before
-		uint32_t blocks = 0, directBlocks = 0, coarseBlocks = 0;  // feedback blocks: all, without a page, with a coarser one
-		// At the end of the window, over the pages first shown and still asked for: from the first request to the bake, milliseconds. And the pool's size.
-		float delayMedian = 0.0f, delayP95 = 0.0f, delayMax = 0.0f;
-		uint32_t tileCount = 0;
-	} counters, shown;
+		uint32_t pending = 0, tilesUsed = 0, tilesReady = 0;  // at the end of the window
+		std::array<uint32_t, 12> requestedPerMip{};           // last readback, ready pages included
+		uint32_t stagingWaits = 0;           // passes that planned nothing: no staging region was free
+		uint32_t marked = 0;                 // pages the feedback marked, ready ones included, over all readbacks
+		uint32_t landPages = 0;              // finished pages with loaded land in them
+		std::array<uint32_t, 4> notDrawn{};  // frames whose planned land was not drawn, by TerrainPages::NotDrawn
+		uint32_t tileCount = 0;              // the pool's size
+	} counters;
+
+	/** @brief The counters' window, which ends here. */
+	Counters CloseWindow();
 
 private:
 	struct Tile
@@ -196,8 +193,6 @@ private:
 	std::unordered_map<uint64_t, uint32_t> resident;  // page key -> tile index
 	std::vector<Page> pending;                        // requested, not baked, from the latest readback
 	uint32_t readbackSerial = 0;
-	View view;                                                                  // the first of the readbacks that share it (SameView)
+	View view;  // the first of the readbacks that share it (SameView)
 	uint32_t viewSerial = 0;
-	std::unordered_map<uint64_t, std::chrono::steady_clock::time_point> asked;  // pages without a published tile, and when first requested
-	std::vector<float> delays;                                                  // of the window's pages, as delayMedian
 };

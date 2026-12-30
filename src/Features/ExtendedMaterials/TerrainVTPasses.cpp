@@ -1,10 +1,10 @@
 
 #include "Features/ExtendedMaterials/TerrainVTPasses.h"
 
-#include "Features/DrawcallLimitFix.h"
 #include "Features/ExtendedMaterials/LodTerrain.h"
 #include "Features/ExtendedMaterials/TerrainVT.h"
 #include "Features/TerrainVariation.h"
+#include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
@@ -33,7 +33,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -156,11 +155,6 @@ struct TerrainVTPasses::Impl
 	std::uint32_t lastStamp = 0;
 	std::uint32_t firstStamp = 0;
 
-	// Render thread. The health line's window (SetFeedback): frames with land, and the pages and readbacks in them.
-	std::uint32_t windowFrames = 0, windowPages = 0, windowLandPages = 0, windowReadbacks = 0, windowMarks = 0, windowReads = 0;
-	// The last readback's header: the camera's mip-0 page, as the mark pass saw it.
-	std::array<std::int32_t, 2> cameraPage{};
-	std::uint64_t totalPages = 0, totalLandPages = 0;
 };
 
 namespace
@@ -343,15 +337,11 @@ namespace
 			pages[bake.scratch] = { { bake.minX, bake.minY, bake.side, bake.side }, { static_cast<float>(bake.scratch * kTile), 0.0f, 0.0f, 0.0f } };
 			a_impl.bakeGate->OpenDraw(bake.scratch);
 			tiles.land |= bake.land ? 1u << bake.scratch : 0u;
-			a_impl.windowLandPages += bake.land ? 1 : 0;
 			used = (std::max)(used, bake.scratch + 1);
 		}
 		a_impl.bakeLatch->Write(run, 0, std::as_bytes(std::span(pages)));
 		a_impl.bakeLatch->WriteValue(run, kTilesOffset, tiles);
 		a_impl.bakeGate->OpenDispatch(kEncodeEntry, (kBlocks + 7) / 8, (kBlocks + 7) / 8, kSlices * used);
-		a_impl.windowPages += count;
-		a_impl.totalPages += count;
-		a_impl.totalLandPages += std::popcount(tiles.land);
 		a_impl.poolSlots->Store(run, std::make_shared<PoolFrame>(std::move(work.bakes)));
 	}
 
@@ -784,36 +774,7 @@ const GraphResources::Texture2D* TerrainVTPasses::LandTarget() const
 
 void TerrainVTPasses::SetFeedback(bool a_on)
 {
-	auto& state = *impl;
-	state.feedbackOn = a_on;
-	if (!a_on)
-		return;
-	// A health line every kWindow frames with land on screen. Feedback that never comes back or marks nothing, land that never
-	// bakes a page, or a texture no draw reads, is an error, which a test run's log check catches.
-	constexpr std::uint32_t kWindow = 600;
-	// The world's frames under a kept loading screen wait for shaders and textures, for as long as those take.
-	if (globals::features::drawcallLimitFix.LoadHeld())
-		return;
-	if (++state.windowFrames < kWindow)
-		return;
-	logger::info("[ORG] {}: {} pages baked, {} of them with loaded land, and {} feedback readbacks marking {} pages (camera on page {}, {}), read by {} commits, over {} frames with land, {} pages in all",
-		kName, state.windowPages, state.windowLandPages, state.windowReadbacks, state.windowMarks, state.cameraPage[0], state.cameraPage[1], state.windowReads, kWindow, state.totalPages);
-	if (!state.windowReadbacks)
-		logger::error("[ORG] {}: no feedback readback arrived over {} frames with land", kName, kWindow);
-	else if (!state.windowMarks)
-		logger::error("[ORG] {}: no page marked over {} frames with land", kName, kWindow);
-	if (!state.totalPages)
-		logger::error("[ORG] {}: no page baked over {} frames with land", kName, kWindow);
-	else if (!state.totalLandPages)
-		logger::error("[ORG] {}: no page baked with loaded land over {} frames with land", kName, kWindow);
-	if (!state.windowReads)
-		logger::error("[ORG] {}: no draw sampled the pages over {} frames with land", kName, kWindow);
-	state.windowFrames = state.windowPages = state.windowLandPages = state.windowReadbacks = state.windowMarks = state.windowReads = 0;
-}
-
-void TerrainVTPasses::NoteRead()
-{
-	++impl->windowReads;
+	impl->feedbackOn = a_on;
 }
 
 void TerrainVTPasses::DropFeedback()
@@ -834,12 +795,8 @@ std::vector<std::uint32_t> TerrainVTPasses::TakeFeedback()
 	stamps.erase(stamps.begin(), stamps.upper_bound(stamp));
 	if (!ran)
 		return {};
-	++impl->windowReadbacks;
 	std::vector<std::uint32_t> words(TerrainVT::kRequestUints);
 	std::memcpy(words.data(), bytes.data(), words.size() * sizeof(std::uint32_t));
-	for (std::uint32_t i = TerrainVT::kHeaderUints; i < TerrainVT::kOriginsOffset; ++i)
-		impl->windowMarks += static_cast<std::uint32_t>(std::popcount(words[i]));
-	impl->cameraPage = { static_cast<std::int32_t>(words[0]), static_cast<std::int32_t>(words[1]) };
 	return words;
 }
 
