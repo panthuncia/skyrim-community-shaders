@@ -43,17 +43,15 @@ namespace
 
 	constexpr const char* kClientId = "cs.hdr";
 	constexpr const char* kShader = "HDRDisplay/HDROutputCS.hlsl";
-	constexpr const char* kClearShader = "HDRDisplay/ClearSceneCS.hlsl";
-	// Both shaders' numthreads.
+	// The shader's numthreads.
 	constexpr std::uint32_t kGroupSize = 8;
 	constexpr std::int32_t kOrderBase = 100;
 	// The run gate's entries. Every pass is gated, since the UI stage runs them on every frame.
-	constexpr std::uint32_t kSceneClearEntry = 0;
-	constexpr std::uint32_t kOutputEntry = 1;
-	constexpr std::uint32_t kCopyEntry = 2;
-	constexpr std::uint32_t kUiClearEntry = 3;
-	constexpr std::uint32_t kCleanEntry = 4;
-	constexpr std::uint32_t kGateEntries = 5;
+	constexpr std::uint32_t kOutputEntry = 0;
+	constexpr std::uint32_t kCopyEntry = 1;
+	constexpr std::uint32_t kUiClearEntry = 2;
+	constexpr std::uint32_t kCleanEntry = 3;
+	constexpr std::uint32_t kGateEntries = 4;
 	// The latch holds the composite's constants, then the clean composite's.
 	constexpr std::uint32_t kCleanOffset = static_cast<std::uint32_t>(sizeof(HDRDisplay::HDRDataCB));
 
@@ -68,11 +66,6 @@ namespace
 	};
 	static_assert(sizeof(OutputBlock) == 32, "matches the shader's push block (validate-shaders.py reports 32 bytes)");
 	static_assert(sizeof(HDRDisplay::HDRDataCB) == 32, "the shader's HDROutputConstants, in 16-byte rows");
-
-	struct ClearBlock
-	{
-		Handle scene;
-	};
 
 	struct CompositeKey
 	{
@@ -96,10 +89,7 @@ struct HDRDisplayPasses::Impl
 {
 	RenderGraph::Programs::Fixed<ComputeProgram> program;
 	std::shared_ptr<org::LatchBlock> latch;
-
-	RenderGraph::Programs::Fixed<ComputeProgram> clearProgram;
 	std::shared_ptr<RenderGraph::RunGate> gate;
-	bool clearScene = false;
 
 	RenderGraph::Frame::DeclaredClientOf<const Inputs> client;
 
@@ -121,19 +111,17 @@ namespace
 		using RenderGraph::AnchorPasses::Dispatch;
 		const auto& self = HDRDisplayPasses::Get();
 		const auto scene = self.Slot(Texture::Scene), output = self.Slot(Texture::Output), ui = self.Slot(Texture::Ui);
-		const auto program = a_state.program.Get(), clearProgram = a_state.clearProgram.Get();
 		// Each pass runs only when the commit opened its gate entry.
 		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::HDROutput, kClientId, kOrderBase, a_state.latch, a_state.gate);
-		builder.Add(Dispatch{ .name = "scene-clear", .program = clearProgram, .bindings = { Bind::Uav(scene) }, .gate = kSceneClearEntry });
 		builder.Add(Dispatch{ .name = "output",
-			.program = program,
+			.program = a_state.program.Get(),
 			.bindings = { Bind::Shared(), Bind::Srv(scene), Bind::Srv(ui), Bind::Uav(output), Bind::Latch(0) },
 			.gate = kOutputEntry });
 		// The shader skips the UI texture with omitUI set, but its binding still needs a handle.
 		builder.Add(self.CleanComposite("clean-output", self.Slot(Texture::CleanOutput), kCleanOffset, kCleanEntry));
 		if (a_key.backBuffer)
 			builder.Add(RenderGraph::AnchorPasses::Copy{ .name = "back-buffer", .source = output, .target = a_key.backBuffer, .gate = kCopyEntry });
-		builder.Add(Dispatch{ .name = "ui-clear", .program = clearProgram, .bindings = { Bind::Uav(ui) }, .gate = kUiClearEntry });
+		builder.Add(RenderGraph::AnchorPasses::Clear{ .name = "ui-clear", .target = ui, .gate = kUiClearEntry });
 		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal("HDR Display");
 		logger::info("[ORG] HDR Display: the composite is registered for the next revision ({}x{}, back buffer copy {})", a_key.display.width,
@@ -193,8 +181,6 @@ void HDRDisplayPasses::Setup()
 	state->program = RenderGraph::Programs::Queue("HDRDisplay", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<OutputBlock>() });
 	state->latch = RenderGraph::MakeLatch("cs.hdr.latch", static_cast<std::uint32_t>(2 * sizeof(HDRDisplay::HDRDataCB)));
 	state->gate = RenderGraph::RunGate::Create("cs.hdr.gate", kGateEntries);
-	state->clearProgram = RenderGraph::Programs::Queue("HDRDisplay",
-		ComputeProgram::Desc{ .source = kClearShader, .constantWords = ShaderBindings::Words<ClearBlock>(), .commonDefines = false });
 	impl = std::move(state);
 
 	using RenderGraph::Frame::DependsOn;
@@ -212,8 +198,6 @@ void HDRDisplayPasses::Setup()
 					return;
 				current.latch->WriteValue(RenderGraph::RunGate::Current(), 0, current.constants);
 				const auto& in = *held;
-				if (current.clearScene)
-					current.gate->OpenDispatch(kSceneClearEntry, in.groupsX, in.groupsY, 1);
 				current.gate->OpenDispatch(kOutputEntry, in.groupsX, in.groupsY, 1);
 				if (current.composeClean) {
 					auto clean = current.constants;
@@ -223,7 +207,7 @@ void HDRDisplayPasses::Setup()
 				}
 				if (in.copies)
 					current.gate->OpenDraw(kCopyEntry);
-				current.gate->OpenDispatch(kUiClearEntry, in.groupsX, in.groupsY, 1);
+				current.gate->OpenDispatch(kUiClearEntry, 1);
 			};
 			return MakeComposite(*Get().impl, a_key, a_client);
 		},
@@ -256,7 +240,7 @@ bool HDRDisplayPasses::TakeUIClear()
 	return std::exchange(uiCleared, false);
 }
 
-void HDRDisplayPasses::Compose(const HDRDisplay::HDRDataCB& a_constants, bool a_clearScene, bool a_clean)
+void HDRDisplayPasses::Compose(const HDRDisplay::HDRDataCB& a_constants, bool a_clean)
 {
 	uiCleared = false;
 	if (!IsActive())
@@ -279,9 +263,7 @@ void HDRDisplayPasses::Compose(const HDRDisplay::HDRDataCB& a_constants, bool a_
 	}
 	state.constants = a_constants;
 	state.composeClean = a_clean;
-	state.clearScene = a_clearScene;
 	const auto ran = FrameAnchors::Run(FrameAnchors::Anchor::HDROutput);
-	state.clearScene = false;
 	if (state.composeClean)
 		cleanFrame = globals::state->frameCount;
 	state.composeClean = false;

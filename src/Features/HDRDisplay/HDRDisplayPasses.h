@@ -10,8 +10,7 @@
 
 /**
 * @brief HDR Display's step of the UI stage (HDROutput), which only ApplyHDR taps: the composite, its copy into the back buffer, and the UI
-* texture's clear. On a movie's frame the scene is cleared first, since Bink draws into the UI texture. For a screenshot asked for with the
-* menu open, the scene is also composed alone. The client is registered whatever the HDR state. Render thread throughout.
+* texture's clear. For a screenshot asked for with the menu open, the scene is also composed alone. The client is registered whatever the HDR state. Render thread throughout.
 */
 class HDRDisplayPasses : public RenderGraph::Port<HDRDisplayPasses>
 {
@@ -39,10 +38,9 @@ public:
 
 	/**
 	* @brief Taps the step with this frame's constants. Composes nothing while the UI stage's schedule lags behind the client.
-	* @param a_clearScene Clear the scene first, for a movie's frame.
 	* @param a_clean Also compose the scene alone into the clean output.
 	*/
-	void Compose(const HDRDisplay::HDRDataCB& a_constants, bool a_clearScene = false, bool a_clean = false);
+	void Compose(const HDRDisplay::HDRDataCB& a_constants, bool a_clean = false);
 	/** @brief The clean output when this frame's Compose wrote it, else empty. */
 	FrameAnchors::Texture CleanOutputThisFrame() const;
 

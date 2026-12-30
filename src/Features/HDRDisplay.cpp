@@ -726,7 +726,6 @@ void HDRDisplay::PrepareMovieDraw()
 {
 	if (!UsesDeferredPresentComposite())
 		return;
-	sceneClearFrame = globals::state->frameCount;
 	movieDrawnFrame = globals::state->frameCount;
 }
 
@@ -831,12 +830,9 @@ void HDRDisplay::ApplyHDR()
 	ZoneScoped;
 	const HDRDataCB constants = FrameHDRData();
 
-	// PrepareMovieDraw's. One from an earlier frame is dropped.
-	const bool clearScene = std::exchange(sceneClearFrame, UINT32_MAX) == globals::state->frameCount;
-
 	// A screenshot asked for with the menu open shows no menu.
 	const bool composeClean = Menu::GetSingleton()->IsOpen() && globals::features::screenshotFeature.UserCapturePending();
-	HDRDisplayPasses::Get().Compose(constants, clearScene, composeClean);
+	HDRDisplayPasses::Get().Compose(constants, composeClean);
 }
 
 void HDRDisplay::RefreshDisplayLuminance() const
@@ -900,7 +896,8 @@ float4 HDRDisplay::GetSharedDataHDR() const
 HDRDisplay::HDRDataCB HDRDisplay::FrameHDRData()
 {
 	std::lock_guard<std::mutex> lock(settingsMutex);
-	bool isMainOrLoadingMenu = globals::state->IsMainOrLoadingMenuOpen() || movieDrawnFrame == globals::state->frameCount;
+	const bool isMovie = movieDrawnFrame == globals::state->frameCount;
+	bool isMainOrLoadingMenu = globals::state->IsMainOrLoadingMenuOpen() || isMovie;
 	// Linear Lighting keeps the pipeline linear throughout.
 	// Without it, ISHDR gamma-encodes its output even in HDR mode.
 	bool isSceneLinear = globals::features::linearLighting.IsLinearLightingActive() && !isMainOrLoadingMenu && !globals::state->IsFlatWorldMapOpen();
@@ -914,6 +911,7 @@ HDRDisplay::HDRDataCB HDRDisplay::FrameHDRData()
 	data.uiBrightness = settings.hdrUIBrightness;
 	data.isSceneLinear = isSceneLinear ? 1.f : 0.f;
 	data.isMainOrLoadingMenu = isMainOrLoadingMenu ? 1.f : 0.f;
+	data.omitScene = isMovie ? 1.f : 0.f;
 	// Effects11 ENB presets are SDR; Jiaye SDR-only tonemappers opt in via Color Grading AutoHDR.
 	data.applyAutoHDR = (applyAutoHDR || globals::features::postProcessing.WantsAutoHDR()) ? 1.f : 0.f;
 	return data;

@@ -83,7 +83,7 @@ public:
 	/** @brief Whether the adopted revision's frame is HDR. Render thread. */
 	bool IsHDREnabledForFrame() const;
 
-	/** @brief Before a Bink movie's tiles draw: with HDR on, asks the composite to clear the scene, since the movie draws into the UI texture. */
+	/** @brief Before a Bink movie's tiles draw: with HDR on, leaves the scene out of the composite, since the movie draws into the UI texture. */
 	void PrepareMovieDraw();
 	/** @brief Clears the UI texture, unless the graph cleared it after this frame's composite. */
 	void ClearUIBuffer();
@@ -137,7 +137,7 @@ public:
 		float isMainOrLoadingMenu;  ///< 1.0 = main menu/loading screen active
 		float omitUI;               ///< 1.0 = the scene alone, without the UI texture (a screenshot's clean composite)
 		float applyAutoHDR;         ///< 1.0 = expand SDR tonemap output (Effects11 or PP SDR tonemapper + AutoHDR) into HDR
-		float pad0;
+		float omitScene;            ///< 1.0 = the UI texture over black (a Bink movie's frame)
 	};
 
 	static_assert((sizeof(HDRDataCB) % 16) == 0, "CB size not padded correctly");
@@ -146,7 +146,6 @@ public:
 	HDRDataCB FrameHDRData();
 
 	uint movieDrawnFrame = UINT32_MAX;  // frameCount when a Bink movie was last drawn into the UI buffer
-	uint sceneClearFrame = UINT32_MAX;  // frameCount whose movie draw asked ApplyHDR to clear the scene
 
 	/** @brief Detects whether Windows HDR is currently active on the swap chain's monitor. */
 	static bool DetectHDR();
