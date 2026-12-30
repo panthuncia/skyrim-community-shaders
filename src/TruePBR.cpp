@@ -65,12 +65,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	EnableMicroShadows,
 	MicroShadowStrength);
 
-#define CHECK_PBR_TEXTURE(textureName)                                                                         \
-	if (!(pbrMaterial->textureName)) {                                                                         \
-		logger::warn("[TruePBR] {} missing {}; treating as nonPBR", pbrMaterial->inputFilePath, #textureName); \
-		return false;                                                                                          \
-	}
-
 namespace PNState
 {
 	/** @brief Feeds every .json in rootPath, sorted by name, to recordReader keyed by its file stem (the editor ID). */
@@ -378,7 +372,7 @@ void TruePBR::DrawSettings()
 				ImGui::TreePop();
 			}
 			if (wasEdited) {
-				UpdateMaterialObjectBinding(*selectedPbrMaterialObject);
+				PublishMaterialObjects();
 				GameThread::Write(GameWrite::kPBRMaterials, [selected = selectedPbrMaterialObject, data = *selectedPbrMaterialObject] {
 					std::lock_guard lock(BSLightingShaderMaterialPBR::AllMutex);
 					for (auto& [material, extensions] : BSLightingShaderMaterialPBR::All) {
@@ -443,7 +437,11 @@ void TruePBR::SetupResources()
 	// Live materials and geometries retain their config pointers and indices across renderer setup.
 	if (pbrMaterialObjects.empty())
 		SetupMaterialObjectData();
+	PublishMaterialObjects();
+}
 
+void TruePBR::PublishMaterialObjects()
+{
 	if (pbrMaterialObjects.empty())
 		return;
 	auto rows = std::make_shared<HybridMaterials>(pbrMaterialObjects.size());
@@ -497,15 +495,6 @@ const RE::BSFixedString& TruePBR::GetMaterialObjectKey() const
 {
 	static const RE::BSFixedString key(kMaterialObjectKey);
 	return key;
-}
-
-void TruePBR::UpdateMaterialObjectBinding(const PBRMaterialObjectData& data)
-{
-	const auto held = hybridMaterials.load();
-	auto next = held ? std::make_shared<HybridMaterials>(*held) : std::make_shared<HybridMaterials>();
-	next->resize(pbrMaterialObjects.size());
-	(*next)[data.bindingIndex] = RowOf(data);
-	hybridMaterials.store(std::move(next));
 }
 
 void TruePBR::SetupMaterialObjectData()

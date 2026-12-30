@@ -255,8 +255,8 @@ public:
 	static constexpr const char* kMaterialObjectKey = "CS_PBRMaterialObject";
 	/** @brief Returns the geometry extra-data key for the projected material's binding index. */
 	const RE::BSFixedString& GetMaterialObjectKey() const;
-	/** @brief Publishes hybridMaterials with data's values. */
-	void UpdateMaterialObjectBinding(const PBRMaterialObjectData& a_data);
+	/** @brief Publishes pbrMaterialObjects as hybridMaterials. */
+	void PublishMaterialObjects();
 
 	/** @brief Loads all PBR material object configurations from JSON files in Data/PBRMaterialObjects. */
 	void SetupMaterialObjectData();

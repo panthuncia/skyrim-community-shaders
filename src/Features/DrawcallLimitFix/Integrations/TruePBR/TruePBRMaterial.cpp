@@ -136,7 +136,7 @@ namespace DCLF::Integrations::TruePBR
 				Texture(a_slot, a_view, a_address);
 				out.SetFilterMode(a_slot, a_filter);
 			}
-			// Its own register: TruePBR's extendedRendererState.SetPSTexture.
+			// A slot of the row's own, which vanilla has no register for.
 			void FeatureTexture(std::uint32_t a_local, ID3D11ShaderResourceView* a_view) { out.FeatureTexture(a_local, a_view); }
 		};
 
@@ -339,7 +339,7 @@ namespace DCLF::Integrations::TruePBR
 		if (object) {
 			if (!a_evaluation.OwnClass() || a_evaluation.Size() < sizeof(PBR))
 				return Api::MaterialOutcome::Uncovered;
-			// CHECK_PBR_TEXTURE: a missing diffuse, normal or RMAOS returns to vanilla, with nothing written before it.
+			// A missing diffuse, normal or RMAOS returns to vanilla, with nothing written before it.
 			if (!a_evaluation.HasTexture(kDiffuse) || !a_evaluation.HasTexture(kNormal) || !a_evaluation.HasTexture(kRmaos))
 				return Api::MaterialOutcome::HandBack;
 		}

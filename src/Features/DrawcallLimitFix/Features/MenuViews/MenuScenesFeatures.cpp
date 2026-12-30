@@ -57,7 +57,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			a_run.featureTextures = indices;
 		}
 
-		/** @brief Advanced Skin's b7, textures and sampler, as its SetupGeometry hook binds them. */
+		/** @brief Advanced Skin's b7, textures and sampler. */
 		void FillSkin(const RE::BSGeometry& a_geometry, bool a_layer, Run& a_run, LightingFeatureConstants& a_out)
 		{
 			auto& skin = globals::features::skin;
