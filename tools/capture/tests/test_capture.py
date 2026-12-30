@@ -493,14 +493,13 @@ def test_diff_of_the_two_stages(tmp_path):
 
 
 def test_summary_of_contents():
-    rows = [{"kind": "epoch", "epoch": 1, "name": "sun", "otherLists": 1, "commands": {"lists": 4, "words": 9, "otherWords": 2, "changedPasses": ["cs.draw.1", "cs.draw.2"]}},
+    rows = [{"kind": "epoch", "epoch": 1, "name": "sun", "otherLists": 1, "commands": {"lists": 4}},
         {"kind": "epoch", "epoch": 2, "name": "sky", "failed": "it had no run in the frame"},
         {"kind": "pass", "epoch": 1, "batch": 0, "pass": 0, "name": "cs.sun"},
         {"kind": "copy", "epoch": 1, "batch": 0, "pass": 0, "name": "Sun"}]
-    findings, notes, about = [], [], []
-    checks.contents_summary(rows, findings, notes, about)
+    findings, about = [], []
+    checks.contents_summary(rows, findings, about)
     assert [line for _, lines in findings for line in lines] == ["  sky: it had no run in the frame", "  sun: 1 of 4 lists"]
-    assert notes[0][1] == ["  sun: 2 of 9 words"] and "  sun: cs.draw.*  (x2)" in notes[1][1]
 
 
 def values_of(copies, compute=()):

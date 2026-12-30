@@ -213,7 +213,7 @@ def summary(capture):
     else:
         frame_summary(frame, findings, notes, about)
     rows = capture.lines("frame/contents.jsonl")
-    contents_summary(rows, findings, notes, about)
+    contents_summary(rows, findings, about)
     looked = values_summary(rows, capture.copied, compute_passes(frame) if frame else set(), findings, notes, about)
     if not pictures and not looked:
         notes.append(("Nothing was looked through for NaN and infinity: the capture has no screen/surface and no copies.", []))
@@ -231,20 +231,16 @@ def summary_text(about, findings, notes):
     return bool(findings), lines
 
 
-def contents_summary(rows, findings, notes, about):
+def contents_summary(rows, findings, about):
     """What the copies of the anchor frame say (frame/contents.jsonl)."""
-    epochs, copies, missing, stale, words, changed = [], 0, [], [], [], []
+    epochs, copies, missing, stale = [], 0, [], []
     for row in rows:
         if row["kind"] == "epoch":
             epochs.append(row["name"])
-            commands = row.get("commands", {})
             if row.get("failed"):
                 missing.append(f"{row['name']}: {row['failed']}")
             if row.get("otherLists"):
-                stale.append(f"{row['name']}: {row['otherLists']} of {commands.get('lists', '?')} lists")
-            if commands.get("otherWords"):
-                words.append(f"{row['name']}: {commands['otherWords']} of {commands['words']} words")
-            changed += [f"{row['name']}: {re.sub(r'[0-9]+', '*', name)}" for name in commands.get("changedPasses", [])]
+                stale.append(f"{row['name']}: {row['otherLists']} of {row.get('commands', {}).get('lists', '?')} lists")
         elif row["kind"] == "copy" and not row.get("input"):
             copies += 1
     if epochs:
@@ -253,10 +249,6 @@ def contents_summary(rows, findings, notes, about):
         findings.append(("Epochs without copies of what they wrote:", grouped(missing)))
     if stale:
         findings.append(("Kept recordings with other commands than recording them again gave:", grouped(stale)))
-    if words:
-        notes.append(("Kept recordings whose commands have other numbers than recording them again gave (descriptors made anew have other indices):", grouped(words)))
-    if changed:
-        notes.append((f"{len(changed)} passes of kept recordings have changed since, and their commands have not:" if not stale and not words else f"{len(changed)} passes of kept recordings have changed since:", grouped(changed)))
 
 
 def compute_passes(frame):
