@@ -1,0 +1,32 @@
+# The player wades along Riverwood's river in third person: the wake around the body must be in every frame of the burst.
+# Compose it: native-vulkan+water-wake, native-d3d12+water-wake.
+extends = ["base"]
+steps = """
+world-ready     console tgm
++199            console set timescale to 0
++1              console set gamehour to 13
++1              weather SkyrimClear
++20             console coc Riverwood
+world-ready+60  moveto 14816 -45328 -284
++1              pov third
++1              console player.setangle x 25
++200            shot still
++1              dikey 17,mapped
++60             burst wake:200
++1              dikey 17,up
++30             shot end
++10             exit
+"""
+
+[run]
+timeout_s = 420
+
+[expect]
+reach = "world-ready"
+shots = ["still", "end"]
+
+# A running camera has no calibrated limit: the pictures decide.
+[expect.flicker]
+keep_pngs = true
+max_spike = 255
+max_tiles = 100000

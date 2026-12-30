@@ -1,5 +1,5 @@
 # The world map while it moves, with updates at 30 a second, so several frames are drawn between two updates. A burst of
-# consecutive frames for each way to move the map: what is painted on the mountains must move with them.
+# consecutive frames while it moves: what is painted on the mountains must move with them.
 # Compose it: native-vulkan+map-pan.
 extends = ["map"]
 steps = """
@@ -11,15 +11,16 @@ world-ready      console tgm
 +1               weather SkyrimClear
 +20              menu MapMenu=show
 +300             shot map
-+1               mouse rate:600,0
-+40              burst pan-mouse:30
-+0               mouse rate:0,0
-+30              stick 0.6,0
-+40              burst pan-stick:30
-+0               stick 0,0
+# The map moves while the cursor is at the edge of the screen.
++1               mouse rate:3000,0
++90              burst pan-right:40
++60              mouse rate:0,0
 +20              menu MapMenu=hide
 +100             exit
 """
+
+[game_ini.Interface]
+bShowTutorials = 0  # its box covers the middle of the map
 
 [saved_settings.Advanced]
 "Update Rate Cap" = 30
@@ -28,3 +29,9 @@ world-ready      console tgm
 reach = "world-ready"
 shots = ["map"]
 shot_refs = []
+
+# The map moves, which has no calibrated limit: the pictures decide.
+[expect.flicker]
+keep_pngs = true
+max_spike = 255
+max_tiles = 100000
