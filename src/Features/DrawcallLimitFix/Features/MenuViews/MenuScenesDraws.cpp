@@ -510,6 +510,14 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 		return false;
 	}
 
+	void HandDraws(std::shared_ptr<Run> a_run)
+	{
+		if (a_run->draws.empty())
+			Clients().Keep(std::move(a_run->owners));
+		else
+			Hand(std::move(a_run));
+	}
+
 	std::shared_ptr<org::RenderPass> MakeFirstPersonPass(const Api::PassContext& a_context)
 	{
 		// The build state's targets and main resources, since the render thread imports the live ones.

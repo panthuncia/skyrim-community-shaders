@@ -1155,13 +1155,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 	}
 
-	void UtilityFrameRows(const RE::NiCamera& a_camera, float (*a_out)[4])
-	{
-		ShadowCameras::Camera matrices;
-		ShadowCameras::CameraMatrices(a_camera, matrices);
-		UtilityFrameRows(matrices, a_out);
-	}
-
 	void UtilityFrameRows(const ShadowCameras::Camera& a_matrices, float (*a_out)[4])
 	{
 		CameraFrameRows(a_matrices.view, a_matrices.proj, a_matrices.viewProj, { a_matrices.eye[0], a_matrices.eye[1], a_matrices.eye[2] }, a_out);
@@ -1853,18 +1846,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 	namespace
 	{
-		struct NativeState
+		/** @brief The menu scene places this frame's renders took (kMenuScenePlaces). Render owner. */
+		struct ScenePlaces
 		{
-			std::uint64_t leftOut = 0;          // draws left out of a render that a later one can take (NotDrawn::LeftOut)
-			std::uint64_t placesFrame = ~0ull;  // the frame placesUsed counts
-			std::uint32_t placesUsed = 0;       // the menu scene places this frame's renders took (kMenuScenePlaces)
-		};
-
-		NativeState& GetNative()
-		{
-			static NativeState state;
-			return state;
-		}
+			std::uint64_t frame = ~0ull;
+			std::uint32_t used = 0;
+		} g_places;
 	}
 
 	namespace
@@ -1952,16 +1939,11 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		return Family::MenuViewport(a_target, static_cast<std::int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN), a_state.depthBias);
 	}
 
-	void Refuse(const char* a_scene, std::string_view a_batch, const RE::BSGeometry& a_geometry, NotDrawn a_why, const std::string& a_detail,
-		std::uint64_t& a_leftOut)
-	{
-		Refuse(a_scene, a_batch, a_geometry.name.c_str() ? a_geometry.name.c_str() : "?", a_why, a_detail, a_leftOut);
-	}
-
-	void Refuse(const char* a_scene, std::string_view a_batch, const char* a_name, NotDrawn a_why, const std::string& a_detail, std::uint64_t& a_leftOut)
+	void Refuse(const char* a_scene, std::string_view a_batch, const char* a_name, NotDrawn a_why, const std::string& a_detail)
 	{
 		if (a_why.LeftOut()) {
-			if (a_leftOut++ == 0)
+			static ankerl::unordered_dense::set<std::string_view> leftOut;
+			if (leftOut.insert(a_scene).second)
 				logger::info("[DCLF] {}: {} draw {} is left out of this render: {} ({})", a_scene, a_batch, a_name, a_why.Text(), a_detail);
 			return;
 		}
@@ -2104,33 +2086,15 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		return nullptr;
 	}
 
-	namespace
-	{
-		struct LocalMapQueue
-		{
-			bool done = false, pending = false;
-		};
-		LocalMapQueue& GetLocalMapQueue()
-		{
-			static LocalMapQueue state;
-			return state;
-		}
-	}
-
 	void QueueLocalMapPrograms()
 	{
 		// The programs need only their keys. The engine's shader objects tell whether it has made its shaders yet: CS's setup can come
-		// first, and then the queue waits for the first menu scene render, which comes before any local map.
+		// first, and then the first render of a menu scene or a local map queues them.
 		const bool shadersMade = RE::BSUtilityShader::GetSingleton() && LightingShader() && WaterShader();
-		auto& state = GetLocalMapQueue();
-		if (state.done)
+		static bool s_done = false;
+		if (s_done || !shadersMade)
 			return;
-		if (!shadersMade) {
-			state.pending = true;
-			return;
-		}
-		state.done = true;
-		state.pending = false;
+		s_done = true;
 		std::uint32_t queued = 0;
 		const auto queue = [&](View a_view, Family::EngineDrawPrograms& a_programs, std::uint32_t a_descriptor, Family::DefineStage a_stage, std::uint32_t a_variant, const DrawState& a_state) {
 			Draw draw{};
@@ -2172,15 +2136,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 	DWORD Render(RE::UI3DSceneManager* a_manager, std::int32_t a_scheme, RE::NiCamera* a_camera, bool a_keepDepth)
 	{
-		if (GetLocalMapQueue().pending)
-			QueueLocalMapPrograms();
+		QueueLocalMapPrograms();
 		RE::BSSpinLockGuard locker(a_manager->GetRuntimeData().lock);
 		const auto scheme = static_cast<std::int32_t>(a_manager->GetSchemeData().currentlightScheme);
 		static const REL::Relocation<bool (*)(void*)> uiShowing{ RELOCATION_ID(79939, 82076) };
 		// The journal asks for scheme 0, which has no 3D scene. The engine draws nothing for it, whichever scheme is current.
 		if (a_scheme == 0 || scheme != a_scheme || !uiShowing(RE::UI::GetSingleton()))
 			return 0;
-		auto& native = GetNative();
 		if (scheme < 0 || scheme >= static_cast<std::int32_t>(RE::INTERFACE_LIGHT_SCHEME::kTotal))
 			return 0;
 		auto* root = a_manager->GetMenuObjects()[scheme].get();
@@ -2202,14 +2164,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// the stage has once, a loading screen's targets and shadows and the HDR effect, only the first can use. A render without a place
 		// returns here, before its clears could erase what an earlier one drew.
 		const auto hdr = ::RenderGraph::Engine::ImageSpace::ReadMenuOverride();
-		if (const auto now = ::RenderGraph::FrameClock::BeginFrame(); std::exchange(native.placesFrame, now) != now)
-			native.placesUsed = 0;
-		const bool first = native.placesUsed == 0;
-		if (!first && (native.placesUsed >= kMenuScenePlaces || scheme == 4 || hdr)) {
+		if (const auto now = ::RenderGraph::FrameClock::BeginFrame(); std::exchange(g_places.frame, now) != now)
+			g_places.used = 0;
+		const bool first = g_places.used == 0;
+		if (!first && (g_places.used >= kMenuScenePlaces || scheme == 4 || hdr)) {
 			static Util::ReasonLog s_further("[DCLF] menu scenes: a further render of a menu's 3D scene in one frame is left out", spdlog::level::warn);
-			s_further.Report(native.placesUsed >= kMenuScenePlaces ? "the UI stage has no place left for it" :
-							 scheme == 4                           ? "a loading screen's scene is drawn once a frame" :
-																	 "the menu's HDR effect runs once a frame");
+			s_further.Report(g_places.used >= kMenuScenePlaces ? "the UI stage has no place left for it" :
+							 scheme == 4                       ? "a loading screen's scene is drawn once a frame" :
+																 "the menu's HDR effect runs once a frame");
 			return 0;
 		}
 
@@ -2292,11 +2254,11 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// A draw whose program still builds or whose texture streams in is left out until a later render can take it, as the engine
 			// draw families do.
 			if (why)
-				Refuse("menu scenes", std::format("scheme {} {}", scheme, magic_enum::enum_name(static_cast<RE::INTERFACE_LIGHT_SCHEME>(scheme))), *geometry, why, detail, native.leftOut);
+				Refuse("menu scenes", std::format("scheme {} {}", scheme, magic_enum::enum_name(static_cast<RE::INTERFACE_LIGHT_SCHEME>(scheme))), LogName(*geometry), why, detail);
 		}
 		// A render with nothing to draw takes no place from one that has.
 		if ((!run->draws.empty() || scheme == 4) && SceneDraws::Hand(std::move(run)))
-			++native.placesUsed;
+			++g_places.used;
 		// A light scheme with an ImageSpace override (manager +0xB0) runs the HDR effect from kMAIN into the back buffer, as the engine's
 		// RenderEndOfFrameEffects(1, 0) here does. Without one, and with the engine's TAA off (as CS keeps it while menus draw), nothing follows.
 		if (hdr && !::RenderGraph::Engine::ImageSpace::MenuSceneHdr(kMainTarget, kFramebufferTarget, *hdr))

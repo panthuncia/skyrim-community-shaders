@@ -660,6 +660,9 @@ namespace DCLF::Features::MenuViews::Scenes
 			const char* text;
 		};
 
+		/** @brief a_geometry's name for the log. */
+		inline const char* LogName(const RE::BSGeometry& a_geometry) { return a_geometry.name.c_str() ? a_geometry.name.c_str() : "?"; }
+
 		inline constexpr NotDrawn kBuilding{ NotDrawn::Kind::Building, "its program is still building" };
 		inline constexpr NotDrawn kStreaming{ NotDrawn::Kind::Streaming, "a texture it samples is still streaming in" };
 		inline constexpr NotDrawn kNoBuffers{ NotDrawn::Kind::NoBuffers, "no renderer buffers" };
@@ -678,16 +681,12 @@ namespace DCLF::Features::MenuViews::Scenes
 		NotDrawn AddWater(const Water::Port::FrameInputs& a_frame, const WaterFacts& a_facts, const ShapeFacts& a_shape, const UtilityView& a_view, Run& a_run,
 			std::string& a_detail);
 		/**
-		 * @brief A draw's refusal: one that only leaves it out of this render (NotDrawn::LeftOut) is logged when a_leftOut counts its
-		 * first, any other is a warning once per reason. a_scene names the scene for the log, a_batch the draw's batch.
+		 * @brief Logs why a draw was not added: once per reason, or, when it is only left out of this render (NotDrawn::LeftOut), the
+		 * scene's first such draw. a_scene names the scene, a literal, and a_batch the draw's batch. Render owner.
 		 */
-		void Refuse(const char* a_scene, std::string_view a_batch, const RE::BSGeometry& a_geometry, NotDrawn a_why, const std::string& a_detail,
-			std::uint64_t& a_leftOut);
-		/** @brief Refuse, for a draw known by its geometry's name only. */
-		void Refuse(const char* a_scene, std::string_view a_batch, const char* a_name, NotDrawn a_why, const std::string& a_detail, std::uint64_t& a_leftOut);
+		void Refuse(const char* a_scene, std::string_view a_batch, const char* a_name, NotDrawn a_why, const std::string& a_detail);
 
 		/** @brief FrameBuffer rows for a camera: SetCameraData's camera rows, no previous camera, the frame's ratios. */
-		void UtilityFrameRows(const RE::NiCamera& a_camera, float (*a_out)[4]);
 		void UtilityFrameRows(const ShadowCameras::Camera& a_matrices, float (*a_out)[4]);
 
 		/**
@@ -838,6 +837,8 @@ namespace DCLF::Features::MenuViews::Scenes
 		 * when submitted.
 		 */
 		bool Hand(std::shared_ptr<Run> a_run);
+		/** @brief Hand for a run with draws. One without only keeps its imports alive. */
+		void HandDraws(std::shared_ptr<Run> a_run);
 
 		/** @brief Graph build: the pass of the first-person colour epoch that draws the staged run. Null without the view's resources. */
 		std::shared_ptr<org::RenderPass> MakeFirstPersonPass(const Api::PassContext& a_context);

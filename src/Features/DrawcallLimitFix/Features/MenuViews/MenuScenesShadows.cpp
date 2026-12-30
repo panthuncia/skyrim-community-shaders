@@ -37,20 +37,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				}
 		}
 
-		/**
-		 * @brief The engine's keep (AE 106365) with one slot, as the menu's loop calls it. The world's keep (NativeCasters) also tells DCLF's
-		 * frame driver; a menu light is no DCLF view, so it does not.
-		 */
-		void Keep(RE::ShadowSceneNode& a_node, RE::BSShadowLight* a_light, std::uint32_t a_slot)
-		{
-			auto& kept = a_node.GetRuntimeData().shadowLightsAccum;
-			if (a_slot >= kept.size())
-				return;
-			if (auto* old = kept[a_slot]; old && old != a_light)
-				old->GetRuntimeData().maskIndex = 0xFF;
-			kept[a_slot] = a_light;
-		}
-
 		/** @brief Whether the scene's render runs the menu light loop (AE 52729): scheme 4 while iLoadingMenuShadowLightFlags is set. */
 		bool RunsLightLoop(const RE::UI3DSceneManager& a_manager)
 		{
@@ -69,34 +55,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return out;
 		}
 
-		struct ShadowState
-		{
-			std::uint64_t leftOut = 0;
-		};
-
-		ShadowState& GetShadowState()
-		{
-			static ShadowState state;
-			return state;
-		}
-
 		/** @brief a_view's draw of each geometry. A draw CS cannot compute is left out and logged. */
 		void AddDraws(const UtilityView& a_view, const std::vector<RE::BSGeometry*>& a_geometry, Run& a_run)
 		{
 			for (auto* geometry : a_geometry) {
 				std::string detail;
 				if (const NotDrawn why = AddUtility(a_view, *geometry, a_run, detail))
-					Refuse("menu scenes", NameOf(a_view.view), *geometry, why, detail, GetShadowState().leftOut);
+					Refuse("menu scenes", NameOf(a_view.view), LogName(*geometry), why, detail);
 			}
-		}
-
-		/** @brief Hands a run with draws to its view's client (SceneDraws::Hand); an empty one only keeps its imports alive. */
-		void SubmitRun(std::shared_ptr<Run> a_run)
-		{
-			if (a_run->draws.empty())
-				SceneDraws::Clients().Keep(std::move(a_run->owners));
-			else
-				SceneDraws::Hand(std::move(a_run));
 		}
 
 		/**
@@ -143,7 +109,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				ShadowCameras::CameraMatrices(*camera, matrices);
 				view.viewport.rect = ShadowCameras::Viewport(matrices.port, width, height);
 				view.viewport.depthRange = { 0.0f, 1.0f };
-				UtilityFrameRows(*camera, view.frame);
+				UtilityFrameRows(matrices, view.frame);
 				std::vector<RE::BSGeometry*> casters;
 				if (parabolic) {
 					const auto& centre = niLight->world.translate;
@@ -183,7 +149,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				if (!light)
 					continue;
 				if (kept < kMaxShadowSlices && Shadows::Native::UpdateLightCamera(*light, a_camera)) {
-					Keep(*node, light, count);
+					// The engine's keep (AE 106365) with one slot. The slots are empty, and count grows with every kept light. The world's
+					// keep (NativeCasters) also tells DCLF's frame driver, but a menu light is no DCLF view.
+					if (auto& slots = node->GetRuntimeData().shadowLightsAccum; count < slots.size())
+						slots[count] = light;
 					light->GetRuntimeData().maskIndex = kept;
 					Shadows::Native::ProjectLightRect(*light, a_camera, count);
 					Shadows::Native::AccumulateBookkeeping(*light, count);
@@ -203,7 +172,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				DrawLight(*light, a_root, a_in, *shadows);
 			}
 		}
-		SubmitRun(std::move(shadows));
+		SceneDraws::HandDraws(std::move(shadows));
 
 		// The depth pass (StartAccumulating with flags | 0x20) into kMAIN's depth, with no colour target bound.
 		auto depth = std::make_shared<Run>();
@@ -219,7 +188,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (pass.kind == ScenePass::Kind::Own)
 				geometry.push_back(pass.geometry);
 		AddDraws(view, geometry, *depth);
-		SubmitRun(std::move(depth));
+		SceneDraws::HandDraws(std::move(depth));
 
 		// The menu masks (AE 52728) from the kept lights, the depth pass's depth and the menu camera.
 		ShadowMask::DrawMenuMasks(a_in.eye);

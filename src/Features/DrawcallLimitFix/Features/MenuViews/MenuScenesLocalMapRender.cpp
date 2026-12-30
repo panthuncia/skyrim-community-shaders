@@ -274,7 +274,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		struct MapDrawingState
 		{
-			std::uint64_t leftOut = 0;
 			// A plugin's map. The render thread keeps the newest one until it can draw all of it.
 			std::uint64_t newest = 0;  // the newest request taken from a ticket
 			std::shared_ptr<const LocalMapRequest> waiting;
@@ -298,7 +297,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		bool DrawLocalMap(const LocalMapRequest& a_request, bool a_whole, std::uint32_t* a_blockedBy)
 		{
 			ZoneScopedN("CS.LocalMap.Draw");
-			auto& state = MapDrawing();
 			QueueLocalMapPrograms();
 			const LocalMapDraws draws(a_request);
 			const auto map = std::make_shared<Run>(MapRun(MapBatch::Object)), fog = std::make_shared<Run>(MapRun(MapBatch::Fog));
@@ -313,10 +311,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					if (a_whole)
 						return false;
 				}
-				Refuse("local map", MapBatchName(entry.batch), a_request.NameAt(entry.name), why, detail, state.leftOut);
+				Refuse("local map", MapBatchName(entry.batch), a_request.NameAt(entry.name), why, detail);
 			}
 			for (const auto& refusal : a_request.refusals)
-				Refuse("local map", MapBatchName(refusal.batch), a_request.NameAt(refusal.name), refusal.why, refusal.detail, state.leftOut);
+				Refuse("local map", MapBatchName(refusal.batch), a_request.NameAt(refusal.name), refusal.why, refusal.detail);
 
 			// The render clears kLOCAL_MAP_SWAP to (0, 0, 0, 1): only the fog of war writes alpha. The land and objects' pass clears its depth.
 			constexpr float kClear[4]{ 0.0f, 0.0f, 0.0f, 1.0f };

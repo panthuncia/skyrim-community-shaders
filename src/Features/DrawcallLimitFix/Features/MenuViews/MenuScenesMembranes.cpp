@@ -52,7 +52,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		{
 			if (a_why.LeftOut())
 				return;
-			const char* name = a_geometry.name.c_str() ? a_geometry.name.c_str() : "?";
+			const char* name = LogName(a_geometry);
 			NoteDropped("membranes", a_why.Text(), name);
 			static Util::ReasonLog s_refused("[DCLF] A membrane is not drawn", spdlog::level::warn);
 			s_refused.Report(a_why.Text(), std::format("{} ({})", name, a_detail));
@@ -386,11 +386,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (geometries.empty())
 				return;
 			// The world pass's forward targets: kMAIN, the motion vectors and this frame's normals target.
-			const auto run = ComputeRun(a_view, in, geometries, { kMainTarget, kMotionVectorTarget, ::RenderGraph::Engine::Native::WorldPass::NormalsTarget() });
-			if (!run->draws.empty())
-				SceneDraws::Hand(run);
-			else
-				SceneDraws::Clients().Keep(std::move(run->owners));
+			SceneDraws::HandDraws(ComputeRun(a_view, in, geometries, { kMainTarget, kMotionVectorTarget, ::RenderGraph::Engine::Native::WorldPass::NormalsTarget() }));
 		}
 	}
 
