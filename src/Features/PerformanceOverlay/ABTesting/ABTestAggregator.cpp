@@ -140,42 +140,11 @@ std::vector<AggregatedDrawCallStats> ABTestAggregator::GetAggregatedResults() co
 		result.push_back(stats);
 	}
 
-	// Sort: put Total (-1) and Other (-2) at the end
-	std::sort(result.begin(), result.end(), [](const AggregatedDrawCallStats& a, const AggregatedDrawCallStats& b) {
-		// Special handling for summary rows - always put them at the end
-		if (a.shaderType == -1 || a.shaderType == -2) {
-			if (b.shaderType == -1 || b.shaderType == -2) {
-				// Both are summary rows, sort by shader type (Other before Total)
-				return a.shaderType < b.shaderType;
-			}
-			return false;  // a is summary, b is not, so a goes after b
-		}
-		if (b.shaderType == -1 || b.shaderType == -2) {
-			return true;  // b is summary, a is not, so b goes after a
-		}
-		// Both are regular shaders, sort normally
-		return a.shaderType < b.shaderType;
-	});
-
-	// Ensure Total and Other are always included even if they have no data
-	bool hasTotal = false, hasOther = false;
-	for (const auto& stat : result) {
-		if (stat.shaderType == -1)
-			hasTotal = true;
-		if (stat.shaderType == -2)
-			hasOther = true;
-	}
-
-	if (!hasTotal) {
+	// The set's order puts Total (-1), the highest type, last. It is there even without data.
+	if (result.empty() || result.back().shaderType != -1) {
 		AggregatedDrawCallStats totalStat;
 		totalStat.shaderType = -1;
 		result.push_back(totalStat);
-	}
-
-	if (!hasOther) {
-		AggregatedDrawCallStats otherStat;
-		otherStat.shaderType = -2;
-		result.push_back(otherStat);
 	}
 	cachedResults = result;
 	return result;

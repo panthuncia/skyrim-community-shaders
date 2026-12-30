@@ -72,14 +72,12 @@ card, and look for objects that are culled in view. `CS_DCLF_PORTAL_UNIFORM_SCAN
 **Check.** `shader-check` (`tools/shader-check`) finds the known failing form in SPIR-V, and stores through a non-uniform descriptor in
 pixel stages (below). A finding means the code is risky for the driver's compiler. It does not prove a wrong result.
 
-- Development builds check every SPIR-V module the render graph compiles or reads from the shader store: Dev-Fast and Debug
-  (the CMake option `CS_SHADER_CHECK`). An error stops the game and names the shader, its entry point
-  and the line. Other builds do not contain the check.
-- `tools/check-dual-target-shaders.py` runs it when it is built, and says so when it is not.
+- `tools/validate-shaders.py` and `tools/check-dual-target-shaders.py` run it on every shader they compile when it is built, and say so
+  when it is not. CI builds it. `tools/shader-check/CMakeLists.txt` has the build commands.
+- The variants a game run compiled are in the shader store. `shader-check --store <Data/ShaderCacheORG/v3>` checks them all.
 - To allow a line, write the reason on it or on the line above: `// shader-check: allow equality-guard: <reason>`, or
   `// shader-check: allow nonuniform-store: <reason>`.
-- It reads only SPIR-V. A run on D3D12 compiles DXIL and checks nothing, so check with a Vulkan run or the script. The rule
-  holds on D3D12 too.
+- It reads only SPIR-V, so a store filled on D3D12 has nothing to check. The rule holds on D3D12 too.
 
 Rewrite any guard of the rule's shape you find when you edit a shader, also where the tool says nothing. To confirm a suspected case, run on an RDNA2 card with
 `BASICRHI_VK_DUMP_ISA=<folder>`. Each pipeline's ISA is written there, named after the pipeline. Look for a constant where a loaded
@@ -446,8 +444,7 @@ for shader model 6.6 or later. Take the acceleration structure from `ResourceDes
 structure's address on Vulkan devices whose heap can't hold acceleration structures, so the load must be a direct one: don't store
 the object in a struct or pass it through a `select`.
 
-**Check.** The validation commands in `.claude/CLAUDE.md` ("Shader validation"): `tools/validate-shaders.py` compiles every variant, and
-`tools/verify-shader-refactor.py` proves that a refactor changes nothing. CI compiles the full set.
+**Check.** `tools/validate-shaders.py` compiles every variant, and `tools/verify-shader-refactor.py` proves that a refactor changes nothing. CI compiles the full set.
 
 ## What BasicRHI already handles
 

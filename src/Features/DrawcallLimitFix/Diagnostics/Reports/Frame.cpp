@@ -19,7 +19,6 @@
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/TextureStreaming/TextureStreaming.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "RenderGraph/MemoryWindow.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Gpu/BuildExecutor.h"
@@ -256,8 +255,6 @@ namespace DCLF::Reports
 			"[DCLF] scene publications (installed with their snapshot): {} installed ({} skipped past by the builder), {} frames whose snapshot brought "
 			"no newer one",
 			installs.installed, installs.skipped, installs.kept);
-		if (const auto memory = RenderGraphMemory::ReportLine(12, 16); !memory.empty())
-			logger::info("[DCLF] {}", memory);
 		Extensions::ReportLinesAt(Api::ReportPoint::Statistics, a_frame);
 		timing = {};
 	}

@@ -4591,8 +4591,6 @@
     "menu.advanced.enable_developer_mode_tooltip": "Odblokowuje opcje i narzędzia tylko dla deweloperów. Włącza się też automatycznie, gdy Poziom logowania to debug lub trace. Używaj na własne ryzyko.",
     "menu.advanced.enable_file_watcher": "Włącz obserwatora plików (File Watcher)",
     "menu.advanced.enable_file_watcher_tooltip": "Automatycznie przeładowuje shadery w grze w momencie, gdy plik źródłowy na dysku zostanie zmodyfikowany i zapisany.",
-    "menu.advanced.frame_annotations": "Adnotacje ramek",
-    "menu.advanced.frame_annotations_tooltip": "Włącza zbieranie metadanych o klatkach dla narzędzi profilujących.",
     "menu.advanced.infinite_core_efficiency": "Wydajność nieskończonych rdzeni",
     "menu.advanced.infinite_core_efficiency_metric": "Efektywność teoretyczna",
     "menu.advanced.infinite_core_efficiency_tooltip_1": "Model matematyczny szacujący skalowalność kodu przy nieograniczonej liczbie rdzeni CPU.",

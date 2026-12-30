@@ -54,7 +54,6 @@ namespace
 		{ Ids::kDeveloper, "menu.advanced.enable_file_watcher", "Enable File Watcher" },
 		{ Ids::kDeveloper, "menu.advanced.dump_feature_defaults", "Dump All Feature Defaults to JSON" },
 		{ Ids::kDeveloper, "menu.advanced.statistics", "Statistics" },
-		{ Ids::kDeveloper, "menu.advanced.frame_annotations", "Frame Annotations" },
 		{ Ids::kDeveloper, "menu.advanced.shader_store_limit", "Shader Store Size Limit" },
 		// Logging
 		{ Ids::kLogging, "menu.advanced.log_level", "Log Level" },
@@ -298,8 +297,6 @@ void AdvancedSettingsRenderer::RenderDeveloperSection()
 	Util::HoverTip(T("menu.advanced.enable_file_watcher_tooltip",
 		"Automatically recompile shaders on file change. "
 		"Intended for developing."));
-
-	Util::CheckboxTip(T("menu.advanced.frame_annotations", "Frame Annotations"), &state->frameAnnotations, T("menu.advanced.frame_annotations_tooltip", "Enable detailed frame annotations for debugging render passes and draw calls."));
 
 	if (Util::LabeledButton("##DumpDefaults", Icons::TI(ICON_TI_FILE_EXPORT), T("menu.advanced.dump_feature_defaults", "Dump All Feature Defaults to JSON"))) {
 		if (const auto path = state->DumpFeatureDefaults(); !path.empty())

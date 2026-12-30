@@ -4592,8 +4592,6 @@
     "menu.advanced.enable_developer_mode_tooltip": "Débloque les options et outils réservés aux développeurs. S'active aussi automatiquement quand le niveau de journal est debug ou trace. À utiliser à vos risques et périls.",
     "menu.advanced.enable_file_watcher": "Activer la surveillance des fichiers",
     "menu.advanced.enable_file_watcher_tooltip": "Recompile automatiquement les shaders lorsque un fichier change. Destiné au développement.",
-    "menu.advanced.frame_annotations": "Annotations de trame",
-    "menu.advanced.frame_annotations_tooltip": "Active des annotations de trame détaillées pour déboguer les passes de rendu et les appels de dessin.",
     "menu.advanced.infinite_core_efficiency": "Efficacité à cœurs infinis",
     "menu.advanced.infinite_core_efficiency_metric": "Efficacité à cœurs infinis (S/T_p) : %.1f%%",
     "menu.advanced.infinite_core_efficiency_tooltip_1": "Distance entre le temps d'exécution réel et la borne inférieure à cœurs infinis.",

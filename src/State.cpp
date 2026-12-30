@@ -28,6 +28,7 @@
 #include "Features/DrawcallLimitFix.h"
 #include "Features/Effects11.h"
 #include "Features/ExponentialHeightFog.h"
+#include "Features/ExtendedMaterials.h"
 #include "Features/HDRDisplay.h"
 #include "Features/InteriorSun.h"
 #include "Features/LinearLighting.h"
@@ -48,6 +49,7 @@
 #include "Presets/UnifiedPresetCatalog.h"
 #include "RenderGraph/Port.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "SceneDepth.h"
 #include "ShaderCache.h"
 #include "Testing/RayProbe.h"
 #include "TruePBR.h"
@@ -55,7 +57,6 @@
 #include "Utils/SettingsCatalog.h"
 #include "Utils/SphericalHarmonics.h"
 #include "Utils/Switches.h"
-#include "VanillaBinding.h"
 #include "Wind.h"
 
 #ifdef TRACY_ENABLE
@@ -521,7 +522,6 @@ void State::SaveCoreToJson(json& settings)
 	advanced["Developer Mode"] = enableDeveloperMode;
 	advanced["Shader Defines"] = GetDefinesString();
 	advanced["Use FileWatcher"] = shaderCache->UseFileWatcher();
-	advanced["Frame Annotations"] = frameAnnotations;
 	advanced["Shader Store Max MB"] = shaderStoreMaxMB.load(std::memory_order_relaxed);
 	advanced["Update Rate Cap"] = updateRateCap.load(std::memory_order_relaxed);
 	advanced["Simulation Lane"] = { { "Mode", Simulation::Setting() == Simulation::Variant::EngineUpdate ? "Off" : "Decoupled" },
@@ -665,8 +665,6 @@ void State::LoadFromJson(nlohmann::json& settings)
 			SetDefines(advanced["Shader Defines"]);
 		if (advanced.contains("Use FileWatcher") && advanced["Use FileWatcher"].is_boolean())
 			shaderCache->SetFileWatcher(advanced["Use FileWatcher"]);
-		if (advanced.contains("Frame Annotations") && advanced["Frame Annotations"].is_boolean())
-			frameAnnotations = advanced["Frame Annotations"];
 		if (advanced.contains("Shader Store Max MB") && advanced["Shader Store Max MB"].is_number_unsigned())
 			shaderStoreMaxMB.store(static_cast<uint32_t>(std::clamp<uint64_t>(advanced["Shader Store Max MB"].get<uint64_t>(), kShaderStoreMinMB, kShaderStoreMaxMB)), std::memory_order_relaxed);
 		if (advanced.contains("Update Rate Cap") && advanced["Update Rate Cap"].is_number_unsigned())
@@ -1290,15 +1288,6 @@ uint32_t State::GetRuntimePixelBits(const RE::BSShader& a_shader)
 	return a_shader.shaderType.get() == RE::BSShader::Type::Water ? static_cast<uint32_t>(SIE::ShaderCache::WaterShaderFlags::Wading) : 0u;
 }
 
-bool State::AnnotateDraws() const
-{
-#ifdef TRACY_ENABLE
-	return frameAnnotations && TracyIsConnected;
-#else
-	return false;
-#endif
-}
-
 void State::BeginPerfEvent([[maybe_unused]] std::string_view title)
 {
 #ifdef TRACY_ENABLE
@@ -1329,19 +1318,6 @@ void State::EndPerfEvent()
 	if (zone)
 		TracyCZoneEnd(*zone);
 #endif
-}
-
-ScopedPerfEvent::ScopedPerfEvent(std::string_view a_name) :
-	active(globals::state && globals::state->frameAnnotations)
-{
-	if (active)
-		globals::state->BeginPerfEvent(a_name);
-}
-
-ScopedPerfEvent::~ScopedPerfEvent()
-{
-	if (active)
-		globals::state->EndPerfEvent();
 }
 
 void State::SetAdapterDescription(const std::wstring& description)
@@ -1493,7 +1469,11 @@ void State::UpdateLateSharedData(bool a_inWorld)
 		if (temporal && upscaleMethod != Upscaling::UpscaleMethod::kTAA) {
 			// Only a frame that draws the world renders below the display size.
 			const auto renderSize = Upscaling::FrameRendersWorld() ? Util::RenderSize() : display;
-			data.MipBias = std::log2f(renderSize.x / display.x) - 1.0f;
+			data.MipBias = std::log2f(renderSize.x / display.x);
+			// DLSS keeps detail a mip sharper. At 1080p the terrain page pool is small, and a view that asks for more pages than it holds
+			// shows coarse ones, so the extra mip waits until they fit.
+			if (upscaleMethod == Upscaling::UpscaleMethod::kDLSS && !(display.y <= 1080.0f && terrainPagesCrowded))
+				data.MipBias -= 1.0f;
 		} else {
 			data.MipBias = 0;
 		}
@@ -1507,8 +1487,11 @@ void State::UpdateSharedData(bool a_inWorld)
 	ZoneScopedN("CS.State.UpdateSharedData");
 	const auto render = RenderGraph::FrameClock::BeginFrame();
 	const bool newRender = std::exchange(sharedDataRender, render) != render;
-	if (newRender)
+	if (newRender) {
+		// Once a render, since its depth and colour draws need the same mips.
+		terrainPagesCrowded = globals::features::extendedMaterials.TerrainPagesCrowded();
 		MakeSharedData();
+	}
 	UpdateLateSharedData(a_inWorld);
 
 	{
@@ -1517,7 +1500,7 @@ void State::UpdateSharedData(bool a_inWorld)
 		lastFeatureData.assign(data.begin(), data.end());
 	}
 
-	VanillaBinding::NoteSceneDepth();
+	SceneDepth::Note();
 }
 
 void State::ClearDisabledFeatures()

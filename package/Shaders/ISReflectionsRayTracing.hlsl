@@ -1,4 +1,4 @@
-// Drawn by EnginePorts/ImageSpace. t4 is the reflection cubemap CS binds (VanillaBinding.cpp). FrameBuffer is CS's snapshot, not the
+// Drawn by EnginePorts/ImageSpace. t4 is the reflection cubemap CS binds. FrameBuffer is CS's snapshot, not the
 // draw's captured PerFrame.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgEngineConstants.hlsli"

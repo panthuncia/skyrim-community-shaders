@@ -159,19 +159,11 @@ namespace RenderGraph::Engine::ImageSpace
 			return true;
 		}
 
-		/** @brief Made on first use. UINT32_MAX on failure. */
+		/** @brief UINT32_MAX for modes the engine does not have. */
 		std::uint32_t SamplerFor(std::uint32_t a_address, std::uint32_t a_filter)
 		{
-			auto& state = IS();
-			const auto key = std::make_pair(a_address, a_filter);
-			if (const auto it = state.samplers.find(key); it != state.samplers.end())
-				return it->second ? it->second.Index() : UINT32_MAX;
 			D3D11_SAMPLER_DESC desc{};
-			if (!EngineSamplerDesc(a_address, a_filter, desc))
-				return UINT32_MAX;
-			org::OwnedDescriptorBinding binding = ShaderBindings::CreateSamplerFromD3D11(desc);
-			state.samplers.emplace(key, binding);
-			return binding ? binding.Index() : UINT32_MAX;
+			return EngineSamplerDesc(a_address, a_filter, desc) ? ShaderBindings::CreateSamplerFromD3D11(desc).Index() : UINT32_MAX;
 		}
 
 		bool BlendFor(std::uint32_t a_blend, std::uint32_t a_targets, std::array<rhi::BlendAttachment, kMaxTargets>& a_out, std::string& a_error)
@@ -248,21 +240,10 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief Each header the effect includes reads its feature's published output, which orders the pass after that feature. */
 		void FeatureBinds(std::size_t a_effect, std::vector<AnchorPasses::Bind>& a_out)
 		{
-			auto& state = IS();
 			const auto has = [defines = LiveDefinesOf(a_effect)](std::string_view a_name) { return Defined(defines, a_name); };
 			const bool fog = has("EXP_HEIGHT_FOG") && has("APPLY_FOG");
 			// CS binds nothing at s9 here, so D3D11 reads its default linear clamp sampler.
-			if (!state.defaultSampler) {
-				D3D11_SAMPLER_DESC desc{};
-				desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-				desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-				desc.MaxAnisotropy = 1;
-				desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
-				desc.MinLOD = -FLT_MAX;
-				desc.MaxLOD = FLT_MAX;
-				state.defaultSampler = ShaderBindings::CreateSamplerFromD3D11(desc);
-			}
-			a_out.push_back(fog && state.defaultSampler ? AnchorPasses::Bind::Handle(state.defaultSampler.Index()) : AnchorPasses::Bind::Unused());
+			a_out.push_back(fog ? AnchorPasses::Bind::Handle(ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp).Index()) : AnchorPasses::Bind::Unused());
 			const auto read = [&](bool a_included, std::string_view a_id) {
 				a_out.push_back(a_included ? AnchorPasses::Bind::Published(a_id) : AnchorPasses::Bind::Unused());
 			};

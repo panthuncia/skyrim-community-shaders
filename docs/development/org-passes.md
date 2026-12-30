@@ -292,7 +292,7 @@ A client's resources are known only in its own stages. To let a pass elsewhere r
 - **Kinds.** `ComputeProgram` and `RasterProgram`. A raster program is a fullscreen triangle by default.
 - **Bindings.** A shader lists its resources with `Common/OrgResources.hlsli`, which turns the list into handles in the push block. In C++ a struct
   mirrors the block: a `ShaderBindings::Handle` per resource, then the constants. `Record` fills each handle with `a_recording.Index(token)`.
-  `ShaderBindings::Words<Block>()` checks the 32-word limit when compiling. Samplers come from `ShaderBindings::CreateSampler`, at setup.
+  `ShaderBindings::Words<Block>()` checks the 32-word limit when compiling. Samplers come from `ShaderBindings::Sampler(preset)`, or from `CreateSampler` for another description. Both share one sampler per description.
 - **Blend factors are fixed in a kept recording.** When one follows a setting, return the factor in the pixel's alpha and blend by `SrcAlpha`.
 - **Hot reload.** An edited shader reaches a running game ([dclf-hot-reload.md](./dclf-hot-reload.md)). The graphs are built
   again with the new pipelines, and one frame revision switches to them.

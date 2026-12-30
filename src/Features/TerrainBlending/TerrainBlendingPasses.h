@@ -59,7 +59,7 @@ public:
 	void Blend();
 
 	/** @brief The blended depth's exported view, or null (Holds). */
-	ID3D11ShaderResourceView* BlendedDepthSRV(bool a_16bit) const;
+	ID3D11ShaderResourceView* BlendedDepthSRV() const;
 
 	/** @brief Whether the graph holds this frame's blend. The views and the mask's readers follow it. */
 	bool Holds() const;

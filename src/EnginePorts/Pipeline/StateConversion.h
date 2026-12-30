@@ -26,6 +26,9 @@ namespace RenderGraph::Engine::Pipeline
 	*/
 	rhi::RasterState RasterFromD3D11(const D3D11_RASTERIZER_DESC& a_desc);
 
+	/** @brief Fatal for an enum that is not a D3D11 value. */
+	rhi::SamplerDesc SamplerFromD3D11(const D3D11_SAMPLER_DESC& a_desc);
+
 	// What D3D11's state creation refuses: an enum the state uses that is not a D3D11 value. Parts the state ignores (depth with depth
 	// off, stencil with stencil off) are not checked. False with a_error naming the field.
 	bool ValidDepthStencil(const D3D11_DEPTH_STENCIL_DESC& a_desc, std::string& a_error);

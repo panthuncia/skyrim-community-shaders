@@ -180,7 +180,6 @@ namespace SceneRenderer
 	{
 		const auto segment = a_depthOnly ? RenderGraphRuntime::Segment::ZPrepass : RenderGraphRuntime::Segment::MainOpaque;
 		DCLF_ZONE("CS.DCLF.RunEpoch");
-		ScopedPerfEvent event(segment == RenderGraphRuntime::Segment::ZPrepass ? "CS DCLF: Z-prepass (CPU)" : "CS DCLF: main opaque (CPU)");
 		const auto start = std::chrono::steady_clock::now();
 		const std::size_t jobIndex = a_depthOnly ? kAsyncZPrepass : kAsyncColour;
 		if (!impl->pending)

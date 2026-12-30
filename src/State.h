@@ -61,8 +61,6 @@ public:
 	DefinesPtr imageSpaceDefines = std::make_shared<const Defines>();
 	std::mutex shaderDefinesMutex;
 
-	float smoothPresentTimeMs = 0.0f;  ///< EMA-smoothed CPU time blocked in Present, in milliseconds.
-
 	/** @brief A draw of the sun's shadow mask: the features that need the shadow cascades (depth target a_shadowMap, its t4) take them now. Render thread. */
 	void OnShadowMaskDraw(std::uint32_t a_shadowMap);
 	/** @brief The render frame's end, after its Present: feature resets and the render frame counter. */
@@ -318,8 +316,6 @@ public:
 	 */
 	[[nodiscard]] static uint32_t GetRuntimePixelBits(const RE::BSShader& a_shader);
 
-	/** @brief Whether Frame Annotations' per-draw events are worth building: the setting is on and a Tracy client is connected. */
-	[[nodiscard]] bool AnnotateDraws() const;
 	/** @brief Opens a named perf event: a Tracy CPU zone on this thread, while a Tracy client is connected. */
 	void BeginPerfEvent(std::string_view title);
 	/** @brief Closes the most recent perf event of this thread. */
@@ -327,8 +323,6 @@ public:
 
 	/** @brief Converts and stores the GPU adapter description from wide string. */
 	void SetAdapterDescription(const std::wstring& description);
-
-	bool frameAnnotations = false;
 
 	/// Size limit of the shader store in MB. It applies at startup, and never evicts what recent starts used.
 	/// Atomic: written from the UI thread.
@@ -545,21 +539,9 @@ private:
 	 */
 	void UpdateLateSharedData(bool a_inWorld);
 	std::uint64_t sharedDataRender = UINT64_MAX;  // the FrameClock frame MakeSharedData last ran in
+	bool terrainPagesCrowded = false;             // ExtendedMaterials::TerrainPagesCrowded in that frame
 	uint historyResetFrame = UINT_MAX;
 	uint historyBreakFrame = UINT_MAX;  // the frame historyBreaks last counted
 	std::uint32_t historyBreaks = 0;
 };
 #pragma warning(pop)
-
-/** @brief A perf event around one scope, opened only while Frame Annotations is on. */
-class ScopedPerfEvent
-{
-public:
-	explicit ScopedPerfEvent(std::string_view a_name);
-	~ScopedPerfEvent();
-	ScopedPerfEvent(const ScopedPerfEvent&) = delete;
-	ScopedPerfEvent& operator=(const ScopedPerfEvent&) = delete;
-
-private:
-	bool active = false;
-};

@@ -478,7 +478,6 @@ namespace SceneRenderer
 		static Extensions::ClassifyInputSet inputsSeen = Extensions::SampleClassifyInputs();
 		if (const auto inputs = Extensions::SampleClassifyInputs(); inputs != std::exchange(inputsSeen, inputs))
 			view.RequestVerdictsInvalidated();
-		ScopedPerfEvent event("CS DCLF: scene tables");
 		{
 			DCLF_ZONE("CS.DCLF.BF.ViewBeginFrame");
 			const StallProbe::SlowScope slow("dclf: view begin frame", nullptr, kPartUs);
@@ -873,7 +872,6 @@ namespace SceneRenderer
 
 	void FrameDriver::BeforeShadowMaps()
 	{
-		ScopedPerfEvent event("CS DCLF: shadow views");
 		const auto start = std::chrono::steady_clock::now();
 		IndirectDraws::Get().NoteRevisionInputs();
 		if (const auto* epochs = Extensions::ShadowEpochs())
@@ -894,7 +892,6 @@ namespace SceneRenderer
 	void FrameDriver::EarlyPrepass()
 	{
 		// Reads none of the coordinator's state.
-		ScopedPerfEvent event("CS DCLF: accumulator tables and pipelines");
 		const auto start = std::chrono::steady_clock::now();
 		auto& view = Scene::FrameView::Get();
 		view.PostAccumulateInputs();

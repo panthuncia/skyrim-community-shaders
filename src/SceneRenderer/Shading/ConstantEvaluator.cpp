@@ -9,7 +9,6 @@
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 
-#include "FrameAnnotations.h"
 #include "State.h"
 
 namespace SceneRenderer

@@ -11,7 +11,6 @@
 namespace org
 {
 	class GraphHost;
-	class LatchBlock;
 }
 
 namespace RenderGraph
@@ -58,7 +57,4 @@ namespace RenderGraph
 
 	/** @brief The render graph's host. Fatal when the graph does not run. */
 	org::GraphHost& RequireGraphHost(std::string_view a_area);
-
-	/** @brief A latch block with a_bytes a run. Fatal when it cannot be made. */
-	std::shared_ptr<org::LatchBlock> MakeLatch(std::string a_name, std::uint32_t a_bytes);
 }

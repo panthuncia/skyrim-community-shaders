@@ -5,6 +5,7 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <numeric>
 
 namespace
 {
@@ -111,6 +112,9 @@ void TerrainVT::DecodeRequests(const uint32_t* data)
 		}
 	}
 	counters.requested = static_cast<uint32_t>(pending.size());
+	// A mip sharper, each page becomes four at most, and this one shows until they are baked.
+	const size_t wanted = std::accumulate(counters.requestedPerMip.begin(), counters.requestedPerMip.end(), size_t{ 0 });
+	crowded = (crowded ? 5 * wanted : wanted) > tiles.size();
 }
 
 void TerrainVT::Evict(uint32_t tileIndex)
@@ -293,6 +297,7 @@ void TerrainVT::InvalidateAll()
 void TerrainVT::ResetTable(uint32_t a_tileRows)
 {
 	InvalidateAll();
+	crowded = false;
 	tiles.assign(static_cast<size_t>(kTilesX) * a_tileRows, Tile{});
 	dirtyMips = (1u << kMips) - 1;
 }

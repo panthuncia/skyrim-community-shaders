@@ -77,6 +77,9 @@ public:
 	/** @brief Render thread. Over the last window. */
 	const TerrainVT::Counters& Shown();
 
+	/** @brief TerrainVT::Crowded, as of the lane's last pass. Any thread. */
+	bool Crowded() const { return crowded.load(std::memory_order_relaxed); }
+
 	/** @brief What a test run shows. Any thread. */
 	enum class TestMode : std::uint8_t
 	{
@@ -135,6 +138,7 @@ private:
 	// Lane to render thread.
 	RenderGraph::Frame::LatestSlot<Plan, RenderGraph::Frame::WholeValue> plans;
 	RenderGraph::Frame::LatestSlot<TerrainVT::Counters, RenderGraph::Frame::WholeValue> windows;
+	std::atomic<bool> crowded{ false };
 
 	// Render thread.
 	std::unique_ptr<Plan> plan;

@@ -9,7 +9,6 @@
 #include "Testing/Testing.h"
 #include "Utils/FileSystem.h"
 
-#include <Render/LatchBlock.h>
 #include <rhi.h>
 
 namespace RenderGraph
@@ -76,14 +75,5 @@ namespace RenderGraph
 		if (!host || !runtime.IsActive())
 			Fatal(a_area, "the render graph is not running at its setup");
 		return *host;
-	}
-
-	std::shared_ptr<org::LatchBlock> MakeLatch(std::string a_name, std::uint32_t a_bytes)
-	{
-		try {
-			return org::LatchBlock::Create(std::move(a_name), a_bytes);
-		} catch (const std::exception& e) {
-			Fatal("latch block", e.what());
-		}
 	}
 }

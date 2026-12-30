@@ -50,7 +50,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
-#include <map>
 #include <optional>
 #include <random>
 #include <string>
@@ -102,7 +101,6 @@ namespace
 	struct SamplerModes
 	{
 		std::uint32_t address = 0, filter = 0;
-		auto operator<=>(const SamplerModes&) const = default;
 	};
 	// From the VL render (SE 100307) and the apply (SE 100475).
 	constexpr SamplerModes kClampPoint{ 0, 0 }, kClampLinear{ 0, 1 }, kNoiseModes{ 5, 1 }, kWrapPoint{ 3, 0 };
@@ -192,8 +190,6 @@ namespace
 		// The feature is off: no feature define, no other feature's input, the engine's volume size.
 		bool vanilla = false;
 		bool windows = false;  // the generate reads Interior Sun's window entry maps (INTERIOR_SUN_WINDOWS)
-		// The engine fills its table after Setup, so a client's make takes them.
-		std::map<SamplerModes, org::OwnedDescriptorBinding> samplers;
 		// For the clouds' shadow volume and mean while they are not on the graph.
 		DCLF::NullTextures nulls{ VolumetricLightingPasses::kName };
 	};
@@ -450,19 +446,15 @@ struct VolumetricLightingPasses::Impl
 	std::uint32_t lateSkips = 0;
 	Util::ReasonLog skipped{ fmt::format("{}: a frame has no volumetric lighting", kLogPrefix) };
 
-	/** @brief The engine's sampler, kept for the session. Fatal when its table has none. */
+	/** @brief The engine's sampler. Fatal when its table has none. The engine fills the table after Setup, so a client's make asks. */
 	AnchorPasses::Bind Sampler(SamplerModes a_modes)
 	{
-		auto& binding = fixed->samplers[a_modes];
-		if (!binding) {
-			auto* sampler = Pipeline::EngineSamplerState(a_modes.address, a_modes.filter);
-			if (!sampler)
-				Fatal(fmt::format("the engine's sampler (address {}, filter {}) has no graph form", a_modes.address, a_modes.filter));
-			D3D11_SAMPLER_DESC desc{};
-			sampler->GetDesc(&desc);
-			binding = ShaderBindings::CreateSamplerFromD3D11(desc);
-		}
-		return AnchorPasses::Bind::Handle(binding.Index());
+		auto* sampler = Pipeline::EngineSamplerState(a_modes.address, a_modes.filter);
+		if (!sampler)
+			Fatal(fmt::format("the engine's sampler (address {}, filter {}) has no graph form", a_modes.address, a_modes.filter));
+		D3D11_SAMPLER_DESC desc{};
+		sampler->GetDesc(&desc);
+		return AnchorPasses::Bind::Handle(ShaderBindings::CreateSamplerFromD3D11(desc).Index());
 	}
 
 	void DeclareVolume()

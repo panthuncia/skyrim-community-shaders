@@ -788,30 +788,19 @@ namespace
 			if (globals::features::hdrDisplay.IsPresentSuppressed())
 				return S_OK;
 
-			return TimedPresent(This, SyncInterval, Flags);
+			return PresentNow(This, SyncInterval, Flags);
 		}
 
-		/** @brief Calls the real Present and folds its CPU wait into State::smoothPresentTimeMs. */
-		static HRESULT TimedPresent(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags)
+		static HRESULT PresentNow(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags)
 		{
-			LARGE_INTEGER frequency, presentStart, presentEnd;
-			QueryPerformanceFrequency(&frequency);
-			QueryPerformanceCounter(&presentStart);
-			HRESULT presentResult;
 			if (RenderGraph::Engine::Native::PluginPresents::PassesHooks()) {
 				// Other plugins' hooks run on the game thread, so this present goes past them.
 				RenderGraph::Engine::Native::PluginPresents::NotePresent();
-				presentResult = RenderGraph::Engine::Native::Present(syncInterval, flags);
-			} else {
-				// The plugin's hook may also draw from its PostDisplay hooks, on the main thread.
-				const auto serial = RenderGraph::Engine::Tripwire::ForeignDraws::SerializeForeignHook(reinterpret_cast<const void*>(func.address()));
-				presentResult = func(swapChain, syncInterval, flags);
+				return RenderGraph::Engine::Native::Present(syncInterval, flags);
 			}
-			QueryPerformanceCounter(&presentEnd);
-			const float presentMs = static_cast<float>(static_cast<double>(presentEnd.QuadPart - presentStart.QuadPart) * 1000.0 / static_cast<double>(frequency.QuadPart));
-			auto& smoothPresentTimeMs = globals::state->smoothPresentTimeMs;
-			smoothPresentTimeMs = smoothPresentTimeMs * 0.95f + presentMs * 0.05f;
-			return presentResult;
+			// The plugin's hook may also draw from its PostDisplay hooks, on the main thread.
+			const auto serial = RenderGraph::Engine::Tripwire::ForeignDraws::SerializeForeignHook(reinterpret_cast<const void*>(func.address()));
+			return func(swapChain, syncInterval, flags);
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
@@ -856,7 +845,7 @@ HRESULT HDRDisplay::HandleSwapChainPresent(
 		}
 	}
 	ApplyHDR();
-	return frameEnd(swapChain, syncInterval, flags, &SwapChainPresentBottom::TimedPresent);
+	return frameEnd(swapChain, syncInterval, flags, &SwapChainPresentBottom::PresentNow);
 }
 
 void HDRDisplay::ClearUIBuffer()

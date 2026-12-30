@@ -94,8 +94,8 @@ public:
 	 */
 	void AroundDepthPass(void (*a_render)(bool, bool), bool a1, bool a2);
 
-	/** @brief The blended depth's view (a_16bit: the R16 one), or null while the graph does not hold a blend. */
-	ID3D11ShaderResourceView* GetBlendedDepthSRV(bool a_16bit = false) const;
+	/** @brief The blended depth's view, or null while the graph does not hold a blend. */
+	ID3D11ShaderResourceView* GetBlendedDepthSRV() const;
 
 	/** @brief The depth table's own views while it names the blended depth. */
 	ID3D11ShaderResourceView* depthSRVBackup = nullptr;

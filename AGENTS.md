@@ -39,7 +39,7 @@ of ours (`src/EnginePorts/Tripwire`). VR is not supported: the game stops at loa
 ### Essential Commands
 
 - **Build**: `./BuildRelease.bat [PRESET]` (WSL: use `powershell.exe -Command`)
-- **Shader Test**: `hlslkit-compile --shader-dir [target]` (install via pip first)
+- **Shader Test**: `python tools/validate-shaders.py --from-source --filter <file>`
 - **Feature Access**: `globals::features::*` namespace
 
 ### Build Options

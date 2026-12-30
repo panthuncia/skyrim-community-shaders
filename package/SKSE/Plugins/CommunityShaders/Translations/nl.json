@@ -4592,8 +4592,6 @@
     "menu.advanced.enable_developer_mode_tooltip": "Ontgrendelt opties en hulpmiddelen die alleen voor ontwikkelaars bedoeld zijn. Wordt ook automatisch ingeschakeld wanneer het logniveau debug of trace is. Gebruik op eigen risico.",
     "menu.advanced.enable_file_watcher": "Bestandsbewaker inschakelen",
     "menu.advanced.enable_file_watcher_tooltip": "Compileert shaders automatisch opnieuw bij een wijziging van een bestand. Bedoeld voor ontwikkeling.",
-    "menu.advanced.frame_annotations": "Frame-annotaties",
-    "menu.advanced.frame_annotations_tooltip": "Schakelt gedetailleerde frame-annotaties in voor het opsporen van fouten in renderpasses en draw calls.",
     "menu.advanced.infinite_core_efficiency": "Efficiëntie bij oneindig veel kernen",
     "menu.advanced.infinite_core_efficiency_metric": "Efficiëntie bij oneindig veel kernen (S/T_p): %.1f%%",
     "menu.advanced.infinite_core_efficiency_tooltip_1": "Hoe dicht de looptijd bij de ondergrens voor oneindig veel kernen ligt.",

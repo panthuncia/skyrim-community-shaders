@@ -190,11 +190,9 @@ bool TerrainBlendingPasses::Holds() const
 	return IsActive() && frame != FrameBlend::None;
 }
 
-ID3D11ShaderResourceView* TerrainBlendingPasses::BlendedDepthSRV(bool a_16bit) const
+ID3D11ShaderResourceView* TerrainBlendingPasses::BlendedDepthSRV() const
 {
-	if (!Holds())
-		return nullptr;
-	return a_16bit ? impl->blendedDepth16->SRV() : impl->blendedDepth->SRV();
+	return Holds() ? impl->blendedDepth->SRV() : nullptr;
 }
 
 void TerrainBlendingPasses::Setup(const D3D11_TEXTURE2D_DESC& a_mainDepth)
