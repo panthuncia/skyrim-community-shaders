@@ -206,7 +206,6 @@ namespace DCLF::Features::Grass
 	{
 		if (!a_count)
 			return;
-		freedRanges.emplace_back(a_first, a_count);
 		org::buffers::ReturnRange(freeRanges, instanceSlots, a_first, a_count);
 	}
 
@@ -358,9 +357,6 @@ namespace DCLF::Features::Grass
 		shapeSlots.MarkAll();
 		bucketSlots.MarkAll();
 		meshes.MarkAll();
-		// A new owners backing starts empty.
-		for (const auto& [first, count] : freeRanges)
-			freedRanges.emplace_back(first, count);
 	}
 
 	void Mirror::FollowMoves()
@@ -388,12 +384,6 @@ namespace DCLF::Features::Grass
 		}
 		shapeSlots.Take(a_changes.shapes);
 		bucketSlots.Take(a_changes.buckets);
-		a_changes.freedRanges = std::exchange(freedRanges, {});
-		// The end can have dropped below a range since it was freed. Rows past the end are written before they are read, and may lie outside a buffer
-		// that has not grown to them.
-		std::erase_if(a_changes.freedRanges, [&](const auto& a_range) { return a_range.first >= instanceSlots; });
-		for (auto& [first, count] : a_changes.freedRanges)
-			count = std::min(count, instanceSlots - first);
 	}
 
 	const char* Mirror::FillMesh(Mesh& a_mesh)

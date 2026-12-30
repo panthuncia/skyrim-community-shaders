@@ -526,17 +526,6 @@ namespace DCLF::Features::Grass
 			TextureFeedback::PublishGrassViews(std::move(views));
 		}
 
-		// Empties the rows from a_first on while the backing has no sent rows. GrassIndicesCS copies from every row up to its capacity, and an
-		// index ref from undefined memory can lose the device.
-		void ClearUnsentMeshes(const Draws::NamedVersions& a_sealed, const GrassTables& a_tables, Draws::LatchedUploads& a_uploads, std::uint32_t a_first)
-		{
-			const auto& meshes = a_sealed.Of(*a_tables.meshes);
-			if (a_tables.filled[3].Holds(meshes) || meshes.units <= a_first)
-				return;
-			const std::vector<MeshRow> none(meshes.units - a_first);
-			a_uploads(a_tables.meshes, none.data(), none.size() * sizeof(MeshRow), std::uint64_t(a_first) * sizeof(MeshRow));
-		}
-
 		// A bucket without its textures is not drawn and is tried again at the next commit.
 		void SendChanges(const Draws::NamedVersions& a_sealed, Mirror& a_mirror, GrassTables& a_tables, Draws::LatchedUploads& a_uploads)
 		{
@@ -547,16 +536,11 @@ namespace DCLF::Features::Grass
 			const auto& meshes = a_sealed.Of(*a_tables.meshes);
 			if (!filled[0].Holds(instances) || !filled[1].Holds(owners) || !filled[2].Holds(shapes) || !filled[3].Holds(meshes))
 				a_mirror.MarkAllChanged();
-			ClearUnsentMeshes(a_sealed, a_tables, a_uploads, a_mirror.MeshSlots());
 			for (const std::uint32_t slot : std::exchange(a_tables.unbound, {}))
 				a_mirror.MarkBucket(slot);
 			FollowRelocatedTextures(a_tables, a_mirror);
 			Mirror::Changes changes;
 			a_mirror.TakeChanges(changes);
-			for (const auto& [first, count] : changes.freedRanges) {
-				const std::vector<std::uint32_t> none(count, ~0u);
-				a_uploads(a_tables.owners, none.data(), none.size() * 4, std::uint64_t(first) * 4);
-			}
 			for (const std::uint32_t slot : changes.shapes) {
 				const auto& row = a_mirror.SlotRow(slot);
 				a_uploads(a_tables.shapes, &row, sizeof(row), std::uint64_t(slot) * sizeof(ShapeRow));
@@ -690,6 +674,7 @@ namespace DCLF::Features::Grass
 				row.instanceSlots = a_tables.sentInstanceSlots;
 				row.shapeSlots = a_tables.sentShapeSlots;
 				row.bucketSlots = a_tables.sentBucketSlots;
+				row.meshSlots = a_tables.sentMeshSlots;
 			}
 			a_uploads(a_tables.draw, owned, 0);
 			const DrawsHeader header{};
@@ -721,8 +706,8 @@ namespace DCLF::Features::Grass
 				a_tables.sentInstanceSlots = a_mirror.InstanceSlots();
 				a_tables.sentShapeSlots = a_mirror.ShapeSlots();
 				a_tables.sentBucketSlots = a_mirror.BucketSlots();
+				a_tables.sentMeshSlots = a_mirror.MeshSlots();
 			} else {
-				ClearUnsentMeshes(a_sealed, a_tables, a_uploads, 0);
 				++a_tables.outgrown;
 			}
 			++a_tables.uploads;

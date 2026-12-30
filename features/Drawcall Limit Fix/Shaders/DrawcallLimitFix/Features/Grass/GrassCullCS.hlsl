@@ -16,7 +16,7 @@ cbuffer GrassCullConstants : register(b0)
 {
 	uint DrawIndex;       // ByteAddressBuffer: GrassInstances::DrawRow
 	uint InstancesIndex;  // ByteAddressBuffer: GrassInstances::Instance per instance slot
-	uint OwnersIndex;     // ByteAddressBuffer, the slot's shape slot, ~0u when free
+	uint OwnersIndex;     // ByteAddressBuffer: the shape slot per instance slot (Owner)
 	uint ShapesIndex;     // ByteAddressBuffer: GrassInstances::ShapeRow per shape slot
 	uint BucketsIndex;    // ByteAddressBuffer: GrassInstances::BucketRow per bucket slot
 	uint FrameIndex;      // RWByteAddressBuffer: GrassInstances::InstanceFrame per instance slot
@@ -129,25 +129,26 @@ void SetGrassWind(WindConstants a_wind)
 }
 #endif
 
-// False for a free slot.
-bool Owner(uint a_index, out ShapeRow a_shape)
-{
-	a_shape = (ShapeRow)0;
-	ByteAddressBuffer owners = ResourceDescriptorHeap[OwnersIndex];
-	const uint slot = owners.Load(a_index * 4);
-	if (slot == 0xFFFFFFFFu)
-		return false;
-	ByteAddressBuffer shapes = ResourceDescriptorHeap[ShapesIndex];
-	a_shape = shapes.Load<ShapeRow>(slot * sizeof(ShapeRow));
-	return a_shape.count != 0;
-}
-
 // Only the fields that a caller reads are loaded, at the call. So most instances are rejected before the load of what only the rest need.
 DrawRow Draw()
 {
 	ByteAddressBuffer draw = ResourceDescriptorHeap[DrawIndex];
 	return draw.Load<DrawRow>(0);
 }
+
+// False for a free slot. Its owner word can be an old one or undefined memory.
+bool Owner(uint a_index, out ShapeRow a_shape)
+{
+	a_shape = (ShapeRow)0;
+	ByteAddressBuffer owners = ResourceDescriptorHeap[OwnersIndex];
+	const uint slot = owners.Load(a_index * 4);
+	if (slot >= Draw().shapeSlots)
+		return false;
+	ByteAddressBuffer shapes = ResourceDescriptorHeap[ShapesIndex];
+	a_shape = shapes.Load<ShapeRow>(slot * sizeof(ShapeRow));
+	return a_index - a_shape.firstInstance < a_shape.count;
+}
+
 BucketRow BucketAt(uint a_bucket)
 {
 	ByteAddressBuffer buckets = ResourceDescriptorHeap[BucketsIndex];

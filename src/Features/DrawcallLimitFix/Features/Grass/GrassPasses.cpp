@@ -115,13 +115,13 @@ namespace SceneRenderer::Draws
 			org::services::DispatchPassDesc<Constants> desc;
 			desc.declare = [tables = a_tables](org::PassBuilder& a_builder, auto& a_views) {
 				a_views.Bind(&Constants::meshesIndex, a_builder.ShaderResource(*tables->meshes).View());
+				a_views.Bind(&Constants::drawIndex, a_builder.ShaderResource(tables->draw).View());
 				a_views.Bind(&Constants::arenaIndex, a_builder.UnorderedAccess(*tables->indexArena).View());
 			};
 			desc.prepare = [tables = std::move(a_tables)](const org::PassPrepareContext& a_preparation) {
 				org::services::Dispatch<Constants> dispatch;
 				dispatch.kernel = tables->copyIndices;
-				dispatch.constants.meshSlots = static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, tables->meshes));
-				dispatch.Groups(::RenderGraph::LinearGroups(dispatch.constants.meshSlots));
+				dispatch.Groups(::RenderGraph::LinearGroups(static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, tables->meshes))));
 				return dispatch;
 			};
 			return org::services::MakeDispatchPass(std::move(desc));

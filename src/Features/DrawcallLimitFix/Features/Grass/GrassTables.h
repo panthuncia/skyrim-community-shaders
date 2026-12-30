@@ -67,7 +67,7 @@ namespace DCLF::Features::Grass
 	inline constexpr const char* kGrassIndicesShader = "DrawcallLimitFix/Features/Grass/GrassIndicesCS.hlsl";
 	struct GrassIndicesConstants
 	{
-		std::uint32_t meshesIndex = 0, arenaIndex = 0, meshSlots = 0, padding = 0;
+		std::uint32_t meshesIndex = 0, arenaIndex = 0, drawIndex = 0, padding = 0;
 	};
 	inline constexpr std::uint32_t kGrassIndicesConstantWords = sizeof(GrassIndicesConstants) / 4;
 	static_assert(kGrassIndicesConstantWords == 4);
@@ -92,7 +92,7 @@ namespace DCLF::Features::Grass
 		std::uint64_t relocationCursor = 0;  // GpuTextures::RelocatedViews
 		std::vector<std::uint32_t> unbound;
 		// As of the last commit that fit. An outgrown commit draws these.
-		std::uint32_t sentInstanceSlots = 0, sentShapeSlots = 0, sentBucketSlots = 0;
+		std::uint32_t sentInstanceSlots = 0, sentShapeSlots = 0, sentBucketSlots = 0, sentMeshSlots = 0;
 		std::uint32_t missedCommits = 0;  // depth commits that left a hole
 		// Since the last report.
 		std::uint64_t uploads = 0, shapesSent = 0, bucketsSent = 0, unboundBuckets = 0, outgrown = 0;

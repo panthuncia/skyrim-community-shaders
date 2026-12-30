@@ -29,6 +29,7 @@ struct ShapeRow
 {
 	SHARED_FLOAT3(origin, 0.0f);  // the shape's world translation at capture
 	uint bucket SHARED_DEFAULT(0);
+	// The instances it owns. An owner word that names the shape for another instance is out of date.
 	uint firstInstance SHARED_DEFAULT(0);
 	uint count SHARED_DEFAULT(0);           // 0 when free or not uploaded
 	float spawnStart SHARED_DEFAULT(0.0f);  // the fade clock when the shape arrived
@@ -147,7 +148,7 @@ static const uint kCullMidLod = 1u << 0;
 static const uint kCullFarLod = 1u << 1;
 static const uint kCullOcclusion = 1u << 2;  // test the HZB
 
-/** @brief Mirrors Grass Optimizations' CullParams. */
+/** @brief Grass Optimizations' settings, as the cull takes them. */
 struct CullRow
 {
 	float edgeFadeFraction SHARED_DEFAULT(0.0f);
@@ -158,7 +159,6 @@ struct CullRow
 	float costBiasStart SHARED_DEFAULT(0.0f);
 	float projScale SHARED_DEFAULT(0.0f);
 	float maxDistSq SHARED_DEFAULT(0.0f);
-	float reserved SHARED_DEFAULT(0.0f);
 	float alphaParam1 SHARED_DEFAULT(0.0f);
 	float alphaParam2 SHARED_DEFAULT(0.0f);
 	float invisibleFadeCull SHARED_DEFAULT(0.0f);
@@ -213,6 +213,7 @@ struct DrawRow
 	SHARED_BUFFER(light);
 	SHARED_BUFFER(feedback);  // TextureFeedback::Ref, or null
 	SHARED_BUFFER(indexArena);
+	uint meshSlots SHARED_DEFAULT(0);  // the mesh rows that were sent. Later ones can hold undefined memory
 	CullRow cull;
 	WindRow wind;
 };

@@ -82,7 +82,7 @@ void WriteBucket(uint a_bucket)
 	objects[First + a_bucket] = object;
 }
 
-// False for a free slot, and beyond the radius.
+// False for a free slot, whose owner word can be an old one or undefined memory, and beyond the radius.
 bool Find(uint a_slot, out ShapeRow a_shape, out float a_distance)
 {
 	a_shape = (ShapeRow)0;
@@ -91,10 +91,10 @@ bool Find(uint a_slot, out ShapeRow a_shape, out float a_distance)
 	if (a_slot >= draw.instanceSlots)
 		return false;
 	const uint owner = DeviceLoad(uint, DeviceRefAdd(draw.owners, a_slot * 4));
-	if (owner == 0xFFFFFFFFu)
+	if (owner >= draw.shapeSlots)
 		return false;
 	a_shape = ShapeAt(owner);
-	if (a_shape.count == 0)
+	if (a_slot - a_shape.firstInstance >= a_shape.count)
 		return false;
 	const uint2 position = DeviceLoad(uint2, DeviceRefAdd(draw.instances, a_slot * kInstanceBytes));
 	const float3 local = float3(Halfs(position.x), f16tof32(position.y & 0xFFFF));

@@ -13,7 +13,7 @@ cbuffer GrassIndicesConstants : register(b0)
 {
 	uint MeshesIndex;  // ByteAddressBuffer: GrassInstances::MeshRow per mesh slot
 	uint ArenaIndex;   // RWByteAddressBuffer: the arena's 16-bit indices
-	uint MeshSlots;    // the slots the dispatch covers
+	uint DrawIndex;    // ByteAddressBuffer: GrassInstances::DrawRow
 	uint Padding;
 }
 
@@ -35,7 +35,9 @@ uint3 SourceTriangle(DeviceRef a_source, uint a_triangle, uint a_vertices)
 	ByteAddressBuffer meshes = ResourceDescriptorHeap[MeshesIndex];
 	const MeshRow mesh = meshes.Load<MeshRow>(slot * sizeof(MeshRow));
 	const uint count = mesh.indexCount;
-	const uint first = mesh.firstIndex;
+	// The dispatch covers the table's capacity. An index ref from a row that was never sent could lose the device.
+	ByteAddressBuffer draw = ResourceDescriptorHeap[DrawIndex];
+	const uint first = slot < draw.Load<DrawRow>(0).meshSlots ? mesh.firstIndex : kNoIndices;
 	const uint vertices = mesh.vertexCount;
 	// A row without a range gets no triangles, and no early exit tests the count: past `if (count == 0 || ...) return;` AMD's RDNA2 compiler
 	// reads the count as 0, which leaves the arena empty and all grass undrawn (docs/development/shader-rules.md).

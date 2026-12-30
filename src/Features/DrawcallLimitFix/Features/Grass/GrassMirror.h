@@ -186,7 +186,6 @@ namespace DCLF::Features::Grass
 		struct Changes
 		{
 			std::vector<std::uint32_t> shapes, buckets, meshes;
-			std::vector<std::pair<std::uint32_t, std::uint32_t>> freedRanges;  // instance ranges whose owners become ~0u
 		};
 		/** @brief A mesh without a lease draws nothing, and its tier names kNoMesh. */
 		void TakeChanges(Changes& a_changes);
@@ -234,7 +233,6 @@ namespace DCLF::Features::Grass
 		std::uint32_t instanceSlots = 0;
 		std::uint64_t instanceCount = 0;
 		std::map<std::uint32_t, std::uint32_t> freeRanges;  // first to count, coalesced
-		std::vector<std::pair<std::uint32_t, std::uint32_t>> freedRanges;
 		std::uint32_t lodPending = 0;
 		std::atomic<bool> hasBuckets = false;
 		float fadeClock = 0.0f;
