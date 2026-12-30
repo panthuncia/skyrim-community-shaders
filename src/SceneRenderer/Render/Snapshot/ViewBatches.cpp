@@ -125,6 +125,12 @@ namespace SceneRenderer::Draws
 			Reset();
 			payload = a_in.payload;
 			forwardOnly = a_in.forwardOnly;
+			// Only the CPU pipeline uses the lists, and they are made anew when it returns.
+			if (forwardOnly) {
+				lists.reset();
+				spheres.reset();
+				listSets = 0;
+			}
 		}
 		if (!a_in.payload || set || failed)
 			return true;
