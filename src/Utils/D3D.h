@@ -9,11 +9,6 @@
 #include <optional>
 #include <winrt/base.h>
 
-namespace DirectX
-{
-	class ScratchImage;
-}
-
 namespace Util
 {
 	/** @brief A format in words for logs: "BC1_UNORM_SRGB", or "format <n>" for one without a name. */
@@ -44,14 +39,6 @@ namespace Util
 	{
 		return std::max(1u, std::min(a_maxMips, static_cast<uint32_t>(std::bit_width(std::max(a_width, a_height)))));
 	}
-
-	/**
-	 * @brief Save a CPU image to a DDS file on disk.
-	 * @param path Destination file path (parent directories are created if needed).
-	 * @param image The image to save, with all its mips and array slices.
-	 * @return S_OK on success, or an error HRESULT.
-	 */
-	HRESULT SaveImageToFile(const std::filesystem::path& path, const DirectX::ScratchImage& image);
 
 	/**
 	 * @brief Load a DDS texture from disk and create a texture with its SRV.
