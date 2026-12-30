@@ -12,7 +12,7 @@
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Shading/EngineShaders.h"
 #include "SceneRenderer/Shading/MembershipPass.h"
 #include "Utils/ShaderDescriptor.h"

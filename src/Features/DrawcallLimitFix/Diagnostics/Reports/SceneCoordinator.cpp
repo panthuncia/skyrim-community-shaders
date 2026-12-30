@@ -9,7 +9,7 @@
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Observe/SoleHolds.h"
 #include "SceneRenderer/Observe/Spread.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Scene/Coordinator/Internal.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 

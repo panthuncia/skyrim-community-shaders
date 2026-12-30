@@ -226,10 +226,7 @@ namespace SceneRenderer::Draws
 			input.changedSince = a_upload.changedSince ? std::move(a_upload.changedSince) :
 			                                             [](std::uint64_t) -> std::optional<std::vector<org::services::BufferByteRange>> { return std::nullopt; };
 			input.emitDelta = std::move(a_upload.emit);
-			auto tag = std::make_shared<Runtime::PayloadPartTag>();
-			tag->built = [](const org::services::PublishedBufferVersion&) {};
-			input.tag = std::move(tag);
-			return SceneScheduler::Graph().PostPayloadPart(std::move(input), [a_pending](std::shared_ptr<const org::services::PublishedBufferVersion> a_built, std::string a_error) {
+			return Runtime::SceneGraph::Shared().PostPayloadPart(std::move(input), [a_pending](std::shared_ptr<const org::services::PublishedBufferVersion> a_built, std::string a_error) {
 				a_pending->version = std::move(a_built);
 				a_pending->error = std::move(a_error);
 				a_pending->done.store(true, std::memory_order_release);

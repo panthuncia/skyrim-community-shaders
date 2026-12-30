@@ -57,7 +57,7 @@
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/LoadHold.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 #include "Simulation/Lane/Lane.h"

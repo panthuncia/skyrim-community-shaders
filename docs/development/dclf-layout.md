@@ -16,7 +16,7 @@ There are two trees. `src/SceneRenderer/` is the core: the scene, its tables, th
 src/SceneRenderer/
   Api/            the contracts features build on. They include no other part of the renderer
   Extensions/     the core's side of the contracts: the registries, and typed access to the core's types
-  Runtime/        kept state, the scene's graph and scheduler
+  Runtime/        kept state, the scene's graph
   EngineAccess/   everything that touches the engine's memory layout
     Capture/        the hooks on the engine's writers, and what they record
     Family/         support for the engine's own draw families

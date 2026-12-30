@@ -14,7 +14,7 @@
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Render/LoadHold.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 

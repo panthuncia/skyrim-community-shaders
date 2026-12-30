@@ -25,7 +25,7 @@
 #include "SceneRenderer/Render/Resources/IndexPool.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
 #include "SceneRenderer/Render/Snapshot/ViewBatches.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "Snapshot/Holders.h"
 #include "Utils/SoleOwner.h"
@@ -344,7 +344,7 @@ namespace SceneRenderer::Direct::detail
 		void DispatchSlotJob(FrameSlot& a_slot, const char* a_name, const char* a_what, Work a_work)
 		{
 			a_slot.outstanding.fetch_add(1, std::memory_order_acq_rel);
-			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), a_name, [slot = &a_slot, work = std::move(a_work)](const auto&) {
+			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(::RenderGraph::Frame::DetachedScope(), a_name, [slot = &a_slot, work = std::move(a_work)](const auto&) {
 					work();
 					slot->outstanding.fetch_sub(1, std::memory_order_acq_rel);
 				}))
@@ -831,7 +831,7 @@ namespace SceneRenderer::Direct::detail
 		{
 			// Shared because a task must be copyable. The body destroys the frame, so no task copy left here does it on this thread.
 			auto frame = std::make_shared<std::unique_ptr<ReleasedFrame>>(std::move(a_frame));
-			(void)::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu,
+			(void)::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu,
 				"dclf cpu frame release", [frame](const auto&) {
 					DCLF_ZONE("CS.DCLF.Cpu.ReleaseFrame");
 					frame->reset();

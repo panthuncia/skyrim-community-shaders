@@ -6,7 +6,7 @@
 
 #include "SceneRenderer/Settings/Toggles.h"
 
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 
 #include <Tracy/Tracy.hpp>
 
@@ -579,7 +579,7 @@ namespace SceneRenderer::Draws::detail
 			auto job = std::make_shared<Compaction>();
 			job->in = a_in;
 			job->spheres = a_spheres;
-			const bool dispatched = ::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu,
+			const bool dispatched = ::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu,
 				"dclf scene lists compaction", [job](const auto&) {
 					auto made = std::make_unique<State>();
 					Scratch scratch;

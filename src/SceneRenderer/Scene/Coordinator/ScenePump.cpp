@@ -10,7 +10,6 @@
 #include "SceneRenderer/Observe/ReportEvents.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Snapshot/Holders.h"

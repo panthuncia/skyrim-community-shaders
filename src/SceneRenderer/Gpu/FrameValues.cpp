@@ -495,7 +495,7 @@ namespace SceneRenderer
 			if (pending->snapshotId)
 				pending->dispatchNs = Util::ClockNs();
 			// For a job that never reached RunSample's own release.
-			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "frame values sampling", [&s, pending](const auto&) {
+			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(::RenderGraph::Frame::DetachedScope(), "frame values sampling", [&s, pending](const auto&) {
 					s.RunPendingSample(*pending);
 					pending->member.Release();
 				}))
@@ -556,7 +556,7 @@ namespace SceneRenderer
 		const std::uint64_t seq = ++s.sampleSeq;
 		s.sampleKicked.store(seq, std::memory_order_release);
 		s.chain.PushSampling(seq, [&s, seq, unfinished = std::move(unfinished)](std::uint64_t a_chain) mutable {
-			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "frame values world end", [&s, seq, a_chain, unfinished = std::move(unfinished)](const auto&) mutable {
+			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(::RenderGraph::Frame::DetachedScope(), "frame values world end", [&s, seq, a_chain, unfinished = std::move(unfinished)](const auto&) mutable {
 					s.WaitTurn(a_chain);
 					s.ClearKept();
 					s.ClearWrittenSlots();
@@ -676,7 +676,7 @@ namespace SceneRenderer
 			upload->chain = a_chain;
 			if (upload->kickNs)
 				upload->dispatchNs = Util::ClockNs();
-			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "frame values", [&s, upload](const auto&) {
+			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(::RenderGraph::Frame::DetachedScope(), "frame values", [&s, upload](const auto&) {
 					s.RunUpload(*upload);
 				}))
 				::RenderGraph::Fatal("Drawcall Limit Fix", "the frame values' producer was refused by DCLF's executor");

@@ -15,7 +15,7 @@
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/LoadHold.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
 #include <algorithm>
@@ -1729,7 +1729,7 @@ namespace SceneRenderer::Scene
 				state->busy.store(false, std::memory_order_release);
 				state->busy.notify_all();
 			};
-			if (!::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu,
+			if (!::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu,
 					"DCLF tables spare", [job](const auto&) { job(); }))
 				job();
 		}

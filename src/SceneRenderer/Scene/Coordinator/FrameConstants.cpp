@@ -12,7 +12,7 @@
 #include "SceneRenderer/Shading/MaterialWrites.h"
 
 #include "SceneRenderer/Observe/ReportSchedule.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
 #include <cmath>

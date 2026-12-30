@@ -18,7 +18,6 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Simulation/Lane/Lane.h"
 #include "Snapshot/EngineReads.h"
@@ -920,7 +919,7 @@ namespace SceneRenderer::ScenePublish
 		g_cutsWaiting.fetch_add(1, std::memory_order_relaxed);
 		Cuts().Push({ table, Util::SteadyNowNs() });
 		// Frame-critical, as the job that waits for the table: the lane's own wakes are Preparation jobs, which can wait behind long ones.
-		if (!RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "CS.SimPub.Scene cut", [](const auto&) { RunLaneNow(ComposerLane()); }))
+		if (!RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(::RenderGraph::Frame::DetachedScope(), "CS.SimPub.Scene cut", [](const auto&) { RunLaneNow(ComposerLane()); }))
 			RenderGraph::Fatal("scene publication", "the scene table's cut was refused by the executor");
 		for (const auto follower : CutFollowers())
 			follower(*table);

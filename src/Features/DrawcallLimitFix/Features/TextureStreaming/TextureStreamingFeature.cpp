@@ -13,7 +13,6 @@
 #include "SceneRenderer/Render/Direct/Direct.h"
 #include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Runtime/SceneGraph.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
 #include "SceneRenderer/Scene/Model/Publication.h"
@@ -316,7 +315,7 @@ namespace DCLF::Features::Streaming
 
 			TextureStreaming::SetScheduler({ [](TextureStreaming::TextureId a_id, std::uint64_t a_revision, std::uint32_t a_top) {
 												const auto posted = std::chrono::steady_clock::now();
-												SceneScheduler::Graph().PostTextureWindow(a_id, a_revision, [a_id, a_top, posted] {
+												SceneRenderer::Runtime::SceneGraph::Shared().PostTextureWindow(a_id, a_revision, [a_id, a_top, posted] {
 													const auto started = std::chrono::steady_clock::now();
 													const auto pending = TextureStreaming::BuildWindowAsync(a_id, a_top);
 													if (Diagnostics::Observe().stats) {
@@ -337,7 +336,7 @@ namespace DCLF::Features::Streaming
 													return Readiness(pending);
 												});
 											},
-				[](TextureStreaming::TextureId a_id) { SceneScheduler::Graph().RetireTextureWindow(a_id); } });
+				[](TextureStreaming::TextureId a_id) { SceneRenderer::Runtime::SceneGraph::Shared().RetireTextureWindow(a_id); } });
 			TextureStreaming::SetWindowListener([](const ID3D11ShaderResourceView* a_shell) { GpuTextures::Get().NoteViewChanged(a_shell); });
 			TextureStreaming::SetDemandSource(&Demand, [] { FrameValues::Get().RequestSpheres(FrameValues::SphereReader::Streaming, &TextureStreaming::DemandReady); });
 		}

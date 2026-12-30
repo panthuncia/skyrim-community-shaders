@@ -55,7 +55,7 @@
 #include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/FrameTicket.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "SceneRenderer/Runtime/SceneGraph.h"
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 #include "ShaderCache.h"
@@ -337,7 +337,7 @@ void DrawcallLimitFix::PostPostLoad()
 	SceneRenderer::RegisterSceneSource();
 	RenderGraphRuntime::ConfigureFrame(SceneRenderer::Extensions::ScheduledEpochOrder());
 	// Starts DCLF's threads and state graph.
-	(void)SceneRenderer::SceneScheduler::Graph();
+	(void)SceneRenderer::Runtime::SceneGraph::Shared();
 	Hooks::Install();
 	installed = true;
 	DCLF::RegisterTestCommands();

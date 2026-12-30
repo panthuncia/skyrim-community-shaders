@@ -2,6 +2,7 @@
 #include "RenderGraph/BufferRefs.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
 #include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Runtime/SceneGraph.h"
 #include "Utils/Zones.h"
 
 #include "RenderGraph/Async/Retirement.h"
@@ -81,11 +82,8 @@ namespace SceneRenderer::Draws
 				desc.chains.push_back({ .name = fmt::format("cs.dclf.payload.{}", kPools[k].name), .stride = kPools[k].stride, .deviceAddress = kPools[k].deviceAddress, .tailed = Tailed(static_cast<PayloadPart>(k)) });
 			desc.makePool = MakePool;
 			// Built from its predecessor on the preparation pool.
-			desc.post = [](org::services::VersionedBufferBuildInput a_input, org::services::BufferChainBuilt a_built, org::services::BufferChainDone a_done) {
-				auto tag = std::make_shared<Runtime::PayloadPartTag>();
-				tag->built = std::move(a_built);
-				a_input.tag = std::move(tag);
-				return SceneScheduler::Graph().PostPayloadPart(std::move(a_input), std::move(a_done));
+			desc.post = [](org::services::VersionedBufferBuildInput a_input, org::services::BufferChainDone a_done) {
+				return Runtime::SceneGraph::Shared().PostPayloadPart(std::move(a_input), std::move(a_done));
 			};
 			// For its next Settle.
 			desc.wake = [] { WakeSnapshotBuilder(); };
