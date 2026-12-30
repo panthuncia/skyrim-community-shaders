@@ -468,9 +468,8 @@ void DrawcallLimitFix::RenderPrecipitationAtShadowMaps()
 
 void DrawcallLimitFix::Hooks::Main_Precipitation_RenderOcclusion::thunk()
 {
+	// The shadow epoch drew the mask.
 	NativeHooks::Fired<Main_Precipitation_RenderOcclusion>();
-	if (EngineMask())
-		(void)globals::features::drawcallLimitFix.OcclusionDrawn(kPrecipitationOcclusion);
 }
 
 void DrawcallLimitFix::Prepass()

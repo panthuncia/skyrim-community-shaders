@@ -538,7 +538,7 @@ namespace SceneRenderer
 		const bool paired = AdoptedSequence() == t.publication;
 		if (!paired)
 			ticketsUnpaired.fetch_add(1, std::memory_order_relaxed);
-		occlusionWanted = occlusionDrawn = occlusionTaken = occlusionAsked = 0;
+		occlusionWanted = occlusionDrawn = 0;
 		// Usually ran at Renderer::Begin already. No build may attach later than this.
 		if (s_buildPointFrame != RenderGraph::Frame::Driver::Current().frame)
 			IndirectDraws::Get().BuildPoint();
@@ -822,8 +822,10 @@ namespace SceneRenderer
 	{
 		const TimedPoint timed(frameUs);
 		const std::uint32_t wanted = std::exchange(occlusionWanted, 0u);
-		occlusionTaken = wanted;
 		occlusionDrawn = IndirectDraws::Get().ExecuteShadowFrame(wanted);
+		for (std::uint32_t map = 0; map < Extensions::kOcclusionMaps; ++map)
+			if ((wanted & ~occlusionDrawn) >> map & 1u)
+				LoadHold::NoteUndrawable(LoadHold::View::Occlusion, fmt::format("occlusion map {} was taken for the shadow epoch, which did not draw it", map));
 	}
 
 	void FrameDriver::EarlyPrepass()
@@ -849,7 +851,6 @@ namespace SceneRenderer
 	{
 		if (a_map >= Extensions::kOcclusionMaps || !Extensions::OcclusionOn(a_map))
 			return false;
-		occlusionAsked |= 1u << a_map;
 		const std::uint8_t phase = Extensions::OcclusionMapOf(a_map).phase;
 		const auto set = Scene::FrameView::Get().FrameClaims();
 		std::string_view missing;
@@ -864,20 +865,9 @@ namespace SceneRenderer
 		return ready;
 	}
 
-	bool FrameDriver::OcclusionDrawn(std::uint32_t a_map)
+	bool FrameDriver::OcclusionDrawn(std::uint32_t a_map) const
 	{
-		if (a_map >= Extensions::kOcclusionMaps || !Extensions::OcclusionOn(a_map))
-			return false;
-		const std::uint32_t bit = 1u << a_map;
-		if (occlusionDrawn & bit)
-			return true;
-		++occlusionEmpty[a_map];
-		// OcclusionReady already named what a map it did not take lacks.
-		const bool taken = occlusionTaken & bit;
-		if (taken || !(occlusionAsked & bit))
-			LoadHold::NoteUndrawable(LoadHold::View::Occlusion,
-				fmt::format("occlusion map {} was {}", a_map, taken ? "taken for the shadow epoch, which did not draw it" : "not set up at the shadow maps"));
-		return false;
+		return occlusionDrawn >> a_map & 1u;
 	}
 
 	void FrameDriver::BeforeOpaquePass()
