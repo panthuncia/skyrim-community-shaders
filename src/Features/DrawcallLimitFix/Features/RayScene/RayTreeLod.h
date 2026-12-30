@@ -4,7 +4,7 @@
 // cutouts that every ray finds (kRaySceneObjectTreeLod), placed after the object slots and the grass. Tree Wind bends their tops in the
 // raster, but here they stand still. Render thread only.
 
-#include "Features/DrawcallLimitFix/Features/RayScene/RayMeshSet.h"
+#include "Features/DrawcallLimitFix/Features/RayScene/RayRegistry.h"
 
 #include <cstdint>
 
@@ -15,8 +15,6 @@ namespace SceneRenderer::Api
 
 namespace DCLF::Features::RayScene
 {
-	inline constexpr std::uint32_t kMaxTreeLodMeshes = 256;
-
 	struct TreeLodRun
 	{
 		std::uint32_t most = 0;         // instances, and 0 without any: then the pass records nothing
@@ -26,7 +24,8 @@ namespace DCLF::Features::RayScene
 
 	std::uint32_t TreeLodRoom();
 	/** @brief a_room: what is left after the object slots and the grass. */
-	void PlanTreeLod(MeshSet& a_meshes, const MeshSet::Planning& a_planning, std::uint32_t a_room);
+	TreeLodRun PlanTreeLod(std::uint32_t a_room);
+	MeshSource TreeLodMesh(std::uint32_t a_slot);
 
 	void RegisterTreeLod(Api::InstallContext& a_context);
 }

@@ -153,7 +153,7 @@ namespace DCLF::Features::RayScene
 			static bool SkipsAtExecution(const RefitBindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
 				const auto run = a_frame.state->resources->runs.Find(a_recording.Run());
-				return !run || (!run->poses && run->meshes.empty());
+				return !run || !run->poses;
 			}
 			static void WhenRecordable(const RefitBindings&, const Frame& a_frame, const org::PassRecordContext& a_recording, std::function<void()> a_ready) { WhenChosen(a_frame, a_recording, std::move(a_ready)); }
 
@@ -163,34 +163,27 @@ namespace DCLF::Features::RayScene
 				if (!run)
 					return;
 				const auto* poses = ChosenPosesOf(a_frame, a_recording);
-				const auto scratch = a_recording.Resolve(a_bindings.scratch).GetHandle();
-				if (poses)
-					RecordBuilds(a_recording.Commands(), poses->builds, poses->geometries, scratch);
-				RecordBuilds(a_recording.Commands(), run->meshes, run->meshGeometries, scratch);
-			}
-
-		private:
-			static void RecordBuilds(rhi::CommandList& a_commands, const std::vector<BodyBuild>& a_builds, const std::vector<rhi::RayTracingGeometryDesc>& a_geometries, rhi::ResourceHandle a_scratch)
-			{
-				if (a_builds.empty())
+				if (!poses || poses->builds.empty())
 					return;
+				const auto scratch = a_recording.Resolve(a_bindings.scratch).GetHandle();
+				auto& commands = a_recording.Commands();
 				std::vector<rhi::AccelerationStructureBuildDesc> builds;
-				Barrier(a_commands);
-				for (std::size_t i = 0; i < a_builds.size();) {
-					const std::uint32_t wave = a_builds[i].wave;
+				Barrier(commands);
+				for (std::size_t i = 0; i < poses->builds.size();) {
+					const std::uint32_t wave = poses->builds[i].wave;
 					builds.clear();
-					for (; i < a_builds.size() && a_builds[i].wave == wave; ++i) {
-						const auto& body = a_builds[i];
+					for (; i < poses->builds.size() && poses->builds[i].wave == wave; ++i) {
+						const auto& body = poses->builds[i];
 						auto& build = builds.emplace_back();
 						build.mode = body.update ? rhi::RayTracingAccelerationStructureBuildMode::Update : rhi::RayTracingAccelerationStructureBuildMode::Build;
 						build.destination = body.structure;
 						if (body.update)
 							build.source = body.structure;
-						build.inputs = BodyInputs({ a_geometries.data() + body.firstGeometry, body.geometryCount });
-						build.scratch = { a_scratch, body.scratchOffset, body.scratchBytes };
+						build.inputs = BodyInputs({ poses->geometries.data() + body.firstGeometry, body.geometryCount });
+						build.scratch = { scratch, body.scratchOffset, body.scratchBytes };
 					}
-					a_commands.BuildAccelerationStructures(builds.data(), static_cast<std::uint32_t>(builds.size()));
-					Barrier(a_commands);
+					commands.BuildAccelerationStructures(builds.data(), static_cast<std::uint32_t>(builds.size()));
+					Barrier(commands);
 				}
 			}
 		};

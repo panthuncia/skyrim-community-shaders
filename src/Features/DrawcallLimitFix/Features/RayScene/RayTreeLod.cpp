@@ -10,7 +10,6 @@
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 
 #include <algorithm>
-#include <optional>
 #include <utility>
 
 namespace DCLF::Features::RayScene
@@ -25,9 +24,9 @@ namespace DCLF::Features::RayScene
 			std::uint32_t meshes = 0, instances = 0;
 			std::uint32_t objects = 0, frame = 0, mode = 0, most = 0;
 			std::uint32_t firstInstance = 0, firstRow = 0, rows = 0;
-			std::uint32_t pad = 0;
+			std::uint32_t addresses = 0;
 			float anchor[3] = {};
-			std::uint32_t pad2 = 0;
+			std::uint32_t pad = 0;
 		};
 		static_assert(sizeof(Constants) == 64);
 		enum Mode : std::uint32_t
@@ -47,7 +46,7 @@ namespace DCLF::Features::RayScene
 		};
 		struct Bindings
 		{
-			org::DeclaredViewToken meshes, instances, objects, frame;
+			org::DeclaredViewToken meshes, addresses, instances, objects, frame;
 		};
 
 		class TreeLodPass final : public RunPass<TreeLodPass, State, Bindings>
@@ -64,7 +63,8 @@ namespace DCLF::Features::RayScene
 				(void)a_builder.ShaderResource(*tables.shapes);
 				(void)a_builder.ShaderResource(*tables.meshes);
 				Bindings bindings{};
-				bindings.meshes = a_builder.ShaderResource(resources.treeLodMeshes).View();
+				bindings.meshes = a_builder.ShaderResource(resources.meshes).View();
+				bindings.addresses = a_builder.ShaderResource(resources.addresses).View();
 				bindings.instances = a_builder.UnorderedAccess(*resources.instances).View();
 				bindings.objects = a_builder.UnorderedAccess(*resources.objects).View();
 				bindings.frame = a_builder.UnorderedAccess(resources.frame).View();
@@ -84,6 +84,7 @@ namespace DCLF::Features::RayScene
 				const auto& trees = run->treeLod;
 				Constants constants{ .draw = a_frame.state->tables->drawRef };
 				constants.meshes = a_recording.Index(a_bindings.meshes);
+				constants.addresses = a_recording.Index(a_bindings.addresses);
 				constants.instances = a_recording.Index(a_bindings.instances);
 				constants.objects = a_recording.Index(a_bindings.objects);
 				constants.frame = a_recording.Index(a_bindings.frame);
@@ -118,18 +119,13 @@ namespace DCLF::Features::RayScene
 		return std::max(static_cast<std::uint32_t>(mirror.InstanceCount()), mirror.MeshSlots());
 	}
 
-	void PlanTreeLod(MeshSet& a_meshes, const MeshSet::Planning& a_planning, std::uint32_t a_room)
+	TreeLodRun PlanTreeLod(std::uint32_t a_room)
 	{
 		const auto& mirror = TreeLod::RenderMirror();
-		std::vector<std::optional<MeshSet::Source>> sources(std::min(mirror.MeshSlots(), a_meshes.MostMeshes()));
-		for (std::uint32_t slot = 0; slot < sources.size(); ++slot)
-			if (const auto* mesh = mirror.MeshIn(slot); mesh && mesh->resolved && !mesh->failed && mesh->vertexOwner && mesh->indexOwner)
-				sources[slot] = { &mesh->vertexOwner, &mesh->indexOwner, mesh->source.vertexDesc, mesh->row.vertexStride, mesh->row.indexCount };
-		a_meshes.Plan(a_planning, sources, a_planning.resources.treeLodMeshes);
-		a_planning.run->treeLod = { .most = std::min(static_cast<std::uint32_t>(mirror.InstanceCount()), a_room),
-			.meshes = std::min(static_cast<std::uint32_t>(sources.size()), a_room),
-			.recordSlots = mirror.ShapeSlots() * TreeInstances::kMaxGroupInstances };
+		return { .most = std::min(static_cast<std::uint32_t>(mirror.InstanceCount()), a_room), .meshes = std::min({ mirror.MeshSlots(), kMaxTreeLodMeshes, a_room }), .recordSlots = mirror.ShapeSlots() * TreeInstances::kMaxGroupInstances };
 	}
+
+	MeshSource TreeLodMesh(std::uint32_t a_slot) { return MeshSourceOf(TreeLod::RenderMirror().MeshIn(a_slot)); }
 
 	void RegisterTreeLod(Api::InstallContext& a_context)
 	{

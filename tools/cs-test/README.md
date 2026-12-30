@@ -53,22 +53,22 @@ Configs are `configs/*.toml`. `a+b` applies `a`, then `b`; `extends = ["base"]` 
 
 Each file's first lines say what it covers and what a failure looks like. Put a mode first: `native-vulkan+quick`.
 
-| Group                 | Configs                                                                                                                                                                            |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Modes                 | `native-vulkan`, `native-d3d12`; `native-vulkan-lockstep`, `native-d3d12-lockstep` (no render thread)                                                                              |
-| Shared                | `base`; `make-calm-save` makes the save it loads                                                                                                                                   |
-| First look            | `quick` (one shot at the save), `native-tour` (cells and menus), `native-interior`, `quit-cycles` (to the main menu and back, five times)                                          |
-| Views and menus       | `first-person-switch`, `fp-spells`, `menu-scenes`, `menu-main`, `menu-filters`, `menu-window-resize`, `map`, `map-local-interior`, `map-local-pbr`, `cs-editor`                    |
-| Window and output     | `window-resize-stress-taa`, `tabout`, `upscale-quality`, `upscale-slots`, `fg`, `hdr`                                                                                              |
-| Water, sky and light  | `river`, `water-pitch`, `underwater`, `sky-native`, `clouds`, `storm-replacement`, `rain`, `llf-local-shadows`, `interior-sun-windows`, `interior-sun-openings`, `emat-terrain-vt` |
-| Threads and streaming | `lane-tour`, `lane-combat`, `lane-slow`, `switchin-stress`, `vram-stream-budget`                                                                                                   |
-| Settings              | `feature-toggles`, `feature-toggles-post`, `effects11`, `effects11-arrays`, `shader-reload`                                                                                        |
-| Other plugins         | `compat-imgui2` (needs the mods it names), `compat-foreigndepth`, `compat-foreignapi`, `compat-foreigncompute`, `compat-presenthook`                                               |
-| Ray scene             | `ray-scene`, `ray-scene-whiterun`, `ray-scene-dragonsreach`, `ray-scene-surfaces`, `ray-scene-poses`, `ray-scene-lod`; `ray-scene-drop` over one of them must fail                 |
-| Field capture         | `capture-engine`, `capture-cancel`                                                                                                                                                 |
-| Flicker hunting       | `flicker-watch` (a person plays), `flickerscope-cellfly` (a flight)                                                                                                                |
-| Validation and speed  | `core-validation` (needs the Vulkan SDK), `memcheck`, `page-heap`, `perf-taa`, `flight-mem-quick`                                                                                  |
-| The tool              | `harness-selftest`, `list-switches`                                                                                                                                                |
+| Group                 | Configs                                                                                                                                                                                                     |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modes                 | `native-vulkan`, `native-d3d12`; `native-vulkan-lockstep`, `native-d3d12-lockstep` (no render thread)                                                                                                       |
+| Shared                | `base`; `make-calm-save` makes the save it loads                                                                                                                                                            |
+| First look            | `quick` (one shot at the save), `native-tour` (cells and menus), `native-interior`, `quit-cycles` (to the main menu and back, five times)                                                                   |
+| Views and menus       | `first-person-switch`, `fp-spells`, `menu-scenes`, `menu-main`, `menu-filters`, `menu-window-resize`, `map`, `map-local-interior`, `map-local-pbr`, `cs-editor`                                             |
+| Window and output     | `window-resize-stress-taa`, `tabout`, `upscale-quality`, `upscale-slots`, `fg`, `hdr`                                                                                                                       |
+| Water, sky and light  | `river`, `water-pitch`, `underwater`, `sky-native`, `clouds`, `storm-replacement`, `rain`, `llf-local-shadows`, `interior-sun-windows`, `interior-sun-openings`, `emat-terrain-vt`                          |
+| Threads and streaming | `lane-tour`, `lane-combat`, `lane-slow`, `switchin-stress`, `vram-stream-budget`                                                                                                                            |
+| Settings              | `feature-toggles`, `feature-toggles-post`, `effects11`, `effects11-arrays`, `shader-reload`                                                                                                                 |
+| Other plugins         | `compat-imgui2` (needs the mods it names), `compat-foreigndepth`, `compat-foreignapi`, `compat-foreigncompute`, `compat-presenthook`                                                                        |
+| Ray scene             | `ray-scene`, `ray-scene-whiterun`, `ray-scene-dragonsreach`, `ray-scene-surfaces`, `ray-scene-poses`, `ray-scene-lod`, `ray-scene-grass`, `ray-scene-tree-lod`; `ray-scene-drop` over one of them must fail |
+| Field capture         | `capture-engine`, `capture-cancel`                                                                                                                                                                          |
+| Flicker hunting       | `flicker-watch` (a person plays), `flickerscope-cellfly` (a flight)                                                                                                                                         |
+| Validation and speed  | `core-validation` (needs the Vulkan SDK), `memcheck`, `page-heap`, `perf-taa`, `flight-mem-quick`                                                                                                           |
+| The tool              | `harness-selftest`, `list-switches`                                                                                                                                                                         |
 
 ### Steps
 

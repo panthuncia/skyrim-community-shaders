@@ -50,15 +50,6 @@ struct Row
 	uint Swaying;        // the geometry's index plus one of a rigid tree's own mesh, or 0
 };
 
-// Must match MeshRow in RayRegistry.h.
-struct Mesh
-{
-	uint2 Vertices, Indices;
-	uint Layout;
-	uint Ranges;
-	uint2 Padding;
-};
-
 // Must match DCLFMaterialFrameRow in Common/DCLFObjects.hlsli.
 struct MaterialFrameRow
 {

@@ -130,15 +130,13 @@ namespace DCLF::Features::RayScene
 			// page would tie the meshes a second to the frame time. Compacted ones never share these pages, so they empty and go. One stays,
 			// because making it takes too long for each mesh that comes.
 			Arena fullSize, arena;
-			std::vector<Entry> entries;  // by geometry index
-			Bodies bodies;               // the deformed objects among them
-			MeshSet grass{ "RayScene::Grass", kMaxGrassMeshes };
-			MeshSet treeLod{ "RayScene::TreeLod", kMaxTreeLodMeshes };
-			std::map<std::uint32_t, std::uint64_t> addressWrites;  // of this commit, by geometry index
-			std::shared_ptr<const Scene> scene;                    // the one entries follow
-			std::vector<std::uint32_t> pending;                    // nearest first, once measured
-			std::vector<std::uint32_t> uncompacted;                // the Built ones
-			std::vector<std::uint32_t> unlisted;                   // Pending ones no object of the tables had when their turn came. The next scene lists them again
+			std::vector<Entry> entries = std::vector<Entry>(kFirstGeometry);  // by geometry index
+			Bodies bodies;                                                    // the deformed objects among them
+			std::map<std::uint32_t, std::uint64_t> addressWrites;             // of this commit, by geometry index
+			std::shared_ptr<const Scene> scene;                               // the one entries follow
+			std::vector<std::uint32_t> pending;                               // nearest first, once measured
+			std::vector<std::uint32_t> uncompacted;                           // the Built ones
+			std::vector<std::uint32_t> unlisted;                              // Pending ones no object of the tables had when their turn came. The next scene lists them again
 			std::array<std::optional<Batch>, kRegions> batches;
 			struct Release
 			{
@@ -294,11 +292,8 @@ namespace DCLF::Features::RayScene
 			made->parts = a_setup.StructuredBuffer(kMaxParts, sizeof(PartRow), "RayScene::Parts");
 			made->scratch = MakeBuffer("RayScene::Scratch", kScratchBytes, rhi::HeapType::DeviceLocal, true);
 			made->sizes = a_setup.StructuredBuffer(kMaxBuilds, kSizeBytes, "RayScene::Sizes", true);
-			made->treeLodMeshes = a_setup.StructuredBuffer(kMaxTreeLodMeshes, sizeof(MeshSetRow), "RayScene::TreeLodMeshes");
-			if (MostGrass()) {
-				made->grassMeshes = a_setup.StructuredBuffer(kMaxGrassMeshes, sizeof(MeshSetRow), "RayScene::GrassMeshes");
+			if (MostGrass())
 				made->grassRings = a_setup.StructuredBuffer(kGrassRings, 4, "RayScene::GrassRings", true);
-			}
 			made->frame = FrameTwin().Graph();
 			made->addressUpload = MakeBuffer("RayScene::AddressUpload", std::uint64_t(kRegions) * kUploadRegionBytes, rhi::HeapType::Upload, false);
 			made->readback = org::RunReadback::CreateRegions("RayScene::Readback", kReadbackBytes, kRegions, ::RenderGraph::FatalHandler(kOwner));
@@ -310,7 +305,7 @@ namespace DCLF::Features::RayScene
 			}
 			logger::info("[RayScene] made for {} object slots: {:.1f} MB of top level structure and {:.1f} MB of its scratch memory, and up to {} MB of pages of others", slots,
 				made->top->Current()->buffer->GetSize() / 1048576.0, made->topScratch->Current()->buffer->GetSize() / 1048576.0, BudgetBytes() >> 20);
-			for (const auto& buffer : { made->addresses, made->meshes, made->ranges, made->parts, made->scratch, made->sizes, made->addressUpload, made->treeLodMeshes, made->grassMeshes, made->grassRings, made->weights, made->poseCheck })
+			for (const auto& buffer : { made->addresses, made->meshes, made->ranges, made->parts, made->scratch, made->sizes, made->addressUpload, made->grassRings, made->weights, made->poseCheck })
 				a_setup.Plain(buffer);
 			a_setup.Plain(made->frame);
 			return made;
@@ -396,6 +391,30 @@ namespace DCLF::Features::RayScene
 			std::stable_partition(a_world.pending.begin(), a_world.pending.end(), [&](std::uint32_t a_index) { return a_world.entries[a_index].replacing; });
 		}
 
+		/** @brief Takes the mesh of an entry away. DropLeft must follow. */
+		void LetGo(World& a_world, std::uint32_t a_index)
+		{
+			auto& entry = a_world.entries[a_index];
+			if (entry.geometry) {
+				for (auto* structure : { &entry.current, &entry.next })
+					if (structure->place)
+						a_world.leaving.structures.push_back(std::move(*structure));
+				a_world.addressWrites[a_index] = 0;
+				if (entry.state == State::Deformed)
+					a_world.bodies.Remove(a_index, a_world.leaving);
+			}
+			entry = {};
+		}
+
+		/** @brief Takes the entries that left or moved on out of the lists. */
+		void DropLeft(World& a_world)
+		{
+			std::erase_if(a_world.pending, [&](std::uint32_t a_index) { return !a_world.entries[a_index].geometry || a_world.entries[a_index].state != State::Pending; });
+			std::sort(a_world.pending.begin(), a_world.pending.end());
+			a_world.pending.erase(std::unique(a_world.pending.begin(), a_world.pending.end()), a_world.pending.end());
+			std::erase_if(a_world.uncompacted, [&](std::uint32_t a_index) { return a_world.entries[a_index].state != State::Built; });
+		}
+
 		/** @brief New geometries wait for a build, and those that left are released once this run replaced them. */
 		void TakeScene(World& a_world)
 		{
@@ -408,21 +427,13 @@ namespace DCLF::Features::RayScene
 			a_world.unlisted.clear();
 			if (a_world.entries.size() < geometries.size())
 				a_world.entries.resize(geometries.size());
-			for (std::uint32_t i = 0; i < a_world.entries.size(); ++i) {
+			for (std::uint32_t i = kFirstGeometry; i < a_world.entries.size(); ++i) {
 				auto& entry = a_world.entries[i];
 				const auto& wanted = i < geometries.size() ? geometries[i] : nullptr;
 				if (entry.geometry == wanted)
 					continue;
-				if (entry.geometry) {
-					left = true;
-					for (auto* structure : { &entry.current, &entry.next })
-						if (structure->place)
-							a_world.leaving.structures.push_back(std::move(*structure));
-					a_world.addressWrites[i] = 0;
-					if (entry.state == State::Deformed)
-						a_world.bodies.Remove(i, a_world.leaving);
-				}
-				entry = {};
+				left |= entry.geometry != nullptr;
+				LetGo(a_world, i);
 				if (!wanted)
 					continue;
 				entry.geometry = wanted;
@@ -440,12 +451,8 @@ namespace DCLF::Features::RayScene
 				}
 				a_world.pending.push_back(i);
 			}
-			if (left) {
-				std::erase_if(a_world.pending, [&](std::uint32_t a_index) { return !a_world.entries[a_index].geometry || a_world.entries[a_index].state != State::Pending; });
-				std::sort(a_world.pending.begin(), a_world.pending.end());
-				a_world.pending.erase(std::unique(a_world.pending.begin(), a_world.pending.end()), a_world.pending.end());
-				std::erase_if(a_world.uncompacted, [&](std::uint32_t a_index) { return a_world.entries[a_index].state != State::Built; });
-			}
+			if (left)
+				DropLeft(a_world);
 			for (auto& entry : a_world.entries)
 				entry.replacing = entry.standIn = false;
 			for (const auto& standIn : a_world.scene->standIns) {
@@ -556,8 +563,8 @@ namespace DCLF::Features::RayScene
 			}
 			a_world.measuredFrom = a_eye;
 			a_world.measuredScene = a_world.scene;
-			for (auto& entry : a_world.entries)
-				entry.distance = FLT_MAX;
+			for (std::size_t i = kFirstGeometry; i < a_world.entries.size(); ++i)
+				a_world.entries[i].distance = FLT_MAX;
 			const auto& rows = a_world.scene->rows;
 			for (std::size_t slot = 0; slot < rows.size(); ++slot) {
 				const std::uint32_t held = rows[slot].geometry & kRowGeometryMask;
@@ -785,18 +792,18 @@ namespace DCLF::Features::RayScene
 
 		/** @brief a_before is what a_buffer holds, null for nothing. */
 		template <class Row, class Target>
-		void SendRows(const Api::CommitContext& a_commit, const Target& a_buffer, const std::vector<Row>& a_now, const std::vector<Row>* a_before, std::uint32_t a_count)
+		void SendRows(const Api::CommitContext& a_commit, const Target& a_buffer, const std::vector<Row>& a_now, const std::vector<Row>* a_before, std::uint32_t a_count, std::uint32_t a_first = 0)
 		{
 			if (!a_before) {
-				a_commit.uploads(a_buffer, a_now.data(), std::size_t(a_count) * sizeof(Row), 0);
+				a_commit.uploads(a_buffer, a_now.data() + a_first, std::size_t(a_count - a_first) * sizeof(Row), std::uint64_t(a_first) * sizeof(Row));
 				return;
 			}
 			std::vector<std::uint32_t> changed;
-			for (std::uint32_t i = 0; i < a_count; ++i)
+			for (std::uint32_t i = a_first; i < a_count; ++i)
 				if (i >= a_before->size() || !((*a_before)[i] == a_now[i]))
 					changed.push_back(i);
-			Draws::SendWordRuns(changed, [&](std::uint32_t a_first, std::uint32_t a_rows) {
-				a_commit.uploads(a_buffer, a_now.data() + a_first, std::size_t(a_rows) * sizeof(Row), std::uint64_t(a_first) * sizeof(Row));
+			Draws::SendWordRuns(changed, [&](std::uint32_t a_from, std::uint32_t a_rows) {
+				a_commit.uploads(a_buffer, a_now.data() + a_from, std::size_t(a_rows) * sizeof(Row), std::uint64_t(a_from) * sizeof(Row));
 			});
 		}
 
@@ -829,8 +836,8 @@ namespace DCLF::Features::RayScene
 				rows = std::move(replaced);
 			}
 			SendRows(a_commit, a_resources.rows, *rows, whole ? nullptr : g.rowsSent.get(), std::min<std::uint32_t>(a_slots, static_cast<std::uint32_t>(rows->size())));
-			if (!scene->meshes.empty() && g.rowsScene != scene)
-				SendRows(a_commit, a_resources.meshes, scene->meshes, g.rowsScene ? &g.rowsScene->meshes : nullptr, static_cast<std::uint32_t>(scene->meshes.size()));
+			if (g.rowsScene != scene)
+				SendRows(a_commit, a_resources.meshes, scene->meshes, g.rowsScene ? &g.rowsScene->meshes : nullptr, static_cast<std::uint32_t>(scene->meshes.size()), kFirstGeometry);
 			g.rowsFilled.Filled(version);
 			g.rowsScene = scene;
 			g.rowsSent = std::move(rows);
@@ -873,15 +880,41 @@ namespace DCLF::Features::RayScene
 			g.top = std::move(top);
 		}
 
-		void PlanMeshSets(const Api::CommitContext& a_commit, const Resources& a_resources, World& a_world, const std::shared_ptr<Run>& a_run, std::uint32_t a_slots, std::vector<std::shared_ptr<const GeometryInputs>>& a_inputs)
+		/** @brief Holds the meshes that no object slot has like the scene's, but always as the nearest. a_sourceOf: by mesh slot. */
+		void TakeMeshes(const Api::CommitContext& a_commit, const Resources& a_resources, World& a_world, std::uint32_t a_first, std::uint32_t a_count, MeshSource (*a_sourceOf)(std::uint32_t))
 		{
-			const MeshSet::Planning planning{ a_commit, a_resources, a_run, g.completed->load(std::memory_order_acquire), a_world.leaving.structures, a_inputs };
-			std::uint32_t room = a_slots - std::min(a_slots, a_run->objectCount);
-			if (MostGrass()) {
-				PlanGrass(a_world.grass, planning, room);
-				room -= std::max(a_run->grass.most, a_run->grass.buckets);
+			bool changed = false;
+			for (std::uint32_t index = a_first; index < a_first + a_count; ++index) {
+				const auto source = a_sourceOf(index - a_first);
+				auto& entry = a_world.entries[index];
+				if (source.vertices ? entry.geometry && entry.geometry->key.SameBuffers(source.key) && entry.geometry->key.indexCount == source.key.indexCount : !entry.geometry)
+					continue;
+				changed = true;
+				LetGo(a_world, index);
+				if (!source.vertices)
+					continue;
+				auto inputs = std::make_shared<const GeometryInputs>(GpuResources::RangeOf(*source.vertices), GpuResources::RangeOf(*source.indices));
+				auto geometry = std::make_shared<Geometry>();
+				geometry->key = source.key;
+				if (inputs->vertices && inputs->indices && source.key.vertexStride)
+					geometry->key.vertexCount = static_cast<std::uint32_t>(inputs->vertices->Size() / source.key.vertexStride);
+				geometry->ranges = { { 0, source.key.indexCount } };
+				entry.geometry = std::move(geometry);
+				entry.distance = 0.0f;
+				// The passes that place them have the buffers from the tables the draws read.
+				const MeshRow row{ .layout = VertexLayoutOf(source.vertexDesc, source.key.vertexStride) };
+				a_commit.uploads(a_resources.meshes, &row, sizeof(row), std::uint64_t(index) * sizeof(row));
+				if (!entry.geometry->key.vertexCount || source.key.indexCount < 3) {
+					Refuse(entry, "it has no triangles, or its buffers are not in the pool");
+					continue;
+				}
+				entry.inputs = std::move(inputs);
+				a_world.pending.push_back(index);
 			}
-			PlanTreeLod(a_world.treeLod, planning, room);
+			if (!changed)
+				return;
+			DropLeft(a_world);
+			SortPending(a_world);
 		}
 
 		void Commit(const Api::CommitContext& a_commit)
@@ -949,7 +982,14 @@ namespace DCLF::Features::RayScene
 				FrameValues::Get().AfterValues([run](const DrawnChanges& a_changes) { ChoosePoses(a_changes, run, *run->poses); });
 			if (Completed(world.bodiesEvicted) && world.bodies.MakeRoom(world.leaving, world.addressWrites))
 				world.bodiesEvicted = g.stamp;
-			PlanMeshSets(a_commit, *resources, world, run, slots, execution->inputs);
+			std::uint32_t room = slots - std::min(slots, run->objectCount);
+			if (MostGrass()) {
+				TakeMeshes(a_commit, *resources, world, 0, kMaxGrassMeshes, &GrassMesh);
+				run->grass = PlanGrass(room);
+				room -= std::max(run->grass.most, run->grass.buckets);
+			}
+			TakeMeshes(a_commit, *resources, world, kFirstTreeLodMesh, kMaxTreeLodMeshes, &TreeLodMesh);
+			run->treeLod = PlanTreeLod(room);
 			world.limit = ArenaLimit() - std::max(world.bodies.PageBytes(), BodyReserve());
 			std::optional<Batch> batch;
 			Pick(a_commit, *resources, world, *run, execution->inputs, batch);
@@ -1134,20 +1174,18 @@ namespace DCLF::Features::RayScene
 			census.rangeChanges = world.scene->rangeChanges;
 		}
 		census.bodies = world.bodies.TakeCensus();
-		census.grass = world.grass.TakeCensus();
-		census.treeLod = world.treeLod.TakeCensus();
 		census.standIns = g.rowsStandIns;
 		census.standInFrames = g.standInFrames;
 		census.uncoveredFrames = g.uncoveredFrames;
 		census.overBudget = world.overBudget;
-		census.arenaUsed = world.arena.Used() + world.fullSize.Used() + census.bodies.structureBytes + census.bodies.positionBytes + census.grass.bytes + census.treeLod.bytes;
-		census.arenaBytes = world.arena.Bytes() + world.fullSize.Bytes() + census.bodies.pageBytes + census.grass.pageBytes + census.treeLod.pageBytes;
+		census.arenaUsed = world.arena.Used() + world.fullSize.Used() + census.bodies.structureBytes + census.bodies.positionBytes;
+		census.arenaBytes = world.arena.Bytes() + world.fullSize.Bytes() + census.bodies.pageBytes;
 		for (const auto& release : world.releases)
 			census.releasing += static_cast<std::uint32_t>(release.what.structures.size() + release.what.positions.size());
 		const bool out = std::any_of(world.batches.begin(), world.batches.end(), [](const auto& a_batch) { return a_batch.has_value(); });
 		census.settled = world.scene == g.adopted && world.scene && !out && !world.started && world.measured == world.measureAsked && !census.releasing &&
 		                 g.ended.expired() && census.bodies.proven + census.bodies.noRoom == census.bodies.objects &&
-		                 census.grass.proven + census.grass.refused == census.grass.meshes && census.treeLod.proven + census.treeLod.refused == census.treeLod.meshes && (census.overBudget || (!census.pending && !census.built));
+		                 (census.overBudget || (!census.pending && !census.built));
 		return census;
 	}
 

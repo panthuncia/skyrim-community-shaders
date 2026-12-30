@@ -108,10 +108,10 @@ namespace DCLF::Features::RayScene
 			std::vector<SlotRow> rows;           // Scene::rows
 			std::vector<std::uint8_t> verdicts;  // by object slot, or kFreeSlot
 			std::array<std::uint32_t, static_cast<std::size_t>(Refusal::Count)> counts{};
-			std::vector<std::shared_ptr<const Geometry>> geometries;
-			std::vector<MeshRow> meshes;  // by geometry index, like the next
-			std::vector<std::shared_ptr<const Skin>> skins;
-			std::vector<std::uint32_t> users;
+			std::vector<std::shared_ptr<const Geometry>> geometries{ kFirstGeometry };
+			std::vector<MeshRow> meshes{ kFirstGeometry };  // by geometry index, like the next
+			std::vector<std::shared_ptr<const Skin>> skins{ kFirstGeometry };
+			std::vector<std::uint32_t> users = std::vector<std::uint32_t>(kFirstGeometry);
 			std::vector<std::uint32_t> freeIndices;
 			ankerl::unordered_dense::map<GeometryKey, std::uint32_t, GeometryKeyHash> indexOf;
 			RangeTable rangeTable{ kMaxRanges }, partTable{ kMaxParts };

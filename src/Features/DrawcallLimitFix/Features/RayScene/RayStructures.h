@@ -163,8 +163,6 @@ namespace DCLF::Features::RayScene
 		std::vector<rhi::RayTracingGeometryDesc> geometries;  // of the builds
 		std::vector<RangeRecord> ranges;
 		std::shared_ptr<PoseRun> poses;  // of the deformed objects. Null when there are none.
-		std::vector<BodyBuild> meshes;   // of the mesh sets, by wave
-		std::vector<rhi::RayTracingGeometryDesc> meshGeometries;
 		GrassRun grass;
 		TreeLodRun treeLod;
 		std::vector<std::uint32_t> addressIndices;  // the geometry each of the upload region's addresses is for
@@ -207,9 +205,7 @@ namespace DCLF::Features::RayScene
 		std::shared_ptr<org::Buffer> parts;          // PartRow per partition of the deformed objects
 		std::shared_ptr<org::Buffer> scratch;        // the bottom level builds'
 		std::shared_ptr<org::Buffer> sizes;          // the compacted sizes a batch's builds report
-		std::shared_ptr<org::Buffer> grassMeshes;    // MeshSetRow per grass mesh slot. Null without grass, like the next.
-		std::shared_ptr<org::Buffer> grassRings;     // what the grass pass counts
-		std::shared_ptr<org::Buffer> treeLodMeshes;  // MeshSetRow per tree LOD mesh slot
+		std::shared_ptr<org::Buffer> grassRings;     // what the grass pass counts. Null without grass.
 		std::shared_ptr<org::Resource> frame;        // FrameRow. The published twin's (Access)
 		std::shared_ptr<org::Buffer> addressUpload;  // host memory, a region per batch
 		std::shared_ptr<org::RunReadback> readback;  // a region per batch: FrameRow, then the sizes
@@ -238,7 +234,7 @@ namespace DCLF::Features::RayScene
 	/** @brief Render thread. */
 	struct Census
 	{
-		std::uint32_t geometries = 0;  // the adopted scene's
+		std::uint32_t geometries = 0;  // the adopted scene's, and those of grass and tree LOD
 		std::uint32_t pending = 0, building = 0, built = 0, compacting = 0, ready = 0, refused = 0;
 		bool overBudget = false;                           // something waits for room the budget does not have
 		bool settled = false;                              // nothing is out, and nothing more can start
@@ -253,7 +249,6 @@ namespace DCLF::Features::RayScene
 		std::uint64_t uncoveredFrames = 0;                // likewise: ranges changed, and neither mesh had a structure
 		std::array<std::uint32_t, static_cast<std::size_t>(Refusal::Count)> verdicts{};
 		BodyCensus bodies;
-		MeshSetCensus grass, treeLod;
 	};
 	Census TakeCensus();
 

@@ -130,6 +130,10 @@ namespace DCLF::Features::RayScene
 	};
 	static_assert(sizeof(PartRow) == 32);
 	inline constexpr std::uint32_t kMaxGeometries = 1u << 17;
+	// Geometry indices of the meshes that no object slot has, by the mesh slots of the grass and of the tree LOD. The render thread gives them out.
+	inline constexpr std::uint32_t kMaxGrassMeshes = 1024, kMaxTreeLodMeshes = 256;
+	inline constexpr std::uint32_t kFirstTreeLodMesh = kMaxGrassMeshes;
+	inline constexpr std::uint32_t kFirstGeometry = kFirstTreeLodMesh + kMaxTreeLodMeshes;  // of the scene's
 	static_assert(kMaxGeometries <= kRowGeometryMask && static_cast<std::uint32_t>(Surface::Count) <= 8);
 	/** @brief The most ranges of all geometries that have several, and of one. */
 	inline constexpr std::uint32_t kMaxRanges = 1u << 16, kMaxGeometryRanges = 1u << 14;
@@ -141,7 +145,23 @@ namespace DCLF::Features::RayScene
 		std::uint32_t slot = 0, geometry = 0;  // the geometry's index
 	};
 
-	/** @brief Immutable. */
+	/** @brief A mesh that no object slot has: the mirror's leases, or null for a free mesh slot. */
+	struct MeshSource
+	{
+		const std::shared_ptr<const void>*vertices = nullptr, *indices = nullptr;
+		std::uint64_t vertexDesc = 0;
+		GeometryKey key;  // without the vertex count, which the leased range says
+	};
+	/** @brief a_mesh: a mirror's (LeasedMeshes), or null. */
+	template <class Mesh>
+	MeshSource MeshSourceOf(const Mesh* a_mesh)
+	{
+		if (!a_mesh || !a_mesh->resolved || a_mesh->failed || !a_mesh->vertexOwner || !a_mesh->indexOwner)
+			return {};
+		return { &a_mesh->vertexOwner, &a_mesh->indexOwner, a_mesh->source.vertexDesc, { .vertexContents = a_mesh->vertexContents, .indexContents = a_mesh->indexContents, .indexCount = a_mesh->row.indexCount, .vertexStride = a_mesh->row.vertexStride } };
+	}
+
+	/** @brief Immutable. By geometry index, there is nothing below kFirstGeometry. */
 	struct Scene
 	{
 		std::vector<SlotRow> rows;                                                       // by object slot

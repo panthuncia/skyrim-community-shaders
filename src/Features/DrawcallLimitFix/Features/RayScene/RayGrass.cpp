@@ -14,7 +14,6 @@
 #include "Utils/Switches.h"
 
 #include <algorithm>
-#include <optional>
 #include <string>
 #include <utility>
 
@@ -35,7 +34,7 @@ namespace DCLF::Features::RayScene
 			float anchor[3] = {};
 			float radius = 0.0f;
 			float eye[3] = {};
-			std::uint32_t pad = 0;
+			std::uint32_t addresses = 0;
 		};
 		static_assert(sizeof(Constants) == 80);
 		enum Mode : std::uint32_t
@@ -59,7 +58,7 @@ namespace DCLF::Features::RayScene
 		};
 		struct Bindings
 		{
-			org::DeclaredViewToken meshes, instances, objects, frame, rings;
+			org::DeclaredViewToken meshes, addresses, instances, objects, frame, rings;
 		};
 
 		class GrassPass final : public RunPass<GrassPass, State, Bindings>
@@ -78,7 +77,8 @@ namespace DCLF::Features::RayScene
 				(void)a_builder.ShaderResource(tables.buckets);
 				(void)a_builder.ShaderResource(*tables.meshes);
 				Bindings bindings{};
-				bindings.meshes = a_builder.ShaderResource(resources.grassMeshes).View();
+				bindings.meshes = a_builder.ShaderResource(resources.meshes).View();
+				bindings.addresses = a_builder.ShaderResource(resources.addresses).View();
 				bindings.instances = a_builder.UnorderedAccess(*resources.instances).View();
 				bindings.objects = a_builder.UnorderedAccess(*resources.objects).View();
 				bindings.frame = a_builder.UnorderedAccess(resources.frame).View();
@@ -99,6 +99,7 @@ namespace DCLF::Features::RayScene
 				const auto& grass = run->grass;
 				Constants constants{ .draw = a_frame.state->tables->drawRef };
 				constants.meshes = a_recording.Index(a_bindings.meshes);
+				constants.addresses = a_recording.Index(a_bindings.addresses);
 				constants.instances = a_recording.Index(a_bindings.instances);
 				constants.objects = a_recording.Index(a_bindings.objects);
 				constants.frame = a_recording.Index(a_bindings.frame);
@@ -146,23 +147,14 @@ namespace DCLF::Features::RayScene
 		return GrassRadius() > 0.0f ? most : 0;
 	}
 
-	void PlanGrass(MeshSet& a_meshes, const MeshSet::Planning& a_planning, std::uint32_t a_room)
+	GrassRun PlanGrass(std::uint32_t a_room)
 	{
 		const auto& mirror = Grass::RenderMirror();
-		std::vector<std::optional<MeshSet::Source>> sources(std::min(mirror.MeshSlots(), a_meshes.MostMeshes()));
-		for (std::uint32_t slot = 0; slot < sources.size(); ++slot)
-			if (const auto* mesh = mirror.MeshIn(slot); mesh && mesh->resolved && !mesh->failed && mesh->vertexOwner && mesh->indexOwner)
-				sources[slot] = { &mesh->vertexOwner, &mesh->indexOwner, mesh->row.vertexDesc, mesh->row.vertexStride, mesh->row.indexCount };
-		a_meshes.Plan(a_planning, sources, a_planning.resources.grassMeshes);
-		auto& grass = a_planning.run->grass;
 		const auto eye = ::Snapshot::FrameCamera::DrawnEye();
-		grass.most = std::min(MostGrass(), a_room);
-		grass.buckets = std::min(mirror.BucketSlots(), a_room);
-		grass.instanceSlots = mirror.InstanceSlots();
-		grass.radius = GrassRadius();
-		grass.eye = { eye.x, eye.y, eye.z };
-		grass.complexThreshold = globals::features::grassLighting.loaded ? globals::features::grassLighting.settings.ComplexGrassThreshold : 0.0f;
+		return { .most = std::min(MostGrass(), a_room), .instanceSlots = mirror.InstanceSlots(), .buckets = std::min(mirror.BucketSlots(), a_room), .radius = GrassRadius(), .eye = { eye.x, eye.y, eye.z }, .complexThreshold = globals::features::grassLighting.loaded ? globals::features::grassLighting.settings.ComplexGrassThreshold : 0.0f };
 	}
+
+	MeshSource GrassMesh(std::uint32_t a_slot) { return MeshSourceOf(Grass::RenderMirror().MeshIn(a_slot)); }
 
 	void RegisterGrass(Api::InstallContext& a_context)
 	{
