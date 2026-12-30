@@ -171,7 +171,6 @@ namespace Diagnostics::Sections
 				a_context.Note("end/live-memory.csv", "failed: BasicRHI could not write the files");
 		}
 
-		/** @brief OwnedMemory writes the address-space.csv of the window's end. */
 		class ProcessMemory final : public Capture::Contributor
 		{
 		public:
@@ -183,9 +182,6 @@ namespace Diagnostics::Sections
 			{
 				a_context.RunOn(Capture::Thread::Worker, a_label + "/memory.json",
 					[a_label, adapter = GameAdapter()](Capture::Answer& a_answer) { a_answer.File(a_label + "/memory.json", MemoryJson(adapter)); });
-				if (a_label == "start")
-					a_context.RunOn(Capture::Thread::Worker, "start/address-space.csv",
-						[](Capture::Answer& a_answer) { a_answer.File("start/address-space.csv", Memory::AddressSpaceCsv(Memory::WalkAddressSpace(false))); });
 			}
 		};
 
@@ -196,7 +192,7 @@ namespace Diagnostics::Sections
 			void Begin(Capture::Context& a_context) override
 			{
 				a_context.RunOn(Capture::Thread::Worker, "end/memory-owners.json", [](Capture::Answer& a_answer) {
-					const auto space = Memory::WalkAddressSpace(true);
+					const auto space = Memory::WalkAddressSpace();
 					a_answer.File("end/memory-owners.json", Memory::OwnersJson(space, Memory::SumHeaps()));
 					a_answer.File("end/address-space.csv", Memory::AddressSpaceCsv(space));
 					if (Memory::Profile::On())

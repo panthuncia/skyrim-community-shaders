@@ -14,7 +14,7 @@
 
 #include <algorithm>
 #include <array>
-#include <map>
+#include <ranges>
 #include <unordered_map>
 
 namespace Diagnostics::Memory
@@ -35,7 +35,8 @@ namespace Diagnostics::Memory
 			kModules,
 			kFiles,
 			kShared,
-			kFixedRules,  // the arenas follow, one owner for each module, then what no rule names
+			kUnknown,
+			kFixedRules,  // the arenas follow, one owner for each module
 		};
 
 		std::vector<Owner> FixedOwners()
@@ -50,39 +51,9 @@ namespace Diagnostics::Memory
 			owners[kModules] = { .name = "modules", .note = "programs' code and data. Only pages they wrote are private" };
 			owners[kFiles] = { .name = "mapped files", .note = "Windows' file cache holds these, and drops them when RAM is short" };
 			owners[kShared] = { .name = "shared memory", .note = "mappings without a file" };
+			owners[kUnknown] = { .name = "unknown", .note = "memory with no header a rule knows: a plugin's, a driver's or the game's own VirtualAlloc. address-space.csv lists the largest" };
 			return owners;
 		}
-
-		class Modules
-		{
-		public:
-			Modules()
-			{
-				std::vector<HMODULE> handles(512);
-				DWORD bytes = 0;
-				while (::K32EnumProcessModules(::GetCurrentProcess(), handles.data(), static_cast<DWORD>(handles.size() * sizeof(HMODULE)), &bytes) &&
-					   bytes > handles.size() * sizeof(HMODULE))
-					handles.resize(bytes / sizeof(HMODULE) + 16);
-				handles.resize(std::min(handles.size(), bytes / sizeof(HMODULE)));
-				for (const auto handle : handles) {
-					MODULEINFO info{};
-					if (::K32GetModuleInformation(::GetCurrentProcess(), handle, &info, sizeof(info)))
-						ranges[reinterpret_cast<std::uintptr_t>(info.lpBaseOfDll)] = { info.SizeOfImage, handle };
-				}
-			}
-
-			HMODULE At(std::uintptr_t a_address) const
-			{
-				auto it = ranges.upper_bound(a_address);
-				if (it == ranges.begin())
-					return nullptr;
-				--it;
-				return a_address - it->first < it->second.first ? it->second.second : nullptr;
-			}
-
-		private:
-			std::map<std::uintptr_t, std::pair<std::uint64_t, HMODULE>> ranges;
-		};
 
 		/** @brief Copies memory another thread may free meanwhile. */
 		template <class T>
@@ -95,7 +66,7 @@ namespace Diagnostics::Memory
 		using Header = std::array<std::uint64_t, 8>;
 
 		/** @brief Whose memory it is by the header at a_first: a Rule, or a module whose code the header points to (a driver's own mimalloc). */
-		std::pair<std::uint32_t, HMODULE> OfPrivate(const Allocation& a_allocation, std::uintptr_t a_first, const Modules& a_modules)
+		std::pair<Rule, HMODULE> OfPrivate(const Allocation& a_allocation, std::uintptr_t a_first)
 		{
 			if (a_allocation.writeCombined * 2 > a_allocation.committed)
 				return { kVideo, nullptr };
@@ -104,7 +75,7 @@ namespace Diagnostics::Memory
 				return { kStacks, nullptr };
 			Header header{};
 			if (!Peek(a_first, header))
-				return { kFixedRules, nullptr };
+				return { kUnknown, nullptr };
 			// _HEAP_SEGMENT: the signature at 0x10 and its heap at 0x28. _SEGMENT_HEAP has its own signature at the same place.
 			const auto signature = static_cast<std::uint32_t>(header[2]);
 			if (signature == 0xFFEEFFEE)
@@ -118,9 +89,9 @@ namespace Diagnostics::Memory
 			if (header[2] <= total && total - header[2] < 0x10000 && header[3] && header[3] < header[2])
 				return { kGameHeap, nullptr };
 			for (const auto value : header)
-				if (const auto module = a_modules.At(value))
-					return { kFixedRules, module };
-			return { kFixedRules, nullptr };
+				if (const auto module = value ? Util::ModuleAt(value) : nullptr)  // Windows answers 0 with the game's module
+					return { kUnknown, module };
+			return { kUnknown, nullptr };
 		}
 
 		std::string MappedFile(std::uintptr_t a_base)
@@ -178,10 +149,9 @@ namespace Diagnostics::Memory
 		}
 	}
 
-	AddressSpace WalkAddressSpace(bool a_resident)
+	AddressSpace WalkAddressSpace()
 	{
 		const auto begun = Util::ClockNs();
-		const Modules modules;
 		AddressSpace space;
 		struct Walked
 		{
@@ -220,13 +190,12 @@ namespace Diagnostics::Memory
 					allocation.committed += size;
 					if (region.Protect & PAGE_WRITECOMBINE)
 						allocation.writeCombined += size;
-					else if (a_resident && !(region.Protect & (PAGE_GUARD | PAGE_NOACCESS)))
+					else if (!(region.Protect & (PAGE_GUARD | PAGE_NOACCESS)))
 						parts.push_back({ base, size, walked.size() - 1 });
 					if (region.Protect & PAGE_GUARD)
 						allocation.guard = true;
 					if (IsPrivate(region))
 						privateBytes += size;
-					++space.regions;
 					space.committed += size;
 				} else {
 					allocation.reserved += size;
@@ -241,33 +210,31 @@ namespace Diagnostics::Memory
 		space.walkMs = static_cast<double>(Util::ClockNs() - begun) * 1e-6;
 
 		const auto asked = Util::ClockNs();
-		std::vector<PSAPI_WORKING_SET_EX_INFORMATION> pages(a_resident ? 8192 : 0);
+		std::vector<PSAPI_WORKING_SET_EX_INFORMATION> pages(8192);
 		for (const auto& part : parts)
 			AddResident(part.base, part.bytes, pages, walked[part.allocation].allocation.resident);
 		space.residentMs = static_cast<double>(Util::ClockNs() - asked) * 1e-6;
 
 		space.owners = FixedOwners();
 		std::unordered_map<HMODULE, std::uint32_t> arenas;
-		constexpr std::uint32_t kUnknown = ~0u;
-		Owner unknown{ .name = "unknown", .note = "memory with no header a rule knows: a plugin's, a driver's or the game's own VirtualAlloc. address-space.csv lists the largest" };
 		for (auto& [allocation, first, privateBytes] : walked) {
-			auto rule = kUnknown;
+			std::uint32_t rule = kUnknown;
 			if (allocation.type == MEM_IMAGE)
 				rule = kModules;
 			else if (allocation.type == MEM_MAPPED)
 				rule = MappedFile(allocation.base).empty() ? kShared : kFiles;
 			else if (allocation.committed) {
-				const auto [found, module] = OfPrivate(allocation, first, modules);
+				const auto [found, module] = OfPrivate(allocation, first);
 				if (module) {
 					const auto [it, added] = arenas.try_emplace(module, static_cast<std::uint32_t>(space.owners.size()));
 					if (added)
 						space.owners.push_back({ .name = fmt::format("arenas of {}", Util::ModuleFileName(module)), .note = "memory this module took for itself" });
 					rule = it->second;
-				} else if (found != kFixedRules)
+				} else
 					rule = found;
 			}
 			allocation.owner = rule;
-			auto& owner = rule == kUnknown ? unknown : space.owners[rule];
+			auto& owner = space.owners[rule];
 			++owner.allocations;
 			owner.committed += allocation.committed;
 			owner.reserved += allocation.reserved;
@@ -276,24 +243,9 @@ namespace Diagnostics::Memory
 			space.privateBytes += privateBytes;
 		}
 
-		// Largest first, with the unknown at the end, so it can't be overlooked.
-		std::vector<std::uint32_t> order(space.owners.size());
-		for (std::uint32_t i = 0; i < order.size(); ++i)
-			order[i] = i;
-		std::ranges::stable_sort(order, std::greater{}, [&](std::uint32_t i) { return space.owners[i].committed; });
-		std::vector<std::uint32_t> place(order.size());
-		std::vector<Owner> sorted;
-		for (std::uint32_t i = 0; i < order.size(); ++i) {
-			place[order[i]] = i;
-			sorted.push_back(std::move(space.owners[order[i]]));
-		}
-		sorted.push_back(std::move(unknown));
-		space.owners = std::move(sorted);
 		space.allocations.reserve(walked.size());
-		for (auto& [allocation, first, privateBytes] : walked) {
-			allocation.owner = allocation.owner == kUnknown ? static_cast<std::uint32_t>(place.size()) : place[allocation.owner];
-			space.allocations.push_back(allocation);
-		}
+		for (const auto& each : walked)
+			space.allocations.push_back(each.allocation);
 		std::ranges::stable_sort(space.allocations, std::greater{}, &Allocation::committed);
 		return space;
 	}
@@ -333,9 +285,14 @@ namespace Diagnostics::Memory
 		j["totals"] = { { "privateBytesMB", process.privateBytes / kMiB }, { "workingSetMB", process.workingSet / kMiB }, { "walkedPrivateMB", a_space.privateBytes / kMiB },
 			{ "walkedCommittedMB", a_space.committed / kMiB }, { "reservedMB", a_space.reserved / kMiB }, { "walkMs", a_space.walkMs }, { "residentMs", a_space.residentMs } };
 		auto& owners = j["owners"] = nlohmann::json::array();
+		// Largest first, with the unknown at the end, so it can't be overlooked.
+		std::vector<const Owner*> sorted;
 		for (const auto& owner : a_space.owners)
-			owners.push_back({ { "name", owner.name }, { "privateMB", owner.privateBytes / kMiB }, { "committedMB", owner.committed / kMiB }, { "residentMB", owner.resident / kMiB },
-				{ "reservedMB", owner.reserved / kMiB }, { "allocations", owner.allocations }, { "note", owner.note } });
+			sorted.push_back(&owner);
+		std::ranges::stable_sort(sorted, std::greater{}, [&](const Owner* a_owner) { return std::pair(a_owner != &a_space.owners[kUnknown], a_owner->committed); });
+		for (const auto* owner : sorted)
+			owners.push_back({ { "name", owner->name }, { "privateMB", owner->privateBytes / kMiB }, { "committedMB", owner->committed / kMiB }, { "residentMB", owner->resident / kMiB },
+				{ "reservedMB", owner->reserved / kMiB }, { "allocations", owner->allocations }, { "note", owner->note } });
 		// Part of the owners above, mostly of the process heap and the game's allocator.
 		auto& counted = j["countedBySystems"] = nlohmann::json::object();
 		Util::HeldBytes::ForEach([&](std::string_view a_name, std::uint64_t a_bytes) { counted[std::string(a_name)] = a_bytes / kMiB; });
@@ -349,54 +306,15 @@ namespace Diagnostics::Memory
 
 	std::string AddressSpaceCsv(const AddressSpace& a_space)
 	{
-		struct Group
-		{
-			std::uint64_t regions = 0, committed = 0;
-		};
-		std::string out = "section,name,type,protect,regions,committed_bytes,base,owner,resident_bytes\n";
-		out += fmt::format("total,committed,,,{},{},,,\n", a_space.regions, a_space.committed);
-		out += fmt::format("total,reserved,,,,{},,,\n", a_space.reserved);
-		for (const auto& owner : a_space.owners)
-			out += fmt::format("owner,{},,,{},{},,,{}\n", Util::CsvField(owner.name), owner.allocations, owner.committed, owner.resident);
-
-		std::map<std::string, Group> byModule, byFile;
-		std::vector<const Allocation*> others;
-		for (const auto& allocation : a_space.allocations) {
-			if (allocation.type == MEM_PRIVATE) {
-				others.push_back(&allocation);
-				continue;
-			}
-			auto name = allocation.type == MEM_IMAGE ? Util::ModuleFileName(Util::ModuleAt(allocation.base)) : MappedFile(allocation.base);
-			if (allocation.type == MEM_MAPPED && name.empty()) {
-				others.push_back(&allocation);
-				continue;
-			}
-			auto& group = (allocation.type == MEM_IMAGE ? byModule : byFile)[std::move(name)];
-			group.regions += allocation.regions;
-			group.committed += allocation.committed;
+		constexpr std::size_t kLargest = 400;
+		std::string out = "name,owner,type,protect,regions,committed_bytes,resident_bytes,base\n";
+		for (const auto& allocation : a_space.allocations | std::views::take(kLargest)) {
+			const auto name = allocation.type == MEM_IMAGE ? Util::ModuleFileName(Util::ModuleAt(allocation.base)) :
+			                  allocation.type == MEM_MAPPED ? MappedFile(allocation.base) :
+			                                                  std::string{};
+			out += fmt::format("{},{},{},{},{},{},{},{:#x}\n", Util::CsvField(name), Util::CsvField(a_space.owners[allocation.owner].name), TypeText(allocation.type),
+				ProtectText(allocation.protect), allocation.regions, allocation.committed, allocation.resident, allocation.base);
 		}
-		const auto write = [&](const char* a_section, const char* a_type, const std::map<std::string, Group>& a_groups) {
-			std::vector<std::pair<std::string, Group>> rows(a_groups.begin(), a_groups.end());
-			std::ranges::stable_sort(rows, std::greater{}, [](const auto& a_row) { return a_row.second.committed; });
-			for (const auto& [name, group] : rows)
-				out += fmt::format("{},{},{},,{},{},,,\n", a_section, Util::CsvField(name.empty() ? std::string("(unknown)") : name), a_type, group.regions, group.committed);
-		};
-		write("module", "image", byModule);
-		write("file", "mapped", byFile);
-		constexpr std::size_t kTop = 400;
-		Group rest;
-		for (std::size_t i = 0; i < others.size(); ++i) {
-			const auto& allocation = *others[i];
-			if (i < kTop)
-				out += fmt::format("allocation,,{},{},{},{},{:#x},{},{}\n", TypeText(allocation.type), ProtectText(allocation.protect), allocation.regions, allocation.committed,
-					allocation.base, Util::CsvField(a_space.owners[allocation.owner].name), allocation.resident);
-			else {
-				rest.regions += allocation.regions;
-				rest.committed += allocation.committed;
-			}
-		}
-		if (others.size() > kTop)
-			out += fmt::format("allocation,(the {} smaller private and mapped allocations),,,{},{},,,\n", others.size() - kTop, rest.regions, rest.committed);
 		return out;
 	}
 
@@ -405,7 +323,7 @@ namespace Diagnostics::Memory
 		const auto directory = logger::log_directory();
 		if (!directory)
 			return {};
-		const auto space = WalkAddressSpace(true);
+		const auto space = WalkAddressSpace();
 		const auto stem = "CommunityShaders-Memory-" + Util::FileStamp();
 		const auto json = *directory / (stem + ".json");
 		const bool written = Util::FileHelpers::WriteFileAtomically(json, OwnersJson(space, SumHeaps()), "memory owners") &&
