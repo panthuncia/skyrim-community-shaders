@@ -33,7 +33,6 @@ namespace DCLF::Features::TreeWind
 			org::services::DispatchPassDesc<TreeWindConstants> desc;
 			desc.queue = Draws::AsyncComputeQueue();
 			desc.declare = [scene](org::PassBuilder& a_builder, auto& a_views) {
-				a_views.Bind(&TreeWindConstants::treesIndex, a_builder.ShaderResource(*scene->trees).View());
 				a_views.Bind(&TreeWindConstants::frameIndex, a_builder.ShaderResource(scene->treeFrameBuffer).View());
 				a_views.Bind(&TreeWindConstants::clocksIndex, a_builder.UnorderedAccess(*scene->treeClocks).View());
 				for (std::uint32_t h = 0; h < 2; ++h)
@@ -43,7 +42,7 @@ namespace DCLF::Features::TreeWind
 			desc.prepare = [scene](const org::PassPrepareContext& a_preparation) {
 				org::services::Dispatch<TreeWindConstants> dispatch;
 				dispatch.kernel = scene->treeWind;
-				const std::uint64_t trees = std::min({ Draws::NamedUnitsOf(a_preparation, scene->trees), Draws::NamedUnitsOf(a_preparation, scene->treeClocks),
+				const std::uint64_t trees = std::min({ Draws::NamedUnitsOf(a_preparation, scene->treeClocks),
 					Draws::NamedUnitsOf(a_preparation, scene->treeWindRows[0]), Draws::NamedUnitsOf(a_preparation, scene->treeWindRows[1]) });
 				dispatch.Groups(::RenderGraph::LinearGroups(static_cast<std::uint32_t>((trees + 1 + kTreeWindGroup - 1) / kTreeWindGroup)));
 				return dispatch;

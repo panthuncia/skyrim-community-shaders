@@ -4,10 +4,7 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
 
-#include <ankerl/unordered_dense.h>
-
 #include <cstdint>
-#include <vector>
 
 namespace SceneRenderer
 {
@@ -16,15 +13,11 @@ namespace SceneRenderer
 
 namespace DCLF::Features::TreeWind
 {
-	/** @brief A slot per tree node, refcounted by members. Each slot's generation is its row tag. */
+	/** @brief A slot per tree node. Each slot's generation is its row tag. */
 	struct TreeTables
 	{
-		std::vector<TreeStatic> trees;
-		std::vector<std::uint32_t> treeRefs, treeFree;
-		std::vector<const void*> treeNode;
-		ankerl::unordered_dense::map<const void*, std::uint32_t> treeIndex;
-		std::uint64_t treesContentEpoch = 0;
-		std::uint32_t treeGenerations = 0;
+		std::uint32_t rows = 0;
+		std::uint32_t generations = 0;  // the newest listing's, never taken back
 	};
 
 	Api::TableFamilyId TreeFamilyId();

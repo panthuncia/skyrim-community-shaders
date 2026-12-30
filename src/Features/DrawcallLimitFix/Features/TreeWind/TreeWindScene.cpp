@@ -116,7 +116,6 @@ namespace DCLF::Features::TreeWind
 			auto scene = std::make_shared<TreeWindScene>();
 			scene->treeWind = kTreeWindProgram.Get();
 			const std::uint32_t trees = kInitialTrees;
-			scene->trees = Draws::MakeVersioned(a_setup.StructuredBuffer(trees, sizeof(TreeStatic), "cs.dclf.trees"), { .extent = { 0, sizeof(TreeStatic), sizeof(TreeStatic) } });
 			scene->treeClocks = Draws::MakeVersioned(a_setup.StructuredBuffer(trees, sizeof(TreeClock), "cs.dclf.tree-clocks", true),
 				{ .extent = { 0, sizeof(TreeClock), sizeof(TreeClock) } });
 			scene->treeFrameBuffer = a_setup.StructuredBuffer(1, sizeof(TreeWindFrameRow), "cs.dclf.tree-frame");
@@ -124,7 +123,7 @@ namespace DCLF::Features::TreeWind
 			for (std::uint32_t h = 0; h < 2; ++h)
 				scene->treeWindRows[h] = Draws::MakeVersioned(a_setup.StructuredBuffer((trees + 1) * kTreeWindEntryRows, 16, h ? "cs.dclf.tree-wind1" : "cs.dclf.tree-wind0", true),
 					{ .extent = { kTreeWindEntryRows * 16, kTreeWindEntryRows * 16, 16 }, .contents = GrowableContents::Zero });
-			a_setup.PerFamily(TreeFamilyId(), { scene->trees, scene->treeClocks, scene->treeWindRows[0], scene->treeWindRows[1] });
+			a_setup.PerFamily(TreeFamilyId(), { scene->treeClocks, scene->treeWindRows[0], scene->treeWindRows[1] });
 			a_setup.Plain(scene->treeFrameBuffer);
 			return scene;
 		}
@@ -195,38 +194,28 @@ namespace DCLF::Features::TreeWind
 				++read.changes;
 			read.render = a_render;
 			read.inputs = a_scene.treeInputs;
-			read.listings = a_scene.treeCount ? a_tables.treeGenerations : 0u;
-		}
-
-		/** @brief a_frameRow also uploads the frame row. */
-		void UploadTrees(const Draws::NamedVersions& a_sealed, const TreeTables& a_tables, std::uint32_t a_frame, TreeWindScene& a_scene, Draws::CommitUploads& a_uploads,
-			bool a_frameRow)
-		{
-			const auto& trees = a_sealed.Of(a_scene.trees);
-			if (a_scene.treesFilled.Since(trees) != a_tables.treesContentEpoch && a_tables.trees.size() <= trees.units) {
-				if (!a_tables.trees.empty())
-					a_uploads(a_scene.trees, a_tables.trees.data(), a_tables.trees.size() * sizeof(TreeStatic), 0);
-				a_scene.treesFilled.Filled(trees, a_tables.treesContentEpoch);
-			}
-			a_scene.treeCount = a_scene.TreesContentEpoch(a_sealed) == a_tables.treesContentEpoch ? static_cast<std::uint32_t>(a_tables.trees.size()) : 0u;
-			if (a_scene.treeFrame != a_frame) {
-				a_scene.treeFrame = a_frame;
-				a_scene.treeInputs = SampleTreeWindFrame(a_scene);
-			}
-			if (a_frameRow) {
-				const std::uint64_t render = Scene::FrameView::Get().RenderSerial();
-				const std::uint32_t carry = CarryClocks(a_sealed, a_scene, render);
-				FollowWind(a_scene, a_tables, render);
-				const TreeWindFrameRow row{ a_scene.treeCount, static_cast<std::uint32_t>(render & 1), a_scene.treeFrame, SeedsIndex(), a_scene.treeInputs, carry, 0 };
-				a_uploads(a_scene.treeFrameBuffer, &row, sizeof(row), 0);
-			}
+			read.listings = a_scene.treeCount ? a_tables.generations : 0u;
 		}
 
 		// Only the depth commit's graph runs the pass that reads the frame row.
 		void Commit(const Api::CommitContext& a_commit)
 		{
-			if (auto* scene = SceneOf(a_commit.scene))
-				UploadTrees(a_commit.adopted, TreesOf(a_commit.tables), a_commit.frame, *scene, a_commit.uploads, a_commit.kind == Api::CommitKind::Depth);
+			auto* scene = SceneOf(a_commit.scene);
+			if (!scene)
+				return;
+			const auto& tables = TreesOf(a_commit.tables);
+			scene->treeCount = tables.rows <= a_commit.adopted.Of(scene->treeClocks).units ? tables.rows : 0u;
+			if (scene->treeFrame != a_commit.frame) {
+				scene->treeFrame = a_commit.frame;
+				scene->treeInputs = SampleTreeWindFrame(*scene);
+			}
+			if (a_commit.kind != Api::CommitKind::Depth)
+				return;
+			const std::uint64_t render = Scene::FrameView::Get().RenderSerial();
+			const std::uint32_t carry = CarryClocks(a_commit.adopted, *scene, render);
+			FollowWind(*scene, tables, render);
+			const TreeWindFrameRow row{ scene->treeCount, static_cast<std::uint32_t>(render & 1), scene->treeFrame, SeedsIndex(), scene->treeInputs, carry, 0 };
+			a_commit.uploads(scene->treeFrameBuffer, &row, sizeof(row), 0);
 		}
 
 		// t124 reads what the previous render wrote, or its carry while a growth's version is unwritten.

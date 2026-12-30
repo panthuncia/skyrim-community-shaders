@@ -46,9 +46,7 @@ namespace DCLF::Features::TreeWind
 		float amplitude = 1.0f;
 		std::uint32_t generation = 0;  // new for every listing: the clock row takes the values above again
 		std::uint32_t animated = 0;    // the manager would advance the node (TreeWindSeeds.cpp, TreeStaticOfNode)
-		// Which of the slot's two seed rows holds this generation's values.
-		std::uint32_t seedOdd = 0;
-		std::uint32_t padding = 0;
+		std::uint32_t padding[2]{};
 	};
 	static_assert(sizeof(TreeStatic) == 48);
 
@@ -69,12 +67,11 @@ namespace DCLF::Features::TreeWind
 	constexpr const char* kShader = "DrawcallLimitFix/Features/TreeWind/TreeWindCS.hlsl";
 	struct TreeWindConstants
 	{
-		std::uint32_t treesIndex = 0, clocksIndex = 0, frameIndex = 0, padding0 = 0;
+		std::uint32_t clocksIndex = 0, frameIndex = 0;
 		std::uint32_t windIndices[2]{};
-		std::uint32_t padding1[2]{};
 	};
 	constexpr std::uint32_t kTreeWindEntryRows = 3;
-	static_assert(sizeof(TreeWindConstants) == 32);
+	static_assert(sizeof(TreeWindConstants) == 16);
 	constexpr std::uint32_t kTreeWindConstantWords = sizeof(TreeWindConstants) / 4;
 	constexpr std::uint32_t kTreeWindGroup = 64;
 	constexpr std::uint32_t kInitialTrees = 1024;
