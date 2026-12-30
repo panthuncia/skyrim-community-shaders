@@ -109,10 +109,8 @@ public:
 
 	virtual void PostPostLoad() override;
 
-	/** @brief Built once per frame. */
+	/** @brief The block of SharedData::proceduralAuroraSettings. It advances the animation clock, so FeatureBuffer.cpp asks once a render. */
 	CommonBufferData GetCommonBufferData();
-	/** @brief Builds the block and advances the animation clock: GetCommonBufferData's first call of a frame. */
-	CommonBufferData PackCommonBufferData();
 
 	/** @brief Draws the settings: a few simple choices, each with a Custom option that opens its exact sliders. */
 	virtual void DrawSettings() override;

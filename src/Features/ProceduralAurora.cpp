@@ -7,7 +7,6 @@
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
-#include "RenderGraph/FrameClock.h"
 #include "State.h"
 #include "Utils/DebugSection.h"
 #include "Utils/GameThread.h"
@@ -512,19 +511,6 @@ void ProceduralAurora::PublishDisabledWorldspaces()
 }
 
 ProceduralAurora::CommonBufferData ProceduralAurora::GetCommonBufferData()
-{
-	// The feature buffer is packed several times a frame, and the animation clock advances once.
-	static std::uint64_t packedFrame = UINT64_MAX;
-	static CommonBufferData packed{};
-	const auto frame = RenderGraph::FrameClock::BeginFrame();
-	if (packedFrame != frame) {
-		packedFrame = frame;
-		packed = PackCommonBufferData();
-	}
-	return packed;
-}
-
-ProceduralAurora::CommonBufferData ProceduralAurora::PackCommonBufferData()
 {
 	const Block* frame = Snapshot::CurrentBlock<Block>();
 	if (!IsActive() || (frame && frame->inOtherRealm)) {
