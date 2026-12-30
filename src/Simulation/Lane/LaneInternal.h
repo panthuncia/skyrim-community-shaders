@@ -188,7 +188,7 @@ namespace Simulation::Lane
 				LanePass,  // a lane pass's start
 				Done,      // a pass's start found the tail done
 				Special,   // work that needs the engine to itself: a save, a load, a queued move, a pause, the game's reset or end
-				Idle,      // MainTick's idle join
+				Idle,      // MainTick's idle callbacks found the tail done
 				Other      // a test command, a mounted player
 			};
 

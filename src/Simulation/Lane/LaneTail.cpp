@@ -509,17 +509,12 @@ namespace Simulation::Lane::detail::Tail
 			return false;
 		}
 
-		bool Busy() { return g_outstanding.load(std::memory_order_acquire); }
-
-		/** @brief When every pass steps the lane, every tick has a tail beside it, and the idle callbacks would never run without this. */
-		bool IdleJoin(bool a_wait)
+		/** @brief A tail that is done is joined here, so the idle callbacks can run at a main-only pass too. */
+		bool Busy()
 		{
-			if (!g_outstanding.load(std::memory_order_acquire))
-				return true;
-			if (!a_wait && !Finished())
-				return false;
-			Join(JoinReason::Idle);
-			return !g_outstanding.load(std::memory_order_acquire);
+			if (g_outstanding.load(std::memory_order_acquire) && Finished())
+				Join(JoinReason::Idle);
+			return g_outstanding.load(std::memory_order_acquire);
 		}
 
 		/**
@@ -651,7 +646,7 @@ namespace Simulation::Lane::detail::Tail
 			RenderGraph::Fatal("simulation lane", "a job of the overlapped tail could not be detoured after its call sites were patched");
 		static constexpr std::uint8_t kNops[7] = { 0x0F, 0x1F, 0x80, 0x00, 0x00, 0x00, 0x00 };
 		REL::safe_write(flip, kNops, sizeof(kNops));
-		RenderGraph::Engine::MainTick::SetWaitHook(&WaitHook, &Busy, &IdleJoin);
+		RenderGraph::Engine::MainTick::SetWaitHook(&WaitHook, &Busy);
 		logger::info("[Lane] tail: the Havok step, Ragdoll post physics and lists 5-7 of a lane step run beside the main passes that follow; {} frame-delta reads patched", g_cavesPatched);
 	}
 }
