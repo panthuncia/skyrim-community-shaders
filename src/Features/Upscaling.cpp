@@ -570,19 +570,6 @@ void Upscaling::BeginRenderFrame()
 	auto& hdr = globals::features::hdrDisplay;
 	if (hdr.loaded)
 		hdr.BeginRenderFrame();
-
-	// The presenter's committed format, for the hudless texture. Unknown means that none is committed yet (at startup, and during a
-	// colour space change), so the last one stays.
-	if (const auto surface = FrameGen::NativePresenter::Get().Surface(); surface.format != rhi::Format::Unknown) {
-		DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
-		if (surface.format == rhi::Format::R8G8B8A8_UNorm)
-			format = DXGI_FORMAT_R8G8B8A8_UNORM;
-		else if (surface.format == rhi::Format::B8G8R8A8_UNorm)
-			format = DXGI_FORMAT_B8G8R8A8_UNORM;
-		else if (surface.format == rhi::Format::R10G10B10A2_UNorm)
-			format = DXGI_FORMAT_R10G10B10A2_UNORM;
-		RenderGraph::Frame::Vars::Set(RenderGraph::Frame::Vars::PresenterFormat(), { static_cast<std::uint32_t>(format), surface.hdr10 }, "Upscaling::BeginRenderFrame");
-	}
 }
 
 int32_t GetJitterPhaseCount(int32_t renderWidth, int32_t displayWidth)

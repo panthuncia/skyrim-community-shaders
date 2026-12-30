@@ -63,9 +63,7 @@ namespace
 	constexpr const char* kEvaluateClientId = "cs.upscaling.evaluate";
 	// The fill of the display pair from kMAIN and main depth, where the upscaler did not write it.
 	constexpr const char* kDisplayClientId = "cs.upscaling.display";
-	// One texture per format, in UpscalingPasses::kHudlessFormats' order.
-	constexpr std::array<const char*, UpscalingPasses::kHudlessFormats.size()> kHudlessNames{ "Upscaling::HudlessTexture.RGBA8", "Upscaling::HudlessTexture.BGRA8",
-		"Upscaling::HudlessTexture.RGB10A2" };
+	constexpr const char* kHudlessName = "Upscaling::HudlessTexture";
 	constexpr const char* kDepthShader = "Upscaling/DepthRefractionUpscalePS.hlsl";
 	constexpr const char* kCopyShader = "Common/CopyHudlessPS.hlsl";
 	// The masks the SDK upscalers take, from the TAA mask and the frame's normals target.
@@ -140,7 +138,7 @@ namespace
 struct UpscalingPasses::Impl
 {
 	// Queued at setup on the programs queue: the formats are the session's. A revision starts only once they are built.
-	std::array<RenderGraph::Programs::Fixed<RasterProgram>, kHudlessFormats.size()> copyPrograms;
+	RenderGraph::Programs::Fixed<RasterProgram> copyProgram;
 	RenderGraph::Programs::Fixed<RasterProgram> sampledCopyProgram;
 	RenderGraph::Programs::Fixed<RasterProgram> depthOnlyProgram;
 	org::OwnedDescriptorBinding linearSampler;
@@ -156,12 +154,13 @@ struct UpscalingPasses::Impl
 
 	// What the evaluate writes: the display pair's colour. Fixed at setup.
 	FrameAnchors::Texture output;
-	std::array<RenderGraph::Frame::DeclaredTexture2D, kHudlessFormats.size()> hudless;
+	// The hudless colour, in the back buffer's format. At the display size while frames are generated, one texel otherwise.
+	RenderGraph::Frame::DeclaredTexture2D hudless;
 	RenderGraph::Frame::DeclaredClient hudlessClient;
 	RenderGraph::Frame::DeclaredClient evaluateClient;
 	RenderGraph::Frame::DeclaredClient displayClient;
-	// Frame generation's inputs. Each registration keeps the hudless texture it was made for.
-	RenderGraph::Frame::DeclaredClientOf<const FrameAnchors::Texture> inputsClient;
+	// Frame generation's inputs.
+	RenderGraph::Frame::DeclaredClient inputsClient;
 
 	// The engine targets the passes read, found once at setup: their slots never change in a session.
 	FrameAnchors::Texture main, depth, motion;
@@ -290,7 +289,6 @@ namespace
 	};
 
 	namespace Vars = RenderGraph::Frame::Vars;
-	constexpr const auto& kHudlessFormats = UpscalingPasses::kHudlessFormats;
 
 	bool SdkMethod(Vars::Upscaler a_method)
 	{
@@ -310,19 +308,15 @@ namespace
 		return a_slider > 0.0f ? std::exp2(2.0f * (std::min)(a_slider, 1.0f) - 2.0f) : 0.0f;
 	}
 
-	/** @brief Which hudless texture a revision's values choose: none without frame generation. Inputs or the adopted revision. */
+	/** @brief Whether a revision's swap chain generates frames, which takes the hudless colour. Inputs or the adopted revision. */
 	template <class Values>
-	std::optional<std::uint32_t> HudlessIndexIn(const Values& a_values)
+	bool GeneratesIn(const Values& a_values)
 	{
-		if (!a_values.Get(globals::features::upscaling.settings.frameGeneration))
-			return std::nullopt;
-		const auto surface = a_values.Get(Vars::PresenterFormat());
-		return UpscalingPasses::HudlessFormatIndex(a_values.Get(Vars::HdrEnabled()), static_cast<DXGI_FORMAT>(surface.format), surface.hdr10);
+		return a_values.Get(Vars::PresentationConfig()).method != FrameGen::Method::kNone;
 	}
 
 	struct HudlessKey
 	{
-		std::uint32_t format = 0;  // the index in kHudlessFormats
 		Vars::Extent2D display{};
 		FrameAnchors::Texture source;  // imported by the key
 		bool hdr = false;              // composed from HDR's scene, not copied
@@ -468,25 +462,24 @@ namespace
 	}
 
 	/**
-	* @brief The hudless client for a_key: the copy into the key's format's texture, or with HDR the composite without the UI, in the
+	* @brief The hudless client for a_key: the copy of the back buffer, or with HDR the composite without the UI, in the
 	* encoding the back buffer gets.
 	*/
 	void MakeHudlessClient(Impl& a_impl, const HudlessKey& a_key, FrameAnchors::ClientDesc& a_client)
 	{
-		const auto index = a_key.format;
 		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::FrameGeneration, kPassPrefix, kOrderBase, a_key.hdr ? a_impl.hudlessLatch : nullptr, a_impl.hudlessGate);
 		if (a_key.hdr)
-			builder.Add(HDRDisplayPasses::Get().CleanComposite("hudless-composite", SlotOf(a_impl.hudless[index]), 0, 0));
+			builder.Add(HDRDisplayPasses::Get().CleanComposite("hudless-composite", SlotOf(a_impl.hudless), 0, 0));
 		else
 			builder.Add(RenderGraph::AnchorPasses::Draw{ .name = "hudless-copy",
-				.program = a_impl.copyPrograms[index].Get(),
+				.program = a_impl.copyProgram.Get(),
 				.bindings = { Bind::Srv(a_key.source) },
-				.target = SlotOf(a_impl.hudless[index]),
+				.target = SlotOf(a_impl.hudless),
 				.viewport = { .width = a_key.display.width, .height = a_key.display.height },
 				.gate = 0 });
 		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal("Upscaling");
-		a_client.registerResources = [&a_impl, index](org::RenderGraph& a_graph) { a_impl.hudless[index]->Register(a_graph); };
+		a_client.registerResources = [&a_impl](org::RenderGraph& a_graph) { a_impl.hudless->Register(a_graph); };
 		a_client.active = [&a_impl] { return a_impl.hudlessArmed; };
 		a_client.commit = [&a_impl, hdr = a_key.hdr, display = a_key.display](const FrameAnchors::Point&) {
 			if (!hdr) {
@@ -536,23 +529,21 @@ namespace
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Zero() },
 			ExistsWhen(DependsOn(Vars::UpscaleMethod(), settings.sharpnessEnabledDLSS), [](const Inputs& a_in) { return SharpensIn(a_in); }));
 
-		for (std::uint32_t i = 0; i < kHudlessFormats.size(); ++i) {
-			// HDR's composite writes the 10-bit one.
-			const UINT written = D3D11_BIND_RENDER_TARGET | (kHudlessFormats[i] == DXGI_FORMAT_R10G10B10A2_UNORM ? UINT(D3D11_BIND_UNORDERED_ACCESS) : 0u);
-			// FFX derives the UI as the back buffer minus the hudless colour, so the two agree in format.
-			// The display size while frame generation picks this format, one texel otherwise (the existence rule).
-			a_impl.hudless[i] = DeclareTexture2D(kHudlessNames[i], DisplaySized(descOf(kHudlessFormats[i], written)), persistent,
-				ExistsWhen(DependsOn(Vars::HdrEnabled(), Vars::PresenterFormat(), settings.frameGeneration),
-					[i](const Inputs& a_in) { return HudlessIndexIn(a_in) == i; }));
-		}
+		// FFX derives the UI as the back buffer minus the hudless colour, so the two agree in format. The back buffer keeps its format for
+		// the session. HDR is only on with 10 bits, and its composite writes them from a compute shader.
+		const auto format = Targets::FramebufferFormat();
+		const UINT written = D3D11_BIND_RENDER_TARGET | (format == DXGI_FORMAT_R10G10B10A2_UNORM ? UINT(D3D11_BIND_UNORDERED_ACCESS) : 0u);
+		a_impl.hudless = DeclareTexture2D(kHudlessName, DisplaySized(descOf(format, written)), persistent,
+			ExistsWhen(DependsOn(Vars::PresentationConfig()), [](const Inputs& a_in) { return GeneratesIn(a_in); }));
 	}
 
-	/** @brief Frame generation's inputs pass for a hudless texture, made when a revision starts. */
-	void MakeFrameGenInputsClient(Impl& a_impl, const FrameAnchors::Texture& a_hudless, FrameAnchors::ClientDesc& a_client)
+	/** @brief Frame generation's inputs pass. */
+	void MakeFrameGenInputsClient(Impl& a_impl, FrameAnchors::ClientDesc& a_client)
 	{
+		const auto hudless = SlotOf(a_impl.hudless);
 		const auto spec = std::make_shared<const SdkPassSpec>(SdkPassSpec{ .runs = a_impl.inputsRuns,
-			.images = { a_impl.depth, a_impl.motion, a_hudless },
-			.hudless = a_hudless });
+			.images = { a_impl.depth, a_impl.motion, hudless },
+			.hudless = hudless });
 		a_client.id = kFrameGenInputsClientId;
 		a_client.passes.push_back({ .name = kFrameGenInputsClientId,
 			.anchor = FrameAnchors::Anchor::FrameGeneration,
@@ -591,39 +582,31 @@ namespace
 				return true;
 			});
 		a_impl.hudlessClient = DeclareClient<HudlessKey>(
-			kHudlessClientId, DependsOn(Vars::DisplaySize(), Vars::HdrEnabled(), Vars::PresenterFormat(), settings.frameGeneration),
+			kHudlessClientId, DependsOn(Vars::DisplaySize(), Vars::HdrEnabled(), Vars::PresentationConfig()),
 			[](const Inputs& a_in) -> std::optional<HudlessKey> {
-				const auto index = HudlessIndexIn(a_in);
 				auto source = HudlessSourceIn(a_in);
-				if (!index || !source)
+				if (!GeneratesIn(a_in) || !source)
 					return std::nullopt;
-				return HudlessKey{ *index, a_in.Get(Vars::DisplaySize()), std::move(source), a_in.Get(Vars::HdrEnabled()) };
+				return HudlessKey{ a_in.Get(Vars::DisplaySize()), std::move(source), a_in.Get(Vars::HdrEnabled()) };
 			},
 			[&a_impl](const HudlessKey& a_key, FrameAnchors::ClientDesc& a_client) {
 				MakeHudlessClient(a_impl, a_key, a_client);
 				return true;
 			});
-		a_impl.inputsClient = DeclareClient<FrameAnchors::Texture, const FrameAnchors::Texture>(
-			kFrameGenInputsClientId, DependsOn(Vars::HdrEnabled(), Vars::PresenterFormat(), settings.frameGeneration),
-			[&a_impl](const Inputs& a_in) -> std::optional<FrameAnchors::Texture> {
-				const auto index = HudlessIndexIn(a_in);
-				if (!index)
-					return std::nullopt;
-				return SlotOf(a_impl.hudless[*index]);
-			},
-			[&a_impl](const FrameAnchors::Texture& a_hudless, FrameAnchors::ClientDesc& a_client) {
-				MakeFrameGenInputsClient(a_impl, a_hudless, a_client);
-				return std::make_shared<const FrameAnchors::Texture>(a_hudless);
+		a_impl.inputsClient = DeclareClient<bool>(
+			kFrameGenInputsClientId, DependsOn(Vars::PresentationConfig()),
+			[](const Inputs& a_in) -> std::optional<bool> { return GeneratesIn(a_in) ? std::optional(true) : std::nullopt; },
+			[&a_impl](const bool&, FrameAnchors::ClientDesc& a_client) {
+				MakeFrameGenInputsClient(a_impl, a_client);
+				return true;
 			});
 	}
 
-	/** @brief The hudless texture of the adopted revision, as passes declare it. Empty while that revision has none. */
-	FrameAnchors::Texture AdoptedHudless(const Impl& a_impl)
+	/** @brief Whether the UI stage's build holds a_client. A new registration runs only from then on. */
+	bool GenerationDraws(const char* a_client)
 	{
-		const auto index = HudlessIndexIn(RenderGraph::Frame::Revision::Adopted());
-		return index ? SlotOf(a_impl.hudless[*index]) : FrameAnchors::Texture();
+		return GeneratesIn(RenderGraph::Frame::Revision::Adopted()) && FrameAnchors::Place(a_client, FrameAnchors::Anchor::FrameGeneration).draws;
 	}
-
 }
 
 UpscalingPasses::UpscalingPasses() = default;
@@ -670,10 +653,10 @@ void UpscalingPasses::Setup()
 			ComputeProgram::Desc{ .source = kEncodeShader, .constantWords = ShaderBindings::Words<EncodeBlock>(), .commonDefines = false });
 		impl->sharpenProgram = Queue("Upscaling sharpening",
 			ComputeProgram::Desc{ .source = kSharpenShader, .constantWords = ShaderBindings::Words<SharpenBlock>(), .commonDefines = false });
-		for (std::size_t i = 0; i < kHudlessFormats.size(); ++i)
-			impl->copyPrograms[i] = Queue("Upscaling copy", RasterProgram::Desc{ .pixelSource = kCopyShader,
-																.constantWords = ShaderBindings::Words<CopyBlock>(),
-																.targets = { { .format = rhi::helpers::ToRHI(kHudlessFormats[i]) } } });
+		impl->copyProgram = Queue("Upscaling copy",
+			RasterProgram::Desc{ .pixelSource = kCopyShader,
+				.constantWords = ShaderBindings::Words<CopyBlock>(),
+				.targets = { { .format = rhi::helpers::ToRHI(Targets::FramebufferFormat()) } } });
 		if (!impl->linearSampler)
 			Fatal("its sampler could not be made");
 		DeclareTextures(*impl);
@@ -702,12 +685,8 @@ void UpscalingPasses::QueueEvaluate(std::string a_label, EvaluateRecord a_record
 
 bool UpscalingPasses::QueueFrameGenInputs(std::string a_label, EvaluateRecord a_record)
 {
-	if (!IsActive())
-		return false;
-	const auto hudless = AdoptedHudless(*impl);
-	// A new registration prepares once the UI stage's schedule holds one made for these textures. Until then the frame is
-	// presented without generation.
-	if (const auto held = impl->inputsClient.Held(FrameAnchors::Anchor::FrameGeneration); !hudless || !held || *held != hudless)
+	// Without the pass the frame is presented without generation.
+	if (!IsActive() || !GenerationDraws(kFrameGenInputsClientId))
 		return false;
 	impl->inputsWork = std::make_shared<const SdkWork>(SdkWork{ std::move(a_label), std::move(a_record) });
 	impl->inputsArmed = true;
@@ -742,11 +721,7 @@ bool UpscalingPasses::Run(Outcome a_outcome)
 
 bool UpscalingPasses::CopyHudless()
 {
-	// The adopted revision has no hudless texture while frame generation is off or the presenter has no format for it.
-	if (!IsActive() || !AdoptedHudless(*impl))
-		return false;
-	// A new registration copies once the UI stage's build holds it. Until then the frame has no hudless.
-	if (!FrameAnchors::Place(kHudlessClientId, FrameAnchors::Anchor::FrameGeneration).draws)
+	if (!IsActive() || !GenerationDraws(kHudlessClientId))
 		return false;
 	impl->hudlessArmed = true;
 	const bool ran = FrameAnchors::Run(FrameAnchors::Anchor::FrameGeneration);

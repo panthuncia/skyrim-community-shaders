@@ -3,13 +3,10 @@
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Port.h"
 
-#include <array>
 #include <cstdint>
-#include <d3d11.h>
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -19,31 +16,12 @@
 *
 * At the Upscale anchor: the masks the upscalers take, Streamline's evaluate, which writes the display pair's colour, and the display
 * client, which fills what the evaluate did not write. At the UI stage's FrameGeneration step: the hudless copy, then frame generation's
-* inputs. The hudless colour has one texture per format: the one in use is at the display size, the others are one texel.
+* inputs.
 */
 class UpscalingPasses : public RenderGraph::Port<UpscalingPasses>
 {
 public:
 	static constexpr std::string_view kName = "Upscaling";
-
-	/** @brief The hudless colour's formats, each with its own texture. */
-	static constexpr std::array<DXGI_FORMAT, 3> kHudlessFormats{ DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R10G10B10A2_UNORM };
-
-	/**
-	* @brief Which of kHudlessFormats the hudless colour takes. HDR always lands in 10 bits, the HDR10 back buffer FFX subtracts it
-	* from. SDR takes the presenter's format. None while the presenter is in the other encoding, or has no format FFX can use.
-	*/
-	static std::optional<std::uint32_t> HudlessFormatIndex(bool a_hdr, DXGI_FORMAT a_presenterFormat, bool a_presenterHdr10)
-	{
-		if (a_hdr)
-			return 2u;
-		if (a_presenterHdr10)
-			return std::nullopt;
-		for (std::uint32_t i = 0; i < kHudlessFormats.size(); ++i)
-			if (kHudlessFormats[i] == a_presenterFormat)
-				return i;
-		return std::nullopt;
-	}
 
 	/** @brief SetupResources. Declares the textures and clients: the first frame revision registers them. A failure is fatal. */
 	void Setup();

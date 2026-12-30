@@ -101,14 +101,6 @@ namespace RenderGraph::Frame::Vars
 		friend bool operator==(const ImageSpaceShape&, const ImageSpaceShape&) = default;
 	};
 
-	/** @brief The swap chain's format, and whether it presents HDR10. */
-	struct SurfaceFormat
-	{
-		std::uint32_t format = 0;  // DXGI_FORMAT, 0 before the presenter committed one
-		bool hdr10 = false;
-		friend bool operator==(const SurfaceFormat&, const SurfaceFormat&) = default;
-	};
-
 	/** @brief A frame-wide variable, as declarations, readers and writers name it. */
 	template <class T>
 	using Var = org::services::Variable<T>;
@@ -139,7 +131,6 @@ namespace RenderGraph::Frame::Vars
 		Detail::Row<ShadowMapShape>{ "ShadowCascades" },
 		Detail::Row<CubemapShape>{ "ReflectionCubemap" },
 		Detail::Row<HeightMapIdentity>{ "HeightMap" },
-		Detail::Row<SurfaceFormat>{ "PresenterFormat" },
 		Detail::Row<ImageSpaceShape>{ "EngineImageSpace" },
 		Detail::Row<FrameGen::PresentationConfig>{ "PresentationConfig" },
 		Detail::Row<bool>{ "Interior" },
@@ -201,8 +192,6 @@ namespace RenderGraph::Frame::Vars
 	constexpr Var<ShadowMapShape> ShadowCascades() { return Detail::TableVar<ShadowMapShape>("ShadowCascades"); }
 	constexpr Var<CubemapShape> ReflectionCubemap() { return Detail::TableVar<CubemapShape>("ReflectionCubemap"); }
 	constexpr Var<HeightMapIdentity> HeightMap() { return Detail::TableVar<HeightMapIdentity>("HeightMap"); }
-	/** @brief The presenter's committed format. Frame generation's hudless colour takes it in SDR. */
-	constexpr Var<SurfaceFormat> PresenterFormat() { return Detail::TableVar<SurfaceFormat>("PresenterFormat"); }
 	/** @brief Named ...Var, since the struct has the plain name. Upscaling writes it from its settings. */
 	constexpr Var<UpscalerOptions> UpscalerOptionsVar() { return Detail::TableVar<UpscalerOptions>("UpscalerOptions"); }
 	constexpr Var<ImageSpaceShape> EngineImageSpace() { return Detail::TableVar<ImageSpaceShape>("EngineImageSpace"); }
@@ -348,7 +337,6 @@ namespace RenderGraph::Frame::Vars
 	inline std::string Describe(const Extent2D& a_value) { return std::format("{}x{}", a_value.width, a_value.height); }
 	inline std::string Describe(const Extent3D& a_value) { return std::format("{}x{}x{}", a_value.width, a_value.height, a_value.depth); }
 	inline std::string Describe(const CubemapShape& a_value) { return std::format("{}", a_value.size); }
-	inline std::string Describe(const SurfaceFormat& a_value) { return std::format("format {}{}", a_value.format, a_value.hdr10 ? " HDR10" : ""); }
 
 	inline std::string Describe(const Upscaler& a_value)
 	{
@@ -389,7 +377,7 @@ namespace RenderGraph::Frame::Vars
 
 	/** @brief The types that std::format writes with Describe. */
 	template <class T>
-	concept Described = std::is_same_v<T, Extent2D> || std::is_same_v<T, Extent3D> || std::is_same_v<T, CubemapShape> || std::is_same_v<T, SurfaceFormat> ||
+	concept Described = std::is_same_v<T, Extent2D> || std::is_same_v<T, Extent3D> || std::is_same_v<T, CubemapShape> ||
 	                    std::is_same_v<T, Upscaler> || std::is_same_v<T, ShadowMapShape> || std::is_same_v<T, UpscalerOptions> ||
 	                    std::is_same_v<T, HeightMapIdentity> || std::is_same_v<T, ImageSpaceShape> || std::is_same_v<T, ::RenderGraph::Engine::Targets::ShapeTable>;
 }
