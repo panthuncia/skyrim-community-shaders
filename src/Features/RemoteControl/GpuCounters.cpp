@@ -10,6 +10,7 @@
 #	include "DxvkLoader.h"
 #	include "Globals.h"
 #	include "RenderGraph/Backend.h"
+#	include "RenderGraph/BuildManager.h"
 #	include "State.h"
 
 #	include <algorithm>
@@ -29,6 +30,7 @@
 #	include <utility>
 #	include <vector>
 
+#	include <OpenRenderGraph/Host/GraphHostClass.h>
 #	include <OpenRenderGraph/Host/HostOptions.h>
 #	include <Render/Runtime/IStatisticsService.h>
 
@@ -163,6 +165,20 @@ namespace GpuCounters
 			a_device.error = std::format("could not load {}", Util::PathHelpers::ToUtf8(a_device.libraryPath));
 			logger::info("[GpuCounters] {}", a_device.error);
 			return false;
+		}
+
+		void WholeRebuild::Ask(org::GraphHost& a_host, std::string_view a_why)
+		{
+			builds.clear();
+			for (std::size_t i = 0; i < a_host.GraphCount(); ++i)
+				if (a_host.GraphAt(i))
+					builds.emplace_back(a_host.EpochAt(i), a_host.BuildGeneration(a_host.EpochAt(i)));
+			RenderGraph::Builds::Ask({ .all = true }, a_why);
+		}
+
+		bool WholeRebuild::Done(const org::GraphHost& a_host) const
+		{
+			return std::ranges::all_of(builds, [&](const auto& a_build) { return a_host.BuildGeneration(a_build.first) > a_build.second; });
 		}
 	}
 

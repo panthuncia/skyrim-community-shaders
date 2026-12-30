@@ -36,6 +36,19 @@ namespace GpuCounters::detail
 	/// a_device.libraryPath, and its error on failure.
 	bool LoadHostLibrary(DeviceInfo& a_device);
 
+	/// A rebuild of every epoch's graph, so that recordings kept across frames are recorded again. The host replaces the epochs' graphs at
+	/// different times. Render thread.
+	class WholeRebuild
+	{
+	public:
+		void Ask(org::GraphHost& a_host, std::string_view a_why);
+		/// Whether every epoch that had a graph at the last Ask has a new one. True before the first.
+		bool Done(const org::GraphHost& a_host) const;
+
+	private:
+		std::vector<std::pair<std::uint32_t, std::uint64_t>> builds;  // per epoch with a graph, its build at Ask
+	};
+
 	/// The capture in flight, on the render thread.
 	struct Capture
 	{
