@@ -3,7 +3,6 @@
 
 #include "Features/GrassLighting.h"
 #include "Features/GrassOptimizations.h"
-#include "Features/GrassOptimizations/GrassMeshLibrary.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Render/Dropped.h"
 
@@ -227,8 +226,11 @@ namespace DCLF::Features::Grass
 			bucket.meshes[0] = AddMeshUser(std::move(a_event.mesh));
 		}
 		auto& bucket = buckets[slot];
-		if (!bucket.lodMesh && a_event.lodMesh)
-			AdoptLodMesh(bucket, a_event.lodMesh);
+		if (!bucket.lodMesh && a_event.lodMesh) {
+			bucket.lodMesh = a_event.lodMesh;
+			bucket.lodPending = true;
+			++lodPending;
+		}
 		++bucket.shapes;
 		bucket.total += static_cast<std::uint32_t>(a_event.instances.size());
 		totalsChanged = true;
@@ -246,8 +248,6 @@ namespace DCLF::Features::Grass
 			return;
 		for (const void* mesh : bucket.meshes)
 			RemoveMeshUser(mesh);
-		if (auto* record = static_cast<::GrassMeshLibrary::RegisteredMesh*>(bucket.lodMesh))
-			::GrassMeshLibrary::ReleaseMesh(*record);
 		if (bucket.lodPending)
 			--lodPending;
 		bucketIndex.erase(bucket.key);
@@ -255,38 +255,23 @@ namespace DCLF::Features::Grass
 		bucketSlots.Release(a_slot);
 	}
 
-	void Mirror::AdoptLodMesh(Bucket& a_bucket, void* a_lodMesh)
-	{
-		// The shared library evicts LOD meshes that no bucket holds.
-		++static_cast<::GrassMeshLibrary::RegisteredMesh*>(a_lodMesh)->activeBuckets;
-		a_bucket.lodMesh = a_lodMesh;
-		a_bucket.lodPending = true;
-		++lodPending;
-	}
-
 	void Mirror::ResolveLods()
 	{
-		// LOD meshes load off the render thread. The tiers resolve once both loads settle, and the far one falls back to the middle mesh.
+		// LOD meshes load off the render thread.
 		if (!lodPending)
 			return;
 		if (const auto settings = globals::features::grassOptimizations.published.Read(); !settings || !settings->EnableMeshLOD)
 			return;
-		auto& library = ::GrassMeshLibrary::Get();
-		library.CommitLoadedLODMeshes();
-		using LoadState = ::GrassMeshLibrary::LoadState;
 		using Tier = ::GrassMeshLibrary::LODTier;
 		for (auto& bucket : buckets) {
 			if (!bucket.live || !bucket.lodPending)
 				continue;
-			auto& record = *static_cast<::GrassMeshLibrary::RegisteredMesh*>(bucket.lodMesh);
-			library.EnsureLODMeshes(record);
-			const bool settled = std::ranges::all_of(record.lodMeshes, [](const ::GrassMeshLibrary::LODMesh& a_lod) {
-				return a_lod.state == LoadState::kReady || a_lod.state == LoadState::kUnavailable;
-			});
-			if (!settled)
+			if (!bucket.lods)
+				bucket.lods = ::GrassMeshLibrary::Get().Load(*bucket.lodMesh);
+			if (bucket.lods && !bucket.lods->ready.load(std::memory_order_acquire))
 				continue;
 			for (std::uint32_t tier = 1; tier < kTiers; ++tier) {
-				const auto* lod = ::GrassMeshLibrary::GetLODMesh(record, tier == 1 ? Tier::kMiddle : Tier::kFar);
+				const auto* lod = bucket.lods ? bucket.lods->Of(tier == 1 ? Tier::kMiddle : Tier::kFar) : nullptr;
 				if (!lod)
 					continue;
 				MeshSource source{ .key = lod,

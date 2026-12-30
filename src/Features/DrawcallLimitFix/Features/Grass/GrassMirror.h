@@ -15,6 +15,7 @@
 
 #include "Features/DrawcallLimitFix/Features/Grass/GrassLayout.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Features/GrassOptimizations/GrassMeshLibrary.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "SceneRenderer/Gpu/LeasedMeshes.h"
 #include "TruePBR.h"
@@ -75,7 +76,7 @@ namespace DCLF::Features::Grass
 		::TruePBR::GrassPBRConstants pbr{ .params5 = { -1.0f } };  // zero but for the fuzz roughness when the key is not pbr
 	};
 
-	/** @brief Null for a missing map. The bucket's source or its LOD record (Bucket::lodMesh) holds them. */
+	/** @brief Null for a missing map. The bucket's source or its LOD meshes (Bucket::lods) hold them. */
 	struct TierTextures
 	{
 		const RE::NiSourceTexture *diffuse = nullptr, *normal = nullptr, *rmaos = nullptr, *features0 = nullptr, *features1 = nullptr, *emissive = nullptr,
@@ -92,9 +93,9 @@ namespace DCLF::Features::Grass
 			Remove
 		};
 		Kind kind = Kind::Add;
-		const void* shape = nullptr;  // a key only: the shape may be dead
-		std::uint32_t group = 0;      // unused by Remove
-		void* lodMesh = nullptr;      // GrassMeshLibrary::RegisteredMesh, null until LoadGrassType names it
+		const void* shape = nullptr;                            // a key only: the shape may be dead
+		std::uint32_t group = 0;                                // unused by Remove
+		::GrassMeshLibrary::RegisteredMesh* lodMesh = nullptr;  // null until LoadGrassType names it
 		std::vector<GrassInstances::Instance> instances;
 		std::array<float, 3> origin{};
 		BucketKey key;
@@ -138,9 +139,9 @@ namespace DCLF::Features::Grass
 			bool reported = false;  // a texture it cannot have was reported
 		};
 		std::array<Tier, GrassInstances::kTiers> tiers;
-		// The bucket holds the record's activeBuckets while it lives.
-		void* lodMesh = nullptr;
-		bool lodPending = false;
+		::GrassMeshLibrary::RegisteredMesh* lodMesh = nullptr;
+		std::shared_ptr<const ::GrassMeshLibrary::Lods> lods;
+		bool lodPending = false;        // the tiers don't have the LOD meshes yet
 		GrassInstances::BucketRow row;  // without the samplers
 		bool live = false;
 	};
@@ -212,7 +213,6 @@ namespace DCLF::Features::Grass
 		void FreeRange(std::uint32_t a_first, std::uint32_t a_count);
 		Bucket& AddBucketUser(Event& a_event);
 		void RemoveBucketUser(std::uint32_t a_slot, std::uint32_t a_instances);
-		void AdoptLodMesh(Bucket& a_bucket, void* a_lodMesh);
 		void ResolveLods();
 		const void* AddMeshUser(MeshSource&& a_source);
 		void RemoveMeshUser(const void* a_key);
