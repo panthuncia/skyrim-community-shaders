@@ -9,6 +9,7 @@
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/Effects/EffectDescriptors.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
+#include "Features/DrawcallLimitFix/Features/MenuViews/SceneWalk.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
 #include "Features/DrawcallLimitFix/Features/Particles/ParticleSnapshots.h"
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
@@ -2031,51 +2032,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 	namespace
 	{
-		/** @brief A visible geometry and the ordered group it registers into (-1 for none). */
-		struct Visible
-		{
-			RE::BSGeometry* geometry = nullptr;
-			std::int32_t group = -1;
-		};
-
-		/**
-		 * @brief Appends a_object's visible geometry, depth first, as the menu's cull keeps it: hidden subtrees and bounds outside the
-		 * camera's frustum are skipped, a switch node gives its active child, and a billboard turns to the camera. A BSOrderedNode opens a group of its own
-		 * (StartGroupingAlphas, AE 107670) in visit order; its geometry registers into the nearest one.
-		 */
-		void Walk(RE::NiAVObject* a_object, const RE::NiCamera& a_camera, const ShadowCameras::Planes& a_planes, std::int32_t a_group, std::vector<Visible>& a_out,
-			std::vector<const RE::NiNode*>& a_groups)
-		{
-			if (!a_object || a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden) || FadedAway(*a_object) || Family::Outside(a_object->worldBound, a_planes))
-				return;
-			if (auto* geometry = a_object->AsGeometry()) {
-				a_out.push_back({ geometry, a_group });
-				return;
-			}
-			auto* node = a_object->AsNode();
-			if (!node)
-				return;
-			if (auto* switchNode = netimmerse_cast<RE::NiSwitchNode*>(node)) {
-				const auto index = switchNode->GetSwitchRuntimeData().index;
-				if (index >= 0 && static_cast<std::size_t>(index) < node->GetChildren().size())
-					Walk(node->GetChildren()[static_cast<std::uint16_t>(index)].get(), a_camera, a_planes, a_group, a_out, a_groups);
-				return;
-			}
-			static const REL::Relocation<const RE::NiRTTI*> orderedRtti{ RE::BSOrderedNode::Ni_RTTI };
-			if (node->GetRTTI() == orderedRtti.get()) {
-				a_group = static_cast<std::int32_t>(a_groups.size());
-				a_groups.push_back(node);
-			}
-			// A billboard turns to the culling camera in its OnVisible (AE 71063): its rotation (SE 69681, AE 71061) turns the node and updates
-			// its children's world transforms, a CPU side effect of the cull the draws need.
-			if (netimmerse_cast<RE::NiBillboardNode*>(node)) {
-				static const REL::Relocation<void (*)(RE::NiNode*, const RE::NiCamera*)> rotateToCamera{ RELOCATION_ID(69681, 71061) };
-				rotateToCamera(node, &a_camera);
-			}
-			for (auto& child : node->GetChildren())
-				Walk(child.get(), a_camera, a_planes, a_group, a_out, a_groups);
-		}
-
 		struct NativeState
 		{
 			std::uint64_t leftOut = 0;          // draws left out of a render that a later one can take (NotDrawn::LeftOut)
@@ -2207,9 +2163,17 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		a_out.clear();
 		ShadowCameras::Planes planes;
 		ShadowCameras::FrustumPlanes(a_camera.GetRuntimeData2().viewFrustum, a_camera.world, planes);
+		struct Visible
+		{
+			RE::BSGeometry* geometry = nullptr;
+			std::int32_t group = -1;
+		};
 		std::vector<Visible> visible;
 		std::vector<const RE::NiNode*> groupNodes;
-		Walk(a_root, a_camera, planes, -1, visible, groupNodes);
+		WalkScene(
+			a_root, { .billboards = &a_camera, .groups = &groupNodes },
+			[&](const RE::NiAVObject& a_object) { return !FadedAway(a_object) && !Family::Outside(a_object.worldBound, planes); },
+			[&](RE::BSGeometry& a_geometry, std::int32_t a_group) { visible.push_back({ &a_geometry, a_group }); });
 
 		// The batches first, in registration (scene) order, then the decal groups, then the membrane group (FinishAccumulating's
 		// AE 106587), then the block-out holes, their membranes and their hosts (AE 106584), before the blended list.

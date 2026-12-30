@@ -387,9 +387,9 @@ namespace DCLF::Features::MenuViews::Scenes
 		LocalMapScene CollectLocalMap(const void* a_renderer);
 
 		/**
-		 * @brief The geometry the local map's culls keep: under a cell root the frustum (cull mode 3, no multibounds) by DCLF's SIMD sphere
-		 * cull over each level, elsewhere everything; hidden objects are left out, a switch node gives its active child, a billboard turns
-		 * to the camera.
+		 * @brief The geometry the local map's culls keep, in scene order: under a cell root what is in the frustum (cull mode 3, no
+		 * multibounds), elsewhere everything. Hidden objects are left out, a switch node gives its active child, a billboard turns to the
+		 * camera.
 		 */
 		void LocalMapVisible(std::span<const LocalMapRoot> a_roots, const RE::NiCamera& a_camera, std::vector<RE::BSGeometry*>& a_out);
 

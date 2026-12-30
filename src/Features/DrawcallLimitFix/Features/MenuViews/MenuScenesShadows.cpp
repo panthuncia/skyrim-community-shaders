@@ -5,6 +5,7 @@
 // mask family. No engine render function runs.
 
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
+#include "Features/DrawcallLimitFix/Features/MenuViews/SceneWalk.h"
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/Engine.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LocalCameras.h"
@@ -57,27 +58,15 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return a_manager.GetSchemeData().currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kLoading && *shadowFlags.get() != 0;
 		}
 
-		/** @brief Appends the geometry under a_object a shadow camera sees: hidden subtrees skipped, a switch node's active child, bounds by a_inside. */
+		/** @brief The geometry under a_root a shadow camera sees: that whose bound, and every bound above it, passes a_inside. */
 		template <class Inside>
-		void Casters(RE::NiAVObject* a_object, const Inside& a_inside, std::vector<RE::BSGeometry*>& a_out)
+		std::vector<RE::BSGeometry*> Casters(RE::NiAVObject* a_root, const Inside& a_inside)
 		{
-			if (!a_object || a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden) || !a_inside(a_object->worldBound))
-				return;
-			if (auto* geometry = a_object->AsGeometry()) {
-				a_out.push_back(geometry);
-				return;
-			}
-			auto* node = a_object->AsNode();
-			if (!node)
-				return;
-			if (auto* switchNode = netimmerse_cast<RE::NiSwitchNode*>(node)) {
-				const auto index = switchNode->GetSwitchRuntimeData().index;
-				if (index >= 0 && static_cast<std::size_t>(index) < node->GetChildren().size())
-					Casters(node->GetChildren()[static_cast<std::uint16_t>(index)].get(), a_inside, a_out);
-				return;
-			}
-			for (auto& child : node->GetChildren())
-				Casters(child.get(), a_inside, a_out);
+			std::vector<RE::BSGeometry*> out;
+			WalkScene(
+				a_root, {}, [&](const RE::NiAVObject& a_object) { return a_inside(a_object.worldBound); },
+				[&](RE::BSGeometry& a_geometry, std::int32_t) { out.push_back(&a_geometry); });
+			return out;
 		}
 
 		struct ShadowState
@@ -158,21 +147,17 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				std::vector<RE::BSGeometry*> casters;
 				if (parabolic) {
 					const auto& centre = niLight->world.translate;
-					Casters(
-						a_root, [&](const RE::NiBound& a_bound) {
-							const auto d = a_bound.center - centre;
-							const float reach = radius + a_bound.radius;
-							return d.x * d.x + d.y * d.y + d.z * d.z <= reach * reach;
-						},
-						casters);
+					casters = Casters(a_root, [&](const RE::NiBound& a_bound) {
+						const auto d = a_bound.center - centre;
+						const float reach = radius + a_bound.radius;
+						return d.x * d.x + d.y * d.y + d.z * d.z <= reach * reach;
+					});
 				} else {
 					ShadowCameras::Planes planes;
 					ShadowCameras::FrustumPlanes(camera->GetRuntimeData2().viewFrustum, camera->world, planes);
-					Casters(
-						a_root, [&](const RE::NiBound& a_bound) {
-							return ShadowCameras::SphereInside({ a_bound.center.x, a_bound.center.y, a_bound.center.z }, a_bound.radius, planes);
-						},
-						casters);
+					casters = Casters(a_root, [&](const RE::NiBound& a_bound) {
+						return ShadowCameras::SphereInside({ a_bound.center.x, a_bound.center.y, a_bound.center.z }, a_bound.radius, planes);
+					});
 				}
 				AddDraws(view, casters, a_run);
 			}
