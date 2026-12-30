@@ -82,7 +82,7 @@ namespace SceneRenderer::Draws
 				bool set = false;
 				bool geometry = false;  // otherwise a root, whose verdict is kept
 			};
-			std::uint32_t frame = 0;        // the scene frame of the batch the writes follow
+			std::uint32_t frame = 0;  // the scene frame of the batch the writes follow
 			HeldTables<"visibility writes"> tables;
 			std::shared_ptr<const EntrySpace> candidates;
 			HeldRetirement<"visibility writes (retirement)"> retirement;  // keeps every named node alive until the write
@@ -102,8 +102,8 @@ namespace SceneRenderer::Draws
 			std::uint32_t frame = 0;
 			// The reset epoch its frame ran with, 0 for a CPU diff's batch. The verdicts start again at another one.
 			std::uint32_t resetEpoch = 0;
-			bool reset = false;    // a CPU diff that reported every verdict again
-			bool complete = true;  // every change fit, so no verdict arrives a frame late
+			bool reset = false;                                          // a CPU diff that reported every verdict again
+			bool complete = true;                                        // every change fit, so no verdict arrives a frame late
 			HeldRetirement<"visibility batch (retirement)"> retirement;  // keeps the slots the events name theirs until decoded
 			HeldTables<"visibility batch"> tables;
 			std::shared_ptr<const EntrySpace> candidates;

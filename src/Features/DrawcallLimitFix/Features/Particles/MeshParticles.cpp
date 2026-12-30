@@ -17,7 +17,6 @@ namespace DCLF::Features::Particles::MeshParticles
 		// NiPSysData's end of a birth. The mesh data's shows the new meshes there: they are made hidden, and no setter writes the bit.
 		constexpr std::size_t kNewParticlesSlot = 0x2A;  // NiPSysData::ResolveAddedParticles, the last of the class
 
-
 		RE::NiNode* NodeOfData(const void* a_data)
 		{
 			return a_data ? Engine::At<RE::NiNode*>(a_data, kDataNode) : nullptr;

@@ -15,9 +15,9 @@ namespace DCLF::Diagnostics
 		bool parity = false;  // CS_DCLF_PARITY: set parity, the kept stores against a rebuild, and the mirror's probe every frame
 
 		// Statistics.
-		bool stats = false;          // CS_DCLF_STATS, the periodic report
-		bool profile = false;        // CS_DCLF_PROFILE, scene-phase timings
-		bool releaseGuard = false;   // CS_DCLF_RELEASE_GUARD, engine releases on DCLF's threads
+		bool stats = false;         // CS_DCLF_STATS, the periodic report
+		bool profile = false;       // CS_DCLF_PROFILE, scene-phase timings
+		bool releaseGuard = false;  // CS_DCLF_RELEASE_GUARD, engine releases on DCLF's threads
 	};
 
 	const Observation& Observe();

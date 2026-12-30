@@ -61,7 +61,4 @@ namespace SceneRenderer::Engine::Lifetime
 	{
 		return { g_offChainFadeNodes.exchange(0, std::memory_order_relaxed), g_unreadableSkins.exchange(0, std::memory_order_relaxed) };
 	}
-		g_freedWindow.clear();
-		return c;
-	}
 }

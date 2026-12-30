@@ -84,7 +84,7 @@ namespace SceneRenderer
 		struct Values
 		{
 			std::array<CoreValue, static_cast<std::size_t>(Switch::Count)> core;  // by Switch
-			std::vector<std::string> unknown;                                      // CS_DCLF_* names set in the file or environment that no row names
+			std::vector<std::string> unknown;                                     // CS_DCLF_* names set in the file or environment that no row names
 		};
 
 		const Values& Read()
