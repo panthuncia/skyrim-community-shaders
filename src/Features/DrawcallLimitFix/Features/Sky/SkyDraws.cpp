@@ -74,7 +74,7 @@ namespace DCLF::Features::Sky::SkyDraws
 		{
 			Main,        // every draw, on the GBuffer targets with the depth target
 			FaceSky,     // a face's clear, then its draws that write no occlusion, with the face's depth target
-			FaceClouds,  // a face's cloud draws that write Cloud Shadows' layers, without a depth target (as Cloud Shadows binds them)
+			FaceClouds,  // a face's cloud draws that write Cloud Shadows' cubemaps, without a depth target (as Cloud Shadows binds them)
 			Sun,         // on kMAIN with its depth, reading the Z-prepass copy at t17
 			Glare,       // as Sun, with the depth test off
 		};
@@ -95,7 +95,8 @@ namespace DCLF::Features::Sky::SkyDraws
 			std::shared_ptr<Queries::QueryRing> queries;
 			// The ring's readback count, observed at setup and when a commit adds a chunk. The client's key reads it.
 			std::unique_ptr<::RenderGraph::Frame::Observed<std::size_t>> readbacks;
-			std::array<FrameAnchors::Texture, kCloudLayers> layers;
+			FrameAnchors::Texture clouds;                            // Cloud Shadows' cubemap of all clouds, for the faces
+			std::array<FrameAnchors::Texture, kCloudLayers> layers;  // and of the clouds up to each layer, null without Physical Sky
 			std::uint32_t null2D = GpuTextures::kInvalid, nullCube = GpuTextures::kInvalid;
 			Family::Owners nullOwners;
 			// Kept per run, since a pass may record after the render thread published the next one.
@@ -107,7 +108,7 @@ namespace DCLF::Features::Sky::SkyDraws
 		{
 			SharedConstants::Bindings shared;
 			std::array<org::DeclaredViewToken, 3> colours{};
-			std::array<org::DeclaredViewToken, kFaces> faces{};
+			std::array<org::DeclaredViewToken, kFaces> faces{}, clouds{};
 			std::array<std::array<org::DeclaredViewToken, kFaces>, kCloudLayers> layers{};
 			org::DeclaredViewToken depth{}, sceneDepth{}, cloudShadows{};
 			bool hasCloudShadows = false;
@@ -155,9 +156,12 @@ namespace DCLF::Features::Sky::SkyDraws
 						bindings.faces[f] = a_builder.RenderTarget(c.cubemap, org::RtvView{ UINT32_MAX, 0, f }).View();
 				}
 				if (part == Part::FaceClouds) {
-					for (std::uint32_t l = 0; l < kCloudLayers; ++l)
-						for (std::uint32_t f = 0; f < kFaces; ++f)
-							bindings.layers[l][f] = a_builder.RenderTarget(c.layers[l], org::RtvView{ UINT32_MAX, 0, f }).View();
+					for (std::uint32_t f = 0; f < kFaces; ++f) {
+						const org::RtvView view{ UINT32_MAX, 0, f };
+						bindings.clouds[f] = a_builder.RenderTarget(c.clouds, view).View();
+						for (std::uint32_t l = 0; l < kCloudLayers && c.layers[l]; ++l)
+							bindings.layers[l][f] = a_builder.RenderTarget(c.layers[l], view).View();
+					}
 					// Read, not tested, as Cloud Shadows binds it.
 					bindings.sceneDepth = a_builder.ShaderResource(c.depth).View();
 				} else {
@@ -280,26 +284,18 @@ namespace DCLF::Features::Sky::SkyDraws
 
 				const auto count = static_cast<std::uint32_t>(run.draws.size());
 				if (part == Part::FaceClouds) {
-					// The clouds up to a_last, into one layer. Only a_last also draws the face, so the face too gets its clouds in order.
-					const auto fill = [&](const org::DeclaredViewToken& a_layer, std::uint32_t a_last) {
-						std::array colours{ RasterProgram::Colour{ .view = &a_bindings.faces[face] }, RasterProgram::Colour{ .view = &a_layer, .load = rhi::LoadOp::Clear } };
-						for (std::uint32_t i = 0; i < count && i <= a_last; ++i) {
-							const auto& latched = run.draws[i];
-							if (latched.occlusion && draw(*static_cast<const RasterProgram*>((i == a_last ? latched.program : latched.occlusionProgram).get()), i, colours))
+					// The clouds before a_end, into one cubemap.
+					const auto fill = [&](const org::DeclaredViewToken& a_target, std::uint32_t a_end, auto a_program) {
+						std::array colours{ RasterProgram::Colour{ .view = &a_bindings.faces[face] }, RasterProgram::Colour{ .view = &a_target, .load = rhi::LoadOp::Clear } };
+						for (std::uint32_t i = 0; i < a_end; ++i)
+							if (run.draws[i].occlusion && draw(*static_cast<const RasterProgram*>((run.draws[i].*a_program).get()), i, colours))
 								colours[1].load = rhi::LoadOp::Load;
-						}
 					};
-					std::int32_t filled = -1;
-					for (std::uint32_t i = 0; i < count; ++i) {
-						if (!run.draws[i].occlusion)
-							continue;
-						filled = run.draws[i].layer;
-						fill(a_bindings.layers[filled][face], i);
-					}
-					// The last layer holds every cloud.
-					constexpr auto kLastLayer = static_cast<std::int32_t>(kCloudLayers) - 1;
-					if (filled != kLastLayer)
-						fill(a_bindings.layers[kLastLayer][face], count);
+					fill(a_bindings.clouds[face], count, &Draw::program);
+					// The layers' programs mask the face, which has its clouds now.
+					for (std::uint32_t i = 0; i < count; ++i)
+						if (const auto& cloud = run.draws[i]; cloud.occlusion && cloud.occlusionProgram)
+							fill(a_bindings.layers[cloud.layer][face], i + 1, &Draw::occlusionProgram);
 					return;
 				}
 				for (std::uint32_t i = 0; i < count; ++i) {
@@ -470,7 +466,9 @@ namespace DCLF::Features::Sky::SkyDraws
 			client->cloudShadows = globals::features::cloudShadows.loaded;
 			if (!client->cloudShadows)
 				return client;
-			for (std::uint32_t l = 0; l < kCloudLayers; ++l) {
+			if (a_view == View::Face)
+				client->clouds = needed(CloudShadowsPasses::Get().ImportTotal(), "Cloud Shadows' cubemap");
+			for (std::uint32_t l = 0; l < kCloudLayers && CloudShadowsPasses::HasLayers(); ++l) {
 				if (a_view == View::Main)
 					client->inputs.Add(CloudShadowsPasses::PublishedLayerId(static_cast<int>(l)));
 				else if (a_view == View::Face)

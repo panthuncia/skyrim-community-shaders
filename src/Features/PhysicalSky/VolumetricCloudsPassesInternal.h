@@ -263,7 +263,7 @@ namespace VolumetricCloudsPassesDetail
 		CloudInputs::Inputs inputs;
 		FrameAnchors::Texture shadowMap;  // null when the frame has no directional shadow map
 		std::string terrain;              // Terrain Shadows' published heights, or empty
-		std::string cloudLayer;           // Cloud Shadows' last published layer, or empty
+		std::string cloudLayer;           // Cloud Shadows' cubemap of all clouds, or empty
 		std::uint64_t twins = 0;
 		CloudMapSets mapSets;  // the placements the maps are for (CloudPlacement)
 

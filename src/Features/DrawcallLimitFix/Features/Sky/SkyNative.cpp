@@ -468,7 +468,8 @@ namespace DCLF::Features::Sky::Native
 				cloud.layer = cloudShadows.CloudLayerOfDraw(type, a_object.geometry);
 				cloud.occlusion = inputs.view == View::Face && cloud.layer >= 0;
 			}
-			const bool selfShadow = inputs.view == View::Main && cloud.layer >= 0;
+			const bool layers = cloud.layer >= 0 && CloudShadowsPasses::HasLayers();
+			const bool selfShadow = inputs.view == View::Main && layers;
 
 			std::uint32_t vertexDescriptor = a_technique;
 			std::uint32_t pixelDescriptor = a_technique;
@@ -513,7 +514,7 @@ namespace DCLF::Features::Sky::Native
 					a_why = building ? Family::kProgramBuilding : "its program cannot be built";
 					return building ? PassResult::LeftOut : PassResult::Failed;
 				}
-				if (cloud.occlusion) {
+				if (cloud.occlusion && layers) {
 					auto occlusionKey = a_draw.key;
 					occlusionKey.maskedTargets = 1;
 					a_draw.occlusionProgram = SkyDraws::Programs().Get(occlusionKey, &building);
@@ -595,7 +596,7 @@ namespace DCLF::Features::Sky::Native
 			std::copy(slots->samplers.begin(), slots->samplers.end(), c.samplers);
 			if (std::exchange(slots->build, a_frame.build) != a_frame.build)
 				a_owners.insert(a_owners.end(), slots->owners.begin(), slots->owners.end());
-			// t26: a main pass cloud layer reads the clouds up to its layer, anything else the occlusion cubemap.
+			// t26: with Physical Sky a main pass cloud layer reads the clouds up to its layer, anything else the occlusion cubemap.
 			c.textures[3] = kSelfShadowFromOcclusion;
 			if (selfShadow) {
 				const auto layer = cloudShadows.SelfShadowLayer(cloud.layer);

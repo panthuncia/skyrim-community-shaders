@@ -1,6 +1,8 @@
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 
 #include "Features/CloudShadows.h"
+#include "Features/PhysicalSky.h"
+#include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -21,7 +23,6 @@
 namespace
 {
 	constexpr const char* kClientId = "cs.cloud-shadows";
-	constexpr int kLastLayer = CloudShadows::kMaxCloudLayers - 1;
 	constexpr std::uint32_t kFaces = 6;
 
 	enum Entry : std::uint32_t
@@ -35,7 +36,7 @@ namespace
 struct CloudShadowsPasses::Impl
 {
 	std::shared_ptr<RenderGraph::RunGate> gate;
-	RenderGraph::Frame::DeclaredTexture2D occlusion;
+	RenderGraph::Frame::DeclaredTexture2D total, occlusion;
 	UINT width = 0;
 
 	bool clearPending = false;
@@ -76,7 +77,7 @@ namespace
 		std::array<org::DeclaredViewToken, kFaces> faces{};
 	};
 
-	/** @brief Empties every face of the last layer. The anchor builder's clear reaches one slice only. */
+	/** @brief Empties every face of the cubemap of all clouds. The anchor builder's clear reaches one slice only. */
 	class ClearPass final : public org::TypedRenderGraphPass<ClearPass, ClearFrame, ClearBindings>
 	{
 	public:
@@ -130,11 +131,21 @@ namespace
 	};
 }
 
+bool CloudShadowsPasses::HasLayers()
+{
+	return static_cast<bool>(Layers()[0]);
+}
+
 std::string CloudShadowsPasses::PublishedLayerId(int a_layer)
 {
 	if (a_layer < 0 || a_layer >= CloudShadows::kMaxCloudLayers || !Layers()[a_layer])
 		return {};
 	return Layers()[a_layer]->Name();
+}
+
+FrameAnchors::Texture CloudShadowsPasses::ImportTotal() const
+{
+	return impl ? RenderGraph::AnchorPasses::TextureOf(*impl->total) : FrameAnchors::Texture{};
 }
 
 FrameAnchors::Texture CloudShadowsPasses::ImportLayer(int a_layer)
@@ -161,7 +172,10 @@ void CloudShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_reflections)
 	next->width = desc.Width;
 	next->occlusion = MakeCube(std::string(kOcclusionId), desc);
 	desc.BindFlags |= D3D11_BIND_RENDER_TARGET;
-	for (int layer = 0; layer < CloudShadows::kMaxCloudLayers; ++layer)
+	next->total = MakeCube(std::string(kTotalId), desc);
+	// Only Physical Sky's relighting of a cloud reads one layer's shadow.
+	const bool layers = globals::features::physicalSky.loaded;
+	for (int layer = 0; layers && layer < CloudShadows::kMaxCloudLayers; ++layer)
 		Layers()[layer] = MakeCube(fmt::format("CloudShadows::Layer[{}]", layer), desc);
 	next->gate = RenderGraph::RunGate::Create("CloudShadows::Gate", kEntries);
 
@@ -176,11 +190,12 @@ void CloudShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_reflections)
 		},
 		[next](const std::uint32_t& a_edge, FrameAnchors::ClientDesc& a_client) {
 			if (a_edge != next->width)
-				RenderGraph::Fatal(kName, fmt::format("the reflection cubemap is {} wide, but the cloud layers were made {} wide", a_edge, next->width));
+				RenderGraph::Fatal(kName, fmt::format("the reflection cubemap is {} wide, but the cloud occlusion was made {} wide", a_edge, next->width));
 			a_client.id = kClientId;
+			const auto total = RenderGraph::AnchorPasses::TextureOf(*next->total);
 			RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::ReflectionsPrepass, kClientId, 0, {}, next->gate);
-			builder.Add("clear", FrameAnchors::PassKind::Render, [next]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<ClearPass>(ClearFrame{ next->gate, next->width }, ImportLayer(kLastLayer)); }, true);
-			builder.Add(RenderGraph::AnchorPasses::Copy{ .name = "occlusion-copy", .source = ImportLayer(kLastLayer), .target = RenderGraph::AnchorPasses::TextureOf(*next->occlusion), .gate = kCopy, .slices = kFaces });
+			builder.Add("clear", FrameAnchors::PassKind::Render, [next, total]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<ClearPass>(ClearFrame{ next->gate, next->width }, total); }, true);
+			builder.Add(RenderGraph::AnchorPasses::Copy{ .name = "occlusion-copy", .source = total, .target = RenderGraph::AnchorPasses::TextureOf(*next->occlusion), .gate = kCopy, .slices = kFaces });
 			a_client.passes = builder.TakeOrFatal(kName);
 			a_client.registerResources = [next](org::RenderGraph& a_graph) { next->occlusion->Register(a_graph); };
 			a_client.commit = [next](const FrameAnchors::Point&) {
@@ -194,7 +209,8 @@ void CloudShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_reflections)
 			return true;
 		});
 	impl = next;
-	logger::info("[ORG] Cloud Shadows: the occlusion is copied on the render graph ({}x{})", desc.Width, desc.Height);
+	logger::info("[ORG] Cloud Shadows: the occlusion is copied on the render graph ({}x{}, {} layers)", desc.Width, desc.Height,
+		layers ? CloudShadows::kMaxCloudLayers : 0);
 }
 
 void CloudShadowsPasses::QueueClear()

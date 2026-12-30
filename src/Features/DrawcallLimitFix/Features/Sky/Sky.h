@@ -4,7 +4,7 @@
 
 // The render graph draws the engine's BSSkyShader passes in the main pass, the water reflection faces and the sun's occlusion query.
 // SkyNative.cpp computes the draws from the sky root, SkyBatches.cpp gathers a run at the driver's sky points, and SkyDraws.cpp records
-// it in engine order. Cloud draws also write Cloud Shadows' layer cubemaps, where layer L holds the occlusion of layers up to L.
+// it in engine order. Cloud draws also write Cloud Shadows' cubemaps.
 
 #include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -68,7 +68,7 @@ namespace DCLF::Features::Sky
 	/** @brief DrawConstants::textures[3] when self shadowing reads the occlusion cubemap. */
 	inline constexpr std::uint32_t kSelfShadowFromOcclusion = ~0u;
 
-	/** @brief ProgramKey::variant: SKY_ORG_FACES, the face's target alone, then Cloud Shadows' layer for a cloud draw. */
+	/** @brief ProgramKey::variant: SKY_ORG_FACES, the face's target alone, then a Cloud Shadows cubemap for a cloud draw. */
 	inline constexpr std::uint32_t kVariantFaces = 1;
 
 	/**
@@ -82,7 +82,8 @@ namespace DCLF::Features::Sky
 	{
 		Family::ProgramKey key;
 		std::shared_ptr<const void> program;  // the RasterProgram
-		// A face's cloud draw. Its occlusion goes into Cloud Shadows' cubemaps of its layer and each later one, there with occlusionProgram.
+		// A face's cloud draw, which also writes Cloud Shadows' cubemap of all clouds. With Physical Sky, occlusionProgram draws it into the
+		// cubemaps of its layer and each later one, with the face masked.
 		bool occlusion = false;
 		std::int32_t layer = -1;
 		std::shared_ptr<const void> occlusionProgram;
