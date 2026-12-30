@@ -132,40 +132,43 @@ namespace DCLF::Features::Shadows::Native
 		}
 
 		/** @brief Places a cascade's map around the slice: its box, camera and light transform. */
-		void Place(Map& a_map, const Sun::SunFrame::Fit& a_fit, std::size_t a_cascade, const Range& a_slice, const RE::NiPoint3& a_centre, float a_radius)
+		void Place(Map& a_map, const Sun::SunFrame& a_board, std::size_t a_cascade, const Range& a_slice, const RE::NiPoint3& a_centre, float a_radius)
 		{
-			const auto& fitted = a_fit.cascades[a_cascade];
-			const auto light = AxesOf(fitted.world.rotate);
+			const auto& inputs = a_board.inputs;
+			const auto light = AxesOf(inputs.basis);
 			const float half = a_radius * (1.0f + kMargin);
-			const float texel = 2.0f * half / static_cast<float>(a_fit.resolution);
+			const float texel = 2.0f * half / static_cast<float>(inputs.resolution);
 			// Whole texels, so a texel covers the same ground at every redraw.
 			const auto snap = [&](float a_value) { return std::floor(a_value / texel + 0.5f) * texel; };
 			const float u = snap(a_centre.Dot(light.right)), v = snap(a_centre.Dot(light.up));
 			const float depthMargin = kDepthMargin * a_radius + kDepthPad;
 			a_map.box.low = { u - half, v - half, a_slice.low[2] - depthMargin };
 			a_map.box.high = { u + half, v + half, a_slice.high[2] + depthMargin };
-			a_map.rotation = fitted.world.rotate;
+			a_map.rotation = inputs.basis;
 			a_map.radius = a_radius;
 			a_map.texel = texel;
 			// The fitted camera's place along the sun, or further back if the box reaches past it.
-			const float eye = (std::min)(fitted.world.translate.Dot(light.view), a_map.box.low[2] - fitted.minNear);
-			RE::NiTransform world = fitted.world;
+			const auto& fitted = a_board.cascades[a_cascade].eye;
+			const float eye = (std::min)(RE::NiPoint3{ fitted[0], fitted[1], fitted[2] }.Dot(light.view), a_map.box.low[2] - inputs.cascadeNear[a_cascade].minNear);
+			RE::NiTransform world;
+			world.rotate = inputs.basis;
 			world.translate = light.right * u + light.up * v + light.view * eye;
-			RE::NiFrustum frustum = fitted.frustum;
+			world.scale = 1.0f;
+			RE::NiFrustum frustum = a_board.boxes[a_cascade].frustum;
 			frustum.fLeft = -half;
 			frustum.fRight = half;
 			frustum.fTop = half;
 			frustum.fBottom = -half;
 			frustum.fNear = a_map.box.low[2] - eye;
 			frustum.fFar = a_map.box.high[2] - eye;
-			const auto resolution = static_cast<std::int32_t>(a_fit.resolution);
+			const auto resolution = static_cast<std::int32_t>(inputs.resolution);
 			a_map.camera = {};
 			ShadowCameras::CameraMatrices(world, frustum, { 0.0f, 1.0f, 1.0f, 0.0f }, a_map.camera);
 			ShadowCameras::FrustumPlanes(frustum, world, a_map.camera.frustum);
 			a_map.camera.caster = BoxPlanes(light, a_map.box);
 			a_map.camera.wholeBox = true;
 			a_map.camera.valid = true;
-			a_map.transform = ShadowCameras::LightTransform(world, frustum, { 0, resolution, resolution, 0 }, false, a_fit.resolution, a_fit.resolution);
+			a_map.transform = ShadowCameras::LightTransform(world, frustum, { 0, resolution, resolution, 0 }, false, inputs.resolution, inputs.resolution);
 		}
 
 		/** @brief Whether the last render frame's shadow epoch drew cascade a_cascade of a_light. */
@@ -184,14 +187,13 @@ namespace DCLF::Features::Shadows::Native
 			map.valid = map.drawing = false;
 	}
 
-	SunReuse ReuseSun(const RE::BSShadowLight* a_light, const Snapshot::CameraView& a_drawn, Sun::SunFrame& a_board, CascadeTransforms& a_transforms,
-		std::uint32_t a_transformCount)
+	SunReuse ReuseSun(const RE::BSShadowLight* a_light, const Snapshot::CameraView& a_drawn, Sun::SunFrame& a_board)
 	{
 		SunReuse result;
 		auto& state = Maps();
-		const auto& fit = a_board.fit;
+		const auto& inputs = a_board.inputs;
 		const auto& snapshot = Snapshot::Current();
-		if (!snapshot || snapshot->interior || !a_drawn.valid || a_drawn.frustum.bOrtho || !fit.valid || !fit.resolution) {
+		if (!snapshot || snapshot->interior || !a_drawn.valid || a_drawn.frustum.bOrtho || !a_board.valid || !inputs.resolution) {
 			ForgetSunMaps();
 			return result;
 		}
@@ -201,20 +203,20 @@ namespace DCLF::Features::Shadows::Native
 		using enum Snapshot::Event;
 		const bool jumped = state.snapshot != snapshot->id && (snapshot->events.Has(LoadStarted) || snapshot->events.Has(FirstAfterLoad) || snapshot->events.Has(Teleport));
 		state.snapshot = snapshot->id;
-		if (jumped || state.light != a_light || state.resolution != fit.resolution)
+		if (jumped || state.light != a_light || state.resolution != inputs.resolution)
 			ForgetSunMaps();
 		state.light = a_light;
-		state.resolution = fit.resolution;
+		state.resolution = inputs.resolution;
 
-		const std::uint32_t count = (std::min)({ a_board.count, a_transformCount, static_cast<std::uint32_t>(state.maps.size()) });
+		const std::uint32_t count = a_board.count;
+		const auto light = AxesOf(inputs.basis);
 		std::array<Range, 3> slices{};
 		std::array<bool, 3> reusable{};
 		bool redraw = false;  // a far cascade is drawn this frame
 		for (std::uint32_t i = 1; i < count; ++i) {
 			auto& map = state.maps[i];
-			const auto light = AxesOf(fit.cascades[i].world.rotate);
 			// Measured along the axes of the box it is tested against.
-			slices[i] = SliceRange(a_drawn, map.valid ? AxesOf(map.rotation) : light, fit.start[i], fit.end[i]);
+			slices[i] = SliceRange(a_drawn, map.valid ? AxesOf(map.rotation) : light, inputs.start[i], inputs.end[i]);
 			reusable[i] = a_board.cascades[i].valid && map.valid && Covers(map, slices[i]) && SameSun(map, light.view);
 			redraw |= !reusable[i];
 		}
@@ -230,18 +232,17 @@ namespace DCLF::Features::Shadows::Native
 				result.reused[i] = true;
 			} else {
 				redraw = true;
-				const auto light = AxesOf(fit.cascades[i].world.rotate);
-				const auto [distance, radius] = SliceSphere(a_drawn.frustum, fit.start[i], fit.end[i]);
-				Place(map, fit, i, SliceRange(a_drawn, light, fit.start[i], fit.end[i]), a_drawn.position + AxesOf(a_drawn.rotation).view * distance, radius);
+				const auto [distance, radius] = SliceSphere(a_drawn.frustum, inputs.start[i], inputs.end[i]);
+				Place(map, a_board, i, SliceRange(a_drawn, light, inputs.start[i], inputs.end[i]), a_drawn.position + AxesOf(a_drawn.rotation).view * distance, radius);
 				map.frames = 0;
 				map.valid = map.drawing = true;
 				result.placed[i] = true;
 			}
-			// The colour pass and the actors' animation test this frame's slice, so the refitted cull planes stay.
+			// The colour pass and the actors' animation test this frame's slice, so the fit's cull planes stay.
 			const auto cull = a_board.cascades[i].cull;
 			a_board.cascades[i] = map.camera;
 			a_board.cascades[i].cull = cull;
-			a_transforms[i] = map.transform;
+			a_board.transforms[i] = map.transform;
 		}
 		return result;
 	}

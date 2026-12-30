@@ -1,14 +1,9 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
 
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/SunVolume.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
-
-#include <algorithm>
-#include <cstddef>
-#include <cstring>
 
 namespace DCLF::Features::Shadows::Sun
 {
@@ -16,78 +11,6 @@ namespace DCLF::Features::Shadows::Sun
 	{
 		static SunFrame frame;
 		return frame;
-	}
-
-	namespace
-	{
-		void RecordFit(RE::BSShadowDirectionalLight& a_light, const RE::NiCamera& a_view, SunFrame::Fit& a_fit)
-		{
-			a_fit = {};
-			const auto& runtime = a_light.GetShadowDirectionalLightRuntimeData();
-			const auto* full = runtime.fullFrustumCamera.get();
-			if (!full)
-				return;
-			a_fit.eye = a_view.world.translate;
-			a_fit.rotation = a_view.world.rotate;
-			a_fit.frustum = const_cast<RE::NiCamera&>(a_view).GetRuntimeData2().viewFrustum;
-			Native::ReadSunFitGlobals(a_fit.viewShadowDistance, a_fit.resolution);
-			std::memcpy(a_fit.fullWorldToCam, const_cast<RE::NiCamera*>(full)->GetRuntimeData().worldToCam, sizeof(a_fit.fullWorldToCam));
-			a_fit.fullEye = full->world.translate;
-			const auto& descriptors = a_light.GetRuntimeData().shadowmapDescriptors;
-			const std::uint32_t count = std::min<std::uint32_t>({ descriptors.size(), a_light.shadowMapCount, 3u });
-			for (std::uint32_t d = 0; d < count; ++d) {
-				const auto& descriptor = descriptors[d];
-				auto* camera = descriptor.camera.get();
-				if (!camera)
-					return;
-				auto& cascade = a_fit.cascades[d];
-				cascade.world = camera->world;
-				const auto& data = camera->GetRuntimeData2();
-				cascade.frustum = data.viewFrustum;
-				cascade.minNear = data.minNearPlaneDist;
-				cascade.maxFarNearRatio = data.maxFarNearRatio;
-				static_assert(sizeof(cascade.port) == sizeof(descriptor.port));
-				std::memcpy(cascade.port.data(), &descriptor.port, sizeof(cascade.port));
-				// unitsPerTexel (+0xCC): CommonLib says uint32, the engine stores a float.
-				cascade.unitsPerTexel = *reinterpret_cast<const float*>(reinterpret_cast<const std::byte*>(&descriptor) + 0xCC);
-				a_fit.start[d] = runtime.startSplitDistances[d];
-				a_fit.end[d] = runtime.endSplitDistances[d];
-			}
-			a_fit.valid = count != 0;
-		}
-	}
-
-	void RecordViews(RE::BSShadowDirectionalLight& a_sun, const RE::NiCamera& a_view)
-	{
-		SunFrame& next = SunBoard();
-		next.sceneFrame = Scene::FrameView::Get().SceneStep();
-		next.valid = false;
-		next.cascades = {};
-		const auto& descriptors = a_sun.GetRuntimeData().shadowmapDescriptors;
-		next.count = std::min<std::uint32_t>(descriptors.size(), SunFrame::kMaxCascades);
-		for (std::uint32_t d = 0; d < next.count; ++d) {
-			const auto& descriptor = descriptors[d];
-			const auto* camera = descriptor.camera.get();
-			if (!camera)
-				continue;
-			auto& cascade = next.cascades[d];
-			ShadowCameras::CameraMatrices(*camera, cascade);
-			ShadowCameras::FrustumPlanes(const_cast<RE::NiCamera*>(camera)->GetRuntimeData2().viewFrustum, camera->world, cascade.frustum);
-			const auto* process = static_cast<const RE::NiCullingProcess*>(descriptor.cullingProcess);
-			if (process && process->doCustomCullPlanes)
-				ShadowCameras::CullPlanes(process, *camera, cascade.caster);
-			ShadowCameras::CullPlanes(process, *camera, cascade.cull);
-			cascade.valid = true;
-		}
-		auto& runtime = a_sun.GetShadowDirectionalLightRuntimeData();
-		next.fullFrusta.clear();
-		if (const auto* camera = runtime.fullFrustumCamera.get())
-			for (const auto& process : runtime.fullFrustumCullingProcessArray)
-				if (process)
-					ShadowCameras::CullPlanes(process.get(), *camera, next.fullFrusta.emplace_back());
-		next.fit.valid = false;
-		RecordFit(a_sun, a_view, next.fit);
-		next.valid = true;
 	}
 
 	namespace
@@ -131,10 +54,9 @@ namespace SceneRenderer::Api
 		using namespace DCLF::Features::Shadows::Sun;
 		// The build ahead is posted before this frame's fit, so it takes the frame before's.
 		const auto& views = ReadBoard(a_frame);
-		if (!views.valid || (views.sceneFrame != a_frame && views.sceneFrame + 1 != a_frame) || views.fullFrusta.empty())
+		if (!views.valid || (views.sceneFrame != a_frame && views.sceneFrame + 1 != a_frame))
 			return false;
-		for (const auto& planes : views.fullFrusta)
-			a_sink.Put(planes);
+		a_sink.Put(views.fullFrustum);
 		return true;
 	}
 }

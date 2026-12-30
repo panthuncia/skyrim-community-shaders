@@ -14,7 +14,6 @@
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Publication.h"
 #include "Snapshot/ShadowCameras.h"
-#include "Utils/Switches.h"
 
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -394,46 +393,42 @@ namespace DCLF::Features::Shadows::Native
 			a_set.boards.selection = std::move(frame);
 		}
 
-		/** @brief The sun refits' counts under CS_DCLF_STATS. Render thread. */
-		struct RefitStats
+		/**
+		 * @brief Fits the sun's cascades to a_drawn, and gives a far cascade whose map is reused that map's camera and transform (ReuseSun).
+		 */
+		void DrawSun(LightSet& a_set, const ::Snapshot::CameraView& a_drawn)
 		{
-			std::uint64_t renders = 0, same = 0, refitted = 0, moved = 0, grown = 0, mismatched = 0;
-			double shift = 0.0, growth = 1.0;
-		};
-		constexpr std::uint64_t kRefitLogEvery = 1800;
-
-		void NoteRefit(const SunRefit& a_refit, std::uint32_t a_resolution)
-		{
-			if (a_refit.mismatched) {
-				static bool told = false;
-				if (!std::exchange(told, true))
-					logger::warn("[DCLF] sun refit: a cascade's light transform is not the one its fitted box makes (cascades {:03b}, map size {}): its box is not moved",
-						a_refit.mismatched, a_resolution);
+			static HeldBoxes held;
+			const auto& fitted = a_set.boards.sun;
+			if (!fitted || !fitted->valid || !a_set.sun.light || !a_drawn.valid || !::FrameAnchors::IsRenderOwner()) {
+				ForgetSunMaps();
+				return;
 			}
-			static const bool on = ::Switches::On("CS_DCLF_STATS");
-			if (!on)
-				return;
-			static RefitStats stats;
-			stats.same += a_refit.same ? 1 : 0;
-			stats.refitted += a_refit.refitted ? 1 : 0;
-			stats.moved += a_refit.moved;
-			stats.grown += a_refit.grown;
-			stats.mismatched += std::popcount(a_refit.mismatched);
-			stats.shift = (std::max)(stats.shift, a_refit.shift);
-			stats.growth = (std::max)(stats.growth, a_refit.growth);
-			if (++stats.renders < kRefitLogEvery)
-				return;
-			logger::info(
-				"[DCLF] sun refit: {} renders: {} at the fitted camera, {} refitted, {} moved a cascade box ({} grew one), {} kept a box for a transform "
-				"mismatch; largest move {:.0f} texels, growth x{:.3f}",
-				stats.renders, stats.same, stats.refitted, stats.moved, stats.grown, stats.mismatched, stats.shift, stats.growth);
-			stats = {};
+			auto board = std::make_shared<Sun::SunFrame>(FitSun(fitted->inputs, a_drawn, held));
+			board->sceneFrame = fitted->sceneFrame;
+			SunReuse reuse;
+			const auto light = std::ranges::find(a_set.lights, a_set.sun.light, &ShadowLight::light);
+			const auto place = [&](std::vector<MapValues>& a_descriptors) {
+				for (std::uint32_t i = 0; i < board->count && i < a_descriptors.size(); ++i)
+					a_descriptors[i].lightTransform = board->transforms[i];
+			};
+			if (light != a_set.lights.end()) {
+				reuse = ReuseSun(a_set.sun.light, a_drawn, *board);
+				place(light->descriptors);
+				for (auto& draw : light->draws)
+					draw.reused = draw.target == RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM && draw.slice < reuse.reused.size() && reuse.reused[draw.slice];
+			} else {
+				ForgetSunMaps();
+			}
+			place(a_set.sun.descriptors);
+			// The next update's animation rates test the cascades this render draws (ActorRate.cpp).
+			Actors::PostDrawnSun(*board);
+			a_set.boards.sun = std::move(board);
 		}
 
 		/**
-		 * @brief a_set as this render frame draws it, with the drawn camera (Snapshot::FrameCamera::View): the sun's cascades refitted to it
-		 * (RefitSun), a far cascade whose map is reused given that map's camera and transform (ReuseSun), and only the candidates it sees
-		 * (PickLights). Every reader of the frame reads the one copy.
+		 * @brief a_set as this render frame draws it, with the drawn camera (Snapshot::FrameCamera::View): the sun's cascades fitted to it
+		 * (DrawSun) and only the candidates it sees (PickLights). Every reader of the frame reads the one copy.
 		 */
 		std::shared_ptr<const LightSet> Drawn(std::shared_ptr<const LightSet> a_set)
 		{
@@ -441,43 +436,7 @@ namespace DCLF::Features::Shadows::Native
 				return a_set;
 			const auto& drawn = Snapshot::FrameCamera::View();
 			auto set = std::make_shared<LightSet>(*a_set);
-			if (a_set->boards.sun && a_set->boards.sun->fit.valid && a_set->sun.light && ::FrameAnchors::IsRenderOwner()) {
-				CascadeTransforms fitted{};
-				const auto transforms = static_cast<std::uint32_t>((std::min)(a_set->sun.descriptors.size(), fitted.size()));
-				for (std::uint32_t i = 0; i < transforms; ++i)
-					fitted[i] = a_set->sun.descriptors[i].lightTransform;
-				auto board = std::make_shared<Sun::SunFrame>();
-				CascadeTransforms refitted{};
-				std::array<bool, 3> moved{};
-				const SunRefit result = RefitSun(*a_set->boards.sun, drawn, fitted, transforms, *board, refitted, moved);
-				NoteRefit(result, a_set->boards.sun->fit.resolution);
-				if (!result.refitted)
-					*board = *a_set->boards.sun;
-				SunReuse reuse;
-				using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
-				if (a_set->Find(a_set->sun.light))
-					reuse = ReuseSun(a_set->sun.light, drawn, *board, refitted, transforms);
-				else
-					ForgetSunMaps();
-				if (result.refitted || reuse.Any()) {
-					// The next update's animation rates test the cascades this render draws (ActorRate.cpp).
-					Actors::PostDrawnSun(*board);
-					set->boards.sun = std::move(board);
-					const auto sunLight = std::ranges::find(set->lights, set->sun.light, &ShadowLight::light);
-					for (std::uint32_t i = 0; i < transforms; ++i) {
-						if (!moved[i] && !reuse.placed[i] && !reuse.reused[i])
-							continue;
-						set->sun.descriptors[i].lightTransform = refitted[i];
-						if (sunLight != set->lights.end() && i < sunLight->descriptors.size())
-							sunLight->descriptors[i].lightTransform = refitted[i];
-					}
-					if (sunLight != set->lights.end())
-						for (auto& draw : sunLight->draws)
-							draw.reused = draw.target == T::kSHADOWMAPS_ESRAM && draw.slice < reuse.reused.size() && reuse.reused[draw.slice];
-				}
-			} else {
-				ForgetSunMaps();
-			}
+			DrawSun(*set, drawn);
 			PickLights(*set, drawn);
 			return set;
 		}

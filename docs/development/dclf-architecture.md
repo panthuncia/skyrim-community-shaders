@@ -950,8 +950,9 @@ Views are described by contracts in [dclf-layout.md](./dclf-layout.md): "The vie
 
 #### The shadow views
 
-- **Sun** (`Features/Shadows/Native/SunCamera`, `Features/Shadows/Sun/SunViews`): the cascades are fitted by a port of the engine's update, and fitted again
-  on the render thread to the camera it draws with.
+- **Sun** (`Features/Shadows/Native/SunCamera`, `Features/Shadows/Sun/SunViews`): `FitSun`, a port of the engine's fit, fits the cascades to a camera from
+  the sun's direction and settings, which the game thread reads once an update. The render thread fits them to the camera it draws with. The game thread's own
+  fit fills the engine's fields.
 - **Reuse** (`Features/Shadows/Native/SunReuse`). The second and third cascades' maps are kept for up to 8 and 16 frames. A kept cascade is drawn into a
   wider, texel-snapped box, and its readers get the matrices it was drawn with. A view that leaves the box, a sun that turned, a load or a teleport redraws
   it in the same frame. Interiors reuse nothing.

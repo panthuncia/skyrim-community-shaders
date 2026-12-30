@@ -1,7 +1,7 @@
 // Keeps off-screen actors animating at full rate when they cast a shadow. A high actor the pre-cull left kNotVisible does so only if its skin
 // property holds this frame's gFrameCounter (AE 38054 +0x9F), which only the engine's depth and shadow registrations write, and DCLF replaces
 // those. So every high actor whose bound lies in one of the last scene frame's shadow views is stamped, on the main thread at Main::Update's
-// entry, when no job runs. The sun's cascades come from the render side, refit to its drawn cameras (PostDrawnSun).
+// entry, when no job runs. The sun's cascades come from the render side, fitted to its drawn cameras (PostDrawnSun).
 
 #include "Features/DrawcallLimitFix/Features/Actors/Actors.h"
 #include "Snapshot/EngineReads.h"
@@ -34,7 +34,7 @@ namespace DCLF::Features::Actors
 		/** @brief The full-frustum cull's planes and each cascade's. */
 		struct DrawnSun
 		{
-			std::vector<ShadowCameras::Planes> fullFrusta;
+			ShadowCameras::Planes fullFrustum;
 			std::vector<ShadowCameras::Planes> cascades;
 			std::vector<ShadowCameras::Planes> wholeBoxes;  // of cascades kept for later frames, whose casters the full-frustum cull doesn't limit
 		};
@@ -59,7 +59,7 @@ namespace DCLF::Features::Actors
 		DrawnSun PlanesOf(const Shadows::Sun::SunFrame& a_board)
 		{
 			DrawnSun drawn;
-			drawn.fullFrusta = a_board.fullFrusta;
+			drawn.fullFrustum = a_board.fullFrustum;
 			for (std::uint32_t i = 0; i < a_board.count && i < Shadows::Sun::SunFrame::kMaxCascades; ++i)
 				if (const auto& cascade = a_board.cascades[i]; cascade.valid)
 					(cascade.wholeBox ? drawn.wholeBoxes : drawn.cascades).push_back(cascade.wholeBox ? cascade.caster : cascade.cull);
@@ -84,12 +84,12 @@ namespace DCLF::Features::Actors
 				suns = std::move(*drawn);
 			if (sun.valid && sun.sceneFrame == sceneFrame)
 				suns.push_back(PlanesOf(sun));
-			// The cascade culls only see what the full-frustum cull kept, when there is one.
+			// The cascade culls only see what the full-frustum cull kept.
 			const auto inBoard = [](const DrawnSun& a_drawn, const RE::NiBound& a_bound) {
 				const auto inAny = [&](const std::vector<ShadowCameras::Planes>& a_list) {
 					return std::ranges::any_of(a_list, [&](const auto& a_planes) { return Inside(a_planes, a_bound); });
 				};
-				return inAny(a_drawn.wholeBoxes) || ((a_drawn.fullFrusta.empty() || inAny(a_drawn.fullFrusta)) && inAny(a_drawn.cascades));
+				return inAny(a_drawn.wholeBoxes) || (Inside(a_drawn.fullFrustum, a_bound) && inAny(a_drawn.cascades));
 			};
 			for (const auto& handle : lists->highActorHandles) {
 				const auto actor = handle.get();

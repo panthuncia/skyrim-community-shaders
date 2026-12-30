@@ -92,8 +92,11 @@ namespace DCLF::Features::Shadows::Native
 			}
 			auto& data = sun->GetRuntimeData();
 			data.drawFocusShadows = a_focusOn;
-			UpdateSunCamera(*sun, a_world, HoldsCascades());
-			Sun::RecordViews(*sun, a_world);
+			auto& board = Sun::SunBoard();
+			UpdateSunCamera(*sun, a_world, HoldsCascades(), board);
+			// A hidden light keeps its last fit, as in the engine.
+			board.valid = board.count != 0;
+			board.sceneFrame = Scene::FrameView::Get().SceneStep();
 			if (a_focusOn) {
 				UpdateFocusCameras(*sun, a_world);
 				Local::RecordFocusViews(sun);
@@ -188,8 +191,7 @@ namespace DCLF::Features::Shadows::Native
 		FocusFound() = 0;
 		keptThisFrame = 0;
 		// Without a sun or a focus host nobody writes the boards, so nothing of the last selection may stay.
-		auto& sunBoard = Sun::SunBoard();
-		sunBoard.valid = sunBoard.fit.valid = false;
+		Sun::SunBoard().valid = false;
 		auto& focusBoard = Local::FocusBoard();
 		focusBoard.hosts.clear();
 		focusBoard.targetCount = 0;

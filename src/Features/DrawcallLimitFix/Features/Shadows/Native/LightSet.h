@@ -182,7 +182,7 @@ namespace DCLF::Features::Shadows::Native
 	std::shared_ptr<const LightSet> LastSet();
 
 	/**
-	 * @brief Takes the set this frame draws. Render side, at the render half's start. The sun's cascades are refitted to the render frame's
+	 * @brief Takes the set this frame draws. Render side, at the render half's start. The sun's cascades are fitted to the render frame's
 	 * camera (Snapshot::FrameCamera::View), and only the candidates it sees stay.
 	 */
 	void AdoptSet(std::shared_ptr<const LightSet> a_set);
