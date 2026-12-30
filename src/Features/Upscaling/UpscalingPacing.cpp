@@ -158,13 +158,8 @@ double Upscaling::GetRenderedFrameRateLimit() const
 
 void Upscaling::NotePresentInputs()
 {
-	const auto method = FrameGenerationMethod();
-	if (method == FrameGen::Method::kNone)
-		return;
-	// DLSS-G needs a valid or passthrough tag for every present into its swap chain. FFX passes the real frame through where the render
-	// pass prepared none (the main menu, load screens).
-	auto* streamline = Streamline::GetSingleton();
-	presentHasInputs.store(method == FrameGen::Method::kDLSSG ? streamline->EnsureDLSSGPresentTag() : streamline->EnsureFSRFGPresentState(), std::memory_order_release);
+	if (IsFrameGenerationActive())
+		presentHasInputs.store(Streamline::GetSingleton()->CheckFrameGenInputs(), std::memory_order_release);
 }
 
 /*

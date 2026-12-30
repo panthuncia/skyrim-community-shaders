@@ -94,14 +94,11 @@ namespace StreamlineDetail
 		// frame rate: the multiplier above reads 1 on any present that had no prepared frame.
 		std::atomic<uint64_t> fsrTotalPresentedFrames = 0;
 
-		// Present requires either a valid or passthrough tag every frame.
-		bool dlssgTaggedThisFrame = false;
+		// DLSS-G presented with its mode on, so it takes real tags.
 		std::atomic<bool> dlssgCloneTagsPrimed{ false };
 
-		// Whether the render pass prepared an interpolation frame for FSR-FG this present.
-		std::atomic<bool> fsrfgPreparedThisFrame{ false };
-		// Why the frame prepared nothing for FSR-FG, for the log line when the inputs stop. Static strings only.
-		std::atomic<const char*> fsrfgSkipReason{ "unknown" };
+		// Why the frame has no frame generation inputs, or null once they are queued. A string literal. Render thread.
+		const char* inputsSkipped = "no frame has begun";
 	};
 
 	inline SLState g_sl;

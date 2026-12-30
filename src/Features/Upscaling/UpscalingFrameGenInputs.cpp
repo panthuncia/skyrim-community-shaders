@@ -26,13 +26,12 @@ void Upscaling::PrepareFrameGeneration(bool a_hudless)
 				.dynamic = dynamic && supported,
 				.dynamicTargetFps = dynamic ? static_cast<float>(GetTargetFrameRate()) : 0.0f });
 		}
-		if (gameplay)
-			streamline->TagDLSSGResources(a_hudless);
 	} else if (gameplay) {
 		streamline->UpdateFSRFrameGenPacing(RenderGraph::Engine::Native::FrameLimiter::HoldsRate());
-		streamline->EvaluateFSRFrameGen(a_hudless);
 		streamline->CaptureFSRFrameGenState();
-	} else {
-		Streamline::NoteFrameGenSkip("the game is paused, or the main menu or a loading screen is open");
 	}
+	if (gameplay)
+		streamline->QueueFrameGenInputs(a_hudless);
+	else
+		Streamline::NoteFrameGenSkip("the game is paused, or the main menu or a loading screen is open");
 }

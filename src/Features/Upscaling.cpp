@@ -465,6 +465,8 @@ std::string Upscaling::DescribeFrameGeneration() const
 	j["wanted"] = FrameGen::Name(WantedFrameGeneration());
 	j["thisFrame"] = FrameGen::Name(FrameGenerationMethod());
 	j["presentHasInputs"] = presentHasInputs.load(std::memory_order_acquire);
+	const char* const skipped = Streamline::FrameGenSkip();
+	j["noInputsBecause"] = skipped ? skipped : "";
 	j["windowUnusable"] = IsWindowUnusable();
 	j["supported"] = { { "resolved", streamline->IsFeatureSupportResolved() }, { "dlssg", streamline->IsDLSSGSupported() },
 		{ "fsrfg", streamline->IsFSRFGSupported() } };

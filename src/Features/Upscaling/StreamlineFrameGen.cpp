@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <array>
-#include <mutex>
 #include <span>
 #include <utility>
 
@@ -86,150 +85,116 @@ void Streamline::CaptureDLSSGPresentState()
 	}
 }
 
-/**
- * @brief FSR-FG's inputs as the UI stage's pass, after the hudless copy (UpscalingPasses::QueueFrameGenInputs): the frame's constants
- * now, then the tags and the prepare on the pass's own command list when it records. The recording captures by value, so a replayed one
- * records the same prepare again.
- */
-static sl::Result cs_RecordFrameGenInputs(const Streamline::Sizes& a_sizes)
+namespace
 {
-	// One prepare a frame.
-	static uint32_t s_queuedFrame = UINT32_MAX;
-	const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
-	if (s_queuedFrame == frame) {
-		Streamline::NoteFrameGenSkip("the render frame's id was already prepared");
-		return sl::Result::eOk;
-	}
-	// Frame generation's own viewport, apart from the upscalers' tags and constants.
-	const sl::ViewportHandle viewport{ 1 };
-	sl::Constants consts;
-	if (!cs_BuildConstants(consts, globals::state->ShouldResetHistory())) {
-		Streamline::NoteFrameGenSkip("the camera constants are not finite");
-		return sl::Result::eOk;
-	}
-	if (const sl::Result constantsRes = g_sl.slSetConstants(consts, TokenOf(frame), viewport); constantsRes != sl::Result::eOk) {
-		logger::error("[Streamline] slSetConstants failed for viewport 1 (result {})", static_cast<int>(constantsRes));
-		return constantsRes;
-	}
-
-	auto record = [=](void* a_list, std::span<const RenderGraph::Engine::Native::ExternalImageInfo> a_infos) {
-		// Lifecycles that make no copy: the prepare reads the depth and the motion vectors in this list, and the hudless stays as it
-		// is until the present. Streamline's copies for eOnlyValidNow are never moved out of UNDEFINED on Vulkan.
-		static constexpr std::array<ImageTag, 3> kTags{ {
-			{ sl::kBufferTypeDepth, sl::ResourceLifecycle::eValidUntilEvaluate },
-			{ sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilEvaluate },
-			{ sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eValidUntilPresent, true },
-		} };
-		const ImageTags tags(a_infos, kTags, a_sizes);
-		if (const sl::Result tagRes = tags.Set(TokenOf(frame), viewport, a_list); tagRes != sl::Result::eOk) {
-			logger::error("[Streamline] slSetTagForFrame failed for FSR-FG's inputs (result {})", static_cast<int>(tagRes));
-			return false;
-		}
-		const sl::BaseStructure* inputs[] = { &viewport };
-		const sl::Result evalRes = g_sl.slEvaluateFeature(sl::kFeatureFSR_G, TokenOf(frame), inputs, static_cast<uint32_t>(std::size(inputs)), static_cast<sl::CommandBuffer*>(a_list));
-		if (evalRes != sl::Result::eOk && evalRes != sl::Result::eWarnOutOfVRAM) {
-			logger::error("[Streamline] slEvaluateFeature failed for FSR-FG's inputs (result {})", static_cast<int>(evalRes));
-			return false;
-		}
-		return true;
+	/** @brief How a frame generation takes the inputs pass's images: the depth, the motion vectors and the hudless colour. */
+	struct InputsSpec
+	{
+		const char* label;
+		sl::ViewportHandle viewport;
+		std::array<ImageTag, 3> tags;
+		bool evaluates;  // it prepares the frame in the pass, else it reads the tags at the present
 	};
-	if (!UpscalingPasses::Get().QueueFrameGenInputs("Streamline FSR-FG inputs", std::move(record))) {
-		Streamline::NoteFrameGenSkip("the UI stage's schedule holds no inputs pass for this frame's textures yet");
-		return sl::Result::eOk;
+
+	const InputsSpec& InputsOf(FrameGen::Method a_method)
+	{
+		using enum sl::ResourceLifecycle;
+		// Lifecycles that make no copy: the prepare reads the depth and the motion vectors in this list, and the hudless stays as it is until
+		// the present. Its viewport is its own, apart from the upscalers' tags and constants.
+		static const InputsSpec s_fsr{ "Streamline FSR-FG inputs", sl::ViewportHandle{ 1 },
+			{ { { sl::kBufferTypeDepth, eValidUntilEvaluate }, { sl::kBufferTypeMotionVectors, eValidUntilEvaluate }, { sl::kBufferTypeHUDLessColor, eValidUntilPresent, true } } },
+			true };
+		// Tagged valid only now, so Streamline copies each in the state the pass declares, and DLSS-G reads the copies at the present.
+		static const InputsSpec s_dlssg{ "Streamline DLSS-G inputs", g_sl.viewport,
+			{ { { sl::kBufferTypeDepth, eOnlyValidNow }, { sl::kBufferTypeMotionVectors, eOnlyValidNow }, { sl::kBufferTypeHUDLessColor, eOnlyValidNow, true } } },
+			false };
+		return a_method == FrameGen::Method::kDLSSG ? s_dlssg : s_fsr;
 	}
-	static std::once_flag logged;
-	std::call_once(logged, [] { logger::info("[Streamline] FSR-FG's inputs are the UI stage's pass"); });
-	g_sl.fsrfgPreparedThisFrame.store(true, std::memory_order_release);
-	s_queuedFrame = frame;
-	return sl::Result::eOk;
-}
 
-/**
- * @brief DLSS-G reads the options' viewport, where the upscalers set the frame's constants. Without an upscaler this sets them,
- * once a frame. False when the frame has none.
- */
-static bool cs_EnsureDLSSGConstants()
-{
-	const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
-	if (g_viewport0ConstantsFrame.load(std::memory_order_acquire) == frame)
-		return true;
-	sl::Constants consts;
-	if (!cs_BuildConstants(consts, globals::state->ShouldResetHistory()))
-		return false;
-	if (const sl::Result constantsRes = g_sl.slSetConstants(consts, TokenOf(frame), g_sl.viewport); constantsRes != sl::Result::eOk) {
-		logger::error("[Streamline] slSetConstants failed for DLSS-G's viewport (result {})", static_cast<int>(constantsRes));
-		return false;
-	}
-	g_viewport0ConstantsFrame.store(frame, std::memory_order_release);
-	return true;
-}
-
-/**
- * @brief DLSS-G's tags as the UI stage's pass, after the hudless copy (UpscalingPasses::QueueFrameGenInputs): the depth, motion
- * vector and hudless tags on the pass's command list. Each is tagged valid only now, so Streamline copies it in the state the
- * pass declares, and DLSS-G reads the copies at the present. False when the frame's pass is not queued.
- */
-static bool cs_RecordDLSSGInputs()
-{
-	static uint32_t s_queuedFrame = UINT32_MAX;
-	const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
-	if (s_queuedFrame == frame)
-		return true;
-	const sl::ViewportHandle viewport = g_sl.viewport;
-
-	auto record = [=, sizes = Streamline::Sizes::Current()](void* a_list, std::span<const RenderGraph::Engine::Native::ExternalImageInfo> a_infos) {
-		static constexpr std::array<ImageTag, 3> kTags{ {
-			{ sl::kBufferTypeDepth, sl::ResourceLifecycle::eOnlyValidNow },
-			{ sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eOnlyValidNow },
-			{ sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eOnlyValidNow, true },
-		} };
-		const ImageTags tags(a_infos, kTags, sizes);
-		if (const sl::Result tagRes = tags.Set(TokenOf(frame), viewport, a_list); tagRes != sl::Result::eOk) {
-			logger::error("[Streamline] slSetTagForFrame failed for DLSS-G's inputs (result {})", static_cast<int>(tagRes));
-			return false;
+	/**
+	 * @brief Queues the frame's inputs as the UI stage's pass, after the hudless copy (UpscalingPasses::QueueFrameGenInputs): the constants
+	 * now, then the tags on the pass's own command list when it records. The recording captures by value, so a replayed one records the
+	 * same again. Returns why the frame has none, or null.
+	 */
+	const char* QueueInputs(FrameGen::Method a_method, bool a_hudless)
+	{
+		static uint32_t s_queuedFrame = UINT32_MAX;
+		const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
+		if (s_queuedFrame == frame)
+			return nullptr;
+		const bool dlssg = a_method == FrameGen::Method::kDLSSG;
+		const auto& spec = InputsOf(a_method);
+		// Every gameplay frame has its constants, tagged or not. On DLSS-G's viewport an upscaler has set them already, and Streamline wants
+		// them once a frame.
+		if (!dlssg || g_viewport0ConstantsFrame.load(std::memory_order_acquire) != frame) {
+			sl::Constants consts;
+			if (!cs_BuildConstants(consts, globals::state->ShouldResetHistory()))
+				return "the camera constants are not finite";
+			if (const sl::Result result = g_sl.slSetConstants(consts, TokenOf(frame), spec.viewport); result != sl::Result::eOk) {
+				logger::error("[Streamline] slSetConstants failed for {} (result {})", spec.label, static_cast<int>(result));
+				return "Streamline refused the frame's constants";
+			}
+			if (dlssg)
+				g_viewport0ConstantsFrame.store(frame, std::memory_order_release);
 		}
-		return true;
-	};
-	if (!UpscalingPasses::Get().QueueFrameGenInputs("Streamline DLSS-G inputs", std::move(record)))
-		return false;
-	static std::once_flag logged;
-	std::call_once(logged, [] { logger::info("[Streamline] DLSS-G's inputs are the UI stage's pass"); });
-	s_queuedFrame = frame;
-	return true;
-}
+		if (!a_hudless)
+			return "the frame has no hudless colour";
+		if (dlssg && !g_sl.dlssgCloneTagsPrimed.load(std::memory_order_acquire))
+			return "DLSS-G has not presented with its mode on yet";
 
-void Streamline::EvaluateFSRFrameGen(bool a_hudless)
-{
-	// The interpolation itself runs at the present.
-	if (!initialized || !featureFSRFG)
-		return;
-	if (!a_hudless) {
-		NoteFrameGenSkip("no hudless colour");
-		return;
+		auto record = [&spec, frame, sizes = Streamline::Sizes::Current()](void* a_list, std::span<const RenderGraph::Engine::Native::ExternalImageInfo> a_infos) {
+			const ImageTags tags(a_infos, spec.tags, sizes);
+			if (const sl::Result result = tags.Set(TokenOf(frame), spec.viewport, a_list); result != sl::Result::eOk) {
+				logger::error("[Streamline] slSetTagForFrame failed for {} (result {})", spec.label, static_cast<int>(result));
+				return false;
+			}
+			if (!spec.evaluates)
+				return true;
+			const sl::BaseStructure* inputs[] = { &spec.viewport };
+			const sl::Result result = g_sl.slEvaluateFeature(sl::kFeatureFSR_G, TokenOf(frame), inputs, static_cast<uint32_t>(std::size(inputs)), static_cast<sl::CommandBuffer*>(a_list));
+			if (result == sl::Result::eOk || result == sl::Result::eWarnOutOfVRAM)
+				return true;
+			logger::error("[Streamline] slEvaluateFeature failed for {} (result {})", spec.label, static_cast<int>(result));
+			return false;
+		};
+		if (!UpscalingPasses::Get().QueueFrameGenInputs(spec.label, std::move(record)))
+			return "the UI stage's schedule holds no inputs pass for this frame's textures yet";
+		s_queuedFrame = frame;
+		return nullptr;
 	}
 
-	const auto sizes = Sizes::Current();
-	const sl::Result res = cs_RecordFrameGenInputs(sizes);
-	static sl::Result s_loggedRes = sl::Result::eErrorNotInitialized;
-	if (std::exchange(s_loggedRes, res) != res)
-		logger::info("[Streamline] FSR FG-prepare (UI stage pass) result={} render={}x{}", static_cast<int>(res), sizes.renderWidth, sizes.renderHeight);
+	/** @brief DLSS-G passes the frame through when its tags are null. They copy nothing, so they need no command list. */
+	void SetNullTags()
+	{
+		std::array<sl::ResourceTag, 3> tags;
+		for (std::size_t i = 0; i < tags.size(); ++i)
+			tags[i] = sl::ResourceTag{ nullptr, InputsOf(FrameGen::Method::kDLSSG).tags[i].type, sl::ResourceLifecycle::eOnlyValidNow, nullptr };
+		if (const sl::Result result = g_sl.slSetTagForFrame(TokenOf(g_sl.renderFrameId.load(std::memory_order_acquire)), g_sl.viewport, tags.data(),
+				static_cast<uint32_t>(tags.size()), nullptr);
+			result != sl::Result::eOk)
+			logger::error("[Streamline] DLSS-G passthrough tags failed (result {})", static_cast<int>(result));
+	}
 }
 
-bool Streamline::EnsureFSRFGPresentState()
+void Streamline::QueueFrameGenInputs(bool a_hudless)
 {
-	// Says when a frame prepared no inputs. A present that finds nothing prepared passes the frame through.
-	if (!Loaded(FrameGen::Method::kFSR))
-		return false;
+	g_sl.inputsSkipped = QueueInputs(g_loadedGenerator.load(std::memory_order_acquire), a_hudless);
+}
 
-	const bool prepared = g_sl.fsrfgPreparedThisFrame.load(std::memory_order_acquire);
-	static bool s_lastPrepared = true;
-	if (std::exchange(s_lastPrepared, prepared) != prepared) {
-		if (prepared)
-			logger::info("[Streamline] FSR-FG interpolation inputs restored");
+bool Streamline::CheckFrameGenInputs()
+{
+	const auto method = g_loadedGenerator.load(std::memory_order_acquire);
+	const char* const skipped = g_sl.inputsSkipped;
+	if (skipped && method == FrameGen::Method::kDLSSG)
+		SetNullTags();
+	static const char* s_logged = nullptr;
+	if (std::exchange(s_logged, skipped) != skipped) {
+		if (skipped)
+			logger::warn("[Streamline] {} has no inputs, so the frame is presented without interpolation: {}", FrameGen::Name(method), skipped);
 		else
-			logger::warn("[Streamline] FSR-FG has no interpolation inputs - presenting without interpolation: {}", g_sl.fsrfgSkipReason.load(std::memory_order_acquire));
+			logger::info("[Streamline] {} has its inputs again", FrameGen::Name(method));
 	}
-	return prepared;
+	return !skipped;
 }
 
 bool Streamline::SetDLSSGMode(DLSSGMode a_mode)
@@ -415,83 +380,6 @@ bool Streamline::IsDLSSGVsyncSupported() const
 bool Streamline::IsDLSSGDynamicSupported() const
 {
 	return g_sl.dlssgDynamicSupported.load(std::memory_order_acquire);
-}
-
-// Logs why DLSS-G is on the passthrough path, when the reason changes.
-static void cs_NoteDlssgTagSkip(const char* a_reason)
-{
-	static const char* s_last = nullptr;
-	const char* const prev = std::exchange(s_last, a_reason);
-	if (prev == a_reason)
-		return;
-	if (a_reason)
-		logger::warn("[Streamline] DLSS-G tagging real inputs SKIPPED ({}) - passthrough present, no frames generated", a_reason);
-	else
-		logger::info("[Streamline] DLSS-G tagging real inputs again");
-}
-
-void Streamline::TagDLSSGResources(bool a_hudless)
-{
-	// DLSS-G interpolates from these tags at present, through Streamline's present hook. The UI stage's pass records them after the
-	// hudless copy, inside the stage's epoch.
-	if (!initialized || !featureDLSSG) {
-		cs_NoteDlssgTagSkip("DLSS-G unavailable");
-		return;
-	}
-
-	// Every gameplay frame has its constants, tagged or not.
-	const bool constants = cs_EnsureDLSSGConstants();
-	const char* const skipped = [&]() -> const char* {
-		if (!a_hudless)
-			return "the graph holds no hudless colour";
-		if (!g_sl.dlssgCloneTagsPrimed.load(std::memory_order_acquire))
-			return "clone tags not primed yet";
-		if (!constants)
-			return "the frame has no constants";
-		return cs_RecordDLSSGInputs() ? nullptr : "the inputs pass is not scheduled yet";
-	}();
-	cs_NoteDlssgTagSkip(skipped);
-	if (skipped)
-		ClearDLSSGTags();
-	else
-		g_sl.dlssgTaggedThisFrame = true;
-}
-
-void Streamline::ClearDLSSGTags()
-{
-	if (!initialized || !featureDLSSG)
-		return;
-
-	// Null tags force passthrough when interpolation inputs are unavailable.
-	sl::ResourceTag tags[] = {
-		sl::ResourceTag{ nullptr, sl::kBufferTypeDepth, sl::ResourceLifecycle::eOnlyValidNow, nullptr },
-		sl::ResourceTag{ nullptr, sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eOnlyValidNow, nullptr },
-		sl::ResourceTag{ nullptr, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eOnlyValidNow, nullptr },
-	};
-	// Null tags copy nothing, so they need no command list. The inputs pass did not run for this frame.
-	if (const sl::Result tagResult = g_sl.slSetTagForFrame(TokenOf(g_sl.renderFrameId.load(std::memory_order_acquire)), g_sl.viewport, tags, static_cast<uint32_t>(std::size(tags)), nullptr); tagResult == sl::Result::eOk)
-		g_sl.dlssgTaggedThisFrame = true;
-	else
-		logger::error("[Streamline] DLSS-G passthrough tags failed (result {})", static_cast<int>(tagResult));
-}
-
-bool Streamline::EnsureDLSSGPresentTag()
-{
-	// Supply passthrough tags when the render pass did not provide interpolation inputs.
-	if (!Loaded(FrameGen::Method::kDLSSG))
-		return false;
-	// Also logs where TagDLSSGResources was never called (paused, a menu is open, or the presenter was not ready).
-	const bool hadRealTags = g_sl.dlssgTaggedThisFrame;
-	if (!hadRealTags)
-		ClearDLSSGTags();
-	static bool s_lastHadRealTags = true;
-	if (std::exchange(s_lastHadRealTags, hadRealTags) != hadRealTags) {
-		if (hadRealTags)
-			logger::info("[Streamline] DLSS-G interpolation inputs restored");
-		else
-			logger::warn("[Streamline] DLSS-G falling back to passthrough tags - render pass submitted no interpolation inputs this frame");
-	}
-	return hadRealTags;
 }
 
 bool Streamline::CompleteSwapchainTeardown(FrameGen::Method a_method, bool a_hdr)

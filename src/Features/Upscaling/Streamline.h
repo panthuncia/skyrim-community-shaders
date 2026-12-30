@@ -83,8 +83,17 @@ public:
 	 */
 	static void FreeUnusedDLSS(bool a_running);
 
-	/** @brief Prepares FSR frame generation independently of the active upscaler. a_hudless: the frame's hudless colour was copied. */
-	void EvaluateFSRFrameGen(bool a_hudless);
+	/** @brief Queues the frame's inputs for the frame generation that is loaded. a_hudless: the frame's hudless colour was copied. Render thread. */
+	void QueueFrameGenInputs(bool a_hudless);
+	/**
+	 * @brief Before a present into a frame generation swap chain: whether the frame's inputs were queued. DLSS-G needs tags at every
+	 * present, so it gets null ones otherwise. Render thread.
+	 */
+	bool CheckFrameGenInputs();
+	/** @brief Notes why the current render frame has no inputs. a_reason must be a string literal. Render thread. */
+	static void NoteFrameGenSkip(const char* a_reason);
+	/** @brief The reason, or null when the frame has its inputs. Render thread. */
+	[[nodiscard]] static const char* FrameGenSkip();
 
 	/**
 	 * @brief Gives FSR frame generation the pacing for a frame rate that the limiter holds, or for one it does not. Render thread, each
@@ -155,26 +164,11 @@ public:
 	[[nodiscard]] bool IsDLSSGVsyncSupported() const;
 	[[nodiscard]] bool IsDLSSGDynamicSupported() const;
 
-	/** @brief Tags DLSS-G's inputs for the frame, or passthrough. a_hudless: the frame's hudless colour was copied. */
-	void TagDLSSGResources(bool a_hudless);
-
-	void ClearDLSSGTags();
-	[[nodiscard]] bool EnsureDLSSGPresentTag();
-
 	/**
 	 * @brief Turns DLSS-G's mode off before the swap chain is replaced (a_replaced) or resized, as Streamline asks. PrepareFrameGeneration
 	 * turns it on again. Render thread.
 	 */
 	void TurnDLSSGOffBeforeSwapchainChange(bool a_replaced);
-	/** @brief FSR-FG counterpart: passes frames through when the render pass prepared none. */
-	bool EnsureFSRFGPresentState();
-
-	/**
-	 * @brief Notes why the current render frame prepares no FSR-FG inputs, for the warning when the inputs stop. a_reason must be a
-	 * string literal. Render thread.
-	 */
-	static void NoteFrameGenSkip(const char* a_reason);
-
 	/**
 	 * @brief Runs between a swap chain's destruction and the next one's creation, when alone Streamline allows a frame generation plugin's
 	 * load change: loads the plugin of a_method, for which the next swap chain is made, and unloads the other. a_hdr: that swap chain is
