@@ -44,6 +44,21 @@ def test_collect_filters_by_start_time(tmp_path):
     assert "CommunityShaders.log" in got["logs"]
 
 
+def test_collect_moves_aftermath_dumps(tmp_path):
+    skse, run = tmp_path / "SKSE", tmp_path / "run"
+    skse.mkdir()
+    old = skse / "gpu-crash-2026-01-01-10-00-00.nv-gpudmp"
+    old.write_text("stale")
+    os.utime(old, (time.time() - 3600, time.time() - 3600))
+    names = ["gpu-crash-2026-01-02-03-04-05.nv-gpudmp", "gpu-crash-2026-01-02-03-04-05-1.nv-gpudmp",
+             f"gpu-crash-2026-01-02-03-04-05-shader-{'0a' * 16}.nvdbg"]
+    for name in names:
+        (skse / name).write_text("new")
+    collect.collect(skse, run, time.time() - 60, log=lambda *_: None)
+    assert all((run / name).exists() and not (skse / name).exists() for name in names)
+    assert old.exists() and not (run / old.name).exists()
+
+
 def test_collect_moves_renderdoc_captures(tmp_path):
     skse, run, captures = tmp_path / "SKSE", tmp_path / "run", tmp_path / "game/Data/SKSE/Plugins/CommunityShaders/Captures"
     skse.mkdir()
