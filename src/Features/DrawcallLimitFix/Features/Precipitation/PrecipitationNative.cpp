@@ -48,10 +48,6 @@ namespace DCLF::Features::Precipitation
 
 		namespace Address
 		{
-			// SetupTechnique's ScaleAdjust: the render target manager's screen size, and a BSShaderManager::State scale.
-			inline constexpr Engine::Offset kScreenWidth{ { 411453 }, { 524972 } };
-			inline constexpr Engine::Offset kScreenHeight{ { 411454 }, { 524973 } };
-			inline constexpr Engine::Offset kParticleScale{ { 391777 }, { 513786 } };
 			// SetupGeometry's ColorScale (BSShaderManager::State VParams).
 			inline constexpr Engine::Offset kVParams{ { 390973 }, { 513233 } };
 			inline constexpr Engine::Offset kParticleShader{ { 415316 }, { 528370 } };
@@ -97,7 +93,7 @@ namespace DCLF::Features::Precipitation
 		struct Captured
 		{
 			std::vector<Fall> falls;
-			float scaleAdjust[2]{};  // SetupTechnique's VS b0 x and y
+			std::array<float, 2> scaleAdjust{};  // SetupTechnique's VS b0 x and y
 			float vParams = 0.0f;
 			const RE::BSShader* shader = nullptr;  // the programs take their defines from its type
 		};
@@ -170,17 +166,6 @@ namespace DCLF::Features::Precipitation
 			return true;
 		}
 
-		void TakeGlobals(float* a_scaleAdjust, float& a_vParams)
-		{
-			CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
-			const auto width = Engine::Global<std::uint32_t>(Address::kScreenWidth);
-			const auto height = Engine::Global<std::uint32_t>(Address::kScreenHeight);
-			const auto scale = Engine::Global<float>(Address::kParticleScale);
-			a_scaleAdjust[0] = 1.0f / scale;
-			a_scaleAdjust[1] = height ? (static_cast<float>(width) / static_cast<float>(height)) / scale : 0.0f;
-			a_vParams = Engine::Global<float>(Address::kVParams);
-		}
-
 		std::shared_ptr<const void> Capture()
 		{
 			auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
@@ -199,7 +184,9 @@ namespace DCLF::Features::Precipitation
 			}
 			if (out->falls.empty())
 				return nullptr;
-			TakeGlobals(out->scaleAdjust, out->vParams);
+			CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
+			out->scaleAdjust = Engine::ParticleScaleAdjust();
+			out->vParams = Engine::Global<float>(Address::kVParams);
 			out->shader = Engine::Global<const RE::BSShader*>(Address::kParticleShader);
 			static bool logged = false;
 			if (!std::exchange(logged, true)) {
@@ -284,7 +271,7 @@ namespace DCLF::Features::Precipitation
 			return true;
 		}
 
-		void ComputeRows(const Fall& a_fall, std::uint32_t a_layer, const float* a_scaleAdjust, float a_vParams, const Frame& a_frame, DrawConstants& a_out)
+		void ComputeRows(const Fall& a_fall, std::uint32_t a_layer, const std::array<float, 2>& a_scaleAdjust, float a_vParams, const Frame& a_frame, DrawConstants& a_out)
 		{
 			a_out.vsTechnique[0][0] = a_scaleAdjust[0];
 			a_out.vsTechnique[0][1] = a_scaleAdjust[1];

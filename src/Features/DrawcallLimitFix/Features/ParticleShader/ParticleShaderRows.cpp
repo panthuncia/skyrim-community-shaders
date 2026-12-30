@@ -40,10 +40,6 @@ namespace DCLF::Features::ParticleShader
 
 		namespace Address
 		{
-			// SetupTechnique's ScaleAdjust: the render target manager's screen size, and a BSShaderManager::State scale.
-			inline constexpr Engine::Offset kScreenWidth{ { 411453 }, { 524972 } };
-			inline constexpr Engine::Offset kScreenHeight{ { 411454 }, { 524973 } };
-			inline constexpr Engine::Offset kParticleScale{ { 391777 }, { 513786 } };
 			// SetupGeometry's ColorScale factor (BSShaderManager::State VParams).
 			inline constexpr Engine::Offset kVParams{ { 390973 }, { 513233 } };
 		}
@@ -61,11 +57,9 @@ namespace DCLF::Features::ParticleShader
 		void CaptureGlobals(float* a_out)
 		{
 			CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
-			const auto width = Engine::Global<std::uint32_t>(Address::kScreenWidth);
-			const auto height = Engine::Global<std::uint32_t>(Address::kScreenHeight);
-			const auto scale = Engine::Global<float>(Address::kParticleScale);
-			a_out[0] = 1.0f / scale;
-			a_out[1] = height ? (static_cast<float>(width) / static_cast<float>(height)) / scale : 0.0f;
+			const auto scaleAdjust = Engine::ParticleScaleAdjust();
+			a_out[0] = scaleAdjust[0];
+			a_out[1] = scaleAdjust[1];
 			a_out[2] = Engine::Global<float>(Address::kVParams);
 			a_out[3] = 1.0f;
 		}
