@@ -105,7 +105,7 @@ namespace DCLF::Diagnostics::MeshCapture
 			"                    changed within the last frames can be here for that alone. frame.json says how many were compared\n"
 			"shapes.txt          per drawn or stale object: when its shape was read, detached and given a mesh, and with which buffers\n"
 			"pools.txt           both pools' counters, and what the history costs\n"
-			"bytes/              the bytes of suspect meshes and of drawn object LOD, up to a size: the GPU's vertices and indices, and where\n"
+			"bytes/              the bytes of suspect meshes, up to a size: the GPU's vertices and indices, and where\n"
 			"                    they differ the index pool's indices and the engine's own copy. Indices have 16 bits, meshes.tsv has the stride\n"
 			"\n"
 			"The picture has what the GPU-driven Z-prepass draws: object LOD, terrain, statics, trees and skinned meshes. It has no grass, tree\n"

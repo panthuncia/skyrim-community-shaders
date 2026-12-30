@@ -117,7 +117,7 @@ namespace DCLF::Diagnostics::MeshCapture
 
 	struct Totals
 	{
-		std::uint64_t bytes = 0, keptBytes = 0, lodBytes = 0;
+		std::uint64_t bytes = 0, keptBytes = 0;
 		std::uint32_t failed = 0, leftOut = 0;
 		double copyMs = 0.0, checkMs = 0.0;
 	};

@@ -8,6 +8,4 @@ namespace DCLF::Reports
 {
 	/** @brief Engine releases on DCLF's threads, any of which is a defect. */
 	std::string ReleaseGuardLine();
-	/** @brief The stale engine pointers that Engine::Lifetime's accessors refused. */
-	std::string LifetimeLine();
 }

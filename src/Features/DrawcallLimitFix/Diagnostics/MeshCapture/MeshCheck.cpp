@@ -32,8 +32,8 @@ namespace DCLF::Diagnostics::MeshCapture
 
 		constexpr const char* kSame = "same";
 		constexpr std::uint64_t kBatchBytes = 64ull << 20;
-		// The kept bytes: at most the first of drawn object LOD that passes, at most the second in all.
-		constexpr std::uint64_t kLodBytes = 4ull << 20, kKeptBytes = 192ull << 20;
+		// Of all the bytes kept for the capture.
+		constexpr std::uint64_t kKeptBytes = 192ull << 20;
 		// A corner this far from its object's bound, in radii and in units past it, is noted.
 		constexpr float kFarRadii = 1.5f, kFarUnits = 64.0f;
 
@@ -316,16 +316,14 @@ namespace DCLF::Diagnostics::MeshCapture
 
 		void Keep(const Mesh& a_mesh, const Bytes& a_gpu, Totals& a_totals, std::vector<File>& a_files)
 		{
-			const bool suspect = a_mesh.Failed() || a_mesh.leavesBound;
-			if (!suspect && !a_mesh.lod)
+			if (!a_mesh.Failed() && !a_mesh.leavesBound)
 				return;
-			const std::uint64_t size = a_gpu.vertices.size() + a_gpu.indices.size() + (suspect ? a_gpu.pool.size() : 0);
-			if (a_totals.keptBytes + size > kKeptBytes || (!suspect && a_totals.lodBytes + size > kLodBytes)) {
+			const std::uint64_t size = a_gpu.vertices.size() + a_gpu.indices.size() + a_gpu.pool.size();
+			if (a_totals.keptBytes + size > kKeptBytes) {
 				++a_totals.leftOut;
 				return;
 			}
 			a_totals.keptBytes += size;
-			a_totals.lodBytes += suspect ? 0 : size;
 			AddBytes(a_mesh, "vertices-gpu", a_gpu.vertices, a_files);
 			AddBytes(a_mesh, "indices-gpu", a_gpu.indices, a_files);
 			if (a_mesh.poolIndices != Check::Good)
