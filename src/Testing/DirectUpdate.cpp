@@ -214,19 +214,18 @@ namespace Testing
 		}
 
 		/** @brief The main thread, at each cut: asks its table for the shape's palette. */
-		void FollowCut(const ScenePublish::Promised<ScenePublish::SceneTable>& a_table)
+		ScenePublish::TableReader FollowCut()
 		{
 			auto& t = g_trial;
 			if (t.phase == Phase::Idle || std::exchange(t.awaiting, true))
-				return;
+				return {};
 			// On the lane the shape is a key only.
-			a_table.WhenMade([key = static_cast<const void*>(t.on.geometry.get()), serial = ++t.serial](const std::shared_ptr<const ScenePublish::SceneTable>& a_made) {
+			return [key = static_cast<const void*>(t.on.geometry.get()), serial = ++t.serial](const std::shared_ptr<const ScenePublish::SceneTable>& a_made) {
 				const ScenePublish::Placement* placement = nullptr;
-				if (a_made)
-					(void)a_made->PlacementOf(key, placement);
+				(void)a_made->PlacementOf(key, placement);
 				const bool known = placement && placement->palette;
 				AddTask([serial, known, palette = known ? placement->palette : std::make_shared<const Rows>()] { Judge(serial, known, *palette); });
-			});
+			};
 		}
 
 		/** @brief The parent of most of a_geometry's bones, below a_root where there is one, with those bones. */

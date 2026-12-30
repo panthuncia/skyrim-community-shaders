@@ -1,5 +1,5 @@
 // The hand-overs around a step's scene table, in every order of their steps: a cut from the main thread to the lane (RunLaneNow), the lane to
-// its readers (Promised), the sampling jobs on the frame values' chain (ValuesChain.h), and what a job finds in its values (SceneValues.h).
+// the cuts' readers (ShareTable), the sampling jobs on the frame values' chain (ValuesChain.h), and what a job finds in its values (SceneValues.h).
 #include "Check.h"
 #include "SceneRenderer/Gpu/SceneSteps.h"
 #include "SceneRenderer/Gpu/SceneValues.h"
@@ -87,63 +87,6 @@ namespace
 		std::printf("%s: %u orders, at most %d turns\n", a_name, 1u << a_turns, most);
 	}
 
-	// ---- Promised: the lane makes a value, readers are called with it ----
-
-	using Table = ScenePublish::Promised<int, Turns>;
-
-	void ReaderAndMaker()
-	{
-		EveryOrder("a reader and the maker", 10, [](std::uint32_t a_order) {
-			Table table;
-			int calls = 0, seen = 0;
-			const int turns = Turns().Run(
-				a_order,
-				[&] { table.WhenMade([&](const std::shared_ptr<const int>& a_value) {
-						  ++calls;
-						  seen = a_value ? *a_value : -1;
-					  }); },
-				[&] { table.Make(std::make_shared<const int>(7)); });
-			Require(calls == 1, "the reader is called once");
-			Require(seen == 7, "the reader sees the value");
-			return turns;
-		});
-	}
-
-	void TwoReadersAndTheMaker()
-	{
-		// The second reader comes while the first is being added or called.
-		EveryOrder("two readers", 10, [](std::uint32_t a_order) {
-			auto table = std::make_shared<Table>();
-			int first = 0, second = 0;
-			const int turns = Turns().Run(
-				a_order,
-				[&] { table->WhenMade([&](const std::shared_ptr<const int>& a_value) { first += *a_value; }); },
-				[&] { table->WhenMade([&](const std::shared_ptr<const int>& a_value) { second += *a_value; }); });
-			Require(first == 0 && second == 0, "nobody is called before the value is made");
-			table->Make(std::make_shared<const int>(3));
-			Require(first == 3 && second == 3, "both readers are called once");
-			return turns;
-		});
-	}
-
-	void ReaderDropsThePromise()
-	{
-		// The reader's job may hold the last reference to its own step.
-		auto table = std::make_shared<Table>();
-		bool called = false;
-		table->WhenMade([&called, held = table](const std::shared_ptr<const int>&) { called = true; });
-		table->Make(std::make_shared<const int>(1));
-		Require(called, "a reader that holds the promise is called");
-		Require(table.use_count() == 1, "a made promise lets go of its readers");
-		// Never made: its readers go uncalled.
-		auto token = std::make_shared<int>(0);
-		{
-			Table never;
-			never.WhenMade([token](const std::shared_ptr<const int>&) { Require(false, "a promise that isn't made calls nobody"); });
-		}
-		Require(token.use_count() == 1, "an unmade promise lets go of its readers");
-	}
-
 	// ---- RunLaneNow: a cut is always taken, and by this thread when nobody runs the lane ----
 
 	struct Lane
@@ -216,7 +159,7 @@ namespace
 
 	struct SharedCut
 	{
-		std::shared_ptr<ScenePublish::Promised<int>> table;
+		std::vector<std::function<void(const std::shared_ptr<const int>&)>> readers;
 		int written = 0;  // the newest write before the cut
 	};
 
@@ -231,13 +174,18 @@ namespace
 
 		void Cut()
 		{
-			auto table = std::make_shared<ScenePublish::Promised<int>>();
 			const int write = ++written, number = sent++;
-			table->WhenMade([this, write, number](const std::shared_ptr<const int>& a_table) {
-				Require(a_table && *a_table >= write, "a cut's table holds every write before the cut");
-				called.push_back(number);
-			});
-			cuts.Push({ std::move(table), write });
+			SharedCut cut{ {}, write };
+			// The second one of a cut comes after the first.
+			for (int reader = 0; reader < 2; ++reader)
+				cut.readers.push_back([this, write, number, reader](const std::shared_ptr<const int>& a_table) {
+					Require(a_table && *a_table >= write, "a cut's table holds every write before the cut");
+					if (reader)
+						Require(!called.empty() && called.back() == number, "a cut's readers are called in their order");
+					else
+						called.push_back(number);
+				});
+			cuts.Push(std::move(cut));
 		}
 		template <class During>
 		bool Make(During&& a_during)
@@ -547,9 +495,6 @@ int main()
 	UnusedCopiesGo();
 	ReaderLetsGoOfValues();
 	RowsFollowTheirValues();
-	ReaderAndMaker();
-	TwoReadersAndTheMaker();
-	ReaderDropsThePromise();
 	CutWhileAPassRuns();
 	CutWhileAWakeWaits();
 	TwoSenders();

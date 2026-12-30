@@ -503,13 +503,10 @@ namespace SceneRenderer
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the frame values' sampling job {} is not on the chain when its conditions are met", seq));
 		};
 		// After the plans were adopted: what they name is in the table.
-		if (const auto table = ScenePublish::SendCut())
-			table->WhenMade([pending, meet](const std::shared_ptr<const ScenePublish::SceneTable>& a_table) {
-				pending->job.scene = a_table;
-				meet(ValuesChain::Condition::Table);
-			});
-		else
+		ScenePublish::SendCut([pending, meet](const std::shared_ptr<const ScenePublish::SceneTable>& a_table) {
+			pending->job.scene = a_table;
 			meet(ValuesChain::Condition::Table);
+		});
 		const bool joined = Snapshot::CopyGroup::Join([pending, meet](Snapshot::CopyGroup::Member a_member) {
 			pending->member = std::move(a_member);
 			meet(ValuesChain::Condition::Group);

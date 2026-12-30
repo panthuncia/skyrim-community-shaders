@@ -8,6 +8,8 @@
 
 #include <ankerl/unordered_dense.h>
 
+#include <functional>
+
 namespace RE
 {
 	class BSGeometry;
@@ -132,11 +134,14 @@ namespace SceneRenderer::ScenePublish
 	/** @brief At plugin load, after Simulation::Publication::Install. */
 	void InstallScene();
 
-	/** @brief Main thread, after adopting a sampling job's plans. The lane makes the job's table. Never waits. */
-	std::shared_ptr<const Promised<SceneTable>> SendCut();
+	/** @brief Called once with a cut's table, never null. It runs on the lane ahead of frame work, so it only copies. */
+	using TableReader = std::function<void(const std::shared_ptr<const SceneTable>&)>;
 
-	/** @brief Called on the main thread with each cut's table. Its WhenMade reader runs on the lane ahead of frame work, so it only copies. */
-	using CutFollower = void (*)(const Promised<SceneTable>& a_table);
+	/** @brief Main thread, after adopting a sampling job's plans. The lane makes the job's table and calls a_reader, then the followers' readers. Never waits. */
+	void SendCut(TableReader a_reader);
+
+	/** @brief Called on the main thread before each cut is sent. Returns a reader of its table, or an empty one. */
+	using CutFollower = TableReader (*)();
 	/** @brief At install, before the first cut. */
 	void FollowCuts(CutFollower a_follower);
 

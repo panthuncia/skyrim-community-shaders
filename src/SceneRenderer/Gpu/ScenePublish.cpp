@@ -465,7 +465,7 @@ namespace SceneRenderer::ScenePublish
 
 		struct Cut
 		{
-			std::shared_ptr<Promised<SceneTable>> table;
+			std::vector<TableReader> readers;
 			std::uint64_t sentNs = 0;
 		};
 		org::async::InboxQueue<Cut>& Cuts()
@@ -856,19 +856,21 @@ namespace SceneRenderer::ScenePublish
 
 	void FollowCuts(CutFollower a_follower) { CutFollowers().push_back(a_follower); }
 
-	std::shared_ptr<const Promised<SceneTable>> SendCut()
+	void SendCut(TableReader a_reader)
 	{
-		auto table = std::make_shared<Promised<SceneTable>>();
+		std::vector<TableReader> readers;
+		readers.reserve(1 + CutFollowers().size());
+		readers.push_back(std::move(a_reader));
+		for (const auto follower : CutFollowers())
+			if (auto reader = follower())
+				readers.push_back(std::move(reader));
 		ValueLane::PublishOwed();
 		g_cutNumber.store(SceneCapture::NextSequence(), std::memory_order_release);
 		g_cutsWaiting.fetch_add(1, std::memory_order_relaxed);
-		Cuts().Push({ table, Util::SteadyNowNs() });
+		Cuts().Push({ std::move(readers), Util::SteadyNowNs() });
 		// Frame-critical, as the job that waits for the table: the lane's own wakes are Preparation jobs, which can wait behind long ones.
 		if (!RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(::RenderGraph::Frame::DetachedScope(), "CS.SimPub.Scene cut", [](const auto&) { RunLaneNow(ComposerLane()); }))
 			RenderGraph::Fatal("scene publication", "the scene table's cut was refused by the executor");
-		for (const auto follower : CutFollowers())
-			follower(*table);
-		return table;
 	}
 
 	void InstallScene()
