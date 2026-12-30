@@ -654,9 +654,11 @@ namespace DCLF::Features::Grass
 			} else if (!Bind(a_row, &DrawRow::shadowMaskIndex, mask)) {
 				return false;
 			}
-			if (const auto& collision = globals::features::grassCollision.drawn; collision && BindCollision(a_row))
-				a_row.Plain().collision = *collision;
-			else
+			if (const auto& collision = globals::features::grassCollision.drawn; collision && BindCollision(a_row)) {
+				a_row.Plain().collisionOffset[0] = collision->PosOffset.x;
+				a_row.Plain().collisionOffset[1] = collision->PosOffset.y;
+				a_row.Plain().collisionOrigin = { collision->ArrayOrigin.x, collision->ArrayOrigin.y };
+			} else
 				a_row.Unbind(&DrawRow::collisionIndex, DescriptorIndex::Sentinel(~0u));
 			return true;
 		}

@@ -7,6 +7,7 @@
 #include "Common/DeviceRef.hlsli"
 #include "Common/LinearDispatch.hlsli"
 #include "Common/RayScene.hlsli"
+#include "DrawcallLimitFix/Features/Grass/GrassLayout.hlsli"
 #include "DrawcallLimitFix/Features/RayScene/RayInstance.hlsli"
 
 // Must match GrassSet::Constants in RayGrass.cpp.
@@ -35,24 +36,9 @@ static const uint kLimit = 2;   // Mirrors kLimit
 static const uint kPlace = 3;   // Mirrors GrassSet::Mode::kPlace
 static const uint kRings = 64;  // Mirrors kGrassRings
 
-// GrassLayout.h: DrawRow, then the strides and fields of the rows it names.
-static const uint kInstances = 0;            // Mirrors offsetof(GrassInstances::DrawRow, instances)
-static const uint kShapes = 8;               // Mirrors offsetof(GrassInstances::DrawRow, shapes)
-static const uint kBuckets = 16;             // Mirrors offsetof(GrassInstances::DrawRow, buckets)
-static const uint kMeshes = 24;              // Mirrors offsetof(GrassInstances::DrawRow, meshes)
-static const uint kOwners = 32;              // Mirrors offsetof(GrassInstances::DrawRow, owners)
-static const uint kInstanceSlots = 56;       // Mirrors offsetof(GrassInstances::DrawRow, instanceSlots)
-static const uint kMaxDistSq = 256 + 28;     // Mirrors offsetof(GrassInstances::DrawRow, cull) + offsetof(CullRow, maxDistSq)
-static const uint kBucketBytes = 288;        // Mirrors sizeof(BucketEntry)
-static const uint kMeshBytes = 48;           // Mirrors sizeof(GrassInstances::MeshRow)
-static const uint kShapeBytes = 32;          // Mirrors sizeof(GrassInstances::ShapeRow)
-static const uint kInstanceBytes = 32;       // Mirrors sizeof(GrassInstances::Instance)
-static const uint kBucketTextures = 192;     // Mirrors offsetof(BucketEntry, textures). The full mesh's diffuse, then its layoutTexel
-static const uint kNone = 0xFFFFFFFFu;       // Mirrors kNoIndices
-static const uint kBucketTruePbr = 1u << 0;  // Mirrors kBucketTruePbr
-
-DeviceRef Table(uint a_offset) { return DeviceLoad(uint2, DeviceRefAdd(Draw, a_offset), 8); }
-uint Word(DeviceRef a_row, uint a_offset) { return DeviceLoad(uint, DeviceRefAdd(a_row, a_offset), 4); }
+DrawRow Tables() { return DeviceLoad(DrawRow, Draw); }
+ShapeRow ShapeAt(uint a_slot) { return DeviceLoad(ShapeRow, DeviceRefAdd(Tables().shapes, a_slot * sizeof(ShapeRow))); }
+BucketEntry BucketAt(uint a_bucket) { return DeviceLoad(BucketEntry, DeviceRefAdd(Tables().buckets, a_bucket * sizeof(BucketEntry))); }
 float2 Halfs(uint a_word) { return float2(f16tof32(a_word & 0xFFFF), f16tof32(a_word >> 16)); }
 
 // A normal map in its lower half, as RunGrass.hlsl tells (DCLFGrassPixelValues).
@@ -75,19 +61,20 @@ void WriteBucket(uint a_bucket)
 {
 	RWStructuredBuffer<RaySceneObject> objects = ResourceDescriptorHeap[ObjectsIndex];
 	RaySceneObject object = (RaySceneObject)0;
-	const DeviceRef bucket = DeviceRefAdd(Table(kBuckets), a_bucket * kBucketBytes);
-	const uint slot = Word(bucket, 0);
-	if (slot != kNone && Word(bucket, 28) != 0) {
+	const BucketEntry bucket = BucketAt(a_bucket);
+	const uint slot = bucket.row.mesh[0];
+	if (slot != kNoMesh && bucket.row.instanceCount != 0) {
 		StructuredBuffer<MeshSetRow> meshes = ResourceDescriptorHeap[MeshesIndex];
-		const DeviceRef mesh = DeviceRefAdd(Table(kMeshes), slot * kMeshBytes);
-		object.Vertices = DeviceLoad(uint2, mesh, 8);
-		object.Indices = DeviceLoad(uint2, DeviceRefAdd(mesh, 8), 8);
+		const MeshRow mesh = DeviceLoad(MeshRow, DeviceRefAdd(Tables().meshes, slot * sizeof(MeshRow)));
+		object.Vertices = mesh.vertexRef;
+		object.Indices = mesh.indexRef;
 		object.Layout = meshes[slot].Layout;
 		object.Flags = kRaySceneObjectCutout | kRaySceneObjectSways | (kRaySceneSurfaceGrass << kRaySceneObjectSurfaceShift);
-		object.Texture = Word(bucket, kBucketTextures);
-		object.Sampler = Word(bucket, 36);
-		object.AlphaRef = asfloat(Word(bucket, 44));
-		const bool complex = !(Word(bucket, 12) & kBucketTruePbr) && object.Texture != 0 && Complex(object.Texture, Word(bucket, kBucketTextures + 4));
+		// The full mesh's.
+		object.Texture = bucket.textures[0].diffuseIndex;
+		object.Sampler = bucket.row.depthSampler;
+		object.AlphaRef = bucket.row.alphaRef;
+		const bool complex = !(bucket.row.flags & kBucketTruePbr) && object.Texture != 0 && Complex(object.Texture, bucket.textures[0].layoutTexel);
 		object.Texcoord = float4(0.0f, 0.0f, 1.0f, complex ? 0.5f : 1.0f);
 		object.Geometry = kRaySceneGrassGeometry + slot;
 		object.Opacity = 1.0f;
@@ -96,34 +83,35 @@ void WriteBucket(uint a_bucket)
 }
 
 // False for a free slot, and beyond the radius.
-bool Find(uint a_slot, out DeviceRef a_shape, out float a_distance)
+bool Find(uint a_slot, out ShapeRow a_shape, out float a_distance)
 {
-	a_shape = 0;
+	a_shape = (ShapeRow)0;
 	a_distance = 0.0f;
-	if (a_slot >= Word(Draw, kInstanceSlots))
+	const DrawRow draw = Tables();
+	if (a_slot >= draw.instanceSlots)
 		return false;
-	const uint owner = Word(Table(kOwners), a_slot * 4);
-	if (owner == kNone)
+	const uint owner = DeviceLoad(uint, DeviceRefAdd(draw.owners, a_slot * 4));
+	if (owner == 0xFFFFFFFFu)
 		return false;
-	a_shape = DeviceRefAdd(Table(kShapes), owner * kShapeBytes);
-	if (Word(a_shape, 20) == 0)
+	a_shape = ShapeAt(owner);
+	if (a_shape.count == 0)
 		return false;
-	const uint2 position = DeviceLoad(uint2, DeviceRefAdd(Table(kInstances), a_slot * kInstanceBytes), 4);
+	const uint2 position = DeviceLoad(uint2, DeviceRefAdd(draw.instances, a_slot * kInstanceBytes));
 	const float3 local = float3(Halfs(position.x), f16tof32(position.y & 0xFFFF));
-	a_distance = length((asfloat(DeviceLoad(uint3, a_shape, 4)) - Eye) + local);
-	return a_distance < Radius && a_distance * a_distance <= asfloat(Word(Draw, kMaxDistSq));
+	a_distance = length((a_shape.origin - Eye) + local);
+	return a_distance < Radius && a_distance * a_distance <= draw.cull.maxDistSq;
 }
 uint RingOf(float a_distance) { return min(uint(a_distance / Radius * kRings), kRings - 1); }
 
-void Place(uint a_slot, DeviceRef a_shape)
+void Place(uint a_slot, ShapeRow a_shape)
 {
-	const uint bucketIndex = Word(a_shape, 12);
+	const uint bucketIndex = a_shape.bucket;
 	if (bucketIndex >= Buckets)
 		return;
-	const DeviceRef bucket = DeviceRefAdd(Table(kBuckets), bucketIndex * kBucketBytes);
-	const uint slot = Word(bucket, 0);
+	const BucketEntry bucket = BucketAt(bucketIndex);
+	const uint slot = bucket.row.mesh[0];
 	RWStructuredBuffer<uint> frame = ResourceDescriptorHeap[FrameIndex];
-	if (slot == kNone || Word(bucket, 28) == 0 || Word(bucket, kBucketTextures) == 0) {
+	if (slot == kNoMesh || bucket.row.instanceCount == 0 || bucket.textures[0].diffuseIndex == 0) {
 		InterlockedAdd(frame[kWaitingInstancesWord], 1);
 		return;
 	}
@@ -139,14 +127,14 @@ void Place(uint a_slot, DeviceRef a_shape)
 	if (at >= Most)
 		return;
 	InterlockedAdd(frame[kActiveInstancesWord], 1);
-	const DeviceRef record = DeviceRefAdd(Table(kInstances), a_slot * kInstanceBytes);
+	const DeviceRef record = DeviceRefAdd(Tables().instances, a_slot * kInstanceBytes);
 	const uint4 raw0 = DeviceLoad(uint4, record, 4), raw1 = DeviceLoad(uint4, DeviceRefAdd(record, 16), 4);
 	const float3 local = float3(Halfs(raw0.x), f16tof32(raw0.y & 0xFFFF));
 	// The instance's rotation and scale, as RunGrass.hlsl applies them.
 	const float3 rows[3] = { float3(Halfs(raw0.z), f16tof32(raw0.w & 0xFFFF)), float3(Halfs(raw1.x), f16tof32(raw1.y & 0xFFFF)),
 		float3(f16tof32(raw1.z & 0xFFFF), f16tof32(raw0.w >> 16), f16tof32(raw1.y >> 16)) };
-	const float3 scale = 1.0f + f16tof32(raw1.z >> 16) * asfloat(DeviceLoad(uint3, DeviceRefAdd(bucket, 80), 4));
-	const float3 origin = (asfloat(DeviceLoad(uint3, a_shape, 4)) - Anchor) + local;
+	const float3 scale = 1.0f + f16tof32(raw1.z >> 16) * bucket.row.scaleMask;
+	const float3 origin = (a_shape.origin - Anchor) + local;
 	Instance instance;
 	[unroll] for (uint i = 0; i < 3; ++i)
 		instance.Transform[i] = float4(rows[i] * scale, origin[i]);
@@ -183,7 +171,7 @@ void Place(uint a_slot, DeviceRef a_shape)
 		rings[0] = fit;
 		return;
 	}
-	DeviceRef shape;
+	ShapeRow shape;
 	float distance;
 	if (!Find(a_thread, shape, distance))
 		return;

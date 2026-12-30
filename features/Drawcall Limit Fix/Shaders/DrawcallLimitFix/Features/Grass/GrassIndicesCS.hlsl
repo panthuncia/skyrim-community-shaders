@@ -33,17 +33,17 @@ uint3 SourceTriangle(DeviceRef a_source, uint a_triangle, uint a_vertices)
 [numthreads(kThreads, 1, 1)] void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
 	const uint slot = group.x;
 	ByteAddressBuffer meshes = ResourceDescriptorHeap[MeshesIndex];
-	const uint row = slot * kMeshRowBytes;
-	const uint count = meshes.Load(row + kMeshIndexCount);
-	const uint first = meshes.Load(row + kMeshFirstIndex);
-	const uint vertices = meshes.Load(row + kMeshVertexCount);
+	const MeshRow mesh = meshes.Load<MeshRow>(slot * sizeof(MeshRow));
+	const uint count = mesh.indexCount;
+	const uint first = mesh.firstIndex;
+	const uint vertices = mesh.vertexCount;
 	// A row without a range gets no triangles, and no early exit tests the count: past `if (count == 0 || ...) return;` AMD's RDNA2 compiler
 	// reads the count as 0, which leaves the arena empty and all grass undrawn (docs/development/shader-rules.md).
 	const uint triangles = first != kNoIndices ? count / 3 : 0u;
 	const uint leads = first != kNoIndices ? vertices + triangles : 0u;
 	const uint indexBytes = first * 2;
 	const uint leadBytes = (first + ((count + 1) & ~1u)) * 2;
-	const DeviceRef source = meshes.Load2(row + kMeshIndexRef);
+	const DeviceRef source = mesh.indexRef;
 	globallycoherent RWByteAddressBuffer arena = ResourceDescriptorHeap[ArenaIndex];
 
 	if (thread == 0)

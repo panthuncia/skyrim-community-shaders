@@ -15,6 +15,8 @@
 #include <limits>
 #include <span>
 
+#include "../../../../package/Shaders/SceneRenderer/SharedLayout.hlsli"
+
 namespace SceneRenderer::Draws
 {
 #include "../../../../package/Shaders/SceneRenderer/BuildDrawsLayout.hlsli"

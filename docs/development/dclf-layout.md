@@ -68,6 +68,7 @@ An invalid registration stops the game at install with a message: an unknown pas
 `tools/check-shader-constants.py` compares the scalar constants that carry a `Mirrors` comment with the C++ ones, and refuses a shader constant with a C++
 constant's `k` name and no comment. It doesn't read struct layouts, vectors or arrays: a `Must match` comment there is for the reader.
 The culling's structs and constants have one declaration, `package/Shaders/SceneRenderer/BuildDrawsLayout.hlsli`, which `GpuLayouts.h` includes too.
+Grass's are in its `GrassLayout.hlsli`, which `GrassLayout.h` includes.
 
 The headers in `Api/` include no other part of the renderer. Engine types appear only in callbacks' arguments, declared and not included. The core defines the contexts that callbacks get in companion headers under `SceneRenderer/Extensions/`. Each
 contract's header documents its thread and lifetime.
