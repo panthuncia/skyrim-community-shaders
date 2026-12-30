@@ -61,7 +61,6 @@ namespace SceneRenderer::Scene
 			std::vector<std::uint32_t> publishFrames;  // the same in frames
 			std::uint64_t passes = 0, eventsOnly = 0, loading = 0, unchanged = 0, published = 0;
 			std::array<std::uint64_t, static_cast<std::size_t>(SceneWake::Count) + 1> bySource{}, unchangedBySource{};
-			std::uint64_t perFrameWalks = 0, eventWalks = 0;
 			double fullMs = 0.0, fullMaxMs = 0.0;  // passes not of events alone
 			std::uint32_t firstFrame = 0, lastFrame = 0, framesWithPass = 0, passesThisFrame = 0, maxPassesInFrame = 0;
 			bool any = false;

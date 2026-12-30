@@ -65,8 +65,8 @@ namespace DCLF::Diagnostics
 			return {};
 		auto line = fmt::format(
 			"[DCLF] scene fan-out ({} pool workers): walk rounds {} ({} on the pool), entries {} ({} on the pool, {} chunks), "
-			"light-path entries written in full at the merge {}; join rounds {} ({} on the pool), joins {}",
-			::RenderGraph::Frame::SharedExecutor().Workers(), f.rounds, f.parallelRounds, f.entries, f.parallelEntries, f.chunks, f.lightMissed, f.joinRounds,
+			"join rounds {} ({} on the pool), joins {}",
+			::RenderGraph::Frame::SharedExecutor().Workers(), f.rounds, f.parallelRounds, f.entries, f.parallelEntries, f.chunks, f.joinRounds,
 			f.joinParallelRounds, f.joinEntries);
 		line += fmt::format("; subtree rounds {} ({} on the pool), roots {} ({} on the pool), geometries {}, prepare {:.2f} ms, merge {:.2f} ms", f.subtreeRounds,
 			f.subtreeParallelRounds, f.subtreeRoots, f.subtreeParallelRoots, f.subtreeGeometries, f.subtreePrepareMs, f.subtreeMergeMs);
@@ -277,9 +277,9 @@ namespace DCLF::Diagnostics
 				s.entryTable.index.size(), s.entryTable.nodes.size(), s.entryTable.geometryIndex.size(), std::exchange(s.entryTable.entriesWritten, 0), std::exchange(s.entryTable.snapshots, 0),
 				std::exchange(s.entryTable.rowsTakenBack, 0), s.entryTable.pool.size(),
 				std::exchange(s.entryTable.poolGrowths, 0), std::exchange(s.entryTable.poolTrimmed, 0));
-			text += fmt::format("[DCLF] scene delta: {} walks ({} full), evaluated {:.0f}/frame (max {}; per-frame {:.0f}, of them {:.0f} kept by the light path and {:.0f} moved by it; pending {:.0f}, property {:.1f}, node {:.1f}, sun entry node {:.1f}, geometry {:.1f}), lapsed {:.0f}, {:.0f} live slots; events per frame: {:.1f} property, {:.1f} node; switches {:.2f}/frame selected another child, {:.2f} caught up by the render thread at ingestion ({:.2f} us/frame), {:.1f} entries classified again",
-				t.walks, t.full, t.evaluated / n, t.evaluatedMax, t.perFrame / n, t.kept / n, t.moved / n, t.pending / n, t.property / n, t.node / n, t.roots / n,
-				t.geometryDirty / n, t.restored / n, t.live / n, t.propertyEvents / n, t.nodeEvents / n,
+			text += fmt::format("[DCLF] scene delta: {} walks ({} full), evaluated {:.0f}/frame (max {}; pending {:.0f}, property {:.1f}, node {:.1f}, sun entry node {:.1f}, geometry {:.1f}), {:.0f} live slots; events per frame: {:.1f} property, {:.1f} node; switches {:.2f}/frame selected another child, {:.2f} caught up by the render thread at ingestion ({:.2f} us/frame), {:.1f} entries classified again",
+				t.walks, t.full, t.evaluated / n, t.evaluatedMax, t.pending / n, t.property / n, t.node / n, t.roots / n,
+				t.geometryDirty / n, t.live / n, t.propertyEvents / n, t.nodeEvents / n,
 				t.switchChanges / n, t.switchCatchUps / n, catchUpUs, t.switchReclassified / n);
 			s.ComponentsReportText(Api::ReportPoint::SceneCoordinatorDelta, text);
 			text += '\n';
@@ -296,12 +296,12 @@ namespace DCLF::Diagnostics
 		{
 			const std::uint32_t span = ps.any ? ps.lastFrame - ps.firstFrame + 1 : 0u;
 			logger::info(
-				"[DCLF] scene pump: {} passes over {} frames ({:.2f} a frame, at most {} in one, {} frames without one); {} whole ({} walks took the "
-				"per-frame entries, {} their events alone), {} applying the events alone (DCLF not running), {} under a load screen; "
+				"[DCLF] scene pump: {} passes over {} frames ({:.2f} a frame, at most {} in one, {} frames without one); {} whole, "
+				"{} applying the events alone (DCLF not running), {} under a load screen; "
 				"pass ms (avg/p95/max) {}; events a pass (p50/p95/max) {}; {} publications, {} passes changed nothing (none published); event to "
 				"publication: ms (p50/p95/max) {}, frames (p50/p95/max) {}",
 				ps.passes, span, span ? double(ps.passes) / double(span) : 0.0, ps.maxPassesInFrame, span > ps.framesWithPass ? span - ps.framesWithPass : 0u,
-				ps.passes - ps.eventsOnly, ps.perFrameWalks, ps.eventWalks, ps.eventsOnly, ps.loading, Reports::Spread(ps.passMs),
+				ps.passes - ps.eventsOnly, ps.eventsOnly, ps.loading, Reports::Spread(ps.passMs),
 				Reports::Percentiles(ps.passEvents), ps.published, ps.unchanged, Reports::Percentiles(ps.publishMs), Reports::Percentiles(ps.publishFrames));
 			// A pass counts under every source it took. "none" is a burst's continuation.
 			std::string bySource;
@@ -460,16 +460,6 @@ namespace DCLF::Diagnostics
 			}
 			logger::info("[DCLF] scene pass CPU (the coordinator's, per whole pass): {:.3f} ms (max {:.3f}) over {} passes; by part: {}; other {:.3f}", fullMs / fullPasses,
 				fullMaxMs, wholePasses, sceneParts, (fullMs - covered) / fullPasses);
-			static constexpr std::array<const char*, 8> kTraitNames{ "face", "actor", "skin", "animated shading", "moves", "root moves", "?", "?" };
-			std::string traits;
-			for (std::size_t i = 0; i < stats.lightByTrait.size(); ++i)
-				if (stats.lightByTrait[i])
-					traits += fmt::format("{}{} {:.0f}", traits.empty() ? "" : ", ", kTraitNames[i], stats.lightByTrait[i] / fullPasses);
-			logger::info(
-				"[DCLF] scene tables' light path per pass: kept by trait: {}; movers listed for the frame values {:.0f} ({:.0f} move events), kept skins {:.0f}; "
-				"the per-frame set looked up again on {} of {} passes",
-				traits.empty() ? "-" : traits, stats.lightPlaced / fullPasses, stats.moveEvents / fullPasses,
-				stats.lightSkins / fullPasses, stats.perFrameRelookups, wholePasses);
 			if (stats.hiddenEvents)
 				logger::info(
 					"[DCLF] frame verdicts per pass: {:.0f} hidden events, {:.0f} actor verdicts taken again for one, {:.1f} entries classified again "
@@ -477,13 +467,6 @@ namespace DCLF::Diagnostics
 					stats.hiddenEvents / fullPasses, stats.verdictsChecked / fullPasses, stats.hiddenRetaken / fullPasses,
 					stats.hiddenAheadAnnounced);
 			Reports::LogLines(PlacementLine(s));
-			if (Observe().profile) {
-				std::string kinds;
-				for (std::size_t i = 0; i < stats.evaluateKindMs.size(); ++i)
-					kinds += fmt::format("{}{} {:.0f} entries {:.3f} ms", kinds.empty() ? "" : ", ", kEvaluateKindNames[i], stats.evaluateKindCount[i] / fullPasses,
-						stats.evaluateKindMs[i] / fullPasses);
-				logger::info("[DCLF] scene tables' first evaluation round per pass, by entry: {}", kinds);
-			}
 		}
 		{
 			std::string rejects;

@@ -102,7 +102,6 @@ namespace SceneRenderer::Api
 	/** @brief Who receives a move event. Placements is for keys only FrameValues knows, such as a BSOrderedNode. */
 	enum class MoveReach : std::uint8_t
 	{
-		ScenePass,
 		WithPlacements,
 		Placements,
 	};

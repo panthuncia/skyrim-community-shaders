@@ -14,6 +14,8 @@ namespace RenderGraph::Engine::Buffers::PluginGeometry
 {
 	namespace
 	{
+		std::atomic<std::uint64_t> firstWrites{ 0 };
+
 		constexpr GUID kWritesGuid = { 0x2f0d9b54, 0x7c1e, 0x4a63, { 0xb1, 0x8d, 0x46, 0xe2, 0x90, 0x3a, 0x7f, 0x15 } };
 
 		/** @brief The bytes a plugin wrote to one buffer, which holds this. */
@@ -139,9 +141,11 @@ namespace RenderGraph::Engine::Buffers::PluginGeometry
 			return;
 		std::memcpy(writes->mapped, writes->open.data(), writes->open.size());
 		writes->mapped = nullptr;
+		const bool first = writes->whole.empty();
 		std::swap(writes->whole, writes->open);
 		// Under the lock, so Want can't make the copy from older bytes meanwhile.
-		WriteGeometry(buffer, 0, writes->whole.data(), writes->whole.size());
+		if (!WriteGeometry(buffer, 0, writes->whole.data(), writes->whole.size()) && first)
+			firstWrites.fetch_add(1, std::memory_order_release);
 	}
 
 	void Updated(ID3D11Buffer* a_buffer, std::uint64_t a_offset, const void* a_data, std::uint64_t a_size)
@@ -156,8 +160,16 @@ namespace RenderGraph::Engine::Buffers::PluginGeometry
 		// Want may have made the pool copy since the caller looked.
 		if (WriteGeometry(a_buffer, a_offset, a_data, a_size))
 			return;
+		const bool first = writes->whole.empty();
 		writes->whole.resize(desc.ByteWidth);
 		std::memcpy(writes->whole.data() + a_offset, a_data, a_size);
+		if (first)
+			firstWrites.fetch_add(1, std::memory_order_release);
+	}
+
+	std::uint64_t FirstWrites()
+	{
+		return firstWrites.load(std::memory_order_acquire);
 	}
 
 	std::shared_ptr<org::RangeItem> Want(ID3D11Buffer* a_buffer)

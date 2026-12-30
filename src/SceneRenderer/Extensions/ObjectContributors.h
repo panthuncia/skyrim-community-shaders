@@ -188,7 +188,6 @@ namespace SceneRenderer::Extensions
 	}
 
 	// The timing report's label for owner class entries. "owned" while none is registered.
-	std::string_view OwnedEntriesLabel(bool a_withoutRecord);
 
 	using ParentsTaken = std::array<std::array<bool, static_cast<std::size_t>(Api::ParentLeaves::Count)>, static_cast<std::size_t>(Api::EngineParent::Count)>;
 	const ParentsTaken& RegisteredParents();

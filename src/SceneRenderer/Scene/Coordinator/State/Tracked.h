@@ -89,16 +89,10 @@ namespace SceneRenderer::Scene
 			std::uint32_t layerSlot = kNoObjectSlot;
 			Derived layerDerived;
 			MembershipDerived membershipDerived, membershipLayerDerived;
-			// Its inputs change every frame. Set by a classifying evaluation and kept.
-			bool perFrame = false;
-			bool perFrameListed = false;
-			// Why it is per frame. Never 0 while perFrame. The light path keeps its record while its classification stands and its palette fits its
-			// block.
-			std::uint32_t lightTraits = 0;
-			std::uint32_t movedWalk = 0;
-			// The innermost reference on its chain, with the outermost in moveKeyOuter, or its category node without one.
+			// MoverTrait bits: why it moves with no event to say so, or 0. Set by a classifying evaluation and kept.
+			std::uint32_t moverTraits = 0;
+			// The innermost reference on its chain, or its category node without one.
 			const void* moveKey = nullptr;
-			const void* moveKeyOuter = nullptr;
 			// The nodes whose hidden stores name it. Listed while the epoch is the index's.
 			std::vector<const RE::NiAVObject*> hiddenChain;
 			std::uint32_t hiddenChainEpoch = 0;
@@ -114,7 +108,6 @@ namespace SceneRenderer::Scene
 			};
 			std::array<DependentIndex::Listing, kPropertyListings> propertyListings;
 			const RE::NiAVObject* listedRoot = nullptr;
-			std::uint32_t fullWalk = 0;  // the walk that must write it in full
 			std::uint8_t bucket = kNoBucket;
 			std::uint32_t scheduledWalk = 0;
 			static constexpr std::uint8_t kNoBucket = 0xFF;

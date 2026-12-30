@@ -879,8 +879,7 @@ namespace SceneRenderer::Extensions
 		if (a_reach != Api::MoveReach::Placements)
 			Scene::PushMove(a_key);
 		// The object family publishes the movers it names.
-		if (a_reach != Api::MoveReach::ScenePass)
-			WriterPublish::OnReservedMove(a_key);
+		WriterPublish::OnReservedMove(a_key);
 		Scene::CountMove(a_writer.index);
 	}
 }

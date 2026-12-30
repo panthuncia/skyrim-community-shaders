@@ -80,7 +80,6 @@ namespace SceneRenderer::Extensions
 			EntryClassRules entryClassRules{};
 			OwnerClasses ownerClasses{};
 			std::array<bool, static_cast<std::size_t>(Api::EntryClass::Count)> ownerClassRegistered{};
-			std::string ownedLabel = "owned", ownedWithoutRecordLabel = "owned without a record";
 			ParentsTaken parents{};
 			ObjectClassesTaken objectClasses{};
 			CategoryRoots categoryRoots{};
@@ -601,11 +600,8 @@ namespace SceneRenderer::Extensions
 				if (lists.ownerClassRegistered[index] || owner.ownerClass != Api::EntryClass::None ||
 					lists.entryClassRules[index].entryClass != Api::EntryClass::None)
 					Refuse("{} contributes entry class {} (form type {}), which another contribution has", feature, fmt::underlying(a_class.entryClass), a_class.ownerFormType);
-				const bool first = std::ranges::none_of(lists.ownerClassRegistered, std::identity{});
 				lists.ownerClassRegistered[index] = true;
 				owner = { a_class.entryClass, a_class.everyFrame, a_class.ownMotion, a_class.published };
-				lists.ownedLabel = first ? std::string(a_class.name) : lists.ownedLabel + "/" + std::string(a_class.name);
-				lists.ownedWithoutRecordLabel = lists.ownedLabel + " without a record";
 			}
 
 			void RegisterShading(const Api::ShadingContribution& a_shading) override
@@ -1207,7 +1203,6 @@ namespace SceneRenderer::Extensions
 	const GeometryTypeContributions& RegisteredGeometryTypeContributions() { return Registered().geometryTypeContributions; }
 	const EntryClassRules& RegisteredEntryClassRules() { return Registered().entryClassRules; }
 	const OwnerClasses& RegisteredOwnerClasses() { return Registered().ownerClasses; }
-	std::string_view OwnedEntriesLabel(bool a_withoutRecord) { return a_withoutRecord ? Registered().ownedWithoutRecordLabel : Registered().ownedLabel; }
 	const CategoryRoots& RegisteredCategoryRoots() { return Registered().categoryRoots; }
 	const CategoryRootGathers& RegisteredCategoryRootGathers() { return Registered().categoryRootGathers; }
 	const Api::UnheldRootsContribution& RegisteredUnheldRoots() { return Registered().unheldRoots; }

@@ -161,8 +161,6 @@ namespace SceneRenderer
 			// Screen-door fade bindings, summed until TakeFadingDrawn.
 			std::uint32_t fadingDrawn = 0;
 			std::uint32_t fadingFrames = 0;  // frames with at least one
-			std::uint32_t skinned = 0;       // this frame
-			std::uint32_t boneRows = 0;
 			std::uint32_t projectedUV = 0;
 			std::uint32_t landBlend = 0;
 			std::uint32_t derivedHits = 0;
@@ -185,17 +183,10 @@ namespace SceneRenderer
 			std::array<double, static_cast<std::size_t>(ScenePart::Count)> scenePartMs{};
 			std::array<double, static_cast<std::size_t>(ScenePart::Count)> scenePartFrameMs{};
 			std::array<double, static_cast<std::size_t>(ScenePart::Count)> scenePartMaxMs{};
-			std::array<std::uint64_t, 8> lightByTrait{};
-			std::uint64_t lightPlaced = 0, lightSkins = 0;
-			std::uint64_t moveEvents = 0;
-			std::uint64_t perFrameRelookups = 0;
 			std::uint64_t hiddenEvents = 0;
 			std::uint64_t verdictsChecked = 0;
 			std::uint64_t hiddenRetaken = 0;
 			std::uint64_t hiddenAheadAnnounced = 0;  // announced again at a capture newer than them
-			// CS_DCLF_PROFILE only.
-			std::array<double, static_cast<std::size_t>(EvaluateKind::Count)> evaluateKindMs{};
-			std::array<std::uint64_t, static_cast<std::size_t>(EvaluateKind::Count)> evaluateKindCount{};
 			std::uint32_t materialsEvaluated = 0;
 			std::uint32_t materialCacheEntries = 0;
 			std::uint32_t materialCacheEvicted = 0;
@@ -211,13 +202,8 @@ namespace SceneRenderer
 			stats.partMs = stats.accumulatePartMs = {};
 			stats.scenePartMs = {};
 			stats.scenePartMaxMs = {};
-			stats.lightByTrait = {};
-			stats.lightPlaced = stats.lightSkins = 0;
-			stats.moveEvents = stats.perFrameRelookups = 0;
 			stats.hiddenEvents = stats.verdictsChecked = 0;
 			stats.hiddenRetaken = stats.hiddenAheadAnnounced = 0;
-			stats.evaluateKindMs = {};
-			stats.evaluateKindCount = {};
 		}
 
 		void EndSceneFrame()
@@ -614,24 +600,15 @@ namespace SceneRenderer
 		void ApplyMotionUpdate(const void* a_node);
 		/** @brief Movers are listed in every plan and sampled every frame. */
 		bool IsPlacedMover(const Tracked& a_tracked) const;
-		/** @brief a_written compares a member's plan key at the next plan. True when moverSet changed. */
-		bool NoteMover(RE::BSGeometry* a_geometry, const Tracked& a_tracked, bool a_written = true);
+		/** @brief After an entry was written: the next plan compares its key. */
+		void NoteMover(RE::BSGeometry* a_geometry, const Tracked& a_tracked);
 		void SyncPlacementSet();
-		/** @brief Whether the entry or a node it moves with moved lately. */
-		bool MoverDue(const Tracked& a_tracked, const RE::BSGeometry* a_geometry) const;
-		void ReportMoverGate();
 		void QueueRoots();
 		PlacementPlan::Item PlanItemOf(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		PlannedKey PlacedKeyOf(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		PlacementPlan& WalkPlan();
 		void PublishPlacementPlan();
-		void DrainMoveEvents(bool a_full);
-		/** @brief In this scene frame or the one before, since an object is placed once more to come to rest. */
-		bool MovedRecently(const void* a_key) const
-		{
-			const auto it = movedFrame.find(a_key);
-			return it != movedFrame.end() && sceneFrame - it->second <= 1;
-		}
+		void DrainMoveEvents();
 		/** @brief Whether anything under a reference root moves, so its sun entry's bound is not fixed. */
 		bool RootMoves(const RE::NiAVObject* a_root, const bool* a_now = nullptr);
 		bool RootMovesNow(const RE::NiAVObject* a_root) const;
@@ -639,7 +616,8 @@ namespace SceneRenderer
 		/** @brief The root is only a key. Without a_whole only a changed motion verdict reclassifies the dependents. */
 		void ScheduleRoot(const RE::NiAVObject* a_root, bool a_whole = true);
 		void ApplyNodeEvent(RE::NiAVObject* a_node);
-		std::pair<const void*, const void*> MoveKeysOf(const RE::BSGeometry& a_geometry, const RE::NiNode* a_categoryNode) const;
+		/** @brief The innermost reference on its chain, or the category node without one. */
+		const void* MoveKeyOf(const RE::BSGeometry& a_geometry, const RE::NiNode* a_categoryNode) const;
 
 		void ListHiddenChain(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		void UnlistHiddenChain(RE::BSGeometry* a_geometry, Tracked& a_tracked);
@@ -809,17 +787,13 @@ namespace SceneRenderer
 		/** @brief Evaluates only entries whose inputs can have changed. */
 		void DeltaWalk();
 		void ScheduleFullEvaluation();
-		void SchedulePerFrameEntries();
 		void ScheduleEventEntries();
-		void RestoreKeptMembers(std::array<std::vector<std::uint32_t>, Extensions::kPublishedEntryClasses>& a_kept);
 		void BuildFullOrder();
 		/** @brief Releases the slot without a_member or a layer. */
 		void WriteLayer(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf, Tracked& a_tracked, std::uint32_t a_base, bool a_member, bool a_keepMember,
 			PartTimer& a_timer);
-		std::uint32_t PerFrameTraitsOf(bool a_entryClassTrait, bool a_ownerClassTrait, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const;
-		/** @brief Without a_full it only moved. */
-		void Schedule(RE::BSGeometry* a_geometry, Tracked& a_tracked, bool a_full = true);
-		bool KeepSkin(Tracked& a_tracked, const EvalResult& a_result);
+		std::uint32_t MoverTraitsOf(bool a_entryClassTrait, bool a_ownerClassTrait, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const;
+		void Schedule(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		void Reclassify(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		void MoveBucket(Tracked& a_tracked, Ineligible a_bucket);
 		void FinishDeltaWalk(PartTimer& a_timer);
@@ -829,9 +803,9 @@ namespace SceneRenderer
 		void ScheduleRefreshedGeometry(PartTimer& a_timer);
 		/** @brief Evaluations are pure and merge in index order. A large round merges the pool's chunks as they finish. */
 		void EvaluateRound(PartTimer& a_timer, std::size_t a_first);
-		void EvaluateStreamed(PartTimer& a_timer, std::size_t a_first, std::size_t a_count, std::size_t a_chunks, bool a_light, bool a_profileKinds,
+		void EvaluateStreamed(PartTimer& a_timer, std::size_t a_first, std::size_t a_count, std::size_t a_chunks,
 			std::uint64_t a_mirrorWrites, std::uint64_t a_layout);
-		void EvaluateEntry(std::size_t a_index, bool a_light, EvalCounters& a_counters, EvalResult& a_out, PartTimer& a_timer) const;
+		void EvaluateEntry(std::size_t a_index, EvalCounters& a_counters, EvalResult& a_out, PartTimer& a_timer) const;
 		void EvaluateWrite(RE::BSGeometry* a_geometry, const Tracked& a_tracked, EvalCounters& a_counters, EvalResult& a_out, PartTimer& a_timer) const;
 		/** @brief False when rejected with no record. */
 		bool FinishVerdict(const Tracked& a_tracked, const SceneCapture::LeafView& a_leaf, Ineligible a_reason, EvalCounters& a_counters, EvalResult& a_out) const;
@@ -840,11 +814,9 @@ namespace SceneRenderer
 		void EvaluateRecordInputs(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf, EvalResult& a_out) const;
 		void EvaluateShadowInputs(const SceneCapture::LeafView& a_leaf, bool a_rootAdmitted, EvalResult& a_out) const;
 		void EvaluateClassified(RE::BSGeometry* a_geometry, const Tracked& a_tracked, EvalCounters& a_counters, EvalResult& a_out) const;
-		std::pair<bool, std::uint32_t> PerFrameMerge(const Tracked& a_tracked, const EvalResult& a_result);
-		static std::pair<bool, std::uint32_t> PerFrameFrom(std::uint32_t a_traits, bool a_mayRecord);
-		void MergeEntry(std::size_t a_index, bool a_profileKinds, EvalResult& a_result, PartTimer& a_timer);
-		/** @brief False when the kept record does not stand, and the entry is evaluated in full. */
-		bool MergeLight(RE::BSGeometry* a_geometry, Tracked& a_tracked, EvalResult& a_result, PartTimer& a_timer);
+		/** @brief Tracked::moverTraits for a classified entry. */
+		std::uint32_t MoverTraitsMerged(const Tracked& a_tracked, const EvalResult& a_result);
+		void MergeEntry(std::size_t a_index, EvalResult& a_result, PartTimer& a_timer);
 		Placement MergeWrite(RE::BSGeometry* a_geometry, Tracked& a_tracked, EvalResult& a_result, PartTimer& a_timer, Ineligible& a_bucket);
 		/** @brief For an object the main passes never take, or one no family claims. A visible one is noted as dropped (NoteDropped). */
 		Placement Refuse(RE::BSGeometry* a_geometry, Ineligible a_reason, bool a_shadowOnly);

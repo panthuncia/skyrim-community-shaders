@@ -89,7 +89,6 @@ namespace SceneRenderer
 		// Members of the published entry classes, whose shading fields belong to their owner.
 		struct ClassMembers
 		{
-			std::vector<std::uint32_t> objects;  // sorted by the walk
 			// By slot. The group is 0 for a non-member.
 			struct Owner
 			{

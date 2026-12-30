@@ -1,6 +1,6 @@
 #pragma once
 
-// The frame state both halves read, the per-frame set, and the evaluation rounds' results and counters.
+// The frame state both halves read, and the evaluation rounds' results and counters.
 
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Scene/Coordinator/State/Mirror.h"
@@ -14,9 +14,6 @@ namespace SceneRenderer::Scene
 {
 	struct CoordinatorWalk
 	{
-		// They are walked once per frame input.
-		std::uint32_t perFrameFrame = ~0u;
-		bool perFrameWalked = true;
 		// Read once by the walk, so the joins agree with it.
 		bool sceneBuilt = false;  // the walk ran
 		bool frameInterior = false;
@@ -25,14 +22,13 @@ namespace SceneRenderer::Scene
 		static constexpr std::uint32_t kDecalBindings = kObjectDecal | kObjectForward;
 		/** @brief frameDecalBias in one value. */
 		std::uint32_t DecalBiasWitness() const { return frameDecalBias[1] | (frameDecalBias[2] << 8) | (frameDecalBias[3] << 16); }
-		enum PerFrameTrait : std::uint32_t
+		enum MoverTrait : std::uint32_t
 		{
 			kTraitEntryClass = 1u << 0,  // a per-frame entry class's, such as a face shape
 			kTraitOwnerClass = 1u << 1,  // a per-frame owner class's, such as an actor (EntryClassContribution::everyFrame)
 			kTraitSkin = 1u << 2,
-			kTraitAnimatedShading = 1u << 3,  // a controller on its shader or alpha property. Events name its shading
-			kTraitMoves = 1u << 4,            // a controller or non-fixed rigid body on its chain, or a geometry type contribution's mover
-			kTraitRootMoves = 1u << 5,        // RootMoves
+			kTraitMoves = 1u << 3,      // a controller or non-fixed rigid body on its chain, or a geometry type contribution's mover
+			kTraitRootMoves = 1u << 4,  // RootMoves
 		};
 		static constexpr std::size_t kFanoutGrain = 64;
 		static constexpr std::size_t kFanoutMinEntries = 128;
@@ -45,7 +41,6 @@ namespace SceneRenderer::Scene
 			std::uint32_t rootAdmitted = 0;
 			std::uint64_t leafMissing = 0;
 			std::array<double, static_cast<std::size_t>(BuildPart::Count)> partMs{};
-			std::array<double, static_cast<std::size_t>(EvaluateKind::Count)> evaluateKindMs{};
 			CoordinatorMirror::MirrorReadStats mirror;
 			ankerl::unordered_dense::map<const RE::NiAVObject*, bool> rootMotion;  // RootMovesNow's answers
 		};
@@ -69,11 +64,6 @@ namespace SceneRenderer::Scene
 				Rejected,
 				Record,
 			};
-			EvaluateKind kind = EvaluateKind::Event;
-			bool light = false;
-			bool lightRecorded = false;
-			bool lightSkin = false;
-			std::uint32_t skinRows = 0;
 			Write write = Write::None;
 			TrackedDelta delta;
 			SceneCapture::LeafView leaf;
@@ -97,7 +87,6 @@ namespace SceneRenderer::Scene
 			const RE::NiAVObject* rootCandidate = nullptr;
 			bool rootMovesNow = false;
 			const void* moveKey = nullptr;
-			const void* moveKeyOuter = nullptr;
 		};
 		/** @brief What a pass's evaluations read in place of the live toggles and classify inputs. */
 		struct PassSnapshot
@@ -113,28 +102,20 @@ namespace SceneRenderer::Scene
 		{
 			std::uint64_t rounds = 0, parallelRounds = 0, entries = 0, parallelEntries = 0, chunks = 0;
 			std::uint64_t joinRounds = 0, joinParallelRounds = 0, joinEntries = 0;
-			std::uint64_t lightMissed = 0;  // rewritten in full at the merge
 			std::uint64_t subtreeRounds = 0, subtreeParallelRounds = 0, subtreeRoots = 0, subtreeParallelRoots = 0, subtreeGeometries = 0;
 			double subtreePrepareMs = 0.0, subtreeMergeMs = 0.0;
 		} fanoutStats;
 		bool fullEvaluation = true;  // after a reset, a load or a live toggle
 		std::uint32_t walkSerial = 0;
-		/** @brief Its addresses are trusted only while trackedLayout equals perFrameLayout. */
-		struct PerFrameItem
-		{
-			RE::BSGeometry* geometry = nullptr;
-			CoordinatorTracked::Tracked* tracked = nullptr;
-		};
-		std::vector<PerFrameItem> perFrameSet;
-		std::uint64_t trackedLayout = 0;
-		std::uint64_t perFrameLayout = ~0ull;
+		std::uint64_t trackedLayout = 0;     // moves when an entry joins or leaves the tracked set
 		std::uint32_t validatedFrame = ~0u;  // the pass that ran the validation slice
 		std::vector<RE::BSGeometry*> pendingEvaluation;
+		std::uint64_t pluginFirstWrites = 0;  // PluginGeometry::FirstWrites at the last walk
 		std::array<std::uint32_t, static_cast<std::size_t>(Ineligible::Count)> buckets{};
 		struct DeltaStats
 		{
 			std::uint32_t walks = 0, full = 0;
-			std::uint64_t evaluated = 0, perFrame = 0, pending = 0, property = 0, node = 0, roots = 0, geometryDirty = 0, restored = 0, moved = 0, kept = 0;
+			std::uint64_t evaluated = 0, pending = 0, property = 0, node = 0, roots = 0, geometryDirty = 0;
 			std::uint64_t propertyEvents = 0, nodeEvents = 0;
 			std::uint64_t switchChanges = 0, switchCatchUps = 0, switchReclassified = 0;
 			std::uint64_t live = 0;

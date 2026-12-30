@@ -1,4 +1,4 @@
-// The coordinator's placement work on the scene lane: move events into move keys, the light path's gate, the placement set,
+// The coordinator's placement work on the scene lane: move events into move keys, the placement set,
 // and the plan published when that set changes.
 
 #include "Internal.h"
@@ -7,63 +7,30 @@
 
 namespace SceneRenderer::Scene
 {
-	void Coordinator::DrainMoveEvents(bool a_full)
+	void Coordinator::DrainMoveEvents()
 	{
 		// A reference's animation pushes several in a row.
 		const void* last = nullptr;
-		// Keys turn over when the pass's frame moves on, so a burst's passes add to the same frame.
-		if (std::exchange(movedKeysFrame, sceneFrame) != sceneFrame) {
-			movedKeys.clear();
-			movedKeysQueued = 0;
-		}
-		stats.moveEvents += moveEvents.Drain([&](const void* a_key) {
-			if (a_key != std::exchange(last, a_key)) {
-				movedFrame[a_key] = sceneFrame;
+		moveEvents.Drain([&](const void* a_key) {
+			if (a_key != std::exchange(last, a_key))
 				movedKeys.push_back(a_key);
-			}
 		});
-		for (const auto& node : nodeChanged) {
+		for (const auto& node : nodeChanged)
 			// The mirror's chain, since the scene work reads no engine memory.
-			const void* key = nullptr;
-			for (const void* at = node.get(); at && !key; at = mirror.Parent(at))
-				if (const auto* record = mirror.Node(at))
-					key = record->userData;
-			if (!key)
-				key = FindCategoryNode(node.get(), nullptr);
-			if (key) {
-				movedFrame[key] = sceneFrame;
-				movedKeys.push_back(key);
-			}
-		}
-		if (a_full)
-			moveUngatedThrough = sceneFrame + 1;
-		// The passes may skip the multiples of 256.
-		if (sceneFrame - movedPruneFrame >= 256) {
-			movedPruneFrame = sceneFrame;
-			std::erase_if(movedFrame, [&](const auto& a_entry) { return sceneFrame - a_entry.second > 1; });
-		}
-		moveGating = sceneFrame > moveUngatedThrough;
+			for (const void* at = node.get(); at; at = mirror.Parent(at))
+				if (const auto* record = mirror.Node(at); record && record->userData) {
+					movedKeys.push_back(record->userData);
+					break;
+				}
 	}
 
-	std::pair<const void*, const void*> Coordinator::MoveKeysOf(const RE::BSGeometry& a_geometry, const RE::NiNode* a_categoryNode) const
+	const void* Coordinator::MoveKeyOf(const RE::BSGeometry& a_geometry, const RE::NiNode* a_categoryNode) const
 	{
 		++MirrorReads().reads[static_cast<std::size_t>(MirrorRead::MoveKey)];
-		// An outer reference's update moves the inner's 3D, and the inner may move on its own. A cell's update keys its dynamic subtree by the node.
-		const void* inner = nullptr;
-		const void* outer = nullptr;
 		for (const void* object = &a_geometry; object && object != a_categoryNode; object = mirror.Parent(object))
-			if (const auto* record = mirror.Node(object); record && record->userData) {
-				inner = inner ? inner : record->userData;
-				outer = record->userData;
-			}
-		if (!inner)
-			return { a_categoryNode, nullptr };
-		return { inner, outer != inner ? outer : nullptr };
-	}
-
-	bool Coordinator::MoverDue(const Tracked& a_tracked, const RE::BSGeometry* a_geometry) const
-	{
-		return !a_tracked.moveKey || MovedRecently(a_geometry) || MovedRecently(a_tracked.moveKey) || (a_tracked.moveKeyOuter && MovedRecently(a_tracked.moveKeyOuter));
+			if (const auto* record = mirror.Node(object); record && record->userData)
+				return record->userData;
+		return a_categoryNode;
 	}
 
 	Coordinator::PlacementPlan& Coordinator::WalkPlan()
@@ -118,26 +85,23 @@ namespace SceneRenderer::Scene
 	bool Coordinator::IsPlacedMover(const Tracked& a_tracked) const
 	{
 		// An actor's skeleton moves with no controller or body on its chain, through Havok's behaviour graph.
-		return a_tracked.perFrame &&
-		       ((a_tracked.lightTraits & (kTraitMoves | kTraitRootMoves | kTraitSkin)) || ((a_tracked.lightTraits & kTraitOwnerClass) && a_tracked.owner.ownMotion)) &&
+		return ((a_tracked.moverTraits & (kTraitMoves | kTraitRootMoves | kTraitSkin)) || ((a_tracked.moverTraits & kTraitOwnerClass) && a_tracked.owner.ownMotion)) &&
 		       a_tracked.geometry && a_tracked.slot != kNoObjectSlot && a_tracked.objectStamp == objectStamp && a_tracked.slot < tables.objects.size();
 	}
 
-	bool Coordinator::NoteMover(RE::BSGeometry* a_geometry, const Tracked& a_tracked, bool a_written)
+	void Coordinator::NoteMover(RE::BSGeometry* a_geometry, const Tracked& a_tracked)
 	{
 		const bool placed = IsPlacedMover(a_tracked);
-		const bool changed = placed ? moverSet.insert(a_geometry).second : moverSet.erase(a_geometry) != 0;
-		if (changed || (placed && a_written))
+		if (placed ? (moverSet.insert(a_geometry), true) : moverSet.erase(a_geometry) != 0)
 			placementMoversTouched.push_back(a_geometry);
-		return changed;
 	}
 
 	void Coordinator::QueueRoots()
 	{
 		// Cell update passes recompute a still root's bound once its reference had a move event, as FireSpitCooking drifts by a tenth of
 		// a unit with nothing under it moving.
-		for (; movedKeysQueued < movedKeys.size(); ++movedKeysQueued) {
-			const auto it = referenceRoot.find(movedKeys[movedKeysQueued]);
+		for (const void* key : movedKeys) {
+			const auto it = referenceRoot.find(key);
 			if (it == referenceRoot.end() || movingRoots.contains(it->second) || !rootDependents.Find(it->second))
 				continue;
 			if (stillRoots.insert(it->second).second) {
@@ -145,6 +109,7 @@ namespace SceneRenderer::Scene
 				placementRootsTouched.push_back(it->second);
 			}
 		}
+		movedKeys.clear();
 	}
 
 	void Coordinator::SyncPlacementSet()
@@ -364,6 +329,7 @@ namespace SceneRenderer::Scene
 		// whose return wakes the next pass, without an end. The next world's first plan is a reset, which names every mover and root anew.
 		if (!::Snapshot::Holders::Current(passWorld)) {
 			placementDirty = true;
+			movedKeys.clear();
 			placementMoversTouched.clear();
 			placementRootsTouched.clear();
 			placementDependentsTouched.clear();
@@ -376,7 +342,6 @@ namespace SceneRenderer::Scene
 		// and copies references into a plan, so the pump never holds one across passes.
 		QueueRoots();
 		SyncPlacementSet();
-		auto& g = moverGateStats;
 		auto& d = placementDeltaStats;
 		const bool written = placementPlan && !placementPlan->written.empty();
 		const auto objectSlots = static_cast<std::uint32_t>(tables.objects.size());
@@ -386,14 +351,12 @@ namespace SceneRenderer::Scene
 		const bool released = !tables.releasedSlots.empty() || !tables.releasedBlocks.empty();
 		const bool reset = placementDirty;
 		const bool touched = reset || !placementMoversTouched.empty() || !placementRootsTouched.empty() || !placementDependentsTouched.empty();
-		auto none = [&](bool a_compared) {
+		auto none = [&] {
 			placementPlan.reset();
-			g.candidatesSame += a_compared ? 1u : 0u;
-			g.perFrameWithoutPlan += perFrameWalked ? 1u : 0u;
 			ReportPlacementDeltas();
 		};
 		if (!written && !sized && !touched && !released) {
-			none(false);
+			none();
 			return;
 		}
 		auto& plan = WalkPlan();
@@ -406,7 +369,7 @@ namespace SceneRenderer::Scene
 		const bool changed = plan.reset || plan.movers.size() + plan.roots.size() != joinedBefore || !plan.moversLeft.empty() || !plan.rootsLeft.empty() ||
 		                     !plan.dependentsLeft.empty();
 		if (!changed && !written && !sized && !released) {
-			none(true);
+			none();
 			return;
 		}
 		plan.slotsReleased.insert(plan.slotsReleased.end(), tables.releasedSlots.begin(), tables.releasedSlots.end());
@@ -415,9 +378,6 @@ namespace SceneRenderer::Scene
 		tables.releasedBlocks.clear();
 		plannedObjectSlots = objectSlots;
 		plannedBoneCapacity = boneCapacity;
-		++g.plans;
-		g.plansWritten += written ? 1u : 0u;
-		g.plansChanged += changed ? 1u : 0u;
 		++d.plans;
 		d.sized += sized ? 1u : 0u;
 		placementStats.roots += plan.roots.size();

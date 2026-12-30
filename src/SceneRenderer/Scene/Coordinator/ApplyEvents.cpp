@@ -944,7 +944,7 @@ namespace SceneRenderer::Scene
 			return;
 		++MirrorReads().reads[static_cast<std::size_t>(MirrorRead::NodeEvent)];
 		auto placedEveryFrame = [](const Tracked& a_tracked) {
-			return a_tracked.perFrame && (a_tracked.lightTraits & (kTraitMoves | kTraitRootMoves));
+			return (a_tracked.moverTraits & (kTraitMoves | kTraitRootMoves)) != 0;
 		};
 		for (const void* key = a_node; key;) {
 			const auto* object = static_cast<const RE::NiAVObject*>(key);

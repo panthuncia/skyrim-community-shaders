@@ -42,13 +42,6 @@ namespace SceneRenderer::Scene
 		} placementDeltaStats;
 		std::uint32_t placementDeltaWindow = 0;
 		ankerl::unordered_dense::set<const void*> mirrorMotionNodes, mirrorSkinGeometries;
-		struct MoverGateStats
-		{
-			std::uint64_t perFrameWalks = 0, ungatedWalks = 0, due = 0, skipped = 0;
-			std::uint64_t plans = 0, plansWritten = 0, plansChanged = 0, candidatesSame = 0, perFrameWithoutPlan = 0;
-			std::uint64_t mirrorNodes = 0, mirrorGeometries = 0;
-		} moverGateStats;
-		std::uint32_t moverGateWindow = 0;
 		/** @brief Listed in the plan instead of an entry when the root's bound is the entry's only motion. */
 		struct MovingRoot
 		{
@@ -56,19 +49,14 @@ namespace SceneRenderer::Scene
 			const RE::NiNode* categoryNode = nullptr;
 		};
 		ankerl::unordered_dense::map<const RE::NiAVObject*, MovingRoot> movingRoots;
-		std::size_t movedKeysQueued = 0;
 		struct PlacementStats
 		{
 			std::uint64_t roots = 0, stillRoots = 0;
 			std::uint64_t fadeRootsUnmirrored = 0;  // listed without a mirror record
 		} placementStats;
 		std::array<const RE::NiNode*, Extensions::kViewSets> plannedViewRoots{};  // viewRoots as the planned keys took them. A change makes the set anew
-		ankerl::unordered_dense::map<const void*, std::uint32_t> movedFrame;
 		// Their roots are listed whatever RootMoves says, since cell updates recompute a still root's bound.
 		std::vector<const void*> movedKeys;
-		std::uint32_t movedKeysFrame = 0, movedPruneFrame = 0;
-		bool moveGating = false;
-		std::uint32_t moveUngatedThrough = 0;
 		ankerl::unordered_dense::map<const RE::NiAVObject*, bool> rootMotion;
 	};
 }

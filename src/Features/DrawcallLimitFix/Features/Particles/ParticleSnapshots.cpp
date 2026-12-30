@@ -372,9 +372,6 @@ namespace DCLF::Features::Particles
 				record->handover.Publish();
 				record->writing.store(false, std::memory_order_release);
 				captures.fetch_add(1, std::memory_order_relaxed);
-				// So the scene pass's light path takes the system only when it moves.
-				if (Extensions::GeometryTypeOn(static_cast<std::uint8_t>(a_system.GetType().get())))
-					Extensions::PushReservedMove(moveWriter, &a_system, Api::MoveReach::ScenePass);
 				// The update moves the nearest BSOrderedNode's bound, by which the blended leaves beside it sort. Fires and waterfalls rely on this.
 				static const REL::Relocation<const RE::NiRTTI*> orderedRtti{ RE::BSOrderedNode::Ni_RTTI };
 				for (const auto* node = a_system.parent; node; node = node->parent)

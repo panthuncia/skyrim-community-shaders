@@ -10,9 +10,6 @@ namespace DCLF::Features::Skins
 
 		void Lines(std::uint32_t)
 		{
-			const auto& stats = V::stats(Scene::Coordinator::Get());
-			if (stats.skinned)
-				logger::info("[DCLF] skinned (the last pass): {} candidates, {} palette rows (FrameValues')", stats.skinned, stats.boneRows);
 			// The palette blocks, which FrameValues sizes at twice boneCapacity rows, and how much below boneTop is free.
 			const auto& tables = V::tables(Scene::Coordinator::Get());
 			std::uint64_t held = 0, blocks = 0, free = 0;

@@ -1,6 +1,7 @@
 #pragma once
 
-#include "SceneRenderer/Extensions/ObjectContributors.h"
+#include <array>
+#include <cstdint>
 
 namespace SceneRenderer
 {
@@ -74,30 +75,4 @@ namespace SceneRenderer
 	{
 		return a_part >= static_cast<std::size_t>(ScenePart::EvaluateFanout);
 	}
-
-	enum class EvaluateKind : std::uint32_t
-	{
-		Light,          // the light path kept or moved it
-		LightMissed,    // the light path fell through to the full write
-		Owned,          // an owner class's, such as an actor's, with a record
-		OwnedNoRecord,  // an owner class's without one (hidden, fading, ...)
-		EntryClass,     // an entry class's, such as a face shape
-		PerFrame,       // any other per-frame entry
-		Event,          // scheduled by an event, a pending evaluation or a full walk
-		Count
-	};
-
-	struct EvaluateKindNames
-	{
-		std::string_view operator[](std::size_t a_kind) const
-		{
-			constexpr std::array<std::string_view, static_cast<std::size_t>(EvaluateKind::Count)> kNames{
-				"light path", "light path missed", "", "", "face", "other per-frame", "event"
-			};
-			return a_kind == static_cast<std::size_t>(EvaluateKind::Owned)         ? Extensions::OwnedEntriesLabel(false) :
-			       a_kind == static_cast<std::size_t>(EvaluateKind::OwnedNoRecord) ? Extensions::OwnedEntriesLabel(true) :
-			                                                                         kNames[a_kind];
-		}
-	};
-	inline constexpr EvaluateKindNames kEvaluateKindNames{};
 }

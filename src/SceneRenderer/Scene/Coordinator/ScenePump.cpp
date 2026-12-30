@@ -249,7 +249,6 @@ namespace SceneRenderer::Scene
 		}
 		DCLF_ZONE_NAMED(passReportsZone, "CS.DCLF.Scene.PassReports", true);
 		DCLF::Diagnostics::Notify(DCLF::Diagnostics::ScenePassReport{ *this, sceneFrame });
-		ReportMoverGate();
 		ReportPublicationPacing();
 	}
 
@@ -324,28 +323,6 @@ namespace SceneRenderer::Scene
 		if (IndirectDraws::Get().SnapshotWorkTaken(publicationSequence))
 			return a_why = PublishReason::Taken, true;
 		return false;
-	}
-
-	void Coordinator::ReportMoverGate()
-	{
-		// The coordinator's clock may skip frame numbers.
-		const std::uint32_t window = sceneFrame / DCLF::Reports::Interval();
-		if (window == moverGateWindow)
-			return;
-		moverGateWindow = window;
-		auto& g = moverGateStats;
-		if (g.perFrameWalks) {
-			const double walks = static_cast<double>(g.perFrameWalks);
-			logger::info(
-				"[DCLF] mover gate (the light path by event, the plan as a delta): {} per-frame walks ({} ungated); per walk {:.1f} per-frame entries taken, "
-				"{:.1f} left for want of an event; placement set {} movers, "
-				"{} roots ({} still); {} plans ({} with written slots, {} with the set changed; {} candidates the same as the last), {} per-frame walks made none; "
-				"mirror updates classifying again {} nodes, {} geometries",
-				g.perFrameWalks, g.ungatedWalks, static_cast<double>(g.due) / walks, static_cast<double>(g.skipped) / walks, moverSet.size(),
-				movingRoots.size() + stillRoots.size(), stillRoots.size(), g.plans, g.plansWritten, g.plansChanged, g.candidatesSame, g.perFrameWithoutPlan, g.mirrorNodes,
-				g.mirrorGeometries);
-		}
-		g = {};
 	}
 
 	bool Coordinator::DeltasPending() const

@@ -142,8 +142,8 @@ namespace SceneRenderer::Scene
 		nodeEvents.Drain([&](RE::NiPointer<RE::NiAVObject>&& a_node) { a_out.push_back(std::move(a_node)); });
 	}
 
-	// A reference whose 3D an update pass moved, a category node with such a subtree, or a particle system with a new snapshot. Movers are
-	// placed every frame regardless: the keys gate the scene pass's light path and the roots the plan lists. The writers are the animation
+	// A reference whose 3D an update pass moved, or a category node with such a subtree. Movers are placed every frame regardless: the keys
+	// name the still roots the plan lists. The writers are the animation
 	// paths, Update3DPosition, the cells' update passes, Projectile::Update3D and features' reserved ones. Thousands a frame, so no wake.
 	inline RenderGraph::Frame::EventQueue<const void*> moveEvents;
 	// For the report.

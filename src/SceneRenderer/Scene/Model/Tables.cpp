@@ -246,8 +246,6 @@ namespace SceneRenderer
 	void SceneTables::ClearFrame()
 	{
 		// Every walk refills these lists and rewrites the slots' offsets into them.
-		for (auto& members : classMembers)
-			members.objects.clear();
 		shadowTextureSet.clear();
 		shadowTextureSeen.clear();
 		shadowKeysUsed.clear();

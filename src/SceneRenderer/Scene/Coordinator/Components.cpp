@@ -60,7 +60,7 @@ namespace SceneRenderer::Api
 		const auto entry = coordinator.tracked.find(a_geometry);
 		if (entry == coordinator.tracked.end())
 			return false;
-		coordinator.Schedule(entry->first, entry->second, true);
+		coordinator.Schedule(entry->first, entry->second);
 		return true;
 	}
 
