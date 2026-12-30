@@ -103,14 +103,30 @@ namespace
 	constexpr double kMiB = 1024.0 * 1024.0;
 	constexpr auto kWatch = 60s;  // how long an unloaded exterior cell is watched for being loaded again
 	constexpr float kCellUnits = 4096.0f;
-	constexpr float kMovingUnitsPerSecond = 100.0f;  // below this the player has no heading
 
 	// The cell loader preloads the ring just outside the grid, and the grid moves a cell before the player's position says so.
 	constexpr int kKeepRing = 1;
-	constexpr float kLookaheadSeconds = 10.0f;
 
 	// Above this share of the target, the engine unloads the old place before a load, which otherwise needs room for both.
 	constexpr double kLoadShare = 0.75;
+
+	/** @brief An exterior cell's place relative to the player's, in cells. */
+	struct CellOffset
+	{
+		int x = 0, y = 0;
+
+		int Ring() const { return std::max(std::abs(x), std::abs(y)); }
+		int Squared() const { return x * x + y * y; }
+	};
+
+	CellOffset OffsetFrom(const RE::PlayerCharacter& a_player, const RE::TESObjectCELL& a_cell)
+	{
+		const auto* coordinates = const_cast<RE::TESObjectCELL&>(a_cell).GetCoordinates();  // GetCoordinates is not const
+		if (!coordinates)
+			return { 1000, 1000 };  // nowhere near the grid
+		const auto position = a_player.GetPosition();
+		return { coordinates->cellX - static_cast<int>(std::floor(position.x / kCellUnits)), coordinates->cellY - static_cast<int>(std::floor(position.y / kCellUnits)) };
+	}
 
 	/** @brief Non-zero while some code holds the cell. */
 	std::uint32_t LockCount(const RE::TESObjectCELL* a_cell)
@@ -122,6 +138,16 @@ namespace
 	std::int64_t Now() { return Ticks(std::chrono::steady_clock::now().time_since_epoch()); }
 
 	double Seconds(std::int64_t a_ticks) { return std::chrono::duration<double>(std::chrono::steady_clock::duration(a_ticks)).count(); }
+
+	/** @brief An exterior cell's place, for the log. */
+	std::string Where(const RE::TESObjectCELL& a_cell)
+	{
+		const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
+		if (!player || !a_cell.IsExteriorCell())
+			return "interior";
+		const auto offset = OffsetFrom(*player, a_cell);
+		return std::format("{:+},{:+} from the player", offset.x, offset.y);
+	}
 
 	std::string Describe(const RE::TESObjectCELL* a_cell)
 	{
@@ -140,7 +166,7 @@ void VRAMBudget::DrawSettings()
 	Util::SliderFloat(T(TKEY("threshold"), "Threshold"), settings.ThresholdPercent, 50.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("threshold_tooltip"),
-							  "Share of the GPU's VRAM budget the game keeps to. Above it, the oldest cached cells are unloaded, "
+							  "Share of the GPU's VRAM budget the game keeps to. Above it, the farthest cached cells are unloaded, "
 							  "Texture Streaming gives up detail, starting away from the camera, and free space inside memory blocks is given back. "
 							  "Above 92% it counts as 92%, and 100% also leaves the game's own cell caching alone."));
 	}
@@ -188,8 +214,6 @@ void VRAMBudget::OnFrameJobsDone()
 	if (now < nextTick)
 		return;
 	nextTick = now + Ticks(kTickInterval);
-	TrackPlayer(now);
-
 	Tick();
 }
 
@@ -205,27 +229,6 @@ bool VRAMBudget::Sample()
 	usage = info.CurrentUsage > pending ? info.CurrentUsage - pending : 0;
 	budget = Vram::Target().Budget(info.Budget);
 	return true;
-}
-
-void VRAMBudget::TrackPlayer(std::int64_t a_now)
-{
-	const auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
-	if (!player)
-		return;
-	const auto position = player->GetPosition();
-	const float seconds = std::chrono::duration<float>(std::chrono::steady_clock::duration(a_now - playerAt)).count();
-	if (playerAt && seconds > 0.0f) {
-		// More than a few cells is a teleport or a load.
-		if (std::hypot(position.x - playerX, position.y - playerY) > 4.0f * kCellUnits) {
-			velocityX = velocityY = 0.0f;
-		} else {
-			velocityX = 0.5f * velocityX + 0.5f * (position.x - playerX) / seconds;
-			velocityY = 0.5f * velocityY + 0.5f * (position.y - playerY) / seconds;
-		}
-	}
-	playerX = position.x;
-	playerY = position.y;
-	playerAt = a_now;
 }
 
 void VRAMBudget::TrackReturns(const RE::TES* a_tes, std::int64_t a_now)
@@ -247,45 +250,9 @@ void VRAMBudget::TrackReturns(const RE::TES* a_tes, std::int64_t a_now)
 		if (inGrid)
 			++cellsReturnedByGrid;
 		logger::info("[VRAM Budget] cell {} unloaded {:.1f} s ago is loaded again, {}, {}; the frame took {:.1f} ms", Describe(*found), Seconds(a_now - a_cell.at),
-			inGrid ? "by the grid" : "preloaded", Where(*found), frameMs);
+			inGrid ? "by the grid" : "preloaded", Where(**found), frameMs);
 		return true;
 	});
-}
-
-bool VRAMBudget::GridNeeds(const RE::TESObjectCELL* a_cell, int a_gridRadius) const
-{
-	const auto* coordinates = const_cast<RE::TESObjectCELL*>(a_cell)->GetCoordinates();  // GetCoordinates is not const
-	if (!coordinates)
-		return false;
-	const int dx = coordinates->cellX - static_cast<int>(std::floor(playerX / kCellUnits));
-	const int dy = coordinates->cellY - static_cast<int>(std::floor(playerY / kCellUnits));
-	const int keep = a_gridRadius + kKeepRing;
-	if (std::max(std::abs(dx), std::abs(dy)) <= keep)
-		return true;
-	const float speed = std::hypot(velocityX, velocityY);
-	if (speed < kMovingUnitsPerSecond)
-		return false;
-	// In cells: how far ahead along the heading, and how far to its side.
-	const float ahead = (dx * velocityX + dy * velocityY) / speed;
-	const float aside = std::abs(dx * velocityY - dy * velocityX) / speed;
-	return ahead > 0.0f && aside <= static_cast<float>(keep) && ahead <= keep + speed * kLookaheadSeconds / kCellUnits;
-}
-
-std::string VRAMBudget::Where(const RE::TESObjectCELL* a_cell) const
-{
-	const auto* coordinates = a_cell->IsExteriorCell() ? const_cast<RE::TESObjectCELL*>(a_cell)->GetCoordinates() : nullptr;  // GetCoordinates is not const
-	if (!coordinates)
-		return "interior";
-	const int dx = coordinates->cellX - static_cast<int>(std::floor(playerX / kCellUnits));
-	const int dy = coordinates->cellY - static_cast<int>(std::floor(playerY / kCellUnits));
-	const float distance = std::hypot(static_cast<float>(dx), static_cast<float>(dy));
-	const float speed = std::hypot(velocityX, velocityY);
-	std::string heading = "no heading";
-	if (speed >= kMovingUnitsPerSecond && distance > 0.0f) {
-		const float cosine = std::clamp((dx * velocityX + dy * velocityY) / (distance * speed), -1.0f, 1.0f);
-		heading = std::format("{:.0f} deg off the heading", std::acos(cosine) * 180.0f / std::numbers::pi_v<float>);
-	}
-	return std::format("{:+},{:+} from the player ({:.1f} cells, {})", dx, dy, distance, heading);
 }
 
 void VRAMBudget::SetUnloadBeforeLoads(bool a_tight)
@@ -372,15 +339,15 @@ std::vector<RE::TESObjectCELL*> VRAMBudget::PickVictims(RE::TES* a_tes) const
 	const RE::TESObjectCELL* playerCell = player ? player->GetParentCell() : nullptr;
 	const auto grid = a_tes->gridCells;
 	const std::uint32_t gridSlots = grid->cells ? grid->length * grid->length : 0;
-	const int gridRadius = static_cast<int>(grid->length) / 2;
-	const bool keepAhead = !a_tes->interiorCell && playerCell && playerCell->IsExteriorCell();
+	const int keep = static_cast<int>(grid->length) / 2 + kKeepRing;
+	const bool outside = !a_tes->interiorCell && playerCell && playerCell->IsExteriorCell();
 
 	const auto unloadable = [&](const RE::TESObjectCELL* a_cell) {
 		if (!a_cell || a_cell == a_tes->interiorCell || a_cell == playerCell)
 			return false;
 		if (a_cell->cellState.underlying() != kLoadedDetached || (a_cell->formFlags & kStillLoading) || LockCount(a_cell))
 			return false;
-		if (keepAhead && a_cell->IsExteriorCell() && GridNeeds(a_cell, gridRadius))
+		if (outside && a_cell->IsExteriorCell() && OffsetFrom(*player, *a_cell).Ring() <= keep)
 			return false;
 		return std::find(grid->cells, grid->cells + gridSlots, a_cell) == grid->cells + gridSlots;
 	};
@@ -396,6 +363,9 @@ std::vector<RE::TESObjectCELL*> VRAMBudget::PickVictims(RE::TES* a_tes) const
 			if (unloadable(a_tes->exteriorBuffer[i]))
 				exteriors.push_back(a_tes->exteriorBuffer[i]);
 	}
+	// The farthest first, so the last to go is a cell the player is about to enter. Inside, the player's position says nothing about them.
+	if (outside)
+		std::ranges::stable_sort(exteriors, std::greater{}, [&](const RE::TESObjectCELL* a_cell) { return OffsetFrom(*player, *a_cell).Squared(); });
 	if (a_tes->interiorBuffer) {
 		for (std::uint32_t i = InteriorBufferSize(); i-- > 0;)
 			if (unloadable(a_tes->interiorBuffer[i]))
@@ -450,7 +420,7 @@ std::uint32_t VRAMBudget::Unload(RE::TES* a_tes, std::string& o_what)
 		std::string names;
 		const std::int64_t now = Now();
 		for (auto* cell : PickVictims(a_tes)) {
-			names += std::format("{}{} {}", count++ ? "; " : "", Describe(cell), Where(cell));
+			names += std::format("{}{} {}", count++ ? "; " : "", Describe(cell), Where(*cell));
 			if (cell->IsInteriorCell()) {
 				RemoveInteriorFromBuffer(a_tes, cell);
 			} else {

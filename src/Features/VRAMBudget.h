@@ -6,7 +6,7 @@
 #include "Vram/Target.h"
 
 /**
- * @brief Sets the video memory target (Vram/Target.h) and keeps to it by unloading the oldest buffered cells.
+ * @brief Sets the video memory target (Vram/Target.h) and keeps to it by unloading buffered cells.
  *
  * The engine unloads the cells it buffers only when a buffer overflows, on `pcb`, or when its own heap runs out, never for VRAM. Over the
  * threshold this feature unloads a few at a time, then runs `pcb`'s purge so their models and textures go at once. It runs on the main
@@ -22,9 +22,9 @@ struct VRAMBudget : Feature
 	virtual std::string_view GetCategory() const override { return FeatureCategories::kUtility; }
 	virtual std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override
 	{
-		return { T("feature.vram_budget.description", "Keeps VRAM use under a share of the GPU's budget: above it, unloads the oldest cells the game keeps cached, and Texture Streaming gives up detail."),
-			{ T("feature.vram_budget.key_feature_1", "Unloads cached cells a few at a time, oldest first, until VRAM use is back under the threshold"),
-				T("feature.vram_budget.key_feature_2", "Never touches the cells around the player, the ones ahead of a moving player, or the current interior"),
+		return { T("feature.vram_budget.description", "Keeps VRAM use under a share of the GPU's budget: above it, unloads cells the game keeps cached, and Texture Streaming gives up detail."),
+			{ T("feature.vram_budget.key_feature_1", "Unloads cached cells a few at a time, the farthest first, until VRAM use is back under the threshold"),
+				T("feature.vram_budget.key_feature_2", "Never touches the cells around the player or the current interior"),
 				T("feature.vram_budget.key_feature_3", "In interiors, also unloads the invisible distant land once the exterior cells are gone") } };
 	}
 
@@ -56,7 +56,7 @@ private:
 	/** @brief Unloads some cells, or takes the step that has to come first, and returns the cells unloaded. o_what stays empty when nothing is left. */
 	std::uint32_t Unload(RE::TES* a_tes, std::string& o_what);
 
-	/** @brief The cells that are safe to unload now, oldest first, at most a step's worth. */
+	/** @brief The cells that are safe to unload now, in the order they should go, at most a step's worth. */
 	std::vector<RE::TESObjectCELL*> PickVictims(RE::TES* a_tes) const;
 
 	/** @brief Updates usage and budget; false when the driver gives none. */
@@ -68,22 +68,8 @@ private:
 	 */
 	void SetUnloadBeforeLoads(bool a_tight);
 
-	void TrackPlayer(std::int64_t a_now);
-
 	/** @brief Each frame: logs the unloaded exterior cells that are loaded again. */
 	void TrackReturns(const RE::TES* a_tes, std::int64_t a_now);
-
-	/** @brief Whether the cell is in the ring around the grid, or ahead along the heading where the grid gets in the next seconds. */
-	bool GridNeeds(const RE::TESObjectCELL* a_cell, int a_gridRadius) const;
-
-	/** @brief The cell's place relative to the player, for the log. */
-	std::string Where(const RE::TESObjectCELL* a_cell) const;
-
-	float playerX = 0.0f;
-	float playerY = 0.0f;
-	float velocityX = 0.0f;  // units a second, smoothed over the ticks
-	float velocityY = 0.0f;
-	std::int64_t playerAt = 0;  // steady_clock ticks, as every time here; 0 before the first sample
 
 	struct Unloaded
 	{
