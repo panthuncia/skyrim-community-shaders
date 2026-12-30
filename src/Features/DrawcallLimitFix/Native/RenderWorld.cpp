@@ -68,7 +68,7 @@ namespace RenderGraph::Engine::Native
 			Skeleton::CopyMain();
 			const bool blend = WorldPass::WaterBlendRuns();
 			WorldPass::SetRawWater(blend);
-			DCLF::Features::Water::NativeSurfaceBatch(Scene::Current().wadingBatch);
+			DCLF::Features::Water::NativeSurfaceBatch();
 			if (blend)
 				ImageSpace::NativeWaterBlend();
 			globals::features::viewAtmosphere.CompositeAfterWater();
