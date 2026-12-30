@@ -1,15 +1,14 @@
 """mesh/ of a capture: the meshes drawn in one frame, their checks and their history. mesh/README.txt describes the files."""
 
-import csv
-import io
+import struct
+from dataclasses import dataclass, field
 
-from contents import drawn_at, need_mesh
 from frame import CaptureError
 
 
-def table(capture, name, delimiter="\t"):
-    text = capture.bytes("mesh/" + name).decode("utf-8", "replace")
-    return list(csv.DictReader(io.StringIO(text), delimiter=delimiter, quoting=csv.QUOTE_NONE))
+def row(capture, name, key, value):
+    """The first row of a table of mesh/ whose column has the value, or none."""
+    return next((each for each in capture.table("mesh/" + name) if each[key] == value), {})
 
 
 def section(capture, name, title, number):
@@ -55,6 +54,55 @@ def mesh_lines(capture, row):
     return lines + (section(capture, "history.txt", "mesh", row["mesh"]) or ["no history"])
 
 
+@dataclass
+class Drawn:
+    """What the object picture has at a pixel."""
+
+    x: int  # the pixel in the drawn frame, which upscaling makes smaller than the screenshot
+    y: int
+    size: tuple  # the screenshot's
+    draw: int | None = None
+    triangle: int | None = None
+    depth: float | None = None
+    row: dict = field(default_factory=dict)  # of draws.csv
+    object: dict = field(default_factory=dict)  # of objects.tsv
+    mesh: dict = field(default_factory=dict)  # of meshes.tsv
+
+
+NO_DRAW = 0xFFFFFFFF
+
+
+def need_mesh(capture):
+    """mesh/frame.json, or a failure with the manifest's reason."""
+    frame = capture.json("mesh/frame.json", {})
+    if not frame:
+        raise CaptureError(f"{capture.path} has no mesh/ ({capture.section('mesh/meshes.tsv', 'the capture is from a version without it')})")
+    return frame
+
+
+def drawn_at(capture, x, y):
+    """The object, mesh and draw at a pixel of the screenshot, from the object picture (mesh/README.txt describes it)."""
+    frame = need_mesh(capture)
+    if "mesh/object-picture.bin" not in capture:
+        raise CaptureError(f"there is no object picture ({frame.get('picture')})")
+    picture = frame["picture"]
+    shot = struct.unpack(">II", capture.bytes("mesh/" + frame["screenshot"]["file"])[16:24])
+    if not (0 <= x < shot[0] and 0 <= y < shot[1]):
+        raise CaptureError(f"the screenshot is {shot[0]}x{shot[1]}")
+    out = Drawn(x * picture["drawnWidth"] // shot[0], y * picture["drawnHeight"] // shot[1], shot)
+    data, plane = capture.bytes("mesh/object-picture.bin"), picture["width"] * picture["height"] * 4
+    at = (out.y * picture["width"] + out.x) * 4
+    draw, triangle = (struct.unpack_from("<I", data, plane * i + at)[0] for i in range(2))
+    if draw == NO_DRAW:
+        return out
+    out.draw, out.triangle, out.depth = draw, triangle, struct.unpack_from("<f", data, 2 * plane + at)[0]
+
+    out.row = row(capture, "draws.csv", "draw", str(draw))
+    out.object = row(capture, "objects.tsv", "object", out.row.get("object"))
+    out.mesh = row(capture, "meshes.tsv", "mesh", out.row.get("mesh"))
+    return out
+
+
 def head(capture):
     frame = need_mesh(capture)
     return [f"frame {frame['renderFrame']}, picture of it: {frame['screenshot']['file']}"]
@@ -63,8 +111,8 @@ def head(capture):
 def suspects(capture):
     """The failed meshes, those that leave their bound, and the objects drawn with another mesh than their shape has."""
     lines = head(capture)
-    meshes = table(capture, "meshes.tsv")
-    objects = {row["object"]: row for row in table(capture, "objects.tsv")}
+    meshes = capture.table("mesh/meshes.tsv")
+    objects = {each["object"]: each for each in capture.table("mesh/objects.tsv")}
     for title, test in (("failed", lambda m: m["result"] == "FAILED"),
                         ("leave their bound", lambda m: m["leaves its bound"] == "1" and m["result"] != "FAILED")):
         found = [m for m in meshes if test(m)]
@@ -74,7 +122,7 @@ def suspects(capture):
             lines.append(f"  mesh {mesh['mesh']}, {mesh['pixels']} pixels, {mesh['step']}: {owner.get('name < parents', '?')} ({owner.get('owner', '?')})"
                          f" farthest {mesh['farthest corner (radii)']} radii {mesh['detail']}")
     if "mesh/stale.tsv" in capture:
-        stale = table(capture, "stale.tsv")
+        stale = capture.table("mesh/stale.tsv")
         lines.append(f"{len(stale)} of {need_mesh(capture)['check']['objectsCompared']} objects are drawn with another mesh than their shape has")
         for row in stale[:30]:
             own = row["the shape's mesh"]
@@ -85,23 +133,25 @@ def suspects(capture):
 def by_number(capture, number):
     """A mesh by its number in meshes.tsv, with its objects."""
     lines = head(capture)
-    mesh = next((row for row in table(capture, "meshes.tsv") if row["mesh"] == number), None)
+    mesh = row(capture, "meshes.tsv", "mesh", number)
     if not mesh:
         raise CaptureError(f"mesh {number} was not drawn")
     owners = mesh["objects"].split(",")
-    for row in table(capture, "objects.tsv"):
-        if row["object"] in owners:
-            lines += object_lines(capture, row)
+    for each in capture.table("mesh/objects.tsv"):
+        if each["object"] in owners:
+            lines += object_lines(capture, each)
     return lines + mesh_lines(capture, mesh)
 
 
 def at_pixel(capture, x, y):
-    """The object drawn at a pixel of mesh/screenshot.png."""
+    """The object, mesh, draw and material at a pixel of the screenshot."""
     found = drawn_at(capture, x, y)
-    lines = head(capture)
+    lines = [*head(capture), f"pixel {x},{y} of the screenshot ({found.size[0]}x{found.size[1]}), {found.x},{found.y} of the drawn frame"]
     if found.draw is None:
-        return [*lines, f"({x}, {y}) has no draw of the Z-prepass: the sky, or something the picture leaves out (mesh/README.txt)"]
-    lines.append(f"({x}, {y}), drawn as ({found.x}, {found.y}): draw {found.draw} of phase {found.row.get('phase')}, triangle {found.triangle}, "
-                 f"depth {found.depth:.6f}, {found.row.get('pixels')} pixels in all")
-    lines += object_lines(capture, found.object) if found.object else [f"object {found.row.get('object')} is not in the tables: the draw itself is wrong"]
-    return lines + (mesh_lines(capture, found.mesh) if found.mesh else [])
+        return [*lines, "object: none of the Z-prepass is there. It is the sky, or what the object picture leaves out (mesh/README.txt)."]
+    drawn = found.row
+    lines.append(f"draw {found.draw} of phase {drawn.get('phase')}: {drawn.get('index count')} indices from {drawn.get('first index')}, triangle {found.triangle}, "
+                 f"depth {found.depth:.6g}, {drawn.get('pixels')} pixels in all")
+    lines += object_lines(capture, found.object) if found.object else [f"object {drawn.get('object')} is not in the tables: the draw itself is wrong"]
+    lines.append(f"material {found.object.get('material') or 'not known'}")
+    return lines + (mesh_lines(capture, found.mesh) if found.mesh else [f"mesh {drawn.get('mesh')}: not checked"])

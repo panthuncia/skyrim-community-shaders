@@ -7,7 +7,7 @@
     python tools/capture/capture.py resource <zip> <name>   one resource: its memory, its views and who uses it
     python tools/capture/capture.py contents <zip> [name]   what passes wrote: ranges and NaN counts, with --pictures DIR as images too
     python tools/capture/capture.py pixel <zip> <x> <y>     the object, mesh, draw and material at a pixel of the screenshot, and its trace
-    python tools/capture/capture.py mesh <zip> [<x> <y>]    the meshes whose data is wrong, or all that is known of the one at a pixel
+    python tools/capture/capture.py mesh <zip>              the meshes whose data is wrong
     python tools/capture/capture.py trace <zip> <name> <x> <y>
                                                             the passes that wrote a texel, back to what they read, with the values
     python tools/capture/capture.py diff <zip> <zip>        the passes and work commands two frames do not share
@@ -64,14 +64,12 @@ def main(argv=None):
     sub.add_argument("x", type=int)
     sub.add_argument("y", type=int)
     sub.add_argument("--most", type=int, default=200, metavar="N", help="writes shown (default 200)")
-    sub = command("mesh", "the meshes whose data is wrong, or the one at a pixel of the screenshot", mesh)
-    sub.add_argument("x", type=int, nargs="?")
-    sub.add_argument("y", type=int, nargs="?")
-    sub.add_argument("--mesh", metavar="N", help="a mesh by its number in mesh/meshes.tsv")
+    sub.add_argument("--no-trace", action="store_true", help="only what is drawn there")
+    sub = command("mesh", "the meshes whose data is wrong", mesh)
+    sub.add_argument("--mesh", metavar="N", help="all that is known of one, by its number in mesh/meshes.tsv")
     sub = command("diff", "what two frames do not share", diff)
     sub.add_argument("other", metavar="zip2", nargs="?", help="without it: the capture's frame as played against its anchor frame")
     sub.add_argument("--state", action="store_true", help="also compare areas, viewports, scissors and pipelines")
-    sub.add_argument("--known", metavar="FILE", help="patterns of passes to leave out, one a line, # for comments")
     sub = command("engine", "what the game's updates took and waited for", engine)
     sub.add_argument("other", metavar="zip2", nargs="?", help="compare the first capture with this one")
     command("memory", "who holds the system memory, and how it grew", memory)
@@ -135,26 +133,21 @@ def trace(args):
 
 
 def pixel(args):
-    return traced(texels.pixel(Capture.open(args.capture), args.x, args.y, args.most))
+    capture = Capture.open(args.capture)
+    if args.no_trace:
+        return False, meshes.at_pixel(capture, args.x, args.y)
+    return traced(texels.pixel(capture, args.x, args.y, args.most))
 
 
 def mesh(args):
-    if args.x is not None and args.y is None:
-        raise CaptureError("give x and y, or neither")
     capture = Capture.open(args.capture)
-    if args.mesh:
-        return False, meshes.by_number(capture, args.mesh)
-    return False, meshes.suspects(capture) if args.y is None else meshes.at_pixel(capture, args.x, args.y)
+    return False, meshes.by_number(capture, args.mesh) if args.mesh else meshes.suspects(capture)
 
 
 def diff(args):
-    known = []
-    if args.known:
-        with open(args.known, encoding="utf-8") as file:
-            known = [line.split("#", 1)[0].strip() for line in file]
     first = Capture.open(args.capture)
     second = Capture.open(args.other).need_frame() if args.other else first.need_frame(anchor=True)
-    return report.diff(first.need_frame(), second, args.state, [k for k in known if k])
+    return report.diff(first.need_frame(), second, args.state)
 
 
 def engine(args):

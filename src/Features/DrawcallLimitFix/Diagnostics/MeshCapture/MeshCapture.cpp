@@ -79,7 +79,7 @@ namespace DCLF::Diagnostics::MeshCapture
 		constexpr const char* kReadme =
 			"The meshes drawn in one frame, and whether the bytes they were drawn from are still the engine's.\n"
 			"\n"
-			"Start with: python tools/capture/capture.py mesh <capture folder or zip> <x> <y>\n"
+			"Start with: python tools/capture/capture.py pixel <capture folder or zip> <x> <y>\n"
 			"x and y are a pixel of the screenshot here. It prints the object there, its checks and its history. Without a pixel it lists\n"
 			"the failed meshes.\n"
 			"\n"

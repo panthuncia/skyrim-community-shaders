@@ -27,11 +27,13 @@ python tools/capture/capture.py pass <zip> <name>      one pass: commands, input
 python tools/capture/capture.py resource <zip> <name>  one resource: memory, views and users
 python tools/capture/capture.py contents <zip> [name]  what passes wrote (--pictures DIR: as images too)
 python tools/capture/capture.py pixel <zip> <x> <y>    the object at a pixel of the screenshot, and the trace of its colour
+python tools/capture/capture.py mesh <zip>             the meshes whose data is wrong (--mesh N: one of them in full)
 python tools/capture/capture.py trace <zip> <name> <x> <y>
                                                        the passes that wrote a texel, back to what they read
 python tools/capture/capture.py diff <zip> [zip]       what two frames do not share (one zip: its own two frames)
 python tools/capture/capture.py engine <zip> [zip]     what the game's updates took and waited for
 python tools/capture/capture.py memory <zip>           who holds the system memory, and how it grew over the session
+python tools/capture/capture.py poses <zip>            the characters' skins, rebuilt at each pose and render
 ```
 
 | Problem                            | Look at                                                                                                                                                                                                                                                                              |
@@ -142,8 +144,10 @@ doesn't make: its copy then shows what the memory held before, often another tex
 For stretched triangles or pieces of another mesh. Give the reader a pixel inside a bad triangle, as it is in `mesh/screenshot.png`:
 
 ```
-python tools/capture/capture.py mesh <capture.zip> <x> <y>
+python tools/capture/capture.py pixel <capture.zip> <x> <y>    (--no-trace: without the trace of its colour)
 ```
+
+`capture.py mesh` lists the meshes with bad data, and `--mesh N` prints one of them.
 
 The depth epoch draws the Z-prepass once more into an object picture, and the bytes of every mesh in it are compared with what the engine gave. `step`
 in `meshes.tsv` says what broke:

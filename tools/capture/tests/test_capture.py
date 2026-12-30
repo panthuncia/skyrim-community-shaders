@@ -15,6 +15,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import capture as cli
 import checks
 import contents as texels
+import mesh as meshes
 import report
 from frame import Capture, CaptureError, Extent
 
@@ -238,7 +239,6 @@ def test_diff(made):
     less = made(lambda d: d["recordings"][0]["entries"].pop(), "less")
     different, lines = report.diff(Capture.open(base).frame, Capture.open(less).frame)
     assert different and any("cs.gate" in line for line in lines)
-    assert not report.diff(Capture.open(base).frame, Capture.open(less).frame, known=["cs.gate"])[0]
 
 
 def test_other_format_is_refused(made):
@@ -302,6 +302,10 @@ def test_no_contents_says_why(made):
 NAN = float("nan")
 
 
+def tsv(row):
+    return "".join("\t".join(map(str, cells)) + "\n" for cells in (row.keys(), row.values()))
+
+
 def anchor(tmp_path, noise=NAN, light=(NAN, 1.0), push=(), square=False, block=()):
     """An anchor frame of 2x1 textures: cs.noise writes Noise, cs.light reads it and writes Light, cs.blit reads that and writes Final, cs.gate did not run,
     cs.sprite writes Final and changes nothing, and the screenshot copies it. Everything is copied in full. square: Noise is 2x2, no picture of the
@@ -344,12 +348,15 @@ def anchor(tmp_path, noise=NAN, light=(NAN, 1.0), push=(), square=False, block=(
         archive.writestr("CS-Capture-1/frame/contents.jsonl", "\n".join(json.dumps(row) for row in rows))
         archive.writestr("CS-Capture-1/frame/contents.bin", blob)
         picture = {"width": 4, "height": 2, "drawnWidth": 1, "drawnHeight": 1}
-        archive.writestr("CS-Capture-1/mesh/frame.json", json.dumps({"picture": picture, "screenshot": {"file": "screenshot.png"}}))
+        archive.writestr("CS-Capture-1/mesh/frame.json", json.dumps({"renderFrame": 100, "picture": picture, "screenshot": {"file": "screenshot.png"}}))
         archive.writestr("CS-Capture-1/mesh/screenshot.png", bytes(16) + struct.pack(">II", 2, 1))
-        archive.writestr("CS-Capture-1/mesh/object-picture.bin", struct.pack("<8I", 5, *[texels.NO_DRAW] * 7) + struct.pack("<8I", 3, *[0] * 7) + struct.pack("<8f", 0.5, *[0] * 7))
+        archive.writestr("CS-Capture-1/mesh/object-picture.bin", struct.pack("<8I", 5, *[meshes.NO_DRAW] * 7) + struct.pack("<8I", 3, *[0] * 7) + struct.pack("<8f", 0.5, *[0] * 7))
         archive.writestr("CS-Capture-1/mesh/draws.csv", "draw,phase,object,mesh,pixels,index count,first index\n5,1,61,50,9,36,100\n")
-        archive.writestr("CS-Capture-1/mesh/objects.tsv", "object\tmeshes\towner\tname < parents\tmaterial\n61\t50\tREFR 000D91C3\t'Wall:0' < 'Wall'\t7: lighting, wall.dds\n")
-        archive.writestr("CS-Capture-1/mesh/meshes.tsv", "mesh\tresult\tstep\tdetail\n50\tgood\t-\t\n")
+        archive.writestr("CS-Capture-1/mesh/objects.tsv", tsv({"object": 61, "meshes": 50, "name < parents": "'Wall:0' < 'Wall'", "owner": "REFR 000D91C3", "object LOD": 0,
+            "bound x": 1, "bound y": 2, "bound z": 3, "bound radius": 4, "world (3 rows)": "1 0 0", "drawn index ranges": "100+36", "material": "7: lighting, wall.dds"}))
+        archive.writestr("CS-Capture-1/mesh/meshes.tsv", tsv({"mesh": 50, "result": "good", "step": "-", "vertices": "good", "indices": "good", "index pool": "good", "draw": "good",
+            "indices in range": "good", "farthest corner (radii)": 1, "longest edge (radii)": 1, "leaves its bound": 0, "engine's vertices": "same", "engine's indices": "same", "detail": "",
+            "objects": 61, "pixels": 9}))
     return path
 
 
@@ -411,27 +418,32 @@ def test_infinity_is_no_finding(tmp_path):
     assert cli.main(["trace", str(path), "Final", "0", "0"]) == 0
 
 
-def test_mesh_refuses_x_without_y(tmp_path, capsys):
-    assert cli.main(["mesh", str(anchor(tmp_path)), "0"]) == 2
-    assert "give x and y, or neither" in capsys.readouterr().err
-
-
 def test_pixel(tmp_path):
     capture = Capture.open(anchor(tmp_path))
     found = texels.pixel(capture, 0, 0)
     origins, lines = found.origins, found.lines
     assert found.passes == ["cs.blit", "cs.light", "cs.noise"]
-    assert "object 61: 'Wall:0' < 'Wall', REFR 000D91C3, depth 0.5" in lines and "mesh 50: good" in lines
-    assert "draw 5: 36 indices from 100, triangle 3" in lines and "material 7: lighting, wall.dds" in lines
+    assert "object 61: 'Wall:0' < 'Wall'" in lines and "  owner REFR 000D91C3, object LOD no" in lines and "mesh 50: good" in lines
+    assert "draw 5 of phase 1: 36 indices from 100, triangle 3, depth 0.5, 9 pixels in all" in lines and "material 7: lighting, wall.dds" in lines
     assert "The colour, back from Final:" in lines and origins[0].step.name == "cs.noise"
     with pytest.raises(CaptureError, match="screenshot is 2x1"):
-        texels.drawn_at(capture, 2, 0)
+        meshes.drawn_at(capture, 2, 0)
+
+
+def test_pixel_without_the_trace(tmp_path, capsys):
+    path = str(anchor(tmp_path))
+    assert cli.main(["pixel", path, "0", "0", "--no-trace"]) == 0
+    assert "mesh 50: good" in capsys.readouterr().out
+    assert cli.main(["mesh", path, "--mesh", "50"]) == 0
+    out = capsys.readouterr().out
+    assert "object 61: 'Wall:0' < 'Wall'" in out and "no history" in out
+    assert cli.main(["mesh", path, "--mesh", "51"]) == 2
 
 
 def test_pixel_without_an_object(tmp_path):
     path = anchor(tmp_path)
     with zipfile.ZipFile(path, "a") as archive:
-        archive.writestr("CS-Capture-1/mesh/object-picture.bin", struct.pack("<24I", *[texels.NO_DRAW] * 24))
+        archive.writestr("CS-Capture-1/mesh/object-picture.bin", struct.pack("<24I", *[meshes.NO_DRAW] * 24))
     assert any(line.startswith("object: none") for line in texels.pixel(Capture.open(path), 0, 0).lines)
 
 

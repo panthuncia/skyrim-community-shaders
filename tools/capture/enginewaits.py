@@ -15,7 +15,7 @@ def need(capture):
 def updates(capture):
     """engine/updates.csv, its times as numbers."""
     need(capture)
-    return [{key: float(value) if key.endswith("_ms") else value for key, value in row.items()} for row in capture.csv("engine/updates.csv")]
+    return [{key: float(value) if key.endswith("_ms") else value for key, value in row.items()} for row in capture.table("engine/updates.csv")]
 
 
 def parts(row):
@@ -45,7 +45,7 @@ def rank(values, share):
 def waits_by_owner(capture, count, role="main"):
     """Milliseconds an update waited in each module's code, on the threads of a role."""
     sums = {}
-    for row in capture.csv("engine/waits.csv"):
+    for row in capture.table("engine/waits.csv"):
         if row["role"] == role:
             sums[row["owner"]] = sums.get(row["owner"], 0.0) + float(row["ms"]) / count
     return sums

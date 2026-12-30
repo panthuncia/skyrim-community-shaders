@@ -278,11 +278,11 @@ def work_key(frame, command, state):
     return None
 
 
-def keys_of(frame, state, known):
+def keys_of(frame, state):
     """Per (stage, pass, its number there) the comparable commands, and the order the passes come in."""
     out, seen = {}, {}
     for run in frame.runs:
-        if run.skipped or is_upload_list(run) or any(matches(k, run.name) for k in known):
+        if run.skipped or is_upload_list(run):
             continue
         commands = run.commands
         if not run.name:
@@ -298,9 +298,9 @@ def keys_of(frame, state, known):
     return out
 
 
-def diff(a, b, state=False, known=()):
+def diff(a, b, state=False):
     """(whether they differ, the lines)."""
-    first, second = keys_of(a, state, known), keys_of(b, state, known)
+    first, second = keys_of(a, state), keys_of(b, state)
     lines = [f"a: {a.capture.path} ({a.info['backend']}), {len(first)} passes", f"b: {b.capture.path} ({b.info['backend']}), {len(second)} passes"]
     lines.append("Uploads outside a pass are left out, a row of draws counts as one, and the two halves of a history pair as the same.")
 

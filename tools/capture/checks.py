@@ -134,12 +134,10 @@ def grouped(rows, most=MOST_NAMED):
 
 def history(capture, notes):
     """What history/events.tsv tells of the time before the window and in it: the events by what they are, with their times."""
-    text = capture.bytes("history/events.tsv").decode("utf-8", "replace") if "history/events.tsv" in capture else ""
-    rows = [line.split("\t") for line in text.splitlines() if line and not line.startswith("#")][1:]
     groups = {}
-    for row in rows:
-        if len(row) >= 5:
-            groups.setdefault((row[2], row[3]), []).append((float(row[0]), row[4]))
+    for row in capture.table("history/events.tsv"):
+        if row["detail"] is not None:  # the last line may be cut short
+            groups.setdefault((row["kind"], row["what"]), []).append((float(row["seconds"]), row["detail"]))
     lines = []
     for (kind, what), events in sorted(groups.items()):
         last, detail = events[-1]
