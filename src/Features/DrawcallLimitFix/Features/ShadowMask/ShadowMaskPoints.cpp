@@ -7,7 +7,6 @@
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "State.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <format>
@@ -43,7 +42,6 @@ namespace DCLF::Features::ShadowMask
 		{
 			static void thunk(bool)
 			{
-				NativeHooks::Fired<RenderShadowMasks>();
 				::RenderGraph::Engine::Native::RenderShadowMasks();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -93,7 +91,6 @@ namespace DCLF::Features::ShadowMask
 	void InstallHooks()
 	{
 		stl::write_thunk_call<RenderShadowMasks>(RenderShadowMasksSite());
-		NativeHooks::Reached<RenderShadowMasks>();
 		Family::AddSetup("shadow mask", &ShadowMaskDraws::Setup);
 	}
 }

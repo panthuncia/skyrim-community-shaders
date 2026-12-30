@@ -46,9 +46,9 @@ repos:
             language: python
             pass_filenames: false
             files: ^(src/.*\.(cpp|h|hpp|inl)|include/.*\.h|tools/re/address_audit\.py|tools/cpp_code\.py)$
-          # Every hook on the engine's rendering says what becomes of it in native (src/Utils/NativeHooks.h).
+          # Every hook on the engine's rendering is one that is known to run, as CS drives the frame itself.
           - id: native-hooks
-            name: native hook declarations
+            name: hooks on the engine's rendering
             entry: python tools/check-native-hooks.py
             language: python
             pass_filenames: false

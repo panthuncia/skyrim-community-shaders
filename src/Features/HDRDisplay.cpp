@@ -22,7 +22,6 @@
 #include "Upscaling/NativePresenter.h"
 #include "Upscaling/PresentationRevision.h"
 #include "Util.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 #include "Utils/Wine.h"
 #include <algorithm>
@@ -204,7 +203,6 @@ namespace
 	{
 		static void thunk(RE::BSGraphics::State* a_state)
 		{
-			NativeHooks::Fired<HDR_Main_UpdateJitter>();
 			globals::features::hdrDisplay.BeginRenderFrame();
 			func(a_state);
 		}
@@ -677,7 +675,6 @@ void HDRDisplay::PostPostLoad()
 	if (!globals::features::upscaling.loaded) {
 		logger::info("[HDR Display] Installing HDR pipeline hooks (Upscaling not loaded)");
 		stl::write_thunk_call<HDR_Main_UpdateJitter>(Util::VersionedRelocation::RendererBeginJitterCall());
-		NativeHooks::Reached<HDR_Main_UpdateJitter>();
 	}
 
 	for (auto targetId : kLDRTargets)

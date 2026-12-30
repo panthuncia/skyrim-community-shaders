@@ -97,8 +97,7 @@ Development builds stop at a wait that breaks this (`org::runtime::NoteLateWait`
     optional: it logs why it was refused, and the game goes on. Detours of the engine's handle methods must keep `OuterCaller` working
     ([mod-compatibility.md](./mod-compatibility.md)).
     CS drives the frame, so most of the engine's render functions are never entered, and a hook on one is silent. Port its work instead. A
-    hook that does run is declared beside its install with `NativeHooks::Reached` (`src/Utils/NativeHooks.h`), and its thunk calls `Fired`.
-    `tools/check-native-hooks.py` fails without that.
+    hook that does run is listed, with when it runs, in `RUNS` of `tools/check-native-hooks.py`, which fails on any other.
 11. **Only the game's own poll acquires or releases DirectInput devices.** Two threads doing it can hang on refocus.
 
 #### The one exception to rule 6
