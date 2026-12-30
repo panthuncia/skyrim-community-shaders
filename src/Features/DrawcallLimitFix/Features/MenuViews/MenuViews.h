@@ -14,9 +14,17 @@ namespace DCLF::Features::MenuViews
 {
 	Api::Feature Feature();
 
-	/** @brief The world's membrane passes at the main pass's membrane group (MenuScenesMembranes.cpp, RenderWorldMembranes). Render thread. */
+	/**
+	 * @brief The main pass's membrane group (AE 106587, after the opaque pass and the deferred composite, before the water): the membrane
+	 * passes of the shapes with effect data, computed as the menu scenes' membranes are, into kMAIN with its depth
+	 * (MenuScenesMembranes.cpp). Render thread, at Deferred::WorldOpaqueEnd's end. A membrane CS cannot compute is left out and logged once
+	 * by reason.
+	 */
 	void DrawWorldMembranes();
 
-	/** @brief The holes and membranes of the world's block-out hosts, right before the forward epoch (RenderWorldBlockOut). Render thread. */
+	/**
+	 * @brief The engine's groups 11 and 12 (AE 106584, after the water) but their hosts: the holes of every block-out texture, then
+	 * those textures' membranes. The forward epoch that follows draws the hosts first (kLaneBlockOutHost). Render thread.
+	 */
 	void DrawWorldBlockOut();
 }

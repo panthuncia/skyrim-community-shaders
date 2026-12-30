@@ -66,7 +66,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		MenuColour,   // its colour pass (UI3DSceneManager::Render's SubmitAccumulator)
 		MenuShadow,   // the loading screen model's shadow maps (UI3DSceneManager::Render's call that renders its shadow lights)
 		// The world's membrane passes (the main pass's membrane group, AE 106587): enchantment glows, hit shaders, Detect Life. CS
-		// computes them too (Native::RenderWorldMembranes), because DCLF's objects never reach the engine's accumulator.
+		// computes them too (DrawWorldMembranes), because DCLF's objects never reach the engine's accumulator.
 		WorldMembrane,
 		// The same passes on the first-person arms and what they hold, between first person's opaque and blended draws (the first-person
 		// accumulator's membrane group). A pass of DCLF's first-person colour epoch draws them, so this view has no client of its own.
@@ -787,20 +787,6 @@ namespace DCLF::Features::MenuViews::Scenes
 		 * reference. What is drawn into the holes afterwards is the membrane, which takes the same bias. The host fails its depth test there.
 		 */
 		NotDrawn AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, Run& a_run, std::string& a_detail);
-
-		/**
-		 * @brief The main pass's membrane group (AE 106587, after the opaque pass and the deferred composite, before the
-		 * water): the membrane passes of the shader effects' targets (every ShaderReferenceEffect's attach root), computed as the menu
-		 * scenes' membranes are, into kMAIN with its depth. Render thread, at Deferred::WorldOpaqueEnd's end. A membrane CS cannot compute
-		 * is left out and logged once by reason.
-		 */
-		void RenderWorldMembranes();
-
-		/**
-		 * @brief The engine's groups 11 and 12 (AE 106584, after the water) but their hosts: the holes of every block-out texture, then
-		 * those textures' membranes. The forward epoch that follows draws the hosts first (kLaneBlockOutHost).
-		 */
-		void RenderWorldBlockOut();
 
 		/**
 		 * @brief The first-person view's membrane passes, computed from what its epochs draw with: the first-person camera and depth range,

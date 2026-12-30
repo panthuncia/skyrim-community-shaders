@@ -366,11 +366,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 	namespace
 	{
-		/** @brief Draws the world's membranes that cut holes (a_cut), or the others, as a_view's run. */
-		void RenderWorld(View a_view, bool a_cut)
+		/** @brief Draws the world's membranes that cut holes for View::WorldBlockOut, or the others for View::WorldMembrane. */
+		void RenderWorld(View a_view)
 		{
+			const bool cut = a_view == View::WorldBlockOut;
 			const auto* captured = static_cast<const MembraneCapture*>(TicketPartOf(TicketPart::Membranes));
-			const auto chosen = [&](const MembraneCopy& a_copy) { return CutsHoles(FactsOf(a_copy)) == a_cut; };
+			const auto chosen = [&](const MembraneCopy& a_copy) { return CutsHoles(FactsOf(a_copy)) == cut; };
 			if (!captured || std::ranges::none_of(captured->world, chosen) || !SceneDraws::Clients().CanTake(a_view))
 				return;
 			const auto in = SampleWorldInputs();
@@ -388,16 +389,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// The world pass's forward targets: kMAIN, the motion vectors and this frame's normals target.
 			SceneDraws::HandDraws(ComputeRun(a_view, in, geometries, { kMainTarget, kMotionVectorTarget, ::RenderGraph::Engine::Native::WorldPass::NormalsTarget() }));
 		}
-	}
-
-	void RenderWorldMembranes()
-	{
-		RenderWorld(View::WorldMembrane, false);
-	}
-
-	void RenderWorldBlockOut()
-	{
-		RenderWorld(View::WorldBlockOut, true);
 	}
 
 	void RenderFirstPersonMembranes(const Api::ViewPointContext& a_context)
@@ -419,5 +410,18 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			SceneDraws::StageFirstPerson(std::move(run), *a_context.owners);
 		else
 			SceneDraws::Clients().Keep(std::move(run->owners));
+	}
+}
+
+namespace DCLF::Features::MenuViews
+{
+	void DrawWorldMembranes()
+	{
+		Scenes::Native::RenderWorld(Scenes::View::WorldMembrane);
+	}
+
+	void DrawWorldBlockOut()
+	{
+		Scenes::Native::RenderWorld(Scenes::View::WorldBlockOut);
 	}
 }

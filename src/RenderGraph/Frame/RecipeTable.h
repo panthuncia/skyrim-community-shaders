@@ -160,7 +160,7 @@ namespace RenderGraph::Frame::Recipes::Table
 				// Physical Sky's aerial perspective comes right after the composite, which is built without it (PhysicalSkyPasses).
 				{ .anchor = Anchor::DeferredComposite, .clients = { "cs.deferred", "cs.physical-sky.composite" }, .whole = true },
 				{ .anchor = Anchor::PostComposite, .clients = { "cs.e11-rays", "cs.test.gpu-load" }, .whole = true },
-				// The world membranes come before the water mask (MenuScenesMembranes.cpp, RenderWorldMembranes).
+				// The world membranes come before the water mask (MenuScenesMembranes.cpp, DrawWorldMembranes).
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.engine.skeleton.engine-draws", "cs.water.mask", "cs.menu-scenes.world-membrane" } },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.world.scopes" } },
 				{ .anchor = Anchor::EngineCopy, .clients = { "cs.engine.skeleton.main-copy" } },
@@ -168,7 +168,7 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.skeleton.image-space", "cs.engine.imagespace.world.water" } },
 				// The medium goes into kMAIN after the water is blended in (ViewAtmosphere::CompositeAfterWater).
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.view-atmosphere.composite" } },
-				// The holes and membranes of block-out hosts, right before DCLF's forward epoch draws the hosts (RenderWorldBlockOut).
+				// The holes and membranes of block-out hosts, right before DCLF's forward epoch draws the hosts (DrawWorldBlockOut).
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.world-block-out" } },
 				{ .point = true },
 			} },
