@@ -56,14 +56,8 @@ namespace DCLF
 
 		static PortalViews& Get();
 
-		/** @brief Any thread, after its write: a portal graph's rooms or always-render children changed. */
-		void NoteGraphLists() { graphListWrites.fetch_add(1, std::memory_order_release); }
 		/** @brief Any thread, after it: a portal graph was destroyed, so a graph at the same address from now on is another one. */
-		void NoteGraphEnded()
-		{
-			graphsEnded.fetch_add(1, std::memory_order_release);
-			NoteGraphLists();
-		}
+		void NoteGraphEnded() { graphsEnded.fetch_add(1, std::memory_order_release); }
 
 		/** @brief Builds this frame's programs. Game thread, after Main::Update's walk. */
 		void Build();
@@ -222,7 +216,7 @@ namespace DCLF
 		 * @brief Brings the shared node and always-render indexes up to the graph's lists. A change bumps graphVersion, since program numbers or
 		 * ProgramsOf's answers move. a_roomsChanged: the room index was just rebuilt, which bumped it. Game thread, in Build.
 		 */
-		void IndexGraph(const void* a_graph, bool a_roomsChanged, bool a_listsWritten);
+		void IndexGraph(const void* a_graph, bool a_roomsChanged);
 		/** @brief The shared nodes' frustums for the popped rooms' portals. After the walks. */
 		void BuildShared();
 		void BuildRoom(const void* a_room, std::uint32_t a_parent, bool a_parentUnbound, const void* a_portal);
@@ -317,11 +311,9 @@ namespace DCLF
 		std::shared_ptr<const Portals::RoomIndex> sharedPrograms;  // shared node -> program, for the walk's contexts
 		std::vector<const void*> alwaysRenderList;                 // the graph's always-render children alwaysRender was built from
 		std::shared_ptr<const ankerl::unordered_dense::set<const void*>> alwaysRender;
-		std::uint64_t graphVersion = 0;                   // bumped with every new graph or room list
-		std::atomic<std::uint64_t> graphListWrites{ 1 };  // NoteGraphLists
-		std::uint64_t graphListsRead = 0;                 // graphListWrites when Build last read the lists
-		std::atomic<std::uint64_t> graphsEnded{ 0 };      // NoteGraphEnded
-		std::uint64_t edgeGraphEnded = 0;                 // graphsEnded when Build took edgeGraph
+		std::uint64_t graphVersion = 0;               // bumped with every new graph or room list
+		std::atomic<std::uint64_t> graphsEnded{ 0 };  // NoteGraphEnded
+		std::uint64_t edgeGraphEnded = 0;             // graphsEnded when Build took edgeGraph
 		Portals::ContextHold mainContext;
 		std::uint64_t contextGeneration = 0;
 

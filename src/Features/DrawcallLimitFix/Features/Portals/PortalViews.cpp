@@ -233,10 +233,9 @@ namespace DCLF
 		return static_cast<std::uint32_t>(frame.rooms.size() - 1);
 	}
 
-	void PortalViews::IndexGraph(const void* a_graph, bool a_roomsChanged, bool a_listsWritten)
+	void PortalViews::IndexGraph(const void* a_graph, bool a_roomsChanged)
 	{
-		// Each portal's shared node once: the graph's portals, then each room's in the graph's room order. They are listed at every walk,
-		// because the engine edits the rooms' lists in code inlined into several functions, so no event names those edits.
+		// Each portal's shared node once: the graph's portals, then each room's in the graph's room order.
 		std::vector<SharedNode> nodes;
 		nodes.reserve(sharedNodes.size());
 		const auto add = [&](const void* a_portal) {
@@ -261,7 +260,7 @@ namespace DCLF
 		// The always-render list grows as the pending list (+0x78) moves into it (AE 76141), when a placed reference touches two or more portals.
 		const auto* children = At<const void* const*>(a_graph, kGraphAlwaysRender);
 		const std::uint32_t count = children ? At<std::uint32_t>(a_graph, kGraphAlwaysRenderCount) : 0;
-		if (!alwaysRender || (a_listsWritten && (alwaysRenderList.size() != count || (count && !std::equal(alwaysRenderList.begin(), alwaysRenderList.end(), children))))) {
+		if (!alwaysRender || alwaysRenderList.size() != count || (count && !std::equal(alwaysRenderList.begin(), alwaysRenderList.end(), children))) {
 			alwaysRenderList.assign(children, children + count);
 			auto set = std::make_shared<ankerl::unordered_dense::set<const void*>>();
 			for (const void* child : alwaysRenderList)
@@ -998,10 +997,6 @@ namespace DCLF
 			edgeGraph = graph;
 			edgeGraphEnded = ended;
 		}
-		// Read before the lists, so a write during this walk is read by the next.
-		const std::uint64_t listWrites = graphListWrites.load(std::memory_order_acquire);
-		const bool listsWritten = newGraph || !roomIndex || listWrites != graphListsRead;
-		graphListsRead = listWrites;
 		bool roomsChanged = false;
 		{
 			// Encode numbers the programs by the graph's room order now, and ProgramsOf answers from roomIndex, so the two must come from
@@ -1009,7 +1004,7 @@ namespace DCLF
 			const auto* graphRooms = At<const void* const*>(graph, kGraphRooms);
 			const std::uint32_t count = graphRooms ? At<std::uint32_t>(graph, kGraphRoomCount) : 0;
 			const auto same = [&] { return roomList.size() == count && (count == 0 || std::equal(roomList.begin(), roomList.end(), graphRooms)); };
-			if (newGraph || !roomIndex || (listsWritten && !same())) {
+			if (newGraph || !roomIndex || !same()) {
 				roomsChanged = true;
 				if (!newGraph && roomIndex) {
 					// The old list's rooms that left it or now sit at another index: their roots were culled through another room's program.
@@ -1039,7 +1034,7 @@ namespace DCLF
 				roomList.assign(graphRooms, graphRooms + count);
 			}
 		}
-		IndexGraph(graph, roomsChanged, listsWritten);
+		IndexGraph(graph, roomsChanged);
 		if (Features::Portals::History::Active())
 			Features::Portals::History::NoteRooms(graphVersion, roomList);
 		ClearWalk();
