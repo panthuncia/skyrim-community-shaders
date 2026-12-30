@@ -260,8 +260,7 @@ namespace SceneRenderer
 			if (!a_commit.depthOnly)
 				stats.decalsDrawn = payload.body->decalsDrawn;
 			// PayloadVersions counts the snapshot builder's own uploads.
-			stats.uploadBytes = (payload.materialRowsWritten * sizeof(MaterialRow)) + (payload.pipelineRowsWritten * sizeof(PipelineRow)) +
-			                    payload.body->inputList.size() * sizeof(DrawInput);
+			stats.uploadBytes = (payload.materialRowsWritten * sizeof(MaterialRow)) + (payload.pipelineRowsWritten * sizeof(PipelineRow));
 			stats.records = static_cast<std::uint32_t>(payload.body->materialRows.Count());
 		}
 
@@ -298,7 +297,7 @@ namespace SceneRenderer
 			const std::uint32_t drawCount = payload.body->residentDraws;
 			const auto decalCount = depthOnly ? std::array<std::uint32_t, kDecalGroups>{} : payload.body->decalCount;
 			// Cull-only candidates included.
-			a_cull.inputCount = static_cast<std::uint32_t>(payload.body->inputList.size() + (payload.resident.Count()));
+			a_cull.inputCount = static_cast<std::uint32_t>(payload.resident.Count());
 			// The revision sized the sequences for the scene's draw bound.
 			if (drawCount > shape.sequenceDraws)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} draws past the sequence buffer's {} (the scene's draw bound missed them)", drawCount, shape.sequenceDraws));

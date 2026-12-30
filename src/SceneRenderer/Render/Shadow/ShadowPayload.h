@@ -72,12 +72,9 @@ namespace SceneRenderer::Draws
 		std::vector<DrawInput> inputList;
 		std::array<std::uint32_t, kShadowModeCount> modeBits{};
 		std::array<std::uint32_t, kShadowModeCount> modeInputs{};  // for the report
-		// The main payloads' per-frame tail sits between the region and the shadow inputs. Shadow views scan it too, and their view bits pick
-		// their own.
-		std::size_t mainTail = 0;
 		std::size_t RegionCount() const { return regionInputs.Count(); }
 		/** @brief How many inputs each view's dispatch scans. */
-		std::size_t Inputs() const { return RegionCount() + mainTail + inputList.size(); }
+		std::size_t Inputs() const { return RegionCount() + inputList.size(); }
 		std::size_t ModeInputs(std::uint32_t a_mode) const { return modeInputs[a_mode]; }
 		template <class F>
 		void ForEachInput(F&& a_visit) const
@@ -114,7 +111,6 @@ namespace SceneRenderer::Draws
 			rowOwners.reset();
 			inputList.clear();
 			regionInputs = {};
-			mainTail = 0;
 			modeBits = {};
 			modeInputs = {};
 			geometries.Reset();

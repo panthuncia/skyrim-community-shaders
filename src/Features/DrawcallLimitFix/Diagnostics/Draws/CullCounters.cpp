@@ -29,7 +29,6 @@ namespace DCLF::Diagnostics
 		struct CpuSide
 		{
 			decltype(KeptView<Draws::DrawInput>::elements) resident;  // immutable
-			std::vector<Draws::DrawInput> inputs;                     // its input list, copied
 			org::async::KeptElements<BindlessPlacement> rows;         // the frame's, as the GPU has them
 			std::vector<Draws::GpuCascade> cascades;
 			bool sunOn = false, terrain = false;
@@ -73,11 +72,8 @@ namespace DCLF::Diagnostics
 				if (resident)
 					for (const auto& input : *resident)
 						test(input);
-				for (const auto& input : inputs)
-					test(input);
 				rows = {};
 				resident.reset();
-				inputs = {};
 				done.store(true, std::memory_order_release);
 			}
 		};
@@ -286,7 +282,6 @@ namespace DCLF::Diagnostics
 		sample.terrainCpu = Diagnostics::Observe().parity && terrainNearUpload[3] > 0.0f;
 		auto cpu = std::make_shared<CpuSide>();
 		cpu->resident = a_payload.resident.elements;
-		cpu->inputs = a_payload.body->inputList;
 		cpu->rows = rows;
 		cpu->cascades = impl.sunCascades;
 		cpu->margin = DrawsState::Get().sunUpload.cullEye[3];

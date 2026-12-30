@@ -174,12 +174,6 @@ namespace SceneRenderer::Draws
 		std::size_t streamBase = ~std::size_t(0);
 		SceneFit fit;                                          // what the scene's buffers held at its last build. Growth reads every slot again
 		std::array<std::uint32_t, kDecalGroups> decalCount{};  // what it was built for
-		std::vector<std::uint32_t> touched;                    // this build: the slots whose entry it wrote or removed, or whose log entry it read
-		// The few drawable objects the list cannot take go to the per-frame loop.
-		std::vector<std::uint32_t> loopList;
-		std::vector<std::uint32_t> loopIndex;  // per slot
-		std::vector<std::uint8_t> candidate;   // per slot: a culling candidate only (no bindings, or shadow-only)
-		std::size_t candidates = 0;
 
 		// Which builds' parts each entry holds. An entry stays while either holds it.
 		std::vector<std::uint8_t> sideOf;

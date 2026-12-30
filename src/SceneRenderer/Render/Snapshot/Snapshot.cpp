@@ -173,10 +173,6 @@ namespace SceneRenderer
 			for (const std::size_t j : { kAsyncZPrepass, kAsyncColour })
 				if (const auto& payload = a_out.payloads[j])
 					payload->resident = region;
-			if (a_out.shadow) {
-				const auto* main = ImplSnapshotBuilder::NewestMainPayload(a_out);
-				a_out.shadow->mainTail = main ? main->body->inputList.size() : 0;
-			}
 		}
 	}
 

@@ -317,13 +317,10 @@ namespace SceneRenderer::Draws::detail
 			for (std::size_t i = 0, n = a_view.Count(); i < n; ++i)
 				a_visit(*a_view.At(i));
 		};
-		if (a_in.main) {
+		if (a_in.main)
 			visit(a_in.main->resident);
-			for (const auto& input : a_in.main->body->inputList)
-				a_visit(input);
-		} else if (a_in.shadow) {
+		else if (a_in.shadow)
 			visit(a_in.shadow->regionInputs);
-		}
 		if (a_in.shadow)
 			for (const auto& input : a_in.shadow->inputList)
 				a_visit(input);

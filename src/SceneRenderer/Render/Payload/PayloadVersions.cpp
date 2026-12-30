@@ -261,10 +261,8 @@ namespace SceneRenderer::Draws
 			case PayloadPart::Inputs:
 				{
 					a_source.region->Emit(from, sink);
-					if (a_source.mainList && !a_source.mainList->empty())
-						sink(a_source.mainList->data(), a_source.mainList->size() * sizeof(DrawInput), a_source.mainInputsAt * sizeof(DrawInput));
 					if (a_source.shadowList && !a_source.shadowList->empty())
-						sink(a_source.shadowList->data(), a_source.shadowList->size() * sizeof(DrawInput), a_source.shadowInputsAt * sizeof(DrawInput));
+						sink(a_source.shadowList->data(), a_source.shadowList->size() * sizeof(DrawInput), a_source.regionCount * sizeof(DrawInput));
 					break;
 				}
 			case PayloadPart::ShadowRows:
@@ -310,20 +308,17 @@ namespace SceneRenderer::Draws
 				out->products = a_main->body->products;
 			// Both payloads share the geometry table.
 			out->geometries = a_main ? &a_main->body->geometryDraws : &a_shadow->geometries;
-			// The scene list is the region, then the main frame inputs, then the shadow inputs.
+			// The scene list is the region, then the shadow frame inputs.
 			out->region = a_main ? &a_main->resident : &a_shadow->regionInputs;
-			out->mainList = a_main ? &a_main->body->inputList : nullptr;
 			out->shadowList = a_shadow ? &a_shadow->inputList : nullptr;
 			out->regionCount = out->region->Count();
-			out->mainInputsAt = out->regionCount;
-			out->shadowInputsAt = out->mainInputsAt + (out->mainList ? out->mainList->size() : 0);
 			auto& units = out->units;
 			units[Part(PayloadPart::Objects)] = a_views.objects.Count();
 			units[Part(PayloadPart::Extras)] = a_views.extras.Rows();
 			units[Part(PayloadPart::Geometries)] = out->geometries->Count();
 			units[Part(PayloadPart::MaterialRows)] = a_main ? a_main->body->materialRows.Count() : 0;
 			units[Part(PayloadPart::PipelineRows)] = a_main ? a_main->body->pipelineRows.Count() : 0;
-			units[Part(PayloadPart::Inputs)] = out->shadowInputsAt + (out->shadowList ? out->shadowList->size() : 0);
+			units[Part(PayloadPart::Inputs)] = out->regionCount + (out->shadowList ? out->shadowList->size() : 0);
 			units[Part(PayloadPart::ShadowRows)] = a_shadow ? a_shadow->materialRows.Count() : 0;
 			auto& made = Parts().sourcesMade;
 			std::erase_if(made, [](const auto& a_source) { return a_source.expired(); });
@@ -368,8 +363,6 @@ namespace SceneRenderer::Draws
 				return nullptr;
 			out->units = a_source.units;
 			out->regionCount = a_source.regionCount;
-			out->mainInputsAt = a_source.mainInputsAt;
-			out->shadowInputsAt = a_source.shadowInputsAt;
 			out->main = a_source.main != nullptr;
 			out->shadow = a_source.shadow != nullptr;
 			out->products = a_source.products;
@@ -409,8 +402,6 @@ namespace SceneRenderer::Draws
 					return false;
 			}
 			a_out.regionCount = payload.regionCount;
-			a_out.mainInputsAt = payload.mainInputsAt;
-			a_out.shadowInputsAt = payload.shadowInputsAt;
 			a_out.main = payload.main;
 			a_out.shadow = payload.shadow;
 			a_out.serial = payload.serial;

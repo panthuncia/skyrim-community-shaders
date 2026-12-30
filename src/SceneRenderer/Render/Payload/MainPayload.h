@@ -80,7 +80,6 @@ namespace SceneRenderer::Draws
 	/** @brief What one main build makes for both segments. Immutable once Finish hands it over. The build cache reuses a body no payload holds. */
 	struct MainBody
 	{
-		std::vector<DrawInput> inputList;
 		GeometryDrawsOut geometryDraws;
 		// Into the publication's tables, which the draws holding this payload keep alive.
 		std::span<const Api::VertexStreamRow> streamRows;
@@ -102,7 +101,6 @@ namespace SceneRenderer::Draws
 		void Reset()
 		{
 			residentDraws = residentPairs = residentUndrawable = 0;
-			inputList.clear();
 			geometryDraws.Reset();
 			streams.reset();
 			streamRows = {};
@@ -137,7 +135,7 @@ namespace SceneRenderer::Draws
 		bool culled = false;
 		// Zero but in the primary segment.
 		std::uint64_t materialRowsWritten = 0, pipelineRowsWritten = 0;
-		// The resident region's inputs. The body's inputList follows them in the scene list.
+		// The resident region's inputs.
 		KeptView<DrawInput> resident;
 		std::uint32_t residentResyncs = 0;
 		std::uint32_t residentResyncReasons = 0;  // bit k: kResyncReasons' k

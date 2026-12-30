@@ -145,7 +145,5 @@ namespace DCLF::Diagnostics
 		};
 		for (std::size_t i = 0; i < payload.resident.Count(); ++i)
 			note(*payload.resident.At(i));
-		for (const auto& input : payload.body->inputList)
-			note(input);
 	}
 }

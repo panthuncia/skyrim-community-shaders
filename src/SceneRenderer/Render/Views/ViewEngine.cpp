@@ -205,8 +205,6 @@ namespace SceneRenderer
 				for (std::size_t i = 0; i < a_count; ++i)
 					visit(a_data[i]);
 			});
-		for (const auto& input : payload.body->inputList)
-			visit(input);
 		a_bounds.byObject = std::move(bounds);
 		return !missing;
 	}
@@ -230,7 +228,7 @@ namespace SceneRenderer
 		if (!listed)
 			return ViewInputsTaken::Stale;
 		// Without the shadow frame inputs after the main part.
-		a_listed.inputs = static_cast<std::uint32_t>(listed->resident.Count() + listed->body->inputList.size());
+		a_listed.inputs = static_cast<std::uint32_t>(listed->resident.Count());
 		// A DepthThisFrameTargetAfter view imports its target only after taking its inputs.
 		const auto& resources = impl->View(a_view).resources;
 		if (a_from == ViewInputsFrom::DepthThisFrame && (!resources || !resources->target))

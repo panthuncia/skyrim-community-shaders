@@ -147,8 +147,6 @@ namespace SceneRenderer::Draws::detail
 				s.listEntry[object] = &input;
 			}
 		};
-		if (a_in.main)
-			list(a_in.main->body->inputList);
 		if (a_in.shadow)
 			list(a_in.shadow->inputList);
 
