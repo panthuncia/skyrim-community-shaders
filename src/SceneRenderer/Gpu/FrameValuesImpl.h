@@ -1003,8 +1003,6 @@ namespace SceneRenderer
 		void TrackSphere(std::uint64_t a_seq, std::uint32_t a_slot, const BindlessPlacement& a_row);
 		void PostSnapshotSpheres(const Job& a_job, const std::vector<BindlessPlacement>& a_out);
 		static void StoreLiveSpheres(const Job& a_job, const std::vector<BindlessPlacement>& a_out);
-		/** @brief The stall probe's: the watched bodies' positions and headings as drawn. */
-		void MeasureDrawnBodies(std::uint64_t a_seq, const std::vector<PaletteRow>& a_palettes) const;
 		/** @brief For Observe/PoseEvents.h. Each palette is read on demand. */
 		void NotifyPalettesDrawn(const Job& a_job);
 		bool ReadDrawnPalette(const Job& a_job, std::uint32_t a_offset, std::uint32_t a_rows, ::DCLF::Diagnostics::DrawnPalette& a_out, std::vector<float>& a_scratch);

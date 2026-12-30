@@ -98,9 +98,6 @@ namespace SceneRenderer
 
 		// For the stall probe: the snapshot of the sampling job this thread runs, 0 for none.
 		thread_local std::uint64_t t_partSnapshot = 0;
-		// Summed over the items loop's chunks: the engine's palette update, then the copy.
-		std::atomic<bool> g_paletteParts{ false };
-		std::atomic<std::int64_t> g_paletteUpdateNs{ 0 }, g_paletteWriteNs{ 0 }, g_paletteRows{ 0 };
 	}
 
 	void FrameValues::Impl::RunSample(Job& a_job, Snapshot::CopyGroup::Member& a_member)
@@ -510,43 +507,6 @@ namespace SceneRenderer
 		target->filled.store(true, std::memory_order_release);
 	}
 
-	void FrameValues::Impl::MeasureDrawnBodies(std::uint64_t a_seq, const std::vector<PaletteRow>& a_palettes) const
-	{
-		// A skinned geometry's placement row does not follow its actor, so the body is placed by its block's current half: the mean of the bones'
-		// translations (w of each bone's rows), and the yaw of their summed model-forward column (column 1).
-		constexpr auto kRows = static_cast<std::size_t>(StallProbe::WatchedRow::kCount);
-		std::array<RE::NiPoint3, kRows> at{};
-		std::array<float, kRows> heading{}, newestHeading{};
-		std::array<bool, kRows> have{};
-		const auto headingOf = [](const float* a_rows, std::uint32_t a_count) {
-			double x = 0.0, y = 0.0;
-			for (std::uint32_t b = 0; b + 3 <= a_count; b += 3) {
-				x += a_rows[(b + 0) * 4 + 1];
-				y += a_rows[(b + 1) * 4 + 1];
-			}
-			return static_cast<float>(std::atan2(x, y));
-		};
-		for (std::size_t k = 0; k < kRows; ++k) {
-			const auto [offset, blockRows] = StallProbe::WatchedBlock(static_cast<StallProbe::WatchedRow>(k));
-			const auto current = PaletteRowsOf(offset, blockRows).current;
-			if (blockRows < 3 || std::size_t(current) + blockRows > a_palettes.size())
-				continue;
-			double sum[3]{};
-			for (std::uint32_t b = 0; b + 3 <= blockRows; b += 3)
-				for (std::uint32_t r = 0; r < 3; ++r)
-					sum[r] += a_palettes[current + b + r].v[3];
-			const double bones = blockRows / 3;
-			at[k] = { static_cast<float>(sum[0] / bones), static_cast<float>(sum[1] / bones), static_cast<float>(sum[2] / bones) };
-			static_assert(sizeof(PaletteRow) == 4 * sizeof(float));
-			heading[k] = headingOf(a_palettes[current].v, blockRows);
-			newestHeading[k] = heading[k];
-			if (const auto* track = BlockTrackOf(offset, blockRows))
-				newestHeading[k] = headingOf(track->Newest().Palette(), blockRows);
-			have[k] = true;
-		}
-		StallProbe::OnDrawnRows(a_seq, at, heading, newestHeading, have);
-	}
-
 	void FrameValues::Impl::StoreLiveSpheres(const Job& a_job, const std::vector<BindlessPlacement>& a_out)
 	{
 		const auto* set = a_job.viewBatches.get();
@@ -726,12 +686,6 @@ namespace SceneRenderer
 		const auto loopBegin = partId ? Util::ClockNs() : 0;
 		std::atomic<std::int64_t> chunkNs{ 0 }, chunkCycles{ 0 };
 		std::atomic<std::uint32_t> helperChunks{ 0 };
-		if (partId) {
-			g_paletteUpdateNs.store(0, std::memory_order_relaxed);
-			g_paletteWriteNs.store(0, std::memory_order_relaxed);
-			g_paletteRows.store(0, std::memory_order_relaxed);
-			g_paletteParts.store(true, std::memory_order_relaxed);
-		}
 		executor.ParallelFor("CS.DCLF.FrameValues.Items", a_changed.size(), 1, [&](std::size_t a_begin, std::size_t a_end) {
 			const auto begin = partId ? Util::ClockNs() : 0;
 			const auto cycles = partId ? Util::ThreadCycles() : 0;
@@ -750,9 +704,6 @@ namespace SceneRenderer
 			const auto chunks = static_cast<std::uint32_t>(a_changed.size());
 			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleItems, loopBegin, Util::ClockNs(), partId, chunks, helperChunks.load());
 			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleItemsWork, 0, chunkNs.load(), partId, chunks, 0, nullptr, chunkCycles.load());
-			g_paletteParts.store(false, std::memory_order_relaxed);
-			StallProbe::OnGroupPart(StallProbe::GroupPart::SamplePalettes, g_paletteUpdateNs.load(), g_paletteUpdateNs.load() + g_paletteWriteNs.load(), partId,
-				static_cast<std::uint32_t>(g_paletteRows.load()), static_cast<std::uint32_t>(g_paletteWriteNs.load() / 1000));
 		}
 		for (std::size_t c = 0; c < paletteRuns.size(); ++c)
 			if (paletteRuns[c].entry)
@@ -864,9 +815,6 @@ namespace SceneRenderer
 				ItemFromRecords(item, published->transform, scene, row, layer);
 				turn = published->turn;
 				sampled = true;
-				// For the presentation measurement's watched bodies.
-				if (published->paletteRows && item.boneRows && StallProbe::On())
-					StallProbe::OnActorPalette(record->formID, item.geometry.get(), item.boneOffset, item.boneRows);
 			} else if (object) {
 				ItemFromRecords(item, object->transform, scene, row, layer);
 				turn = object->turn;
@@ -1076,8 +1024,6 @@ namespace SceneRenderer
 			MeshReleaseWatch::NoteHolder(item.geometry, nullptr, item.skinPartition);
 		auto& geometry = *item.geometry;
 		const float* current = nullptr;
-		const bool parts = g_paletteParts.load(std::memory_order_relaxed);
-		const auto begin = parts ? Util::ClockNs() : 0;
 		// An actor's palette steps on its record's clock; a placement's has none.
 		std::uint8_t clock = kNoClock;
 		const std::shared_ptr<const WriterPublish::BonePivots>* pivots = nullptr;
@@ -1121,18 +1067,11 @@ namespace SceneRenderer
 		const auto at = PaletteRowsOf(item.boneOffset, item.boneRows);
 		const bool lastKnown = a_continued && std::size_t(at.current) + item.boneRows <= a_out.paletteOut.size();
 		const float* previous = lastKnown ? a_out.paletteOut[at.current].v : current;
-		const auto updated = parts ? Util::ClockNs() : 0;
 		++a_mine.skins;
 		::DCLF::Diagnostics::Notify(::DCLF::Diagnostics::PaletteBlockSampled{ clock != kNoClock && a_record ? a_record->actor : nullptr, &geometry,
 			a_published ? a_published->skinPartition : item.skinPartition, item.boneOffset, item.boneRows });
-		const bool written = WritePalette(a_out, item.boneOffset, item.boneRows, a_own, a_continued, clock, current, previous, a_mine.blocks,
+		return WritePalette(a_out, item.boneOffset, item.boneRows, a_own, a_continued, clock, current, previous, a_mine.blocks,
 			pivots ? *pivots : std::shared_ptr<const WriterPublish::BonePivots>{});
-		if (parts) {
-			g_paletteUpdateNs.fetch_add(updated - begin, std::memory_order_relaxed);
-			g_paletteWriteNs.fetch_add(Util::ClockNs() - updated, std::memory_order_relaxed);
-			g_paletteRows.fetch_add(item.boneRows, std::memory_order_relaxed);
-		}
-		return written;
 	}
 
 	void FrameValues::Impl::SampleRoots(const SampleOut& a_out, std::vector<std::vector<std::uint32_t>>& a_rootChanged)

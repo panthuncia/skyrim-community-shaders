@@ -123,8 +123,6 @@ namespace SceneRenderer
 			EndStep(Step::Billboards);
 			NotifyPalettesDrawn(a_job);
 			const auto& out = drawn.rows.Get();
-			if (StallProbe::On())
-				MeasureDrawnBodies(a_job.seq, drawn.palettes.Get());
 			EndStep(Step::Probe);
 			StoreLiveSpheres(a_job, out);
 			EndStep(Step::Live);

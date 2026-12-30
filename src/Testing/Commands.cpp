@@ -1266,8 +1266,8 @@ namespace Testing
 				});
 				return true;
 			});
-			// "watch": <n>[,<speedmult>[,<item>]]. The n-th nearest living NPC becomes the stall probe's watched NPC (stall-renders.csv's npc_*
-			// columns). A speed above 0 sets its SpeedMult, which a carry weight change applies. An item (a hex form id or Plugin.esp|id) is
+			// "watch": <n>[,<speedmult>[,<item>]]. The n-th nearest living NPC becomes the stall probe's watched NPC (stall-renders.csv's nlight
+			// and ngrass columns). A speed above 0 sets its SpeedMult, which a carry weight change applies. An item (a hex form id or Plugin.esp|id) is
 			// given to it and equipped.
 			RegisterTask("watch", [](const std::string& a_arg) {
 				std::size_t index = 0;

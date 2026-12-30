@@ -18,7 +18,6 @@
 #include "Scheduling/EngineJobs.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Step.h"
-#include "StallProbe.h"
 #include "Utils/Switches.h"
 #include "Utils/WhileHeld.h"
 
@@ -559,11 +558,10 @@ namespace SceneRenderer::WriterPublish
 			 * compared once: RaceMenu's overlays share the body's.
 			 */
 			template <class Targets>
-			bool BonesMoved(const ActorRecord& a_record, const RE::Actor& a_actor, const Targets& a_targets, const RE::BSGeometry** a_moved = nullptr)
+			bool BonesMoved(const ActorRecord& a_record, const RE::Actor& a_actor, const Targets& a_targets)
 			{
 				thread_local std::vector<const RE::NiSkinInstance*> t_skins;
 				t_skins.clear();
-				std::uint32_t movedRows = 0;
 				for (const auto& geometry : a_record.geometries) {
 					if (!geometry.paletteRows || geometry.bonesStale || std::ranges::find(a_targets, geometry.geometry, &Target::geometry) == a_targets.end())
 						continue;
@@ -584,19 +582,11 @@ namespace SceneRenderer::WriterPublish
 							continue;
 						std::array<float, 4> rows[kRowsPerBone];
 						BoneRows(*world, data->GetBoneDataSkinToBone(i), rows);
-						if (std::memcmp(rows, published + std::size_t(i) * kRowsPerBone, sizeof(rows)) != 0) {
-							if (!a_moved)
-								return true;
-							// For the measurement: the moved skin with the fewest bones (hair or cloth rather than the body).
-							if (!movedRows || geometry.paletteRows < movedRows) {
-								*a_moved = geometry.geometry;
-								movedRows = geometry.paletteRows;
-							}
-							break;
-						}
+						if (std::memcmp(rows, published + std::size_t(i) * kRowsPerBone, sizeof(rows)) != 0)
+							return true;
 					}
 				}
-				return movedRows != 0;
+				return false;
 			}
 
 			/**
@@ -611,8 +601,6 @@ namespace SceneRenderer::WriterPublish
 					return;
 				thread_local std::vector<RE::Actor*> t_moved;
 				t_moved.clear();
-				const bool probe = StallProbe::On();
-				const std::uint32_t watchedNpc = probe ? StallProbe::WatchedNpc() : 0u;
 				// Not from the index: it has a key for every node and reference that moves something, thousands in a large cell.
 				thread_local std::vector<std::shared_ptr<const ActorRecord>> t_records;
 				for (auto& shard : newestActors) {
@@ -626,14 +614,9 @@ namespace SceneRenderer::WriterPublish
 						const auto it = index.find(record->actor);
 						if (it == index.end())
 							continue;
-						const auto& targets = it->second;
 						auto* actor = RE::TESForm::LookupByID<RE::Actor>(record->formID);
-						const RE::BSGeometry* moved = nullptr;
-						if (actor && static_cast<const RE::TESObjectREFR*>(actor) == record->actor && actor->Is3DLoaded() && BonesMoved(*record, *actor, targets, probe && (record->formID == 0x14 || record->formID == watchedNpc) ? &moved : nullptr)) {
+						if (actor && static_cast<const RE::TESObjectREFR*>(actor) == record->actor && actor->Is3DLoaded() && BonesMoved(*record, *actor, it->second))
 							t_moved.push_back(actor);
-							if (moved)
-								StallProbe::OnPhysicsSkin(record->formID, moved);
-						}
 					}
 				}
 				t_records.clear();

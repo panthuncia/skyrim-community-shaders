@@ -89,7 +89,7 @@ namespace StallProbe
 			RE::NiPoint3 drawnEye{};
 			bool haveEye = false;
 			float alphaMain = std::numeric_limits<float>::quiet_NaN(), alphaLane = std::numeric_limits<float>::quiet_NaN();
-			std::uint64_t valuesSeq = 0;  // the frame values upload whose watched rows the report joins in
+			std::uint64_t valuesSeq = 0;  // the frame values upload that made its rows, 0 for none
 			std::int64_t queuedPresentNs = 0;
 			std::array<RE::NiPoint3, kPoints> points{};
 			std::uint32_t havePoints = 0;
@@ -103,15 +103,6 @@ namespace StallProbe
 		constexpr const char* kPointNames[kPoints] = { "plight", "plight0", "nlight", "nlight0", "pgrass",
 			"pgrass0", "ngrass", "ngrass0", "pivot", "pivot0", "eye0" };
 
-		/** @brief One upload job's watched rows, by its sequence in a ring. Written by the job, read by the report. */
-		struct DrawnRows
-		{
-			std::atomic<std::uint64_t> seq{ 0 };
-			std::array<RE::NiPoint3, kWatched> at{};
-			std::array<float, kWatched> heading{}, newestHeading{};
-			std::array<bool, kWatched> have{};
-		};
-		constexpr std::size_t kDrawnRows = 1 << 17;
 		constexpr std::size_t kValuesJobs = 1 << 17;
 		constexpr const char* kValuesStepNames[static_cast<std::size_t>(ValuesStep::kCount)] = { "turn", "open", "apply", "still", "blend-rows", "blend", "billboards", "held",
 			"probe", "live", "forward", "spheres", "pools", "late", "gather", "write", "publish" };
@@ -149,7 +140,7 @@ namespace StallProbe
 		};
 		constexpr const char* kGroupPartNames[static_cast<std::size_t>(GroupPart::kCount)] = { "open", "barrier", "start", "seal", "end", "member", "kick",
 			"sample_job", "sample_turn", "sample_begin", "sample_list", "sample_root_views", "sample_items", "sample_items_work", "sample_roots",
-			"sample_mark", "sample_shading", "sample_registered", "sample_palettes", "kick_step" };
+			"sample_mark", "sample_shading", "sample_registered", "kick_step" };
 		constexpr const char* kHopNames[static_cast<std::size_t>(LookHop::kCount)] = { "poll", "agent_in", "agent_out", "delta_in",
 			"delta_out", "player_in", "player_out", "camera_state", "capture", "camera_out", "sample_in", "sample_out", "draw_in", "draw_out",
 			"update_end", "job_end", "player_moved", "stage", "barrier", "group_in", "group_out" };
@@ -197,17 +188,7 @@ namespace StallProbe
 			std::array<std::atomic<RE::NiAVObject*>, 2> roots{};
 			std::atomic<RE::NiAVObject*> bone{ nullptr };
 			std::vector<RE::NiPointer<RE::NiAVObject>> nodesHeld;  // main thread
-			// Per watched body the geometry (a key), its bone rows and its palette block (offset in the high half, rows in the low half;
-			// 0 for none). The geometry and rows are under watchMutex.
 			std::atomic<std::uint32_t> watchedNpc{ 0 };
-			std::mutex watchMutex;
-			std::array<const void*, kWatched> watchedGeometry{};
-			std::array<std::uint32_t, kWatched> watchedRows{};
-			std::array<std::atomic<std::uint64_t>, kWatched> watchedBlock{};
-			std::array<std::int64_t, kWatched> watchedSeenNs{};  // the watched geometry's last sample, steady ns
-			// The player's and the watched NPC's skin HDT-SMP moved (OnPhysicsSkin), keys; under watchMutex.
-			std::array<const void*, 2> physicsSkin{};
-			std::unique_ptr<DrawnRows[]> drawnRows = std::make_unique<DrawnRows[]>(kDrawnRows);
 			std::unique_ptr<ValuesJob[]> valuesJobs = std::make_unique<ValuesJob[]>(kValuesJobs);
 			std::atomic<std::size_t> valuesJobCount{ 0 };
 			std::array<std::atomic<const char*>, kValuesPools> valuesPoolNames{};
@@ -290,25 +271,6 @@ namespace StallProbe
 				{ "max", maxMs }, { "over50", over(50) }, { "over100", over(100) }, { "over250", over(250) } };
 		}
 
-		/** @brief 0 for the player, 1 for the watched NPC. */
-		std::optional<std::size_t> WatchedActor(std::uint32_t a_formID)
-		{
-			if (a_formID == 0x14)
-				return 0;
-			if (a_formID && a_formID == g_state->watchedNpc.load(std::memory_order_acquire))
-				return 1;
-			return std::nullopt;
-		}
-
-		/** @brief Under watchMutex. */
-		void WatchRow(WatchedRow a_row, const void* a_geometry, std::uint32_t a_boneOffset, std::uint32_t a_boneRows)
-		{
-			const auto k = static_cast<std::size_t>(a_row);
-			g_state->watchedGeometry[k] = a_geometry;
-			g_state->watchedRows[k] = a_boneRows;
-			g_state->watchedBlock[k].store((std::uint64_t(a_boneOffset) << 32) | a_boneRows, std::memory_order_release);
-		}
-
 		/** @brief Writes both tables and the summary. At exit, on the exit step's thread; the threads that record may still run. */
 		void Report()
 		{
@@ -352,11 +314,10 @@ namespace StallProbe
 				NameCells(out, "r.", kRenderPartNames);
 				NameCells(out, "m.", kRenderMarkNames);
 				out << ",newest_camera_ns,newest_present_ns,poll_ns,up_start_ns,up_end_ns,capture_ns,yaw,pitch,drawn_yaw,drawn_pitch";
-				// Blank where a render has no value: no blend yet, no watched row, no upload.
-				out << ",values_seq,alpha_main,alpha_lane,cam_x,cam_y,cam_z,player_x,player_y,player_z,npc_x,npc_y,npc_z,phys_x,phys_y,phys_z,nphys_x,nphys_y,nphys_z";
+				// Blank where a render has no value, such as no blend yet.
+				out << ",values_seq,alpha_main,alpha_lane,cam_x,cam_y,cam_z";
 				for (const auto* name : kPointNames)
 					out << ',' << name << "_x," << name << "_y," << name << "_z";
-				out << ",player_heading,player_heading_newest,npc_heading,npc_heading_newest,phys_heading,phys_heading_newest,nphys_heading,nphys_heading_newest";
 				out << ",render_cpu_us,submit_cpu_us,reloc.seal,reloc.commit,reloc.poll,reloc.wait,reloc.queue,reloc.switch,reloc.submit,reloc.queued,reloc.switched,reloc.waits";
 				// The cameras' forward and right axes: a heading is not exact near the vertical.
 				for (const auto* name : { "snap", "drawn" })
@@ -388,18 +349,8 @@ namespace StallProbe
 					if (!std::isnan(r.alphaLane))
 						out << r.alphaLane;
 					point(r.haveEye, r.drawnEye);
-					// The upload job finished before the exit report; a later upload in the same ring entry leaves the row blank.
-					const auto& rows = s.drawnRows[r.valuesSeq % kDrawnRows];
-					const bool joined = r.valuesSeq && rows.seq.load(std::memory_order_acquire) == r.valuesSeq;
-					for (std::size_t k = 0; k < kWatched; ++k)
-						point(joined && rows.have[k], rows.at[k]);
 					for (std::size_t k = 0; k < r.points.size(); ++k)
 						point((r.havePoints >> k) & 1u, r.points[k]);
-					for (std::size_t k = 0; k < kWatched; ++k)
-						if (joined && rows.have[k])
-							out << ',' << rows.heading[k] << ',' << rows.newestHeading[k];
-						else
-							out << ",,";
 					const auto& moves = r.relocations;
 					out << ',' << static_cast<double>(r.renderCycles) * usPerCycle << ',' << static_cast<double>(r.submitCycles) * usPerCycle << ','
 					    << moves.sealUs << ',' << moves.commitUs << ',' << moves.pollUs << ',' << moves.waitUs << ',' << moves.queueUs << ',' << moves.switchUs << ','
@@ -788,14 +739,8 @@ namespace StallProbe
 
 	void SetWatchedNpc(std::uint32_t a_formID) noexcept
 	{
-		if (!On())
-			return;
-		auto& s = *g_state;
-		std::scoped_lock lock(s.watchMutex);
-		s.physicsSkin[1] = nullptr;
-		WatchRow(WatchedRow::Npc, nullptr, 0, 0);
-		WatchRow(WatchedRow::NpcPhysics, nullptr, 0, 0);
-		s.watchedNpc.store(a_formID, std::memory_order_release);
+		if (On())
+			g_state->watchedNpc.store(a_formID, std::memory_order_release);
 	}
 
 	std::uint32_t WatchedNpc() noexcept
@@ -808,46 +753,6 @@ namespace StallProbe
 		const auto k = static_cast<std::size_t>(a_point);
 		t_next.points[k] = a_position;
 		t_next.havePoints |= 1u << k;
-	}
-
-	void OnActorPalette(std::uint32_t a_formID, const void* a_geometry, std::uint32_t a_boneOffset, std::uint32_t a_boneRows) noexcept
-	{
-		auto& s = *g_state;
-		const auto who = WatchedActor(a_formID);
-		if (!who)
-			return;
-		const auto now = Util::ClockNs();
-		std::scoped_lock lock(s.watchMutex);
-		if (a_geometry && a_geometry == s.physicsSkin[*who]) {
-			WatchRow(*who ? WatchedRow::NpcPhysics : WatchedRow::PlayerPhysics, a_geometry, a_boneOffset, a_boneRows);
-			return;
-		}
-		// The geometry with the most bones (the body) keeps the watch while it is sampled; a later sample of it updates its block. One
-		// not sampled for a second (unequipped, or the 3D rebuilt) gives the watch up.
-		const auto row = *who ? WatchedRow::Npc : WatchedRow::Player;
-		const auto k = static_cast<std::size_t>(row);
-		if (s.watchedGeometry[k] != a_geometry && a_boneRows <= s.watchedRows[k] && now - s.watchedSeenNs[k] < 1'000'000'000)
-			return;
-		s.watchedSeenNs[k] = now;
-		WatchRow(row, a_geometry, a_boneOffset, a_boneRows);
-	}
-
-	void OnPhysicsSkin(std::uint32_t a_formID, const void* a_geometry) noexcept
-	{
-		if (!On() || !a_geometry)
-			return;
-		const auto who = WatchedActor(a_formID);
-		if (!who)
-			return;
-		std::scoped_lock lock(g_state->watchMutex);
-		// The newest skin named takes the watch: one moved while its 3D attached may be gone since.
-		g_state->physicsSkin[*who] = a_geometry;
-	}
-
-	std::pair<std::uint32_t, std::uint32_t> WatchedBlock(WatchedRow a_row) noexcept
-	{
-		const auto block = g_state->watchedBlock[static_cast<std::size_t>(a_row)].load(std::memory_order_acquire);
-		return { static_cast<std::uint32_t>(block >> 32), static_cast<std::uint32_t>(block) };
 	}
 
 	void OnValuesKick(std::uint64_t a_seq) noexcept
@@ -881,19 +786,6 @@ namespace StallProbe
 	void OnQueuedPresentWait(std::int64_t a_ns) noexcept
 	{
 		t_next.queuedPresentNs += a_ns;
-	}
-
-	void OnDrawnRows(std::uint64_t a_seq, const std::array<RE::NiPoint3, kWatched>& a_at, const std::array<float, kWatched>& a_heading,
-		const std::array<float, kWatched>& a_newestHeading, const std::array<bool, kWatched>& a_have) noexcept
-	{
-		auto& rows = g_state->drawnRows[a_seq % kDrawnRows];
-		rows.seq.store(0, std::memory_order_relaxed);
-		std::atomic_thread_fence(std::memory_order_release);
-		rows.at = a_at;
-		rows.heading = a_heading;
-		rows.newestHeading = a_newestHeading;
-		rows.have = a_have;
-		rows.seq.store(a_seq, std::memory_order_release);
 	}
 
 	void OnLookStep(std::int32_t a_counts, std::int32_t a_countsY) noexcept

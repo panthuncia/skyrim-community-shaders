@@ -159,25 +159,13 @@ namespace StallProbe
 	*/
 	void OnPresentationAlpha(float a_main, float a_lane) noexcept;
 
-	/** @brief The bodies whose drawn rows each render records. */
-	enum class WatchedRow : std::uint8_t
-	{
-		Player,
-		Npc,
-		PlayerPhysics,  // the player's skin whose bones HDT-SMP moved (OnPhysicsSkin)
-		NpcPhysics,     // the watched NPC's
-		kCount
-	};
-
-	inline constexpr auto kWatched = static_cast<std::size_t>(WatchedRow::kCount);
-
 	/** @brief The "watch" test command: the watched NPC's form id, 0 for none. Any thread. */
 	void SetWatchedNpc(std::uint32_t a_formID) noexcept;
 	std::uint32_t WatchedNpc() noexcept;
 
 	/**
-	* @brief Points each render records beside the watched bodies: a light the actor carries and the centre of its grass collision
-	* bodies, as drawn and as sampled last, and third person's camera: the pivot it orbits, and the newest snapshot's pivot and eye.
+	* @brief Points each render records of the player and the watched NPC: a light the actor carries and the centre of its grass collision
+	* bodies, as drawn and as sampled last. Also third person's camera: the pivot it orbits, and the newest snapshot's pivot and eye.
 	*/
 	enum class WatchedPoint : std::uint8_t
 	{
@@ -198,30 +186,8 @@ namespace StallProbe
 	/** @brief The thread that renders. */
 	void OnDrawnPoint(WatchedPoint a_point, const RE::NiPoint3& a_position) noexcept;
 
-	/**
-	* @brief DCLF's sampling job, only with the probe on: a skinned geometry of actor a_formID and its palette block. The watched actor's
-	* geometry with the most bones names the block its drawn body is read from. Any thread.
-	*/
-	void OnActorPalette(std::uint32_t a_formID, const void* a_geometry, std::uint32_t a_boneOffset, std::uint32_t a_boneRows) noexcept;
-
-	/**
-	* @brief Main thread, at the capture's HDT-SMP republish: a_geometry is a skin of actor a_formID that HDT-SMP moved after the actor's
-	* own publish. OnActorPalette then takes its block for WatchedRow::PlayerPhysics or NpcPhysics.
-	*/
-	void OnPhysicsSkin(std::uint32_t a_formID, const void* a_geometry) noexcept;
-
-	/** @brief The palette block (bone offset, rows) of a_row; rows 0 for none. Any thread. */
-	std::pair<std::uint32_t, std::uint32_t> WatchedBlock(WatchedRow a_row) noexcept;
-
-	/** @brief The thread that renders: the upload job a_seq makes this render's rows. */
+	/** @brief The thread that renders: the upload job a_seq (stall-values.csv) makes this render's rows. */
 	void OnValuesKick(std::uint64_t a_seq) noexcept;
-
-	/**
-	* @brief DCLF's upload job a_seq, once its drawn rows are final: the watched bodies' positions, and their headings in radians as
-	* drawn and as sampled last. a_have is false for a body with no block. Any thread.
-	*/
-	void OnDrawnRows(std::uint64_t a_seq, const std::array<RE::NiPoint3, kWatched>& a_at, const std::array<float, kWatched>& a_heading,
-		const std::array<float, kWatched>& a_newestHeading, const std::array<bool, kWatched>& a_have) noexcept;
 
 	/** @brief The "look" test command: mouse counts went into the poll now. Any thread. */
 	void OnLookStep(std::int32_t a_counts, std::int32_t a_countsY = 0) noexcept;
@@ -280,7 +246,6 @@ namespace StallProbe
 		SampleMark,        // the sampled rows marked
 		SampleShading,     // the shading rows (value: items)
 		SampleRegistered,  // the registered game-side pools
-		SamplePalettes,    // the items loop's palettes, summed: begin is the engine's palette update, end - begin the copy (value: rows, value2: copy us)
 		KickStep,          // a step of the kick (value: 0 frame start of the registered pools, 1 plans and job, 2 registered kicks, 3 palette kicks, 4 dispatch; 100 one pool's frame start, named)
 		kCount
 	};
@@ -391,12 +356,7 @@ namespace StallProbe
 	inline void SetWatchedNpc(std::uint32_t) noexcept {}
 	inline std::uint32_t WatchedNpc() noexcept { return 0; }
 	inline void OnDrawnPoint(WatchedPoint, const RE::NiPoint3&) noexcept {}
-	inline void OnActorPalette(std::uint32_t, const void*, std::uint32_t, std::uint32_t) noexcept {}
-	inline void OnPhysicsSkin(std::uint32_t, const void*) noexcept {}
-	inline std::pair<std::uint32_t, std::uint32_t> WatchedBlock(WatchedRow) noexcept { return {}; }
 	inline void OnValuesKick(std::uint64_t) noexcept {}
-	inline void OnDrawnRows(std::uint64_t, const std::array<RE::NiPoint3, kWatched>&, const std::array<float, kWatched>&,
-		const std::array<float, kWatched>&, const std::array<bool, kWatched>&) noexcept {}
 	inline void OnValuesJob(const ValuesJob&) noexcept {}
 	inline void NameValuesPool(std::size_t, const char*) noexcept {}
 	inline void OnQueuedPresentWait(std::int64_t) noexcept {}
