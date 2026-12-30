@@ -160,13 +160,6 @@ namespace DCLF::Features::Water::WaterScene
 			a_derivation.reason = Ineligible::None;
 		}
 
-		std::uint32_t WaterVariants(const Api::MaterialPortDerivation& a_derivation)
-		{
-			return ClassifyLeaf(a_derivation.property, a_derivation.leaf).attributes;
-		}
-
-		constexpr std::string_view kVariantNames[] = { "lod", "wading", "hint-13", "vertex-colours", "flowmap", "skinned" };
-
 		template <class Variable, std::size_t N>
 		void WriteRows(const std::array<Port::Row, N>& a_rows, std::uint32_t a_count, const StageLayout& a_layout, float* a_out)
 		{
@@ -338,8 +331,6 @@ namespace DCLF::Features::Water::WaterScene
 			.derive = &DeriveWater,
 			.evaluate = &EvaluateWater,
 			.shading = &SampleWaterShading,
-			.variants = &WaterVariants,
-			.variantNames = kVariantNames,
 		};
 		a_context.RegisterMaterialPort(port);
 		SceneWriter::FollowCall(SWF_HOOK_WATER_NORMALS_UPDATE, &OnWaterNormalsUpdate);

@@ -72,7 +72,7 @@ namespace SceneRenderer::Api
 		RE::BSFixedString& sourcePath;
 	};
 
-	// A derive writes out and reason, where None means drawn. For variants, out is null.
+	// A derive writes out and reason, where None means drawn.
 	class MaterialPortDerivation
 	{
 	public:
@@ -152,8 +152,6 @@ namespace SceneRenderer::Extensions
 		decltype(Api::MaterialPortContribution::derive) derive = nullptr;
 		decltype(Api::MaterialPortContribution::evaluate) evaluate = nullptr;
 		decltype(Api::MaterialPortContribution::shading) shading = nullptr;
-		decltype(Api::MaterialPortContribution::variants) variants = nullptr;
-		std::span<const std::string_view> variantNames;
 		decltype(Api::MaterialPortContribution::emissiveOf) emissiveOf = nullptr;
 		decltype(Api::MaterialPortContribution::colourOf) colourOf = nullptr;
 	};

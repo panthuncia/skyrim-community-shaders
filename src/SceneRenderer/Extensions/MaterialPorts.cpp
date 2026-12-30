@@ -96,8 +96,6 @@ namespace SceneRenderer::Extensions
 			entry.derive = port.derive;
 			entry.evaluate = port.evaluate;
 			entry.shading = port.shading;
-			entry.variants = port.variants;
-			entry.variantNames = port.variantNames;
 			entry.emissiveOf = port.emissiveOf;
 			entry.colourOf = port.colourOf;
 		}
