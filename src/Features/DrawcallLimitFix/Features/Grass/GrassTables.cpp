@@ -76,9 +76,8 @@ namespace DCLF::Features::Grass
 			kSunDirection,
 			kSunDiffuse = kSunDirection + 3,
 			kSunAmbient = kSunDiffuse + 3,
-			kCamera = kSunAmbient + 3,  // 1 with the world camera, then its position and its frustum's top
-			kCameraPosition,
-			kCameraTop = kCameraPosition + 3,
+			kCamera = kSunAmbient + 3,  // 1 with the world camera, then its frustum's top
+			kCameraTop,
 			kAlphaParams,                   // two floats
 			kFadeClock = kAlphaParams + 2,  // the engine's frame times (BSShaderManager::State timerValues[1]) summed over the captures
 			kGameValues,
@@ -104,10 +103,6 @@ namespace DCLF::Features::Grass
 			}
 			if (auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::Main::WorldRootCamera())) {
 				a_out[kCamera] = 1.0f;
-				const auto& translate = camera->world.translate;
-				a_out[kCameraPosition] = translate.x;
-				a_out[kCameraPosition + 1] = translate.y;
-				a_out[kCameraPosition + 2] = translate.z;
 				a_out[kCameraTop] = std::abs(camera->GetRuntimeData2().viewFrustum.fTop);
 			}
 			a_out[kAlphaParams] = Engine::Global<float>(Address::kAlphaParams);
@@ -689,9 +684,9 @@ namespace DCLF::Features::Grass
 				const float now = WindTimeBase();
 				a_tables.prevTimeBase = last == ~0u ? now : a_tables.timeBase;
 				a_tables.timeBase = now;
-				const RE::NiPoint3 eye{ Taken(kCameraPosition), Taken(kCameraPosition + 1), Taken(kCameraPosition + 2) };
+				const auto& eye = FrameGlobals::Current().eye;
 				a_tables.wind = {};
-				a_tables.windy = globals::features::grassCollision.StepSharedWind(eye, a_tables.timeBase - a_tables.prevTimeBase, a_tables.wind);
+				a_tables.windy = globals::features::grassCollision.StepSharedWind({ eye[0], eye[1], eye[2] }, a_tables.timeBase - a_tables.prevTimeBase, a_tables.wind);
 			}
 			WriteWind(a_tables, row);
 			row.timeBase = a_tables.timeBase;
