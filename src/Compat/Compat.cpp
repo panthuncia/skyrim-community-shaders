@@ -25,7 +25,6 @@ namespace Compat
 			{ "Improved Camera SE", L"ImprovedCameraSE.dll" },
 			{ "CBPC", L"cbp.dll" },
 			{ "HDT-SMP", L"hdtSMP64.dll" },
-			{ "Active Ragdoll", L"activeragdoll.dll" },
 			{ "EVLaS", L"EVLaS.dll" },
 			{ "Windswept Tree LOD", L"K747_LodWind.dll" },
 			{ "SSE Display Tweaks", L"SSEDisplayTweaks.dll" },
@@ -37,75 +36,23 @@ namespace Compat
 		} };
 		static_assert(std::ranges::none_of(kKnown, [](const Known& a_known) { return a_known.dll.empty(); }), "a Mod has no row in kKnown");
 
-		// CS asks nothing about these. Their names in the log help to read a report.
-		constexpr Known kNamedOnly[] = {
-			{ "SmoothCam", L"SmoothCam.dll" },
-			{ "TrueHUD", L"TrueHUD.dll" },
-			{ "Detection Meter", L"MaxsuDetectionMeter.dll" },
-			{ "Local Map Color", L"Luckycheech_LocalMap_Color.dll" },
-			{ "Compass Navigation Overhaul", L"CompassNavigationOverhaul.dll" },
-			{ "Infinity UI", L"InfinityUI.dll" },
-			{ "moreHUD", L"AHZmoreHUDPlugin.dll" },
-			{ "dMenu", L"dmenu.dll" },
-			{ "Better Third Person Selection", L"BetterThirdPersonSelection.dll" },
-			{ "FLICK", L"FUCK.dll" },
-			{ "DynDOLOD DLL", L"DynDOLOD.dll" },
-			{ "Open Animation Replacer", L"OpenAnimationReplacer.dll" },
-			{ "Animation Motion Revolution", L"AnimationMotionRevolution.dll" },
-			{ "Animation Queue Fix", L"AnimationQueueFix.dll" },
-			{ "True Directional Movement", L"TrueDirectionalMovement.dll" },
-			{ "NPC AI Process Position Fix", L"MaxsuAIProcessFix.dll" },
-			{ "Actor Limit Fix", L"ActorLimitFix.dll" },
-			{ "Skyrim Souls RE", L"SkyrimSoulsRE.dll" },
-			{ "Papyrus Tweaks", L"PapyrusTweaks.dll" },
-			{ "powerofthree's Tweaks", L"po3_Tweaks.dll" },
-			{ "Scrambled Bugs", L"ScrambledBugs.dll" },
-			{ "JContainers", L"JContainers64.dll" },
-			{ "MCM Helper", L"MCMHelper.dll" },
-			{ "Keyword Item Distributor", L"po3_KeywordItemDistributor.dll" },
-			{ "Spell Perk Item Distributor", L"po3_SpellPerkItemDistributor.dll" },
-			{ "SkyPatcher", L"SkyPatcher.dll" },
-			{ "MergeMapper", L"MergeMapper.dll" },
-			{ "Magelight UI", L"Magelight.dll" },
-			{ "Prisma UI", L"PrismaUI.dll" },
-			{ "CinematicClash", L"CinematicClash.dll" },
-			{ "Media Keys Fix", L"MediaKeysFix.dll" },
-		};
-
 		std::array<std::atomic<bool>, static_cast<std::size_t>(Mod::Count)> g_loaded{};
-		std::atomic<bool> g_detected{ false };
 	}
 
 	void Detect()
 	{
-		if (g_detected.exchange(true, std::memory_order_acq_rel))
-			return;
 		std::string found;
-		const auto detect = [&](const Known& a_mod) {
-			const bool loaded = ::GetModuleHandleW(std::wstring(a_mod.dll).c_str()) != nullptr;
-			if (loaded)
-				found += (found.empty() ? "" : ", ") + std::string(a_mod.name);
-			return loaded;
-		};
-		for (std::size_t i = 0; i < kKnown.size(); ++i)
-			g_loaded[i].store(detect(kKnown[i]), std::memory_order_release);
-		for (const auto& mod : kNamedOnly)
-			(void)detect(mod);
-		logger::info("[Compat] known mods loaded: {}", found.empty() ? "none" : found);
+		for (std::size_t i = 0; i < kKnown.size(); ++i) {
+			const auto& mod = kKnown[i];
+			if (!::GetModuleHandleW(mod.dll.data()))
+				continue;
+			g_loaded[i].store(true, std::memory_order_release);
+			found += fmt::format("{}{}", found.empty() ? "" : ", ", mod.name);
+		}
+		logger::info("[Compat] loaded mods that CS works around: {}", found.empty() ? "none" : found);
 	}
 
 	bool IsLoaded(Mod a_mod) { return g_loaded[static_cast<std::size_t>(a_mod)].load(std::memory_order_acquire); }
 
-	std::string_view Name(Mod a_mod) { return kKnown[static_cast<std::size_t>(a_mod)].name; }
-
 	std::wstring_view Dll(Mod a_mod) { return kKnown[static_cast<std::size_t>(a_mod)].dll; }
-
-	std::span<const Mod> UncheckedHavokMods()
-	{
-		// PLANCK drives ragdolls from the physics jobs. Not listed: SmoothCam (its casts run inside the player phase, which never runs beside
-		// the step), True Directional Movement (its one cast takes the world's read lock, and it writes no field the step reads) and Precision
-		// (Compat/Precision.h keeps its work off the step).
-		static constexpr std::array kUnchecked{ Mod::ActiveRagdoll };
-		return kUnchecked;
-	}
 }

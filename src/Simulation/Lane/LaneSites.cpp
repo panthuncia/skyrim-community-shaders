@@ -12,7 +12,6 @@
 #include "Testing/ChainHookTest.h"
 #include "Testing/Testing.h"
 #include "Utils/FrameTiming.h"
-#include "Utils/Switches.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <array>
@@ -100,7 +99,7 @@ namespace Simulation::Lane
 			/** @brief The player's main iteration. It never runs beside the tail's Havok step. */
 			static void RunPhase(RE::Main* a_main)
 			{
-				Physics::FrontBegin();
+				const Physics::WorldHold world;
 				{
 					const Trace::Scope traced(Trace::Part::Player, "Main::UpdatePlayer");
 					func(a_main);
@@ -110,7 +109,7 @@ namespace Simulation::Lane
 					const Trace::Scope traced(Trace::Part::Player, "player movement and animation");
 					PlayerMovementAndAnimation();
 				}
-				Physics::FrontEnd();
+				Physics::PlayerPhaseEnds();
 			}
 			static void thunk(RE::Main* a_main)
 			{
@@ -155,14 +154,8 @@ namespace Simulation::Lane
 		{
 			static void thunk(RE::Main* a_main)
 			{
-				// The frame-job wait follows at once. Only a lane pass's has the lane's jobs beside it.
-				if (g_watch.armed && g_pass.active && g_pass.lane && !g_overlapPass) {
-					g_watch.windows.fetch_add(1, std::memory_order_relaxed);
-					g_watch.window.store(true, std::memory_order_release);
-				}
-				if (g_pass.active)
-					return;
-				func(a_main);
+				if (!g_pass.active)
+					func(a_main);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -172,10 +165,8 @@ namespace Simulation::Lane
 		{
 			static std::uintptr_t thunk(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d)
 			{
-				if (g_mainOnly) {
-					g_skips.fetch_add(1, std::memory_order_relaxed);
+				if (g_mainOnly)
 					return 0;
-				}
 				const Trace::Scope traced(Trace::Part::EngineCall, kCallNames[static_cast<std::size_t>(C)]);
 				return func(a, b, c, d);
 			}
@@ -190,10 +181,8 @@ namespace Simulation::Lane
 				// Until the capture, for HDT-SMP's bone writes.
 				if constexpr (C == DeltaCall::TempEffects)
 					Tail::OpenWindow(Tail::WindowSite::TempEffects);
-				if (g_mainOnly) {
-					g_skips.fetch_add(1, std::memory_order_relaxed);
+				if (g_mainOnly)
 					return;
-				}
 				const Trace::Scope traced(Trace::Part::EngineCall, kDeltaCallNames[static_cast<std::size_t>(C)]);
 				func(a_this, a_delta);
 			}
@@ -213,10 +202,8 @@ namespace Simulation::Lane
 		{
 			static std::uintptr_t thunk(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d)
 			{
-				if (g_chainDecoupled.load(std::memory_order_acquire)) {
-					g_chainSkips.fetch_add(1, std::memory_order_relaxed);
+				if (g_chainDecoupled.load(std::memory_order_acquire))
 					return 0;
-				}
 				return func(a, b, c, d);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -252,21 +239,14 @@ namespace Simulation::Lane
 		/** @brief The first callback after the frame-job wait. Main thread. */
 		void AtFrameJobsJoined()
 		{
-			if (!Tail::g_outstanding.load(std::memory_order_acquire))
-				g_watch.window.store(false, std::memory_order_release);
 			if (!g_pass.active)
 				return;
-			// Every engine and host thread exists by then.
-			if (g_watch.on && !g_watch.armed && g_totalPasses.load(std::memory_order_relaxed) >= 2000)
-				ArmDeltaWatch();
 			if (g_pass.lane)
 				LeaveLaneTime();
 			// A rider's 3D follows its mount's, which the tail's world pass updates.
 			if (Tail::g_outstanding.load(std::memory_order_acquire)) {
-				if (auto* player = RE::PlayerCharacter::GetSingleton(); player && player->IsOnMount()) {
-					Tail::g_stats.mountedJoins.fetch_add(1, std::memory_order_relaxed);
+				if (auto* player = RE::PlayerCharacter::GetSingleton(); player && player->IsOnMount())
 					Tail::Join(Tail::JoinReason::Other);
-				}
 			}
 			{
 				const Trace::Scope traced(Trace::Part::Player, "player 3D");
@@ -291,8 +271,6 @@ namespace Simulation::Lane
 				}
 			} else {
 				g_totalMainOnly.fetch_add(1, std::memory_order_relaxed);
-				if (Tail::g_outstanding.load(std::memory_order_acquire))
-					Tail::g_stats.passesBeside.fetch_add(1, std::memory_order_relaxed);
 			}
 			g_pass.active = false;
 			g_mainOnly = false;
@@ -327,6 +305,7 @@ namespace Simulation::Lane
 
 	void Install()
 	{
+		g_havokFrameDelta = reinterpret_cast<float*>(REL::RelocationID(512262, 389090).address());
 		g_frameAnimTime = reinterpret_cast<float*>(REL::RelocationID(516940, 403447).address());
 		g_complex = reinterpret_cast<std::uint32_t*>(REL::RelocationID(516932, 403438).address());
 		::Testing::ChainHookTest::InstallLane();
@@ -423,7 +402,7 @@ namespace Simulation::Lane
 			RenderGraph::Fatal("simulation lane", "the frame-job wait could not be hooked");
 		g_installed = true;
 		::Testing::RegisterExitReport([] { logger::info("{}", StatsLine()); });
-		Tail::g_available = Tail::Install(REL::RelocationID(35565, 36564).address());
+		Tail::Install();
 		logger::info("[Lane] installed at {} Hz: Main::Update split into the main iteration and the lane step, on a fixed grid", GetRate());
 	}
 
@@ -431,15 +410,6 @@ namespace Simulation::Lane
 	{
 		if (!g_installed)
 			return;
-		g_watch.on = Switches::On("CS_SIM_LANE_WATCH");
-		if (g_watch.on)
-			::Testing::RegisterExitReport([] { logger::info("{}", DeltaWatchLines()); });
-		if (Switches::On("CS_SIM_LANE_PROBE")) {
-			if (auto* events = RE::ScriptEventSourceHolder::GetSingleton()) {
-				events->AddEventSink<RE::TESHitEvent>(&g_hitProbe);
-				g_probing = true;
-			}
-		}
 		auto* slot = reinterpret_cast<ShaderTimerFn*>(REL::RelocationID(527658, 414570).address());
 		if (!*slot || *slot == &ShaderTimer) {
 			logger::warn("[Lane] the shader timers' callback is not set; its deltas follow the lane step on lane passes");

@@ -11,15 +11,14 @@
 #include <rhi_interop_vulkan.h>
 #include <rhi_memcheck.h>
 
-#include "DxvkLoader.h"
 #include "RenderGraph/DeviceFeatures.h"
 #include "RenderGraph/Frame/SizeHistory.h"
 #include "RenderGraph/GraphSwitches.h"
 #include "RenderGraph/MemoryWait.h"
 #include "RenderGraph/PassCapture.h"
 #include "RenderGraphRuntimeInternal.h"
-#include "Scheduling/EngineJobs.h"
 #include "Utils/CompiledShaders.h"
+#include "Utils/FileSystem.h"
 
 namespace
 {
@@ -238,12 +237,12 @@ void RenderGraphRuntime::MakeGraphHost(std::unique_ptr<Impl>& state)
 			if (RenderGraph::Frame::Driver::MismatchFatal())
 				RenderGraph::Fatal("sealed write", fmt::format("{}. Development builds stop here (CS_ORG_MISMATCH_FATAL=0 logs it instead).", a_message));
 		});
-		// A thread that waits for a later stage of the frame, or while it holds the sequencer, can close a circle.
-		org::runtime::SetWaitOrderHooks({ &Scheduling::EngineJobs::BeforeRenderSafe, [](std::string_view a_message) {
-											 logger::error("[ORG] wait order: {}", a_message);
-											 if (RenderGraph::Frame::Driver::MismatchFatal())
-												 RenderGraph::Fatal("wait order", fmt::format("{}. Development builds stop here (CS_ORG_MISMATCH_FATAL=0 logs it instead).", a_message));
-										 } });
+		// A thread that waits for a later stage of the frame while it holds the sequencer can close a circle.
+		org::runtime::SetWaitOrderViolation([](std::string_view a_message) {
+			logger::error("[ORG] wait order: {}", a_message);
+			if (RenderGraph::Frame::Driver::MismatchFatal())
+				RenderGraph::Fatal("wait order", fmt::format("{}. Development builds stop here (CS_ORG_MISMATCH_FATAL=0 logs it instead).", a_message));
+		});
 		// Before any build, since packets bind it. DCLF's frame values need it.
 		auto timeline = std::make_shared<rhi::TimelinePtr>();
 		if ((*state->device)->CreateTimeline(*timeline, 0, "CS frame values") != rhi::Result::Ok || !*timeline)
@@ -359,7 +358,7 @@ void RenderGraphRuntime::Activate(std::unique_ptr<Impl>& state)
 void RenderGraphRuntime::StartShaderCompiler()
 {
 	// From CS's runtime folder, since another dxcompiler.dll without SPIR-V may already be loaded.
-	const std::filesystem::path compilerDirectory = DxvkLoader::GetRuntimeDir();
+	const std::filesystem::path compilerDirectory = Util::PathHelpers::GetRuntimeDir();
 	impl->shaderCompiler = std::make_unique<org::services::ShaderCompiler>(std::filesystem::path{}, compilerDirectory, Util::SharedShaderStore());
 	// DCLF points it at its build pump once it compiles stages.
 	impl->shaderCompiler->Configure([](org::services::ServiceTask a_task) {

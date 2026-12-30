@@ -4,7 +4,6 @@
 #include "RadeonPanel.h"
 
 #include "Diagnostics/Capture/Section.h"
-#include "DxvkLoader.h"
 #include "GameExit.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
@@ -545,7 +544,7 @@ namespace Diagnostics::Sections::Radeon
 			logger::info("[AMD capture] no AMD display adapter: the tool is not started");
 			return;
 		}
-		const auto runtime = DxvkLoader::GetRuntimeDir();
+		const auto runtime = Util::PathHelpers::GetRuntimeDir();
 		const auto toolDir = runtime.empty() ? std::filesystem::path{} : runtime / kToolFolder;
 		const auto exe = toolDir / kToolExe;
 		std::error_code error;

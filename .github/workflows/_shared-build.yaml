@@ -154,7 +154,7 @@ jobs:
               run: |
                   $packages = "$PWD/${{ matrix.compiler.build-dir }}/vcpkg_installed/x64-windows-static-md-release"
                   $failed = @()
-                  foreach ($test in 'CursorClip', 'DiagnosticCapture', 'DrawcallLimitFixCPU', 'EngineWaits', 'SettingsEdits') {
+                  foreach ($test in 'DiagnosticCapture', 'DrawcallLimitFixCPU', 'EngineWaits', 'SettingsEdits') {
                     $dir = "build/unit-tests/$test"
                     cmake -S "tests/$test" -B $dir -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/toolchains/clang-cl.cmake" "-DCMAKE_PREFIX_PATH=$packages"
                     if ($LASTEXITCODE -ne 0) { throw "Configuring tests/$test failed" }

@@ -912,7 +912,7 @@
     "feature.camera_latency_fix.debug_corrected": "Renders: %llu, corrected: %llu, reset at cuts: %llu",
     "feature.camera_latency_fix.debug_correction": "Correction: mean %.2f deg, max %.2f deg",
     "feature.camera_latency_fix.debug_early_poll": "Early polls: %llu, Poll controls jobs skipped: %llu, polled: %llu",
-    "feature.camera_latency_fix.debug_input_clip": "Cursor confined: %s (confined %llu times, released %llu)",
+    "feature.camera_latency_fix.debug_input_clip": "Cursor confined: %s",
     "feature.camera_latency_fix.debug_input_clip_no": "no",
     "feature.camera_latency_fix.debug_input_clip_yes": "yes",
     "feature.camera_latency_fix.debug_input_pad": "Gamepad: %s, polls: %llu",

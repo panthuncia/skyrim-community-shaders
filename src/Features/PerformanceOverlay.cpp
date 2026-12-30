@@ -1590,9 +1590,8 @@ void PerformanceOverlay::UpdateMetrics()
 	state.lastUpdateTime = now;
 
 	// Raw Input reports only while the mouse moves, so a still mouse reads 0.
-	Input::Thread::Stats input;
-	if (Input::Thread::Running()) {
-		input = Input::Thread::GetStats();
+	const auto input = Input::Thread::Read();
+	if (input.source != Input::Thread::Source::None) {
 		const std::uint64_t mouse = input.reports + input.fallbackReads;
 		if (state.inputSeen && deltaTime > 0.0f)
 			state.inputRateHistory.Push(static_cast<float>(static_cast<double>(mouse - state.lastMouseEvents) / deltaTime));

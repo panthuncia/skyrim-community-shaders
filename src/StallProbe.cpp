@@ -3,7 +3,6 @@
 #if !defined(CS_RELEASE_PROFILE)
 
 #	include "RenderGraph/Native/Native.h"
-#	include "Simulation/Lane/Physics.h"
 #	include "Snapshot/Publication.h"
 #	include "Testing/Testing.h"
 #	include "Utils/CameraAngles.h"
@@ -123,8 +122,8 @@ namespace StallProbe
 			LookHop hop = LookHop::kCount;
 			float yaw = 0.0f, value = 0.0f, value2 = 0.0f, camera = 0.0f, target = 0.0f, node = 0.0f;
 			std::uint64_t id = 0;
-			// The player's data.location, third-person root, its root bone and character controller, and the world camera.
-			RE::NiPoint3 location, root, bone, controller, cameraAt;
+			// The player's data.location, third-person root and its root bone, and the world camera.
+			RE::NiPoint3 location, root, bone, cameraAt;
 		};
 		// Each timed frame job adds a hop to the ten or so of an update, so a run of some minutes can fill it.
 		constexpr std::size_t kHops = 1 << 19;
@@ -138,12 +137,12 @@ namespace StallProbe
 			std::uint32_t thread = 0, value = 0, value2 = 0;
 			GroupPart part = GroupPart::kCount;
 		};
-		constexpr const char* kGroupPartNames[static_cast<std::size_t>(GroupPart::kCount)] = { "open", "barrier", "start", "seal", "end", "member", "kick",
+		constexpr const char* kGroupPartNames[static_cast<std::size_t>(GroupPart::kCount)] = { "start", "seal", "end", "member", "kick",
 			"sample_job", "sample_begin", "sample_list", "sample_root_views", "sample_items", "sample_items_work", "sample_roots",
 			"sample_mark", "sample_shading", "sample_registered", "kick_step" };
 		constexpr const char* kHopNames[static_cast<std::size_t>(LookHop::kCount)] = { "poll", "agent_in", "agent_out", "delta_in",
 			"delta_out", "player_in", "player_out", "camera_state", "capture", "camera_out", "sample_in", "sample_out", "draw_in", "draw_out",
-			"update_end", "job_end", "player_moved", "stage", "barrier", "group_in", "group_out" };
+			"update_end", "job_end", "player_moved", "stage", "group_in", "group_out" };
 		constexpr const char* kUpdatePlayerSite = "Main::UpdatePlayer (in Main::Update)";
 
 		struct State
@@ -152,7 +151,7 @@ namespace StallProbe
 			std::array<std::atomic<std::uint32_t>, kMaxSlots> siteThread{};
 			std::array<std::atomic<std::uint32_t>, kMaxSlots> siteCalls{};
 			std::array<bool, kMaxSlots> siteCounted{};
-			std::array<bool, kMaxSlots> siteJob{};  // a serving-thread frame job's slot
+			std::atomic<const std::unordered_map<std::uintptr_t, std::uint32_t>*> jobSlots{ nullptr };  // by a frame job's function. Never freed
 			std::array<const char*, kMaxSlots> siteNames{};
 			std::array<std::int64_t, kParts> partTicks{};  // game thread
 			std::string slow;                              // game thread: this update's SlowScope steps
@@ -370,13 +369,12 @@ namespace StallProbe
 			}
 			{
 				std::ofstream out(directory / "stall-hops.csv");
-				out << "ns,thread,hop,yaw,value,value2,camera,target,node,id,loc_x,loc_y,loc_z,root_x,root_y,root_z,bone_x,bone_y,bone_z,cc_x,"
-					   "cc_y,cc_z,cam_x,cam_y,cam_z\n";
+				out << "ns,thread,hop,yaw,value,value2,camera,target,node,id,loc_x,loc_y,loc_z,root_x,root_y,root_z,bone_x,bone_y,bone_z,cam_x,cam_y,cam_z\n";
 				const auto hops = std::min(s.hopCount.load(std::memory_order_acquire), kHops);
 				for (std::size_t i = 0; i < hops; ++i) {
 					const auto& h = s.hops[i];
 					out << h.ns << ',' << h.thread << ',' << kHopNames[static_cast<std::size_t>(h.hop)] << ',' << h.yaw << ',' << h.value << ',' << h.value2 << ',' << h.camera << ',' << h.target << ',' << h.node << ',' << h.id;
-					for (const auto* p : { &h.location, &h.root, &h.bone, &h.controller, &h.cameraAt })
+					for (const auto* p : { &h.location, &h.root, &h.bone, &h.cameraAt })
 						PointCells(out, *p);
 					out << '\n';
 				}
@@ -541,11 +539,9 @@ namespace StallProbe
 	{
 		if (!On() || a_slot >= kMaxSlots)
 			return;
-		const std::string_view name = a_name;
 		g_state->siteNames[a_slot] = a_name;
 		g_state->siteCounted[a_slot] = a_counted;
-		g_state->siteJob[a_slot] = name.starts_with("job ");
-		if (name == kUpdatePlayerSite)
+		if (std::string_view(a_name) == kUpdatePlayerSite)
 			g_state->updatePlayerSlot = a_slot;
 	}
 
@@ -560,12 +556,27 @@ namespace StallProbe
 			s.update.updatePlayerStartNs = s.update.updatePlayerEndNs - ToNs(a_ticks);
 			s.update.pollNs = s.lastPollNs.load(std::memory_order_acquire);
 		}
-		// The player's positions as each frame job ends show which job moves the body.
-		if (s.siteJob[a_slot])
-			OnLookHop(LookHop::JobEnd, static_cast<float>(a_slot));
 		// The first call names the site's thread, so a sampler can be pointed at the serving thread.
 		if (!s.siteThread[a_slot].exchange(::GetCurrentThreadId(), std::memory_order_relaxed))
 			logger::info("[StallProbe] site {} first ran on thread {}", s.siteNames[a_slot], ::GetCurrentThreadId());
+	}
+
+	void SetJobSlots(std::unordered_map<std::uintptr_t, std::uint32_t> a_slots)
+	{
+		g_state->jobSlots.store(new std::unordered_map(std::move(a_slots)), std::memory_order_release);
+	}
+
+	void JobEnds(std::uintptr_t a_function, std::int64_t a_ticks) noexcept
+	{
+		const auto* slots = g_state->jobSlots.load(std::memory_order_acquire);
+		if (!slots)
+			return;
+		const auto slot = slots->find(a_function);
+		if (slot == slots->end())
+			return;
+		SiteTime(slot->second, a_ticks);
+		// The player's positions as each frame job ends show which job moves the body.
+		OnLookHop(LookHop::JobEnd, static_cast<float>(slot->second));
 	}
 
 	void UpdateEnd(std::int64_t a_end, std::int64_t a_ticks) noexcept
@@ -873,17 +884,6 @@ namespace StallProbe
 				hop.root = third->world.translate;
 			if (const auto* bone = s.bone.load(std::memory_order_acquire))
 				hop.bone = bone->world.translate;
-			// Not beside the lane tail's Havok step. The hold on that step is one bit, so only the main thread may take it; elsewhere the
-			// column keeps its last value.
-			if (const auto* controller = mainThread ? player->GetCharController() : nullptr; controller && Simulation::Physics::QuietBegin()) {
-				RE::hkVector4 position;
-				controller->GetPosition(position, false);
-				Simulation::Physics::QuietEnd();
-				const float scale = RE::bhkWorld::GetWorldScaleInverse();
-				const float* quad = reinterpret_cast<const float*>(&position.quad);  // m128_f32 is MSVC-only
-				hop.controller = { quad[0] * scale, quad[1] * scale, quad[2] * scale };
-			} else if (at > 0)
-				hop.controller = s.hops[at - 1].controller;
 		}
 		s.hops[at] = hop;
 	}

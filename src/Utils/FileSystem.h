@@ -89,6 +89,12 @@ namespace Util
 		std::filesystem::path GetCommunityShaderPath();
 
 		/**
+		 * The folder of the DLLs CS ships: "CommunityShaders" / "bin" beside CS's own DLL, for the mod managers' virtual file systems.
+		 * Empty when CS's DLL has no known path.
+		 */
+		std::filesystem::path GetRuntimeDir();
+
+		/**
 		 * Gets the CommunityShaders_ImGui.ini file path
 		 * @return Data / "SKSE" / "Plugins" / "CommunityShaders_ImGui.ini"
 		 */

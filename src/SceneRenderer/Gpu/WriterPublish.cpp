@@ -16,7 +16,6 @@
 #include "SceneRenderer/Shading/MaterialWrites.h"
 
 #include "RenderGraph/FrameAnchors.h"
-#include "Scheduling/EngineJobs.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Step.h"
 #include "Utils/Switches.h"

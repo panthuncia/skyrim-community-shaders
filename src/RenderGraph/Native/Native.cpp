@@ -1,13 +1,13 @@
 #include "RenderGraph/Native/Native.h"
 #include "Snapshot/EngineReads.h"
 
-#include "DxvkLoader.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/RenderDoc.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "RenderGraph/Fatal.h"
 #include "Utils/CodeAddress.h"
+#include "Utils/Modules.h"
 #include "Utils/Switches.h"
 #include "Utils/WinApi.h"
 
@@ -85,9 +85,9 @@ namespace RenderGraph::Engine::Native
 			return std::ranges::contains(overlays, file) || (a_path.substr(0, a_path.size() - file.size()) == a_gameFolder && std::ranges::contains(graphics, file));
 		}
 
-		/** @brief Logs overlays, injectors and proxy DLLs, which no plugin list shows. Those that can wrap the presents come with version and
+		/** @brief Logs the SKSE plugins' files, then the overlays, injectors and proxy DLLs. Those that can wrap the presents come with version and
 		*  product. */
-		void LogOtherModules()
+		void LogModules()
 		{
 			const auto lower = [](std::wstring a_text) {
 				::CharLowerBuffW(a_text.data(), static_cast<DWORD>(a_text.size()));
@@ -104,13 +104,17 @@ namespace RenderGraph::Engine::Native
 			wchar_t exe[1024]{};
 			std::wstring gameFolder = lower(std::wstring(exe, ::GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(std::size(exe)))));
 			gameFolder.resize(gameFolder.find_last_of(L'\\') + 1);
-			std::string out;
+			std::string plugins, out;
 			for (const auto module : modules) {
 				wchar_t buffer[1024]{};
 				const std::wstring path(buffer, ::GetModuleFileNameW(module, buffer, static_cast<DWORD>(std::size(buffer))));
 				const auto key = lower(path);
-				if (path.empty() || key.starts_with(system) || key.contains(L"\\skse\\plugins\\"))
+				if (path.empty() || key.starts_with(system))
 					continue;
+				if (key.contains(L"\\skse\\plugins\\")) {
+					plugins += fmt::format("{}{}", plugins.empty() ? "" : ", ", Util::ModuleFileName(module));
+					continue;
+				}
 				out += fmt::format("{}{}", out.empty() ? "" : "; ", stl::utf16_to_utf8(path).value_or("?"));
 				if (WrapsPresents(key, gameFolder)) {
 					const auto version = Util::GetDllVersion(path);
@@ -118,6 +122,7 @@ namespace RenderGraph::Engine::Native
 					out += fmt::format(" ({}, {})", version ? version->string(".") : "no version", product.empty() ? "no product name" : product);
 				}
 			}
+			logger::info("[ORG native] loaded DLLs in SKSE's plugin folder: {}", plugins);
 			logger::info("[ORG native] loaded modules besides Windows' and SKSE plugins: {}", out);
 		}
 	}
@@ -173,7 +178,7 @@ namespace RenderGraph::Engine::Native
 	void BeforeInitD3D(const void* a_caller, const void* a_target)
 	{
 		logger::info("[ORG native] InitD3D: CS's hook was called by {} and calls {}", Util::CodeAddress::DescribeTarget(a_caller), Util::CodeAddress::DescribeTarget(a_target));
-		LogOtherModules();
+		LogModules();
 		const auto problems = FieldProblems();
 		g_replacedBefore = !problems.empty();
 		if (g_replacedBefore)

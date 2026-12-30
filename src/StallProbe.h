@@ -4,14 +4,15 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 
 /**
 * @brief The stall probe (CS_STALL_PROBE=1): times each game update and its parts, and each Present, so a test run can tell what
 * stalls the game thread and how old the drawn frame is. With the switch off every call returns at once.
 *
-* The engine's parts are timed call sites in Main::Update, TES's grid update and the frame jobs (EngineZones' stubs, not on SE); CS's
-* are scopes. An update's record closes when Main::Update returns, and a job counts in the update that joined it. At exit the records
+* The engine's parts are timed call sites in Main::Update and TES's grid update (EngineZones' stubs, not on SE) and the frame jobs, as
+* the shared task scheduler runs them (Scheduling::EngineJobs); CS's are scopes. An update's record closes when Main::Update returns, and a job counts in the update that joined it. At exit the records
 * go to stall-*.csv in the run folder (the log folder outside a test run), with a summary in the log and the status report ("stall").
 *
 * A render record also has the latency chain: the drawn snapshot's input poll, the Main::UpdatePlayer that took it, its camera capture,
@@ -101,6 +102,12 @@ namespace StallProbe
 
 	/** @brief Any thread: a timed site's call took a_ticks (QPC ticks). */
 	void SiteTime(std::uint32_t a_slot, std::int64_t a_ticks) noexcept;
+
+	/** @brief The frame jobs' slots by their functions. Once, main thread. */
+	void SetJobSlots(std::unordered_map<std::uintptr_t, std::uint32_t> a_slots);
+
+	/** @brief With the probe on. The thread of a frame job's entry, right after it: the entry took a_ticks. Functions without a slot are not counted. */
+	void JobEnds(std::uintptr_t a_function, std::int64_t a_ticks) noexcept;
 
 	/** @brief Main thread: Main::Update returned at a_end after a_ticks. Closes the update's record. */
 	void UpdateEnd(std::int64_t a_end, std::int64_t a_ticks) noexcept;
@@ -213,7 +220,6 @@ namespace StallProbe
 		JobEnd,       // a timed frame job ended, on its thread (its slot as the value)
 		PlayerMoved,  // the Non render-safe AI job updated the player's third-person 3D (AE 40522): the drawn body moves here
 		Stage,        // a render stage event 5-9 was set (its number as the value): 6 after the world view, 7 after the first-person view
-		Barrier,      // the render-safe barrier fired (Scheduling::EngineJobs; its round as the value), on the host thread that ran list 4's last entry before it
 		GroupIn,      // the update's copy group started: its members may read the engine from here (the snapshot as the id)
 		GroupOut,     // the copy group's last member ended and its completion ran (the snapshot as the id)
 		kCount
@@ -225,12 +231,10 @@ namespace StallProbe
 	/** @brief Records one hop with the yaws and positions of the player and the world camera now. a_id is the hop's snapshot, or 0. Any thread. */
 	void OnLookHop(LookHop a_hop, float a_value, float a_value2 = 0.0f, std::uint64_t a_id = 0) noexcept;
 
-	/** @brief The copy group's parts: what the time from the render-safe barrier to the seal is made of. */
+	/** @brief The copy group's parts: what the time from its start to the seal is made of. */
 	enum class GroupPart : std::uint8_t
 	{
-		Open,              // the update's group opened (value: the barrier round it waits for, 0 for none; value2: the group's id)
-		Barrier,           // the render-safe barrier fired (value: its round); id 0
-		Start,             // the group started (value: 1 at the barrier, 0 at once; value2: its members then)
+		Start,             // the update's group opened and started (value: its members then, value2: its id)
 		Seal,              // the update's game-side end sealed it
 		End,               // its completion: begin to end is the release of the engine (value2: its members)
 		Member,            // a Submit member's job, name set (value: dispatch to start, us)
@@ -338,6 +342,7 @@ namespace StallProbe
 	inline void NoteSlow(std::string_view) {}
 	inline void NameSlot(std::uint32_t, const char*, bool) noexcept {}
 	inline void SiteTime(std::uint32_t, std::int64_t) noexcept {}
+	inline void JobEnds(std::uintptr_t, std::int64_t) noexcept {}
 	inline void UpdateEnd(std::int64_t, std::int64_t) noexcept {}
 	inline void Mark(const std::string&) {}
 	inline void OnPresent() noexcept {}

@@ -26,7 +26,7 @@ namespace Simulation::Publication
 		std::int64_t g_sealAt = 0;
 		std::shared_ptr<const Step> g_current;
 		org::async::PublishedValue<const Step> g_newest;
-		std::atomic<std::uint64_t> g_seals{ 0 }, g_takes{ 0 }, g_made{ 0 }, g_sealNs{ 0 }, g_takeNs{ 0 };
+		std::atomic<std::uint64_t> g_takes{ 0 }, g_made{ 0 }, g_sealNs{ 0 }, g_takeNs{ 0 };
 
 		/** @brief A new step, or g_current when no table changed. */
 		std::shared_ptr<const Step> Make(bool a_seal)
@@ -61,7 +61,7 @@ namespace Simulation::Publication
 
 		std::string StatsLine()
 		{
-			const auto seals = g_seals.load(std::memory_order_relaxed);
+			const auto seals = SealedStep();
 			const auto takes = g_takes.load(std::memory_order_relaxed);
 			std::string out = fmt::format("[SimPub] {} steps sealed (seal {:.1f} us mean), {} takes ({:.1f} us mean), {} steps made", seals,
 				seals ? g_sealNs.load(std::memory_order_relaxed) / 1000.0 / seals : 0.0, takes, takes ? g_takeNs.load(std::memory_order_relaxed) / 1000.0 / takes : 0.0,
@@ -86,7 +86,6 @@ namespace Simulation::Publication
 				g_hooks[f].beforeSeal();
 		g_sealed.fetch_add(1, std::memory_order_release);
 		Store(Make(true));
-		g_seals.fetch_add(1, std::memory_order_relaxed);
 		g_sealNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
 	}
 

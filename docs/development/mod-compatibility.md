@@ -17,20 +17,20 @@ Contents: [src/Compat](#where-a-workaround-goes-srccompat), [overlays](#overlays
 ## Where a workaround goes: src/Compat
 
 `src/Compat/Compat.h` lists the mods CS knows, each by its DLL. `Compat::Detect()` runs once at SKSE's kPostLoad and logs
-`[Compat] known mods loaded: ...`. After that `Compat::IsLoaded(Compat::Mod::...)` answers from any thread.
+`[Compat] loaded mods that CS works around: ...`. After that `Compat::IsLoaded(Compat::Mod::...)` answers from any thread.
 
 A workaround for one mod goes in its own file there. One that belongs to a feature (EVLaS in Sky Sync, SSE Display Tweaks in Upscaling)
-stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and to the table in `Compat.cpp`, in the same order. A mod that is only named in the log goes in `kNamedOnly`.
+stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and to the table in `Compat.cpp`, in the same order. The log line
+`[ORG native] loaded DLLs in SKSE's plugin folder: ...` lists every plugin by its file.
 
 | File               | What it does                                                                                                                     |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| `ImprovedCamera`   | Keeps the player's last character controllers referenced, so that a new one never has an address the mod knows                   |
+| `ImprovedCamera`   | Keeps the player's last character controllers referenced, and keeps Havok steps from running beside its change of their shape    |
 | `Precision`        | Keeps the mod's main update and hit jobs from running beside the simulation lane's Havok step, and follows its trails' materials |
 | `LocalMapUpgrade`  | Reads the look the mod asks for, since CS draws the local map with its own shader                                                |
 | `LocalMapEnhanced` | Reads the mod's filter settings, since CS draws the local map with its own shader                                                |
 
-`Compat::UncheckedHavokMods()` names the mods that use the Havok world from their own hooks and were not checked against a step that runs beside
-the main thread's work. While one is loaded, every lane step runs inside its pass, which costs frame time.
+When Precision is loaded but its compat hooks are not in, every lane step runs inside its pass, which costs frame time.
 
 ## Overlays other plugins draw with D3D11
 
@@ -254,9 +254,9 @@ never acquires its DirectInput mouse.
 - A process has one Raw Input target per device class. A plugin that registers the mouse, or acquires a DirectInput mouse of its own, takes it from
   CS. CS checks once a second and takes it back. After three losses in a minute it reads the DirectInput mouse at 1 kHz instead. For a plugin that
   needs Raw Input, turn off "Read the Mouse With Raw Input" in Camera Latency Fix.
-- Eleven user32 functions are detoured for the whole process (`src/Input/CursorGate.h`), because plugins confine the cursor without asking who has
-  the focus. They act as usual while the game's window is in the foreground. While another program is, `ClipCursor`, `SetCursorPos`, `ShowCursor`,
-  `SetCursor` and `SetCapture` don't touch its cursor, and `SetForegroundWindow`, `SetActiveWindow`, `SetFocus` and `BringWindowToTop` can't bring the
+- Ten user32 functions are detoured for the whole process (`src/Input/CursorGate.h`), because plugins confine the cursor without asking who has
+  the focus. They act as usual while the game's window is in the foreground. While another program is, `ClipCursor`, `SetCursorPos`, `ShowCursor`
+  and `SetCapture` don't touch its cursor, and `SetForegroundWindow`, `SetActiveWindow`, `SetFocus` and `BringWindowToTop` can't bring the
   game's window back. `ShowWindow` and `SetWindowPos` still change the window, but don't activate it.
 
 **Motion Interpolation.** A frame shows moving objects between their last two samples, so a plugin's transform is drawn up to one game update late.

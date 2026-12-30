@@ -57,11 +57,8 @@ namespace RenderGraph::Engine::ImageSpace
 			SaveScreenshot PluginsOnDrawFrame()
 			{
 				static const SaveScreenshot plugins = []() -> SaveScreenshot {
-					const auto call = REL::RelocationID(35556, 36555).address() + REL::Relocate(0x48E, 0x454);
-					if (*reinterpret_cast<const std::uint8_t*>(call) != 0xE8)
-						return nullptr;
-					const auto target = Util::EngineCallTarget(call);
-					if (target == REL::RelocationID(35882, 36853).address())
+					const auto target = Util::EngineCallTarget(REL::RelocationID(35556, 36555).address() + REL::Relocate(0x48E, 0x454));
+					if (!target || target == REL::RelocationID(35882, 36853).address())
 						return nullptr;
 					logger::warn("[ORG] ImageSpace: a plugin takes screenshots of its own (such as Photo Mode). It reads the picture before it is there, so its own file is black; the game's screenshot is saved as well");
 					return reinterpret_cast<SaveScreenshot>(target);

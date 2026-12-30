@@ -2,9 +2,11 @@
 
 #include "Compat/Compat.h"
 #include "EnginePorts/MainTick.h"
+#include "Simulation/Lane/Physics.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/Publication.h"
+#include "Utils/Modules.h"
 
 namespace Compat::ImprovedCamera
 {
@@ -57,16 +59,18 @@ namespace Compat::ImprovedCamera
 			using SetPerspective = void (*)(RE::NiCamera*, float, float, float, std::uint32_t, std::uint32_t, bool, bool, float);
 			static REL::Relocation<SetPerspective> setPerspective{ REL::RelocationID(69273, 70643) };
 			setPerspective(camera, fov, nearDistance, farDistance, *width, *height, false, false, *lodFov);
-			// The mod may ease the distance over many updates: only one that stayed is logged.
-			static float s_last = 0.0f, s_logged = 0.0f;
-			static std::uint32_t s_lines = 0;
-			const float now = camera->GetRuntimeData2().viewFrustum.fNear;
-			if (std::exchange(s_last, now) == now && now != s_logged && s_lines < 32) {
-				s_logged = now;
-				++s_lines;
-				logger::info("[Compat] Improved Camera: the near distance is {}", now);
-			}
 		}
+
+		/** @brief HUDMenu::PostDisplay (vtable slot 6), around the mod's hook there. */
+		struct PostDisplay
+		{
+			static void thunk(RE::IMenu* a_menu)
+			{
+				const Simulation::Physics::WorldHold world;
+				func(a_menu);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
 
 		[[maybe_unused]] const bool g_holder = Snapshot::Holders::Register({ .name = "ImprovedCamera.Controllers", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = static_cast<std::uint64_t>(std::ranges::count_if(g_kept, [](const auto& a_kept) { return a_kept != nullptr; })) }; }, .limit = "at most 4", .maxItems = kKept, .varies = "how many controllers the player has had", .holds = "one of the player's newest character controllers" });
 	}
@@ -81,5 +85,19 @@ namespace Compat::ImprovedCamera
 			return;
 		}
 		logger::info("[Compat] Improved Camera: the player's last {} character controllers stay referenced, so it sees each new one", kKept);
+	}
+
+	void HoldHavokStep()
+	{
+		if (!IsLoaded(Mod::ImprovedCamera))
+			return;
+		REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_HUDMenu[0] };
+		const auto slot = *reinterpret_cast<const std::uintptr_t*>(vtbl.address() + 6 * sizeof(void*));
+		if (Util::ModuleAt(slot) != ::GetModuleHandleW(Dll(Mod::ImprovedCamera).data())) {
+			logger::warn("[Compat] Improved Camera: HUDMenu::PostDisplay ({:#x}) is not its hook, so a Havok step can run beside its collision bumpers", slot);
+			return;
+		}
+		PostDisplay::func = vtbl.write_vfunc(6, PostDisplay::thunk);
+		logger::info("[Compat] Improved Camera: its HUDMenu::PostDisplay hook waits while a Havok step runs");
 	}
 }

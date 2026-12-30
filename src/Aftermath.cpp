@@ -2,7 +2,6 @@
 
 #ifdef CS_ENABLE_AFTERMATH
 
-#	include "DxvkLoader.h"
 #	include "Globals.h"
 #	include "Utils/FileSystem.h"
 
@@ -58,7 +57,7 @@ namespace
 	bool LoadRuntime()
 	{
 		static const bool s_loaded = [] {
-			const auto dir = DxvkLoader::GetRuntimeDir();
+			const auto dir = Util::PathHelpers::GetRuntimeDir();
 			if (dir.empty())
 				return false;
 			const auto path = dir / L"GFSDK_Aftermath_Lib.x64.dll";

@@ -10,19 +10,14 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "Scheduling/EngineTrace.h"
 #include "Snapshot/SideEffects.h"
-#include "Testing/Testing.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <bit>
-#include <cstring>
-#include <mutex>
 #include <optional>
 #include <string>
-#include <unordered_map>
 
 namespace Simulation::Lane::detail::Tail
 {
@@ -30,19 +25,13 @@ namespace Simulation::Lane::detail::Tail
 	// lists 5-7 then run on the host threads beside the main passes that follow, and the next lane pass joins them.
 	// Only NPC work may run beside the main thread. Jobs with engine-wide effects run on the main thread instead: the head jobs (Garbage, Ref movement,
 	// Havok reset) at list 4's end, the others at the join, as do EntryBatchEnd's flush and WaterCollisions.
-	bool g_available = false;                  // the hooks are in, and Main::Update's TexcoordOffset flip is CS's (TexturesWritten)
 	std::atomic<bool> g_step{ false };         // the running lane step is overlapped
 	std::atomic<bool> g_outstanding{ false };  // the tail runs beside the main thread
 	std::atomic<std::uint64_t> g_joins{ 0 };
 	void* g_stages = nullptr;                    // BSThreadStagesManager, from the reset call
 	bool g_resetSkipped = false;                 // main thread: this pass did not reset the stage events
 	float g_laneGame = 0.0f, g_laneReal = 0.0f;  // the overlapped step's time, for the join's work
-	std::uint32_t g_entryWindow = 0;             // main thread: the window from Main::Update's entry to the stage reset
-	std::uint32_t g_epilogueWindow = 0;          // main thread: the window from Main::Update's epilogue to its return
-	std::array<std::atomic<std::uint64_t>, kJobs> g_skipped{};
 
-	// Cell animations' writer span: 1 holds a count, 2 let it go for the step proper.
-	std::atomic<int> g_cellScope{ 0 };
 	std::uint32_t g_playerHandle = 0;
 	std::atomic<void (*)(void*)> g_afterRagdolls{ nullptr };
 	std::atomic<void*> g_afterRagdollsArg{ nullptr };
@@ -58,9 +47,8 @@ namespace Simulation::Lane::detail::Tail
 		std::array<std::atomic<std::uint32_t>, kJobs> g_deferred{};
 		// Non render-safe AI's two calls after its actor list.
 		std::atomic<bool> g_aiPending{ false }, g_postAiPending{ false };
-		std::atomic<std::uint32_t> g_preStep{ 0 };  // Cell animations was reached: list 4's rows before it are done
-		bool g_headRun = false;                     // main thread: this step's head jobs ran
-		std::atomic<std::uint64_t> g_list4DoneNs{ 0 };
+		std::atomic<std::uint32_t> g_preStep{ 0 };          // Cell animations was reached: list 4's rows before it are done
+		bool g_headRun = false;                             // main thread: this step's head jobs ran
 		std::atomic<bool> g_playerRagdollPending{ false };  // the player's Ragdoll post physics waits for the join
 
 		/** @brief TLS +0x880 is the thread's stage event set: 1 on the main thread, 0 on job threads. */
@@ -135,7 +123,6 @@ namespace Simulation::Lane::detail::Tail
 			{
 				if (g_step.load(std::memory_order_acquire)) {
 					g_deferred[J].fetch_add(1, std::memory_order_acq_rel);
-					g_skipped[J].fetch_add(1, std::memory_order_relaxed);
 					return;
 				}
 				func(a_data);
@@ -149,7 +136,6 @@ namespace Simulation::Lane::detail::Tail
 			static void thunk(void* a_data)
 			{
 				if (g_step.load(std::memory_order_acquire)) {
-					g_list4DoneNs.store(Util::SteadyNowNs(), std::memory_order_relaxed);
 					g_list4Done.store(1, std::memory_order_release);
 					g_list4Done.notify_all();
 					g_headDone.wait(0, std::memory_order_acquire);
@@ -230,22 +216,11 @@ namespace Simulation::Lane::detail::Tail
 				g_lastWriterEndNs.store(0, std::memory_order_relaxed);
 				// Before the release: this job's writer span and the main thread's next pass must see the tail outstanding.
 				g_outstanding.store(true, std::memory_order_release);
-				if (g_watch.armed) {
-					g_watch.windows.fetch_add(1, std::memory_order_relaxed);
-					g_watch.window.store(true, std::memory_order_release);
-				}
 				g_preStep.store(1, std::memory_order_release);
 				g_preStep.notify_all();
-				Physics::StepWindowOpen();
-				{
-					const WriterScope scope;
-					g_cellScope.store(t_counted ? 1 : 0, std::memory_order_release);
-					func(a_data);
-					// The step proper ended inside the job, or no step ran. The span's count must be held again before it ends.
-					if (g_cellScope.exchange(0, std::memory_order_acq_rel) == 2)
-						ResumeCellWriter();
-				}
-				Physics::StepWindowClose();
+				Physics::WaitStepDue();
+				const WriterScope scope;
+				func(a_data);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -301,12 +276,11 @@ namespace Simulation::Lane::detail::Tail
 	namespace
 	{
 		/** @brief Main thread. The head jobs, with the lane step's time, then list 5 may start. */
-		void RunHead(bool a_atJoin)
+		void RunHead()
 		{
 			if (g_headRun || !g_list4Done.load(std::memory_order_acquire))
 				return;
 			g_headRun = true;
-			const auto start = Util::SteadyNowNs();
 			{
 				const AsJobThread asJob;
 				const LaneTimeScope laneTime;
@@ -314,18 +288,11 @@ namespace Simulation::Lane::detail::Tail
 				JobStub<kRefMovement>::func(nullptr);
 				JobStub<kHavokReset>::func(nullptr);
 			}
-			const auto end = Util::SteadyNowNs();
-			g_stats.headNs.fetch_add(end - start, std::memory_order_relaxed);
-			(a_atJoin ? g_stats.headsAtJoin : g_stats.headsAtTick).fetch_add(1, std::memory_order_relaxed);
-			if (const auto done = g_list4DoneNs.load(std::memory_order_relaxed); done && start > done) {
-				g_stats.headDelayNs.fetch_add(start - done, std::memory_order_relaxed);
-				Util::AtomicMax(g_stats.headDelayMaxNs, start - done);
-			}
 			g_headDone.store(1, std::memory_order_release);
 			g_headDone.notify_all();
 		}
 
-		// Main::UpdateHousekeeping runs one of seven cases per update, by this counter (AE 403534, SE 517026).
+		// Main::UpdateHousekeeping runs one of seven cases per update, by this counter.
 		std::int32_t* g_housekeepingCase = nullptr;
 		constexpr std::int32_t kFaceGenCase = 2;
 		bool g_faceGenOwed = false;  // main thread
@@ -341,7 +308,6 @@ namespace Simulation::Lane::detail::Tail
 				if (*g_housekeepingCase == kFaceGenCase && g_outstanding.load(std::memory_order_acquire) && OnMainThread()) {
 					g_faceGenOwed = true;
 					*g_housekeepingCase = kFaceGenCase + 1;
-					g_stats.faceGenDeferred.fetch_add(1, std::memory_order_relaxed);
 					return;
 				}
 				func(a_main);
@@ -357,7 +323,6 @@ namespace Simulation::Lane::detail::Tail
 			*g_housekeepingCase = kFaceGenCase;
 			Housekeeping::func(RE::Main::GetSingleton());
 			*g_housekeepingCase = next;
-			g_stats.faceGenAtJoin.fetch_add(1, std::memory_order_relaxed);
 		}
 
 		std::uint32_t g_batchEndsOwed = 0;  // main thread
@@ -376,7 +341,6 @@ namespace Simulation::Lane::detail::Tail
 				if (a_world && !a_flag && g_outstanding.load(std::memory_order_acquire) && OnMainThread() && (!g_batchWorld || g_batchWorld == a_world)) {
 					g_batchWorld = a_world;
 					++g_batchEndsOwed;
-					g_stats.batchEndsDeferred.fetch_add(1, std::memory_order_relaxed);
 					return;
 				}
 				func(a_world, a_flag);
@@ -386,9 +350,6 @@ namespace Simulation::Lane::detail::Tail
 
 		void RunOwedBatchEnds()
 		{
-			if (!g_batchEndsOwed)
-				return;
-			g_stats.batchEndsAtJoin.fetch_add(1, std::memory_order_relaxed);
 			for (; g_batchEndsOwed; --g_batchEndsOwed)
 				EntryBatchEnd::func(g_batchWorld, false);
 			g_batchWorld = nullptr;
@@ -406,7 +367,6 @@ namespace Simulation::Lane::detail::Tail
 				if (g_step.load(std::memory_order_acquire) && !OnMainThread() && g_outstanding.load(std::memory_order_acquire)) {
 					g_waterDelta.store(a_delta, std::memory_order_relaxed);
 					g_waterOwed.store(true, std::memory_order_release);
-					g_stats.waterDeferred.fetch_add(1, std::memory_order_relaxed);
 					return;
 				}
 				func(a_delta);
@@ -422,7 +382,6 @@ namespace Simulation::Lane::detail::Tail
 				return;
 			const LaneTimeScope laneTime;
 			WaterCollisions::func(WaterCollisions::g_waterDelta.load(std::memory_order_relaxed));
-			g_stats.waterAtJoin.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
 
@@ -445,23 +404,16 @@ namespace Simulation::Lane::detail::Tail
 		// The writers wait while a read window is open, and the step for a player phase. Neither may hold the join.
 		CloseWindow();
 		Physics::JoinBegin();
-		if (!g_list4Done.load(std::memory_order_acquire)) {
-			const auto list4 = Util::SteadyNowNs();
-			g_list4Done.wait(0, std::memory_order_acquire);
-			g_stats.joinList4Waits.fetch_add(1, std::memory_order_relaxed);
-			g_stats.joinList4Ns.fetch_add(Util::SteadyNowNs() - list4, std::memory_order_relaxed);
-		}
-		RunHead(true);
+		g_list4Done.wait(0, std::memory_order_acquire);
+		RunHead();
 		RenderGraph::Engine::MainTick::WaitForFrameJobsOriginal();
 		Physics::JoinEnd();
-		const auto joined = Util::SteadyNowNs();
+		g_stats.joinWaitNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
 		waiting.reset();
 		if (const auto release = g_releaseNs.load(std::memory_order_relaxed)) {
 			const auto end = std::max(g_lastWriterEndNs.load(std::memory_order_relaxed), release);
-			g_stats.tailNs.fetch_add(end - release, std::memory_order_relaxed);
-			Util::AtomicMax(g_stats.tailMaxNs, end - release);
+			Util::AtomicMax(g_stats.longestNs, end - release);
 		}
-		CloseWindow();
 		g_outstanding.store(false, std::memory_order_release);
 		g_joins.fetch_add(1, std::memory_order_release);
 		g_step.store(false, std::memory_order_release);
@@ -470,7 +422,6 @@ namespace Simulation::Lane::detail::Tail
 		g_preStep.store(0, std::memory_order_relaxed);
 		g_headRun = false;
 		g_cave.laneOn = 0;
-		g_watch.window.store(false, std::memory_order_release);
 		// First, as vanilla ends the batch before that pass's frame jobs. The engine takes an open batch for a load in progress and then does not move a
 		// body that a death turns dynamic to its world (bhkBlendCollisionObject::Func43, AE 78910): a kill in Post process would leave shields and other
 		// loose bodies frozen.
@@ -479,10 +430,8 @@ namespace Simulation::Lane::detail::Tail
 			const AsJobThread asJob;
 			const LaneTimeScope laneTime;
 			run("collision damage", [] { Physics::AtJoin(); });
-			if (g_playerRagdollPending.exchange(false, std::memory_order_acq_rel)) {
+			if (g_playerRagdollPending.exchange(false, std::memory_order_acq_rel))
 				run("player ragdoll", [] { RagdollActor::func(g_playerHandle, 0, 0, 0); });
-				g_stats.playerRagdolls.fetch_add(1, std::memory_order_relaxed);
-			}
 			if (const auto call = g_afterRagdolls.exchange(nullptr, std::memory_order_acq_rel))
 				run("a plugin's work after the ragdolls", [&] { call(g_afterRagdollsArg.load(std::memory_order_relaxed)); });
 			for (auto n = g_deferred[kVmRenderSafe].exchange(0); n; --n)
@@ -517,20 +466,10 @@ namespace Simulation::Lane::detail::Tail
 		// After the batch ends, so no phantom it lists holds freed zones.
 		RunOwedWaterCollisions();
 		TexturesWritten();
-		g_stats.flipsAtJoin.fetch_add(1, std::memory_order_relaxed);
 		Simulation::detail::SyncPoint(g_laneGame, g_laneReal);
-		const auto end = Util::SteadyNowNs();
 		g_stats.joins.fetch_add(1, std::memory_order_relaxed);
-		(a_reason == JoinReason::LanePass   ? g_stats.joinsAtLane :
-			a_reason == JoinReason::Done    ? g_stats.joinsDone :
-			a_reason == JoinReason::Special ? g_stats.joinsSpecial :
-			a_reason == JoinReason::Idle    ? g_stats.joinsIdle :
-											  g_stats.joinsOther)
-			.fetch_add(1, std::memory_order_relaxed);
 		if (waited)
 			g_stats.joinsWaited.fetch_add(1, std::memory_order_relaxed);
-		g_stats.joinWaitNs.fetch_add(joined - start, std::memory_order_relaxed);
-		g_stats.joinWorkNs.fetch_add(end - joined, std::memory_order_relaxed);
 		if (!g_pass.active)
 			g_chainDecoupled.store(false, std::memory_order_release);
 	}
@@ -543,34 +482,27 @@ namespace Simulation::Lane::detail::Tail
 		bool WaitHook()
 		{
 			if (g_overlapPass && g_step.load(std::memory_order_acquire)) {
-				const auto start = Util::SteadyNowNs();
 				g_preStep.wait(0, std::memory_order_acquire);
-				g_stats.list4WaitNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
 				g_stats.steps.fetch_add(1, std::memory_order_relaxed);
 				// At a capped rate list 4 may already have ended.
-				RunHead(false);
+				RunHead();
 				return true;
 			}
 			if (g_outstanding.load(std::memory_order_acquire)) {
 				if (!g_pass.active)
 					::RenderGraph::Fatal("simulation lane", "a paused pass reached its frame-job wait beside a running step");
-				RunHead(false);
+				RunHead();
 				return true;
 			}
 			return false;
 		}
 
-		bool Busy() { return g_outstanding.load(std::memory_order_acquire); }
-
-		/** @brief When every pass steps the lane, every tick has a tail beside it, and the idle callbacks would never run without this. */
-		bool IdleJoin(bool a_wait)
+		/** @brief A tail that is done is joined here, so the idle callbacks can run at a main-only pass too. */
+		bool Busy()
 		{
-			if (!g_outstanding.load(std::memory_order_acquire))
-				return true;
-			if (!a_wait && !Finished())
-				return false;
-			Join(JoinReason::Idle);
-			return !g_outstanding.load(std::memory_order_acquire);
+			if (g_outstanding.load(std::memory_order_acquire) && Finished())
+				Join(JoinReason::Idle);
+			return g_outstanding.load(std::memory_order_acquire);
 		}
 
 		/**
@@ -584,11 +516,10 @@ namespace Simulation::Lane::detail::Tail
 				const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::Update);
 				// Start list 5 now if list 4 has ended, not at the next tick or join.
 				if (g_step.load(std::memory_order_acquire))
-					RunHead(false);
-				g_entryWindow = OpenWindow(WindowSite::Entry);
+					RunHead();
+				OpenWindow(WindowSite::Entry);
 				func(a_main);
-				if (const auto id = std::exchange(g_epilogueWindow, 0u))
-					CloseWindow(id);
+				CloseWindow();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -616,7 +547,7 @@ namespace Simulation::Lane::detail::Tail
 			static void thunk(void* a_this)
 			{
 				func(a_this);
-				g_epilogueWindow = OpenWindow(WindowSite::Epilogue);
+				OpenWindow(WindowSite::Epilogue);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -626,50 +557,19 @@ namespace Simulation::Lane::detail::Tail
 		{
 			static bool thunk(std::uint32_t a_state)
 			{
-				if (a_state == 0 && g_outstanding.load(std::memory_order_acquire) && OnMainThread()) {
-					g_stats.uiPumps.fetch_add(1, std::memory_order_relaxed);
+				if (a_state == 0 && g_outstanding.load(std::memory_order_acquire) && OnMainThread())
 					return false;
-				}
 				return func(a_state);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-
-		/** @brief From the round robin's switch (`mov eax, [rip+d]; cmp eax, 6`), or null. */
-		std::int32_t* FindHousekeepingCase(std::uintptr_t a_roundRobin)
-		{
-			const auto* b = reinterpret_cast<const std::uint8_t*>(a_roundRobin);
-			for (std::uint32_t i = 0; i + 9 <= 0x100; ++i)
-				if (b[i] == 0x8B && b[i + 1] == 0x05 && b[i + 6] == 0x83 && b[i + 7] == 0xF8 && b[i + 8] == 0x06)
-					return reinterpret_cast<std::int32_t*>(a_roundRobin + i + 6 + *reinterpret_cast<const std::int32_t*>(a_roundRobin + i + 2));
-			return nullptr;
-		}
 	}
 
-	constexpr int kMinCpus = 8;
-
-	/** @brief At plugin load. False joins every lane step inside its pass. */
-	bool Install(std::uintptr_t a_mainUpdate)
+	void Install()
 	{
 		// The caves compare thread ids. Install runs on the main thread.
 		g_cave.mainThread = ::GetCurrentThreadId();
-		// With few CPUs the tail takes them from the main, render and copy group threads, and the main rate falls (by about a quarter at 4 CPUs).
-		DWORD_PTR processMask = 0, systemMask = 0;
-		// 0 for a process with threads in several processor groups, which has more than 64 CPUs.
-		(void)::GetProcessAffinityMask(::GetCurrentProcess(), &processMask, &systemMask);
-		const int cpus = processMask ? std::popcount(static_cast<std::uint64_t>(processMask)) : static_cast<int>(::GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
-		if (cpus < kMinCpus) {
-			logger::info("[Lane] tail: {} CPUs (fewer than {}); the lane step is joined inside the lane pass", cpus, kMinCpus);
-			return false;
-		}
 		namespace Check = RenderGraph::Engine::CodeCheck;
-		// The global SetFrameDelta stores first. Its code starts movaps xmm3,xmm0; xorps xmm2,xmm2; movss [rip+d],xmm3.
-		const auto setFrameDelta = REL::RelocationID(76017, 77850).address();
-		static constexpr std::uint8_t kHead[] = { 0x0F, 0x28, 0xD8, 0x0F, 0x57, 0xD2, 0xF3, 0x0F, 0x11, 0x1D };
-		if (std::memcmp(reinterpret_cast<const void*>(setFrameDelta), kHead, sizeof(kHead)) != 0 && Check::StartsWithHook(setFrameDelta))
-			RenderGraph::Fatal("simulation lane", fmt::format("bhkWorld::SetFrameDelta is hooked by {}, so the Havok world's time can't be followed", Check::ModuleName(setFrameDelta)));
-		Check::RequireBytes("simulation lane", "bhkWorld::SetFrameDelta", setFrameDelta, kHead);
-		g_havokFrameDelta = reinterpret_cast<float*>(setFrameDelta + 14 + *reinterpret_cast<const std::int32_t*>(setFrameDelta + 10));
 		// Every check comes before the first patch. Each thunk calls whatever its call held, which may be another plugin's hook.
 		const auto uiGate = InMainUpdate(0x5BA, 0xA7A, 0xA8C);
 		const auto nrsLists = At(38133, 0x177, 39089, 0x18F);
@@ -684,7 +584,7 @@ namespace Simulation::Lane::detail::Tail
 		const auto lastCall = InMainUpdate(0x754, 0xC37, 0xC49);
 		Check::RequireChainedCall("simulation lane", "Main::Update's last call", lastCall, REL::RelocationID(100571, 107306).address());
 		// Main::Update's TexcoordOffset flip (`xor dword [rip+d], 1`) becomes CS's, since the tail's controllers pick the buffer to write by the index.
-		const auto flip = a_mainUpdate + REL::Relocate(0x210, 0x227);
+		const auto flip = REL::RelocationID(35565, 36564).address() + REL::Relocate(0x210, 0x227);
 		{
 			const auto* b = reinterpret_cast<const std::uint8_t*>(flip);
 			const auto target = flip + 7 + *reinterpret_cast<const std::int32_t*>(flip + 2);
@@ -695,16 +595,12 @@ namespace Simulation::Lane::detail::Tail
 														  patch ? fmt::format("patched by {}", Check::ModuleName(Check::BranchTarget(patch))) : "not the engine's code, and no plugin's hook covers it"));
 			}
 		}
-		// SetFrameDelta's other store, the step time, is just below the frame delta (AE 389089, SE 512261), the psi-step size just above it (AE 389091, SE 512263).
+		// SetFrameDelta stores the step time just below the frame delta, and the psi-step size just above it.
 		PatchReads(g_delta, g_frameAnimTime, g_havokFrameDelta, g_havokFrameDelta - 1, g_havokFrameDelta + 1);
 		stl::write_thunk_call<UiPumpGate>(uiGate);
 		stl::write_thunk_call<NrsProcessLists>(nrsLists);
 		stl::write_thunk_call<NrsPostAi>(nrsPostAi);
-		// The engine's own function, whatever a plugin put at the call site.
-		g_housekeepingCase = FindHousekeepingCase(REL::RelocationID(35568, 36567).address());
-		// Without the counter the FaceGen case would free what the tail's jobs read.
-		if (!g_housekeepingCase)
-			RenderGraph::Fatal("simulation lane", "the housekeeping round robin's case counter was not found");
+		g_housekeepingCase = reinterpret_cast<std::int32_t*>(REL::RelocationID(517026, 403534).address());
 		stl::write_thunk_call<Housekeeping>(housekeeping);
 		stl::write_thunk_call<EntryBatchEnd>(entryBatchEnd);
 		stl::write_thunk_call<LastCall>(lastCall);
@@ -737,9 +633,7 @@ namespace Simulation::Lane::detail::Tail
 			RenderGraph::Fatal("simulation lane", "a job of the overlapped tail could not be detoured after its call sites were patched");
 		static constexpr std::uint8_t kNops[7] = { 0x0F, 0x1F, 0x80, 0x00, 0x00, 0x00, 0x00 };
 		REL::safe_write(flip, kNops, sizeof(kNops));
-		RenderGraph::Engine::MainTick::SetWaitHook(&WaitHook, &Busy, &IdleJoin);
-		::Testing::RegisterExitReport([] { logger::info("{}", StatsLine()); });
+		RenderGraph::Engine::MainTick::SetWaitHook(&WaitHook, &Busy);
 		logger::info("[Lane] tail: the Havok step, Ragdoll post physics and lists 5-7 of a lane step run beside the main passes that follow; {} frame-delta reads patched", g_cavesPatched);
-		return true;
 	}
 }

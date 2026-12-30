@@ -75,10 +75,8 @@ namespace CameraLatency::LookHooks
 
 	bool IsEngineBranch(std::string_view a_name, std::uintptr_t a_site, std::uint8_t a_opcode)
 	{
-		const auto found = *reinterpret_cast<const std::uint8_t*>(a_site);
-		if (found != a_opcode) {
-			logger::warn("[CameraLatencyFix] {} at {:#x} is not the engine's code (byte {:#04x}, not {:#04x}): another plugin patched it", a_name,
-				CC::Offset(a_site), found, a_opcode);
+		if (const auto problem = CC::BranchProblem(a_site, a_opcode); !problem.empty()) {
+			logger::warn("[CameraLatencyFix] {} {}", a_name, problem);
 			return false;
 		}
 		const auto target = CC::BranchTarget(a_site);

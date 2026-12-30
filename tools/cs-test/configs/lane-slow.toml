@@ -1,0 +1,18 @@
+# The simulation lane at a rate of its own: updates capped at 120 a second and lane steps at 30, so three passes of four are main-only.
+# The other lane configs step it in nearly every pass. lane-combat's fight, casts and ragdolls: NPCs, projectiles and bodies must move
+# at the right speed, without jumps. The "[Lane]" line at the log's end must count about three main-only passes to each lane step.
+# Compose it with a mode: native-vulkan+lane-slow.
+extends = ["lane-combat"]
+
+[game]
+frame_limit = 120
+
+[saved_settings.Advanced]
+"Update Rate Cap" = 120
+
+[saved_settings.Advanced."Simulation Lane"]
+Mode = "Decoupled"
+Rate = 30
+
+[expect]
+log = ["[Lane] installed at 30 Hz"]

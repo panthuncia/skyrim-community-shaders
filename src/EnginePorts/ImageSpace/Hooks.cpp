@@ -213,9 +213,7 @@ namespace RenderGraph::Engine::ImageSpace
 				if (const auto address = function.id.address(); IsOtherPlugins(address))
 					LogReplaced(function.what, address);
 			const auto call = [](std::uintptr_t a_site, const char* a_what) {
-				if (*reinterpret_cast<const std::uint8_t*>(a_site) != 0xE8)
-					return;
-				if (const auto target = Util::EngineCallTarget(a_site); IsOtherPlugins(target))
+				if (const auto target = Util::EngineCallTarget(a_site); target && IsOtherPlugins(target))
 					LogReplaced(a_what, target);
 			};
 			call(REL::RelocationID(100430, 107148).address() + REL::Relocate(0x1F0, 0x1E7), "the world's call of the end-of-frame effects");

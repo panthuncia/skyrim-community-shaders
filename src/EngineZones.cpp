@@ -16,7 +16,6 @@ namespace EngineZones
 #	include "RenderGraph/Frame/FrameDescription.h"
 #	include "RenderGraph/Frame/TapErrors.h"
 #	include "RenderGraph/Native/WaterEffects.h"
-#	include "Scheduling/EngineJobs.h"
 #	include "Snapshot/EngineReads.h"
 #	include "StallProbe.h"
 #	include "Testing/Testing.h"
@@ -30,9 +29,9 @@ namespace EngineZones
 #	include <atomic>
 #	include <cstdint>
 #	include <cstring>
-#	include <deque>
 #	include <initializer_list>
 #	include <string>
+#	include <unordered_map>
 #	include <utility>
 #	include <vector>
 
@@ -630,81 +629,40 @@ namespace EngineZones
 		std::array<bool, kCount> g_closesUpdate{};  // Main::Update's calls: their return closes the probe's update record
 		std::uint32_t g_timedSlots = 0;             // the stall probe slots numbered so far
 
-		// The frame jobs. In each update JobListManager's serving thread runs its job lists in order. A list is an array of (function,
-		// argument) pairs that the job workers run in parallel between its barriers. The stall probe swaps each job's function for a timed
-		// thunk. The names come from the static table of (function, name) pairs the lists were built from, which ends at a null function.
-		namespace Jobs
+		/**
+		 * @brief Names the frame jobs for the stall probe, once their lists exist. In each update JobListManager's serving thread runs its job lists in
+		 * order. A list is an array of (function, argument) pairs that the job workers run in parallel between its barriers. The names come from the
+		 * static table of (function, name) pairs the lists were built from, which ends at a null function. Main thread, at an update's end.
+		 */
+		void NameJobs()
 		{
-			const REL::RelocationID kServingLists{ 516843, 403104 };  // BSTArray<JobList*>: data, capacity, size at +0x10
-			const REL::RelocationID kTable{ 508691, 380450 };
-			constexpr std::size_t kMax = Scheduling::EngineJobs::kMaxWatchedJobs;
-			using Fn = void (*)(void*, void*, void*, void*);
-			std::array<Fn, kMax> g_original{};
-			std::array<std::uint32_t, kMax> g_slot{};
-			std::array<std::atomic<std::uint64_t>, kMax> g_calls{};  // each thunk's calls, for the engine jobs' count check
-			std::deque<std::string> g_names;
-			bool g_installed = false;
-
-			template <std::size_t N>
-			void Timed(void* a_1, void* a_2, void* a_3, void* a_4)
-			{
-				const auto start = Util::ClockTicks();
-				g_original[N](a_1, a_2, a_3, a_4);
-				StallProbe::SiteTime(g_slot[N], Util::ClockTicks() - start);
-				++g_calls[N];
-			}
-
-			template <std::size_t... N>
-			constexpr std::array<Fn, kMax> MakeThunks(std::index_sequence<N...>)
-			{
-				return { &Timed<N>... };
-			}
-			constexpr auto kThunks = MakeThunks(std::make_index_sequence<kMax>{});
-
-			/** @brief Swaps each listed job's function for its thunk, once the lists exist. Main thread, at an update's end: the jobs are idle. */
-			void Install()
-			{
-				const auto at = kServingLists.address();
-				const auto* lists = *reinterpret_cast<const std::uintptr_t* const*>(at);
-				const auto listCount = *reinterpret_cast<const std::uint32_t*>(at + 0x10);
-				if (!lists || !listCount)
-					return;
-				g_installed = true;
-				std::vector<std::pair<std::uintptr_t, const char*>> table;
-				for (auto* entry = reinterpret_cast<const std::uintptr_t*>(kTable.address()); entry[0]; entry += 2)
-					table.emplace_back(entry[0], reinterpret_cast<const char*>(entry[1]));
-				std::size_t thunks = 0;
-				std::uint32_t swapped = 0;
-				for (std::uint32_t l = 0; l < listCount; ++l) {
-					// A JobList points at its body: the entries' array first, their count at +0x10.
-					const auto body = *reinterpret_cast<const std::uintptr_t*>(lists[l]);
-					auto* entries = *reinterpret_cast<std::uintptr_t* const*>(body);
-					const auto count = *reinterpret_cast<const std::uint32_t*>(body + 0x10);
-					for (std::uint32_t e = 0; e < count; ++e) {
-						auto& fn = entries[e * 2];
-						const auto named = std::find_if(table.begin(), table.end(), [fn](const auto& a_row) { return a_row.first == fn; });
-						if (named == table.end())
-							continue;
-						// A function listed twice shares one thunk.
-						std::size_t k = 0;
-						while (k < thunks && reinterpret_cast<std::uintptr_t>(g_original[k]) != fn)
-							++k;
-						if (k == thunks) {
-							if (thunks == kMax || g_timedSlots == StallProbe::kMaxSlots)
-								continue;
-							g_original[k] = reinterpret_cast<Fn>(fn);
-							g_slot[k] = g_timedSlots;
-							const char* name = g_names.emplace_back(fmt::format("job {}: {}", l, named->second)).c_str();
-							StallProbe::NameSlot(g_timedSlots++, name, false);
-							Scheduling::EngineJobs::WatchFrameJob(reinterpret_cast<std::uintptr_t>(kThunks[k]), fn, &g_calls[k], name);
-							++thunks;
-						}
-						std::atomic_ref(fn).store(reinterpret_cast<std::uintptr_t>(kThunks[k]), std::memory_order_release);
-						++swapped;
-					}
+			static bool s_named = false;
+			// BSTArray<JobList*>: data, capacity, size at +0x10.
+			const auto at = REL::RelocationID(516843, 403104).address();
+			const auto* lists = *reinterpret_cast<const std::uintptr_t* const*>(at);
+			const auto listCount = *reinterpret_cast<const std::uint32_t*>(at + 0x10);
+			if (s_named || !lists || !listCount)
+				return;
+			s_named = true;
+			std::unordered_map<std::uintptr_t, const char*> table;
+			for (auto* entry = reinterpret_cast<const std::uintptr_t*>(REL::RelocationID(508691, 380450).address()); entry[0]; entry += 2)
+				table.try_emplace(entry[0], reinterpret_cast<const char*>(entry[1]));
+			std::unordered_map<std::uintptr_t, std::uint32_t> slots;
+			for (std::uint32_t l = 0; l < listCount; ++l) {
+				// A JobList points at its body: the entries' array first, their count at +0x10.
+				const auto body = *reinterpret_cast<const std::uintptr_t*>(lists[l]);
+				const auto* entries = *reinterpret_cast<const std::uintptr_t* const*>(body);
+				const auto count = *reinterpret_cast<const std::uint32_t*>(body + 0x10);
+				for (std::uint32_t e = 0; e < count; ++e) {
+					const auto named = table.find(entries[e * 2]);
+					if (named == table.end() || g_timedSlots == StallProbe::kMaxSlots || !slots.try_emplace(named->first, g_timedSlots).second)
+						continue;
+					// Never freed: the probe keeps the pointer.
+					StallProbe::NameSlot(g_timedSlots++, (new std::string(fmt::format("job {}: {}", l, named->second)))->c_str(), false);
 				}
-				logger::info("[EngineZones] the stall probe times {} frame jobs ({} list entries in {} lists)", thunks, swapped, listCount);
 			}
+			logger::info("[EngineZones] the stall probe times {} frame jobs in {} lists", slots.size(), listCount);
+			StallProbe::SetJobSlots(std::move(slots));
 		}
 
 		std::uintptr_t ZoneEnter(std::uintptr_t a_site, std::uintptr_t* a_return) noexcept
@@ -740,9 +698,7 @@ namespace EngineZones
 				const auto now = Util::ClockTicks();
 				StallProbe::SiteTime(g_slots[frame.site], now - frame.start);
 				if (g_closesUpdate[frame.site]) {
-					if (!Jobs::g_installed)
-						Jobs::Install();
-					Scheduling::EngineJobs::OnUpdateEnd();
+					NameJobs();
 					StallProbe::UpdateEnd(now, now - frame.start);
 				}
 			}
