@@ -122,6 +122,12 @@ dclf_test(SlotParityTests SlotParityTests.cpp)
 dclf_test(ParkGateTests ParkGateTests.cpp)
 dclf_test(ClockSourceTests ClockSourceTests.cpp)
 dclf_test(SeqlockTests SeqlockTests.cpp)
+dclf_test(CursorClipTests CursorClipTests.cpp)
+target_compile_definitions(
+    CursorClipTests
+    PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN
+)
+target_link_libraries(CursorClipTests PRIVATE user32)
 dclf_test(UpscalerMemoryTests UpscalerMemoryTests.cpp)
 dclf_test(CloudCaptureWindowTests CloudCaptureWindowTests.cpp)
 dclf_test(SkyModesTests SkyModesTests.cpp)

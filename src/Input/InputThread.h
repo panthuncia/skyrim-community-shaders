@@ -74,9 +74,6 @@ namespace Input::Thread
 	/** @brief Test counts added at the thread's next wake, also without the focus. Any thread. */
 	void Inject(std::int32_t a_x, std::int32_t a_y);
 
-	/** @brief Test counts a second, until set to 0. Any thread. */
-	void SetInjectRate(double a_x, double a_y);
-
 	/** @brief A test's right stick, read in place of any gamepad from the first call on. Any thread. */
 	void SetTestStick(double a_x, double a_y);
 }

@@ -56,7 +56,6 @@ namespace Input::Thread
 			std::atomic<bool> menuCursor{ false };
 			std::atomic<bool> clipped{ false };
 			std::atomic<std::int64_t> injectX{ 0 }, injectY{ 0 };
-			std::atomic<double> rateX{ 0.0 }, rateY{ 0.0 };
 			std::atomic<bool> testPad{ false };  // the test stick stands in for a gamepad
 			std::atomic<double> testStickX{ 0.0 }, testStickY{ 0.0 };
 			HANDLE wake = nullptr;
@@ -107,7 +106,6 @@ namespace Input::Thread
 			// Absolute-mode mice: the last position in pixels, and the fractions not yet given as counts.
 			bool haveAbsolute = false;
 			double absoluteX = 0.0, absoluteY = 0.0, carryX = 0.0, carryY = 0.0;
-			double injectCarryX = 0.0, injectCarryY = 0.0;
 			XInputGetState_t getState = nullptr;
 			int pad = -1;
 			int nextPadSlot = 0;
@@ -429,13 +427,6 @@ namespace Input::Thread
 			// Test counts skip the foreground check, so a background test can move the mouse.
 			sample.x += state.injectX.exchange(0, std::memory_order_acq_rel);
 			sample.y += state.injectY.exchange(0, std::memory_order_acq_rel);
-			const double rateX = state.rateX.load(std::memory_order_acquire), rateY = state.rateY.load(std::memory_order_acquire);
-			if (rateX != 0.0 || rateY != 0.0) {
-				a_worker.injectCarryX += rateX * seconds;
-				a_worker.injectCarryY += rateY * seconds;
-				sample.x += TakeWhole(a_worker.injectCarryX);
-				sample.y += TakeWhole(a_worker.injectCarryY);
-			}
 
 			TakeDevice(a_worker);
 			if (const bool want = state.wantRaw.load(std::memory_order_acquire); want != state.appliedRaw.load(std::memory_order_relaxed)) {
@@ -492,13 +483,8 @@ namespace Input::Thread
 				logger::info("[Input] input thread: the mouse is read with Raw Input");
 			worker.lastCheck = Util::ClockTicks();
 
-			for (const auto* name : { L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll" }) {
-				if (const auto module = LoadLibraryW(name)) {
-					worker.getState = reinterpret_cast<XInputGetState_t>(GetProcAddress(module, "XInputGetState"));
-					if (worker.getState)
-						break;
-				}
-			}
+			if (const auto module = LoadLibraryW(L"xinput1_4.dll"))
+				worker.getState = reinterpret_cast<XInputGetState_t>(GetProcAddress(module, "XInputGetState"));
 			if (!worker.getState)
 				logger::warn("[Input] input thread: no XInput library; gamepad look is not read between polls");
 
@@ -508,8 +494,7 @@ namespace Input::Thread
 			state.published.Store(worker.sample);
 
 			for (;;) {
-				const bool fast = worker.sample.padConnected || worker.sample.source == Source::DirectInput || state.rateX.load(std::memory_order_relaxed) != 0.0 ||
-				                  state.rateY.load(std::memory_order_relaxed) != 0.0;
+				const bool fast = worker.sample.padConnected || worker.sample.source == Source::DirectInput;
 				const HANDLE handles[2]{ state.wake, worker.timer };
 				DWORD count = 1;
 				if (fast && worker.timer) {
@@ -605,14 +590,6 @@ namespace Input::Thread
 		auto& state = Get();
 		state.injectX.fetch_add(a_x, std::memory_order_acq_rel);
 		state.injectY.fetch_add(a_y, std::memory_order_acq_rel);
-		Wake();
-	}
-
-	void SetInjectRate(double a_x, double a_y)
-	{
-		auto& state = Get();
-		state.rateX.store(a_x, std::memory_order_release);
-		state.rateY.store(a_y, std::memory_order_release);
 		Wake();
 	}
 

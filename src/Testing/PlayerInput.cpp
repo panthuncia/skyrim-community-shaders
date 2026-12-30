@@ -11,8 +11,12 @@
 #	include "StallProbe.h"
 
 #	include <atomic>
+#	include <chrono>
 #	include <cmath>
 #	include <sstream>
+#	include <stop_token>
+#	include <thread>
+#	include <utility>
 
 namespace Testing
 {
@@ -151,6 +155,24 @@ namespace Testing
 			return true;
 		}
 
+		/** @brief "mouse rate": a_x and a_y counts a second from now on, 0 to stop. */
+		void SetMouseRate(double a_x, double a_y)
+		{
+			// Never destroyed, so the exit does not wait for it.
+			static auto& thread = *new std::jthread;
+			thread = {};
+			if (a_x == 0.0 && a_y == 0.0)
+				return;
+			thread = std::jthread([a_x, a_y](std::stop_token a_stop) {
+				const auto start = std::chrono::steady_clock::now();
+				for (std::int64_t givenX = 0, givenY = 0; !a_stop.stop_requested(); std::this_thread::sleep_for(std::chrono::milliseconds(1))) {
+					const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+					const auto x = static_cast<std::int64_t>(a_x * seconds), y = static_cast<std::int64_t>(a_y * seconds);
+					Input::Thread::Inject(static_cast<std::int32_t>(x - std::exchange(givenX, x)), static_cast<std::int32_t>(y - std::exchange(givenY, y)));
+				}
+			});
+		}
+
 		/**
 		 * @brief "mouse": <x>[,<y>] mouse counts once; rate:<x>[,<y>], counts a second until a later step stops them; or a sweep. Unlike
 		 * "look" they reach the game through its mouse read, so the render side sees them before the game's next poll. All but a sweep need
@@ -170,7 +192,7 @@ namespace Testing
 			if (!ReadCounts(digits, x, y))
 				return Refuse(a_error, "'{}' is not <x>[,<y>] or rate:<x>[,<y>]", a_arg);
 			if (rate)
-				Input::Thread::SetInjectRate(x, y);
+				SetMouseRate(x, y);
 			else
 				Input::Thread::Inject(x, y);
 			return true;
