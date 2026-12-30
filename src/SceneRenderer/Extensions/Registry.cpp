@@ -124,7 +124,7 @@ namespace SceneRenderer::Extensions
 			std::size_t materialPortCount = 0;
 			std::array<Api::ProgramFamilyContribution, kProgramFamilies> programFamilies{};
 			// Sorted by row at the end.
-			std::vector<Api::FrameConstantRow> frameConstantRows;
+			std::vector<FrameConstantRowEntry> frameConstantRows;
 			std::vector<Api::FrameTexture> frameTextures;
 			std::array<std::uint8_t, kTextureRegisters> frameTextureIndices = [] {
 				std::array<std::uint8_t, kTextureRegisters> indices{};
@@ -802,12 +802,12 @@ namespace SceneRenderer::Extensions
 
 			void RegisterFrameConstantRow(const Api::FrameConstantRow& a_row) override
 			{
-				if (a_row.name.empty() || !a_row.sample || a_row.row < kFrameConstantRowFirst || a_row.row >= kFrameConstantRowsEnd)
+				if (a_row.name.empty() || !a_row.sample == !a_row.capture || a_row.row < kFrameConstantRowFirst || a_row.row >= kFrameConstantRowsEnd)
 					Refuse("{} registered an incomplete frame constant row", feature);
 				for (const auto& row : lists.frameConstantRows)
 					if (row.row == a_row.row)
 						Refuse("{}'s frame constant row {} takes c{}, which {} has", feature, a_row.name, a_row.row, row.name);
-				lists.frameConstantRows.push_back(a_row);
+				lists.frameConstantRows.push_back({ a_row, a_row.capture ? RegisterFrameGlobals({ a_row.name, 4, a_row.capture }).first : 0u });
 			}
 
 			void RegisterFrameTexture(const Api::FrameTexture& a_texture) override
@@ -1138,7 +1138,7 @@ namespace SceneRenderer::Extensions
 		ResolveMaterialContributors(lists.materialContributors);
 		ResolveProgramFamilies(lists.programFamilies);
 		ResolveDeferredRanges(lists.deferredRanges);
-		std::ranges::sort(lists.frameConstantRows, {}, &Api::FrameConstantRow::row);
+		std::ranges::sort(lists.frameConstantRows, {}, &FrameConstantRowEntry::row);
 		// A schedule key that nobody registered fails the install.
 		Draws::ResolveSchedule(a_schedule);
 	}
@@ -1148,7 +1148,7 @@ namespace SceneRenderer::Extensions
 	std::span<const SceneResourcesEntry> RegisteredSceneResources() { return Registered().sceneResources; }
 	std::span<const Api::CommitHook> RegisteredCommitHooks() { return Registered().commitHooks; }
 	std::span<const Api::FrameBinding> RegisteredFrameBindings() { return Registered().frameBindings; }
-	std::span<const Api::FrameConstantRow> RegisteredFrameConstantRows() { return Registered().frameConstantRows; }
+	std::span<const FrameConstantRowEntry> RegisteredFrameConstantRows() { return Registered().frameConstantRows; }
 	std::span<const Api::FrameTexture> RegisteredFrameTextures() { return Registered().frameTextures; }
 	std::span<const FrameGraphBuffersEntry> RegisteredFrameGraphBuffers() { return Registered().frameGraphBuffers; }
 	std::span<const Api::FrameData> RegisteredFrameData() { return Registered().frameData; }
