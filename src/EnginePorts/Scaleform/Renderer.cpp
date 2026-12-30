@@ -88,13 +88,9 @@ namespace RenderGraph::Engine::Scaleform
 					std::memcpy(&viewport, args.viewport, sizeof(viewport));
 					state.videoModeSet = display.videoModeSet;
 					const DisplayTargets* targets = display.targets >= 0 ? &a_stream.targets[display.targets] : nullptr;
-					// A record-only stream holds GFx's current target, for when the engine's shadow state names none.
 					DisplayTargets engine;
-					if (display.readsEngineTargets) {
-						const auto found = ReadEngineTargets(engine, true, a_replay.target);
-						if (found != EngineTargets::Renderer)
-							targets = found == EngineTargets::Read ? &engine : nullptr;
-					}
+					if (display.readsEngineTargets && ReadEngineTargets(engine, true, a_replay.target))
+						targets = &engine;
 					TranslateBeginDisplay(state, args.background, viewport, args.x0, args.x1, args.y0, args.y1, targets);
 					break;
 				}
@@ -171,13 +167,6 @@ namespace RenderGraph::Engine::Scaleform
 				if (TakesPop()) {
 					Flush();
 					TranslatePopRenderTarget();
-				}
-				break;
-			case UiOp::SetDisplayRenderTarget:
-				if (TakesDisplayTarget()) {
-					Flush();
-					const auto index = c.Get<UiOp::SetDisplayRenderTarget>().targets;
-					TranslateSetDisplayTarget(index >= 0 ? &a_stream.targets[index] : nullptr);
 				}
 				break;
 			case UiOp::ForeignLayer:
@@ -400,8 +389,9 @@ namespace RenderGraph::Engine::Scaleform
 				stream.Add<UiOp::ForeignLayer>({ .layer = foreignLayer });
 			DisplayTargets targets;
 			std::int32_t targetIndex = -1;
+			// A display into a render texture of GFx's gets no target, and the replay refuses it.
 			const bool targetsAtReplay = !renderTexture && t_uiMode == UiMode::RecordOnly;
-			if (targetsAtReplay ? ReadCurrentTarget(targets) : ReadTargets(targets, renderTexture)) {
+			if (!renderTexture && !targetsAtReplay && ReadEngineTargets(targets, false)) {
 				targetIndex = static_cast<std::int32_t>(stream.targets.size());
 				stream.targets.push_back(std::move(targets));
 			}
@@ -429,16 +419,9 @@ namespace RenderGraph::Engine::Scaleform
 		void SetDisplayRenderTarget(void*, void* a_target, bool)
 		{
 			NativeTargets().current = a_target;
-			if (!Recording())
-				return;
-			auto& stream = Stream();
-			DisplayTargets targets;
-			std::int32_t targetIndex = -1;
-			if (ReadTargetViews(a_target, targets)) {
-				targetIndex = static_cast<std::int32_t>(stream.targets.size());
-				stream.targets.push_back(std::move(targets));
-			}
-			stream.Add<UiOp::SetDisplayRenderTarget>({ .targets = targetIndex });
+			static std::atomic_flag logged;
+			if (a_target && !logged.test_and_set())
+				logger::warn("[ORG] Scaleform: GFx was given a display target of its own, which CS does not draw onto: menus go to the target the engine bound");
 		}
 
 		void DrawBlurRect(void*, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params)
@@ -1254,8 +1237,8 @@ namespace RenderGraph::Engine::Scaleform
 			for (const auto& [reason, count] : counters.reasons)
 				out += fmt::format("  left out or lost: {} x {}\n", count, reason);
 		}
-		out += fmt::format("  seen: {} 3D draws, {} blur filters, {} colour matrices, {} pushed targets, {} display target switches\n", counters.draws3D.load(),
-			counters.blurs.load(), counters.colorMatrices.load(), counters.pushes.load(), counters.displayTargets.load());
+		out += fmt::format("  seen: {} 3D draws, {} blur filters, {} colour matrices, {} pushed targets\n", counters.draws3D.load(),
+			counters.blurs.load(), counters.colorMatrices.load(), counters.pushes.load());
 		out += fmt::format(
 			"  streams: {} finished, {} replays started; DrawInterface {} record-only, {} per display; {} GFx calls on the render owner outside DrawInterface, "
 			"{} on other threads outside a UI producer (dropped); {} engine render calls inside a record-only DrawInterface\n",

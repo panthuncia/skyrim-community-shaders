@@ -48,7 +48,6 @@ namespace RenderGraph::Engine::Scaleform
 		DrawColorMatrixRect,  // payload: float[4] source, float[4] dest, float[20]; key = source
 		PushRenderTarget,     // payload: float[4] frame; key = the target's texture
 		PopRenderTarget,
-		SetDisplayRenderTarget,
 		Texture,       // key = the texture
 		ForeignLayer,  // other plugins' draws (ForeignDraws::CutUiLayer), drawn under the display that follows
 	};
@@ -59,7 +58,7 @@ namespace RenderGraph::Engine::Scaleform
 		{
 			std::int32_t targets;  // the index in the stream's targets, or -1
 			bool videoModeSet;
-			bool readsEngineTargets;  // the replay reads the engine's targets
+			bool readsEngineTargets;  // the replay reads the targets the engine bound
 		};
 		struct Mode
 		{
@@ -95,10 +94,6 @@ namespace RenderGraph::Engine::Scaleform
 		{
 			std::uint32_t width, height;
 		};
-		struct Targets
-		{
-			std::int32_t targets;  // the index in the stream's targets, or -1 when the new target has no view
-		};
 		struct TextureInfo
 		{
 			std::uint32_t info;  // the index in the stream's textures
@@ -123,7 +118,6 @@ namespace RenderGraph::Engine::Scaleform
 		template <> struct Of<UiOp::DrawBitmaps> { using Type = Bitmaps; };
 		template <> struct Of<UiOp::BeginSubmitMask> { using Type = Mode; };
 		template <> struct Of<UiOp::PushRenderTarget> { using Type = Size; };
-		template <> struct Of<UiOp::SetDisplayRenderTarget> { using Type = Targets; };
 		template <> struct Of<UiOp::Texture> { using Type = TextureInfo; };
 		template <> struct Of<UiOp::ForeignLayer> { using Type = Layer; };
 		// clang-format on

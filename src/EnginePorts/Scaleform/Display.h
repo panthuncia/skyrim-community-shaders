@@ -95,8 +95,8 @@ namespace RenderGraph::Engine::Scaleform
 		std::vector<Command> commands;
 		std::vector<ID3D11ShaderResourceView*> textures;  // each holds a reference
 		float viewport[4] = {};                           // x, y, width, height in pixels
-		// The buffer size GFx laid the display out for, or zero for a render texture. The draw stretches it onto the target, whose size
-		// differs after a window resize until the movie is loaded again.
+		// The buffer size GFx laid the display out for. The draw stretches it onto the target, whose size differs after a window resize until
+		// the movie is loaded again.
 		float layout[2] = {};
 		ID3D11Texture2D* target = nullptr;               // referenced
 		DXGI_FORMAT targetFormat = DXGI_FORMAT_UNKNOWN;  // its RTV's format

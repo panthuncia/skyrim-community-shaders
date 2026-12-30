@@ -301,7 +301,7 @@ namespace RenderGraph::Engine::Scaleform
 					state.videoModeSet = display.videoModeSet;
 					if (state.videoModeSet)
 						state.world3D = false;
-					inDisplay = state.videoModeSet && display.targets >= 0;
+					inDisplay = state.videoModeSet && (display.targets >= 0 || display.readsEngineTargets);
 					if (!inDisplay)
 						break;
 					end.blendStack.clear();

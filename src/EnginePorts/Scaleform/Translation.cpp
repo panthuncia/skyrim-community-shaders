@@ -493,9 +493,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			capture.display.viewport[1] = y;
 			capture.display.viewport[2] = w;
 			capture.display.viewport[3] = h;
-			const bool renderTexture = (a_viewport.flags & kViewportRenderTexture) != 0;
-			capture.display.layout[0] = renderTexture ? 0.0f : static_cast<float>(a_viewport.bufferWidth);
-			capture.display.layout[1] = renderTexture ? 0.0f : static_cast<float>(a_viewport.bufferHeight);
+			capture.display.layout[0] = static_cast<float>(a_viewport.bufferWidth);
+			capture.display.layout[1] = static_cast<float>(a_viewport.bufferHeight);
 
 			float m[6] = { 2.0f / fw, 0.0f, 0.0f, 0.0f, -2.0f / fh, 0.0f };
 			m[2] = -1.0f - m[0] * fx0;
@@ -510,34 +509,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			out[2] = m2 * u[0] + m[5] * u[1] + u[2];
 			out[5] = m[5] * u[4] + m2 * u[3] + u[5];
 		}
-
-		/** @brief The texture and format behind an RTV, and the depth texture behind a DSV. False without a 2D texture. */
-		bool ViewTargets(ID3D11RenderTargetView* a_rtv, ID3D11DepthStencilView* a_dsv, DisplayTargets& a_out)
-		{
-			if (!a_rtv)
-				return false;
-			auto* rtv = Tripwire::Unwrap(a_rtv);
-			winrt::com_ptr<ID3D11Resource> resource;
-			rtv->GetResource(resource.put());
-			auto texture = resource.try_as<ID3D11Texture2D>();
-			if (!texture)
-				return false;
-			D3D11_RENDER_TARGET_VIEW_DESC rtvDesc{};
-			rtv->GetDesc(&rtvDesc);
-			a_out.target = std::move(texture);
-			a_out.targetFormat = rtvDesc.Format;
-			if (a_dsv) {
-				winrt::com_ptr<ID3D11Resource> depthResource;
-				Tripwire::Unwrap(a_dsv)->GetResource(depthResource.put());
-				if (auto depth = depthResource.try_as<ID3D11Texture2D>()) {
-					D3D11_TEXTURE2D_DESC desc{};
-					depth->GetDesc(&desc);
-					a_out.depthFormat = desc.Format;
-					a_out.depth = std::move(depth);
-				}
-			}
-			return true;
-		}
 	}
 
 	NativeTargetStack& NativeTargets()
@@ -546,35 +517,28 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		return s_targets;
 	}
 
-	bool ReadTargetViews(void* a_target, DisplayTargets& a_out)
-	{
-		auto* target = static_cast<std::byte*>(a_target);
-		if (!target)
-			return false;
-		return ViewTargets(*reinterpret_cast<ID3D11RenderTargetView**>(target + Layout::kRenderTargetRtv),
-			*reinterpret_cast<ID3D11DepthStencilView**>(target + Layout::kRenderTargetDsv), a_out);
-	}
-
-	bool ReadCurrentTarget(DisplayTargets& a_out)
-	{
-		return ReadTargetViews(NativeTargets().current, a_out);
-	}
-
-	EngineTargets ReadEngineTargets(DisplayTargets& a_out, bool a_atReplay, RE::RENDER_TARGET a_target)
+	bool ReadEngineTargets(DisplayTargets& a_out, bool a_atReplay, RE::RENDER_TARGET a_target)
 	{
 		auto* renderer = a_atReplay ? CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) : CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer);
 		auto* shadow = a_atReplay ? CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState) : CS_ENGINE_READ(ShadowState, CapturePoint, globals::game::shadowState);
 		if (!renderer || !shadow)
-			return EngineTargets::None;
+			return false;
 		const auto& rss = shadow->GetRuntimeData();
 		const auto index = static_cast<std::uint32_t>(a_target != RE::RENDER_TARGET::kNONE ? a_target : rss.renderTargets[0]);
 		if (index >= static_cast<std::uint32_t>(RE::RENDER_TARGET::kTOTAL))
-			return EngineTargets::Renderer;
+			return false;
 		auto* rtv = REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[index].RTV);
 		if (!rtv)
-			return EngineTargets::Renderer;
-		if (!ViewTargets(rtv, nullptr, a_out))
-			return EngineTargets::None;
+			return false;
+		rtv = Tripwire::Unwrap(rtv);
+		winrt::com_ptr<ID3D11Resource> resource;
+		rtv->GetResource(resource.put());
+		a_out.target = resource.try_as<ID3D11Texture2D>();
+		if (!a_out.target)
+			return false;
+		D3D11_RENDER_TARGET_VIEW_DESC rtvDesc{};
+		rtv->GetDesc(&rtvDesc);
+		a_out.targetFormat = rtvDesc.Format;
 		// DrawInterface keeps the depth-stencil the frame left bound, which is kMAIN's. At a replay the shadow state's is another thread's.
 		const auto depthIndex = a_atReplay ? static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN) : static_cast<std::uint32_t>(rss.depthStencil);
 		if (depthIndex < static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL)) {
@@ -586,13 +550,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				a_out.depthFormat = desc.Format;
 			}
 		}
-		return EngineTargets::Read;
-	}
-
-	bool ReadTargets(DisplayTargets& a_out, bool a_renderTexture)
-	{
-		const auto found = a_renderTexture ? EngineTargets::Renderer : ReadEngineTargets(a_out, false);
-		return found == EngineTargets::Read || (found == EngineTargets::Renderer && ReadCurrentTarget(a_out));
+		return true;
 	}
 
 	namespace
@@ -773,25 +731,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		if (Current().active)
 			FinishCapture();
 		ClearDisplay();
-	}
-
-	bool TakesDisplayTarget()
-	{
-		return Capturing() && Current().targets.empty();
-	}
-
-	void TranslateSetDisplayTarget(const DisplayTargets* a_targets)
-	{
-		Count().displayTargets.fetch_add(1, std::memory_order_relaxed);
-		auto& capture = Current();
-		ClearSegment();
-		capture.display.Reset();
-		if (a_targets) {
-			SetDisplayTargets(capture.display, *a_targets);
-		} else {
-			capture.display.scratch = Display::kLostScratch;
-			NoteLeftOut("SetDisplayRenderTarget inside a display to a target without a view (the rest of the display)");
-		}
 	}
 
 	namespace
