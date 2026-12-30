@@ -7,11 +7,9 @@ namespace DCLF::Integrations::HairSpecular
 {
 	namespace
 	{
-		std::string_view TangentShiftId() { return globals::features::hairSpecular.loaded ? ::HairSpecular::kTangentShiftId : std::string_view{}; }
-
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "hair specular tangent shift", .textureRegister = 73, .graphResources = { ::HairSpecular::kTangentShiftId }, .graphId = &TangentShiftId });
+			a_context.RegisterFrameTexture({ .name = "hair specular tangent shift", .textureRegister = 73, .graphResources = { ::HairSpecular::kTangentShiftId } });
 		}
 	}
 

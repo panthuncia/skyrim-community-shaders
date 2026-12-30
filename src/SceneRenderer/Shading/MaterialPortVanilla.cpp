@@ -465,7 +465,7 @@ namespace SceneRenderer::MaterialPort
 	{
 		if (!a_frame.sampled)
 			return false;
-		// A contributor's class gets here when its Replace hands the pass back, as TruePBR's CHECK_PBR_TEXTURE does. Vanilla code runs on a
+		// A contributor's class gets here when its Replace hands the pass back, as for a PBR material without its textures. Vanilla code runs on a
 		// Base-derived object: texture fields from the base, size from the class.
 		const bool asBase = Extensions::MaterialClassVanillaAsBase(a_snapshot.materialClass);
 		VanillaClass pbrBase = Classes()[1];

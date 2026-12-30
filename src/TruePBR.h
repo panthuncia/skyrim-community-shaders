@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Feature.h"
+#include "RenderGraph/GraphResources.h"
 
 class BSLightingShaderMaterialPBR;
 
@@ -73,11 +74,9 @@ public:
 	virtual bool HasDebugSection() const override { return true; }
 	virtual void DrawDebugSection() override;
 
-	/** @brief The glints noise is filled again. */
-	virtual void ClearShaderCache() override;
 	/** @brief Loads PBR texture set and material object configurations from disk. */
 	virtual void SetupResources() override;
-	/** @brief Once the render graph is up: sets up the glints noise. */
+	/** @brief Once the render graph is up: publishes the glints noise. */
 	virtual void PostSetupResources() override;
 	/** @brief Installs the hooks for PBR materials, land, decals and material objects. */
 	virtual void PostPostLoad() override;
@@ -150,6 +149,10 @@ public:
 
 	/** @brief Return a PBR grass material's PerMaterial constants. */
 	static GrassPBRConstants GetGrassPBRConstants(const BSLightingShaderMaterialPBR* material);
+
+	/** @brief Random numbers for each texel and its three neighbours, two half floats in each channel (Common/Glints/Glints2023.hlsli). */
+	static constexpr std::string_view kGlintsNoiseId = "TruePBR::GlintsNoise";
+	std::unique_ptr<GraphResources::Texture2D> glintsNoise;
 
 	/** @brief First pixel texture register of TruePBR's own slots, and how many: the landscape displacement layers (t80-t85), then RMAOS (t86-t91). */
 	static constexpr uint32_t FirstExtendedTexture = 80;
@@ -252,8 +255,8 @@ public:
 	static constexpr const char* kMaterialObjectKey = "CS_PBRMaterialObject";
 	/** @brief Returns the geometry extra-data key for the projected material's binding index. */
 	const RE::BSFixedString& GetMaterialObjectKey() const;
-	/** @brief Publishes hybridMaterials with data's values. */
-	void UpdateMaterialObjectBinding(const PBRMaterialObjectData& a_data);
+	/** @brief Publishes pbrMaterialObjects as hybridMaterials. */
+	void PublishMaterialObjects();
 
 	/** @brief Loads all PBR material object configurations from JSON files in Data/PBRMaterialObjects. */
 	void SetupMaterialObjectData();

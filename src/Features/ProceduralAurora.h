@@ -109,10 +109,8 @@ public:
 
 	virtual void PostPostLoad() override;
 
-	/** @brief Built once per frame. */
+	/** @brief The block of SharedData::proceduralAuroraSettings. It advances the animation clock, so FeatureBuffer.cpp asks once a render. */
 	CommonBufferData GetCommonBufferData();
-	/** @brief Builds the block and advances the animation clock: GetCommonBufferData's first call of a frame. */
-	CommonBufferData PackCommonBufferData();
 
 	/** @brief Draws the settings: a few simple choices, each with a Custom option that opens its exact sliders. */
 	virtual void DrawSettings() override;
@@ -150,8 +148,6 @@ private:
 
 	/** @brief Copies a color preset into the settings. */
 	void ApplyPreset(int index);
-	/** @brief Game thread. */
-	bool IsWorldspaceDisabled(const RE::TESWorldSpace* worldspace) const;
 	/** @brief Any thread. Hands settings.DisabledWorldspaces to the game thread. */
 	void PublishDisabledWorldspaces();
 
@@ -171,12 +167,9 @@ private:
 	std::atomic<float> vanillaVisibility{ 0.0f };  // vanilla fade read in OnSkyUpdate: the ribbons' material alpha, 0 to 1
 	bool ribbonsCulled = false;                    // whether OnSkyUpdate last culled the vanilla ribbons
 	// Game thread.
-	std::vector<std::string> gameDisabledWorldspaces;  // its copy of settings.DisabledWorldspaces
-	bool worldspaceDisabled = false;                   // the player's worldspace is in the copy
-	bool inOtherRealm = false;                         // the same, or a weather with its own always-visible aurora
-	bool realmListChanged = true;                      // the copy changed, so OnSkyUpdate checks it again
-	RE::TESWorldSpace* lastWorldspace = nullptr;       // the one OnSkyUpdate last checked
-	float curtainCount = 0.0f;                         // curtains sent to the shader, eased toward the setting so they fade
+	Util::WorldspaceFilter disabledWorldspaces;  // settings.DisabledWorldspaces
+	bool inOtherRealm = false;                   // the player's worldspace is disabled, or the weather has its own always-visible aurora
+	float curtainCount = 0.0f;                   // curtains sent to the shader, eased toward the setting so they fade
 
 	// Menu state: which rows show Custom though their values match a choice, and the preview
 	bool customColors = false;

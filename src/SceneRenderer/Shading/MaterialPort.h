@@ -54,7 +54,7 @@ namespace SceneRenderer
 			std::uint8_t port = 0;                                      // its material port's kind, 0 for Lighting
 			bool emptyOverlay = false;                                  // a Lighting material's SceneCapture::ShowsEmptyOverlay
 			std::uint32_t size = 0;                                     // bytes taken
-			std::array<std::byte, kMaxMaterialBytes> bytes{};
+			alignas(16) std::array<std::byte, kMaxMaterialBytes> bytes{};  // so a contributor can read them as its class
 			std::uint32_t textureCount = 0;
 			std::array<TextureField, kMaxTextureFields> textures{};
 			// By resolved contributor: where the pointers of its `textures` callback lie, after the material's own bytes. 0 without any.

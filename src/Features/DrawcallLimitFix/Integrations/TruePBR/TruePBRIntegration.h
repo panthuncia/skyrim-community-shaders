@@ -30,7 +30,7 @@ namespace DCLF::Integrations::TruePBR
 	void PBRTextureFields(const RE::BSShaderMaterial& a_material, std::uint16_t* a_out, std::uint32_t& a_count);
 	void SampleFrame(Api::MaterialContributorFrame& a_frame);
 	bool PBRTakesPass(const Api::MaterialContributorEvaluation& a_evaluation);
-	/** @brief Hands a pass back to vanilla when CHECK_PBR_TEXTURE would. */
+	/** @brief Hands a pass back to vanilla when its diffuse, normal or RMAOS is missing. */
 	Api::MaterialOutcome EvaluatePBR(Api::MaterialContributorEvaluation& a_evaluation);
 
 	void InstallMaterialObjects(Api::InstallContext& a_context);

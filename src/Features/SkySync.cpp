@@ -188,8 +188,7 @@ void SkySync::RestoreDefaultSettings()
 void SkySync::PublishDisabledWorldspaces()
 {
 	GameThread::Write(GameWrite::kSkySyncWorldspaces, [this, list = settings.DisabledWorldspaces]() mutable {
-		gameDisabledWorldspaces = std::move(list);
-		UpdateWorldspaceDisabled();
+		disabledWorldspaces.Set(std::move(list));
 	});
 }
 
@@ -512,10 +511,9 @@ bool SkySync::Update(const RE::Sky* sky)
 		cellNorthRotation = currentCellWorldspace ? currentCellWorldspace->northRotation : 0.0f;
 		ApplySkyRotation(sky);
 	}
-	if (cellChanged)
-		UpdateWorldspaceDisabled();
 
 	// Exterior worldspaces run unless listed as disabled; interior cells require the sunlight-shadows flag.
+	worldspaceDisabled = disabledWorldspaces.Lists(currentCellWorldspace);
 	if (worldspaceDisabled) {
 		// Vanilla drives the sun in a disabled worldspace, so a pending transition has nothing to wait for
 		return std::exchange(immediateTransitionReady, false);
@@ -779,11 +777,6 @@ void SkySync::ResetSkyRotation(const RE::Sky* sky)
 	RE::NiUpdateData updateData;
 	sky->root->Update(updateData);
 	skyRotationApplied = false;
-}
-
-bool SkySync::IsWorldspaceDisabled(const std::vector<std::string>& a_list, const RE::TESWorldSpace* worldspace)
-{
-	return Util::IsWorldspaceListed(a_list, worldspace);
 }
 
 std::pair<float, float> SkySync::GetSunHorizonHours(const RE::TESClimate::Timing& timing) const

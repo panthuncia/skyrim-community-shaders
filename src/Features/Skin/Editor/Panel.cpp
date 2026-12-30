@@ -232,8 +232,8 @@ void Skin::DrawLayerStack()
 		} else {
 			ImGui::AlignTextToFramePadding();
 			Util::Text::Disabled("%s", LayerLabel(layer));
-			Util::AddTooltip(editor.actor.get() ? T("feature.skin.character_no_identity", "This character was generated at runtime and has no record to save adjustments for.") :
-												  T("feature.skin.layer_needs_character", "Choose Player or an NPC to adjust one character."),
+			Util::AddTooltip(editor.actor ? T("feature.skin.character_no_identity", "This character was generated at runtime and has no record to save adjustments for.") :
+											T("feature.skin.layer_needs_character", "Choose Player or an NPC to adjust one character."),
 				Util::kTooltipWhenDisabled);
 		}
 		if (LayerDirty(layer)) {

@@ -27,11 +27,11 @@ namespace SceneRenderer::Api
 		Count,
 	};
 
-	/** @brief A slot's move to another group of a published entry class. Group 0 means the slot is not a member. clear drops all members. */
+	/** @brief A slot's new owner in a published entry class, or null when the slot is not a member. clear drops all members. */
 	struct ClassMemberChange
 	{
 		std::uint32_t slot = 0;
-		std::uint64_t group = 0, identity = 0;
+		const RE::TESObjectREFR* owner = nullptr;  // identity only
 		bool clear = false;
 	};
 

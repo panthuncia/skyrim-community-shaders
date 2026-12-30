@@ -7,9 +7,9 @@
 
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
-#include "TruePBR/GlintsNoise.h"
 
 #include "I18n/I18n.h"
+#include "RenderGraph/FileTexture.h"
 #include "ShaderCache.h"
 #include "State.h"
 #include "Util.h"
@@ -64,12 +64,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	VertexAOStrength,
 	EnableMicroShadows,
 	MicroShadowStrength);
-
-#define CHECK_PBR_TEXTURE(textureName)                                                                         \
-	if (!(pbrMaterial->textureName)) {                                                                         \
-		logger::warn("[TruePBR] {} missing {}; treating as nonPBR", pbrMaterial->inputFilePath, #textureName); \
-		return false;                                                                                          \
-	}
 
 namespace PNState
 {
@@ -378,7 +372,7 @@ void TruePBR::DrawSettings()
 				ImGui::TreePop();
 			}
 			if (wasEdited) {
-				UpdateMaterialObjectBinding(*selectedPbrMaterialObject);
+				PublishMaterialObjects();
 				GameThread::Write(GameWrite::kPBRMaterials, [selected = selectedPbrMaterialObject, data = *selectedPbrMaterialObject] {
 					std::lock_guard lock(BSLightingShaderMaterialPBR::AllMutex);
 					for (auto& [material, extensions] : BSLightingShaderMaterialPBR::All) {
@@ -443,7 +437,11 @@ void TruePBR::SetupResources()
 	// Live materials and geometries retain their config pointers and indices across renderer setup.
 	if (pbrMaterialObjects.empty())
 		SetupMaterialObjectData();
+	PublishMaterialObjects();
+}
 
+void TruePBR::PublishMaterialObjects()
+{
 	if (pbrMaterialObjects.empty())
 		return;
 	auto rows = std::make_shared<HybridMaterials>(pbrMaterialObjects.size());
@@ -454,12 +452,7 @@ void TruePBR::SetupResources()
 
 void TruePBR::PostSetupResources()
 {
-	GlintsNoise::Get().Setup();
-}
-
-void TruePBR::ClearShaderCache()
-{
-	GlintsNoise::Get().ClearShaderCache();
+	glintsNoise = RenderGraph::PublishFileTexture("Data\\Shaders\\Common\\Glints\\noise.dds", kGlintsNoiseId);
 }
 
 void TruePBR::SetupTextureSetData()
@@ -502,15 +495,6 @@ const RE::BSFixedString& TruePBR::GetMaterialObjectKey() const
 {
 	static const RE::BSFixedString key(kMaterialObjectKey);
 	return key;
-}
-
-void TruePBR::UpdateMaterialObjectBinding(const PBRMaterialObjectData& data)
-{
-	const auto held = hybridMaterials.load();
-	auto next = held ? std::make_shared<HybridMaterials>(*held) : std::make_shared<HybridMaterials>();
-	next->resize(pbrMaterialObjects.size());
-	(*next)[data.bindingIndex] = RowOf(data);
-	hybridMaterials.store(std::move(next));
 }
 
 void TruePBR::SetupMaterialObjectData()

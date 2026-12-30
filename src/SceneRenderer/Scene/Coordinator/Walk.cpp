@@ -459,7 +459,7 @@ namespace SceneRenderer::Scene
 		tables.objectGroup[objectId] = a_tracked.groupIdentity;
 		const std::uint32_t keptPipeline = tables.draws[objectId].pipelineIndex;
 		tables.WriteObject(objectId, object, keepHalf);
-		tables.SetClassMembers(objectId, a_tracked.actorOwned ? Api::EntryClass::ActorOwned : Api::EntryClass::None, a_tracked.groupIdentity, a_tracked.identity);
+		tables.SetClassMembers(objectId, a_tracked.actorOwned ? Api::EntryClass::ActorOwned : Api::EntryClass::None, a_tracked.ownerReference);
 		ComponentsRewritten(objectId, true);
 		tables.drawnRanges[objectId] = drawnRanges;
 		if (a_bucket == Ineligible::None && !shadowOnly)
@@ -518,7 +518,7 @@ namespace SceneRenderer::Scene
 			tables.NotePublished(a_base);
 		const std::uint32_t keptPipeline = tables.draws[slot].pipelineIndex;
 		tables.WriteObject(slot, object, keepMember);
-		tables.SetClassMembers(slot, Api::EntryClass::None, 0, a_tracked.identity);
+		tables.SetClassMembers(slot, Api::EntryClass::None, nullptr);
 		tables.drawnRanges[slot] = ranges;
 		tables.draws[slot] = DrawTemplateOf(tables.geometries[geometrySlot], keepMember ? keptPipeline : 0);
 		IndexObjectHead(slot, geometrySlot);

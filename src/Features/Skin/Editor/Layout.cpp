@@ -1,5 +1,4 @@
 #include "Features/Skin.h"
-#include "Snapshot/EngineReads.h"
 
 #include "CSEditor/Browser/BrowserWidgets.h"
 #include "Globals.h"
@@ -106,7 +105,7 @@ namespace
 
 std::string Skin::GetEditorSubtitle()
 {
-	if (!editor.actor.get())
+	if (!editor.actor)
 		return {};
 	std::set<std::string> keys;
 	for (const auto& surface : editor.surfaces) {
@@ -140,22 +139,16 @@ void Skin::DrawTargetBar()
 	const ImVec4 iconColor = Util::Colors::GetSecondary();
 	using Source = Editor::Source;
 	if (BrowserUI::Chip("##skin_player", T("feature.skin.player", "Player"), Icons::TI(ICON_TI_USER), &iconColor, editor.source == Source::Player ? &accent : nullptr))
-		SelectActor(CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()), Source::Player);
+		SelectActor(Source::Player);
 	Util::AddTooltip(T("feature.skin.player_tooltip", "Edit the skin textures your character shows."));
 	ImGui::SameLine();
-	if (BrowserUI::Chip("##skin_console", T("feature.skin.console_selection", "Console selection"), Icons::TI(ICON_TI_CROSSHAIR), &iconColor, editor.source == Source::Console ? &accent : nullptr)) {
-		const auto reference = RE::Console::GetSelectedRef();
-		auto* actor = reference ? reference->As<RE::Actor>() : nullptr;
-		if (!actor)
-			throw std::runtime_error(T("feature.skin.select_a_reference_in_the_console_or_choose_player", "Select a reference in the console, or choose Player."));
-		SelectActor(actor, Source::Console);
-	}
+	if (BrowserUI::Chip("##skin_console", T("feature.skin.console_selection", "Console selection"), Icons::TI(ICON_TI_CROSSHAIR), &iconColor, editor.source == Source::Console ? &accent : nullptr))
+		SelectActor(Source::Console);
 	Util::AddTooltip(T("feature.skin.console_tooltip", "Open the console, click an NPC, then choose this to edit what it shows."));
-	const auto actor = editor.actor.get();
-	if (!actor)
+	if (!editor.actor)
 		return;
 	// Equipment and RaceMenu changes rebuild the model; keep the list current without user action.
-	if (globals::state->frameCount - editor.lastRefresh > 30)
+	if (!editor.refreshing && globals::state->frameCount - editor.lastRefresh > 30)
 		RefreshSurfaces();
 	Util::ToolbarDivider();
 	ImGui::AlignTextToFramePadding();
@@ -187,7 +180,7 @@ void Skin::DrawProblems()
 
 void Skin::DrawTextureList()
 {
-	if (!editor.actor.get()) {
+	if (!editor.actor) {
 		BrowserUI::EmptyState(T("feature.skin.empty_no_character", "No character"),
 			T("feature.skin.choose_target_first_v2", "Choose Player, or select an NPC in the console, to see which skin textures it shows."));
 		return;

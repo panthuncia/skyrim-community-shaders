@@ -268,7 +268,7 @@ void SubsurfaceScattering::SkinRects::Add(Util::ScreenRect a_rect, std::size_t a
 
 SubsurfaceScattering::SkinRects SubsurfaceScattering::FrameSkinRects(int a_mode) const
 {
-	if (!validMaterials || !skinRects)
+	if (!skinRects)
 		return {};
 	// Burley reads only skin. The separable blur also reads around it: an offset of its kernel is 2 * offset * radius units wide at the
 	// pixel's depth, and longer upwards by the aspect ratio.
@@ -288,11 +288,6 @@ void SubsurfaceScattering::SetupResources()
 	REX::W32::AsReal(main.texture)->GetDesc(&texDesc);
 	texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 	SubsurfaceScatteringPasses::Get().Setup(texDesc);
-}
-
-void SubsurfaceScattering::AfterDeferredPasses()
-{
-	validMaterials = false;
 }
 
 void SubsurfaceScattering::ApplyCharacterLight(bool a_enabled, float a_strength)

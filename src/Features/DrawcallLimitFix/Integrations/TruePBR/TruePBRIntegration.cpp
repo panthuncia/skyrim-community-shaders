@@ -10,7 +10,6 @@
 #include "TruePBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
-#include "TruePBR/GlintsNoise.h"
 
 namespace DCLF::Integrations::TruePBR
 {
@@ -50,7 +49,7 @@ namespace DCLF::Integrations::TruePBR
 			return 0;
 		}
 
-		// As TruePBR.cpp's PBRMaterialMatchesTechnique. The engine picks the technique from the property's flags.
+		// The engine picks the technique from the property's flags.
 		bool MatchesTechnique(std::uint32_t a_pass, bool a_landscape)
 		{
 			using enum SIE::ShaderCache::LightingShaderTechniques;
@@ -60,11 +59,6 @@ namespace DCLF::Integrations::TruePBR
 			if (technique == None || technique == TreeAnim)
 				return !a_landscape;
 			return true;
-		}
-
-		std::string_view GlintsNoiseId()
-		{
-			return globals::features::truePBR.loaded && GlintsNoise::Get().Filled() ? GlintsNoise::kNoiseId : std::string_view{};
 		}
 
 		void Install(Api::InstallContext& a_context)
@@ -78,7 +72,7 @@ namespace DCLF::Integrations::TruePBR
 				.takesPass = &PBRTakesPass,
 				.evaluate = &EvaluatePBR });
 			a_context.RegisterPropertyBits({ .name = "true pbr", .bits = kGlints | kPbrObject | kPbrLandscape, .capture = &CaptureMaterial });
-			a_context.RegisterFrameTexture({ .name = "true pbr glints noise", .textureRegister = 20, .graphResources = { GlintsNoise::kNoiseId }, .facesGraphResources = { GlintsNoise::kNoiseId }, .graphId = &GlintsNoiseId });
+			a_context.RegisterFrameTexture({ .name = "true pbr glints noise", .textureRegister = 20, .graphResources = { ::TruePBR::kGlintsNoiseId }, .facesGraphResources = { ::TruePBR::kGlintsNoiseId } });
 			InstallMaterialObjects(a_context);
 		}
 	}

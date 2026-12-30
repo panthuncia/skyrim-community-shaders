@@ -38,7 +38,7 @@ namespace SceneRenderer::Extensions
 			}
 			if (mine.member.size() <= change.slot)
 				mine.member.resize(std::size_t(change.slot) + 1, 0);
-			const bool now = change.group != 0;
+			const bool now = change.owner != nullptr;
 			if (mine.member[change.slot] && !now)
 				mine.left.push_back(change.slot);
 			mine.member[change.slot] = now;

@@ -3,6 +3,7 @@
 #include "Snapshot/EngineReads.h"
 
 #include <DirectXTex.h>
+#include <array>
 #include <cstring>
 
 #include "DynamicCubemaps/DynamicCubemapsPasses.h"
@@ -159,7 +160,7 @@ void DynamicCubemaps::ClearShaderCache()
 {
 	resetCapture[0] = resetCapture[1] = true;
 	cubemapValid[0] = cubemapValid[1] = false;
-	nextTask = NextTask::kCaptureInferAndIrradianceA;
+	nextUpdate = {};
 	DynamicCubemapsPasses::Get().ClearShaderCache();
 }
 
@@ -184,7 +185,7 @@ DynamicCubemaps::UpdateCubemapCB DynamicCubemaps::CaptureConstants(UpdateStep& a
 
 void DynamicCubemaps::StepDone(const UpdateStep& a_step)
 {
-	nextTask = a_step.next;
+	nextUpdate = a_step.next;
 	const uint index = a_step.reflections ? 1 : 0;
 	if (a_step.capture) {
 		resetTaken[index] = false;
@@ -212,42 +213,17 @@ void DynamicCubemaps::BeginUpdate()
 
 DynamicCubemaps::UpdateStep DynamicCubemaps::NextUpdateStep() const
 {
-	static constexpr uint32_t kIrradianceSplit = 2;
-	static constexpr uint32_t kIrradianceSplitB = MIPLEVELS - 1;
-
-	UpdateStep step{};
-	switch (nextTask) {
-	case NextTask::kCaptureInferAndIrradianceA:
-		step = { .reflections = false, .capture = true, .irradianceStart = 1, .irradianceEnd = kIrradianceSplit };
-		step.next = NextTask::kIrradianceBA;
-		break;
-
-	case NextTask::kIrradianceBA:
-		step = { .reflections = false, .irradianceStart = kIrradianceSplit, .irradianceEnd = kIrradianceSplitB };
-		step.next = NextTask::kIrradianceBBAndBC6H;
-		break;
-
-	case NextTask::kIrradianceBBAndBC6H:
-		step = { .reflections = false, .irradianceStart = kIrradianceSplitB, .irradianceEnd = MIPLEVELS, .publish = true };
-		step.next = activeReflections ? NextTask::kCaptureInferAndIrradianceA2 : NextTask::kCaptureInferAndIrradianceA;
-		break;
-
-	case NextTask::kCaptureInferAndIrradianceA2:
-		step = { .reflections = true, .capture = true, .irradianceStart = 1, .irradianceEnd = kIrradianceSplit };
-		step.next = NextTask::kIrradianceBA2;
-		break;
-
-	case NextTask::kIrradianceBA2:
-		step = { .reflections = true, .irradianceStart = kIrradianceSplit, .irradianceEnd = kIrradianceSplitB };
-		step.next = NextTask::kIrradianceBBAndBC6H2;
-		break;
-
-	case NextTask::kIrradianceBBAndBC6H2:
-		step = { .reflections = true, .irradianceStart = kIrradianceSplitB, .irradianceEnd = MIPLEVELS, .publish = true };
-		step.next = NextTask::kCaptureInferAndIrradianceA;
-		break;
-	}
-	return step;
+	// Each frame filters the mips from its entry to the next one's.
+	static constexpr std::array<uint32_t, 4> kIrradianceStart{ 1, 2, MIPLEVELS - 1, MIPLEVELS };
+	const auto [reflections, frame] = nextUpdate;
+	const bool last = frame == kIrradianceStart.size() - 2;
+	return { .reflections = reflections,
+		.capture = frame == 0,
+		.irradianceStart = kIrradianceStart[frame],
+		.irradianceEnd = kIrradianceStart[frame + 1],
+		.publish = last,
+		// The reflections cubemap takes its turn while something uses it.
+		.next = last ? UpdatePosition{ .reflections = !reflections && activeReflections } : UpdatePosition{ reflections, frame + 1 } };
 }
 
 void DynamicCubemaps::PostDeferred()

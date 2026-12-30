@@ -54,7 +54,6 @@ namespace Snapshot::Holders
 		FrameValues,          // the plans and the chain
 		LoadedCapture,        // the table
 		LatePoses,            // the overrides
-		Skin,                 // the skin renderer's geometries
 		// Render side, at the first frame that draws no world after the end.
 		RenderTickets,    // the tickets a render keeps, and what was adopted from them
 		FrameViewRender,  // the frame view's render half

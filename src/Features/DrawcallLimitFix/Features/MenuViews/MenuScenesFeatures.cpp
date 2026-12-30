@@ -57,22 +57,21 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			a_run.featureTextures = indices;
 		}
 
-		/** @brief Advanced Skin's b7, textures and sampler, as its SetupGeometry hook binds them. */
+		/** @brief Advanced Skin's b7, textures and sampler. */
 		void FillSkin(const RE::BSGeometry& a_geometry, bool a_layer, Run& a_run, LightingFeatureConstants& a_out)
 		{
 			auto& skin = globals::features::skin;
 			if (!skin.loaded)
 				return;
-			// Skin keys and holds the geometry it is asked about, so it takes it mutable.
 			auto* geometry = const_cast<RE::BSGeometry*>(&a_geometry);
 			auto* property = const_cast<RE::BSShaderProperty*>(a_layer ? LayerPropertyOf(a_geometry) : a_geometry.GetGeometryRuntimeData().shaderProperty.get());
-			auto material = skin.ResolveGeometryMaterial(geometry, property);
+			auto material = skin.ResolveMaterial(*Skin::ReadSurface(*geometry, property));
 			// The order of views is t71, t74, t72. A texture that is not usable yet is left out with its flag.
-			for (std::size_t i = 0; i < material.views.size(); ++i) {
+			for (std::size_t i = 0; i < material.textures.size(); ++i) {
 				std::uint32_t index = GpuTextures::kInvalid;
 				const auto tag = GpuTextures::Tag(GpuTextures::Source::FrameSlot, DCLF::Integrations::AdvancedSkin::kMaterialTextureRegisters[i]);
-				if (material.views[i] && Family::SlotTexture(material.views[i].get(), Kind::Texture2D, tag, index, a_run.owners) == Family::SlotResult::Ok &&
-					index != GpuTextures::kInvalid) {
+				if (auto* view = material.View(i); view && Family::SlotTexture(view, Kind::Texture2D, tag, index, a_run.owners) == Family::SlotResult::Ok &&
+												   index != GpuTextures::kInvalid) {
 					a_out.skinResources[i] = index;
 					continue;
 				}
@@ -87,7 +86,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (material.previewWetness)
 				wetness.x = *material.previewWetness;
 			else if (a_geometry.GetGeometryRuntimeData().skinInstance)
-				wetness = skin.GetWetness(geometry).value_or(wetness);
+				wetness = skin.GetWetness(geometry);
 			std::memcpy(a_out.skinPerGeometry, &wetness, sizeof(a_out.skinPerGeometry));
 			std::memcpy(a_out.skinMaterialFlags, &material.materialFlags, sizeof(a_out.skinMaterialFlags));
 			std::memcpy(a_out.skinProfile, &material.profile, sizeof(a_out.skinProfile));

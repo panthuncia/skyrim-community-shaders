@@ -1,6 +1,6 @@
 #pragma once
 
-// Subsurface Scattering's SetupSkin hook sets IsBeastRace for a face whose actor's race has its keyword. DCLF takes it from a reference
+// A face whose actor's race has the IsBeastRace keyword scatters with the beast profile. DCLF takes it from a reference
 // fact, captured with the node's record, and keeps it in the object's record, since it is per actor.
 
 #include <cstdint>

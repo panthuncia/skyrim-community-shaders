@@ -7,11 +7,9 @@ namespace DCLF::Integrations::WaterEffects
 {
 	namespace
 	{
-		std::string_view CausticsId() { return globals::features::waterEffects.loaded ? ::WaterEffects::kCausticsId : std::string_view{}; }
-
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "water effects caustics", .textureRegister = 65, .faces = true, .graphResources = { ::WaterEffects::kCausticsId }, .graphId = &CausticsId });
+			a_context.RegisterFrameTexture({ .name = "water effects caustics", .textureRegister = 65, .faces = true, .graphResources = { ::WaterEffects::kCausticsId } });
 		}
 	}
 

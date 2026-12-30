@@ -267,15 +267,15 @@ namespace SceneRenderer
 		// Written only by SetClassMembers and ClearClassMembers.
 		std::array<ClassMembers, Extensions::kPublishedEntryClasses> classMembers;
 		/** @brief Also clears a_slot in every other published class. */
-		void SetClassMembers(std::uint32_t a_slot, Api::EntryClass a_class, std::uint64_t a_group, std::uint64_t a_identity)
+		void SetClassMembers(std::uint32_t a_slot, Api::EntryClass a_class, const RE::TESObjectREFR* a_owner)
 		{
 			for (const auto c : Extensions::kListedEntryClasses)
-				classMembers[static_cast<std::size_t>(c)].changes.push_back({ a_slot, c == a_class ? a_group : 0, a_identity, false });
+				classMembers[static_cast<std::size_t>(c)].changes.push_back({ .slot = a_slot, .owner = c == a_class ? a_owner : nullptr });
 		}
 		void ClearClassMembers()
 		{
 			for (const auto c : Extensions::kListedEntryClasses)
-				classMembers[static_cast<std::size_t>(c)].changes.assign(1, { 0, 0, 0, true });
+				classMembers[static_cast<std::size_t>(c)].changes.assign(1, { .clear = true });
 		}
 		bool ClassMemberChangesPending() const
 		{

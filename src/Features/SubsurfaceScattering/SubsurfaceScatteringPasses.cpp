@@ -10,21 +10,19 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
+#include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
 #include "Utils/D3D.h"
 #include "Utils/Game.h"
-#if defined(ORG_MODULE_SERVICES_HAS_DXC)
-#	include "RenderGraph/ProgramBuild.h"
-#endif
 
-#include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
 #include <Resources/ExternalTextureResource.h>
 #include <Resources/VersionedTexture.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -33,8 +31,6 @@
 
 namespace
 {
-	namespace Vars = RenderGraph::Frame::Vars;
-
 	constexpr const char* kClientId = "cs.subsurface";
 	constexpr const char* kExtractionShader = "SubsurfaceScattering/DiffuseExtractionCS.hlsl";
 	constexpr const char* kBlurShader = "SubsurfaceScattering/SeparableSSSCS.hlsl";
@@ -77,51 +73,21 @@ namespace
 
 	const char* ModeName(int a_mode) { return a_mode == kBurley ? "Burley" : "separable"; }
 
-	using Program = std::shared_ptr<const ComputeProgram>;
+	using Program = RenderGraph::Programs::Fixed<ComputeProgram>;
 
 	/** @brief One mode's programs. Burley has no second blur. */
 	struct ModePrograms
 	{
-		int mode = kSeparable;
 		Program extraction, blur, secondBlur;
 	};
 
-	using Defines = std::vector<std::pair<std::wstring, std::wstring>>;
-
-	/** @brief Render thread, at setup: the defines every program shares. The environment is never asked for them on a build thread. */
-	Defines CommonDefines()
-	{
-#if defined(ORG_MODULE_SERVICES_HAS_DXC)
-		return RenderGraph::ProgramBuild::WithCommonDefines({}, L"cs_6_6");
-#else
-		return {};
-#endif
-	}
-
-	/** @brief Any thread. */
 	template <class Block>
-	Program LoadProgram(rhi::Device a_device, const Defines& a_common, const char* a_source, const wchar_t* a_define = nullptr)
+	Program QueueProgram(const char* a_source, const wchar_t* a_define = nullptr)
 	{
-		Defines defines = a_common;
-		// Its own come first, as in every other program, so the shader store finds it.
+		ComputeProgram::Desc desc{ .source = a_source, .constantWords = ShaderBindings::Words<Block>() };
 		if (a_define)
-			defines.emplace(defines.begin(), a_define, L"");
-		return ComputeProgram::Load(a_device,
-			{ .source = a_source, .constantWords = ShaderBindings::Words<Block>(), .defines = std::move(defines), .commonDefines = false });
-	}
-
-	/** @brief Any thread. Null, logged by ComputeProgram, on failure. */
-	std::shared_ptr<const ModePrograms> LoadModePrograms(rhi::Device a_device, const Defines& a_common, int a_mode)
-	{
-		const bool burley = a_mode == kBurley;
-		ModePrograms programs{ .mode = a_mode,
-			.extraction = LoadProgram<ExtractionBlock>(a_device, a_common, kExtractionShader, burley ? L"BURLEY" : nullptr),
-			.blur = LoadProgram<BlurBlock>(a_device, a_common, kBlurShader, burley ? L"BURLEY" : L"HORIZONTAL") };
-		if (!burley)
-			programs.secondBlur = LoadProgram<BlurBlock>(a_device, a_common, kBlurShader);
-		if (!programs.extraction || !programs.blur || (!burley && !programs.secondBlur))
-			return nullptr;
-		return std::make_shared<const ModePrograms>(std::move(programs));
+			desc.defines.push_back({ a_define, L"" });
+		return RenderGraph::Programs::Queue(SubsurfaceScatteringPasses::kName, std::move(desc));
 	}
 
 	/** @brief The engine targets as slots, stable for the session. */
@@ -147,21 +113,14 @@ namespace
 		std::shared_ptr<RenderGraph::RunGate> gate;
 		org::OwnedDescriptorBinding pointSampler;
 		Targets targets;
+		std::array<ModePrograms, 2> programs;  // by Mode
 	};
 
-	struct Shape
-	{
-		std::shared_ptr<const ModePrograms> programs;
-		Vars::Extent2D extent{};
-
-		bool operator==(const Shape&) const = default;
-	};
-
-	void MakeClient(const std::shared_ptr<const Fixed>& a_fixed, const Shape& a_shape, FrameAnchors::ClientDesc& a_client)
+	void MakeClient(const std::shared_ptr<const Fixed>& a_fixed, int a_mode, FrameAnchors::ClientDesc& a_client)
 	{
 		a_client.id = kClientId;
 		a_client.sharedConstants = true;
-		const int mode = a_shape.programs->mode;
+		const auto& programs = a_fixed->programs[a_mode];
 		// The passes write only the frame's skin rects, which hold every pixel a later pass reads (SubsurfaceScattering::FrameSkinRects).
 		// The rects do not overlap and a blur reads only inside its own, so each pass runs them side by side.
 		const auto diffuse = RenderGraph::AnchorPasses::TextureOf(*a_fixed->diffuseNoAlbedo);
@@ -170,39 +129,39 @@ namespace
 		// phase.
 		using namespace RenderGraph::AnchorPasses;
 		const auto& targets = a_fixed->targets;
-		Builder builder(FrameAnchors::Anchor::DeferredPasses, kClientId, mode == kBurley ? 199 : 200, a_fixed->latch, a_fixed->gate);
-		if (mode == kBurley) {
+		Builder builder(FrameAnchors::Anchor::DeferredPasses, kClientId, a_mode == kBurley ? 199 : 200, a_fixed->latch, a_fixed->gate);
+		if (a_mode == kBurley) {
 			// Burley's extraction writes only masked pixels. The others would show what the aliased memory held.
 			builder.Add(ClearOf("clear", *a_fixed->diffuseNoAlbedo, {}, kGateEntry));
 		}
 		builder.Add(Dispatch{ .name = "extract",
-			.program = a_shape.programs->extraction,
+			.program = programs.extraction.Get(),
 			.bindings = { Bind::Shared(), Bind::Uav(diffuse), Bind::Srv(targets.main), Bind::Srv(targets.mask), Bind::Srv(targets.albedo), Bind::Constants(0), Bind::Step() },
 			.gate = kGateEntry,
 			.steps = kSkinRects });
 		const auto blur = [&](const char* a_name, const Program& a_program, const FrameAnchors::Texture& a_color, const FrameAnchors::Texture& a_output) {
 			builder.Add(Dispatch{ .name = a_name,
-				.program = a_program,
+				.program = a_program.Get(),
 				.bindings = { Bind::Shared(), Bind::Uav(a_output), Bind::Srv(a_color), Bind::Srv(targets.depth), Bind::Srv(targets.mask), Bind::Srv(targets.albedo),
 					Bind::Srv(targets.normal), Bind::Handle(a_fixed->pointSampler.Index()), Bind::Constants(0), Bind::Step() },
 				.gate = kGateEntry,
 				.steps = kSkinRects });
 		};
-		if (mode == kBurley) {
-			blur("burley", a_shape.programs->blur, diffuse, targets.main);
+		if (a_mode == kBurley) {
+			blur("burley", programs.blur, diffuse, targets.main);
 		} else {
-			blur("horizontal", a_shape.programs->blur, diffuse, temp);
-			blur("vertical", a_shape.programs->secondBlur, temp, targets.main);
+			blur("horizontal", programs.blur, diffuse, temp);
+			blur("vertical", programs.secondBlur, temp, targets.main);
 		}
 		a_client.passes = builder.TakeOrFatal(SubsurfaceScatteringPasses::kName);
 		a_client.registerResources = [a_fixed](org::RenderGraph& a_graph) {
 			a_fixed->diffuseNoAlbedo->Register(a_graph);
 			a_fixed->blurTemp->Register(a_graph);
 		};
-		a_client.commit = [a_fixed, mode](const FrameAnchors::Point&) {
+		a_client.commit = [a_fixed, a_mode](const FrameAnchors::Point&) {
 			auto& feature = globals::features::subsurfaceScattering;
-			const auto skin = feature.FrameSkinRects(mode);
-			auto constants = feature.BuildBlurConstants(mode);
+			const auto skin = feature.FrameSkinRects(a_mode);
+			auto constants = feature.BuildBlurConstants(a_mode);
 			for (std::uint32_t i = 0; i < skin.count; ++i) {
 				const auto& rect = skin.rects[i];
 				std::ranges::copy(std::array{ rect.left, rect.top, rect.right, rect.bottom }, constants.SkinRects[i]);
@@ -210,8 +169,8 @@ namespace
 			}
 			a_fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, constants);
 		};
-		logger::info("[ORG] Subsurface Scattering: a client for the next revision ({} blur, working textures {}x{}{})", ModeName(mode), a_shape.extent.width,
-			a_shape.extent.height, a_fixed->diffuseNoAlbedo->FramePlaceable() ? "" : ", kept apart");
+		logger::info("[ORG] Subsurface Scattering: a client for the next revision ({} blur{})", ModeName(a_mode),
+			a_fixed->diffuseNoAlbedo->FramePlaceable() ? "" : ", working textures kept apart");
 	}
 }
 
@@ -225,8 +184,7 @@ SubsurfaceScatteringPasses::~SubsurfaceScatteringPasses() = default;
 
 void SubsurfaceScatteringPasses::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 {
-	auto* host = BeginSetup();
-	if (!host)
+	if (!BeginSetup())
 		return;
 	try {
 		using namespace RenderGraph::Frame;
@@ -248,18 +206,17 @@ void SubsurfaceScatteringPasses::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 			Fatal(fmt::format("an engine target has no slot (main {}, masks {}, albedo {}, normals {}, depth {})", static_cast<bool>(targets.main),
 				static_cast<bool>(targets.mask), static_cast<bool>(targets.albedo), static_cast<bool>(targets.normal), static_cast<bool>(targets.depth)));
 		fixed->targets = targets;
-		const auto programs = DeclareProgram("SubsurfaceScattering::Programs", DependsOn(ssMode), modeIn,
-			[device = org::host::Device(*host), common = CommonDefines()](const int& a_mode) { return LoadModePrograms(device, common, a_mode); });
+		fixed->programs[kSeparable] = { QueueProgram<ExtractionBlock>(kExtractionShader), QueueProgram<BlurBlock>(kBlurShader, L"HORIZONTAL"), QueueProgram<BlurBlock>(kBlurShader) };
+		fixed->programs[kBurley] = { QueueProgram<ExtractionBlock>(kExtractionShader, L"BURLEY"), QueueProgram<BlurBlock>(kBlurShader, L"BURLEY"), {} };
 		impl = std::make_unique<Impl>();
-		// Registered at setup's build, so the first frame has it. A new render size registers the client again.
-		impl->client = DeclareClient<Shape>(
-			kClientId, DependsOn(ssMode, Vars::RenderSize()),
-			[programs](const Inputs& a_in) -> std::optional<Shape> { return Shape{ programs.For(a_in), a_in.Get(Vars::RenderSize()) }; },
-			[fixed](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) {
-				MakeClient(fixed, a_shape, a_client);
+		// Registered at setup's build, so the first frame has it.
+		impl->client = DeclareClient<int>(
+			kClientId, DependsOn(ssMode), [modeIn](const Inputs& a_in) -> std::optional<int> { return modeIn(a_in); },
+			[fixed](const int& a_mode, FrameAnchors::ClientDesc& a_client) {
+				MakeClient(fixed, a_mode, a_client);
 				return true;
 			});
-		logger::info("[ORG] Subsurface Scattering runs on the render graph ({}x{}, {} blur); its programs, client and working textures follow the frame revisions",
+		logger::info("[ORG] Subsurface Scattering runs on the render graph ({}x{}, {} blur); its client and working textures follow the frame revisions",
 			a_desc.Width, a_desc.Height, ModeName(ModeOf(Inputs(nullptr).Get(ssMode))));
 	} catch (const std::exception& e) {
 		Fatal(fmt::format("setup threw: {}", e.what()));

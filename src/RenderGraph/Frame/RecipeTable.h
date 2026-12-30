@@ -113,7 +113,7 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::EngineShadowClear, .clients = { "cs.engine.skeleton.pre-depth-shadows" } },
 				{ .anchor = Anchor::EarlyPrepass,
 					.clients = { "cs.emat.height-bounds", "cs.emat.terrain-vt.ground", "cs.grass-collision", "cs.llf.local-shadows", "cs.physical-sky.luts", "cs.terrain-blending.terrain-depth-clear",
-						"cs.terrain-shadows", "cs.true-pbr.glints", "cs.volumetric-shadows" },
+						"cs.terrain-shadows", "cs.volumetric-shadows" },
 					.whole = true },
 				{ .anchor = Anchor::EngineFrameClear, .clients = { "cs.engine.skeleton.pre-depth" } },
 				{ .point = true },

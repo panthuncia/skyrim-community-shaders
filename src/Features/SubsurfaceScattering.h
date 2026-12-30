@@ -87,12 +87,10 @@ public:
 	static constexpr float kKernelRange = SSSS_N_SAMPLES > 20 ? 3.0f : 2.0f;
 
 	bool updateKernels = true;
-	/** @brief The frame drew skin. Set by Drawcall Limit Fix's commit, cleared after the passes' anchor. Render thread. */
-	bool validMaterials = false;
 	/**
 	 * @brief The render size pixels that hold the frame's skin, in at most a_limit rects, with a_reach world units around each object. The
-	 * whole render size while an object's bound is unknown, none when no skin is in view. Set at Drawcall Limit Fix's install, called while
-	 * validMaterials.
+	 * whole render size while an object's bound is unknown, none when no skin is in view. Set at Drawcall Limit Fix's install. It
+	 * takes the list its colour commit made, so it answers once a frame. Render thread.
 	 */
 	SkinRects (*skinRects)(float a_reach, std::size_t a_limit) = nullptr;
 
@@ -156,11 +154,8 @@ public:
 	/** @brief This frame's constants. a_mode: the SSMode the passes run (0 separable, 1 Burley). */
 	BlurCB BuildBlurConstants(int a_mode);
 
-	/** @brief The render size pixels the passes run over: the frame's skin, and around it what the blur reads. Render thread. */
+	/** @brief The render size pixels the passes run over: the frame's skin, and around it what the blur reads. Once a frame, as skinRects. */
 	SkinRects FrameSkinRects(int a_mode) const;
-
-	/** @brief Clears validMaterials. Render thread. */
-	void AfterDeferredPasses();
 
 	virtual void LoadSettings(json& o_json) override;
 	virtual void SaveSettings(json& o_json) override;
