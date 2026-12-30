@@ -867,8 +867,7 @@ namespace SceneRenderer
 		const TimedPoint timed(frameUs);
 		// The bindings for this frame's colour epoch. Its formats were fixed at setup (DeclaredTargets).
 		IndirectDraws::Get().CaptureMainPass();
-		// Read here because inside the deferred pass the blend table holds the deferred variants.
-		DrawPipelines::Get().CaptureEngineStates();
+		DrawPipelines::Get().CaptureInputs();
 	}
 
 	void FrameDriver::AfterOpaquePass()

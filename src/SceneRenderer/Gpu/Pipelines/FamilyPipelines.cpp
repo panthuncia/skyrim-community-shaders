@@ -78,7 +78,6 @@ namespace SceneRenderer
 			NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.program.label);
 			return;
 		}
-		// Needs no engine state, so it compiles while that is still to come.
 		ProgramFailure programFailed;
 		const auto drawProgram = ShaderPrograms::Get().FindDrawFamily(a_family, *source, &programFailed);
 		if (programFailed.failed) {
@@ -86,39 +85,25 @@ namespace SceneRenderer
 				return ForgetStartupFamily(f, ProgramFailureReason(programFailed));
 			FailProgram(programFailed);
 		}
-		// The render thread is asked once for another write mode's blend state. If it is inexpressible, the family is not drawn.
 		const auto& program = family.program;
-		const std::uint32_t stateBits = std::uint32_t(program.writeMode) << kRasterWriteModeShift;
-		const EngineState* state = nullptr;
-		if (const auto liveState = input->states->find(stateBits); liveState != input->states->end()) {
-			state = &liveState->second;
-			precompile.familyRecordedBits[f] = ~0u;
-		} else if (const auto recorded = precompile.recordedStates.find(stateBits); recorded != precompile.recordedStates.end()) {
-			// The manifest's state, until the render thread reads the live one to check it against.
-			state = &recorded->second;
-			precompile.familyRecordedBits[f] = stateBits;
-		}
-		if (!state) {
-			if (lane.statesAsked.insert(stateBits).second)
-				completions->stateRequests.Push(stateBits);
-			return;
-		}
-		if (!state->valid) {
+		std::string stateError;
+		const auto state = EngineStateOf(*input->states, std::uint32_t(program.writeMode) << kRasterWriteModeShift, stateError);
+		if (!state.valid) {
+			const auto why = fmt::format("write mode {}'s state cannot be built: {}", program.writeMode, stateError);
 			if (precompile.familyStartupOnly[f])
-				return ForgetStartupFamily(f, fmt::format("write mode {}'s state cannot be read", program.writeMode));
+				return ForgetStartupFamily(f, why);
 			t.failed = true;
 			t.counters.NoteFailed();
 			lane.dirty = true;
-			logger::warn("[DCLF] {}'s pipelines cannot be built: write mode {}'s state cannot be read; it {}", family.program.label, program.writeMode, LeftOutPhrase(false));
+			logger::warn("[DCLF] {}'s pipelines cannot be built: {}; it {}", family.program.label, why, LeftOutPhrase(false));
 			NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.program.label);
 			return;
 		}
 		if (!drawProgram)
 			return;
 		const auto& inputTargets = input->targets;
-		const auto blend = state->blend;
+		const auto blend = state.blend;
 		auto manifestIdentity = DrawFamilyManifestIdentity(inputTargets, *input->frontCCW);
-		auto manifestInputs = EngineStateWords(stateBits, *state);
 		const std::string id = fmt::format("dclf.{}", family.program.keyName);
 		const auto build = [device = device, zLayout = zLayout->GetHandle(), formats = inputTargets, blend, frontCCW = *input->frontCCW, colours = program.colours,
 							   visibility = program.build == Api::DrawFamilyBuild::VisibilityThenResolve,
@@ -130,8 +115,8 @@ namespace SceneRenderer
 		t.requested = true;
 		RequestBuild([build, drawProgram] { return build(*drawProgram); },
 			[completions = completions, f, live = std::move(live), manifestTag = DrawFamilyManifestTag(a_family),
-				manifestIdentity = std::move(manifestIdentity), manifestInputs = std::move(manifestInputs)](Artifact a_artifact) {
-				NoteBuild(a_artifact, manifestTag, manifestIdentity, manifestInputs);
+				manifestIdentity = std::move(manifestIdentity)](Artifact a_artifact) {
+				NoteBuild(a_artifact, manifestTag, manifestIdentity);
 				completions->family[f].Push({ a_artifact, live });
 				WakePipelineLane();
 			});

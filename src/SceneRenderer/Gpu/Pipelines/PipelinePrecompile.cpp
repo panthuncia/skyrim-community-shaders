@@ -22,8 +22,6 @@ namespace SceneRenderer
 		constexpr std::size_t kDrawFamilyIdentityWords = 10 + 1;
 		// The normals format, the depth format, the write mask and the winding.
 		constexpr std::size_t kRefractionIdentityWords = 4;
-		constexpr std::uint32_t kLastBlendFactor = static_cast<std::uint32_t>(rhi::BlendFactor::InvSrc1Alpha);
-		constexpr std::uint32_t kLastBlendOp = static_cast<std::uint32_t>(rhi::BlendOp::Max);
 		constexpr std::uint32_t kLastCullMode = static_cast<std::uint32_t>(rhi::CullMode::Back);
 
 		std::uint32_t FloatWord(float a_value) { return std::bit_cast<std::uint32_t>(a_value); }
@@ -124,66 +122,10 @@ namespace SceneRenderer
 		return family != Api::ProgramFamily::Count && Extensions::FamilyRules(a_key.rasterFlags).deferredRanges && DeferredManifestTag(a_key) == a_tag;
 	}
 
-	PipelineWords DrawPipelines::Impl::EngineStateWords(std::uint32_t a_bits, const EngineState& a_state)
+	bool DrawPipelines::Impl::MainFromManifest(const PipelineWords& a_identity, PipelineKey& a_key, TargetFormats& a_targets, bool& a_frontCCW)
 	{
 		using namespace PipelinePrecompileDetail;
-		const auto& blend = a_state.blend;
-		PipelineWords words{ a_bits, FloatWord(a_state.depthBias), FloatWord(a_state.depthBiasClamp), FloatWord(a_state.slopeScaledDepthBias), blend.alphaToCoverage ? 1u : 0u,
-			blend.independentBlend ? 1u : 0u, blend.numAttachments };
-		for (const auto& attachment : blend.attachments) {
-			words.push_back(attachment.enable ? 1u : 0u);
-			words.push_back(static_cast<std::uint32_t>(attachment.srcColor));
-			words.push_back(static_cast<std::uint32_t>(attachment.dstColor));
-			words.push_back(static_cast<std::uint32_t>(attachment.colorOp));
-			words.push_back(static_cast<std::uint32_t>(attachment.srcAlpha));
-			words.push_back(static_cast<std::uint32_t>(attachment.dstAlpha));
-			words.push_back(static_cast<std::uint32_t>(attachment.alphaOp));
-			words.push_back(static_cast<std::uint32_t>(attachment.writeMask));
-		}
-		return words;
-	}
-
-	bool DrawPipelines::Impl::EngineStateFromWords(const PipelineWords& a_inputs, std::uint32_t a_bits, EngineState& a_state)
-	{
-		using namespace PipelinePrecompileDetail;
-		if (a_inputs.size() != kManifestStateWords)
-			return false;
-		const auto* s = a_inputs.data();
-		if (s[0] != a_bits)
-			return false;
-		a_state = EngineState{};
-		a_state.depthBias = WordFloat(s[1]);
-		a_state.depthBiasClamp = WordFloat(s[2]);
-		a_state.slopeScaledDepthBias = WordFloat(s[3]);
-		if (s[4] > 1 || s[5] > 1 || s[6] > std::size(a_state.blend.attachments))
-			return false;
-		a_state.blend.alphaToCoverage = s[4] != 0;
-		a_state.blend.independentBlend = s[5] != 0;
-		a_state.blend.numAttachments = s[6];
-		s += 7;
-		for (auto& attachment : a_state.blend.attachments) {
-			if (s[0] > 1 || s[1] > kLastBlendFactor || s[2] > kLastBlendFactor || s[3] > kLastBlendOp || s[4] > kLastBlendFactor || s[5] > kLastBlendFactor ||
-				s[6] > kLastBlendOp || s[7] > 0xF)
-				return false;
-			attachment.enable = s[0] != 0;
-			attachment.srcColor = static_cast<rhi::BlendFactor>(s[1]);
-			attachment.dstColor = static_cast<rhi::BlendFactor>(s[2]);
-			attachment.colorOp = static_cast<rhi::BlendOp>(s[3]);
-			attachment.srcAlpha = static_cast<rhi::BlendFactor>(s[4]);
-			attachment.dstAlpha = static_cast<rhi::BlendFactor>(s[5]);
-			attachment.alphaOp = static_cast<rhi::BlendOp>(s[6]);
-			attachment.writeMask = static_cast<rhi::ColorWriteEnable>(s[7]);
-			s += kManifestAttachmentWords;
-		}
-		a_state.valid = true;
-		return true;
-	}
-
-	bool DrawPipelines::Impl::MainFromManifest(const PipelineWords& a_identity, const PipelineWords& a_inputs, PipelineKey& a_key, TargetFormats& a_targets, bool& a_frontCCW,
-		std::uint32_t& a_bits, EngineState& a_state)
-	{
-		using namespace PipelinePrecompileDetail;
-		if (a_identity.size() != kMainManifestIdentityWords || a_inputs.size() != kManifestStateWords)
+		if (a_identity.size() != kMainManifestIdentityWords)
 			return false;
 		ReadKeyWords(a_identity, a_key);
 		const auto* w = a_identity.data() + kMainManifestKeyWords;
@@ -193,13 +135,9 @@ namespace SceneRenderer
 		if (frontCCW > 1)
 			return false;
 		a_frontCCW = frontCCW != 0;
-		// A deferred range key's build reads other states, which no line records.
+		// A deferred range key has a tag of its own.
 		const auto family = KeyFamily(a_key.rasterFlags);
-		if (family != Api::ProgramFamily::Count && Extensions::FamilyRules(a_key.rasterFlags).deferredRanges)
-			return false;
-		bool blendOnly = false;
-		a_bits = EngineStateBitsOf(a_key, blendOnly);
-		return EngineStateFromWords(a_inputs, a_bits, a_state);
+		return family == Api::ProgramFamily::Count || !Extensions::FamilyRules(a_key.rasterFlags).deferredRanges;
 	}
 
 	PipelineWords DrawPipelines::Impl::ShadowManifestIdentity(const ShadowPipelineKey& a_key, const ShadowRasterState& a_state)
@@ -301,15 +239,13 @@ namespace SceneRenderer
 					const bool deferred = tag.starts_with(kDeferredPipelineTagPrefix);
 					if (!deferred && !IsMainPipelineTag(tag))
 						continue;
-					for (const auto& [identity, inputs] : tagLines) {
+					for (const auto& identity : tagLines) {
 						PipelineKey key{};
 						TargetFormats lineTargets{};
 						bool frontCCW = false;
-						std::uint32_t bits = 0;
-						Impl::EngineState state{};
 						// The lines the step skips are skipped here too. The step reports the malformed ones.
 						if (deferred ? !Impl::DeferredFromManifest(tag, identity, key, frontCCW) :
-									   !Impl::MainFromManifest(identity, inputs, key, lineTargets, frontCCW, bits, state) || !(lineTargets == Targets()))
+									   !Impl::MainFromManifest(identity, key, lineTargets, frontCCW) || !(lineTargets == Targets()))
 							continue;
 						const auto family = KeyFamily(key.rasterFlags);
 						const auto* shader = family == Api::ProgramFamily::Count ? lighting : ShaderPrograms::FamilyShader(family);
@@ -336,33 +272,19 @@ namespace SceneRenderer
 			return;
 		}
 		const auto startedAt = Clock::now();
-		// What a world frame's capture posts, and none has run yet. The engine states come from the manifest lines, checked once the render thread
-		// reads the live ones.
+		// What a world frame's capture posts, and none has run yet.
+		(void)impl->ReadInputs();
 		auto& input = impl->renderInput;
-		if (!input.lighting) {
-			static const REL::Relocation<RE::BSShader**> lightingShader{ REL::Offset(SceneRenderer::Engine::Address::kLightingShader) };
-			if (auto* shader = *lightingShader.get(); shader && shader->shaderType.get() == RE::BSShader::Type::Lighting)
-				input.lighting = shader;
-		}
-		if (!input.frontCCW)
-			input.frontCCW = impl->EngineFrontCCW();
-		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f) {
-			if (!input.familySource[f])
-				input.familySource[f] = Extensions::ProgramFamilies()[f].programSource();
-		}
 		// As their frame decisions post them (SetFamilyInputs).
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f) {
 			auto& source = impl->drawFamilySource[f];
 			if (!source.load(std::memory_order_relaxed))
 				source.store(static_cast<RE::BSShader*>(const_cast<void*>(Extensions::DrawFamilies()[f].frame.programSource())), std::memory_order_release);
 		}
-		if (!input.states)
-			input.states = std::make_shared<const decltype(impl->engineStates)>(impl->engineStates);
 
 		auto job = std::make_unique<Impl::PrecompileJob>();
 		const auto lines = StartupPipelineLines(job->sources);
-		// Every draw family this session draws, whether a manifest lists it or not. A line adds the engine state its pipelines build with, for which
-		// they otherwise wait until a world frame reads it.
+		// Every draw family this session draws, whether a manifest lists it or not.
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
 			job->families[f] = impl->drawFamilySource[f].load(std::memory_order_relaxed);
 		std::uint32_t malformed = 0, newRasterStates = 0;
@@ -372,7 +294,7 @@ namespace SceneRenderer
 			Malformed,
 			OtherTargets  // or a feature not drawn this session: skipped and kept
 		};
-		const auto queue = [&](const std::string& tag, const PipelineWords& identity, const PipelineWords& inputs) {
+		const auto queue = [&](const std::string& tag, const PipelineWords& identity) {
 			if (tag == kShadowPipelineTag) {
 				ShadowPipelineKey key{};
 				Impl::ShadowRasterState raster{};
@@ -437,43 +359,29 @@ namespace SceneRenderer
 				bool frontCCW = false;
 				if (f == kDrawFamilyLanes || !impl->drawFamilySource[f].load(std::memory_order_relaxed))
 					return Line::OtherTargets;  // not drawn this session
-				Impl::EngineState state{};
-				const std::uint32_t bits = std::uint32_t(Extensions::DrawFamilies()[f].program.writeMode) << kRasterWriteModeShift;
-				if (!Impl::DrawFamilyFromManifest(identity, lineTargets, frontCCW) || !Impl::EngineStateFromWords(inputs, bits, state))
+				if (!Impl::DrawFamilyFromManifest(identity, lineTargets, frontCCW))
 					return Line::Malformed;
 				if (!(lineTargets == Targets()) || !input.frontCCW || frontCCW != *input.frontCCW)
 					return Line::OtherTargets;
-				job->states.try_emplace(bits, state);
 			} else {
 				PipelineKey key{};
 				TargetFormats lineTargets{};
 				bool frontCCW = false;
-				std::uint32_t bits = 0;
-				Impl::EngineState state{};
-				if (!Impl::MainFromManifest(identity, inputs, key, lineTargets, frontCCW, bits, state) || Impl::MainManifestTag(key) != tag)
+				if (!Impl::MainFromManifest(identity, key, lineTargets, frontCCW) || Impl::MainManifestTag(key) != tag)
 					return Line::Malformed;
 				// Built for other targets or another winding: skipped and kept, for a session that has them again.
 				if (!(lineTargets == Targets()) || !input.frontCCW || frontCCW != *input.frontCCW)
 					return Line::OtherTargets;
 				job->main.push_back(key);
-				job->states.try_emplace(bits, state);
 			}
 			return Line::Queued;
 		};
 		for (const auto& [tag, tagLines] : lines)
-			for (const auto& [identity, inputs] : tagLines) {
-				const auto line = queue(tag, identity, inputs);
+			for (const auto& identity : tagLines) {
+				const auto line = queue(tag, identity);
 				malformed += line == Line::Malformed;
 				job->otherTargets += line == Line::OtherTargets;
 			}
-		// The engine's state objects exist since its renderer started.
-		for (const auto& key : job->deferred) {
-			const auto draws = Extensions::DeferredDrawsOf(key);
-			for (std::size_t r = 0; r < Extensions::kDeferredRanges; ++r)
-				if (Api::DeferredRangeState wanted{}; ((draws.ranges >> r) & 1u) && Extensions::DeferredRanges()[r].state(key, wanted))
-					impl->pendingDeferredStates.push_back(Impl::PackDeferredState(wanted));
-		}
-		(void)impl->CaptureDeferredInputs();
 		// The world map's come first, since opening the map asks for all of them at once.
 		std::ranges::stable_partition(job->main, [](const PipelineKey& a_key) {
 			return KeyFamily(a_key.rasterFlags) == Api::ProgramFamily::Count && (a_key.passDescriptor & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::WorldMap));
@@ -512,8 +420,8 @@ namespace SceneRenderer
 		// Raise it when words change meaning in a way none of the constants below shows, such as a vertex layout's or a descriptor's bits.
 		constexpr std::uint64_t kRevision = 1;
 		constexpr std::uint64_t kMeaning[]{ kRevision, sizeof(PipelineKey), sizeof(ShadowPipelineKey), sizeof(ForwardPipelineKey), kMainManifestKeyWords,
-			kMainManifestIdentityWords, kManifestAttachmentWords, kManifestStateWords, kShadowManifestIdentityWords, kForwardManifestIdentityWords, kDrawFamilyIdentityWords,
-			kRefractionIdentityWords, kLastBlendFactor, kLastBlendOp, kLastCullMode, kRasterTwoSided, kRasterDecalGroupShift, kRasterDecalNudge, kRasterDepthBiasShift,
+			kMainManifestIdentityWords, kShadowManifestIdentityWords, kForwardManifestIdentityWords, kDrawFamilyIdentityWords,
+			kRefractionIdentityWords, kLastCullMode, kRasterTwoSided, kRasterDecalGroupShift, kRasterDecalNudge, kRasterDepthBiasShift,
 			kRasterBlendModeShift, kRasterAlphaToCoverage, kRasterWriteModeShift, kRasterBlendExtra, kRasterEffect, kRasterWater, kRasterParticleShader,
 			kRasterSourceAlphaBlend, kRasterHairNormalFlow, kRasterLightingSpareShift, kRasterTerrainGroupShift, kRasterForward, kRasterForwardDepthTest,
 			kRasterForwardDepthWrite, kRasterRefraction, kRasterRefractionFalloff, kRasterRefractionClamp, kRasterWireframe, kRasterLines, ForwardPipelineKey::kForwardTwoSided,
@@ -584,10 +492,6 @@ namespace SceneRenderer
 		p.pumpBusyAtStart = BuildPumpBusyNanoseconds();
 		if (TakeDrawFamilySources())
 			l.forward.RetryBlocked([&](const auto& a_key) { TryRequestForward(a_key); });
-		// To check the recorded states against the live ones, read at the render thread's first deferred pass.
-		for (const auto& [bits, state] : job->states)
-			if (p.recordedStates.try_emplace(bits, state).second && l.statesAsked.insert(bits).second)
-				completions->stateRequests.Push(bits);
 		const auto leave = [&](std::size_t a_count, std::string_view a_what) {
 			p.deferred.fetch_add(static_cast<std::uint32_t>(a_count), std::memory_order_relaxed);
 			if (a_count)
@@ -693,9 +597,7 @@ namespace SceneRenderer
 				continue;
 			} else {
 				// Its program is on its way when every input is in, else it waits for an input only play gives.
-				const std::uint32_t bits = std::uint32_t(Extensions::DrawFamilies()[d].program.writeMode) << kRasterWriteModeShift;
-				const bool stateKnown = input && input->states && (input->states->contains(bits) || p.recordedStates.contains(bits));
-				if (input && l.drawFamilySource[d] && input->frontCCW && stateKnown && zLayout && FamilySignature(static_cast<Api::DrawFamily>(d)))
+				if (input && l.drawFamilySource[d] && input->frontCCW && input->states && zLayout && FamilySignature(static_cast<Api::DrawFamily>(d)))
 					continue;
 				p.deferred.fetch_add(1, std::memory_order_relaxed);
 			}
@@ -741,107 +643,6 @@ namespace SceneRenderer
 		p.pending.store(false, std::memory_order_release);
 	}
 
-	void DrawPipelines::Impl::ValidateRecordedStates()
-	{
-		auto& p = precompile;
-		auto& l = lane;
-		if (p.recordedStates.empty() || !l.input || !l.input->states)
-			return;
-		const auto& live = *l.input->states;
-		std::vector<std::uint32_t> checked, contradicted;
-		for (const auto& [bits, recorded] : p.recordedStates) {
-			const auto found = live.find(bits);
-			if (found == live.end())
-				continue;
-			checked.push_back(bits);
-			if (!found->second.valid || EngineStateWords(bits, found->second) != EngineStateWords(bits, recorded))
-				contradicted.push_back(bits);
-		}
-		if (checked.empty())
-			return;
-		// The live state is used from here on.
-		for (const std::uint32_t bits : checked)
-			p.recordedStates.erase(bits);
-		const auto in = [](const std::vector<std::uint32_t>& a_list, std::uint32_t a_bits) { return std::ranges::find(a_list, a_bits) != a_list.end(); };
-		// A draw family built from a contradicted state is built again (RebuildContradicted).
-		for (std::size_t d = 0; d < kDrawFamilyLanes; ++d) {
-			if (p.familyRecordedBits[d] == ~0u || !in(checked, p.familyRecordedBits[d]))
-				continue;
-			p.familyRebuild[d] = p.familyRebuild[d] || in(contradicted, p.familyRecordedBits[d]);
-			p.familyRecordedBits[d] = ~0u;
-		}
-		std::vector<PipelineKey> settled;
-		std::uint32_t rebuilt = 0;
-		for (const auto& [key, bits] : p.recordedUse) {
-			if (!in(checked, bits))
-				continue;
-			settled.push_back(key);
-			if (in(contradicted, bits)) {
-				p.rebuild.push_back(key);
-				++rebuilt;
-			}
-		}
-		for (const auto& key : settled)
-			p.recordedUse.erase(key);
-		for (const std::uint32_t bits : contradicted)
-			logger::warn("[DCLF] pipeline precompile: the engine's state {:05X} differs from the pipeline manifest's; the keys built from it are built again", bits);
-		if (rebuilt)
-			logger::warn("[DCLF] pipeline precompile: {} keys are built again with the engine's live states", rebuilt);
-	}
-
-	void DrawPipelines::Impl::RebuildContradicted()
-	{
-		auto& p = precompile;
-		auto& l = lane;
-		for (std::size_t d = 0; d < kDrawFamilyLanes; ++d) {
-			if (!p.familyRebuild[d])
-				continue;
-			auto& t = l.families[d];
-			// A build in flight finishes first, so its completion is never taken for the new build's.
-			if (t.requested && !t.built && !t.failed)
-				continue;
-			p.familyRebuild[d] = false;
-			// Kept for the process, because a recording may still draw with it.
-			if (t.built)
-				t.retired.push_back(std::move(t.built));
-			t.built = {};
-			t.slot = {};
-			t.requested = false;
-			t.failed = false;
-			if (l.input && l.input->frontCCW)
-				PipelineManifest::Get().Forget(DrawFamilyManifestTag(static_cast<Api::DrawFamily>(d)), DrawFamilyManifestIdentity(l.input->targets, *l.input->frontCCW));
-			l.dirty = true;
-			logger::warn("[DCLF] pipeline precompile: {} pipelines are built again with the engine's live state", Extensions::DrawFamilies()[d].program.label);
-		}
-		if (p.rebuild.empty())
-			return;
-		std::vector<PipelineKey> waiting;
-		for (const auto& key : std::exchange(p.rebuild, {})) {
-			if (const auto found = l.entries.find(key); found != l.entries.end()) {
-				// A build in flight finishes first, so its completion is never taken for the new build's.
-				if (!found->second.failed && found->second.index == kNotReady) {
-					waiting.push_back(key);
-					continue;
-				}
-				if (found->second.failed)
-					--l.failedEntries;
-				// Set versions already published keep the old pipeline until their holders retire.
-				const std::uint32_t index = found->second.slot;
-				l.entries.erase(found);
-				if (index != kNotReady)
-					ReleaseIndex(index);
-			}
-			// Built in play from here on, so it logs as on demand.
-			if (p.main.keys.erase(key))
-				p.deferred.fetch_add(1, std::memory_order_relaxed);
-			if (l.input && l.input->frontCCW)
-				PipelineManifest::Get().Forget(MainManifestTag(key), MainManifestIdentity(key, l.input->targets, *l.input->frontCCW));
-			l.dirty = true;
-			TryRequest(key);
-		}
-		p.rebuild = std::move(waiting);
-	}
-
 	bool DrawPipelines::Impl::StartupOnly(const PipelineKey& a_key) const
 	{
 		return !lane.used.contains(a_key) && !lane.warming.contains(a_key);
@@ -867,7 +668,7 @@ namespace SceneRenderer
 		void DropStartupLine(const std::string& a_tag, const PipelineWords& a_identity)
 		{
 			PipelineManifest::Get().Forget(a_tag, a_identity);
-			PipelineManifest::Unbuildable().Record(a_tag, a_identity, {});
+			PipelineManifest::Unbuildable().Record(a_tag, a_identity);
 		}
 
 		/** @brief Takes a key only the step asked for out of the lane. */
@@ -889,7 +690,6 @@ namespace SceneRenderer
 		const PipelineKey key = a_key;
 		auto& p = precompile;
 		auto& l = lane;
-		p.recordedUse.erase(key);
 		ForgetKey(l, p.main, p, key);
 		if (l.input && l.input->frontCCW) {
 			const auto family = KeyFamily(key.rasterFlags);
@@ -931,7 +731,6 @@ namespace SceneRenderer
 		auto& t = lane.families[a_family];
 		t.asked = t.requested = t.failed = false;
 		p.familyStartupOnly[a_family] = false;
-		p.familyRecordedBits[a_family] = ~0u;
 		if (std::exchange(p.families[a_family], false))
 			p.failed.fetch_add(1, std::memory_order_relaxed);
 		if (lane.input && lane.input->frontCCW)

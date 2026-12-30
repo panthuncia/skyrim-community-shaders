@@ -448,8 +448,8 @@ namespace SceneRenderer
 		/** @brief Render thread. A change rebuilds every forward pipeline. */
 		void SetViewForwardTargets(Api::ViewSetId a_view, const ForwardTargets& a_targets);
 
-		/** @brief Render thread, inside the deferred pass: CS swaps in its deferred blend states only between StartDeferred and ResetBlendStates. */
-		void CaptureEngineStates();
+		/** @brief Render thread, once a frame. Posts the engine's shaders and the deferred ranges' targets when they are first known. */
+		void CaptureInputs();
 
 		DXGI_FORMAT ShadowFormat() const;
 

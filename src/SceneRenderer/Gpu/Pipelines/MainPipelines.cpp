@@ -212,45 +212,22 @@ namespace SceneRenderer
 			l.blocked.push_back(a_key);
 			return;
 		}
-		// Ask for the engine state once and park the key until the reply.
-		const auto& states = *input->states;
-		auto stateOf = [&](std::uint32_t a_bits) -> const EngineState* {
-			if (const auto it = states.find(a_bits); it != states.end())
-				return &it->second;
-			// The pipeline manifest's, until the render thread reads the live one to check it against.
-			if (const auto it = precompile.recordedStates.find(a_bits); it != precompile.recordedStates.end()) {
-				precompile.recordedUse[a_key] = a_bits;
-				return &it->second;
-			}
-			if (l.statesAsked.insert(a_bits).second)
-				completions->stateRequests.Push(a_bits);
-			l.blocked.push_back(a_key);
-			return nullptr;
-		};
 		bool blendOnly = false;
 		const std::uint32_t stateBits = EngineStateBitsOf(a_key, blendOnly);
-		const auto* found = stateOf(stateBits);
-		if (!found)
-			return;
-		if (!found->valid) {
-			// Read once, so no later input changes this. The render thread logged why it cannot be built.
+		std::string stateError;
+		auto state = EngineStateOf(*input->states, stateBits, stateError);
+		if (!state.valid) {
+			const auto why = fmt::format("the engine's state {:05X} cannot be built: {}", stateBits, stateError);
 			if (StartupOnly(a_key))
-				return ForgetStartupKey(a_key, fmt::format("the engine's state {:05X} cannot be built", stateBits));
+				return ForgetStartupKey(a_key, why);
 			l.counters.NoteFailed();
 			if (l.loggedFailures++ < kMaxLoggedFailures)
-				logger::warn("[DCLF] pipeline {}: its objects {}: the engine's state {:05X} cannot be built", DescribeKey(a_key), LeftOutPhrase(true), stateBits);
+				logger::warn("[DCLF] pipeline {}: its objects {}: {}", DescribeKey(a_key), LeftOutPhrase(true), why);
 			NoteDropped("pipelines", "a pipeline's engine state cannot be built", DescribeKey(a_key));
 			return fail();
 		}
-		EngineState state{};
-		if (blendOnly) {
-			state.blend = found->blend;
-			state.blendOnly = true;
-		} else {
-			state = *found;
-		}
-		// As read, for the manifest line.
-		auto manifestInputs = EngineStateWords(stateBits, *found);
+		if (blendOnly)
+			state = EngineState{ .blend = state.blend, .blendOnly = true };
 		const auto& inputTargets = input->targets;
 		const std::string id = fmt::format("dclf.{}.{:08X}.{:08X}.{:08X}.{:X}.{:016X}", member ? std::string_view(Extensions::ProgramFamilyOf(family).keyName) : std::string_view("lighting"),
 			a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.passDescriptor, a_key.rasterFlags, a_key.vertexLayout);
@@ -273,9 +250,8 @@ namespace SceneRenderer
 		std::shared_ptr<BackgroundBuild> background;
 		if (startup && !precompile.main.playAsked.contains(a_key))
 			background = precompile.main.Background(a_key);
-		auto done = [completions = completions, key = a_key, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity),
-						manifestInputs = std::move(manifestInputs)](Artifact a_artifact) {
-			NoteBuild(a_artifact, manifestTag, manifestIdentity, manifestInputs);
+		auto done = [completions = completions, key = a_key, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity)](Artifact a_artifact) {
+			NoteBuild(a_artifact, manifestTag, manifestIdentity);
 			completions->main.Push({ key, a_artifact, live });
 			WakePipelineLane();
 		};
@@ -826,19 +802,6 @@ namespace SceneRenderer
 		return built;
 	}
 
-	std::uint64_t DrawPipelines::Impl::PackDeferredState(const Api::DeferredRangeState& a_state)
-	{
-		const std::array<std::uint8_t, 8> bytes{ a_state.blendMode, a_state.alphaToCoverage, a_state.writeMode, a_state.blendExtra, a_state.depthMode,
-			a_state.stencilMode, a_state.stencilWriteMask, static_cast<std::uint8_t>(a_state.twoSided ? 1 : 0) };
-		return std::bit_cast<std::uint64_t>(bytes);
-	}
-
-	Api::DeferredRangeState DrawPipelines::Impl::UnpackDeferredState(std::uint64_t a_packed)
-	{
-		const auto bytes = std::bit_cast<std::array<std::uint8_t, 8>>(a_packed);
-		return { .blendMode = bytes[0], .alphaToCoverage = bytes[1], .writeMode = bytes[2], .blendExtra = bytes[3], .depthMode = bytes[4], .stencilMode = bytes[5], .stencilWriteMask = bytes[6], .twoSided = bytes[7] != 0 };
-	}
-
 	void DrawPipelines::Impl::TryRequestDeferred(const PipelineKey& a_key, std::uint32_t a_slot)
 	{
 		auto& l = lane;
@@ -915,24 +878,11 @@ namespace SceneRenderer
 			if (!entry.state(a_key, wanted))
 				return fail(fmt::format("range {} has no state for it", entry.name));
 			range.twoSided = wanted.twoSided;
-			// The startup step read its listed keys' states. For another key the render thread reads the engine's state objects once, at its next
-			// capture, and the key waits.
-			const auto packed = PackDeferredState(wanted);
-			const auto* states = input->deferredStates.get();
-			const DeferredEngineState* state = nullptr;
-			if (states)
-				if (const auto found = states->find(packed); found != states->end())
-					state = &found->second;
-			if (!state) {
-				if (l.deferredStatesAsked.insert(packed).second)
-					completions->deferredStateRequests.Push(packed);
-				l.blocked.push_back(a_key);
-				return;
-			}
-			if (!state->valid)
-				return fail(fmt::format("the engine's state for range {} (blend [{}][{}][{}][{}], depth {}, stencil {}) cannot be built", entry.name, wanted.blendMode,
-					wanted.alphaToCoverage, wanted.writeMode, wanted.blendExtra, wanted.depthMode, wanted.stencilMode));
-			range.state = *state;
+			std::string stateError;
+			range.state = DeferredStateOf(*input->states, wanted, stateError);
+			if (!range.state.valid)
+				return fail(fmt::format("the engine's state for range {} (blend [{}][{}][{}][{}], depth {}, stencil {}) cannot be built: {}", entry.name, wanted.blendMode,
+					wanted.alphaToCoverage, wanted.writeMode, wanted.blendExtra, wanted.depthMode, wanted.stencilMode, stateError));
 			range.targets = input->deferredTargets[r];
 			if (!range.targets.read) {
 				l.blocked.push_back(a_key);

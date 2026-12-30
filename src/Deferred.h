@@ -66,6 +66,9 @@ public:
 	/** @brief Begins deferred rendering: keeps the forward targets, runs the prepasses and overrides the blend states. */
 	void StartDeferred();
 
+	/** @brief Keeps the engine's blend states and makes the deferred pass's variants, once. Any thread, after the engine made its own and before the first deferred pass, or in it. */
+	void MakeBlendStates();
+
 	/** @brief Replaces engine blend states with deferred-compatible variants for GBuffer output. */
 	void OverrideBlendStates();
 
@@ -114,7 +117,7 @@ public:
 	/** @brief As of now, for passes that latch it. Empty before Deferred exists. */
 	static DirectionalShadowLatch LatchDirectionalShadow();
 
-	// The engine's blend states as the deferred pass draws with them, null until OverrideBlendStates' first call, and the forward ones.
+	// The engine's blend states as the deferred pass draws with them, null until MakeBlendStates, and the forward ones.
 	ID3D11BlendState* deferredBlendStates[7][2][13][2]{};
 	ID3D11BlendState* forwardBlendStates[7][2][13][2]{};
 
