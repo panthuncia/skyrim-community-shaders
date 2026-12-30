@@ -225,7 +225,7 @@ namespace SceneRenderer::Scene
 		{
 			if (!a_skin)
 				return;
-			SceneTracker::Get().PushWritten([&] {
+			SceneTracker::Get().PushWritten(a_skin, [&] {
 				SceneCapture::GeometryRecord record;
 				record.skin = a_skin;
 				record.shown = SkinMesh::ShownOf(*a_skin);
@@ -769,7 +769,7 @@ namespace SceneRenderer::Scene
 		const auto& event = *reinterpret_cast<const SWF_FadeResetEvent*>(a_event);
 		const auto* node = static_cast<const RE::NiAVObject*>(event.node);
 		if (node) {
-			SceneTracker::Get().PushWritten([&] {
+			SceneTracker::Get().PushWritten(node, [&] {
 				// The record takes the faded-in bit the store will leave.
 				auto record = SceneCapture::CaptureNodeFields(*node, SceneCapture::NodeRecord::kFadeCurrent);
 				record.fadeFlags = (record.fadeFlags & ~Engine::kFlagFadedIn) | (event.value >= 1.0f ? Engine::kFlagFadedIn : 0u);
@@ -787,7 +787,7 @@ namespace SceneRenderer::Scene
 	void PushHiddenUpdate(const void* a_object, std::uint32_t a_site)
 	{
 		// The mirror's bit and the hidden event in one update, so both land in the same batch.
-		SceneTracker::Get().PushWritten([&] {
+		SceneTracker::Get().PushWritten(a_object, [&] {
 			SceneCapture::Update update{ SceneCapture::NodeRecord::kHidden, SceneCapture::CaptureNodeFields(*static_cast<const RE::NiAVObject*>(a_object), SceneCapture::NodeRecord::kHidden) };
 			update.hiddenSite = a_site;
 			return update;

@@ -486,7 +486,6 @@ namespace SceneRenderer
 	{
 		if (!installed)
 			return;
-		LoadedCapture::NoteUpdate(a_update);
 		if (const auto* geometry = std::get_if<SceneCapture::GeometryRecord>(&a_update.record); geometry && (a_update.fields & SceneCapture::GeometryRecord::kSkin))
 			EndPartitionWatches(*geometry);
 		if (a_update.leaf)

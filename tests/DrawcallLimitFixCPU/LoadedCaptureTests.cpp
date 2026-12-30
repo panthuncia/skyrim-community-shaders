@@ -1,6 +1,8 @@
 // A capture taken at the load and used at the attach, against hooked writes in every order: WriteStamps and LoadedTable.
 // "LoadedCaptureTests bench" times a write hook's mark.
 #include "Check.h"
+#include "Fibers.h"
+#include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedKeys.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedTable.h"
 #include "SceneRenderer/EngineAccess/Capture/WriteStamps.h"
@@ -23,7 +25,7 @@ namespace
 {
 	using Stamps = SceneRenderer::WriteStamps<10>;
 
-	// ---- One object, its hooks, a loader and an attach. The loader and the attach run the plugin's steps (LoadedKeys.h).
+	// ---- One object, its hooks, a loader and an attach. All run the plugin's steps (LoadedKeys.h, ChangeOrder.h).
 
 	/** @brief Stops the loader and the attach before each of their steps, where the hooks' steps that a schedule puts there run. */
 	class Stops
@@ -63,6 +65,36 @@ namespace
 		std::size_t at = 0;
 	};
 
+	/** @brief A hook's write on its own fiber. Each call goes on to the write's next Stop, or to its end. Then the next call starts it again. */
+	class Writer
+	{
+	public:
+		Writer(Fibers& a_fibers, std::function<void()> a_write) :
+			fibers(a_fibers), write(std::move(a_write)), thread(a_fibers.Start([this] {
+				while (!over) {
+					write();
+					fibers.Stop();
+				}
+			})) {}
+		Writer(const Writer&) = delete;
+		Writer& operator=(const Writer&) = delete;
+		/** @brief No write may be half done. */
+		~Writer()
+		{
+			over = true;
+			fibers.Resume(thread);
+		}
+		void operator()() { fibers.Resume(thread); }
+
+	private:
+		Fibers& fibers;
+		std::function<void()> write;
+		bool over = false;
+		Fibers::Thread& thread;
+	};
+	struct NoHold
+	{};
+
 	struct Update
 	{
 		std::uint64_t number;
@@ -84,18 +116,32 @@ namespace
 		TestBeforeNumber,  // the attach asks Moved, then takes its number
 	};
 
-	// The hook of one write of a_value, in the order that LoadedCapture::NoteWrite asks for. SceneTracker::PushWritten has the other one: it takes
-	// the number, reads the value and then marks (Fault::NumberBeforeMark).
-	Stops::Steps Write(World& a_world, int a_value, Fault a_fault)
+	constexpr int kWriteSteps = 4;
+	/** @brief The hook of one write of a_value. It stops after the store, the mark and the read. */
+	void Write(Fibers& a_fibers, World& a_world, int a_value, Fault a_fault)
 	{
-		auto update = std::make_shared<Update>();
-		const auto store = [&a_world, a_value] { a_world.field = a_value; };
-		const auto mark = [&a_world] { a_world.stamps.Mark(&a_world.field); };
-		const auto number = [&a_world, update] { *update = { ++a_world.sequence, a_world.field }; };
-		const auto push = [&a_world, update] { a_world.updates.push_back(*update); };
-		if (a_fault == Fault::NumberBeforeMark)
-			return { store, number, mark, push };
-		return { store, mark, number, push };
+		const auto mark = [&] {
+			a_world.stamps.Mark(&a_world.field);
+			a_fibers.Stop();
+		};
+		a_world.field = a_value;
+		a_fibers.Stop();
+		SceneRenderer::ChangeOrder::PushWrite<NoHold>(
+			[&] {
+				if (a_fault != Fault::NumberBeforeMark)
+					mark();
+			},
+			[&] { return ++a_world.sequence; },
+			[&] {
+				const int read = a_world.field;
+				a_fibers.Stop();
+				return read;
+			},
+			[&](int a_read, std::uint64_t a_number) {
+				if (a_fault == Fault::NumberBeforeMark)
+					mark();
+				a_world.updates.push_back({ a_number, a_read });
+			});
 	}
 
 	struct Attach
@@ -163,15 +209,20 @@ namespace
 	{
 		std::vector<int> schedule(5, 0);
 		for (int write = 1; write <= a_writes; ++write)
-			schedule.insert(schedule.end(), 4, write);
+			schedule.insert(schedule.end(), kWriteSteps, write);
 		std::ranges::sort(schedule);
 		std::size_t wrong = 0;
+		std::optional<World> held;
+		Fibers fibers(0, 1);
+		std::vector<std::unique_ptr<Writer>> writers;
+		std::vector<Stops::Steps> hooks;
+		for (int write = 1; write <= a_writes; ++write) {
+			writers.push_back(std::make_unique<Writer>(fibers, [&, write] { Write(fibers, *held, write, a_fault); }));
+			hooks.emplace_back(kWriteSteps, std::ref(*writers.back()));
+		}
 		do {
-			World world;
-			std::vector<Stops::Steps> hooks;
-			for (int write = 1; write <= a_writes; ++write)
-				hooks.push_back(Write(world, write, a_fault));
-			Stops stop(schedule, std::move(hooks));
+			auto& world = held.emplace();
+			Stops stop(schedule, hooks);
 			const auto attach = LoadThenAttach(world, a_fault, stop);
 			stop.Rest();
 			++a_orders;
@@ -209,8 +260,8 @@ namespace
 			for (int round = 1; round <= kRounds; ++round) {
 				start.arrive_and_wait();
 				value.store(round, std::memory_order_relaxed);
-				stamps.Mark(&value);
-				writeNumber = sequence.fetch_add(1, std::memory_order_acq_rel) + 1;
+				SceneRenderer::ChangeOrder::PushWrite<NoHold>([] { stamps.Mark(&value); }, [] { return sequence.fetch_add(1, std::memory_order_acq_rel) + 1; },
+					[] { return value.load(std::memory_order_relaxed); }, [](int, std::uint64_t a_number) { writeNumber = a_number; });
 				end.arrive_and_wait();
 			}
 		});
@@ -347,18 +398,37 @@ namespace
 	{
 		std::size_t wrong = 0;
 		std::vector<int> schedule(kSharedSteps, 0);
-		schedule.insert(schedule.end(), 4, 1);
-		schedule.insert(schedule.end(), 3, 2);
+		constexpr int kSwapSteps = 4, kMaterialSteps = 3;
+		schedule.insert(schedule.end(), kSwapSteps, 1);
+		schedule.insert(schedule.end(), kMaterialSteps, 2);
+		std::optional<SharedWorld> held;
+		Fibers fibers(0, 1);
+		const auto push = [&](int a_material) { held->captures.push_back({ ++held->sequence, a_material, held->Value(a_material) }); };
+		// The swap's hook pushes the new material's capture before the update that names it.
+		Writer swap(fibers, [&] {
+			auto& world = *held;
+			world.Named() = 1;
+			fibers.Stop();
+			push(1);
+			fibers.Stop();
+			SceneRenderer::ChangeOrder::PushWrite<NoHold>(
+				[&] {
+					world.stamps.Mark(&world.Named());
+					fibers.Stop();
+				},
+				[&] { return ++world.sequence; }, [&] { return world.Named(); }, [&](int a_name, std::uint64_t a_number) { world.names.push_back({ a_number, a_name }); });
+		});
+		Writer material(fibers, [&] {
+			held->Value(a_written) = 99;
+			fibers.Stop();
+			held->stamps.Mark(&held->Value(a_written));
+			fibers.Stop();
+			push(a_written);
+		});
+		const std::vector<Stops::Steps> hooks{ Stops::Steps(kSwapSteps, std::ref(swap)), Stops::Steps(kMaterialSteps, std::ref(material)) };
 		do {
-			SharedWorld world;
-			std::vector<Stops::Steps> hooks(2);
-			// The swap's hook pushes the new material's capture before the update that names it.
-			hooks[0] = { [&] { world.Named() = 1; }, [&] { world.captures.push_back({ ++world.sequence, 1, world.Value(1) }); }, [&] { world.stamps.Mark(&world.Named()); },
-				[&] { world.names.push_back({ ++world.sequence, world.Named() }); } };
-			int* written = &world.Value(a_written);
-			hooks[1] = { [written] { *written = 99; }, [&, written] { world.stamps.Mark(written); },
-				[&, written] { world.captures.push_back({ ++world.sequence, a_written, *written }); } };
-			Stops stop(schedule, std::move(hooks));
+			auto& world = held.emplace();
+			Stops stop(schedule, hooks);
 			bool whole = false;
 			int name = SharedLoadThenAttach(world, a_fault, stop, whole);
 			stop.Rest();
@@ -586,6 +656,7 @@ int main(int a_count, char** a_args)
 		Bench();
 		return 0;
 	}
+	Require(ConvertThreadToFiber(nullptr) != nullptr, "no fiber for the test");
 	Orders();
 	Threads();
 	Sharing();

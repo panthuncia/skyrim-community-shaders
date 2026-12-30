@@ -148,9 +148,8 @@ namespace DCLF::Features::ParticleShader
 		a_record.seenTextures = textures;
 		if (!changed)
 			return;
-		// Its port captures the property in place of a material.
-		LoadedCapture::NoteWrite(property);
 		Scene::PushPropertyUpdate(property, SceneCapture::PropertyRecord::kMaterialOther);
+		// Its port captures the property in place of a material.
 		MaterialPort::PushCaptureOf(*property);
 		recaptured.fetch_add(1, std::memory_order_relaxed);
 	}

@@ -35,25 +35,25 @@ namespace SceneRenderer::Scene
 	inline void PushNodeUpdate(const RE::NiAVObject* a_node, std::uint32_t a_fields)
 	{
 		if (a_node)
-			SceneTracker::Get().PushWritten([&] { return SceneCapture::Update{ a_fields, SceneCapture::CaptureNodeFields(*a_node, a_fields) }; });
+			SceneTracker::Get().PushWritten(a_node, [&] { return SceneCapture::Update{ a_fields, SceneCapture::CaptureNodeFields(*a_node, a_fields) }; });
 	}
 
 	inline void PushPropertyUpdate(const RE::BSShaderProperty* a_property, std::uint32_t a_fields)
 	{
 		if (a_property)
-			SceneTracker::Get().PushWritten([&] { return SceneCapture::CapturePropertyFields(*a_property, a_fields); });
+			SceneTracker::Get().PushWritten(a_property, [&] { return SceneCapture::CapturePropertyFields(*a_property, a_fields); });
 	}
 
 	inline void PushAlphaUpdate(const RE::NiAlphaProperty* a_alpha, std::uint32_t a_fields)
 	{
 		if (a_alpha)
-			SceneTracker::Get().PushWritten([&] { return SceneCapture::Update{ a_fields, SceneCapture::CaptureAlpha(*a_alpha) }; });
+			SceneTracker::Get().PushWritten(a_alpha, [&] { return SceneCapture::Update{ a_fields, SceneCapture::CaptureAlpha(*a_alpha) }; });
 	}
 
 	inline void PushGeometryUpdate(const RE::BSGeometry* a_geometry, std::uint32_t a_fields)
 	{
 		if (a_geometry)
-			SceneTracker::Get().PushWritten(
+			SceneTracker::Get().PushWritten(a_geometry,
 				[&] { return SceneCapture::Update{ a_fields, SceneCapture::CaptureGeometry(*a_geometry, (a_fields & SceneCapture::GeometryRecord::kRenderer) != 0) }; });
 	}
 
