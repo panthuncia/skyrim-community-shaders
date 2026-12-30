@@ -101,12 +101,6 @@ namespace TextureStreaming
 	 */
 	bool PinFull(const ID3D11ShaderResourceView* a_view, const char* a_holder);
 
-	/** @brief The first revision of a texture's window is its base. */
-	inline constexpr std::uint64_t kBaseRevision = 1;
-
-	/** @brief The window to build at the base's top. */
-	inline constexpr std::uint32_t kBaseTop = ~0u;
-
 	/** @brief A window that is installed once its mips are uploaded. Whoever waits for the window gates on this, so no frame waits for it. */
 	class PendingWindow
 	{
@@ -118,14 +112,17 @@ namespace TextureStreaming
 		virtual void Subscribe(std::function<void()> a_wake) = 0;
 	};
 
-	/** @brief A blocking read and upload, for a background thread. a_top is limited to what the texture allows. Null when nothing was built. */
-	std::shared_ptr<PendingWindow> BuildWindowAsync(TextureId a_id, std::uint32_t a_top);
+	/**
+	 * @brief A blocking read and upload, for a background thread: the texture's base if it has no window, else the window it wants by now. Null
+	 * when nothing was built.
+	 */
+	std::shared_ptr<PendingWindow> BuildWindowAsync(TextureId a_id);
 
-	/** @brief Where window builds run. Without one, new loads stay the engine's. */
+	/** @brief Where a texture's first window is built, which others are gated on. Without one, new loads stay the engine's. */
 	struct Scheduler
 	{
-		std::function<void(TextureId a_id, std::uint64_t a_revision, std::uint32_t a_top)> post;  // later runs BuildWindowAsync. Any thread, never blocks
-		std::function<void(TextureId a_id)> retire;                                               // on the worker
+		std::function<void(TextureId a_id)> post;    // once a texture: later runs BuildWindowAsync. Any thread, never blocks
+		std::function<void(TextureId a_id)> retire;  // on the worker
 	};
 	/** @brief Once, on the main thread at plugin load. */
 	void SetScheduler(Scheduler a_scheduler);
@@ -178,7 +175,6 @@ namespace TextureStreaming
 		std::uint64_t residentBytes = 0;
 		std::uint64_t fullBytes = 0;  // what the shells would take in full
 		std::uint64_t windowsBuilt = 0;
-		std::uint64_t upgrades = 0;
 		std::uint64_t loadFailures = 0;
 		std::uint64_t passedThrough = 0;   // loads left to the engine
 		std::uint64_t engineFailures = 0;  // of those, the failed ones
@@ -189,7 +185,7 @@ namespace TextureStreaming
 		std::uint64_t wantedBytes = 0;
 		std::uint64_t visibleBytes = 0;  // of the wanted bytes, for what is on screen
 		std::uint64_t behind = 0;        // textures on screen with a coarser window than wanted
-		std::uint64_t downgrades = 0;
+		std::uint64_t upgrades = 0, downgrades = 0;  // asked for since the start
 		float distancePullback = 0.0f;  // in mips
 		float visiblePullback = 0.0f;
 		// All zero until it has measured.

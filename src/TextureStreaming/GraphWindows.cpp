@@ -100,7 +100,6 @@ namespace TextureStreaming::GraphWindows
 			std::vector<std::weak_ptr<Window>> live;      // every window made; expired ones pruned when it doubles
 			std::size_t livePruneAt = 1024;
 			std::atomic<std::uint64_t> serial{ 0 };
-			std::atomic<std::uint64_t> frameTicks{ 0 };
 		};
 
 		// Never destroyed, since a window let go during process exit still finds it.
@@ -387,8 +386,6 @@ namespace TextureStreaming::GraphWindows
 		// Off the render thread, made windows wait for the main thread's next frame. The loading loop runs this too.
 		if (!TextureStreaming::Enabled() || !FrameAnchors::IsRenderOwner())
 			return;
-		auto& state = S();
-		state.frameTicks.fetch_add(1, std::memory_order_relaxed);
 		ServiceRetired();
 		// An upload runs on the graph's queue, so the submissions after it retire once its mips are in. With none after it, the next FrameTick
 		// installs the window.
@@ -401,8 +398,6 @@ namespace TextureStreaming::GraphWindows
 			Shown(*item);
 		}
 	}
-
-	std::uint64_t FrameTicks() { return S().frameTicks.load(std::memory_order_relaxed); }
 
 	ID3D11ShaderResourceView* ViewOf(const Window& a_window) { return a_window.view.get(); }
 

@@ -22,7 +22,7 @@ namespace SceneRenderer::Runtime
 	{
 		BufferVersion,  // a versioned buffer's next version, made and filled as graph work (PostGrowth)
 		PayloadPart,    // a scene payload part's next version, built from its predecessor (PostPayloadPart)
-		TextureWindow,  // a streamed texture's window, read and made on the streaming domain
+		TextureWindow,  // a streamed texture's base window, read and made on the streaming domain
 		TextureGate,    // a request waiting on a texture's base window (ReadyGateAtLeast), which then runs
 		Count
 	};
@@ -56,14 +56,14 @@ namespace SceneRenderer::Runtime
 		 */
 		bool PostPayloadPart(org::services::VersionedBufferBuildInput a_input, PayloadPartDone a_done);
 		/**
-		 * @brief Any thread, lock-free. A later revision replaces this one if not started. a_build returns what the window still waits for, such as
-		 * its upload, or null when it is already GPU ready.
+		 * @brief Any thread, lock-free. The texture's first window, posted once. a_build returns what the window still waits for, such as its
+		 * upload, or null when it is already GPU ready.
 		 */
-		bool PostTextureWindow(std::uint64_t a_texture, std::uint64_t a_revision, std::function<std::shared_ptr<const org::async::GpuSubmissionSet>()> a_build);
+		bool PostTextureWindow(std::uint64_t a_texture, std::function<std::shared_ptr<const org::async::GpuSubmissionSet>()> a_build);
 		/** @brief The texture is gone, so its window's address goes too. */
 		void RetireTextureWindow(std::uint64_t a_texture);
-		/** @brief Runs a_run once the texture's window reaches a_revision and is GPU ready. False when shutting down, and then a_run never runs. */
-		bool PostTextureGate(std::uint64_t a_texture, std::uint64_t a_revision, std::function<void()> a_run);
+		/** @brief Runs a_run once the texture's first window is GPU ready. False when shutting down, and then a_run never runs. */
+		bool PostTextureGate(std::uint64_t a_texture, std::function<void()> a_run);
 
 	private:
 		SceneGraph();

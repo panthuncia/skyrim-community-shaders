@@ -22,9 +22,6 @@ namespace TextureStreaming::GraphWindows
 {
 	/** @brief Render thread, after each Present. Releases let-go windows and installs new ones, also the first windows that the lane left. */
 	void FrameTick();
-	/** @brief Any thread. How many FrameTicks could show windows so far. */
-	std::uint64_t FrameTicks();
-
 	/** @brief Held by the texture that shows it and by each DCLF import of it. */
 	class Window;
 

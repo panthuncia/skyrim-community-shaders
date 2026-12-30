@@ -38,6 +38,7 @@ namespace SceneRenderer::Runtime
 		constexpr auto kPayloadPart = static_cast<std::uint16_t>(SceneArtifact::PayloadPart);
 		constexpr auto kTextureWindow = static_cast<std::uint16_t>(SceneArtifact::TextureWindow);
 		constexpr auto kTextureGate = static_cast<std::uint16_t>(SceneArtifact::TextureGate);
+		constexpr std::uint64_t kFirstWindow = 1;  // the only revision of a texture's window: later windows are not the graph's work
 	}
 
 	namespace
@@ -89,9 +90,9 @@ namespace SceneRenderer::Runtime
 		g_graph.store(this, std::memory_order_release);
 	}
 
-	bool SceneGraph::PostTextureWindow(std::uint64_t a_texture, std::uint64_t a_revision, std::function<std::shared_ptr<const org::async::GpuSubmissionSet>()> a_build)
+	bool SceneGraph::PostTextureWindow(std::uint64_t a_texture, std::function<std::shared_ptr<const org::async::GpuSubmissionSet>()> a_build)
 	{
-		return textureGates->PostWindow(*graph, a_texture, a_revision, std::move(a_build));
+		return textureGates->PostWindow(*graph, a_texture, kFirstWindow, std::move(a_build));
 	}
 
 	void SceneGraph::RetireTextureWindow(std::uint64_t a_texture)
@@ -99,9 +100,9 @@ namespace SceneRenderer::Runtime
 		textureGates->RetireWindow(*graph, a_texture);
 	}
 
-	bool SceneGraph::PostTextureGate(std::uint64_t a_texture, std::uint64_t a_revision, std::function<void()> a_run)
+	bool SceneGraph::PostTextureGate(std::uint64_t a_texture, std::function<void()> a_run)
 	{
-		return textureGates->PostGate(*graph, a_texture, a_revision, std::move(a_run));
+		return textureGates->PostGate(*graph, a_texture, kFirstWindow, std::move(a_run));
 	}
 
 	bool SceneGraph::PostGrowth(GrowthWork a_work)

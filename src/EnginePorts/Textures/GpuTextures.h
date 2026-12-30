@@ -119,8 +119,8 @@ namespace DCLF
 
 		static GpuTextures& Get();
 
-		/** @brief The scene renderer's: runs a_run once a streamed texture's window of a_revision is there. Set at static initialisation. */
-		static inline bool (*postGate)(std::uint64_t a_texture, std::uint64_t a_revision, std::function<void()> a_run) = nullptr;
+		/** @brief The scene renderer's: runs a_run once a streamed texture's first window is there. Set at static initialisation. */
+		static inline bool (*postGate)(std::uint64_t a_texture, std::function<void()> a_run) = nullptr;
 
 		/**
 		 * @brief Imports inline if needed. No view is Empty. A texture whose import or full window is on its way is Pending, one whose load is tried

@@ -5,7 +5,6 @@
 #include "EnginePorts/Textures/ReadableFormat.h"
 #include "EnginePorts/Textures/SlotView.h"
 #include "TextureStreaming/Policy.h"
-#include "TextureStreaming/UpgradeQueue.h"
 
 #include <algorithm>
 #include <cmath>
@@ -134,28 +133,6 @@ namespace
 		CHECK(FootprintAtRadii(1.0f, k, 1.0f) < floor);
 	}
 
-	// A build that ends starts the next upgrade, in order, and the tick hears of it.
-	void UpgradesFollowEachOther()
-	{
-		TextureStreaming::UpgradeQueue queue(2);
-		const auto first = queue.Offer({ { 1, 0 }, { 2, 1 }, { 3, 2 }, { 4, 3 } });
-		CHECK(first.size() == 2 && first[0].texture == 1 && first[1].texture == 2);
-		CHECK(!queue.Finished(9));  // a base window's build frees no place
-		const auto next = queue.Finished(2);
-		CHECK(next && next->texture == 3 && next->top == 2);
-		CHECK(!queue.Finished(2));
-		// The tick takes back what waits, and what still runs keeps its place.
-		const auto started = queue.Recall();
-		CHECK(started.size() == 1 && started[0].texture == 3);
-		CHECK(!queue.Finished(1));
-		CHECK(queue.Offer({ { 4, 3 }, { 5, 0 } }).size() == 1);
-		// A lost build gives its place up at the next offer.
-		queue.Recall();
-		queue.Forget(3);
-		const auto last = queue.Offer({ { 5, 0 }, { 6, 0 } });
-		CHECK(last.size() == 1 && last[0].texture == 5);
-	}
-
 	// A file that can't be read is given up, a window there was no room for never is. Either way nobody waits for it forever.
 	void LackOfRoomIsNotGivenUp()
 	{
@@ -181,9 +158,6 @@ namespace
 			file.Add(LoadFailure::File, now);
 			CHECK(file.Waits(now + wait - 1) && !file.Waits(now + wait));
 			now += wait;
-			// A try under way is not started twice.
-			file.Postpone(now);
-			CHECK(file.Waits(now + wait - 1));
 			wait = std::min(wait * 2, kFirstLoadWaitMs << kLoadWaitDoublings);
 		}
 		CHECK(file.GaveUp());
@@ -262,7 +236,6 @@ int main()
 	OddFilesDoNotStream();
 	LackOfRoomIsNotGivenUp();
 	OnlyGivenUpImportsReadTheEmptyTexture();
-	UpgradesFollowEachOther();
 	GrassFloorIsModest();
 	BaseKeepsBothSidesPresent();
 	InsideIsNotNear();

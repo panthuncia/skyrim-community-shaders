@@ -1441,7 +1441,7 @@ namespace DCLF
 				importer->queue.Push(std::move(*gated));
 				importer->Run();
 			};
-			if (!postGate || !postGate(streamed, TextureStreaming::kBaseRevision, importHere))
+			if (!postGate || !postGate(streamed, importHere))
 				queue();
 		} else if (!SideTextures::WhenSettled(a_view, queue)) {
 			queue();

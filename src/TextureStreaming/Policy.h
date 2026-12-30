@@ -227,7 +227,7 @@ namespace TextureStreaming::Policy
 			if (a_failure == LoadFailure::File)
 				unreadable.fetch_add(1, std::memory_order_relaxed);
 			const auto failures = count.fetch_add(1, std::memory_order_acq_rel) + 1;
-			Postpone(a_now);
+			nextTry.store(a_now + (kFirstLoadWaitMs << (std::min)(failures - 1, kLoadWaitDoublings)), std::memory_order_relaxed);
 			return failures;
 		}
 		/** @brief A window is shown, which ends the row. Returns whether there was one. */
@@ -244,12 +244,6 @@ namespace TextureStreaming::Policy
 		bool StopWaiting() const { return Count() >= kMaxLoadTries; }
 		/** @brief Until the next try. */
 		bool Waits(std::int64_t a_now) const { return a_now < nextTry.load(std::memory_order_relaxed); }
-		/** @brief The next try is under way: the one after it waits its time again. */
-		void Postpone(std::int64_t a_now)
-		{
-			if (const auto failures = Count())
-				nextTry.store(a_now + (kFirstLoadWaitMs << (std::min)(failures - 1, kLoadWaitDoublings)), std::memory_order_relaxed);
-		}
 
 	private:
 		std::atomic<std::uint32_t> count{ 0 }, unreadable{ 0 };

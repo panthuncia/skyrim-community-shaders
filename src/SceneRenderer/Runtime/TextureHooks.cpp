@@ -7,8 +7,8 @@ namespace SceneRenderer
 	namespace
 	{
 		[[maybe_unused]] const bool textureHooksSet = [] {
-			DCLF::GpuTextures::postGate = [](std::uint64_t a_texture, std::uint64_t a_revision, std::function<void()> a_run) {
-				return Runtime::SceneGraph::Shared().PostTextureGate(a_texture, a_revision, std::move(a_run));
+			DCLF::GpuTextures::postGate = [](std::uint64_t a_texture, std::function<void()> a_run) {
+				return Runtime::SceneGraph::Shared().PostTextureGate(a_texture, std::move(a_run));
 			};
 			return true;
 		}();

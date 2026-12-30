@@ -85,9 +85,12 @@ and particle shaders report nothing and stay on the estimate.
 
 **When a size changes** (`TextureStreaming/Policy.h`):
 
-- An upgrade waits one tick, or none when 3 or more mips are missing. The rate setting limits how much is started per second. What is on screen comes
-  first. The workers have at most 8 upgrades at a time, so that a new object's base window doesn't queue behind them, and start the next one as
-  each is built.
+- An upgrade waits one tick, or none when 3 or more mips are missing. The rate setting limits how much is started per second, less
+  what is still on its way. What is on screen comes first.
+- A texture has one build at a time. It reads the wanted size when it starts, so a request in the queue is never out of date, and its end lets the
+  next one start.
+- One lane builds all windows but the first ones. The streaming domain's other thread stays free, so a new object's base window doesn't queue behind
+  them.
 - A downgrade needs 2 mips of slack for about 5 s. Over the allowance, the largest go without that until the rest fits.
 - The base window's largest side is 128 by default and always above 32: Lighting takes a texture of 32 or less for "no texture".
 
