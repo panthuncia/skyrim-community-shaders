@@ -269,7 +269,6 @@ namespace RenderGraph::Engine::ImageSpace
 			const bool* saoHalf = At<bool>(528122, 415067);  // the raw AO and its blur at half size
 			const bool* saoContrastOn = At<bool>(528124, 415069);
 			const bool* saoFog = At<bool>(528125, 415070);  // ToggleFog; the composite fogs with the portal graph's fog
-			const std::uint32_t* saoLevels = At<std::uint32_t>(528105, 415050);
 			const bool* saoTemporal = At<bool>(513569, 391450);
 			// The snow sparkles, and two reflection settings of the composite's last row.
 			const bool* sparkleToggle = At<bool>(513589, 391479);

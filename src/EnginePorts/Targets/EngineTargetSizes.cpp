@@ -37,7 +37,6 @@ namespace RenderGraph::Engine::Targets
 		{
 			std::array<Extent2D, kColourSlots> colours{};  // 0x0: does not follow the screen
 			std::array<Extent2D, kDepthSlots> depths{};
-			std::uint32_t saoLevels = 0;  // kSAO_CAMERAZ's mip views (the engine's level count, SE 528105, AE 415050)
 		};
 
 		/** @brief The engine's divisions give 0 on a side shorter than the divisor, and a texture cannot have a 0 side. */
@@ -83,8 +82,7 @@ namespace RenderGraph::Engine::Targets
 			// The save screenshot takes the wide size for a screen wider than 4:3.
 			c[RT::kSAVE_GAME_SCREENSHOT] = static_cast<float>(h) / static_cast<float>(w) < 0.75f ? a_settings.screenshotWide : a_settings.screenshot;
 			// One mip view per binary digit of the larger side.
-			sizes.saoLevels = (std::min)(static_cast<std::uint32_t>(std::bit_width((std::max)(w, h))), kSaoMipCount);
-			for (std::uint32_t level = 0; level < sizes.saoLevels; ++level)
+			for (std::uint32_t level = 0; level < kSaoMipCount && (std::max)(w, h) >> level; ++level)
 				c[kSaoMipFirst + level] = AtLeastOne(w >> level, h >> level);
 			// The luminance chain: a quarter (rounded up, at least 2) per step while a side is above 2. The 2x2 step also makes the target two on, and after
 			// the chain the next target and the one two on are 1x1. The third step sizes the decal occlusion depth.
@@ -230,7 +228,7 @@ namespace RenderGraph::Engine::Targets
 					first.depths[i] = { state.depths[i].props.width, state.depths[i].props.height };
 			std::vector<Sample> samples{ { a_first, first } };
 			auto* graphics = CS_ENGINE_READ(GraphicsState, RecordTime, RE::BSGraphics::State::GetSingleton());
-			auto& levels = *REL::Relocation<std::uint32_t*>{ REL::RelocationID(528105, 415050) }.get();
+			auto& levels = *REL::Relocation<std::uint32_t*>{ REL::RelocationID(528105, 415050) }.get();  // the engine's SAO level count
 			const std::uint32_t savedWidth = graphics->screenWidth, savedHeight = graphics->screenHeight, savedLevels = levels;
 			// The render target manager keeps each target's properties as its create wrapper got them, which the engine's image-space effects size their
 			// passes from: the colour, depth and cubemap tables. The manager is the global itself (CommonLib's GetSingleton reads it as a pointer).
@@ -307,7 +305,7 @@ namespace RenderGraph::Engine::Targets
 			// The chain and the mips grow with the screen, and AddChainTargets declared their later steps. Other targets the first set did not make are
 			// planned ones, sized by their plan.
 			if (!record.made) {
-				if ((i < kLuminanceFirst || i > kLuminanceLast) && (i < kSaoMipFirst || i >= kSaoMipFirst + sizes.saoLevels))
+				if (!MadeByScreen(i))
 					continue;
 				if (record.mode == Mode::Unknown)
 					RenderGraph::Fatal("engine targets", fmt::format("a {}x{} screen adds {}, which the engine's set did not make, so it has no declaration", a_width, a_height, ColourName(i)));
@@ -322,9 +320,8 @@ namespace RenderGraph::Engine::Targets
 				state.depths[i].props.height = size.height;
 			}
 		}
-		// The image-space ports size their passes from the render target manager too (CheckSizes). Index 0 is kFRAMEBUFFER's, which the game thread writes
-		// (RenderThread::NoteWindowResize). Not through GameThread::Write, since OnTargetsResized below reads the new sizes and level count back. The
-		// depth table follows the colour one (114 colour targets on SE, 116 on AE).
+		// The render target manager's sizes, for other plugins. Index 0 is kFRAMEBUFFER's, which the game thread writes (RenderThread::NoteWindowResize).
+		// The depth table follows the colour one (114 colour targets on SE, 116 on AE).
 		auto* manager = reinterpret_cast<std::byte*>(REL::RelocationID(524970, 411451).address());
 		const std::uint32_t managerColours = REL::Relocate(0xC78u, 0xCB0u) / static_cast<std::uint32_t>(sizeof(RenderTargetProperties));
 		for (std::uint32_t i = 1; i < managerColours; ++i)
@@ -333,7 +330,6 @@ namespace RenderGraph::Engine::Targets
 		for (std::uint32_t i = 0; i < RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL; ++i)
 			if (state.depths[i].known && sizes.depths[i].width)
 				std::memcpy(manager + REL::Relocate(0xC78u, 0xCB0u) + i * sizeof(DepthStencilTargetProperties), &state.depths[i].props, sizeof(DepthStencilTargetProperties));
-		REL::Relocation<std::uint32_t*>{ REL::RelocationID(528105, 415050) }.get()[0] = sizes.saoLevels;
 		state.wanted = { a_width, a_height, { a_width, a_height } };
 		RaiseShapeVariables(BuildTable(display), display);
 		ImageSpace::OnTargetsResized();

@@ -124,8 +124,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void OnTargetsResized()
 	{
-		// The hooks would raise the shape only after the revision with the new targets started. Its build would pair the new kSAO_CAMERAZ with the
-		// old level count and name a mip that is gone.
+		// The hooks would raise the shape only after the revision with the new targets started, whose build would have the old luminance level count.
 		if (Usable())
 			RaiseShape("ImageSpace: the engine's targets were resized");
 	}

@@ -9,6 +9,7 @@
 #include "Globals.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/OneShot.h"
+#include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/Native/Native.h"
@@ -141,7 +142,7 @@ namespace RenderGraph::Engine::PostChain
 
 	std::uint32_t LuminanceLevels()
 	{
-		const auto& size = RE::BSGraphics::RenderTargetManager::GetSingleton()->GetRenderTargetProperties(kDownsampleTarget);
+		const auto size = Frame::Vars::Written(Frame::Vars::EngineTargetRecordedShapes()).colours[kDownsampleTarget];
 		const std::int32_t least = Global<bool>(kLuminanceStopAt2) && !Global<bool>(kLuminanceStopOverride) ? 2 : 1;
 		std::int32_t width = static_cast<std::int32_t>(size.width), height = static_cast<std::int32_t>(size.height);
 		std::uint32_t levels = 0;
