@@ -5,7 +5,7 @@
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/DrawnChanges.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
-#include "SceneRenderer/Gpu/WriterPublish.h"
+#include "SceneRenderer/Gpu/TexcoordWrites.h"
 #include "SceneRenderer/Render/Epochs/BuildState.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 #include "SceneRenderer/Scene/Model/Records.h"
@@ -389,8 +389,8 @@ namespace DCLF::Integrations::InteriorSun::Openings
 						continue;
 					}
 					std::array<float, 4> texcoord{ 0.0f, 0.0f, 1.0f, 1.0f };
-					if (WriterPublish::TryTexcoordsAt(tables.materialSlotKey[shape.materialIndex].first, 0, FrameGlobals::Current().material.vanilla.textureFlips, texcoord) ==
-						WriterPublish::TexcoordRead::Busy)
+					if (TexcoordWrites::Records().TryAt(tables.materialSlotKey[shape.materialIndex].first, 0, FrameGlobals::Current().material.vanilla.textureFlips, texcoord) ==
+						TexcoordRecords::Tried::Busy)
 						return false;
 					block.diffuse = texture.index;
 					block.sampler = sampler.index;

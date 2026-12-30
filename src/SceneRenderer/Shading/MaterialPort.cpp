@@ -9,7 +9,7 @@
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
-#include "SceneRenderer/Gpu/WriterPublish.h"
+#include "SceneRenderer/Gpu/TexcoordWrites.h"
 
 namespace SceneRenderer::MaterialPort
 {
@@ -153,7 +153,7 @@ namespace SceneRenderer::MaterialPort
 		auto held = std::make_unique<HeldSnapshot>();
 		held->reference = a_referenced;
 		held->sequence = a_sequence;
-		WriterPublish::NoteTexcoords(a_referenced);
+		TexcoordWrites::Note(a_referenced);
 		Capture(*a_referenced, held->snapshot, &held->owners);  // uncovered, the scene work leaves it undrawn, by its reason
 		for (std::uint32_t i = 0; i < held->snapshot.textureCount; ++i) {
 			auto& field = held->snapshot.textures[i];
@@ -179,7 +179,7 @@ namespace SceneRenderer::MaterialPort
 			return;
 		}
 		if (TakeCount(material)) {
-			WriterPublish::HoldTexcoords(material);
+			TexcoordWrites::Hold(material);
 			PushHeldCapture(material);
 		}
 	}
@@ -189,7 +189,7 @@ namespace SceneRenderer::MaterialPort
 		auto* material = const_cast<RE::BSShaderMaterial*>(a_material);
 		if (!material || Freed(material) || !TakeCount(material))
 			return nullptr;
-		WriterPublish::HoldTexcoords(material);
+		TexcoordWrites::Hold(material);
 		return material;
 	}
 
@@ -252,12 +252,12 @@ namespace SceneRenderer::MaterialPort
 			if (!a_expected || taken.material == a_expected)
 				taken.referenced = TakeCount(taken.material);
 			if (taken.referenced)
-				WriterPublish::HoldTexcoords(taken.material);
+				TexcoordWrites::Hold(taken.material);
 			return taken;
 		}
 		const auto taken = TakeOwnMaterial(a_property, a_expected);
 		if (taken.referenced)
-			WriterPublish::HoldTexcoords(taken.material);
+			TexcoordWrites::Hold(taken.material);
 		return taken;
 	}
 
@@ -265,7 +265,7 @@ namespace SceneRenderer::MaterialPort
 	{
 		if (!a_referenced)
 			return;
-		WriterPublish::ReleaseTexcoords(a_referenced);
+		TexcoordWrites::Records().Release(a_referenced);
 		// A property-snapshot port's key is an NiRefObject, not a database material. Its last release runs the engine's destructor, so the count goes
 		// to the engine lane. The NiPointer takes its own count first, so dropping the held one here never reaches zero.
 		if (Extensions::PortSnapshotsProperty(Extensions::PortOfVtable(*reinterpret_cast<const void* const*>(a_referenced)))) {

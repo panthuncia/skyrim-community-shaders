@@ -2,8 +2,7 @@
 
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Gpu/TexcoordRecords.h"
-#include "SceneRenderer/Gpu/WriterPublish.h"
+#include "SceneRenderer/Gpu/TexcoordWrites.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -124,7 +123,7 @@ namespace SceneRenderer::Draws
 				ShadowMaterialRow row;
 				// A material not captured yet has no texcoord records.
 				const auto read = textureIt != lookups.shadowTextures.end() && textureIt->second != Lookups::kNone ?
-				                      WriterPublish::FollowedTexcoords().Follow(Texcoords::Follower::ShadowRows, k.slotMaterial[a_slot], transformBuffer, in.textureFlips, row.texcoord) :
+				                      TexcoordWrites::Records().Follow(Texcoords::Follower::ShadowRows, k.slotMaterial[a_slot], transformBuffer, in.textureFlips, row.texcoord) :
 				                      Texcoords::Read::NotHeld;
 				const bool ready = read != Texcoords::Read::NotHeld;
 				// A shared slot keeps drawing its written row until its changed diffuse resolves, as its owner holds the old texture. With one user
@@ -357,7 +356,7 @@ namespace SceneRenderer::Draws
 					if (k.slotMaterial[slot])
 						b.MarkRow(slot);
 			}
-			WriterPublish::FollowedTexcoords().TakeWritten(TexcoordRecords::Follower::ShadowRows, [&](const void* a_material) {
+			TexcoordWrites::Records().TakeWritten(TexcoordRecords::Follower::ShadowRows, [&](const void* a_material) {
 				if (const auto it = k.slotOf.find(static_cast<const RE::BSShaderMaterial*>(a_material)); it != k.slotOf.end())
 					b.MarkRow(it->second);
 			});
@@ -580,7 +579,7 @@ namespace SceneRenderer::Draws
 				const auto textureIt = srv ? a_lookups.shadowTextures.find(srv) : a_lookups.shadowTextures.end();
 				ShadowMaterialRow row;
 				if (textureIt == a_lookups.shadowTextures.end() || textureIt->second == Lookups::kNone ||
-					!WriterPublish::TexcoordsAt(material, a_in.textureBuffer, a_in.textureFlips, row.texcoord)) {
+					!TexcoordWrites::Records().At(material, a_in.textureBuffer, a_in.textureFlips, row.texcoord)) {
 					++a_out.skippedTexture;
 					continue;
 				}

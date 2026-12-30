@@ -106,15 +106,20 @@ namespace SceneRenderer
 			return At(shard, a_material, a_buffer, a_flips, a_out);
 		}
 
-		/** @brief False while a writer holds the record. a_held: At's answer. */
-		bool TryAt(const void* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, Value& a_out, bool& a_held) const
+		enum class Tried : std::uint8_t
+		{
+			Read,
+			Busy,  // a writer holds the record now
+			NotHeld
+		};
+		/** @brief At for the render thread, which never waits for a writer. a_out is written only for Read. */
+		Tried TryAt(const void* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, Value& a_out) const
 		{
 			const auto& shard = ShardOf(a_material);
 			std::unique_lock guard(shard.lock, std::try_to_lock);
 			if (!guard)
-				return false;
-			a_held = At(shard, a_material, a_buffer, a_flips, a_out);
-			return true;
+				return Tried::Busy;
+			return At(shard, a_material, a_buffer, a_flips, a_out) ? Tried::Read : Tried::NotHeld;
 		}
 
 		/** @brief Lets a follower ask for news without a read. A write counted here is found by a later TakeWritten and Follow. */

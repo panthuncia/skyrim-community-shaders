@@ -16,11 +16,6 @@ namespace RE
 	class TESObjectREFR;
 }
 
-namespace SceneRenderer
-{
-	class TexcoordRecords;
-}
-
 namespace SceneRenderer::WriterPublish
 {
 	/** @brief What a mover's row is sampled from. FrameValues' kept movers hold the pointers. */
@@ -189,22 +184,4 @@ namespace SceneRenderer::WriterPublish
 	void SubscribeObjectWriters();
 
 	const ObjectTable* ReadObjects(const Simulation::Publication::Step* a_step);
-
-	/** @brief Any thread. Starts a_material's texcoord records with its buffers' values. Release before giving the material's reference back. */
-	void HoldTexcoords(const RE::BSShaderMaterial* a_material);
-	/** @brief Any thread. A held material was captured, perhaps because it was rewritten: records its buffers' values. */
-	void NoteTexcoords(const RE::BSShaderMaterial* a_material);
-	void ReleaseTexcoords(const RE::BSShaderMaterial* a_material);
-	/** @brief Any thread. TexcoordOffset buffer a_buffer's offset (xy) and scale (zw) as of flip a_flips (Simulation::TextureFlips). False when not held. */
-	bool TexcoordsAt(const RE::BSShaderMaterial* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, std::array<float, 4>& a_out);
-	enum class TexcoordRead : std::uint8_t
-	{
-		Read,
-		Busy,    // a writer holds the record now
-		NotHeld  // DCLF holds no reference on the material
-	};
-	/** @brief TexcoordsAt for the render thread, never waiting for a writer. a_out is written only for Read. */
-	TexcoordRead TryTexcoordsAt(const RE::BSShaderMaterial* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, std::array<float, 4>& a_out);
-	/** @brief For those who keep values and follow the writes (TexcoordRecords::Follower). */
-	TexcoordRecords& FollowedTexcoords();
 }

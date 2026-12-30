@@ -14,6 +14,7 @@
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/TexcoordWrites.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
@@ -781,7 +782,8 @@ namespace SceneRenderer::Scene
 		SceneWriter::Follow(SWF_EVENT_MOVED, &OnMoved);
 		logger::info("[DCLF] scene events subscribed to SceneWriterFramework ({} engine calls: fades, property flags, materials and material alpha, LOD fades, emittance, Havok node transforms, controllers) and its moves",
 			std::size(kCalls));
-		// The material controllers and Animated cell object update.
+		// The texture transform controllers, then Animated cell object update.
+		TexcoordWrites::SubscribeWriters();
 		WriterPublish::SubscribeObjectWriters();
 		ScenePublish::SubscribeWriters();
 		// RaceMenu's skin partition swaps and XPMF's mesh swaps, which no writer reports.

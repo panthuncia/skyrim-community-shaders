@@ -8,7 +8,7 @@
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/Pipelines/DeclaredTargets.h"
-#include "SceneRenderer/Gpu/WriterPublish.h"
+#include "SceneRenderer/Gpu/TexcoordWrites.h"
 #include "SceneRenderer/Render/Epochs/BuildState.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
@@ -183,10 +183,10 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		const char* TexcoordsOf(const RE::BSShaderMaterial* a_material, std::array<float, 4>& a_out)
 		{
 			// Texcoord buffer 0: the panes do not follow the engine's flips.
-			const auto read = WriterPublish::TryTexcoordsAt(a_material, 0, FrameGlobals::Current().material.vanilla.textureFlips, a_out);
-			if (read == WriterPublish::TexcoordRead::NotHeld)
+			const auto read = TexcoordWrites::Records().TryAt(a_material, 0, FrameGlobals::Current().material.vanilla.textureFlips, a_out);
+			if (read == TexcoordRecords::Tried::NotHeld)
 				return "its material has no texcoord record";
-			if (read == WriterPublish::TexcoordRead::Busy) {
+			if (read == TexcoordRecords::Tried::Busy) {
 				const auto last = lastTexcoords.find(a_material);
 				if (last == lastTexcoords.end())
 					return "its material's first texcoords are being written";
