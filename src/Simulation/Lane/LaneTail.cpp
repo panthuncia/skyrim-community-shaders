@@ -653,7 +653,7 @@ namespace Simulation::Lane::detail::Tail
 	{
 		// The caves compare thread ids. Install runs on the main thread.
 		g_cave.mainThread = ::GetCurrentThreadId();
-		// With few CPUs the tail takes them from the main, render and copy group threads, and the main rate falls (by about a quarter at 4 CPUs).
+		// With few CPUs the tail takes them from the main and render threads and the scheduler's workers, and the main rate falls (by about a quarter at 4 CPUs).
 		DWORD_PTR processMask = 0, systemMask = 0;
 		// 0 for a process with threads in several processor groups, which has more than 64 CPUs.
 		(void)::GetProcessAffinityMask(::GetCurrentProcess(), &processMask, &systemMask);

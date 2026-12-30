@@ -224,7 +224,7 @@ namespace
 		}
 	}
 
-	// ---- The chain: a sampling job runs when its copy group has started and its table is made, whichever comes last ----
+	// ---- The chain: a sampling job runs once its table is made ----
 
 	struct Chain
 	{
@@ -254,30 +254,25 @@ namespace
 		}
 	};
 
-	void ChainConditions()
+	void ChainOrder()
 	{
-		using Condition = ValuesChain::Condition;
-		for (const bool tableFirst : { false, true }) {
-			g_case = tableFirst ? "table, then group" : "group, then table";
+		{
+			g_case = "a table";
 			Chain c;
 			c.chain.PushSampling(1, c.Job("s1"));
 			Require(c.ran.empty(), "a pushed sampling job waits");
-			Require(c.chain.Meet(1, tableFirst ? Condition::Table : Condition::Group), "the job is on the chain");
-			Require(c.ran.empty(), "one condition doesn't start the job");
-			Require(c.chain.Meet(1, tableFirst ? Condition::Group : Condition::Table), "the job is still on the chain");
-			Require(c.Ran({ "s1" }), "both conditions start the job");
-			Require(!c.chain.Meet(1, Condition::Table), "a job that ran is not on the chain");
+			Require(c.chain.Ready(1), "the job is on the chain");
+			Require(c.Ran({ "s1" }), "its table starts the job");
+			Require(!c.chain.Ready(1), "a job that ran is not on the chain");
 		}
 		{
 			g_case = "a later job is ready first";
 			Chain c;
 			c.chain.PushSampling(1, c.Job("s1"));
 			c.chain.PushSampling(2, c.Job("s2"));
-			(void)c.chain.Meet(2, Condition::Group);
-			(void)c.chain.Meet(2, Condition::Table);
-			(void)c.chain.Meet(1, Condition::Group);
+			(void)c.chain.Ready(2);
 			Require(c.ran.empty(), "a job waits behind an older one's table");
-			(void)c.chain.Meet(1, Condition::Table);
+			(void)c.chain.Ready(1);
 			Require(c.Ran({ "s1", "s2" }), "they run in kick order");
 		}
 		{
@@ -286,8 +281,7 @@ namespace
 			c.chain.PushUpload(0, c.Job("u1"));
 			c.chain.PushSampling(1, c.Job("s1"));
 			c.chain.PushUpload(0, c.Job("u2"));
-			(void)c.chain.Meet(1, Condition::Table);
-			(void)c.chain.Meet(1, Condition::Group);
+			(void)c.chain.Ready(1);
 			Require(c.ran.size() == 1, "a job starts only once the one before it ended");
 			Require(c.Ran({ "u1", "u2", "s1" }), "the job that waited follows what passed it");
 		}
@@ -298,15 +292,13 @@ namespace
 			c.chain.PushUpload(1, c.Job("u1"));
 			c.chain.PushSampling(2, c.Job("s2"));
 			c.chain.PushUpload(1, c.Job("u1b"));
-			(void)c.chain.Meet(1, Condition::Group);
 			Require(c.ran.empty(), "an upload waits for its ticket's table");
-			(void)c.chain.Meet(1, Condition::Table);
+			(void)c.chain.Ready(1);
 			Require(c.Ran({ "s1", "u1", "u1b" }), "an older ticket's upload passes a job that waits");
 			c.chain.PushUpload(2, c.Job("u2"));
 			c.chain.PushUpload(1, c.Job("u1c"));
 			Require(c.ran.size() == 3, "uploads keep their order");
-			(void)c.chain.Meet(2, Condition::Table);
-			(void)c.chain.Meet(2, Condition::Group);
+			(void)c.chain.Ready(2);
 			Require(c.Ran({ "s1", "u1", "u1b", "s2", "u2", "u1c" }), "the rest runs in order");
 		}
 	}
@@ -503,5 +495,5 @@ int main()
 	CutWhileAWakeWaits();
 	TwoSenders();
 	CutsShareATable();
-	ChainConditions();
+	ChainOrder();
 }

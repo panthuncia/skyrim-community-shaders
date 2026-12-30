@@ -80,24 +80,19 @@ namespace SceneRenderer
 		thread_local std::uint64_t t_partSnapshot = 0;
 	}
 
-	void FrameValues::Impl::RunSample(Job& a_job, Snapshot::CopyGroup::Member& a_member)
+	void FrameValues::Impl::RunSample(Job& a_job)
 	{
 		DCLF_ZONE("CS.DCLF.FrameValues.SampleJob");
 		pendingFieldValues.insert(pendingFieldValues.end(), a_job.fieldValues.begin(), a_job.fieldValues.end());
 		// Game-side pools' builds open at the floors the last upload opened its builds at.
 		for (std::size_t i = 0; i < a_job.registered.size(); ++i)
 			a_job.registered[i].oldestContentEpoch = registered[i].sampleFloor;
-		{
-			const Snapshot::CopyGroup::MemberScope scope;
-			try {
-				Sample(a_job);
-			} catch (const std::exception& e) {
-				// Half a sample is not a state to go on from: movers that were due are not asked for again.
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame values' sampling {} failed: {}", a_job.seq, e.what()));
-			}
+		try {
+			Sample(a_job);
+		} catch (const std::exception& e) {
+			// Half a sample is not a state to go on from: movers that were due are not asked for again.
+			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame values' sampling {} failed: {}", a_job.seq, e.what()));
 		}
-		// The copy group may end: what follows reads only DCLF's rows.
-		a_member.Release();
 		NoteSampleDone(a_job.seq);
 		StageSampled(a_job.seq, a_job.times);
 		if (staged.size() > kMaxStaged) {
@@ -220,7 +215,7 @@ namespace SceneRenderer
 	{
 		DCLF_ZONE("CS.DCLF.FrameValues.Sample");
 		const auto& work = *a_job.plan;
-		std::optional<StallProbe::GroupPartScope> part(std::in_place, StallProbe::GroupPart::SampleBegin, t_partSnapshot);
+		std::optional<StallProbe::SamplingPartScope> part(std::in_place, StallProbe::SamplingPart::SampleBegin, t_partSnapshot);
 		TracyCZoneN(sBegin, "CS.DCLF.FV.S.BeginBuild", true);
 		BeginSampledBuild(rows);
 		GrowTo(rows, work.slots);
@@ -230,7 +225,7 @@ namespace SceneRenderer
 		TracyCZoneEnd(sBegin);
 		MarkDue(a_job);
 		HandKeptSet();
-		part.emplace(StallProbe::GroupPart::SampleList, t_partSnapshot);
+		part.emplace(StallProbe::SamplingPart::SampleList, t_partSnapshot);
 		TracyCZoneN(sList, "CS.DCLF.FV.S.ListItems", true);
 		auto& items = sampleItems;
 		items.clear();
@@ -263,7 +258,7 @@ namespace SceneRenderer
 			const auto palettesListed = std::ranges::count_if(items, [](const Listed& a_listed) { return a_listed.palette; });
 			part->Values(static_cast<std::uint32_t>(items.size()), static_cast<std::uint32_t>(palettesListed));
 		}
-		part.emplace(StallProbe::GroupPart::SampleRootViews, t_partSnapshot);
+		part.emplace(StallProbe::SamplingPart::SampleRootViews, t_partSnapshot);
 		TracyCZoneN(sRoots0, "CS.DCLF.FV.S.MarkRootsAndRootView", true);
 		MarkSampledRoots();
 		const auto* simStep = a_job.sim.get();
@@ -280,7 +275,7 @@ namespace SceneRenderer
 		TracyCZoneN(sItems, "CS.DCLF.FV.S.SampleItems", true);
 		SampleItems(a_job, items, sampleOut, changed);
 		TracyCZoneEnd(sItems);
-		part.emplace(StallProbe::GroupPart::SampleRoots, t_partSnapshot);
+		part.emplace(StallProbe::SamplingPart::SampleRoots, t_partSnapshot);
 		part->Values(static_cast<std::uint32_t>(dueRoots.size()));
 		TracyCZoneN(sRoots, "CS.DCLF.FV.S.SampleRoots", true);
 		TracyCZoneValue(sRoots, dueRoots.size());
@@ -288,7 +283,7 @@ namespace SceneRenderer
 		std::vector<std::vector<std::uint32_t>> rootChanged(dueRoots.size());
 		SampleRoots(sampleOut, rootChanged);
 		TracyCZoneEnd(sRoots);
-		part.emplace(StallProbe::GroupPart::SampleMark, t_partSnapshot);
+		part.emplace(StallProbe::SamplingPart::SampleMark, t_partSnapshot);
 		TracyCZoneN(sMarked, "CS.DCLF.FV.S.MarkSampled", true);
 		MarkSampled(changed, rootChanged);
 		// The chunks' scratch must not keep the held copies until the next job.
@@ -301,10 +296,10 @@ namespace SceneRenderer
 		listedSlots.clear();
 		listedBlocks.clear();
 		TracyCZoneEnd(sMarked);
-		part.emplace(StallProbe::GroupPart::SampleShading, t_partSnapshot);
+		part.emplace(StallProbe::SamplingPart::SampleShading, t_partSnapshot);
 		part->Values(static_cast<std::uint32_t>(a_job.shadingItems.size()));
 		SampleShadingRows(a_job, a_job.shadingSlots);
-		part.emplace(StallProbe::GroupPart::SampleRegistered, t_partSnapshot);
+		part.emplace(StallProbe::SamplingPart::SampleRegistered, t_partSnapshot);
 		DCLF_ZONE_NAMED(sRegistered, "CS.DCLF.FV.S.Registered", true);
 		ForEachRegistered(a_job, Pools::GameSide, [](const Api::FrameRowSet& a_entry, Api::FrameRowSetProducer& a_producer) {
 			a_entry.sample(a_producer);
@@ -594,8 +589,8 @@ namespace SceneRenderer
 		});
 		if (partId) {
 			const auto chunks = static_cast<std::uint32_t>(a_changed.size());
-			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleItems, loopBegin, Util::ClockNs(), partId, chunks, helperChunks.load());
-			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleItemsWork, 0, chunkNs.load(), partId, chunks, 0, nullptr, chunkCycles.load());
+			StallProbe::OnSamplingPart(StallProbe::SamplingPart::SampleItems, loopBegin, Util::ClockNs(), partId, chunks, helperChunks.load());
+			StallProbe::OnSamplingPart(StallProbe::SamplingPart::SampleItemsWork, 0, chunkNs.load(), partId, chunks, 0, nullptr, chunkCycles.load());
 		}
 		for (std::size_t c = 0; c < paletteRuns.size(); ++c)
 			if (paletteRuns[c].entry)
@@ -1044,11 +1039,11 @@ namespace SceneRenderer
 		const auto startNs = snapshotId ? Util::ClockNs() : 0;
 		const auto cycles = snapshotId ? Util::ThreadCycles() : 0;
 		t_partSnapshot = snapshotId;
-		RunSample(job, a_pending.member);
+		RunSample(job);
 		t_partSnapshot = 0;
 		if (snapshotId) {
 			StallProbe::OnLookHop(StallProbe::LookHop::SampleOut, 0.0f, 0.0f, snapshotId);
-			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleJob, a_pending.dispatchNs, Util::ClockNs(), snapshotId,
+			StallProbe::OnSamplingPart(StallProbe::SamplingPart::SampleJob, a_pending.dispatchNs, Util::ClockNs(), snapshotId,
 				static_cast<std::uint32_t>((startNs - a_pending.dispatchNs) / 1000), 0, nullptr, Util::ThreadCycles() - cycles);
 		}
 		// Never dropped on a worker: once the world is gone, these can be the last references, which run the engine's destructors.

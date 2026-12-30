@@ -5,7 +5,6 @@
 
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
-#include "Snapshot/CopyGroup.h"
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
@@ -42,7 +41,6 @@ namespace SceneRenderer::MaterialPort
 
 	bool Capture(const RE::BSShaderMaterial& a_material, MaterialSnapshot& a_out, TextureOwners* a_owners)
 	{
-		Snapshot::CopyGroup::Touch("MaterialPort::Capture");
 		a_out.key = &a_material;
 		a_out.vtable = *reinterpret_cast<const void* const*>(&a_material);
 		a_out.materialClass = Extensions::MaterialClassOf(a_out.vtable);

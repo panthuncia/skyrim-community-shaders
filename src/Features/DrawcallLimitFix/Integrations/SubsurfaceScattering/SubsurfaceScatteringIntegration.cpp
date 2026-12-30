@@ -26,7 +26,7 @@ namespace DCLF::Integrations::SubsurfaceScattering
 	{
 		Api::ReferenceFactId beastFact;  // install
 
-		// Runs in a copy group member. True without an actor or race, or while the feature or keyword is missing.
+		// On the capturing thread. True without an actor or race, or while the feature or keyword is missing.
 		bool BeastOf(const RE::TESObjectREFR& a_reference)
 		{
 			const auto& sss = globals::features::subsurfaceScattering;

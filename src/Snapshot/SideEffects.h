@@ -12,7 +12,7 @@
  *
  * - At the capture (AfterCapture): the actor pre-cull and kAccumulated of the animated roots DCLF has no verdict for, against every main camera drawn since
  * the last capture; the fade enable globals; the decals' occlusion tests; the character light, ApplyReflections and bEnableImprovedSnow.
- * - At the copy group's seal, before stages 5 to 9 are signalled (AfterGroup): one fade step of those roots, gFrameCounter, the current camera (414580),
+ * - At the end of the update's game half, before stages 5 to 9 are signalled (ReleaseWriters): one fade step of those roots, gFrameCounter, the current camera (414580),
  * the point the master particle systems emit nearest to (SE 524699, AE 411319) and the main thread's render-unsafe bit.
  * - After the frame-job wait (AtFrameJobsJoined): the post-render list's Sky, Shared particles and Update grass jobs.
  */
@@ -33,7 +33,7 @@ namespace Snapshot::SideEffects
 	void AtSeal(std::uint32_t a_renders);
 
 	/** @brief Main thread, once per update. Stages 5 to 9 start. */
-	void AfterGroup();
+	void ReleaseWriters();
 
 	/** @brief The engine's own stage signals inside the render half are skipped. */
 	class RenderHalfScope

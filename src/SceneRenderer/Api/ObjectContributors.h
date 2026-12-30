@@ -61,7 +61,7 @@ namespace SceneRenderer::Api
 	 * - itemClass: the FrameValues class of its skinless objects that have a palette block.
 	 * - moves: its objects change every frame without events, so they are placed every frame.
 	 * - entry: the entry class its objects get under a parent of parentKind. holdsParent keeps that parent alive as the entry's source.
-	 * - ranges, copy, paletteUnits: on the capturing thread in a copy group member, once per record capture. They give the index ranges to
+	 * - ranges, copy, paletteUnits: on the capturing thread, once per record capture. They give the index ranges to
 	 *   draw, what the feature keeps of the renderer data (GeometryRecord::copy) and the palette units needed. A geometry that outgrows
 	 *   its block asks for a new capture with Extensions::PushPaletteUnitsUpdate.
 	 */
@@ -278,7 +278,7 @@ namespace SceneRenderer::Api
 	 * - textureFields: offsets of the NiSourceTexture fields in the material.
 	 * - vs, ps: at most 64 variables per stage.
 	 * - frameVariables: at most kMaxMaterialFrameVariables, in static storage.
-	 * - capture: runs in a copy group member or under the engine call that holds the property.
+	 * - capture: runs on the capturing thread, while something holds the property.
 	 * - derive, evaluate, shading: pure. evaluate returns false for a material the port does not cover.
 	 * - emissiveOf: the colour the emissive points at after SetExternalEmittance. Any thread. Null if it is never re-pointed.
 	 * - colourOf: a colour of the material that a feature follows per property (LightingShadingInputs::portColour). Runs in the write
@@ -314,7 +314,7 @@ namespace SceneRenderer::Api
 	using GeometryExtraId = RegistrationId<struct GeometryExtraTag>;
 
 	/**
-	 * @brief A per-reference engine fact a join rule reads, captured with the node's record in a copy group member: a bit (sample) or a
+	 * @brief A per-reference engine fact a join rule reads, captured with the node's record: a bit (sample) or a
 	 * small value of width bits. `none` and `noneValue` are for a node without a reference.
 	 */
 	struct ReferenceFact

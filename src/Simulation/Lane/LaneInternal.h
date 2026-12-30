@@ -103,8 +103,8 @@ namespace Simulation::Lane
 			};
 			extern std::array<std::atomic<std::uint64_t>, kJobs> g_skipped;
 
-			// Bit 31 is the open window, bits 16-30 its number, bits 0-15 the writers in flight. A close names the window it ends, so a copy group that
-			// ends on a worker does not close the main thread's next window.
+			// Bit 31 is the open window, bits 16-30 its number, bits 0-15 the writers in flight. A close names the window it ends, so one that
+			// comes late does not close the main thread's next window.
 			constexpr std::uint32_t kOpen = 0x80000000u;
 			constexpr std::uint32_t kNumberMask = 0x7FFF0000u, kNumberOne = 0x00010000u, kCountMask = 0x0000FFFFu;
 			constexpr std::uint32_t kIdMask = kOpen | kNumberMask;

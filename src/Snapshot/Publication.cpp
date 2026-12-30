@@ -2,7 +2,6 @@
 #include "Snapshot/Holders.h"
 
 #include "HangWatchdog.h"
-#include "Snapshot/CopyGroup.h"
 #include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FaceTint.h"
@@ -164,6 +163,7 @@ namespace Snapshot
 		// Finding it set is fatal: the producers never overlap (Publication.h).
 		std::atomic_flag g_publishing;
 		thread_local bool t_inGameUpdate = false;
+		std::atomic<bool> g_gameHalf{ false };
 		std::atomic<bool> g_loadStartedPending{ false };
 		// Only a game update takes it: a frame-only snapshot after the load still holds the old world.
 		std::atomic<bool> g_loadEndedPending{ false };
@@ -385,7 +385,7 @@ namespace Snapshot
 			logger::info("{}", Retire::TakeStatsLine());
 		}
 
-		/** @brief The update's game-side end and a routed update's test steps. Main thread, once the frame's jobs and the copy group are joined. */
+		/** @brief The update's game-side end and a routed update's test steps. Main thread, once the frame's jobs are joined. */
 		void UpdateEndAtTick()
 		{
 			auto& game = Game();
@@ -549,6 +549,7 @@ namespace Snapshot
 				Testing::OnGameUpdate();
 				SideEffects::AfterCapture(*fresh);
 				const bool outer = std::exchange(t_inGameUpdate, true);
+				g_gameHalf.store(true, std::memory_order_release);
 				const auto renders = RendersThisUpdate();
 				namespace Routed = RenderGraph::Engine::Native::RenderThread;
 				if (Routed::Routes(*fresh)) {
@@ -575,12 +576,18 @@ namespace Snapshot
 						StallProbe::OnLookHop(StallProbe::LookHop::DrawOut, 0.0f, 0.0f, published->id);
 					}
 				}
-				// Releases the engine's next writers (stages 5-9).
-				SideEffects::AtSeal(rendered);
-				CopyGroup::Seal(rendered);
+				EndGameHalf(rendered);
 				Game().updateEnd = Game().previous;
 				t_inGameUpdate = outer;
 				EndUpdate(false);
+			}
+
+			/** @brief The engine's next writers start (stages 5-9). */
+			static void EndGameHalf(std::uint32_t a_renders)
+			{
+				SideEffects::AtSeal(a_renders);
+				g_gameHalf.store(false, std::memory_order_release);
+				SideEffects::ReleaseWriters();
 			}
 
 			/** @brief CS's game frame in place of Main::DrawFrame, then the publish with the frame's payload and its renders. */
@@ -592,9 +599,8 @@ namespace Snapshot
 					const Trace::Scope traced(Trace::Part::GameFrame);
 					a_fresh->nativeFrame = Routed::GameFrame(a_main, *a_fresh);
 				}
-				// Releases the engine's next writers (stages 5-9). The game-side end can run engine code, which must not run beside them (UpdateEndAtTick).
-				SideEffects::AtSeal(a_renders);
-				CopyGroup::Seal(a_renders);
+				// The update's end can run engine code, which must not run beside the engine's writers, so it waits for the main tick (UpdateEndAtTick).
+				EndGameHalf(a_renders);
 				Game().updateEnd = a_fresh;
 				Game().stepsAtTick = true;
 				const bool interfaceInline = static_cast<const Routed::FramePayload*>(a_fresh->nativeFrame.get())->interfaceInline;
@@ -633,7 +639,7 @@ namespace Snapshot
 				if (++Game().lineUpdates % kSideEffectLineUpdates)
 					return;
 				namespace Native = RenderGraph::Engine::Native;
-				for (const auto& line : { SideEffects::TakeStatsLine(), CopyGroup::TakeStatsLine(), Native::WaterEffects::TakeStatsLine(), Native::RenderThread::TakeStatsLine(),
+				for (const auto& line : { SideEffects::TakeStatsLine(), Native::WaterEffects::TakeStatsLine(), Native::RenderThread::TakeStatsLine(),
 						 Native::PluginPresents::TakeStatsLine() })
 					if (!line.empty())
 						logger::info("{}", line);
@@ -651,13 +657,11 @@ namespace Snapshot
 	void InstallHooks()
 	{
 		stl::write_thunk_call<MainUpdate_DrawFrame>(REL::RelocationID(35565, 36564).address() + Util::VersionedRelocation::Select(0x5D2, 0xA97, 0xAA9));
-		CopyGroup::Install();
 		const auto require = [](bool a_hooked, const char* a_what, const char* a_why) {
 			if (!a_hooked)
 				RenderGraph::Fatal(a_what, fmt::format("the frame-job wait is not hooked, so {}", a_why));
 		};
 		namespace MainTick = RenderGraph::Engine::MainTick;
-		require(MainTick::AddFirst("the update's copy group end", [] { CopyGroup::EndUpdate(); }), "snapshot lifetimes", "the update's copy group would never end");
 		require(MainTick::Add("the snapshot update's end", [] { UpdateEndAtTick(); }), "snapshot lifetimes", "the update would never end");
 		// Only once the frame jobs are joined: they (the cell animations, Havok) would race an engine object's last release.
 		require(MainTick::AddIdle("the snapshot retire queue's engine lane", [] { Retire::DrainEngine(); }), "snapshot lifetimes", "engine references would never be let go");
@@ -769,6 +773,8 @@ namespace Snapshot
 	}
 
 	bool InGameUpdate() { return t_inGameUpdate; }
+
+	bool GameHalfRuns() { return g_gameHalf.load(std::memory_order_acquire); }
 
 	float GameStep()
 	{

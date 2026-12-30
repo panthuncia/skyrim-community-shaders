@@ -61,7 +61,6 @@
 #include "SceneRenderer/Shading/MaterialWrites.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Step.h"
-#include "Snapshot/CopyGroup.h"
 #include "Utils/Clocks.h"
 #include "Utils/Switches.h"
 #include <ORGModuleServices/Async/LatestSlot.h>
@@ -237,7 +236,6 @@ namespace SceneRenderer
 		bool kicked = false;
 		// Game half.
 		std::uint64_t sampleSeq = 0;
-		std::atomic<std::uint64_t> sampleKicked{ 0 };
 		ValuesChain chain;
 		// The most object slots a sampling kick's shading rows held, for the perRender row sets.
 		std::atomic<std::uint64_t> shadingSlots{ 0 };
@@ -925,8 +923,7 @@ namespace SceneRenderer
 		void MakeRegistered();
 		void KickRegistered(Job& a_job, const FrameGlobals* a_globals, bool a_perRender);
 		void SampleRootViews(const std::vector<std::shared_ptr<const Plan>>& a_plans, const SetSnapshot& a_claims, std::vector<RootViewSample>& a_out);
-		// Leaves the copy group once it has what it needs from the step.
-		void RunSample(Job& a_job, Snapshot::CopyGroup::Member& a_member);
+		void RunSample(Job& a_job);
 		void RunUpload(Job& a_job);
 		// Chain: for the stall probe. probedAt is when the last step ended, 0 with the probe off.
 		StallProbe::ValuesJob probed;
@@ -947,13 +944,12 @@ namespace SceneRenderer
 		void TurnDrawn(const Job& a_job);
 		/** @brief Expands the held class blocks whose copy or camera changed. After BlendDrawn. */
 		void ExpandHeld(const Job& a_job);
-		/** @brief Dispatched once its copy group has started and the chain reaches it. */
+		/** @brief Dispatched once its scene table is made and the chain reaches it. */
 		struct PendingSample
 		{
 			Job job;
 			std::uint64_t snapshotId = 0;
-			std::int64_t dispatchNs = 0;         // for the stall probe
-			Snapshot::CopyGroup::Member member;  // released once the job has what it needs from the step
+			std::int64_t dispatchNs = 0;  // for the stall probe
 		};
 		void RunPendingSample(PendingSample& a_pending);
 		void Sample(const Job& a_job);
@@ -1042,7 +1038,6 @@ namespace SceneRenderer
 			if (a_job.upload && kFrameValueBuffers + i < a_job.targets.size())
 				producer.rows = a_job.targets[kFrameValueBuffers + i].units;
 			producer.oldestContentEpoch = part.oldestContentEpoch;
-			producer.kickedSeq = a_job.upload ? &kickedSeq : &sampleKicked;
 			producer.send = send;
 			producer.owner = &owner;
 			producer.pool = i;

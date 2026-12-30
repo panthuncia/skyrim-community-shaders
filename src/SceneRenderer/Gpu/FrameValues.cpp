@@ -62,7 +62,6 @@ namespace SceneRenderer
 		}
 
 		// From an object's parent chain. A property's fade node is a plain pointer that may be gone, so only a node on the live chain is read.
-		// Call inside a copy group member.
 		struct Ancestors
 		{
 			const RE::NiNode* ordered = nullptr;
@@ -188,7 +187,7 @@ namespace SceneRenderer
 				const auto begin = id ? Util::ClockNs() : 0;
 				entry.frameStart(start);
 				if (id)
-					StallProbe::OnGroupPart(StallProbe::GroupPart::KickStep, begin, Util::ClockNs(), id, 100, 0, entry.name.data());
+					StallProbe::OnSamplingPart(StallProbe::SamplingPart::KickStep, begin, Util::ClockNs(), id, 100, 0, entry.name.data());
 			}
 	}
 
@@ -364,8 +363,8 @@ namespace SceneRenderer
 		auto& s = *impl;
 		const auto& kickBuilding = Snapshot::Building();
 		const std::uint64_t kickId = kickBuilding ? kickBuilding->id : 0;
-		const StallProbe::GroupPartScope kickPart(StallProbe::GroupPart::Kick, kickId);
-		std::optional<StallProbe::GroupPartScope> kickStep(std::in_place, StallProbe::GroupPart::KickStep, kickId);
+		const StallProbe::SamplingPartScope kickPart(StallProbe::SamplingPart::Kick, kickId);
+		std::optional<StallProbe::SamplingPartScope> kickStep(std::in_place, StallProbe::SamplingPart::KickStep, kickId);
 		TracyCZoneN(kStart, "CS.DCLF.FV.K.FrameStartRegistered", true);
 		// Whether or not the ticket has a sampling job. Before the game-side row sets' kicks, which take what the frame starts read.
 		Impl::FrameStartRegistered(a_globals, false);
@@ -381,7 +380,7 @@ namespace SceneRenderer
 				Impl::FrameStartRegistered(globals, true);
 			}
 		} perRenderFrameStarts{ a_globals };
-		kickStep.emplace(StallProbe::GroupPart::KickStep, kickId);
+		kickStep.emplace(StallProbe::SamplingPart::KickStep, kickId);
 		kickStep->Values(1);
 		TracyCZoneN(kPlans, "CS.DCLF.FV.K.Plans", true);
 		// Untaken items are older, so they go first.
@@ -399,7 +398,6 @@ namespace SceneRenderer
 			s.plans.pop_front();
 		static const Plan kEmpty{};
 		const std::uint64_t seq = ++s.sampleSeq;
-		s.sampleKicked.store(seq, std::memory_order_release);
 		Impl::Job job;
 		job.seq = seq;
 		job.plan = s.plan ? s.plan.get() : &kEmpty;
@@ -438,12 +436,12 @@ namespace SceneRenderer
 		for (auto held = s.shadingSlots.load(std::memory_order_relaxed);
 			job.shadingSlots > held && !s.shadingSlots.compare_exchange_weak(held, job.shadingSlots, std::memory_order_acq_rel);) {}
 		TracyCZoneEnd(kJob);
-		kickStep.emplace(StallProbe::GroupPart::KickStep, kickId);
+		kickStep.emplace(StallProbe::SamplingPart::KickStep, kickId);
 		kickStep->Values(2);
 		TracyCZoneN(kReg, "CS.DCLF.FV.K.KickRegistered", true);
 		s.KickRegistered(job, a_globals.get(), false);
 		TracyCZoneEnd(kReg);
-		kickStep.emplace(StallProbe::GroupPart::KickStep, kickId);
+		kickStep.emplace(StallProbe::SamplingPart::KickStep, kickId);
 		kickStep->Values(3);
 		TracyCZoneN(kRoot, "CS.DCLF.FV.K.PaletteKicksAndRootViews", true);
 		for (std::size_t c = 0; c < job.paletteInputs.size(); ++c)
@@ -455,39 +453,26 @@ namespace SceneRenderer
 		TracyCZoneEnd(kRoot);
 		if (s.plan)
 			s.plans.emplace_back(seq, s.plan);
-		kickStep.emplace(StallProbe::GroupPart::KickStep, kickId);
+		kickStep.emplace(StallProbe::SamplingPart::KickStep, kickId);
 		kickStep->Values(4);
 		DCLF_ZONE("CS.DCLF.FV.K.DispatchSample");
 		auto pending = std::make_shared<Impl::PendingSample>();
 		pending->job = std::move(job);
 		// For the stall probe: this job's rows belong to the snapshot being built.
 		pending->snapshotId = StallProbe::On() ? kickId : 0;
-		// Its place in kick order first, then its two conditions, which may already hold.
+		// Its place in kick order first, then its table, which may already be made.
 		s.chain.PushSampling(seq, [&s, pending] {
 			if (pending->snapshotId)
 				pending->dispatchNs = Util::ClockNs();
-			// For a job that never reached RunSample's own release.
-			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(::RenderGraph::Frame::DetachedScope(), "frame values sampling", [&s, pending](const auto&) {
-					s.RunPendingSample(*pending);
-					pending->member.Release();
-				}))
+			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(::RenderGraph::Frame::DetachedScope(), "frame values sampling", [&s, pending](const auto&) { s.RunPendingSample(*pending); }))
 				::RenderGraph::Fatal("Drawcall Limit Fix", "the frame values' sampling was refused by DCLF's executor");
 		});
-		const auto meet = [&s, seq](ValuesChain::Condition a_condition) {
-			if (!s.chain.Meet(seq, a_condition))
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the frame values' sampling job {} is not on the chain when its conditions are met", seq));
-		};
 		// After the plans were adopted: what they name is in the table.
-		ScenePublish::SendCut([pending, meet](const std::shared_ptr<const ScenePublish::SceneTable>& a_table) {
+		ScenePublish::SendCut([&s, pending, seq](const std::shared_ptr<const ScenePublish::SceneTable>& a_table) {
 			pending->job.scene = a_table;
-			meet(ValuesChain::Condition::Table);
+			if (!s.chain.Ready(seq))
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the frame values' sampling job {} is not on the chain when its scene table is made", seq));
 		});
-		const bool joined = Snapshot::CopyGroup::Join([pending, meet](Snapshot::CopyGroup::Member a_member) {
-			pending->member = std::move(a_member);
-			meet(ValuesChain::Condition::Group);
-		});
-		if (!joined)
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the frame values' sampling was kicked while no copy group collected (the game half opens one first)");
 		return seq;
 	}
 
@@ -523,7 +508,6 @@ namespace SceneRenderer
 			return;
 		}
 		const std::uint64_t seq = ++s.sampleSeq;
-		s.sampleKicked.store(seq, std::memory_order_release);
 		s.chain.PushSampling(seq, [&s, seq, unfinished = std::move(unfinished)]() mutable {
 			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(::RenderGraph::Frame::DetachedScope(), "frame values world end", [&s, seq, unfinished = std::move(unfinished)](const auto&) mutable {
 					s.ClearKept();
@@ -536,7 +520,7 @@ namespace SceneRenderer
 				::RenderGraph::Fatal("Drawcall Limit Fix", "the frame values' world end was refused by DCLF's executor");
 		});
 		// It reads no scene table and no engine memory.
-		if (!s.chain.Meet(seq, ValuesChain::Condition::Group) || !s.chain.Meet(seq, ValuesChain::Condition::Table))
+		if (!s.chain.Ready(seq))
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the frame values' world end {} is not on the chain", seq));
 	}
 

@@ -110,6 +110,9 @@ namespace Snapshot
 	/** @brief Whether this thread is inside Main::Update's call of Main::DrawFrame. */
 	bool InGameUpdate();
 
+	/** @brief Whether an update is between its capture and its game-side end. Any thread. */
+	bool GameHalfRuns();
+
 	/** @brief From the window proc. Native publishes the size with the next snapshot, and the engine's own resize never runs. */
 	void NoteWindowResize(std::uint32_t a_width, std::uint32_t a_height);
 

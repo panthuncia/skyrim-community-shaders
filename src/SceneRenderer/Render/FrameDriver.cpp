@@ -47,7 +47,6 @@
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "Snapshot/CopyGroup.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 #include "Snapshot/Retire.h"
@@ -406,8 +405,6 @@ namespace SceneRenderer
 		auto& scene = Scene::Coordinator::Get();
 		auto& view = Scene::FrameView::Get();
 		auto& draws = IndirectDraws::Get();
-		// The update's copy group takes the engine reads from here to the seal.
-		Snapshot::CopyGroup::Open();
 		scene.SetScenePassMode(true);
 		// Classifications follow the objects' events, not these inputs, so a change drops them all.
 		static Extensions::ClassifyInputSet inputsSeen = Extensions::SampleClassifyInputs();

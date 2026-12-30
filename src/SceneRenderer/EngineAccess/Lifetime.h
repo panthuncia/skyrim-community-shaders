@@ -16,8 +16,8 @@
 //   releases its reference: NiNode's destructor (AE 70317; SE 68965, through SE 68944), DetachChild (slots 0x37,
 //   0x38), DetachChildAt (0x39, 0x3A) and SetAt (0x3B, 0x3C, for the child it replaces). So a held object's parent chain names only
 //   live nodes. BSParticleSystemManager::AttachChild never sets parent: its children look detached, which is the safe side.
-// - The chain is only stable while no other thread changes the graph: the engine's own threads at engine time, or DCLF's sync
-//   points (the copy group, the seal). A walk elsewhere can race a detach.
+// - The chain is only stable while no other thread changes the graph: the engine's own threads at engine time, or the main thread
+//   in the update's game half. A walk elsewhere can race a detach.
 // - BSShaderProperty::fadeNode, NiSkinInstance::bones and boneWorldTransforms, BSLightingShaderProperty::emissiveColor and
 //   NiAVObject's user data are raw and unowned, and the engine does not clear them when what they name goes away.
 

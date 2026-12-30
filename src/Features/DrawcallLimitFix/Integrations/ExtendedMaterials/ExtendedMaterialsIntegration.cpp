@@ -226,7 +226,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 			a_context.RegisterFrameTexture({ .name = a_name, .textureRegister = a_register, .faces = true, .graphResources = { Id }, .facesGraphResources = { Id }, .graphId = &VirtualTextureId<Id>, .depth = a_depth, .declared = a_declared });
 		}
 
-		// Copy group member. As TerrainBlending's hook tells what draws over the ground without fading into it.
+		// On the capturing thread. As TerrainBlending's hook tells what draws over the ground without fading into it.
 		bool MovesOverGround(const RE::TESObjectREFR& a_reference)
 		{
 			if (a_reference.IsActor())

@@ -4,7 +4,6 @@
 
 #include "Features/SubsurfaceScattering.h"
 #include "Globals.h"
-#include "Snapshot/CopyGroup.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/GameCamera.h"
 #include "Snapshot/Retire.h"
@@ -74,7 +73,7 @@ namespace Snapshot::SideEffects
 			std::uint64_t animatedRoots = 0, animatedByDclf = 0, animatedInView = 0, animatedDrawnOnly = 0;
 		};
 		Stats stats;  // game thread
-		// Written at the copy group's seal.
+		// Written at the game half's end.
 		struct GroupStats
 		{
 			std::atomic<std::uint64_t> stagesSignalled{ 0 }, maskClears{ 0 }, fadesStepped{ 0 };
@@ -154,7 +153,7 @@ namespace Snapshot::SideEffects
 				draw + Util::VersionedRelocation::Select(0x842, 0x852, 0x86F));
 		}
 
-		/** @brief SetJobTaskEvent. Inside the render half, stages 5 to 9 are left to AfterGroup. */
+		/** @brief SetJobTaskEvent. Inside the render half, stages 5 to 9 are left to ReleaseWriters. */
 		struct SetStageEvent
 		{
 			static void thunk(std::uint32_t a_stage)
@@ -170,12 +169,29 @@ namespace Snapshot::SideEffects
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Main::Draw's clear (AE 39034 with 0), which AfterGroup does later. */
+		/** @brief Main::Draw's clear (AE 39034 with 0), which ReleaseWriters does later. */
 		struct SkipRenderUnsafeClear
 		{
 			static void thunk([[maybe_unused]] bool a_set) {}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
+
+		/**
+		 * @brief Sets event a_stage of the main thread's stage set (BSThreadStagesManager +8, set 1). The engine's SetJobTaskEvent would set the calling
+		 * thread's own set.
+		 */
+		void SignalMainStage(std::uint32_t a_stage)
+		{
+			// BSThreadStagesManager's global, which WaitForJobTask (SE 68167, AE 69516) reads first.
+			static REL::Relocation<const std::uintptr_t*> stagesManager{ REL::RelocationID(516849, 403108) };
+			const auto manager = *stagesManager;
+			const auto* sets = manager ? *reinterpret_cast<const std::uintptr_t* const*>(manager + 8) : nullptr;
+			const auto set = sets ? sets[1] : 0;
+			const auto* events = set ? *reinterpret_cast<const HANDLE* const*>(set) : nullptr;
+			if (!events || !::SetEvent(events[a_stage]))
+				RenderGraph::Fatal("snapshot side effects", fmt::format("stage event {} of the main thread's set could not be set ({})", a_stage, ::GetLastError()));
+			StallProbe::OnLookHop(StallProbe::LookHop::Stage, static_cast<float>(a_stage));
+		}
 
 		// HighActorCuller. +0x148 is null until its first run initialises it.
 		constexpr std::size_t kCullerReady = 0x148;
@@ -476,7 +492,7 @@ namespace Snapshot::SideEffects
 		}
 
 		/**
-		 * @brief The animation jobs ask AE 19384 (SE 18972) whether an animated reference's root passed the last cull (kAccumulated). AfterGroup writes
+		 * @brief The animation jobs ask AE 19384 (SE 18972) whether an animated reference's root passed the last cull (kAccumulated). ReleaseWriters writes
 		 * this before stage 5, so the next update reads it.
 		 */
 		struct AnimatedVerdict
@@ -765,7 +781,7 @@ namespace Snapshot::SideEffects
 
 	void AtSeal(std::uint32_t a_renders) { stats.skipped += a_renders == 0 ? 1 : 0; }
 
-	void AfterGroup()
+	void ReleaseWriters()
 	{
 		groupStats.stagesSignalled.fetch_add(1, std::memory_order_relaxed);
 		WriteAnimatedVisibility();
@@ -791,7 +807,7 @@ namespace Snapshot::SideEffects
 		groupStats.maskClears.fetch_add(1, std::memory_order_relaxed);
 		// Last, since the engine's later writers start here.
 		for (std::uint32_t stage = 5; stage <= 9; ++stage)
-			CopyGroup::SignalMainStage(stage);
+			SignalMainStage(stage);
 	}
 
 	std::byte* EngineTls()

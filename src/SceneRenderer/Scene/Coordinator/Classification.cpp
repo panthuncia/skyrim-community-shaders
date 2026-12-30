@@ -67,7 +67,6 @@ namespace SceneRenderer::Scene
 
 	RE::NiNode* Coordinator::FindCategoryNodeLive(RE::NiAVObject* a_object) const
 	{
-		Snapshot::CopyGroup::Touch("Coordinator::FindCategoryNodeLive");
 		if (ViewRoot(a_object))
 			return static_cast<RE::NiNode*>(a_object);
 		const RE::NiAVObject* top = a_object;

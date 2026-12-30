@@ -64,7 +64,7 @@ namespace SceneRenderer::Api
 
 	// A node class whose OnVisible visits its own ordered list instead of its children: a BGSDecalNode's decals. Features/Decals defines both.
 	bool HasOrderedList(const void* a_rtti);
-	/** @brief Appends the list, once per captured node, in a copy group member or under the engine call that holds the node. */
+	/** @brief Appends the list, once per captured node, on the thread that captures it. */
 	void CaptureOrderedList(const RE::NiAVObject& a_node, std::vector<const void*>& a_out);
 
 	/** @brief Node record fields a feature's hook may push. FadeAmount is the fade node's float at +0x100. */

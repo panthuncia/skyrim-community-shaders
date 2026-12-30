@@ -29,7 +29,6 @@
 #include "SceneRenderer/Shading/EngineShaders.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "Simulation/Publication.h"
-#include "Snapshot/CopyGroup.h"
 #include "Snapshot/EngineReads.h"
 #include "StallProbe.h"
 #include "Utils/Hash.h"
