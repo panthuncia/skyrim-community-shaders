@@ -42,9 +42,9 @@ namespace
 		{
 			builder.Add(AnchorPasses::Dispatch{ .name = std::move(a_name), .program = impl.programs[static_cast<std::size_t>(a_program)].Get(), .bindings = push(a_program, a_rect), .gate = a_entry, .table = std::move(a_table) });
 		}
-		void gatedClear(std::string a_name, const Resource* a_target, const float (&a_value)[4], std::uint32_t a_entry)
+		void gatedClear(std::string a_name, const Resource* a_target, const std::array<float, 4>& a_value, std::uint32_t a_entry)
 		{
-			builder.Add(AnchorPasses::ClearOf(std::move(a_name), *a_target, { a_value[0], a_value[1], a_value[2], a_value[3] }, a_entry));
+			builder.Add(AnchorPasses::ClearOf(std::move(a_name), *a_target, a_value, a_entry));
 		}
 		void copy(std::string a_name, const Resource* a_source, const Resource* a_target, std::uint32_t a_entry,
 			std::uint32_t a_width, std::uint32_t a_height, std::uint32_t a_depth = 1, std::uint32_t a_slices = 1)
@@ -81,20 +81,6 @@ namespace
 			a_table.Set(Slot::TexVolLowAux, Bind::Srv(*f.texVolLowAux));
 			a_table.Set(Slot::TexVolLowStormMotion, Bind::Srv(*f.texVolStormMotion));
 			a_table.Set(Slot::TexLightningTrace, Bind::Srv(*f.texLightningTrace));
-		}
-
-		void DeclareNeutralClears()
-		{
-			std::uint32_t i = 0;
-			for (const auto& target : { f.texVolTr, f.texVolLowTr, f.texVolHistoryTr, f.texVolFilteredTr, f.texVolCubeTr })
-				gatedClear(std::format("neutral.tr{}", i++), target, PhysicalSky::kClearTransmittance, kNeutral);
-			i = 0;
-			for (const auto& target : { f.texVolLum, f.texVolAux, f.texVolLowLum, f.texVolLowAux, f.texVolHistoryLum, f.texVolHistoryAux, f.texVolFilteredLum, f.texVolFilteredAux, f.texVolCubeLum, f.texVolCubeAux, f.texLightningMask,
-					 f.texLightningHistory, f.texLightningChannels, f.texLightningTrace, f.texLightningCubeTrace, f.texLightningCubeMask, f.texLightningCubeHistory, f.texLightningCubeLum, f.texCloudShadowMean })
-				gatedClear(std::format("neutral.lum{}", i++), target, PhysicalSky::kClearLuminance, kNeutral);
-			gatedClear("neutral.shadow-volume", f.texShadowVolume, PhysicalSky::kClearShadowVolume, kNeutral);
-			gatedClear("neutral.shadow-raw", f.texShadowVolumeRaw, PhysicalSky::kClearShadowVolume, kNeutral);
-			gatedClear("neutral.shadow-history", f.texShadowVolumeHistory, PhysicalSky::kClearShadowVolume, kNeutral);
 		}
 
 		CloudTable BaseTable()
@@ -419,7 +405,6 @@ bool VolumetricCloudsPasses::Impl::Make(const PhysicalSky& a_feature, const Clou
 	AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kCloudsClientId, kCloudsOrder, latch, gate);
 	CloudPassBuilder passes{ *this, a_feature, a_clientKey, builder };
 
-	passes.DeclareNeutralClears();
 	CloudTable base = passes.BaseTable();
 	passes.DeclareShadowVolume(base);
 
@@ -439,14 +424,12 @@ bool VolumetricCloudsPasses::Impl::Make(const PhysicalSky& a_feature, const Clou
 	a_client.sharedConstants = builder.ReadsSharedConstants();
 	a_client.passes = builder.TakeOrFatal("Physical Sky clouds");
 	a_client.registerResources = [state = a_self](org::RenderGraph& a_graph) {
-		for (const auto& [_, twin] : Twins().textures2D)
+		for (const auto& twin : Twins().textures2D)
 			twin->Register(a_graph);
-		for (const auto& [_, twin] : Twins().textures3D)
+		for (const auto& twin : Twins().textures3D)
 			twin->Register(a_graph);
-		for (const auto& [_, screen] : Twins().screens)
+		for (const auto& screen : Twins().screens)
 			screen.twin->Register(a_graph);
-		for (const auto& [_, trace] : Twins().traces)
-			trace->Register(a_graph);
 		state->candidates->Register(a_graph);
 		state->reflectionLower->Register(a_graph);
 	};

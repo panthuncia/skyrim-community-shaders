@@ -38,7 +38,6 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
-#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -162,7 +161,6 @@ namespace VolumetricCloudsPassesDetail
 	// The run gate's entries, one for each dispatch, draw, copy group or clear group a frame may take.
 	enum CloudEntry : std::uint32_t
 	{
-		kNeutral,  // the neutral clears of a fresh start or of RequestNeutral
 		kShadowVoxel,
 		kShadowColumns,
 		kShadowWeather,
@@ -245,14 +243,12 @@ namespace VolumetricCloudsPassesDetail
 		bool lightning = false;  // exists around strikes only, so its versions say nothing about the clouds
 	};
 
-	// The cloud textures by name, kept for the session, as the feature's members point at them. Render thread.
+	// The cloud textures, made once at setup and kept for the session, as the feature's members point at them. Render thread.
 	struct CloudTwins
 	{
-		std::map<std::string, RenderGraph::Frame::DeclaredTexture2D> textures2D;
-		std::map<std::string, RenderGraph::Frame::DeclaredTexture3D> textures3D;
-		std::map<std::string, CloudScreenTarget> screens;
-		std::map<std::string, RenderGraph::Frame::DeclaredTexture2D> traces;  // sized by TraceExtent, and their tiles
-		std::uint64_t generation = 0;                                         // counts new twins, which register the client again
+		std::vector<RenderGraph::Frame::DeclaredTexture2D> textures2D;
+		std::vector<RenderGraph::Frame::DeclaredTexture3D> textures3D;
+		std::vector<CloudScreenTarget> screens;
 	};
 
 	CloudTwins& Twins();
@@ -264,7 +260,6 @@ namespace VolumetricCloudsPassesDetail
 		FrameAnchors::Texture shadowMap;  // null when the frame has no directional shadow map
 		std::string terrain;              // Terrain Shadows' published heights, or empty
 		std::string cloudLayer;           // Cloud Shadows' cubemap of all clouds, or empty
-		std::uint64_t twins = 0;
 		CloudMapSets mapSets;  // the placements the maps are for (CloudPlacement)
 
 		bool operator==(const CloudRegistrationKey&) const = default;
@@ -461,9 +456,6 @@ struct VolumetricCloudsPasses::Impl
 	};
 	std::optional<Pending> pending;
 	std::uint64_t pendingFrame = UINT64_MAX;  // the FrameClock frame that staged pending
-	// The next commit clears the targets to neutral. New plain textures are zero, which is no neutral transmittance.
-	bool neutral = true;
-	bool neutralCommitted = false;  // committed, but not executed yet
 	// The screen histories are two sets: a run writes the current slot and reads the other.
 	std::uint32_t slot = 0;
 	bool slotCommitted = false;     // committed, but not executed yet
@@ -505,15 +497,11 @@ struct VolumetricCloudsPasses::Impl
 		const org::RunReadback::Stamp stamp{ .value = readback->Commit(run) };
 		Put(frame, kStampOffset, stamp);
 		latch->Write(run, 0, std::span<const std::byte>(frame.latch));
-		if (neutral) {
-			gate->OpenDispatch(kNeutral, 1);
-			neutralCommitted = true;
-		}
 		// Half-rate march. The resample blends the kept raw volume in slowly, so reusing it for one run is invisible.
 		if (frame.shadowMarch) {
 			const float3 drift = frame.shadowIncrement - shadowIncrement;
 			const float maxDrift = std::max({ std::abs(drift.x), std::abs(drift.y), std::abs(drift.z) }) * PhysicalSky::kShadowVolW;
-			const bool march = neutral || frame.shadowRebuild || frame.shadowKey != shadowKey || maxDrift > PhysicalSky::kShadowVolumeMaxDriftVoxels ||
+			const bool march = frame.shadowRebuild || frame.shadowKey != shadowKey || maxDrift > PhysicalSky::kShadowVolumeMaxDriftVoxels ||
 			                   !shadowMarchedLastRun;
 			shadowMarchedLastRun = march;
 			if (march) {
@@ -525,7 +513,7 @@ struct VolumetricCloudsPasses::Impl
 		}
 		const auto& adopted = RenderGraph::Frame::Revision::Adopted();
 		committedScreens.clear();
-		for (const auto& [_, screen] : Twins().screens)
+		for (const auto& screen : Twins().screens)
 			committedScreens.push_back(adopted.Version(screen.twin));
 		for (const auto& [entry, groups] : frame.dispatches)
 			gate->OpenDispatch(entry + (FollowsHistory(entry) ? slot : 0u), groups[0], groups[1], groups[2]);
@@ -545,12 +533,10 @@ struct VolumetricCloudsPasses::Impl
 	void Executed()
 	{
 		readback->Executed();
-		if (std::exchange(neutralCommitted, false))
-			neutral = false;
 		if (std::exchange(slotCommitted, false))
 			slot ^= 1u;
 		std::size_t i = 0;
-		for (const auto& [_, screen] : Twins().screens) {
+		for (const auto& screen : Twins().screens) {
 			if (i < committedScreens.size() && committedScreens[i])
 				RenderGraph::Frame::NoteWritten(screen.twin, committedScreens[i]);
 			++i;

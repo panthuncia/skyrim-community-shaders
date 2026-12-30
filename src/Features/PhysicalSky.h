@@ -126,9 +126,9 @@ struct PhysicalSky final : public Feature
 	void PostPostLoad() override;
 
 	////////////////////////////////////////////////// Feature Specific Data
-	constexpr static float kClearTransmittance[4] = { 1.f, 1.f, 1.f, 1.f };
-	constexpr static float kClearLuminance[4] = {};
-	constexpr static float kClearShadowVolume[4] = { 1.f, 0.f, 0.f, 0.f };
+	constexpr static std::array<float, 4> kClearTransmittance{ 1.f, 1.f, 1.f, 1.f };
+	constexpr static std::array<float, 4> kClearLuminance{};
+	constexpr static std::array<float, 4> kClearShadowVolume{ 1.f, 0.f, 0.f, 0.f };
 	constexpr static uint16_t kTrLutW = 256;
 	constexpr static uint16_t kTrLutH = 64;
 	constexpr static uint16_t kMsLutW = 32;
@@ -550,8 +550,7 @@ struct PhysicalSky final : public Feature
 	bool middleBoundsDirty = true;
 	// Volumetric cloud methods
 	void SetupVolumetricResources();
-	bool rendersWhenEnabled = false;        ///< BeginRender's checks but the toggle
-	bool volumetricNeutralCleared = false;  ///< asked for since the clouds last rendered
+	bool rendersWhenEnabled = false;  ///< BeginRender's checks but the toggle
 	/** @brief A worker reads them, and AdoptCloudTextures takes them over. */
 	void LoadCloudTextures();
 	void AdoptCloudTextures();

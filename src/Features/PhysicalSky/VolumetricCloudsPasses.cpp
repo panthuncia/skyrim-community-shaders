@@ -129,17 +129,14 @@ namespace
 		return { .lifetime = GraphResources::Lifetime::History, .birth = a_neutral == std::array<float, 4>{} ? Birth::Zero() : Birth::Value(a_neutral) };
 	}
 
-	/** @brief Keeps a new texture under its name, publishes it when it has an id, and registers the client again. */
-	template <class Store, class Declared, class... More>
-	auto* CloudKeep(Store& a_store, Declared a_declared, std::string_view a_publishedId, More... a_more)
+	/** @brief Keeps a new texture, and publishes it when it has an id. */
+	template <class Kept, class Declared, class... More>
+	auto* CloudKeep(std::vector<Kept>& a_store, Declared a_declared, std::string_view a_publishedId, More... a_more)
 	{
 		const auto* texture = a_declared.Get();
 		if (!a_publishedId.empty())
 			PublishedResources::Publish(a_publishedId, *texture);
-		const auto [_, added] = a_store.emplace(texture->Name(), typename Store::mapped_type{ std::move(a_declared), a_more... });
-		if (!added)
-			RenderGraph::Fatal("Physical Sky clouds", fmt::format("{} is made twice", texture->Name()));
-		++Twins().generation;
+		a_store.push_back(Kept{ std::move(a_declared), a_more... });
 		return texture;
 	}
 
@@ -149,18 +146,20 @@ namespace
 	}
 }
 
-const GraphResources::Texture2D* VolumetricCloudsPasses::MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, std::string_view a_publishedId)
+const GraphResources::Texture2D* VolumetricCloudsPasses::MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, std::string_view a_publishedId,
+	const std::array<float, 4>& a_neutral)
 {
 	using namespace RenderGraph::Frame;
 	return CloudKeep(Twins().textures2D,
-		DeclareTexture2D(CloudTextureName(a_name, a_publishedId), Dependencies{}, [desc = CloudTextureDesc(a_desc)](const Inputs&) { return desc; }, CloudTargetOptions({})), a_publishedId);
+		DeclareTexture2D(CloudTextureName(a_name, a_publishedId), Dependencies{}, [desc = CloudTextureDesc(a_desc)](const Inputs&) { return desc; }, CloudTargetOptions(a_neutral)), a_publishedId);
 }
 
-const GraphResources::Texture3D* VolumetricCloudsPasses::MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const char* a_name, std::string_view a_publishedId)
+const GraphResources::Texture3D* VolumetricCloudsPasses::MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const char* a_name, std::string_view a_publishedId,
+	const std::array<float, 4>& a_neutral)
 {
 	using namespace RenderGraph::Frame;
 	return CloudKeep(Twins().textures3D,
-		DeclareTexture3D(CloudTextureName(a_name, a_publishedId), Dependencies{}, [desc = CloudTextureDesc(a_desc)](const Inputs&) { return desc; }, CloudTargetOptions({})), a_publishedId);
+		DeclareTexture3D(CloudTextureName(a_name, a_publishedId), Dependencies{}, [desc = CloudTextureDesc(a_desc)](const Inputs&) { return desc; }, CloudTargetOptions(a_neutral)), a_publishedId);
 }
 
 void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
@@ -242,23 +241,13 @@ void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
 	logger::info("[ORG] Physical Sky clouds: {} programs loaded; the client follows the frame revisions once a frame found its inputs", kCloudProgramCount + 3);
 }
 
-void VolumetricCloudsPasses::RequestNeutral()
-{
-	if (!impl)
-		return;
-	impl->neutral = true;
-	// A run committed before this request does not answer it.
-	impl->neutralCommitted = false;
-}
-
 bool VolumetricCloudsPasses::OutputsWritten()
 {
-	// The first run also cleared the plain textures (the shadow volume and its mean) to neutral.
 	const auto& screens = Twins().screens;
 	if (screens.empty())
 		return false;
 	const auto& adopted = RenderGraph::Frame::Revision::Adopted();
-	return std::ranges::all_of(screens, [&](const auto& a_entry) { return a_entry.second.lightning || adopted.Written(a_entry.second.twin); });
+	return std::ranges::all_of(screens, [&](const auto& a_entry) { return a_entry.lightning || adopted.Written(a_entry.twin); });
 }
 
 const GraphResources::Texture2D* VolumetricCloudsPasses::MakeScreenTarget(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, std::string_view a_publishedId,
@@ -286,7 +275,7 @@ const GraphResources::Texture2D* VolumetricCloudsPasses::MakeTraceTarget(const D
 		return out;
 	};
 	const auto& settings = globals::features::physicalSky.settings;
-	return CloudKeep(Twins().traces,
+	return CloudKeep(Twins().textures2D,
 		DeclareTexture2D(a_name, DependsOn(Vars::RenderSize()), sized, CloudTargetOptions(a_neutral),
 			MemoryDemand::ExistsFor(MemoryDemand::Use::Clouds, ExistsWhen(settings.enabled, settings.enableVolumetricClouds))),
 		{});
@@ -301,7 +290,7 @@ void VolumetricCloudsPasses::FollowVersions(PhysicalSky& a_feature)
 {
 	bool changed = false;
 	const auto& adopted = RenderGraph::Frame::Revision::Adopted();
-	for (const auto& [_, screen] : Twins().screens)
+	for (const auto& screen : Twins().screens)
 		if (screen.twin && !screen.lightning)
 			changed |= !adopted.Written(screen.twin);
 	if (changed) {
@@ -680,13 +669,12 @@ void VolumetricCloudsPasses::Stage(PhysicalSky& a_feature, const Frame& a_frame)
 
 	const PhysicalSkyPasses::ShadowLatch light = CloudObserveShadowInputs(state, key, seen);
 	if (gathered) {
-		key.twins = Twins().generation;
 		key.mapSets = { f.localNdfManager.MapSet(), f.cloudStormManager.MapSet(), f.voxelCloudManager.MapSet() };
 		f.cloudPlacement.Keep(f.localNdfManager, f.cloudStormManager, f.voxelCloudManager, key.mapSets);
 		seen.key = std::move(key);
 		state.observed.Observe(seen);
 	}
-	// Until then the targets keep their neutral clears.
+	// Until then the targets keep the neutral values they were born with.
 	if (!state.client.Adopted())
 		return;
 

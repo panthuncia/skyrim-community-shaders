@@ -66,9 +66,11 @@ public:
 	/** @brief The set the last committed run wrote: 0 for kVolTrCurrentId, 1 for kVolTrCurrent1Id. */
 	static std::uint32_t WrittenSlot();
 
-	/** @brief A cloud texture of a fixed size, born zero, and published when a_publishedId is given. */
-	static const GraphResources::Texture2D* MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, std::string_view a_publishedId = {});
-	static const GraphResources::Texture3D* MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const char* a_name, std::string_view a_publishedId = {});
+	/** @brief A cloud texture of a fixed size, born a_neutral, and published when a_publishedId is given. */
+	static const GraphResources::Texture2D* MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, std::string_view a_publishedId = {},
+		const std::array<float, 4>& a_neutral = {});
+	static const GraphResources::Texture3D* MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const char* a_name, std::string_view a_publishedId = {},
+		const std::array<float, 4>& a_neutral = {});
 
 	/**
 	* @brief A render-size target, born a_neutral. It has one texel while the clouds are off or don't hold their memory.
@@ -106,9 +108,6 @@ public:
 
 	/** @brief Stages the frame's steps for the client's commit. The frame renders nothing until a registration is adopted. */
 	void Stage(PhysicalSky& a_feature, const Frame& a_frame);
-
-	/** @brief Clears the targets in the client's next run. */
-	void RequestNeutral();
 
 	/** @brief Adds the lightning query to the staged frame. False when the frame has none. */
 	bool QueueLightningQuery();

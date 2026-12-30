@@ -2217,9 +2217,6 @@ void PhysicalSky::Prepass()
 		PhysicalSkyPasses::Get().StageComposite();
 
 		if (!renderVolumetricClouds) {
-			if (!volumetricNeutralCleared)
-				VolumetricCloudsPasses::Get().RequestNeutral();
-			volumetricNeutralCleared = true;
 			volMainHistoryValid = false;
 			volHistoryFrameDim = float2{};
 			cloudAmbientValid = false;
