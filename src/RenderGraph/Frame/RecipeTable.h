@@ -11,7 +11,6 @@
 #include <array>
 #include <cstdint>
 #include <initializer_list>
-#include <span>
 #include <string_view>
 
 /**
@@ -291,46 +290,6 @@ namespace RenderGraph::Frame::Recipes::Table
 
 	constexpr const Stage& StageOf(StageId a_stage) { return kStageTable[static_cast<std::size_t>(a_stage)]; }
 
-	/** @brief Which of a frozen world's frames a recipe is for. */
-	enum class Capture : std::uint8_t
-	{
-		Any,
-		Yes,
-		No,
-	};
-
-	struct KindRecipe
-	{
-		Kind kind = Kind::Count;
-		Capture capture = Capture::Any;
-		std::array<StageId, kStages> stages{};
-		std::uint32_t count = 0;
-
-		constexpr std::span<const StageId> Stages() const { return { stages.data(), count }; }
-	};
-
-	inline constexpr std::array<StageId, kStages> kWorldStages{ StageId::Shadows, StageId::PreDepth, StageId::Depth, StageId::PreMain, StageId::Opaque,
-		StageId::Deferred, StageId::Forward, StageId::Sun, StageId::FirstPerson, StageId::Ui };
-
-	/** @brief A world frame and a frozen world's capture frame have every stage, every other kind the UI stage alone. */
-	inline constexpr std::array<KindRecipe, 6> kKinds{ {
-		{ Kind::World, Capture::Any, kWorldStages, kStages },
-		{ Kind::FrozenWorld, Capture::Yes, kWorldStages, kStages },
-		{ Kind::FrozenWorld, Capture::No, { StageId::Ui }, 1 },
-		{ Kind::MainMenu, Capture::Any, { StageId::Ui }, 1 },
-		{ Kind::Loading, Capture::Any, { StageId::Ui }, 1 },
-		{ Kind::Bink, Capture::Any, { StageId::Ui }, 1 },
-	} };
-
-	/** @brief a_capture: a frozen world's capture frame. */
-	constexpr const KindRecipe& KindOf(Kind a_kind, bool a_capture)
-	{
-		for (const auto& kind : kKinds)
-			if (kind.kind == a_kind && (kind.capture == Capture::Any || (kind.capture == Capture::Yes) == a_capture))
-				return kind;
-		RenderGraph::Fatal("frame recipe", "a frame kind has no recipe");
-	}
-
 	constexpr std::uint32_t StepCount(const Stage& a_stage)
 	{
 		std::uint32_t count = 0;
@@ -433,15 +392,6 @@ namespace RenderGraph::Frame::Recipes::Table
 		}
 		if (cs != kSegments)
 			return false;
-		// Each frame kind has exactly one recipe, with the capture frame and without it (KindOf).
-		for (std::uint32_t k = 0; k < static_cast<std::uint32_t>(Kind::Count); ++k)
-			for (const bool capture : { false, true }) {
-				std::uint32_t recipes = 0;
-				for (const auto& kind : kKinds)
-					recipes += static_cast<std::uint32_t>(kind.kind) == k && (kind.capture == Capture::Any || (kind.capture == Capture::Yes) == capture) ? 1 : 0;
-				if (recipes != 1)
-					return false;
-			}
 		// An anchor a stage holds wholly has no step in any other stage.
 		for (std::uint32_t d = 0; d < kSegments; ++d)
 			for (std::uint32_t o = 0; o < kSegments; ++o)

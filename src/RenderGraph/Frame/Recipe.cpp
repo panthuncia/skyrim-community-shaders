@@ -226,39 +226,6 @@ namespace RenderGraph::Frame::Recipes
 		}
 	}
 
-	bool KindHas(Kind a_kind, bool a_capture, SegmentId a_segment)
-	{
-		return std::ranges::any_of(Table::KindOf(a_kind, a_capture).Stages(), [&](StageId a_stage) { return Table::StageOf(a_stage).segment == a_segment; });
-	}
-
-	/** @brief The kind's stages, the fragment sources' marked: "shadows* | pre-depth | depth* | ...". */
-	static std::string DescribeKind(Kind a_kind, bool a_capture)
-	{
-		std::string line;
-		for (const auto id : Table::KindOf(a_kind, a_capture).Stages()) {
-			const auto& stage = Table::StageOf(id);
-			line += fmt::format("{}{}{}", line.empty() ? "" : " | ", stage.name, stage.owner == Owner::Fragment ? "*" : "");
-		}
-		return line;
-	}
-
-	std::string DiffKinds(Kind a_from, bool a_fromCapture, Kind a_to, bool a_toCapture)
-	{
-		const auto& from = Table::KindOf(a_from, a_fromCapture);
-		const auto& to = Table::KindOf(a_to, a_toCapture);
-		if (std::ranges::equal(from.Stages(), to.Stages()))
-			return {};
-		const auto names = [](const Table::KindRecipe& a_recipe, const Table::KindRecipe& a_other) {
-			std::string list;
-			for (const auto stage : a_recipe.Stages())
-				if (!std::ranges::contains(a_other.Stages(), stage))
-					list += fmt::format("{}{}", list.empty() ? "" : ", ", Table::StageOf(stage).name);
-			return list.empty() ? std::string("none") : list;
-		};
-		return fmt::format("recipe {} -> {}; stages added: {}; removed: {}", DescribeKind(a_from, a_fromCapture), DescribeKind(a_to, a_toCapture), names(to, from),
-			names(from, to));
-	}
-
 	const char* StageName(StageId a_stage)
 	{
 		return static_cast<std::uint32_t>(a_stage) < kStages ? Table::StageOf(a_stage).name.data() : "?";  // the names are string literals, so terminated

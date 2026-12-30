@@ -195,11 +195,7 @@ namespace RenderGraph::Engine::Skeleton
 		/** @brief A world frame or a frozen world's capture frame. A movie's tick can come before the Begin of its own Bink frame. */
 		bool WorldFrame()
 		{
-			using RenderGraph::Frame::Kind;
-			if (RenderGraph::Frame::Driver::MovieFrameNext())
-				return false;
-			const auto& frame = RenderGraph::Frame::Driver::Current();
-			return frame.kind == Kind::World || (frame.kind == Kind::FrozenWorld && frame.capture);
+			return !RenderGraph::Frame::Driver::MovieFrameNext() && RenderGraph::Frame::Driver::Current().DrawsWorld();
 		}
 
 		enum class Kind : std::uint8_t

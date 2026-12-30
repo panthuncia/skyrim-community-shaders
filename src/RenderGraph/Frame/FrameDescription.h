@@ -83,6 +83,11 @@ namespace RenderGraph::Frame
 		std::array<SegmentFields, kSegments> segments{};
 		PostFields post{};
 
+		/** @brief A world frame, or a frozen world's capture frame. */
+		bool DrawsWorld() const { return kind == Kind::World || (kind == Kind::FrozenWorld && capture); }
+		/** @brief A frame that draws the world has every stage, any other the UI stage alone. */
+		bool Holds(SegmentId a_segment) const { return a_segment == SegmentId::Ui || DrawsWorld(); }
+
 		const SegmentFields& Segment(SegmentId a_segment) const { return segments[static_cast<std::size_t>(a_segment)]; }
 		SegmentFields& Segment(SegmentId a_segment) { return segments[static_cast<std::size_t>(a_segment)]; }
 	};
