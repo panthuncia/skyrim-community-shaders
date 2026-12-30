@@ -174,6 +174,13 @@ struct PostProcessing : Feature
 		return block && block->cameraValid ? &block->camera : nullptr;
 	}
 
+	/** @brief The game's image space values, before Post Processing changes them. */
+	[[nodiscard]] static Snapshot::ImageSpaceValues GetImageSpace()
+	{
+		const Block* block = Snapshot::CurrentBlock<Block>();
+		return block ? block->imageSpace : Snapshot::ImageSpaceValues{};
+	}
+
 	[[nodiscard]] static CinematicCamera::Controller::FovState GetCameraFovState()
 	{
 		const Block* block = Snapshot::CurrentBlock<Block>();
@@ -192,17 +199,14 @@ struct PostProcessing : Feature
 	virtual void ClearShaderCache() override;
 
 	virtual void SetupResources() override;
-	virtual void Reset() override;
 
 	virtual void PostPostLoad() override;
 	/** @brief For a diagnostic capture. Render thread. */
 	std::string DescribeState() const;
 	virtual void Prepass() override;
 
-	/** @brief Whether a Post Processing bloom replaces the vanilla one this frame, outside the UI's 3D scenes. */
-	static bool SkipsVanillaBloom();
-
-	/** @brief Render thread. */
+	/** @brief Whether a Post Processing effect replaces the vanilla one this frame. Render thread. */
+	bool SkipsVanillaBloom() const;
 	bool SkipsVanillaDoF() const;
 
 	enum class Gamut : uint
@@ -229,11 +233,4 @@ struct PostProcessing : Feature
 	/////////////////////////////////////////////////////////////////////////////////
 
 	std::atomic<bool> bypass = false;  // the menu writes it, and the game thread's capture reads it
-
-	struct ImageSpaceManager
-	{
-		RE::ImageSpaceData gameISData;
-	};
-
-	std::unique_ptr<ImageSpaceManager> imageSpaceManager = std::make_unique<ImageSpaceManager>();
 };

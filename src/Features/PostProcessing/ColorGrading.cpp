@@ -1220,13 +1220,10 @@ void ColorGrading::UpdateColorSpaceTransforms(bool hdrEnabled)
 
 ColorGrading::ColorCB ColorGrading::BuildConstants()
 {
-	auto& pp = globals::features::postProcessing;
-
-	RE::ImageSpaceData imageSpaceData = pp.imageSpaceManager->gameISData;
+	const auto imageSpaceData = PostProcessing::GetImageSpace();
 	auto& hdr = globals::features::hdrDisplay;
 	const bool hdrEnabled = hdr.loaded && hdr.IsHDREnabledForFrame();
 	UpdateColorSpaceTransforms(hdrEnabled);
-	ResolveActiveExternalLuts();
 
 	// Always compute XYZ matrices for white balance
 	{
