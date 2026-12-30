@@ -305,6 +305,7 @@ namespace Simulation::Lane
 
 	void Install()
 	{
+		g_havokFrameDelta = reinterpret_cast<float*>(REL::RelocationID(512262, 389090).address());
 		g_frameAnimTime = reinterpret_cast<float*>(REL::RelocationID(516940, 403447).address());
 		g_complex = reinterpret_cast<std::uint32_t*>(REL::RelocationID(516932, 403438).address());
 		::Testing::ChainHookTest::InstallLane();

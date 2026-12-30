@@ -16,7 +16,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <cstring>
 #include <optional>
 #include <string>
 
@@ -304,7 +303,7 @@ namespace Simulation::Lane::detail::Tail
 			g_headDone.notify_all();
 		}
 
-		// Main::UpdateHousekeeping runs one of seven cases per update, by this counter (AE 403534, SE 517026).
+		// Main::UpdateHousekeeping runs one of seven cases per update, by this counter.
 		std::int32_t* g_housekeepingCase = nullptr;
 		constexpr std::int32_t kFaceGenCase = 2;
 		bool g_faceGenOwed = false;  // main thread
@@ -582,16 +581,6 @@ namespace Simulation::Lane::detail::Tail
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-
-		/** @brief From the round robin's switch (`mov eax, [rip+d]; cmp eax, 6`), or null. */
-		std::int32_t* FindHousekeepingCase(std::uintptr_t a_roundRobin)
-		{
-			const auto* b = reinterpret_cast<const std::uint8_t*>(a_roundRobin);
-			for (std::uint32_t i = 0; i + 9 <= 0x100; ++i)
-				if (b[i] == 0x8B && b[i + 1] == 0x05 && b[i + 6] == 0x83 && b[i + 7] == 0xF8 && b[i + 8] == 0x06)
-					return reinterpret_cast<std::int32_t*>(a_roundRobin + i + 6 + *reinterpret_cast<const std::int32_t*>(a_roundRobin + i + 2));
-			return nullptr;
-		}
 	}
 
 	void Install()
@@ -599,13 +588,6 @@ namespace Simulation::Lane::detail::Tail
 		// The caves compare thread ids. Install runs on the main thread.
 		g_cave.mainThread = ::GetCurrentThreadId();
 		namespace Check = RenderGraph::Engine::CodeCheck;
-		// The global SetFrameDelta stores first. Its code starts movaps xmm3,xmm0; xorps xmm2,xmm2; movss [rip+d],xmm3.
-		const auto setFrameDelta = REL::RelocationID(76017, 77850).address();
-		static constexpr std::uint8_t kHead[] = { 0x0F, 0x28, 0xD8, 0x0F, 0x57, 0xD2, 0xF3, 0x0F, 0x11, 0x1D };
-		if (std::memcmp(reinterpret_cast<const void*>(setFrameDelta), kHead, sizeof(kHead)) != 0 && Check::StartsWithHook(setFrameDelta))
-			RenderGraph::Fatal("simulation lane", fmt::format("bhkWorld::SetFrameDelta is hooked by {}, so the Havok world's time can't be followed", Check::ModuleName(setFrameDelta)));
-		Check::RequireBytes("simulation lane", "bhkWorld::SetFrameDelta", setFrameDelta, kHead);
-		g_havokFrameDelta = reinterpret_cast<float*>(setFrameDelta + 14 + *reinterpret_cast<const std::int32_t*>(setFrameDelta + 10));
 		// Every check comes before the first patch. Each thunk calls whatever its call held, which may be another plugin's hook.
 		const auto uiGate = InMainUpdate(0x5BA, 0xA7A, 0xA8C);
 		const auto nrsLists = At(38133, 0x177, 39089, 0x18F);
@@ -631,16 +613,12 @@ namespace Simulation::Lane::detail::Tail
 														  patch ? fmt::format("patched by {}", Check::ModuleName(Check::BranchTarget(patch))) : "not the engine's code, and no plugin's hook covers it"));
 			}
 		}
-		// SetFrameDelta's other store, the step time, is just below the frame delta (AE 389089, SE 512261), the psi-step size just above it (AE 389091, SE 512263).
+		// SetFrameDelta stores the step time just below the frame delta, and the psi-step size just above it.
 		PatchReads(g_delta, g_frameAnimTime, g_havokFrameDelta, g_havokFrameDelta - 1, g_havokFrameDelta + 1);
 		stl::write_thunk_call<UiPumpGate>(uiGate);
 		stl::write_thunk_call<NrsProcessLists>(nrsLists);
 		stl::write_thunk_call<NrsPostAi>(nrsPostAi);
-		// The engine's own function, whatever a plugin put at the call site.
-		g_housekeepingCase = FindHousekeepingCase(REL::RelocationID(35568, 36567).address());
-		// Without the counter the FaceGen case would free what the tail's jobs read.
-		if (!g_housekeepingCase)
-			RenderGraph::Fatal("simulation lane", "the housekeeping round robin's case counter was not found");
+		g_housekeepingCase = reinterpret_cast<std::int32_t*>(REL::RelocationID(517026, 403534).address());
 		stl::write_thunk_call<Housekeeping>(housekeeping);
 		stl::write_thunk_call<EntryBatchEnd>(entryBatchEnd);
 		stl::write_thunk_call<LastCall>(lastCall);
