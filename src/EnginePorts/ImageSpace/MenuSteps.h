@@ -71,9 +71,9 @@ namespace RenderGraph::Engine::ImageSpace
 	* @brief Stages the step of an engine draw, matched by effect and a variant from the call's arguments and the luminance parity. A draw with no
 	* pass is a mismatch, or lag before the stage's first build.
 	*/
-	void TakeMenuStep(std::size_t a_effect);
+	void TakeMenuStep(std::size_t a_effect, const StepInput& a_input);
 
-	void StageMenuKey(const StepKey& a_key, bool a_known, std::size_t a_effect);
+	void StageMenuKey(const StepKey& a_key, bool a_known, std::size_t a_effect, const StepInput& a_input);
 
 	/** @brief RenderEffect's arguments. */
 	struct MenuEffectCall

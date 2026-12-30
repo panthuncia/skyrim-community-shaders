@@ -6,7 +6,6 @@
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
-#include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Pipeline/StateConversion.h"

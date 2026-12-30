@@ -3,9 +3,9 @@
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
-#include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/Targets/TargetRef.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Features/Upscaling.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Fatal.h"
@@ -189,15 +189,36 @@ namespace RenderGraph::Engine::ImageSpace
 		return desc;
 	}
 
-	void StageStep(PostClient& a_client, std::uint32_t a_entry, const Spec* a_spec, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups)
+	void StageStep(PostClient& a_client, std::uint32_t a_entry, const Spec* a_spec, std::size_t a_effect, const StepInput& a_input)
 	{
 		auto& state = IS();
-		Pending pending{ .entry = a_entry, .compute = kEffects[a_effect].compute, .groups = a_groups };
-		std::vector<std::shared_ptr<const void>> blocks;
-		StepSource::StepConstants(pending, blocks, a_spec, a_effect);
+		const auto& info = kEffects[a_effect];
+		const auto uploaded = [&](Constants::Location a_at) {
+			if (!a_at.owner)
+				RenderGraph::Fatal(info.effectName, "its computed constants have no ring chunk");
+			state.postKeep.push_back(a_at.owner);
+			return a_at;
+		};
+		const auto rows = a_input.rows.Bytes();
+		Pending pending{ .entry = a_entry, .compute = info.compute, .groups = a_input.groups };
+		if (info.compute) {
+			if (rows.empty())
+				RenderGraph::Fatal(info.effectName, "nothing wrote compute constants for its dispatch");
+			const auto rowsAt = uploaded(Constants::Upload(rows));
+			pending.at = { .srv = rowsAt.srvIndex, .offset = rowsAt.offset, .size = rowsAt.size, .rowsView = rowsAt.constantView };
+		} else {
+			const auto frameAt = uploaded(NativeSteps::FrameLocation());
+			const bool hasRows = a_input.rowsAt.owner || !rows.empty();
+			// An effect without rows still gets a valid place to bind.
+			const auto rowsAt = a_input.rowsAt.owner ? uploaded(a_input.rowsAt) : hasRows ? uploaded(Constants::Upload(rows)) :
+			                                                                                frameAt;
+			pending.at = { .srv = rowsAt.srvIndex, .offset = rowsAt.offset, .frameSrv = frameAt.srvIndex, .frameOffset = frameAt.offset, .size = hasRows ? rowsAt.size : 0, .frameSize = frameAt.size, .rowsView = rowsAt.constantView, .frameView = frameAt.constantView };
+			const auto jitterUv = globals::features::upscaling.RenderJitterUv();
+			pending.at.jitterUv = { jitterUv.x, jitterUv.y };
+			if (a_spec && a_spec->latchViewport)
+				pending.vertices = 6;
+		}
 		a_client.batch.push_back(std::move(pending));
-		for (auto& block : blocks)
-			state.postKeep.push_back(std::move(block));
 		++state.taken;
 	}
 }

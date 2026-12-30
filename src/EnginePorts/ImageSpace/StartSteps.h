@@ -37,6 +37,9 @@ namespace RenderGraph::Engine::ImageSpace
 		return static_cast<std::int32_t>(SlotWritesSecond(a_slot) ? RE::RENDER_TARGET::kWATER_DISPLACEMENT_SWAP : RE::RENDER_TARGET::kWATER_DISPLACEMENT);
 	}
 
+	/** @brief A frame's flow copies. More wait for the next. */
+	inline constexpr std::uint16_t kFlowInstances = 32;
+
 	enum class StartOutcome : std::uint8_t
 	{
 		Staged,
@@ -47,10 +50,6 @@ namespace RenderGraph::Engine::ImageSpace
 	struct StartSteps
 	{
 		StepGroup<StartBuild> group;
-		WorldScope scope = WorldScope::None;
-		std::uint32_t slot = 0;   // a displacement step's, set before TakeStartStep
-		std::uint32_t quads = 1;  // the ripples of its one draw, set with it
-		StartOutcome outcome = StartOutcome::Waits;
 		bool maskDrawn = false;   // the underwater mask was drawn and not cleared (NativePost)
 		std::uint16_t flows = 0;  // the flow copies in the frame so far
 		std::uint64_t frame = UINT64_MAX;
@@ -61,9 +60,6 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief Setup. */
 	void DeclareStartSteps();
 
-	/**
-	* @brief Stages the step, matched by effect and its displacement slot or instance number. A step past the build's instances, or with no pass, is
-	* a mismatch unless the engine draws for newer variables. StartSteps::outcome says what became of it.
-	*/
-	void TakeStartStep(std::size_t a_effect, std::array<std::uint32_t, 3> a_groups);
+	/** @brief Stages the step of a_key. a_quads is the number of ripples its one draw has. A step without a pass in the frame's build waits. */
+	StartOutcome TakeStartStep(const StepKey& a_key, const StepInput& a_input, std::uint32_t a_quads = 1);
 }

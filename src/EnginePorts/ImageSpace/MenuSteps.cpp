@@ -4,7 +4,6 @@
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/PostChain.h"
-#include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/Textures/GpuTextures.h"
@@ -200,7 +199,7 @@ namespace RenderGraph::Engine::ImageSpace
 		* declared read of it) and one that can never be read get the null texture.
 		* @return False while a texture is still loading. These steps' results are kept (a baked face, a page of a book), so the caller asks again.
 		*/
-		bool ResolveLoadedSources(std::uint32_t a_slots, LoadedSources& a_out)
+		bool ResolveLoadedSources(std::uint32_t a_slots, const StepInput& a_input, LoadedSources& a_out)
 		{
 			auto owners = std::make_shared<std::vector<std::shared_ptr<const void>>>();
 			a_out.sources = {};
@@ -210,7 +209,10 @@ namespace RenderGraph::Engine::ImageSpace
 					continue;
 				ID3D11ShaderResourceView* view = nullptr;
 				std::int32_t target = -1;
-				StepSource::SlotSource(slot, target, view);
+				if (a_input.masks)
+					view = (*a_input.masks)[slot];
+				else if (a_input.shader)
+					NativeSteps::SlotTexture(*a_input.shader, slot, target, view);
 				if (target >= 0)
 					targets += fmt::format("{}t{} {}", targets.empty() ? "" : ", ", slot, NameForLog(target));
 				auto& textures = ::DCLF::GpuTextures::Get();
@@ -272,7 +274,7 @@ namespace RenderGraph::Engine::ImageSpace
 		return IS().on && (!menu.calls.empty() || id == Effects::ISAlphaBlend);
 	}
 
-	void TakeMenuStep(std::size_t a_effect)
+	void TakeMenuStep(std::size_t a_effect, const StepInput& a_input)
 	{
 		using E = Effects;
 		auto& menu = Menu();
@@ -290,10 +292,10 @@ namespace RenderGraph::Engine::ImageSpace
 			key = { WorldScope::MenuCopy, id, Variant::InOut(call.source, call.destination) };
 			known = call.source >= 0 && call.destination >= 0;
 		}
-		StageMenuKey(key, known, a_effect);
+		StageMenuKey(key, known, a_effect, a_input);
 	}
 
-	void StageMenuKey(const StepKey& a_key, bool a_known, std::size_t a_effect)
+	void StageMenuKey(const StepKey& a_key, bool a_known, std::size_t a_effect, const StepInput& a_input)
 	{
 		auto& state = IS();
 		auto& menu = Menu();
@@ -334,9 +336,9 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto* spec = find.Part().SpecOf(entry);
 		const auto latched = spec ? LatchedSlots(spec->key.effect, spec->permutation) : 0u;
 		LoadedSources loaded;
-		if (latched && !ResolveLoadedSources(latched, loaded))
+		if (latched && !ResolveLoadedSources(latched, a_input, loaded))
 			return;
-		StageStep(client, entry, spec, a_effect, {});
+		StageStep(client, entry, spec, a_effect, a_input);
 		if (latched) {
 			client.batch.back().sources = loaded.sources;
 			client.batch.back().source = std::move(loaded.owners);

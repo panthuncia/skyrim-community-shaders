@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <span>
 
 namespace RenderGraph::Engine::ImageSpace
 {
@@ -28,12 +29,6 @@ namespace RenderGraph::Engine::ImageSpace
 				static const auto vtable = RE::VTABLE_ImageSpaceShaderParam[0].address();
 				return a_param && *static_cast<const std::uintptr_t*>(a_param) == vtable;
 			}
-		}
-
-		State& Get()
-		{
-			static State state;
-			return state;
 		}
 
 		bool SlotTexture(const RE::BSImagespaceShader& a_shader, std::uint32_t a_slot, std::int32_t& a_target, ID3D11ShaderResourceView*& a_view)
@@ -110,7 +105,7 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		const char* BuildSpriteFrom(const RE::BSImagespaceShader& a_shader, const std::pair<float, float>& a_output, const float* a_constants, std::uint32_t a_rows,
-			const void* a_geometry, ID3D11ShaderResourceView* a_view, State::Sprite& a_out)
+			const void* a_geometry, ID3D11ShaderResourceView* a_view, Sprite& a_out)
 		{
 			if (const char* why = BuildShape(a_geometry, a_out))
 				return why;
@@ -150,7 +145,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return nullptr;
 		}
 
-		const char* BuildShape(const void* a_geometry, State::Sprite& a_out)
+		const char* BuildShape(const void* a_geometry, Sprite& a_out)
 		{
 			a_out = {};
 			const auto* geometry = static_cast<const RE::BSGeometry*>(a_geometry);
@@ -163,15 +158,18 @@ namespace RenderGraph::Engine::ImageSpace
 
 		Constants::Location FrameLocation()
 		{
-			auto& native = Get();
+			// Uploaded again only when it changed or the frame did.
+			static globals::FrameBuffer s_data{};
+			static Constants::Location s_at;
+			static std::uint64_t s_frame = UINT64_MAX;
 			const auto frame = Frame::Driver::Current().frame;
 			const auto& now = Snapshot::FrameCamera::Post().data;
-			if (native.frameAt.owner && native.frameAtFrame == frame && std::memcmp(native.frame.data(), &now, kFrameBytes) == 0)
-				return native.frameAt;
-			std::memcpy(native.frame.data(), &now, kFrameBytes);
-			native.frameAt = Constants::Upload(native.frame);
-			native.frameAtFrame = frame;
-			return native.frameAt;
+			if (s_at.owner && s_frame == frame && std::memcmp(&s_data, &now, sizeof(now)) == 0)
+				return s_at;
+			std::memcpy(&s_data, &now, sizeof(now));
+			s_at = Constants::Upload(std::as_bytes(std::span(&s_data, 1)));
+			s_frame = frame;
+			return s_at;
 		}
 	}
 }

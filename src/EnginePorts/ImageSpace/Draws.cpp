@@ -10,7 +10,6 @@
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/ImageSpace/StartSteps.h"
-#include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "Globals.h"
@@ -199,16 +198,14 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void RenderStep(const RE::BSImagespaceShader* a_shader, const void* a_param)
 	{
-		auto& native = NativeSteps::Get();
-		native.sprite = {};
-		native.rowsAt = {};
 		KeepRenderTargets(a_shader);
 		const auto effect = IS().current->effect;
 		if (IS().current->covered && kEffects[effect].rastersNothing)
 			return;
+		StepInput input{ .shader = a_shader };
 		const char* why = NoStepNow();
 		if (!why)
-			why = NativeSteps::BuildRows(*a_shader, a_param, native.rows);
+			why = NativeSteps::BuildRows(*a_shader, a_param, input.rows);
 		if (why) {
 			NoPassDraw(a_shader, false, why);
 			return;
@@ -216,10 +213,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// As base Render (AE 107732) does around its draw. An effect's own work can live there.
 		auto* shader = const_cast<RE::BSImagespaceShader*>(a_shader);
 		shader->PreRender();
-		{
-			const ArmedStep armed(a_shader);
-			TakeMenuStep(effect);
-		}
+		TakeMenuStep(effect, input);
 		shader->PostRender();
 	}
 }

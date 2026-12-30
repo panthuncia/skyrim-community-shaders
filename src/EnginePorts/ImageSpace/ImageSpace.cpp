@@ -9,7 +9,6 @@
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/PostChain.h"
-#include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/TonemapAnchor.h"
@@ -267,12 +266,7 @@ namespace RenderGraph::Engine::ImageSpace
 		auto& state = IS();
 		const auto before = state.taken;
 		EnterScope();
-		StepSource::SetRows(a_rows);
-		{
-			const ArmedStep armed(nullptr);
-			NativeSteps::Get().masks = &a_masks;
-			TakeMenuStep(static_cast<std::size_t>(effect));
-		}
+		TakeMenuStep(static_cast<std::size_t>(effect), { .rows = a_rows, .masks = &a_masks });
 		LeaveScope();
 		return state.taken != before;
 	}

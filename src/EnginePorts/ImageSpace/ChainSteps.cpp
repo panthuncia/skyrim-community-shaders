@@ -10,7 +10,6 @@
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/PostChain.h"
-#include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/Targets/DisplayFill.h"
@@ -865,7 +864,7 @@ namespace RenderGraph::Engine::ImageSpace
 		* @brief Stages a sprite's record, and opens the sprite pass for every sprite so far. The batch stays open across the sprites' scopes
 		* (LeaveScope), so the pass opens once a run with all of them.
 		*/
-		void StageLensFlareSprite(PostClient& a_client, std::uint32_t a_entry, std::uint32_t a_passes)
+		void StageLensFlareSprite(PostClient& a_client, std::uint32_t a_entry, std::uint32_t a_passes, const StepInput& a_input)
 		{
 			auto& state = IS();
 			auto& chain = Chain();
@@ -889,14 +888,14 @@ namespace RenderGraph::Engine::ImageSpace
 					fmt::format("lens flare sprite {} of the frame is past the sprite pass's {} records; it draws nothing", sprite, kLensFlareSprites));
 				return;
 			}
-			Constants::Location pixelAt, vertexAt;
-			if (const char* why = StepSource::SpriteConstants(pixelAt, vertexAt)) {
-				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment, why);
+			const auto pixelAt = Constants::Upload(a_input.rows.Bytes()), vertexAt = Constants::Upload(a_input.sprite.vertex.Bytes());
+			if (!pixelAt.owner || !vertexAt.owner) {
+				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment, "a lens flare sprite has no PerGeometry for a stage; it draws nothing");
 				return;
 			}
 			SceneRenderer::Family::Geometry geometry;
 			auto owners = std::make_shared<SceneRenderer::Family::Owners>();
-			if (const auto why = LatchShape(geometry, *owners); !why.empty()) {
+			if (const auto why = LatchShape(a_input.sprite, geometry, *owners); !why.empty()) {
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
 					fmt::format("a lens flare sprite's quad could not be staged: {}; it draws nothing", why));
 				return;
@@ -911,7 +910,7 @@ namespace RenderGraph::Engine::ImageSpace
 			// The engine binds none for a flare without a texture, and D3D11 then reads zero.
 			auto& textures = ::DCLF::GpuTextures::Get();
 			::DCLF::GpuTextures::Binding binding;
-			const auto outcome = textures.OrNull(textures.ResolveBinding(NativeSteps::Get().sprite.view, kImageSpaceTag)).Take(binding);
+			const auto outcome = textures.OrNull(textures.ResolveBinding(a_input.sprite.view, kImageSpaceTag)).Take(binding);
 			// A texture that is still loading.
 			if (outcome.Waits())
 				return;
@@ -1076,7 +1075,7 @@ namespace RenderGraph::Engine::ImageSpace
 		return false;
 	}
 
-	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups)
+	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, const StepInput& a_input)
 	{
 		auto& state = IS();
 		auto& chain = Chain();
@@ -1142,7 +1141,7 @@ namespace RenderGraph::Engine::ImageSpace
 		const bool saveShot = key.scope == WorldScope::Screenshot;
 		if (saveShot)
 			QueueThrough();
-		StageStep(client, entry, part.SpecOf(entry), a_effect, a_groups);
+		StageStep(client, entry, part.SpecOf(entry), a_effect, a_input);
 		if (saveShot)
 			client.batch.back().shot = &NativePost::SaveShot();
 		if (part.copyBack[entry] != kNoCopy)
@@ -1155,7 +1154,7 @@ namespace RenderGraph::Engine::ImageSpace
 		return true;
 	}
 
-	void TakeLensFlareStep(std::size_t a_effect)
+	void TakeLensFlareStep(std::size_t a_effect, const StepInput& a_input)
 	{
 		auto& state = IS();
 		auto& chain = Chain();
@@ -1176,9 +1175,9 @@ namespace RenderGraph::Engine::ImageSpace
 			return;
 		}
 		if (id == Effects::ISLensFlareVisibility)
-			StageStep(client, entry, part.SpecOf(entry), a_effect, {});
+			StageStep(client, entry, part.SpecOf(entry), a_effect, a_input);
 		else
-			StageLensFlareSprite(client, entry, part.count);
+			StageLensFlareSprite(client, entry, part.count, a_input);
 	}
 
 	Effects::ImageSpaceEffectEnum SlotBlurOf(std::uint32_t a_radiusIndex)
@@ -1254,12 +1253,11 @@ namespace RenderGraph::Engine::ImageSpace
 		return { chain.adapt[0].texture, chain.adapt[1].texture };
 	}
 
-	std::string LatchShape(SceneRenderer::Family::Geometry& a_geometry, std::vector<std::shared_ptr<const void>>& a_owners)
+	std::string LatchShape(const NativeSteps::Sprite& a_sprite, SceneRenderer::Family::Geometry& a_geometry, std::vector<std::shared_ptr<const void>>& a_owners)
 	{
 		using namespace SceneRenderer::Family;
-		const auto& sprite = NativeSteps::Get().sprite;
 		std::string detail;
-		const auto result = LatchGeometry(static_cast<const TriShape*>(sprite.shape), 0, sprite.triangles, kEveryAttribute,
+		const auto result = LatchGeometry(static_cast<const TriShape*>(a_sprite.shape), 0, a_sprite.triangles, kEveryAttribute,
 			D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, a_geometry, a_owners, &detail);
 		return result == GeometryResult::Ok ? std::string{} : fmt::format("{} ({})", ReasonOf(result), detail);
 	}

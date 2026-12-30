@@ -8,7 +8,6 @@
 #include "EnginePorts/ImageSpace/FlowMap.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
-#include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/Textures/GpuTextures.h"
@@ -32,7 +31,6 @@ namespace RenderGraph::Engine::ImageSpace
 {
 	namespace
 	{
-		constexpr std::uint16_t kFlowInstances = 32;  // a frame's flow copies; more wait for the next
 		static_assert(2 + 3 * kDisplacementSlots + kFlowInstances <= kGateEntries);
 
 		/** @brief None while the engine has no displacement pair. */
@@ -109,11 +107,11 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		/** @brief Writes a geometry step's buffer refs into the PerFrame words for its vertex stage. Returns why not, or empty. */
-		std::string StageGeometry(Pending& a_pending)
+		std::string StageGeometry(const NativeSteps::Sprite& a_sprite, Pending& a_pending)
 		{
 			SceneRenderer::Family::Geometry geometry;
 			auto owners = std::make_shared<SceneRenderer::Family::Owners>();
-			if (auto why = LatchShape(geometry, *owners); !why.empty())
+			if (auto why = LatchShape(a_sprite, geometry, *owners); !why.empty())
 				return why;
 			if (geometry.firstIndex > 0xFFFF || geometry.stride > 0xFFFF)
 				return "its first index or stride does not fit the latch's 16-bit fields";
@@ -139,83 +137,57 @@ namespace RenderGraph::Engine::ImageSpace
 		Start().group.Declare({ PostPart::Start }, Frame::DependsOn(Frame::Vars::EngineImageSpace(), Frame::Vars::EngineTargetShapes(), Frame::Vars::DisplaySize()), [](const Frame::Inputs& a_in) { return StartKeyOf(a_in); }, [](StartBuild& a_build) { BuildStartSteps(a_build); });
 	}
 
-	void TakeStartStep(std::size_t a_effect, std::array<std::uint32_t, 3> a_groups)
+	StartOutcome TakeStartStep(const StepKey& a_key, const StepInput& a_input, std::uint32_t a_quads)
 	{
-		auto& state = IS();
-		auto& start = Start();
-		const auto id = kEffects[a_effect].id;
 		using E = Effects;
-		const auto segment = Frame::SegmentId::PreDepth;
-		const auto frame = Frame::Driver::Current().frame;
-		if (start.frame != frame) {
-			start.frame = frame;
-			start.flows = 0;
-		}
-		const auto scope = start.scope;
-		start.outcome = StartOutcome::Waits;
-		std::uint16_t variant = 0;
-		if (scope == WorldScope::WaterDisplacement) {
-			if (id != E::ISWaterDisplacementClearSimulation)
-				variant = Variant::Displacement(start.slot);
-		} else if (scope == WorldScope::FlowCopy) {
-			variant = start.flows++;
-		}
-		auto& client = state.post[static_cast<std::size_t>(PostPart::Start)];
-		const auto what = [&] { return fmt::format("water step {} (variant {:#x})", kEffects[a_effect].effectName, variant); };
-		if (scope == WorldScope::FlowCopy && variant >= kFlowInstances) {
-			// More flow copies than passes: the rest go to the next frames.
-			if (!start.group.Held(0))
-				Frame::Driver::NoteStepLag(segment, client.id, what());
-			return;
-		}
-		const StepKey key{ scope, id, variant };
-		const auto find = start.group.Find(key);
-		if (!start.group.Draws(find, segment, what, "in the water effects"))
-			return;
+		const auto& group = Start().group;
+		const auto id = a_key.effect;
+		const auto effect = NativePost::EffectIndex(id);
+		constexpr auto segment = Frame::SegmentId::PreDepth;
+		auto& client = IS().post[static_cast<std::size_t>(PostPart::Start)];
+		const auto what = [&] { return fmt::format("water step {} (variant {:#x})", kEffects[effect].effectName, a_key.variant); };
+		const auto find = group.Find(a_key);
+		if (!group.Draws(find, segment, what, "in the water effects"))
+			return StartOutcome::Waits;
 		const auto entry = find.at.entry;
 		const auto& part = find.Part();
 		// Every row is on, so a build without its row or pass lags.
 		if (!RowOn(segment, part.RowOf(entry)) || !part.Made(entry)) {
 			Frame::Driver::NoteStepLag(segment, client.id, what());
-			return;
+			return StartOutcome::Waits;
 		}
-		start.outcome = StartOutcome::Dropped;
-		StageStep(client, entry, part.SpecOf(entry), a_effect, a_groups);
+		StageStep(client, entry, part.SpecOf(entry), effect, a_input);
 		auto& pending = client.batch.back();
 		if (id == E::ISWaterDisplacementWadingRipple || id == E::ISUnderwaterMask) {
-			auto why = StageGeometry(pending);
+			auto why = StageGeometry(a_input.sprite, pending);
 			if (id == E::ISWaterDisplacementWadingRipple) {
 				// ISWaterDisplacement.hlsl draws the quad's six indices once a ripple.
 				if (why.empty() && pending.vertices != 6)
 					why = fmt::format("a ripple's quad has {} indices, not 6", pending.vertices);
-				pending.vertices *= start.quads;
+				pending.vertices *= a_quads;
 			}
 			if (!why.empty()) {
 				client.batch.pop_back();
-				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment, fmt::format("{}'s geometry could not be staged: {}", kEffects[a_effect].effectName, why));
-				return;
+				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment, fmt::format("{}'s geometry could not be staged: {}", kEffects[effect].effectName, why));
+				return StartOutcome::Dropped;
 			}
 		} else if (id == E::ISCopySubRegionCS) {
 			// BGSAutoWater loads these and never writes them, so the graph needs no declaration.
-			auto* view = NativeSteps::Get().flowSource;
+			auto* view = a_input.flowSource;
 			::DCLF::GpuTextures::Binding binding;
 			auto& textures = ::DCLF::GpuTextures::Get();
 			if (const auto outcome = textures.ResolveBinding(view, kImageSpaceTag).Take(binding); !outcome.Ready()) {
 				client.batch.pop_back();
-				if (outcome.Waits()) {
-					// Its pass goes to the next copy, whose texture may be there.
-					--start.flows;
-					start.outcome = StartOutcome::Waits;
-					return;
-				}
+				if (outcome.Waits())
+					return StartOutcome::Waits;
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
 					fmt::format("a flow copy's source texture has no heap index: {}", ::DCLF::GpuTextures::DescribeFailure(view, 0, outcome)));
-				return;
+				return StartOutcome::Dropped;
 			}
 			binding = textures.OfKind(std::move(binding), ::DCLF::GpuTextures::ViewKind::Texture2D);
 			pending.at.source = binding.index;
 			pending.source = std::move(binding.owner);
 		}
-		start.outcome = StartOutcome::Staged;
+		return StartOutcome::Staged;
 	}
 }

@@ -120,7 +120,7 @@ except EnginePorts/ImageSpace/NativePost.cpp -> Features/VolumetricLighting/Volu
 except EnginePorts/ImageSpace/PostChain.cpp -> Features/PostProcessing.h
 except EnginePorts/ImageSpace/PostChain.cpp -> Features/Upscaling.h
 except EnginePorts/ImageSpace/Screenshots.cpp -> Features/ScreenshotFeature.h
-except EnginePorts/ImageSpace/StepSource.cpp -> Features/Upscaling.h
+except EnginePorts/ImageSpace/Steps.cpp -> Features/Upscaling.h
 except EnginePorts/ImageSpace/WorldSteps.cpp -> Features/DynamicCubemaps.h
 except EnginePorts/Scaleform/Passes.cpp -> Features/HDRDisplay/HDRDisplayPasses.h
 except EnginePorts/Scaleform/Renderer.cpp -> Features/Upscaling.h

@@ -514,7 +514,7 @@ namespace RenderGraph::Engine::ImageSpace
 		World().described = PostChain::ReadWorld();
 	}
 
-	bool StageWorldKey(const StepKey& a_key, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups)
+	bool StageWorldKey(const StepKey& a_key, std::size_t a_effect, const StepInput& a_input)
 	{
 		auto& world = World();
 		const auto parity = static_cast<std::uint16_t>(Frame::Driver::Current().parity);
@@ -541,7 +541,7 @@ namespace RenderGraph::Engine::ImageSpace
 			Frame::Driver::NoteStepLag(segment, client.id, what());
 			return false;
 		}
-		StageStep(client, entry, part.SpecOf(entry), a_effect, a_groups);
+		StageStep(client, entry, part.SpecOf(entry), a_effect, a_input);
 		return true;
 	}
 }

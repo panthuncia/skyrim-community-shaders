@@ -200,10 +200,10 @@ namespace RenderGraph::Engine::ImageSpace
 	* @brief Stages a chain step in the build the frame runs. The tonemap, TAA and the depth of field take their routed form when the held build has
 	* it. Returns whether the pass was queued: a step that lags draws nothing this frame.
 	*/
-	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups);
+	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, const StepInput& a_input);
 
 	/** @brief The visibility pass stages like any step. Each sprite stages a record for the one sprite pass. */
-	void TakeLensFlareStep(std::size_t a_effect);
+	void TakeLensFlareStep(std::size_t a_effect, const StepInput& a_input);
 
 	/** @brief For radius index a_radiusIndex (0 to 6). Render owner. */
 	Effects::ImageSpaceEffectEnum SlotBlurOf(std::uint32_t a_radiusIndex);
@@ -238,6 +238,6 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief Nulls when CS does not own the pair. Render owner. */
 	std::array<const GraphResources::Resource*, 2> AdaptedPairOf();
 
-	/** @brief Latches the armed sprite's shape (BuildShape or BuildSpriteFrom). Returns why it cannot, or empty. a_owners is Family::Owners. */
-	std::string LatchShape(::SceneRenderer::Family::Geometry& a_geometry, std::vector<std::shared_ptr<const void>>& a_owners);
+	/** @brief Latches a_sprite's shape. Returns why it cannot, or empty. a_owners is Family::Owners. */
+	std::string LatchShape(const NativeSteps::Sprite& a_sprite, ::SceneRenderer::Family::Geometry& a_geometry, std::vector<std::shared_ptr<const void>>& a_owners);
 }

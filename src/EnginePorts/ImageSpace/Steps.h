@@ -1,8 +1,8 @@
 #pragma once
 
-// A step is one engine ImageSpace effect draw as a CS pass. CS computes its rows and stages them for the pass (StepSource.h). A StepGroup holds the
+// A step is one engine ImageSpace effect draw as a CS pass. CS computes its rows and stages them for the pass (StepInput). A StepGroup holds the
 // clients and builds of one kind of steps.
-// The state here and Chain(), World(), Menu(), Start(), NativeSteps::Get() and NativePost::R() are the render owner's: the game thread hands over its
+// The state here and Chain(), World(), Menu(), Start() and NativePost::R() are the render owner's: the game thread hands over its
 // values in the snapshot's ImageSpace block. So is IS(), but for what Setup sets on the main thread. A StepGroup's
 // builds are made on the render thread.
 
@@ -449,6 +449,6 @@ namespace RenderGraph::Engine::ImageSpace
 	*/
 	FrameAnchors::ClientDesc PartClientDesc(std::size_t a_part, std::vector<FrameAnchors::PassDesc> a_passes);
 
-	/** @brief Stages the armed step's constants. a_spec is the entry's spec in the build the frame runs, or null for a copy. */
-	void StageStep(PostClient& a_client, std::uint32_t a_entry, const Spec* a_spec, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups);
+	/** @brief Stages a step's constants. a_spec is the entry's spec in the build the frame runs, or null for a copy. Missing constants are fatal. */
+	void StageStep(PostClient& a_client, std::uint32_t a_entry, const Spec* a_spec, std::size_t a_effect, const StepInput& a_input);
 }

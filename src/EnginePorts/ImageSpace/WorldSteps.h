@@ -109,5 +109,5 @@ namespace RenderGraph::Engine::ImageSpace
 	* @brief Stages a world step in the build the frame runs. A step that the description at Begin has off, or that has no pass, is a mismatch.
 	* Returns whether the pass was queued.
 	*/
-	bool StageWorldKey(const StepKey& a_key, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups);
+	bool StageWorldKey(const StepKey& a_key, std::size_t a_effect, const StepInput& a_input);
 }

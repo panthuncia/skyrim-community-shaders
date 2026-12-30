@@ -136,6 +136,8 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t size = 0;                  // 0: no PerGeometry
 		std::array<std::uint8_t, 64> offsets{};  // each written row's offset in floats
 		std::uint32_t count = 0;
+
+		std::span<const std::byte> Bytes() const { return { bytes.data(), size }; }
 	};
 
 	/** @brief A face tint bake's ISAlphaBlend pixel rows from its job's ImageSpaceShaderParam. Returns why not, or null. Game thread, in a capture. */

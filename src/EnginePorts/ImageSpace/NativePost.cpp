@@ -12,7 +12,6 @@
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/ImageSpace/StartSteps.h"
-#include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
@@ -713,9 +712,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 			void StageMenu(const NativeStep& a_step)
 			{
-				StepSource::SetRows(a_step.rows);
-				const ArmedStep armed(ShaderOf(a_step.effect));
-				StageMenuKey(a_step.key, true, a_step.effect);
+				StageMenuKey(a_step.key, true, a_step.effect, { .rows = a_step.rows });
 			}
 
 			/** @brief Manager +0x60, which the slots ping-pong with. */
@@ -1039,10 +1036,8 @@ namespace RenderGraph::Engine::ImageSpace
 		bool Stage(const NativeStep& a_step)
 		{
 			ZoneScopedN("CS.PostNative.Stage");
-			StepSource::SetRows(a_step.rows);
-			const ArmedStep armed(ShaderOf(a_step.effect));
-			return WorldStepKey(a_step.key) ? StageWorldKey(a_step.key, a_step.effect, a_step.groups) :
-			                                  StageChainKey(a_step.key, a_step.group, a_step.effect, a_step.groups);
+			const StepInput input{ .rows = a_step.rows, .groups = a_step.groups };
+			return WorldStepKey(a_step.key) ? StageWorldKey(a_step.key, a_step.effect, input) : StageChainKey(a_step.key, a_step.group, a_step.effect, input);
 		}
 
 		void KeepTargets(std::int32_t a_target)
