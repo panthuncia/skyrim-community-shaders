@@ -155,7 +155,7 @@ namespace
 		second->programs = { 4, 5 };
 		const std::array<ContextHold, 2> contexts{ first, second };
 		const auto words = EncodeStrictGates(3, contexts, [&](std::uint32_t a_gate, const Context& a_context) { return 10 * a_gate + (&a_context == second.get() ? 1 : 0); });
-		CHECK(words == std::vector<std::uint32_t>{ 3, 2, 40, 52, 0, 1, 10, 11, 20, 21, 1, 2, 3, 4, 5 });
+		CHECK((words == std::vector<std::uint32_t>{ 3, 2, 40, 52, 0, 1, 10, 11, 20, 21, 1, 2, 3, 4, 5 }));
 		for (std::uint32_t gate = 0; gate < 3; ++gate)
 			for (std::uint32_t c = 0; c < 2; ++c)
 				CHECK(words[GateVerdictWord(2, gate, c)] == 10 * gate + c);
