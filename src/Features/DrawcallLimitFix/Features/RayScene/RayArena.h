@@ -37,11 +37,9 @@ namespace DCLF::Features::RayScene
 		// Both APIs want a structure at a multiple of 256.
 		static constexpr std::uint64_t kAlignment = 256;
 
-		/** @brief Makes pages with a_make while they fit a_limit. Empty pages go. */
-		Arena(std::uint64_t a_pageBytes, std::uint64_t a_limit, std::function<std::shared_ptr<org::Buffer>(std::uint64_t)> a_make) :
-			pageBytes(a_pageBytes), limit(a_limit), make(std::move(a_make)) {}
-		explicit Arena(std::shared_ptr<org::Buffer> a_buffer) :
-			pageBytes(a_buffer->GetSize()), limit(pageBytes) { AddPage(std::move(a_buffer), pageBytes); }
+		/** @brief Makes pages with a_make while they fit a_limit. Empty pages go, but for a_kept. */
+		Arena(std::uint64_t a_pageBytes, std::uint64_t a_limit, std::function<std::shared_ptr<org::Buffer>(std::uint64_t)> a_make, std::size_t a_kept = 0) :
+			pageBytes(a_pageBytes), limit(a_limit), kept(a_kept), make(std::move(a_make)) {}
 
 		/** @brief What new pages have to fit. Pages that are there stay. */
 		void SetLimit(std::uint64_t a_limit) { limit = a_limit; }
@@ -56,7 +54,7 @@ namespace DCLF::Features::RayScene
 			const std::uint64_t room = Bytes() < limit ? limit - Bytes() : 0;
 			// A structure larger than a page has a page of its own. The last page may be smaller than the others.
 			const std::uint64_t wanted = std::max(bytes, std::min(pageBytes, room));
-			if (!make || wanted > room)
+			if (wanted > room)
 				return {};
 			AddPage(make(wanted), wanted);
 			return Take(pages.back(), bytes);
@@ -69,7 +67,7 @@ namespace DCLF::Features::RayScene
 			auto& page = *a_range.page;
 			org::buffers::ReturnRange(page.holes, page.top, UnitsOf(a_range.offset), UnitsOf(a_range.bytes));
 			page.used -= a_range.bytes;
-			if (!page.used && make)
+			if (!page.used && pages.size() > kept)
 				std::erase(pages, a_range.page);
 		}
 
@@ -110,6 +108,7 @@ namespace DCLF::Features::RayScene
 
 		std::vector<std::shared_ptr<Page>> pages;
 		std::uint64_t pageBytes = 0, limit = 0;
+		std::size_t kept = 0;
 		std::function<std::shared_ptr<org::Buffer>(std::uint64_t)> make;
 	};
 

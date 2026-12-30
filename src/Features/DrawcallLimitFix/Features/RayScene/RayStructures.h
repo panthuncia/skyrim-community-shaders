@@ -206,7 +206,6 @@ namespace DCLF::Features::RayScene
 		std::shared_ptr<org::Buffer> ranges;         // the first index of each range of the geometries that have several
 		std::shared_ptr<org::Buffer> parts;          // PartRow per partition of the deformed objects
 		std::shared_ptr<org::Buffer> scratch;        // the bottom level builds'
-		std::shared_ptr<org::Buffer> buildPage;      // where structures are built, until they are compacted
 		std::shared_ptr<org::Buffer> sizes;          // the compacted sizes a batch's builds report
 		std::shared_ptr<org::Buffer> grassMeshes;    // MeshSetRow per grass mesh slot. Null without grass, like the next.
 		std::shared_ptr<org::Buffer> grassRings;     // what the grass pass counts
@@ -244,7 +243,7 @@ namespace DCLF::Features::RayScene
 		bool overBudget = false;                           // something waits for room the budget does not have
 		bool settled = false;                              // nothing is out, and nothing more can start
 		std::uint64_t builtBytes = 0, compactedBytes = 0;  // of the structures that are Ready
-		std::uint64_t arenaUsed = 0, arenaBytes = 0, buildUsed = 0;
+		std::uint64_t arenaUsed = 0, arenaBytes = 0;
 		std::uint32_t releasing = 0;
 		std::uint32_t objectLods = 0, severalRanges = 0;  // structures of object LOD shapes, and those of several ranges
 		std::uint64_t objectLodBytes = 0;                 // compacted, of the ones that are Ready

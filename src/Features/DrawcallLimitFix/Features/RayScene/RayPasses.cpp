@@ -148,7 +148,6 @@ namespace DCLF::Features::RayScene
 			RefitBindings Declare(org::PassBuilder& a_builder)
 			{
 				a_builder.PreferQueue(org::QueueKind::Graphics);
-				a_builder.AccelerationStructureBuild(state->resources->buildPage);
 				return { a_builder.AccelerationStructureBuildOutput(state->resources->scratch).Resource() };
 			}
 			static bool SkipsAtExecution(const RefitBindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
@@ -216,7 +215,6 @@ namespace DCLF::Features::RayScene
 				a_builder.PreferQueue(org::QueueKind::Graphics);
 				const auto& resources = *state->resources;
 				BuildBindings bindings{};
-				a_builder.AccelerationStructureBuild(resources.buildPage);
 				bindings.scratch = a_builder.AccelerationStructureBuildOutput(resources.scratch).Resource();
 				const auto sizes = a_builder.UnorderedAccess(resources.sizes);
 				bindings.sizes = sizes.Resource();
@@ -347,7 +345,6 @@ namespace DCLF::Features::RayScene
 				const auto& resources = *state->resources;
 				TopBindings bindings{};
 				bindings.instances = a_builder.AccelerationStructureBuildInput(*resources.instances).Resource();
-				a_builder.AccelerationStructureRead(resources.buildPage);
 				bindings.scratch = a_builder.AccelerationStructureBuildOutput(*resources.topScratch).Resource();
 				a_builder.AccelerationStructureBuild(*resources.top);
 				(void)a_builder.UnorderedAccess(resources.frame);

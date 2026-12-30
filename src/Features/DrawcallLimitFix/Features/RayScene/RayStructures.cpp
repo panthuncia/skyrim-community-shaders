@@ -62,6 +62,9 @@ namespace DCLF::Features::RayScene
 
 		Api::SceneResourcesId resourcesId;  // install
 
+		/** @brief A page that structures are built in. A larger structure is refused. */
+		std::uint64_t BuildPageBytes() { return std::clamp<std::uint64_t>(BudgetBytes() / 4, 8ull << 20, 32ull << 20); }
+
 		enum class State : std::uint8_t
 		{
 			Pending,     // waits for a batch
@@ -102,34 +105,31 @@ namespace DCLF::Features::RayScene
 		/** @brief One world's structures. Runs keep it, so it goes once the GPU is done with the last of them. */
 		struct World
 		{
-			explicit World(const Resources& a_resources, std::uint64_t a_arenaLimit) :
-				limit(a_arenaLimit), buildArena(a_resources.buildPage), fullSize(kPageBytes, 0, PagesOf("RayScene::FullSizeArena", true)), arena(kPageBytes, a_arenaLimit, PagesOf("RayScene::BlasArena", true)), bodies(a_arenaLimit / 2)
+			explicit World(std::uint64_t a_limit) :
+				limit(a_limit), fullSize(BuildPageBytes(), 0, PagesOf("RayScene::FullSizeArena", true), 1), arena(kPageBytes, a_limit, PagesOf("RayScene::BlasArena", true)), bodies(a_limit / 2)
 			{}
 
-			/** @brief a_grow: beside the build page there may be pages for more. */
-			Arena::Range BuildPlace(std::uint64_t a_bytes, bool a_grow)
+			/** @brief The pages that structures are built in, but for the first. */
+			std::uint64_t MoreBuildPages() const { return fullSize.Bytes() - std::min(fullSize.Bytes(), BuildPageBytes()); }
+			Arena::Range BuildPlace(std::uint64_t a_bytes)
 			{
-				auto place = buildArena.Allocate(a_bytes);
-				if (place || !a_grow)
-					return place;
 				// A compacted structure is never larger than its source, so while the budget has this much left, all of them find a place.
-				const std::uint64_t left = limit - std::min(limit, arena.Bytes());
-				// Only whole pages: what a tight budget has left is for compacted structures.
-				fullSize.SetLimit(left / 2 >= fullSize.Bytes() + kPageBytes ? left / 2 : 0);
+				const std::uint64_t half = (limit - std::min(limit, arena.Bytes())) / 2;
+				// Only whole pages: what a tight budget has left is for compacted structures. The first page is always allowed.
+				fullSize.SetLimit(BuildPageBytes() + (half >= MoreBuildPages() + BuildPageBytes() ? half : 0));
 				return fullSize.Allocate(a_bytes);
 			}
 			Arena::Range CompactedPlace(std::uint64_t a_bytes)
 			{
-				arena.SetLimit(limit - std::min(limit, fullSize.Bytes()));
+				arena.SetLimit(limit - std::min(limit, MoreBuildPages()));
 				return arena.Allocate(a_bytes);
 			}
 
-			std::uint64_t PageBytes() const { return arena.Bytes() + fullSize.Bytes() + buildArena.Bytes() + bodies.PageBytes() + grass.PageBytes() + treeLod.PageBytes(); }
-
-			std::uint64_t limit = 0;  // for the pages beside the build page
-			// Beside the build page, structures are built in pages of their own while the budget has room. A place comes back only two trips to the GPU
-			// later, so one page would tie the meshes a second to the frame time. Compacted ones never share these pages, so they empty and go.
-			Arena buildArena, fullSize, arena;
+			std::uint64_t limit = 0;  // for all pages but the first of fullSize
+			// Structures are built in fullSize and compacted into arena. A place in fullSize comes back only two trips to the GPU later, so a single
+			// page would tie the meshes a second to the frame time. Compacted ones never share these pages, so they empty and go. One stays,
+			// because making it takes too long for each mesh that comes.
+			Arena fullSize, arena;
 			std::vector<Entry> entries;  // by geometry index
 			Bodies bodies;               // the deformed objects among them
 			MeshSet grass{ "RayScene::Grass", kMaxGrassMeshes };
@@ -244,7 +244,7 @@ namespace DCLF::Features::RayScene
 			return every;
 		}
 
-		std::uint64_t BuildPageBytes() { return std::clamp<std::uint64_t>(BudgetBytes() / 4, 8ull << 20, 32ull << 20); }
+		/** @brief The budget's, without a page to build in. */
 		std::uint64_t ArenaLimit() { return BudgetBytes() > BuildPageBytes() ? BudgetBytes() - BuildPageBytes() : 0; }
 		/** @brief The deformed objects may take more where the others leave room, up to half. */
 		std::uint64_t BodyReserve() { return ArenaLimit() / 4; }
@@ -293,7 +293,6 @@ namespace DCLF::Features::RayScene
 			made->ranges = a_setup.StructuredBuffer(kMaxRanges, 4, "RayScene::Ranges");
 			made->parts = a_setup.StructuredBuffer(kMaxParts, sizeof(PartRow), "RayScene::Parts");
 			made->scratch = MakeBuffer("RayScene::Scratch", kScratchBytes, rhi::HeapType::DeviceLocal, true);
-			made->buildPage = MakeBuffer("RayScene::BuildPage", BuildPageBytes(), rhi::HeapType::DeviceLocal, true, true);
 			made->sizes = a_setup.StructuredBuffer(kMaxBuilds, kSizeBytes, "RayScene::Sizes", true);
 			made->treeLodMeshes = a_setup.StructuredBuffer(kMaxTreeLodMeshes, sizeof(MeshSetRow), "RayScene::TreeLodMeshes");
 			if (MostGrass()) {
@@ -309,9 +308,9 @@ namespace DCLF::Features::RayScene
 				made->poseCheck = a_setup.StructuredBuffer(kPoseCheckRows, 4, "RayScene::PoseCheck", true);
 				made->poseCheckReadback = org::RunReadback::CreateRegions("RayScene::PoseCheckReadback", kPoseCheckRows * 4, kPoseCheckRegions, ::RenderGraph::FatalHandler(kOwner));
 			}
-			logger::info("[RayScene] made for {} object slots: {:.1f} MB of top level structure and {:.1f} MB of its scratch memory, a {} MB build page and up to {} MB of other pages", slots,
-				made->top->Current()->buffer->GetSize() / 1048576.0, made->topScratch->Current()->buffer->GetSize() / 1048576.0, BuildPageBytes() >> 20, ArenaLimit() >> 20);
-			for (const auto& buffer : { made->addresses, made->meshes, made->ranges, made->parts, made->scratch, made->buildPage, made->sizes, made->addressUpload, made->treeLodMeshes, made->grassMeshes, made->grassRings, made->weights, made->poseCheck })
+			logger::info("[RayScene] made for {} object slots: {:.1f} MB of top level structure and {:.1f} MB of its scratch memory, and up to {} MB of pages of others", slots,
+				made->top->Current()->buffer->GetSize() / 1048576.0, made->topScratch->Current()->buffer->GetSize() / 1048576.0, BudgetBytes() >> 20);
+			for (const auto& buffer : { made->addresses, made->meshes, made->ranges, made->parts, made->scratch, made->sizes, made->addressUpload, made->treeLodMeshes, made->grassMeshes, made->grassRings, made->weights, made->poseCheck })
 				a_setup.Plain(buffer);
 			a_setup.Plain(made->frame);
 			return made;
@@ -587,7 +586,7 @@ namespace DCLF::Features::RayScene
 		 * arena, nearest first. Each may have the room of compacted ones farther away. The rest stay where they were built, and make room for
 		 * nearer ones that wait. Only a nearer geometry replaces one, so this comes to an end.
 		 */
-		void MakeRoom(World& a_world, const std::vector<std::uint32_t>& a_unfit, bool a_buildPageFull)
+		void MakeRoom(World& a_world, const std::vector<std::uint32_t>& a_unfit, bool a_noBuildPlace)
 		{
 			if (a_unfit.empty() || a_world.measured != a_world.measureAsked || !Completed(a_world.evicted))
 				return;
@@ -620,7 +619,7 @@ namespace DCLF::Features::RayScene
 				// A stand-in goes with its object's new geometry, not to make room.
 				while (last > served && a_world.entries[a_unfit[last - 1]].standIn)
 					--last;
-				if (!a_buildPageFull || last == served || a_world.entries[a_unfit[last - 1]].distance <= a_world.entries[index].distance)
+				if (!a_noBuildPlace || last == served || a_world.entries[a_unfit[last - 1]].distance <= a_world.entries[index].distance)
 					break;
 				evicted.push_back(a_unfit[--last]);
 			}
@@ -664,7 +663,7 @@ namespace DCLF::Features::RayScene
 		{
 			a_world.started = false;
 			const auto free = std::find_if(a_world.batches.begin(), a_world.batches.end(), [](const auto& a_out) { return !a_out; });
-			// The last world's structures are in the build page until the GPU is done with them.
+			// The last world's batches have the regions until the GPU is done with them.
 			if (free == a_world.batches.end() || !g.ended.expired())
 				return;
 			a_world.overBudget = false;
@@ -729,11 +728,11 @@ namespace DCLF::Features::RayScene
 				const auto geometryCount = static_cast<std::uint32_t>(a_run.geometries.size()) - firstGeometry;
 				rhi::AccelerationStructurePrebuildInfo sizes{};
 				const bool sized = rhi::IsOk(device.GetAccelerationStructurePrebuildInfo(BottomInputs({ a_run.geometries.data() + firstGeometry, geometryCount }), sizes)) && sizes.resultDataMaxSizeInBytes;
-				const bool fits = sized && sizes.resultDataMaxSizeInBytes <= a_resources.buildPage->GetSize() && sizes.scratchDataSizeInBytes <= kScratchBytes;
+				const bool fits = sized && sizes.resultDataMaxSizeInBytes <= BuildPageBytes() && sizes.scratchDataSizeInBytes <= kScratchBytes;
 				const std::uint64_t scratchBytes = (sizes.scratchDataSizeInBytes + a_resources.scratchAlignment - 1) & ~(a_resources.scratchAlignment - 1);
 				const bool room = fits && scratch + scratchBytes <= kScratchBytes;
 				if (room)
-					entry.current.place = a_world.BuildPlace(sizes.resultDataMaxSizeInBytes, unfit.empty());
+					entry.current.place = a_world.BuildPlace(sizes.resultDataMaxSizeInBytes);
 				if (!entry.current.place) {
 					a_run.geometries.resize(firstGeometry);
 					if (fits) {
@@ -742,7 +741,7 @@ namespace DCLF::Features::RayScene
 							demoted = std::exchange(entry.replacing, false);
 						break;
 					}
-					Refuse(entry, sized ? "it is larger than the build page or the scratch memory" : "the driver gives no size for it");
+					Refuse(entry, sized ? "it is larger than a build page or the scratch memory" : "the driver gives no size for it");
 					continue;
 				}
 				entry.builtBytes = sizes.resultDataMaxSizeInBytes;
@@ -902,7 +901,7 @@ namespace DCLF::Features::RayScene
 				const auto cleanup = org::host::ResourceCleanup(*host);
 				if (!cleanup)
 					::RenderGraph::Fatal(kOwner, "the render graph's host has no cleanup queue");
-				g.world = cleanup->Make<World>(*resources, ArenaLimit());
+				g.world = cleanup->Make<World>(ArenaLimit());
 				for (std::uint32_t index = std::exchange(g.addressesUsed, 0u); index--;)
 					g.world->addressWrites[index] = 0;
 			}
@@ -938,7 +937,7 @@ namespace DCLF::Features::RayScene
 			float fadeEye[4], treeHeight[2];
 			Api::LatchRootGlobals(fadeEye, treeHeight);
 			std::copy_n(fadeEye, 4, run->fadeEye.begin());
-			const std::uint64_t others = world.arena.Bytes() + world.fullSize.Bytes();
+			const std::uint64_t others = world.arena.Bytes() + world.MoreBuildPages();
 			world.bodies.SetLimit(std::min(ArenaLimit() / 2, ArenaLimit() - std::min(ArenaLimit(), others)));
 			const auto wind = TreeWind::WindOf(a_commit);
 			// The distances are to the objects' bounds, and as old as the last measurement.
@@ -999,7 +998,7 @@ namespace DCLF::Features::RayScene
 		namespace H = ::Snapshot::Holders;
 		[[maybe_unused]] const bool g_structureHolders = H::Register({ .name = "DCLF.RayScene.Structures", .bound = H::Bound::World, .side = H::Side::Render, .count = [] {
 																		  const auto census = TakeCensus();
-																		  return H::Count{ .items = census.building + census.built + census.compacting + census.ready, .bytes = census.arenaUsed + census.buildUsed };
+																		  return H::Count{ .items = census.building + census.built + census.compacting + census.ready, .bytes = census.arenaUsed };
 																	  },
 			.holds = "a bottom level acceleration structure of the ray scene",
 			.end = &EndWorld,
@@ -1143,7 +1142,6 @@ namespace DCLF::Features::RayScene
 		census.overBudget = world.overBudget;
 		census.arenaUsed = world.arena.Used() + world.fullSize.Used() + census.bodies.structureBytes + census.bodies.positionBytes + census.grass.bytes + census.treeLod.bytes;
 		census.arenaBytes = world.arena.Bytes() + world.fullSize.Bytes() + census.bodies.pageBytes + census.grass.pageBytes + census.treeLod.pageBytes;
-		census.buildUsed = world.buildArena.Used();
 		for (const auto& release : world.releases)
 			census.releasing += static_cast<std::uint32_t>(release.what.structures.size() + release.what.positions.size());
 		const bool out = std::any_of(world.batches.begin(), world.batches.end(), [](const auto& a_batch) { return a_batch.has_value(); });
