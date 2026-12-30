@@ -2064,6 +2064,16 @@ namespace Testing
 			});
 			// "presenthook": set, sleep=<ms>, start or check (Testing/PresentHooks.h).
 			RegisterCommand("presenthook", &PresentHooks::Command);
+			// "hang": main or render, that thread sleeps for 9 or 25 s, past HangWatchdog's limits. The render thread's report ends the run.
+			RegisterCommand("hang", [](const std::string& a_arg, std::string& a_error) {
+				if (a_arg == "main")
+					AddTask([] { std::this_thread::sleep_for(std::chrono::seconds(9)); });
+				else if (a_arg == "render")
+					std::this_thread::sleep_for(std::chrono::seconds(25));
+				else
+					return Refuse(a_error, "'{}' is not main or render", a_arg);
+				return true;
+			});
 			// The foreign commands act from outside CS and the game, as another plugin does. Their headers say how and what "check" fails on.
 			RegisterForeign("foreigndepth", &ForeignDepth::Check, &ForeignDepth::Start);
 			RegisterForeign("foreigncompute", &ForeignCompute::Check, &ForeignCompute::Start);

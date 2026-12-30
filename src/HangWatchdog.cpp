@@ -70,13 +70,6 @@ namespace HangWatchdog
 			return progressEvents.load(std::memory_order_relaxed) + (cache ? cache->GetCompletedTasks() : 0);
 		}
 
-#if !defined(CS_RELEASE_PROFILE)
-		// CS_TEST_HANG=<seconds>: the render thread sleeps past the threshold once, that long after the watch starts.
-		std::uint64_t testHangAt = 0;
-		// CS_TEST_MAIN_HANG=<seconds>: the same for the main thread.
-		std::uint64_t testMainHangAt = 0;
-#endif
-
 		/** @brief The engine's message loop sleeps then instead of updating and drawing. The foreground does not tell, under bAlwaysActive. */
 		bool EngineDeactivated()
 		{
@@ -488,14 +481,6 @@ namespace HangWatchdog
 			events->AddEventSink<RE::TESCellAttachDetachEvent>(&sink);
 		}
 		logger::info("[HANG] the render thread watchdog reports a Present stall of {} s or more", seconds);
-#if !defined(CS_RELEASE_PROFILE)
-		testHangAt = Switches::Number("CS_TEST_HANG", 0);
-		if (testHangAt)
-			logger::warn("[HANG] CS_TEST_HANG: the render thread stalls for {} s, {} s after the watch starts", seconds + 10, testHangAt);
-		testMainHangAt = Switches::Number("CS_TEST_MAIN_HANG", 0);
-		if (testMainHangAt)
-			logger::warn("[HANG] CS_TEST_MAIN_HANG: the main thread stalls for {} s, {} s after its first update", kMainStopMs / 1000 + 4, testMainHangAt);
-#endif
 		wakeUp = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 		std::thread(Watch).detach();
 		watching.store(true, std::memory_order_release);
@@ -514,47 +499,23 @@ namespace HangWatchdog
 	{
 		if (!watching.load(std::memory_order_acquire))
 			return;
-		const auto now = AwakeMs();
-#if !defined(CS_RELEASE_PROFILE)
-		if (lastBeat.load(std::memory_order_relaxed) == 0 && testHangAt)
-			testHangAt = now + testHangAt * 1000;
-#endif
 		// A loading screen presents from one of the engine's job threads, the game from its main thread.
 		renderThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
-		lastBeat.store(now, std::memory_order_release);
-#if !defined(CS_RELEASE_PROFILE)
-		if (testHangAt && now >= testHangAt) {
-			testHangAt = 0;
-			logger::warn("[HANG] CS_TEST_HANG: the render thread sleeps now");
-			std::this_thread::sleep_for(std::chrono::milliseconds(thresholdMs + 10000));
-		}
-#endif
+		lastBeat.store(AwakeMs(), std::memory_order_release);
 	}
 
 	void OnMainUpdate()
 	{
 		if (!watching.load(std::memory_order_acquire))
 			return;
-		const auto now = AwakeMs();
 		if (lastMainUpdate.load(std::memory_order_relaxed) == 0) {
 			mainThread = GetCurrentThreadId();
 			ULONG_PTR low = 0, high = 0;
 			GetCurrentThreadStackLimits(&low, &high);
 			mainStackLow = low;
 			mainStackHigh = high;
-#if !defined(CS_RELEASE_PROFILE)
-			if (testMainHangAt)
-				testMainHangAt = now + testMainHangAt * 1000;
-#endif
 		}
-		lastMainUpdate.store(now, std::memory_order_release);
-#if !defined(CS_RELEASE_PROFILE)
-		if (testMainHangAt && now >= testMainHangAt) {
-			testMainHangAt = 0;
-			logger::warn("[HANG] CS_TEST_MAIN_HANG: the main thread sleeps now");
-			std::this_thread::sleep_for(std::chrono::milliseconds(kMainStopMs + 4000));
-		}
-#endif
+		lastMainUpdate.store(AwakeMs(), std::memory_order_release);
 	}
 
 	std::uint32_t BeginSlowSamples()

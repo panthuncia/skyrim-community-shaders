@@ -170,7 +170,7 @@ validation doesn't check DCLF's main passes, because it doesn't see reads throug
   and no report is written.
 - **`[HANG] engine lock` lines** name the thread that holds one of the engine's global locks. If that thread's stack is in none of the lock's
   functions, it left without unlocking.
-- `CS_TEST_HANG=<seconds>` and `CS_TEST_MAIN_HANG=<seconds>` stop a thread on purpose.
+- The test command `hang` with `main` or `render` stops a thread on purpose.
 
 ### GPU crashes
 
