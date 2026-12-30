@@ -1124,11 +1124,14 @@ namespace RenderGraph::Engine::ImageSpace
 				r.frame.volumetric = VolumetricLightingPasses::NativeDrawn();
 				r.frame.vlParity = VolumetricLightingPasses::NativeParity();
 			}
+			// The flares and the composites run in one batch.
+			EnterScope();
 			{
 				ZoneScopedN("CS.PostNative.LensFlares");
 				RunLensFlares();
 			}
 			RunComposites();
+			LeaveScope();
 			const auto endOfFrame = [&] { PostChain::RunEndOfFrame(RE::RENDER_TARGET::kMAIN, static_cast<std::int32_t>(a_target)); };
 			if (globals::features::upscaling.loaded)
 				Upscaling::AroundEndOfFrame(endOfFrame);

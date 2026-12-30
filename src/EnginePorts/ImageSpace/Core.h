@@ -346,7 +346,6 @@ namespace RenderGraph::Engine::ImageSpace
 		RunSlots<std::vector<std::shared_ptr<const void>>> heldSources;
 		// Kept for a build that finds the engine's table entry empty.
 		std::map<std::uint32_t, D3D11_BLEND_DESC> blendDescs;
-		bool keepOpen = false;                              // the outermost scope leaves its batch for the next flush
 		std::uint32_t frame = UINT32_MAX;
 		std::uint32_t scopeDepth = 0;
 		std::optional<EffectScope> current;

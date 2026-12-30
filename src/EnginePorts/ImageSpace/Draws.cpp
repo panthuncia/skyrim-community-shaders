@@ -176,14 +176,12 @@ namespace RenderGraph::Engine::ImageSpace
 		return "a geometry other than the full-screen quad";
 	}
 
-	void EnterScope(bool a_keepOpen)
+	void EnterScope()
 	{
 		if (!Usable())
 			return;
 		BeginFrame();
-		auto& state = IS();
-		if (state.scopeDepth++ == 0)
-			state.keepOpen = a_keepOpen;
+		++IS().scopeDepth;
 	}
 
 	void LeaveScope()
@@ -191,8 +189,7 @@ namespace RenderGraph::Engine::ImageSpace
 		auto& state = IS();
 		if (state.scopeDepth == 0)
 			return;
-		// A lens flare scope leaves its batch open, so the frame's sprites run in one pass. The composites' scope runs it.
-		if (--state.scopeDepth == 0 && FrameAnchors::IsRenderOwner() && !state.keepOpen)
+		if (--state.scopeDepth == 0 && FrameAnchors::IsRenderOwner())
 			Flush();
 	}
 

@@ -42,6 +42,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -291,7 +292,7 @@ namespace RenderGraph::Engine::ImageSpace
 			void AddLensFlares()
 			{
 				// SE 100274, before the composites. The visibility pass writes a texel per light. One sprite pass draws all the frame's sprites
-				// additively into kMAIN, each from its own latch record (StageLensFlareSprite).
+				// additively into kMAIN, each from its own latch record (StageLensFlares).
 				// The visibility pass writes one channel of kLENSFLAREVIS a frame, in turn (write mode 5 + c). The sprites weigh the channels by
 				// how many frames in a row their flare was seen.
 				for (std::uint16_t c = 0; c < 4; ++c) {
@@ -860,95 +861,59 @@ namespace RenderGraph::Engine::ImageSpace
 		};
 		static_assert(sizeof(LensFlareSpriteRecord) == kLatchStride);
 
-		/**
-		* @brief Stages a sprite's record, and opens the sprite pass for every sprite so far. The batch stays open across the sprites' scopes
-		* (LeaveScope), so the pass opens once a run with all of them.
-		*/
-		void StageLensFlareSprite(PostClient& a_client, std::uint32_t a_entry, std::uint32_t a_passes, const StepInput& a_input)
+		/** @brief A sprite's record, the vertices it draws and what it reads. */
+		struct LensFlareSpriteDraw
 		{
-			auto& state = IS();
-			auto& chain = Chain();
+			LensFlareSpriteRecord record;
+			std::uint32_t vertices = 0;
+			std::shared_ptr<const void> owners;
+		};
+
+		/** @brief None, with a tap error, for a sprite that cannot be drawn, and none while its texture is loading. */
+		std::optional<LensFlareSpriteDraw> LensFlareSpriteOf(const StepInput& a_input)
+		{
 			constexpr auto segment = Frame::SegmentId::Ui;
-			const auto frame = Frame::Driver::Current().frame;
-			if (chain.lensFrame != frame) {
-				chain.lensFrame = frame;
-				chain.lensSprites = 0;
-				chain.lensVerticesPerSprite = 0;
-			}
-			const auto isPass = [a_entry](const Pending& a_pending) { return a_pending.entry == a_entry && a_pending.open; };
-			// This frame's sprite pass has already run.
-			if (chain.lensSprites > 0 && std::ranges::none_of(a_client.batch, isPass)) {
-				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
-					fmt::format("lens flare sprite {} of the frame came after the batch with its sprite pass ran; it draws nothing", chain.lensSprites));
-				return;
-			}
-			const auto sprite = chain.lensSprites;
-			if (sprite >= kLensFlareSprites || a_passes > kLensFlareRecordFirst) {
-				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
-					fmt::format("lens flare sprite {} of the frame is past the sprite pass's {} records; it draws nothing", sprite, kLensFlareSprites));
-				return;
-			}
 			const auto pixelAt = Constants::Upload(a_input.rows.Bytes()), vertexAt = Constants::Upload(a_input.sprite.vertex.Bytes());
 			if (!pixelAt.owner || !vertexAt.owner) {
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment, "a lens flare sprite has no PerGeometry for a stage; it draws nothing");
-				return;
+				return std::nullopt;
 			}
 			SceneRenderer::Family::Geometry geometry;
 			auto owners = std::make_shared<SceneRenderer::Family::Owners>();
 			if (const auto why = LatchShape(a_input.sprite, geometry, *owners); !why.empty()) {
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
 					fmt::format("a lens flare sprite's quad could not be staged: {}; it draws nothing", why));
-				return;
-			}
-			// The vertex stage finds a vertex's sprite by dividing by one vertex count.
-			if (chain.lensVerticesPerSprite && geometry.indexCount != chain.lensVerticesPerSprite) {
-				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
-					fmt::format("lens flare sprite {} draws {} vertices, and the frame's first sprite drew {}; it draws nothing", sprite, geometry.indexCount,
-						chain.lensVerticesPerSprite));
-				return;
+				return std::nullopt;
 			}
 			// The engine binds none for a flare without a texture, and D3D11 then reads zero.
 			auto& textures = ::DCLF::GpuTextures::Get();
 			::DCLF::GpuTextures::Binding binding;
 			const auto outcome = textures.OrNull(textures.ResolveBinding(a_input.sprite.view, kImageSpaceTag)).Take(binding);
-			// A texture that is still loading.
 			if (outcome.Waits())
-				return;
+				return std::nullopt;
 			if (!outcome.Ready())
 				RenderGraph::Fatal("ISLensFlare", "the zero Texture2D view could not be made");
+			owners->push_back(pixelAt.owner);
+			owners->push_back(vertexAt.owner);
 			if (binding.owner)
 				owners->push_back(std::move(binding.owner));
-			const LensFlareSpriteRecord record{ .pixelSrv = pixelAt.srvIndex,
-				.pixelOffset = pixelAt.offset,
-				.pixelSize = pixelAt.size,
-				.texture = binding.index,
-				.vertexSrv = vertexAt.srvIndex,
-				.vertexOffset = vertexAt.offset,
-				.vertexSize = vertexAt.size,
-				.firstIndex = geometry.firstIndex,
-				.vertexBuffer = geometry.vertexRef.viewSlot,
-				.vertexBufferOffset = geometry.vertexRef.byteOffset,
-				.indexBuffer = geometry.indexRef.viewSlot,
-				.indexBufferOffset = geometry.indexRef.byteOffset,
-				.layoutLow = static_cast<std::uint32_t>(geometry.layout),
-				.layoutHigh = static_cast<std::uint32_t>(geometry.layout >> 32),
-				.stride = geometry.stride };
-			a_client.batch.push_back(
-				Pending{ .entry = kLensFlareRecordFirst + sprite, .source = std::move(owners), .record = std::bit_cast<LatchWords>(record), .open = false });
-			chain.lensSprites = sprite + 1;
-			chain.lensVerticesPerSprite = geometry.indexCount;
-			const LensFlareSpritesAt at{ .recordOffset = (kLensFlareRecordFirst - a_entry) * kLatchStride,
-				.sprites = chain.lensSprites,
-				.verticesPerSprite = chain.lensVerticesPerSprite,
-				.viewport = { 1.0f, 1.0f, 0.0f, 0.0f } };
-			Pending pass{ .entry = a_entry, .vertices = chain.lensSprites * chain.lensVerticesPerSprite, .record = std::bit_cast<LatchWords>(at) };
-			if (const auto staged = std::ranges::find_if(a_client.batch, isPass); staged != a_client.batch.end())
-				*staged = std::move(pass);
-			else
-				a_client.batch.push_back(std::move(pass));
-			state.postKeep.push_back(pixelAt.owner);
-			state.postKeep.push_back(vertexAt.owner);
-			++state.taken;
+			return LensFlareSpriteDraw{ .record = { .pixelSrv = pixelAt.srvIndex,
+											.pixelOffset = pixelAt.offset,
+											.pixelSize = pixelAt.size,
+											.texture = binding.index,
+											.vertexSrv = vertexAt.srvIndex,
+											.vertexOffset = vertexAt.offset,
+											.vertexSize = vertexAt.size,
+											.firstIndex = geometry.firstIndex,
+											.vertexBuffer = geometry.vertexRef.viewSlot,
+											.vertexBufferOffset = geometry.vertexRef.byteOffset,
+											.indexBuffer = geometry.indexRef.viewSlot,
+											.indexBufferOffset = geometry.indexRef.byteOffset,
+											.layoutLow = static_cast<std::uint32_t>(geometry.layout),
+											.layoutHigh = static_cast<std::uint32_t>(geometry.layout >> 32),
+											.stride = geometry.stride },
+				.vertices = geometry.indexCount,
+				.owners = std::move(owners) };
 		}
 	}
 
@@ -1140,24 +1105,49 @@ namespace RenderGraph::Engine::ImageSpace
 		return true;
 	}
 
-	void TakeLensFlareStep(std::size_t a_effect, const StepInput& a_input)
+	void StageLensFlares(std::uint16_t a_channel, const StepInput& a_visibility, std::span<const StepInput> a_sprites)
 	{
-		auto& chain = Chain();
-		const auto id = kEffects[a_effect].id;
+		auto& group = Chain().group;
 		constexpr auto segment = Frame::SegmentId::Ui;
-		const StepKey key{ WorldScope::LensFlare, id, id == Effects::ISLensFlareVisibility ? chain.lensVisibilityChannel : std::uint16_t{ 0 } };
-		const auto what = [&] { return fmt::format("lens flare step {}", kEffects[a_effect].effectName); };
-		// The group is always on.
-		const auto find = chain.group.Take(key, segment, what, "in the world post chain", [] { return true; });
+		const auto take = [&](Effects::ImageSpaceEffectEnum a_effect, std::uint16_t a_variant, std::string_view a_what) {
+			// The group is always on.
+			return group.Take({ WorldScope::LensFlare, a_effect, a_variant }, segment, [&] { return a_what; }, "in the world post chain", [] { return true; });
+		};
+		if (const auto find = take(Effects::ISLensFlareVisibility, a_channel, "the lens flares' visibility pass"))
+			StageStep(group.ClientOf(*find), find->at.entry, find->Part().SpecOf(find->at.entry), NativePost::EffectIndex(Effects::ISLensFlareVisibility), a_visibility);
+		if (a_sprites.empty())
+			return;
+		const auto find = take(Effects::ISLensFlare, 0, "the lens flares' sprite pass");
 		if (!find)
 			return;
-		const auto entry = find->at.entry;
-		const auto& part = find->Part();
-		auto& client = chain.group.ClientOf(*find);
-		if (id == Effects::ISLensFlareVisibility)
-			StageStep(client, entry, part.SpecOf(entry), a_effect, a_input);
-		else
-			StageLensFlareSprite(client, entry, part.count, a_input);
+		if (find->Part().count > kLensFlareRecordFirst)
+			RenderGraph::Fatal("ISLensFlare", "the composites' passes take the latch entries of the sprites' records");
+		auto& client = group.ClientOf(*find);
+		std::uint32_t sprites = 0, vertices = 0;
+		for (const auto& input : a_sprites) {
+			auto sprite = LensFlareSpriteOf(input);
+			if (!sprite)
+				continue;
+			// The vertex stage finds a vertex's sprite by dividing by one vertex count.
+			if (sprites && sprite->vertices != vertices) {
+				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
+					fmt::format("a lens flare sprite draws {} vertices, and the frame's first drew {}; it draws nothing", sprite->vertices, vertices));
+				continue;
+			}
+			if (sprites == kLensFlareSprites) {
+				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
+					fmt::format("the frame has more than {} lens flare sprites; the rest draw nothing", kLensFlareSprites));
+				break;
+			}
+			vertices = sprite->vertices;
+			client.batch.push_back(
+				{ .entry = kLensFlareRecordFirst + sprites++, .source = std::move(sprite->owners), .record = std::bit_cast<LatchWords>(sprite->record), .open = false });
+		}
+		if (!sprites)
+			return;
+		const LensFlareSpritesAt at{ .recordOffset = (kLensFlareRecordFirst - find->at.entry) * kLatchStride, .sprites = sprites, .verticesPerSprite = vertices };
+		client.batch.push_back({ .entry = find->at.entry, .vertices = sprites * vertices, .record = std::bit_cast<LatchWords>(at) });
+		++IS().taken;
 	}
 
 	Effects::ImageSpaceEffectEnum SlotBlurOf(std::uint32_t a_radiusIndex)

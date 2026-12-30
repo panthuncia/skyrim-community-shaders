@@ -42,8 +42,8 @@ namespace RenderGraph::Engine::ImageSpace
 
 	std::string_view Ineligible(const void* a_geometry, bool a_geometryEffect);
 
-	/** @brief The batch runs when the outermost scope ends, or with a_keepOpen at the next flush. */
-	void EnterScope(bool a_keepOpen = false);
+	/** @brief The batch runs when the outermost scope ends. */
+	void EnterScope();
 
 	void LeaveScope();
 

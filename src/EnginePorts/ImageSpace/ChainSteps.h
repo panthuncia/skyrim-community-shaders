@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <span>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -90,11 +91,6 @@ namespace RenderGraph::Engine::ImageSpace
 		bool inEndOfFrame = false, inHdr = false;
 		bool captureFrame = false;
 		bool scratchWritten = false, scratchRead = false;  // by the routed tonemap; by a routed TAA or depth of field
-		// The frame's sprites so far and the vertices each draws (StageLensFlareSprite).
-		std::uint64_t lensFrame = UINT64_MAX;
-		std::uint32_t lensSprites = 0, lensVerticesPerSprite = 0;
-		// The kLENSFLAREVIS channel the visibility pass writes (LensFlares.cpp).
-		std::uint16_t lensVisibilityChannel = 0;
 	};
 
 	ChainSteps& Chain();
@@ -202,8 +198,11 @@ namespace RenderGraph::Engine::ImageSpace
 	*/
 	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, const StepInput& a_input);
 
-	/** @brief The visibility pass stages like any step. Each sprite stages a record for the one sprite pass. */
-	void TakeLensFlareStep(std::size_t a_effect, const StepInput& a_input);
+	/**
+	* @brief Stages the visibility pass, which writes kLENSFLAREVIS's channel a_channel, and one pass that draws a_sprites from a record for each.
+	* A sprite that cannot be drawn is left out.
+	*/
+	void StageLensFlares(std::uint16_t a_channel, const StepInput& a_visibility, std::span<const StepInput> a_sprites);
 
 	/** @brief For radius index a_radiusIndex (0 to 6). Render owner. */
 	Effects::ImageSpaceEffectEnum SlotBlurOf(std::uint32_t a_radiusIndex);
