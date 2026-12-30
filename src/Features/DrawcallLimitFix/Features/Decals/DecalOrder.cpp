@@ -95,17 +95,6 @@ namespace DCLF::Features::Decals
 			return true;
 		}
 
-		std::vector<OrderedDecal> WholeDecalOrder(DecalOrder& a_order, const Api::CoordinatorComponentContext& a_context)
-		{
-			std::vector<OrderedDecal> ordered;
-			ordered.reserve(a_order.memberDecals.size());
-			for (const auto& [object, chain] : a_order.memberDecals)
-				if (OrderedDecal entry; KeyedDecal(a_order, a_context, object, chain, entry))
-					ordered.push_back(std::move(entry));
-			std::sort(ordered.begin(), ordered.end(), DrawnBefore);
-			return ordered;
-		}
-
 		// Also every kept decal under the same decal node, since their places shift together.
 		void RekeyChanged(DecalOrder& a_order, const Api::CoordinatorComponentContext& a_context)
 		{
@@ -184,29 +173,18 @@ namespace DCLF::Features::Decals
 		void OrderDecals(const Api::CoordinatorComponentContext& a_context)
 		{
 			auto& order = a_context.State<DecalOrder>();
-			if (!order.decalsRebuild && order.decalsChanged.empty())
+			if (order.decalsChanged.empty())
 				return;
 			const auto ordinals = a_context.SizedRangeOrdinals();
-
-			if (order.decalsRebuild) {
-				order.unplaced.clear();
-				order.kept = WholeDecalOrder(order, a_context);
-			} else
-				RekeyChanged(order, a_context);
+			RekeyChanged(order, a_context);
 			order.decalsChanged.clear();
-			order.decalsRebuild = false;
 			CountOrdinals(order, a_context, ordinals);
 		}
 
 		std::shared_ptr<void> MakeOrder() { return std::make_shared<DecalOrder>(); }
 
-		void ClearMembers(const Api::CoordinatorComponentContext& a_context)
-		{
-			auto& order = a_context.State<DecalOrder>();
-			order.memberDecals.clear();
-			order.decalsChanged.clear();
-			order.decalsRebuild = true;
-		}
+		// The tables' ordinals and counts go in the same reset (Coordinator::ResetSlotTables).
+		void Reset(const Api::CoordinatorComponentContext& a_context) { a_context.State<DecalOrder>() = {}; }
 
 		void LeaveMember(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot)
 		{
@@ -220,14 +198,8 @@ namespace DCLF::Features::Decals
 			if (!a_patch.chain)
 				return LeaveMember(a_context, a_slot);
 			auto& order = a_context.State<DecalOrder>();
-			++order.candidates[static_cast<std::uint32_t>(a_patch.chain >> 60) - 1];
 			order.memberDecals[a_slot] = a_patch.chain;
 			order.decalsChanged.push_back(a_slot);
-		}
-
-		void WalkBegun(const Api::CoordinatorComponentContext& a_context)
-		{
-			a_context.State<DecalOrder>().candidates = {};
 		}
 
 		void Rewritten(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot, const Api::SlotRewrite& a_rewrite)
@@ -239,13 +211,11 @@ namespace DCLF::Features::Decals
 		}
 	}
 
-	void CandidateLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text)
+	void UnplacedLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text)
 	{
 		const auto& order = a_context.State<DecalOrder>();
-		const auto& decals = order.candidates;
-		if (decals[0] || decals[1] || decals[2])
-			a_text += fmt::format("[DCLF] decals (the last pass): {} candidates ({} in the opaque group, {} multi-index layers, {} in the blended group), {} without a place in the scene",
-				decals[0] + decals[1] + decals[2], decals[0], decals[2], decals[1], order.unplaced.size());
+		if (!order.unplaced.empty())
+			a_text += fmt::format("[DCLF] decals: {} of {} without a place in the scene", order.unplaced.size(), order.memberDecals.size());
 	}
 
 	Api::CoordinatorComponentId RegisterOrder(Api::InstallContext& a_context)
@@ -254,7 +224,7 @@ namespace DCLF::Features::Decals
 			.make = &MakeOrder,
 			.residency = { .left = &LeaveMember },
 			.accumulate = { .patched = &JoinMember, .joinsDone = &OrderDecals },
-			.walk = { .begun = &WalkBegun, .rewritten = &Rewritten },
-			.retirement = { .reset = &ClearMembers } });
+			.walk = { .rewritten = &Rewritten },
+			.retirement = { .reset = &Reset } });
 	}
 }

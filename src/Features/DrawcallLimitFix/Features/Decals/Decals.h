@@ -21,5 +21,5 @@ namespace DCLF::Features::Decals
 	const void* DecalNodeRtti();
 
 	Api::CoordinatorComponentId RegisterOrder(Api::InstallContext& a_context);
-	void CandidateLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text);
+	void UnplacedLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text);
 }
