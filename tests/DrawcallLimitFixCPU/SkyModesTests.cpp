@@ -96,29 +96,45 @@ namespace
 		}
 	};
 
-	void CompareList(std::span<const Pass> a_passes, bool a_face, Replay a_state)
+	/** @brief The batch, whose sub-groups each set their state once and restore their technique after their last pass (RenderBatches). */
+	void CompareBatch(std::span<const Pass> a_passes, bool a_face, Replay a_state)
 	{
-		Place place;
 		for (std::size_t i = 0; i < a_passes.size(); ++i) {
 			const auto& pass = a_passes[i];
-			a_state.Group(pass.sub, a_face);
+			if (!i || a_passes[i - 1].technique != pass.technique || a_passes[i - 1].sub != pass.sub) {
+				if (i)
+					a_state.Restore();
+				a_state.Group(pass.sub, a_face);
+				a_state.Setup(pass.technique);
+			}
+			Require(ModesOf(pass.technique, a_face, TwoSided(pass.sub), AlphaTest(pass.sub)) == static_cast<const Modes&>(a_state), "a pass has the engine's state");
+		}
+	}
+
+	/** @brief The clouds, where each pass sets its cull mode alone (RenderPersistentPassList). */
+	void CompareClouds(std::span<const Pass> a_passes, bool a_face, Replay a_state)
+	{
+		bool firstTechnique = true;
+		for (std::size_t i = 0; i < a_passes.size(); ++i) {
+			const auto& pass = a_passes[i];
+			if (!a_face)
+				a_state.cull = TwoSided(pass.sub) ? Mode::kCullNone : Mode::kCullBack;
 			if (!i || a_passes[i - 1].technique != pass.technique) {
 				if (i)
 					a_state.Restore();
 				a_state.Setup(pass.technique);
 			}
-			if (i)
-				place.Next(a_passes[i - 1].technique, pass.technique);
-			Require(ModesOf(pass.technique, a_face, TwoSided(pass.sub), AlphaTest(pass.sub), place) == static_cast<const Modes&>(a_state), "a pass has the engine's state");
+			firstTechnique = firstTechnique && pass.technique == a_passes.front().technique;
+			Require(ModesOf(pass.technique, a_face, TwoSided(pass.sub), false, firstTechnique) == static_cast<const Modes&>(a_state), "a cloud has the engine's state");
 		}
 	}
 
 	/** @brief Every list of up to four passes of a_techniques, in any order. */
-	void CompareLists(std::span<const std::uint32_t> a_techniques, bool a_face, const Replay& a_state)
+	void CompareLists(std::span<const std::uint32_t> a_techniques, bool a_face, const Replay& a_state, auto a_compare)
 	{
 		std::vector<Pass> passes;
 		const auto extend = [&](const auto& a_self) -> void {
-			CompareList(passes, a_face, a_state);
+			a_compare(passes, a_face, a_state);
 			if (passes.size() == 4)
 				return;
 			for (const auto technique : a_techniques)
@@ -138,14 +154,16 @@ int main()
 	constexpr std::array<std::uint32_t, 3> kClouds{ Technique::kClouds, Technique::kCloudsLerp, Technique::kCloudsFade };
 	for (const bool face : { false, true }) {
 		const auto batch = Replay::AtBatch(face);
-		CompareLists(kBatch, face, batch);
-		// The clouds follow the batch, or an empty batch. The engine sets write mode 11 before them.
+		CompareLists(kBatch, face, batch, CompareBatch);
+		// The clouds follow the batch, or an empty batch. The engine sets write mode 11 before them. Their shaders do not test alpha, so the
+		// test an empty batch leaves on does not count.
 		for (const bool drew : { false, true }) {
 			auto group = batch;
 			if (drew)
 				group.Restore();
 			group.write = Mode::kWriteBlended;
-			CompareLists(kClouds, face, group);
+			group.alphaTest = false;
+			CompareLists(kClouds, face, group, CompareClouds);
 		}
 	}
 	// The sun's query and glare are lists of one pass, each at its own point.

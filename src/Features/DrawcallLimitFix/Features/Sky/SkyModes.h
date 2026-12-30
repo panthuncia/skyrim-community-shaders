@@ -41,30 +41,17 @@ namespace DCLF::Features::Sky
 		                                                                         Mode::kCullBack };
 	}
 
-	/** @brief Where a pass stands in its list, which the engine draws technique by technique. */
-	struct Place
-	{
-		bool opens = true;  // the pass before it has another technique
-		bool first = true;  // no pass before it has another technique
-
-		/** @brief The next pass's place. */
-		constexpr void Next(std::uint32_t a_before, std::uint32_t a_technique)
-		{
-			opens = a_before != a_technique;
-			first = first && !opens;
-		}
-	};
-
 	/**
-	 * @brief The state the engine draws a sky pass with. a_twoSided and a_alphaTest are the pass's, which its group step sets. A change of
-	 * technique follows that step and restores the last technique's state (BSSkyShader::RestoreTechnique, SE 100637), so it turns the pass's
-	 * alpha test off, and it ends the write mode the engine set before the clouds.
+	 * @brief The state the engine draws a sky pass with. a_twoSided and a_alphaTest are its sub-group's. The engine sets them once for the
+	 * sub-group, then its technique, and restores the technique's state (BSSkyShader::RestoreTechnique, SE 100637) after its last pass. So
+	 * the mask's alpha test holds for every moon. a_firstTechnique says that no pass before it in its list has another technique: a restore
+	 * ends the write mode the engine set before the clouds.
 	 */
-	constexpr Modes ModesOf(std::uint32_t a_technique, bool a_face, bool a_twoSided, bool a_alphaTest, Place a_place = {})
+	constexpr Modes ModesOf(std::uint32_t a_technique, bool a_face, bool a_twoSided, bool a_alphaTest, bool a_firstTechnique = true)
 	{
 		namespace Mode = ::SceneRenderer::Family::Mode;
 		auto modes = ViewModes(a_face, a_twoSided);
-		modes.alphaTest = a_alphaTest && (a_place.first || !a_place.opens);
+		modes.alphaTest = a_alphaTest;
 		modes.depth = Mode::kDepthTest;
 		modes.write = Mode::kWriteOpaque;
 		switch (a_technique) {
@@ -78,7 +65,7 @@ namespace DCLF::Features::Sky
 			modes.write = Mode::kWriteBlended;
 			break;
 		case Technique::kMoonAndStarsMask:
-			modes.alphaTest = a_alphaTest || a_place.opens;
+			modes.alphaTest = true;
 			modes.depth = Mode::kDepthTestWrite;
 			modes.depthBias = 3;
 			modes.write = Mode::kWriteNothing;
@@ -91,7 +78,7 @@ namespace DCLF::Features::Sky
 		case Technique::kCloudsFade:
 			modes.blend = Mode::kBlendAlpha;
 			modes.depthBias = 2;
-			if (a_place.first)
+			if (a_firstTechnique)
 				modes.write = Mode::kWriteBlended;
 			break;
 		case Technique::kTexture:
