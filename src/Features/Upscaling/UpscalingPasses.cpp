@@ -188,70 +188,6 @@ namespace
 {
 	using Impl = UpscalingPasses::Impl;
 
-	struct DepthOnlySpec
-	{
-		std::shared_ptr<const RasterProgram> program;
-		std::shared_ptr<const org::LatchBlock> latch;
-		std::shared_ptr<const RenderGraph::RunGate> gate;
-		std::uint32_t sampler = 0;
-		FrameAnchors::Texture source, target;
-	};
-
-	struct DepthOnlyBindings
-	{
-		SharedConstants::Bindings shared;
-		org::DeclaredViewToken source, target;
-	};
-
-	struct DepthOnlyFrame
-	{
-		std::shared_ptr<const DepthOnlySpec> spec;
-		std::uint32_t width = 0, height = 0;  // the target version's
-	};
-
-	/** @brief Writes depth alone, which AnchorPasses::Draw does not cover. Gated by the display client's depth entry. */
-	class DepthOnlyPass final : public org::TypedRenderGraphPass<DepthOnlyPass, DepthOnlyFrame, DepthOnlyBindings>
-	{
-	public:
-		explicit DepthOnlyPass(std::shared_ptr<const DepthOnlySpec> a_spec) :
-			spec(std::move(a_spec)) {}
-
-		DepthOnlyBindings Declare(org::PassBuilder& a_builder)
-		{
-			DepthOnlyBindings bindings{};
-			bindings.shared = SharedConstants::Declare(a_builder);
-			bindings.source = a_builder.ShaderResource(spec->source).View();
-			bindings.target = a_builder.DepthReadWrite(spec->target).View();
-			return bindings;
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, spec.get()); }
-
-		DepthOnlyFrame Prepare(const DepthOnlyBindings&, const org::PassPrepareContext& a_context) const
-		{
-			const auto size = spec->target.PreparedSize(a_context);
-			return { spec, size.width, size.height };
-		}
-
-		static void Record(const DepthOnlyBindings& a_bindings, const DepthOnlyFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			const auto& spec = *a_frame.spec;
-			const DepthOnlyBlock block{ SharedConstants::Index(a_recording, a_bindings.shared), a_recording.Index(a_bindings.source), spec.sampler,
-				ShaderBindings::LatchOf(*spec.latch, a_recording.Run()) };
-			// The draw writes every depth texel. The stencil is cleared, since the display depth holds nothing from an earlier frame.
-			const RasterProgram::Depth depth{ .view = &a_bindings.target, .readOnly = false, .load = rhi::LoadOp::Clear, .clearStencil = true };
-			spec.program->Draw(a_recording, { .depth = &depth,
-												.viewport = { .width = a_frame.width, .height = a_frame.height },
-												.constants = ShaderBindings::Data(block),
-												.debugName = "Upscaling::DisplayDepth",
-												.indirect = &spec.gate->Latch(),
-												.indirectOffset = spec.gate->Offset(kDisplayDepthEntry) });
-		}
-
-	private:
-		std::shared_ptr<const DepthOnlySpec> spec;
-	};
-
 	/**
 	* @brief Held around an SDK call recorded into a pass's list. Two frames' late recordings may run on two workers at once, and the
 	* SDKs' evaluate and tag calls for one context are made one at a time.
@@ -534,9 +470,15 @@ namespace
 				.bindings = { Bind::Srv(impl.main), Bind::Handle(impl.linearSampler.Index()) },
 				.target = impl.output,
 				.gate = kDisplayColourEntry });
-			const auto spec = std::make_shared<const DepthOnlySpec>(
-				DepthOnlySpec{ impl.depthOnlyProgram.Get(), impl.latch, impl.displayGate, impl.linearSampler.Index(), impl.depth, Targets::DisplayDepth() });
-			builder.Add("depth", FrameAnchors::PassKind::Render, [spec]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<DepthOnlyPass>(spec); });
+			// The draw writes every depth texel. The stencil is cleared, since the display depth holds nothing from an earlier frame.
+			builder.Add(RenderGraph::AnchorPasses::Draw{ .name = "depth",
+				.program = impl.depthOnlyProgram.Get(),
+				.bindings = { Bind::Shared(), Bind::Srv(impl.depth), Bind::Handle(impl.linearSampler.Index()), Bind::Latch(0) },
+				.gate = kDisplayDepthEntry,
+				.depth = Targets::DisplayDepth(),
+				.depthReadOnly = false,
+				.depthLoad = rhi::LoadOp::Clear,
+				.clearStencil = true });
 			a_client.sharedConstants = true;
 		}
 		for (auto& pass : builder.TakeOrFatal("Upscaling"))
