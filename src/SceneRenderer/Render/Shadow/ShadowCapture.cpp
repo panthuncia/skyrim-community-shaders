@@ -165,11 +165,11 @@ namespace SceneRenderer
 	void IndirectDraws::HoldShadowView(std::uint32_t a_target, std::uint32_t a_slice)
 	{
 		using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
-		const std::uint32_t targetIndex = a_target == T::kSHADOWMAPS_ESRAM ? 0u : a_target == T::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM ? 2u :
-		                                                                                                                                 ~0u;
+		if (a_target != T::kSHADOWMAPS_ESRAM)
+			return;
 		auto& engine = *impl->shadowEngine;
 		for (const auto& placement : engine.shadowPlacements)
-			if (placement.target == targetIndex && placement.slice == a_slice && placement.slot - kFirstShadowViewSlot < 64)
+			if (placement.target == 0 && placement.slice == a_slice && placement.slot - kFirstShadowViewSlot < 64)
 				engine.heldViews |= 1ull << (placement.slot - kFirstShadowViewSlot);
 	}
 
@@ -185,16 +185,11 @@ namespace SceneRenderer
 			return "the frame's shadow view list does not hold it";
 		if (!shadowView->covered)
 			return "the light selection dropped it, or no shadow source draws its kind";
-		// A cascade's first capture each frame is its volumetric copy.
-		const bool copyDraw = ShadowViews::Get().NextCapture(a_viewId) == 0 && shadowView->volumetricCopy;
-		const std::uint32_t target = copyDraw ? static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM) : shadowView->drawTarget;
+		const std::uint32_t target = shadowView->drawTarget;
 		const std::uint32_t slice = shadowView->drawSlice;
-		const std::uint32_t targetIndex = target == RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM                     ? 0u :
-		                                  target == RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS                           ? 1u :
-		                                  target == RE::RENDER_TARGETS_DEPTHSTENCIL::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM ? 2u :
-		                                                                                                                     ~0u;
-		// It holds only volumetric-only casters, batch group 15 with flag 0x100.
-		const bool volumetricCopy = target == RE::RENDER_TARGETS_DEPTHSTENCIL::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM;
+		const std::uint32_t targetIndex = target == RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM ? 0u :
+		                                  target == RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS       ? 1u :
+		                                                                                                 ~0u;
 		if (targetIndex == ~0u || !engine.ImportShadowDepth(targetIndex, target))
 			return fmt::format("the {} view draws into depth target {} slice {}, which is no shadow map the epoch imports", ShadowViews::KindName(shadowView->kind), target,
 				slice);
@@ -205,7 +200,6 @@ namespace SceneRenderer
 		view.modeIndex = a_renderMode - kFirstShadowMode;
 		view.targetIndex = targetIndex;
 		view.slice = slice;
-		view.casterClass = volumetricCopy ? 1u : 0u;
 		view.sunView = shadowView->kind == ShadowViews::Kind::Directional && !shadowView->focus;
 		CaptureViewFormat(view, target);
 		const auto* camera = OwnCameraOf(*shadowView, Scene::FrameView::Get().SceneStep(), view);
@@ -255,8 +249,7 @@ namespace SceneRenderer
 			return false;
 		const std::uint32_t mode = OcclusionModeOf(a_view);
 		readyModes[mode] = true;
-		if (const auto& states = readyStates[mode].Of(false); !std::binary_search(states.begin(), states.end(), rasterState))
-			readyStates[mode].Add(rasterState, false);
+		AddRasterState(readyStates[mode], rasterState);
 		auto& view = occlusion[a_view].view;
 		view = {};
 		view.viewId = ~0u;

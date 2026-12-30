@@ -134,7 +134,7 @@ namespace SceneRenderer::Draws
 		static_assert(std::tuple_size_v<decltype(a_state.shadowModeStates)> == kShadowModeCount);
 		auto& modeStates = a_state.shadowModeStates;
 		for (std::uint32_t m = 0; m < kShadowModeCount; ++m)
-			modeStates[m] = a_inputs.rasterStates[m].All();
+			modeStates[m] = a_inputs.rasterStates[m];
 		// The same inputs would find the same pipelines again. A found one stays in the set, but a failed one may be built in a later catalog.
 		auto& resolvedFor = a_state.shadowResolvedScratch;
 		resolvedFor.clear();

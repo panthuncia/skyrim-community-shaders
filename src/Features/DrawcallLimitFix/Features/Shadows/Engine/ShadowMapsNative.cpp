@@ -232,6 +232,9 @@ namespace DCLF::Features::Shadows::Engine
 		bool drawn = SceneRenderer::ShadowViews::Get().DclfDraws();
 		if (drawn)
 			for (const auto& draw : a_light.draws) {
+				// No object casts into the volumetric copy alone, so clearing it below is its whole draw.
+				if (draw.target == DepthTarget::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM)
+					continue;
 				if (draw.reused) {
 					SceneRenderer::IndirectDraws::Get().HoldShadowView(static_cast<std::uint32_t>(draw.target), draw.slice);
 					continue;

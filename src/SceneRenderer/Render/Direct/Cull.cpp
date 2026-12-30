@@ -379,8 +379,6 @@ namespace SceneRenderer::Direct
 
 		bool ShadowDropped(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane)
 		{
-			if (a_view.cullFlags & Draws::kCullNoCasters)
-				return true;
 			// As BuildDrawsCS does.
 			if (((a_lane.flags & kLaneSunCasterExclusionMask) >> kLaneSunCasterExclusionShift) & a_view.excludedFeatureBits)
 				return true;

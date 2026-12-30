@@ -1087,9 +1087,6 @@ bool InputKept(DrawInputWords a_words, uint a_drawKey, uint a_phase, inout uint 
 	}
 	if (LocalShadowOffset != 0)
 		a_objectWord |= (LocalShadowMask(bound.xyz, bound.w + CullMargin, (input.w & kObjectLandscapeLights) != 0, objectIndex) & 0xFu) << kObjectLocalShadowShift;
-	// The volumetric lighting copy of a cascade: no object casts into it alone.
-	if ((CullFlags & kCullNoCasters) != 0)
-		return false;
 	// Such as Interior Sun's window panes while their entries are drawn.
 	if ((a_words.words[3].z & ViewExcludedFeatureBits) != 0)  // DrawInput::sunCasterExclusion
 		return false;

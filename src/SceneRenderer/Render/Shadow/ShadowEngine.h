@@ -150,8 +150,8 @@ namespace SceneRenderer
 		{
 			std::uint32_t mode = 0, plain = 0;
 			std::uint32_t clip = 0, unculled = 0, clipUnculled = 0;  // 0 without a feature that asks for it
-			std::uint32_t clipClasses = 0;                           // the caster classes that clip: bit 0 the cascades', bit 1 their volumetric copies'
-			std::uint32_t others = 0;                                // the classes of the views that never clip (a spot light's)
+			bool clips = false;                                      // a cascade draws with the state
+			bool others = false;                                     // a view that never clips does (a focus shadow's)
 		};
 		std::vector<CasterStateTwins> casterTwins;
 		std::vector<std::pair<std::uint32_t, std::uint32_t>> twoSidedStates;  // each unculled twin and the state it is of

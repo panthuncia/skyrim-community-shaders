@@ -346,7 +346,7 @@ namespace SceneRenderer::Direct::detail
 	void ShadowEventCheck::Add(SiteRun& a_run, SiteView& a_site, const Draws::PendingView& a_view, std::span<const std::uint32_t> a_pipelines,
 		const KeptView<Draws::ShadowMaterialRow>& a_materials)
 	{
-		if ((a_site.type != ViewType::Point && a_site.type != ViewType::Spot) || a_view.focus || a_view.casterClass)
+		if ((a_site.type != ViewType::Point && a_site.type != ViewType::Spot) || a_view.focus)
 			return;
 		const auto* source = ShadowViews::Rendered().At(a_view.viewId);
 		const auto* verdict = source && source->light ? ShadowEvents::VerdictOf(source->light) : nullptr;

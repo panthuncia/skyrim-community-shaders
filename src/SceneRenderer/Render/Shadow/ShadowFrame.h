@@ -49,8 +49,6 @@ namespace SceneRenderer::Draws
 		std::uint32_t cullPlaneMask = 0;
 		// The placement's, at cull mode 1, which the Utility shader sets for every pass except two-sided ones.
 		std::uint32_t rasterState = 0;
-		// 1 for the volumetric lighting copy, which draws only volumetric-only casters.
-		std::uint32_t casterClass = 0;
 		bool sunView = false;
 		bool sunEntry = false;  // also drops the casters whose shadows miss the whole view frustum
 		bool focus = false;     // draws only focusTarget's members

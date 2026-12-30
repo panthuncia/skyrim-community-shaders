@@ -52,7 +52,7 @@ The [hidden sweep](./engine-rules.md#the-one-exception-to-rule-6) is the excepti
 ### What DCLF draws
 
 - **The main view:** a depth prepass with occlusion culling, the deferred colour pass, decals, and blended objects in a forward epoch.
-- **Every shadow view:** the sun's cascades and their volumetric lighting copy, spot lights, point lights and focus shadows.
+- **Every shadow view:** the sun's cascades, spot lights, point lights and focus shadows.
 - **The occlusion maps:** the precipitation mask and Skylighting's sky map.
 - **The water reflection's** cube faces, **first person**, and [view sets](./view-sets.md) that other features register.
 

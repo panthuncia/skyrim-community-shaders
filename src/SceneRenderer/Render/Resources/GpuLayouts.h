@@ -63,10 +63,10 @@ namespace SceneRenderer::Draws
 	// 256-byte aligned for D3D12 constant buffer views. The descriptor-buffer model needs 16.
 	static_assert(kShadowPerFrameOffset % 256 == 0 && kShadowViewSlotBytes % 256 == 0 && kShadowFrameRecordOffset % 256 == 0 &&
 				  kShadowArenaBlocksOffset % 256 == 0 && kShadowZeroBlockBytes % 256 == 0);
-	// Depth targets: [0] cascades and spot lights, [1] point and focus lights, [2] each cascade's volumetric copy, which draws only
-	// batch group 15 (AE 106592), [3] depth target 10 as Skylighting swaps it in, [4] the precipitation mask.
+	// Depth targets: [0] cascades and spot lights, [1] point and focus lights, [2] depth target 10 as Skylighting swaps it in, [3] the
+	// precipitation mask.
 	constexpr std::uint32_t kShadowLightTarget = 1;
-	constexpr std::uint32_t kFirstOcclusionTarget = 3;
+	constexpr std::uint32_t kFirstOcclusionTarget = 2;
 	constexpr std::uint32_t kShadowDepthTargets = kFirstOcclusionTarget + kOcclusionViews;
 	inline constexpr std::uint32_t OcclusionDepthTarget(std::uint32_t a_view) { return kFirstOcclusionTarget + a_view; }
 	inline constexpr bool IsOcclusionTarget(std::uint32_t a_target) { return a_target >= kFirstOcclusionTarget; }
@@ -686,8 +686,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCullMapHides = 0x1000000;
 	// A clamped view (0xE) pancakes casters in front of its near plane onto it, so the near plane rejects nothing.
 	constexpr std::uint32_t kCullNoNearPlane = 0x200;
-	// The volumetric lighting copy of a cascade. No object casts into it alone, so the view draws nothing.
-	constexpr std::uint32_t kCullNoCasters = 0x800;
 	constexpr std::uint32_t kCullSunEntry = 0x1000;
 	// Skylighting's occlusion size test: a bound radius <= 32 draws nothing.
 	constexpr std::uint32_t kCullMinRadius = 0x2000;

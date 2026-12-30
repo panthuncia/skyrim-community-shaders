@@ -257,10 +257,10 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 				a_skipped ? "; not all of it: " : "", a_skipped ? a_skipped : "");
 		}
 
-		/** @brief Not its volumetric copy, a focus view or a local light's. */
+		/** @brief Not a focus view or a local light's. */
 		bool IsSunCascade(const Draws::PendingView& a_view)
 		{
-			return a_view.sunView && !a_view.casterClass && !a_view.focus && a_view.hasViewProj && a_view.targetIndex == 0;
+			return a_view.sunView && !a_view.focus && a_view.hasViewProj && a_view.targetIndex == 0;
 		}
 
 		/** @brief The way the sun's light goes, from its first cascade's view. False on a frame without one. */
@@ -322,13 +322,11 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			const auto shape = Vars::Adopted(Vars::ShadowCascades());
 			data->maps = MapsOf(shape);
 			std::uint32_t cascade = 0;
-			std::array<std::array<float, 16>, kCascades> cascadeProj{};
 			for (const auto& view : *a_commit.shadowViews) {
 				if (!IsSunCascade(view) || view.slice >= data->maps || data->cascades[view.slice].valid)
 					continue;
 				// The receivers pick a map by cascade, which is the slice.
 				++cascade;
-				cascadeProj[view.slice] = view.viewProj;
 				data->cascades[view.slice] = { true, view.slot, view.slice, view.x, view.y, view.width, view.height };
 			}
 			if (!cascade) {
@@ -355,19 +353,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			}
 			lastTexcoords.swap(texcoords);
 			texcoords.clear();
-			const auto IsCopyOf = [&](const Draws::PendingView& a_view, std::uint32_t a_cascade) {
-				return a_view.sunView && a_view.casterClass && data->cascades[a_cascade].valid && a_view.slice == a_cascade;
-			};
-			// The copy has its cascade's camera and a smaller map: its casters read the cascade's entries at their own pixel's centre.
-			const auto SameFrame = [&](const Draws::PendingView& a_view, std::uint32_t a_cascade) {
-				const auto& of = data->cascades[a_cascade];
-				return a_view.width && !a_view.x && !a_view.y && !of.x && !of.y && a_view.width * of.height == a_view.height * of.width &&
-				       a_view.viewProj == cascadeProj[a_cascade];
-			};
-			for (const auto& view : *a_commit.shadowViews)
-				for (std::uint32_t c = 0; c < kCascades; ++c)
-					if (!skipped && IsCopyOf(view, c) && !SameFrame(view, c))
-						skipped = "a cascade's volumetric copy has another camera or shape, so its casters are not clipped";
 			NoteDrawn(static_cast<std::uint32_t>(data->panes.size()), panes, cascade, skipped);
 			if (data->panes.empty() && !data->detected)
 				return;
@@ -378,13 +363,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 				return;
 			// Each sun cascade's window-clip casters discard where they lie sunward of a pane in the cascade's own map.
 			for (std::uint32_t c = 0; c < kCascades; ++c)
-				if (std::uint32_t index = 0; !data->panes.empty() && data->cascades[c].valid && Extensions::PublishedIndex(kEntryIds[c], index)) {
-					const float entriesPerTexel = 1.0f / static_cast<float>(data->step);
-					Extensions::SetSunCasterClipTexture(data->cascades[c].slot, { index, entriesPerTexel });
-					for (const auto& view : *a_commit.shadowViews)
-						if (IsCopyOf(view, c) && SameFrame(view, c))
-							Extensions::SetSunCasterClipTexture(view.slot, { index, entriesPerTexel * static_cast<float>(data->cascades[c].width) / static_cast<float>(view.width) });
-				}
+				if (std::uint32_t index = 0; !data->panes.empty() && data->cascades[c].valid && Extensions::PublishedIndex(kEntryIds[c], index))
+					Extensions::SetSunCasterClipTexture(data->cascades[c].slot, { index, 1.0f / static_cast<float>(data->step) });
 			resources->runs.Store(org::host::CurrentRun(*host), std::move(data));
 			entriesThisFrame = true;
 		}

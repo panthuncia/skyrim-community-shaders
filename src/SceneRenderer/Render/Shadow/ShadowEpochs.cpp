@@ -273,7 +273,7 @@ namespace SceneRenderer
 					// Every view culls the whole shadow list, and its view bits pick out its mode's inputs.
 					const auto inputCount = static_cast<std::uint32_t>(payload.Inputs());
 					auto latch = ShadowViewLatch(view, inputCount, frameNumber, seedsIndex);
-					latch.cullFlags = (view.hasViewProj ? (1u | (view.renderMode == 0xE ? kCullNoNearPlane : 0u)) : 0u) | (view.casterClass ? kCullNoCasters : 0u) |
+					latch.cullFlags = (view.hasViewProj ? (1u | (view.renderMode == 0xE ? kCullNoNearPlane : 0u)) : 0u) |
 					                  (view.sunEntry ? kCullSunEntry : 0u) | KeyWordOf(view.modeIndex);
 					LatchMapHide(latch);
 					// Occlusion maps use their own minRadius.
@@ -725,10 +725,8 @@ namespace SceneRenderer
 				readyModes[view.modeIndex] = true;
 				NoteCapability(shadowCatalogBuilt, fmt::format("a view of render mode {:#x}", view.renderMode));
 			}
-			if (const auto& states = readyStates[view.modeIndex].Of(view.casterClass != 0); !std::binary_search(states.begin(), states.end(), view.rasterState)) {
-				readyStates[view.modeIndex].Add(view.rasterState, view.casterClass != 0);
+			if (AddRasterState(readyStates[view.modeIndex], view.rasterState))
 				NoteCapability(shadowCatalogBuilt, fmt::format("view {} (mode {:#x}) draws with rasterizer state {}, not in the catalog", view.viewId, view.renderMode, view.rasterState));
-			}
 		}
 		// The occluders stay in the payload on frames that do not draw the map.
 		for (std::uint32_t v = 0; v < kOcclusionViews; ++v)

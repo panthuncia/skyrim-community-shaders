@@ -17,7 +17,6 @@ namespace SceneRenderer
 	namespace
 	{
 		constexpr Engine::Offset kShadowFreeMask{ { 391715 }, { 513748 } };   // RenderShadowmap's free target slices
-		constexpr Engine::Offset kVolumetricCopy{ { 391108 }, { 513334 } };   // 2 when the cascades take a volumetric lighting copy
 		constexpr Engine::Offset kFocusTargetBase{ { 255253 }, { 305513 } };  // the focus views' first slice in target 4
 
 		constexpr std::uint64_t Bit(std::uint32_t a_bit)
@@ -202,7 +201,6 @@ namespace SceneRenderer
 	void ShadowViews::Clear()
 	{
 		views.clear();
-		captures.clear();
 		accumulatorToView.clear();
 		valid = false;
 		candidates = 0;
@@ -212,7 +210,6 @@ namespace SceneRenderer
 	void ShadowViews::AdoptList(const ShadowViews& a_list)
 	{
 		views = a_list.views;
-		captures.assign(views.size(), 0);
 		accumulatorToView = a_list.accumulatorToView;
 		valid = a_list.valid;
 		candidates = 0;
@@ -298,19 +295,17 @@ namespace SceneRenderer
 			AddLightViews(*const_cast<RE::BSShadowLight*>(selected), focusHost ? selection->focusCount : 0u);
 		}
 		PredictTargets();
-		captures.assign(views.size(), 0);
 		valid = true;
 	}
 
 	void ShadowViews::PredictTargets()
 	{
-		// The engine's targets: cascades go to target 2 at their index, after the volumetric copy (target 3) when AE 391108 is 2. Focus views go
+		// The engine's targets: cascades go to target 2 at their index. Focus views go
 		// to target 4, as does a descriptor with target -1, at the free mask's lowest bit (RenderShadowmap AE 107604). Only a clearing
 		// descriptor binds, so a point light's hemisphere 1 draws into hemisphere 0's slice.
 		using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
 		const auto base = REL::Module::get().base();
 		std::uint32_t freeMask = *reinterpret_cast<const std::uint32_t*>(base + kShadowFreeMask);
-		const bool volumetric = *reinterpret_cast<const std::uint32_t*>(base + kVolumetricCopy) == 2;
 		const std::uint32_t focusBase = *reinterpret_cast<const std::uint32_t*>(base + kFocusTargetBase);
 		ankerl::unordered_dense::map<const RE::BSShadowLight*, std::uint32_t> firstTarget;
 		// By the last clearing draw.
@@ -339,7 +334,6 @@ namespace SceneRenderer
 			if (view.kind == Kind::Directional) {
 				view.drawTarget = static_cast<std::uint32_t>(T::kSHADOWMAPS_ESRAM);
 				view.drawSlice = view.descriptor;
-				view.volumetricCopy = volumetric;
 			} else if (view.kind == Kind::Parabolic && view.descriptor == 1) {
 				const auto it = firstTarget.find(view.light);
 				view.drawTarget = it != firstTarget.end() ? it->second : static_cast<std::uint32_t>(descriptor.renderTarget);
