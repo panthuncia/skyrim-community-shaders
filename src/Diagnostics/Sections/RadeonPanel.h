@@ -4,7 +4,6 @@
 // driver connects to it when the game creates its graphics device, so it starts at plugin load and a changed setting
 // (CommunityShaders/AmdGpuCapture.json) applies at the next launch:
 // - Profile: an RGP profile, taken in the middle of a diagnostic capture's window.
-// - Memory trace: the RMV trace of the whole session, with markers at the window's start and end.
 // - Crash dump: an RGD dump and its summaries when the GPU crashes or hangs. The tool outlives the game here to finish the dump; the next
 //   launch stops it.
 // The tool's files go to <SKSE log folder>/AmdGpuCapture/<date>-<time>/, and the capture adds them to its zip under amd/.
@@ -17,7 +16,6 @@ namespace Diagnostics::Sections::Radeon
 	{
 		Off,
 		Profile,        // RGP
-		Memory,         // RMV
 		Crash,          // RGD
 		ProfileTraced,  // RGP with instruction tracing
 		Count

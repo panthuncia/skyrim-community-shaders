@@ -33,12 +33,12 @@ namespace Diagnostics::Sections::Radeon
 	{
 		// A tool that prints nothing holds the game's start no longer than this.
 		constexpr auto kReadyTimeout = std::chrono::seconds(15);
-		// A long session's memory trace takes a while to write.
+		// A profile with instruction tracing takes a while to write.
 		constexpr auto kResultTimeout = std::chrono::minutes(3);
 		constexpr DWORD kQuitTimeoutMs = 3000;
 		// A larger file stays where the tool wrote it, and the manifest names it.
 		constexpr std::uintmax_t kZipLimit = 512ull << 20;
-		// Session folders kept, this one included. Memory traces are large.
+		// Session folders kept, this one included. Traced profiles are large.
 		constexpr std::size_t kKeptSessions = 4;
 		constexpr std::size_t kOutputKept = 256u << 10;
 		constexpr const wchar_t* kToolFolder = L"RadeonDeveloperPanel";
@@ -69,7 +69,6 @@ namespace Diagnostics::Sections::Radeon
 			std::condition_variable changed;
 			State state = State::Off;
 			std::string detail;             // the connected process, or why it failed
-			std::uint32_t connections = 0;  // the process's connections: more than one restarts a memory trace
 			std::uint32_t exitCode = 0;
 			std::vector<Result> results;  // capture replies, in order
 			std::string output;           // the tail of its output
@@ -99,7 +98,7 @@ namespace Diagnostics::Sections::Radeon
 
 		const char* Key(Mode a_mode)
 		{
-			constexpr std::array kKeys{ "off", "profile", "memory", "crash", "profile-traced" };
+			constexpr std::array kKeys{ "off", "profile", "crash", "profile-traced" };
 			static_assert(kKeys.size() == static_cast<std::size_t>(Mode::Count));
 			return kKeys[static_cast<std::size_t>(a_mode)];
 		}
@@ -131,7 +130,7 @@ namespace Diagnostics::Sections::Radeon
 					a_fromSwitch = true;
 					return *mode;
 				}
-				logger::warn("[AMD capture] CS_AMD_GPU_CAPTURE={} is not off, profile, profile-traced, memory or crash; ignored", *value);
+				logger::warn("[AMD capture] CS_AMD_GPU_CAPTURE={} is not off, profile, profile-traced or crash; ignored", *value);
 			}
 			const auto path = SettingPath();
 			std::error_code error;
@@ -145,7 +144,7 @@ namespace Diagnostics::Sections::Radeon
 				return Mode::Off;
 			if (const auto mode = FromKey(found->get<std::string>()))
 				return *mode;
-			logger::warn("[AMD capture] {}: Mode {} is not off, profile, profile-traced, memory or crash; the capture is off", Util::PathHelpers::ToUtf8(path), found->get<std::string>());
+			logger::warn("[AMD capture] {}: Mode {} is not off, profile, profile-traced or crash; the capture is off", Util::PathHelpers::ToUtf8(path), found->get<std::string>());
 			return Mode::Off;
 		}
 
@@ -174,7 +173,7 @@ namespace Diagnostics::Sections::Radeon
 				// In crash mode the tool holds its output back until a crash, so its connection is never seen.
 				return g_session == Mode::Crash ? "running; crash mode shows no connection until a crash" : "running, no graphics device connected";
 			case State::Connected:
-				return "running, connected to " + a_detail + (Get().connections > 1 ? fmt::format(" ({} connections)", Get().connections) : std::string());
+				return "running, connected to " + a_detail;
 			case State::Exited:
 				return fmt::format("exited with code {}", a_exitCode);
 			}
@@ -283,7 +282,6 @@ namespace Diagnostics::Sections::Radeon
 				else
 					a_tool.detail = *name;
 				a_tool.state = State::Connected;
-				++a_tool.connections;
 			} else if (const auto saved = After(a_line, "Trace saved to: ")) {
 				// The next capture would overwrite this one, so it is numbered now. The printed path is not used: its encoding is the tool's choice,
 				// and a user name can be in it.
@@ -293,8 +291,6 @@ namespace Diagnostics::Sections::Radeon
 				std::error_code error;
 				std::filesystem::rename(path, numbered, error);
 				a_tool.results.push_back({ error ? path : numbered, std::string(a_line) });
-			} else if (a_line.contains("Memory trace is not actively tracing")) {
-				a_tool.results.push_back({ {}, "the memory trace was already written this launch (one per launch): " + std::string(a_line) });
 			} else if (a_line.contains("Failed to initialize capture API") || a_line.contains("Failed to get capture API function table") ||
 					   a_line.contains("Failed to initialize capture context")) {
 				a_tool.state = State::StartFailed;
@@ -600,9 +596,6 @@ namespace Diagnostics::Sections::Radeon
 			// The larger trace buffer keeps a busy frame's waves from overflowing it.
 			arguments = L"-m profiling --rgp-instruction-tracing --rgp-sqtt-buffer-size high -o " + quoted(dir / L"profile.rgp");
 			break;
-		case Mode::Memory:
-			arguments = L"-m memory -o " + quoted(dir / L"memory.rmv");
-			break;
 		default:
 			// Enhanced crash analysis stays off on native D3D12, where a crash capture can lock the whole machine.
 			arguments = L"-m crash -o " + quoted(dir / L"crash.rgd") + L" --rgd-text-summary --rgd-json-summary --rgd-expand-markers --rgd-cli-path " +
@@ -633,19 +626,15 @@ namespace Diagnostics::Sections::Radeon
 			{
 				half = false;
 				middle = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<std::int64_t>(a_context.Seconds() * 500.0f));
-				if (g_session == Mode::Off || g_session == Mode::Crash)
+				if (!IsProfile(g_session))
 					return;
 				Tell(a_context, [](std::uint32_t a_id) {
 					auto& tool = Get();
-					{
-						std::lock_guard lock(tool.mutex);
-						if (tool.state != State::Starting && tool.state != State::Listening && tool.state != State::Connected)
-							return;
-						tool.captureId = a_id;
-						tool.requested = false;
-					}
-					if (g_session == Mode::Memory)
-						Send("s dclf-capture-start");
+					std::lock_guard lock(tool.mutex);
+					if (tool.state != State::Starting && tool.state != State::Listening && tool.state != State::Connected)
+						return;
+					tool.captureId = a_id;
+					tool.requested = false;
 				});
 			}
 
@@ -659,20 +648,9 @@ namespace Diagnostics::Sections::Radeon
 
 			void End(Capture::Context& a_context) override
 			{
-				if (g_session == Mode::Off || g_session == Mode::Crash)
-					return;
 				// RequestCapture does nothing when the profile was taken.
-				Tell(a_context, [](std::uint32_t a_id) {
-					{
-						auto& tool = Get();
-						std::lock_guard lock(tool.mutex);
-						if (tool.captureId != a_id)
-							return;
-					}
-					if (g_session == Mode::Memory)
-						Send("s dclf-capture-end");
-					RequestCapture(a_id);
-				});
+				if (IsProfile(g_session))
+					Tell(a_context, &RequestCapture);
 			}
 
 			void Write(Capture::Writer& a_writer) override
@@ -704,8 +682,8 @@ namespace Diagnostics::Sections::Radeon
 					if (!added)
 						a_writer.Note("amd/crash", "ok: no crash dumps in this session or the one before");
 				} else {
-					const auto section = IsProfile(g_session) ? std::string("amd/profile.rgp") : std::string("amd/memory.rmv");
-					const wchar_t* extension = IsProfile(g_session) ? L".rgp" : L".rmv";
+					const std::string section = "amd/profile.rgp";
+					const wchar_t* extension = L".rgp";
 					if (!requested)
 						a_writer.Note(section, "skipped: the tool was not running when the window started");
 					else if (!result) {
@@ -752,7 +730,6 @@ namespace Diagnostics::Sections::Radeon
 		const std::array<const char*, static_cast<std::size_t>(Mode::Count)> labels = {
 			T(TKEY("mode_off"), "Off"),
 			T(TKEY("mode_profile"), "Profile (RGP)"),
-			T(TKEY("mode_memory"), "Memory trace (RMV)"),
 			T(TKEY("mode_crash"), "Crash dump (RGD)"),
 			T(TKEY("mode_profile_traced"), "Profile with instruction tracing (RGP)"),
 		};
@@ -771,8 +748,6 @@ namespace Diagnostics::Sections::Radeon
 				"capture. Applies at the next launch.\n"
 				"Profile: an RGP profile of one frame in the middle of the capture, with each pass named. The game stops for a moment while "
 				"it is taken, and the zip grows by about 100 MB.\n"
-				"Memory trace: an RMV trace of every GPU allocation since the game started, written at the capture's end. It can be "
-				"hundreds of MB.\n"
 				"Crash dump: an RGD dump and its summaries when the GPU crashes or hangs. The GPU runs somewhat slower with it on.\n"
 				"Profile with instruction tracing: the profile, plus the time each shader spends on each instruction. The game stops for "
 				"longer while it is taken, and the file is several times larger; past 512 MB it stays in the tool's folder and the capture "

@@ -105,7 +105,6 @@ overrides the setting. The tool's files are in `AmdGpuCapture\<date>-<time>\` be
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Profile (RGP)                    | One frame's GPU timings from the middle of the window, with pass names on Vulkan. D3D12 has none: RGP reads AMD's marker extension, not D3D12 events. The log gets each pipeline's register use and spills                      |
 | Profile with instruction tracing | The same, with the time per shader instruction. The file is several times larger                                                                                                                                                |
-| Memory trace (RMV)               | Every GPU allocation since the start. It grows with the session                                                                                                                                                                 |
 | Crash dump (RGD)                 | A dump when the GPU crashes or hangs. Don't ask for it lightly: the tool has frozen games at start, and on D3D12 it once locked a machine, so its detailed analysis is off there. The tool outlives the game to finish the dump |
 
 **"Intel GPU capture"** (Vulkan only, `CS_INTEL_GPU_CAPTURE`) adds the driver's own counters. The first start with it compiles every pipeline again.

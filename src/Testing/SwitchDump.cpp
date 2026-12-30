@@ -40,7 +40,7 @@ namespace Testing
 			{ .name = "BASICRHI_LIST_LIFETIME", .key = "org.list_lifetime", .type = Int, .defaultValue = "0" },
 			{ .name = "BASICRHI_LOCAL_BUDGET_MIB", .key = "org.local_budget_mib", .type = Int, .defaultValue = "0" },
 			{ .name = "BASICRHI_UNBOUND_HEAPS_CHECK", .key = "org.unbound_heaps_check", .type = Int, .defaultValue = "0" },
-			{ .name = "CS_AMD_GPU_CAPTURE", .type = Enum, .defaultValue = "off", .choices = "off|profile|memory|crash" },
+			{ .name = "CS_AMD_GPU_CAPTURE", .type = Enum, .defaultValue = "off", .choices = "off|profile|profile-traced|crash" },
 			{ .name = "CS_CAPTURE_BUDGET_MB", .defaultValue = "512" },
 			{ .name = "CS_CAPTURE_POSES", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_DCLF", .key = "dclf.enabled", .type = Bool, .defaultValue = "1" },
