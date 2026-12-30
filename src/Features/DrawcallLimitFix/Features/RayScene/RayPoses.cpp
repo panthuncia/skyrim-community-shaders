@@ -33,33 +33,28 @@ namespace DCLF::Features::RayScene
 			       a_left.lowered == a_right.lowered && (a_left.skin == a_right.skin || *a_left.skin == *a_right.skin);
 		}
 
-		/** @brief The fade is measured from the tree's node. Its object is all that is known here, which has the node's place. */
-		bool PastWind(const DrawnChanges& a_changes, const PoseRun& a_poses, const PoseCandidate& a_body)
-		{
-			const auto* placement = a_changes.Placement(a_body.key.skin->slot);
-			if (!placement || !(placement->bound[3] >= 0.0f && placement->bound[3] < FLT_MAX))
-				return false;
-			const float origin[3] = { placement->world[3], placement->world[7], placement->world[11] };
-			// The rows' distance comes from an approximate root.
-			const float reach = a_poses.windReach * 1.01f;
-			return Distance(a_poses.windEye, origin) > reach && Distance(a_poses.windEye, placement->bound) - placement->bound[3] > reach;
-		}
-
-		bool InFullWind(const DrawnChanges& a_changes, const PoseRun& a_poses, const PoseCandidate& a_body)
-		{
-			const auto* placement = a_changes.Placement(a_body.key.skin->slot);
-			if (!placement || !(placement->bound[3] >= 0.0f && placement->bound[3] < FLT_MAX))
-				return false;
-			const float origin[3] = { placement->world[3], placement->world[7], placement->world[11] };
-			const float full = a_poses.windFadeStart * 0.99f;
-			return Distance(a_poses.windEye, origin) < full && Distance(a_poses.windEye, placement->bound) + placement->bound[3] < full;
-		}
-
-		/** @brief Trees that are not tree forms have the wind's shading too, and it holds them bent. */
-		bool ClockStands(const std::vector<std::uint32_t>& a_still, const DeformJob& a_job)
+		/** @brief Null when the job's listing is not the slot's newest. */
+		const TreeWind::ListedTree* TreeOf(const std::vector<TreeWind::ListedTree>* a_trees, const DeformJob& a_job)
 		{
 			// The entry is the tree's slot plus one.
-			return a_job.tree && a_job.tree <= a_still.size() && a_still[a_job.tree - 1] == a_job.generation;
+			if (!a_trees || !a_job.tree || a_job.tree > a_trees->size())
+				return nullptr;
+			const auto& tree = (*a_trees)[a_job.tree - 1];
+			return tree.generation == a_job.generation ? &tree : nullptr;
+		}
+
+		/** @brief What the wind rows' entry of a tree changes with. */
+		std::uint64_t WindKeyOf(const PoseRun& a_poses, const TreeWind::ListedTree& a_tree, std::uint64_t a_counts)
+		{
+			// TreeWindCS takes the distance from an approximate root, which is less than this share off.
+			constexpr float kRootError = 0.002f;
+			const float distance = Distance(a_poses.windEye, a_tree.position.data());
+			if (distance > a_poses.windReach * (1.0f + kRootError))
+				return PoseKey::kRest;
+			// Trees that are not tree forms have the wind's shading too, and it holds them bent.
+			if (!a_tree.clockStands)
+				return a_counts;
+			return distance < a_poses.windFadeStart * (1.0f - kRootError) ? PoseKey::kConstant : PoseKey::kFades | a_poses.windFades;
 		}
 
 		/** @brief The nearest a_body can be to the eye. 0 while it is not known. */
@@ -163,15 +158,17 @@ namespace DCLF::Features::RayScene
 		auto& census = a_poses.census;
 		// A refit keeps the tree of the pose it was built in, which serves another pose worse. So each run builds one refitted structure anew.
 		const PoseCandidate* oldest = nullptr;
-		const auto still = TreeWind::StillListings();
+		const auto trees = TreeWind::ListedTrees();
 		for (auto& body : a_poses.candidates) {
 			auto& pose = *body.pose;
 			// Dead trees have the wind's shading, but no vertex that takes any of it.
-			if (body.key.skin->sways && (pose.swayWeight.load(std::memory_order_relaxed) == 0.0f || (body.key.wind >= PoseKey::kCounts && PastWind(a_changes, a_poses, body)))) {
+			if (body.key.skin->sways && pose.swayWeight.load(std::memory_order_relaxed) == 0.0f)
 				body.key.wind = PoseKey::kRest;
+			else if (body.key.wind >= PoseKey::kCounts)
+				if (const auto* tree = TreeOf(trees.get(), body.job))
+					body.key.wind = WindKeyOf(a_poses, *tree, body.key.wind);
+			if (body.key.wind == PoseKey::kRest)
 				body.key.listing = 0;
-			} else if (body.key.wind >= PoseKey::kCounts && still && ClockStands(*still, body.job))
-				body.key.wind = InFullWind(a_changes, a_poses, body) ? PoseKey::kConstant : PoseKey::kFades | a_poses.windFades;
 			// A run that is not recorded by now may still be let go. Posing the object again costs less than waiting to know.
 			if (pose.run) {
 				pose.held = pose.held && pose.run->recorded.load(std::memory_order_acquire);
