@@ -137,7 +137,6 @@ namespace DCLF::Features::Lod::LodGates
 		}
 
 		std::uintptr_t HandleSlot(Kind a_kind) { return a_kind == Kind::Object ? 0x10 : 0x08; }
-		std::uintptr_t MapHandleSlot(Kind a_kind) { return a_kind == Kind::Object ? 0x28 : 0x20; }
 
 		// AE 31839's test before a detach.
 		bool HandleReady(std::uintptr_t a_handle) { return HandleLoaded(*reinterpret_cast<const volatile std::uint32_t*>(a_handle + 0x0C)); }
@@ -426,6 +425,10 @@ namespace DCLF::Features::Lod::LodGates
 					a_side.pending.erase(it);
 		}
 
+		// Whether the engine made a held block its node's current one again. The map's slot does not count: it shares the handle of
+		// every block of the map's level, and AE 31839 detaches such a block all the same.
+		bool Reused(const Block& a_block) { return At<std::uintptr_t>(a_block.node, HandleSlot(a_block.kind)) == a_block.handle; }
+
 		// Releases a held block the way AE 31839 would have. Blocks are cached per node, so if the node points at
 		// the handle again we only drop our reference. During a flip the release waits for a later drain.
 		void ReleaseHeld(EngineSide& a_side, const Block& a_block, bool a_force)
@@ -437,11 +440,9 @@ namespace DCLF::Features::Lod::LodGates
 			// AE 31839's memory context, so the engine's allocation accounting treats this release as its own.
 			const Engine::ScopedMemoryContext context(0x55);
 			const auto handoff = a_block.handoff.load(std::memory_order_relaxed);
-			const bool reused = At<std::uintptr_t>(a_block.node, HandleSlot(a_block.kind)) == a_block.handle ||
-			                    At<std::uintptr_t>(a_block.node, MapHandleSlot(a_block.kind)) == a_block.handle;
 			// A handed-off block only drops its reference.
 			if (handoff != kHandedOff) {
-				if (reused) {
+				if (Reused(a_block)) {
 					// A reattach no thunk saw. Visibility stays with the engine.
 					if (!a_side.pending.contains(a_block.block))
 						PostKept(a_block.token, a_block.nodes);
@@ -495,9 +496,7 @@ namespace DCLF::Features::Lod::LodGates
 			a_side.orphans = true;
 			for (const auto& block : a_gate.outgoing) {
 				EraseIfHeldBy(a_side, block.block, a_gate.token);
-				const bool reused = At<std::uintptr_t>(block.node, HandleSlot(block.kind)) == block.handle ||
-				                    At<std::uintptr_t>(block.node, MapHandleSlot(block.kind)) == block.handle;
-				if (a_into && !reused && block.handoff.load(std::memory_order_relaxed) == kOwned) {
+				if (a_into && !Reused(block) && block.handoff.load(std::memory_order_relaxed) == kOwned) {
 					auto& moved = a_into->outgoing.emplace_back(block);
 					moved.handoff.store(kOwned, std::memory_order_relaxed);
 				} else
