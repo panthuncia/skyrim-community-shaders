@@ -177,9 +177,6 @@ namespace RenderGraph::Engine::Native
 	/** @brief 0 without an adapter. */
 	std::uint64_t AdapterLuid();
 
-	/** @brief Four 16-bit parts from the highest down, or 0. */
-	std::uint64_t AdapterDriverVersion();
-
 	/** @brief Null before the native device exists. */
 	HWND Window();
 

@@ -717,15 +717,6 @@ namespace RenderGraph::Engine::Native
 		return g_adapterLuid;
 	}
 
-	uint64_t AdapterDriverVersion()
-	{
-		LARGE_INTEGER version{};
-		// The one interface DXGI gives the driver's version for.
-		if (!g_device || !g_device->adapter || FAILED(g_device->adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version)))
-			return 0;
-		return static_cast<uint64_t>(version.QuadPart);
-	}
-
 	HWND Window()
 	{
 		return g_device ? g_device->window : nullptr;

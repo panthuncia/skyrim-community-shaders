@@ -220,7 +220,7 @@ public:
 		std::string driver;               // decoded
 		std::uint32_t apiVersion = 0;
 		float timestampPeriodNs = 0.0f;          // 0 on D3D12
-		std::uint64_t dedicatedVideoMemory = 0;  // 0 on Vulkan
+		std::uint64_t dedicatedVideoMemory = 0;
 	};
 	/** @brief Any thread. */
 	static DeviceDescription Describe();
