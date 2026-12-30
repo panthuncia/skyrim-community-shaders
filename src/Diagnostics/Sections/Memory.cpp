@@ -1,7 +1,4 @@
 // The capture's memory sections and environment.json's device part.
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "SectionsInternal.h"
 
 #include "Diagnostics/Memory/AddressSpace.h"
@@ -15,17 +12,14 @@
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
 #include "Utils/SystemInfo.h"
-#include "Vram/GraphMemory.h"
 #include "Vram/Target.h"
 #include "Vram/VramLedger.h"
 
 #include <BasicTelemetry/ProcessMemory.h>
-#include <OpenRenderGraph/Host/HostAccess.h>
 
 #include <dxgi1_6.h>
 
 #include <algorithm>
-#include <optional>
 
 namespace Diagnostics::Sections
 {
@@ -33,71 +27,22 @@ namespace Diagnostics::Sections
 	{
 		constexpr double kMiB = 1024.0 * 1024.0;
 
-		std::optional<rhi::Device> GraphDevice()
-		{
-			auto& runtime = RenderGraphRuntime::Get();
-			auto* host = runtime.IsActive() ? runtime.Host() : nullptr;
-			if (!host)
-				return std::nullopt;
-			return org::host::Device(*host);
-		}
-
-		json LedgerJson(const LiveMemoryFeatureInfo& a_live)
-		{
-			static constexpr const char* kSites[] = { "root-constant pages", "preprocess pages", "descriptor heaps", "buffers", "textures", "heaps", "imports", "other" };
-			static constexpr const char* kKinds[] = { "device-local", "ReBAR", "system" };
-			static_assert(std::size(kSites) == static_cast<std::size_t>(LiveMemorySite::Count));
-			static_assert(std::size(kKinds) == static_cast<std::size_t>(LiveMemoryKind::Count));
-			json ledger = json::array();
-			for (std::size_t site = 0; site < std::size(kSites); ++site)
-				for (std::size_t kind = 0; kind < std::size(kKinds); ++kind)
-					if (a_live.allocations[site][kind])
-						ledger.push_back({ { "site", kSites[site] }, { "kind", kKinds[kind] }, { "allocations", a_live.allocations[site][kind] },
-							{ "bytes", a_live.bytes[site][kind] } });
-			return ledger;
-		}
-
 		/** @brief Any thread. */
-		std::string MemoryJson(Luid a_adapter)
+		std::string MemoryJson()
 		{
 			using namespace basic_telemetry::process_memory;
-			json j;
+			const auto [low, high] = GameAdapter();
 			const auto process = ReadProcess();
 			const auto system = ReadSystem();
-			const auto gpu = ReadGpu(a_adapter.low, a_adapter.high);
+			const auto gpu = ReadGpu(low, high);
+			json j;
 			j["summary"] = { { "note",
 								 "MB. vram: this process's video memory as the kernel counts it; sharedGpu: system memory the GPU maps for it; private: "
 								 "the process's commit charge (RAM and page file, sharedGpu included); workingSet: its pages in RAM now" },
 				{ "vramMB", gpu.localUsage / kMiB }, { "vramBudgetMB", gpu.localBudget / kMiB }, { "sharedGpuMB", gpu.nonLocalUsage / kMiB },
-				{ "sharedGpuBudgetMB", gpu.nonLocalBudget / kMiB }, { "privateMB", process.privateBytes / kMiB }, { "workingSetMB", process.workingSet / kMiB },
-				{ "ramAvailableMB", system.ramAvailable / kMiB }, { "commitAvailableMB", system.commitAvailable / kMiB } };
-			if (process.valid)
-				j["process"] = { { "workingSet", process.workingSet }, { "peakWorkingSet", process.peakWorkingSet }, { "privateBytes", process.privateBytes },
-					{ "pagefileUsage", process.pagefileUsage }, { "peakPagefileUsage", process.peakPagefileUsage }, { "pageFaults", process.pageFaults } };
-			if (system.valid)
-				j["system"] = { { "memoryLoadPercent", system.memoryLoad }, { "ramTotal", system.ramTotal }, { "ramAvailable", system.ramAvailable },
-					{ "commitLimit", system.commitLimit }, { "commitAvailable", system.commitAvailable }, { "virtualTotal", system.virtualTotal },
-					{ "virtualAvailable", system.virtualAvailable } };
-			if (gpu.valid)
-				j["kernelGpu"] = { { "luid", fmt::format("{:08X}:{:08X}", static_cast<std::uint32_t>(gpu.luidHigh), gpu.luidLow) }, { "localUsage", gpu.localUsage },
-					{ "localBudget", gpu.localBudget }, { "localReservation", gpu.localReservation }, { "localAvailable", gpu.localAvailable },
-					{ "nonLocalUsage", gpu.nonLocalUsage }, { "nonLocalBudget", gpu.nonLocalBudget }, { "nonLocalReservation", gpu.nonLocalReservation },
-					{ "nonLocalAvailable", gpu.nonLocalAvailable } };
-			else
-				j["kernelGpu"] = "unavailable: D3DKMTQueryVideoMemoryInfo did not answer";
-			// BasicRHI's segment groups (the graph device's budget query) and its live ledger.
-			const auto org = Vram::GraphMemory::ReadHeaps();
-			const auto segment = [](const Vram::GraphMemory::Segment& a_segment) {
-				return json{ { "capacity", a_segment.capacity }, { "usage", a_segment.usage }, { "budget", a_segment.budget }, { "usageAtBudget", a_segment.usageAtBudget },
-					{ "allocatorBlocks", a_segment.allocatorBlocks }, { "allocatorUsed", a_segment.allocatorUsed } };
-			};
-			if (org.local.valid)
-				j["graphDevice"] = { { "local", segment(org.local) }, { "system", segment(org.system) } };
-			if (const auto device = GraphDevice()) {
-				const auto live = device->LiveMemoryStats();
-				if (live.counted)
-					j["basicRhiLedger"] = LedgerJson(live);
-			}
+				{ "sharedGpuBudgetMB", gpu.nonLocalBudget / kMiB }, { "privateMB", process.privateBytes / kMiB }, { "peakPrivateMB", process.peakPagefileUsage / kMiB },
+				{ "workingSetMB", process.workingSet / kMiB }, { "ramTotalMB", system.ramTotal / kMiB }, { "ramAvailableMB", system.ramAvailable / kMiB },
+				{ "commitLimitMB", system.commitLimit / kMiB }, { "commitAvailableMB", system.commitAvailable / kMiB } };
 			return Capture::JsonText(j);
 		}
 
@@ -122,68 +67,6 @@ namespace Diagnostics::Sections
 				{ "onScreenOffset", settings.visibleOffset } };
 			return Capture::JsonText(j);
 		}
-
-		/** @brief Render thread. */
-		void WriteDriverFiles(Capture::Context& a_context)
-		{
-			const auto device = GraphDevice();
-			if (!device) {
-				a_context.Note("end/driver-memory.json", "skipped: no render graph device");
-				a_context.Note("end/live-memory.csv", "skipped: no render graph device");
-				return;
-			}
-			json j;
-			j["backend"] = RenderGraph::Backend::Name(RenderGraph::Backend::Active());
-			const auto objects = device->DriverObjectStats();
-			if (objects.counted)
-				j["objects"] = { { "pipelines", objects.pipelines }, { "commandPools", objects.commandPools }, { "commandBuffers", objects.commandBuffers },
-					{ "queryPools", objects.queryPools }, { "queries", objects.queries } };
-			else
-				j["objects"] = "not counted by this backend";
-			std::string reportNote;
-			if (objects.memoryReport) {
-				json report = json::array();
-				for (std::uint32_t i = 0; i < objects.reportEntries && i < DriverObjectsFeatureInfo::kMaxReportEntries; ++i) {
-					const auto& entry = objects.report[i];
-					report.push_back({ { "objectType", entry.objectType }, { "heap", entry.heapIndex }, { "count", entry.count }, { "bytes", entry.bytes } });
-				}
-				j["deviceMemoryReport"] = std::move(report);
-				if (objects.reportEntriesLeftOut)
-					j["deviceMemoryReportLeftOut"] = objects.reportEntriesLeftOut;
-				reportNote = "ok";
-			} else if (RenderGraph::Backend::IsD3D12())
-				reportNote = "skipped: D3D12 has no device memory report";
-			else
-				reportNote = "skipped: the device has no VK_EXT_device_memory_report, or BASICRHI_DEVICE_MEMORY_REPORT=0 turned it off";
-			j["deviceMemoryReportState"] = reportNote;
-			const auto answer = a_context.Expect("end/driver-memory.json");
-			answer->File("end/driver-memory.json", Capture::JsonText(j));
-			answer->Done();
-			a_context.Note("end/driver-memory.json/deviceMemoryReport", reportNote);
-
-			const auto csv = a_context.Folder("end") / "live-memory.csv";
-			const auto result = device->WriteLiveMemoryCsv(Util::PathHelpers::ToUtf8(csv).c_str());
-			if (result == rhi::Result::Ok)
-				a_context.Note("end/live-memory.csv", "ok (and live-memory.csv.resources.csv)");
-			else if (result == rhi::Result::Unsupported)
-				a_context.Note("end/live-memory.csv", "skipped: the backend writes no live memory files");
-			else
-				a_context.Note("end/live-memory.csv", "failed: BasicRHI could not write the files");
-		}
-
-		class ProcessMemory final : public Capture::Contributor
-		{
-		public:
-			void Begin(Capture::Context& a_context) override { Take(a_context, "start"); }
-			void End(Capture::Context& a_context) override { Take(a_context, "end"); }
-
-		private:
-			static void Take(Capture::Context& a_context, std::string a_label)
-			{
-				a_context.RunOn(Capture::Thread::Worker, a_label + "/memory.json",
-					[a_label, adapter = GameAdapter()](Capture::Answer& a_answer) { a_answer.File(a_label + "/memory.json", MemoryJson(adapter)); });
-			}
-		};
 
 		/** @brief After the window, since summing Windows' heaps holds up the threads that allocate. */
 		class OwnedMemory final : public Capture::Contributor
@@ -229,20 +112,6 @@ namespace Diagnostics::Sections
 			}
 		};
 
-		class VideoMemory final : public Capture::Contributor
-		{
-		public:
-			void Begin(Capture::Context& a_context) override { Take(a_context, "start"); }
-			void End(Capture::Context& a_context) override { Take(a_context, "end"); }
-
-		private:
-			static void Take(Capture::Context& a_context, const std::string& a_label)
-			{
-				const auto name = a_label + "/vram";
-				a_context.RunOn(Capture::Thread::Render, name, [a_label, name](Capture::Answer& a_answer) { a_answer.File(a_label + "/vram.json", Vram::JsonText(), name); });
-			}
-		};
-
 		/** @brief Counted on each side over the frames after the window's start and end. */
 		class HolderTable final : public Capture::Contributor
 		{
@@ -264,11 +133,6 @@ namespace Diagnostics::Sections
 			}
 		};
 
-		class DriverFiles final : public Capture::Contributor
-		{
-		public:
-			void Begin(Capture::Context& a_context) override { WriteDriverFiles(a_context); }
-		};
 	}
 
 	Luid GameAdapter()
@@ -279,12 +143,12 @@ namespace Diagnostics::Sections
 
 	void RegisterMemory()
 	{
-		Capture::Register({ .name = "memory" }, std::make_unique<ProcessMemory>());
+		using Capture::Moment, Capture::Thread;
+		Capture::RegisterSnapshot("memory.json", Thread::Worker, Moment::StartAndEnd, [](std::string_view) { return MemoryJson(); });
 		Capture::Register({ .name = "memory owners", .stage = Capture::Stage::Finish }, std::make_unique<OwnedMemory>());
 		Capture::Register({ .name = "texture-streaming" }, std::make_unique<StreamedTextures>());
-		Capture::Register({ .name = "vram" }, std::make_unique<VideoMemory>());
+		Capture::RegisterSnapshot("vram.json", Thread::Render, Moment::StartAndEnd, [](std::string_view) { return Vram::JsonText(); });
 		Capture::Register({ .name = "holders" }, std::make_unique<HolderTable>());
-		Capture::Register({ .name = "driver files", .stage = Capture::Stage::Finish }, std::make_unique<DriverFiles>());
 	}
 
 	json DeviceJson()
