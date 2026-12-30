@@ -10,25 +10,22 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Each view needs single bits that neither Core nor an earlier view has.
-		void TakeViewBits(const char* a_family, std::size_t a_index, std::uint8_t a_phase, std::uint32_t a_viewBit, std::uint32_t& a_phases, std::uint32_t& a_viewBits)
+		// Each feature's view needs single bits that neither Core nor an earlier view has.
+		void TakeViewBits(std::size_t a_index, std::uint8_t a_phase, std::uint32_t a_viewBit, std::uint32_t& a_phases, std::uint32_t& a_viewBits)
 		{
 			if (!std::has_single_bit(static_cast<std::uint32_t>(a_phase)) || (a_phase & a_phases) || !std::has_single_bit(a_viewBit) || (a_viewBit & a_viewBits))
-				Refuse("{} {} has a set phase ({:#x}) or view bit ({:#x}) that is none, more than one, or Core's or another view's", a_family, a_index, a_phase, a_viewBit);
+				Refuse("view {} has a set phase ({:#x}) or view bit ({:#x}) that is none, more than one, or Core's or another view's", a_index, a_phase, a_viewBit);
 			a_phases |= a_phase;
 			a_viewBits |= a_viewBit;
 		}
 
-		void CheckViewBits(const ViewSet& a_views, const ShadowViewSet& a_shadow)
+		void CheckViewBits(const ViewSet& a_views)
 		{
-			std::uint32_t phases = kCoreSetPhases;
+			std::uint32_t phases = kCoreSetPhases | kOccluderSetPhases;
 			std::uint32_t viewBits = Draws::kCoreViewBits;
 			for (std::size_t v = 0; v < a_views.views.size(); ++v)
 				if (const auto& entry = a_views.views[v]; entry.registered && entry.phase)
-					TakeViewBits("view", v, entry.phase, entry.viewBit, phases, viewBits);
-			for (std::size_t m = 0; m < a_shadow.maps.size(); ++m)
-				if (const auto& map = a_shadow.maps[m]; map.registered)
-					TakeViewBits("occlusion map", m, map.phase, map.viewBit, phases, viewBits);
+					TakeViewBits(v, entry.phase, entry.viewBit, phases, viewBits);
 		}
 
 		void AddPhaseBits(ViewBitTable& a_table, std::uint8_t a_phase, std::uint32_t a_viewBits)
@@ -62,7 +59,7 @@ namespace SceneRenderer::Extensions
 
 	void ResolveViewBits()
 	{
-		CheckViewBits(Views(), ShadowViewsSet());
+		CheckViewBits(Views());
 		ViewBitTable table;
 		DeriveViewBits(Views(), ShadowViewsSet(), table);
 		Detail::resolvedViewBits = table;

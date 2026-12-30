@@ -18,11 +18,4 @@ namespace SceneRenderer::Api
 		EpochCommit,               // inside that epoch's commit, whose run is CurrentRun: that view's work alone
 		Count,
 	};
-
-	/** @brief A view's set phase and GPU cull view bit. Neither may be Core's or another view's. */
-	struct ViewBits
-	{
-		std::uint8_t phase = 0;
-		std::uint32_t viewBit = 0;
-	};
 }

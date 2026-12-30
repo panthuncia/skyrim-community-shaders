@@ -379,10 +379,8 @@ namespace SceneRenderer
 					UseSlotLayouts(latchBlock, latchLayout, target, latchRun, !Draws::LatchRegionsHeld::Hold(held, std::size_t(latchLayout.MapRows()) * 2 + 1), latch);
 					WriteBucketTable(latchBlock, latchLayout, latchRun, slot, shapeView.buckets, !Draws::LatchRegionsHeld::Hold(held, std::size_t(slot) * 2), latch);
 					latchBlock.WriteValue(latchRun, slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);
-					// The sky occluder and precipitation mask, as ViewBatches.cpp assigns them.
-					if (a_direct && (map.viewBit == (1u << 5) || map.viewBit == (1u << 6)))
-						a_direct->push_back({ map.viewBit == (1u << 5) ? Direct::ViewType::SkyOccluder : Direct::ViewType::PrecipOccluder, slot,
-							static_cast<std::uint32_t>(index), latch });
+					if (a_direct)
+						a_direct->push_back({ Direct::OccluderViewType(v), slot, static_cast<std::uint32_t>(index), latch });
 					latched |= 1u << v;
 					if (index < 64)
 						a_active |= 1ull << index;

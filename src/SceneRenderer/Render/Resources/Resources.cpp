@@ -998,10 +998,8 @@ namespace SceneRenderer
 		a_dsv = nullptr;
 		constexpr auto target = static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kPRECIPITATION_OCCLUSION_MAP);
 		const auto& map = Extensions::OcclusionMapOf(a_view);
-		if (map.target == Api::OcclusionTarget::ImportedTexture) {
+		if (map.importTarget) {
 			// Native lends the feature's own texture no slot of the engine's depth table, so target 10 holds the engine's mask there.
-			if (!map.importTarget)
-				return false;
 			Api::OcclusionTargetImport request;
 			map.importTarget(request);
 			if (!request.supplied)
@@ -1051,7 +1049,7 @@ namespace SceneRenderer
 		desc.hasSRV = true;
 		desc.srvFormat = rhi::helpers::DepthReadFormat(desc.format);
 		static constexpr const char* kNames[kFirstOcclusionTarget] = { "DCLF shadow maps (ESRAM)", "DCLF shadow maps" };
-		const char* name = IsOcclusionTarget(a_index) ? Extensions::OcclusionMapOf(a_index - kFirstOcclusionTarget).targetName.c_str() : kNames[a_index];
+		const char* name = IsOcclusionTarget(a_index) ? Extensions::OcclusionMapOf(a_index - kFirstOcclusionTarget).name.c_str() : kNames[a_index];
 		auto imported = FrameAnchors::ShareImage(a_texture, info.image, desc, name);
 		if (!imported)
 			return ShadowNotReady(ShadowWait::MapImport, "the shadow map could not be imported (not in the general layout?)");

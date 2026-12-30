@@ -3,8 +3,6 @@
 // Occlusion maps and shadow sources, all drawn by Core's one shadow engine. Casters are keyed by the engine's render mode, so sources
 // own no phase or view bit.
 
-#include "SceneRenderer/Api/ViewCommon.h"
-
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -26,35 +24,23 @@ namespace SceneRenderer::Api
 		Precipitation,
 		Count,
 	};
-	/** @brief The engine's precipitation mask or a texture the feature imports. */
-	enum class OcclusionTarget : std::uint8_t
-	{
-		EngineMask,
-		ImportedTexture,
-	};
-	struct OcclusionLabels
-	{
-		std::string_view list, report, target;
-	};
 	/**
-	 * @brief An occlusion map, DCLF's while `available` is set.
+	 * @brief An occlusion map DCLF draws. Core gives each its set phase and view bit.
 	 *
+	 * - name: of the map's texture when it is imported.
 	 * - technique: pure, per walked non-LOD Lighting object. The Utility technique to draw it with, or 0 if it occludes nothing.
 	 *   LOD never occludes, because the engine's mask cull does not visit the LOD root.
 	 * - minRadius: skip objects with a bound radius of 32 or less, matching Skylighting's size test.
 	 * - floorHeight: skip objects wholly below this height, since they cannot block any probe's view of the sky.
-	 * - importTarget: called once, Precipitation first, then Sky.
+	 * - importTarget: for a map in a texture of the feature's, called once. Without it the map is the engine's precipitation mask.
 	 */
 	struct OcclusionMapContribution
 	{
 		OcclusionMap map = OcclusionMap::Count;
-		const bool* available = nullptr;
-		ViewBits bits;
+		std::string_view name;
 		std::uint32_t (*technique)(const OccluderLeaf& a_leaf) = nullptr;
 		bool minRadius = false;
 		float (*floorHeight)() = nullptr;
-		OcclusionTarget target = OcclusionTarget::EngineMask;
-		OcclusionLabels labels;
 		void (*importTarget)(OcclusionTargetImport& a_import) = nullptr;
 		void (*camera)(OcclusionCamera& a_camera) = nullptr;
 	};

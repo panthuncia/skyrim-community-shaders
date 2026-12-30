@@ -71,6 +71,11 @@ namespace SceneRenderer::Direct
 	{
 		return static_cast<ViewType>(static_cast<std::uint32_t>(ViewType::ViewSetFirst) + a_view.index);
 	}
+	/** @brief a_map: Api::OcclusionMap's order. */
+	constexpr ViewType OccluderViewType(std::uint32_t a_map)
+	{
+		return static_cast<ViewType>(static_cast<std::uint32_t>(ViewType::SkyOccluder) + a_map);
+	}
 	constexpr bool IsViewSetType(ViewType a_type)
 	{
 		return a_type >= ViewType::ViewSetFirst && a_type < ViewType::Water;

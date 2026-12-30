@@ -144,9 +144,12 @@ namespace SceneRenderer::Draws
 
 	constexpr std::uint32_t kStreamVertexBytes = 16;
 
+	// The occlusion maps' view bits, in Api::OcclusionMap's order. The shaders compare them with the latch's and never name them.
+	constexpr std::uint32_t kViewSkyOccluder = 1u << 5;
+	constexpr std::uint32_t kViewPrecipOccluder = 1u << 6;
 	/** @brief A feature's view bit must be none of these. */
-	constexpr std::uint32_t kCoreViewBits = kViewMainCull | kViewMain | kViewSunCaster | kViewSpotCaster | kViewPointCaster | kViewDecal |
-	                                        kViewForward | kViewRefraction | kViewWater;
+	constexpr std::uint32_t kCoreViewBits = kViewMainCull | kViewMain | kViewSunCaster | kViewSpotCaster | kViewPointCaster | kViewSkyOccluder |
+	                                        kViewPrecipOccluder | kViewDecal | kViewForward | kViewRefraction | kViewWater;
 	// Depth culls every candidate; colour draws members and every decal's slot.
 	constexpr std::uint32_t kDepthViewBits = kViewMainCull;
 	constexpr std::uint32_t kColourViewBits = kViewMain | kViewDecal | kViewForward | kViewRefraction | kViewWater;
