@@ -1,7 +1,4 @@
 #include "Features/DrawcallLimitFix/Features/TextureStreaming/TextureStreaming.h"
-#include "Snapshot/EngineReads.h"
-#include "Snapshot/FrameCamera.h"
-#include "Snapshot/Publication.h"
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/Textures/TextureFeedback.h"
@@ -12,7 +9,6 @@
 #include "SceneRenderer/Render/Direct/Direct.h"
 #include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Runtime/SceneGraph.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
@@ -20,7 +16,6 @@
 #include "TextureStreaming/Policy.h"
 #include "TextureStreaming/Streamer.h"
 
-#include <ORGModuleServices/Async/LatestSlot.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -32,58 +27,18 @@ namespace DCLF::Features::Streaming
 {
 	namespace
 	{
-		struct CameraView
-		{
-			float eye[3]{};
-			float forward[3]{ 1.0f, 0.0f, 0.0f };
-			float cosine = -1.0f;  // of its corner's angle from the axis
-			float pixelsPerRadian = 0.0f;
-		};
-		struct Cameras
-		{
-			CameraView shown;
-			// The last camera that showed the world differs while the world map hides it: the objects keep that camera's textures, so the map closes on
-			// a sharp world.
-			CameraView world;
-			bool worldHidden = false;
-		};
-		org::async::LatestSlot<Cameras> cameraSlot;
-
-		// The render thread's only part in the demand: the worker reads a camera a frame.
 		void Commit(const Api::CommitContext& a_commit)
 		{
-			if (a_commit.kind != Api::CommitKind::Colour)
-				return;
-			TextureFeedback::NoteColourCommit();
-			// Turned by late look.
-			const auto& view = Snapshot::FrameCamera::View();
-			if (!Snapshot::Current() || !view.valid)
-				return;
-			const auto& position = view.position;
-			const auto& rotation = view.rotation;
-			const auto& frustum = view.frustum;
-			static Cameras latest;  // the render thread's
-			auto& camera = latest.shown;
-			camera.eye[0] = position.x;
-			camera.eye[1] = position.y;
-			camera.eye[2] = position.z;
-			const auto [screenWidth, screenHeight] = RE::BSGraphics::Renderer::GetScreenSize();
-			const float top = frustum.fTop;
-			if (top > 0.0f) {
-				camera.pixelsPerRadian = static_cast<float>(screenHeight) / (2.0f * top);
-				camera.cosine = 1.0f / std::sqrt(1.0f + top * top + frustum.fRight * frustum.fRight);
-			}
-			for (std::size_t i = 0; i < 3; ++i)
-				camera.forward[i] = rotation.entry[i][0];
-			latest.worldHidden = Scene::FrameView::Get().MapHidesWorld();
-			if (!latest.worldHidden)
-				latest.world = camera;
-			cameraSlot.Post(std::make_unique<Cameras>(latest));
+			if (a_commit.kind == Api::CommitKind::Colour)
+				TextureFeedback::NoteColourCommit();
 		}
 
-		// The bounds and the cameras the worker last took.
-		std::unique_ptr<Cameras> cameras;
+		// The last answer of the frame values: the objects' bounds and the camera they were drawn with.
 		std::unique_ptr<Direct::SnapshotSpheres> spheres;
+		Direct::SphereCamera shownCamera;
+		// The last camera that showed the world differs while the world map hides it: the objects keep that camera's textures, so the map closes on
+		// a sharp world.
+		Direct::SphereCamera worldCamera;
 		std::vector<float> materialFootprint;  // what estimates from distance ask of each material
 		std::vector<float> visibleFootprint;   // what is on screen asks of it
 		std::vector<std::uint32_t> touched;
@@ -154,10 +109,14 @@ namespace DCLF::Features::Streaming
 		// The finest footprint of each material's objects, measured by the shaders, else estimated. Off the frame's path, from immutable tables.
 		bool Demand(TextureStreaming::DemandSink& a_sink)
 		{
-			if (auto taken = FrameValues::Get().TakeSpheres(FrameValues::SphereReader::Streaming))
+			if (auto taken = FrameValues::Get().TakeSpheres(FrameValues::SphereReader::Streaming)) {
 				spheres = std::move(taken);
-			if (auto taken = cameraSlot.Take())
-				cameras = std::move(taken);
+				if (spheres->camera.valid) {
+					shownCamera = spheres->camera;
+					if (!shownCamera.worldHidden)
+						worldCamera = shownCamera;
+				}
+			}
 
 			const auto settings = TextureStreaming::GetSettings();
 			const bool useDistance = settings.distance, useFeedback = settings.feedback;
@@ -173,10 +132,9 @@ namespace DCLF::Features::Streaming
 			// The next scene's objects have other bounds.
 			if (!scene.tables)
 				spheres.reset();
-			if (!scene.tables || !scene.lookups || !cameras || cameras->shown.pixelsPerRadian <= 0.0f)
+			if (!scene.tables || !scene.lookups || shownCamera.pixelsPerRadian <= 0.0f)
 				return false;
-			const bool hidden = cameras->worldHidden;
-			const CameraView &shown = cameras->shown, &world = cameras->world;
+			const bool hidden = shownCamera.worldHidden;
 			const auto touch = [](std::vector<float>& a_footprints, std::uint32_t a_material, float a_footprint) {
 				if (materialFootprint[a_material] == std::numeric_limits<float>::infinity() && visibleFootprint[a_material] == std::numeric_limits<float>::infinity())
 					touched.push_back(a_material);
@@ -206,14 +164,15 @@ namespace DCLF::Features::Streaming
 					continue;
 				// An estimate for what reports is only a hint until it does.
 				const bool blind = !useFeedback || !Reports(tables, tables.objects[slot]);
-				const auto& [eye, forward, cosine, k] = tables.objects[slot].flags & kObjectMapHidden ? world : shown;
+				const auto& camera = tables.objects[slot].flags & kObjectMapHidden ? worldCamera : shownCamera;
+				const auto &eye = camera.eye, &forward = camera.forward;
 				const float dx = sphere[0] - eye[0], dy = sphere[1] - eye[1], dz = sphere[2] - eye[2];
 				const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
 				if (useFeedback && TextureStreaming::Policy::InsideSphere(distance, sphere[3]))
 					continue;
-				const float footprint = TextureStreaming::Policy::FootprintForDistance(distance, sphere[3], k, distanceScale);
+				const float footprint = TextureStreaming::Policy::FootprintForDistance(distance, sphere[3], camera.pixelsPerRadian, distanceScale);
 				// Errs towards in view.
-				const bool inView = blind && dx * forward[0] + dy * forward[1] + dz * forward[2] >= distance * cosine - sphere[3];
+				const bool inView = blind && dx * forward[0] + dy * forward[1] + dz * forward[2] >= distance * camera.cosine - sphere[3];
 				touch(inView ? visibleFootprint : materialFootprint, material, footprint);
 			}
 			// Each material's and grass draw slot's report since the last tick. A report is a word of the copy's epoch or the one before: drawn in the 64
@@ -253,7 +212,7 @@ namespace DCLF::Features::Streaming
 				}
 				TextureStreaming::NoteFeedback(reported, finer);
 			}
-			GrassDemand(a_sink, measuring, world.pixelsPerRadian, distanceScale, hidden, reportedBy);
+			GrassDemand(a_sink, measuring, worldCamera.pixelsPerRadian, distanceScale, hidden, reportedBy);
 			for (const auto material : touched) {
 				const auto& entry = lookups.materials[material];
 				for (const auto kind : { TextureStreaming::DemandKind::Distance, TextureStreaming::DemandKind::Visible }) {

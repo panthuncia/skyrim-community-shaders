@@ -358,6 +358,7 @@ namespace SceneRenderer
 		if (asked(SphereReader::Streaming)) {
 			DCLF_ZONE("CS.DCLF.FrameValues.StreamingSpheres");
 			auto table = make(true);
+			table->camera = a_job.sphereCamera;
 			forStaged([&](std::uint32_t a_slot) {
 				if (a_slot < slots)
 					table->owner[a_slot] = nullptr;
