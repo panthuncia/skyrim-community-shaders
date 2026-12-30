@@ -36,8 +36,6 @@ namespace SceneRenderer::Draws
 			LogCursor cursor;
 			std::vector<std::uint32_t> indices;
 			std::uint64_t total = 0;
-			std::uint64_t arrived = 0;      // indices of slots that changed since the last requirement
-			TableSizes::Turnover turnover;  // when the pool may shrink
 		};
 		std::shared_ptr<const ComputeProgram> program;
 		LogCursor cursor;

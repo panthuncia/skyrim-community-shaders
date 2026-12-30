@@ -33,8 +33,8 @@ namespace SceneRenderer
 		std::uint32_t PerFrameSpares();
 
 		/**
-		 * @brief The shrink policy of every growable scene buffer (CS_DCLF_SHRINK): by default one asked at most a quarter of its capacity for 5 s
-		 * shrinks. Off means grow-only, for the largest tables too (TableSizes.h), and eager means at once.
+		 * @brief The shrink policy of every growable scene buffer (TableSizes::kShrinkAtPercent). CS_DCLF_SHRINK=off means grow-only, for the
+		 * largest tables too.
 		 */
 		const org::services::ShrinkPolicy& Shrink();
 

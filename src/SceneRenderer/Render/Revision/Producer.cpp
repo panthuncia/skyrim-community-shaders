@@ -599,10 +599,9 @@ namespace SceneRenderer
 		EnsureRevisionLatches();
 		ImplSnapshotBuilder::RevisionReuse::Key key;
 		std::uint32_t moved = RequirementsMoved(*this, reuse, a_publication, lookups, key);
-		// Two things change the seal without moving the key: a due shrink, and a buffer move, whose new addresses frames wait for
-		// (SceneBufferSet::AddressesCurrent).
-		if (!moved && (SceneBufferSet::Get().ShrinkPending() || SceneBufferSet::Get().AddressesMoved() ||
-						  producer.mainWindows.Due(PooledBackings::Shrink(), org::services::ShrinkWindow::Clock::now())))
+		// Two things change the seal without moving the key: a shrink whose smaller version is ready, and a buffer move, whose new addresses
+		// frames wait for (SceneBufferSet::AddressesCurrent).
+		if (!moved && (SceneBufferSet::Get().ShrinkPending() || SceneBufferSet::Get().AddressesMoved()))
 			moved = 1u << ImplSnapshotBuilder::RevisionReuse::kMovedShrink;
 		if (moved == 0) {
 			++reuse.kept;

@@ -73,9 +73,7 @@ namespace SceneRenderer::PooledBackings
 			const auto value = ::Switches::Value("CS_DCLF_SHRINK");
 			if (value == "off" || value == "0")
 				return org::services::BackingShrinkPolicy(org::services::BackingShrink::Never);
-			if (value == "eager")
-				return org::services::BackingShrinkPolicy(org::services::BackingShrink::Eager);
-			return org::services::BackingShrinkPolicy(org::services::BackingShrink::Settled);
+			return Draws::TableSizes::ShrinkAt(Draws::TableSizes::kShrinkAtPercent);
 		}();
 		return policy;
 	}

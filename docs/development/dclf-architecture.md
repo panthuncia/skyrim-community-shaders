@@ -414,9 +414,9 @@ All growable buffers are versions in pooled memory (`SceneRenderer/Gpu/PooledBac
 - **The clock** (`RenderGraph/Async/Retirement.h`) advances when the GPU completes a frame, and is not a count of frames. A frame binds what it read to its last
   submission, and memory is reused once the clock has passed it.
 - **Work may wait only for work that is already submitted.** Before the present, the frame's own work may not be. `SealedGpuPoint()` names the last point that is safe to wait for.
-- **Shrinking.** A buffer that the scene used at most a quarter of for some seconds goes back to a size that fits (`CS_DCLF_SHRINK`).
-  The index pool, the grass instances and the posed foliage have rules of their own (`TableSizes.h`). Each waits for an event, because a new version costs a copy or an
-  upload, and stays as it is when video memory has no room for both versions.
+- **Size.** Each seal compares what its scene needs with what a buffer holds (`TableSizes.h`). Too small grows it, and a need of at most 40 % shrinks it, half for the
+  index pool. Nothing else counts: no time, no load. The scene that needs the size waits for it, so what a frame draws with always fits. The grass instances and the posed
+  foliage still have rules of their own, which wait for an event. A smaller table stays as it is when video memory has no room for both versions.
 - **Destruction** happens on the graph's cleanup lane, never on the render thread.
 
 ### Descriptor ownership

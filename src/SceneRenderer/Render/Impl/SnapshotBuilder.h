@@ -243,7 +243,7 @@ namespace SceneRenderer
 				kMovedLookups,
 				kMovedShadowRows,
 				kMovedVolatiles,
-				kMovedShrink,  // a shrink due or settled (SceneBufferSet::ShrinkPending, MainLayoutWindows::Due)
+				kMovedShrink,  // a shrink settled (SceneBufferSet::ShrinkPending)
 				kMovedParts
 			};
 			static constexpr std::array<const char*, kMovedParts> kMovedNames{ "tables", "catalog", "tables generation", "inputs", "lookups", "shadow rows",
