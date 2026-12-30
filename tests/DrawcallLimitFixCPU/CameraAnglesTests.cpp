@@ -36,6 +36,36 @@ namespace
 		return std::abs(std::remainder(a_a - a_b, 2.0 * kPi));
 	}
 
+	/** @brief The angle of the turn between two rotations. */
+	double Turn(const Rotation& a_a, const Rotation& a_b)
+	{
+		double sum = 0.0;
+		for (int i = 0; i < 3; ++i)
+			for (int j = 0; j < 3; ++j)
+				sum += std::pow(static_cast<double>(a_a.entry[i][j]) - a_b.entry[i][j], 2.0);
+		return 2.0 * std::asin(std::min(std::sqrt(sum / 8.0), 1.0));
+	}
+
+	/** @brief A blend lies on the shortest turn between its ends: its angles to them are the blend's shares of the whole angle. */
+	void BlendsAlongTheShortestTurn()
+	{
+		for (int from = -180; from < 180; from += 30)
+			for (int to = -170; to < 180; to += 25)
+				for (const double elevation : { -1.2, 0.0, 0.7 })
+					for (const double roll : { 0.0, 0.4 }) {
+						const auto a = Camera(from * kDegree, elevation), b = Camera(to * kDegree, -0.5 * elevation, roll);
+						const double whole = Turn(a, b);
+						for (const float t : { 0.0f, 0.25f, 0.5f, 0.9f, 1.0f }) {
+							Rotation out;
+							Util::CameraAngles::Blend(a.entry, b.entry, t, out.entry);
+							const double error = std::max(std::abs(Turn(a, out) - t * whole), std::abs(Turn(out, b) - (1.0 - t) * whole));
+							// Near half a turn the angle is an arcsine close to 1, which magnifies rounding.
+							if (error >= (whole > 3.0 ? 3e-3 : 2e-5) && ++failures <= 20)
+								std::cerr << "blend of headings " << from << " and " << to << " at " << t << " off by " << error / kDegree << " degrees\n";
+						}
+					}
+	}
+
 	void Expect(bool a_ok, const char* a_what, double a_heading, double a_elevation, double a_error)
 	{
 		if (a_ok || ++failures > 20)
@@ -64,6 +94,7 @@ int main()
 				Expect(rollError < (off >= 1.0 ? 0.2 : 2.01) * kDegree, "rolled heading", heading, elevation, rollError);
 			}
 	}
+	BlendsAlongTheShortestTurn();
 	if (failures) {
 		std::cerr << failures.load() << " failures\n";
 		return 1;

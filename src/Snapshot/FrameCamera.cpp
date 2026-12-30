@@ -16,7 +16,6 @@
 #include "Snapshot/ShadowCameras.h"
 #include "Utils/CameraAngles.h"
 
-#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -181,77 +180,16 @@ namespace Snapshot::FrameCamera
 				r[0][2] * a_d.x + r[1][2] * a_d.y + r[2][2] * a_d.z };
 		}
 
-		/** @brief w, x, y, z. */
-		std::array<float, 4> Quaternion(const RE::NiMatrix3& a_r)
-		{
-			const auto& m = a_r.entry;
-			std::array<float, 4> q{};
-			const float trace = m[0][0] + m[1][1] + m[2][2];
-			if (trace > 0.0f) {
-				const float s = std::sqrt(trace + 1.0f) * 2.0f;
-				q = { 0.25f * s, (m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s };
-			} else if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) {
-				const float s = std::sqrt(1.0f + m[0][0] - m[1][1] - m[2][2]) * 2.0f;
-				q = { (m[2][1] - m[1][2]) / s, 0.25f * s, (m[0][1] + m[1][0]) / s, (m[0][2] + m[2][0]) / s };
-			} else if (m[1][1] > m[2][2]) {
-				const float s = std::sqrt(1.0f + m[1][1] - m[0][0] - m[2][2]) * 2.0f;
-				q = { (m[0][2] - m[2][0]) / s, (m[0][1] + m[1][0]) / s, 0.25f * s, (m[1][2] + m[2][1]) / s };
-			} else {
-				const float s = std::sqrt(1.0f + m[2][2] - m[0][0] - m[1][1]) * 2.0f;
-				q = { (m[1][0] - m[0][1]) / s, (m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, 0.25f * s };
-			}
-			return q;
-		}
-
-		RE::NiMatrix3 FromQuaternion(const std::array<float, 4>& a_q)
-		{
-			const auto [w, x, y, z] = a_q;
-			RE::NiMatrix3 m;
-			m.entry[0][0] = 1.0f - 2.0f * (y * y + z * z);
-			m.entry[0][1] = 2.0f * (x * y - z * w);
-			m.entry[0][2] = 2.0f * (x * z + y * w);
-			m.entry[1][0] = 2.0f * (x * y + z * w);
-			m.entry[1][1] = 1.0f - 2.0f * (x * x + z * z);
-			m.entry[1][2] = 2.0f * (y * z - x * w);
-			m.entry[2][0] = 2.0f * (x * z - y * w);
-			m.entry[2][1] = 2.0f * (y * z + x * w);
-			m.entry[2][2] = 1.0f - 2.0f * (x * x + y * y);
-			return m;
-		}
-
-		RE::NiMatrix3 Slerp(const RE::NiMatrix3& a_a, const RE::NiMatrix3& a_b, float a_t)
-		{
-			auto a = Quaternion(a_a), b = Quaternion(a_b);
-			float dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
-			if (dot < 0.0f) {
-				for (auto& v : b)
-					v = -v;
-				dot = -dot;
-			}
-			std::array<float, 4> q;
-			if (dot > 0.9995f) {
-				for (std::uint32_t i = 0; i < 4; ++i)
-					q[i] = a[i] + (b[i] - a[i]) * a_t;
-			} else {
-				const float theta = std::acos(std::clamp(dot, -1.0f, 1.0f));
-				const float s = std::sin(theta);
-				const float wa = std::sin((1.0f - a_t) * theta) / s, wb = std::sin(a_t * theta) / s;
-				for (std::uint32_t i = 0; i < 4; ++i)
-					q[i] = a[i] * wa + b[i] * wb;
-			}
-			const float length = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-			for (auto& v : q)
-				v /= length;
-			return FromQuaternion(q);
-		}
-
 		void PoseTraits::Lerp(const Pose& a_a, const Pose& a_b, float a_t, Pose& a_out)
 		{
 			a_out.id = a_b.id;
 			a_out.mode = a_b.mode;
 			a_out.shot = a_b.shot;
 			a_out.position = FrameCamera::Lerp(a_a.position, a_b.position, a_t);
-			a_out.rotation = a_b.mode == CameraMode::Locked ? Slerp(a_a.rotation, a_b.rotation, a_t) : a_b.rotation;
+			if (a_b.mode == CameraMode::Locked)
+				Util::CameraAngles::Blend(a_a.rotation.entry, a_b.rotation.entry, a_t, a_out.rotation.entry);
+			else
+				a_out.rotation = a_b.rotation;
 			a_out.hasPivot = a_a.hasPivot && a_b.hasPivot;
 			a_out.pivot = FrameCamera::Lerp(a_a.pivot, a_b.pivot, a_t);
 			a_out.offset = FrameCamera::Lerp(a_a.offset, a_b.offset, a_t);
