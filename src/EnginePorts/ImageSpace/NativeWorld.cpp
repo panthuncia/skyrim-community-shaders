@@ -54,9 +54,7 @@ namespace RenderGraph::Engine::ImageSpace
 			constexpr float kSaoPowerExponent = 6.0f;
 			constexpr float kSaoDepthScale = 0.01f;
 			constexpr float kSaoMinifyHalf = 0.5f;
-			constexpr float kSunLength = 1.0e-6f;
 			constexpr std::array<float, 4> kNoFogRange{ 5000000.0f, 0.1f, 1.0f, 0.0f };  // fog with equal near and far
-			constexpr float kSparkleNoiseDensity = -0.5f;
 			constexpr float kSsrCompositeScale = 0.8f;
 			constexpr float kWaterMoveScale = 0.025f;
 
@@ -297,7 +295,7 @@ namespace RenderGraph::Engine::ImageSpace
 				in.normals = EngineNormalsParity();
 				in.blur = s.ssrBlur;
 				auto& rows = in.rows;
-				rows = ExplicitRows(11);
+				rows = ExplicitRows(5);
 				const auto& camera = Snapshot::FrameCamera::View();
 				if (fogged) {
 					const float nearFog = fog[6], farFog = fog[7];
@@ -313,30 +311,7 @@ namespace RenderGraph::Engine::ImageSpace
 					SetId(rows, 2, fog[3], fog[4], fog[5], range);
 				}
 				SetId(rows, 3, camera.frustum.fNear, camera.frustum.fFar);
-				SetId(rows, 4, s.sunDirection[0], s.sunDirection[1], s.sunDirection[2]);
-				// w is the shader's improved snow switch, which CS keeps off.
-				SetId(rows, 5, camera.position.x, camera.position.y, camera.position.z, 0.0f);
-				const bool noise = s.sparkleNoise;
-				SetId(rows, 6, s.sparkle[0], s.sparkle[5], s.sparkle[2], noise ? s.sparkle[1] + kSparkleNoiseDensity : s.sparkle[1]);
-				SetId(rows, 7, noise ? s.sparkle[3] + 1.0f : s.sparkle[3], s.sparkle[4], s.sparkleToggle ? 1.0f : 0.0f, s.sparkleOnly ? 1.0f : 0.0f);
-				SetId(rows, 8, s.sparkleNoAo ? 1.0f : 0.0f, s.sparkleMaxDistance, noise ? 1.0f : 0.0f);
-				std::array<float, 3> colour{};
-				switch (s.sparkleColourMode) {
-				case 0:
-				case 1:
-					colour = s.saoColours[s.sparkleColourMode];
-					break;
-				case 2:
-					colour = s.sunColour;
-					break;
-				case 3:
-					colour = s.sparkleColour;
-					break;
-				default:
-					break;
-				}
-				SetId(rows, 9, s.sparkleShadow, colour[0], colour[1], colour[2]);
-				SetId(rows, 10, s.ssrCompositeA * kSsrCompositeScale, s.ssrCompositeB, s.ssrOn ? 1.0f : 0.0f);
+				SetId(rows, 4, s.ssrCompositeA * kSsrCompositeScale, s.ssrCompositeB, s.ssrOn ? 1.0f : 0.0f);
 				return in;
 			}
 
@@ -418,29 +393,9 @@ namespace RenderGraph::Engine::ImageSpace
 			s.saoTemporal = *w.saoTemporal;
 			s.blurCameraGate = *G().blurCameraGate;
 			s.saoLevels = *w.saoLevels;
-			s.sparkleToggle = *w.sparkleToggle;
-			s.sparkleOnly = *w.sparkleOnly;
-			s.sparkleNoAo = *w.sparkleNoAo;
-			s.sparkleNoise = *w.sparkleNoise;
-			for (std::size_t i = 0; i < s.sparkle.size(); ++i)
-				s.sparkle[i] = *w.sparkle[i];
-			s.sparkleMaxDistance = *w.sparkleMaxDistance;
-			s.sparkleShadow = *w.sparkleShadow;
-			s.sparkleColourMode = *w.sparkleColourMode;
-			s.sparkleColour = { *w.sparkleColour[0], *w.sparkleColour[1], *w.sparkleColour[2] };
 			s.ssrCompositeA = *w.ssrCompositeA;
 			s.ssrCompositeB = *w.ssrCompositeB;
-			// The first column of the shadow light's world rotation, zero when shorter than kSunLength.
 			const auto shadowSceneNode = *w.shaderState;  // State::shadowSceneNode[0]
-			if (const auto sun = Field<std::uintptr_t>(shadowSceneNode, 0x210)) {
-				const auto light = Field<std::uintptr_t>(sun, 0x48);
-				const float x = Field<float>(light, 0x7c), y = Field<float>(light, 0x88), z = Field<float>(light, 0x94);
-				const float length = std::sqrt(y * y + x * x + z * z);
-				if (length > kSunLength) {
-					const float inverse = 1.0f / length;
-					s.sunDirection = { inverse * x, inverse * y, inverse * z };
-				}
-			}
 			if (const auto sunLight = Field<std::uintptr_t>(shadowSceneNode, 0x200)) {
 				const auto light = Field<std::uintptr_t>(sunLight, 0x48);
 				s.sunColour = { Field<float>(light, 0x11c), Field<float>(light, 0x120), Field<float>(light, 0x124) };
@@ -450,10 +405,6 @@ namespace RenderGraph::Engine::ImageSpace
 				s.ssrOn = reflections && Field<bool>(reflections, 0x10);
 				const auto sao = Field<std::uintptr_t>(base, 0x1c8);
 				s.saoOn = sao && Field<bool>(sao, 0x50);
-				if (sao) {
-					s.saoColours = { { { Field<float>(sao, 0x58), Field<float>(sao, 0x5c), Field<float>(sao, 0x60) },
-						{ Field<float>(sao, 0x64), Field<float>(sao, 0x68), Field<float>(sao, 0x6c) } } };
-				}
 				const auto blend = Field<std::uintptr_t>(base, 0x200);
 				s.waterBlend = blend && Field<bool>(blend, 0x08);
 			}

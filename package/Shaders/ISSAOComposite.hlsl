@@ -69,7 +69,7 @@ static float4 FogParam = OrgEngineRow(PerGeometryAt, 0);
 static float4 FogNearColor = OrgEngineRow(PerGeometryAt, 1);
 static float4 FogFarColor = OrgEngineRow(PerGeometryAt, 2);
 static float4 CameraNearFar = OrgEngineRow(PerGeometryAt, 3);
-static float4 SSRParams = OrgEngineRow(PerGeometryAt, 10);
+static float4 SSRParams = OrgEngineRow(PerGeometryAt, 4);
 
 #	if defined(IBL)
 #		include "IBL/IBL.hlsli"

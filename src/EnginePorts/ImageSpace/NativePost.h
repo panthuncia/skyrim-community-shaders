@@ -271,23 +271,13 @@ namespace RenderGraph::Engine::ImageSpace
 			const bool* saoFog = At<bool>(528125, 415070);  // ToggleFog; the composite fogs with the portal graph's fog
 			const std::uint32_t* saoLevels = At<std::uint32_t>(528105, 415050);
 			const bool* saoTemporal = At<bool>(513569, 391450);
-			// The snow sparkles, and two reflection settings of the composite's last row.
-			const bool* sparkleToggle = At<bool>(513589, 391479);
-			const bool* sparkleOnly = At<bool>(513591, 391482);
-			std::array<const float*, 6> sparkle{ At<float>(513593, 391485), At<float>(513595, 391488), At<float>(513597, 391491), At<float>(513599, 391494),
-				At<float>(513601, 391497), At<float>(513603, 391500) };
-			const bool* sparkleNoAo = At<bool>(513605, 391503);
-			const float* sparkleMaxDistance = At<float>(513607, 391506);
-			const bool* sparkleNoise = At<bool>(513609, 391509);  // bUsePrecomputedNoise
-			const float* sparkleShadow = At<float>(513611, 391512);
-			const std::int32_t* sparkleColourMode = At<std::int32_t>(513613, 391515);
-			std::array<const float*, 3> sparkleColour{ At<float>(513615, 391518), At<float>(513617, 391521), At<float>(513619, 391524) };
+			// Two reflection settings of the composite's last row.
 			const float* ssrCompositeA = At<float>(513552, 391424);
 			const float* ssrCompositeB = At<float>(513566, 391445);
 			const std::int32_t* portalIndex = At<std::int32_t>(513241, 390982);
 			// The portal graph's fog property, or null.
 			std::uintptr_t (*portalFog)(std::int32_t) = reinterpret_cast<std::uintptr_t (*)(std::int32_t)>(REL::RelocationID(98984, 105637).address());
-			// BSShaderManager::State. Its first word is shadowSceneNode[0], whose sunShadowDirLight (+0x210) and sunLight (+0x200) the rows read.
+			// BSShaderManager::State. Its first word is shadowSceneNode[0], whose sunLight (+0x200) the lens flares read.
 			const std::uintptr_t* shaderState = At<std::uintptr_t>(513211, 390951);
 		};
 

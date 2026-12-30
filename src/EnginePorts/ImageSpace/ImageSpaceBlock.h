@@ -85,15 +85,8 @@ namespace RenderGraph::Engine::ImageSpace
 		bool saoHalf = false, saoContrastOn = false, saoFog = false, saoTemporal = false;
 		bool blurCameraGate = false;  // 414598: the full-screen blur follows the camera's movement
 		std::uint32_t saoLevels = 0;
-		bool sparkleToggle = false, sparkleOnly = false, sparkleNoAo = false, sparkleNoise = false;
-		std::array<float, 6> sparkle{};
-		float sparkleMaxDistance = 0, sparkleShadow = 0;
-		std::int32_t sparkleColourMode = 0;
-		std::array<float, 3> sparkleColour{};
-		std::array<std::array<float, 3>, 2> saoColours{};  // +0x58 and +0x64, the sparkles' in modes 0 and 1
 		float ssrCompositeA = 0, ssrCompositeB = 0;
-		// The sun shadow light's direction (zero without one) and the sun light's diffuse.
-		std::array<float, 3> sunDirection{}, sunColour{};
+		std::array<float, 3> sunColour{};  // the sun light's diffuse
 		// The effects' active flags, which only the console changes: manager +0x1c0 +0x10, +0x1c8 +0x50 and +0x200 +0x08.
 		bool ssrOn = false, saoOn = false, waterBlend = false;
 		// The current portal graph's fog property (SE 98984 / AE 105637): the two colours, near and far (+0x38 to +0x54), and +0x84, +0x88.

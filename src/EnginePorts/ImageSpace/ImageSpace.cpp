@@ -234,12 +234,12 @@ namespace RenderGraph::Engine::ImageSpace
 
 	bool WorldCompositeDraws(const WorldSettings& a_world)
 	{
-		// ISSAOComposite.hlsl's terms, without which it only copies. The snow term is off. SSR is added only where the normals target's z is 0 and
+		// ISSAOComposite.hlsl's terms, without which it only copies. SSR is added only where the normals target's z is 0 and
 		// its w is not, which no pixel has: the deferred composite writes both as 0, and the water's mask, drawn after it, has w 0.
 		if (SaoDraws(a_world))
 			return true;
 		// Atmosphere and Fog's composite after the water takes the fog over (SharedData::PostWaterComposite).
-		return a_world.saoFog && a_world.portalFog && (a_world.sparkleOnly || !globals::features::viewAtmosphere.CompositeEnabled());
+		return a_world.saoFog && a_world.portalFog && !globals::features::viewAtmosphere.CompositeEnabled();
 	}
 
 	bool SceneInMain()
