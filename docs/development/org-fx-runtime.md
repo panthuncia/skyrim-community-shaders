@@ -55,7 +55,8 @@ technique on or off does.
 valid.
 
 **Textures.** Those a preset may read before anything wrote them, or from the last frame, are kept and start black. The rest share memory with other
-passes. A slot that names the pass's own target reads black, as on D3D11.
+passes. A texture exists only while the plan uses it, so one that comes back starts black again, except the single-texel ones, which keep their
+value. A slot that names the pass's own target reads black, as on D3D11.
 
 **A frame without a plan** draws the game's own tonemap: before the first plan is ready, or in a menu's scene. The log gives each reason once,
 `[ORG] Effects11 draws no chain this frame`.

@@ -96,8 +96,8 @@ namespace
 		float birth = 0.0f;  // what a kept row holds before its first write
 	};
 
-	// History: a later effect reads it even when its chain did not run, since presets then read last frame's.
-	// The others are written before every read and may alias.
+	// Each exists only while the plan uses it. History: a later effect reads it even when its chain did not run, since presets then read
+	// last frame's. The others are written before every read and may alias.
 	constexpr TextureSpec kTextures[] = {
 		// The scene, colour corrected in place. Engine targets need not have a UAV, so it is our own, in kMAIN's format (UNKNOWN here, see FormatOf).
 		{ "Original", 0, DXGI_FORMAT_UNKNOWN, Lifetime::Transient, true },
@@ -214,43 +214,30 @@ namespace
 
 	constexpr std::uint32_t kTextureRows = static_cast<std::uint32_t>(std::size(kTextures));
 
-	/**
-	* @brief The graph textures, declared on first use and kept for the session, with a new version when the display size changes. The Transient
-	* rows are declared with the chain (Impl::Declare), since they exist only while its plan uses them.
-	*/
-	struct Textures
+	D3D11_TEXTURE2D_DESC DescOf(const TextureSpec& a_spec, RF::Vars::Extent2D a_display)
 	{
-		std::array<RF::DeclaredTexture2D, kTextureRows> declared{};
+		const UINT bind = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET | (a_spec.uav ? D3D11_BIND_UNORDERED_ACCESS : 0u);
+		return { .Width = a_spec.size ? a_spec.size : a_display.width,
+			.Height = a_spec.size ? a_spec.size : a_display.height,
+			.MipLevels = 1,
+			.ArraySize = 1,
+			.Format = FormatOf(a_spec),
+			.SampleDesc = { .Count = 1 },
+			.Usage = D3D11_USAGE_DEFAULT,
+			.BindFlags = bind };
+	}
 
-		static D3D11_TEXTURE2D_DESC DescOf(const TextureSpec& a_spec, RF::Vars::Extent2D a_display)
-		{
-			const UINT bind = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET | (a_spec.uav ? D3D11_BIND_UNORDERED_ACCESS : 0u);
-			return { .Width = a_spec.size ? a_spec.size : a_display.width,
-				.Height = a_spec.size ? a_spec.size : a_display.height,
-				.MipLevels = 1,
-				.ArraySize = 1,
-				.Format = FormatOf(a_spec),
-				.SampleDesc = { .Count = 1 },
-				.Usage = D3D11_USAGE_DEFAULT,
-				.BindFlags = bind };
-		}
-
-		/** @brief Render thread. */
-		GraphResources::Texture2D* Get(const TextureSpec& a_spec, RF::Existence a_exists = {})
-		{
-			auto& texture = declared[RowOf(a_spec)];
-			if (!texture) {
-				GraphResources::Options options{ .lifetime = a_spec.lifetime };
-				// An effect may read a kept row before anything wrote it.
-				if (a_spec.lifetime != Lifetime::Transient)
-					options.birth = a_spec.birth ? RF::Birth::Value({ a_spec.birth, a_spec.birth, a_spec.birth, a_spec.birth }) : RF::Birth::Zero();
-				texture = RF::DeclareTexture2D(fmt::format("Effects11::{}", a_spec.name),
-					RF::SizedDesc2D{ RF::DependsOn(RF::Vars::DisplaySize()), [&a_spec](const RF::Inputs& a_in) { return DescOf(a_spec, DisplayOf(a_in)); } }, options,
-					std::move(a_exists));
-			}
-			return texture.Get();
-		}
-	};
+	/** @brief Render thread. A row of kTextures, which exists while a_exists says so and follows the display size. */
+	RF::DeclaredTexture2D DeclareRow(const TextureSpec& a_spec, RF::Existence a_exists)
+	{
+		GraphResources::Options options{ .lifetime = a_spec.lifetime };
+		// An effect may read a kept row before anything wrote it.
+		if (a_spec.lifetime != Lifetime::Transient)
+			options.birth = a_spec.birth ? RF::Birth::Value({ a_spec.birth, a_spec.birth, a_spec.birth, a_spec.birth }) : RF::Birth::Zero();
+		return RF::DeclareTexture2D(fmt::format("Effects11::{}", a_spec.name),
+			RF::SizedDesc2D{ RF::DependsOn(RF::Vars::DisplaySize()), [&a_spec](const RF::Inputs& a_in) { return DescOf(a_spec, DisplayOf(a_in)); } }, options,
+			std::move(a_exists));
+	}
 
 	/**
 	* @brief A pass sets only the states it names, so one that names none keeps the last one set (as D3D11's effects framework).
@@ -603,7 +590,7 @@ namespace
 	*/
 	struct FxObserved
 	{
-		bool ready = false;            // the manager is initialized with a preset loaded; the rest is empty without
+		bool ready = false;            // Effects11 is on with a preset loaded; the rest is empty without
 		std::uint64_t generation = 0;  // Invalidate's count: a reload builds every program again
 		Res input, output;
 		rhi::Format inputFormat = rhi::Format::Unknown;
@@ -1406,7 +1393,7 @@ struct FxRuntime::Impl
 	// Made when an effect first runs after a reload. Null until then.
 	std::array<std::shared_ptr<const FxEffect>, kEffects> effects{};
 	org::OwnedDescriptorBinding linearSampler;
-	Textures textures;
+	std::array<RF::DeclaredTexture2D, kTextureRows> textures;
 	RF::Observed<FxObserved> observed{ "Effects11.FxRuntime.Chain" };
 	// Declared at the first tonemap the graph can take.
 	RF::DeclaredClientOf<Frame> client;
@@ -1553,7 +1540,7 @@ struct FxRuntime::Impl
 		switch (a_image.kind) {
 		case PlanImage::Kind::Row:
 			{
-				auto* texture = textures.Get(kTextures[a_image.index]);
+				auto* texture = textures[a_image.index].Get();
 				if (std::ranges::find(a_frame.textures, texture) == a_frame.textures.end())
 					a_frame.textures.push_back(texture);
 				// Passes declare the slot, so a new version needs no build.
@@ -1794,7 +1781,7 @@ struct FxRuntime::Impl
 	{
 		FxObserved now;
 		auto& manager = EffectManager::GetSingleton();
-		if (!manager.IsInitialized() || !manager.IsPresetLoaded())
+		if (!globals::features::effects11.IsActive() || !manager.IsInitialized() || !manager.IsPresetLoaded())
 			return now;
 		now.ready = true;
 		now.generation = generation;
@@ -1844,12 +1831,11 @@ struct FxRuntime::Impl
 			[store = store, device = org::host::Device(*RenderGraphRuntime::Get().Host())](const FxPlanKey& a_key) { return BuildPlan(*store, device, a_key); },
 			// The store keeps the pipelines, and a reload replaces them all.
 			RF::KeepPrograms::Used);
-		for (const auto& spec : kTextures)
-			if (spec.lifetime == Lifetime::Transient)
-				textures.Get(spec, RF::ExistsWhen(RF::DependsOn(observed.Var()), [this, row = RowOf(spec)](const RF::Inputs& a_in) {
-					const auto plan = PlanAt(a_in);
-					return plan && plan->Uses(row);
-				}));
+		for (std::uint32_t row = 0; row < kTextureRows; ++row)
+			textures[row] = DeclareRow(kTextures[row], RF::ExistsWhen(RF::DependsOn(observed.Var()), [this, row](const RF::Inputs& a_in) {
+				const auto plan = PlanAt(a_in);
+				return plan && plan->Uses(row);
+			}));
 		client = RF::DeclareClient<ClientKey, Frame>(
 			kClientId, RF::DependsOn(RF::Vars::DisplaySize(), RF::Vars::RenderSize(), observed.Var()), [this](const RF::Inputs& a_in) { return KeyFor(a_in); },
 			[this](const ClientKey& a_key, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<Frame> { return Make(a_key, a_client); });
