@@ -256,12 +256,9 @@ The waits come from the import tables of the game, the plugins and the C++ runti
 | `modules`, `mapped files`, `shared memory`, `thread stacks` | Little of a module or a file is private. Windows drops the rest from RAM when it needs to                                 |
 | `unknown`                                       | What no rule names. It is never left out, and always the last row                                                                     |
 
-**The process heap can't be split afterwards**, since nothing marks whose a block is. For that, set `CS_MEMORY_PROFILE=1` in `CommunityShaders.env`
-beside the log and start the game again. About one allocation in 256 KB is then kept with its call stack (`src/Diagnostics/Memory/HeapProfile.h`), and
-the capture gets `end/memory-profile.tsv`. The game is slower with it, and nothing is hooked without it.
+**The process heap can't be split afterwards**, since nothing marks whose a block is. To compare two captures:
 
 ```
-python tools/capture/memory.py profile <tsv> [tsv] --symbols <build folder>    functions by what they hold, or what the second file has more of
 python tools/capture/memory.py owners <json> [json]...                        owners side by side
 ```
 
