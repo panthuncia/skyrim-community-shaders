@@ -9,7 +9,6 @@
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/Pipelines/ProgramFamilySlots.h"
-#include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Direct/Direct.h"
 #include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Runtime/SceneGraph.h"
@@ -25,10 +24,8 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <vector>
 
 namespace DCLF::Features::Streaming
@@ -51,13 +48,6 @@ namespace DCLF::Features::Streaming
 			bool worldHidden = false;
 		};
 		org::async::LatestSlot<Cameras> cameraSlot;
-
-		// CS_DCLF_STATS, in ms: base windows ([0]) and the others apart.
-		struct WindowTimes
-		{
-			std::mutex lock;
-			std::array<std::vector<float>, 2> waits, runs, shows;
-		} windowTimes;
 
 		// The render thread's only part in the demand: the worker reads a camera a frame.
 		void Commit(const Api::CommitContext& a_commit)
@@ -314,27 +304,8 @@ namespace DCLF::Features::Streaming
 			a_context.RegisterCommitHook({ .name = "texture-streaming", .commit = &Commit });
 
 			TextureStreaming::SetScheduler({ [](TextureStreaming::TextureId a_id, std::uint64_t a_revision, std::uint32_t a_top) {
-												const auto posted = std::chrono::steady_clock::now();
-												SceneRenderer::Runtime::SceneGraph::Shared().PostTextureWindow(a_id, a_revision, [a_id, a_top, posted] {
-													const auto started = std::chrono::steady_clock::now();
-													const auto pending = TextureStreaming::BuildWindowAsync(a_id, a_top);
-													if (Diagnostics::Observe().stats) {
-														const auto ms = [](std::chrono::steady_clock::duration a_span) { return std::chrono::duration<float, std::milli>(a_span).count(); };
-														const std::size_t kind = a_top == TextureStreaming::kBaseTop ? 0 : 1;
-														const auto built = std::chrono::steady_clock::now();
-														{
-															std::scoped_lock lock(windowTimes.lock);
-															windowTimes.waits[kind].push_back(ms(started - posted));
-															windowTimes.runs[kind].push_back(ms(built - started));
-														}
-														if (pending)
-															pending->Subscribe([ms, kind, built] {
-																std::scoped_lock lock(windowTimes.lock);
-																windowTimes.shows[kind].push_back(ms(std::chrono::steady_clock::now() - built));
-															});
-													}
-													return Readiness(pending);
-												});
+												SceneRenderer::Runtime::SceneGraph::Shared().PostTextureWindow(a_id, a_revision,
+													[a_id, a_top] { return Readiness(TextureStreaming::BuildWindowAsync(a_id, a_top)); });
 											},
 				[](TextureStreaming::TextureId a_id) { SceneRenderer::Runtime::SceneGraph::Shared().RetireTextureWindow(a_id); } });
 			TextureStreaming::SetWindowListener([](const ID3D11ShaderResourceView* a_shell) { GpuTextures::Get().NoteViewChanged(a_shell); });
@@ -345,31 +316,6 @@ namespace DCLF::Features::Streaming
 	Api::Feature Feature()
 	{
 		return { "texture-streaming", &Install };
-	}
-
-	std::string TakeWindowTimes()
-	{
-		std::array<std::vector<float>, 2> waits, runs, shows;
-		{
-			std::scoped_lock lock(windowTimes.lock);
-			waits = std::exchange(windowTimes.waits, {});
-			runs = std::exchange(windowTimes.runs, {});
-			shows = std::exchange(windowTimes.shows, {});
-		}
-		if (runs[0].empty() && runs[1].empty())
-			return {};
-		const auto spread = [](std::vector<float>& a_ms) {
-			if (a_ms.empty())
-				return std::string("none");
-			std::sort(a_ms.begin(), a_ms.end());
-			float total = 0;
-			for (const float ms : a_ms)
-				total += ms;
-			return fmt::format("p50 {:.1f} ms, p95 {:.1f}, max {:.0f} ({:.0f} ms in all)", a_ms[a_ms.size() / 2], a_ms[(std::min)(a_ms.size() - 1, a_ms.size() * 95 / 100)],
-				a_ms.back(), total);
-		};
-		const auto kind = [&](std::size_t a_kind) { return fmt::format("{} built, queued {}, built in {}, shown {} later", runs[a_kind].size(), spread(waits[a_kind]), spread(runs[a_kind]), spread(shows[a_kind])); };
-		return fmt::format("[DCLF] texture windows (the streaming workers): base windows {}; the others {}", kind(0), kind(1));
 	}
 
 	void ReportBindings()
