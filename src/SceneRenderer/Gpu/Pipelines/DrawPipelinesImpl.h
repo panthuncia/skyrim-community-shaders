@@ -142,7 +142,6 @@ namespace SceneRenderer
 		struct ZPipelineKey
 		{
 			std::uint64_t vertex = 0, pixel = 0;  // the modules' hashes, pixel 0 without a pixel stage
-			std::uint32_t vertexBytes = 0, pixelBytes = 0;
 			std::uint32_t cull = 0, depthWrite = 0, depthFunc = 0;
 			std::uint32_t depthBias = 0, depthBiasClamp = 0, slopeScaledDepthBias = 0;  // the floats' bits
 			// 1 for terrain group 1, whose bucket has a near-block twin.
@@ -496,6 +495,12 @@ namespace SceneRenderer
 			std::array<rhi::PipelinePtr, Api::kDeferredRanges> pulledDeferredAlternate;
 			std::array<std::uint8_t, Api::kDeferredRanges> deferredStencil{};
 			ZPipelineKey zKey;
+			/** @brief The Z key of a program family's pipelines, which no bucket ever takes. */
+			void SetFamilyZKey(const PipelineKey& a_key, const ShaderProgram& a_program)
+			{
+				zKey.vertex = a_program[StageRole::PushedVertex].Hash() ^ ProgramFamilySlotOf(KeyFamily(a_key.rasterFlags)).zSalt;
+				zKey.pixel = a_program[StageRole::PushedPixel].Hash();
+			}
 			std::shared_ptr<const PipelineReflection> reflection;  // null for a shadow pipeline
 		};
 
@@ -506,24 +511,19 @@ namespace SceneRenderer
 			float depthBiasClamp = 0.0f;
 			float slopeScaledDepthBias = 0.0f;
 			rhi::BlendState blend{};
-			// Of an opaque key, which takes only the blend write masks.
-			bool blendOnly = false;
 		};
 		// The engine lets alpha-tested draws write every channel and keeps plain opaque from writing RT0's alpha.
 		static constexpr std::uint32_t kOpaqueWriteMode = 1, kAlphaTestedWriteMode = 10;
-		/** @brief The engine state bits a key's build reads. An opaque key has none, and takes only the blend (a_blendOnly) of its write mode's state. */
-		static std::uint32_t EngineStateBitsOf(const PipelineKey& a_key, bool& a_blendOnly)
+		/** @brief The engine state bits a key's build reads: an opaque key, which has none, reads its write mode's. */
+		static std::uint32_t EngineStateBitsOf(const PipelineKey& a_key)
 		{
-			if (const auto bits = RasterStateBits(a_key.rasterFlags)) {
-				a_blendOnly = false;
+			if (const auto bits = RasterStateBits(a_key.rasterFlags))
 				return bits;
-			}
 			constexpr std::uint32_t kDoAlphaTest = 1u << 20;
 			// LOD techniques draw in write mode 1 even when alpha-tested, as the engine's main pass does, so G-buffer alpha keeps what lies beneath.
 			const std::uint32_t technique = (a_key.passDescriptor >> 24) & 0x3f;
 			const bool lod = technique == 9 || technique == 13 || technique == 15 || technique == 18;
 			const std::uint32_t writeMode = (a_key.pixelDescriptor & kDoAlphaTest) && !lod ? kAlphaTestedWriteMode : kOpaqueWriteMode;
-			a_blendOnly = true;
 			return writeMode << kRasterWriteModeShift;
 		}
 		/** @brief a_error is empty when it can be built. */
@@ -937,11 +937,18 @@ namespace SceneRenderer
 		struct PipelineDesc
 		{
 			PipelineDesc(rhi::PipelineLayoutHandle a_layout, std::span<const std::byte> a_vertex, std::span<const std::byte> a_pixel, DXGI_FORMAT a_depthFormat) :
-				layout{ a_layout }, vertex{ rhi::ShaderStage::Vertex, { a_vertex.data(), static_cast<std::uint32_t>(a_vertex.size()) }, "main" },
-				pixel{ rhi::ShaderStage::Pixel, { a_pixel.data(), static_cast<std::uint32_t>(a_pixel.size()) }, "main" }, hasPixel(!a_pixel.empty()),
 				depthFormat{ rhi::helpers::ToRHI(a_depthFormat) }
 			{
 				blend.bs.numAttachments = 0;
+				SetStages(a_layout, a_vertex, a_pixel);
+			}
+			/** @brief Replaces the layout and the stages and keeps the state. */
+			void SetStages(rhi::PipelineLayoutHandle a_layout, std::span<const std::byte> a_vertex, std::span<const std::byte> a_pixel)
+			{
+				layout.layout = a_layout;
+				vertex = { rhi::ShaderStage::Vertex, { a_vertex.data(), static_cast<std::uint32_t>(a_vertex.size()) }, "main" };
+				pixel = { rhi::ShaderStage::Pixel, { a_pixel.data(), static_cast<std::uint32_t>(a_pixel.size()) }, "main" };
+				hasPixel = !a_pixel.empty();
 				// AMD's Vulkan driver runs pixel shaders in waves of 64. The large lighting shaders need nearly every register and branch a
 				// lot, and run faster in waves of 32: fewer lanes wait on a branch only some take, and small triangles leave fewer empty.
 				// Small shaders (depth, shadows, effects) run faster in waves of 64.
@@ -951,7 +958,7 @@ namespace SceneRenderer
 			static constexpr std::size_t kWave32PixelBytes = 128 * 1024;
 			rhi::SubobjLayout layout;
 			rhi::SubobjShader vertex, pixel;
-			bool hasPixel;
+			bool hasPixel = false;
 			rhi::SubobjRaster raster{};
 			rhi::SubobjDepth depth{};
 			rhi::SubobjBlend blend{};
@@ -980,6 +987,35 @@ namespace SceneRenderer
 				mask = blend.bs.attachments[0];
 				mask.enable = a_mask && mask.enable;
 				mask.writeMask = static_cast<rhi::ColorWriteEnable>(a_mask ? 0x7 : 0);
+			}
+			/** @brief A target the pixel stage has no output for keeps its contents. a_outputs: SpirvReflection::outputLocations. */
+			void KeepUnwritten(std::uint32_t a_outputs)
+			{
+				for (std::uint32_t i = 0; i < targets.rt.count; ++i)
+					if (!((a_outputs >> i) & 1u)) {
+						blend.bs.attachments[i].enable = false;
+						blend.bs.attachments[i].writeMask = static_cast<rhi::ColorWriteEnable>(0);
+					}
+			}
+			/** @brief The raster state of a main key. Decals draw with the engine's bias. */
+			void MainRaster(const PipelineKey& a_key, const EngineState& a_state, bool a_frontCCW)
+			{
+				Lines(RasterLines(a_key.rasterFlags));
+				raster.rs.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : rhi::CullMode::Back;
+				raster.rs.frontCCW = a_frontCCW;
+				if (a_key.rasterFlags & kRasterDecalNudge) {
+					raster.rs.depthBias = a_state.depthBias;
+					raster.rs.depthBiasClamp = a_state.depthBiasClamp;
+					raster.rs.slopeScaledDepthBias = a_state.slopeScaledDepthBias;
+				}
+			}
+			/** @brief The depth state of a forward key's colour draw. */
+			void ForwardDepth(std::uint32_t a_rasterFlags)
+			{
+				const bool test = (a_rasterFlags & kRasterForwardDepthTest) != 0, write = (a_rasterFlags & kRasterForwardDepthWrite) != 0;
+				depth.ds.depthWrite = write;
+				depth.ds.depthEnable = test || write;
+				depth.ds.depthFunc = test ? rhi::CompareOp::LessEqual : rhi::CompareOp::Always;
 			}
 			void Create(rhi::Device a_device, rhi::PipelinePtr& a_out, std::string_view a_what) const
 			{
@@ -1041,10 +1077,9 @@ namespace SceneRenderer
 		{
 			return !(a_rasterFlags & kRasterEffect) && !RasterBlockOutHost(a_rasterFlags) && ((a_pixel.outputLocations >> 1) & 1u);
 		}
-		/** @brief A forward or decal key's pipelines. An attachment the pixel stage does not output keeps its contents. */
-		static org::services::PipelinePayload BuildForwardOrDecal(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
-			rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderProgram& a_program, TargetFormats a_targets,
-			EngineState a_state, bool a_frontCCW);
+		/** @brief A forward or decal key's pipelines. */
+		static org::services::PipelinePayload BuildForwardOrDecal(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout,
+			const PipelineKey& a_key, const ShaderProgram& a_program, const TargetFormats& a_targets, const EngineState& a_state, bool a_frontCCW);
 		/** @brief a_key's Z-prepass pipelines, shared with every live build of the same key. Throws on failure. */
 		static std::shared_ptr<const ZPipelines> ZPipelinesOf(rhi::Device a_device, const ZPipelineKey& a_key, const PipelineDesc& a_depth, const StageBinary& a_stage,
 			DXGI_FORMAT a_depthFormat, const std::string& a_name);
@@ -1052,7 +1087,7 @@ namespace SceneRenderer
 		static void BuildFoliage(rhi::Device a_device, const ShaderProgram& a_program, const PipelineDesc& a_depth, const std::string& a_keyName, Built& a_built);
 		/** @brief a_colour in the Z-prepass layout with the pulled stages, for plain draws. Throws on failure. */
 		static void BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const StageBinary& a_vertex, const StageBinary& a_pixel,
-			const PipelineDesc& a_colour, std::string_view a_name, Built& a_built, rhi::PipelinePtr Built::* a_into = &Built::pulledColour);
+			const PipelineDesc& a_colour, std::string_view a_name, rhi::PipelinePtr& a_out);
 
 		static org::services::PipelinePayload Build(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key,
 			const ShaderProgram& a_program, TargetFormats a_targets, EngineState a_state, bool a_frontCCW);
@@ -1068,8 +1103,7 @@ namespace SceneRenderer
 			bool twoSided = true;
 		};
 		/** @brief A pipeline per range the key draws in, and one per alternate program. Throws when one cannot be built, so the key draws nothing. */
-		static org::services::PipelinePayload BuildDeferred(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
-			rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ProgramList& a_programs,
+		static org::services::PipelinePayload BuildDeferred(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const PipelineKey& a_key, const ProgramList& a_programs,
 			const std::array<DeferredRangeBuild, Api::kDeferredRanges>& a_ranges, DXGI_FORMAT a_depthFormat, bool a_frontCCW);
 
 		/** @brief Depth only, LESS with writes. Two-sided casters are not culled, as in the engine's Utility pass. */

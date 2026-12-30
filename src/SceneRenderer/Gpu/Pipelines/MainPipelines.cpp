@@ -197,16 +197,16 @@ namespace SceneRenderer
 			return spec;
 		}
 		spec.line = { MainManifestTag(a_key), MainManifestIdentity(a_key, a_input.targets, *a_input.frontCCW) };
-		bool blendOnly = false;
-		const std::uint32_t stateBits = EngineStateBitsOf(a_key, blendOnly);
+		const std::uint32_t stateBits = EngineStateBitsOf(a_key);
 		std::string stateError;
 		auto state = EngineStateOf(*a_input.states, stateBits, stateError);
 		if (!stateError.empty()) {
 			spec.error = fmt::format("the engine's state {:05X} cannot be built: {}", stateBits, stateError);
 			return spec;
 		}
-		if (blendOnly)
-			state = EngineState{ .blend = state.blend, .blendOnly = true };
+		// An opaque key takes only the blend.
+		if (!RasterStateBits(a_key.rasterFlags))
+			state = EngineState{ .blend = state.blend };
 		spec.build = [device = device, layout = layout->GetHandle(), zLayout = zLayout->GetHandle(), key = a_key, formats = a_input.targets, state,
 						 frontCCW = *a_input.frontCCW](const ProgramList& a_programs) {
 			const auto own = a_programs.front()->ForBuild();
@@ -463,31 +463,23 @@ namespace SceneRenderer
 	}
 
 	void DrawPipelines::Impl::BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const StageBinary& a_vertex,
-		const StageBinary& a_pixel, const PipelineDesc& a_colour, std::string_view a_name, Built& a_built, rhi::PipelinePtr Built::* a_into)
+		const StageBinary& a_pixel, const PipelineDesc& a_colour, std::string_view a_name, rhi::PipelinePtr& a_out)
 	{
 		CheckPulledBindings(a_vertex.Reflection(), false);
 		CheckPulledBindings(a_pixel.Reflection(), true, true);
-		PipelineDesc plain(a_zLayout, a_vertex, a_pixel, DXGI_FORMAT_UNKNOWN);
-		plain.depthFormat = a_colour.depthFormat;
-		plain.raster = a_colour.raster;
-		plain.depth = a_colour.depth;
-		plain.blend = a_colour.blend;
-		plain.targets = a_colour.targets;
-		plain.topology = a_colour.topology;
-		plain.Create(a_device, a_built.*a_into, fmt::format("{} pulled {}", a_name, a_into == &Built::pulledColour ? "color" : "depth"));
+		PipelineDesc plain = a_colour;
+		plain.SetStages(a_zLayout, a_vertex, a_pixel);
+		plain.Create(a_device, a_out, a_name);
 	}
 
-	org::services::PipelinePayload DrawPipelines::Impl::BuildForwardOrDecal(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
-		rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderProgram& a_program, TargetFormats a_targets,
-		EngineState a_state, bool a_frontCCW)
+	org::services::PipelinePayload DrawPipelines::Impl::BuildForwardOrDecal(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout,
+		const PipelineKey& a_key, const ShaderProgram& a_program, const TargetFormats& a_targets, const EngineState& a_state, bool a_frontCCW)
 	{
-		// BuildDeferred builds these.
-		if (Extensions::FamilyRules(a_key.rasterFlags).deferredRanges)
-			throw std::runtime_error(fmt::format("{} key: a deferred range key reached the forward and decal build", a_keyName));
+		const auto keyName = Extensions::ProgramFamilyOf(KeyFamily(a_key.rasterFlags)).keyName;
 		const auto &vertex = a_program[StageRole::PushedVertex].Reflection(), &pixel = a_program[StageRole::PushedPixel].Reflection();
 		const std::uint32_t decalGroup = RasterDecalGroup(a_key.rasterFlags);
-		if (a_state.blendOnly || (!RasterForward(a_key.rasterFlags) && decalGroup != 1 && decalGroup != 2))
-			throw std::runtime_error(fmt::format("an {} key without the forward or a decal group's state", a_keyName));
+		if (!RasterForward(a_key.rasterFlags) && decalGroup != 1 && decalGroup != 2)
+			throw std::runtime_error(fmt::format("an {} key without the forward or a decal group's state", keyName));
 		CheckBindings(vertex, false);
 		CheckBindings(pixel, true);
 		CheckVertexAttributes(a_program.vertexAttributes, a_key.vertexLayout);
@@ -499,53 +491,32 @@ namespace SceneRenderer
 		CheckConstantPlaces({ &vertex }, false, a_key);
 		CheckConstantPlaces({ &pixel }, true, a_key);
 		built->reflection = std::make_shared<const PipelineReflection>(PipelineReflection{ usage.textures });
-		built->zKey.vertex = a_program[StageRole::PushedVertex].Hash() ^ a_slot.zSalt;  // never shared with a Lighting pipeline
-		built->zKey.vertexBytes = static_cast<std::uint32_t>(a_program[StageRole::PushedVertex].size());
-		built->zKey.pixel = a_program[StageRole::PushedPixel].Hash();
-		built->zKey.pixelBytes = static_cast<std::uint32_t>(a_program[StageRole::PushedPixel].size());
-		const bool test = (a_key.rasterFlags & kRasterForwardDepthTest) != 0, write = (a_key.rasterFlags & kRasterForwardDepthWrite) != 0;
-		for (std::uint32_t variant = 0; variant < kVariantCount; ++variant) {
-			const bool depthOnly = variant == kDepthVariant;
-			PipelineDesc desc(a_layout, a_program[StageRole::PushedVertex], a_program[StageRole::PushedPixel], a_targets.depth);
-			desc.raster.rs.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : rhi::CullMode::Back;
-			desc.raster.rs.fill = RasterWireframe(a_key.rasterFlags) ? rhi::FillMode::Wireframe : rhi::FillMode::Solid;
-			desc.Lines(RasterLines(a_key.rasterFlags));
-			desc.raster.rs.frontCCW = a_frontCCW;
-			auto& depth = desc.depth.ds;
-			depth.depthWrite = !depthOnly && write;
-			depth.depthEnable = depthOnly || test || write;
-			depth.depthFunc = (depthOnly || test) ? rhi::CompareOp::LessEqual : rhi::CompareOp::Always;
-			// Only the opaque group's depth variant writes depth. Decals draw with the engine's bias.
-			if (a_key.rasterFlags & kRasterDecalNudge) {
-				desc.raster.rs.depthBias = a_state.depthBias;
-				desc.raster.rs.depthBiasClamp = a_state.depthBiasClamp;
-				desc.raster.rs.slopeScaledDepthBias = a_state.slopeScaledDepthBias;
-			}
-			if (decalGroup) {
-				depth.depthEnable = true;
-				depth.depthWrite = depthOnly && decalGroup == 1;
-				depth.depthFunc = rhi::CompareOp::LessEqual;
-			}
-			if (!depthOnly) {
-				desc.blend.bs = a_state.blend;
-				if (!decalGroup)
-					desc.ForwardColours(a_targets, WritesTaaMask(a_key.rasterFlags, pixel));
-				else
-					desc.Colours(a_targets);
-				for (std::uint32_t i = 0; decalGroup && i < a_targets.colorCount && i < 8; ++i) {
-					if ((pixel.outputLocations >> i) & 1)
-						continue;
-					desc.blend.bs.attachments[i].enable = false;
-					desc.blend.bs.attachments[i].writeMask = static_cast<rhi::ColorWriteEnable>(0);
-				}
-			}
-			// D3D12 has only the pulled pipelines. Only the first person's depth draws are pushed, which leave these keys out.
-			if (!DrawPipelines::Get().impl->d3d12 && !depthOnly)
-				desc.Create(a_device, built->pipelines[variant], fmt::format("{} color", a_keyName));
-			if (!depthOnly)
-				BuildPulledColour(a_device, a_zLayout, a_program[StageRole::Vertex], a_program[StageRole::Pixel], desc, a_keyName, *built);
-			else if (decalGroup == 1)
-				BuildPulledColour(a_device, a_zLayout, a_program[StageRole::Vertex], a_program[StageRole::Pixel], desc, a_keyName, *built, &Built::pulledDecalDepth);
+		built->SetFamilyZKey(a_key, a_program);
+		PipelineDesc desc(a_layout, a_program[StageRole::PushedVertex], a_program[StageRole::PushedPixel], a_targets.depth);
+		desc.MainRaster(a_key, a_state, a_frontCCW);
+		desc.raster.rs.fill = RasterWireframe(a_key.rasterFlags) ? rhi::FillMode::Wireframe : rhi::FillMode::Solid;
+		desc.blend.bs = a_state.blend;
+		if (decalGroup) {
+			desc.depth.ds.depthEnable = true;
+			desc.depth.ds.depthWrite = false;
+			desc.depth.ds.depthFunc = rhi::CompareOp::LessEqual;
+			desc.Colours(a_targets);
+			desc.KeepUnwritten(pixel.outputLocations);
+		} else {
+			desc.ForwardDepth(a_key.rasterFlags);
+			desc.ForwardColours(a_targets, WritesTaaMask(a_key.rasterFlags, pixel));
+		}
+		// D3D12 has only the pulled pipelines.
+		if (!DrawPipelines::Get().impl->d3d12)
+			desc.Create(a_device, built->pipelines[kColorVariant], fmt::format("{} color", keyName));
+		BuildPulledColour(a_device, a_zLayout, a_program[StageRole::Vertex], a_program[StageRole::Pixel], desc, fmt::format("{} pulled color", keyName), built->pulledColour);
+		// The decal depth pass draws the opaque group, which writes depth.
+		if (decalGroup == 1) {
+			desc.depth.ds.depthWrite = true;
+			desc.targets = {};
+			desc.blend = {};
+			desc.blend.bs.numAttachments = 0;
+			BuildPulledColour(a_device, a_zLayout, a_program[StageRole::Vertex], a_program[StageRole::Pixel], desc, fmt::format("{} pulled depth", keyName), built->pulledDecalDepth);
 		}
 		return built;
 	}
@@ -627,13 +598,10 @@ namespace SceneRenderer
 			perVertex = Util::Spirv::PerVertexWithoutFlat({ reinterpret_cast<const std::uint32_t*>(idPixelStage.data()), idPixelStage.size() / sizeof(std::uint32_t) });
 			idPixelStage = std::as_bytes(std::span<const std::uint32_t>(perVertex));
 		}
-		PipelineDesc ids(impl.zLayout->GetHandle(), a_program[StageRole::FoliageIdVertex], idPixelStage, DXGI_FORMAT_UNKNOWN);
-		ids.depthFormat = a_depth.depthFormat;
-		ids.raster = a_depth.raster;
-		ids.depth = a_depth.depth;
+		PipelineDesc ids = a_depth;
+		ids.SetStages(impl.zLayout->GetHandle(), a_program[StageRole::FoliageIdVertex], idPixelStage);
 		// Of leaf faces at the same place, the colour draw (EQUAL) shows the last. The ID kept must be that one's.
 		ids.depth.ds.depthFunc = rhi::CompareOp::LessEqual;
-		ids.topology = a_depth.topology;
 		ids.Colour(kFamilyIdFormat);
 		ids.Create(a_device, a_built.foliageIds, fmt::format("{} foliage IDs", a_keyName));
 		const auto compute = [&](const StageBinary& a_stage, const rhi::PipelineLayoutPtr& a_layout, rhi::PipelinePtr& a_out, const char* a_what) {
@@ -655,9 +623,8 @@ namespace SceneRenderer
 	org::services::PipelinePayload DrawPipelines::Impl::Build(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key,
 		const ShaderProgram& a_program, TargetFormats a_targets, EngineState a_state, bool a_frontCCW)
 	{
-		if (const auto family = KeyFamily(a_key.rasterFlags); family != Api::ProgramFamily::Count)
-			return BuildForwardOrDecal(ProgramFamilySlotOf(family), Extensions::ProgramFamilyOf(family).keyName, a_device, a_layout, a_zLayout, a_key, a_program, a_targets, a_state,
-				a_frontCCW);
+		if (KeyFamily(a_key.rasterFlags) != Api::ProgramFamily::Count)
+			return BuildForwardOrDecal(a_device, a_layout, a_zLayout, a_key, a_program, a_targets, a_state, a_frontCCW);
 		DCLF_ZONE("CS.DCLF.Pipelines.BuildMain");
 		const auto &vertex = a_program[StageRole::PushedVertex].Reflection(), &pixel = a_program[StageRole::PushedPixel].Reflection(), &depthPixel = a_program[StageRole::PushedDepthPixel].Reflection();
 		CheckBindings(vertex, false);
@@ -672,8 +639,9 @@ namespace SceneRenderer
 		AddUsage(vertex, false, colourUsage);
 		AddUsage(pixel, true, colourUsage);
 		CheckConstantRegisters(colourUsage);
-		// A forward key's depth variant is never drawn.
-		if (!RasterForward(a_key.rasterFlags)) {
+		// Drawn after the deferred composite, on targets of its own (ForwardColours). Its depth variant is never drawn.
+		const bool forward = RasterForward(a_key.rasterFlags);
+		if (!forward) {
 			RegisterUsage depthUsage;
 			AddUsage(vertex, false, depthUsage);
 			AddUsage(depthPixel, true, depthUsage);
@@ -685,95 +653,72 @@ namespace SceneRenderer
 		built->reflection = std::make_shared<const PipelineReflection>(PipelineReflection{ colourUsage.textures });
 		// An opaque-group decal writes depth in the decal depth pass, a blended one writes none, and a multi-index layer writes depth from its colour
 		// draw after its host is shaded.
-		const std::uint32_t decalGroup = a_state.blendOnly ? 0u : RasterDecalGroup(a_key.rasterFlags);
+		const std::uint32_t decalGroup = RasterDecalGroup(a_key.rasterFlags);
 		// A terrain key has the engine's blend but no decal depth. Its colour variant tests as Terrain Blending's replay does: group 1 LESS_EQUAL with
 		// writes, group 2 EQUAL.
 		const std::uint32_t terrainGroup = RasterTerrainGroup(a_key.rasterFlags);
-		const bool engineDepth = !a_state.blendOnly && terrainGroup == 0;
-		// Drawn after the deferred composite, on targets of its own (ForwardColours). Its depth variant is never drawn.
-		const bool forward = !a_state.blendOnly && RasterForward(a_key.rasterFlags);
-		bool writesPlainly = false;  // the colour variant's, which is built first
-		for (std::uint32_t variant = 0; variant < kVariantCount; ++variant) {
-			const bool depthOnly = variant == kDepthVariant;
-			PipelineDesc desc(a_layout, a_program[StageRole::PushedVertex], depthOnly ? a_program[StageRole::PushedDepthPixel] : a_program[StageRole::PushedPixel], a_targets.depth);
-			desc.Lines(RasterLines(a_key.rasterFlags));
-			auto& raster = desc.raster.rs;
-			raster.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : rhi::CullMode::Back;
-			if (a_key.rasterFlags & kRasterDecalNudge) {
-				raster.depthBias = a_state.depthBias;
-				raster.depthBiasClamp = a_state.depthBiasClamp;
-				raster.slopeScaledDepthBias = a_state.slopeScaledDepthBias;
-			}
-			raster.frontCCW = a_frontCCW;
-			auto& depth = desc.depth.ds;
-			depth.depthEnable = true;
+		const bool engineDepth = RasterStateBits(a_key.rasterFlags) && terrainGroup == 0;
+		const std::string keyName = fmt::format("vs {:08X} ps {:08X} flags {:08X} runtime {:08X} {:08X}", a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.rasterFlags,
+			a_key.runtimeVertex, a_key.runtimePixel);
+		// D3D12 has only the pulled pipelines.
+		const bool pushed = !DrawPipelines::Get().impl->d3d12;
+
+		PipelineDesc colour(a_layout, a_program[StageRole::PushedVertex], a_program[StageRole::PushedPixel], a_targets.depth);
+		colour.MainRaster(a_key, a_state, a_frontCCW);
+		colour.blend.bs = a_state.blend;
+		if (forward) {
+			colour.ForwardDepth(a_key.rasterFlags);
+			colour.ForwardColours(a_targets, WritesTaaMask(a_key.rasterFlags, pixel));
+		} else {
 			// Colour tests EQUAL against DCLF's Z-prepass: LESS_EQUAL would light foliage fragments the prepass's alpha test discarded. Decals keep
 			// LESS_EQUAL because their bias never passes EQUAL.
-			depth.depthWrite = depthOnly ? decalGroup != 2 : (decalGroup == 3 || terrainGroup == 1);
-			depth.depthFunc = depthOnly ? (engineDepth ? rhi::CompareOp::LessEqual : rhi::CompareOp::Less) :
-			                              ((engineDepth || terrainGroup == 1) ? rhi::CompareOp::LessEqual : rhi::CompareOp::Equal);
-			if (forward) {
-				const bool test = (a_key.rasterFlags & kRasterForwardDepthTest) != 0, write = (a_key.rasterFlags & kRasterForwardDepthWrite) != 0;
-				depth.depthWrite = !depthOnly && write;
-				depth.depthEnable = depthOnly || test || write;
-				depth.depthFunc = (depthOnly || test) ? rhi::CompareOp::LessEqual : rhi::CompareOp::Always;
-			}
-			if (!depthOnly) {
-				desc.blend.bs = a_state.blend;
-				if (forward)
-					desc.ForwardColours(a_targets, WritesTaaMask(a_key.rasterFlags, pixel));
-				else
-					desc.Colours(a_targets);
-				writesPlainly = WritesPlainly(desc.targets.rt, desc.blend.bs);
-			}
-			const std::string keyName = fmt::format("vs {:08X} ps {:08X} flags {:08X} runtime {:08X} {:08X}", a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.rasterFlags,
-				a_key.runtimeVertex, a_key.runtimePixel);
-			// As above: no unpulled pipelines on D3D12, and no pushed depth draws of forward keys and decals.
-			if (!DrawPipelines::Get().impl->d3d12 && !(depthOnly && (forward || decalGroup)))
-				desc.Create(a_device, built->pipelines[variant], fmt::format("{} {}", keyName, depthOnly ? "depth" : "color"));
-			if (!depthOnly) {
-				BuildPulledColour(a_device, a_zLayout, a_program[StageRole::Vertex], a_program[StageRole::Pixel], desc,
-					fmt::format("{} {}", forward ? "Lighting forward" : terrainGroup                    ? "Lighting terrain" :
-																	RasterDecalGroup(a_key.rasterFlags) ? "Lighting decal" :
-																										  "Lighting main",
-						keyName),
-					*built);
-				continue;
-			}
-			// The Z-prepass plain-draw pipeline. Without a pixel stage it uses the depth-only vertex build, else the build that passes its pixel stage the
-			// texture indices (ShaderStageSpec::depthTex).
-			const auto& zVertex = a_program[pulledPixel ? StageRole::DepthTexVertex : StageRole::DepthVertex];
-			CheckPulledBindings(zVertex.Reflection(), false);
-			auto& zKey = built->zKey;
-			zKey.vertex = zVertex.Hash();
-			zKey.vertexBytes = static_cast<std::uint32_t>(zVertex.size());
-			zKey.pixel = pulledPixel ? a_program[StageRole::DepthPixel].Hash() : 0;
-			zKey.pixelBytes = pulledPixel ? static_cast<std::uint32_t>(a_program[StageRole::DepthPixel].size()) : 0;
-			zKey.cull = static_cast<std::uint32_t>(raster.cull);
-			zKey.depthWrite = depth.depthWrite ? 1u : 0u;
-			zKey.depthFunc = static_cast<std::uint32_t>(depth.depthFunc);
-			zKey.depthBias = std::bit_cast<std::uint32_t>(static_cast<float>(raster.depthBias));
-			zKey.depthBiasClamp = std::bit_cast<std::uint32_t>(raster.depthBiasClamp);
-			zKey.slopeScaledDepthBias = std::bit_cast<std::uint32_t>(raster.slopeScaledDepthBias);
-			zKey.terrainNear = terrainGroup == 1 ? 1u : 0u;
-			zKey.topology = static_cast<std::uint32_t>(desc.topology);
-			PipelineDesc pulled(a_zLayout, zVertex, pulledPixel ? std::span<const std::byte>(a_program[StageRole::DepthPixel]) : std::span<const std::byte>{}, a_targets.depth);
-			pulled.raster = desc.raster;
-			pulled.depth = desc.depth;
-			pulled.blend = desc.blend;
-			pulled.targets = desc.targets;
-			pulled.topology = desc.topology;
-			built->z = ZPipelinesOf(a_device, zKey, pulled, zVertex, a_targets.depth, keyName);
-			// The Z key names the stages, so its groups hold either only pipelines that write IDs or none.
-			if (FoliageVisibility::KeyDrawsIds(a_key) && writesPlainly)
-				BuildFoliage(a_device, a_program, pulled, keyName, *built);
+			colour.depth.ds.depthEnable = true;
+			colour.depth.ds.depthWrite = decalGroup == 3 || terrainGroup == 1;
+			colour.depth.ds.depthFunc = (engineDepth || terrainGroup == 1) ? rhi::CompareOp::LessEqual : rhi::CompareOp::Equal;
+			colour.Colours(a_targets);
 		}
+		if (pushed)
+			colour.Create(a_device, built->pipelines[kColorVariant], fmt::format("{} color", keyName));
+		const std::string_view kind = forward ? "forward" : terrainGroup ? "terrain" : decalGroup ? "decal" : "main";
+		BuildPulledColour(a_device, a_zLayout, a_program[StageRole::Vertex], a_program[StageRole::Pixel], colour, fmt::format("Lighting {} {} pulled color", kind, keyName),
+			built->pulledColour);
+
+		PipelineDesc depth(a_layout, a_program[StageRole::PushedVertex], a_program[StageRole::PushedDepthPixel], a_targets.depth);
+		depth.MainRaster(a_key, a_state, a_frontCCW);
+		depth.depth.ds.depthEnable = true;
+		depth.depth.ds.depthWrite = !forward && decalGroup != 2;
+		depth.depth.ds.depthFunc = engineDepth ? rhi::CompareOp::LessEqual : rhi::CompareOp::Less;
+		// Only the first person's depth draws are pushed, which leave out forward keys and decals.
+		if (pushed && !forward && !decalGroup)
+			depth.Create(a_device, built->pipelines[kDepthVariant], fmt::format("{} depth", keyName));
+		// The Z-prepass plain-draw pipeline. Without a pixel stage it uses the depth-only vertex build, else the build that passes its pixel stage the
+		// texture indices (ShaderStageSpec::depthTex).
+		const auto& zVertex = a_program[pulledPixel ? StageRole::DepthTexVertex : StageRole::DepthVertex];
+		const StageBinary zPixel = pulledPixel ? a_program[StageRole::DepthPixel] : StageBinary{};
+		CheckPulledBindings(zVertex.Reflection(), false);
+		depth.SetStages(a_zLayout, zVertex, zPixel);
+		const auto& raster = depth.raster.rs;
+		built->zKey = {
+			.vertex = zVertex.Hash(),
+			.pixel = pulledPixel ? zPixel.Hash() : 0,
+			.cull = static_cast<std::uint32_t>(raster.cull),
+			.depthWrite = depth.depth.ds.depthWrite ? 1u : 0u,
+			.depthFunc = static_cast<std::uint32_t>(depth.depth.ds.depthFunc),
+			.depthBias = std::bit_cast<std::uint32_t>(raster.depthBias),
+			.depthBiasClamp = std::bit_cast<std::uint32_t>(raster.depthBiasClamp),
+			.slopeScaledDepthBias = std::bit_cast<std::uint32_t>(raster.slopeScaledDepthBias),
+			.terrainNear = terrainGroup == 1 ? 1u : 0u,
+			.topology = static_cast<std::uint32_t>(depth.topology),
+		};
+		built->z = ZPipelinesOf(a_device, built->zKey, depth, zVertex, a_targets.depth, keyName);
+		// The Z key names the stages, so its groups hold either only pipelines that write IDs or none.
+		if (FoliageVisibility::KeyDrawsIds(a_key) && WritesPlainly(colour.targets.rt, colour.blend.bs))
+			BuildFoliage(a_device, a_program, depth, keyName, *built);
 		return built;
 	}
 
 	void DrawPipelines::Impl::AddDeferred(const FrameInput& a_input, const PipelineKey& a_key, PipelineSpec& a_spec) const
 	{
-		const auto family = KeyFamily(a_key.rasterFlags);
 		// The line has the key and the winding, and the build reads the session's range states and targets.
 		a_spec.line = { DeferredManifestTag(a_key), DeferredManifestIdentity(a_key, *a_input.frontCCW) };
 		const auto draws = Extensions::DeferredDrawsOf(a_key);
@@ -818,29 +763,25 @@ namespace SceneRenderer
 			}
 			range.targets = a_input.deferredTargets[r];
 		}
-		a_spec.build = [device = device, zLayout = zLayout->GetHandle(), key = a_key, ranges, depth = a_input.targets.depth, frontCCW = *a_input.frontCCW,
-						   family](const ProgramList& a_programs) {
+		a_spec.build = [device = device, zLayout = zLayout->GetHandle(), key = a_key, ranges, depth = a_input.targets.depth, frontCCW = *a_input.frontCCW](
+						   const ProgramList& a_programs) {
 			ProgramList own;
 			for (const auto& program : a_programs)
 				own.push_back(std::make_shared<const ShaderProgram>(program->ForBuild()));
-			return BuildDeferred(ProgramFamilySlotOf(family), Extensions::ProgramFamilyOf(family).keyName, device, zLayout, key, own, ranges, depth, frontCCW);
+			return BuildDeferred(device, zLayout, key, own, ranges, depth, frontCCW);
 		};
 	}
 
-	org::services::PipelinePayload DrawPipelines::Impl::BuildDeferred(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
-		rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ProgramList& a_programs, const std::array<DeferredRangeBuild, Api::kDeferredRanges>& a_ranges,
-		DXGI_FORMAT a_depthFormat, bool a_frontCCW)
+	org::services::PipelinePayload DrawPipelines::Impl::BuildDeferred(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const PipelineKey& a_key,
+		const ProgramList& a_programs, const std::array<DeferredRangeBuild, Api::kDeferredRanges>& a_ranges, DXGI_FORMAT a_depthFormat, bool a_frontCCW)
 	{
+		const auto keyName = Extensions::ProgramFamilyOf(KeyFamily(a_key.rasterFlags)).keyName;
 		const auto& own = *a_programs.front();
 		auto built = std::make_shared<Built>();
 		RegisterUsage usage;
 		CheckConstantPlaces({ &own[StageRole::PushedVertex].Reflection() }, false, a_key);
 		CheckConstantPlaces({ &own[StageRole::PushedPixel].Reflection() }, true, a_key);
-		// A Z key that no bucket ever takes.
-		built->zKey.vertex = own[StageRole::PushedVertex].Hash() ^ a_slot.zSalt;
-		built->zKey.vertexBytes = static_cast<std::uint32_t>(own[StageRole::PushedVertex].size());
-		built->zKey.pixel = own[StageRole::PushedPixel].Hash();
-		built->zKey.pixelBytes = static_cast<std::uint32_t>(own[StageRole::PushedPixel].size());
+		built->SetFamilyZKey(a_key, own);
 		built->deferredStencil = Extensions::DeferredDrawsOf(a_key).stencilRef;
 		for (std::uint32_t r = 0; r < Api::kDeferredRanges; ++r) {
 			const auto& range = a_ranges[r];
@@ -866,15 +807,10 @@ namespace SceneRenderer
 				for (std::uint32_t i = 0; i < range.targets.count; ++i)
 					desc.targets.rt.formats[desc.targets.rt.count++] = range.targets.formats[i];
 				desc.blend.bs.numAttachments = desc.targets.rt.count;
-				// An attachment the pixel stage has no output for must keep its contents.
-				for (std::uint32_t i = 0; i < desc.targets.rt.count; ++i)
-					if (!((pulledPixel.outputLocations >> i) & 1u)) {
-						desc.blend.bs.attachments[i].enable = false;
-						desc.blend.bs.attachments[i].writeMask = static_cast<rhi::ColorWriteEnable>(0);
-					}
-				desc.Create(a_device, a_into, fmt::format("{} {}{} VS {:08X} PS {:08X} layout {:016X}", a_keyName, name, a_use, a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.vertexLayout));
+				desc.KeepUnwritten(pulledPixel.outputLocations);
+				desc.Create(a_device, a_into, fmt::format("{} {}{} VS {:08X} PS {:08X} layout {:016X}", keyName, name, a_use, a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.vertexLayout));
 				if (!a_into)
-					throw std::runtime_error(fmt::format("{} key: its {}{} pipeline was not created", a_keyName, name, a_use));
+					throw std::runtime_error(fmt::format("{} key: its {}{} pipeline was not created", keyName, name, a_use));
 			};
 			create(*a_programs[range.program], built->pulledDeferred[r], "");
 			if (range.alternate)
