@@ -86,7 +86,7 @@ jobs:
             - name: Build Streamline fork plugins
               shell: pwsh
               run: |
-                  ./tools/build-streamline.ps1 -Required
+                  ./tools/build-streamline.ps1
                   if ($LASTEXITCODE -ne 0) {
                     throw "Streamline fork build failed with exit code $LASTEXITCODE"
                   }
@@ -115,7 +115,7 @@ jobs:
             - name: Build DXVK
               if: steps.cache_dxvk.outputs.cache-hit != 'true'
               shell: pwsh
-              run: ./tools/build-dxvk.ps1 -Required
+              run: ./tools/build-dxvk.ps1
 
             - name: Save DXVK build cache (trusted events only)
               if: github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && steps.cache_dxvk.outputs.cache-hit != 'true'

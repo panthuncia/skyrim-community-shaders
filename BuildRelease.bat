@@ -65,11 +65,11 @@ rem the plugin DLL, so dependency builds are skipped entirely.
 if /I "%preset%" == "Dev-Fast" goto :runtimebuildsdone
 
 rem Build staged DXVK DLLs before configuring the package rules.
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\build-dxvk.ps1" -Required
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\build-dxvk.ps1"
 if errorlevel 1 exit /b 1
 
 rem Build the Streamline fork plugins staged by CMake.
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\build-streamline.ps1" -Required
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\build-streamline.ps1"
 if errorlevel 1 exit /b 1
 :runtimebuildsdone
 
