@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string>
@@ -98,20 +100,21 @@ namespace
 		using Values = std::tuple<int, Place, Pointers, Property>;
 		using Writes = std::tuple<NodeWrite, PlaceWrite, PointersWrite, FlagsWrite, AlphaWrite>;
 		template <class W>
-		static constexpr std::size_t kSlotKind = []<std::size_t... At>(std::index_sequence<At...>) {
+		static constexpr std::size_t kSlot = []<std::size_t... At>(std::index_sequence<At...>) {
 			return ((std::is_same_v<W, std::tuple_element_t<At, Writes>> ? At : 0) + ...);
 		}(std::make_index_sequence<std::tuple_size_v<Writes>>{});
-		static std::uint64_t Hash(const NodeWrite& a_write) { return static_cast<std::uint64_t>(a_write.bound); }
-		static std::uint64_t Hash(const PlaceWrite& a_write) { return static_cast<std::uint64_t>(a_write.place) * 2 + a_write.updated; }
-		static std::uint64_t Hash(const PointersWrite& a_write) { return reinterpret_cast<std::uintptr_t>(a_write.property); }
-		static std::uint64_t Hash(const FlagsWrite& a_write) { return static_cast<std::uint64_t>(a_write.flags); }
-		static std::uint64_t Hash(const AlphaWrite& a_write) { return static_cast<std::uint64_t>(a_write.alpha); }
+		using Bytes = std::span<const std::byte>;
+		// A place's bytes come from its number.
+		static std::uint64_t Hash(const NodeWrite& a_write, Bytes) { return static_cast<std::uint64_t>(a_write.bound); }
+		static std::uint64_t Hash(const PlaceWrite& a_write, Bytes) { return static_cast<std::uint64_t>(a_write.place) * 2 + a_write.updated; }
+		static std::uint64_t Hash(const PointersWrite& a_write, Bytes) { return reinterpret_cast<std::uintptr_t>(a_write.property); }
+		static std::uint64_t Hash(const FlagsWrite& a_write, Bytes) { return static_cast<std::uint64_t>(a_write.flags); }
+		static std::uint64_t Hash(const AlphaWrite& a_write, Bytes) { return static_cast<std::uint64_t>(a_write.alpha); }
 		static constexpr ValueTarget Of(std::type_identity<NodeWrite>) { return { kNode }; }
 		static constexpr ValueTarget Of(std::type_identity<PlaceWrite>) { return { kPlace }; }
 		static constexpr ValueTarget Of(std::type_identity<PointersWrite>) { return { kPointers }; }
 		static constexpr ValueTarget Of(std::type_identity<FlagsWrite>) { return { kProperty, 0 }; }
 		static constexpr ValueTarget Of(std::type_identity<AlphaWrite>) { return { kProperty, 1 }; }
-		using Bytes = std::span<const std::byte>;
 		static bool Same(int a_value, const NodeWrite& a_write, Bytes) { return a_value == a_write.bound; }
 		static bool Same(const Place& a_value, const PlaceWrite& a_write, Bytes a_bytes)
 		{
@@ -134,6 +137,7 @@ namespace
 		std::map<const void*, Types::Place> places;
 		std::map<const void*, Types::Pointers> pointers;
 		std::map<const void*, Types::Property> properties;
+		const Tree* logs = nullptr;  // while the logs are taken
 		template <std::size_t Kind>
 		auto& Of()
 		{
@@ -149,6 +153,11 @@ namespace
 		template <std::size_t Kind, class V>
 		void Write(const void* a_key, const V& a_value, const auto&, std::span<const std::byte>)
 		{
+			if constexpr (Kind == Types::kPlace)
+				if (const auto held = places.find(a_key); logs && held != places.end() && held->second.place != a_value.place) {
+					const auto* entry = logs->Last().Find(a_key);
+					Expect(!entry || logs->Last().InWorld(*entry), "an object that left moves");
+				}
 			Of<Kind>().insert_or_assign(a_key, a_value);
 		}
 		template <std::size_t Kind>
@@ -158,7 +167,8 @@ namespace
 		}
 	};
 
-	// The mutations to notice. main runs each in a process of its own.
+	// The mutations to notice. main runs each in a process of its own. The steps are the plugin's (SceneWrites.h), so what the world gives them
+	// does the wrong thing: a read that was done before it is asked for, or an attach that begins on a counter nobody looks at.
 	enum class Wrong
 	{
 		None,
@@ -223,6 +233,20 @@ namespace
 		// The values an attach sends with its message.
 		struct Seeds
 		{
+			template <class W>
+			auto& Of()
+			{
+				if constexpr (std::is_same_v<W, NodeWrite>)
+					return nodes;
+				else if constexpr (std::is_same_v<W, PlaceWrite>)
+					return places;
+				else if constexpr (std::is_same_v<W, PointersWrite>)
+					return pointers;
+				else if constexpr (std::is_same_v<W, FlagsWrite>)
+					return flags;
+				else
+					return alphas;
+			}
 			std::vector<ObjectWrite<NodeWrite>> nodes;
 			std::vector<ObjectWrite<PlaceWrite>> places;
 			std::vector<ObjectWrite<PointersWrite>> pointers;
@@ -243,6 +267,7 @@ namespace
 		ReadOrders<8> orders;
 		std::multiset<std::uint64_t> holds;
 		std::vector<Sent> inbox;
+		std::deque<Sent> waiting;  // the lane has them, and no pass has applied them yet
 		AttachesUnderWay attaching;
 		std::uint64_t applied = 0;
 		std::uint32_t threads = 0;
@@ -319,7 +344,7 @@ namespace
 			case 0:
 			case 1:
 				if (!passing)
-					Pass();
+					Pass(false);
 				break;
 			case 2:
 				if (!std::exchange(cutting, true)) {
@@ -355,38 +380,37 @@ namespace
 
 		// ---- The hooks ----
 
-		/** @brief a_key's next read: its write, and whether it repeats the one before it. */
-		template <class ReadValue>
-		auto Ordered(const void* a_key, std::uint64_t a_number, bool& a_repeats, ReadValue&& a_read)
-		{
-			using W = decltype(a_read());
-			constexpr auto kind = Types::kSlotKind<W>;
-			ObjectWrite<W> write{ a_key, a_number };
-			if (g_wrong != Wrong::ReadFirst)
-				write.order = orders.Next(a_key, kind);
-			Step();
-			write.value = a_read();
-			Step();
-			if (g_wrong == Wrong::ReadFirst)
-				write.order = orders.Next(a_key, kind);
-			a_repeats = orders.Repeats(a_key, kind, write.order, Types::Hash(write.value));
-			return write;
-		}
+		using Bytes = Types::Bytes;
 		template <class ReadValue>
 		void Log(const void* a_key, std::uint64_t a_number, bool a_always, ReadValue&& a_read)
 		{
-			bool repeats = false;
-			auto write = Ordered(a_key, a_number, repeats, a_read);
-			if (repeats && !a_always) {
-				++leftOut;
-				return;
-			}
-			write.after = g_wrong == Wrong::OneNumber ? a_number : ++number;
-			Step();
 			std::vector<std::byte> bytes;
-			if constexpr (requires { write.value.place; })
-				bytes = BytesOf(write.value.place);
-			(void)Logs::Append(write, bytes);
+			const auto read = [&](Bytes& a_bytes) {
+				Step();
+				const auto value = a_read();
+				Step();
+				if constexpr (requires { value.place; }) {
+					bytes = BytesOf(value.place);
+					a_bytes = bytes;
+				}
+				return value;
+			};
+			const auto next = [&] {
+				const auto after = g_wrong == Wrong::OneNumber ? a_number : ++number;
+				Step();
+				return after;
+			};
+			bool logged = false;
+			if (g_wrong == Wrong::ReadFirst) {
+				Bytes early;
+				const auto value = read(early);
+				logged = LogRead<Types, Logs>(orders, a_key, a_number, a_always, next, [&](Bytes& a_bytes) {
+					a_bytes = early;
+					return value;
+				});
+			} else
+				logged = LogRead<Types, Logs>(orders, a_key, a_number, a_always, next, read);
+			leftOut += !logged;
 		}
 		static std::vector<std::byte> BytesOf(int a_place)
 		{
@@ -409,26 +433,60 @@ namespace
 			std::uint64_t number;
 			AttachedObjects objects;
 		};
-		void Publish(const void* a_key, bool a_under, std::uint32_t a_thread, const OwnAttach* a_own)
+		/** @brief PublishWritten's hook. */
+		struct KeyHook
 		{
-			const auto taken = Number();
-			auto none = attaching.None(applied);
-			Step();
-			const auto version = tree.Read();
-			Step();
-			if (g_wrong == Wrong::AppliedLater)
-				none = attaching.None(applied);
-			whole += none;
-			const auto write = PublishKey(
-				a_key, a_under, taken, a_thread, version ? &*version : nullptr,
-				[&](auto&& a_visit) {
-					if (a_own)
-						a_visit(a_own->objects);
-				},
-				[&](const void* a_read, bool a_geometry, bool a_watched) { Read(a_read, a_geometry, a_watched, taken); });
-			Step();
-			if (g_wrong != Wrong::NoKeys && !none)
-				(void)Logs::Append(write);
+			World& world;
+			const void* key = nullptr;
+			std::uint64_t number = 0;
+			const OwnAttach* own = nullptr;
+			const Tree::Version* early = nullptr;  // Wrong::AppliedLater's
+			const void* last = nullptr;
+
+			void DropTaken()
+			{
+				if (own && world.applied > own->number)
+					own = nullptr;
+				world.Step();
+			}
+			std::uint64_t Applied() const { return world.applied; }
+			template <class Body>
+			void WithTree(Body&& a_body)
+			{
+				world.Step();
+				const auto version = world.tree.Read();
+				world.Step();
+				a_body(early ? early : version ? &*version :
+												 nullptr);
+			}
+			template <class Visit>
+			void Own(Visit&& a_visit)
+			{
+				if (own)
+					a_visit(own->objects);
+			}
+			void Object(const void* a_object, bool a_geometry, bool a_watched)
+			{
+				if (HangsUnder(*static_cast<const World::Object*>(a_object), key, last, [](const World::Object& a_at) { return a_at.own; }))
+					world.Read(a_object, a_geometry, a_watched, number);
+			}
+			void Log(const KeyWrite& a_write)
+			{
+				world.Step();
+				if (g_wrong != Wrong::NoKeys)
+					(void)Logs::Append(a_write);
+			}
+		};
+		void Publish(const void* a_key, bool a_under, std::uint32_t a_thread, const OwnAttach* a_own, std::uint64_t a_number)
+		{
+			KeyHook hook{ *this, a_key, a_number, a_own };
+			if (g_wrong == Wrong::AppliedLater) {
+				const auto early = tree.Read();
+				hook.early = &*early;
+				Step();
+				whole += PublishWritten(hook, a_key, a_under, a_number, a_thread, attaching);
+			} else
+				whole += PublishWritten(hook, a_key, a_under, a_number, a_thread, attaching);
 		}
 		/** @brief The engine places a_object and what is below it, and the hooks after it. */
 		void Update(Object& a_object, std::uint32_t a_thread, const OwnAttach* a_own)
@@ -445,15 +503,9 @@ namespace
 				Step();
 			});
 			--walks;
-			if (early) {
-				const auto version = tree.Read();
-				(void)Logs::Append(PublishKey(
-					reference ? reference : &a_object, false, early, a_thread, version ? &*version : nullptr, [](auto&&) {}, [&](const void* a_read, bool a_geometry, bool a_watched) { Read(a_read, a_geometry, a_watched, early); }));
-				return;
-			}
 			if (!forced && Pick(2))
-				Publish(reference ? reference : &a_object, false, a_thread, a_own);
-			Publish(&a_object, true, a_thread, a_own);
+				Publish(reference ? reference : &a_object, false, a_thread, a_own, early ? early : Number());
+			Publish(&a_object, true, a_thread, a_own, early ? early : Number());
 		}
 		/** @brief One object's bound, by a hook that names it. */
 		void Move(Object& a_object)
@@ -483,10 +535,14 @@ namespace
 			a_geometry.property = Pick(5) ? properties[Pick(4)].get() : nullptr;
 			const auto hold = Hold();
 			const auto taken = Number();
-			LogProperty(a_geometry.property, taken);
-			Step();
-			// A later swap logs its own property.
-			Log(&a_geometry, taken, false, [&] { return PointersWrite{ a_geometry.property }; });
+			PublishSwap(
+				[&] { return a_geometry.property; },
+				[&](const Property* a_property) {
+					LogProperty(a_property, taken);
+					Step();
+				},
+				// A later swap logs its own property.
+				[&] { Log(&a_geometry, taken, false, [&] { return PointersWrite{ a_geometry.property }; }); });
 			LetGo(hold);
 		}
 
@@ -496,6 +552,101 @@ namespace
 			return *holds.insert(number + 1);
 		}
 
+		/** @brief SeedAttach's attach. */
+		struct AttachReads
+		{
+			World& world;
+			const Object& root;
+			const std::vector<Record>& records;
+			Seeds& seeds;
+			AttachedObjects attached{};
+			ankerl::unordered_dense::set<const Object*> placed{}, no{};
+			std::set<const void*> shared{};
+			bool early = false;  // Wrong::JudgesFirst's
+
+			static const Object& At(const void* a_key) { return *static_cast<const Object*>(a_key); }
+			const std::vector<AttachedObjects::Object>& Objects()
+			{
+				attached.Assign(records);
+				for (const auto* at = root.parent; at; at = at->parent) {
+					attached.AddAbove(at);
+					if (at->own)
+						attached.AddAbove(at->own);
+				}
+				for (const auto& object : attached.objects)
+					Expect(object.watched || !At(object.key).Watched(), "an attach doesn't know a watched object");
+				world.Step();
+				return attached.objects;
+			}
+			NodeWrite Node(const void* a_key)
+			{
+				world.Step();
+				const NodeWrite value{ At(a_key).bound };
+				world.Step();
+				return value;
+			}
+			bool HasPlace(const void* a_key)
+			{
+				if (g_wrong == Wrong::JudgesFirst)
+					early = Judge(a_key);
+				return true;
+			}
+			bool Judge(const void* a_key)
+			{
+				world.Step();
+				const bool yes = Placed<Object>(At(a_key), root, placed, [&](const Object& a_at) {
+					const bool composed = !no.contains(&a_at) && a_at.updated;
+					if (!composed && g_wrong == Wrong::RemembersNo)
+						no.insert(&a_at);
+					world.Step();
+					return composed;
+				});
+				++world.judged;
+				world.Step();
+				return yes;
+			}
+			bool Updated(const void* a_key) { return g_wrong == Wrong::JudgesFirst ? early : Judge(a_key); }
+			PlaceWrite Place(const void* a_key, bool a_updated, Bytes&)
+			{
+				const PlaceWrite value{ At(a_key).place, a_updated };
+				world.Step();
+				return value;
+			}
+			PointersWrite Pointers(const void* a_key)
+			{
+				world.Step();
+				const PointersWrite value{ At(a_key).property };
+				world.Step();
+				return value;
+			}
+			template <class Seed>
+			void Shared(const PointersWrite& a_pointers, Seed&& a_seed)
+			{
+				const auto* property = static_cast<const Property*>(a_pointers.property);
+				if (!property || !shared.insert(property).second)
+					return;
+				(void)a_seed(property, [&](Bytes&) {
+					world.Step();
+					const FlagsWrite value{ property->flags };
+					world.Step();
+					return value;
+				});
+				(void)a_seed(property, [&](Bytes&) {
+					world.Step();
+					const AlphaWrite value{ property->alpha };
+					world.Step();
+					return value;
+				});
+			}
+			template <class W>
+			void Add(const OrderedRead<W>& a_read)
+			{
+				if (!a_read.repeats || g_wrong != Wrong::RepeatsSeed)
+					seeds.Of<W>().push_back(a_read.write);
+				++world.seeds;
+				world.Step();
+			}
+		};
 		void Send(Object& a_root, std::uint64_t a_number, std::uint32_t a_thread, OwnAttach* a_own)
 		{
 			Sent sent;
@@ -519,56 +670,9 @@ namespace
 			};
 			capture(a_root, 0);
 			Step();
-			if (g_wrong != Wrong::BeginLater)
-				attaching.Begin(a_number);
-			AttachedObjects attached(records);
-			for (const auto* at = a_root.parent; at; at = at->parent) {
-				attached.AddAbove(at);
-				if (at->own)
-					attached.AddAbove(at->own);
-			}
-			ankerl::unordered_dense::set<const Object*> placed, no;
-			for (const auto& [key, end, geometry, watched] : attached.objects) {
-				Step();
-				const auto& object = *static_cast<const Object*>(key);
-				Expect(watched || !object.Watched(), "an attach doesn't know a watched object");
-				const auto seed = [&](auto& a_out, const void* a_of, auto&& a_read) {
-					bool repeats = false;
-					const auto write = Ordered(a_of, a_number, repeats, a_read);
-					if (!repeats || g_wrong != Wrong::RepeatsSeed)
-						a_out.push_back(write);
-					++seeds;
-					return write.value;
-				};
-				if (watched)
-					seed(sent.seeds.nodes, key, [&] { return NodeWrite{ object.bound }; });
-				Step();
-				if (!geometry)
-					continue;
-				const auto updated = [&] {
-					const bool yes = Placed<Object>(object, a_root, placed, [&](const Object& a_at) {
-						const bool composed = !no.contains(&a_at) && a_at.updated;
-						if (!composed && g_wrong == Wrong::RemembersNo)
-							no.insert(&a_at);
-						Step();
-						return composed;
-					});
-					++judged;
-					Step();
-					return yes;
-				};
-				const bool early = g_wrong == Wrong::JudgesFirst && updated();
-				seed(sent.seeds.places, key, [&] {
-					const bool yes = g_wrong == Wrong::JudgesFirst ? early : updated();
-					return PlaceWrite{ object.place, yes };
-				});
-				const auto* property = static_cast<const Property*>(seed(sent.seeds.pointers, key, [&] { return PointersWrite{ object.property }; }).property);
-				if (property) {
-					seed(sent.seeds.flags, property, [&] { return FlagsWrite{ property->flags }; });
-					seed(sent.seeds.alphas, property, [&] { return AlphaWrite{ property->alpha }; });
-				}
-			}
-			Step();
+			AttachReads reads{ *this, a_root, records, sent.seeds };
+			AttachesUnderWay unseen;
+			SeedAttach<Types>(g_wrong == Wrong::BeginLater ? unseen : attaching, orders, a_number, reads);
 			if (g_wrong == Wrong::BeginLater)
 				attaching.Begin(a_number);
 			if (g_wrong == Wrong::WriteFirst) {
@@ -578,7 +682,7 @@ namespace
 			}
 			inbox.push_back(std::move(sent));
 			if (a_own)
-				*a_own = { a_number, std::move(attached) };
+				*a_own = { a_number, std::move(reads.attached) };
 		}
 		/** @brief Whether that brought it into the world. */
 		bool Attach(Object& a_object, Object& a_above, std::uint32_t a_thread, OwnAttach& a_own)
@@ -639,58 +743,76 @@ namespace
 
 		// ---- The lane and the main thread ----
 
+		/** @brief Wrong::NoEnds' tree. */
+		struct WithoutEnds
+		{
+			const Tree& tree;
+			const Tree::Version& Last() const { return tree.Last(); }
+			std::size_t Ending() const { return 0; }
+			std::uint64_t LastEntered() const { return tree.LastEntered(); }
+			TreeEntered EnteredWith(const void* a_key) const { return tree.EnteredWith(a_key); }
+		};
 		bool passing = false;
 		std::uint64_t Floor() const { return holds.empty() ? number + 1 : (std::min)(*holds.begin(), number + 1); }
-		void Pass()
+		/** @brief a_whole: it takes every message. Else it may stop between two, as when a cut waits. */
+		void Pass(bool a_whole = true)
 		{
 			passing = true;
-			auto floor = Floor();
-			Step();
 			const bool tidy = Pick(2);
-			if (g_wrong != Wrong::FloorLater)
-				Logs::Mark();
-			Step();
-			const auto messages = std::exchange(inbox, {});
-			Step();
-			const auto seed = [&](const auto& a_writes) {
-				for (const auto& write : a_writes)
-					values.Seed(write, {}, out);
-			};
-			for (const auto& [message, seeds] : messages) {
-				tree.Apply(message);
-				for (const auto& write : seeds.places) {
-					values.Seed(write, BytesOf(write.value.place), out);
-				}
-				seed(seeds.nodes), seed(seeds.pointers), seed(seeds.flags), seed(seeds.alphas);
-			}
-			if (tidy)
-				(void)tree.Collect(floor, 1000, ++time);
-			tree.Publish([](const void*) {});
-			Step();
-			applied = floor;
-			for (const void* key : tree.TakeApart())
-				values.Gone(key, out);
-			Step();
-			if (g_wrong == Wrong::FloorLater)
-				Logs::Mark();
-			(void)Logs::TakeMarked([&]<class W>(const W& a_write, std::span<const std::byte> a_bytes) {
-				if constexpr (std::is_same_v<W, KeyWrite>)
-					values.Log(a_write);
-				else {
-					const auto* entry = tree.Last().Find(a_write.key);
-					const auto* held = values.Find<Types::kPlace>(a_write.key);
-					const auto before = held ? held->place : 0;
-					values.Log(a_write, a_bytes, tree.Last(), !tree.Ending() || g_wrong == Wrong::NoEnds, out);
-					Expect(!held || !entry || tree.Last().InWorld(*entry) || before == values.Find<Types::kPlace>(a_write.key)->place, "an object that left moves");
-				}
-			});
-			if (g_wrong == Wrong::FloorLater)
-				Step(), floor = Floor();
-			if (g_wrong == Wrong::NothingWaits)
-				floor = ~std::uint64_t{ 0 };
-			values.Settle(tree.Last(), floor, tree.LastEntered(), [&](const void* a_key) { return tree.EnteredWith(a_key); }, out);
-			const auto fresh = values.TakeOwed();
-			owed.insert(owed.end(), fresh.begin(), fresh.end());
+			(void)TakeHookWrites(
+				[&] {
+					const auto floor = Floor();
+					Step();
+					return floor;
+				},
+				[&] {
+					if (g_wrong != Wrong::FloorLater)
+						Logs::Mark();
+					Step();
+				},
+				[&](std::uint64_t a_floor) {
+					std::ranges::move(std::exchange(inbox, {}), std::back_inserter(waiting));
+					Step();
+					const auto seed = [&](const auto& a_writes) {
+						for (const auto& write : a_writes)
+							values.Seed(write, {}, out);
+					};
+					for (; !waiting.empty() && (a_whole || Pick(8)); waiting.pop_front()) {
+						const auto& [message, seeds] = waiting.front();
+						tree.Apply(message);
+						for (const auto& write : seeds.places)
+							values.Seed(write, BytesOf(write.value.place), out);
+						seed(seeds.nodes), seed(seeds.pointers), seed(seeds.flags), seed(seeds.alphas);
+					}
+					if (tidy && waiting.empty())
+						(void)tree.Collect(a_floor, 1000, ++time);
+					PublishApplied(tree, waiting.empty(), [](const void*) {}, [&] {
+						Step();
+						applied = a_floor;
+						Step(); });
+					return waiting.empty();
+				},
+				[&] {
+					for (const void* key : tree.TakeApart())
+						values.Gone(key, out);
+					Step();
+				},
+				[&](std::uint64_t a_floor) {
+					if (g_wrong == Wrong::FloorLater) {
+						Logs::Mark();
+						Step();
+						a_floor = Floor();
+					} else if (g_wrong == Wrong::NothingWaits)
+						a_floor = ~std::uint64_t{ 0 };
+					out.logs = &tree;
+					if (g_wrong == Wrong::NoEnds)
+						TakeHookLogs<Logs>(values, WithoutEnds{ tree }, a_floor, out);
+					else
+						TakeHookLogs<Logs>(values, tree, a_floor, out);
+					out.logs = nullptr;
+					const auto fresh = values.TakeOwed();
+					owed.insert(owed.end(), fresh.begin(), fresh.end());
+				});
 			passing = false;
 		}
 		/** @brief What is owed is read. */

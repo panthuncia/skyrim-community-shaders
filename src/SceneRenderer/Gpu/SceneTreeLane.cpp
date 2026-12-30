@@ -174,10 +174,8 @@ namespace SceneRenderer::ScenePublish::TreeLane
 			while (!tree.TidyKept(kShare, now) && a_more()) {}
 		}
 		std::vector<RE::NiPointer<RE::NiRefObject>> gone;
-		tree.Publish([&](Types::Ref&& a_ref) { gone.emplace_back(std::move(a_ref)); });
-		// Release: pairs with Applied's acquire, so whoever reads the floor finds this version or a newer one.
-		if (waiting.empty())
-			g_applied.store(a_floor, std::memory_order_release);
+		// Release: pairs with Applied's acquire.
+		PublishApplied(tree, waiting.empty(), [&](Types::Ref&& a_ref) { gone.emplace_back(std::move(a_ref)); }, [&] { g_applied.store(a_floor, std::memory_order_release); });
 		applied.clear();
 		EngineReleases::PushReferences(std::move(gone));
 		g_kept.store(tree.Kept(), std::memory_order_relaxed);

@@ -53,34 +53,11 @@ namespace SceneRenderer::ScenePublish::ValueLane
 				a_stat.fetch_add(a_by, std::memory_order_relaxed);
 		}
 
-		template <class W>
-		struct Found
-		{
-			ObjectWrite<W> write;
-			Bytes bytes;  // until this thread's next read
-			bool repeats = false;
-		};
-		template <class Read>
-		auto Next(const void* a_key, std::uint64_t a_number, Read&& a_read)
-		{
-			using W = std::invoke_result_t<Read, Bytes&>;
-			constexpr auto slot = ValueTypes::kSlot<W>;
-			Found<W> found{ { a_key, a_number } };
-			found.write.order = g_orders->Next(a_key, slot);
-			found.write.value = a_read(found.bytes);
-			found.repeats = g_orders->Repeats(a_key, slot, found.write.order, ValueTypes::Hash(found.write.value, found.bytes));
-			return found;
-		}
-		/** @brief Whether it was logged. a_always: the lane may have nothing for it yet. */
+		/** @brief LogRead with the plugin's orders, numbers and logs. */
 		template <class Read>
 		bool Log(const void* a_key, std::uint64_t a_number, bool a_always, Read&& a_read)
 		{
-			auto found = Next(a_key, a_number, a_read);
-			if (found.repeats && !a_always)
-				return false;
-			found.write.after = SceneCapture::NextSequence();
-			(void)Logs::Append(found.write, found.bytes);
-			return true;
+			return LogRead<ValueTypes, Logs>(*g_orders, a_key, a_number, a_always, [] { return SceneCapture::NextSequence(); }, a_read);
 		}
 
 		const RE::NiAVObject& At(const void* a_object) { return *static_cast<const RE::NiAVObject*>(a_object); }  // lifetime-ok: the caller has it from a version of the tree or from records, which hold it
@@ -172,7 +149,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			const bool always;
 			const PlacementSampler sample = g_sampler.load(std::memory_order_acquire);
 			std::uint32_t nodes = 0, places = 0, logged = 0;
-			const void* under = nullptr;  // the last parent that Under accepted
+			const void* under = nullptr;  // HangsUnder's a_last
 
 			explicit HookReads(std::uint64_t a_number, bool a_always = false) :
 				number(a_number), always(a_always) {}
@@ -199,31 +176,12 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			/** @brief For what answers to a_under by the tree. */
 			void Object(const void* a_key, bool a_geometry, bool a_watched, const void* a_under)
 			{
-				if (!Under(At(a_key), a_under))
+				if (!HangsUnder<RE::NiAVObject>(At(a_key), a_under, under, [](const RE::NiAVObject& a_at) { return a_at.GetUserData(); }))  // lifetime-ok: a key, in a write hook
 					return;
 				if (a_geometry)
 					Place(static_cast<const RE::BSGeometry&>(At(a_key)));
 				if (a_watched)
 					Node(At(a_key));
-			}
-			/**
-			 * @brief Whether a_object still hangs under the node a_key, or a node of that reference. The tree may list one that left, whose properties
-			 * another thread may be swapping.
-			 */
-			bool Under(const RE::NiAVObject& a_object, const void* a_key)
-			{
-				const auto is = [&](const RE::NiAVObject* a_at) { return a_at == a_key || a_at->GetUserData() == a_key; };
-				if (is(&a_object))
-					return true;
-				const auto* const parent = a_object.parent;  // lifetime-ok: in a write hook
-				if (parent && parent == under)
-					return true;
-				for (const auto* at = parent; at; at = at->parent)  // lifetime-ok: in a write hook
-					if (is(at)) {
-						under = parent;
-						return true;
-					}
-				return false;
 			}
 			void Flags(const RE::BSShaderProperty& a_property)
 			{
@@ -278,6 +236,36 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			std::atomic_thread_fence(std::memory_order_acquire);
 		}
 
+		/** @brief PublishWritten's hook. */
+		struct KeyHook
+		{
+			const void* const key;
+			HookReads& reads;
+			std::vector<std::shared_ptr<const SceneCapture::Records>>& held;
+			std::uint32_t own = 0;
+
+			void DropTaken() { ValueLane::DropTaken(&held); }
+			std::uint64_t Applied() const { return TreeLane::Applied(); }
+			template <class Body>
+			void WithTree(Body&& a_body)
+			{
+				Util::WhileHeld([] { return TreeLane::Read(); }, [&](const TreeLane::Tree::Reader& a_tree) { a_body(a_tree ? &*a_tree : nullptr); });
+			}
+			template <class Visit>
+			void Own(Visit&& a_visit)
+			{
+				for (const auto& attach : t_attaches)
+					a_visit(attach.objects), ++own;
+			}
+			void Object(const void* a_object, bool a_geometry, bool a_watched) { reads.Object(a_object, a_geometry, a_watched, key); }
+			void Log(const KeyWrite& a_write)
+			{
+				// The lane needs no wake for a key, until many wait.
+				if (Logs::Append(a_write))
+					g_wake();
+			}
+		};
+
 		/** @brief Whether a_world is a_parent's world times a_local, up to the engine's float error. */
 		bool ComposedWorld(const RE::NiTransform& a_parent, const RE::NiTransform& a_local, const RE::NiTransform& a_world)
 		{
@@ -305,6 +293,88 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			const auto* parent = a_object.parent;  // lifetime-ok: in the attach's hook
 			return !parent || const_cast<RE::NiAVObject&>(a_object).GetRTTI() == billboard.get() || ComposedWorld(parent->world, a_object.local, a_object.world);
 		}
+
+		/** @brief SeedAttach's attach. The caller keeps the records, which hold the objects. */
+		struct AttachReads
+		{
+			const RE::NiAVObject& root;
+			const std::uint64_t number;
+			const SceneCapture::Records& records;
+			ankerl::unordered_dense::set<const RE::NiAVObject*>& placed;
+			ankerl::unordered_dense::set<const void*>& shared;  // copies of a model share their properties
+			std::shared_ptr<AttachValues> out{};
+			AttachedObjects objects{};
+			PlacementSampler sample = nullptr;
+			bool physics = false;
+			std::vector<PlacedSkin> skins{};
+			std::uint64_t before = 0;  // places read before the engine's world update
+
+			const std::vector<AttachedObjects::Object>& Objects()
+			{
+				out = std::make_shared<AttachValues>();
+				if (!t_spare.empty()) {
+					objects = std::move(t_spare.back());
+					t_spare.pop_back();
+				}
+				objects.Assign(records.nodes);
+				for (const RE::NiAVObject* at = root.parent; at; at = at->parent) {  // lifetime-ok: in the attach's hook
+					objects.AddAbove(at);
+					if (const void* reference = at->GetUserData())  // lifetime-ok: a key, in the attach's hook
+						objects.AddAbove(reference);
+				}
+				sample = g_sampler.load(std::memory_order_acquire);
+				const auto empty = [](auto& a_set) {
+					// Emptying takes as long as the most it ever held.
+					constexpr std::size_t kLarge = 1024;
+					if (a_set.bucket_count() > kLarge)
+						a_set = {};
+					else
+						a_set.clear();
+				};
+				empty(placed), empty(shared);
+				static const bool smp = Compat::IsLoaded(Compat::Mod::HdtSmp);
+				physics = smp;
+				out->Expect(records.geometries.size());
+				return objects.objects;
+			}
+			static const RE::BSGeometry& Geometry(const void* a_key) { return static_cast<const RE::BSGeometry&>(At(a_key)); }
+			NodeValues Node(const void* a_key) const { return ReadNode(At(a_key)); }
+			bool HasPlace(const void* a_key)
+			{
+				const auto& geometry = Geometry(a_key);
+				if (physics && geometry.GetGeometryRuntimeData().skinInstance && PlacedPhysicsSkin(geometry))
+					skins.push_back({ &geometry, number });
+				return sample != nullptr;
+			}
+			bool Updated(const void* a_key)
+			{
+				return Placed<RE::NiAVObject>(Geometry(a_key), root, placed, [](const RE::NiAVObject& a_object) { return ComposedWorld(a_object); });
+			}
+			PlacementWrite Place(const void* a_key, bool a_updated, Bytes& a_bytes)
+			{
+				before += !a_updated;
+				return ReadPlacement(Geometry(a_key), sample, a_updated, a_bytes);
+			}
+			GeometryValues Pointers(const void* a_key) const { return ReadPointers(Geometry(a_key)); }
+			template <class Seed>
+			void Shared(const GeometryValues& a_pointers, Seed&& a_seed)
+			{
+				for (const void* key : { a_pointers.property, a_pointers.layer })
+					if (key && shared.insert(key).second) {
+						const auto& property = *static_cast<const RE::BSShaderProperty*>(key);  // lifetime-ok: its geometry holds it, and the records hold that
+						(void)a_seed(key, [&](Bytes&) { return ReadFlags(property); });
+						(void)a_seed(key, [&](Bytes&) { return ReadMaterialAlpha(property); });
+						(void)a_seed(key, [&](Bytes&) { return ReadShadingInputs(property); });
+					}
+				if (a_pointers.alpha && shared.insert(a_pointers.alpha).second)
+					(void)a_seed(a_pointers.alpha, [&](Bytes&) { return AlphaValues{ static_cast<const RE::NiAlphaProperty*>(a_pointers.alpha)->alphaFlags }; });  // lifetime-ok: as above
+			}
+			template <class W>
+			void Add(const OrderedRead<W>& a_read)
+			{
+				out->Add(a_read.write, a_read.bytes);
+			}
+		};
 
 		/** @brief For Check. */
 		struct Reads
@@ -354,26 +424,12 @@ namespace SceneRenderer::ScenePublish::ValueLane
 	{
 		static thread_local std::vector<std::shared_ptr<const SceneCapture::Records>> held;
 		HookReads reads(SceneCapture::NextSequence());
-		std::uint32_t own = 0, keysLeftOut = 0;
-		// Before the version is read: what goes here is in it.
-		DropTaken(&held);
-		const bool whole = g_attaching.None(TreeLane::Applied());
-		Util::WhileHeld([] { return TreeLane::Read(); }, [&](const TreeLane::Tree::Reader& a_tree) {
-			const auto write = ScenePublish::PublishKey(
-				a_key, a_under, reads.number, ThreadNumber(), a_tree ? &*a_tree : nullptr,
-				[&](auto&& a_visit) {
-					for (const auto& attach : t_attaches)
-						a_visit(attach.objects), ++own;
-				},
-				[&](const void* a_object, bool a_geometry, bool a_watched) { reads.Object(a_object, a_geometry, a_watched, a_key); });
-			// The lane needs no wake for a key, until many wait.
-			if (!whole && Logs::Append(write))
-				g_wake();
-			keysLeftOut += whole; });
+		KeyHook hook{ a_key, reads, held };
+		const bool whole = PublishWritten(hook, a_key, a_under, reads.number, ThreadNumber(), g_attaching);
 		held.clear();
 		CountTo(a_under ? g_stats.under : g_stats.keys);
-		CountTo(g_stats.keysLogged, !keysLeftOut);
-		CountTo(g_stats.own, own);
+		CountTo(g_stats.keysLogged, !whole);
+		CountTo(g_stats.own, hook.own);
 	}
 
 	void PublishNode(const RE::NiAVObject& a_node) { HookReads(SceneCapture::NextSequence()).Node(a_node); }
@@ -420,90 +476,36 @@ namespace SceneRenderer::ScenePublish::ValueLane
 
 	void PublishPointers(const RE::BSGeometry& a_geometry)
 	{
-		// Until the pointers are logged: the lane keeps the values of a property nothing names yet while the floor is below their number.
 		SceneCapture::HoldSequence("a geometry's properties", &a_geometry, [&] {
 			HookReads reads(SceneCapture::NextSequence(), true);
-			const auto now = ReadPointers(a_geometry);
-			for (const void* key : { now.property, now.layer })
-				if (key) {
-					const auto& property = *static_cast<const RE::BSShaderProperty*>(key);  // lifetime-ok: in its swap's hook, the geometry holds it
-					reads.Flags(property), reads.Alpha(property), reads.Shading(property);
-				}
-			if (now.alpha)
-				reads.Blend(*static_cast<const RE::NiAlphaProperty*>(now.alpha));  // lifetime-ok: as above
-			// Again: another swap may have come since, and that one's hook logs what it brought.
-			reads.logged += Log(&a_geometry, reads.number, false, [&](Bytes&) { return ReadPointers(a_geometry); });
+			PublishSwap(
+				[&] { return ReadPointers(a_geometry); },
+				[&](const GeometryValues& a_now) {
+					for (const void* key : { a_now.property, a_now.layer })
+						if (key) {
+							const auto& property = *static_cast<const RE::BSShaderProperty*>(key);  // lifetime-ok: in its swap's hook, the geometry holds it
+							reads.Flags(property), reads.Alpha(property), reads.Shading(property);
+						}
+					if (a_now.alpha)
+						reads.Blend(*static_cast<const RE::NiAlphaProperty*>(a_now.alpha));  // lifetime-ok: as above
+				},
+				[&] { reads.logged += Log(&a_geometry, reads.number, false, [&](Bytes&) { return ReadPointers(a_geometry); }); });
 		});
 	}
 
 	std::shared_ptr<const AttachValues> ReadAttached(const RE::NiAVObject& a_root, std::uint64_t a_number, const std::shared_ptr<const SceneCapture::Records>& a_records)
 	{
 		const Engine::LiveReads::HookScope hook;
-		g_attaching.Begin(a_number);
-		auto out = std::make_shared<AttachValues>();
-		const auto seed = [&](const void* a_key, auto&& a_read) {
-			// The lane may hold nothing for it, so what repeats the last read goes too.
-			const auto found = Next(a_key, a_number, a_read);
-			out->Add(found.write, found.bytes);
-			return found.write.value;
-		};
-		AttachedObjects objects;
-		if (!t_spare.empty()) {
-			objects = std::move(t_spare.back());
-			t_spare.pop_back();
-		}
-		objects.Assign(a_records->nodes);
-		for (const RE::NiAVObject* at = a_root.parent; at; at = at->parent) {  // lifetime-ok: in the attach's hook
-			objects.AddAbove(at);
-			if (const void* reference = at->GetUserData())  // lifetime-ok: a key, in the attach's hook
-				objects.AddAbove(reference);
-		}
-		const auto sample = g_sampler.load(std::memory_order_acquire);
 		static thread_local ankerl::unordered_dense::set<const RE::NiAVObject*> placed;
-		static thread_local ankerl::unordered_dense::set<const void*> shared;  // copies of a model share their properties
-		const auto empty = [](auto& a_set) {
-			// Emptying takes as long as the most it ever held.
-			constexpr std::size_t kLarge = 1024;
-			if (a_set.bucket_count() > kLarge)
-				a_set = {};
-			else
-				a_set.clear();
-		};
-		empty(placed), empty(shared);
-		static const bool physics = Compat::IsLoaded(Compat::Mod::HdtSmp);
-		std::vector<PlacedSkin> skins;
-		out->Expect(a_records->geometries.size());
-		std::uint64_t before = 0;
-		for (const auto& object : objects.objects) {
-			if (object.watched)
-				(void)seed(object.key, [&](Bytes&) { return ReadNode(At(object.key)); });
-			if (!object.geometry)
-				continue;
-			const auto& geometry = static_cast<const RE::BSGeometry&>(At(object.key));
-			if (physics && geometry.GetGeometryRuntimeData().skinInstance && PlacedPhysicsSkin(geometry))
-				skins.push_back({ &geometry, a_number });
-			if (sample)
-				before += !seed(&geometry, [&](Bytes& a_bytes) {
-					const bool updated = Placed<RE::NiAVObject>(geometry, a_root, placed, [](const RE::NiAVObject& a_object) { return ComposedWorld(a_object); });
-					return ReadPlacement(geometry, sample, updated, a_bytes);
-				}).worldUpdated;
-			const auto pointers = seed(&geometry, [&](Bytes&) { return ReadPointers(geometry); });
-			for (const void* key : { pointers.property, pointers.layer })
-				if (key && shared.insert(key).second) {
-					const auto& property = *static_cast<const RE::BSShaderProperty*>(key);  // lifetime-ok: its geometry holds it, and a_records holds that
-					(void)seed(key, [&](Bytes&) { return ReadFlags(property); });
-					(void)seed(key, [&](Bytes&) { return ReadMaterialAlpha(property); });
-					(void)seed(key, [&](Bytes&) { return ReadShadingInputs(property); });
-				}
-			if (pointers.alpha && shared.insert(pointers.alpha).second)
-				(void)seed(pointers.alpha, [&](Bytes&) { return AlphaValues{ static_cast<const RE::NiAlphaProperty*>(pointers.alpha)->alphaFlags }; });  // lifetime-ok: as above
-		}
-		CountTo(g_stats.beforeUpdate, before);
-		if (!skins.empty())
-			g_placedSkins.Push(std::move(skins));
+		static thread_local ankerl::unordered_dense::set<const void*> shared;
+		AttachReads reads{ a_root, a_number, *a_records, placed, shared };
+		SeedAttach<ValueTypes>(g_attaching, *g_orders, a_number, reads);
+		CountTo(g_stats.beforeUpdate, reads.before);
+		if (!reads.skins.empty())
+			g_placedSkins.Push(std::move(reads.skins));
 		DropTaken(nullptr);
-		t_attaches.push_back({ a_number, a_records, std::move(objects) });
-		return out;
+		t_attaches.push_back({ a_number, a_records, std::move(reads.objects) });
+		return std::move(reads.out);
 	}
 
 	void PublishOwed()

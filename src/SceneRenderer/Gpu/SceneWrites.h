@@ -103,6 +103,44 @@ namespace SceneRenderer::ScenePublish
 		alignas(64) std::array<Slot, Slots> slots{};
 	};
 
+	/** @brief A value read by ReadInOrder. */
+	template <class W>
+	struct OrderedRead
+	{
+		ObjectWrite<W> write;
+		std::span<const std::byte> bytes;  // until this thread's next read
+		bool repeats = false;
+	};
+	/**
+	 * @brief a_key's next read. a_read(bytes) returns the value and may set bytes that come with it. Types::kSlot<W> tells a_orders the kinds of
+	 * values apart, and Types::Hash(value, bytes) depends on all of both.
+	 */
+	template <class Types, class Orders, class Read>
+	auto ReadInOrder(Orders& a_orders, const void* a_key, std::uint64_t a_number, Read&& a_read)
+	{
+		using W = std::invoke_result_t<Read&, std::span<const std::byte>&>;
+		constexpr auto slot = Types::template kSlot<W>;
+		OrderedRead<W> found{ { a_key, a_number } };
+		found.write.order = a_orders.Next(a_key, slot);
+		found.write.value = a_read(found.bytes);
+		found.repeats = a_orders.Repeats(a_key, slot, found.write.order, Types::Hash(found.write.value, found.bytes));
+		return found;
+	}
+	/**
+	 * @brief A hook's read of a_key, for the lane. Returns whether it was logged. a_always: the lane may have nothing for it yet, so a repeated
+	 * read is logged too. a_next() takes the next of the attaches' numbers.
+	 */
+	template <class Types, class Logs, class Orders, class Number, class Read>
+	bool LogRead(Orders& a_orders, const void* a_key, std::uint64_t a_number, bool a_always, Number&& a_next, Read&& a_read)
+	{
+		auto found = ReadInOrder<Types>(a_orders, a_key, a_number, a_read);
+		if (found.repeats && !a_always)
+			return false;
+		found.write.after = a_next();
+		(void)Logs::Append(found.write, found.bytes);
+		return true;
+	}
+
 	/** @brief Unlike the system's thread ids, never given to another thread. */
 	inline std::uint32_t ThreadNumber()
 	{
@@ -156,6 +194,27 @@ namespace SceneRenderer::ScenePublish
 			return false;
 		a_placed.insert(&a_object);
 		return true;
+	}
+
+	/**
+	 * @brief Whether a_object still hangs under the node a_key, or a node with that reference: a_reference(node). The tree may list one that left,
+	 * whose properties another thread may be swapping. a_last is one hook's: the last parent this was true for.
+	 */
+	template <class Object, class ReferenceOf>
+	bool HangsUnder(const Object& a_object, const void* a_key, const void*& a_last, const ReferenceOf& a_reference)
+	{
+		const auto is = [&](const Object& a_at) { return &a_at == a_key || a_reference(a_at) == a_key; };
+		if (is(a_object))
+			return true;
+		const Object* const parent = a_object.parent;  // lifetime-ok: in a write hook
+		if (parent && parent == a_last)
+			return true;
+		for (const Object* at = parent; at; at = at->parent)  // lifetime-ok: in a write hook
+			if (is(*at)) {
+				a_last = parent;
+				return true;
+			}
+		return false;
 	}
 
 	/** @brief An attached subtree, and the keys its writers may name. */
@@ -286,6 +345,80 @@ namespace SceneRenderer::ScenePublish
 			});
 		});
 		return { a_key, a_number, a_tree ? a_tree->number : 0, a_thread, a_under };
+	}
+
+	/**
+	 * @brief PublishKey with all that has to come before it. Returns whether no attach was under way, so that the lane needs no KeyWrite.
+	 * a_hook has:
+	 * - DropTaken(), which lets go of this thread's attaches that the newest version has.
+	 * - Applied(): every attach numbered below it is in the newest version.
+	 * - WithTree(body), which calls body with the newest version, or null, and holds it meanwhile.
+	 * - Own(visit) and Object(key, geometry, watched), which are PublishKey's a_own and a_read.
+	 * - Log(KeyWrite).
+	 * @param a_number taken after the engine's write.
+	 */
+	template <class Hook>
+	bool PublishWritten(Hook& a_hook, const void* a_key, bool a_under, std::uint64_t a_number, std::uint32_t a_thread, const AttachesUnderWay& a_attaching)
+	{
+		// Both before the version is read, which then has the attaches that were dropped and those that count as done.
+		a_hook.DropTaken();
+		const bool none = a_attaching.None(a_hook.Applied());
+		a_hook.WithTree([&](const auto* a_tree) {
+			const auto write = PublishKey(
+				a_key, a_under, a_number, a_thread, a_tree, [&](auto&& a_visit) { a_hook.Own(a_visit); },
+				[&](const void* a_object, bool a_geometry, bool a_watched) { a_hook.Object(a_object, a_geometry, a_watched); });
+			if (!none)
+				a_hook.Log(write);
+		});
+		return none;
+	}
+
+	/**
+	 * @brief A hook's publish of a geometry whose pointers were swapped. The caller holds its number until this returns: the lane keeps the
+	 * values of a property nothing names yet while the floor is below that number. a_shared(pointers) logs the values of what they name.
+	 */
+	template <class ReadPointers, class LogShared, class LogPointers>
+	void PublishSwap(ReadPointers&& a_read, LogShared&& a_shared, LogPointers&& a_logPointers)
+	{
+		a_shared(a_read());
+		// This reads them again: another swap may have come since, and that one's hook logs what it brought.
+		a_logPointers();
+	}
+
+	/**
+	 * @brief Reads the values that attach a_number's message brings. a_attach has:
+	 * - Objects(), its AttachedObjects::objects.
+	 * - Node(key), Pointers(key) and Place(key, updated, bytes), which read an object's values, and HasPlace(key), whether a geometry's is read.
+	 * - Updated(key), whether the engine's world update has placed the object (Placed).
+	 * - Shared(pointers, seed), which calls seed(key, read) for the values of what the pointers name.
+	 * - Add(OrderedRead), which keeps a value for the message.
+	 */
+	template <class Types, class Orders, class Attach>
+	void SeedAttach(AttachesUnderWay& a_attaching, Orders& a_orders, std::uint64_t a_number, Attach& a_attach)
+	{
+		using Bytes = std::span<const std::byte>;
+		a_attaching.Begin(a_number);
+		const auto seed = [&](const void* a_key, auto&& a_read) {
+			// The lane may hold nothing for it, so what repeats the last read goes too.
+			const auto found = ReadInOrder<Types>(a_orders, a_key, a_number, a_read);
+			a_attach.Add(found);
+			return found.write.value;
+		};
+		for (const auto& object : a_attach.Objects()) {
+			const void* const key = object.key;
+			if (object.watched)
+				(void)seed(key, [&](Bytes&) { return a_attach.Node(key); });
+			if (!object.geometry)
+				continue;
+			if (a_attach.HasPlace(key))
+				(void)seed(key, [&](Bytes& a_bytes) {
+					// Asked after the read has its order, and before the place is read.
+					const bool updated = a_attach.Updated(key);
+					return a_attach.Place(key, updated, a_bytes);
+				});
+			const auto pointers = seed(key, [&](Bytes&) { return a_attach.Pointers(key); });
+			a_attach.Shared(pointers, seed);
+		}
 	}
 
 	/**
@@ -606,4 +739,54 @@ namespace SceneRenderer::ScenePublish
 		using AnyKind = typename KindsOf<std::make_index_sequence<std::tuple_size_v<typename Types::Values>>>::Type;
 		std::vector<std::pair<AnyKind, const void*>> unnamed;  // shared objects that no geometry named when they were put here
 	};
+
+	// ---- The lane's pass ----
+
+	/**
+	 * @brief Takes the messages and the logs that came. Returns whether no message is left.
+	 * @param a_floor() every attach numbered below it was sent before the call.
+	 * @param a_mark() notes where the logs end.
+	 * @param a_messages(floor) applies messages, publishes the tree and returns whether none is left.
+	 * @param a_gone() drops the values of what the tree took apart.
+	 * @param a_logs(floor) takes the logs up to the mark (TakeHookLogs).
+	 */
+	template <class Floor, class Mark, class Messages, class Gone, class TakeLogs>
+	bool TakeHookWrites(Floor&& a_floor, Mark&& a_mark, Messages&& a_messages, Gone&& a_gone, TakeLogs&& a_logs)
+	{
+		// In this order: every attach numbered below the floor is among the messages, and what an object's hooks logged before its detach's message
+		// was sent doesn't come before that message.
+		const std::uint64_t floor = a_floor();
+		a_mark();
+		const bool done = a_messages(floor);
+		a_gone();
+		if (done)
+			a_logs(floor);
+		return done;
+	}
+	/** @brief Ends TakeHookWrites' a_messages. a_applied() stores the floor that hooks read before the version. a_all: no message is left. */
+	template <class Tree, class LetGo, class Applied>
+	void PublishApplied(Tree& a_tree, bool a_all, LetGo&& a_letGo, Applied&& a_applied)
+	{
+		a_tree.Publish(a_letGo);
+		// After the version, so whoever reads the floor finds this version or a newer one.
+		if (a_all)
+			a_applied();
+	}
+	/**
+	 * @brief Takes what was logged before the last Logs::Mark. a_tree has every message sent before that, published, and Gone was called for
+	 * what it took apart. a_floor: every attach numbered below it is one of those messages.
+	 */
+	template <class Logs, class Types, class Tree, class Out>
+	void TakeHookLogs(LatestValues<Types>& a_latest, const Tree& a_tree, std::uint64_t a_floor, Out& a_out)
+	{
+		const auto& version = a_tree.Last();
+		const bool noEnds = !a_tree.Ending();
+		(void)Logs::TakeMarked([&]<class W>(const W& a_write, std::span<const std::byte> a_bytes) {
+			if constexpr (std::is_same_v<W, KeyWrite>)
+				a_latest.Log(a_write);
+			else
+				a_latest.Log(a_write, a_bytes, version, noEnds, a_out);
+		});
+		a_latest.Settle(version, a_floor, a_tree.LastEntered(), [&](const void* a_key) { return a_tree.EnteredWith(a_key); }, a_out);
+	}
 }
