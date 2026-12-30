@@ -94,8 +94,8 @@ namespace DCLF
 		 */
 		bool WalkCopy(const Portals::Context& a_context, const std::byte* a_camera, std::vector<std::uint32_t>& a_words);
 		/**
-		 * @brief The game half's scene step for the main walk and its context. Build runs before the step exists, and the light walks and the light
-		 * context atlas compare against it.
+		 * @brief The game half's scene step for the main walk and its context. Build runs before the step exists, and the light walks compare
+		 * against it.
 		 */
 		void StampMainStep(std::uint32_t a_step);
 		const Frame& Current() const { return frame; }

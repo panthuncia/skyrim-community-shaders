@@ -321,7 +321,6 @@ namespace SceneRenderer
 			a_latch.fadeRootBoundsIndex = depthOnly ? CullBindingIndex(Api::CullBindingSlot::RootBounds, *resources->scene, frameNumber, a_commit.adopted) : 0u;
 			// Index 0 gates nothing.
 			if (!depthOnly) {
-				a_latch.lightContextsIndex = CullBindingIndex(Api::CullBindingSlot::LightContexts, *resources->scene, frameNumber, a_commit.adopted);
 				a_latch.strictGatesIndex = CullBindingIndex(Api::CullBindingSlot::StrictGates, *resources->scene, frameNumber, a_commit.adopted);
 			}
 			a_latch.stageWord = depthOnly ? Draws::PassLatchWord() : 0u;

@@ -21,7 +21,7 @@ namespace DCLF::Features::Shadows::Local
 			a_camera.camera = LightsBoard().CascadeOf(a_camera.light, a_camera.descriptor, a_camera.sceneFrame);
 	}
 
-	/** @brief a_portalContext: the light's entry in the selection's atlas + 1, or 0. Its casters pass the entry's strict gates. */
+	/** @brief a_portalContext: the light's place in the selection's strict contexts + 1, or 0. Its casters pass the entry's strict gates. */
 	static LightFrame::Light ViewsOf(RE::BSShadowLight* a_light, std::uint32_t a_portalContext)
 	{
 		LightFrame::Light light;
@@ -77,7 +77,7 @@ namespace DCLF::Features::Shadows::Local
 		for (const auto& selected : a_selection.locals) {
 			auto* light = const_cast<RE::BSShadowLight*>(selected.light);
 			if (light->GetIsFrustumLight() || light->GetIsParabolicLight())
-				board.lights.push_back(ViewsOf(light, selected.portalContextIndex + 1));  // ~0u + 1 is 0
+				board.lights.push_back(ViewsOf(light, selected.portalContext));
 		}
 	}
 }

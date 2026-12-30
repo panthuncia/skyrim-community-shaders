@@ -153,51 +153,47 @@ int PortalTest(ByteAddressBuffer a_programs, uint a_program, float3 a_centre, fl
 	return PortalProgramRun(a_programs, entry, entry2, recordsBase, setsBase, a_centre, a_radius) ? 1 : 0;
 }
 
-// A portal-strict point light's gate per object. A publication of another atlas, or a context it lacks, gates nothing.
+// A portal-strict light's gate per object, from the words EncodeStrictGates lays out (StrictGateWords.h).
 static const uint kStrictGateClosed = 0xFFFFFFFEu;  // Mirrors kGateClosed
-static const uint kStrictGateHeaderBytes = 32;      // Mirrors kGateHeaderWords * 4
-static const uint kContextEntryBytes = 64;          // Mirrors sizeof(ContextEntry)
+static const uint kStrictGateHeaderBytes = 8;       // Mirrors kGateHeaderWords * 4
 
 // Process1's compound test on a strict light's room program. A point process has no view planes.
-bool StrictProgramPass(ByteAddressBuffer a_atlas, uint a_base, uint a_program, float3 a_centre, float a_radius)
+bool StrictProgramPass(ByteAddressBuffer a_words, uint a_base, uint a_program, float3 a_centre, float a_radius)
 {
-	const uint count = a_atlas.Load(a_base + kPortalSetBytes);
+	const uint count = a_words.Load(a_base + kPortalSetBytes);
 	if (a_program >= count)
 		return true;
 	const uint directory = a_base + kPortalHeaderBytes + a_program * kPortalDirectoryBytes;
-	const uint4 entry = a_atlas.Load4(directory);
-	const uint4 entry2 = a_atlas.Load4(directory + 16u);
+	const uint4 entry = a_words.Load4(directory);
+	const uint4 entry2 = a_words.Load4(directory + 16u);
 	if (entry.y == 0u)
 		return true;
 	const uint recordsBase = a_base + kPortalHeaderBytes + count * kPortalDirectoryBytes;
-	const uint setsBase = recordsBase + a_atlas.Load(a_base + kPortalSetBytes + 4u) * kPortalOpBytes;
-	return PortalProgramRun(a_atlas, entry, entry2, recordsBase, setsBase, a_centre, a_radius);
+	const uint setsBase = recordsBase + a_words.Load(a_base + kPortalSetBytes + 4u) * kPortalOpBytes;
+	return PortalProgramRun(a_words, entry, entry2, recordsBase, setsBase, a_centre, a_radius);
 }
 
 // Whether a strict light culls the object.
-bool StrictGateRejects(uint a_gatesIndex, uint a_atlasIndex, uint a_objectGatesIndex, uint a_context, uint a_object, float3 a_centre, float a_radius)
+bool StrictGateRejects(uint a_gatesIndex, uint a_objectGatesIndex, uint a_context, uint a_object, float3 a_centre, float a_radius)
 {
-	if (min(min(a_gatesIndex, a_atlasIndex), a_objectGatesIndex) == 0u)
+	if (min(a_gatesIndex, a_objectGatesIndex) == 0u)
 		return false;
 	ByteAddressBuffer gates = ResourceDescriptorHeap[a_gatesIndex];
-	ByteAddressBuffer atlas = ResourceDescriptorHeap[a_atlasIndex];
-	const uint4 head = gates.Load4(0);       // gates, contexts, atlas identity low, high
-	const uint4 atlasHead = atlas.Load4(0);  // contexts, buckets, identity low, high
-	const uint contexts = all(head.zw == atlasHead.zw) && head.x != 0u ? min(head.y, atlasHead.x) : 0u;
-	if (a_context >= contexts)
+	const uint2 head = gates.Load2(0);  // gates, contexts
+	// A context the words do not hold gates nothing.
+	if (a_context >= head.y)
 		return false;
 	StructuredBuffer<uint> column = ResourceDescriptorHeap[a_objectGatesIndex];
 	uint objects, stride;
 	column.GetDimensions(objects, stride);
 	uint gate = a_object < objects ? column[a_object] : 0u;
 	gate = gate < head.x ? gate : 0u;
-	const uint verdict = gates.Load(kStrictGateHeaderBytes + (gate * head.y + a_context) * 4u);
+	const uint verdict = gates.Load(kStrictGateHeaderBytes + ((gate + 1u) * head.y + a_context) * 4u);
 	if (verdict == kStrictGateClosed)
 		return true;
 	// kPortalNoProgram is past every program count, which StrictProgramPass lets through.
-	// ContextEntry::programsBase, absolute bytes into the atlas.
-	const uint base = atlas.Load(16u + a_context * kContextEntryBytes + 24u);
-	return !StrictProgramPass(atlas, base, verdict, a_centre, a_radius);
+	const uint base = gates.Load(kStrictGateHeaderBytes + a_context * 4u);
+	return !StrictProgramPass(gates, base, verdict, a_centre, a_radius);
 }
 
 #endif

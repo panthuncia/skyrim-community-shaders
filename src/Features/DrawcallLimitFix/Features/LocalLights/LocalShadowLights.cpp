@@ -151,7 +151,7 @@ namespace DCLF
 					std::ranges::copy(values->position, out.sphere);
 					out.sphere[3] = values->radius;
 				}
-				out.portalContext = selected.portalContextIndex + 1;  // ~0u + 1 is 0
+				out.portalContext = selected.portalContext;
 			}
 		}
 	}

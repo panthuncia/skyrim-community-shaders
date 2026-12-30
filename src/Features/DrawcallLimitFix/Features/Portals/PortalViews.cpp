@@ -1401,14 +1401,9 @@ namespace DCLF
 		a_rooms.walk = kLightWalked;
 		// Snapshot while the light's scratch is active. lightFrame's vectors are reused and must never reach a consumer.
 		auto context = std::make_shared<Portals::Context>();
-		context->kind = Portals::Context::Kind::PointLight;
 		context->frame = frame.sceneFrame;
 		context->generation = ++contextGeneration;
 		context->roomsGeneration = graphVersion;
-		context->walkSphere = { position.x, position.y, position.z, a_rooms.reach };
-		context->walkPlane = sphere.plane;
-		context->bothSides = sphere.bothSides;
-		context->strict = true;
 		Encode(context->programs, false, camera.view);
 		context->sharedNodes.assign(crossed.begin(), crossed.end());
 		// A strict point process starts in mode 4, not the main list process's mode 0.

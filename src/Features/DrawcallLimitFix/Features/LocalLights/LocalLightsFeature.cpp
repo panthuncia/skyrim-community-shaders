@@ -11,7 +11,7 @@ namespace DCLF::Features::LocalLights
 	{
 		void Install(Api::InstallContext& a_context)
 		{
-			RegisterLightContexts(a_context);
+			RegisterStrictGates(a_context);
 		}
 	}
 

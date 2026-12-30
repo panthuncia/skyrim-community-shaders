@@ -1,13 +1,11 @@
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalContextAtlas.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
 #include "Features/LightLimitFix/LocalShadowCandidates.h"
 
-#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 
@@ -75,10 +73,10 @@ namespace DCLF
 		// First, so an early return leaves no light views this frame.
 		ShadowViews::LightSlots().Invalidate();
 		const std::uint32_t sceneFrame = Scene::FrameView::Get().SceneStep();
-		std::vector<FrameLight> frameLights = frame.sceneFrame == sceneFrame ? std::move(frame.frameLights) : std::vector<FrameLight>{};
 		frame = {};
 		frame.sceneFrame = sceneFrame;
-		frame.frameLights = std::move(frameLights);
+		static std::uint64_t selections = 0;
+		frame.serial = ++selections;
 		auto* node = SceneNode();
 		const auto* camera = WorldCamera();
 		if (!node || !camera)
@@ -198,7 +196,9 @@ namespace DCLF
 			// The engine walks a kept light here (AE 106342), which leaves the walk's edge flags on the shapes.
 			PortalViews::Get().CommitLightWalk();
 			const auto& rooms = lightRooms.at(shadowLight);
-			frame.locals.push_back({ shadowLight, slot, mask, rooms.context, ~0u, rooms.walk, candidate.order });
+			if (rooms.context)
+				frame.strictContexts.push_back(rooms.context);
+			frame.locals.push_back({ shadowLight, slot, mask, rooms.context ? static_cast<std::uint32_t>(frame.strictContexts.size()) : 0u, rooms.walk, candidate.order });
 			// Without a host yet, the first spot light takes the role.
 			auto& hosts = focusFlags[shadowLight];
 			if (hosts || (!focusFound && shadowLight->GetIsFrustumLight())) {
@@ -229,43 +229,6 @@ namespace DCLF
 			for (const auto* light : std::span(frame.focusHosts).subspan(1))
 				const_cast<RE::BSShadowLight*>(light)->GetRuntimeData().drawFocusShadows = false;
 			frame.focusHosts.resize(1);
-		}
-		for (const auto& selected : frame.locals) {
-			auto it = std::find_if(frame.frameLights.begin(), frame.frameLights.end(), [&](const auto& a_entry) { return a_entry.light == selected.light; });
-			if (it == frame.frameLights.end())
-				it = frame.frameLights.insert(frame.frameLights.end(), FrameLight{ selected.light });
-			it->portalContext = selected.portalContext;
-			it->portalWalk = selected.portalWalk;
-		}
-		std::vector<Portals::ContextHold> contexts;
-		if (auto cameraContext = PortalViews::Get().MainContext(); cameraContext && cameraContext->frame == frame.sceneFrame)
-			contexts.push_back(std::move(cameraContext));
-		for (auto& entry : frame.frameLights) {
-			entry.portalContextIndex = ~0u;
-			if (entry.portalContext) {
-				entry.portalContextIndex = static_cast<std::uint32_t>(contexts.size());
-				contexts.push_back(entry.portalContext);
-			}
-		}
-		for (auto& selected : frame.locals)
-			if (const auto* entry = frame.LightOf(selected.light))
-				selected.portalContextIndex = entry->portalContextIndex;
-		// Changes on every selection. Zero is never used.
-		static std::uint64_t publication = 0;
-		if (++publication == 0)
-			++publication;
-		// Contexts past the size a byte address can hold publish nothing, and the lights then draw by their frusta alone.
-		try {
-			frame.portalContexts = Portals::EncodeContexts(contexts, publication);
-		} catch (const std::logic_error& e) {
-			::RenderGraph::Fatal("point-light portal contexts", e.what());
-		} catch (const std::overflow_error& e) {
-			frame.portalContexts.clear();
-			for (auto& selected : frame.locals)
-				selected.portalContextIndex = ~0u;
-			for (auto& entry : frame.frameLights)
-				entry.portalContextIndex = ~0u;
-			logger::error("[DCLF] point-light context atlas not encoded at frame {}: {}", frame.sceneFrame, e.what());
 		}
 		frame.valid = true;
 		// The board holds spans into frame, valid until the next Select.

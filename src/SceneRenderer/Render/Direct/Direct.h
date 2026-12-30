@@ -272,7 +272,7 @@ namespace SceneRenderer::Direct
 		float planeMargin = 0.0f;
 		float minCasterRadius = 0.0f;           // kCullMinTexels
 		std::uint32_t excludedFeatureBits = 0;  // BuildDrawsLatch::viewExcludedFeatureBits
-		std::uint32_t strictContext = 0;        // portal-strict point light's atlas entry + 1, 0 when not gated
+		std::uint32_t strictContext = 0;        // portal-strict light's place in the gate words + 1, 0 when not gated
 		bool sunTest = false;                   // the colour pass's sun test (kSunTestOn)
 		// The water surface's view: the mask's culls the same lanes and stamps them.
 		bool noStamp = false;
