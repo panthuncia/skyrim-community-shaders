@@ -53,7 +53,6 @@
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Handoff/EntryOwnership.h"
-#include "SceneRenderer/Render/CameraCuts.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/FrameTicket.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
@@ -134,7 +133,6 @@ namespace
 		SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::SceneFrame);
 		WatchScenePump();
 		SceneRenderer::FrameDriver::Get().SceneRenderStart();
-		SceneRenderer::CameraCuts::NoteDrawn();
 	}
 
 	// The Z-prepass, with the views' depth work, inside the depth pass. The world camera is still current, and the kPOST_ZPREPASS_COPY at the
@@ -543,7 +541,10 @@ void DrawcallLimitFix::Hooks::Install()
 		logger::info("[DCLF] precipitation mask hook installed on Main::Draw (without Skylighting)");
 	}
 	// The game update is over at its capture, so a detach still waiting for a re-attach is a removal.
-	Snapshot::RegisterCapture([](Snapshot::Builder&) { SceneRenderer::SceneTracker::Get().PushHeldDetaches(); });
+	Snapshot::RegisterCapture([](Snapshot::Builder& a_builder) {
+		SceneRenderer::SceneTracker::Get().PushHeldDetaches();
+		SceneRenderer::FrameDriver::Get().NoteUpdate(a_builder.Built().events);
+	});
 	// The water port's game values, after the water update the capture ran.
 	Snapshot::RegisterCapture(&DCLF::Features::Water::Port::CaptureGame);
 }

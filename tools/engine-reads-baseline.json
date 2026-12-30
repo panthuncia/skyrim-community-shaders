@@ -59,7 +59,6 @@
   "src/SceneRenderer/Gpu/FrameValuesKept.cpp": 1,
   "src/SceneRenderer/Gpu/ScenePublish.cpp": 2,
   "src/SceneRenderer/Gpu/WriterPublish.cpp": 1,
-  "src/SceneRenderer/Render/CameraCuts.cpp": 1,
   "src/Simulation/Lane/Lane.cpp": 8,
   "src/Simulation/Lane/LaneInternal.h": 1,
   "src/Simulation/Lane/LaneSites.cpp": 1,

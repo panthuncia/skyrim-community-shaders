@@ -536,8 +536,9 @@ Whoever has a list pushes it and wakes the lane, so no list waits for a render.
 
 #### kAccumulated written by DCLF
 
-At `Main::Update`'s entry DCLF sets the bit on what was in view in either of the last two decoded frames, and clears it on the rest. After a camera cut every owned root counts as in view
-until the first verdict from the new place arrives (`SceneRenderer/Render/CameraCuts.cpp`). The writes are atomic and skipped where the bit is right.
+At `Main::Update`'s entry DCLF sets the bit on what was in view in either of the last two decoded frames, and clears it on the rest. After a snapshot whose events
+break the histories (a camera cut, a teleport or a load) every owned root counts as in view until the first verdict from the new place
+arrives. The writes are atomic and skipped where the bit is right.
 
 ### Room visibility, the tree list, the actor stamp
 

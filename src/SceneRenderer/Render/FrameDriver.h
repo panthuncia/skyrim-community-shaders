@@ -4,6 +4,7 @@
 
 #include "RenderGraph/Frame/Revision.h"
 #include "SceneRenderer/Api/Views.h"
+#include "Snapshot/Events.h"
 
 #include <ORGModuleServices/Async/PublishedValue.h>
 #include <array>
@@ -162,6 +163,8 @@ namespace SceneRenderer
 		void BeforePresent();
 		/** @brief After Present, in menus too. Ends the frame and writes its report. */
 		void EndFrame();
+		/** @brief Game thread, at each update's capture: its events. A camera cut, teleport or load is kept until the next ticket. */
+		void NoteUpdate(const ::Snapshot::Events& a_events);
 		/** @brief Game thread, every render: the start of the game half, which reads the ticket's frame globals until GameHalfEnd. */
 		void GameHalfStart();
 		/** @brief Main thread, every render. Confirms the late poses here, since the render half changes no scene graph. */
@@ -207,6 +210,7 @@ namespace SceneRenderer
 		std::uint32_t occlusionTaken = 0;   // the maps AfterShadowMaps asked the shadow epoch for, this frame
 		std::uint32_t occlusionDrawn = 0;
 		std::shared_ptr<const FrameTicket> gameTicket;  // game side
+		bool cutSeen = false;                           // game side: since the last ticket the camera moved further than the visibility readback follows
 		std::shared_ptr<const FrameTicket> ticket;      // render side
 		std::shared_ptr<const FrameTicket> expected;    // render side: from ExpectTicket to the routed render's frame start
 		// Render side: the publication the frame revision adopted last. The game half installs it when no newer fragment was posted.

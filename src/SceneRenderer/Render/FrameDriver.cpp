@@ -4,7 +4,6 @@
 #include "RenderGraph/Native/RenderThread.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
-#include "SceneRenderer/Render/CameraCuts.h"
 #include "SceneRenderer/Render/FrameTicket.h"
 #include "SceneRenderer/Render/LoadHold.h"
 #include "Snapshot/Holders.h"
@@ -487,9 +486,8 @@ namespace SceneRenderer
 		t->globals = view.FrameGlobalsOfFrame();
 		t->sceneStep = view.SceneStep();
 		const FrameGlobals::Scope globals(t->globals);
-		TracyCZoneN(bfCamera, "CS.DCLF.BF.Camera", true);
-		CameraCuts::NoteUpdate();
-		TracyCZoneEnd(bfCamera);
+		if (std::exchange(cutSeen, false))
+			draws.NoteCameraCut(t->sceneStep);
 		t->loading = Scene::FrameView::IsLoadingScreenUp();
 		t->utilityShader = CS_ENGINE_READ(Shaders, CapturePoint, globals::game::utilityShader) != nullptr;
 		{
@@ -608,6 +606,9 @@ namespace SceneRenderer
 		auto& draws = IndirectDraws::Get();
 		// The epochs' once-a-frame guards and commits are keyed by the scene step.
 		view.StepRender(t.sceneStep, first);
+		// A repeat of the older ticket may have taken a step past the one the game half noted, with the old camera.
+		if (::Snapshot::HistoryBreak())
+			draws.NoteCameraCut(view.SceneStep());
 		view.AdoptInstalledFrame(t.installed);
 		FrameGlobals::Adopt(t.globals);
 		{
@@ -710,6 +711,11 @@ namespace SceneRenderer
 	{
 		// After the present it would ride the next frame's command list.
 		Direct::QueueFrameSignal();
+	}
+
+	void FrameDriver::NoteUpdate(const ::Snapshot::Events& a_events)
+	{
+		cutSeen |= a_events.BreaksHistory();
 	}
 
 	void FrameDriver::GameHalfStart()
