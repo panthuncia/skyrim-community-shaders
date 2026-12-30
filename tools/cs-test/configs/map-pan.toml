@@ -1,0 +1,30 @@
+# The world map while it moves, with updates at 30 a second, so several frames are drawn between two updates. A burst of
+# consecutive frames for each way to move the map: what is painted on the mountains must move with them.
+# Compose it: native-vulkan+map-pan.
+extends = ["map"]
+steps = """
+world-ready      console tgm
++1               console tai
++1               console tcai
++199             console set timescale to 0
++1               console set gamehour to 13
++1               weather SkyrimClear
++20              menu MapMenu=show
++300             shot map
++1               mouse rate:600,0
++40              burst pan-mouse:30
++0               mouse rate:0,0
++30              stick 0.6,0
++40              burst pan-stick:30
++0               stick 0,0
++20              menu MapMenu=hide
++100             exit
+"""
+
+[saved_settings.Advanced]
+"Update Rate Cap" = 30
+
+[expect]
+reach = "world-ready"
+shots = ["map"]
+shot_refs = []
