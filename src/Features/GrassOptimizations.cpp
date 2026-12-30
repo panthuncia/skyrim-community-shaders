@@ -213,9 +213,4 @@ void GrassOptimizations::DrawSettings()
 	published.Publish(std::make_shared<const Settings>(settings));
 }
 
-bool GrassOptimizations::HasShaderDefine(RE::BSShader::Type shaderType)
-{
-	return shaderType == RE::BSShader::Type::Grass;
-}
-
 #undef I18N_KEY_PREFIX
