@@ -1,0 +1,23 @@
+# Flames held for four seconds in first person, recorded frame by frame from the press on: the stream must not stop while the
+# spell is held. Compose it: native-vulkan+fp-cast-start.
+extends = ["fp-spells"]
+steps = """
+world-ready  pin SkyrimClear 13
++1           moveto 32216 -16692 -4446 look 0 200
++30          pov first
++1           console player.setangle x 10
++0           [wait=elapsed wait_s=2] cast 12fcd,right,4
++0           [wait=elapsed wait_s=1] burst cast:200
++0           [wait=elapsed wait_s=6] shot end
++10          exit
+"""
+
+[expect]
+reach = "world-ready"
+shots = ["end"]
+
+# The spell moves, which has no calibrated limit: the pictures decide.
+[expect.flicker]
+keep_pngs = true
+max_spike = 255
+max_tiles = 100000
