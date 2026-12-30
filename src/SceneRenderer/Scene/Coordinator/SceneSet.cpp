@@ -779,6 +779,12 @@ namespace SceneRenderer::Scene
 	{
 		DCLF_ZONE("CS.DCLF.Scene.CheckClaimsDrawable");
 		// Nothing writes the tables between the commit and this publication, so a claimed phase they do not draw is a defect. The claim stands.
+#if defined(CS_RELEASE_PROFILE)
+		constexpr bool kJudgeMembers = false;
+#else
+		// What a member was admitted on must hold until it leaves, so each is judged again when a texture or pipeline moved.
+		constexpr bool kJudgeMembers = true;
+#endif
 		auto check = [&](std::uint32_t a_slot) {
 			if (a_slot >= setPhasesApplied.size() || a_slot >= setGeometryApplied.size())
 				return;
@@ -791,11 +797,12 @@ namespace SceneRenderer::Scene
 			if (same) {
 				const auto flags = tables.objects[a_slot].flags;
 				auto& draws = IndirectDraws::Get();
-				const bool main = (flags & kObjectMember) && !(flags & kObjectNoBindings) && draws.FitsScene(tables, a_slot, false);
+				const bool bound = !(flags & kObjectNoBindings) && draws.FitsScene(tables, a_slot, false) && !(kJudgeMembers && MainWait(a_slot));
+				const bool main = (flags & kObjectMember) && bound;
 				// A first-person member draws with main bindings but has no kObjectMember.
 				const auto& views = Extensions::Views();
 				const auto root = static_cast<std::uint8_t>(tables.setPhases[a_slot] & views.rootPhases);
-				const bool rootMember = root && !(flags & kObjectNoBindings) && draws.FitsScene(tables, a_slot, false);
+				const bool rootMember = root && bound;
 				const std::uint8_t others = draws.FitsScene(tables, a_slot, true) ? static_cast<std::uint8_t>(tables.setPhases[a_slot] & ~(kSetMain | views.phases)) : 0;
 				drawn = static_cast<std::uint8_t>((main ? (kSetMain | views.lodPhases) : 0u) | (rootMember ? root : 0u) | others);
 			}
@@ -804,7 +811,8 @@ namespace SceneRenderer::Scene
 			if (undrawnClaims++ == 0)
 				undrawnFirst = fmt::format("slot {} claimed {:#x}, its record draws {:#x}{}", a_slot, claimed, drawn, same ? "" : " (slot freed or reassigned)");
 		};
-		if (claimCheckCursor.Continues(tables.changeLog, tablesGeneration)) {
+		const bool lookupsMoved = kJudgeMembers && std::exchange(claimCheckLookups, lookups.generation) != lookups.generation;
+		if (!lookupsMoved && claimCheckCursor.Continues(tables.changeLog, tablesGeneration)) {
 			for (const auto& change : claimCheckCursor.Unread(tables.changeLog))
 				check(change.slot);
 		} else {

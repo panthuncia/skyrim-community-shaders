@@ -32,6 +32,7 @@ namespace SceneRenderer::Scene
 		std::vector<std::uint8_t> setPhasesApplied;
 		std::vector<const RE::BSGeometry*> setGeometryApplied;
 		LogCursor claimCheckCursor;
+		std::uint32_t claimCheckLookups = 0;  // development builds: Lookups::generation at the last check
 		// Claims whose tables do not draw them. A defect.
 		std::uint64_t undrawnClaims = 0;
 		std::string undrawnFirst;
