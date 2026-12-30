@@ -68,10 +68,9 @@ namespace SceneRenderer
 	 * @brief DCLF's points of a frame. A game update makes one ticket. The render side draws it once, more than once (a repeated
 	 * snapshot) or not at all, and neither side waits for the other.
 	 *
-	 * Game thread: GameHalfStart, SceneGameStart makes the ticket, ShadowCastersSelected lists its shadow views, GameHalfEnd confirms its
-	 * late poses, and the snapshot's publish hands it over. Render thread, for each render: ExpectTicket, SceneAtBegin, SceneRenderStart, the
-	 * draw points (BeforeShadowMaps to AfterOpaquePass), EndFrame. A frame drawn on the main thread runs both halves in
-	 * SceneFrameStart, after its Begin.
+	 * Game thread: GameHalfStart, SceneGameStart makes the ticket, GameHalfEnd confirms its late poses, and the snapshot's publish hands it
+	 * over. Render thread, for each render: ExpectTicket, SceneAtBegin, SceneRenderStart, the draw points (BeforeShadowMaps to
+	 * AfterOpaquePass), EndFrame. A frame drawn on the main thread runs both halves in SceneFrameStart, after its Begin.
 	 *
 	 * The first render of a ticket takes its scene fragment, and a repeat takes nothing. A ticket no render took hands its fragment and
 	 * its additive parts to the newer one (TicketSuperseded). With no newer one, the fragment goes back to the post with the ticket, and
@@ -158,8 +157,6 @@ namespace SceneRenderer
 		void GameHalfStart();
 		/** @brief Main thread, every render. Confirms the late poses here, since the render half changes no scene graph. */
 		void GameHalfEnd();
-		/** @brief Game half, after CS's caster selection. Lists the frame's shadow views. */
-		void ShadowCastersSelected();
 		void BeforeShadowMaps();
 		void AfterShadowMaps();
 		/** @brief Main::RenderDepth's world-drawn point. Runs the depth commit with the hosted view work inside it. */

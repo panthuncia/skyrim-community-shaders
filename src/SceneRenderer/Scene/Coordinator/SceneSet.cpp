@@ -257,6 +257,8 @@ namespace SceneRenderer::Scene
 		entry.snapshot->frame = sceneFrame;
 		entry.snapshot->drawn = drawn;
 		entry.snapshot->pending = setPending;
+		entry.snapshot->vetoed = vetoed;
+		entry.snapshot->ownHidden = mirror.Gated();
 		setPendingChanged = false;
 		publicationClaims = entry.snapshot;
 		claimsPublished = index;

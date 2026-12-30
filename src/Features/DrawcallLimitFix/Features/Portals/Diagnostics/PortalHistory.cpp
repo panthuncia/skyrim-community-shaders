@@ -4,6 +4,7 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramModel.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
+#include "Features/DrawcallLimitFix/Features/Portals/PortalWalk.h"
 #include "Globals.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Gpu/SceneTable.h"
@@ -49,7 +50,6 @@ namespace DCLF::Features::Portals::History
 		struct View
 		{
 			std::uint64_t renderFrame = 0, generation = 0, roomsVersion = 0;
-			std::uint32_t contextFrame = 0;
 			::Snapshot::CameraView camera;
 			std::shared_ptr<const DrawnWalk> drawn;
 		};
@@ -178,14 +178,14 @@ namespace DCLF::Features::Portals::History
 		std::string ViewsCsv(const Recording& a_r, const std::vector<ViewCounts>& a_counts)
 		{
 			std::string out =
-				"render_frame,generation,context_frame,rooms_version,eye_x,eye_y,eye_z,forward_x,forward_y,forward_z,drawn_walk,unbound_reached,rooms_reached,"
+				"render_frame,generation,rooms_version,eye_x,eye_y,eye_z,forward_x,forward_y,forward_z,drawn_walk,unbound_reached,rooms_reached,"
 				"roots_in_view,visible,culled_not_reached,culled_program,culled_other,not_tested\n";
 			auto it = std::back_inserter(out);
 			for (std::size_t v = 0; v < a_r.views.size(); ++v) {
 				const auto& view = a_r.views[v];
 				const auto& eye = view.camera.position;
 				const auto& r = view.camera.rotation.entry;
-				fmt::format_to(it, "{},{},{},{},{:.1f},{:.1f},{:.1f},{:.4f},{:.4f},{:.4f},", view.renderFrame, view.generation, view.contextFrame, view.roomsVersion, eye.x,
+				fmt::format_to(it, "{},{},{},{:.1f},{:.1f},{:.1f},{:.4f},{:.4f},{:.4f},", view.renderFrame, view.generation, view.roomsVersion, eye.x,
 					eye.y, eye.z, r[0][0], r[1][0], r[2][0]);
 				if (view.drawn)
 					fmt::format_to(it, "1,{},{},", view.drawn->unbound ? 1 : 0, view.drawn->reached.empty() ? "-" : fmt::format("{}", fmt::join(view.drawn->reached, ";")));
@@ -256,7 +256,7 @@ namespace DCLF::Features::Portals::History
 			const auto& view = a_r.views[a_r.walkedView];
 			const auto camera = ::DCLF::Portals::CameraBytes(view.camera);
 			return fmt::format("DCLF capture {}: the portal walk render frame {} drew with.\n", a_r.capture, view.renderFrame) +
-			       PortalViews::WalkText(*a_r.walked, camera.data(), view.drawn->words, a_r.NamesOf(*a_r.walked));
+			       PortalWalk::Text(*a_r.walked, camera.data(), view.drawn->words, a_r.NamesOf(*a_r.walked));
 		}
 
 		constexpr std::string_view kReadme =
@@ -266,7 +266,7 @@ namespace DCLF::Features::Portals::History
 			"walk.txt   the walk the window's first frame drew with, walked again: the graph's rooms and portals, each step, the occluders, and\n"
 			"           every program with its tests and plane sets.\n"
 			"views.csv  every render frame: the drawn camera, the rooms its walk reached, and the roots in its view by their programs' answer.\n"
-			"           generation and context_frame name the game update's context, rooms_version changes with the graph's lists.\n"
+			"           generation names the game update's context, rooms_version changes with the graph's lists.\n"
 			"roots.txt  every fade root with its program: first those placed in a room that does not hold them, then those that changed between\n"
 			"           visible and culled while in the drawn view, with the frames and the reason. The test is PortalPrograms.hlsli's on the\n"
 			"           CPU. \"op N\" is walk.txt's, while the graph is the same. Bounds are from the judge's frame, so a moving root's are too.\n";
@@ -354,7 +354,7 @@ namespace DCLF::Features::Portals::History
 				a_drawn = std::make_shared<DrawnWalk>(DrawnWalk{ .generation = a_drawn->generation, .reached = a_drawn->reached, .unbound = a_drawn->unbound });
 			else if (a_drawn && !counted)
 				a_r.words += a_drawn->words.size();
-			a_r.views.push_back({ renderFrame, context->generation, context->roomsGeneration, context->frame, camera, std::move(a_drawn) });
+			a_r.views.push_back({ renderFrame, context->generation, context->roomsGeneration, camera, std::move(a_drawn) });
 		});
 	}
 

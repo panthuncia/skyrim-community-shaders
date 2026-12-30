@@ -187,7 +187,7 @@ namespace SceneRenderer
 		std::uint64_t Writes() const { return writes; }
 
 		/**
-		 * @brief A LOD gate keeps its incoming root's kHidden set until the flip, so the hidden test ignores that bit. Not in the record, which
+		 * @brief A LOD gate keeps its incoming root's kHidden set until a LOD drain after the flip, so the hidden test ignores that bit. Not in the record, which
 		 * captures replace whole and the parity compares.
 		 */
 		void SetGated(const void* a_key, bool a_gated)
@@ -199,6 +199,7 @@ namespace SceneRenderer
 				gated.erase(a_key);
 		}
 		bool Gated(const void* a_key) const { return !gated.empty() && gated.contains(a_key); }
+		const auto& Gated() const { return gated; }
 
 		static constexpr std::array<const char*, 4> kTypeNames{ "node", "geometry", "property", "alpha" };
 		template <class Record>

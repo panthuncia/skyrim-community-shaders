@@ -1,3 +1,4 @@
+#include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LightLimitFix.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
@@ -6,7 +7,7 @@
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
-#include "SceneRenderer/Handoff/ShadowViews.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 
 #include "Features/LightLimitFix.h"
@@ -59,18 +60,17 @@ namespace DCLF::Integrations::LightLimitFix
 	{
 		a_out.clear();
 		a_dropped.clear();
-		const auto& views = ShadowViews::Get();
-		if (!views.DclfDraws() || !views.Valid())
+		const auto* set = Features::Shadows::Native::RenderSet();
+		const auto& draws = IndirectDraws::Get();
+		if (!set || !draws.DrawsShadowViews())
 			return;
-		for (const auto& view : views.All()) {
-			const bool local = view.kind == ShadowViews::Kind::Frustum || view.kind == ShadowViews::Kind::Parabolic;
-			if (!local || view.focus || view.descriptor != 0 || !view.light)
+		a_dropped = set->dropped;
+		for (const auto& light : set->lights) {
+			if (light.kind == Features::Shadows::Native::LightKind::Directional || light.views.empty())
 				continue;
-			if (view.dropped)
-				a_dropped.push_back(view.light);
-			if (!view.drawn)
-				continue;
-			a_out.push_back({ view.light, view.drawTarget, view.drawSlice });
+			const auto& view = light.views.front();
+			if (draws.DrewShadowSlice(view.target, view.slice))
+				a_out.push_back({ light.light, static_cast<std::uint32_t>(view.target), view.slice });
 		}
 	}
 

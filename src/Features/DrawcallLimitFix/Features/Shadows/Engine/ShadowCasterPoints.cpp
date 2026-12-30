@@ -5,7 +5,6 @@
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
-#include "SceneRenderer/Render/FrameDriver.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
@@ -23,7 +22,6 @@ namespace DCLF::Features::Shadows::Engine
 				// What the selection reads of the engine is a capture.
 				const Snapshot::EngineReads::CaptureScope capture;
 				Native::SelectCasters();
-				FrameDriver::Get().ShadowCastersSelected();
 				Native::CaptureSet();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;

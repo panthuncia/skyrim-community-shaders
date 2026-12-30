@@ -462,11 +462,6 @@ namespace SceneRenderer
 				view.ServeFrameRequests();
 		}
 		TracyCZoneN(bfFamilies, "CS.DCLF.BF.SourcesAndFamilies", true);
-		{
-			DCLF_ZONE("CS.DCLF.BF.ShadowSourcesFrameStart");
-			const StallProbe::SlowScope slow("dclf: shadow sources", nullptr, kPartUs);
-			Extensions::ShadowSourcesFrameStart(view.SceneStep());
-		}
 		// Before the frame values' inputs are taken.
 		{
 			DCLF_ZONE("CS.DCLF.BF.DecideDrawFamilies");
@@ -786,11 +781,6 @@ namespace SceneRenderer
 			Scene::FrameView::Get().NoteLoadingScreen(Scene::FrameView::LoadPhaseIn(Snapshot::Current().get()) == Scene::LoadPhase::Loading);
 		TracyCZoneEnd(efReports);
 		counters.timing.eventsMs += MillisecondsSince(start);
-	}
-
-	void FrameDriver::ShadowCastersSelected()
-	{
-		ShadowViews::Get().Rebuild();
 	}
 
 	void FrameDriver::BeforeShadowMaps()

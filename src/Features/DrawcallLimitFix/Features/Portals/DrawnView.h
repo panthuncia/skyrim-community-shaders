@@ -33,7 +33,7 @@ namespace DCLF::Portals
 		return view.valid;
 	}
 
-	/** @brief The bytes a walk reads from an NiCamera (PortalViews::WalkCopy), for a_view. */
+	/** @brief The bytes a walk reads from an NiCamera (PortalWalk), for a_view. */
 	std::array<std::byte, 0x188> CameraBytes(const ::Snapshot::CameraView& a_view);
 
 	/** @brief The main programs walked at one drawn camera. */
@@ -46,11 +46,9 @@ namespace DCLF::Portals
 	};
 
 	/**
-	 * @brief The frame's main programs, from a walk of its context's graph copy at the drawn camera. Null without a copy or a valid view.
+	 * @brief The frame's main programs, from a walk of its context's graph copy at the drawn camera. Null without a copy or a valid view: the
+	 * culls then use the frustum alone.
 	 * One walk per context and camera, shared by every caller. Render owner.
 	 */
 	std::shared_ptr<const DrawnWalk> DrawnPrograms();
-
-	/** @brief Replaces a_words with DrawnPrograms' words. False, unchanged, without them. Render owner. */
-	bool UseDrawnPrograms(std::vector<std::uint32_t>& a_words);
 }

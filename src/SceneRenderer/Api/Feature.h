@@ -63,7 +63,6 @@ namespace SceneRenderer::Api
 		virtual void RegisterViewRoot(const ViewRootContribution& a_root) = 0;
 		virtual void RegisterCullHiddenSource(const CullHiddenSource& a_source) = 0;
 		virtual void RegisterOcclusionMap(const OcclusionMapContribution& a_map) = 0;
-		virtual void RegisterShadowSource(const ShadowSourceContribution& a_source) = 0;
 		virtual void RegisterDrawFamily(const DrawFamilyContribution& a_family) = 0;
 		/** @brief An appended slot has no depth prepass. */
 		virtual void RegisterMainRange(const MainRangeContribution& a_range) = 0;

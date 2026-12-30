@@ -5,6 +5,7 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/Features/Portals/StrictGateWords.h"
 #include "Features/DrawcallLimitFix/Features/Portals/StrictGates.h"
+#include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/Commits.h"
@@ -192,10 +193,17 @@ namespace DCLF::Features::LocalLights
 			a_scene.objectGatesFilled.Filled(version.serial, a_scene.gates.columnKey);
 		}
 
+		/** @brief The selection of the light set this render draws, or null. */
+		const LightSelectionFrame* DrawnSelection()
+		{
+			const auto* set = Features::Shadows::Native::RenderSet();
+			return set ? set->selection.get() : nullptr;
+		}
+
 		// This frame's gate words, never an older frame's or another selection's. Null without a portal-strict light.
 		std::shared_ptr<const GatePublication> CurrentGates(const Scene* a_scene, std::uint32_t a_frame)
 		{
-			const auto* selection = LightSelection::Get().Current(a_frame);
+			const auto* selection = DrawnSelection();
 			if (!a_scene || !a_scene->current || !selection || a_scene->current->frame != a_frame || a_scene->current->selection != selection->serial)
 				return nullptr;
 			return a_scene->current;
@@ -206,7 +214,7 @@ namespace DCLF::Features::LocalLights
 			auto* scene = Extensions::SceneResourcesOf<Scene>(a_commit.scene, sceneId);
 			if (!scene)
 				return;
-			const auto* selection = LightSelection::Get().Current(a_commit.frame);
+			const auto* selection = DrawnSelection();
 			if (!selection || selection->strictContexts.empty()) {
 				scene->current.reset();
 				return;

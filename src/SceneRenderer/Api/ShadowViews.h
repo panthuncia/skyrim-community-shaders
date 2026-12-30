@@ -1,7 +1,7 @@
 #pragma once
 
-// Occlusion maps and shadow sources, all drawn by Core's one shadow engine. Casters are keyed by the engine's render mode, so sources
-// own no phase or view bit.
+// Occlusion maps and the shadow lights' focus targets. Core's one shadow engine draws the maps and the shadow views (Handoff/ShadowView.h).
+// Casters are keyed by the engine's render mode.
 
 #include <cstdint>
 #include <memory>
@@ -13,7 +13,6 @@ namespace SceneRenderer::Api
 	class OcclusionTargetImport;
 	class OccluderLeaf;
 	class OcclusionCamera;
-	class ShadowSourceCamera;
 	class ShadowFocusTargets;
 
 	/** @brief A view of the precipitation accumulator, render mode 0x1C, in Core's slot order. */
@@ -44,26 +43,9 @@ namespace SceneRenderer::Api
 		void (*camera)(OcclusionCamera& a_camera) = nullptr;
 	};
 
-	/** @brief Sun and Focus use the clamped render mode, Spot the plain one, Point the paraboloid. */
-	enum class ShadowSource : std::uint8_t
-	{
-		Sun,
-		Spot,
-		Point,
-		Focus,
-		Count,
-	};
 	/**
-	 * @brief A shadow source. The feature computes the cameras, with the math in SceneRenderer/Render/Shadow/ShadowCameras.h.
-	 *
-	 * - camera: render thread, per view. Leaves the camera null when the source has none this frame.
-	 * - focusTargets: Focus only, render thread. In the engine's order: target i is the one the shadow mask reads as stencil i + 1.
+	 * @brief Render thread. The focus targets of the light set this render draws, in the engine's order: target i is the one the shadow mask
+	 * reads as stencil i + 1. Features/Shadows defines it.
 	 */
-	struct ShadowSourceContribution
-	{
-		ShadowSource source = ShadowSource::Count;
-		void (*camera)(ShadowSourceCamera& a_camera) = nullptr;
-		void (*frameStart)(std::uint32_t a_frame) = nullptr;
-		void (*focusTargets)(ShadowFocusTargets& a_targets) = nullptr;
-	};
+	void SampleFocusTargets(ShadowFocusTargets& a_targets);
 }

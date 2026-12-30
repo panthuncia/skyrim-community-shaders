@@ -147,14 +147,14 @@ namespace SceneRenderer::Api
 			if (at->second.mark.component.index != component || at->second.mark.token != a_token) {
 				displaced = at->second.mark;
 				if (at->second.ownHide && !a_ownHide)
-					coordinator.mirror.SetGated(a_key, false);
+					coordinator.SetOwnHide(a_key, false);
 			} else {
 				ownHide = ownHide || at->second.ownHide;
 			}
 		}
 		at->second = { Mark{ CoordinatorComponentId{ component }, a_token, a_side }, ownHide };
 		if (a_ownHide)
-			coordinator.mirror.SetGated(a_key, true);
+			coordinator.SetOwnHide(a_key, true);
 		return displaced;
 	}
 
@@ -167,7 +167,7 @@ namespace SceneRenderer::Api
 		const bool ownHide = at->second.ownHide;
 		marks.erase(at);
 		if (ownHide)
-			coordinator.mirror.SetGated(a_key, false);
+			coordinator.SetOwnHide(a_key, false);
 		return true;
 	}
 
@@ -369,6 +369,12 @@ namespace SceneRenderer::Scene
 		ForEachComponent(&ComponentEntry::events, &Api::CoordinatorComponent::Events::applied);
 	}
 
+	void Coordinator::SetOwnHide(const void* a_key, bool a_own)
+	{
+		mirror.SetGated(a_key, a_own);
+		setSnapshotDirty = true;
+	}
+
 	void Coordinator::SetEntryVeto(const void* a_entry, std::uint8_t a_veto)
 	{
 		// Hold and Observe exclude each other.
@@ -384,10 +390,11 @@ namespace SceneRenderer::Scene
 		auto& entry = it->second;
 		const std::uint8_t before = entry.veto;
 		if (before != a_veto) {
-			if (before)
-				--(before == Api::kVetoHold ? vetoHeld : vetoObserved);
 			if (a_veto)
-				++(a_veto == Api::kVetoHold ? vetoHeld : vetoObserved);
+				vetoed.insert(it->first);
+			else
+				vetoed.erase(it->first);
+			setSnapshotDirty = true;
 			entry.veto = a_veto;
 		}
 		// Ready only by an evaluation under this Observe.
@@ -441,7 +448,7 @@ namespace SceneRenderer::Scene
 		for (const std::uint8_t live : componentCommitLive)
 			if (live)
 				return true;
-		return vetoHeld != 0 || vetoObserved != 0;
+		return !vetoed.empty();
 	}
 
 	void Coordinator::ComponentsStacked(Api::EngineChannelId a_channel, const Api::Stacked& a_event)
@@ -468,7 +475,7 @@ namespace SceneRenderer::Scene
 				return;
 			const Api::Mark mark = at->second.mark;
 			if (at->second.ownHide)
-				mirror.SetGated(a_key, false);
+				SetOwnHide(a_key, false);
 			rootMarks.erase(at);
 			ComponentsDetached(a_key, mark);
 		};

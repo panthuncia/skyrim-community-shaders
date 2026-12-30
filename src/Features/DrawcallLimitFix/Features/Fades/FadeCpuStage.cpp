@@ -73,7 +73,7 @@ namespace DCLF::Features::Fades
 			DecalFadeFrame decalFade{};
 			std::shared_ptr<const AnimatedBatch> animated;                   // the animation job's fade updates to step, or null
 			std::shared_ptr<const std::vector<std::uint32_t>> rootPrograms;  // by root slot
-			std::vector<std::uint32_t> programs;
+			std::shared_ptr<const ::DCLF::Portals::DrawnWalk> portals;       // null: the frustum alone
 			// Set on GPU-driven frames: the stage only reads and steps routedRoots, and FadeStateCS stays in charge.
 			bool observer = false;
 			// Made by the producer from set (RoutedRoots), off the render thread.
@@ -101,7 +101,8 @@ namespace DCLF::Features::Fades
 		struct FrameStorage
 		{
 			std::vector<std::array<float, 4>> sunEntry, fadeNode;
-			std::vector<std::uint32_t> rootWords, rootGenerations, rootPrograms, programs;
+			std::vector<std::uint32_t> rootWords, rootGenerations, rootPrograms;
+			std::shared_ptr<const ::DCLF::Portals::DrawnWalk> portals;
 			std::vector<FadeNodeState> rootStates;
 			std::vector<FadeRootBound> rootBounds;
 			FrameStorage* next = nullptr;
@@ -208,11 +209,7 @@ namespace DCLF::Features::Fades
 			input->rootPrograms = JudgedRootPrograms(*tables);
 			{
 				DCLF_ZONE("CS.DCLF.FV.Kick.Fade.ProgramWords");
-				const auto words = PortalViews::Get().FramePrograms();
-				ZoneValue(words.size());
-				input->programs.assign(words.begin(), words.end());
-				// Walked at the drawn camera, as the GPU's.
-				::DCLF::Portals::UseDrawnPrograms(input->programs);
+				input->portals = ::DCLF::Portals::DrawnPrograms();
 			}
 			input->tables = std::move(tables);
 			Direct::OfferCullFrame(input->sceneFrame, input->set);
@@ -255,7 +252,7 @@ namespace DCLF::Features::Fades
 
 		std::uint32_t ProgramCount(const CpuStageInput& a_input)
 		{
-			return a_input.programs.size() > kPortalSetBytes / 4 ? a_input.programs[kPortalSetBytes / 4] : 0u;
+			return a_input.portals ? a_input.portals->words[kPortalSetBytes / 4] : 0u;
 		}
 
 		bool CameraInView(const CpuStageInput& a_input, std::uint32_t a_bits, const float a_centre[3], float a_radius)
@@ -286,7 +283,7 @@ namespace DCLF::Features::Fades
 				return CameraInView(a_input, a_root.bits, a_centre, radius);
 			const std::uint32_t flags = ((a_root.bits & kFadeRootAlwaysDraw) ? ::DCLF::Portals::kPortalNodeAlwaysDraw : 0u) |
 			                            ((a_root.bits & kFadeRootPreprocessHidden) ? ::DCLF::Portals::kPortalNodeNotVisible : 0u);
-			return ::DCLF::Portals::PortalTestCpu(a_input.programs, a_program, a_centre, radius, flags) == 1;
+			return ::DCLF::Portals::PortalTestCpu(a_input.portals->words, a_program, a_centre, radius, flags) == 1;
 		}
 
 		/** @brief What the culls read for the root's members. */
@@ -429,7 +426,8 @@ namespace DCLF::Features::Fades
 			frame->rootGenerations = s.rootGenerations;
 			frame->rootPrograms = s.rootPrograms;
 			frame->rootBounds = s.rootBounds;
-			frame->programs = s.programs;
+			if (s.portals)
+				frame->programs = s.portals->words;
 			// Portal tests only decide visibility stamps, and an observer's culls stamp nothing.
 			frame->reportsVisibility = !a_input.observer;
 			frame->waterSites = !a_input.observer;
@@ -481,7 +479,7 @@ namespace DCLF::Features::Fades
 				storage->fadeNode.clear();
 				storage->rootStates.clear();
 				storage->rootPrograms.clear();
-				storage->programs.clear();
+				storage->portals.reset();
 			} else {
 				{
 					DCLF_ZONE("CS.DCLF.FadeCpuStage.CopyRows");
@@ -495,7 +493,7 @@ namespace DCLF::Features::Fades
 				for (std::size_t r = 0; r < roots && r < input->rootPrograms->size(); ++r)
 					if ((*input->rootPrograms)[r] < count)
 						storage->rootPrograms[r] = (*input->rootPrograms)[r];
-				storage->programs = input->programs;
+				storage->portals = input->portals;
 			}
 			// Every root, or an observer's routed roots that are still listed.
 			if (observer && !input->routedRoots) {

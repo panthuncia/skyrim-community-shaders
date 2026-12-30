@@ -1,14 +1,7 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
 
-#include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/SunVolume.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
-
-#include <algorithm>
-#include <cstddef>
-#include <cstring>
 
 namespace DCLF::Features::Shadows::Sun
 {
@@ -18,96 +11,11 @@ namespace DCLF::Features::Shadows::Sun
 		return frame;
 	}
 
-	namespace
+	/** @brief The fit this render draws, or null without a sun, as in most interiors. Render thread. */
+	static const SunFrame* DrawnFit()
 	{
-		void RecordFit(RE::BSShadowDirectionalLight& a_light, const RE::NiCamera& a_view, SunFrame::Fit& a_fit)
-		{
-			a_fit = {};
-			const auto& runtime = a_light.GetShadowDirectionalLightRuntimeData();
-			const auto* full = runtime.fullFrustumCamera.get();
-			if (!full)
-				return;
-			a_fit.eye = a_view.world.translate;
-			a_fit.rotation = a_view.world.rotate;
-			a_fit.frustum = const_cast<RE::NiCamera&>(a_view).GetRuntimeData2().viewFrustum;
-			Native::ReadSunFitGlobals(a_fit.viewShadowDistance, a_fit.resolution);
-			std::memcpy(a_fit.fullWorldToCam, const_cast<RE::NiCamera*>(full)->GetRuntimeData().worldToCam, sizeof(a_fit.fullWorldToCam));
-			a_fit.fullEye = full->world.translate;
-			const auto& descriptors = a_light.GetRuntimeData().shadowmapDescriptors;
-			const std::uint32_t count = std::min<std::uint32_t>({ descriptors.size(), a_light.shadowMapCount, 3u });
-			for (std::uint32_t d = 0; d < count; ++d) {
-				const auto& descriptor = descriptors[d];
-				auto* camera = descriptor.camera.get();
-				if (!camera)
-					return;
-				auto& cascade = a_fit.cascades[d];
-				cascade.world = camera->world;
-				const auto& data = camera->GetRuntimeData2();
-				cascade.frustum = data.viewFrustum;
-				cascade.minNear = data.minNearPlaneDist;
-				cascade.maxFarNearRatio = data.maxFarNearRatio;
-				static_assert(sizeof(cascade.port) == sizeof(descriptor.port));
-				std::memcpy(cascade.port.data(), &descriptor.port, sizeof(cascade.port));
-				// unitsPerTexel (+0xCC): CommonLib says uint32, the engine stores a float.
-				cascade.unitsPerTexel = *reinterpret_cast<const float*>(reinterpret_cast<const std::byte*>(&descriptor) + 0xCC);
-				a_fit.start[d] = runtime.startSplitDistances[d];
-				a_fit.end[d] = runtime.endSplitDistances[d];
-			}
-			a_fit.valid = count != 0;
-		}
-	}
-
-	void RecordViews(RE::BSShadowDirectionalLight& a_sun, const RE::NiCamera& a_view)
-	{
-		SunFrame& next = SunBoard();
-		next.sceneFrame = Scene::FrameView::Get().SceneStep();
-		next.valid = false;
-		next.cascades = {};
-		const auto& descriptors = a_sun.GetRuntimeData().shadowmapDescriptors;
-		next.count = std::min<std::uint32_t>(descriptors.size(), SunFrame::kMaxCascades);
-		for (std::uint32_t d = 0; d < next.count; ++d) {
-			const auto& descriptor = descriptors[d];
-			const auto* camera = descriptor.camera.get();
-			if (!camera)
-				continue;
-			auto& cascade = next.cascades[d];
-			ShadowCameras::CameraMatrices(*camera, cascade);
-			ShadowCameras::FrustumPlanes(const_cast<RE::NiCamera*>(camera)->GetRuntimeData2().viewFrustum, camera->world, cascade.frustum);
-			const auto* process = static_cast<const RE::NiCullingProcess*>(descriptor.cullingProcess);
-			if (process && process->doCustomCullPlanes)
-				ShadowCameras::CullPlanes(process, *camera, cascade.caster);
-			ShadowCameras::CullPlanes(process, *camera, cascade.cull);
-			cascade.valid = true;
-		}
-		auto& runtime = a_sun.GetShadowDirectionalLightRuntimeData();
-		next.fullFrusta.clear();
-		if (const auto* camera = runtime.fullFrustumCamera.get())
-			for (const auto& process : runtime.fullFrustumCullingProcessArray)
-				if (process)
-					ShadowCameras::CullPlanes(process.get(), *camera, next.fullFrusta.emplace_back());
-		next.fit.valid = false;
-		RecordFit(a_sun, a_view, next.fit);
-		next.valid = true;
-	}
-
-	namespace
-	{
-		/** @brief The board for the calling thread. The render side's copy has its own step, which replaces a_frame. */
-		const SunFrame& ReadBoard(std::uint32_t& a_frame)
-		{
-			if (const auto* boards = Native::AdoptedBoards()) {
-				a_frame = boards->sun->sceneFrame;
-				return *boards->sun;
-			}
-			return SunBoard();
-		}
-	}
-
-	void SunCamera(Api::ShadowSourceCamera& a_camera)
-	{
-		std::uint32_t frame = a_camera.sceneFrame;
-		const auto& board = ReadBoard(frame);
-		a_camera.camera = board.CascadeOf(a_camera.descriptor, frame);
+		const auto* set = Native::RenderSet();
+		return set && set->sunFit && set->sunFit->valid ? set->sunFit.get() : nullptr;
 	}
 }
 
@@ -115,26 +23,15 @@ namespace SceneRenderer::Api
 {
 	void SampleSunCascades(SunCascadeSink& a_sink)
 	{
-		using namespace DCLF::Features::Shadows::Sun;
-		// None when no sun camera was fitted, as in an interior, where no pass has the sun's bits either.
-		std::uint32_t frame = Scene::FrameView::Get().SceneStep();
-		const auto& views = ReadBoard(frame);
-		if (!views.valid || views.sceneFrame != frame)
-			return;
-		for (std::uint32_t d = 0; d < views.count && d < views.cascades.size(); ++d)
-			if (const auto* cascade = views.CascadeOf(d, frame))
-				a_sink.Put(*cascade);
+		if (const auto* fit = DCLF::Features::Shadows::Sun::DrawnFit())
+			for (const auto& cascade : fit->cascades)
+				if (cascade.valid)
+					a_sink.Put(cascade);
 	}
 
-	bool SampleSunEntryPlanes(SunEntryPlanesSink& a_sink, std::uint32_t a_frame)
+	void SampleSunEntryPlanes(SunEntryPlanesSink& a_sink)
 	{
-		using namespace DCLF::Features::Shadows::Sun;
-		// The build ahead is posted before this frame's fit, so it takes the frame before's.
-		const auto& views = ReadBoard(a_frame);
-		if (!views.valid || (views.sceneFrame != a_frame && views.sceneFrame + 1 != a_frame) || views.fullFrusta.empty())
-			return false;
-		for (const auto& planes : views.fullFrusta)
-			a_sink.Put(planes);
-		return true;
+		if (const auto* fit = DCLF::Features::Shadows::Sun::DrawnFit())
+			a_sink.Put(fit->fullFrustum);
 	}
 }

@@ -118,7 +118,7 @@ namespace SceneRenderer
 		next.build = CurrentBuildState();
 		// Of the build the recordings are of, not the attached ones: the frame runs these conditions once it adopts the scene.
 		next.cpuPipeline = next.build->conditions.cpuPipeline;
-		next.shadowCandidates = ShadowViews::Rendered().Candidates();
+		next.shadowCandidates = shadowEngine->wantedViews;
 		next.mainKnown = mainEpochInputs.known;
 		next.viewport = mainEpochInputs.viewport;
 		next.blockSizes = mainEpochInputs.blockSizes;

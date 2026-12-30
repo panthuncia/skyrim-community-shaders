@@ -707,6 +707,8 @@ namespace SceneRenderer
 		void ComponentsStreamed(std::uint32_t a_slot, Api::EntryWrite& a_write, Api::EntryClass a_class);
 		void ComponentsChannelKeys(const EventBatch& a_batch);
 		void ComponentsBatchApplied();
+		/** @brief Whether a root's kHidden bit is a component's own, so that it hides nothing. */
+		void SetOwnHide(const void* a_key, bool a_own);
 		/** @brief Api::kVetoHold, kVetoObserve or 0. */
 		void SetEntryVeto(const void* a_entry, std::uint8_t a_veto);
 		Api::ObservedState ObservedSlotOf(std::uint32_t a_slot) const;

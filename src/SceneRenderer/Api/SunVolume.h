@@ -11,6 +11,6 @@ namespace SceneRenderer::Api
 
 	/** @brief Render thread, once per colour commit. Puts nothing when the sun did not set up its views this frame. */
 	void SampleSunCascades(SunCascadeSink& a_sink);
-	/** @brief Render thread. The full-frustum planes of scene frame a_frame or the one before. Returns whether there were any. */
-	bool SampleSunEntryPlanes(SunEntryPlanesSink& a_sink, std::uint32_t a_frame);
+	/** @brief Render thread. The full-frustum cull's planes. Puts nothing without a sun. */
+	void SampleSunEntryPlanes(SunEntryPlanesSink& a_sink);
 }

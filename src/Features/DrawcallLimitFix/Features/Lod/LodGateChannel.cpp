@@ -4,6 +4,17 @@
 
 namespace DCLF::Features::Lod::Gates
 {
+	namespace
+	{
+		// Game thread, in the game half. Told at the adoption and not by the scene lane, so the engine keeps the old blocks for as long
+		// as a frame can still draw them.
+		void Adopt(const Api::AdoptionContext& a_context)
+		{
+			for (const auto& delta : a_context.deltas)
+				LodGates::Flip(static_cast<const GateFlip*>(delta.get())->token);
+		}
+	}
+
 	void RegisterGates(Api::InstallContext& a_context)
 	{
 		LodGates::Install();

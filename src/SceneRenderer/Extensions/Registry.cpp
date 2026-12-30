@@ -66,7 +66,6 @@ namespace SceneRenderer::Extensions
 			std::vector<Api::CullHiddenSource> cullHiddenSources;
 			// Here and below, a slot whose enum is Count or whose name is empty has no contribution.
 			std::array<Api::OcclusionMapContribution, kOcclusionMaps> occlusionMaps{};
-			std::array<Api::ShadowSourceContribution, kShadowSources> shadowSources{};
 			std::array<Api::DrawFamilyContribution, kDrawFamilies> drawFamilies{};
 			// Including the held groups' ranges.
 			std::array<Api::MainRangeContribution, kMainRangeSlots> mainRanges{};
@@ -478,16 +477,6 @@ namespace SceneRenderer::Extensions
 				entry = a_map;
 			}
 
-			void RegisterShadowSource(const Api::ShadowSourceContribution& a_source) override
-			{
-				if (a_source.source >= Api::ShadowSource::Count || !a_source.camera)
-					Refuse("{} registered an incomplete shadow source contribution", feature);
-				auto& entry = lists.shadowSources[static_cast<std::size_t>(a_source.source)];
-				if (entry.source != Api::ShadowSource::Count)
-					Refuse("{} contributes shadow source {}, which another feature has", feature, fmt::underlying(a_source.source));
-				entry = a_source;
-			}
-
 			void RegisterDrawFamily(const Api::DrawFamilyContribution& a_family) override
 			{
 				const auto& main = a_family.main;
@@ -797,7 +786,7 @@ namespace SceneRenderer::Extensions
 				integration.install(context);
 		}
 		ResolveViews(lists.views, lists.viewWork, lists.viewRoots, lists.cullHiddenSources);
-		ResolveShadowViews(lists.occlusionMaps, lists.shadowSources);
+		ResolveShadowViews(lists.occlusionMaps);
 		ResolveViewBits();
 		ResolveDrawFamilies(lists.drawFamilies);
 		ResolveMainRanges(lists.mainRanges);

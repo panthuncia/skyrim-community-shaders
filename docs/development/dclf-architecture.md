@@ -72,7 +72,7 @@ A **ticket** (`SceneRenderer/Render/FrameTicket.h`) is what the game half of a f
 | -------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `Main::Update`'s entry                                               | game   | Writes back to the engine what it still reads ([below](#mainupdates-entry))                                                                                                    |
 | Game half (`SceneGameStart`, `GameFrameStart`), once per game update | game   | Captures the frame's globals, installs the newest publication's claims, starts the frame values' sampling, serves the scene lane's requests for engine reads, makes the ticket |
-| Caster selection (`ShadowCastersSelected`)                           | game   | Lists the frame's shadow views from CS's own light selection                                                                                                                   |
+| Caster selection (`CaptureSet`)                                       | game   | Makes the frame's light set: the selected lights and their views                                                                                                              |
 | Render half (`SceneRenderStart`, `BeginFrame`), every render         | render | Reads only the ticket. Starts the upload of the frame values, checks that this frame's epochs have recordings                                                                  |
 | `BeforeShadowMaps`, `AfterShadowMaps`                                | render | Captures the shadow views, then submits the shadow epoch                                                                                                                       |
 | `DepthCommitted`                                                     | render | Submits the depth epoch, with the reflection's faces and first person's depth inside it                                                                                        |
@@ -934,8 +934,13 @@ The main view's alpha-tested trees are lit in compute from IDs too (`Features/Fo
 
 #### LOD gates: the scene side
 
-The engine swaps LOD blocks at once, and DCLF needs some frames to bind the new ones. `Features/Lod/LodGates.h` holds the swap: the frame that adopts a
-publication with claims for all incoming geometry flips the gate.
+The engine swaps LOD blocks at once, and DCLF needs some frames to bind the new ones. `Features/Lod/LodGates.h` keeps the old blocks from being released and
+hides the new ones. The scene (`Features/Lod/LodGateComponent.h`) decides the swap: it keeps the new geometry out until all of it is ready, and one publication
+brings it in and takes the old out. The engine side follows at the LOD drain after that publication was adopted: it shows the new blocks and releases the old.
+
+- Until then the engine's hidden bit says nothing about either block. The claims name what a gate keeps out (`SetSnapshot::vetoed`) and the roots that only a
+  gate hides (`ownHidden`). Code that draws engine objects itself, such as the water draws, goes by these.
+- The map, a cache flush, a worldspace unload and a full rebuild end every gate at once, before the engine's own work.
 
 ## Views
 
@@ -945,17 +950,20 @@ Views are described by contracts in [dclf-layout.md](./dclf-layout.md): "The vie
 
 #### The shadow views
 
-- **Sun** (`Features/Shadows/Native/SunCamera`, `Features/Shadows/Sun/SunViews`): the cascades are fitted by a port of the engine's update, and fitted again
-  on the render thread to the camera it draws with.
+- **Sun** (`Features/Shadows/Native/SunCamera`, `Features/Shadows/Sun/SunViews`): `FitSun`, a port of the engine's fit, fits the cascades to a camera from
+  the sun's direction and settings, which the game thread reads once an update. The render thread fits them to the camera it draws with. The game thread's own
+  fit fills the engine's fields.
 - **Reuse** (`Features/Shadows/Native/SunReuse`). The second and third cascades' maps are kept for up to 8 and 16 frames. A kept cascade is drawn into a
   wider, texel-snapped box, and its readers get the matrices it was drawn with. A view that leaves the box, a sun that turned, a load or a teleport redraws
   it in the same frame. Interiors reuse nothing.
-- **Local lights** (`Features/LocalLights/LightSelection`, `Features/Shadows/Local/LightViews`): a port of the engine's selection of shadow lights, with DCLF's
+- **Local lights** (`Features/LocalLights/LightSelection`): a port of the engine's selection of shadow lights, with DCLF's
   own room test. A point light's views cull by its sphere and the plane between its two hemispheres.
-- **Focus shadows** (`Features/Shadows/Local/FocusViews`): extra maps for chosen actors. Their casters include hidden parts, such as the player's body in
+- **Focus shadows**: extra maps for chosen actors. Their casters include hidden parts, such as the player's body in
   first person (`kObjectFocusOnly`).
-- The game thread selects casters (`Features/Shadows/Native/NativeCasters.cpp`). The render thread captures each view's target, slice, camera and raster
-  state (`SceneRenderer/Render/Shadow/ShadowCapture.cpp`), and one epoch draws them all. A view that cannot be captured is an error that names the light.
+- The game thread selects casters (`Features/Shadows/Native/NativeCasters.cpp`) and makes the light set (`Native/LightSet.h`): one record per light, with
+  its views and their cameras. The render thread adopts it, drops the lights its camera does not see, and every reader of the frame uses that copy. It captures
+  each view's target, slice, camera and raster state (`SceneRenderer/Render/Shadow/ShadowCapture.cpp`), and one epoch draws them all. A view that cannot be
+  captured is an error that names the light.
 
 #### Local shadow masks
 
@@ -1025,8 +1033,9 @@ The first-person skeleton is a root of the one scene (`Features/FirstPerson`). I
 
 ### Portals
 
-Interiors have rooms and portals. DCLF ports the engine's portal walk (`Features/Portals/PortalViews`) and turns its result into small programs of plane tests,
-one per room. The GPU evaluates them in batches (`PortalBytecode.h`): one query per fade root and one per object. `PortalViews::VisibleSet` also answers the
+Interiors have rooms and portals. DCLF ports the engine's portal walk (`Features/Portals/PortalWalk`) and turns its result into small programs of plane tests,
+one per room. Every walk reads one copy of the portal graph, taken once an update (`PortalGraph`): the game thread's at the game camera, the candidate shadow
+lights', and the render side's at the drawn camera, whose programs the frame culls with. The GPU evaluates them in batches (`PortalBytecode.h`): one query per fade root and one per object. `PortalViews::RoomVisible` also answers the
 engine's `Main::IsRoomVisible`. The walk writes to no engine object.
 
 #### PortalViews::WalkLight

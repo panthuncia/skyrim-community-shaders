@@ -349,8 +349,8 @@ namespace SceneRenderer::Scene
 			ListEffectData(it->first, false);
 			UnlistCategoryMember(it->first, it->second);
 			ComponentsForgot(it->first);
-			if (const std::uint8_t veto = it->second.veto)
-				--(veto == Api::kVetoHold ? vetoHeld : vetoObserved);
+			if (vetoed.erase(a_geometry))
+				setSnapshotDirty = true;
 			sceneIdentity.Leave(it->second.ownerReference);
 			HandBack(std::move(it->second.geometry));
 			HandBack(std::move(it->second.property));

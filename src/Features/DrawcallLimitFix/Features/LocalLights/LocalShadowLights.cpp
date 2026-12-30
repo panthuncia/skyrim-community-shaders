@@ -1,15 +1,12 @@
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalShadowLights.h"
 #include "Snapshot/EngineReads.h"
 
-#include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/NearestLights.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "SceneRenderer/Api/LightRecords.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Simulation/Publication.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/FrameSnapshot.h"
@@ -20,19 +17,22 @@
 
 #include <algorithm>
 #include <cstring>
+#include <ranges>
+#include <span>
 #include <utility>
 
 namespace DCLF
 {
 	namespace
 	{
-		using Features::Shadows::Native::ShadowLight;
+		using Features::Shadows::Native::LightKind;
 
-		/** @brief a_light's values in the adopted light set, or null. */
-		const ShadowLight* ValuesOf(const RE::BSShadowLight* a_light)
+		/** @brief The local lights of the set this render draws. */
+		auto DrawnLocals()
 		{
 			const auto* set = Features::Shadows::Native::RenderSet();
-			return set ? set->Find(a_light) : nullptr;
+			return (set ? std::span(set->lights) : std::span<const Features::Shadows::Native::ShadowLight>{}) |
+			       std::views::filter([](const auto& a_light) { return a_light.kind != LightKind::Directional; });
 		}
 
 		using Clock = ::Simulation::Publication::Clock;
@@ -115,55 +115,41 @@ namespace DCLF
 
 	void LocalShadowLights::SampleVolumes(std::vector<Draws::GpuShadowVolume>& a_out)
 	{
-		const std::uint32_t sceneFrame = Scene::FrameView::Get().SceneStep();
-		const auto* selection = LightSelection::Get().Current(sceneFrame);
-		if (!selection)
-			return;
-		for (const auto& selected : selection->locals) {
-			const auto* values = selected.light != selection->sun ? ValuesOf(selected.light) : nullptr;
-			if (!values)
-				continue;
-			const auto source = values->kind == Features::Shadows::Native::LightKind::Parabolic ? Api::ShadowSource::Point : Api::ShadowSource::Spot;
-			for (std::uint32_t d = 0; d < values->descriptors.size(); ++d) {
-				if (!values->descriptors[d].culls)
-					continue;
-				Api::ShadowSourceCamera request{ selected.light, d, sceneFrame };
-				const auto* view = Extensions::SourceCamera(source, request);
-				if (!view)
+		for (const auto& light : DrawnLocals())
+			for (const auto& view : light.views) {
+				if (view.focus || !view.camera.valid || !light.descriptors[view.descriptor].culls)
 					continue;
 				// Only the first of the two plane sets: the other is for a cascade.
+				const auto& cull = view.camera.cull;
 				auto& out = a_out.emplace_back();
-				out.masks[0] = view->cull.mask & 0x3Fu;
-				static_assert(sizeof(view->cull.plane) <= sizeof(out.planes));
-				std::memcpy(out.planes, view->cull.plane.data(), sizeof(view->cull.plane));
-				out.maskBit = 1u << (selected.maskIndex & 31);
-				out.affectsLand = values->affectsLand ? 1u : 0u;
-				if (values->hasNiLight) {
-					std::ranges::copy(values->position, out.sphere);
-					out.sphere[3] = values->radius;
+				out.masks[0] = cull.mask & 0x3Fu;
+				static_assert(sizeof(cull.plane) <= sizeof(out.planes));
+				std::memcpy(out.planes, cull.plane.data(), sizeof(cull.plane));
+				out.maskBit = 1u << (light.maskIndex & 31);
+				out.affectsLand = light.affectsLand ? 1u : 0u;
+				if (light.hasNiLight) {
+					std::ranges::copy(light.position, out.sphere);
+					out.sphere[3] = light.radius;
 				}
-				out.portalContext = selected.portalContext;
+				out.portalContext = light.portalContext;
 			}
-		}
 	}
 
 	std::uint32_t LocalShadowLights::SamplePointLights(Api::PointLight* a_out, std::uint32_t a_capacity)
 	{
 		std::uint32_t count = 0;
-		if (const auto* selection = LightSelection::Get().Current(Scene::FrameView::Get().SceneStep()))
-			for (const auto& selected : selection->locals) {
-				const auto* values = ValuesOf(selected.light);
-				if (selected.light == selection->sun || count >= a_capacity || !values || !values->hasNiLight || values->hidden)
-					continue;
-				auto& out = a_out[count++];
-				std::ranges::copy(values->position, out.position);
-				out.radius = values->radius;
-				const float scale = values->fade * values->lodDimmer;
-				for (std::size_t c = 0; c < 3; ++c)
-					out.color[c] = scale * values->diffuse[c];
-				out.shadowMaskIndex = selected.maskIndex;
-				out.affectsLand = values->affectsLand;
-			}
+		for (const auto& light : DrawnLocals()) {
+			if (count >= a_capacity || !light.hasNiLight || light.hidden)
+				continue;
+			auto& out = a_out[count++];
+			std::ranges::copy(light.position, out.position);
+			out.radius = light.radius;
+			const float scale = light.fade * light.lodDimmer;
+			for (std::size_t c = 0; c < 3; ++c)
+				out.color[c] = scale * light.diffuse[c];
+			out.shadowMaskIndex = light.maskIndex;
+			out.affectsLand = light.affectsLand;
+		}
 		auto plain = AdoptedPlainLights();
 		const bool blends = plain && SyncPlainLightTrack(*plain);
 		if (!plain && !::RenderGraph::Engine::Native::RenderThread::OnRenderThread())

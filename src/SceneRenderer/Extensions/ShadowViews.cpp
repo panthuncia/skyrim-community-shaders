@@ -34,15 +34,11 @@ namespace SceneRenderer::Extensions
 					continue;
 				a_set.readinessOrder[a_set.readinessCount++] = map.phase;
 			}
-			// A focus view belongs to the focus source whatever its host. The others are directional, frustum and parabolic.
-			using S = Api::ShadowSource;
-			a_set.sourceOf = { { { S::Sun, S::Focus }, { S::Spot, S::Focus }, { S::Point, S::Focus }, { S::Count, S::Focus } } };
 			a_set.importOrder = { Api::OcclusionMap::Precipitation, Api::OcclusionMap::Sky };
 		}
 	}
 
-	void ResolveShadowViews(std::span<const Api::OcclusionMapContribution, kOcclusionMaps> a_maps,
-		std::span<const Api::ShadowSourceContribution, kShadowSources> a_sources)
+	void ResolveShadowViews(std::span<const Api::OcclusionMapContribution, kOcclusionMaps> a_maps)
 	{
 		ShadowViewSet set;
 		static_assert(kOcclusionSky == 0 && kOcclusionPrecipitation == 1);
@@ -52,18 +48,7 @@ namespace SceneRenderer::Extensions
 			if (a_maps[v].map < Api::OcclusionMap::Count)
 				FillRegistered(set.maps[v], a_maps[v]);
 		}
-		for (std::size_t s = 0; s < a_sources.size(); ++s) {
-			if (a_sources[s].source < Api::ShadowSource::Count)
-				set.sources[s] = { true, a_sources[s].camera, a_sources[s].frameStart, a_sources[s].focusTargets };
-		}
 		DeriveShadowOrders(set);
 		Detail::resolvedShadowViews = std::move(set);
-	}
-
-	void ShadowSourcesFrameStart(std::uint32_t a_frame)
-	{
-		for (const auto& source : ShadowViewsSet().sources)
-			if (source.frameStart)
-				source.frameStart(a_frame);
 	}
 }

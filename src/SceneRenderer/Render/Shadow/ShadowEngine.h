@@ -80,6 +80,9 @@ namespace SceneRenderer
 		// Bits by index into the shape's views, placements first (slot - kFirstShadowViewSlot). The revisions record a variant for each recent
 		// set, and an epoch uses the narrowest that covers it. Held views count too, so a cascade that skips frames does not change the sets.
 		std::uint64_t lastActiveViews = 0;
+		std::uint32_t wantedViews = 0;               // this render's shadow views, drawn or not (DecideShadowCoverage)
+		bool drawsViews = false;                     // DCLF draws them
+		std::array<std::uint64_t, 2> drawnSlices{};  // the slices this render's submitted epochs draw into, a bit each, by target index
 		std::uint64_t heldViews = 0;      // views whose maps keep an earlier draw this frame (HoldShadowView)
 		std::uint64_t holdableViews = 0;  // every view held so far: each recent set also gets a variant without them
 		struct OcclusionState

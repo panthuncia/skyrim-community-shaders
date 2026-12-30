@@ -422,7 +422,7 @@ namespace DCLF::Features::Water::Native
 		 */
 		struct SceneShapes
 		{
-			std::vector<SceneShape> shapes;      // neither claimed nor waiting to be
+			std::vector<SceneShape> shapes;      // neither claimed, waiting to be, nor kept out by a LOD gate
 			std::vector<SceneShape> stamps;      // claimed, with a water-type bit that a wading shape above may test (Stamps)
 			std::deque<MaterialCopy> materials;  // one per material: a lake's tiles share theirs. The shapes point into it.
 		};
@@ -438,17 +438,19 @@ namespace DCLF::Features::Water::Native
 		};
 
 		/**
-		 * @brief Whether the main camera's cull would reach an object: it hangs under the world root, and nothing above it is app-culled. A shape
+		 * @brief Whether the main camera's cull would reach an object: it hangs under the world root, and nothing above it is app-culled, except
+		 * by a LOD gate, whose own veto keeps the shape out for as long as that is meant to. A shape
 		 * detached by a cell change stays tracked until Core lets it go. The answers are kept for one capture, since some 1,400 water tiles
 		 * share a few ancestors.
 		 */
 		class ReachedMemo
 		{
 		public:
-			void Clear(const RE::NiAVObject* a_worldRoot)
+			void Clear(const RE::NiAVObject* a_worldRoot, std::shared_ptr<const SetSnapshot> a_claims)
 			{
 				answers.clear();
 				worldRoot = a_worldRoot;
+				claims = std::move(a_claims);
 			}
 			bool operator()(const RE::NiAVObject* a_object)
 			{
@@ -460,7 +462,7 @@ namespace DCLF::Features::Water::Native
 						break;
 					}
 					chain.push_back(a_object);
-					if (a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden))
+					if (a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden) && !claims->ownHidden.contains(a_object))
 						break;
 					if (a_object == worldRoot) {
 						reached = true;
@@ -476,6 +478,7 @@ namespace DCLF::Features::Water::Native
 			ankerl::unordered_dense::map<const RE::NiAVObject*, bool> answers;
 			std::vector<const RE::NiAVObject*> chain;
 			const RE::NiAVObject* worldRoot = nullptr;
+			std::shared_ptr<const SetSnapshot> claims;
 		};
 
 		/** @brief Bit 0 is not a water type's. */
@@ -490,7 +493,7 @@ namespace DCLF::Features::Water::Native
 			std::vector<const void*> tracked;
 			std::uint64_t version = 0;
 			std::shared_ptr<const SetSnapshot> claims;  // held, so no other set can take its address
-			std::vector<const void*> undrawn;           // neither claimed nor waiting to be
+			std::vector<const void*> undrawn;           // neither claimed, waiting to be, nor kept out by a LOD gate
 			std::vector<const void*> drawn;             // members of the main phase
 
 			void Update(std::shared_ptr<const SetSnapshot> a_claims)
@@ -504,6 +507,8 @@ namespace DCLF::Features::Water::Native
 				drawn.clear();
 				for (const void* entry : tracked) {
 					const auto* geometry = static_cast<const RE::BSGeometry*>(entry);  // lifetime-ok: a key, only looked up
+					if (claims->vetoed.contains(geometry))
+						continue;
 					if (!(claims->ClaimedPhasesOf(geometry) & kSetMain))
 						undrawn.push_back(entry);
 					else if (claims->PhasesOf(geometry) & kSetMain)
@@ -523,7 +528,7 @@ namespace DCLF::Features::Water::Native
 			CS_ENGINE_READ_MARK(Scene, CapturePoint);
 			const auto* worldRoot = static_cast<const RE::NiAVObject*>(CS_ENGINE_READ(Data, CapturePoint, RE::Main::WorldRootNode()));
 			static ReachedMemo reached;
-			reached.Clear(worldRoot);
+			reached.Clear(worldRoot, byClaim.claims);
 			// Refilled once no render holds them, so an update allocates nothing.
 			static std::array<std::shared_ptr<SceneShapes>, 4> spares;
 			std::shared_ptr<SceneShapes> out;

@@ -125,15 +125,15 @@ for a feature of your own.
 
 ## The shadow-view contract
 
-All shadow views are drawn by one engine: one epoch, one payload, one set of buffers (`SceneRenderer/Render/Shadow/ShadowEngine.h`). Features give it cameras
-(`Api/ShadowViews.h`):
+All shadow views are drawn by one engine: one epoch, one payload, one set of buffers (`SceneRenderer/Render/Shadow/ShadowEngine.h`). It draws:
 
-- **Sources** (`ShadowSourceContribution`): sun, spot, point and focus. Each answers with a camera for a view of its light. `Features/Shadows/Sun` has the sun,
-  `Features/Shadows/Local` the others.
-- **Occlusion maps** (`OcclusionMapContribution`): the sky map and the precipitation mask, with their camera, target and rule for what occludes.
-- **Volumes**: `Api::SampleSunCascades` gives the cascades the colour pass tests, and `Api::SampleLightVolumes` the local lights' volumes.
+- **The shadow lights' views** (`Handoff/ShadowView.h`): the sun's cascades, spot and point lights and focus shadows. `Features/Shadows` makes them with their
+  cameras and hands each to `IndirectDraws::CaptureShadowView`.
+- **Occlusion maps** (`OcclusionMapContribution` in `Api/ShadowViews.h`): the sky map and the precipitation mask, with their camera, target and rule for what occludes.
 
-Casters are sorted by the engine's render mode and not by source, so a source has no phase or view bit of its own.
+For the colour pass, `Api::SampleSunCascades` gives the cascades it tests, and `Api::SampleLightVolumes` the local lights' volumes.
+
+Casters are sorted by the engine's render mode and not by light, so a light has no phase or view bit of its own.
 
 ## The schedule
 
@@ -178,7 +178,7 @@ Some code names a feature's subject and still belongs to the core:
 
 - **The cull shader.** `package/Shaders/SceneRenderer/BuildDrawsCS.hlsl` holds every feature's cull logic: portals, fades, light masks, cascades, decal order. It is
   one dispatch per view and phase. A cull pass per feature would walk the scene list again.
-- **The slot enums** (`DrawFamily`, `ProgramFamily`, `OcclusionMap`, `ShadowSource`): the core's vocabulary, which features fill. A new slot is a
+- **The slot enums** (`DrawFamily`, `ProgramFamily`, `OcclusionMap`): the core's vocabulary, which features fill. A new slot is a
   change of the core.
 - **Refraction's pipeline**, which the pipeline lane builds beside the others.
 - **Billboards' turn and skins as one mesh**: they are part of every row's sampling and of every skin's geometry slot.

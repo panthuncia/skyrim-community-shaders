@@ -4,7 +4,7 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBytecode.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
+#include "Features/DrawcallLimitFix/Features/Portals/PortalWalk.h"
 
 #include <algorithm>
 #include <iterator>
@@ -92,31 +92,33 @@ namespace DCLF
 		}
 	}
 
-	std::string PortalViews::SpaceName(const void* a_room) const
+	std::string PortalWalk::SpaceName(const void* a_room) const
 	{
 		if (!a_room)
 			return "unbound";
-		const auto index = Portals::GraphIndexOf(roomIndex.get(), a_room);
-		return index >= 0 ? fmt::format("room {}", index) : fmt::format("room {} (NOT in the graph's list)", a_room);
+		const auto it = std::ranges::find(graph->rooms, a_room);
+		return it != graph->rooms.end() ? fmt::format("room {}", it - graph->rooms.begin()) : fmt::format("room {} (NOT in the graph's list)", a_room);
 	}
 
-	std::string PortalViews::WalkText(const Portals::Context& a_context, const std::byte* a_camera, std::span<const std::uint32_t> a_drawn, std::span<const std::string> a_roomNames)
+	std::string PortalWalk::Text(const Portals::Context& a_context, const std::byte* a_camera, std::span<const std::uint32_t> a_drawn, std::span<const std::string> a_roomNames)
 	{
 		std::vector<std::string> steps;
 		std::vector<std::uint32_t> words;
-		const auto walker = Walker();
-		walker->notes = &steps;
-		if (!walker->WalkCopy(a_context, a_camera, words))
+		if (!a_context.graph)
 			return "The context holds no graph.\n";
 		const auto& graph = *a_context.graph;
-		const auto& walked = walker->frame;
-		const auto& eye = walker->camera.eye;
+		PortalWalk walk;
+		walk.notes = &steps;
+		walk.RunMain(graph, a_camera);
+		walk.EncodeMain(*a_context.sharedPrograms, words);
+		const auto& walked = walk.frame;
+		const auto& eye = walk.camera.eye;
 		const auto nameOf = [&](std::size_t a_program) {
 			return Features::Portals::History::ProgramName(a_context, a_roomNames, static_cast<std::uint32_t>(a_program));
 		};
 
-		std::string out = fmt::format("Context {} of scene frame {}, rooms version {}, eye ({:.1f} {:.1f} {:.1f}), view mask {:#x}. Its words are {} the frame's.\n",
-			a_context.generation, a_context.frame, a_context.roomsGeneration, eye.x, eye.y, eye.z, walker->camera.view.mask,
+		std::string out = fmt::format("Context {}, rooms version {}, eye ({:.1f} {:.1f} {:.1f}), view mask {:#x}. Its words are {} the frame's.\n",
+			a_context.generation, a_context.roomsGeneration, eye.x, eye.y, eye.z, walk.camera.view.mask,
 			std::ranges::equal(words, a_drawn) ? "the SAME as" : "DIFFERENT from");
 		auto it = std::back_inserter(out);
 
@@ -132,8 +134,8 @@ namespace DCLF
 			const auto* bytes = graph.Bytes(portal);
 			const void* shared = At<const void*>(bytes, kPortalShared);
 			const auto program = Portals::GraphIndexOf(a_context.sharedPrograms.get(), shared);
-			fmt::format_to(it, "portal {} of {}: {} and {}, shared node {} {}; {}\n", portal, owners, walker->SpaceName(At<const void*>(bytes, kPortalRoomA)),
-				walker->SpaceName(At<const void*>(bytes, kPortalRoomB)), shared, program >= 0 ? fmt::format("program {}", program) : std::string("NOT in the index"),
+			fmt::format_to(it, "portal {} of {}: {} and {}, shared node {} {}; {}\n", portal, owners, walk.SpaceName(At<const void*>(bytes, kPortalRoomA)),
+				walk.SpaceName(At<const void*>(bytes, kPortalRoomB)), shared, program >= 0 ? fmt::format("program {}", program) : std::string("NOT in the index"),
 				ShapePlace(bytes));
 		}
 
@@ -143,8 +145,8 @@ namespace DCLF
 
 		out += "\n[occluders]\n";
 		for (const auto& [occluder, owners] : ItemsOf(graph, kGraphOccluders, kRoomOccluders)) {
-			const auto state = walker->states.find(occluder);
-			const std::uint32_t last = state != walker->states.end() ? state->second : 0;
+			const auto state = walk.states.find(occluder);
+			const std::uint32_t last = state != walk.states.end() ? state->second : 0;
 			fmt::format_to(it, "{} {} of {}: {}, {}\n", graph.IsPlane(occluder) ? "plane" : "box", occluder, owners, last == 1 ? "accepted" : last == 2 ? "rejected" :
 																																						  "not tested",
 				ShapePlace(graph.Bytes(occluder)));
@@ -156,7 +158,7 @@ namespace DCLF
 		};
 		program(0, walked.visibleUnbound ? &walked.unbound : nullptr);
 		for (std::size_t i = 0; i < graph.rooms.size(); ++i)
-			program(1 + i, walker->RoomProgram(graph.rooms[i]));
+			program(1 + i, walk.RoomProgram(graph.rooms[i]));
 		for (std::size_t i = 0; i < graph.shared.size() && i < walked.shared.size(); ++i)
 			program(1 + graph.rooms.size() + i, walked.sharedReached[i] ? &walked.shared[i] : nullptr);
 		fmt::format_to(it, "program {}, always-render: {}\n", a_context.alwaysRenderProgram, walked.accumulated.empty() ? "unbound space's" : "the view test alone");

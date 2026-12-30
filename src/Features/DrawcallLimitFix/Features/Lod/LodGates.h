@@ -16,9 +16,9 @@ namespace RE
 namespace DCLF::Features::Lod::LodGates
 {
 	// LOD gates hold the engine's LOD swaps until DCLF has the new blocks ready, so no frame shows a hole.
-	// A swap hides the incoming blocks and steals the outgoing ones so the engine does not release them. Once claims cover the incoming
-	// blocks, Flip shows them and hides the outgoing, which the next LOD drain releases through the engine's own functions.
-	// Flip and forced releases race by compare-exchange on the gate's state. DCLF adds no lock.
+	// A swap hides the incoming blocks and steals the outgoing ones so the engine does not release them. The scene decides when the new
+	// blocks replace the old ones in the picture. The engine side follows at its next LOD drain: it shows the incoming blocks and releases
+	// the outgoing through the engine's own functions. All of it runs under the terrain manager's lock, which the engine holds there.
 
 	/** @brief Must run before any gate opens. */
 	void NoteRegistered(Api::EngineChannelId a_channel);
@@ -27,11 +27,11 @@ namespace DCLF::Features::Lod::LodGates
 	/** @brief Checks every hook site before anything is written. */
 	void Preflight();
 
-	/** @brief The show veto of the engine's LOD show stores. Any thread, lock-free. True for a pending incoming node of an open gate. */
+	/** @brief The show veto of the engine's LOD show stores. Any thread, lock-free. True for an incoming node its gate still hides. */
 	bool Vetoes(const void* a_object);
 
-	/** @brief Game thread, in the game half. False for a gate that was already force-released. */
-	bool Flip(std::uint64_t a_token);
+	/** @brief The frame shows the gate's new blocks from now on. Any thread, lock-free. Means nothing for a gate that was force-released. */
+	void Flip(std::uint64_t a_token);
 
 	/**
 	 * @brief What became of a gate. A non-null kept names a held block the engine made current again, so the scene must stop holding

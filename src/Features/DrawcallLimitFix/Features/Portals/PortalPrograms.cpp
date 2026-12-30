@@ -7,7 +7,6 @@
 #include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBatch.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Portals.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 
@@ -27,7 +26,6 @@
 #include <ORGModuleServices/GrowableBufferTypes.h>
 #include <ORGModuleServices/PublishedWords.h>
 
-#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <span>
@@ -44,7 +42,7 @@ namespace DCLF::Features::Portals
 		/** @brief An immutable published encoding. */
 		struct Publication
 		{
-			std::vector<std::uint32_t> words;
+			std::shared_ptr<const ::DCLF::Portals::DrawnWalk> walk;
 			org::services::PublishedWords::Publication published;
 		};
 
@@ -95,21 +93,19 @@ namespace DCLF::Features::Portals
 			return scene ? MakeBatchPass(resources, scene->members, a_context.segment) : nullptr;
 		}
 
-		/** @brief An unchanged encoding keeps the last publication. Render thread. */
+		/** @brief The drawn walk's programs, or null without one. An unchanged encoding keeps the last publication. Render thread. */
 		std::shared_ptr<const Publication> Publish(ProgramsScene& a_scene, Draws::CommitUploads& a_uploads)
 		{
-			// The ticket's graph walked at the drawn camera, else the game walk's words. Both number the rooms as the root programs do.
-			const auto drawn = ::DCLF::Portals::DrawnPrograms();
-			const auto encoded = drawn ? std::span<const std::uint32_t>(drawn->words) : PortalViews::Get().FramePrograms();
+			auto drawn = ::DCLF::Portals::DrawnPrograms();
 			if (History::Active())
 				History::NoteView(drawn);
-			if (encoded.size() < kPortalHeaderBytes / 4)
+			if (!drawn)
 				return nullptr;
-			if (a_scene.current && std::ranges::equal(a_scene.current->words, encoded))
+			if (a_scene.current && (a_scene.current->walk == drawn || a_scene.current->walk->words == drawn->words))
 				return a_scene.current;
 			auto publication = std::make_shared<Publication>();
-			publication->words.assign(encoded.begin(), encoded.end());
-			publication->published = a_scene.programs.Publish(a_uploads, encoded);
+			publication->published = a_scene.programs.Publish(a_uploads, std::span<const std::uint32_t>(drawn->words));
+			publication->walk = std::move(drawn);
 			return publication;
 		}
 

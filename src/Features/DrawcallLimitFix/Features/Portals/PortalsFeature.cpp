@@ -104,7 +104,7 @@ namespace DCLF::Features::Portals
 				constexpr std::size_t kProcessEntry = 0x30190, kEntryCameraRoom = 0x30;
 				const auto& views = PortalViews::Get();
 				void* const entry = a_process ? Engine::At<void*>(static_cast<const std::byte*>(a_process), kProcessEntry) : nullptr;
-				if (!entry || !views.Current().valid)
+				if (!entry || !views.Walked())
 					return;
 				const void* const previous = Engine::At<const void*>(static_cast<const std::byte*>(entry), kEntryCameraRoom);
 				const void* const room = views.CameraRoom(previous);
@@ -115,33 +115,7 @@ namespace DCLF::Features::Portals
 			}
 		}
 
-		/** @brief The writers of a portal graph's rooms and always-render children, which Build reads. */
-		namespace GraphLists
-		{
-			/** @brief The only writers of the graph's rooms (+0x40) besides its destructor. */
-			template <int Writer>
-			struct RoomWrite
-			{
-				static void thunk(void* a_graph, void* a_room)
-				{
-					func(a_graph, a_room);
-					PortalViews::Get().NoteGraphLists();
-				}
-				static inline REL::Relocation<decltype(thunk)> func;
-			};
-
-			void OnGraphEvent(const SWF_EventHeader*, std::uintptr_t*, void*) { PortalViews::Get().NoteGraphLists(); }
-			void OnGraphDestroyed(const SWF_EventHeader*, std::uintptr_t*, void*) { PortalViews::Get().NoteGraphEnded(); }
-
-			void Install()
-			{
-				stl::detour_thunk<RoomWrite<0>>(REL::RelocationID(74405, 76129));  // AddRoom
-				stl::detour_thunk<RoomWrite<1>>(REL::RelocationID(74406, 76130));  // RemoveRoom
-				SceneWriter::Follow(SWF_EVENT_ALWAYS_RENDER, &OnGraphEvent);
-				// A new graph may have the address of one that went.
-				SceneWriter::FollowCall(SWF_HOOK_PORTAL_GRAPH_DESTROY, &OnGraphDestroyed, SWF_PHASE_POST);
-			}
-		}
+		void OnGraphDestroyed(const SWF_EventHeader*, std::uintptr_t*, void*) { PortalViews::Get().NoteGraphEnded(); }
 
 		/** @brief Main::Update's portal walk (AE 13408). DCLF's follows with the same camera, before the list build. */
 		struct PortalWalk
@@ -188,9 +162,9 @@ namespace DCLF::Features::Portals
 		{
 			RegisterTicketPart(TicketPart::Portals, []() -> std::shared_ptr<const void> { return PortalViews::Get().MainContext(); });
 			RegisterPrograms(a_context);
-			a_context.RegisterOwnedRootsObserver({ .updateEntry = &RoomVisibility::SetLive });
 			RoomVisibility::Install();
-			GraphLists::Install();
+			// A new graph may have the address of one that went.
+			SceneWriter::FollowCall(SWF_HOOK_PORTAL_GRAPH_DESTROY, &OnGraphDestroyed, SWF_PHASE_POST);
 		}
 	}
 
