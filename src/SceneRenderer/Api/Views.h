@@ -2,7 +2,6 @@
 
 // View sets: views drawn from the scene list, possibly in the engine's place, and the work a feature does for them at engine points.
 
-#include "SceneRenderer/Api/Settings.h"
 #include "SceneRenderer/Api/ViewCommon.h"
 
 #include <cstddef>

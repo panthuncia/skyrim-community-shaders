@@ -1,6 +1,5 @@
 #pragma once
 
-#include "SceneRenderer/Api/Settings.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "Utils/Setting.h"
 

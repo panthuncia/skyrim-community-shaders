@@ -18,7 +18,6 @@
 #include "SceneRenderer/Extensions/Materials.h"
 #include "SceneRenderer/Gpu/BuildExecutor.h"
 #include "SceneRenderer/Render/Dropped.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "ShaderCache.h"
 #include "ShaderTools/StartupStages.h"
@@ -88,13 +87,10 @@ namespace SceneRenderer
 		// Copies the shader tree out of MO2's virtual file system, so a debugger outside it can find the sources.
 		void SnapshotSources(const std::vector<std::filesystem::path>& a_files)
 		{
-			auto root = std::filesystem::path(SwitchValue(Switch::ShaderSourceDir));
-			if (root.empty()) {
-				root = SwitchesDirectory();
-				if (root.empty())
-					return;
-				root /= L"CommunityShaders-ShaderSource";
-			}
+			auto root = ::Switches::Directory();
+			if (root.empty())
+				return;
+			root /= L"CommunityShaders-ShaderSource";
 			std::size_t copied = 0, current = 0;
 			std::string firstError;
 			for (const auto& file : a_files) {
@@ -296,10 +292,17 @@ namespace SceneRenderer
 
 	namespace
 	{
+		/** @brief CS_DCLF_STAGE_DUMP, or empty. */
+		const std::string& StageDumpDirectory()
+		{
+			static const std::string directory = ::Switches::Value("CS_DCLF_STAGE_DUMP");
+			return directory;
+		}
+
 		/** @brief CS_DCLF_STAGE_DUMP=<dir>: stages.jsonl, to compile the same stages offline. Any thread. Truncated at a launch's first line. */
 		void DumpStageLine(const std::string& a_line)
 		{
-			static const std::string directory = SwitchValue(Switch::StageDump);
+			const auto& directory = StageDumpDirectory();
 			if (directory.empty())
 				return;
 			static std::mutex mutex;
@@ -422,7 +425,7 @@ namespace SceneRenderer
 		const auto& dependencies = RenderGraphRuntime::ShaderSourceFiles();
 		const auto eager = PulledSource::EagerRowNames(dependencies);
 		const auto pulledOptions = PulledOptions(eager);
-		if (!SwitchValue(Switch::StageDump).empty()) {
+		if (!StageDumpDirectory().empty()) {
 			std::string textures;
 			for (std::size_t r = 0; r < pulledOptions.materialTexture.size(); ++r)
 				if (pulledOptions.materialTexture[r])
@@ -650,7 +653,7 @@ namespace SceneRenderer
 				shift(L"-fvk-s-shift", kBindingShiftS);
 				shift(L"-fvk-u-shift", kBindingShiftU);
 			}
-			if (!SwitchValue(Switch::StageDump).empty()) {
+			if (!StageDumpDirectory().empty()) {
 				std::string arguments = "[";
 				for (std::size_t i = 0; i < request.arguments.size(); ++i)
 					arguments += (i ? "," : "") + JsonString(Util::WStringToString(request.arguments[i]));

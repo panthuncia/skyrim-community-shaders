@@ -3,7 +3,6 @@
 // Occlusion maps and shadow sources, all drawn by Core's one shadow engine. Casters are keyed by the engine's render mode, so sources
 // own no phase or view bit.
 
-#include "SceneRenderer/Api/Settings.h"
 #include "SceneRenderer/Api/ViewCommon.h"
 
 #include <cstdint>

@@ -3,6 +3,7 @@
 
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Render/Direct/Direct.h"
+#include "Utils/Switches.h"
 
 #include <algorithm>
 
@@ -52,7 +53,7 @@ namespace SceneRenderer
 	Pipeline SeededPipeline()
 	{
 		static const Pipeline seeded = [] {
-			const auto& name = SwitchValue(Switch::CpuPipeline);
+			const auto name = ::Switches::Value("CS_DCLF_PIPELINE");
 			const auto pipeline = PipelineOf(name);
 			if (!pipeline && !name.empty())
 				logger::warn("[DCLF] CS_DCLF_PIPELINE={}: not a pipeline (auto, gpu, cpu); auto", name);
@@ -64,7 +65,7 @@ namespace SceneRenderer
 	CullMode ConfiguredCull()
 	{
 		static const CullMode mode = [] {
-			const auto& cull = SwitchValue(Switch::Cull);
+			const auto cull = ::Switches::Value("CS_DCLF_CULL");
 			if (cull == "off")
 				return CullMode::Off;
 			if (cull == "frustum")

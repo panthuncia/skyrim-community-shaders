@@ -1,6 +1,6 @@
 """The switch schema: switches.json, a copy of the game's switch dump (CommunityShaders-Switches.json).
 
-The game writes the dump from src/Utils/SwitchTable.h and the switches DCLF's features register. A row with a key is a typed config key. Every other row is known to [env] by name.
+The game writes the dump from src/Utils/SwitchTable.h. A row with a key is a typed config key. Every other row is known to [env] by name.
 Regenerate the copy with "cs_test.py schema" after a dump; never edit it by hand.
 """
 
@@ -35,8 +35,6 @@ def check_dump(dump):
     problems = []
     if dump.get("version") != DUMP_VERSION:
         problems.append(f"version {dump.get('version')!r}, not {DUMP_VERSION}: dump with a build that has the one switch table")
-    if not dump.get("dclf_complete"):
-        problems.append("dclf_complete is false: DCLF's features' switches are missing (dump with DCLF on)")
     names, keys = set(), set()
     for row in dump.get("switches", []):
         name = row.get("name", "")
@@ -185,7 +183,6 @@ def normalize(dump):
     rows = [{f: row.get(f, [] if f == "choices" else "") for f in ROW_FIELDS} for row in sorted(dump.get("switches", []), key=lambda r: r.get("name", ""))]
     return {
         "version": dump.get("version"),
-        "dclf_complete": bool(dump.get("dclf_complete")),
         "prefixes": list(dump.get("prefixes", [])),
         "features": sorted(dump.get("features", [])),
         "switches": rows,

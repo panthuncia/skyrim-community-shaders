@@ -6,7 +6,7 @@
 #include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
-#include "SceneRenderer/Settings/Switches.h"
+#include "Utils/Switches.h"
 
 namespace DCLF::Features::Portals
 {
@@ -20,7 +20,7 @@ namespace DCLF::Features::Portals
 	{
 		const SetupPrograms::Compute kBatchProgram{ "DCLF portal batch", [] {
 													   ComputeProgram::Desc desc{ .source = "DrawcallLimitFix/PortalBatchCS.hlsl", .entry = L"Inline", .constantWords = 8 };
-													   if (RegisteredSwitchValue("CS_DCLF_PORTAL_UNIFORM_SCAN") == "1")
+													   if (::Switches::On("CS_DCLF_PORTAL_UNIFORM_SCAN"))
 														   desc.defines.emplace_back(L"DCLF_PORTAL_UNIFORM_SCAN", L"1");
 													   return desc;
 												   } };

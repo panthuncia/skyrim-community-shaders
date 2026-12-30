@@ -175,7 +175,6 @@ snapshot <id> (render frame <n>)`): a shot asked at game frame N is the first re
   `expect.live_frames` and the graph-frames report count rendered frames.
 - **`phase`** is one of `boot`, `compiling`, `menu`, `loading`, `world` and `exiting`.
 - **Milestones** are recorded the first time each is reached. Every later load records `load-start` and `world-ready` again (and `loading-screen` and `held-frame` when it shows them), in a `loads` array of the same shape. A load is any ServingThread::SetLoadingScreenActive call, which the runner counts: a loading menu (a save loaded, a coc into another cell) or a coc nearby, which calls only the false half and shows no loading menu.
-- **`config.unchecked`** lists `CS_DCLF_*` names that may be DCLF feature switches but could not be checked, because DCLF did not install.
 - **held-frame** is recorded at the first world frame of a load drawn under the loading menu DCLF's load hold keeps up.
 - **world-ready** is recorded when all of these hold:
     - the loading menu is closed and no hold is active;
@@ -208,7 +207,6 @@ With `CS_TEST_LIST_SWITCHES=1` the game writes every switch it knows and exits; 
 ```json
 {
     "version": 2,
-    "dclf_complete": true,
     "prefixes": ["CS_GPU_COUNTERS_", "CS_NVPERF_", "DXVK_", "VK_"],
     "features": ["CloudShadows", "..."],
     "switches": [
@@ -226,11 +224,10 @@ With `CS_TEST_LIST_SWITCHES=1` the game writes every switch it knows and exits; 
 }
 ```
 
-- The rows are the switch table (`kSwitches` in `src/Utils/SwitchTable.h`, with cs-test's own columns in `src/Testing/SwitchDump.cpp`) and DCLF's features' `RegisterSwitch` rows.
+- The rows are the switch table (`kSwitches` in `src/Utils/SwitchTable.h`), with cs-test's own columns in `src/Testing/SwitchDump.cpp`.
 - **`key`** is cs-test's typed config key, or empty: the switch is set by name in `[env]`.
 - **`type`** is `bool` (`"1"`/`"0"`), `int`, `string` or `enum` (`choices`). **`default`** is the text the switch acts as when unset, or empty.
 - **`kind`** is `feature`, `parity`, `diagnostic`, `test` or `other`.
 - **`family`** is the owner: `dclf` (`CS_DCLF*`), `org` (`CS_ORG*`, `ORG_*`), `cs` (other `CS_*`), `basicrhi` (`BASICRHI_*`, `SARP_*`), `dxvk`, `vk`.
 - **`prefixes`** are families read by a computed name: any name with one is known.
 - **`features`** are the feature short names, for `[features]`.
-- DCLF's features register their switches only when DCLF installs, so dump with DCLF on.

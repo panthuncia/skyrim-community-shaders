@@ -97,7 +97,7 @@ contract's header documents its thread and lifetime.
 | `CullInputs.h`, `DepthPyramid.h`, `RootStates.h`                   | the inputs of the main cull: portal programs, the depth pyramid, fade states. One producer each                                |
 | `PrimaryView.h`                                                    | the handlers at the main pass's points                                                                                         |
 | `LatePoses.h`                                                      | a scene graph whose parts a plugin hides between the shadow maps and the later views                                           |
-| `Settings.h`, `Reports.h`                                          | switches, and lines in the periodic report                                                                                     |
+| `Reports.h`                                                        | lines in the periodic report                                                                                                   |
 
 A feature that needs an engine hook in place before DCLF's own hooks names it in `Api::Feature::earlyHooks`.
 

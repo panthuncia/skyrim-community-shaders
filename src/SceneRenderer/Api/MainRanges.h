@@ -5,7 +5,6 @@
 
 #include "SceneRenderer/Api/ClassifyInputs.h"
 #include "SceneRenderer/Api/ObjectContributors.h"
-#include "SceneRenderer/Api/Settings.h"
 
 #include <cstddef>
 #include <cstdint>

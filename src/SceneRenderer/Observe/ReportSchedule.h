@@ -18,7 +18,7 @@ namespace DCLF::Reports
 	constexpr std::uint32_t kInterval = 300;
 	constexpr std::uint32_t kQuietInterval = 18000;
 
-	/** @brief Read once, after the features registered their switches. */
+	/** @brief Read once. */
 	inline std::uint32_t Interval()
 	{
 		static const std::uint32_t interval = SceneRenderer::AnyObserverSwitch() ? kInterval : kQuietInterval;

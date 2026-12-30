@@ -5,7 +5,7 @@ How to check a change to DCLF, the scene renderer: its switches, the parity chec
 
 ## Switches
 
-`src/Utils/SwitchTable.h` lists every switch with its values. DCLF's features register some themselves (`RegisterSwitch`), described at that call.
+`src/Utils/SwitchTable.h` lists every switch with its values.
 
 ### How switches are read
 

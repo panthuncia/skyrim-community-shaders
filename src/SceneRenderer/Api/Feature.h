@@ -26,7 +26,6 @@
 #include "SceneRenderer/Api/Reports.h"
 #include "SceneRenderer/Api/RootStates.h"
 #include "SceneRenderer/Api/SceneResources.h"
-#include "SceneRenderer/Api/Settings.h"
 #include "SceneRenderer/Api/ShadingFields.h"
 #include "SceneRenderer/Api/ShadowEpochs.h"
 #include "SceneRenderer/Api/ShadowViews.h"
@@ -54,7 +53,6 @@ namespace SceneRenderer::Api
 		virtual SceneResourcesId RegisterSceneResources(const SceneResources& a_resources) = 0;
 		virtual void RegisterCommitHook(const CommitHook& a_hook) = 0;
 		virtual void RegisterFrameBinding(const FrameBinding& a_binding) = 0;
-		virtual SwitchId RegisterSwitch(const FeatureSwitch& a_switch) = 0;
 		virtual ClassifyInputId RegisterClassifyInput(const ClassifyInputContribution& a_input) = 0;
 		/** @brief Looks up a classify input by name, from any feature. It reads false until every install has run. */
 		virtual ClassifyInputId NeedClassifyInput(std::string_view a_name) = 0;

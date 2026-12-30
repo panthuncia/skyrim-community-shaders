@@ -9,8 +9,8 @@
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Gpu/Pipelines/DeclaredTargets.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "ShaderCache.h"
+#include "Utils/Switches.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <rhi_helpers.h>
@@ -62,7 +62,7 @@ namespace SceneRenderer::FoliageVisibility
 
 	void Plan()
 	{
-		if (!SwitchOnUnlessZero(Switch::FoliageVisbuf)) {
+		if (::Switches::Off("CS_DCLF_FOLIAGE_VISBUF")) {
 			logger::info("[DCLF] foliage visibility: off (CS_DCLF_FOLIAGE_VISBUF=0)");
 			return;
 		}
@@ -73,7 +73,7 @@ namespace SceneRenderer::FoliageVisibility
 
 	bool Checked()
 	{
-		static const bool checked = SwitchEnabled(Switch::FoliageCheck);
+		static const bool checked = ::Switches::On("CS_DCLF_FOLIAGE_CHECK");
 		return checked;
 	}
 

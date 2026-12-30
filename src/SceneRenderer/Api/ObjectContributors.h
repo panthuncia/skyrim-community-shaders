@@ -4,7 +4,7 @@
 
 #include "SceneRenderer/Api/ClassifyInputs.h"
 #include "SceneRenderer/Api/EntryRanges.h"
-#include "SceneRenderer/Api/Settings.h"
+#include "SceneRenderer/Api/RegistrationId.h"
 
 #include <array>
 #include <cstddef>

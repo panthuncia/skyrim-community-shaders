@@ -61,6 +61,7 @@
 #include "ShaderCache.h"
 #include "ShaderTools/StartupStages.h"
 #include "Utils/FileSystem.h"
+#include "Utils/Switches.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
@@ -671,18 +672,18 @@ void DrawcallLimitFix::SaveSettings(json& o_json)
 	const auto pipeline = SceneRenderer::PipelineSetting().Get();
 	const json saved = savedSettings.is_object() ? savedSettings : json::object();
 	// A value that only a set switch gave isn't the user's choice, so what they saved before stays.
-	const auto write = [](json& o_to, const json& a_saved, const std::string& a_key, SceneRenderer::Switch a_switch, bool a_seeded, json a_value) {
-		if (!a_seeded || SceneRenderer::SwitchValue(a_switch).empty())
+	const auto write = [](json& o_to, const json& a_saved, const std::string& a_key, std::string_view a_switch, bool a_seeded, json a_value) {
+		if (!a_seeded || ::Switches::Value(a_switch).empty())
 			o_to[a_key] = std::move(a_value);
 		else if (const auto kept = a_saved.find(a_key); kept != a_saved.end())
 			o_to[a_key] = *kept;
 		else
 			o_to.erase(a_key);
 	};
-	write(o_json, saved, "Pipeline", SceneRenderer::Switch::CpuPipeline, pipeline == SceneRenderer::SeededPipeline(), std::string(SceneRenderer::PipelineName(pipeline)));
+	write(o_json, saved, "Pipeline", "CS_DCLF_PIPELINE", pipeline == SceneRenderer::SeededPipeline(), std::string(SceneRenderer::PipelineName(pipeline)));
 	if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt) {
 		const bool monitor = DCLF::Diagnostics::PlayerParity::Requested();
-		write(o_json, saved, "CompatibilityMonitor", SceneRenderer::Switch::PlayerParity, monitor == SceneRenderer::SwitchEnabled(SceneRenderer::Switch::PlayerParity), monitor);
+		write(o_json, saved, "CompatibilityMonitor", "CS_DCLF_PLAYER_PARITY", monitor == ::Switches::On("CS_DCLF_PLAYER_PARITY"), monitor);
 	}
 	savedSettings = o_json;
 }
@@ -708,14 +709,14 @@ void DrawcallLimitFix::ApplySavedSettings()
 	// A setting the saved ones leave out goes back to its default.
 	auto pipeline = SceneRenderer::SeededPipeline();
 	std::string applied;
-	if (const auto saved = savedSettings.find("Pipeline"); saved != savedSettings.end() && saved->is_string() && SceneRenderer::SwitchValue(SceneRenderer::Switch::CpuPipeline).empty())
+	if (const auto saved = savedSettings.find("Pipeline"); saved != savedSettings.end() && saved->is_string() && ::Switches::Value("CS_DCLF_PIPELINE").empty())
 		if (const auto named = SceneRenderer::PipelineOf(saved->get<std::string>()); named && *named != pipeline) {
 			pipeline = *named;
 			applied = fmt::format("pipeline {}", SceneRenderer::PipelineName(pipeline));
 		}
 	if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt) {
-		bool on = SceneRenderer::SwitchEnabled(SceneRenderer::Switch::PlayerParity);
-		if (const auto saved = savedSettings.find("CompatibilityMonitor"); saved != savedSettings.end() && saved->is_boolean() && SceneRenderer::SwitchValue(SceneRenderer::Switch::PlayerParity).empty())
+		bool on = ::Switches::On("CS_DCLF_PLAYER_PARITY");
+		if (const auto saved = savedSettings.find("CompatibilityMonitor"); saved != savedSettings.end() && saved->is_boolean() && ::Switches::Value("CS_DCLF_PLAYER_PARITY").empty())
 			on = saved->get<bool>();
 		if (on != DCLF::Diagnostics::PlayerParity::Requested())
 			applied += fmt::format("{}compatibility monitor {}", applied.empty() ? "" : ", ", on ? 1 : 0);
