@@ -541,7 +541,7 @@ namespace RenderGraph::Engine::Targets
 			if (size.width != display.width || size.height != display.height)
 				size = { display.width, display.height, { display.width, display.height } };
 			// Game code reads the size (Scaleform's movie layout, the menu cursor's bounds). The render side has the adopted variables.
-			GameThread::Write(GameWrite::kScreenSizeAfterResize, [size] { WriteGameScreenSize(size); });
+			GameThread::Queue("the engine's screen size after a resize", [size] { WriteGameScreenSize(size); });
 			logger::info("[ORG] engine target set: adopted {}x{} ({} targets pointed at new versions)", display.width, display.height, retargeted);
 		}
 	}

@@ -18,7 +18,6 @@
 #include "Snapshot/CoreFrame.h"
 #include "Utils/ColorSpace.h"
 #include "Utils/Game.h"
-#include "Utils/NativeHooks.h"
 
 #define I18N_KEY_PREFIX "feature.linear_lighting."
 
@@ -381,7 +380,6 @@ namespace
 	{
 		static void thunk(Effects11::DirectionalAmbientColors& DirectionalAmbientColors, RE::NiColor* AmbientSpecularTint, float AmbientSpecularFresnel)
 		{
-			NativeHooks::Fired<SetDirectionalAmbientColors>();
 			auto& linearLighting = globals::features::linearLighting;
 			if (linearLighting.IsLinearLightingActive()) {
 				// The engine's own transform for what shades in its units; the converted one replaces it in the shader manager below.
@@ -419,7 +417,6 @@ void LinearLighting::Load()
 
 	// Installed regardless of the toggle so Reset() can enable Linear Lighting without a restart.
 	stl::detour_thunk<SetDirectionalAmbientColors>(REL::RelocationID(98989, 105643));
-	NativeHooks::Reached<SetDirectionalAmbientColors>("a cell with a sky");
 }
 
 #undef I18N_KEY_PREFIX

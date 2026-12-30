@@ -206,7 +206,6 @@ void Deferred::Hooks::Main_RenderShadowMaps::thunk()
 {
 	if (PluginsOnly::active)
 		return;
-	NativeHooks::Fired<Main_RenderShadowMaps>();
 	// The scene graph and the main culling are final here, and the shadow views are drawn inside the call.
 	globals::features::drawcallLimitFix.BeforeShadowMaps();
 	// Set up and cleared before the shadow maps' own state. DCLF's shadow epoch below draws them with the shadow views.
@@ -220,7 +219,6 @@ void Deferred::Hooks::Main_RenderShadowMaps::thunk()
 
 void Deferred::Hooks::Main_RenderWorld::thunk(bool)
 {
-	NativeHooks::Fired<Main_RenderWorld>();
 	auto* const state = globals::state;
 	state->permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
 	// CS drives Main::RenderWorld's work itself; the engine's function is not entered.
@@ -251,7 +249,6 @@ void Deferred::WorldOpaqueEnd()
 
 void Deferred::Hooks::Main_RenderFirstPersonView::thunk(bool, bool)
 {
-	NativeHooks::Fired<Main_RenderFirstPersonView>();
 	auto* const state = globals::state;
 	state->permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
 	// CS draws first person itself; the engine's function is not entered.

@@ -79,14 +79,14 @@ def raw_reads(code: str):
     return outside(READS, code, seen) | outside(FIELDS, code, seen + blocks_with(READ_ARGS, code))
 
 
-# CS writes engine and game state only through GameThread::Write (src/Utils/GameThread.h). A direct call to an engine mutator can run on the render
+# CS writes engine and game state only through GameThread::Queue and Write (src/Utils/GameThread.h). A direct call to an engine mutator can run on the render
 # thread, beside the frame's jobs. A setter may instead check its caller with GameThread::ExpectWritable. The marker is for the engine's own call
 # that passes through a CS hook, and for engine events. Extend the list when CS starts writing another kind of engine state.
 MUTATORS = re.compile(
     r"(?:->|\.)(?:ForceWeather|SetWeather|ResetWeather|ReleaseWeatherOverride)\s*\(|\bUtil::ForceWeather\s*\(|\bConsole::ExecuteCommand\s*\(|"
     r"\b(?:gameHour|timeScale|daysPassed)->value\s*=(?!=)|\bGetSoundHandle\s*\(|->ShowMenus\s*\("
 )
-WRITE = re.compile(r"\bGameThread::Write\s*\(")
+WRITE = re.compile(r"\bGameThread::(?:Queue|Write)\s*\(")
 EXPECT = re.compile(r"\bGameThread::ExpectWritable\s*\(")
 
 
@@ -228,10 +228,10 @@ RULES = {
     ),
     "writes": Rule(
         "game-write",
-        "engine state written outside GameThread::Write: wrap it, with a GameWrite from src/Utils/GameWrites.h, or call GameThread::ExpectWritable "
+        "engine state written outside GameThread::Queue or Write (src/Utils/GameThread.h): wrap it, or call GameThread::ExpectWritable "
         "first in a setter",
         direct_writes,
-        frozenset({"src/Utils/GameThread.cpp", "src/Utils/GameThread.h", "src/Utils/GameWrites.h"}),
+        frozenset({"src/Utils/GameThread.cpp", "src/Utils/GameThread.h"}),
         baseline=False,
     ),
     "holders": Rule(

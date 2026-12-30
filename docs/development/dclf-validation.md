@@ -5,7 +5,7 @@ How to check a change to DCLF, the scene renderer: its switches, the parity chec
 
 ## Switches
 
-`src/Utils/SwitchTable.h` lists every switch with its values, and [debugging.md](./debugging.md#how-switches-are-read) says where to set one.
+`src/Utils/SwitchTable.h` lists CS's switches with their values, and [debugging.md](./debugging.md#how-switches-are-read) says where to set one.
 
 ### Probes and diagnostics
 
@@ -39,7 +39,7 @@ It only reports: a fault it finds stays in the picture, in every build.
 | --------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Set parity (`SetParity.cpp`)            | The set of objects with what the GPU drew, read back some frames later                            | `<- SET PARITY`: drawn by nobody, drawn outside the set, or in only one of depth and colour. `<- CLAIMS`: claims and members differ. `<- WRONG CULLS`: the GPU's frustum rejected an object that its own query has in view on the CPU. `<- LOST PLACE`: a placed object's row is empty again |
 | Kept stores (`KeptChecks.cpp`)          | Records, draws, bounds and shadow builds that are kept, with ones computed again. Every 60 frames | `<- DIFFER`; `<- UNSAMPLED`: an object whose shading row nobody wrote                                                                                                                                                                                                                        |
-| Mirror parity (`SceneMirrorParity.cpp`) | A slice of the engine's live objects with the scene mirror, every frame                           | `<- MIRROR`: a change that no hook reported. The `<- OFFENDER` lines name it                                                                                                                                                                                                                                                  |
+| Mirror parity (`SceneMirrorParity.cpp`) | A slice of the engine's live objects with the scene mirror, every frame                           | `<- MIRROR`: a change that no hook reported. The `<- OFFENDER` lines name it                                                                                                                                                                                                                 |
 
 Reading a log:
 

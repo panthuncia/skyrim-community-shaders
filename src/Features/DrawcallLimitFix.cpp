@@ -57,7 +57,6 @@
 #include "ShaderTools/StartupStages.h"
 #include "Utils/Clocks.h"
 #include "Utils/FileSystem.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/Switches.h"
 #include "Utils/VersionedRelocation.h"
 
@@ -357,7 +356,6 @@ Feature::BootToggleLock DrawcallLimitFix::GetBootToggleLock() const
 
 void DrawcallLimitFix::Hooks::Main_Update_Entry::thunk(void* a_stages)
 {
-	NativeHooks::Fired<Main_Update_Entry>();
 	func(a_stages);
 	SceneRenderer::Extensions::AtUpdateEntry();
 	SceneRenderer::Scene::FrameView::Get().DropLeftWorldDeltas();
@@ -365,7 +363,6 @@ void DrawcallLimitFix::Hooks::Main_Update_Entry::thunk(void* a_stages)
 
 std::int64_t DrawcallLimitFix::Hooks::Main_Draw_Early::thunk(void*)
 {
-	NativeHooks::Fired<Main_Draw_Early>();
 	// The capture ran Main::SetupSunAndSky's game half and queued water work (Native/WaterEffects.h), which is drawn here because nothing
 	// draws between this point and Main::Draw's RenderWaterEffects call. In a routed update's game half (Native::Scene::PrepareFrame) only
 	// DCLF's ticket is made, and the rest runs at the render's start (Native::Scene::RecordFrame).
@@ -443,7 +440,6 @@ void DrawcallLimitFix::RenderPrecipitationAtShadowMaps()
 void DrawcallLimitFix::Hooks::Main_Precipitation_RenderOcclusion::thunk()
 {
 	// The shadow epoch drew the mask.
-	NativeHooks::Fired<Main_Precipitation_RenderOcclusion>();
 }
 
 void DrawcallLimitFix::Prepass()
@@ -453,7 +449,6 @@ void DrawcallLimitFix::Prepass()
 
 void DrawcallLimitFix::Hooks::Main_RenderDepth::thunk(bool a_firstPerson, bool a_a2)
 {
-	NativeHooks::Fired<Main_RenderDepth>();
 	RenderGraph::Engine::Native::RenderDepth(a_firstPerson, a_a2);
 }
 
@@ -478,7 +473,6 @@ void DrawcallLimitFix::Hooks::Install()
 {
 	stl::write_thunk_call<Main_RenderDepth>(DepthPassSite());
 	stl::write_thunk_call<Main_Draw_Early>(ScenePhaseSite());
-	NativeHooks::Reached<Main_RenderDepth, Main_Draw_Early, Main_Update_Entry>();
 	logger::info("[DCLF] scene phase hook installed on Main::Draw");
 	// A detour on the function, so that a plugin's hook on the call itself (ShadowBoost's, or .NET Script Framework's frame event, which
 	// rewrites the call into a jump) stays outside it.
@@ -488,7 +482,6 @@ void DrawcallLimitFix::Hooks::Install()
 		RenderGraph::Fatal("Drawcall Limit Fix", "Main::Update's first call's function could not be detoured");
 	if (!globals::features::skylighting.loaded) {
 		stl::write_thunk_call<Main_Precipitation_RenderOcclusion>(PrecipitationMaskSite());
-		NativeHooks::Reached<Main_Precipitation_RenderOcclusion>();
 		logger::info("[DCLF] precipitation mask hook installed on Main::Draw (without Skylighting)");
 	}
 	// The game update is over at its capture, so a detach still waiting for a re-attach is a removal.

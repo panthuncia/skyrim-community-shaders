@@ -36,13 +36,15 @@ The "Graphics API" settings choose the mode for the next start. The switches ove
 
 ## How switches are read
 
-- Everything reads through `src/Utils/Switches.h`. The environment wins, then `CommunityShaders-DCLF.ini` beside the log, a flat
-  `NAME=value` file.
-- `CommunityShaders.env`, also beside the log, is written into the environment at load. A variable that is already set wins. The Vulkan loader and
-  DXVK read only the environment, so their variables go there.
+- Every switch is an environment variable. CS reads them through `src/Utils/Switches.h`, and `src/Utils/SwitchTable.h` lists its own.
+- The libraries list theirs: [ORG's](../../extern/OpenRenderGraph/docs/switches.md) (`ORG_*`) and [BasicRHI's](../../extern/BasicRHI/SWITCHES.md) (`BASICRHI_*`).
+  `DXVK_*` and `VK_*` names are DXVK's and the Vulkan loader's: `VK_LOADER_LAYERS_DISABLE=<globs>` leaves out layers, and
+  `DXVK_DEVICE_MEMORY_REPORT=1` makes our DXVK log the driver's memory by object type every 10 s.
+- `CommunityShaders.env` and `CommunityShaders-DCLF.ini`, beside the log, are flat files of `NAME=value` lines. Both are written into the
+  environment at load, so BasicRHI, DXVK and the Vulkan loader get theirs too. A variable that is already set wins, and the `.env` file goes first.
 - The files exist because Mod Organizer 2 gives the game an environment of its own: variables a launcher sets may never arrive.
 - A switch keeps the value it had when first read. A few only give a menu setting its first value, and the menu changes that live.
-- Release builds read switches of the kind `Test` as unset.
+- Release builds read CS's switches of the kind `Test` as unset.
 - The log's `[DCLF] switches:` line lists what is set. `UNKNOWN (read by nothing)` is a misspelt or removed `CS_DCLF_*` name.
   `[DCLF] featureset: REDUCED by` names switches that turn part of DCLF off. A validation or timing run must say `full`.
 

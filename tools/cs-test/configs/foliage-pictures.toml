@@ -1,5 +1,5 @@
 # The trees' places with the world standing still, for a run with the foliage visibility path and one without
-# (--set dclf.foliage_visbuf=false) whose shots are then compared with each other: at Riverwood's river, in the forest beside it, there in a
+# (--set CS_DCLF_FOLIAGE_VISBUF=0) whose shots are then compared with each other: at Riverwood's river, in the forest beside it, there in a
 # storm, and in Whiterun. Compose it: native-vulkan+foliage-pictures, native-d3d12+foliage-pictures.
 extends = ["base"]
 steps = """

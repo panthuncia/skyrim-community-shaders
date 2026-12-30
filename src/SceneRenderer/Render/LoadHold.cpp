@@ -321,7 +321,7 @@ namespace SceneRenderer::LoadHold
 			// The engine adds messages without a lock, so only its own thread posts one. A load that begins before the task runs moves the serial
 			// and keeps its own menu open.
 			if (closes)
-				GameThread::Write(GameWrite::kLoadingMenuClose, [serial = a_now.serial] {
+				GameThread::Queue("Drawcall Limit Fix: the loading menu's close after a load", [serial = a_now.serial] {
 					if (Current().serial != serial)
 						return;
 					if (auto* queue = RE::UIMessageQueue::GetSingleton())
@@ -332,7 +332,7 @@ namespace SceneRenderer::LoadHold
 			                                                                              "the presents held (no loading menu)";
 			// A load that begins first drops the kept end (OnLoadBegin).
 			if (mistEndKept.load(std::memory_order_acquire) != MistEnd::None)
-				GameThread::Write(GameWrite::kMistMenuEnd, [] { PostMistEnd(); });
+				GameThread::Queue("Drawcall Limit Fix: the Mist Menu's end after a load", [] { PostMistEnd(); });
 			if (!hold.coverage.first.empty()) {
 				std::string names;
 				for (const auto& missing : hold.coverage.first)

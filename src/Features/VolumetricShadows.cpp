@@ -4,8 +4,6 @@
 #include "I18n/I18n.h"
 #include "State.h"
 #include "Utils/GameThread.h"
-#include "Utils/GameWrites.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/UI.h"
 #include "VolumetricShadows/VolumetricShadowsPasses.h"
 
@@ -78,14 +76,13 @@ void VolumetricShadows::ApplyFocusShadows() const
 	if (!engineFocusLimit)
 		return;
 	const std::uint32_t limit = settings.FocusShadows ? *engineFocusLimit : 0u;
-	GameThread::Write(GameWrite::kFocusShadowLimit, [limit] { FocusTargetLimit() = limit; });
+	GameThread::Write("Volumetric Shadows: the focus target limit", [limit] { FocusTargetLimit() = limit; });
 }
 
 struct CreateDepthStencil_VolumetricLighting
 {
 	static void thunk(RE::BSGraphics::Renderer* This, uint32_t a_target, RE::BSGraphics::DepthStencilTargetProperties* a_properties)
 	{
-		NativeHooks::Fired<CreateDepthStencil_VolumetricLighting>();
 		RE::BSGraphics::DepthStencilTargetProperties properties = *a_properties;
 		a_properties->height = 1024;
 		a_properties->width = 1024;
@@ -97,7 +94,6 @@ struct CreateDepthStencil_VolumetricLighting
 void VolumetricShadows::PostPostLoad()
 {
 	stl::write_thunk_call<CreateDepthStencil_VolumetricLighting>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0x9DC, 0x9DC));
-	NativeHooks::Reached<CreateDepthStencil_VolumetricLighting>();
 }
 
 bool VolumetricShadows::HasShaderDefine(RE::BSShader::Type)

@@ -87,7 +87,7 @@ Development builds stop at a wait that breaks this (`org::runtime::NoteLateWait`
    [an exception](#the-one-exception-to-rule-6). Don't add another.
    `tools/check-engine-access.py` counts the reads that don't say where they run. Such a read is not a race by itself: much of the older code that
    runs in the game half has no mark. The number may only fall, so mark yours (`CS_ENGINE_READ`, `CaptureScope`, `ThreadSide::ExpectGame`).
-7. **Write engine state only through `GameThread::Write`.** The menu runs on the render thread, so a settings callback must not
+7. **Write engine state only through `GameThread::Queue` or `Write`.** The menu runs on the render thread, so a settings callback must not
    write engine state directly.
 8. **An engine writer that CS replays or replaces reports through the same Scene Writer Framework (SWF) hook family**
    (`NotifyWritten`, `Write`). A private side channel would miss other mods' writes.
@@ -97,8 +97,7 @@ Development builds stop at a wait that breaks this (`org::runtime::NoteLateWait`
     optional: it logs why it was refused, and the game goes on. Detours of the engine's handle methods must keep `OuterCaller` working
     ([mod-compatibility.md](./mod-compatibility.md)).
     CS drives the frame, so most of the engine's render functions are never entered, and a hook on one is silent. Port its work instead. A
-    hook that does run is declared beside its install with `NativeHooks::Reached` (`src/Utils/NativeHooks.h`), and its thunk calls `Fired`.
-    `tools/check-native-hooks.py` fails without that.
+    hook that does run is listed, with when it runs, in `RUNS` of `tools/check-native-hooks.py`, which fails on any other.
 11. **Only the game's own poll acquires or releases DirectInput devices.** Two threads doing it can hang on refocus.
 
 #### The one exception to rule 6

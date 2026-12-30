@@ -182,12 +182,12 @@ namespace
 	/// Writes still queued that put back or move something. The menu reads no light until they have landed.
 	std::atomic<std::uint32_t> g_unlanded{ 0 };
 
-	/** @brief GameThread::Write, counted in g_unlanded until a_task has run. */
+	/** @brief GameThread::Queue, counted in g_unlanded until a_task has run. */
 	template <class Task>
-	void WriteAndCount(GameWrite a_write, Task a_task)
+	void QueueAndCount(GameThread::WriteName a_what, Task a_task)
 	{
 		g_unlanded.fetch_add(1);
-		GameThread::Write(a_write, [task = std::move(a_task)] {
+		GameThread::Queue(a_what, [task = std::move(a_task)] {
 			task();
 			g_unlanded.fetch_sub(1);
 		});
@@ -196,7 +196,7 @@ namespace
 	/** @brief Main thread. Enabling the reference before its old 3D is gone can lose the new 3D to the old one's removal. */
 	void EnableOnceGone(const RE::ObjectRefHandle& a_handle)
 	{
-		WriteAndCount(GameWrite::kLightEnableReference, [a_handle] {
+		QueueAndCount("Light editor: enable a rebuilt reference", [a_handle] {
 			auto refr = a_handle.get();
 			// Another rebuild may have enabled it already.
 			if (!refr || !refr->IsDisabled())
@@ -275,7 +275,7 @@ static RE::BSShadowLight* AsShadowLight(RE::BSLight* light)
 /** @brief Schedules a console command on the game thread, optionally against a selected reference. */
 static void ScheduleConsoleCommand(std::string cmd, RE::TESObjectREFR* refr = nullptr)
 {
-	GameThread::Write(GameWrite::kLightConsoleScript, [cmd = std::move(cmd), refr]() {
+	GameThread::Queue("Light editor: console script", [cmd = std::move(cmd), refr]() {
 		// Console::SetSelectedRef needs a live Console (UI open only), so write the selected-ref global
 		// directly (RELOCATION_ID = Console::GetSelectedRefHandle); refr is passed as thisObj for handlers.
 		static REL::Relocation<RE::ObjectRefHandle*> selectedRef{
@@ -2388,7 +2388,7 @@ void LightEditor::DropForms()
 void LightEditor::ApplyShadowDepthBias()
 {
 	if (auto* shadowLight = AsShadowLight(activeBsLight.get()))
-		GameThread::Write(GameWrite::kLightShadowBias, [light = RE::NiPointer<RE::BSLight>(shadowLight), bias = shadowDepthBias] {
+		GameThread::Queue("Light editor: shadow bias", [light = RE::NiPointer<RE::BSLight>(shadowLight), bias = shadowDepthBias] {
 			static_cast<RE::BSShadowLight*>(light.get())->GetRuntimeData().shadowBiasScale = bias;
 		});
 }
@@ -2491,7 +2491,7 @@ void LightEditor::UpdateSelectedLight(RE::TESObjectREFR* refr, RE::TESObjectLIGH
 	if (selected.isRef) {
 		const auto currentPos = refr->GetPosition();
 		if (currentPos != current.pos) {
-			WriteAndCount(GameWrite::kLightMoveReference, [handle = RE::ObjectRefHandle(refr), pos = current.pos] {
+			QueueAndCount("Light editor: move the reference", [handle = RE::ObjectRefHandle(refr), pos = current.pos] {
 				if (auto ref = handle.get())
 					ref->SetPosition(pos);
 			});
@@ -2501,7 +2501,7 @@ void LightEditor::UpdateSelectedLight(RE::TESObjectREFR* refr, RE::TESObjectLIGH
 		if (niLight->parent) {
 			const auto currentPos = niLight->parent->local.translate;
 			if (currentPos != current.pos) {
-				WriteAndCount(GameWrite::kLightMoveLight, [parent = RE::NiPointer<RE::NiNode>(niLight->parent), light = RE::NiPointer<RE::NiLight>(niLight), pos = current.pos] {
+				QueueAndCount("Light editor: move the light", [parent = RE::NiPointer<RE::NiNode>(niLight->parent), light = RE::NiPointer<RE::NiLight>(niLight), pos = current.pos] {
 					parent->local.translate = pos;
 					RE::NiUpdateData updateData;
 					parent->Update(updateData);
@@ -2517,7 +2517,7 @@ void LightEditor::UpdateSelectedLight(RE::TESObjectREFR* refr, RE::TESObjectLIGH
 	// Only non-LP lights apply TES-flag edits (mutating the base LIGH form + rebuilding the ref); LP flags
 	// go via JSON/reloadlp. Running this for LP lights would mutate the shared form and vanish the mesh.
 	if (!selected.isOther && !lpInfo.isLPLight && refr && tesFlags && current.tesFlags.underlying() != tesFlags->underlying()) {
-		WriteAndCount(GameWrite::kLightBaseFlags, [tesFlags, flags = static_cast<RE::TES_LIGHT_FLAGS>(current.tesFlags.underlying())] { *tesFlags = flags; });
+		QueueAndCount("Light editor: the base light's flags", [tesFlags, flags = static_cast<RE::TES_LIGHT_FLAGS>(current.tesFlags.underlying())] { *tesFlags = flags; });
 		RequestRefRefresh(refr);
 	}
 
@@ -2553,7 +2553,7 @@ void LightEditor::SendEdits() const
 	values.fade *= scale;
 	values.size *= scale;
 	values.radius *= scale;
-	GameThread::Write(GameWrite::kLightEdits, [light = activeNiLight, values] {
+	GameThread::Queue("Light editor: the selected light's values", [light = activeNiLight, values] {
 		auto& overrides = MainOverrides();
 		overrides.edited = light;
 		overrides.values = values;
@@ -2564,7 +2564,7 @@ void LightEditor::SendHoverFlash() const
 {
 	if (!hoverFlashNiLight)
 		return;
-	GameThread::Write(GameWrite::kLightHoverFlash, [light = hoverFlashNiLight, fade = hoverFlashVisible ? hoverFlashOriginalFade : 0.f] {
+	GameThread::Queue("Light editor: blink the hovered light", [light = hoverFlashNiLight, fade = hoverFlashVisible ? hoverFlashOriginalFade : 0.f] {
 		auto& overrides = MainOverrides();
 		overrides.flashed = light;
 		overrides.flashFade = fade;
@@ -2575,7 +2575,7 @@ void LightEditor::EndHoverFlash()
 {
 	if (!hoverFlashNiLight)
 		return;
-	WriteAndCount(GameWrite::kLightEndHoverFlash, [light = std::move(hoverFlashNiLight), fade = hoverFlashOriginalFade] {
+	QueueAndCount("Light editor: stop the hovered light's blink", [light = std::move(hoverFlashNiLight), fade = hoverFlashOriginalFade] {
 		MainOverrides().flashed.reset();
 		LLFCommon::RuntimeLightDataExt::Get(light.get())->fade = fade;
 		SceneRenderer::ScenePublish::NoteLightWritten(light.get());
@@ -2629,19 +2629,19 @@ void LightEditor::RestoreOriginal()
 	values.fade *= scale;
 	values.size *= scale;
 	values.radius *= scale;
-	WriteAndCount(GameWrite::kLightPutValuesBack, [light = activeNiLight, values] {
+	QueueAndCount("Light editor: put the light's values back", [light = activeNiLight, values] {
 		MainOverrides().edited.reset();
 		*LLFCommon::RuntimeLightDataExt::Get(light.get()) = values;
 		SceneRenderer::ScenePublish::NoteLightWritten(light.get());
 	});
 
 	if (activeIsRef && activeRefr) {
-		WriteAndCount(GameWrite::kLightPutReferenceBack, [handle = RE::ObjectRefHandle(activeRefr), pos = original.pos] {
+		QueueAndCount("Light editor: put the reference back", [handle = RE::ObjectRefHandle(activeRefr), pos = original.pos] {
 			if (auto ref = handle.get())
 				ref->SetPosition(pos);
 		});
 	} else if (activeNiLight->parent) {
-		WriteAndCount(GameWrite::kLightPutLightBack, [parent = RE::NiPointer<RE::NiNode>(activeNiLight->parent), light = activeNiLight, pos = original.pos] {
+		QueueAndCount("Light editor: put the light back", [parent = RE::NiPointer<RE::NiNode>(activeNiLight->parent), light = activeNiLight, pos = original.pos] {
 			parent->local.translate = pos;
 			RE::NiUpdateData updateData;
 			parent->Update(updateData);
@@ -2652,12 +2652,12 @@ void LightEditor::RestoreOriginal()
 	// Mirror the non-LP gate in UpdateSelectedLight: only non-LP lights ever mutated the base form's
 	// flags, so only they need the revert + rebuild here.
 	if (!lpInfo.isLPLight && activeLigh && activeRefr && current.tesFlags.underlying() != original.tesFlags.underlying()) {
-		WriteAndCount(GameWrite::kLightRestoreBaseFlags, [ligh = activeLigh, flags = static_cast<RE::TES_LIGHT_FLAGS>(original.tesFlags.underlying())] { ligh->data.flags = flags; });
+		QueueAndCount("Light editor: restore the base light's flags", [ligh = activeLigh, flags = static_cast<RE::TES_LIGHT_FLAGS>(original.tesFlags.underlying())] { ligh->data.flags = flags; });
 		RequestRefRefresh(activeRefr);
 	}
 
 	if (auto* shadowLight = AsShadowLight(activeBsLight.get()))
-		WriteAndCount(GameWrite::kLightRestoreShadowBias, [light = RE::NiPointer<RE::BSLight>(shadowLight), bias = originalShadowDepthBias] {
+		QueueAndCount("Light editor: restore the shadow bias", [light = RE::NiPointer<RE::BSLight>(shadowLight), bias = originalShadowDepthBias] {
 			static_cast<RE::BSShadowLight*>(light.get())->GetRuntimeData().shadowBiasScale = bias;
 		});
 
@@ -2675,7 +2675,7 @@ void LightEditor::RequestRefRefresh(RE::TESObjectREFR* refr)
 {
 	if (!refr)
 		return;
-	WriteAndCount(GameWrite::kLightDisableReference, [handle = RE::ObjectRefHandle(refr)] {
+	QueueAndCount("Light editor: disable the reference to rebuild it", [handle = RE::ObjectRefHandle(refr)] {
 		if (auto ref = handle.get()) {
 			ref->Disable();
 			EnableOnceGone(handle);

@@ -10,7 +10,7 @@ import pytest
 
 from cstest import shotref
 from cstest.config import resolve
-from cstest.schema import ConfigError
+from cstest.switches import ConfigError
 
 W, H = 480, 270
 

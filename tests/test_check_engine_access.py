@@ -72,8 +72,9 @@ class EngineAccessTest(unittest.TestCase):
     def test_writes(self):
         for line, expected in (
             ("sky->ForceWeather(weather, true);", True),
-            ("GameThread::Write(kWeather, [=] { sky->ForceWeather(weather, true); });", False),
-            ("void Set() { GameThread::ExpectWritable(kWeather); sky->SetWeather(weather); }", False),
+            ('GameThread::Write("weather", [=] { sky->ForceWeather(weather, true); });', False),
+            ('GameThread::Queue("weather", [=] { sky->ForceWeather(weather, true); });', False),
+            ('void Set() { GameThread::ExpectWritable("weather"); sky->SetWeather(weather); }', False),
             ("calendar->gameHour->value = 3;", True),
             ("return calendar->gameHour->value == 3;", False),
         ):

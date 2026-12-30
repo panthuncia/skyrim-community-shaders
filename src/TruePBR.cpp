@@ -16,7 +16,6 @@
 #include "Utils/DebugSection.h"
 #include "Utils/EditorIDCache.h"
 #include "Utils/GameThread.h"
-#include "Utils/GameWrites.h"
 
 #define I18N_KEY_PREFIX "feature.true_pbr."
 
@@ -253,7 +252,7 @@ void TruePBR::DrawSettings()
 			}
 			if (wasEdited) {
 				// A copy: the sliders can change the set again before the write runs.
-				GameThread::Write(GameWrite::kPBRMaterials, [selected = selectedPbrTextureSet, data = *selectedPbrTextureSet] {
+				GameThread::Queue("TruePBR: the menu's edit of the live materials", [selected = selectedPbrTextureSet, data = *selectedPbrTextureSet] {
 					std::lock_guard lock(BSLightingShaderMaterialPBR::AllMutex);
 					for (auto& [material, extensions] : BSLightingShaderMaterialPBR::All) {
 						if (extensions.textureSetData == selected) {
@@ -373,7 +372,7 @@ void TruePBR::DrawSettings()
 			}
 			if (wasEdited) {
 				PublishMaterialObjects();
-				GameThread::Write(GameWrite::kPBRMaterials, [selected = selectedPbrMaterialObject, data = *selectedPbrMaterialObject] {
+				GameThread::Queue("TruePBR: the menu's edit of the live materials", [selected = selectedPbrMaterialObject, data = *selectedPbrMaterialObject] {
 					std::lock_guard lock(BSLightingShaderMaterialPBR::AllMutex);
 					for (auto& [material, extensions] : BSLightingShaderMaterialPBR::All) {
 						if (extensions.materialObjectData == selected) {

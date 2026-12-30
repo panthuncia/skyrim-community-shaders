@@ -20,7 +20,6 @@
 #include "Upscaling/Streamline.h"
 #include "Upscaling/UpscalingPasses.h"
 #include "Utils/Game.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/Switches.h"
 #include "Utils/UI.h"
 #include "Utils/VersionedRelocation.h"
@@ -483,7 +482,6 @@ void Upscaling::PostPostLoad()
 
 	// Calculates render resolution and temporal jitter.
 	stl::write_thunk_call<Main_UpdateJitter>(Util::VersionedRelocation::RendererBeginJitterCall());
-	NativeHooks::Reached<Main_UpdateJitter>();
 
 	stl::detour_thunk<BSImageSpace_Init_FXAA>(REL::RelocationID(98974, 105626));
 
@@ -761,7 +759,6 @@ float2 Upscaling::RenderJitterUv() const
 
 void Upscaling::Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)
 {
-	NativeHooks::Fired<Main_UpdateJitter>();
 	auto& upscaling = globals::features::upscaling;
 	upscaling.BeginRenderFrame();
 	auto* streamline = Streamline::GetSingleton();

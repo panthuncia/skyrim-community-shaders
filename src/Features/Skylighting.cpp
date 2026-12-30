@@ -11,7 +11,6 @@
 #include "RenderGraph/FrameClock.h"
 #include "ShaderCache.h"
 #include "State.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/SphericalHarmonics.h"
 #include "Utils/VersionedRelocation.h"
 
@@ -155,7 +154,6 @@ void Skylighting::Prepass()
 void Skylighting::PostPostLoad()
 {
 	stl::write_thunk_call<Main_Precipitation_RenderOcclusion>(REL::RelocationID(35560, 36559).address() + Util::VersionedRelocation::Select(0x3A1, 0x3A1, 0x3BF));
-	NativeHooks::Reached<Main_Precipitation_RenderOcclusion>();
 
 	MenuOpenCloseEventHandler::Register();
 }
@@ -297,7 +295,6 @@ void Skylighting::RenderOcclusion()
 
 void Skylighting::Main_Precipitation_RenderOcclusion::thunk()
 {
-	NativeHooks::Fired<Main_Precipitation_RenderOcclusion>();
 	globals::features::skylighting.RenderOcclusion();
 }
 

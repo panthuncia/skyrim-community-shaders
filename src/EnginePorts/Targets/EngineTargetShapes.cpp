@@ -1,6 +1,5 @@
 /** @brief Every target's description and shape, the engine's size in BSGraphics::State, and the shape variables. */
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
-#include "Utils/GameThread.h"
 
 namespace RenderGraph::Engine::Targets
 {
@@ -151,7 +150,6 @@ namespace RenderGraph::Engine::Targets
 		 */
 		void WriteGameScreenSize(const EngineSize& a_size)
 		{
-			GameThread::ExpectWritable("the engine's screen size after a resize");
 			if (auto* state = CS_ENGINE_READ(GraphicsState, RE::BSGraphics::State::GetSingleton())) {
 				state->screenWidth = a_size.width;
 				state->screenHeight = a_size.height;

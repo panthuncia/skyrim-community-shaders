@@ -14,8 +14,8 @@ from . import checks, collect, cpuload, cursor as cursor_mod, extras, flicker, h
 from .config import diff, merge, resolve
 from .outcome import Final, Watcher, frames_after, read_status, summary_line
 from .paths import CONFIG_DIR, DXVK_LOG_FILES, LOG_FILE, STATUS_FILE, TEST_FILE
-from .schema import ConfigError, load_schema, switch_text
 from .stage import load_manifest
+from .switches import ConfigError, Switches, switch_text
 
 # SSE Display Tweaks reads this file after its own ini; game.uncapped and game.frame_limit write it into the slot for one run.
 DISPLAY_TWEAKS_FILE = "SSEDisplayTweaks_custom.ini"
@@ -50,16 +50,16 @@ class RunError(Exception):
     pass
 
 
-def resolve_with_diff(spec, sets, label=None, stage=None, schema=None, config_dir=CONFIG_DIR):
+def resolve_with_diff(spec, sets, label=None, stage=None, switches=None, config_dir=CONFIG_DIR):
     """The resolved config and its differences from base."""
-    schema = schema or load_schema()
+    switches = switches or Switches.load()
     sets = list(sets)
     if stage:
         sets.insert(0, f"build.stage={stage}")
-    contract, harness = resolve(spec, sets, schema=schema, config_dir=config_dir, label=label)
+    contract, harness = resolve(spec, sets, switches=switches, config_dir=config_dir, label=label)
     differences = []
     if (Path(config_dir) / "base.toml").exists():
-        base_contract, base_harness = resolve("base", (), schema=schema, config_dir=config_dir)
+        base_contract, base_harness = resolve("base", (), switches=switches, config_dir=config_dir)
         differences = diff({**base_contract, "harness": base_harness}, {**contract, "harness": harness})
     return contract, harness, differences
 
@@ -653,7 +653,7 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
     line = summary_line(contract["name"], harness["label"], final, status, shots, fault)
     detected = collect.detectors(collect.final_status(run_dir, status))
     asked = str(contract["env"].get("ORG_GPU_LEDGER", "0")) != "0"
-    # A run that ends before the game has a device (list-switches) logs nothing about the ledger, whatever the build.
+    # A run that ends before the game has a device logs nothing about the ledger, whatever the build.
     had_device = {"main-menu", "world-ready"} & set((status or {}).get("milestones") or {})
     ledger = collect.gpu_ledger(run_dir / LOG_FILE, expected=bool(asked and had_device and final.outcome == "passed"))
     clauses = (collect.detectors_text(detected), flicker.watch_text(watches), *checks.texts(checked), collect.gpu_ledger_text(ledger))

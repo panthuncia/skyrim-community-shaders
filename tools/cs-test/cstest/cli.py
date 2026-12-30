@@ -5,12 +5,12 @@ import sys
 
 from . import commands, extras, holds, locks
 from .paths import default_paths
-from .schema import ConfigError
+from .switches import ConfigError
 
 
 def _common(parser):
     parser.add_argument("--set", dest="sets", action="append", default=[], metavar="KEY=VALUE",
-                        help="a config value that wins over the files (repeatable): dclf.cull=frustum, run.timeout_s=120")
+                        help="a config value that wins over the files (repeatable): run.timeout_s=120, CS_DCLF_CULL=frustum")
     parser.add_argument("--label", help="a label for the run folder and summary")
     parser.add_argument("--stage", help="the staged build to run (same as --set build.stage=NAME)")
     parser.add_argument("--dry-run", action="store_true", help="resolve and print the config and its difference from base; touch nothing")
@@ -42,8 +42,8 @@ def build_parser():
     p = sub.add_parser("sweep", help="a base run, then one run per varied key")
     p.add_argument("config")
     p.add_argument("--base", action="append", default=[], help="assignments for every run, comma-separated: \"features.*=false\"")
-    p.add_argument("--vary", action="append", required=True, help="keys or globs, comma-separated: features.Skylighting,features.ScreenSpaceGI or features.*")
-    p.add_argument("--mode", choices=["on-one", "off-one"], default="on-one", help="on-one: each run turns one key on; off-one: one key off")
+    p.add_argument("--vary", action="append", required=True, help="features and switches, comma-separated: features.Skylighting,features.ScreenSpaceGI, features.* or CS_DCLF_FOLIAGE_VISBUF")
+    p.add_argument("--mode", choices=["on-one", "off-one"], default="on-one", help="on-one: each run sets one to true (1); off-one: one to false (0)")
     _common(p)
 
     p = sub.add_parser("compare", help="two runs: outcome, config, milestones, error kinds, shots, memory")
@@ -56,10 +56,6 @@ def build_parser():
 
     p = sub.add_parser("restore", help="put back the MO2 CS mod the old MO2 harness swapped out (lab runs change nothing)")
     p.add_argument("--journal-only", action="store_true", help="kept for old callers: does the same")
-
-    p = sub.add_parser("schema", help="copy the game's switch dump to switches.json, the schema (after 'run list-switches')")
-    p.add_argument("dump", nargs="?", help="the dump (default: the newest run folder's CommunityShaders-Switches.json)")
-    p.add_argument("--out", help="where to write it (default: tools/cs-test/switches.json)")
 
     p = sub.add_parser("ref", help="reference shots: accept a run's shots, check shots against references, list them")
     refs = p.add_subparsers(dest="ref_command", required=True)
@@ -92,8 +88,6 @@ def build_parser():
     r.add_argument("state", choices=holds.ROSTER_STATES)
     r.add_argument("note", nargs="?", default="")
 
-    p = sub.add_parser("check-schema", help="compare switches.json with the game's switch dump")
-    p.add_argument("dump", nargs="?", help="the dump (default: the newest run folder's CommunityShaders-Switches.json)")
     for add, _ in extras.COMMANDS.values():
         add(sub, _common)
     return parser
@@ -136,16 +130,12 @@ def main(argv=None):
             return 0
         if args.command == "restore":
             return 0 if commands.restore(paths) else 1
-        if args.command == "schema":
-            return 0 if commands.write_schema(paths, args.dump, args.out) else 1
         if args.command == "ref":
             return commands.ref(paths, args)
         if args.command == "hold":
             return commands.hold(paths, args)
         if args.command == "roster":
             return commands.roster(paths, args)
-        if args.command == "check-schema":
-            return 0 if commands.check_schema(paths, args.dump) == 0 else 1
     except (ConfigError, locks.LockError, holds.HoldError) as error:
         print(f"error: {error}")
         return 2

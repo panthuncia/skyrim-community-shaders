@@ -1,7 +1,6 @@
 #include "CullQueueOverflowFix.h"
 
 #include "Utils/Logging.h"
-#include "Utils/NativeHooks.h"
 
 namespace
 {
@@ -23,14 +22,12 @@ EngineFix::Result CullQueueOverflowFix::Install()
 {
 	stl::write_vfunc<0x18, AppendVirtual<RE::BSCullingProcess>>(RE::VTABLE_BSCullingProcess[0]);
 	stl::write_vfunc<0x18, AppendVirtual<RE::BSParabolicCullingProcess>>(RE::VTABLE_BSParabolicCullingProcess[0]);
-	NativeHooks::Reached<AppendVirtual<RE::BSCullingProcess>, AppendVirtual<RE::BSParabolicCullingProcess>>("a cull by the engine or a plugin");
 	return Result::Applied;
 }
 
 template <class Process>
 void CullQueueOverflowFix::AppendVirtual<Process>::thunk(RE::BSCullingProcess* process, RE::BSGeometry& geometry, std::int32_t alphaGroupIndex)
 {
-	NativeHooks::Fired<AppendVirtual<Process>>();
 	const bool usesQueue = alphaGroupIndex != NoAlphaGroup || process->isGroupingAlphas;
 	if (usesQueue && IsQueueNearlyFull(*process)) {
 		static Util::OnceFlag warned;

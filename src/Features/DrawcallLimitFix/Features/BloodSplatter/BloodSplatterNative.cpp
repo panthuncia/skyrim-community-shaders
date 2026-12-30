@@ -20,7 +20,6 @@
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "State.h"
 #include "Utils/Logging.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <rhi_helpers.h>
@@ -331,7 +330,6 @@ namespace DCLF::Features::BloodSplatter
 		{
 			static void thunk()
 			{
-				NativeHooks::Fired<RenderScreenSplatter>();
 				if (!BloodSplatterDraws::Clients().CanTake())
 					return;
 				auto run = BuildRun();
@@ -362,7 +360,6 @@ namespace DCLF::Features::BloodSplatter
 	{
 		Snapshot::RegisterCapture(&CaptureBlock);
 		stl::write_thunk_call<RenderScreenSplatter>(ScreenSplatterSite());
-		NativeHooks::Reached<RenderScreenSplatter>("blood on the screen");
 		// On the main thread once the graph runs, before any blood is drawn.
 		Family::AddSetup("blood splatter", &BloodSplatterDraws::Setup);
 		logger::info("[DCLF] blood splatter: drawn from ScreenSplatter's root at Main::Draw's RenderScreenSplatter call");
