@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <initializer_list>
 #include <string_view>
 
 /**
@@ -29,7 +28,6 @@ namespace RenderGraph::Frame::Recipes::Table
 	inline constexpr std::size_t kMaxNames = 16;
 	inline constexpr std::size_t kMaxSteps = 38;
 	inline constexpr std::size_t kMaxEpochs = 10;
-	inline constexpr std::size_t kMaxCommitBefore = 20;
 
 	/** @brief In no particular order; the unused tail is empty. */
 	using Names = std::array<std::string_view, kMaxNames>;
@@ -66,17 +64,7 @@ namespace RenderGraph::Frame::Recipes::Table
 		bool covered = false;
 	};
 
-	/** @brief The unused tail is Segment::Count. */
-	using SegmentList = std::array<Segment, kMaxCommitBefore>;
-
-	constexpr SegmentList Segments(std::initializer_list<Segment> a_segments)
-	{
-		SegmentList out{};
-		out.fill(Segment::Count);
-		std::ranges::copy(a_segments, out.begin());
-		return out;
-	}
-
+	/** @brief A CS stage ends before the epochs of any later stage, if its point did not end it (FrameAnchors::BeforeGpuWork). */
 	struct Stage
 	{
 		StageId id = StageId::Count;
@@ -86,14 +74,12 @@ namespace RenderGraph::Frame::Recipes::Table
 		SegmentId segment = SegmentId::Count;
 		FrameAnchors::SegmentNames names{};
 		std::array<Step, kMaxSteps> steps{};
-		// The window opens only once every earlier stage has ended. Without this, a point-ended stage that staged nothing doesn't hold it back.
+		// The window opens only once every earlier stage has ended. Without this, an earlier stage that staged nothing doesn't hold it back.
 		bool opensLast = false;
 		// Switches a new description in for every frame slot at once. For the UI stage, whose description follows the frame kind.
 		bool switchesEverySlot = false;
 		// The steps before the first one at this anchor take taps only in a kind that draws the world, until FrameAnchors::EndWorldSteps.
 		Anchor worldUntil = Anchor::Count;
-		// A point-ended stage commits just before any of these epochs, if it has not ended yet (FrameAnchors::BeforeGpuWork).
-		SegmentList commitBefore = Segments({});
 		std::string_view commit;  // where it commits, for the recipe print
 		std::array<Epoch, kMaxEpochs> epochs{};
 	};
@@ -103,9 +89,6 @@ namespace RenderGraph::Frame::Recipes::Table
 	constexpr Epoch Own(Segment a_segment) { return { a_segment }; }
 	/** @brief An epoch that the source covers whenever it draws. Own is for one it may leave out. */
 	constexpr Epoch Covered(Segment a_segment) { return { a_segment, true }; }
-
-	// These commit the point-ended world stages when their usual next GPU work does not come.
-	inline constexpr Segment kEndsWorld[] = { Segment::Forward, Segment::FirstPerson, StageSegment(SegmentId::Ui) };
 
 	/** @brief In frame order. Recipe order is pass order. */
 	inline constexpr std::array<Stage, kStages> kStageTable{ {
@@ -135,8 +118,6 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::EngineFrameClear, .clients = { "cs.engine.skeleton.frame@pre-depth" } },
 				{ .point = true },
 			} },
-			.commitBefore = Segments({ Segment::ZPrepass, Segment::FirstPersonDepth, Segment::Reflection, Segment::TerrainBake, Segment::MainOpaque, StageSegment(SegmentId::PreMain),
-				StageSegment(SegmentId::Deferred), kEndsWorld[0], kEndsWorld[1], kEndsWorld[2] }),
 			.commit = "just before DCLF's Z-prepass, or Main::RenderDepth's depth copy",
 			.epochs = { Own(StageSegment(SegmentId::PreDepth)) } },
 		{ .id = StageId::Depth,
@@ -163,7 +144,6 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::Sky, .clients = { "cs.sky.main" }, .whole = true },
 				{ .point = true },
 			} },
-			.commitBefore = Segments({ Segment::MainOpaque, StageSegment(SegmentId::Deferred), kEndsWorld[0], kEndsWorld[1], kEndsWorld[2] }),
 			.commit = "just before DCLF's main opaque epoch (the main pass's sky)",
 			.epochs = { Own(StageSegment(SegmentId::PreMain)) } },
 		{ .id = StageId::Opaque, .owner = Owner::Fragment, .name = "opaque", .commit = "the main pass's opaque batches", .epochs = { Covered(Segment::MainOpaque) } },
@@ -192,7 +172,6 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.world-block-out" } },
 				{ .point = true },
 			} },
-			.commitBefore = Segments({ kEndsWorld[0], kEndsWorld[1], kEndsWorld[2] }),
 			.commit = "the main pass's blended draw (just before DCLF's forward epoch)",
 			.epochs = { Own(StageSegment(SegmentId::Deferred)) } },
 		{ .id = StageId::Forward, .owner = Owner::Fragment, .name = "forward", .commit = "the main pass's blended draw", .epochs = { Covered(Segment::Forward) } },
@@ -216,7 +195,6 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::EngineQueries, .clients = { "cs.sky.sun" } },
 				{ .point = true },
 			} },
-			.commitBefore = Segments({ Segment::FirstPerson, StageSegment(SegmentId::Ui) }),
 			.commit = "just before DCLF's first-person epoch, or RenderWorldPostProcess' entry",
 			.epochs = { Own(StageSegment(SegmentId::Sun)) } },
 		{ .id = StageId::FirstPerson, .owner = Owner::Fragment, .name = "first person", .commit = "Main::RenderFirstPersonView", .epochs = { Covered(Segment::FirstPerson) } },
@@ -344,6 +322,19 @@ namespace RenderGraph::Frame::Recipes::Table
 			for (std::uint32_t e = 0; e < EpochCount(stage) && n < out.size(); ++e)
 				out[n++] = stage.epochs[e].segment;
 		return out;
+	}
+
+	/** @brief How many CS stages come before a_segment's stage: those with a lower SegmentId value than this. */
+	constexpr std::uint32_t CsStagesBefore(Segment a_segment)
+	{
+		std::uint32_t count = 0;
+		for (const auto& stage : kStageTable) {
+			for (std::uint32_t e = 0; e < EpochCount(stage); ++e)
+				if (stage.epochs[e].segment == a_segment)
+					return count;
+			count += stage.owner == Owner::Cs ? 1 : 0;
+		}
+		return 0;
 	}
 
 	/** @brief Epoch::covered of a_segment. */

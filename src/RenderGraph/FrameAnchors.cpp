@@ -346,9 +346,6 @@ namespace FrameAnchors
 			return a_built == a_desc || (a_built && a_desc && a_built->generation != 0 && a_built->id == a_desc->id);
 		}
 
-		/** @brief Whether its last step is no anchor's hook. */
-		bool PointEnded(std::uint32_t a_declared) { return declaredInfo[a_declared].steps[declaredInfo[a_declared].stepCount - 1].point; }
-
 		std::uint32_t EpochOfDeclared(std::uint32_t a_declared) { return RenderGraphRuntime::EpochOf(declaredInfo[a_declared].segment); }
 
 		/** @brief Empty when equal. */

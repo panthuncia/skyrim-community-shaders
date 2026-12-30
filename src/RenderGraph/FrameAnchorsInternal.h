@@ -96,7 +96,6 @@ namespace FrameAnchors
 			bool opensLast = false;
 			bool switchesEverySlot = false;
 			std::uint32_t worldSteps = 0;
-			Table::SegmentList commitBefore{};
 		};
 
 		constexpr std::array<DeclaredInfo, kDeclared> DeclaredFromTable()
@@ -105,7 +104,7 @@ namespace FrameAnchors
 			for (std::uint32_t d = 0; d < kDeclared; ++d) {
 				const auto& stage = Table::CsStage(d);
 				out[d] = { RenderGraphRuntime::StageSegment(d), stage.steps.data(), Table::StepCount(stage), stage.names, stage.opensLast, stage.switchesEverySlot,
-					Table::WorldSteps(stage), stage.commitBefore };
+					Table::WorldSteps(stage) };
 			}
 			return out;
 		}
@@ -335,7 +334,6 @@ namespace FrameAnchors
 		StageMask StagesHolding(const ClientDesc& a_client);
 		std::pair<std::uint32_t, std::uint32_t> StepInstances(const Step& a_step, const ClientDesc& a_client);
 		bool SameClient(const std::shared_ptr<const ClientDesc>& a_built, const std::shared_ptr<const ClientDesc>& a_desc);
-		bool PointEnded(std::uint32_t a_declared);
 		std::uint32_t EpochOfDeclared(std::uint32_t a_declared);
 		std::string DiffKeys(const BuildKey* a_before, const BuildKey* a_after, const std::vector<std::shared_ptr<const ClientDesc>>& a_clients);
 		State& Anchors();

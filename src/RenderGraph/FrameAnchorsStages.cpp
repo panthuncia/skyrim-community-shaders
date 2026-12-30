@@ -484,28 +484,17 @@ namespace FrameAnchors
 
 		RunResult TapDeclared(State& a_state, const Point& a_point, std::uint32_t a_declared, std::uint32_t a_step, const std::vector<RunClient>& a_clients);
 
-		/** @brief The step a stage takes at its commit point, or kMaxSteps. */
-		std::uint32_t PointStep(std::uint32_t a_declared)
-		{
-			for (std::uint32_t k = 0; k < declaredInfo[a_declared].stepCount; ++k)
-				if (declaredInfo[a_declared].steps[k].point)
-					return k;
-			return kMaxSteps;
-		}
+		/** @brief The step a stage takes at its commit point: its last one. */
+		std::uint32_t PointStep(std::uint32_t a_declared) { return declaredInfo[a_declared].stepCount - 1; }
 
 		/** @brief Ends the stages before a_declared that are still open, as it opens. Their tickets go first, so its work follows theirs on
 		*  the GPU. Under the mutex. */
 		void EndEarlierStages(State& a_state, std::uint32_t a_declared)
 		{
 			const auto& frame = Driver::Current();
-			for (std::uint32_t before = 0; before < a_declared; ++before) {
-				if (a_state.endedFrame[before] == frame.frame || !frame.Segment(static_cast<SegmentId>(before)).declared)
-					continue;
-				if (a_state.stagedFrame[before] != frame.frame && !PointEnded(before))
-					continue;
-				if (const auto step = PointStep(before); step < kMaxSteps)
-					(void)TapDeclared(a_state, Point{}, before, step, {});
-			}
+			for (std::uint32_t before = 0; before < a_declared; ++before)
+				if (a_state.endedFrame[before] != frame.frame && frame.Segment(static_cast<SegmentId>(before)).declared)
+					(void)TapDeclared(a_state, Point{}, before, PointStep(before), {});
 		}
 
 		/** @brief A stage's tap at one of its steps' hooks: clients stage their values into the slot's staging run. The last step's tap
@@ -539,7 +528,7 @@ namespace FrameAnchors
 			if (end && !Driver::NoteTap(segment, tap))
 				return { RunStatus::Idle };
 			// The stage has no work, so no ticket is submitted.
-			if (end && step.point && a_state.stagedFrame[a_declared] != frame.frame) {
+			if (end && a_state.stagedFrame[a_declared] != frame.frame) {
 				a_state.endedFrame[a_declared] = frame.frame;
 				return { RunStatus::Idle };
 			}
@@ -785,11 +774,11 @@ namespace FrameAnchors
 				return false;
 			if (a_state.stagedFrame[a_declared] == frame.frame)
 				return true;
-			// An earlier point-ended stage that staged nothing does not hold this one back: this stage's first tap ends it.
+			// An earlier stage that staged nothing does not hold this one back: this stage's first tap ends it.
 			const bool last = declaredInfo[a_declared].opensLast;
 			for (std::uint32_t before = 0; before < a_declared; ++before)
 				if (frame.Segment(static_cast<SegmentId>(before)).declared && a_state.endedFrame[before] != frame.frame &&
-					(last || !(PointEnded(before) && a_state.stagedFrame[before] != frame.frame)))
+					(last || a_state.stagedFrame[before] == frame.frame))
 					return false;
 			return true;
 		}
@@ -839,6 +828,14 @@ namespace FrameAnchors
 			state.worldEndedFrame[d] = Driver::Current().frame;
 	}
 
+	void EndStagesBefore(RenderGraph::Frame::SegmentId a_segment)
+	{
+		if (!Anchors().host || !IsRenderOwner())
+			return;
+		for (std::uint32_t d = 0; d < static_cast<std::uint32_t>(a_segment); ++d)
+			(void)TapPoint(static_cast<SegmentId>(d));
+	}
+
 	bool WorldStepsOpen(RenderGraph::Frame::SegmentId a_segment)
 	{
 		auto& state = Anchors();
@@ -857,11 +854,9 @@ namespace FrameAnchors
 	void BeforeGpuWork(const char* a_why, std::uint32_t a_segment)
 	{
 		auto& state = Anchors();
-		// A point-ended stage commits just before the next GPU work in its commitBefore list, if its usual commit point did not come first.
-		if (a_segment != UINT32_MAX && state.host && IsRenderOwner())
-			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				if (std::ranges::find(declaredInfo[d].commitBefore, static_cast<Segment>(a_segment)) != declaredInfo[d].commitBefore.end())
-					(void)TapPoint(static_cast<RenderGraph::Frame::SegmentId>(d));
+		// Their work goes to the GPU first, also when their usual commit points did not come.
+		if (a_segment != UINT32_MAX)
+			EndStagesBefore(static_cast<SegmentId>(Table::CsStagesBefore(static_cast<Segment>(a_segment))));
 		// While a stage holds its ticket, other GPU work submitted now runs ahead of the stage's work.
 		if (state.stagesOpen.load(std::memory_order_acquire) && IsRenderOwner()) {
 			auto lock = Guard();
@@ -1028,13 +1023,12 @@ namespace FrameAnchors
 		const auto d = static_cast<std::uint32_t>(a_segment);
 		if (d >= kDeclared)
 			return { RunStatus::Idle };
-		const auto step = PointStep(d);
 		// An absent segment ends here too, so the later windows open.
 		const auto& fields = Driver::Current().Segment(a_segment);
 		const bool absent = fields.declared && !fields.graph && state.endedFrame[d] != RenderGraph::FrameClock::BeginFrame();
-		if (step == kMaxSteps || !(absent || WindowOpen(state, d)))
+		if (!absent && !WindowOpen(state, d))
 			return { RunStatus::Idle };
-		return TapDeclared(state, Point{}, d, step, {});
+		return TapDeclared(state, Point{}, d, PointStep(d), {});
 	}
 
 	bool DescribingKey()

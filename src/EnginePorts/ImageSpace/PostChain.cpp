@@ -62,8 +62,7 @@ namespace RenderGraph::Engine::PostChain
 		auto& state = Get();
 		state.inChain = true;
 		// The world stages end here at the latest, so the post+UI stage takes the chain's taps.
-		for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(Frame::SegmentId::Ui); ++segment)
-			(void)FrameAnchors::TapPoint(static_cast<Frame::SegmentId>(segment));
+		FrameAnchors::EndStagesBefore(Frame::SegmentId::Ui);
 		Engine::ImageSpace::WorldPostProcess(a_target);
 		state.inChain = false;
 	}

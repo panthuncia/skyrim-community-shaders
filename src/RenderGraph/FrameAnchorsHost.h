@@ -19,13 +19,16 @@ namespace FrameAnchors
 	/** @brief Ends the stage's world steps for this frame. Later taps of their anchors go to its other steps or to none. Render owner. */
 	void EndWorldSteps(RenderGraph::Frame::SegmentId a_segment);
 
+	/** @brief Ends the stages before a_segment that are still open, in order. Render owner. */
+	void EndStagesBefore(RenderGraph::Frame::SegmentId a_segment);
+
 	/** @brief At Renderer::Begin, each segment takes its slot's schedule. One with no schedule on the attached build is absent, with graph 0. */
 	void BeginFrame(RenderGraph::Frame::Description& a_frame);
 
 	/** @brief The CS stages' epochs. */
 	std::vector<std::uint32_t> SegmentEpochs();
 
-	/** @brief Stages whose commit point this is commit first. Render owner. */
+	/** @brief GPU work is about to be submitted. The stages before a_segment's, an epoch's Segment value, end first. Render owner. */
 	void BeforeGpuWork(const char* a_why, std::uint32_t a_segment = UINT32_MAX);
 
 	struct SegmentNames
