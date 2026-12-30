@@ -57,15 +57,17 @@ namespace SceneRenderer::Family
 
 	/**
 	 * @brief Puts slot a_slot's texture and sampler (address and filter modes) into a draw's constants. A target the graph writes is read by its
-	 * published id through a_read (PublishedReader), so the graph orders the write before the draw.
+	 * published id through a_read (PublishedReader), so the graph orders the write before the draw. a_window is the texture's window that
+	 * the draw waits for.
 	 */
 	template <class Constants, class Read>
 	PassResult BindSlot(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_slot, std::uint32_t a_address, std::uint32_t a_filter,
-		const Read& a_read, Constants& a_out, Owners& a_owners, std::string& a_why)
+		const Read& a_read, Constants& a_out, Owners& a_owners, std::string& a_why, SlotWindow a_window = SlotWindow::Full)
 	{
 		using GpuTextures = DCLF::GpuTextures;
 		Util::Outcome failure;
-		const auto slot = SlotTexture(a_view, a_kind, GpuTextures::Tag(GpuTextures::Source::FrameSlot, a_slot), a_out.textures[a_slot], a_owners, &failure);
+		const auto slot = SlotTexture(a_view, a_kind, GpuTextures::Tag(GpuTextures::Source::FrameSlot, a_slot), a_out.textures[a_slot], a_owners, &failure,
+			a_window);
 		if (slot == SlotResult::Published) {
 			const auto id = PublishedResources::ExportedId(a_view);
 			if (std::string why; !a_read(id, a_out.textures[a_slot], why)) {

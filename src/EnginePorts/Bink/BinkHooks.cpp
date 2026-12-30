@@ -269,7 +269,7 @@ namespace RenderGraph::Engine::Bink
 					RefuseBinkTick("a tile draw outside a movie tick");
 				else if (tick->movie && !tick->lags) {
 					static Util::ReasonLog s_nothing("[ORG] Bink: a tick drew nothing");
-					s_nothing.Report("no decoded frame, or HDR's UI texture is not in the registration yet");
+					s_nothing.Report("no decoded frame");
 				}
 			}
 			static inline REL::Relocation<decltype(thunk)> func;

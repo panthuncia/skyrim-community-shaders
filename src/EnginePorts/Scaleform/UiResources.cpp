@@ -5,9 +5,7 @@
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "Testing/Testing.h"
 #include "Utils/D3D.h"
 #include "Utils/Logging.h"
 
@@ -20,7 +18,6 @@
 #include <deque>
 #include <memory>
 #include <mutex>
-#include <unordered_set>
 #include <vector>
 
 namespace RenderGraph::Engine::Scaleform::UiResources
@@ -46,9 +43,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 
 		std::array<void*, kTextureSlots + 1> g_textureVtable{};
 		std::array<void*, kTargetSlots + 1> g_targetVtable{};
-		// For the test command: contents of side textures handed on as uploads, and the renderer GFx made the first texture for.
-		std::atomic<std::uint64_t> g_sideCopyUpdates{ 0 };
-		std::atomic<void*> g_renderer{ nullptr };
 
 		struct VideoMode
 		{
@@ -96,41 +90,9 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 
 		std::atomic<std::uint64_t> g_newVersions{ 0 };
 
-		/** @brief The live CS textures, for the census. GFx makes and drops textures on several threads. */
-		struct Registry
-		{
-			std::mutex mutex;
-			std::unordered_set<const Texture*> textures;
-			std::uint64_t serial = 0;
-		};
-
-		Registry& Live()
-		{
-			static Registry s_registry;
-			return s_registry;
-		}
-
 		std::atomic<std::uint64_t> g_appliedSequence{ 0 };
 
-		/** @brief PushTempRenderTarget's pools, holding one reference to each. UI producer. */
-		struct Pools
-		{
-			std::vector<RenderTarget*> targets;
-			std::vector<Texture*> stencils;
-		};
-
-		Pools& Pool()
-		{
-			static Pools s_pools;
-			return s_pools;
-		}
-
 		Texture* AsTexture(RE::GTexture* a_texture) { return reinterpret_cast<Texture*>(a_texture); }
-
-		std::int32_t Ref(const void* a_object)
-		{
-			return a_object ? static_cast<const Texture*>(a_object)->refCount : 0;
-		}
 
 		void SwapRef(RE::GTexture*& a_slot, RE::GTexture* a_value)
 		{
@@ -171,13 +133,10 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		void ReleaseData(Texture& a_texture)
 		{
 			Tripwire::ForeignDraws::UnwatchSideTexture(std::exchange(a_texture.sideWatch, 0));
-			winrt::com_ptr<ID3D11Texture2D> texture;
-			winrt::com_ptr<ID3D11ShaderResourceView> view;
-			{
-				std::scoped_lock lock(Live().mutex);
-				texture.attach(std::exchange(a_texture.texture, nullptr));
-				view.attach(std::exchange(a_texture.view, nullptr));
-			}
+			if (auto* texture = std::exchange(a_texture.texture, nullptr))
+				texture->Release();
+			if (auto* view = std::exchange(a_texture.view, nullptr))
+				view->Release();
 			delete[] a_texture.mapped;
 			a_texture.mapped = nullptr;
 			a_texture.mappedSize = 0;
@@ -188,10 +147,11 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			CallHandlers(a_texture.multipleHandlers, a_texture.handlers, a_texture.renderer, 0);
 		}
 
-		/** @brief Notes why a_texture has no contents. Returns false for the caller to return. */
-		bool Fail(Texture& a_texture, TextureFailure a_failure)
+		/** @brief Logs once why a texture has no contents. False, for the caller to return. */
+		bool Fail(const char* a_why)
 		{
-			a_texture.failed = static_cast<std::uint8_t>(a_failure);
+			static Util::ReasonLog s_failed("[ORG] Scaleform: a texture of GFx's has no contents", spdlog::level::warn);
+			s_failed.Report(a_why);
 			return false;
 		}
 
@@ -200,22 +160,18 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		{
 			auto* device = Device();
 			if (!device)
-				return Fail(a_texture, TextureFailure::NoDevice);
+				return Fail("there is no device before the video mode");
 			ID3D11Texture2D* made = nullptr;
 			if (FAILED(device->CreateTexture2D(&a_texture.desc, a_data, &made)) || !made)
-				return Fail(a_texture, TextureFailure::CreateTexture);
+				return Fail("CreateTexture2D failed");
 			Util::SetResourceName(made, "Scaleform::Texture %ux%u format %u", a_texture.desc.Width, a_texture.desc.Height, static_cast<unsigned>(a_texture.desc.Format));
 			ID3D11ShaderResourceView* view = nullptr;
 			if (a_view && FAILED(device->CreateShaderResourceView(made, nullptr, &view))) {
 				made->Release();
-				return Fail(a_texture, TextureFailure::CreateView);
+				return Fail("CreateShaderResourceView failed");
 			}
-			{
-				std::scoped_lock lock(Live().mutex);
-				a_texture.texture = made;
-				a_texture.view = view;
-			}
-			a_texture.failed = static_cast<std::uint8_t>(TextureFailure::None);
+			a_texture.texture = made;
+			a_texture.view = view;
 			return true;
 		}
 
@@ -292,24 +248,16 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			copy.texture = made;
 			copy.copyOf.copy_from(a_texture.texture);
 			Queue(std::move(copy));
-			{
-				std::scoped_lock lock(Live().mutex);
-				a_texture.texture->Release();
-				a_texture.view->Release();
-				a_texture.texture = made.detach();
-				a_texture.view = view.detach();
-			}
+			a_texture.texture->Release();
+			a_texture.view->Release();
+			a_texture.texture = made.detach();
+			a_texture.view = view.detach();
 			g_newVersions.fetch_add(1, std::memory_order_relaxed);
 			return true;
 		}
 
 		void* TextureDestroy(Texture* a_self, std::uint32_t a_flags)
 		{
-			{
-				auto& live = Live();
-				std::scoped_lock lock(live.mutex);
-				live.textures.erase(a_self);
-			}
 			ReleaseData(*a_self);
 			FreeHandlers(a_self->multipleHandlers, a_self->handlers);
 			if (a_flags & 1)
@@ -320,12 +268,11 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		/** @brief InitTexture (slot 1, SE 82865): the image's top level, the only one the UI's samplers read. */
 		bool TextureInit(Texture* a_self, const RE::GImageBase* a_image, std::uint32_t)
 		{
-			a_self->made = static_cast<std::uint8_t>(TextureMade::Image);
 			if (!a_self->renderer || !Device())
-				return Fail(*a_self, TextureFailure::NoDevice);
+				return Fail("there is no device before the video mode");
 			ReleaseData(*a_self);
 			if (!a_image || !a_image->data) {
-				Fail(*a_self, TextureFailure::NoImage);
+				Fail("its image has no data");
 				DataChanged(*a_self);
 				return false;
 			}
@@ -350,7 +297,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				dxgi = DXGI_FORMAT_BC3_UNORM;
 				break;
 			default:
-				return Fail(*a_self, TextureFailure::Format);
+				return Fail("the D3D1x renderer does not take its format either");
 			}
 			std::vector<std::uint8_t> rgba;
 			D3D11_SUBRESOURCE_DATA data{ image.data, image.pitch, 0 };
@@ -378,9 +325,8 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		/** @brief InitDynamicTexture (slot 2, SE 82859). */
 		bool TextureInitDynamic(Texture* a_self, std::int32_t a_width, std::int32_t a_height, std::uint32_t a_format, std::int32_t a_mipmaps, std::uint32_t a_usage)
 		{
-			a_self->made = static_cast<std::uint8_t>(TextureMade::Dynamic);
 			if (!a_self->renderer || !Device())
-				return Fail(*a_self, TextureFailure::NoDevice);
+				return Fail("there is no device before the video mode");
 			ReleaseData(*a_self);
 			auto& desc = a_self->desc;
 			desc = {};
@@ -391,7 +337,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			else if (a_format == kImageDepthStencil)
 				desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
 			else
-				return Fail(*a_self, TextureFailure::Format);
+				return Fail("the D3D1x renderer does not take its format either");
 			const bool depth = a_format == kImageDepthStencil;
 			desc.Width = static_cast<UINT>(a_width);
 			desc.Height = static_cast<UINT>(a_height);
@@ -457,8 +403,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 						std::memcpy(to, source, upload.rowPitch);
 				}
 				UiResources::Queue(std::move(upload));
-				a_self->updates.fetch_add(1, std::memory_order_relaxed);
-				a_self->lastUploadSequence.store(sequence, std::memory_order_relaxed);
 			}
 		}
 
@@ -506,8 +450,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				std::uint32_t width = 0, height = 0;
 				const auto offset = LevelOffset(a_self->desc, static_cast<std::uint32_t>(a_level + i), width, height);
 				QueueLevel(sequence, a_self->texture, static_cast<std::size_t>(a_level + i), width * bpp, a_self->mapped + offset, width * height * bpp);
-				a_self->unmaps.fetch_add(1, std::memory_order_relaxed);
-				a_self->lastUploadSequence.store(sequence, std::memory_order_relaxed);
 			}
 			return true;
 		}
@@ -520,7 +462,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				const auto& from = a_contents.levels[level];
 				QueueLevel(sequence, a_copy.get(), level, from.SysMemPitch, from.pSysMem, from.SysMemSlicePitch);
 			}
-			g_sideCopyUpdates.fetch_add(1, std::memory_order_relaxed);
 		}
 
 		/**
@@ -529,13 +470,10 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		 */
 		bool TextureInitExternal(Texture* a_self, ID3D11Texture2D* a_texture)
 		{
-			a_self->made = static_cast<std::uint8_t>(TextureMade::External);
 			if (!a_self->renderer || !Device())
-				return Fail(*a_self, TextureFailure::NoDevice);
+				return Fail("there is no device before the video mode");
 			ReleaseData(*a_self);
-			a_self->failed = static_cast<std::uint8_t>(TextureFailure::None);
 			if (D3D11_TEXTURE2D_DESC desc{}; Tripwire::ForeignDraws::DescribeSideTexture(a_texture, desc)) {
-				a_self->made = static_cast<std::uint8_t>(TextureMade::SideCopy);
 				a_self->desc = desc;
 				a_self->desc.ArraySize = 1;  // a movie shows the first slice
 				a_self->desc.Usage = D3D11_USAGE_DEFAULT;
@@ -564,9 +502,8 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				a_texture->GetDesc(&a_self->desc);
 				ID3D11ShaderResourceView* view = nullptr;
 				if (FAILED(Device()->CreateShaderResourceView(a_texture, nullptr, &view)))
-					return Fail(*a_self, TextureFailure::CreateView);
+					return Fail("CreateShaderResourceView failed");
 				a_texture->AddRef();
-				std::scoped_lock lock(Live().mutex);
 				a_self->texture = a_texture;
 				a_self->view = view;
 			}
@@ -622,8 +559,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		}
 	}
 
-#include "Testing/Providers/UiResourcesTest.inl"
-
 	void Install()
 	{
 		static bool s_installed = false;
@@ -650,24 +585,15 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		Set(target, 0, &TargetDestroy);
 		Set(target, 1, &TargetInit);
 		Set(target, 7, &TargetInitViews);
-		RegisterSideTextureTest();
 		logger::info("[ORG] Scaleform: GFx's textures and render targets are CS objects; their contents and later writes go through CS");
 	}
 
 	RE::GTexture* CreateTexture(void* a_renderer)
 	{
-		if (void* expected = nullptr; a_renderer)
-			g_renderer.compare_exchange_strong(expected, a_renderer, std::memory_order_relaxed);
 		auto* texture = new Texture{};
 		texture->vtable = g_textureVtable.data() + 1;
 		texture->refCount = 1;
 		texture->renderer = a_renderer;
-		{
-			auto& live = Live();
-			std::scoped_lock lock(live.mutex);
-			texture->serial = ++live.serial;
-			live.textures.insert(texture);
-		}
 		return reinterpret_cast<RE::GTexture*>(texture);
 	}
 
@@ -683,11 +609,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 	bool IsTexture(const RE::GTexture* a_texture)
 	{
 		return a_texture && *reinterpret_cast<void* const*>(a_texture) == g_textureVtable.data() + 1;
-	}
-
-	bool IsRenderTarget(const void* a_target)
-	{
-		return a_target && *static_cast<void* const*>(a_target) == g_targetVtable.data() + 1;
 	}
 
 	void AddRef(void* a_object)
@@ -735,118 +656,26 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		return Mode().context.get();
 	}
 
-	namespace
+	RenderTarget* AcquireTempTarget(void* a_renderer, std::uint32_t a_width, std::uint32_t a_height)
 	{
-		/** @brief Gives a pooled texture its size but no data, since the replay draws a pushed target into a scratch image. */
-		void SetPooledSize(Texture& a_texture, std::uint32_t a_width, std::uint32_t a_height, DXGI_FORMAT a_format)
-		{
-			a_texture.desc = {};
-			a_texture.desc.Width = a_width;
-			a_texture.desc.Height = a_height;
-			a_texture.desc.MipLevels = a_texture.desc.ArraySize = 1;
-			a_texture.desc.Format = a_format;
-			a_texture.desc.SampleDesc.Count = 1;
+		// None is released: a frame's draws name these textures by address.
+		static std::vector<RenderTarget*> s_targets;
+		const auto free = std::ranges::find_if(s_targets, [](const RenderTarget* a_target) { return AsTexture(a_target->target)->refCount < 2; });
+		RenderTarget* target = nullptr;
+		if (free != s_targets.end()) {
+			target = *free;
+		} else {
+			target = s_targets.emplace_back(CreateRenderTarget(a_renderer));
+			target->target = CreateTexture(a_renderer);
 		}
-
-		const Texture* PooledTexture(const RenderTarget* a_target) { return AsTexture(a_target->target); }
-		const Texture* PooledTexture(const Texture* a_stencil) { return a_stencil; }
-
-		/** @brief The first entry of at least this size that only its pool holds, or null. */
-		template <class T>
-		T* FindFree(const std::vector<T*>& a_pool, std::uint32_t a_width = 0, std::uint32_t a_height = 0)
-		{
-			for (auto* entry : a_pool) {
-				const auto* texture = PooledTexture(entry);
-				if (Ref(texture) < 2 && a_width <= texture->desc.Width && a_height <= texture->desc.Height)
-					return entry;
-			}
-			return nullptr;
-		}
-
-		/** @brief Drops a pool's free entries that go over a_budget pixels. */
-		template <class T>
-		void TrimPool(std::vector<T*>& a_pool, std::uint32_t a_budget)
-		{
-			std::vector<T*> kept;
-			for (auto* entry : a_pool) {
-				const auto* texture = PooledTexture(entry);
-				const std::uint32_t area = texture->desc.Width * texture->desc.Height;
-				if (Ref(texture) > 1 || area <= a_budget) {
-					kept.push_back(entry);
-					// The D3D1x renderer takes every kept entry's area off, in use or not, in unsigned arithmetic.
-					a_budget -= area;
-				} else {
-					Release(entry);
-				}
-			}
-			a_pool = std::move(kept);
-		}
-	}
-
-	RenderTarget* AcquireTempTarget(void* a_renderer, std::uint32_t a_width, std::uint32_t a_height, bool a_stencil)
-	{
-		auto& pools = Pool();
-		std::uint32_t width = 1, height = 1;
-		// A free target that is large enough keeps its size.
-		auto* target = FindFree(pools.targets, a_width, a_height);
-		const bool fresh = !target;
-		if (fresh) {
-			while (width < a_width)
-				width *= 2;
-			while (height < a_height)
-				height *= 2;
-			target = FindFree(pools.targets);
-			if (!target) {
-				auto* texture = CreateTexture(a_renderer);
-				target = CreateRenderTarget(a_renderer);
-				target->pooled = 1;
-				SwapRef(target->target, texture);
-				AddRef(target);
-				pools.targets.push_back(target);
-				Release(target);
-				Release(texture);
-			}
-		}
-		auto* texture = AsTexture(target->target);
-		width = (std::max)(width, texture->desc.Width);
-		height = (std::max)(height, texture->desc.Height);
-		Texture* stencil = nullptr;
-		const bool haveDepth = target->depth && Ref(target->depth) < 2;
-		if (a_stencil && !haveDepth) {
-			stencil = FindFree(pools.stencils, a_width, a_height);
-			if (!stencil) {
-				stencil = FindFree(pools.stencils);
-				if (!stencil) {
-					stencil = AsTexture(CreateTexture(a_renderer));
-					AddRef(stencil);
-					pools.stencils.push_back(stencil);
-					Release(stencil);
-				}
-				SetPooledSize(*stencil, width, height, DXGI_FORMAT_D24_UNORM_S8_UINT);
-			}
-		} else if (!fresh) {
-			target->width = a_width;
-			target->height = a_height;
-			return target;
-		}
-		if (width != texture->desc.Width || height != texture->desc.Height)
-			SetPooledSize(*texture, width, height, DXGI_FORMAT_R8G8B8A8_UNORM);
-		auto* stencilTexture = reinterpret_cast<RE::GTexture*>(stencil);
-		TargetInit(target, target->target, stencilTexture, stencilTexture);
-		target->width = a_width;
-		target->height = a_height;
+		auto& desc = AsTexture(target->target)->desc;
+		desc = {};
+		desc.Width = target->width = a_width;
+		desc.Height = target->height = a_height;
+		desc.MipLevels = desc.ArraySize = 1;
+		desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+		desc.SampleDesc.Count = 1;
 		return target;
-	}
-
-	void ReleaseTempTargets(std::uint32_t a_keepPixels)
-	{
-		TrimPool(Pool().targets, a_keepPixels);
-		TrimPool(Pool().stencils, a_keepPixels);
-	}
-
-	void OpenStream(std::uint64_t a_sequence)
-	{
-		g_uploadSequence.store(a_sequence, std::memory_order_release);
 	}
 
 	void CloseStream(std::uint64_t a_sequence)
@@ -854,7 +683,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		g_uploadSequence.store(a_sequence + 1, std::memory_order_release);
 	}
 
-	std::size_t ApplyUploads(std::uint64_t a_sequence)
+	void ApplyUploads(std::uint64_t a_sequence)
 	{
 		auto& uploads = Queue();
 		std::deque<Upload> ready;
@@ -866,7 +695,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			}
 		}
 		if (ready.empty())
-			return 0;
+			return;
 		auto* context = Context();
 		if (!context)
 			RenderGraph::Fatal("Scaleform", "a UI texture upload before the video mode was set");
@@ -885,50 +714,9 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		std::uint64_t applied = g_appliedSequence.load(std::memory_order_relaxed);
 		while (applied < a_sequence && !g_appliedSequence.compare_exchange_weak(applied, a_sequence, std::memory_order_relaxed)) {}
 		RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::move(textures));
-		return ready.size();
 	}
 
-	const char* FailureName(std::uint8_t a_failure)
-	{
-		switch (static_cast<TextureFailure>(a_failure)) {
-		case TextureFailure::None:
-			return "";
-		case TextureFailure::NoDevice:
-			return "no device (before the video mode)";
-		case TextureFailure::NoImage:
-			return "no image data";
-		case TextureFailure::Format:
-			return "a format the D3D1x renderer does not take";
-		case TextureFailure::CreateTexture:
-			return "CreateTexture2D failed";
-		case TextureFailure::CreateView:
-			return "CreateShaderResourceView failed";
-		}
-		return "unknown";
-	}
-
-	namespace
-	{
-		/** @brief Under the registry's lock. */
-		TextureState StateOf(const Texture& a_texture)
-		{
-			return { a_texture.serial, a_texture.made, a_texture.failed, a_texture.updates.load(std::memory_order_relaxed),
-				a_texture.unmaps.load(std::memory_order_relaxed), a_texture.lastUploadSequence.load(std::memory_order_relaxed) };
-		}
-	}
-
-	bool ReadTextureState(const void* a_texture, TextureState& a_out)
-	{
-		auto& live = Live();
-		std::scoped_lock lock(live.mutex);
-		const auto* texture = static_cast<const Texture*>(a_texture);
-		if (!live.textures.contains(texture))
-			return false;
-		a_out = StateOf(*texture);
-		return true;
-	}
-
-	std::size_t PendingUploads(ID3D11Texture2D* a_texture)
+	std::size_t PendingUploads(ID3D11Resource* a_texture)
 	{
 		auto& uploads = Queue();
 		std::scoped_lock lock(uploads.mutex);
@@ -943,52 +731,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 	std::uint64_t UploadSequence()
 	{
 		return g_uploadSequence.load(std::memory_order_relaxed);
-	}
-
-	std::string CensusCsv()
-	{
-		// What is read of each texture under the registry's lock.
-		struct Row
-		{
-			TextureState state;
-			const Texture* object;
-			std::int32_t refs;
-			D3D11_TEXTURE2D_DESC desc;
-			winrt::com_ptr<ID3D11Texture2D> texture;
-			bool view;
-			bool mapped;
-		};
-		std::vector<Row> rows;
-		{
-			auto& live = Live();
-			std::scoped_lock lock(live.mutex);
-			rows.reserve(live.textures.size());
-			for (const auto* texture : live.textures) {
-				Row row{ StateOf(*texture), texture, Ref(texture), texture->desc, nullptr, texture->view != nullptr, texture->mapped != nullptr };
-				row.texture.copy_from(texture->texture);
-				rows.push_back(std::move(row));
-			}
-		}
-		std::ranges::sort(rows, {}, [](const Row& a_row) { return a_row.state.serial; });
-		std::string out =
-			"serial,object,refs,made,failed,width,height,mips,format,usage,bind,cpu,has_texture,has_view,mapped,updates,unmaps,last_upload_stream,pending_uploads,"
-			"tripwire_wraps,native,native_serial,native_initial_data,native_written,native_ownership,native_promoted,native_graph_owned,native_stored_format,"
-			"native_view_format,native_swizzle\n";
-		static constexpr const char* kMade[] = { "none", "image", "dynamic", "external", "side copy" };
-		for (const auto& row : rows) {
-			const auto& state = row.state;
-			RenderGraph::Engine::Native::ResourceFacts facts{};
-			const bool native = row.texture && RenderGraph::Engine::Native::DescribeFacts(row.texture.get(), facts);
-			// A native handle wraps nothing; a handle that wraps an object hands out another device's texture.
-			const bool wraps = row.texture && RenderGraph::Engine::Tripwire::WrappedOf(row.texture.get());
-			out += fmt::format("{},{:#x},{},{},\"{}\",{},{},{},{},{},{:#x},{:#x},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:#010x}\n", state.serial,
-				reinterpret_cast<std::uintptr_t>(row.object), row.refs, state.made < std::size(kMade) ? kMade[state.made] : "?", FailureName(state.failed), row.desc.Width, row.desc.Height,
-				row.desc.MipLevels, static_cast<int>(row.desc.Format), static_cast<int>(row.desc.Usage), row.desc.BindFlags, row.desc.CPUAccessFlags, row.texture ? 1 : 0,
-				row.view ? 1 : 0, row.mapped ? 1 : 0, state.updates, state.unmaps, state.lastUploadSequence, row.texture ? PendingUploads(row.texture.get()) : 0, wraps ? 1 : 0,
-				native ? 1 : 0, facts.serial, facts.initialData ? 1 : 0, facts.written ? 1 : 0, facts.ownership, facts.promoted ? 1 : 0, facts.graphOwned ? 1 : 0,
-				facts.storedFormat, facts.viewFormat, facts.components);
-		}
-		return out;
 	}
 
 	std::uint64_t NewVersions()

@@ -16,7 +16,6 @@
 
 namespace RenderGraph::Engine::Scaleform::Translation
 {
-	using Layout::Field;
 	using Layout::FillStyle;
 	using Layout::FillTexture;
 
@@ -121,7 +120,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		std::atomic<std::uint64_t> scratchSegments{ 0 };                              // into a scratch image
 		std::mutex mutex;                                                             // guards reasons
 		std::map<std::string, std::uint64_t> reasons;                                 // a whole display counts once
-		std::atomic<std::uint64_t> draws3D{ 0 }, blurs{ 0 }, colorMatrices{ 0 }, pushes{ 0 }, displayTargets{ 0 };
+		std::atomic<std::uint64_t> draws3D{ 0 }, blurs{ 0 }, colorMatrices{ 0 }, pushes{ 0 };
 	};
 
 	Counters& Count();
@@ -200,45 +199,11 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	/** @brief Draws the segment on the graph, or counts it left out. */
 	void Flush();
 
-	/** @brief What the D3D1x push saves (SE 82887) and the pop sets back (SE 82882). */
-	struct PushedFrame
-	{
-		void* target = nullptr;
-		float view[16]{};
-		float perspective[16]{};
-		const float* world = nullptr;
-	};
-
-	/** @brief GFx's render target stack, on the UI producer. */
-	struct NativeTargetStack
-	{
-		void* current = nullptr;
-		std::vector<PushedFrame> pushed;
-	};
-
-	NativeTargetStack& NativeTargets();
-
-	/** @brief A GFx render target's views. */
-	bool ReadTargetViews(void* a_target, DisplayTargets& a_out);
-
-	/** @brief The views of GFx's current render target. */
-	bool ReadCurrentTarget(DisplayTargets& a_out);
-
-	enum class EngineTargets : std::uint8_t
-	{
-		Read,      // the shadow state's target and depth
-		None,      // no renderer, or a target without a texture: the display has no targets
-		Renderer,  // the shadow state names no target with a view: GFx's current target stands in
-	};
-
 	/**
-	 * @brief The targets UI::DrawInterface bound, from the engine's shadow state: at record time, a capture point, or at the replay of a
-	 * record-only stream (a_atReplay), on the render owner. a_target is the colour target when the caller knows it.
+	 * @brief The target and depth UI::DrawInterface bound, from the engine's shadow state: at record time, a capture point, or at the replay
+	 * of a record-only stream (a_atReplay), on the render owner. a_target is the colour target when the caller knows it. False without one.
 	 */
-	EngineTargets ReadEngineTargets(DisplayTargets& a_out, bool a_atReplay, RE::RENDER_TARGET a_target = RE::RENDER_TARGET::kNONE);
-
-	/** @brief A display's targets at record time: the engine's, or GFx's current target for a render texture display. */
-	bool ReadTargets(DisplayTargets& a_out, bool a_renderTexture);
+	bool ReadEngineTargets(DisplayTargets& a_out, bool a_atReplay, RE::RENDER_TARGET a_target = RE::RENDER_TARGET::kNONE);
 
 	void ClearDisplay();
 
@@ -254,17 +219,11 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	/**
 	 * @brief Other plugins' draws made before the next display (ForeignDraws::UiLayerView), which draws them under its background. The
-	 * texture covers the screen and holds premultiplied colour. A display that is refused or a render texture's drops it.
+	 * texture covers the screen and holds premultiplied colour. A display that is refused drops it.
 	 */
 	void QueueForeignLayer(winrt::com_ptr<ID3D11ShaderResourceView> a_view);
 
 	void TranslateEndDisplay();
-
-	/** @brief Whether SetDisplayRenderTarget splits the display: inside a captured display, outside any pushed target. */
-	bool TakesDisplayTarget();
-
-	/** @brief Call after Flush. The rest of the display draws onto a_targets, or is left out when that is null. */
-	void TranslateSetDisplayTarget(const DisplayTargets* a_targets);
 
 	/** @brief A pushed render target: its texture and the size its pusher asked for. */
 	struct PushedTarget

@@ -92,7 +92,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			Count().lost.fetch_add(1, std::memory_order_relaxed);
 			NoteRefused(a_reason);
 			if (UiTrace::On())
-				UiTrace::RefusedDisplay(a_reason);
+				UiTrace::BeginDisplay(a_reason);
 		}
 	}
 
@@ -109,7 +109,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		bool lagged = false;
 		const bool drawn = Passes::Submit(capture.display, reason, lagged);
 		if (UiTrace::On())
-			UiTrace::Segment(capture.display, drawn, reason ? reason : (drawn ? nullptr : "the graph did not draw a segment"), lagged);
+			UiTrace::Segment(drawn ? nullptr : (reason ? reason : "the graph did not draw a segment"));
 		if (drawn) {
 			capture.scratchFilled |= scratchBit;
 			if (reason)
@@ -221,22 +221,18 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			const TextureInfo info = InfoOf(a_state, a_texture);
 			auto* raw = info.view.get();
 			if (!raw) {
-				NoteLeftOut(info.hasView ? "a draw of a texture view the graph cannot read (a native handle)" : "a draw of a texture without a view");
+				NoteLeftOut("a draw of a texture without a view the graph can read");
 				return kNoTexture;
 			}
 			const auto [index, added] = AddTexture(raw);
 			if (added && UiTrace::On())
-				UiTrace::Texture(index, a_texture, info);
+				UiTrace::Texture(index, info);
 			return index;
 		}
 
 		/** @brief ApplyFillTexture for one stage. False when the graph can't read the texture. */
 		bool BindTexture(const RendererState& a_state, const FillTexture& a_fill, std::uint32_t a_stage, Command& a_command)
 		{
-			if (!InfoOf(a_state, a_fill.texture).plain) {
-				NoteLeftOut("a draw of a fill texture that is not a plain GTextureD3D1x (video)");
-				return false;
-			}
 			const auto index = TextureIndex(a_state, a_fill.texture);
 			if (index == kNoTexture)
 				return false;
@@ -493,9 +489,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			capture.display.viewport[1] = y;
 			capture.display.viewport[2] = w;
 			capture.display.viewport[3] = h;
-			const bool renderTexture = (a_viewport.flags & kViewportRenderTexture) != 0;
-			capture.display.layout[0] = renderTexture ? 0.0f : static_cast<float>(a_viewport.bufferWidth);
-			capture.display.layout[1] = renderTexture ? 0.0f : static_cast<float>(a_viewport.bufferHeight);
+			capture.display.layout[0] = static_cast<float>(a_viewport.bufferWidth);
+			capture.display.layout[1] = static_cast<float>(a_viewport.bufferHeight);
 
 			float m[6] = { 2.0f / fw, 0.0f, 0.0f, 0.0f, -2.0f / fh, 0.0f };
 			m[2] = -1.0f - m[0] * fx0;
@@ -510,71 +505,30 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			out[2] = m2 * u[0] + m[5] * u[1] + u[2];
 			out[5] = m[5] * u[4] + m2 * u[3] + u[5];
 		}
-
-		/** @brief The texture and format behind an RTV, and the depth texture behind a DSV. False without a 2D texture. */
-		bool ViewTargets(ID3D11RenderTargetView* a_rtv, ID3D11DepthStencilView* a_dsv, DisplayTargets& a_out)
-		{
-			if (!a_rtv)
-				return false;
-			auto* rtv = Tripwire::Unwrap(a_rtv);
-			winrt::com_ptr<ID3D11Resource> resource;
-			rtv->GetResource(resource.put());
-			auto texture = resource.try_as<ID3D11Texture2D>();
-			if (!texture)
-				return false;
-			D3D11_RENDER_TARGET_VIEW_DESC rtvDesc{};
-			rtv->GetDesc(&rtvDesc);
-			a_out.target = std::move(texture);
-			a_out.targetFormat = rtvDesc.Format;
-			if (a_dsv) {
-				winrt::com_ptr<ID3D11Resource> depthResource;
-				Tripwire::Unwrap(a_dsv)->GetResource(depthResource.put());
-				if (auto depth = depthResource.try_as<ID3D11Texture2D>()) {
-					D3D11_TEXTURE2D_DESC desc{};
-					depth->GetDesc(&desc);
-					a_out.depthFormat = desc.Format;
-					a_out.depth = std::move(depth);
-				}
-			}
-			return true;
-		}
 	}
 
-	NativeTargetStack& NativeTargets()
-	{
-		static NativeTargetStack s_targets;
-		return s_targets;
-	}
-
-	bool ReadTargetViews(void* a_target, DisplayTargets& a_out)
-	{
-		auto* target = static_cast<std::byte*>(a_target);
-		if (!target)
-			return false;
-		return ViewTargets(*reinterpret_cast<ID3D11RenderTargetView**>(target + Layout::kRenderTargetRtv),
-			*reinterpret_cast<ID3D11DepthStencilView**>(target + Layout::kRenderTargetDsv), a_out);
-	}
-
-	bool ReadCurrentTarget(DisplayTargets& a_out)
-	{
-		return ReadTargetViews(NativeTargets().current, a_out);
-	}
-
-	EngineTargets ReadEngineTargets(DisplayTargets& a_out, bool a_atReplay, RE::RENDER_TARGET a_target)
+	bool ReadEngineTargets(DisplayTargets& a_out, bool a_atReplay, RE::RENDER_TARGET a_target)
 	{
 		auto* renderer = a_atReplay ? CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) : CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer);
 		auto* shadow = a_atReplay ? CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState) : CS_ENGINE_READ(ShadowState, CapturePoint, globals::game::shadowState);
 		if (!renderer || !shadow)
-			return EngineTargets::None;
+			return false;
 		const auto& rss = shadow->GetRuntimeData();
 		const auto index = static_cast<std::uint32_t>(a_target != RE::RENDER_TARGET::kNONE ? a_target : rss.renderTargets[0]);
 		if (index >= static_cast<std::uint32_t>(RE::RENDER_TARGET::kTOTAL))
-			return EngineTargets::Renderer;
+			return false;
 		auto* rtv = REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[index].RTV);
 		if (!rtv)
-			return EngineTargets::Renderer;
-		if (!ViewTargets(rtv, nullptr, a_out))
-			return EngineTargets::None;
+			return false;
+		rtv = Tripwire::Unwrap(rtv);
+		winrt::com_ptr<ID3D11Resource> resource;
+		rtv->GetResource(resource.put());
+		a_out.target = resource.try_as<ID3D11Texture2D>();
+		if (!a_out.target)
+			return false;
+		D3D11_RENDER_TARGET_VIEW_DESC rtvDesc{};
+		rtv->GetDesc(&rtvDesc);
+		a_out.targetFormat = rtvDesc.Format;
 		// DrawInterface keeps the depth-stencil the frame left bound, which is kMAIN's. At a replay the shadow state's is another thread's.
 		const auto depthIndex = a_atReplay ? static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN) : static_cast<std::uint32_t>(rss.depthStencil);
 		if (depthIndex < static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL)) {
@@ -586,13 +540,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				a_out.depthFormat = desc.Format;
 			}
 		}
-		return EngineTargets::Read;
-	}
-
-	bool ReadTargets(DisplayTargets& a_out, bool a_renderTexture)
-	{
-		const auto found = a_renderTexture ? EngineTargets::Renderer : ReadEngineTargets(a_out, false);
-		return found == EngineTargets::Read || (found == EngineTargets::Renderer && ReadCurrentTarget(a_out));
+		return true;
 	}
 
 	namespace
@@ -714,7 +662,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		if (!a_state.videoModeSet) {
 			Count().graph.fetch_add(1, std::memory_order_relaxed);
 			if (UiTrace::On())
-				UiTrace::RefusedDisplay("no video mode set (the engine's renderer draws nothing either)");
+				UiTrace::BeginDisplay("no video mode set (the engine's renderer draws nothing either)");
 			return;
 		}
 
@@ -738,7 +686,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		capture.boundVertexKind = 1;
 		ComputeView(a_state, a_viewport, a_x0, a_x1, a_y0, a_y1);
 		if (UiTrace::On())
-			UiTrace::BeginDisplay(capture.display, a_state.videoModeSet);
+			UiTrace::BeginDisplay();
 		if (foreignLayer)
 			EmitForeignLayer(foreignLayer.get());
 
@@ -773,25 +721,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		if (Current().active)
 			FinishCapture();
 		ClearDisplay();
-	}
-
-	bool TakesDisplayTarget()
-	{
-		return Capturing() && Current().targets.empty();
-	}
-
-	void TranslateSetDisplayTarget(const DisplayTargets* a_targets)
-	{
-		Count().displayTargets.fetch_add(1, std::memory_order_relaxed);
-		auto& capture = Current();
-		ClearSegment();
-		capture.display.Reset();
-		if (a_targets) {
-			SetDisplayTargets(capture.display, *a_targets);
-		} else {
-			capture.display.scratch = Display::kLostScratch;
-			NoteLeftOut("SetDisplayRenderTarget inside a display to a target without a view (the rest of the display)");
-		}
 	}
 
 	namespace
@@ -887,12 +816,11 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			}
 			capture.scratchFilled &= ~(1u << scratch);
 			if (a_texture) {
-				if (const TextureInfo info = InfoOf(a_state, a_texture); info.plain) {
-					const float textureWidth = static_cast<float>((std::max)(info.width, 1u));
-					const float textureHeight = static_cast<float>((std::max)(info.height, 1u));
-					capture.redirects.push_back(
-						{ a_texture, scratch, textureWidth / static_cast<float>(width), textureHeight / static_cast<float>(height), ++capture.redirectSerial });
-				}
+				const TextureInfo info = InfoOf(a_state, a_texture);
+				const float textureWidth = static_cast<float>((std::max)(info.width, 1u));
+				const float textureHeight = static_cast<float>((std::max)(info.height, 1u));
+				capture.redirects.push_back(
+					{ a_texture, scratch, textureWidth / static_cast<float>(width), textureHeight / static_cast<float>(height), ++capture.redirectSerial });
 			}
 			return scratch;
 		}
@@ -900,12 +828,11 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	PushedTarget ReadPushedTarget(void* a_target)
 	{
-		auto* target = static_cast<std::byte*>(a_target);
-		PushedTarget pushed;
-		pushed.texture = *reinterpret_cast<RE::GTexture**>(target + Layout::kRenderTargetTexture);
+		const auto* target = static_cast<const UiResources::RenderTarget*>(a_target);
+		PushedTarget pushed{ .texture = target->target };
 		if (pushed.texture) {
-			pushed.width = Field<std::uint32_t>(target, Layout::kRenderTargetWidth);
-			pushed.height = Field<std::uint32_t>(target, Layout::kRenderTargetHeight);
+			pushed.width = target->width;
+			pushed.height = target->height;
 		}
 		return pushed;
 	}
@@ -942,14 +869,10 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	{
 		Count().colorMatrices.fetch_add(1, std::memory_order_relaxed);
 		auto& capture = Current();
-		const TextureInfo info = InfoOf(a_state, a_source);
-		if (!FindRedirect(a_source) && (!info.plain || !info.hasData)) {
-			NoteLeftOut("a colour matrix filter of a texture the graph cannot read");
-			return;
-		}
 		const auto index = TextureIndex(a_state, a_source);
 		if (index == kNoTexture)
 			return;
+		const TextureInfo info = InfoOf(a_state, a_source);
 
 		FilterRecord record{};
 		const auto* redirect = FindRedirect(a_source);
@@ -970,121 +893,78 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		// The filter pixel shader table's slot to FilterPS.hlsl's FILTER.
 		constexpr std::array<std::uint8_t, 27> kFilterOfSlot{ 0, 1, 2, 4, 5, 3, 2, 6, 5, 7, 8, 11, 12, 10, 9, 14, 13, 15, 15, 17, 17, 19, 21, 20, 22, 23, 24 };
 
-		/** @brief Where a slot's constants go in its PSConstants, from the renderer's offset table at SE 512616. -1 for none. */
-		struct FilterLayout
+		/** @brief One pass's constants as DrawBlurRect writes them. The sizes are those of what the draws sample. */
+		BlurConstants MakeBlurConstants(const BlurParams& a_params, std::uint32_t a_slot, bool a_last, float a_width, float a_height, float a_originalWidth,
+			float a_originalHeight)
 		{
-			std::int32_t offset, scolor, scolor2, srctexscale, texscale;
-		};
-
-		FilterLayout LayoutOfSlot(std::uint32_t a_slot)
-		{
-			if (a_slot <= 16)
-				return { 12, 16, 20, 24, 26 };
-			if (a_slot <= 20)
-				return { 12, 16, -1, -1, 20 };  // srctexscale is -1, see BlurConstants
-			return { -1, -1, -1, -1, 12 };
-		}
-
-		/** @brief One pass's PSConstants as DrawBlurRect writes them. The sizes are those of what the draws sample. */
-		void BlurConstants(const BlurParams& a_params, std::uint32_t a_slot, bool a_last, float a_width, float a_height, float a_originalWidth,
-			float a_originalHeight, float (&a_out)[32])
-		{
-			std::memset(a_out, 0, sizeof(a_out));
-			const FilterLayout layout = LayoutOfSlot(a_slot);
 			const float* cx = a_params.cxform;
-			if (a_last) {
-				const float alpha = cx[6];
-				const float mul[4] = { cx[0] * alpha, cx[2] * alpha, cx[4] * alpha, alpha };
-				const float add[4] = { cx[1] * alpha, cx[3] * alpha, cx[5] * alpha, cx[7] };
-				for (int i = 0; i < 4; ++i) {
-					a_out[4 + i] = mul[i];
-					a_out[i] = add[i] * kByteToUnit;
-				}
-			} else {
-				for (int i = 0; i < 4; ++i)
-					a_out[4 + i] = 1.0f;
-			}
+			const float alpha = cx[6];
 			const float sx = static_cast<float>(static_cast<std::uint32_t>((std::max)(a_params.blurX - 1.0f, 0.0f))) * 0.5f;
 			const float sy = static_cast<float>(static_cast<std::uint32_t>((std::max)(a_params.blurY - 1.0f, 0.0f))) * 0.5f;
-			const float weight = 1.0f / ((2.0f * sy + 1.0f) * (2.0f * sx + 1.0f));
-			if (a_slot == 21 || a_slot == 23) {
-				a_out[8] = a_params.blurX > 1.0f ? sx : sy;
-				a_out[11] = weight;
-				a_out[layout.texscale] = a_params.blurX > 1.0f ? 1.0f / a_width : 0.0f;
-				a_out[layout.texscale + 1] = a_params.blurY > 1.0f ? 1.0f / a_height : 0.0f;
-			} else {
-				a_out[8] = sx;
-				a_out[9] = sy;
-				a_out[11] = weight;
-				a_out[layout.texscale] = 1.0f / a_width;
-				a_out[layout.texscale + 1] = 1.0f / a_height;
-			}
-			if (layout.offset >= 0) {
-				a_out[layout.offset] = -a_params.offsetX;
-				a_out[layout.offset + 1] = -a_params.offsetY;
-				// For slots 17-20 the renderer writes srctexscale at index -1: the width ratio before the buffer and the height ratio over
-				// cxadd.r, which the shadow-only shaders read.
-				const float ratioU = a_width / a_originalWidth, ratioV = a_height / a_originalHeight;
-				if (layout.srctexscale >= 0) {
-					a_out[layout.srctexscale] = ratioU;
-					a_out[layout.srctexscale + 1] = ratioV;
-				} else {
-					a_out[0] = ratioV;
-				}
-			}
-			const auto colour = [&](const std::uint8_t (&a_bgra)[4], std::int32_t a_at) {
-				if (a_at < 0)
-					return;
-				a_out[a_at] = static_cast<float>(a_bgra[2]) * kByteToUnit;
-				a_out[a_at + 1] = static_cast<float>(a_bgra[1]) * kByteToUnit;
-				a_out[a_at + 2] = static_cast<float>(a_bgra[0]) * kByteToUnit;
-				a_out[a_at + 3] = static_cast<float>(a_bgra[3]) * kByteToUnit;
+			BlurConstants out{
+				.cxmul = { 1.0f, 1.0f, 1.0f, 1.0f },
+				.halfSize = { sx, sy },
+				.weight = 1.0f / ((2.0f * sy + 1.0f) * (2.0f * sx + 1.0f)),
+				.offset = { -a_params.offsetX, -a_params.offsetY },
+				.texelSize = { 1.0f / a_width, 1.0f / a_height },
+				.sourceScale = { a_width / a_originalWidth, a_height / a_originalHeight },
 			};
-			colour(a_params.color, layout.scolor);
-			colour(a_params.color2, layout.scolor2);
+			if (a_last) {
+				for (int i = 0; i < 3; ++i) {
+					out.cxmul[i] = cx[i * 2] * alpha;
+					out.cxadd[i] = cx[i * 2 + 1] * alpha * kByteToUnit;
+				}
+				out.cxmul[3] = alpha;
+				out.cxadd[3] = cx[7] * kByteToUnit;
+			}
+			// The one-axis shaders walk halfSize.x along texelSize, which is zero across the axis.
+			if (a_slot == 21 || a_slot == 23) {
+				if (!(a_params.blurX > 1.0f)) {
+					out.halfSize[0] = sy;
+					out.texelSize[0] = 0.0f;
+				}
+				if (!(a_params.blurY > 1.0f))
+					out.texelSize[1] = 0.0f;
+			}
+			// The game's renderer writes the height ratio over the red add for the shadow-only shaders, which shows on screen.
+			if (a_slot >= 17 && a_slot <= 20)
+				out.cxadd[0] = out.sourceScale[1];
+			const auto colour = [](const std::uint8_t (&a_bgra)[4], float (&a_out)[4]) {
+				a_out[0] = static_cast<float>(a_bgra[2]) * kByteToUnit;
+				a_out[1] = static_cast<float>(a_bgra[1]) * kByteToUnit;
+				a_out[2] = static_cast<float>(a_bgra[0]) * kByteToUnit;
+				a_out[3] = static_cast<float>(a_bgra[3]) * kByteToUnit;
+			};
+			colour(a_params.color, out.color);
+			colour(a_params.color2, out.color2);
+			return out;
 		}
 
-		/** @brief FilterRecord with a blur's constants. */
-		struct BlurRecord
-		{
-			float vertices[6][6];
-			float mvp[4][4];
-			float constants[32];
-		};
-
-		static_assert(offsetof(BlurRecord, mvp) == kFilterMatrixOffset && offsetof(BlurRecord, constants) == kFilterConstantsOffset);
-
 		void EmitBlurPass(RendererState& a_state, const float* a_matrix, const float* a_dest, const float* a_rect, float a_width, float a_height, std::uint32_t a_slot,
-			const float (&a_constants)[32], std::int32_t a_srctex, std::int32_t a_tex, std::uint8_t a_blend)
+			const BlurConstants& a_constants, std::int32_t a_srctex, std::int32_t a_tex, std::uint8_t a_blend)
 		{
-			BlurRecord record{};
+			BlurRecord record{ .constants = a_constants };
 			const float u0 = a_rect[0] / a_width, v0 = a_rect[1] / a_height, u1 = a_rect[2] / a_width, v1 = a_rect[3] / a_height;
 			FilterQuad(record.vertices, a_dest, u0, v0, u1, v1);
 			DrawMatrix(a_state, a_matrix, record.mvp);
-			std::memcpy(record.constants, a_constants, sizeof(record.constants));
 
 			// Slots up to 16 read the source texture first, the others only the filtered one.
 			const bool readsSource = a_slot <= 16;
 			PushFilter(record, kFilterOfSlot[a_slot], a_blend, readsSource ? a_srctex : a_tex, readsSource ? a_tex : kNoTexture);
 		}
 
-		/**
-		 * @brief DrawBlurRect (SE 82836 / AE 84957). The passes before the last draw into cleared scratch images. False when the graph can't
-		 * read the source.
-		 */
-		bool CaptureBlur(RendererState& a_state, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params)
+		/** @brief DrawBlurRect (SE 82836 / AE 84957). The passes before the last draw into cleared scratch images. */
+		void CaptureBlur(RendererState& a_state, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params)
 		{
 			auto& capture = Current();
+			std::int32_t original = TextureIndex(a_state, a_source);
+			if (original == kNoTexture)
+				return;
 			const auto* redirect = FindRedirect(a_source);
 			const TextureInfo info = InfoOf(a_state, a_source);
-			if (!redirect && (!info.plain || !info.hasData || !info.view))
-				return false;
 			std::uint32_t scratchWidth = 0, scratchHeight = 0;
 			Passes::ScratchSize(scratchWidth, scratchHeight);
 			const auto& params = *static_cast<const BlurParams*>(a_params);
-			std::int32_t original = TextureIndex(a_state, a_source);
-			if (original == kNoTexture)
-				return !!redirect;  // a scratch image not drawn is counted already
 			const float originalWidth = static_cast<float>((std::max)(info.width, 1u)) / (redirect ? redirect->scaleU : 1.0f);
 			const float originalHeight = static_cast<float>((std::max)(info.height, 1u)) / (redirect ? redirect->scaleV : 1.0f);
 
@@ -1134,8 +1014,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 					NoteLost("a filter pass that no scratch image could take (the filter blurs less)");
 					break;
 				}
-				float constants[32];
-				BlurConstants(set, slot, false, sourceWidth, sourceHeight, originalWidth, originalHeight, constants);
+				const auto constants = MakeBlurConstants(set, slot, false, sourceWidth, sourceHeight, originalWidth, originalHeight);
 				Flush();
 				const auto interrupted = CurrentTarget();
 				DrawIntoScratch(scratch, width, height, { 1.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f });
@@ -1149,7 +1028,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				ResumeTarget(interrupted);
 				// The pass was not drawn, which Flush counted, so the next one has nothing to read.
 				if (!(capture.scratchFilled >> scratch & 1u))
-					return true;
+					return;
 				if (held >= 0)
 					capture.pinnedScratch &= ~(1u << held);
 				held = scratch;
@@ -1161,20 +1040,20 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			original = TextureIndex(a_state, a_source);
 			if (held < 0)
 				source = original;
-			float constants[32];
-			BlurConstants(sets[2], lastSlot, true, sourceWidth, sourceHeight, originalWidth, originalHeight, constants);
+			const auto constants = MakeBlurConstants(sets[2], lastSlot, true, sourceWidth, sourceHeight, originalWidth, originalHeight);
 			const std::uint8_t blend = capture.inMask ? 7 : static_cast<std::uint8_t>(8 + kBlendStates[capture.blendMode > 14 ? 0 : capture.blendMode]);
 			EmitBlurPass(a_state, a_state.matrix, a_destRect, a_sourceRect, sourceWidth, sourceHeight, lastSlot, constants, original,
 				source, blend);
-			return true;
 		}
 	}
 
 	void TranslateBlurRect(RendererState& a_state, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params)
 	{
 		Count().blurs.fetch_add(1, std::memory_order_relaxed);
-		if (!a_source || !a_sourceRect || !a_destRect || !a_params || !CaptureBlur(a_state, a_source, a_sourceRect, a_destRect, a_params))
-			NoteLeftOut("a blur, shadow, glow or bevel filter of a texture the graph cannot read");
+		if (a_source && a_sourceRect && a_destRect && a_params)
+			CaptureBlur(a_state, a_source, a_sourceRect, a_destRect, a_params);
+		else
+			NoteLeftOut("a blur, shadow, glow or bevel filter without a source or its parameters");
 	}
 
 	void TranslateDrawIndexedTriList(RendererState& a_state, std::int32_t a_base, std::int32_t a_start, std::int32_t a_triangles)
@@ -1237,23 +1116,13 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	{
 		if (!a_state.videoModeSet || !a_bitmaps || !a_texture || a_count <= 0)
 			return;
-		const bool redirected = FindRedirect(a_texture) != nullptr;
-		const TextureInfo info = InfoOf(a_state, a_texture);
-		if (!redirected && !info.plain) {
-			NoteLeftOut("bitmaps of a texture that is not a plain GTextureD3D1x (video)");
-			return;
-		}
-		if (!redirected && !info.hasData) {
-			NoteLeftOut("bitmaps of a texture whose data is lost");
-			return;
-		}
-		Command command{};
-		command.state.vertexKind = 2;
-		FinishVertexKind(a_state, command);
-		command.state.pixelKind = info.format == DXGI_FORMAT_A8_UNORM ? 4 : (Multiply() ? 6 : 5);
 		const auto index = TextureIndex(a_state, a_texture);
 		if (index == kNoTexture)
 			return;
+		Command command{};
+		command.state.vertexKind = 2;
+		FinishVertexKind(a_state, command);
+		command.state.pixelKind = InfoOf(a_state, a_texture).format == DXGI_FORMAT_A8_UNORM ? 4 : (Multiply() ? 6 : 5);
 		command.textures[0] = index;
 		command.samplers[0] = 3;  // clamp, linear
 		const auto* redirect = FindRedirect(a_texture);

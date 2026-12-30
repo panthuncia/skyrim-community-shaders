@@ -15,13 +15,8 @@
 #	define FILTER 1
 #endif
 
-// What each variant is made of. Constants: A (source and filtered texture), B (filtered only, with a colour), C (blur), D
-// (colour matrix). Taps: BOX (the colour at +offset), HIGHLIGHT (alpha at +offset and -offset), BLUR1 (a row), BLUR2 (a box
+// What each variant is made of. Taps: BOX (the colour at +offset), HIGHLIGHT (alpha at +offset and -offset), BLUR1 (a row), BLUR2 (a box
 // without offset). Base: the source texture read with SampleLevel (1) or Sample (2), or not read (0).
-#define CB_A 1
-#define CB_B 2
-#define CB_C 3
-#define CB_D 4
 #define TAPS_BOX 1
 #define TAPS_HIGHLIGHT 2
 #define TAPS_BLUR1 3
@@ -39,49 +34,40 @@
 #define COMBINE_MATRIX 8
 
 #if FILTER == 1 || FILTER == 4
-#	define FILTER_CB CB_A
 #	define FILTER_TAPS TAPS_BOX
 #	define FILTER_BASE 1
 #	define FILTER_COMBINE COMBINE_INNER
 #elif FILTER == 2 || FILTER == 5
-#	define FILTER_CB CB_A
 #	define FILTER_TAPS TAPS_HIGHLIGHT
 #	define FILTER_BASE 1
 #	define FILTER_COMBINE COMBINE_INNER_HIGHLIGHT
 #elif FILTER == 3 || FILTER == 6
-#	define FILTER_CB CB_A
 #	define FILTER_TAPS TAPS_BOX
 #	define FILTER_BASE 1
 #	define FILTER_COMBINE COMBINE_INNER_KNOCKOUT
 #elif FILTER == 7 || FILTER == 10 || FILTER == 11 || FILTER == 14
-#	define FILTER_CB CB_A
 #	define FILTER_TAPS TAPS_BOX
 #	define FILTER_BASE 2
 #	define FILTER_COMBINE COMBINE_OUTER
 #	define FILTER_KNOCKOUT (FILTER == 10 || FILTER == 14)
 #elif FILTER == 8 || FILTER == 9 || FILTER == 12 || FILTER == 13
-#	define FILTER_CB CB_A
 #	define FILTER_TAPS TAPS_HIGHLIGHT
 #	define FILTER_BASE 2
 #	define FILTER_COMBINE COMBINE_OUTER_HIGHLIGHT
 #	define FILTER_KNOCKOUT (FILTER == 9 || FILTER == 13)
 #elif FILTER == 15 || FILTER == 17
-#	define FILTER_CB CB_B
 #	define FILTER_TAPS TAPS_BOX
 #	define FILTER_BASE 0
 #	define FILTER_COMBINE COMBINE_SHADOW
 #elif FILTER == 19 || FILTER == 20
-#	define FILTER_CB CB_C
 #	define FILTER_TAPS TAPS_BLUR1
 #	define FILTER_BASE 0
 #	define FILTER_COMBINE COMBINE_BLUR
 #elif FILTER == 21 || FILTER == 22
-#	define FILTER_CB CB_C
 #	define FILTER_TAPS TAPS_BLUR2
 #	define FILTER_BASE 0
 #	define FILTER_COMBINE COMBINE_BLUR
 #else  // 23, 24
-#	define FILTER_CB CB_D
 #	define FILTER_TAPS TAPS_NONE
 #	define FILTER_BASE 0
 #	define FILTER_COMBINE COMBINE_MATRIX
@@ -93,43 +79,40 @@
 
 #include "Scaleform/Filter.hlsli"
 
-struct ScaleformFilterConstants
+#if FILTER_COMBINE == COMBINE_MATRIX
+struct ScaleformColorMatrix
 {
 	float4 cxadd;
-#if FILTER_CB == CB_D
 	float4 cxmulRows[4];  // the column-major float4x4's memory rows
-#else
-	float4 cxmul;
-	float4 fsize;
-#	if FILTER_CB == CB_A || FILTER_CB == CB_B
-	float2 offset;
-	float2 offsetPadding;  // the cbuffer's gap before scolor
-	float4 scolor;
-#	endif
-#	if FILTER_CB == CB_A
-	float4 scolor2;
-	float2 srctexscale;
-#	endif
-	float2 texscale;
-#endif
 };
-static ScaleformFilterConstants FilterConstants = FilterGeometry.Load<ScaleformFilterConstants>(FilterConstantsOffset);
-static float4 cxadd = FilterConstants.cxadd;
-#if FILTER_CB == CB_D
+static ScaleformColorMatrix FilterConstants = FilterGeometry.Load<ScaleformColorMatrix>(FilterConstantsOffset);
 // Each memory row of a column-major matrix is a column: the matrix whose columns they are.
 static float4x4 cxmul = transpose(float4x4(FilterConstants.cxmulRows[0], FilterConstants.cxmulRows[1], FilterConstants.cxmulRows[2], FilterConstants.cxmulRows[3]));
 #else
+// Must match BlurConstants in src/EnginePorts/Scaleform/Display.h.
+struct ScaleformBlurConstants
+{
+	float4 cxadd;
+	float4 cxmul;
+	float4 fsize;  // xy: the box's half size in texels, w: a tap's weight
+	float2 offset;
+	float2 texscale;
+	float4 scolor;
+	float4 scolor2;
+	float2 srctexscale;
+	float2 padding;
+};
+static ScaleformBlurConstants FilterConstants = FilterGeometry.Load<ScaleformBlurConstants>(FilterConstantsOffset);
 static float4 cxmul = FilterConstants.cxmul;
 static float4 fsize = FilterConstants.fsize;
-static float2 texscale = FilterConstants.texscale;
-#endif
-#if FILTER_CB == CB_A || FILTER_CB == CB_B
 static float2 offset = FilterConstants.offset;
+static float2 texscale = FilterConstants.texscale;
 static float4 scolor = FilterConstants.scolor;
-#endif
-#if FILTER_CB == CB_A
 static float4 scolor2 = FilterConstants.scolor2;
 static float2 srctexscale = FilterConstants.srctexscale;
+#endif
+static float4 cxadd = FilterConstants.cxadd;
+#if FILTER_BASE
 static Texture2D srctex = ResourceDescriptorHeap[FilterSourceIndex];
 static SamplerState srctex_s = SamplerDescriptorHeap[FilterSampler0Index];
 static Texture2D tex = ResourceDescriptorHeap[FilterSecondIndex];

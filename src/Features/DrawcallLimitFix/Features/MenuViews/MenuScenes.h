@@ -357,8 +357,6 @@ namespace DCLF::Features::MenuViews::Scenes
 			// their viewport, with no depth bias in its range.
 			std::span<const std::byte> frameBlock;
 			Family::Viewport viewport;
-			// The scene node's shadow lights' dimmers as MistMenu's shadow render sets them (ShadowLightDimmers); empty outside scheme 4.
-			std::vector<std::pair<const RE::BSLight*, float>> shadowDimmers;
 		};
 		Inputs SampleInputs(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera, bool a_shadowMaps);
 		/** @brief The inputs a scene node and a camera give, with a_hdrOverride the ImageSpace HDR row to light by (null: the current data's). */
@@ -389,9 +387,9 @@ namespace DCLF::Features::MenuViews::Scenes
 		LocalMapScene CollectLocalMap(const void* a_renderer);
 
 		/**
-		 * @brief The geometry the local map's culls keep: under a cell root the frustum (cull mode 3, no multibounds) by DCLF's SIMD sphere
-		 * cull over each level, elsewhere everything; hidden objects are left out, a switch node gives its active child, a billboard turns
-		 * to the camera.
+		 * @brief The geometry the local map's culls keep, in scene order: under a cell root what is in the frustum (cull mode 3, no
+		 * multibounds), elsewhere everything. Hidden objects are left out, a switch node gives its active child, a billboard turns to the
+		 * camera.
 		 */
 		void LocalMapVisible(std::span<const LocalMapRoot> a_roots, const RE::NiCamera& a_camera, std::vector<RE::BSGeometry*>& a_out);
 
@@ -722,6 +720,8 @@ namespace DCLF::Features::MenuViews::Scenes
 		 */
 		void RenderShadowsAndDepth(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera, RE::NiAVObject* a_root, const Inputs& a_in,
 			std::span<const ScenePass> a_passes);
+		/** @brief The menu light loop's camera updates alone, for a render without a depth pass: they set the shadow lights' lodDimmer. */
+		void DimShadowLights(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera);
 
 		/**
 		 * @brief LocalMapRenderer::Render (AE 16335) by CS: the land and objects, their water and the fog of war computed from the
@@ -800,16 +800,6 @@ namespace DCLF::Features::MenuViews::Scenes
 
 		/** @brief Whether a_facts' membrane has a block-out texture, which cuts holes into its host. */
 		bool CutsHoles(const MembraneFacts& a_facts);
-
-		/**
-		 * @brief The draw's geometry by device address, and its index count. A skin whose palette update makes no matrices (a first-person
-		 * hand on a loading model) is left out. A world membrane (a_facts) reads only the game half's buffers and the drawn palettes. A
-		 * menu scene's draw reads its geometry: Render runs right after the root's update on the same thread, under the manager's lock, so
-		 * the palette update and the skin are read where the scene is written, as the engine's own render reads them.
-		 */
-		NotDrawn AddGeometry(const RE::BSGeometry& a_geometry, Run& a_run, Draw& a_draw, RenderGraph::BufferRef& a_vertexRef,
-			RenderGraph::BufferRef& a_indexRef, std::uint32_t* a_layout, std::uint32_t& a_stride, std::uint32_t& a_firstIndex, std::string& a_detail,
-			const MembraneFacts* a_facts = nullptr, bool a_layer = false);
 
 		/**
 		 * @brief A Lighting property's membrane pass, in the membrane group (accumulation hint 3), whatever its fade node's

@@ -9,7 +9,7 @@ ORG_PUSH_BLOCK(
 	uint FilterGeometryIndex;    // ByteAddressBuffer: the vertices, the matrix and the constants
 	uint FilterVertexOffset;     // bytes: the rectangle's vertices, a float4 position and a float2 coordinate each
 	uint FilterMatrixOffset;     // bytes: the vertex stage's float4x4
-	uint FilterConstantsOffset;  // bytes: the game renderer's PSConstants, in cbuffer packing
+	uint FilterConstantsOffset;  // bytes: BlurConstants, or the colour matrix's constants
 	uint FilterSourceIndex;      // Texture2D<float4>: t0
 	uint FilterSecondIndex;      // t1
 	uint FilterSampler0Index;    // SamplerState: s0

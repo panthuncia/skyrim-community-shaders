@@ -5,6 +5,7 @@
 // mask family. No engine render function runs.
 
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
+#include "Features/DrawcallLimitFix/Features/MenuViews/SceneWalk.h"
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/Engine.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LocalCameras.h"
@@ -50,33 +51,27 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			kept[a_slot] = a_light;
 		}
 
-		/** @brief Appends the geometry under a_object a shadow camera sees: hidden subtrees skipped, a switch node's active child, bounds by a_inside. */
-		template <class Inside>
-		void Casters(RE::NiAVObject* a_object, const Inside& a_inside, std::vector<RE::BSGeometry*>& a_out)
+		/** @brief Whether the scene's render runs the menu light loop (AE 52729): scheme 4 while iLoadingMenuShadowLightFlags is set. */
+		bool RunsLightLoop(const RE::UI3DSceneManager& a_manager)
 		{
-			if (!a_object || a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden) || !a_inside(a_object->worldBound))
-				return;
-			if (auto* geometry = a_object->AsGeometry()) {
-				a_out.push_back(geometry);
-				return;
-			}
-			auto* node = a_object->AsNode();
-			if (!node)
-				return;
-			if (auto* switchNode = netimmerse_cast<RE::NiSwitchNode*>(node)) {
-				const auto index = switchNode->GetSwitchRuntimeData().index;
-				if (index >= 0 && static_cast<std::size_t>(index) < node->GetChildren().size())
-					Casters(node->GetChildren()[static_cast<std::uint16_t>(index)].get(), a_inside, a_out);
-				return;
-			}
-			for (auto& child : node->GetChildren())
-				Casters(child.get(), a_inside, a_out);
+			static const REL::Relocation<const std::int32_t*> shadowFlags{ RELOCATION_ID(510351, 383327) };
+			return a_manager.GetSchemeData().currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kLoading && *shadowFlags.get() != 0;
+		}
+
+		/** @brief The geometry under a_root a shadow camera sees: that whose bound, and every bound above it, passes a_inside. */
+		template <class Inside>
+		std::vector<RE::BSGeometry*> Casters(RE::NiAVObject* a_root, const Inside& a_inside)
+		{
+			std::vector<RE::BSGeometry*> out;
+			WalkScene(
+				a_root, {}, [&](const RE::NiAVObject& a_object) { return a_inside(a_object.worldBound); },
+				[&](RE::BSGeometry& a_geometry, std::int32_t) { out.push_back(&a_geometry); });
+			return out;
 		}
 
 		struct ShadowState
 		{
 			std::uint64_t leftOut = 0;
-			std::uint64_t renders = 0;
 		};
 
 		ShadowState& GetShadowState()
@@ -152,21 +147,17 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				std::vector<RE::BSGeometry*> casters;
 				if (parabolic) {
 					const auto& centre = niLight->world.translate;
-					Casters(
-						a_root, [&](const RE::NiBound& a_bound) {
-							const auto d = a_bound.center - centre;
-							const float reach = radius + a_bound.radius;
-							return d.x * d.x + d.y * d.y + d.z * d.z <= reach * reach;
-						},
-						casters);
+					casters = Casters(a_root, [&](const RE::NiBound& a_bound) {
+						const auto d = a_bound.center - centre;
+						const float reach = radius + a_bound.radius;
+						return d.x * d.x + d.y * d.y + d.z * d.z <= reach * reach;
+					});
 				} else {
 					ShadowCameras::Planes planes;
 					ShadowCameras::FrustumPlanes(camera->GetRuntimeData2().viewFrustum, camera->world, planes);
-					Casters(
-						a_root, [&](const RE::NiBound& a_bound) {
-							return ShadowCameras::SphereInside({ a_bound.center.x, a_bound.center.y, a_bound.center.z }, a_bound.radius, planes);
-						},
-						casters);
+					casters = Casters(a_root, [&](const RE::NiBound& a_bound) {
+						return ShadowCameras::SphereInside({ a_bound.center.x, a_bound.center.y, a_bound.center.z }, a_bound.radius, planes);
+					});
 				}
 				AddDraws(view, casters, a_run);
 			}
@@ -180,12 +171,11 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		if (!node)
 			::RenderGraph::Fatal("menu scenes", "a loading model's render with no menu scene node");
 
-		// The menu light loop (AE 52729), which scheme 4 runs while iLoadingMenuShadowLightFlags is set: the first four active shadow lights whose camera
-		// update passes are kept, each with the next mask channel, its scissor and its Accumulate bookkeeping; the others return their maps.
-		static const REL::Relocation<const std::int32_t*> shadowFlags{ RELOCATION_ID(510351, 383327) };
+		// The menu light loop: the first four active shadow lights whose camera update passes are kept, each with the next mask channel, its
+		// scissor and its Accumulate bookkeeping; the others return their maps.
 		auto shadows = std::make_shared<Run>();
 		shadows->view = View::MenuShadow;
-		if (a_manager.GetSchemeData().currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kLoading && *shadowFlags.get() != 0) {
+		if (RunsLightLoop(a_manager)) {
 			ResetKept(*node);
 			std::uint32_t count = 0, kept = 0;
 			for (const auto& pointer : node->GetRuntimeData().activeShadowLights) {
@@ -233,7 +223,15 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		// The menu masks (AE 52728) from the kept lights, the depth pass's depth and the menu camera.
 		ShadowMask::DrawMenuMasks(a_in.eye);
-		if (GetShadowState().renders++ == 0)
-			logger::info("[DCLF] menu scenes: the first native loading model render with its shadow maps and depth pass");
+	}
+
+	void DimShadowLights(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera)
+	{
+		if (!RunsLightLoop(a_manager) || !a_manager.GetRuntimeData().shadowSceneNode)
+			return;
+		std::uint32_t kept = 0;
+		for (const auto& light : a_manager.GetRuntimeData().shadowSceneNode->GetRuntimeData().activeShadowLights)
+			if (light && kept < kMaxShadowSlices && Shadows::Native::UpdateLightCamera(*light, a_camera))
+				++kept;
 	}
 }

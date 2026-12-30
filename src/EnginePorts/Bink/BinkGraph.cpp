@@ -129,7 +129,7 @@ namespace RenderGraph::Engine::Bink::Graph
 
 	namespace
 	{
-		/** @brief What one run of a target's pass draws. Immutable once stored. */
+		/** @brief What one run of the pass draws. Immutable once stored. */
 		struct Frame
 		{
 			std::shared_ptr<const Movie> movie;
@@ -144,10 +144,9 @@ namespace RenderGraph::Engine::Bink::Graph
 		{
 			std::shared_ptr<Movie> movie;
 			Staging staging;
-			bool hdr = false;  // draws into HDR's UI texture
 		};
 
-		/** @brief A slot, and its view's format. */
+		/** @brief The interface's target (UiTargets). Its slot is stable, so a resize changes nothing in the graph. */
 		struct DrawTarget
 		{
 			FrameAnchors::Texture resource;
@@ -155,28 +154,17 @@ namespace RenderGraph::Engine::Bink::Graph
 			bool operator==(const DrawTarget&) const = default;
 		};
 
-		/** @brief Both of the interface's targets (Engine::UiTargets). Their slots are stable, so a resize changes nothing in the graph. */
-		struct TargetsKey
-		{
-			DrawTarget framebuffer;
-			DrawTarget hdrUi;  // empty when HDR Display has no UI texture
-			bool operator==(const TargetsKey&) const = default;
-		};
-
 		struct BinkState
 		{
 			bool setUp = false;
 			std::unique_ptr<GraphResources::Texture2D> atlas;
-			// One slot set per target for the session.
-			std::shared_ptr<const RunSlots<Frame>> framebufferSlots;
-			std::shared_ptr<const RunSlots<Frame>> hdrUiSlots;
+			std::shared_ptr<const RunSlots<Frame>> slots;
 			::RenderGraph::Frame::DeclaredClient declared;
-			std::optional<TargetsKey> registered;  // the newest
 			org::OwnedDescriptorBinding sampler;
 			std::optional<Pending> pending;
 			std::uint64_t queued = 0;
 			std::uint64_t committed = 0;
-			std::uint64_t executed = 0;  // the newest committed frame whose run had the passes
+			std::uint64_t executed = 0;  // the newest committed frame whose run had the pass
 			std::uint64_t lost = 0;      // logged as errors
 		};
 
@@ -339,44 +327,33 @@ namespace RenderGraph::Engine::Bink::Graph
 			std::shared_ptr<const RunSlots<Frame>> slots;
 		};
 
-		/** @brief One pass per target. Each commit reads the targets of its own registration. */
-		FrameAnchors::ClientDesc MakeClient(const TargetsKey& a_key)
+		/** @brief Each commit reads the target of its own registration. */
+		FrameAnchors::ClientDesc MakeClient(const DrawTarget& a_target)
 		{
 			auto& state = Get();
 			FrameAnchors::ClientDesc client{};
 			client.id = kClientId;
 			// The other Present clients draw over the movie frame.
-			const auto add = [&](const DrawTarget& a_target, const std::shared_ptr<const RunSlots<Frame>>& a_slots, const char* a_name, std::int32_t a_order) {
-				if (!a_target.resource)
-					return;
-				client.passes.push_back({ .name = a_name,
-					.anchor = FrameAnchors::Anchor::Present,
-					.order = a_order,
-					.kind = FrameAnchors::PassKind::Render,
-					.make = [resource = a_target.resource, atlas = state.atlas->Graph(), slots = a_slots] {
-						return std::make_shared<DrawPass>(resource, atlas, slots);
-					},
-					.atExecution = true });
-			};
-			add(a_key.framebuffer, state.framebufferSlots, "cs.bink.tiles", -1000);
-			add(a_key.hdrUi, state.hdrUiSlots, "cs.bink.tiles.hdr", -999);
+			client.passes.push_back({ .name = "cs.bink.tiles",
+				.anchor = FrameAnchors::Anchor::Present,
+				.order = -1000,
+				.kind = FrameAnchors::PassKind::Render,
+				.make = [resource = a_target.resource, atlas = state.atlas->Graph(), slots = state.slots] {
+					return std::make_shared<DrawPass>(resource, atlas, slots);
+				},
+				.atExecution = true });
 			client.registerResources = [](org::RenderGraph& a_graph) { Get().atlas->Register(a_graph); };
-			client.commit = [framebuffer = a_key.framebuffer, hdrUi = a_key.hdrUi](const FrameAnchors::Point&) {
+			client.commit = [target = a_target](const FrameAnchors::Point&) {
 				auto& current = Get();
 				auto* host = RenderGraphRuntime::Get().Host();
 				if (!host)
 					return;
 				const org::RunRef run = org::host::CurrentRun(*host);
-				current.framebufferSlots->Store(run, nullptr);
-				current.hdrUiSlots->Store(run, nullptr);
+				current.slots->Store(run, nullptr);
 				if (!current.pending)
 					return;
 				auto pending = std::move(*current.pending);
 				current.pending.reset();
-				const DrawTarget& target = pending.hdr ? hdrUi : framebuffer;
-				// Begin found the newest registration in the schedule, and Queue checked it.
-				if (!target.resource)
-					return;
 				auto frame = std::make_shared<Frame>();
 				frame->movie = pending.movie;
 				frame->staging = std::move(pending.staging);
@@ -386,7 +363,7 @@ namespace RenderGraph::Engine::Bink::Graph
 				// The bound version's size, as a resize is a new version.
 				frame->width = target.resource.Width();
 				frame->height = target.resource.Height();
-				(pending.hdr ? current.hdrUiSlots : current.framebufferSlots)->Store(run, std::move(frame));
+				current.slots->Store(run, std::move(frame));
 				current.committed = current.queued;
 			};
 			client.active = [] { return Get().pending.has_value(); };
@@ -398,44 +375,24 @@ namespace RenderGraph::Engine::Bink::Graph
 		}
 
 		/** @brief Render thread, when a revision starts and at setup. */
-		TargetsKey CurrentTargets(const ::RenderGraph::Frame::Inputs& a_in)
+		DrawTarget CurrentTarget(const ::RenderGraph::Frame::Inputs& a_in)
 		{
 			const auto targets = UiTargets::Current(a_in);
-			TargetsKey key;
-			key.framebuffer = { targets.backBuffer, rhi::helpers::ToRHI(targets.backBufferFormat) };
-			// HDR Display's UI texture is R8G8B8A8_UNORM, as its RTV.
-			if (targets.hdrUi)
-				key.hdrUi = { targets.hdrUi, rhi::Format::R8G8B8A8_UNorm };
-			return key;
+			return { targets.uiTarget, rhi::helpers::ToRHI(targets.uiFormat) };
 		}
 
-		/** @brief Null when the target can be drawn onto. */
-		const char* Refusal(const DrawTarget& a_target, bool a_needsProgram = true)
+		/** @brief False, logged, when the target cannot be drawn onto. The declaration makes that fatal. */
+		bool MakeRegistration(const DrawTarget& a_target, FrameAnchors::ClientDesc& a_out)
 		{
-			if (!a_target.resource)
-				return "it cannot be imported";
-			if (a_target.format == rhi::Format::Unknown)
-				return "its view's format has no RHI form";
-			if (a_needsProgram && !TilePrograms().contains(a_target.format))
-				return "its tile program was not queued";
-			return nullptr;
-		}
-
-		/** @brief False, logged, when a target cannot be drawn onto. The declaration makes that fatal. */
-		bool MakeRegistration(const TargetsKey& a_key, FrameAnchors::ClientDesc& a_out)
-		{
-			if (const char* why = Refusal(a_key.framebuffer)) {
-				logger::error("[ORG] Bink: the framebuffer cannot be drawn onto: {}", why);
+			const char* why = !a_target.resource                        ? "it has no slot" :
+			                  !TilePrograms().contains(a_target.format) ? "its tile program was not queued" :
+			                                                              nullptr;
+			if (why) {
+				logger::error("[ORG] Bink: the interface's target (RHI format {}) cannot be drawn onto: {}", static_cast<int>(a_target.format), why);
 				return false;
 			}
-			if (const char* why = a_key.hdrUi.resource ? Refusal(a_key.hdrUi) : nullptr) {
-				logger::error("[ORG] Bink: HDR's UI texture cannot be drawn onto: {}", why);
-				return false;
-			}
-			a_out = MakeClient(a_key);
-			Get().registered = a_key;
-			logger::info("[ORG] Bink: the client is made for {} (RHI format {}){}", a_key.framebuffer.resource.Id(), static_cast<int>(a_key.framebuffer.format),
-				a_key.hdrUi.resource ? fmt::format(" and HDR's UI texture (RHI format {})", static_cast<int>(a_key.hdrUi.format)) : std::string());
+			a_out = MakeClient(a_target);
+			logger::info("[ORG] Bink: the client is made for {} (RHI format {})", a_target.resource.Id(), static_cast<int>(a_target.format));
 			return true;
 		}
 
@@ -512,8 +469,7 @@ namespace RenderGraph::Engine::Bink::Graph
 		atlas.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 		// One texture for the session, refilled by every frame's chunks.
 		state.atlas = std::make_unique<GraphResources::Texture2D>(atlas, "Bink::Movie", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
-		state.framebufferSlots = std::make_shared<const RunSlots<Frame>>();
-		state.hdrUiSlots = std::make_shared<const RunSlots<Frame>>();
+		state.slots = std::make_shared<const RunSlots<Frame>>();
 		// The engine's sampler for this draw, from CreateSamplerStates (SE 75831).
 		D3D11_SAMPLER_DESC sampler{};
 		sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -523,23 +479,20 @@ namespace RenderGraph::Engine::Bink::Graph
 		sampler.MinLOD = 0.0f;
 		sampler.MaxLOD = D3D11_FLOAT32_MAX;
 		state.sampler = ShaderBindings::CreateSamplerFromD3D11(sampler);
-		const auto targets = CurrentTargets(::RenderGraph::Frame::Inputs(nullptr));
-		const char* missing = !*state.atlas                       ? "its movie texture could not be made" :
-		                      !state.sampler                      ? "its sampler could not be made (no descriptor service)" :
-		                      Refusal(targets.framebuffer, false) ? "the framebuffer has no slot" :
-		                                                            nullptr;
+		const char* missing = !*state.atlas  ? "its movie texture could not be made" :
+		                      !state.sampler ? "its sampler could not be made (no descriptor service)" :
+		                                       nullptr;
 		if (missing)
 			RenderGraph::Fatal("Bink", missing);
-		// Both programs join CS's setup batch, so no later key needs another. HDR's UI texture has another format than the framebuffer.
-		for (const auto* target : { &targets.framebuffer, &targets.hdrUi })
-			if (target->resource && target->format != rhi::Format::Unknown)
-				QueueProgram(target->format);
+		// The programs for HDR on and off join CS's setup batch, so no later key needs another.
+		for (const bool hdr : { false, true })
+			QueueProgram(rhi::helpers::ToRHI(UiTargets::With(hdr).uiFormat));
 		// One declaration for the session, so a movie never rebuilds the graph. UiTargets reads HdrEnabled.
 		namespace RF = ::RenderGraph::Frame;
-		state.declared = RF::DeclareClient<TargetsKey>(
+		state.declared = RF::DeclareClient<DrawTarget>(
 			kClientId, RF::DependsOn(RF::Vars::HdrEnabled()),
-			[](const RF::Inputs& a_in) -> std::optional<TargetsKey> { return CurrentTargets(a_in); },
-			[](const TargetsKey& a_key, FrameAnchors::ClientDesc& a_desc) { return MakeRegistration(a_key, a_desc); });
+			[](const RF::Inputs& a_in) -> std::optional<DrawTarget> { return CurrentTarget(a_in); },
+			[](const DrawTarget& a_target, FrameAnchors::ClientDesc& a_desc) { return MakeRegistration(a_target, a_desc); });
 		state.setUp = true;
 		logger::info("[ORG] Bink: on; the Present anchor's client is declared for the session and registers with the next frame revision");
 	}
@@ -568,7 +521,7 @@ namespace RenderGraph::Engine::Bink::Graph
 			state.executed = state.queued;
 		}
 		state.pending.reset();
-		if (!state.declared.Registered() || !state.registered)
+		if (!state.declared.Registered())
 			return refuse("no frame revision has registered the Bink client yet");
 		// A tick can come before the frame's Begin, so the UI stage's last schedule must hold the newest registration. Until its revision is adopted,
 		// the tick lags.
@@ -620,9 +573,6 @@ namespace RenderGraph::Engine::Bink::Graph
 	bool Queue(const std::shared_ptr<Movie>& a_movie)
 	{
 		auto& state = Get();
-		const bool hdr = UiTargets::DrawsIntoHdrUi();
-		if (hdr && !(state.registered && state.registered->hdrUi.resource))
-			return false;
 		if (a_movie->decoding) {
 			a_movie->last = std::move(a_movie->decoding);
 			a_movie->decoding.reset();
@@ -630,7 +580,7 @@ namespace RenderGraph::Engine::Bink::Graph
 			return false;
 		}
 		// Nothing decoded: draw the last frame again.
-		state.pending = Pending{ a_movie, a_movie->last, hdr };
+		state.pending = Pending{ a_movie, a_movie->last };
 		++state.queued;
 		return true;
 	}
