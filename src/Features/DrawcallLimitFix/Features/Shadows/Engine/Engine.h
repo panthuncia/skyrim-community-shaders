@@ -20,8 +20,6 @@ namespace DCLF::Features::Shadows::Native
 
 namespace DCLF::Features::Shadows::Engine
 {
-	Api::Feature Feature();
-
 	void RegisterPasses(Api::InstallContext& a_context);
 
 	void InstallCasterHooks();
