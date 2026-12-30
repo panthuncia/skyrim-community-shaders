@@ -12,7 +12,6 @@
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "RenderGraph/UndeclaredAccess.h"
 
 #include <Resources/PixelBuffer.h>
 #include <Resources/VersionedTexture.h>
@@ -44,19 +43,19 @@ namespace ImGuiBasicRHI
 		}
 
 		/** @brief A null image when it is not a texture. */
-		Imgui::TextureStorage CreateTexture(std::uint32_t a_width, std::uint32_t a_height, std::uint32_t a_mips, const std::string& a_name)
+		Imgui::TextureStorage CreateTexture(std::uint32_t a_width, std::uint32_t a_height, const std::string& a_name)
 		{
 			D3D11_TEXTURE2D_DESC desc{};
 			desc.Width = a_width;
 			desc.Height = a_height;
-			desc.MipLevels = a_mips;
+			desc.MipLevels = 1;
 			desc.ArraySize = 1;
 			desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 			desc.SampleDesc.Count = 1;
 			desc.Usage = D3D11_USAGE_DEFAULT;
 			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 			auto twin = std::make_shared<GraphResources::Texture2D>(desc, a_name, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
-			// The backend's raw views would not follow a move.
+			// The backend tells a page's versions apart by their image, which a move would replace.
 			if (twin->Graph())
 				::RenderGraph::Relocation::Pin(*twin->Graph());
 			auto pixels = std::dynamic_pointer_cast<org::PixelBuffer>(twin->Graph());
@@ -71,17 +70,10 @@ namespace ImGuiBasicRHI
 				Imgui::HostDesc host;
 				host.graphHost = [] { return RenderGraphRuntime::Get().Host(); };
 				host.createTexture = &CreateTexture;
-				host.createShaderResourceView = [](rhi::Resource a_resource, std::shared_ptr<const void> a_owner, const rhi::SrvDesc& a_desc) {
-					return ShaderBindings::CreateShaderResourceView(a_resource, std::move(a_owner), a_desc);
-				};
 				host.createSampler = [](const rhi::SamplerDesc& a_desc) { return ShaderBindings::CreateSampler(a_desc); };
 				host.publishPageVersion = [](const std::shared_ptr<org::VersionedTexture>& a_page, std::shared_ptr<org::GloballyIndexedResource> a_image,
 											  std::shared_ptr<const void> a_owner) {
 					RenderGraph::Frame::Revision::PublishTexture(a_page, std::move(a_image), std::move(a_owner));
-				};
-				host.noteImmutable = [](const std::shared_ptr<org::Resource>& a_resource) {
-					if (RenderGraph::UndeclaredAccess::On())
-						RenderGraph::UndeclaredAccess::NoteImmutable(a_resource);
 				};
 				host.onError = RenderGraph::FatalHandler("ImGui");
 				host.log = [](Imgui::LogLevel a_level, std::string_view a_message) { RenderGraph::LogAt(a_level, fmt::format("[ORG] {}", a_message)); };
@@ -106,14 +98,6 @@ namespace ImGuiBasicRHI
 		Imgui::Shutdown();
 		Program() = {};
 	}
-
-	std::shared_ptr<Texture> MakeTexture(std::uint32_t a_width, std::uint32_t a_height, std::span<const std::span<const std::byte>> a_levels, const char* a_name)
-	{
-		EnsureHost();
-		return Imgui::MakeTexture(a_width, a_height, a_levels, a_name);
-	}
-
-	Binding BindingOf(const std::shared_ptr<Texture>& a_texture, int a_mip) { return Imgui::BindingOf(a_texture, a_mip); }
 
 	void DeclareProgram()
 	{

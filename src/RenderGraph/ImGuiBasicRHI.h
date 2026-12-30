@@ -4,7 +4,6 @@
 
 #include <cstdint>
 #include <memory>
-#include <span>
 
 struct ImDrawData;
 using RasterProgram = org::services::RasterProgram;
@@ -27,9 +26,6 @@ namespace RenderGraph::Frame
 /** @brief CS's adapter for OMS's Dear ImGui backend (ORGModuleServices/ImGui/ImGuiBackend.h), which runs ImGui as render graph passes. */
 namespace ImGuiBasicRHI
 {
-	/** @brief A full mip chain, with a view of all of it and one per level. */
-	using Texture = org::services::imgui::Texture;
-
 	/** @brief What a draw samples, and what keeps it alive. */
 	using Binding = org::services::imgui::Binding;
 
@@ -47,13 +43,6 @@ namespace ImGuiBasicRHI
 
 	/** @brief After a font reload, for example: ImGui recreates the textures next frame. */
 	void InvalidateTextures();
-
-	/** @brief RGBA8, one span per level, uploaded with the next Commit. Render thread. Null on failure. */
-	std::shared_ptr<Texture> MakeTexture(std::uint32_t a_width, std::uint32_t a_height, std::span<const std::span<const std::byte>> a_levels,
-		const char* a_name);
-
-	/** @brief a_mip -1 means the whole chain. */
-	Binding BindingOf(const std::shared_ptr<Texture>& a_texture, int a_mip);
 
 	/** @brief Render owner, before the overlay's client is declared. The pipeline follows the interface's target format, so HdrEnabled. */
 	void DeclareProgram();
