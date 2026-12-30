@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -167,10 +168,19 @@ namespace RenderGraph::UndeclaredAccess
 			return Outcome::Report;
 		}
 
-		[[noreturn]] void Raise(const std::source_location& a_where, std::string_view a_what, const Subject& a_subject)
+		/** @brief Stops the game where mismatches do (Frame::Driver::MismatchFatal). Other builds warn once per site and resource. */
+		void Raise(const std::source_location& a_where, std::string_view a_what, const Subject& a_subject)
 		{
-			Fatal("undeclared access",
-				fmt::format("{} at {} reads \"{}\" ({}: {}) {}; no pass declared it", a_what, SiteOf(a_where), a_subject.name, a_subject.type, a_subject.detail, ContextOf()));
+			const auto site = SiteOf(a_where);
+			const auto text = fmt::format("{} at {} reads \"{}\" ({}: {}) {}; no pass declared it", a_what, site, a_subject.name, a_subject.type,
+				a_subject.detail, ContextOf());
+			if (Frame::Driver::MismatchFatal())
+				Fatal("undeclared access", text);
+			static std::mutex s_mutex;
+			static std::set<std::string> s_logged;
+			std::scoped_lock lock(s_mutex);
+			if (s_logged.insert(fmt::format("{}|{}", site, a_subject.name)).second)
+				logger::warn("[ORG] undeclared access: {} (logged once per site and resource)", text);
 		}
 
 		void Check(ID3D11Resource* a_resource, const void* a_object, std::string_view a_what, const std::source_location& a_where)
