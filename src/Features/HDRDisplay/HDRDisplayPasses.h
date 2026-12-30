@@ -18,7 +18,7 @@ class HDRDisplayPasses : public RenderGraph::Port<HDRDisplayPasses>
 public:
 	static constexpr std::string_view kName = "HDR Display";
 
-	/** @brief At SetupResources, after the textures are declared. A failure is fatal. */
+	/** @brief At SetupResources. Declares the textures on DisplaySize. A failure is fatal. */
 	void Setup();
 
 	enum class Texture
@@ -29,9 +29,6 @@ public:
 		CleanOutput,  // the scene alone, for a screenshot taken with the menu open
 		Count
 	};
-
-	/** @brief Declares a persistent, published texture on DisplaySize, once a session. Another format later is fatal. */
-	void Declare(Texture a_texture, const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name);
 
 	/** @brief The UI texture's D3D11 export and its view. Null before it is declared. */
 	ID3D11Texture2D* UiTexture() const;

@@ -5,6 +5,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
+#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/UiTargets.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
@@ -22,7 +23,6 @@
 #include "Utils/Logging.h"
 
 #include <Render/LatchBlock.h>
-#include <rhi_helpers.h>
 
 #include "RenderGraph/Frame/Declare.h"
 
@@ -122,12 +122,6 @@ namespace
 		const auto& self = HDRDisplayPasses::Get();
 		const auto scene = self.Slot(Texture::Scene), output = self.Slot(Texture::Output), ui = self.Slot(Texture::Ui);
 		const auto program = a_state.program.Get(), clearProgram = a_state.clearProgram.Get();
-		// The present copies kFRAMEBUFFER's slot into the swap chain. Both have the swap chain's format.
-		if (const auto format = Twin(Texture::Output)->Desc().Format; a_key.backBuffer && a_key.backBuffer.Format() != rhi::helpers::ToRHI(format)) {
-			logger::error("[ORG] HDR Display: the back buffer (RHI format {}) and the output (DXGI format {}) differ in format",
-				static_cast<int>(a_key.backBuffer.Format()), static_cast<int>(format));
-			return nullptr;
-		}
 		// Each pass runs only when the commit opened its gate entry.
 		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::HDROutput, kClientId, kOrderBase, a_state.latch, a_state.gate);
 		builder.Add(Dispatch{ .name = "scene-clear", .program = clearProgram, .bindings = { Bind::Uav(scene) }, .gate = kSceneClearEntry });
@@ -149,10 +143,52 @@ namespace
 	}
 }
 
+namespace
+{
+	/** @brief The persistent, published textures. Their readers run only on HDR frames, so with HDR off each is one texel. */
+	void DeclareTextures()
+	{
+		using Texture = HDRDisplayPasses::Texture;
+		using GraphResources::Export;
+		struct Row
+		{
+			Texture texture;
+			const char* name;
+			DXGI_FORMAT format;
+			Export d3d11 = Export::None;
+		};
+		// The composite is copied into the back buffer, and a copy needs equal formats. The UI is SDR, and 8 bits round its near-black edges to zero.
+		const auto backBuffer = RenderGraph::Engine::Targets::FramebufferFormat();
+		const Row rows[] = {
+			{ Texture::Scene, "HDR::HdrTexture", DXGI_FORMAT_R16G16B16A16_FLOAT },
+			{ Texture::Output, "HDR::OutputTexture", backBuffer },
+			{ Texture::CleanOutput, "HDR::CleanOutput", backBuffer },
+			{ Texture::Ui, "HDR::UiTexture", DXGI_FORMAT_R8G8B8A8_UNORM, Export::RTV },
+		};
+		for (const auto& row : rows) {
+			const D3D11_TEXTURE2D_DESC desc{ .Width = 1,
+				.Height = 1,
+				.MipLevels = 1,
+				.ArraySize = 1,
+				.Format = row.format,
+				.SampleDesc = { .Count = 1 },
+				.Usage = D3D11_USAGE_DEFAULT,
+				.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET | D3D11_BIND_UNORDERED_ACCESS };
+			auto& twin = Twin(row.texture);
+			twin = RenderGraph::Frame::DeclareTexture2D(row.name, RenderGraph::Frame::DisplaySized(desc),
+				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = row.d3d11 }, RenderGraph::Frame::ExistsWhen(Vars::HdrEnabled()));
+			if (!twin->Versioned())
+				RenderGraph::Fatal(HDRDisplayPasses::kName, fmt::format("{} could not be declared on the render graph", row.name));
+			PublishedResources::Publish(*twin);
+		}
+	}
+}
+
 void HDRDisplayPasses::Setup()
 {
 	if (!BeginSetup())
 		return;
+	DeclareTextures();
 	auto state = std::make_unique<Impl>();
 	state->program = RenderGraph::Programs::Queue("HDRDisplay", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<OutputBlock>() });
 	state->latch = RenderGraph::MakeLatch("cs.hdr.latch", static_cast<std::uint32_t>(2 * sizeof(HDRDisplay::HDRDataCB)));
@@ -195,29 +231,6 @@ void HDRDisplayPasses::Setup()
 			logger::info("[ORG] HDR Display composes on the render graph from this frame ({}x{}, back buffer copy {})", a_key.display.width,
 				a_key.display.height, a_inputs.copies ? "on the graph" : "not on the graph");
 		});
-}
-
-void HDRDisplayPasses::Declare(Texture a_texture, const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name)
-{
-	auto& twin = Twin(a_texture);
-	if (twin) {
-		if (twin->Desc().Format != a_desc.Format)
-			Fatal(fmt::format("{} was declared in format {} and is asked for in format {}; a declared texture keeps its format", a_name,
-				static_cast<int>(twin->Desc().Format), static_cast<int>(a_desc.Format)));
-		return;
-	}
-	using GraphResources::Export;
-	const auto exported = a_texture == Texture::Ui ? Export::RTV : Export::None;
-	// Its readers run only on HDR frames, so with HDR off it is one texel.
-	twin = RenderGraph::Frame::DeclareTexture2D(a_name, RenderGraph::Frame::DisplaySized(a_desc),
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = exported },
-		RenderGraph::Frame::ExistsWhen(RenderGraph::Frame::Vars::HdrEnabled()));
-	if (!twin->Versioned())
-		Fatal(fmt::format("{} could not be declared on the render graph", a_name));
-	PublishedResources::Publish(*twin);
-	const auto& desc = twin->Desc();
-	logger::info("[ORG] HDR Display: {} is a graph texture ({}x{}, DXGI format {}), declared on the display size", a_name, desc.Width, desc.Height,
-		static_cast<int>(desc.Format));
 }
 
 ID3D11Texture2D* HDRDisplayPasses::UiTexture() const

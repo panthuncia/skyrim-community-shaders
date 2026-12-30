@@ -700,42 +700,7 @@ void HDRDisplay::SetupResources()
 
 	RefreshDisplayLuminance();
 
-	auto renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
-	auto& main = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
-
-	D3D11_TEXTURE2D_DESC texDesc{};
-	REX::W32::AsReal(main.texture)->GetDesc(&texDesc);
-
-	// Get the actual swap chain format for output texture
-	DXGI_FORMAT swapChainFormat = DXGI_FORMAT_R10G10B10A2_UNORM;  // HDR format
-	DXGI_SWAP_CHAIN_DESC scDesc;
-	if (SUCCEEDED(globals::d3d::swapChain->GetDesc(&scDesc))) {
-		swapChainFormat = scDesc.BufferDesc.Format;
-		logger::info("[HDR] Swap chain format: {} ({})", (int)swapChainFormat,
-			swapChainFormat == DXGI_FORMAT_R10G10B10A2_UNORM  ? "R10G10B10A2_UNORM (HDR10)" :
-			swapChainFormat == DXGI_FORMAT_R16G16B16A16_FLOAT ? "R16G16B16A16_FLOAT (scRGB)" :
-			swapChainFormat == DXGI_FORMAT_R8G8B8A8_UNORM     ? "R8G8B8A8_UNORM (SDR 8-bit)" :
-			swapChainFormat == DXGI_FORMAT_B8G8R8A8_UNORM     ? "B8G8R8A8_UNORM (SDR 8-bit)" :
-																"other");
-	}
-
-	auto& passes = HDRDisplayPasses::Get();
-	texDesc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-	passes.Declare(HDRDisplayPasses::Texture::Scene, texDesc, "HDR::HdrTexture");
-
-	// The composite is copied into the back buffer, and a copy needs equal formats. A shot's clean composite has the same one.
-	texDesc.Format = swapChainFormat;
-	passes.Declare(HDRDisplayPasses::Texture::Output, texDesc, "HDR::OutputTexture");
-	passes.Declare(HDRDisplayPasses::Texture::CleanOutput, texDesc, "HDR::CleanOutput");
-
-	// UI texture for separate UI rendering
-	// Use R8G8B8A8_UNORM (8-bit SDR) - vanilla UI is SDR and 8-bit precision
-	// naturally truncates near-black ghost bar artifacts to zero
-	texDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-	texDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-	passes.Declare(HDRDisplayPasses::Texture::Ui, texDesc, "HDR::UiTexture");
-
-	passes.Setup();
+	HDRDisplayPasses::Get().Setup();
 }
 
 void HDRDisplay::BeginRenderFrame()
