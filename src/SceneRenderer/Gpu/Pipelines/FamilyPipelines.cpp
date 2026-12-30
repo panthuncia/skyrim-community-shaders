@@ -47,16 +47,6 @@ namespace SceneRenderer
 			}
 	}
 
-	void DrawPipelines::Impl::RetryFamilyPrograms(const ShaderPrograms::Finished& a_finished)
-	{
-		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f) {
-			if (a_finished.drawFamilyForward[f])
-				lane.forward.RetryProgram(kDrawFamilyLaneSlots[f].forwardProgramId, [&](const auto& a_key) { TryRequestForward(a_key); });
-			if (a_finished.drawFamily[f])
-				TryRequestFamily(static_cast<Api::DrawFamily>(f));
-		}
-	}
-
 	void DrawPipelines::Impl::TryRequestFamily(Api::DrawFamily a_family)
 	{
 		const auto f = static_cast<std::size_t>(a_family);
@@ -80,7 +70,7 @@ namespace SceneRenderer
 		}
 		// Needs no engine state, so it compiles while that is still to come.
 		ProgramFailure programFailed;
-		const auto drawProgram = ShaderPrograms::Get().FindDrawFamily(a_family, *source, &programFailed);
+		const auto drawProgram = ShaderPrograms::Get().Find(ProgramId::DrawFamily(a_family), *source, &programFailed);
 		if (programFailed.failed) {
 			if (precompile.familyStartupOnly[f])
 				return ForgetStartupFamily(f, ProgramFailureReason(programFailed));
@@ -122,13 +112,14 @@ namespace SceneRenderer
 		const std::string id = fmt::format("dclf.{}", family.program.keyName);
 		const auto build = [device = device, zLayout = zLayout->GetHandle(), formats = inputTargets, blend, frontCCW = *input->frontCCW, colours = program.colours,
 							   visibility = program.build == Api::DrawFamilyBuild::VisibilityThenResolve,
-							   label = family.program.label](const ShaderPrograms::DrawProgram& a_program) {
-			const auto own = ProgramForBuild(a_program);
-			return BuildDrawFamily(device, zLayout, &own, colours, visibility, formats, blend, frontCCW, label);
+							   label = family.program.label](const ProgramList& a_programs) {
+			const auto own = a_programs.front()->ForBuild();
+			return BuildDrawFamily(device, zLayout, own, colours, visibility, formats, blend, frontCCW, label);
 		};
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*source), *drawProgram, [a_family, shader = source](ShaderPrograms::Rebuilt<ShaderPrograms::DrawProgram> a_done) { ShaderPrograms::Get().RebuildDrawFamily(a_family, *shader, std::move(a_done)); }, build);
+		const ProgramList programs{ drawProgram };
+		auto live = MakeLive(id, *source, { ProgramId::DrawFamily(a_family) }, programs, build);
 		t.requested = true;
-		RequestBuild([build, drawProgram] { return build(*drawProgram); },
+		RequestBuild([build, programs] { return build(programs); },
 			[completions = completions, f, live = std::move(live), manifestTag = DrawFamilyManifestTag(a_family),
 				manifestIdentity = std::move(manifestIdentity), manifestInputs = std::move(manifestInputs)](Artifact a_artifact) {
 				NoteBuild(a_artifact, manifestTag, manifestIdentity, manifestInputs);
@@ -210,20 +201,18 @@ namespace SceneRenderer
 		});
 	}
 
-	org::services::PipelinePayload DrawPipelines::Impl::BuildDrawFamily(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderPrograms::DrawProgram* a_program,
+	org::services::PipelinePayload DrawPipelines::Impl::BuildDrawFamily(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderProgram& a_program,
 		std::uint8_t a_colours, bool a_visibility, TargetFormats a_targets, rhi::BlendState a_blend, bool a_frontCCW, std::string_view a_label)
 	{
 		const bool second = a_colours == 2;
-		if (second != !a_program->vertex2.empty() || second != !a_program->pixel2.empty())
+		if (second != !a_program[StageRole::Vertex2].empty() || second != !a_program[StageRole::Pixel2].empty())
 			throw std::runtime_error(fmt::format("its program's second colour stages do not match its {} colour programs", a_colours));
-		auto stages = Parse<4>({ a_program->vertex, a_program->pixel, a_program->depthVertex, a_program->depthPixel });
-		for (std::size_t i = 0; i < stages.size(); ++i)
-			CheckPulledBindings(stages[i], i % 2 == 1);
-		if (second) {
-			const auto stages2 = Parse<2>({ a_program->vertex2, a_program->pixel2 });
-			CheckPulledBindings(stages2[0], false);
-			CheckPulledBindings(stages2[1], true);
-		}
+		for (const auto* stage : { &a_program[StageRole::Vertex], &a_program[StageRole::DepthVertex], &a_program[StageRole::Vertex2] })
+			if (!stage->empty())
+				CheckPulledBindings(stage->Reflection(), false);
+		for (const auto* stage : { &a_program[StageRole::Pixel], &a_program[StageRole::DepthPixel], &a_program[StageRole::Pixel2] })
+			if (!stage->empty())
+				CheckPulledBindings(stage->Reflection(), true);
 		struct Made
 		{
 			std::span<const std::byte> vertex;
@@ -232,8 +221,8 @@ namespace SceneRenderer
 			std::string_view name;
 		};
 		auto built = std::make_shared<FamilyBuilt>();
-		const std::array<Made, 3> made{ { { a_program->depthVertex, a_program->depthPixel, built->depth, "depth" },
-			{ a_program->vertex, a_program->pixel, built->colours[0], "colour" }, { a_program->vertex2, a_program->pixel2, built->colours[1], "colour 2" } } };
+		const std::array<Made, 3> made{ { { a_program[StageRole::DepthVertex], a_program[StageRole::DepthPixel], built->depth, "depth" },
+			{ a_program[StageRole::Vertex], a_program[StageRole::Pixel], built->colours[0], "colour" }, { a_program[StageRole::Vertex2], a_program[StageRole::Pixel2], built->colours[1], "colour 2" } } };
 		for (std::size_t p = 0; p < (second ? 3u : 2u); ++p) {
 			const bool colour = p > 0;
 			const bool resolve = colour && a_visibility;

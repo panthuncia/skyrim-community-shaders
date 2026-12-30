@@ -24,7 +24,6 @@
 
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "SceneRenderer/Gpu/Pipelines/DxilStages.h"
 #include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
 #include "SceneRenderer/Shading/EngineShaders.h"
@@ -45,14 +44,6 @@ namespace SceneRenderer
 {
 	inline namespace DrawPipelinesDetail
 	{
-		/** @brief Whether the program discards or writes depth, sample mask or memory. Such shadow pipelines draw after the others. */
-		inline bool DefersDepth(std::span<const std::byte> a_module)
-		{
-			if (DxilStages::IsDxil(a_module))
-				return DxilStages::Fragment(a_module).defersDepth;
-			const auto facts = org::services::SpirvFragment(a_module);
-			return !facts.known || facts.discards || facts.writesMemory || facts.exportsDepth || facts.exportsSampleMask;
-		}
 		inline constexpr std::uint32_t kMaxLoggedFailures = 8;
 
 		inline constexpr std::uint32_t kRecordAddressBinding = kDrawPushBinding;
@@ -150,7 +141,7 @@ namespace SceneRenderer
 		/** @brief Pipeline slots with equal keys share a depth pipeline, bucket and draw call. */
 		struct ZPipelineKey
 		{
-			std::uint64_t vertex = 0, pixel = 0;  // hashes of the modules, pixel 0 without a pixel stage
+			std::uint64_t vertex = 0, pixel = 0;  // the modules' hashes, pixel 0 without a pixel stage
 			std::uint32_t vertexBytes = 0, pixelBytes = 0;
 			std::uint32_t cull = 0, depthWrite = 0, depthFunc = 0;
 			std::uint32_t depthBias = 0, depthBiasClamp = 0, slopeScaledDepthBias = 0;  // the floats' bits
@@ -410,39 +401,10 @@ namespace SceneRenderer
 			std::uint64_t fingerprint = 0;
 			std::uint64_t builtFor = 0;  // its program's sources generation
 		};
-		/** @brief A rebuild makes the pipeline again only when its program changed or it is forced. */
-		template <class P, class RebuildProgram, class BuildPayload>
-		static std::shared_ptr<const Live> MakeLive(std::string a_id, std::string a_source, const P& a_program, RebuildProgram a_rebuildProgram, BuildPayload a_build)
-		{
-			auto live = std::make_shared<Live>();
-			live->desc.id = std::move(a_id);
-			live->desc.sources = { std::move(a_source) };
-			live->desc.rebuild = [a_rebuildProgram, a_build](const org::services::LiveRebuildRequest& a_request, org::services::LiveRebuildDone a_done) {
-				auto rebuilt = [a_request, a_build, a_done = std::move(a_done)](std::shared_ptr<const P> a_rebuilt, std::string a_error) {
-					if (!a_rebuilt)
-						return a_done({ .error = std::move(a_error) });
-					const std::uint64_t fingerprint = a_rebuilt->fingerprint;
-					if (fingerprint == a_request.fingerprint && !a_request.force)
-						return a_done({ .fingerprint = fingerprint });
-					// The program's last compile may have completed on any thread.
-					auto task = [a_request, a_rebuilt, a_build, a_done, fingerprint] {
-						if (a_request.Superseded())
-							return a_done({ .error = "superseded by a newer reload" });
-						try {
-							a_done({ .payload = a_build(*a_rebuilt), .fingerprint = fingerprint });
-						} catch (const std::exception& e) {
-							a_done({ .error = e.what() });
-						}
-					};
-					if (!BuildSubmitter(BuildKind::Reload)(task))
-						task();
-				};
-				a_rebuildProgram(ShaderPrograms::Rebuilt<P>{ std::move(rebuilt), a_request.superseded });
-			};
-			live->fingerprint = a_program.fingerprint;
-			live->builtFor = a_program.sourcesGeneration;
-			return live;
-		}
+		/** @brief Any thread. Makes a pipeline from its programs. Throws when it can't. */
+		using BuildPayload = std::function<org::services::PipelinePayload(const ProgramList&)>;
+		/** @brief a_programs are a_ids'. A rebuild makes the pipeline again only when one of them changed or it is forced. */
+		static std::shared_ptr<const Live> MakeLive(std::string a_id, const RE::BSShader& a_shader, std::vector<ProgramId> a_ids, const ProgramList& a_programs, BuildPayload a_build);
 		/** @brief Lane. Null without a registry. */
 		static std::shared_ptr<org::services::LivePipelineSlot> RegisterLive(const std::shared_ptr<const Live>& a_live, const org::services::PipelinePayload& a_payload)
 		{
@@ -493,7 +455,6 @@ namespace SceneRenderer
 			RenderGraph::Frame::EventQueue<RefractionDone, 16> refraction;
 			// Requests to the lane, and its engine state requests to the render thread.
 			RenderGraph::Frame::EventQueue<PipelineKey, 256> warmRequests;
-			RenderGraph::Frame::EventQueue<std::shared_ptr<PipelineCodeRequest>, 8> codeRequests;
 			RenderGraph::Frame::EventQueue<ShadowRequest, 1024> shadowRequests;
 			RenderGraph::Frame::EventQueue<ForwardPipelineKey, 256> forwardRequests;
 			std::array<std::atomic<bool>, kDrawFamilyLanes> familyRequest{};
@@ -683,7 +644,7 @@ namespace SceneRenderer
 			std::uint32_t failedEntries = 0;
 			Asked asked;
 			// Retried when their program finishes, and when an input changes.
-			ankerl::unordered_dense::map<std::uint64_t, std::vector<Key>> programWaiters;
+			ankerl::unordered_dense::map<ProgramId, std::vector<Key>, ProgramIdHash> programWaiters;
 			std::vector<Key> blocked;
 			std::uint32_t loggedFailures = 0;
 			// Per program family, so Lighting's failures cannot use up the log for another's.
@@ -709,7 +670,7 @@ namespace SceneRenderer
 				++failedEntries;
 			}
 			template <class Request>
-			void RetryProgram(std::uint64_t a_program, Request&& a_request)
+			void RetryProgram(const ProgramId& a_program, Request&& a_request)
 			{
 				const auto waiting = programWaiters.find(a_program);
 				if (waiting == programWaiters.end())
@@ -741,10 +702,8 @@ namespace SceneRenderer
 			std::shared_ptr<const FrameInput> input;
 			std::array<RE::BSShader*, kDrawFamilyLanes> drawFamilySource{};
 			ankerl::unordered_dense::set<std::uint32_t> statesAsked;
-			// For RequestCode, while CS_INTEL_GPU_CAPTURE is on.
-			ankerl::unordered_dense::map<PipelineKey, std::function<org::services::PipelinePayload()>, PipelineKeyHash> codeBuilds;
 			ankerl::unordered_dense::set<std::uint64_t> deferredStatesAsked;
-			ShaderPrograms::Finished finishedPrograms;
+			std::vector<ProgramId> finishedPrograms;
 			Versions<SetVersion> versions;
 			// By set index, null for a free one. Not necessarily published yet.
 			std::vector<org::services::PipelinePayload> setPipelines;
@@ -933,7 +892,6 @@ namespace SceneRenderer
 			static constexpr std::uint32_t kNoStageBase = ~0u;
 			std::atomic<std::uint32_t> stageBase{ kNoStageBase };
 			std::atomic<bool> ended{ false };
-			std::uint32_t stageCompiles = 0;
 			std::uint32_t otherTargets = 0;
 			std::string sources;
 			std::chrono::steady_clock::time_point startedAt;
@@ -1084,7 +1042,6 @@ namespace SceneRenderer
 		void TakeWarmRequests();
 		/** @brief True when a draw family's shader changed. */
 		bool TakeDrawFamilySources();
-		void TakeCodeRequests();
 		/** @brief The key's last scene user left. Older set versions keep its pipeline until their holders retire. */
 		void ReleaseMain(const PipelineKey& a_key);
 		void ReleaseIndex(std::uint32_t a_index);
@@ -1094,7 +1051,6 @@ namespace SceneRenderer
 		void TryRequestFamily(Api::DrawFamily a_family);
 		void TryRequestFamilies();
 		void TakeFamilyRequests();
-		void RetryFamilyPrograms(const ShaderPrograms::Finished& a_finished);
 		void TryRequestForward(const ForwardPipelineKey& a_key);
 		void TryRequestRefraction();
 		void TryRequestRefraction(Lane::Refraction& a_entry, bool a_lines);
@@ -1126,8 +1082,6 @@ namespace SceneRenderer
 		bool CreateDrawSignatures();
 		bool CreateFoliageLayouts(std::span<const rhi::LayoutBindingRange> a_d3d12);
 
-		// Set while a build is repeated for a code request. Create adds each colour pipeline's code.
-		static inline thread_local std::vector<PipelineCodeRequest::Code>* t_codes = nullptr;
 		/** @brief A pipeline description without vertex input. Create throws on failure. */
 		struct PipelineDesc
 		{
@@ -1194,16 +1148,7 @@ namespace SceneRenderer
 				// DXVK_PIPELINE_STATS logs statistics under this name.
 				const std::string label = fmt::format("DCLF {}", a_what);
 				rhi::vulkan::set_pipeline_statistics_label(label.c_str());
-				PipelineCodeRequest::Code code{ label, {} };
-				const bool wantsCode = t_codes && a_what.ends_with("color");
-				if (wantsCode)
-					rhi::vulkan::set_pipeline_cache_data_sink(&code.data);
 				const auto result = a_device.CreatePipeline(items, static_cast<std::uint32_t>(std::size(items)) - (hasPixel ? 0u : 1u), a_out);
-				if (wantsCode) {
-					rhi::vulkan::set_pipeline_cache_data_sink(nullptr);
-					if (!code.data.empty())
-						t_codes->push_back(std::move(code));
-				}
 				rhi::vulkan::set_pipeline_statistics_label(nullptr);
 				{
 					PipelineCensus::PipelineNote note;
@@ -1228,29 +1173,16 @@ namespace SceneRenderer
 			}
 		};
 
-		static std::uint64_t ModuleHash(std::span<const std::byte> a_module) { return ankerl::unordered_dense::detail::wyhash::hash(a_module.data(), a_module.size()); }
-
-		/** @brief Throws if one does not parse. */
-		template <std::size_t N>
-		static std::array<SpirvReflection, N> Parse(const std::array<std::span<const std::byte>, N>& a_modules)
-		{
-			std::array<SpirvReflection, N> out;
-			for (std::size_t i = 0; i < N; ++i)
-				if (!out[i].Parse(a_modules[i]))
-					throw std::runtime_error("not SPIR-V");
-			return out;
-		}
-
 		/** @brief A depth pipeline and one colour pipeline per colour program. */
-		static org::services::PipelinePayload BuildDrawFamily(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderPrograms::DrawProgram* a_program,
+		static org::services::PipelinePayload BuildDrawFamily(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderProgram& a_program,
 			std::uint8_t a_colours, bool a_visibility, TargetFormats a_targets, rhi::BlendState a_blend, bool a_frontCCW, std::string_view a_label);
 
 		/** @brief Draws to kREFRACTION_NORMALS alone with depth LESS_EQUAL and no writes (AE 106599). No culling: the pixel stage drops one-sided back faces. */
-		static org::services::PipelinePayload BuildRefraction(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, const ShaderPrograms::ShadowProgram* a_program,
+		static org::services::PipelinePayload BuildRefraction(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, const ShaderProgram& a_program,
 			DXGI_FORMAT a_format, DXGI_FORMAT a_depthFormat, std::uint8_t a_writeMask, bool a_frontCCW, bool a_lines);
 
 		/** @brief A second target, for first-person motion vectors, is written unblended, since those members are opaque. */
-		static org::services::PipelinePayload BuildForward(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderPrograms::ForwardProgram* a_program,
+		static org::services::PipelinePayload BuildForward(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderProgram& a_program,
 			ForwardTargets a_targets, rhi::CullMode a_cull, bool a_frontCCW, bool a_lines);
 
 		/** @brief Whether a forward key's draws write the TAA mask, as the engine's do. Effect's second output holds motion vectors, not the mask. */
@@ -1260,35 +1192,24 @@ namespace SceneRenderer
 		}
 		/** @brief A forward or decal key's pipelines. An attachment the pixel stage does not output keeps its contents. */
 		static org::services::PipelinePayload BuildForwardOrDecal(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
-			rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderPrograms::Program* a_program, TargetFormats a_targets,
+			rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderProgram& a_program, TargetFormats a_targets,
 			EngineState a_state, bool a_frontCCW);
 		/** @brief a_key's Z-prepass pipelines, shared with every live build of the same key. Throws on failure. */
 		static std::shared_ptr<const ZPipelines> ZPipelinesOf(rhi::Device a_device, const ZPipelineKey& a_key, const PipelineDesc& a_depth, const StageBinary& a_stage,
 			DXGI_FORMAT a_depthFormat, const std::string& a_name);
 		/** @brief The pipelines of a key drawn as foliage IDs. Throws on failure. */
-		static void BuildFoliage(rhi::Device a_device, const ShaderPrograms::Program& a_program, const PipelineDesc& a_depth, const std::string& a_keyName, Built& a_built);
+		static void BuildFoliage(rhi::Device a_device, const ShaderProgram& a_program, const PipelineDesc& a_depth, const std::string& a_keyName, Built& a_built);
 		/** @brief a_colour in the Z-prepass layout with the pulled stages, for plain draws. Throws on failure. */
-		static void BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, std::span<const std::byte> a_vertex, std::span<const std::byte> a_pixel,
+		static void BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const StageBinary& a_vertex, const StageBinary& a_pixel,
 			const PipelineDesc& a_colour, std::string_view a_name, Built& a_built, rhi::PipelinePtr Built::* a_into = &Built::pulledColour);
 
 		static org::services::PipelinePayload Build(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key,
-			const ShaderPrograms::Program* a_program, TargetFormats a_targets, EngineState a_state, bool a_frontCCW);
+			const ShaderProgram& a_program, TargetFormats a_targets, EngineState a_state, bool a_frontCCW);
 
-		/** @brief Every program a DeferredRanges key draws with, its own first. A reload builds all of them again. */
-		struct DeferredPrograms
-		{
-			std::vector<std::shared_ptr<const ShaderPrograms::Program>> programs;
-			// The oldest program's sources generation.
-			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
-		};
-		static std::shared_ptr<const DeferredPrograms> JoinDeferredPrograms(std::vector<std::shared_ptr<const ShaderPrograms::Program>> a_programs);
-		/** @brief a_done gets all the programs, or the first error, on the thread that finished the last one. */
-		static void RebuildDeferredPrograms(Api::ProgramFamily a_family, const std::vector<PipelineKey>& a_keys, const RE::BSShader& a_shader,
-			ShaderPrograms::Rebuilt<DeferredPrograms> a_done);
 		struct DeferredRangeBuild
 		{
 			bool drawn = false;
-			// Places in DeferredPrograms, 0 for the key's own.
+			// Places in the build's ProgramList, 0 for the key's own.
 			std::uint32_t program = 0;
 			std::uint32_t alternate = 0;  // 0 without one
 			DeferredEngineState state;
@@ -1297,11 +1218,11 @@ namespace SceneRenderer
 		};
 		/** @brief A pipeline per range the key draws in, and one per alternate program. Throws when one cannot be built, so the key draws nothing. */
 		static org::services::PipelinePayload BuildDeferred(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
-			rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const DeferredPrograms& a_programs,
+			rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ProgramList& a_programs,
 			const std::array<DeferredRangeBuild, Api::kDeferredRanges>& a_ranges, DXGI_FORMAT a_depthFormat, bool a_frontCCW);
 
 		/** @brief Depth only, LESS with writes. Two-sided casters are not culled, as in the engine's Utility pass. */
 		static org::services::PipelinePayload BuildShadow(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, ShadowPipelineKey a_key,
-			const ShaderPrograms::ShadowProgram* a_program, ShadowRasterState a_state);
+			const ShaderProgram& a_program, ShadowRasterState a_state);
 	};
 }

@@ -58,8 +58,6 @@ namespace Diagnostics::Capture
 		kOrderReports = -100,   // first: puts the reports so far into the log, before the others look
 		kOrderTelemetry = -90,  // after the reports
 		kOrderDefault = 0,
-		// Finish.
-		kOrderIntelCode = 10,  // after the Intel counters, whose measurement it waits for
 	};
 
 	struct Section

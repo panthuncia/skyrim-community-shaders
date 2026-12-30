@@ -113,9 +113,6 @@ The counters are measured after the window, so the player must stay in the game 
 
 - `passes.csv`: a row per pass, with the average of one run. The counters are read in groups, each in frames of its own, so compare rates and not last
   digits. `counters.csv` lists every counter this GPU has.
-- `isa/`: a few pipelines' machine code, those that most objects use, listed in `isa/index.csv`. Each `.bin` file is the data of a Vulkan pipeline
-  cache that holds only that pipeline. Intel's driver stores the code there in a layout it doesn't document. `python tools/intel-isa.py <zip>` finds
-  each stage by the instruction count in the log's `PipelineStats` lines, and writes its assembly on any PC with an Intel graphics driver.
 
 ## The capture's frame folder
 

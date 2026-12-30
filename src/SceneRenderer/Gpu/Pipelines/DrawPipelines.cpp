@@ -313,6 +313,47 @@ namespace SceneRenderer
 		DrawPipelines::Get().impl->DrainLane();
 	}
 
+	std::shared_ptr<const DrawPipelines::Impl::Live> DrawPipelines::Impl::MakeLive(std::string a_id, const RE::BSShader& a_shader, std::vector<ProgramId> a_ids,
+		const ProgramList& a_programs, BuildPayload a_build)
+	{
+		const auto fingerprintOf = [](const ProgramList& a_list) {
+			std::uint64_t fingerprint = 0;
+			for (const auto& program : a_list)
+				fingerprint = (fingerprint ^ program->fingerprint) * 0x100000001b3ull;
+			return fingerprint;
+		};
+		auto live = std::make_shared<Live>();
+		live->desc.id = std::move(a_id);
+		live->desc.sources = { ShaderPrograms::SourcePathOf(a_shader) };
+		live->desc.rebuild = [shader = &a_shader, ids = std::move(a_ids), build = std::move(a_build), fingerprintOf](const org::services::LiveRebuildRequest& a_request, org::services::LiveRebuildDone a_done) {
+			auto rebuilt = [a_request, build, fingerprintOf, a_done = std::move(a_done)](ProgramList a_rebuilt, std::string a_error) {
+				if (a_rebuilt.empty())
+					return a_done({ .error = std::move(a_error) });
+				const std::uint64_t fingerprint = fingerprintOf(a_rebuilt);
+				if (fingerprint == a_request.fingerprint && !a_request.force)
+					return a_done({ .fingerprint = fingerprint });
+				// The last compile may have completed on any thread.
+				auto task = [a_request, a_rebuilt, build, a_done, fingerprint] {
+					if (a_request.Superseded())
+						return a_done({ .error = "superseded by a newer reload" });
+					try {
+						a_done({ .payload = build(a_rebuilt), .fingerprint = fingerprint });
+					} catch (const std::exception& e) {
+						a_done({ .error = e.what() });
+					}
+				};
+				if (!BuildSubmitter(BuildKind::Reload)(task))
+					task();
+			};
+			ShaderPrograms::Get().Rebuild(ids, *shader, { std::move(rebuilt), a_request.superseded });
+		};
+		live->fingerprint = fingerprintOf(a_programs);
+		live->builtFor = std::numeric_limits<std::uint64_t>::max();
+		for (const auto& program : a_programs)
+			live->builtFor = std::min(live->builtFor, program->sourcesGeneration);
+		return live;
+	}
+
 	void DrawPipelines::Impl::DrainLane()
 	{
 		DCLF_ZONE("CS.DCLF.PipelineLane");
@@ -331,7 +372,6 @@ namespace SceneRenderer
 		inputsChanged = TakeDrawFamilySources() || inputsChanged;
 		TakeUsedKeys();
 		TakeWarmRequests();
-		TakeCodeRequests();
 		completions->shadowRequests.Drain([&](ShadowRequest&& a_request) {
 			precompile.shadow.startupOnly.erase(a_request.viewKey);
 			if (s.asked.try_emplace(a_request.viewKey, a_request).second) {
@@ -372,25 +412,21 @@ namespace SceneRenderer
 		// Tried every pass. Cheap once requested, built or failed.
 		TryRequestFamilies();
 		TryRequestRefraction();
-		// Loop until none, because a fully cached program finishes with no completion to wake the lane.
+		// Loop until none, since a program whose stages are there already is finished when it is asked for.
 		auto& finished = l.finishedPrograms;
 		for (;;) {
-			finished.Clear();
+			finished.clear();
 			ShaderPrograms::Get().UpdateLane(finished);
-			if (finished.Empty())
+			if (finished.empty())
 				break;
-			// Family program ids are distinct from Lighting ones, so their keys share the map.
-			for (const auto& ids : finished.families)
-				finished.lighting.insert(finished.lighting.end(), ids.begin(), ids.end());
-			for (const std::uint64_t id : finished.lighting)
-				l.RetryProgram(id, [&](const auto& a_key) { TryRequest(a_key); });
-			for (const std::uint32_t technique : finished.shadow)
-				s.RetryProgram(technique, [&](const auto& a_key) { TryRequestShadow(a_key); });
-			for (const std::uint64_t id : finished.forward)
-				f.RetryProgram(id, [&](const auto& a_key) { TryRequestForward(a_key); });
-			RetryFamilyPrograms(finished);
-			if (!finished.shadow.empty())
-				TryRequestRefraction();
+			for (const auto& program : finished) {
+				l.RetryProgram(program, [&](const auto& a_key) { TryRequest(a_key); });
+				s.RetryProgram(program, [&](const auto& a_key) { TryRequestShadow(a_key); });
+				f.RetryProgram(program, [&](const auto& a_key) { TryRequestForward(a_key); });
+			}
+			// These keep no list of waiting keys.
+			TryRequestFamilies();
+			TryRequestRefraction();
 		}
 		// Before this pass's admissions publish the sets.
 		AdoptLivePipelines();

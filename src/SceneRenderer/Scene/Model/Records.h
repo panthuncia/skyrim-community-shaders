@@ -155,7 +155,7 @@ namespace SceneRenderer
 
 	struct PipelineKey : Api::ProgramKey
 	{
-		// PipelinePermutation's first two words. The pulled stages are compiled for them (ShaderPrograms::ProgramDescriptorsOf).
+		// PipelinePermutation's first two words. The pulled stages are compiled for them (ProgramId::Of).
 		std::uint32_t runtimeVertex = 0;
 		std::uint32_t runtimePixel = 0;
 
