@@ -29,25 +29,6 @@ namespace SceneRenderer
 			std::weak_ptr<const void> owner;
 			std::uint32_t index = Lookups::kNone;
 		};
-		struct Stats
-		{
-			std::uint64_t requested = 0;  // views asked of the import lane
-			std::uint64_t answered = 0;
-			std::uint64_t givenUp = 0;  // answers that the texture could not be taken over
-			std::uint64_t stale = 0;   // answers to a request made before a reset
-			std::uint64_t cached = 0;  // views served from the cache
-			std::uint64_t resolved = 0;
-			std::uint64_t retired = 0;     // entries dropped with their slot
-			std::uint64_t versioned = 0;   // VersionMaterialBindings
-			std::uint64_t followed = 0;    // pinless: resolved again for a moved view (FollowRelocatedTextures)
-			std::uint64_t superseded = 0;  // pinless: a move superseded the import meanwhile, so asked again
-		};
-		struct Work
-		{
-			std::uint64_t sealed = 0;          // owner blocks (GpuTextures::Seal)
-			std::uint64_t sealShared = 0;      // blocks shared with another slot of the material
-			std::uint64_t waitersDeduped = 0;  // a slot already waiting on the view
-		};
 
 		// A slot whose new views are still requested keeps its previous binding (HeldSlotStep).
 		std::vector<std::uint8_t> held;
@@ -79,8 +60,6 @@ namespace SceneRenderer
 		ankerl::unordered_dense::map<const DCLF::HeightBounds::Pyramid*, HeightWaiter> heightWaiters;
 		DCLF::HeightBounds::Replies heightReplies{ &WakeSceneTextureReply };
 		std::uint32_t heightSerial = 0;  // HeightBounds::WantedSerial of the last pass
-		Stats stats;
-		Work work;
 
 		void MarkChanged(std::uint32_t a_slot)
 		{

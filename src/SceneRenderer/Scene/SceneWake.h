@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstdint>
 
 namespace SceneRenderer
@@ -56,10 +55,6 @@ namespace SceneRenderer
 		}
 		return false;
 	}
-	inline constexpr std::array<const char*, static_cast<std::size_t>(SceneWake::Count)> kSceneWakeNames{ "frame input", "attach", "detach",
-		"hidden", "leaf swap", "property values", "alpha values", "property event", "switch", "texture reply",
-		"catalog", "load drain", "captures", "channel", "holders", "publication taken" };
-
 	/**
 	 * @brief Any thread, after the push it announces. A wake while a pass runs queues one more. Does nothing before StartScenePump, while
 	 * passes run inline, or for engine events during a load screen.
@@ -69,8 +64,6 @@ namespace SceneRenderer
 	inline void WakeSceneTextureReply() { WakeScenePass(SceneWake::TextureReply); }
 	/** @brief Holds the engine events' wakes. */
 	void SetScenePassLoading(bool a_loading);
-	/** @brief Pushes that did not wake, made inside the frame's render. */
-	std::array<std::uint64_t, static_cast<std::size_t>(SceneWake::Count)> TakeScenePassDeferred();
 
 	/** @brief Folds this thread's wakes into one when the outermost batch ends. */
 	class ScenePassWakeBatch

@@ -42,7 +42,7 @@ namespace SceneRenderer::SceneCapture
 		// Bits of +0x109 written every frame: 0x40 by the cull (AE 70270), 0x20 by strip particles and the cell update pass (AE 18894).
 		constexpr std::uint8_t kFade109FrameBits = 0x60;
 
-		std::atomic<std::uint64_t> materialsFreed{ 0 }, materialsUncounted{ 0 };
+		std::atomic<std::uint64_t> materialsFreed{ 0 };
 
 		bool NonFixedBody(const RE::NiAVObject& a_object)
 		{
@@ -537,8 +537,6 @@ namespace SceneRenderer::SceneCapture
 			const auto taken = MaterialPort::TakeMaterial(property);
 			if (taken.freed)
 				materialsFreed.fetch_add(1, std::memory_order_relaxed);
-			else if (taken.material && !taken.referenced)
-				materialsUncounted.fetch_add(1, std::memory_order_relaxed);
 			a_out.properties.push_back(CaptureProperty(property, taken.freed ? nullptr : taken.material, taken.referenced));
 			if (!taken.referenced)
 				return;
@@ -698,8 +696,8 @@ namespace SceneRenderer::SceneCapture
 			::GetCurrentThreadId(), reading.name, static_cast<const void*>(a_object), line + 1 == kLines ? " (later ones are not logged)" : "");
 	}
 
-	MaterialsNotRead TakeMaterialsNotRead()
+	std::uint64_t TakeMaterialsFreed()
 	{
-		return { materialsFreed.exchange(0, std::memory_order_relaxed), materialsUncounted.exchange(0, std::memory_order_relaxed) };
+		return materialsFreed.exchange(0, std::memory_order_relaxed);
 	}
 }

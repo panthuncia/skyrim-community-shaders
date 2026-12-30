@@ -79,8 +79,7 @@ namespace SceneRenderer::Scene
 			bool actorOwned = false;
 			bool ownerResolved = false;
 			Ineligible accumulateReason = Ineligible::None;
-			std::uint64_t accumulateReasonPass = 0;  // a join failed for a verdict of this pass
-			std::uint32_t slot = kNoObjectSlot;      // its object record's, kNoObjectSlot without one
+			std::uint32_t slot = kNoObjectSlot;  // its object record's, kNoObjectSlot without one
 			// The node whose bound decides sun caster candidacy, fixed while the geometry is tracked. listedRoot is cleared on unlisting.
 			const RE::NiAVObject* entryRoot = nullptr;
 			std::uint32_t layerSlot = kNoObjectSlot;

@@ -12,7 +12,6 @@ namespace DCLF::Diagnostics
 			Observation o;
 			o.parity = ::Switches::On("CS_DCLF_PARITY");
 			o.stats = ::Switches::On("CS_DCLF_STATS");
-			o.profile = ::Switches::On("CS_DCLF_PROFILE");
 			o.releaseGuard = ::Switches::On("CS_DCLF_RELEASE_GUARD");
 			return o;
 		}

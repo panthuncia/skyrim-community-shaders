@@ -189,34 +189,15 @@ namespace SceneRenderer
 		int exceptions = std::uncaught_exceptions();
 	};
 
-	struct ScenePartScope
-	{
-		double& sum;
-		double& frame;
-		std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-
-		ScenePartScope(double& a_sum, double& a_frame) :
-			sum(a_sum), frame(a_frame) {}
-		~ScenePartScope()
-		{
-			const double elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-			sum += elapsed;
-			frame += elapsed;
-		}
-		ScenePartScope(const ScenePartScope&) = delete;
-		ScenePartScope& operator=(const ScenePartScope&) = delete;
-	};
-
 	/**
 	 * @brief The pass's snapshot of the classify inputs, on whichever thread evaluates. A pool worker also takes the frame globals
 	 * and scene work flags, which are per thread. An engine read there without a lease is counted.
 	 */
 	struct Scene::Coordinator::ShardScope
 	{
-		ShardScope(const Coordinator& a_store, bool a_worker, MirrorReadStats* a_mirror = nullptr) :
+		ShardScope(const Coordinator& a_store, bool a_worker) :
 			inputs(&a_store.passClassifyInputs),
-			worker(a_worker),
-			sink(std::exchange(mirrorReadSink, a_mirror ? a_mirror : mirrorReadSink))
+			worker(a_worker)
 		{
 			if (!worker)
 				return;
@@ -230,7 +211,6 @@ namespace SceneRenderer
 				Snapshot::CopyGroup::sceneWork = engineMarked;
 				sceneWorkThread = marked;
 			}
-			mirrorReadSink = sink;
 		}
 		ShardScope(const ShardScope&) = delete;
 		ShardScope& operator=(const ShardScope&) = delete;
@@ -241,42 +221,5 @@ namespace SceneRenderer
 		bool worker = false;
 		bool marked = false;
 		bool engineMarked = false;
-		MirrorReadStats* sink = nullptr;
-	};
-
-// For the rest of the enclosing block. One per block.
-#define DCLF_SCENE_PART(a_part, a_zone)                                                           \
-	DCLF_ZONE(a_zone);                                                                            \
-	ScenePartScope scenePartScope(stats.scenePartMs[static_cast<std::size_t>(ScenePart::a_part)], \
-		stats.scenePartFrameMs[static_cast<std::size_t>(ScenePart::a_part)])
-
-	/** @brief Attributes the time since the last call to a BuildPart. Without CS_DCLF_PROFILE=1 it makes no clock calls. */
-	struct PartTimer
-	{
-		std::array<double, static_cast<std::size_t>(BuildPart::Count)>* parts = nullptr;
-		std::array<double, static_cast<std::size_t>(BuildPart::Count)>* phaseParts = nullptr;
-		std::chrono::steady_clock::time_point last;
-
-		explicit PartTimer(std::array<double, static_cast<std::size_t>(BuildPart::Count)>& a_parts,
-			std::array<double, static_cast<std::size_t>(BuildPart::Count)>* a_phaseParts = nullptr)
-		{
-			if (DCLF::Diagnostics::Observe().profile) {
-				parts = &a_parts;
-				phaseParts = a_phaseParts;
-				last = std::chrono::steady_clock::now();
-			}
-		}
-
-		void Add(BuildPart a_part)
-		{
-			if (!parts)
-				return;
-			const auto now = std::chrono::steady_clock::now();
-			const double elapsed = std::chrono::duration<double, std::milli>(now - last).count();
-			(*parts)[static_cast<std::size_t>(a_part)] += elapsed;
-			if (phaseParts)
-				(*phaseParts)[static_cast<std::size_t>(a_part)] += elapsed;
-			last = now;
-		}
 	};
 }

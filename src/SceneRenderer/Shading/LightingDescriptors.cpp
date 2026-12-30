@@ -329,10 +329,8 @@ namespace SceneRenderer
 			// One Utility RENDER_NORMAL pass (hint 4) drawn into the refraction normals after the world, none past its LOD fade's end. A material alpha of
 			// 0 registers nothing, so it is refused. GetRenderPasses tests refraction before the decal flags, so a refracting decal is not a decal.
 			if (f & (Bit(Flag::kRefraction) | Bit(Flag::kTempRefraction))) {
-				if (a_layer || a_property.materialAlpha <= 0.0f) {
-					a_out.rejectedTechnique = kRefractionReject;
+				if (a_layer || a_property.materialAlpha <= 0.0f)
 					return Ineligible::Technique;
-				}
 				a_out.decalGroup = a_out.decalBlendMode = a_out.decalWriteMode = 0;
 				a_out.terrainGroup = 0;
 				a_out.refraction = true;
@@ -386,10 +384,8 @@ namespace SceneRenderer
 			std::uint64_t f)
 		{
 			const std::uint32_t technique = SelectLightingTechnique(f);
-			if (!IsSupportedTechnique(technique)) {
-				a_out.rejectedTechnique = technique;
+			if (!IsSupportedTechnique(technique))
 				return Ineligible::Technique;
-			}
 
 			std::uint32_t d = technique << 24;
 			// Without colours in the mesh the shader takes white.

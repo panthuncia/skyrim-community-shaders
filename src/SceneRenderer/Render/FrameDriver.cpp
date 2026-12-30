@@ -852,8 +852,7 @@ namespace SceneRenderer
 			return false;
 		occlusionAsked |= 1u << a_map;
 		const std::uint8_t phase = Extensions::OcclusionMapOf(a_map).phase;
-		auto& view = Scene::FrameView::Get();
-		const auto set = view.FrameClaims();
+		const auto set = Scene::FrameView::Get().FrameClaims();
 		std::string_view missing;
 		bool ready = false;
 		if (!set || !(set->drawn & phase))
@@ -862,8 +861,6 @@ namespace SceneRenderer
 			ready = IndirectDraws::Get().OcclusionReady(a_map, missing);
 		if (!missing.empty())
 			LoadHold::NoteUndrawable(LoadHold::View::Occlusion, fmt::format("occlusion map {} cannot be drawn: {}", a_map, missing));
-		// Occluders still joining the map's phase are left out until they join.
-		occlusionFrames.joining[a_map] += ready && view.SetLacking(phase) > 0 ? 1 : 0;
 		occlusionWanted |= ready ? 1u << a_map : 0u;
 		return ready;
 	}
@@ -875,21 +872,13 @@ namespace SceneRenderer
 		const std::uint32_t bit = 1u << a_map;
 		if (occlusionDrawn & bit)
 			return true;
-		++occlusionFrames.empty[a_map];
+		++occlusionEmpty[a_map];
 		// OcclusionReady already named what a map it did not take lacks.
 		const bool taken = occlusionTaken & bit;
 		if (taken || !(occlusionAsked & bit))
 			LoadHold::NoteUndrawable(LoadHold::View::Occlusion,
 				fmt::format("occlusion map {} was {}", a_map, taken ? "taken for the shadow epoch, which did not draw it" : "not set up at the shadow maps"));
 		return false;
-	}
-
-	FrameDriver::OcclusionFrames FrameDriver::TakeOcclusionFrames()
-	{
-		auto frames = std::exchange(occlusionFrames, OcclusionFrames{});
-		for (std::uint32_t map = 0; map < Extensions::kOcclusionMaps; ++map)
-			frames.lacking[map] = Scene::FrameView::Get().SetLacking(Extensions::OcclusionMapOf(map).phase);
-		return frames;
 	}
 
 	void FrameDriver::BeforeOpaquePass()

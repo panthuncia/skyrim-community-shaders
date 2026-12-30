@@ -271,7 +271,7 @@ namespace SceneRenderer::Api
 			return subtree;
 		}
 		std::vector<std::pair<RE::BSGeometry*, Ineligible>> found;
-		coordinator.MirrorSubtree(a_root, Ineligible::None, found, subtree.lacking);
+		subtree.lacking = coordinator.MirrorSubtree(a_root, Ineligible::None, found);
 		subtree.placed = coordinator.FindCategoryNode(static_cast<RE::NiAVObject*>(const_cast<void*>(a_root)), nullptr) != nullptr;
 		for (const auto& [geometry, reason] : found) {
 			if (coordinator.tracked.contains(geometry))

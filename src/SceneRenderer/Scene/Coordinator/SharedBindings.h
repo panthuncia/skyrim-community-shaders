@@ -29,10 +29,8 @@ namespace SceneRenderer
 		{
 			kProjected,
 			kMask,
-			kShadow,
-			kKinds
+			kShadow
 		};
-		static constexpr std::array<const char*, kKinds> kKindNames{ "projected", "shadow mask", "shadow textures" };
 
 		/** @brief As a native ProjectedUV draw bound them. */
 		struct ProjectedCapture
@@ -48,18 +46,6 @@ namespace SceneRenderer
 		struct ShadowTexture
 		{
 			bool pending = true;
-		};
-		struct Stats
-		{
-			std::array<std::uint64_t, kKinds> requested{};  // by the first kind that asked
-			std::array<std::uint64_t, kKinds> answered{};   // drained, by every kind that waited on the view
-			std::array<std::uint64_t, kKinds> givenUp{};
-			std::array<std::uint64_t, kKinds> cached{};  // served from a kept answer
-			std::uint64_t stale = 0;                     // answers to a request made before a reset
-			std::uint64_t shadowAdded = 0, shadowRemoved = 0;
-			std::uint64_t projectedCaptures = 0;  // new ones taken
-			std::uint64_t fixedPublished = 0;     // new ones taken
-			std::uint64_t writtenShared = 0, writtenShadow = 0;
 		};
 
 		std::shared_ptr<const ProjectedCapture> projectedSeen;  // the last seen
@@ -78,6 +64,5 @@ namespace SceneRenderer
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, DCLF::GpuTextures::Binding> arrived;
 		std::uint64_t cookie = 1;                                      // of the requests since the last reset
 		DCLF::GpuTextures::Replies replies{ &WakeSceneTextureReply };  // an answer wakes the scene pump
-		Stats stats;
 	};
 }

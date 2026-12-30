@@ -29,7 +29,6 @@ namespace SceneRenderer::Scene
 		TechniqueConstants fog;
 		EvaluateTechnique(0, fog);
 		MergeFrameFog(fog, frameCapture.fog, fogWritten);
-		++shadingFrames;
 	}
 
 	FrameView::ProjectedTextures FrameView::ProjectedTextures::Of(const RE::BSGraphics::State* a_state)

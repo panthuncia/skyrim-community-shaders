@@ -19,7 +19,6 @@ namespace SceneRenderer::Scene
 		std::shared_ptr<const Lookups> publishedLookups;
 		std::shared_ptr<const PipelineCatalog> publishedCatalog;
 		Lookups::Key publishedLookupsKey{};
-		std::uint64_t lookupsChunkCopies = 0;
 		// Texture imports requested during a load, so the bindings made after it find them in the import registry.
 		struct LoadPrewarm
 		{

@@ -87,7 +87,6 @@ namespace SceneRenderer::Scene
 		materialViewPins.clear();
 		bindQueue.clear();
 		membershipWitness = ~0u;
-		materialMember.clear();
 		// The next shadow index rebuild must publish additions even if an SRV address recurs.
 		shadowTextures.Reset();
 		shadowKeys.Reset();
@@ -101,7 +100,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::CheckObjectSlots()
 	{
-		stats.slotViolations = 0;
 		for (std::size_t o = 0; o < tables.objects.size(); ++o) {
 			const auto& object = tables.objects[o];
 			if (object.flags & kObjectNoBindings)
@@ -117,7 +115,7 @@ namespace SceneRenderer::Scene
 				what = "material slot not a member's";
 			if (!what)
 				continue;
-			++stats.slotViolations;
+			++defects.slotViolations;
 			// A dangling slot is a defect: fatal in development builds. Release counts it.
 			const auto* geometry = tables.objectGeometry[o];
 			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::SceneMismatch, ::RenderGraph::Frame::SegmentId::Count,
@@ -260,13 +258,7 @@ namespace SceneRenderer::Scene
 			pipelineIndex.erase(tables.pipelines[a_slot]);
 			tables.SetPipelineUsed(a_slot, false);
 		});
-		freed += tables.materialSlots.DrainUnreferenced([&](std::uint32_t a_slot) {
-			ClearMaterialSlot(a_slot);
-			++stats.materialCacheEvicted;
-			if (a_slot < materialMember.size() && std::exchange(materialMember[a_slot], 0))
-				++stats.materialEvictedMember;
-		});
-		stats.slotsSwept += freed;
+		freed += tables.materialSlots.DrainUnreferenced([&](std::uint32_t a_slot) { ClearMaterialSlot(a_slot); });
 		if (freed)
 			slotsFreedThisFrame = true;
 	}
@@ -319,23 +311,21 @@ namespace SceneRenderer::Scene
 		const auto slot = std::exchange(a_entry.layerSlot, kNoObjectSlot);
 		if (slot == kNoObjectSlot || slot >= tables.objects.size() || tables.objectGeometry[slot] != a_entry.geometry.get() || !tables.IsLayer(slot))
 			return;
-		FreeObjectSlot(slot, "layer slot released");
+		FreeObjectSlot(slot);
 	}
 
-	void Coordinator::FreeObjectSlot(std::uint32_t a_slot, const char* a_why)
+	void Coordinator::FreeObjectSlot(std::uint32_t a_slot)
 	{
 		shadowSetsDirty = true;
 		shadowDirtySlots.push_back(a_slot);
-		if (IsResidentSlot(a_slot)) {
-			DropResidentSlot(a_slot, false, a_why);
-			++residentStats.released;
-		}
+		if (IsResidentSlot(a_slot))
+			DropResidentSlot(a_slot, false);
 		ComponentsSlotReleased(a_slot);
 		tables.ResetObject(a_slot);
 		tables.RetireObject(a_slot);
 	}
 
-	void Coordinator::ReleaseObjectSlot(Tracked& a_entry, const char* a_why)
+	void Coordinator::ReleaseObjectSlot(Tracked& a_entry)
 	{
 		ReleaseLayerSlot(a_entry);
 		const auto slot = std::exchange(a_entry.slot, kNoObjectSlot);
@@ -346,14 +336,14 @@ namespace SceneRenderer::Scene
 			shadowDirtySlots.push_back(slot);
 			return;
 		}
-		FreeObjectSlot(slot, a_why);
+		FreeObjectSlot(slot);
 	}
 
-	void Coordinator::EraseTracked(RE::BSGeometry* a_geometry, const char* a_why)
+	void Coordinator::EraseTracked(RE::BSGeometry* a_geometry)
 	{
 		ReleaseHiddenHold(a_geometry);
 		if (const auto it = tracked.find(a_geometry); it != tracked.end()) {
-			ReleaseObjectSlot(it->second, a_why);
+			ReleaseObjectSlot(it->second);
 			MoveBucket(it->second, Ineligible::Count);
 			UnlistDependents(it->first, it->second, true);
 			ListEffectData(it->first, false);
@@ -386,7 +376,7 @@ namespace SceneRenderer::Scene
 				if (it->second.layerSlot == slot)
 					it->second.layerSlot = kNoObjectSlot;
 			}
-			FreeObjectSlot(slot, "not written by a full walk");
+			FreeObjectSlot(slot);
 		}
 		tables.liveObjects = tables.CountLive();
 	}

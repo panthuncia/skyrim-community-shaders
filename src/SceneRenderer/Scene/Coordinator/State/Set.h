@@ -15,10 +15,6 @@ namespace SceneRenderer::Scene
 		std::vector<std::uint8_t> setWaitingMark;
 		std::vector<std::uint32_t> setQueue;
 		std::vector<std::uint8_t> setQueueMark;
-		std::vector<std::uint8_t> setLacking;            // per slot: occluder and reflection phases it takes part in without being a member
-		std::array<std::uint32_t, 3> setLackingCount{};  // per occlusion map, then the reflection
-		std::vector<std::uint8_t> setPartialMark;        // per slot: out of the set with some phases ready
-		std::uint32_t setPartialCount = 0;
 		LogCursor claimCheckCursor;
 		std::uint32_t claimCheckLookups = 0;  // development builds: Lookups::generation at the last check
 		// Claims whose tables do not draw them. A defect.
@@ -59,9 +55,8 @@ namespace SceneRenderer::Scene
 		{
 			std::uint8_t phases = 0;  // every phase it takes part in once ready for all, else 0
 			bool wait = false;
-			bool partial = false;
-			std::array<WaitReason, 8> whys{};
-			std::uint8_t whyCount = 0;
+			WaitReason why{};        // the first it waits for
+			std::uint8_t cause = 0;  // the readiness sources of all it waits for
 		};
 	};
 }

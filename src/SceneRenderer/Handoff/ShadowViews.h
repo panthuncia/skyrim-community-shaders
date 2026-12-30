@@ -44,7 +44,6 @@ namespace SceneRenderer
 		Lines,  // a line list. The shadow pipelines draw triangles
 		Count
 	};
-	const char* ShadowRejectName(ShadowReject a_reason);
 
 	/** @brief A BSSubIndexTriShape whose Lighting property has the LOD object flags. */
 	inline bool IsLodObject(std::uint64_t a_flags, std::uint8_t a_type)

@@ -6,7 +6,7 @@
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 
-// The held material captures, their evaluations, and the signatures' applications.
+// The held material captures, their evaluations, and the records to write again.
 
 namespace SceneRenderer::Scene
 {
@@ -23,15 +23,6 @@ namespace SceneRenderer::Scene
 		ankerl::unordered_dense::set<const RE::BSShaderMaterial*> materialsUnnamed;
 		std::uint64_t materialCaptureFloor = 0;                                // every capture numbered below it was taken
 		ChangeOrder::LateValues<MaterialWrites::TextureLoaded> textureLoaded;  // kept while an older capture may still come
-		struct MaterialSnapshotStats
-		{
-			std::uint64_t captured = 0, replaced = 0, stale = 0, aged = 0, made = 0, uncovered = 0, missing = 0;
-			std::uint64_t deduped = 0, transformsOnly = 0, relisted = 0;
-			std::uint64_t fieldsMoved = 0;
-			std::array<std::uint32_t, MaterialPort::kMaxMaterialBytes / 4> wordMoved{};
-			const void* fieldsMovedVtable = nullptr;
-			std::array<std::pair<const void*, std::uint32_t>, 8> fieldsMovedBy{};  // by vtable, the first eight seen
-		} materialSnapshotStats;
 		struct MaterialEvaluation
 		{
 			enum class Outcome : std::uint8_t
@@ -68,13 +59,7 @@ namespace SceneRenderer::Scene
 		std::vector<const RE::BSShaderMaterial*> materialRewritesPending;
 		// The frame inputs the records were made with.
 		std::optional<MaterialPort::FrameComponentsWitness> materialsMadeFor;
-		struct MaterialRecordStats
-		{
-			std::uint64_t passes = 0, captured = 0, rewritten = 0, retried = 0, uncovered = 0, transformsWatched = 0;
-			std::uint64_t evaluationsPooled = 0, poolRounds = 0, joinPrepared = 0, joinInline = 0;
-		} materialRecordStats;
-		std::uint32_t materialReportWindow = ~0u;  // sceneFrame / Reports::Interval() when the material lines were last printed
-		// Joined materials without a capture, each counted once as a miss until one arrives.
+		// Joined materials without a capture, each noted once as a miss until one arrives.
 		ankerl::unordered_dense::set<const RE::BSShaderMaterial*> materialMissNoted;
 		// Joins whose material the port did not cover, such as a face material still without its tint map. The material's next capture with
 		// other fields binds them again.

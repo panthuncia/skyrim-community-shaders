@@ -57,9 +57,6 @@ namespace SceneRenderer::Extensions
 				for (std::uint32_t b = 0; b < a_table.viewBitsOfPhaseBit.size(); ++b)
 					if (mask & (1u << b))
 						a_table.viewBitsOfPhases[mask] |= a_table.viewBitsOfPhaseBit[b];
-			a_table.lackingPhases = { a_shadow.maps[kOcclusionSky].phase, a_shadow.maps[kOcclusionPrecipitation].phase, a_views.lodPhases };
-			for (const auto phase : a_table.lackingPhases)
-				a_table.lackingMask |= phase;
 		}
 	}
 

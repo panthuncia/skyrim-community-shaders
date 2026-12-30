@@ -18,7 +18,7 @@ namespace SceneRenderer::Scene
 		/** @brief Their property's record has effect data (EffectDataShapes.h). Changed since the last list was published. */
 		ankerl::unordered_dense::map<const RE::BSGeometry*, RE::NiPointer<RE::BSGeometry>> effectDataShapes;  // holder: DCLF.Coordinator.EffectDataShapes
 		bool effectDataShapesChanged = false;
-		std::uint64_t unownedRoots = 0;  // roots handed out unlisted, a defect
+		bool unownedRootLogged = false;  // a root handed out unlisted, a defect
 		// Without its last dependent the root is a key that may be gone.
 		ankerl::unordered_dense::map<const RE::NiAVObject*, const void*> rootReference;
 		ankerl::unordered_dense::map<const void*, const RE::NiAVObject*> referenceRoot;

@@ -309,6 +309,7 @@ namespace SceneRenderer
 		// Shared by the pipelines of a technique. Never freed: there are a few dozen.
 		std::vector<std::uint32_t> techniqueKeys;
 		ankerl::unordered_dense::map<std::uint32_t, std::uint32_t> techniqueRow;
+		bool TechniqueShadowMask(std::size_t a_pipeline) const { return (techniqueKeys[pipelineTechnique[a_pipeline]] & 1u) != 0; }
 		/**
 		 * @brief The three shared tables keep their slots across frames. A slot lives while objects reference it, and the drain runs before the
 		 * loop, so no object of the frame points at a reused one. Only a slot in a used set has engine pointers that are safe to evaluate.

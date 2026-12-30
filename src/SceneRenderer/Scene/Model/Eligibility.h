@@ -47,7 +47,7 @@ namespace SceneRenderer::Eligibility
 	}
 
 	/** @brief Without the per-frame checks. */
-	Ineligible Static(const SceneCapture::LeafView& a_leaf, LightingDescriptors* a_descriptors, const AccumulatedPass* a_accumulated = nullptr);
+	Ineligible Static(const SceneCapture::LeafView& a_leaf, LightingDescriptors* a_descriptors = nullptr, const AccumulatedPass* a_accumulated = nullptr);
 	/** @brief It has no triangles, or a material alpha of 0, for which GetRenderPasses registers no pass. */
 	inline bool EmptyLayer(const SceneCapture::LeafView& a_leaf)
 	{

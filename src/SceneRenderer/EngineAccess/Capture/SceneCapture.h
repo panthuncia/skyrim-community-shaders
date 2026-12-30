@@ -472,10 +472,6 @@ namespace SceneRenderer::SceneCapture
 	/** @brief a_child in its slot of a_parent's list, and the fields that follow from the list. */
 	Update CaptureChildEdit(const RE::NiNode& a_parent, const RE::NiAVObject& a_child, std::uint64_t a_sequence);
 
-	/** @brief The captures since the last call that left out a material: a freed one (vtable outside every module), or one with a count of zero. */
-	struct MaterialsNotRead
-	{
-		std::uint64_t freed = 0, uncounted = 0;
-	};
-	MaterialsNotRead TakeMaterialsNotRead();
+	/** @brief Pinning captures since the last call that met a freed material, whose vtable lies outside every module. */
+	std::uint64_t TakeMaterialsFreed();
 }

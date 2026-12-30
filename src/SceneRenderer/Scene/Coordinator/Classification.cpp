@@ -17,13 +17,9 @@ namespace SceneRenderer::Scene
 {
 	RE::NiNode* Coordinator::FindCategoryNode(RE::NiAVObject* a_object, Ineligible* a_parentReason, bool* a_unmirrored) const
 	{
-		constexpr auto kRead = static_cast<std::size_t>(MirrorRead::CategoryNode);
-		++MirrorReads().reads[kRead];
 		Ineligible reason = Ineligible::None;
 		bool unmirrored = false;
 		RE::NiNode* found = MirrorCategoryNode(a_object, reason, unmirrored);
-		if (unmirrored)
-			++MirrorReads().unmirrored[kRead];
 		if (a_unmirrored)
 			*a_unmirrored = unmirrored;
 		if (found && a_parentReason)
@@ -107,10 +103,8 @@ namespace SceneRenderer::Scene
 		// Pins are taken only at a capture's first application. A forced diff of an applied capture finds them let go of.
 		if (capture->generation > categoryPinsGeneration) {
 			categoryPinsGeneration = capture->generation;
-			for (const auto& pin : capture->pins) {
+			for (const auto& pin : capture->pins)
 				batchPins.insert_or_assign(pin.get(), pin.get());
-				++referenceStats.pins;
-			}
 		}
 		viewRoots = capture->viewRoots;
 		const auto& current = capture->nodes;
@@ -160,7 +154,6 @@ namespace SceneRenderer::Scene
 	{
 		const auto& current = a_capture.nodes;
 		const auto& currentRoots = a_capture.roots;
-		auto& a = attachStats;
 		std::vector<RE::BSGeometry*> stale;
 		auto portalStale = [&](RE::BSGeometry* a_geometry, const RE::NiNode* a_category) {
 			const void* top = a_geometry;
@@ -174,10 +167,8 @@ namespace SceneRenderer::Scene
 		};
 		std::vector<const RE::NiNode*> scanned;
 		for (const auto& [key, members] : categoryMembers.Lists())
-			if (auto* node = static_cast<RE::NiNode*>(const_cast<void*>(key)); !current.contains(node)) {  // lifetime-ok: a key
-				++a.categoriesLeft;
+			if (auto* node = static_cast<RE::NiNode*>(const_cast<void*>(key)); !current.contains(node))  // lifetime-ok: a key
 				scanned.push_back(node);
-			}
 		const std::size_t gone = scanned.size();
 		if (a_removedRoot)
 			for (const auto& [root, entry] : alwaysRenderRoots)
@@ -192,16 +183,14 @@ namespace SceneRenderer::Scene
 				const auto entry = tracked.find(geometry);
 				if (entry == tracked.end() || entry->second.categoryNode != scanned[i])
 					continue;
-				a.rootsLeftScanned += i >= gone ? 1 : 0;
 				if (i < gone || portalStale(geometry, scanned[i]))
 					stale.push_back(geometry);
 			}
 		}
-		a.categoryMembersDropped += stale.size();
 		for (auto* geometry : stale) {
 			// A member the mirror still records stays attached. The world's end drops every category, and a load keeps what stays loaded, such as
 			// the worldspace's LOD, so a walk of its category appearing again takes it through its record pins.
-			EraseTracked(geometry, "category root left");
+			EraseTracked(geometry);
 		}
 	}
 
@@ -215,7 +204,7 @@ namespace SceneRenderer::Scene
 			// From its mirror record, written by the attaches that made them. Their references come from the record pins.
 			const auto* record = mirror.Node(node);
 			if (!record) {
-				++categoryChildrenMissing;
+				++defects.categoryChildrenMissing;
 				Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::Unmirrored, node);
 				continue;
 			}
@@ -239,33 +228,6 @@ namespace SceneRenderer::Scene
 	{
 		if (a_tracked.categoryNode)
 			categoryMembers.Remove(a_tracked.categoryNode, a_geometry);
-	}
-
-	std::string Coordinator::TakeAttachLine()
-	{
-		auto& a = attachStats;
-		const bool anyKind = std::ranges::any_of(a.mirrorKindEvents, [](std::uint64_t a_events) { return a_events != 0; });
-		if (!a.mirrorBatches && !a.geometryRounds && !a.categoriesLeft && !anyKind && !a.structuralEvents)
-			return {};
-		std::string line = fmt::format(
-			"[DCLF] attach burst: mirror {} batches, {} captures prepared ({} batches on the pool), {} records, prepare {:.2f} ms, apply {:.2f} ms; subtree geometries "
-			"{} rounds ({} on the pool), {} prepared ({} on the pool); category nodes left {}, members dropped {}, portal-category members scanned {}",
-			a.mirrorBatches, a.mirrorCaptures, a.mirrorPooled, a.mirrorRecords, a.mirrorPrepareMs, a.mirrorApplyMs, a.geometryRounds, a.geometryPooled, a.geometries,
-			a.geometriesPooled, a.categoriesLeft, a.categoryMembersDropped, a.rootsLeftScanned);
-		std::string kinds;
-		static constexpr std::array<const char*, AttachStats::kMirrorKinds> kKindNames{ "captures", "evictions", "detaches", "gates", "updates" };
-		for (std::size_t k = 0; k < AttachStats::kMirrorKinds; ++k)
-			if (a.mirrorKindEvents[k])
-				kinds += fmt::format("{}{} {} {:.2f} ms", kinds.empty() ? "" : ", ", kKindNames[k], a.mirrorKindEvents[k], a.mirrorKindMs[k]);
-		line += fmt::format("; mirror apply by kind: {}; replays skipped {}, walked {}; updates kept {}, let go {}", kinds.empty() ? "none" : kinds, a.replaysSkipped,
-			a.replaysWalked, a.updatesKept, a.updatesForgotten);
-		line += fmt::format("; attach/detach: {} events, sun ancestors {:.2f} ms, merges {:.2f} ms, detached geometries {} ({} erased) {:.2f} ms; leaf holds {} of {} keys {:.2f} ms",
-			a.structuralEvents, a.ancestorMs, a.mergeMs, a.detachedGeometries, a.detachedErased, a.detachMs, a.leafHolds, a.leafKeys, a.leafMs);
-		// Late detaches: records a detach left to a newer capture, and held detaches pushed ahead of a capture of their root.
-		if (const auto before = SceneTracker::TakeHeldDetachesBeforeCapture(); a.detachKeptNewer || a.orphans || before)
-			line += fmt::format("; detaches older than a capture: {} records kept, {} held detaches pushed before a capture of their root, {} subtrees taken out that no detach named", a.detachKeptNewer, before, a.orphans);
-		a = {};
-		return line;
 	}
 
 	const void* Coordinator::MirrorSunEntry(const void* a_geometry) const
@@ -356,11 +318,9 @@ namespace SceneRenderer::Scene
 				NoteResidentTouched(a_slot);
 			auto next = FromPin<RE::BSShaderProperty>(a_pin);
 			if (a_key && !next) {
-				++referenceStats.propertiesRefused;
-				if (referenceStats.firstPropertyRefused.empty())
-					referenceStats.firstPropertyRefused = fmt::format("property {} of geometry {}", a_key, static_cast<const void*>(a_entry.geometry.get()));
-			} else if (next) {
-				++referenceStats.properties;
+				++defects.propertiesUnpinned;
+				if (defects.firstProperty.empty())
+					defects.firstProperty = fmt::format("property {} of geometry {}", a_key, static_cast<const void*>(a_entry.geometry.get()));
 			}
 			HandBack(std::move(a_held));
 			a_held = std::move(next);
@@ -370,26 +330,19 @@ namespace SceneRenderer::Scene
 		const void* fadeNode = a_keys.fadeNode;
 		if (a_entry.fadeNodeRef.get() != fadeNode) {
 			HandBack(std::move(a_entry.fadeNodeRef));
-			if (fadeNode && (a_entry.fadeNodeRef = FromPin<RE::NiAVObject>(a_keys.fadeNodePin)))
-				++referenceStats.fadeNodes;
-			else if (fadeNode)
+			if (fadeNode && !(a_entry.fadeNodeRef = FromPin<RE::NiAVObject>(a_keys.fadeNodePin)))
 				AcquireFadeNode(a_entry, fadeNode, "a capture");
 		}
 	}
 
 	bool Coordinator::AcquireFadeNode(Tracked& a_entry, const void* a_node, const char* a_path)
 	{
-		auto& r = referenceStats;
 		const auto* key = static_cast<const RE::NiAVObject*>(a_node);
-		if ((a_entry.fadeNodeRef = Pinned(key))) {
-			++r.fadeNodes;
+		if ((a_entry.fadeNodeRef = Pinned(key)))
 			return true;
-		}
-		++r.fadeNodesRefused;
 		// A shared model's property names the fade node of the instance cloned last, so use that root's owner.
 		if (const auto owner = rootOwners.find(key); owner != rootOwners.end() && owner->second) {
 			a_entry.fadeNodeRef = owner->second;
-			++r.fadeNodesFromRoots;
 			return true;
 		}
 		// An attach pins the nodes on its geometries' chains, so a pin missing there is a coverage gap. Off the chain the property names another
@@ -399,21 +352,18 @@ namespace SceneRenderer::Scene
 		for (const void* at = geometry ? mirror.Parent(geometry) : nullptr; at && !ancestor; at = mirror.Parent(at))
 			ancestor = at == a_node;
 		if (ancestor) {
-			++r.fadeNodesMissing;
+			++defects.fadeNodesUnpinned;
 			Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::FadeNode, a_node);
-		} else {
-			++r.fadeNodesOffChain;
-		}
-		if (r.fadeNodeNamed < 4) {
-			++r.fadeNodeNamed;
-			const auto* leafRecord = geometry ? mirror.Node(geometry) : nullptr;
-			const auto* nodeRecord = mirror.Node(a_node);
-			r.fadeNodeFirst += fmt::format("{}'{}' {}: fade node '{}' {} ({}{}), {} the geometry's mirror chain, wanted at {}, the batch {} pins", r.fadeNodeFirst.empty() ? "" : "; ",
-				leafRecord ? leafRecord->name.c_str() : "", static_cast<const void*>(geometry), nodeRecord ? nodeRecord->name.c_str() : "", a_node,
-				!nodeRecord ? "no record" : (nodeRecord->kind & SceneCapture::kKindTree) ? "a tree node" :
-										(nodeRecord->kind & SceneCapture::kKindFadeNode) ? "a fade node" :
-																						   "another node",
-				nodeRecord && nodeRecord->userData ? ", a reference's" : "", ancestor ? "on" : "off", a_path, batchPins.empty() ? "had no" : fmt::format("had {}", batchPins.size()));
+			if (defects.firstFadeNode.empty()) {
+				const auto* leafRecord = mirror.Node(geometry);
+				const auto* nodeRecord = mirror.Node(a_node);
+				defects.firstFadeNode = fmt::format("'{}' {}: fade node '{}' {} ({}{}), wanted at {}, the batch had {} pins", leafRecord ? leafRecord->name.c_str() : "",
+					static_cast<const void*>(geometry), nodeRecord ? nodeRecord->name.c_str() : "", a_node,
+					!nodeRecord ? "no record" : (nodeRecord->kind & SceneCapture::kKindTree) ? "a tree node" :
+											(nodeRecord->kind & SceneCapture::kKindFadeNode) ? "a fade node" :
+																							   "another node",
+					nodeRecord && nodeRecord->userData ? ", a reference's" : "", a_path, batchPins.size());
+			}
 		}
 		return false;
 	}
@@ -446,10 +396,8 @@ namespace SceneRenderer::Scene
 			reference = FromPin<RE::BSGeometry>(a_prep.geometryPin);
 		if (!reference) {
 			// Nothing holds it, because it left or a pin is missing.
-			++referenceStats.refused;
 			if (mirror.Node(a_geometry))
 				Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::Unpinned, a_geometry, [&] { return DescribeUnpinned(a_geometry, a_categoryNode); });
-			++MirrorReads().reads[static_cast<std::size_t>(MirrorRead::Reference)];
 			return;
 		}
 		const bool inserted = it == tracked.end();
@@ -460,7 +408,7 @@ namespace SceneRenderer::Scene
 		const auto* ownerReference = a_prep.ownerReference;
 		const bool newOwner = !inserted && entry.ownerReference != ownerReference;
 		if (newOwner) {
-			ReleaseObjectSlot(entry, "identity replaced");
+			ReleaseObjectSlot(entry);
 			entry.ownerResolved = false;
 			entry.entryClassResolved = false;
 			sceneIdentity.Leave(entry.ownerReference);
@@ -469,22 +417,6 @@ namespace SceneRenderer::Scene
 			entry.identity = sceneIdentity.Next();
 			entry.groupIdentity = ownerReference ? sceneIdentity.Join(ownerReference) : entry.identity;
 			entry.ownerReference = ownerReference;
-		}
-		if (inserted) {
-			if (const auto erased = erasedByDetach.find(a_geometry); erased != erasedByDetach.end()) {
-				// A load moves many at once.
-				constexpr std::uint32_t kSplitMoveLines = 2, kSplitMoveWindow = 600;
-				if (sceneFrame / kSplitMoveWindow != splitWindow) {
-					splitWindow = sceneFrame / kSplitMoveWindow;
-					splitLines.clear();
-				}
-				++splitMoves;
-				if (splitLines[a_prep.ownerReference]++ < kSplitMoveLines)
-					logger::warn("[DCLF] split move: '{}' {} (reference {}) erased by a detach at frame {} and tracked again at frame {} ({} so far)",
-						a_geometry->name.c_str() ? a_geometry->name.c_str() : "", static_cast<const void*>(a_geometry), static_cast<const void*>(a_prep.ownerReference),
-						erased->second, sceneFrame, splitMoves);
-				erasedByDetach.erase(erased);
-			}
 		}
 		// The engine moved the object to another room. The joins write it only when they evaluate the object again.
 		if (entry.ancestorKey != a_prep.ancestorKey) {
@@ -500,8 +432,8 @@ namespace SceneRenderer::Scene
 			const auto* head = a_prep.source;
 			if (entry.sourceRef.get() != head) {
 				HandBack(std::move(entry.sourceRef));
-				if (head && !(entry.sourceRef = FromPin<RE::NiNode>(a_prep.sourcePin)))
-					++referenceStats.refused;
+				if (head)
+					entry.sourceRef = FromPin<RE::NiNode>(a_prep.sourcePin);
 			}
 		}
 		if (entry.categoryNode != a_categoryNode) {
@@ -512,7 +444,7 @@ namespace SceneRenderer::Scene
 		entry.categoryNode = a_categoryNode;
 		// Every tracked geometry came through an attach the mirror recorded. One without a record is a hook coverage gap.
 		if (!a_prep.mirrored) {
-			++geometriesUnmirrored;
+			++defects.geometriesUnmirrored;
 			Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::Unmirrored, a_geometry);
 		}
 		entry.parentReason = a_parentReason;
@@ -520,7 +452,6 @@ namespace SceneRenderer::Scene
 		entry.candidateFrame = 0;
 		{
 			UnlistDependents(a_geometry, entry, true);
-			++MirrorReads().reads[static_cast<std::size_t>(MirrorRead::SunEntry)];
 			entry.entryRoot = static_cast<const RE::NiAVObject*>(a_prep.sunEntry);
 			if (entry.entryRoot && !OwnRoot(entry.entryRoot))
 				entry.entryRoot = nullptr;
@@ -558,11 +489,8 @@ namespace SceneRenderer::Scene
 
 		// The mirror may name a geometry the engine has since freed, so each reference is its capture's pin, taken at the merge.
 		std::vector<std::pair<RE::BSGeometry*, Ineligible>> found;
-		bool lacking = false;
-		++MirrorReads().reads[static_cast<std::size_t>(MirrorRead::Subtree)];
-		MirrorSubtree(a_root, reasonAbove, found, lacking);
-		if (lacking)
-			++MirrorReads().unmirrored[static_cast<std::size_t>(MirrorRead::Subtree)];
+		// What it still lacks comes with an event of its own.
+		(void)MirrorSubtree(a_root, reasonAbove, found);
 		a_out.geometries.resize(found.size());
 		for (std::size_t i = 0; i < found.size(); ++i) {
 			a_out.geometries[i].geometry = found[i].first;
@@ -572,7 +500,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::PrepareGeometry(RE::BSGeometry* a_geometry, Ineligible a_reason, const RE::NiNode* a_category, GeometryPrep& a_out) const
 	{
-		// Keys only. Entry reads are counted at the merge.
+		// Keys only.
 		a_out = GeometryPrep{};
 		a_out.geometry = a_geometry;
 		a_out.reason = a_reason;
@@ -617,7 +545,7 @@ namespace SceneRenderer::Scene
 		if (!a_prep.category) {
 			// The attach that made the missing record had no hook, a coverage gap.
 			if (a_prep.unmirrored && a_prep.source == SubtreeSource::CategoryWalk) {
-				++subtreesUnmirrored;
+				++defects.subtreesUnmirrored;
 				Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::Unmirrored, a_prep.root);
 			}
 			return;
@@ -629,76 +557,49 @@ namespace SceneRenderer::Scene
 	void Coordinator::PrepareSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots, bool a_parallel, std::vector<SubtreePrep>& a_out)
 	{
 		const std::size_t count = a_roots.size();
-		const std::size_t chunks = (count + kSubtreeGrain - 1) / kSubtreeGrain;
-		auto& f = fanoutStats;
-		f.subtreeParallelRounds += a_parallel ? 1 : 0;
-		f.subtreeParallelRoots += a_parallel ? count : 0;
 		a_out.resize(count);
-		// Geometry prepares get their own chunks, so a few large attaches reach the pool though their roots are few.
-		std::vector<MirrorReadStats> counters(chunks);
-		std::vector<MirrorReadStats> geometryCounters;
-		{
-			DCLF_ZONE("CS.DCLF.Scene.SubtreesFanout");
-			const auto start = std::chrono::steady_clock::now();
-			auto walk = [&](std::size_t a_begin, std::size_t a_end) {
-				ShardScope scope(*this, a_parallel, &counters[a_begin / kSubtreeGrain]);
-				for (std::size_t i = a_begin; i < a_end; ++i)
-					PrepareSubtreeWalk(a_roots[i].first, a_roots[i].second, a_out[i]);
-			};
-			if (a_parallel) {
-				::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.Subtrees", count, kSubtreeGrain, walk);
-			} else {
-				for (std::size_t begin = 0; begin < count; begin += kSubtreeGrain)
-					walk(begin, std::min(count, begin + kSubtreeGrain));
-			}
-			auto& index = subtreeGeometryIndex;
-			index.clear();
-			for (std::uint32_t p = 0; p < a_out.size(); ++p)
-				if (a_out[p].category)
-					for (std::uint32_t g = 0; g < a_out[p].geometries.size(); ++g)
-						index.emplace_back(p, g);
-			const std::size_t geometries = index.size();
-			const bool pool = geometries && UsePool(geometries, kGeometryFanoutMin);
-			auto& a = attachStats;
-			a.geometryRounds += geometries ? 1 : 0;
-			a.geometryPooled += pool ? 1 : 0;
-			a.geometries += geometries;
-			a.geometriesPooled += pool ? geometries : 0;
-			geometryCounters.resize((geometries + kGeometryGrain - 1) / kGeometryGrain);
-			auto body = [&](std::size_t a_begin, std::size_t a_end) {
-				DCLF_ZONE("CS.DCLF.Scene.SubtreeGeometriesShards");
-				ShardScope scope(*this, pool, &geometryCounters[a_begin / kGeometryGrain]);
-				for (std::size_t i = a_begin; i < a_end; ++i) {
-					auto& prep = a_out[index[i].first];
-					auto& geometry = prep.geometries[index[i].second];
-					PrepareGeometry(geometry.geometry, geometry.reason, prep.category, geometry);
-				}
-			};
-			if (pool) {
-				::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.SubtreeGeometries", geometries, kGeometryGrain, body);
-			} else {
-				for (std::size_t begin = 0; begin < geometries; begin += kGeometryGrain)
-					body(begin, std::min(geometries, begin + kGeometryGrain));
-			}
-			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-			AddScenePartMs(ScenePart::SubtreesFanout, ms);
-			f.subtreePrepareMs += ms;
+		DCLF_ZONE("CS.DCLF.Scene.SubtreesFanout");
+		auto walk = [&](std::size_t a_begin, std::size_t a_end) {
+			ShardScope scope(*this, a_parallel);
+			for (std::size_t i = a_begin; i < a_end; ++i)
+				PrepareSubtreeWalk(a_roots[i].first, a_roots[i].second, a_out[i]);
+		};
+		if (a_parallel) {
+			::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.Subtrees", count, kSubtreeGrain, walk);
+		} else {
+			for (std::size_t begin = 0; begin < count; begin += kSubtreeGrain)
+				walk(begin, std::min(count, begin + kSubtreeGrain));
 		}
-		for (auto& chunk : counters)
-			MergeMirrorReads(chunk);
-		for (auto& chunk : geometryCounters)
-			MergeMirrorReads(chunk);
-		for (const auto& prep : a_out)
-			f.subtreeGeometries += prep.geometries.size();
+		// Geometry prepares get their own chunks, so a few large attaches reach the pool though their roots are few.
+		auto& index = subtreeGeometryIndex;
+		index.clear();
+		for (std::uint32_t p = 0; p < a_out.size(); ++p)
+			if (a_out[p].category)
+				for (std::uint32_t g = 0; g < a_out[p].geometries.size(); ++g)
+					index.emplace_back(p, g);
+		const std::size_t geometries = index.size();
+		const bool pool = geometries && UsePool(geometries, kGeometryFanoutMin);
+		auto body = [&](std::size_t a_begin, std::size_t a_end) {
+			DCLF_ZONE("CS.DCLF.Scene.SubtreeGeometriesShards");
+			ShardScope scope(*this, pool);
+			for (std::size_t i = a_begin; i < a_end; ++i) {
+				auto& prep = a_out[index[i].first];
+				auto& geometry = prep.geometries[index[i].second];
+				PrepareGeometry(geometry.geometry, geometry.reason, prep.category, geometry);
+			}
+		};
+		if (pool) {
+			::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.SubtreeGeometries", geometries, kGeometryGrain, body);
+		} else {
+			for (std::size_t begin = 0; begin < geometries; begin += kGeometryGrain)
+				body(begin, std::min(geometries, begin + kGeometryGrain));
+		}
 	}
 
 	void Coordinator::AddSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots)
 	{
 		if (a_roots.empty())
 			return;
-		auto& f = fanoutStats;
-		++f.subtreeRounds;
-		f.subtreeRoots += a_roots.size();
 		// Merges never write what a prepare reads.
 		[[maybe_unused]] const std::uint64_t mirrorWrites = mirror.Writes();
 		[[maybe_unused]] const std::size_t categories = categoryNodes.size();
@@ -706,26 +607,21 @@ namespace SceneRenderer::Scene
 		PrepareSubtrees(a_roots, UsePool(a_roots.size(), kSubtreeFanoutMin), subtreePreps);
 		{
 			DCLF_ZONE("CS.DCLF.Scene.SubtreesMerge");
-			const auto start = std::chrono::steady_clock::now();
 			for (auto& prep : subtreePreps)
 				MergeSubtree(prep);
-			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-			AddScenePartMs(ScenePart::SubtreesMerge, ms);
-			f.subtreeMergeMs += ms;
 		}
 		assert(mirror.Writes() == mirrorWrites && categoryNodes.size() == categories && alwaysRenderRoots.size() == portalRoots);
 	}
 
-	void Coordinator::MirrorSubtree(const void* a_root, Ineligible a_reason, std::vector<std::pair<RE::BSGeometry*, Ineligible>>& a_out, bool& a_unmirrored) const
+	bool Coordinator::MirrorSubtree(const void* a_root, Ineligible a_reason, std::vector<std::pair<RE::BSGeometry*, Ineligible>>& a_out) const
 	{
 		// Switch selections were caught up at ingestion.
-		if (ForEachMirror(mirror, a_root, a_reason, [&](const void* a_key, const SceneCapture::NodeRecord& a_record, Ineligible a_above, Ineligible& a_below) {
-				if (a_record.kind & SceneCapture::kKindGeometry)
-					a_out.emplace_back(static_cast<RE::BSGeometry*>(const_cast<void*>(a_key)), a_above);
-				else if (a_record.kind & SceneCapture::kKindNode)
-					a_below = Eligibility::CombineParentReasons(a_above, Eligibility::ParentReasonOf(a_record));
-			}))
-			a_unmirrored = true;
+		return ForEachMirror(mirror, a_root, a_reason, [&](const void* a_key, const SceneCapture::NodeRecord& a_record, Ineligible a_above, Ineligible& a_below) {
+			if (a_record.kind & SceneCapture::kKindGeometry)
+				a_out.emplace_back(static_cast<RE::BSGeometry*>(const_cast<void*>(a_key)), a_above);
+			else if (a_record.kind & SceneCapture::kKindNode)
+				a_below = Eligibility::CombineParentReasons(a_above, Eligibility::ParentReasonOf(a_record));
+		});
 	}
 
 	bool Coordinator::HiddenForWalk(const void* a_object, const SceneCapture::NodeRecord& a_record) const

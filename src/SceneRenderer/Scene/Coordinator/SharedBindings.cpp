@@ -27,7 +27,6 @@ namespace SceneRenderer::Scene
 		FollowRelocatedSharedTextures();
 		if (auto capture = channels.projectedPosted.Load(); capture != sb.projectedSeen) {
 			sb.projectedSeen = std::move(capture);
-			++sb.stats.projectedCaptures;
 			ResolveProjectedBindings(0xf);
 		} else if (sb.projectedPending && (answeredKinds & (1u << SharedBindings::kProjected))) {
 			ResolveProjectedBindings(sb.projectedPending);
@@ -75,21 +74,12 @@ namespace SceneRenderer::Scene
 		// An owner's last release runs on the cleanup queue, never on this thread.
 		std::uint32_t answeredKinds = 0;
 		sb.replies.Drain([&](DCLF::GpuTextures::Reply&& a_reply) {
-			if (a_reply.cookie != sb.cookie) {
-				++sb.stats.stale;
+			if (a_reply.cookie != sb.cookie)
 				return;
-			}
 			std::uint32_t kinds = 0;
 			if (const auto it = sb.inFlight.find(a_reply.view); it != sb.inFlight.end()) {
 				kinds = it->second;
 				sb.inFlight.erase(it);
-			}
-			for (std::uint32_t kind = 0; kind < SharedBindings::kKinds; ++kind) {
-				if ((kinds >> kind) & 1) {
-					++sb.stats.answered[kind];
-					if (a_reply.answer == Util::Answer::Never)
-						++sb.stats.givenUp[kind];
-				}
 			}
 			answeredKinds |= kinds;
 			if (a_reply.binding.owner) {
@@ -119,7 +109,6 @@ namespace SceneRenderer::Scene
 				lookups.sharedVersion = lookups.NextVersion();
 				++lookups.generation;
 				++lookups.shadowGeneration;
-				++sb.stats.writtenShared;
 			};
 			if (lookups.nullTexture != nullTexture) {
 				lookups.nullTexture = nullTexture;
@@ -131,7 +120,6 @@ namespace SceneRenderer::Scene
 				noteWritten();
 			}
 			sb.sharedChanged = true;
-			++sb.stats.fixedPublished;
 		}
 	}
 
@@ -166,7 +154,6 @@ namespace SceneRenderer::Scene
 		lookups.sharedVersion = lookups.NextVersion();
 		++lookups.generation;
 		sb.sharedChanged = true;
-		++sb.stats.writtenShared;
 	}
 
 	void Coordinator::ApplyShadowTextureChanges(const std::vector<std::pair<ID3D11ShaderResourceView*, bool>>& a_changes)
@@ -177,19 +164,15 @@ namespace SceneRenderer::Scene
 				if (!sb.shadowTextures.try_emplace(view).second)
 					continue;
 				++sb.shadowPending;
-				++sb.stats.shadowAdded;
 				ResolveShadowTextureBinding(view);
 			} else if (const auto it = sb.shadowTextures.find(view); it != sb.shadowTextures.end()) {
 				// Its casters have gone. The owner's last release runs on the cleanup queue.
 				if (it->second.pending)
 					--sb.shadowPending;
 				sb.shadowTextures.erase(it);
-				if (lookups.shadowTextures.erase(view)) {
+				if (lookups.shadowTextures.erase(view))
 					++lookups.shadowGeneration;
-					++sb.stats.writtenShadow;
-				}
 				lookups.shadowTextureOwners.erase(view);
-				++sb.stats.shadowRemoved;
 			}
 		}
 	}
@@ -232,16 +215,12 @@ namespace SceneRenderer::Scene
 			a_cache.erase(it);
 			return false;
 		};
-		if (DCLF::GpuTextures::Binding binding; known(sb.cache, binding) || known(materialBindings.cache, binding)) {
-			++sb.stats.cached[a_kind];
+		if (DCLF::GpuTextures::Binding binding; known(sb.cache, binding) || known(materialBindings.cache, binding))
 			return flat(std::move(binding));
-		}
 		// The request takes its own reference on the view at once.
 		auto [waiting, asked] = sb.inFlight.try_emplace(a_view, 0u);
-		if (asked) {
+		if (asked)
 			DCLF::GpuTextures::Get().Request(a_view, a_sourceTag, sb.replies, sb.cookie);
-			++sb.stats.requested[a_kind];
-		}
 		waiting->second |= 1u << a_kind;
 		return { Lookups::kNone, {}, true };
 	}
@@ -283,7 +262,6 @@ namespace SceneRenderer::Scene
 			lookups.projectedTextures[i] = binding.index;
 			lookups.projectedOwners[i] = std::move(binding.owner);
 			sb.sharedChanged = true;
-			++sb.stats.writtenShared;
 		}
 	}
 
@@ -303,10 +281,8 @@ namespace SceneRenderer::Scene
 		auto [slot, inserted] = lookups.shadowTextures.try_emplace(a_view, binding.index);
 		const auto owner = lookups.shadowTextureOwners.find(a_view);
 		const void* heldOwner = owner == lookups.shadowTextureOwners.end() ? nullptr : owner->second.get();
-		if (inserted || slot->second != binding.index || heldOwner != binding.owner.get()) {
+		if (inserted || slot->second != binding.index || heldOwner != binding.owner.get())
 			++lookups.shadowGeneration;
-			++sb.stats.writtenShadow;
-		}
 		slot->second = binding.index;
 		if (binding.owner)
 			lookups.shadowTextureOwners[a_view] = std::move(binding.owner);

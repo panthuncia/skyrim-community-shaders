@@ -546,7 +546,7 @@ namespace DCLF::CaptureSections
 			a_json["reportInterval"] = Reports::Interval();
 			const auto& o = Diagnostics::Observe();
 			const std::pair<const char*, bool> observers[] = { { "CS_DCLF_PARITY", o.parity }, { "CS_DCLF_STATS", o.stats },
-				{ "CS_DCLF_PROFILE", o.profile }, { "CS_DCLF_RELEASE_GUARD", o.releaseGuard } };
+				{ "CS_DCLF_RELEASE_GUARD", o.releaseGuard } };
 			json set = json::array();
 			for (const auto& [name, on] : observers)
 				if (on)

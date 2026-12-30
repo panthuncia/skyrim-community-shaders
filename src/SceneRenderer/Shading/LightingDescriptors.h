@@ -70,8 +70,6 @@ namespace SceneRenderer
 		std::uint32_t rawVertex = 0;  // what BeginTechnique receives, before State::ModifyShaderLookup
 		std::uint32_t rawPixel = 0;
 		std::uint32_t derivedPass = 0;  // or kNotDerived
-		// The technique behind Ineligible::Technique, or kRefractionReject. 62 means never set.
-		std::uint32_t rejectedTechnique = 62;
 		// 1 for hint 2 (opaque), 2 for hint 3 (blended), with the blend modes the engine leaves for them.
 		std::uint32_t decalGroup = 0;
 		std::uint32_t decalBlendMode = 0;
@@ -100,8 +98,6 @@ namespace SceneRenderer
 		// Needs the per-object texture matrix, pixel parameters and projected textures.
 		bool projectedUV = false;
 	};
-
-	inline constexpr std::uint32_t kRefractionReject = 63;
 
 	inline constexpr std::uint32_t kNotDerived = ~0u;
 
@@ -161,8 +157,6 @@ namespace SceneRenderer
 	constexpr std::uint32_t LightingTechniqueOf(std::uint32_t a_passDescriptor) { return (a_passDescriptor >> 24) & 0x3f; }
 	inline std::string_view LightingTechniqueName(std::uint32_t a_technique)
 	{
-		if (a_technique == kRefractionReject)
-			return "refraction";
 		return a_technique < kLightingTechniqueNames.size() ? kLightingTechniqueNames[a_technique] : "?";
 	}
 

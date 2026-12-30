@@ -25,11 +25,8 @@ namespace SceneRenderer::Scene
 		// this thread.
 		std::vector<std::uint32_t> waiting;
 		mb.replies.Drain([&](DCLF::GpuTextures::Reply&& a_reply) {
-			if (a_reply.cookie != mb.cookie) {
-				++mb.stats.stale;
+			if (a_reply.cookie != mb.cookie)
 				return;
-			}
-			++mb.stats.answered;
 			if (const auto it = mb.inFlight.find(a_reply.view); it != mb.inFlight.end()) {
 				for (const std::uint32_t slot : it->second)
 					mb.waiting.erase(std::pair{ a_reply.view, slot });
@@ -37,12 +34,8 @@ namespace SceneRenderer::Scene
 				mb.inFlight.erase(it);
 			}
 			// A move superseded the import meanwhile, so the waiting slots ask again.
-			if (a_reply.view && DCLF::GpuTextures::Superseded(a_reply.binding.owner.get())) {
-				++mb.stats.superseded;
+			if (a_reply.view && DCLF::GpuTextures::Superseded(a_reply.binding.owner.get()))
 				return;
-			}
-			if (a_reply.answer == Util::Answer::Never)
-				++mb.stats.givenUp;
 			if (a_reply.binding.owner) {
 				auto& cached = mb.cache[a_reply.view];
 				cached.owner = a_reply.binding.owner;
@@ -201,7 +194,6 @@ namespace SceneRenderer::Scene
 			}
 			if (!names)
 				continue;
-			++mb.stats.followed;
 			// An unused slot draws nothing, so it lets its bindings and the old storage go until used again.
 			if (slot < tables.materials.size() && tables.materialSlots.Alive(slot) && tables.MaterialUsed(slot))
 				ResolveMaterialBinding(slot, true);
@@ -271,11 +263,8 @@ namespace SceneRenderer::Scene
 			next.height = binder.owners ? binder.owners->height : nullptr;
 		} else {
 			const bool pending = binder.pending;
-			if (entry.resolved == pending) {
+			if (entry.resolved == pending)
 				changed = true;
-				if (!pending)
-					++mb.stats.resolved;
-			}
 			entry.resolved = !pending;
 			entry.written = material.textureWritten;  // the record's, so a character-light pass's is not resolved again every pass
 			entry.recordVersion = tables.materialVersion[a_slot];
@@ -356,10 +345,8 @@ namespace SceneRenderer::Scene
 		if (!textures && !features)
 			return nullptr;
 		auto& shared = mb.sealed[a_material];
-		if (auto block = shared.lock(); block && block->textures == a_next.textures && block->features == a_next.features && block->height == a_next.height) {
-			++mb.work.sealShared;
+		if (auto block = shared.lock(); block && block->textures == a_next.textures && block->features == a_next.features && block->height == a_next.height)
 			return block;
-		}
 		std::vector<std::shared_ptr<const void>> list;
 		list.reserve(a_next.textures.size() + a_next.features.size() + 1);
 		list.insert(list.end(), a_next.textures.begin(), a_next.textures.end());
@@ -369,7 +356,6 @@ namespace SceneRenderer::Scene
 		a_next.lease = DCLF::GpuTextures::Get().Seal(std::move(list));
 		auto block = std::make_shared<const Lookups::MaterialOwners>(std::move(a_next));
 		shared = block;
-		++mb.work.sealed;
 		SweepExpired(mb.sealed, mb.sealedSweep, [](const auto& a_block) { return a_block.expired(); });
 		return block;
 	}
@@ -380,22 +366,16 @@ namespace SceneRenderer::Scene
 		if (const auto it = mb.arrived.find(a_view); it != mb.arrived.end())
 			return it->second;
 		if (const auto it = mb.cache.find(a_view); it != mb.cache.end()) {
-			if (auto owner = it->second.owner.lock(); owner && !(a_view && DCLF::GpuTextures::Superseded(owner.get()))) {
-				++mb.stats.cached;
+			if (auto owner = it->second.owner.lock(); owner && !(a_view && DCLF::GpuTextures::Superseded(owner.get())))
 				return { it->second.index, std::move(owner) };
-			}
 			mb.cache.erase(it);
 		}
 		// The material does not keep its textures' views alive, so the slot pins each view.
 		auto [waiters, asked] = mb.inFlight.try_emplace(a_view);
-		if (asked) {
+		if (asked)
 			DCLF::GpuTextures::Get().Request(a_view, a_sourceTag, mb.replies, mb.cookie);
-			++mb.stats.requested;
-		}
 		if (mb.waiting.emplace(a_view, a_slot).second)
 			waiters->second.push_back(a_slot);
-		else
-			++mb.work.waitersDeduped;
 		return { Lookups::kNone, {}, true };
 	}
 
@@ -410,7 +390,6 @@ namespace SceneRenderer::Scene
 			mb.held[a_slot] = 0;
 		mb.heldAnswers.erase(a_slot);
 		mb.MarkChanged(a_slot);
-		++mb.stats.retired;
 	}
 
 	void Coordinator::ResetMaterialBindings()
@@ -449,7 +428,6 @@ namespace SceneRenderer::Scene
 			lookups.materialVersions[slot] = version;
 			lookups.materialLog.Push(slot);
 		}
-		mb.stats.versioned += mb.changed.size();
 		mb.changed.clear();
 		// A reader behind the trim reads every pair again.
 		lookups.materialLog.Trim(kMaterialLogEntries);

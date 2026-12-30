@@ -101,16 +101,8 @@ namespace SceneRenderer
 		/** @brief Render thread: the time in DCLF's frame points from the last Present but one to the last, in microseconds. */
 		double LastFrameUs() const { return lastFrameUs; }
 
-		struct OcclusionFrames
-		{
-			// Per occlusion view: maps the shadow epoch did not draw, and frames that drew a map while some occluder was not yet a member.
-			std::array<std::uint32_t, 2> empty{};
-			std::array<std::uint32_t, 2> joining{};
-			// Per occlusion view, now: members of the map's phase the frame's set lacks.
-			std::array<std::uint32_t, 2> lacking{};
-		};
-		/** @brief Render thread. Returns and resets the occlusion map counts. */
-		OcclusionFrames TakeOcclusionFrames();
+		/** @brief Render thread. Returns and resets the frames without a drawn map, by occlusion view. */
+		std::array<std::uint32_t, 2> TakeOcclusionEmpty() { return std::exchange(occlusionEmpty, {}); }
 
 		/** @brief Main::Draw's early point (SetupSunAndSky) when the main thread draws the world, for a menu's frozen background. Runs both halves. */
 		void SceneFrameStart();
@@ -219,7 +211,7 @@ namespace SceneRenderer
 
 		Counters counters;
 		double frameUs = 0.0, lastFrameUs = 0.0;
-		OcclusionFrames occlusionFrames;    // lacking is read at the take
+		std::array<std::uint32_t, 2> occlusionEmpty{};
 		std::uint32_t occlusionAsked = 0;   // the maps OcclusionReady was asked for, this frame
 		std::uint32_t occlusionWanted = 0;  // until AfterShadowMaps
 		std::uint32_t occlusionTaken = 0;   // the maps AfterShadowMaps asked the shadow epoch for, this frame

@@ -72,7 +72,6 @@ namespace SceneRenderer
 		std::vector<ChildEvents> heldDetaches;  // each waits for an attach of the same child or the game update's capture
 		std::atomic<std::uint32_t> heldDetachCount{ 0 };
 		std::atomic<std::uint64_t> heldDetachRounds{ 0 };
-		std::atomic<std::uint64_t> heldDetachesBeforeCapture{ 0 };
 
 		ChildEvents TakeHeldDetach(const RE::NiAVObject* a_child)
 		{
@@ -285,10 +284,8 @@ namespace SceneRenderer
 			EndPartitionWatches(*a_event->captured);
 		// A held detach of the root goes first, so the scene pass applies it before the capture, never after.
 		if (a_root && a_event->type == EventType::Attached)
-			if (const ChildEvents detach = TakeHeldDetach(a_root); detach.oldest) {
-				heldDetachesBeforeCapture.fetch_add(1, std::memory_order_relaxed);
+			if (const ChildEvents detach = TakeHeldDetach(a_root); detach.oldest)
 				PushChain(detach.oldest, detach.newest, WakeBit(SceneWake::Detach));
-			}
 		Push(a_event);
 	}
 
@@ -586,11 +583,6 @@ namespace SceneRenderer
 	std::uint64_t SceneTracker::UnheldEdits()
 	{
 		return unheldEdits.load(std::memory_order_acquire);
-	}
-
-	std::uint64_t SceneTracker::TakeHeldDetachesBeforeCapture()
-	{
-		return heldDetachesBeforeCapture.exchange(0, std::memory_order_relaxed);
 	}
 
 	namespace

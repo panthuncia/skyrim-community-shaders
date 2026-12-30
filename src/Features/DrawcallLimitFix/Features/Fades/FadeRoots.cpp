@@ -14,7 +14,7 @@
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Observe/SoleHolds.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
-#include "SceneRenderer/Scene/Coordinator/Coordinator.h"  // NoteFadeRootUnmirrored
+#include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
@@ -136,11 +136,9 @@ namespace SceneRenderer::Scene
 			FadeRootStatic row;
 			const auto& mirror = a_context.Mirror();
 			const auto* node = mirror.Node(a_node);
-			if (!node) {
-				// The mirror lags by a frame, or the node is outside the world.
-				NoteFadeRootUnmirrored();
+			// The mirror lags by a frame, or the node is outside the world.
+			if (!node)
 				return row;
-			}
 			row.initial.currentFade = node->currentFade;
 			row.initial.flags = node->fadeFlags;
 			row.initial.levels = node->fadeLevel | (std::uint32_t(node->fadeType) << 8);

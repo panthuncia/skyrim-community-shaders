@@ -12,14 +12,13 @@
 #include "SceneRenderer/Shading/MaterialWrites.h"
 
 #include "RenderGraph/Async/Lanes.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
 #include <cmath>
 
 namespace SceneRenderer::Scene
 {
-	bool Coordinator::PrepareMaterials(std::string_view a_zone, std::size_t a_count, const std::function<void(std::size_t, std::size_t)>& a_body)
+	void Coordinator::PrepareMaterials(std::string_view a_zone, std::size_t a_count, const std::function<void(std::size_t, std::size_t)>& a_body)
 	{
 		// Pure chunks over frozen inputs. The lane applies their results after, in order.
 		const bool pool = UsePool(a_count);
@@ -29,11 +28,10 @@ namespace SceneRenderer::Scene
 		};
 		if (pool) {
 			::RenderGraph::Frame::SharedExecutor().ParallelFor(a_zone, a_count, kFanoutGrain, [&](std::size_t a_begin, std::size_t a_end) { chunk(a_begin, a_end, true); });
-			return true;
+			return;
 		}
 		for (std::size_t begin = 0; begin < a_count; begin += kFanoutGrain)
 			chunk(begin, std::min(a_count, begin + kFanoutGrain), false);
-		return false;
 	}
 
 	void Coordinator::EvaluateMaterial(const MaterialPort::MaterialSnapshot& a_snapshot, std::uint32_t a_pass, const MaterialPort::MaterialFrame& a_sources,
@@ -64,37 +62,12 @@ namespace SceneRenderer::Scene
 	void Coordinator::RefreshMaterialRecords()
 	{
 		DCLF_ZONE("CS.DCLF.Scene.MaterialRecords");
-		++materialRecordStats.passes;
-		stats.materialWrites = stats.materialsRewritten = stats.materialsHeld = 0;
 		RewriteCapturedMaterials();
-		// Once per report window, since the coordinator's clock may skip frame numbers.
-		auto& r = materialRecordStats;
-		auto& s = materialSnapshotStats;
-		const std::uint32_t window = sceneFrame / DCLF::Reports::Interval();
-		if (window != materialReportWindow && DCLF::Diagnostics::Observe().stats) {
-			materialReportWindow = window;
-			logger::info(
-				"[DCLF] material captures: {} deduplicated ({} transforms only), {} relisted; evaluations pooled {} in {} rounds, joins' {} prepared "
-				"{} inline; transform captures left to the frame values {}",
-				s.deduped, s.transformsOnly, s.relisted, r.evaluationsPooled, r.poolRounds, r.joinPrepared, r.joinInline, r.transformsWatched);
-			auto& mw = materialBindings.work;
-			auto& lr = lookupsResolve;
-			logger::info(
-				"[DCLF] material bindings: owner blocks sealed {} shared {}, waiters deduplicated {}; "
-				"pipeline lookups resolved {} of {} witnessed, {} sweeps; shadow lookups resolved {} skipped {}",
-				mw.sealed, mw.sealShared, mw.waitersDeduped, lr.pipelinesResolved, lr.pipelinesChecked,
-				lr.pipelineSweeps, lr.shadowResolved, lr.shadowSkipped);
-			s.deduped = s.transformsOnly = s.relisted = 0;
-			r.evaluationsPooled = r.poolRounds = r.joinPrepared = r.joinInline = 0;
-			mw = {};
-			lr.pipelinesChecked = lr.pipelinesResolved = lr.pipelineSweeps = lr.shadowResolved = lr.shadowSkipped = 0;
-		}
 	}
 
 	void Coordinator::RewriteCapturedMaterials()
 	{
 		// The pool evaluates each slot read-only, and the lane stores the changed ones in slot order.
-		auto& r = materialRecordStats;
 		// A texture captured before the engine stored its renderer texture has a view now, which each held capture naming it takes.
 		MaterialWrites::textureLoads.Drain([&](MaterialWrites::TextureLoaded&& a_loaded) {
 			// A failed load has no view: the null one the captures hold is the texture's.
@@ -136,14 +109,11 @@ namespace SceneRenderer::Scene
 				materialRewritesPending.push_back(material);
 		}
 		std::vector<const RE::BSShaderMaterial*> materials = std::exchange(materialsCaptured, {});
-		const std::size_t captured = materials.size();
 		materials.insert(materials.end(), materialRewritesPending.begin(), materialRewritesPending.end());
 		materialRewritesPending.clear();
 		if (materials.empty())
 			return;
 		SortUnique(materials);
-		r.captured += captured;
-		stats.materialWrites = static_cast<std::uint32_t>(captured);
 		auto& items = materialRewriteItems;
 		items.clear();
 		auto gather = [&](const RE::BSShaderMaterial* a_material) {
@@ -167,13 +137,10 @@ namespace SceneRenderer::Scene
 		auto& results = materialRewriteResults;
 		results.resize(items.size());
 		// A slot belongs to one material, so no other chunk writes the record a result reads.
-		if (PrepareMaterials("CS.DCLF.Scene.MaterialRewritesShards", items.size(), [&](std::size_t a_begin, std::size_t a_end) {
-				for (std::size_t i = a_begin; i < a_end; ++i)
-					EvaluateMaterial(*items[i].snapshot, tables.materialSlotKey[items[i].slot].second, sources, items[i].slot, results[i]);
-			})) {
-			r.evaluationsPooled += items.size();
-			++r.poolRounds;
-		}
+		PrepareMaterials("CS.DCLF.Scene.MaterialRewritesShards", items.size(), [&](std::size_t a_begin, std::size_t a_end) {
+			for (std::size_t i = a_begin; i < a_end; ++i)
+				EvaluateMaterial(*items[i].snapshot, tables.materialSlotKey[items[i].slot].second, sources, items[i].slot, results[i]);
+		});
 		using Outcome = MaterialEvaluation::Outcome;
 		const RE::BSShaderMaterial* retried = nullptr;  // a material's items are contiguous: retried once
 		for (std::size_t i = 0; i < items.size(); ++i) {
@@ -184,13 +151,11 @@ namespace SceneRenderer::Scene
 				if (retried != item.material) {
 					retried = item.material;
 					materialRewritesPending.push_back(item.material);
-					++r.retried;
-					++stats.materialsHeld;
 				}
 				continue;
 			}
 			if (result.outcome == Outcome::Uncovered) {
-				++r.uncovered;
+				++defects.materialsUncovered;
 				continue;
 			}
 			if (result.same)
@@ -199,8 +164,6 @@ namespace SceneRenderer::Scene
 			PinMaterialViews(item.slot, *materialSnapshots.find(item.material)->second.held, sources);
 			tables.materialVersion[item.slot] = ++materialVersions;
 			tables.NoteMaterial(item.slot);
-			++r.rewritten;
-			++stats.materialsRewritten;
 		}
 	}
 
@@ -304,7 +267,6 @@ namespace SceneRenderer::Scene
 				}
 				if ((tables.objects[slot].flags & (kObjectProjectedUV | kObjectLandBlend)) && WriteObjectExtras(slot))
 					tables.NoteChange(slot, kChangeExtras);
-				++shadingStats.resampled;
 				if (a_slots)
 					a_slots->push_back(slot);
 			}
@@ -315,9 +277,7 @@ namespace SceneRenderer::Scene
 		// Dependents are sampled at the next frame start, so a value that changes during this frame is drawn a frame after the engine would show it.
 		lodFadeChanged.clear();
 		DrainLodFadeEvents(lodFadeChanged);
-		const std::size_t lodFades = lodFadeChanged.size();
 		DrainEmittanceEvents(lodFadeChanged);
-		shadingStats.emittanceEvents += lodFadeChanged.size() - lodFades;
 		MaterialWrites::DrainShadingChanges(lodFadeChanged);
 		const auto emissive = Extensions::CurrentEmissiveScale(frameInterior);
 		const bool rescaled = emissive.scale != std::exchange(shadingEmissive, emissive).scale;
@@ -331,18 +291,14 @@ namespace SceneRenderer::Scene
 				if ((tables.objects[o].flags & (kObjectProjectedUV | kObjectLandBlend)) && WriteObjectExtras(o))
 					tables.NoteChange(o, kChangeExtras);
 			}
-			shadingStats.resampled += tables.objects.size();
 			return;
 		}
 		// No event names a change of the scale or the units themselves.
 		if (rescaled || converted)
 			for (std::uint32_t o = 0; o < tables.objects.size() && o < tables.objectGeometry.size(); ++o)
-				if (converted || (tables.featureBits[o] & shadingEmissive.bit)) {
+				if (converted || (tables.featureBits[o] & shadingEmissive.bit))
 					NameShading(o, IsResidentSlot(o));
-					++shadingStats.resampled;
-				}
 		SortUnique(lodFadeChanged);
-		shadingStats.lodFadeEvents += lodFadeChanged.size();
 		NameShadingKeys(lodFadeChanged, a_slots);
 	}
 

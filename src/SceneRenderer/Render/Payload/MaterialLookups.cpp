@@ -67,11 +67,9 @@ namespace SceneRenderer::Draws
 				a_state.pipelineCatalogRevision = revision;
 				a_state.pipelineInstance = a_lookups.instance;
 				a_state.pipelineWitness.assign(a_tables.pipelines.size(), ~0ull);
-				++a_state.pipelineSweeps;
 			}
 			a_state.pipelineWitness.resize(a_tables.pipelines.size(), ~0ull);
-			a_state.pipelinesChecked += a_tables.pipelines.size();
-			const std::uint64_t resolvedBefore = a_state.pipelinesResolved;
+			bool resolved = false;
 			for (std::size_t p = 0; p < a_tables.pipelines.size(); ++p) {
 				const std::uint32_t binding = p < a_tables.pipelineBindingVersion.size() ? a_tables.pipelineBindingVersion[p] : 0u;
 				const std::uint64_t witness = (std::uint64_t(binding) << 1) | (a_tables.PipelineUsed(p) ? 1u : 0u);
@@ -79,10 +77,10 @@ namespace SceneRenderer::Draws
 					continue;
 				ResolvePipelineSlot(a_tables, a_catalog, a_lookups, p);
 				a_state.pipelineWitness[p] = witness;
-				++a_state.pipelinesResolved;
+				resolved = true;
 			}
 			// A slot's key and used bit move only through a resolve.
-			if (a_state.pipelinesResolved != resolvedBefore)
+			if (resolved)
 				PostUsedKeys(a_tables, a_state);
 		}
 	}
@@ -116,11 +114,8 @@ namespace SceneRenderer::Draws
 			for (const std::uint32_t state : modeStates[m])
 				resolvedFor.push_back(state);
 		}
-		if (resolvedFor == a_state.shadowPipelinesResolvedFor && (!a_state.shadowFailedAtRevision || a_state.shadowFailedAtRevision == a_catalog->revision)) {
-			++a_state.shadowSkipped;
+		if (resolvedFor == a_state.shadowPipelinesResolvedFor && (!a_state.shadowFailedAtRevision || a_state.shadowFailedAtRevision == a_catalog->revision))
 			return;
-		}
-		++a_state.shadowResolved;
 		bool resolved = true, failed = false;
 		auto& pipelines = DrawPipelines::Get();
 		// The canonical depth-only technique and no layout, so slots of one output share a bucket.
@@ -193,7 +188,6 @@ namespace SceneRenderer
 	{
 		if (!impl)
 			return;
-		++a_state.calls;
 		if (EngineShaders::Lighting() && ShaderPrograms::Get().Enabled()) {
 			Draws::ResolveChangedPipelineLookups(a_tables, a_catalog, a_lookups, a_state);
 		}

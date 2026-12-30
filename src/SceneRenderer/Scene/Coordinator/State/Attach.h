@@ -3,7 +3,7 @@
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
-// The attached subtrees' prepares and merges, their fan-out and the attach burst's counters.
+// The attached subtrees' prepares and merges and their fan-out.
 
 namespace SceneRenderer::Scene
 {
@@ -23,9 +23,6 @@ namespace SceneRenderer::Scene
 			std::uint64_t round = 0;             // SceneTracker::HeldDetachRounds after the engine was read
 		};
 		std::vector<ValidationSuspect> validationSuspects;
-		std::uint64_t subtreesUnmirrored = 0;       // a category walk's subtrees with a record missing (Miss::Unmirrored)
-		std::uint64_t geometriesUnmirrored = 0;     // tracked geometries without a mirror record
-		std::uint64_t categoryChildrenMissing = 0;  // new category nodes without a mirror record
 		/** @brief Prepares run on any thread, since the mirror and batchPins are frozen while they do. The merge runs in event order. */
 		struct HeldKeys
 		{
@@ -70,21 +67,5 @@ namespace SceneRenderer::Scene
 		static constexpr std::size_t kGeometryFanoutMin = 64;
 		std::vector<SubtreePrep> subtreePreps;
 		std::vector<std::pair<std::uint32_t, std::uint32_t>> subtreeGeometryIndex;  // PrepareSubtrees' scratch: (prep, geometry)
-		struct AttachStats
-		{
-			std::uint64_t mirrorBatches = 0, mirrorCaptures = 0, mirrorPooled = 0, mirrorRecords = 0;
-			double mirrorPrepareMs = 0.0, mirrorApplyMs = 0.0;
-			std::uint64_t geometryRounds = 0, geometryPooled = 0, geometries = 0, geometriesPooled = 0;
-			std::uint64_t categoriesLeft = 0, categoryMembersDropped = 0, rootsLeftScanned = 0;
-			static constexpr std::size_t kMirrorKinds = 5;
-			std::array<std::uint64_t, kMirrorKinds> mirrorKindEvents{};
-			std::array<double, kMirrorKinds> mirrorKindMs{};
-			std::uint64_t replaysSkipped = 0, replaysWalked = 0, updatesKept = 0, updatesForgotten = 0;
-			std::uint64_t structuralEvents = 0, detachedGeometries = 0, detachedErased = 0, leafKeys = 0, leafHolds = 0;
-			// Records a detach left because a newer capture had taken them (SceneMirror::Below).
-			std::uint64_t detachKeptNewer = 0;
-			std::uint64_t orphans = 0;
-			double ancestorMs = 0.0, detachMs = 0.0, mergeMs = 0.0, leafMs = 0.0;
-		} attachStats;
 	};
 }
