@@ -19,7 +19,7 @@ namespace Diagnostics::Sections
 	namespace
 	{
 		using Fill = std::function<void(json&)>;
-		std::vector<Fill> environmentParts, featureParts;
+		std::vector<Fill> environmentParts;
 
 		std::string Environment()
 		{
@@ -58,8 +58,6 @@ namespace Diagnostics::Sections
 			}
 			json j;
 			j["features"] = std::move(list);
-			for (const auto& fill : featureParts)
-				fill(j);
 			return Capture::JsonText(j);
 		}
 
@@ -137,7 +135,6 @@ namespace Diagnostics::Sections
 	}
 
 	void AddToEnvironment(Fill a_fill) { environmentParts.push_back(std::move(a_fill)); }
-	void AddToFeatures(Fill a_fill) { featureParts.push_back(std::move(a_fill)); }
 
 	void RegisterEnvironment()
 	{

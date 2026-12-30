@@ -452,7 +452,6 @@ namespace DCLF::CaptureSections
 		namespace Sections = ::Diagnostics::Sections;
 		Sections::SetScene({ .step = [] { return Installed() ? std::optional(Scene::FrameView::Get().SceneStep()) : std::nullopt; }, .draws = &Installed });
 		Sections::AddToEnvironment(&FillEnvironment);
-		Sections::AddToFeatures([](json& a_json) { a_json["dclfIntegrations"] = Integrations::StatusLines(); });
 		Capture::SetThread(Capture::Thread::SceneLane, &PostToSceneLane);
 		Diagnostics::Subscribe<Diagnostics::ScenePoint::SceneLaneWork>(
 			[](const Diagnostics::On<Diagnostics::ScenePoint::SceneLaneWork>&) { LaneJobs().Drain([](LaneJob a_job) { a_job(); }); });
