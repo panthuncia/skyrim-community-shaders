@@ -4,7 +4,7 @@
 #include "Common/LinearDispatch.hlsli"
 #include "DrawcallLimitFix/Features/Grass/GrassLayout.hlsli"
 #include "ORGModuleServices/HzbTest.hlsli"
-#include "SceneRenderer/CullEye.hlsli"
+#include "SceneRenderer/BuildDrawsLatch.hlsli"
 
 // With Grass Collision only, which ships the include.
 #ifdef GRASS_WIND
@@ -44,24 +44,23 @@ static const float kPi = 3.1415926535897932;
 static const float kTau = 6.2831853071795864;
 
 // As Grass Optimizations, the sphere must lie behind the occluder by a_depthBias of the occluder's view depth.
-bool Occluded(float4x4 a_viewProj, float3 a_centre, float a_radius, uint a_cullFlags, float a_depthBias)
+bool Occluded(BuildDrawsLatch a_latch, float3 a_centre, float a_radius, uint a_cullFlags, float a_depthBias)
 {
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const uint hzbState = (a_cullFlags & kCullOcclusion) != 0 ? (latch.Load(LatchOffset + kLatchCullFlags) & 0xFu) : 0u;
+	const uint hzbState = (a_cullFlags & kCullOcclusion) != 0 ? (a_latch.cullFlags & 0xFu) : 0u;
 	if (hzbState < 2)
 		return false;
 	HzbView view;
-	view.ViewProj = a_viewProj;
-	view.Eye = LatchCullEye(latch, LatchOffset).xyz;
+	view.ViewProj = RowsMatrix(a_latch.viewProj);
+	view.Eye = a_latch.cullEye.xyz;
 	view.Index = HzbIndex;
 	view.BaseSize = HzbUnpackSize(HzbSizePacked);
 	view.Mips = HzbMips;
-	view.UvScale = HzbUnpackUvScale(latch.Load(LatchOffset + kLatchHzbUvScale));
+	view.UvScale = HzbUnpackUvScale(a_latch.hzbUvScalePacked);
 	const HzbResult hzb = HzbTest(view, a_centre, a_radius);
 	if (!hzb.Sampled)
 		return false;
 	// Perspective depth is k + c / w, with k and c from the projection's z and w rows.
-	const float4 rowZ = a_viewProj[2], rowW = a_viewProj[3];
+	const float4 rowZ = a_latch.viewProj[2], rowW = a_latch.viewProj[3];
 	const float wLengthSq = dot(rowW.xyz, rowW.xyz);
 	const float k = wLengthSq > 1e-12 ? dot(rowZ.xyz, rowW.xyz) / wLengthSq : 0.0;
 	const float c = rowZ.w - k * rowW.w;
@@ -262,8 +261,7 @@ void Retest(uint a_id, RWByteAddressBuffer a_draws, Cull a_cull)
 	float3 centre;
 	float radius;
 	OcclusionSphere(raw0, raw1, world, bucketBase, tier, a_cull.OcclusionTightness, centre, radius);
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	if (Occluded(LatchViewProj(latch, LatchOffset), centre, radius, a_cull.Flags, a_cull.OcclusionDepthBias))
+	if (Occluded(BuildDrawsLatchAt(LatchIndex, LatchOffset), centre, radius, a_cull.Flags, a_cull.OcclusionDepthBias))
 		return;
 	Append(a_draws, index, bucket, tier, kPhaseTwoInstances);
 }
@@ -335,8 +333,8 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	const float2 localXY = Halfs(raw0.x);
 	const float3 local = float3(localXY, f16tof32(raw0.y & 0xFFFF));
 	const float3 world = origin + local;
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const float3 eye = LatchCullEye(latch, LatchOffset).xyz;
+	const BuildDrawsLatch latch = BuildDrawsLatchAt(LatchIndex, LatchOffset);
+	const float3 eye = latch.cullEye.xyz;
 	// The eye from the origin first, which skips the absolute position's rounding.
 	const float3 dv = (origin - eye) + local;
 	const float distSq = dot(dv, dv);
@@ -347,12 +345,12 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	const float3 boundCenter = asfloat(buckets.Load3(bucketBase + kBucketBoundCenter));
 	const float modelRadius = asfloat(buckets.Load(bucketBase + kBucketModelRadius));
 	Bound(raw0, raw1, world, boundCenter, modelRadius, centre, radius);
-	const float4x4 viewProj = LatchViewProj(latch, LatchOffset);
+	const float4x4 viewProj = RowsMatrix(latch.viewProj);
 	if (distSq > cull.MaxDistSq) {
 		Count(draws, kStatFar);
 		return;
 	}
-	if (!LatchInView(latch, LatchOffset, viewProj, centre, radius)) {
+	if (!LatchInView(latch, centre, radius)) {
 		Count(draws, kStatOutside);
 		return;
 	}
@@ -446,7 +444,7 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	float3 occlusionCentre;
 	float occlusionRadius;
 	OcclusionSphere(raw0, raw1, world, bucketBase, tier, cull.OcclusionTightness, occlusionCentre, occlusionRadius);
-	if (Occluded(viewProj, occlusionCentre, occlusionRadius, cull.Flags, cull.OcclusionDepthBias)) {
+	if (Occluded(latch, occlusionCentre, occlusionRadius, cull.Flags, cull.OcclusionDepthBias)) {
 		RWByteAddressBuffer visible = ResourceDescriptorHeap[VisibleIndex];
 		uint at;
 		draws.InterlockedAdd(kRetests, 1u, at);

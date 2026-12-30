@@ -471,7 +471,7 @@ A recording holds the version of the main pipeline set it was made with (`SetVer
 
 ### The scene list and view masks
 
-Every view reads the same list, with one 64-byte `DrawInput` per object. Its mask says which views the object takes part in (`kView*` in `SceneRenderer/Render/Resources/GpuLayouts.h`): main, each kind of shadow, the
+Every view reads the same list, with one 64-byte `DrawInput` per object. Its mask says which views the object takes part in (`kView*` in `package/Shaders/SceneRenderer/BuildDrawsLayout.hlsli`): main, each kind of shadow, the
 occlusion maps, reflection, first person, decal, forward, refraction, water. A view's latch names its bits, and an input with none of them is dropped first.
 
 ### BuildDraws

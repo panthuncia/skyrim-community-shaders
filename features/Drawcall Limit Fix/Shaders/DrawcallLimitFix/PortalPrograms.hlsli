@@ -1,8 +1,6 @@
 #ifndef DCLF_PORTAL_PROGRAMS_HLSLI
 #define DCLF_PORTAL_PROGRAMS_HLSLI
 
-#include "SceneRenderer/BuildDrawsLatch.hlsli"
-
 // The main camera's portal and occluder programs, and the test Process1 (AE 76553) makes with them before a node's OnVisible.
 // It ends in BSCompoundFrustum::Process (AE 76821). PortalViews::Visible is the same test on the CPU, on the same words.
 

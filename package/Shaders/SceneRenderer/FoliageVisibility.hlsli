@@ -1,6 +1,8 @@
 #ifndef __SCENE_RENDERER_FOLIAGE_VISIBILITY_DEPENDENCY_HLSL__
 #define __SCENE_RENDERER_FOLIAGE_VISIBILITY_DEPENDENCY_HLSL__
 
+#include "SceneRenderer/BuildDrawsLayout.hlsli"
+
 // DCLF's foliage visibility path: the main view's trees are drawn as IDs in the Z-prepass, and compute passes light the pixels from them.
 // Must match SceneRenderer/Render/Resources/FoliageLayout.h.
 
@@ -50,22 +52,5 @@ static const uint kFoliageListCursor = 20;  // the pixels placed so far
 static const uint kFoliagePoses = kFoliageLists + kFoliageNumbers * kFoliageListStride;  // Mirrors FoliageLayout::kPoses
 // Two words per lighting group: its first pixel in the pixel list, then its list with its pixels' count from bit 16.
 static const uint kFoliageLights = kFoliagePoses + kFoliagePoseGroups * 4;  // Mirrors FoliageLayout::kLights
-
-// Words of the draw count buffer (BuildDrawsCS).
-static const uint kCountFoliageNumbers = 40;      // Mirrors kCountFoliageNumbersWord * 4: numbers asked for
-static const uint kCountFoliagePoseGroups = 44;   // Mirrors kCountFoliagePoseGroupsWord * 4: pose groups asked for
-static const uint kCountFoliageRaster = 48;       // Mirrors kCountFoliageRasterWord * 4: objects drawn as before for want of room
-static const uint kCountFoliagePixels = 52;       // Mirrors kCountFoliagePixelsWord * 4: pixels listed
-static const uint kCountFoliageBadIds = 56;       // Mirrors kCountFoliageBadIdsWord * 4: IDs that name no draw or vertex. Must stay 0
-static const uint kCountFoliageUnlit = 60;        // Mirrors kCountFoliageUnlitWord * 4: IDs of draws the colour segment drew as before or not at all
-static const uint kCountFoliageChecked = 64;      // Mirrors kCountFoliageCheckedWord * 4: the ID check's pixels
-static const uint kCountFoliageOutside = 68;      // Mirrors kCountFoliageOutsideWord * 4: of those, outside their triangle
-static const uint kCountFoliageMissed = 72;       // Mirrors kCountFoliageMissedWord * 4: of those the depth test left out, as hidden, which the raster draw lit the same. A hole
-static const uint kCountFoliageHidden = 76;       // Mirrors kCountFoliageHiddenWord * 4: of those, which the depth test left out
-// Of the others, by main target: the pixels whose value is not the raster draw's, the differences' sum in 1/1024, and the largest's bits.
-static const uint kCountFoliageDiffers = 80;      // Mirrors kCountFoliageDiffersWord * 4
-static const uint kCountFoliageDifference = 112;  // Mirrors kCountFoliageDifferenceWord * 4
-static const uint kCountFoliageLargest = 144;     // Mirrors kCountFoliageLargestWord * 4
-static const uint kCountFoliageBadId = 176;       // Mirrors kCountFoliageBadIdWord * 4: one of the IDs that name nothing: its words, the draws numbered, its draw's vertices
 
 #endif  // __SCENE_RENDERER_FOLIAGE_VISIBILITY_DEPENDENCY_HLSL__

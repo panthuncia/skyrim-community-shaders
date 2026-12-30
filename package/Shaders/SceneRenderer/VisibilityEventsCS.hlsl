@@ -9,6 +9,7 @@
 // event's frame. Both words carry the reset epoch they were reported in, which the host raises when its decoder starts again (a new
 // world, grown words), and a word of an earlier epoch counts as never reported.
 
+#include "SceneRenderer/BuildDrawsLayout.hlsli"
 #include "SceneRenderer/FadeRoots.hlsli"
 
 // Must match VisibilityEventsConstants in GpuLayouts.h.
@@ -28,8 +29,6 @@ cbuffer VisibilityEventsConstants : register(b0)
 
 static const uint kNoObject = 0xFFFFFFFFu;  // Mirrors Fades::kNoObject
 // The stamp in the low 28 bits, the fade drop in bit 31.
-static const uint kFrustumStampMask = 0x0FFFFFFFu;   // Mirrors kFrustumStampMask
-static const uint kFrustumFadeHidden = 0x80000000u;  // Mirrors kFrustumFadeHidden
 // A header: the appended count, which may pass capacity, the run's stamp, and the reset epoch, which the host writes. Then four words
 // per event.
 static const uint kHeaderWords = 4;  // Mirrors kVisibilityEventHeaderWords

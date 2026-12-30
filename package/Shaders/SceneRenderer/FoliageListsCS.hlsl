@@ -29,7 +29,7 @@ uint LightGroups(uint a_pixels) { return (a_pixels + 63) / 64; }
 uint DrawNumbers()
 {
 	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
-	return min(count.Load(kCountFoliageNumbers), kFoliageNumbers);
+	return min(count.Load(kCountFoliageNumbersWord * 4), kFoliageNumbers);
 }
 
 [numthreads(64, 1, 1)] void Clear(uint a_thread : SV_DispatchThreadID) {
@@ -94,7 +94,7 @@ struct ListedPixel
 void NoteBadId(uint2 a_id, uint a_numbers, uint a_vertices)
 {
 	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
-	count.Store4(kCountFoliageBadId, uint4(a_id, a_numbers, a_vertices));
+	count.Store4(kCountFoliageBadIdWord * 4, uint4(a_id, a_numbers, a_vertices));
 }
 
 ListedPixel ReadPixel(uint2 a_pixel, uint a_numbers)
@@ -144,9 +144,9 @@ ListedPixel ReadPixel(uint2 a_pixel, uint a_numbers)
 	const uint bad = WaveActiveCountBits(pixel.bad), unlit = WaveActiveCountBits(pixel.unlit);
 	if (WaveIsFirstLane()) {
 		if (bad != 0)
-			count.InterlockedAdd(kCountFoliageBadIds, bad, scratch);
+			count.InterlockedAdd(kCountFoliageBadIdsWord * 4, bad, scratch);
 		if (unlit != 0)
-			count.InterlockedAdd(kCountFoliageUnlit, unlit, scratch);
+			count.InterlockedAdd(kCountFoliageUnlitWord * 4, unlit, scratch);
 	}
 	if (pixel.list != kNoList && tables.Load(ListBase(pixel.poser) + kFoliageListSeen) == 0)
 		tables.InterlockedOr(ListBase(pixel.poser) + kFoliageListSeen, 1, scratch);
@@ -183,7 +183,7 @@ ListedPixel ReadPixel(uint2 a_pixel, uint a_numbers)
 		tables.Store(ListBase(a_number) + kFoliageListFirst, first);
 		tables.InterlockedAdd(bucket + kFoliageBucketLightArgs + kFoliageDispatchCount, LightGroups(list.z), scratch);
 		RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
-		count.InterlockedAdd(kCountFoliagePixels, list.z, scratch);
+		count.InterlockedAdd(kCountFoliagePixelsWord * 4, list.z, scratch);
 	}
 }
 
