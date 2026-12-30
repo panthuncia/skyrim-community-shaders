@@ -63,7 +63,7 @@ namespace RenderGraph::Engine
 		FrameAnchors::Run(FrameAnchors::Anchor::Tonemap);
 
 		auto* state = globals::state;
-		if (state->GetTonemapOwner() == State::TonemapOwner::kEffects11 && globals::features::effects11.RenderTonemap())
+		if (state->GetTonemapOwner() == State::TonemapOwner::kEffects11 && globals::features::effects11.ReplacedTonemapperThisFrame())
 			return false;
 		state->PublishTonemapOwner();
 		return true;

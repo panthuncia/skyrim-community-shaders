@@ -1723,7 +1723,7 @@ void FxRuntime::Impl::PrepareFrame(const RenderGraph::Engine::TonemapTargets& a_
 	observed.Observe(now);
 	frameInput = a_targets.input;
 	frameOutput = a_targets.output;
-	// Same conditions as Effects11::RenderTonemap. A frame whose Begin left the passes off has no commit either.
+	// A frame whose Begin left the passes off has no commit either.
 	if (globals::state->GetTonemapOwner() != State::TonemapOwner::kEffects11 || !now.ready || !declaredOwner)
 		return;
 	// The registration the frame's schedule holds commits, which may be older than the newest one.

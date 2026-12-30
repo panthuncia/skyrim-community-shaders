@@ -240,8 +240,6 @@ public:
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::Effects11;
 
 		bool hasSky = false;
-		std::uint32_t skyMode = 0;  // RE::Sky::Mode
-		bool skyHidden = false;     // kHideSky
 		float gameHour = 12.0f;
 		// The weathers are local form ids after Location Weather. Before the first capture, an interior by day.
 		SettingManager::Factors factors{ .timeOfDay2 = { 0.0f, 0.0f, 1.0f, 0.0f } };
@@ -273,10 +271,8 @@ public:
 		float volumetricContribution = 0.0f;
 		float3 volumetricColor{ 0, 0, 0 };
 
-		float worldFOV = 0.0f;                     // the drawn world FOV in degrees, fovOffset included (Util::GetWorldFOVDegrees)
-		Snapshot::ImageSpaceValues imageSpace{};   // the ImageSpace manager's data as it is (no base override)
-		bool multipleLuminanceReferences = false;  // bUseMultipleLuminanceReferences:Display
-		float reinhardWhiteScale = 1.0f;           // fReinhardWhiteScale:Display
+		Snapshot::ImageSpaceValues imageSpace{};  // the ImageSpace manager's data as it is (no base override)
+		float reinhardWhiteScale = 1.0f;          // fReinhardWhiteScale:Display
 
 		bool operator==(const Block&) const = default;
 	};
@@ -366,12 +362,9 @@ public:
 	bool WantsTonemapOwnership();
 
 	/**
-	 * @brief Whether the ORG FX runtime ran the ENB effect chain in place of the vanilla tonemap pass this frame.
-	 * @return False means the caller must draw the vanilla pass.
+	 * @brief Whether the effect chain replaced ISHDR this frame, leaving an SDR scene for HDR Display to expand. False means that the game's own
+	 * tonemap draws.
 	 */
-	bool RenderTonemap();
-
-	/** @brief True when the effect chain replaced ISHDR for the frame being presented, leaving an SDR scene for HDR Display to expand. */
 	bool ReplacedTonemapperThisFrame() const;
 
 private:
@@ -387,7 +380,6 @@ private:
 	bool presetActive = false;
 	bool resourcesReady = false;
 
-	uint tonemapReplacedFrame = UINT32_MAX;  ///< frameCount when the effect chain last wrote the tonemap output
 	std::array<bool, static_cast<size_t>(E11Handoff::Feature::Count)> handedOff{};
 
 	/** @brief Point light settings, resolved once per frame in CheckCommonData since OverridePointLightColor runs per light. */

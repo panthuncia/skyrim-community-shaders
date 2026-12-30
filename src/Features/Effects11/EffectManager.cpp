@@ -1,4 +1,5 @@
 #include "EffectManager.h"
+#include "Snapshot/CoreFrame.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 
@@ -437,7 +438,7 @@ void EffectManager::UpdateCommonData()
 	commonData.eInteriorFactor = frame.interiorFactor;
 	commonData.eNightDayFactor = frame.nightDayFactor;
 
-	commonData.fieldOfView = frame.worldFOV;
+	commonData.fieldOfView = Snapshot::Core().fovDegrees;
 
 	UpdateCursorData();
 }

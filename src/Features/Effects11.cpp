@@ -441,8 +441,6 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 
 	if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
 		block.hasSky = true;
-		block.skyMode = sky->mode.underlying();
-		block.skyHidden = sky->flags.any(RE::Sky::Flags::kHideSky);
 		block.factors.weatherBlend = sky->currentWeatherPct;
 		block.gameHour = sky->currentGameHour;
 		const auto& horizon = sky->skyColor[(uint)RE::TESWeather::ColorTypes::kHorizon];
@@ -499,11 +497,8 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 	const auto& volumetricLighting = GetGameVolumetricLighting();
 	block.volumetricContribution = volumetricLighting.customColor.contribution;
 	block.volumetricColor = float3{ volumetricLighting.color.red, volumetricLighting.color.green, volumetricLighting.color.blue };
-	block.worldFOV = Util::GetWorldFOVDegrees();
 	if (const auto* imageSpace = CS_ENGINE_READ(ImageSpace, globals::game::imageSpaceManager))
 		block.imageSpace = imageSpace->GetRuntimeData().data;
-	static const auto* multipleReferences = CS_ENGINE_READ(Ini, RE::GetINISetting("bUseMultipleLuminanceReferences:Display"));
-	block.multipleLuminanceReferences = multipleReferences && multipleReferences->GetBool();
 	static const auto* reinhardWhiteScale = CS_ENGINE_READ(Ini, RE::GetINISetting("fReinhardWhiteScale:Display"));
 	block.reinhardWhiteScale = reinhardWhiteScale ? reinhardWhiteScale->GetFloat() : 1.0f;
 	a_builder.Set(block);
@@ -1113,18 +1108,9 @@ bool Effects11::WantsTonemapOwnership()
 	return enableEffect && !SettingManager::GetSingleton().GetValue<bool>("UseOriginalPostProcessing", "EFFECT");
 }
 
-bool Effects11::RenderTonemap()
-{
-	// The ORG FX runtime ran the chain in the Tonemap anchor's epoch, just before this. A frame it has no chain for draws the game's tonemap.
-	if (!FxRuntime::Get().RanThisFrame())
-		return false;
-	tonemapReplacedFrame = globals::state->frameCount;
-	return true;
-}
-
 bool Effects11::ReplacedTonemapperThisFrame() const
 {
-	return tonemapReplacedFrame == globals::state->frameCount;
+	return FxRuntime::Get().RanThisFrame();
 }
 
 void Effects11::ModifySky(std::uint32_t a_skyObjectType)
@@ -1152,7 +1138,7 @@ void Effects11::DrawVolumetricRays()
 		return;
 
 	const auto& frame = FrameBlock();
-	if (!frame.hasSky || frame.skyHidden)
+	if (!frame.hasSky || Snapshot::Core().hideSky)
 		return;
 
 	if (globals::state->IsFullScreenMenuOpen())
@@ -1173,7 +1159,7 @@ void Effects11::DrawSunRays()
 		return;
 
 	const auto& frame = FrameBlock();
-	if (!frame.hasSky || frame.skyHidden)
+	if (!frame.hasSky || Snapshot::Core().hideSky)
 		return;
 
 	if (globals::state->IsFullScreenMenuOpen())
