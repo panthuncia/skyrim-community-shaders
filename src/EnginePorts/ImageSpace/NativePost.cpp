@@ -712,7 +712,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 			void StageMenu(const NativeStep& a_step)
 			{
-				StageMenuKey(a_step.key, true, a_step.effect, { .rows = a_step.rows });
+				StageMenuKey(a_step.key, { .rows = a_step.rows });
 			}
 
 			/** @brief Manager +0x60, which the slots ping-pong with. */
@@ -896,10 +896,6 @@ namespace RenderGraph::Engine::ImageSpace
 			static_cast<GameInputs&>(f) = block->inputs;
 			if (!f.read)
 				return;
-			// The engine can make these late. EffectOf raises the shape at the first sight.
-			for (const auto effect : { f.radialEffect, f.worldMapEffect })
-				if (effect >= 0)
-					(void)EffectOf(ShaderOf(static_cast<std::size_t>(effect)));
 			// Resets come from the snapshot's count (RunHdr), not the engine's flag.
 			r.state.resetPending = false;
 			f.screenshot = SaveScreenshotDue();

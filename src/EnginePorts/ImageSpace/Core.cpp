@@ -382,26 +382,6 @@ namespace RenderGraph::Engine::ImageSpace
 		return kEffects[a_effect].own || ShaderOf(a_effect);
 	}
 
-	std::int32_t EffectOf(const RE::BSImagespaceShader* a_shader)
-	{
-		auto& state = IS();
-		// A miss rescans, since the manager makes some effects after the first lookups.
-		if (const auto it = state.effectOf.find(a_shader); it != state.effectOf.end()) {
-			if (ShaderOf(static_cast<std::size_t>(it->second)) == a_shader)
-				return it->second;
-			state.effectOf.erase(it);
-		}
-		for (std::size_t i = 0; i < kEffects.size(); ++i)
-			if (!kEffects[i].own && ShaderOf(i) == a_shader) {
-				state.effectOf.emplace(a_shader, static_cast<std::int32_t>(i));
-				// Its pass needs a build with the new effect.
-				if (state.on)
-					RaiseShape("ImageSpace: the engine made an effect");
-				return static_cast<std::int32_t>(i);
-			}
-		return -1;
-	}
-
 	std::int32_t InputOfView(ID3D11ShaderResourceView* a_view)
 	{
 		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);

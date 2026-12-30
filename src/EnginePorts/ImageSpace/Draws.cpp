@@ -1,7 +1,6 @@
-// The effect scopes the hooks open, the shape the steps register for, and the step an engine draw becomes.
+// The scopes that end in a batch, the shape the steps register for, and the error for a draw without a step.
 
 #include "EnginePorts/ImageSpace/Draws.h"
-#include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/FlowMap.h"
@@ -24,7 +23,6 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <utility>
 
 namespace RenderGraph::Engine::ImageSpace
 {
@@ -33,9 +31,8 @@ namespace RenderGraph::Engine::ImageSpace
 		Frame::Vars::ImageSpaceShape EngineShapeNow()
 		{
 			Frame::Vars::ImageSpaceShape shape;
-			// The manager makes some effects late, and each one makes a pass possible. None means it is not made yet.
-			for (std::size_t i = 0; i < kEffects.size(); ++i)
-				shape.effects += ShaderOf(i) ? 1u : 0u;
+			shape.effects = MadeEffects();
+			// The manager is not made yet.
 			if (!shape.effects)
 				return shape;
 			shape.luminanceLevels = PostChain::LuminanceLevels();
@@ -48,35 +45,6 @@ namespace RenderGraph::Engine::ImageSpace
 				shape.states += BlendDescOf(blend, desc) ? 1u : 0u;
 			}
 			return shape;
-		}
-
-		const char* NoStepNow()
-		{
-			const auto& current = *IS().current;
-			if (!current.covered)
-				return "an effect CS does not cover";
-			if (!current.refusal.empty())
-				return current.refusal.data();
-			const auto& info = kEffects[current.effect];
-			// ISAlphaBlend's step finds its textures itself.
-			if (info.id != Effects::ISAlphaBlend && (info.geometry || info.latched || info.vertexStage))
-				return "a geometry or loaded-texture effect without a step";
-			if (MenuStepNow(current.effect))
-				return nullptr;
-			return "outside every CS step";
-		}
-
-		/**
-		* @brief The render targets that base Render (AE 107732) leaves in the shadow state: the effect's first texture (ImageSpaceEffect +0x48 ->
-		* ImageSpaceTexture +0x8), and nothing else bound. The Scaleform displays and the end-of-frame copies read them later.
-		*/
-		void KeepRenderTargets(const RE::BSImagespaceShader* a_shader)
-		{
-			const auto* effect = static_cast<const RE::ImageSpaceEffect*>(a_shader);
-			const auto* const* textures = *reinterpret_cast<RE::ImageSpaceTexture* const* const*>(reinterpret_cast<const std::byte*>(effect) + 0x48);
-			if (!textures || !textures[0])
-				return;
-			NativePost::KeepTargets(static_cast<std::int32_t>(textures[0]->renderTarget));
 		}
 	}
 
@@ -95,6 +63,14 @@ namespace RenderGraph::Engine::ImageSpace
 			a_shape.flowCopySize = desc.Width;
 		}
 		a_shape.flowMap = reinterpret_cast<std::uint64_t>(FlowMapTexture());
+	}
+
+	std::uint32_t MadeEffects()
+	{
+		std::uint32_t made = 0;
+		for (std::size_t i = 0; i < kEffects.size(); ++i)
+			made += ShaderOf(i) ? 1u : 0u;
+		return made;
 	}
 
 	bool TaaWaterNow()
@@ -155,27 +131,6 @@ namespace RenderGraph::Engine::ImageSpace
 				a_compute ? TargetOfUav(REX::W32::AsReal(shadow.CSUAV[0])) : static_cast<std::int32_t>(shadow.renderTargets[0]), inputs.empty() ? std::string("nothing") : inputs));
 	}
 
-	std::string_view Ineligible(const void* a_geometry, bool a_geometryEffect)
-	{
-		if (!Constants::Active())
-			return "the render graph is not active";
-		auto* manager = CS_ENGINE_READ(ImageSpace, RecordTime, RE::ImageSpaceManager::GetSingleton());
-		if (!manager)
-			return "no ImageSpaceManager";
-		// RenderEffect draws the quad at +0x48, or the dynamic resolution one at +0x50 when +0x58 is set (SE 99027, AE 105676).
-		if (a_geometryEffect)
-			return {};
-		// Checks the quad, not the flag: the upsample draws the full quad while the flag is set.
-		const auto* base = reinterpret_cast<const std::byte*>(manager);
-		const auto* full = *reinterpret_cast<void* const*>(base + 0x48);
-		const auto* dynamic = *reinterpret_cast<void* const*>(base + 0x50);
-		if (a_geometry == full)
-			return {};
-		if (a_geometry == dynamic)
-			return "dynamic resolution's quad";
-		return "a geometry other than the full-screen quad";
-	}
-
 	void EnterScope()
 	{
 		if (!Usable())
@@ -191,26 +146,5 @@ namespace RenderGraph::Engine::ImageSpace
 			return;
 		if (--state.scopeDepth == 0 && FrameAnchors::IsRenderOwner())
 			Flush();
-	}
-
-	void RenderStep(const RE::BSImagespaceShader* a_shader, const void* a_param)
-	{
-		KeepRenderTargets(a_shader);
-		const auto effect = IS().current->effect;
-		if (IS().current->covered && kEffects[effect].rastersNothing)
-			return;
-		StepInput input{ .shader = a_shader };
-		const char* why = NoStepNow();
-		if (!why)
-			why = NativeSteps::BuildRows(*a_shader, a_param, input.rows);
-		if (why) {
-			NoPassDraw(a_shader, false, why);
-			return;
-		}
-		// As base Render (AE 107732) does around its draw. An effect's own work can live there.
-		auto* shader = const_cast<RE::BSImagespaceShader*>(a_shader);
-		shader->PreRender();
-		TakeMenuStep(effect, input);
-		shader->PostRender();
 	}
 }

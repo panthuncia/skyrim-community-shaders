@@ -5,7 +5,6 @@
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/Steps.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "Snapshot/EngineReads.h"
@@ -29,27 +28,6 @@ namespace RenderGraph::Engine::ImageSpace
 				static const auto vtable = RE::VTABLE_ImageSpaceShaderParam[0].address();
 				return a_param && *static_cast<const std::uintptr_t*>(a_param) == vtable;
 			}
-		}
-
-		bool SlotTexture(const RE::BSImagespaceShader& a_shader, std::uint32_t a_slot, std::int32_t& a_target, ID3D11ShaderResourceView*& a_view)
-		{
-			a_target = -1;
-			a_view = nullptr;
-			const auto& textures = static_cast<const RE::ImageSpaceEffect&>(a_shader).effectTextures;
-			const auto index = static_cast<std::uint16_t>(a_slot + 1);
-			const auto* texture = index < textures.capacity() ? textures[index] : nullptr;
-			if (!texture)
-				return true;
-			if (texture->renderTarget >= 0) {
-				a_target = texture->renderTarget;
-				return true;
-			}
-			if (texture->texture) {
-				const auto* renderer = *reinterpret_cast<const std::byte* const*>(reinterpret_cast<const std::byte*>(texture->texture.get()) + 0x48);
-				a_view = renderer ? Tripwire::Unwrap(*reinterpret_cast<ID3D11ShaderResourceView* const*>(renderer + 0x10)) : nullptr;
-				return true;
-			}
-			return *reinterpret_cast<const std::int32_t*>(reinterpret_cast<const std::byte*>(texture) + 0xC) < 0;
 		}
 
 		const RE::BSGraphics::PixelShader* PixelShaderOf(const RE::BSImagespaceShader& a_shader)

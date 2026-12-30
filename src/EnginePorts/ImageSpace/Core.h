@@ -26,7 +26,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -321,13 +320,6 @@ namespace RenderGraph::Engine::ImageSpace
 		Frame::OneShot* shot = nullptr;
 	};
 
-	struct EffectScope
-	{
-		std::size_t effect = 0;
-		bool covered = false;
-		std::string_view refusal{};  // a literal: why a covered effect's call cannot be a step
-	};
-
 	/** @brief One client of a CS stage. Its passes' specs are in each build's step table. */
 	struct PostClient
 	{
@@ -341,14 +333,12 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		bool on = false;  // set by Setup, whose failures are fatal
 		bool flushing = false;
-		std::unordered_map<const void*, std::int32_t> effectOf;
 		// Sources that latched draws read by heap index, held until the run's lease index runs again.
 		RunSlots<std::vector<std::shared_ptr<const void>>> heldSources;
 		// Kept for a build that finds the engine's table entry empty.
 		std::map<std::uint32_t, D3D11_BLEND_DESC> blendDescs;
 		std::uint32_t frame = UINT32_MAX;
 		std::uint32_t scopeDepth = 0;
-		std::optional<EffectScope> current;
 		// The engine has made its manager, effects and blend states. Until then each Begin raises the shape.
 		bool shapeMade = false;
 		std::array<PostClient, 11> post{};
@@ -367,9 +357,6 @@ namespace RenderGraph::Engine::ImageSpace
 	const RE::BSImagespaceShader* ShaderOf(std::size_t a_effect);
 
 	bool EffectReady(std::size_t a_effect);
-
-	/** @brief Render owner. The kEffects index of an engine shader object, or -1. */
-	std::int32_t EffectOf(const RE::BSImagespaceShader* a_shader);
 
 	/** @brief The name of the engine target or default texture an SRV reads, or -1. */
 	std::int32_t InputOfView(ID3D11ShaderResourceView* a_view);

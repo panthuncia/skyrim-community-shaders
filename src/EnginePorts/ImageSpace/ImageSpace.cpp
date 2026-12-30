@@ -113,6 +113,8 @@ namespace RenderGraph::Engine::ImageSpace
 			RaiseShape("ImageSpace at Begin, until the engine has made its ImageSpace");
 			const auto shape = RaisedShape();
 			state.shapeMade = shape.effects > 0 && shape.states == kShapeBlends.size();
+		} else if (MadeEffects() != RaisedShape().effects) {
+			RaiseShape("ImageSpace at Begin: the engine made an effect");
 		} else if (TaaWaterNow() != RaisedShape().taaWater) {
 			RaiseShape("ImageSpace at Begin: TAA's water form changed");
 		} else if (SaoWanted() != RaisedShape().sao) {
@@ -260,13 +262,10 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		if (!Usable())
 			return false;
-		const auto effect = EffectIndexOf(Effects::ISAlphaBlend);
-		if (effect < 0)
-			return false;
 		auto& state = IS();
 		const auto before = state.taken;
 		EnterScope();
-		TakeMenuStep(static_cast<std::size_t>(effect), { .rows = a_rows, .masks = &a_masks });
+		StageMenuKey({ WorldScope::MenuCopy, Effects::ISAlphaBlend, 0 }, { .rows = a_rows, .sources = &a_masks });
 		LeaveScope();
 		return state.taken != before;
 	}

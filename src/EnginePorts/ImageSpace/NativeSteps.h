@@ -26,13 +26,6 @@ namespace RenderGraph::Engine::ImageSpace
 			ID3D11ShaderResourceView* view = nullptr;  // a loaded texture, unwrapped
 		};
 
-		/**
-		* @brief An input from the effect's texture list, as the generic SetupGeometry binds it (texture a_slot + 1, AE 107486): an engine target in
-		* a_target, else a loaded texture (unwrapped) in a_view. False for a depth texture, which the list names by its own index. A loaded texture
-		* is checked first: RenderEffect's texture form (99029 / 105680) leaves that index at 0.
-		*/
-		bool SlotTexture(const RE::BSImagespaceShader& a_shader, std::uint32_t a_slot, std::int32_t& a_target, ID3D11ShaderResourceView*& a_view);
-
 		/** @brief Its table places the param's rows. */
 		const RE::BSGraphics::PixelShader* PixelShaderOf(const RE::BSImagespaceShader& a_shader);
 
@@ -67,9 +60,7 @@ namespace RenderGraph::Engine::ImageSpace
 		Constants::Location rowsAt;             // rows that are in the ring already, used instead of rows
 		NativeSteps::Sprite sprite;             // for a step that draws a quad of the engine's
 		std::array<std::uint32_t, 3> groups{};  // a compute step's
-		// Where a loaded-texture step finds its inputs: a face tint bake's mask views, else the effect's texture list.
-		const std::array<ID3D11ShaderResourceView*, kMaxSlots>* masks = nullptr;
-		const RE::BSImagespaceShader* shader = nullptr;
+		const std::array<ID3D11ShaderResourceView*, kMaxSlots>* sources = nullptr;  // by slot, for a step that reads loaded textures
 		ID3D11ShaderResourceView* flowSource = nullptr;  // a flow copy's source
 	};
 }
