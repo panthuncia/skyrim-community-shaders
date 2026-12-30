@@ -1,0 +1,38 @@
+# Menus with GFx filters (Scaleform/FilterPS.hlsl): Vel'dun UI's item list and wait menu put drop shadows on sprites, which the
+# game's own menus do only on a shout's item card. A text field's shadow is not a filter pass: GFx bakes it into the glyphs.
+# Wrong: an icon or separator without its soft shadow, a dark or missing box around it, or no filter draw in the capture.
+# Vel'dun UI is a mod of the lab's profile that base turns off. Compose it: native-vulkan+menu-filters, native-d3d12+menu-filters.
+extends = ["base"]
+steps = """
+world-ready  console tgm
++1           console tai
++1           console tcai
++60          menu Sleep/Wait Menu=show
++120         shot filters-wait
++1           menu Sleep/Wait Menu=hide
++60          menu InventoryMenu=show
++60          key Right
++150         shot filters-inventory
+# The capture's ui files hold the draws of the menu that is open.
++1           capture 1
++1           [wait=capture-done wait_s=120] menu InventoryMenu=hide
++60          exit
+"""
+
+[run]
+timeout_s = 300
+
+[game]
+mods_off = ["Skyrim Engine Telemetry"]   # base's without Vel'dun UI
+
+[expect]
+reach = "world-ready"
+shots = ["filters-wait", "filters-inventory"]
+
+[expect.capture_sections]
+"ui/summary.txt" = "ok"
+
+[expect.capture_files]
+"ui/summary.txt" = ["seen: .* [1-9][0-9]* blur filters"]
+# The filter column of a drawn row: 23 and 24 are other plugins' layers.
+"ui/draws.csv" = ['^([^,]*,){9}([1-9]|1[0-9]|2[0-2]),.*,drawn']
