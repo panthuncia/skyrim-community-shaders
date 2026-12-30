@@ -91,10 +91,8 @@ namespace RenderGraph::Engine::Native
 		// The shadow state the resolve functions leave is not written, since no engine code after reads it (the post chain sets every target).
 		// ClearItemsList and RenderFirstPersonView_End are not called: nothing registers into the main accumulator, so its lists are empty.
 		// Sun::SubmitOcclusionQuery(1, ...), tagged with the snapshot it is drawn for.
-		if (const auto& snapshot = Snapshot::Current()) {
-			if (const auto* block = snapshot->Block<DCLF::Features::Sky::SunQueryBlock>())
-				DCLF::Features::Sky::SubmitSunQuery(*block, snapshot->id);
-		}
+		if (const auto& snapshot = Snapshot::Current())
+			DCLF::Features::Sky::SubmitSunQuery(snapshot->id);
 		// Main::RenderWorld's clears of 414748 and 414749 are not made, since nothing reads those.
 		globals::state->EndPerfEvent();
 	}

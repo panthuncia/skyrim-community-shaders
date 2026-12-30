@@ -151,10 +151,10 @@ namespace DCLF::Features::Sky
 			SkyDraws::Submit(std::move(run));
 	}
 
-	void SubmitSunQuery(const SunQueryBlock& a_block, std::uint64_t a_tag)
+	void SubmitSunQuery(std::uint64_t a_tag)
 	{
 		// As the engine does, draw nothing while the game has not read the last answer.
-		const auto* sun = Native::TicketSunPass(a_block.geometry);
+		const auto* sun = Native::TicketSunPass();
 		if (!sun || Queries::Pending(Queries::kSunSlot))
 			return;
 		const ::RenderGraph::Engine::Native::WorldPass::Scope world(::RenderGraph::Engine::Native::WorldPass::Point::SunQuery);

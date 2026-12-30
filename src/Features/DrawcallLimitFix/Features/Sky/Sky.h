@@ -13,8 +13,6 @@
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
 #include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
-#include "Snapshot/FrameSnapshot.h"
-#include "Snapshot/Retire.h"
 
 #include <array>
 #include <cstddef>
@@ -154,17 +152,6 @@ namespace DCLF::Features::Sky
 	/** @brief At the SkyReflections anchor. False when the run could not be drawn (logged). */
 	bool SubmitFace(std::shared_ptr<Run> a_run, const FaceInputs& a_inputs);
 
-	/**
-	 * @brief What the gate of Sun::SubmitOcclusionQuery reads, captured on the game thread after the game side took the last answer (as
-	 * Sun::UpdateOcclusionQueries, which the driver does not call).
-	 */
-	struct SunQueryBlock
-	{
-		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::SunQuery;
-		Snapshot::EngineRef geometry;  // held, or null
-		bool operator==(const SunQueryBlock&) const = default;
-	};
-
 	/** @brief Game side: the sun's query geometry now, or null. */
 	RE::BSGeometry* SunQueryGeometryNow();
 
@@ -173,9 +160,9 @@ namespace DCLF::Features::Sky
 
 	/**
 	 * @brief Render thread: Main::RenderWorld's sun occlusion draw into CS's own query slot, tagged a_tag (the snapshot id). Skipped while the
-	 * last answer has not reached the game side, or when the ticket's sun is no longer the block's query geometry.
+	 * last answer has not reached the game side, or when the frame's ticket has no sun.
 	 */
-	void SubmitSunQuery(const SunQueryBlock& a_block, std::uint64_t a_tag);
+	void SubmitSunQuery(std::uint64_t a_tag);
 
 	/**
 	 * @brief Render thread, inside a point of the driver's RenderWorld: the sun glare, as the post-resolve's last RenderBatches (0x5C006072) and
@@ -183,6 +170,7 @@ namespace DCLF::Features::Sky
 	 */
 	void SubmitGlare();
 
+	/** @brief At install: each world snapshot's capture takes the last answer, as Sun::UpdateOcclusionQueries does, which the driver does not call. */
 	void InstallSunQuery();
 
 	namespace SkyDraws

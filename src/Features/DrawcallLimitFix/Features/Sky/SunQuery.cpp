@@ -97,7 +97,7 @@ namespace DCLF::Features::Sky
 				Engine::At<std::uint64_t>(accumulator + kEntries + i * kEntryStride, 0x8) = 0;
 		}
 
-		void CaptureBlock(Snapshot::Builder& a_builder)
+		void CaptureAnswers(Snapshot::Builder& a_builder)
 		{
 			if (a_builder.Built().kind != Snapshot::FrameKind::World)
 				return;
@@ -105,15 +105,10 @@ namespace DCLF::Features::Sky
 			if (!sun)
 				return;
 			ApplyAnswers(sun, a_builder.Built().id);
-			SunQueryBlock block;
-			auto* geometry = Engine::At<RE::BSGeometry*>(sun, kQueryGeometry);
-			if (geometry) {
-				block.geometry = Snapshot::EngineRef(geometry);
-				// Sun::SubmitOcclusionQuery takes the accumulator it submits to. The render side submits to the main one.
+			// Sun::SubmitOcclusionQuery takes the accumulator it submits to. The render side submits to the main one.
+			if (Engine::At<RE::BSGeometry*>(sun, kQueryGeometry))
 				Engine::At<RE::NiPointer<RE::BSShaderAccumulator>>(sun, kAccumulator) = RE::NiPointer<RE::BSShaderAccumulator>(
 					Engine::Global<RE::BSShaderAccumulator*>(Engine::Address::kMainAccumulator));
-			}
-			a_builder.Set(block);
 		}
 	}
 
@@ -125,6 +120,6 @@ namespace DCLF::Features::Sky
 
 	void InstallSunQuery()
 	{
-		Snapshot::RegisterCapture(&CaptureBlock);
+		Snapshot::RegisterCapture(&CaptureAnswers);
 	}
 }

@@ -55,8 +55,8 @@ namespace DCLF::Features::Sky::Native
 
 	/** @brief Reads the engine. */
 	PassObject TakePass(const RE::BSGeometry* a_geometry, const RE::BSShaderProperty* a_property, const RE::BSShader* a_shader);
-	/** @brief Render thread: the sun the frame's ticket took, if it is a_geometry, else null. */
-	const PassObject* TicketSunPass(const Snapshot::EngineRef& a_geometry);
+	/** @brief Render thread: the sun the frame's ticket took, turned to the main camera, or null without one. */
+	const PassObject* TicketSunPass();
 
 	using PassResult = Family::PassResult;
 

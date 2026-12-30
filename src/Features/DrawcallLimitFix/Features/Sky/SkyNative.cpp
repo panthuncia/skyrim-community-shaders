@@ -958,6 +958,7 @@ namespace DCLF::Features::Sky::Native
 			SkyGlobals globals;
 			const RE::BSShader* effectShader = nullptr;  // the engine's BSEffectShader
 			PassObject sun;                              // the query geometry; not drawable without one
+			RE::NiPointer<RE::BSGeometry> sunGeometry;   // held, since the draw is built after the capture
 			std::int32_t sunBillboard = -1;
 			RE::NiTransform sunRelative;
 
@@ -1088,8 +1089,9 @@ namespace DCLF::Features::Sky::Native
 			out->effectShader = Engine::Global<const RE::BSShader*>(Effects::Address::kEffectShader);
 			if (const auto& building = Snapshot::Building())
 				out->globals.gameTime = building->gameTime;
-			out->sun = TakeSunPass(SunQueryGeometryNow());
-			if (const auto* node = BillboardAbove(SunQueryGeometryNow(), out->sunRelative)) {
+			out->sunGeometry.reset(SunQueryGeometryNow());
+			out->sun = TakeSunPass(out->sunGeometry.get());
+			if (const auto* node = BillboardAbove(out->sunGeometry.get(), out->sunRelative)) {
 				out->sunBillboard = static_cast<std::int32_t>(out->billboards.size());
 				out->billboards.push_back(TakeBillboard(*node));
 			}
@@ -1470,10 +1472,10 @@ namespace DCLF::Features::Sky::Native
 		}
 	}
 
-	const PassObject* TicketSunPass(const Snapshot::EngineRef& a_geometry)
+	const PassObject* TicketSunPass()
 	{
 		const auto* root = TicketRoot();
-		if (!root || !root->sun.drawable || !a_geometry.Names(root->sun.geometry))
+		if (!root || !root->sun.drawable)
 			return nullptr;
 		// The query geometry hangs below the sun's billboard.
 		const auto* billboard = root->BillboardAt(root->sunBillboard);
