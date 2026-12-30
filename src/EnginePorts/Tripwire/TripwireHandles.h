@@ -510,18 +510,10 @@ namespace RenderGraph::Engine::Tripwire
 		const Desc desc;
 	};
 
+	/** @brief A shader or an input layout: nothing but its identity. */
 	template <class Trips, Kind K>
-	class ShaderHandle final : public ChildHandle<ShaderHandle<Trips, K>, Trips, K>
+	class PlainHandle final : public ChildHandle<PlainHandle<Trips, K>, Trips, K>
 	{
-	};
-
-	class InputLayoutHandle final : public ChildHandle<InputLayoutHandle, ID3D11InputLayoutTrips, Kind::InputLayout>
-	{
-	public:
-		explicit InputLayoutHandle(std::span<const D3D11_INPUT_ELEMENT_DESC> a_elements);
-
-		std::vector<std::string> semantics;
-		std::vector<D3D11_INPUT_ELEMENT_DESC> elements;
 	};
 
 	class DeviceHandle final : public Handle<DeviceHandle, ID3D11DeviceTrips, Kind::Device>
@@ -726,9 +718,10 @@ namespace RenderGraph::Engine::Tripwire
 	using RenderTargetViewHandle = ViewHandle<ID3D11RenderTargetViewTrips, Kind::RenderTargetView, D3D11_RENDER_TARGET_VIEW_DESC>;
 	using DepthStencilViewHandle = ViewHandle<ID3D11DepthStencilViewTrips, Kind::DepthStencilView, D3D11_DEPTH_STENCIL_VIEW_DESC>;
 	using UnorderedAccessViewHandle = ViewHandle<ID3D11UnorderedAccessViewTrips, Kind::UnorderedAccessView, D3D11_UNORDERED_ACCESS_VIEW_DESC>;
-	using VertexShaderHandle = ShaderHandle<ID3D11VertexShaderTrips, Kind::VertexShader>;
-	using PixelShaderHandle = ShaderHandle<ID3D11PixelShaderTrips, Kind::PixelShader>;
-	using ComputeShaderHandle = ShaderHandle<ID3D11ComputeShaderTrips, Kind::ComputeShader>;
+	using VertexShaderHandle = PlainHandle<ID3D11VertexShaderTrips, Kind::VertexShader>;
+	using PixelShaderHandle = PlainHandle<ID3D11PixelShaderTrips, Kind::PixelShader>;
+	using ComputeShaderHandle = PlainHandle<ID3D11ComputeShaderTrips, Kind::ComputeShader>;
+	using InputLayoutHandle = PlainHandle<ID3D11InputLayoutTrips, Kind::InputLayout>;
 	using BlendStateHandle = DescHandle<ID3D11BlendStateTrips, Kind::BlendState, D3D11_BLEND_DESC>;
 	using DepthStencilStateHandle = DescHandle<ID3D11DepthStencilStateTrips, Kind::DepthStencilState, D3D11_DEPTH_STENCIL_DESC>;
 	using RasterizerStateHandle = DescHandle<ID3D11RasterizerStateTrips, Kind::RasterizerState, D3D11_RASTERIZER_DESC>;

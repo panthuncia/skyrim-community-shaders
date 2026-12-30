@@ -91,12 +91,11 @@ namespace RenderGraph::Engine::Tripwire
 		Options a_options = {}, ID3D11DepthStencilView* a_wrap = nullptr);
 	winrt::com_ptr<ID3D11UnorderedAccessView> CreateUnorderedAccessView(ID3D11Resource* a_resource, const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc,
 		Options a_options = {}, ID3D11UnorderedAccessView* a_wrap = nullptr);
-	/** @brief Shader handles keep no bytecode, since the native pipelines are built from the HLSL sources. */
+	/** @brief Shader and input layout handles keep neither bytecode nor elements: the native pipelines are built from CS's own. */
 	winrt::com_ptr<ID3D11VertexShader> CreateVertexShader(Options a_options = {});
 	winrt::com_ptr<ID3D11PixelShader> CreatePixelShader(Options a_options = {});
 	winrt::com_ptr<ID3D11ComputeShader> CreateComputeShader(Options a_options = {});
-	/** @brief Keeps a copy of the elements. */
-	winrt::com_ptr<ID3D11InputLayout> CreateInputLayout(std::span<const D3D11_INPUT_ELEMENT_DESC> a_elements, Options a_options = {});
+	winrt::com_ptr<ID3D11InputLayout> CreateInputLayout(Options a_options = {});
 	winrt::com_ptr<ID3D11BlendState> CreateBlendState(const D3D11_BLEND_DESC& a_desc, Options a_options = {});
 	winrt::com_ptr<ID3D11DepthStencilState> CreateDepthStencilState(const D3D11_DEPTH_STENCIL_DESC& a_desc, Options a_options = {});
 	winrt::com_ptr<ID3D11RasterizerState> CreateRasterizerState(const D3D11_RASTERIZER_DESC& a_desc, Options a_options = {});
@@ -183,9 +182,6 @@ namespace RenderGraph::Engine::Tripwire
 	 */
 	bool AttachGraphResource(void* a_object, std::shared_ptr<org::Resource> a_graph, std::shared_ptr<const void> a_owner = {},
 		std::shared_ptr<org::RangeItem> a_geometry = {});
-
-	/** @brief The semantic names are the handle's. */
-	std::span<const D3D11_INPUT_ELEMENT_DESC> InputElements(const void* a_object);
 
 	/** @brief What a handle wraps, through any handles it wraps in turn, without a reference: for a native handle the innermost handle, else a_object. */
 	IUnknown* UnwrapObject(IUnknown* a_object);

@@ -362,8 +362,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_SITE(CreateInputLayout);
 		TW_FOREIGN_CREATE(CreateInputLayout(a_elements, a_count, a_bytecode, a_length, a_out));
 		if (twNative && a_out && (a_elements || !a_count)) {
-			*a_out = ::RenderGraph::Engine::Tripwire::CreateInputLayout(std::span<const D3D11_INPUT_ELEMENT_DESC>(a_elements, a_count), NativeOptions("InputLayout"))
-			             .detach();
+			*a_out = ::RenderGraph::Engine::Tripwire::CreateInputLayout(NativeOptions("InputLayout")).detach();
 			return S_OK;
 		}
 		return Detail::Fail(core, twSite, a_out);

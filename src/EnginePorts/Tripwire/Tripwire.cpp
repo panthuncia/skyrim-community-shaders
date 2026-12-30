@@ -764,16 +764,6 @@ namespace RenderGraph::Engine::Tripwire
 			logger::warn("{}", message);
 	}
 
-	InputLayoutHandle::InputLayoutHandle(std::span<const D3D11_INPUT_ELEMENT_DESC> a_elements) :
-		elements(a_elements.begin(), a_elements.end())
-	{
-		semantics.reserve(elements.size());
-		for (const auto& element : elements)
-			semantics.emplace_back(element.SemanticName ? element.SemanticName : "");
-		for (std::size_t i = 0; i < elements.size(); ++i)
-			elements[i].SemanticName = semantics[i].c_str();
-	}
-
 	namespace Detail
 	{
 		void RegisterHandleClass(Kind a_kind, const void* a_vtable, HandleCore* (*a_core)(void*), std::size_t a_slots)
@@ -1130,15 +1120,6 @@ namespace RenderGraph::Engine::Tripwire
 		return true;
 	}
 
-	std::span<const D3D11_INPUT_ELEMENT_DESC> InputElements(const void* a_object)
-	{
-		const auto* core = Detail::CoreOf(a_object);
-		if (!core || core->kind != Kind::InputLayout)
-			return {};
-		auto* object = const_cast<IUnknown*>(static_cast<const IUnknown*>(a_object));
-		return static_cast<InputLayoutHandle*>(static_cast<ID3D11InputLayout*>(object))->elements;
-	}
-
 	namespace
 	{
 		/**
@@ -1240,10 +1221,7 @@ namespace RenderGraph::Engine::Tripwire
 	winrt::com_ptr<ID3D11VertexShader> CreateVertexShader(Options a_options) { return VertexShaderHandle::Make(std::move(a_options), nullptr); }
 	winrt::com_ptr<ID3D11PixelShader> CreatePixelShader(Options a_options) { return PixelShaderHandle::Make(std::move(a_options), nullptr); }
 	winrt::com_ptr<ID3D11ComputeShader> CreateComputeShader(Options a_options) { return ComputeShaderHandle::Make(std::move(a_options), nullptr); }
-	winrt::com_ptr<ID3D11InputLayout> CreateInputLayout(std::span<const D3D11_INPUT_ELEMENT_DESC> a_elements, Options a_options)
-	{
-		return InputLayoutHandle::Make(std::move(a_options), nullptr, a_elements);
-	}
+	winrt::com_ptr<ID3D11InputLayout> CreateInputLayout(Options a_options) { return InputLayoutHandle::Make(std::move(a_options), nullptr); }
 	winrt::com_ptr<ID3D11BlendState> CreateBlendState(const D3D11_BLEND_DESC& a_desc, Options a_options)
 	{
 		return BlendStateHandle::Make(std::move(a_options), nullptr, a_desc);

@@ -206,23 +206,8 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 			auto cs = CreateComputeShader({ .name = "SelfTest::CS" });
 			CheckCommon(a_check, cs.get(), Kind::ComputeShader, "SelfTest::CS");
 
-			winrt::com_ptr<ID3D11InputLayout> layout;
-			{
-				std::string position = "POSITION", texcoord = "TEXCOORD";
-				const D3D11_INPUT_ELEMENT_DESC elements[] = {
-					{ position.c_str(), 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-					{ texcoord.c_str(), 0, DXGI_FORMAT_R16G16_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-				};
-				layout = CreateInputLayout(elements, { .name = "SelfTest::InputLayout" });
-				position.assign("XXXXXXXX");
-				texcoord.assign("XXXXXXXX");
-			}
+			auto layout = CreateInputLayout({ .name = "SelfTest::InputLayout" });
 			CheckCommon(a_check, layout.get(), Kind::InputLayout, "SelfTest::InputLayout");
-			const auto elements = InputElements(layout.get());
-			a_check(elements.size() == 2 && std::string_view(elements[0].SemanticName) == "POSITION" && std::string_view(elements[1].SemanticName) == "TEXCOORD" &&
-						elements[1].AlignedByteOffset == 12,
-				"ID3D11InputLayout keeps its elements and semantic names");
-			a_check(InputElements(vs.get()).empty(), "InputElements refuses handles of another kind");
 
 			const D3D11_BLEND_DESC blendDesc = CD3D11_BLEND_DESC{ CD3D11_DEFAULT{} };
 			auto blend = CreateBlendState(blendDesc, { .name = "SelfTest::Blend" });
