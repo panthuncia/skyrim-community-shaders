@@ -257,13 +257,8 @@ namespace SceneRenderer
 
 	struct DrawPipelines::Impl
 	{
-		struct Entry
-		{
-			std::uint32_t index = kNotReady;  // in the set
-			bool failed = false;
-			bool Built() const { return index != kNotReady; }
-		};
-		static constexpr std::uint32_t kNoZGroup = ~0u;
+		using Entry = PipelineCatalog::ShadowEntry;
+		static constexpr std::uint32_t kNone = PipelineCatalog::kNone;
 		/** @brief One version of the main set. Recordings keep the version they used, and with it its pipelines. */
 		struct SetVersion
 		{
@@ -377,9 +372,7 @@ namespace SceneRenderer
 		static std::shared_ptr<org::services::LivePipelineSlot> RegisterLive(const std::shared_ptr<const Live>& a_live, const org::services::PipelinePayload& a_payload)
 		{
 			auto* registry = RenderGraphRuntime::PipelineRegistry();
-			if (!registry)
-				return {};
-			return registry->Register(a_live->desc, a_payload, a_live->fingerprint, a_live->builtFor);
+			return registry ? registry->Register(a_live->desc, a_payload, a_live->fingerprint, a_live->builtFor) : nullptr;
 		}
 
 		struct FrameInput;
@@ -587,10 +580,63 @@ namespace SceneRenderer
 			void NoteFailed() { failed.fetch_add(1, std::memory_order_relaxed); }
 			Stats::Kind Read() const { return { ready.load(std::memory_order_relaxed), failed.load(std::memory_order_relaxed) }; }
 		};
-		struct OwnEntry
+		/** @brief A built pipeline and its hot reload slot. */
+		struct LivePipeline
 		{
-			org::services::PipelinePayload built;
+			org::services::PipelinePayload built;  // the version in use
 			std::shared_ptr<org::services::LivePipelineSlot> slot;
+			/** @brief Takes the version that a reload swapped in, if there is one. */
+			bool Adopt()
+			{
+				if (!slot || slot->Current()->payload == built)
+					return false;
+				built = slot->Load();
+				return true;
+			}
+		};
+		/** @brief A set's pipelines by index. A free index has none. */
+		struct PipelineSet
+		{
+			std::vector<LivePipeline> pipelines;
+			std::vector<std::uint32_t> freeIndices;
+
+			std::uint32_t Add(LivePipeline a_pipeline)
+			{
+				if (freeIndices.empty()) {
+					pipelines.push_back(std::move(a_pipeline));
+					return static_cast<std::uint32_t>(pipelines.size() - 1);
+				}
+				const std::uint32_t index = freeIndices.back();
+				freeIndices.pop_back();
+				pipelines[index] = std::move(a_pipeline);
+				return index;
+			}
+			void Remove(std::uint32_t a_index)
+			{
+				pipelines[a_index] = {};
+				freeIndices.push_back(a_index);
+			}
+			/** @brief How many pipelines a reload swapped. */
+			std::uint32_t Adopt()
+			{
+				std::uint32_t swapped = 0;
+				for (auto& pipeline : pipelines)
+					swapped += pipeline.Adopt() ? 1u : 0u;
+				return swapped;
+			}
+			/** @brief Null for a free index. */
+			const Built* At(std::size_t a_index) const { return static_cast<const Built*>(pipelines[a_index].built.get()); }
+			std::vector<org::services::PipelinePayload> Payloads() const
+			{
+				std::vector<org::services::PipelinePayload> payloads;
+				payloads.reserve(pipelines.size());
+				for (const auto& pipeline : pipelines)
+					payloads.push_back(pipeline.built);
+				return payloads;
+			}
+		};
+		struct OwnEntry : LivePipeline
+		{
 			bool failed = false;
 			bool Built() const { return built != nullptr; }
 		};
@@ -652,17 +698,12 @@ namespace SceneRenderer
 			std::array<RE::BSShader*, kDrawFamilyLanes> drawFamilySource{};
 			std::vector<ProgramId> finishedPrograms;
 			Versions<SetVersion> versions;
-			// By set index, null for a free one.
-			std::vector<org::services::PipelinePayload> setPipelines;
-			std::vector<std::shared_ptr<org::services::LivePipelineSlot>> setSlots;
-			std::vector<std::uint32_t> freeIndices;
+			PipelineSet set;
 			std::uint64_t registryGeneration = 0;
-			// Z groups by set index, and each group's first member, member count and key. An empty group is free.
-			std::vector<std::uint32_t> zGroupOf, zGroupFirst, zGroupMembers;
-			std::vector<ZPipelineKey> zGroupKeys;
+			// Z groups by set index, and each group's first member. An empty group is free.
+			std::vector<std::uint32_t> zGroupOf, zGroupFirst;
 			std::vector<std::uint32_t> freeZGroups;
 			ankerl::unordered_dense::map<ZPipelineKey, std::uint32_t, ZPipelineKeyHash> zGroups;
-			std::vector<std::shared_ptr<const PipelineReflection>> reflections;  // by set index
 			// The first use of each key the catalog does not name yet.
 			ankerl::unordered_dense::map<PipelineKey, std::chrono::steady_clock::time_point, PipelineKeyHash> usedSince;
 			std::atomic<std::uint32_t> resident{ 0 };
@@ -678,10 +719,7 @@ namespace SceneRenderer
 			struct Shadow : PipelineFamily<ShadowPipelineKey, ShadowPipelineKeyHash, Entry>
 			{
 				Versions<ShadowSetVersion> versions;
-				std::vector<org::services::PipelinePayload> setPipelines;
-				std::vector<std::shared_ptr<org::services::LivePipelineSlot>> setSlots;
-				std::vector<std::uint8_t> discards;
-				std::vector<std::uint32_t> freeIndices;
+				PipelineSet set;
 				std::uint32_t releases = 0;
 			};
 			Shadow shadow;
@@ -840,7 +878,7 @@ namespace SceneRenderer
 					WakePipelineLane();
 				});
 		}
-		/** @brief Takes the finished builds of a family. a_admit(key, entry, build) gives a pipeline its place. */
+		/** @brief Takes the finished builds of a family. a_admit(key, entry, pipeline) gives a pipeline its place. */
 		template <class Family, class Queue, class Admit>
 		void AdmitFinished(Family& a_family, Queue& a_done, Admit&& a_admit)
 		{
@@ -851,7 +889,7 @@ namespace SceneRenderer
 					return;
 				if (!a_build.build.payload)
 					return FailKey(a_family, a_build.key, a_build.what, a_build.build.error);
-				a_admit(a_build.key, found->second, a_build);
+				a_admit(a_build.key, found->second, LivePipeline{ a_build.build.payload, RegisterLive(a_build.live, a_build.build.payload) });
 				lane.dirty = true;
 				a_family.counters.NoteReady();
 				if (auto* counters = KindCounters(a_build.key))
@@ -887,10 +925,10 @@ namespace SceneRenderer
 		void RetryAfterSourcesMoved();
 		/** @brief Takes the payloads a reload swapped in, of every kind, and publishes the changed sets and the catalog. */
 		void AdoptLivePipelines();
-		void IndexMainBuilt(std::uint32_t a_index, const Built& a_built);
+		void IndexMainBuilt(std::uint32_t a_index);
 		void ReindexMainSet();
 		void AdmitLane();
-		/** @brief Requests the keys the scene newly uses and releases those it no longer uses. */
+		/** @brief Requests the keys the scene newly uses and drops the entries of those it no longer uses. a_release(entry) is for a built one. */
 		template <class Key, class Hash, class E, class Release, class Request>
 		void TakeUsed(PipelineFamily<Key, Hash, E>& a_family, const std::vector<Key>& a_used, Release&& a_release, Request&& a_request);
 		void TakeUsedKeys();
@@ -899,10 +937,7 @@ namespace SceneRenderer
 		void TakeWarmRequests();
 		/** @brief True when a draw family's shader changed. */
 		bool TakeDrawFamilySources();
-		/** @brief A key's last scene user left. Older set versions keep its pipeline until their holders retire. */
-		void ReleaseMain(const PipelineKey& a_key);
-		void ReleaseShadow(const ShadowPipelineKey& a_key);
-		void ReleaseOwn(const OwnKey& a_key);
+		/** @brief The last scene user of a main pipeline left. Older set versions keep it until their holders retire. */
 		void ReleaseIndex(std::uint32_t a_index);
 		void AdmitShadow();
 		void AdmitOwn();

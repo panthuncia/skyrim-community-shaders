@@ -139,9 +139,8 @@ namespace SceneRenderer
 
 	void DrawPipelines::Impl::AdmitOwn()
 	{
-		AdmitFinished(lane.own, completions->own, [&](const OwnKey&, OwnEntry& a_entry, const Done<OwnKey>& a_build) {
-			a_entry.built = a_build.build.payload;
-			a_entry.slot = RegisterLive(a_build.live, a_entry.built);
+		AdmitFinished(lane.own, completions->own, [&](const OwnKey&, OwnEntry& a_entry, LivePipeline a_pipeline) {
+			static_cast<LivePipeline&>(a_entry) = std::move(a_pipeline);
 			++lane.versions.serial;
 		});
 	}

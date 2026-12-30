@@ -109,19 +109,8 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::AdmitShadow()
 	{
 		auto& s = lane.shadow;
-		AdmitFinished(s, completions->shadow, [&](const ShadowPipelineKey&, Entry& a_entry, const Done<ShadowPipelineKey>& a_build) {
-			const auto& payload = a_build.build.payload;
-			if (s.freeIndices.empty()) {
-				s.freeIndices.push_back(static_cast<std::uint32_t>(s.setPipelines.size()));
-				s.setPipelines.emplace_back();
-				s.setSlots.emplace_back();
-				s.discards.emplace_back();
-			}
-			a_entry.index = s.freeIndices.back();
-			s.freeIndices.pop_back();
-			s.setPipelines[a_entry.index] = payload;
-			s.setSlots[a_entry.index] = RegisterLive(a_build.live, payload);
-			s.discards[a_entry.index] = static_cast<const Built*>(payload.get())->discards ? 1 : 0;
+		AdmitFinished(s, completions->shadow, [&](const ShadowPipelineKey&, Entry& a_entry, LivePipeline a_pipeline) {
+			a_entry.setIndex = s.set.Add(std::move(a_pipeline));
 			++s.versions.serial;
 		});
 	}

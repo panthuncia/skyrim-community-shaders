@@ -96,8 +96,9 @@ namespace SceneRenderer
 
 		struct ShadowEntry
 		{
-			std::uint32_t setIndex = kNone;
+			std::uint32_t setIndex = kNone;  // as Entry's
 			bool failed = false;
+			bool Built() const { return setIndex != kNone; }
 		};
 		ankerl::unordered_dense::map<ShadowPipelineKey, ShadowEntry, ShadowPipelineKeyHash> shadowEntries;
 		DXGI_FORMAT shadowFormat = DXGI_FORMAT_UNKNOWN, occlusionFormat = DXGI_FORMAT_UNKNOWN;
@@ -152,7 +153,6 @@ namespace SceneRenderer
 	class DrawPipelines
 	{
 	public:
-		static constexpr std::uint32_t kNotReady = ~0u;
 		static constexpr std::uint32_t kMaxPipelines = 4096;
 
 		struct Stats

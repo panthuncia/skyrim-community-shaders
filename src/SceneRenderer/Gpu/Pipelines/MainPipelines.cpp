@@ -251,21 +251,9 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::AdmitLane()
 	{
 		auto& l = lane;
-		AdmitFinished(l, completions->main, [&](const PipelineKey& a_key, Entry& a_entry, const Done<PipelineKey>& a_build) {
-			const auto& payload = a_build.build.payload;
-			const auto* built = static_cast<const Built*>(payload.get());
-			if (l.freeIndices.empty()) {
-				l.freeIndices.push_back(static_cast<std::uint32_t>(l.setPipelines.size()));
-				l.setPipelines.emplace_back();
-				l.setSlots.emplace_back();
-				l.reflections.emplace_back();
-			}
-			a_entry.index = l.freeIndices.back();
-			l.freeIndices.pop_back();
-			l.setPipelines[a_entry.index] = payload;
-			l.setSlots[a_entry.index] = RegisterLive(a_build.live, payload);
-			l.reflections[a_entry.index] = built->reflection;
-			IndexMainBuilt(a_entry.index, *built);
+		AdmitFinished(l, completions->main, [&](const PipelineKey& a_key, Entry& a_entry, LivePipeline a_pipeline) {
+			a_entry.setIndex = l.set.Add(std::move(a_pipeline));
+			IndexMainBuilt(a_entry.setIndex);
 			++l.versions.serial;
 			if (const auto since = l.usedSince.find(a_key); since != l.usedSince.end()) {
 				const auto micros = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - since->second).count());
@@ -275,7 +263,7 @@ namespace SceneRenderer
 					l.longestWaitMicros.store(micros, std::memory_order_relaxed);
 			}
 		});
-		l.resident.store(static_cast<std::uint32_t>(l.setPipelines.size() - l.freeIndices.size()), std::memory_order_relaxed);
+		l.resident.store(static_cast<std::uint32_t>(l.set.pipelines.size() - l.set.freeIndices.size()), std::memory_order_relaxed);
 	}
 
 	template <class Key, class Hash, class E, class Release, class Request>
@@ -283,9 +271,18 @@ namespace SceneRenderer
 	{
 		ankerl::unordered_dense::set<Key, Hash> before(a_used.begin(), a_used.end());
 		std::swap(before, a_family.used);
-		for (const auto& key : before)
-			if (!a_family.used.contains(key))
-				a_release(key);
+		for (const auto& key : before) {
+			if (a_family.used.contains(key))
+				continue;
+			const auto found = a_family.entries.find(key);
+			// A failed key keeps its verdict. The build of one still building is dropped when it comes in, a parked key when it is retried.
+			if (found == a_family.entries.end() || found->second.failed)
+				continue;
+			const auto entry = std::move(found->second);
+			a_family.entries.erase(found);
+			if (entry.Built())
+				a_release(entry);
+		}
 		for (const auto& key : a_family.used)
 			if (!before.contains(key))
 				a_request(key);
@@ -297,17 +294,12 @@ namespace SceneRenderer
 		if (!used)
 			return;
 		auto& l = lane;
-		TakeUsed(
-			l, *used,
-			[&](const PipelineKey& a_key) {
-				l.usedSince.erase(a_key);
-				ReleaseMain(a_key);
-			},
-			[&](const PipelineKey& a_key) { TryRequest(a_key); });
+		TakeUsed(l, *used, [&](const Entry& a_entry) { ReleaseIndex(a_entry.setIndex); }, [&](const PipelineKey& a_key) { TryRequest(a_key); });
+		std::erase_if(l.usedSince, [&](const auto& a_since) { return !l.used.contains(a_since.first); });
 		if (!warmUp.pending.load(std::memory_order_relaxed)) {
 			const auto now = std::chrono::steady_clock::now();
 			for (const auto& key : l.used)
-				if (const auto entry = l.entries.find(key); entry == l.entries.end() || (entry->second.index == kNotReady && !entry->second.failed))
+				if (const auto entry = l.entries.find(key); entry == l.entries.end() || (!entry->second.Built() && !entry->second.failed))
 					l.usedSince.try_emplace(key, now);
 		}
 		l.refractionUsed = std::ranges::any_of(l.used, [](const PipelineKey& a_key) { return RasterRefraction(a_key.rasterFlags); });
@@ -318,7 +310,15 @@ namespace SceneRenderer
 	{
 		if (const auto used = usedShadowSlot.Take())
 			TakeUsed(
-				lane.shadow, *used, [&](const ShadowPipelineKey& a_key) { ReleaseShadow(a_key); }, [&](const ShadowPipelineKey& a_key) { TryRequestShadow(a_key); });
+				lane.shadow, *used,
+				[&](const Entry& a_entry) {
+					auto& s = lane.shadow;
+					s.set.Remove(a_entry.setIndex);
+					++s.releases;
+					++s.versions.serial;
+					lane.dirty = true;
+				},
+				[&](const ShadowPipelineKey& a_key) { TryRequestShadow(a_key); });
 	}
 
 	void DrawPipelines::Impl::TakeUsedOwnKeys()
@@ -348,7 +348,7 @@ namespace SceneRenderer
 			return;
 		l.dirty = true;  // the catalog has the used ones
 		TakeUsed(
-			l.own, used, [&](const OwnKey& a_key) { ReleaseOwn(a_key); }, [&](const OwnKey& a_key) { TryRequestOwn(a_key); });
+			l.own, used, [&](const OwnEntry&) { ++l.versions.serial; }, [&](const OwnKey& a_key) { TryRequestOwn(a_key); });
 		l.own.lastUsed = std::move(used);
 	}
 
@@ -360,105 +360,55 @@ namespace SceneRenderer
 		});
 	}
 
-	void DrawPipelines::Impl::ReleaseMain(const PipelineKey& a_key)
-	{
-		auto& l = lane;
-		const auto found = l.entries.find(a_key);
-		// A failed key keeps its verdict. The build of one still building is dropped when it comes in, a parked key when it is retried.
-		if (found == l.entries.end() || found->second.failed)
-			return;
-		const std::uint32_t index = found->second.index;
-		l.entries.erase(found);
-		if (index != kNotReady)
-			ReleaseIndex(index);
-	}
-
-	void DrawPipelines::Impl::ReleaseShadow(const ShadowPipelineKey& a_key)
-	{
-		auto& s = lane.shadow;
-		const auto found = s.entries.find(a_key);
-		if (found == s.entries.end() || found->second.failed)
-			return;
-		const std::uint32_t index = found->second.index;
-		s.entries.erase(found);
-		if (index == kNotReady)
-			return;
-		s.setPipelines[index] = {};
-		s.setSlots[index] = {};
-		s.freeIndices.push_back(index);
-		++s.releases;
-		++s.versions.serial;
-		lane.dirty = true;
-	}
-
-	void DrawPipelines::Impl::ReleaseOwn(const OwnKey& a_key)
-	{
-		auto& own = lane.own;
-		const auto found = own.entries.find(a_key);
-		if (found == own.entries.end() || found->second.failed)
-			return;
-		own.entries.erase(found);
-		++lane.versions.serial;
-	}
-
 	void DrawPipelines::Impl::ReleaseIndex(std::uint32_t a_index)
 	{
 		auto& l = lane;
-		if (a_index < l.zGroupOf.size() && l.zGroupOf[a_index] != kNoZGroup) {
-			const std::uint32_t group = std::exchange(l.zGroupOf[a_index], kNoZGroup);
-			if (--l.zGroupMembers[group] == 0) {
-				l.zGroups.erase(l.zGroupKeys[group]);
-				l.zGroupFirst[group] = kNoZGroup;
-				l.freeZGroups.push_back(group);
-			} else if (l.zGroupFirst[group] == a_index) {
-				// Every member holds the group's pipelines.
-				const auto other = std::ranges::find(l.zGroupOf, group);
+		const std::uint32_t group = std::exchange(l.zGroupOf[a_index], kNone);
+		if (l.zGroupFirst[group] == a_index) {
+			// Every member holds the group's pipelines.
+			const auto other = std::ranges::find(l.zGroupOf, group);
+			if (other != l.zGroupOf.end()) {
 				l.zGroupFirst[group] = static_cast<std::uint32_t>(other - l.zGroupOf.begin());
+			} else {
+				l.zGroups.erase(l.set.At(a_index)->zKey);
+				l.zGroupFirst[group] = kNone;
+				l.freeZGroups.push_back(group);
 			}
 		}
-		l.setPipelines[a_index] = {};
-		l.setSlots[a_index] = {};
-		l.reflections[a_index] = {};
-		l.freeIndices.push_back(a_index);
+		l.set.Remove(a_index);
 		++l.versions.serial;
 		l.dirty = true;
 	}
 
-	void DrawPipelines::Impl::IndexMainBuilt(std::uint32_t a_index, const Built& a_built)
+	void DrawPipelines::Impl::IndexMainBuilt(std::uint32_t a_index)
 	{
 		auto& l = lane;
-		const auto [group, added] = l.zGroups.try_emplace(a_built.zKey, kNoZGroup);
+		const auto [group, added] = l.zGroups.try_emplace(l.set.At(a_index)->zKey, kNone);
 		if (added) {
-			if (!l.freeZGroups.empty()) {
+			if (l.freeZGroups.empty()) {
+				group->second = static_cast<std::uint32_t>(l.zGroupFirst.size());
+				l.zGroupFirst.push_back(a_index);
+			} else {
 				group->second = l.freeZGroups.back();
 				l.freeZGroups.pop_back();
-			} else {
-				group->second = static_cast<std::uint32_t>(l.zGroupFirst.size());
-				l.zGroupFirst.push_back(kNoZGroup);
-				l.zGroupMembers.push_back(0);
-				l.zGroupKeys.emplace_back();
+				l.zGroupFirst[group->second] = a_index;
 			}
-			l.zGroupFirst[group->second] = a_index;
-			l.zGroupKeys[group->second] = a_built.zKey;
 		}
-		++l.zGroupMembers[group->second];
 		if (l.zGroupOf.size() <= a_index)
-			l.zGroupOf.resize(std::size_t(a_index) + 1, kNoZGroup);
+			l.zGroupOf.resize(std::size_t(a_index) + 1, kNone);
 		l.zGroupOf[a_index] = group->second;
 	}
 
 	void DrawPipelines::Impl::ReindexMainSet()
 	{
 		auto& l = lane;
-		l.zGroupOf.assign(l.setPipelines.size(), kNoZGroup);
+		l.zGroupOf.assign(l.set.pipelines.size(), kNone);
 		l.zGroupFirst.clear();
-		l.zGroupMembers.clear();
-		l.zGroupKeys.clear();
 		l.freeZGroups.clear();
 		l.zGroups.clear();
-		for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(l.setPipelines.size()); ++i)
-			if (l.setPipelines[i])
-				IndexMainBuilt(i, *static_cast<const Built*>(l.setPipelines[i].get()));
+		for (std::uint32_t i = 0; i < l.set.pipelines.size(); ++i)
+			if (l.set.At(i))
+				IndexMainBuilt(i);
 		++l.versions.serial;
 	}
 

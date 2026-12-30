@@ -404,37 +404,15 @@ namespace SceneRenderer
 		if (registryGeneration == l.registryGeneration)
 			return;
 		l.registryGeneration = registryGeneration;
-		const auto swapped = [](const std::shared_ptr<org::services::LivePipelineSlot>& a_slot, const org::services::PipelinePayload& a_payload) {
-			return a_slot && a_slot->Current()->payload != a_payload;
-		};
+		const std::uint32_t main = l.set.Adopt(), shadow = l.shadow.set.Adopt();
+		std::uint32_t others = 0;
+		for (auto& [key, entry] : l.own.entries)
+			others += entry.Adopt() ? 1u : 0u;
 		// A new pipeline may now defer depth or share a depth pipeline, so the Z groups are rebuilt.
-		std::uint32_t main = 0, shadow = 0, others = 0;
-		for (std::size_t i = 0; i < l.setSlots.size(); ++i) {
-			if (!swapped(l.setSlots[i], l.setPipelines[i]))
-				continue;
-			l.setPipelines[i] = l.setSlots[i]->Load();
-			const auto* built = static_cast<const Built*>(l.setPipelines[i].get());
-			l.reflections[i] = built->reflection;
-			++main;
-		}
 		if (main)
 			ReindexMainSet();
-		auto& s = l.shadow;
-		for (std::size_t i = 0; i < s.setSlots.size(); ++i) {
-			if (!swapped(s.setSlots[i], s.setPipelines[i]))
-				continue;
-			s.setPipelines[i] = s.setSlots[i]->Load();
-			s.discards[i] = static_cast<const Built*>(s.setPipelines[i].get())->discards ? 1 : 0;
-			++shadow;
-		}
 		if (shadow)
-			++s.versions.serial;
-		for (auto& [key, entry] : l.own.entries) {
-			if (!swapped(entry.slot, entry.built))
-				continue;
-			entry.built = entry.slot->Load();
-			++others;
-		}
+			++l.shadow.versions.serial;
 		if (others)
 			++l.versions.serial;
 		if (!main && !shadow && !others)
@@ -452,18 +430,12 @@ namespace SceneRenderer
 		auto catalog = std::make_unique<PipelineCatalog>();
 		catalog->entries.reserve(l.entries.size());
 		for (const auto& [key, entry] : l.entries) {
-			PipelineCatalog::Entry out;
-			out.failed = entry.failed;
-			if (entry.index != kNotReady) {
-				out.setIndex = entry.index;
-				out.reflection = l.reflections[entry.index];
-			}
-			catalog->entries.emplace(key, out);
+			catalog->entries.emplace(key, PipelineCatalog::Entry{ entry.setIndex, entry.failed, entry.Built() ? l.set.At(entry.setIndex)->reflection : nullptr });
 		}
 		catalog->revision = ++l.revision;
 		catalog->setVersion = l.versions.Current([&] {
 			auto version = std::make_shared<SetVersion>();
-			version->pipelines = l.setPipelines;
+			version->pipelines = l.set.Payloads();
 			version->zGroupOf = l.zGroupOf;
 			version->zGroupFirst = l.zGroupFirst;
 			for (const auto& [key, entry] : l.own.entries)
@@ -472,22 +444,17 @@ namespace SceneRenderer
 			return version;
 		});
 		auto& s = l.shadow;
-		catalog->shadowEntries.reserve(s.entries.size());
-		for (const auto& [key, entry] : s.entries) {
-			PipelineCatalog::ShadowEntry out;
-			out.failed = entry.failed;
-			out.setIndex = entry.index != kNotReady ? entry.index : PipelineCatalog::kNone;
-			catalog->shadowEntries.emplace(key, out);
-		}
+		catalog->shadowEntries = s.entries;
 		catalog->shadowFormat = l.input ? l.input->shadowFormat : DXGI_FORMAT_UNKNOWN;
 		catalog->occlusionFormat = l.input ? l.input->occlusionFormat : DXGI_FORMAT_UNKNOWN;
 		catalog->shadowSetVersion = s.versions.Current([&] {
 			auto version = std::make_shared<ShadowSetVersion>();
-			version->pipelines = s.setPipelines;
-			version->discards = s.discards;
-			version->handles.reserve(s.setPipelines.size());
-			for (const auto& payload : s.setPipelines)
-				version->handles.push_back(payload ? static_cast<const Built*>(payload.get())->pipelines[kColorVariant]->GetHandle() : rhi::PipelineHandle{});
+			version->pipelines = s.set.Payloads();
+			for (std::size_t i = 0; i < version->pipelines.size(); ++i) {
+				const auto* built = s.set.At(i);
+				version->handles.push_back(built ? built->pipelines[kColorVariant]->GetHandle() : rhi::PipelineHandle{});
+				version->discards.push_back(built && built->discards ? 1 : 0);
+			}
 			return version;
 		});
 		catalog->shadowReleases = s.releases;
