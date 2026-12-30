@@ -515,10 +515,7 @@ namespace
 					return json{ { "error", "Developer Tools feature is not loaded" }, { "hint", "communityshaders.feature(action='list') shows DeveloperTools.loaded" } };
 				if (!renderDoc->IsAvailable())
 					return json{ { "error", "RenderDoc API not available — attach RenderDoc or load the in-app DLL" } };
-				if (frameCount == 1)
-					renderDoc->TriggerCapture();
-				else
-					renderDoc->TriggerMultiFrameCapture(frameCount);
+				renderDoc->TriggerCapture(frameCount);
 				return json{ { "queued", true }, { "kind", "renderdoc" }, { "frames", frameCount }, { "enqueued_at_frame", frame } };
 			});
 		}

@@ -36,11 +36,6 @@ bool DeveloperTools::IsBuilt(Tool a_tool)
 	}
 }
 
-void DeveloperTools::Load()
-{
-	globals::features::renderDoc.Load();
-}
-
 void DeveloperTools::DataLoaded()
 {
 	globals::features::remoteControl.DataLoaded();

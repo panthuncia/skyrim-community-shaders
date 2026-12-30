@@ -37,6 +37,7 @@
 #include "Features/PostProcessing/HistogramAutoExposure.h"
 #include "Features/RealRain.h"
 #include "Features/RemoteControl/DevBenchBridge.h"
+#include "Features/RenderDoc.h"
 #include "Features/SkySync.h"
 #include "Features/Skylighting.h"
 #include "Features/TreeWind.h"
@@ -162,6 +163,7 @@ State::TonemapOwner State::PeekTonemapOwner() const
 void State::Reset()
 {
 	globals::profiler->EndFrame();
+	globals::features::renderDoc.Poll();
 	DevBenchBridge::RunRenderJobs();
 
 	// From the adopted snapshot's context, for the next render's BeginRender.
