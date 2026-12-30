@@ -1,3 +1,4 @@
+#include "HeldBindingRules.h"
 #include "Internal.h"
 #include "Utils/Zones.h"
 
@@ -77,7 +78,7 @@ namespace SceneRenderer::Scene
 		{
 			ID3D11ShaderResourceView* view = nullptr;
 			DCLF::GpuTextures::Binding binding;
-			bool feature = false, clear = false;
+			bool feature = false, clear = false, cube = false;
 			std::uint32_t at = 0;
 		};
 
@@ -86,11 +87,10 @@ namespace SceneRenderer::Scene
 		Lookups::Material& entry;
 		bool wasResolved = entry.resolved;
 		const Lookups::MaterialOwners* owners = entry.bindingBlock.get();  // immutable
-		// Gathered first and applied together, so a material never draws a mix of its previous and new textures.
+		// Gathered first and taken together, so a material never draws a mix of its previous and new textures.
 		std::array<Change, kPixelTextureSlots + Extensions::kFeatureTextureSlots> changes{};
 		std::uint32_t count = 0;
 		bool pending = false;
-		bool holdable = true;  // every pending slot has a previous binding to keep drawing
 
 		const void* OwnerOf(bool a_feature, std::uint32_t a_at) const
 		{
@@ -112,7 +112,6 @@ namespace SceneRenderer::Scene
 			auto binding = !a_view && a_cube && fixed ? fixed->nullCube : self.MaterialViewBinding(a_view, a_sourceTag, slot);
 			if (binding.pending) {
 				pending = true;
-				holdable = holdable && bound;
 			} else if (a_view && !a_feature && fixed && binding.owner) {
 				// Some meshes name a file of another kind than the slot's: the Ebony Mail has a flat picture as its environment map. Such a read is
 				// undefined, so the slot reads zero, as in D3D11. It remembers no view, since the owner of a null binding is not a view's import.
@@ -122,23 +121,33 @@ namespace SceneRenderer::Scene
 					a_view = nullptr;
 				}
 			}
-			changes[count++] = { a_view, std::move(binding), a_feature, false, a_at };
+			changes[count++] = { a_view, std::move(binding), a_feature, false, a_cube, a_at };
 		}
 
 		void Clear(bool a_feature, std::uint32_t a_at)
 		{
 			if (IndexOf(a_feature, a_at) != Lookups::kNone || OwnerOf(a_feature, a_at) || SeenOf(a_feature, a_at))
-				changes[count++] = { nullptr, {}, a_feature, true, a_at };
+				changes[count++] = { nullptr, {}, a_feature, true, false, a_at };
 		}
 
-		/** @brief A resolved material that waits on views keeps its whole previous binding when each of their slots had one. */
-		bool Hold() const { return pending && holdable && wasResolved; }
+		/** @brief Its members draw it with what it has until every view is answered. */
+		bool Hold() const { return pending && wasResolved; }
 
 		/** @brief The owners that change go to a_next, marked in the moved masks. */
 		void Apply(bool& a_changed, bool& a_ownersChanged, Lookups::MaterialOwners& a_next, std::uint32_t& a_texturesMoved, std::uint32_t& a_featuresMoved)
 		{
 			for (std::uint32_t i = 0; i < count; ++i) {
 				auto& c = changes[i];
+				const auto step = HeldSlotStep(wasResolved, pending, c.clear || IndexOf(c.feature, c.at) != Lookups::kNone);
+				if (step == SlotStep::Keep)
+					continue;
+				if (step == SlotStep::Empty) {
+					// It remembers no view, so the slot asks again.
+					if (const auto& fixed = self.sharedBindings.fixed)
+						c = { nullptr, c.cube ? fixed->nullCube : fixed->null, c.feature, false, c.cube, c.at };
+					else
+						continue;
+				}
 				const void* owner = OwnerOf(c.feature, c.at);
 				auto& moved = c.feature ? a_featuresMoved : a_texturesMoved;
 				auto& nextOwner = c.feature ? a_next.features[c.at] : a_next.textures[c.at];
@@ -242,35 +251,39 @@ namespace SceneRenderer::Scene
 			else
 				binder.Clear(true, f);
 		}
-		// It draws its previous binding whole until every view is answered. The answers so far are kept, or the cache would let them go.
-		if (binder.Hold()) {
+		const bool hold = binder.Hold();
+		if (hold) {
+			// The answers so far are kept, or the cache would let them go.
 			auto& kept = mb.heldAnswers[a_slot];
 			kept.clear();
 			for (std::uint32_t i = 0; i < binder.count; ++i)
 				if (binder.changes[i].binding.owner)
 					kept.push_back(binder.changes[i].binding.owner);
-			mb.held[a_slot] = 1;
-			return;
+		} else {
+			mb.heldAnswers.erase(a_slot);
 		}
-		mb.heldAnswers.erase(a_slot);
+		mb.held[a_slot] = hold;
 		bool ownersChanged = false;
 		Lookups::MaterialOwners next;  // the owners that change
 		std::uint32_t texturesMoved = 0, featuresMoved = 0;
 		binder.Apply(changed, ownersChanged, next, texturesMoved, featuresMoved);
-		const bool pending = binder.pending;
-		if (entry.resolved == pending) {
-			changed = true;
-			if (!pending)
-				++mb.stats.resolved;
+		if (hold) {
+			next.height = binder.owners ? binder.owners->height : nullptr;
+		} else {
+			const bool pending = binder.pending;
+			if (entry.resolved == pending) {
+				changed = true;
+				if (!pending)
+					++mb.stats.resolved;
+			}
+			entry.resolved = !pending;
+			entry.written = material.textureWritten;  // the record's, so a character-light pass's is not resolved again every pass
+			entry.recordVersion = tables.materialVersion[a_slot];
+			next.height = MaterialHeightBounds(a_slot, material, entry, binder.owners, next, texturesMoved);
+			if (next.height != (binder.owners ? binder.owners->height : nullptr))
+				changed = ownersChanged = true;
+			entry.heightBounds = next.height ? next.height->Ref() : RenderGraph::BufferRef{};
 		}
-		entry.resolved = !pending;
-		entry.written = material.textureWritten;  // the record's, so a character-light pass's is not resolved again every pass
-		entry.recordVersion = tables.materialVersion[a_slot];
-		mb.held[a_slot] = 0;
-		next.height = MaterialHeightBounds(a_slot, material, entry, binder.owners, next, texturesMoved);
-		if (next.height != (binder.owners ? binder.owners->height : nullptr))
-			changed = ownersChanged = true;
-		entry.heightBounds = next.height ? next.height->Ref() : RenderGraph::BufferRef{};
 		if (ownersChanged)
 			entry.bindingBlock = SealMaterialOwners(key.first, binder.owners, next, texturesMoved, featuresMoved);
 		if (changed)

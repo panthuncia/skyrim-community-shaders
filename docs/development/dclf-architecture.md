@@ -279,6 +279,8 @@ The **set** is what DCLF draws. An object is a member in one or more **phases** 
 - **Membership is decided once per scene pass**, after all its changes (`Coordinator::CommitSet`), and published with the records it was judged on. So a claim always names something its
   publication can draw.
 - **An object being changed keeps its old binding** until the new one is ready (`Coordinator::StageBinding`), so no frame lacks it.
+- **Nothing a member was admitted on is taken away in place.** A material that gains a texture keeps its old ones until the new one is imported, and a
+  slot that had none reads the null texture meanwhile (`HeldSlotStep`).
 - **Readiness is an event too.** A pipeline that finishes or a texture that arrives requeues the objects that wait for it.
 - **A texture that is given up counts as ready.** Its slot reads the empty texture. One that is only late, or whose load is tried again, keeps the
   object out (`texture-streaming.md`, "When an object may be drawn").

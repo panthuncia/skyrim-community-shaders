@@ -49,7 +49,7 @@ namespace SceneRenderer
 			std::uint64_t waitersDeduped = 0;  // a slot already waiting on the view
 		};
 
-		// A slot whose new views are still requested keeps its whole previous binding.
+		// A slot whose new views are still requested keeps its previous binding (HeldSlotStep).
 		std::vector<std::uint8_t> held;
 		// A held slot's answers so far, so the cache does not let them go before it switches.
 		ankerl::unordered_dense::map<std::uint32_t, std::vector<std::shared_ptr<const void>>> heldAnswers;
