@@ -25,7 +25,7 @@ stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and t
 
 | File               | What it does                                                                                                                     |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| `ImprovedCamera`   | Keeps the player's last character controllers referenced, so that a new one never has an address the mod knows                   |
+| `ImprovedCamera`   | Keeps the player's last character controllers referenced, and keeps Havok steps from running beside its change of their shape    |
 | `Precision`        | Keeps the mod's main update and hit jobs from running beside the simulation lane's Havok step, and follows its trails' materials |
 | `LocalMapUpgrade`  | Reads the look the mod asks for, since CS draws the local map with its own shader                                                |
 | `LocalMapEnhanced` | Reads the mod's filter settings, since CS draws the local map with its own shader                                                |

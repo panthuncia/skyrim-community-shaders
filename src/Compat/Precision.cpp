@@ -4,41 +4,24 @@
 #include "SceneRenderer/Api/MaterialWrites.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/Physics.h"
-#include "Testing/Testing.h"
-#include "Utils/AtomicStats.h"
 #include "Utils/VersionedRelocation.h"
-
-#include <atomic>
 
 namespace Compat::Precision
 {
 	namespace
 	{
-		struct Stats
-		{
-			std::atomic<std::uint64_t> updates{ 0 }, updateWaits{ 0 }, updateWaitNs{ 0 }, updateWaitMaxNs{ 0 }, hitJobsDeferred{ 0 }, hitJobsNow{ 0 };
-		};
-		Stats g_stats;
-
 		/** @brief Precision's main update. */
 		struct MainUpdateCall
 		{
 			static void thunk()
 			{
-				std::uint64_t waitedNs = 0;
-				const bool held = Simulation::Physics::PluginBegin(waitedNs);
+				const bool held = Simulation::Physics::PluginBegin();
 				// A weapon trail fades by its material's alpha, stored here on each run of the fade.
 				SceneRenderer::Api::BeginRepeatedWriter();
 				func();
 				SceneRenderer::Api::EndRepeatedWriter();
 				if (held)
 					Simulation::Physics::PluginEnd();
-				g_stats.updates.fetch_add(1, std::memory_order_relaxed);
-				if (waitedNs) {
-					g_stats.updateWaits.fetch_add(1, std::memory_order_relaxed);
-					g_stats.updateWaitNs.fetch_add(waitedNs, std::memory_order_relaxed);
-					Util::AtomicMax(g_stats.updateWaitMaxNs, waitedNs);
-				}
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -51,12 +34,8 @@ namespace Compat::Precision
 			static void thunk(void* a_jobs)
 			{
 				// In an overlapped step this job runs beside the main thread's player phase: the work waits for the join.
-				if (Simulation::Lane::DeferAfterRagdolls(&Run, a_jobs)) {
-					g_stats.hitJobsDeferred.fetch_add(1, std::memory_order_relaxed);
-					return;
-				}
-				g_stats.hitJobsNow.fetch_add(1, std::memory_order_relaxed);
-				func(a_jobs);
+				if (!Simulation::Lane::DeferAfterRagdolls(&Run, a_jobs))
+					func(a_jobs);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -87,12 +66,6 @@ namespace Compat::Precision
 		}
 		stl::write_thunk_call<MainUpdateCall>(update);
 		stl::write_thunk_call<HitJobsCall>(hitJobs);
-		::Testing::RegisterExitReport([] {
-			const auto& s = g_stats;
-			const auto waits = s.updateWaits.load();
-			logger::info("[Compat] Precision: main updates {} (waited for a tail step {} times, {:.3f} ms mean, {:.3f} ms max); hit jobs at the join {}, in place {}",
-				s.updates.load(), waits, waits ? s.updateWaitNs.load() / 1e6 / waits : 0.0, s.updateWaitMaxNs.load() / 1e6, s.hitJobsDeferred.load(), s.hitJobsNow.load());
-		});
 		logger::info("[Compat] Precision: its main update holds the tail's Havok step off, and its hit-job work runs at the join");
 		return true;
 	}

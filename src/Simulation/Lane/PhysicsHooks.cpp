@@ -3,15 +3,13 @@
 #include "Snapshot/Holders.h"
 
 #include "Compat/Compat.h"
+#include "Compat/ImprovedCamera.h"
 #include "Compat/Precision.h"
 
 #include "EnginePorts/MainTick.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Simulation/Lane/Lane.h"
-#include "Simulation/Lane/PhysicsCost.h"
-#include "Testing/Testing.h"
-#include "Utils/AtomicStats.h"
 
 #include <atomic>
 #include <mutex>
@@ -25,7 +23,6 @@ namespace Simulation::Physics
 	namespace
 	{
 		thread_local std::uint32_t t_stepDepth = 0;
-		thread_local std::uint32_t t_driveDepth = 0;
 
 		std::mutex g_releaseLock;
 		std::vector<RE::bhkRigidBody*> g_release;
@@ -62,11 +59,7 @@ namespace Simulation::Physics
 				ApplySet();
 				if (tailStep)
 					Lane::StepProperBegins();
-				const bool tail = Lane::TailOutstanding();
-				const float advance = tailStep ? g_laneFrameDelta.load(std::memory_order_relaxed) : *g_stepTime;
-				const auto start = Util::SteadyNowNs();
 				const auto result = func(a_world, a_flags, a_c, a_d);
-				const auto ns = Util::SteadyNowNs() - start;
 				g_stepThread.store(0, std::memory_order_release);
 				::WakeByAddressAll(&g_stepThread);
 				t_inStep = false;
@@ -74,45 +67,8 @@ namespace Simulation::Physics
 				if (tailStep) {
 					EndStepHold();
 					Lane::StepProperEnds();
-					Tally(g_stats.tailSteps);
-				}
-				if (warm) {
-					Tally(g_stats.warm);
-					Tally(g_stats.warmNs, ns);
-				} else {
-					Tally(g_stats.advanceUs, static_cast<std::uint64_t>(advance * 1e6f));
-					TallyWait(g_stats.steps, g_stats.stepNs, g_stats.stepMaxNs, ns);
-					if (tail)
-						Tally(g_stats.tailBesideSteps);
 				}
 				return result;
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		/** @brief hkpWorld::stepDeltaTime: one psi step of the single-threaded path. */
-		struct PsiStep
-		{
-			static std::uint32_t thunk(void* a_world, float a_seconds)
-			{
-				if (t_inStep)
-					Tally(g_stats.psi);
-				return func(a_world, a_seconds);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		/** @brief The Cell animations job or Ragdoll post physics. */
-		template <bool Ragdoll>
-		struct TimedJob
-		{
-			static void thunk(void* a_data)
-			{
-				const auto start = Util::SteadyNowNs();
-				func(a_data);
-				const auto ns = Util::SteadyNowNs() - start;
-				Tally(Ragdoll ? g_stats.ragdollJobs : g_stats.cellJobs);
-				Tally(Ragdoll ? g_stats.ragdollNs : g_stats.cellNs, ns);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -124,9 +80,7 @@ namespace Simulation::Physics
 			{
 				if (!t_inStep && a_body && Record(a_body, a_position, a_rotation))
 					return;
-				++t_driveDepth;
 				func(a_body, a_position, a_rotation);
-				--t_driveDepth;
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -141,33 +95,12 @@ namespace Simulation::Physics
 			}
 			if (entries.empty())
 				return;
-			const auto start = Util::SteadyNowNs();
-			const float now = StepTimeNow();
-			std::uint64_t applied = 0, dropped = 0, differs = 0;
-			for (auto& entry : entries) {
-				if (!WorldOf(entry.body)) {
-					++dropped;
-					continue;
-				}
-				if (entry.stepTime != now)
-					++differs;
-				++t_driveDepth;
-				Drive::func(entry.body, entry.position, entry.rotation);
-				--t_driveDepth;
-				++applied;
-			}
-			{
-				std::scoped_lock lock(g_releaseLock);
-				for (const auto& entry : entries)
-					g_release.push_back(entry.body);
-			}
-			if (!Counting())
-				return;
-			Tally(g_stats.applied, applied);
-			Tally(g_stats.dropped, dropped);
-			Tally(g_stats.driveTimeDiffers, differs);
-			Tally(g_stats.applyNs, Util::SteadyNowNs() - start);
-			Util::AtomicMax(g_stats.setMax, entries.size());
+			for (auto& entry : entries)
+				if (WorldOf(entry.body))
+					Drive::func(entry.body, entry.position, entry.rotation);
+			std::scoped_lock lock(g_releaseLock);
+			for (const auto& entry : entries)
+				g_release.push_back(entry.body);
 		}
 
 		/** @brief Main thread, when no step runs, since the last reference runs a destructor. */
@@ -182,32 +115,6 @@ namespace Simulation::Physics
 				body->DecRefCount();
 		}
 
-		/** @brief bhkRigidBody::SetLinearVelocity (0) or SetAngularVelocity (1). */
-		template <int N>
-		struct Setter
-		{
-			static void thunk(RE::bhkRigidBody* a_body, const void* a_value)
-			{
-				if (!t_driveDepth && Beside())
-					Tally(g_stats.settersBeside);
-				func(a_body, a_value);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		/** @brief Vtable slot 0x37 of bhkRigidBody (0) and bhkRigidBodyT (1). */
-		template <int N>
-		struct SetPositionAndRotation
-		{
-			static void thunk(RE::bhkRigidBody* a_body, void* a_position, void* a_rotation)
-			{
-				if (!t_driveDepth && Beside())
-					Tally(g_stats.settersBeside);
-				func(a_body, a_position, a_rotation);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
 		std::atomic<std::uintptr_t> g_drainPending{ 0 };  // the listener whose drain waits for the join
 
 		/** @brief FOCollisionListener's collision damage drain, from the end of the TES cell update. */
@@ -220,8 +127,6 @@ namespace Simulation::Physics
 					g_drainPending.store(a_listener, std::memory_order_release);
 					return;
 				}
-				if (a_listener)
-					Tally(g_stats.drainEntries, *reinterpret_cast<const std::uint32_t*>(a_listener + 0x20));
 				func(a_listener);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -236,7 +141,6 @@ namespace Simulation::Physics
 
 	void Install()
 	{
-		PhysicsCost::Install();
 		g_stepTime = reinterpret_cast<float*>(REL::RelocationID(512261, 389089).address());
 		g_stepSize = reinterpret_cast<float*>(REL::RelocationID(512263, 389091).address());
 		g_carry = reinterpret_cast<float*>(REL::RelocationID(525047, 411517).address());
@@ -248,29 +152,14 @@ namespace Simulation::Physics
 			ok = ok && T::func.address() != 0;
 		};
 		detour(static_cast<Step*>(nullptr), REL::RelocationID(76018, 77851));
-		detour(static_cast<PsiStep*>(nullptr), REL::RelocationID(60562, 61410));
-		detour(static_cast<TimedJob<false>*>(nullptr), REL::RelocationID(38111, 39067));
-		detour(static_cast<TimedJob<true>*>(nullptr), REL::RelocationID(38112, 39068));
 		detour(static_cast<Drive*>(nullptr), REL::RelocationID(76268, 78100));
-		detour(static_cast<Setter<0>*>(nullptr), REL::RelocationID(76259, 78089));
-		detour(static_cast<Setter<1>*>(nullptr), REL::RelocationID(76260, 78090));
 		detour(static_cast<DamageDrain*>(nullptr), REL::RelocationID(25298, 25818));
-		{
-			REL::Relocation<std::uintptr_t> body{ RE::VTABLE_bhkRigidBody[0] };
-			SetPositionAndRotation<0>::func = body.write_vfunc(0x37, SetPositionAndRotation<0>::thunk);
-			REL::Relocation<std::uintptr_t> bodyT{ RE::VTABLE_bhkRigidBodyT[0] };
-			SetPositionAndRotation<1>::func = bodyT.write_vfunc(0x37, SetPositionAndRotation<1>::thunk);
-		}
 		if (!ok)
 			RenderGraph::Fatal("Havok split", "a Havok hook could not be installed");
 		// Before the lane's sync point, since the pass's kind is still this pass's there.
 		RenderGraph::Engine::MainTick::AddFirst("the Havok split's tick front", AtTickFront);
 		RenderGraph::Engine::MainTick::Add("the Havok split's tick end", AtTickEnd);
 		RenderGraph::Engine::MainTick::AddIdle("the Havok input set's release", [] { ReleaseApplied(); });
-		::Testing::RegisterExitReport([] {
-			if (!g_segmentDumped || Counting())
-				Dump("at exit");
-		});
 		g_installed = true;
 		logger::info(
 			"[Physics] Havok split: keyframed drives and the lane step's time go through the input set; an overlapped lane step runs "
@@ -287,7 +176,7 @@ namespace Simulation::Physics
 		};
 		logger::info("[Physics] iSimType:HAVOK {}, iNumThreads:HAVOK {}, bUseWorldLock:HAVOK {}", setting("iSimType:HAVOK"), setting("iNumThreads:HAVOK"),
 			RE::GetINISetting("bUseWorldLock:HAVOK") ? (RE::GetINISetting("bUseWorldLock:HAVOK")->GetBool() ? "1" : "0") : "?");
-		PhysicsCost::OnDataLoaded();
+		Compat::ImprovedCamera::HoldHavokStep();
 		// Precision runs beside the step only through its compat hooks (Compat/Precision.h).
 		const bool allowed = !Compat::IsLoaded(Compat::Mod::Precision) || Compat::Precision::Install();
 		g_tailStep.store(allowed, std::memory_order_release);

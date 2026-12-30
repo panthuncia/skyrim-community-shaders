@@ -10,9 +10,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <mutex>
 #include <string>
-#include <unordered_map>
 
 namespace Simulation::Lane
 {
@@ -44,7 +42,6 @@ namespace Simulation::Lane
 		void TexturesWritten();
 
 		extern std::atomic<std::uint64_t> g_totalPasses, g_totalLane, g_totalMainOnly;
-		extern std::atomic<std::uint64_t> g_skips, g_chainSkips;
 
 		extern float* g_frameAnimTime;
 		extern std::uint32_t* g_complex;
@@ -58,24 +55,6 @@ namespace Simulation::Lane
 
 		std::uintptr_t At(int a_seFn, std::ptrdiff_t a_seOff, int a_aeFn, std::ptrdiff_t a_aeOff);
 		std::uintptr_t InMainUpdate(std::ptrdiff_t a_se, std::ptrdiff_t a_ae, std::ptrdiff_t a_ae17);
-
-		/**
-		 * @brief CS_SIM_LANE_WATCH=1: finds the instructions of other threads that touch the frame-delta globals during the lane's frame-job wait, with
-		 * hardware data breakpoints (DR0-DR3) and a vectored handler. An overlapped step would race those with the main pass's own delta.
-		 */
-		struct DeltaWatch
-		{
-			bool on = false;
-			bool armed = false;
-			DWORD mainThread = 0;
-			std::atomic<bool> window{ false };
-			std::mutex mutex;
-			std::unordered_map<std::uintptr_t, std::array<std::uint64_t, 4>> hits;  // the instruction after the access, per global
-			std::atomic<std::uint64_t> outside{ 0 }, threads{ 0 }, windows{ 0 };
-		};
-		extern DeltaWatch g_watch;
-		void ArmDeltaWatch();
-		std::string DeltaWatchLines();
 
 		namespace Tail
 		{
@@ -101,7 +80,6 @@ namespace Simulation::Lane
 				kIo,
 				kJobs
 			};
-			extern std::array<std::atomic<std::uint64_t>, kJobs> g_skipped;
 
 			// Bit 31 is the open window, bits 16-30 its number, bits 0-15 the writers in flight. A close names the window it ends, so a copy group that
 			// ends on a worker does not close the main thread's next window.
@@ -109,7 +87,6 @@ namespace Simulation::Lane
 			constexpr std::uint32_t kNumberMask = 0x7FFF0000u, kNumberOne = 0x00010000u, kCountMask = 0x0000FFFFu;
 			constexpr std::uint32_t kIdMask = kOpen | kNumberMask;
 			extern std::atomic<std::uint32_t> g_gate;
-			extern std::atomic<std::uint32_t> g_openSite;
 			extern thread_local std::uint32_t t_writerDepth;
 			extern thread_local bool t_counted;
 			extern void (*g_afterWriter)();
@@ -119,23 +96,14 @@ namespace Simulation::Lane
 			extern std::atomic<void (*)(void*)> g_afterRagdolls;
 			extern std::atomic<void*> g_afterRagdollsArg;
 
+			/** @brief For the capture and the exit line. */
 			struct Stats
 			{
-				std::atomic<std::uint64_t> steps{ 0 }, joins{ 0 }, joinsAtLane{ 0 }, joinsDone{ 0 }, joinsSpecial{ 0 }, joinsIdle{ 0 }, joinsOther{ 0 }, joinsWaited{ 0 };
-				std::atomic<std::uint64_t> joinWaitNs{ 0 }, joinWorkNs{ 0 }, list4WaitNs{ 0 }, headNs{ 0 };
-				std::atomic<std::uint64_t> resetsSkipped{ 0 }, passesBeside{ 0 }, windows{ 0 }, windowWaits{ 0 }, windowWaitNs{ 0 }, windowWaitMaxNs{ 0 };
-				std::atomic<std::uint64_t> writers{ 0 }, writerWaits{ 0 }, writerWaitNs{ 0 }, uiPumps{ 0 }, mountedJoins{ 0 };
+				std::atomic<std::uint64_t> steps{ 0 }, joins{ 0 }, joinsWaited{ 0 }, joinWaitNs{ 0 };
+				std::atomic<std::uint64_t> longestNs{ 0 };  // a tail's time after the lane pass released it
+				std::atomic<std::uint64_t> windows{ 0 }, windowsWaited{ 0 };
 				// Writers that entered while a window was open. Must stay 0.
 				std::atomic<std::uint64_t> windowBreaches{ 0 };
-				std::array<std::atomic<std::uint64_t>, 3> siteWindows{}, siteWaits{}, siteWaitNs{}, siteWriterWaits{}, siteWriterWaitNs{};
-				// How long the tail ran after the lane pass released it.
-				std::atomic<std::uint64_t> tailNs{ 0 }, tailMaxNs{ 0 };
-				std::atomic<std::uint64_t> headsAtTick{ 0 }, headsAtJoin{ 0 }, headDelayNs{ 0 }, headDelayMaxNs{ 0 }, joinList4Waits{ 0 }, joinList4Ns{ 0 };
-				std::atomic<std::uint64_t> stepPauses{ 0 }, stepResumeWaits{ 0 }, stepResumeNs{ 0 }, playerRagdolls{ 0 }, flipsAtJoin{ 0 };
-				std::atomic<std::uint64_t> faceGenDeferred{ 0 }, faceGenAtJoin{ 0 };
-				std::atomic<std::uint64_t> batchEndsDeferred{ 0 }, batchEndsAtJoin{ 0 };
-				std::atomic<std::uint64_t> queuedAddsKept{ 0 }, queuedAddsCancelled{ 0 };
-				std::atomic<std::uint64_t> waterDeferred{ 0 }, waterAtJoin{ 0 };
 			};
 			extern Stats g_stats;
 			extern std::atomic<std::uint64_t> g_releaseNs, g_lastWriterEndNs;
@@ -152,16 +120,8 @@ namespace Simulation::Lane
 				{
 					if (t_writerDepth++ != 0 || !g_outstanding.load(std::memory_order_acquire) || OnMainThread())
 						return;
-					std::uint64_t start = 0;
-					std::uint32_t site = 0;
 					for (auto s = g_gate.load(std::memory_order_acquire);;) {
 						if (s & kOpen) {
-							if (!start) {
-								start = Util::SteadyNowNs();
-								site = g_openSite.load(std::memory_order_relaxed);
-								g_stats.writerWaits.fetch_add(1, std::memory_order_relaxed);
-								g_stats.siteWriterWaits[site].fetch_add(1, std::memory_order_relaxed);
-							}
 							g_gate.wait(s, std::memory_order_acquire);
 							s = g_gate.load(std::memory_order_acquire);
 							continue;
@@ -169,12 +129,6 @@ namespace Simulation::Lane
 						if (g_gate.compare_exchange_weak(s, s + 1, std::memory_order_acq_rel, std::memory_order_acquire))
 							break;
 					}
-					if (start) {
-						const auto waited = Util::SteadyNowNs() - start;
-						g_stats.writerWaitNs.fetch_add(waited, std::memory_order_relaxed);
-						g_stats.siteWriterWaitNs[site].fetch_add(waited, std::memory_order_relaxed);
-					}
-					g_stats.writers.fetch_add(1, std::memory_order_relaxed);
 					t_counted = true;
 				}
 				~WriterScope()
@@ -262,7 +216,6 @@ namespace Simulation::Lane
 							Join(JoinReason::Special);
 						else {
 							g_resetSkipped = true;
-							g_stats.resetsSkipped.fetch_add(1, std::memory_order_relaxed);
 							return;
 						}
 					}
@@ -281,7 +234,6 @@ namespace Simulation::Lane
 				}
 			}
 
-			std::string StatsLine();
 			bool Install(std::uintptr_t a_mainUpdate);
 		}
 
@@ -295,27 +247,5 @@ namespace Simulation::Lane
 		void EnterLaneTime();
 		void LeaveLaneTime();
 		void BeginPass();
-
-		/** @brief CS_SIM_LANE_PROBE=1: counts hit events, to compare a lane run with one without. */
-		struct HitProbe : RE::BSTEventSink<RE::TESHitEvent>
-		{
-			std::atomic<std::uint64_t> onPlayer{ 0 }, byProjectile{ 0 }, onNpcs{ 0 }, byPlayer{ 0 };
-			RE::BSEventNotifyControl ProcessEvent(const RE::TESHitEvent* a_event, RE::BSTEventSource<RE::TESHitEvent>*) override
-			{
-				if (!a_event)
-					return RE::BSEventNotifyControl::kContinue;
-				auto* player = RE::PlayerCharacter::GetSingleton();
-				const auto* target = a_event->target.get();
-				const auto* cause = a_event->cause.get();
-				(target && target == player ? onPlayer : onNpcs).fetch_add(1, std::memory_order_relaxed);
-				if (cause && cause == player)
-					byPlayer.fetch_add(1, std::memory_order_relaxed);
-				if (a_event->projectile)
-					byProjectile.fetch_add(1, std::memory_order_relaxed);
-				return RE::BSEventNotifyControl::kContinue;
-			}
-		};
-		extern HitProbe g_hitProbe;
-		extern bool g_probing;
 	}
 }

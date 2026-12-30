@@ -48,7 +48,6 @@
 #	include "Scheduling/EngineJobs.h"
 #	include "ShaderCache.h"
 #	include "Simulation/Lane/Lane.h"
-#	include "Simulation/Lane/Physics.h"
 #	include "Snapshot/Publication.h"
 #	include "StallProbe.h"
 #	include "State.h"
@@ -1135,7 +1134,6 @@ namespace Testing
 				MemProbe::Mark(a_arg, Run().frame);
 				StallProbe::Mark(a_arg);
 				RenderGraph::Engine::Native::PresentTrace::Mark(a_arg);
-				Simulation::Physics::Mark(a_arg);
 				return true;
 			});
 			RegisterCommand("memory-json", [](const std::string&, std::string&) {

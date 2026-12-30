@@ -145,7 +145,6 @@ namespace Simulation::Lane::detail::Tail
 					func(a_world);
 					ForgetRemovals();
 					PutBack(a_world, adds);
-					g_stats.queuedAddsKept.fetch_add(adds.size(), std::memory_order_relaxed);
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
@@ -167,7 +166,6 @@ namespace Simulation::Lane::detail::Tail
 						Queue::Cancelled(a_world, a_object);
 						for (auto* add : adds)
 							add->RemoveReference();
-						g_stats.queuedAddsCancelled.fetch_add(1, std::memory_order_relaxed);
 						return true;
 					}
 					if (Queue::Count(a_world) < Queue::kMax) {

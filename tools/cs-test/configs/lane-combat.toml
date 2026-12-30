@@ -1,7 +1,5 @@
 # The simulation lane's combat check. The save's guard fight with AI and combat on, god mode, then ten melee bandits
-# placed at the player with combat AI on, so NPCs attack the player. With CS_SIM_LANE_PROBE=1 the lane counts hit events (on the
-# player, on others, by projectiles); the exit report prints them in the `[Lane] totals` line. A shot during the fight and one
-# after `killall` (ragdolls). Compose it with a mode: native-vulkan+lane-combat; add `--set cs.sim_lane=off` for the base.
+# placed at the player with combat AI on, so NPCs attack the player. A shot during the fight and one after `killall` (ragdolls). Compose it with a mode: native-vulkan+lane-combat; add `--set cs.sim_lane=off` for the base.
 extends = ["base"]
 steps = """
 world-ready  console tgm
@@ -20,9 +18,6 @@ world-ready  console tgm
 
 [run]
 timeout_s = 300
-
-[env]
-CS_SIM_LANE_PROBE = "1"
 
 # Save95, the guard fight outside Honningbrew Meadery: the fight is what this run needs, and the autoloaded save is calm.
 [game]

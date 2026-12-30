@@ -6,9 +6,14 @@
 // file keeps the player's last controllers referenced, so a new one never has an address the plugin knows.
 //
 // It also makes the engine call the plugin sets the camera's near distance in, which CS doesn't need for itself.
+//
+// The plugin's hook in HUDMenu::PostDisplay builds the bumpers, which swaps the player's shape, so no Havok step may run beside it.
 
 namespace Compat::ImprovedCamera
 {
 	/** @brief Main thread, at kPostPostLoad. Does nothing without the mod. */
 	void Install();
+
+	/** @brief Main thread, at kDataLoaded, with the simulation lane. Does nothing without the mod. */
+	void HoldHavokStep();
 }

@@ -14,7 +14,7 @@
 
 namespace Simulation::Lane::detail::Tail
 {
-	// Main-only passes write their own deltas into the globals while the tail runs. Each read in the tail's code (CS_SIM_LANE_WATCH finds them) becomes a
+	// Main-only passes write their own deltas into the globals while the tail runs. Each read in the tail's code becomes a
 	// jump to a cave that reads the copy on any thread but the main one while an overlapped step runs.
 	CaveState g_cave;
 	std::uint32_t g_cavesPatched = 0;

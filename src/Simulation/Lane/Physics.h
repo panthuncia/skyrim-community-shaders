@@ -1,8 +1,5 @@
 #pragma once
 
-#include <cstdint>
-#include <string_view>
-
 /**
  * @brief The Havok world split.
  *
@@ -47,7 +44,7 @@ namespace Simulation::Physics
 	 * @brief Main thread: a plugin's work with the Havok world (Compat/Precision.h). Waits for the tail's running step, and none starts until PluginEnd.
 	 * False, with no PluginEnd to call, when no step can run in the tail.
 	 */
-	bool PluginBegin(std::uint64_t& a_waitedNs) noexcept;
+	bool PluginBegin() noexcept;
 
 	void PluginEnd() noexcept;
 
@@ -55,11 +52,8 @@ namespace Simulation::Physics
 	void IdleBegin() noexcept;
 	void IdleEnd() noexcept;
 
-	/** @brief Waits until no step runs on another thread. True if it waited. Any thread. */
-	bool WaitStepEnd() noexcept;
-
-	/** @brief Whether the counters count: from the start to the first test mark, then for 10 s after each. Any thread. */
-	bool InSegment() noexcept;
+	/** @brief Waits until no step runs on another thread. Any thread. */
+	void WaitStepEnd() noexcept;
 
 	/** @brief At plugin load, before Simulation::Lane::Install. Fatal when a hook cannot be installed. */
 	void Install();
@@ -68,7 +62,4 @@ namespace Simulation::Physics
 
 	/** @brief Main thread, right after a lane step's bhkWorld::SetFrameDelta call: records the step's time inputs. */
 	void OnLaneStepTime() noexcept;
-
-	/** @brief Main thread, at a test mark: logs the segment's counters and starts a new segment. */
-	void Mark(std::string_view a_label);
 }

@@ -22,7 +22,6 @@ namespace Simulation::Lane
 		float g_accGame = 0.0f, g_accReal = 0.0f;
 		// Real time against a fixed grid of lane periods. A pass steps the lane when its end is the nearest to the next grid point.
 		float g_phase = 0.0f;
-		std::atomic<std::uint64_t> g_flipsUndone{ 0 };
 	}
 
 	namespace detail
@@ -41,7 +40,6 @@ namespace Simulation::Lane
 		// a lane step's controllers write it, so a pass that follows no step flips it back. Main thread.
 		bool g_flipOwed = true;
 		std::atomic<std::uint64_t> g_totalPasses{ 0 }, g_totalLane{ 0 }, g_totalMainOnly{ 0 };
-		std::atomic<std::uint64_t> g_skips{ 0 }, g_chainSkips{ 0 };
 
 		float* g_frameAnimTime = nullptr;    // Main::QFrameAnimTime (SE 516940 / AE 403447)
 		std::uint32_t* g_complex = nullptr;  // gSceneComplexCounter (SE 516932 / AE 403438)
@@ -189,7 +187,6 @@ namespace Simulation::Lane
 				Simulation::detail::NoteTextureFlip();
 			} else {
 				RE::BSShaderManager::State::GetSingleton().textureTransformCurrentBuffer ^= 1u;
-				g_flipsUndone.fetch_add(1, std::memory_order_relaxed);
 			}
 		}
 
@@ -231,7 +228,6 @@ namespace Simulation::Lane
 		const auto s = Tail::g_gate.fetch_sub(1, std::memory_order_acq_rel) - 1;
 		if ((s & Tail::kOpen) && (s & Tail::kCountMask) == 0)
 			Tail::g_gate.notify_all();
-		Tail::g_stats.stepPauses.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	void StepProperEnds() noexcept
@@ -270,19 +266,21 @@ namespace Simulation::Lane
 		tail["joins"] = Tail::g_stats.joins.load();
 		tail["joinsWaited"] = Tail::g_stats.joinsWaited.load();
 		tail["joinWaitMs"] = Tail::g_stats.joinWaitNs.load() / 1e6;
-		tail["longestMs"] = Tail::g_stats.tailMaxNs.load() / 1e6;
+		tail["longestMs"] = Tail::g_stats.longestNs.load() / 1e6;
 		tail["readWindows"] = Tail::g_stats.windows.load();
-		tail["readWindowsWaited"] = Tail::g_stats.windowWaits.load();
+		tail["readWindowsWaited"] = Tail::g_stats.windowsWaited.load();
 		tail["writersInsideAWindow"] = Tail::g_stats.windowBreaches.load();
 		return j.dump(1);
 	}
 
 	std::string StatsLine()
 	{
-		return fmt::format("[Lane] totals: {} passes, {} lane steps, {} main-only; {} lane call sites skipped, {} player parts skipped in the frame jobs, {} texture transform flips undone",
-				   g_totalPasses.load(), g_totalLane.load(), g_totalMainOnly.load(), g_skips.load(), g_chainSkips.load(), g_flipsUndone.load()) +
-		       (g_probing ? fmt::format("; hits: {} on the player, {} on others, {} by the player, {} by projectiles", g_hitProbe.onPlayer.load(), g_hitProbe.onNpcs.load(),
-								g_hitProbe.byPlayer.load(), g_hitProbe.byProjectile.load()) :
-							"");
+		const auto& s = Tail::g_stats;
+		const auto joins = s.joins.load();
+		return fmt::format(
+			"[Lane] {} passes, {} lane steps, {} main-only; {} overlapped steps, the longest tail {:.3f} ms; {} joins ({} waited), join wait {:.3f} ms mean; read windows {} ({} waited), "
+			"writers inside one {}",
+			g_totalPasses.load(), g_totalLane.load(), g_totalMainOnly.load(), s.steps.load(), s.longestNs.load() / 1e6, joins, s.joinsWaited.load(),
+			joins ? s.joinWaitNs.load() / 1e6 / joins : 0.0, s.windows.load(), s.windowsWaited.load(), s.windowBreaches.load());
 	}
 }
