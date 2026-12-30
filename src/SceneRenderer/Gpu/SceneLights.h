@@ -5,8 +5,10 @@
 #include <ankerl/unordered_dense.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <ranges>
 #include <span>
@@ -39,6 +41,15 @@ namespace SceneRenderer::ScenePublish
 		std::uint32_t keys = 0;
 		bool keyed = false;
 	};
+	/** @brief A read of a_light now: a_read(read) fills in the values and, with a_keyed, the cell and the count of keys. */
+	template <class Value, class Read>
+	LightRead<Value> ReadLightInOrder(std::atomic<std::uint64_t>& a_orders, const void* a_light, bool a_keyed, Read&& a_read)
+	{
+		LightRead<Value> read{ a_light, a_orders.fetch_add(1, std::memory_order_seq_cst) + 1 };
+		read.keyed = a_keyed;
+		a_read(read);
+		return read;
+	}
 	/** @brief The log holds a reference on the light. */
 	struct LightAdded
 	{
@@ -50,6 +61,33 @@ namespace SceneRenderer::ScenePublish
 	{
 		const void* light = nullptr;
 		std::uint64_t number = 0;
+	};
+
+	/** @brief What the hooks logged, by kind. */
+	template <class Value>
+	struct LightLogs
+	{
+		struct Read
+		{
+			LightRead<Value> read;
+			std::size_t keys;
+			std::size_t count;
+		};
+		std::vector<LightAdded> added;
+		std::vector<LightRemoved> removed;
+		std::vector<Read> reads;
+		std::vector<const void*> keys;
+
+		void Clear() { added.clear(), removed.clear(), reads.clear(), keys.clear(); }
+		void Add(const LightAdded& a_added, std::span<const std::byte>) { added.push_back(a_added); }
+		void Add(const LightRemoved& a_removed, std::span<const std::byte>) { removed.push_back(a_removed); }
+		void Add(const LightRead<Value>& a_read, std::span<const std::byte> a_bytes)
+		{
+			const auto at = keys.size();
+			keys.resize(at + a_bytes.size() / sizeof(void*));
+			std::memcpy(keys.data() + at, a_bytes.data(), a_bytes.size());
+			reads.push_back({ a_read, at, keys.size() - at });
+		}
 	};
 
 	/**
@@ -83,6 +121,18 @@ namespace SceneRenderer::ScenePublish
 				if (const auto it = a_lists.find(a_key); it != a_lists.end())
 					for (const auto at : it->second)
 						a_visit(lights[at]);
+			}
+			/** @brief For the hook of a move that names a_key: a_read(light, keyed) for each light that it moved. */
+			template <class Read>
+			void Moved(const void* a_key, Read&& a_read) const
+			{
+				In(keys, a_key, [&](const Light& a_light) { a_read(a_light, false); });
+			}
+			/** @brief For the hook of a_node's attach: a_read(light, keyed) for each light under it, which may have other keys now. */
+			template <class Read>
+			void Attached(const void* a_node, Read&& a_read) const
+			{
+				In(above, a_node, [&](const Light& a_light) { a_read(a_light, true); });
 			}
 		};
 
@@ -136,6 +186,32 @@ namespace SceneRenderer::ScenePublish
 			state.keys.assign(keys.begin(), keys.end());
 			state.above.assign(above.begin(), above.end());
 			state.fresh = indexChanged = true;
+		}
+
+		/**
+		 * @brief Takes what the hooks logged and publishes the index. a_logs is the owner's memory for it.
+		 * @param a_seal nothing else changes the graph until this returns, so the lights new in an index are read (ReadFresh with a_read).
+		 * @param a_floor() every add and removal numbered below it was logged before the call.
+		 * @param a_fill(a_logs) adds what was logged before the call.
+		 * @param a_taken(a_logs) runs once the scene has them.
+		 */
+		template <class Floor, class Fill, class Taken, class ReadAgain>
+		void TakeLogs(LightLogs<Value>& a_logs, bool a_seal, Floor&& a_floor, Fill&& a_fill, Taken&& a_taken, ReadAgain&& a_read)
+		{
+			const std::uint64_t floor = a_floor();
+			a_logs.Clear();
+			a_fill(a_logs);
+			// Logs of different threads come in any order: a light is there before a read of it is taken.
+			for (const auto& one : a_logs.added)
+				Take(one);
+			for (const auto& one : a_logs.removed)
+				Take(one);
+			for (const auto& one : a_logs.reads)
+				Take(one.read, std::span(a_logs.keys).subspan(one.keys, one.count));
+			a_taken(std::as_const(a_logs));
+			Publish(floor);
+			if (a_seal)
+				ReadFresh(a_read);
 		}
 
 		/** @brief Drops the lights whose hold a_gone says nothing else needs. */
