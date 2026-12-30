@@ -305,7 +305,7 @@ namespace DCLF::Features::RayScene
 			return sizes;
 		}
 
-		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
+		std::shared_ptr<void> Setup(Api::SceneResourcesSetup& a_setup)
 		{
 			auto device = a_setup.device;
 			if (!Available(device))
@@ -357,16 +357,10 @@ namespace DCLF::Features::RayScene
 			}
 			logger::info("[RayScene] made for {} object slots: {:.1f} MB of top level structure and {:.1f} MB of its scratch memory, a {} MB build page and up to {} MB of other pages", slots,
 				made->top->Current()->buffer->GetSize() / 1048576.0, made->topScratch->Current()->buffer->GetSize() / 1048576.0, BuildPageBytes() >> 20, ArenaLimit() >> 20);
+			for (const auto& buffer : { made->addresses, made->meshes, made->ranges, made->parts, made->scratch, made->buildPage, made->sizes, made->addressUpload, made->treeLodMeshes, made->grassMeshes, made->grassRings, made->agreement, made->weights, made->poseCheck })
+				a_setup.Plain(buffer);
+			a_setup.Plain(made->frame);
 			return made;
-		}
-
-		void RegisterGraph(const Api::SceneResourcesGraph& a_graph)
-		{
-			const auto& made = a_graph.State<Resources>();
-			for (const auto& buffer : { made.addresses, made.meshes, made.ranges, made.parts, made.scratch, made.buildPage, made.sizes, made.addressUpload, made.treeLodMeshes, made.grassMeshes, made.grassRings, made.agreement, made.weights, made.poseCheck })
-				if (buffer)
-					Draws::Register(a_graph.graph, org::ResourceIdentifier(buffer->GetName()), buffer);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier(made.frame->GetName()), made.frame);
 		}
 
 		// What Require reads of the render thread's state, which posts it.
@@ -1381,7 +1375,7 @@ namespace DCLF::Features::RayScene
 		RegisterRegistry(a_context, &StructureSet::InstallScene);
 		if (!Wanted())
 			return;
-		StructureSet::resourcesId = a_context.RegisterSceneResources({ .name = "ray scene", .setup = &StructureSet::Setup, .registerGraph = &StructureSet::RegisterGraph, .require = &StructureSet::Require, .postInputs = &StructureSet::PostInputs, .inputWords = StructureSet::kInputWords });
+		StructureSet::resourcesId = a_context.RegisterSceneResources({ .name = "ray scene", .setup = &StructureSet::Setup, .require = &StructureSet::Require, .postInputs = &StructureSet::PostInputs, .inputWords = StructureSet::kInputWords });
 		a_context.RegisterCommitHook({ .name = "ray scene", .commit = &StructureSet::Commit });
 	}
 }

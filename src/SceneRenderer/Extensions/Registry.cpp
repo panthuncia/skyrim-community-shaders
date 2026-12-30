@@ -659,7 +659,7 @@ namespace SceneRenderer::Extensions
 				bool followed = false;
 				for (const auto& component : lists.coordinatorComponents)
 					followed = followed || (a_stream.entryClass != Api::EntryClass::None && component.entryClass.follows == a_stream.entryClass);
-				if (a_stream.name.empty() || !a_stream.select || !a_stream.upload || a_stream.resources.index >= lists.sceneResources.size() || !followed)
+				if (a_stream.name.empty() || !a_stream.upload || a_stream.resources.index >= lists.sceneResources.size() || !followed)
 					Refuse("{} registered an incomplete vertex stream", feature);
 				if (lists.vertexStream.entryClass != Api::EntryClass::Count)
 					Refuse("{} contributes vertex stream {}, which {} has: Core's draws have one second stream", feature, a_stream.name, lists.vertexStream.name);
@@ -1013,7 +1013,6 @@ namespace SceneRenderer::Extensions
 		ResolveViewBits();
 		ResolveDrawFamilies(lists.drawFamilies);
 		ResolveMainRanges(lists.mainRanges);
-		ResolveSceneResourcesOrder();
 		ResolveMaterialPorts(lists.materialPorts);
 		ResolveMaterialContributors(lists.materialContributors);
 		ResolveProgramFamilies(lists.programFamilies);

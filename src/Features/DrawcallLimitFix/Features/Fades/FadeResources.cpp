@@ -34,7 +34,7 @@ namespace DCLF::Features::Fades
 		const SetupPrograms::Compute kPortalQueriesProgram{ "DCLF fade portal queries",
 			[] { return ComputeProgram::Desc{ .source = Draws::kFadeStateShader, .entry = L"PreparePortalQueries", .constantWords = Draws::kFadeStateConstantWords }; } };
 
-		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
+		std::shared_ptr<void> Setup(Api::SceneResourcesSetup& a_setup)
 		{
 			using org::services::GrowableContents;
 			auto scene = std::make_shared<FadeScene>();
@@ -66,35 +66,16 @@ namespace DCLF::Features::Fades
 				AdoptWriteBack(writeBack);
 				scene->fadeWriteBack = std::move(writeBack);
 			}
+			const auto& batch = *scene->portalBatch;
+			a_setup.PerFamily(Extensions::RootStatesFamily(), { scene->fadeRoots, scene->fadeRootPrograms, scene->fadeAnimated, scene->fadeStates, scene->fadeReported,
+																  scene->fadeStatesOut[0], scene->fadeStatesOut[1], batch.queries, batch.results });
+			a_setup.Plain(scene->fadeFrameBuffer);
 			return scene;
-		}
-
-		void RegisterGraph(const Api::SceneResourcesGraph& a_graph)
-		{
-			const auto& fades = a_graph.State<FadeScene>();
-			const auto& batch = *fades.portalBatch;
-			Portals::RegisterBatch(a_graph.graph, batch);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.fade-roots"), fades.fadeRoots);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.fade-states"), fades.fadeStates);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.fade-states-out0"), fades.fadeStatesOut[0]);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.fade-states-out1"), fades.fadeStatesOut[1]);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.fade-frame"), fades.fadeFrameBuffer);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.fade-root-programs"), fades.fadeRootPrograms);
-			if (fades.fadeEvents) {
-				Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.fade-events"), fades.fadeEvents);
-				Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.fade-reported"), fades.fadeReported);
-			}
 		}
 
 		void Require(const Api::SceneResourcesRequirements& a_requirements)
 		{
 			const auto& s = a_requirements.State<FadeScene>();
-			Draws::UnitGroup roots;
-			roots.Add(s.fadeRoots).Add(s.fadeRootPrograms).Add(s.fadeAnimated).Add(s.fadeStates).Add(s.fadeReported);
-			roots.Add(s.fadeStatesOut[0]).Add(s.fadeStatesOut[1]);
-			const auto& batch = *s.portalBatch;
-			roots.Add(batch.queries).Add(batch.results);
-			roots.Require(a_requirements.build, Extensions::TableFamilyRows(a_requirements.tables.families, Extensions::RootStatesFamily()));
 			// The most a frame wanted. Roots that did not fit append again next frame.
 			if (s.fadeEvents && s.fadeWriteBack)
 				Draws::SceneBufferSet::Get().Require(a_requirements.build, s.fadeEvents, a_requirements.inputs[kEventsWantedInput]);
@@ -104,19 +85,6 @@ namespace DCLF::Features::Fades
 		{
 			if (const auto writeBack = postedWriteBack.lock())
 				a_words[kEventsWantedInput] = writeBack->list->Wanted();
-		}
-
-		// Root rows past the sealed versions wait for the buffers to grow.
-		void Fit(Api::SceneResourcesFit& a_fit)
-		{
-			const auto& fades = a_fit.State<FadeScene>();
-			const auto family = Extensions::RootStatesFamily();
-			if (family.index >= Extensions::kTableFamilySlots)
-				return;
-			const auto units = [&](const Draws::Versioned& a_buffer) {
-				return static_cast<std::uint32_t>(std::min<std::uint64_t>(Draws::NamedUnits(a_fit.sealed, a_buffer), UINT32_MAX));
-			};
-			a_fit.fit.familyRows[family.index] = std::min({ units(fades.fadeRoots), units(fades.fadeStatesOut[0]), units(fades.fadeStatesOut[1]) });
 		}
 
 		// The staging set for the sealed capacity must exist before a pass uses it.
@@ -139,6 +107,6 @@ namespace DCLF::Features::Fades
 
 	void RegisterResources(Api::InstallContext& a_context)
 	{
-		sceneId = a_context.RegisterSceneResources({ .name = "fade roots", .setup = &Setup, .registerGraph = &RegisterGraph, .require = &Require, .fit = &Fit, .postInputs = &PostInputs, .inputWords = kInputWords, .sealed = &Sealed });
+		sceneId = a_context.RegisterSceneResources({ .name = "fade roots", .setup = &Setup, .require = &Require, .postInputs = &PostInputs, .inputWords = kInputWords, .sealed = &Sealed });
 	}
 }

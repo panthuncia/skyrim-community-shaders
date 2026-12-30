@@ -13,7 +13,6 @@
 
 namespace SceneRenderer::Api
 {
-	class VertexStreamSelect;
 	class VertexStreamUpload;
 
 	struct VertexStreamRow
@@ -30,9 +29,8 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief The vertex stream. Without the resources' state the scene's tables are retried next frame.
+	 * @brief The vertex stream. Its buffer is the one its resources list with SceneResourcesSetup::PerStreamVertex.
 	 *
-	 * - select: render thread, once after setup. Picks the versioned buffer holding the rows.
 	 * - upload: render thread, first in each commit. Returns how many rows it sent.
 	 */
 	struct VertexStreamContribution
@@ -40,7 +38,6 @@ namespace SceneRenderer::Api
 		std::string_view name;
 		EntryClass entryClass = EntryClass::Count;
 		SceneResourcesId resources;
-		void (*select)(VertexStreamSelect& a_select) = nullptr;
 		std::uint32_t (*upload)(const VertexStreamUpload& a_upload) = nullptr;
 	};
 }

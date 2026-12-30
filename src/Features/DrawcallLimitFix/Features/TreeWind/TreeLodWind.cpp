@@ -420,43 +420,18 @@ namespace DCLF::Features::TreeWind
 			Draws::Versioned rows;
 		};
 
-		std::shared_ptr<void> LodSetup(const Api::SceneResourcesSetup& a_setup)
+		std::shared_ptr<void> LodSetup(Api::SceneResourcesSetup& a_setup)
 		{
 			auto scene = std::make_shared<LodWindScene>();
 			// The whole buffer is sent again when it grows, so it starts with the wind's rows and grows rarely.
 			scene->rows = Draws::MakeVersioned(a_setup.StructuredBuffer(64u, kRowBytes, "cs.dclf.tree-lod-wind"),
 				{ .extent = { 0, kRowBytes, kRowBytes }, .policy = org::services::GrowthPolicy::Headroom(25, 64) });
+			a_setup.PerFamily(lodFamily, { scene->rows }, kLodWindRows);
+			a_setup.Latched(scene->rows, sizeof(::TreeWind::WindCB));
 			return scene;
 		}
 
-		void LodRegisterGraph(const Api::SceneResourcesGraph& a_graph)
-		{
-			if (const auto& scene = a_graph.State<LodWindScene>(); scene.rows)
-				Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-lod-wind"), scene.rows);
-		}
-
 		const LodWindColumns* ColumnsOf(const SceneTables& a_tables) { return a_tables.families.Columns<LodWindColumns>(lodFamily); }
-
-		void LodRequire(const Api::SceneResourcesRequirements& a_requirements)
-		{
-			const auto& scene = a_requirements.State<LodWindScene>();
-			const auto* columns = ColumnsOf(a_requirements.tables);
-			if (scene.rows)
-				Draws::UnitGroup{}.Add(scene.rows).Require(a_requirements.build, columns ? columns->end : kLodWindRows);
-		}
-
-		void LodFit(Api::SceneResourcesFit& a_fit)
-		{
-			const auto& scene = a_fit.State<LodWindScene>();
-			if (scene.rows)
-				a_fit.fit.familyRows[lodFamily.index] = static_cast<std::uint32_t>(std::min<std::uint64_t>(Draws::NamedUnits(a_fit.sealed, scene.rows), UINT32_MAX));
-		}
-
-		void LodLatched(Api::SceneResourcesLatch& a_latch)
-		{
-			if (const auto& scene = a_latch.State<LodWindScene>(); scene.rows)
-				a_latch.Latch(scene.rows, sizeof(::TreeWind::WindCB));
-		}
 
 		LodWindScene* LodSceneOf(const Draws::SceneBuffers& a_scene) { return Extensions::SceneResourcesOf<LodWindScene>(a_scene, lodSceneId); }
 
@@ -630,7 +605,7 @@ namespace DCLF::Features::TreeWind
 			.commit = { .take = &TakeBuilds },
 			.adoption = { .adopt = &Adopt } });
 		lodSceneId = a_context.RegisterSceneResources(
-			{ .name = "tree-lod-wind", .setup = &LodSetup, .registerGraph = &LodRegisterGraph, .require = &LodRequire, .fit = &LodFit, .latched = &LodLatched });
+			{ .name = "tree-lod-wind", .setup = &LodSetup });
 		a_context.RegisterCommitHook({ .name = "tree-lod-wind", .commit = &LodCommit });
 		a_context.RegisterFrameBinding({ .name = "tree LOD wind SRV", .textureRegister = kLodWindRegister, .select = &Select });
 	}

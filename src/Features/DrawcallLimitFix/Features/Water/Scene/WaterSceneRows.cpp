@@ -177,7 +177,7 @@ namespace DCLF::Features::Water::WaterScene
 
 		const WaterRows* AdoptedRowsOf(const SceneTables& a_tables) { return a_tables.families.Columns<WaterRows>(rowFamily); }
 
-		std::shared_ptr<void> SetupRowsScene(const Api::SceneResourcesSetup& a_setup)
+		std::shared_ptr<void> SetupRowsScene(Api::SceneResourcesSetup& a_setup)
 		{
 			auto scene = std::make_shared<WaterRowsScene>();
 			const std::uint32_t rows = kInitialWaterRows;
@@ -185,37 +185,9 @@ namespace DCLF::Features::Water::WaterScene
 				{ .extent = { 0, sizeof(WaterObjectRow), sizeof(WaterObjectRow) } });
 			scene->frame = Draws::MakeVersioned(a_setup.StructuredBuffer(1, sizeof(WaterFrameRow), "cs.dclf.water-frame"),
 				{ .extent = { 0, sizeof(WaterFrameRow), sizeof(WaterFrameRow) } });
+			a_setup.PerFamily(rowFamily, { scene->rows });
+			a_setup.Latched(scene->frame, sizeof(WaterFrameRow));
 			return scene;
-		}
-
-		void RegisterRowsGraph(const Api::SceneResourcesGraph& a_graph)
-		{
-			const auto& scene = a_graph.State<WaterRowsScene>();
-			if (scene.rows)
-				Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.water-rows"), scene.rows);
-			if (scene.frame)
-				Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.water-frame"), scene.frame);
-		}
-
-		void LatchedFrame(Api::SceneResourcesLatch& a_latch)
-		{
-			if (const auto& scene = a_latch.State<WaterRowsScene>(); scene.frame)
-				a_latch.Latch(scene.frame, sizeof(WaterFrameRow));
-		}
-
-		void RequireRows(const Api::SceneResourcesRequirements& a_requirements)
-		{
-			const auto& scene = a_requirements.State<WaterRowsScene>();
-			const auto* rows = AdoptedRowsOf(a_requirements.tables);
-			if (scene.rows && rows)
-				Draws::UnitGroup{}.Add(scene.rows).Require(a_requirements.build, rows->rows.size());
-		}
-
-		void FitRows(Api::SceneResourcesFit& a_fit)
-		{
-			const auto& scene = a_fit.State<WaterRowsScene>();
-			if (scene.rows)
-				a_fit.fit.familyRows[rowFamily.index] = static_cast<std::uint32_t>(std::min<std::uint64_t>(Draws::NamedUnits(a_fit.sealed, scene.rows), UINT32_MAX));
 		}
 
 		WaterRowsScene* RowsSceneOf(const Draws::SceneBuffers& a_scene) { return Extensions::SceneResourcesOf<WaterRowsScene>(a_scene, rowsScene); }
@@ -571,7 +543,7 @@ namespace DCLF::Features::Water::WaterScene
 		rowFamily = a_context.RegisterTableFamily({ .name = "water rows", .make = &MakeRows, .assign = &AssignRows, .clear = &ClearRows, .recycle = &RecycleRow, .recordWord = kWaterRecordWord, .rows = &RowCount });
 		component = a_context.RegisterCoordinatorComponent({ .name = "water-rows", .make = &MakeRowsComponent, .residency = { .resident = &ListWater, .left = &UnlistWater } });
 		rowsScene = a_context.RegisterSceneResources(
-			{ .name = "water-rows", .setup = &SetupRowsScene, .registerGraph = &RegisterRowsGraph, .require = &RequireRows, .fit = &FitRows, .latched = &LatchedFrame });
+			{ .name = "water-rows", .setup = &SetupRowsScene });
 		a_context.RegisterCommitHook({ .name = "water-rows", .commit = &CommitRows });
 		a_context.RegisterFrameBinding({ .name = "water object rows SRV", .textureRegister = Indirect::kObjectRowsRegister, .select = &SelectRows });
 		materialPool = a_context.RegisterFrameRowSet(

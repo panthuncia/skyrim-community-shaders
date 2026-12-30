@@ -188,7 +188,7 @@ namespace DCLF::Features::RayScene
 			return inputs;
 		}
 
-		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
+		std::shared_ptr<void> Setup(Api::SceneResourcesSetup& a_setup)
 		{
 			auto device = a_setup.device;
 			if (!Available(device))
@@ -228,16 +228,12 @@ namespace DCLF::Features::RayScene
 			smoke->tlasView = ShaderBindings::CreateShaderResourceView(rhi::Resource{}, structures, view);
 			smoke->readback = org::RunReadback::CreateRegions("RayScene::SmokeReadback", kResultWords * 4, 1, ::RenderGraph::FatalHandler(kOwner));
 			smoke->structures = std::move(structures);
+			const auto& made = *smoke->structures;
+			for (const auto& buffer : { made.upload, made.inputs, made.blasStorage, made.tlasStorage, made.scratch, made.results })
+				a_setup.Plain(buffer);
 			logger::info("[RayScene] smoke check made: {} bytes of bottom level, {} of top level, {} of scratch", smoke->structures->blasStorage->GetSize(),
 				smoke->structures->tlasStorage->GetSize(), smoke->structures->scratch->GetSize());
 			return smoke;
-		}
-
-		void RegisterGraph(const Api::SceneResourcesGraph& a_graph)
-		{
-			const auto& structures = *a_graph.State<Smoke>().structures;
-			for (const auto& buffer : { structures.upload, structures.inputs, structures.blasStorage, structures.tlasStorage, structures.scratch, structures.results })
-				Draws::Register(a_graph.graph, org::ResourceIdentifier(buffer->GetName()), buffer);
 		}
 
 		struct Ray
@@ -488,7 +484,7 @@ namespace DCLF::Features::RayScene
 		RegisterPass<ReadbackPass>(a_context, "ray-scene.smoke-readback", "cs.dclf.ray-scene.smoke-readback", Api::PassKind::Copy);
 		if (!Verifying())
 			return;
-		resources = a_context.RegisterSceneResources({ .name = "ray scene smoke check", .setup = &Setup, .registerGraph = &RegisterGraph });
+		resources = a_context.RegisterSceneResources({ .name = "ray scene smoke check", .setup = &Setup });
 		a_context.RegisterCommitHook({ .name = "ray scene smoke check", .commit = &Commit });
 	}
 

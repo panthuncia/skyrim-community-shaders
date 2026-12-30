@@ -71,7 +71,7 @@ namespace DCLF::Features::Faces
 			return created;
 		}
 
-		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
+		std::shared_ptr<void> Setup(Api::SceneResourcesSetup& a_setup)
 		{
 			auto state = std::make_shared<FacePositions>();
 			state->positions = Draws::MakeVersioned(DeviceBuffer(std::uint64_t(kInitialFaceVertices) * Draws::kStreamVertexBytes,
@@ -80,31 +80,8 @@ namespace DCLF::Features::Faces
 			// Readers use each sealed version's ref.
 			if (!RenderGraph::DeclaredRefOf(a_setup.device, *state->positions->Get()))
 				RenderGraph::Fatal("DCLF face positions", "cs.dclf.face-positions has no buffer view");
+			a_setup.PerStreamVertex(state->positions);
 			return state;
-		}
-
-		void RegisterGraph(const Api::SceneResourcesGraph& a_graph)
-		{
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.face-positions"), a_graph.State<FacePositions>().positions);
-		}
-
-		void Require(const Api::SceneResourcesRequirements& a_requirements)
-		{
-			std::uint64_t faceVertices = 0;
-			for (const auto& stream : a_requirements.tables.streamRows)
-				if (stream.object != Api::VertexStreamRow::kNoObject)
-					faceVertices = std::max<std::uint64_t>(faceVertices, std::uint64_t(stream.first) + stream.count);
-			Draws::SceneBufferSet::Get().Require(a_requirements.build, a_requirements.State<FacePositions>().positions, faceVertices);
-		}
-
-		void Fit(Api::SceneResourcesFit& a_fit)
-		{
-			a_fit.fit.streamVertices = static_cast<std::uint32_t>(std::min<std::uint64_t>(Draws::NamedUnits(a_fit.sealed, a_fit.State<FacePositions>().positions), UINT32_MAX));
-		}
-
-		void Select(Api::VertexStreamSelect& a_select)
-		{
-			a_select.buffer = &a_select.State<FacePositions>().positions;
 		}
 
 		// Skips what the version already holds. A region past the version's vertices waits for the growth.
@@ -131,7 +108,7 @@ namespace DCLF::Features::Faces
 
 	void RegisterPositions(Api::InstallContext& a_context)
 	{
-		const auto resources = a_context.RegisterSceneResources({ .name = "face-positions", .setup = &Setup, .registerGraph = &RegisterGraph, .require = &Require, .fit = &Fit });
-		a_context.RegisterVertexStream({ .name = "face positions", .entryClass = Api::EntryClass::DynamicShape, .resources = resources, .select = &Select, .upload = &Upload });
+		const auto resources = a_context.RegisterSceneResources({ .name = "face-positions", .setup = &Setup });
+		a_context.RegisterVertexStream({ .name = "face positions", .entryClass = Api::EntryClass::DynamicShape, .resources = resources, .upload = &Upload });
 	}
 }

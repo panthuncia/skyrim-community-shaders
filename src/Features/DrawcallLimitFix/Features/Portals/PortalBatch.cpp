@@ -10,12 +10,6 @@
 
 namespace DCLF::Features::Portals
 {
-	void RegisterBatch(org::RenderGraph& a_graph, const Batch& a_batch)
-	{
-		Draws::Register(a_graph, org::ResourceIdentifier(a_batch.name + "-queries"), a_batch.queries);
-		Draws::Register(a_graph, org::ResourceIdentifier(a_batch.name + "-results"), a_batch.results);
-	}
-
 	namespace
 	{
 		const SetupPrograms::Compute kBatchProgram{ "DCLF portal batch", [] {

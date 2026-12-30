@@ -5,32 +5,15 @@
 
 namespace SceneRenderer::Extensions
 {
-	namespace
-	{
-		// Written only during InstallFeatures.
-		std::vector<std::uint32_t> resourcesOrder;
-	}
-
-	void ResolveSceneResourcesOrder()
+	std::shared_ptr<org::VersionedBuffer> SelectVertexStream(std::span<const Api::SceneResourcesState> a_states)
 	{
 		const auto* stream = VertexStream();
-		if (stream)
-			resourcesOrder.push_back(stream->resources.index);
-		for (std::uint32_t i = 0; i < RegisteredSceneResources().size(); ++i)
-			if (!stream || i != stream->resources.index)
-				resourcesOrder.push_back(i);
-	}
-
-	std::span<const std::uint32_t> SceneResourcesOrder() { return resourcesOrder; }
-
-	std::shared_ptr<org::VersionedBuffer> SelectVertexStream(const std::vector<std::shared_ptr<void>>& a_states)
-	{
-		const auto* stream = VertexStream();
-		if (!stream || stream->resources.index >= a_states.size() || !a_states[stream->resources.index])
+		if (!stream || stream->resources.index >= a_states.size())
 			return nullptr;
-		Api::VertexStreamSelect select{ a_states[stream->resources.index] };
-		stream->select(select);
-		return select.buffer ? *select.buffer : nullptr;
+		for (const auto& group : a_states[stream->resources.index].buffers.groups)
+			if (group.unit == Api::SceneBufferGroup::Unit::StreamVertex)
+				return group.buffers.front();
+		return nullptr;
 	}
 
 	std::uint32_t UploadVertexStream(const org::services::NamedVersions& a_adopted, std::span<const Api::VertexStreamRow> a_rows, const Draws::SceneBuffers& a_scene,

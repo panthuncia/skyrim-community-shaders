@@ -10,15 +10,15 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace org
 {
-	class Buffer;
 	class RenderGraph;
-	class VersionedBuffer;
 }
 
 namespace SceneRenderer
@@ -52,27 +52,36 @@ namespace SceneRenderer::Draws
 
 namespace SceneRenderer::Api
 {
-	// On the render thread. Make versioned buffers with Draws::MakeVersioned.
+	// On the render thread. Make versioned buffers with Draws::MakeVersioned. The lists skip null buffers.
 	class SceneResourcesSetup
 	{
 	public:
+		using Buffers = std::initializer_list<std::shared_ptr<org::VersionedBuffer>>;
+
 		rhi::Device device;
+		SceneBufferList& buffers;
 
 		// Shaders read it through its SRV.
 		std::shared_ptr<org::Buffer> StructuredBuffer(std::uint32_t a_elements, std::uint32_t a_stride, const char* a_name, bool a_unorderedAccess = false) const;
-	};
 
-	class SceneResourcesGraph
-	{
-	public:
-		org::RenderGraph& graph;
-		const std::shared_ptr<void>& state;
-
-		template <class T>
-		const T& State() const
+		// One unit per row of a_family (Api::TableFamily::rows), at least a_least of them.
+		void PerFamily(TableFamilyId a_family, Buffers a_buffers, std::uint32_t a_least = 0) { Group({ SceneBufferGroup::Unit::FamilyRow, a_family, a_least }, a_buffers); }
+		// One unit per object slot.
+		void PerObject(Buffers a_buffers) { Group({ SceneBufferGroup::Unit::Object }, a_buffers); }
+		// The vertex stream's buffer (Api::VertexStreamContribution).
+		void PerStreamVertex(const std::shared_ptr<org::VersionedBuffer>& a_buffer) { Group({ SceneBufferGroup::Unit::StreamVertex }, { a_buffer }); }
+		// The depth commit latches a_bytes from offset 0. A versioned buffer is copied into the adopted version.
+		void Latched(std::shared_ptr<org::Buffer> a_buffer, std::size_t a_bytes) { buffers.latched.push_back({ std::move(a_buffer), nullptr, a_bytes }); }
+		void Latched(std::shared_ptr<org::VersionedBuffer> a_buffer, std::size_t a_bytes) { buffers.latched.push_back({ nullptr, std::move(a_buffer), a_bytes }); }
+		// Registered with every graph under its own name. Versioned buffers are not, because that would pin a version.
+		void Plain(std::shared_ptr<org::Resource> a_resource)
 		{
-			return *static_cast<const T*>(state.get());
+			if (a_resource)
+				buffers.plain.push_back(std::move(a_resource));
 		}
+
+	private:
+		void Group(SceneBufferGroup a_group, Buffers a_buffers);
 	};
 
 	// On the snapshot builder.
@@ -80,7 +89,6 @@ namespace SceneRenderer::Api
 	{
 	public:
 		org::services::GrowableBufferSet::Build& build;
-		const SceneTables& tables;
 		const std::shared_ptr<void>& state;
 		std::span<const std::uint32_t> inputs;  // the posted input words
 		std::uint32_t objectRows = 0;  // stable object-slot high-water mark
@@ -90,37 +98,6 @@ namespace SceneRenderer::Api
 		{
 			return *static_cast<const T*>(state.get());
 		}
-	};
-
-	class SceneResourcesFit
-	{
-	public:
-		const org::services::NamedVersions& sealed;
-		const std::shared_ptr<void>& state;
-		Draws::SceneFit& fit;
-
-		template <class T>
-		const T& State() const
-		{
-			return *static_cast<const T*>(state.get());
-		}
-	};
-
-	// Where the depth commit latches each buffer, from offset 0. A versioned buffer is copied into the adopted version.
-	class SceneResourcesLatch
-	{
-	public:
-		const std::shared_ptr<void>& state;
-		void (*sink)(void* a_context, const std::shared_ptr<org::Buffer>& a_buffer, const std::shared_ptr<org::VersionedBuffer>& a_versioned, std::size_t a_bytes);
-		void* context;
-
-		template <class T>
-		const T& State() const
-		{
-			return *static_cast<const T*>(state.get());
-		}
-		void Latch(const std::shared_ptr<org::Buffer>& a_buffer, std::size_t a_bytes) const { sink(context, a_buffer, nullptr, a_bytes); }
-		void Latch(const std::shared_ptr<org::VersionedBuffer>& a_buffer, std::size_t a_bytes) const { sink(context, nullptr, a_buffer, a_bytes); }
 	};
 
 	class SceneResourcesSealed
@@ -139,11 +116,9 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	// By registration. A slot may be null.
-	using SceneResourceStates = std::vector<std::shared_ptr<void>>;
+	// By registration.
+	using SceneResourceStates = std::vector<Api::SceneResourcesState>;
 	using SceneResourceInputs = std::array<std::uint32_t, kSceneResourceInputWords>;
-
-	// Every call below except PostSceneResourceInputs runs the vertex stream's resources first, then the rest in registration order.
 
 	// Render thread.
 	SceneResourceStates SetUpSceneResources(rhi::Device a_device);

@@ -454,7 +454,7 @@ namespace DCLF::Features::Grass
 														  return desc;
 													  } };
 
-		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
+		std::shared_ptr<void> Setup(Api::SceneResourcesSetup& a_setup)
 		{
 			auto tables = std::make_shared<GrassTables>();
 			tables->cull = kCullProgram.Get();
@@ -497,23 +497,12 @@ namespace DCLF::Features::Grass
 				counts->filled.assign(counts->readback->Regions(), 0u);
 				tables->counts = std::move(counts);
 			}
+			a_setup.Plain(tables->draw);
+			a_setup.Plain(tables->draws);
+			a_setup.Plain(tables->light);
+			a_setup.Latched(tables->draw, sizeof(DrawRow));
+			a_setup.Latched(tables->draws, sizeof(DrawsHeader));
 			return tables;
-		}
-
-		void RegisterGraph(const Api::SceneResourcesGraph& a_graph)
-		{
-			const auto& tables = a_graph.State<GrassTables>();
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-instances"), tables.instances);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-owners"), tables.owners);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-frame"), tables.frame);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-visible"), tables.visible);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-shapes"), tables.shapes);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-buckets"), tables.buckets);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-meshes"), tables.meshes);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-draw"), tables.draw);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-draws"), tables.draws);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-light"), tables.light);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-indices"), tables.indexArena);
 		}
 
 		/**
@@ -552,13 +541,6 @@ namespace DCLF::Features::Grass
 			a_words[kShapeSlotsInput] = mirror.ShapeSlots();
 			a_words[kMeshSlotsInput] = mirror.MeshSlots();
 			a_words[kArenaIndicesInput] = mirror.IndexArenaWanted();
-		}
-
-		void Latched(Api::SceneResourcesLatch& a_latch)
-		{
-			const auto& tables = a_latch.State<GrassTables>();
-			a_latch.Latch(tables.draw, sizeof(DrawRow));
-			a_latch.Latch(tables.draws, sizeof(DrawsHeader));
 		}
 
 		std::uint32_t ArenaIndices(const Draws::NamedVersions& a_sealed, const GrassTables& a_tables)
@@ -840,7 +822,7 @@ namespace DCLF::Features::Grass
 	void RegisterTables(Api::InstallContext& a_context)
 	{
 		gameSlot = a_context.RegisterFrameGlobals({ .name = "grass", .floats = kGameValues, .capture = &CaptureGameValues });
-		tablesId = a_context.RegisterSceneResources({ .name = "grass", .setup = &Setup, .registerGraph = &RegisterGraph, .require = &Require, .postInputs = &PostInputs, .inputWords = kInputWords, .latched = &Latched });
+		tablesId = a_context.RegisterSceneResources({ .name = "grass", .setup = &Setup, .require = &Require, .postInputs = &PostInputs, .inputWords = kInputWords });
 		a_context.RegisterCommitHook({ .name = "grass", .commit = &Commit });
 	}
 }

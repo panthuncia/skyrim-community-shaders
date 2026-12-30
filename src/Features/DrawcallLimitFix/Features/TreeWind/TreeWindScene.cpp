@@ -110,7 +110,7 @@ namespace DCLF::Features::TreeWind
 
 		const SetupPrograms::Compute kTreeWindProgram{ "DCLF tree wind", [] { return ComputeProgram::Desc{ .source = kShader, .constantWords = kTreeWindConstantWords }; } };
 
-		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
+		std::shared_ptr<void> Setup(Api::SceneResourcesSetup& a_setup)
 		{
 			using org::services::GrowableContents;
 			auto scene = std::make_shared<TreeWindScene>();
@@ -124,32 +124,9 @@ namespace DCLF::Features::TreeWind
 			for (std::uint32_t h = 0; h < 2; ++h)
 				scene->treeWindRows[h] = Draws::MakeVersioned(a_setup.StructuredBuffer((trees + 1) * kTreeWindEntryRows, 16, h ? "cs.dclf.tree-wind1" : "cs.dclf.tree-wind0", true),
 					{ .extent = { kTreeWindEntryRows * 16, kTreeWindEntryRows * 16, 16 }, .contents = GrowableContents::Zero });
+			a_setup.PerFamily(TreeFamilyId(), { scene->trees, scene->treeClocks, scene->treeWindRows[0], scene->treeWindRows[1] });
+			a_setup.Plain(scene->treeFrameBuffer);
 			return scene;
-		}
-
-		void RegisterGraph(const Api::SceneResourcesGraph& a_graph)
-		{
-			const auto& scene = a_graph.State<TreeWindScene>();
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.trees"), scene.trees);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-clocks"), scene.treeClocks);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-wind0"), scene.treeWindRows[0]);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-wind1"), scene.treeWindRows[1]);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-frame"), scene.treeFrameBuffer);
-		}
-
-		void Require(const Api::SceneResourcesRequirements& a_requirements)
-		{
-			const auto& s = a_requirements.State<TreeWindScene>();
-			Draws::UnitGroup{}.Add(s.trees).Add(s.treeClocks).Add(s.treeWindRows[0]).Add(s.treeWindRows[1]).Require(a_requirements.build, TreesOf(a_requirements.tables).trees.size());
-		}
-
-		void Fit(Api::SceneResourcesFit& a_fit)
-		{
-			const auto& scene = a_fit.State<TreeWindScene>();
-			const auto units = [&](const Draws::Versioned& a_buffer) {
-				return static_cast<std::uint32_t>(std::min<std::uint64_t>(Draws::NamedUnits(a_fit.sealed, a_buffer), UINT32_MAX));
-			};
-			a_fit.fit.familyRows[TreeFamilyId().index] = std::min({ units(scene.trees), units(scene.treeWindRows[0]), units(scene.treeWindRows[1]) });
 		}
 
 		/**
@@ -300,7 +277,7 @@ namespace DCLF::Features::TreeWind
 	void RegisterScene(Api::InstallContext& a_context)
 	{
 		frameSlot = a_context.RegisterFrameGlobals({ .name = "tree-wind-frame", .floats = kFrameFloats, .capture = &CaptureFrameGlobals });
-		sceneId = a_context.RegisterSceneResources({ .name = "tree-wind", .setup = &Setup, .registerGraph = &RegisterGraph, .require = &Require, .fit = &Fit });
+		sceneId = a_context.RegisterSceneResources({ .name = "tree-wind", .setup = &Setup });
 		a_context.RegisterCommitHook({ .name = "tree-wind", .commit = &Commit });
 		a_context.RegisterFrameBinding({ .name = "tree wind SRV", .textureRegister = kWindRegister, .select = &SelectWind });
 	}

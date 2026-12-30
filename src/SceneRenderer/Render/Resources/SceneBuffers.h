@@ -2,6 +2,7 @@
 
 // Render thread. Features include this header directly, so it must stay self-contained.
 
+#include "SceneRenderer/Api/SceneResources.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/RootStates.h"
@@ -39,7 +40,7 @@ namespace SceneRenderer::Draws
 		::RenderGraph::Frame::DeclaredTexture2D drawIds;
 		std::shared_ptr<const FoliageBuffers> foliage;
 		// In registration order, held as long as these tables.
-		std::vector<std::shared_ptr<void>> sceneResources;
+		std::vector<Api::SceneResourcesState> sceneResources;
 		// In registration order. Null when a pass has no setup or is not added.
 		std::vector<std::shared_ptr<const void>> passStates;
 		// Every version is zero-filled, so the decoder restarts with the first batch of a version it has not followed.
