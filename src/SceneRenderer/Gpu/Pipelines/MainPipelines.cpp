@@ -268,14 +268,14 @@ namespace SceneRenderer
 		static const bool s_keepBuilds = ::Switches::On("CS_INTEL_GPU_CAPTURE");
 		if (s_keepBuilds)
 			l.codeBuilds.insert_or_assign(a_key, [build, program] { return build(*program); });
-		// A built key is listed in the pipeline manifest for the next startup, and a failed one dropped. An expanded key is listed once play asked for
-		// it (Promote). The startup step's build queues behind play's until play asks for its key.
+		// A built key is listed in the pipeline manifest for the next startup, and a failed one dropped. The startup step's build queues behind play's
+		// until play asks for its key.
 		std::shared_ptr<BackgroundBuild> background;
 		if (startup && !precompile.main.playAsked.contains(a_key))
 			background = precompile.main.Background(a_key);
 		auto done = [completions = completions, key = a_key, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity),
-						manifestInputs = std::move(manifestInputs), expanded = precompile.main.expanded.contains(a_key)](Artifact a_artifact) {
-			NoteBuild(a_artifact, manifestTag, manifestIdentity, manifestInputs, !expanded);
+						manifestInputs = std::move(manifestInputs)](Artifact a_artifact) {
+			NoteBuild(a_artifact, manifestTag, manifestIdentity, manifestInputs);
 			completions->main.Push({ key, a_artifact, live });
 			WakePipelineLane();
 		};
@@ -304,7 +304,6 @@ namespace SceneRenderer
 			if (entry.slot != kNotReady)
 				return;
 			if (!artifact) {
-				precompile.main.listWhenBuilt.erase(key);
 				if (StartupOnly(key))
 					return ForgetStartupKey(key, artifact.error);
 				l.dirty = true;
@@ -324,7 +323,6 @@ namespace SceneRenderer
 				NoteDropped("pipelines", "a pipeline failed to build", DescribeKey(key));
 				return;
 			}
-			ListBuilt(precompile.main.listWhenBuilt, key);
 			l.warmed.insert(key);
 			l.warming.erase(key);
 			// No object in the scene uses it: the build warmed the driver's caches, and the pipeline, which no GPU work ever saw, goes. The
@@ -415,13 +413,13 @@ namespace SceneRenderer
 			ReleaseMain(key);
 		}
 		const auto now = std::chrono::steady_clock::now();
-		// Each key once while the scene uses it. A startup step's key is in already, and play asking for an expanded one lists it in the manifest.
+		// Each key once while the scene uses it. A startup step's key is in already.
 		for (const auto& [key, slot] : l.used) {
 			const auto entry = l.entries.find(key);
 			if (precompile.pending.load(std::memory_order_relaxed) == false && (entry == l.entries.end() || (entry->second.index == kNotReady && !entry->second.failed)))
 				l.usedSince.try_emplace(key, now);
 			const bool first = l.asked.try_emplace(key, slot).second;
-			Promote(l, precompile.main, key);
+			Promote(precompile.main, key);
 			if (first)
 				TryRequest(key);
 		}

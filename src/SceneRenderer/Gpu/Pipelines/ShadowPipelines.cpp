@@ -132,15 +132,14 @@ namespace SceneRenderer
 		};
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->utility), *program, [technique = programTechnique, utility = input->utility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(technique, *utility, std::move(a_done)); }, build);
 		s.entries.try_emplace(a_key);
-		// The manifest lists a built key for the next startup and drops a failed one. An expanded key is listed only once play asked for it too
-		// (Promote). The startup step's build queues behind play's until play asks for its key.
+		// The manifest lists a built key for the next startup and drops a failed one. The startup step's build queues behind play's until play asks
+		// for its key.
 		std::shared_ptr<BackgroundBuild> background;
 		if (startup && !precompile.shadow.playAsked.contains(a_key))
 			background = precompile.shadow.Background(a_key);
 		RequestBuild([build, program] { return build(*program); },
-			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
-				expanded = precompile.shadow.expanded.contains(a_key)](Artifact a_artifact) {
-				NoteBuild(a_artifact, std::string(kShadowPipelineTag), manifestIdentity, {}, !expanded);
+			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity)](Artifact a_artifact) {
+				NoteBuild(a_artifact, std::string(kShadowPipelineTag), manifestIdentity);
 				completions->shadow.Push({ key, a_artifact, live });
 				WakePipelineLane();
 			},
@@ -161,7 +160,6 @@ namespace SceneRenderer
 			auto& entry = found->second;
 			(StartupOnly(key) ? lane.dirtyUnasked : lane.dirty) = true;
 			if (!artifact) {
-				precompile.shadow.listWhenBuilt.erase(key);
 				if (StartupOnly(key))
 					return ForgetStartupKey(key, artifact.error);
 				entry.failed = true;
@@ -172,7 +170,6 @@ namespace SceneRenderer
 				NoteDropped("pipelines", "a shadow pipeline failed to build", fmt::format("technique {:08X} layout {:016X}", key.technique, key.vertexLayout));
 				return;
 			}
-			ListBuilt(precompile.shadow.listWhenBuilt, key);
 			const auto* built = static_cast<const Built*>(artifact.payload.get());
 			entry.slot = static_cast<std::uint32_t>(s.setPipelines.size());
 			s.setPipelines.push_back(artifact.payload);

@@ -303,7 +303,7 @@ namespace SceneRenderer
 			if (s.asked.try_emplace(a_request.viewKey, a_request).second) {
 				TryRequestShadow(a_request.viewKey);
 			} else {
-				Promote(s, precompile.shadow, a_request.viewKey);
+				Promote(precompile.shadow, a_request.viewKey);
 				l.announce |= l.unannounced && s.entries.contains(a_request.viewKey);
 			}
 		});
@@ -312,7 +312,7 @@ namespace SceneRenderer
 			if (f.asked.insert(a_key).second) {
 				TryRequestForward(a_key);
 			} else {
-				Promote(f, precompile.forward, a_key);
+				Promote(precompile.forward, a_key);
 				l.announce |= l.unannounced && f.entries.contains(a_key);
 			}
 		});

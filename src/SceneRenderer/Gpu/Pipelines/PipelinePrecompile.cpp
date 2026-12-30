@@ -1,4 +1,4 @@
-// The startup pipeline step: builds every key the pipeline key sources list before the main menu, through the lane's normal request paths.
+// The startup pipeline step: builds every key the manifests list before the main menu, through the lane's normal request paths.
 
 #include "Globals.h"
 #include "RenderGraph/Async/Lanes.h"
@@ -8,7 +8,6 @@
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawFamilyLaneSlots.h"
-#include "SceneRenderer/Gpu/Pipelines/PipelineExpander.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/SharedShaderStore.h"
 #include "Utils/Switches.h"
@@ -280,18 +279,6 @@ namespace SceneRenderer
 		return { static_cast<std::uint32_t>(a_format), static_cast<std::uint32_t>(a_depthFormat), a_writeMask, a_frontCCW ? 1u : 0u };
 	}
 
-	namespace
-	{
-		/** @brief The local manifest's, the shipped one's, then what the expander adds. */
-		void CollectStartupKeys(PipelineKeySet& a_keys, PipelineCombinationExpander& a_expander)
-		{
-			LocalPipelineManifestSource local;
-			ShippedPipelineManifestSource shipped;
-			for (auto* source : std::array<PipelineKeySource*, 3>{ &local, &shipped, &a_expander })
-				CollectPipelineKeys(*source, a_keys);
-		}
-	}
-
 	void DrawPipelines::PrepareStages()
 	{
 		auto& p = impl->precompile;
@@ -306,12 +293,11 @@ namespace SceneRenderer
 			return;
 		(void)::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Background, org::async::TaskDispatch::Cpu,
 			"DCLF startup stages", [this, lighting](const org::async::TaskContext&) {
-				PipelineKeySet keys;
-				PipelineCombinationExpander expander(&Impl::ManifestStateBits);
-				CollectStartupKeys(keys, expander);
+				std::string sources;
+				const auto lines = StartupPipelineLines(sources);
 				auto& programs = ShaderPrograms::Get();
 				std::uint32_t asked = 0;
-				for (const auto& [tag, tagLines] : keys.Lines()) {
+				for (const auto& [tag, tagLines] : lines) {
 					const bool deferred = tag.starts_with(kDeferredPipelineTagPrefix);
 					if (!deferred && !IsMainPipelineTag(tag))
 						continue;
@@ -373,11 +359,8 @@ namespace SceneRenderer
 		if (!input.states)
 			input.states = std::make_shared<const decltype(impl->engineStates)>(impl->engineStates);
 
-		PipelineKeySet keys;
-		PipelineCombinationExpander expander(&Impl::ManifestStateBits);
-		CollectStartupKeys(keys, expander);
-
 		auto job = std::make_unique<Impl::PrecompileJob>();
+		const auto lines = StartupPipelineLines(job->sources);
 		// Every draw family this session draws, whether a manifest lists it or not. A line adds the engine state its pipelines build with, for which
 		// they otherwise wait until a world frame reads it.
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
@@ -390,7 +373,6 @@ namespace SceneRenderer
 			OtherTargets  // or a feature not drawn this session: skipped and kept
 		};
 		const auto queue = [&](const std::string& tag, const PipelineWords& identity, const PipelineWords& inputs) {
-			const bool expanded = keys.IsExpanded(tag, identity);
 			if (tag == kShadowPipelineTag) {
 				ShadowPipelineKey key{};
 				Impl::ShadowRasterState raster{};
@@ -403,9 +385,7 @@ namespace SceneRenderer
 				bool added = false;
 				key.viewState = impl->ShadowRasterStateIdOf(raster, added);
 				newRasterStates += added ? 1u : 0u;
-				job->shadow.keys.push_back(key);
-				if (expanded)
-					job->shadow.expanded.try_emplace(key, Impl::ManifestLine{ tag, identity, inputs });
+				job->shadow.push_back(key);
 			} else if (tag == kForwardPipelineTag) {
 				ForwardPipelineKey key{};
 				ForwardTargets lineTargets{};
@@ -426,9 +406,7 @@ namespace SceneRenderer
 					viewTargets = lineTargets;
 				else if (!(viewTargets == lineTargets))
 					return Line::OtherTargets;
-				job->forward.keys.push_back(key);
-				if (expanded)
-					job->forward.expanded.try_emplace(key, Impl::ManifestLine{ tag, identity, inputs });
+				job->forward.push_back(key);
 			} else if (tag == kRefractionPipelineTag) {
 				if (identity.size() != kRefractionIdentityWords || identity[2] > 0xF || identity[3] > 1)
 					return Line::Malformed;
@@ -477,14 +455,12 @@ namespace SceneRenderer
 				// Built for other targets or another winding: skipped and kept, for a session that has them again.
 				if (!(lineTargets == Targets()) || !input.frontCCW || frontCCW != *input.frontCCW)
 					return Line::OtherTargets;
-				job->main.keys.push_back(key);
+				job->main.push_back(key);
 				job->states.try_emplace(bits, state);
-				if (expanded)
-					job->main.expanded.try_emplace(key, Impl::ManifestLine{ tag, identity, inputs });
 			}
 			return Line::Queued;
 		};
-		for (const auto& [tag, tagLines] : keys.Lines())
+		for (const auto& [tag, tagLines] : lines)
 			for (const auto& [identity, inputs] : tagLines) {
 				const auto line = queue(tag, identity, inputs);
 				malformed += line == Line::Malformed;
@@ -499,29 +475,19 @@ namespace SceneRenderer
 		}
 		(void)impl->CaptureDeferredInputs();
 		// The world map's come first, since opening the map asks for all of them at once.
-		std::ranges::stable_partition(job->main.keys, [](const PipelineKey& a_key) {
+		std::ranges::stable_partition(job->main, [](const PipelineKey& a_key) {
 			return KeyFamily(a_key.rasterFlags) == Api::ProgramFamily::Count && (a_key.passDescriptor & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::WorldMap));
 		});
 		if (newRasterStates)
 			logger::info("[DCLF] pipeline precompile: {} shadow view rasterizer states registered from the manifest", newRasterStates);
 		impl->PostInput(*this);
-		for (const auto& [name, count] : keys.Sources()) {
-			job->sources += fmt::format("{}{} {}", job->sources.empty() ? "" : ", ", count, name);
-			if (name != expander.Name() || expander.RuleCounts().empty())
-				continue;
-			std::string rules;
-			for (const auto& [rule, added] : expander.RuleCounts())
-				rules += fmt::format("{}{} {}", rules.empty() ? "" : ", ", added, rule);
-			job->sources += fmt::format(" ({})", rules);
-		}
 		std::uint32_t families = 0;
 		for (const bool queued : job->families)
 			families += queued ? 1u : 0u;
-		const auto queuedKeys = static_cast<std::uint32_t>(job->main.keys.size() + job->deferred.size() + job->shadow.keys.size() + job->forward.keys.size()) + families +
-		                        (job->refraction ? 1u : 0u);
-		logger::info("[DCLF] pipeline precompile: {} main ({} expanded), {} deferred range, {} shadow ({} expanded), {} forward ({} expanded), {} draw family and {} refraction keys queued ({}){}{}",
-			job->main.keys.size(), job->main.expanded.size(), job->deferred.size(), job->shadow.keys.size(), job->shadow.expanded.size(), job->forward.keys.size(), job->forward.expanded.size(), families, job->refraction ? 1 : 0,
-			job->sources, job->otherTargets ? fmt::format(", {} for other targets or features skipped", job->otherTargets) : std::string(),
+		const auto queuedKeys = static_cast<std::uint32_t>(job->main.size() + job->deferred.size() + job->shadow.size() + job->forward.size()) + families + (job->refraction ? 1u : 0u);
+		logger::info("[DCLF] pipeline precompile: {} main, {} deferred range, {} shadow, {} forward, {} draw family and {} refraction keys queued ({}){}{}", job->main.size(),
+			job->deferred.size(), job->shadow.size(), job->forward.size(), families, job->refraction ? 1 : 0, job->sources,
+			job->otherTargets ? fmt::format(", {} for other targets or features skipped", job->otherTargets) : std::string(),
 			malformed ? fmt::format(", {} malformed lines skipped", malformed) : std::string());
 		if (!queuedKeys) {
 			p.ended.store(true, std::memory_order_release);
@@ -534,7 +500,7 @@ namespace SceneRenderer
 		job->mainInputs = input.lighting && input.frontCCW && input.states;
 		job->shadowInputs = input.utility && input.shadowFormat != DXGI_FORMAT_UNKNOWN && input.shadowStates;
 		p.total.store(queuedKeys, std::memory_order_relaxed);
-		p.listedLeft.store(queuedKeys - static_cast<std::uint32_t>(job->main.expanded.size() + job->shadow.expanded.size() + job->forward.expanded.size()), std::memory_order_release);
+		p.left.store(queuedKeys, std::memory_order_release);
 		p.pending.store(true, std::memory_order_release);
 		impl->precompileSlot.Post(std::move(job));
 		WakePipelineLane();
@@ -558,16 +524,6 @@ namespace SceneRenderer
 		return hash;
 	}
 
-	std::optional<std::uint32_t> DrawPipelines::Impl::ManifestStateBits(const PipelineWords& a_identity)
-	{
-		if (a_identity.size() != kMainManifestIdentityWords)
-			return std::nullopt;
-		PipelineKey key{};
-		ReadKeyWords(a_identity, key);
-		bool blendOnly = false;
-		return EngineStateBitsOf(key, blendOnly);
-	}
-
 	DrawPipelines::PrecompileProgress DrawPipelines::GetPrecompileProgress() const
 	{
 		const auto& p = impl->precompile;
@@ -589,24 +545,19 @@ namespace SceneRenderer
 
 	std::uint32_t DrawPipelines::PrecompileKeysHoldingLoads() const
 	{
-		return SIE::ShaderCache::Instance().backgroundCompilation.load() ? 0u : impl->precompile.listedLeft.load(std::memory_order_acquire);
+		return SIE::ShaderCache::Instance().backgroundCompilation.load() ? 0u : impl->precompile.left.load(std::memory_order_acquire);
 	}
 
 	template <class Key, class Hash, class Ask, class Request>
-	void DrawPipelines::Impl::AskStartup(StartupKeys<Key, Hash>& a_into, const StartupJob<Key, Hash>& a_job, bool a_expanded, Ask&& a_ask, Request&& a_request)
+	void DrawPipelines::Impl::AskStartup(StartupKeys<Key, Hash>& a_into, const std::vector<Key>& a_keys, Ask&& a_ask, Request&& a_request)
 	{
-		for (const auto& key : a_job.keys) {
-			const auto line = a_job.expanded.find(key);
-			if ((line != a_job.expanded.end()) != a_expanded)
-				continue;
+		for (const auto& key : a_keys) {
 			if (!a_ask(key)) {
 				precompile.deferred.fetch_add(1, std::memory_order_relaxed);
 				continue;
 			}
 			a_into.keys.insert(key);
 			a_into.startupOnly.insert(key);
-			if (a_expanded)
-				a_into.expanded.insert_or_assign(key, line->second);
 			a_request(key);
 		}
 	}
@@ -654,24 +605,11 @@ namespace SceneRenderer
 			l.families[d].asked = true;
 			p.families[d] = p.familyStartupOnly[d] = true;
 		}
-		const auto askMain = [&](bool a_expanded) {
-			AskStartup(
-				p.main, job->main, a_expanded, [&](const auto& a_key) { return l.asked.try_emplace(a_key, ~0u).second; }, [&](const auto& a_key) { TryRequest(a_key); });
-		};
-		const auto askShadow = [&](bool a_expanded) {
-			AskStartup(
-				p.shadow, job->shadow, a_expanded, [&](const auto& a_key) { return l.shadow.asked.try_emplace(a_key, ShadowRequest{ a_key, a_key, ~0u }).second; },
-				[&](const auto& a_key) { TryRequestShadow(a_key); });
-		};
-		const auto askForward = [&](bool a_expanded) {
-			AskStartup(
-				p.forward, job->forward, a_expanded, [&](const auto& a_key) { return l.forward.asked.insert(a_key).second; }, [&](const auto& a_key) { TryRequestForward(a_key); });
-		};
-		// The expander's come last, behind every key a load waits for.
 		if (!mainReady) {
-			leave(job->main.keys.size() + job->deferred.size() + job->forward.keys.size(), "main, deferred range and forward");
+			leave(job->main.size() + job->deferred.size() + job->forward.size(), "main, deferred range and forward");
 		} else {
-			askMain(false);
+			AskStartup(
+				p.main, job->main, [&](const auto& a_key) { return l.asked.try_emplace(a_key, ~0u).second; }, [&](const auto& a_key) { TryRequest(a_key); });
 			for (const auto& key : job->deferred) {
 				if (!l.asked.try_emplace(key, ~0u).second) {
 					p.deferred.fetch_add(1, std::memory_order_relaxed);
@@ -681,7 +619,8 @@ namespace SceneRenderer
 				TryRequest(key);
 			}
 			// Forward keys check their view's targets and program source themselves.
-			askForward(false);
+			AskStartup(
+				p.forward, job->forward, [&](const auto& a_key) { return l.forward.asked.insert(a_key).second; }, [&](const auto& a_key) { TryRequestForward(a_key); });
 		}
 		// Requested by TryRequestRefraction, later in this pass.
 		if (job->refraction) {
@@ -693,15 +632,11 @@ namespace SceneRenderer
 			}
 		}
 		if (shadowReady)
-			askShadow(false);
+			AskStartup(
+				p.shadow, job->shadow, [&](const auto& a_key) { return l.shadow.asked.try_emplace(a_key, ShadowRequest{ a_key, a_key, ~0u }).second; },
+				[&](const auto& a_key) { TryRequestShadow(a_key); });
 		else
-			leave(job->shadow.keys.size(), "shadow");
-		if (mainReady) {
-			askForward(true);
-			askMain(true);
-		}
-		if (shadowReady)
-			askShadow(true);
+			leave(job->shadow.size(), "shadow");
 	}
 
 	void DrawPipelines::Impl::UpdatePrecompile()
@@ -782,12 +717,7 @@ namespace SceneRenderer
 				p.refraction = false;
 			}
 		}
-		const auto listed = [](const auto& a_startup) {
-			return std::ranges::count_if(a_startup.keys, [&](const auto& a_key) { return !a_startup.expanded.contains(a_key); });
-		};
-		p.listedLeft.store(static_cast<std::uint32_t>(listed(p.main) + listed(p.shadow) + listed(p.forward) +
-													  std::ranges::count(p.families, true)) +
-							   (p.refraction ? 1u : 0u),
+		p.left.store(static_cast<std::uint32_t>(p.main.keys.size() + p.shadow.keys.size() + p.forward.keys.size() + std::ranges::count(p.families, true)) + (p.refraction ? 1u : 0u),
 			std::memory_order_release);
 		if (!p.main.keys.empty() || !p.shadow.keys.empty() || !p.forward.keys.empty() || p.refraction || std::ranges::find(p.families, true) != p.families.end())
 			return;
@@ -800,10 +730,9 @@ namespace SceneRenderer
 		const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(PipelinePrecompileDetail::Clock::now() - p.startedAt).count();
 		// Builds at once on average, play's included.
 		const double atOnce = ms > 0 ? static_cast<double>(BuildPumpBusyNanoseconds() - p.pumpBusyAtStart) / 1e6 / static_cast<double>(ms) : 0.0;
-		logger::info("[DCLF] pipeline precompile: done in {} ms ({:.1f} builds at once on average): {} keys ({}{}), {} built, {} failed{}, {} left for play, {} shader stages no precompile asked for, {} moved ahead when play asked for them", ms, atOnce,
+		logger::info("[DCLF] pipeline precompile: done in {} ms ({:.1f} builds at once on average): {} keys ({}{}), {} built, {} failed, {} left for play, {} shader stages no precompile asked for, {} moved ahead when play asked for them", ms, atOnce,
 			p.total.load(std::memory_order_relaxed), p.sources, p.otherTargets ? fmt::format("; {} for other targets or features skipped", p.otherTargets) : std::string(),
 			p.built.load(std::memory_order_relaxed), p.failed.load(std::memory_order_relaxed),
-			p.expandedFailed ? fmt::format(" ({} of them expanded keys, now listed as unbuildable)", p.expandedFailed) : std::string(),
 			p.deferred.load(std::memory_order_relaxed), p.stageCompiles, p.promoted);
 		// So a session that crashes later does not compile these stages again. The save writes a large file, so not on the lane.
 		(void)::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Background, org::async::TaskDispatch::Cpu,
@@ -941,9 +870,9 @@ namespace SceneRenderer
 			PipelineManifest::Unbuildable().Record(a_tag, a_identity, {});
 		}
 
-		/** @brief Takes a key only the step asked for out of the lane. True for an expanded key, now listed as unbuildable. */
+		/** @brief Takes a key only the step asked for out of the lane. */
 		template <class Family, class Startup, class Precompile, class Key>
-		bool ForgetExpanded(Family& a_family, Startup& a_startup, Precompile& a_precompile, const Key& a_key)
+		void ForgetKey(Family& a_family, Startup& a_startup, Precompile& a_precompile, const Key& a_key)
 		{
 			a_family.entries.erase(a_key);
 			a_family.asked.erase(a_key);
@@ -951,13 +880,6 @@ namespace SceneRenderer
 			a_startup.startupOnly.erase(a_key);
 			if (a_startup.keys.erase(a_key))
 				a_precompile.failed.fetch_add(1, std::memory_order_relaxed);
-			const auto line = a_startup.expanded.find(a_key);
-			if (line == a_startup.expanded.end())
-				return false;
-			PipelineManifest::Unbuildable().Record(line->second.tag, line->second.identity, {});
-			a_startup.expanded.erase(line);
-			++a_precompile.expandedFailed;
-			return true;
 		}
 	}
 
@@ -968,8 +890,7 @@ namespace SceneRenderer
 		auto& p = precompile;
 		auto& l = lane;
 		p.recordedUse.erase(key);
-		if (ForgetExpanded(l, p.main, p, key))
-			return;
+		ForgetKey(l, p.main, p, key);
 		if (l.input && l.input->frontCCW) {
 			const auto family = KeyFamily(key.rasterFlags);
 			if (family != Api::ProgramFamily::Count && Extensions::FamilyRules(key.rasterFlags).deferredRanges)
@@ -985,8 +906,7 @@ namespace SceneRenderer
 		const ShadowPipelineKey key = a_key;
 		auto& p = precompile;
 		auto& s = lane.shadow;
-		if (ForgetExpanded(s, p.shadow, p, key))
-			return;
+		ForgetKey(s, p.shadow, p, key);
 		// Its request found the view state among these.
 		if (const auto* input = lane.input.get(); input && input->shadowStates && key.viewState && key.viewState <= input->shadowStates->size())
 			DropStartupLine(std::string(kShadowPipelineTag), ShadowManifestIdentity(key, (*input->shadowStates)[key.viewState - 1]));
@@ -998,8 +918,7 @@ namespace SceneRenderer
 		const ForwardPipelineKey key = a_key;
 		auto& p = precompile;
 		auto& f = lane.forward;
-		if (ForgetExpanded(f, p.forward, p, key))
-			return;
+		ForgetKey(f, p.forward, p, key);
 		const auto view = Extensions::ForwardKeyView(key.flags);
 		if (const auto* input = lane.input.get(); input && input->frontCCW && view != Api::kNoViewSet)
 			DropStartupLine(std::string(kForwardPipelineTag), ForwardManifestIdentity(key, input->viewTargets[view.index], *input->frontCCW));

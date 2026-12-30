@@ -160,15 +160,13 @@ namespace SceneRenderer
 				else
 					ShaderPrograms::Get().RebuildForward(descriptors, *shader, std::move(a_done)); }, build);
 		f.entries.try_emplace(a_key).first->second.requested = true;
-		// Listed in the manifest as the shadow set's keys. Until play asks for an expanded key, its build queues behind play's.
-		const bool expanded = precompile.forward.expanded.contains(a_key);
+		// Listed in the manifest, and queued, as the shadow set's keys.
 		std::shared_ptr<BackgroundBuild> background;
-		if (expanded && precompile.forward.keys.contains(a_key) && !precompile.forward.playAsked.contains(a_key))
+		if (precompile.forward.keys.contains(a_key) && !precompile.forward.playAsked.contains(a_key))
 			background = precompile.forward.Background(a_key);
 		RequestBuild([build, program] { return build(*program); },
-			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
-				expanded](Artifact a_artifact) {
-				NoteBuild(a_artifact, std::string(kForwardPipelineTag), manifestIdentity, {}, !expanded);
+			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity)](Artifact a_artifact) {
+				NoteBuild(a_artifact, std::string(kForwardPipelineTag), manifestIdentity);
 				completions->forward.Push({ key, a_artifact, live });
 				WakePipelineLane();
 			},

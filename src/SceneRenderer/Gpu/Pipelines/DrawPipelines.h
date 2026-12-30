@@ -477,7 +477,7 @@ namespace SceneRenderer
 		void StartPrecompile();
 		/** @brief Any thread. */
 		PrecompileProgress GetPrecompileProgress() const;
-		/** @brief Any thread. The unfinished startup keys a load waits for: the listed ones, not the expander's guesses. 0 after the skip key. */
+		/** @brief Any thread. The unfinished startup keys, which a load waits for. 0 after the skip key. */
 		std::uint32_t PrecompileKeysHoldingLoads() const;
 
 	private:

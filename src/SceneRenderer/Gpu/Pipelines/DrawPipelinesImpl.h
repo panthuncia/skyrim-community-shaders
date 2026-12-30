@@ -825,19 +825,7 @@ namespace SceneRenderer
 		};
 		Lane lane;
 
-		/** @brief An expanded key's manifest line, kept until play asks for the key. */
-		struct ManifestLine
-		{
-			std::string tag;
-			PipelineWords identity, inputs;
-		};
-		/** @brief One family's keys of the startup step, and the lines of those the expander made (PipelineExpander.h). */
-		template <class Key, class Hash>
-		struct StartupJob
-		{
-			std::vector<Key> keys;
-			ankerl::unordered_dense::map<Key, ManifestLine, Hash> expanded;
-		};
+		/** @brief One family's keys of the startup step. */
 		template <class Key, class Hash>
 		struct StartupKeys
 		{
@@ -845,10 +833,6 @@ namespace SceneRenderer
 			ankerl::unordered_dense::set<Key, Hash> keys;
 			// Play has not asked for these. Not read for main keys, where Lane::used and Lane::warming tell.
 			ankerl::unordered_dense::set<Key, Hash> startupOnly;
-			// Expanded keys play has not asked for. A build of one is not recorded in the manifest, and a failed one is listed as unbuildable.
-			ankerl::unordered_dense::map<Key, ManifestLine, Hash> expanded;
-			// Expanded keys play asked for while they were building.
-			ankerl::unordered_dense::map<Key, ManifestLine, Hash> listWhenBuilt;
 			// The step's background builds and the keys play asked for. Play's builds are promoted, or queue with play's when requested.
 			ankerl::unordered_dense::map<Key, std::shared_ptr<BackgroundBuild>, Hash> background;
 			ankerl::unordered_dense::set<Key, Hash> playAsked;
@@ -863,13 +847,13 @@ namespace SceneRenderer
 		/** @brief The startup step's keys, decoded on the main thread and posted once to the lane. */
 		struct PrecompileJob
 		{
-			StartupJob<PipelineKey, PipelineKeyHash> main;
+			std::vector<PipelineKey> main;
 			// Their range states and targets are read before the job is posted.
 			std::vector<PipelineKey> deferred;
 			// The engine states recorded in the manifest, by state bits.
 			ankerl::unordered_dense::map<std::uint32_t, EngineState> states;
-			StartupJob<ShadowPipelineKey, ShadowPipelineKeyHash> shadow;
-			StartupJob<ForwardPipelineKey, ForwardPipelineKeyHash> forward;
+			std::vector<ShadowPipelineKey> shadow;
+			std::vector<ForwardPipelineKey> forward;
 			std::array<bool, kDrawFamilyLanes> families{};
 			bool refraction = false;
 			std::string sources;             // for the summary
@@ -886,8 +870,7 @@ namespace SceneRenderer
 			// Any thread.
 			std::atomic<bool> pending{ false };
 			std::atomic<std::uint32_t> total{ 0 }, built{ 0 }, failed{ 0 }, deferred{ 0 };
-			// The unfinished keys a load waits for: without the expander's guesses play has not asked for.
-			std::atomic<std::uint32_t> listedLeft{ 0 };
+			std::atomic<std::uint32_t> left{ 0 };  // unfinished
 			// Main thread.
 			bool started = false;
 			// The lane's.
@@ -899,7 +882,6 @@ namespace SceneRenderer
 			bool refraction = false;
 			std::array<bool, kDrawFamilyLanes> familyStartupOnly{};
 			bool refractionStartupOnly = false;
-			std::uint32_t expandedFailed = 0;
 			std::uint32_t promoted = 0;
 			// A draw family's state bits when built from a recorded state not yet checked, else ~0.
 			std::array<std::uint32_t, kDrawFamilyLanes> familyRecordedBits = MakeFamilyRecordedBits();
@@ -936,8 +918,6 @@ namespace SceneRenderer
 		// The same for the session, so no key holds it.
 		DXGI_FORMAT taaMaskFormat = DXGI_FORMAT_UNKNOWN;
 
-		/** @brief The state bits a main line's build reads, for the expander. None for another kind of line. */
-		static std::optional<std::uint32_t> ManifestStateBits(const PipelineWords& a_identity);
 		static std::string MainManifestTag(const PipelineKey& a_key);
 		// Manifest identities hold what a pipeline is built for: the key's words, the target formats and the winding. The decoders return false when malformed.
 		static PipelineWords MainManifestIdentity(const PipelineKey& a_key, const TargetFormats& a_targets, bool a_frontCCW);
@@ -964,7 +944,7 @@ namespace SceneRenderer
 		bool StartupOnly(const PipelineKey& a_key) const;
 		bool StartupOnly(const ShadowPipelineKey& a_key) const;
 		bool StartupOnly(const ForwardPipelineKey& a_key) const;
-		/** @brief Lane. A key only the startup step asked for cannot be built. Drops it from the manifest, or lists it as unbuildable if the expander made it. */
+		/** @brief Lane. A key only the startup step asked for cannot be built. Moves its line from the manifest to the unbuildable list. */
 		void ForgetStartupKey(const PipelineKey& a_key, std::string_view a_why);
 		void ForgetStartupKey(const ShadowPipelineKey& a_key, std::string_view a_why);
 		void ForgetStartupKey(const ForwardPipelineKey& a_key, std::string_view a_why);
@@ -973,29 +953,17 @@ namespace SceneRenderer
 		static std::string_view ProgramFailureReason(const ProgramFailure& a_failure);
 		/** @brief Ends the session, since nothing else draws what needs the program. */
 		[[noreturn]] static void FailProgram(const ProgramFailure& a_failure);
-		/** @brief Lane. Records an expanded key's line once its build succeeded, if play asked for it meanwhile. */
-		template <class Key, class Hash>
-		static void ListBuilt(ankerl::unordered_dense::map<Key, ManifestLine, Hash>& a_lines, const Key& a_key)
+		/** @brief Lists a built pipeline in the manifest, and takes a failed one's line out. */
+		static void NoteBuild(const Artifact& a_artifact, const std::string& a_tag, const PipelineWords& a_identity, const PipelineWords& a_inputs = {})
 		{
-			const auto found = a_lines.find(a_key);
-			if (found == a_lines.end())
-				return;
-			PipelineManifest::Get().Record(found->second.tag, found->second.identity, found->second.inputs);
-			a_lines.erase(found);
-		}
-		/** @brief Lists a built pipeline in the manifest if a_list says so, and takes a failed one's line out. */
-		static void NoteBuild(const Artifact& a_artifact, const std::string& a_tag, const PipelineWords& a_identity, const PipelineWords& a_inputs = {}, bool a_list = true)
-		{
-			if (!a_artifact)
-				PipelineManifest::Get().Forget(a_tag, a_identity);
-			else if (a_list)
+			if (a_artifact)
 				PipelineManifest::Get().Record(a_tag, a_identity, a_inputs);
+			else
+				PipelineManifest::Get().Forget(a_tag, a_identity);
 		}
-		static bool HasPipeline(const Entry& a_entry) { return a_entry.slot != kNotReady; }
-		static bool HasPipeline(const ForwardEntry& a_entry) { return a_entry.built != nullptr; }
-		/** @brief Lane. Play asked for a key: moves its startup build ahead, and records an expanded key's line, now or once it is built. */
-		template <class Family, class Key, class Hash>
-		void Promote(const Family& a_family, StartupKeys<Key, Hash>& a_startup, const Key& a_key)
+		/** @brief Lane. Play asked for a key: moves its startup build ahead. */
+		template <class Key, class Hash>
+		void Promote(StartupKeys<Key, Hash>& a_startup, const Key& a_key)
 		{
 			// A key without a handle has no build yet, which then queues with play's.
 			if (a_startup.keys.contains(a_key) && a_startup.playAsked.insert(a_key).second) {
@@ -1005,26 +973,14 @@ namespace SceneRenderer
 					a_startup.background.erase(found);
 				}
 			}
-			const auto found = a_startup.expanded.find(a_key);
-			if (found == a_startup.expanded.end())
-				return;
-			auto line = std::move(found->second);
-			a_startup.expanded.erase(found);
-			const auto entry = a_family.entries.find(a_key);
-			if (entry == a_family.entries.end() || entry->second.failed)
-				return;
-			if (HasPipeline(entry->second))
-				PipelineManifest::Get().Record(line.tag, line.identity, line.inputs);
-			else
-				a_startup.listWhenBuilt.insert_or_assign(a_key, std::move(line));
 		}
 		/** @brief Render thread, or the main thread before any world frame. a_added is set for a new state, and the caller posts the inputs. */
 		std::uint32_t ShadowRasterStateIdOf(const ShadowRasterState& a_state, bool& a_added);
 		/** @brief Lane. Requests the posted job's keys once its inputs are in. */
 		void TakePrecompileJob();
-		/** @brief Requests one family's startup keys, listed or expanded. a_ask returns false for a key the lane already has. */
+		/** @brief Requests one family's startup keys. a_ask returns false for a key the lane already has. */
 		template <class Key, class Hash, class Ask, class Request>
-		void AskStartup(StartupKeys<Key, Hash>& a_into, const StartupJob<Key, Hash>& a_job, bool a_expanded, Ask&& a_ask, Request&& a_request);
+		void AskStartup(StartupKeys<Key, Hash>& a_into, const std::vector<Key>& a_keys, Ask&& a_ask, Request&& a_request);
 		/** @brief Lane, at the end of a pass. */
 		void UpdatePrecompile();
 		/** @brief Lane. Checks recorded states against the live ones. */
