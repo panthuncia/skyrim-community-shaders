@@ -51,14 +51,17 @@ namespace DCLF::Features::Landscape
 		constexpr std::size_t kFirstTexture = 2;  // slot 0 is unused
 		using QuadData = LandscapeSeamsFix::QuadData;
 
-		// An array of word pairs, since a quad is larger than a structured element may be: its data, then its vertices' weights. Pair 0 is unused.
-		using WordPair = std::array<std::uint32_t, 2>;
-		constexpr std::uint32_t kDataPairs = sizeof(QuadData) / sizeof(WordPair);
-		constexpr std::uint32_t kQuadPairs = kDataPairs + LandscapeSeamsFix::GridVertices;
-		static_assert(sizeof(QuadData) == 96 && sizeof(WordPair) == 8);
-		/** @brief A quad's last pair, so a table that holds the pair holds the whole quad. 0 for none. */
-		constexpr std::uint32_t WordOf(std::uint32_t a_row) { return a_row * kQuadPairs; }
-		constexpr std::uint32_t FirstPairOf(std::uint32_t a_row) { return WordOf(a_row) - (kQuadPairs - 1); }
+		// An array of blocks, since a quad is larger than a structured element may be: its data, then its vertices' weights, two vertices a
+		// block. Block 0 is unused.
+		using SeamBlock = std::array<std::uint32_t, 4>;
+		using VertexWeights = decltype(LandscapeSeamsFix::Resources::weights)::value_type;
+		constexpr std::uint32_t kDataBlocks = sizeof(QuadData) / sizeof(SeamBlock);
+		constexpr std::uint32_t kVerticesPerBlock = sizeof(SeamBlock) / sizeof(VertexWeights);
+		constexpr std::uint32_t kQuadBlocks = kDataBlocks + (LandscapeSeamsFix::GridVertices + kVerticesPerBlock - 1) / kVerticesPerBlock;
+		static_assert(sizeof(QuadData) == 96 && sizeof(SeamBlock) == 16 && sizeof(VertexWeights) == 8);
+		/** @brief A quad's last block, so a table that holds the block holds the whole quad. 0 for none. */
+		constexpr std::uint32_t WordOf(std::uint32_t a_row) { return a_row * kQuadBlocks; }
+		constexpr std::uint32_t FirstBlockOf(std::uint32_t a_row) { return WordOf(a_row) - (kQuadBlocks - 1); }
 
 		struct QuadRow
 		{
@@ -424,21 +427,21 @@ namespace DCLF::Features::Landscape
 		struct QuadTableInput
 		{
 			std::vector<std::pair<std::uint32_t, std::shared_ptr<const LandscapeSeamsFix::Resources>>> rows;
-			std::uint32_t count = 0;  // word pairs
+			std::uint32_t count = 0;  // blocks
 		};
 		std::shared_ptr<const QuadTableInput> idleTable;
 
 		// The producers run one at a time, in frame order.
-		KeptWholeArray<WordPair> producedQuads;
+		KeptWholeArray<SeamBlock> producedQuads;
 
-		// Word pairs made so far, posted to the revisions on the render thread.
-		std::atomic<std::uint32_t> quadPairs{ 0 };
+		// Blocks made so far, posted to the revisions on the render thread.
+		std::atomic<std::uint32_t> quadBlocks{ 0 };
 
 		// Game half, after this frame's capture.
 		Api::FrameValueInput KickQuads(const Api::FrameRowSetKick&)
 		{
 			const auto count = WordOf(static_cast<std::uint32_t>(table.rows.size() - 1)) + 1;
-			quadPairs.store(count, std::memory_order_release);
+			quadBlocks.store(count, std::memory_order_release);
 			if (!table.unsent.empty())
 				return { std::make_shared<const QuadTableInput>(QuadTableInput{ std::exchange(table.unsent, {}), count }) };
 			if (!idleTable || idleTable->count != count)
@@ -454,15 +457,15 @@ namespace DCLF::Features::Landscape
 			const std::uint32_t count = input ? input->count : 0u;
 			if (rows.size() < count) {
 				const std::size_t first = rows.size();
-				rows.resize(count, WordPair{});
+				rows.resize(count, SeamBlock{});
 				producedQuads.MarkRange(first, count - first);
 			}
 			if (input)
 				for (const auto& [row, source] : input->rows) {
-					const std::uint32_t first = FirstPairOf(row);
+					const std::uint32_t first = FirstBlockOf(row);
 					std::memcpy(&rows[first], &source->quad, sizeof(QuadData));
-					std::ranges::copy(source->weights, rows.begin() + first + kDataPairs);
-					producedQuads.MarkRange(first, kQuadPairs);
+					std::memcpy(&rows[first + kDataBlocks], source->weights.data(), sizeof(source->weights));
+					producedQuads.MarkRange(first, kQuadBlocks);
 				}
 		}
 
@@ -472,7 +475,7 @@ namespace DCLF::Features::Landscape
 	void InstallSeams(Api::InstallContext& a_context)
 	{
 		quadPool = a_context.RegisterFrameRowSet(
-			{ .name = "landscape-seam-quads", .stride = sizeof(WordPair), .kick = &KickQuads, .sample = &SampleQuads, .send = &SendQuads, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; }, .postRows = [] { return quadPairs.load(std::memory_order_acquire); }, .textureRegister = kSeamQuadsRegister });
+			{ .name = "landscape-seam-quads", .stride = sizeof(SeamBlock), .kick = &KickQuads, .sample = &SampleQuads, .send = &SendQuads, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; }, .postRows = [] { return quadBlocks.load(std::memory_order_acquire); }, .textureRegister = kSeamQuadsRegister });
 		a_context.RegisterShadingField(
 			{ .name = "landscape seams", .field = Api::ShadingRowField::LandscapeSeams, .capture = &CaptureSeams, .rowsOf = quadPool, .rowWord = static_cast<std::uint32_t>(kDataSlot) });
 	}

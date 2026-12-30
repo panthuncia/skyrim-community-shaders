@@ -215,6 +215,8 @@ namespace SceneRenderer::Extensions
 				// A GPU-written row set has no sample or send.
 				if (a_pool.name.empty() || !a_pool.stride || !a_pool.kick || !a_pool.require || (!a_pool.gpuWritten && (!a_pool.sample || !a_pool.send)))
 					Refuse("{} registered an incomplete frame row set", feature);
+				if (a_pool.stride % Api::kFrameRowAlignment)
+					Refuse("{}'s frame row set {} has a stride of {} bytes, not a multiple of {}", feature, a_pool.name, a_pool.stride, Api::kFrameRowAlignment);
 				lists.pools.push_back(a_pool);
 				const Api::FrameRowSetId id{ static_cast<std::uint32_t>(lists.pools.size() - 1) };
 				if (a_pool.textureRegister != ~0u)
