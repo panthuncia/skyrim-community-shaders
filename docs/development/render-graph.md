@@ -312,8 +312,7 @@ lines name code that still expects a real D3D11 device. `CS_ORG_TRIPWIRE_LOG=1` 
 - The last release can come from any thread. The ORG resource goes through `ReleaseAfterGpu`, so the memory outlives the GPU's use.
 - Never give a handle to another D3D11 device, such as the one for other plugins' overlays. It takes the object for one of its own class and crashes.
 
-`tools/generate-tripwire-interfaces.py` makes the method lists (`TripwireInterfaces.inl`) from the Windows SDK's headers. A list that does not match
-the SDK does not compile.
+`TripwireInterfaces.inl` lists the methods of each D3D11 and DXGI interface. A list that does not match the Windows SDK does not compile.
 
 ## Switches
 
