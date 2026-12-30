@@ -267,9 +267,6 @@ namespace StreamlineDetail
 					g_sl.renderFrameId.load(std::memory_order_acquire), a_why);
 			return Evaluation::kSkipped;
 		};
-		sl::FrameToken* token = RenderFrameToken();
-		if (!token)
-			return skip("no frame token for the render frame's id");
 		static uint32_t s_evalFrame = UINT32_MAX;
 		const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
 		if (s_evalFrame == frame)
@@ -281,15 +278,14 @@ namespace StreamlineDetail
 		if (!cs_BuildConstants(consts, reset != nullptr))
 			return skip("the constants could not be built");
 		const sl::ViewportHandle viewport = g_sl.viewport;
-		a_result = g_sl.slSetConstants(consts, *token, viewport);
+		a_result = g_sl.slSetConstants(consts, TokenOf(frame), viewport);
 		if (a_result != sl::Result::eOk) {
 			NoteRefused(a_kind, "slSetConstants", a_result);
 			return Evaluation::kFailed;
 		}
 		g_viewport0ConstantsFrame.store(frame, std::memory_order_release);
 
-		// Runs later, in the evaluate pass's Record: everything it uses is captured by value. The token stays valid: Streamline keeps a
-		// ring of them, and the pass records within the frames in flight.
+		// Runs later, in the evaluate pass's Record: everything it uses is captured by value.
 		const auto evaluate = [=](void* a_list, std::span<const ExternalImageInfo> a_infos) {
 			if (const sl::Result optionsRes = a_options(); optionsRes != sl::Result::eOk) {
 				NoteRefused(a_kind, "setting its options", optionsRes);
@@ -306,12 +302,12 @@ namespace StreamlineDetail
 			// Only FSR reads the transparency mask, the last tag. DLSS documents its own as unused, and sl.dlss takes that image from an
 			// undefined layout on Vulkan, which may discard it.
 			const ImageTags tags(a_infos, std::span(kTags).first(a_kind == UpscalerMemory::Kind::FSR ? kTags.size() : kTags.size() - 1), a_sizes);
-			if (const sl::Result tagRes = tags.Set(*token, viewport, a_list); tagRes != sl::Result::eOk) {
+			if (const sl::Result tagRes = tags.Set(TokenOf(frame), viewport, a_list); tagRes != sl::Result::eOk) {
 				NoteRefused(a_kind, "slSetTagForFrame", tagRes);
 				return false;
 			}
 			const sl::BaseStructure* inputs[] = { &viewport };
-			const sl::Result evalRes = g_sl.slEvaluateFeature(feature, *token, inputs, static_cast<uint32_t>(std::size(inputs)), static_cast<sl::CommandBuffer*>(a_list));
+			const sl::Result evalRes = g_sl.slEvaluateFeature(feature, TokenOf(frame), inputs, static_cast<uint32_t>(std::size(inputs)), static_cast<sl::CommandBuffer*>(a_list));
 			if (evalRes != sl::Result::eOk && evalRes != sl::Result::eWarnOutOfVRAM) {
 				NoteRefused(a_kind, "slEvaluateFeature", evalRes);
 				return false;

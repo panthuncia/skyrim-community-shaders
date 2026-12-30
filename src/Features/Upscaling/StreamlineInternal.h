@@ -123,10 +123,11 @@ namespace StreamlineDetail
 
 	// Streamline.cpp
 
-	/** @brief A Streamline frame token for a_frameId, or null when Streamline gives none. */
-	sl::FrameToken* TokenForFrame(uint32_t a_frameId);
-	/** @brief The token of the current render frame (g_sl.renderFrameId). */
-	sl::FrameToken* RenderFrameToken();
+	/**
+	 * @brief The Streamline frame token of a_frameId. Ask for it at each call and never keep it: Streamline has six handles, takes the next
+	 * one whenever another id is asked for, and so gives an older one a new id. Any thread, once initialized.
+	 */
+	const sl::FrameToken& TokenOf(uint32_t a_frameId);
 
 	/** @brief Asks a plugin for one of its functions. False when it gives none. */
 	template <class F>

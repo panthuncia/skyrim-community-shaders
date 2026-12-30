@@ -102,11 +102,6 @@ void Streamline::CaptureDLSSGPresentState()
  */
 static sl::Result cs_RecordFrameGenInputs(const Streamline::Sizes& a_sizes)
 {
-	sl::FrameToken* token = RenderFrameToken();
-	if (!token) {
-		Streamline::NoteFrameGenSkip("Streamline gave no frame token");
-		return sl::Result::eOk;
-	}
 	// One prepare a frame.
 	static uint32_t s_queuedFrame = UINT32_MAX;
 	const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
@@ -121,7 +116,7 @@ static sl::Result cs_RecordFrameGenInputs(const Streamline::Sizes& a_sizes)
 		Streamline::NoteFrameGenSkip("the camera constants are not finite");
 		return sl::Result::eOk;
 	}
-	if (const sl::Result constantsRes = g_sl.slSetConstants(consts, *token, viewport); constantsRes != sl::Result::eOk) {
+	if (const sl::Result constantsRes = g_sl.slSetConstants(consts, TokenOf(frame), viewport); constantsRes != sl::Result::eOk) {
 		logger::error("[Streamline] slSetConstants failed for viewport 1 (result {})", static_cast<int>(constantsRes));
 		return constantsRes;
 	}
@@ -135,12 +130,12 @@ static sl::Result cs_RecordFrameGenInputs(const Streamline::Sizes& a_sizes)
 			{ sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eValidUntilPresent, true },
 		} };
 		const ImageTags tags(a_infos, kTags, a_sizes);
-		if (const sl::Result tagRes = tags.Set(*token, viewport, a_list); tagRes != sl::Result::eOk) {
+		if (const sl::Result tagRes = tags.Set(TokenOf(frame), viewport, a_list); tagRes != sl::Result::eOk) {
 			logger::error("[Streamline] slSetTagForFrame failed for FSR-FG's inputs (result {})", static_cast<int>(tagRes));
 			return false;
 		}
 		const sl::BaseStructure* inputs[] = { &viewport };
-		const sl::Result evalRes = g_sl.slEvaluateFeature(sl::kFeatureFSR_G, *token, inputs, static_cast<uint32_t>(std::size(inputs)), static_cast<sl::CommandBuffer*>(a_list));
+		const sl::Result evalRes = g_sl.slEvaluateFeature(sl::kFeatureFSR_G, TokenOf(frame), inputs, static_cast<uint32_t>(std::size(inputs)), static_cast<sl::CommandBuffer*>(a_list));
 		if (evalRes != sl::Result::eOk && evalRes != sl::Result::eWarnOutOfVRAM) {
 			logger::error("[Streamline] slEvaluateFeature failed for FSR-FG's inputs (result {})", static_cast<int>(evalRes));
 			return false;
@@ -164,16 +159,13 @@ static sl::Result cs_RecordFrameGenInputs(const Streamline::Sizes& a_sizes)
  */
 static bool cs_EnsureDLSSGConstants()
 {
-	sl::FrameToken* token = RenderFrameToken();
-	if (!token)
-		return false;
 	const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
 	if (g_viewport0ConstantsFrame.load(std::memory_order_acquire) == frame)
 		return true;
 	sl::Constants consts;
 	if (!cs_BuildConstants(consts, globals::state->ShouldResetHistory()))
 		return false;
-	if (const sl::Result constantsRes = g_sl.slSetConstants(consts, *token, g_sl.viewport); constantsRes != sl::Result::eOk) {
+	if (const sl::Result constantsRes = g_sl.slSetConstants(consts, TokenOf(frame), g_sl.viewport); constantsRes != sl::Result::eOk) {
 		logger::error("[Streamline] slSetConstants failed for DLSS-G's viewport (result {})", static_cast<int>(constantsRes));
 		return false;
 	}
@@ -188,9 +180,6 @@ static bool cs_EnsureDLSSGConstants()
  */
 static bool cs_RecordDLSSGInputs()
 {
-	sl::FrameToken* token = RenderFrameToken();
-	if (!token)
-		return false;
 	static uint32_t s_queuedFrame = UINT32_MAX;
 	const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
 	if (s_queuedFrame == frame)
@@ -204,7 +193,7 @@ static bool cs_RecordDLSSGInputs()
 			{ sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eOnlyValidNow, true },
 		} };
 		const ImageTags tags(a_infos, kTags, sizes);
-		if (const sl::Result tagRes = tags.Set(*token, viewport, a_list); tagRes != sl::Result::eOk) {
+		if (const sl::Result tagRes = tags.Set(TokenOf(frame), viewport, a_list); tagRes != sl::Result::eOk) {
 			logger::error("[Streamline] slSetTagForFrame failed for DLSS-G's inputs (result {})", static_cast<int>(tagRes));
 			return false;
 		}
@@ -489,10 +478,6 @@ void Streamline::ClearDLSSGTags()
 	if (!initialized || !featureDLSSG)
 		return;
 
-	sl::FrameToken* token = RenderFrameToken();
-	if (!token)
-		return;
-
 	// Null tags force passthrough when interpolation inputs are unavailable.
 	sl::ResourceTag tags[] = {
 		sl::ResourceTag{ nullptr, sl::kBufferTypeDepth, sl::ResourceLifecycle::eOnlyValidNow, nullptr },
@@ -500,7 +485,7 @@ void Streamline::ClearDLSSGTags()
 		sl::ResourceTag{ nullptr, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eOnlyValidNow, nullptr },
 	};
 	// Null tags copy nothing, so they need no command list. The inputs pass did not run for this frame.
-	if (const sl::Result tagResult = g_sl.slSetTagForFrame(*token, g_sl.viewport, tags, static_cast<uint32_t>(std::size(tags)), nullptr); tagResult == sl::Result::eOk)
+	if (const sl::Result tagResult = g_sl.slSetTagForFrame(TokenOf(g_sl.renderFrameId.load(std::memory_order_acquire)), g_sl.viewport, tags, static_cast<uint32_t>(std::size(tags)), nullptr); tagResult == sl::Result::eOk)
 		g_sl.dlssgTaggedThisFrame = true;
 	else
 		logger::error("[Streamline] DLSS-G passthrough tags failed (result {})", static_cast<int>(tagResult));

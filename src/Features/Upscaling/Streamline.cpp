@@ -6,6 +6,7 @@
 #include "Snapshot/Publication.h"
 
 #include "../../Globals.h"
+#include "../../RenderGraph/Fatal.h"
 #include "../../RenderGraph/FrameClock.h"
 #include "../../RenderGraph/Mode.h"
 #include "../../RenderGraph/Native/Native.h"
@@ -463,17 +464,12 @@ void Streamline::SetNativeDevice(void* a_vkInstance, void* a_vkGetInstanceProcAd
 
 namespace StreamlineDetail
 {
-	sl::FrameToken* TokenForFrame(uint32_t a_frameId)
+	const sl::FrameToken& TokenOf(uint32_t a_frameId)
 	{
 		sl::FrameToken* token = nullptr;
-		if (g_sl.slGetNewFrameToken(token, &a_frameId) != sl::Result::eOk)
-			return nullptr;
-		return token;
-	}
-
-	sl::FrameToken* RenderFrameToken()
-	{
-		return TokenForFrame(g_sl.renderFrameId.load(std::memory_order_acquire));
+		if (g_sl.slGetNewFrameToken(token, &a_frameId) != sl::Result::eOk || !token)
+			RenderGraph::Fatal("Streamline", "it gave no frame token");
+		return *token;
 	}
 }  // namespace StreamlineDetail
 
