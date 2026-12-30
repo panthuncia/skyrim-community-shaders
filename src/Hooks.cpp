@@ -352,16 +352,10 @@ struct IDXGISwapChain_Present
 		{
 			// The render thread's CPU time since the last Present, for Tracy. Less than the period means the thread slept or waited.
 			static std::int64_t lastCycles = 0;
-			static std::uint64_t lastTsc = 0;
-			static std::int64_t lastTicks = 0;
 			const auto cycles = Util::ThreadCycles();
-			const std::uint64_t tsc = __rdtsc();
-			const auto ticks = Util::ClockTicks();
-			if (lastTsc && tsc > lastTsc)
-				TracyPlot("CS.RenderThread.CpuMs", Util::TicksToMs(ticks - lastTicks) * static_cast<double>(cycles - lastCycles) / static_cast<double>(tsc - lastTsc));
+			if (lastCycles)
+				TracyPlot("CS.RenderThread.CpuMs", Util::CyclesToMs(cycles - lastCycles));
 			lastCycles = cycles;
-			lastTsc = tsc;
-			lastTicks = ticks;
 		}
 #endif
 		{

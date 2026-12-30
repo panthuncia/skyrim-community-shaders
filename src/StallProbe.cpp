@@ -26,8 +26,6 @@
 
 #	include <Render/RenderGraph/RecordFrameStats.h>
 
-#	include <intrin.h>
-
 namespace StallProbe
 {
 	using Util::CameraAngles::Elevation;
@@ -178,9 +176,6 @@ namespace StallProbe
 			std::atomic<std::size_t> hopCount{ 0 };
 			std::unique_ptr<SamplingPartRecord[]> samplingParts = std::make_unique<SamplingPartRecord[]>(kSamplingParts);
 			std::atomic<std::size_t> samplingPartCount{ 0 };
-			// The cycle counter against the steady clock at the start, so the report can turn thread cycles into time.
-			std::int64_t startNs = 0;
-			std::uint64_t startTsc = 0;
 			// The player's third-person and first-person roots and the third-person root bone. The main thread finds them and holds each
 			// to the end, so any thread may read them.
 			std::array<std::atomic<RE::NiAVObject*>, 2> roots{};
@@ -276,8 +271,7 @@ namespace StallProbe
 			auto directory = Testing::RunDirectory();
 			if (directory.empty())
 				directory = logger::log_directory().value_or(std::filesystem::path{});
-			// QueryThreadCycleTime counts at the invariant TSC's rate on current CPUs.
-			const double nsPerCycle = static_cast<double>(Util::ClockNs() - s.startNs) / static_cast<double>(std::max<std::uint64_t>(1, __rdtsc() - s.startTsc));
+			const double nsPerCycle = Util::CyclesToMs(1) * 1e6;
 			std::uint32_t slots = 0;
 			while (slots < kMaxSlots && s.siteNames[slots])
 				++slots;
@@ -464,8 +458,6 @@ namespace StallProbe
 			if (!Switches::On("CS_STALL_PROBE"))
 				return false;
 			g_state = new State();
-			g_state->startNs = Util::ClockNs();
-			g_state->startTsc = __rdtsc();
 			Testing::RegisterExitReport(&Report);
 			org::diagnostics::RecordFrameStats::Enable(true);
 			logger::info("[StallProbe] on: game updates, their parts and Presents are timed (stall-updates.csv, stall-renders.csv at exit)");

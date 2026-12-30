@@ -4,7 +4,6 @@
 
 #include <array>
 #include <atomic>
-#include <intrin.h>
 
 namespace FrameTiming
 {
@@ -65,21 +64,6 @@ namespace FrameTiming
 		{
 			static State state;
 			return state;
-		}
-
-		/** @brief ms per TSC tick, measured once against QPC over 20 ms. QueryThreadCycleTime counts at the TSC's rate. */
-		double TscToMs()
-		{
-			static const double rate = [] {
-				const auto start = Util::ClockTicks();
-				const auto t0 = __rdtsc();
-				double ms = 0.0;
-				do
-					ms = Util::TicksToMs(Util::ClockTicks() - start);
-				while (ms < 20.0);
-				return ms / static_cast<double>(__rdtsc() - t0);
-			}();
-			return rate;
 		}
 	}
 
@@ -155,7 +139,7 @@ namespace FrameTiming
 		ULONG64 cycles = 0;
 		if (!handle || !::QueryThreadCycleTime(handle, &cycles))
 			return 0.0;
-		return static_cast<double>(cycles) * TscToMs();
+		return Util::CyclesToMs(static_cast<std::int64_t>(cycles));
 	}
 
 	PassCounts Passes()
