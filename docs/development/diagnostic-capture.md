@@ -165,11 +165,11 @@ Grass, tree LOD, first person, decals, water and blended draws are not in the pi
 ## The capture's poses folder
 
 For stretched fingers, or gaps between body and armour. `poses/poses.bin` has what is needed to skin up to 16 actors near the player again, for every
-update and render of the window (`Diagnostics/Capture/PoseCapture.cpp`). The reader needs numpy:
+update and render of the window (`Diagnostics/Capture/PoseCapture.cpp`). This command needs numpy:
 
 ```
-python tools/dclf-capture-poses.py <capture> [--list] [--actor <id>]
-python tools/dclf-capture-poses.py <capture> --obj out.obj --actor <id> --update <n> [--stage player-3d] [--render <seq>]
+python tools/capture/capture.py poses <capture> [--list] [--actor <id>]
+python tools/capture/capture.py poses <capture> --obj out.obj --actor <id> --update <n> [--stage player-3d] [--render <seq>]
 ```
 
 It reports `stretch` (a pose with edges much longer than before), `blend` (the presentation blend stretched them), `seam` (two skins put a shared bone

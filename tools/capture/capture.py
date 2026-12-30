@@ -14,9 +14,10 @@
     python tools/capture/capture.py diff <zip>              the same for the capture's own two frames: as played, and the anchor
     python tools/capture/capture.py engine <zip> [zip2]     what the game's updates took and waited for, or two captures side by side
     python tools/capture/capture.py memory <zip>            who holds the game's system memory, and how it grew over the session
+    python tools/capture/capture.py poses <zip>             the characters' skins, rebuilt at each pose and render: stretched edges, gaps
 
-A name is a whole name, a pattern with * or ?, or a part of one. summary and diff end with 1 when they have findings, trace and pixel
-when they find where a NaN starts, and any command with 2 when it cannot read the capture. Needs Python 3.10 or later and nothing else.
+A name is a whole name, a pattern with * or ?, or a part of one. summary, diff and poses end with 1 when they have findings, trace and pixel
+when they find where a NaN starts, and any command with 2 when it cannot read the capture. Needs Python 3.10 or later, and poses needs numpy.
 """
 
 import argparse
@@ -74,6 +75,19 @@ def main(argv=None):
     sub = command("engine", "what the game's updates took and waited for", engine)
     sub.add_argument("other", metavar="zip2", nargs="?", help="compare the first capture with this one")
     command("memory", "who holds the system memory, and how it grew", memory)
+    sub = command("poses", "the characters' skins, rebuilt at each pose and render", poses)
+    sub.add_argument("--list", action="store_true", help="also what the file holds")
+    sub.add_argument("--actor", type=int, help="only this actor id (see --list)")
+    sub.add_argument("--ratio", type=float, default=2.0, help="stretch: edge length over the previous pose's (default 2)")
+    sub.add_argument("--units", type=float, default=3.0, help="stretch: and longer than the previous pose's by this many units (default 3)")
+    sub.add_argument("--persist", type=float, default=3.0, help="stretch: or this many times its usual length, and 4 --units longer (default 3)")
+    sub.add_argument("--seam", type=float, default=2.0, help="seam: units between two skins' copies of a bone (default 2)")
+    sub.add_argument("--no-renders", dest="renders", action="store_false", help="don't rebuild each render (faster)")
+    sub.add_argument("--limit", type=int, default=40, help="findings to print")
+    sub.add_argument("--obj", help="write an OBJ of one actor's skins instead")
+    sub.add_argument("--update", type=int, help="--obj: the update")
+    sub.add_argument("--stage", help="--obj: the update's pose from this stage (default its last)")
+    sub.add_argument("--render", type=int, help="--obj: the render's sequence number instead of an update")
     args = parser.parse_args(argv)
     try:
         found, lines = args.run(args)
@@ -150,6 +164,14 @@ def engine(args):
 
 def memory(args):
     return False, system_memory.summary(Capture.open(args.capture))
+
+
+def poses(args):
+    try:
+        import poses as skins
+    except ImportError as error:
+        raise CaptureError(f"poses needs numpy ({error})") from error
+    return skins.run(Capture.open(args.capture), args)
 
 
 if __name__ == "__main__":
