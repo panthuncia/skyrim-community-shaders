@@ -36,7 +36,6 @@
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "RenderGraph/Testing/GraphCommands.h"
-#include "Scheduling/EngineJobs.h"
 #include "Scheduling/TaskFramework.h"
 #include "ShaderCache.h"
 #include "Simulation/Lane/Lane.h"
@@ -276,7 +275,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				Util::MenuState::Watch();
 				globals::OnDataLoaded();
 				HangWatchdog::Start();
-				Scheduling::EngineJobs::OnDataLoaded(*Scheduling::TaskFramework::Get().engineJobs);
+				Scheduling::TaskFramework::Get().engineJobs->DataLoaded();
 				Simulation::OnDataLoaded();
 				Simulation::Lane::OnDataLoaded();
 				Simulation::Physics::OnDataLoaded();

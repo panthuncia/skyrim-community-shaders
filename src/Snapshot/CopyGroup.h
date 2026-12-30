@@ -51,8 +51,8 @@ namespace Snapshot::CopyGroup
 	void Open();
 
 	/**
-	 * @brief Any thread. Joins the collecting group, or the next one when none collects (false). a_onStart runs on the thread that starts the group, or at
-	 * once when it has started.
+	 * @brief Any thread. Joins the collecting group and runs a_onStart here, or joins the next one when none collects (false), whose start runs it on its
+	 * thread.
 	 */
 	bool Join(StartFn a_onStart);
 

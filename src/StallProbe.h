@@ -220,7 +220,6 @@ namespace StallProbe
 		JobEnd,       // a timed frame job ended, on its thread (its slot as the value)
 		PlayerMoved,  // the Non render-safe AI job updated the player's third-person 3D (AE 40522): the drawn body moves here
 		Stage,        // a render stage event 5-9 was set (its number as the value): 6 after the world view, 7 after the first-person view
-		Barrier,      // the render-safe barrier fired (Scheduling::EngineJobs; its round as the value), on the host thread that ran list 4's last entry before it
 		GroupIn,      // the update's copy group started: its members may read the engine from here (the snapshot as the id)
 		GroupOut,     // the copy group's last member ended and its completion ran (the snapshot as the id)
 		kCount
@@ -232,12 +231,10 @@ namespace StallProbe
 	/** @brief Records one hop with the yaws and positions of the player and the world camera now. a_id is the hop's snapshot, or 0. Any thread. */
 	void OnLookHop(LookHop a_hop, float a_value, float a_value2 = 0.0f, std::uint64_t a_id = 0) noexcept;
 
-	/** @brief The copy group's parts: what the time from the render-safe barrier to the seal is made of. */
+	/** @brief The copy group's parts: what the time from its start to the seal is made of. */
 	enum class GroupPart : std::uint8_t
 	{
-		Open,              // the update's group opened (value: the barrier round it waits for, 0 for none; value2: the group's id)
-		Barrier,           // the render-safe barrier fired (value: its round); id 0
-		Start,             // the group started (value: 1 at the barrier, 0 at once; value2: its members then)
+		Start,             // the update's group opened and started (value: its members then, value2: its id)
 		Seal,              // the update's game-side end sealed it
 		End,               // its completion: begin to end is the release of the engine (value2: its members)
 		Member,            // a Submit member's job, name set (value: dispatch to start, us)

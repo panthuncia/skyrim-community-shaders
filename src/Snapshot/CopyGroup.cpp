@@ -4,7 +4,6 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "Scheduling/EngineJobs.h"
 #include "Snapshot/Publication.h"
 #include "Snapshot/SideEffects.h"
 #include "StallProbe.h"
@@ -25,13 +24,9 @@ namespace Snapshot::CopyGroup
 		std::uint64_t id = 0;
 		std::uint64_t snapshot = 0;  // the one being built at its Open (0 outside an update)
 		bool update = false;         // opened inside Main::Update's call of Main::DrawFrame
-		std::uint64_t round = 0;     // the render-safe barrier it waits for, 0 when none
 		// One reference for the seal, one for the start, one per member. The last release completes the group.
 		std::atomic<std::int64_t> refs{ 2 };
-		// Under the lock.
-		bool started = false;
-		std::vector<std::pair<StartFn, Member>> onStart;
-		std::uint64_t openNs = 0, startNs = 0, sealNs = 0;
+		std::uint64_t startNs = 0, sealNs = 0;
 		std::atomic<std::uint64_t> members{ 0 };
 	};
 
@@ -47,7 +42,6 @@ namespace Snapshot::CopyGroup
 		{
 			std::mutex lock;
 			std::shared_ptr<Group> collecting;       // null after a Seal
-			std::shared_ptr<Group> awaiting;         // waits for its render-safe barrier
 			std::vector<StartFn> nextStarts;         // members asked for while no group collected
 			std::atomic<std::uint32_t> active{ 0 };  // update groups open or running (one can run beside the next)
 			bool sealedInUpdate = false;             // the update's group was sealed: no game half may open one before the update's end
@@ -62,9 +56,9 @@ namespace Snapshot::CopyGroup
 
 		struct Stats
 		{
-			std::atomic<std::uint64_t> groups{ 0 }, updateGroups{ 0 }, atOnce{ 0 }, barrierStarts{ 0 }, members{ 0 }, nextGroupMembers{ 0 };
-			// Open to start (the barrier's wait), start to completion, seal to completion (what is left after the game side's end).
-			std::atomic<std::uint64_t> openToStartNs{ 0 }, openToStartMaxNs{ 0 }, startToDoneNs{ 0 }, startToDoneMaxNs{ 0 }, sealToDoneNs{ 0 }, sealToDoneMaxNs{ 0 };
+			std::atomic<std::uint64_t> groups{ 0 }, updateGroups{ 0 }, members{ 0 }, nextGroupMembers{ 0 };
+			// Start to completion, seal to completion (what is left after the game side's end).
+			std::atomic<std::uint64_t> startToDoneNs{ 0 }, startToDoneMaxNs{ 0 }, sealToDoneNs{ 0 }, sealToDoneMaxNs{ 0 };
 			std::atomic<std::uint64_t> doneAfterSeal{ 0 }, doneAtSeal{ 0 };
 			std::atomic<std::uint64_t> outside{ 0 };
 			std::atomic<const char*> outsideFirst{ nullptr };
@@ -87,17 +81,7 @@ namespace Snapshot::CopyGroup
 
 		void Release(const std::shared_ptr<Group>& a_group);
 
-		/** @brief Under the lock. The caller runs the returned callbacks outside it, then releases the start's reference. */
-		Starts StartLocked(Group& a_group, bool a_atBarrier)
-		{
-			a_group.started = true;
-			a_group.startNs = Util::SteadyNowNs();
-			NotePart(StallProbe::GroupPart::Start, a_group, a_group.startNs, a_atBarrier ? 1u : 0u, static_cast<std::uint32_t>(a_group.members.load(std::memory_order_relaxed)));
-			AddSumMax(stats.openToStartNs, stats.openToStartMaxNs, a_group.startNs - a_group.openNs);
-			(a_atBarrier ? stats.barrierStarts : stats.atOnce).fetch_add(1, std::memory_order_relaxed);
-			return std::exchange(a_group.onStart, {});
-		}
-
+		/** @brief Runs the new group's first members outside the lock, then releases the start's reference. */
 		void Started(const std::shared_ptr<Group>& a_group, Starts a_starts)
 		{
 			if (a_group->snapshot)
@@ -129,13 +113,13 @@ namespace Snapshot::CopyGroup
 				Complete(*a_group);
 		}
 
-		/** @brief Under the lock. Takes the members asked for while no group collected. */
-		std::shared_ptr<Group> MakeLocked(State& a_s, bool a_update)
+		/** @brief Under the lock. Started has to follow outside it with a_starts, the members asked for while no group collected. */
+		std::shared_ptr<Group> MakeLocked(State& a_s, bool a_update, Starts& a_starts)
 		{
 			auto group = std::make_shared<Group>();
 			group->id = a_s.nextId++;
 			group->update = a_update;
-			group->openNs = Util::SteadyNowNs();
+			group->startNs = Util::SteadyNowNs();
 			if (a_update) {
 				if (a_s.sealedInUpdate)
 					::RenderGraph::Fatal("copy group", "a game half opened a copy group after the update's group was sealed");
@@ -143,46 +127,12 @@ namespace Snapshot::CopyGroup
 				const auto& building = Snapshot::Building();
 				group->snapshot = building ? building->id : 0;
 				stats.updateGroups.fetch_add(1, std::memory_order_relaxed);
-				NotePart(StallProbe::GroupPart::Open, *group, group->openNs, static_cast<std::uint32_t>(group->round), static_cast<std::uint32_t>(group->id));
+				NotePart(StallProbe::GroupPart::Start, *group, group->startNs, static_cast<std::uint32_t>(a_s.nextStarts.size()), static_cast<std::uint32_t>(group->id));
 			}
 			stats.groups.fetch_add(1, std::memory_order_relaxed);
 			for (auto& start : std::exchange(a_s.nextStarts, {}))
-				group->onStart.emplace_back(std::move(start), Take(group));
+				a_starts.emplace_back(std::move(start), Take(group));
 			return group;
-		}
-
-		/** @brief Under the lock. A new group starts at once (true, its starts in a_starts) or waits for its barrier. */
-		bool StartOrAwaitLocked(State& a_s, const std::shared_ptr<Group>& a_group, Starts& a_starts)
-		{
-			if (!a_group->round) {
-				a_starts = StartLocked(*a_group, false);
-				return true;
-			}
-			if (a_s.awaiting)
-				::RenderGraph::Fatal("copy group", fmt::format("group {} waits for barrier round {} while group {} still waits for round {}", a_group->id, a_group->round,
-													   a_s.awaiting->id, a_s.awaiting->round));
-			a_s.awaiting = a_group;
-			return false;
-		}
-
-		/** @brief On the host thread that ran list 4's last entry before its shadow-culling wait. */
-		void OnRenderSafe(std::uint64_t a_round) noexcept
-		{
-			auto& s = Get();
-			if (StallProbe::On()) {
-				const auto now = Util::ClockNs();
-				StallProbe::OnGroupPart(StallProbe::GroupPart::Barrier, now, now, 0, static_cast<std::uint32_t>(a_round));
-			}
-			std::shared_ptr<Group> group;
-			Starts starts;
-			{
-				std::scoped_lock lock(s.lock);
-				if (!s.awaiting || s.awaiting->round > a_round)
-					return;
-				group = std::exchange(s.awaiting, nullptr);
-				starts = StartLocked(*group, true);
-			}
-			Started(group, std::move(starts));
 		}
 	}
 
@@ -217,7 +167,6 @@ namespace Snapshot::CopyGroup
 		auto& s = Get();
 		// BSThreadStagesManager's global, which WaitForJobTask (SE 68167, AE 69516) reads first.
 		s.stagesManager = REL::RelocationID(516849, 403108).address();
-		Scheduling::EngineJobs::SetRenderSafeCallback(&OnRenderSafe);
 		::Testing::RegisterExitReport([] {
 			if (const auto line = TakeStatsLine(); !line.empty())
 				logger::info("{}", line);
@@ -247,9 +196,7 @@ namespace Snapshot::CopyGroup
 			if (s.collecting && update && !s.collecting->update)
 				sealed = std::exchange(s.collecting, nullptr);
 			if (!s.collecting) {
-				s.collecting = MakeLocked(s, update);
-				if (StartOrAwaitLocked(s, s.collecting, starts))
-					started = s.collecting;
+				started = s.collecting = MakeLocked(s, update, starts);
 			}
 		}
 		if (started)
@@ -274,10 +221,6 @@ namespace Snapshot::CopyGroup
 			}
 			group = s.collecting;
 			member = Take(group);
-			if (!group->started) {
-				group->onStart.emplace_back(std::move(a_onStart), std::move(member));
-				return true;
-			}
 		}
 		a_onStart(std::move(member));
 		return true;
@@ -318,9 +261,9 @@ namespace Snapshot::CopyGroup
 			if (s.collecting && s.collecting->update) {
 				group = std::exchange(s.collecting, nullptr);
 			} else {
-				// DCLF made no ticket this update. The engine is still released after the barrier.
-				group = MakeLocked(s, true);
-				started = StartOrAwaitLocked(s, group, starts);
+				// DCLF made no ticket this update.
+				group = MakeLocked(s, true, starts);
+				started = true;
 			}
 			s.sealedInUpdate = true;
 			group->sealNs = Util::SteadyNowNs();
@@ -372,11 +315,10 @@ namespace Snapshot::CopyGroup
 		const auto outside = take(stats.outside);
 		if (!groups && !outside)
 			return {};
-		const auto updates = take(stats.updateGroups), atOnce = take(stats.atOnce), barrier = take(stats.barrierStarts);
+		const auto updates = take(stats.updateGroups);
 		const auto members = take(stats.members), next = take(stats.nextGroupMembers);
-		const auto started = atOnce + barrier;
 		const auto us = [](std::uint64_t a_ns, std::uint64_t a_n) { return a_n ? static_cast<double>(a_ns) / 1000.0 / static_cast<double>(a_n) : 0.0; };
-		const auto openToStart = take(stats.openToStartNs), openToStartMax = take(stats.openToStartMaxNs), startToDone = take(stats.startToDoneNs),
+		const auto startToDone = take(stats.startToDoneNs),
 				   startToDoneMax = take(stats.startToDoneMaxNs), sealToDone = take(stats.sealToDoneNs), sealToDoneMax = take(stats.sealToDoneMaxNs);
 		const auto afterSeal = take(stats.doneAfterSeal), atSeal = take(stats.doneAtSeal);
 		const char* first = stats.outsideFirst.exchange(nullptr, std::memory_order_relaxed);
@@ -388,9 +330,8 @@ namespace Snapshot::CopyGroup
 		census = fmt::format("; engine reads in members by site: {}{}", census.empty() ? std::string("none") : census,
 			stats.siteOverflow.load(std::memory_order_relaxed) ? fmt::format(" (+{} at sites past the table)", take(stats.siteOverflow)) : std::string{});
 		return fmt::format(
-				   "[Snapshot] copy group: {} groups ({} in updates), {} started at the render-safe barrier, {} at once; {} members ({} for the next group); open to start {:.0f} us "
-				   "(max {:.0f}), start to end {:.0f} us (max {:.0f}); {} ended after their seal ({:.0f} us after it, max {:.0f}), {} done at it; engine reads outside a member on scene work {}{}",
-				   groups, updates, barrier, atOnce, members, next, us(openToStart, started), static_cast<double>(openToStartMax) / 1000.0, us(startToDone, groups),
+				   "[Snapshot] copy group: {} groups ({} in updates); {} members ({} for the next group); start to end {:.0f} us (max {:.0f}); {} ended after their seal ({:.0f} us after it, max {:.0f}), {} done at it; engine reads outside a member on scene work {}{}",
+				   groups, updates, members, next, us(startToDone, groups),
 				   static_cast<double>(startToDoneMax) / 1000.0, afterSeal, us(sealToDone, afterSeal), static_cast<double>(sealToDoneMax) / 1000.0, atSeal, outside, first ? fmt::format(" (first {})", first) : std::string{}) +
 		       census;
 	}

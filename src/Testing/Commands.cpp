@@ -40,12 +40,10 @@
 #	include "Menu.h"
 #	include "Profiler.h"
 #	include "EnginePorts/Targets/EngineTargetSet.h"
-#	include "EnginePorts/Tripwire/EngineDevice.h"
 #	include "EnginePorts/Tripwire/ForeignDraws.h"
 #	include "RenderGraph/Async/Lanes.h"
 #	include "RenderGraph/Frame/Recipe.h"
 #	include "SaveManager.h"
-#	include "Scheduling/EngineJobs.h"
 #	include "ShaderCache.h"
 #	include "Simulation/Lane/Lane.h"
 #	include "Snapshot/Publication.h"
@@ -460,11 +458,11 @@ namespace Testing
 		};
 		Cast::State Cast::state;
 
-		bool ConsoleCommand(const std::string& a_line, std::string& a_error, bool a_inEngineJob = false)
+		bool ConsoleCommand(const std::string& a_line, std::string& a_error)
 		{
 			if (a_line.empty())
 				return Refuse(a_error, "no console command");
-			auto run = [a_line] {
+			AddTask([a_line] {
 				// "<form id, 8 hex digits>.<command>" runs on that reference: outside the console menu the script compiler takes no form id
 				// before the dot, and no reference is selected.
 				RE::TESObjectREFR* target = nullptr;
@@ -483,37 +481,8 @@ namespace Testing
 					script->CompileAndRun(target);
 					delete script;
 				}
-			};
-			if (!a_inEngineJob) {
-				AddTask(std::move(run));
-				return true;
-			}
-			if (Scheduling::EngineJobs::RunBeforeRenderSafe([run = std::move(run), a_line] {
-					logger::info("[TEST] job-console '{}' begins, before the barrier: {}", a_line, Scheduling::EngineJobs::BeforeRenderSafe());
-					run();
-					logger::info("[TEST] job-console '{}' returned", a_line);
-				}))
-				return true;
-			return Refuse(a_error, "another call still waits for an engine job");
-		}
-
-		/** @brief What a job of the game may create on its way: a target the device clears, and buffers with and without contents. */
-		void CreateInEngineJob()
-		{
-			auto* device = RenderGraph::Engine::Native::Active() ? RenderGraph::Engine::Tripwire::EngineDevice() : globals::d3d::device;
-			std::uint32_t made = 0;
-			for (std::uint32_t i = 0; i < 8; ++i) {
-				winrt::com_ptr<ID3D11Texture2D> target;
-				const CD3D11_TEXTURE2D_DESC texture(DXGI_FORMAT_R8G8B8A8_UNORM, 512, 512, 1, 1, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
-				made += SUCCEEDED(device->CreateTexture2D(&texture, nullptr, target.put()));
-				const std::vector<std::uint32_t> contents(1024, i);
-				const D3D11_SUBRESOURCE_DATA data{ .pSysMem = contents.data() };
-				const CD3D11_BUFFER_DESC buffer(4096, D3D11_BIND_VERTEX_BUFFER);
-				winrt::com_ptr<ID3D11Buffer> filled, empty;
-				made += SUCCEEDED(device->CreateBuffer(&buffer, &data, filled.put()));
-				made += SUCCEEDED(device->CreateBuffer(&buffer, nullptr, empty.put()));
-			}
-			logger::info("[TEST] job-create: {} of 24 resources made, before the barrier: {}", made, Scheduling::EngineJobs::BeforeRenderSafe());
+			});
+			return true;
 		}
 
 		/**
@@ -1017,14 +986,6 @@ namespace Testing
 		void RegisterGeneric()
 		{
 			RegisterCommand("console", [](const std::string& a_arg, std::string& a_error) { return ConsoleCommand(a_arg, a_error); });
-			// "job-console": as "console", but inside an engine job that the render-safe barrier waits for, where a script or a menu's
-			// callback may run one. "job-create": textures and buffers made in such a job.
-			RegisterCommand("job-console", [](const std::string& a_arg, std::string& a_error) { return ConsoleCommand(a_arg, a_error, true); });
-			RegisterCommand("job-create", [](const std::string&, std::string& a_error) {
-				if (Scheduling::EngineJobs::RunBeforeRenderSafe(&CreateInEngineJob))
-					return true;
-				return Refuse(a_error, "another call still waits for an engine job");
-			});
 			// "io-threads [count]": that many new threads use the engine's queue of file loads, as a plugin's thread pool does.
 			RegisterCommand("io-threads", [](const std::string& a_arg, std::string& a_error) {
 				if (UseFileLoadsFromThreads(a_arg.empty() ? 64 : static_cast<std::uint32_t>(std::strtoul(a_arg.c_str(), nullptr, 10))))

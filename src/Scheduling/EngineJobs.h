@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
 
 #include <tsf/tsf_engine.h>
 
@@ -13,9 +12,6 @@ namespace Scheduling::EngineJobs
 	/** @brief Main thread, at kPostLoad after the election, before Main's init makes the JobThreads, so every list is seen from its first Begin. */
 	void Attach(const TSF_EngineJobsApi& a_api);
 
-	/** @brief Main thread, at kDataLoaded. Finds the lists the render-safe barrier needs. Fatal when they are not as expected. */
-	void OnDataLoaded(const TSF_EngineJobsApi& a_api);
-
 	/** @brief Whether the calling thread runs a job list's entries now: a host thread, or a list's Begin thread. Any thread. */
 	bool InJob() noexcept;
 
@@ -24,31 +20,4 @@ namespace Scheduling::EngineJobs
 
 	/** @brief For EngineTrace's rows. Any thread. */
 	const char* ListName(std::uint32_t a_list) noexcept;
-
-	/**
-	 * @brief The render-safe barrier: every entry before "Wait For Shadow Culling" in list 4's ("Main render scene") round has run. List 3 (movement,
-	 * animation, ragdolls) is done before list 4 begins, so the engine's writers beside the render are done there. It fires once per frame-job update, on
-	 * the host thread that ran the last of those entries.
-	 */
-	using RenderSafeFn = void (*)(std::uint64_t a_round) noexcept;
-
-	/** @brief Set once, before the first frame jobs. */
-	void SetRenderSafeCallback(RenderSafeFn a_fn) noexcept;
-
-	/**
-	 * @brief List 1 ("Main update cells") rounds begun, one per frame-job update. The update's own round once Main::Update has waited for it. Any thread.
-	 */
-	std::uint64_t FrameRounds() noexcept;
-
-	/** @brief Barriers fired. Equal to FrameRounds() once an update's barrier fired. Any thread. */
-	std::uint64_t RenderSafeRounds() noexcept;
-
-	/**
-	 * @brief Whether this thread is in an engine job that this update's barrier still waits for. Such a job must not wait for the render or submission
-	 * threads or the GPU, since the frame's snapshot starts at the barrier.
-	 */
-	bool BeforeRenderSafe() noexcept;
-
-	/** @brief Test runner: a_fn runs once in the next engine job the barrier waits for. False when another is still waiting. Any thread. */
-	bool RunBeforeRenderSafe(std::function<void()> a_fn);
 }
