@@ -61,8 +61,7 @@ A file that doesn't exist is no failure here: the engine puts its default textur
 
 One low-priority worker ticks four times a second, since memory use, waits, the rate limit and retries have no event to follow. Before a tick, the
 timer asks a frame for the objects' bounds, and the frame's answer runs the tick. While no frame runs, the next timer runs it with the last bounds.
-A change of worldspace (`WatchPlayerWorld`) runs a tick at once. For 32 ticks what the new scene does not want then goes without its wait. Ticks
-without a scene and its bounds, or under a load hold, release nothing that way and don't count. Memory over the target is freed at every tick. The render thread publishes its cameras once a frame, as one value. All demand is a **footprint**: log2 of the UV distance that one screen pixel covers. It doesn't
+The render thread publishes its cameras once a frame, as one value. All demand is a **footprint**: log2 of the UV distance that one screen pixel covers. It doesn't
 depend on a texture's size, so one value serves all textures of a material.
 
 | Source                                  | What it gives                                                                                                                                                                                                 |
@@ -90,7 +89,6 @@ and particle shaders report nothing and stay on the estimate.
   first. The workers have at most 8 upgrades at a time, so that a new object's base window doesn't queue behind them, and start the next one as
   each is built.
 - A downgrade needs 2 mips of slack for about 5 s. Over the allowance, the largest go without that until the rest fits.
-- For about 8 s after the player goes to another worldspace, or between interior and exterior, what nothing wants goes at once.
 - The base window's largest side is 128 by default and always above 32: Lighting takes a texture of 32 or less for "no texture".
 
 ## The budget
@@ -133,8 +131,8 @@ There is no cache of base windows on disk: loading one takes about a millisecond
 
 ## The memory report
 
-Lines marked `[TextureReport]` say where file textures' memory is: when use first passes the target, at each new high, after a change of place, and at
-a diagnostic capture's start and end.
+Lines marked `[TextureReport]` say where file textures' memory is: when use first passes the target, at each new high, and at a diagnostic
+capture's start and end.
 
 | Part           | Read it as                                                                                                                     |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------ |

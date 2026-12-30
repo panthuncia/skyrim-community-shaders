@@ -1,5 +1,4 @@
 #include "Streamer.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
 
 #include "Features/TextureStreaming.h"
@@ -53,16 +52,13 @@ namespace TextureStreaming
 		// build cannot stall the rest.
 		constexpr std::uint32_t kMaxUpgradesInFlight = 8;
 		constexpr std::uint32_t kInFlightTicks = 8;
-		// The same for windows that give memory back. A change of worldspace wants hundreds at once. They are short jobs, so more fit in a tick.
+		// The same for windows that give memory back. They are short jobs, so more fit in a tick.
 		constexpr std::uint32_t kMaxDowngradesInFlight = 32;
 		// Ticks with frames after which a missing window is asked for again: its job failed, or a later one replaced it.
 		constexpr std::uint32_t kAskAgainTicks = 40;
 		// From this share of its budget on, the driver's use may be clamped to it.
 		constexpr double kClampedShare = 0.995;
 		constexpr std::uint64_t kWindowSlackShare = 8;  // see MeasureAllowance
-		// After a change of worldspace, what is not wanted goes at once for about 8 s. It only decides how early unwanted detail goes.
-		constexpr std::uint32_t kWorldChangeTicks = 32;
-
 		std::mutex g_settingsMutex;
 		Settings g_settings;
 
@@ -125,7 +121,7 @@ namespace TextureStreaming
 		std::shared_mutex g_hooksMutex;
 		Scheduler g_scheduler;
 		std::function<void(const ID3D11ShaderResourceView*)> g_windowListener;
-		std::function<bool(DemandSink&)> g_demandSource;
+		std::function<void(DemandSink&)> g_demandSource;
 		std::function<void()> g_askDemand;
 
 		std::mutex g_retiredMutex;
@@ -146,7 +142,6 @@ namespace TextureStreaming
 		std::atomic<bool> g_ticking{ false };
 		std::atomic<bool> g_noRoom{ false };  // the last build could not make its window
 
-		std::atomic<std::uint64_t> g_worldChanges{ 0 };
 		std::mutex g_dumpMutex;
 		struct Dump
 		{
@@ -747,10 +742,6 @@ namespace TextureStreaming
 			Stats stats;  // what each tick publishes
 			std::uint64_t outsideBytes = 0;                               // device-local memory that is not ORG's allocator's: the swap chain, the driver
 			std::uint64_t otherBytes = 0;                                 // what is not windows, smoothed
-			const void* world = nullptr;                                  // the worldspace last seen, as an identity
-			std::uint32_t worldChangeTicks = 0;                           // left of the fast release, counted in ticks that had a scene to judge by
-			std::unordered_map<TextureId, std::uint32_t> releasedAtOnce;  // in this change of place, and down to what
-			std::uint64_t bytesAtOnce = 0;
 			std::uint64_t frameTicks = 0;  // GraphWindows::FrameTicks at the last tick
 			bool measured = false;
 			std::uint64_t reportedBytes = 0;  // the highest use a report was written for
@@ -877,37 +868,6 @@ namespace TextureStreaming
 					g_scheduler.retire(id);
 		}
 
-		std::atomic<const void*> g_playerWorld{ nullptr };
-
-		void CheckWorld(Controller& a_controller)
-		{
-			const void* world = g_playerWorld.load(std::memory_order_relaxed);
-			if (world != a_controller.world) {
-				if (a_controller.world) {
-					a_controller.worldChangeTicks = kWorldChangeTicks;
-					a_controller.releasedAtOnce.clear();
-					a_controller.bytesAtOnce = 0;
-					g_worldChanges.fetch_add(1, std::memory_order_relaxed);
-					logger::info("[TextureStreaming] the worldspace changed: what the new scene does not want goes at once");
-				}
-				a_controller.world = world;
-			}
-		}
-
-		/** @brief After a tick that released at once. True when it was the last one. */
-		bool EndReleaseTick(Controller& a_controller)
-		{
-			if (--a_controller.worldChangeTicks)
-				return false;
-			const auto finer = std::ranges::count_if(a_controller.releasedAtOnce, [](const auto& a_released) {
-				const auto texture = Find(a_released.first);
-				return texture && texture->residentTop.load(std::memory_order_acquire) < a_released.second;
-			});
-			logger::info("[TextureStreaming] the change of place has settled: {} windows ({} MiB) released at once, {} of them loaded again", a_controller.releasedAtOnce.size(),
-				a_controller.bytesAtOnce >> 20, finer);
-			return true;
-		}
-
 		void WriteTextures(const std::filesystem::path& a_path, const std::vector<std::shared_ptr<Texture>>& a_textures)
 		{
 			std::ofstream out(a_path);
@@ -970,8 +930,8 @@ namespace TextureStreaming
 			}
 		}
 
-		// Written when a change of place has settled, when use first passes the target, and at each new high, so a slow leak shows as a row of reports.
-		void ReportMemory(Controller& a_controller, const std::vector<std::shared_ptr<Texture>>& a_textures, bool a_settled)
+		// Written when use first passes the target and at each new high, so a slow leak shows as a row of reports.
+		void ReportMemory(Controller& a_controller, const std::vector<std::shared_ptr<Texture>>& a_textures)
 		{
 			constexpr std::uint64_t kNewHigh = 1ull << 30;
 			const auto used = a_controller.stats.usedBytes;
@@ -982,8 +942,6 @@ namespace TextureStreaming
 				why = "use passed the target";
 			else if (used >= a_controller.reportedBytes + kNewHigh)
 				why = "use reached a new high";
-			else if (a_settled)
-				why = "the change of place has settled";
 			// Use that hovers at the target is reported once.
 			if (over || used < target - target / 20)
 				a_controller.reportedOver = over;
@@ -997,7 +955,6 @@ namespace TextureStreaming
 		{
 			ZoneScopedN("CS.TextureStreaming.Tick");
 			DrainRetired();
-			CheckWorld(a_controller);
 
 			std::vector<std::shared_ptr<Texture>> textures;
 			{
@@ -1010,16 +967,16 @@ namespace TextureStreaming
 			stats.textures = textures.size();
 			stats.pinned = stats.wantedBytes = stats.visibleBytes = stats.behind = 0;
 			// The dumps' readers want this tick's figures.
-			const auto finish = [&](bool a_measured, bool a_settled) {
+			const auto finish = [&](bool a_measured) {
 				g_stats.Publish(std::make_shared<const Stats>(stats));
 				if (a_measured)
-					ReportMemory(a_controller, textures, a_settled);
+					ReportMemory(a_controller, textures);
 				WriteDumps(textures);
 			};
 			if (textures.empty()) {
 				// The report covers what is not streamed too.
 				std::uint64_t allowance = 0;
-				return finish(MeasureAllowance(a_controller, allowance), false);
+				return finish(MeasureAllowance(a_controller, allowance));
 			}
 
 			// What the workers started of the last tick's upgrades is pending. The rest is chosen anew.
@@ -1036,20 +993,15 @@ namespace TextureStreaming
 				texture->visibleFootprint = std::numeric_limits<float>::infinity();
 			}
 			Sink sink;
-			bool judged = false;
 			{
-				std::function<bool(DemandSink&)> source;
+				std::function<void(DemandSink&)> source;
 				{
 					std::shared_lock lock(g_hooksMutex);
 					source = g_demandSource;
 				}
 				if (source)
-					judged = source(sink);
+					source(sink);
 			}
-			// Without a whole scene, as in a load and its hold, what the next place uses may not be wanted yet. Over the target, windows go anyway
-			// (the releases below).
-			const bool releaseAtOnce = judged && a_controller.worldChangeTicks;
-
 			std::uint64_t allowance = std::numeric_limits<std::uint64_t>::max();
 			const bool bounded = MeasureAllowance(a_controller, allowance);
 			auto& pullback = a_controller.pullback;
@@ -1136,7 +1088,7 @@ namespace TextureStreaming
 				if (action == Policy::Action::Upgrade)
 					upgrades.push_back({ &t, wanted, resident - wanted, t.bytesFrom[wanted] - t.bytesFrom[resident], visible, visible || VisibleTop(t, pullback.visible) < resident, true });
 				else if (wanted > resident)
-					downgrades.push_back({ &t, wanted, 0, t.bytesFrom[resident] - t.bytesFrom[wanted], visible, false, releaseAtOnce || action == Policy::Action::Downgrade });
+					downgrades.push_back({ &t, wanted, 0, t.bytesFrom[resident] - t.bytesFrom[wanted], visible, false, action == Policy::Action::Downgrade });
 			}
 			const auto post = [&](Candidate& a_candidate) {
 				a_candidate.texture->pendingTop = a_candidate.top;
@@ -1157,8 +1109,6 @@ namespace TextureStreaming
 				++releasesInFlight;
 				++stats.downgrades;
 				committed -= std::min(committed, candidate.bytes);
-				if (releaseAtOnce && a_controller.releasedAtOnce.insert_or_assign(candidate.texture->id, candidate.top).second)
-					a_controller.bytesAtOnce += candidate.bytes;
 				post(candidate);
 			}
 			// What is on screen first, then the furthest short. A texture on screen can get its size from a nearer object out of view that shares it.
@@ -1191,7 +1141,7 @@ namespace TextureStreaming
 					PostUpgrade(*texture, upgrade.top);
 				}
 			}
-			finish(bounded, releaseAtOnce && EndReleaseTick(a_controller));
+			finish(bounded);
 		}
 
 		org::async::SerializedTaskPump& TickLane()
@@ -1228,27 +1178,6 @@ namespace TextureStreaming
 			if (!posted)
 				logger::error("[TextureStreaming] the scheduler refused the tick: no more windows are loaded or released");
 		}
-
-		// All interiors count as one place: the plain wait for a downgrade covers going from one to another.
-		class PlayerWorld final : public RE::BSTEventSink<RE::BGSActorCellEvent>
-		{
-		public:
-			// The engine sends it as it moves the player into a cell, also in the middle of a load.
-			RE::BSEventNotifyControl ProcessEvent(const RE::BGSActorCellEvent* a_event, RE::BSTEventSource<RE::BGSActorCellEvent>*) override
-			{
-				static const char interiors = 0;
-				if (!a_event || a_event->flags != RE::BGSActorCellEvent::CellFlag::kEnter)
-					return RE::BSEventNotifyControl::kContinue;
-				const auto* cell = CS_ENGINE_READ(Player, CapturePoint, RE::TESForm::LookupByID<RE::TESObjectCELL>(a_event->cellID));
-				if (!cell)
-					return RE::BSEventNotifyControl::kContinue;
-				const void* world = cell->IsInteriorCell() ? static_cast<const void*>(&interiors) : cell->GetRuntimeData().worldSpace;
-				// In a load there is no scene yet. The tick notes the change, and the first one with the whole new scene begins to release.
-				if (world && g_playerWorld.exchange(world, std::memory_order_relaxed) != world && g_ticking.load(std::memory_order_relaxed))
-					(void)TickLane().Notify();
-				return RE::BSEventNotifyControl::kContinue;
-			}
-		};
 
 		void StartTicks()
 		{
@@ -1494,7 +1423,7 @@ namespace TextureStreaming
 		g_windowListener = std::move(a_listener);
 	}
 
-	void SetDemandSource(std::function<bool(DemandSink&)> a_source, std::function<void()> a_ask)
+	void SetDemandSource(std::function<void(DemandSink&)> a_source, std::function<void()> a_ask)
 	{
 		std::unique_lock lock(g_hooksMutex);
 		g_demandSource = std::move(a_source);
@@ -1506,17 +1435,6 @@ namespace TextureStreaming
 		if (g_demandAsked.exchange(false, std::memory_order_acq_rel))
 			(void)TickLane().Notify();
 	}
-
-	void WatchPlayerWorld()
-	{
-		static PlayerWorld watcher;
-		if (auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
-			player->AsBGSActorCellEventSource()->AddEventSink(&watcher);
-		else
-			logger::warn("[TextureStreaming] no player to follow: a change of worldspace releases nothing at once");
-	}
-
-	std::uint64_t WorldChanges() { return g_worldChanges.load(std::memory_order_relaxed); }
 
 	bool Describe(const ID3D11ShaderResourceView* a_view, std::string& a_path, std::uint32_t& a_residentTop, std::uint32_t& a_wantedTop)
 	{

@@ -162,18 +162,11 @@ namespace TextureStreaming
 	};
 	/**
 	 * @brief a_source reports the current demand at each tick, on the worker's thread. It may keep nothing from a_sink.
-	 * False without a whole scene to judge by, as in a load: then a texture it did not name may still be needed.
 	 * @param a_ask Asks a frame for what a_source reads, before a tick, on any thread. Its answer is DemandReady, which runs the tick.
 	 */
-	void SetDemandSource(std::function<bool(DemandSink& a_sink)> a_source, std::function<void()> a_ask);
+	void SetDemandSource(std::function<void(DemandSink& a_sink)> a_source, std::function<void()> a_ask);
 	/** @brief Any thread. Only wakes a lane. */
 	void DemandReady();
-
-	/** @brief Follows the player's changes of worldspace. Main thread, once, when the game's data is loaded. */
-	void WatchPlayerWorld();
-
-	/** @brief The changes of worldspace so far. A demand source drops what it remembers of the last place when this moves. */
-	std::uint64_t WorldChanges();
 
 	/** @brief For reports. False if a_view is not a shell. Any thread. */
 	bool Describe(const ID3D11ShaderResourceView* a_view, std::string& a_path, std::uint32_t& a_residentTop, std::uint32_t& a_wantedTop);
