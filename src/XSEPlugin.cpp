@@ -148,9 +148,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	if (!Switches::IsSet("DXVK_DEBUG"))
 		Switches::SetForCS("DXVK_DEBUG", "hang");
 #endif
-	// The graphics API (Vulkan or DirectX 12): sets CS_ORG_NATIVE_BACKEND for it.
 	GraphicsAPI::ApplyAtBoot();
-	RenderGraph::Mode::Resolve();
 	// A switch that turns off what the renderer needs stops the game here.
 	RenderGraph::Engine::Native::ApplySwitches();
 	// The AMD GPU capture's tool listens before the device exists, and its profile mode sets the debug label switches.

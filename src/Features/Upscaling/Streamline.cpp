@@ -7,8 +7,8 @@
 
 #include "../../DxvkLoader.h"
 #include "../../Globals.h"
-#include "../../RenderGraph/Backend.h"
 #include "../../RenderGraph/FrameClock.h"
+#include "../../RenderGraph/Mode.h"
 #include "../../RenderGraph/Native/Native.h"
 #include "../../RenderGraph/Native/RenderThread.h"
 #include "../../RenderGraph/RenderGraphRuntime.h"
@@ -245,8 +245,8 @@ static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid, bool a_opticalFlo
 
 bool Streamline::Initialize()
 {
-	// The requested backend, since the device does not exist yet. On D3D12 everything runs but sl.fsr_g, which is Vulkan-only.
-	const bool d3d12 = RenderGraph::Backend::Requested() == rhi::Backend::D3D12;
+	// The graphics mode, since the device does not exist yet. On D3D12 everything runs but sl.fsr_g, which is Vulkan-only.
+	const bool d3d12 = RenderGraph::Mode::NativeD3D12();
 
 	if (RenderDocLoaded()) {
 		logger::info("[Streamline] renderdoc.dll is loaded: Streamline features disabled for this session");

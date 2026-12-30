@@ -5,10 +5,10 @@
 
 #include "Diagnostics/Capture/Section.h"
 #include "DxvkLoader.h"
-#include "Features/GraphicsAPI.h"
 #include "GameExit.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
+#include "RenderGraph/Mode.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
 #include "Utils/Switches.h"
@@ -576,7 +576,7 @@ namespace Diagnostics::Sections::Radeon
 			tool.state = State::Starting;
 		}
 
-		const bool d3d12 = GraphicsAPI::BootMode() == GraphicsAPI::Mode::NativeD3D12;
+		const bool d3d12 = RenderGraph::Mode::NativeD3D12();
 		if (IsProfile(g_session)) {
 			// Each pipeline's registers and spills in the log, to read the profile's shaders against. The device enables them when it is made.
 			if (!::Switches::IsSet("DXVK_PIPELINE_STATS"))

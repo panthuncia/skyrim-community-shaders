@@ -203,8 +203,7 @@ namespace DCLF::Features::FirstPerson
 	{
 		const auto& f = FrameState();
 		const auto& c = a_coverage;
-		return c.main && c.on && f.latch && f.latchFrame == c.frame && c.epochsCovered && c.targetImported && !c.rebuildPending && c.mainResourcesCurrent &&
-		       !c.rebuildRequested;
+		return c.main && c.on && f.latch && f.latchFrame == c.frame && c.epochsCovered && c.targetImported && !c.rebuildPending && c.mainResourcesCurrent;
 	}
 
 	void CaptureRoot(Api::ViewRootCapture& a_capture)

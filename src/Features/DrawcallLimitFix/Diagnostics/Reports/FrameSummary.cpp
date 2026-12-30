@@ -1,6 +1,5 @@
 #include "FrameSummary.h"
 
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
@@ -25,8 +24,6 @@ std::vector<std::string> DCLF::Reports::FrameSummary()
 	const auto& draws = SceneRenderer::IndirectDraws::Get().GetStats();
 	lines.push_back(fmt::format("Indirect draws: {} drawn from {} records, {} epochs; culling tested {}, rejected {}",
 		draws.drawn, draws.records, draws.epochs, draws.cullTested, draws.cullRejected));
-	if (const auto& gpu = RenderGraphRuntime::Get().GpuTimingSummary(); !gpu.empty())
-		lines.push_back("GPU (ORG pass timestamps, last report):\n" + gpu);
 	const auto set = SceneRenderer::Scene::FrameView::Get().FrameClaims();
 	lines.push_back(fmt::format("DCLF set: {} members", set ? static_cast<std::uint32_t>(set->phases.size()) : 0u));
 	{

@@ -81,7 +81,7 @@ namespace SceneRenderer::Draws
 			std::array<std::uint32_t, 2> mainEpochs = NoEpochs<2>();
 			std::array<std::uint32_t, kShadowShapes> shadowEpochs = NoEpochs<kShadowShapes>();
 			std::array<ViewEpochs, kViews> views{};
-			Extensions::FrameOrders orders;
+			std::vector<std::uint32_t> epochOrder;
 			std::vector<std::string> triggers;
 			std::array<std::uint32_t, kMaxEpochs> epochTriggers{};
 			std::array<Api::TriggerId, static_cast<std::size_t>(CoreTrigger::Count)> coreTriggers{};
@@ -269,12 +269,7 @@ namespace SceneRenderer::Draws
 				if (a_state.views[v].epochs[0] == kNoEpoch)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule records no epoch for view {}", v));
 			a_state.epochCount = static_cast<std::uint32_t>(a_schedule.epochs.size());
-			auto& orders = a_state.orders;
-			orders.epochOrder = ResolveOrder(a_schedule, a_schedule.frameOrder, "frame order");
-			// The epochs with revision set are revision-driven.
-			for (const auto id : a_schedule.frameOrder)
-				if (const auto row = RowOf(a_schedule, id); row < a_schedule.epochs.size() && a_schedule.epochs[row].revision)
-					orders.revisionEpochs.push_back(a_schedule.epochs[row].segment);
+			a_state.epochOrder = ResolveOrder(a_schedule, a_schedule.frameOrder, "frame order");
 		}
 
 		/**
@@ -643,9 +638,9 @@ namespace SceneRenderer::Draws
 
 namespace SceneRenderer::Extensions
 {
-	const FrameOrders& ScheduledFrameOrders()
+	const std::vector<std::uint32_t>& ScheduledEpochOrder()
 	{
-		return Draws::State().orders;
+		return Draws::State().epochOrder;
 	}
 }
 

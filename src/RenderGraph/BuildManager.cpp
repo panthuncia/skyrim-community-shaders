@@ -45,8 +45,6 @@ namespace RenderGraph
 				switch (a_site) {
 				case org::services::BuildRefusalSite::Staging:
 					return "staging";
-				case org::services::BuildRefusalSite::Attach:
-					return "attach";
 				case org::services::BuildRefusalSite::StagedSet:
 					break;
 				}

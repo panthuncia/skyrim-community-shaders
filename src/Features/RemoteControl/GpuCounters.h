@@ -181,7 +181,7 @@ namespace GpuCounters
 	/**
 	 * @brief A range inside a graph pass (e.g. a part of DCLF's colour pass), in its VkCommandBuffer, when a capture selects a_name.
 	 * The profiler measures one nesting level, so select these names without the enclosing pass's. A timestamp trace takes it as a
-	 * nested range (Timestamps::Range::nested).
+	 * nested range (GpuTimingSource::RangeKind::Sub).
 	 * @return Whether it was pushed: pass it to PopCommandBufferRange in the same command buffer.
 	 */
 	bool PushCommandBufferRange(void* a_nativeCommandBuffer, const char* a_name);

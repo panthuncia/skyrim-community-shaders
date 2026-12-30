@@ -40,8 +40,8 @@ changes. So a pass's commands must not contain per-frame values. Those reach the
 2. **A hidden dependency is declared, not timed.** When a pass hands another a value while recording, or uses a resource through a raw descriptor,
    declare the use, or call `KeepOrder()` on both. Never fix an ordering fault with a frame count or a delay. Find the hook, event or declaration that
    is missing.
-3. **Name everything.** Resources are `"Feature::Name"`, clients `"cs.<feature>"`, passes `"cs.<feature>.<step>"`. RenderDoc, the schedule window and
-   the logs show the names.
+3. **Name everything.** Resources are `"Feature::Name"`, clients `"cs.<feature>"`, passes `"cs.<feature>.<step>"`. RenderDoc, the schedule and the logs
+   show the names.
 4. **A setup failure is fatal.** `Port<T>::BeginSetup` and every setup factory end the game with the port's name, so don't check them.
 5. **Clamp settings when they load.** They become part of a client's key or a program's defines, and a broken `.ini` must not crash the game.
 

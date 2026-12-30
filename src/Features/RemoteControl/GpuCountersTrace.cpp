@@ -4,8 +4,8 @@
 #	include "Utils/Switches.h"
 
 #	include "Features/RemoteControl/GpuCountersBackend.h"
-#	include "Features/RemoteControl/GpuTimestamps.h"
 #	include "Features/RemoteControl/TraceStatistics.h"
+#	include "RenderGraph/GpuTimingSource.h"
 
 #	include "Utils/FileSystem.h"
 
@@ -586,7 +586,7 @@ namespace GpuCounters::Trace
 					Sampling,
 				};
 				Phase phase = Phase::Waiting;
-				bool started = false;  // Timestamps::Start succeeded
+				bool started = false;  // GpuTimingSource::StartTrace succeeded
 				std::uint32_t settled = 0;
 				std::uint64_t samplingStart = 0, lastPresent = 0;
 				std::map<std::string, std::size_t> index;
@@ -835,26 +835,26 @@ namespace GpuCounters::Trace
 			return report;
 		}
 
-		const char* QueueName(Timestamps::Queue a_queue)
+		const char* QueueName(GpuTimingSource::Queue a_queue)
 		{
-			return a_queue == Timestamps::Queue::Graphics ? "graphics" : a_queue == Timestamps::Queue::Compute ? "compute" :
-			                                                                                                     "copy";
+			return a_queue == GpuTimingSource::Queue::Graphics ? "graphics" : a_queue == GpuTimingSource::Queue::Compute ? "compute" :
+			                                                                                                               "copy";
 		}
 
 		/// Adds a frame to the series: each selected range's time over all its occurrences, 0 without one.
-		void AddTimestampFrame(Runner& a_runner, const Timestamps::Frame& a_frame)
+		void AddTimestampFrame(Runner& a_runner, const GpuTimingSource::Frame& a_frame)
 		{
 			const auto& t = a_runner.request.t;
 			auto& run = a_runner.timestamps;
 			std::vector<std::pair<double, std::uint16_t>> current(run.series.size());
-			const auto addSeries = [&](const std::string& a_key, std::string a_range, Timestamps::Queue a_queue, bool a_nested, std::string a_group) -> std::size_t {
+			const auto addSeries = [&](const std::string& a_key, std::string a_range, GpuTimingSource::Queue a_queue, bool a_nested, std::string a_group) -> std::size_t {
 				const auto [found, inserted] = run.index.try_emplace(a_key, run.series.size());
 				if (inserted) {
 					Runner::Series series;
 					series.name = a_key;
 					series.range = std::move(a_range);
 					series.queue = QueueName(a_queue);
-					series.graphics = a_queue == Timestamps::Queue::Graphics;
+					series.graphics = a_queue == GpuTimingSource::Queue::Graphics;
 					series.nested = a_nested;
 					series.group = std::move(a_group);
 					series.times.assign(run.frames, 0.0);
@@ -867,32 +867,33 @@ namespace GpuCounters::Trace
 			// The template's range filter does not apply to spans.
 			for (const auto& span : t.spans) {
 				std::uint64_t first = UINT64_MAX, last = 0;
-				double usPerTick = 0.0;
-				for (const auto& range : a_frame.ranges)
-					if (range.queue == Timestamps::Queue::Graphics && range.endTick >= range.beginTick && range.beginTick &&
-						std::ranges::any_of(span.ranges, [&](const std::string& a_filter) { return detail::NameMatches(a_filter, range.name); })) {
-						first = std::min(first, range.beginTick);
-						last = std::max(last, range.endTick);
-						usPerTick = range.usPerTick;
-					}
+				for (const auto& epoch : a_frame.epochs)
+					for (const auto& range : epoch.ranges)
+						if (range.queue == GpuTimingSource::Queue::Graphics && range.Timed() &&
+							std::ranges::any_of(span.ranges, [&](const std::string& a_filter) { return detail::NameMatches(a_filter, range.name); })) {
+							first = std::min(first, range.beginTick);
+							last = std::max(last, range.endTick);
+						}
 				// A group name no group has: out of every group's sum and "other".
-				const auto at = addSeries("span:" + span.name, {}, Timestamps::Queue::Graphics, true, "(span)");
+				const auto at = addSeries("span:" + span.name, {}, GpuTimingSource::Queue::Graphics, true, "(span)");
 				if (first <= last) {
-					current[at].first = static_cast<double>(last - first) * usPerTick;
+					current[at].first = static_cast<double>(last - first) * a_frame.msPerTick * 1000.0;
 					current[at].second = 1;
 				}
 			}
-			for (const auto& range : a_frame.ranges) {
-				if (!t.ranges.empty() && !detail::MatchingFilter(t.ranges, range.name))
-					continue;
-				const bool graphics = range.queue == Timestamps::Queue::Graphics;
-				const auto key = graphics ? range.name : std::format("{} [{}]", range.name, QueueName(range.queue));
-				const auto at = addSeries(key, range.name, range.queue, range.nested, graphics ? GroupOf(t, range.name) : std::string{});
+			const auto addRange = [&](const GpuTimingSource::Range& a_range) {
+				if (!t.ranges.empty() && !detail::MatchingFilter(t.ranges, a_range.name))
+					return;
+				const bool graphics = a_range.queue == GpuTimingSource::Queue::Graphics;
+				const auto key = graphics ? a_range.name : std::format("{} [{}]", a_range.name, QueueName(a_range.queue));
+				const auto at = addSeries(key, a_range.name, a_range.queue, a_range.kind == GpuTimingSource::RangeKind::Sub, graphics ? GroupOf(t, a_range.name) : std::string{});
 				auto& [time, occurrences] = current[at];
-				time += range.us;
+				time += a_range.ms * 1000.0;
 				occurrences = static_cast<std::uint16_t>(std::min<std::uint32_t>(occurrences + 1u, 0xffffu));
-				run.series[at].replayed |= range.replayed;
-			}
+				run.series[at].replayed |= a_range.replayed;
+			};
+			for (const auto& epoch : a_frame.epochs)
+				std::ranges::for_each(epoch.ranges, addRange);
 			double total = 0.0;
 			for (std::size_t i = 0; i < run.series.size(); ++i) {
 				auto& series = run.series[i];
@@ -1053,7 +1054,7 @@ namespace GpuCounters::Trace
 		{
 			const bool timestamps = a_runner.request.t.timingSource == TimingSource::Timestamps;
 			if (timestamps)
-				Timestamps::Stop();
+				GpuTimingSource::StopTrace();
 			auto report = timestamps ? BuildTimestampReport(a_runner, a_error.empty()) : BuildReport(a_runner);
 			if (!a_error.empty()) {
 				report.success = false;
@@ -1202,21 +1203,20 @@ namespace GpuCounters::Trace
 			auto& run = a_runner.timestamps;
 			run.lastPresent = a_presents;
 			if (!run.started) {
-				std::string error;
-				if (!Timestamps::Start(error)) {
-					Finish(a_runner, error);
+				if (!GpuTimingSource::StartTrace()) {
+					Finish(a_runner, "the render graph is not active");
 					return;
 				}
 				run.started = true;
 			}
 			std::uint32_t dropped = 0;
-			auto frames = Timestamps::TakeFrames(dropped);
+			auto frames = GpuTimingSource::TakeTraceFrames(dropped);
 			if (run.phase == Runner::TimestampRun::Phase::Waiting) {
 				if (a_presents >= a_runner.firstDelay + t.timeoutFrames) {
 					Finish(a_runner, "the graph was not rebuilt with recording timestamps (no build point reached?)");
 					return;
 				}
-				if (a_presents < a_runner.firstDelay || !Timestamps::Ready()) {
+				if (a_presents < a_runner.firstDelay || !GpuTimingSource::TraceReady()) {
 					SetPhase(a_runner, a_presents < a_runner.firstDelay ? std::format("waiting for present {} (now {})", a_runner.firstDelay, a_presents) :
 																		  std::string("waiting for the graph's rebuild with recording timestamps"));
 					return;
@@ -1243,7 +1243,7 @@ namespace GpuCounters::Trace
 				return;
 			}
 			for (const auto& frame : frames) {
-				if (!frame.timedEpochs) {
+				if (!frame.Timed()) {
 					++run.untimed;
 					continue;
 				}

@@ -7,7 +7,6 @@
 
 #	include "Features/RemoteControl/GpuCountersBackend.h"
 #	include "Features/RemoteControl/GpuCountersTrace.h"
-#	include "Features/RemoteControl/GpuTimestamps.h"
 
 #	include "DxvkLoader.h"
 #	include "Features/RemoteControl/GpuCountersHost.h"
@@ -669,7 +668,6 @@ namespace GpuCounters
 	{
 		auto& profiler = Get();
 		++profiler.presents;
-		Timestamps::OnPresentEnd(profiler.presents);
 		QueueEnvironmentCapture(profiler);
 		Trace::OnPresentEnd(profiler.presents);
 		std::optional<std::pair<std::uint64_t, CaptureConfiguration>> pending;

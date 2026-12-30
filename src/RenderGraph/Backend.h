@@ -4,12 +4,9 @@
 
 #include <string>
 
-/** @brief Which BasicRHI backend the render graph runs on. */
+/** @brief The BasicRHI backend the device was made on, and what its draws need. Before the device exists, ask Mode.h. */
 namespace RenderGraph::Backend
 {
-	/** @brief The backend the graphics mode asks for (Mode.h). */
-	rhi::Backend Requested();
-
 	const char* Name(rhi::Backend a_backend);
 
 	void SetActive(rhi::Backend a_backend);

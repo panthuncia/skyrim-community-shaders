@@ -50,8 +50,7 @@ namespace SceneRenderer::Api
 		// View only: the view set's shape name (ViewShape::name), resolved to its set at install.
 		std::string_view viewSet;
 		std::string_view sharesWith;  // the epoch whose shape this one records against, or empty for its own
-		bool claims = false;   // the frame's claims need this epoch's recordings
-		bool revision = true;  // each submission carries the scene revision's recording
+		bool claims = false;          // the frame's claims need this epoch's recordings
 		// An earlier Main epoch that runs this epoch's passes, listed there as "<id>/<key>", such as the reflection's faces in the depth
 		// epoch. A hosted epoch has no segment, recording or submission of its own.
 		std::string_view hostedBy;

@@ -1064,8 +1064,7 @@ void State::PublishShaderDefines()
 	if (defines == *shaderDefines)
 		return;
 	shaderDefines = std::make_shared<const Defines>(std::move(defines));
-	shaderDefinesHistory.push_back(shaderDefines);
-	shaderDefinesRevision = shaderDefinesHistory.size();
+	++shaderDefinesRevision;
 	logger::info("Shader Defines compiled: {} (revision {})", compiled, shaderDefinesRevision);
 	JoinCommonDefines();
 }
@@ -1140,12 +1139,6 @@ std::uint64_t State::GetDefinesRevision()
 {
 	std::scoped_lock lock(shaderDefinesMutex);
 	return shaderDefinesRevision;
-}
-
-State::DefinesPtr State::GetDefinesAt(std::uint64_t a_revision)
-{
-	std::scoped_lock lock(shaderDefinesMutex);
-	return a_revision >= 1 && a_revision <= shaderDefinesHistory.size() ? shaderDefinesHistory[a_revision - 1] : nullptr;
 }
 
 bool State::IsDeveloperMode()

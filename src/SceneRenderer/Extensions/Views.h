@@ -50,7 +50,6 @@ namespace SceneRenderer::Api
 		bool targetImported = false;
 		bool rebuildPending = false;  // the main resources changed, so the view's wait for their next import
 		bool mainResourcesCurrent = false;
-		bool rebuildRequested = false;  // the graph is not built as the revision recorded it
 		std::uint32_t frame = 0;
 	};
 

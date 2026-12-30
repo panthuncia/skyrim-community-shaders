@@ -1,7 +1,5 @@
 #include "RenderGraph/Backend.h"
 
-#include "RenderGraph/Mode.h"
-
 #include <atomic>
 
 namespace RenderGraph::Backend
@@ -11,11 +9,6 @@ namespace RenderGraph::Backend
 		std::atomic<rhi::Backend> s_active{ rhi::Backend::Vulkan };
 		std::atomic<bool> s_d3d12StartInstance{ false };
 		std::atomic<bool> s_boundDrawRows{ false };
-	}
-
-	rhi::Backend Requested()
-	{
-		return Mode::NativeD3D12() ? rhi::Backend::D3D12 : rhi::Backend::Vulkan;
 	}
 
 	const char* Name(rhi::Backend a_backend)

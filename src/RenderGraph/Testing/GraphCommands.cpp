@@ -181,7 +181,7 @@ namespace RenderGraph::TestSupport
 			// "<range>|<range>...[#<samples>][@<metric>,...]": those ranges with NvPerf from the next frame, 3 samples by default.
 			AddGraphCommand("nvperf", StartNvPerf);
 			AddGraphCommand("ts-dump", [](const std::string& a_arg, std::string&) {
-				RenderGraphRuntime::RequestTimestampDump(ParseCount(a_arg));
+				GpuTimingSource::DumpEpochs(ParseCount(a_arg));
 				return true;
 			});
 			// What the next builds record.

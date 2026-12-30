@@ -132,6 +132,6 @@ namespace DCLF::Features::Reflection
 	{
 		// The faces are a snapshot component of this frame with their own frame constants, so no earlier commit has to be held.
 		const auto& c = a_coverage;
-		return c.main && c.epochsCovered && c.targetImported && !c.rebuildRequested;
+		return c.main && c.epochsCovered && c.targetImported;
 	}
 }

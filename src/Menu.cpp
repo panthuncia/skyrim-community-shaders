@@ -65,7 +65,6 @@
 #include "Features/PerformanceOverlay/ABTesting/ABTesting.h"
 #include "Features/ScreenshotFeature.h"
 #include "RenderGraph/MemoryWindow.h"
-#include "RenderGraph/ScheduleWindow.h"
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	Menu::ThemeSettings::PaletteColors,
@@ -912,7 +911,7 @@ void Menu::DrawSettings()
 	}
 	ImGui::End();
 
-	DrawRenderGraphWindows();
+	RenderGraphMemory::DrawWindow();
 
 	// After every watched feature has drawn; records the change an interaction that ended this frame made
 	undoHistory.EndFrame();
@@ -1572,10 +1571,4 @@ void Menu::DrawWeatherDetailsWindow()
 	if (!csEditor.WeatherDetailsWindow.Enabled || !csEditor.loaded)
 		return;
 	csEditor.RenderWeatherDetailsWindow(&csEditor.WeatherDetailsWindow.Enabled, !globals::features::performanceOverlay.settings.ShowWeatherPicker);
-}
-
-void Menu::DrawRenderGraphWindows()
-{
-	RenderGraphSchedule::DrawWindow();
-	RenderGraphMemory::DrawWindow();
 }

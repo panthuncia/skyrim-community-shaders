@@ -287,7 +287,7 @@ namespace SceneRenderer
 		/** @brief Whether the selected revision covers a_epoch and its graph still runs. True without revisions. */
 		bool EpochCovered(std::uint32_t a_epoch) const;
 		void DecideEpochCoverage(org::GraphHost* a_host);
-		void DecideViewCoverage(ViewKind a_kind, org::GraphHost* a_host, bool a_main, std::uint32_t a_frame);
+		void DecideViewCoverage(ViewKind a_kind, bool a_main, std::uint32_t a_frame);
 		void SubmitRevisionRecording(std::uint32_t a_epoch, const RevisionRecordings& a_recordings, std::size_t a_index);
 		std::string RevisionReport();
 		using FamilyPipelinesSet = std::array<const FamilyPipelines*, Extensions::kDrawFamilies>;

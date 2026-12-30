@@ -96,13 +96,8 @@ public:
 	};
 	static void SetEpochHooks(EpochHooks a_hooks);
 
-	/** @brief The frame's epochs as Segment values: in frame order, and those that are revision-driven. */
-	struct FrameConfig
-	{
-		std::vector<std::uint32_t> epochOrder, revisionEpochs;
-	};
-	/** @brief From DCLF's schedule, once before Initialize, which stops the game without it. */
-	static void ConfigureFrame(FrameConfig a_config);
+	/** @brief The scene renderer's epochs as Segment values, in frame order. Once before Initialize, which stops the game without it. */
+	static void ConfigureFrame(std::vector<std::uint32_t> a_epochOrder);
 
 	/** @brief Safe to call repeatedly. A failure stops the game. */
 	void Initialize();
@@ -155,9 +150,6 @@ public:
 
 	/** @brief Owner thread. Whether no DCLF epoch is requested or building, and each has a graph once builds have an input. True while inactive. */
 	bool BuildsSettled() const;
-
-	/** @brief Owner thread. Whether a requested rebuild leaves frames without the graph until built. */
-	bool RebuildRequestedUnstaged() const;
 
 	/** @brief Owner thread. Before the first present, builds every requested graph now; later it is a build point. */
 	bool BuildSetupGraphs(std::string_view a_caller);
@@ -219,10 +211,8 @@ public:
 	static org::services::PipelineRegistry* PipelineRegistry();
 	/** @brief Any thread. Rebuilds the live pipelines that use a_changedFile, or all, off the render thread (RenderGraph/PipelineVersions.h). */
 	static void RequestShaderReload(std::string_view a_changedFile = {}, bool a_force = false);
-	/** @brief Any thread. No defines reload is pending or running, and frames bind the newest pipeline versions. */
+	/** @brief Any thread. No shader reload is pending or running, and frames bind the newest pipeline versions. */
 	static bool DefinesReloadSettled();
-	/** @brief Any thread. The next a_epochs completed epochs log each graphics timestamp range in GPU order ("[TSDUMP]"). */
-	static void RequestTimestampDump(std::uint32_t a_epochs);
 
 	/** @brief The caller owns the image, and a_info.image.layout is its layout between uses. Any thread. Null when inactive or rejected. */
 	winrt::com_ptr<ID3D11Resource> WrapTexture(const rhi::Resource& a_image, const NativeTextureWrap& a_wrap, NativeResourceInfo& a_info,
@@ -234,51 +224,6 @@ public:
 
 	/** @brief Any thread. ReleaseAfterGpu at the frame's end. Freed at once when inactive. */
 	void ReleaseAtFrameEnd(std::shared_ptr<const void> a_owner);
-
-	/** @brief Totals each segment's GPU time from ORG's pass timestamps over a_frames frames. Render thread. */
-	void ReportGpuTimings(std::uint32_t a_frames, bool a_log);
-
-	/** @brief One line per segment, for the menu; empty before the first ReportGpuTimings. */
-	const std::string& GpuTimingSummary() const { return gpuTimingSummary; }
-
-	/** @brief One timed range of a captured epoch. */
-	struct CapturedPass
-	{
-		enum class Kind : std::uint8_t
-		{
-			Pass,        // on the graphics queue
-			Sub,         // a range inside its pass (BeginRecordingSubRange)
-			Barrier,     // around a pass
-			OtherQueue,  // on the compute or copy queue, with that queue's ticks
-		};
-		std::string name;
-		double inclusiveMs = 0.0;
-		double exclusiveMs = 0.0;  // Pass only: from the previous pass's end, so overlapping passes are not counted twice
-		Kind kind = Kind::Pass;
-		double beginMs = 0.0;  // on its queue's clock, the same for every epoch
-	};
-	struct CapturedEpoch
-	{
-		std::uint64_t renderFrame = 0;  // State::frameCount at the submission
-		Segment segment = Segment::Count;
-		double spanMs = 0.0;  // the graphics queue's first pass begin to last pass end
-		bool timed = false;
-		std::vector<CapturedPass> passes;
-	};
-
-	/** @brief Render thread. Times every pass from now on, which rebuilds the graphs, and collects epochs until EndCaptureTiming. */
-	void BeginCaptureTiming();
-
-	/** @brief Render thread. */
-	void EndCaptureTiming();
-
-	/** @brief Render thread. Whether an epoch (of a_segment) submitted since then has completed with pass timestamps. */
-	bool CaptureTimingReady(Segment a_segment) const;
-
-	bool CaptureTimingReady() const;
-
-	/** @brief Render thread. The epochs completed since the last call, in order. */
-	std::vector<CapturedEpoch> TakeCapturedEpochs();
 
 	/** @brief The feature that a pass or resource name belongs to ("cs.ssgi.blur"). Null for the engine's and CS's own. Any thread. */
 	static const char* FeatureOf(std::string_view a_name);
@@ -301,19 +246,17 @@ public:
 	/** @brief Any thread. */
 	static DeviceDescription Describe();
 
-	/** @brief From the last completed epoch, 0 before one. Any thread. */
+	/** @brief The graphics queue's timestamp period, 0 without a graph. Any thread. */
 	double GpuMillisecondsPerTick() const;
 
 	~RenderGraphRuntime();
 
 private:
-	/** @brief Render thread. Rebuilds the live pipelines that read a define changed between two of State's defines revisions. */
-	static void RequestDefinesReload(std::uint64_t a_from, std::uint64_t a_to);
 	RenderGraphRuntime() = default;
 	/** @brief Render thread, every frame: serves the reload, raises ShaderGeneration for new versions and releases unpinned ones. */
 	void ServicePipelineReload();
-	/** @brief Render owner, at Renderer::Begin. Logs every 600 frames how far the frame runs ahead of the GPU. */
-	void NoteFrameBegin(std::uint64_t a_frame);
+	/** @brief Render owner, at Renderer::Begin. */
+	void NoteFrameBegin();
 	/** @brief Render thread, every frame: drops ReleaseAfterGpu owners whose GPU work completed. */
 	void ServiceReleases();
 	[[noreturn]] void OnEpochFailed(std::uint32_t a_epoch, const std::string& a_error);
@@ -332,12 +275,10 @@ private:
 	void StartShaderCompiler();
 
 	std::unique_ptr<Impl> impl;
-	std::string gpuTimingSummary;
 	EpochCpuTotals epochTotals;
 	std::uint64_t pipelineGenerationPublished = 0;  // the newest generation the registry's Service published
 	std::uint64_t pipelineGenerationRaised = 0;     // the last ShaderGeneration written
 	double reloadProgressLoggedAt = 0.0;            // the running reload's age then
 	std::uint64_t definesRevisionSeen = 0;          // State's, at the last ServicePipelineReload
-	FrameConfig frameConfig;
-	bool frameConfigured = false;
+	std::vector<std::uint32_t> epochOrder;          // ConfigureFrame's; empty before
 };

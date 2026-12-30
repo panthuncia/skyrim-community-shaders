@@ -3,6 +3,7 @@
 #include "SectionsInternal.h"
 
 #include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/GpuTimingSource.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/Clocks.h"
 #include "Utils/Format.h"
@@ -34,8 +35,8 @@ namespace Diagnostics::Sections
 
 		struct GpuTimes
 		{
-			bool timed = false;                                     // whether the capture asked for them
-			std::vector<RenderGraphRuntime::CapturedEpoch> epochs;  // nothing past kMaxEpochs
+			bool timed = false;                                  // whether the capture asked for them
+			std::vector<GpuTimingSource::CapturedEpoch> epochs;  // nothing past kMaxEpochs
 			std::uint64_t epochsDropped = 0;
 		};
 		GpuTimes g_times;
@@ -49,7 +50,7 @@ namespace Diagnostics::Sections
 				g_times = {};
 				lastFrame = 0;
 				lastDeadline.reset();
-				RenderGraphRuntime::Get().BeginCaptureTiming();
+				GpuTimingSource::BeginCapture();
 				g_times.timed = on = true;
 			}
 
@@ -60,11 +61,10 @@ namespace Diagnostics::Sections
 				if (a_context.Ended())
 					return Finish(a_context);
 				// These are from before the window.
-				auto& runtime = RenderGraphRuntime::Get();
-				(void)runtime.TakeCapturedEpochs();
+				(void)GpuTimingSource::TakeCapturedEpochs();
 				// The main opaque epoch when the scene renderer draws: its kept recording is the one the switch must have rebuilt.
 				const bool ready =
-					TheScene().draws && TheScene().draws() ? runtime.CaptureTimingReady(RenderGraphRuntime::Segment::MainOpaque) : runtime.CaptureTimingReady();
+					TheScene().draws && TheScene().draws() ? GpuTimingSource::CaptureReady(RenderGraphRuntime::Segment::MainOpaque) : GpuTimingSource::CaptureReady();
 				if (ready)
 					a_context.Note("gpu timing", "ok");
 				else if (a_context.LastPoll())
@@ -90,7 +90,7 @@ namespace Diagnostics::Sections
 			void TurnOff()
 			{
 				if (std::exchange(on, false))
-					RenderGraphRuntime::Get().EndCaptureTiming();
+					GpuTimingSource::EndCapture();
 			}
 
 			void Take(Capture::Context& a_context)
@@ -100,7 +100,7 @@ namespace Diagnostics::Sections
 					return a_frame >= a_context.Start().renderFrame && (!a_context.Ended() || a_frame <= a_context.End().renderFrame);
 				};
 				if (on)
-					for (auto& epoch : RenderGraphRuntime::Get().TakeCapturedEpochs()) {
+					for (auto& epoch : GpuTimingSource::TakeCapturedEpochs()) {
 						if (!inWindow(epoch.renderFrame))
 							continue;
 						if (g_times.epochs.size() < kMaxEpochs)
@@ -235,7 +235,7 @@ namespace Diagnostics::Sections
 		}
 
 		using Segment = RenderGraphRuntime::Segment;
-		using PassKind = RenderGraphRuntime::CapturedPass::Kind;
+		using PassKind = GpuTimingSource::CapturedPass::Kind;
 
 		// The scene renderer's epochs, with the names frames.csv's columns use.
 		constexpr std::pair<Segment, const char*> kSegments[] = { { Segment::ZPrepass, "z_prepass" },

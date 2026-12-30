@@ -23,24 +23,15 @@ when both use a resource the graph does not know. Better: declare the use.
 ## Finding a missing declaration
 
 - `CS_ORG_SHUFFLE_PASSES=<seed>` shuffles the passes that nothing orders, always the same way for one seed. If the image changes, or synchronization
-  validation reports a hazard, some pass uses what it does not declare. Try a few seeds, then look in the window at the passes that use the resource.
+  validation reports a hazard, some pass uses what it does not declare. Try a few seeds, then look in the schedule at the passes that use the resource.
 - `undeclared access` warnings in `CommunityShaders.log` name descriptor indices a pass used without declaring them.
 
 A resource no pass writes cannot be read too early, so reading it needs no declaration.
 
-## The window
+## Reading the schedule
 
-In the CS menu, open Drawcall Limit Fix and click **Render graph schedule**. The graph traces its schedule only while this window or the DevBench tool
-asks for it, so the first frames can be empty.
+Each of these has every epoch's passes in order, their barriers and the waits between queues with their causes:
 
-- **Executable** picks an epoch. **Copy as text** copies it.
-- **Lanes** show one lane per queue, with a box per batch and its passes inside. An arrow goes from a batch to the one that waits for it.
-- **Hover** a pass for its accesses and barriers, a wait's dot for its causes (which pass, which resource, which hazard), a batch for its waits.
-  **Click** to keep it in the **Selection** tab.
-- **Resource filter** marks the passes that use a resource.
-- **Waits and causes** lists every wait.
-
-## The DevBench tool
-
-`communityshaders.schedule` gives the same data to a script. Its `action` is `enable` or `disable` (tracing), `json` (everything) or `text` (one
-executable by `label`, for example `epoch 3`, or all). Wait a frame after `enable`. `json` and `text` return an error while nothing has been traced.
+- `CS_ORG_GRAPH_RESOURCES_FRAME=<n>` writes them at frame n to `<log directory>/graph-trace-<frame>/epoch-<n>.txt`. The test command `graph-trace` does
+  the same at the next frame.
+- A [diagnostic capture](./diagnostic-capture.md) has them in `schedule/<epoch>.json`, with the resource behind each entry.

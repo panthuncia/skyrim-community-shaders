@@ -72,9 +72,7 @@ set(BASICTELEMETRY_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(BASICTELEMETRY_BUILD_ARTIFACTS OFF CACHE BOOL "" FORCE)
 set(OPENRENDERGRAPH_ENABLE_SUBMODULE_FALLBACK ON CACHE BOOL "" FORCE)
 set(OPENRENDERGRAPH_FORWARD_BASICRHI_DEP_OPTIONS OFF CACHE BOOL "" FORCE)
-# The menu's "Render graph schedule" window: Dear ImGui only, CS's imgui::imgui.
-set(OPENRENDERGRAPH_ENABLE_SCHEDULE_UI ON CACHE BOOL "" FORCE)
-# The menu's "Render graph memory" window: Dear ImGui and ImPlot.
+# The menu's "Render graph memory" window: CS's imgui::imgui and ImPlot.
 set(OPENRENDERGRAPH_ENABLE_MEMORY_UI ON CACHE BOOL "" FORCE)
 set(OPENRENDERGRAPH_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 
@@ -205,7 +203,6 @@ target_link_libraries(
     ${PROJECT_NAME}
     PRIVATE
         OpenRenderGraph::OpenRenderGraph
-        OpenRenderGraph::ScheduleUI
         OpenRenderGraph::MemoryUI
         BasicRHI::BasicRHI
 )
