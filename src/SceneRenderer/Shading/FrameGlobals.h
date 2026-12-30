@@ -43,13 +43,6 @@ namespace SceneRenderer
 		std::array<float, 3> colourClamp{ 1.0f, 1.0f, 1.0f };  // fLightingOutputColourClampPost{Lit,Env,Spec}
 	};
 
-	/** @brief A node of a root view's subtree, such as first person's, with its hidden bit now and at the engine's last culls of the view. */
-	struct RootSubtreeNode
-	{
-		const RE::NiAVObject* key = nullptr;
-		bool geometry = false, hidden = false, culled = false, saved = false;
-	};
-
 	/**
 	 * @brief The engine's frame globals the scene reads, captured once per game update by the frame start's game half, after the engine's
 	 * update and before the culls. Scene work reads the capture its frame carries, and the render thread its ticket's.

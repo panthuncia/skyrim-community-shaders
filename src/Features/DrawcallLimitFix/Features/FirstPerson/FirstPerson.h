@@ -53,7 +53,4 @@ namespace DCLF::Features::FirstPerson
 	void InstallHooks();
 	// Before any hook is written.
 	void PreflightHooks();
-
-	/** @brief The subtree's logs, on Core's root view events. */
-	void SubscribeRootViewChecks();
 }
