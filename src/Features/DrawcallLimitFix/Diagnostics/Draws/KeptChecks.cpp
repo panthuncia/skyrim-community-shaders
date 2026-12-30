@@ -194,7 +194,13 @@ namespace DCLF::Diagnostics
 		const std::size_t count = std::min(a_tables.objects.size(), a_tables.residentSlot.size());
 		before.resize(count, 0);
 		for (std::uint32_t slot = 0; slot < count; ++slot) {
-			const bool resident = a_tables.residentSlot[slot] && !(a_tables.objects[slot].flags & (kObjectNoBindings | kObjectFree));
+			const auto& object = a_tables.objects[slot];
+			bool resident = a_tables.residentSlot[slot] && !(object.flags & (kObjectNoBindings | kObjectFree));
+			// Water and particles have no shading of their own, so their sampled rows stay zero.
+			if (resident && object.pipelineIndex < a_tables.pipelines.size()) {
+				const auto family = KeyFamily(a_tables.pipelines[object.pipelineIndex].rasterFlags);
+				resident = family != Api::ProgramFamily::Water && family != Api::ProgramFamily::ParticleShader;
+			}
 			const bool unsampled = resident && (slot >= shading->size() || (*shading)[slot].written == 0);
 			if (resident)
 				parity.Check(!unsampled || !before[slot], [&] {
