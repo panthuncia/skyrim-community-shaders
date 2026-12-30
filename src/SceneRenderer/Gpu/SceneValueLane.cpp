@@ -111,7 +111,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			static thread_local Palette palette;
 			BindlessPlacement row{};
 			PlacementWrite write;
-			const PlacementRows::Turn turn = a_sample(a_geometry, row, write.moving, write.drawnIsWorld);
+			const PlacementRows::Turn turn = a_sample(a_geometry, row, write.drawnIsWorld);
 			std::memcpy(write.transform, &row, sizeof(write.transform));
 			write.worldUpdated = a_worldUpdated;
 			palette.clear();
@@ -192,7 +192,6 @@ namespace SceneRenderer::ScenePublish::ValueLane
 				auto& place = places->places[a_key];
 				std::ranges::copy(a_write.transform, place.transform);
 				place.turn = a_write.turnRows ? std::make_shared<const PlacementRows::TurnRows>(rows, rows + a_write.turnRows) : nullptr;
-				place.moving = a_write.moving;
 				place.drawnIsWorld = a_write.drawnIsWorld;
 				place.paletteAt = static_cast<std::uint32_t>(places->palettes.size());
 				place.paletteRows = count - a_write.turnRows;
@@ -419,12 +418,9 @@ namespace SceneRenderer::ScenePublish::ValueLane
 				std::ranges::copy(a_read.emissive, held.emissive);
 				return held;
 			} else if constexpr (std::is_same_v<W, PlacementWrite>) {
-				// The world and the bound. The previous world comes to rest without a write.
 				auto held = a_read;
-				if (a_held.worldUpdated) {
-					std::memcpy(held.transform, a_held.values.transform, 12 * sizeof(float));
-					std::memcpy(held.transform + 24, a_held.values.transform + 24, 4 * sizeof(float));
-				}
+				if (a_held.worldUpdated)
+					std::ranges::copy(a_held.values.transform, held.transform);
 				return held;
 			} else
 				return a_held;

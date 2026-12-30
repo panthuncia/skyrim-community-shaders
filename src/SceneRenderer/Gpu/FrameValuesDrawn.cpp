@@ -376,18 +376,17 @@ namespace SceneRenderer
 		}
 		if (!track) {
 			if (a_mode == kSampledPrevious) {
-				// A new first-person member: its sampled previous is what it starts from.
-				std::memcpy(a_held.world, row.previousWorld, sizeof(a_held.world));
+				// A new first-person member starts from its sample.
+				std::memcpy(a_held.world, row.world, sizeof(a_held.world));
 				std::memcpy(a_held.bound, row.bound, sizeof(a_held.bound));
 				std::memcpy(a_held.sunEntry, row.sunEntry, sizeof(a_held.sunEntry));
 			} else if (NotDrawnSince(drawn.rowSerial[a_slot]))
 				std::memcpy(a_held.world, a_held.previousWorld, sizeof(a_held.world));
 			track = &rowBlends.Make(a_slot, 1);
 			track->clock = clock;
-			// Held until the clock's previous sample, where the motion starts. A new first-person member whose sample has no motion has nothing to start
-			// from: seen from the previous sample's eye, its world would be off by the view's turn.
-			const bool appears = camera && a_mode == kSampledPrevious && std::memcmp(row.previousWorld, row.world, sizeof(row.world)) == 0;
-			if (const double until = appears ? 0.0 : HeldUntil(a_applying, clock); until > 0.0) {
+			// Held until the clock's previous sample, where the motion starts. A new first-person member has nothing to start from: seen from the
+			// previous sample's eye, its world would be off by the view's turn.
+			if (const double until = a_mode == kSampledPrevious ? 0.0 : HeldUntil(a_applying, clock); until > 0.0) {
 				auto& made = MadeTicket(a_applying);
 				InTicket start{ &made, static_cast<std::uint32_t>(made.rows.Grow(1)) };
 				made.rows[start.at] = a_held;

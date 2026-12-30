@@ -35,8 +35,8 @@ namespace SceneRenderer::WriterPublish
 		std::uint64_t serial = 0;  // one for each stay in the index
 	};
 
-	/** @brief FrameValues' sampler of a row's world, previousWorld and bound. Reads the engine. Returns the turn under billboards. */
-	using TransformFn = PlacementRows::Turn (*)(const RE::BSGeometry&, BindlessPlacement& a_row, bool& a_moving, bool& a_drawnIsWorld);
+	/** @brief FrameValues' sampler of a row's transform half. Reads the engine. Returns the turn under billboards. */
+	using TransformFn = PlacementRows::Turn (*)(const RE::BSGeometry&, BindlessPlacement& a_row, bool& a_drawnIsWorld);
 	void SetTransformSampler(TransformFn a_sample);
 
 	/** @brief The frame values chain. A writer's key (a reference or node) names the movers it publishes. Returns the index generation. */
@@ -95,7 +95,6 @@ namespace SceneRenderer::WriterPublish
 		const RE::BSGeometry* geometry = nullptr;  // a key
 		float transform[28]{};
 		PlacementRows::Turn turn;  // under billboards. transform then holds the unturned values
-		bool moving = false;
 		bool drawnIsWorld = false;    // LOD: the draw's previous world is the current one
 		std::uint32_t paletteAt = 0;  // in ActorRecord::palette
 		std::uint32_t paletteRows = 0;

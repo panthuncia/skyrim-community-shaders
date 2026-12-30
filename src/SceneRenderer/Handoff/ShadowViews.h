@@ -69,13 +69,13 @@ namespace SceneRenderer
 	}
 
 	/**
-	 * @brief The previous transform BSLightingShader::SetupGeometry (AE 107300) draws with. LOD techniques use the current one, since a
-	 * placed terrain LOD chunk keeps the previousWorld it was loaded with, the origin.
+	 * @brief Whether a geometry draws with no motion of its own. BSLightingShader::SetupGeometry (AE 107300) takes the current transform for the
+	 * previous one in the LOD techniques, since a placed terrain LOD chunk keeps the previousWorld it was loaded with, the origin.
 	 */
-	inline const RE::NiTransform& DrawnPreviousWorld(const RE::BSGeometry& a_geometry)
+	inline bool DrawnWithoutMotion(const RE::BSGeometry& a_geometry)
 	{
 		const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(a_geometry.GetGeometryRuntimeData().shaderProperty.get());
-		return lighting && (IsLodObject(*lighting, a_geometry) || IsLodLand(*lighting, a_geometry)) ? a_geometry.world : a_geometry.previousWorld;
+		return lighting && (IsLodObject(*lighting, a_geometry) || IsLodLand(*lighting, a_geometry));
 	}
 
 	/** @brief The engine's verdict on whether an object casts. Faded reads the material's alpha alone; the fade node's share is FadeStateCS's. */

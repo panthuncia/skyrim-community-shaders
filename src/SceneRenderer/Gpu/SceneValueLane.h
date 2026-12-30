@@ -60,13 +60,12 @@ namespace SceneRenderer::ScenePublish
 	{
 		float transform[28]{};
 		std::uint16_t turnRows = 0;  // of the bytes' rows
-		bool moving = false;
 		bool drawnIsWorld = false;
 		bool worldUpdated = false;
-		std::uint8_t unused[3]{};  // no padding, because the bytes up to here are hashed
+		std::uint8_t unused[4]{};  // no padding, because the bytes up to here are hashed
 		std::uint64_t hash = 0;    // with the rows'
 	};
-	static_assert(offsetof(PlacementWrite, unused) == 117 && sizeof(PlacementWrite) == 128);
+	static_assert(offsetof(PlacementWrite, unused) == 116 && sizeof(PlacementWrite) == 128);
 	/** @brief Which placement the lane has. Only its readers' copies hold the placement itself. */
 	struct PlacementSeen
 	{
@@ -79,7 +78,6 @@ namespace SceneRenderer::ScenePublish
 			worldUpdated(a_write.worldUpdated)
 		{
 			std::memcpy(values.transform, a_write.transform, sizeof(values.transform));
-			values.moving = a_write.moving;
 			values.drawnIsWorld = a_write.drawnIsWorld;
 			const auto* rows = reinterpret_cast<const std::array<float, 4>*>(a_rows.data());
 			const std::size_t count = a_rows.size() / sizeof(*rows);

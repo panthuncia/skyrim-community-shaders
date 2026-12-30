@@ -397,12 +397,11 @@ namespace SceneRenderer::WriterPublish
 								const auto& place = read->second;
 								std::ranges::copy(place.transform, geometry.transform);
 								geometry.turn = place.turn;
-								geometry.moving = place.moving;
 								geometry.drawnIsWorld = place.drawnIsWorld;
 								palette = std::span(t_read.palettes).subspan(place.paletteAt, place.paletteRows);
 							} else {
 								BindlessPlacement row;
-								geometry.turn = g_transform(*target, row, geometry.moving, geometry.drawnIsWorld);
+								geometry.turn = g_transform(*target, row, geometry.drawnIsWorld);
 								std::memcpy(geometry.transform, &row, sizeof(geometry.transform));
 							}
 							const bool skinned = target->GetGeometryRuntimeData().skinInstance != nullptr;
@@ -734,7 +733,7 @@ namespace SceneRenderer::WriterPublish
 						// order. Taken after, a slow read of a row another writer was changing could come out newest.
 						record.order = g_records.NextRead(target.geometry);
 						BindlessPlacement row;
-						record.turn = Actors::g_transform(*target.geometry, row, record.moving, record.drawnIsWorld);
+						record.turn = Actors::g_transform(*target.geometry, row, record.drawnIsWorld);
 						std::memcpy(record.transform, &row, sizeof(record.transform));
 						g_records.Found(target.geometry, record, target.serial, main, batch);
 					}

@@ -107,11 +107,11 @@ namespace SceneRenderer
 			a_out[3] = ForwardSortOrdinal(index, ordered == fading);
 		}
 
-		/** @brief World, previousWorld and bound. Returns the turn of a geometry under billboards. */
+		/** @brief World and bound, at rest: a drawn row's previous world is what was drawn. Returns the turn of a geometry under billboards. */
 		PlacementRows::Turn SampleTransformHalf(const RE::BSGeometry& a_geometry, BindlessPlacement& a_out)
 		{
 			StoreTransform(a_geometry.world, a_out.world);
-			StoreTransform(DrawnPreviousWorld(a_geometry), a_out.previousWorld);
+			std::ranges::copy(a_out.world, a_out.previousWorld);
 			a_out.bound[0] = a_geometry.worldBound.center.x;
 			a_out.bound[1] = a_geometry.worldBound.center.y;
 			a_out.bound[2] = a_geometry.worldBound.center.z;
@@ -120,14 +120,10 @@ namespace SceneRenderer
 		}
 
 		/** @brief For the actor family's publishes, on the writer's thread. */
-		PlacementRows::Turn SampleTransformPublished(const RE::BSGeometry& a_geometry, BindlessPlacement& a_row, bool& a_moving, bool& a_drawnIsWorld)
+		PlacementRows::Turn SampleTransformPublished(const RE::BSGeometry& a_geometry, BindlessPlacement& a_row, bool& a_drawnIsWorld)
 		{
-			auto turn = SampleTransformHalf(a_geometry, a_row);
-			const auto& previous = DrawnPreviousWorld(a_geometry);
-			a_drawnIsWorld = &previous == &a_geometry.world;
-			// The engine's culls write the worlds below a billboard, so they say nothing of its motion.
-			a_moving = !turn && std::memcmp(&a_geometry.world, &previous, sizeof(RE::NiTransform)) != 0;
-			return turn;
+			a_drawnIsWorld = DrawnWithoutMotion(a_geometry);
+			return SampleTransformHalf(a_geometry, a_row);
 		}
 	}
 

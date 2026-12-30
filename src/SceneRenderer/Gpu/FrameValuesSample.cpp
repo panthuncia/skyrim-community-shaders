@@ -68,12 +68,6 @@ namespace SceneRenderer
 			ApplyOtherHalf(a_scene, a_item.layerSlot != kNoObjectSlot, a_row, a_layer);
 		}
 
-		void ClearMotion(BindlessPlacement& a_row, BindlessPlacement& a_layer)
-		{
-			std::memcpy(a_row.previousWorld, a_row.world, sizeof(a_row.world));
-			std::memcpy(a_layer.previousWorld, a_layer.world, sizeof(a_layer.world));
-		}
-
 		/** @brief Never shrinks. */
 		template <class T>
 		void Grow(std::vector<T>& a_list, std::size_t a_size, const std::type_identity_t<T>& a_value = {})
@@ -526,16 +520,12 @@ namespace SceneRenderer
 			if (Stale(rowOwners, sample.slot, sample.slotGeneration) || (hasLayer && Stale(rowOwners, sample.layerSlot, sample.layerGeneration)) ||
 				(sample.boneRows && Stale(blockOwners, sample.boneOffset, sample.blockGeneration)))
 				continue;
-			BindlessPlacement row = sample.row, layer = sample.layer;
 			auto claim = ClaimOwner(rowOwners, sample.slot, sample.geometry, sample.slotGeneration);
 			if (hasLayer) {
 				const auto layerClaim = ClaimOwner(rowOwners, sample.layerSlot, sample.geometry, sample.layerGeneration);
 				claim.own = claim.own && layerClaim.own;
 				claim.continued = claim.continued && layerClaim.continued;
 			}
-			// A new owner's first sample has no motion.
-			if (!claim.continued)
-				ClearMotion(row, layer);
 			// As SampleListed.
 			const auto mode = claim.continued ? kDrawnPrevious : kSampledPrevious;
 			// The first-person skeleton steps with the main passes and blends in the first-person camera's space.
@@ -544,9 +534,9 @@ namespace SceneRenderer
 				if (WriteRow(a_out, a_slot, a_row, claim.own && !anchorMoved, { mode, clock, std::move(a_turn) }))
 					rows.Mark(a_slot);
 			};
-			write(sample.slot, row, RowTurn(sample.turn, sample.boneOffset, sample.boneRows));
+			write(sample.slot, sample.row, RowTurn(sample.turn, sample.boneOffset, sample.boneRows));
 			if (hasLayer)
-				write(sample.layerSlot, layer, RowTurn(sample.turn, 0, 0));
+				write(sample.layerSlot, sample.layer, RowTurn(sample.turn, 0, 0));
 			if (!sample.boneRows)
 				continue;
 			const auto at = PaletteRowsOf(sample.boneOffset, sample.boneRows);
@@ -769,9 +759,6 @@ namespace SceneRenderer
 				HideRow(row);
 				HideRow(layer);
 			}
-			// A new owner's first sample has no motion. The engine's previous transform is the origin for fresh 3D.
-			if (source.transform && !a_listed.continued)
-				ClearMotion(row, layer);
 		}
 		// The drawn rows take the previous transform the last render drew, so a repeated snapshot draws without motion and a render after skipped
 		// updates moves from what was really drawn. That goes for a row that keeps its last sample too: the sample's own previous transform is an
