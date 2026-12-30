@@ -778,6 +778,18 @@ namespace SceneRenderer::LoadHold
 		};
 
 		/**
+		 * @brief The message box's two tests for an open loading menu. The engine keeps a message box back while the loading menu is open, and asks for
+		 * the box only once, right after the close it posts at a load's end. A box kept back under a kept close would never open, and the script that
+		 * asked would wait for good. So a kept loading menu counts as closed here: the box opens above it, and the hold goes on below.
+		 */
+		template <int Site>
+		struct MessageBoxLoadingTest
+		{
+			static bool thunk(RE::UI* a_ui, const RE::BSFixedString& a_menu) { return !MenuKept() && func(a_ui, a_menu); }
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+
+		/**
 		 * @brief UI's test for an open menu that freezes the background (SE 79938 / AE 82075), for which Main::DrawFrame draws the world once.
 		 * Open when the world first draws, it would freeze it before DCLF's objects are there and no later frame would end the hold.
 		 */
@@ -800,10 +812,16 @@ namespace SceneRenderer::LoadHold
 		CodeCheck::RequireChainedCall("load hold", "the loading menu's close", close, REL::RelocationID(13530, 13631).address());
 		CodeCheck::RequireChainedCall("load hold", "the Mist Menu's fade-out", mistFade, REL::RelocationID(51456, 52317).address());
 		CodeCheck::RequireChainedCall("load hold", "the Mist Menu's hide", mistHide, REL::RelocationID(80077, 82180).address());
+		const auto menuOpen = REL::RelocationID(79937, 82074).address();
+		const auto boxQueued = REL::RelocationID(51422, 52271).address() + REL::Relocate(0x239, 0x2B6), boxShown = REL::RelocationID(51425, 52280).address() + 0x6F;
+		CodeCheck::RequireChainedCall("load hold", "a queued message box's test for the loading menu", boxQueued, menuOpen);
+		CodeCheck::RequireChainedCall("load hold", "an opening message box's test for the loading menu", boxShown, menuOpen);
 		stl::write_thunk_call<LoadingScreenStart>(start);
 		stl::write_thunk_call<LoadingMenuClose>(close);
 		stl::write_thunk_call<MistMenuFadeOut>(mistFade);
 		stl::write_thunk_call<MistMenuHide>(mistHide);
+		stl::write_thunk_call<MessageBoxLoadingTest<0>>(boxQueued);
+		stl::write_thunk_call<MessageBoxLoadingTest<1>>(boxShown);
 		stl::detour_thunk<QueuedMessage>(REL::RelocationID(80060, 82168));
 		logger::info("[DCLF] load hold installed: the loading menu stays up after each load until DCLF draws its objects");
 	}
