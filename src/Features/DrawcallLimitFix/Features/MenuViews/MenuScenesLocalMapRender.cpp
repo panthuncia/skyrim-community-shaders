@@ -46,28 +46,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				Water,   // waters[at]
 				Fog,     // objects[at], in the fog of war's own run
 			};
+			/** @brief One draw: its facts are in its batch's list. */
 			struct Entry
 			{
 				Batch batch = Batch::Object;
 				std::uint32_t at = 0;
-			};
-			struct Object
-			{
-				UtilityResult result;
-				ShapeFacts shape;
 				std::uint32_t name = 0;  // where names holds it
-			};
-			struct Land
-			{
-				LightingFacts facts;
 				ShapeFacts shape;
-				std::uint32_t name = 0;
-			};
-			struct WaterShape
-			{
-				WaterFacts facts;
-				ShapeFacts shape;
-				std::uint32_t name = 0;
 			};
 			/** @brief A geometry the copy could not take. The drawing half logs it. */
 			struct Refusal
@@ -85,9 +70,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			bool water = false;
 			bool fogOfWar = false;
 			std::vector<Entry> order;  // the draw order
-			std::vector<Object> objects;
-			std::vector<Land> lands;
-			std::vector<WaterShape> waters;
+			std::vector<UtilityResult> objects;
+			std::vector<LightingFacts> lands;
+			std::vector<WaterFacts> waters;
 			std::vector<Refusal> refusals;
 			std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> views;  // holds the views the facts name
 			std::string names{ "?", 2 };                                  // each ends with a zero
@@ -102,6 +87,19 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				const auto at = static_cast<std::uint32_t>(names.size());
 				names.append(name).push_back('\0');
 				return at;
+			}
+
+			/** @brief Appends a_geometry's draw, whose facts go to the end of a_list, a_batch's. */
+			template <class Facts>
+			void Add(Batch a_batch, const RE::BSGeometry& a_geometry, std::vector<Facts>& a_list, Facts&& a_facts)
+			{
+				order.push_back({ a_batch, static_cast<std::uint32_t>(a_list.size()), AddName(a_geometry), ShapeFactsOf(a_geometry) });
+				a_list.push_back(std::move(a_facts));
+			}
+
+			void Refuse(Batch a_batch, const RE::BSGeometry& a_geometry, NotDrawn a_why, std::string a_detail)
+			{
+				refusals.push_back({ a_batch, AddName(a_geometry), a_why, std::move(a_detail) });
 			}
 
 			void Hold(ID3D11ShaderResourceView* a_view)
@@ -133,52 +131,39 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		void CopyObject(const UtilityView& a_view, const RE::BSGeometry& a_geometry, LocalMapRequest& a_out)
 		{
 			const auto batch = a_view.view == View::LocalMapFog ? MapBatch::Fog : MapBatch::Object;
-			LocalMapRequest::Object object;
+			UtilityResult object;
 			std::string detail;
-			if (!ComputeUtility(a_view, a_geometry, object.result, detail)) {
+			if (!ComputeUtility(a_view, a_geometry, object, detail)) {
 				if (!detail.empty())
-					a_out.refusals.push_back({ batch, a_out.AddName(a_geometry), "its Utility constants could not be computed", std::move(detail) });
+					a_out.Refuse(batch, a_geometry, "its Utility constants could not be computed", std::move(detail));
 				return;
 			}
-			object.shape = ShapeFactsOf(a_geometry);
-			object.name = a_out.AddName(a_geometry);
-			a_out.Hold(object.result.texture);
-			a_out.order.push_back({ batch, static_cast<std::uint32_t>(a_out.objects.size()) });
-			a_out.objects.push_back(std::move(object));
+			a_out.Hold(object.texture);
+			a_out.Add(batch, a_geometry, a_out.objects, std::move(object));
 		}
 
 		void CopyLand(const RE::BSGeometry& a_geometry, LocalMapRequest& a_out)
 		{
-			LocalMapRequest::Land land;
-			auto& facts = land.facts;
+			LightingFacts facts;
 			std::string detail;
-			if (!LightingFactsOf(a_out.in, a_geometry, facts, detail)) {
-				a_out.refusals.push_back({ MapBatch::Land, a_out.AddName(a_geometry), "its Lighting constants could not be computed", std::move(detail) });
-				return;
-			}
+			if (!LightingFactsOf(a_out.in, a_geometry, facts, detail))
+				return a_out.Refuse(MapBatch::Land, a_geometry, "its Lighting constants could not be computed", std::move(detail));
 			// The land's only light is the sun, which the inputs hold by value.
 			facts.lights = {};
 			facts.state = LandStateOf(a_geometry);
-			land.shape = ShapeFactsOf(a_geometry);
-			land.name = a_out.AddName(a_geometry);
 			for (std::uint32_t i = 0; i < facts.material.textureCount; ++i)
 				a_out.Hold(facts.material.textures[i].view);
-			a_out.order.push_back({ MapBatch::Land, static_cast<std::uint32_t>(a_out.lands.size()) });
-			a_out.lands.push_back(std::move(land));
+			a_out.Add(MapBatch::Land, a_geometry, a_out.lands, std::move(facts));
 		}
 
 		void CopyWater(const RE::BSGeometry& a_geometry, LocalMapRequest& a_out)
 		{
-			LocalMapRequest::WaterShape water;
+			WaterFacts facts;
 			std::string detail;
-			if (!WaterFactsOf(a_geometry, water.facts, detail)) {
-				a_out.refusals.push_back({ MapBatch::Water, a_out.AddName(a_geometry), "its water constants could not be computed", std::move(detail) });
-				return;
-			}
-			water.shape = ShapeFactsOf(a_geometry);
-			water.name = a_out.AddName(a_geometry);
-			a_out.Hold(water.facts.normals);
-			a_out.waters.push_back(std::move(water));
+			if (!WaterFactsOf(a_geometry, facts, detail))
+				return a_out.Refuse(MapBatch::Water, a_geometry, "its water constants could not be computed", std::move(detail));
+			a_out.Hold(facts.normals);
+			a_out.Add(MapBatch::Water, a_geometry, a_out.waters, std::move(facts));
 		}
 
 		/**
@@ -211,6 +196,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			out->order.reserve(visible.size());
 			out->objects.reserve(visible.size());
 			const auto mapView = MapView(View::LocalMap, out->in);
+			std::vector<const RE::BSGeometry*> waters;
 			for (const auto* geometry : visible) {
 				switch (LocalMapPassOf(*geometry, View::LocalMap, scene.water)) {
 				case LocalMapPass::Utility:
@@ -220,17 +206,17 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					CopyLand(*geometry, *out);
 					break;
 				case LocalMapPass::Water:
-					CopyWater(*geometry, *out);
+					waters.push_back(geometry);
 					break;
 				case LocalMapPass::Tree:
-					out->refusals.push_back({ MapBatch::Object, out->AddName(*geometry), "tree LOD (BSDistantTreeShader), which the local map's port does not draw", {} });
+					out->Refuse(MapBatch::Object, *geometry, "tree LOD (BSDistantTreeShader), which the local map's port does not draw", {});
 					break;
 				default:
 					break;
 				}
 			}
-			for (std::uint32_t i = 0; i < out->waters.size(); ++i)
-				out->order.push_back({ MapBatch::Water, i });
+			for (const auto* geometry : waters)
+				CopyWater(*geometry, *out);
 
 			// The fog of war batch: its root's Utility passes in render mode 0x13, alpha only.
 			if (scene.fogOfWar && scene.fogRoot) {
@@ -253,33 +239,17 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			explicit LocalMapDraws(const LocalMapRequest& a_request) :
 				request(a_request), water(SampleLocalMapWater(a_request.in, a_request.water)), mapView(ViewFor(View::LocalMap)), fogView(ViewFor(View::LocalMapFog)) {}
 
-			/** @brief Appends a_entry's draw to a_run, whose land rows are at a_frame. Null when added, else why not. */
-			NotDrawn Add(const LocalMapRequest::Entry& a_entry, Run& a_run, std::uint32_t& a_frame, std::string& a_detail) const
+			/** @brief Appends a_entry's draw to a_run. Null when added, else why not. */
+			NotDrawn Add(const LocalMapRequest::Entry& a_entry, Run& a_run, std::string& a_detail) const
 			{
 				switch (a_entry.batch) {
 				case MapBatch::Land:
-					{
-						const auto& land = request.lands[a_entry.at];
-						return AddLand(request.in, land.facts, land.shape, a_run, a_frame, a_detail);
-					}
+					return AddLand(request.in, request.lands[a_entry.at], a_entry.shape, a_run, a_detail);
 				case MapBatch::Water:
-					{
-						const auto& shape = request.waters[a_entry.at];
-						return AddWater(water, shape.facts, shape.shape, mapView, a_run, a_detail);
-					}
+					return AddWater(water, request.waters[a_entry.at], a_entry.shape, mapView, a_run, a_detail);
 				default:
-					{
-						const auto& object = request.objects[a_entry.at];
-						return AddUtility(a_entry.batch == MapBatch::Fog ? fogView : mapView, object.result, object.shape, a_run, a_detail);
-					}
+					return AddUtility(a_entry.batch == MapBatch::Fog ? fogView : mapView, request.objects[a_entry.at], a_entry.shape, a_run, a_detail);
 				}
-			}
-
-			const char* NameAt(const LocalMapRequest::Entry& a_entry) const
-			{
-				return request.NameAt(a_entry.batch == MapBatch::Land  ? request.lands[a_entry.at].name :
-									  a_entry.batch == MapBatch::Water ? request.waters[a_entry.at].name :
-																		 request.objects[a_entry.at].name);
 			}
 
 		private:
@@ -296,16 +266,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			UtilityView mapView, fogView;
 		};
 
-		std::shared_ptr<Run> MapRun(View a_view)
+		/** @brief An empty run of a_batch's view. */
+		Run MapRun(MapBatch a_batch)
 		{
-			auto run = std::make_shared<Run>();
-			run->view = a_view;
-			return run;
+			return { .view = a_batch == MapBatch::Fog ? View::LocalMapFog : View::LocalMap, .targets = { kLocalMapSwapTarget, -1, -1 } };
 		}
 
 		struct MapDrawingState
 		{
-			std::uint64_t leftOut = 0;
 			// A plugin's map. The render thread keeps the newest one until it can draw all of it.
 			std::uint64_t newest = 0;  // the newest request taken from a ticket
 			std::shared_ptr<const LocalMapRequest> waiting;
@@ -329,16 +297,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		bool DrawLocalMap(const LocalMapRequest& a_request, bool a_whole, std::uint32_t* a_blockedBy)
 		{
 			ZoneScopedN("CS.LocalMap.Draw");
-			auto& state = MapDrawing();
 			QueueLocalMapPrograms();
 			const LocalMapDraws draws(a_request);
-			const auto map = MapRun(View::LocalMap), fog = MapRun(View::LocalMapFog);
-			std::uint32_t mapFrame = ~0u, fogFrame = ~0u;
+			const auto map = std::make_shared<Run>(MapRun(MapBatch::Object)), fog = std::make_shared<Run>(MapRun(MapBatch::Fog));
 			for (std::uint32_t i = 0; i < a_request.order.size(); ++i) {
 				const auto& entry = a_request.order[i];
-				const bool ofFog = entry.batch == MapBatch::Fog;
 				std::string detail;
-				const NotDrawn why = draws.Add(entry, ofFog ? *fog : *map, ofFog ? fogFrame : mapFrame, detail);
+				const NotDrawn why = draws.Add(entry, entry.batch == MapBatch::Fog ? *fog : *map, detail);
 				if (!why)
 					continue;
 				if (a_blockedBy && why.Waits()) {
@@ -346,10 +311,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					if (a_whole)
 						return false;
 				}
-				Refuse("local map", MapBatchName(entry.batch), draws.NameAt(entry), why, detail, state.leftOut);
+				Refuse("local map", MapBatchName(entry.batch), a_request.NameAt(entry.name), why, detail);
 			}
 			for (const auto& refusal : a_request.refusals)
-				Refuse("local map", MapBatchName(refusal.batch), a_request.NameAt(refusal.name), refusal.why, refusal.detail, state.leftOut);
+				Refuse("local map", MapBatchName(refusal.batch), a_request.NameAt(refusal.name), refusal.why, refusal.detail);
 
 			// The render clears kLOCAL_MAP_SWAP to (0, 0, 0, 1): only the fog of war writes alpha. The land and objects' pass clears its depth.
 			constexpr float kClear[4]{ 0.0f, 0.0f, 0.0f, 1.0f };
@@ -412,10 +377,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// The entry the last try stopped at, alone: until it can be drawn, the rest need not be tried.
 			if (state.blockedBy != ~0u && !state.repeated) {
 				const auto& entry = request->order[state.blockedBy];
-				Run probe{ .view = entry.batch == MapBatch::Fog ? View::LocalMapFog : View::LocalMap };
-				std::uint32_t frame = ~0u;
+				Run probe = MapRun(entry.batch);
 				std::string detail;
-				const NotDrawn why = LocalMapDraws(*request).Add(entry, probe, frame, detail);
+				const NotDrawn why = LocalMapDraws(*request).Add(entry, probe, detail);
 				if (why.Waits())
 					return;
 			}
