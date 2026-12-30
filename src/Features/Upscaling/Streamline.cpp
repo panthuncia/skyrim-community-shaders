@@ -245,7 +245,7 @@ static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid, bool a_opticalFlo
 
 bool Streamline::Initialize()
 {
-	// The graphics mode, since the device does not exist yet. On D3D12 everything runs but sl.fsr_g, which is Vulkan-only.
+	// The graphics mode, since the device does not exist yet.
 	const bool d3d12 = RenderGraph::Mode::NativeD3D12();
 
 	if (RenderDocLoaded()) {
