@@ -6,7 +6,6 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
-#include "SceneRenderer/Extensions/Triggers.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
@@ -17,8 +16,6 @@ namespace DCLF::Features::FirstPerson
 {
 	namespace
 	{
-		Api::TriggerId colourRender;
-
 		/** @brief Main::RenderPlayerView's call of Main::ClearMasks (SE 100410, AE 107128), in first person only. */
 		std::uintptr_t ClearMasksSite() { return REL::RelocationID(35560, 36559).address() + Util::VersionedRelocation::Select(0x8BE, 0x8CE, 0x8EB); }
 
@@ -36,7 +33,6 @@ namespace DCLF::Features::FirstPerson
 	void ColourDrawPoint()
 	{
 		RenderThreadBudget::Hook budget(RenderThreadBudget::Site::AfterOpaque);
-		Extensions::TriggerScope trigger(colourRender);
 		ExecuteColour();
 	}
 
@@ -59,9 +55,8 @@ namespace DCLF::Features::FirstPerson
 		HookSites::RequireSkippingCall("Main::RenderPlayerView's call of Main::ClearMasks", ClearMasksSite(), "while CS draws the game");
 	}
 
-	void InstallHooks(Api::InstallContext& a_context)
+	void InstallHooks()
 	{
-		colourRender = a_context.FindTrigger("fp.colour-render");
 		stl::write_thunk_call<ClearMasks>(ClearMasksSite());
 		NativeHooks::Reached<ClearMasks>("first person");
 	}

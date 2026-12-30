@@ -1,5 +1,4 @@
 // The frame's schedule. Passes run in list order, and a pass's own conditions decide whether it is added.
-// A trigger is the engine point an epoch is submitted at. Its owner's hook marks it active while its DCLF work runs.
 // A hosted epoch has a shape and passes but is no epoch of the render graph. Its keys sit in the host's list as "<id>/<key>" and the host
 // commits it. The diag.* anchors only exist for diagnostics.
 
@@ -18,15 +17,6 @@ namespace DCLF::Schedule
 
 		constexpr std::uint32_t SegmentOf(Segment a_segment) { return static_cast<std::uint32_t>(a_segment); }
 		constexpr std::uint32_t MainOf(Api::MainShape a_shape) { return static_cast<std::uint32_t>(a_shape); }
-
-		// In the order a frame reaches them.
-		constexpr Api::TriggerDef kTriggers[] = {
-			{ .id = "shadow-maps.after", .owner = "Features/Shadows/Engine", .where = "Main::RenderShadowMaps returned, the shadow views drawn and the occlusion maps set up before it (Deferred's Main_RenderShadowMaps hook)" },
-			{ .id = "depth.committed", .owner = "Core", .where = "the depth pass's world point (Main_RenderDepth, DepthPassDrawn), the views' work there with it" },
-			{ .id = "opaque.after", .owner = "Features/MainView", .where = "the main pass's opaque batches done (Deferred::WorldOpaqueEnd)" },
-			{ .id = "blended.draw", .owner = "Features/Forward", .where = "the main pass's blended draw (Forward's NativeBlendedDraw)" },
-			{ .id = "fp.colour-render", .owner = "Features/FirstPerson", .where = "the first-person view (FirstPerson's ColourDrawPoint)" },
-		};
 
 		// Ordering constraints that are not obvious from the list:
 		// - Portal queries run on the graphics queue, because phase 1's build reads their results at once.
@@ -153,34 +143,34 @@ namespace DCLF::Schedule
 		// In revision slot order, where an epoch's index is its row. The frame runs them in kFrameOrder.
 		// The main epochs decide the frame's claims, and the forward epoch too while its class is on, because only it draws its members.
 		constexpr Api::EpochDef kEpochs[] = {
-			{ .id = "main.depth", .label = "Z-prepass", .trigger = "depth.committed", .segment = SegmentOf(Segment::ZPrepass), .shape = Api::EpochShape::Main, .shapeIndex = MainOf(Api::MainShape::Depth), .claims = true, .passes = kMainDepth },
-			{ .id = "main.colour", .label = "colour", .trigger = "opaque.after", .segment = SegmentOf(Segment::MainOpaque), .shape = Api::EpochShape::Main, .shapeIndex = MainOf(Api::MainShape::Colour), .claims = true, .passes = kMainColour },
-			{ .id = "shadow", .label = "shadow", .trigger = "shadow-maps.after", .segment = SegmentOf(Segment::ShadowView), .shape = Api::EpochShape::Shadow, .shapeIndex = 0, .passes = kShadow },
+			{ .id = "main.depth", .label = "Z-prepass", .segment = SegmentOf(Segment::ZPrepass), .shape = Api::EpochShape::Main, .shapeIndex = MainOf(Api::MainShape::Depth), .claims = true, .passes = kMainDepth },
+			{ .id = "main.colour", .label = "colour", .segment = SegmentOf(Segment::MainOpaque), .shape = Api::EpochShape::Main, .shapeIndex = MainOf(Api::MainShape::Colour), .claims = true, .passes = kMainColour },
+			{ .id = "shadow", .label = "shadow", .segment = SegmentOf(Segment::ShadowView), .shape = Api::EpochShape::Shadow, .shapeIndex = 0, .passes = kShadow },
 			// Hosted by the depth epoch, which saves an epoch per frame with its barriers and latched copies.
-			{ .id = "reflection", .label = "reflection", .trigger = "depth.committed", .segment = SegmentOf(Segment::ZPrepass), .shape = Api::EpochShape::View, .viewSet = "reflection", .hostedBy = "main.depth" },
-			{ .id = "forward", .label = "forward", .trigger = "blended.draw", .segment = SegmentOf(Segment::Forward), .shape = Api::EpochShape::Main, .shapeIndex = MainOf(Api::MainShape::Colour), .sharesWith = "main.colour", .claims = true, .passes = kForward },
+			{ .id = "reflection", .label = "reflection", .segment = SegmentOf(Segment::ZPrepass), .shape = Api::EpochShape::View, .viewSet = "reflection", .hostedBy = "main.depth" },
+			{ .id = "forward", .label = "forward", .segment = SegmentOf(Segment::Forward), .shape = Api::EpochShape::Main, .shapeIndex = MainOf(Api::MainShape::Colour), .sharesWith = "main.colour", .claims = true, .passes = kForward },
 			// Hosted likewise, since the first-person camera is set in Main::Draw before RenderDepth.
-			{ .id = "fp.depth", .label = "first-person depth", .trigger = "depth.committed", .segment = SegmentOf(Segment::ZPrepass), .shape = Api::EpochShape::View, .viewSet = "first-person", .hostedBy = "main.depth" },
-			{ .id = "fp.colour", .label = "first-person colour", .trigger = "fp.colour-render", .segment = SegmentOf(Segment::FirstPerson), .shape = Api::EpochShape::View, .viewSet = "first-person", .sharesWith = "fp.depth", .passes = kFirstPersonColour },
+			{ .id = "fp.depth", .label = "first-person depth", .segment = SegmentOf(Segment::ZPrepass), .shape = Api::EpochShape::View, .viewSet = "first-person", .hostedBy = "main.depth" },
+			{ .id = "fp.colour", .label = "first-person colour", .segment = SegmentOf(Segment::FirstPerson), .shape = Api::EpochShape::View, .viewSet = "first-person", .sharesWith = "fp.depth", .passes = kFirstPersonColour },
 			// An epoch of its own: hosted by the depth epoch, it would double that epoch's recordings, and most frames bake no page.
 			// It reads the frame values the depth epoch uploads, and the Prepass anchor encodes what it draws.
-			{ .id = "terrain-vt", .label = "terrain bake", .trigger = "depth.committed", .segment = SegmentOf(Segment::TerrainBake), .shape = Api::EpochShape::View, .viewSet = "terrain-vt", .passes = kTerrainBake },
+			{ .id = "terrain-vt", .label = "terrain bake", .segment = SegmentOf(Segment::TerrainBake), .shape = Api::EpochShape::View, .viewSet = "terrain-vt", .passes = kTerrainBake },
 		};
 
 		// The order of a frame and of the host's async ticket loop. Hosted epochs are not in it.
 		constexpr std::string_view kFrameOrder[] = {
-			"shadow",
-			"main.depth",
-			"terrain-vt",
-			"main.colour",
-			"forward",
-			"fp.colour",
+			"shadow",       // after the shadow maps' views are set up
+			"main.depth",   // the depth pass
+			"terrain-vt",   // with the depth pass's work for views
+			"main.colour",  // after the main pass's opaque batches
+			"forward",      // the main pass's blended draw point
+			"fp.colour",    // the first-person view
 		};
 	}
 
 	const Api::FrameSchedule& Frame()
 	{
-		static constexpr Api::FrameSchedule kFrame{ kTriggers, kEpochs, kFrameOrder };
+		static constexpr Api::FrameSchedule kFrame{ kEpochs, kFrameOrder };
 		return kFrame;
 	}
 }

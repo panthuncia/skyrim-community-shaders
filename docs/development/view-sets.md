@@ -82,7 +82,7 @@ First person's `cull` is `None`: the bounds of a skinned weapon are not exact, a
 A set's epochs are rows of shape `View` in `src/Features/DrawcallLimitFix/Schedule/Frame.cpp` that give the set's name as `.viewSet`:
 
 ```cpp
-{ .id = "reflection", .label = "reflection", .trigger = "depth.committed", .segment = SegmentOf(Segment::ZPrepass),
+{ .id = "reflection", .label = "reflection", .segment = SegmentOf(Segment::ZPrepass),
   .shape = Api::EpochShape::View, .viewSet = "reflection", .hostedBy = "main.depth" },
 ```
 

@@ -61,7 +61,7 @@ namespace DCLF::Features::FirstPerson
 			a_context.RegisterCullHiddenSource({ .bit = Api::CullHiddenBit::Hidden, .nodes = &CullHiddenSkeleton });
 			a_context.RegisterReportLines({ .name = "first person", .point = Api::ReportPoint::AsyncWork, .text = &Lines });
 			SubscribeRootViewChecks();
-			InstallHooks(a_context);
+			InstallHooks();
 		}
 	}
 

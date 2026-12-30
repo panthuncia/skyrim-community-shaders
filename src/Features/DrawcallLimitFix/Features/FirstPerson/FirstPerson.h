@@ -50,7 +50,7 @@ namespace DCLF::Features::FirstPerson
 	void ColourDrawPoint();
 	std::string Report();
 
-	void InstallHooks(Api::InstallContext& a_context);
+	void InstallHooks();
 	// Before any hook is written.
 	void PreflightHooks();
 

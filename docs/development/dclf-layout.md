@@ -128,9 +128,7 @@ Casters are sorted by the engine's render mode and not by source, so a source ha
 
 `Schedule/Frame.cpp` is the whole frame on one page. It lists:
 
-- **Triggers**: the points of the frame at which epochs are submitted, each with its owner. The owner marks the trigger active with `Extensions::TriggerScope`
-  while it submits. An epoch that is submitted elsewhere is counted and logged.
-- **Epochs** (`Api::EpochDef`): an id, a trigger, a graph segment, the shape its passes draw, and its pass keys in order.
+- **Epochs** (`Api::EpochDef`): an id, a graph segment, the shape its passes draw, and its pass keys in order.
     - `sharesWith`: the epoch draws the shape of an earlier epoch. `forward` draws `main.colour`'s.
     - `hostedBy`: another epoch runs this one's passes. The reflection and first person's depth sit in `main.depth`, with keys such as `reflection/view.faces`.
     - `claims`: a frame draws the scene only when this epoch has a recording.
@@ -140,7 +138,7 @@ A pass is an `Api::PassDef`, registered with a key. Its key's prefix names the o
 is not needed. The `diag.*` keys are places where diagnostics can add passes.
 
 **To add a pass:** register the `PassDef`, and put its key in the epoch's list where it belongs. **To add an epoch:** add a `RenderGraphRuntime::Segment`, an epoch
-row with its place in `frameOrder`, and a trigger. A key that nobody registered, or a row that breaks the rules, fails the install with a message.
+row with its place in `frameOrder`, and a call that submits it at its point of the frame. A key that nobody registered, or a row that breaks the rules, fails the install with a message.
 
 ## The rules
 

@@ -32,7 +32,6 @@
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Extensions/ShadowEpochs.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
-#include "SceneRenderer/Extensions/Triggers.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/FrameData.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -677,7 +676,6 @@ namespace SceneRenderer
 
 	void FrameDriver::DepthCommitted()
 	{
-		Extensions::TriggerScope trigger(Draws::CoreTriggerOf(Draws::CoreTrigger::DepthCommitted));
 		// Late poses are parts a plugin hid after the shadow maps. Each upload starts on the plain rows, so every render of the ticket
 		// applies them, before the depth epoch.
 		if (ticket && ticket->latePosesConfirmed)

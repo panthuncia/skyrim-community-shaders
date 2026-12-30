@@ -5,7 +5,6 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Fatal.h"
-#include "SceneRenderer/Extensions/Triggers.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 
@@ -16,8 +15,6 @@ namespace DCLF::Features::MainView
 {
 	namespace
 	{
-		Api::TriggerId opaqueAfter;
-
 		/** @brief The main pass's bindings for this frame's colour epoch. Its formats were fixed at setup (DeclaredTargets). */
 		void BeforeOpaque()
 		{
@@ -30,15 +27,12 @@ namespace DCLF::Features::MainView
 		{
 			// This must come before Terrain Blending draws its held terrain. After it, a buried object would be missing from what the terrain
 			// blended onto, and the terrain's depth writes would fail DCLF's EQUAL test.
-			auto& draws = IndirectDraws::Get();
-			Extensions::TriggerScope trigger(opaqueAfter);
-			draws.ExecuteColour();  // the colour pass, against the depth written at the first draw
+			IndirectDraws::Get().ExecuteColour();  // the colour pass, against the depth written at the first draw
 		}
 	}
 
 	void RegisterPrimaryView(Api::InstallContext& a_context)
 	{
-		opaqueAfter = a_context.FindTrigger("opaque.after");
 		a_context.RegisterPrimaryView({ .beforeOpaque = &BeforeOpaque, .afterOpaque = &AfterOpaque });
 	}
 }

@@ -10,9 +10,6 @@ namespace DCLF::Features::Forward
 {
 	Api::Feature Feature();
 
-	/** @brief The trigger the blended draw point fires. Install time. */
-	void BindTrigger(Api::InstallContext& a_context);
-
 	/** @brief True when it drew the refraction normals, which the caller must then mark for the engine. Render thread, after the colour epoch. */
 	bool SubmitForwardEpoch();
 

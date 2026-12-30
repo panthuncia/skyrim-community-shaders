@@ -90,15 +90,15 @@ on to the next.
 
 An **epoch** is a part of the frame that is submitted at once. Epochs, their passes and their order are one table, `Schedule/Frame.cpp`:
 
-| Epoch                    | Trigger                | What it does                                                                                                                                              |
+| Epoch                    | Submitted              | What it does                                                                                                                                              |
 | ------------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `shadow`                 | `shadow-maps.after`    | Writes the frame values, culls and draws every shadow view and occlusion map                                                                              |
-| `main.depth`             | `depth.committed`      | Portals, cull, depth draws, depth pyramid, second cull and draws; grass and tree LOD culls; fades, tree wind; the ray scene's builds; visibility readback |
+| `shadow`                 | after the shadow maps  | Writes the frame values, culls and draws every shadow view and occlusion map                                                                              |
+| `main.depth`             | in the depth pass      | Portals, cull, depth draws, depth pyramid, second cull and draws; grass and tree LOD culls; fades, tree wind; the ray scene's builds; visibility readback |
 | `reflection`, `fp.depth` | hosted by `main.depth` | The water reflection's faces, first person's depth                                                                                                        |
-| `terrain-vt`             | `depth.committed`      | Extended Materials' terrain bake                                                                                                                          |
-| `main.colour`            | `opaque.after`         | Cull, decal sort, grass and foliage lighting, colour draws                                                                                                |
-| `forward`                | `blended.draw`         | Blended objects and refraction                                                                                                                            |
-| `fp.colour`              | `fp.colour-render`     | First person's colour                                                                                                                                     |
+| `terrain-vt`             | in the depth pass      | Extended Materials' terrain bake                                                                                                                          |
+| `main.colour`            | after the opaque pass  | Cull, decal sort, grass and foliage lighting, colour draws                                                                                                |
+| `forward`                | at the blended draw    | Blended objects and refraction                                                                                                                            |
+| `fp.colour`              | in first person's view | First person's colour                                                                                                                                     |
 
 - **Claims epochs.** The main and forward epochs decide the frame's claims (`EpochDef::claims`): a frame that claims an object must run the epoch
   that draws it.

@@ -50,8 +50,6 @@ namespace SceneRenderer::Api
 	public:
 		virtual FrameRowSetId RegisterFrameRowSet(const FrameRowSet& a_pool) = 0;
 		virtual void RegisterPass(const PassDef& a_pass) = 0;
-		/** @brief Finds a schedule trigger that the feature's hook marks active around its DCLF work. */
-		virtual TriggerId FindTrigger(std::string_view a_id) = 0;
 		virtual void RegisterPayloadProduct(const PayloadProduct& a_product) = 0;
 		virtual SceneResourcesId RegisterSceneResources(const SceneResources& a_resources) = 0;
 		virtual void RegisterCommitHook(const CommitHook& a_hook) = 0;

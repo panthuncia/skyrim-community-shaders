@@ -4,7 +4,6 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/Registry.h"
-#include "SceneRenderer/Extensions/Triggers.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
@@ -82,14 +81,7 @@ namespace SceneRenderer::Draws
 			std::array<std::uint32_t, kShadowShapes> shadowEpochs = NoEpochs<kShadowShapes>();
 			std::array<ViewEpochs, kViews> views{};
 			std::vector<std::uint32_t> epochOrder;
-			std::vector<std::string> triggers;
-			std::array<std::uint32_t, kMaxEpochs> epochTriggers{};
-			std::array<Api::TriggerId, static_cast<std::size_t>(CoreTrigger::Count)> coreTriggers{};
 		};
-
-		// In CoreTrigger's order. FrameDriver marks them.
-		constexpr std::string_view kCoreTriggers[] = { "depth.committed" };
-		static_assert(std::size(kCoreTriggers) == static_cast<std::size_t>(CoreTrigger::Count));
 
 		Executor& State()
 		{
@@ -197,10 +189,10 @@ namespace SceneRenderer::Draws
 				// A hosted epoch's passes ride in its host's recordings.
 				const auto host = RowOf(a_schedule, epoch.hostedBy);
 				if (host >= a_row || a_state.traits[host].shape != ShapeKind::Main || a_state.traits[host].sharesWith != kNoEpoch || a_state.traits[host].hostedBy != kNoEpoch ||
-					shape != ShapeKind::View || !epoch.sharesWith.empty() || !epoch.passes.empty() || a_schedule.epochs[host].trigger != epoch.trigger ||
+					shape != ShapeKind::View || !epoch.sharesWith.empty() || !epoch.passes.empty() ||
 					a_schedule.epochs[host].segment != epoch.segment)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule's epoch {} is hosted by {}, which is not an earlier Main epoch of its own of its trigger and "
-																		   "segment, or it is no View epoch of its own with its passes in the host's list",
+					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule's epoch {} is hosted by {}, which is not an earlier Main epoch of its own of its segment, "
+																		   "or it is no View epoch of its own with its passes in the host's list",
 																   epoch.id, epoch.hostedBy));
 				traits.hostedBy = host;
 				a_state.traits[host].hostsMask |= 1u << a_row;
@@ -230,34 +222,11 @@ namespace SceneRenderer::Draws
 				a_state.views[shapeIndex].segments = { traits.segment, traits.segment };
 		}
 
-		/** @brief Each trigger is there, once, and used. */
-		void ResolveTriggers(Executor& a_state, const Api::FrameSchedule& a_schedule)
-		{
-			const auto& triggers = a_schedule.triggers;
-			for (std::uint32_t row = 0; row < triggers.size(); ++row) {
-				if (triggers[row].id.empty() || FindTrigger(a_schedule, triggers[row].id, "the schedule").index != row)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule's trigger {} has no id, or one another trigger has", triggers[row].id));
-				a_state.triggers.emplace_back(triggers[row].id);
-			}
-			std::vector<bool> used(triggers.size(), false);
-			for (std::uint32_t row = 0; row < a_schedule.epochs.size(); ++row) {
-				const auto trigger = FindTrigger(a_schedule, a_schedule.epochs[row].trigger, fmt::format("the schedule's epoch {}", a_schedule.epochs[row].id));
-				a_state.epochTriggers[row] = trigger.index;
-				used[trigger.index] = true;
-			}
-			for (std::uint32_t row = 0; row < triggers.size(); ++row)
-				if (!used[row])
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule's trigger {} is named by no epoch", triggers[row].id));
-			for (std::size_t i = 0; i < a_state.coreTriggers.size(); ++i)
-				a_state.coreTriggers[i] = FindTrigger(a_schedule, kCoreTriggers[i], "Core");
-		}
-
 		void ResolveEpochs(Executor& a_state, const Api::FrameSchedule& a_schedule)
 		{
 			CheckEpochIds(a_schedule);
 			for (std::uint32_t row = 0; row < a_schedule.epochs.size(); ++row)
 				ResolveEpochTraits(a_state, a_schedule, row);
-			ResolveTriggers(a_state, a_schedule);
 			// Core records every main, shadow and view shape.
 			const auto require = [](std::span<const std::uint32_t> a_epochs, std::string_view a_shape) {
 				if (const auto missing = std::ranges::find(a_epochs, kNoEpoch); missing != a_epochs.end())
@@ -325,16 +294,6 @@ namespace SceneRenderer::Draws
 		state.passes.push_back({ std::string(a_pass.key), std::string(a_pass.passName), std::string(a_who), a_pass.kind, a_pass.queue, a_pass.make, a_pass.emit,
 			a_pass.setup, a_pass.latchWord, a_pass.animatedRows, a_pass.frameRows, a_pass.cpuPipeline, a_pass.recordAtExecution, a_pass.gpuLate,
 			a_pass.passName.find(kViewToken) != std::string_view::npos, a_pass.present });
-	}
-
-	Api::TriggerId FindTrigger(const Api::FrameSchedule& a_schedule, std::string_view a_id, std::string_view a_who)
-	{
-		std::uint32_t row = 0;
-		while (row < a_schedule.triggers.size() && a_schedule.triggers[row].id != a_id)
-			++row;
-		if (a_id.empty() || row == a_schedule.triggers.size())
-			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} names trigger {}, which the schedule has not", a_who, a_id));
-		return { row };
 	}
 
 	void ResolveSchedule(const Api::FrameSchedule& a_schedule)
@@ -456,22 +415,6 @@ namespace SceneRenderer::Draws
 		return frameRows ? frameRows() : Api::FrameRows{};
 	}
 
-	Api::TriggerId CoreTriggerOf(CoreTrigger a_trigger)
-	{
-		return State().coreTriggers[static_cast<std::size_t>(a_trigger)];
-	}
-
-	std::uint32_t EpochTrigger(std::uint32_t a_epoch)
-	{
-		return State().epochTriggers[a_epoch];
-	}
-
-	std::string_view TriggerName(std::uint32_t a_trigger)
-	{
-		const auto& triggers = State().triggers;
-		return a_trigger < triggers.size() ? std::string_view(triggers[a_trigger]) : std::string_view("none");
-	}
-
 	std::uint32_t EpochCount()
 	{
 		return State().epochCount;
@@ -573,7 +516,7 @@ namespace SceneRenderer::Draws
 				logger::error("[DCLF] a graph build gathered its passes without a build state; its epochs get no passes");
 			return;
 		}
-		// The CPU pipeline's sites draw at their triggers, so its graph keeps only CPU-pipeline passes, all on the graphics queue.
+		// The CPU pipeline's sites draw at their epochs' points, so its graph keeps only CPU-pipeline passes, all on the graphics queue.
 		const auto& conditions = build->Conditions();
 		const bool cpu = conditions.cpuPipeline;
 		const auto cpuPass = [](const PassEntry& a_entry) { return a_entry.cpuPipeline && a_entry.make; };

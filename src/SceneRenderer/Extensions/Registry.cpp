@@ -281,7 +281,6 @@ namespace SceneRenderer::Extensions
 			}
 
 			void RegisterPass(const Api::PassDef& a_pass) override { Draws::RegisterPassDef(a_pass, feature); }
-			Api::TriggerId FindTrigger(std::string_view a_id) override { return Draws::FindTrigger(*schedule, a_id, feature); }
 
 			void RegisterPayloadProduct(const Api::PayloadProduct& a_product) override
 			{
@@ -1114,7 +1113,6 @@ namespace SceneRenderer::Extensions
 			}
 
 			std::string_view feature;
-			const Api::FrameSchedule* schedule = nullptr;
 
 		private:
 			// The slot of a_name in a_needs. A name needed twice has one slot.
@@ -1162,7 +1160,6 @@ namespace SceneRenderer::Extensions
 		Draws::RegisterCorePasses();
 		lists.materialPorts[lists.materialPortCount++] = CoreLightingPort();
 		Context context(lists);
-		context.schedule = &a_schedule;
 		for (const auto& feature : a_features) {
 			context.feature = feature.name;
 			if (feature.install)
