@@ -45,7 +45,6 @@ namespace Snapshot
 			const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
 			if (!sky)
 				return;
-			a_core.hasSky = true;
 			a_core.hideSky = sky->flags.any(RE::Sky::Flags::kHideSky);
 			a_core.fullSky = sky->mode.get() == RE::Sky::Mode::kFull;
 			const auto& skySync = globals::features::skySync;

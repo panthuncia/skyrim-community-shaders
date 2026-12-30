@@ -59,12 +59,8 @@ namespace Snapshot
 		bool loading = false;
 		bool map = false;
 		bool stats = false;
-		bool console = false;
 		bool freezesBackground = false;  // MenuManager's test, as Main::DrawFrame asks it
 		bool paused = false;
-		std::uint32_t open = 0;  // menus on the stack
-
-		bool operator==(const MenuStates&) const = default;
 	};
 
 	struct CameraView

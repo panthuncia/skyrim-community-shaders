@@ -218,10 +218,8 @@ namespace Snapshot
 			menus.loading = Util::MenuState::Open(Menu::Loading);
 			menus.map = Util::MenuState::Open(Menu::Map);
 			menus.stats = Util::MenuState::Open(Menu::Stats);
-			menus.console = Util::MenuState::Open(Menu::Console);
 			menus.freezesBackground = a_mainThread && FreezesBackground(ui);
 			menus.paused = ui->GameIsPaused();
-			menus.open = ui->menuStack.size();
 			return menus;
 		}
 
