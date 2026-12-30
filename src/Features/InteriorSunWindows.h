@@ -18,12 +18,6 @@ namespace RE
 namespace InteriorSunWindows
 {
 	/**
-	 * @brief Whether the window shadows' passes and shader code (INTERIOR_SUN_WINDOWS) are there. While Settings::WindowShadows is off
-	 * they draw and hold nothing.
-	 */
-	bool Wanted();
-
-	/**
 	 * @brief A property's rule code, 5 bits: 0 for no rule, 1 and 2 for any rule without mesh lists (2 is transmitOnly), 3 to 29
 	 * for one rule with mesh lists each, and 30 and 31 for the listed rules past those (31 is transmitOnly), which share a code.
 	 */

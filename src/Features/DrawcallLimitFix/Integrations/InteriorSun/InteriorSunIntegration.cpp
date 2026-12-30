@@ -98,13 +98,11 @@ namespace DCLF::Integrations::InteriorSun
 
 		void Install(Api::InstallContext& a_context)
 		{
-			if (globals::features::interiorSun.loaded) {
-				Extensions::SunCasters().culling = &CullCasters;
-				Extensions::SunCasters().sunlitInterior = &SunlitInterior;
-			}
 			WindowEntries::RegisterPasses(a_context);
-			if (!InteriorSunWindows::Wanted())
+			if (!globals::features::interiorSun.loaded)
 				return;
+			Extensions::SunCasters().culling = &CullCasters;
+			Extensions::SunCasters().sunlitInterior = &SunlitInterior;
 			::DCLF::Features::Shadows::Native::SetSunCascadeHold(&HoldCascades);
 			a_context.RegisterPropertyBits({ .name = "window rule", .bits = kPaneRule, .capture = &CaptureRule, .ports = true });
 			ownEmitExtra = a_context.DeclareGeometryExtra(InteriorSunWindows::kOwnEmitExtra);

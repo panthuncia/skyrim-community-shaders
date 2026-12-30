@@ -151,6 +151,9 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		/** @brief How many entry maps are used: one per slice of the engine's cascade maps, which are two without the distant one. */
 		std::uint32_t MapsOf(const RenderGraph::Frame::Vars::ShadowMapShape& a_shape) { return std::min(a_shape.slices, kCascades); }
 
+		// While Settings::WindowShadows is off the passes draw and hold nothing.
+		bool Loaded() { return globals::features::interiorSun.loaded; }
+
 		bool Active()
 		{
 			const auto& sun = globals::features::interiorSun;
@@ -731,10 +734,10 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 
 	void RegisterPasses(Api::InstallContext& a_context)
 	{
-		Openings::RegisterPasses(a_context, &InteriorSunWindows::Wanted);
-		a_context.RegisterPass({ .key = "interior-sun.window-entries", .passName = "cs.dclf.shadow.window-entries", .kind = Api::PassKind::Render, .make = &MakeEntries, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &InteriorSunWindows::Wanted });
-		a_context.RegisterPass({ .key = "interior-sun.window-depth", .passName = "cs.dclf.shadow.window-depth", .kind = Api::PassKind::Render, .make = &MakeDepth, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &InteriorSunWindows::Wanted });
-		a_context.RegisterPass({ .key = "interior-sun.window-close", .passName = "cs.dclf.shadow.window-close", .kind = Api::PassKind::Render, .make = &MakeClose, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &InteriorSunWindows::Wanted });
+		Openings::RegisterPasses(a_context, &Loaded);
+		a_context.RegisterPass({ .key = "interior-sun.window-entries", .passName = "cs.dclf.shadow.window-entries", .kind = Api::PassKind::Render, .make = &MakeEntries, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &Loaded });
+		a_context.RegisterPass({ .key = "interior-sun.window-depth", .passName = "cs.dclf.shadow.window-depth", .kind = Api::PassKind::Render, .make = &MakeDepth, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &Loaded });
+		a_context.RegisterPass({ .key = "interior-sun.window-close", .passName = "cs.dclf.shadow.window-close", .kind = Api::PassKind::Render, .make = &MakeClose, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &Loaded });
 	}
 
 	void Install(Api::InstallContext& a_context)
