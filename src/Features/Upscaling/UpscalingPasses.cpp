@@ -44,6 +44,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <mutex>
 #include <optional>
@@ -73,11 +74,6 @@ namespace
 	constexpr const char* kSharpenShader = "Upscaling/RCASCS.hlsl";
 	constexpr std::int32_t kOrderBase = 100;
 	constexpr std::int32_t kEvaluateOrder = kOrderBase - 10;
-
-	// What a frame queues for the Upscale anchor. kEvaluate: the evaluate, which writes the display pair's colour.
-	// kDisplayDepth: only makes the run draw. The display client opens its depth draw in every run it commits.
-	constexpr std::uint32_t kDisplayDepth = 1u << 1;
-	constexpr std::uint32_t kEvaluate = 1u << 2;
 
 	// The display pair's gated fill: colour, opened on runs the upscaler did not write it, and the sampled depth.
 	constexpr std::uint32_t kDisplayColourEntry = 0;
@@ -172,9 +168,7 @@ struct UpscalingPasses::Impl
 	FrameAnchors::Texture taaMask, normals, normalsSwap;
 
 	// Render thread.
-	std::uint32_t queued = 0;
-	std::uint64_t ranFrame = ~0ull;  // the render frame whose Upscale anchor ran
-	// The frame's SDK calls, which the clients' commits store for their runs.
+	// The frame's SDK calls, which the clients' commits store for their runs. Run lets go of the evaluate.
 	std::shared_ptr<const SdkWork> evaluate;
 	std::shared_ptr<const SdkRuns> inputsRuns;
 	std::shared_ptr<const SdkWork> inputsWork;
@@ -398,7 +392,7 @@ namespace
 			a_impl.sharpenSource->Register(a_graph);
 		};
 		a_evaluate.declared = [] { return RenderGraph::Engine::PostChain::Current().upscaler; };
-		a_evaluate.active = [&a_impl] { return (a_impl.queued & kEvaluate) != 0; };
+		a_evaluate.active = [&a_impl] { return a_impl.evaluate != nullptr; };
 		a_evaluate.commit = [&a_impl, runs, a_sharpen](const FrameAnchors::Point&) {
 			const auto run = RenderGraph::RunGate::Current();
 			runs->Store(run, a_impl.evaluate);
@@ -421,7 +415,7 @@ namespace
 	*/
 	bool Upscales(const Impl& a_impl)
 	{
-		return (a_impl.queued & kEvaluate) && FrameAnchors::Place(kEvaluateClientId, FrameAnchors::Anchor::Upscale).draws;
+		return a_impl.evaluate && FrameAnchors::Place(kEvaluateClientId, FrameAnchors::Anchor::Upscale).draws;
 	}
 
 	/** @brief How the display client fills the display pair, which everything after the upscale reads. */
@@ -712,7 +706,6 @@ bool UpscalingPasses::QueueEvaluate(std::string a_label, EvaluateRecord a_record
 	if (!IsActive())
 		return false;
 	impl->evaluate = std::make_shared<const SdkWork>(SdkWork{ std::move(a_label), std::move(a_record) });
-	impl->queued |= kEvaluate;
 	return true;
 }
 
@@ -733,85 +726,27 @@ bool UpscalingPasses::QueueFrameGenInputs(std::string a_label, EvaluateRecord a_
 	return ran;
 }
 
-void UpscalingPasses::QueueDisplayDepth()
-{
-	if (IsActive())
-		impl->queued |= kDisplayDepth;
-}
-
 namespace
 {
-	/** @brief The render thread writes, the flicker watch reads: a diagnostic, so relaxed. */
-	struct FrameTrace
-	{
-		std::atomic<std::uint64_t> frame{ UINT64_MAX };
-		std::atomic<std::uint32_t> bits{ 0 };
-		std::atomic<std::uint32_t> queued{ 0 };
-		std::atomic<std::int32_t> status{ -1 };
-	};
-	std::array<FrameTrace, 256> g_traces;
-
-	FrameTrace& TraceOfCurrent()
-	{
-		const auto frame = Snapshot::Render().frame;
-		auto& trace = g_traces[frame % g_traces.size()];
-		if (trace.frame.exchange(frame, std::memory_order_relaxed) != frame) {
-			trace.bits.store(0, std::memory_order_relaxed);
-			trace.queued.store(0, std::memory_order_relaxed);
-			trace.status.store(-1, std::memory_order_relaxed);
-		}
-		return trace;
-	}
-}
-
-void UpscalingPasses::Trace(std::uint32_t a_bits)
-{
-	TraceOfCurrent().bits.fetch_or(a_bits, std::memory_order_relaxed);
+	/** @brief The last render frames' outcomes: the frame plus one, then eight bits of outcome. The render thread writes, a diagnostic reads. */
+	std::array<std::atomic<std::uint64_t>, 256> g_outcomes{};
 }
 
 std::string UpscalingPasses::DescribeFrame(std::uint64_t a_frame)
 {
-	const auto& trace = g_traces[a_frame % g_traces.size()];
-	if (trace.frame.load(std::memory_order_relaxed) != a_frame)
-		return fmt::format("render frame {}: not traced", a_frame);
-	constexpr std::array<const char*, 7> kNames{ "post-hook", "sdk", "suspended", "evaluate-scheduled", "performed", "evaluate-ready", "run-upscale" };
-	const auto bits = trace.bits.load(std::memory_order_relaxed);
-	std::string text;
-	for (std::size_t i = 0; i < kNames.size(); ++i)
-		if (bits & (1u << i))
-			text += fmt::format("{}{}", text.empty() ? "" : " ", kNames[i]);
-	constexpr std::array<const char*, 4> kStatus{ "ran", "idle", "refused", "failed" };
-	const auto status = trace.status.load(std::memory_order_relaxed);
-	return fmt::format("render frame {}: [{}] queued {:#x}, anchor {}", a_frame, text, trace.queued.load(std::memory_order_relaxed),
-		status >= 0 && status < 4 ? kStatus[status] : "not run");
+	constexpr std::array<const char*, 6> kNames{ "upscaled", "no SDK upscaler", "suspended", "not in the schedule yet", "the evaluate was skipped", "the anchor did not run" };
+	const auto packed = g_outcomes[a_frame % g_outcomes.size()].load(std::memory_order_relaxed);
+	return fmt::format("render frame {}: {}", a_frame, packed >> 8 == a_frame + 1 ? kNames[packed & 0xFF] : "not traced");
 }
 
-void UpscalingPasses::RunUpscale()
+bool UpscalingPasses::Run(Outcome a_outcome)
 {
-	if (!impl || !impl->queued)
-		return;
-	Trace(kTraceRunUpscale);
 	const auto result = FrameAnchors::Run(FrameAnchors::Anchor::Upscale);
-	auto& trace = TraceOfCurrent();
-	trace.queued.store(impl->queued, std::memory_order_relaxed);
-	trace.status.store(static_cast<std::int32_t>(result.status), std::memory_order_relaxed);
-	impl->queued = 0;
 	impl->evaluate.reset();
-	impl->ranFrame = RenderGraph::Frame::Driver::Current().frame;
-}
-
-bool UpscalingPasses::RunDisplay()
-{
-	if (!impl || DisplayFillOf(RenderGraph::Frame::Revision::Adopted()) == DisplayFill::Copy) {
-		FrameAnchors::Run(FrameAnchors::Anchor::Upscale);
-		return false;
-	}
-	const auto frame = RenderGraph::Frame::Driver::Current().frame;
-	if (impl->ranFrame == frame)
-		return false;
-	impl->ranFrame = frame;
-	FrameAnchors::Run(FrameAnchors::Anchor::Upscale);
-	return true;
+	const auto outcome = a_outcome == Outcome::Upscaled && !result ? Outcome::NotRun : a_outcome;
+	const auto frame = Snapshot::Render().frame;
+	g_outcomes[frame % g_outcomes.size()].store((frame + 1) << 8 | std::to_underlying(outcome), std::memory_order_relaxed);
+	return DisplayFillOf(RenderGraph::Frame::Revision::Adopted()) != DisplayFill::Copy;
 }
 
 bool UpscalingPasses::CopyHudless()

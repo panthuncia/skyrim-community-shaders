@@ -756,7 +756,7 @@ namespace
 	}
 }
 
-void Upscaling::Upscale()
+bool Upscaling::Upscale()
 {
 	ZoneScoped;
 
@@ -774,30 +774,16 @@ void Upscaling::Upscale()
 	else if (method == UpscaleMethod::kXeSS)
 		result = streamline->EvaluateXeSS(qualityMode);
 
-	// The evaluate's pass runs at the Upscale anchor, which comes after this point (PerformUpscaling).
-	if (result == Streamline::EvaluationResult::kReady) {
-		UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluateReady);
-	} else {
+	const bool ready = result == Streamline::EvaluationResult::kReady;
+	if (!ready) {
 		// The frame shows kMAIN at the render size.
-		Streamline::NoteWorldWithoutUpscaler();
 		static std::atomic<std::uint32_t> s_logged{ 0 };
 		if (s_logged.fetch_add(1, std::memory_order_relaxed) < 64)
 			logger::warn("[Upscaling] render frame {}: the evaluate (method {}) was {}; kMAIN is not upscaled", Snapshot::Render().frame, static_cast<int>(method),
 				result == Streamline::EvaluationResult::kSkipped ? "skipped" : "not made");
 	}
 	state->EndPerfEvent();
-}
-
-void Upscaling::PerformUpscaling()
-{
-	ZoneScoped;
-	Upscale();
-	UpscaleDepth();
-	UpscalingPasses::Get().RunUpscale();
-
-	UpdateCameraData();
-	Snapshot::FrameCamera::OnPastUpscale();
-	globals::state->RefreshBufferDim();
+	return ready;
 }
 
 float2 Upscaling::RenderJitterUv() const
@@ -806,16 +792,6 @@ float2 Upscaling::RenderJitterUv() const
 	if (!IsUpscalingActive() || display.x <= 0.0f || display.y <= 0.0f)
 		return { 0.0f, 0.0f };
 	return { jitter.x / (display.x * resolutionScale.x), jitter.y / (display.y * resolutionScale.y) };
-}
-
-void Upscaling::UpscaleDepth()
-{
-	ZoneScoped;
-
-	// The display client's depth pass is at the Upscale anchor, which PerformUpscaling runs next.
-	const float2 screenSize = Util::DisplaySize();
-	if (IsUpscalingActive() && screenSize.x > 0.0f && screenSize.y > 0.0f)
-		UpscalingPasses::Get().QueueDisplayDepth();
 }
 
 void Upscaling::Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)
@@ -856,20 +832,26 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 	// Keep markers, tagging and present on the same usable-window frame.
 	const bool windowUsable = !Upscaling::IsWindowUnusable();
 
-	// A frame whose schedule lacks the upscaler's passes draws as a suspended one: RunDisplay samples the display pair from the world.
-	const bool sdkMethod = IsSdkMethod(upscaleMethod);
-	UpscalingPasses::Trace(UpscalingPasses::kTracePostHook | (sdkMethod ? UpscalingPasses::kTraceSdkMethod : 0u) |
-						   (Upscaling::IsUpscalerSuspended() ? UpscalingPasses::kTraceSuspended : 0u));
-	if (!Upscaling::IsUpscalerSuspended() && sdkMethod && UpscalingPasses::Get().EvaluateScheduled()) {
-		UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluateScheduled | UpscalingPasses::kTracePerformed);
-		upscaling.PerformUpscaling();
-	} else {
-		if (!Upscaling::IsUpscalerSuspended() && sdkMethod)
-			NoteEvaluateLag();
-		Streamline::NoteWorldWithoutUpscaler();
+	// A frame whose schedule lacks the upscaler's passes draws as a suspended one: the display pair is sampled from the world.
+	using Outcome = UpscalingPasses::Outcome;
+	auto outcome = Outcome::NoSdk;
+	if (IsSdkMethod(upscaleMethod)) {
+		if (IsUpscalerSuspended())
+			outcome = Outcome::Suspended;
+		else if (!UpscalingPasses::Get().EvaluateScheduled())
+			outcome = Outcome::NotScheduled;
+		else
+			outcome = upscaling.Upscale() ? Outcome::Upscaled : Outcome::Skipped;
 	}
-	// What draws after a sampled display pair reads the display size.
-	if (UpscalingPasses::Get().RunDisplay()) {
+	if (outcome != Outcome::Upscaled)
+		Streamline::NoteWorldWithoutUpscaler();
+	if (outcome == Outcome::NotScheduled)
+		NoteEvaluateLag();
+	const bool filled = UpscalingPasses::Get().Run(outcome);
+	if (outcome == Outcome::Upscaled || outcome == Outcome::Skipped)
+		UpdateCameraData();
+	// What draws after the display pair reads the display size.
+	if (filled) {
 		Snapshot::FrameCamera::OnPastUpscale();
 		globals::state->RefreshBufferDim();
 	}

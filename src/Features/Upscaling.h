@@ -168,7 +168,8 @@ public:
 	void ConfigureTAA();
 	/** @brief The frame's render size and upscaler jitter. a_jitter comes in as the TAA jitter and leaves as the frame's. */
 	void ConfigureUpscaling(std::array<float, 2>& a_jitter);
-	void Upscale();
+	/** @brief Queues the frame's evaluate. False when the upscaler skips the frame. Render thread. */
+	bool Upscale();
 	/** @brief Frame generation is selected and its presenter's surface is ready for this frame's inputs. */
 	bool IsFrameGenerationActive() const;
 	/** @brief Frame generation is selected and can run, whether or not a presentation replacement is still in flight. */
@@ -217,8 +218,6 @@ public:
 	void NotePresentInputs();
 
 	void PostDisplay();
-	void PerformUpscaling();
-	void UpscaleDepth();
 	/** @brief The frame's jitter in UV of its render-size textures, as the depth upscale takes it off. Zero when the frame is not
 	 * upscaled. Render thread. */
 	[[nodiscard]] float2 RenderJitterUv() const;

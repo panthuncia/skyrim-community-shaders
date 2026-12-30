@@ -74,35 +74,25 @@ public:
 	*/
 	bool QueueFrameGenInputs(std::string a_label, EvaluateRecord a_record);
 
-	/** @brief The display client fills the display depth from kMAIN's at the next run. */
-	void QueueDisplayDepth();
-
-	/** @brief In PerformUpscaling. Runs the anchor when something was queued. */
-	void RunUpscale();
-
-	/**
-	* @brief Render thread, in a world frame after the upscale's place. With the world smaller than the display or an SDK
-	* upscaler: runs the Upscale anchor if RunUpscale did not this frame, so the display pair is filled from kMAIN and depth where
-	* nothing upscaled. True when it ran. Otherwise the world has the display's size, and the anchor runs for the copies
-	* (Targets::DisplayFill), without Upscaling too.
-	*/
-	bool RunDisplay();
-
-	/** @brief The steps of one render frame's upscale, kept for the last 256 render frames. DescribeFrame names them in this order. */
-	enum TraceBit : std::uint32_t
+	/** @brief What became of a frame's upscale. */
+	enum class Outcome : std::uint8_t
 	{
-		kTracePostHook = 1u << 0,  // Upscaling::AroundEndOfFrame ran
-		kTraceSdkMethod = 1u << 1,
-		kTraceSuspended = 1u << 2,
-		kTraceEvaluateScheduled = 1u << 3,
-		kTracePerformed = 1u << 4,      // PerformUpscaling ran
-		kTraceEvaluateReady = 1u << 5,  // the evaluate was queued (EvaluationResult::kReady)
-		kTraceRunUpscale = 1u << 6,     // RunUpscale found work queued
+		Upscaled,
+		NoSdk,         // no SDK upscaler is the method
+		Suspended,     // Upscaling::IsUpscalerSuspended
+		NotScheduled,  // EvaluateScheduled was false
+		Skipped,       // the evaluate was not queued
+		NotRun,        // it was queued, and the anchor did not run
 	};
 
-	static void Trace(std::uint32_t a_bits);
+	/**
+	* @brief Render thread, once in a world frame: runs the Upscale anchor, with the evaluate if one is queued. The display pair is filled
+	* from kMAIN and depth where nothing upscaled. Notes a_outcome for DescribeFrame. False when the world has the display's size and
+	* nothing upscales it, so what draws next needs no other size.
+	*/
+	bool Run(Outcome a_outcome);
 
-	/** @brief One line describing a render frame's trace, for the flicker watch's events. "not traced" when the ring holds another frame. */
+	/** @brief One line on a render frame's outcome, for captures and the flicker watch. Kept for the last 256 render frames. */
 	static std::string DescribeFrame(std::uint64_t a_frame);
 
 	/**
