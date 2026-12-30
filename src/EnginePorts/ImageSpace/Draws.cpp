@@ -4,6 +4,7 @@
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
+#include "EnginePorts/ImageSpace/FlowMap.h"
 #include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"

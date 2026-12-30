@@ -5,6 +5,7 @@
 #include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
+#include "EnginePorts/ImageSpace/FlowMap.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/StepSource.h"
@@ -54,10 +55,10 @@ namespace RenderGraph::Engine::ImageSpace
 			using E = Effects;
 			using T = RE::RENDER_TARGET;
 			// The published id, which orders the water draws after the copies, names the map made at setup.
-			if (a_key.flowCopySize && a_key.flowMap != reinterpret_cast<std::uint64_t>(state.publishedFlowMap))
+			if (a_key.flowCopySize && a_key.flowMap != reinterpret_cast<std::uint64_t>(PublishedFlowMap()))
 				RenderGraph::Fatal("ImageSpace",
-					state.publishedFlowMap ? "another texture with a UAV took the flow map's slot after it was published" :
-											 "the flow map's slot holds a texture with a UAV, but no flow map was published");
+					PublishedFlowMap() ? "another texture with a UAV took the flow map's slot after it was published" :
+										 "the flow map's slot holds a texture with a UAV, but no flow map was published");
 			const auto engine = [](std::int32_t a_target) { return StepTexture::Engine(a_target); };
 			constexpr StepSampler kPoint{ 0, 0 }, kLinear{ 0, 1 };
 			std::vector<KeyedStep> steps;

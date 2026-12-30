@@ -352,8 +352,6 @@ namespace RenderGraph::Engine::ImageSpace
 		RunSlots<std::vector<std::shared_ptr<const void>>> heldSources;
 		// Kept for a build that finds the engine's table entry empty.
 		std::map<std::uint32_t, D3D11_BLEND_DESC> blendDescs;
-		const ID3D11Texture2D* publishedFlowMap = nullptr;
-		const RE::NiSourceTexture* setupFlowMap = nullptr;  // MakeFlowMap's, with a reference of its own
 		bool keepOpen = false;                              // the outermost scope leaves its batch for the next flush
 		std::uint32_t frame = UINT32_MAX;
 		std::uint32_t scopeDepth = 0;
@@ -385,22 +383,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/** @brief As InputOfView, for the log. */
 	std::int32_t TargetOfUav(const ID3D11UnorderedAccessView* a_view);
-
-	RE::BSGraphics::Texture* FlowMap();
-
-	/** @brief Null for Unified Water's map, which has no UAV and gets no copies. */
-	ID3D11Texture2D* FlowCopyTexture();
-
-	/**
-	* @brief Main thread, at Setup. Makes the water flow map as the engine does at the first cell with flowing water (SE 31234), so the flow copies'
-	* pass can name it. The engine makes one only while the slot is empty.
-	*/
-	void MakeFlowMap();
-
-	ID3D11Texture2D* FlowMapTexture();
-
-	/** @brief Main thread. The water draws read the map by this id. */
-	void PublishFlowMap();
 
 	/** @brief The import of a target name. Any mip gives the whole texture. */
 	FrameAnchors::Texture ImportOf(std::int32_t a_name);

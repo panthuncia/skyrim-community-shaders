@@ -3,7 +3,7 @@
 // A step is one engine ImageSpace effect draw as a CS pass. CS computes its rows and stages them for the pass (StepSource.h). A StepGroup holds the
 // clients and builds of one kind of steps.
 // The state here and Chain(), World(), Menu(), Start(), NativeSteps::Get() and NativePost::R() are the render owner's: the game thread hands over its
-// values in the snapshot's ImageSpace block. So is IS(), but for what Setup, MakeFlowMap and PublishFlowMap set on the main thread. A StepGroup's
+// values in the snapshot's ImageSpace block. So is IS(), but for what Setup sets on the main thread. A StepGroup's
 // builds are made on the render thread.
 
 #include "EnginePorts/ImageSpace/Core.h"
