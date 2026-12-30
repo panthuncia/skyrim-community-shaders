@@ -14,6 +14,7 @@ find_library(DETOURS_LIBRARY detours REQUIRED)
 add_library(
     CSTestLab
     SHARED
+    src/CallHooks.cpp
     src/CursorWatch.cpp
     src/Plugin.cpp
     src/PresentHook.cpp

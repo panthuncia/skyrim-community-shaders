@@ -9,7 +9,6 @@
 #	include <detours/detours.h>
 
 #	include <algorithm>
-#	include <array>
 #	include <cstddef>
 #	include <cstring>
 #	include <memory>
@@ -48,33 +47,20 @@ namespace Testing::HandleChecks
 
 		constexpr std::string_view kPatched = "IAGetPrimitiveTopology";
 
-		/**
-		 * @brief A hook of another plugin: it calls what original points at, from code outside CS with unwind data, as a DLL's function has.
-		 *   sub rsp, 28h; call [rip + original]; add rsp, 28h; ret
-		 */
+		/** @brief A hook of another plugin and the place it keeps the original in. */
 		struct Hook
 		{
-			std::array<std::uint8_t, 16> code{ 0x48, 0x83, 0xEC, 0x28, 0xFF, 0x15, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x28, 0xC3, 0xCC };
-			void* original = nullptr;
-			std::array<std::uint8_t, 8> unwind{ 0x01, 0x04, 0x01, 0x00, 0x04, 0x42, 0x00, 0x00 };  // version 1, a prologue of 4 bytes that allocates 28h
-			RUNTIME_FUNCTION function{};
+			void* code = nullptr;
+			void** original = nullptr;
 		};
 
-		/** @brief In a page of its own, never freed: Tripwire remembers a hook's address. */
-		Hook* MakeHook()
+		/** @brief One of the lab helper's hooks (tools/cs-test/lab/plugin/src/CallHooks.cpp). Empty without the helper. */
+		Hook FindHook(const char* a_code, const char* a_original)
 		{
-			auto* const page = ::VirtualAlloc(nullptr, sizeof(Hook), MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-			if (!page)
-				return nullptr;
-			auto* const hook = new (page) Hook;
-			constexpr std::int32_t kAfterCall = 10;
-			const std::int32_t distance = static_cast<std::int32_t>(offsetof(Hook, original)) - kAfterCall;
-			std::memcpy(hook->code.data() + 6, &distance, sizeof(distance));
-			hook->function.BeginAddress = offsetof(Hook, code);
-			hook->function.EndAddress = offsetof(Hook, code) + 15;
-			hook->function.UnwindData = offsetof(Hook, unwind);
-			::FlushInstructionCache(::GetCurrentProcess(), hook, sizeof(Hook));
-			return ::RtlAddFunctionTable(&hook->function, 1, reinterpret_cast<DWORD64>(hook)) ? hook : nullptr;
+			const HMODULE helper = ::GetModuleHandleW(L"!CSTestLab.dll");
+			if (!helper)
+				return {};
+			return { reinterpret_cast<void*>(::GetProcAddress(helper, a_code)), reinterpret_cast<void**>(::GetProcAddress(helper, a_original)) };
 		}
 
 		/** @brief CS's own call reads no bind, and a plugin's reads what the plugin bound, whatever code lies between. */
@@ -104,10 +90,10 @@ namespace Testing::HandleChecks
 			auto* const context = Tripwire::EngineContext();
 			const auto names = Tripwire::SlotNames(Tripwire::Kind::DeviceContext);
 			const auto slot = static_cast<std::size_t>(std::ranges::find_if(names, [](const char* a_name) { return std::string_view(a_name) == kPatched; }) - names.begin());
-			auto* const slotHook = MakeHook();
-			auto* const detourHook = MakeHook();
-			if (slot == names.size() || !slotHook || !detourHook)
-				return a_expect(false, kPatched, "the test's hooks could not be made");
+			const auto slotHook = FindHook("CSTestLab_SlotHook", "CSTestLab_SlotOriginal");
+			const auto detourHook = FindHook("CSTestLab_DetourHook", "CSTestLab_DetourOriginal");
+			if (slot == names.size() || !slotHook.code || !slotHook.original || !detourHook.code || !detourHook.original)
+				return a_expect(false, kPatched, "the lab helper has no hooks for this test: build tools/cs-test/lab/plugin");
 			(void)ForeignCall::CallContext(context, "IASetPrimitiveTopology", D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
 			CheckCallers(a_expect, context, "without a hook");
 
@@ -115,17 +101,17 @@ namespace Testing::HandleChecks
 			auto& table = *reinterpret_cast<void***>(context);
 			static std::vector<void*> s_copy;  // stays, for a thread that still reads it
 			s_copy.assign(table, table + names.size());
-			slotHook->original = std::exchange(s_copy[slot], static_cast<void*>(slotHook->code.data()));
+			*slotHook.original = std::exchange(s_copy[slot], slotHook.code);
 			void** const own = std::exchange(table, s_copy.data());
 			a_expect(Tripwire::IsHandle(context), "IsHandle", "the engine's context is not recognised with a copied vtable");
 			CheckCallers(a_expect, context, "through a patched slot");
 			table = own;
 
 			// Or it changes the method's code.
-			detourHook->original = own[slot];
-			if (Detour(&DetourAttach, &detourHook->original, detourHook->code.data())) {
+			*detourHook.original = own[slot];
+			if (Detour(&DetourAttach, detourHook.original, detourHook.code)) {
 				CheckCallers(a_expect, context, "through a detour");
-				a_expect(Detour(&DetourDetach, &detourHook->original, detourHook->code.data()), kPatched, "the test's detour stays");
+				a_expect(Detour(&DetourDetach, detourHook.original, detourHook.code), kPatched, "the test's detour stays");
 			} else {
 				a_expect(false, kPatched, "the test's detour could not be set");
 			}
