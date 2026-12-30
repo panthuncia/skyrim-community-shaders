@@ -25,7 +25,7 @@ namespace
 		return std::filesystem::path(kRoot) / relative;
 	}
 
-	winrt::com_ptr<ID3D11ShaderResourceView> LoadVolume(const std::filesystem::path& path, bool slices, const char* name = nullptr)
+	CloudFile LoadVolume(const std::filesystem::path& path, bool slices, const char* name = nullptr)
 	{
 		DirectX::ScratchImage source, decoded;
 		DX::ThrowIfFailed(DirectX::LoadFromDDSFile(path.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, source));
@@ -64,7 +64,10 @@ namespace
 		winrt::com_ptr<ID3D11Resource> resource;
 		view->GetResource(resource.put());
 		Util::SetResourceName(resource.get(), "%s", resourceName.c_str());
-		return view;
+		auto file = MakeCloudFile(std::move(view));
+		if (!file)
+			throw std::runtime_error("Could not be put on the render graph: " + path.string());
+		return file;
 	}
 
 	float3 HalfBounds(const VoxelCloudData& cloud)
@@ -154,14 +157,14 @@ void VoxelCloudManager::TakeLoaded()
 	};
 	for (auto& [id, resource] : resources) {
 		if (auto volumes = resource.read.Take()) {
-			resource.views = std::move(volumes->views);
+			resource.files = std::move(volumes->files);
 			if (!volumes->error.empty())
 				fail(id + ": " + volumes->error);
 			changed = true;
 		}
 	}
 	if (auto volumes = noiseRead.Take()) {
-		noiseVoxel = std::move(volumes->views[0]);
+		noiseVoxel = std::move(volumes->files[0]);
 		if (!volumes->error.empty())
 			fail(volumes->error);
 		changed = true;
@@ -180,7 +183,7 @@ VoxelCloudManager::Resource& VoxelCloudManager::LoadResource(const std::string& 
 		resource.read.Start(PhysicalSkyFiles(), [id, modeling = asset.modeling, distance = asset.distance] {
 			Volumes volumes;
 			try {
-				volumes.views = { LoadVolume(AssetPath(id, modeling), true), LoadVolume(AssetPath(id, distance), true) };
+				volumes.files = { LoadVolume(AssetPath(id, modeling), true), LoadVolume(AssetPath(id, distance), true) };
 			} catch (const std::exception& exception) {
 				volumes.error = exception.what();
 			}
@@ -190,21 +193,21 @@ VoxelCloudManager::Resource& VoxelCloudManager::LoadResource(const std::string& 
 	return resource;
 }
 
-ID3D11ShaderResourceView* VoxelCloudManager::Noise()
+const CloudFile& VoxelCloudManager::Noise()
 {
 	if (!noiseAttempted) {
 		noiseAttempted = true;
 		noiseRead.Start(PhysicalSkyFiles(), [] {
 			Volumes volumes;
 			try {
-				volumes.views[0] = LoadVolume("Data/Textures/PhysicalSky/NoiseVoxel.dds", false, "PhysicalSky::NoiseVoxel");
+				volumes.files[0] = LoadVolume("Data/Textures/PhysicalSky/NoiseVoxel.dds", false, "PhysicalSky::NoiseVoxel");
 			} catch (const std::exception& exception) {
 				volumes.error = exception.what();
 			}
 			return volumes;
 		});
 	}
-	return noiseVoxel.get();
+	return noiseVoxel;
 }
 
 void VoxelCloudManager::Update(const SceneBlend& selection, const std::string& worldspace, bool enabled)
@@ -248,7 +251,7 @@ void VoxelCloudManager::Update(const SceneBlend& selection, const std::string& w
 		return;
 	if (!Noise())
 		return;
-	bindings[kAssetSlots * 2] = noiseVoxel.get();
+	bindings[kAssetSlots * 2] = noiseVoxel;
 	std::map<std::string, uint32_t> slots;
 	for (const auto& [_, entry] : placements) {
 		const auto& [placement, weight] = entry;
@@ -273,12 +276,12 @@ void VoxelCloudManager::Update(const SceneBlend& selection, const std::string& w
 		const float mipDistance = placement.noiseMipDistance > 0.f ? placement.noiseMipDistance : asset.noiseMipDistance;
 		const bool noiseMips = placement.noiseMipsEnabled >= 0 ? placement.noiseMipsEnabled != 0 : asset.noiseMipsEnabled;
 		auto& resource = LoadResource(placement.asset, asset);
-		if (!resource.views[0])
+		if (!resource.files[0])
 			continue;
 		const auto [slot, inserted] = slots.try_emplace(placement.asset, static_cast<uint32_t>(slots.size()));
 		if (inserted)
-			for (uint32_t channel = 0; channel < resource.views.size(); ++channel)
-				bindings[channel * kAssetSlots + slot->second] = resource.views[channel].get();
+			for (uint32_t channel = 0; channel < resource.files.size(); ++channel)
+				bindings[channel * kAssetSlots + slot->second] = resource.files[channel];
 		const auto angle = placement.rotation * (std::numbers::pi_v<float> / 180.f);
 		const auto rotation = DirectX::SimpleMath::Matrix::CreateRotationX(angle.x) *
 		                      DirectX::SimpleMath::Matrix::CreateRotationY(angle.y) * DirectX::SimpleMath::Matrix::CreateRotationZ(angle.z);

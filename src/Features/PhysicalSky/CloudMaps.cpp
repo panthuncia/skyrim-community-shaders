@@ -1,7 +1,6 @@
 
 #include "Features/PhysicalSky/CloudMaps.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Native/Native.h"
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/PhysicalSky.h"
@@ -24,7 +23,6 @@
 #include <ORGModuleServices/Passes/GenerateMipsPass.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
-#include <Resources/ExternalTextureResource.h>
 
 #include <algorithm>
 #include <deque>
@@ -74,13 +72,6 @@ namespace
 		std::uint32_t width = 0, height = 0, mips = 1;
 	};
 
-	struct Import
-	{
-		winrt::com_ptr<ID3D11ShaderResourceView> srv;  // kept, so its address is never reused while cached
-		FrameAnchors::Texture texture;
-		bool array = false;
-	};
-
 	/** @brief One registered step. Two equal descs are the same pass. */
 	struct StepDesc
 	{
@@ -92,7 +83,6 @@ namespace
 		std::uint32_t latchBytes = 0;
 		std::shared_ptr<Twin> mipsTexture;
 		std::vector<std::shared_ptr<Twin>> twins;
-		std::vector<std::shared_ptr<Import>> imports;
 		std::uint64_t serial = 0;  // grows with each change of a step
 	};
 	using StepPtr = std::shared_ptr<const StepDesc>;
@@ -235,13 +225,6 @@ namespace
 	std::unordered_set<const Twin*> s_registeredTwins;
 	// What Gather read last stays registered, though no step uses it.
 	std::unordered_map<const Twin*, std::shared_ptr<Twin>> s_inputTwins;
-	std::unordered_set<const Import*> s_inputImports;
-
-	std::unordered_map<const ID3D11ShaderResourceView*, std::shared_ptr<Import>>& Imports()
-	{
-		static std::unordered_map<const ID3D11ShaderResourceView*, std::shared_ptr<Import>> s_imports;
-		return s_imports;
-	}
 
 	std::shared_ptr<Twin> TwinOf(const CloudTexture& a_texture)
 	{
@@ -282,47 +265,6 @@ namespace
 		return held;
 	}
 
-	/** @brief A file texture's import. Empty, logged, when the graph can't take it: a preset can name any file. */
-	std::shared_ptr<Import> ImportOf(ID3D11ShaderResourceView* a_srv)
-	{
-		auto& imports = Imports();
-		if (const auto found = imports.find(a_srv); found != imports.end())
-			return found->second;
-		winrt::com_ptr<ID3D11Resource> resource;
-		a_srv->GetResource(resource.put());
-		D3D11_SHADER_RESOURCE_VIEW_DESC view{};
-		a_srv->GetDesc(&view);
-		auto entry = std::make_shared<Import>();
-		entry->srv.copy_from(a_srv);
-		const auto name = std::format("PhysicalSky::CloudFile{}", imports.size());
-		if (view.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2D) {
-			auto texture = resource.try_as<ID3D11Texture2D>();
-			entry->texture = texture ? FrameAnchors::ImportTexture("cs.d3d11." + name, { .texture = texture.get(), .srv = a_srv, .immutable = true }) : FrameAnchors::Texture{};
-		} else {
-			// ImportTexture takes 2D textures only. An array or a volume from a file is immutable, so the graph reads it as it is.
-			entry->array = view.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
-			if (auto exempt = RenderGraph::Engine::Native::ImmutableTextureOf(resource.get(), view.Format))
-				entry->texture = FrameAnchors::Texture(std::move(exempt));
-		}
-		if (!entry->texture) {
-			logger::error("[ORG] Physical Sky cloud maps: the file texture {} could not be put on the render graph", name);
-			return nullptr;
-		}
-		imports[a_srv] = entry;
-		return entry;
-	}
-
-	void PruneImports(const std::map<std::string, StepPtr>& a_steps)
-	{
-		std::unordered_set<const Import*> held = s_inputImports;
-		for (const auto& [name, step] : a_steps)
-			for (const auto& import : step->imports)
-				held.insert(import.get());
-		std::erase_if(Imports(), [&](const auto& a_entry) {
-			return !held.contains(a_entry.second.get());
-		});
-	}
-
 	/** @brief A texture's graph handle, null for an empty one. Clears a_ok when it can't have one. */
 	FrameAnchors::Texture HandleOf(const CloudTexture& a_texture, bool& a_ok)
 	{
@@ -337,10 +279,8 @@ namespace
 			}
 			return RenderGraph::AnchorPasses::TextureOf(*twin->resource);
 		}
-		if (const auto import = a_texture.file ? ImportOf(a_texture.file.get()) : nullptr) {
-			s_inputImports.insert(import.get());
-			return import->texture;
-		}
+		if (a_texture.file)
+			return a_texture.file->texture;
 		a_ok = false;
 		return {};
 	}
@@ -507,14 +447,9 @@ void CloudMaps::Submit(Work a_work)
 	const auto srvBind = [&](const Input& a_input, StepDesc& a_step) {
 		if (!a_input.texture)
 			return Bind::Handle(DCLF::GpuTextures::Get().NullIndex());
-		if (!a_input.texture.file)
-			return twinBind(a_input.texture, a_step, [&](const GraphResources::Resource& a_twin) { return Bind::Srv(a_twin, a_input.mip); });
-		if (const auto import = ImportOf(a_input.texture.file.get())) {
-			a_step.imports.push_back(import);
-			return import->array ? Bind::SrvArray(import->texture) : Bind::Srv(import->texture);
-		}
-		missing = std::format("step {} reads a file texture that is not on the render graph", a_step.name);
-		return Bind::Handle(DCLF::GpuTextures::Get().NullIndex());
+		if (const auto& file = a_input.texture.file)
+			return file->dimension == D3D11_SRV_DIMENSION_TEXTURE2DARRAY ? Bind::SrvArray(file->texture) : Bind::Srv(file->texture);
+		return twinBind(a_input.texture, a_step, [&](const GraphResources::Resource& a_twin) { return Bind::Srv(a_twin, a_input.mip); });
 	};
 	for (auto& dispatch : a_work.dispatches) {
 		StepDesc step{ .name = dispatch.step, .order = dispatch.order, .program = dispatch.program, .latchBytes = static_cast<std::uint32_t>(dispatch.constants.size()) };
@@ -602,7 +537,6 @@ void CloudMaps::EndFrame()
 	std::erase_if(state.steps, [](const auto& a_entry) {
 		return std::ranges::any_of(a_entry.second->twins, [](const auto& a_twin) { return !Twins().contains(a_twin->resource.get()); });
 	});
-	PruneImports(state.steps);
 	// No registration would hold a dropped step's work.
 	for (auto& [owner, queue] : state.queues)
 		std::erase_if(queue, [&](const Impl::Queued& a_queued) {
@@ -638,7 +572,6 @@ bool CloudInputs::Gather(const PhysicalSky& a_feature, Inputs& a_out)
 	a_out = {};
 	static Util::ReasonLog s_reasons("[ORG] Physical Sky clouds: no clouds this frame", spdlog::level::warn);
 	s_inputTwins.clear();
-	s_inputImports.clear();
 	const auto fail = [](const char* a_reason) {
 		s_reasons.Report(a_reason);
 		return false;
@@ -649,7 +582,7 @@ bool CloudInputs::Gather(const PhysicalSky& a_feature, Inputs& a_out)
 	bool ok = true;
 	const auto& settings = a_feature.settings;
 	a_out.shapeNoise = HandleOf(a_feature.baseShapeNoise, ok);
-	a_out.profileLut = HandleOf(a_feature.cloudProfileLutSrv.get(), ok);
+	a_out.profileLut = HandleOf(a_feature.cloudProfileLut, ok);
 	a_out.adjustmentLut = HandleOf(a_feature.cloudAdjustmentLut, ok);
 	const auto ndf = a_feature.ndfManager.GetNdf();
 	if (!ndf)
@@ -688,6 +621,6 @@ bool CloudInputs::Gather(const PhysicalSky& a_feature, Inputs& a_out)
 	if (settings.cloudNoise.useVoxelNoise)
 		a_out.voxelNoise = HandleOf(voxel.LoadedNoise(), ok);
 	if (!ok)
-		return fail("a map or file texture is not on the render graph yet");
+		return fail("a map is not on the render graph yet");
 	return true;
 }

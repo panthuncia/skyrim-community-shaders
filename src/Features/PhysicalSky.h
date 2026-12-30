@@ -437,11 +437,11 @@ struct PhysicalSky final : public Feature
 	std::array<int, 2> cloudWeatherPreviewChannel{};
 
 	CloudTexture baseShapeNoise;
-	winrt::com_ptr<ID3D11ShaderResourceView> cloudProfileLutSrv = nullptr;
+	CloudFile cloudProfileLut;
 	CloudTexture cloudAdjustmentLut;
-	winrt::com_ptr<ID3D11ShaderResourceView> importedShapeNoiseSrv = nullptr;
-	winrt::com_ptr<ID3D11ShaderResourceView> importedAdjustmentLutSrv = nullptr;
-	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 3> adoptedCloudTextures;  // before the checks that may refuse one
+	CloudFile importedShapeNoise;
+	CloudFile importedAdjustmentLut;
+	std::array<CloudFile, 3> adoptedCloudTextures;  // before the checks that may refuse one
 	uint64_t adoptedCloudRevision = 0;  // ndfTexManager's at the last adoption
 	CloudNoiseGenerator cloudNoiseGenerator;
 	TextureManager ndfTexManager{ "Cloud Map" };

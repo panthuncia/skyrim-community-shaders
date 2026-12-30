@@ -125,8 +125,8 @@ bool LocalNdfManager::Update(const NdfSettings& settings, TextureManager& textur
 			continue;
 		const bool hasMask = !textures.Absent(maskPath);
 		NdfTextureSet maps{ heightWeight > 0.f ? textures.Query(heightPath) : nullptr, textures.Query(modelingPath) };
-		auto* mask = hasMask ? textures.Query(maskPath) : nullptr;
-		if (!NdfManager::IsTextureNdf(maps.modeling.file.get(), 3) || (heightWeight > 0.f && !NdfManager::IsTexturePair(maps)) || (hasMask && !NdfManager::IsTextureNdf(mask, 1))) {
+		const auto mask = hasMask ? textures.Query(maskPath) : nullptr;
+		if (!NdfManager::IsTextureNdf(maps.modeling.file, 3) || (heightWeight > 0.f && !NdfManager::IsTexturePair(maps)) || (hasMask && !NdfManager::IsTextureNdf(mask, 1))) {
 			rejectedAssets.push_back(instance.asset);
 			continue;
 		}

@@ -1493,12 +1493,12 @@ void PhysicalSky::DrawCloudResourcesSection()
 			LoadCloudTextures();
 		}
 		ImGui::Text("%s: %s", T(TKEY("cloud_shape_source"), "Shape source"),
-			(settings.cloudNoise.procedural || !importedShapeNoiseSrv) ? T(TKEY("cloud_source_generated"), "Generated") : T(TKEY("cloud_source_dds"), "DDS"));
+			(settings.cloudNoise.procedural || !importedShapeNoise) ? T(TKEY("cloud_source_generated"), "Generated") : T(TKEY("cloud_source_dds"), "DDS"));
 		ImGui::Text("%s: %s", T(TKEY("cloud_profile_source"), "Profile source"), T(TKEY("cloud_source_dds"), "DDS"));
 		ImGui::Text("%s: %s", T(TKEY("cloud_adjustment_source"), "Adjustment source"), settings.cloudNoise.procedural ? T(TKEY("cloud_source_generated"), "Generated") : T(TKEY("cloud_source_dds"), "DDS"));
-		if (baseShapeNoise && cloudProfileLutSrv && cloudAdjustmentLut)
+		if (baseShapeNoise && cloudProfileLut && cloudAdjustmentLut)
 			ImGui::TextColored(Util::Colors::GetSuccess(), "%s", T(TKEY("cloud_textures_loaded"), "Cloud Textures: Loaded"));
-		else if ((!cloudProfileLutSrv || !importedAdjustmentLutSrv) && !CloudTexturesWaiting())
+		else if ((!cloudProfileLut || !importedAdjustmentLut) && !CloudTexturesWaiting())
 			Util::Text::WrappedWarning("%s", T(TKEY("cloud_luts_missing"), "Cloud Textures: Required Nubis LUTs missing or invalid"));
 		else
 			Util::Text::WrappedWarning("%s", T(TKEY("cloud_textures_preparing"), "Cloud Textures: Preparing"));
@@ -1795,7 +1795,7 @@ void PhysicalSky::SetupResources()
 bool PhysicalSky::CloudInputsReady() const
 {
 	return !VolumetricCloudsEnabled() ||
-	       (baseShapeNoise && cloudProfileLutSrv && cloudAdjustmentLut && ndfManager.texHeight && ndfManager.texModeling);
+	       (baseShapeNoise && cloudProfileLut && cloudAdjustmentLut && ndfManager.texHeight && ndfManager.texModeling);
 }
 
 void PhysicalSky::ResolveSkyReplacement()
@@ -2124,15 +2124,15 @@ void PhysicalSky::Prepass()
 {
 	if (Snapshot::HistoryBreak())
 		volMainHistoryValid = false;
-	if (IsActive() && VolumetricCloudsEnabled() && cloudProfileLutSrv && importedAdjustmentLutSrv) {
-		const bool generatedShape = settings.cloudNoise.procedural || !importedShapeNoiseSrv;
+	if (IsActive() && VolumetricCloudsEnabled() && cloudProfileLut && importedAdjustmentLut) {
+		const bool generatedShape = settings.cloudNoise.procedural || !importedShapeNoise;
 		const bool generatedAdjustment = settings.cloudNoise.procedural;
 		const bool generatedNoise = generatedShape || generatedAdjustment;
-		if (generatedNoise && cloudNoiseGenerator.Update(settings.cloudNoise, importedAdjustmentLutSrv.get())) {
+		if (generatedNoise && cloudNoiseGenerator.Update(settings.cloudNoise, importedAdjustmentLut)) {
 			volMainHistoryValid = false;
 		}
-		const CloudTexture shape = generatedShape && cloudNoiseGenerator.Shape() ? cloudNoiseGenerator.Shape() : CloudTexture(importedShapeNoiseSrv.get());
-		const CloudTexture adjustment = generatedAdjustment && cloudNoiseGenerator.Adjustment() ? cloudNoiseGenerator.Adjustment() : CloudTexture(importedAdjustmentLutSrv.get());
+		const CloudTexture shape = generatedShape && cloudNoiseGenerator.Shape() ? cloudNoiseGenerator.Shape() : CloudTexture(importedShapeNoise);
+		const CloudTexture adjustment = generatedAdjustment && cloudNoiseGenerator.Adjustment() ? cloudNoiseGenerator.Adjustment() : CloudTexture(importedAdjustmentLut);
 		if (baseShapeNoise != shape || cloudAdjustmentLut != adjustment) {
 			baseShapeNoise = shape;
 			cloudAdjustmentLut = adjustment;

@@ -38,7 +38,7 @@ class CloudNoiseGenerator
 public:
 	void SetupResources();
 	/** @brief Submits the next slices of a changed tile. @return Whether Shape and Adjustment are a new, finished pair. */
-	bool Update(const CloudNoiseSettings& settings, ID3D11ShaderResourceView* adjustment);
+	bool Update(const CloudNoiseSettings& settings, const CloudFile& adjustment);
 	void DrawSettings(CloudNoiseSettings& settings);
 	CloudTexture Shape() const { return shape; }
 	CloudTexture Adjustment() const { return adjustment; }
@@ -64,5 +64,5 @@ private:
 	uint32_t shapesMade = 0, adjustmentsMade = 0;
 	CloudMap3D shape, pendingShape;
 	CloudMap2D adjustment, pendingAdjustment;
-	winrt::com_ptr<ID3D11ShaderResourceView> generatedSource, pendingSource;
+	CloudFile generatedSource, pendingSource;
 };

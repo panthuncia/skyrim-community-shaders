@@ -44,26 +44,13 @@ void CloudNoiseGenerator::SetupResources()
 	valid = pending = false;
 }
 
-bool CloudNoiseGenerator::Update(const CloudNoiseSettings& settings, ID3D11ShaderResourceView* source)
+bool CloudNoiseGenerator::Update(const CloudNoiseSettings& settings, const CloudFile& source)
 {
-	if (!source)
+	if (!source || source->dimension != D3D11_SRV_DIMENSION_TEXTURE2D)
 		return false;
-
-	winrt::com_ptr<ID3D11Resource> sourceResource;
-	source->GetResource(sourceResource.put());
-	const auto sourceTexture = sourceResource.try_as<ID3D11Texture2D>();
-	if (!sourceTexture)
-		return false;
-	D3D11_TEXTURE2D_DESC sourceDesc;
-	sourceTexture->GetDesc(&sourceDesc);
-	D3D11_SHADER_RESOURCE_VIEW_DESC sourceView;
-	source->GetDesc(&sourceView);
-	if (sourceView.ViewDimension != D3D11_SRV_DIMENSION_TEXTURE2D)
-		return false;
-	const auto firstMip = sourceView.Texture2D.MostDetailedMip;
-	const auto width = std::max(sourceDesc.Width >> firstMip, 1u);
-	const auto height = std::max(sourceDesc.Height >> firstMip, 1u);
-	const auto mipCount = std::min(sourceView.Texture2D.MipLevels, sourceDesc.MipLevels - firstMip);
+	const auto width = source->width;
+	const auto height = source->height;
+	const auto mipCount = source->mips;
 	Parameters data{};
 	for (size_t i = 0; i < data.shape.size(); ++i)
 		data.shape[i] = Sanitize(settings.shape[i], kShapeSize / 2u);
@@ -71,13 +58,13 @@ bool CloudNoiseGenerator::Update(const CloudNoiseSettings& settings, ID3D11Shade
 		data.warp[i] = Sanitize(settings.warp[i], std::max(std::min(width, height) / 2u, 1u));
 	data.seed = settings.seed;
 	data.warpCorrelation = FiniteClamp(settings.warpCorrelation, -1.f, 1.f, -0.35f);
-	if (valid && generatedSource.get() == source && std::memcmp(&data, &generated, sizeof(data)) == 0) {
+	if (valid && generatedSource == source && std::memcmp(&data, &generated, sizeof(data)) == 0) {
 		pending = false;
 		return false;
 	}
-	if (!pending || pendingSource.get() != source || std::memcmp(&data, &requested, sizeof(data)) != 0) {
+	if (!pending || pendingSource != source || std::memcmp(&data, &requested, sizeof(data)) != 0) {
 		requested = data;
-		pendingSource.copy_from(source);
+		pendingSource = source;
 		nextSlice = 0;
 		pending = true;
 		if (!pendingShape) {

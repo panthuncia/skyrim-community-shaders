@@ -126,7 +126,7 @@ public:
 		bool sequential = false;
 	};
 
-	/** @brief Takes an update's work, which runs once a registration holds its steps. A file texture written to or not importable is fatal. */
+	/** @brief Takes an update's work, which runs once a registration holds its steps. A file texture written to is fatal. */
 	void Submit(Work a_work);
 
 	/** @brief A map for a pass of another client. Empty until the registration that makes it holds it. */

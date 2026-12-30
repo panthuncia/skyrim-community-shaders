@@ -47,16 +47,22 @@ namespace
 	TextureManager::Loaded ReadCloudTexture(const std::filesystem::path& a_path)
 	{
 		TextureManager::Loaded loaded;
+		winrt::com_ptr<ID3D11ShaderResourceView> view;
 		DirectX::TexMetadata metadata;
 		if (SUCCEEDED(DirectX::GetMetadataFromDDSFile(a_path.c_str(), DirectX::DDS_FLAGS_NONE, metadata)) && WantsMips(metadata)) {
 			DirectX::ScratchImage source, chain;
 			if (SUCCEEDED(DirectX::LoadFromDDSFile(a_path.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, source)) &&
 				SUCCEEDED(DirectX::GenerateMipMaps(source.GetImages(), source.GetImageCount(), source.GetMetadata(),
 					DirectX::TEX_FILTER_DEFAULT | DirectX::TEX_FILTER_FORCE_NON_WIC, 0, chain)))
-				loaded.result = DirectX::CreateShaderResourceView(globals::d3d::device, chain.GetImages(), chain.GetImageCount(), chain.GetMetadata(), loaded.view.put());
+				loaded.result = DirectX::CreateShaderResourceView(globals::d3d::device, chain.GetImages(), chain.GetImageCount(), chain.GetMetadata(), view.put());
 		}
-		if (!loaded.view)
-			loaded.result = DirectX::CreateDDSTextureFromFile(globals::d3d::device, a_path.c_str(), nullptr, loaded.view.put());
+		if (!view)
+			loaded.result = DirectX::CreateDDSTextureFromFile(globals::d3d::device, a_path.c_str(), nullptr, view.put());
+		if (SUCCEEDED(loaded.result)) {
+			loaded.file = MakeCloudFile(std::move(view));
+			if (!loaded.file)
+				loaded.result = E_FAIL;
+		}
 		return loaded;
 	}
 }
@@ -109,7 +115,7 @@ void TextureManager::TakeLoaded()
 		const bool missing = loaded->result == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) || loaded->result == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND);
 		loadResults[key] = load.optional && missing ? S_FALSE : loaded->result;
 		if (SUCCEEDED(loaded->result)) {
-			texList[key] = std::move(loaded->view);
+			texList[key] = std::move(loaded->file);
 		} else {
 			texList.erase(key);
 			if (!load.optional || !missing)
@@ -517,7 +523,7 @@ bool NdfManager::UpdateNdf(const NdfSettings& settings, TextureManager& textures
 	const auto& procedural = settings.procedural;
 	for (uint32_t i = 0; i < 4; ++i) {
 		const auto& input = procedural.noise[i];
-		if (auto* inputTexture = textures.Query(input.texturePath); IsTextureNdf(inputTexture, 1)) {
+		if (const auto inputTexture = textures.Query(input.texturePath); IsTextureNdf(inputTexture, 1)) {
 			sources[i] = inputTexture;
 			continue;
 		}
@@ -555,7 +561,7 @@ bool NdfManager::UpdateNdf(const NdfSettings& settings, TextureManager& textures
 	for (uint32_t i = 0; i < 3; ++i) {
 		if (localInputs[i].first->empty())
 			continue;
-		if (auto* inputTexture = textures.Query(*localInputs[i].first); IsTextureNdf(inputTexture, localInputs[i].second))
+		if (const auto inputTexture = textures.Query(*localInputs[i].first); IsTextureNdf(inputTexture, localInputs[i].second))
 			sources[i + 4] = inputTexture;
 	}
 	auto data = procedural.parameters;
@@ -569,14 +575,8 @@ bool NdfManager::UpdateNdf(const NdfSettings& settings, TextureManager& textures
 	}
 	uint32_t width = kNdfDim, height = kNdfDim;
 	if (data.imported) {
-		winrt::com_ptr<ID3D11Resource> resource;
-		sources[5].file->GetResource(resource.put());
-		D3D11_TEXTURE2D_DESC desc;
-		resource.as<ID3D11Texture2D>()->GetDesc(&desc);
-		D3D11_SHADER_RESOURCE_VIEW_DESC view;
-		sources[5].file->GetDesc(&view);
-		width = std::max(desc.Width >> view.Texture2D.MostDetailedMip, 1u);
-		height = std::max(desc.Height >> view.Texture2D.MostDetailedMip, 1u);
+		width = sources[5].file->width;
+		height = sources[5].file->height;
 	}
 	if (texHeight->Desc().Width != width || texHeight->Desc().Height != height) {
 		texHeight = CreateNdfTexture(width, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::NdfHeight", false, height);
@@ -641,15 +641,9 @@ bool NdfManager::UpdateNdf(const NdfSettings& settings, TextureManager& textures
 	return changed;
 }
 
-bool NdfManager::IsTextureNdf(ID3D11ShaderResourceView* srv, uint32_t channels)
+bool NdfManager::IsTextureNdf(const CloudFile& file, uint32_t channels)
 {
-	if (!srv)
-		return false;
-	D3D11_SHADER_RESOURCE_VIEW_DESC desc;
-	srv->GetDesc(&desc);
-	if (desc.ViewDimension != D3D11_SRV_DIMENSION_TEXTURE2D)
-		return false;
-	return IsLinearFormat(desc.Format, channels);
+	return file && file->dimension == D3D11_SRV_DIMENSION_TEXTURE2D && IsLinearFormat(file->format, channels);
 }
 
 bool NdfManager::IsLinearFormat(DXGI_FORMAT format, uint32_t channels)
@@ -687,18 +681,9 @@ bool NdfManager::IsLinearFormat(DXGI_FORMAT format, uint32_t channels)
 
 bool NdfManager::IsTexturePair(const NdfTextureSet& maps)
 {
-	if (!IsTextureNdf(maps.height.file.get(), 2) || !IsTextureNdf(maps.modeling.file.get(), 3))
-		return false;
-	auto dimensions = [](ID3D11ShaderResourceView* srv) {
-		D3D11_SHADER_RESOURCE_VIEW_DESC view;
-		srv->GetDesc(&view);
-		winrt::com_ptr<ID3D11Resource> resource;
-		srv->GetResource(resource.put());
-		D3D11_TEXTURE2D_DESC desc;
-		resource.as<ID3D11Texture2D>()->GetDesc(&desc);
-		return std::pair{ std::max(desc.Width >> view.Texture2D.MostDetailedMip, 1u), std::max(desc.Height >> view.Texture2D.MostDetailedMip, 1u) };
-	};
-	return dimensions(maps.height.file.get()) == dimensions(maps.modeling.file.get());
+	const auto& height = maps.height.file;
+	const auto& modeling = maps.modeling.file;
+	return IsTextureNdf(height, 2) && IsTextureNdf(modeling, 3) && height->width == modeling->width && height->height == modeling->height;
 }
 
 NdfTextureSet NdfManager::QueryTextures(const TexNdfSettings& settings, TextureManager& textures)
@@ -735,7 +720,7 @@ float2 MidCloudSettings::GetAltitudeRange() const
 /// One weather state's step for the middle or the cirrus generator.
 template <class Constants>
 static void AddWeatherStep(CloudMaps::Work& work, CloudMaps::Program program, std::string step, std::int32_t order, const Constants& data,
-	const std::array<CloudTexture, 4>& noise, ID3D11ShaderResourceView* local, const CloudTexture& previous, const CloudMap2D& target)
+	const std::array<CloudTexture, 4>& noise, const CloudTexture& local, const CloudTexture& previous, const CloudMap2D& target)
 {
 	using Input = CloudMaps::Input;
 	CloudMaps::Dispatch dispatch{ .step = std::move(step),
@@ -787,7 +772,7 @@ bool MidCloudMapManager::Update(const MidCloudSettings& settings, TextureManager
 	uint32_t target = static_cast<uint32_t>(states.size() + 1u) & 1u;
 	std::int32_t index = 0;
 	for (const auto& [state, weight] : states) {
-		auto* local = textures.Query(state.localMap);
+		auto local = textures.Query(state.localMap);
 		if (!NdfManager::IsTextureNdf(local, 3))
 			local = nullptr;
 		Parameters data{
@@ -866,7 +851,7 @@ bool CirrusMapManager::Update(const CirrusSettings& settings, TextureManager& te
 		return false;
 	const bool hadOutputs = bool(outputs);
 	outputs = {};
-	auto* patterns = textures.Query(patternPath);
+	const auto patterns = textures.Query(patternPath);
 	if (!NdfManager::IsTextureNdf(patterns, 3)) {
 		generatedValid = false;
 		return hadOutputs;
@@ -882,7 +867,7 @@ bool CirrusMapManager::Update(const CirrusSettings& settings, TextureManager& te
 	uint32_t target = static_cast<uint32_t>(states.size() + 1u) & 1u;
 	for (size_t i = 0; i < states.size(); ++i) {
 		const auto& state = states[i];
-		auto* local = textures.Query(state.localMap);
+		auto local = textures.Query(state.localMap);
 		if (!NdfManager::IsTextureNdf(local, 3))
 			local = nullptr;
 		GenerationParameters data{
