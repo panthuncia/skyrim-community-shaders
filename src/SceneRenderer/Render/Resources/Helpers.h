@@ -34,16 +34,6 @@ namespace SceneRenderer::Draws
 		return std::min(a_limit, std::max(256u, std::bit_ceil(a_needed)));
 	}
 
-	// One Dispatch argument, read from a latch.
-	inline rhi::CommandSignaturePtr CreateDispatchSignature(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout)
-	{
-		rhi::IndirectArg args[] = { { .kind = rhi::IndirectArgKind::Dispatch } };
-		rhi::CommandSignaturePtr signature;
-		if (a_device.CreateCommandSignature(rhi::CommandSignatureDesc{ rhi::Span<rhi::IndirectArg>(args, 1), sizeof(std::uint32_t) * 3 }, a_layout, signature) != rhi::Result::Ok)
-			return {};
-		return signature;
-	}
-
 	inline std::shared_ptr<org::Buffer> CreateWords(std::uint64_t a_words, bool a_unorderedAccess, const char* a_name)
 	{
 		auto buffer = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Persistent, static_cast<std::uint32_t>(a_words), sizeof(std::uint32_t), a_unorderedAccess);

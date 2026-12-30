@@ -17,15 +17,12 @@ namespace SceneRenderer
 			const SetupPrograms::Compute kIndexPoolProgram{ "DCLF index pool", [] { return ComputeProgram::Desc{ .source = kIndexPoolShader, .constantWords = kIndexPoolConstantWords }; } };
 		}
 
-		std::shared_ptr<IndexPool> EnsureIndexPool(SceneBuffers& a_scene, rhi::Device a_device)
+		std::shared_ptr<IndexPool> EnsureIndexPool(SceneBuffers& a_scene)
 		{
 			if (a_scene.pool)
 				return a_scene.pool;
 			auto pool = std::make_shared<IndexPool>();
 			pool->program = kIndexPoolProgram.Get();
-			pool->dispatchSignature = CreateDispatchSignature(a_device, pool->program->layout->GetHandle());
-			if (!pool->dispatchSignature)
-				::RenderGraph::Fatal("Drawcall Limit Fix", "the index pool's dispatch signature could not be created");
 			// In 16-bit indices. The pool is DCLF's largest table, so it has little headroom.
 			pool->indices = MakeVersioned(CreateWords(kInitialPoolIndices / 2, true, "cs.dclf.index-pool"),
 				{ .extent = { 0, sizeof(std::uint16_t), 4 }, .policy = TableSizes::kIndexPool.Growth(), .shrink = TableSizes::kIndexPool.Shrink() });
@@ -88,7 +85,7 @@ namespace SceneRenderer
 			}
 		}
 
-		/** @brief Writes the copy dispatch into the latch, for IndexPoolPass to run before the views draw. Returns the copy count. */
+		/** @brief Writes the copy dispatch into the latch, for the index pool pass to run before the views draw. Returns the copy count. */
 		std::uint32_t UpdateIndexPool(const NamedVersions& a_sealed, IndexPool& a_pool, const SceneTables& a_tables, std::uint32_t a_generation, const org::LatchBlock& a_latch,
 			const org::RunRef& a_latchRun, std::uint32_t a_poolOffset, CommitUploads& a_uploads)
 		{

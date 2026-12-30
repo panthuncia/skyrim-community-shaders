@@ -156,7 +156,6 @@ namespace SceneRenderer::Draws
 		bool hzbScratchZeroed = false;
 		std::uint32_t hzbWidth = 0, hzbHeight = 0, hzbMips = 0;
 		std::uint32_t width = 0, height = 0;
-		rhi::CommandSignaturePtr dispatchSignature, portalQuerySignature;
 		// Targets of the latched copies. Anything else is staged. A new size copies these too.
 		std::atomic<std::shared_ptr<const std::vector<const void*>>> latchedTargets;
 	};

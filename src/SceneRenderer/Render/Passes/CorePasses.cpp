@@ -76,12 +76,12 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<org::RenderPass> IndexPoolCopies(const Api::PassContext& a_context)
 		{
 			const auto& resources = a_context.Main();
-			return std::static_pointer_cast<org::RenderPass>(std::make_shared<IndexPoolPass>(resources->pool, [main = resources](const org::PassPrepareContext& a_preparation) {
+			return MakeIndexPoolPass(resources->pool, [main = resources](const org::PassPrepareContext& a_preparation) {
 				if (const auto* shapes = RevisionShapesOf(a_preparation); shapes && shapes->depthWithoutIndexPool)
-					return IndexPoolPass::LatchOf{};
+					return IndexPoolLatch{};
 				const auto frame = CurrentFrame(a_preparation, RenderGraphRuntime::Segment::ZPrepass);
-				return IndexPoolPass::LatchOf{ frame ? frame->latch : nullptr, frame ? frame->latchLayout.PoolOffset() : 0u };
-			}));
+				return IndexPoolLatch{ frame ? frame->latch : nullptr, frame ? frame->latchLayout.PoolOffset() : 0u };
+			});
 		}
 
 		// Phase 1 culls against last frame's HZB, which misses what just came out from behind an occluder. Phase 2 retests its rejects against

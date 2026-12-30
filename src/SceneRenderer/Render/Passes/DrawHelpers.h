@@ -1,7 +1,7 @@
 #pragma once
 
-// Recording helpers for the draw passes, and the common passes of a feature's epoch: latched copies, the latched BuildDraws dispatch
-// and the shadow index pool copies. Self-contained, since feature passes include it.
+// Recording helpers for the draw passes, and the common passes of a feature's epoch: latched copies and the
+// shadow index pool copies. Self-contained, since feature passes include it.
 
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRef.h"
@@ -38,10 +38,6 @@ namespace SceneRenderer::Draws
 	RenderGraph::BufferRef RecordingBufferRef(const org::RecordingContext& a_recording, const org::ResourceBindingToken& a_binding);
 
 	struct ShadowResources;
-
-	/** @brief One BuildDrawsCS dispatch whose values and group count come from the latch at a_latchOffset. */
-	void RecordLatchedDispatch(BuildDrawsConstants a_constants, const org::LatchBlock& a_latch,
-		rhi::CommandSignatureHandle a_signature, std::uint32_t a_latchOffset, org::PassRecordContext& a_recording);
 
 	/** @brief The shape (owner) and its lists. A host epoch adds one group per hosted view, in its order. copyFixed false leaves out the zeroed count lists. */
 	using LatchedSource = org::LatchedSource;

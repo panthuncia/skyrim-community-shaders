@@ -1,6 +1,5 @@
 // The main view's culling, both phases.
 
-#include "RenderGraph/LinearDispatch.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -34,22 +33,9 @@ namespace SceneRenderer::Draws
 		// The constants that the recording sets to a declared view's bindless index.
 		std::vector<std::pair<std::uint32_t BuildDrawsConstants::*, org::DeclaredViewToken>> views;
 		std::shared_ptr<const org::LatchBlock> latch;
-		rhi::CommandSignatureHandle signature{};
 		// Phase 2's retest list is dispatched from phase 1's groups, not the latch's.
 		bool retestIndirect = false;
 	};
-
-	void RecordLatchedDispatch(BuildDrawsConstants a_constants, const org::LatchBlock& a_latch,
-		rhi::CommandSignatureHandle a_signature, std::uint32_t a_latchOffset, org::PassRecordContext& a_recording)
-	{
-		auto& commands = a_recording.Commands();
-		const auto region = a_latch.At(a_recording.Run());
-		const std::uint64_t offset = region.offset + a_latchOffset;
-		a_constants.latchIndex = region.srvIndex;
-		a_constants.latchOffset = static_cast<std::uint32_t>(offset);
-		commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kBuildDrawsConstantWords, reinterpret_cast<const std::uint32_t*>(&a_constants));
-		commands.ExecuteIndirect(a_signature, region.buffer->GetAPIResource().GetHandle(), offset, {}, 0, 1);
-	}
 
 	class BuildDrawsPass final : public org::TypedRenderGraphPass<BuildDrawsPass, BuildDrawsFrame, BuildDrawsBindings>
 	{
@@ -132,13 +118,12 @@ namespace SceneRenderer::Draws
 		{
 			BuildDrawsFrame prepared{};
 			const auto frame = CurrentFrame(a_preparation, segment);
-			if (!frame || !resources->buildDraws || !frame->latch || !resources->dispatchSignature)
+			if (!frame || !resources->buildDraws || !frame->latch)
 				return prepared;
 			const bool depth = segment == RenderGraphRuntime::Segment::ZPrepass;
 			const std::uint32_t phase = Phase();
 			prepared.program = resources->buildDraws;
 			prepared.latch = frame->latch;
-			prepared.signature = resources->dispatchSignature->GetHandle();
 			auto& constants = prepared.constants;
 			using Constants = BuildDrawsConstants;
 			const auto view = [&](std::uint32_t Constants::* a_field, const org::DeclaredViewToken& a_view) { prepared.views.emplace_back(a_field, a_view); };
@@ -147,7 +132,6 @@ namespace SceneRenderer::Draws
 					return {};
 				prepared.program = resources->preparePortalQueries;
 				prepared.clearQueries = resources->clearPortalQueries;
-				prepared.signature = resources->portalQuerySignature->GetHandle();
 				constants.phaseBits = 1u << 4;
 				view(&Constants::memberQueriesIndex, a_bindings.memberQueries);
 				const auto capacity = NamedUnitsOf(a_preparation, Extensions::CullBindingBuffer(Api::CullBindingSlot::MemberQueries, *resources->scene));
@@ -208,29 +192,19 @@ namespace SceneRenderer::Draws
 		{
 			if (!a_frame.program || !a_frame.latch)
 				return;
-			auto& commands = a_recording.Commands();
 			auto constants = a_frame.constants;
 			for (const auto& [field, view] : a_frame.views)
 				constants.*field = a_recording.Index(view);
 			SetLatchWords(constants, *a_frame.latch, a_recording.Run());
 			if (a_frame.clearQueries) {
-				commands.BindLayout(a_frame.clearQueries->Layout(a_recording));
-				commands.BindPipeline(a_frame.clearQueries->Pipeline(a_recording));
-				commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kBuildDrawsConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
-				const auto grid = ::RenderGraph::LinearGroups(a_frame.queryGroups);
-				commands.Dispatch(grid.x, grid.y, 1);
+				RecordDispatch(a_recording, *a_frame.clearQueries, constants, a_frame.queryGroups);
 				const auto barrier = rhi::FullMemoryBarrier();
-				commands.Barriers(rhi::BarrierBatch{ {}, {}, { &barrier, 1 } });
+				a_recording.Commands().Barriers(rhi::BarrierBatch{ {}, {}, { &barrier, 1 } });
 			}
-
-			commands.BindLayout(a_frame.program->Layout(a_recording));
-			commands.BindPipeline(a_frame.program->Pipeline(a_recording));
-			if (a_frame.retestIndirect) {
-				commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kBuildDrawsConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
-				commands.ExecuteIndirect(a_frame.signature, a_recording.Resolve(a_bindings.retestArguments).GetHandle(), 0, {}, 0, 1);
-				return;
-			}
-			RecordLatchedDispatch(constants, *a_frame.latch, a_frame.signature, 0, a_recording);
+			if (a_frame.retestIndirect)
+				a_frame.program->DispatchIndirect(a_recording, ConstantWords(constants), a_recording.Resolve(a_bindings.retestArguments).GetHandle(), 0);
+			else
+				a_frame.program->DispatchIndirect(a_recording, ConstantWords(constants), *a_frame.latch, 0);
 		}
 
 		std::uint32_t Phase() const

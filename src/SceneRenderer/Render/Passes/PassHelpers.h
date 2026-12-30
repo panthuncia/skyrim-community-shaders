@@ -39,7 +39,7 @@ namespace SceneRenderer::Draws
 	constexpr std::uint8_t kObjectStateAbsent = 0xFF;
 
 	/** @brief The scene's index pool, made by whichever extension sets up first. Null, logged, when it cannot be created. */
-	std::shared_ptr<IndexPool> EnsureIndexPool(SceneBuffers& a_scene, rhi::Device a_device);
+	std::shared_ptr<IndexPool> EnsureIndexPool(SceneBuffers& a_scene);
 
 	/** @brief Brings the index pool up to the sealed tables. The first commit of a frame to draw from it writes the copy dispatch. Returns the
 	 * copy count. */

@@ -50,10 +50,10 @@ namespace SceneRenderer::Draws
 
 	std::shared_ptr<org::RenderPass> MakeShadowIndexPoolPass(const std::shared_ptr<ShadowResources>& a_resources)
 	{
-		return std::static_pointer_cast<org::RenderPass>(std::make_shared<IndexPoolPass>(a_resources->pool, [shadow = a_resources](const org::PassPrepareContext& a_preparation) {
+		return MakeIndexPoolPass(a_resources->pool, [shadow = a_resources](const org::PassPrepareContext& a_preparation) {
 			const auto frame = CurrentShadowFrame(a_preparation);
-			return IndexPoolPass::LatchOf{ frame ? frame->latch : nullptr, frame ? frame->latchLayout.PoolOffset() : 0u };
-		}));
+			return IndexPoolLatch{ frame ? frame->latch : nullptr, frame ? frame->latchLayout.PoolOffset() : 0u };
+		});
 	}
 
 	std::unique_ptr<org::IRenderGraphExtension> MakeShadowExtension(std::shared_ptr<const BuildState> a_build)

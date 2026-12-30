@@ -170,7 +170,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t rootsIndex = 0, statesIndex = 0, frameIndex = 0, frustumIndex = 0;
 		std::uint32_t rootReportedIndex = 0, objectReportedIndex = 0, eventsIndex = 0, eventCapacity = 0;
 		std::uint32_t rootSlots = 0, objectSlots = 0;
-		std::uint32_t trackLatchIndex = 0, trackLatchOffset = 0;  // the depth latch while the fade track runs, else 0
+		std::uint32_t latchIndex = 0, latchOffset = 0;  // the depth latch while the fade track runs, else 0
 	};
 	static_assert(sizeof(VisibilityEventsConstants) == 48);
 	constexpr std::uint32_t kVisibilityEventsConstantWords = sizeof(VisibilityEventsConstants) / 4;

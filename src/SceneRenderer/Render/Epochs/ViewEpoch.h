@@ -192,7 +192,6 @@ namespace SceneRenderer::Draws
 		// Passes are redeclared at the view's own import, never mid-frame.
 		bool rebuildPending = false;
 		std::shared_ptr<const ComputeProgram> buildDraws;
-		rhi::CommandSignaturePtr dispatchSignature;
 	};
 
 	struct BuildState;

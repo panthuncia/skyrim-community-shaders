@@ -453,16 +453,12 @@ namespace SceneRenderer
 			job->height = display.height;
 			sizing = job;
 			const auto device = host->Device();
-			const auto buildDraws = resources->buildDraws;
-			const auto preparePortalQueries = resources->preparePortalQueries;
-			auto task = [job, device, buildDraws, preparePortalQueries] {
+			auto task = [job, device] {
 				auto next = std::make_shared<Resources>();
 				next->width = job->width;
 				next->height = job->height;
 				SetUpHzb(*next, device);
-				next->dispatchSignature = CreateDispatchSignature(device, buildDraws->layout->GetHandle());
-				next->portalQuerySignature = CreateDispatchSignature(device, preparePortalQueries->layout->GetHandle());
-				job->failed = !next->dispatchSignature || !next->portalQuerySignature || (Extensions::DepthPyramidOf() && !next->hzbPyramid);
+				job->failed = Extensions::DepthPyramidOf() && !next->hzbPyramid;
 				job->made = std::move(next);
 				job->done.store(true, std::memory_order_release);
 			};
@@ -528,16 +524,10 @@ namespace SceneRenderer
 		a_state.frustum = MakeVersioned(CreateWords(objects, true, "cs.dclf.frustum"), { .extent = { 0, 4, 4 } });
 		a_state.retests = MakeVersioned(CreateWords(objects, true, "cs.dclf.retests"), { .extent = { 0, 4, 4 } });
 		a_state.retestDispatch = CreateWords(4, true, "cs.dclf.retest-dispatch");
-		a_state.portalQuerySignature = CreateDispatchSignature(a_device, a_state.preparePortalQueries->layout->GetHandle());
-		if (!a_state.portalQuerySignature)
-			return NotReady(7, "the main member portal query signature could not be created");
-		a_state.dispatchSignature = CreateDispatchSignature(a_device, a_state.buildDraws->layout->GetHandle());
-		if (!a_state.dispatchSignature)
-			return NotReady(7, "the BuildDraws dispatch signature could not be created");
 		const GrowableSpec bucketWords{ .extent = { 0, 4, 4 }, .policy = org::services::GrowthPolicy::Doubling(64) };
 		a_state.zBucketCounts[0] = MakeVersioned(CreateWords(64, true, "cs.dclf.z.bucket-counts"), bucketWords);
 		a_state.zBucketCounts[1] = MakeVersioned(CreateWords(64, true, "cs.dclf.z.bucket-counts2"), bucketWords);
-		a_state.pool = EnsureIndexPool(*scene, a_device);
+		a_state.pool = EnsureIndexPool(*scene);
 		a_state.frameConstants = FrameDeviceBuffer(kFrameConstantBytes, "cs.dclf.frame-constants");
 		a_state.frameConstantsAddress = AddressOf(a_device, *a_state.frameConstants);
 		a_state.frameConstantsRef = RenderGraph::DeclaredRefOf(a_device, *a_state.frameConstants);
@@ -798,13 +788,7 @@ namespace SceneRenderer
 			{ .extent = { 0, sizeof(DrawSequence), 4 }, .policy = org::services::GrowthPolicy::Headroom(25, 64) });
 		state->casterFirsts = MakeVersioned(CreateWords(objects, true, "cs.dclf.shadow.caster-firsts"), { .extent = { 0, 4, 4 } });
 		state->casterRowsUsed = CreateWords(4u, true, "cs.dclf.shadow.caster-rows-used");
-		state->rowsDispatchSignature = CreateDispatchSignature(device, state->assignCasterRows->layout->GetHandle());
-		if (!state->rowsDispatchSignature)
-			return fail(ShadowWait::Signatures, "the caster rows' dispatch signature could not be created");
-		state->dispatchSignature = CreateDispatchSignature(device, state->buildDraws->layout->GetHandle());
-		if (!state->dispatchSignature)
-			return fail(ShadowWait::Signatures, "the BuildDraws dispatch signature could not be created");
-		state->pool = EnsureIndexPool(*state->scene, device);
+		state->pool = EnsureIndexPool(*state->scene);
 		state->constantsAddress = AddressOf(device, *state->constants);
 		state->constantsRef = RenderGraph::DeclaredRefOf(device, *state->constants);
 		if (!state->constantsAddress || !state->constantsRef)
@@ -866,9 +850,6 @@ namespace SceneRenderer
 		state->traits = &traits;
 		state->main = resources;
 		state->buildDraws = kViewFaces.Get();
-		state->dispatchSignature = CreateDispatchSignature(device, state->buildDraws->layout->GetHandle());
-		if (!state->dispatchSignature)
-			return fail("BuildDraws dispatch signature could not be created");
 		state->count = CreateWords(kCountWords, true, name("draw-count").c_str());
 		// RequireView grows them.
 		const std::uint32_t buckets = org::services::GrowthPolicy::Doubling(16).NextAs(0u, ViewLatchLayout::Initial(traits).buckets);
