@@ -9,9 +9,9 @@
 * @brief Screen Space GI as compute passes at the DeferredPasses anchor.
 *
 * Each dispatch goes through its run gate entry, which the commit opens with this frame's group counts, so a kept recording follows the
-* render size. The composite's inputs are four published textures, which read zero while SSGI is off. A history reset is a new version of
-* the history, born zero: on a loading screen, a shader reload, a new configuration or size, or opening a flat world map (which turns
-* SSGI off). Render thread throughout.
+* render size. The composite's inputs are four published textures, which are one zero texel while SSGI is off or a flat world map is open.
+* A reset of the history is a flag in the constants (Frame::TemporalHistory): the disocclusion pass is its only reader, and it takes
+* nothing from the history then. Render thread throughout.
 */
 class ScreenSpaceGIPasses : public RenderGraph::Port<ScreenSpaceGIPasses>
 {
@@ -26,7 +26,7 @@ public:
 
 	void Setup();
 
-	/** @brief Before the frame's DeferredPasses anchor. Takes a queued history reset and notes the engine inputs the client is made for. */
+	/** @brief Before the frame's DeferredPasses anchor. Notes whether a flat world map is open, which turns SSGI off. */
 	void Prepass();
 
 	~ScreenSpaceGIPasses();

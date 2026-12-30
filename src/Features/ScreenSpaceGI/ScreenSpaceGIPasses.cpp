@@ -338,16 +338,22 @@ struct ScreenSpaceGIPasses::Impl
 	Frame::Observed<bool> flatWorldMap{ "ScreenSpaceGI.FlatWorldMap" };
 	Frame::TemporalHistory history;
 	std::optional<Frame::TemporalHistory::Key> committedHistory;  // the last commit's, until its stage is submitted
-	// Set by the first Prepass.
-	bool frameReady = false;
+
+	/** @brief The settings' configuration, off while a flat world map is open. */
+	Config ConfigFor(const Frame::Inputs& a_in) const
+	{
+		auto config = Config::For(a_in);
+		const auto* flatMap = flatWorldMap.Get(a_in);
+		config.enabled = config.enabled && !(flatMap && *flatMap);
+		return config;
+	}
 
 	std::optional<Shape> KeyFor(const Frame::Inputs& a_in) const
 	{
 		Shape shape;
-		const auto config = Config::For(a_in);
-		// Off: no client (the anchors take none without passes), and the outputs read their zero birth.
-		const auto* flatMap = flatWorldMap.Get(a_in);
-		if (!config.enabled || (flatMap && *flatMap))
+		const auto config = ConfigFor(a_in);
+		// Off: no client (the anchors take none without passes), and the outputs are one texel, born zero.
+		if (!config.enabled)
 			return std::nullopt;
 		auto inputs = InputsWith(noise);
 		if (!inputs)
@@ -382,7 +388,6 @@ struct ScreenSpaceGIPasses::Impl
 			if (const auto key = std::exchange(committedHistory, std::nullopt))
 				this->history.Written(*key);
 		};
-		a_client.active = [this] { return frameReady; };
 		logger::info("[ORG] Screen Space GI: a client for the next revision (resolution mode {}, GI {}, specular {}, temporal {}, blur {})",
 			config.resolutionMode, config.gi, config.specular, config.temporal, config.blur);
 		return true;
@@ -395,7 +400,11 @@ struct ScreenSpaceGIPasses::Impl
 
 		const auto extent = Frame::Revision::Adopted().Extent(fixed->outputs[kY]);
 		const Vars::Extent2D render{ extent[0], extent[1] };
-		const Frame::TemporalHistory::Key historyKey{ render.width, render.height };
+		// Another configuration keeps the history in other textures.
+		std::uint32_t configKey = static_cast<std::uint32_t>(a_config.resolutionMode);
+		for (const bool on : { a_config.gi, a_config.specular, a_config.temporal, a_config.blur })
+			configKey = configKey * 2u + on;
+		const Frame::TemporalHistory::Key historyKey{ render.width, render.height, configKey };
 		const auto constants = globals::features::screenSpaceGI.BuildConstants(float2{ static_cast<float>(render.width), static_cast<float>(render.height) }, history.Valid(historyKey));
 		committedHistory = historyKey;
 		fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, constants);
@@ -422,16 +431,22 @@ try {
 	if (!BeginSetup())
 		return;
 	using Frame::DependsOn;
-	const auto& feature = globals::features::screenSpaceGI;
-	const auto& s = feature.settings;
+	const auto& s = globals::features::screenSpaceGI.settings;
 	auto fixed = std::make_shared<Fixed>();
 	fixed->pointSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::PointClamp);
 	fixed->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 	fixed->latch = RenderGraph::MakeLatch("cs.ssgi.latch", static_cast<std::uint32_t>(sizeof(ScreenSpaceGI::SSGICB)));
 	fixed->gate = RenderGraph::RunGate::Create("cs.ssgi.gate", kSteps);
 
-	// What Config::For reads. The textures also follow the render size.
+	auto next = std::make_unique<Impl>();
+	auto* self = next.get();
+	// What Config::For reads. ConfigFor also reads the map's state, and the textures the render size.
 	const auto configInputs = DependsOn(s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode, s.EnableTemporalDenoiser, s.EnableBlur);
+
+	auto shapeInputs = configInputs;
+	shapeInputs.push_back(Frame::DependencyOf(next->flatWorldMap.Var()));
+	auto textureInputs = shapeInputs;
+	textureInputs.push_back(Frame::DependencyOf(Vars::RenderSize()));
 
 	struct Size
 	{
@@ -441,25 +456,10 @@ try {
 	constexpr Size kRender{ false }, kInternal{ true }, kRenderChain{ false, true }, kInternalChain{ true, true };
 	// a_used: whether the configuration writes the texture. One that is not used is as small as its mips allow.
 	const auto declare = [&](const char* a_name, DXGI_FORMAT a_format, GraphResources::Lifetime a_lifetime, Size a_size, bool (*a_used)(const Config&)) {
-		auto dependencies = configInputs;
-		dependencies.push_back(Frame::DependencyOf(Vars::RenderSize()));
-		Frame::RenewFn renew;
-		if (a_lifetime == GraphResources::Lifetime::History) {
-			dependencies.push_back(Frame::DependencyOf(feature.historyResets));
-			// A new configuration or reset count renews the history at the same size.
-			renew = [&feature](const Frame::Inputs& a_in) -> std::uint64_t {
-				const auto config = Config::For(a_in);
-				std::uint64_t key = a_in.Get(feature.historyResets);
-				key = key * 31u + static_cast<std::uint64_t>(config.resolutionMode);
-				for (const bool on : { config.enabled, config.gi, config.specular, config.temporal, config.blur })
-					key = key * 2u + on;
-				return key;
-			};
-		}
 		return Frame::DeclareTexture2D(
-			a_name, std::move(dependencies),
+			a_name, textureInputs,
 			[=](const Frame::Inputs& a_in) -> D3D11_TEXTURE2D_DESC {
-				const auto config = Config::For(a_in);
+				const auto config = self->ConfigFor(a_in);
 				Vars::Extent2D size{ 1, 1 };
 				if (config.enabled && a_used(config)) {
 					size = RenderSizeFor(a_in);
@@ -470,7 +470,7 @@ try {
 					size = ChainSize(size);
 				return CD3D11_TEXTURE2D_DESC(a_format, size.width, size.height, 1, a_size.chain ? kMips : 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 			},
-			GraphResources::Options{ .lifetime = a_lifetime }, std::move(renew));
+			GraphResources::Options{ .lifetime = a_lifetime });
 	};
 	constexpr auto kHistory = GraphResources::Lifetime::History;
 	constexpr auto kTransient = GraphResources::Lifetime::Transient;
@@ -504,18 +504,14 @@ try {
 		fixed->scratch[i] = declare(info.scratchName, info.format, kTransient, kRender, scratch);
 	}
 
-	auto next = std::make_unique<Impl>();
 	next->fixed = fixed;
 	next->noiseTexture = RenderGraph::PublishFileTexture("Data\\Shaders\\ScreenSpaceGI\\fast_2uges.dds", kNoiseId);
 	next->noise = AnchorPasses::TextureOf(*next->noiseTexture);
 	next->programs = Frame::DeclareProgram(
 		"ScreenSpaceGI::Chain", configInputs,
 		[](const Frame::Inputs& a_in) { return ProgramConfig::Of(Config::For(a_in)); }, LoadPrograms);
-	auto* self = next.get();
-	auto clientInputs = configInputs;
-	clientInputs.push_back(Frame::DependencyOf(next->flatWorldMap.Var()));
 	next->client = Frame::DeclareClient<Shape>(
-		kClientId, std::move(clientInputs), [self](const Frame::Inputs& a_in) { return self->KeyFor(a_in); },
+		kClientId, std::move(shapeInputs), [self](const Frame::Inputs& a_in) { return self->KeyFor(a_in); },
 		[self](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return self->MakeClient(a_shape, a_client); });
 	for (std::uint32_t i = 0; i < kOutputs; ++i)
 		PublishedResources::Publish(kOutputInfo[i].id, *fixed->outputs[i]);
@@ -534,18 +530,6 @@ void ScreenSpaceGIPasses::Prepass()
 {
 	if (!IsActive())
 		return;
-	// A loading screen or shader reload asked for a history reset: the next revision makes new versions of the history, born zero.
-	auto& feature = globals::features::screenSpaceGI;
-	bool reset = feature.queuedResetHistory.exchange(false);
-	// Opening a flat world map turns SSGI off, and its reset makes the outputs zero.
 	const auto& snapshot = Snapshot::Current();
-	const bool flatMap = snapshot && snapshot->menus.map && globals::state->flatWorldMapLoaded;
-	if (impl->flatWorldMap.Observe(flatMap) && flatMap)
-		reset = true;
-	if (reset) {
-		// The old versions are used until then.
-		impl->history.Clear();
-		feature.historyResets = feature.historyResets.Get() + 1u;
-	}
-	impl->frameReady = true;
+	impl->flatWorldMap.Observe(snapshot && snapshot->menus.map && globals::state->flatWorldMapLoaded);
 }

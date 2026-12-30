@@ -46,7 +46,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 ScreenSpaceGI::ScreenSpaceGI()
 {
-	historyResets.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.historyResets"));
 	settings.Enabled.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.Enabled"));
 	settings.EnableGI.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.EnableGI"));
 	settings.EnableExperimentalSpecularGI.Bind(CS::SettingRegistry::Declare("ScreenSpaceGI.EnableExperimentalSpecularGI"));
@@ -350,31 +349,8 @@ void ScreenSpaceGI::SaveSettings(json& o_json)
 	o_json = settings;
 }
 
-RE::BSEventNotifyControl ScreenSpaceGI::MenuOpenCloseEventHandler::ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*)
-{
-	if (a_event->menuName == RE::LoadingMenu::MENU_NAME && !a_event->opening)
-		globals::features::screenSpaceGI.queuedResetHistory = true;
-
-	return RE::BSEventNotifyControl::kContinue;
-}
-
-bool ScreenSpaceGI::MenuOpenCloseEventHandler::Register()
-{
-	static MenuOpenCloseEventHandler singleton;
-	auto ui = CS_ENGINE_READ(UI, globals::game::ui);
-
-	if (!ui) {
-		logger::error("UI event source not found");
-		return false;
-	}
-
-	ui->GetEventSource<RE::MenuOpenCloseEvent>()->AddEventSink(&singleton);
-	return true;
-}
-
 void ScreenSpaceGI::PostPostLoad()
 {
-	MenuOpenCloseEventHandler::Register();
 	Diagnostics::Capture::RegisterSnapshot("ssgi.json", Diagnostics::Capture::Thread::Render, Diagnostics::Capture::Moment::StartAndEnd,
 		[](std::string_view) { return globals::features::screenSpaceGI.DescribeState(); });
 }
@@ -392,8 +368,6 @@ std::string ScreenSpaceGI::DescribeState() const
 	// A flat world map turns the effect off.
 	const auto& snapshot = Snapshot::Current();
 	j["flatWorldMap"] = snapshot && snapshot->menus.map && globals::state->flatWorldMapLoaded;
-	j["historyResets"] = historyResets.Get();
-	j["historyResetQueued"] = queuedResetHistory.load();
 	return j.dump(1);
 }
 
@@ -413,7 +387,7 @@ void ScreenSpaceGI::Prepass()
 
 void ScreenSpaceGI::ClearShaderCache()
 {
-	queuedResetHistory = true;
+	globals::state->RequestHistoryReset();
 }
 
 ScreenSpaceGI::SSGICB ScreenSpaceGI::BuildConstants(float2 a_frameDim, bool a_historyValid)

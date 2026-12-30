@@ -58,7 +58,7 @@ public:
 
 	/** @brief For a diagnostic capture. Render thread. */
 	std::string DescribeState() const;
-	/** @brief Registers the loading screen listener that resets the temporal history. */
+	/** @brief Registers this feature's part of a diagnostic capture. */
 	virtual void PostPostLoad() override;
 	virtual void DataLoaded() override;
 	virtual void SetupResources() override;
@@ -67,19 +67,6 @@ public:
 	std::optional<bool> vanillaSSAO;  // the setting Prepass last applied. Render owner
 	virtual void Prepass() override;
 	virtual void ClearShaderCache() override;
-	// Loading screen radiance decays at only 1/MaxAccumFrames per frame, bleeding the old scene
-	// into the new one for some frames.
-	std::atomic<bool> queuedResetHistory{ true };
-	// Raised by each reset, for the history textures' declarations. Not a saved setting.
-	CS::Setting<std::uint32_t> historyResets = 0;
-
-	class MenuOpenCloseEventHandler : public RE::BSTEventSink<RE::MenuOpenCloseEvent>
-	{
-	public:
-		virtual RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override;
-
-		static bool Register();
-	};
 
 	/** @brief The shape settings are CS::Setting: they set the programs, textures and client. */
 	struct Settings
