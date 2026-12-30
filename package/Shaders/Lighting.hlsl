@@ -194,7 +194,6 @@ static float4 RightEyeCenter = LightingDraw.VSMaterial[1];
 static float4 TexcoordOffset = LightingDraw.VSMaterial[2];
 static row_major float3x4 World = float3x4(LightingDraw.VSGeometry[0], LightingDraw.VSGeometry[1], LightingDraw.VSGeometry[2]);
 static row_major float3x4 PreviousWorld = float3x4(LightingDraw.VSGeometry[3], LightingDraw.VSGeometry[4], LightingDraw.VSGeometry[5]);
-static float4 EyePosition = LightingDraw.VSGeometry[6];
 static float4 LandBlendParams = LightingDraw.VSGeometry[7];
 static float4 TreeParams = LightingDraw.VSGeometry[8];
 static float2 WindTimers = LightingDraw.VSGeometry[9].xy;

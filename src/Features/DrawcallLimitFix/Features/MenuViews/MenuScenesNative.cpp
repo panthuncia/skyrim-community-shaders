@@ -41,7 +41,6 @@
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "Snapshot/ShadowCameras.h"
 
-#include "EngineFixes/LandscapeSeamsFix.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
@@ -69,7 +68,6 @@
 #include "Snapshot/EngineReads.h"
 #include "State.h"
 #include "TruePBR.h"
-#include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
 #include "Utils/Logging.h"
 
 #include <algorithm>
@@ -458,15 +456,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			}
 		}
 		LightingShaderDescriptors(a_out.pass, false, a_out.vertex, a_out.pixel);
-		// The local map's land passes as the engine draws them: True PBR's glint bit from its material (its GetRenderPasses hook,
-		// TruePBR.cpp). The land build compiles glints out, so the bit only names the program. Landscape Seams' bit is a runtime
-		// branch that names no program, and the ORG Lighting build never takes it (LandscapeSeams::IsActive), so it is left off.
+		// The land build has no glints, and Landscape Seams never runs in an ORG Lighting build (LandscapeSeams::IsActive). Their bits would only
+		// name a second, identical program.
 		if (a_in.localMap && property->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kMultiTextureLandscape)) {
 			using LF = SIE::ShaderCache::LightingShaderFlags;
-			const auto seams = static_cast<std::uint32_t>(LF::LandscapeSeams), glint = static_cast<std::uint32_t>(LF::AnisoLighting);
-			const bool glints = (a_out.pass & static_cast<std::uint32_t>(LF::TruePbr)) && static_cast<const BSLightingShaderMaterialPBRLandscape*>(property->material)->HasGlint();
+			constexpr auto kUnused = static_cast<std::uint32_t>(LF::LandscapeSeams) | static_cast<std::uint32_t>(LF::AnisoLighting);
 			for (auto* d : { &a_out.pass, &a_out.pixel, &a_out.rawPixel })
-				*d = (*d & ~(seams | glint)) | (glints ? glint : 0u);
+				*d &= ~kUnused;
 		}
 		if (!MaterialPort::Capture(*property->material, a_out.material, &a_out.materialOwners)) {
 			a_why = "the material port does not cover its material";
@@ -479,8 +475,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		a_out.shading.shading.materialData[2] = LightingAlphaOf(*property);
 		a_out.hairNormalFlow = HairSpecular::HasNormalFlow(property);
 		a_out.waterReflection = static_cast<const RE::BSLightingShaderMaterialBase*>(property->material)->diffuseRenderTargetSourceIndex == RE::RENDER_TARGETS::kWATER_REFLECTIONS;
-		if (a_in.localMap)
-			a_out.heightMap = MaterialPort::ViewOf(RE::BSGraphics::State::GetSingleton()->GetRuntimeData().defaultHeightMap.get());
 		return true;
 	}
 
@@ -568,16 +562,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					for (std::uint32_t i = 0; i < 4; ++i)
 						if (written[r][i] != 0.0f)
 							c.psGeometry[r][i] = rows[r][i];
-			}
-			// The local map's land draws find the graphics state's default height map in t6 and t14. The ORG build reads neither.
-			if (a_in.localMap) {
-				for (const std::uint32_t slot : { 6u, 14u })
-					if (!((a_out.record.textureWritten >> slot) & 1)) {
-						a_out.record.textures[slot] = a_facts.heightMap;
-						a_out.record.addressModes[slot] = 3;
-						a_out.record.filterModes[slot] = 3;
-						a_out.record.textureWritten |= 1u << slot;
-					}
 			}
 			// An actor's shape keeps its character light in a menu. Its t11 is the world's adapted luminance, which the lighting does not
 			// sample (only projected UV noise does), so the slot is null, as DCLF's main pass has it.
@@ -2466,15 +2450,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The fog of war's overlay (model space normals and vertex colours).
 		queue(View::LocalMapFog, Shader::Utility, ShadowMask::Native::VertexDescriptorOf(UtilityShaderDecl(0x1000ull | 0x20'0000'0000ull) | static_cast<std::uint32_t>(UF::LocalMapFogOfWar)),
 			Family::DefineStage::Vertex, 0, DrawState{ .write = 8, .depth = 0, .cull = 0, .stencil = 0 });
-		// The land: MTLand and MTLandLODBlend with vertex colours, True PBR and glint, in the plain variant. Landscape Seams is a
-		// runtime branch, so it names no program of its own.
+		// The land: MTLand and MTLandLODBlend with vertex colours and True PBR, in the plain variant.
 		using LF = SIE::ShaderCache::LightingShaderFlags;
 		for (const std::uint32_t technique : { 8u, 19u })
 			for (const std::uint32_t pbr : { 0u, static_cast<std::uint32_t>(LF::TruePbr) })
-				for (const std::uint32_t glint : { 0u, static_cast<std::uint32_t>(LF::AnisoLighting) })
-					if (pbr || !glint)
-						queue(View::LocalMap, Shader::Lighting, (technique << 24) | static_cast<std::uint32_t>(LF::VC) | pbr | glint, Family::DefineStage::Pixel, 0,
-							DrawState{ .write = 1, .depth = 3, .cull = 1, .stencil = 0 });
+				queue(View::LocalMap, Shader::Lighting, (technique << 24) | static_cast<std::uint32_t>(LF::VC) | pbr, Family::DefineStage::Pixel, 0,
+					DrawState{ .write = 1, .depth = 3, .cull = 1, .stencil = 0 });
 		// The water's LOD pass, with and without vertex colours.
 		for (const std::uint32_t descriptor : { 0x4802u, 0x4803u })
 			queue(View::LocalMap, Shader::Water, descriptor, Family::DefineStage::Vertex, 0, DrawState{ .write = 1, .depth = 1, .cull = 0, .stencil = 30, .stencilRef = 1 });
