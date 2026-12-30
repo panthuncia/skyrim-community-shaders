@@ -8,6 +8,7 @@
 #include "SceneRenderer/Api/LightRecords.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
+#include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Simulation/Publication.h"
 #include "Snapshot/FrameCamera.h"
@@ -18,6 +19,7 @@
 #include "Utils/ThreadOwned.h"
 
 #include <algorithm>
+#include <cstring>
 #include <utility>
 
 namespace DCLF
@@ -120,28 +122,16 @@ namespace DCLF
 		AdoptedPlainLights() = std::move(a_lights);
 	}
 
-	LocalShadowLights LocalShadowLights::Sample()
+	void LocalShadowLights::SampleVolumes(std::vector<Draws::GpuShadowVolume>& a_out)
 	{
-		LocalShadowLights out;
 		const std::uint32_t sceneFrame = Scene::FrameView::Get().SceneStep();
 		const auto* selection = LightSelection::Get().Current(sceneFrame);
 		if (!selection)
-			return out;
+			return;
 		for (const auto& selected : selection->locals) {
-			if (selected.light == selection->sun)
-				continue;
-			const auto* values = ValuesOf(selected.light);
+			const auto* values = selected.light != selection->sun ? ValuesOf(selected.light) : nullptr;
 			if (!values)
 				continue;
-			Light sampled;
-			sampled.maskBit = 1u << (selected.maskIndex & 31);
-			sampled.affectsLand = values->affectsLand;
-			if (selected.portalContext && selected.portalContextIndex != ~0u && !selection->portalContexts.empty())
-				sampled.portalContext = selected.portalContextIndex + 1;
-			if (values->hasNiLight) {
-				std::ranges::copy(values->position, sampled.center);
-				sampled.radius = values->radius;
-			}
 			const auto source = values->kind == Features::Shadows::Native::LightKind::Parabolic ? Api::ShadowSource::Point : Api::ShadowSource::Spot;
 			for (std::uint32_t d = 0; d < values->descriptors.size(); ++d) {
 				if (!values->descriptors[d].culls)
@@ -150,14 +140,20 @@ namespace DCLF
 				const auto* view = Extensions::SourceCamera(source, request);
 				if (!view)
 					continue;
-				Light::Volume volume;
-				volume.planes = view->cull.plane;
-				volume.mask = view->cull.mask & 0x3Fu;
-				sampled.volumes.push_back(volume);
+				// Only the first of the two plane sets: the other is for a cascade.
+				auto& out = a_out.emplace_back();
+				out.masks[0] = view->cull.mask & 0x3Fu;
+				static_assert(sizeof(view->cull.plane) <= sizeof(out.planes));
+				std::memcpy(out.planes, view->cull.plane.data(), sizeof(view->cull.plane));
+				out.maskBit = 1u << (selected.maskIndex & 31);
+				out.affectsLand = values->affectsLand ? 1u : 0u;
+				if (values->hasNiLight) {
+					std::ranges::copy(values->position, out.sphere);
+					out.sphere[3] = values->radius;
+				}
+				out.portalContext = selected.portalContextIndex + 1;  // ~0u + 1 is 0
 			}
-			out.lights.push_back(std::move(sampled));
 		}
-		return out;
 	}
 
 	std::uint32_t LocalShadowLights::SamplePointLights(Api::PointLight* a_out, std::uint32_t a_capacity)
