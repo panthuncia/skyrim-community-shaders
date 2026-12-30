@@ -108,8 +108,6 @@ namespace SceneRenderer
 		// By the first reason of the wait, for a load's hold.
 		std::array<std::uint32_t, kSetWaitReasons> waiting{};
 		bool built = false;
-		// The pass built the scene and no slot waits on a transient reason.
-		bool settled = false;
 		// Null outside a load's hold, since the copy costs the scene lane time.
 		std::shared_ptr<const SceneCoverage::Tracked> tracked;
 
@@ -120,12 +118,11 @@ namespace SceneRenderer
 				count += kSetWaits[why].transient ? waiting[why] : 0u;
 			return count;
 		}
+		/** @brief The pass built the scene and no slot waits on a transient reason. */
+		bool Settled() const { return built && !TransientWaiting(); }
 		std::shared_ptr<const Lookups> lookups;
 		std::shared_ptr<const PipelineCatalog> catalog;
 		std::shared_ptr<const EntrySpace> entryCandidates;
-		// For the event-to-adoption latency: the oldest event this is the first publication of, 0 for none.
-		std::uint64_t eventNs = 0;
-		std::uint32_t eventFrame = 0;
 		::Snapshot::Holders::Live<ScenePublication> live;
 	};
 	inline ::Snapshot::VersionHolds::Record* HoldsOf(const ScenePublication& a_publication) { return a_publication.tables ? a_publication.tables->holds : nullptr; }
@@ -155,7 +152,7 @@ namespace SceneRenderer
 			bool firstPerson = false;
 			// The class's registration fills its block every frame, as for a particle system's quads.
 			Api::FrameValueItemClass itemClass = Api::FrameValueItemClass::None;
-			// Owner generations (SceneTables::slotGeneration, boneGeneration). FrameValues continues a row or block only for the same owner.
+			// Owner generations (LiveTables::slotGeneration, boneGeneration). FrameValues continues a row or block only for the same owner.
 			std::uint64_t slotGeneration = 0, layerGeneration = 0, blockGeneration = 0;
 		};
 		/** @brief Never dereferenced. */
@@ -181,7 +178,7 @@ namespace SceneRenderer
 			std::vector<Item> dependents;  // by geometry. Their sun entry is the root's bound, not listedRoot
 		};
 		// In the order they are applied: the owners released, what left, then what joined or changed. An item naming a released owner is stale.
-		std::vector<SceneTables::ReleasedOwner> slotsReleased, blocksReleased;
+		std::vector<LiveTables::ReleasedOwner> slotsReleased, blocksReleased;
 		std::vector<const void*> moversLeft;
 		std::vector<const void*> rootsLeft;                               // with every dependent
 		std::vector<std::pair<const void*, const void*>> dependentsLeft;  // (root node, geometry) of a root that stays
@@ -229,6 +226,7 @@ namespace SceneRenderer
 	struct PublicationDeltas
 	{
 		std::uint64_t publication = 0;
+		// For the event-to-adoption latency: the oldest event the publication is the first of, 0 for none.
 		std::uint64_t eventNs = 0;
 		std::uint32_t eventFrame = 0;
 		std::uint64_t stamp = 0;  // at its pass's start, so the frame side can let go of an ended world's

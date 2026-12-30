@@ -141,7 +141,7 @@ namespace SceneRenderer
 		friend class Api::CoordinatorComponentContext;
 
 	public:
-		using Tables = SceneTables;
+		using Tables = LiveTables;
 
 		struct Stats
 		{
@@ -302,7 +302,7 @@ namespace SceneRenderer
 			if (!held.empty())
 				heldText += fmt::format(" (oldest at {})", std::get<2>(held.front()));
 			for (std::size_t i = 0; i < held.size() && i < 3; ++i)
-				if (const auto* holds = static_cast<const Tables*>(std::get<2>(held[i]))->holds)
+				if (const auto* holds = static_cast<const SceneTables*>(std::get<2>(held[i]))->holds)
 					heldText += fmt::format("; {} held by: {}", std::get<0>(held[i]), ::Snapshot::VersionHolds::Describe(*holds));
 			return fmt::format(
 				"{} retired, {} recycled in {} batches, {} dropped by a clear; {} object slots retiring; pipeline slots {} of {} alive "
@@ -1041,7 +1041,7 @@ namespace SceneRenderer
 		Api::ViewSetId ViewRootOfSlot(std::uint32_t a_slot) const;
 
 		void PublishTables();
-		void ReplayTableColumns(Tables& a_snapshot, bool a_replay);
+		void ReplayTableColumns(SceneTables& a_snapshot, bool a_replay);
 		// A kept publication may still name them, so they go through the retirement chain.
 		template <class T>
 		void HandBack(RE::NiPointer<T>&& a_reference)

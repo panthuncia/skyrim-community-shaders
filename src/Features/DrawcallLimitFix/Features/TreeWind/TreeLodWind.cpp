@@ -268,7 +268,7 @@ namespace DCLF::Features::TreeWind
 				return;
 			columns.retiring[first] = it->second.rows;
 			columns.shapes.erase(it);
-			a_context.tables.Retire(SceneTables::kRetiredFamilyRow, first, lodFamily.index);
+			a_context.tables.Retire(LiveTables::kRetiredFamilyRow, first, lodFamily.index);
 			a_context.tables.families.Mutable(lodFamily).NoteWrite();
 		}
 

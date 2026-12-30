@@ -43,7 +43,7 @@ namespace SceneRenderer::Scene
 
 	struct CoordinatorSlots
 	{
-		SceneTables tables;
+		LiveTables tables;
 		// Moving it invalidates every entry's object index.
 		std::uint32_t objectStamp = 1;
 		ankerl::unordered_dense::map<GeometryKey, std::uint32_t, GeometryKeyHash> geometryIndex;

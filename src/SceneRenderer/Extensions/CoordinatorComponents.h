@@ -15,7 +15,7 @@
 
 namespace SceneRenderer
 {
-	struct SceneTables;
+	struct LiveTables;
 	struct FadeSeedItem;
 	class SceneMirror;
 	namespace Scene
@@ -30,10 +30,10 @@ namespace SceneRenderer::Api
 	class CoordinatorComponentContext
 	{
 	public:
-		CoordinatorComponentContext(SceneTables& a_tables, const std::shared_ptr<void>& a_state, Scene::Coordinator& a_coordinator, std::uint32_t a_component) :
+		CoordinatorComponentContext(LiveTables& a_tables, const std::shared_ptr<void>& a_state, Scene::Coordinator& a_coordinator, std::uint32_t a_component) :
 			tables(a_tables), state(a_state), coordinator(a_coordinator), component(a_component) {}
 
-		SceneTables& tables;
+		LiveTables& tables;
 		const std::shared_ptr<void>& state;
 
 		template <class T>
