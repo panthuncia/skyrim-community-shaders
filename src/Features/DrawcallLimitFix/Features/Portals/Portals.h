@@ -12,7 +12,4 @@ namespace DCLF::Features::Portals
 	Api::Feature Feature();
 
 	void RegisterPrograms(Api::InstallContext& a_context);
-
-	/** @brief Whether the engine's main camera walk runs, so its visibility map is this update's. */
-	bool EngineWalkKept();
 }

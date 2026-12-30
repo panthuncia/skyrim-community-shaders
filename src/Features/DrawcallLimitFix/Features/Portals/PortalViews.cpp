@@ -357,6 +357,7 @@ namespace DCLF
 		// AE 76829: all six planes on, or none within 5 units of the portal's plane.
 		const auto c = Corners(a_portal);
 		const std::uint32_t s = a_program.freePlane;
+		Note("        portal {} added as set {}", a_portal, s);
 		EmitTest(a_program, kPortalTest, s);
 		const Vec3 eye{ a_program.eye[0], a_program.eye[1], a_program.eye[2] };
 		auto& set = Grow(a_program, s);
@@ -385,6 +386,7 @@ namespace DCLF
 		if (neighbour && states[neighbour] == 1 && side(a_plane) == side(neighbour)) {
 			if (covering)
 				return;
+			Note("        occluder plane {} added with its neighbour {} as sets {} to {}", a_plane, neighbour, s, s + 3);
 			Emit(a_program, kAnd);
 			EmitTest(a_program, kOccluderTest, s);
 			EmitTest(a_program, kOccluderTest, s + 1);
@@ -401,6 +403,7 @@ namespace DCLF
 			a_program.freePlane += 4;
 			return;
 		}
+		Note("        occluder plane {} added as set {}", a_plane, s);
 		EmitTest(a_program, kOccluderTest, s);
 		Grow(a_program, s) = PortalPlanes(a_plane, eye);
 		++a_program.freePlane;
@@ -416,6 +419,7 @@ namespace DCLF
 		a_program.sets[s] = scratch.set[0];
 		a_program.sets[s + 1] = scratch.set[1];
 		if (ok) {
+			Note("        occluder box {} added as sets {} and {}", a_box, s, s + 1);
 			Emit(a_program, kOr);
 			EmitTest(a_program, kOccluderTest, s);
 			EmitTest(a_program, kOccluderTest, s + 1);
@@ -431,7 +435,6 @@ namespace DCLF
 		auto& state = states[a_occluder];
 		if (!Plane(a_occluder)) {
 			bool ok = false;
-			const std::uint32_t stateBefore = state;
 			const bool inView = state == 1 || (state == 0 && BoxInView(a_occluder));
 			if (inView) {
 				if (a_needOpen)
@@ -443,27 +446,18 @@ namespace DCLF
 					--a_program.freeOp;
 			}
 			states[a_occluder] = ok ? 1 : 2;
-			Note("      start occluder {} box: state {} -> {}", a_occluder, stateBefore, ok ? "added" : inView ? "silhouette invalid" :
-																												 "not in view");
 			return;
 		}
-		if (state == 2) {
-			Note("      start occluder {} plane: state 2, skipped", a_occluder);
+		if (state == 2)
 			return;
-		}
 		// Not by WithinFrustumDistFirst, whose rectangle bug accepts planes wholly outside the view.
-		if (state == 0 && !PlaneJudged(a_occluder)) {
-			Note("      start occluder {} plane: state 0, judged out", a_occluder);
+		if (state == 0 && !PlaneJudged(a_occluder))
 			return;
-		}
 		if (a_needOpen) {
 			Emit(a_program, kAnd);
 			a_needOpen = false;
 		}
-		// AddPlane may insert into states, so the reference is read first.
-		const std::uint32_t was = state, at = a_program.freePlane;
 		AddPlane(a_program, a_occluder);
-		Note("      start occluder {} plane: state {}, added as sets {}..{}", a_occluder, was, at, a_program.freePlane - 1);
 	}
 
 	void PortalViews::AddOccluderRoom(Program& a_program, const void* a_occluder, const Program* a_parent)
@@ -471,26 +465,13 @@ namespace DCLF
 		// AE 76830: an occluder of a room reached through a portal. Nothing in the walk accepts a plane, so only those accepted before it count.
 		if (!Plane(a_occluder)) {
 			bool ok = false;
-			const std::uint32_t stateBefore = states[a_occluder];
-			const bool passed = !a_parent || TestShapeProgram(*a_parent, a_occluder);
-			if (passed)
+			if (!a_parent || TestShapeProgram(*a_parent, a_occluder))
 				ok = AddBox(a_program, a_occluder);
 			states[a_occluder] = ok ? 1 : 2;
-			Note("          room occluder {} box: state {} -> {}", a_occluder, stateBefore, ok ? "added" : passed ? "silhouette invalid" :
-																													"parent program fails it");
 			return;
 		}
-		if (const std::uint32_t state = states[a_occluder]; state != 1) {
-			Note("          room occluder {} plane: state {}, skipped", a_occluder, state);
-			return;
-		}
-		if (a_parent && !TestQuadProgram(*a_parent, a_occluder)) {
-			Note("          room occluder {} plane: state 1, parent program fails it", a_occluder);
-			return;
-		}
-		const std::uint32_t at = a_program.freePlane;
-		AddPlane(a_program, a_occluder);
-		Note("          room occluder {} plane: state 1, added as sets {}..{}", a_occluder, at, a_program.freePlane - 1);
+		if (states[a_occluder] == 1 && (!a_parent || TestQuadProgram(*a_parent, a_occluder)))
+			AddPlane(a_program, a_occluder);
 	}
 
 	bool PortalViews::QuadVsSet(const PlaneSet& a_set, const Quad& a_quad, Flags& a_flags)
@@ -619,17 +600,11 @@ namespace DCLF
 			return std::abs(u) <= At<float>(q, kShapeHalfX) && std::abs(v) <= At<float>(q, kShapeHalfY);
 		};
 		const float s = dP + dN;
-		if (-5.0f <= s && s < 5.0f && inRect()) {
-			dump.viewHow = "near its plane";
+		if (-5.0f <= s && s < 5.0f && inRect())
 			return IsPortal(a_quad);
-		}
-		bool visible = QuadVsSet(a_planes, c, edgeFlags[a_quad]);
-		dump.viewHow = visible ? "quad in view" : "quad outside";
-		if (!visible && dN < ((n0[0] * px + n0[1] * py) + n0[2] * pz) - n0[3]) {
-			visible = inRect();
-			dump.viewHow = visible ? "rescued by its rectangle" : "quad outside, not rescued";
-		}
-		return visible;
+		if (QuadVsSet(a_planes, c, edgeFlags[a_quad]))
+			return true;
+		return dN < ((n0[0] * px + n0[1] * py) + n0[2] * pz) - n0[3] && inRect();
 	}
 
 	bool PortalViews::PlaneJudged(const void* a_plane)
@@ -834,8 +809,8 @@ namespace DCLF
 		// AE 106378: a FIFO over the rooms from the start (or unbound space), each portal crossed once.
 		if (a_isFirst)
 			frame.visibleUnbound = false;
-		if (dump.active)
-			Note("  walk {} from {}{}", dump.walks++, RoomLabel(a_startRoom), a_isFirst ? " (first)" : "");
+		if (notes)
+			Note("walk from {}", SpaceName(a_startRoom));
 		Reset(frame.unbound);
 		const auto addOccluders = [&](Program& a_program, const void* a_owner, std::size_t a_head) {
 			if (Count(a_owner, a_head) == 0)
@@ -854,13 +829,8 @@ namespace DCLF
 			Program start;
 			Reset(start);
 			addOccluders(start, a_startRoom, kRoomOccluders);
-			if (FindRoom(a_startRoom) < 0) {
-				Note("    start program: {} ops {} sets", start.freeOp, start.freePlane);
+			if (FindRoom(a_startRoom) < 0)
 				frame.rooms[AddRoom(a_startRoom)] = std::move(start);
-			} else {
-				Note("    start room already reached: its program ({} ops {} sets) kept, this walk's start program ({} ops) dropped",
-					frame.rooms[FindRoom(a_startRoom)].freeOp, frame.rooms[FindRoom(a_startRoom)].freePlane, start.freeOp);
-			}
 		}
 		std::deque<const void*> queue{ a_startRoom };
 		while (!queue.empty()) {
@@ -879,10 +849,8 @@ namespace DCLF
 				index = static_cast<std::uint32_t>(found);
 			}
 			Finalize(ProgramAt(index, unbound));
-			if (dump.active) {
-				const Program& p = ProgramAt(index, unbound);
-				Note("    pop {}: {} ops {} sets{}", RoomLabel(room), p.freeOp, p.freePlane, p.skipView ? ", skipView" : "");
-			}
+			if (notes)
+				Note("  in {}: {} ops, {} sets", SpaceName(room), ProgramAt(index, unbound).freeOp, ProgramAt(index, unbound).freePlane);
 			const void* owner = unbound ? a_graph : room;
 			Each(owner, unbound ? kGraphPortals : kRoomPortals, [&](const void* a_portal) {
 				if (!a_portal)
@@ -892,32 +860,21 @@ namespace DCLF
 				const void* other = At<const void*>(portal, kPortalRoomA);
 				if (other == room)
 					other = At<const void*>(portal, kPortalRoomB);
-				if (crossed.contains(shared)) {
-					if (dump.active)
-						Note("      portal {} (shared {}) to {}: already crossed", a_portal, shared, RoomLabel(other));
-					return;
-				}
+				const auto noteResult = [&](const char* a_result) {
+					if (notes)
+						Note("    portal {} to {}: {}", a_portal, SpaceName(other), a_result);
+				};
+				if (crossed.contains(shared))
+					return noteResult("crossed already");
 				const Program& from = ProgramAt(index, unbound);
 				// The process's vfunc 0xD8: the camera's WithinFrustumDistFirst, a light's sphere (ParabolicVisible).
-				dump.viewHow = from.skipView ? "skipped (skipView)" : "";
-				if (!from.skipView && !(parabolic ? ParabolicVisible(*parabolic, a_portal) : WithinFrustumDistFirst(a_portal, camera.view, camera.eye))) {
-					if (dump.active)
-						Note("      portal {} (shared {}) to {}: view test fails ({})", a_portal, shared, RoomLabel(other), dump.viewHow);
-					return;
-				}
-				if (!TestQuadProgram(from, a_portal)) {
-					if (dump.active)
-						Note("      portal {} (shared {}) to {}: view test passes ({}), program fails it", a_portal, shared, RoomLabel(other), dump.viewHow);
-					return;
-				}
+				if (!from.skipView && !(parabolic ? ParabolicVisible(*parabolic, a_portal) : WithinFrustumDistFirst(a_portal, camera.view, camera.eye)))
+					return noteResult("outside the view");
+				if (!TestQuadProgram(from, a_portal))
+					return noteResult("outside this space's program");
 				if (other == room)
 					return;
-				if (dump.active) {
-					const auto& f = edgeFlags[a_portal];
-					const auto* g = reinterpret_cast<const std::uint8_t*>(portal) + 0xF0;
-					Note("      portal {} (shared {}) to {}: view test passes ({}), program passes; edge flags {}{}{}{}, the engine's {}{}{}{}{}", a_portal, shared,
-						RoomLabel(other), dump.viewHow, f[0], f[1], f[2], f[3], g[0], g[1], g[2], g[3], other == a_startRoom ? "; the start room, not queued" : "");
-				}
+				noteResult(other == a_startRoom ? "seen, back to the start" : "seen");
 				if (other != a_startRoom) {
 					queue.push_back(other);
 					if (!other)
@@ -955,18 +912,13 @@ namespace DCLF
 
 	void PortalViews::BuildRoom(const void* a_room, std::uint32_t a_parent, bool a_parentUnbound, const void* a_portal)
 	{
-		const void* from = a_parentUnbound ? nullptr : frame.roomKeys[a_parent];
 		std::int32_t found = FindRoom(a_room);
 		if (found >= 0 && frame.rooms[found].freeOp != 0) {
 			auto& g = frame.rooms[found];
 			const Program& f = ProgramAt(a_parent, a_parentUnbound);
 			OrPath(g, f, a_room, kRoomOccluders, a_portal);
-			if (dump.active)
-				Note("        {} reached again from {}: this path ORed in ({} parent ops); now {} ops {} sets", RoomLabel(a_room), RoomLabel(from),
-					f.freeOp, g.freeOp, g.freePlane);
 			return;
 		}
-		const bool emptyBefore = found >= 0;
 		if (found < 0)
 			found = static_cast<std::int32_t>(AddRoom(a_room));
 		auto& g = frame.rooms[found];
@@ -992,17 +944,12 @@ namespace DCLF
 		const auto& flags = edgeFlags[a_portal];
 		if (!parent || parent->skipView || (parent->freeOp == 0 && Unclipped(flags)))
 			g.skipView = true;
-		if (dump.active)
-			Note("        {} {} from {}: parent {} ops{}; now {} ops {} sets{}; the portal set's edge flags {}{}{}{}", RoomLabel(a_room),
-				emptyBefore ? "reached again with an empty program, built as new" : "reached", RoomLabel(from), f.freeOp,
-				parent ? "" : " (26 or more: dropped)", g.freeOp, g.freePlane, g.skipView ? ", skipView" : "", flags[0], flags[1], flags[2], flags[3]);
 	}
 
 	void PortalViews::BuildUnbound(std::uint32_t a_parent, bool a_parentUnbound, const void* a_portal, const void* a_graph)
 	{
 		auto& u = frame.unbound;
 		const Program& f = ProgramAt(a_parent, a_parentUnbound);
-		const void* from = a_parentUnbound ? nullptr : frame.roomKeys[a_parent];
 		if (u.freeOp == 0) {
 			const bool andOpen = f.freeOp != 0 || Count(a_graph, kGraphOccluders) != 0;
 			if (andOpen)
@@ -1017,13 +964,8 @@ namespace DCLF
 				Emit(u, kClose);
 			if (f.freeOp == 0 && Unclipped(edgeFlags[a_portal]))
 				u.skipView = true;
-			if (dump.active)
-				Note("        unbound reached from {}: parent {} ops; now {} ops {} sets{}", RoomLabel(from), f.freeOp, u.freeOp, u.freePlane,
-					u.skipView ? ", skipView" : "");
 		} else {
 			OrPath(u, f, a_graph, kGraphOccluders, a_portal);
-			if (dump.active)
-				Note("        unbound reached again from {}: this path ORed in; now {} ops {} sets", RoomLabel(from), u.freeOp, u.freePlane);
 		}
 	}
 
@@ -1046,7 +988,6 @@ namespace DCLF
 		frame.graph = graph;
 		// The same address is a new graph's when any graph ended since.
 		const bool newGraph = graph && (graph != edgeGraph || ended != edgeGraphEnded);
-		NoteTimeline(graph, newGraph, false);
 		if (!cam || !graph) {
 			// Encode even with no programs, so FadeStateCS, BuildDraws and the checks read this frame's words.
 			AfterBuild();
@@ -1099,17 +1040,14 @@ namespace DCLF
 			}
 		}
 		IndexGraph(graph, roomsChanged, listsWritten);
-		if (roomsChanged && !newGraph)
-			NoteTimeline(graph, false, true);
+		if (Features::Portals::History::Active())
+			Features::Portals::History::NoteRooms(graphVersion, roomList);
 		ClearWalk();
-		dump.active = DumpWanted();
 		// Before the walk, which writes the edge flags the copy starts from.
 		graphCopy = Portals::GraphCopy::Take(graph, roomList, sharedNodes, edgeFlags);
 		states.clear();  // AE 13409, before the walk
 		boxes.clear();
 		nearPoint = SetCamera(cam);
-		if (dump.active)
-			DumpHeader(nearPoint, At<float>(cam, kCameraFrustum + 0x10));
 		WalkFrom(graph, nearPoint);
 		frame.valid = true;
 		AfterBuild();
@@ -1227,23 +1165,16 @@ namespace DCLF
 	{
 		// Judge the graph's planes before the walk, as the actor culler does (AE 106433). A linked pair needs its neighbour accepted.
 		Each(a_graph, kGraphOccluders, [&](const void* a_occluder) {
-			if (a_occluder && Plane(a_occluder))
-				states[a_occluder] = PlaneJudged(a_occluder) ? 1 : 2;
+			if (a_occluder && Plane(a_occluder)) {
+				const bool judged = PlaneJudged(a_occluder);
+				states[a_occluder] = judged ? 1 : 2;
+				Note("graph occluder plane {}: {}", a_occluder, judged ? "used" : "not used");
+			}
 		});
 		const auto* graph = Obj(a_graph);
 		const auto* roomArray = At<const void* const*>(graph, kGraphRooms);
 		const std::uint32_t roomCount = roomArray ? At<std::uint32_t>(graph, kGraphRoomCount) : 0;
 		const auto* rooms = roomArray ? reinterpret_cast<const void* const*>(Obj(roomArray)) : nullptr;
-		if (dump.active) {
-			dump.startStates = states;
-			for (std::uint32_t i = 0; i < roomCount; ++i)
-				if (rooms[i] && RoomHolds(rooms[i], a_nearPoint))
-					dump.startRooms.push_back(rooms[i]);
-			for (const void* room : dump.startRooms)
-				Note("  near point in {} {} '{}'", RoomLabel(room), room, static_cast<const RE::NiAVObject*>(room)->name.c_str() ? static_cast<const RE::NiAVObject*>(room)->name.c_str() : "");  // lifetime-ok: a room from the graph's room list this walk, which just answered QPointWithin
-			if (dump.startRooms.empty())
-				Note("  near point in no room: one walk from unbound space");
-		}
 		const void* first = nullptr;
 		for (std::uint32_t i = 0; i < roomCount; ++i) {
 			const void* room = rooms[i];
@@ -1536,7 +1467,8 @@ namespace DCLF
 	std::uint64_t PortalViews::ProgramsVersion() const
 	{
 		const auto* context = FrameContext();
-		return (ScenePublish::GatesVersion() + dumps.load(std::memory_order_relaxed)) * 0x9E3779B97F4A7C15ull ^ (context ? context->roomsGeneration : 0u);
+		// A capture's window counts too: its first judge asks every root again, for roots.txt.
+		return (ScenePublish::GatesVersion() + Features::Portals::History::Window()) * 0x9E3779B97F4A7C15ull ^ (context ? context->roomsGeneration : 0u);
 	}
 
 	void PortalViews::ProgramsOf(std::span<const void* const> a_nodes, std::span<std::uint32_t> a_out) const
@@ -1574,21 +1506,6 @@ namespace DCLF
 			else
 				a_out[i] = context->alwaysRender && context->alwaysRender->contains(answer.top) ? context->alwaysRenderProgram : 0;
 		}
-	}
-
-	void PortalViews::JudgeRoots(const RootPrograms& a_roots)
-	{
-		const std::size_t count = a_roots.Count();
-		thread_local std::vector<const void*> nodes;
-		thread_local std::vector<std::uint32_t> programs;
-		nodes.resize(count);
-		programs.resize(count);
-		for (std::size_t i = 0; i < count; ++i)
-			nodes[i] = a_roots.Root(i);
-		ProgramsOf(nodes, programs);
-		for (std::size_t i = 0; i < count; ++i)
-			a_roots.programs[a_roots.asked[i]] = programs[i];
-		DumpJudgedRoots(a_roots);
 	}
 
 	std::uint32_t PortalViews::ProgramOfRoom(const void* a_room) const
@@ -1633,12 +1550,6 @@ namespace DCLF
 		context->alwaysRender = alwaysRender;
 		context->alwaysRenderProgram = 1 + static_cast<std::uint32_t>(roomList.size() + sharedNodes.size());
 		mainContext = std::move(context);
-		if (Features::Portals::History::Active())
-			NoteHistory();
-		if (dump.active) {
-			DumpFinish();
-			dump.active = false;
-		}
 		if (publishVisible.load(std::memory_order_acquire))
 			PublishVisible();
 	}

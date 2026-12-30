@@ -128,8 +128,6 @@ namespace SceneRenderer::Engine
 	{
 		inline constexpr Offset kMainAccumulator{ { 415009 }, { 528064 } };         // BSShaderAccumulator*: the main camera's (render mode 0)
 		inline constexpr Offset kSceneListCount{ { 415016 }, { 528071 } };          // std::uint32_t: the scene lists
-		inline constexpr Offset kSceneLists{ { 415017 }, { 528072 } };              // BSTArray<NiPointer<NiAVObject>>*: the scene lists
-		inline constexpr Offset kExtraList{ { 415020 }, { 528075 } };               // BSTArray<NiPointer<NiAVObject>>: culled by the first list job only
 		inline constexpr Offset kListProcesses{ { 415022 }, { 528077 } };           // BSGeometryListCullingProcess**: one per scene list
 		inline constexpr Offset kWorldSceneGraph{ { 415032 }, { 528087 } };         // the world scene graph; its camera at +0x128
 		inline constexpr Offset kSunOff{ { 415040 }, { 528095 } };                  // bool: the sun does not draw (no full-frustum cull, no cascades)

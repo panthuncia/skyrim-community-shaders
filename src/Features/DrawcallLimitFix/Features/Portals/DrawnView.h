@@ -8,6 +8,8 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RE/N/NiTransform.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -30,6 +32,9 @@ namespace DCLF::Portals
 			ShadowCameras::FrustumPlanes(view.frustum, CameraWorld(view.rotation, view.position), a_out);
 		return view.valid;
 	}
+
+	/** @brief The bytes a walk reads from an NiCamera (PortalViews::WalkCopy), for a_view. */
+	std::array<std::byte, 0x188> CameraBytes(const ::Snapshot::CameraView& a_view);
 
 	/** @brief The main programs walked at one drawn camera. */
 	struct DrawnWalk

@@ -194,11 +194,6 @@ namespace DCLF::Features::Portals
 		}
 	}
 
-	bool EngineWalkKept()
-	{
-		return !EngineWalk::skip.load(std::memory_order_relaxed);
-	}
-
 	Api::Feature Feature()
 	{
 		return { .name = "portals", .install = &Install, .earlyHooks = &EarlyHooks, .preflight = &Preflight };

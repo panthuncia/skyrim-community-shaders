@@ -16,7 +16,6 @@
 #include "Features/DrawcallLimitFix/Diagnostics/Screen/ScreenCapture.h"
 #include "Features/DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeCensus.h"
-#include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalCapture.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterShapes.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
@@ -289,47 +288,6 @@ namespace DCLF::CaptureSections
 			PoseCapture::Result result;
 		};
 
-		/** @brief portals.txt: one portal dump, at the window's first walk of a portal graph. */
-		class PortalDump final : public Contributor
-		{
-		public:
-			void Begin(Context& a_context) override
-			{
-				waiting = true;
-				Features::Portals::CaptureDump::Request(a_context.Id());
-			}
-			void End(Context&) override
-			{
-				// A dump no walk took by now is not taken. One taken waits for its roots.
-				Features::Portals::CaptureDump::EndWindow();
-			}
-			bool Poll(Context& a_context) override
-			{
-				if (!Features::Portals::CaptureDump::Settled() && !a_context.LastPoll())
-					return false;
-				dump = Features::Portals::CaptureDump::Take(a_context.Id());
-				waiting = false;
-				return true;
-			}
-			void Cancel() override
-			{
-				Features::Portals::CaptureDump::Cancel();
-				waiting = false;
-				dump = {};
-			}
-			bool Armed() const override { return waiting; }
-			void Write(Writer& a_writer) override
-			{
-				if (dump.text.empty())
-					return a_writer.Note("portals.txt", "skipped: " + dump.absent);
-				a_writer.Text("portals.txt", std::exchange(dump.text, {}));
-			}
-
-		private:
-			Features::Portals::CaptureDump::Taken dump;
-			bool waiting = false;  // the dump was asked for and not taken
-		};
-
 		class PortalRows final : public Contributor
 		{
 		public:
@@ -350,7 +308,7 @@ namespace DCLF::CaptureSections
 			{
 				const auto recording = std::exchange(rows, nullptr);
 				if (!recording)
-					return a_writer.Note("portals/", "skipped: no portal history was recorded");
+					return a_writer.Note("portals/", "skipped: nothing was recorded");
 				Files files;
 				AddFiles(files, "portals/", Features::Portals::History::Files(*recording));
 				Capture::WriteFiles(a_writer, std::move(files));
@@ -521,7 +479,6 @@ namespace DCLF::CaptureSections
 		Capture::Register({ .name = "telemetry", .order = Capture::kOrderTelemetry }, std::make_unique<Telemetry>());
 		Capture::Register({ .name = "scene" }, std::make_unique<SceneState>());
 		Capture::Register({ .name = "water/" }, std::make_unique<Water>());
-		Capture::Register({ .name = "portals.txt" }, std::make_unique<PortalDump>());
 		Capture::Register({ .name = "portals/" }, std::make_unique<PortalRows>());
 		Capture::Register({ .name = "pipelines, compatibility", .stage = Stage::Finish }, std::make_unique<SessionReports>());
 	}

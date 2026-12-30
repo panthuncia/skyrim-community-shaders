@@ -30,25 +30,6 @@ The ones to know first:
 | `CS_DCLF_SHRINK=off`        | Scene buffers only grow                                                                                                                                          |
 | `CS_DCLF_RELEASE_GUARD=1`   | Counts engine objects whose last reference is dropped on DCLF's threads. Their destructors can take a collision object out of Havok's world, which crashes there |
 | `CS_DCLF_COVERAGE_STRICT=1` | An engine object that DCLF doesn't draw is an error                                                                                                              |
-| `CS_DCLF_PORTAL_DUMP=1`     | The lines below                                                                                                                                                  |
-
-### Portal dump lines
-
-`CS_DCLF_PORTAL_DUMP=1` logs the main camera's walk through an interior's rooms, every 300 walks. A [diagnostic capture](./diagnostic-capture.md)
-always takes one, into `portals.txt`. Each line starts with `[DCLF] portal dump <frame>:`, then:
-
-| Line                                              | Holds                                                                                                      |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `graph <address>: ...`                            | The numbers of rooms, portals and occluders; the eye, the near point and the view mask                     |
-| the walk                                          | Each step in order: the portals crossed or refused, and why                                                |
-| `occluder <n> ...`                                | Its place and size, and its state before and after the walk                                                |
-| `program <n> = ...`                               | What a room, a shared node or unbound space is tested against, or `not reached`                            |
-| `program <n> stream:`, `op`, `set`                | The test as compiled: portal and occluder tests with where they jump to, and the plane sets                |
-| `roots at the judge ...`                          | How many roots each program got                                                                            |
-| `root ...`, `chain`, `the engine's cull from ...` | A sample of roots: the program and why, the nodes above it, and how the engine's list culls would reach it |
-| `every root: ...`                                 | With `=2` and in captures: a line per root, with its room and program                                      |
-
-The engine's own walk doesn't run while DCLF's is in, and the lines say so.
 
 ### Switches for one run
 

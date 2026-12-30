@@ -5,6 +5,7 @@
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
+#include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramsCpu.h"
@@ -12,6 +13,7 @@
 #include "Utils/Zones.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/RootStates.h"
@@ -24,7 +26,6 @@
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
 #include "SceneRenderer/Runtime/KeptState.h"
-#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
@@ -83,6 +84,7 @@ namespace DCLF::Features::Fades
 			std::uint64_t key = 0, rootsEpoch = 0, inputVersion = 0;
 			bool judged = false;
 			std::vector<std::uint32_t> roots, asked, answers;  // kept to reuse the allocations
+			std::vector<const void*> nodes;                    // asked's
 		};
 		ProgramsMirror programsMirror;
 		std::shared_ptr<const CpuStageInput> idleInput = std::make_shared<CpuStageInput>();
@@ -555,15 +557,21 @@ namespace DCLF::Features::Fades
 			programs->clear();
 		CollectRoots(a_tables, programs->size(), count, m.roots);
 		m.asked.clear();
-		m.answers.assign(m.roots.size(), kPortalNoProgram);
-		for (std::size_t k = 0; k < m.roots.size(); ++k)
-			if (list.nodes[m.roots[k]])
-				m.asked.push_back(static_cast<std::uint32_t>(k));
-		if (!m.asked.empty())
-			portals.JudgeRoots({ list.nodes, m.roots, m.asked, m.answers });
+		m.nodes.clear();
 		programs->resize(count, kPortalNoProgram);
-		for (std::size_t k = 0; k < m.roots.size(); ++k)
-			(*programs)[m.roots[k]] = m.answers[k];
+		for (const std::uint32_t root : m.roots) {
+			(*programs)[root] = kPortalNoProgram;
+			if (const void* node = list.nodes[root]) {
+				m.asked.push_back(root);
+				m.nodes.push_back(node);
+			}
+		}
+		m.answers.resize(m.asked.size());
+		portals.ProgramsOf(m.nodes, m.answers);
+		for (std::size_t k = 0; k < m.asked.size(); ++k)
+			(*programs)[m.asked[k]] = m.answers[k];
+		if (m.roots.size() == count && Portals::History::RootsWanted())
+			Portals::History::NoteRoots(m.nodes, m.answers);
 		m.programs = std::move(programs);
 		m.key = key;
 		m.rootsEpoch = list.contentEpoch;

@@ -16,18 +16,6 @@ namespace DCLF::Portals
 	{
 		using namespace PortalShapes;
 
-		/** @brief The bytes the walk reads from an NiCamera. */
-		std::array<std::byte, 0x188> CameraBytes(const ::Snapshot::CameraView& a_view)
-		{
-			std::array<std::byte, 0x188> bytes{};
-			const auto world = CameraWorld(a_view.rotation, a_view.position);
-			std::memcpy(bytes.data() + kCameraRotation, &world, sizeof(world));
-			std::memcpy(bytes.data() + kCameraWorldToCam, a_view.worldToCam, sizeof(a_view.worldToCam));
-			std::memcpy(bytes.data() + kCameraFrustum, &a_view.frustum, sizeof(a_view.frustum));
-			std::memcpy(bytes.data() + kCameraViewport, &a_view.port, sizeof(a_view.port));
-			return bytes;
-		}
-
 		struct Walks
 		{
 			std::unique_ptr<PortalViews> walker = PortalViews::Walker();
@@ -40,6 +28,17 @@ namespace DCLF::Portals
 			static Walks walks;
 			return walks;
 		}
+	}
+
+	std::array<std::byte, 0x188> CameraBytes(const ::Snapshot::CameraView& a_view)
+	{
+		std::array<std::byte, 0x188> bytes{};
+		const auto world = CameraWorld(a_view.rotation, a_view.position);
+		std::memcpy(bytes.data() + kCameraRotation, &world, sizeof(world));
+		std::memcpy(bytes.data() + kCameraWorldToCam, a_view.worldToCam, sizeof(a_view.worldToCam));
+		std::memcpy(bytes.data() + kCameraFrustum, &a_view.frustum, sizeof(a_view.frustum));
+		std::memcpy(bytes.data() + kCameraViewport, &a_view.port, sizeof(a_view.port));
+		return bytes;
 	}
 
 	std::shared_ptr<const DrawnWalk> DrawnPrograms()
