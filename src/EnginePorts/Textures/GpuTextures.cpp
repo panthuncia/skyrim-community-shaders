@@ -812,17 +812,39 @@ namespace DCLF
 				static_cast<std::uint32_t>(a_image.flags), static_cast<int>(a_image.layout));
 		}
 
-		/** @brief The descriptor service does not return the error, so the same view is tried again in a spare slot. */
-		static std::string DescriptorError(const ImportContext& a_context, const rhi::Resource& a_image, const rhi::SrvDesc& a_srv)
+		/**
+		 * @brief Makes the entry's descriptor of a_image, which a_backing keeps. The descriptor service does not return an error, so after a failure
+		 * the same view is made in a spare slot. When that works the service is asked once more. False when there is still none, with why in
+		 * a_error: then only a lack of memory, or an error that did not repeat, is worth another try later (Entry::retry).
+		 */
+		static bool MakeDescriptor(Entry& a_entry, const ImportContext& a_context, const rhi::Resource& a_image, const std::shared_ptr<ImportedBacking>& a_backing,
+			const rhi::SrvDesc& a_srv, std::string& a_error)
+		{
+			const auto make = [&] {
+				a_entry.binding = a_context.service->CreateOwnedShaderResourceView(a_context.deviceOwner, a_image, a_backing, a_srv);
+				return static_cast<bool>(a_entry.binding);
+			};
+			if (make())
+				return true;
+			const auto result = TryDescriptor(a_context, a_image, a_srv, a_error);
+			if (result == rhi::Result::Ok && make())
+				return true;
+			if (result == rhi::Result::Ok || result == rhi::Result::OutOfMemory)
+				a_entry.retry = ImportRetry::Room;
+			return false;
+		}
+
+		static rhi::Result TryDescriptor(const ImportContext& a_context, const rhi::Resource& a_image, const rhi::SrvDesc& a_srv, std::string& a_error)
 		{
 			const auto slot = a_context.service->AllocateDescriptorSlot(rhi::DescriptorHeapType::CbvSrvUav, true);
 			auto device = a_context.device;
 			const auto result = device.CreateShaderResourceView(slot, a_image.GetHandle(), a_srv);
 			a_context.service->RetireDescriptorSlot(slot);
-			return std::format("{}; the view: format {}, dimension {}, from mip {}, {} mips, swizzle {:#x}",
-				result == rhi::Result::Ok ? std::string("a second try succeeded") : std::format("error {} ({})", magic_enum::enum_name(result), static_cast<std::uint32_t>(result)),
+			a_error = std::format("{}; the view: format {}, dimension {}, from mip {}, {} mips, swizzle {:#x}",
+				result == rhi::Result::Ok ? std::string("it worked in another slot") : std::format("error {} ({})", magic_enum::enum_name(result), static_cast<std::uint32_t>(result)),
 				static_cast<int>(a_srv.formatOverride), magic_enum::enum_name(a_srv.dimension), a_srv.dimension == rhi::SrvDim::Texture2D ? a_srv.tex2D.mostDetailedMip : 0,
 				a_srv.dimension == rhi::SrvDim::Texture2D ? a_srv.tex2D.mipLevels : 0, static_cast<std::uint32_t>(a_srv.componentMapping));
+			return result;
 		}
 
 		/** @brief Records why, with the streaming and video memory state now: a failure can last, and its draw may be reported much later. */
@@ -880,10 +902,9 @@ namespace DCLF
 			a_entry.backing = backing;
 			{
 				DCLF_ZONE("CS.DCLF.Texture.Import.CreateView");
-				a_entry.binding = a_context.service->CreateOwnedShaderResourceView(a_context.deviceOwner, image, backing, srv);
+				if (std::string error; !MakeDescriptor(a_entry, a_context, image, backing, srv, error))
+					return FailImport(a_entry, ImportFailure::View, std::format("the descriptor of its render graph texture could not be created: {}", error));
 			}
-			if (!a_entry.binding)
-				return FailImport(a_entry, ImportFailure::View, std::format("the descriptor of its render graph texture could not be created: {}", DescriptorError(a_context, image, srv)));
 			a_entry.index = a_entry.binding.Index();
 			NoteImported(a_sourceTag);
 			return ImportFailure::None;
@@ -1040,10 +1061,10 @@ namespace DCLF
 			{
 				DCLF_ZONE("CS.DCLF.Texture.Import.CreateView");
 				StepTimer timer{ t_importSteps.view };
-				a_entry.binding = a_context.service->CreateOwnedShaderResourceView(a_context.deviceOwner, viewed, backing, srv);
+				if (std::string error; !MakeDescriptor(a_entry, a_context, viewed, backing, srv, error))
+					return FailImport(a_entry, ImportFailure::View,
+						std::format("its descriptor could not be created: {}; {}", error, structured ? std::string("a structured buffer") : Describe(info.image)));
 			}
-			if (!a_entry.binding)
-				return FailImport(a_entry, ImportFailure::View, std::format("its descriptor could not be created: {}; {}", DescriptorError(a_context, viewed, srv), structured ? std::string("a structured buffer") : Describe(info.image)));
 			a_entry.index = a_entry.binding.Index();
 			NoteImported(a_sourceTag);
 			return ImportFailure::None;
