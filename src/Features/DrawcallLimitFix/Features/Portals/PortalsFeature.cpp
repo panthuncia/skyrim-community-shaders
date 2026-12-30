@@ -162,7 +162,6 @@ namespace DCLF::Features::Portals
 		{
 			RegisterTicketPart(TicketPart::Portals, []() -> std::shared_ptr<const void> { return PortalViews::Get().MainContext(); });
 			RegisterPrograms(a_context);
-			a_context.RegisterOwnedRootsObserver({ .updateEntry = &RoomVisibility::SetLive });
 			RoomVisibility::Install();
 			// A new graph may have the address of one that went.
 			SceneWriter::FollowCall(SWF_HOOK_PORTAL_GRAPH_DESTROY, &OnGraphDestroyed, SWF_PHASE_POST);

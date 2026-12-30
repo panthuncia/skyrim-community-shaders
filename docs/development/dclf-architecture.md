@@ -1031,7 +1031,7 @@ The first-person skeleton is a root of the one scene (`Features/FirstPerson`). I
 ### Portals
 
 Interiors have rooms and portals. DCLF ports the engine's portal walk (`Features/Portals/PortalViews`) and turns its result into small programs of plane tests,
-one per room. The GPU evaluates them in batches (`PortalBytecode.h`): one query per fade root and one per object. `PortalViews::VisibleSet` also answers the
+one per room. The GPU evaluates them in batches (`PortalBytecode.h`): one query per fade root and one per object. `PortalViews::RoomVisible` also answers the
 engine's `Main::IsRoomVisible`. The walk writes to no engine object.
 
 #### PortalViews::WalkLight

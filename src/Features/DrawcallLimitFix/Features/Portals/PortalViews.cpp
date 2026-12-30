@@ -1486,24 +1486,19 @@ namespace DCLF
 		return it != rooms->end() ? 1 + it->second : kPortalNoProgram;
 	}
 
-	bool PortalViews::VisibleSet::Visible(const void* a_key) const
+	std::optional<bool> PortalViews::RoomVisible(const void* a_node) const
 	{
-		// Main::IsRoomVisible (AE 36618). True for no node, a non-room key or no entry. A shared node is held if its portal's
-		// entrance or exit room is (+0x140 -> +0x118, +0x120).
-		if (!a_key || !graph)
+		const auto context = published.Read();
+		if (!context)
+			return std::nullopt;
+		if (!a_node || !context->graph)
 			return true;
-		if (graph->rooms.contains(a_key))
-			return current.rooms.contains(a_key);
-		const auto it = graph->shared.find(a_key);
-		if (it == graph->shared.end())
-			return true;
-		const auto& [a, b] = it->second;
-		return current.shared.contains(a_key) || (a && current.rooms.contains(a)) || (b && current.rooms.contains(b));
+		if (const auto it = context->rooms->find(a_node); it != context->rooms->end())
+			return context->roomReached[it->second] != 0;
+		if (const auto it = context->sharedPrograms->find(a_node); it != context->sharedPrograms->end())
+			return context->sharedVisible[it->second - 1 - context->roomReached.size()] != 0;
+		return true;
 	}
-
-	PortalViews::VisibleSetHold::VisibleSetHold() :
-		read(PortalViews::Get().visibleSet.Read())
-	{}
 
 	void PortalViews::AfterBuild()
 	{
@@ -1515,60 +1510,27 @@ namespace DCLF
 		context->sharedPrograms = sharedPrograms;
 		context->alwaysRender = alwaysRender;
 		context->alwaysRenderProgram = 1 + static_cast<std::uint32_t>(roomList.size() + sharedNodes.size());
-		mainContext = std::move(context);
-		if (publishVisible.load(std::memory_order_acquire))
-			PublishVisible();
-	}
-
-	void PortalViews::PublishVisible()
-	{
-		DCLF_ZONE("CS.DCLF.PortalViews.VisibleSet");
-		// No walk this frame means no graph, so every key answers true.
-		const void* graph = frame.valid ? frame.graph : nullptr;
-		if (graph) {
-			// A cell attach or detach changes the rooms and portals without a new graph.
-			const auto* rooms = At<const void* const*>(graph, kGraphRooms);
-			const std::uint32_t roomCount = rooms ? At<std::uint32_t>(graph, kGraphRoomCount) : 0;
-			std::uint64_t signature = (static_cast<std::uint64_t>(roomCount) << 32) ^ ListCount(graph, kGraphPortals);
-			for (std::uint32_t i = 0; i < roomCount; ++i)
-				if (rooms[i])
-					signature = signature * 0x100000001B3ull ^ ListCount(rooms[i], kRoomPortals);
-			if (!graphKeys || graphKeys->graph != graph || graphKeys->version != graphVersion || graphKeys->signature != signature) {
-				auto keys = std::make_shared<VisibleSet::GraphKeys>();
-				keys->graph = graph;
-				keys->version = graphVersion;
-				keys->signature = signature;
-				const auto addPortal = [&](const void* a_portal) {
-					if (const void* shared = a_portal ? At<const void*>(a_portal, kPortalShared) : nullptr)
-						keys->shared.try_emplace(shared, std::array<const void*, 2>{ At<const void*>(a_portal, kPortalRoomA), At<const void*>(a_portal, kPortalRoomB) });
-				};
-				ForList(graph, kGraphPortals, addPortal);
-				for (std::uint32_t i = 0; i < roomCount; ++i)
-					if (rooms[i]) {
-						keys->rooms.insert(rooms[i]);
-						ForList(rooms[i], kRoomPortals, addPortal);
-					}
-				graphKeys = std::move(keys);
+		if (context->graph) {
+			// The visibility map's: the walk's rooms and crossed portals' shared nodes, then every portal of each popped room, as
+			// DrawWorld_BuildSceneLists adds them. A shared node is held if its portal's entrance or exit room is.
+			context->roomReached.assign(roomList.size(), 0);
+			for (const void* room : frame.roomKeys)
+				if (const auto it = roomIndex->find(room); it != roomIndex->end())
+					context->roomReached[it->second] = 1;
+			context->sharedVisible.assign(sharedNodes.size(), 0);
+			for (std::size_t k = 0; k < sharedNodes.size(); ++k) {
+				const auto& [node, rooms] = sharedNodes[k];
+				context->sharedVisible[k] = crossed.contains(node) || std::ranges::any_of(rooms, [&](const void* a_room) { return a_room && FindRoom(a_room) >= 0; });
 			}
-		}
-		// Without rooms and portals every key answers true, as with no graph. That set is published once and stays.
-		if (graph && graphKeys->rooms.empty() && graphKeys->shared.empty())
-			graph = nullptr;
-		if (!graph && visibleOwned && !visibleOwned->graph)
-			return;
-		auto set = std::make_shared<VisibleSet>();
-		if (graph) {
-			set->graph = graphKeys;
-			// The walk's rooms and crossed portals' shared nodes, then every portal of each popped room, as DrawWorld_BuildSceneLists adds them.
-			set->current.rooms.insert(frame.roomKeys.begin(), frame.roomKeys.end());
-			set->current.shared.insert(crossed.begin(), crossed.end());
+			const auto base = 1 + static_cast<std::uint32_t>(roomList.size());
 			for (const void* room : frame.accumulated)
 				ForList(room, kRoomPortals, [&](const void* a_portal) {
-					if (const void* shared = a_portal ? At<const void*>(a_portal, kPortalShared) : nullptr)
-						set->current.shared.insert(shared);
+					const void* node = a_portal ? At<const void*>(a_portal, kPortalShared) : nullptr;
+					if (const auto it = sharedPrograms->find(node); it != sharedPrograms->end())
+						context->sharedVisible[it->second - base] = 1;
 				});
 		}
-		visibleOwned = std::move(set);
-		visibleSet.Publish(visibleOwned);
+		mainContext = std::move(context);
+		published.Publish(mainContext);
 	}
 }

@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <thread>
@@ -109,47 +110,11 @@ namespace DCLF
 		std::uint32_t ProgramOfRoom(const void* a_room) const;
 		/** @brief Changes whenever ProgramsOf's or Portals::ChainOf's answers may have. Read it before them, so that they are never older than it. */
 		std::uint64_t ProgramsVersion() const;
-		/** @brief What Main::IsRoomVisible (AE 36618) answers from for the main view. Immutable once published. */
-		struct VisibleSet
-		{
-			struct GraphKeys
-			{
-				const void* graph = nullptr;
-				std::uint64_t version = 0;    // graphVersion when it was built: an address and counts can be another graph's
-				std::uint64_t signature = 0;  // the room and portal counts it was built from
-				ankerl::unordered_dense::set<const void*> rooms;
-				ankerl::unordered_dense::map<const void*, std::array<const void*, 2>> shared;  // a null room: unbound space
-			};
-			struct Keys
-			{
-				ankerl::unordered_dense::set<const void*> rooms;
-				ankerl::unordered_dense::set<const void*> shared;
-			};
-			std::shared_ptr<const GraphKeys> graph;  // null: no walk this frame
-			Keys current;
-
-			/** @brief True for a null key and for one that is no room or shared node, as the engine's. */
-			bool Visible(const void* a_key) const;
-		};
-
 		/**
-		 * @brief A hold on the newest VisibleSet, lock-free where MSVC's atomic shared_ptr takes a lock. Any thread, on the stack only. Null
-		 * before the first publish.
+		 * @brief Main::IsRoomVisible (AE 36618) for the main view, from the newest walk: true for a null node and for one that is no room or portal
+		 * shared node, as the engine's. None before the first walk. Any thread.
 		 */
-		class VisibleSetHold
-		{
-		public:
-			VisibleSetHold();
-			VisibleSetHold(const VisibleSetHold&) = delete;
-			VisibleSetHold& operator=(const VisibleSetHold&) = delete;
-			const VisibleSet* get() const { return read.get(); }
-			const VisibleSet* operator->() const { return read.get(); }
-			explicit operator bool() const { return static_cast<bool>(read); }
-
-		private:
-			org::async::PublishedValue<const VisibleSet>::Reader read;
-		};
-		void PublishVisibleSets() { publishVisible.store(true, std::memory_order_release); }
+		std::optional<bool> RoomVisible(const void* a_node) const;
 
 		/** @brief A shadow light's rooms as its portal-graph entry holds them (AE 106342, AE 106400). See dclf-architecture.md, "PortalViews::WalkLight". */
 		struct LightRooms
@@ -265,9 +230,8 @@ namespace DCLF
 		bool BoxSilhouette(const void* a_box, BoxScratch& a_scratch);
 		bool BoxRefine(const void* a_box, BoxScratch& a_scratch) const;
 
-		/** @brief Makes the walk's context, and publishes the VisibleSet once enabled. */
+		/** @brief Makes the walk's context and publishes it. */
 		void AfterBuild();
-		void PublishVisible();
 
 		// WalkText's steps, null in every other walk.
 		std::vector<std::string>* notes = nullptr;
@@ -307,14 +271,9 @@ namespace DCLF
 		std::uint64_t graphVersion = 0;               // bumped with every new graph or room list
 		std::atomic<std::uint64_t> graphsEnded{ 0 };  // NoteGraphEnded
 		std::uint64_t edgeGraphEnded = 0;             // graphsEnded when Build took edgeGraph
-		Portals::ContextHold mainContext;
+		Portals::ContextHold mainContext;                          // Build's thread
+		org::async::PublishedValue<const Portals::Context> published;  // mainContext, for RoomVisible's threads
 		std::uint64_t contextGeneration = 0;
-
-		// A replaced VisibleSet is freed at a later publish once no VisibleSetHold can have it.
-		std::atomic<bool> publishVisible{ false };
-		org::async::PublishedValue<const VisibleSet> visibleSet;
-		std::shared_ptr<const VisibleSet> visibleOwned;          // Build's thread: the set it published last
-		std::shared_ptr<const VisibleSet::GraphKeys> graphKeys;  // reused while graphVersion and the graph's counts hold
 
 		/** @brief BSParabolicCullingProcess's view test (TestBaseVisibility3, AE 108606). */
 		struct Parabolic
