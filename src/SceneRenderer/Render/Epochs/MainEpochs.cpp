@@ -57,8 +57,9 @@ namespace SceneRenderer
 		return committedFrame[kAsyncColour] == frame.SceneStep() && !frame.NotDrawingYet() ? committedPayload[kAsyncColour] : nullptr;
 	}
 
-	bool IndirectDraws::SubmitForward(bool (*a_refraction)(const Draws::Resources* a_resources, const Draws::PassFrame& a_shape))
+	bool IndirectDraws::SubmitForward()
 	{
+		DCLF_ZONE("CS.DCLF.ExecuteForward");
 		static const std::uint32_t epoch = EpochById("forward");
 		auto& f = impl->forward;
 		const std::uint32_t frame = Scene::FrameView::Get().SceneStep();
@@ -89,7 +90,11 @@ namespace SceneRenderer
 			++f.failed;
 			return false;
 		}
-		const bool refraction = a_refraction(impl->resources.get(), *shape);
+		const auto* resources = impl->resources.get();
+		const bool refraction = shape->refractionCapacity && resources && resources->refractionNormals && resources->pool && shape->indirect.refraction.valid() &&
+		                        shape->indirect.refractionFormat == resources->refractionFormat;
+		if (shape->refractionCapacity && !refraction)
+			++f.noRefraction;
 		// The CPU draws the GPU-driven graph's forward family. Its run is handed to the epoch's late pass ahead of its execution.
 		const bool handOff = !Draws::CpuFrame();
 		bool reached = !handOff || Direct::ForwardReached(refraction);
@@ -111,6 +116,7 @@ namespace SceneRenderer
 		}
 		f.submittedFrame = frame;
 		++f.epochs;
+		f.refraction += refraction;
 		return refraction;
 	}
 

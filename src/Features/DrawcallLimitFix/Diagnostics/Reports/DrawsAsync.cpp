@@ -12,6 +12,7 @@ namespace SceneRenderer
 		Extensions::ReportTextAt(Api::ReportPoint::AsyncWorkWriteBack, text);
 		text += VisibilityReport();
 		Extensions::ReportTextAt(Api::ReportPoint::AsyncWorkViews, text);
+		text += ForwardReport();
 		Extensions::ReportTextAt(Api::ReportPoint::AsyncWorkForward, text);
 		Extensions::ReportTextAt(Api::ReportPoint::AsyncWork, text);
 		Extensions::ReportTextAt(Api::ReportPoint::AsyncWorkFamilies, text);

@@ -1,4 +1,5 @@
 // Made on the render thread, except the display-sized parts (FollowDisplaySize), which the build executor makes.
+#include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRefs.h"
@@ -266,7 +267,12 @@ namespace SceneRenderer::Draws
 					a_state.refractionNormals = FrameAnchors::ShareImage(REX::W32::AsReal(normals.texture), normalsInfo.image, normalsDesc, "DCLF refraction normals");
 					a_state.refractionFormat = a_state.refractionNormals ? rtvDesc.Format : DXGI_FORMAT_UNKNOWN;
 				}
-				if (!a_state.refractionNormals)
+				if (a_state.refractionNormals) {
+					// The engine's write mask for write mode 2 with blending off (AE 106599). Refraction is outside the deferred pass.
+					D3D11_BLEND_DESC blend{};
+					::RenderGraph::Engine::Pipeline::EngineBlendState(0, 0, 2, 0)->GetDesc(&blend);
+					DrawPipelines::Get().SetRefractionInputs(a_state.refractionFormat, static_cast<std::uint8_t>(blend.RenderTarget[0].RenderTargetWriteMask & 0xF));
+				} else
 					logger::warn("[DCLF] the refraction normals (kREFRACTION_NORMALS) could not be imported; DCLF draws no refraction");
 			}
 		}

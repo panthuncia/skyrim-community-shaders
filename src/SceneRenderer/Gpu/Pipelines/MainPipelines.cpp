@@ -334,8 +334,8 @@ namespace SceneRenderer
 		for (std::uint32_t f = 0; f < kDrawFamilyLanes; ++f)
 			if (familyUsed[f].load(std::memory_order_acquire))
 				used.push_back({ .kind = OwnKey::Kind::DrawFamily, .which = f });
-		// A key has the target's format, so its first use waits for the refraction's inputs.
-		if (const auto* input = l.input.get(); input && input->refractionUtility && input->refractionFormat != DXGI_FORMAT_UNKNOWN) {
+		// A key has the target's format, so its first use waits for the target's import.
+		if (const auto* input = l.input.get(); input && input->refractionFormat != DXGI_FORMAT_UNKNOWN) {
 			const auto use = [&](std::uint32_t a_lines) {
 				used.push_back({ .kind = OwnKey::Kind::Refraction, .which = a_lines, .format = input->refractionFormat, .writeMask = input->refractionWriteMask });
 			};

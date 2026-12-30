@@ -9,7 +9,6 @@
 #include "Features/DrawcallLimitFix/Features/Fades/Fades.h"
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 #include "Features/DrawcallLimitFix/Features/Foliage/Foliage.h"
-#include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
 #include "Features/DrawcallLimitFix/Features/Grass/Grass.h"
 #include "Features/DrawcallLimitFix/Features/Landscape/Landscape.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalLights.h"
@@ -54,7 +53,6 @@ namespace DCLF::Features
 			{ "actors", "tree-wind", "actors reserves its move writers before any other feature, which gives them slots 2-4" },
 			{ "actors", "particles", "actors reserves its move writers before any other feature, which gives them slots 2-4" },
 			{ "tree-wind", "texture-transforms", "tree wind's seed pool runs before the texture transforms' pool" },
-			{ "forward", "effects", "the effects' registrations follow the forward passes'" },
 			{ "effects", "particles", "the particles' registrations follow the effects'" },
 			{ "actors", "first person", "the first person's registrations follow the actors'" },
 			{ "tree-wind", "tree-lod", "tree LOD's table uploads run after tree wind's" },
@@ -98,7 +96,6 @@ namespace DCLF::Features
 			TreeWind::Feature(),
 			TextureTransforms::Feature(),
 			MainView::Feature(),
-			Forward::Feature(),
 			Effects::Feature(),
 			Particles::Feature(),
 			Lod::Feature(),
