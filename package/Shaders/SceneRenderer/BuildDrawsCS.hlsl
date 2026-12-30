@@ -121,9 +121,9 @@ struct PlacementRows
 {
 	float4 rows[10];
 };
-static const uint kObjectBoundRow = 6;     // Mirrors offsetof(BindlessPlacement, bound) / 16
-static const uint kObjectSunEntryRow = 7;  // Mirrors offsetof(BindlessPlacement, sunEntry) / 16
-static const uint kObjectFadeNodeRow = 8;  // Mirrors offsetof(BindlessPlacement, lodFadeNode) / 16
+static const uint kObjectBoundRow = 6;        // Mirrors offsetof(BindlessPlacement, bound) / 16
+static const uint kObjectSunEntryRow = 7;     // Mirrors offsetof(BindlessPlacement, sunEntry) / 16
+static const uint kObjectFadeNodeRow = 8;     // Mirrors offsetof(BindlessPlacement, lodFadeNode) / 16
 static const uint kPixelObjectRowBytes = 48;  // Mirrors kPixelObjectRowBytes
 float4 ObjectRow(uint a_object, uint a_row)
 {
@@ -284,8 +284,8 @@ static const uint kObjectMapHiddenShift = 23;
 static const uint kObjectMapHidden = 1u << kObjectMapHiddenShift;  // Mirrors kObjectMapHidden
 static const uint kObjectSunTest = 1u << 26;                       // Mirrors kObjectSunTest
 static const uint kObjectSunMiss = 1u << 31;                       // Mirrors kObjectSunMiss
-static const uint kObjectLocalShadowShift = 26;       // Mirrors kObjectLocalShadowShift
-static const uint kObjectLandscapeLights = 1u << 29;  // Mirrors kObjectLandscapeLights
+static const uint kObjectLocalShadowShift = 26;                    // Mirrors kObjectLocalShadowShift
+static const uint kObjectLandscapeLights = 1u << 29;               // Mirrors kObjectLandscapeLights
 // Phase 1 drops it past its fade root's fade-out distance unless it was in view last frame.
 static const uint kObjectFadeTest = 1u << 27;  // Mirrors kObjectFadeTest
 // A resident tree, dropped by phase 1 where BSTreeNode::OnVisible's height test would.
@@ -366,18 +366,15 @@ static const uint kRangeChain = 1u << 15;  // Mirrors kRangeChain
 // A LOD skin's level draws the first GeometryDraw::lodEnds of the indices, and level 3 all of them.
 static const uint kRangeLod = 1u << 14;              // Mirrors kRangeLod
 static const uint kRangeChainCount = kRangeLod - 1;  // Mirrors kRangeChainCount
-// 4-byte packed. Words 1-24 are the push data, laid out as DrawPipelines.h's kDrawPush*. The pad keeps pushed addresses 8-byte aligned for
+// 4-byte packed. Words 1-18 are the push data, laid out as DrawPipelines.h's kDrawPush*. The pad keeps pushed addresses 8-byte aligned for
 // BasicRHI. Slot 1's vertex view is a face shape's positions, else slot 0 again.
-static const uint kSequenceStride = 136;          // Mirrors sizeof(DrawSequence)
-static const uint kSequenceDrawOffset = 116;      // Mirrors kSequenceDrawOffset
-static const uint kSequenceFirstInstance = 132;  // Mirrors offsetof(DrawSequence, firstInstance)
-static const uint kPipelineRowTechniquePS = 256;   // Mirrors kPipelineRowTechniquePS
-static const uint kPipelineRowGeometryVS = 512;    // Mirrors kPipelineRowGeometryVS
-static const uint kPipelineRowGeometryPS = 768;    // Mirrors kPipelineRowGeometryPS
-static const uint kPipelineRowPermutation = 1280;  // Mirrors kPipelineRowPermutation
-static const uint kMaterialRowPS = 256;            // Mirrors kMaterialRowPS
-static const uint kIndexFormatR16 = 57;            // Mirrors detail::kIndexFormatR16: DXGI_FORMAT_R16_UINT
-static const uint kNoStream = 0xFFFFFFFFu;         // Mirrors kNoStreamRow
+static const uint kSequenceStride = 112;          // Mirrors sizeof(DrawSequence)
+static const uint kSequenceDrawOffset = 92;       // Mirrors kSequenceDrawOffset
+static const uint kSequenceFirstInstance = 108;   // Mirrors offsetof(DrawSequence, firstInstance)
+static const uint kPipelineRowPermutation = 512;  // Mirrors kPipelineRowPermutation
+static const uint kMaterialRowPS = 256;           // Mirrors kMaterialRowPS
+static const uint kIndexFormatR16 = 57;           // Mirrors detail::kIndexFormatR16: DXGI_FORMAT_R16_UINT
+static const uint kNoStream = 0xFFFFFFFFu;        // Mirrors kNoStreamRow
 
 // Reserves an object's draw numbers and posed vertices in the depth phases, and starts their records. Returns the first number, or
 // kFoliageNumbers when the object is drawn as triangles.
@@ -479,10 +476,8 @@ void StoreShadowSequence(RWByteAddressBuffer sequences, uint slot, uint instance
 	StoreCasterRow(sequences, slot, 0, rows, objectIndex, vertexBuffer, streamBuffer);
 	// Unread in a shadow view, whose layout maps only the material row and object word.
 	sequences.Store(base + 56, 0);  // the pad
-	sequences.Store4(base + 60, uint4(AddressOf(rows.x, rows.y, kPipelineRowTechniquePS), AddressOf(rows.x, rows.y, kPipelineRowGeometryVS)));
-	sequences.Store4(base + 76, uint4(AddressOf(rows.x, rows.y, kPipelineRowGeometryPS), AddressOf(rows.x, rows.y, kPipelineRowPermutation)));
-	sequences.Store2(base + 92, AddressOf(rows.z, rows.w, kMaterialRowPS));
-	sequences.Store4(base + 100, uint4(indexBuffer.xyz, kIndexFormatR16));
+	sequences.Store4(base + 60, uint4(AddressOf(rows.x, rows.y, kPipelineRowPermutation), AddressOf(rows.z, rows.w, kMaterialRowPS)));
+	sequences.Store4(base + 76, uint4(indexBuffer.xyz, kIndexFormatR16));
 	sequences.Store4(base + kSequenceDrawOffset, uint4(pooled ? indexCount : 0, 1, pooled ? poolFirst + firstIndex : 0, 0));
 	sequences.Store(base + kSequenceFirstInstance, instance);
 #if defined(DCLF_BOUND_ROWS)

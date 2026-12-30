@@ -22,9 +22,7 @@ namespace SceneRenderer::PulledSource
 
 		PulledBlock PulledBlockOf(const std::string& a_name)
 		{
-			return a_name == "PerTechnique" ? PulledBlock{ "DCLFPipelineRowAddress", "kDCLFTechniqueBlock" } :
-			       a_name == "PerMaterial"  ? PulledBlock{ "DCLFMaterialRowAddress", "kDCLFMaterialBlock" } :
-			                                  PulledBlock{ "DCLFPipelineRowAddress", "kDCLFGeometryBlock" };
+			return a_name == "PerMaterial" ? PulledBlock{ "DCLFMaterialRowAddress", "kDCLFMaterialBlock" } : PulledBlock{ "DCLFPipelineRowAddress", "kDCLFEmptyBlock" };
 		}
 
 		const char* PulledRowLoad(const std::string& a_type)

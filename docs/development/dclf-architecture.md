@@ -503,7 +503,7 @@ The colour pass draws exactly the set the prepass decided, with the depth test E
 
 ### Draw outputs
 
-- **A draw is a `DrawSequence`** of 136 bytes: pipeline index, push data, vertex views, index view, and the draw's arguments. In push data are the addresses of its pipeline and material rows and its object word.
+- **A draw is a `DrawSequence`** of 112 bytes: pipeline index, push data, vertex views, index view, and the draw's arguments. In push data are the addresses of its pipeline and material rows and its object word.
 - **The index pool** (`SceneRenderer/Render/Resources/IndexPool.h`) holds a copy of every mesh's 16-bit indices, so bucket draws of many meshes share one index buffer.
 - **Colour draws are grouped by pipeline**: BuildDraws appends each one to its set index's bucket, and a bucket is one indirect draw. A decal bucket is then sorted into the engine's order.
 - **Both passes use the same depth range** as the main pass. The engine's depth pass uses another, which would break the EQUAL test.
@@ -628,10 +628,10 @@ Positions in the rows are absolute. The vertex stage subtracts the drawing view'
 
 What a main draw is given:
 
-- **Per draw:** 24 push words (`kDrawPushWords`): the pipeline row's and the material row's addresses, the object word, two vertex buffer views, and the
+- **Per draw:** 18 push words (`kDrawPushArgumentWords`): the pipeline row's and the material row's addresses, the object word, two vertex buffer views, and the
   addresses of the constant blocks inside the rows. The object word holds the object index, the local shadow lights and `kObjectSunMiss`.
 - **Per material:** a `MaterialRow` (1024 bytes): the `PerMaterial` blocks, and the heap indices of its textures and samplers.
-- **Per pipeline:** a `PipelineRow` (2048 bytes): the technique, geometry and permutation blocks, and the vertex layout.
+- **Per pipeline:** a `PipelineRow` (1024 bytes): the permutation block, the shadow mask and the vertex layout.
 - **Per pass:** the addresses of the frame's blocks and of the frame record, which holds every other texture and sampler.
 
 Shadow draws name a smaller material row (the vertex constants and the diffuse texture) and the object word; the view's blocks are pushed once per view.

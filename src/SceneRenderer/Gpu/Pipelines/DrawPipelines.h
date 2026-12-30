@@ -42,17 +42,16 @@ namespace SceneRenderer
 	// A draw's push words. They must match DCLFPushData in DCLFObjects.hlsli. BasicRHI needs pushed addresses at even words, hence the
 	// unused word 13.
 	inline constexpr std::uint32_t kDrawPushPipelineRow = 0, kDrawPushMaterialRow = 2, kDrawPushObject = 4, kDrawPushVertexBuffer = 5, kDrawPushStreamBuffer = 9,
-								   kDrawPushTechniquePS = 14, kDrawPushGeometryVS = 16, kDrawPushGeometryPS = 18, kDrawPushPermutation = 20, kDrawPushMaterialPS = 22,
-								   kDrawPushArgumentWords = 24, kDrawPushWords = 24;
+								   kDrawPushPermutation = 14, kDrawPushMaterialPS = 16, kDrawPushArgumentWords = 18;
+	// The push range's size. Pulled draws use the words past the sequence's.
+	inline constexpr std::uint32_t kDrawPushWords = 24;
 	static_assert(kDrawPushWords % 2 == 0 && kDrawPushArgumentWords <= kDrawPushWords);
-	static_assert(kDrawPushPipelineRow % 2 == 0 && kDrawPushMaterialRow % 2 == 0 && kDrawPushTechniquePS % 2 == 0 && kDrawPushGeometryVS % 2 == 0 &&
-				  kDrawPushGeometryPS % 2 == 0 && kDrawPushPermutation % 2 == 0 && kDrawPushMaterialPS % 2 == 0);
+	static_assert(kDrawPushPipelineRow % 2 == 0 && kDrawPushMaterialRow % 2 == 0 && kDrawPushPermutation % 2 == 0 && kDrawPushMaterialPS % 2 == 0);
 	// Push word w is sequence byte 4 + 4w.
 	static_assert(offsetof(DrawSequence, pipelineRowAddress) == 4 + 4 * kDrawPushPipelineRow && offsetof(DrawSequence, materialRowAddress) == 4 + 4 * kDrawPushMaterialRow &&
 				  offsetof(DrawSequence, objectIndex) == 4 + 4 * kDrawPushObject && offsetof(DrawSequence, vertexBufferRef) == 4 + 4 * kDrawPushVertexBuffer &&
 				  offsetof(DrawSequence, streamBufferRef) == 4 + 4 * kDrawPushStreamBuffer &&
-				  offsetof(DrawSequence, psTechniqueAddress) == 4 + 4 * kDrawPushTechniquePS && offsetof(DrawSequence, vsGeometryAddress) == 4 + 4 * kDrawPushGeometryVS &&
-				  offsetof(DrawSequence, psGeometryAddress) == 4 + 4 * kDrawPushGeometryPS && offsetof(DrawSequence, permutationAddress) == 4 + 4 * kDrawPushPermutation &&
+				  offsetof(DrawSequence, permutationAddress) == 4 + 4 * kDrawPushPermutation &&
 				  offsetof(DrawSequence, psMaterialAddress) == 4 + 4 * kDrawPushMaterialPS &&
 				  offsetof(DrawSequence, indexBufferAddress) == 4 + 4 * kDrawPushArgumentWords);
 	// D3D12's SV_InstanceID does not count the first instance, so below Shader Model 6.8 plain draws push it (DCLFInstanceWord).
@@ -87,7 +86,7 @@ namespace SceneRenderer
 	static_assert(kDrawPushBoundRows % 2 == 0 && kDrawPushBoundRows + kDrawPushBoundRowWords <= kDrawPushInstance);
 	/** @brief sizeof(IndirectDraw) (Direct/Recorder.h). */
 	inline constexpr std::uint32_t kIndirectDrawBytes = 28;
-	inline constexpr std::uint32_t kSequenceDrawOffset = 116;
+	inline constexpr std::uint32_t kSequenceDrawOffset = 92;
 	static_assert(offsetof(DrawSequence, indexCount) == kSequenceDrawOffset);
 	/** @brief With bound rows, a plain draw's arguments start with its rows' addresses, in place of the index buffer view it does not read. */
 	inline constexpr std::uint32_t kSequenceBoundRowsOffset = kSequenceDrawOffset - 16;
@@ -126,10 +125,10 @@ namespace SceneRenderer
 	// Must match DCLFMaterialTextureIndex in DCLFObjects.hlsli.
 	static_assert(offsetof(MaterialRowHeader, textures) == 16 && offsetof(MaterialRowHeader, samplers) == 80 && offsetof(MaterialRowHeader, features) == 16 + 4 * 32 &&
 				  offsetof(MaterialRowHeader, featureFlags) == 216 && offsetof(MaterialRowHeader, heightBounds) == 224);
-	inline constexpr std::uint32_t kPipelineRowBytes = 2048;
-	// Zero up to the permutation block: the scene build of Lighting takes its technique and geometry values from the frame and the object.
-	inline constexpr std::uint32_t kPipelineRowTechniqueVS = 0, kPipelineRowTechniquePS = 256, kPipelineRowGeometryVS = 512, kPipelineRowGeometryPS = 768,
-								   kPipelineRowPermutation = 1280, kPipelineRowHeader = 1536;
+	inline constexpr std::uint32_t kPipelineRowBytes = 1024;
+	// Zero up to the permutation block. A stage's technique and geometry blocks (b0, b2) both start at the row, because a scene build takes
+	// their values from the frame and the object.
+	inline constexpr std::uint32_t kPipelineRowPermutation = 512, kPipelineRowHeader = 768;
 	struct PipelineRowHeader
 	{
 		std::uint64_t reserved[6]{};
@@ -141,14 +140,10 @@ namespace SceneRenderer
 	static_assert(offsetof(PipelineRowHeader, shadowMask) == 48 && offsetof(PipelineRowHeader, vertexLayout) == 56);  // DCLFPipeline*Index
 	// Vulkan's PhysicalStorageBuffer loads assume 16-byte alignment, and D3D12's constant buffer views need 256.
 	static_assert(kPipelineRowBytes % 256 == 0 && kMaterialRowBytes % 256 == 0);
-	static_assert(kPipelineRowTechniqueVS % 256 == 0 && kPipelineRowTechniquePS % 256 == 0 && kPipelineRowGeometryVS % 256 == 0 &&
-				  kPipelineRowGeometryPS % 256 == 0 && kPipelineRowPermutation % 256 == 0 && kMaterialRowVS % 256 == 0 && kMaterialRowPS % 256 == 0);
+	static_assert(kPipelineRowPermutation % 256 == 0 && kMaterialRowVS % 256 == 0 && kMaterialRowPS % 256 == 0);
 	/** @brief The block addresses, as BuildDrawsCS writes them. */
 	inline void SetSequenceBlocks(DrawSequence& a_sequence)
 	{
-		a_sequence.psTechniqueAddress = a_sequence.pipelineRowAddress + kPipelineRowTechniquePS;
-		a_sequence.vsGeometryAddress = a_sequence.pipelineRowAddress + kPipelineRowGeometryVS;
-		a_sequence.psGeometryAddress = a_sequence.pipelineRowAddress + kPipelineRowGeometryPS;
 		a_sequence.permutationAddress = a_sequence.pipelineRowAddress + kPipelineRowPermutation;
 		a_sequence.psMaterialAddress = a_sequence.materialRowAddress + kMaterialRowPS;
 	}

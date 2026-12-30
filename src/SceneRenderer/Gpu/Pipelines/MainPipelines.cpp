@@ -80,14 +80,12 @@ namespace SceneRenderer
 			auto fromRow = [](rhi::LayoutBindingRange a_range) { return RangeFrom(a_range, 0, kDrawPushPipelineRow); };
 			auto rowBlockWord = [](std::uint32_t a_register, bool a_pixel) {
 				switch (a_register) {
-				case 0:
-					return a_pixel ? kDrawPushTechniquePS : kDrawPushPipelineRow;
 				case 1:
 					return a_pixel ? kDrawPushMaterialPS : kDrawPushMaterialRow;
-				case 2:
-					return a_pixel ? kDrawPushGeometryPS : kDrawPushGeometryVS;
-				default:
+				case 4:
 					return kDrawPushPermutation;
+				default:
+					return kDrawPushPipelineRow;
 				}
 			};
 			std::vector<rhi::LayoutBindingRange> mainRanges;

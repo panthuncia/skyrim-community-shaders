@@ -211,7 +211,7 @@ namespace SceneRenderer::Direct
 				return false;
 			auto& list = a_context.list;
 			if (a_context.mainLayoutBound) {
-				// The sequence's bytes 4-99, with rows placed at the set's bases.
+				// The sequence's push words, with rows placed at the set's bases.
 				const DrawSequence* source = set.Sequence(a_sequence);
 				if (!source)
 					return false;

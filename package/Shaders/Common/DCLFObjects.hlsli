@@ -108,7 +108,7 @@ static uint DCLFObjectWord;
 #		define DCLFLocalShadowMask ((DCLFObjectWord >> 26) & 0xFu)
 #		define DCLFSunMiss ((DCLFObjectWord & 0x80000000u) != 0)
 #	else
-// The indirect draw's push data (DrawPipelines.h, kDrawPushWords): its sequence's bytes 4-99 (Records.h, DrawSequence). The pipeline
+// The indirect draw's push data (DrawPipelines.h, kDrawPushWords): its sequence's bytes 4-75 (Records.h, DrawSequence). The pipeline
 // layout resolves the draw's buffers and descriptors from the first four words, the rows' device addresses. Only it reads the words that
 // are not declared here.
 cbuffer DCLFPushData : register(b190)
@@ -169,7 +169,7 @@ StructuredBuffer<float4> DCLFTreeWind : register(t124);
 // draws (DCLF_PULLED_VERTICES) through their push data.
 #		include "Common/DCLFVertexPull.hlsli"
 #		if defined(DCLF_PULLED)
-static const uint kDCLFSequenceStride = 136;  // Mirrors sizeof(DrawSequence). BuildDrawsCS's DrawSequence
+static const uint kDCLFSequenceStride = 112;  // Mirrors sizeof(DrawSequence). BuildDrawsCS's DrawSequence
 
 // a_instance is the vertex stage's SV_InstanceID, or the pixel stage's flat copy of it.
 // An indirect run's draw (kDirectFlagDrawRecords; Direct/Recorder.h, IndirectDraw) names its record in the frame's draw buffer, which
@@ -245,7 +245,7 @@ uint4 DCLFSequenceShadowRows(DeviceRef a_sequence)
 // PipelineRowHeader::vertexLayout (at kPipelineRowHeader + 56), as DCLFPipelineVertexLayout reads it in a pulled build.
 uint2 DCLFPushedVertexLayout()
 {
-	return DeviceLoad(uint2, DeviceRefAdd(DCLFRefFromBacking(kDCLFBackingPipelineRows, DCLFPipelineRowAddress), 1536 + 56), 8);
+	return DeviceLoad(uint2, DeviceRefAdd(DCLFRefFromBacking(kDCLFBackingPipelineRows, DCLFPipelineRowAddress), 768 + 56), 8);
 }
 #		endif
 #	endif  // DCLF_PULLED || DCLF_PULLED_VERTICES
@@ -255,7 +255,7 @@ uint2 DCLFPushedVertexLayout()
 // rows are types whose value is unused: they pick the accessors' overloads, and differ in shape because HLSL converts between equal ones.
 cbuffer DCLFBoundPipelineRow : register(b0, space12)
 {
-	uint4 DCLFPipelineRowWords[128];  // kPipelineRowBytes
+	uint4 DCLFPipelineRowWords[64];  // kPipelineRowBytes
 };
 cbuffer DCLFBoundMaterialRow : register(b1, space12)
 {
@@ -290,7 +290,7 @@ DCLF_BOUND_ROW_ACCESSORS(DCLFMaterialRow, DCLFMaterialRowWords)
 
 #	if defined(DCLF_PULLED)
 // The rows (DrawPipelines.h, kMaterialRow*, kPipelineRow*) a pulled Lighting stage reads itself: the material row's PerMaterial block
-// (b1), textures and samplers, and the pipeline row's PerTechnique (b0), PerGeometry template (b2) and permutation (b4) blocks and its
+// (b1), textures and samplers, and the pipeline row's permutation (b4) and all-zero PerTechnique (b0) and PerGeometry (b2) blocks and its
 // shadow mask (t14, s14). PulledSource.cpp turns Lighting.hlsl's declarations into these reads.
 // The material row's ref is a type of its own so that its loads differ from the other refs' (DCLFMaterialBuffer).
 #		if !defined(DCLF_BOUND_ROWS)
@@ -325,19 +325,16 @@ float DCLFRowFloat(DCLFMaterialRow a_row, uint a_offset) { return asfloat(DCLFMa
 uint DCLFRowUint(DCLFMaterialRow a_row, uint a_offset) { return DCLFMaterialLoad(uint, a_row, a_offset); }
 uint3 DCLFRowUint3(DCLFMaterialRow a_row, uint a_offset) { return DCLFMaterialLoad(uint3, a_row, a_offset); }
 #		endif
-static const uint kDCLFMaterialRowHeader = 768;   // Mirrors kMaterialRowHeader
-static const uint kDCLFPipelineRowHeader = 1536;  // Mirrors kPipelineRowHeader
-static const uint kDCLFPermutationBlock = 1280;   // Mirrors kPipelineRowPermutation. One block, both stages
+static const uint kDCLFMaterialRowHeader = 768;  // Mirrors kMaterialRowHeader
+static const uint kDCLFPipelineRowHeader = 768;  // Mirrors kPipelineRowHeader
+static const uint kDCLFPermutationBlock = 512;   // Mirrors kPipelineRowPermutation. One block, both stages
+static const uint kDCLFEmptyBlock = 0;           // The technique and geometry blocks, all zero (DrawPipelines.h, kPipelineRowPermutation)
 // The reflection view's bit in a view's bits (the frame lighting block's c14.x).
 static const uint kDCLFViewReflection = 1u << 7;  // Mirrors Reflection::kViewReflection
 #		if defined(VSHADER)
-static const uint kDCLFMaterialBlock = 0;    // Mirrors kMaterialRowVS
-static const uint kDCLFTechniqueBlock = 0;   // Mirrors kPipelineRowTechniqueVS
-static const uint kDCLFGeometryBlock = 512;  // Mirrors kPipelineRowGeometryVS
+static const uint kDCLFMaterialBlock = 0;  // Mirrors kMaterialRowVS
 #		else
-static const uint kDCLFMaterialBlock = 256;   // Mirrors kMaterialRowPS
-static const uint kDCLFTechniqueBlock = 256;  // Mirrors kPipelineRowTechniquePS
-static const uint kDCLFGeometryBlock = 768;   // Mirrors kPipelineRowGeometryPS
+static const uint kDCLFMaterialBlock = 256;  // Mirrors kMaterialRowPS
 #		endif
 #		if defined(DCLF_DEPTH_TEX) && defined(PSHADER)
 // The diffuse texture's and sampler's heap indices, a flat attribute from the vertex stage, so that the sample does not wait on the row's
