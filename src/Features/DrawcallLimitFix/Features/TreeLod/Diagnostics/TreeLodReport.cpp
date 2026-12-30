@@ -1,9 +1,7 @@
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
-#include "Features/DrawcallLimitFix/Features/TreeLod/Diagnostics/TreeLodEvents.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 
 #include <string>
@@ -12,16 +10,6 @@ namespace DCLF::Features::TreeLod
 {
 	namespace
 	{
-		// The depth commits that could not draw (render thread, LogMissed): the draws' line's count.
-		std::uint32_t missedCommits = 0;
-
-		void LogMissed(const TreeLodMissed& a_missed)
-		{
-			if (missedCommits++ < 8)
-				logger::warn("[DCLF] tree LOD: frame {}: the depth commit could not draw it (tables {} of {} shape slots)", a_missed.frame,
-					a_missed.shapeSlots, a_missed.bufferSlots);
-		}
-
 		void CullLine(TreeLodCounts& a_counts, std::string& a_text)
 		{
 			if (const auto frames = a_counts.frames.exchange(0, std::memory_order_relaxed)) {
@@ -43,7 +31,7 @@ namespace DCLF::Features::TreeLod
 			if (!tables || !tables->uploads)
 				return;
 			const auto& adopted = impl->Adopted();
-			const auto missed = missedCommits;
+			const auto missed = tables->missedCommits;
 			a_text += fmt::format(
 				"[DCLF] tree LOD draws: {}{} depth commits, {} shape slots sent; tables {} shape and {} mesh slots; {} commits that could not "
 				"draw{}\n",
@@ -67,7 +55,5 @@ namespace DCLF::Features::TreeLod
 	{
 		a_context.RegisterReportLines({ .name = "tree-lod draws", .point = Api::ReportPoint::AsyncWorkFamilies, .text = &DrawsText });
 		a_context.RegisterReportLines({ .name = "tree-lod mirror", .point = Api::ReportPoint::SceneFrame, .text = &MirrorText });
-		// The depth commits' holes (TreeLodTables.cpp's commit hook), logged whatever the observers.
-		Diagnostics::Subscribe<TreeLodMissed>(&LogMissed);
 	}
 }

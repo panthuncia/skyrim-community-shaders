@@ -59,6 +59,7 @@ namespace DCLF::Features::TreeLod
 		std::atomic<bool> ready{ false };
 		std::atomic<bool> growing{ false };        // the last commit's content did not fit, and the capacity asked for has not come yet
 		std::uint64_t uploads = 0, slotsSent = 0;  // since the last report
+		std::uint32_t missedCommits = 0;           // depth commits that left a hole
 		std::shared_ptr<TreeLodCounts> counts;     // under CS_DCLF_STATS only
 		// The last depth commit's draw row. A trees view's faces reuse the tables with their own lists.
 		TreeInstances::DrawRow row{};

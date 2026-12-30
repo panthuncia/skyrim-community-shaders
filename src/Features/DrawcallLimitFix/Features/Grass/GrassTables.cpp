@@ -3,7 +3,6 @@
 #include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/Textures/TextureFeedback.h"
-#include "Features/DrawcallLimitFix/Features/Grass/Diagnostics/GrassEvents.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassMirror.h"
 #include "Features/GrassCollision.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -14,7 +13,6 @@
 #include "SceneRenderer/Gpu/NamedRefs.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
-#include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/LeaseEvents.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Dropped.h"
@@ -809,10 +807,12 @@ namespace DCLF::Features::Grass
 			const bool owned = IndirectDraws::Get().DrawFamilyOwned(Api::DrawFamily::Grass);
 			UploadGrass(a_commit.adopted, mirror, *tables, *a_commit.latched, a_commit.executionOwners, owned, a_commit.frame);
 			// Nothing else draws grass, so this leaves a visible hole.
-			if (owned && mirror.InstanceSlots() && !tables->ready.load(std::memory_order_acquire))
-				Diagnostics::Notify(GrassMissed{ a_commit.frame, mirror.InstanceSlots(), a_commit.adopted.Of(*tables->instances).units, mirror.BucketSlots(),
-					a_commit.adopted.Of(*tables->buckets).units, mirror.ShapeSlots(), a_commit.adopted.Of(*tables->shapes).units, mirror.MeshSlots(),
-					a_commit.adopted.Of(*tables->meshes).units });
+			if (owned && mirror.InstanceSlots() && !tables->ready.load(std::memory_order_acquire) && tables->missedCommits++ < 8)
+				logger::warn(
+					"[DCLF] grass: frame {}: the depth commit could not draw (tables {} of {} instance slots, {} of {} bucket "
+					"slots, {} of {} shape slots, {} of {} mesh slots)",
+					a_commit.frame, mirror.InstanceSlots(), a_commit.adopted.Of(*tables->instances).units, mirror.BucketSlots(), a_commit.adopted.Of(*tables->buckets).units,
+					mirror.ShapeSlots(), a_commit.adopted.Of(*tables->shapes).units, mirror.MeshSlots(), a_commit.adopted.Of(*tables->meshes).units);
 		}
 	}
 
