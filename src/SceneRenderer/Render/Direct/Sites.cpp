@@ -560,8 +560,7 @@ namespace SceneRenderer::Direct::detail
 	void RecordExecutingSite(Site a_site, rhi::CommandList& a_list, const org::RunRef& a_run, const SiteTargets& a_targets, SitePart a_part)
 	{
 		auto* run = TakeSiteRun(a_site, a_run);
-		// valid is shared with the render thread when a worker records the run.
-		if (!run || !std::atomic_ref<bool>(run->valid).load(std::memory_order_acquire))
+		if (!run || !run->valid)
 			return;
 		const auto start = Clock::now();
 		const auto drawnNow = [&] {
@@ -612,25 +611,13 @@ namespace SceneRenderer::Direct::detail
 	namespace
 	{
 		/**
-		 * @brief A released slot's frame, destroyed on the pool because BasicRHI, ORG and DCLF deletions take locks. It has retired, so
-		 * nothing reads it. Members are destroyed in reverse order, runs before their views.
+		 * @brief Render thread. Destroys a retired frame on the pool, because BasicRHI, ORG and DCLF deletions take locks. Here only if the pool
+		 * refuses it at shutdown.
 		 */
-		struct ReleasedFrame
-		{
-			std::shared_ptr<void> familyState, viewState;
-			std::function<void()> colourDispatch;
-			std::unique_ptr<std::atomic<const CulledBatch*>[]> mainDepth;
-			std::shared_ptr<const ViewBatchSet> set;
-			std::vector<std::shared_ptr<const void>> holds;
-			std::deque<SiteView> views;
-			std::deque<SiteRun> runs;
-		};
-
-		/** @brief Render thread. Destroys a_frame here only if the pool refuses it at shutdown. */
-		void ReleaseLater(std::unique_ptr<ReleasedFrame> a_frame)
+		void ReleaseLater(std::unique_ptr<SlotFrame> a_frame)
 		{
 			// Shared because a task must be copyable. The body destroys the frame, so no task copy left here does it on this thread.
-			auto frame = std::make_shared<std::unique_ptr<ReleasedFrame>>(std::move(a_frame));
+			auto frame = std::make_shared<std::unique_ptr<SlotFrame>>(std::move(a_frame));
 			(void)::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu,
 				"dclf cpu frame release", [frame](const auto&) {
 					DCLF_ZONE("CS.DCLF.Cpu.ReleaseFrame");
@@ -678,27 +665,7 @@ namespace SceneRenderer::Direct::detail
 		for (auto& arena : a_slot.arenas)
 			arena.Reset();
 		a_slot.queuesUsed = 0;
-		auto released = std::make_unique<ReleasedFrame>();
-		std::swap(released->runs, a_slot.runs);
-		std::swap(released->views, a_slot.views);
-		std::swap(released->holds, a_slot.holds);
-		released->set = std::move(a_slot.set);
-		released->mainDepth = std::move(a_slot.mainDepth);
-		released->colourDispatch = std::exchange(a_slot.colourDispatch, nullptr);
-		released->viewState = std::move(a_slot.viewState);
-		released->familyState = std::move(a_slot.familyState);
-		ReleaseLater(std::move(released));
-		a_slot.poolFirstsTaken = false;
-		a_slot.mainDepthCount = 0;
-		a_slot.depthRan = false;
-		a_slot.forwardRun = nullptr;
-		a_slot.refractionBegun = false;
-		a_slot.waterRuns = {};
-		a_slot.counters = {};
-		a_slot.retirePoint = 0;
-		a_slot.retireNoted = false;
-		a_slot.closed = false;
-		a_slot.used = false;
+		ReleaseLater(std::make_unique<SlotFrame>(std::exchange(static_cast<SlotFrame&>(a_slot), SlotFrame{})));
 	}
 
 	/** @brief Render thread, once a slot's GPU work is done. False while its pool jobs still run, and then it is asked again. */
@@ -871,18 +838,15 @@ namespace SceneRenderer::Direct
 		/** @brief Render thread, when the commit adopts the run. Its recordable latch now counts the views its recording waits for. */
 		void ArmRecordable(SiteRun& a_run)
 		{
-			if (std::exchange(a_run.recordableArmed, true))
-				return;
-			if (std::atomic_ref<bool>(a_run.valid).load(std::memory_order_acquire))
-				for (auto* view : a_run.views) {
-					if (a_run.marksOnly && !view->focusMark)
-						continue;
-					// Culled for its stamps alone when nothing refracts this frame.
-					if (view == a_run.refractionView && !a_run.refraction)
-						continue;
-					a_run.recordable->Expect(1);
-					view->drawable->Then([latch = a_run.recordable] { latch->Arrive(); });
-				}
+			for (auto* view : a_run.views) {
+				if (a_run.marksOnly && !view->focusMark)
+					continue;
+				// Culled for its stamps alone when nothing refracts this frame.
+				if (view == a_run.refractionView && !a_run.refraction)
+					continue;
+				a_run.recordable->Expect(1);
+				view->drawable->Then([latch = a_run.recordable] { latch->Arrive(); });
+			}
 			a_run.recordable->Arrive();
 		}
 	}
@@ -1023,7 +987,7 @@ namespace SceneRenderer::Direct
 			AdoptSiteRun(); }, std::move(a_owner));
 		// A submitted run's late pass may still read it.
 		if (auto* run = std::exchange(s.pending, nullptr); run && !submitted)
-			std::atomic_ref<bool>(run->valid).store(false, std::memory_order_release);
+			run->valid = false;
 		// An unsubmitted epoch never ran the scatter it took. A later epoch of the frame takes it.
 		if (!submitted && !scatterTakenBefore)
 			values.ReturnScatter();
@@ -1260,7 +1224,7 @@ namespace SceneRenderer::Direct
 		if (!slot || !slot->ownsEpochs || a_range >= slot->waterRuns.size())
 			return nullptr;
 		auto* run = std::exchange(slot->waterRuns[a_range], nullptr);
-		if (!run || !run->valid)
+		if (!run)
 			return nullptr;
 		run->bindings.alternatePrograms = a_alternate;
 		return run;
@@ -1268,15 +1232,12 @@ namespace SceneRenderer::Direct
 
 	void WhenWaterRunRecordable(const detail::SiteRun& a_run, std::function<void()> a_ready)
 	{
-		if (a_run.water)
-			a_run.water->drawable->Then(std::move(a_ready));
-		else
-			a_ready();
+		a_run.water->drawable->Then(std::move(a_ready));
 	}
 
 	void RecordWaterDraws(detail::SiteRun* a_run, rhi::CommandList& a_list, std::span<const Attachment> a_colours, const Attachment& a_depth)
 	{
-		if (!a_run || !a_run->valid || !a_run->water || a_colours.empty())
+		if (!a_run || a_colours.empty())
 			return;
 		const auto start = Clock::now();
 		auto& slot = *a_run->slot;
