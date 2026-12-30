@@ -25,7 +25,7 @@
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/MovedBuffers.h"
 #include "SceneRenderer/Scene/Coordinator/MaterialBindings.h"
-#include "SceneRenderer/Scene/Coordinator/RefusedNames.h"
+#include "SceneRenderer/Scene/Model/Eligibility.h"
 #include "SceneRenderer/Scene/Coordinator/SharedBindings.h"
 #include "SceneRenderer/Scene/Coordinator/State/BufferSlots.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
@@ -50,7 +50,6 @@
 #include "SceneRenderer/Scene/Model/FrameTables.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
 #include "SceneRenderer/Scene/Model/Records.h"
-#include "SceneRenderer/Scene/Model/Eligibility.h"
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "SceneRenderer/Scene/Model/SceneSet.h"
 #include "SceneRenderer/Scene/Channels.h"
@@ -650,18 +649,13 @@ namespace SceneRenderer
 		/** @brief False when the kept record does not stand, and the entry is evaluated in full. */
 		bool MergeLight(RE::BSGeometry* a_geometry, Tracked& a_tracked, EvalResult& a_result);
 		Placement MergeWrite(RE::BSGeometry* a_geometry, Tracked& a_tracked, EvalResult& a_result, Ineligible& a_bucket);
-		/** @brief For an object the main passes never take, or one no family claims. A visible one is noted as dropped (NoteDropped). */
-		Placement Refuse(RE::BSGeometry* a_geometry, Ineligible a_reason, bool a_shadowOnly);
-		/** @brief a_reason is a fixed phrase. A hidden geometry is not reported. */
+		/** @brief For an object the main passes never take, or one no family claims. a_cause, a fixed phrase, replaces the reason's name. */
+		Placement Refuse(RE::BSGeometry* a_geometry, Ineligible a_reason, bool a_shadowOnly, const char* a_cause = nullptr);
+		/** @brief Names it in the log (NoteDropped). a_reason is a fixed phrase. */
 		Placement LeaveOut(const RE::BSGeometry* a_geometry, std::string_view a_reason, bool a_shadowOnly = false);
 		bool HiddenInMirror(const RE::BSGeometry* a_geometry) const;
 		/** @brief Whether no family's geometry claim takes its shader property. */
 		bool UnclaimedShader(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf) const;
-		RefusedNames refusedNames;
-		void NoteUnstable(RE::BSGeometry* a_geometry, const SceneCapture::GeometryRecord& a_record);
-		std::uint32_t unstableLogged = 0;
-		// By geometry slot key, so the buffer descriptions are read once.
-		ankerl::unordered_dense::map<const void*, std::uint8_t> unstableCauseOf;
 		/** @brief Tables::kSlotFree when the buffers are unstable and the entry was rebucketed. */
 		std::uint32_t ResolveWriteGeometry(RE::BSGeometry* a_geometry, const SceneCapture::GeometryRecord& a_record, const EvalResult& a_result,
 			Ineligible& a_bucket);

@@ -73,13 +73,16 @@ namespace SceneRenderer::Scene
 		const auto leaf = mirror.Leaf(a_geometry);
 		if (!leaf)
 			return Placement::Waits("the capture of its leaf");
-		if (HiddenInMirror(a_geometry))
+		const std::string_view family = a_shadowOnly ? "shadows" : "scene";
+		const std::string name = fmt::format("{}' under '{}", leaf.node->name.c_str(), leaf.parent ? leaf.parent->name.c_str() : "");
+		if (HiddenInMirror(a_geometry)) {
+			NoteDropped(family, a_reason, name, true);
 			return Placement::NotMissed("it is hidden");
-		return Placement::Dropped(a_shadowOnly ? "shadows" : "scene", a_reason,
-			fmt::format("{}' under '{}", leaf.node->name.c_str(), leaf.parent ? leaf.parent->name.c_str() : ""));
+		}
+		return Placement::Dropped(family, a_reason, name);
 	}
 
-	Placement Coordinator::Refuse(RE::BSGeometry* a_geometry, Ineligible a_reason, bool a_shadowOnly)
+	Placement Coordinator::Refuse(RE::BSGeometry* a_geometry, Ineligible a_reason, bool a_shadowOnly, const char* a_cause)
 	{
 		if (a_reason == Ineligible::EmptyOverlay)
 			return Placement::NotMissed("it shows nothing");
@@ -94,24 +97,7 @@ namespace SceneRenderer::Scene
 			return Placement::NotMissed("what is under its own root is drawn");
 		if (otherShader && !UnclaimedShader(a_geometry, leaf))
 			return Placement::NotMissed("its shader's family draws it");
-		// Hidden objects are named apart. A refusal of the shape itself is found before the hidden flags are read, and an object nobody
-		// wants to see must not use up the names of those missing from the picture.
-		const Placement placement = LeaveOut(a_geometry, otherShader ? "no family draws its shader" : kIneligibleNames[static_cast<std::size_t>(a_reason)], a_shadowOnly);
-		const bool hidden = placement.IsNotMissed();
-		const char* name = leaf.node->name.c_str();
-		const char* parent = leaf.parent ? leaf.parent->name.c_str() : "";
-		if (refusedNames.Full(a_reason))
-			return placement;
-		const auto claim = refusedNames.Take(a_reason, hidden, name, parent);
-		if (claim == RefusedNames::Claim::Skipped)
-			return placement;
-		const bool caster = ShadowCasterReject(leaf) == ShadowReject::None;
-		const char* shadow = caster ? "nor is its shadow" : "it casts no shadow";
-		if (a_shadowOnly)
-			shadow = "its shadow is";
-		logger::info("[DCLF] '{}' under '{}' {}: {}; {}{}", name, parent, hidden ? "is hidden now and would not be drawn" : "is not drawn",
-			kIneligibleNames[static_cast<std::size_t>(a_reason)], shadow, claim == RefusedNames::Claim::Last ? " (further ones of this reason are not named)" : "");
-		return placement;
+		return LeaveOut(a_geometry, a_cause ? a_cause : otherShader ? "no family draws its shader" : kIneligibleNames[static_cast<std::size_t>(a_reason)], a_shadowOnly);
 	}
 
 	void Coordinator::UpdateEntryCandidates(bool a_full)

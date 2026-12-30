@@ -33,6 +33,24 @@ namespace SceneRenderer::Scene
 		{
 			return a_class != Api::EntryClass::None && Extensions::EntryClassRuleOf(a_class).perFrame;
 		}
+
+		/** @brief Why no geometry slot could be made of the record's buffers. */
+		const char* UnstableCause(const SceneCapture::GeometryRecord& a_record)
+		{
+			const std::array<ID3D11Buffer*, 2> buffers{ a_record.mesh ? a_record.mesh->VertexBuffer() : a_record.vertexBuffer,
+				a_record.mesh ? nullptr : a_record.indexBuffer };
+			if (a_record.particles.palette || (!buffers[0] && !buffers[1]))
+				return "it has no buffers to resolve (no renderer data or a particle palette)";
+			// The game can write such a buffer at any time, so a draw cannot keep a place in it.
+			for (auto* buffer : buffers)
+				if (buffer) {
+					D3D11_BUFFER_DESC desc{};
+					buffer->GetDesc(&desc);
+					if (desc.Usage == D3D11_USAGE_DYNAMIC || desc.CPUAccessFlags)
+						return "the game can map its buffers";
+				}
+			return "the render graph has no copy of its buffers";
+		}
 	}
 
 	/** @brief The records leave the accumulator's half unset. BindObjects patches them by object index, which is fixed from here on. */
@@ -348,7 +366,7 @@ namespace SceneRenderer::Scene
 			return LeaveOut(geometry, "its component has no vertex positions for it, or no room", shadowOnly);
 		const std::uint32_t geometrySlot = ResolveWriteGeometry(geometry, g, r, a_bucket);
 		if (geometrySlot == Tables::kSlotFree)
-			return Refuse(geometry, a_bucket, shadowOnly);
+			return Refuse(geometry, a_bucket, shadowOnly, UnstableCause(g));
 
 		std::uint32_t objectBoneRows = 0;
 		ObjectRecord object = RecordOfWrite(leaf, r, geometrySlot, objectBoneRows);
@@ -382,59 +400,9 @@ namespace SceneRenderer::Scene
 		const auto* shapeRanges = r.lodChain ? EntryRangesOf(geometry) : nullptr;
 		assert(!r.lodChain || shapeRanges);
 		const std::uint32_t geometrySlot = r.lodChain ? ResolveEntryRangeSlots(g, *shapeRanges) : ResolveGeometrySlot(g);
-		if (geometrySlot == Tables::kSlotFree) {
+		if (geometrySlot == Tables::kSlotFree)
 			a_bucket = Ineligible::UnstableBuffer;
-			NoteUnstable(geometry, g);
-		}
 		return geometrySlot;
-	}
-
-	void Coordinator::NoteUnstable(RE::BSGeometry* a_geometry, const SceneCapture::GeometryRecord& a_record)
-	{
-		const auto forEachBuffer = [&](auto&& a_visit) {
-			if (a_record.mesh) {
-				if (auto* buffer = a_record.mesh->VertexBuffer())
-					a_visit(buffer);
-			} else {
-				for (auto* buffer : { a_record.vertexBuffer, a_record.indexBuffer })
-					if (buffer)
-						a_visit(buffer);
-			}
-		};
-		// The game can write a DYNAMIC or CPU-access buffer at any time, so a draw cannot keep a place in it (cause 0). A palette geometry has
-		// no buffers of its own (cause 2).
-		const void* key = nullptr;
-		forEachBuffer([&](ID3D11Buffer* a_buffer) { key = key ? key : a_buffer; });
-		std::size_t cause = 2;
-		if (!a_record.particles.palette && key) {
-			// A freed buffer's address can be reused, so this cache is dropped whole when it grows.
-			if (unstableCauseOf.size() >= 4096)
-				unstableCauseOf.clear();
-			auto [it, inserted] = unstableCauseOf.try_emplace(key, std::uint8_t(1));
-			if (inserted) {
-				bool mappable = false;
-				forEachBuffer([&](ID3D11Buffer* a_buffer) {
-					D3D11_BUFFER_DESC desc{};
-					a_buffer->GetDesc(&desc);
-					mappable |= desc.Usage == D3D11_USAGE_DYNAMIC || desc.CPUAccessFlags != 0;
-				});
-				it->second = mappable ? 0 : 1;
-			}
-			cause = it->second;
-		}
-		constexpr std::uint32_t kMaxLogged = 16;
-		if (unstableLogged >= kMaxLogged)
-			return;
-		++unstableLogged;
-		std::string described;
-		forEachBuffer([&](ID3D11Buffer* a_buffer) {
-			D3D11_BUFFER_DESC desc{};
-			a_buffer->GetDesc(&desc);
-			described += fmt::format("{}{} B usage {} CPU access {:#x}", described.empty() ? "" : ", ", desc.ByteWidth, static_cast<int>(desc.Usage), desc.CPUAccessFlags);
-		});
-		constexpr std::array<const char*, 3> kCauses{ "a buffer the game can map", "a buffer the render graph has no copy of", "no buffers to resolve (no renderer data or particle palette)" };
-		logger::info("[DCLF] unstable buffer: '{}' is not drawn: {} ({}){}", NameOf(a_geometry),
-			kCauses[cause], described.empty() ? "none" : described, unstableLogged == kMaxLogged ? "; no more such lines this session" : "");
 	}
 
 	ObjectRecord Coordinator::RecordOfWrite(const SceneCapture::LeafView& leaf, const EvalResult& r, std::uint32_t geometrySlot, std::uint32_t& objectBoneRows)
