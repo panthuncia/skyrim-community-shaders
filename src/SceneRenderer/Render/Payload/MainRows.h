@@ -30,8 +30,11 @@ namespace SceneRenderer::Draws
 	{
 		std::array<std::byte, Bytes> bytes{};
 	};
-	using MaterialRow = RowBytes<kMaterialRowBytes>;
-	using PipelineRow = RowBytes<kPipelineRowBytes>;
+	// Types of their own, also when both have the same size.
+	struct MaterialRow : RowBytes<kMaterialRowBytes>
+	{};
+	struct PipelineRow : RowBytes<kPipelineRowBytes>
+	{};
 	inline MaterialRowHeader& HeaderOf(MaterialRow& a_row) { return *reinterpret_cast<MaterialRowHeader*>(a_row.bytes.data() + kMaterialRowHeader); }
 	inline PipelineRowHeader& HeaderOf(PipelineRow& a_row) { return *reinterpret_cast<PipelineRowHeader*>(a_row.bytes.data() + kPipelineRowHeader); }
 

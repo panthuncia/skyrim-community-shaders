@@ -46,7 +46,7 @@ namespace GrassShared
 		float swayScale = 1.0f;            // multiplies the engine's wind strength
 	};
 
-	/** @brief The collision texture's published id	/** @brief The collision texture's published id (RenderGraph/PublishedResources.h). */
+	/** @brief The collision texture's published id (RenderGraph/PublishedResources.h). */
 	inline constexpr std::string_view kCollisionGraphId = "GrassCollision::Collision";
 	/** @brief Its tile mask's: a texel per 8x8 cells, above 0 where grass can still be displaced. */
 	inline constexpr std::string_view kCollisionTileMaskGraphId = "GrassCollision::TileMask";

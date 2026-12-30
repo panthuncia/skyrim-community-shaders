@@ -91,7 +91,7 @@ namespace DCLF::Features::Sky::SkyDraws
 			// Indexed by the run's lease. As many as the readback has regions, which refuses a lease past them.
 			static constexpr std::uint32_t kQueries = 256;
 			rhi::QueryPoolPtr pool;
-			std::unique_ptr<::RenderGraph::GraphResources::StructuredBuffer> count;  // the run's count, 64 bits
+			std::unique_ptr<::GraphResources::StructuredBuffer> count;  // the run's count, 64 bits
 			std::shared_ptr<org::RunReadback> readback;
 			std::shared_ptr<org::LatchBlock> stamp;
 			// The render thread writes both. The game thread reads them.
@@ -419,7 +419,6 @@ namespace DCLF::Features::Sky::SkyDraws
 				::RenderGraph::Fatal("sky", "the sun's occlusion queries cannot be made");
 			sun->pool->SetName((a_name + ".queries").c_str());
 			constexpr std::uint32_t kBytes = sizeof(std::uint64_t);
-			namespace GraphResources = ::RenderGraph::GraphResources;
 			sun->count = std::make_unique<GraphResources::StructuredBuffer>(
 				D3D11_BUFFER_DESC{ .ByteWidth = kBytes,
 					.Usage = D3D11_USAGE_DEFAULT,
