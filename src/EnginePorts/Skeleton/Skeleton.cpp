@@ -1502,7 +1502,7 @@ namespace RenderGraph::Engine::Skeleton
 		* colour before the stage's commit, so it has no tap.
 		*/
 		RF::DeclaredClientOf<GroupBuild> DeclareClears(Group a_group, const std::string& a_id, Anchor a_anchor, std::int32_t a_firstOrder,
-			std::shared_ptr<RunGate> GroupBuild::* a_gate, auto a_specsOf)
+			auto a_specsOf)
 		{
 			return RF::DeclareClient<BuildKey, GroupBuild>(
 				a_id, RF::DependsOn(GroupOf(a_group).facts->Var()),
@@ -1534,9 +1534,9 @@ namespace RenderGraph::Engine::Skeleton
 				// First at the anchor, since the host's own passes write the views after it.
 				if (StageHost(static_cast<Host>(h)))
 					group.hostClients[h] = DeclareClears(a_group, HostedClientId(index, static_cast<Host>(h)), kHostInfo[h].anchor,
-						std::numeric_limits<std::int32_t>::min(), &GroupBuild::gate, [h](const GroupBuild& a_build) { return std::views::all(a_build.hosted[h]); });
+						std::numeric_limits<std::int32_t>::min(), [h](const GroupBuild& a_build) { return std::views::all(a_build.hosted[h]); });
 			for (std::size_t place = 0; place < kPlaces; ++place)
-				group.placeClients[place] = DeclareClears(a_group, PlaceClientId(index, place), Anchor::EngineFrameClear, 0, &GroupBuild::placeGate,
+				group.placeClients[place] = DeclareClears(a_group, PlaceClientId(index, place), Anchor::EngineFrameClear, 0,
 					[place](const GroupBuild& a_build) { return a_build.placeSpecs[place] | std::views::values; });
 		}
 
