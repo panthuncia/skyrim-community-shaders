@@ -66,7 +66,6 @@ namespace SwitchRegistry
 		{ .name = "CS_DCLF_PIPELINE_PRECOMPILE", .kind = Kind::Diagnostic, .description = "0: no startup pipeline step; each DCLF pipeline builds when first drawn (the pipeline manifest is still read and saved)" },
 		{ .name = "CS_DCLF_PLAIN_SNOW_SPARKLE", .kind = Kind::Feature, .description = "0: a snow layer whose material is the plain class draws without sparkle instead of the Snow class's default (live toggle's seed)" },
 		{ .name = "CS_DCLF_PLAYER_PARITY", .kind = Kind::Parity, .description = "1: the compatibility monitor starts on (the menu switches it live): engine state other plugins change with no hook DCLF sees, by reference and plugin" },
-		{ .name = "CS_DCLF_PROFILE", .kind = Kind::Diagnostic, .description = "1: scene-phase timings in the report" },
 		{ .name = "CS_DCLF_RELEASE_GUARD", .kind = Kind::Diagnostic, .description = "1: the engine objects' last releases on DCLF's threads (the scene lane, the pool) counted and named by class (NiRefObject::DeleteThis patched)" },
 		{ .name = "CS_DCLF_SHADER_DEBUG", .kind = Kind::Diagnostic, .description = "default on (off in the release profile, 1 turns it on): SPIR-V with debug info, and the HLSL sources copied beside the log; 0: without" },
 		{ .name = "CS_DCLF_SHADER_SOURCE_DIR", .kind = Kind::Diagnostic, .description = "where CS_DCLF_SHADER_DEBUG copies the HLSL sources" },

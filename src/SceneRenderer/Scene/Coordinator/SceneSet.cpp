@@ -947,7 +947,7 @@ namespace SceneRenderer::Scene
 	void Coordinator::PublishIfDue()
 	{
 		// The builder would only replace a publication it has not taken, so the changes ride the next one.
-		DCLF_SCENE_PART(Publish, "CS.DCLF.Scene.Publish");
+		DCLF_ZONE("CS.DCLF.Scene.Publish");
 		// The frame side let go of the last world's publication, so a new world needs one even when nothing changed.
 		if (passWorld != publishedWorld && ::Snapshot::Holders::Current(passWorld))
 			publishForced = true;
@@ -1052,7 +1052,7 @@ namespace SceneRenderer::Scene
 			ClassifyObjects();
 		}
 		{
-			DCLF_SCENE_PART(Joins, "CS.DCLF.Scene.Joins");
+			DCLF_ZONE("CS.DCLF.Scene.Joins");
 			{
 				DCLF_ZONE("CS.DCLF.Scene.Accumulate");
 				BindObjects();
@@ -1068,14 +1068,13 @@ namespace SceneRenderer::Scene
 		}
 		{
 			// After the joins, whose leaves and writes are on the change log it reads.
-			DCLF_SCENE_PART(Commit, "CS.DCLF.Scene.Commit");
+			DCLF_ZONE("CS.DCLF.Scene.Commit");
 			CommitSet();
 		}
 		PublishIfDue();
 		{
 			DCLF_ZONE("CS.DCLF.Scene.EndSceneFrame");
 			DCLF::Diagnostics::Notify<DCLF::Diagnostics::ScenePoint::MirrorCheckPoint>();
-			EndSceneFrame();
 		}
 		PublishEffectData();
 		// Out of the world the open batch and the plans would keep what the pass retired or planned through the menu.

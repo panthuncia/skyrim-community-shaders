@@ -12,7 +12,6 @@ namespace DCLF::Diagnostics
 			Observation o;
 			o.parity = SceneRenderer::SwitchEnabled(SceneRenderer::Switch::Parity);
 			o.stats = SceneRenderer::SwitchEnabled(SceneRenderer::Switch::Stats);
-			o.profile = SceneRenderer::SwitchEnabled(SceneRenderer::Switch::Profile);
 			o.releaseGuard = SceneRenderer::SwitchEnabled(SceneRenderer::Switch::ReleaseGuard);
 			o.lifetimeCheck = SceneRenderer::SwitchEnabled(SceneRenderer::Switch::LifetimeCheck);
 			return o;

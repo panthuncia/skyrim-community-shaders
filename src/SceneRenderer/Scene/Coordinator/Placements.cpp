@@ -359,7 +359,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::PublishPlacementPlan()
 	{
-		DCLF_SCENE_PART(Placements, "CS.DCLF.Scene.Placements");
+		DCLF_ZONE("CS.DCLF.Scene.Placements");
 		// Between two worlds no publication takes a plan. One made and dropped by each pass would also come back through the retirement chain,
 		// whose return wakes the next pass, without an end. The next world's first plan is a reset, which names every mover and root anew.
 		if (!::Snapshot::Holders::Current(passWorld)) {

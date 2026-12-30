@@ -217,7 +217,6 @@ namespace SceneRenderer::Scene
 
 	struct Coordinator::JoinFrame
 	{
-		PartTimer& timer;
 		bool interior;
 		std::uint32_t biasWitness;
 		bool ancestorValueOn;
@@ -237,19 +236,17 @@ namespace SceneRenderer::Scene
 		if (!sceneBuilt)
 			return;  // a load screen, or the feature installed mid-frame
 		ShardScope passScope(*this, false);
-		PartTimer timer(stats.partMs, &stats.accumulatePartMs);
 		TracyCZoneN(captureZone, "CS.DCLF.Accumulate.Capture", true);
 		accumulatedPasses.clear();
 		accumulatedLayerPasses.clear();
 		residentJoining.clear();
 		residentLayerJoining.clear();
 		BindByMembership();
-		timer.Add(BuildPart::Walk);
 
 		TracyCZoneEnd(captureZone);
 
 		const bool ancestorValueOn = Extensions::AncestorValueOn();
-		JoinFrame frame{ timer, frameInterior, DecalBiasWitness(), ancestorValueOn };
+		JoinFrame frame{ frameInterior, DecalBiasWitness(), ancestorValueOn };
 
 		// Every other record keeps its binding, or has none and is only a culling candidate.
 		accumulateOrder.clear();
@@ -267,7 +264,6 @@ namespace SceneRenderer::Scene
 			if (trackedIt != tracked.end())
 				accumulateOrder.push_back({ mutableGeometry, &trackedIt->second, &pass, true });
 		}
-		timer.Add(BuildPart::PassLookup);
 		TracyCZoneEnd(orderZone);
 		TracyCZoneN(objectsZone, "CS.DCLF.Accumulate.Objects", true);
 		RunJoins(frame);
@@ -309,14 +305,14 @@ namespace SceneRenderer::Scene
 		joinMaterialPrepared.clear();
 		f.joinParallelRounds += parallel ? 1 : 0;
 		{
-			DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.JoinsFanout");
+			DCLF_ZONE("CS.DCLF.Accumulate.JoinsFanout");
 			EvaluateJoins(count, parallel, joinResults, [&](std::size_t a_index, JoinResult& a_out) { EvaluateJoin(accumulateOrder[a_index], false, a_out); });
 		}
 		{
-			DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.JoinMaterials");
+			DCLF_ZONE("CS.DCLF.Accumulate.JoinMaterials");
 			PrepareJoinMaterials(count);
 		}
-		DCLF_SCENE_PART(JoinsMerge, "CS.DCLF.Accumulate.JoinsMerge");
+		DCLF_ZONE("CS.DCLF.Accumulate.JoinsMerge");
 		for (std::size_t i = 0; i < count; ++i)
 			MergeJoin(accumulateOrder[i], joinResults[i], a_frame);
 		assert(tables.geometries.size() == geometries && tablesGeneration == generation);
@@ -327,8 +323,6 @@ namespace SceneRenderer::Scene
 		// Runs in order and does everything that reads or writes slots.
 		Tracked* trackedEntry = a_entry.tracked;
 		const bool layer = a_entry.layer;
-		auto& timer = a_frame.timer;
-		timer.Add(BuildPart::LoopTail);
 		if (a_result.kind == JoinResult::Kind::Skip)
 			return;
 		const std::uint32_t objectId = layer ? trackedEntry->layerSlot : trackedEntry->objectId;
@@ -350,7 +344,6 @@ namespace SceneRenderer::Scene
 		} else {
 			descriptors = a_result.descriptors;
 		}
-		timer.Add(BuildPart::ClassifyStatic);
 		if (!layer && reason != trackedEntry->candidateReason) {
 			--stats.ineligible[static_cast<std::size_t>(trackedEntry->candidateReason)];
 			++stats.ineligible[static_cast<std::size_t>(reason)];
@@ -364,7 +357,6 @@ namespace SceneRenderer::Scene
 			derived.valid = false;
 			return;
 		}
-		timer.Add(BuildPart::ClassifyFrame);
 
 		JoinBinding binding;
 		if (derivedHit) {
@@ -379,12 +371,11 @@ namespace SceneRenderer::Scene
 				tables.SetPipelineUsed(binding.pipelineSlot, true);
 				joinMarkedPipelines.push_back(binding.pipelineSlot);
 			}
-			timer.Add(BuildPart::DedupHit);
 		} else {
 			binding.key = a_result.key;
-			binding.pipelineSlot = BindJoinPipeline(a_result, descriptors, layer, timer);
+			binding.pipelineSlot = BindJoinPipeline(a_result, descriptors, layer);
 			const std::size_t retries = bindRetry.size();
-			if (!BindJoinMaterial(a_entry.geometry, objectId, a_result, descriptors, derived, timer, binding.materialSlot).IsDrawn()) {
+			if (!BindJoinMaterial(a_entry.geometry, objectId, a_result, descriptors, derived, binding.materialSlot).IsDrawn()) {
 				// Keeps drawing its current binding until the retry binds it.
 				if (bindRetry.size() > retries && rebindingMembers.erase(objectId))
 					residentJoining.erase(a_entry.geometry);
@@ -425,15 +416,13 @@ namespace SceneRenderer::Scene
 			DrawPipelines::Get().WarmLighting(result.key);
 	}
 
-	std::uint32_t Coordinator::BindJoinPipeline(const JoinResult& a_result, const LightingDescriptors& a_descriptors, bool a_layer, PartTimer& a_timer)
+	std::uint32_t Coordinator::BindJoinPipeline(const JoinResult& a_result, const LightingDescriptors& a_descriptors, bool a_layer)
 	{
 		const PipelineKey& key = a_result.key;
 		auto pipelineIt = pipelineIndex.find(key);
 		if (pipelineIt == pipelineIndex.end()) {
-			a_timer.Add(BuildPart::Dedup);
 			const std::uint32_t slot = MakeJoinPipeline(a_result, a_descriptors, a_layer);
 			pipelineIt = pipelineIndex.emplace(key, slot).first;
-			a_timer.Add(BuildPart::PipelineEval);
 		}
 		const std::uint32_t pipelineSlot = pipelineIt->second;
 		tables.SetPipelineUsed(pipelineSlot, true);
@@ -490,7 +479,7 @@ namespace SceneRenderer::Scene
 	}
 
 	Placement Coordinator::BindJoinMaterial(const RE::BSGeometry* a_geometry, std::uint32_t a_objectId, const JoinResult& a_result, const LightingDescriptors& a_descriptors,
-		Tracked::Derived& a_derived, PartTimer& a_timer, std::uint32_t& a_materialSlot)
+		Tracked::Derived& a_derived, std::uint32_t& a_materialSlot)
 	{
 		const std::uint32_t objectId = a_objectId;
 		const auto& descriptors = a_descriptors;
@@ -498,7 +487,6 @@ namespace SceneRenderer::Scene
 		const auto* material = a_result.material;
 		auto materialIt = materialIndex.find(std::pair{ material, descriptors.pass });
 		if (materialIt == materialIndex.end()) {
-			a_timer.Add(BuildPart::Dedup);
 			// The material's hooks push its capture before the event that names it, and it is drained first. So a join that finds none is a coverage
 			// gap, and it waits.
 			auto& ms = materialSnapshotStats;
@@ -555,12 +543,10 @@ namespace SceneRenderer::Scene
 			ListMaterialDependent(material, slot);
 			NoteMaterialRecord(slot, held->second.held->snapshot);
 			++materialRecordStats.transformsWatched;
-			a_timer.Add(BuildPart::MaterialEval);
 		}
 		a_materialSlot = materialIt->second;
 		tables.SetMaterialUsed(a_materialSlot, true);
 		joinMarkedMaterials.push_back(a_materialSlot);
-		a_timer.Add(BuildPart::DedupHit);
 		return Placement::Drawn();
 	}
 
@@ -604,7 +590,6 @@ namespace SceneRenderer::Scene
 		const bool layer = a_entry.layer;
 		const std::uint32_t objectId = a_objectId;
 		const auto& descriptors = a_descriptors;
-		auto& timer = a_frame.timer;
 		const std::uint32_t pipelineSlot = a_binding.pipelineSlot, materialSlot = a_binding.materialSlot;
 		const bool landBlendRecord = Extensions::TechniqueExtras(descriptors.technique) == Api::ObjectExtras::LandBlend;
 		AccumulatePatch patch;
@@ -622,7 +607,6 @@ namespace SceneRenderer::Scene
 			++setStats.patchedMember;
 		patch.fadeDistance = accumulated->fadeDistance;
 		patch.featureBits = a_binding.featureBits;
-		timer.Add(BuildPart::Record);
 		if (a_frame.ancestorValueOn) {
 			if (a_result.ancestorSet) {
 				trackedEntry->ancestorValue = a_result.ancestorValue;
@@ -630,7 +614,6 @@ namespace SceneRenderer::Scene
 			}
 			patch.ancestorValue.value = trackedEntry->ancestorValue;
 		}
-		timer.Add(BuildPart::CapturePatch);
 		if (descriptors.pass & kPassAdditionalAlphaMask) {
 			if (a_frame.fadingThisFrame++ == 0)
 				++stats.fadingFrames;
@@ -641,14 +624,11 @@ namespace SceneRenderer::Scene
 			const std::uint32_t passEnum = accumulated->technique + Extensions::PortRules(descriptors.port).passEnumBase;
 			patch.decalKey = (std::uint64_t(descriptors.decalGroup) << 60) | (std::uint64_t(passEnum) << 27) | (std::uint64_t(accumulated->subPass & 7) << 24);
 		}
-		timer.Add(BuildPart::Record);
 		ApplyAccumulatePatch(patch);
 		UnstageBinding(objectId);
-		timer.Add(BuildPart::ApplyPatch);
 		MarkResidentSlot(objectId, { *accumulated, pipelineSlot, materialSlot });
 		(layer ? residentLayerJoining : residentJoining).erase(geometry);
 		++residentStats.joined;
-		timer.Add(BuildPart::Record);
 	}
 
 	void Coordinator::SettleJoinResidency()
@@ -849,11 +829,11 @@ namespace SceneRenderer::Scene
 		f.joinEntries += count;
 		f.joinParallelRounds += parallel ? 1 : 0;
 		{
-			DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.BindFanout");
+			DCLF_ZONE("CS.DCLF.Accumulate.BindFanout");
 			EvaluateJoins(count, parallel, joinPres, [&](std::size_t a_index, JoinPre& a_out) { EvaluateJoinPre(queue[a_index], a_out); });
 		}
 		{
-			DCLF_SCENE_PART(JoinsMerge, "CS.DCLF.Accumulate.BindMerge");
+			DCLF_ZONE("CS.DCLF.Accumulate.BindMerge");
 			for (std::size_t i = 0; i < count; ++i)
 				merge(queue[i], joinPres[i]);
 		}

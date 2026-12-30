@@ -676,7 +676,6 @@ namespace SceneRenderer::Scene
 					body(begin, std::min(geometries, begin + kGeometryGrain));
 			}
 			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-			AddScenePartMs(ScenePart::SubtreesFanout, ms);
 			f.subtreePrepareMs += ms;
 		}
 		for (auto& chunk : counters)
@@ -705,7 +704,6 @@ namespace SceneRenderer::Scene
 			for (auto& prep : subtreePreps)
 				MergeSubtree(prep);
 			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-			AddScenePartMs(ScenePart::SubtreesMerge, ms);
 			f.subtreeMergeMs += ms;
 		}
 		assert(mirror.Writes() == mirrorWrites && categoryNodes.size() == categories && alwaysRenderRoots.size() == portalRoots);

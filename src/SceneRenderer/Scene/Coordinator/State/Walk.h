@@ -3,8 +3,8 @@
 // The frame state both halves read, the per-frame set, and the evaluation rounds' results and counters.
 
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
+#include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Scene/Coordinator/State/Mirror.h"
-#include "SceneRenderer/Scene/Coordinator/State/Timing.h"
 #include "SceneRenderer/Scene/Coordinator/State/Tracked.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
@@ -44,8 +44,6 @@ namespace SceneRenderer::Scene
 			std::array<std::uint32_t, 16> notTriShapeByType{};  // by the geometry's type byte (+0x150)
 			std::uint32_t rootAdmitted = 0;
 			std::uint64_t leafMissing = 0;
-			std::array<double, static_cast<std::size_t>(BuildPart::Count)> partMs{};
-			std::array<double, static_cast<std::size_t>(EvaluateKind::Count)> evaluateKindMs{};
 			CoordinatorMirror::MirrorReadStats mirror;
 			ankerl::unordered_dense::map<const RE::NiAVObject*, bool> rootMotion;  // RootMovesNow's answers
 		};
@@ -69,7 +67,6 @@ namespace SceneRenderer::Scene
 				Rejected,
 				Record,
 			};
-			EvaluateKind kind = EvaluateKind::Event;
 			bool light = false;
 			bool lightRecorded = false;
 			bool lightSkin = false;

@@ -371,13 +371,6 @@ namespace DCLF::Diagnostics
 			ineligibleText += fmt::format(" (not a tri-shape by type: {})", byType);
 		if (const auto& u = stats.unstableCauses; u[0] || u[1] || u[2])
 			ineligibleText += fmt::format(" (unstable: {} mappable, {} refused, {} no source)", u[0], u[1], u[2]);
-		std::string partText;
-		if (Observe().profile) {
-			for (std::size_t i = 0; i < stats.partMs.size(); ++i)
-				partText += fmt::format("{}{} {:.3f}", partText.empty() ? "; by part (ms a pass): " : ", ", kBuildPartNames[i], stats.partMs[i] / fullPasses);
-			for (std::size_t i = 0; i < stats.accumulatePartMs.size(); ++i)
-				partText += fmt::format("{}{} {:.3f}", i ? ", " : "; accumulate by part: ", kBuildPartNames[i], stats.accumulatePartMs[i] / fullPasses);
-		}
 		Reports::LogLines(SceneLines(s));
 		if (stats.projectedUV || stats.landBlend)
 			logger::info("[DCLF] projected UV / terrain (the last pass): {} projected candidates, {} terrain candidates, projected textures {}", stats.projectedUV, stats.landBlend,
@@ -405,9 +398,9 @@ namespace DCLF::Diagnostics
 			stats.materialsEvaluated, stats.materialWrites, stats.materialsRewritten, stats.materialsHeld,
 			stats.frameMaterialSamples,
 			stats.materialCacheEntries, stats.materialCacheEvicted, stats.materialEvictedMember);
-		logger::info("[DCLF] tracked {} under {} category nodes: {} objects, {} geometries, {} pipelines, {} materials; left native:{}; events +{} -{} ({} geometries moved), validation drops {}{}{}",
+		logger::info("[DCLF] tracked {} under {} category nodes: {} objects, {} geometries, {} pipelines, {} materials; left native:{}; events +{} -{} ({} geometries moved), validation drops {}{}",
 			stats.tracked, stats.categoryNodes, stats.objects, stats.geometries, stats.pipelines, stats.materials, ineligibleText,
-			stats.attachedEvents, stats.detachedEvents, stats.detachMoves, stats.validationDrops, stats.validationDrops ? " <- DETACH" : "", partText);
+			stats.attachedEvents, stats.detachedEvents, stats.detachMoves, stats.validationDrops, stats.validationDrops ? " <- DETACH" : "");
 		{
 			// What only the coordinator's references keep alive.
 			SoleHolds geometries, properties, sources, fadeNodes, takenPins, takenNodes, renderRoots;
@@ -451,20 +444,12 @@ namespace DCLF::Diagnostics
 			logger::info("[DCLF] retirement (6e E3: nothing freed while a publication names it): {}", s.TakeRetirementReport());
 		}
 		{
-			std::string sceneParts;
-			double covered = 0.0;
-			for (std::size_t i = 0; i < stats.scenePartMs.size(); ++i) {
-				covered += ScenePartNested(i) ? 0.0 : stats.scenePartMs[i];
-				if (stats.scenePartMs[i] > 0.0)
-					sceneParts += fmt::format("{}{} {:.3f} (max {:.2f})", sceneParts.empty() ? "" : ", ", kScenePartNames[i], stats.scenePartMs[i] / fullPasses, stats.scenePartMaxMs[i]);
-			}
-			logger::info("[DCLF] scene pass CPU (the coordinator's, per whole pass): {:.3f} ms (max {:.3f}) over {} passes; by part: {}; other {:.3f}", fullMs / fullPasses,
-				fullMaxMs, wholePasses, sceneParts, (fullMs - covered) / fullPasses);
 			static constexpr std::array<const char*, 8> kTraitNames{ "face", "actor", "skin", "animated shading", "moves", "root moves", "?", "?" };
 			std::string traits;
 			for (std::size_t i = 0; i < stats.lightByTrait.size(); ++i)
 				if (stats.lightByTrait[i])
 					traits += fmt::format("{}{} {:.0f}", traits.empty() ? "" : ", ", kTraitNames[i], stats.lightByTrait[i] / fullPasses);
+			logger::info("[DCLF] scene pass (the coordinator's, per whole pass): {:.3f} ms (max {:.3f}) over {} passes", fullMs / fullPasses, fullMaxMs, wholePasses);
 			logger::info(
 				"[DCLF] scene tables' light path per pass: kept by trait: {}; movers listed for the frame values {:.0f} ({:.0f} move events), kept skins {:.0f}; "
 				"the per-frame set looked up again on {} of {} passes",
@@ -477,13 +462,6 @@ namespace DCLF::Diagnostics
 					stats.hiddenEvents / fullPasses, stats.verdictsChecked / fullPasses, stats.hiddenRetaken / fullPasses,
 					stats.hiddenAheadAnnounced);
 			Reports::LogLines(PlacementLine(s));
-			if (Observe().profile) {
-				std::string kinds;
-				for (std::size_t i = 0; i < stats.evaluateKindMs.size(); ++i)
-					kinds += fmt::format("{}{} {:.0f} entries {:.3f} ms", kinds.empty() ? "" : ", ", kEvaluateKindNames[i], stats.evaluateKindCount[i] / fullPasses,
-						stats.evaluateKindMs[i] / fullPasses);
-				logger::info("[DCLF] scene tables' first evaluation round per pass, by entry: {}", kinds);
-			}
 		}
 		{
 			std::string rejects;

@@ -58,7 +58,6 @@ namespace SceneRenderer
 			{ PlayerParity, "CS_DCLF_PLAYER_PARITY", N },
 			// Diagnostics. See dclf-validation.md, "Probes and diagnostics".
 			{ Stats, "CS_DCLF_STATS", N },
-			{ Profile, "CS_DCLF_PROFILE", N },
 			{ ShaderDebug, "CS_DCLF_SHADER_DEBUG", N },
 			{ ShaderSourceDir, "CS_DCLF_SHADER_SOURCE_DIR", N },
 			{ StageDump, "CS_DCLF_STAGE_DUMP", N },

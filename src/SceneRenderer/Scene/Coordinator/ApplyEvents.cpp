@@ -242,12 +242,12 @@ namespace SceneRenderer::Scene
 
 		{
 			// Parity only. Never a live walk while a load screen is up.
-			DCLF_SCENE_PART(Validate, "CS.DCLF.Scene.Validate");
+			DCLF_ZONE("CS.DCLF.Scene.Validate");
 			if (Policy::ValidateTrackedSlice() && !channels.loadingSeen.load(std::memory_order_acquire) &&
 				std::exchange(validatedFrame, PassStamp()) != PassStamp())
 				ValidateSlice(*batch);
 		}
-		DCLF_SCENE_PART(StructuralEvents, "CS.DCLF.Scene.StructuralEvents");
+		DCLF_ZONE("CS.DCLF.Scene.StructuralEvents");
 		ComponentsChannelKeys(Api::ChannelApply::BeforeStructural, batch.get());
 		propertyChanged.insert(propertyChanged.end(), batch->properties.begin(), batch->properties.end());
 		for (auto& node : batch->nodes)
@@ -302,13 +302,13 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::RefreshBatchCategories(const BatchIndex& a_index)
 	{
-		DCLF_SCENE_PART(CategoryNodes, "CS.DCLF.Scene.CategoryNodes");
+		DCLF_ZONE("CS.DCLF.Scene.CategoryNodes");
 		RefreshCategoryNodes(a_index.sawDetach);
 	}
 
 	void Coordinator::ApplyAttachDetach(const BatchIndex& a_index)
 	{
-		DCLF_SCENE_PART(AttachDetach, "CS.DCLF.Scene.AttachDetach");
+		DCLF_ZONE("CS.DCLF.Scene.AttachDetach");
 		// The engine moves objects by detach plus attach, so a detach leaves only if nothing reattached the geometry by the batch's end. The
 		// attaches' subtrees are prepared first, then each is merged at its event, since only the merges need the order.
 		auto& a = attachStats;
@@ -353,7 +353,6 @@ namespace SceneRenderer::Scene
 		}
 		if (!attached.empty()) {
 			assert(nextPrep == subtreePreps.size() && mirror.Writes() == mirrorWrites);
-			AddScenePartMs(ScenePart::SubtreesMerge, mergeMs);
 			fanoutStats.subtreeMergeMs += mergeMs;
 		}
 		a.ancestorMs += ancestorMs;

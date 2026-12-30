@@ -68,13 +68,11 @@ namespace DCLF
 namespace SceneRenderer
 {
 	struct FrameGlobals;
-	struct PartTimer;
 	struct EntrySpace;
 	struct PipelineCatalog;
 }
 
 // clang-format off
-#include "SceneRenderer/Scene/Coordinator/State/Timing.h"
 #include "SceneRenderer/Scene/Coordinator/State/DependentIndex.h"
 #include "SceneRenderer/Scene/Coordinator/State/Tracked.h"
 #include "SceneRenderer/Scene/Coordinator/State/Mirror.h"
@@ -179,12 +177,6 @@ namespace SceneRenderer
 			std::array<std::uint32_t, 64> techniqueRejects{};
 			// Taken without their type's property flags under its class root, since the last report.
 			std::uint64_t rootAdmitted = 0;
-			// In ms, only with CS_DCLF_PROFILE.
-			std::array<double, static_cast<std::size_t>(BuildPart::Count)> partMs{};
-			std::array<double, static_cast<std::size_t>(BuildPart::Count)> accumulatePartMs{};
-			std::array<double, static_cast<std::size_t>(ScenePart::Count)> scenePartMs{};
-			std::array<double, static_cast<std::size_t>(ScenePart::Count)> scenePartFrameMs{};
-			std::array<double, static_cast<std::size_t>(ScenePart::Count)> scenePartMaxMs{};
 			std::array<std::uint64_t, 8> lightByTrait{};
 			std::uint64_t lightPlaced = 0, lightSkins = 0;
 			std::uint64_t moveEvents = 0;
@@ -193,9 +185,6 @@ namespace SceneRenderer
 			std::uint64_t verdictsChecked = 0;
 			std::uint64_t hiddenRetaken = 0;
 			std::uint64_t hiddenAheadAnnounced = 0;  // announced again at a capture newer than them
-			// CS_DCLF_PROFILE only.
-			std::array<double, static_cast<std::size_t>(EvaluateKind::Count)> evaluateKindMs{};
-			std::array<std::uint64_t, static_cast<std::size_t>(EvaluateKind::Count)> evaluateKindCount{};
 			std::uint32_t materialsEvaluated = 0;
 			std::uint32_t materialCacheEntries = 0;
 			std::uint32_t materialCacheEvicted = 0;
@@ -208,23 +197,11 @@ namespace SceneRenderer
 
 		void ResetTimes()
 		{
-			stats.partMs = stats.accumulatePartMs = {};
-			stats.scenePartMs = {};
-			stats.scenePartMaxMs = {};
 			stats.lightByTrait = {};
 			stats.lightPlaced = stats.lightSkins = 0;
 			stats.moveEvents = stats.perFrameRelookups = 0;
 			stats.hiddenEvents = stats.verdictsChecked = 0;
 			stats.hiddenRetaken = stats.hiddenAheadAnnounced = 0;
-			stats.evaluateKindMs = {};
-			stats.evaluateKindCount = {};
-		}
-
-		void EndSceneFrame()
-		{
-			for (std::size_t i = 0; i < stats.scenePartFrameMs.size(); ++i)
-				stats.scenePartMaxMs[i] = std::max(stats.scenePartMaxMs[i], stats.scenePartFrameMs[i]);
-			stats.scenePartFrameMs = {};
 		}
 
 		static Coordinator& Get();
@@ -708,11 +685,11 @@ namespace SceneRenderer
 		/** @brief Logs once per shape. */
 		void NoteClampedIndices(const GeometrySource& a_source, std::uint32_t a_drawn, std::uint64_t a_indexBytes);
 		/** @brief Tables::kSlotFree when the buffers cannot be made stable for the graph. */
-		std::uint32_t ResolveGeometrySource(const GeometrySource& a_source, PartTimer& a_timer);
-		std::uint32_t ResolveLayerGeometrySlot(const SceneCapture::GeometryRecord& a_geometry, PartTimer& a_timer);
-		std::uint32_t ResolveGeometrySlot(const SceneCapture::GeometryRecord& a_geometry, PartTimer& a_timer);
+		std::uint32_t ResolveGeometrySource(const GeometrySource& a_source);
+		std::uint32_t ResolveLayerGeometrySlot(const SceneCapture::GeometryRecord& a_geometry);
+		std::uint32_t ResolveGeometrySlot(const SceneCapture::GeometryRecord& a_geometry);
 		/** @brief The drawn ranges' slots, linked by nextRange, or Tables::kSlotFree if any fails. */
-		std::uint32_t ResolveEntryRangeSlots(const SceneCapture::GeometryRecord& a_geometry, const std::vector<Api::EntryRange>& a_ranges, PartTimer& a_timer);
+		std::uint32_t ResolveEntryRangeSlots(const SceneCapture::GeometryRecord& a_geometry, const std::vector<Api::EntryRange>& a_ranges);
 
 		void SweepSlots();
 		/** @brief Development builds: checks the indices and slot counts against the entries. */
@@ -814,38 +791,37 @@ namespace SceneRenderer
 		void RestoreKeptMembers(std::array<std::vector<std::uint32_t>, Extensions::kPublishedEntryClasses>& a_kept);
 		void BuildFullOrder();
 		/** @brief Releases the slot without a_member or a layer. */
-		void WriteLayer(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf, Tracked& a_tracked, std::uint32_t a_base, bool a_member, bool a_keepMember,
-			PartTimer& a_timer);
+		void WriteLayer(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf, Tracked& a_tracked, std::uint32_t a_base, bool a_member, bool a_keepMember);
 		std::uint32_t PerFrameTraitsOf(bool a_entryClassTrait, bool a_ownerClassTrait, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const;
 		/** @brief Without a_full it only moved. */
 		void Schedule(RE::BSGeometry* a_geometry, Tracked& a_tracked, bool a_full = true);
 		bool KeepSkin(Tracked& a_tracked, const EvalResult& a_result);
 		void Reclassify(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		void MoveBucket(Tracked& a_tracked, Ineligible a_bucket);
-		void FinishDeltaWalk(PartTimer& a_timer);
+		void FinishDeltaWalk();
 		void ScheduleStaleGeometry();
 		/** @brief Updates the leases and addresses of slots whose buffers moved, without evaluating their objects. */
 		void FollowMovedGeometry();
-		void ScheduleRefreshedGeometry(PartTimer& a_timer);
+		void ScheduleRefreshedGeometry();
 		/** @brief Evaluations are pure and merge in index order. A large round merges the pool's chunks as they finish. */
-		void EvaluateRound(PartTimer& a_timer, std::size_t a_first);
-		void EvaluateStreamed(PartTimer& a_timer, std::size_t a_first, std::size_t a_count, std::size_t a_chunks, bool a_light, bool a_profileKinds,
+		void EvaluateRound(std::size_t a_first);
+		void EvaluateStreamed(std::size_t a_first, std::size_t a_count, std::size_t a_chunks, bool a_light,
 			std::uint64_t a_mirrorWrites, std::uint64_t a_layout);
-		void EvaluateEntry(std::size_t a_index, bool a_light, EvalCounters& a_counters, EvalResult& a_out, PartTimer& a_timer) const;
-		void EvaluateWrite(RE::BSGeometry* a_geometry, const Tracked& a_tracked, EvalCounters& a_counters, EvalResult& a_out, PartTimer& a_timer) const;
+		void EvaluateEntry(std::size_t a_index, bool a_light, EvalCounters& a_counters, EvalResult& a_out) const;
+		void EvaluateWrite(RE::BSGeometry* a_geometry, const Tracked& a_tracked, EvalCounters& a_counters, EvalResult& a_out) const;
 		/** @brief False when rejected with no record. */
 		bool FinishVerdict(const Tracked& a_tracked, const SceneCapture::LeafView& a_leaf, Ineligible a_reason, EvalCounters& a_counters, EvalResult& a_out) const;
 		bool EvaluateStaticVerdict(const Tracked& a_tracked, const SceneCapture::LeafView& a_leaf,
-			EvalCounters& a_counters, EvalResult& a_out, PartTimer& a_timer) const;
+			EvalCounters& a_counters, EvalResult& a_out) const;
 		void EvaluateRecordInputs(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf, EvalResult& a_out) const;
 		void EvaluateShadowInputs(const SceneCapture::LeafView& a_leaf, bool a_rootAdmitted, EvalResult& a_out) const;
 		void EvaluateClassified(RE::BSGeometry* a_geometry, const Tracked& a_tracked, EvalCounters& a_counters, EvalResult& a_out) const;
 		std::pair<bool, std::uint32_t> PerFrameMerge(const Tracked& a_tracked, const EvalResult& a_result);
 		static std::pair<bool, std::uint32_t> PerFrameFrom(std::uint32_t a_traits, bool a_mayRecord);
-		void MergeEntry(std::size_t a_index, bool a_profileKinds, EvalResult& a_result, PartTimer& a_timer);
+		void MergeEntry(std::size_t a_index, EvalResult& a_result);
 		/** @brief False when the kept record does not stand, and the entry is evaluated in full. */
-		bool MergeLight(RE::BSGeometry* a_geometry, Tracked& a_tracked, EvalResult& a_result, PartTimer& a_timer);
-		Placement MergeWrite(RE::BSGeometry* a_geometry, Tracked& a_tracked, EvalResult& a_result, PartTimer& a_timer, Ineligible& a_bucket);
+		bool MergeLight(RE::BSGeometry* a_geometry, Tracked& a_tracked, EvalResult& a_result);
+		Placement MergeWrite(RE::BSGeometry* a_geometry, Tracked& a_tracked, EvalResult& a_result, Ineligible& a_bucket);
 		/** @brief For an object the main passes never take, or one no family claims. A visible one is noted as dropped (NoteDropped). */
 		Placement Refuse(RE::BSGeometry* a_geometry, Ineligible a_reason, bool a_shadowOnly);
 		/** @brief a_reason is a fixed phrase. A hidden geometry is not reported. */
@@ -859,14 +835,14 @@ namespace SceneRenderer
 		// By geometry slot key, so the buffer descriptions are read once.
 		ankerl::unordered_dense::map<const void*, std::uint8_t> unstableCauseOf;
 		/** @brief Tables::kSlotFree when the buffers are unstable and the entry was rebucketed. */
-		std::uint32_t ResolveWriteGeometry(RE::BSGeometry* a_geometry, const SceneCapture::GeometryRecord& a_record, const EvalResult& a_result, PartTimer& a_timer,
+		std::uint32_t ResolveWriteGeometry(RE::BSGeometry* a_geometry, const SceneCapture::GeometryRecord& a_record, const EvalResult& a_result,
 			Ineligible& a_bucket);
 		ObjectRecord RecordOfWrite(const SceneCapture::LeafView& a_leaf, const EvalResult& a_result, std::uint32_t a_geometrySlot,
-			PartTimer& a_timer, std::uint32_t& a_boneRows);
+			std::uint32_t& a_boneRows);
 		void MergeShadowColumns(std::uint32_t a_slot, std::uint32_t a_geometrySlot, const SceneCapture::LeafView& a_leaf, const EvalResult& a_result,
 			ObjectRecord& a_object);
 		void MergeRecordRow(RE::BSGeometry* a_geometry, Tracked& a_tracked, const EvalResult& a_result, Api::EntryWrite& a_face, std::uint32_t a_slot,
-			std::uint32_t a_geometrySlot, bool a_keepHalf, ObjectRecord& a_object, Ineligible a_bucket, PartTimer& a_timer);
+			std::uint32_t a_geometrySlot, bool a_keepHalf, ObjectRecord& a_object, Ineligible a_bucket);
 		/** @brief In chunk order. */
 		void MergeCounters(EvalCounters& a_counters);
 		void MergeMirrorReads(MirrorReadStats& a_counts);
@@ -880,10 +856,10 @@ namespace SceneRenderer
 		struct JoinBinding;
 		void RunJoins(JoinFrame& a_frame);
 		void MergeJoin(const OrderEntry& a_entry, JoinResult& a_result, JoinFrame& a_frame);
-		std::uint32_t BindJoinPipeline(const JoinResult& a_result, const LightingDescriptors& a_descriptors, bool a_layer, PartTimer& a_timer);
+		std::uint32_t BindJoinPipeline(const JoinResult& a_result, const LightingDescriptors& a_descriptors, bool a_layer);
 		std::uint32_t MakeJoinPipeline(const JoinResult& a_result, const LightingDescriptors& a_descriptors, bool a_layer);
 		Placement BindJoinMaterial(const RE::BSGeometry* a_geometry, std::uint32_t a_objectId, const JoinResult& a_result, const LightingDescriptors& a_descriptors,
-			Tracked::Derived& a_derived, PartTimer& a_timer, std::uint32_t& a_materialSlot);
+			Tracked::Derived& a_derived, std::uint32_t& a_materialSlot);
 		/** @brief For the log line of a join that found no capture of its material. */
 		std::string DescribeUncaptured(const RE::BSGeometry* a_geometry, const JoinResult& a_result) const;
 		void RecordJoinDerivation(const OrderEntry& a_entry, const JoinResult& a_result, const JoinFrame& a_frame,
@@ -1086,11 +1062,6 @@ namespace SceneRenderer
 		void DropLeftWorldNames(bool a_all);
 		void RefreshIdleTables();
 
-		void AddScenePartMs(ScenePart a_part, double a_ms)
-		{
-			stats.scenePartMs[static_cast<std::size_t>(a_part)] += a_ms;
-			stats.scenePartFrameMs[static_cast<std::size_t>(a_part)] += a_ms;
-		}
 		PublishKey CurrentPublishKey() const;
 		bool DeltasPending() const;
 		bool PublicationNeeded();
