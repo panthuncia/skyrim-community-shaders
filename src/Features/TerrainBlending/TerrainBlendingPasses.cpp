@@ -255,7 +255,7 @@ bool TerrainBlendingPasses::AdoptPages(bool a_active)
 	return adopted && *adopted;
 }
 
-const CS::Setting<std::uint64_t>& TerrainBlendingPasses::PagesVar() { return PagesDraw().Var(); }
+RenderGraph::Frame::Vars::Var<std::optional<bool>> TerrainBlendingPasses::PagesVar() { return PagesDraw().Var(); }
 
 bool TerrainBlendingPasses::BlendsDepthIn(const RenderGraph::Frame::Inputs& a_in)
 {

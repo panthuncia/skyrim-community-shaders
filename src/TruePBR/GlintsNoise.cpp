@@ -111,7 +111,10 @@ void GlintsNoise::Setup()
 	impl = std::move(next);
 	static const auto s_client = RenderGraph::Frame::DeclareClient<std::uint64_t>(
 		kClientId, RenderGraph::Frame::DependsOn(GlintsProgramSerial().Var()),
-		[](const RenderGraph::Frame::Inputs& a_in) -> std::optional<std::uint64_t> { return a_in.Get(GlintsProgramSerial().Var()); },
+		[](const RenderGraph::Frame::Inputs& a_in) -> std::optional<std::uint64_t> {
+			const auto* serial = GlintsProgramSerial().Get(a_in);
+			return serial ? *serial : 0;
+		},
 		[made = impl](const std::uint64_t&, FrameAnchors::ClientDesc& a_client) {
 			MakeClient(made, a_client);
 			return true;
