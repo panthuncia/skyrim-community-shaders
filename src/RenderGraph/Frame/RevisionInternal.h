@@ -104,7 +104,7 @@ namespace RenderGraph::Frame::Revision
 			std::string name;
 			std::uint32_t elements = 0;
 			std::shared_ptr<const org::BufferVersion> version;  // its owner is the request's payload
-			std::shared_ptr<std::vector<std::byte>> bytes;  // kept until the upload completed. Null for a declared buffer
+			std::shared_ptr<std::vector<std::byte>> bytes;      // kept until the upload completed. Null for a declared buffer
 			std::weak_ptr<const void> twinAlive;
 			GraphResources::StructuredBuffer* twin = nullptr;  // a declared buffer's
 		};

@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include "RenderGraph/Frame/Starvation.h"
 #include "SceneRenderer/Api/DrawFamilies.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
@@ -309,6 +308,6 @@ namespace SceneRenderer
 		bool HeldBetweenWorlds() const;
 		std::atomic<bool> producerReportWanted{ false };
 		org::async::LatestSlot<std::string> producerReportSlot;  // for the frame's report
-		std::string producerReport;                                                                          // the frame's
+		std::string producerReport;                              // the frame's
 	};
 }
