@@ -6,8 +6,7 @@ namespace DCLF::Diagnostics
 {
 	/**
 	 * @brief Which subjects this run observes, from the CS_DCLF_* switches.
-	 * Read once before the first frame, so nothing changes under a running frame. Observers that change what the main path does
-	 * are Policy.h questions instead.
+	 * Read once before the first frame, so nothing changes under a running frame. No switch changes what the main path does.
 	 */
 	struct Observation
 	{

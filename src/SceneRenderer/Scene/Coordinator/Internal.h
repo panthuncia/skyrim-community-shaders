@@ -27,7 +27,6 @@
 #include "SceneRenderer/Observe/ReleaseGuard.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Observe/Policy.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
 #include "Utils/Zones.h"
 #include "RenderGraph/Async/EventQueue.h"

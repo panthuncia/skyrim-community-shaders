@@ -64,8 +64,7 @@ in, and the lines say so.
 ## Parity checks
 
 The normal path trusts its producers and checks nothing. A check is an observer that is installed at load (`SceneRenderer/Observe/Observation.h`).
-`SceneRenderer/Observe/Policy.h` names the only places where one changes the main path: with parity on, entries whose detach was missed are dropped,
-and a record that names a freed slot is made harmless.
+It only reports: a fault it finds stays in the picture, in every build.
 
 `CS_DCLF_PARITY=1` runs these:
 

@@ -155,7 +155,7 @@ namespace SceneRenderer
 			std::uint64_t attachedEvents = 0;
 			std::uint64_t detachedEvents = 0;
 			std::uint64_t detachMoves = 0;  // attached again in the same batch, so kept
-			std::uint64_t validationDrops = 0;
+			std::uint64_t missedDetaches = 0;  // that CS_DCLF_PARITY found
 			std::array<std::uint32_t, static_cast<std::size_t>(Ineligible::Count)> ineligible{};
 			std::array<std::uint32_t, 16> notTriShapeByType{};
 			// Screen-door fade bindings, summed until TakeFadingDrawn.
@@ -548,7 +548,7 @@ namespace SceneRenderer
 		/** @brief From the mirror's chain, as a key only. */
 		RE::NiNode* FindCategoryNode(RE::NiAVObject* a_object, Ineligible* a_parentReason, bool* a_unmirrored = nullptr) const;
 		/** @brief The object must be alive. */
-		RE::NiNode* FindCategoryNodeLive(RE::NiAVObject* a_object, Ineligible* a_parentReason) const;
+		RE::NiNode* FindCategoryNodeLive(RE::NiAVObject* a_object) const;
 		Api::ViewSetId ViewRootOf(const void* a_node) const
 		{
 			for (std::size_t v = 0; v < viewRoots.size(); ++v)

@@ -684,8 +684,8 @@ namespace SceneRenderer::Scene
 		++residentStats.frames;
 		residentStats.resident += residents.size();
 		{
-			// Slots are freed only when unreferenced. Parity neutralises any object that dangles.
-			if (Policy::NeutraliseDanglingSlots(slotsFreedThisFrame, passSerial))
+			// Slots are freed only when unreferenced.
+			if (DCLF::Diagnostics::Observe().parity && (slotsFreedThisFrame || DCLF::Diagnostics::ParityDue(passSerial)))
 				CheckObjectSlots();
 			slotsFreedThisFrame = false;
 		}
