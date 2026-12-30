@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+class TerrainPages;
+
 /**
  * @brief Extended Materials' terrain virtual texture and LOD terrain data on the render graph.
  *
@@ -121,11 +123,8 @@ public:
 	 * A new count comes with new pool textures, which hold no page. After Setup.
 	 */
 	std::uint32_t TileRows() const;
-	/** @brief Once TileRows changed: notes the new textures' bytes. */
-	void PoolChanged();
-
-	/** @brief At SetupResources while Extended Materials' EnableTerrainVT is on. */
-	void Setup();
+	/** @brief At SetupResources while Extended Materials' EnableTerrainVT is on. a_pages gives each run its work. */
+	void Setup(TerrainPages& a_pages);
 
 	/**
 	 * @brief The array Drawcall Limit Fix draws a frame's loaded land into: kTileTexels square, a layer per scratch tile, in
@@ -133,16 +132,6 @@ public:
 	 */
 	const GraphResources::Texture2D* LandTarget() const;
 	static constexpr DXGI_FORMAT kLandFormat = DXGI_FORMAT_R32G32B32A32_UINT;
-
-	/**
-	 * @brief At setup: who gives a run its work. a_ground gives the LOD terrain's uploads at the EarlyPrepass anchor, ahead of the depth
-	 * pass, a_work the page table's uploads and the bakes at Prepass. The other two tell that the work is submitted; a dropped stage
-	 * never does.
-	 */
-	using GroundSource = std::vector<std::shared_ptr<const Upload>> (*)();
-	using WorkSource = Work (*)();
-	using SourceDone = void (*)();
-	void SetSources(GroundSource a_ground, SourceDone a_groundDone, WorkSource a_work, SourceDone a_workDone);
 
 	/** @brief a_on: this frame has land to page. */
 	void SetFeedback(bool a_on);

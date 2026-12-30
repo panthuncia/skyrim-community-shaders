@@ -34,7 +34,7 @@
 class TerrainPages
 {
 public:
-	/** @brief At SetupResources, after TerrainVTPasses'. */
+	/** @brief At SetupResources. Sets TerrainVTPasses up. */
 	TerrainPages();
 
 	/** @brief A page of a plan. Its index in the plan is its scratch tile and land layer. */
@@ -75,6 +75,11 @@ public:
 	bool HasWorld() const { return worldSpace != 0; }
 	/** @brief Render thread: the land of the scene the land draws use from now on, before they draw. */
 	void SeeLand(LandQuads a_land);
+
+	/** @brief TerrainVTPasses' commit at EarlyPrepass, ahead of the depth pass: the LOD terrain's uploads. */
+	std::vector<std::shared_ptr<const TerrainVTPasses::Upload>> TakeGround();
+	/** @brief TerrainVTPasses' commit at Prepass: the page table's uploads and the bakes. */
+	TerrainVTPasses::Work TakeWork();
 
 	/** @brief Any thread. Every page bakes again, as after a shader reload. */
 	void Reset() { resets.fetch_add(1, std::memory_order_relaxed); }
@@ -127,12 +132,7 @@ private:
 	};
 	using Event = std::variant<std::monostate, Done, LandQuads>;
 
-	/** @brief TerrainVTPasses' sources. A frame asks for the ground first. */
-	std::vector<std::shared_ptr<const TerrainVTPasses::Upload>> TakeGround();
-	void GroundDone() { groundTaken.clear(); }
-	TerrainVTPasses::Work TakeWork();
 	void WorkDone();
-
 	void Run();
 	void ScanLand(const LandQuads& a_land);
 	void Finish(const Done& a_done);

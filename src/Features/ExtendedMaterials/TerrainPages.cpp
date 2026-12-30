@@ -3,6 +3,7 @@
 #include "Features/DrawcallLimitFix.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "Snapshot/Holders.h"
 #include "Utils/Game.h"
 #include "Utils/Zones.h"
@@ -29,14 +30,12 @@ namespace
 		.side = Snapshot::Holders::Side::Any,
 		.count = [] { return Snapshot::Holders::Count{ .items = g_scenes.load(std::memory_order_relaxed) }; },
 		.holds = "a scene whose land draws the terrain pages' lane has yet to list. Its end is the snapshot builder's" });
-
-	TerrainPages* g_pages = nullptr;
 }
 
 TerrainPages::TerrainPages()
 {
 	auto& port = TerrainVTPasses::Get();
-	g_pages = this;
+	port.Setup(*this);
 	{
 		TerrainVTPasses::Writes writes;
 		const std::vector<std::uint32_t> zeros(TerrainVT::kTableSize * TerrainVT::kTableSize, 0u);
@@ -52,7 +51,6 @@ TerrainPages::TerrainPages()
 	tableWrites.Reserve(kTableStagingBytes, kTableStagingRegions);
 	lane = &RenderGraph::Frame::MakeLane({ .name = "ExtendedMaterials.TerrainPages" }, [this] { Run(); });
 	tileRows = port.TileRows();
-	port.SetSources([] { return g_pages->TakeGround(); }, [] { g_pages->GroundDone(); }, [] { return g_pages->TakeWork(); }, [] { g_pages->WorkDone(); });
 }
 
 void TerrainPages::BeginFrame(const ExtendedMaterials::Block* a_block, std::uint64_t a_contentKey, bool a_loading)
@@ -75,8 +73,6 @@ void TerrainPages::BeginFrame(const ExtendedMaterials::Block* a_block, std::uint
 	}
 	const bool again = reread.exchange(false, std::memory_order_relaxed) || dropped;
 	const bool changed = view.worldSpace != worldSpace || wanted != mode || rows != tileRows || again;
-	if (rows != tileRows)
-		port.PoolChanged();
 	if (changed) {
 		tileRows = rows;
 		worldSpace = view.worldSpace;
@@ -125,13 +121,15 @@ std::vector<std::shared_ptr<const TerrainVTPasses::Upload>> TerrainPages::TakeGr
 	const bool current = plan && plan->world == world;
 	if (std::exchange(windowStale, false) && !current)
 		uploads.push_back(emptyWindow);
-	if (!plan)
-		return uploads;
-	// Taken out: the plan may stay for a later frame whose bakes run.
-	if (auto content = std::exchange(plan->content, nullptr))
-		uploads.push_back(std::move(content));
-	if (auto window = std::exchange(plan->window, nullptr); window && current)
-		uploads.push_back(std::move(window));
+	if (plan) {
+		// Taken out: the plan may stay for a later frame whose bakes run.
+		if (auto content = std::exchange(plan->content, nullptr))
+			uploads.push_back(std::move(content));
+		if (auto window = std::exchange(plan->window, nullptr); window && current)
+			uploads.push_back(std::move(window));
+	}
+	if (!uploads.empty())
+		FrameAnchors::AfterSubmit([this] { groundTaken.clear(); });
 	return uploads;
 }
 
@@ -144,6 +142,8 @@ TerrainVTPasses::Work TerrainPages::TakeWork()
 	workTaken = !work.uploads.empty();
 	// The first plan of a world sends the whole table.
 	tableStale = false;
+	if (workTaken || plan)
+		FrameAnchors::AfterSubmit([this] { WorkDone(); });
 	if (!plan)
 		return work;
 	workTaken = true;

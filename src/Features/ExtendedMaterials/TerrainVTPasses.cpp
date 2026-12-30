@@ -2,6 +2,7 @@
 #include "Features/ExtendedMaterials/TerrainVTPasses.h"
 
 #include "Features/ExtendedMaterials/LodTerrain.h"
+#include "Features/ExtendedMaterials/TerrainPages.h"
 #include "Features/ExtendedMaterials/TerrainVT.h"
 #include "Features/TerrainVariation.h"
 #include "Globals.h"
@@ -19,7 +20,6 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
-#include "Snapshot/Holders.h"
 #include "TruePBR.h"
 #include "Utils/Zones.h"
 
@@ -29,14 +29,11 @@
 #include <Render/RunReadback.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 
-#include <DirectXTex.h>
-
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
 #include <format>
-#include <set>
 
 namespace
 {
@@ -144,38 +141,17 @@ struct TerrainVTPasses::Impl
 
 	RenderGraph::Frame::DeclaredClient groundClient, bakeClient, feedbackClient;
 
+	TerrainPages* pages = nullptr;
+
 	// Render thread.
-	GroundSource ground = nullptr;
-	WorkSource source = nullptr;
-	SourceDone groundDone = nullptr, sourceDone = nullptr;
 	bool feedbackOn = false;
-
-	// Render thread. Stamps of the runs whose feedback ran, and the first stamp a readback may come from.
-	std::set<std::uint32_t> feedbackStamps;
-	std::uint32_t lastStamp = 0;
-	std::uint32_t firstStamp = 0;
-
+	std::uint32_t lastStamp = 0;     // of the runs whose feedback ran
+	std::uint32_t ignoredStamp = 0;  // readbacks up to this one name another world's pages
 };
 
 namespace
 {
 	using Impl = TerrainVTPasses::Impl;
-
-	std::atomic<std::uint64_t> g_graphBytes{ 0 };
-
-	Snapshot::Holders::Count GraphTextureCount()
-	{
-		const auto bytes = g_graphBytes.load(std::memory_order_relaxed);
-		return { .items = bytes ? 1u : 0u, .bytes = bytes };
-	}
-
-	[[maybe_unused]] const bool g_graphHolders = Snapshot::Holders::Register({ .name = "ExtendedMaterials.TerrainVT.Graph",
-		.bound = Snapshot::Holders::Bound::Process,
-		.side = Snapshot::Holders::Side::Any,
-		.count = &GraphTextureCount,
-		.limit = "fixed",
-		.maxItems = 1,
-		.holds = "the terrain virtual texture's pools, page table and land target, and LOD terrain's data, palette and constants on the render graph" });
 
 	struct UploadBindings
 	{
@@ -317,7 +293,7 @@ namespace
 	{
 		DCLF_ZONE("CS.TerrainVT.Commit");
 		const org::RunRef run = RenderGraph::RunGate::Current();
-		auto work = a_impl.source();
+		auto work = a_impl.pages->TakeWork();
 		a_impl.tableSlots->Store(run, work.uploads.empty() ? nullptr : std::make_shared<UploadFrame>(std::move(work.uploads)));
 		const auto count = static_cast<std::uint32_t>(work.bakes.size());
 		if (count > kMaxBakes)
@@ -363,10 +339,9 @@ namespace
 			impl->lodConstants->Register(a_graph);
 		};
 		a_client.commit = [impl](const FrameAnchors::Point&) {
-			auto uploads = impl->ground();
+			auto uploads = impl->pages->TakeGround();
 			impl->groundSlots->Store(RenderGraph::RunGate::Current(), uploads.empty() ? nullptr : std::make_shared<UploadFrame>(std::move(uploads)));
 		};
-		a_client.executed = [impl](const FrameAnchors::Point&) { impl->groundDone(); };
 		return true;
 	}
 
@@ -409,7 +384,6 @@ namespace
 			impl->lodConstants->Register(a_graph);
 		};
 		a_client.commit = [state = &a_impl](const FrameAnchors::Point&) { CommitBakes(*state); };
-		a_client.executed = [impl](const FrameAnchors::Point&) { impl->sourceDone(); };
 		return true;
 	}
 
@@ -429,22 +403,6 @@ namespace
 				desc.Width = TerrainVT::kTilesX * kTile;
 				desc.Height = PoolRows(a_in.Get(Vars::DisplaySize())) * kTile;
 				return desc; }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .array = a_array });
-	}
-
-	std::uint64_t NoteGraphBytes(const Impl& a_impl)
-	{
-		std::uint64_t bytes = 0;
-		for (const GraphResources::Texture2D* twin : { a_impl.poolAlbedo.Get(), a_impl.pool.Get(), a_impl.poolHeight.Get(), a_impl.pageTable.get(), a_impl.lodData.get(), a_impl.palette.get(),
-				 a_impl.land.get() }) {
-			const auto& d = twin->Desc();
-			for (UINT mip = 0; mip < d.MipLevels; ++mip) {
-				std::size_t row = 0, slice = 0;
-				DirectX::ComputePitch(d.Format, (std::max)(d.Width >> mip, 1u), (std::max)(d.Height >> mip, 1u), row, slice);
-				bytes += slice * d.ArraySize;
-			}
-		}
-		g_graphBytes.store(bytes + sizeof(LodTerrain::WindowCB), std::memory_order_relaxed);
-		return bytes;
 	}
 
 	bool MakeFeedbackClient(Impl& a_impl, FrameAnchors::ClientDesc& a_client)
@@ -479,17 +437,18 @@ namespace
 		};
 		a_client.commit = [&state = a_impl, depth](const FrameAnchors::Point&) {
 			const org::RunRef run = RenderGraph::RunGate::Current();
-			const org::RunReadback::Stamp stamp{ .value = state.readback->Commit(run) };
-			state.feedbackLatch->WriteValue(run, 0, stamp);
 			const std::uint32_t width = depth.Width(), height = depth.Height();
-			if (!state.feedbackOn || !width || !height)
+			const bool on = state.feedbackOn && width && height;
+			// The copy runs either way. Without a commit its stamp stays 0, and it is never read.
+			const std::uint32_t stamp = on ? state.readback->Commit(run) : 0;
+			state.feedbackLatch->WriteValue(run, 0, org::RunReadback::Stamp{ .value = stamp });
+			if (!on)
 				return;
+			state.lastStamp = stamp;
 			state.feedbackGate->OpenDispatch(kClearEntry, kClearGroups);
 			state.feedbackGate->OpenDispatch(kMarkEntry, (width + kFeedbackGroupPixels - 1) / kFeedbackGroupPixels, (height + kFeedbackGroupPixels - 1) / kFeedbackGroupPixels);
-			state.lastStamp = stamp.value;
-			state.feedbackStamps.insert(stamp.value);
+			FrameAnchors::AfterSubmit([&state] { state.readback->Executed(); });
 		};
-		a_client.executed = [impl](const FrameAnchors::Point&) { impl->readback->Executed(); };
 		return true;
 	}
 
@@ -510,11 +469,12 @@ namespace
 	}
 }
 
-void TerrainVTPasses::Setup()
+void TerrainVTPasses::Setup(TerrainPages& a_pages)
 {
 	if (!BeginSetup())
 		return;
 	auto next = std::make_shared<Impl>();
+	next->pages = &a_pages;
 	using Lifetime = GraphResources::Lifetime;
 
 	const D3D11_TEXTURE2D_DESC base{ .MipLevels = 1, .ArraySize = 1, .SampleDesc = { .Count = 1 }, .Usage = D3D11_USAGE_DEFAULT, .BindFlags = D3D11_BIND_SHADER_RESOURCE };
@@ -585,8 +545,6 @@ void TerrainVTPasses::Setup()
 	next->lodConstants = MakeBuffer(sizeof(LodTerrain::WindowCB) / 16, 16, D3D11_BIND_SHADER_RESOURCE, "ExtendedMaterials::LodTerrain::Constants", Lifetime::Persistent);
 	next->requests = MakeBuffer(TerrainVT::kRequestUints, 4, D3D11_BIND_UNORDERED_ACCESS, "ExtendedMaterials::TerrainVT::Requests", Lifetime::Transient);
 
-	const auto bytes = NoteGraphBytes(*next);
-
 	RasterProgram::Desc lodBake{ .pixelSource = kBakeShader,
 		.pixelEntry = L"TerrainVTLodBakePS",
 		.vertexSource = kBakeShader,
@@ -634,18 +592,13 @@ void TerrainVTPasses::Setup()
 	next->bakeClient = declare(kBakeClientId, &MakeBakeClient);
 	next->feedbackClient = declare(kFeedbackClientId, &MakeFeedbackClient);
 	impl = next;
-	logger::info("[ORG] {}: pages bake on the render graph ({} at Prepass, {} at DeferredPasses), up to {} a frame, into {} tiles{}, {:.0f} MB in all", kName, kBakeClientId,
-		kFeedbackClientId, kMaxBakes, TerrainVT::kTilesX * TileRows(), impl->pool->Desc().ArraySize == kPoolSlices ? " with RMAOS" : "", static_cast<double>(bytes) / 1048576.0);
+	logger::info("[ORG] {}: pages bake on the render graph ({} at Prepass, {} at DeferredPasses), up to {} a frame, into {} tiles{}", kName, kBakeClientId,
+		kFeedbackClientId, kMaxBakes, TerrainVT::kTilesX * TileRows(), impl->pool->Desc().ArraySize == kPoolSlices ? " with RMAOS" : "");
 }
 
 std::uint32_t TerrainVTPasses::TileRows() const
 {
 	return impl->pool->Desc().Height / kTile;
-}
-
-void TerrainVTPasses::PoolChanged()
-{
-	(void)NoteGraphBytes(*impl);
 }
 
 std::uint32_t* TerrainVTPasses::Upload::TableEntry(std::uint32_t a_mip, std::uint32_t a_x, std::uint32_t a_y) const
@@ -759,14 +712,6 @@ std::shared_ptr<const TerrainVTPasses::Upload> TerrainVTPasses::Writes::Stage()
 	return upload;
 }
 
-void TerrainVTPasses::SetSources(GroundSource a_ground, SourceDone a_groundDone, WorkSource a_work, SourceDone a_workDone)
-{
-	impl->ground = a_ground;
-	impl->groundDone = a_groundDone;
-	impl->source = a_work;
-	impl->sourceDone = a_workDone;
-}
-
 const GraphResources::Texture2D* TerrainVTPasses::LandTarget() const
 {
 	return impl ? impl->land.get() : nullptr;
@@ -779,21 +724,14 @@ void TerrainVTPasses::SetFeedback(bool a_on)
 
 void TerrainVTPasses::DropFeedback()
 {
-	impl->firstStamp = impl->lastStamp + 1;
-	impl->feedbackStamps.clear();
+	impl->ignoredStamp = impl->lastStamp;
 }
 
 std::vector<std::uint32_t> TerrainVTPasses::TakeFeedback()
 {
 	std::uint32_t stamp = 0;
 	const auto bytes = impl->readback->Take(0, &stamp);
-	if (bytes.size() < TerrainVT::kRequestUints * sizeof(std::uint32_t))
-		return {};
-	auto& stamps = impl->feedbackStamps;
-	const bool ran = stamps.contains(stamp) && stamp >= impl->firstStamp;
-	// Older runs' readbacks never arrive once a newer one has.
-	stamps.erase(stamps.begin(), stamps.upper_bound(stamp));
-	if (!ran)
+	if (bytes.size() < TerrainVT::kRequestUints * sizeof(std::uint32_t) || stamp <= impl->ignoredStamp)
 		return {};
 	std::vector<std::uint32_t> words(TerrainVT::kRequestUints);
 	std::memcpy(words.data(), bytes.data(), words.size() * sizeof(std::uint32_t));

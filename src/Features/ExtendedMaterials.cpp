@@ -5,7 +5,6 @@
 #include "EnginePorts/Textures/HeightBounds.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/ExtendedMaterials/TerrainPages.h"
-#include "Features/ExtendedMaterials/TerrainVTPasses.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 
@@ -192,7 +191,6 @@ void ExtendedMaterials::SetupResources()
 		logger::info("[Extended Materials] terrain pages: not made, exteriors are not drawn by Drawcall Limit Fix's GPU pipeline");
 		return;
 	}
-	TerrainVTPasses::Get().Setup();
 	terrainPages = std::make_shared<TerrainPages>();
 }
 
