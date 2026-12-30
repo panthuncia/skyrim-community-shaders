@@ -55,7 +55,6 @@
   "keyCast": {
     "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 1,
     "src/Features/DrawcallLimitFix/Diagnostics/TestHarness.cpp": 2,
-    "src/Features/DrawcallLimitFix/Features/Actors/ActorEvents.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatterNative.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Decals/DecalOrder.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Effects/EffectWrites.cpp": 1,
