@@ -70,7 +70,7 @@ finds no capture, or one that no longer holds, captures its subtree itself.
   Another plugin that writes below the root in its own object-loaded handler has the same effect, unless it calls a hooked function.
 - What isn't attached within 30 seconds is let go on the engine lane. So is everything when a save is loaded.
 
-The log's `[DCLF] loaded capture:` lines have the loaders' time and the totals.
+The log's `[DCLF] loaded capture:` line has the totals.
 
 ## The ratchet
 
