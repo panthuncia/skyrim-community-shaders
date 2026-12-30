@@ -1,0 +1,38 @@
+# Whether the skeleton rows come back. Interior and exterior by turns, then actors placed and removed again and again in the exterior,
+# where only the GPU-driven pipeline draws. Read the "[DCLF] skeleton rows" lines: "waiting for old versions" must stay small and the
+# room must fall again. A "[DCLF] retirement" line that names the same version again and again shows who keeps them.
+extends = ["base"]
+steps = """
+world-ready     console tcai
++30             menu Tutorial Menu=hide
++1              console coc WhiterunDragonsreach
+world-ready+90  console coc Whiterun
+world-ready+90  console coc WhiterunDragonsreach
+world-ready+90  console coc Whiterun
+world-ready+90  console coc WhiterunDragonsreach
+world-ready+90  console coc Whiterun
++0              [wait=elapsed wait_s=6] console player.placeatme 1bcd8 20
++0              [wait=elapsed wait_s=5] console killall
++0              [wait=elapsed wait_s=1] console coc Riverwood
+world-ready+60  console player.placeatme 1bcd8 20
++0              [wait=elapsed wait_s=5] console killall
++0              [wait=elapsed wait_s=1] console coc Whiterun
+world-ready+60  console player.placeatme 1bcd8 20
++0              [wait=elapsed wait_s=5] console killall
++0              [wait=elapsed wait_s=1] console coc Riverwood
+world-ready+60  console player.placeatme 1bcd8 20
++0              [wait=elapsed wait_s=5] console killall
++0              [wait=elapsed wait_s=1] console coc Whiterun
+world-ready+90  shot end
++10             exit
+"""
+
+[run]
+timeout_s = 420
+
+[env]
+CS_DCLF_STATS = "1"
+
+[expect]
+reach = "world-ready"
+shots = ["end"]
