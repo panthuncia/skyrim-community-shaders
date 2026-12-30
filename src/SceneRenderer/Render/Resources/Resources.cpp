@@ -167,20 +167,6 @@ namespace SceneRenderer::Draws
 		return layout;
 	}
 
-	bool GrowableRows::Create(std::uint32_t a_stride, std::uint32_t a_rows, const char* a_name, org::services::GrowthPolicy a_policy, org::services::GrowableContents a_contents,
-		org::services::GrowableCapture a_capture)
-	{
-		auto* host = RenderGraphRuntime::Get().Host();
-		if (!host)
-			return false;
-		stride = a_stride;
-		name = a_name;
-		buffer = MakeVersioned(DeviceBuffer(std::uint64_t(std::max(a_rows, 1u)) * stride, a_name),
-			{ .extent = { 0, a_stride, 0 }, .policy = a_policy, .contents = a_contents, .capture = std::move(a_capture) });
-		// Readers take the address from the sealed set.
-		return PooledBackings::DeviceAddressOf(*buffer->Get()) != 0;
-	}
-
 	namespace
 	{
 		/** @brief The slot's share of the scene draw bound, and the pipeline whose Z-prepass bucket it counts toward (none for decals). */
@@ -808,8 +794,11 @@ namespace SceneRenderer
 		state->scene = std::move(scene);
 		const auto firstLayout = InitialShadowLatchLayout();
 		AddShadowViewSlots(*state, firstLayout.viewSlots, 64u, 64u);
-		if (!state->viewBlocks.Create(static_cast<std::uint32_t>(kShadowViewSlotBytes), firstLayout.viewSlots, "cs.dclf.shadow.view-blocks",
-				org::services::GrowthPolicy::Headroom(0)))
+		constexpr auto viewBlockStride = static_cast<std::uint32_t>(kShadowViewSlotBytes);
+		state->viewBlocks.buffer = MakeVersioned(DeviceBuffer(std::uint64_t(firstLayout.viewSlots) * viewBlockStride, "cs.dclf.shadow.view-blocks"),
+			{ .extent = { 0, viewBlockStride, 0 }, .policy = org::services::GrowthPolicy::Headroom(0) });
+		// Readers take the address from the sealed set.
+		if (!PooledBackings::DeviceAddressOf(*state->viewBlocks.buffer->Get()))
 			return fail(ShadowWait::Addresses, "no device address for the shadow view blocks");
 		const std::uint32_t objects = kInitialObjects;
 		state->visibility = MakeVersioned(CreateWords(objects, true, "cs.dclf.shadow.visibility"), { .extent = { 0, 4, 4 } });

@@ -11,6 +11,7 @@
 
 namespace org::services
 {
+	class LatchedUploads;
 	class NamedVersions;
 }
 
@@ -21,7 +22,7 @@ namespace SceneRenderer
 	{
 		struct SceneBuffers;
 		class CommitUploads;
-		class LatchedUploads;
+		using LatchedUploads = org::services::LatchedUploads;
 		struct PendingView;
 	}
 }

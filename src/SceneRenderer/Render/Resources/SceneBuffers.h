@@ -6,7 +6,6 @@
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
-#include "SceneRenderer/Render/Payload/ContentOwners.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Readback/Readbacks.h"
 #include "SceneRenderer/Render/Resources/DrawIds.h"
@@ -14,6 +13,7 @@
 #include "SceneRenderer/Scene/Model/Tables.h"
 
 #include "RenderGraph/ComputeProgram.h"
+#include <ORGModuleServices/ContentOwners.h>
 #include <ORGModuleServices/GrowableBufferTypes.h>
 #include <Resources/Buffers/Buffer.h>
 
@@ -50,7 +50,7 @@ namespace SceneRenderer::Draws
 		// Read on the graph host's thread.
 		std::array<org::async::PublishedValue<const FamilyPipelines>, Extensions::kDrawFamilies> familyPipelines;
 		// Owners of the descriptors these tables' rows name. Executions hold them.
-		ContentOwners content;
+		org::services::ContentOwners content;
 		// The frame values' built-in row sets (FrameValueBuffer order), scattered into each frame.
 		std::array<Versioned, 5> frameValues;
 		std::vector<Versioned> framePools;
