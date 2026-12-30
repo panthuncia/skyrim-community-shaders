@@ -2,6 +2,8 @@
 
 #include "Input/CursorGate.h"
 
+#include "GameExit.h"
+#include "Input/CursorClip.h"
 #include "Utils/Modules.h"
 #include "Utils/RealignedEntry.h"
 #include "Utils/Switches.h"
@@ -34,9 +36,12 @@ namespace Input::CursorGate
 			std::atomic<bool> hadFocus{ false };
 			std::atomic<bool> hidden{ false };                 // by the callers' display count
 			std::atomic<bool> sizing{ false }, menu{ false };  // Windows' own loops for the frame and the system menu
-			std::mutex mutex;                                  // for the next two, so a release never misses a clip being set
-			bool confined = false;
-			RECT clip{};  // as Windows took it
+			std::atomic<bool> clipAllowed{ false }, menuCursor{ false };
+			std::atomic<bool> keptInside{ false };  // held.held, for the exit, which takes no lock
+			std::mutex mutex;                       // for the rest, so a release never misses a clip being set
+			bool confined = false;                  // by any code of the process
+			RECT clip{};                            // as Windows took it
+			CursorClip::Held held;                  // the gate's own
 		};
 
 		/** @brief The window thread's own. */
@@ -78,6 +83,26 @@ namespace Input::CursorGate
 		}
 
 		bool OnWindowThread() { return Get().thread.load(std::memory_order_acquire) == GetCurrentThreadId(); }
+
+		/** @brief Under the mutex. */
+		void SetHeld(const CursorClip::Held& a_held)
+		{
+			Get().held = a_held;
+			Get().keptInside.store(a_held.held, std::memory_order_release);
+		}
+
+		void ReleaseIfUnfocused()
+		{
+			auto& shared = Get();
+			std::scoped_lock lock(shared.mutex);
+			if (!shared.confined || Focused())
+				return;
+			shared.confined = false;
+			SetHeld({});
+			RECT current{};
+			if (GetClipCursor(&current) && EqualRect(&current, &shared.clip))
+				g_clipCursor(nullptr);
+		}
 
 		void LogHeld(const char* a_call, void* a_caller)
 		{
@@ -343,10 +368,14 @@ namespace Input::CursorGate
 			else
 				DetourTransactionAbort();
 		}
-		if (result == NO_ERROR)
+		if (result == NO_ERROR) {
+			GameExit::OnExit([] {
+				if (Get().keptInside.exchange(false, std::memory_order_acq_rel))
+					g_clipCursor(nullptr);
+			});
 			logger::info("[Cursor] the game acts on the cursor only while its window has the focus{}",
 				Get().background.load(std::memory_order_acquire) ? "; CS_WINDOW_BACKGROUND=1: the window opens behind the others" : "");
-		else
+		} else
 			logger::error("[Cursor] the cursor functions could not be detoured (error {}): other code can act on the cursor while the game is unfocused", result);
 	}
 
@@ -414,21 +443,65 @@ namespace Input::CursorGate
 		return std::nullopt;
 	}
 
-	void ReleaseIfUnfocused()
+	void KeepInside()
 	{
-		auto& shared = Get();
-		std::scoped_lock lock(shared.mutex);
-		if (!shared.confined || Focused())
+		// Not detoured, so the functions behind this are null.
+		if (!g_clipCursor)
 			return;
-		shared.confined = false;
-		RECT current{};
-		if (GetClipCursor(&current) && EqualRect(&current, &shared.clip))
-			g_clipCursor(nullptr);
+		ReleaseIfUnfocused();
+		auto& shared = Get();
+		const HWND window = shared.window.load(std::memory_order_acquire);
+		// Windows moves or sizes the window, or shows its system menu: the user needs the cursor outside.
+		const bool windowLoop = shared.sizing.load(std::memory_order_acquire) || shared.menu.load(std::memory_order_acquire);
+		const bool hidden = shared.hidden.load(std::memory_order_acquire) || shared.menuCursor.load(std::memory_order_acquire);
+		{
+			std::scoped_lock lock(shared.mutex);
+			CursorClip::Facts facts;
+			facts.wanted = window && GetForegroundWindow() == window && shared.clipAllowed.load(std::memory_order_acquire) && hidden && !windowLoop && !IsIconic(window);
+			if (!facts.wanted && !shared.held.held)
+				return;
+			if (facts.wanted) {
+				RECT rect{};
+				facts.wanted = GetClientRect(window, &rect);
+				POINT topLeft{ rect.left, rect.top }, bottomRight{ rect.right, rect.bottom };
+				facts.wanted = facts.wanted && ClientToScreen(window, &topLeft) && ClientToScreen(window, &bottomRight);
+				facts.client = { topLeft.x, topLeft.y, bottomRight.x, bottomRight.y };
+				facts.wanted = facts.wanted && !IsRectEmpty(&facts.client);
+			}
+			// Neither is known on the secure desktop (a lock screen, a UAC prompt).
+			if (!GetClipCursor(&facts.clip) || !GetCursorPos(&facts.cursor))
+				return;
+			for (const int button : { VK_LBUTTON, VK_RBUTTON, VK_MBUTTON })
+				facts.buttonDown = facts.buttonDown || (GetAsyncKeyState(button) & 0x8000);
+
+			switch (CursorClip::Decide(shared.held, facts)) {
+			case CursorClip::Action::Keep:
+				return;
+			case CursorClip::Action::Forget:
+				SetHeld({});
+				return;
+			case CursorClip::Action::Take:
+				if (!g_clipCursor(&facts.client) || !GetClipCursor(&shared.clip))
+					return;
+				shared.confined = true;
+				SetHeld({ true, facts.client, shared.clip });
+				break;
+			case CursorClip::Action::Release:
+				g_clipCursor(nullptr);
+				shared.confined = false;
+				SetHeld({});
+				return;
+			}
+		}
+		// The focus may have left between the check and the call.
+		ReleaseIfUnfocused();
 	}
 
-	bool Hidden() { return Get().hidden.load(std::memory_order_acquire); }
+	void AllowClip(bool a_allowed) { Get().clipAllowed.store(a_allowed, std::memory_order_release); }
 
-	bool InWindowLoop() { return Get().sizing.load(std::memory_order_acquire) || Get().menu.load(std::memory_order_acquire); }
+	void SetMenuCursor(bool a_shown) { Get().menuCursor.store(a_shown, std::memory_order_release); }
+
+	bool Confined() { return Get().keptInside.load(std::memory_order_acquire); }
 
 	bool TakeForeground()
 	{

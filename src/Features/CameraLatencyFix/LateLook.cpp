@@ -5,6 +5,7 @@
 #include "Features/CameraLatencyFix/LookMath.h"
 #include "Features/CameraLatencyFix/UpdateChain.h"
 #include "Globals.h"
+#include "Input/CursorGate.h"
 #include "Input/InputThread.h"
 #include "Menu.h"
 #include "Snapshot/EngineReads.h"
@@ -1049,10 +1050,9 @@ namespace CameraLatency::LateLook
 			const auto read = InputTap::Read();
 			section("input (since start)");
 			line(fmt::format(
-				"mouse source {}; Raw Input reports {}, registration lost {}, DirectInput reads {}; gamepad {}, polls {}; cursor confined {} "
-				"({} times, released {})",
-				source, input.reports, input.registrationLost, input.fallbackReads, input.padConnected ? "connected" : "none", input.padPolls, input.clipped,
-				input.clips, input.clipReleases));
+				"mouse source {}; Raw Input reports {}, registration lost {}, DirectInput reads {}; gamepad {}, polls {}; cursor confined {}",
+				source, input.reports, input.registrationLost, input.fallbackReads, input.padConnected ? "connected" : "none", input.padPolls,
+				Input::CursorGate::Confined()));
 			line(fmt::format("tap: game reads {}, render reads {}, polls with a gamepad gain {}; counts read ({:.1f}, {:.1f}), consumed by the game ({:.1f}, {:.1f})",
 				tap.gameReads, tap.renderReads, tap.padPolls, read.x, read.y, consumed.x, consumed.y));
 		}

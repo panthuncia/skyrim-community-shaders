@@ -4,6 +4,7 @@
 #include "Features/CameraLatencyFix/LateLook.h"
 #include "Features/CameraLatencyFix/UpdateChain.h"
 #include "I18n/I18n.h"
+#include "Input/CursorGate.h"
 #include "Input/InputThread.h"
 #include "Utils/DebugSection.h"
 #include "Utils/UI.h"
@@ -101,8 +102,8 @@ void CameraLatencyFix::DrawDebugSection()
 		input.fallbackReads);
 	ImGui::Text(T(TKEY("debug_input_pad"), "Gamepad: %s, polls: %llu"),
 		input.padConnected ? T(TKEY("debug_input_pad_connected"), "connected") : T(TKEY("debug_input_pad_none"), "none"), input.padPolls);
-	ImGui::Text(T(TKEY("debug_input_clip"), "Cursor confined: %s (confined %llu times, released %llu)"),
-		input.clipped ? T(TKEY("debug_input_clip_yes"), "yes") : T(TKEY("debug_input_clip_no"), "no"), input.clips, input.clipReleases);
+	ImGui::Text(T(TKEY("debug_input_clip"), "Cursor confined: %s"),
+		Input::CursorGate::Confined() ? T(TKEY("debug_input_clip_yes"), "yes") : T(TKEY("debug_input_clip_no"), "no"));
 	const auto tap = CameraLatency::InputTap::GetStats();
 	ImGui::Text(T(TKEY("debug_tap"), "Mouse reads: game %llu, render %llu; polls with a gamepad gain: %llu"), tap.gameReads, tap.renderReads, tap.padPolls);
 	const auto look = CameraLatency::LateLook::GetStats();

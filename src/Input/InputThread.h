@@ -7,9 +7,6 @@
  *
  * The mouse comes from Raw Input on a message-only window. A process has one Raw Input target per device class, which DirectInput's mouse takes when it is
  * acquired, so the game never acquires the mouse and its read is served from these totals (InputTap).
- *
- * The thread also confines the cursor to the game's window while that has the focus and hides the cursor, as DirectInput's exclusive mode did. The game's
- * menus draw a cursor from the mouse counts, so a Windows cursor outside the window would show as a second one.
  */
 namespace Input::Thread
 {
@@ -33,14 +30,12 @@ namespace Input::Thread
 		bool padConnected = false;
 		Source source = Source::None;
 		bool bySetting = false;  // DirectInput because the setting asks for it, not the fallback
-		bool clipped = false;    // the cursor is confined to the game's window
 
 		// Counted since the start.
 		std::uint64_t reports = 0;           // Raw Input mouse reports
 		std::uint64_t registrationLost = 0;  // checks that found the registration gone or taken
 		std::uint64_t fallbackReads = 0;     // DirectInput reads
 		std::uint64_t padPolls = 0;
-		std::uint64_t clips = 0, clipReleases = 0;
 	};
 
 	void Start();
@@ -64,12 +59,6 @@ namespace Input::Thread
 	 * the device, since the engine makes another each time the window is activated.
 	 */
 	void ServeMouseDevice(void* a_device);
-
-	/** @brief From the game's poll. a_clipAllowed is false while the game shares the mouse with other programs (bBackgroundMouse). */
-	void SetGameState(void* a_window, bool a_clipAllowed);
-
-	/** @brief CS's menu shows the Windows cursor, which is confined to the window too. Any thread. */
-	void SetMenuCursor(bool a_shown);
 
 	/** @brief Test counts added at the thread's next wake, also without the focus. Any thread. */
 	void Inject(std::int32_t a_x, std::int32_t a_y);

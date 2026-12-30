@@ -2,7 +2,7 @@
 
 #include "Menu/HardwareCursor.h"
 
-#include "Input/InputThread.h"
+#include "Input/CursorGate.h"
 
 #include <algorithm>
 #include <atomic>
@@ -173,7 +173,7 @@ namespace HardwareCursor
 			const int before = g_shared.wanted.exchange(a_cursor, std::memory_order_acq_rel);
 			if (before == a_cursor)
 				return;
-			Input::Thread::SetMenuCursor(a_cursor != kOff);
+			Input::CursorGate::SetMenuCursor(a_cursor != kOff);
 			// WM_SETCURSOR comes only when the mouse moves.
 			if (const auto window = g_frame.window)
 				PostMessageW(window, ApplyMessage(), 0, 0);
