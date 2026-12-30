@@ -92,10 +92,10 @@ namespace SceneRenderer
 					if (changed)
 						setShape(e, std::shared_ptr<const ShadowVariants>(std::move(variants)));
 				} else {
-					// Without a new shape, a DropWhenNone view loses its last one and a KeepLast view keeps it.
+					// Without a new shape, a view over the main targets loses its last one and any other keeps it.
 					if (const auto& made = a_shapes.views[traits.index])
 						keepOrSet(made);
-					else if (current && current->Value<ViewFrame>() && Extensions::Views().views[traits.index].life == Api::ViewShapeLife::DropWhenNone)
+					else if (current && current->Value<ViewFrame>() && Extensions::Views().views[traits.index].shape.OverMainView())
 						a_draft.Set(R::kShapeSlot + e, nullptr);
 				}
 			}

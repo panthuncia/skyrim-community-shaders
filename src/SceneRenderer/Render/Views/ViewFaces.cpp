@@ -53,7 +53,7 @@ namespace SceneRenderer
 				Api::DrawFamilyFaceRow query{ *scene, true, own.row, nullptr };
 				return faces.row && faces.row(query);
 			};
-			state.facesOwned[d] = ViewDrawable(a_view) && impl->ViewCovered(a_view) && own.ready && (impl->FamilyState(d) & Impl::kFamilyOwned) && scene && rowDraws();
+			state.facesOwned[d] = ViewDrawable(a_view) && state.covered && own.ready && (impl->FamilyState(d) & Impl::kFamilyOwned) && scene && rowDraws();
 		}
 	}
 

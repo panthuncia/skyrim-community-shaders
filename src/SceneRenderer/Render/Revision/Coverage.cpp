@@ -129,10 +129,9 @@ namespace SceneRenderer
 		for (const std::size_t shape : { kDepthShape, kColourShape })
 			if (next.mainKnown[shape])
 				NativeMainSize(frameVersions, shape == kDepthShape, next.viewport[shape]);
-		// Views without a target use the main colour viewport.
 		for (const auto& slot : ViewSlots()) {
 			const auto& view = View(slot.view);
-			const bool target = Extensions::ViewEntryOf(slot.view).area == Api::ViewArea::Target;
+			const bool target = !Extensions::ViewEntryOf(slot.view).shape.OverMainView();
 			next.views[ViewIndex(slot.view)] = { view.resources, view.targets,
 				target ? (view.resources ? view.resources->width : 0u) : next.viewport[kColourShape].width,
 				target ? (view.resources ? view.resources->height : 0u) : next.viewport[kColourShape].height, DepthRangeOf(slot.view),
@@ -299,7 +298,7 @@ namespace SceneRenderer
 					rv.covered[e] = false;
 				// The same for first person's colour.
 				if (const auto& traits = EpochTraitsOf(e); traits.shape == ShapeKind::View && traits.index < Api::kMaxViewSets &&
-														   Extensions::ViewInCpuPipeline(Api::ViewSetAt(traits.index)) && Extensions::ViewEntryOf(Api::ViewSetAt(traits.index)).shape.forwardPart &&
+														   Extensions::ViewInCpuPipeline(Api::ViewSetAt(traits.index)) && Extensions::ViewEntryOf(Api::ViewSetAt(traits.index)).shape.OverMainView() &&
 														   !Direct::ForwardBatches())
 					rv.covered[e] = false;
 			}
@@ -362,8 +361,7 @@ namespace SceneRenderer
 		coverage.frame = a_frame;
 		// A set without its own rule draws whenever its epochs and target are there.
 		const auto& entry = Extensions::ViewEntryOf(a_kind);
-		const bool covered = entry.covered ? entry.covered(coverage) : coverage.on && coverage.epochsCovered && coverage.targetImported;
-		SetViewCovered(a_kind, covered);
+		view.covered = entry.covered ? entry.covered(coverage) : coverage.on && coverage.epochsCovered && coverage.targetImported;
 	}
 
 	bool IndirectDraws::Impl::EpochCovered(std::uint32_t a_epoch) const

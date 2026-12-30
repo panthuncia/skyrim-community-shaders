@@ -752,7 +752,7 @@ namespace SceneRenderer
 			const auto& view = inputs.views[v];
 			viewOn[v] = view.targets.colour != DXGI_FORMAT_UNKNOWN;
 			ViewPipelinesOf(kind, a_make.catalog, tables, view.targets, viewOn[v], view.techniquesLeftOut, viewRevisionPipelines[v]);
-			if (traits.forwardPart)
+			if (traits.OverMainView())
 				ViewForwardSlotsOf(tables, viewOn[v] && producer.inputs.cpuPipeline, viewForwardSlots);
 			for (std::size_t d = 0; traits.trees && d < Extensions::kDrawFamilies; ++d) {
 				const auto family = static_cast<Api::DrawFamily>(d);
@@ -760,7 +760,7 @@ namespace SceneRenderer
 				                           ForwardPipelineOf(a_make.catalog, ForwardPipelineKey{ 0, 0, FamilySlotOf(family).forwardFlags }, view.targets) :
 				                           rhi::PipelineHandle{};
 			}
-			if (!view.resources || (traits.depthPass && !viewOn[v]))
+			if (!view.resources || (traits.OverMainView() && !viewOn[v]))
 				continue;
 			// Grown a page at a time.
 			if (OwnsFrameConstants(traits) && view.resources->frameConstants && producer.latches.viewsLaidOut[v]) {
@@ -770,7 +770,7 @@ namespace SceneRenderer
 					layout.frameBytes = (bytes + 4095u) & ~4095u;
 			}
 			ViewPlan plan;
-			PlanViewBuckets(traits, producer.mainLayout, &a_make.lookups, a_make.indirect, viewRevisionPipelines[v], traits.forwardPart ? std::span<const std::uint8_t>(viewForwardSlots) : std::span<const std::uint8_t>{}, plan);
+			PlanViewBuckets(traits, producer.mainLayout, &a_make.lookups, a_make.indirect, viewRevisionPipelines[v], traits.OverMainView() ? std::span<const std::uint8_t>(viewForwardSlots) : std::span<const std::uint8_t>{}, plan);
 			RequireView(a_build, *view.resources, static_cast<std::uint32_t>(std::max<std::size_t>(plan.map.size(), request.pipelines)),
 				static_cast<std::uint32_t>(plan.buckets.size()), plan.draws);
 		}
@@ -862,11 +862,11 @@ namespace SceneRenderer
 			ViewLatches viewLatches;
 			if (latches.viewsLaidOut[v])
 				viewLatches = { a_sealed.Latch(handles.views[v]), a_sealed.Latch(handles.viewZeros[v]), latches.views[v] };
-			const bool ready = traits.depthPass ? viewOn[v] && inputs.mainKnown[kColourShape] && viewLatches.latch : inputs.scene != nullptr;
+			const bool ready = traits.OverMainView() ? viewOn[v] && inputs.mainKnown[kColourShape] && viewLatches.latch : inputs.scene != nullptr;
 			if (!view.resources || !indirect.valid || !ready)
 				continue;
 			ViewShapeInputs in;
-			PlanViewBuckets(traits, a_layout, &a_make.lookups, indirect, viewRevisionPipelines[v], traits.forwardPart ? std::span<const std::uint8_t>(viewForwardSlots) : std::span<const std::uint8_t>{}, in.plan);
+			PlanViewBuckets(traits, a_layout, &a_make.lookups, indirect, viewRevisionPipelines[v], traits.OverMainView() ? std::span<const std::uint8_t>(viewForwardSlots) : std::span<const std::uint8_t>{}, in.plan);
 			in.resourceHeap = resourceHeap;
 			in.samplerHeap = samplerHeap;
 			in.indirect = indirect;
@@ -888,7 +888,7 @@ namespace SceneRenderer
 			for (std::size_t d = 0; traits.trees && d < Extensions::kDrawFamilies; ++d)
 				if (viewRevisionFaces[d].valid() && a_make.familyOn[d] && familyUnits[d])
 					in.faces[d] = { viewRevisionFaces[d], a_make.familyPipelines[d].drawSignature, familyUnits[d] };
-			if (!traits.depthPass || ((!in.plan.buckets.empty() || in.plan.forward) && viewLatches.zeros))
+			if (!traits.OverMainView() || ((!in.plan.buckets.empty() || in.plan.forward) && viewLatches.zeros))
 				shape = MakeViewShape(*view.resources, in);
 		}
 	}
@@ -996,7 +996,7 @@ namespace SceneRenderer
 				a_mixer.Mix(pipeline.index);
 				a_mixer.Mix(pipeline.generation);
 			}
-			if (TraitsOf(kind).forwardPart)
+			if (TraitsOf(kind).OverMainView())
 				for (const std::uint8_t forward : viewForwardSlots)
 					a_mixer.Mix(forward);
 			if (TraitsOf(kind).trees)

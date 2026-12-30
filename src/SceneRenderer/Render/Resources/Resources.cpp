@@ -487,11 +487,11 @@ namespace SceneRenderer
 		formats = targets;
 		width = target.Width;
 		height = target.Height;
-		// A depth target's view gets its graph again at its next import.
+		// A main view's set gets its graph again at its next import.
 		for (const auto& slot : ViewSlots())
 			if (const auto& view = View(slot.view).resources) {
 				view->main = state;
-				view->rebuildPending = Extensions::ViewEntryOf(slot.view).targetImport == Api::ViewTargetImport::DepthTarget;
+				view->rebuildPending = Extensions::ViewEntryOf(slot.view).shape.OverMainView();
 				MatchViewFrameBuffers(*view, state->frameBuffers);
 				state->views[ViewIndex(slot.view)] = view;
 			}

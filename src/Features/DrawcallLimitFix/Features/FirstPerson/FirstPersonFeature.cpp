@@ -23,12 +23,10 @@ namespace DCLF::Features::FirstPerson
 
 		Api::ViewContribution Contribution()
 		{
-			return { .forwardDecals = true,
-				.phase = kSetFirstPerson,
+			return { .phase = kSetFirstPerson,
 				.membership = Api::ViewMembership::CategoryRoot,
 				.keys = { .keyFlags = kForwardKeyFirstPerson, .cullBackFaces = true },
 				.shape = { .faces = 1,
-					.forwardPart = true,
 					.viewBits = kViewFirstPerson,
 					.name = "first-person",
 					.prefix = "cs.dclf.first-person",
@@ -37,13 +35,8 @@ namespace DCLF::Features::FirstPerson
 					.labels = { "first-person bucket map", "first-person bucket table", "first-person culling latch", "first-person per-frame data",
 						"first-person tree rows" },
 					.depthRange = 0.1f,
-					// No cull: the view holds a handful of objects in front of the camera, and the skinned weapon's bound can fail the test at some angles.
-					// The depth goes into the main depth, and the colour tests LESS_EQUAL over it.
-					.pipeline = { .cull = Api::ViewPipeline::Cull::None, .depth = Api::ViewPipeline::Depth::Main } },
-				.life = Api::ViewShapeLife::DropWhenNone,
-				.area = Api::ViewArea::MainColourViewport,
-				.targetImport = Api::ViewTargetImport::DepthTarget,
-				.coveredInitially = false,
+					// The colour tests LESS_EQUAL over the main depth.
+					.targets = Api::ViewTargets::MainView },
 				.covered = &Covered,
 				.captureRoot = &CaptureRoot,
 				.cpuPipeline = true,

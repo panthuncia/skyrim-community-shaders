@@ -504,7 +504,7 @@ namespace SceneRenderer
 		// First person lists its forward part among its other lanes.
 		for (std::uint32_t v = 0; v < Extensions::ViewSetCount(); ++v) {
 			const auto view = Api::ViewSetAt(v);
-			if (Extensions::ViewEntryOf(view).shape.forwardPart)
+			if (Extensions::ViewEntryOf(view).shape.OverMainView())
 				store(Direct::ViewTypeOfSet(view), true);
 		}
 		target->filled.store(true, std::memory_order_release);

@@ -653,17 +653,8 @@ namespace SceneRenderer::Extensions
 				// A set without a phase takes nothing from the engine: it only queries existing view bits, and draws unordered buckets, so
 				// the ordered families' bits (decals, forward, refraction, water), which need ordinal slots or sorted ranges, are refused.
 				constexpr std::uint32_t ordered = Draws::kViewDecal | Draws::kViewForward | Draws::kViewRefraction | Draws::kViewWater;
-				using Pipeline = Api::ViewPipeline;
-				const auto& pipeline = view.shape.pipeline;
-				if (!owns && ((view.shape.viewBits & ordered) || view.membership == Api::ViewMembership::CategoryRoot || view.forwardDecals ||
-								 view.cpuPipeline || view.shape.forwardPart || pipeline.depth == Pipeline::Depth::Main))
+				if (!owns && ((view.shape.viewBits & ordered) || view.membership == Api::ViewMembership::CategoryRoot || view.cpuPipeline || view.shape.OverMainView()))
 					Refuse("{} registers view set {} without a phase, but with ordered view bits or engine ownership", feature, view.shape.name);
-				// depth Main is the main depth's target, and only it.
-				const bool mainDepth = view.targetImport == Api::ViewTargetImport::DepthTarget;
-				const bool pipelineValid = pipeline.cull <= Pipeline::Cull::Frustum && pipeline.depth <= Pipeline::Depth::Main && mainDepth == (pipeline.depth == Pipeline::Depth::Main);
-				if (!pipelineValid)
-					Refuse("{} registers view set {} with a pipeline its target cannot take (cull {}, depth {})", feature, view.shape.name,
-						fmt::underlying(pipeline.cull), fmt::underlying(pipeline.depth));
 				for (const auto& other : lists.views)
 					if (other.shape.name == view.shape.name || other.shape.prefix == view.shape.prefix)
 						Refuse("{} registers view set {}, whose name or prefix another set has", feature, view.shape.name);

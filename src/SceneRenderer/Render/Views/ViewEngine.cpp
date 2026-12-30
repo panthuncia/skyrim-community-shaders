@@ -32,7 +32,7 @@ namespace SceneRenderer
 		if (a_targets == state.targets)
 			return false;
 		state.targets = a_targets;
-		state.PublishTargets();
+		state.laneTargets.Publish(std::make_shared<const ForwardTargets>(a_targets));
 		return true;
 	}
 
@@ -106,11 +106,14 @@ namespace SceneRenderer
 		if (!impl)
 			return false;
 		// kPOST_ZPREPASS_COPY, or the engine's colour target with DCLF's own depth.
-		if (Extensions::ViewEntryOf(a_view).targetImport == Api::ViewTargetImport::DepthTarget)
+		switch (Extensions::ViewEntryOf(a_view).shape.targets) {
+		case Api::ViewTargets::MainView:
 			return impl->ImportViewDepthTarget(a_view);
-		if (Extensions::ViewEntryOf(a_view).targetImport == Api::ViewTargetImport::Owned)
+		case Api::ViewTargets::Owned:
 			return impl->ImportViewOwnedTarget(a_view);
-		return impl->ImportViewColourTarget(a_view, a_texture);
+		default:
+			return impl->ImportViewColourTarget(a_view, a_texture);
+		}
 	}
 
 	void IndirectDraws::SetViewOwnedTarget(Api::ViewSetId a_view, const FrameAnchors::Texture& a_target)
@@ -363,7 +366,7 @@ namespace SceneRenderer
 			if (!a_faces[f].drawn)
 				continue;
 			BuildDrawsLatch latch{};
-			latch.cullFlags = traits.frustumCull ? 1u : 0u;
+			latch.cullFlags = traits.OverMainView() ? 0u : 1u;
 			latch.visibilityStamp = frameNumber & kFrustumStampMask;
 			LatchCullCamera(latch, a_faces[f].viewProj, a_faces[f].eye);
 			ApplyViewCullShape(a_faces[f].cull, latch);
@@ -445,7 +448,7 @@ namespace SceneRenderer
 		if (EpochTraitsOf(epoch).hostedBy != kNoEpoch) {
 			const auto submitted = impl->CommitHostedView(a_view, epoch, a_listed, a_faces, a_drawn, a_nullTextures);
 			// A GPU-driven frame posts only first person, whose forward part the CPU draws.
-			const bool posted = Direct::CpuFrame() || TraitsOf(a_view).forwardPart;
+			const bool posted = Direct::CpuFrame() || TraitsOf(a_view).OverMainView();
 			if (!posted || submitted != ViewSubmit::Submitted || a_faces.empty())
 				return submitted;
 			impl->PostHostedView(a_view, epoch, a_faces);
@@ -482,7 +485,7 @@ namespace SceneRenderer
 			rows = impl->ViewFaceRows(a_view, *shape, owners.List());
 		std::uint32_t drawn = 0;
 		// The CPU draws first person's forward part. Its run is handed to the epoch's late pass ahead of execution.
-		const bool handedOff = a_faces.empty() && TraitsOf(a_view).forwardPart && Direct::FirstPersonColourReached();
+		const bool handedOff = a_faces.empty() && TraitsOf(a_view).OverMainView() && Direct::FirstPersonColourReached();
 		RunEpochWork(a_view, Api::ViewPoint::EpochBefore, &owners.List());
 		const bool ok = RenderGraphRuntime::Get().ExecuteEpoch(epochs.segments[a_epoch], [&](org::RenderGraph&) {
 			RunEpochWork(a_view, Api::ViewPoint::EpochCommit);
@@ -508,21 +511,24 @@ namespace SceneRenderer
 
 	bool IndirectDraws::ViewCovered(Api::ViewSetId a_view) const
 	{
-		return impl && impl->ViewCovered(a_view);
+		return impl && impl->View(a_view).covered;
 	}
 
 	bool IndirectDraws::ViewDrawable(Api::ViewSetId a_view) const
 	{
 		// A capability, not a per-frame state: each member still waits for its own pipelines.
-		return impl && Extensions::ViewRegistered(a_view) && impl->View(a_view).LaneTargets().colour != DXGI_FORMAT_UNKNOWN;
+		if (!impl || !Extensions::ViewRegistered(a_view))
+			return false;
+		const auto targets = impl->View(a_view).laneTargets.Read();
+		return targets && targets->colour != DXGI_FORMAT_UNKNOWN;
 	}
 
 	bool IndirectDraws::ViewSlotReady(Api::ViewSetId a_view, const SceneTables& a_tables, const Lookups& a_lookups, const PipelineCatalog* a_catalog, std::uint32_t a_slot) const
 	{
 		// From a_catalog, as the revision shapes do, never from the render thread's per-frame pipeline list.
 		const auto& state = impl->View(a_view);
-		const ForwardTargets targets = state.LaneTargets();  // the published copy, not the render thread's
-		if (!a_catalog || targets.colour == DXGI_FORMAT_UNKNOWN || a_slot >= a_tables.objects.size())
+		const auto targets = state.laneTargets.Read();  // not the render thread's
+		if (!a_catalog || !targets || targets->colour == DXGI_FORMAT_UNKNOWN || a_slot >= a_tables.objects.size())
 			return false;
 		const std::uint32_t p = a_tables.objects[a_slot].pipelineIndex;
 		if (p >= a_tables.pipelines.size())
@@ -536,7 +542,7 @@ namespace SceneRenderer
 		if (LeftOut(state, pipeline.passDescriptor))
 			return true;
 		ForwardPipelineKey key;
-		if (!ViewForwardKey(a_view, a_tables, p, 0, key) || !ForwardPipelineOf(a_catalog, key, targets).valid())
+		if (!ViewForwardKey(a_view, a_tables, p, 0, key) || !ForwardPipelineOf(a_catalog, key, *targets).valid())
 			return false;
 		if (lod)
 			return true;

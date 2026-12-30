@@ -11,7 +11,7 @@ namespace SceneRenderer
 	std::uint32_t IndirectDraws::ViewLodRootsOwned(Api::ViewSetId a_view)
 	{
 		// Owned when DCLF's faces draw the root's family, the family has nothing to draw, or its contribution's rootOwned says so.
-		if (!ViewDrawable(a_view) || !impl->ViewCovered(a_view))
+		if (!ViewDrawable(a_view) || !impl->View(a_view).covered)
 			return 0;
 		std::uint32_t owned = 0;
 		const auto& facesOwned = impl->View(a_view).facesOwned;
@@ -30,7 +30,7 @@ namespace SceneRenderer
 	IndirectDraws::LodRootGaps IndirectDraws::ViewLodRootGaps(Api::ViewSetId a_view) const
 	{
 		LodRootGaps gaps;
-		if (!ViewDrawable(a_view) || !impl->ViewCovered(a_view))
+		if (!ViewDrawable(a_view) || !impl->View(a_view).covered)
 			return gaps;
 		const auto& state = impl->View(a_view);
 		for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f) {

@@ -216,7 +216,7 @@ namespace SceneRenderer
 								prepared.faceRows[d][f] = resources->faceRowsRef[d][f];
 					prepared.frame = std::move(frame);
 					prepared.mode = mode;
-					prepared.clearColour = resources->traits->clearColour;
+					prepared.clearColour = resources->traits->targets == Api::ViewTargets::Owned;
 					if (resources->depthFormat != rhi::Format::Unknown)
 						prepared.depthFormat = resources->depthFormat;
 					return prepared;
@@ -356,7 +356,7 @@ namespace SceneRenderer
 				return std::make_shared<ViewBuildDrawsPass>(a_context.View(), std::move(view.main));
 			}
 
-			/** @brief None when a_stage is not one of the set's stages (Api::ViewPipelineStages). */
+			/** @brief None when a_stage is not one of the set's stages (Api::ViewStages). */
 			std::shared_ptr<org::RenderPass> StageDraw(const Api::PassContext& a_context, std::string_view a_stage, DrawMode a_mode)
 			{
 				if (!HasViewStage(*a_context.View()->traits, a_stage))
@@ -384,7 +384,7 @@ namespace SceneRenderer
 		bool ViewPassesReady(const ViewBuild& a_view, const Resources& a_main)
 		{
 			return a_view.resources && a_view.main.get() == &a_main && a_main.scene && a_main.scene->pool && a_view.target &&
-			       (!a_view.resources->traits->depthPass || (a_main.nativeDepth && a_main.native[0] && a_main.native[1]));
+			       (!a_view.resources->traits->OverMainView() || (a_main.nativeDepth && a_main.native[0] && a_main.native[1]));
 		}
 
 		std::vector<LatchedTarget> ViewLatchedTargets(const ViewBuild& a_build, const SceneBuffers& a_scene)

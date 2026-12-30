@@ -87,8 +87,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 						"terrain bake tree rows" },
 					.width = kTile,
 					.height = kTile,
-					.pipeline = { .cull = Api::ViewPipeline::Cull::Frustum } },
-				.targetImport = Api::ViewTargetImport::Owned,
+					.targets = Api::ViewTargets::Owned },
 				.pipelines = &LandPipelines };
 		}
 

@@ -24,17 +24,8 @@ namespace SceneRenderer
 			// First read after InstallFeatures.
 			static const auto kTraits = [] {
 				std::array<ViewTraits, kViews> traits{};
-				for (const auto& slot : ViewSlots()) {
-					const auto& entry = Extensions::ViewEntryOf(slot.view);
-					const auto& shape = entry.shape;
-					const auto& epochs = ViewEpochsOf(slot.view);
-					const auto& pipeline = shape.pipeline;
-					traits[ViewIndex(slot.view)] = { slot.view, shape.faces, shape.trees, shape.forwardPart, pipeline.depth == Api::ViewPipeline::Depth::Main, shape.viewBits,
-						epochs.epochs, { epochs.segments[0], epochs.segments[1] }, shape.name.data(), shape.prefix.data(), shape.blocks.data(), shape.target.data(),
-						{ shape.labels.map.data(), shape.labels.tables.data(), shape.labels.latches.data(), shape.labels.blocks.data(), shape.labels.trees.data() },
-						pipeline.cull != Api::ViewPipeline::Cull::None, entry.targetImport == Api::ViewTargetImport::Owned,
-						Api::ViewPipelineStages(pipeline) };
-				}
+				for (const auto& slot : ViewSlots())
+					traits[ViewIndex(slot.view)] = { Extensions::ViewEntryOf(slot.view).shape, slot.view };
 				return traits;
 			}();
 			return kTraits[ViewIndex(a_kind)];
@@ -42,7 +33,7 @@ namespace SceneRenderer
 
 		bool HasViewStage(const ViewTraits& a_traits, std::string_view a_key)
 		{
-			return std::ranges::find(a_traits.stages, a_key) != a_traits.stages.end();
+			return std::ranges::contains(Api::ViewStages(a_traits.targets), a_key);
 		}
 
 		bool ViewForwardKey(ViewKind a_kind, const SceneTables& a_tables, std::size_t a_slot, std::uint64_t a_leftOut, ForwardPipelineKey& a_key)
@@ -138,7 +129,7 @@ namespace SceneRenderer
 				if (p >= a_slotPipelines.size() || !a_slotPipelines[p].valid() || !a_main.zBucketCapacity[p])
 					continue;
 				rhi::PipelineHandle depth{};
-				if (a_traits.depthPass) {
+				if (a_traits.OverMainView()) {
 					const std::uint32_t group = ZGroupOf(a_lookups, a_indirect, p);
 					if (group >= a_indirect.zPipelines.size() || !a_indirect.zPipelines[group].valid())
 						continue;
@@ -316,7 +307,7 @@ namespace SceneRenderer
 			latch.dispatch[1] = 1;
 			latch.dispatch[2] = 1;
 			latch.drawCount = inputs;
-			latch.cullFlags = traits.frustumCull ? 1u : 0u;  // near plane included, 0 for untested
+			latch.cullFlags = traits.OverMainView() ? 0u : 1u;  // near plane included, 0 for untested
 			latch.viewBits = traits.viewBits;
 			latch.visibilityStamp = frameNumber & kFrustumStampMask;
 			latch.placementsIndex = FrameValues::Get().PlacementsIndex();

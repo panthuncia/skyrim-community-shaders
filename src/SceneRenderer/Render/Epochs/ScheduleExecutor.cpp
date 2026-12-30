@@ -253,7 +253,7 @@ namespace SceneRenderer::Draws
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule's epoch {} builds its view set's draws but does not list view.latched-copies first", epoch.id));
 			for (std::uint32_t v = 0; v < Extensions::ViewSetCount(); ++v) {
 				const auto& entry = Extensions::ViewEntryOf(Api::ViewSetAt(v));
-				const auto stages = Api::ViewPipelineStages(entry.shape.pipeline);
+				const auto stages = Api::ViewStages(entry.shape.targets);
 				std::vector<std::string_view> named;
 				for (const auto id : a_schedule.frameOrder) {
 					const auto row = RowOf(a_schedule, id);
@@ -273,8 +273,7 @@ namespace SceneRenderer::Draws
 				for (const auto stage : stages) {
 					const auto found = std::find(named.begin() + static_cast<std::ptrdiff_t>(from), named.end(), stage);
 					if (found == named.end() || std::count(named.begin(), named.end(), stage) != 1)
-						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule names view set {}'s stage {} not exactly once, or out of the order its pipeline "
-																			   "gives",
+						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule names view set {}'s stage {} not exactly once, or out of their order",
 																	   entry.shape.name, stage));
 					from = static_cast<std::size_t>(found - named.begin()) + 1;
 				}

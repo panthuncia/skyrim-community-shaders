@@ -60,28 +60,10 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kViewBlockBytes = 1024;
 	static_assert(kViewBlockBytes % 256 == 0);  // pushed per face, 16-byte aligned for the descriptor-buffer model's pointer loads
 
-	/** @brief What tells the views apart. */
-	struct ViewTraits
+	/** @brief A registered view's shape and its set. */
+	struct ViewTraits : Api::ViewShape
 	{
 		ViewKind kind;
-		std::uint32_t faces;
-		bool trees;        // draws draw families per face, such as tree LOD
-		bool forwardPart;  // the view's blended draws, sorted by the CPU pipeline and drawn after the buckets
-		bool depthPass;    // depth epoch draws depth pipelines into the main depth, colour epoch then the colour ones
-		std::uint32_t viewBits;
-		std::array<std::uint32_t, 2> epochs;  // depth or only epoch, then colour, kNoEpoch for none
-		RenderGraphRuntime::Segment segments[2];
-		const char* name;    // for the log
-		const char* prefix;  // prefix for its graph resources, passes and extension
-		const char* blocks;  // its blocks' resource name
-		const char* target;  // its target's resource name
-		struct Labels
-		{
-			const char *map, *tables, *latches, *blocks, *trees;
-		} labels;
-		bool frustumCull;                          // false draws every member untested
-		bool clearColour;                          // each face clears its layer of the target first, as an Owned target's faces do
-		std::span<const std::string_view> stages;  // Api::ViewPipelineStages of its pipeline
 	};
 	/** @brief Whether the set has stage a_key, so its pass is made. */
 	bool HasViewStage(const ViewTraits& a_traits, std::string_view a_key);
@@ -92,9 +74,9 @@ namespace SceneRenderer::Draws
 	 * into the main targets, so it reads the main frame's lights and textures. Its camera block (b12) is its own either way: late look may
 	 * have turned the main view's, and the arms must stay locked to the screen.
 	 */
-	inline bool OwnsFrameConstants(const ViewTraits& a_traits) { return !a_traits.depthPass; }
+	inline bool OwnsFrameConstants(const ViewTraits& a_traits) { return !a_traits.OverMainView(); }
 	/** @brief Whether a view's draws take the frame's local shadow lights. A view over the main targets shades with the main frame's lights. */
-	inline bool TakesShadowVolumes(const ViewTraits& a_traits) { return a_traits.depthPass; }
+	inline bool TakesShadowVolumes(const ViewTraits& a_traits) { return a_traits.OverMainView(); }
 
 	/** @brief A view's latch block layout per run. */
 	struct ViewLatchLayout
@@ -322,34 +304,15 @@ namespace SceneRenderer::Draws
 
 namespace SceneRenderer
 {
-	/** @brief A view's frame state. Render thread, except where noted: the scene lane reads LaneTargets, never `targets`. */
+	/** @brief A view's frame state. Render thread, except where noted: the scene lane reads laneTargets, never `targets`. */
 	struct ViewEpochState
 	{
 		ForwardTargets targets;
-		std::atomic<std::uint64_t> laneColours{ 0 }, laneDepth{ 0 };  // colour in the low 32 bits, colour2 in the high
-		void PublishTargets()
-		{
-			const std::uint64_t colours = std::uint64_t(static_cast<std::uint32_t>(targets.colour)) | (std::uint64_t(static_cast<std::uint32_t>(targets.colour2)) << 32);
-			if (laneColours.load(std::memory_order_relaxed) != colours)
-				laneColours.store(colours, std::memory_order_release);
-			if (laneDepth.load(std::memory_order_relaxed) != static_cast<std::uint64_t>(targets.depth))
-				laneDepth.store(static_cast<std::uint64_t>(targets.depth), std::memory_order_release);
-		}
-		ForwardTargets LaneTargets() const
-		{
-			const std::uint64_t colours = laneColours.load(std::memory_order_acquire);
-			ForwardTargets out;
-			out.colour = static_cast<DXGI_FORMAT>(colours & 0xFFFFFFFFu);
-			out.colour2 = static_cast<DXGI_FORMAT>(colours >> 32);
-			out.depth = static_cast<DXGI_FORMAT>(laneDepth.load(std::memory_order_acquire));
-			return out;
-		}
+		org::async::PublishedValue<const ForwardTargets> laneTargets;  // null until the first targets
 		std::shared_ptr<Draws::ViewResources> resources;
 		FrameAnchors::Texture ownedTarget;  // IndirectDraws::SetViewOwnedTarget
 		bool setupFailed = false;
-		// Decided at frame start. Before the first decision coveredInitially stands in.
-		bool covered = false;
-		bool coverageDecided = false;
+		bool covered = false;  // decided at frame start, before anything reads it
 		// The engine's viewport depth range, a revision input. 0 until the view's work sets one.
 		float depthRange = 0.0f;
 		// Per draw family of a trees view.
