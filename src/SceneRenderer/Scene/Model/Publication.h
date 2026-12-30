@@ -24,7 +24,7 @@
 namespace SceneRenderer
 {
 	struct PipelineCatalog;
-	struct EntrySpace;
+	struct EntryRoots;
 
 	/**
 	 * @brief The newest tables and lookups for a reader off the frame's path, such as texture streaming, which so holds no retirement node.
@@ -116,7 +116,7 @@ namespace SceneRenderer
 		bool Settled() const { return built && !TransientWaiting(); }
 		std::shared_ptr<const Lookups> lookups;
 		std::shared_ptr<const PipelineCatalog> catalog;
-		std::shared_ptr<const EntrySpace> entryCandidates;
+		std::shared_ptr<const EntryRoots> entryRoots;
 		::Snapshot::Holders::Live<ScenePublication> live;
 	};
 	inline ::Snapshot::VersionHolds::Record* HoldsOf(const ScenePublication& a_publication) { return a_publication.tables ? a_publication.tables->holds : nullptr; }
@@ -256,7 +256,7 @@ namespace SceneRenderer
 		Needed<std::uint64_t> geometries;
 		Needed<std::uint64_t> pipelines;
 		Needed<std::uint64_t> materials;
-		Needed<std::uint64_t> entryCandidates;
+		Needed<std::uint64_t> entryRoots;
 		Needed<std::uint64_t> streamRows;
 		Needed<Lookups::Key> lookups;
 		Needed<const void*> catalog;

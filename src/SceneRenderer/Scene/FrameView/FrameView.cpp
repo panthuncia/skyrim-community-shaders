@@ -116,7 +116,7 @@ namespace SceneRenderer::Scene
 		frame->lookups = frameLookups;
 		frame->catalog = frameCatalog;
 		frame->tablesGeneration = frameTablesGeneration;
-		frame->entryCandidates = frameEntryCandidates;
+		frame->entryRoots = frameEntryRoots;
 		frame->claims = frameClaims.Load();
 		frame->notDrawing = NotDrawingYet();
 		frame->stops = stopsApplied;
@@ -207,7 +207,7 @@ namespace SceneRenderer::Scene
 		frameTablesGeneration = installed ? installed->tablesGeneration : 0u;
 		DrawPipelines::Get().HoldCatalog(frameCatalog, t_gameHalf);
 		if (installed)
-			frameEntryCandidates = installed->entryCandidates;
+			frameEntryRoots = installed->entryRoots;
 	}
 
 	void FrameView::InstallClaims()
@@ -241,7 +241,7 @@ namespace SceneRenderer::Scene
 		acceptedTables.reset();
 		frameLookups.reset();
 		frameCatalog.reset();
-		frameEntryCandidates.reset();
+		frameEntryRoots.reset();
 		// The plans no frame took name the world's geometries and roots. The engine lane lets go of them on the main thread.
 		for (auto& plan : std::exchange(framePlans, {}))
 			SceneRenderer::EngineReleases::PushOwner(std::move(plan));
@@ -421,9 +421,9 @@ namespace SceneRenderer::Scene
 		endedByGame({ .name = "DCLF.FrameView.Installed", .bound = H::Bound::World, .side = H::Side::Game, .count = [] { return H::Count{ .items = Get().installed ? 1u : 0u }; }, .holds = "the installed scene publication" });
 		endedByGame({ .name = "DCLF.FrameView.Tables", .bound = H::Bound::World, .side = H::Side::Game, .count = [] {
 						 const auto& v = Get();
-						 return H::Count{ .items = (v.acceptedTables ? 1u : 0u) + (v.frameLookups ? 1u : 0u) + (v.frameCatalog ? 1u : 0u) + (v.frameEntryCandidates ? 1u : 0u) };
+						 return H::Count{ .items = (v.acceptedTables ? 1u : 0u) + (v.frameLookups ? 1u : 0u) + (v.frameCatalog ? 1u : 0u) + (v.frameEntryRoots ? 1u : 0u) };
 					 },
-			.holds = "the frame's accepted tables, lookups, catalog and entry candidates" });
+			.holds = "the frame's accepted tables, lookups, catalog and entry roots" });
 		endedByGame({ .name = "DCLF.FrameView.Deltas", .bound = H::Bound::World, .side = H::Side::Game, .count = [] {
 						 const auto& v = Get();
 						 std::size_t seeds = 0;

@@ -59,7 +59,7 @@ namespace DCLF::Features::Fades
 			std::uint64_t publication = 0;
 			HeldRetirement<"fade stage's input (retirement)"> retirement;
 			HeldTables<"fade stage's input"> tables;
-			std::shared_ptr<const EntrySpace> candidates;
+			std::shared_ptr<const EntryRoots> entryRoots;
 			std::shared_ptr<FadeScene> scene;
 			FadeFrame frame{};
 			ShadowCameras::Planes camera;  // no active planes when there is no camera
@@ -187,7 +187,7 @@ namespace DCLF::Features::Fades
 			input->sceneFrame = arm.sceneFrame;
 			if (!arm.observer)
 				input->previousStamp = Direct::MainStampBefore(arm.sceneFrame);
-			input->candidates = view.GetEntryCandidates();
+			input->entryRoots = view.GetEntryRoots();
 			input->publication = view.InstalledSequence();
 			input->retirement = view.InstalledRetirement();
 			input->scene = SharedSceneOf(*scene);
@@ -444,7 +444,7 @@ namespace DCLF::Features::Fades
 			frame->decalFade = a_input.decalFade;
 			frame->tables = a_input.tables;
 			frame->retirement = a_input.retirement;
-			frame->candidates = a_input.candidates;
+			frame->entryRoots = a_input.entryRoots;
 			frame->storage = std::shared_ptr<const void>(a_storage, [](const void* a_owned) { GiveBackStorage(static_cast<FrameStorage*>(const_cast<void*>(a_owned))); });
 			return frame;
 		}

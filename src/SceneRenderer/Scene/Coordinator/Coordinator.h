@@ -52,7 +52,6 @@
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "SceneRenderer/Scene/Model/SceneSet.h"
 #include "SceneRenderer/Scene/Channels.h"
-#include "SceneRenderer/Scene/Coordinator/EntrySpaceTable.h"
 // clang-format on
 
 namespace DCLF
@@ -66,7 +65,7 @@ namespace DCLF
 namespace SceneRenderer
 {
 	struct FrameGlobals;
-	struct EntrySpace;
+	struct EntryRoots;
 	struct PipelineCatalog;
 }
 
@@ -78,7 +77,7 @@ namespace SceneRenderer
 #include "SceneRenderer/Scene/Coordinator/State/Dependents.h"
 #include "SceneRenderer/Scene/Coordinator/State/Categories.h"
 #include "SceneRenderer/Scene/Coordinator/State/Attach.h"
-#include "SceneRenderer/Scene/Coordinator/State/Candidates.h"
+#include "SceneRenderer/Scene/Coordinator/State/EntryRoots.h"
 #include "SceneRenderer/Scene/Coordinator/State/Placements.h"
 #include "SceneRenderer/Scene/Coordinator/State/Hidden.h"
 #include "SceneRenderer/Scene/Coordinator/State/Events.h"
@@ -117,7 +116,7 @@ namespace SceneRenderer
 	    private CoordinatorDependents,
 	    private CoordinatorCategories,
 	    private CoordinatorAttach,
-	    private CoordinatorCandidates,
+	    private CoordinatorEntryRoots,
 	    private CoordinatorPlacements,
 	    private CoordinatorHidden,
 	    private CoordinatorEvents,
@@ -392,9 +391,8 @@ namespace SceneRenderer
 		 */
 		const void* MirrorSunEntry(const void* a_geometry) const;
 
-		/** @brief Finds the entries whose whole subtree DCLF can own. */
-		void UpdateEntryCandidates(bool a_full);
-		std::uint8_t OwnVerdictOf(RE::BSGeometry* a_geometry) const;
+		/** @brief Judges the entries whose dependents changed, for their roots' verdicts. */
+		void UpdateEntryRoots(bool a_full);
 		static Eligibility::EntryVerdict VerdictOf(const Tracked& a_tracked) { return { a_tracked.slot != kNoObjectSlot, a_tracked.candidateFrame != 0, a_tracked.candidateReason }; }
 		void MarkListedRootDirty(const RE::NiAVObject* a_entry)
 		{

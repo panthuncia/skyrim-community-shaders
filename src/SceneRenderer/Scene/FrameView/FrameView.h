@@ -26,7 +26,7 @@ namespace Snapshot
 namespace SceneRenderer
 {
 	struct FrameGlobals;
-	struct EntrySpace;
+	struct EntryRoots;
 	struct PipelineCatalog;
 
 	/** @brief Render thread. False when a load hold started inside the frame, before its first clear: DCLF submits no epochs then. */
@@ -91,7 +91,7 @@ namespace SceneRenderer::Scene
 			std::shared_ptr<const Lookups> lookups;
 			std::shared_ptr<const PipelineCatalog> catalog;
 			std::uint32_t tablesGeneration = 0;
-			std::shared_ptr<const EntrySpace> entryCandidates;
+			std::shared_ptr<const EntryRoots> entryRoots;
 			std::shared_ptr<const SetSnapshot> claims;
 			bool notDrawing = true;   // as the game half left it
 			std::uint64_t stops = 0;  // the render side's stops the game half had applied
@@ -220,7 +220,7 @@ namespace SceneRenderer::Scene
 		const FrameCapture& GetFrameCapture() const { return frameCapture; }
 		/** @brief Moves on a slot table reset or InvalidateVerdicts. 0 before the first. */
 		std::uint32_t GetTablesGeneration() const { return RenderSide() ? renderFrame->tablesGeneration : frameTablesGeneration; }
-		std::shared_ptr<const EntrySpace> GetEntryCandidates() const { return RenderSide() ? renderFrame->entryCandidates : frameEntryCandidates; }
+		std::shared_ptr<const EntryRoots> GetEntryRoots() const { return RenderSide() ? renderFrame->entryRoots : frameEntryRoots; }
 		const Lookups& GetLookups() const
 		{
 			const auto& lookups = RenderSide() ? renderFrame->lookups : frameLookups;
@@ -311,7 +311,7 @@ namespace SceneRenderer::Scene
 		std::uint64_t ancestorMapPostedGeneration = ~0ull;  // render thread
 		// The first frame after a load catches up every switch and forces a category capture.
 		bool categoryCapturePending = false;
-		std::shared_ptr<const EntrySpace> frameEntryCandidates;
+		std::shared_ptr<const EntryRoots> frameEntryRoots;
 		std::uint32_t frameTablesGeneration = 0;
 		// Pushed at the game half's frame start, taken whole by the render thread's commits and the end of a world.
 		struct RetiredImports

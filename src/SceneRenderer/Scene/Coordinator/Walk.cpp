@@ -1273,8 +1273,8 @@ namespace SceneRenderer::Scene
 			SweepObjectSlots();
 		}
 		{
-			DCLF_ZONE("CS.DCLF.Scene.EntryCandidates");
-			UpdateEntryCandidates(full);
+			DCLF_ZONE("CS.DCLF.Scene.EntryRoots");
+			UpdateEntryRoots(full);
 		}
 #if !defined(CS_RELEASE_PROFILE)
 		if (full)

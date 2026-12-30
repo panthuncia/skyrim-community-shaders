@@ -31,7 +31,7 @@
 
 namespace SceneRenderer
 {
-	struct EntrySpace;
+	struct EntryRoots;
 	struct SceneTables;
 }
 
@@ -83,7 +83,6 @@ namespace SceneRenderer::Draws
 			};
 			std::uint32_t frame = 0;  // the scene frame of the batch the writes follow
 			HeldTables<"visibility writes"> tables;
-			std::shared_ptr<const EntrySpace> candidates;
 			HeldRetirement<"visibility writes (retirement)"> retirement;  // keeps every named node alive until the write
 			std::vector<Write> writes;
 			Writes* next = nullptr;
@@ -105,7 +104,7 @@ namespace SceneRenderer::Draws
 			bool complete = true;                                        // every change fit, so no verdict arrives a frame late
 			HeldRetirement<"visibility batch (retirement)"> retirement;  // keeps the slots the events name theirs until decoded
 			HeldTables<"visibility batch"> tables;
-			std::shared_ptr<const EntrySpace> candidates;
+			std::shared_ptr<const EntryRoots> entryRoots;
 			std::vector<VisibilityEvent> events;
 			Batch* next = nullptr;
 		};
@@ -116,7 +115,7 @@ namespace SceneRenderer::Draws
 			std::uint32_t resetEpoch = 0;
 			HeldRetirement<"armed visibility region (retirement)"> retirement;
 			HeldTables<"armed visibility region"> tables;
-			std::shared_ptr<const EntrySpace> candidates;
+			std::shared_ptr<const EntryRoots> entryRoots;
 		};
 
 		// Render thread. Each region's arm.
@@ -140,12 +139,6 @@ namespace SceneRenderer::Draws
 		std::vector<std::uint32_t> rootWrittenGeneration;
 		std::vector<std::uint8_t> rootWritten, objectWritten;
 		std::vector<const void*> objectWrittenGeometry;
-		// The plain entry roots' last asks, and each object's cached plain entry.
-		std::vector<std::uint8_t> entryWritten;
-		std::vector<std::uint32_t> entryWrittenVersion;
-		const EntrySpace* entryCandidates = nullptr;
-		std::vector<std::uint32_t> objectEntry;
-		std::vector<const void*> objectEntryGeometry;
 		// PrepareWrites' incremental state.
 		std::shared_ptr<void> decodeState;
 		// Any thread. A full write is wanted at first and after writes were dropped. Until a batch of cutFrame, the last camera cut, or later
@@ -157,7 +150,7 @@ namespace SceneRenderer::Draws
 		// Main thread. The tables at the last write pass, and the cut it wrote.
 		HeldTables<"the last visibility write pass"> writtenTables;
 		Api::RootListView writtenRoots;  // valid while writtenTables is held
-		std::shared_ptr<const EntrySpace> writtenCandidates;
+		std::shared_ptr<const EntryRoots> writtenEntryRoots;
 		std::uint32_t cutWritten = 0;
 		std::uint32_t verdictPrunes = 0;     // passes since rootVerdicts was last pruned
 		std::vector<RE::NiAVObject*> chain;  // scratch for a geometry's nodes up to its root

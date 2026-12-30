@@ -900,7 +900,7 @@ namespace SceneRenderer::Direct
 			visibilityResetFrame.compare_exchange_strong(reset, 0, std::memory_order_acq_rel);
 		batch->tables = a_frame.tables;
 		batch->retirement = a_frame.retirement;
-		batch->candidates = a_frame.candidates;
+		batch->entryRoots = a_frame.entryRoots;
 		if (batch->reset) {
 			diff.objectReported.clear();
 			diff.roots.clear();

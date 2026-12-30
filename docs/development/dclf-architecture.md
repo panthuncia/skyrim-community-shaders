@@ -519,6 +519,9 @@ scene recorded on the new ones is adopted. So nothing disappears during a change
 
 DCLF owns every fade root it lists (`Features/Fades/FadeRoots.h`). At `Main::Update`'s entry it writes what the engine's cull would have left on their nodes: `kAccumulated`, the fade, and the tree manager's cull result.
 
+A scene entry whose geometry has no fade root gets only `kAccumulated`: its root counts as in view while a geometry that DCLF draws under it is. This needs every geometry under it to be an object of
+the tables or one that casts no shadow (`Eligibility::Candidate`). The other entries get no verdict from DCLF, and the snapshot tests their animated roots by their bounds (`Snapshot/SideEffects.cpp`).
+
 ### kAccumulated from visibility events
 
 #### What kAccumulated means

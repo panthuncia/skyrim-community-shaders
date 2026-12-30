@@ -111,9 +111,4 @@ namespace SceneRenderer::Eligibility
 			return Ineligible::NotLightingShader;
 		return DeriveInto(a_descriptors, *layer, a_leaf, a_accumulated, true);
 	}
-
-	bool Owned(const EntryVerdict& a_entry, const SceneCapture::LeafView& a_leaf)
-	{
-		return a_entry.record && a_entry.classified && a_entry.reason == Ineligible::None && a_leaf.property;
-	}
 }

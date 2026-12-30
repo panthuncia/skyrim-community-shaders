@@ -239,7 +239,7 @@ namespace SceneRenderer::Scene
 			.geometries = tables.geometries.size(),
 			.pipelines = tables.pipelines.size(),
 			.materials = tables.materials.size(),
-			.entryCandidates = entryCandidatesGeneration,
+			.entryRoots = entryRootsGeneration,
 			.streamRows = tables.streamStamp,
 			.lookups = lookups.ChangeKey(),
 			.catalog = lookupsCatalog.get(),

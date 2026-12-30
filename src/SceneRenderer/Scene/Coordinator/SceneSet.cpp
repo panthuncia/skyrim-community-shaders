@@ -703,7 +703,7 @@ namespace SceneRenderer::Scene
 		publication->lookups = publishedLookups;
 		LatestScene().Publish(std::make_shared<const PublishedScene>(PublishedScene{ publication->tables, publication->lookups }));
 		publication->catalog = publishedCatalog;
-		publication->entryCandidates = entryCandidates;
+		publication->entryRoots = entryRoots;
 		deltas.eventNs = std::exchange(unpublishedNs, 0);
 		deltas.eventFrame = std::exchange(unpublishedFrame, 0u);
 		++pumpStats.published;
