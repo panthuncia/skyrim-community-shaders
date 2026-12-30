@@ -38,13 +38,6 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 		// Render thread.
 		std::uint32_t faceLodRoots = kReflectAll;
 
-		struct FaceStats
-		{
-			std::uint32_t drawn = 0, noSky = 0, left = 0, submitFailed = 0;
-			std::string leftWhy;  // the last reason a face was not drawn
-		};
-		FaceStats faceStats;
-
 		/**
 		 * @brief BSCubeMapCamera::SetFace's world rotations (AE 107563, SE 100722), by rows. The columns are the view direction, up and right in
 		 * D3D's cube map order (+X, -X, +Y, -Y, +Z, -Z).
@@ -131,6 +124,13 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 			return log;
 		}
 
+		void NoteLeft(std::string a_why)
+		{
+			auto& report = FrameState().report;
+			++report.left;
+			report.leftWhy = std::move(a_why);
+		}
+
 		/**
 		 * @brief Draws a face's sky, then DCLF's LOD camera after CS's reflection prepasses (Deferred). A face without a sky is cleared to a_clear and
 		 * holds only its LOD: with a_noSky (bReflectSky off), and where the sky shows nothing, as in an interior. False, reported, when not drawn.
@@ -146,9 +146,8 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 				Family::PassResult result;
 				run = Sky::PrepareFace(view, result, why);
 				if (!run) {
-					++faceStats.left;
 					Refusals().Report(result, fmt::format("face {}", a_face), why);
-					faceStats.leftWhy = std::move(why);
+					NoteLeft(std::move(why));
 					return false;
 				}
 			}
@@ -164,11 +163,10 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 			if (cleared)
 				ClearFace(a_face, a_clear);
 			else if (!Sky::SubmitFace(std::move(run), inputs))
-				++faceStats.submitFailed;
+				++FrameState().report.submitsFailed;
 			faceOriented(camera, a_face, true);
 			globals::deferred->EndReflectionFace();
-			++faceStats.drawn;
-			faceStats.noSky += cleared ? 1u : 0u;
+			++FrameState().report.drawn;
 			return true;
 		}
 
@@ -238,20 +236,20 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 			const CubeView view{ .translate = face.translate, .scale = face.scale, .frustum = face.frustum, .port = face.port };
 			faceLodRoots = face.lodRoots;
 			if (!face.plain && !face.noSky) {
-				++faceStats.left;
-				faceStats.leftWhy = "a face with silhouettes, which CS does not draw";
-				Refusals().Report(fmt::format("face {}", face.face), faceStats.leftWhy);
+				constexpr auto* kWhy = "a face with silhouettes, which CS does not draw";
+				Refusals().Report(fmt::format("face {}", face.face), kWhy);
+				NoteLeft(kWhy);
 				result.refused |= 1u << face.face;
 				continue;
 			}
 			if (owned != (kLodRoots | kTreeRoot)) {
-				++faceStats.left;
-				faceStats.leftWhy = fmt::format("DCLF cannot draw its LOD roots yet (it can draw {:#x})", owned);
+				auto why = fmt::format("DCLF cannot draw its LOD roots yet (it can draw {:#x})", owned);
 				// The face keeps its last picture. A load's hold waits for it, unless what is missing cannot be built. Outside a hold it is an error,
 				// unless what is missing is still building.
 				const std::uint32_t missing = (kLodRoots | kTreeRoot) & ~owned;
 				if (missing & ~(LoadHold::Active() ? failed : waiting))
-					LoadHold::NoteUndrawable(LoadHold::View::Reflection, fmt::format("reflection face {}: {}", face.face, faceStats.leftWhy));
+					LoadHold::NoteUndrawable(LoadHold::View::Reflection, fmt::format("reflection face {}: {}", face.face, why));
+				NoteLeft(std::move(why));
 				// The view's coverage starts from the targets it learns here.
 				ShadowCameras::Camera camera;
 				(void)FaceViewOf(view, face.face, CubeSize(), camera);
@@ -264,10 +262,4 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 		return result;
 	}
 
-	std::string TakeReport()
-	{
-		const auto s = std::exchange(faceStats, {});
-		return fmt::format("[DCLF] reflection faces: {} drawn ({} without the sky), {} sky submits failed{}, {} not drawn{}\n", s.drawn, s.noSky, s.submitFailed,
-			s.submitFailed ? " <- FAILED" : "", s.left, s.leftWhy.empty() ? std::string() : fmt::format(" (last: {})", s.leftWhy));
-	}
 }

@@ -64,7 +64,7 @@ namespace SceneRenderer
 	}
 
 	IndirectDraws::ViewPipelineCounts IndirectDraws::ResolveViewPipelines(Api::ViewSetId a_view, const SceneTables& a_tables, const PipelineCatalog* a_catalog,
-		std::span<const std::uint8_t> a_wanted, bool a_programs)
+		std::span<const std::uint8_t> a_wanted)
 	{
 		auto& state = impl->View(a_view);
 		const std::uint64_t leftOut = state.techniquesLeftOut.load(std::memory_order_relaxed);
@@ -72,7 +72,7 @@ namespace SceneRenderer
 		const std::uint32_t generation = Scene::FrameView::Get().GetTablesGeneration();
 		const std::uint64_t revision = a_catalog ? a_catalog->revision : 0;
 		if (const auto& last = state.resolved; last && last->tablesGeneration == generation && last->pipelinesStamp == a_tables.pipelinesStamp &&
-											   last->catalogRevision == revision && last->leftOut == leftOut && last->targets == state.targets && last->programs == a_programs &&
+											   last->catalogRevision == revision && last->leftOut == leftOut && last->targets == state.targets &&
 											   last->used == a_tables.usedPipelineBits && std::ranges::equal(last->wanted, a_wanted))
 			return last->counts;
 		ViewPipelineCounts counts;
@@ -83,15 +83,13 @@ namespace SceneRenderer
 				continue;
 			++counts.slots;
 			used.insert(key);
-			const auto* entry = a_programs && a_catalog ? a_catalog->FindForward(key) : nullptr;
-			counts.programs += entry ? 1u : 0u;
 			counts.ready += ForwardPipelineOf(a_catalog, key, state.targets).valid() ? 1u : 0u;
 		}
 		if (used != state.forwardKeys) {
 			DrawPipelines::Get().PostUsedForwardKeys(a_view, false, used.values());
 			state.forwardKeys = std::move(used);
 		}
-		state.resolved = ViewEpochState::ResolvedPipelines{ generation, a_tables.pipelinesStamp, revision, leftOut, state.targets, a_programs, a_tables.usedPipelineBits,
+		state.resolved = ViewEpochState::ResolvedPipelines{ generation, a_tables.pipelinesStamp, revision, leftOut, state.targets, a_tables.usedPipelineBits,
 			std::vector<std::uint8_t>(a_wanted.begin(), a_wanted.end()), counts };
 		return counts;
 	}
@@ -274,7 +272,7 @@ namespace SceneRenderer
 	}
 
 	IndirectDraws::ViewSubmit IndirectDraws::Impl::CommitHostedView(ViewKind a_view, std::uint32_t a_epoch, const IndirectDraws::ViewListed& a_listed,
-		std::span<const ViewFace> a_faces, std::uint32_t* a_drawn, std::array<std::uint64_t, 2>* a_nullTextures)
+		std::span<const ViewFace> a_faces)
 	{
 		auto& commit = hostedCommit;
 		// Only inside the host's commit, before its recording is submitted.
@@ -301,12 +299,8 @@ namespace SceneRenderer
 			rows = ViewFaceRows(a_view, *shape, owners);
 		}
 		DCLF_ZONE("CS.DCLF.HostedView.CommitView");
-		const std::uint32_t drawn = CommitView(*shape, a_faces, a_listed.inputs, trees ? &rows : nullptr);
+		CommitView(*shape, a_faces, a_listed.inputs, trees ? &rows : nullptr);
 		commit.drawn |= 1u << a_epoch;
-		if (a_drawn)
-			*a_drawn = drawn;
-		if (a_nullTextures && ownFrame)
-			*a_nullTextures = state.nullTextures;
 		return ViewSubmit::Submitted;
 	}
 
@@ -410,13 +404,13 @@ namespace SceneRenderer
 	}
 
 	IndirectDraws::ViewSubmit IndirectDraws::SubmitViewEpoch(Api::ViewSetId a_view, std::uint32_t a_epoch, const ViewListed& a_listed,
-		std::span<const ViewFace> a_faces, std::uint32_t* a_drawn, std::array<std::uint64_t, 2>* a_nullTextures)
+		std::span<const ViewFace> a_faces)
 	{
 		const auto& epochs = ViewEpochsOf(a_view);
 		const std::uint32_t epoch = epochs.epochs[a_epoch];
 		// The host's recording carries a hosted epoch's passes. In CPU mode the depth site draws the view.
 		if (EpochTraitsOf(epoch).hostedBy != kNoEpoch) {
-			const auto submitted = impl->CommitHostedView(a_view, epoch, a_listed, a_faces, a_drawn, a_nullTextures);
+			const auto submitted = impl->CommitHostedView(a_view, epoch, a_listed, a_faces);
 			// A GPU-driven frame posts only first person, whose forward part the CPU draws.
 			const bool posted = Draws::CpuFrame() || TraitsOf(a_view).OverMainView();
 			if (!posted || submitted != ViewSubmit::Submitted || a_faces.empty())
@@ -452,14 +446,13 @@ namespace SceneRenderer
 		const bool trees = !a_faces.empty() && TraitsOf(a_view).trees;
 		if (trees)
 			rows = impl->ViewFaceRows(a_view, *shape, owners.List());
-		std::uint32_t drawn = 0;
 		// The CPU draws first person's forward part. Its run is handed to the epoch's late pass ahead of execution.
 		const bool handedOff = a_faces.empty() && TraitsOf(a_view).OverMainView() && Direct::FirstPersonColourReached();
 		RunEpochWork(a_view, Api::ViewPoint::EpochBefore, &owners.List());
 		const bool ok = RenderGraphRuntime::Get().ExecuteEpoch(epochs.segments[a_epoch], [&](org::RenderGraph&) {
 			RunEpochWork(a_view, Api::ViewPoint::EpochCommit);
 			if (!a_faces.empty())
-				drawn = impl->CommitView(*shape, a_faces, a_listed.inputs, trees ? &rows : nullptr);
+				impl->CommitView(*shape, a_faces, a_listed.inputs, trees ? &rows : nullptr);
 			else if (const auto& frame = revision.shape.view; frame && frame->latch) {
 				// Without faces nothing commits the view's latch, and a pass that reads it must not get an earlier submission's values.
 				frame->latch->Zero(org::host::CurrentRun(*RenderGraphRuntime::Get().Host()));
@@ -471,10 +464,6 @@ namespace SceneRenderer
 			Direct::ForwardHandOffCancel();
 		if (!ok)
 			return ViewSubmit::Failed;
-		if (a_drawn)
-			*a_drawn = drawn;
-		if (a_nullTextures && ownFrame)
-			*a_nullTextures = state.nullTextures;
 		return ViewSubmit::Submitted;
 	}
 

@@ -22,7 +22,6 @@ namespace DCLF::Features::Reflection
 	/** @brief Render thread. */
 	struct ReflectionFrame
 	{
-		std::uint32_t lodSlots = 0, programsReady = 0, pipelinesReady = 0;
 		// Until Execute takes them.
 		struct Face
 		{
@@ -37,14 +36,15 @@ namespace DCLF::Features::Reflection
 		// The last captured face's (ReflectionFaces::LodRoots). The next frame's faces draw only their LOD.
 		std::uint32_t lodRoots = ReflectionFaces::kReflectAll;
 		// Since the last report.
-		std::uint32_t facesCaptured = 0, updates = 0, epochs = 0, facesDrawn = 0;
-		std::array<std::uint32_t, 6> skipped{};       // not drawable, not covered (DecideCoverage), no faces, stale inputs, no resources, the epoch failed
-		std::array<std::uint64_t, 2> nullTextures{};  // the registers the epochs' frame records left null
-		// The last Execute's frame, and the faces captured after it (expected none).
-		std::uint32_t executedFrame = ~0u, lateFaces = 0;
+		struct ReportCounts
+		{
+			std::uint32_t drawn = 0, left = 0, submitsFailed = 0;
+			std::uint32_t lodLeft = 0, epochsFailed = 0;
+			std::string leftWhy, lodLeftWhy;  // the last reasons a face or the faces' LOD was not drawn
+		} report;
 	};
 
-	/** @brief Render thread. The report reads and resets its counters. */
+	/** @brief Render thread. The report line reads and resets its counters. */
 	inline ReflectionFrame& FrameState()
 	{
 		static ReflectionFrame frame;

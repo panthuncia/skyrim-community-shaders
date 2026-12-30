@@ -7,7 +7,6 @@
 #include <array>
 #include <cstdint>
 #include <span>
-#include <string>
 
 namespace RE
 {
@@ -66,9 +65,6 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 
 	/** @brief Draws each face with its sky and LOD, or with its LOD on the clear colour while bReflectSky is off. Render thread. */
 	DrawnFaces DrawRecorded(std::span<const ::RenderGraph::Engine::Native::WaterEffects::Face> a_faces);
-
-	/** @brief Since the last call. */
-	std::string TakeReport();
 
 	/** @brief Values match Api::ViewRootBit. */
 	enum RootBits : std::uint32_t
