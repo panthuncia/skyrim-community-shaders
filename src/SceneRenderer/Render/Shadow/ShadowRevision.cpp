@@ -64,7 +64,6 @@ namespace SceneRenderer
 
 	void ShadowEngine::MixShapesKey(const RevisionMake& a_make, Draws::ShapesKeyMixer& a_mixer) const
 	{
-		auto& group = a_mixer.group;
 		auto mix = [&a_mixer](std::uint64_t a_value) { a_mixer.Mix(a_value); };
 		auto ptr = [&a_mixer](const void* a_pointer) { a_mixer.Ptr(a_pointer); };
 		auto raw = [&a_mixer]<class T>(const T& a_value) { a_mixer.Raw(a_value); };
@@ -72,9 +71,7 @@ namespace SceneRenderer
 		const auto& producer = owner.producer;
 		const auto& inputs = producer.inputs;
 		const auto& latches = producer.latches;
-		group = ImplProducer::kKeyPipelines;
 		a_mixer.Fields(revisionScratch.indirect);
-		group = ImplProducer::kKeyShadow;
 		if (const auto& s = inputs.shadow) {
 			ptr(s.get());
 			raw(latches.shadow);
@@ -90,7 +87,6 @@ namespace SceneRenderer
 		for (const auto active : producer.recentActiveViews)
 			mix(active);
 		mix(inputs.shadowHoldableViews);
-		group = ImplProducer::kKeyBound;
 		mix(owner.shadowBoundOutgrown);
 	}
 

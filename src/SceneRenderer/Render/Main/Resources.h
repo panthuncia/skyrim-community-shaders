@@ -49,12 +49,12 @@ namespace SceneRenderer::Draws
 	/** @brief The sequences' and Z-prepass buckets' layout. It grows in powers of two past the scene's draw bound, so calls are rarely re-recorded. */
 	struct MainLayout
 	{
-		// Z-prepass plain draws: each pipeline slot's bucket range per phase, and the count words the buckets take.
-		std::vector<std::uint32_t> zBucketCapacity, zBucketFirst;
+		// Z-prepass plain draws: each pipeline slot's bucket capacity per phase, and the count words the buckets take.
+		std::vector<std::uint32_t> zBucketCapacity;
 		std::uint64_t zBucketsLayout = 0;
 		std::uint32_t buckets = 0;
 		// Draws per draw range, draws per decal sub-range, and the number of decal sub-ranges.
-		std::uint32_t sequenceDraws = 0, sequenceDecals = 0;
+		std::uint32_t sequenceDraws = kInitialSequenceDraws, sequenceDecals = kInitialDecalDraws;
 		std::uint32_t decalRanges = kDecalGroups;
 		// The draws each pipeline slot's objects can produce, rounded up to a power of two when they grow.
 		std::vector<std::uint32_t> slotCapacity;
@@ -67,7 +67,6 @@ namespace SceneRenderer::Draws
 		std::uint32_t refractionCapacity = 0;
 		bool operator==(const MainLayout&) const = default;
 	};
-	MainLayout InitialMainLayout();
 
 	/** @brief The main epochs' resources that the display does not size. */
 	struct SizelessResources
@@ -196,8 +195,8 @@ namespace SceneRenderer::Draws
 		std::vector<PlainBucket> terrain;
 		// The sorted half ranks decals by engine ordinal, so the order is stable.
 		std::vector<PlainBucket> decals;
-		// Each deferred range's buckets in draw order: by stencil reference, then set index. Their map sections follow the decals'
-		// (DeferredMapHeaderWord), their count words the decal buckets'.
+		// Each deferred range's buckets in draw order: by stencil reference, then set index. A later epoch draws them. Their map sections
+		// follow the decals' (DeferredMapHeaderWord), their count words the decal buckets'.
 		std::array<std::vector<DeferredCall>, kDeferredRanges> deferred;
 		bool operator==(const PlainBucketPlan&) const = default;
 		std::uint32_t DeferredBuckets() const
@@ -214,6 +213,10 @@ namespace SceneRenderer::Draws
 		std::uint32_t MainCountWord(std::size_t a_bucket) const { return static_cast<std::uint32_t>(a_bucket); }
 	};
 	void PlanPlainBuckets(const MainLayout& a_layout, const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, PlainBucketPlan& a_out);
+	inline bool DeferredRangeDrawn(const PassFrame& a_frame, std::uint32_t a_range)
+	{
+		return a_range < kDeferredRanges && a_frame.plainPlan && !a_frame.plainPlan->deferred[a_range].empty();
+	}
 	/** @brief The map header word with range a_range's bucket count. Must match BuildDrawsCS.hlsl. */
 	inline constexpr std::uint32_t DeferredMapHeaderWord(std::uint32_t a_range) { return 4 + a_range; }
 	static_assert(DeferredMapHeaderWord(kDeferredRanges - 1) < kPlainMapHeaderWords);
@@ -237,28 +240,6 @@ namespace SceneRenderer::Draws
 		float minDepth = 0.0f, maxDepth = 1.0f;
 		bool operator==(const MainViewport&) const = default;
 	};
-
-	struct MainShapeInputs
-	{
-		bool depthOnly = false;
-		std::uint32_t sequenceDraws = 0, sequenceDecals = 0;
-		std::shared_ptr<const PlainBucketPlan> plainPlan;
-		std::array<std::uint32_t, kTerrainGroups> terrainCapacity{};
-		std::uint32_t forwardCapacity = 0;
-		std::uint32_t refractionCapacity = 0;
-		MainViewport viewport;
-		rhi::DescriptorHeapHandle resourceHeap{}, samplerHeap{};
-		IndirectState indirect{};
-		std::array<std::shared_ptr<const FamilyPipelines>, Extensions::kDrawFamilies> families{};
-		std::shared_ptr<const org::LatchBlock> latch;
-		MainLatchLayout latchLayout;
-		std::vector<PassFrame::ZCall> zCalls;
-		std::shared_ptr<const ZBucketPlan> zPlan;
-		LatchedList latched;
-	};
-	/** @brief A segment's shape inputs from the layout. The caller fills the latch and descriptor heaps. */
-	MainShapeInputs MainShapeInputsOf(const MainLayout& a_layout, bool a_depthOnly);
-	std::shared_ptr<PassFrame> MakeMainShape(const MainShapeInputs& a_in);
 
 	/** @brief The pipelines a main pass draws a draw family with, null for nothing, and its row's ref. */
 	struct FamilyPrepared

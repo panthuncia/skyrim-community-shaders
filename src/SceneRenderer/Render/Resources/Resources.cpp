@@ -163,14 +163,6 @@ namespace SceneRenderer::Draws
 		return { kInitialShadowViewSlots, kInitialShadowKeySlots, kInitialShadowRasterStates, kInitialSunProcesses };
 	}
 
-	MainLayout InitialMainLayout()
-	{
-		MainLayout layout;
-		layout.sequenceDraws = kInitialSequenceDraws;
-		layout.sequenceDecals = kInitialDecalDraws;
-		return layout;
-	}
-
 	namespace
 	{
 		/** @brief The slot's share of the scene draw bound, and the pipeline whose Z-prepass bucket it counts toward (none for decals). */
@@ -505,7 +497,7 @@ namespace SceneRenderer
 		a_state.preparePortalQueries = kPreparePortalQueries.Get();
 		a_state.decalSort = kDecalSort.Get();
 		// RequireMain grows them to the scene's draw bound.
-		const MainLayout firstLayout = InitialMainLayout();
+		const MainLayout firstLayout{};
 		a_state.sequences = MakeVersioned(CreateWords(SequenceSlots(firstLayout.sequenceDraws, firstLayout.sequenceDecals, firstLayout.decalRanges) * sizeof(DrawSequence) / 4,
 											  true, "cs.dclf.sequences"),
 			{ .extent = { 0, sizeof(DrawSequence), 4 }, .policy = org::services::GrowthPolicy::Headroom(0) });
@@ -691,10 +683,7 @@ namespace SceneRenderer
 
 	void IndirectDraws::Impl::ReserveMainLatch(std::uint32_t a_cascades, std::uint32_t a_shadowVolumes, std::uint32_t a_buckets, std::uint32_t a_plainMapWords)
 	{
-		auto& latches = producer.latches;
-		auto& layout = latches.main;
-		if (!latches.mainLaidOut)
-			return;
+		auto& layout = producer.latches.main;
 		GrowTo(layout.plainMapWords, a_plainMapWords, "words in the main latch's bucket map", 256);
 		GrowTo(layout.buckets, a_buckets, "Z-prepass buckets in the main latch", 64);
 		GrowTo(layout.cascades, a_cascades, "sun cascades in the main latch");
@@ -951,7 +940,7 @@ namespace SceneRenderer
 			if (!slot) {
 				static std::uint32_t logged = 0;
 				if (logged++ < 4)
-					logger::warn("[DCLF] kPOST_ZPREPASS_COPY has no declared slot; {} {}", KeyGroupName(ViewSlotOf(a_kind).keyGroup), LeftOutPhrase(false));
+					logger::warn("[DCLF] kPOST_ZPREPASS_COPY has no declared slot; {} {}", TraitsOf(a_kind).name, LeftOutPhrase(false));
 				return false;
 			}
 			r.target = std::move(slot);

@@ -6,13 +6,8 @@
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 
-
 namespace SceneRenderer::Draws
 {
-	/** @brief Visits the geometry slots an object draws, its own or its chain's, in BuildDrawsCS's order. */
-	template <class F>
-	void ForEachDrawnGeometry(const SceneTables& a_tables, std::uint32_t a_firstSlot, std::uint32_t a_ranges, F&& a_draw);
-
 	/** @brief What the buffer versions a_sealed names can hold. The payload holds all its records, so those are unbounded. */
 	inline SceneFit SceneFitOf(const NamedVersions& a_sealed, const SceneBuffers& a_scene, std::uint64_t a_objectBuffers)
 	{
@@ -39,6 +34,7 @@ namespace SceneRenderer::Draws
 		return true;
 	}
 
+	/** @brief Visits the geometry slots an object draws, its own or its chain's, in BuildDrawsCS's order. */
 	template <class F>
 	void ForEachDrawnGeometry(const SceneTables& a_tables, std::uint32_t a_firstSlot, std::uint32_t a_ranges, F&& a_draw)
 	{

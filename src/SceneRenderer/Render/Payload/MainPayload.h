@@ -13,63 +13,13 @@
 
 namespace SceneRenderer::Draws
 {
-	/** @brief Emits the rows a table at a_contentEpoch lacks. Rows past a_capacity wait for the table to grow. Returns the rows sent. */
-	template <class Row, class Emit>
-	std::size_t EmitMainRows(const KeptView<Row>& a_rows, std::uint64_t a_contentEpoch, std::uint64_t a_capacity, Emit&& a_emit)
-	{
-		return a_rows.Emit(a_contentEpoch, a_emit, static_cast<std::size_t>(a_capacity)) / sizeof(Row);
-	}
 	/** @brief A material row is journalled in four parts, since engine controllers move an animated material every frame. */
 	inline constexpr std::size_t kMaterialRowParts = 4;
 	static_assert(kMaterialRowBytes % kMaterialRowParts == 0 && kMaterialRowVS % (kMaterialRowBytes / kMaterialRowParts) == 0 &&
 				  kMaterialRowPS % (kMaterialRowBytes / kMaterialRowParts) == 0 && kMaterialRowHeader % (kMaterialRowBytes / kMaterialRowParts) == 0);
 
-	/** @brief EmitMainRows for rows journalled by part. Returns the parts sent. */
-	template <class Row, class Emit>
-	std::size_t EmitMainRowParts(const KeptView<Row>& a_rows, std::size_t a_parts, std::uint64_t a_contentEpoch, std::uint64_t a_capacity, Emit&& a_emit)
-	{
-		if (!a_rows.elements)
-			return 0;
-		const auto& rows = *a_rows.elements;
-		const std::size_t partBytes = sizeof(Row) / a_parts;
-		const std::uint64_t capacity = a_capacity * a_parts;
-		const std::byte* pending = nullptr;
-		std::size_t pendingBytes = 0, pendingOffset = 0, sent = 0;
-		const auto flush = [&] {
-			if (pendingBytes)
-				a_emit(static_cast<const void*>(pending), pendingBytes, pendingOffset);
-			pendingBytes = 0;
-		};
-		a_rows.changes.ForEachRun(a_contentEpoch, rows.size() * a_parts, [&](std::uint64_t a_first, std::uint64_t a_count) {
-			if (a_first >= capacity)
-				return;
-			a_count = std::min(a_count, capacity - a_first);
-			for (std::uint64_t part = a_first; part < a_first + a_count;) {
-				const std::uint64_t r = part / a_parts;
-				const std::uint64_t partsEnd = std::min(a_first + a_count, (r + 1) * a_parts);
-				const std::byte* data = reinterpret_cast<const std::byte*>(&rows[static_cast<std::size_t>(r)]) + (part % a_parts) * partBytes;
-				const std::size_t bytes = static_cast<std::size_t>(partsEnd - part) * partBytes, offset = static_cast<std::size_t>(part * partBytes);
-				if (pendingBytes && pending + pendingBytes == data && pendingOffset + pendingBytes == offset) {
-					pendingBytes += bytes;
-				} else {
-					flush();
-					pending = data;
-					pendingBytes = bytes;
-					pendingOffset = offset;
-				}
-				sent += static_cast<std::size_t>(partsEnd - part);
-				part = partsEnd;
-			}
-		});
-		flush();
-		return sent;
-	}
 	struct MainInputs
 	{
-		std::uint32_t frameNumber = 0;
-		bool depthOnly = false;
-		std::uint32_t vsFrameMask = 0, psFrameMask = 0;  // supplied by the commit
-		std::array<std::uint32_t, kDecalGroups> decalCount{};
 		ResourceAddresses addresses{};
 		std::uint32_t tablesGeneration = 0;
 		// The oldest content epoch any backing holds, which the journals keep changes back to. ~0 means none.
@@ -77,7 +27,7 @@ namespace SceneRenderer::Draws
 		std::uint64_t materialRowsOldestContentEpoch = 0, pipelineRowsOldestContentEpoch = 0;
 	};
 
-	/** @brief What one main build makes, for both segments. Immutable once the build hands it over. The builder reuses one that nobody holds. */
+	/** @brief What one main build makes, for both segments. Immutable once the build hands it over. */
 	struct MainPayload
 	{
 		MainInputs inputs;
@@ -100,24 +50,5 @@ namespace SceneRenderer::Draws
 		std::uint32_t residentResyncs = 0;
 		std::uint32_t residentResyncReasons = 0;  // bit k: kResyncReasons' k
 		std::uint32_t residentDecalRetakes = 0;   // builds whose decal groups' counts moved
-
-		void Reset()
-		{
-			inputs = {};
-			geometryDraws.Reset();
-			streamRows = {};
-			materialRows.Reset();
-			pipelineRows.Reset();
-			resident.Reset();
-			for (auto& product : products)
-				product.reset();
-			streams.reset();
-			objectState.clear();
-			decalCount = {};
-			frameRegisters = {};
-			decalsDrawn = 0;
-			residentDraws = residentUndrawable = 0;
-			residentResyncs = residentResyncReasons = residentDecalRetakes = 0;
-		}
 	};
 }

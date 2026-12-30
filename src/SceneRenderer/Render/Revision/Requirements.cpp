@@ -175,8 +175,6 @@ namespace SceneRenderer
 		const auto& drawBound = producer.drawBound;
 		std::uint32_t draws = drawBound.Draws();
 		auto& layout = producer.mainLayout;
-		if (!std::exchange(producer.mainLayoutMade, true))
-			layout = InitialMainLayout();
 		const auto& shrink = PooledBackings::Shrink();
 		// In powers of two, so the recorded plain draws change only when the buckets grow.
 		const auto slots = static_cast<std::uint32_t>(tables.pipelines.size());
@@ -191,27 +189,16 @@ namespace SceneRenderer
 				moved |= std::exchange(layout.zBucketCapacity[p], 0u) != 0;  // the slot may have held a key that had a bucket
 		}
 		moved |= TableSizes::FitRanges(layout.zBucketCapacity, needs, org::services::GrowthPolicy::Doubling(), shrink);
-		if (moved) {
-			layout.zBucketFirst.resize(layout.zBucketCapacity.size());
-			std::uint64_t first = 0;
-			for (std::size_t p = 0; p < layout.zBucketCapacity.size(); ++p) {
-				layout.zBucketFirst[p] = static_cast<std::uint32_t>(first);
-				first += layout.zBucketCapacity[p];
-			}
-			draws = static_cast<std::uint32_t>(std::max<std::uint64_t>(draws, std::min<std::uint64_t>(first, UINT32_MAX)));
+		if (moved)
 			++layout.zBucketsLayout;
-		} else if (!layout.zBucketFirst.empty()) {
-			draws = std::max(draws, layout.zBucketFirst.back() + layout.zBucketCapacity.back());
-		}
 		// Each terrain group 1 bucket has a twin for its near blocks.
-		std::uint64_t terrainTwins = 0, terrainSlots = 0;
-		for (std::uint32_t p = 0; p < slots; ++p)
-			if (RasterTerrainGroup(tables.pipelines[p].rasterFlags) == 1) {
-				terrainTwins += layout.zBucketCapacity[p];
-				++terrainSlots;
-			}
+		std::uint64_t phaseDraws = 0, terrainSlots = 0;
+		for (std::uint32_t p = 0; p < slots; ++p) {
+			const bool twin = RasterTerrainGroup(tables.pipelines[p].rasterFlags) == 1;
+			phaseDraws += std::uint64_t(layout.zBucketCapacity[p]) * (twin ? 2 : 1);
+			terrainSlots += twin;
+		}
 		const std::uint64_t mainDraws = GrowSlotRanges(layout, drawBound, tables);
-		const std::uint64_t phaseDraws = (layout.zBucketFirst.empty() ? 0ull : std::uint64_t(layout.zBucketFirst.back()) + layout.zBucketCapacity.back()) + terrainTwins;
 		const std::uint64_t terrainRange = std::uint64_t(layout.terrainCapacity[0]) + layout.terrainCapacity[1] +
 		                                   std::accumulate(layout.deferredCapacity.begin(), layout.deferredCapacity.end(), std::uint64_t{ 0 });
 		draws = static_cast<std::uint32_t>(std::min<std::uint64_t>(std::max<std::uint64_t>({ draws, phaseDraws, terrainRange, mainDraws }), UINT32_MAX));
@@ -334,11 +321,8 @@ namespace SceneRenderer
 	{
 		const auto& latches = producer.latches;
 		const auto& handles = producer.latchHandles;
-		if (!handles)
-			return;
 		// A new layout gets a new block, so a frame in flight never reads one laid out anew.
-		if (latches.mainLaidOut)
-			SceneBufferSet::Require(a_build, handles.main, latches.main.Bytes(), LatchLayoutKey(latches.main));
+		SceneBufferSet::Require(a_build, handles.main, latches.main.Bytes(), LatchLayoutKey(latches.main));
 		// Shared by every frame slot and zeroed once.
 		if (latches.shadowLaidOut) {
 			SceneBufferSet::Require(a_build, handles.shadow, latches.shadow.Bytes(), LatchLayoutKey(latches.shadow));

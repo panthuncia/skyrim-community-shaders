@@ -243,16 +243,14 @@ namespace SceneRenderer
 			mainRegion.begun = false;
 		MainInputs in;
 		if (buildMain) {
-			in.frameNumber = a_frame;
 			// Every address comes from the sealed set, since a draw that reads a version released after a growth loses the device.
 			NamedAddressesOf(*a_sealed, *from.main, a_frame, in.addresses);
 			in.addresses.sequenceDecals = a_layout->sequenceDecals;
-			in.addresses.frameConstants = from.main->frameConstantsAddress;
 			in.tablesGeneration = a_generation;
 			in.materialRowsOldestContentEpoch = oldest(PayloadPart::MaterialRows);
 			in.pipelineRowsOldestContentEpoch = oldest(PayloadPart::PipelineRows);
 			in.inputsOldestContentEpoch = oldest(PayloadPart::Inputs);
-			out->main = AcquirePayload();
+			out->main = std::make_shared<MainPayload>();
 		}
 		const bool buildShadow = buildMain && from.ahead.shadow && from.shadow && from.shadow->scene && a_tables->shadowTechnique.size() == a_tables->objects.size();
 		ResourceAddresses shadowAddresses;
@@ -260,13 +258,13 @@ namespace SceneRenderer
 			NamedAddressesOf(*a_sealed, *from.shadow, a_frame, shadowAddresses);
 		// Stage 0 makes the stream views and the participants' shared halves. The main build reads the stream views only in Finish, so the
 		// two stages can overlap.
-		std::optional<Draws::MainBuildStages> mainBuild;
+		std::optional<Draws::MainBuild> mainBuild;
 		if (buildMain)
 			mainBuild.emplace(in, *a_tables, a_lookups, *out->main, mainRows, mainRegion);
 		const AheadBuild build{ *out, from.ahead, buildShadow ? &shadowAddresses : nullptr, *a_tables, a_lookups, a_generation, a_frame, mainRegion };
 		const auto stage = [&](std::size_t a_stage) {
 			if (a_stage == 0) {
-				out->streams = MakeStreamViews(objectStore, extrasStore, geometryStore, oldestTables, a_tables, *a_tables, a_generation, a_frame);
+				out->streams = MakeStreamViews(objectStore, extrasStore, geometryStore, oldestTables, a_tables, a_generation, a_frame);
 				// Every shared half must be followed by BuildPayload.
 				if (buildMain)
 					for (auto* participant : participants)
@@ -395,7 +393,7 @@ namespace SceneRenderer
 			sourceKeepsLeft = false;
 		else if (sourceKeepsLeft && PayloadPools::ReleaseKeeps())
 			sourceKeepsLeft = false;
-		ResetIdlePayloads();
+		shadowEngine->ResetIdleShadowPayloads();
 		auto& b = snapshotBuilder;
 		auto& rv = revisions;
 		using Stage = SnapshotBuilder::Stage;

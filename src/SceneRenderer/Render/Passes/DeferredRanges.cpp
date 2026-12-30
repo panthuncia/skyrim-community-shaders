@@ -137,7 +137,7 @@ namespace SceneRenderer::Draws
 			a_list.SetIndexBuffer(rhi::IndexBufferView{ a_range.indices->buffer->GetAPIResource().GetHandle(), 0, 0, rhi::Format::R16_UInt });
 			// The buckets come ordered by stencil reference.
 			std::uint32_t reference = ~0u;
-			for (const auto& call : frame.deferred[a_range.range]) {
+			for (const auto& call : frame.plainPlan->deferred[a_range.range]) {
 				if (call.stencilRef != reference) {
 					reference = call.stencilRef;
 					a_list.SetStencilRef(reference);

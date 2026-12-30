@@ -14,20 +14,14 @@
 namespace SceneRenderer::Draws
 {
 
-	// What a build addresses in an epoch's buffers. A change means the resources were recreated. The payload's tables are not here.
+	// What a build addresses in an epoch's buffers. The payload's tables are not here.
 	struct ResourceAddresses
 	{
-		std::uint64_t frameConstants = 0;
 		RenderGraph::BufferRef streamBuffer;  // SceneBuffers::vertexStream while its entry class is taken
-		std::uint32_t placementsIndex = 0;    // FrameValues::PlacementsIndex
-		std::uint32_t palettesIndex = 0;      // FrameValues::PalettesIndex
-		std::uint32_t shadingIndex = 0;       // FrameValues::ShadingIndex
 		Extensions::FrameBindingValues frameBindings{};
 		std::uint32_t sequenceDecals = 0;  // the sequences' decal range per group. A decal past it waits for their growth
 		SceneFit fit;                      // what the scene's buffers hold. An object past them waits
-		const void* identity = nullptr;
-
-		bool operator==(const ResourceAddresses&) const = default;
+		const void* identity = nullptr;    // the resources they are of
 	};
 
 	/** @brief Per-object records, rewritten only when the change log names a column they use. */
@@ -111,7 +105,6 @@ namespace SceneRenderer::Draws
 		std::uint64_t ContentEpoch() const { return changes.contentEpoch; }
 		std::uint32_t Rows() const { return extraRows; }
 		const float* Row(std::uint64_t a_row) const { return extras + std::size_t(a_row) * 4; }
-		void Reset() { *this = {}; }
 		/** @brief Emits the rows a buffer at a_contentEpoch lacks. */
 		template <class Fn>
 		void Emit(std::uint64_t a_contentEpoch, Fn&& a_emit) const
@@ -151,9 +144,9 @@ namespace SceneRenderer::Draws
 		KeptArray<GeometryDraw> packed;
 	};
 
-	/** @brief Snapshot builder only. Brings the stores up to a_tables and returns them as views. */
+	/** @brief Snapshot builder only. Brings the stores up to a_tables and returns them as views, which keep the tables. */
 	std::shared_ptr<const StreamViews> MakeStreamViews(ObjectRecordStore& a_objects, ExtrasStore& a_extras, GeometryStore& a_geometries, const TablesContentEpochs& a_oldest,
-		std::shared_ptr<const SceneTables> a_hold, const SceneTables& a_tables, std::uint32_t a_generation, std::uint32_t a_frame);
+		std::shared_ptr<const SceneTables> a_tables, std::uint32_t a_generation, std::uint32_t a_frame);
 
 	// The change causes a record is built from.
 	constexpr std::uint32_t kObjectRecordCauses = kChangeBindings | kChangeAncestorValue | kChangeSkin | kChangeExtras;

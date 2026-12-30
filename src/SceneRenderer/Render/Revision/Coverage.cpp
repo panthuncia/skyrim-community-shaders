@@ -297,19 +297,11 @@ namespace SceneRenderer
 
 	std::shared_ptr<const FamilyPipelines> IndirectDraws::AdoptedFamilyPipelines(Api::DrawFamily a_family) const
 	{
-		if (!impl)
-			return nullptr;
-		const auto* active = impl->AdoptedRevision();
+		const auto* active = impl ? impl->AdoptedRevision() : nullptr;
 		if (!active)
 			return nullptr;
-		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
-			const auto& traits = EpochTraitsOf(e);
-			if (traits.shape != ShapeKind::Main || traits.index != kDepthShape)
-				continue;
-			const auto& frame = active->shapes[e].main;
-			return frame ? frame->families[static_cast<std::size_t>(a_family)] : nullptr;
-		}
-		return nullptr;
+		const auto& frame = active->shapes[EpochOfShape(ShapeKind::Main, static_cast<std::uint32_t>(kDepthShape))].main;
+		return frame ? frame->families[static_cast<std::size_t>(a_family)] : nullptr;
 	}
 
 	void IndirectDraws::Impl::DecideViewCoverage(ViewKind a_kind, bool a_main, std::uint32_t a_frame)

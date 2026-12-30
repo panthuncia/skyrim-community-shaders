@@ -239,7 +239,6 @@ namespace SceneRenderer
 					a_depthOnly ? "Z-prepass" : "colour", Scene::FrameView::Get().SceneStep());
 			return;
 		}
-		MainInputs in = impl->PrepareMainInputs(a_depthOnly, *resources, blocks.vsMask, blocks.psMask);
 		const MainPayload* committed = nullptr;
 
 		auto owners = ExecutionOwners::Make();
@@ -252,7 +251,7 @@ namespace SceneRenderer
 			owners.Add(ahead);
 			// Its lookups own the descriptors the rows name. Released through the cleanup queue after the GPU is done.
 			owners.Add(impl->adoptedSnapshot);
-			impl->CommitMainPayload(capture, blocks, in, *ahead, resources, stats, owners.List(), revision);
+			impl->CommitMainPayload(capture, blocks, a_depthOnly, *ahead, resources, stats, owners.List(), revision);
 			// An earlier frame's depth commit may have latched them.
 			owners.Seal(impl->scene.get()); }, owners.Handle());
 		impl->committedPayload[jobIndex] = committed;
@@ -312,22 +311,5 @@ namespace SceneRenderer
 				a_out.psMask |= 1u << slot;
 		}
 		a_out.vsMask |= a_out.psMask & kStageSharedBlocks;
-	}
-
-	MainInputs IndirectDraws::Impl::PrepareMainInputs(bool a_depthOnly, const Resources& a_resources, std::uint32_t a_vsMask, std::uint32_t a_psMask)
-	{
-		MainInputs in;
-		in.frameNumber = Scene::FrameView::Get().SceneStep();
-		in.depthOnly = a_depthOnly;
-		in.vsFrameMask = a_vsMask;
-		in.psFrameMask = a_psMask;
-		// From the sealed set and layout. Their contents are the installed payload's.
-		in.addresses.frameConstants = a_resources.frameConstantsAddress;
-		in.addresses.placementsIndex = FrameValues::Get().PlacementsIndex();
-		in.addresses.palettesIndex = FrameValues::Get().PalettesIndex();
-		in.addresses.shadingIndex = FrameValues::Get().ShadingIndex();
-		in.addresses.identity = &a_resources;
-		in.tablesGeneration = Scene::FrameView::Get().GetTablesGeneration();
-		return in;
 	}
 }

@@ -95,7 +95,7 @@ namespace DCLF::Diagnostics::ObjectPicture
 		{
 			std::vector<Call> calls;
 			for (std::uint32_t phase = 0; phase < (a_phaseTwo ? 2u : 1u); ++phase)
-				for (const auto& call : a_frame.zCalls)
+				for (const auto& call : a_frame.zPlan->calls)
 					calls.push_back({ phase * a_frame.sequenceDraws + call.first, call.capacity, call.bucket, phase, call.pipeline, call.terrainNear });
 			return calls;
 		}

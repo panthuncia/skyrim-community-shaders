@@ -114,10 +114,7 @@ namespace SceneRenderer::Draws
 		// From the catalog the lookups are published with, so the indices and the set agree.
 		if (!a_catalog)
 			return;
-		static_assert(std::tuple_size_v<decltype(a_state.shadowModeStates)> == kShadowModeCount);
-		auto& modeStates = a_state.shadowModeStates;
-		for (std::uint32_t m = 0; m < kShadowModeCount; ++m)
-			modeStates[m] = a_inputs.rasterStates[m];
+		const auto& modeStates = a_inputs.rasterStates;
 		// The same inputs would find the same pipelines again, until the lane releases some. A failed one may be built in a later catalog.
 		auto& resolvedFor = a_state.shadowResolvedScratch;
 		resolvedFor.clear();

@@ -46,13 +46,7 @@ namespace SceneRenderer
 				const auto& traits = EpochTraitsOf(e);
 				auto& shape = a_shapes[e];
 				if (traits.sharesWith != kNoEpoch) {
-					const auto& source = a_shapes[traits.sharesWith];
-					EpochShape shared;
-					if (traits.shape == ShapeKind::Main)
-						shared.main = source.main;
-					else
-						shared.view = source.view;
-					shape = std::move(shared);
+					shape = a_shapes[traits.sharesWith];
 				} else if (traits.shape == ShapeKind::Main) {
 					if (const auto& made = a_made.main[traits.index])
 						shape.main = Kept<PassFrame>(shape.main, made);
@@ -111,7 +105,6 @@ namespace SceneRenderer
 		RecordingCache::EntryPtr RequestRecordings(org::GraphHost& a_host, Revisions& a_rv, std::atomic<std::uint32_t>& a_outstanding, std::uint32_t a_epoch,
 			const std::shared_ptr<const NamedVersions>& a_versions, const RevisionInputs& a_frame, Revisions::RecordingInputs a_key, std::uint64_t a_use)
 		{
-			const std::uint32_t e = a_epoch;
 			const auto& shape = a_key.shapes.front();
 			// DCLF's buffers first, then the frame's versions: a frame revision's pending textures while one with DCLF epochs is in preparation.
 			// New ones make every epoch record again.
@@ -129,7 +122,7 @@ namespace SceneRenderer
 				recordedFor.push_back(data);
 				requests.push_back(std::move(data));
 			};
-			const auto& traits = EpochTraitsOf(e);
+			const auto& traits = EpochTraitsOf(a_epoch);
 			if (traits.shape == ShapeKind::Main) {
 				// A set of variants per subset of absent hosted views, so a frame records nothing for an absent view. The layout must match
 				// RevisionRecordings::IndexOf.
@@ -161,10 +154,10 @@ namespace SceneRenderer
 			// The build the inputs name, the staged one while one is staged. It attaches with the snapshot.
 			const std::uint64_t buildGeneration = a_frame.epochBuilds[static_cast<std::size_t>(traits.segment)];
 			const auto epoch = RenderGraphRuntime::EpochOf(traits.segment);
-			auto& cache = a_rv.recordingCaches[e];
+			auto& cache = a_rv.recordingCaches[a_epoch];
 			// The cache keeps the recordings of the host's attached and staged builds, read here on the builder thread.
 			auto entry = cache.Add(a_host, epoch, std::move(a_key), a_use, requests.size());
-			auto& drops = a_rv.dropped[e];
+			auto& drops = a_rv.dropped[a_epoch];
 			a_outstanding.fetch_add(1, std::memory_order_acq_rel);
 			// On ORG's host thread. After a drop or a recording on another graph build the next make asks again. A real error has already
 			// stopped the game in the service.
@@ -199,7 +192,8 @@ namespace SceneRenderer
 		}
 		// The host no longer records on a build the inputs name. The render thread posts inputs with the staged builds right after staging
 		// them, which wakes the builder. The frame keeps its last scene meanwhile.
-		if (const auto* host = RenderGraphRuntime::Get().Host())
+		auto* host = RenderGraphRuntime::Get().Host();
+		if (host)
 			if (const auto stale = StaleInputBuild(*host, producer.inputs)) {
 				rv.waitsFor = "inputs that name the staged builds";
 				if (LoggedAtPace(++rv.staleBuildWaits, 8))
@@ -229,7 +223,6 @@ namespace SceneRenderer
 
 		// Keep a recording while its inputs are exactly this revision's. A dropped one is asked for again: the host can record on the same
 		// build again once the graph staged over it is given up, and nothing in the key tells the two apart.
-		auto* host = RenderGraphRuntime::Get().Host();
 		const bool recordable = host && producer.inputs.asyncEpochs;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
 			const auto& traits = EpochTraitsOf(e);

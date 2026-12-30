@@ -20,7 +20,6 @@ namespace SceneRenderer
 #include "SceneRenderer/Render/Impl/Views.h"
 #include "SceneRenderer/Render/Revision/Participant.h"
 #include "SceneRenderer/Render/Shadow/ShadowEngine.h"
-#include "Utils/SoleOwner.h"
 
 #include <atomic>
 #include <Render/RunRef.h>
@@ -183,25 +182,6 @@ namespace SceneRenderer
 		ObjectRecordStore objectStore;
 		ExtrasStore extrasStore;
 		GeometryStore geometryStore;
-		/**
-		 * @brief The snapshot builder, at each pass. The stream views of an idle payload would keep a publication's tables, and
-		 * those their time's meshes.
-		 */
-		void ResetIdlePayloads()
-		{
-			for (auto& payload : payloadPool)
-				if (Util::SoleOwner(payload))
-					payload->Reset();
-			shadowEngine->ResetIdleShadowPayloads();
-		}
-		std::shared_ptr<MainPayload> AcquirePayload()
-		{
-			ResetIdlePayloads();
-			for (auto& payload : payloadPool)
-				if (Util::SoleOwner(payload))
-					return payload;
-			return payloadPool.emplace_back(std::make_shared<MainPayload>());
-		}
 		// What this frame's main epochs committed. Forward and first person draw the colour one's.
 		std::array<const MainPayload*, 2> committedPayload{};
 		std::array<std::uint32_t, 2> committedFrame{};
@@ -209,20 +189,18 @@ namespace SceneRenderer
 
 		/** @brief Render thread. Packs an epoch's per-frame constant blocks from CS's frame. */
 		void PackFrameBlocks(bool a_depthOnly, FrameBlocks& a_out);
-		/** @brief Render thread. A commit's inputs. */
-		MainInputs PrepareMainInputs(bool a_depthOnly, const Resources& a_resources, std::uint32_t a_vsMask, std::uint32_t a_psMask);
 
 		AheadInputs aheadInputs;  // the render thread's, as they are now
-		bool CommitMainPayload(const Draws::Capture& a_capture, const FrameBlocks& a_blocks, const MainInputs& a_frame, const MainPayload& a_payload,
+		void CommitMainPayload(const Draws::Capture& a_capture, const FrameBlocks& a_blocks, bool a_depthOnly, const MainPayload& a_payload,
 			const std::shared_ptr<Resources>& a_resources, IndirectDraws::Stats& a_stats,
 			std::vector<std::shared_ptr<const void>>& a_bindingOwners, const EpochRevision& a_revision);
 		void CommitShadowInputs(bool a_depthOnly, const PassFrame& a_shape, std::uint32_t a_revisionEpoch);
 		void ResolveFrameTextures(const MainCommit& a_commit, std::array<std::uint32_t, kTextureRegisters>& a_frameTextures);
 		void UploadSceneStreams(const MainCommit& a_commit);
 		void ZeroCommitCounts(const MainCommit& a_commit);
-		std::uint32_t WriteDepthBuckets(const MainCommit& a_commit, const org::RunRef& a_latchRun, BuildDrawsLatch& a_latch);
-		void WriteShadowLatch(const MainCommit& a_commit, const org::RunRef& a_latchRun, BuildDrawsLatch& a_latch);
-		void WriteClassRegion(const MainCommit& a_commit, const org::RunRef& a_latchRun, BuildDrawsLatch& a_latch);
+		std::uint32_t WriteDepthBuckets(const MainCommit& a_commit, BuildDrawsLatch& a_latch);
+		void WriteShadowLatch(const MainCommit& a_commit, BuildDrawsLatch& a_latch);
+		void WriteClassRegion(const MainCommit& a_commit, BuildDrawsLatch& a_latch);
 
 		// Colour commits whose sun test ran without the sun's cascades.
 		DCLF::Reports::Window sunTestWindow;
@@ -247,7 +225,6 @@ namespace SceneRenderer
 		void RegisterGraphBuilds();
 		bool graphBuildsRegistered = false;
 		void UpdateConditionsAtAdoption();
-		/** @brief Render thread, after the scene step. */
 		/** @brief Render thread. Gives back ready tickets of epochs not in a_submitted while recordings are outstanding. */
 		void ReleaseTicketsForRecordings(org::GraphHost& a_host, std::uint64_t a_submitted);
 		void PostRevisionInputs() override;
@@ -257,7 +234,7 @@ namespace SceneRenderer
 		void RequireRevisionViews(RevisionMake& a_make, GrowthBuild& a_build);
 		void RequireRevisionLatched(RevisionMake& a_make, GrowthBuild& a_build);
 		void MakeMainShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout);
-		void MakeViewShapes(const RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout);
+		void MakeViewShapes(RevisionMake& a_make, const NamedVersions& a_sealed);
 		/** @brief Registers the latch handles once and lays out each latch once its resources exist. */
 		void EnsureRevisionLatches();
 
@@ -279,13 +256,12 @@ namespace SceneRenderer
 		void DecideViewCoverage(ViewKind a_kind, bool a_main, std::uint32_t a_frame);
 		void SubmitRevisionRecording(std::uint32_t a_epoch, const RevisionRecordings& a_recordings, std::size_t a_index);
 		std::string RevisionReport();
-		using FamilyPipelinesSet = std::array<const FamilyPipelines*, Extensions::kDrawFamilies>;
 		/** @brief The key of the make's shapes. */
-		ShapesKey RevisionShapesKey(const NamedVersions& a_sealed, const RevisionMake& a_make) const;
+		std::uint64_t RevisionShapesKey(const NamedVersions& a_sealed, const RevisionMake& a_make) const;
 		/** @brief Parity runs only. Makes kept shapes again to compare, and names the first field that differs. */
 		void AuditKeptShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout);
 		void MixMainShapesKey(const RevisionMake& a_make, ShapesKeyMixer& a_mixer) const;
-		void MixViewShapesKey(ShapesKeyMixer& a_mixer, const FamilyPipelinesSet& a_families) const;
+		void MixViewShapesKey(ShapesKeyMixer& a_mixer) const;
 		// Registered in ShapeKind order, which every loop over the participants relies on.
 		struct MainParticipant final : RevisionParticipant
 		{
@@ -305,8 +281,8 @@ namespace SceneRenderer
 			{}
 			Impl& owner;
 			void RequireSequences(RevisionMake& a_make, GrowthBuild& a_build) override { owner.RequireRevisionViews(a_make, a_build); }
-			void MixShapesKey(const RevisionMake& a_make, ShapesKeyMixer& a_mixer) const override;
-			void MakeShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout) override { owner.MakeViewShapes(a_make, a_sealed, a_layout); }
+			void MixShapesKey(const RevisionMake&, ShapesKeyMixer& a_mixer) const override { owner.MixViewShapesKey(a_mixer); }
+			void MakeShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout&) override { owner.MakeViewShapes(a_make, a_sealed); }
 		};
 		MainParticipant mainParticipant{ *this };
 		ViewParticipant viewParticipant{ *this };

@@ -5,7 +5,6 @@
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Materials.h"
-#include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -39,99 +38,20 @@ namespace SceneRenderer::Draws
 		// Smaller work stays on the builder's thread.
 		constexpr std::size_t kMaterialFanoutMin = 512;
 		constexpr std::size_t kMaterialGrain = 128;
-		constexpr std::size_t kResyncFanoutMin = 4096;
 		constexpr std::size_t kResyncGrain = 512;
-
-		/** @brief Both segments read one list, so an object is drawn by both or by neither. */
-		class MainBuild final
-		{
-		public:
-			MainBuild(const MainInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, MainPayload& a_out, MainRows& a_rows, ResidentRegion& a_region) :
-				in(a_in), tables(a_tables), lookups(a_lookups), out(a_out), rows(a_rows), region(a_region)
-			{}
-
-			/** @brief Everything except the part that reads the stream views. */
-			void Run();
-			/** @brief The stream views' part. */
-			void Finish(std::shared_ptr<const StreamViews> a_streams);
-
-		private:
-			const MainInputs& in;
-			const SceneTables& tables;
-			const std::span<const std::uint32_t> objectRoots = ObjectRootsOf(tables);
-			const Lookups& lookups;
-			MainPayload& out;
-			MainRows& rows;
-			ResidentRegion& region;
-			const std::uint8_t rootPhases = Extensions::Views().rootPhases;
-
-			decltype(MainPayload::decalCount)& decalCount = out.decalCount;
-
-			std::vector<std::uint32_t> setIndexOf;  // per pipeline slot, its place in the pipeline set, or Lookups::kNone while it cannot draw
-
-			void Reset();
-			void BeginRows();
-			void PackPipelines();
-			void WritePipelineRow(std::uint32_t p);
-			/** @brief Bit 15 is ProjectedUV on a Lighting key but Membrane on an effect key, so the family names it. */
-			static bool Projected(const Extensions::ProgramFamilyRules& a_family, std::uint32_t a_pass) { return (a_pass & a_family.projectedPassBit) != 0; }
-			/** @brief The rows of the materials whose record or textures moved. */
-			void UpdateMaterialRows();
-			struct MaterialWrite
-			{
-				bool changed = false;     // its kept state
-				std::uint64_t parts = 0;  // of its row, whose bytes moved
-			};
-			/** @brief Any thread. */
-			MaterialWrite WriteMaterialRow(std::uint32_t m);
-			void PackMaterialBlocks(std::uint32_t m, MaterialRow& a_row) const;
-			void PackMaterialTextures(std::uint32_t m, MaterialRowHeader& a_header) const;
-			void PackMaterialSamplers(std::uint32_t m, MaterialRowHeader& a_header) const;
-
-			void BuildResidentRegion();
-			// A CategoryRoot view's members are drawn through the view's phase alone.
-			bool InSet(std::uint32_t o) const
-			{
-				return o < tables.objects.size() && ((tables.objects[o].flags & kObjectMember) || (o < tables.setPhases.size() && (tables.setPhases[o] & rootPhases)));
-			}
-			static bool Bound(const ObjectRecord& a_object) { return !(a_object.flags & (kObjectNoBindings | kObjectShadowOnly)); }
-			bool RegionEligible(std::uint32_t o) const;
-			/** @brief Whether a bound object's vertices are there to read. */
-			bool Readable(std::uint32_t o) const;
-			std::uint16_t RegionEntry(std::uint32_t o, DrawInput& a_input) const;
-			/** @brief After a Reset, on the pool. */
-			void ResyncRegionParallel();
-			void RegionSetDraws(std::uint32_t i, std::uint16_t a_draws);
-			void RegionRemove(std::uint32_t o);
-			/** @brief A decal's zero-count input, which names no row past the scene's buffers. */
-			DrawInput DecalBlank(std::uint32_t o) const;
-			void RegionUpsert(std::uint32_t o);
-			/** @brief Writes the main part of entry i, which is object o's. */
-			void RegionWrite(std::uint32_t i, std::uint32_t o);
-			/** @brief The entries the change log named, or every slot on a resync. */
-			void UpdateRegionEntries();
-			/** @brief The entries whose pipeline entered, left or moved in the pipeline set. */
-			void FollowPipelineSet();
-			void PublishRegion();
-		};
 	}
 
 	void MainBuild::Run()
 	{
 		DCLF_ZONE("CS.DCLF.BuildMainPayload");
-		Reset();
+		{
+			DCLF_ZONE("CS.DCLF.BuildMain.Reset");
+			out.inputs = in;
+			BeginRows();
+		}
 		PackPipelines();
 		UpdateMaterialRows();
 		BuildResidentRegion();
-	}
-
-	void MainBuild::Reset()
-	{
-		TracyCZoneN(resetMainZone, "CS.DCLF.BuildMain.Reset", true);
-		out.Reset();
-		out.inputs = in;
-		BeginRows();
-		TracyCZoneEnd(resetMainZone);
 	}
 
 	void MainBuild::BeginRows()
@@ -539,12 +459,7 @@ namespace SceneRenderer::Draws
 			r.indexOf.assign(tables.objects.size(), kNoRegion);
 			r.setIndexOf = setIndexOf;
 			++out.residentResyncs;
-			if (tables.objects.size() >= kResyncFanoutMin) {
-				ResyncRegionParallel();
-			} else {
-				for (std::uint32_t o = 0; o < tables.objects.size(); ++o)
-					RegionUpsert(o);
-			}
+			ResyncRegion();
 		} else {
 			constexpr std::uint32_t kInputCauses = kChangeBindings | kChangeSkin | kChangeGeometry | kChangeMembership;
 			for (const auto& change : r.cursor.Unread(tables.changeLog))
@@ -573,7 +488,7 @@ namespace SceneRenderer::Draws
 		r.cursor.Advance(tables.changeLog);
 	}
 
-	void MainBuild::ResyncRegionParallel()
+	void MainBuild::ResyncRegion()
 	{
 		auto& r = region;
 		const std::size_t count = tables.objects.size();
@@ -593,13 +508,12 @@ namespace SceneRenderer::Draws
 				SetMainPart(entries[n], fresh);
 			}
 		});
-		// In slot order, as on the serial path.
+		// In slot order.
 		std::size_t held = 0;
 		for (std::size_t n = 0; n < count; ++n)
 			held += eligible[n];
 		r.drawsOf.assign(held, 0);
 		r.sideOf.assign(held, kSideMain);
-		r.Cover(count);
 		r.inputs.Mutable().resize(held);
 		std::uint32_t i = 0;
 		for (std::size_t n = 0; n < count; ++n) {
@@ -698,20 +612,4 @@ namespace SceneRenderer::Draws
 		dirty.Clear();
 		TracyCZoneEnd(textureListZone);
 	}
-
-	struct MainBuildStages::State
-	{
-		MainBuild build;
-	};
-
-	MainBuildStages::MainBuildStages(const MainInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, MainPayload& a_out,
-		MainRows& a_rows, ResidentRegion& a_region) :
-		state(new State{ MainBuild(a_in, a_tables, a_lookups, a_out, a_rows, a_region) })
-	{}
-
-	MainBuildStages::~MainBuildStages() = default;
-
-	void MainBuildStages::Run() { state->build.Run(); }
-
-	void MainBuildStages::Finish(std::shared_ptr<const StreamViews> a_streams) { state->build.Finish(std::move(a_streams)); }
 }
