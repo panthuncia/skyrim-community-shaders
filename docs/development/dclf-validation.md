@@ -162,7 +162,7 @@ validation doesn't check DCLF's main passes, because it doesn't see reads throug
 
 ### Hangs
 
-`src/HangWatchdog.cpp` watches both threads. It does nothing under a debugger. `CS_HANG_WATCHDOG=<seconds>` sets its threshold, `0` turns it off.
+`src/HangWatchdog.cpp` watches both threads. It does nothing under a debugger. `CS_HANG_WATCHDOG=<seconds>` sets its threshold, `0` turns its reports off.
 
 - **No Present for 15 s:** it writes `CommunityShaders-Hang-<time>.txt` beside the log, with every thread's stack and the stuck one first, and a
   `.dmp`. At most three a session. `[HANG]` lines give the state of the graph and the queues.
