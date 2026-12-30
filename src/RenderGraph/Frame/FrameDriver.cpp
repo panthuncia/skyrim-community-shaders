@@ -7,6 +7,7 @@
 #include "State.h"
 
 #include "EnginePorts/ImageSpace/ImageSpace.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/BuildManager.h"
@@ -14,7 +15,6 @@
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
 #include "RenderGraph/Frame/OneShot.h"
-#include "EnginePorts/ImageSpace/PostChain.h"
 #include "RenderGraph/Frame/Recipe.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/SlotParity.h"

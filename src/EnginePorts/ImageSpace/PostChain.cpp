@@ -39,8 +39,8 @@ namespace RenderGraph::Engine::PostChain
 
 		struct State
 		{
-			bool inChain = false;          // while RunWorld runs
-			bool refractionDrawn = false;  // since the refraction effect last ran
+			bool inChain = false;           // while RunWorld runs
+			bool refractionDrawn = false;   // since the refraction effect last ran
 			std::uint32_t jitterIndex = 0;  // UpdateJitter's, into the State tables
 			bool jitterIndexRead = false;
 			PostFields lastChain;  // of the last frame that drew the chain

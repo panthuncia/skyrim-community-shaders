@@ -5,6 +5,7 @@
 
 #include "EnginePorts/Skeleton/SkeletonSites.h"
 
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
@@ -15,7 +16,6 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Observed.h"
-#include "EnginePorts/ImageSpace/PostChain.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Native/SceneClient.h"

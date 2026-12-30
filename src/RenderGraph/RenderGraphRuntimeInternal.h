@@ -5,6 +5,7 @@
 #include "RenderGraphRuntime.h"
 
 #include "Aftermath.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/Targets/EngineTargets.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/RemoteControl/GpuCounters.h"
@@ -16,7 +17,6 @@
 #include "RenderGraph/ExternalWork.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "EnginePorts/ImageSpace/PostChain.h"
 #include "RenderGraph/Frame/Recipe.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/Transients.h"

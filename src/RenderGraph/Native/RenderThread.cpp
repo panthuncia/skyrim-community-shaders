@@ -2,6 +2,7 @@
 
 #include "RenderGraph/Native/RenderThread.h"
 
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Targets/EngineTargets.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
@@ -10,7 +11,6 @@
 #include "Features/Upscaling/Streamline.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "EnginePorts/ImageSpace/PostChain.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/EndWaitMover.h"
