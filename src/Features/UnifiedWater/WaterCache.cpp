@@ -122,33 +122,6 @@ std::vector<WaterCache::Instruction>* WaterCache::RuntimeCache::GetInstructions(
 	return &lodInstructions[lodCellIndex];
 }
 
-void WaterCache::GenerateTamrielPrecache()
-{
-	// This function is strictly for developer use for building an offline pre-cache using sheson's SSE Terrain Tamriel Full Extend
-	// which adds back missing terrain mesh data
-	const auto tamriel = RE::TESForm::LookupByEditorID<RE::TESWorldSpace>("Tamriel");
-	if (!tamriel) {
-		logger::error("[Unified Water] [Cache] Failed to load Tamriel WorldSpace");
-		return;
-	}
-
-	PreCache cache;
-	WorldSpaceHeader& hdr = cache.header;
-	hdr.bounds.minX = -96;
-	hdr.bounds.minY = -96;
-	hdr.bounds.maxX = 95;
-	hdr.bounds.maxY = 96;
-	hdr.width = cache.header.bounds.maxX - cache.header.bounds.minX + 1;
-	hdr.height = cache.header.bounds.maxY - cache.header.bounds.minY + 1;
-	hdr.dataCount = hdr.width * hdr.height;
-
-	cache.heights.resize(hdr.dataCount);
-
-	BuildPreCache(tamriel, cache);
-
-	TryWriteCacheToFile("Tamriel_precache.wpc", hdr, cache.heights);
-}
-
 bool WaterCache::LoadOrGenerateCaches()
 {
 	if (!LoadCaches()) {
@@ -371,27 +344,6 @@ void WaterCache::FinishBuildJob()
 	}
 }
 
-void WaterCache::BuildPreCache(RE::TESWorldSpace* worldSpace, PreCache& cache)
-{
-	const auto& hdr = cache.header;
-	const auto& [minX, minY, maxX, maxY] = hdr.bounds;
-	auto& heights = cache.heights;
-	PluginCopies copies;
-
-	const auto files = worldSpace->sourceFiles.array;
-
-	for (auto y = minY; y <= maxY; ++y) {
-		for (auto x = minX; x <= maxX; ++x) {
-			const int32_t idx = (y - minY) * hdr.width + x - minX;
-			RE::FormID rawFormID;
-			float landHeight, waterHeight;
-
-			TryGetCellData(worldSpace, files, x, y, rawFormID, waterHeight, landHeight, false, copies);
-			heights[idx] = { landHeight, waterHeight };
-		}
-	}
-}
-
 bool WaterCache::BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCache)
 {
 	if (async.cancelled.load())
@@ -475,7 +427,7 @@ bool WaterCache::BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCa
 			float landHeight = FLT_MAX;
 			float waterHeight = FLT_MAX;
 
-			if (!TryGetCellData(worldSpace, files, x, y, formID, waterHeight, landHeight, true, copies)) {
+			if (!TryGetCellData(worldSpace, files, x, y, formID, waterHeight, landHeight, copies)) {
 				if (!hasPrecache) {
 					skippedMissingCellDataCount++;
 					cellData[idx] = {};
@@ -844,7 +796,7 @@ void WaterCache::ShrinkPluginCopies()
 	});
 }
 
-bool WaterCache::TryGetCellData(RE::TESWorldSpace* worldSpace, RE::TESFileArray* files, const int32_t x, const int32_t y, RE::FormID& outFormID, float& outWaterHeight, float& outLandHeight, bool resolveFormID, PluginCopies& copies)
+bool WaterCache::TryGetCellData(RE::TESWorldSpace* worldSpace, RE::TESFileArray* files, const int32_t x, const int32_t y, RE::FormID& outFormID, float& outWaterHeight, float& outLandHeight, PluginCopies& copies)
 {
 	const auto open = [&](RE::TESFile* a_file) {
 		auto* copy = a_file->Duplicate();
@@ -874,7 +826,7 @@ bool WaterCache::TryGetCellData(RE::TESWorldSpace* worldSpace, RE::TESFileArray*
 		file = --fileIndex >= 0 ? open(arrayData[fileIndex]) : nullptr;
 	} while (fileIndex >= 0);
 
-	if (resolveFormID && outFormID)
+	if (outFormID)
 		outFormID = file->GetRuntimeFormID(outFormID);
 
 	// Continue searching from the previous file to find the original record for the cell, this always has the landscape data - extract land height

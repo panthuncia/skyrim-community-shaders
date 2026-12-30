@@ -62,8 +62,6 @@ public:
 	 */
 	InstructionResult GetInstructions(const RE::TESWorldSpace* worldSpace, uint32_t lodLevel, uint32_t x, uint32_t y);
 
-	/** @brief Generates precache height data for Tamriel using extended data sets. */
-	static void GenerateTamrielPrecache();
 	/** @brief Loads caches from disk, or generates them if not found. */
 	bool LoadOrGenerateCaches();
 	/** @brief a_atStart: the game's start waits for the build, so it takes every worker. */
@@ -225,14 +223,13 @@ private:
 	void FinishBuildJob();
 
 	using PluginCopies = ankerl::unordered_dense::set<RE::TESFile*>;
-	static void BuildPreCache(RE::TESWorldSpace* worldSpace, PreCache& cache);
 	bool BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCache);
 	static void GenerateInstructions(int32_t lodLevel, DiskCache& diskCache, const std::vector<CellData>& cellData, int32_t& instructionCount);
 	static bool TryBuildRuntimeCache(const DiskCache& diskCache, RuntimeCache& cache);
 	static std::vector<RE::TESWorldSpace*> GetValidWorldSpaces();
 	static void GetLODCoords(int32_t lodLevel, int32_t x, int32_t y, int32_t& outX, int32_t& outY);
 
-	static bool TryGetCellData(RE::TESWorldSpace* worldSpace, RE::TESFileArray* files, int32_t x, int32_t y, RE::FormID& outFormID, float& outWaterHeight, float& outLandHeight, bool resolveFormID, PluginCopies& copies);
+	static bool TryGetCellData(RE::TESWorldSpace* worldSpace, RE::TESFileArray* files, int32_t x, int32_t y, RE::FormID& outFormID, float& outWaterHeight, float& outLandHeight, PluginCopies& copies);
 	static void ReadWaterData(RE::TESFile* file, float& waterHeight, RE::FormID& formID);
 	static void ReadMinLandHeightData(RE::TESFile* file, float& minHeight);
 

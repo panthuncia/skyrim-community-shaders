@@ -17,10 +17,6 @@ public:
 	int32_t GetWidth() const { return width; }
 	/** @brief Returns the flowmap height in cells. */
 	int32_t GetHeight() const { return height; }
-	/** @brief Returns the inverse of the flowmap width (1.0 / width). */
-	float GetInverseWidth() const { return invWidth; }
-	/** @brief Returns the inverse of the flowmap height (1.0 / height). */
-	float GetInverseHeight() const { return invHeight; }
 	/** @brief Returns the X offset of the flowmap in cell coordinates. */
 	int32_t GetOffsetX() const { return offsetX; }
 	/** @brief Returns the Y offset of the flowmap in cell coordinates. */
@@ -45,8 +41,6 @@ private:
 	RE::NiPointer<RE::NiSourceTexture> flowmapTex = nullptr;
 	int32_t width = 0;
 	int32_t height = 0;
-	float invWidth = 0.0f;
-	float invHeight = 0.0f;
 	int32_t offsetX = 0;
 	int32_t offsetY = 0;
 

@@ -264,8 +264,6 @@ bool Flowmap::LoadFlowmap(const std::filesystem::path& file)
 	height = layout->height;
 	offsetX = layout->offsetX;
 	offsetY = layout->offsetY;
-	invWidth = 1.0f / static_cast<float>(width);
-	invHeight = 1.0f / static_cast<float>(height);
 
 	logger::debug("[Unified Water] [Flowmap] Flowmap loaded from {}", file.string());
 	return true;
