@@ -287,7 +287,7 @@ namespace SceneRenderer::Draws
 			FrameValues::Get().DeclareReads(a_builder);
 			Draws::DeclarePayloadReads(a_builder);
 			// The sun's window-clip casters read their view's clip texture by the index in its view block.
-			(void)Extensions::DeclareGraphTextures(a_builder, Extensions::SunCasterClipIds());
+			(void)Extensions::DeclareGraphTextures(a_builder, Extensions::SunCasters().clipIds);
 			return bindings;
 		}
 

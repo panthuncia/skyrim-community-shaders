@@ -400,7 +400,7 @@ namespace SceneRenderer
 				if (!Impl::ShadowFromManifest(identity, key, raster))
 					return Line::Malformed;
 				// While no feature clips the sun's casters, the lines with window-clip states are skipped too.
-				if ((raster.depthFormat != input.shadowFormat && raster.depthFormat != input.occlusionFormat) || (raster.windowClip && Extensions::SunCasterClipIds().empty()))
+				if ((raster.depthFormat != input.shadowFormat && raster.depthFormat != input.occlusionFormat) || (raster.windowClip && Extensions::SunCasters().clipIds.empty()))
 					return Line::OtherTargets;
 				// A shadow view with this state later gets the same id.
 				bool added = false;

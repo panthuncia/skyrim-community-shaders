@@ -9,12 +9,15 @@
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace RE
 {
@@ -291,20 +294,6 @@ namespace SceneRenderer::Extensions
 		float Of(std::uint32_t a_featureBits) const { return (a_featureBits & bit) ? scale : 1.0f; }
 	};
 	EmissiveScale CurrentEmissiveScale(bool a_interior);
-	// The rest of the sun and caster state is the render thread's unless noted.
-	// In a shadow commit's hooks: the feature bits this frame's sun views drop casters by. Each shadow commit starts with none.
-	void ExcludeSunCasters(std::uint32_t a_bits);
-	// For BuildDrawsLatch::viewExcludedFeatureBits.
-	std::uint32_t FrameSunCasterExclusions();
-	// At a shadow commit's start. Clears the frame's caster exclusions and clip textures.
-	void ResetFrameSunCasterExclusions();
-	// While on, the sun cascades draw their casters with window-clip pipelines: a view's clip texture discards what lies sunward of a window
-	// pane (Interior Sun). Taken at the next frame's shadow capture.
-	void SetSunWindowClip(bool a_on);
-	bool SunWindowClip();
-	// In a shadow commit's hooks: the clip textures the sun needs this cell are not made yet. The load hold waits on it.
-	void SetSunWindowMapsPending(bool a_pending);
-	bool SunWindowMapsPending();
 	// How the shadow views (the sun's and the local lights', not the occlusion maps) cull their casters' back faces this frame.
 	struct CasterCulling
 	{
@@ -313,16 +302,6 @@ namespace SceneRenderer::Extensions
 		// Casters draw without culling, except those with kShadowKeepsCulling. Only with `ready`.
 		bool unculled = false;
 	};
-	// At install. a_rule is asked once a frame, before the shadow views are captured.
-	void SetCasterCullingRule(CasterCulling (*a_rule)());
-	// Any thread, after install.
-	bool HasCasterCullingRule();
-	// The engine's culling without a rule.
-	CasterCulling FrameCasterCulling();
-	// At install. Whether the sun lights the interior the frame shows. Asked once a frame on the game thread, while the globals are captured.
-	void SetSunlitInteriorRule(bool (*a_rule)());
-	// Game thread. False without a rule.
-	bool SunlitInterior();
 	// What a view block carries when its view has no clip texture this frame.
 	inline constexpr std::uint32_t kNoCasterClipTexture = ~0u;
 	struct CasterClipTexture
@@ -330,15 +309,41 @@ namespace SceneRenderer::Extensions
 		std::uint32_t index = kNoCasterClipTexture;  // in the heap
 		float scale = 1.0f;                          // texels per pixel of the view
 	};
-	// In a shadow commit's hooks, for the view in shadow slot a_slot.
-	void SetSunCasterClipTexture(std::uint32_t a_slot, CasterClipTexture a_texture);
-	// kNoCasterClipTexture when none was set for a_slot this frame.
-	CasterClipTexture SunCasterClipTexture(std::uint32_t a_slot);
-	// At install. The published ids of the caster clip textures. The shadow draws declare reads of them in every graph, so the graph orders
-	// their writes first.
-	void SetSunCasterClipIds(std::span<const std::string_view> a_ids);
-	// Any thread, after install.
-	std::span<const std::string_view> SunCasterClipIds();
+	// What Interior Sun changes in how the shadow views draw their casters.
+	struct SunCasterRules
+	{
+		// Written at install, for any thread after it.
+
+		// Asked once a frame, before the shadow views are captured. Null keeps the engine's culling.
+		CasterCulling (*culling)() = nullptr;
+		// Whether the sun lights the interior the frame shows. Asked once a frame on the game thread, while the globals are captured.
+		bool (*sunlitInterior)() = nullptr;
+		// The published ids of the clip textures. The shadow draws declare reads of them in every graph, so the graph orders their writes first.
+		std::span<const std::string_view> clipIds;
+
+		// The render thread's, written in a shadow commit's hooks.
+
+		// The sun cascades draw their casters with window-clip pipelines: a view's clip texture discards what lies sunward of a window pane.
+		// Taken at the next frame's shadow capture.
+		bool windowClip = false;
+		// The clip textures the sun needs this cell are not made yet. The load hold waits on it.
+		bool mapsPending = false;
+		// The rest is one commit's: each starts with none.
+		std::uint32_t excludedCasters = 0;  // the feature bits the sun views drop casters by, for BuildDrawsLatch::viewExcludedFeatureBits
+		std::vector<std::pair<std::uint32_t, CasterClipTexture>> clipTextures;  // by shadow slot
+
+		void BeginCommit()
+		{
+			excludedCasters = 0;
+			clipTextures.clear();
+		}
+		CasterClipTexture ClipOf(std::uint32_t a_slot) const
+		{
+			const auto found = std::ranges::find(clipTextures, a_slot, &std::pair<std::uint32_t, CasterClipTexture>::first);
+			return found != clipTextures.end() ? found->second : CasterClipTexture{};
+		}
+	};
+	SunCasterRules& SunCasters();
 	// The feature bits a sun view can drop its casters by. Any thread.
 	inline std::uint32_t SunCasterExclusionBits() { return RegisteredLightingJoinRules().sunCasterExclusions; }
 	inline std::uint32_t LightingRecordFlagsOf(std::uint32_t a_objectFlags)

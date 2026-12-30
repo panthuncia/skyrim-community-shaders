@@ -290,7 +290,8 @@ namespace SceneRenderer
 			g->accumulatorDeferredShadow = accumulator[kAccumulatorDeferredShadow];
 		}
 		g->noSunShadowDir = Global<std::uint8_t>(Engine::Address::kNoSunShadowDir);
-		g->sunlitInterior = g->noSunShadowDir && Extensions::SunlitInterior();
+		const auto sunlitInterior = Extensions::SunCasters().sunlitInterior;
+		g->sunlitInterior = g->noSunShadowDir && sunlitInterior && sunlitInterior();
 		g->screenDoorFades = Global<std::uint8_t>(Engine::Address::kScreenDoorFades);
 		g->fadesOn = Global<std::uint8_t>(Engine::Address::kFadesOn);
 		g->fadeLodUpdates = Global<std::uint8_t>(Engine::Address::kFadeLodUpdates);

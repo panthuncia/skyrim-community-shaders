@@ -76,43 +76,11 @@ namespace SceneRenderer::Extensions
 		return flags;
 	}
 
-	namespace
+	SunCasterRules& SunCasters()
 	{
-		std::uint32_t frameSunCasterExclusions = 0;                                        // render thread
-		bool sunWindowClip = false;                                                        // render thread
-		bool sunWindowMapsPending = false;                                                 // render thread
-		std::vector<std::pair<std::uint32_t, CasterClipTexture>> frameCasterClipTextures;  // render thread, by slot
-		std::vector<std::string_view> sunCasterClipIds;                                    // written at install
-		CasterCulling (*casterCullingRule)() = nullptr;                                    // written at install
-		bool (*sunlitInteriorRule)() = nullptr;                                            // written at install
+		static SunCasterRules rules;
+		return rules;
 	}
-
-	void ExcludeSunCasters(std::uint32_t a_bits) { frameSunCasterExclusions |= a_bits & SunCasterExclusionBits(); }
-	std::uint32_t FrameSunCasterExclusions() { return frameSunCasterExclusions; }
-	void ResetFrameSunCasterExclusions()
-	{
-		frameSunCasterExclusions = 0;
-		frameCasterClipTextures.clear();
-	}
-	void SetSunWindowClip(bool a_on) { sunWindowClip = a_on; }
-	bool SunWindowClip() { return sunWindowClip; }
-	void SetCasterCullingRule(CasterCulling (*a_rule)()) { casterCullingRule = a_rule; }
-	bool HasCasterCullingRule() { return casterCullingRule != nullptr; }
-	CasterCulling FrameCasterCulling() { return casterCullingRule ? casterCullingRule() : CasterCulling{}; }
-	void SetSunlitInteriorRule(bool (*a_rule)()) { sunlitInteriorRule = a_rule; }
-	bool SunlitInterior() { return sunlitInteriorRule && sunlitInteriorRule(); }
-	void SetSunWindowMapsPending(bool a_pending) { sunWindowMapsPending = a_pending; }
-	bool SunWindowMapsPending() { return sunWindowMapsPending; }
-	void SetSunCasterClipTexture(std::uint32_t a_slot, CasterClipTexture a_texture) { frameCasterClipTextures.emplace_back(a_slot, a_texture); }
-	CasterClipTexture SunCasterClipTexture(std::uint32_t a_slot)
-	{
-		for (const auto& [slot, texture] : frameCasterClipTextures)
-			if (slot == a_slot)
-				return texture;
-		return {};
-	}
-	void SetSunCasterClipIds(std::span<const std::string_view> a_ids) { sunCasterClipIds.assign(a_ids.begin(), a_ids.end()); }
-	std::span<const std::string_view> SunCasterClipIds() { return sunCasterClipIds; }
 
 	std::uint32_t FeatureObjectBitsOf(const Api::LightingJoinView& a_view, bool a_port)
 	{

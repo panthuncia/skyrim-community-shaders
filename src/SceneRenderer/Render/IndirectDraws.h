@@ -266,7 +266,7 @@ namespace SceneRenderer
 		std::uint32_t DrawFamiliesNotReady() const;
 		/**
 		 * @brief Render thread. The shadow casters that waited for a pipeline at the last shadow commit, while the sun cascades clip at
-		 * windows (Extensions::SetSunWindowClip) or the unculled pipelines are kept ready (Extensions::CasterCulling). Else 0.
+		 * windows (Extensions::SunCasterRules::windowClip) or the unculled pipelines are kept ready (Extensions::CasterCulling). Else 0.
 		 */
 		std::uint32_t SunWindowCastersWaiting() const;
 		/** @brief The family's pipelines in the adopted revision, or null. A frame owns a family only while these match its catalog. */
