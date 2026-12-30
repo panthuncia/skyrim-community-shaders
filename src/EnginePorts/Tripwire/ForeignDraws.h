@@ -288,6 +288,18 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		return a_name == "GetPredication" || (a_name.size() > 2 && a_name.substr(2).starts_with("Get"));
 	}
 
+	/** @brief Whether a context method sets or asks for a stage's binds. */
+	constexpr bool Binds(std::string_view a_name)
+	{
+		return a_name.size() > 2 && (a_name.substr(2).starts_with("Set") || a_name.substr(2).starts_with("Get"));
+	}
+
+	/** @brief Whether a draw could hang the GPU when an object of this bind is null: a shader, an input layout, vertices or indices. */
+	constexpr bool BindsEssentials(std::string_view a_name) { return Binds(a_name) && (a_name.starts_with("IA") || a_name.ends_with("SetShader")); }
+
+	/** @brief Whether draws read the buffers of this bind. RunCompute keeps compute's order, so its constants don't count. */
+	constexpr bool BindsForDraws(std::string_view a_name) { return Binds(a_name) && !a_name.starts_with("CS") && !a_name.starts_with("SO"); }
+
 	constexpr bool Forwards(std::string_view a_name)
 	{
 		return !a_name.starts_with("Get") && !Reads(a_name) && a_name.find("PrivateData") == std::string_view::npos && a_name != "FinishCommandList";
@@ -303,6 +315,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	static_assert(Forwards("DrawIndexed") && Forwards("ClearState") && Forwards("ExecuteCommandList") && Forwards("SetPredication"));
 	static_assert(!Forwards("FinishCommandList") && !Forwards("GetData") && !Forwards("GetPredication") && !Forwards("SetPrivateData"));
 	static_assert(Draws("DrawInstancedIndirect") && Draws("ExecuteCommandList") && !Draws("DispatchIndirect"));
+	static_assert(Binds("PSSetShaderResources") && Binds("IAGetInputLayout") && !Binds("SetPredication") && !Binds("DrawInstanced"));
+	static_assert(BindsEssentials("CSSetShader") && BindsEssentials("IASetIndexBuffer") && !BindsEssentials("PSSetShaderResources"));
+	static_assert(BindsForDraws("IASetVertexBuffers") && !BindsForDraws("CSSetConstantBuffers") && !BindsForDraws("DispatchIndirect"));
 	static_assert(Dispatches("DispatchIndirect") && !Dispatches("Draw"));
 
 	/** @brief An object as the side device takes it: what a handle wraps, null for a native handle. */
@@ -317,85 +332,49 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	/** @brief The calling thread's open list binds a null shader, input layout or geometry buffer and must not run. */
 	void PoisonList();
 
-	/** @brief Plain, for an object without which a draw could hang the GPU. Poisons the list when it becomes null. */
-	template <class T>
-	T* Essential(T* a_object)
+	/** @brief The arguments of one foreign call, unwrapped. An engine object that becomes null is noted for the plugin (PluginGaps). */
+	class Unwrapper
 	{
-		T* const plain = Plain(a_object);
-		if (a_object && !plain)
-			PoisonList();
-		return plain;
-	}
-
-	/** @brief One foreign bind's arguments, unwrapped. An engine object that becomes null is noted for the plugin (PluginGaps). */
-	struct Unwrapper
-	{
-		const void* caller = nullptr;
-		const char* method = "";
-		// The largest slot count of any bind in D3D11. A larger count is an invalid call.
-		std::array<void*, D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT> items{};
+	public:
+		/** @brief a_method is a string literal. */
+		Unwrapper(const void* a_caller, const char* a_method) :
+			caller(a_caller), method(a_method) {}
 
 		template <class T>
-		T* Noted(T* a_given, T* a_taken) const
+		T* Object(T* a_object) const
 		{
-			if (a_given && !a_taken)
-				PluginGaps::Note(caller, "ID3D11DeviceContext", method, "an engine object that the plugin's device cannot use, so it is bound as null");
-			return a_taken;
-		}
-
-		template <class T>
-		T* Plain(T* a_object) const
-		{
-			return Noted(a_object, ForeignDraws::Plain(a_object));
-		}
-
-		ID3D11ShaderResourceView* Plain(ID3D11ShaderResourceView* a_view) const { return Noted(a_view, ShaderResource(a_view)); }
-
-		/** @brief A compute shader's constants aren't noted for draws: RunCompute keeps compute's order. */
-		ID3D11Buffer* Plain(ID3D11Buffer* a_buffer) const
-		{
-			auto* const taken = Noted(a_buffer, ForeignDraws::Plain(a_buffer));
-			const std::string_view bind = method;
-			if (!bind.starts_with("CS") && !bind.starts_with("SO"))
-				NoteDrawBuffer(taken);
+			T* taken;
+			if constexpr (std::is_same_v<T, ID3D11ShaderResourceView>)
+				taken = ShaderResource(a_object);
+			else
+				taken = Plain(a_object);
+			if (a_object && !taken) {
+				PluginGaps::Note(caller, "ID3D11DeviceContext", method, "an engine object that the plugin's device cannot use, so it is passed as null");
+				if (BindsEssentials(method))
+					PoisonList();
+			}
+			if constexpr (std::is_same_v<T, ID3D11Buffer>)
+				if (BindsForDraws(method))
+					NoteDrawBuffer(taken);
 			return taken;
 		}
 
-		template <class T>
-		T* Essential(T* a_object) const
-		{
-			return Noted(a_object, ForeignDraws::Essential(a_object));
-		}
-
-		ID3D11Buffer* Essential(ID3D11Buffer* a_buffer) const
-		{
-			auto* const taken = Noted(a_buffer, ForeignDraws::Essential(a_buffer));
-			NoteDrawBuffer(taken);
-			return taken;
-		}
-
+		/** @brief One array for each Unwrapper. */
 		template <class T>
 		T* const* Array(T* const* a_items, UINT a_count)
-		{
-			return Fill(a_items, a_count, [this](T* a_item) { return Plain(a_item); });
-		}
-
-		template <class T>
-		T* const* Essentials(T* const* a_items, UINT a_count)
-		{
-			return Fill(a_items, a_count, [this](T* a_item) { return Essential(a_item); });
-		}
-
-	private:
-		template <class T, class F>
-		T* const* Fill(T* const* a_items, UINT a_count, F&& a_take)
 		{
 			if (!a_items)
 				return nullptr;
 			const UINT count = (std::min)(a_count, static_cast<UINT>(items.size()));
 			for (UINT i = 0; i < count; ++i)
-				items[i] = a_take(a_items[i]);
+				items[i] = Object(a_items[i]);
 			return reinterpret_cast<T* const*>(items.data());
 		}
+
+	private:
+		const void* caller;
+		const char* method;
+		// The largest slot count of any bind in D3D11. A larger count is an invalid call.
+		std::array<void*, D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT> items;
 	};
 }

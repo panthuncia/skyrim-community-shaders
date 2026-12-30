@@ -9,9 +9,9 @@ TripwireHandles.h expands them into the handle classes. The compiler checks the 
 The SAL annotations decide two things:
 - Failure: _Out_ / _Outptr_ / _COM_Outptr_ / _Inout_ pointees are zeroed, _Out_writes_*(N) arrays are zeroed
   for N elements, _Out_writes_bytes_*(N) buffers for N bytes when N is a parameter.
-- Forwarding: interface pointers (_In_, or none) are unwrapped, so a tripwire handle passed to a wrapped D3D11 object
-  reaches it as the object it wraps. Interface arrays (_In_reads_*(N)) only occur on the context, whose forward args
-  are never expanded, so they are passed as they are.
+- Forwarding: interface pointers (_In_, or none) and arrays of them (_In_reads_*(N)) are unwrapped, so a tripwire handle
+  that a plugin passes on reaches its own device as an object of that device. Class instances have no handle. A method
+  with two arrays passes them as they are, since the unwrapper holds one; the context's handle class answers those itself.
 
 Usage: python tools/generate-tripwire-interfaces.py [--sdk <Include/10.0.x.y dir>]
 """
@@ -132,7 +132,7 @@ class Param:
         if m and is_interface(m.group(1)):
             for name, arg in self.sal:
                 if name.startswith("_In_reads"):
-                    return self.name
+                    return f"TW_UNWRAP_N({self.name}, {arg})" if m.group(1) in HANDLES else self.name
             raise ValueError(f"interface array without a count: {self.decl()}")
         return self.name
 
@@ -207,7 +207,10 @@ def main():
         out.append(f"#define TW_OWN_{name}(X) \\")
         for ret, method, plist in methods:
             decl = ", ".join(p.decl() for p in plist)
-            fwd = "" if name in FORWARD_NOTHING else ", ".join(p.forward() for p in plist)
+            forward = [p.forward() for p in plist]
+            if sum(f.startswith("TW_UNWRAP_N") for f in forward) > 1:
+                forward = [p.name if f.startswith("TW_UNWRAP_N") else f for p, f in zip(plist, forward)]
+            fwd = "" if name in FORWARD_NOTHING else ", ".join(forward)
             # Arrays first: their count can be an in/out parameter that is zeroed after them.
             fails = [f for f in (p.fail() for p in plist) if f]
             fails = " ".join(sorted(fails, key=lambda f: not f.startswith("TW_ZERO_N")))
