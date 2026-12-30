@@ -183,6 +183,8 @@ namespace DCLF::Features::RayScene
 			std::uint32_t instances = 0;
 		};
 
+		struct Execution;
+
 		// Render thread, except completed.
 		struct RenderState
 		{

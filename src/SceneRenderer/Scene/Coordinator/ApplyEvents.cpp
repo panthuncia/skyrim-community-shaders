@@ -716,7 +716,7 @@ namespace SceneRenderer::Scene
 				continue;
 			ComponentsSwitched(node);
 			if (!a_full)
-				ForEachTrackedUnder(node, [&](RE::BSGeometry* a_geometry, Tracked& a_tracked) { Reclassify(a_geometry, a_tracked); });
+				ForEachTrackedUnder(node, [&](RE::BSGeometry*, Tracked& a_tracked) { Reclassify(a_tracked); });
 		}
 		switchesSelected.clear();
 	}
@@ -742,10 +742,10 @@ namespace SceneRenderer::Scene
 				continue;
 			ScheduleRoot(object);
 		}
-		ForEachTrackedUnder(a_node, [&](RE::BSGeometry* a_geometry, Tracked& a_tracked) {
+		ForEachTrackedUnder(a_node, [&](RE::BSGeometry*, Tracked& a_tracked) {
 			const bool placedEveryFrame = a_tracked.moverTraits & (kTraitMoves | kTraitRootMoves);
 			if (!placedEveryFrame && PlacementMatters(a_tracked))
-				Reclassify(a_geometry, a_tracked);
+				Reclassify(a_tracked);
 		});
 	}
 
@@ -766,7 +766,7 @@ namespace SceneRenderer::Scene
 			if (rootDependents.Find(object))
 				ScheduleRoot(object);
 		}
-		ForEachTrackedUnder(a_node, [&](RE::BSGeometry* a_geometry, Tracked& a_tracked) { Reclassify(a_geometry, a_tracked); });
+		ForEachTrackedUnder(a_node, [&](RE::BSGeometry*, Tracked& a_tracked) { Reclassify(a_tracked); });
 	}
 
 	void Coordinator::ValidateSlice(const EventBatch& a_batch)

@@ -64,7 +64,7 @@ namespace Compat::ReShade
 		const HMODULE reshade = Find();
 		if (!reshade)
 			return;
-		const auto path = PathOf(reshade);
+		const std::filesystem::path path(Util::ModulePath(reshade));
 		const auto file = Util::PathHelpers::ToUtf8(path.filename());
 		const auto version = Util::GetDllVersion(path.wstring()).value_or(REL::Version{});
 		if (RenderGraph::Mode::NativeD3D12()) {

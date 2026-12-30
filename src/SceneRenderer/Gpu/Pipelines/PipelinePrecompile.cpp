@@ -80,7 +80,7 @@ namespace SceneRenderer
 		return tag += Extensions::ProgramFamilyOf(family).keyName;
 	}
 
-	PipelineLine DrawPipelines::Impl::MainManifestLine(const PipelineKey& a_key, const TargetFormats& a_targets, bool a_frontCCW)
+	DrawPipelines::Impl::PipelineLine DrawPipelines::Impl::MainManifestLine(const PipelineKey& a_key, const TargetFormats& a_targets, bool a_frontCCW)
 	{
 		PipelineLine line{ MainManifestTag(a_key), KeyWords(a_key) };
 		if (!line.tag.starts_with(kDeferredPipelineTagPrefix))

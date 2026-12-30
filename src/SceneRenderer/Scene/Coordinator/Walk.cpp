@@ -938,7 +938,7 @@ namespace SceneRenderer::Scene
 		return nullptr;
 	}
 
-	void Coordinator::Reclassify(RE::BSGeometry* a_geometry, Tracked& a_tracked)
+	void Coordinator::Reclassify(Tracked& a_tracked)
 	{
 		a_tracked.candidateFrame = 0;
 		Schedule(a_tracked);
@@ -967,7 +967,7 @@ namespace SceneRenderer::Scene
 			return;
 		for (auto* geometry : *dependents)
 			if (const auto entry = tracked.find(geometry); entry != tracked.end() && PlacementMatters(entry->second))
-				Reclassify(entry->first, entry->second);
+				Reclassify(entry->second);
 	}
 
 	void Coordinator::MoveBucket(Tracked& a_tracked, Ineligible a_bucket)
@@ -1289,7 +1289,7 @@ namespace SceneRenderer::Scene
 				continue;
 			for (auto* geometry : *dependents)
 				if (const auto it = tracked.find(geometry); it != tracked.end())
-					Reclassify(it->first, it->second);
+					Reclassify(it->second);
 		}
 		propertyChanged.clear();
 		for (const void* node : mirrorMotionNodes)
@@ -1297,7 +1297,7 @@ namespace SceneRenderer::Scene
 		mirrorMotionNodes.clear();
 		for (const void* key : mirrorSkinGeometries)
 			if (const auto it = tracked.find(static_cast<RE::BSGeometry*>(const_cast<void*>(key))); it != tracked.end())
-				Reclassify(it->first, it->second);
+				Reclassify(it->second);
 		mirrorSkinGeometries.clear();
 		std::sort(nodeChanged.begin(), nodeChanged.end(), [](const auto& a_left, const auto& a_right) { return a_left.get() < a_right.get(); });
 		nodeChanged.erase(std::unique(nodeChanged.begin(), nodeChanged.end()), nodeChanged.end());

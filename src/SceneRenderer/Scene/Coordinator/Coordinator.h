@@ -583,7 +583,7 @@ namespace SceneRenderer
 		void WriteLayer(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf, Tracked& a_tracked, std::uint32_t a_base, bool a_member, bool a_keepMember);
 		std::uint32_t MoverTraitsOf(bool a_entryClassTrait, bool a_actorOwned, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const;
 		void Schedule(Tracked& a_tracked);
-		void Reclassify(RE::BSGeometry* a_geometry, Tracked& a_tracked);
+		void Reclassify(Tracked& a_tracked);
 		void MoveBucket(Tracked& a_tracked, Ineligible a_bucket);
 		void FinishDeltaWalk();
 		void ScheduleStaleGeometry();

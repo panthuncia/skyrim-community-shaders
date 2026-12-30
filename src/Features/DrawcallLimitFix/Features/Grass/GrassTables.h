@@ -11,6 +11,7 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/GraphResources.h"
 #include <ORGModuleServices/GrowableBufferTypes.h>
+#include <Render/OwnedDescriptorBinding.h>
 #include <Resources/Buffers/Buffer.h>
 
 #include <array>

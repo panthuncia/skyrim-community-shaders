@@ -322,7 +322,7 @@ namespace RenderGraph::Engine::Tripwire
 
 	void STDMETHODCALLTYPE DeviceContextHandle::OMGetBlendState(ID3D11BlendState** a_state, FLOAT a_factor[4], UINT* a_sampleMask)
 	{
-		if (ForeignDraws::Reader(Detail::ThroughPatches(_ReturnAddress())))
+		if (ForeignDraws::Reader(Detail::ThroughPatches(_ReturnAddress()), false))
 			return ForeignDraws::GetBlendState(a_state, a_factor, a_sampleMask);
 		Detail::Zero(a_state);
 		Detail::ZeroN(a_factor, 4);
