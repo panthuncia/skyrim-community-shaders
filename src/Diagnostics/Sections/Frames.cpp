@@ -507,7 +507,7 @@ namespace Diagnostics::Sections
 	void RegisterFrames()
 	{
 		RegisterColumns();
-		Capture::Register({ .name = "gpu timing", .stage = Capture::Stage::Contents, .perturbs = Capture::Perturbs::Yes, .deadline = kReadyPatience, .order = Capture::kOrderGpuTiming },
+		Capture::Register({ .name = "gpu timing", .stage = Capture::Stage::Contents, .deadline = kReadyPatience, .order = Capture::kOrderGpuTiming },
 			std::make_unique<GpuTiming>());
 		Capture::Register({ .name = "frames.csv" }, std::make_unique<Frames>());
 	}

@@ -55,7 +55,6 @@ namespace DCLF::CaptureSections
 		using Capture::Context;
 		using Capture::Contributor;
 		using Capture::Files;
-		using Capture::Perturbs;
 		using Capture::Section;
 		using Capture::Stage;
 		using Capture::Writer;
@@ -470,7 +469,7 @@ namespace DCLF::CaptureSections
 		// The mesh check adds the object picture to the anchor frame, which frame/contents takes before these begin.
 		Diagnostics::MeshCapture::Install(&Installed);
 		Capture::Register({ .name = "screen/", .stage = Stage::Contents, .order = Capture::kOrderScreen }, std::make_unique<ScreenBuffers>());
-		Capture::Register({ .name = "mesh/", .stage = Stage::Contents, .perturbs = Perturbs::Yes, .deadline = 60s, .order = Capture::kOrderMesh }, std::make_unique<Meshes>());
+		Capture::Register({ .name = "mesh/", .stage = Stage::Contents, .deadline = 60s, .order = Capture::kOrderMesh }, std::make_unique<Meshes>());
 
 		Capture::Register({ .name = "reports", .order = Capture::kOrderReports }, std::make_unique<ReportWindow>());
 		Capture::Register({ .name = "telemetry", .order = Capture::kOrderTelemetry }, std::make_unique<Telemetry>());

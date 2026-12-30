@@ -840,6 +840,6 @@ namespace Diagnostics::Sections
 	void RegisterEngineWaits()
 	{
 		// The imports are swapped only once the sections before it are done.
-		Capture::Register({ .name = "engine", .stage = Capture::Stage::Contents, .maxBytes = 128ull << 20, .deadline = std::chrono::milliseconds(15000), .order = Capture::kOrderEngineWaits }, std::make_unique<EngineWaits>());
+		Capture::Register({ .name = "engine", .stage = Capture::Stage::Contents, .deadline = std::chrono::milliseconds(15000), .order = Capture::kOrderEngineWaits }, std::make_unique<EngineWaits>());
 	}
 }

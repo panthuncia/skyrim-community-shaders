@@ -36,12 +36,6 @@ namespace Diagnostics::Capture
 		Finish
 	};
 
-	enum class Perturbs : std::uint8_t
-	{
-		No,
-		Yes  // not in AsPlayed, whose sections show the frame as the player had it
-	};
-
 	/** @brief Where a section stands in its stage: the lower first. */
 	enum Order : int
 	{
@@ -64,8 +58,6 @@ namespace Diagnostics::Capture
 	{
 		std::string name;  // the manifest's key for a skip, a failure or a missed deadline of the whole section
 		Stage stage = Stage::Window;
-		Perturbs perturbs = Perturbs::No;
-		std::uint64_t maxBytes = 0;                  // of the files it writes through the core; a file past it is left out. 0: no limit
 		std::chrono::milliseconds deadline{ 3000 };  // for Poll: from Begin in the stages before the window, from the window's end otherwise
 		int order = kOrderDefault;                   // equal ones run in the order they registered
 	};

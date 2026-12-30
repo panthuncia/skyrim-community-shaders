@@ -437,7 +437,7 @@ namespace Diagnostics::Sections
 	{
 		if (!Budget())
 			return;
-		Capture::Register({ .name = "frame/contents", .stage = Capture::Stage::Contents, .perturbs = Capture::Perturbs::Yes, .maxBytes = 2ull << 30, .deadline = std::chrono::milliseconds(45000), .order = Capture::kOrderFrameContents },
+		Capture::Register({ .name = "frame/contents", .stage = Capture::Stage::Contents, .deadline = std::chrono::milliseconds(45000), .order = Capture::kOrderFrameContents },
 			std::make_unique<AnchorFrame>());
 	}
 }

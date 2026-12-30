@@ -169,7 +169,7 @@ namespace Diagnostics::Sections
 
 	void RegisterFrameCapture()
 	{
-		Capture::Register({ .name = "frame/", .stage = Capture::Stage::AsPlayed, .maxBytes = 512ull << 20, .deadline = std::chrono::milliseconds(8000), .order = Capture::kOrderFrame },
+		Capture::Register({ .name = "frame/", .stage = Capture::Stage::AsPlayed, .deadline = std::chrono::milliseconds(8000), .order = Capture::kOrderFrame },
 			std::make_unique<FrameCapture>());
 	}
 }

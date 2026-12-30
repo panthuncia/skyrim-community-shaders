@@ -16,7 +16,6 @@ namespace Diagnostics::Capture
 		std::string name;
 		std::string text;
 		std::string state = "ok";  // its manifest note
-		bool binary = false;       // not redacted
 	};
 	using Files = std::vector<File>;
 
