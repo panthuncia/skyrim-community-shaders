@@ -7,9 +7,9 @@
 #if !defined(CS_RELEASE_PROFILE)
 
 #	include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
-#	include "SceneRenderer/EngineAccess/EngineReleases.h"
 #	include "SceneRenderer/Scene/FrameView/FrameView.h"
 #	include "Snapshot/Holders.h"
+#	include "Snapshot/Retire.h"
 
 namespace Testing
 {
@@ -30,7 +30,7 @@ namespace Testing
 		namespace H = ::Snapshot::Holders;
 		[[maybe_unused]] const bool g_shownHolders = H::Register({ .name = "Testing.CkMarkers", .bound = H::Bound::World, .side = H::Side::Game, .count = [] { return H::Count{ .items = g_shown.size() }; }, .holds = "a reference whose markers the test command shows", .end = [] {
 				if (!g_shown.empty())
-					SceneRenderer::EngineReleases::PushOwner(std::make_shared<std::vector<Shown>>(std::exchange(g_shown, {}))); }, .endSide = H::Side::Game, .order = H::EndOrder::Default });
+					Snapshot::Retire::PushOwner(std::make_shared<std::vector<Shown>>(std::exchange(g_shown, {}))); }, .endSide = H::Side::Game, .order = H::EndOrder::Default });
 
 		/** @brief The stores of one command, plain or through SceneWriterFramework. */
 		class Writer

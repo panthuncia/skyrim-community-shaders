@@ -9,8 +9,8 @@
 #if !defined(CS_RELEASE_PROFILE)
 
 #	include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
-#	include "SceneRenderer/EngineAccess/EngineReleases.h"
 #	include "Snapshot/Holders.h"
+#	include "Snapshot/Retire.h"
 
 #	include <unordered_map>
 
@@ -218,7 +218,7 @@ namespace Testing
 		namespace H = ::Snapshot::Holders;
 		[[maybe_unused]] const bool g_reuseHolders = H::Register({ .name = "Testing.MeshReuse", .bound = H::Bound::World, .side = H::Side::Game, .count = [] { return H::Count{ .items = (g_reuse.first ? 1u : 0u) + (g_reuse.second ? 1u : 0u) }; }, .holds = "a shape whose mesh the test command swaps", .end = [] {
 				if (g_reuse.first)
-					SceneRenderer::EngineReleases::PushOwner(std::make_shared<Reuse>(std::exchange(g_reuse, {}))); }, .endSide = H::Side::Game, .order = H::EndOrder::Default });
+					Snapshot::Retire::PushOwner(std::make_shared<Reuse>(std::exchange(g_reuse, {}))); }, .endSide = H::Side::Game, .order = H::EndOrder::Default });
 
 		void FillReused(RE::BSGraphics::TriShape& a_to, const RE::BSGraphics::TriShape& a_from)
 		{

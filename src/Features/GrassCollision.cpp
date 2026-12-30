@@ -56,21 +56,19 @@ namespace
 		ankerl::unordered_dense::map<std::uint32_t, ActorBodies> actors;
 		std::uint32_t reads = 0;
 		// Released on the retire queue's engine lane, since the last reference to a node may run engine destructors.
-		std::vector<RE::NiPointer<RE::NiAVObject>> released;
+		std::vector<RE::NiPointer<RE::NiRefObject>> released;
 	};
 
 	void Release(BodyCache& a_cache, std::vector<CachedBody>& a_bodies)
 	{
 		for (auto& body : a_bodies)
-			a_cache.released.push_back(std::move(body.node));
+			a_cache.released.emplace_back(std::move(body.node));
 		a_bodies.clear();
 	}
 
 	void RetireReleased(BodyCache& a_cache)
 	{
-		using Nodes = std::vector<RE::NiPointer<RE::NiAVObject>>;
-		if (!a_cache.released.empty())
-			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Engine, std::make_shared<Nodes>(std::exchange(a_cache.released, {})));
+		Snapshot::Retire::ReleaseAll(std::exchange(a_cache.released, {}));
 	}
 
 	/** @brief What Util::GetShapeBound reads, without the centre. False where it returns false. */

@@ -20,7 +20,6 @@
 #include <Resources/Buffers/VersionedBuffer.h>
 #include <Tracy/TracyC.h>
 
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
 
 #include "SceneRenderer/Gpu/Blend/Reference.h"
@@ -61,6 +60,7 @@
 #include "SceneRenderer/Shading/MaterialWrites.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Step.h"
+#include "Snapshot/Retire.h"
 #include "Utils/Clocks.h"
 #include "Utils/Switches.h"
 #include <ORGModuleServices/Async/LatestSlot.h>
@@ -98,7 +98,7 @@ namespace SceneRenderer
 		void ReleaseLater(RE::NiPointer<T>& a_reference)
 		{
 			if (a_reference)
-				EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(a_reference)));
+				Snapshot::Retire::Release(RE::NiPointer<RE::NiRefObject>(std::move(a_reference)));
 		}
 
 		// A producer never drops an engine reference: the engine lane does.

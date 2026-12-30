@@ -234,7 +234,7 @@ namespace SceneRenderer::Api
 		bool emissiveAlwaysListed = false;  // emissive colour is listed whatever the property flags
 		bool particleGeometry = false;      // particle geometry leaves with this property belong to this port
 		// The port's "material" is the property itself: Core keys and holds the property (materialVtable is the property's vtable), takes no
-		// material database lock and lets go of it through the engine lane (EngineReleases).
+		// material database lock and lets go of it through Snapshot::Retire.
 		bool propertySnapshot = false;
 	};
 

@@ -9,11 +9,11 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Simulation/Lane/Lane.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/Retire.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/MenuState.h"
 #include "Utils/Switches.h"
@@ -706,7 +706,7 @@ namespace SceneRenderer::ScenePublish
 			if (entry.listedRoot)
 				references.emplace_back(std::move(entry.listedRoot));
 		}
-		EngineReleases::PushReferences(std::move(references));
+		Snapshot::Retire::ReleaseAll(std::move(references));
 	}
 
 	ChainState SceneTable::Missing(const void* a_object) const

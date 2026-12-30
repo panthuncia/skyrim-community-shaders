@@ -1,5 +1,4 @@
 #include "SceneRenderer/LatePoses/LatePoseOverrides.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
 #include "SceneRenderer/Api/LatePoses.h"
@@ -268,7 +267,7 @@ namespace SceneRenderer::LatePoses
 		// The last references run the engine's destructors, so they go through the engine lane.
 		const auto release = [](Search& a_search) {
 			if (!a_search.nodes.empty() || !a_search.skins.empty() || !a_search.rigid.empty())
-				SceneRenderer::EngineReleases::PushOwner(std::make_shared<Search>(std::exchange(a_search, {})));
+				Snapshot::Retire::PushOwner(std::make_shared<Search>(std::exchange(a_search, {})));
 			else
 				a_search = {};
 		};
@@ -416,7 +415,7 @@ namespace SceneRenderer::LatePoses
 			.end = [] {
 				auto& s = S();
 				for (auto* search : { &s.last, &s.inUse })
-					SceneRenderer::EngineReleases::PushOwner(std::make_shared<Search>(std::exchange(*search, {}))); },
+					Snapshot::Retire::PushOwner(std::make_shared<Search>(std::exchange(*search, {}))); },
 			.order = Snapshot::Holders::EndOrder::LatePoses });
 	}
 }

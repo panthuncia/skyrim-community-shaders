@@ -504,7 +504,7 @@ namespace SceneRenderer
 		s.rootViewMovers.clear();
 		// Without the upload queue no sampling job ran and none reads the plans. They hold engine references, so the main thread lets go of them.
 		if (!Available()) {
-			EngineReleases::PushOwner(std::move(unfinished));
+			Snapshot::Retire::PushOwner(std::move(unfinished));
 			return;
 		}
 		const std::uint64_t seq = ++s.sampleSeq;
@@ -513,7 +513,7 @@ namespace SceneRenderer
 					s.ClearKept();
 					s.ClearWrittenSlots();
 					s.HandKeptSet();
-					EngineReleases::PushOwner(std::move(unfinished));
+					Snapshot::Retire::PushOwner(std::move(unfinished));
 					s.NoteSampleDone(seq);
 					s.chain.End();
 				}))

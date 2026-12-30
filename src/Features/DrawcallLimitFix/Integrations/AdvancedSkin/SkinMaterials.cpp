@@ -3,7 +3,6 @@
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
@@ -32,6 +31,7 @@
 #include "Features/Skin.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
+#include "Snapshot/Retire.h"
 
 namespace DCLF::Integrations::AdvancedSkin
 {
@@ -240,7 +240,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			if (a_slot.keyedActor && a_slot.keyedGeneration == generation)
 				WriterPublish::Unindex({ &a_slot.keyedActor, 1 }, a_slot.keyed.get(), false);
 			a_slot.keyedGeneration = 0;
-			SceneRenderer::EngineReleases::Push(std::move(a_slot.keyed));
+			Snapshot::Retire::Release(std::move(a_slot.keyed));
 			a_slot.keyedActor = nullptr;
 			if (!a_geometry)
 				return;

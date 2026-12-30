@@ -7,7 +7,6 @@
 
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Gpu/SceneValueLane.h"
 #include "SceneRenderer/Shading/FollowedWrites.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
@@ -15,6 +14,7 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FaceTint.h"
 #include "Snapshot/Holders.h"
+#include "Snapshot/Retire.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -432,7 +432,7 @@ namespace SceneRenderer::MaterialWrites
 
 		void ReleaseEffect(EffectProperty a_property)
 		{
-			EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(a_property)));
+			Snapshot::Retire::Release(RE::NiPointer<RE::NiRefObject>(std::move(a_property)));
 		}
 
 		[[maybe_unused]] const bool g_followedHolder = Snapshot::Holders::Register({ .name = "MaterialWrites.FollowedEffects",
@@ -550,7 +550,7 @@ namespace SceneRenderer::MaterialWrites
 			}
 			MaterialPort::ReleaseTaken(entry.material);
 			if (entry.property)
-				EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(entry.property)));
+				Snapshot::Retire::Release(RE::NiPointer<RE::NiRefObject>(std::move(entry.property)));
 		}
 	}
 }

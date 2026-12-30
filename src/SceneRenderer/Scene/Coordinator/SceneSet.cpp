@@ -7,7 +7,6 @@
 #include "Utils/Zones.h"
 
 #include "RenderGraph/Async/Lanes.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/Views.h"
@@ -1022,7 +1021,9 @@ namespace SceneRenderer::Scene
 			}
 			for (auto& owner : a_batch.imports)
 				retiredImports.push_back(std::move(owner));
-			EngineReleases::PushRetired(std::move(a_batch.references), std::move(a_batch.owners), std::move(a_batch.plain));
+			for (auto& owner : a_batch.owners)
+				Snapshot::Retire::PushOwner(std::move(owner));
+			Snapshot::Retire::ReleaseAll(std::move(a_batch.references), std::move(a_batch.plain));
 		});
 		// Past the last slot alive or retiring nothing names a pipeline slot. Every GPU table sized from the columns is cut with them.
 		if (const auto top = tables.pipelineSlots.TrimTop(); top < tables.pipelines.size()) {

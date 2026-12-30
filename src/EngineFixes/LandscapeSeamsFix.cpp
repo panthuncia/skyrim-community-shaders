@@ -429,7 +429,7 @@ std::shared_ptr<LandscapeSeamsFix::Resources> LandscapeSeamsFix::CreateResources
 	// The land that lent a texture may be gone, so these can be its last references. The build lane and the scene lane let go of
 	// them too, but an engine texture's destructor belongs on the main thread.
 	auto resources = std::shared_ptr<Resources>(new Resources(), [](Resources* a_resources) {
-		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Engine, std::shared_ptr<Resources>(a_resources));
+		Snapshot::Retire::PushOwner(std::shared_ptr<Resources>(a_resources));
 	});
 	const auto& defaults = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState)->GetRuntimeData();
 	auto& truePBR = globals::features::truePBR;

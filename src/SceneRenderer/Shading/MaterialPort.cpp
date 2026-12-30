@@ -7,8 +7,8 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Gpu/TexcoordWrites.h"
+#include "Snapshot/Retire.h"
 
 namespace SceneRenderer::MaterialPort
 {
@@ -269,7 +269,7 @@ namespace SceneRenderer::MaterialPort
 		if (Extensions::PortSnapshotsProperty(Extensions::PortOfVtable(*reinterpret_cast<const void* const*>(a_referenced)))) {
 			RE::NiPointer<RE::NiRefObject> property(reinterpret_cast<RE::NiRefObject*>(a_referenced));  // lifetime-ok: the count taken on it holds it
 			property->DecRefCount();
-			EngineReleases::Push(std::move(property));
+			Snapshot::Retire::Release(std::move(property));
 			return;
 		}
 		ReleaseMaterial(a_referenced);

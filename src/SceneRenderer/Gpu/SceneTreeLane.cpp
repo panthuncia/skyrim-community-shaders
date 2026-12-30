@@ -2,9 +2,9 @@
 #include "Snapshot/Holders.h"
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Gpu/SceneValueLane.h"
+#include "Snapshot/Retire.h"
 
 #include <ORGModuleServices/Async/SingleConsumerInbox.h>
 
@@ -128,7 +128,7 @@ namespace SceneRenderer::ScenePublish::TreeLane
 		if (!a_records || !g_lane)
 			return a_records;
 		return { a_records.release(), [](SceneCapture::Records* a_last) {
-					EngineReleases::PushReferences(std::move(a_last->pins));
+					Snapshot::Retire::ReleaseAll(std::move(a_last->pins));
 					delete a_last;
 				} };
 	}
@@ -150,8 +150,7 @@ namespace SceneRenderer::ScenePublish::TreeLane
 			if (edit.values)
 				a_values(*edit.values);
 			applied.push_back(std::move(edit.records));
-			if (edit.held && !Snapshot::Retire::ReleaseUnlessLast(edit.held))
-				EngineReleases::Push(std::move(edit.held));
+			Snapshot::Retire::Release(std::move(edit.held));
 		}
 		// A share at a time: a cut waits for one.
 		constexpr std::size_t kShare = 256;
@@ -166,7 +165,7 @@ namespace SceneRenderer::ScenePublish::TreeLane
 		// Release: pairs with Applied's acquire.
 		PublishApplied(tree, waiting.empty(), [&](Types::Ref&& a_ref) { gone.emplace_back(std::move(a_ref)); }, [&] { g_applied.store(a_floor, std::memory_order_release); });
 		applied.clear();
-		EngineReleases::PushReferences(std::move(gone));
+		Snapshot::Retire::ReleaseAll(std::move(gone));
 		g_kept.store(tree.Kept(), std::memory_order_relaxed);
 		g_held.store(tree.Held(), std::memory_order_relaxed);
 		g_entries.store(tree.Size(), std::memory_order_relaxed);

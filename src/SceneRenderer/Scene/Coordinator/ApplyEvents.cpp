@@ -86,7 +86,7 @@ namespace SceneRenderer::Scene
 			return;
 		MaterialReference reference;
 		reference.Adopt(std::exchange(a_held->reference, nullptr));
-		EngineReleases::GatherOwner(std::make_shared<MaterialReference>(std::move(reference)));
+		Snapshot::Retire::PushOwner(std::make_shared<MaterialReference>(std::move(reference)));
 	}
 
 	namespace

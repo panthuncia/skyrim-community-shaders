@@ -7,11 +7,11 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Api/ObjectContributors.h"
 #include "Snapshot/Holders.h"
+#include "Snapshot/Retire.h"
 
 namespace SceneRenderer::GeometryRoots
 {
@@ -176,7 +176,7 @@ namespace SceneRenderer::GeometryRoots
 			if (at == held.end())
 				return;
 			// Perhaps the last reference to its meshes.
-			EngineReleases::PushOwner(std::make_shared<RE::NiPointer<RE::NiNode>>(std::move(*at)));
+			Snapshot::Retire::PushOwner(std::make_shared<RE::NiPointer<RE::NiNode>>(std::move(*at)));
 			held.erase(at);
 		});
 		return held;

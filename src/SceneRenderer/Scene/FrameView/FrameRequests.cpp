@@ -12,7 +12,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
@@ -30,6 +29,7 @@
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "Simulation/Publication.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/Retire.h"
 #include "StallProbe.h"
 #include "Utils/Hash.h"
 #include "Utils/Zones.h"
@@ -493,7 +493,7 @@ namespace SceneRenderer::Scene
 		WakeScenePass(SceneWake::Capture);
 		// The engine lane lets go of the held captures' nodes on the main thread.
 		for (auto& held : categoryCapturesHeld)
-			SceneRenderer::EngineReleases::PushOwner(std::move(held));
+			Snapshot::Retire::PushOwner(std::move(held));
 		categoryCapturesHeld.clear();
 		categoryCapturesHeld.push_back(capture);
 		categoryCapture = std::move(capture);
@@ -512,7 +512,7 @@ namespace SceneRenderer::Scene
 		while (categoryCapturesHeld.size() > 1 && categoryCapturesHeld.front()->generation < applied) {
 			// Perhaps the last reference to a root and its meshes, which are freed on the main thread.
 			if (!categoryCapturesHeld.front()->geometryRoots.empty())
-				SceneRenderer::EngineReleases::PushOwner(std::move(categoryCapturesHeld.front()));
+				Snapshot::Retire::PushOwner(std::move(categoryCapturesHeld.front()));
 			categoryCapturesHeld.pop_front();
 		}
 		// Otherwise the captured cells' nodes would be held until the next cell change.

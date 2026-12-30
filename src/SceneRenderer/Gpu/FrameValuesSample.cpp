@@ -1048,8 +1048,8 @@ namespace SceneRenderer
 		}
 		// Never dropped on a worker: once the world is gone, these can be the last references, which run the engine's destructors.
 		for (auto& item : job.shadingItems) {
-			EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(item.property)));
-			EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(item.geometry)));
+			Snapshot::Retire::Release(RE::NiPointer<RE::NiRefObject>(std::move(item.property)));
+			Snapshot::Retire::Release(RE::NiPointer<RE::NiRefObject>(std::move(item.geometry)));
 		}
 	}
 }

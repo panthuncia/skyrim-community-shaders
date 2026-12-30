@@ -4,7 +4,6 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
@@ -156,8 +155,8 @@ namespace SceneRenderer::Scene
 			at = next;
 			auto& deltas = at->value;
 			if (!::Snapshot::Holders::Current(deltas.stamp)) {
-				// An ended world's entry, published after its end: unread, and let go on the engine lane, since its plans hold engine references.
-				SceneRenderer::EngineReleases::PushOwner(std::make_shared<PublicationDeltas>(std::move(deltas)));
+				// An ended world's entry, published after its end: unread. Frames in flight may still read its retired imports.
+				Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::make_shared<PublicationDeltas>(std::move(deltas)));
 				continue;
 			}
 			append(framePlans, deltas.plans);
@@ -244,7 +243,7 @@ namespace SceneRenderer::Scene
 		frameEntryRoots.reset();
 		// The plans no frame took name the world's geometries and roots. The engine lane lets go of them on the main thread.
 		for (auto& plan : std::exchange(framePlans, {}))
-			SceneRenderer::EngineReleases::PushOwner(std::move(plan));
+			Snapshot::Retire::PushOwner(std::move(plan));
 		// Frames in flight may still read the retired imports.
 		if (auto imports = TakeRetiredImports(); !imports.empty())
 			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::make_shared<const std::vector<std::shared_ptr<const void>>>(std::move(imports)));
@@ -271,8 +270,8 @@ namespace SceneRenderer::Scene
 		bool dropped = false;
 		for (Log::Node* next = Log::Next(at); next; next = Log::Next(at)) {
 			at = next;
-			// The plans' last references run the engine's destructors, so the engine lane lets go of the whole entry.
-			SceneRenderer::EngineReleases::PushOwner(std::make_shared<PublicationDeltas>(std::move(at->value)));
+			// The plans' last references run the engine's destructors, and frames in flight may still read the retired imports.
+			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::make_shared<PublicationDeltas>(std::move(at->value)));
 			dropped = true;
 		}
 		if (!dropped)

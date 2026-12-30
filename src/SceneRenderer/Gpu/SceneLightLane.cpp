@@ -3,10 +3,10 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Gpu/SceneLights.h"
+#include "Snapshot/Retire.h"
 
 #include <ORGModuleServices/Async/ThreadLogs.h>
 
@@ -26,7 +26,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 				return Hold(static_cast<RE::BSLight*>(const_cast<void*>(a_light)), [](RE::BSLight* a_held) {  // lifetime-ok: the log's reference on it
 					RE::NiPointer<RE::NiRefObject> reference(a_held);
 					a_held->DecRefCount();  // not the last: reference has one
-					EngineReleases::Push(std::move(reference));
+					Snapshot::Retire::Release(std::move(reference));
 				});
 			}
 			static void KeepAbove(LightRecord& a_value, const LightRecord& a_from) { a_value.mainOwned = a_from.mainOwned; }

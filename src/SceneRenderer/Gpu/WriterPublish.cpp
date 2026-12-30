@@ -9,7 +9,6 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/SceneValueLane.h"
 #include "SceneRenderer/Gpu/TexcoordWrites.h"
@@ -19,6 +18,7 @@
 #include "Scheduling/EngineJobs.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Step.h"
+#include "Snapshot/Retire.h"
 #include "Utils/Switches.h"
 #include "Utils/WhileHeld.h"
 
@@ -850,7 +850,7 @@ namespace SceneRenderer::WriterPublish
 				else
 					ScenePublish::PublishPlacementsUnder(held->get());
 				PublishRecords(held->get());
-				EngineReleases::Release(RE::NiPointer<RE::NiRefObject>(std::move(*held)));
+				Snapshot::Retire::Release(RE::NiPointer<RE::NiRefObject>(std::move(*held)));
 				delete held;
 			}
 
