@@ -17,7 +17,6 @@
 
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/FrameAnchors.h"
-#include <ORGModuleServices/ElasticCapacity.h>
 #include <Render/LatchBlock.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
@@ -69,21 +68,6 @@ namespace SceneRenderer::Draws
 		bool operator==(const MainLayout&) const = default;
 	};
 	MainLayout InitialMainLayout();
-
-	/** @brief Shrink windows for the main layout's capacities, which go back to the power of two past the window's peak. */
-	struct MainLayoutWindows
-	{
-		std::vector<org::services::ShrinkWindow> slots, zBuckets;  // per pipeline slot
-		org::services::ShrinkWindow refraction, sequenceDraws, sequenceDecals, decalRanges;
-
-		/** @brief Whether a window would shrink at its next ask. A kept revision is then rebuilt so that it gets asked. */
-		bool Due(const org::services::ShrinkPolicy& a_policy, org::services::ShrinkWindow::Clock::time_point a_now) const
-		{
-			const auto due = [&](const org::services::ShrinkWindow& a_window) { return a_window.Due(a_policy, a_now); };
-			return std::ranges::any_of(slots, due) || std::ranges::any_of(zBuckets, due) || due(refraction) || due(sequenceDraws) || due(sequenceDecals) ||
-			       due(decalRanges);
-		}
-	};
 
 	/** @brief The main epochs' resources that the display does not size. */
 	struct SizelessResources

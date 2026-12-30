@@ -7,6 +7,8 @@
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/TapErrors.h"
 #include "SceneRenderer/Api/VertexStreams.h"
+#include "SceneRenderer/Extensions/FrameRowSets.h"
+#include "SceneRenderer/Gpu/FrameValueStaging.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/NamedRefs.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
@@ -46,6 +48,8 @@ namespace SceneRenderer
 		if (const auto& main = s.AheadMain(); main && main->scene) {
 			DCLF_ZONE("CS.DCLF.Ahead.PostFit");
 			s.PostFit();
+			if (const auto& scene = s.adoptedSnapshot; scene && scene->revision)
+				Extensions::AdoptFrameRowSetRows(scene->revision->poolRows);
 		}
 		// Every frame, since the lookup inputs posted just before and the changes made while the snapshot was copied wake no pass themselves.
 		WakeScenePass(SceneWake::FrameInput);
@@ -606,6 +610,13 @@ namespace SceneRenderer
 		snapshot->payload = b.payload;
 		snapshot->revision = std::move(a_revision);
 		snapshot->versions = snapshot->revision ? snapshot->revision->versions : nullptr;
+		if (snapshot->versions && inputs.scene && snapshot->versions->Names(inputs.scene->frameStaging)) {
+			// Mapped here, since mapping a new version can take the driver a while.
+			const auto& entry = snapshot->versions->Of(inputs.scene->frameStaging);
+			if (!b.frameStaging || b.frameStaging->Serial() != entry.serial)
+				b.frameStaging = std::make_shared<const FrameValueStaging>(entry);
+			snapshot->frameStaging = b.frameStaging;
+		}
 		// With a revision, what it was sealed from, since its recordings are of those builds.
 		const SnapshotBuilder::SealedInputs of = snapshot->revision ? b.sealedInputs :
 		                                                              SnapshotBuilder::SealedInputs{ inputs.epochBuilds, inputs.build };
@@ -672,10 +683,10 @@ namespace SceneRenderer
 		return impl && impl->adoptedSnapshot ? impl->adoptedSnapshot->publication : nullptr;
 	}
 
-	void IndirectDraws::AdoptedFrameValues(std::span<FrameValueTarget> a_out) const
+	std::shared_ptr<const FrameValueStaging> IndirectDraws::AdoptedFrameValues(std::span<FrameValueTarget> a_out) const
 	{
 		if (!impl || !impl->scene)
-			return;
+			return nullptr;
 		const auto& adopted = impl->Adopted();
 		const auto& scene = *impl->scene;
 		// FrameValues' buffer order: the built-in row sets, then the registered ones.
@@ -687,6 +698,7 @@ namespace SceneRenderer
 			const auto& entry = adopted.Of(*buffer);
 			a_out[b] = { RefOf(entry), entry.srvIndex, entry.units, entry.serial, entry.deviceAddress, entry.bytes };
 		}
+		return impl->adoptedSnapshot ? impl->adoptedSnapshot->frameStaging : nullptr;
 	}
 
 	std::shared_ptr<const void> IndirectDraws::PublicationOf(const std::shared_ptr<const void>& a_scene)

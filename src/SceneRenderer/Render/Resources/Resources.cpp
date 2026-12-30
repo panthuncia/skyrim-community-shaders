@@ -20,6 +20,7 @@
 #include "SceneRenderer/Render/Resources/DepthPyramids.h"
 
 #include "SceneRenderer/Gpu/BuildExecutor.h"
+#include "SceneRenderer/Gpu/FrameValueStaging.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
@@ -694,6 +695,9 @@ namespace SceneRenderer
 			buffers->framePools.clear();
 			for (const auto& pool : pools)
 				buffers->framePools.push_back(make(64u, pool.stride, fmt::format("cs.dclf.frame-values.{}", pool.name).c_str()));
+			// Sized at the first seal, too, for the row buffers' own sizes. Those have the headroom.
+			buffers->frameStaging = MakeVersioned(FrameValueStaging::MakeFirst(256, "cs.dclf.frame-values.staging"),
+				{ .extent = FrameValueStaging::kExtent, .policy = org::services::GrowthPolicy::Headroom(0, 256) });
 			FrameValueBuffers set(fv.begin(), fv.end());
 			set.insert(set.end(), buffers->framePools.begin(), buffers->framePools.end());
 			FrameValues::Get().SetBuffers(std::move(set));

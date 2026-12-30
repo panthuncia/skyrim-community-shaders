@@ -43,8 +43,12 @@ void RenderGraphRuntime::OnRendererBegin()
 {
 	auto& runtime = Get();
 	const bool owner = FrameAnchors::IsRenderOwner();
-	if (owner && runtime.impl)
-		runtime.impl->NoteFrameEnded(RenderGraph::FrameClock::BeginFrame());
+	if (owner && runtime.impl) {
+		const auto ending = RenderGraph::FrameClock::BeginFrame();
+		runtime.impl->NoteFrameEnded(ending);
+		// The render thread has already waited where it paces its frame. A frame of another thread waits here.
+		runtime.WaitFrameSlot(ending + 1);
+	}
 	RenderGraph::FrameClock::clock.Begin();
 	if (owner)
 		runtime.NoteFrameBegin();
@@ -53,9 +57,12 @@ void RenderGraphRuntime::OnRendererBegin()
 void RenderGraphRuntime::Impl::NoteFrameEnded(std::uint64_t a_frame)
 {
 	const std::uint64_t submissions = host->SubmissionsMade();
+	const auto point = host->SubmittedPoint();
 	// Frames that another thread began have no entry yet.
-	for (auto frame = endedFrame.load(std::memory_order_relaxed) + 1; frame <= a_frame; ++frame)
+	for (auto frame = endedFrame.load(std::memory_order_relaxed) + 1; frame <= a_frame; ++frame) {
 		endedSubmissions[frame % endedSubmissions.size()].store(submissions, std::memory_order_relaxed);
+		slotPoints[RenderGraph::FrameClock::SlotOf(frame)] = point;
+	}
 	endedFrame.store(a_frame, std::memory_order_release);
 	// They may have retired already, and an idle host reports nothing more.
 	AdvanceGpuCompleted();
@@ -69,6 +76,35 @@ void RenderGraphRuntime::Impl::AdvanceGpuCompleted()
 	while (frame < ended && endedSubmissions[(frame + 1) % endedSubmissions.size()].load(std::memory_order_relaxed) <= retired)
 		++frame;
 	RenderGraph::FrameClock::clock.NoteGpuCompleted(frame);
+}
+
+void RenderGraphRuntime::WaitFrameSlot(std::uint64_t a_frame)
+{
+	constexpr std::uint64_t kSlots = RenderGraph::FrameClock::kSlots;
+	const std::uint64_t last = a_frame > kSlots ? a_frame - kSlots : 0;
+	if (RenderGraph::FrameClock::GpuCompleted() >= last || !impl)
+		return;
+	// A frame without an entry ended before the host was made. The frame clock follows at the next Begin.
+	if (impl->endedFrame.load(std::memory_order_relaxed) < last)
+		return;
+	const auto& point = impl->slotPoints[RenderGraph::FrameClock::SlotOf(last)];
+	if (!point.Reached()) {
+		ZoneScopedN("CS.Native.FrameSlotWait");
+		const auto began = std::chrono::steady_clock::now();
+		if (!point.Wait())
+			RenderGraph::Fatal("frame pacing", fmt::format("the GPU did not finish frame {}, whose slot frame {} takes", last, a_frame));
+		impl->slotWaits.fetch_add(1, std::memory_order_relaxed);
+		impl->slotWaitNs.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - began).count(), std::memory_order_relaxed);
+	}
+	// The host reports the completion on its own thread, which can come later.
+	RenderGraph::FrameClock::clock.NoteGpuCompleted(last);
+}
+
+RenderGraphRuntime::SlotWaits RenderGraphRuntime::TakeSlotWaits()
+{
+	if (!impl)
+		return {};
+	return { impl->slotWaits.exchange(0, std::memory_order_relaxed), impl->slotWaitNs.exchange(0, std::memory_order_relaxed) };
 }
 
 namespace

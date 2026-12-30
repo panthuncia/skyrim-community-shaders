@@ -42,16 +42,21 @@ namespace DCLF::Features::TextureTransforms
 		Api::FrameRowSetId copyPool;
 		// The animated rows of the kicked frame's list, which TextureTransformsCS copies. The version can be larger.
 		std::uint64_t copyRows = 0;
-		// Render thread. The list is built after its set seals, so the set grows for it a revision later (ListFits).
-		std::uint32_t TransformRows(const TextureTransformList* a_list)
-		{
-			return static_cast<std::uint32_t>((a_list ? a_list->entries.size() + a_list->animatedSlots.size() : 0u) + 1u);
-		}
+		// The header, the entries and the animated rows.
+		std::uint32_t TransformRows(std::uint32_t a_entries, std::uint32_t a_animated) { return 1u + a_entries + a_animated; }
 		std::uint32_t AnimatedRows(const TextureTransformList* a_list) { return static_cast<std::uint32_t>(a_list ? a_list->animatedSlots.size() : 0u); }
-		/** @brief TextureTransformsCS and the draws trust the counts, so a list that does not fit patches nothing until the set grows. */
-		bool ListFits(const TextureTransformList* a_list, std::uint64_t a_rows, std::uint64_t a_copyRows)
+		/**
+		 * @brief Whether the frame patches a_list. Without a scene's buffers it does not. A scene's set has room for the list of its payload
+		 * (Api::FrameRowSetRequirements), and TextureTransformsCS and the draws trust the counts.
+		 */
+		bool Patches(const TextureTransformList* a_list, std::uint64_t a_rows, std::uint64_t a_copyRows)
 		{
-			return TransformRows(a_list) <= a_rows && AnimatedRows(a_list) <= a_copyRows;
+			if (!a_list || !a_rows)
+				return false;
+			const std::uint32_t animated = AnimatedRows(a_list), rows = TransformRows(static_cast<std::uint32_t>(a_list->entries.size()), animated);
+			if (rows > a_rows || animated > a_copyRows)
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the scene's texture transforms need {} rows and {} animated rows, and its buffers hold {} and {}", rows, animated, a_rows, a_copyRows));
+			return true;
 		}
 
 		struct ValueKey
@@ -292,7 +297,7 @@ namespace DCLF::Features::TextureTransforms
 		{
 			std::shared_ptr<const TextureTransformList> list;
 			Snapshot::PresentationClock::Frame present;
-			bool fits = false;
+			bool patches = false;
 		};
 
 		/** @brief Render thread. */
@@ -302,7 +307,7 @@ namespace DCLF::Features::TextureTransforms
 			auto input = std::make_shared<KickInput>();
 			input->list = installed;
 			// The frame's versions are adopted before Kick, so the upload sees the same ones.
-			input->fits = ListFits(installed.get(), FrameValues::Get().RowSetRows(pool), FrameValues::Get().RowSetRows(copyPool));
+			input->patches = Patches(installed.get(), FrameValues::Get().RowSetRows(pool), FrameValues::Get().RowSetRows(copyPool));
 			// The render's presentation clocks begin at the frame camera's take.
 			if (Snapshot::PresentationClock::Available()) {
 				(void)Snapshot::FrameCamera::View();
@@ -314,7 +319,7 @@ namespace DCLF::Features::TextureTransforms
 		// Nothing is sampled or sent. TextureTransformsCS writes every row the render's draws point at before any of them reads it.
 		Api::FrameValueInput KickCopy(const Api::FrameRowSetKick&)
 		{
-			copyRows = ListFits(installed.get(), FrameValues::Get().RowSetRows(pool), FrameValues::Get().RowSetRows(copyPool)) ? AnimatedRows(installed.get()) : 0u;
+			copyRows = Patches(installed.get(), FrameValues::Get().RowSetRows(pool), FrameValues::Get().RowSetRows(copyPool)) ? AnimatedRows(installed.get()) : 0u;
 			return { installed };
 		}
 
@@ -388,7 +393,7 @@ namespace DCLF::Features::TextureTransforms
 			a_producer.BeginBuild(transforms);
 			auto& out = transforms.Mutable();
 			const auto* input = a_producer.Input<KickInput>();
-			const auto list = input && input->fits ? input->list : nullptr;
+			const auto list = input && input->patches ? input->list : nullptr;
 			const bool relisted = built.list != list;
 			const std::size_t count = list ? list->entries.size() : 0;
 			const std::size_t animated = list ? list->animatedSlots.size() : 0;
@@ -459,15 +464,13 @@ namespace DCLF::Features::TextureTransforms
 			.kick = &Kick,
 			.sample = &Sample,
 			.send = [](Api::FrameRowSetProducer& a_producer) { a_producer.Send(transforms); },
-			.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; },
-			.postRows = [] { return TransformRows(installed.get()); } });
+			.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return TransformRows(a_requirements.frameVariables, a_requirements.animatedRows); } });
 		copyPool = a_context.RegisterFrameRowSet({ .name = "animated-material-rows",
 			.stride = kMaterialRowBytes,
 			.perRender = true,
 			.gpuWritten = true,
 			.kick = &KickCopy,
-			.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; },
-			.postRows = [] { return AnimatedRows(installed.get()); } });
+			.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.animatedRows; } });
 	}
 
 	// Before Kick. Render thread.
@@ -489,7 +492,7 @@ namespace DCLF::Features::TextureTransforms
 		if (!RowsIndex())
 			return {};
 		const auto& values = FrameValues::Get();
-		// None when the list does not fit. Rows past them hold no copy.
+		// Rows past the list's hold no copy.
 		const std::uint64_t rows = std::min(copyRows, values.RowSetRows(copyPool));
 		return { values.RowSetAddress(copyPool), values.RowSetRef(copyPool), static_cast<std::uint32_t>(rows) };
 	}

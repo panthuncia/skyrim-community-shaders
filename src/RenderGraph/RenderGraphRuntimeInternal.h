@@ -43,6 +43,7 @@
 #include "Utils/Align.h"
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/PipelineRegistry.h>
+#include <OpenRenderGraph/Host/GpuPoint.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Runtime.h>
 #include <Render/Runtime/IUploadService.h>
@@ -112,6 +113,10 @@ struct RenderGraphRuntime::Impl
 	// an entry too early would only delay that.
 	std::array<std::atomic<std::uint64_t>, 64> endedSubmissions{};
 	std::atomic<std::uint64_t> endedFrame{ 0 };
+	// Render owner. By frame slot, what the GPU has to finish before a later frame may use the slot.
+	std::array<org::GpuPoint, RenderGraph::FrameClock::kSlots> slotPoints;
+	std::atomic<std::uint32_t> slotWaits{ 0 };  // since the last report
+	std::atomic<std::int64_t> slotWaitNs{ 0 };
 
 	/** @brief Render owner, before the frame clock leaves a_frame. */
 	void NoteFrameEnded(std::uint64_t a_frame);

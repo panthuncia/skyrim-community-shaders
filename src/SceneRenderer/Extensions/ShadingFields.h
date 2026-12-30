@@ -6,8 +6,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
-#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -36,6 +34,8 @@ namespace SceneRenderer::Api
 		std::span<const std::uint32_t> freedObjects;    // slots whose object left since the last frame and that hold none now
 		std::uint64_t sample = 0;                       // the sampling job that takes this capture's values
 		std::uint64_t settledSample = 0;                // every upload from now on draws this sampling job's values or later ones
+		std::uint32_t rowRoom = 0;                      // the rows of the field's rowsOf that the adopted scene was made for (NamedRows)
+		std::uint64_t waiting = 0;                      // out: the slots that wait for a row
 
 		// Applied after the frame's shading sample.
 		void Put(std::uint32_t a_slot, std::span<const float> a_value, std::shared_ptr<const void> a_resources = {}) const
@@ -46,38 +46,6 @@ namespace SceneRenderer::Api
 		}
 	};
 
-	// The free rows of a row set that a shading field's values name (ShadingFieldContribution::rowsOf). Only the captures' thread.
-	// A render draws its own ticket's shading rows, but the row set its upload sends can already hold a later ticket's. So a released
-	// row gets new contents only once every upload draws values that no longer name it.
-	class FreeRows
-	{
-	public:
-		// At a capture's start. This capture's values and later ones do not name the rows released before it.
-		void Begin(const ShadingFieldCapture& a_capture)
-		{
-			for (const auto row : released)
-				waiting.emplace_back(a_capture.sample, row);
-			released.clear();
-			for (; !waiting.empty() && waiting.front().first <= a_capture.settledSample; waiting.pop_front())
-				ready.push_back(waiting.front().second);
-		}
-		// No value put from now on names a_row.
-		void Release(std::uint32_t a_row) { released.push_back(a_row); }
-		// Nullopt when the row set must grow.
-		std::optional<std::uint32_t> Take()
-		{
-			if (ready.empty())
-				return std::nullopt;
-			const auto row = ready.back();
-			ready.pop_back();
-			return row;
-		}
-		std::size_t Size() const { return released.size() + waiting.size() + ready.size(); }
-
-	private:
-		std::vector<std::uint32_t> released, ready;
-		std::deque<std::pair<std::uint64_t, std::uint32_t>> waiting;  // by the first sampling job whose values do not name the row
-	};
 }
 
 namespace SceneRenderer::Extensions

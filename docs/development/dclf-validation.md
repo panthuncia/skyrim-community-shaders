@@ -27,7 +27,7 @@ The ones to know first:
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CS_DCLF_PARITY=1`          | [Parity checks](#parity-checks)                                                                                                                                  |
 | `CS_DCLF_STATS=1`           | The full report every 300 frames.                                                                                                                                |
-| `CS_DCLF_SHRINK=eager`      | Buffers give memory back at the first chance, to test shrinking                                                                                                  |
+| `CS_DCLF_SHRINK=off`        | Scene buffers only grow                                                                                                                                          |
 | `CS_DCLF_RELEASE_GUARD=1`   | Counts engine objects whose last reference is dropped on DCLF's threads. Their destructors can take a collision object out of Havok's world, which crashes there |
 | `CS_DCLF_COVERAGE_STRICT=1` | An engine object that DCLF doesn't draw is an error                                                                                                              |
 | `CS_DCLF_PORTAL_DUMP=1`     | The lines below                                                                                                                                                  |

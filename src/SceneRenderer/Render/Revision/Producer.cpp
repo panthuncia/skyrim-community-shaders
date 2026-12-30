@@ -595,10 +595,9 @@ namespace SceneRenderer
 		EnsureRevisionLatches();
 		ImplSnapshotBuilder::RevisionReuse::Key key;
 		std::uint32_t moved = RequirementsMoved(*this, reuse, a_publication, lookups, key);
-		// Two things change the seal without moving the key: a due shrink, and a buffer move, whose new addresses frames wait for
-		// (SceneBufferSet::AddressesCurrent).
-		if (!moved && (SceneBufferSet::Get().ShrinkPending() || SceneBufferSet::Get().AddressesMoved() ||
-						  producer.mainWindows.Due(PooledBackings::Shrink(), org::services::ShrinkWindow::Clock::now())))
+		// Two things change the seal without moving the key: a shrink whose smaller version is ready, and a buffer move, whose new addresses
+		// frames wait for (SceneBufferSet::AddressesCurrent).
+		if (!moved && (SceneBufferSet::Get().ShrinkPending() || SceneBufferSet::Get().AddressesMoved()))
 			moved = 1u << ImplSnapshotBuilder::RevisionReuse::kMovedShrink;
 		if (moved == 0) {
 			++reuse.kept;
@@ -703,7 +702,7 @@ namespace SceneRenderer
 		auto& r = *inputs.main;
 		const auto& latches = producer.latches;
 		if (inputs.scene)
-			RequireSceneTables(a_build, *inputs.scene, tables);
+			RequireSceneTables(a_build, *inputs.scene, tables, a_make.publication.tablesGeneration);
 		// RequireMain lays out a bucket per set index.
 		a_make.indirect = a_make.catalog ? GetIndirectState(*a_make.catalog) : IndirectState{};
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d)

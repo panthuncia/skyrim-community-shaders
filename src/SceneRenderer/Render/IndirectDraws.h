@@ -45,6 +45,7 @@ namespace SceneRenderer
 {
 	enum class WaitReason : std::uint8_t;
 	struct Lookups;
+	class FrameValueStaging;
 	struct FrameValueTarget;
 	struct LookupsResolveState;
 	struct FamilyPipelines;
@@ -206,9 +207,9 @@ namespace SceneRenderer
 		std::shared_ptr<const void> AdoptedPublication() const;
 		/**
 		 * @brief Render thread, after the frame's adoption. The adopted set's frame value buffers (FrameValueBuffer order, then the registered
-		 * row sets), empty where the set does not name one yet.
+		 * row sets), empty where the set does not name one yet. Returns the staging that holds any upload to them, null without a set.
 		 */
-		void AdoptedFrameValues(std::span<FrameValueTarget> a_out) const;
+		std::shared_ptr<const FrameValueStaging> AdoptedFrameValues(std::span<FrameValueTarget> a_out) const;
 		/** @brief Any thread. The publication a posted scene fragment's value carries. */
 		static std::shared_ptr<const void> PublicationOf(const std::shared_ptr<const void>& a_scene);
 		/** @brief Any thread. The world a posted scene fragment's value was made for (Snapshot::Holders::WorldStamp). */

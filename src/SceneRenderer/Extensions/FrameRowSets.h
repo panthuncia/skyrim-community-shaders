@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace SceneRenderer
@@ -37,6 +38,8 @@ namespace SceneRenderer::Api
 		const SceneTables& tables;
 		std::uint32_t objectRows = 0;  // stable object-slot high-water mark
 		std::uint32_t posted = 0;      // the row set's postRows, 0 without one
+		// The materials' variables that the frame owns, and the rows of the frame's copy of those materials: the most the revision's build lists.
+		std::uint32_t frameVariables = 0, animatedRows = 0;
 	};
 
 	class FrameRowSetKick
@@ -115,4 +118,8 @@ namespace SceneRenderer::Extensions
 	std::uint32_t FrameRowSetIndex(Api::FrameRowSetId a_pool);
 	// Render thread. By registration, 0 without a postRows.
 	void PostFrameRowSetRows(std::vector<std::uint32_t>& a_out);
+	// Render thread. The posted rows that the adopted scene's buffers were sized from.
+	void AdoptFrameRowSetRows(std::span<const std::uint32_t> a_rows);
+	// Any thread. The last adopted scene's posted rows of a_pool. While postRows never falls, every scene adopted later holds them too.
+	std::uint32_t FrameRowSetRoom(Api::FrameRowSetId a_pool);
 }

@@ -1030,14 +1030,6 @@ namespace SceneRenderer
 			auto* fieldBytes = reinterpret_cast<std::byte*>(&out[slot]) + range.offset;
 			if (std::memcmp(fieldBytes, value.data(), range.bytes) == 0)
 				continue;
-			// A value naming a pool row keeps the bytes it replaces until a version holds the row. A newer value keeps the oldest.
-			if (const auto* entry = FieldEntryOf(field); entry && entry->rowsOf) {
-				auto [held, made] = heldFields.try_emplace(std::uint64_t(slot) * Extensions::kShadingRowFields + static_cast<std::size_t>(field));
-				if (made)
-					std::memcpy(held->second.previous.data(), fieldBytes, range.bytes);
-				held->second.pool = entry->rowsOf.index;
-				held->second.row = std::bit_cast<std::uint32_t>(value[entry->rowWord]);
-			}
 			std::memcpy(fieldBytes, value.data(), range.bytes);
 			shading.Mark(slot);
 		}

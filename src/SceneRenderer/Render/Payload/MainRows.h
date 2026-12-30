@@ -17,6 +17,11 @@
 #include <string>
 #include <vector>
 
+namespace SceneRenderer
+{
+	struct SceneTables;
+}
+
 namespace SceneRenderer::Draws
 {
 	/** @brief A row holds no addresses, so any backing can take it as is. */
@@ -159,10 +164,36 @@ namespace SceneRenderer::Draws
 		std::uint64_t group = 0;
 		std::uint32_t first = 0;
 	};
+	/** @brief A material row's block for one stage. */
+	RowBlock MaterialBlockOf(std::uint8_t a_kind, std::uint32_t a_pass, bool a_pixel);
 	/**
 	 * @brief Finds where a material row's packed blocks placed the variables the frame owns, which a feature patches on the GPU. Only
 	 * components at consecutive packed dwords inside the block count.
 	 */
 	void PlaceFrameVariables(const MaterialRecord& a_material, std::uint8_t a_kind, const RowBlock& a_vs, const RowBlock& a_ps,
 		MainRows::MaterialState& a_state);
+
+	/**
+	 * @brief How many variables of the tables' materials the frame owns, before their rows are written, so a revision's buffers have room for
+	 * all that its build lists. A material whose textures are not resolved yet counts, though the build leaves it out. The snapshot
+	 * builder's.
+	 */
+	class FrameVariableCounts
+	{
+	public:
+		/** @brief Counts the materials that changed since the last call. */
+		void Follow(const SceneTables& a_tables, std::uint32_t a_generation);
+		std::uint32_t Variables() const { return variables; }
+		/**
+		 * @brief The most rows that the frame's copy has after the next build. A build takes free rows first and makes one only when none is
+		 * free, so the copy ends no larger than it was, or as large as the materials in it.
+		 */
+		std::uint32_t AnimatedRows(const MainRows& a_rows) const { return std::max(a_rows.animated.Count(), materials); }
+
+	private:
+		std::vector<std::uint8_t> perSlot;  // a material slot's variables
+		std::uint32_t variables = 0, materials = 0;
+		std::uint32_t generation = 0;
+		LogCursor cursor;
+	};
 }

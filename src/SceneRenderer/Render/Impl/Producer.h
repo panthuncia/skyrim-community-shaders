@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include "RenderGraph/Frame/EpochRecordings.h"
 #include "SceneRenderer/Observe/ParityCounter.h"
 #include "SceneRenderer/Render/Main/Resources.h"
@@ -38,7 +37,6 @@ namespace SceneRenderer
 			IndexPool::Bound poolBound;
 			RowBucketsCache rowBuckets;
 			MainLayout mainLayout;
-			MainLayoutWindows mainWindows;
 			bool mainLayoutMade = false;
 			// The builds a frame request was made at, until a newer one. Sealing before that would record without its declarations.
 			std::optional<SegmentBuilds> buildWantedAfter;
@@ -60,8 +58,8 @@ namespace SceneRenderer
 			SealedSet sealed;
 			std::shared_ptr<const MainLayout> layout;
 			std::shared_ptr<SceneRevision> made;  // the last one assembled
-			std::uint64_t growthWaits = 0;  // makes whose set waited on a growth, since the last report
-			std::uint64_t buildWaits = 0;   // makes that sealed nothing while waiting for a graph build
+			std::uint64_t growthWaits = 0;        // makes whose set waited on a growth, since the last report
+			std::uint64_t buildWaits = 0;         // makes that sealed nothing while waiting for a graph build
 			// Makes that sealed nothing because the host no longer records on a build their inputs name (StaleInputBuild). The total paces the
 			// log lines.
 			std::uint64_t staleBuildWaits = 0, staleBuildWaitsTotal = 0;

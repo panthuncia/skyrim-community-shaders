@@ -622,7 +622,7 @@ namespace SceneRenderer::Extensions
 			{
 				if (a_field.field >= Api::ShadingRowField::Count || a_field.name.empty() || !a_field.capture ||
 					(a_field.members != Api::EntryClass::None && !a_field.membership) || a_field.members >= Api::EntryClass::Count ||
-					a_field.rowWord >= Api::kShadingFieldValueFloats || (a_field.rowsOf && a_field.rowsOf.index >= lists.pools.size()))
+					(a_field.rowsOf && (a_field.rowsOf.index >= lists.pools.size() || !lists.pools[a_field.rowsOf.index].postRows)))
 					Refuse("{} registered an incomplete shading field", feature);
 				if (std::exchange(lists.shadingFieldTaken[static_cast<std::size_t>(a_field.field)], true))
 					Refuse("{} contributes shading field {} ({}), which another registration has", feature, a_field.name, fmt::underlying(a_field.field));

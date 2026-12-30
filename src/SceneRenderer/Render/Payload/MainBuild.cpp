@@ -317,9 +317,7 @@ namespace SceneRenderer::Draws
 	{
 		const auto& material = tables.materials[m];
 		const std::uint32_t pass = tables.materialSlotKey[m].second;
-		const auto& space = Extensions::MaterialSpaceOf(material.kind);
-		const RowBlock vs{ space.vs.layout, MaterialPlaces(material.kind, pass, false), space.vs.groups[kPerMaterial], space.vs.first[kPerMaterial] };
-		const RowBlock ps{ space.ps.layout, MaterialPlaces(material.kind, pass, true), space.ps.groups[kPerMaterial], space.ps.first[kPerMaterial] };
+		const RowBlock vs = MaterialBlockOf(material.kind, pass, false), ps = MaterialBlockOf(material.kind, pass, true);
 		PackRowBlock(material.vs, vs, std::span(a_row.bytes.data() + kMaterialRowVS, kMaterialRowVSBytes));
 		PackRowBlock(material.ps, ps, std::span(a_row.bytes.data() + kMaterialRowPS, kMaterialRowPSBytes));
 		// A feature's frame patch overwrites the frame-owned values.
@@ -695,29 +693,35 @@ namespace SceneRenderer::Draws
 	{
 		DCLF_ZONE("CS.DCLF.BuildMain.AnimatedRows");
 		auto& animated = rows.animated;
-		const auto assign = [&](std::uint32_t m) {
-			if (m >= rows.materials.size() || m >= rows.material.Size())
-				return;
-			std::uint32_t row = ~0u;
-			if (MainRows::AnimatedRows::Animated(rows.materials[m]))
-				row = animated.Assign(m);
-			else
+		const auto held = static_cast<std::uint32_t>(std::min(rows.materials.size(), rows.material.Size()));
+		const auto release = [&](std::uint32_t m) {
+			if (m < held && !MainRows::AnimatedRows::Animated(rows.materials[m]))
 				animated.Release(m);
+		};
+		const auto assign = [&](std::uint32_t m) {
+			if (m >= held)
+				return;
+			const std::uint32_t row = MainRows::AnimatedRows::Animated(rows.materials[m]) ? animated.Assign(m) : ~0u;
 			if (MaterialRowHeader header = *reinterpret_cast<const MaterialRowHeader*>(rows.material.Get()[m].bytes.data() + kMaterialRowHeader); header.animatedRow != row) {
 				MaterialRow written = rows.material.Get()[m];
 				HeaderOf(written).animatedRow = row;
 				rows.material.SetParts(m, written, kMaterialRowParts);
 			}
 		};
+		// Every release goes first, so the copy never has more rows than FrameVariableCounts::AnimatedRows allowed for.
 		const auto& dirty = rows.productDirty;
 		if (dirty.every) {
-			for (std::uint32_t m = 0; m < rows.materials.size(); ++m)
+			for (std::uint32_t m = 0; m < held; ++m)
+				release(m);
+			for (std::uint32_t m = 0; m < held; ++m)
 				assign(m);
 		} else {
 			// Slot order, so the rows taken don't depend on chunk order.
 			static std::vector<std::uint32_t> slots;  // the builds run one at a time (the snapshot builder's)
 			slots.assign(dirty.list.begin(), dirty.list.end());
 			std::sort(slots.begin(), slots.end());
+			for (const std::uint32_t m : slots)
+				release(m);
 			for (const std::uint32_t m : slots)
 				assign(m);
 		}

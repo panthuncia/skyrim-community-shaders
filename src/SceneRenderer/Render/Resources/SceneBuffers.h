@@ -55,6 +55,8 @@ namespace SceneRenderer::Draws
 		// The frame values' built-in row sets (FrameValueBuffer order), scattered into each frame.
 		std::array<Versioned, 5> frameValues;
 		std::vector<Versioned> framePools;
+		// What the uploads to them are staged in (FrameValueStaging).
+		Versioned frameStaging;
 	};
 
 	/** @brief The root states' family, or null. Its objectRow gives each object's root slot. */

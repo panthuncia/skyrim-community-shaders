@@ -15,11 +15,8 @@ namespace DCLF::Reports
 			return {};
 		const double n = static_cast<double>(c.frames);
 		auto line = fmt::format("[DCLF] frame values: {} frames; {:.1f} runs ({:.1f} KB) sent a frame", c.frames, c.runs / n, c.bytes / n / 1024.0);
-		// What Kick reserved for each upload.
-		line += fmt::format("; staging: {:.1f} MB reserved a frame, overflow {:.1f} MB ({} uploads wrote there, {} reserved the bound themselves)", c.stagingReserved / n / (1024.0 * 1024.0),
-			c.overflowBytes / (1024.0 * 1024.0), c.overflowUploads, c.fullReservations);
-		if (c.wholeResends)
-			line += fmt::format(", {} uploads sent whole (their runs outgrew the table)", c.wholeResends);
+		constexpr double kMb = 1024.0 * 1024.0;
+		line += fmt::format("; staging: {:.2f} MB a frame, at most {:.2f} of {:.2f} MB", c.stagingUsed / n / kMb, c.stagingMost / kMb, c.stagingSlice / kMb);
 		if (c.unplannedSkins)
 			line += fmt::format("; {:.1f} skin palettes a frame taken while the plan held an older skin", c.unplannedSkins / n);
 		if (c.waitingSkins)
@@ -27,8 +24,8 @@ namespace DCLF::Reports
 		if (c.aheadUploads)
 			line += fmt::format("; {} uploads sent a later ticket's rows", c.aheadUploads);
 		// Rows waiting for a bigger version of their buffer, and shading field values waiting for a pool row.
-		if (c.rowsPastVersion || c.fieldsHeld)
-			line += fmt::format("; held back past the versions: {} rows, {} field values (summed over uploads)", c.rowsPastVersion, c.fieldsHeld);
+		if (c.rowsPastVersion || c.fieldsWaiting)
+			line += fmt::format("; {} rows past their versions (summed over uploads), {} field values waited for a row (summed over captures)", c.rowsPastVersion, c.fieldsWaiting);
 		if (const auto late = LatePoses::TakeReport(); !late.empty())
 			line += "; " + late;
 		if (auto& s = Diagnostics::DrawsState::Get().frameValues; s.shadingChecks) {

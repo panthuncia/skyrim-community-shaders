@@ -79,7 +79,8 @@ namespace SceneRenderer
 			// Null without draws or when a version's build failed. The snapshot then draws nothing.
 			std::shared_ptr<const ScenePayload> payload;
 			std::shared_ptr<const SceneRevision> revision;
-			std::shared_ptr<const NamedVersions> versions;  // the revision's
+			std::shared_ptr<const NamedVersions> versions;          // the revision's
+			std::shared_ptr<const FrameValueStaging> frameStaging;  // the version of it they name
 			// The main payload was built for the main resources. Otherwise its frames have no claims.
 			bool drawsComplete = false;
 			// The build each segment's recordings are of: its staged one if any when the inputs were posted, else its attached one.
@@ -181,6 +182,8 @@ namespace SceneRenderer
 			bool payloadFailed = false;
 			// Made once the payload is published, and posted once their sequences are GPU ready.
 			std::shared_ptr<Draws::ViewBatchBuilder> viewBatches;
+			// The last posted snapshot's, kept while the sets name the same version.
+			std::shared_ptr<const FrameValueStaging> frameStaging;
 			std::uint64_t serial = 0, lastPublication = 0;
 			std::uint64_t stamp = 0;  // the work's world, which the posted scene carries
 			std::chrono::steady_clock::time_point sealedAt{};
@@ -228,7 +231,7 @@ namespace SceneRenderer
 				std::uint64_t shadowRows = 0;  // ShadowRowsWitness
 				std::uint64_t volatiles = 0;   // other inputs, such as the event lists' asks
 			} key;
-			bool valid = false;      // key is the last sealed revision's, which has not failed since
+			bool valid = false;  // key is the last sealed revision's, which has not failed since
 			std::uint64_t kept = 0, ran = 0;
 			// Report counters: makes that kept the revision, those that ran, and which part of the key had moved.
 			enum Moved : std::size_t
@@ -240,7 +243,7 @@ namespace SceneRenderer
 				kMovedLookups,
 				kMovedShadowRows,
 				kMovedVolatiles,
-				kMovedShrink,  // a shrink due or settled (SceneBufferSet::ShrinkPending, MainLayoutWindows::Due)
+				kMovedShrink,  // a shrink settled (SceneBufferSet::ShrinkPending)
 				kMovedParts
 			};
 			static constexpr std::array<const char*, kMovedParts> kMovedNames{ "tables", "catalog", "tables generation", "inputs", "lookups", "shadow rows",

@@ -34,6 +34,7 @@ namespace SceneRenderer::Api
 	 * - require: snapshot builder, per revision. The rows the buffer must hold for the revision's tables. It may read only the tables and
 	 *   the posted rows, because a revision whose inputs did not change is kept without calling it.
 	 * - postRows: render thread, each frame. A row count that the tables do not hold. A change makes a new revision.
+	 *   It never falls for a row set whose rows a shading field names (NamedRows).
 	 * - frameStart: the game half, once per ticket. Reads frame-start engine state and drains the frame's requests. For a perRender row set
 	 *   the ticket's sampling job may already run beside it.
 	 * - kick: the game half with the ticket's sampling job, or for perRender the render thread with each upload job.
