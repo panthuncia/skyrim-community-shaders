@@ -430,17 +430,36 @@ namespace
 
 namespace
 {
-	/** @brief What BeforeTonemap finds that is no variable yet: the chain's order, its mode and each effect's Update words. */
+	/** @brief What BeforeTonemap finds that is no variable yet: the effects that are on, the chain's mode and each effect's Update words. */
 	struct ChainSeen
 	{
 		std::vector<Index> order;
-		bool single = false;  // the scene is in kMAIN and only there: the world chain's build, which no other scene runs
-		bool linear = false;  // linear lighting: the scene is stored pre-exposed
-		PostChain::Fusion fusion = PostChain::Fusion::None;
-		std::vector<std::vector<std::uint64_t>> words;  // per effect in order, what its Update appended
+		bool single = false;                                   // the scene is in kMAIN and only there: the world chain's build, which no other scene runs
+		bool linear = false;                                   // linear lighting: the scene is stored pre-exposed
+		bool gradesByLut = true;                               // Color Grading's Skip LUT is off
+		std::array<std::vector<std::uint64_t>, kSlots> words;  // by slot, what the effect's Update appended
 
 		bool operator==(const ChainSeen&) const = default;
 	};
+
+	/**
+	* @brief How Composite ends a chain with a_order. With linear lighting it ends with Color Grading's LUT, or, with no grading and nothing
+	* after it, with the output conversion. Color Grading then only bakes its LUT, so it moves before Composite, which reads it.
+	*/
+	PostChain::Fusion Fuse(const ChainSeen& a_seen, std::vector<Index>& a_order)
+	{
+		using PostChain::Fusion;
+		const auto composite = std::ranges::find(a_order, Index::Composite);
+		if (!a_seen.linear || composite == a_order.end())
+			return Fusion::None;
+		const auto grading = std::ranges::find(a_order, Index::ColorGrading);
+		if (grading == a_order.end())
+			return composite + 1 == a_order.end() ? Fusion::Converted : Fusion::None;
+		if (!a_seen.gradesByLut)
+			return Fusion::None;
+		std::rotate(composite, grading, grading + 1);
+		return a_order.back() == Index::Composite ? Fusion::GradedLast : Fusion::Graded;
+	}
 
 	/** @brief Not Impl's: the ImageSpace steps are declared on it (PostsScene) before the feature sets up. */
 	RenderGraph::Frame::Observed<ChainSeen>& ObservedChain()
@@ -449,31 +468,40 @@ namespace
 		return observed;
 	}
 
-	/** @brief Whether a_seen's chain leaves its result in ImageSpace::PostedScene. Under linear lighting a last Composite always draws. */
-	bool PostsSceneOf(const ChainSeen& a_seen)
+	/** @brief Whether the chain leaves its result in ImageSpace::PostedScene. Under linear lighting a last Composite always draws. */
+	bool PostsSceneOf(bool a_single, PostChain::Fusion a_fusion)
 	{
 		using PostChain::Fusion;
-		return a_seen.single && a_seen.linear && (a_seen.fusion == Fusion::GradedLast || a_seen.fusion == Fusion::Converted) &&
-		       RenderGraph::Engine::ImageSpace::PostedScene();
+		return a_single && (a_fusion == Fusion::GradedLast || a_fusion == Fusion::Converted) && RenderGraph::Engine::ImageSpace::PostedScene();
 	}
 
-	/** @brief The chain's key: what it observed, the main targets' shape, and per effect in its order what Key read from the revision. */
+	/** @brief One effect of a chain: what its Key read from the revision, and its Update words. */
+	struct EffectWords
+	{
+		Index index;
+		std::vector<std::uint64_t> key, observed;
+
+		bool operator==(const EffectWords&) const = default;
+	};
+
+	/** @brief The chain's key: its effects in draw order, its mode and the main targets' shape. */
 	struct ChainKey
 	{
-		ChainSeen observed;
+		std::vector<EffectWords> effects;
+		PostChain::Fusion fusion = PostChain::Fusion::None;
+		bool single = false, linear = false;  // as in ChainSeen
 		PostChain::Shape shape;
-		// The engine's slots are stable for the session, so they follow from observed.single and are not compared.
+		// The engine's slots are stable for the session, so they follow from single and are not compared.
 		FrameAnchors::Texture main;
 		bool worldAtDisplaySize = false;  // which depth the effects read (Targets::DisplayFill::SceneDepth)
-		std::vector<std::vector<std::uint64_t>> effects;
-		std::uint64_t generation = 0;  // ClearShaderCache's count, so a reload builds again
+		std::uint64_t generation = 0;     // ClearShaderCache's count, so a reload builds again
 		// The programs the plan of this key lists, built on the programs lane. Follows from the rest, so it is not compared.
 		std::shared_ptr<const PostChain::ChainPrograms> programs;
 
 		friend bool operator==(const ChainKey& a_left, const ChainKey& a_right)
 		{
-			return a_left.observed == a_right.observed && a_left.shape == a_right.shape && a_left.worldAtDisplaySize == a_right.worldAtDisplaySize &&
-			       a_left.effects == a_right.effects && a_left.generation == a_right.generation;
+			return a_left.effects == a_right.effects && a_left.fusion == a_right.fusion && a_left.single == a_right.single && a_left.linear == a_right.linear &&
+			       a_left.shape == a_right.shape && a_left.worldAtDisplaySize == a_right.worldAtDisplaySize && a_left.generation == a_right.generation;
 		}
 	};
 
@@ -597,7 +625,7 @@ struct PostProcessingPasses::Impl
 		const auto mainIndex = static_cast<std::uint32_t>(RE::RENDER_TARGETS::kMAIN);
 		const auto mainCopyIndex = static_cast<std::uint32_t>(RE::RENDER_TARGETS::kMAIN_COPY);
 		auto& pp = globals::features::postProcessing;
-		ChainKey key{ .observed = *seen, .generation = GenerationOf(a_values) };
+		ChainKey key{ .single = seen->single, .linear = seen->linear, .generation = GenerationOf(a_values) };
 		// The chain draws at the display size. The main targets' formats are fixed for the session.
 		const auto extent = a_values.Get(RenderGraph::Frame::Vars::DisplaySize());
 		key.shape.width = extent.width;
@@ -608,10 +636,18 @@ struct PostProcessingPasses::Impl
 		key.worldAtDisplaySize = Targets::DisplayFill::WorldAtDisplaySize(a_values);
 		// kMAIN_COPY is a world target at the render size and the chain's image is the display's, so it gets no output and is not read:
 		// scenes after the upscale draw into kMAIN.
-		for (const auto index : seen->order) {
+		auto order = seen->order;
+		// The revision that turns an effect off takes its textures down to one texel, and the tonemap sees the change only later. The camera
+		// can turn Auto Exposure on without its setting, and Composite follows the others. Neither has such a texture.
+		std::erase_if(order, [&](Index a_index) {
+			const auto& effect = *pp.pipeline[static_cast<std::size_t>(a_index)];
+			return a_index != Index::AutoExposure && !effect.IsAutoEnabled() && !a_values.Get(effect.enabled);
+		});
+		key.fusion = Fuse(*seen, order);
+		for (const auto index : order) {
 			const auto slot = static_cast<std::size_t>(index);
-			auto& words = key.effects.emplace_back();
-			effects[slot]->Key(a_values, *pp.pipeline[slot], words);
+			auto& words = key.effects.emplace_back(EffectWords{ .index = index, .observed = seen->words[slot] });
+			effects[slot]->Key(a_values, *pp.pipeline[slot], words.key);
 		}
 		return key;
 	}
@@ -701,9 +737,7 @@ struct PostProcessingPasses::Impl
 	try {
 		const auto& shape = a_key.shape;
 		const PostChain::Image main{ a_key.main, shape.mainFormat };
-		const auto& order = a_key.observed.order;
-		const bool linearKey = a_key.observed.linear;
-		const auto fusion = a_key.observed.fusion;
+		const auto fusion = a_key.fusion;
 		auto next = std::make_shared<PostChain::BuildState>();
 		if (a_programs) {
 			next->programs = a_programs;
@@ -713,17 +747,16 @@ struct PostProcessingPasses::Impl
 				next->latch, next->gate);
 		}
 		next->main = main;
-		if (PostsSceneOf(a_key.observed)) {
+		if (PostsSceneOf(a_key.single, fusion)) {
 			const auto* scene = RenderGraph::Engine::ImageSpace::PostedScene();
 			next->posted = { RenderGraph::AnchorPasses::TextureOf(*scene), shape.mainFormat };
 			next->twins.push_back(scene);
 		}
 		auto build = std::make_shared<ChainBuild>();
 		build->state = next;
-		build->order = order;
-		build->single = a_key.observed.single;
+		build->single = a_key.single;
 
-		const auto builderFor = [&](std::string_view a_step) { return PostChain::Builder(*next, shape, linearKey, fusion, a_step); };
+		const auto builderFor = [&](std::string_view a_step) { return PostChain::Builder(*next, shape, a_key.linear, fusion, a_step); };
 		// A copy.ps draw, and its constants. A real copy has no run gate, so it would run on frames the chain does not.
 		const auto copy = [](PostChain::Builder& a_builder, const char* a_name, const PostChain::Image& a_source, const PostChain::Image& a_target,
 							  PostChain::Condition a_when = {}) {
@@ -746,24 +779,23 @@ struct PostProcessingPasses::Impl
 		// With linear lighting the input conversion is the identity, so where the scene is always in kMAIN the effects read it there. It is
 		// copied only when no effect makes an image of its own before a draw that writes kMAIN.
 		next->current = main;
-		bool readsMain = build->single && linearKey;
+		bool readsMain = a_key.single && a_key.linear;
 		if (!readsMain)
 			copyInput();
 		const auto depth = RenderGraph::Engine::Targets::DisplayFill::SceneDepth(a_key.worldAtDisplaySize);
 		const auto motion = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMOTION_VECTOR));
 		if (!motion)
 			throw std::runtime_error("the motion vectors cannot be imported");
-		for (std::size_t i = 0; i < order.size(); ++i) {
+		for (const auto& [index, key, observed] : a_key.effects) {
 			if (next->Failed())
 				break;
-			const auto index = order[i];
-			const auto slot = static_cast<std::size_t>(index);
 			if (readsMain && index == Index::Composite && fusion == PostChain::Fusion::Converted && !next->posted) {
 				copyInput();
 				readsMain = false;
 			}
 			auto builder = builderFor(StepName(index));
-			build->runs.push_back(effects[slot]->BuildRun(builder, { .key = a_key.effects[i], .observed = a_key.observed.words[i], .depth = depth, .motion = motion }));
+			build->order.push_back(index);
+			build->runs.push_back(effects[static_cast<std::size_t>(index)]->BuildRun(builder, { .key = key, .observed = observed, .depth = depth, .motion = motion }));
 			readsMain = readsMain && builder.ReadsMain();
 		}
 		if (readsMain)
@@ -820,8 +852,8 @@ struct PostProcessingPasses::Impl
 		std::string steps = "input";
 		for (const auto index : build->order)
 			steps += std::format(", {}", StepName(index));
-		if (const auto fusion = a_key.observed.fusion; fusion != PostChain::Fusion::None)
-			steps += PostChain::Grades(fusion) ? " (composite grades)" : " (composite converts into kMAIN)";
+		if (a_key.fusion != PostChain::Fusion::None)
+			steps += PostChain::Grades(a_key.fusion) ? " (composite grades)" : " (composite converts into kMAIN)";
 		logger::info("[ORG] Post Processing: chain {} built for the next revision ({}, output; {} passes, {} programs, {}x{})", ++buildGeneration, steps,
 			next->descs.size(), a_key.programs->raster.size() + a_key.programs->compute.size(), a_key.shape.width, a_key.shape.height);
 		return build;
@@ -936,25 +968,12 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 	if (!exposureResolved)
 		std::erase_if(order, [&](Index a_index) { return a_index == Index::ColorGrading || pp.pipeline[static_cast<std::size_t>(a_index)]->DrawAfterColorGrading(); });
 
-	// With linear lighting Composite ends with Color Grading's LUT, or, with no grading and nothing after it,
-	// with the output conversion into kMAIN. Color Grading then only bakes its LUT, so it builds before Composite, which reads it.
-	auto fusion = PostChain::Fusion::None;
-	if (const auto composite = std::ranges::find(order, Index::Composite); linear && composite != order.end()) {
-		if (const auto grading = std::ranges::find(order, Index::ColorGrading); grading != order.end()) {
-			if (!pp.GetPipelineFeature<ColorGrading>(Index::ColorGrading)->settings.skipLUT) {
-				std::rotate(composite, grading, grading + 1);
-				fusion = order.back() == Index::Composite ? PostChain::Fusion::GradedLast : PostChain::Fusion::Graded;
-			}
-		} else if (composite + 1 == order.end())
-			fusion = PostChain::Fusion::Converted;
-	}
-
 	if (const auto display = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::DisplaySize()); !display.width || !display.height)
 		Fatal("the display size is not known");
-	ChainSeen seen{ .order = order };
+	ChainSeen seen;
 	for (const auto index : order) {
 		const auto slot = static_cast<std::size_t>(index);
-		s.effects[slot]->Update(*pp.pipeline[slot], seen.words.emplace_back());
+		s.effects[slot]->Update(*pp.pipeline[slot], seen.words[slot]);
 	}
 
 	// kMAIN is read and written back, and nothing reads kMAIN_COPY after it. Without linear lighting the menus' scenes run this chain too,
@@ -966,7 +985,8 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 		Fatal("kMAIN has no slot");
 	seen.single = single;
 	seen.linear = linear;
-	seen.fusion = fusion;
+	seen.gradesByLut = !pp.GetPipelineFeature<ColorGrading>(Index::ColorGrading)->settings.skipLUT;
+	seen.order = std::move(order);
 	s.displaySize = Util::DisplaySize();
 
 	ObservedChain().Observe(seen);
@@ -1002,7 +1022,11 @@ bool PostProcessingPasses::Ran() const
 bool PostProcessingPasses::PostsScene(const RenderGraph::Frame::Inputs& a_values)
 {
 	const auto* seen = ObservedChain().Get(a_values);
-	return seen && PostsSceneOf(*seen);
+	if (!seen)
+		return false;
+	// A revision that turns an effect off can post a frame before this says so. The chain then copies the result into kMAIN.
+	auto order = seen->order;
+	return PostsSceneOf(seen->single, Fuse(*seen, order));
 }
 
 RenderGraph::Frame::Dependency PostProcessingPasses::PostsSceneDependency()
