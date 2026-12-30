@@ -1,11 +1,11 @@
 #include "UnifiedWater.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "Features/DrawcallLimitFix.h"
-#include "RenderGraph/Native/RenderThread.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 #include "Utils/FormReload.h"
 #include "Utils/Hash.h"
+#include "Utils/MenuState.h"
 
 #include "I18n/I18n.h"
 #include "Menu.h"
@@ -16,8 +16,6 @@
 #define I18N_KEY_PREFIX "feature.unified_water."
 
 #include "RE/B/BSAtomic.h"
-#include "RE/L/LoadingMenu.h"
-#include "RE/M/MapMenu.h"
 #include "RE/P/PlayerCharacter.h"
 #include "Utils/DebugSection.h"
 
@@ -364,10 +362,6 @@ void UnifiedWater::DataLoaded()
 	waterDataReady.store(true, std::memory_order_release);
 	if (loadOrderChanged)
 		PersistLoadOrderHash(loadOrderHash);
-
-	if (!MenuOpenCloseEventHandler::Register()) {
-		logger::warn("[Unified Water] MenuOpenCloseEventHandler registration failed");
-	}
 }
 
 void UnifiedWater::FormsUnloading()
@@ -393,48 +387,6 @@ void UnifiedWater::FormsReloaded()
 	}
 	if (loadOrderChanged)
 		PersistLoadOrderHash(loadOrderHash);
-}
-
-RE::BSEventNotifyControl UnifiedWater::MenuOpenCloseEventHandler::ProcessEvent(const RE::MenuOpenCloseEvent* event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*)
-{
-	if (!event)
-		return RE::BSEventNotifyControl::kContinue;
-
-	auto& singleton = globals::features::unifiedWater;
-
-	// Runs on the UI pump's thread, so it only records the map menu; the capture sets the LOD root's cull flag. The world map renders
-	// exterior LOD even while the player is in an interior.
-	if (event->menuName == RE::MapMenu::MENU_NAME)
-		singleton.mapMenuOpen.store(event->opening, std::memory_order_release);
-
-	return RE::BSEventNotifyControl::kContinue;
-}
-
-bool UnifiedWater::MenuOpenCloseEventHandler::Register()
-{
-	static MenuOpenCloseEventHandler singleton;
-	static bool registered = false;
-
-	// DataLoaded can run more than once on some reload paths
-	if (registered)
-		return true;
-
-	const auto ui = CS_ENGINE_READ(UI, Other, globals::game::ui);
-	if (!ui) {
-		logger::error("[Unified Water] UI event source not found");
-		return false;
-	}
-
-	const auto source = ui->GetEventSource<RE::MenuOpenCloseEvent>();
-	if (!source) {
-		logger::error("[Unified Water] MenuOpenCloseEvent source not found");
-		return false;
-	}
-
-	source->AddEventSink(&singleton);
-	registered = true;
-	logger::info("[Unified Water] Registered MenuOpenCloseEventHandler");
-	return true;
 }
 
 namespace
@@ -658,7 +610,7 @@ bool UnifiedWater::IsWaterDataReady() const
 
 UnifiedWater::FlowRewrite UnifiedWater::GetFlowRewrite() const
 {
-	if (!IsWaterDataReady() || !FrameExteriorActive())
+	if (!IsWaterDataReady() || !IsExteriorWorldspaceActive())
 		return {};
 	return { true, flowmap->GetWidth(), flowmap->GetHeight(), flowmap->GetOffsetX(), flowmap->GetOffsetY() };
 }
@@ -669,36 +621,15 @@ bool UnifiedWater::IsExteriorWorldspaceActive() const
 	return exteriorWorldspaceActive.load(std::memory_order_acquire) && !IsInteriorCellActive();
 }
 
-bool UnifiedWater::FrameExteriorActive()
-{
-	namespace RenderThread = RenderGraph::Engine::Native::RenderThread;
-	if (RenderThread::Running() && !RenderThread::OnRenderThread())
-		return globals::features::unifiedWater.IsExteriorWorldspaceActive();
-	const Block* block = Snapshot::CurrentBlock<Block>();
-	return block && block->exteriorActive;
-}
-
-void UnifiedWater::Capture(Snapshot::Builder& a_builder)
+void UnifiedWater::Capture(Snapshot::Builder&)
 {
 	const auto& singleton = globals::features::unifiedWater;
-	if (!singleton.loaded)
+	if (!singleton.IsWaterDataReady() || !singleton.gWaterLOD || !*singleton.gWaterLOD)
 		return;
-	// The cull flag is game state, so it is set here, once per update.
-	singleton.UpdateWaterLODCull();
-	a_builder.Set(Block{ .exteriorActive = singleton.IsExteriorWorldspaceActive() });
-}
-
-void UnifiedWater::UpdateWaterLODCull() const
-{
-	if (!IsWaterDataReady())
-		return;
-	// Only hide UW's generated LOD root, preserving child tile cull flags
-	if (gWaterLOD && *gWaterLOD) {
-		const bool cull = !IsExteriorWorldspaceActive() && !mapMenuOpen.load(std::memory_order_acquire);
-		if ((*gWaterLOD)->GetAppCulled() != cull) {
-			DrawcallLimitFix::WriteHidden(*gWaterLOD, cull);
-		}
-	}
+	// The world map shows the exterior's LOD even while the player is in an interior. The tiles below the root keep their own flags.
+	const bool cull = !singleton.IsExteriorWorldspaceActive() && !Util::MenuState::Open(Util::MenuState::Menu::Map);
+	if ((*singleton.gWaterLOD)->GetAppCulled() != cull)
+		DrawcallLimitFix::WriteHidden(*singleton.gWaterLOD, cull);
 }
 
 void UnifiedWater::TES_SetWorldSpace::thunk(RE::TES* tes, RE::TESWorldSpace* worldSpace, bool isExterior)
@@ -709,7 +640,6 @@ void UnifiedWater::TES_SetWorldSpace::thunk(RE::TES* tes, RE::TESWorldSpace* wor
 	singleton.exteriorWorldspaceActive.store(worldSpace && isExterior, std::memory_order_release);
 	if (singleton.IsWaterDataReady())
 		singleton.waterCache->SetCurrentWorldSpace(worldSpace);
-	singleton.UpdateWaterLODCull();
 }
 
 void UnifiedWater::TES_DestroySkyCell::thunk(RE::TES* tes)
@@ -720,7 +650,6 @@ void UnifiedWater::TES_DestroySkyCell::thunk(RE::TES* tes)
 	singleton.exteriorWorldspaceActive.store(false, std::memory_order_release);
 	if (singleton.IsWaterDataReady())
 		singleton.waterCache->SetCurrentWorldSpace(nullptr);
-	singleton.UpdateWaterLODCull();
 }
 
 void UnifiedWater::BGSTerrainNode_UpdateWaterMeshSubVisibility::thunk(const RE::BGSTerrainNode* node, RE::BSMultiBoundNode* waterParent)
@@ -810,7 +739,6 @@ void UnifiedWater::BGSTerrainChunk_Attach::thunk(RE::BGSTerrainChunk* block)
 			// Reattach the saved node before falling back to vanilla
 			block->chunk->AttachChild(water.get(), true);
 			func(block);
-			singleton.UpdateWaterLODCull();
 			return;
 		}
 
@@ -826,7 +754,6 @@ void UnifiedWater::BGSTerrainChunk_Attach::thunk(RE::BGSTerrainChunk* block)
 			// Empty instruction sets mean this block should stay vanilla
 			block->chunk->AttachChild(water.get(), true);
 			func(block);
-			singleton.UpdateWaterLODCull();
 			return;
 		}
 
@@ -869,10 +796,8 @@ void UnifiedWater::BGSTerrainChunk_Attach::thunk(RE::BGSTerrainChunk* block)
 
 	func(block);
 
-	if (!attaching || !block->waterAttached) {
-		singleton.UpdateWaterLODCull();
+	if (!attaching || !block->waterAttached)
 		return;
-	}
 
 	// Reserve up front so AddWater can't reallocate waterObjects mid-loop and free a buffer other threads may be iterating.
 	{
@@ -915,7 +840,6 @@ void UnifiedWater::BGSTerrainChunk_Attach::thunk(RE::BGSTerrainChunk* block)
 
 	if (auto waterLOD = singleton.gWaterLOD; waterLOD && *waterLOD) {
 		(*waterLOD)->AttachChild(water.get(), true);
-		singleton.UpdateWaterLODCull();
 	} else if (block->chunk) {
 		// If the LOD root is unavailable, keep ownership on the chunk
 		block->chunk->AttachChild(water.get(), true);
@@ -965,7 +889,6 @@ void UnifiedWater::BGSTerrainChunk_Detach::thunk(RE::BGSTerrainChunk* block)
 		}
 
 		block->waterAttached = false;
-		globals::features::unifiedWater.UpdateWaterLODCull();
 	}
 }
 
@@ -974,7 +897,7 @@ void UnifiedWater::TESWaterSystem_UpdateDisplacementMeshPosition::thunk(RE::TESW
 	func(waterSystem);
 
 	const auto& singleton = globals::features::unifiedWater;
-	if (!singleton.IsWaterDataReady() || !FrameExteriorActive())
+	if (!singleton.IsWaterDataReady() || !singleton.IsExteriorWorldspaceActive())
 		return;
 
 	const float posX = singleton.gDisplacementMeshPos->x / 4096.0f;

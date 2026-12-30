@@ -37,7 +37,7 @@ struct UnifiedWater : OverlayFeature
 		int32_t offsetY = 0;
 	};
 
-	/** @brief Applied by DCLF's water port. */
+	/** @brief Game thread. DCLF's water port captures it. */
 	FlowRewrite GetFlowRewrite() const;
 
 	/** @brief Hook that overrides water shader material parameters during water initialization. */
@@ -103,17 +103,6 @@ struct UnifiedWater : OverlayFeature
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	/** @brief Event handler that tracks menu open/close state for water rendering decisions. */
-	class MenuOpenCloseEventHandler : public RE::BSTEventSink<RE::MenuOpenCloseEvent>
-	{
-	public:
-		/** @brief Processes menu open/close events to track map menu state. */
-		RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override;
-
-		/** @brief Registers the event handler with the game's UI event source. */
-		static bool Register();
-	};
-
 	virtual bool HasDebugSection() const override { return true; }
 
 	/** @brief Draws the Debug section (flowmap and water cache regeneration). */
@@ -135,15 +124,7 @@ struct UnifiedWater : OverlayFeature
 	/** @brief Installs engine hooks for water mesh replacement and worldspace handling, and registers the capture. */
 	virtual void PostPostLoad() override;
 
-	struct Block
-	{
-		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::UnifiedWater;
-		bool exteriorActive = false;  // IsExteriorWorldspaceActive at the capture
-
-		bool operator==(const Block&) const = default;
-	};
-
-	/** @brief Game thread. Also updates the water LOD's cull flag. */
+	/** @brief Game thread, once an update: hides the engine's water LOD root in interiors. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 private:
@@ -168,16 +149,12 @@ private:
 	RE::NiPoint2* gDisplacementMeshPos = nullptr;
 
 	std::atomic_bool exteriorWorldspaceActive{ false };
-	std::atomic_bool mapMenuOpen{ false };
 	bool flowmapSettled = false;  // frames may read the flowmap in the slot. Main thread.
 
 	void SetFlowmapTex() const;
 	/** @brief Returns whether DataLoaded published validated water resources for hooks and shaders. */
 	bool IsWaterDataReady() const;
 	bool IsExteriorWorldspaceActive() const;
-	/** @brief IsExteriorWorldspaceActive as the adopted snapshot has it, for the render side. */
-	static bool FrameExteriorActive();
-	void UpdateWaterLODCull() const;
 	static bool LoadOrderChanged(uint64_t& hash);
 	static void PersistLoadOrderHash(uint64_t hash);
 };
