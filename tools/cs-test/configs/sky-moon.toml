@@ -1,0 +1,28 @@
+# Both moons over the plains at night, in clear weather: the stars must reach the discs, with no dark square around either.
+# Compose it: native-vulkan+sky-moon, native-d3d12+sky-moon.
+extends = ["base"]
+steps = """
+world-ready      console tgm
++1               console tai
++1               console set timescale to 0
++1               console set gamehour to 22
++1               weather SkyrimClear
++20              console coc WhiterunExterior06
+world-ready+60   pov first
++1               console player.setangle x -35
++1               console player.setangle z 102
++240             shot moon-22
++1               console set gamehour to 0.5
++300             shot moon-0
++1               console player.setangle x -50
++1               console player.setangle z 180
++60              shot moon-south
++20              exit
+"""
+
+[run]
+timeout_s = 420
+
+[expect]
+reach = "world-ready"
+shots = ["moon-22", "moon-0", "moon-south"]
