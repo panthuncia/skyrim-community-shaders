@@ -2,6 +2,7 @@
 #include "Utils/Hash.h"
 
 #include "../Runtime/Textures.h"
+#include "Utils/FileRename.h"
 #include "Utils/FileSystem.h"
 
 #include <cwctype>
@@ -210,12 +211,14 @@ namespace SkinEditor
 				};
 				if (!unchanged())
 					throw std::runtime_error(T("feature.skin.output_changed_during_publication", "Output changed during publication: ") + UTF8(file.path));
-				const DWORD flags = MOVEFILE_WRITE_THROUGH | (file.existed ? MOVEFILE_REPLACE_EXISTING : 0);
-				if (MoveFileExW(file.temporary.c_str(), file.path.c_str(), flags)) {
+				std::error_code renameError;
+				Util::RenameSerialized(file.temporary, file.path, renameError);
+				if (!renameError) {
 					file.replaced = true;
 				} else {
-					const auto code = GetLastError();
-					if (!unchanged())
+					const auto code = renameError.value();
+					// A failed rename can leave the empty file it opened as a new target.
+					if (!unchanged() && (file.existed || !std::filesystem::is_empty(file.path)))
 						throw std::runtime_error(T("feature.skin.output_changed_during_publication", "Output changed during publication: ") + UTF8(file.path));
 					std::ofstream fallback(file.path, std::ios::binary | std::ios::trunc);
 					if (fallback.is_open()) {
