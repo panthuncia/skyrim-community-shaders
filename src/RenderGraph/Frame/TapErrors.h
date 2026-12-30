@@ -20,7 +20,6 @@ namespace RenderGraph::Frame::Driver
 		Missing,
 		SlotMismatch,
 		StaleRecording,
-		HostSkipped,
 		HostMissing,
 		LostToBuild,
 		InstanceNotDeclared,

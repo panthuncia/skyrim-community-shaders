@@ -10,7 +10,6 @@
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
 #include "Features/ViewAtmosphere.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/RenderScene.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -36,7 +35,7 @@ namespace RenderGraph::Engine::Native
 			const WorldPass::ShiftWindow window;
 			globals::deferred->WorldOpaqueEnd();
 			// The water mask block (SE +0x3C5, AE +0x3B4).
-			Access::MustTake(Skeleton::ClearDepth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, D3D11_CLEAR_STENCIL), "the water mask's stencil clear");
+			Skeleton::ClearDepth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, D3D11_CLEAR_STENCIL);
 			DCLF::Features::Water::NativeMaskBatch();
 			ImageSpace::NativeReflections();
 		}
@@ -66,7 +65,7 @@ namespace RenderGraph::Engine::Native
 				DCLF::Features::Precipitation::NativePrecipitation();
 			}
 			// SetRenderTarget(0, kMAIN, SRTM_FORCE_COPY_RESTORE) with kMAIN bound copies it into its copy.
-			Access::MustTake(Skeleton::CopyMain(), "the post-resolve's copy of kMAIN");
+			Skeleton::CopyMain();
 			const bool blend = WorldPass::WaterBlendRuns();
 			WorldPass::SetRawWater(blend);
 			DCLF::Features::Water::NativeSurfaceBatch(Scene::Current().wadingBatch);

@@ -84,7 +84,6 @@ namespace RenderGraph::Engine::ImageSpace
 		float saoPower = 0, saoBias = 0, saoRadius = 0, saoRow3x = 0, saoRow3z = 0, saoContrast = 0, saoCameraZw = 0;
 		bool saoHalf = false, saoContrastOn = false, saoFog = false, saoTemporal = false;
 		bool blurCameraGate = false;  // 414598: the full-screen blur follows the camera's movement
-		std::uint32_t saoLevels = 0;
 		bool sparkleToggle = false, sparkleOnly = false, sparkleNoAo = false, sparkleNoise = false;
 		std::array<float, 6> sparkle{};
 		float sparkleMaxDistance = 0, sparkleShadow = 0;

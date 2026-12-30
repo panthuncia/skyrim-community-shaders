@@ -119,8 +119,6 @@ bool RenderGraphRuntime::ExecuteEpoch(Segment a_segment, const std::function<voi
 	ZoneScopedN("CS.ORG.ExecuteEpoch");
 	if (!IsActive())
 		return false;
-	if (epochHooks.starting)
-		epochHooks.starting(a_segment);
 	// The stages that commit first and this epoch go to the submission thread as one group, so they can share a vkQueueSubmit.
 	std::optional<org::GraphHost::SubmissionGroup> submissionGroup;
 	if (QueuesSubmissions())
@@ -136,8 +134,8 @@ bool RenderGraphRuntime::ExecuteEpoch(Segment a_segment, const std::function<voi
 		std::function<void(org::RenderGraph&)> beforePrepare;
 		if (a_beforePrepare) {
 			beforePrepare = [&](org::RenderGraph& a_graph) {
-				if (epochHooks.commit)  // other modules' work in this epoch's graph goes first
-					epochHooks.commit(a_segment);
+				if (epochCommitHook)  // other modules' work in this epoch's graph goes first
+					epochCommitHook(a_segment);
 				a_beforePrepare(a_graph);
 			};
 		}

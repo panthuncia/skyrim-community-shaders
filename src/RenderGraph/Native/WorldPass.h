@@ -104,9 +104,6 @@ namespace RenderGraph::Engine::Native::WorldPass
 	/** @brief Whether CS's RenderWorld is running on this thread. */
 	bool InRenderWorld();
 
-	/** @brief The main accumulator's targets when the pre-resolve starts: kMAIN, kMOTION_VECTOR, the normals target, none. */
-	std::array<RE::RENDER_TARGET, 4> ForwardTargets();
-
 	/**
 	* @brief The post-resolve's test for the water blend (SE 99939, AE 106584), after which the surface draws into kRAW_WATER. The render flags
 	* that would stop it are never set for the world. Render thread, after the water mask point.

@@ -19,10 +19,10 @@ namespace RenderGraph::Engine::ImageSpace
 	struct WorldKey
 	{
 		Frame::Vars::Extent2D size{};  // Frame::Vars::WorldSize
-		std::uint32_t saoLevels = 0, effects = 0, states = 0;
+		std::uint32_t effects = 0, states = 0;
 		std::uint32_t ssr = 0;  // Dynamic Cubemaps' EnabledSSR (kSsrPermutation)
 		bool sao = false;       // ImageSpaceShape::sao
-		bool focus = false;     // the camera depth has kFocusLevel
+		bool focus = false;     // HasFocusDistance
 		friend bool operator==(const WorldKey&, const WorldKey&) = default;
 	};
 
@@ -93,11 +93,11 @@ namespace RenderGraph::Engine::ImageSpace
 		return shape;
 	}
 
-	/** @brief 528105 / 415050. The minify loop draws levels 1 to count - 1. */
-	std::uint32_t EngineSaoLevels();
-
-	/** @brief a_engine clamped to the mips CS declares kSAO_CAMERAZ with (Targets::kNativeCameraZLevels). */
-	std::uint32_t WorldSaoLevels(std::uint32_t a_engine);
+	/** @brief Whether the engine's camera depth has kFocusLevel, by the display's longer side. Without it the depth of field reads no focus distance. */
+	constexpr bool HasFocusDistance(const Frame::Vars::Extent2D& a_display)
+	{
+		return (a_display.width > a_display.height ? a_display.width : a_display.height) >= 1u << kFocusLevel;
+	}
 
 	/** @brief Setup. */
 	void DeclareWorldSteps();

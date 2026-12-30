@@ -163,11 +163,10 @@ namespace RenderGraph::Engine::ImageSpace
 				WorldSettings settings;
 				float nearZ = 0, farZ = 0, frustumX = 1, frustumY = 1;  // frustumX = 2 / (right - left), frustumY = 2 / (top - bottom)
 				std::uint32_t width = 0, height = 0;                    // kMAIN
-				std::uint32_t levels = 0;                               // WorldSaoLevels
 				std::uint32_t cameraWidth = 0, cameraHeight = 0;        // kSAO_CAMERAZ's, which CS may scale up (NativeCameraZExtent)
 				float angle = 0;
 				std::uint16_t normals = 0, history = 0;  // the normals parity; the history CS writes
-				bool draws = true, focus = false;        // as WorldFields' saoDraws and saoFocus
+				bool draws = true, focus = false;        // as WorldFields' saoDraws, and saoFocus on a screen that has the distance
 			};
 
 			/** @brief A new one each first call. Only the distribution is the engine's. */
@@ -196,11 +195,10 @@ namespace RenderGraph::Engine::ImageSpace
 				in.height = main.height;
 				in.cameraWidth = cameraDepth.width;
 				in.cameraHeight = cameraDepth.height;
-				in.levels = WorldSaoLevels(s.saoLevels);
 				in.angle = SsaoAngle();
 				in.draws = SaoDraws(s);
 				const auto* inputs = SnapshotInputs();
-				in.focus = inputs && inputs->FocusFromDepth();
+				in.focus = inputs && inputs->FocusFromDepth() && HasFocusDistance(Frame::Vars::Adopted(Frame::Vars::DisplaySize()));
 				in.normals = EngineNormalsParity();
 				in.history = static_cast<std::uint16_t>(Frame::Driver::Current().parity);
 				return in;
@@ -233,7 +231,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto& s = a_in.settings;
 				std::vector<NativeStep> steps;
 				if (!a_in.draws) {
-					if (a_in.focus && s.saoLevels > kFocusLevel)
+					if (a_in.focus)
 						steps.push_back(FocusStep(a_in));
 					return steps;
 				}
@@ -243,7 +241,7 @@ namespace RenderGraph::Engine::ImageSpace
 				SetId(cameraZ.rows, 1, w, h);
 				steps.push_back(std::move(cameraZ));
 				bool contrast = s.saoContrastOn;
-				for (std::uint32_t level = 1; level < a_in.levels; ++level) {
+				for (std::uint32_t level = 1; level < Targets::kNativeCameraZLevels; ++level) {
 					const auto lw = static_cast<float>(a_in.cameraWidth >> (level - 1));
 					const auto lhBits = a_in.cameraHeight >> (level - 1);
 					const auto lh = static_cast<float>(lhBits);
@@ -273,7 +271,7 @@ namespace RenderGraph::Engine::ImageSpace
 				auto blurV = WorldStep(WorldScope::Ssao, E::ISSAOBlurV, 0, 1);
 				SetId(blurV.rows, 0, sw, sh, 1.0f / sw, 1.0f / sh);
 				steps.push_back(std::move(blurV));
-				if (a_in.focus && s.saoLevels > kFocusLevel)
+				if (a_in.focus)
 					steps.push_back(FocusStep(a_in));
 				return steps;
 			}
@@ -379,7 +377,7 @@ namespace RenderGraph::Engine::ImageSpace
 			void ClearWaterHistory(RE::RENDER_TARGET a_target)
 			{
 				constexpr float kZero[4]{};
-				Native::Access::MustTake(Skeleton::ClearColour(a_target, kZero), "the water blend history's clear");
+				Skeleton::ClearColour(a_target, kZero);
 			}
 
 			/** @brief Takes the clear request (ImageSpaceManager +0x200, +0x0C). */
@@ -417,7 +415,6 @@ namespace RenderGraph::Engine::ImageSpace
 			s.saoFog = *w.saoFog;
 			s.saoTemporal = *w.saoTemporal;
 			s.blurCameraGate = *G().blurCameraGate;
-			s.saoLevels = *w.saoLevels;
 			s.sparkleToggle = *w.sparkleToggle;
 			s.sparkleOnly = *w.sparkleOnly;
 			s.sparkleNoAo = *w.sparkleNoAo;

@@ -41,9 +41,9 @@ namespace RenderGraph::Engine::ImageSpace
 	namespace
 	{
 		/** @brief The first level whose source is at most 16 high (RenderSSAO, SE 100520), or 0. */
-		std::uint32_t ContrastLevel(std::uint32_t a_levels, const Engine::Targets::Shape& a_main)
+		std::uint32_t ContrastLevel(const Engine::Targets::Shape& a_main)
 		{
-			for (std::uint32_t level = 1; level < a_levels; ++level)
+			for (std::uint32_t level = 1; level < Targets::kNativeCameraZLevels; ++level)
 				if ((a_main.height >> (level - 1)) <= 16)
 					return level;
 			return 0;
@@ -59,8 +59,8 @@ namespace RenderGraph::Engine::ImageSpace
 			// The setting counts only while Dynamic Cubemaps is loaded.
 			const auto& dynamicCubemaps = globals::features::dynamicCubemaps;
 			const std::uint32_t ssr = dynamicCubemaps.loaded && a_values.Get(dynamicCubemaps.settings.EnabledSSR) ? 1u : 0u;
-			return WorldKey{ Frame::Vars::WorldSize(a_values), WorldSaoLevels(shape->saoLevels), shape->effects, shape->states, ssr, shape->sao,
-				shape->saoLevels > kFocusLevel };
+			return WorldKey{ Frame::Vars::WorldSize(a_values), shape->effects, shape->states, ssr, shape->sao,
+				HasFocusDistance(a_values.Get(Frame::Vars::DisplaySize())) };
 		}
 
 		/**
@@ -166,7 +166,7 @@ namespace RenderGraph::Engine::ImageSpace
 				StepDesc camera{ .name = "sao.cameraz", .output = Engine(T::kSAO_CAMERAZ, 0), .area = StepArea::Render };
 				camera.inputs[0] = depthCopy;
 				Add(WorldScope::Ssao, E::ISSAOCameraZ, 0, std::move(camera));
-				for (std::uint32_t level = 1; level < key.saoLevels && level <= kMaxMip; ++level)
+				for (std::uint32_t level = 1; level < Targets::kNativeCameraZLevels; ++level)
 					for (const bool contrast : { false, true }) {
 						if (contrast && level != build.contrastLevel)
 							continue;
@@ -285,7 +285,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			auto& world = World();
 			// NativeCameraZExtent sizes the camera depth.
-			a_build.contrastLevel = ContrastLevel(a_build.key.saoLevels, RevisionShapeOf(*ProgramInputs(), RE::RENDER_TARGET::kSAO_CAMERAZ));
+			a_build.contrastLevel = ContrastLevel(RevisionShapeOf(*ProgramInputs(), RE::RENDER_TARGET::kSAO_CAMERAZ));
 			MakeTransient(world.ssrMask, RE::RENDER_TARGET::kNORMAL_TAAMASK_SSRMASK_DOWNSAMPLED, "ImageSpace::SSRMaskDownsampled");
 			if (a_build.key.sao)
 				MakeTransient(world.saoTemp, RE::RENDER_TARGET::kSAO_TEMP_BLUR, "ImageSpace::SAOBlurTemp");
@@ -348,7 +348,7 @@ namespace RenderGraph::Engine::ImageSpace
 			logger::info(
 				"[ORG] ImageSpace: the RenderWorld scopes are CS passes: {} scope passes ({} SAO levels, contrast level {}), {} water blend passes "
 				"(render-size viewports latched per draw), built for the revision starting now",
-				table->parts[0].count, a_build.key.saoLevels, a_build.contrastLevel, table->parts[1].count);
+				table->parts[0].count, Targets::kNativeCameraZLevels, a_build.contrastLevel, table->parts[1].count);
 		}
 	}
 
@@ -466,17 +466,6 @@ namespace RenderGraph::Engine::ImageSpace
 		const bool found = OwnedDescLike(a_like, desc);
 		a_target.width = found ? desc.Width : 1u;
 		a_target.height = found ? desc.Height : 1u;
-	}
-
-	std::uint32_t EngineSaoLevels()
-	{
-		static REL::Relocation<const std::uint32_t*> levels{ REL::RelocationID(528105, 415050) };
-		return *levels.get();
-	}
-
-	std::uint32_t WorldSaoLevels(std::uint32_t a_engine)
-	{
-		return (std::min)(a_engine, Targets::kNativeCameraZLevels);
 	}
 
 	void DeclareWorldSteps()

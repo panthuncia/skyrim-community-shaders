@@ -1278,7 +1278,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// of field (AE 107385), which most frames at the waterline don't draw.
 		if (std::exchange(Start().maskDrawn, false)) {
 			constexpr float kZero[4]{};
-			Native::Access::MustTake(Skeleton::ClearColour(RE::RENDER_TARGET::kUNDERWATER_MASK, kZero), "the underwater mask's clear");
+			Skeleton::ClearColour(RE::RENDER_TARGET::kUNDERWATER_MASK, kZero);
 		}
 		LeaveScope();
 		if (f.screenshot)

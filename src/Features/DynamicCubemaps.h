@@ -108,8 +108,6 @@ public:
 
 	Settings settings;
 	GpuSettings GetCommonBufferData() const;
-	/** @brief After the DeferredPasses anchor, which ran the update's step. */
-	void UpdateCubemap();
 
 	/** @brief One frame's work of the update pipeline. */
 	struct UpdateStep

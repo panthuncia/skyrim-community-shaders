@@ -587,7 +587,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		constexpr std::array<std::int32_t, 3> kMenuColourTargets{ kMainTarget, kFramebufferTarget, kHdrUiTarget };
 		// First person's opaque draws' targets. A membrane writes only the first.
 		constexpr std::array<std::int32_t, 2> kFirstPersonTargets{ kMainTarget, kMotionVectorTarget };
-		// The world pass's forward targets after the deferred composite (Deferred::EndDeferred restores them): kMAIN, the motion vectors and
+		// The world pass's forward targets after the deferred composite: kMAIN, the motion vectors and
 		// the normals target, which alternates between the two TAA mask targets (WorldPass::NormalsTarget).
 		constexpr std::array<std::int32_t, 4> kWorldTargets{ kMainTarget, kMotionVectorTarget, kNormalTaaMaskTarget, kNormalTaaMaskSwapTarget };
 	}

@@ -177,13 +177,12 @@ namespace
 		explicit operator bool() const { return depth && main && normalRoughness && motionVectors && noise; }
 	};
 
-	/** @brief a_main is Deferred's forward colour target. */
-	EngineInputs InputsWith(const FrameAnchors::Texture& a_noise, std::uint32_t a_main)
+	EngineInputs InputsWith(const FrameAnchors::Texture& a_noise)
 	{
 		EngineInputs inputs;
 		// The final opaque depth, which DeferredPasses copies before its anchor.
 		inputs.depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
-		inputs.main = FrameAnchors::EngineTexture(FrameAnchors::Colour(a_main));
+		inputs.main = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGET::kMAIN));
 		inputs.normalRoughness = FrameAnchors::EngineTexture(FrameAnchors::Colour(NORMALROUGHNESS));
 		inputs.motionVectors = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGET::kMOTION_VECTOR));
 		inputs.noise = a_noise;
@@ -422,8 +421,6 @@ struct ScreenSpaceGIPasses::Impl
 	Frame::DeclaredClient client;
 	std::unique_ptr<GraphResources::Texture2D> noiseTexture;
 	FrameAnchors::Texture noise;
-	// Deferred's forward colour target, once a world frame's StartDeferred captured it.
-	Frame::Observed<std::uint32_t> forwardMain{ "ScreenSpaceGI.ForwardMain" };
 	// The snapshot's map menu is open over a flat world map. SSGI is off while it is.
 	Frame::Observed<bool> flatWorldMap{ "ScreenSpaceGI.FlatWorldMap" };
 	Frame::TemporalHistory history;
@@ -435,14 +432,13 @@ struct ScreenSpaceGIPasses::Impl
 	{
 		Shape shape;
 		const auto config = Config::For(a_in);
-		// Off, or no inputs yet: no client (the anchors take none without passes), and the outputs read their zero birth.
-		const auto* seenMain = forwardMain.Get(a_in);
+		// Off: no client (the anchors take none without passes), and the outputs read their zero birth.
 		const auto* flatMap = flatWorldMap.Get(a_in);
-		if (!config.enabled || !seenMain || (flatMap && *flatMap))
+		if (!config.enabled || (flatMap && *flatMap))
 			return std::nullopt;
-		auto inputs = InputsWith(noise, *seenMain);
+		auto inputs = InputsWith(noise);
 		if (!inputs)
-			return std::nullopt;
+			Fatal("an input has no slot or could not be imported");
 		shape.config = config;
 		shape.render = RenderSizeFor(a_in);
 		shape.programs = programs.For(a_in);
@@ -647,7 +643,6 @@ try {
 	auto* self = next.get();
 	auto clientInputs = shapeInputs;
 	clientInputs.push_back(Frame::DependencyOf(Vars::DisplaySize()));
-	clientInputs.push_back(Frame::DependencyOf(next->forwardMain.Var()));
 	clientInputs.push_back(Frame::DependencyOf(next->flatWorldMap.Var()));
 	next->client = Frame::DeclareClient<Shape>(
 		kClientId, std::move(clientInputs), [self](const Frame::Inputs& a_in) { return self->KeyFor(a_in); },
@@ -682,11 +677,5 @@ void ScreenSpaceGIPasses::Prepass()
 		impl->history.Clear();
 		feature.historyResets = feature.historyResets.Get() + 1u;
 	}
-	// Deferred names its forward target in StartDeferred; kFRAMEBUFFER (0) means no world frame captured one yet.
-	const auto main = globals::deferred ? static_cast<std::uint32_t>(globals::deferred->forwardRenderTargets[0]) : 0u;
-	if (!InputsWith(impl->noise, main ? main : static_cast<std::uint32_t>(RE::RENDER_TARGET::kMAIN)))
-		Fatal("an input has no slot or could not be imported");
-	if (main)
-		impl->forwardMain.Observe(main);
 	impl->frameReady = true;
 }

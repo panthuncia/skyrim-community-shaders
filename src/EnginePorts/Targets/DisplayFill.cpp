@@ -3,10 +3,12 @@
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/RunGate.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -33,6 +35,18 @@ namespace RenderGraph::Engine::Targets::DisplayFill
 			static State state;
 			return state;
 		}
+	}
+
+	void Declare()
+	{
+		constexpr const char* kClientId = "cs.engine.display-fill";
+		static const auto s_client = Frame::DeclareClient<bool>(
+			kClientId, {}, [](const Frame::Inputs&) -> std::optional<bool> { return true; },
+			[](const bool&, FrameAnchors::ClientDesc& a_client) {
+				Add(a_client, kClientId, 0, true);
+				a_client.commit = [](const FrameAnchors::Point&) { Commit(); };
+				return true;
+			});
 	}
 
 	FrameAnchors::Texture SceneDepth(bool a_worldAtDisplaySize)

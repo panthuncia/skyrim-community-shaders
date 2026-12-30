@@ -12,7 +12,7 @@ namespace DCLF::Features::Shadows
 
 		std::span<const std::byte> ShadowLight()
 		{
-			return std::as_bytes(std::span(&Deferred::LastDirectionalShadowLightData(), 1));
+			return std::as_bytes(std::span(&Deferred::Sun().light, 1));
 		}
 
 		void Install(Api::InstallContext& a_context)

@@ -536,8 +536,8 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 				constexpr std::array<E::ImageSpaceEffectEnum, 4> kComposites{ E::ISDepthOfField, E::ISDepthOfFieldFogged, E::ISDistantBlur, E::ISDistantBlurFogged };
 				// t3 is kSAO_CAMERAZ_MIP_LEVEL_10 in the engine, whose first texel is the dynamic depth of field's focus distance. CS computes it
-				// into WorldSteps::focus. Below 1024 pixels wide there is no mip 10. The slot then reads zero, as the engine's black texture does.
-				const auto farDepth = EngineSaoLevels() > kFocusLevel ? Owned(World().focus) : StepTexture::Engine(kDefaultTextureInput | 0);
+				// into WorldSteps::focus. On a screen under 1024 pixels there is no mip 10. The slot then reads zero, as the engine's black texture does.
+				const auto farDepth = HasFocusDistance(key.display) ? Owned(World().focus) : StepTexture::Engine(kDefaultTextureInput | 0);
 				constexpr std::array<E::ImageSpaceEffectEnum, 2> kMaskedComposites{ E::ISDepthOfFieldMaskedFogged, E::ISDistantBlurMaskedFogged };
 				const auto composite = [&](E::ImageSpaceEffectEnum a_effect, bool a_masked, bool a_routed) {
 					StepDesc d{ .name = fmt::format("dof.composite{}{}", static_cast<std::uint32_t>(a_effect), a_routed ? ".routed" : ""),
@@ -945,8 +945,6 @@ namespace RenderGraph::Engine::ImageSpace
 				*staged = std::move(pass);
 			else
 				a_client.batch.push_back(std::move(pass));
-			state.postKeep.push_back(pixelAt.owner);
-			state.postKeep.push_back(vertexAt.owner);
 			++state.taken;
 		}
 	}

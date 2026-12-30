@@ -62,7 +62,7 @@ public:
 	std::mutex shaderDefinesMutex;
 
 	/** @brief A draw of the sun's shadow mask: the features that need the shadow cascades (depth target a_shadowMap, its t4) take them now. Render thread. */
-	void OnShadowMaskDraw(std::uint32_t a_shadowMap);
+	void OnShadowMaskDraw();
 	/** @brief The render frame's end, after its Present: feature resets and the render frame counter. */
 	void Reset();
 
@@ -305,10 +305,10 @@ public:
 	 * @param a_shader The shader being compiled.
 	 * @param a_vertexDescriptor Vertex descriptor flags (modified in place).
 	 * @param a_pixelDescriptor Pixel descriptor flags (modified in place).
-	 * @param a_forceDeferred If true, forces the Deferred flag regardless of current pass.
+	 * @param a_deferred Whether the draw is the deferred pass's, which sets the Deferred flag.
 	 */
-	void ModifyShaderLookup(const RE::BSShader& a_shader, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_forceDeferred = false);
-	void ModifyShaderLookup(RE::BSShader::Type a_shaderType, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_forceDeferred = false);
+	void ModifyShaderLookup(const RE::BSShader& a_shader, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_deferred = false);
+	void ModifyShaderLookup(RE::BSShader::Type a_shaderType, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_deferred = false);
 
 	/**
 	 * @brief Pixel descriptor bits a shader type reads at runtime although they also take part in the lookup.

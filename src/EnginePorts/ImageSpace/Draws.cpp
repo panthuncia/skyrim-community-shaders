@@ -39,7 +39,6 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!shape.effects)
 				return shape;
 			shape.luminanceLevels = PostChain::LuminanceLevels();
-			shape.saoLevels = EngineSaoLevels();
 			shape.taaWater = TaaWaterNow();
 			shape.sao = SaoWanted();
 			WaterShapeNow(shape);
@@ -119,9 +118,9 @@ namespace RenderGraph::Engine::ImageSpace
 		if (!Frame::Vars::Set(Frame::Vars::EngineImageSpace(), shape, a_writer))
 			return;
 		logger::info(
-			"[ORG] ImageSpace: the engine's shape changed ({}): luminance {}, SAO {}, displacement {}, flow copies {}, effects {}, states {}, "
+			"[ORG] ImageSpace: the engine's shape changed ({}): luminance {}, displacement {}, flow copies {}, effects {}, states {}, "
 			"heightmap steps {}, TAA water {}, SAO on {}",
-			a_writer, shape.luminanceLevels, shape.saoLevels, shape.displacementSize, shape.flowCopySize, shape.effects, shape.states, shape.heightmapSteps,
+			a_writer, shape.luminanceLevels, shape.displacementSize, shape.flowCopySize, shape.effects, shape.states, shape.heightmapSteps,
 			shape.taaWater, shape.sao);
 		// So the composites' programs build before their first revision.
 		WantMenuPrograms(shape);

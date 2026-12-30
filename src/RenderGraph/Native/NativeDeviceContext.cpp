@@ -924,10 +924,6 @@ namespace RenderGraph::Engine::Native
 			if (destination == source)
 				return;
 			NoteWrite(*destination);
-			if (Skeleton::Sites::TakeContextCopy(a_destination, a_source)) {
-				MarkWritten(*destination);
-				return;
-			}
 			using Kind = NativeResource::Kind;
 			const Shape& from = source->shape;
 			const Shape& to = destination->shape;
@@ -959,10 +955,6 @@ namespace RenderGraph::Engine::Native
 				Unknown("ClearRenderTargetView", a_view);
 				return;
 			}
-			if (Skeleton::Sites::TakeContextColourClear(a_view, a_color)) {
-				MarkWritten(*record);
-				return;
-			}
 			D3D11_RENDER_TARGET_VIEW_DESC desc{};
 			a_view->GetDesc(&desc);
 			const auto range = ToRhiRange(ViewRange(desc, record->shape, VK_IMAGE_ASPECT_COLOR_BIT));
@@ -983,10 +975,6 @@ namespace RenderGraph::Engine::Native
 			const auto record = Resolve(a_view);
 			if (!record || record->kind != NativeResource::Kind::Image) {
 				Unknown("ClearDepthStencilView", a_view);
-				return;
-			}
-			if (Skeleton::Sites::TakeContextDepthClear(a_view, a_flags, a_depth, a_stencil)) {
-				MarkWritten(*record);
 				return;
 			}
 			VkImageAspectFlags aspects = 0;

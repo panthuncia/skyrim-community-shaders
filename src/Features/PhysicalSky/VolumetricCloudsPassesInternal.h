@@ -273,8 +273,8 @@ namespace VolumetricCloudsPassesDetail
 	// What the last Stage found. The client's key resolves the shadow map from it.
 	struct CloudSeen
 	{
-		CloudRegistrationKey key;                // shadowMap left empty
-		std::optional<std::uint32_t> shadowMap;  // its depth target
+		CloudRegistrationKey key;  // shadowMap left empty
+		bool shadowMap = false;    // the sun's cascades are drawn
 
 		bool operator==(const CloudSeen&) const = default;
 
@@ -282,7 +282,7 @@ namespace VolumetricCloudsPassesDetail
 		{
 			auto resolved = key;
 			if (shadowMap)
-				resolved.shadowMap = FrameAnchors::EngineTexture(FrameAnchors::Depth(*shadowMap));
+				resolved.shadowMap = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM));
 			return resolved;
 		}
 	};

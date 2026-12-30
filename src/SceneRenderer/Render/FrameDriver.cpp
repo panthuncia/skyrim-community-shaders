@@ -1,5 +1,4 @@
 #include "SceneRenderer/Render/FrameDriver.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "RenderGraph/Native/DeviceLoss.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "RenderGraph/Native/WorldPass.h"
@@ -12,7 +11,6 @@
 #include "Utils/Zones.h"
 
 #include "Deferred.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -87,49 +85,6 @@ namespace SceneRenderer
 	// Defined in Scene/FrameView/FrameView.cpp. Whether DCLF's first claims are installed. Render thread.
 	bool DrawsWorld();
 
-	namespace
-	{
-		/**
-		 * @brief Render thread, inside a revision's adoption point, after its versions. A resize gives the engine's target views new versions
-		 * but keeps the views, so DCLF's imports of them still name the old images. Marks them changed, so every binding looks them up again.
-		 */
-		void FollowEngineTargetVersions()
-		{
-			namespace Vars = RenderGraph::Frame::Vars;
-			namespace Targets = RenderGraph::Engine::Targets;
-			static Targets::ShapeTable s_seen{};
-			const auto table = Vars::Adopted(Vars::EngineTargetShapes());
-			// A frame placement's layout replaces a target at the same shape, so each target's current texture counts too.
-			static std::array<std::uint64_t, Targets::kColourSlots> s_colours{}, s_copies{};
-			static std::array<std::uint64_t, Targets::kDepthSlots> s_depths{};
-			const auto changed = [](std::uint64_t& a_seen, const Targets::TargetRef& a_ref) {
-				const auto texture = Targets::Unbacked(a_ref) ? FrameAnchors::Texture() : Targets::Slot(a_ref);
-				const auto current = texture ? texture.Current() : nullptr;
-				const auto id = current ? current->GetGlobalResourceID() : 0;
-				return std::exchange(a_seen, id) != id;
-			};
-			if (auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)) {
-				auto& textures = DCLF::GpuTextures::Get();
-				auto& colours = renderer->GetRuntimeData().renderTargets;
-				for (std::size_t i = 0; i < std::size(colours) && i < table.colours.size(); ++i) {
-					const bool shape = !(table.colours[i] == s_seen.colours[i]);
-					const auto index = static_cast<std::uint32_t>(i);
-					if (changed(s_colours[i], Targets::Colour(index)) || shape)
-						textures.NoteViewChanged(REX::W32::AsReal(colours[i].SRV));
-					if (changed(s_copies[i], Targets::ColourCopy(index)) || shape)
-						textures.NoteViewChanged(REX::W32::AsReal(colours[i].SRVCopy));
-				}
-				auto& depths = renderer->GetDepthStencilData().depthStencils;
-				for (std::size_t i = 0; i < std::size(depths) && i < table.depths.size(); ++i)
-					if (changed(s_depths[i], Targets::Depth(static_cast<std::uint32_t>(i))) || !(table.depths[i] == s_seen.depths[i])) {
-						textures.NoteViewChanged(REX::W32::AsReal(depths[i].depthSRV));
-						textures.NoteViewChanged(REX::W32::AsReal(depths[i].stencilSRV));
-					}
-			}
-			s_seen = table;
-		}
-	}
-
 	void RegisterSceneSource()
 	{
 		namespace Revision = RenderGraph::Frame::Revision;
@@ -185,7 +140,6 @@ namespace SceneRenderer
 		};
 		source.drawsWorld = [] { return DrawsWorld(); };
 		Revision::RegisterFragmentSource(std::move(source));
-		Revision::OnVersionsAdopted([] { FollowEngineTargetVersions(); });
 	}
 
 	namespace

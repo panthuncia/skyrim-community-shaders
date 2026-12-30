@@ -250,11 +250,6 @@ DynamicCubemaps::UpdateStep DynamicCubemaps::NextUpdateStep() const
 	return step;
 }
 
-void DynamicCubemaps::UpdateCubemap()
-{
-	DynamicCubemapsPasses::Get().AfterUpdate();
-}
-
 void DynamicCubemaps::PostDeferred()
 {
 	boundReflectionsId = !cubemapValid[activeReflections ? 1 : 0] ? std::string_view{} :

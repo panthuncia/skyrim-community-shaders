@@ -5,7 +5,7 @@
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
 #include "Features/TerrainBlending.h"
-#include "RenderGraph/Native/EngineAccess.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/RenderScene.h"
 #include "RenderGraph/Native/SceneClient.h"
 #include "RenderGraph/Native/WorldPass.h"
@@ -26,14 +26,14 @@ namespace RenderGraph::Engine::Native
 			globals::state->BeginPerfEvent("Depth");
 			const WorldPass::RenderDepthScope depthPass;
 			// SetCurrentDepthStencilTarget(kMAIN, SRTM_CLEAR).
-			Access::MustTake(Skeleton::ClearDepth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL), "RenderDepth's clear of the main depth");
+			Skeleton::ClearDepth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL);
 			// The engine's accumulator calls are left out, because nothing registers into the depth accumulator. DCLF's depth epoch, committed
 			// here, also draws the focus targets' stencil marks (stencil index + 1).
 			sceneClient.depthPassDrawn();
 			if (a_firstPerson && Scene::Current().firstPersonNode)
 				DCLF::Features::FirstPerson::TakeDepthRange(a_controlDriven);
-			// CopyResource(kPOST_ZPREPASS_COPY, the main depth).
-			Access::MustTake(Skeleton::CopyDepthPassDepth(), "RenderDepth's copy of the main depth");
+			// The pre-depth stage ends here at the latest. The engine's CopyResource(kPOST_ZPREPASS_COPY, the main depth) is the next stage's first pass.
+			(void)::FrameAnchors::TapPoint(::RenderGraph::Frame::SegmentId::PreDepth);
 			// The shadow state RenderDepth leaves is not written, since nothing after reads it.
 			globals::state->EndPerfEvent();
 		}

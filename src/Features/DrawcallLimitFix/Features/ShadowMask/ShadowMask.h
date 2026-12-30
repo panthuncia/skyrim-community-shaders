@@ -19,7 +19,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -107,8 +106,8 @@ namespace DCLF::Features::ShadowMask
 		/** @brief The world's sun light, read now. On the thread that runs the game. */
 		Shadows::Native::SunSplits ReadSun();
 
-		/** @brief The depth target of the world's sun cascades, or nothing without a sun or before the engine made it. */
-		std::optional<std::uint32_t> SunMap(std::span<const Light> a_lights);
+		/** @brief Whether the lights have the world's sun with its cascades drawn. */
+		bool DrawsSun(std::span<const Light> a_lights);
 	}
 
 	/** @brief Clears kSHADOW_MASK to a_clear and draws the world's masks (SE 100423, AE 107141) from the light set. Render owner. */

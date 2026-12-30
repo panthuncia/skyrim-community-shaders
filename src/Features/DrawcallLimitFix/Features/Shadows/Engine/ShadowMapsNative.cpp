@@ -8,7 +8,7 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Snapshot/EngineReads.h"
 
-#include "EnginePorts/Skeleton/SkeletonSites.h"
+#include "EnginePorts/Skeleton/Skeleton.h"
 #include "RenderGraph/Frame/TapErrors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Handoff/ShadowView.h"
@@ -16,7 +16,6 @@
 #include "SceneRenderer/Render/Shadow/ShadowFrame.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/ShadowCameras.h"
-#include "Utils/Logging.h"
 #include "Utils/Zones.h"
 
 #include <array>
@@ -90,17 +89,6 @@ namespace DCLF::Features::Shadows::Engine
 			return nullptr;
 		}
 
-		/** @brief Clears a slice's depth to 1 through the engine skeleton's clear pass. */
-		void ClearSlice(std::uint32_t a_target, std::uint32_t a_slice)
-		{
-			auto* renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
-			auto* view = a_slice < 8 ? REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[a_target].views[a_slice]) : nullptr;
-			if (view && !RenderGraph::Engine::Skeleton::Sites::TakeDepthClear(view, D3D11_CLEAR_DEPTH, 1.0f, 0)) {
-				static Util::ReasonLog refused("[DCLF] shadow maps", spdlog::level::err);
-				refused.Report("a slice's clear was not taken by the graph", fmt::format("depth target {}, slice {}", a_target, a_slice));
-			}
-		}
-
 		/** @brief The descriptor's light transform, once its target is set. */
 		std::array<float, 16> TransformOf(RE::BSShadowLight& a_light, const Descriptor& a_descriptor)
 		{
@@ -136,7 +124,7 @@ namespace DCLF::Features::Shadows::Engine
 				a_record->slice = descriptor.shadowmapIndex;
 				a_record->clear = descriptor.clearRenderTarget;
 			} else if (descriptor.clearRenderTarget) {
-				ClearSlice(static_cast<std::uint32_t>(descriptor.renderTarget), descriptor.shadowmapIndex);
+				RenderGraph::Engine::Skeleton::ClearDepth(static_cast<RE::RENDER_TARGET_DEPTHSTENCIL>(descriptor.renderTarget), D3D11_CLEAR_DEPTH, descriptor.shadowmapIndex);
 			}
 			const auto transform = TransformOf(a_light, descriptor);
 			std::memcpy(&descriptor.lightTransform, transform.data(), sizeof(transform));
@@ -247,7 +235,7 @@ namespace DCLF::Features::Shadows::Engine
 			}
 		for (const auto& view : a_light.views)
 			if (view.clear && view.target >= 0 && !view.reused)
-				ClearSlice(static_cast<std::uint32_t>(view.target), view.slice);
+				RenderGraph::Engine::Skeleton::ClearDepth(static_cast<RE::RENDER_TARGET_DEPTHSTENCIL>(view.target), D3D11_CLEAR_DEPTH, view.slice);
 		return drawn;
 	}
 

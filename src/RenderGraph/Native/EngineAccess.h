@@ -64,12 +64,5 @@ namespace RenderGraph::Engine::Native::Access
 	{
 		return *reinterpret_cast<T*>(static_cast<std::byte*>(a_object) + a_offset);
 	}
-
-	/** @brief Takes the answer of a clear or copy handed to the skeleton. One it did not take is a tap error: nothing else makes it. */
-	inline void MustTake(bool a_taken, std::string_view a_what)
-	{
-		if (!a_taken)
-			RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::NotDeclared, RenderGraph::Frame::SegmentId::Count,
-				fmt::format("the skeleton did not take {}", a_what));
-	}
+}
 }

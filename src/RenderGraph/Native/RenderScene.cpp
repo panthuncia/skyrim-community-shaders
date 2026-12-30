@@ -163,11 +163,11 @@ namespace RenderGraph::Engine::Native::Scene
 		void ClearWorldTargets(const Prepared& a_frame)
 		{
 			const float normals[4]{ a_frame.normalsClear, a_frame.normalsClear, 0.0f, 0.0f };
-			Access::MustTake(Skeleton::ClearColour(static_cast<RE::RENDER_TARGET>(a_frame.normalsTarget), normals), "the normals target's clear");
+			Skeleton::ClearColour(static_cast<RE::RENDER_TARGET>(a_frame.normalsTarget), normals);
 			const float main[4]{ a_frame.mainClear[0], a_frame.mainClear[1], a_frame.mainClear[2], 1.0f };
-			Access::MustTake(Skeleton::ClearColour(RE::RENDER_TARGET::kMAIN, main), "kMAIN's clear");
+			Skeleton::ClearColour(RE::RENDER_TARGET::kMAIN, main);
 			const float mask[4]{};
-			Access::MustTake(Skeleton::ClearColour(RE::RENDER_TARGET::kTEMPORAL_AA_MASK, mask), "the TAA mask's clear");
+			Skeleton::ClearColour(RE::RENDER_TARGET::kTEMPORAL_AA_MASK, mask);
 		}
 
 		/** @brief The first-person camera (415007) as the shift placed it, with Main::DrawWorld's eye (415027, world space). */

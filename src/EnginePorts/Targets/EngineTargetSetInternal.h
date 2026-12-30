@@ -274,6 +274,9 @@ namespace RenderGraph::Engine::Targets
 		Extent2D ScreenSize();
 		EngineSize ReadEngineSize();
 		void WriteGameScreenSize(const EngineSize& a_size);
+		/** @brief The display's size and the shapes of the shadow maps and the reflection cubemap. */
+		void RaiseMapVariables(const ShapeTable& a_table, const Extent2D& a_display);
+		/** @brief The table itself, then RaiseMapVariables. */
 		void RaiseShapeVariables(const ShapeTable& a_table, const Extent2D& a_display);
 
 		/** @brief Puts every declared target's objects at version 0 in the engine's fields, in place of its own. An unbacked texture's field gets its handle. */

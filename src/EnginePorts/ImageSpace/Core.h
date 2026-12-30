@@ -361,7 +361,6 @@ namespace RenderGraph::Engine::ImageSpace
 		// The engine has made its manager, effects and blend states. Until then each Begin raises the shape.
 		bool shapeMade = false;
 		std::array<PostClient, 11> post{};
-		std::vector<std::shared_ptr<const void>> postKeep;
 		std::uint64_t taken = 0, batches = 0;
 	};
 

@@ -161,7 +161,7 @@ namespace SceneRenderer::Draws
 		Capture capture;
 		// Never from what is bound.
 		if (RenderGraph::Engine::Native::WorldPass::InRenderWorld()) {
-			// Deferred::StartDeferred's set and the main depth.
+			// The deferred pass's set and the main depth.
 			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 			const auto& set = Deferred::kTargets;
 			for (std::uint32_t i = 0; i < set.size() && i < kColorTargets; ++i) {

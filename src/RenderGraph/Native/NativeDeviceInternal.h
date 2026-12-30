@@ -16,7 +16,6 @@
 #include <d3d11_1.h>
 
 #include "Aftermath.h"
-#include "EnginePorts/Skeleton/SkeletonSites.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/Upscaling.h"
 #include "Features/Upscaling/NativePresenter.h"

@@ -145,7 +145,7 @@ namespace RenderGraph::Engine::ImageSpace
 			} };
 			constexpr std::array<D3D11_FILTER, kSamplerFilterModes> kFilter{ D3D11_FILTER_MIN_MAG_MIP_POINT, D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT,
 				D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_FILTER_ANISOTROPIC, D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT };
-			// CS caps the engine's anisotropy at 8 in EngineHooks.cpp. The engine asks for 16.
+			// As the device handle's CreateSamplerState caps it. The engine asks for 16.
 			constexpr UINT kAnisotropy = 8;
 			a_out = {};
 			a_out.Filter = kFilter[a_filter];
@@ -788,7 +788,5 @@ namespace RenderGraph::Engine::ImageSpace
 			return;
 		Flush();
 		state.frame = frame;
-		// Last frame's segments are submitted, so nothing reads their constant chunks any more.
-		state.postKeep.clear();
 	}
 }

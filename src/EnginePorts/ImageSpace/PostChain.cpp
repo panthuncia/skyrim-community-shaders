@@ -9,6 +9,7 @@
 #include "Globals.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/OneShot.h"
+#include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/Native/Native.h"
@@ -39,7 +40,6 @@ namespace RenderGraph::Engine::PostChain
 
 		struct State
 		{
-			bool inChain = false;           // while RunWorld runs
 			bool refractionDrawn = false;   // since the refraction effect last ran
 			std::uint32_t jitterIndex = 0;  // UpdateJitter's, into the State tables
 			bool jitterIndexRead = false;
@@ -59,12 +59,9 @@ namespace RenderGraph::Engine::PostChain
 
 	void RunWorld(std::uint32_t a_target)
 	{
-		auto& state = Get();
-		state.inChain = true;
 		// The world stages end here at the latest, so the post+UI stage takes the chain's taps.
 		FrameAnchors::EndStagesBefore(Frame::SegmentId::Ui);
 		Engine::ImageSpace::WorldPostProcess(a_target);
-		state.inChain = false;
 	}
 
 	void RunEndOfFrame(std::int32_t a_source, std::int32_t a_final)
@@ -134,14 +131,9 @@ namespace RenderGraph::Engine::PostChain
 		return background;
 	}
 
-	bool InChain()
-	{
-		return Get().inChain;
-	}
-
 	std::uint32_t LuminanceLevels()
 	{
-		const auto& size = RE::BSGraphics::RenderTargetManager::GetSingleton()->GetRenderTargetProperties(kDownsampleTarget);
+		const auto size = Frame::Vars::Written(Frame::Vars::EngineTargetRecordedShapes()).colours[kDownsampleTarget];
 		const std::int32_t least = Global<bool>(kLuminanceStopAt2) && !Global<bool>(kLuminanceStopOverride) ? 2 : 1;
 		std::int32_t width = static_cast<std::int32_t>(size.width), height = static_cast<std::int32_t>(size.height);
 		std::uint32_t levels = 0;

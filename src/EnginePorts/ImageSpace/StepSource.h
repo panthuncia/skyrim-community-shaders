@@ -25,7 +25,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	namespace StepSource
 	{
-		/** @brief Rows with no ring chunk yet, and no sprite. */
+		/** @brief Rows that are not uploaded yet, and no sprite. */
 		void SetRows(const NativeSteps::Rows& a_rows);
 
 		/**
@@ -38,9 +38,9 @@ namespace RenderGraph::Engine::ImageSpace
 		const char* SpriteConstants(Constants::Location& a_pixel, Constants::Location& a_vertex);
 
 		/**
-		* @brief Sets a_pending's rows, and for a draw CS's FrameBuffer (and the vertex count of a render-size quad). a_blocks holds their ring
-		* chunks. a_spec is the step's spec in the build the frame runs, or null for a copy. Missing constants are fatal.
+		* @brief Sets a_pending's rows, and for a draw CS's FrameBuffer (and the vertex count of a render-size quad). a_spec is
+		* the step's spec in the build the frame runs, or null for a copy. Missing constants are fatal.
 		*/
-		void StepConstants(Pending& a_pending, std::vector<std::shared_ptr<const void>>& a_blocks, const Spec* a_spec, std::size_t a_effect);
+		void StepConstants(Pending& a_pending, const Spec* a_spec, std::size_t a_effect);
 	}
 }

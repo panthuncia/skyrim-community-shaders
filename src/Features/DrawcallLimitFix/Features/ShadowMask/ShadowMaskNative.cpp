@@ -515,18 +515,10 @@ namespace DCLF::Features::ShadowMask::Native
 		return Shadows::Native::ReadSun(node0 ? reinterpret_cast<const RE::BSShadowLight*>(node0->GetRuntimeData().sunShadowDirLight) : nullptr);
 	}
 
-	std::optional<std::uint32_t> SunMap(std::span<const Light> a_lights)
+	bool DrawsSun(std::span<const Light> a_lights)
 	{
-		for (const auto& light : a_lights) {
-			if (light.kind != LightKind::Directional || light.descriptors.empty())
-				continue;
-			const auto target = static_cast<std::uint32_t>(light.descriptors[0].target);
-			if (target >= RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL)
-				continue;
-			if (Unwrap(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[target].depthSRV))
-				return target;
-			return std::nullopt;
-		}
-		return std::nullopt;
+		return std::ranges::any_of(a_lights, [](const Light& a_light) {
+			return a_light.kind == LightKind::Directional && !a_light.descriptors.empty() && a_light.descriptors[0].target == RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM;
+		});
 	}
 }

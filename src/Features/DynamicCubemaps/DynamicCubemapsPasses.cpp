@@ -6,12 +6,10 @@
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 
-#include "Deferred.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/FileTexture.h"
 #include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
@@ -382,12 +380,11 @@ namespace
 		explicit operator bool() const { return depth && main && reflections && defaultCubemap; }
 	};
 
-	/** @brief a_main is the capture's colour source. */
-	Imports Import(std::uint32_t a_main, const FrameAnchors::Texture& a_default)
+	Imports Import(const FrameAnchors::Texture& a_default)
 	{
 		Imports imports;
 		imports.depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
-		imports.main = FrameAnchors::EngineTexture(FrameAnchors::Colour(a_main));
+		imports.main = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMAIN));
 		imports.reflections = FrameAnchors::EngineTexture(FrameAnchors::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS));
 		imports.defaultCubemap = a_default;
 		return imports;
@@ -406,8 +403,6 @@ struct DynamicCubemapsPasses::Impl
 	std::shared_ptr<org::LatchBlock> latch;
 	std::shared_ptr<RenderGraph::RunGate> copyGate;  // opened while their source is new
 	std::shared_ptr<CopyDirty> copyDirty = std::make_shared<CopyDirty>();
-	// The capture's colour source, as the last update found it: Deferred's forward target.
-	RenderGraph::Frame::Observed<std::uint32_t> captureMain{ "DynamicCubemaps.CaptureMain" };
 	RenderGraph::Frame::DeclaredClient client;
 
 	// Graph-only and read in later frames. The filtered one is a plain array, read through array views.
@@ -642,16 +637,14 @@ try {
 	impl = std::move(state);
 	auto* made = impl.get();
 	impl->client = RenderGraph::Frame::DeclareClient<Imports>(
-		kClientId, RenderGraph::Frame::DependsOn(RenderGraph::Frame::Vars::ReflectionCubemap(), impl->captureMain.Var()),
+		kClientId, RenderGraph::Frame::DependsOn(RenderGraph::Frame::Vars::ReflectionCubemap()),
 		[made](const RenderGraph::Frame::Inputs& a_in) -> std::optional<Imports> {
 			// Zero until EngineTargets raised it. The engine makes its targets once a session, so another size is an error.
 			if (const auto size = a_in.Get(RenderGraph::Frame::Vars::ReflectionCubemap()).size; size && size != kSize)
 				Fatal(fmt::format("the engine's reflection cubemap is now {0}x{0}; the passes are made for {1}x{1}", size, kSize));
-			const auto* seen = made->captureMain.Get(a_in);
-			const auto main = seen ? *seen : static_cast<std::uint32_t>(RE::RENDER_TARGETS::kMAIN);
-			auto imports = Import(main, RenderGraph::AnchorPasses::TextureOf(*made->defaultCubemap));
+			auto imports = Import(RenderGraph::AnchorPasses::TextureOf(*made->defaultCubemap));
 			if (!imports)
-				Fatal(fmt::format("its inputs cannot be imported (depth {}, main target {} {}, reflections {}, default cubemap {})", static_cast<bool>(imports.depth), main,
+				Fatal(fmt::format("its inputs cannot be imported (depth {}, kMAIN {}, reflections {}, default cubemap {})", static_cast<bool>(imports.depth),
 					static_cast<bool>(imports.main), static_cast<bool>(imports.reflections), static_cast<bool>(imports.defaultCubemap)));
 			return imports;
 		},
@@ -705,13 +698,7 @@ void DynamicCubemapsPasses::Impl::MakeClient(const Imports& a_imports, FrameAnch
 		if (const auto done = std::exchange(committed, std::nullopt))
 			globals::features::dynamicCubemaps.StepDone(*done);
 	};
-	logger::info("[ORG] Dynamic Cubemaps: a client for the next revision ({0}x{0}, main target {1})", kSize, a_imports.main.Id());
-}
-
-void DynamicCubemapsPasses::AfterUpdate()
-{
-	if (impl)
-		impl->captureMain.Observe(static_cast<std::uint32_t>(globals::deferred->forwardRenderTargets[0]));
+	logger::info("[ORG] Dynamic Cubemaps: a client for the next revision ({0}x{0})", kSize);
 }
 
 void DynamicCubemapsPasses::ClearShaderCache()

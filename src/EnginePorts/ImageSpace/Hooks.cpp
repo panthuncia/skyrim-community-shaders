@@ -398,8 +398,6 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto* world = SnapshotWorld();
 		if (!world)
 			RenderGraph::Fatal("ImageSpace", "Main::RenderWorld's ImageSpace calls: the snapshot has no ImageSpace block");
-		if (Usable() && EngineSaoLevels() != RaisedShape().saoLevels)
-			RaiseShape("ImageSpace: RenderSSAO's level count changed");
 		if (!NativePost::HasWorld("RenderSSAO"))
 			return;
 		NativePost::RunSsao(false);

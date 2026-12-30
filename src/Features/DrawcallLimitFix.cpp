@@ -11,7 +11,6 @@
 #include "DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
 #include "DrawcallLimitFix/Diagnostics/TestHarness.h"
 #include "DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
-#include "EnginePorts/Skeleton/Skeleton.h"
 #include "Features/DrawcallLimitFix/Features/FeatureList.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalShadowLights.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
@@ -456,7 +455,6 @@ void DrawcallLimitFix::Prepass()
 void DrawcallLimitFix::Hooks::Main_RenderDepth::thunk(bool a_firstPerson, bool a_a2)
 {
 	NativeHooks::Fired<Main_RenderDepth>();
-	const RenderGraph::Engine::Skeleton::DepthPassScope scope;
 	RenderGraph::Engine::Native::RenderDepth(a_firstPerson, a_a2);
 }
 

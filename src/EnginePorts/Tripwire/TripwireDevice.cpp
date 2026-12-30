@@ -16,6 +16,9 @@ namespace RenderGraph::Engine::Tripwire
 {
 	namespace
 	{
+		// For performance. The engine asks for 16.
+		constexpr UINT kMaxSamplerAnisotropy = 8;
+
 		struct ViewSource
 		{
 			D3D11_RESOURCE_DIMENSION dimension = D3D11_RESOURCE_DIMENSION_UNKNOWN;
@@ -476,6 +479,12 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateSamplerState(const D3D11_SAMPLER_DESC* a_desc, ID3D11SamplerState** a_out)
 	{
 		TW_SITE(CreateSamplerState);
+		D3D11_SAMPLER_DESC capped;
+		if (a_desc) {
+			capped = *a_desc;
+			capped.MaxAnisotropy = (std::min)(capped.MaxAnisotropy, kMaxSamplerAnisotropy);
+			a_desc = &capped;
+		}
 		TW_FOREIGN_CREATE(CreateSamplerState(a_desc, a_out));
 		if (a_out && a_desc) {
 			if (std::string error; !::RenderGraph::Engine::Pipeline::ValidSampler(*a_desc, error))

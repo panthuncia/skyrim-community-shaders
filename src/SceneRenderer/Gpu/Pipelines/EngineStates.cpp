@@ -40,17 +40,14 @@ namespace SceneRenderer
 				if (!table->frontCCW)
 					table->frontCCW = desc.FrontCounterClockwise != FALSE;
 			}
-		auto& deferred = *globals::deferred;
-		deferred.MakeBlendStates();
-		const auto read = [](const auto& a_states, std::vector<EngineStateTable::Blend>& a_into) {
-			static_assert(std::is_same_v<std::remove_cvref_t<decltype(a_states)>, ID3D11BlendState* [EngineStateTable::kBlendModes][2][EngineStateTable::kWriteModes][2]>);
+		const auto read = [](auto* a_stateOf, std::vector<EngineStateTable::Blend>& a_into) {
 			a_into.reserve(EngineStateTable::kBlendModes * 2 * EngineStateTable::kWriteModes * 2);
-			for (const auto& mode : a_states)
-				for (const auto& alphaToCoverage : mode)
-					for (const auto& writeMode : alphaToCoverage)
-						for (auto* const state : writeMode) {
+			for (std::uint32_t mode = 0; mode < EngineStateTable::kBlendModes; ++mode)
+				for (std::uint32_t alphaToCoverage = 0; alphaToCoverage < 2; ++alphaToCoverage)
+					for (std::uint32_t writeMode = 0; writeMode < EngineStateTable::kWriteModes; ++writeMode)
+						for (std::uint32_t extra = 0; extra < 2; ++extra) {
 							auto& out = a_into.emplace_back();
-							const auto blend = Pipeline::FindBlend(state);
+							const auto blend = Pipeline::FindBlend(a_stateOf(mode, alphaToCoverage, writeMode, extra));
 							if (!blend) {
 								out.error = "there is no engine state object";
 								continue;
@@ -60,8 +57,8 @@ namespace SceneRenderer
 							out.readsBlendFactor = Pipeline::ReadsBlendFactor(blend->d3d);
 						}
 		};
-		read(deferred.forwardBlendStates, table->forward);
-		read(deferred.deferredBlendStates, table->deferred);
+		read(&Pipeline::EngineBlendState, table->forward);
+		read(&Deferred::BlendState, table->deferred);
 		table->depthStencil.reserve(EngineStateTable::kDepthModes * EngineStateTable::kStencilModes);
 		for (std::uint32_t depth = 0; depth < EngineStateTable::kDepthModes; ++depth)
 			for (std::uint32_t stencil = 0; stencil < EngineStateTable::kStencilModes; ++stencil) {
