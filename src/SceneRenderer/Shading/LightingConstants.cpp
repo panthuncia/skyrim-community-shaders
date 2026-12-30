@@ -144,7 +144,6 @@ namespace SceneRenderer
 	{
 		LightingFrameVertex frame;
 		std::ranges::copy(a_highDetailRange, frame.highDetailRange);
-		std::ranges::copy(FrameGlobals::Current().pipeline->worldMapVS, frame.worldMapOverlay);
 		return frame;
 	}
 
