@@ -1,5 +1,5 @@
-// Grass's compute passes, in the order they run: the index pass, the cull and draw arguments before each depth phase's draw, the colour
-// arguments after both phases, then the lighting and the resolve.
+// Grass's compute passes, in the order they run: the index pass, the cull and draw arguments before each depth phase's draw, then the
+// lighting and the resolve.
 
 #include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
 #include "GrassShared/GrassFrame.h"
@@ -362,7 +362,6 @@ namespace DCLF::Features::Grass
 		a_context.RegisterPass({ .key = "grass.args", .passName = "cs.dclf.z.grass-args", .make = &MakeArgs<kArgsPhaseOne>, .setup = &TablesSetup, .cpuPipeline = true });
 		a_context.RegisterPass({ .key = "grass.cull-phase2", .passName = "cs.dclf.grass-cull-phase2", .make = &MakeCull<2>, .setup = &TablesSetup });
 		a_context.RegisterPass({ .key = "grass.args-phase2", .passName = "cs.dclf.grass-args-phase2", .make = &MakeArgs<kArgsPhaseTwo>, .setup = &TablesSetup });
-		a_context.RegisterPass({ .key = "grass.args-colour", .passName = "cs.dclf.z.grass-args-colour", .make = &MakeArgs<kArgsColour>, .setup = &TablesSetup, .cpuPipeline = true });
 		a_context.RegisterPass({ .key = "grass.lighting", .passName = "cs.dclf.grass-lighting", .make = &MakeShading<Draws::GrassLightingPass>, .setup = &TablesSetup, .cpuPipeline = true });
 		a_context.RegisterPass({ .key = "grass.resolve", .passName = "cs.dclf.grass-resolve", .kind = Api::PassKind::Render, .make = &MakeShading<Draws::GrassResolvePass>, .setup = &TablesSetup, .cpuPipeline = true });
 	}

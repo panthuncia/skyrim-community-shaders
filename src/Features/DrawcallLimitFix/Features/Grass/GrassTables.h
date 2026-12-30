@@ -40,10 +40,10 @@ namespace DCLF::Features::Grass
 	inline constexpr std::uint32_t kGrassCullConstantWords = sizeof(GrassCullConstants) / 4;
 	static_assert(kGrassCullConstantWords == 16);
 
-	// One thread per draw slot. The colour mode only counts the slots of each colour program.
+	// One thread per draw slot.
 	inline constexpr const char* kGrassArgsShader = "DrawcallLimitFix/Features/Grass/GrassArgsCS.hlsl";
 	inline constexpr std::uint32_t kGrassArgsGroup = 64;
-	inline constexpr std::uint32_t kArgsPhaseOne = 1, kArgsPhaseTwo = 2, kArgsColour = 3;
+	inline constexpr std::uint32_t kArgsPhaseOne = 1, kArgsPhaseTwo = 2;
 	struct GrassArgsConstants
 	{
 		std::uint32_t drawIndex = 0, bucketsIndex = 0, meshesIndex = 0, drawsIndex = 0;

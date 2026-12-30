@@ -74,7 +74,6 @@ namespace DCLF::Schedule
 			"grass.cull-phase2",
 			"grass.args-phase2",
 			"main-view.depth-phase2",
-			"grass.args-colour",
 			"fp.depth/view.build-draws",
 			"fp.depth/tree-lod.faces-cull",
 			"reflection/view.faces",
