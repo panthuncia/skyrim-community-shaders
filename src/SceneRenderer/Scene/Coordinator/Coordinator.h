@@ -574,13 +574,11 @@ namespace SceneRenderer
 		bool UnderMapNode(const Tracked& a_tracked) const;
 		bool WriteObjectExtras(std::uint32_t a_object);
 		void ClassifyObjects();
-		void BeginWalk();
 
 		/** @brief Evaluates only entries whose inputs can have changed. */
 		void DeltaWalk();
 		void ScheduleFullEvaluation();
 		void ScheduleEventEntries();
-		void BuildFullOrder();
 		/** @brief Releases the slot without a_member or a layer. */
 		void WriteLayer(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf, Tracked& a_tracked, std::uint32_t a_base, bool a_member, bool a_keepMember);
 		std::uint32_t MoverTraitsOf(bool a_entryClassTrait, bool a_actorOwned, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const;
@@ -594,7 +592,7 @@ namespace SceneRenderer
 		void ScheduleRefreshedGeometry();
 		/** @brief Evaluations are pure and merge in index order. A large round merges the pool's chunks as they finish. */
 		void EvaluateRound(std::size_t a_first);
-		void EvaluateStreamed(std::size_t a_first, std::size_t a_count, std::size_t a_chunks, std::uint64_t a_mirrorWrites, std::uint64_t a_layout);
+		void EvaluateStreamed(std::size_t a_first);
 		void EvaluateEntry(std::size_t a_index, RootMotion& a_rootMotion, EvalResult& a_out) const;
 		void EvaluateWrite(RE::BSGeometry* a_geometry, const Tracked& a_tracked, EvalResult& a_out) const;
 		/** @brief False when rejected with no record. */
@@ -616,8 +614,7 @@ namespace SceneRenderer
 		bool UnclaimedShader(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf) const;
 		/** @brief Tables::kSlotFree when the buffers are unstable and the entry was rebucketed. */
 		std::uint32_t ResolveWriteGeometry(const SceneCapture::GeometryRecord& a_record, const EvalResult& a_result, Ineligible& a_bucket);
-		ObjectRecord RecordOfWrite(const SceneCapture::LeafView& a_leaf, const EvalResult& a_result, std::uint32_t a_geometrySlot,
-			std::uint32_t& a_boneRows);
+		ObjectRecord RecordOfWrite(const SceneCapture::LeafView& a_leaf, const EvalResult& a_result, std::uint32_t a_geometrySlot);
 		void MergeShadowColumns(std::uint32_t a_slot, const EvalResult& a_result, ObjectRecord& a_object);
 		void MergeRecordRow(RE::BSGeometry* a_geometry, Tracked& a_tracked, const EvalResult& a_result, Api::EntryWrite& a_face, std::uint32_t a_slot,
 			std::uint32_t a_geometrySlot, bool a_keepHalf, ObjectRecord& a_object, Ineligible a_bucket);
