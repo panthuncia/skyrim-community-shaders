@@ -43,16 +43,10 @@ namespace SceneRenderer
 		auto& r = *impl->scene->visibilityReadback;
 		const auto take = [](std::atomic<std::uint64_t>& a_counter) { return a_counter.exchange(0, std::memory_order_relaxed); };
 		std::string text = fmt::format(
-			"[DCLF] accumulated writes: {} write lists made at Main::Update's entry ({} full), {} set, {} cleared, {} already so, "
-			"{} clears held by a camera cut ({} cuts, {} roots set by them), {} of a released publication (oldest list {} frames); {:.1f} us on the main thread; "
-			"owned roots with controllers {} set, {} cleared\n",
-			take(r.writeBatches), take(r.fullWrites), take(r.writesSet), take(r.writesCleared), take(r.writesUnchanged), take(r.writesHeldByCut),
-			take(r.cuts), take(r.cutWrites), take(r.writesExpired), r.writeAgeMax.exchange(0, std::memory_order_relaxed), double(take(r.writeNs)) / 1000.0,
-			take(r.animatedSet), take(r.animatedCleared));
-		text += fmt::format(
-			"[DCLF] accumulated, every listed root: wide writes {} set, {} cleared, {} already so; {} nodes between "
-			"set ({} geometries whose walk missed their root); cell roots {} seen, {} set\n",
-			take(r.wideSet), take(r.wideCleared), take(r.wideUnchanged), take(r.wideNodesSet), take(r.wideNoChain), take(r.cellRootsSeen), take(r.cellRootsSet));
+			"[DCLF] accumulated writes: {} batches decoded, {} late events dropped; {} write lists made at Main::Update's entry ({} full), {} set, {} cleared, "
+			"{} of a released publication; {:.1f} us on the main thread\n",
+			take(r.batches), take(r.stale), take(r.writeLists), take(r.fullWrites), take(r.writesSet), take(r.writesCleared), take(r.writesExpired),
+			double(take(r.writeNs)) / 1000.0);
 		Extensions::ReportTextAt(Api::ReportPoint::AccumulatedWrites, text);
 		return text;
 	}

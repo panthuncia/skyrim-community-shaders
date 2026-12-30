@@ -384,7 +384,6 @@ namespace SceneRenderer
 			if (state == ownState[e] && root == ownRoot[e])
 				continue;
 			if (const auto* old = ownRoot[e]) {
-				ownedRoots.erase(old);
 				if (ownState[e] == kOwnFade) {
 					fadeLeft.push_back(old);
 					if (const auto it = ownedFadeRootPosition.find(old); it != ownedFadeRootPosition.end()) {
@@ -405,7 +404,6 @@ namespace SceneRenderer
 		}
 		for (const std::uint32_t e : joined) {
 			const auto* root = ownRoot[e];
-			ownedRoots.insert(root);
 			if (ownState[e] != kOwnFade)
 				continue;
 			if (ownedFadeRootPosition.try_emplace(root, static_cast<std::uint32_t>(ownedFadeRoots.size())).second)
@@ -424,8 +422,8 @@ namespace SceneRenderer
 		[[maybe_unused]] const bool g_entryOwnershipHolders = ::Snapshot::Holders::Register({ .name = "DCLF.EntryOwnership.OwnedRoots",
 			.bound = ::Snapshot::Holders::Bound::World,
 			.side = ::Snapshot::Holders::Side::Game,
-			.count = [] { return ::Snapshot::Holders::Count{ .items = EntryOwnership::Get().OwnedRootCount() }; },
-			.holds = "a root DCLF owns, reported to the owned-roots observers (raw key: the observers hold what they keep for it)",
+			.count = [] { return ::Snapshot::Holders::Count{ .items = EntryOwnership::Get().OwnedFadeRootCount() }; },
+			.holds = "a fade root DCLF owns, reported to the owned-roots observers (raw key: the observers hold what they keep for it)",
 			.end = &EntryOwnership::EndWorld,
 			.order = ::Snapshot::Holders::EndOrder::EntryOwnership });
 	}
@@ -442,7 +440,6 @@ namespace SceneRenderer
 		ownState.clear();
 		ownRoot.clear();
 		ownDirty.clear();
-		ownedRoots.clear();
 		ownedFadeRoots.clear();
 		ownedFadeRootPosition.clear();
 		liveStale = true;
@@ -456,7 +453,7 @@ namespace SceneRenderer
 		if (!installed)
 			return;
 		DCLF_ZONE("CS.DCLF.AccumulatedWrites");
-		IndirectDraws::Get().WriteAccumulated([this](const void* a_root) { return ownedRoots.contains(a_root); });
+		IndirectDraws::Get().WriteAccumulated();
 		// The tree manager's loop later in this Main::Update reads these. Features/Fades' writers run last.
 		Extensions::OwnedRootsUpdateEntry();
 		Extensions::OwnedRootsAfterWrites();

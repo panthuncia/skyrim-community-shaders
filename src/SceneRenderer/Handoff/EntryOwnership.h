@@ -45,7 +45,7 @@ namespace SceneRenderer
 		/** @brief The World rows' end (Holders::EndOrder::EntryOwnership). Observers' rows name it too. */
 		static void EndWorld() { Get().LeaveWorld(); }
 		/** @brief Game side. */
-		std::size_t OwnedRootCount() const { return ownedRoots.size(); }
+		std::size_t OwnedFadeRootCount() const { return ownedFadeRoots.size(); }
 		/** @brief The game half, on install: checks the joined members' entries for admission. */
 		void NoteJoined(const std::vector<const RE::BSGeometry*>& a_joined);
 		/**
@@ -169,8 +169,6 @@ namespace SceneRenderer
 		std::vector<std::uint8_t> ownState;
 		std::vector<const RE::NiAVObject*> ownRoot;
 		std::vector<std::uint32_t> ownDirty;
-		// No engine cull writes these roots' kAccumulated, so AtUpdateEntry does.
-		ankerl::unordered_dense::set<const void*> ownedRoots;
 		// The owned fade roots, which the coordinator takes whole.
 		std::vector<const void*> ownedFadeRoots;
 		ankerl::unordered_dense::map<const void*, std::uint32_t> ownedFadeRootPosition;

@@ -73,12 +73,6 @@ namespace SceneRenderer::Draws
 			bool visible = false;
 			std::uint32_t outFrame = 0;
 		};
-		enum WriteKind : std::uint8_t
-		{
-			kWriteRoot,
-			kWriteEntry,
-			kWriteGeometry,
-		};
 		/** @brief The kAccumulated writes from one decode's newest batch, for the main thread. */
 		struct Writes
 		{
@@ -87,9 +81,7 @@ namespace SceneRenderer::Draws
 				void* node = nullptr;
 				const void* root = nullptr;  // where the walk over the nodes between ends
 				bool set = false;
-				std::uint8_t kind = kWriteGeometry;
-				// A root the cut does not stand in for, a geometry under one, or a plain entry root.
-				bool wide = false;
+				bool geometry = false;  // otherwise a root, whose verdict is kept
 			};
 			std::uint32_t frame = 0;        // the scene frame of the batch the writes follow
 			std::uint64_t publication = 0;  // its nodes are alive while EngineReleases::Alive(publication)
@@ -153,8 +145,8 @@ namespace SceneRenderer::Draws
 		std::vector<std::uint32_t> rootWrittenGeneration;
 		std::vector<std::uint8_t> rootWritten, objectWritten;
 		std::vector<const void*> objectWrittenGeometry;
-		// Each slot's last ask class (1 is wide), the plain entry roots' last asks, each object's cached plain entry.
-		std::vector<std::uint8_t> rootWrittenWide, objectWrittenWide, entryWritten;
+		// The plain entry roots' last asks, and each object's cached plain entry.
+		std::vector<std::uint8_t> entryWritten;
 		std::vector<std::uint32_t> entryWrittenVersion;
 		const EntrySpace* entryCandidates = nullptr;
 		std::vector<std::uint32_t> objectEntry;
@@ -177,15 +169,10 @@ namespace SceneRenderer::Draws
 		// Main thread. Each listed root's verdict as last written, until the newest tables no longer list it.
 		ankerl::unordered_dense::map<const void*, bool> rootVerdicts;
 		// Counters since the last report.
-		std::atomic<std::uint64_t> writesSet{ 0 }, writesCleared{ 0 }, writesUnchanged{ 0 }, writesHeldByCut{ 0 };
+		std::atomic<std::uint64_t> batches{ 0 }, stale{ 0 };                        // decoded batches, and events dropped as late
+		std::atomic<std::uint64_t> writeLists{ 0 }, fullWrites{ 0 }, writeNs{ 0 };  // writeNs: the main thread's time
+		std::atomic<std::uint64_t> writesSet{ 0 }, writesCleared{ 0 };
 		std::atomic<std::uint64_t> writesExpired{ 0 };  // should stay 0, since each list holds its node
-		std::atomic<std::uint32_t> writeAgeMax{ 0 };    // the oldest list written, in frames since the newest frame it judged by
-		std::atomic<std::uint64_t> cutWrites{ 0 }, fullWrites{ 0 }, cuts{ 0 }, writeNs{ 0 }, writeBatches{ 0 };
-		std::atomic<std::uint64_t> wideSet{ 0 }, wideCleared{ 0 }, wideUnchanged{ 0 }, wideNodesSet{ 0 }, wideNoChain{ 0 };
-		std::atomic<std::uint64_t> cellRootsSeen{ 0 }, cellRootsSet{ 0 };
-		// Owned roots with controllers (water wheels, windmills).
-		std::atomic<std::uint64_t> animatedSet{ 0 }, animatedCleared{ 0 };
-		std::atomic<std::uint64_t> batches{ 0 }, events{ 0 }, stale{ 0 }, decodeNs{ 0 };
 	};
 
 	/**
