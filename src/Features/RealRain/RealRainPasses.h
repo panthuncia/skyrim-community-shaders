@@ -34,7 +34,6 @@ public:
 	void Draw(const Rain& a_rain);
 
 	/** @brief The adopted programs draw until the new ones are built. */
-	void ClearShaderCache();
 	~RealRainPasses();
 
 private:
