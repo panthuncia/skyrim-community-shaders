@@ -277,7 +277,6 @@ namespace SceneRenderer
 		{
 			std::vector<org::services::PipelinePayload> pipelines;
 			std::vector<rhi::PipelineHandle> handles;
-			std::vector<std::uint64_t> layouts;
 			std::vector<std::uint8_t> discards;
 		};
 		/** @brief The lane's. A version never changes. The next catalog has a new one when the set moved. */
@@ -681,7 +680,6 @@ namespace SceneRenderer
 				Versions<ShadowSetVersion> versions;
 				std::vector<org::services::PipelinePayload> setPipelines;
 				std::vector<std::shared_ptr<org::services::LivePipelineSlot>> setSlots;
-				std::vector<std::uint64_t> layouts;
 				std::vector<std::uint8_t> discards;
 				std::vector<std::uint32_t> freeIndices;
 				std::uint32_t releases = 0;

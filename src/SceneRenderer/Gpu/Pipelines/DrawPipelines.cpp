@@ -484,7 +484,6 @@ namespace SceneRenderer
 		catalog->shadowSetVersion = s.versions.Current([&] {
 			auto version = std::make_shared<ShadowSetVersion>();
 			version->pipelines = s.setPipelines;
-			version->layouts = s.layouts;
 			version->discards = s.discards;
 			version->handles.reserve(s.setPipelines.size());
 			for (const auto& payload : s.setPipelines)

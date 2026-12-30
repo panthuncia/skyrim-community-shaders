@@ -361,7 +361,6 @@ namespace SceneRenderer::Draws
 						words[kShadowDrawPushSequences + 1] = casterRowsRef.byteOffset;
 						// 0, as in the Z-prepass's pulled draws: each draw's row is its sequence's.
 						split(words + kShadowDrawPushMaterialRows, 0);
-						split(words + kShadowDrawPushVertexLayout, frame.indirect.vertexLayouts[a_bucket.pipeline]);
 						a_list.BindPipeline(frame.indirect.pipelines[a_bucket.pipeline]);
 						a_list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, 0, kDrawPushWords, words);
 						return true;

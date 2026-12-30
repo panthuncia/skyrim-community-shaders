@@ -163,7 +163,6 @@ namespace SceneRenderer::Direct
 		rhi::PipelineLayoutHandle layout{};  // an indirect run's D3D12 signature is made for it
 		std::uint32_t boundBucket = ~0u;
 		rhi::PipelineHandle boundPipeline{};
-		std::uint64_t boundVertexLayout = 0;
 		std::uint32_t stencilRef = ~0u;  // the water passes' last reference set
 		// A focus mark view's stencil reference. Nonzero makes BeginList take the FocusMark pass.
 		std::uint32_t markRef = 0;

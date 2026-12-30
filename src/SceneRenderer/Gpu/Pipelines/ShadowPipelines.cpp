@@ -109,20 +109,18 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::AdmitShadow()
 	{
 		auto& s = lane.shadow;
-		AdmitFinished(s, completions->shadow, [&](const ShadowPipelineKey& a_key, Entry& a_entry, const Done<ShadowPipelineKey>& a_build) {
+		AdmitFinished(s, completions->shadow, [&](const ShadowPipelineKey&, Entry& a_entry, const Done<ShadowPipelineKey>& a_build) {
 			const auto& payload = a_build.build.payload;
 			if (s.freeIndices.empty()) {
 				s.freeIndices.push_back(static_cast<std::uint32_t>(s.setPipelines.size()));
 				s.setPipelines.emplace_back();
 				s.setSlots.emplace_back();
-				s.layouts.emplace_back();
 				s.discards.emplace_back();
 			}
 			a_entry.index = s.freeIndices.back();
 			s.freeIndices.pop_back();
 			s.setPipelines[a_entry.index] = payload;
 			s.setSlots[a_entry.index] = RegisterLive(a_build.live, payload);
-			s.layouts[a_entry.index] = a_key.vertexLayout;
 			s.discards[a_entry.index] = static_cast<const Built*>(payload.get())->discards ? 1 : 0;
 			++s.versions.serial;
 		});
@@ -239,7 +237,6 @@ namespace SceneRenderer
 		auto version = std::static_pointer_cast<const DrawPipelines::Impl::ShadowSetVersion>(a_catalog.shadowSetVersion);
 		state.layout = impl.ShadowLayout();
 		state.pipelines = version->handles;
-		state.vertexLayouts = version->layouts;
 		state.discards = version->discards;
 		state.drawSignature = impl.shadowViewDrawSignature->GetHandle();
 		state.version = std::move(version);
