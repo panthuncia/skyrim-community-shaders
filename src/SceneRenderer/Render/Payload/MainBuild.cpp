@@ -39,7 +39,6 @@ namespace SceneRenderer::Draws
 		// Smaller work stays on the builder's thread.
 		constexpr std::size_t kMaterialFanoutMin = 512;
 		constexpr std::size_t kMaterialGrain = 128;
-		constexpr std::size_t kResyncFanoutMin = 4096;
 		constexpr std::size_t kResyncGrain = 512;
 
 		/** @brief Both segments read one list, so an object is drawn by both or by neither. */
@@ -99,8 +98,8 @@ namespace SceneRenderer::Draws
 			/** @brief Whether a bound object's vertices are there to read. */
 			bool Readable(std::uint32_t o) const;
 			std::uint16_t RegionEntry(std::uint32_t o, DrawInput& a_input) const;
-			/** @brief After a Reset, on the pool. */
-			void ResyncRegionParallel();
+			/** @brief Fills the region after its Reset, on the pool. */
+			void ResyncRegion();
 			void RegionSetDraws(std::uint32_t i, std::uint16_t a_draws);
 			void RegionRemove(std::uint32_t o);
 			/** @brief A decal's zero-count input, which names no row past the scene's buffers. */
@@ -539,12 +538,7 @@ namespace SceneRenderer::Draws
 			r.indexOf.assign(tables.objects.size(), kNoRegion);
 			r.setIndexOf = setIndexOf;
 			++out.residentResyncs;
-			if (tables.objects.size() >= kResyncFanoutMin) {
-				ResyncRegionParallel();
-			} else {
-				for (std::uint32_t o = 0; o < tables.objects.size(); ++o)
-					RegionUpsert(o);
-			}
+			ResyncRegion();
 		} else {
 			constexpr std::uint32_t kInputCauses = kChangeBindings | kChangeSkin | kChangeGeometry | kChangeMembership;
 			for (const auto& change : r.cursor.Unread(tables.changeLog))
@@ -573,7 +567,7 @@ namespace SceneRenderer::Draws
 		r.cursor.Advance(tables.changeLog);
 	}
 
-	void MainBuild::ResyncRegionParallel()
+	void MainBuild::ResyncRegion()
 	{
 		auto& r = region;
 		const std::size_t count = tables.objects.size();
@@ -593,13 +587,12 @@ namespace SceneRenderer::Draws
 				SetMainPart(entries[n], fresh);
 			}
 		});
-		// In slot order, as on the serial path.
+		// In slot order.
 		std::size_t held = 0;
 		for (std::size_t n = 0; n < count; ++n)
 			held += eligible[n];
 		r.drawsOf.assign(held, 0);
 		r.sideOf.assign(held, kSideMain);
-		r.Cover(count);
 		r.inputs.Mutable().resize(held);
 		std::uint32_t i = 0;
 		for (std::size_t n = 0; n < count; ++n) {

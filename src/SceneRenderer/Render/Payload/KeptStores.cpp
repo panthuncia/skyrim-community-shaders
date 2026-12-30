@@ -10,8 +10,6 @@ namespace SceneRenderer::Draws
 {
 	namespace
 	{
-		// Resyncs this large go to the thread pool.
-		constexpr std::size_t kRecordsFanoutMin = 4096;
 		constexpr std::size_t kRecordsGrain = 1024;
 	}
 
@@ -49,17 +47,12 @@ namespace SceneRenderer::Draws
 			// First build, new tables, or a store that fell behind the log.
 			auto& records = s.records.Mutable();
 			records.resize(count);
-			if (count >= kRecordsFanoutMin) {
-				s.records.PrepareWrites(0, count);
-				::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Build.Objects.Resync", count, kRecordsGrain, [&](std::size_t a_begin, std::size_t a_end) {
-					DCLF_ZONE("CS.DCLF.Build.Objects.ResyncShards");
-					for (std::size_t r = a_begin; r < a_end; ++r)
-						BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), records[r]);
-				});
-			} else {
-				for (std::size_t r = 0; r < count; ++r)
+			s.records.PrepareWrites(0, count);
+			::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Build.Objects.Resync", count, kRecordsGrain, [&](std::size_t a_begin, std::size_t a_end) {
+				DCLF_ZONE("CS.DCLF.Build.Objects.ResyncShards");
+				for (std::size_t r = a_begin; r < a_end; ++r)
 					BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), records[r]);
-			}
+			});
 			s.records.Resync();
 			s.cursor.Restart(a_generation);
 		} else {
