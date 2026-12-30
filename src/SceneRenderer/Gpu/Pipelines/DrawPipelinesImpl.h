@@ -1221,28 +1221,28 @@ namespace SceneRenderer
 		}
 		/** @brief A forward or decal key's pipelines. An attachment the pixel stage does not output keeps its contents. */
 		static org::services::PipelinePayload BuildForwardOrDecal(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
-			rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderPrograms::Program* a_program, TargetFormats a_targets,
+			rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderProgram& a_program, TargetFormats a_targets,
 			EngineState a_state, bool a_frontCCW);
 		/** @brief a_key's Z-prepass pipelines, shared with every live build of the same key. Throws on failure. */
 		static std::shared_ptr<const ZPipelines> ZPipelinesOf(rhi::Device a_device, const ZPipelineKey& a_key, const PipelineDesc& a_depth, const StageBinary& a_stage,
 			DXGI_FORMAT a_depthFormat, const std::string& a_name);
 		/** @brief The pipelines of a key drawn as foliage IDs. Throws on failure. */
-		static void BuildFoliage(rhi::Device a_device, const ShaderPrograms::Program& a_program, const PipelineDesc& a_depth, const std::string& a_keyName, Built& a_built);
+		static void BuildFoliage(rhi::Device a_device, const ShaderProgram& a_program, const PipelineDesc& a_depth, const std::string& a_keyName, Built& a_built);
 		/** @brief a_colour in the Z-prepass layout with the pulled stages, for plain draws. Throws on failure. */
 		static void BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const StageBinary& a_vertex, const StageBinary& a_pixel,
 			const PipelineDesc& a_colour, std::string_view a_name, Built& a_built, rhi::PipelinePtr Built::* a_into = &Built::pulledColour);
 
 		static org::services::PipelinePayload Build(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key,
-			const ShaderPrograms::Program* a_program, TargetFormats a_targets, EngineState a_state, bool a_frontCCW);
+			const ShaderProgram& a_program, TargetFormats a_targets, EngineState a_state, bool a_frontCCW);
 
 		/** @brief Every program a DeferredRanges key draws with, its own first. A reload builds all of them again. */
 		struct DeferredPrograms
 		{
-			std::vector<std::shared_ptr<const ShaderPrograms::Program>> programs;
+			std::vector<std::shared_ptr<const ShaderProgram>> programs;
 			// The oldest program's sources generation.
 			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
 		};
-		static std::shared_ptr<const DeferredPrograms> JoinDeferredPrograms(std::vector<std::shared_ptr<const ShaderPrograms::Program>> a_programs);
+		static std::shared_ptr<const DeferredPrograms> JoinDeferredPrograms(std::vector<std::shared_ptr<const ShaderProgram>> a_programs);
 		/** @brief a_done gets all the programs, or the first error, on the thread that finished the last one. */
 		static void RebuildDeferredPrograms(const std::vector<ProgramId>& a_keys, const RE::BSShader& a_shader,
 			ShaderPrograms::Rebuilt<DeferredPrograms> a_done);

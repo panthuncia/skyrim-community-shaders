@@ -253,12 +253,9 @@ namespace SceneRenderer
 			StageRole role;
 			StagePtr stage;
 		};
-		const StagePtr& StageOf(const StagePtr& a_stage) { return a_stage; }
-		const StagePtr& StageOf(const ProgramStage& a_stage) { return a_stage.stage; }
 
 		/** @brief a_done runs once every stage's compile ended, on the thread that ended the last, or here. */
-		template <class Stages>
-		void WhenAllDone(const Stages& a_stages, std::function<void()> a_done)
+		void WhenAllDone(std::span<const ProgramStage> a_stages, std::function<void()> a_done)
 		{
 			struct Join
 			{
@@ -266,8 +263,8 @@ namespace SceneRenderer
 				std::function<void()> done;
 			};
 			const auto join = std::make_shared<Join>(a_stages.size(), std::move(a_done));
-			for (const auto& stage : a_stages)
-				StageOf(stage)->Then([join] {
+			for (const auto& [role, stage] : a_stages)
+				stage->Then([join] {
 					if (join->remaining.fetch_sub(1, std::memory_order_acq_rel) == 1)
 						join->done();
 				});
@@ -275,8 +272,8 @@ namespace SceneRenderer
 
 		struct FinishedProgram
 		{
-			ProgramId key;
-			std::uint64_t generation = 0;  // the entries' (FollowSources)
+			ProgramId id;
+			std::uint64_t generation = 0;  // the programs' (FollowSources)
 		};
 
 		/** @brief The programs whose stages are done. Pushed from any thread, drained by the pipeline lane. */
@@ -287,16 +284,6 @@ namespace SceneRenderer
 			return *queue;
 		}
 	}
-
-	template <class P, std::size_t N>
-	struct ShaderPrograms::ProgramEntry
-	{
-		using Made = P;
-		std::array<StagePtr, N> stages;
-		std::shared_ptr<const P> program;  // shared with the builds made from it
-		bool failed = false;
-		std::string error;  // a failed stage's name and messages. Empty without a compiler
-	};
 
 	/** @brief A program and what makes it. The pipeline lane's. */
 	struct ShaderPrograms::LaneProgram
@@ -701,14 +688,13 @@ namespace SceneRenderer
 		}
 		static_assert(StageKeyFieldsApart(), "two fields of a stage key share a bit");
 
-		/** @brief Only a pulled build takes literals. */
+		/** @brief Utility's and the draw families' stages are always pulled. Only a pulled build takes literals. */
 		StageKey StageKeyOf(const RE::BSShader& a_shader, const ShaderStageSpec& a_stage, bool& a_pulled)
 		{
 			const bool utility = a_shader.shaderType.get() == RE::BSShader::Type::Utility;
 			const auto drawFamily = Extensions::DrawFamilyOfShader(static_cast<std::uint8_t>(a_shader.shaderType.get()));
 			const auto family = Extensions::FamilyOfShader(static_cast<std::uint8_t>(a_shader.shaderType.get()));
-			a_pulled = family != Api::ProgramFamily::Count ? a_stage.pulled :
-			                                                 (a_stage.pulled || utility || (drawFamily != Api::DrawFamily::Count && DrawFamilyLaneSlotOf(drawFamily).pulled));
+			a_pulled = a_stage.pulled || utility || drawFamily != Api::DrawFamily::Count;
 			const std::uint8_t literals = a_pulled ? a_stage.literals : std::uint8_t(0);
 			const std::uint64_t runtime = ((literals & kLiteralVertex) ? std::uint64_t(a_stage.runtimeVertex) << 32 : 0ull) |
 			                              ((literals & kLiteralPixel) ? a_stage.runtimePixel : 0u);
@@ -721,29 +707,49 @@ namespace SceneRenderer
 				runtime };
 		}
 
-		// The stage lists, shared by the lane's requests and the registry's rebuilds, so both make the same requests and fingerprints. Pulled pixel
-		// stages take both runtime descriptors as literals, and a family's pulled vertex stage the vertex one, which Water's reads.
-		std::array<ShaderStageSpec, 6> FamilyStages(const ProgramDescriptors& a_key)
-		{
-			// In Program's order. The depth slots repeat the pixel stages: a stage listed twice is waited for twice, harmlessly.
-			const std::uint32_t v = a_key.vertex, p = a_key.pixel, rv = a_key.runtimeVertex, rp = a_key.runtimePixel;
-			const ShaderStageSpec pulledPixel{ true, p, false, true, kLiteralBoth, rv, rp };
-			return { ShaderStageSpec{ false, v }, ShaderStageSpec{ true, p }, ShaderStageSpec{ true, p }, ShaderStageSpec{ false, v, false, true, kLiteralVertex, rv, rp },
-				pulledPixel, pulledPixel };
-		}
-
 		struct RoleStage
 		{
 			StageRole role;
 			ShaderStageSpec spec;
 		};
 
-		/** @brief The stages of a program. The lane and the reload both take them from here, so they make the same requests and fingerprints. */
+		/** @brief The stages of a program, the same for the lane's request and a reload's. */
 		std::vector<RoleStage> StagesOf(const ProgramId& a_id)
 		{
 			const auto& descriptors = a_id.descriptors;
 			const std::uint32_t v = descriptors.vertex, p = descriptors.pixel, rv = descriptors.runtimeVertex, rp = descriptors.runtimePixel;
+			// Pulled pixel stages take both runtime descriptors as literals.
+			const ShaderStageSpec pulledPixel{ true, p, false, true, kLiteralBoth, rv, rp };
 			switch (a_id.kind) {
+			case ProgramKind::Lighting:
+				{
+					// Lighting.hlsl's vertex stage reads neither runtime descriptor, so its pulled builds take no literals and are shared between keys.
+					// The depth pixel stage reads its texture indices from the depth texture vertex stage.
+					const bool late = descriptors.lateDepth != 0, alpha = ShaderPrograms::LightingDepthAlpha(p);
+					const ShaderStageSpec vertex{ false, v, false, true }, depthTexVertex{ false, v, false, true, 0, 0, 0, true, false, alpha },
+						depthPixel{ true, p, true, true, kLiteralBoth, rv, rp, true, false, alpha };
+					auto pixel = pulledPixel;
+					pixel.lateDepth = late;
+					std::vector<RoleStage> list{ { StageRole::PushedVertex, { false, v } }, { StageRole::PushedPixel, { true, p, false, false, 0, 0, 0, false, late } },
+						{ StageRole::PushedDepthPixel, { true, p, true } }, { StageRole::Vertex, vertex }, { StageRole::DepthPixel, depthPixel }, { StageRole::Pixel, pixel },
+						{ StageRole::DepthVertex, { false, v, true, true } }, { StageRole::DepthTexVertex, depthTexVertex } };
+					if (FoliageVisibility::ProgramHasStages(p, rv)) {
+						const auto add = [&](StageRole a_role, ShaderStageSpec a_stage, FoliageStage a_foliage) {
+							a_stage.foliage = a_foliage;
+							list.push_back({ a_role, a_stage });
+						};
+						add(StageRole::FoliageIdVertex, depthTexVertex, FoliageStage::Id);
+						add(StageRole::FoliageIdPixel, depthPixel, FoliageStage::Id);
+						add(StageRole::FoliagePose, vertex, FoliageStage::Pose);
+						// A compute stage tests no depth of its own.
+						add(StageRole::FoliageLight, pulledPixel, FoliageStage::Light);
+					}
+					return list;
+				}
+			case ProgramKind::Family:
+				// Water's vertex stage reads the vertex descriptor.
+				return { { StageRole::PushedVertex, { false, v } }, { StageRole::PushedPixel, { true, p } },
+					{ StageRole::Vertex, { false, v, false, true, kLiteralVertex, rv, rp } }, { StageRole::Pixel, pulledPixel } };
 			case ProgramKind::Shadow:
 				return { { StageRole::Vertex, { false, v } }, { StageRole::Pixel, { true, p } } };
 			case ProgramKind::Forward:
@@ -772,44 +778,6 @@ namespace SceneRenderer
 				}
 			}
 			return {};
-		}
-	}
-
-	namespace
-	{
-		/** @brief A program without foliage stages has its first stage repeated in their places. */
-		void KeepFoliageStages(ShaderPrograms::Program& a_program, bool a_has)
-		{
-			if (!a_has)
-				a_program.foliageIdVertex = a_program.foliageIdPixel = a_program.foliagePose = a_program.foliageLight = {};
-		}
-	}
-
-	namespace
-	{
-		std::array<ShaderStageSpec, ShaderPrograms::kLightingStages> LightingStages(const ProgramDescriptors& a_key)
-		{
-			// Lighting.hlsl's vertex stage reads neither runtime descriptor, so its pulled builds take no literals and are shared between keys. The
-			// pulled depth pixel stage reads its texture indices from the pulled depth texture vertex stage.
-			const std::uint32_t v = a_key.vertex, p = a_key.pixel, rv = a_key.runtimeVertex, rp = a_key.runtimePixel;
-			const bool late = a_key.lateDepth != 0, alpha = ShaderPrograms::LightingDepthAlpha(p);
-			// vertex, pixel, depth pixel, pulled vertex, pulled depth pixel, pulled pixel, pulled depth vertex, pulled depth texture vertex
-			std::array<ShaderStageSpec, ShaderPrograms::kLightingStages> list{ ShaderStageSpec{ false, v }, ShaderStageSpec{ true, p, false, false, 0, 0, 0, false, late }, ShaderStageSpec{ true, p, true },
-				ShaderStageSpec{ false, v, false, true }, ShaderStageSpec{ true, p, true, true, kLiteralBoth, rv, rp, true, false, alpha },
-				ShaderStageSpec{ true, p, false, true, kLiteralBoth, rv, rp, false, late }, ShaderStageSpec{ false, v, true, true },
-				ShaderStageSpec{ false, v, false, true, 0, 0, 0, true, false, alpha }, ShaderStageSpec{ false, v }, ShaderStageSpec{ false, v }, ShaderStageSpec{ false, v },
-				ShaderStageSpec{ false, v } };
-			if (FoliageVisibility::ProgramHasStages(p, rv)) {
-				list[8] = list[7];
-				list[9] = list[4];
-				list[8].foliage = list[9].foliage = FoliageStage::Id;
-				list[10] = list[3];
-				list[10].foliage = FoliageStage::Pose;
-				// A compute stage tests no depth of its own.
-				list[11] = ShaderStageSpec{ true, p, false, true, kLiteralBoth, rv, rp };
-				list[11].foliage = FoliageStage::Light;
-			}
-			return list;
 		}
 	}
 
@@ -919,15 +887,6 @@ namespace SceneRenderer
 			return stage;
 		}
 
-		template <std::size_t N>
-		std::array<StagePtr, N> RequestAll(ShaderPrograms& owner, const RE::BSShader& shader, const std::array<ShaderStageSpec, N>& a_stages)
-		{
-			std::array<StagePtr, N> out;
-			for (std::size_t i = 0; i < N; ++i)
-				out[i] = Request(owner, shader, a_stages[i]);
-			return out;
-		}
-
 		/** @brief Empty without a compiler. */
 		std::vector<ProgramStage> RequestAll(ShaderPrograms& owner, const RE::BSShader& shader, const std::vector<RoleStage>& a_stages)
 		{
@@ -950,7 +909,7 @@ namespace SceneRenderer
 		const std::uint64_t generation = CurrentSourcesGeneration();
 		if (!sources || sources->generation != generation) {
 			sources = std::make_shared<const Sources>(generation, sources.get());
-			// Old stages stay with the entries and builds that hold them.
+			// Old stages stay with the programs that hold them.
 			std::lock_guard lock(stages->mutex);
 			stages->stages.clear();
 		}
@@ -986,12 +945,9 @@ namespace SceneRenderer
 		return RenderGraphRuntime::Get().ShaderCompiler() && loadedUtilityShader.load(std::memory_order_acquire);
 	}
 
-	void ShaderPrograms::PrepareStages(const ProgramId& a_key, const RE::BSShader& a_shader)
+	void ShaderPrograms::PrepareStages(const ProgramId& a_id, const RE::BSShader& a_shader)
 	{
-		if (a_key.kind == ProgramKind::Lighting)
-			(void)stages->RequestAll(*this, a_shader, LightingStages(a_key.descriptors));
-		else
-			(void)stages->RequestAll(*this, a_shader, FamilyStages(a_key.descriptors));
+		(void)stages->RequestAll(*this, a_shader, StagesOf(a_id));
 	}
 
 	ShaderPrograms::StageCounts ShaderPrograms::CountStages()
@@ -1062,64 +1018,18 @@ namespace SceneRenderer
 	bool ShaderPrograms::FollowSources()
 	{
 		const std::uint64_t generation = CurrentSourcesGeneration();
-		if (generation == entriesGeneration)
+		if (generation == programsGeneration)
 			return false;
-		entriesGeneration = generation;
+		programsGeneration = generation;
 		// Their stages may still compile. UpdateLane ignores the programs of an earlier generation, which then never count as ready or failed.
-		std::size_t dropped = 0;
-		const auto drop = [&](auto& a_entries) {
-			dropped += a_entries.size();
-			laneStats.requested.fetch_sub(static_cast<std::uint32_t>(std::ranges::count_if(a_entries, [](const auto& a_entry) { return !a_entry.second->program && !a_entry.second->failed; })),
-				std::memory_order_relaxed);
-			a_entries.clear();
-		};
-		drop(entries);
-		drop(programs);
-		drop(familyEntries);
-		logger::info("[DCLF] shader programs: sources generation {}; {} program entries of the files before dropped, made again as they are asked for", generation, dropped);
+		const auto unfinished = std::ranges::count_if(programs, [](const auto& a_program) { return !a_program.second->program && !a_program.second->failed; });
+		laneStats.requested.fetch_sub(static_cast<std::uint32_t>(unfinished), std::memory_order_relaxed);
+		logger::info("[DCLF] shader programs: sources generation {}; {} programs of the files before dropped, made again as they are asked for", generation, programs.size());
+		programs.clear();
 		return true;
 	}
 
-	template <class E, class MakeStages>
-	auto ShaderPrograms::FindIn(EntryMap<E>& a_entries, const ProgramId& a_key, const RE::BSShader& a_shader, MakeStages&& a_makeStages, ProgramFailure* a_failed)
-	{
-		std::shared_ptr<const typename E::Made> program;
-		if (a_failed)
-			*a_failed = {};
-		if (!Enabled())
-			return program;
-		auto& entry = a_entries[a_key];
-		if (!entry) {
-			entry = std::make_unique<E>();
-			entry->stages = stages->RequestAll(*this, a_shader, a_makeStages());
-			laneStats.requested.fetch_add(1, std::memory_order_relaxed);
-			if (std::ranges::contains(entry->stages, nullptr)) {
-				entry->failed = true;
-				laneStats.failed.fetch_add(1, std::memory_order_relaxed);
-			} else {
-				WhenAllDone(entry->stages, [a_key, generation = entriesGeneration] {
-					FinishedPrograms().Push({ a_key, generation });
-					WakePipelineLane();
-				});
-			}
-		}
-		if (a_failed && entry->failed)
-			*a_failed = { true, entry->error };
-		program = entry->program;
-		return program;
-	}
-
-	std::shared_ptr<const ShaderPrograms::Program> ShaderPrograms::Find(const ProgramId& a_key, const RE::BSShader& a_lighting, ProgramFailure* a_failed)
-	{
-		return FindIn(entries, a_key, a_lighting, [&] { return LightingStages(a_key.descriptors); }, a_failed);
-	}
-
-	std::shared_ptr<const ShaderPrograms::Program> ShaderPrograms::FindFamily(const ProgramId& a_key, const RE::BSShader& a_shader, ProgramFailure* a_failed)
-	{
-		return FindIn(familyEntries, a_key, a_shader, [&] { return FamilyStages(a_key.descriptors); }, a_failed);
-	}
-
-	std::shared_ptr<const ShaderProgram> ShaderPrograms::FindProgram(const ProgramId& a_id, const RE::BSShader& a_shader, ProgramFailure* a_failed)
+	std::shared_ptr<const ShaderProgram> ShaderPrograms::Find(const ProgramId& a_id, const RE::BSShader& a_shader, ProgramFailure* a_failed)
 	{
 		if (a_failed)
 			*a_failed = {};
@@ -1134,7 +1044,7 @@ namespace SceneRenderer
 				made->failed = true;
 				laneStats.failed.fetch_add(1, std::memory_order_relaxed);
 			} else {
-				WhenAllDone(made->stages, [a_id, generation = entriesGeneration] {
+				WhenAllDone(made->stages, [a_id, generation = programsGeneration] {
 					FinishedPrograms().Push({ a_id, generation });
 					WakePipelineLane();
 				});
@@ -1147,50 +1057,17 @@ namespace SceneRenderer
 
 	namespace
 	{
-		template <class P>
 		struct MadeProgram
 		{
-			std::shared_ptr<const P> program;  // null when a stage failed
+			std::shared_ptr<const ShaderProgram> program;  // null when a stage failed
 			std::string error;
 			std::uint32_t cached = 0;  // stages from the store
 		};
 
 		/** @brief a_stages are done. */
-		template <class P, std::size_t N>
-		MadeProgram<P> MakeProgram(const ProgramId& a_key, const std::array<StagePtr, N>& a_stages)
+		MadeProgram JoinProgram(std::span<const ProgramStage> a_stages)
 		{
-			MadeProgram<P> made;
-			std::uint64_t fingerprint = 0xcbf29ce484222325ull, generation = ~0ull;
-			for (const auto& stage : a_stages) {
-				if (!stage->result) {
-					made.error = StageError(*stage);
-					return made;
-				}
-				fingerprint = MixBinary(fingerprint, stage->result.module->hash);
-				generation = std::min(generation, stage->sourcesGeneration);
-				made.cached += stage->result.fromCache ? 1u : 0u;
-			}
-			auto program = [&]<std::size_t... S>(std::index_sequence<S...>) {
-				return std::make_shared<P>(P{ StageBinary(a_stages[S]->result.module)... });
-			}(std::make_index_sequence<N>{});
-			program->fingerprint = fingerprint;
-			program->sourcesGeneration = generation;
-			// DrawPipelines checks that the key's vertex layout has these attributes.
-			if constexpr (std::is_same_v<P, ShaderPrograms::Program>)
-				program->vertexAttributes = a_stages[0]->vertexAttributes;
-			if constexpr (N == ShaderPrograms::kLightingStages)
-				KeepFoliageStages(*program, FoliageVisibility::ProgramHasStages(a_key.descriptors.pixel, a_key.descriptors.runtimeVertex));
-			made.program = std::move(program);
-			return made;
-		}
-	}
-
-	namespace
-	{
-		/** @brief a_stages are done. */
-		MadeProgram<ShaderProgram> JoinProgram(std::span<const ProgramStage> a_stages)
-		{
-			MadeProgram<ShaderProgram> made;
+			MadeProgram made;
 			auto program = std::make_shared<ShaderProgram>();
 			program->fingerprint = 0xcbf29ce484222325ull;
 			program->sourcesGeneration = ~0ull;
@@ -1200,6 +1077,8 @@ namespace SceneRenderer
 					return made;
 				}
 				(*program)[role] = StageBinary(stage->result.module);
+				if (role == StageRole::PushedVertex)
+					program->vertexAttributes = stage->vertexAttributes;
 				program->fingerprint = MixBinary(program->fingerprint, stage->result.module->hash);
 				program->sourcesGeneration = std::min(program->sourcesGeneration, stage->sourcesGeneration);
 				made.cached += stage->result.fromCache ? 1u : 0u;
@@ -1224,74 +1103,17 @@ namespace SceneRenderer
 		laneStats.fromCache.fetch_add(made.cached, std::memory_order_relaxed);
 	}
 
-	template <class E>
-	void ShaderPrograms::FinishEntry(E& a_entry, const ProgramId& a_key)
-	{
-		auto made = MakeProgram<typename E::Made>(a_key, a_entry.stages);
-		if (!made.program) {
-			a_entry.failed = true;
-			a_entry.error = std::move(made.error);
-			laneStats.failed.fetch_add(1, std::memory_order_relaxed);
-			logger::error("[DCLF] {}", a_entry.error);
-			return;
-		}
-		a_entry.program = std::move(made.program);
-		laneStats.ready.fetch_add(1, std::memory_order_relaxed);
-		laneStats.fromCache.fetch_add(made.cached, std::memory_order_relaxed);
-	}
-
 	void ShaderPrograms::UpdateLane(std::vector<ProgramId>& a_finished)
 	{
 		FinishedPrograms().Drain([&](FinishedProgram&& a_program) {
-			if (a_program.generation != entriesGeneration)
+			if (a_program.generation != programsGeneration)
 				return;
-			const auto& key = a_program.key;
-			const auto finish = [&](auto& a_entries) { FinishEntry(*a_entries.find(key)->second, key); };
-			switch (key.kind) {
-			case ProgramKind::Lighting:
-				finish(entries);
-				break;
-			case ProgramKind::Family:
-				finish(familyEntries);
-				break;
-			default:
-				FinishProgram(*programs.find(key)->second);
-			}
-			a_finished.push_back(key);
+			FinishProgram(*programs.find(a_program.id)->second);
+			a_finished.push_back(a_program.id);
 		});
 	}
 
-	template <class P, std::size_t N>
-	void ShaderPrograms::CompileProgram(const ProgramId& a_key, const RE::BSShader& a_shader, const std::array<ShaderStageSpec, N>& a_stages, Rebuilt<P> a_done)
-	{
-		auto* compiler = RenderGraphRuntime::Get().ShaderCompiler();
-		const auto current = CurrentSources();
-		if (!compiler)
-			return a_done(nullptr, "no runtime shader compiler");
-		// Past the stage cache: a reload may be forced, and its compiles can be abandoned.
-		std::array<StagePtr, N> made;
-		for (std::size_t i = 0; i < N; ++i) {
-			auto [stage, request] = current->MakeStage(a_shader, a_stages[i]);
-			request.abandoned = a_done.superseded;
-			request.background = true;
-			made[i] = stage;
-			CompileInto(*compiler, stage, std::move(request));
-		}
-		WhenAllDone(made, [a_key, made, done = std::move(a_done)] {
-			auto program = MakeProgram<P>(a_key, made);
-			done(std::move(program.program), std::move(program.error));
-		});
-	}
-
-	void ShaderPrograms::Rebuild(const ProgramId& a_key, const RE::BSShader& a_shader, Rebuilt<Program> a_done)
-	{
-		if (a_key.kind == ProgramKind::Lighting)
-			CompileProgram<Program>(a_key, a_shader, LightingStages(a_key.descriptors), std::move(a_done));
-		else
-			CompileProgram<Program>(a_key, a_shader, FamilyStages(a_key.descriptors), std::move(a_done));
-	}
-
-	void ShaderPrograms::RebuildProgram(const ProgramId& a_id, const RE::BSShader& a_shader, Rebuilt<ShaderProgram> a_done)
+	void ShaderPrograms::Rebuild(const ProgramId& a_id, const RE::BSShader& a_shader, Rebuilt<ShaderProgram> a_done)
 	{
 		auto* compiler = RenderGraphRuntime::Get().ShaderCompiler();
 		const auto current = CurrentSources();

@@ -161,6 +161,16 @@ namespace SceneRenderer
 		// A draw family's second colour program.
 		Vertex2,
 		Pixel2,
+		// The CPU pipeline's pushed draws. A main program has them on D3D12 too, for what they declare.
+		PushedVertex,
+		PushedPixel,
+		PushedDepthPixel,
+		DepthTexVertex,  // the depth vertex stage of an alpha test (ShaderStageSpec::depthTex)
+		// The foliage visibility path's (FoliageStage).
+		FoliageIdVertex,
+		FoliageIdPixel,
+		FoliagePose,
+		FoliageLight,
 		Count
 	};
 
@@ -168,6 +178,7 @@ namespace SceneRenderer
 	struct ShaderProgram
 	{
 		std::array<StageBinary, static_cast<std::size_t>(StageRole::Count)> stages;  // by role, empty for one the program does not have
+		std::uint32_t vertexAttributes = 0;                                          // the pushed vertex stage's. A key whose vertex layout lacks one fails.
 		std::uint64_t fingerprint = 0;                                               // of its stages
 		std::uint64_t sourcesGeneration = 0;                                         // the oldest stage's
 
@@ -176,15 +187,6 @@ namespace SceneRenderer
 		/** @brief A build's own copy, whose stages give their bytes (StageBinary::ForBuild). */
 		ShaderProgram ForBuild() const;
 	};
-
-	/** @brief A build's own copy of a program, whose stages give their bytes (StageBinary::ForBuild). */
-	template <class P>
-	P ProgramForBuild(const P& a_program)
-	{
-		P copy = a_program;
-		copy.ForEachStage([](StageBinary& a_stage) { a_stage = a_stage.ForBuild(); });
-		return copy;
-	}
 
 	/** @brief Whether a program can never be made from the current sources, and what the compiler said. */
 	struct ProgramFailure
@@ -205,34 +207,6 @@ namespace SceneRenderer
 	class ShaderPrograms
 	{
 	public:
-		struct Program
-		{
-			StageBinary vertex;
-			StageBinary pixel;
-			StageBinary depthPixel;
-			// The Z-prepass plain draws' stages.
-			StageBinary pulledVertex;
-			StageBinary pulledDepthPixel;
-			// The plain colour draws'.
-			StageBinary pulledPixel;
-			// For a depth pipeline without a pixel stage. Empty for a program family.
-			StageBinary pulledDepthVertex;
-			// pulledVertex for an alpha-tested depth pipeline (DCLF_DEPTH_TEX). Empty for a program family.
-			StageBinary pulledDepthTexVertex;
-			// The foliage visibility path's, or empty.
-			StageBinary foliageIdVertex, foliageIdPixel, foliagePose, foliageLight;
-			void ForEachStage(auto&& a_visit)
-			{
-				for (auto* stage : { &vertex, &pixel, &depthPixel, &pulledVertex, &pulledDepthPixel, &pulledPixel, &pulledDepthVertex, &pulledDepthTexVertex, &foliageIdVertex,
-						 &foliageIdPixel, &foliagePose, &foliageLight })
-					a_visit(*stage);
-			}
-			// A key whose vertex layout lacks one fails.
-			std::uint32_t vertexAttributes = 0;
-			// The oldest stage's sources generation.
-			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
-		};
-
 		struct Stats
 		{
 			std::uint32_t requested = 0;
@@ -270,13 +244,8 @@ namespace SceneRenderer
 			const bool writesDepth = RasterDecalGroup(flags) == 3 || RasterTerrainGroup(flags) == 1 || (RasterForward(flags) && (flags & kRasterForwardDepthWrite));
 			return writesDepth && (LightingPixelDiscards(a_key.pixelDescriptor) || (flags & kRasterAlphaToCoverage));
 		}
-		/** @brief In Program's member order. Without foliage stages the last four repeat the first. */
-		static constexpr std::size_t kLightingStages = 12;
-
-		/** @brief The pipeline lane. Each requests the program on the first call. Null until it is made. */
-		std::shared_ptr<const Program> Find(const ProgramId& a_key, const RE::BSShader& a_lighting, ProgramFailure* a_failed = nullptr);
-		std::shared_ptr<const Program> FindFamily(const ProgramId& a_key, const RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
-		std::shared_ptr<const ShaderProgram> FindProgram(const ProgramId& a_id, const RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
+		/** @brief The pipeline lane. Requests the program on the first call. Null until it is made. */
+		std::shared_ptr<const ShaderProgram> Find(const ProgramId& a_id, const RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
 
 		/** @brief The pipeline lane. Makes the programs whose stages are done, and adds them and the failed ones to a_finished. */
 		void UpdateLane(std::vector<ProgramId>& a_finished);
@@ -300,8 +269,7 @@ namespace SceneRenderer
 
 			void operator()(std::shared_ptr<const P> a_program, std::string a_error) const { done(std::move(a_program), std::move(a_error)); }
 		};
-		void Rebuild(const ProgramId& a_key, const RE::BSShader& a_shader, Rebuilt<Program> a_done);
-		void RebuildProgram(const ProgramId& a_id, const RE::BSShader& a_shader, Rebuilt<ShaderProgram> a_done);
+		void Rebuild(const ProgramId& a_id, const RE::BSShader& a_shader, Rebuilt<ShaderProgram> a_done);
 
 		/**
 		 * @brief Any thread. Asks for the stages of a descriptor before the first world (StartupStages): Lighting, Utility and the families of the
@@ -319,7 +287,7 @@ namespace SceneRenderer
 		/** @brief Any thread. */
 		bool CanPrepareStages();
 		/** @brief Any thread. Requests the stages of a main pipeline's program before Find asks for them. */
-		void PrepareStages(const ProgramId& a_key, const RE::BSShader& a_shader);
+		void PrepareStages(const ProgramId& a_id, const RE::BSShader& a_shader);
 		/** @brief Since the start. */
 		struct StageCounts
 		{
@@ -343,11 +311,6 @@ namespace SceneRenderer
 		ShaderPrograms();
 		~ShaderPrograms();
 
-		template <class P, std::size_t N>
-		struct ProgramEntry;
-		using Entry = ProgramEntry<Program, kLightingStages>;
-		// Vertex and pixel, then the pulled pair. The depth slots repeat the pixel stages and are unread.
-		using FamilyEntry = ProgramEntry<Program, 6>;
 		struct LaneProgram;
 		struct StageCache;
 		std::unique_ptr<StageCache> stages;
@@ -358,24 +321,11 @@ namespace SceneRenderer
 		std::shared_ptr<const Sources> SourcesLocked();
 		/** @brief Any thread. */
 		std::shared_ptr<const Sources> CurrentSources();
-		template <class E>
-		using EntryMap = ankerl::unordered_dense::map<ProgramId, std::unique_ptr<E>, ProgramIdHash>;
-		/** @brief The pipeline lane. Finds the entry or makes it with a_makeStages's stages. */
-		template <class E, class MakeStages>
-		auto FindIn(EntryMap<E>& a_entries, const ProgramId& a_key, const RE::BSShader& a_shader, MakeStages&& a_makeStages, ProgramFailure* a_failed);
-		/** @brief The pipeline lane. Makes the program of an entry whose stages are all done, or fails it at the first failed one. */
-		template <class E>
-		void FinishEntry(E& a_entry, const ProgramId& a_key);
-		/** @brief The same for one of programs. */
+		/** @brief The pipeline lane. Makes a program whose stages are all done, or fails it at the first failed one. */
 		void FinishProgram(LaneProgram& a_program);
-		/** @brief Any thread. */
-		template <class P, std::size_t N>
-		void CompileProgram(const ProgramId& a_key, const RE::BSShader& a_shader, const std::array<ShaderStageSpec, N>& a_stages, Rebuilt<P> a_done);
 
-		EntryMap<Entry> entries;
-		EntryMap<LaneProgram> programs;
-		EntryMap<FamilyEntry> familyEntries;
-		std::uint64_t entriesGeneration = 0;
+		ankerl::unordered_dense::map<ProgramId, std::unique_ptr<LaneProgram>, ProgramIdHash> programs;
+		std::uint64_t programsGeneration = 0;
 		struct LaneStats
 		{
 			std::atomic<std::uint32_t> requested{ 0 }, ready{ 0 }, failed{ 0 }, fromCache{ 0 };

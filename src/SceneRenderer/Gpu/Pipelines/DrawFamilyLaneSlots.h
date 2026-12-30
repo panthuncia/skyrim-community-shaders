@@ -17,11 +17,10 @@ namespace SceneRenderer
 		Api::DrawFamily family;
 		std::uint32_t forwardFlags;  // 0 for no faces
 		std::uint64_t stageKeyBit;   // free of the other fields of a stage key (StageKeyOf checks)
-		bool pulled;
 	};
 	inline constexpr std::array<DrawFamilyLaneSlot, kDrawFamilyLanes> kDrawFamilyLaneSlots = { {
-		{ Api::DrawFamily::TreeInstances, 2u, 1ull << 36, true },
-		{ Api::DrawFamily::Grass, 0u, 1ull << 38, true },
+		{ Api::DrawFamily::TreeInstances, 2u, 1ull << 36 },
+		{ Api::DrawFamily::Grass, 0u, 1ull << 38 },
 	} };
 	static_assert(kDrawFamilyLaneSlots[static_cast<std::size_t>(Api::DrawFamily::TreeInstances)].family == Api::DrawFamily::TreeInstances &&
 					  kDrawFamilyLaneSlots[static_cast<std::size_t>(Api::DrawFamily::Grass)].family == Api::DrawFamily::Grass,
