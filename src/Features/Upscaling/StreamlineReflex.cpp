@@ -2,10 +2,8 @@
 
 #include "StreamlineInternal.h"
 
-#include "Features/Upscaling.h"
 #include "Snapshot/Publication.h"
 
-#include "../../Globals.h"
 #include "../../RenderGraph/Mode.h"
 #include "../../RenderGraph/Native/RenderThread.h"
 #include "../../RenderGraph/RenderGraphRuntime.h"
@@ -108,10 +106,6 @@ static void SleepReflex(uint32_t a_frameId)
 
 void Streamline::UpdateReflex(bool a_enable, bool a_boost, bool a_useMarkers, uint32_t a_frameLimitUs)
 {
-	if (globals::features::upscaling.settings.frameGeneration || g_dlssgCurrentlyLoaded.load(std::memory_order_acquire) ||
-		g_fsrfgCurrentlyLoaded.load(std::memory_order_acquire))
-		g_sl.frameGenerationHasLoaded.store(true, std::memory_order_relaxed);
-	g_sl.latencyMarkersNeeded.store(a_enable || g_sl.frameGenerationHasLoaded.load(std::memory_order_relaxed), std::memory_order_release);
 	if (!initialized || !featureReflex)
 		return;
 
@@ -172,7 +166,7 @@ void Streamline::ReflexSleepRender(bool a_sleeps)
 {
 	if (!initialized)
 		return;
-	const bool markers = g_sl.slPCLSetMarker && g_sl.latencyMarkersNeeded.load(std::memory_order_acquire) && RenderThreadSimulationMarkers();
+	const bool markers = g_sl.slPCLSetMarker && RenderThreadSimulationMarkers();
 	if (!a_sleeps && !markers)
 		return;
 	// The render frame about to start: the next id, or the newest update's simulation id when that is ahead (the frame that renders
@@ -192,7 +186,7 @@ void Streamline::SetPCLMarker(PclMarker a_marker)
 		return;
 	}
 	// The render thread marks the simulation's start itself (ReflexSleepRender).
-	if (!initialized || !g_sl.slPCLSetMarker || !g_sl.latencyMarkersNeeded.load(std::memory_order_acquire) || RenderThreadSimulationMarkers())
+	if (!initialized || !g_sl.slPCLSetMarker || RenderThreadSimulationMarkers())
 		return;
 	// Once per game update (the snapshot it will publish), not once per input poll.
 	static std::uint64_t s_lastUpdate = UINT64_MAX;
@@ -206,9 +200,11 @@ uint32_t Streamline::MarkerFrameId() const
 	return g_sl.renderFrameId.load(std::memory_order_acquire);
 }
 
+// In every frame, whatever is switched on. Reflex and DLSS-G pace from the markers, and sl.common recycles the copies it makes of
+// frame generation's inputs by them. It goes on making those after the plugin that asked for them is unloaded.
 void Streamline::SetPCLMarkerForFrame(PclMarker a_marker, uint32_t a_frameId)
 {
-	if (!initialized || !g_sl.slPCLSetMarker || !g_sl.latencyMarkersNeeded.load(std::memory_order_acquire))
+	if (!initialized || !g_sl.slPCLSetMarker)
 		return;
 	g_sl.slPCLSetMarker(static_cast<sl::PCLMarker>(a_marker), TokenOf(a_frameId));
 }

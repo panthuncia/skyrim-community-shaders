@@ -78,11 +78,6 @@ namespace StreamlineDetail
 		std::atomic<uint32_t> sleptRenderFrameId = { 0 };
 		// Reflex sleeps each frame: low-latency mode or a frame limit is set (UpdateReflex).
 		std::atomic<bool> reflexSleeps = { false };
-		// PCL markers only feed Reflex and DLSS-G latency. With neither active, emitting them is pure per-frame overhead.
-		std::atomic<bool> latencyMarkersNeeded = { false };
-		// Frame generation also needs them for sl.common to recycle its input copies, and sl.common goes on making those once a
-		// plugin has asked for the tags, after the plugin is unloaded too. So they stay on from the first load (2.4 GB of copies otherwise).
-		std::atomic<bool> frameGenerationHasLoaded = { false };
 
 		// The options Reflex last accepted: mode, frame limit in microseconds, markers.
 		std::optional<std::tuple<sl::ReflexMode, uint32_t, bool>> reflexOptions;
