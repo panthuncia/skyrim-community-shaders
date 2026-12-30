@@ -259,7 +259,12 @@ std::vector<std::pair<std::string_view, std::string_view>> ExtendedMaterials::Ge
 
 bool ExtendedMaterials::TerrainVTActive() const
 {
-	return terrainVT.Enabled() && globals::features::drawcallLimitFix.DrawsExteriorsOnGpu();
+	return terrainPages && globals::features::drawcallLimitFix.DrawsExteriorsOnGpu();
+}
+
+bool ExtendedMaterials::TerrainVTActiveIn(const RenderGraph::Frame::Inputs& a_in) const
+{
+	return terrainPages && globals::features::drawcallLimitFix.DrawsExteriorsOnGpuIn(a_in);
 }
 
 bool ExtendedMaterials::HasShaderDefine(RE::BSShader::Type shaderType)

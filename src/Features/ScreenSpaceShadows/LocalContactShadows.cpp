@@ -1,6 +1,7 @@
 
 #include "LocalContactShadows.h"
 
+#include "Features/DrawcallLimitFix.h"
 #include "Features/LightLimitFix.h"
 #include "Features/ScreenSpaceShadows.h"
 #include "Features/ScreenSpaceShadows/PrepassDepth.h"
@@ -186,7 +187,7 @@ void LocalContactShadows::Setup()
 	auto made = std::make_unique<Impl>();
 	made->fixed = fixed;
 	made->client = DeclareClient<Shape>(
-		kClientId, DependsOn(enable, globals::features::terrainBlending.settings.Enabled, TerrainBlendingPasses::PagesVar()),
+		kClientId, DependsOn(enable, globals::features::terrainBlending.settings.Enabled, DrawcallLimitFix::PipelineDependency()),
 		[](const Inputs& a_in) -> std::optional<Shape> {
 			if (!Traced(a_in))
 				return std::nullopt;

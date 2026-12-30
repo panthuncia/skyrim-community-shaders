@@ -8,6 +8,11 @@ namespace org::async
 {
 	struct ForegroundBuildProgress;
 }
+namespace RenderGraph::Frame
+{
+	struct Dependency;
+	class Inputs;
+}
 
 /**
  * @brief Drawcall Limit Fix, Community Shaders' scene renderer: draws what the engine would draw per object, with GPU-driven indirect draws or a
@@ -60,6 +65,9 @@ struct DrawcallLimitFix : Feature
 	 * texture's pages. False on a device or with a setting that draws exteriors CPU-driven, which records no view epochs.
 	 */
 	bool DrawsExteriorsOnGpu() const;
+	/** @brief DrawsExteriorsOnGpu in a_in's revision, for a declaration that depends on PipelineDependency(). */
+	bool DrawsExteriorsOnGpuIn(const RenderGraph::Frame::Inputs& a_in) const;
+	static RenderGraph::Frame::Dependency PipelineDependency();
 	/** @brief XSE load, before Main's init: the actor, object and scene publishers' hooks on the game's writers. */
 	static void InstallPublishers();
 	/** @brief PostPostLoad, whether or not the feature loaded: its sections of the diagnostic capture. */

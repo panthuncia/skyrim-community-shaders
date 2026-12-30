@@ -28,6 +28,7 @@
 #include "RemoteControl/GpuCounters.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderScene.h"
@@ -707,6 +708,13 @@ bool DrawcallLimitFix::DrawsExteriorsOnGpu() const
 {
 	return !SceneRenderer::Draws::CpuPipelineForCell(SceneRenderer::PipelineSetting().Adopted(), false);
 }
+
+bool DrawcallLimitFix::DrawsExteriorsOnGpuIn(const RenderGraph::Frame::Inputs& a_in) const
+{
+	return !SceneRenderer::Draws::CpuPipelineForCell(a_in.Get(SceneRenderer::PipelineSetting()), false);
+}
+
+RenderGraph::Frame::Dependency DrawcallLimitFix::PipelineDependency() { return RenderGraph::Frame::DependencyOf(SceneRenderer::PipelineSetting()); }
 
 void DrawcallLimitFix::InstallPublishers()
 {

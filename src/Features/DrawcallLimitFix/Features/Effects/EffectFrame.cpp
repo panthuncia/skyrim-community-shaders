@@ -3,11 +3,8 @@
 
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/Effects/Effects.h"
-#include "Globals.h"
 #include "RenderGraph/Native/WorldPass.h"
-#include "RenderGraph/PublishedResources.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -43,13 +40,8 @@ namespace DCLF::Features::Effects
 
 		constexpr std::string_view kDepthCopyId = "Engine::Depth::kPOST_ZPREPASS_COPY";
 
-		/** @brief While Terrain Blending blends, the engine's field holds its blended depth, which is read instead. By id, as the colour passes declare it. */
-		std::string_view SoftDepthId()
-		{
-			auto* const renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
-			const auto* const view = renderer ? REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV) : nullptr;
-			return PublishedResources::IsExportOf(view, TerrainBlendingPasses::kBlendedDepthId) ? TerrainBlendingPasses::kBlendedDepthId : kDepthCopyId;
-		}
+		/** @brief By id, as the colour passes declare it. */
+		std::string_view SoftDepthId() { return TerrainBlendingPasses::Get().StandsInForDepth() ? TerrainBlendingPasses::kBlendedDepthId : kDepthCopyId; }
 	}
 
 	void RegisterFrame(Api::InstallContext& a_context)

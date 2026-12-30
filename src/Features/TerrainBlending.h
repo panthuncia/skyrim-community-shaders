@@ -71,14 +71,10 @@ public:
 	virtual void DataLoaded() override;
 
 	/**
-	 * True while Extended Materials' terrain virtual texture is active (TerrainVTActive): terrain draws opaque, with no terrain
-	 * depth pass. With the toggle on, objects fade into the ground through the RVT instead of terrain fading over
-	 * them by depth. Decided once a frame, at the depth prepass.
+	 * @brief Whether terrain fades over objects by depth, so the blended depth textures are current. With the terrain virtual texture
+	 * (ExtendedMaterials::TerrainVTActive) terrain draws opaque instead, and objects fade into the ground through its pages. Any thread.
 	 */
-	bool useTerrainVT = false;
-
-	/** @brief Whether terrain fades over objects by depth, so the blended depth textures are current. */
-	bool BlendsDepth() const { return loaded && FrameEnabled() && !useTerrainVT; }
+	bool BlendsDepth() const;
 
 	RE::NiPoint3 eyePosition;
 
@@ -88,22 +84,6 @@ public:
 	 */
 	static constexpr float kBlendDistance = 1024.0f;
 
-	/**
-	 * @brief Runs a_render, the main depth pass, with Terrain Blending's work around it: the blended depth named in the depth table, then
-	 * the blend. Render thread.
-	 */
+	/** @brief Runs a_render, the main depth pass, and then the blend. Render thread. */
 	void AroundDepthPass(void (*a_render)(bool, bool), bool a1, bool a2);
-
-	/** @brief The blended depth's view, or null while the graph does not hold a blend. */
-	ID3D11ShaderResourceView* GetBlendedDepthSRV() const;
-
-	/** @brief The depth table's own views while it names the blended depth. */
-	ID3D11ShaderResourceView* depthSRVBackup = nullptr;
-	ID3D11ShaderResourceView* prepassSRVBackup = nullptr;
-
-	/**
-	 * @brief Points the depth table back at the engine's own views, after the opaque pass. Everything later, water included, reads the
-	 * final depth in the prepass copy. Render thread.
-	 */
-	void RestoreDepthTable();
 };

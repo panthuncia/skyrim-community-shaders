@@ -10,7 +10,7 @@
 #include "Features/Effects11.h"
 #include "Features/Skylighting.h"
 #include "Features/SubsurfaceScattering.h"
-#include "Features/TerrainBlending.h"
+#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Features/Upscaling.h"
 
 #include "DeferredClears.h"
@@ -262,9 +262,7 @@ void Deferred::WorldOpaqueEnd()
 	// DCLF draws its objects where the engine would have, before anything that blends onto or tests against them.
 	globals::features::drawcallLimitFix.AfterOpaquePass();
 
-	auto& terrainBlending = globals::features::terrainBlending;
-	if (terrainBlending.loaded && (terrainBlending.FrameEnabled() || terrainBlending.useTerrainVT))
-		terrainBlending.RestoreDepthTable();
+	TerrainBlendingPasses::Get().EndOpaque();
 
 	DeferredPasses();
 

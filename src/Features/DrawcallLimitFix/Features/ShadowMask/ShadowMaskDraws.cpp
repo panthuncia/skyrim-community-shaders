@@ -9,6 +9,7 @@
 #include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/ShaderBindings.h"

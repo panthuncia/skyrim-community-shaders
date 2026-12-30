@@ -4,6 +4,7 @@
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
+#include "Features/DrawcallLimitFix.h"
 #include "Features/DynamicCubemaps.h"
 #include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
 #include "Features/ExponentialHeightFog.h"
@@ -261,7 +262,7 @@ void ViewAtmosphereVolume::Setup(const AtlasDeclaration& a_atlas)
 RenderGraph::Frame::Dependencies ViewAtmosphereVolume::Dependencies() const
 {
 	return RenderGraph::Frame::DependsOn(impl->observed.Var(), globals::features::ibl.settings.EnableIBL, globals::features::terrainBlending.settings.Enabled,
-		TerrainBlendingPasses::PagesVar());
+		DrawcallLimitFix::PipelineDependency());
 }
 
 ViewAtmosphereVolume::Inputs ViewAtmosphereVolume::KeyAt(const RenderGraph::Frame::Inputs& a_in) const

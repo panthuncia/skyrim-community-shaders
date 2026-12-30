@@ -4,7 +4,6 @@
 #include "Features/TerrainBlending/TerrainBlendingPasses.h"
 
 #include "Diagnostics/Capture/Helpers.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "ExtendedMaterials.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
@@ -51,42 +50,16 @@ void TerrainBlending::SaveSettings(json& o_json)
 	o_json = settings;
 }
 
-namespace
+bool TerrainBlending::BlendsDepth() const
 {
-	/**
-	 * @brief Takes the depth fields' own views again when they wrap the saved ones. DeclareSet (EngineTargetSet.h) puts tripwire
-	 * handles in the fields after SetupResources saved the real views. Restoring those would drop the handles.
-	 */
-	void RefreshDepthBackups(TerrainBlending& a_singleton)
-	{
-		using RenderGraph::Engine::Tripwire::Unwrap;
-		auto renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
-		auto& mainDepth = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN];
-		auto& zPrepassCopy = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY];
-		if (mainDepth.depthSRV && Unwrap(mainDepth.depthSRV) == Unwrap(a_singleton.depthSRVBackup))
-			a_singleton.depthSRVBackup = REX::W32::AsReal(mainDepth.depthSRV);
-		if (zPrepassCopy.depthSRV && Unwrap(zPrepassCopy.depthSRV) == Unwrap(a_singleton.prepassSRVBackup))
-			a_singleton.prepassSRVBackup = REX::W32::AsReal(zPrepassCopy.depthSRV);
-	}
+	return loaded && FrameEnabled() && !globals::features::extendedMaterials.TerrainVTActive();
 }
 
 void TerrainBlending::SetupResources()
 {
-	auto& depthStencils = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils;
-	auto& mainDepth = depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN];
-	auto& zPrepassCopy = depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY];
-
 	D3D11_TEXTURE2D_DESC texDesc;
-	REX::W32::AsReal(mainDepth.texture)->GetDesc(&texDesc);
-	depthSRVBackup = REX::W32::AsReal(mainDepth.depthSRV);
-	prepassSRVBackup = REX::W32::AsReal(zPrepassCopy.depthSRV);
-
+	REX::W32::AsReal(CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].texture)->GetDesc(&texDesc);
 	TerrainBlendingPasses::Get().Setup(texDesc);
-}
-
-ID3D11ShaderResourceView* TerrainBlending::GetBlendedDepthSRV() const
-{
-	return TerrainBlendingPasses::Get().BlendedDepthSRV();
 }
 
 void TerrainBlending::PostPostLoad()
@@ -98,12 +71,11 @@ void TerrainBlending::PostPostLoad()
 std::string TerrainBlending::DescribeState() const
 {
 	const auto& graph = TerrainBlendingPasses::Get();
-	const auto& extendedMaterials = globals::features::extendedMaterials;
 	json j;
 	j["enabledThisFrame"] = FrameEnabled();
 	j["blendsDepth"] = BlendsDepth();
 	// The terrain virtual texture replaces the depth blend.
-	j["terrainVT"] = { { "used", useTerrainVT }, { "active", extendedMaterials.loaded && extendedMaterials.TerrainVTActive() } };
+	j["terrainVT"] = globals::features::extendedMaterials.TerrainVTActive();
 	j["graphHoldsBlend"] = graph.Holds();
 	j["eye"] = { eyePosition.x, eyePosition.y, eyePosition.z };
 	return j.dump(1);
@@ -117,39 +89,14 @@ void TerrainBlending::DataLoaded()
 
 void TerrainBlending::AroundDepthPass(void (*a_render)(bool, bool), bool a1, bool a2)
 {
-	auto& depthStencils = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils;
-	auto& mainDepth = depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN];
-	auto& zPrepassCopy = depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY];
 	auto& graph = TerrainBlendingPasses::Get();
-
-	RefreshDepthBackups(*this);
 	eyePosition = Util::GetEyePosition();
-	const auto& extendedMaterials = globals::features::extendedMaterials;
-	// The blend stops in the revision whose readers take the engine's depth instead.
-	useTerrainVT = TerrainBlendingPasses::AdoptPages(extendedMaterials.loaded && extendedMaterials.TerrainVTActive());
-
-	const bool blends = BlendsDepth();
-	graph.BeforeDepth(blends);
-	auto* const blendedDepth = blends ? GetBlendedDepthSRV() : nullptr;
-	mainDepth.depthSRV = REX::W32::AsW32(blends ? blendedDepth : depthSRVBackup);
-	zPrepassCopy.depthSRV = REX::W32::AsW32(blends ? blendedDepth : prepassSRVBackup);
-
+	graph.BeginFrame(BlendsDepth());
 	{
 		ZoneScopedN("Terrain Depth - Game Render");
 		a_render(a1, a2);
 	}
-
-	if (blends) {
-		ZoneScopedN("Terrain Blending - Blend Prepass Depths");
-		graph.Blend();
-	}
+	graph.Blend();
 }
 
-void TerrainBlending::RestoreDepthTable()
-{
-	RefreshDepthBackups(*this);
-	auto& depthStencils = CS_ENGINE_READ(Renderer, globals::game::renderer)->GetDepthStencilData().depthStencils;
-	depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].depthSRV = REX::W32::AsW32(depthSRVBackup);
-	depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV = REX::W32::AsW32(prepassSRVBackup);
-}
 #undef I18N_KEY_PREFIX

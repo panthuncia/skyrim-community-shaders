@@ -7,6 +7,7 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
+#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Zones.h"
 
@@ -400,6 +401,12 @@ namespace DCLF::Features::ShadowMask::Native
 				return result == Family::InputResult::Graph;
 			};
 			for (std::uint32_t t = 0; t < kSlots; ++t) {
+				// Terrain Blending's depth stands in for the main one.
+				if (t == 2 && TerrainBlendingPasses::Get().StandsInForDepth()) {
+					if (!readPublished(t, TerrainBlendingPasses::kBlendedDepthId))
+						return fail(unread);
+					continue;
+				}
 				auto* view = views[t];
 				Util::Outcome failure;
 				const auto slot = Family::SlotTexture(view, SlotKind(t), GpuTextures::Tag(GpuTextures::Source::FrameSlot, t), c.textures[t], owners, &failure);
