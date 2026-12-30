@@ -96,7 +96,7 @@ namespace DCLF::Diagnostics
 	void ReadPlainBucketCopies(const CullLatchWritten& a_written)
 	{
 		auto* host = RenderGraphRuntime::Get().Host();
-		if (a_written.depthOnly || !host)
+		if (!host)
 			return;
 		auto& state = DrawsState::Get();
 		const auto run = org::host::CurrentRun(*host);

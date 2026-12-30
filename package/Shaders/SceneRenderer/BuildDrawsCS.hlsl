@@ -494,42 +494,16 @@ bool TerrainNearOf(float4 a_bound) { return distance(a_bound.xyz, TerrainNear.xy
 static const uint kInputDrawable = 1u << 16;  // Mirrors kInputDrawable
 
 // Counter words, zeroed before the dispatch.
-static const uint kCountDrawn = 0;   // Mirrors kCountDrawnWord * 4: sequences written
-static const uint kCountCulled = 4;  // Mirrors kCountCulledWord * 4: rejected by this frame's culling
-static const uint kCountTested = 8;  // Mirrors kCountTestedWord * 4: looked at by the culling at all
-static const uint kCountOccluded = 24;     // Mirrors kCountOccludedWord * 4: rejected by the HZB rather than by the frustum
-// What the HZB held under tested objects, to tell a suspicious rejection count from an empty or full HZB.
-static const uint kCountHzbNear = 28;     // Mirrors kCountHzbNearWord * 4: farthest depth ~0, the build wrote nothing
-static const uint kCountHzbFar = 32;      // Mirrors kCountHzbFarWord * 4: farthest depth ~1, all far plane, nothing can be occluded
-static const uint kCountHzbSampled = 36;  // Mirrors kCountHzbSampledWord * 4: the denominator for the two above
-// One rejection, recorded in full.
-static const uint kSampleTaken = 40;             // Mirrors kSampleTakenWord * 4
-static const uint kSampleFarthest = 44;          // Mirrors kSampleFarthestWord * 4
-static const uint kSampleNearestZ = 48;          // Mirrors kSampleNearestZWord * 4
-static const uint kSampleUvMin = 52;             // Mirrors kSampleUvMinWord * 4
-static const uint kSampleUvMax = 56;             // Mirrors kSampleUvMaxWord * 4
-static const uint kSampleMip = 60;               // Mirrors kSampleMipWord * 4
-static const uint kCountDrawnPhaseTwo = 68;      // Mirrors kCountDrawnPhaseTwoWord * 4: sequences phase 2 appended, and the count its draw reads
-static const uint kCountRescuedByPhaseTwo = 72;  // Mirrors kCountRescuedByPhaseTwoWord * 4: objects phase 1 rejected and the rebuilt HZB brought back
-static const uint kCountDecalsCulled = 84;  // Mirrors kCountDecalsCulledWord * 4
-static const uint kCountDecalsTested = 88;  // Mirrors kCountDecalsTestedWord * 4
-static const uint kCountSunTested = 92;  // Mirrors kCountSunTestedWord * 4
-static const uint kCountSunMissed = 96;  // Mirrors kCountSunMissedWord * 4
-static const uint kCountFadeTested = 100;  // Mirrors kCountFadeTestedWord * 4
-static const uint kCountFadeHidden = 104;  // Mirrors kCountFadeHiddenWord * 4
-static const uint kCountTerrainGroup1 = 112;      // Mirrors kCountTerrainGroupWord * 4
-static const uint kCountTerrainNearTested = 120;  // Mirrors kCountTerrainNearTestedWord * 4
-static const uint kCountTerrainNear = 124;        // Mirrors kCountTerrainNearWord * 4
-static const uint kCountUnplanned = 160;       // Mirrors kCountUnplannedWord * 4
-static const uint kCountBucketOverflow = 164;  // Mirrors kCountBucketOverflowWord * 4
-static const uint kCountRetests = 168;      // Mirrors kCountRetestsWord * 4
-static const uint kCountDeferredTested = 176;    // Mirrors kCountDeferredTestedWord * 4
-static const uint kCountDeferredInView = 180;    // Mirrors kCountDeferredInViewWord * 4
-static const uint kCountDeferredOccluded = 184;  // Mirrors kCountDeferredOccludedWord * 4
-static const uint kCountDeferredDropped = 188;   // Mirrors kCountDeferredDroppedWord * 4
-static const uint kCountMemberStaleRooted = 192;  // Mirrors kCountMemberStaleRootedWord * 4
-static const uint kCountMemberStale = 196;        // Mirrors kCountMemberStaleWord * 4
-static const uint kCountMemberRejected = 200;     // Mirrors kCountMemberRejectedWord * 4
+static const uint kCountDrawn = 0;             // Mirrors kCountDrawnWord * 4: sequences written
+static const uint kCountUnplanned = 4;         // Mirrors kCountUnplannedWord * 4: draws without a bucket
+static const uint kCountBucketOverflow = 8;    // Mirrors kCountBucketOverflowWord * 4: draws past their bucket's capacity
+static const uint kCountDeferredDropped = 12;  // Mirrors kCountDeferredDroppedWord * 4: deferred draws without a bucket or room
+static const uint kCountCulled = 16;           // Mirrors kCountCulledWord * 4: rejected by the frustum, the portals or a room gate
+static const uint kCountTested = 20;           // Mirrors kCountTestedWord * 4: looked at by the culling at all
+static const uint kCountOccluded = 24;         // Mirrors kCountOccludedWord * 4: rejected by the HZB
+static const uint kCountDrawnPhaseTwo = 28;    // Mirrors kCountDrawnPhaseTwoWord * 4: sequences phase 2 appended
+static const uint kCountRetests = 32;          // Mirrors kCountRetestsWord * 4: length of phase 1's retest list
+static const uint kCountMemberStale = 36;      // Mirrors kCountMemberStaleWord * 4: rooted objects without a member result of this frame
 
 static const uint kFrustumStampMask = 0x0FFFFFFFu;   // Mirrors kFrustumStampMask
 static const uint kFrustumFadeHidden = 0x80000000u;  // Mirrors kFrustumFadeHidden
@@ -857,37 +831,12 @@ bool Occluded(float3 boundCentre, float boundRadius)
 	view.BaseSize = HzbUnpackSize(HzbSizePacked);
 	view.Mips = HzbMips;
 	view.UvScale = HzbUnpackUvScale(HzbUvScalePacked);
-	const HzbResult result = HzbTestSphere(view, boundCentre, boundRadius * kOcclusionBoundScale);
-	if (!result.Sampled)
-		return false;
-
-	RWByteAddressBuffer counters = ResourceDescriptorHeap[CountIndex];
-	uint scratch;
-	counters.InterlockedAdd(kCountHzbSampled, 1, scratch);
-	if (result.Farthest <= 1e-6)
-		counters.InterlockedAdd(kCountHzbNear, 1, scratch);
-	else if (result.Farthest >= 0.9999)
-		counters.InterlockedAdd(kCountHzbFar, 1, scratch);
-
-	if (result.Occluded) {
-		uint previous;
-		counters.InterlockedCompareExchange(kSampleTaken, 0, 1, previous);
-		if (previous == 0) {
-			counters.Store(kSampleFarthest, asuint(result.Farthest));
-			counters.Store(kSampleNearestZ, asuint(result.NearestZ));
-			counters.Store(kSampleUvMin, (uint(saturate(result.UvMin.x) * 65535.0) & 0xFFFF) | (uint(saturate(result.UvMin.y) * 65535.0) << 16));
-			counters.Store(kSampleUvMax, (uint(saturate(result.UvMax.x) * 65535.0) & 0xFFFF) | (uint(saturate(result.UvMax.y) * 65535.0) << 16));
-			counters.Store(kSampleMip, uint(result.Mip));
-		}
-	}
-	return result.Occluded;
+	return HzbTestSphere(view, boundCentre, boundRadius * kOcclusionBoundScale).Occluded;
 }
 
 // For a phase 1 input in view. Returns whether its root's fade dropped it.
-bool StampFrustum(ByteAddressBuffer a_inputs, uint a_inputOffset, uint a_flags, uint a_objectIndex, bool a_count)
+bool StampFrustum(ByteAddressBuffer a_inputs, uint a_inputOffset, uint a_flags, uint a_objectIndex)
 {
-	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
-	uint scratch;
 	bool fadeHidden = false;
 	RWByteAddressBuffer frustumStamps = ResourceDescriptorHeap[FrustumIndex];
 	const uint fadeRoot = a_inputs.Load(a_inputOffset + 48);
@@ -904,28 +853,17 @@ bool StampFrustum(ByteAddressBuffer a_inputs, uint a_inputOffset, uint a_flags, 
 		// AE 105506 scales the distance by the camera's LOD factor for a positive fade distance, or by a constant for a negative one.
 		const float distance = length(fade.xyz - FadeEye.xyz) * (fade.w > 0.0 ? FadeEye.w : 1.0);
 		fadeHidden = distance > abs(fade.w) && (!wasInView || wasHidden);
-		decided = true;
-	}
-	if (a_count && decided) {
-		count.InterlockedAdd(kCountFadeTested, 1, scratch);
-		if (fadeHidden)
-			count.InterlockedAdd(kCountFadeHidden, 1, scratch);
 	}
 	frustumStamps.Store(a_objectIndex * 4, VisibilityStamp | (fadeHidden ? kFrustumFadeHidden : 0));
 	return fadeHidden;
 }
 
-// Rejected for want of this frame's result, or by the result.
-void CountMemberRejection(uint objectIndex, bool a_rooted)
+bool MemberResultStale(uint objectIndex)
 {
-	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
-	uint scratch;
-	bool stale = MemberResultsIndex == 0;
-	if (!stale) {
-		StructuredBuffer<uint2> results = ResourceDescriptorHeap[MemberResultsIndex];
-		stale = results[objectIndex].x != VisibilityStamp;
-	}
-	count.InterlockedAdd(stale ? (a_rooted ? kCountMemberStaleRooted : kCountMemberStale) : kCountMemberRejected, 1, scratch);
+	if (MemberResultsIndex == 0)
+		return true;
+	StructuredBuffer<uint2> results = ResourceDescriptorHeap[MemberResultsIndex];
+	return results[objectIndex].x != VisibilityStamp;
 }
 
 // The frustum, then the portals and occluders its root is culled through.
@@ -1049,14 +987,9 @@ bool InputKept(DrawInputWords a_words, uint a_drawKey, uint a_phase, inout uint 
 		return false;
 	if (a_drawKey == 0xFFFFFFFFu)
 		return false;  // no key in the view's family
-	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
-	uint scratch;
 	if ((SunState & kSunTestOn) != 0 && (input.w & kObjectSunTest) != 0) {
-		count.InterlockedAdd(kCountSunTested, 1, scratch);
-		if (!InSunCascades(bound.xyz, bound.w + CullMargin)) {
+		if (!InSunCascades(bound.xyz, bound.w + CullMargin))
 			a_objectWord |= kObjectSunMiss;
-			count.InterlockedAdd(kCountSunMissed, 1, scratch);
-		}
 	}
 	if (LocalShadowOffset != 0)
 		a_objectWord |= (LocalShadowMask(bound.xyz, bound.w + CullMargin, (input.w & kObjectLandscapeLights) != 0, objectIndex) & 0xFu) << kObjectLocalShadowShift;
@@ -1102,12 +1035,6 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		return;
 	const uint decalGroup = keyWord == 0 && (input.w & kObjectDecal) ? (input.w >> kObjectDecalGroupShift) & 3 : 0;
 
-	if (phase == kPhaseOne && TerrainNear.w > 0.0 && TerrainGroup(input.w) == 1) {
-		count.InterlockedAdd(kCountTerrainNearTested, 1, scratch);
-		if (TerrainNearOf(ObjectRow(objectIndex, kObjectBoundRow)))
-			count.InterlockedAdd(kCountTerrainNear, 1, scratch);
-	}
-
 	if (decalGroup != 0) {
 		// The depth segment never submits one.
 		if (((1u << phase) & ((1u << kPhaseColour) | (1u << kPhaseSingle))) == 0u)
@@ -1117,14 +1044,11 @@ void BuildInput(uint draw, DrawInputWords a_words)
 			return;  // never, the range holds every ordinal of the group
 		bool culled = !drawable;
 		if (drawable && CullMode() != 0) {
-			count.InterlockedAdd(kCountDecalsTested, 1, scratch);
 			const float4 bound = ObjectRow(objectIndex, kObjectBoundRow);
 			// OnVisible stops at a faded-out root, so its decals go with it.
 			bool fadeHidden = false;
 			RootDecides(a_words.words[3].x, fadeHidden);
 			culled = fadeHidden || DecalFadedOut(objectIndex) || Culled(bound.xyz, bound.w) || (CullMode() >= 2 && Occluded(bound.xyz, bound.w));
-			if (culled)
-				count.InterlockedAdd(kCountDecalsCulled, 1, scratch);
 		}
 		uint decalBucket = 0, decalCountWord = 0;
 		uint2 decalBucketRange = uint2(0, 0);
@@ -1177,17 +1101,11 @@ void BuildInput(uint draw, DrawInputWords a_words)
 			return;  // the depth segment never submits one
 		uint deferredVerdict = drawable ? kVisibilityVisible : kDeferredUndrawable;
 		if (drawable && CullMode() != 0) {
-			count.InterlockedAdd(kCountDeferredTested, 1, scratch);
 			const float4 bound = ObjectRow(objectIndex, kObjectBoundRow);
-			if (Culled(bound.xyz, bound.w)) {
+			if (Culled(bound.xyz, bound.w))
 				deferredVerdict = kDeferredFrustum;
-			} else {
-				count.InterlockedAdd(kCountDeferredInView, 1, scratch);
-				if (CullMode() >= 2 && Occluded(bound.xyz, bound.w)) {
-					deferredVerdict = kDeferredOccluded;
-					count.InterlockedAdd(kCountDeferredOccluded, 1, scratch);
-				}
-			}
+			else if (CullMode() >= 2 && Occluded(bound.xyz, bound.w))
+				deferredVerdict = kDeferredOccluded;
 		}
 		const bool deferredCulled = deferredVerdict != kVisibilityVisible;
 		visibility.Store(objectIndex * 4, (VisibilityStamp << kVisibilityStampShift) | deferredVerdict | (deferredCulled ? 0u : kVisibilityColourDrawn));
@@ -1219,8 +1137,8 @@ void BuildInput(uint draw, DrawInputWords a_words)
 			frustumRejected = StrictGateRejects(StrictGatesIndex, LightContextsIndex, ObjectGatesIndex, StrictContext - 1, objectIndex, bound.xyz, bound.w + CullMargin);
 		if (frustumRejected) {
 			count.InterlockedAdd(kCountCulled, 1, scratch);
-			if (phase == kPhaseOne)
-				CountMemberRejection(objectIndex, inputs.Load(inputOffset + 48) != 0xFFFFFFFFu);
+			if (phase == kPhaseOne && a_words.words[3].x != 0xFFFFFFFFu && MemberResultStale(objectIndex))
+				count.InterlockedAdd(kCountMemberStale, 1, scratch);
 		} else if (CullMode() >= 2 && Occluded(bound.xyz, bound.w)) {
 			occlusionRejected = true;
 			count.InterlockedAdd(kCountOccluded, 1, scratch);
@@ -1230,7 +1148,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 	// Frustum only, since occlusion does not stop the engine's OnVisible.
 	bool fadeHidden = false;
 	if (FrustumIndex != 0 && phase == kPhaseOne && !frustumRejected)
-		fadeHidden = StampFrustum(inputs, inputOffset, input.w, objectIndex, true);
+		fadeHidden = StampFrustum(inputs, inputOffset, input.w, objectIndex);
 	// BSTreeNode::OnVisible draws nothing of a tree whose root is above the height limit.
 	if (phase == kPhaseOne && !frustumRejected && (input.w & kObjectHeightTest) != 0) {
 		const float3 root = ObjectRow(objectIndex, kObjectFadeNodeRow).xyz;
@@ -1245,8 +1163,6 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		const uint decided = (frustumRejected || fadeHidden) ? kVisibilityRejectedFinal :
 		                                                       (occlusionRejected ? (phase == kPhaseOne ? kVisibilityOccludedRetest : kVisibilityRejectedFinal) : kVisibilityVisible);
 		visibility.Store(objectIndex * 4, (VisibilityStamp << kVisibilityStampShift) | decided | (draws ? kVisibilityDepthDrawn : 0));
-		if (phase == kPhaseTwo && !occlusionRejected)
-			count.InterlockedAdd(kCountRescuedByPhaseTwo, 1, scratch);
 		if (phase == kPhaseOne && decided == kVisibilityOccludedRetest && RetestsIndex != 0)
 			AppendRetest(draw, count);
 	}
@@ -1367,7 +1283,6 @@ void BuildInput(uint draw, DrawInputWords a_words)
 					}
 				}
 			} else if (terrainGroup != 0) {
-				count.InterlockedAdd(kCountTerrainGroup1 + (terrainGroup - 1) * 4, 1, scratch);
 				uint bucket, countWord;
 				uint2 range;
 				if (!PlainBucketOf(kTerrainSection, drawKey, bucket, range, countWord)) {
@@ -1436,7 +1351,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		if (FrustumIndex != 0 && CullPhase() == kPhaseOne && (viewMask & kStampOnlyViews) != 0) {
 			const uint stampObject = inputs.Load(inputOffset + 32);
 			if (CullMode() == 0 || !MainFrustumRejected(stampObject))
-				StampFrustum(inputs, inputOffset, inputs.Load(inputOffset + 12), stampObject, false);
+				StampFrustum(inputs, inputOffset, inputs.Load(inputOffset + 12), stampObject);
 		}
 		return;
 	}

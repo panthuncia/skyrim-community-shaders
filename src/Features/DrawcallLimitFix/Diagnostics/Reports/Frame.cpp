@@ -49,9 +49,8 @@ namespace DCLF::Reports
 				draws.cullDrawn, rejected, draws.cullTested,
 				draws.cullTested ? 100.0 * rejected / draws.cullTested : 0.0,
 				draws.cullRejected, draws.cullOccluded);
-			if (draws.cullRescuedByPhaseTwo || draws.cullDrawnPhaseTwo || draws.cullRetests)
-				logger::info("[DCLF] two-phase culling: phase 2 ran over the {} inputs phase 1 left to retest, brought back {} objects the stale HZB had rejected, and drew depth for {} of them",
-					draws.cullRetests, draws.cullRescuedByPhaseTwo, draws.cullDrawnPhaseTwo);
+			if (draws.cullDrawnPhaseTwo || draws.cullRetests)
+				logger::info("[DCLF] two-phase culling: phase 2 ran over the {} inputs phase 1 left to retest, and wrote {} depth draws", draws.cullRetests, draws.cullDrawnPhaseTwo);
 			const auto* impl = Diagnostics::DrawsView::Find();
 			const auto* scene = impl ? impl->scene.get() : nullptr;
 			if (draws.foliageNumbers) {
@@ -65,15 +64,6 @@ namespace DCLF::Reports
 				logger::info("[DCLF] index pool: {} indices held of {} ({:.0f} of {:.0f} MB)", scene->pool->indicesHeld,
 					Draws::NamedUnits(impl->Adopted(), scene->pool->indices), scene->pool->indicesHeld * 2.0 / 1048576.0,
 					Draws::NamedUnits(impl->Adopted(), scene->pool->indices) * 2.0 / 1048576.0);
-			if (draws.hzbSampled)
-				logger::info("[DCLF] HZB: {} footprints sampled, {} came back all-near (~0), {} all-far (~1)",
-					draws.hzbSampled, draws.hzbNear, draws.hzbFar);
-			if (draws.hzbSample.valid) {
-				const auto& sample = draws.hzbSample;
-				logger::info("[DCLF] HZB rejection sample: farthest {:.6f} against nearest {:.6f}, uv ({:.4f} {:.4f})-({:.4f} {:.4f}), mip {}",
-					sample.farthest, sample.nearestZ, sample.uvMin[0], sample.uvMin[1], sample.uvMax[0], sample.uvMax[1],
-					sample.mip);
-			}
 		}
 		logger::info("[DCLF] {}", GpuTextures::Get().DescribeFailures());
 		auto& timing = FrameDriver::Get().ReportCounters().timing;
@@ -184,43 +174,17 @@ namespace DCLF::Reports
 			Extensions::ReportLinesAt(Api::ReportPoint::ShadowViews, a_frame);
 			IndirectDraws::Get().ResetShadowStats();
 		}
-		if (draws.decalsDrawn || draws.decalsTested)
-			logger::info("[DCLF] decals (last frame; the candidates are the coordinator's line): {} submitted to the second pass, {} of {} tested were culled",
-				draws.decalsDrawn, draws.decalsCulled, draws.decalsTested);
-		if (draws.sunTested && !draws.sunCpu)
-			logger::info("[DCLF] sun on the GPU (sampled frame): {} synthetic draws tested, {} missed every cascade", draws.sunTested, draws.sunMissed);
-		if (draws.sunCpu && (draws.sunTested || draws.sunCpuTested)) {
-			const bool same = draws.sunTested == draws.sunCpuTested && draws.sunMissed + draws.sunBorderMissed >= draws.sunCpuMissed &&
-			                  draws.sunMissed <= draws.sunCpuMissed + draws.sunBorderMet;
-			logger::info(
-				"[DCLF] sun on the GPU (sampled frame): {} synthetic draws tested, {} missed every cascade; the CPU over the same inputs: {} tested, {} missed, "
-				"{} within the rounding of a plane{}",
-				draws.sunTested, draws.sunMissed, draws.sunCpuTested, draws.sunCpuMissed, draws.sunBorderMissed + draws.sunBorderMet,
-				!same                                 ? " <- DIFFERS" :
-				draws.sunMissed == draws.sunCpuMissed ? " <- OK" :
-														fmt::format(" <- OK ({} of those decided the other way)", (std::max)(draws.sunMissed, draws.sunCpuMissed) - (std::min)(draws.sunMissed, draws.sunCpuMissed)));
-		}
-		if (draws.terrainNearTested || draws.terrainCpuTested)
-			logger::info("[DCLF] terrain under Terrain Blending (sampled frame): {} group 1 inputs, {} near (its terrain depth, and offset into the main depth){}",
-				draws.terrainNearTested, draws.terrainNear,
-				!draws.terrainCpu ? std::string() :
-									fmt::format("; the CPU over the same inputs: {} tested, {} near{}", draws.terrainCpuTested, draws.terrainCpuNear,
-										(draws.terrainNearTested == draws.terrainCpuTested && draws.terrainNear == draws.terrainCpuNear) ? " <- OK" : " <- TB NEAR"));
 		if (indirect.ready)
 			logger::info("[DCLF] plain buckets (sampled frame): {} colour draws without a bucket, {} past their bucket's capacity{}", draws.unplannedDraws,
 				draws.bucketOverflow, draws.unplannedDraws || draws.bucketOverflow ? " <- BUCKET DROP" : " <- OK");
-		if (draws.deferredTested || draws.deferredDropped)
-			logger::info("[DCLF] deferred ranges (sampled frame): {} inputs tested, {} in the frustum, {} occluded, {} draws dropped (no bucket or no room){}",
-				draws.deferredTested, draws.deferredInView, draws.deferredOccluded, draws.deferredDropped, draws.deferredDropped ? " <- DEFERRED DROP" : " <- OK");
+		if (draws.deferredDropped)
+			logger::info("[DCLF] deferred ranges (sampled frame): {} draws dropped (no bucket or no room) <- DEFERRED DROP", draws.deferredDropped);
 		if (draws.residentInputs || draws.residentResyncs)
 			logger::info(
 				"[DCLF] persistent draws (last frame, colour): {} kept inputs, {} sequences, {} pairs, {} not drawable; since the start {} region "
 				"versions uploaded, {} resyncs (log {}, segment {}, shrunk {}, fit {}), {} decal count moves",
 				draws.residentInputs, draws.residentDraws, draws.residentPairs, draws.residentUndrawable, draws.residentEpochs, draws.residentResyncs,
 				draws.residentResyncBy[0], draws.residentResyncBy[1], draws.residentResyncBy[2], draws.residentResyncBy[3], draws.residentDecalRetakes);
-		if (draws.fadeTested)
-			logger::info("[DCLF] fade on the GPU (sampled frame): {} draws under a fade root in view, {} dropped by their root's fade; {} roots",
-				draws.fadeTested, draws.fadeHidden, draws.fadeRoots);
 		const auto gpu = GpuResources::Scene().GetStats();
 		const auto treeGpu = GpuResources::Frame().GetStats();
 		logger::info(

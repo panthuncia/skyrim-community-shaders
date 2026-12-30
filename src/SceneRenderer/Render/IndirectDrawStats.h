@@ -58,30 +58,16 @@ namespace SceneRenderer
 		std::uint32_t cullTested = 0;                                  // 0 means the culling did not run
 		std::uint32_t cullOccluded = 0;                                // rejected by the HZB rather than by the frustum
 		// Phase two re-tests what phase one rejected against the rebuilt HZB.
-		std::uint32_t cullDrawnPhaseTwo = 0;      // depth draws it added
-		std::uint32_t cullRescuedByPhaseTwo = 0;  // objects it brought back
-		std::uint32_t cullRetests = 0;            // left OccludedRetest by phase 1
+		std::uint32_t cullDrawnPhaseTwo = 0;  // depth draws it added
+		std::uint32_t cullRetests = 0;        // left OccludedRetest by phase 1
 		// The foliage visibility path (GpuLayouts.h, kCountFoliageNumbersWord on).
 		std::uint32_t foliageNumbers = 0, foliagePoseGroups = 0, foliageRaster = 0, foliagePixels = 0, foliageBadIds = 0, foliageUnlit = 0;
 		std::array<std::uint32_t, 4> foliageBadId{};  // one of them: its words, the draws numbered, the vertices of its draw
-		// Decals submitted to the second colour pass, and what its single-phase culling did with them.
-		std::uint32_t decalsDrawn = 0;
-		std::uint32_t decalsCulled = 0;
-		std::uint32_t decalsTested = 0;
-		// The GPU sun test against the same test on the CPU, where sunCpu says it ran. sunBorder counts the CPU's results that another
-		// rounding may turn around.
-		std::uint32_t sunTested = 0, sunMissed = 0, sunCpuTested = 0, sunCpuMissed = 0, sunBorderMissed = 0, sunBorderMet = 0;
-		bool sunCpu = false;
-		// Terrain inputs within Terrain Blending's near distance, against the CPU's test (CS_DCLF_PARITY).
-		std::uint32_t terrainNearTested = 0, terrainNear = 0, terrainCpuTested = 0, terrainCpuNear = 0;
-		bool terrainCpu = false;
+		std::uint32_t decalsDrawn = 0;  // submitted to the second colour pass
 		// Colour draws dropped: no bucket for their set index, or the bucket was full.
 		std::uint32_t unplannedDraws = 0, bucketOverflow = 0;
-		// Deferred range inputs through the culling, and their draws dropped for want of a bucket or room.
-		std::uint32_t deferredTested = 0, deferredInView = 0, deferredOccluded = 0, deferredDropped = 0;
-		// Inputs under a fade root, and those dropped past their fade-out distance.
-		std::uint32_t fadeTested = 0, fadeHidden = 0;
-		std::uint32_t fadeRoots = 0;
+		// Deferred range draws dropped for want of a bucket or room.
+		std::uint32_t deferredDropped = 0;
 		// Persistent resident draws. Last epoch, except the resync counts, which run since the start.
 		std::uint32_t residentInputs = 0, residentDraws = 0, residentPairs = 0, residentUndrawable = 0;
 		std::uint64_t residentEpochs = 0, residentResyncs = 0;
@@ -89,16 +75,6 @@ namespace SceneRenderer
 		std::uint64_t residentDecalRetakes = 0;           // since the start, decal group counts moved
 		std::array<std::uint64_t, 2> residentLastEpoch{};
 		std::uint32_t extraRows = 0;  // extras rows uploaded by the last epoch
-		// All near or all far means the HZB build is wrong.
-		std::uint32_t hzbNear = 0, hzbFar = 0, hzbSampled = 0;
-		// One rejection in full.
-		struct HzbSample
-		{
-			bool valid = false;
-			float farthest = 0.0f, nearestZ = 0.0f;
-			float uvMin[2]{}, uvMax[2]{};
-			std::uint32_t mip = 0;
-		} hzbSample;
 		struct Async
 		{
 			// Commits of a payload built ahead.

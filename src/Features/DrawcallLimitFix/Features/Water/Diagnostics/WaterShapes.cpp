@@ -189,7 +189,7 @@ namespace DCLF::Features::Water::Shapes
 			} catch (const std::exception& e) {
 				out.note = fmt::format("failed: {}", e.what());
 			}
-			out.latch = ::DCLF::Diagnostics::DrawsState::Get().sunUpload;
+			out.latch = ::DCLF::Diagnostics::DrawsState::Get().colourLatch;
 			out.haveLatch = out.latch.visibilityStamp != 0;
 			out.rows = FrameValues::Get().SharedRowsIfDone();
 			return out;

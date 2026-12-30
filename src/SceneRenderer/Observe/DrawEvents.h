@@ -21,11 +21,11 @@ namespace DCLF::Diagnostics
 		IndirectDrawStats& stats;
 	};
 
+	/** @brief The colour commit's culling latch. */
 	struct CullLatchWritten
 	{
 		const Draws::BuildDrawsLatch& latch;
-		bool depthOnly;
-		// Colour only: the count readback's region for this run (kNoRegion for none), and what the region's last run counted, or null.
+		// The count readback's region for this run (kNoRegion for none), and what the region's last run counted, or null.
 		std::uint32_t countRegion = org::RunReadback::kNoRegion;
 		const std::array<std::uint32_t, Draws::kCountWords>* lastCounts = nullptr;
 	};

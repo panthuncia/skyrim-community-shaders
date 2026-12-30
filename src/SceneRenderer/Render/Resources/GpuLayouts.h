@@ -83,73 +83,44 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kInitialPoolIndices = 1u << 23;  // shadow index pool, 16 MB
 	constexpr std::uint32_t kNoRecord = ~0u;
 	constexpr std::uint32_t kNoSkip = ~0u;
-	// BuildDrawsCS counter words. Free: 3 to 5, 16, 19, 20, 27, 32 to 39, 43, 51 and 52.
-	constexpr std::uint32_t kCountWords = 91;
+	// BuildDrawsCS counter words.
+	constexpr std::uint32_t kCountWords = 48;
+	// The colour segment's: sequences written, and draws dropped, which must stay 0. A main or decal draw is dropped when its set index has
+	// no bucket or the bucket is full, a deferred one for either reason in one word.
 	constexpr std::uint32_t kCountDrawnWord = 0;
-	constexpr std::uint32_t kCountCulledWord = 1;
-	constexpr std::uint32_t kCountTestedWord = 2;
-	// Rejected by the HZB, then what the HZB held under the tested bounds.
+	constexpr std::uint32_t kCountUnplannedWord = 1;
+	constexpr std::uint32_t kCountBucketOverflowWord = 2;
+	constexpr std::uint32_t kCountDeferredDroppedWord = 3;
+	constexpr std::uint32_t kColourCountWords = 4;
+	// The depth phases': rejected by the frustum, the portals or a room gate, tested at all, and rejected by the HZB.
+	constexpr std::uint32_t kCountCulledWord = 4;
+	constexpr std::uint32_t kCountTestedWord = 5;
 	constexpr std::uint32_t kCountOccludedWord = 6;
-	constexpr std::uint32_t kCountHzbNearWord = 7;
-	constexpr std::uint32_t kCountHzbFarWord = 8;
-	constexpr std::uint32_t kCountHzbSampledWord = 9;
-	// A dispatch's first HZB rejection. Meaningless while the first word is 0.
-	constexpr std::uint32_t kSampleTakenWord = 10;
-	constexpr std::uint32_t kSampleFarthestWord = 11;
-	constexpr std::uint32_t kSampleNearestZWord = 12;
-	constexpr std::uint32_t kSampleUvMinWord = 13;
-	constexpr std::uint32_t kSampleUvMaxWord = 14;
-	constexpr std::uint32_t kSampleMipWord = 15;
-	// Draws phase 2 appended, and objects it brought back.
-	constexpr std::uint32_t kCountDrawnPhaseTwoWord = 17;
-	constexpr std::uint32_t kCountRescuedByPhaseTwoWord = 18;
+	constexpr std::uint32_t kCountDrawnPhaseTwoWord = 7;
+	// Length of depth phase 1's retest list, where phase 2's threads stop.
+	constexpr std::uint32_t kCountRetestsWord = 8;
+	// Phase 1's inputs under a fade root without a member result for this frame.
+	constexpr std::uint32_t kCountMemberStaleWord = 9;
 	// The foliage visibility path (FoliageVisibility.hlsli): numbers and pose groups asked for, objects without room (drawn as before),
 	// pixels listed, IDs that name no draw or vertex, IDs of draws not lit, and the ID check's pixels, those outside their triangle and
 	// those whose triangle is nearer than the depth buffer.
-	constexpr std::uint32_t kCountFoliageNumbersWord = 53;
-	constexpr std::uint32_t kCountFoliagePoseGroupsWord = 54;
-	constexpr std::uint32_t kCountFoliageRasterWord = 55;
-	constexpr std::uint32_t kCountFoliagePixelsWord = 56;
-	constexpr std::uint32_t kCountFoliageBadIdsWord = 57;
-	constexpr std::uint32_t kCountFoliageUnlitWord = 58;
-	constexpr std::uint32_t kCountFoliageCheckedWord = 59;
-	constexpr std::uint32_t kCountFoliageOutsideWord = 60;
-	constexpr std::uint32_t kCountFoliageMissedWord = 61;
+	constexpr std::uint32_t kCountFoliageNumbersWord = 10;
+	constexpr std::uint32_t kCountFoliagePoseGroupsWord = 11;
+	constexpr std::uint32_t kCountFoliageRasterWord = 12;
+	constexpr std::uint32_t kCountFoliagePixelsWord = 13;
+	constexpr std::uint32_t kCountFoliageBadIdsWord = 14;
+	constexpr std::uint32_t kCountFoliageUnlitWord = 15;
+	constexpr std::uint32_t kCountFoliageCheckedWord = 16;
+	constexpr std::uint32_t kCountFoliageOutsideWord = 17;
+	constexpr std::uint32_t kCountFoliageMissedWord = 18;
 	// The check's pixels that something drawn later owns, and per main target how the others differ from the raster draws.
-	constexpr std::uint32_t kCountFoliageHiddenWord = 62;
-	constexpr std::uint32_t kCountFoliageDiffersWord = 63;
-	constexpr std::uint32_t kCountFoliageDifferenceWord = 71;
-	constexpr std::uint32_t kCountFoliageLargestWord = 79;
+	constexpr std::uint32_t kCountFoliageHiddenWord = 19;
+	constexpr std::uint32_t kCountFoliageDiffersWord = 20;
+	constexpr std::uint32_t kCountFoliageDifferenceWord = 28;
+	constexpr std::uint32_t kCountFoliageLargestWord = 36;
 	// One bad ID: its two words, then the draws numbered and the vertices of the draw it names.
-	constexpr std::uint32_t kCountFoliageBadIdWord = 87;
+	constexpr std::uint32_t kCountFoliageBadIdWord = 44;
 	inline constexpr std::uint32_t kZeroCounts[kCountWords] = {};
-	// Inputs tested against the sun, and those that missed every cascade.
-	constexpr std::uint32_t kCountSunTestedWord = 23;
-	constexpr std::uint32_t kCountSunMissedWord = 24;
-	// Inputs in the frustum tested for a fade, and those it hid.
-	constexpr std::uint32_t kCountFadeTestedWord = 25;
-	constexpr std::uint32_t kCountFadeHiddenWord = 26;
-	constexpr std::uint32_t kCountDecalsCulledWord = 21;
-	constexpr std::uint32_t kCountDecalsTestedWord = 22;
-	// The group words are tallies. The draws read their buckets' counts in plainCounts.
-	constexpr std::uint32_t kCountTerrainGroupWord = 28;  // group 1 at word 28, group 2 at word 29
-	constexpr std::uint32_t kCountTerrainNearTestedWord = 30;
-	constexpr std::uint32_t kCountTerrainNearWord = 31;
-	// Colour draws dropped: their set index has no bucket, or the bucket is full. Both must stay 0.
-	constexpr std::uint32_t kCountUnplannedWord = 40;
-	constexpr std::uint32_t kCountBucketOverflowWord = 41;
-	// Length of depth phase 1's retest list, where phase 2's threads stop.
-	constexpr std::uint32_t kCountRetestsWord = 42;
-	// Deferred ranges: inputs tested, in the frustum, rejected by the HZB, and draws dropped for want of a bucket or room.
-	constexpr std::uint32_t kCountDeferredTestedWord = 44;
-	constexpr std::uint32_t kCountDeferredInViewWord = 45;
-	constexpr std::uint32_t kCountDeferredOccludedWord = 46;
-	constexpr std::uint32_t kCountDeferredDroppedWord = 47;
-	// Main phase 1's member stamp rejections: inputs under a fade root without a result for this frame, others without one, and results
-	// that said not visible.
-	constexpr std::uint32_t kCountMemberStaleRootedWord = 48;
-	constexpr std::uint32_t kCountMemberStaleWord = 49;
-	constexpr std::uint32_t kCountMemberRejectedWord = 50;
 	// Phase 2's dispatch reset value. Phase 1 adds one group per 64 retests.
 	inline constexpr std::uint32_t kRetestDispatchReset[4] = { 0, 1, 1, 0 };
 	constexpr const char* kBuildDrawsShader = "SceneRenderer/BuildDrawsCS.hlsl";
@@ -558,35 +529,6 @@ namespace SceneRenderer::Draws
 			}
 		}
 		return true;
-	}
-	/** @brief Where a sphere is, whether the shader rounds each step or fuses them. */
-	enum class CascadeSide : std::uint8_t
-	{
-		Out,
-		Border,  // within the rounding of a plane
-		In
-	};
-	/** @brief InSunCascade's test with a verdict only where rounding can't change it. a_slack takes the least distance inside a plane. */
-	inline CascadeSide SunCascadeSide(const GpuCascade& a_cascade, const float a_centre[3], float a_radius, double& a_slack)
-	{
-		// Three products and three sums: each product's error passes through at most four roundings, of half a unit in the last place each.
-		constexpr double kRounding = 4.0 * 0x1p-24 * (1.0 + 0x1p-20);
-		auto side = CascadeSide::In;
-		a_slack = std::numeric_limits<double>::max();
-		for (std::uint32_t p = 0; p < 12; ++p) {
-			if (!(a_cascade.masks[p / 6] & (1u << (p % 6))))
-				continue;
-			const float* plane = a_cascade.planes[p];
-			const double x = double(plane[0]) * a_centre[0], y = double(plane[1]) * a_centre[1], z = double(plane[2]) * a_centre[2];
-			const double slack = x + y + z - plane[3] + a_radius;
-			const double rounding = kRounding * (std::abs(x) + std::abs(y) + std::abs(z) + std::abs(double(plane[3])));
-			a_slack = (std::min)(a_slack, slack);
-			if (slack < -rounding)
-				return CascadeSide::Out;
-			if (slack <= rounding)
-				side = CascadeSide::Border;
-		}
-		return side;
 	}
 	/** @brief Copied into each draw's sequence by BuildDrawsCS. */
 	struct ShadowSlotEntry

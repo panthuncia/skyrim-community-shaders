@@ -111,7 +111,7 @@ namespace DCLF::Diagnostics
 	void ReadSetParityCopies(const CullLatchWritten& a_written)
 	{
 		auto* host = RenderGraphRuntime::Get().Host();
-		if (a_written.depthOnly || !host)
+		if (!host)
 			return;
 		auto& diagnostics = DrawsState::Get();
 		const auto run = org::host::CurrentRun(*host);
