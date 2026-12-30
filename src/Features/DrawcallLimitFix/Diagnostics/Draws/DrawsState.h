@@ -22,19 +22,6 @@ namespace DCLF::Diagnostics
 			return state;
 		}
 
-		// Plain bucket parity. The epoch being checked, until its copy is read.
-		struct PlainBucketReadback
-		{
-			ColourCopies::Ticket ticket;
-			std::shared_ptr<const PlainBucketPlan> plan;
-			// Per object, the set indices of the payload inputs naming it. Each of its draws must be in the bucket of one of these.
-			ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint32_t>> setsOf;
-			std::uint32_t armedEpoch = 0;  // plainBucketEpochs when armed
-		};
-		std::optional<PlainBucketReadback> plainBuckets;
-		std::optional<ColourCopies::Ticket> plainBucketTicket;  // the committed epoch's copy
-		std::uint32_t plainBucketEpochs = 0;
-
 		BuildDrawsLatch colourLatch{};  // the colour commit's last culling latch
 
 		// Set parity. One snapshot per frame in flight, compared once its copy is read.
