@@ -189,15 +189,10 @@ void SkylightingPasses::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2
 	next->occlusion->DSV()->GetDesc(&dsvDesc);
 	if (dsvDesc.Format != a_dsvFormat)
 		Fatal(fmt::format("the sky occlusion map's depth view is in format {}, the target's is {}", static_cast<int>(dsvDesc.Format), static_cast<int>(a_dsvFormat)));
-	// The reset state every version of the volumes is born in: unit SH (fully unoccluded), no accumulated frames, all 32 history bits
-	// lit so a reset does not fade in, full visibility, unknown coverage.
+	// What readers see is born as the update resets a probe: unit SH (fully unoccluded), full visibility, unknown coverage. The other two
+	// are read only for a probe with history.
 	namespace RF = RenderGraph::Frame;
 	const float unitSH = std::sqrt(4.0f * std::numbers::pi_v<float>);
-	const RF::Birth allBitsLit = RF::Birth::Fill([](std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t a_rows, std::uint32_t a_depth,
-													 std::uint32_t a_rowPitch, std::byte* a_texels) {
-		std::memset(a_texels, 0xFF, static_cast<std::size_t>(a_rowPitch) * a_rows * a_depth);
-		return true;
-	});
 	struct VolumeInfo
 	{
 		std::string_view id;
@@ -209,22 +204,20 @@ void SkylightingPasses::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2
 	const std::array<VolumeInfo, kVolumes> volumes{ {
 		{ kProbeArrayId, DXGI_FORMAT_R16G16B16A16_FLOAT, RF::Birth::Value({ unitSH, 0.0f, 0.0f, 0.0f }), true },
 		{ "Skylighting::AccumFramesArray", DXGI_FORMAT_R8_UINT, RF::Birth::Zero(), false },
-		{ "Skylighting::ShadowBitmask", DXGI_FORMAT_R32_UINT, allBitsLit, false },
+		{ "Skylighting::ShadowBitmask", DXGI_FORMAT_R32_UINT, RF::Birth::Zero(), false },
 		{ kShadowVisibilityId, DXGI_FORMAT_R8_UNORM, RF::Birth::Value({ 1.0f, 1.0f, 1.0f, 1.0f }), true },
 		{ kCoverageId, DXGI_FORMAT_R8_UINT, RF::Birth::Value({ static_cast<float>(Skylighting::COVERAGE_UNKNOWN), 0.0f, 0.0f, 0.0f }), true },
 	} };
-	// No shader reads or writes them in an interior cell, so there each is one texel, and leaving it makes new ones in the reset state.
-	const auto& resets = a_feature.resets;
+	// No shader reads or writes them in an interior cell, so there each is one texel.
 	const std::array<std::uint32_t, 3> extent{ dims[0], dims[1], dims[2] };
 	for (std::size_t i = 0; i < kVolumes; ++i) {
 		next->volumes[i] = RF::DeclareTexture3D(
-			std::string(volumes[i].id), RF::DependsOn(resets, RF::Vars::Interior()),
+			std::string(volumes[i].id), RF::DependsOn(RF::Vars::Interior()),
 			[extent, format = volumes[i].format](const RF::Inputs& a_in) {
 				const auto size = a_in.Get(RF::Vars::Interior()) ? std::array<std::uint32_t, 3>{ 1, 1, 1 } : extent;
 				return CD3D11_TEXTURE3D_DESC(format, size[0], size[1], size[2], 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 			},
-			GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .birth = volumes[i].birth },
-			[&resets](const RF::Inputs& a_in) -> std::uint64_t { return a_in.Get(resets); });
+			GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .birth = volumes[i].birth });
 		if (volumes[i].published)
 			PublishedResources::Publish(*next->volumes[i]);
 	}
@@ -253,9 +246,9 @@ bool SkylightingPasses::VolumesExist() const
 	return IsActive() && !RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::Interior());
 }
 
-bool SkylightingPasses::ZenithReady() const
+bool SkylightingPasses::HasClient() const
 {
-	// The client's key: the adopted revision has the client, so the zenith copy is in the frame's graph.
+	// The client's key.
 	return IsActive() && RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::ShadowCascades()).size.width != 0;
 }
 
@@ -269,18 +262,9 @@ void SkylightingPasses::Update(const Skylighting& a_feature)
 	if (!IsActive())
 		return;
 	ProbeRun run{ .zenith = a_feature.zenithFrame };
-	// Outside, the volumes come with a later revision than the frame that left the interior.
-	if (a_feature.sunMaskDrawn && VolumesExist())
+	if (a_feature.UpdatesProbes())
 		run.shadows = MakeShadows(a_feature);
 	impl->pending.reset();
 	if (run.zenith || run.shadows)
 		impl->pending = run;
-}
-
-void SkylightingPasses::QueueReset(Skylighting& a_feature)
-{
-	if (!IsActive())
-		return;
-	a_feature.resets = a_feature.resets.Get() + 1u;
-	logger::info("[ORG] Skylighting: the probe volumes reset on the render graph (reset {}: new versions with the next revision)", a_feature.resets.Get());
 }

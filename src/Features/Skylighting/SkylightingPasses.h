@@ -17,8 +17,8 @@ namespace GraphResources
 /**
 * @brief Skylighting's per-frame probe update as a compute pass at the Prepass anchor.
 *
-* The five probe volumes are declared on Skylighting's reset count: a reset is a new version of each, born in the reset state. In an
-* interior cell they are one texel (VolumesExist).
+* The five probe volumes are one texel each in an interior cell (VolumesExist). A reset is a flag (Skylighting::probesStale), with which
+* the update writes all of them anew.
 * DCLF's shadow epoch clears and draws the sky occlusion map. Every ZENITH_INTERVAL-th map is the top-down zenith capture, which the update's run
 * first copies into the zenith map. Render thread throughout.
 */
@@ -46,14 +46,12 @@ public:
 	/** @brief Whether the adopted revision has the probe volumes at their size. */
 	bool VolumesExist() const;
 
-	/** @brief Whether this frame's capture may be the zenith one. */
-	bool ZenithReady() const;
+	/** @brief Whether the adopted revision has the client, with its zenith copy and probe update. */
+	bool HasClient() const;
 
 	/** @brief At Prepass on a frame that drew the sky map. The run copies a zenith frame's map before the update. */
 	void Update(const Skylighting& a_feature);
 
-	/** @brief Raises a_feature's reset count, so the next revision makes new versions of the volumes. */
-	void QueueReset(Skylighting& a_feature);
 	~SkylightingPasses();
 
 private:

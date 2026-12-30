@@ -554,26 +554,6 @@ namespace GraphResources
 		{
 			return !a_shape.IsDepth() && a_shape.samples <= 1;
 		}
-
-		/** @brief The writer of a Value or Fill birth. Null for another birth or a format with no encoding. */
-		org::TextureFillWriter BirthWriterOf(const RenderGraph::Frame::Birth& a_birth, const TextureShape& a_shape)
-		{
-			using Kind = RenderGraph::Frame::Birth::Kind;
-			const rhi::Format format = rhi::helpers::ToRHI(a_shape.format);
-			const std::uint32_t bytes = org::services::EncodedTexelBytes(format);
-			if (!bytes)
-				return {};
-			if (a_birth.GetKind() == Kind::Value)
-				return org::services::ValueFillWriter(format, a_birth.GetValue());
-			if (a_birth.GetKind() == Kind::Fill && a_birth.GetFill())
-				return [fill = a_birth.GetFill(), bytes](std::uint32_t a_mip, std::uint32_t a_slice, std::uint32_t a_width, std::uint32_t a_rows, std::uint32_t a_depth,
-						   std::uint32_t a_rowPitch, std::byte* a_destination) {
-					if (a_rowPitch < a_width * bytes)
-						return false;
-					return (*fill)(a_mip, a_slice, a_width, a_rows, a_depth, a_rowPitch, a_destination);
-				};
-			return {};
-		}
 	}
 
 	RenderGraph::Frame::Birth Resource::BirthOf() const
@@ -606,9 +586,7 @@ namespace GraphResources
 		if (kind == Kind::Zero)
 			return std::nullopt;
 		if (!org::services::EncodedTexelBytes(rhi::helpers::ToRHI(shape.format)))
-			return fmt::format("format {} has no texel encoding for a Value or Fill birth", static_cast<int>(shape.format));
-		if (kind == Kind::Fill && !options.birth.GetFill())
-			return std::string("its Fill birth has no function");
+			return fmt::format("format {} has no texel encoding for a Value birth", static_cast<int>(shape.format));
 		return std::nullopt;
 	}
 
@@ -648,7 +626,7 @@ namespace GraphResources
 			return std::runtime_error(fmt::format("{}: no version at {}x{}x{}: {}", name, a_next[0], a_next[1], a_next[2], a_why));
 		};
 		const TextureShape& next = a_plan.shape;
-		// The birth is made before the revision is ready: the uploader zeroes or fills the version on its copy queue. An exported
+		// The birth is made before the revision is ready: the uploader writes the version on its copy queue. An exported
 		// Undefined one is zeroed too, for the D3D11 readers that bind it.
 		using BirthKind = RenderGraph::Frame::Birth::Kind;
 		const bool writable = BirthWritable(next);
@@ -656,12 +634,12 @@ namespace GraphResources
 		if (birth.Writes() && !writable)
 			throw failure("a depth or multisampled texture is born Undefined");
 		const bool uploaderWrites = a_plan.exported && writable;
-		const bool filled = birth.GetKind() == BirthKind::Value || birth.GetKind() == BirthKind::Fill;
+		const bool filled = birth.GetKind() == BirthKind::Value;
 		if (filled) {
-			request.contents = birth.GetKind() == BirthKind::Value ? TextureContents::Value : TextureContents::Fill;
+			request.contents = TextureContents::Value;
 			request.value = birth.GetValue();
 			request.valueFormat = rhi::helpers::ToRHI(next.format);
-			request.fill = BirthWriterOf(birth, next);
+			request.fill = org::services::ValueFillWriter(request.valueFormat, birth.GetValue());
 			if (!request.fill)
 				throw failure("its birth has no texel encoding in its format");
 		} else if (birth.Writes() || uploaderWrites) {
