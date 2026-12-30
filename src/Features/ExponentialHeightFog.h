@@ -39,44 +39,44 @@ public:
 	virtual void LoadSettings(json& o_json) override;
 	virtual void SaveSettings(json& o_json) override;
 
-	/** @brief The settings block the shaders read (the FeatureData copy). Its layout is fixed. */
+	/** @brief The settings block the shaders read (the FeatureData copy). Its layout is fixed. FogGpuBlock fills every member. */
 	struct alignas(16) GpuSettings
 	{
-		uint enabled = 0;
-		uint useDynamicCubemaps = 1;
-		float startDistance = 0.0f;
-		float fogHeight = 0.0f;
-		float fogHeightFalloff = 0.2f;
-		float fogDensity = 0.005f;
-		float fogHeight2 = 0.0f;
-		float fogHeightFalloff2 = 0.2f;
-		float fogDensity2 = 0.0f;
-		float directionalInscatteringMultiplier = 1.0f;
-		float directionalInscatteringAnisotropy = 0.2f;
-		uint useSkyIBL = 1;
-		float4 inscatteringTint = { 1.0f, 1.0f, 1.0f, 1.0f };
-		float cubemapMipLevel = 8.0f;
-		float sunlightAttenuationAmount = 1.0f;
-		uint respectVanillaFogFade = 0;
-		uint disableVanillaFog = 1;
-		float4 fogInscatteringColor = { 0.0f, 0.0f, 0.0f, 1.0f };
-		float originalFogColorAmount = 0.0f;
-		uint volumetricFogEnabled = 0;
-		float volumetricFogStartDistance = 0.0f;
-		float volumetricFogNearFadeInDistance = 1000.0f;
-		float4 volumetricFogAlbedo = { 1.0f, 1.0f, 1.0f, 1.0f };
-		float4 volumetricFogEmissive = { 0.0f, 0.0f, 0.0f, 0.0f };
-		float volumetricDirectionalScatteringIntensity = 1.0f;
-		float volumetricSkyLightingIntensity = 1.0f;
-		float volumetricFogScatteringDistribution = 0.2f;
-		float volumetricFogExtinctionScale = 1.0f;
-		float volumetricLocalLightScatteringIntensity = 1.0f;
-		float volumetricFogNoiseScale = 0.0f;  // noise frequency per unit; 0 = disabled
-		float volumetricFogNoiseThreshold = 0.5f;
-		float pad3 = 0.0f;
-		float3 volumetricFogNoiseVelocity = { 0.0f, 0.0f, 0.0f };
-		float pad0 = 0.0f;
-		float4 originalFogColorOverride = { 1.0f, 1.0f, 1.0f, 0.0f };  // rgb = replaces the weather fog colour, a = blend amount
+		uint enabled;
+		uint useDynamicCubemaps;
+		float startDistance;
+		float fogHeight;
+		float fogHeightFalloff;
+		float fogDensity;
+		float fogHeight2;
+		float fogHeightFalloff2;
+		float fogDensity2;
+		float directionalInscatteringMultiplier;
+		float directionalInscatteringAnisotropy;
+		uint useSkyIBL;
+		float4 inscatteringTint;
+		float cubemapMipLevel;
+		float sunlightAttenuationAmount;
+		uint respectVanillaFogFade;
+		uint disableVanillaFog;
+		float4 fogInscatteringColor;
+		float originalFogColorAmount;
+		uint volumetricFogEnabled;
+		float volumetricFogStartDistance;
+		float volumetricFogNearFadeInDistance;
+		float4 volumetricFogAlbedo;
+		float4 volumetricFogEmissive;
+		float volumetricDirectionalScatteringIntensity;
+		float volumetricSkyLightingIntensity;
+		float volumetricFogScatteringDistribution;
+		float volumetricFogExtinctionScale;
+		float volumetricLocalLightScatteringIntensity;
+		float volumetricFogNoiseScale;  // noise frequency per unit; 0 = disabled
+		float volumetricFogNoiseThreshold;
+		float pad3;
+		float3 volumetricFogNoiseVelocity;
+		float pad0;
+		float4 originalFogColorOverride;  // rgb = replaces the weather fog colour, a = blend amount
 	};
 	STATIC_ASSERT_ALIGNAS_16(GpuSettings);
 	static_assert(sizeof(GpuSettings) == 208);

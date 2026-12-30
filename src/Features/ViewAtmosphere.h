@@ -29,25 +29,25 @@ public:
 	/** @brief Restores shared volume quality defaults. */
 	void RestoreDefaultSettings() override;
 	void SetupResources() override;
-	/** @brief FeatureData's block. Its layout is fixed. */
+	/** @brief FeatureData's block. Its layout is fixed. AtmosphereGpuBlock fills every member. */
 	struct alignas(16) GpuSettings
 	{
-		uint enabled = 1;
-		uint nearPixelSize = 16;
-		uint nearSlices = 64;
-		uint middlePixelSize = 64;
-		uint middleSlices = 32;
-		uint distantPixelSize = 32;
-		uint distantSlices = 64;
-		uint historyMissSamples = 4;
-		float nearRange = 8000.0f;
-		float localRange = 60000.0f;
-		float historyWeight = 0.96f;
-		float sampleJitter = 0.0f;
-		float shadowBias = 0.002f;
-		float depthDistribution = 8.0f;
-		float lookupJitter = 1.0f;
-		float padding = 0.0f;
+		uint enabled;
+		uint nearPixelSize;
+		uint nearSlices;
+		uint middlePixelSize;
+		uint middleSlices;
+		uint distantPixelSize;
+		uint distantSlices;
+		uint historyMissSamples;
+		float nearRange;
+		float localRange;
+		float historyWeight;
+		float sampleJitter;
+		float shadowBias;
+		float depthDistribution;
+		float lookupJitter;
+		float padding;
 	};
 	STATIC_ASSERT_ALIGNAS_16(GpuSettings);
 	static_assert(sizeof(GpuSettings) == 64);

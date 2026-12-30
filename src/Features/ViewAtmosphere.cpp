@@ -58,6 +58,7 @@ namespace
 		CS::GpuField<&AtmosphereCpu::shadowBias, &AtmosphereGpu::shadowBias>,
 		CS::GpuField<&AtmosphereCpu::depthDistribution, &AtmosphereGpu::depthDistribution>,
 		CS::GpuField<&AtmosphereCpu::lookupJitter, &AtmosphereGpu::lookupJitter>>;
+	static_assert(AtmosphereGpuBlock::kMappedBytes == sizeof(AtmosphereGpu) - sizeof(AtmosphereGpu::padding), "an atmosphere constant has no entry in the map");
 }
 
 ViewAtmosphere::GpuSettings ViewAtmosphere::GetCommonBufferData() const
