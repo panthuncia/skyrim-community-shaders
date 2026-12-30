@@ -8,9 +8,9 @@
 /**
  * @brief The copy group: where CS's workers run one game update's jobs on its game state.
  *
- * A group collects members from the game half's start (Open) to the update's game-side end (Seal). It starts at the render-safe barrier
- * (Scheduling::EngineJobs), or at once in an update without frame jobs. The members read the simulation publication and CS's mirrors, not the engine's
- * scene, so neither the engine's later writers (stages 5-9, started at the seal) nor the update's end wait for them.
+ * A group collects members from the game half's start (Open) to the update's game-side end (Seal), and starts at once. The members read the simulation
+ * publication and CS's mirrors, not the engine's scene, so they need no point in the frame jobs, and neither the engine's later writers (stages 5-9,
+ * started at the seal) nor the update's end wait for them.
  *
  * A group outside Main::Update (a loading screen's or a cell change's frame) starts at once and is sealed by the next update's Open.
  */
