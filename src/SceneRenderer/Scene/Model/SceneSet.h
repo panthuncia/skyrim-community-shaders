@@ -43,6 +43,8 @@ namespace SceneRenderer
 		ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint8_t> pending;
 		// What a component keeps out of the picture (Api::kVetoHold, kVetoObserve). It has no phases, and nobody else may draw it either.
 		ankerl::unordered_dense::set<const RE::BSGeometry*> vetoed;
+		// Roots whose kHidden bit is a component's own doing (MarkRoot). It does not hide them from the picture.
+		ankerl::unordered_dense::set<const void*> ownHidden;
 		std::uint32_t frame = 0;
 		std::uint8_t drawn = 0;  // the phases DCLF draws this frame (a member's phases are within them)
 

@@ -48,7 +48,9 @@ namespace DCLF::Features::Lod::Gates
 				a_context.Requeue(a_geometry, std::uint8_t(Api::kRequeueReevaluate | Api::kRequeueSlots));
 			} else {
 				gate->second.outgoingGeometries.insert(geometry);
-				// The flip will hold it out again.
+				// The flip will hold it out again. A gate that a swap ended after its flip may hold it out now.
+				if (a_context.TrackedStateOf(a_geometry).veto == Api::kVetoHold)
+					a_context.Requeue(a_geometry, Api::kRequeueSlots);
 				a_context.SetEntryVeto(a_geometry, 0);
 			}
 		}
@@ -229,7 +231,7 @@ namespace DCLF::Features::Lod::Gates
 				const auto entry = a_context.TrackedStateOf(geometry);
 				if (!entry.tracked)
 					continue;
-				// Held out until a LOD drain after the flip's release detaches it.
+				// Held out until a LOD drain detaches it.
 				a_context.SetEntryVeto(geometry, Api::kVetoHold);
 			}
 			gate.state = LodGate::State::Flipped;

@@ -29,7 +29,7 @@ namespace DCLF::Features::Lod::Gates
 		return a_from && a_to > a_from ? static_cast<double>(a_to - a_from) / 1.0e6 : 0.0;
 	}
 
-	/** @brief Published as the component's delta. The frame that installs that publication releases it. */
+	/** @brief Published as the component's delta. The frame that installs that publication passes it on to the engine side. */
 	struct GateFlip
 	{
 		std::uint64_t token = 0;
@@ -41,7 +41,7 @@ namespace DCLF::Features::Lod::Gates
 		enum class State : std::uint8_t
 		{
 			Open,     // incoming not in the set, outgoing still members
-			Flipped,  // incoming applied, outgoing held out until the outcome arrives
+			Flipped,  // incoming applied, outgoing held out. The marks stay until the engine side has shown the one and released the other
 		};
 		State state = State::Open;
 		std::vector<const void*> incoming, outgoing;  // root keys, minus those detached since
@@ -101,12 +101,6 @@ namespace DCLF::Features::Lod::Gates
 	void Take(const Api::CoordinatorComponentContext& a_context);
 	void ApplyOutcomes(const Api::CoordinatorComponentContext& a_context);
 	void Forgot(const Api::CoordinatorComponentContext& a_context, const void* a_entry);
-
-	/**
-	 * @brief Game thread, in the game half. Calls LodGates::Flip for each flip the installed
-	 * publications carry, so the swap shows in the first frame whose claims cover it.
-	 */
-	void Adopt(const Api::AdoptionContext& a_context);
 
 	struct GateWait
 	{

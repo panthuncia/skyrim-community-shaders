@@ -934,8 +934,13 @@ The main view's alpha-tested trees are lit in compute from IDs too (`Features/Fo
 
 #### LOD gates: the scene side
 
-The engine swaps LOD blocks at once, and DCLF needs some frames to bind the new ones. `Features/Lod/LodGates.h` holds the swap: the frame that adopts a
-publication with claims for all incoming geometry flips the gate.
+The engine swaps LOD blocks at once, and DCLF needs some frames to bind the new ones. `Features/Lod/LodGates.h` keeps the old blocks from being released and
+hides the new ones. The scene (`Features/Lod/LodGateComponent.h`) decides the swap: it keeps the new geometry out until all of it is ready, and one publication
+brings it in and takes the old out. The engine side follows at the LOD drain after that publication was adopted: it shows the new blocks and releases the old.
+
+- Until then the engine's hidden bit says nothing about either block. The claims name what a gate keeps out (`SetSnapshot::vetoed`) and the roots that only a
+  gate hides (`ownHidden`). Code that draws engine objects itself, such as the water draws, goes by these.
+- The map, a cache flush, a worldspace unload and a full rebuild end every gate at once, before the engine's own work.
 
 ## Views
 
