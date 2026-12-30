@@ -44,6 +44,7 @@ namespace SceneRenderer
 		Placements,
 		Palettes,
 		Shading,
+		// Null when no late pose is registered.
 		PlacementsLate,
 		PalettesLate,
 		Count

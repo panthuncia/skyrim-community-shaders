@@ -10,6 +10,7 @@
 #include "Snapshot/EngineReads.h"
 
 #include "SceneRenderer/Extensions/DepthPyramid.h"
+#include "SceneRenderer/Extensions/LatePoses.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Extensions/VertexStreams.h"
@@ -708,8 +709,10 @@ namespace SceneRenderer
 			fv[std::size_t(FrameValueBuffer::Placements)] = make(objects, sizeof(BindlessPlacement), "cs.dclf.frame-values.placements");
 			fv[std::size_t(FrameValueBuffer::Palettes)] = make(paletteRows, sizeof(FrameValues::PaletteRow), "cs.dclf.frame-values.palettes");
 			fv[std::size_t(FrameValueBuffer::Shading)] = make(objects, sizeof(BindlessShading), "cs.dclf.frame-values.shading");
-			fv[std::size_t(FrameValueBuffer::PlacementsLate)] = make(objects, sizeof(BindlessPlacement), "cs.dclf.frame-values.placements.late");
-			fv[std::size_t(FrameValueBuffer::PalettesLate)] = make(paletteRows, sizeof(FrameValues::PaletteRow), "cs.dclf.frame-values.palettes.late");
+			if (!Extensions::LatePoses().empty()) {
+				fv[std::size_t(FrameValueBuffer::PlacementsLate)] = make(objects, sizeof(BindlessPlacement), "cs.dclf.frame-values.placements.late");
+				fv[std::size_t(FrameValueBuffer::PalettesLate)] = make(paletteRows, sizeof(FrameValues::PaletteRow), "cs.dclf.frame-values.palettes.late");
+			}
 			// Sized at the first seal.
 			const auto pools = Extensions::RegisteredRowSets();
 			buffers->framePools.clear();
@@ -730,17 +733,10 @@ namespace SceneRenderer
 		auto& layout = latches.main;
 		if (!latches.mainLaidOut)
 			return;
-		const auto grow = [](std::uint32_t& a_held, std::uint32_t a_wanted, std::uint32_t a_least, const char* a_what) {
-			if (a_wanted <= a_held)
-				return;
-			const std::uint32_t grown = org::services::GrowthPolicy::Doubling(a_least).NextAs(a_held, a_wanted);
-			logger::info("[DCLF] {}: {} grown to {}", a_what, a_held, grown);
-			a_held = grown;
-		};
-		grow(layout.plainMapWords, a_plainMapWords, 256, "words in the main latch's bucket map");
-		grow(layout.buckets, a_buckets, 64, "Z-prepass buckets in the main latch");
-		grow(layout.cascades, a_cascades, 1, "sun cascades in the main latch");
-		grow(layout.shadowVolumes, a_shadowVolumes, 1, "local shadow light volumes in the main latch");
+		GrowTo(layout.plainMapWords, a_plainMapWords, "words in the main latch's bucket map", 256);
+		GrowTo(layout.buckets, a_buckets, "Z-prepass buckets in the main latch", 64);
+		GrowTo(layout.cascades, a_cascades, "sun cascades in the main latch");
+		GrowTo(layout.shadowVolumes, a_shadowVolumes, "local shadow light volumes in the main latch");
 	}
 
 	void ShareDrawArgs(ShadowResources& a_state, std::span<const ShadowViewLayout> a_placements)
