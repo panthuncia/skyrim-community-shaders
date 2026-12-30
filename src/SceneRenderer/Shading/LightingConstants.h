@@ -84,8 +84,8 @@ namespace SceneRenderer
 	/** @brief Whether they agree in everything a DCLF_BINDLESS draw reads. */
 	bool SameBindlessGeometry(const GeometryConstants& a_a, const GeometryConstants& a_b);
 
-	/** @brief Fills in the fog that a_written lacks. */
-	void MergeFrameFog(const TechniqueConstants& a_technique, FrameFog& a_out, std::uint32_t& a_written);
+	/** @brief The fog as the engine's SetupTechnique makes it. The engine leaves FogFarColor's w as whatever was on its stack, so a_out keeps its own. */
+	void WriteFrameFog(const TechniqueInputs& a_inputs, FrameFog& a_out);
 	/** @brief A technique row keeps the fog it was made with. */
 	void KeepTechniqueFog(const TechniqueConstants& a_from, TechniqueConstants& a_to);
 

@@ -166,29 +166,13 @@ namespace SceneRenderer
 		}
 
 		if (a_inputs.fog) {
+			FrameFog fog{};
+			WriteFrameFog(a_inputs, fog);
 			const auto& vsLayout = LightingVSLayout();
-			const auto& psLayout = LightingPSLayout();
-			float* param = &a_out.vs.floats[vsLayout.offset[kVSFogParam]];
-			if (a_inputs.fogFar != 0.0f || a_inputs.fogNear != 0.0f) {
-				const float inverseRange = 1.0f / (a_inputs.fogFar - a_inputs.fogNear);
-				param[0] = inverseRange * a_inputs.fogNear;
-				param[1] = inverseRange;
-				param[2] = a_inputs.fogPower;
-				param[3] = a_inputs.fogClamp;
-			} else {
-				param[0] = 5000000.0f;
-				param[1] = 0.1f;
-				param[2] = 1.0f;
-				param[3] = 0.0f;
-			}
-			const float nearColor[4] = { a_inputs.fogNearColor[0], a_inputs.fogNearColor[1], a_inputs.fogNearColor[2], a_inputs.invFrameBufferRange };
-			std::memcpy(&a_out.vs.floats[vsLayout.offset[kVSFogNearColor]], nearColor, sizeof(nearColor));
-			std::memcpy(&a_out.ps.floats[psLayout.offset[kPSFogColor]], nearColor, sizeof(nearColor));
-			// The engine leaves FogFarColor's w as whatever was on its stack.
-			float* farColor = &a_out.vs.floats[vsLayout.offset[kVSFogFarColor]];
-			farColor[0] = a_inputs.fogFarColor[0];
-			farColor[1] = a_inputs.fogFarColor[1];
-			farColor[2] = a_inputs.fogFarColor[2];
+			std::memcpy(&a_out.vs.floats[vsLayout.offset[kVSFogParam]], &fog[0], 4 * sizeof(float));
+			std::memcpy(&a_out.vs.floats[vsLayout.offset[kVSFogNearColor]], &fog[4], 4 * sizeof(float));
+			std::memcpy(&a_out.vs.floats[vsLayout.offset[kVSFogFarColor]], &fog[8], 3 * sizeof(float));
+			std::memcpy(&a_out.ps.floats[LightingPSLayout().offset[kPSFogColor]], &fog[4], 4 * sizeof(float));
 		}
 
 		float* clamp = &a_out.ps.floats[LightingPSLayout().offset[kPSColourOutputClamp]];
