@@ -245,8 +245,7 @@ namespace RenderGraph::Engine::Tripwire
 		ID3D11DeviceContext* twForeign = nullptr;                                                                     \
 		if constexpr (::RenderGraph::Engine::Tripwire::ForeignDraws::Forwards(#Name))                                 \
 			twForeign = ::RenderGraph::Engine::Tripwire::ForeignDraws::For(twCaller,                                  \
-				::RenderGraph::Engine::Tripwire::ForeignDraws::Draws(#Name),                                          \
-				::RenderGraph::Engine::Tripwire::ForeignDraws::Dispatches(#Name));                                    \
+				::RenderGraph::Engine::Tripwire::ForeignDraws::CallOf(#Name));                                        \
 		else if constexpr (::RenderGraph::Engine::Tripwire::ForeignDraws::Reads(#Name))                               \
 			twForeign = ::RenderGraph::Engine::Tripwire::ForeignDraws::Reader(twCaller,                               \
 				::RenderGraph::Engine::Tripwire::ForeignDraws::ReadsTargets(#Name));                                  \

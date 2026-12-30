@@ -234,9 +234,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			winrt::com_ptr<ID3D11DeviceContext> context;
 			bool touched = false;                                // the context may not have the state a frame starts with
 			bool work = false;                                   // the open list holds more than binds
-			bool drew = false;                                   // of that, draws, clears or copies
-			bool dispatched = false;                             // of that, dispatches (RunCompute)
-			bool own = false;                                    // of that, work on the plugin's own resources
 			bool framed = false;                                 // the thread reaches frame boundaries (EndThreadFrame)
 			bool ran = false;                                    // lists ran since the last Flush
 			bool poisoned = false;                               // PoisonList: the list doesn't run, and the boundary drops it
@@ -245,20 +242,15 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			winrt::com_ptr<ID3D11BlendState> blend;  // as the plugin bound it (ApplyBlend)
 			std::array<float, 4> blendFactor{ 1.0f, 1.0f, 1.0f, 1.0f };
 			UINT sampleMask = 0xffffffffu;
-			bool onOverlay = true;  // render target 0 is the overlay
-			// What draws write with the targets bound now.
-			bool overlayTarget = true;
+			bool onOverlay = true;       // render target 0 is the overlay
+			bool overlayTarget = true;   // one of the targets is the overlay
 			bool overlayUnbound = true;  // the overlay is the target, but isn't made and bound before something needs it (BindOverlay)
-			bool ownTarget = false;
-			bool ownViews = false;  // unordered access views bound with the targets
-			bool streamOutput = false;
 			std::shared_ptr<const Overlay> overlay;
 			bool drawn = false;     // the overlay holds draws that no ring has, run or not
 			bool clears = false;    // the first of them is in the open list
 			bool setAside = false;  // before has a picture of this frame
 			std::size_t bytes = 0;
 			std::vector<Readbacks::Write> readbacks;
-			std::vector<ID3D11Resource*> mapped;            // what maps closed in the open list write
 			std::vector<EngineMirrors::MirrorPtr> mirrors;  // engine textures read since the boundary
 			std::vector<ID3D11Resource*> writes;            // what was written since the boundary (WatchSideTexture)
 
@@ -681,7 +673,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			a_record.blendFactor.fill(1.0f);
 			a_record.sampleMask = 0xffffffffu;
 			a_record.onOverlay = a_record.overlayTarget = a_record.overlayUnbound = a_overlay;
-			a_record.ownTarget = a_record.ownViews = a_record.streamOutput = false;
 		}
 
 		/** @brief After ClearState: the state a frame starts with. */
@@ -753,8 +744,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			Piece piece;
 			if (std::exchange(a_record.work, false) && FAILED(a_record.context->FinishCommandList(TRUE, piece.list.put())))
 				piece.list = nullptr;
-			a_record.drew = a_record.dispatched = a_record.own = false;
-			a_record.mapped.clear();
 			piece.bytes = std::exchange(a_record.bytes, 0);
 			piece.readbacks = std::exchange(a_record.readbacks, {});
 			piece.clears = std::exchange(a_record.clears, false);
@@ -796,8 +785,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				// Without the list that clears the overlay, it still holds an older picture.
 				if (std::exchange(a_record.clears, false))
 					a_record.drawn = false;
-				a_record.work = a_record.drew = a_record.dispatched = a_record.own = false;
-				a_record.mapped.clear();
+				a_record.work = false;
 				a_record.bytes = 0;
 			} else
 				a_record.context->ClearState();
@@ -822,12 +810,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			BindOverlay(a_record);
 			if (a_record.overlay && !std::exchange(a_record.drawn, true))
 				a_record.clears = true;
-		}
-
-		/** @brief Before a clear, copy or update of the plugin's own resources is recorded. */
-		void NoteOwnWrite(ThreadRecord& a_record)
-		{
-			a_record.touched = a_record.work = a_record.drew = a_record.own = true;
 		}
 
 		void UseMirror(ThreadRecord& a_record, const EngineMirrors::MirrorPtr& a_mirror)
@@ -886,16 +868,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			}
 			t_record = record;
 			return record->context ? record.get() : nullptr;
-		}
-
-		// Tags a buffer that a thread's draws read with the thread's record, which is only compared.
-		constexpr GUID kDrawBufferTag{ 0x2f4d9a83, 0x71c6, 0x4be2, { 0xa5, 0x0d, 0x93, 0x1f, 0x68, 0xe7, 0x2c, 0x4a } };
-
-		bool DrawsRead(const ThreadRecord& a_record, ID3D11Resource* a_resource)
-		{
-			const ThreadRecord* tag = nullptr;
-			UINT size = sizeof(tag);
-			return a_resource && SUCCEEDED(a_resource->GetPrivateData(kDrawBufferTag, &size, &tag)) && size == sizeof(tag) && tag == &a_record;
 		}
 
 		bool OwnDynamic(ID3D11Resource* a_resource)
@@ -967,36 +939,32 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		return record->context.get();
 	}
 
-	ID3D11DeviceContext* For(const void* a_caller, bool a_draws, bool a_dispatches)
+	ID3D11DeviceContext* For(const void* a_caller, Call a_call)
 	{
 		auto* const record = RecordFor(a_caller);
 		if (!record)
 			return nullptr;
 		LimitOpen(*record);
+		// The plugin's own list may draw on the back buffer it got.
+		if ((a_call == Call::Draw && record->overlayTarget) || a_call == Call::List)
+			NoteOverlayDraw(*record);
 		record->touched = true;
-		if (a_draws) {
-			const bool own = record->ownTarget || record->ownViews || record->streamOutput;
-			if (record->overlayTarget || !own)
-				NoteOverlayDraw(*record);
-			record->own |= own;
-			record->work = record->drew = true;
-		} else if (a_dispatches)
-			record->work = record->own = record->dispatched = true;
+		record->work |= a_call != Call::State;
 		record->bytes += kCallBytes;
 		return record->context.get();
 	}
 
-	void RunCompute()
+	void RunOpenList()
 	{
-		// A list that draws, or reads engine textures that only a present copies, keeps its place in the thread's frame.
-		if (auto* const record = t_record.get(); record && record->dispatched && !record->drew && record->mirrors.empty() && !record->queued.load(std::memory_order_acquire))
+		if (auto* const record = t_record.get(); record && record->context)
 			RunList(*record);
 	}
 
+	bool WaitsForPresent() { return t_record && t_record->queued.load(std::memory_order_acquire) != 0; }
+
 	void EndWorkerList()
 	{
-		RunCompute();
-		if (auto* const record = t_record.get(); record && record->context && !record->framed && record->maps.empty() && !RunList(*record))
+		if (auto* const record = t_record.get(); record && record->context && record->maps.empty() && !RunList(*record) && !record->framed)
 			ResetContext(*record);
 	}
 
@@ -1014,35 +982,23 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				return;
 		} else
 			mirror = EngineMirrors::Of(a_source);
-		RunCompute();
-		auto* record = t_record.get();
-		// An overlay writes one constant buffer before each of its draws, so the update goes between them.
-		if (!a_source && record && !record->poisoned && DrawsRead(*record, a_destination) && RecordFor(a_caller)) {
-			LimitOpen(*record);
-			record->touched = record->work = true;
-			record->bytes += kCallBytes;
-			if (std::ranges::find(record->mapped, a_destination) == record->mapped.end())
-				record->mapped.push_back(a_destination);
-			NoteListWriteOf(a_destination);
-			context = record->context.get();
-			recorded = true;
-			return;
-		}
 		// A poisoned list is dropped, so this work doesn't go into it.
-		const bool waits = record && !record->poisoned &&
-		                   (record->own || record->queued.load(std::memory_order_acquire) || (a_source && std::ranges::find(record->mapped, a_source) != record->mapped.end()));
-		if (!mirror && !waits) {
+		if (const auto* const record = t_record.get();
+			!mirror && !(record && !record->poisoned && (record->work || record->queued.load(std::memory_order_acquire)))) {
 			context = side->immediate.get();
 			return;
 		}
-		record = RecordFor(a_caller);
+		auto* const record = RecordFor(a_caller);
 		if (!record)
 			return;
 		LimitOpen(*record);
 		UseMirror(*record, mirror);
-		NoteOwnWrite(*record);
+		record->touched = record->work = true;
 		record->bytes += kCallBytes;
-		if (auto write = Readbacks::Recorded(*side, a_destination); write.readback)
+		// A copy that waits for a present. Any other has run when the plugin maps the resource (Map).
+		if (record->mirrors.empty() && !record->queued.load(std::memory_order_acquire))
+			Readbacks::WrittenAtOnce(a_destination);
+		else if (auto write = Readbacks::Recorded(*side, a_destination); write.readback)
 			record->readbacks.push_back(std::move(write));
 		NoteListWriteOf(a_destination);
 		context = record->context.get();
@@ -1102,7 +1058,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			UINT count = 0;
 			ID3D11DepthStencilView* depth = nullptr;
 			ID3D11RenderTargetView* overlay = nullptr;
-			bool own = false;  // one of the plugin's own views is among them
 		};
 
 		void ResolveTargets(ThreadRecord& a_record, ListTargets& a_out, UINT a_count, ID3D11RenderTargetView* const* a_views, ID3D11DepthStencilView* a_depth)
@@ -1117,7 +1072,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 					a_out.views[i] = a_out.overlay;
 				} else {
 					a_out.views[i] = a_views[i];
-					a_out.own |= a_views[i] != nullptr;
 					NoteListWrite(a_views[i]);
 				}
 			}
@@ -1129,15 +1083,12 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				UseMirror(a_record, used);
 			}
 			a_out.depth = depth;
-			if (!a_out.own && !a_out.overlay)
-				a_out.own = depth != nullptr;
 		}
 
 		void TargetsBound(ThreadRecord& a_record, const ListTargets& a_targets)
 		{
 			a_record.overlayTarget = a_targets.overlay != nullptr;
 			a_record.overlayUnbound = false;
-			a_record.ownTarget = a_targets.own;
 			if (const bool onOverlay = IsOverlay(a_targets.views[0]); std::exchange(a_record.onOverlay, onOverlay) != onOverlay && a_record.blend)
 				ApplyBlend(a_record.context.get(), a_record);
 		}
@@ -1150,7 +1101,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		ResolveTargets(record, targets, a_count, a_views, a_depth);
 		a_context->OMSetRenderTargets(targets.count, a_views ? targets.views.data() : nullptr, targets.depth);
 		TargetsBound(record, targets);
-		record.ownViews = false;
 	}
 
 	void SetRenderTargetsAndViews(ID3D11DeviceContext* a_context, UINT a_count, ID3D11RenderTargetView* const* a_views, ID3D11DepthStencilView* a_depth,
@@ -1160,8 +1110,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		if (a_uavs && a_uavCount != D3D11_KEEP_UNORDERED_ACCESS_VIEWS)
 			for (UINT i = 0; i < a_uavCount && i < D3D11_1_UAV_SLOT_COUNT; ++i)
 				NoteListWrite(a_uavs[i]);
-		if (a_uavCount != D3D11_KEEP_UNORDERED_ACCESS_VIEWS)
-			record.ownViews = a_uavs && std::any_of(a_uavs, a_uavs + (std::min)(a_uavCount, static_cast<UINT>(D3D11_1_UAV_SLOT_COUNT)), [](const auto* a_view) { return a_view != nullptr; });
 		if (a_count == D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL) {
 			BindOverlay(record);
 			return a_context->OMSetRenderTargetsAndUnorderedAccessViews(a_count, nullptr, nullptr, a_uavStart, a_uavCount, a_uavs, a_initialCounts);
@@ -1202,18 +1150,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			*a_sampleMask = record ? record->sampleMask : 0xffffffffu;
 	}
 
-	void NoteDrawBuffer(ID3D11Buffer* a_buffer)
-	{
-		const auto* const record = t_record.get();
-		if (!record || !a_buffer || IsHandle(a_buffer))
-			return;
-		// Updates only write buffers of default usage.
-		D3D11_BUFFER_DESC desc{};
-		a_buffer->GetDesc(&desc);
-		if (desc.Usage == D3D11_USAGE_DEFAULT && !DrawsRead(*record, a_buffer))
-			(void)a_buffer->SetPrivateData(kDrawBufferTag, sizeof(record), &record);
-	}
-
 	void NoteStateReset()
 	{
 		if (auto* const record = t_record.get())
@@ -1230,26 +1166,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			record->work |= record->drawn;
 			return OverlayTarget(*record);
 		}
-		NoteOwnWrite(*record);
+		record->work = true;
 		return a_view;
-	}
-
-	void NoteOwnClear()
-	{
-		if (auto* const record = t_record.get())
-			NoteOwnWrite(*record);
-	}
-
-	void NoteKept()
-	{
-		if (auto* const record = t_record.get())
-			record->work = true;
-	}
-
-	void NoteStreamOutput(bool a_bound)
-	{
-		if (auto* const record = t_record.get())
-			record->streamOutput = a_bound;
 	}
 
 	void ClearState(ID3D11DeviceContext* a_context)
@@ -1264,8 +1182,10 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	{
 		if (!IsForeign(a_caller))
 			return false;
-		if (a_type == D3D11_MAP_READ)
+		if (a_type == D3D11_MAP_READ) {
+			RunOpenList();
 			return !IsHandle(a_resource) && Readbacks::Map(*Side(), JudgedCaller(a_caller), a_resource, a_subresource, a_type, a_flags, a_out, a_result);
+		}
 		if ((a_type != D3D11_MAP_WRITE_DISCARD && a_type != D3D11_MAP_WRITE_NO_OVERWRITE) || !OwnDynamic(a_resource))
 			return false;
 		auto* record = Record();
@@ -1298,8 +1218,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		record->maps.erase(open);
 		record->context->Unmap(a_resource, a_subresource);
 		NoteListWriteOf(a_resource);
-		if (std::ranges::find(record->mapped, a_resource) == record->mapped.end())
-			record->mapped.push_back(a_resource);
 		LimitOpen(*record);
 		return true;
 	}

@@ -58,16 +58,16 @@ What a plugin sees:
   itself wait for the calling thread.
 - **Writing the scene does not work.** A plugin's copy, update or clear into an engine texture is dropped: outside the render graph it would run at
   the wrong point of the frame. An effect that writes its result into the engine's main target therefore does not show.
-- **Reading a draw back in the same frame does not work** when the draw goes through the engine. It runs when the frame ends.
+- **Reading a draw back in the same frame does not work** when the engine makes the draw. It runs later. A plugin's own draws have run when it maps a
+  copy of them, so a map without `D3D11_MAP_FLAG_DO_NOT_WAIT` waits for the GPU as on plain D3D11.
 - **Only blends that layer by alpha are exact.** The overlay is laid over the picture by its alpha, so a blend that adds or multiplies acts on the
   overlay and not on the scene.
-- **Queries around draws measure nothing.** An occlusion, statistics or timestamp query is answered at once, and the draws between its begin and end
-  run when the frame ends, so an occlusion query finds no samples.
+- **Queries around draws that read an engine texture measure nothing.** The query is answered at once, and those draws run at the next present.
 - `CreateDeferredContext` fails on D3D12, because D3D11On12 crashes with such lists. It works on Vulkan
   for the plugin's own objects and the texture from the swap chain's `GetBuffer`. Engine objects are not translated there, and binding one crashes.
   The log names each plugin that makes such a context.
-- **Constant, vertex and index buffers keep their order.** An `UpdateSubresource` between two draws acts between them. An update of a texture runs
-  before the draws on the overlay that were recorded since the last list ran.
+- **Copies, updates and draws keep their order.** An `UpdateSubresource` or a copy between two draws of a thread acts between them. With nothing recorded
+  before it in the thread's frame, it runs at once.
 - The swap chain's frame statistics fail with `DXGI_ERROR_INVALID_CALL`.
 - The swap chain is always borderless, and `ResizeBuffers` to another size from a Present hook is refused.
 
