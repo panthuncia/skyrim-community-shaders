@@ -9,6 +9,8 @@
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "TextureStreaming/Streamer.h"
 
+#include <fmt/ranges.h>
+
 #include <algorithm>
 #include <cmath>
 #include <span>
@@ -75,21 +77,21 @@ namespace DCLF::Diagnostics
 
 		if (rows) {
 			std::uint32_t checked = 0;
-			Finding notFinite{ "not finite" }, far{ "far from any worldspace" };
+			Finding notFinite{ "not finite" }, distant{ "far from any worldspace" };
 			for (std::uint32_t slot = 0; slot < slots && slot < rows->size(); ++slot) {
 				const auto& row = (*rows)[slot];
 				if (!live(slot) || row.bound[3] == kHiddenBoundRadius)
 					continue;
 				++checked;
-				CheckTransform(std::span<const float, 12>(row.world, 12), notFinite, far, [&] { return Who(tables, slot); });
+				CheckTransform(std::span<const float, 12>(row.world, 12), notFinite, distant, [&] { return Who(tables, slot); });
 			}
-			text += fmt::format("\n[placement rows] {} checked\n", checked) + notFinite.Text() + far.Text();
+			text += fmt::format("\n[placement rows] {} checked\n", checked) + notFinite.Text() + distant.Text();
 		} else
 			text += "\n[placement rows] not ready this frame\n";
 
 		if (palettes) {
 			std::uint32_t skins = 0;
-			Finding notFinite{ "not finite" }, far{ "far from any worldspace" }, exploded{ "exploded, a bone far from the bound" };
+			Finding notFinite{ "not finite" }, distant{ "far from any worldspace" }, exploded{ "exploded, a bone far from the bound" };
 			for (std::uint32_t slot = 0; slot < slots && slot < tables.boneOffset.size() && slot < tables.boneRows.size(); ++slot) {
 				const auto& object = tables.objects[slot];
 				if (!live(slot) || !(object.flags & kObjectPaletteBlock) || !tables.boneRows[slot])
@@ -110,7 +112,7 @@ namespace DCLF::Diagnostics
 					float m[12];
 					for (std::uint32_t i = 0; i < 12; ++i)
 						m[i] = (*palettes)[first + bone * 3 + i / 4].v[i % 4];
-					CheckTransform(m, notFinite, far, [&] { return fmt::format("{} bone {} of {}", Who(tables, slot), bone, bones); });
+					CheckTransform(m, notFinite, distant, [&] { return fmt::format("{} bone {} of {}", Who(tables, slot), bone, bones); });
 					if (!bound)
 						continue;
 					if (const float distance = std::hypot(m[3] - bound[0], m[7] - bound[1], m[11] - bound[2]); std::isfinite(distance) && distance > farthest) {
@@ -122,7 +124,7 @@ namespace DCLF::Diagnostics
 					exploded.Add(fmt::format("{}: bone {} of {} is {:.0f} units from its bound ({:.0f} {:.0f} {:.0f} r {:.0f})", Who(tables, slot), farBone, bones, farthest,
 						bound[0], bound[1], bound[2], bound[3]));
 			}
-			text += fmt::format("\n[palettes] {} skins checked\n", skins) + notFinite.Text() + far.Text() + exploded.Text();
+			text += fmt::format("\n[palettes] {} skins checked\n", skins) + notFinite.Text() + distant.Text() + exploded.Text();
 		} else
 			text += "\n[palettes] not ready this frame\n";
 

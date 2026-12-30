@@ -113,8 +113,8 @@ namespace SceneRenderer::Draws
 		const float* Row(std::uint64_t a_row) const { return extras + std::size_t(a_row) * 4; }
 		void Reset() { *this = {}; }
 		/** @brief Emits the rows a buffer at a_contentEpoch lacks. */
-		template <class Emit>
-		void Emit(std::uint64_t a_contentEpoch, Emit&& a_emit) const
+		template <class Fn>
+		void Emit(std::uint64_t a_contentEpoch, Fn&& a_emit) const
 		{
 			if (extraRows && extras)
 				changes.ForEachRun(a_contentEpoch, extraRows, [&](std::uint64_t a_first, std::uint64_t a_count) { a_emit(Row(a_first), std::size_t(a_count) * 16, std::size_t(a_first) * 16); });

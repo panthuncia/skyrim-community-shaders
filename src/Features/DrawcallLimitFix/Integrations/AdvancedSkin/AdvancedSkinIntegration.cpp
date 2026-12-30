@@ -40,7 +40,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			const bool wetness = skin.loaded && skin.settings.EnableSkin;
 			// The newest publication's geometries. The coordinator's tables are the scene lane's.
 			const auto geometry = a_capture.objectGeometry;
-			const auto wetnessStats = Owners().Update([&](std::uint32_t o) -> std::optional<OwnerValues::Value> {
+			[[maybe_unused]] const auto wetnessStats = Owners().Update([&](std::uint32_t o) -> std::optional<OwnerValues::Value> {
 				if (!wetness)
 					return OwnerValues::Value{};
 				const auto value = skin.GetWetness(o < geometry.size() ? geometry[o] : nullptr);

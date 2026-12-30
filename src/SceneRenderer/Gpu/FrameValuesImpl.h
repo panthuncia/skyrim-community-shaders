@@ -1003,7 +1003,7 @@ namespace SceneRenderer
 			Impl& impl;
 			const Job& job;
 		} owner{ *this, a_job };
-		const auto send = [](void* a_owner, std::size_t a_pool, std::size_t a_count, std::uint64_t a_contentEpoch, const void* a_view,
+		const auto send = [](void* a_owner, std::size_t a_pool, std::size_t, std::uint64_t a_contentEpoch, const void* a_view,
 							  Api::FrameRowSetProducer::EmitRowsFn a_emit) {
 			auto& [impl, job] = *static_cast<Owner*>(a_owner);
 			impl.GatherPool(job, a_pool, a_contentEpoch, a_view, a_emit);
