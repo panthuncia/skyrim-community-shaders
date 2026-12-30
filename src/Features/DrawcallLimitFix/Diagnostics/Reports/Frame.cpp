@@ -145,7 +145,6 @@ namespace DCLF::Reports
 			logger::info("[DCLF] shadow views by the set: the set's casters {} / {} / {} (plain / clamped / paraboloid, last epoch); {} members a shadow build could not draw{}{}; {} face regions uploaded",
 				shadow.casters[0], shadow.casters[1], shadow.casters[2], shadow.setWaiting, shadow.setWaiting ? " <- SET SHADOW" : "",
 				shadow.setWaitingFirst.empty() ? "" : " (first: " + shadow.setWaitingFirst + ")", shadow.faceUploads);
-			Extensions::ReportLinesAt(Api::ReportPoint::ShadowViews, a_frame);
 			IndirectDraws::Get().ResetShadowStats();
 		}
 		if (indirect.main.ready)

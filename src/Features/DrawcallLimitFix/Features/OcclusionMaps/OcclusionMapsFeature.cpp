@@ -60,7 +60,6 @@ namespace DCLF::Features::OcclusionMaps
 				.target = Api::OcclusionTarget::EngineMask,
 				.labels = { "precipitation", "precipitation", "DCLF precipitation occlusion mask" },
 				.camera = &PrecipitationCamera });
-			RegisterReport(a_context);
 		}
 	}
 

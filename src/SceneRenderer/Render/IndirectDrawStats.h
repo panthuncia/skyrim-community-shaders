@@ -91,11 +91,6 @@ namespace SceneRenderer
 		std::uint32_t records = 0;            // material rows, last frame
 		double cpuMs = 0.0;                   // per report interval, the epochs
 		double captureMs = 0.0;               // per report interval, the captures
-		// Occlusion maps per occlusion view and report interval.
-		std::array<std::uint32_t, kOcclusionViews> occlusionDrawn{};     // maps DCLF drew
-		std::array<std::uint32_t, kOcclusionViews> occlusionNotReady{};  // maps taken at the shadow maps that the epoch could not draw
-		double occlusionMs = 0.0;                                        // render thread, their latches in the shadow commits
-		std::uint32_t occlusionEpochs = 0;                               // shadow epochs that drew a map
 	};
 
 	inline constexpr std::array<const char*, static_cast<std::size_t>(ShadowViewNotReady::Count)> kShadowNotReadyNames{

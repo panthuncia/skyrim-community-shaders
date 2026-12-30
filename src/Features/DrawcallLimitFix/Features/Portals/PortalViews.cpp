@@ -9,7 +9,6 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramModel.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
-#include "Features/DrawcallLimitFix/Features/Portals/RoomVisibility.h"
 #include "Features/DrawcallLimitFix/Features/Portals/StrictGates.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -1646,11 +1645,8 @@ namespace DCLF
 			DumpFinish();
 			dump.active = false;
 		}
-		if (!publishVisible.load(std::memory_order_acquire))
-			return;
-		PublishVisible();
-		if (visibleReports.Tick())
-			Features::Portals::RoomVisibilityLines();
+		if (publishVisible.load(std::memory_order_acquire))
+			PublishVisible();
 	}
 
 	void PortalViews::WalkReport::Add(double a_ms, double a_copyMs, std::uint32_t a_rooms, std::uint32_t a_graphRooms, std::size_t a_words, const Portals::GraphCopy* a_copy)

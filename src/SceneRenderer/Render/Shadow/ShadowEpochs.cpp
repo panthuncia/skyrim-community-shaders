@@ -487,14 +487,9 @@ namespace SceneRenderer
 		auto& pending = engine.pendingViews;
 		const std::uint32_t frameNumber = Scene::FrameView::Get().SceneStep();
 		const std::uint32_t maps = engine.OcclusionSetUp(a_maps, frameNumber);
-		auto mapsNotDrawn = [&](std::uint32_t a_drawn) {
-			for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
-				shadowStats.occlusionNotReady[v] += ((a_maps & ~a_drawn) >> v) & 1;
-			return a_drawn;
-		};
 		if (pending.empty() && !maps) {
 			pending.clear();
-			return mapsNotDrawn(0);
+			return 0;
 		}
 		const auto start = std::chrono::steady_clock::now();
 		auto notReady = [&](ShadowNotReady a_reason) {
@@ -503,7 +498,7 @@ namespace SceneRenderer
 				Diagnostics::History::Note(Diagnostics::History::Kind::Skipped, "scene shadow views", fmt::format("{} views: {}", pending.size(), kShadowNotReadyNames[static_cast<std::size_t>(a_reason)]));
 			shadowStats.notReadyReasons[static_cast<std::size_t>(a_reason)] += static_cast<std::uint32_t>(pending.size());
 			pending.clear();
-			return mapsNotDrawn(0);
+			return 0;
 		};
 		auto& pipelines = DrawPipelines::Get();
 		if (!pipelines.Enabled() || !TicketUtilityShader() || !engine.shadow || engine.shadowPlacements.empty())
@@ -518,7 +513,6 @@ namespace SceneRenderer
 			return notReady(ShadowNotReady::Tables);
 		auto resources = engine.shadow;
 		const auto modeUsed = engine.FrameModes();
-		double occlusionMs = 0.0;
 		std::uint32_t mapsDrawn = 0;
 
 		ShadowCommitInputs in = ShadowEngine::PrepareShadowCommit();
@@ -540,7 +534,7 @@ namespace SceneRenderer
 		}
 		auto owners = ExecutionOwners::Make();
 		if (!owners)
-			return mapsNotDrawn(0);
+			return 0;
 		const bool ok = Direct::ExecuteEpoch(EpochTraitsOf(epoch).segment, [&] {
 			DCLF_ZONE("CS.DCLF.ShadowInputs");
 			TracyCZoneN(shadowPrepareZone, "CS.DCLF.ShadowInputs.Prepare", true);
@@ -576,10 +570,8 @@ namespace SceneRenderer
 			TracyCZoneN(latchViewsZone, "CS.DCLF.ShadowInputs.LatchViews", true);
 			std::uint64_t active = Draws::LatchShadowViews(commit, latchRun, revisionShape, layouts, cpuFrame ? &directViews : nullptr);
 			TracyCZoneEnd(latchViewsZone);
-			const auto occlusionStart = std::chrono::steady_clock::now();
 			TracyCZoneN(occlusionZone, "CS.DCLF.ShadowInputs.Occlusion", true);
 			mapsDrawn = Draws::LatchOcclusionViews(commit, latchRun, revisionShape, engine.occlusion, maps, active, cpuFrame ? &directViews : nullptr);
-			occlusionMs = MillisecondsSince(occlusionStart);
 			TracyCZoneEnd(occlusionZone);
 			TracyCZoneN(constantsZone, "CS.DCLF.ShadowInputs.Constants", true);
 			impl->revisions.latchedMisses += Draws::LatchShadowConstants(commit, latchRun);
@@ -618,9 +610,9 @@ namespace SceneRenderer
 		// This one ran out of published copies, which the runtime notes.
 		if (!ok)
 			return notReady(ShadowNotReady::Epoch);
-		engine.NoteShadowEpochDrawn(*ahead, modeUsed, mapsDrawn, occlusionMs, shadowStats);
+		engine.NoteShadowEpochDrawn(*ahead, modeUsed, shadowStats);
 		impl->revisions.occlusionSubmitted += mapsDrawn != 0;
-		return mapsNotDrawn(mapsDrawn);
+		return mapsDrawn;
 	}
 
 	std::array<bool, kShadowModeCount> ShadowEngine::FrameModes() const
@@ -639,20 +631,13 @@ namespace SceneRenderer
 	}
 
 	void ShadowEngine::NoteShadowEpochDrawn(const ShadowPayload& a_payload, const std::array<bool, kShadowModeCount>& a_modeUsed,
-		std::uint32_t a_mapsDrawn, double a_occlusionMs, IndirectDraws::ShadowStats& a_stats)
+		IndirectDraws::ShadowStats& a_stats)
 	{
 		const auto& payload = a_payload;
 		const auto& modeUsed = a_modeUsed;
 		auto& epochStats = a_stats;
 		++epochStats.epochs;
 		epochStats.viewsDrawn += static_cast<std::uint32_t>(pendingViews.size());
-		for (std::uint32_t v = 0; v < kOcclusionViews; ++v) {
-			epochStats.occlusionDrawn[v] += (a_mapsDrawn >> v) & 1;
-		}
-		if (a_mapsDrawn) {
-			++epochStats.occlusionEpochs;
-			epochStats.occlusionMs += a_occlusionMs;
-		}
 		for (std::uint32_t m = 0; m < kFirstOcclusionMode && m < epochStats.casters.size(); ++m)
 			if (modeUsed[m])
 				epochStats.casters[m] = static_cast<std::uint32_t>(payload.ModeInputs(m));

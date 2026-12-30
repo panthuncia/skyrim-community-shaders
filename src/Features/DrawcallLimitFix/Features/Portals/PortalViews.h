@@ -402,7 +402,6 @@ namespace DCLF
 		org::async::PublishedValue<const VisibleSet> visibleSet;
 		std::shared_ptr<const VisibleSet> visibleOwned;          // Build's thread: the set it published last
 		std::shared_ptr<const VisibleSet::GraphKeys> graphKeys;  // reused while graphVersion and the graph's counts hold
-		Reports::Window visibleReports;                          // RoomVisibility's line every 300 sets
 
 		/** @brief The main walk's cost, logged every report window. Build's thread. */
 		struct WalkReport

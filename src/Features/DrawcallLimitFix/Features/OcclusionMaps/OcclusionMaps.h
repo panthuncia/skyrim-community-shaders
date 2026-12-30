@@ -25,6 +25,4 @@ namespace DCLF::Features::OcclusionMaps
 	std::uint32_t EnginePrecipitationTechnique(const Api::OccluderLeaf& a_leaf);
 	void PrecipitationCamera(Api::OcclusionCamera& a_camera);
 	void SkyCamera(Api::OcclusionCamera& a_camera);
-
-	void RegisterReport(Api::InstallContext& a_context);
 }
