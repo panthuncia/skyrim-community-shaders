@@ -6,6 +6,7 @@
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
+#include "Features/DrawcallLimitFix/Features/Sky/SkyModes.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/EngineAccess/Family/EngineModes.h"
@@ -87,23 +88,6 @@ namespace DCLF::Features::Sky::Native
 		constexpr std::size_t kWorld = 0x7C;
 		constexpr std::size_t kPreviousWorld = 0xB0;
 
-		/** @brief The raw techniques, as Sky.hlsl's defines name them. */
-		namespace Technique
-		{
-			enum : std::uint32_t
-			{
-				kSunOcclude,
-				kSunGlare,
-				kMoonAndStarsMask,
-				kStars,
-				kClouds,
-				kCloudsLerp,
-				kCloudsFade,
-				kTexture,
-				kSky
-			};
-		}
-
 		/** @brief A technique's place in the sky batch's draw order, which is the order of the engine's pass ids (0x5C00005E to 0x5C000061). */
 		std::uint32_t BatchRank(std::uint32_t a_technique)
 		{
@@ -118,102 +102,6 @@ namespace DCLF::Features::Sky::Native
 				return 3;
 			}
 		}
-
-		/** @brief The render state modes a sky draw depends on, as the engine sets them pass by pass. */
-		struct Modes
-		{
-			std::uint32_t depth = 0, stencil = 0, fill = 0, cull = 0, depthBias = 0, scissor = 0;
-			std::uint32_t blend = 0, alphaToCoverage = 0, write = 0, blendExtra = 0;
-			bool alphaTest = false;
-
-			/** @brief The modes of the RenderWorld point in scope (WorldPass::Scope). */
-			static Modes AtPoint()
-			{
-				const auto& world = *::RenderGraph::Engine::Native::WorldPass::Current();
-				Modes m;
-				m.depth = world.depthMode;
-				m.cull = Family::Mode::kCullBack;
-				m.write = Family::Mode::kWriteOpaque;
-				m.alphaTest = world.alphaTest;
-				return m;
-			}
-
-			void Setup(std::uint32_t a_technique)
-			{
-				depth = Family::Mode::kDepthTest;
-				switch (a_technique) {
-				case Technique::kSunOcclude:
-					write = Family::Mode::kWriteNothing;
-					break;
-				case Technique::kSunGlare:
-					depth = Family::Mode::kDepthOff;
-					blend = Family::Mode::kBlendAdditive;
-					write = Family::Mode::kWriteBlended;
-					break;
-				case Technique::kMoonAndStarsMask:
-					alphaTest = true;
-					write = Family::Mode::kWriteNothing;
-					depth = Family::Mode::kDepthTestWrite;
-					depthBias = 3;
-					break;
-				case Technique::kStars:
-					blend = Family::Mode::kBlendAdditive;
-					break;
-				case Technique::kClouds:
-				case Technique::kCloudsLerp:
-				case Technique::kCloudsFade:
-				case Technique::kTexture:
-					blend = Family::Mode::kBlendAlpha;
-					depthBias = 2;
-					break;
-				case Technique::kSky:
-					blend = Family::Mode::kBlendAlpha;
-					break;
-				default:
-					break;
-				}
-			}
-
-			/** @brief BSSkyShader::RestoreTechnique (SE 100637). */
-			void Restore()
-			{
-				blend = Family::Mode::kBlendOff;
-				write = Family::Mode::kWriteOpaque;
-				depth = Family::Mode::kDepthTestWrite;
-				alphaTest = false;
-				depthBias = 0;
-			}
-
-			/** @brief RenderBatches' group step for a sub-group (SubGroupOf). A face keeps its cull mode. */
-			void Group(std::uint32_t a_sub, bool a_face)
-			{
-				if (!a_face)
-					cull = (a_sub == 2 || a_sub == 3) ? Family::Mode::kCullNone : Family::Mode::kCullBack;
-				alphaTest = a_sub == 1 || a_sub == 3 || a_sub == 4;
-				alphaToCoverage = 0;
-			}
-
-			/** @brief The shadow state the engine's face render leaves at its sky batch. Its render flags (8) keep the cull mode for every pass. */
-			static Modes FaceBatch()
-			{
-				Modes m;
-				m.depth = Family::Mode::kDepthTestWrite;
-				m.stencil = 2;
-				m.cull = 2;
-				m.write = Family::Mode::kWriteOpaque;
-				m.alphaTest = true;
-				return m;
-			}
-
-			/** @brief At a face's cloud group: the batch's last technique restored, then write mode 11. */
-			static Modes FaceClouds()
-			{
-				Modes m = FaceBatch();
-				m.Restore();
-				m.write = Family::Mode::kWriteBlended;
-				return m;
-			}
-		};
 
 		void Transpose(const std::array<float, 16>& a_in, float* a_out)
 		{
@@ -677,17 +565,6 @@ namespace DCLF::Features::Sky::Native
 		{
 			return TakePass(a_geometry, a_geometry ? Engine::At<const RE::BSShaderProperty*>(a_geometry, 0x128) : nullptr, Engine::Global<const RE::BSShader*>(Address::kSkyShader));
 		}
-
-		/** @brief The modes at the cloud group. FinishAccumulating sets write mode 11 after the batch, which ended with its last technique restored. */
-		Modes CloudModes(Modes a_atBatch, bool a_batchDrew)
-		{
-			if (a_batchDrew) {
-				a_atBatch.Restore();
-				a_atBatch.alphaToCoverage = 0;
-			}
-			a_atBatch.write = Family::Mode::kWriteBlended;
-			return a_atBatch;
-		}
 	}
 
 	PassResult BuildSun(const PassObject& a_object, const BatchInputs& a_inputs, Draw& a_draw, Family::Owners& a_owners, std::string& a_why)
@@ -703,12 +580,7 @@ namespace DCLF::Features::Sky::Native
 		const auto& camera = Snapshot::FrameCamera::Main().data;
 		frame.eye = { camera.CameraPosAdjust.x, camera.CameraPosAdjust.y, camera.CameraPosAdjust.z };
 		// RenderPassImmediately(pass, 2, no alpha test): SetupTechnique has no case for pass id 2, so it stays at raw technique 0.
-		Modes modes = Modes::AtPoint();
-		modes.alphaTest = false;
-		modes.Setup(Technique::kSunOcclude);
-		// SetupGeometry: the sun blends additively.
-		modes.blend = Family::Mode::kBlendAdditive;
-		return BuildPass(frame, a_object, Technique::kSunOcclude, modes, nullptr, a_draw, a_owners, a_why);
+		return BuildPass(frame, a_object, Technique::kSunOcclude, ModesOf(Technique::kSunOcclude, false, false, false), nullptr, a_draw, a_owners, a_why);
 	}
 
 	namespace
@@ -881,6 +753,11 @@ namespace DCLF::Features::Sky::Native
 			PassObject object;
 			std::uint32_t technique = 0;
 			std::uint32_t sub = 0;  // the batch's sub-group (SubGroupOf)
+
+			/** @brief The modes RenderBatches' group step gives the sub-group. */
+			bool SubTwoSided() const { return sub == 2 || sub == 3; }
+			bool SubAlphaTest() const { return sub == 1 || sub == 3 || sub == 4; }
+
 			// The nearest billboard above it (an index in RootObjects::billboards, or -1), and its transform relative to that.
 			std::int32_t billboard = -1;
 			RE::NiTransform relative;
@@ -1250,42 +1127,36 @@ namespace DCLF::Features::Sky::Native
 		}
 
 		/**
-		 * @brief Draws the batch as RenderBatches does, then group 13 as RenderPersistentPassList does, starting from a_groupModes. An object that
-		 * cannot be drawn doesn't stop the rest. a_why says why the last draw that waits for something was left out.
+		 * @brief Draws the batch as RenderBatches does, then group 13 as RenderPersistentPassList does. An object that cannot be drawn doesn't
+		 * stop the rest. a_why says why the last draw that waits for something was left out.
 		 */
-		void DrawRoot(const Frame& a_frame, const RootObjects& a_root, View a_view, Modes a_modes, Modes a_groupModes, const Viewer& a_camera, std::vector<Draw>& a_draws,
+		void DrawRoot(const Frame& a_frame, const RootObjects& a_root, View a_view, const Viewer& a_camera, std::vector<Draw>& a_draws,
 			Family::Owners& a_owners, std::string& a_why)
 		{
 			PassObject turned;
 			const auto count = a_root.batch.size() + a_root.effects.size() + a_root.clouds.size();
 			a_draws.reserve(count);
 			a_owners.reserve(a_owners.size() + 8 * count);
-			Modes modes = a_modes;
-			std::uint32_t current = UINT32_MAX;
-			const auto setTechnique = [&](std::uint32_t a_technique) {
-				if (a_technique == current)
-					return;
-				if (current != UINT32_MAX)
-					modes.Restore();
-				modes.Setup(a_technique);
-				current = a_technique;
+			const bool face = a_view == View::Face;
+			const auto drawList = [&](const std::vector<RootPass>& a_passes, bool a_clouds) {
+				Place place;
+				std::int32_t lastLayer = -1;
+				for (std::size_t i = 0; i < a_passes.size(); ++i) {
+					const auto& pass = a_passes[i];
+					if (i)
+						place.Next(a_passes[i - 1].technique, pass.technique);
+					const auto& object = Turned(a_root, pass, a_camera, turned);
+					const auto modes = ModesOf(pass.technique, face, a_clouds ? object.twoSided : pass.SubTwoSided(), a_clouds ? object.alphaTest : pass.SubAlphaTest(), place);
+					std::string why;
+					const auto result = BuildPass(a_frame, object, pass.technique, modes, a_clouds ? &lastLayer : nullptr, a_draws.emplace_back(), a_owners, why);
+					Take(result, a_draws, a_view, pass.technique, std::move(why), a_why);
+				}
 			};
-			const auto draw = [&](const PassObject& a_object, std::int32_t* a_cloudLayers) {
-				std::string why;
-				const auto result = BuildPass(a_frame, a_object, current, modes, a_cloudLayers, a_draws.emplace_back(), a_owners, why);
-				Take(result, a_draws, a_view, current, std::move(why), a_why);
-			};
-			for (const auto& pass : a_root.batch) {
-				modes.Group(pass.sub, a_view == View::Face);
-				setTechnique(pass.technique);
-				const auto& object = Turned(a_root, pass, a_camera, turned);
-				// SetupGeometry: the sun and the moons blend additively.
-				if (object.type == 0 || object.type == 6)
-					modes.blend = Family::Mode::kBlendAdditive;
-				draw(object, nullptr);
-			}
-			// The effects' states carry from pass to pass. The clouds' techniques set every state the effects change.
-			modes = a_groupModes;
+			drawList(a_root.batch, false);
+			// The effects' states carry from pass to pass. The engine sets write mode 11 after the batch.
+			auto modes = ViewModes(face, false);
+			modes.depth = Family::Mode::kDepthTestWrite;
+			modes.write = Family::Mode::kWriteBlended;
 			for (const auto& object : a_root.effects) {
 				const auto& effect = *object.effect;
 				if (effect.nothing) {
@@ -1296,7 +1167,7 @@ namespace DCLF::Features::Sky::Native
 					EffectRefusals().Report(effect.waits ? PassResult::LeftOut : PassResult::Failed, object.name, effect.why);
 					continue;
 				}
-				EffectModes(effect, a_view == View::Face, modes);
+				EffectModes(effect, face, modes);
 				std::string why;
 				const auto result = BuildEffect(a_frame, object, modes, a_camera, a_draws.emplace_back(), a_owners, why);
 				if (result == PassResult::LeftOut) {
@@ -1315,17 +1186,7 @@ namespace DCLF::Features::Sky::Native
 							object.name);
 				}
 			}
-			modes = a_groupModes;
-			current = UINT32_MAX;
-			std::int32_t lastLayer = -1;
-			for (const auto& pass : a_root.clouds) {
-				const auto& object = Turned(a_root, pass, a_camera, turned);
-				if (a_view != View::Face)
-					modes.cull = object.twoSided ? Family::Mode::kCullNone : Family::Mode::kCullBack;
-				modes.alphaTest = object.alphaTest;
-				setTechnique(pass.technique);
-				draw(object, &lastLayer);
-			}
+			drawList(a_root.clouds, true);
 		}
 
 		/** @brief The ticket's sky. Null, with a_why, without the ticket's part. */
@@ -1370,8 +1231,7 @@ namespace DCLF::Features::Sky::Native
 			return root != nullptr;
 		Frame frame(a_inputs, *TicketGlobals());
 		frame.eye = view.position;
-		const Modes atBatch = Modes::AtPoint();
-		DrawRoot(frame, *root, View::Main, atBatch, CloudModes(atBatch, !root->batch.empty()), Viewer::Of(view.rotation, view.position), a_draws, a_owners, a_why);
+		DrawRoot(frame, *root, View::Main, Viewer::Of(view.rotation, view.position), a_draws, a_owners, a_why);
 		return true;
 	}
 
@@ -1383,7 +1243,7 @@ namespace DCLF::Features::Sky::Native
 		if (!root || root->Empty())
 			return root != nullptr;
 		const Frame frame(a_view, a_inputs, *TicketGlobals());
-		DrawRoot(frame, *root, View::Face, Modes::FaceBatch(), Modes::FaceClouds(), Viewer::Of(a_view.world.rotate, a_view.world.translate), a_draws, a_owners, a_why);
+		DrawRoot(frame, *root, View::Face, Viewer::Of(a_view.world.rotate, a_view.world.translate), a_draws, a_owners, a_why);
 		return true;
 	}
 
@@ -1408,10 +1268,7 @@ namespace DCLF::Features::Sky::Native
 		}
 		PassObject turned;
 		const auto& object = Turned(*root, *root->glare, Viewer::Of(view.rotation, view.position), turned);
-		// The group step's cull and alpha test for the glare's sub-group. The resolve functions leave the other modes at 0.
-		Modes modes;
-		modes.Group(root->glare->sub, false);
-		modes.Setup(Technique::kSunGlare);
+		const auto modes = ModesOf(Technique::kSunGlare, false, root->glare->SubTwoSided(), root->glare->SubAlphaTest());
 		return BuildPass(Frame(a_inputs, root->globals), object, Technique::kSunGlare, modes, nullptr, a_draw, a_owners, a_why);
 	}
 }

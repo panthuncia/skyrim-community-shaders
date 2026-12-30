@@ -38,12 +38,8 @@ namespace RenderGraph::Engine::Native::WorldPass
 		{
 			switch (a_point) {
 			case Point::SkyBatch:
-				{
-					// In CS's deferred pass, whose G-buffer starts at slot 2. The pre-resolve turns the alpha test on (reference 128/255).
-					auto s = Base(kTestWrite, { kMain, kMotion, static_cast<std::int32_t>(NORMALROUGHNESS) });
-					s.alphaTest = true;
-					return s;
-				}
+				// In CS's deferred pass, whose G-buffer starts at slot 2.
+				return Base(kTestWrite, { kMain, kMotion, static_cast<std::int32_t>(NORMALROUGHNESS) });
 			case Point::WaterMask:
 				// The water mask is drawn into kMOTION_VECTOR's slot.
 				return Base(kTestWrite, { NormalsTarget(), kMotion, -1 }, true);
