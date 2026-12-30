@@ -741,12 +741,6 @@ namespace
 		~PresentSuppressionScope() { globals::features::hdrDisplay.SetPresentSuppressed(false); }
 	};
 
-	struct DeferredPresentCleanupScope
-	{
-		HDRDisplay& hdr;
-		~DeferredPresentCleanupScope() { hdr.ClearUIBuffer(); }
-	};
-
 	struct SwapChainPresentBottom
 	{
 		static HRESULT WINAPI thunk(IDXGISwapChain* This, UINT SyncInterval, UINT Flags)
@@ -789,19 +783,15 @@ HRESULT HDRDisplay::HandleSwapChainPresent(
 	const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& presentChain,
 	const std::function<HRESULT(IDXGISwapChain*, UINT, UINT, const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>&)>& frameEnd)
 {
-	// Minimized or being resized. An unfocused window still composes: with HDR on, only the composite writes the back buffer.
-	const bool suspended = Upscaling::IsUpscalerSuspended();
-	if (suspended)
-		ClearUIBuffer();
 	{
 		ZoneScopedN("CS.Present.Overlay");
 		globals::menu->DrawOverlay();
 	}
-	if (suspended || !UsesDeferredPresentComposite())
+	// With HDR on, only the composite writes the back buffer, also in a window that is unfocused, minimized or being resized.
+	if (!UsesDeferredPresentComposite())
 		return presentChain(swapChain, syncInterval, flags);
 
 	ZoneScopedN("CS.Present.HdrChain");
-	DeferredPresentCleanupScope cleanup{ *this };
 	{
 		PresentSuppressionScope suppress;
 		const HRESULT suppressedResult = presentChain(swapChain, syncInterval, flags);
@@ -812,16 +802,6 @@ HRESULT HDRDisplay::HandleSwapChainPresent(
 	}
 	ApplyHDR();
 	return frameEnd(swapChain, syncInterval, flags, &SwapChainPresentBottom::PresentNow);
-}
-
-void HDRDisplay::ClearUIBuffer()
-{
-	auto& passes = HDRDisplayPasses::Get();
-	auto* target = passes.UiTarget();
-	if (passes.TakeUIClear() || !target)
-		return;
-	const float clearColor[4]{};
-	globals::d3d::context->ClearRenderTargetView(target, clearColor);
 }
 
 void HDRDisplay::ApplyHDR()

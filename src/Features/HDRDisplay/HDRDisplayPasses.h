@@ -28,9 +28,8 @@ public:
 		Count
 	};
 
-	/** @brief The UI texture's D3D11 export and its view. Null before it is declared. */
+	/** @brief The UI texture's D3D11 export. Null before it is declared. */
 	ID3D11Texture2D* UiTexture() const;
-	ID3D11RenderTargetView* UiTarget() const;
 
 	/** @brief A texture's slot, stable for the session. Empty before it is declared. */
 	FrameAnchors::Texture Slot(Texture a_texture) const;
@@ -47,9 +46,6 @@ public:
 	/** @brief The composite's groups along an axis of a_extent pixels. */
 	static std::uint32_t Groups(std::uint32_t a_extent);
 
-	/** @brief Whether this frame's Compose cleared the UI texture. Resets the answer. */
-	bool TakeUIClear();
-
 	~HDRDisplayPasses();
 
 	struct Impl;
@@ -59,5 +55,4 @@ private:
 	HDRDisplayPasses();
 
 	std::unique_ptr<Impl> impl;
-	bool uiCleared = false;
 };

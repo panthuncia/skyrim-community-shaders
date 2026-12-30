@@ -138,12 +138,14 @@ namespace
 			const char* name;
 			DXGI_FORMAT format;
 			Export d3d11 = Export::None;
+			RenderGraph::Frame::Birth birth = {};
 		};
 		// The composite is copied into the back buffer, and a copy needs equal formats. The UI is SDR, and 8 bits round its near-black edges to zero.
+		// It is drawn over what the last composite cleared, so a new version is born clear.
 		const Row rows[] = {
 			{ Texture::Scene, "HDR::HdrTexture", DXGI_FORMAT_R16G16B16A16_FLOAT },
 			{ Texture::Output, "HDR::OutputTexture", RenderGraph::Engine::Targets::FramebufferFormat() },
-			{ Texture::Ui, "HDR::UiTexture", DXGI_FORMAT_R8G8B8A8_UNORM, Export::RTV },
+			{ Texture::Ui, "HDR::UiTexture", DXGI_FORMAT_R8G8B8A8_UNORM, Export::RTV, RenderGraph::Frame::Birth::Zero() },
 		};
 		for (const auto& row : rows) {
 			const D3D11_TEXTURE2D_DESC desc{ .Width = 1,
@@ -156,7 +158,7 @@ namespace
 				.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET | D3D11_BIND_UNORDERED_ACCESS };
 			auto& twin = Twin(row.texture);
 			twin = RenderGraph::Frame::DeclareTexture2D(row.name, RenderGraph::Frame::DisplaySized(desc),
-				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = row.d3d11 }, RenderGraph::Frame::ExistsWhen(Vars::HdrEnabled()));
+				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = row.d3d11, .birth = row.birth }, RenderGraph::Frame::ExistsWhen(Vars::HdrEnabled()));
 			if (!twin->Versioned())
 				RenderGraph::Fatal(HDRDisplayPasses::kName, fmt::format("{} could not be declared on the render graph", row.name));
 			PublishedResources::Publish(*twin);
@@ -209,26 +211,14 @@ ID3D11Texture2D* HDRDisplayPasses::UiTexture() const
 	return twin ? twin->D3D11() : nullptr;
 }
 
-ID3D11RenderTargetView* HDRDisplayPasses::UiTarget() const
-{
-	const auto& twin = Twin(Texture::Ui);
-	return twin ? twin->RTV() : nullptr;
-}
-
 FrameAnchors::Texture HDRDisplayPasses::Slot(Texture a_texture) const
 {
 	const auto& twin = Twin(a_texture);
 	return twin ? FrameAnchors::Texture(twin->Name(), twin->Versioned()) : FrameAnchors::Texture();
 }
 
-bool HDRDisplayPasses::TakeUIClear()
-{
-	return std::exchange(uiCleared, false);
-}
-
 void HDRDisplayPasses::Compose(const HDRDisplay::HDRDataCB& a_constants)
 {
-	uiCleared = false;
 	if (!IsActive())
 		return;
 
@@ -251,7 +241,6 @@ void HDRDisplayPasses::Compose(const HDRDisplay::HDRDataCB& a_constants)
 	const auto ran = FrameAnchors::Run(FrameAnchors::Anchor::HDROutput);
 	if (!ran)
 		Fatal(fmt::format("the HDROutput anchor did not run its scheduled composite (status {})", static_cast<int>(ran.status)));
-	uiCleared = true;
 }
 
 RenderGraph::AnchorPasses::Dispatch HDRDisplayPasses::CleanComposite(std::string a_name, FrameAnchors::Texture a_target, std::uint32_t a_latchOffset,

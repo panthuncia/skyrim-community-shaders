@@ -85,8 +85,6 @@ public:
 
 	/** @brief Before a Bink movie's tiles draw: with HDR on, leaves the scene out of the composite, since the movie draws into the UI texture. */
 	void PrepareMovieDraw();
-	/** @brief Clears the UI texture, unless the graph cleared it after this frame's composite. */
-	void ClearUIBuffer();
 	/** @brief Returns true when HDR deferred compositing is active (composite after Present-hook mods). */
 	bool UsesDeferredPresentComposite() const;
 
