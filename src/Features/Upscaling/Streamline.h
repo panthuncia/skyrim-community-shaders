@@ -110,10 +110,8 @@ public:
 	void SetPCLMarker(PclMarker a_marker);
 	/** @brief The render frame id the markers use now, which native's present queues with the present. */
 	uint32_t MarkerFrameId() const;
-	/** @brief a_marker for the render frame a_frameId, from any thread (the submission thread). */
+	/** @brief a_marker for the render frame a_frameId. Any thread: the submission thread sets the present's two around the swap chain's Present. */
 	void SetPCLMarkerForFrame(PclMarker a_marker, uint32_t a_frameId);
-	/** @brief Whether native's submission thread sets PresentStart and PresentEnd, around the swap chain's Present. */
-	static bool PresentMarkersOnSubmit();
 
 	/** @brief Native's render thread, before a routed render's adoption: Reflex's sleep, in place of the one in the input poll. */
 	void ReflexSleepRender(bool a_sleeps);

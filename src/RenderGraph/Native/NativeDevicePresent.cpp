@@ -393,19 +393,15 @@ namespace RenderGraph::Engine::Native
 		{
 			if (a_flags & DXGI_PRESENT_TEST)
 				return S_OK;
-			if (g_device) {
-				g_device->immediate.ReleaseDone();
-				g_device->creations.ReleaseDone();
+			if (!FrameAnchors::IsRenderOwner()) {
+				// It came past CS's hook, which answers such a call itself (RenderThread::IsForeignPresent).
+				static std::once_flag s_logged;
+				std::call_once(s_logged, [] { logger::warn("[ORG native] thread {} presents without owning rendering: it shows nothing", ::GetCurrentThreadId()); });
+				return S_OK;
 			}
-			if (RenderGraphRuntime::Get().QueuesPresent())
-				return QueuePresent(a_syncInterval);
-			// What the present waits for must reach the queue first. Nothing is queued before the graph host exists.
-			RenderGraphRuntime::Get().DrainSubmissions("the present", true);
-			for (const auto& wait : RenderGraphRuntime::Get().TakePresentWaits())
-				wait();
-			std::lock_guard guard(presentLock);
-			PresentLocked(a_syncInterval, CurrentSource());
-			return S_OK;
+			immediate.ReleaseDone();
+			creations.ReleaseDone();
+			return QueuePresent(a_syncInterval);
 		}
 
 		bool NativeState::SetSwapchainLatency()
@@ -485,7 +481,7 @@ namespace RenderGraph::Engine::Native
 			queuedPresents.store(queued + 1, std::memory_order_relaxed);
 			RenderGraphRuntime::Get().QueueOnSubmitThread([this, source = std::move(source), a_syncInterval, queued, waits = std::move(waits), frame = PresentTrace::Take(),
 															  asked = std::chrono::steady_clock::now(),
-															  markerFrame = Streamline::PresentMarkersOnSubmit() ? Streamline::GetSingleton()->MarkerFrameId() : 0u] {
+															  markerFrame = Streamline::GetSingleton()->MarkerFrameId()] {
 				ZoneScopedN("CS.Native.QueuedPresent");
 				waitingPresent.store(queued + 1, std::memory_order_release);
 				const auto start = std::chrono::steady_clock::now();
@@ -496,12 +492,10 @@ namespace RenderGraph::Engine::Native
 					std::lock_guard guard(presentLock);
 					const uint64_t before = presenter->PresentValue();
 					// Reflex and DLSS-G read the present's frame from PresentStart.
-					if (markerFrame)
-						Streamline::GetSingleton()->SetPCLMarkerForFrame(Streamline::PclMarker::PresentStart, markerFrame);
+					Streamline::GetSingleton()->SetPCLMarkerForFrame(Streamline::PclMarker::PresentStart, markerFrame);
 					lastPresent = {};
 					PresentLocked(a_syncInterval, source);
-					if (markerFrame)
-						Streamline::GetSingleton()->SetPCLMarkerForFrame(Streamline::PclMarker::PresentEnd, markerFrame);
+					Streamline::GetSingleton()->SetPCLMarkerForFrame(Streamline::PclMarker::PresentEnd, markerFrame);
 					presentTaskStats.Add(std::chrono::steady_clock::now() - start);
 					const uint64_t after = presenter->PresentValue();
 					if (lastPresent.presentedNs)
@@ -715,7 +709,8 @@ namespace RenderGraph::Engine::Native
 
 	void PacePresent()
 	{
-		if (g_device && RenderGraphRuntime::Get().QueuesPresent())
+		// A frame's first call comes before its thread takes rendering over.
+		if (g_device && FrameAnchors::IsRenderOwner())
 			g_device->PaceQueuedPresent(FreeSlice::On());
 	}
 }

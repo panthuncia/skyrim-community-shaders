@@ -827,9 +827,9 @@ namespace RenderGraph::Engine::Native::RenderThread
 	{
 		if (t_renderThread || t_routedRender)
 			return false;
-		// GameFrame's redirect call is never inside a frame of this thread. Elsewhere a producer that presents its own frame has parked the
-		// render thread and owns rendering.
-		return t_interfaceRedirect || (Running() && !FrameAnchors::IsRenderOwner());
+		// GameFrame's redirect call is never inside a frame of this thread. Elsewhere a producer that presents its own frame owns rendering
+		// since the frame began.
+		return t_interfaceRedirect || !FrameAnchors::IsRenderOwner();
 	}
 
 	void ServeForeignPresent()

@@ -382,8 +382,6 @@ struct IDXGISwapChain_Present
 		auto* streamline = Streamline::GetSingleton();
 		streamline->SetPCLMarker(Streamline::PclMarker::RenderSubmitEnd);
 		streamline->SetPCLMarker(Streamline::PclMarker::TriggerFlash);
-		if (!Streamline::PresentMarkersOnSubmit())
-			streamline->SetPCLMarker(Streamline::PclMarker::PresentStart);
 
 		FrameAnchors::Run(FrameAnchors::Anchor::Present);
 
@@ -407,9 +405,6 @@ struct IDXGISwapChain_Present
 			if (composes)
 				hdr.ClearUIBuffer();
 		}
-
-		if (!Streamline::PresentMarkersOnSubmit())
-			streamline->SetPCLMarker(Streamline::PclMarker::PresentEnd);
 
 		const bool presentSucceeded = SUCCEEDED(retval);
 		Testing::NotePresentResult(retval);
@@ -457,16 +452,11 @@ struct IDXGISwapChain_Present
 		(void)FrameAnchors::TapPoint(RenderGraph::Frame::SegmentId::Ui);
 		FrameAnchors::BeforeGpuWork("the present");
 		RenderGraphRuntime::Get().ServiceFrameEnd();
-		// The frame's epochs must reach the queue before the present. The render owner's present is itself queued on the submission
-		// thread, after them. A loading screen's thread that presents without owning rendering drains: it copies what they draw.
-		const bool holdsPresent = DrawcallLimitFix::PresentsHeld() && !globals::features::upscaling.IsFrameGenerationActive();
-		const bool queuedPresent = !holdsPresent && RenderGraphRuntime::Get().QueuesPresent();
-		if (!queuedPresent)
-			RenderGraphRuntime::Get().DrainSubmissions("the present", true);
 		HRESULT presented = S_OK;
-		if (holdsPresent) {
+		if (DrawcallLimitFix::PresentsHeld() && !globals::features::upscaling.IsFrameGenerationActive()) {
 			// A load without a loading menu: the previous frame stays on screen until Drawcall Limit Fix draws the new objects.
 			// Not with frame generation, which presents itself.
+			RenderGraphRuntime::Get().DrainSubmissions("the held present", true);
 			FrameGen::NativePresenter::Get().HoldPresent();
 			// Other plugins go on drawing into their own textures.
 			RenderGraph::Engine::Tripwire::ForeignDraws::RunHeldPresent();

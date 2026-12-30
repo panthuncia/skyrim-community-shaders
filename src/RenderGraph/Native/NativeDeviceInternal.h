@@ -739,10 +739,7 @@ namespace RenderGraph::Engine::Native
 			/** @brief Submission thread, under presentLock: a loading screen's present must not use the swap chain in between. */
 			void ReplacePresentation(const FrameGen::PresentationConfig& a_config, uint64_t a_serial);
 
-			/**
-			 * @brief The engine's Present. The render owner queues it on the submission thread. Presents before RenderGraphRuntime::Initialize
-			 * and those of a thread that doesn't own rendering (a loading screen's) run on the calling thread.
-			 */
+			/** @brief The engine's Present. Render owner. The submission thread makes it, after the frame's epochs. */
 			HRESULT Present(UINT a_syncInterval, UINT a_flags);
 
 			/** @brief One more than frameLatency, so that the swap chain's own wait never blocks: PaceQueuedPresent paces first. Under presentLock. */
