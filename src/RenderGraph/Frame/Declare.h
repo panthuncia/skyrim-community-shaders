@@ -274,8 +274,8 @@ namespace RenderGraph::Frame
 	{
 	public:
 		Held() = default;
-		Held(std::shared_ptr<State> a_state, FrameAnchors::Placement a_placement) :
-			state(std::move(a_state)), placement(a_placement) {}
+		explicit Held(FrameAnchors::Placement a_placement) :
+			state(std::static_pointer_cast<State>(std::const_pointer_cast<void>(a_placement.state))), placement(std::move(a_placement)) {}
 
 		State* operator->() const { return state.get(); }
 		template <class S = State>
@@ -316,19 +316,12 @@ namespace RenderGraph::Frame
 		{
 			std::function<ErasedKey(const Inputs&)> key;  // null: no client
 			std::function<bool(const void*, const void*)> equal;
-			std::function<bool(const void*, FrameAnchors::ClientDesc&)> make;  // exactly one of make and makeState is set
-			// Null is fatal. Declare sets the generation.
-			std::function<ErasedState(const void*, FrameAnchors::ClientDesc&)> makeState;
-			std::function<void(const void*, const ErasedState&)> adopted;  // may be empty
+			std::function<bool(const void*, FrameAnchors::ClientDesc&, ErasedState&)> make;  // false is fatal; no state for a client without one
+			std::function<void(const void*, const ErasedState&)> adopted;                    // may be empty
 		};
 		DeclaredClient DeclareClient(std::string a_id, Dependencies a_dependencies, ClientFunctions a_functions);
 
-		struct ErasedHeld
-		{
-			ErasedState state;
-			FrameAnchors::Placement placement;
-		};
-		ErasedHeld HeldOf(ClientDeclaration* a_client, FrameAnchors::Anchor a_anchor);
+		FrameAnchors::Placement PlacementOf(const ClientDeclaration* a_client, FrameAnchors::Anchor a_anchor);
 		ErasedState AdoptedOf(const ClientDeclaration* a_client);
 
 		template <class State>
@@ -350,8 +343,7 @@ namespace RenderGraph::Frame
 		/** @brief Render owner. The registration a run of a_anchor uses now. With Count, any open stage that holds the client. */
 		::RenderGraph::Frame::Held<State> Held(FrameAnchors::Anchor a_anchor) const
 		{
-			auto held = Detail::HeldOf(Declaration().get(), a_anchor);
-			return ::RenderGraph::Frame::Held<State>(Detail::StateOf<State>(held.state), held.placement);
+			return ::RenderGraph::Frame::Held<State>(Detail::PlacementOf(Declaration().get(), a_anchor));
 		}
 
 		/** @brief Render thread. The state of the adopted revision's registration, or null when it has none. */
@@ -399,12 +391,13 @@ namespace RenderGraph::Frame
 		};
 		functions.equal = [](const void* a_left, const void* a_right) { return *static_cast<const Key*>(a_left) == *static_cast<const Key*>(a_right); };
 		if constexpr (std::is_void_v<State>) {
-			functions.make = [make = std::move(a_make)](const void* a_keyValue, FrameAnchors::ClientDesc& a_out) { return make(*static_cast<const Key*>(a_keyValue), a_out); };
+			functions.make = [make = std::move(a_make)](const void* a_keyValue, FrameAnchors::ClientDesc& a_out, Detail::ErasedState&) { return make(*static_cast<const Key*>(a_keyValue), a_out); };
 			if (a_adopted)
 				functions.adopted = [adopted = std::move(a_adopted)](const void* a_keyValue, const Detail::ErasedState&) { adopted(*static_cast<const Key*>(a_keyValue)); };
 		} else {
-			functions.makeState = [make = std::move(a_make)](const void* a_keyValue, FrameAnchors::ClientDesc& a_out) -> Detail::ErasedState {
-				return make(*static_cast<const Key*>(a_keyValue), a_out);
+			functions.make = [make = std::move(a_make)](const void* a_keyValue, FrameAnchors::ClientDesc& a_out, Detail::ErasedState& a_state) {
+				a_state = make(*static_cast<const Key*>(a_keyValue), a_out);
+				return a_state != nullptr;
 			};
 			if (a_adopted)
 				functions.adopted = [adopted = std::move(a_adopted)](const void* a_keyValue, const Detail::ErasedState& a_state) {

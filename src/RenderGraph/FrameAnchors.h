@@ -244,9 +244,10 @@ namespace FrameAnchors
 		// Declare and Register set the rest.
 
 		// A run finds its schedule's registration by id and calls that one's commit, so an older registration works until the build with
-		// the new one is in. Held finds the older one's state by this number (Placement::generation).
+		// the new one is in. Its state lives with it, and Held gives a hook both (Placement). The last build or schedule to hold the
+		// registration drops them, on any thread.
 		std::uint64_t generation = 0;
-		std::shared_ptr<const void> registration;
+		std::shared_ptr<const void> state;
 		// The rows the passes carry, a bit each.
 		std::array<std::uint64_t, 4> passRows{};
 	};

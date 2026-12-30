@@ -120,14 +120,6 @@ namespace RenderGraph::Frame
 			std::weak_ptr<const void> writtenVersion;
 		};
 
-		/** @brief Kept while a schedule or a build may still run the registration. */
-		struct RegistrationState
-		{
-			std::uint64_t generation = 0;
-			std::weak_ptr<const void> registration;  // ClientDesc::registration
-			ErasedState state;
-		};
-
 		struct ClientDeclaration
 		{
 			std::string id;
@@ -139,9 +131,8 @@ namespace RenderGraph::Frame
 			bool adoptPending = false;           // the registration's adopted call has not run yet
 			std::uint64_t registeredSerial = 0;  // the change serial of the values the registration was made for
 			std::uint64_t generation = 0;        // the newest registration's
-			// Of a client with makeState: its registrations' states, oldest first, and the adopted one's.
-			std::deque<RegistrationState> states;
-			ErasedState adoptedState;
+			ErasedState state;                   // the newest registration's, null for a client without one
+			ErasedState adoptedState;            // the adopted registration's
 		};
 
 		struct ProgramBuild
@@ -407,28 +398,24 @@ namespace RenderGraph::Frame
 				a_client.registered = false;
 				a_client.adoptPending = false;
 				a_client.key.reset();
+				a_client.state.reset();
 				a_client.adoptedState.reset();
 				logger::info("[ORG] frame declaration: client {} removed for the next revision", a_client.id);
 				return FrameAnchors::StageBuildNeed{ before, FrameAnchors::ClientsSerial(), fmt::format("the removal of client '{}'", a_client.id) };
 			}
 			FrameAnchors::ClientDesc desc{};
 			Detail::ErasedState state;
-			const bool made = a_client.functions.makeState ? static_cast<bool>(state = a_client.functions.makeState(key.get(), desc)) :
-			                                                 a_client.functions.make(key.get(), desc);
-			if (!made)
+			if (!a_client.functions.make(key.get(), desc, state))
 				Refuse("client {} could not be made for its new key", a_client.id);
 			desc.id = a_client.id;
-			// A schedule that still holds the old registration keeps running it until the new build is in. Held finds its state by the generation.
+			// A schedule that still holds the old registration keeps running it, with its state, until the new build is in.
 			desc.generation = ++a_client.generation;
-			if (state) {
-				auto registration = std::make_shared<const std::uint64_t>(desc.generation);
-				a_client.states.push_back({ desc.generation, registration, std::move(state) });
-				desc.registration = std::move(registration);
-			}
+			desc.state = state;
+			a_client.state = std::move(state);
 			if (!FrameAnchors::Register(std::move(desc)))
 				Refuse("client {} was refused by the frame anchors", a_client.id);
 			a_client.registered = true;
-			a_client.adoptPending = a_client.functions.adopted || a_client.functions.makeState;
+			a_client.adoptPending = a_client.functions.adopted || a_client.state;
 			const auto* values = a_values.Snapshot();
 			a_client.registeredSerial = values ? values->Serial() : 0;
 			a_client.key = std::move(key);
@@ -441,8 +428,7 @@ namespace RenderGraph::Frame
 		{
 			a_client.adoptPending = false;
 			// The newest registration has the registered key.
-			if (!a_client.states.empty())
-				a_client.adoptedState = a_client.states.back().state;
+			a_client.adoptedState = a_client.state;
 			if (a_client.functions.adopted)
 				a_client.functions.adopted(a_client.key.get(), a_client.adoptedState);
 		}
@@ -554,22 +540,11 @@ namespace RenderGraph::Frame
 		return declaration && declaration->registered;
 	}
 
-	Detail::ErasedHeld Detail::HeldOf(ClientDeclaration* a_client, FrameAnchors::Anchor a_anchor)
+	FrameAnchors::Placement Detail::PlacementOf(const ClientDeclaration* a_client, FrameAnchors::Anchor a_anchor)
 	{
-		ErasedHeld out;
-		if (!a_client || !a_client->registered) {
-			out.placement.reason = FrameAnchors::Reason::Unregistered;
-			return out;
-		}
-		out.placement = FrameAnchors::Place(a_client->id, a_anchor);
-		if (!out.placement.draws || !a_client->functions.makeState)
-			return out;
-		const auto generation = out.placement.generation;
-		const auto found = std::ranges::find(a_client->states, generation, &RegistrationState::generation);
-		if (found == a_client->states.end())
-			Refuse("the frame's schedule holds registration {} of client {}, which it never made", generation, a_client->id);
-		out.state = found->state;
-		return out;
+		if (!a_client || !a_client->registered)
+			return { .reason = FrameAnchors::Reason::Unregistered };
+		return FrameAnchors::Place(a_client->id, a_anchor);
 	}
 
 	Detail::ErasedState Detail::AdoptedOf(const ClientDeclaration* a_client)
@@ -588,7 +563,7 @@ namespace RenderGraph::Frame
 	DeclaredClient Detail::DeclareClient(std::string a_id, Dependencies a_dependencies, ClientFunctions a_functions)
 	{
 		RequireRenderOwner(fmt::format("the declaration of client {}", a_id));
-		if (!a_functions.key || !a_functions.equal || (!a_functions.make && !a_functions.makeState))
+		if (!a_functions.key || !a_functions.equal || !a_functions.make)
 			Refuse("client {} has no key or make function", a_id);
 		auto declaration = std::make_shared<ClientDeclaration>();
 		declaration->id = std::move(a_id);
@@ -785,9 +760,6 @@ namespace RenderGraph::Frame
 			const auto clients = registry.clients;
 			for (const auto& weak : clients) {
 				const auto client = weak.lock();
-				// Nothing can run a registration again once its last build and schedule are gone.
-				if (client)
-					std::erase_if(client->states, [](const Detail::RegistrationState& a_state) { return a_state.registration.expired(); });
 				if (!client || !client->adoptPending || !client->registered || adopted->Serial() < client->registeredSerial)
 					continue;
 				const auto key = client->functions.key(client->dependencies.ValuesOf(adopted.get(), client->id));
