@@ -1,0 +1,30 @@
+# VRAM Budget on a flight: out over the plains at 2500 units a second, then back over the last 15 cells of the way, about 90 s in all.
+# With a test budget of 6000 MiB (cs.vram_budget_mib) the 80% threshold lies below what the flight uses at 1080p, as a 4K flight's does
+# against a card's own budget. The log's [VRAM Budget] lines name each step with the use and the target, and the memory probe
+# (CS-AB-memory.csv) has the VRAM use of each second. Compose it with a mode: native-vulkan+vram-budget-flight; pass
+# --set cs.vram_budget_mib=<MiB> for another budget.
+extends = ["base"]
+steps = """
+world-ready  pin SkyrimClear 13
++1           pov first
++1           console tcl
++30          mark fly-out
++1           fly 1:2500:1500:30688,60749;109688,29349
++0           [wait=signal:1 wait_s=300] mark fly-back
++1           fly 2:2500:1500:53000,51900
++0           [wait=signal:2 wait_s=300] mark fly-end
++60          exit
+"""
+
+[run]
+timeout_s = 420
+
+[cs]
+vram_budget_mib = 6000
+
+[env]
+CS_AB_PROBE = "1"
+
+[expect]
+reach = "world-ready"
+log = ["MiB, target"]
