@@ -65,7 +65,6 @@ namespace SceneRenderer::Extensions
 	const Api::VertexStreamContribution* VertexStream();
 	// The scene resources call order: the stream's resources first, then the rest in registration order.
 	std::span<const std::uint32_t> SceneResourcesOrder();
-	bool VertexStreamResources(std::uint32_t a_resources);
 
 	// Render thread, after scene resources setup. The stream's buffer, or null.
 	std::shared_ptr<org::VersionedBuffer> SelectVertexStream(const std::vector<std::shared_ptr<void>>& a_states);

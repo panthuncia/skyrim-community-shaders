@@ -23,12 +23,6 @@ namespace SceneRenderer::Extensions
 
 	std::span<const std::uint32_t> SceneResourcesOrder() { return resourcesOrder; }
 
-	bool VertexStreamResources(std::uint32_t a_resources)
-	{
-		const auto* stream = VertexStream();
-		return stream && stream->resources.index == a_resources;
-	}
-
 	std::shared_ptr<org::VersionedBuffer> SelectVertexStream(const std::vector<std::shared_ptr<void>>& a_states)
 	{
 		const auto* stream = VertexStream();
