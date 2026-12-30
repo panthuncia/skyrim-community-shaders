@@ -86,28 +86,39 @@ namespace CinematicCamera
 		return targetPosition;
 	}
 
-	bool FocusResolver::DrawnFocus(const RE::NiPoint3& a_point, bool& a_projected, float2& a_coord, float& a_distance)
+	std::optional<FocusResolver::Seen> FocusResolver::See(const std::optional<RE::NiPoint3>& a_point)
 	{
 		const auto& view = Snapshot::FrameCamera::View();
-		if (!view.valid)
-			return false;
-		a_distance = view.position.GetDistance(a_point);
+		if (!a_point || !view.valid)
+			return std::nullopt;
+		Seen seen{ .distance = view.position.GetDistance(*a_point) };
 		RE::NiPoint3 screen;
-		a_projected = Snapshot::FrameCamera::WorldToScreen(view, a_point, screen, 1e-5f) && std::isfinite(screen.x) && std::isfinite(screen.y) && screen.z > 0.0f &&
-		              screen.x >= 0.0f && screen.x <= 1.0f && screen.y >= 0.0f && screen.y <= 1.0f;
+		seen.projected = Snapshot::FrameCamera::WorldToScreen(view, *a_point, screen, 1e-5f) && std::isfinite(screen.x) && std::isfinite(screen.y) && screen.z > 0.0f &&
+		                 screen.x >= 0.0f && screen.x <= 1.0f && screen.y >= 0.0f && screen.y <= 1.0f;
 		// The port's origin is bottom-left; texture UVs' is top-left.
-		if (a_projected)
-			a_coord = float2(screen.x, 1.0f - screen.y);
-		return true;
+		if (seen.projected)
+			seen.coord = float2(screen.x, 1.0f - screen.y);
+		return seen;
 	}
 
-	FocusResolver::TargetFocusResult FocusResolver::TargetFocusResult::Drawn() const
+	void FocusResolver::Focus::On(const Seen& a_seen)
 	{
-		TargetFocusResult drawn = *this;
-		float distance = 0.0f;
-		if (hasPoint && DrawnFocus(point, drawn.projected, drawn.focusCoord, distance))
-			drawn.distanceM = Util::Units::GameUnitsToMeters(distance);
-		return drawn;
+		automatic = a_seen.projected;
+		if (automatic)
+			uv = a_seen.coord;
+		else
+			manualM = Util::Units::GameUnitsToMeters(a_seen.distance);
+	}
+
+	FocusResolver::Focus FocusResolver::Resolve(const PhysicalCameraState& a_camera, const std::optional<RE::NiPoint3>& a_target,
+		const std::optional<RE::NiPoint3>& a_player)
+	{
+		Focus focus{ a_camera.Mode == FocusMode::ScreenPoint, a_camera.ScreenPointUV, a_camera.ManualDistanceM };
+		if (const auto target = a_camera.Mode == FocusMode::Target ? See(a_target) : std::nullopt)
+			focus.On(*target);
+		if (const auto player = See(a_player))
+			focus.On(*player);
+		return focus;
 	}
 
 	RE::TESObjectREFR* FocusResolver::FindTarget(bool a_allowConsoleSelection, uint& a_currentRef)
@@ -138,29 +149,11 @@ namespace CinematicCamera
 		return target;
 	}
 
-	FocusResolver::TargetFocusResult FocusResolver::ResolveTarget(bool a_allowConsoleSelection, uint& a_currentRef)
+	std::optional<RE::NiPoint3> FocusResolver::ResolveTarget(bool a_allowConsoleSelection, uint& a_currentRef)
 	{
-		TargetFocusResult result;
-
-		RE::TESObjectREFR* target = FindTarget(a_allowConsoleSelection, a_currentRef);
-		if (!target) {
-			// Target lost: hold the last valid point.
-			if (hasValidHistory) {
-				result.hasTarget = true;
-				result.hasPoint = true;
-				result.point = historyPoint;
-			}
-			return result;
-		}
-
-		// Only the point: the render side measures it from the drawn camera (Drawn).
-		result.hasTarget = true;
-		result.hasPoint = true;
-		result.point = GetReferenceFocusPosition(target);
-
-		hasValidHistory = true;
-		historyPoint = result.point;
-		return result;
+		if (auto* target = FindTarget(a_allowConsoleSelection, a_currentRef))
+			lastPoint = GetReferenceFocusPosition(target);
+		return lastPoint;
 	}
 
 	/////////////////////////////////////////////////////////////////////////////////

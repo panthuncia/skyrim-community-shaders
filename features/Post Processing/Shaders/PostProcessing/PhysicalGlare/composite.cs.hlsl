@@ -31,6 +31,7 @@ ORG_PUSH_BLOCK(COMPOSITE_RESOURCES(ORG_HANDLE))
 #include "Common/PreExposure.hlsli"
 
 COMPOSITE_RESOURCES(ORG_RESOURCE)
+GLARE_CB_FIELDS(ORG_GLOBAL_STATIC)
 
 groupshared float3 GlareTile[256];
 
@@ -45,20 +46,20 @@ float4 CatmullRomWeights(float fraction)
 
 float3 LoadGlare(int2 position)
 {
-	return TexIFFT_RGB.Load(int3(clamp(position, 0, int(Glare.FFTResolution) - 1), 0)).rgb;
+	return TexIFFT_RGB.Load(int3(clamp(position, 0, int(FFTResolution) - 1), 0)).rgb;
 }
 
 [numthreads(8, 8, 1)] void CS_Composite(
 	uint2 tid : SV_DispatchThreadID,
 	uint2 groupID : SV_GroupID,
 	uint groupIndex : SV_GroupIndex) {
-	float2 screenSize = float2(Glare.ScreenWidth, Glare.ScreenHeight);
-	float sceneScale = 1.0 - 2.0 * Glare.PaddingRatio;
+	float2 screenSize = float2(ScreenWidth, ScreenHeight);
+	float sceneScale = 1.0 - 2.0 * PaddingRatio;
 	uint2 firstPixel = groupID * 8;
 	float2 firstUV = (float2(firstPixel) + 0.5) / screenSize;
 	float2 lastUV = (min(float2(firstPixel + 7), screenSize - 1.0) + 0.5) / screenSize;
-	int2 tileStart = int2(floor((firstUV * sceneScale + Glare.PaddingRatio) * float(Glare.FFTResolution) - 0.5)) - 1;
-	int2 tileEnd = int2(floor((lastUV * sceneScale + Glare.PaddingRatio) * float(Glare.FFTResolution) - 0.5)) + 2;
+	int2 tileStart = int2(floor((firstUV * sceneScale + PaddingRatio) * float(FFTResolution) - 0.5)) - 1;
+	int2 tileEnd = int2(floor((lastUV * sceneScale + PaddingRatio) * float(FFTResolution) - 0.5)) + 2;
 	uint2 tileSize = uint2(tileEnd - tileStart + 1);
 	bool cached = all(tileSize <= 16);
 
@@ -71,7 +72,7 @@ float3 LoadGlare(int2 position)
 		GroupMemoryBarrierWithGroupSync();
 	}
 
-	if (tid.x >= (uint)Glare.ScreenWidth || tid.y >= (uint)Glare.ScreenHeight)
+	if (tid.x >= (uint)ScreenWidth || tid.y >= (uint)ScreenHeight)
 		return;
 
 	float3 scene = TexScene[tid].rgb;
@@ -80,7 +81,7 @@ float3 LoadGlare(int2 position)
 	// region that contained the original scene within the zero-padded
 	// texture [1, section 2.5].
 	float2 uv = (float2(tid) + 0.5) / screenSize;
-	float2 samplePos = (uv * sceneScale + Glare.PaddingRatio) * float(Glare.FFTResolution) - 0.5;
+	float2 samplePos = (uv * sceneScale + PaddingRatio) * float(FFTResolution) - 0.5;
 	int2 base = int2(floor(samplePos));
 	float2 fraction = samplePos - float2(base);
 	float4 weightsX = CatmullRomWeights(fraction.x);
@@ -120,8 +121,8 @@ float3 LoadGlare(int2 position)
 	// (spread) result.  At Intensity = 1 total energy is redistributed,
 	// not gained.  Values != 1 allow artistic attenuation or exaggeration.
 	// This output is combined with the scene in the Composite pass.
-	float3 bright = max(0, scene - PreExposure::Encode(Glare.Threshold));
-	float3 output = (glare - bright) * Glare.Intensity;
+	float3 bright = max(0, scene - PreExposure::Encode(Threshold));
+	float3 output = (glare - bright) * Intensity;
 
 	// Clamp to prevent negative values at Intensity > 1.0
 	output = max(output, 0);

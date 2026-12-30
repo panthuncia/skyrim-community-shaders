@@ -26,17 +26,18 @@ ORG_PUSH_BLOCK(THRESHOLD_RESOURCES(ORG_HANDLE))
 #include "Common/PreExposure.hlsli"
 
 THRESHOLD_RESOURCES(ORG_RESOURCE)
+GLARE_CB_FIELDS(ORG_GLOBAL_STATIC)
 
 [numthreads(8, 8, 1)] void CS_Threshold(uint2 tid : SV_DispatchThreadID) {
-	if (tid.x >= Glare.FFTResolution || tid.y >= Glare.FFTResolution)
+	if (tid.x >= FFTResolution || tid.y >= FFTResolution)
 		return;
 
 	// Zero-padding [1, section 2.5]:
 	// Scene is placed in the centre region of the N×N FFT texture.
 	// PaddingRatio controls border width per side that absorbs convolution
 	// overflow:  0.25 = 50% effective (default in [1]), 0.1 = 80%, 0 = none.
-	uint padding = uint(float(Glare.FFTResolution) * Glare.PaddingRatio);
-	uint sceneSize = Glare.FFTResolution - 2 * padding;
+	uint padding = uint(float(FFTResolution) * PaddingRatio);
+	uint sceneSize = FFTResolution - 2 * padding;
 
 	if (tid.x >= padding && tid.x < padding + sceneSize &&
 		tid.y >= padding && tid.y < padding + sceneSize) {
@@ -45,8 +46,8 @@ THRESHOLD_RESOURCES(ORG_RESOURCE)
 		float2 uv = (localPos + 0.5) / float(sceneSize);
 
 		// Sample scene at corresponding screen position
-		uint2 screenPos = uint2(uv * float2(Glare.ScreenWidth, Glare.ScreenHeight));
-		screenPos = min(screenPos, uint2(uint(Glare.ScreenWidth) - 1, uint(Glare.ScreenHeight) - 1));
+		uint2 screenPos = uint2(uv * float2(ScreenWidth, ScreenHeight));
+		screenPos = min(screenPos, uint2(uint(ScreenWidth) - 1, uint(ScreenHeight) - 1));
 
 		float3 color = TexColor[screenPos].rgb;
 
@@ -54,7 +55,7 @@ THRESHOLD_RESOURCES(ORG_RESOURCE)
 		// Values exceeding Threshold pass through at original HDR magnitude.
 		// DC-normalised convolution preserves energy, so the empirical
 		// scaling factor from [1] is unnecessary.
-		float3 extracted = max(0, color.rgb - PreExposure::Encode(Glare.Threshold));
+		float3 extracted = max(0, color.rgb - PreExposure::Encode(Threshold));
 
 		RWTexFFT_R[tid] = float2(extracted.r, 0);
 		RWTexFFT_G[tid] = float2(extracted.g, 0);

@@ -86,7 +86,8 @@ struct PhysicalLens : PostProcessFeature
 		PhysicalLensImaging::DiffractionParameters sampling;
 	};
 	DiffractionInputs DiffractionFor(unsigned width, unsigned height, bool a_mapped) const;
-	static bool DiffractionCacheEqual(const DiffractionInputs& a_left, const DiffractionInputs& a_right);
+	/// The sampling without what does not change the real-pupil FFT. The FFT depends on it and on the optics' blades.
+	static PhysicalLensImaging::DiffractionParameters DiffractionCacheKey(PhysicalLensImaging::DiffractionParameters a_sampling);
 	PhysicalLensGhostWave::Parameters GhostWaveFor() const;
 	/// MaxPaths entries. The version changes with every new model.
 	const std::vector<PhysicalLensOptics::GhostPath>& GhostPaths() const { return ghostPaths; }

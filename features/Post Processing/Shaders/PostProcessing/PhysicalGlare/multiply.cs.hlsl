@@ -23,6 +23,7 @@
 	X(LATCH, GlareConstants, Glare, 1)
 ORG_PUSH_BLOCK(MULTIPLY_RESOURCES(ORG_HANDLE))
 MULTIPLY_RESOURCES(ORG_RESOURCE)
+GLARE_CB_FIELDS(ORG_GLOBAL_STATIC)
 
 float2 MultiplyAndNormalise(float2 scene, float2 psf, float psfDC)
 {
@@ -36,7 +37,7 @@ float2 MultiplyAndNormalise(float2 scene, float2 psf, float psfDC)
 }
 
 [numthreads(8, 8, 1)] void CS_Multiply(uint2 tid : SV_DispatchThreadID) {
-	if (tid.x >= Glare.FFTResolution || tid.y >= Glare.FFTResolution)
+	if (tid.x >= FFTResolution || tid.y >= FFTResolution)
 		return;
 
 	RWTexResult_R[tid] = MultiplyAndNormalise(TexSceneFFT_R[tid], TexPSF_FFT_R[tid], TexPSF_FFT_R[uint2(0, 0)].x);

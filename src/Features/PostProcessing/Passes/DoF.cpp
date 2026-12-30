@@ -7,7 +7,6 @@
 #include "Features/PostProcessing/DoF.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "RenderGraph/SharedConstants.h"
 
 #include <algorithm>
 #include <format>
@@ -25,17 +24,6 @@ namespace PostChain
 		constexpr DXGI_FORMAT kTileFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 		constexpr DXGI_FORMAT kFocusFormat = DXGI_FORMAT_R32_FLOAT;
 		constexpr std::size_t kPyramidLevels = 3;
-
-		// DOF_RESOURCES, then the DoFFrame latch, then the BokehSamples latch region.
-		struct DoFBlock
-		{
-			SharedConstants::Handles shared;
-			ShaderBindings::Handle rwTexOut, rwFocus, rwTexCoC, rwTexCoCTile, linearSampler;
-			ShaderBindings::Handle texColor, texPreviousFocus, depthTexture, texCoCInput, texFarBlur, texNearBlur, texPostSmoothInput,
-				texBokehShape, texCoCHalf, texCoCTile, texCoCTileDilated;
-			ShaderBindings::Handle texGatherColor[kPyramidLevels], texGatherCoC[kPyramidLevels], texReduceCoCInput;
-			ShaderBindings::Latch dofFrame, bokehSamples;
-		};
 
 		// DoFCB, then OrgResetFocus and its row's padding.
 		struct DoFLatch
@@ -70,27 +58,6 @@ namespace PostChain
 			std::size_t gatherQuality = 0;
 		};
 
-		/** @brief One gate for each group count the dispatches have. A frame opens either the blur's or untouched, which copies the image. */
-		struct DoFGates
-		{
-			struct Blur
-			{
-				GateEntry entry;
-				std::uint32_t x = 1, y = 1;
-			};
-			std::vector<Blur> blur;
-			GateEntry focus, untouched;
-			std::uint32_t untouchedX = 1, untouchedY = 1;
-
-			GateEntry For(Builder& a_builder, std::uint32_t a_x, std::uint32_t a_y)
-			{
-				for (const auto& gate : blur)
-					if (gate.x == a_x && gate.y == a_y)
-						return gate.entry;
-				return blur.emplace_back(Blur{ a_builder.Gate(), a_x, a_y }).entry;
-			}
-		};
-
 		/**
 		* @brief The key holds only what changes the pass list. The rest, the sample table included, is latched, so a blade or shape change needs
 		* no build. The focus history stays on the GPU in a 1x1 texture owned here.
@@ -113,13 +80,11 @@ namespace PostChain
 				a_key.push_back(static_cast<std::uint64_t>(static_cast<std::uint32_t>(a_values.Get(settings.HighlightShape))));
 			}
 
-			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_key) override
+			void Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_key) override
 			{
 				auto& dof = static_cast<DoF&>(a_feature);
 				// Sized for the image the chain draws: the display's adopted size.
 				const auto display = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::DisplaySize());
-				if (!display.width || !display.height)
-					return "the display size is not known yet";
 				// Target Focus without a target gives whole constants too, but the frame then runs only the copy (Commit).
 				frame = dof.PrepareFrame(static_cast<float>(display.width), static_cast<float>(display.height));
 
@@ -134,13 +99,6 @@ namespace PostChain
 				a_key.push_back(frame.cameraLens);
 				a_key.push_back(frame.postSmoothing);
 				a_key.push_back(reinterpret_cast<std::uintptr_t>(custom.get()));
-				return nullptr;
-			}
-
-			void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs) override
-			{
-				LoadPrograms(a_programs, Built(a_inputs));
-				a_programs.Publishes(Published::kDoFFocus);
 			}
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
@@ -190,13 +148,12 @@ namespace PostChain
 
 				const auto constants = a_builder.Latch<DoFLatch>();
 				const auto samples = a_builder.Latch<SampleTable>();
-				const auto programs = LoadPrograms(a_builder, built);
-				DoFGates gates;
-				gates.focus = a_builder.Gate();
-				gates.untouched = a_builder.Gate();
-				gates.untouchedX = Groups(width);
-				gates.untouchedY = Groups(height);
-				const auto gatedDispatch = [&](const char* a_name, std::shared_ptr<const ComputeProgram> a_program, const Slots& a_slots, GateEntry a_gate) {
+				const auto entry = [&](const wchar_t* a_entry) { return Shader{ kShader, a_entry }; };
+				const auto gather = [&](const wchar_t* a_entry) { return Shader{ kShader, a_entry, { { "GATHER_RING_COUNT", built.gatherQuality == 0 ? "4" : "5" } } }; };
+				// A frame opens either the blur's dispatches or untouched, which copies the image.
+				const auto blurs = a_builder.When(), measures = a_builder.When(), untouched = a_builder.When();
+				const auto dispatch = [&](const char* a_name, Shader a_shader, const Slots& a_slots,
+										  std::uint32_t a_groupsX, std::uint32_t a_groupsY, std::optional<Condition> a_when = {}) {
 					std::vector<Bind> bindings{ Bind::Shared(), a_slots.out, a_slots.focus, a_slots.coc, a_slots.tile, Bind::Sampler(ShaderBindings::SamplerPreset::LinearMirror),
 						a_slots.color, a_slots.previousFocus, a_slots.depth, a_slots.cocInput, a_slots.farBlur, a_slots.nearBlur,
 						a_slots.postSmoothInput, a_slots.bokehShape, a_slots.cocHalf, a_slots.cocTile, a_slots.cocTileDilated };
@@ -205,11 +162,7 @@ namespace PostChain
 					bindings.push_back(a_slots.reduceCoCInput);
 					bindings.push_back(Bind::Latch(constants));
 					bindings.push_back(Bind::Latch(samples));
-					a_builder.Dispatch({ .name = a_name, .program = std::move(a_program), .bindings = std::move(bindings), .gate = a_gate });
-				};
-				const auto dispatch = [&](const char* a_name, std::shared_ptr<const ComputeProgram> a_program, const Slots& a_slots,
-										  std::uint32_t a_groupsX, std::uint32_t a_groupsY) {
-					gatedDispatch(a_name, std::move(a_program), a_slots, gates.For(a_builder, a_groupsX, a_groupsY));
+					a_builder.Dispatch({ .name = a_name, .shader = std::move(a_shader), .bindings = std::move(bindings), .groups = { a_groupsX, a_groupsY, 1 }, .when = a_when.value_or(blurs) });
 				};
 				const auto boundShape = built.customShape ? shape : nullptr;
 				if (boundShape)
@@ -224,40 +177,37 @@ namespace PostChain
 					}
 				};
 
-				gatedDispatch("untouched", programs.untouched, { .out = Bind::Uav(output), .color = Bind::Srv(input) }, gates.untouched);
-				gatedDispatch("focus", programs.focus, { .focus = Bind::Uav(focus->Graph()), .color = Bind::Srv(input), .depth = Bind::Srv(a_inputs.depth) },
-					gates.focus);
-				dispatch("coc", programs.coc,
+				dispatch("untouched", entry(L"CS_Untouched"), { .out = Bind::Uav(output), .color = Bind::Srv(input) }, Groups(width), Groups(height), untouched);
+				dispatch("focus", entry(L"CS_UpdateFocus"), { .focus = Bind::Uav(focus->Graph()), .color = Bind::Srv(input), .depth = Bind::Srv(a_inputs.depth) }, 1, 1, measures);
+				dispatch("coc", entry(L"CS_CalculateCoC"),
 					{ .coc = Bind::Uav(coc), .color = Bind::Srv(input), .previousFocus = Bind::Srv(focus->Graph()), .depth = Bind::Srv(a_inputs.depth) },
 					Groups(width), Groups(height));
-				dispatch("downsample", programs.downsample,
+				dispatch("downsample", entry(built.adaptiveGather ? L"CS_Downsample" : L"CS_DownsampleLegacy"),
 					{ .out = Bind::Uav(setupColor), .coc = Bind::Uav(setupCoC), .color = Bind::Srv(input), .cocInput = Bind::Srv(coc) },
 					Groups(halfWidth), Groups(halfHeight));
 				// The CoC-aware colour pyramid for the fixed gather.
 				if (built.adaptiveGather) {
-					const auto& reduce = programs.reduceColorCoC;
 					for (std::size_t i = 0; i < kPyramidLevels; ++i) {
-						dispatch(std::format("reduce-{}", i + 1).c_str(), reduce,
+						dispatch(std::format("reduce-{}", i + 1).c_str(), entry(L"CS_ReduceColorCoC"),
 							{ .out = Bind::Uav(gatherColor[i]), .coc = Bind::Uav(gatherCoC[i]), .color = Bind::Srv(i == 0 ? setupColor : gatherColor[i - 1]), .reduceCoCInput = Bind::Srv(i == 0 ? setupCoC : gatherCoC[i - 1]) },
 							Groups(gatherSize[i][0]), Groups(gatherSize[i][1]));
 					}
 				}
 				// Flatten, then the separable dilation.
-				dispatch("tile-flatten", programs.tileFlatten, { .tile = Bind::Uav(cocTile), .cocInput = Bind::Srv(coc) }, Groups(tileWidth), Groups(tileHeight));
-				dispatch("tile-dilate-h", programs.tileDilateH, { .tile = Bind::Uav(cocTileTemporary), .cocTile = Bind::Srv(cocTile) },
+				dispatch("tile-flatten", entry(L"CS_CoCTileFlatten"), { .tile = Bind::Uav(cocTile), .cocInput = Bind::Srv(coc) }, Groups(tileWidth), Groups(tileHeight));
+				dispatch("tile-dilate-h", entry(L"CS_CoCTileDilateH"), { .tile = Bind::Uav(cocTileTemporary), .cocTile = Bind::Srv(cocTile) },
 					Groups(tileWidth), Groups(tileHeight));
-				dispatch("tile-dilate-v", programs.tileDilateV, { .tile = Bind::Uav(cocTileDilated), .cocTile = Bind::Srv(cocTileTemporary) },
+				dispatch("tile-dilate-v", entry(L"CS_CoCTileDilateV"), { .tile = Bind::Uav(cocTileDilated), .cocTile = Bind::Srv(cocTileTemporary) },
 					Groups(tileWidth), Groups(tileHeight));
 				{
 					Slots slots{ .out = Bind::Uav(farLayer), .color = Bind::Srv(setupColor), .bokehShape = shapeBind, .cocHalf = Bind::Srv(setupCoC), .cocTile = Bind::Srv(cocTile) };
 					gatherInputs(slots);
-					dispatch("far", programs.farPass, slots, Groups(halfWidth), Groups(halfHeight));
+					dispatch("far", built.adaptiveGather ? gather(L"CS_FarGather") : entry(L"CS_FarBlur"), slots, Groups(halfWidth), Groups(halfHeight));
 				}
 				// The near gather reads a colour-only pyramid of the far result.
 				if (built.adaptiveGather) {
-					const auto& reduce = programs.reduceColor;
 					for (std::size_t i = 0; i < kPyramidLevels; ++i) {
-						dispatch(std::format("reduce-near-{}", i + 1).c_str(), reduce,
+						dispatch(std::format("reduce-near-{}", i + 1).c_str(), entry(L"CS_ReduceColor"),
 							{ .out = Bind::Uav(gatherColor[i]), .color = Bind::Srv(i == 0 ? farLayer : gatherColor[i - 1]) }, Groups(gatherSize[i][0]),
 							Groups(gatherSize[i][1]));
 					}
@@ -265,28 +215,28 @@ namespace PostChain
 				{
 					Slots slots{ .out = Bind::Uav(nearLayer), .color = Bind::Srv(farLayer), .bokehShape = shapeBind, .cocHalf = Bind::Srv(setupCoC), .cocTileDilated = Bind::Srv(cocTileDilated) };
 					gatherInputs(slots);
-					dispatch("near", programs.nearPass, slots, Groups(halfWidth), Groups(halfHeight));
+					dispatch("near", built.adaptiveGather ? gather(L"CS_NearGather") : entry(L"CS_NearBlur"), slots, Groups(halfWidth), Groups(halfHeight));
 				}
 				// The setup colour takes the filtered near layer.
-				dispatch("postfilter", programs.postfilter,
+				dispatch("postfilter", entry(L"CS_GatherPostfilter"),
 					{ .out = Bind::Uav(farFiltered), .tile = Bind::Uav(setupColor), .color = Bind::Srv(farLayer), .nearBlur = Bind::Srv(nearLayer) },
 					Groups(halfWidth), Groups(halfHeight));
 				// Straight into the output unless post smoothing follows.
 				const Image smooth = built.postSmoothing ? image("PostSmooth", colorFormat, width, height) : Image{};
-				dispatch("combine", programs.combine,
+				dispatch("combine", entry(L"CS_Combiner"),
 					{ .out = Bind::Uav(built.postSmoothing ? smooth : output), .color = Bind::Srv(input), .cocInput = Bind::Srv(coc), .farBlur = Bind::Srv(farFiltered), .nearBlur = Bind::Srv(setupColor) },
 					Groups(width), Groups(height));
 				if (built.postSmoothing) {
 					const Image smooth2 = image("PostSmooth2", colorFormat, width, height);
-					dispatch("smooth-1", programs.smooth1, { .out = Bind::Uav(smooth2), .color = Bind::Srv(smooth), .cocInput = Bind::Srv(coc) },
+					dispatch("smooth-1", entry(L"CS_PostSmoothing1"), { .out = Bind::Uav(smooth2), .color = Bind::Srv(smooth), .cocInput = Bind::Srv(coc) },
 						Groups(width), Groups(height));
-					dispatch("smooth-2", programs.smooth2,
+					dispatch("smooth-2", entry(L"CS_PostSmoothing2AndFocusing"),
 						{ .out = Bind::Uav(output), .color = Bind::Srv(smooth), .cocInput = Bind::Srv(coc), .postSmoothInput = Bind::Srv(smooth2) },
 						Groups(width), Groups(height));
 				}
 				a_builder.SetCurrent(output);
 				// boundShape keeps the custom aperture while the build runs.
-				return MakeRun([this, built, constants, samples, gates, boundShape](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+				return MakeRun([this, built, constants, samples, blurs, measures, untouched, boundShape](const CommitContext& a_commit, PostProcessFeature& a_feature) {
 					// The chain commits only frames it runs, after Update. Until the revision with a new build is adopted, the frame's
 					// constants may name a shape this build does not bind, so they keep to the build's.
 					DoF::Frame committed = frame;
@@ -300,24 +250,14 @@ namespace PostChain
 					// Without a target the focus stays where it was, so a new target eases in from there. Physical Lens may read it before the first
 					// target, so a reset always writes it.
 					if (committed.run || resetFocus)
-						a_commit.Open(gates.focus, 1);
-					if (committed.run)
-						for (const auto& gate : gates.blur)
-							a_commit.Open(gate.entry, gate.x, gate.y);
-					else
-						a_commit.Open(gates.untouched, gates.untouchedX, gates.untouchedY);
+						a_commit.Open(measures);
+					a_commit.Open(committed.run ? blurs : untouched);
 					a_commit.Write(constants, DoFLatch{ .cb = committed.constants, .resetFocus = resetFocus ? 1u : 0u });
 					a_commit.Write(samples, static_cast<DoF&>(a_feature).BokehSamples(committed));
 				});
 			}
 
 		private:
-			struct DoFPrograms
-			{
-				std::shared_ptr<const ComputeProgram> untouched, focus, coc, downsample, reduceColorCoC, tileFlatten, tileDilateH, tileDilateV, farPass, reduceColor, nearPass,
-					postfilter, combine, smooth1, smooth2;
-			};
-
 			/** @brief The build's passes, from Key's 4 words and Update's 3. */
 			static DoFShape Built(const EffectInputs& a_inputs)
 			{
@@ -329,38 +269,6 @@ namespace PostChain
 				built.postSmoothing = a_inputs.observed[1] != 0;
 				built.customShape = !cameraLens && a_inputs.key[2] == 1 && a_inputs.observed[2] != 0;
 				return built;
-			}
-
-			static DoFPrograms LoadPrograms(ProgramSource& a_programs, const DoFShape& a_built)
-			{
-				const auto program = [&](const wchar_t* a_entry, bool a_gather = false) {
-					std::vector<std::pair<std::string, std::string>> defines;
-					if (a_gather)
-						defines.emplace_back("GATHER_RING_COUNT", a_built.gatherQuality == 0 ? "4" : "5");
-					return a_programs.Compute(kShader, ShaderBindings::Words<DoFBlock>(), std::move(defines), a_entry);
-				};
-				DoFPrograms programs;
-				const bool gather = a_built.adaptiveGather;
-				programs.untouched = program(L"CS_Untouched");
-				programs.focus = program(L"CS_UpdateFocus");
-				programs.coc = program(L"CS_CalculateCoC");
-				programs.downsample = program(gather ? L"CS_Downsample" : L"CS_DownsampleLegacy");
-				if (gather)
-					programs.reduceColorCoC = program(L"CS_ReduceColorCoC");
-				programs.tileFlatten = program(L"CS_CoCTileFlatten");
-				programs.tileDilateH = program(L"CS_CoCTileDilateH");
-				programs.tileDilateV = program(L"CS_CoCTileDilateV");
-				programs.farPass = gather ? program(L"CS_FarGather", true) : program(L"CS_FarBlur");
-				if (gather)
-					programs.reduceColor = program(L"CS_ReduceColor");
-				programs.nearPass = gather ? program(L"CS_NearGather", true) : program(L"CS_NearBlur");
-				programs.postfilter = program(L"CS_GatherPostfilter");
-				programs.combine = program(L"CS_Combiner");
-				if (a_built.postSmoothing) {
-					programs.smooth1 = program(L"CS_PostSmoothing1");
-					programs.smooth2 = program(L"CS_PostSmoothing2AndFocusing");
-				}
-				return programs;
 			}
 
 			std::shared_ptr<GraphResources::Texture2D> shape;  // the last custom aperture. Kept while none is used, since a build may be for older words

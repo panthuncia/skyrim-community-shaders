@@ -4,7 +4,6 @@
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
 #include "State.h"
 #include "Util.h"
-#include "Utils/ComScope.h"
 #include "Utils/FileSystem.h"
 
 #include "ColorSpace.h"
@@ -13,7 +12,8 @@
 #include "Features/PostProcessing.h"
 #include "OpenDRTIo.h"
 #include "Presets/UnifiedPresetCatalog.h"
-#include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/FileTexture.h"
+#include "RenderGraph/GraphResources.h"
 
 #include <DirectXTex.h>
 #include <algorithm>
@@ -286,38 +286,6 @@ namespace
 		}
 	}
 
-	std::shared_ptr<ColorGrading::LutVolume> MakeLutVolume(DXGI_FORMAT format, size_t width, size_t height, size_t depth, size_t rowPitch, size_t slicePitch)
-	{
-		return std::make_shared<ColorGrading::LutVolume>(ColorGrading::LutVolume{ format, static_cast<uint32_t>(width), static_cast<uint32_t>(height),
-			static_cast<uint32_t>(depth), static_cast<uint32_t>(rowPitch), static_cast<uint32_t>(slicePitch), std::vector<uint8_t>(slicePitch * depth) });
-	}
-
-	/** @brief Mip 0 of a 3D LUT. Other formats become RGBA16F, which holds 8- and 10-bit texels exactly. Null when the conversion fails. */
-	std::shared_ptr<const ColorGrading::LutVolume> CopyLutVolume(const DirectX::ScratchImage& a_source)
-	{
-		const auto& meta = a_source.GetMetadata();
-		DirectX::ScratchImage converted;
-		const DirectX::ScratchImage* from = &a_source;
-		if (!KeepsLutVolumeFormat(meta.format)) {
-			if (FAILED(DirectX::Convert(a_source.GetImages(), a_source.GetImageCount(), meta, DXGI_FORMAT_R16G16B16A16_FLOAT,
-					DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT, converted)))
-				return nullptr;
-			from = &converted;
-		}
-		const auto& fromMeta = from->GetMetadata();
-		const DirectX::Image* first = from->GetImage(0, 0, 0);
-		if (!first)
-			return nullptr;
-		auto volume = MakeLutVolume(fromMeta.format, fromMeta.width, fromMeta.height, fromMeta.depth, first->rowPitch, first->slicePitch);
-		for (uint32_t z = 0; z < volume->depth; ++z) {
-			const DirectX::Image* slice = from->GetImage(0, 0, z);
-			if (!slice || slice->slicePitch != volume->slicePitch)
-				return nullptr;
-			std::memcpy(volume->bytes.data() + static_cast<size_t>(z) * volume->slicePitch, slice->pixels, volume->slicePitch);
-		}
-		return volume;
-	}
-
 	std::array<float4, 3> MatrixToFloat4Rows(const DirectX::SimpleMath::Matrix& mat)
 	{
 		return {
@@ -343,49 +311,40 @@ struct ColorGrading::LutLoad
 		UnsupportedDimension,
 	};
 
-	// What to load. knownPath is the cached volume's file, empty without one.
-	std::string relativePath;
-	std::string activePackId;
-	std::vector<std::string> scenePackIds;
-	std::filesystem::path knownPath;
-	std::filesystem::file_time_type knownWriteTime{};
-
-	// The lane writes these, then done, which the render thread reads first.
 	Result result = Result::DecodeFailed;
 	std::filesystem::path resolvedPath;
 	std::filesystem::file_time_type writeTime{};
-	std::shared_ptr<const LutVolume> volume;
+	DirectX::ScratchImage volume;
 	bool from2D = false;
 	uint32_t imageWidth = 0;
 	uint32_t imageHeight = 0;
-	std::atomic<bool> done{ false };
 
-	Result Run();
+	/** @brief On the lane. a_knownPath is the file of the texture the cache has, empty without one. */
+	Result Run(const std::string& a_relativePath, const std::string& a_activePackId, const std::vector<std::string>& a_scenePackIds,
+		const std::filesystem::path& a_knownPath, std::filesystem::file_time_type a_knownWriteTime);
 	/** @brief A 2D strip or grid as a volume. */
 	Result Unpack2D(const DirectX::ScratchImage& a_image);
 };
 
-ColorGrading::LutLoad::Result ColorGrading::LutLoad::Run()
+ColorGrading::LutLoad::Result ColorGrading::LutLoad::Run(const std::string& a_relativePath, const std::string& a_activePackId,
+	const std::vector<std::string>& a_scenePackIds, const std::filesystem::path& a_knownPath, std::filesystem::file_time_type a_knownWriteTime)
 {
-	resolvedPath = ResolveLutFilePath(relativePath, activePackId, scenePackIds);
+	resolvedPath = ResolveLutFilePath(a_relativePath, a_activePackId, a_scenePackIds);
 	if (!IsSupportedLutExtension(resolvedPath))
 		return Result::InvalidExtension;
 	std::error_code ec;
 	if (!std::filesystem::is_regular_file(resolvedPath, ec))
 		return Result::NotFound;
 	writeTime = std::filesystem::last_write_time(resolvedPath, ec);
-	if (resolvedPath == knownPath && writeTime == knownWriteTime)
+	if (resolvedPath == a_knownPath && writeTime == a_knownWriteTime)
 		return Result::Unchanged;
-
-	// WIC needs COM on the thread that decodes.
-	const Util::ComScope com;
 
 	DirectX::ScratchImage loaded;
 	const auto ext = Util::ToLower(resolvedPath.extension().string());
 	const HRESULT hr = ext == ".dds" ? DirectX::LoadFromDDSFile(resolvedPath.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, loaded) :
 	                                   DirectX::LoadFromWICFile(resolvedPath.c_str(), DirectX::WIC_FLAGS_IGNORE_SRGB, nullptr, loaded);
 	if (FAILED(hr)) {
-		logger::warn("ColorGrading LUT '{}': decode failed (0x{:08X})", relativePath, static_cast<uint32_t>(hr));
+		logger::warn("ColorGrading LUT '{}': decode failed (0x{:08X})", a_relativePath, static_cast<uint32_t>(hr));
 		return Result::DecodeFailed;
 	}
 
@@ -400,16 +359,15 @@ ColorGrading::LutLoad::Result ColorGrading::LutLoad::Run()
 	if (meta.dimension != DirectX::TEX_DIMENSION_TEXTURE3D)
 		return Result::UnsupportedDimension;
 
-	DirectX::ScratchImage uncompressed;
-	const DirectX::ScratchImage* source = &loaded;
+	// Other formats become RGBA16F, which holds 8- and 10-bit texels exactly.
 	if (DirectX::IsCompressed(meta.format)) {
-		if (FAILED(DirectX::Decompress(loaded.GetImages(), loaded.GetImageCount(), meta, DXGI_FORMAT_R16G16B16A16_FLOAT, uncompressed)))
+		if (FAILED(DirectX::Decompress(loaded.GetImages(), loaded.GetImageCount(), meta, DXGI_FORMAT_R16G16B16A16_FLOAT, volume)))
 			return Result::DecompressFailed;
-		source = &uncompressed;
-	}
-	volume = CopyLutVolume(*source);
-	if (!volume) {
-		logger::warn("ColorGrading LUT '{}': its texels could not be converted (format {})", relativePath, static_cast<int>(source->GetMetadata().format));
+	} else if (KeepsLutVolumeFormat(meta.format)) {
+		volume = std::move(loaded);
+	} else if (FAILED(DirectX::Convert(loaded.GetImages(), loaded.GetImageCount(), meta, DXGI_FORMAT_R16G16B16A16_FLOAT,
+				   DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT, volume))) {
+		logger::warn("ColorGrading LUT '{}': its texels could not be converted (format {})", a_relativePath, static_cast<int>(meta.format));
 		return Result::DecodeFailed;
 	}
 	return Result::Loaded;
@@ -436,32 +394,21 @@ ColorGrading::LutLoad::Result ColorGrading::LutLoad::Unpack2D(const DirectX::Scr
 	} else if (topImage->format != kVolumeFormat) {
 		hr = DirectX::Convert(*topImage, kVolumeFormat, DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT, unpacked);
 	}
-
+	if (SUCCEEDED(hr))
+		hr = volume.Initialize3D(kVolumeFormat, layout->dimX, layout->dimY, layout->dimZ, 1);
 	if (FAILED(hr))
 		return Result::ConvertFailed;
 
 	const DirectX::Image* srcImg = unpacked.GetImageCount() > 0 ? unpacked.GetImage(0, 0, 0) : topImage;
-	const uint32_t dimX = layout->dimX;
-	const uint32_t dimY = layout->dimY;
-	const uint32_t dimZ = layout->dimZ;
 	constexpr size_t kPixelBytes = sizeof(uint16_t) * 4;
-	const size_t rowPitch = static_cast<size_t>(dimX) * kPixelBytes;
-	const size_t slicePitch = rowPitch * dimY;
-	auto made = MakeLutVolume(kVolumeFormat, dimX, dimY, dimZ, rowPitch, slicePitch);
-
-	for (uint32_t z = 0; z < dimZ; ++z) {
-		const uint32_t tileX = z % layout->tilesX;
-		const uint32_t tileY = z / layout->tilesX;
-		const uint32_t srcOffsetX = tileX * dimX;
-		const uint32_t srcOffsetY = tileY * dimY;
-		for (uint32_t y = 0; y < dimY; ++y) {
-			const uint8_t* srcRow = srcImg->pixels + static_cast<size_t>(srcOffsetY + y) * srcImg->rowPitch + static_cast<size_t>(srcOffsetX) * kPixelBytes;
-			uint8_t* dstRow = made->bytes.data() + static_cast<size_t>(z) * slicePitch + static_cast<size_t>(y) * rowPitch;
-			std::memcpy(dstRow, srcRow, rowPitch);
-		}
+	for (uint32_t z = 0; z < layout->dimZ; ++z) {
+		const size_t srcOffsetX = static_cast<size_t>(z % layout->tilesX) * layout->dimX;
+		const size_t srcOffsetY = static_cast<size_t>(z / layout->tilesX) * layout->dimY;
+		const auto& slice = *volume.GetImage(0, 0, z);
+		for (uint32_t y = 0; y < layout->dimY; ++y)
+			std::memcpy(slice.pixels + y * slice.rowPitch, srcImg->pixels + (srcOffsetY + y) * srcImg->rowPitch + srcOffsetX * kPixelBytes,
+				layout->dimX * kPixelBytes);
 	}
-
-	volume = std::move(made);
 	from2D = true;
 	return Result::Loaded;
 }
@@ -1111,9 +1058,6 @@ bool ColorGrading::WantsAutoHDR() const
 
 void ColorGrading::LoadSettings(json& o_json)
 {
-	// A preset may bring new files under the same paths.
-	++lutCheck;
-
 	try {
 		settings = o_json;
 		auto& spaces = getAvailableColorSpaces();
@@ -1223,13 +1167,10 @@ void ColorGrading::UpdateColorSpaceTransforms(bool hdrEnabled)
 
 ColorGrading::ColorCB ColorGrading::BuildConstants()
 {
-	auto& pp = globals::features::postProcessing;
-
-	RE::ImageSpaceData imageSpaceData = pp.imageSpaceManager->gameISData;
+	const auto imageSpaceData = PostProcessing::GetImageSpace();
 	auto& hdr = globals::features::hdrDisplay;
 	const bool hdrEnabled = hdr.loaded && hdr.IsHDREnabledForFrame();
 	UpdateColorSpaceTransforms(hdrEnabled);
-	ResolveActiveExternalLuts();
 
 	// Always compute XYZ matrices for white balance
 	{
@@ -1378,9 +1319,9 @@ const ColorGrading::CachedLutTexture* ColorGrading::EnsureLutLoaded(const std::s
 		return nullptr;
 
 	auto& entry = lutCache[normalized];
-	if (entry.pending && entry.pending->done.load(std::memory_order_acquire))
-		AdoptLutLoad(entry);
-	if (entry.pending)
+	if (auto load = entry.pending.Take())
+		AdoptLutLoad(entry, std::move(*load));
+	if (entry.pending.Pending())
 		return &entry;
 
 	const auto& catalog = UnifiedPresetCatalog::GetSingleton();
@@ -1393,50 +1334,40 @@ const ColorGrading::CachedLutTexture* ColorGrading::EnsureLutLoaded(const std::s
 	entry.requestedPackId = activePackId;
 	entry.requestedScenePackIds = scenePackIds;
 
-	auto load = std::make_shared<LutLoad>();
-	load->relativePath = normalized;
-	load->activePackId = activePackId;
-	load->scenePackIds = scenePackIds;
-	if (entry.volume) {
-		load->knownPath = entry.resolvedPath;
-		load->knownWriteTime = entry.lastWriteTime;
-	}
-	entry.pending = load;
-	// Lives as long as the process. A job holds only its own load, so the effect may go meanwhile.
-	static auto* lane = new RenderGraph::Frame::JobLane<std::shared_ptr<LutLoad>>({ "color grading LUTs", RenderGraph::Frame::Executor::Streaming },
-		[](std::shared_ptr<LutLoad>& a_load) {
-			try {
-				a_load->result = a_load->Run();
-			} catch (const std::exception& e) {
-				logger::warn("ColorGrading LUT '{}': {}", a_load->relativePath, e.what());
-				a_load->result = LutLoad::Result::DecodeFailed;
-			}
-			a_load->done.store(true, std::memory_order_release);
-		});
-	lane->Post(std::move(load));
+	// Lives as long as the process.
+	static auto* lane = new Util::FileLane("color grading LUTs");
+	entry.pending.Start(*lane, [normalized, activePackId, scenePackIds, knownPath = entry.texture ? entry.resolvedPath : std::filesystem::path(),
+								   knownWriteTime = entry.lastWriteTime] {
+		LutLoad load;
+		try {
+			load.result = load.Run(normalized, activePackId, scenePackIds, knownPath, knownWriteTime);
+		} catch (const std::exception& e) {
+			logger::warn("ColorGrading LUT '{}': {}", normalized, e.what());
+			load.result = LutLoad::Result::DecodeFailed;
+		}
+		return load;
+	});
 	return &entry;
 }
 
-void ColorGrading::AdoptLutLoad(CachedLutTexture& entry)
+void ColorGrading::AdoptLutLoad(CachedLutTexture& entry, LutLoad load)
 {
-	const auto load = std::move(entry.pending);
-	entry.pending.reset();
 	entry.attempted = true;
 	using Result = LutLoad::Result;
-	if (load->result == Result::Unchanged)
+	if (load.result == Result::Unchanged)
 		return;
 
-	entry.volume.reset();
+	entry.texture.reset();
 	entry.width = entry.height = entry.depth = 0;
 	entry.from2D = false;
 	entry.error.clear();
-	entry.resolvedPath = load->resolvedPath;
-	entry.lastWriteTime = load->writeTime;
-	switch (load->result) {
+	entry.resolvedPath = load.resolvedPath;
+	entry.lastWriteTime = load.writeTime;
+	switch (load.result) {
 	case Result::InvalidExtension:
 		entry.error = I18n::GetSingleton()->Format(
 			TKEY("lut_invalid_extension"),
-			{ { "extension", load->resolvedPath.extension().string() } },
+			{ { "extension", load.resolvedPath.extension().string() } },
 			"Invalid extension: {extension}. Only DDS, PNG and BMP are supported.");
 		return;
 	case Result::NotFound:
@@ -1454,7 +1385,7 @@ void ColorGrading::AdoptLutLoad(CachedLutTexture& entry)
 	case Result::Invalid2DSize:
 		entry.error = I18n::GetSingleton()->Format(
 			TKEY("lut_invalid_2d_dimensions"),
-			{ { "width", std::to_string(load->imageWidth) }, { "height", std::to_string(load->imageHeight) } },
+			{ { "width", std::to_string(load.imageWidth) }, { "height", std::to_string(load.imageHeight) } },
 			"Unsupported 2D LUT size ({width}x{height}). Expected horizontal strip (N*N x N) or square grid (e.g. 512x512).");
 		return;
 	case Result::UnsupportedDimension:
@@ -1465,13 +1396,18 @@ void ColorGrading::AdoptLutLoad(CachedLutTexture& entry)
 		break;
 	}
 
-	const auto& volume = *load->volume;
-	entry.volume = load->volume;
-	entry.width = volume.width;
-	entry.height = volume.height;
-	entry.depth = volume.depth;
-	entry.from2D = load->from2D;
-	entry.resourceVersion = nextLutResourceVersion++;
+	const auto version = nextLutResourceVersion++;
+	entry.texture = RenderGraph::MakeVolumeTexture(load.volume, std::format("PostProcessing::ColorGrading::ExternalLUT{}", version));
+	if (!entry.texture) {
+		entry.error = T(TKEY("lut_load_failed"), "Failed to decode LUT texture.");
+		return;
+	}
+	const auto& volume = load.volume.GetMetadata();
+	entry.width = static_cast<uint32_t>(volume.width);
+	entry.height = static_cast<uint32_t>(volume.height);
+	entry.depth = static_cast<uint32_t>(volume.depth);
+	entry.from2D = load.from2D;
+	entry.resourceVersion = version;
 }
 
 void ColorGrading::ResolveActiveExternalLuts()
@@ -1504,7 +1440,7 @@ void ColorGrading::ResolveActiveExternalLuts()
 				continue;
 			const auto* loaded = EnsureLutLoaded(state.path);
 			displayLoading |= loaded && !loaded->attempted;
-			if (!loaded || !loaded->volume)
+			if (!loaded || !loaded->texture)
 				continue;
 
 			activeDisplayLuts.push_back({
@@ -1517,7 +1453,7 @@ void ColorGrading::ResolveActiveExternalLuts()
 				.logMode = state.logMode,
 				.supportsHDR = state.supportsHDR,
 				.resourceVersion = loaded->resourceVersion,
-				.volume = loaded->volume,
+				.texture = loaded->texture,
 			});
 			totalLutWeight += weight;
 		}
@@ -1572,7 +1508,7 @@ void ColorGrading::ResolveActiveExternalLuts()
 				continue;
 			const auto* loaded = EnsureLutLoaded(state.path);
 			finishingLoading |= loaded && !loaded->attempted;
-			if (!loaded || !loaded->volume)
+			if (!loaded || !loaded->texture)
 				continue;
 
 			activeFinishingLuts.push_back({
@@ -1581,7 +1517,7 @@ void ColorGrading::ResolveActiveExternalLuts()
 				.depth = loaded->depth,
 				.effectiveWeight = effectiveWeight,
 				.resourceVersion = loaded->resourceVersion,
-				.volume = loaded->volume,
+				.texture = loaded->texture,
 			});
 			totalEffectiveWeight += effectiveWeight;
 		}

@@ -20,7 +20,9 @@
 #include <Render/RunRef.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -60,7 +62,7 @@ namespace PostChain
 	/** @brief Covers every mip of its texture. */
 	inline constexpr std::uint32_t kAllMips = RenderGraph::AnchorPasses::kAllMips;
 
-	/** @brief The draws' entry, one per distinct fixed dispatch size, and the effects' own. */
+	/** @brief One per condition and size, and one per Builder::Gate. */
 	inline constexpr std::uint32_t kGateEntries = 128;
 
 	struct Image
@@ -145,7 +147,13 @@ namespace PostChain
 
 	constexpr bool Grades(Fusion a_fusion) { return a_fusion == Fusion::Graded || a_fusion == Fusion::GradedLast; }
 
-	/** @brief Dispatches through it run only on frames Commit opens it, with the group counts given there. */
+	/** @brief Draws and dispatches under it run only on frames Commit opens it, each with its own size. The default one is always open. */
+	struct Condition
+	{
+		std::uint32_t index = 0;
+	};
+
+	/** @brief For a dispatch whose size only the frame knows: it runs on frames Commit opens it, with the group counts given there. */
 	struct GateEntry
 	{
 		std::uint32_t index = 0;
@@ -184,43 +192,54 @@ namespace PostChain
 		}
 	};
 
+	using Defines = std::vector<std::pair<std::string, std::string>>;
+
+	/** @brief A file under Shaders/ and its entry point. */
+	struct Shader
+	{
+		std::string source;
+		std::wstring entry = L"main";
+		Defines defines{};  // besides the common and stage ones
+	};
+
 	struct FullscreenDraw
 	{
 		std::string name;  // the pass is "cs.pp.<effect>.<name>"
-		std::shared_ptr<const RasterProgram> program;
-		std::vector<Bind> bindings;
+		Shader shader;
+		std::wstring vertexEntry{};          // of the same file and defines, in place of the fullscreen triangle
+		rhi::BlendAttachment blend{};        // off by default
+		std::vector<Bind> bindings;          // in the order of the shader's resource list
 		Image target;                        // or one mip of it
 		std::optional<std::uint32_t> slice;  // the one slice of an array target
 		rhi::LoadOp load = rhi::LoadOp::Load;
-		std::optional<GateEntry> gate;  // drawn only on frames Commit opens it, else on every frame the chain runs
+		Condition when;
 		// The draw's counts, from a buffer a GPU pass wrote. A kept recording draws them on closed frames too, so they are zero then.
 		std::shared_ptr<org::Resource> arguments;
 		std::uint32_t argumentsOffset = 0;
 	};
 
-	/** @brief Fixed group counts run every frame the chain runs. With gate it runs only on frames Commit opens. */
 	struct ComputeDispatch
 	{
 		std::string name;
-		std::shared_ptr<const ComputeProgram> program;
+		Shader shader;
 		std::vector<Bind> bindings;
 		std::array<std::uint32_t, 3> groups{ 1, 1, 1 };
-		std::optional<GateEntry> gate;
+		Condition when;
+		std::optional<GateEntry> gate;             // in place of groups and when
 		std::shared_ptr<org::Resource> arguments;  // the counts, as FullscreenDraw::arguments
 		std::uint32_t argumentsOffset = 0;
 	};
 
 	struct BuildState;
-	struct ChainPrograms;
 
 	/**
-	* @brief What a build asks of the chain besides images. Builder gives it to a build. A plan gives it to Effect::Programs, where a program
-	* is only listed. Render thread.
+	* @brief Render thread, during one run of the effects' BuildRun. There are two for each build. The first is a listing, which only notes the
+	* programs, so that they are compiled before the revision starts: images and names are made as in a build, but no pass is.
 	*/
-	class ProgramSource
+	class Builder final
 	{
 	public:
-		virtual ~ProgramSource() = default;
+		Builder(BuildState& a_state, const Shape& a_shape, bool a_linear, Fusion a_fusion, std::string_view a_effect);
 
 		const Shape& GetShape() const { return shape; }
 
@@ -229,44 +248,6 @@ namespace PostChain
 
 		/** @brief Composite's fused output for this chain. */
 		Fusion GetFusion() const { return fusion; }
-
-		/** @brief Whether an earlier effect of this chain published an image or a latch region under a_name. */
-		virtual bool Published(std::string_view a_name) const = 0;
-
-		/** @brief In Effect::Programs: this effect's build publishes a_name, so a later effect's Published sees it. Nothing in a build. */
-		virtual void Publishes([[maybe_unused]] std::string_view a_name) {}
-
-		/**
-		* @brief A program, with the common and stage defines added. In a plan it is only listed and the result is null. In a build, one that
-		* its effect's Programs did not list fails the build.
-		*/
-		std::shared_ptr<const RasterProgram> Raster(std::string_view a_source, std::uint32_t a_words, std::vector<DXGI_FORMAT> a_targets,
-			std::vector<std::pair<std::string, std::string>> a_defines = {}, std::wstring a_entry = L"main");
-		/** @brief For an accumulating draw. A vertex source replaces the fullscreen triangle; both stages get the defines. */
-		std::shared_ptr<const RasterProgram> RasterTargets(std::string_view a_source, std::uint32_t a_words, std::vector<RasterProgram::Target> a_targets,
-			std::vector<std::pair<std::string, std::string>> a_defines = {}, std::wstring a_entry = L"main", std::string_view a_vertexSource = {},
-			std::wstring a_vertexEntry = L"main");
-		std::shared_ptr<const ComputeProgram> Compute(std::string_view a_source, std::uint32_t a_words,
-			std::vector<std::pair<std::string, std::string>> a_defines = {}, std::wstring a_entry = L"main");
-
-	protected:
-		ProgramSource(const Shape& a_shape, bool a_linear, Fusion a_fusion) :
-			shape(a_shape), linear(a_linear), fusion(a_fusion) {}
-
-		/** @brief a_key names the program by its desc, so equal keys are one program. */
-		virtual std::shared_ptr<const RasterProgram> TakeRaster(std::string a_key, RasterProgram::Desc a_desc) = 0;
-		virtual std::shared_ptr<const ComputeProgram> TakeCompute(std::string a_key, ComputeProgram::Desc a_desc) = 0;
-
-		Shape shape;
-		bool linear = false;
-		Fusion fusion = Fusion::None;
-	};
-
-	/** @brief Render thread, during one build, in the chain client's make function. */
-	class Builder final : public ProgramSource
-	{
-	public:
-		Builder(BuildState& a_state, const ChainPrograms& a_programs, const Shape& a_shape, bool a_linear, Fusion a_fusion, std::string_view a_effect);
 
 		/** @brief The last image an earlier stage wrote. */
 		const Image& Current() const;
@@ -289,7 +270,8 @@ namespace PostChain
 		/** @brief A transient kMAIN-sized image. The SRV is always there. */
 		Image CreateImage(std::string_view a_name, DXGI_FORMAT a_format, UINT a_bindFlags);
 
-		Image CreateImage(std::string_view a_name, DXGI_FORMAT a_format, UINT a_bindFlags, UINT a_width, UINT a_height, UINT a_mips = 1);
+		Image CreateImage(std::string_view a_name, DXGI_FORMAT a_format, UINT a_bindFlags, UINT a_width, UINT a_height, UINT a_mips = 1,
+			UINT a_slices = 1);
 
 		/** @brief Each mip is read and written through Image::Mip. */
 		Image CreateMipChain(std::string_view a_name, DXGI_FORMAT a_format, UINT a_bindFlags, UINT a_mips);
@@ -306,7 +288,8 @@ namespace PostChain
 		void Publish(std::string_view a_name, const Image& a_image);
 		Image Find(std::string_view a_name) const;
 
-		bool Published(std::string_view a_name) const override;
+		/** @brief Whether an earlier effect of this chain published an image or a latch region under a_name. */
+		bool Published(std::string_view a_name) const;
 
 		/** @brief FindLatch returns it. A region published for another type fails the build. */
 		template <class T>
@@ -321,10 +304,11 @@ namespace PostChain
 			return offset ? std::optional<LatchRegion<T>>(LatchRegion<T>{ *offset }) : std::nullopt;
 		}
 
+		Condition When();
 		GateEntry Gate();
 
-		/** @brief The chain's gate, for an effect's own passes (Add) that skip closed runs. */
-		std::shared_ptr<const RenderGraph::RunGate> RunGate() const;
+		/** @brief The chain's gate and a_when's entry in it, for an effect's own passes (Add) that skip closed runs. */
+		std::pair<std::shared_ptr<const RenderGraph::RunGate>, std::uint32_t> RunGate(Condition a_when);
 
 		/** @brief 16-byte aligned, at most kLatchBytes for the whole build. */
 		template <class T>
@@ -342,12 +326,14 @@ namespace PostChain
 			return { Reserve(static_cast<std::uint32_t>(sizeof(T)), org::ConstantViews::kAlignment) };
 		}
 
-		/** @brief The regions are offsets into a run's region of it. */
+		/** @brief The regions are offsets into a run's region of it. Null in a listing. */
 		std::shared_ptr<const org::LatchBlock> LatchBlock() const;
 
-		/** @brief Push words must match the program's, or the build fails. */
 		void Draw(FullscreenDraw a_draw);
 		void Dispatch(ComputeDispatch a_dispatch);
+
+		/** @brief For an effect's own pass (Add). Null in a listing. */
+		std::shared_ptr<const ComputeProgram> Program(ComputeProgram::Desc a_desc);
 
 		/** @brief make is called at each graph build. The pass has no gate, so its Prepare decides whether it has work. */
 		void Add(std::string_view a_name, FrameAnchors::PassKind a_kind, std::function<std::shared_ptr<org::RenderPass>()> a_make);
@@ -363,19 +349,17 @@ namespace PostChain
 
 		bool Failed() const;
 
-	protected:
-		std::shared_ptr<const RasterProgram> TakeRaster(std::string a_key, RasterProgram::Desc a_desc) override;
-		std::shared_ptr<const ComputeProgram> TakeCompute(std::string a_key, ComputeProgram::Desc a_desc) override;
-
 	private:
 		std::uint32_t Reserve(std::uint32_t a_bytes, std::uint32_t a_alignment = 16);
 		std::string Step(std::string_view a_step) const;
-		std::optional<std::uint32_t> FixedEntry(const std::array<std::uint32_t, 3>& a_groups);
+		std::uint32_t EntryFor(Condition a_when, const std::optional<std::array<std::uint32_t, 3>>& a_groups);
 		void PublishLatchBytes(std::string_view a_name, std::uint32_t a_offset, std::uint32_t a_size);
 		std::optional<std::uint32_t> FindLatchBytes(std::string_view a_name, std::uint32_t a_size);
 
 		BuildState& state;
-		const ChainPrograms& programs;
+		Shape shape;
+		bool linear = false;
+		Fusion fusion = Fusion::None;
 		std::string effect;
 	};
 
@@ -385,8 +369,8 @@ namespace PostChain
 	class CommitContext
 	{
 	public:
-		CommitContext(const org::LatchBlock& a_latch, const org::RunRef& a_run, const RenderGraph::RunGate& a_gate, float2 a_displaySize) :
-			latch(a_latch), run(a_run), gate(a_gate), displaySize(a_displaySize) {}
+		CommitContext(const BuildState& a_state, const org::RunRef& a_run, float2 a_displaySize) :
+			state(a_state), run(a_run), displaySize(a_displaySize) {}
 
 		template <class T>
 		void Write(const LatchRegion<T>& a_region, const T& a_value) const
@@ -395,6 +379,7 @@ namespace PostChain
 		}
 
 		/** @brief They stay closed on every other frame. */
+		void Open(Condition a_when) const;
 		void Open(GateEntry a_entry, std::uint32_t a_x, std::uint32_t a_y = 1, std::uint32_t a_z = 1) const;
 
 		/** @brief The run being committed, for an effect's own latch block. */
@@ -406,11 +391,20 @@ namespace PostChain
 	private:
 		void WriteBytes(std::uint32_t a_offset, const void* a_data, std::size_t a_size) const;
 
-		const org::LatchBlock& latch;
+		const BuildState& state;
 		org::RunRef run;
-		const RenderGraph::RunGate& gate;
 		float2 displaySize;
 	};
+
+	/** @brief The values' bytes, for a RenderGraph::Frame::KeyedBake whose key is a whole constant block. */
+	template <class... T>
+	std::array<std::byte, (sizeof(T) + ...)> BytesOf(const T&... a_values)
+	{
+		std::array<std::byte, (sizeof(T) + ...)> bytes;
+		std::size_t at = 0;
+		((std::memcpy(bytes.data() + at, &a_values, sizeof(T)), at += sizeof(T)), ...);
+		return bytes;
+	}
 
 	/** @brief A readback of an effect, kept across its builds, with one part per copy. Its errors are fatal. */
 	std::shared_ptr<org::RunReadback> MakeReadback(std::string_view a_name, std::vector<std::uint32_t> a_parts);
@@ -453,14 +447,15 @@ namespace PostChain
 	}
 
 	/**
-	* @brief All that Programs and BuildRun get of the revision: the words Key and Update appended for it. The sub-feature's settings may
+	* @brief All that BuildRun gets of the revision: the words Key and Update appended for it. The sub-feature's settings may
 	* be newer.
 	*/
 	struct EffectInputs
 	{
 		std::span<const std::uint64_t> key;       // from Key
 		std::span<const std::uint64_t> observed;  // from Update, as the revision carries them
-		FrameAnchors::Texture depth;              // BuildRun only: the scene's depth after the upscale
+		// The scene's depth after the upscale, and the motion vectors at the world's size.
+		FrameAnchors::Texture depth, motion;
 	};
 
 	/** @brief One per pipeline slot for the session. Never keep the sub-feature, since PostProcessing::SetupResources makes new ones. */
@@ -483,20 +478,13 @@ namespace PostChain
 		/**
 		* @brief Render thread, each frame the effect is in the chain. Appends to a_observed what the passes depend on that is no variable yet
 		* (an import's identity, a loaded file, a debug switch). A build's words may be older than what the effect holds from the last Update,
-		* so passes and programs are chosen from the words.
-		* @return Null, else why its inputs cannot be read, which is fatal.
+		* so passes are chosen from the words.
 		*/
-		virtual const char* Update([[maybe_unused]] PostProcessFeature& a_feature, [[maybe_unused]] std::vector<std::uint64_t>& a_observed) { return nullptr; }
+		virtual void Update([[maybe_unused]] PostProcessFeature& a_feature, [[maybe_unused]] std::vector<std::uint64_t>& a_observed) {}
 
 		/**
-		* @brief Render thread, when a revision starts, before BuildRun for the same words. Lists every program BuildRun will ask for, through
-		* the same calls, and with Publishes every name it will publish. The programs lane builds them before the revision starts. Read only
-		* a_inputs and a_programs.
-		*/
-		virtual void Programs([[maybe_unused]] ProgramSource& a_programs, [[maybe_unused]] const EffectInputs& a_inputs) {}
-
-		/**
-		* @brief Render thread, when a revision builds the chain.
+		* @brief Render thread, for a listing and then for the build itself (Builder). Its passes and names follow from a_builder and a_inputs
+		* alone. A listing's Run is dropped, so what is kept across builds is made once and changed only by a Run.
 		* @return The build's Run. Null only after failing the builder, which is fatal.
 		*/
 		virtual std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) = 0;
