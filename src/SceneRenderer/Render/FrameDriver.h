@@ -195,9 +195,9 @@ namespace SceneRenderer
 			Taken,    // the newest posted one, taken by the game half before the render's Begin (routed updates)
 		};
 		/** @brief Makes the next ticket and retires the last one. */
-		void MakeTicket(std::uint64_t a_snapshot, TicketScene a_scene);
+		void MakeTicket(TicketScene a_scene);
 		/** @brief The game half: everything the frame start reads or writes of the engine, once per game update. */
-		std::shared_ptr<const FrameTicket> GameFrameStart(std::uint64_t a_snapshot, TicketScene a_scene);
+		std::shared_ptr<const FrameTicket> GameFrameStart(TicketScene a_scene);
 		/** @brief Render owner, before a_ticket's render: runs the ends of a world that no frame without a world followed. */
 		static void EndWorldBefore(const FrameTicket& a_ticket);
 		void RenderTicket(std::shared_ptr<const FrameTicket> a_ticket);

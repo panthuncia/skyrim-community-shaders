@@ -271,10 +271,8 @@ namespace SceneRenderer
 				return {};
 			offer.fragment = ScenePost::Take();
 		}
-		if (offer.fragment) {
+		if (offer.fragment)
 			IndirectDraws::Get().SceneTaken(offer.fragment->value);
-			ScenePost::NoteTaken(IndirectDraws::SerialOf(offer.fragment->value));
-		}
 		return offer;
 	}
 
@@ -301,7 +299,7 @@ namespace SceneRenderer
 		// The posts below wake the coordinator once, at the scope's end.
 		ScenePassWakeBatch wakes;
 		// A frame on one thread, after its Begin.
-		MakeTicket(Snapshot::LastGameId(), TicketScene::Adopted);
+		MakeTicket(TicketScene::Adopted);
 		EndWorldBefore(*gameTicket);
 		RenderTicket(gameTicket);
 		// The rest of the game half reads the update's globals, not the render side's adopted ones.
@@ -313,7 +311,7 @@ namespace SceneRenderer
 	{
 		const StallProbe::SlowScope slow("dclf: game start", nullptr, kPartUs);
 		ScenePassWakeBatch wakes;
-		MakeTicket(Snapshot::LastGameId(), TicketScene::Taken);
+		MakeTicket(TicketScene::Taken);
 		FrameGlobals::BeginGameHalf(gameTicket->globals);
 	}
 
@@ -379,13 +377,13 @@ namespace SceneRenderer
 		ticket = std::move(a_ticket);
 	}
 
-	void FrameDriver::MakeTicket(std::uint64_t a_snapshot, TicketScene a_scene)
+	void FrameDriver::MakeTicket(TicketScene a_scene)
 	{
 		::Snapshot::Holders::Begin(::Snapshot::Holders::Scope::World);
 		auto previous = std::move(gameTicket);
 		{
 			const StallProbe::SlowScope slow("dclf: ticket", nullptr, kPartUs);
-			gameTicket = GameFrameStart(a_snapshot, a_scene);
+			gameTicket = GameFrameStart(a_scene);
 		}
 		ticketsMade.fetch_add(1, std::memory_order_relaxed);
 		if (!previous)
@@ -398,11 +396,10 @@ namespace SceneRenderer
 		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::move(previous));
 	}
 
-	std::shared_ptr<const FrameTicket> FrameDriver::GameFrameStart(std::uint64_t a_snapshot, TicketScene a_scene)
+	std::shared_ptr<const FrameTicket> FrameDriver::GameFrameStart(TicketScene a_scene)
 	{
 		const Snapshot::EngineReads::CaptureScope capture;
 		auto t = std::make_shared<FrameTicket>();
-		t->snapshot = a_snapshot;
 		t->world = ::Snapshot::Holders::WorldStamp();
 		// Start a load's hold before anything checks whether a load screen is up.
 		LoadHold::OnFrameStart();
@@ -661,9 +658,7 @@ namespace SceneRenderer
 
 	void FrameDriver::PassOver(RenderGraph::Frame::Revision::Fragment&& a_fragment)
 	{
-		const std::uint64_t serial = IndirectDraws::SerialOf(a_fragment.value);
 		IndirectDraws::Get().ScenePassedOver(a_fragment.value);
-		ScenePost::NoteTaken(serial);
 		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::make_shared<RenderGraph::Frame::Revision::Fragment>(std::move(a_fragment)));
 	}
 

@@ -24,8 +24,11 @@ namespace SceneRenderer::ScenePost
 	/** @brief Any thread. A scene that no Begin was handed goes back to the slot, or is released when a newer one was taken or posted. */
 	void Return(Fragment a_scene);
 
-	/** @brief Any thread. A Begin took the scene with this serial, or it was passed over. */
+	/** @brief Any thread. A Begin took the scene with this serial, or it was passed over. A late lower serial changes nothing. */
 	void NoteTaken(std::uint64_t a_serial);
+
+	/** @brief Any thread. The newest serial that NoteTaken got. The builder's gate stays closed until it reaches the last posted one. */
+	std::uint64_t NewestTaken();
 
 	/** @brief Any thread. For the holder table's count. */
 	bool Posted();

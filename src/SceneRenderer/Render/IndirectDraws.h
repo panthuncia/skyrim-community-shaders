@@ -213,8 +213,6 @@ namespace SceneRenderer
 		void AdoptedFrameValues(std::span<FrameValueTarget> a_out) const;
 		/** @brief Any thread. The publication a posted scene fragment's value carries. */
 		static std::shared_ptr<const void> PublicationOf(const std::shared_ptr<const void>& a_scene);
-		/** @brief Any thread. The serial of a posted scene fragment's value, 0 for none. */
-		static std::uint64_t SerialOf(const std::shared_ptr<const void>& a_scene);
 		/** @brief Any thread. The world a posted scene fragment's value was made for (Snapshot::Holders::WorldStamp). */
 		static std::uint64_t WorldOf(const std::shared_ptr<const void>& a_scene);
 		/** @brief Render thread, at Present. Ties the frame's pooled versions to its retirement point so they are not reused early. */
