@@ -201,10 +201,23 @@ namespace
 		file.End();
 		CHECK(answer(ImportRetry::Contents) == Answer::Failed && answer(ImportRetry::Never) == Answer::Never);
 	}
+
+	// A window's description is the file's own, so a file with an odd size or too many mips is loaded whole.
+	void OddFilesDoNotStream()
+	{
+		CHECK(FileStreams(2048, 1024, 12));
+		CHECK(FileStreams(2048, 1024, 3));
+		CHECK(!FileStreams(2048, 1024, 13));
+		CHECK(!FileStreams(2050, 1024, 12));
+		CHECK(!FileStreams(2048, 1022, 12));
+		CHECK(!FileStreams(2047, 2047, 11));
+		CHECK(!FileStreams(2048, 0, 12));
+	}
 }
 
 int main()
 {
+	OddFilesDoNotStream();
 	LackOfRoomIsNotGivenUp();
 	OnlyGivenUpImportsReadTheEmptyTexture();
 	UpgradesFollowEachOther();

@@ -4,6 +4,7 @@
 
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
+#include "RenderGraph/DxgiFormats.h"
 #include "RenderGraph/ImageRegistry.h"
 #include "RenderGraph/MemoryWait.h"
 #include "RenderGraph/Native/NativeInterop.h"
@@ -105,6 +106,8 @@ namespace RenderGraph::Engine::Textures
 				return "not a 2D or 3D texture";
 			if (!a_info.width || !a_info.height || !a_info.mips || !a_info.depthOrArraySize)
 				return "an empty description";
+			if (a_info.mips > RenderGraph::DxgiFormats::FullMipCount(a_info.width, a_info.height, a_info.Depth()))
+				return "more mips than its size has";
 			if (a_info.usage != D3D11_USAGE_DEFAULT || a_info.cpuAccess || a_info.samples != 1)
 				return "not DEFAULT usage with one sample and no CPU access";
 			if (a_info.miscFlags & ~UINT(D3D11_RESOURCE_MISC_TEXTURECUBE))

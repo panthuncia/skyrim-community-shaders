@@ -20,6 +20,7 @@ The hook is on the engine's DDS loader. It reads the header through a stream of 
 stay whole and the engine's:
 
 - anything but a block-compressed 2D texture with mips that is larger than the base window;
+- files whose sides are not a multiple of 4, or that name more mips than their size has;
 - textures under `interface`, `sky`, `water`, `effects` and `cubemaps`;
 - streams with no name, which can't be opened again.
 

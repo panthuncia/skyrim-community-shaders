@@ -717,6 +717,8 @@ namespace TextureStreaming
 				return "no mips";
 			if (meta.width > kMaxDimension || meta.height > kMaxDimension)
 				return "too large";
+			if (!Policy::FileStreams(static_cast<std::uint32_t>(meta.width), static_cast<std::uint32_t>(meta.height), static_cast<std::uint32_t>(meta.mipLevels)))
+				return "a side that is not a multiple of 4, or more mips than its size has";
 			const auto* words = reinterpret_cast<const std::uint32_t*>(a_file.data());
 			a_headerBytes = words[21] == kDx10FourCC ? kDx10HeaderBytes : kHeaderBytes;
 			a_desc = { .Width = static_cast<UINT>(meta.width),
