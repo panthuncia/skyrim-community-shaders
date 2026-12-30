@@ -649,7 +649,6 @@ namespace SceneRenderer
 	{
 		const auto& tables = a_make.tables;
 		const auto& inputs = producer.inputs;
-		// From the main layout its shape is made from later, so the shape never indexes past its buffers.
 		auto& viewOn = a_make.viewOn;
 		for (const auto& slot : ViewSlots()) {
 			const auto kind = slot.view;
@@ -677,8 +676,9 @@ namespace SceneRenderer
 				if (auto& layout = producer.latches.views[v]; bytes > layout.frameBytes)
 					layout.frameBytes = (bytes + 4095u) & ~4095u;
 			}
-			ViewPlan plan;
-			PlanViewBuckets(traits, producer.mainLayout, &a_make.lookups, a_make.indirect, viewRevisionPipelines[v], traits.OverMainView() ? std::span<const std::uint8_t>(viewForwardSlots) : std::span<const std::uint8_t>{}, plan);
+			// Its shape is made from the same plan, so the shape never indexes past its buffers.
+			auto& plan = a_make.viewPlans[v];
+			PlanViewBuckets(traits, producer.mainLayout, a_make.lookups, a_make.indirect, viewRevisionPipelines[v], traits.OverMainView() ? std::span<const std::uint8_t>(viewForwardSlots) : std::span<const std::uint8_t>{}, plan);
 			RequireView(a_build, *view.resources, static_cast<std::uint32_t>(std::max<std::size_t>(plan.map.size(), tables.pipelines.size())),
 				static_cast<std::uint32_t>(plan.buckets.size()), plan.draws);
 		}
@@ -746,7 +746,7 @@ namespace SceneRenderer
 		}
 	}
 
-	void IndirectDraws::Impl::MakeViewShapes(const RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout)
+	void IndirectDraws::Impl::MakeViewShapes(RevisionMake& a_make, const NamedVersions& a_sealed)
 	{
 		const auto& inputs = producer.inputs;
 		auto& r = *inputs.main;
@@ -754,7 +754,6 @@ namespace SceneRenderer
 		const auto& latches = producer.latches;
 		const auto& indirect = a_make.indirect;
 		const auto& viewOn = a_make.viewOn;
-		const rhi::DescriptorHeapHandle resourceHeap = inputs.resourceHeap, samplerHeap = inputs.samplerHeap;
 		// A family's face lists form one unit group, so the smallest counts.
 		std::array<std::uint32_t, Extensions::kDrawFamilies> familyUnits{};
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
@@ -784,9 +783,9 @@ namespace SceneRenderer
 			if (!view.resources || !indirect.valid || !ready)
 				continue;
 			ViewShapeInputs in;
-			PlanViewBuckets(traits, a_layout, &a_make.lookups, indirect, viewRevisionPipelines[v], traits.OverMainView() ? std::span<const std::uint8_t>(viewForwardSlots) : std::span<const std::uint8_t>{}, in.plan);
-			in.resourceHeap = resourceHeap;
-			in.samplerHeap = samplerHeap;
+			in.plan = std::move(a_make.viewPlans[v]);
+			in.resourceHeap = inputs.resourceHeap;
+			in.samplerHeap = inputs.samplerHeap;
 			in.indirect = indirect;
 			in.latches = &viewLatches;
 			const auto& own = view.resources->frameConstants;

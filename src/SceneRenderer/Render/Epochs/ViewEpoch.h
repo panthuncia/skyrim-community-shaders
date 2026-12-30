@@ -213,9 +213,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t draws = 0;  // per face, all buckets
 		bool forward = false;     // ViewFrame::forward
 	};
-	/** @brief A pipeline slot's Z-prepass group, or kNoBucket. */
-	std::uint32_t ZGroupOf(const Lookups* a_lookups, const IndirectState& a_indirect, std::uint32_t a_slot);
-	void PlanViewBuckets(const ViewTraits& a_traits, const MainLayout& a_main, const Lookups* a_lookups, const IndirectState& a_indirect,
+	void PlanViewBuckets(const ViewTraits& a_traits, const MainLayout& a_main, const Lookups& a_lookups, const IndirectState& a_indirect,
 		std::span<const rhi::PipelineHandle> a_slotPipelines, std::span<const std::uint8_t> a_forwardSlots, ViewPlan& a_out);
 
 	/** @brief A view's latch and the zeros its latched copies take. */

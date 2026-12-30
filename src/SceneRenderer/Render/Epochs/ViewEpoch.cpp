@@ -71,30 +71,19 @@ namespace SceneRenderer
 				a_slots[p] = a_tables.PipelineUsed(p) && RasterForward(a_tables.pipelines[p].rasterFlags) && !RasterRefraction(a_tables.pipelines[p].rasterFlags) ? 1 : 0;
 		}
 
-		std::uint32_t ZGroupOf(const Lookups* a_lookups, const IndirectState& a_indirect, std::uint32_t a_slot)
-		{
-			// As PlanZBuckets takes it.
-			if (!a_lookups || a_slot >= a_lookups->pipelines.size())
-				return kNoBucket;
-			const auto setIndex = a_lookups->pipelines[a_slot].setIndex;
-			return setIndex != Lookups::kNone && setIndex < a_indirect.zGroups.size() ? a_indirect.zGroups[setIndex] : kNoBucket;
-		}
-
 		namespace
 		{
 			// Render thread. The latch regions already holding the shape's maps and face tables.
 			std::array<Draws::LatchRegionsHeld, Api::kMaxViewSets> viewShapeRegions;
 
-			bool HasSetPipeline(const Lookups* a_lookups, const IndirectState& a_indirect, std::uint32_t a_slot)
+			/** @brief Lookups::kNone, which is past every table by set index, for a slot without one. */
+			std::uint32_t SetIndexOf(const Lookups& a_lookups, std::uint32_t a_slot)
 			{
-				if (!a_lookups || a_slot >= a_lookups->pipelines.size())
-					return false;
-				const auto setIndex = a_lookups->pipelines[a_slot].setIndex;
-				return setIndex != Lookups::kNone && setIndex < a_indirect.plainColour.size() && a_indirect.plainColour[setIndex].valid();
+				return a_slot < a_lookups.pipelines.size() ? a_lookups.pipelines[a_slot].setIndex : Lookups::kNone;
 			}
 		}
 
-		void PlanViewBuckets(const ViewTraits& a_traits, const MainLayout& a_main, const Lookups* a_lookups, const IndirectState& a_indirect,
+		void PlanViewBuckets(const ViewTraits& a_traits, const MainLayout& a_main, const Lookups& a_lookups, const IndirectState& a_indirect,
 			std::span<const rhi::PipelineHandle> a_slotPipelines, std::span<const std::uint8_t> a_forwardSlots, ViewPlan& a_out)
 		{
 			const auto slots = static_cast<std::uint32_t>(a_main.zBucketCapacity.size());
@@ -107,7 +96,9 @@ namespace SceneRenderer
 					continue;
 				rhi::PipelineHandle depth{};
 				if (a_traits.OverMainView()) {
-					const std::uint32_t group = ZGroupOf(a_lookups, a_indirect, p);
+					// As PlanZBuckets takes it.
+					const std::uint32_t set = SetIndexOf(a_lookups, p);
+					const std::uint32_t group = set < a_indirect.zGroups.size() ? a_indirect.zGroups[set] : kNoBucket;
 					if (group >= a_indirect.zPipelines.size() || !a_indirect.zPipelines[group].valid())
 						continue;
 					depth = a_indirect.zPipelines[group];
@@ -121,9 +112,11 @@ namespace SceneRenderer
 			}
 			a_out.draws = org::services::LayOutBuckets(std::span(a_out.buckets));
 			a_out.forward = false;
-			for (std::uint32_t p = 0; p < slots && p < a_forwardSlots.size() && !a_out.forward; ++p)
+			for (std::uint32_t p = 0; p < slots && p < a_forwardSlots.size() && !a_out.forward; ++p) {
+				const std::uint32_t set = SetIndexOf(a_lookups, p);
 				a_out.forward = a_forwardSlots[p] && a_out.map[p] == kNoBucket && p < a_main.slotCapacity.size() && a_main.slotCapacity[p] &&
-				                HasSetPipeline(a_lookups, a_indirect, p);
+				                set < a_indirect.plainColour.size() && a_indirect.plainColour[set].valid();
+			}
 		}
 
 		std::shared_ptr<ViewFrame> MakeViewShape(const ViewResources& a_resources, const ViewShapeInputs& a_in)

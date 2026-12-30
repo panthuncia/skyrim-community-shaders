@@ -23,6 +23,7 @@ namespace SceneRenderer
 		std::array<ZBucketPlan, 2> zPlans;
 		std::shared_ptr<const PlainBucketPlan> plainPlan;
 		std::array<std::vector<LatchedCopy>, 2> mainLatched;
+		std::array<ViewPlan, kViews> viewPlans;
 		// Over the pipeline slot lookups that the requirements and shapes read.
 		std::uint64_t lookupsWitness = 0;
 	};

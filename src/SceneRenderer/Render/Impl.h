@@ -257,7 +257,7 @@ namespace SceneRenderer
 		void RequireRevisionViews(RevisionMake& a_make, GrowthBuild& a_build);
 		void RequireRevisionLatched(RevisionMake& a_make, GrowthBuild& a_build);
 		void MakeMainShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout);
-		void MakeViewShapes(const RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout);
+		void MakeViewShapes(RevisionMake& a_make, const NamedVersions& a_sealed);
 		/** @brief Registers the latch handles once and lays out each latch once its resources exist. */
 		void EnsureRevisionLatches();
 
@@ -305,7 +305,7 @@ namespace SceneRenderer
 			Impl& owner;
 			void RequireSequences(RevisionMake& a_make, GrowthBuild& a_build) override { owner.RequireRevisionViews(a_make, a_build); }
 			void MixShapesKey(const RevisionMake&, ShapesKeyMixer& a_mixer) const override { owner.MixViewShapesKey(a_mixer); }
-			void MakeShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout) override { owner.MakeViewShapes(a_make, a_sealed, a_layout); }
+			void MakeShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout&) override { owner.MakeViewShapes(a_make, a_sealed); }
 		};
 		MainParticipant mainParticipant{ *this };
 		ViewParticipant viewParticipant{ *this };
