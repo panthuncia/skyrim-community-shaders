@@ -24,6 +24,7 @@ timeout_s = 300
 
 [game]
 mods_off = ["Skyrim Engine Telemetry"]   # base's without Vel'dun UI
+mods_on = ["Compat - SkyUI"]             # its item list needs SkyUI's files
 
 [expect]
 reach = "world-ready"
