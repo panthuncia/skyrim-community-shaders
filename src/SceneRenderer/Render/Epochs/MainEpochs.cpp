@@ -76,7 +76,7 @@ namespace SceneRenderer
 			++f.noRecording;
 			return {};
 		}
-		const auto shape = revision.shape ? revision.shape->Value<PassFrame>() : nullptr;
+		const auto& shape = revision.shape.main;
 		if (a_submit.empty && shape && a_submit.empty(*shape)) {
 			++f.empty;
 			return {};
@@ -137,7 +137,7 @@ namespace SceneRenderer
 			return out;
 		// The one the colour epoch was submitted from, since a frame adopts only at its start.
 		const auto revision = impl->RevisionOf(EpochOfShape(ShapeKind::Main, static_cast<std::uint32_t>(kColourShape)));
-		out.shape = revision.shape ? revision.shape->Value<PassFrame>() : nullptr;
+		out.shape = revision.shape.main;
 		out.versions = impl->adoptedSnapshot ? impl->adoptedSnapshot->versions : nullptr;
 		out.resources = impl->resources;
 		if (!out.shape || !out.versions || !out.resources) {

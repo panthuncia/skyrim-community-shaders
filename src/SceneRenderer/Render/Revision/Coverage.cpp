@@ -193,8 +193,7 @@ namespace SceneRenderer
 		const auto& adopted = s.adoptedSnapshot;
 		const auto* payload = s.InstalledScenePayload();
 		auto* host = RenderGraphRuntime::Get().Host();
-		using R = Impl::SceneRevisions;
-		const auto& active = s.AdoptedRevision();
+		const auto* active = s.AdoptedRevision();
 		const auto* versions = adopted ? adopted->versions.get() : nullptr;
 		std::string epochs;
 		for (std::uint32_t e = 0, count = EpochCount(); e < count; ++e) {
@@ -202,11 +201,11 @@ namespace SceneRenderer
 			std::string inputs;
 			if (!s.revisions.covered[e] && active) {
 				const auto owner = EpochTraitsOf(e).hostedBy != kNoEpoch ? EpochTraitsOf(e).hostedBy : e;
-				const auto recordings = active->Get<RevisionRecordings>(R::kRecordingSlot + owner);
+				const auto& recordings = active->recordings[owner];
 				const bool recorded = recordings && !recordings->recordings.empty() && recordings->recordings.front();
 				const char* recording = !recorded ? "none" : host && host->EpochRecordingCurrent(*recordings->recordings.front()) ? "current" :
 				                                                                                                                    "stale";
-				inputs = fmt::format(" [shape {}, recording {}]", active->Fragment(R::kShapeSlot + e) != nullptr, recording);
+				inputs = fmt::format(" [shape {}, recording {}]", static_cast<bool>(active->shapes[e]), recording);
 			}
 			epochs += fmt::format("{}{} {}{}{}", e ? ", " : "", EpochTraitsOf(e).name,
 				s.revisions.covered[e]                          ? std::string("covered") :
@@ -233,12 +232,11 @@ namespace SceneRenderer
 
 	void IndirectDraws::Impl::DecideEpochCoverage(org::GraphHost* a_host)
 	{
-		using R = SceneRevisions;
 		auto& rv = revisions;
 		auto* host = a_host;
 		// Covered only when the adopted snapshot is current and its recording matches the graph as built now. There is no fallback.
 		rv.covered.fill(false);
-		const auto& active = AdoptedRevision();
+		const auto* active = AdoptedRevision();
 		const auto* payload = InstalledScenePayload();
 		// Only a current scene covers, and one that binds a version the frame does not read covers nothing (CheckSceneVersions).
 		const bool snapshot = adoptedSnapshot && adoptedSnapshot->drawsComplete && AdoptedCurrent() && !sceneVersionsStale && payload && PayloadPools::Available() &&
@@ -260,17 +258,17 @@ namespace SceneRenderer
 				const bool live = traits.shape != ShapeKind::View || Direct::ViewSiteLive(traits.index);
 				bool recorded = true;
 				if (const auto owner = traits.hostedBy != kNoEpoch ? traits.hostedBy : e; Draws::CpuPipelineRecords(owner)) {
-					const auto recordings = active->Get<RevisionRecordings>(R::kRecordingSlot + owner);
+					const auto& recordings = active->recordings[owner];
 					recorded = recordings && !recordings->recordings.empty() && recordings->recordings.front() && host &&
 					           host->EpochRecordingCurrent(*recordings->recordings.front()) && (traits.hostedBy == kNoEpoch || recordings->Carries(e));
 				}
-				rv.covered[e] = batches && live && recorded && active->Fragment(R::kShapeSlot + e) != nullptr && (traits.hostedBy == kNoEpoch || rv.covered[traits.hostedBy]);
+				rv.covered[e] = batches && live && recorded && active->shapes[e] && (traits.hostedBy == kNoEpoch || rv.covered[traits.hostedBy]);
 			}
 		} else if (current)
 			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
 				// Its host's recordings must include a hosted epoch's passes.
 				const auto hostedBy = EpochTraitsOf(e).hostedBy;
-				const auto recordings = active->Get<RevisionRecordings>(R::kRecordingSlot + (hostedBy != kNoEpoch ? hostedBy : e));
+				const auto& recordings = active->recordings[hostedBy != kNoEpoch ? hostedBy : e];
 				rv.covered[e] = recordings && !recordings->recordings.empty() && recordings->recordings.front() &&
 				                (hostedBy == kNoEpoch ? host->EpochRecordingCurrent(*recordings->recordings.front()) : rv.covered[hostedBy] && recordings->Carries(e));
 				// Without forward batches nothing draws the forward objects. The adopted scene always has them in the GPU-driven graph.
@@ -287,7 +285,7 @@ namespace SceneRenderer
 		const bool loading = FrameGlobals::Current().loading;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
 			const auto& traits = EpochTraitsOf(e);
-			const bool shape = active && active->Fragment(R::kShapeSlot + e) != nullptr;
+			const bool shape = active && active->shapes[e];
 			const bool hostNotDrawn = traits.hostedBy != kNoEpoch && rv.notDrawn[traits.hostedBy] != NotDrawnReason::None;
 			rv.notDrawn[e] = rv.covered[e]  ? NotDrawnReason::None :
 			                 notDrawing     ? NotDrawnReason::NotDrawing :
@@ -308,15 +306,14 @@ namespace SceneRenderer
 	{
 		if (!impl)
 			return nullptr;
-		const auto& active = impl->AdoptedRevision();
+		const auto* active = impl->AdoptedRevision();
 		if (!active)
 			return nullptr;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
 			const auto& traits = EpochTraitsOf(e);
 			if (traits.shape != ShapeKind::Main || traits.index != kDepthShape)
 				continue;
-			const auto& fragment = active->Fragment(Impl::SceneRevisions::kShapeSlot + e);
-			const auto frame = fragment ? fragment->Value<PassFrame>() : nullptr;
+			const auto& frame = active->shapes[e].main;
 			return frame ? frame->families[static_cast<std::size_t>(a_family)] : nullptr;
 		}
 		return nullptr;

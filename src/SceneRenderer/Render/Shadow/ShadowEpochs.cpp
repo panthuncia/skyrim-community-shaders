@@ -177,14 +177,13 @@ namespace SceneRenderer
 		if (!impl->InstalledDraws() || !impl->InstalledDraws()->shadow)
 			return false;
 		const auto layout = LayoutOf(engine.occlusion[a_view].view, OcclusionSlot(a_view), OcclusionModeOf(a_view), OcclusionDepthTarget(a_view));
-		if (const auto& active = impl->AdoptedRevision())
-			if (const auto& fragment = active->Fragment(Impl::SceneRevisions::kShapeSlot + epoch))
-				if (const auto variants = fragment->Value<ShadowVariants>(); variants && !variants->shapes.empty() && variants->shapes.front()) {
-					const auto layouts = LayoutOf(*variants->shapes.front());
-					// Not ranges::find: the STL's vectorized search rejects an element this size under Clang.
-					if (std::ranges::any_of(layouts, [&](const ShadowViewLayout& a_known) { return a_known == layout; }))
-						return true;
-				}
+		const auto* active = impl->AdoptedRevision();
+		if (const auto variants = active ? active->shapes[epoch].shadow : nullptr; variants && !variants->shapes.empty() && variants->shapes.front()) {
+			const auto layouts = LayoutOf(*variants->shapes.front());
+			// Not ranges::find: the STL's vectorized search rejects an element this size under Clang.
+			if (std::ranges::any_of(layouts, [&](const ShadowViewLayout& a_known) { return a_known == layout; }))
+				return true;
+		}
 		a_missing = "the installed revision's shadow shape has no view of it";
 		return false;
 	}
@@ -534,7 +533,7 @@ namespace SceneRenderer
 				logger::warn("[DCLF] the shadow epoch of frame {} has no payload for its resources in the installed publication: not submitted <- UNBUILT", frameNumber);
 			return notReady(ShadowNotReady::Epoch);
 		}
-		const auto revisionShape = revision.shape->Value<ShadowVariants>()->shapes.front();
+		const auto revisionShape = revision.shape.shadow->shapes.front();
 		const ShadowFrame& target = *revisionShape;
 		// To what the latch was sized for.
 		if (in.sunEntryProcesses.size() > target.latchLayout.sunProcesses) {
@@ -607,7 +606,7 @@ namespace SceneRenderer
 			// before any pass reads them, in a run that is submitted.
 			if (!cpuFrame || (revision.recordings && !revision.recordings->recordings.empty())) {
 				FrameValues::Get().LatchScatter(latchRun);
-				impl->SubmitRevisionRecording(epoch, *revision.recordings, Draws::ShadowVariantToSubmit(commit, latchRun, revision.shape->Value<ShadowVariants>()->shapes, active));
+				impl->SubmitRevisionRecording(epoch, *revision.recordings, Draws::ShadowVariantToSubmit(commit, latchRun, revision.shape.shadow->shapes, active));
 			}
 			if (cpuFrame)
 				Direct::ShadowCommitted({ revisionShape, resources, &adopted, directViews, in.sunEntryProcesses, &payload.materialRows });

@@ -34,8 +34,6 @@
 
 namespace SceneRenderer
 {
-	using org::async::RevisionFragment;
-
 	void IndirectDraws::PostFrameInputs()
 	{
 		auto& s = *impl;
@@ -465,25 +463,21 @@ namespace SceneRenderer
 			for (;;) {
 				if (b.stage == Stage::Recordings) {
 					// The recordings' completion wakes the builder.
-					const auto collected = rv.assembler.Collect();
-					const bool failedHere = std::any_of(collected.failures.begin(), collected.failures.end(),
-						[&](const auto& a_failure) { return a_failure.sequence == b.sealedSequence; });
 					// Only once the frame will adopt it. A failed payload posts the snapshot without one.
 					if (!b.payload && PayloadWanted())
 						PublishPayload();
-					(void)rv.assembler.TrySelect();
-					auto lease = rv.assembler.AcquireActive();
-					if (lease && lease->Sequence() >= b.sealedSequence && PayloadSettled()) {
+					const auto recordings = TakeRecordings();
+					if (recordings == Recordings::Ready && PayloadSettled()) {
 						b.timing.recordingsMs = MillisecondsSince(b.sealedAt);
-						PostSnapshot(std::move(lease));
+						PostSnapshot(rv.made);
 						b.inputsUnposted = false;
 						b.stage = Stage::Idle;
-					} else if (failedHere) {
-						// A recording failed or was dropped by a graph build.
+					} else if (recordings == Recordings::Dropped) {
+						++rv.remakes;
 						revisionReuse.valid = false;
 						b.stage = Stage::Make;
 					} else {
-						waitsFor(!lease || lease->Sequence() < b.sealedSequence   ? "the sealed revision's recordings" :
+						waitsFor(recordings == Recordings::Pending                ? "the sealed revision's recordings" :
 								 b.payload || b.payloadFailed || !PayloadWanted() ? "the view batches' upload" :
 								 PublicationGateClosed()                          ? "its publication gate, to publish a payload" :
 																					"the payload's upload");
@@ -531,20 +525,18 @@ namespace SceneRenderer
 				snapshotInputsMoved.store(false, std::memory_order_release);
 				b.inputsUnposted = true;
 				const auto start = std::chrono::steady_clock::now();
-				const std::uint64_t before = rv.assembler.LatestSequence();
 				const std::uint64_t growths = rv.growthWaits, builds = rv.buildWaits, staleBuilds = rv.staleBuildWaits;
 				const auto& publication = *b.work->publication;
-				MakeRevision(publication, publication.commitFrame);
+				const bool made = MakeRevision(publication, publication.commitFrame);
 				b.timing.shapesMs += MillisecondsSince(start);
-				if (rv.assembler.LatestSequence() != before || revisionReuse.reusedNow) {
-					b.sealedSequence = rv.assembler.LatestSequence();
+				if (made) {
 					b.sealedAt = std::chrono::steady_clock::now();
 					const auto& sealed = producer.inputs;
 					b.sealedInputs = { sealed.epochBuilds, sealed.build };
 					// A snapshot must never pair draws and a revision of different versions.
-					const auto& versions = rv.revisionVersions;
-					if (!b.draws || b.draws->source != DrawsSource(versions.get()))
-						BuildSnapshotDraws(versions.get(), rv.revisionLayout.get());
+					const auto* versions = rv.made->versions.get();
+					if (!b.draws || b.draws->source != DrawsSource(versions))
+						BuildSnapshotDraws(versions, rv.made->layout.get());
 					b.payloadFailed = false;
 					PublishPayload();
 					b.stage = Stage::Recordings;
@@ -615,7 +607,7 @@ namespace SceneRenderer
 		b.payloadSource = std::move(source);
 	}
 
-	void IndirectDraws::Impl::PostSnapshot(org::async::RevisionAssembler::Lease a_revision)
+	void IndirectDraws::Impl::PostSnapshot(std::shared_ptr<const SceneRevision> a_revision)
 	{
 		auto& b = snapshotBuilder;
 		const auto& inputs = producer.inputs;
@@ -628,7 +620,7 @@ namespace SceneRenderer
 		b.drawsPosted = true;
 		snapshot->payload = b.payload;
 		snapshot->revision = std::move(a_revision);
-		snapshot->versions = snapshot->revision ? snapshot->revision->Get<NamedVersions>(SceneRevisions::kVersionsSlot) : nullptr;
+		snapshot->versions = snapshot->revision ? snapshot->revision->versions : nullptr;
 		// With a revision, what it was sealed from, since its recordings are of those builds.
 		const SnapshotBuilder::SealedInputs of = snapshot->revision ? b.sealedInputs :
 		                                                              SnapshotBuilder::SealedInputs{ inputs.epochBuilds, inputs.build };
@@ -681,8 +673,7 @@ namespace SceneRenderer
 		posting.serial = snapshot->serial;
 		if (snapshot->revision) {
 			// The frame versions its recordings named. The frame drops a revision made for others and a new one is made.
-			const auto& fragment = snapshot->revision->Fragment(SceneRevisions::kVersionsSlot);
-			posting.frameVersions = fragment && fragment == revisions.versionsFragment ? revisions.frameVersions : kUnknownFrameVersions;
+			posting.frameVersions = snapshot->revision->frameVersions;
 			for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(RenderGraphRuntime::Segment::Count); ++segment)
 				if (const auto kind = static_cast<RenderGraphRuntime::Segment>(segment); SceneRenderer::IsDclfSegment(kind))
 					posting.builds.emplace_back(RenderGraphRuntime::EpochOf(kind), snapshot->epochBuilds[segment]);
@@ -890,10 +881,9 @@ namespace SceneRenderer
 			return;
 		versionsCheckedScene = a_snapshot.serial;
 		versionsCheckedRevision = revision;
-		using R = SceneRevisions;
 		std::string stale;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs && stale.empty(); ++e) {
-			const auto recordings = a_snapshot.revision->Get<RevisionRecordings>(R::kRecordingSlot + e);
+			const auto& recordings = a_snapshot.revision->recordings[e];
 			if (!recordings || recordings->recordings.empty() || !recordings->recordings.front())
 				continue;
 			const auto& recording = *recordings->recordings.front();

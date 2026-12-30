@@ -614,7 +614,7 @@ namespace SceneRenderer
 		CommitUploads uploads(commitStagedPool, adopted, &a_resources->scene->content);
 		const std::size_t latchedShape = depthOnly ? kDepthShape : kColourShape;
 		const auto revisionEpoch = EpochOfShape(ShapeKind::Main, static_cast<std::uint32_t>(latchedShape));
-		const auto revisionShape = a_revision.shape->Value<PassFrame>();
+		const auto& revisionShape = a_revision.shape.main;
 		const PassFrame& shape = *revisionShape;
 		CommitShadowInputs(depthOnly, shape, revisionEpoch);
 		static const ZBucketPlan kNoPlan;

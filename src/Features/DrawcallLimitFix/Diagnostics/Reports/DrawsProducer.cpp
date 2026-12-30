@@ -83,7 +83,6 @@ namespace SceneRenderer
 				s.refused ? fmt::format(", {} refused", s.refused) : std::string());
 			s.changed = s.requested = s.refused = 0;
 		}
-		const auto& assembled = rv.assembler.GetStats();
 		const auto growths = SceneBufferSet::Get().Report();
 		std::string madeBy;
 		for (std::size_t g = 0; g < kKeyGroups; ++g)
@@ -119,11 +118,9 @@ namespace SceneRenderer
 			reuse.movedBy = {};
 		}
 		text += fmt::format(
-			"[DCLF] scene revisions (the snapshot builder's): {} sealed ({} version sets), {} pending; assembler {} published, {} failed, {} superseded, "
-			"{} abandoned; {}{}\n",
-			rv.seals, rv.versionSets, rv.assembler.Pending(), assembled.published, assembled.failed, assembled.superseded, assembled.abandoned, epochs,
-			rv.sealFailures ? fmt::format(" <- {} NOT SEALED", rv.sealFailures) : std::string());
-		rv.seals = rv.versionSets = 0;
+			"[DCLF] scene revisions (the snapshot builder's): {} sealed ({} version sets), {} made again for a dropped recording; {}\n", rv.seals, rv.versionSets,
+			rv.remakes, epochs);
+		rv.seals = rv.versionSets = rv.remakes = 0;
 		if (!growths.empty() || rv.growthWaits || rv.buildWaits || rv.staleBuildWaits)
 			text += fmt::format(
 				"[DCLF] scene buffers: {}; {} makes sealed no revision for a pending growth, {} for a graph build asked of the frame, {} for "

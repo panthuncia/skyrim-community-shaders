@@ -116,7 +116,7 @@ namespace SceneRenderer
 		/** @brief Builder. True when its draws have something to draw and so need a payload. */
 		bool PayloadWanted() const;
 		/** @brief Builder. Posts the snapshot of its work item with the completed revision. */
-		void PostSnapshot(org::async::RevisionAssembler::Lease a_revision);
+		void PostSnapshot(std::shared_ptr<const SceneRevision> a_revision);
 		// The report functions reset their counters.
 		std::string ProducerReport();
 		std::string StoresReport();
@@ -263,8 +263,8 @@ namespace SceneRenderer
 		/** @brief Render thread. Gives back ready tickets of epochs not in a_submitted while recordings are outstanding. */
 		void ReleaseTicketsForRecordings(org::GraphHost& a_host, std::uint64_t a_submitted);
 		void PostRevisionInputs() override;
-		/** @brief Builder. Makes and assembles a scene revision from the publication and the producer's inputs alone. */
-		void MakeRevision(const ScenePublication& a_publication, std::uint32_t a_frame);
+		/** @brief Builder. Makes and assembles a scene revision from the publication and the producer's inputs alone. False when it must wait for something. */
+		bool MakeRevision(const ScenePublication& a_publication, std::uint32_t a_frame);
 		void RequireRevisionSet(RevisionMake& a_make, GrowthBuild& a_build);
 		void RequireRevisionViews(RevisionMake& a_make, GrowthBuild& a_build);
 		void RequireRevisionLatched(RevisionMake& a_make, GrowthBuild& a_build);
@@ -273,8 +273,16 @@ namespace SceneRenderer
 		/** @brief Registers the latch handles once and lays out each latch once its resources exist. */
 		void EnsureRevisionLatches();
 
-		/** @brief Builder. Seals the revision. Does nothing while a needed build is pending. */
-		void AssembleRevision(std::uint32_t a_frame);
+		/** @brief Builder. Assembles the revision and asks for the recordings it lacks. False while a needed build is pending. */
+		bool AssembleRevision(std::uint32_t a_frame);
+		enum class Recordings : std::uint8_t
+		{
+			Pending,
+			Ready,
+			Dropped  // a graph build dropped one, so the revision must be made again
+		};
+		/** @brief Builder. Completes the last revision once every recording it waits for settled. */
+		Recordings TakeRecordings();
 		/** @brief The selected revision's shape and recordings, empty when coverage let a frame through without them. */
 		EpochRevision RevisionOf(std::uint32_t a_epoch);
 		/** @brief Whether the selected revision covers a_epoch and its graph still runs. True without revisions. */

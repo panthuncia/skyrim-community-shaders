@@ -574,11 +574,10 @@ namespace SceneRenderer
 			}
 	}
 
-	void IndirectDraws::Impl::MakeRevision(const ScenePublication& a_publication, std::uint32_t a_frame)
+	bool IndirectDraws::Impl::MakeRevision(const ScenePublication& a_publication, std::uint32_t a_frame)
 	{
 		DCLF_ZONE("CS.DCLF.MakeRevisionShapes");
 		auto& reuse = revisionReuse;
-		reuse.reusedNow = false;
 		revisionInputsSlot.TakeInto(producer.inputs);
 		producer.frame = a_frame;
 		auto& buffers = SceneBufferSet::Get();
@@ -587,10 +586,10 @@ namespace SceneRenderer
 		auto* host = RenderGraphRuntime::Get().Host();
 		// Until every build of the newer state is staged, recordings would be of the old graphs. SettleBuildState then posts inputs again.
 		if (inputs.build && inputs.build->serial > BuiltBuildSerial())
-			return;
+			return false;
 		if (!inputs.main || !inputs.main->scene || !host || !a_publication.tables) {
 			reuse.valid = false;
-			return;
+			return false;
 		}
 		const auto& tables = *a_publication.tables;
 		// Never the frame's installed lookups and catalog, which may be older than the tables.
@@ -607,19 +606,17 @@ namespace SceneRenderer
 			moved = 1u << ImplSnapshotBuilder::RevisionReuse::kMovedShrink;
 		if (moved == 0) {
 			++reuse.kept;
-			reuse.reusedNow = true;
-			return;
+			return true;
 		}
 		reuse.NoteRan(moved);
 		reuse.valid = false;
-		const std::uint64_t sequenceBefore = revisions.assembler.LatestSequence();
 		const auto assemble = [&] {
 			DCLF_ZONE("CS.DCLF.MakeRevisionShapes.Assemble");
-			AssembleRevision(a_frame);
-			if (revisions.assembler.LatestSequence() == sequenceBefore)
-				return;
+			if (!AssembleRevision(a_frame))
+				return false;
 			reuse.key = std::move(key);
 			reuse.valid = true;
+			return true;
 		};
 		RevisionMake make{ *this, a_publication, tables, lookups, catalog };
 		make.lookupsWitness = key.lookups;
@@ -639,7 +636,7 @@ namespace SceneRenderer
 		}();
 		if (!seal) {
 			++revisions.growthWaits;
-			return;
+			return false;
 		}
 		const auto& sealed = *seal.named;
 		DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainVersionsSealed{ *inputs.main, sealed });
@@ -663,8 +660,7 @@ namespace SceneRenderer
 		if (shapesKey == revisionShapesKey) {
 			++shapesKept;
 			AuditKeptShapes(make, sealed, mainLayout);
-			assemble();
-			return;
+			return assemble();
 		}
 		for (std::size_t g = 0; g < shapesKey.size(); ++g)
 			shapesMadeBy[g] += shapesKey[g] != revisionShapesKey[g] ? 1 : 0;
@@ -675,7 +671,7 @@ namespace SceneRenderer
 			for (auto* participant : participants)
 				participant->MakeShapes(make, sealed, mainLayout);
 		}
-		assemble();
+		return assemble();
 	}
 
 	void IndirectDraws::Impl::AuditKeptShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout)

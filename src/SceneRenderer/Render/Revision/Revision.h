@@ -228,10 +228,33 @@ namespace SceneRenderer::Draws
 			return RecordingIndex(hosted, Variants(), a_variant, a_drawn);
 		}
 	};
+	/** @brief An epoch's shape, in the member its ShapeKind names. */
+	struct EpochShape
+	{
+		std::shared_ptr<const PassFrame> main;
+		std::shared_ptr<const ShadowVariants> shadow;
+		std::shared_ptr<const ViewFrame> view;
+		explicit operator bool() const { return main || shadow || view; }
+		bool operator==(const EpochShape&) const = default;
+	};
+	/**
+	 * @brief What a scene's frames draw with. The snapshot builder writes it until its recordings are in, and a snapshot carries it
+	 * unchanged from then on.
+	 */
+	struct SceneRevision
+	{
+		std::shared_ptr<const NamedVersions> versions;
+		std::shared_ptr<const MainLayout> layout;
+		SegmentBuilds builds{};           // RevisionInputs::dclfBuilds
+		std::uint64_t frameVersions = 0;  // RevisionInputs::frameVersionsSerial
+		// By epoch. One that shares a shape holds its source's.
+		std::array<EpochShape, kMaxEpochs> shapes;
+		std::array<std::shared_ptr<const RevisionRecordings>, kMaxEpochs> recordings;  // null for an epoch that records nothing
+	};
 	/** @brief An epoch's part of the selected revision. Coverage was decided before the engine drew, so a commit trusts it. */
 	struct EpochRevision
 	{
-		std::shared_ptr<const org::async::RevisionFragment> shape;
+		EpochShape shape;
 		std::shared_ptr<const RevisionRecordings> recordings;
 		// In a CPU frame the direct sites draw from the shape, so it may have no recordings.
 		explicit operator bool() const { return shape && (CpuFrame() || (recordings && !recordings->recordings.empty())); }

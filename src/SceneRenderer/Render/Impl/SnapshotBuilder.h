@@ -82,7 +82,7 @@ namespace SceneRenderer
 			HeldDraws<"scene snapshot (draws)"> draws;
 			// Null without draws or when a version's build failed. The snapshot then draws nothing.
 			std::shared_ptr<const ScenePayload> payload;
-			org::async::RevisionAssembler::Lease revision;
+			std::shared_ptr<const SceneRevision> revision;
 			std::shared_ptr<const NamedVersions> versions;  // the revision's
 			// Both main payloads were built for the main resources. Otherwise its frames have no claims.
 			bool drawsComplete = false;
@@ -100,8 +100,6 @@ namespace SceneRenderer
 			double aheadMs = 0.0, shapesMs = 0.0, recordingsMs = 0.0;
 			bool ahead = false;
 		};
-		// For recordings that named frame versions the builder no longer knows. The frame revision never adopts such a snapshot.
-		static constexpr std::uint64_t kUnknownFrameVersions = UINT64_MAX - 1;
 		org::async::LatestSlot<SnapshotWork> snapshotWorkSlot;  // the coordinator -> the builder
 		// Publication pacing: the coordinator waits for the builder.
 		std::atomic<std::uint64_t> snapshotWorkTaken{ 0 };
@@ -130,11 +128,7 @@ namespace SceneRenderer
 		// Parts of the adopted snapshot, null before the first and after a world ends.
 		const ScenePayload* InstalledScenePayload() const { return adoptedSnapshot ? adoptedSnapshot->payload.get() : nullptr; }
 		const DrawPublication* InstalledDraws() const { return adoptedSnapshot ? adoptedSnapshot->draws.get() : nullptr; }
-		const org::async::RevisionAssembler::Lease& AdoptedRevision() const
-		{
-			static const org::async::RevisionAssembler::Lease kNone;
-			return adoptedSnapshot ? adoptedSnapshot->revision : kNone;
-		}
+		const SceneRevision* AdoptedRevision() const { return adoptedSnapshot ? adoptedSnapshot->revision.get() : nullptr; }
 		/** @brief The adopted snapshot's view batches, or null. */
 		const std::shared_ptr<const Direct::ViewBatchSet>& InstalledViewBatches() const
 		{
@@ -193,7 +187,6 @@ namespace SceneRenderer
 			bool payloadFailed = false;
 			// Made once the payload is published, and posted once their sequences are GPU ready.
 			std::shared_ptr<Draws::ViewBatchBuilder> viewBatches;
-			std::uint64_t sealedSequence = 0;  // the assembler's, of the revision sealed for work
 			std::uint64_t serial = 0, lastPublication = 0;
 			std::uint64_t stamp = 0;  // the work's world, which the posted scene carries
 			std::chrono::steady_clock::time_point sealedAt{};
@@ -242,7 +235,6 @@ namespace SceneRenderer
 				std::uint64_t volatiles = 0;   // other inputs, such as the event lists' asks
 			} key;
 			bool valid = false;      // key is the last sealed revision's, which has not failed since
-			bool reusedNow = false;  // this make kept the last revision
 			std::uint64_t kept = 0, ran = 0;
 			// Report counters: makes that kept the revision, those that ran, and which part of the key had moved.
 			enum Moved : std::size_t

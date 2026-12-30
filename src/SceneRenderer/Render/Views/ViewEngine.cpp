@@ -131,14 +131,14 @@ namespace SceneRenderer
 
 	std::shared_ptr<const IndirectDraws::ViewDrawsCapture> IndirectDraws::CaptureViewDraws(Api::ViewSetId a_view, std::uint32_t a_epoch, ViewDrawsSeen& a_seen) const
 	{
-		using R = Impl::SceneRevisions;
 		const std::uint32_t epoch = ViewEpochsOf(a_view).epochs[a_epoch];
-		const auto fragment = impl->AdoptedRevision() ? impl->AdoptedRevision()->Fragment(R::kShapeSlot + epoch) : nullptr;
+		const auto* revision = impl->AdoptedRevision();
+		const auto shape = revision ? revision->shapes[epoch].view : nullptr;
 		const auto& scene = impl->adoptedSnapshot;
 		const auto draws = scene ? scene->draws.Shared() : nullptr;
-		if (!impl->EpochCovered(epoch) || !fragment || !draws || !draws->payloads[kAsyncZPrepass] || !draws->tables)
+		if (!impl->EpochCovered(epoch) || !shape || !draws || !draws->payloads[kAsyncZPrepass] || !draws->tables)
 			return nullptr;
-		const auto map = fragment->Value<ViewFrame>()->map;
+		const auto map = shape->map;
 		if (!map)
 			return nullptr;
 		const auto same = [](const std::weak_ptr<const void>& a_left, const std::shared_ptr<const void>& a_right) {
@@ -296,18 +296,17 @@ namespace SceneRenderer
 	IndirectDraws::ViewSubmit IndirectDraws::Impl::CommitHostedView(ViewKind a_view, std::uint32_t a_epoch, const IndirectDraws::ViewListed& a_listed,
 		std::span<const ViewFace> a_faces, std::uint32_t* a_drawn, std::array<std::uint64_t, 2>* a_nullTextures)
 	{
-		using R = SceneRevisions;
 		auto& commit = hostedCommit;
 		// Only inside the host's commit, before its recording is submitted.
 		if (commit.host == kNoEpoch || commit.host != EpochTraitsOf(a_epoch).hostedBy || !commit.owners)
 			return ViewSubmit::NoRevision;
 		// Coverage was decided before the engine drew.
-		const auto fragment = AdoptedRevision() ? AdoptedRevision()->Fragment(R::kShapeSlot + a_epoch) : nullptr;
-		if (!EpochCovered(a_epoch) || !fragment)
+		const auto* revision = AdoptedRevision();
+		const auto shape = revision ? revision->shapes[a_epoch].view : nullptr;
+		if (!EpochCovered(a_epoch) || !shape)
 			return ViewSubmit::NoRevision;
 		if (a_faces.empty())
 			return ViewSubmit::Submitted;  // the host has a recording variant without this epoch
-		const auto shape = fragment->Value<ViewFrame>();
 		auto& owners = *commit.owners;
 		{
 			DCLF_ZONE("CS.DCLF.HostedView.Owners");
@@ -339,12 +338,11 @@ namespace SceneRenderer
 
 	void IndirectDraws::Impl::PostHostedView(ViewKind a_view, std::uint32_t a_epoch, std::span<const ViewFace> a_faces)
 	{
-		using R = SceneRevisions;
-		const auto fragment = AdoptedRevision() ? AdoptedRevision()->Fragment(R::kShapeSlot + a_epoch) : nullptr;
+		const auto* revision = AdoptedRevision();
+		const auto shape = revision ? revision->shapes[a_epoch].view : nullptr;
 		const auto& state = View(a_view);
-		if (!fragment || !state.resources)
+		if (!shape || !state.resources)
 			return;
-		const auto shape = fragment->Value<ViewFrame>();
 		const auto& traits = TraitsOf(a_view);
 		if (!Extensions::ViewInCpuPipeline(a_view))
 			return;
@@ -469,7 +467,7 @@ namespace SceneRenderer
 			return ViewSubmit::NoRevision;
 		std::shared_ptr<const ViewFrame> shape;
 		if (!a_faces.empty())
-			shape = revision.shape->Value<ViewFrame>();
+			shape = revision.shape.view;
 		auto& state = impl->View(a_view);
 		const bool ownFrame = !a_faces.empty() && state.resources && state.resources->frameConstants;
 		const std::span<const MainPayload* const> payloads(a_listed.owners.data(), a_listed.ownerCount);
@@ -490,7 +488,7 @@ namespace SceneRenderer
 			RunEpochWork(a_view, Api::ViewPoint::EpochCommit);
 			if (!a_faces.empty())
 				drawn = impl->CommitView(*shape, a_faces, a_listed.inputs, trees ? &rows : nullptr);
-			else if (const auto frame = revision.shape->Value<ViewFrame>(); frame && frame->latch) {
+			else if (const auto& frame = revision.shape.view; frame && frame->latch) {
 				// Without faces nothing commits the view's latch, and a pass that reads it must not get an earlier submission's values.
 				frame->latch->Zero(org::host::CurrentRun(*RenderGraphRuntime::Get().Host()));
 			}
