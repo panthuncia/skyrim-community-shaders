@@ -4,6 +4,7 @@
 
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Backend.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
 #include "Utils/Zones.h"
@@ -884,8 +885,8 @@ namespace DCLF
 			const D3D11_SHADER_RESOURCE_VIEW_DESC& a_view, const ImportContext& a_context, std::uint32_t a_sourceTag)
 		{
 			rhi::SrvDesc srv{};
-			if (!DescribeView(a_view, srv) || !a_texture->graph)
-				return FailImport(a_entry, ImportFailure::View, "this kind of view is not supported, or its render graph texture is gone");
+			if (!DescribeView(a_view, srv))
+				return FailImport(a_entry, ImportFailure::View, "this kind of view is not supported");
 			const VkComponentMapping components{ static_cast<VkComponentSwizzle>(a_texture->components[0]), static_cast<VkComponentSwizzle>(a_texture->components[1]),
 				static_cast<VkComponentSwizzle>(a_texture->components[2]), static_cast<VkComponentSwizzle>(a_texture->components[3]) };
 			if (!ViewMappingOf(a_context.device, srv.formatOverride, components, VK_FORMAT_UNDEFINED, srv.componentMapping))
@@ -927,7 +928,7 @@ namespace DCLF
 		}
 
 		// The entry is the caller's until Settle.
-		static ImportFailure Import(Entry& a_entry, const ImportContext& a_context, [[maybe_unused]] std::uint32_t a_sourceTag)
+		static ImportFailure Import(Entry& a_entry, const ImportContext& a_context, std::uint32_t a_sourceTag)
 		{
 			a_entry.sourceTag = a_sourceTag;
 			if (auto engine = RenderGraph::Engine::Textures::Find(a_entry.view.get())) {
@@ -973,7 +974,7 @@ namespace DCLF
 				auto buffer = bufferResource.try_as<ID3D11Buffer>();
 				D3D11_BUFFER_DESC desc{};
 				if (!buffer)
-					return FailImport(a_entry, ImportFailure::View, "it is a structured view without a buffer");
+					RenderGraph::Fatal("Texture import", std::format("a structured buffer view has no buffer. Asked for by {}", SourceName(a_sourceTag)));
 				buffer->GetDesc(&desc);
 				if (!desc.StructureByteStride || desc.StructureByteStride % 4)
 					return FailImport(a_entry, ImportFailure::View, "its structure size is not a multiple of 4 bytes");
@@ -1024,7 +1025,8 @@ namespace DCLF
 				const auto& image = info.image;
 				// The descriptor names the layout the image rests in. The graph never moves these images.
 				if (!RenderGraph::HomeLayoutOf(image.layout))
-					return FailImport(a_entry, ImportFailure::Import, std::format("its image is in Vulkan layout {}, which BasicRHI cannot import", static_cast<int>(image.layout)));
+					RenderGraph::Fatal("Texture import", std::format("the image of '{}' rests in Vulkan layout {}, and native keeps its images in GENERAL or SHADER_READ_ONLY",
+															 Describe(a_entry.view.get()).name, static_cast<int>(image.layout)));
 
 				// Aftermath reports Vulkan object names at a fault.
 				const auto importName = std::format("DCLF texture image {:#x} SRV {:#x}",
