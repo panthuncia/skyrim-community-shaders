@@ -13,7 +13,7 @@ world-ready      console tgm
 +300             shot map
 # The map moves while the cursor is at the edge of the screen.
 +1               mouse rate:3000,0
-+90              burst pan-right:40
++240             burst pan-right:40
 +60              mouse rate:0,0
 +20              menu MapMenu=hide
 +100             exit
