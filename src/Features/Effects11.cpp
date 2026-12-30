@@ -30,25 +30,6 @@
 #include "Utils/Moon.h"
 #include "Utils/ThreadSide.h"
 
-#include <mutex>
-
-Effects11::Effects11()
-{
-	raysToggles.Bind(CS::SettingRegistry::Declare("Effects11.raysToggles"));
-	shaderCacheClears.Bind(CS::SettingRegistry::Declare("Effects11.shaderCacheClears"));
-}
-
-void Effects11::NoteSettingsWrite()
-{
-	// Writers come from the render, menu and cs-test threads. Under the lock the last write is of the newest settings.
-	static std::mutex s_mutex;
-	const std::lock_guard lock(s_mutex);
-	const auto isOn = [](SettingName a_key, SettingName a_category) { return SettingManager::GetSingleton().GetValue<bool>(a_key, a_category); };
-	// With Effects11 off nothing draws the rays, so their textures are not kept.
-	const auto bit = [&, on = isOn("UseEffect", "GLOBAL")](SettingName a_key, std::uint32_t a_bit) { return on && isOn(a_key, "EFFECT") ? a_bit : 0u; };
-	raysToggles = bit("EnableVolumetricRays", kVolumetricRaysBit) | bit("EnableSunRays", kSunRaysBit) | bit("EnableMoonRays", kMoonRaysBit);
-}
-
 bool Effects11::HasShaderDefine(RE::BSShader::Type)
 {
 	return IsActive();
@@ -83,6 +64,12 @@ namespace
 		default:
 			return 1.0f;
 		}
+	}
+
+	/** @brief Whether the frame can have rays at all: an exterior with its sky drawn, and no full-screen menu. */
+	bool SkyDrawsRays(const Effects11& a_effects11, const Effects11::Block& a_frame)
+	{
+		return a_effects11.enableEffect && !Util::IsInterior() && a_frame.hasSky && !a_frame.skyHidden && !globals::state->IsFullScreenMenuOpen();
 	}
 
 	/** @brief The sky body the sun rays stream from this frame. */
@@ -501,8 +488,6 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 	block.worldFOV = Util::GetWorldFOVDegrees();
 	if (const auto* imageSpace = CS_ENGINE_READ(ImageSpace, globals::game::imageSpaceManager))
 		block.imageSpace = imageSpace->GetRuntimeData().data;
-	static const auto* multipleReferences = CS_ENGINE_READ(Ini, RE::GetINISetting("bUseMultipleLuminanceReferences:Display"));
-	block.multipleLuminanceReferences = multipleReferences && multipleReferences->GetBool();
 	static const auto* reinhardWhiteScale = CS_ENGINE_READ(Ini, RE::GetINISetting("fReinhardWhiteScale:Display"));
 	block.reinhardWhiteScale = reinhardWhiteScale ? reinhardWhiteScale->GetFloat() : 1.0f;
 	a_builder.Set(block);
@@ -530,6 +515,7 @@ void Effects11::Reset()
 {
 	if (resourcesReady)
 		SyncPresetActive(true);
+	SunRaysPasses::Get().ObserveSwitches();
 }
 
 void Effects11::SyncPresetActive(bool a_reloadShaders)
@@ -551,13 +537,6 @@ void Effects11::SyncPresetActive(bool a_reloadShaders)
 	// CheckCommonData only clears this when a hook calls it, which may not happen outside the world.
 	if (!presetActive)
 		enableEffect = false;
-}
-
-void Effects11::ClearShaderCache()
-{
-	// The count makes the next revision build the rays' programs again off the render thread, with the defines resolved here.
-	SunRaysPasses::Get().ResolveDefines();
-	shaderCacheClears = shaderCacheClears.Get() + 1u;
 }
 
 float3 Curve(float3 color, float power)
@@ -647,8 +626,9 @@ namespace
 
 		// The effect manager's weather ids are the render side's.
 		const auto& frame = Effects11::GameSideBlock();
+		const auto& weatherManager = WeatherManager::GetSingleton();
 		if (!SettingManager::GetSingleton().IsWeatherSystemEnabled() ||
-			WeatherManager::GetSingleton().ShareWeatherEntry(frame.currentWeather, frame.previousWeather))
+			weatherManager.FindWeatherEntry(frame.currentWeather) == weatherManager.FindWeatherEntry(frame.previousWeather))
 			return std::nullopt;
 
 		GradedTransition result{ pct };
@@ -1162,69 +1142,45 @@ void Effects11::ModifySky(std::uint32_t a_skyObjectType)
 	}
 }
 
-void Effects11::DrawVolumetricRays()
+bool Effects11::DrawsVolumetricRays() const
 {
-	if (!enableEffect)
-		return;
-
-	if (Util::IsInterior())
-		return;
-
-	const auto& frame = FrameBlock();
-	if (!frame.hasSky || frame.skyHidden)
-		return;
-
-	if (globals::state->IsFullScreenMenuOpen())
-		return;
-
 	// The apply pass lights the rays with SunColor, which is premultiplied by the sun's visibility,
 	// so with the sun faded out (overcast, rain, fog, night) the passes would only add black
-	// The adopted revision's toggle decides, so the rays switch with the revision that registers their passes.
-	if (!(raysToggles.Adopted() & kVolumetricRaysBit) || frame.sunVisibility <= 0.0f)
-		return;
-
-	SunRaysPasses::Get().VolumetricRays();
+	const auto& frame = FrameBlock();
+	return SkyDrawsRays(*this, frame) && frame.sunVisibility > 0.0f && SettingManager::GetSingleton().GetValue<bool>("EnableVolumetricRays", "EFFECT");
 }
 
-void Effects11::DrawSunRays()
+std::optional<Effects11::SunRaysConstants> Effects11::SunRays()
 {
-	if (!enableEffect || Util::IsInterior())
-		return;
-
 	const auto& frame = FrameBlock();
-	if (!frame.hasSky || frame.skyHidden)
-		return;
+	if (!SkyDrawsRays(*this, frame))
+		return std::nullopt;
 
-	if (globals::state->IsFullScreenMenuOpen())
-		return;
-
-	const std::uint32_t adoptedToggles = raysToggles.Adopted();
-	const bool sunRays = (adoptedToggles & kSunRaysBit) != 0;
-	const bool moonRays = (adoptedToggles & kMoonRaysBit) != 0;
+	auto& settingManager = SettingManager::GetSingleton();
+	const bool sunRays = settingManager.GetValue<bool>("EnableSunRays", "EFFECT");
+	const bool moonRays = settingManager.GetValue<bool>("EnableMoonRays", "EFFECT");
 	if (!sunRays && !moonRays)
-		return;
+		return std::nullopt;
 
 	const PerFrame perFrame = GetCommonBufferData();
 	SunRaysLight light;
 	if (!SelectSunRaysLight(frame, perFrame, sunRays, moonRays, light))
-		return;
+		return std::nullopt;
 
 	const float lightPeak = std::max({ light.color.x, light.color.y, light.color.z });
 	if (lightPeak <= 1e-4f || light.billboardTan <= 0.0f)
-		return;
+		return std::nullopt;
 
 	const auto viewProj = Snapshot::FrameCamera::Post().GetCameraViewProj().Transpose();
 	const auto clip = DirectX::SimpleMath::Vector4::Transform(DirectX::SimpleMath::Vector4(light.direction.x, light.direction.y, light.direction.z, 0.0f), viewProj);
 	if (clip.w <= 1e-6f)
-		return;
+		return std::nullopt;
 
 	// Past this the blur no longer reaches the screen from the light's projected position
 	static constexpr float maxLightNdcOffset = 2.5f;
 	const float2 lightNdc = { clip.x / clip.w, clip.y / clip.w };
 	if (std::max(std::abs(lightNdc.x), std::abs(lightNdc.y)) >= maxLightNdcOffset)
-		return;
-
-	auto& settingManager = SettingManager::GetSingleton();
+		return std::nullopt;
 
 	// Step counts are indexed by [RAYS] Quality + 2, blur factors by Type, or MoonType for moon rays
 	static constexpr uint32_t blurSteps[3][5] = { { 7, 6, 5, 4, 4 }, { 7, 6, 6, 5, 4 }, { 7, 7, 6, 5, 4 } };
@@ -1234,8 +1190,7 @@ void Effects11::DrawSunRays()
 	const int qualityIndex = std::clamp(static_cast<int>(std::lround(settingManager.GetValue<float>("Quality", "RAYS"))) + 2, 0, 4);
 	const int type = std::clamp(static_cast<int>(std::lround(settingManager.GetValue<float>(light.isSun ? SettingName("Type") : SettingName("MoonType"), "RAYS"))), 0, 4);
 
-	// Each pass's constants, in order: the mask, three blurs and the composite. SunRaysPasses fills in the areas it draws.
-	std::array<SunRaysData, SunRaysPasses::kSunRaysPasses> passes{};
+	SunRaysConstants passes{};
 	SunRaysData data{};
 	data.lightUV = float2{ lightNdc.x * 0.5f + 0.5f, 0.5f - lightNdc.y * 0.5f };
 	data.lightDirection = float3{ light.direction.x, light.direction.y, light.direction.z };
@@ -1264,5 +1219,5 @@ void Effects11::DrawSunRays()
 	data.useNoise = qualityIndex == 4;
 	passes[4] = data;
 
-	SunRaysPasses::Get().SunRays(passes);
+	return passes;
 }

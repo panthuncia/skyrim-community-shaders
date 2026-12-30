@@ -7,7 +7,6 @@
 
 #include "Features/DrawcallLimitFix.h"
 #include "Features/DynamicCubemaps.h"
-#include "Features/Effects11.h"
 #include "Features/Skylighting.h"
 #include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Features/Upscaling.h"
@@ -158,12 +157,6 @@ void Deferred::DeferredPasses()
 	if (auto& dynamicCubemaps = globals::features::dynamicCubemaps; dynamicCubemaps.loaded) {
 		ZoneScopedN("CS.Deferred.CubemapPostDeferred");
 		dynamicCubemaps.PostDeferred();
-	}
-
-	if (globals::features::effects11.loaded) {
-		ZoneScopedN("CS.Deferred.Effects11");
-		globals::features::effects11.DrawVolumetricRays();
-		globals::features::effects11.DrawSunRays();
 	}
 
 	FrameAnchors::Run(FrameAnchors::Anchor::PostComposite);

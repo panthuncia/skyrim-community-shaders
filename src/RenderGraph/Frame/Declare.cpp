@@ -492,8 +492,8 @@ namespace RenderGraph::Frame
 						if (!size.width || !size.height)
 							Refuse("{} is zero; the engine target set writes the display size before the first declaration", Vars::Store().Name(a_size.index));
 						auto desc = a_desc;
-						desc.Width = (std::max)(size.width / divisor, 1u);
-						desc.Height = (std::max)(size.height / divisor, 1u);
+						desc.Width = (size.width + divisor - 1) / divisor;
+						desc.Height = (size.height + divisor - 1) / divisor;
 						return desc;
 					} };
 		}

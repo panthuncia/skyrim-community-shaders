@@ -227,7 +227,7 @@ namespace RenderGraph::Frame
 		Texture2DDescFn desc;
 	};
 
-	/** @brief a_desc at the display size divided by a_divisor, at least one texel. */
+	/** @brief a_desc at the display size divided by a_divisor, rounded up. */
 	SizedDesc2D DisplaySized(D3D11_TEXTURE2D_DESC a_desc, std::uint32_t a_divisor = 1);
 
 	/** @brief The same for the render size: for what the world draws before the upscale. */

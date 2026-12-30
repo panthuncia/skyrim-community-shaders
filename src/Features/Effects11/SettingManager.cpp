@@ -1,6 +1,4 @@
 #include "SettingManager.h"
-#include "Features/Effects11.h"
-#include "Globals.h"
 
 #include "IniSerialization.h"
 #include "Overlays/PresetOverlays.h"
@@ -65,15 +63,6 @@ static bool TryParseWeatherID(const std::string& a_key, uint32_t& a_out)
 	} catch (...) {
 		return false;
 	}
-}
-
-namespace
-{
-	/** @brief Tells Effects11 at the end of the scope that its settings were written. Declare it before the lock, since Effects11 reads settings. */
-	struct SettingsWriteNotice
-	{
-		~SettingsWriteNotice() { globals::features::effects11.NoteSettingsWrite(); }
-	};
 }
 
 SettingManager& SettingManager::GetSingleton()
@@ -244,14 +233,13 @@ SettingManager::StoredValue SettingManager::GetStoredValue(uint32_t id, uint32_t
 
 void SettingManager::SetStoredValue(uint32_t id, uint32_t weatherID, const StoredValue& stored)
 {
-	const SettingsWriteNotice notice;
 	std::unique_lock lock(mutex);
 	assert(id < allSettings.size());
 	if (!weatherID) {
 		allSettings[id].currentValue = stored.value;
 		return;
 	}
-	const auto* entry = WeatherManager::GetSingleton().FindWeatherEntry(weatherID);
+	const auto entry = WeatherManager::GetSingleton().FindWeatherEntry(weatherID);
 	if (!entry)
 		return;
 	for (uint32_t linkedID : entry->weatherIDs) {
@@ -401,7 +389,6 @@ T SettingManager::GetValueInternal(uint32_t id, bool rawValue) const
 template <typename T>
 void SettingManager::SetValue(uint32_t id, const T& value)
 {
-	const SettingsWriteNotice notice;
 	std::unique_lock lock(mutex);
 	SetValueInternal<T>(id, value);
 }
@@ -431,7 +418,7 @@ void SettingManager::SetValueInternal(uint32_t id, const T& value)
 
 		// Update all weather IDs sharing the same file
 		auto& weatherManager = WeatherManager::GetSingleton();
-		auto* entry = weatherManager.FindWeatherEntry(targetWeatherID);
+		const auto entry = weatherManager.FindWeatherEntry(targetWeatherID);
 		if (!entry) {
 			setting.currentValue = value;
 			return;
@@ -1208,7 +1195,6 @@ void SettingManager::Load()
 	Overlays::Manager::GetSingleton().RestoreBeforeReload();
 	LoadFromFile(PresetManager::GetSingleton().GetENBSeriesIniPath().string());
 	ReloadAllWeatherSettings();
-	globals::features::effects11.NoteSettingsWrite();
 }
 
 bool SettingManager::Save()
