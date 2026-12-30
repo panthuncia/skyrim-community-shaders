@@ -42,9 +42,6 @@ public:
 	/** @brief Whether the shared volume runs for a revision's values. False before Setup. */
 	bool SharedVolumeAt(const RenderGraph::Frame::Inputs& a_in) const;
 
-	bool MediumPublished() const;
-
-	void ClearShaderCache();
 	~ViewAtmospherePasses();
 
 private:

@@ -258,11 +258,6 @@ void ViewAtmosphere::ObserveReflection()
 	ViewAtmosphereReflection::Get().Observe();
 }
 
-void ViewAtmosphere::ClearShaderCache()
-{
-	ViewAtmospherePasses::Get().ClearShaderCache();
-}
-
 bool ViewAtmosphere::CompositeEnabled() const
 {
 	return ViewAtmospherePasses::Get().CompositeActive();

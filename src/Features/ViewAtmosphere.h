@@ -137,7 +137,6 @@ public:
 	void ObserveReflection();
 	/** @brief The block Reflection.cs.hlsl reads, with flags.w = 1. */
 	static std::array<std::uint32_t, 64> ReflectionParameters(bool a_useFog, const InputFlags& a_inputs);
-	void ClearShaderCache() override;
 	/** @brief Whether the shared volume replaces the fog's volumes and the AP shadow this frame. */
 	bool IsPrepared() const { return prepared; }
 
