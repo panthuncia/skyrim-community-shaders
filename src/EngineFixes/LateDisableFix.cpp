@@ -1,14 +1,13 @@
 #include "LateDisableFix.h"
 
 #include "EnginePorts/CodeCheck.h"
-#include "Testing/Testing.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <atomic>
 
 namespace
 {
-	std::atomic<std::uint64_t> g_dropped{ 0 };
+	std::atomic<bool> g_droppedLogged{ false };
 
 	struct DisableTask
 	{
@@ -16,7 +15,8 @@ namespace
 		{
 			// Without a process Disable makes no controller.
 			if (a_actor->GetFormID() == 0 && a_actor->GetActorRuntimeData().currentProcess) {
-				g_dropped.fetch_add(1, std::memory_order_relaxed);
+				if (!g_droppedLogged.exchange(true, std::memory_order_relaxed))
+					logger::info("[Engine Fixes] Late Disable: dropped a queued Disable of an actor that was already collected");
 				return;
 			}
 			func(a_actor);
@@ -32,6 +32,5 @@ EngineFix::Result LateDisableFix::Install()
 	if (target != REL::RelocationID(36279, 37268).address() && !(target && RenderGraph::Engine::CodeCheck::IsHook(target)))
 		return Refuse("unexpected code at the task queue's Disable; another mod changed it");
 	stl::write_thunk_call<DisableTask>(site);
-	::Testing::RegisterExitReport([] { logger::info("[Engine Fixes] queued Disables dropped, their actor already collected: {}", g_dropped.load()); });
 	return Result::Applied;
 }
