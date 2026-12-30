@@ -2,12 +2,10 @@
 #include "SceneRenderer/Settings/Toggles.h"
 #include "Snapshot/EngineReads.h"
 #include "Testing/Testing.h"
-#include "Utils/FileSystem.h"
 #include "Utils/Format.h"
 #include "Utils/Zones.h"
 
 #include "Features/DrawcallLimitFix/Diagnostics/PlayerParity.h"
-#include "Features/DrawcallLimitFix/Diagnostics/Scene/FrameAudit.h"
 #include "Globals.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
@@ -258,14 +256,6 @@ namespace DCLF
 						return RE::BSVisit::BSVisitControl::kContinue;
 					});
 					logger::info("[DCLF] player dump {}: {} geometries", label, count);
-				});
-				return true;
-			}
-			// "dclf:slot-table=<name>" writes the object slots by name into the run folder, as a capture's end/slots.txt.
-			if (const auto* name = ArgumentOf(command, "dclf:slot-table=")) {
-				QueueOnMainThread([path = ::Testing::RunDirectory() / (std::string(name) + ".txt"), tables = Scene::FrameView::Get().AcceptedTables()] {
-					if (!tables || !Util::FileHelpers::WriteFileAtomically(path, Diagnostics::SlotTableText(*tables), "slot table"))
-						logger::error("[DCLF] slot table: could not write {}", path.string());
 				});
 				return true;
 			}

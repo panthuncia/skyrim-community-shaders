@@ -1,12 +1,6 @@
 #pragma once
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <string>
-
-namespace SceneRenderer
-{
-	struct SceneTables;
-}
 
 namespace DCLF::Diagnostics
 {
@@ -16,7 +10,4 @@ namespace DCLF::Diagnostics
 	 * captures. Render thread.
 	 */
 	std::string AuditDrawnValues();
-
-	/** @brief A line per object slot, by which a capture's shadow shots name objects. Main thread: it reads engine objects that a_tables keeps alive. */
-	std::string SlotTableText(const SceneTables& a_tables);
 }

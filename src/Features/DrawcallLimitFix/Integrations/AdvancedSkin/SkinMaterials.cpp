@@ -572,12 +572,4 @@ namespace DCLF::Integrations::AdvancedSkin
 			},
 			.holds = "an actor-owned surface's material slot keyed under its actor: it holds the slot's geometry" });
 	}
-
-	std::vector<std::string> MaterialGrowthLines()
-	{
-		const auto& state = SkinMaterialState();
-		return { fmt::format("advanced skin material members {}", state.members.size()),
-			fmt::format("advanced skin material rows {} ({} free)", state.table.size(), state.named.Free()),
-			fmt::format("advanced skin material views {}", state.views.size()) };
-	}
 }

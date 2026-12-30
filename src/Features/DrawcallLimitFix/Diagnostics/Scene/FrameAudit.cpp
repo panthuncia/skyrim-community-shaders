@@ -287,29 +287,4 @@ namespace DCLF::Diagnostics
 		}
 		return text;
 	}
-
-	std::string SlotTableText(const SceneTables& a_tables)
-	{
-		std::string text;
-		for (std::uint32_t slot = 0; slot < a_tables.objects.size() && slot < a_tables.objectGeometry.size(); ++slot) {
-			const auto* geometry = a_tables.objectGeometry[slot];
-			if (!geometry)
-				continue;
-			std::string chain;
-			std::uint32_t depth = 0;
-			for (const RE::NiAVObject* at = geometry; at && depth < 5; at = at->parent, ++depth)
-				chain += fmt::format("{}'{}'", depth ? " < " : "", at->name.c_str() ? at->name.c_str() : "");
-			const auto& w = geometry->world;
-			text += fmt::format("{}\tflags {:#x}\tgeometry {}\tparent {}\trefs {}\tbound ({:.0f} {:.0f} {:.0f}) r {:.0f}\tworld ({:.0f} {:.0f} {:.0f}) scale {:.3g}\tbones {}+{}\tskin {}\t{}\n",
-				slot, a_tables.objects[slot].flags, static_cast<const void*>(geometry), static_cast<const void*>(geometry->parent), geometry->GetRefCount(),
-				geometry->worldBound.center.x, geometry->worldBound.center.y, geometry->worldBound.center.z, geometry->worldBound.radius, w.translate.x, w.translate.y,
-				w.translate.z, w.scale, slot < a_tables.boneOffset.size() ? a_tables.boneOffset[slot] : 0u, slot < a_tables.boneRows.size() ? a_tables.boneRows[slot] : 0u,
-				geometry->GetGeometryRuntimeData().skinInstance ? 1 : 0,
-				fmt::format("{} desc {:#x} engine desc {:#x} technique {:#x} type {} stream {}", chain,
-					a_tables.objects[slot].geometryIndex < a_tables.geometries.size() ? a_tables.geometries[a_tables.objects[slot].geometryIndex].vertexDesc : 0ull,
-					*reinterpret_cast<const std::uint64_t*>(&geometry->GetGeometryRuntimeData().vertexDesc), slot < a_tables.shadowTechnique.size() ? a_tables.shadowTechnique[slot] : 0u,
-					static_cast<std::uint32_t>(geometry->GetType().get()), slot < a_tables.streamRow.size() && a_tables.streamRow[slot] != kNoStreamRow && a_tables.streamRow[slot] < a_tables.streamRows.size() ? fmt::format("first {} count {} generation {}", a_tables.streamRows[a_tables.streamRow[slot]].first, a_tables.streamRows[a_tables.streamRow[slot]].count, a_tables.streamRows[a_tables.streamRow[slot]].generation) : std::string("none")));
-		}
-		return text;
-	}
 }

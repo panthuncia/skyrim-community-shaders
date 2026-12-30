@@ -17,7 +17,6 @@
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterShapes.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
-#include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
 #include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
@@ -182,10 +181,6 @@ namespace DCLF::CaptureSections
 				Take(a_context, "end");
 				AddFile(a_context, Capture::Thread::Game, "end/actor-shapes.tsv", &ActorShapes::Text);
 				AddFile(a_context, Capture::Thread::Game, "end/face-tints.tsv", &Snapshot::FaceTint::Text);
-				if (auto tables = Installed() ? Scene::FrameView::Get().AcceptedTables() : nullptr)
-					AddFile(a_context, Capture::Thread::Game, "end/slots.txt", [tables = std::move(tables)] { return Diagnostics::SlotTableText(*tables); });
-				else
-					a_context.Note("end/slots.txt", fmt::format("skipped: {}", kNoSceneWork));
 			}
 
 		private:
@@ -195,11 +190,9 @@ namespace DCLF::CaptureSections
 				if (!Installed())
 					return a_context.Note(a_label + "/scene", fmt::format("skipped: {}", kNoSceneWork));
 				AddFile(a_context, Capture::Thread::Render, a_label + "/drawn-audit.txt", [] { return Diagnostics::AuditDrawnValues(); });
-				AddFile(a_context, Capture::Thread::Game, a_label + "/game-growth.txt", [] { return JoinLines(Integrations::AdvancedSkin::GrowthLines()); });
 				a_context.RunOn(Capture::Thread::SceneLane, a_label + "/scene", [a_label](Capture::Answer& a_answer) {
 					auto& coordinator = Scene::Coordinator::Get();
 					a_answer.File(a_label + "/fades.json", coordinator.FadeCensus().dump(1));
-					a_answer.File(a_label + "/scene-growth.txt", JoinLines(coordinator.SceneGrowthLines()));
 					if (a_label == "end")
 						a_answer.File("end/left-out.tsv", coordinator.LeftOutText());
 				});

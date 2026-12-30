@@ -170,8 +170,6 @@ namespace SceneRenderer
 		ScenePumpState DescribeScenePump() const;
 		/** @brief Scene lane only. JSON, from the registrations at Api::ReportPoint::CaptureCensus. */
 		json FadeCensus();
-		/** @brief Scene lane only. The sizes of the growable containers. */
-		std::vector<std::string> SceneGrowthLines();
 		/** @brief Scene lane only. The tracked shapes DCLF does not draw, a tab separated line each with the reason. */
 		std::string LeftOutText() const;
 

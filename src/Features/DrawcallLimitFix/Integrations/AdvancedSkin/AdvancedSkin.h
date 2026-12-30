@@ -10,8 +10,6 @@
 #include <array>
 #include <cstdint>
 #include <memory>
-#include <string>
-#include <vector>
 
 struct ID3D11ShaderResourceView;
 
@@ -35,10 +33,4 @@ namespace DCLF::Integrations::AdvancedSkin
 	std::uint32_t DetailSamplerIndex(std::shared_ptr<const void>& a_owner);
 
 	void InstallMaterials(Api::InstallContext& a_context);
-
-	/** @brief Main thread. The material table's part of GrowthLines. */
-	std::vector<std::string> MaterialGrowthLines();
-
-	/** @brief Main thread, for the diagnostic capture: "<name> <value>" lines. */
-	std::vector<std::string> GrowthLines();
 }

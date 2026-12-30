@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <string>
-#include <vector>
 
 namespace SceneRenderer::Scene
 {
@@ -58,18 +57,5 @@ namespace SceneRenderer::Scene
 				name(entry.accumulateReason));
 		}
 		return text;
-	}
-
-	std::vector<std::string> Coordinator::SceneGrowthLines()
-	{
-		std::vector<std::string> lines;
-		lines.push_back(fmt::format("tracked {}", tracked.size()));
-		lines.push_back(fmt::format("walk order capacity {}", order.capacity()));
-		lines.push_back(fmt::format("geometry index {}", geometryIndex.size()));
-		lines.push_back(fmt::format("pipeline index {}", pipelineIndex.size()));
-		lines.push_back(fmt::format("material index {}", materialIndex.size()));
-		lines.push_back(fmt::format("material dependents {}", materialDependents.size()));
-		lines.push_back(fmt::format("material owners {}", materialOwners.size()));
-		return lines;
 	}
 }

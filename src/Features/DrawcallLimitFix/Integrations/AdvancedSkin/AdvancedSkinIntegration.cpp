@@ -22,9 +22,6 @@ namespace DCLF::Integrations::AdvancedSkin
 			return owners;
 		}
 
-		// The last capture's counts, for the diagnostic capture.
-		OwnerValues::Stats lastStats;
-
 		void Membership(const Api::ShadingFieldMembership& a_membership)
 		{
 			auto& owners = Owners();
@@ -48,7 +45,6 @@ namespace DCLF::Integrations::AdvancedSkin
 					return OwnerValues::Value{};
 				const auto value = skin.GetWetness(o < geometry.size() ? geometry[o] : nullptr);
 				return value ? std::optional(OwnerValues::Value{ value->x, value->y, value->z, value->w }) : std::nullopt; }, [&](std::uint32_t o, const auto& row) { a_capture.Put(o, row); });
-			lastStats = wetnessStats;
 			TracyPlot("CS.DCLF.Wetness.Actors", static_cast<std::int64_t>(wetnessStats.actors));
 			TracyPlot("CS.DCLF.Wetness.ChangedActors", static_cast<std::int64_t>(wetnessStats.changed));
 			TracyPlot("CS.DCLF.Wetness.VisitedMeshes", static_cast<std::int64_t>(wetnessStats.visited));
@@ -64,17 +60,5 @@ namespace DCLF::Integrations::AdvancedSkin
 	Api::Feature Integration()
 	{
 		return { .name = "advanced skin", .install = &Install, .status = [] { return FeatureStatus(globals::features::skin); } };
-	}
-
-	std::vector<std::string> GrowthLines()
-	{
-		const auto& owners = Owners();
-		std::vector<std::string> lines{ fmt::format("advanced skin wetness groups {}", owners.GroupCount()),
-			fmt::format("advanced skin wetness slots {}", owners.SlotCount()),
-			fmt::format("advanced skin wetness last capture actors {}, changed {}, visited {}, members {}", lastStats.actors, lastStats.changed, lastStats.visited,
-				lastStats.members) };
-		for (auto& line : MaterialGrowthLines())
-			lines.push_back(std::move(line));
-		return lines;
 	}
 }
