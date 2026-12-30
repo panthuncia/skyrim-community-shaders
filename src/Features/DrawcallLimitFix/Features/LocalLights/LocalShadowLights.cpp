@@ -53,14 +53,12 @@ namespace DCLF
 		/** @brief Starts this render's blend and feeds a capture it has not seen. False when nothing blends. */
 		bool SyncPlainLightTrack(const PlainLights& a_lights)
 		{
-			namespace PresentationClock = ::Snapshot::PresentationClock;
 			auto& track = PlainLightTrack();
 			if (track.Begin(a_lights.id)) {
 				for (const auto& light : a_lights.lights)
 					track.Feed(light.key, static_cast<Clock>(light.clock), a_lights.times[light.clock], light.position);
 				track.EndFeed();
 			}
-			PresentationClock::NoteHeld(PresentationClock::Held::Lights, track.Size());
 			return track.Enabled();
 		}
 	}

@@ -309,10 +309,8 @@ namespace DCLF::Features::TextureTransforms
 			// The frame's versions are adopted before Kick, so the upload sees the same ones.
 			input->patches = Patches(installed.get(), FrameValues::Get().RowSetRows(pool), FrameValues::Get().RowSetRows(copyPool));
 			// The render's presentation clocks begin at the frame camera's take.
-			if (Snapshot::PresentationClock::Available()) {
-				(void)Snapshot::FrameCamera::View();
-				input->present = Snapshot::PresentationClock::Current();
-			}
+			(void)Snapshot::FrameCamera::View();
+			input->present = Snapshot::PresentationClock::Current();
 			return { std::shared_ptr<const void>(std::move(input)) };
 		}
 
@@ -423,13 +421,12 @@ namespace DCLF::Features::TextureTransforms
 			const auto pair = ring ? PairAround(*ring, input->present.present[static_cast<std::size_t>(Snapshot::PresentationClock::Clock::Lane)]) : Pair{};
 			if (relisted)
 				Relist(list, out);
-			std::uint64_t changed = 0, lerped = 0;
+			std::uint64_t changed = 0;
 			std::uint32_t unread = 0;
 			if (count) {
 				const auto newest = LineUp(values.get(), list);
 				const auto first = LineUp(pair.from, list), second = LineUp(pair.to, list);
 				const std::array<float, 4>*a = pair.from ? first.values : newest.values, *b = pair.from ? second.values : newest.values;
-				lerped = pair.from ? count : 0;
 				if (!newest.values || newest.join || first.join || second.join) {
 					// An entry missing from one of the pair draws the newest. One that no frame start read yet keeps its values and patches nothing.
 					built.from.resize(count);
@@ -440,17 +437,15 @@ namespace DCLF::Features::TextureTransforms
 						                                        built.values[i];
 						built.to[i] = paired ? b[i] : built.from[i];
 						unread += !found;
-						lerped -= pair.from && !paired;
 					}
 					a = built.from.data();
 					b = built.to.data();
 				}
 				// A scroll's loop back by whole units is no jump: it lerps by the step left over.
-				lerped -= ::SceneRenderer::Blend::Active().transforms({ .a = a->data(), .b = b->data(), .wraps = built.wraps.data(), .alpha = pair.alpha, .jump = kTransformJump, .entries = static_cast<std::uint32_t>(count), .values = built.values.front().data(), .changed = built.changed.data() });
+				::SceneRenderer::Blend::Active().transforms({ .a = a->data(), .b = b->data(), .wraps = built.wraps.data(), .alpha = pair.alpha, .jump = kTransformJump, .entries = static_cast<std::uint32_t>(count), .values = built.values.front().data(), .changed = built.changed.data() });
 				PutRows(*list, newest, relisted, unread, out, changed);
 			}
 			CountPoolLine(count, changed, unread);
-			Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::TextureTransforms, lerped);
 		}
 	}
 

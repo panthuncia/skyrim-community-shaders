@@ -38,7 +38,6 @@ namespace Snapshot
 
 		/** @brief As of Begin. */
 		bool Enabled() const { return frame.enabled; }
-		std::size_t Size() const { return entries.size(); }
 
 	private:
 		struct Traits

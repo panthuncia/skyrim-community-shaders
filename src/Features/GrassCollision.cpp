@@ -523,7 +523,6 @@ const GrassCollision::Colliders& GrassCollision::DrawnColliders()
 	const auto& snapshot = Snapshot::Current();
 	if (!snapshot || !globals::features::grassCollision.settings.EnableGrassCollision.Adopted()) {
 		nearby = {};
-		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Grass, 0);
 		return drawn;
 	}
 	const RE::NiPoint3 eye = Snapshot::FrameCamera::DrawnEye();
@@ -540,7 +539,6 @@ const GrassCollision::Colliders& GrassCollision::DrawnColliders()
 			track.Feed(actors[i].formID, actors[i].clock, times[static_cast<std::size_t>(actors[i].clock)], Floats(spheresOf(bodies, drawn.boxes[i])), 4);
 		track.EndFeed();
 	}
-	Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Grass, track.Size());
 	for (std::size_t i = 0; i < actors.size(); ++i) {
 		auto& box = drawn.boxes[i];
 		const auto spheres = spheresOf(drawn.spheres, box);

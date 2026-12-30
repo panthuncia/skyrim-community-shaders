@@ -6,7 +6,6 @@
 
 #include <array>
 #include <cstdint>
-#include <string>
 
 /**
  * @brief Each source of motion is shown one of its own periods late, between two completed samples, by a clock per source: Main (the main-thread passes:
@@ -43,7 +42,7 @@ namespace Snapshot::PresentationClock
 	{
 		bool enabled = false;     // the adopted snapshot has interpolation on (FrameSnapshot::motionInterp)
 		bool active = false;      // enabled, a world frame, not paused, no history break
-		std::uint64_t epoch = 0;  // steps at every reset: samples held from an older epoch are dropped
+		std::uint64_t epoch = 0;  // the resets so far: samples held from an older epoch are dropped
 		std::array<double, kClocks> present{};
 		std::array<double, kClocks> newest{};    // each clock's newest sample time
 		std::array<double, kClocks> previous{};  // the sample before it (equal to newest with one sample)
@@ -100,7 +99,7 @@ namespace Snapshot::PresentationClock
 	void NoteCameraAlpha(float a_alpha);
 	float CameraAlpha();
 
-	/** @brief For the log and the Debug section. Any thread. */
+	/** @brief For the Debug section and a capture's motion record. Render owner. */
 	struct Stats
 	{
 		double periodMs = 0.0, marginMs = 0.0, delayMs = 0.0;
@@ -108,20 +107,4 @@ namespace Snapshot::PresentationClock
 		std::uint64_t samples = 0, anchors = 0, lateRenders = 0;
 	};
 	Stats GetStats(Clock a_clock);
-	std::uint64_t Resets();
-	bool Active();
-	std::string StatsLine();
-
-	/** @brief What a blend holds entries for, for the Debug section. */
-	enum class Held : std::uint8_t
-	{
-		Rows,               // DCLF's row blend entries
-		Palettes,           // DCLF's palette block blend entries
-		Lights,             // Light Limit Fix's light and actor keys
-		Grass,              // Grass Collision's actor keys
-		TextureTransforms,  // texture transform values lerped by the last upload
-		Count
-	};
-	void NoteHeld(Held a_kind, std::uint64_t a_count);
-	std::uint64_t HeldCount(Held a_kind);
 }

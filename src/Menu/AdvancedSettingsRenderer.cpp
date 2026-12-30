@@ -189,8 +189,8 @@ void AdvancedSettingsRenderer::RenderSimulationSection()
 		if (!available)
 			return;
 		ImGui::Text(T("menu.advanced.motion_debug_state", "Blending now: %s, clock resets: %llu"),
-			Presentation::Active() ? T("menu.advanced.motion_debug_yes", "yes") : T("menu.advanced.motion_debug_no", "no (off, paused, a menu or a cut)"),
-			static_cast<unsigned long long>(Presentation::Resets()));
+			Presentation::Current().active ? T("menu.advanced.motion_debug_yes", "yes") : T("menu.advanced.motion_debug_no", "no (off, paused, a menu or a cut)"),
+			static_cast<unsigned long long>(Presentation::Current().epoch));
 		const auto drawClock = [](const char* a_format, Presentation::Clock a_clock) {
 			const auto stats = Presentation::GetStats(a_clock);
 			ImGui::Text(a_format, stats.periodMs, stats.delayMs, stats.marginMs, stats.alpha, static_cast<unsigned long long>(stats.samples),
@@ -202,10 +202,6 @@ void AdvancedSettingsRenderer::RenderSimulationSection()
 		drawClock(T("menu.advanced.motion_debug_lane_clock",
 					  "NPC and physics clock: period %.2f ms, delay %.2f ms, margin %.2f ms, alpha %.2f; %llu samples, %llu anchors, %llu late renders"),
 			Presentation::Clock::Lane);
-		const auto held = [](Presentation::Held a_kind) { return static_cast<unsigned long long>(Presentation::HeldCount(a_kind)); };
-		ImGui::Text(T("menu.advanced.motion_debug_held", "Blending: rows %llu, palette blocks %llu, lights %llu, grass bodies %llu, texture transforms %llu"),
-			held(Presentation::Held::Rows), held(Presentation::Held::Palettes), held(Presentation::Held::Lights), held(Presentation::Held::Grass),
-			held(Presentation::Held::TextureTransforms));
 		ImGui::TextDisabled("%s", T("menu.advanced.motion_debug_input_hint", "The mouse and gamepad source is in Camera Latency Fix's Debug section."));
 	}
 }

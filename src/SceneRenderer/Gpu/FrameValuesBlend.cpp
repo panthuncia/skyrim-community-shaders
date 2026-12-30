@@ -359,8 +359,6 @@ namespace SceneRenderer
 	// Once per upload. The previous value is what the last upload drew.
 	void FrameValues::Impl::BlendDrawn(const Job& a_job)
 	{
-		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Rows, rowBlends.Size());
-		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Palettes, blockBlends.Size());
 		// Also with nothing to blend: a track that starts later has no sample from before the reset.
 		const bool reset = a_job.present.epoch != std::exchange(blendEpoch, a_job.present.epoch);
 		if (rowBlends.Empty() && blockBlends.Empty() && turnBlends.empty())
