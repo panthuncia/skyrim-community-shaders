@@ -48,10 +48,7 @@ namespace SceneRenderer::Direct
 			const auto& bindings = a_context.bindings;
 			auto& list = a_context.list;
 			const bool shadowLayout = a_context.pass == RecordPass::Shadow || a_context.pass == RecordPass::Refraction;
-			list.BindLayout(a_main                                   ? bindings.main->layout :
-							a_context.pass == RecordPass::Shadow     ? bindings.shadow->layout :
-							a_context.pass == RecordPass::Refraction ? bindings.main->refractionLayout :
-																	   bindings.main->zLayout);
+			list.BindLayout(a_main ? bindings.main->layout : a_context.layout);
 			if (shadowLayout)
 				list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kShadowPushWords, bindings.shadowPush.data());
 			else
@@ -80,13 +77,19 @@ namespace SceneRenderer::Direct
 			return a_index < a_values.size() ? a_values[a_index] : a_other;
 		}
 
+		/** @brief A main view's bucket's index in the pipeline catalog, ~0u for none. */
+		std::uint32_t CatalogIndex(const RecordContext& a_context, std::uint32_t a_bucket)
+		{
+			return At(a_context.set.buckets[static_cast<std::size_t>(a_context.view)].pipeline, a_bucket, ~0u);
+		}
+
 		/** @brief The key's own pipeline under the main layout, null for the pulled one. */
-		rhi::PipelineHandle PushedPipeline(const RecordContext& a_context, std::uint32_t a_index)
+		rhi::PipelineHandle PushedPipeline(const RecordContext& a_context, std::uint32_t a_bucket)
 		{
 			if (!a_context.pushedColour)
 				return {};
 			const auto& main = *a_context.bindings.main;
-			return At(a_context.pass == RecordPass::Depth ? main.depth : main.colour, a_index);
+			return At(a_context.pass == RecordPass::Depth ? main.depth : main.colour, CatalogIndex(a_context, a_bucket));
 		}
 
 		/** @brief The pulled pipeline a bucket binds in a pass, null for none. */
@@ -125,19 +128,6 @@ namespace SceneRenderer::Direct
 			}
 		}
 
-		rhi::PipelineHandle BucketPipeline(const RecordContext& a_context, std::uint32_t a_bucket, std::uint64_t& a_vertexLayout)
-		{
-			if (a_context.pushedColour && (a_context.pass == RecordPass::Depth || a_context.pass == RecordPass::Colour)) {
-				const auto& buckets = a_context.set.buckets[static_cast<std::size_t>(a_context.view)].pipeline;
-				if (a_bucket < buckets.size())
-					if (const auto pushed = PushedPipeline(a_context, buckets[a_bucket]); pushed.valid()) {
-						a_vertexLayout = 0;
-						return pushed;
-					}
-			}
-			return PulledBucketPipeline(a_context.set, a_context.view, a_context.pass, a_context.bindings, a_bucket, a_vertexLayout);
-		}
-
 		/** @brief False when the bucket has no pipeline, and its draws are skipped. */
 		bool BindBucket(RecordContext& a_context, std::uint32_t a_bucket)
 		{
@@ -145,23 +135,20 @@ namespace SceneRenderer::Direct
 				return a_context.boundPipeline.valid();
 			a_context.boundBucket = a_bucket;
 			const rhi::PipelineHandle previous = a_context.boundPipeline;
-			a_context.boundPipeline = BucketPipeline(a_context, a_bucket, a_context.boundVertexLayout);
+			const rhi::PipelineHandle pushed = PushedPipeline(a_context, a_bucket);
+			a_context.boundPipeline = pushed.valid() ? pushed :
+			                                           PulledBucketPipeline(a_context.set, a_context.view, a_context.pass, a_context.bindings, a_bucket, a_context.boundVertexLayout);
 			if (a_context.boundPipeline.valid()) {
-				if (a_context.pushedColour) {
-					const auto& buckets = a_context.set.buckets[static_cast<std::size_t>(a_context.view)].pipeline;
-					const bool main = a_bucket < buckets.size() && PushedPipeline(a_context, buckets[a_bucket]).valid();
-					if (main != a_context.mainLayoutBound)
-						BindListLayout(a_context, main);
-				}
+				if (pushed.valid() != a_context.mainLayoutBound)
+					BindListLayout(a_context, pushed.valid());
 				a_context.list.BindPipeline(a_context.boundPipeline);
 				++a_context.binds;
 				if (previous == a_context.boundPipeline)
 					++a_context.sameBinds;
 				// The water type's bit for the mask, the surface's test value.
 				if (a_context.pass == RecordPass::WaterMask || a_context.pass == RecordPass::WaterSurface) {
-					const auto& buckets = a_context.set.buckets[static_cast<std::size_t>(a_context.view)].pipeline;
 					const auto& stencil = a_context.bindings.main->deferredStencil[a_context.pass == RecordPass::WaterMask ? 0 : 1];
-					const std::uint32_t reference = At(stencil, At(buckets, a_bucket, ~0u));
+					const std::uint32_t reference = At(stencil, CatalogIndex(a_context, a_bucket));
 					if (reference != a_context.stencilRef) {
 						a_context.stencilRef = reference;
 						a_context.list.SetStencilRef(reference);
@@ -184,28 +171,43 @@ namespace SceneRenderer::Direct
 				a_set.materialRowsBase + std::uint64_t(a_rows & Draws::kRowMaterialMask) * kMaterialRowBytes };
 		}
 
+		/** @brief A sequence's arguments and its first index in the pool's buffer. */
+		struct PoolDraw
+		{
+			const DrawArgs* args = nullptr;  // null when it draws nothing this frame
+			std::uint32_t firstIndex = 0;
+		};
+		PoolDraw PoolDrawOf(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::uint32_t a_sequence)
+		{
+			const DrawArgs* args = a_set.Args(a_sequence);
+			if (!args || !args->indexCount)
+				return {};
+			const std::uint32_t poolFirst = At(a_bindings.poolFirsts, args->geometrySlot, Draws::IndexPool::kNoRange);
+			return poolFirst == Draws::IndexPool::kNoRange ? PoolDraw{} : PoolDraw{ args, poolFirst + args->firstIndex };
+		}
+
 		/** @brief Pushes the same words as the GPU path's plain draws. */
 		bool DrawSequenceDirect(RecordContext& a_context, std::uint32_t a_sequence, std::uint32_t a_objectWord)
 		{
 			const auto& set = a_context.set;
 			const auto& bindings = a_context.bindings;
-			const DrawArgs* found = set.Args(a_sequence);
-			if (!found)
-				return false;
-			const DrawArgs& args = *found;
-			if (!args.indexCount || args.geometrySlot >= bindings.poolFirsts.size())
-				return false;
-			const std::uint32_t poolFirst = bindings.poolFirsts[args.geometrySlot];
-			if (poolFirst == Draws::IndexPool::kNoRange)
+			const auto [args, firstIndex] = PoolDrawOf(set, bindings, a_sequence);
+			if (!args)
 				return false;
 			auto& list = a_context.list;
+			const auto draw = [&] {
+				++a_context.pushes;
+				a_context.indices += args->indexCount;
+				list.DrawIndexed(args->indexCount, 1, firstIndex, 0, 0);
+				return true;
+			};
 			if (a_context.mainLayoutBound) {
 				// The sequence's push words, with rows placed at the set's bases.
 				const DrawSequence* source = set.Sequence(a_sequence);
 				if (!source)
 					return false;
 				DrawSequence s = *source;
-				const auto rows = RowAddresses(set, args.rows);
+				const auto rows = RowAddresses(set, args->rows);
 				s.pipelineRowAddress = rows[0];
 				s.materialRowAddress = rows[1];
 				s.objectIndex = a_objectWord;
@@ -213,10 +215,7 @@ namespace SceneRenderer::Direct
 				std::uint32_t pushed[kDrawPushArgumentWords];
 				std::memcpy(pushed, reinterpret_cast<const std::byte*>(&s) + 4, sizeof(pushed));
 				list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, 0, kDrawPushArgumentWords, pushed);
-				++a_context.pushes;
-				a_context.indices += args.indexCount;
-				list.DrawIndexed(args.indexCount, 1, poolFirst + args.firstIndex, 0, 0);
-				return true;
+				return draw();
 			}
 			// A D3D12 run's signature left its last instance in the instance word.
 			if (std::exchange(a_context.runWordsPushed, false) && a_context.indirect && !a_context.indirect->layoutSignatures.empty()) {
@@ -242,17 +241,14 @@ namespace SceneRenderer::Direct
 			words[kDirectDrawPushObjectWord] = a_objectWord;
 			words[kDirectDrawPushFlags] = kDirectFlagObjectWord | kDirectFlagRelativeRows;
 			list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, 0, kDirectDrawWords, words);
-			++a_context.pushes;
 			if (BindsRows(a_context.pass)) {
-				const auto rows = RowAddresses(set, args.rows);
+				const auto rows = RowAddresses(set, args->rows);
 				std::uint32_t bound[kDrawPushBoundRowWords];
 				Split(bound, rows[0]);
 				Split(bound + 2, rows[1]);
 				list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, kDrawPushBoundRows, kDrawPushBoundRowWords, bound);
 			}
-			a_context.indices += args.indexCount;
-			list.DrawIndexed(args.indexCount, 1, poolFirst + args.firstIndex, 0, 0);
-			return true;
+			return draw();
 		}
 
 		// In the object word.
@@ -363,9 +359,6 @@ namespace SceneRenderer::Direct
 				a_context.boundVertexLayout = runs.back().tag;
 			}
 		}
-
-		// Reused, grown to the largest forward list.
-		thread_local std::vector<ForwardDraw> forwardDraws;
 	}
 
 	RecordContext::~RecordContext()
@@ -413,12 +406,11 @@ namespace SceneRenderer::Direct
 		const auto& bindings = a_context.bindings;
 		if (a_context.pass == RecordPass::Shadow ? !bindings.shadow || !bindings.shadow->valid : !bindings.main || !bindings.main->valid)
 			return false;
-		const rhi::PipelineLayoutHandle layout = a_context.pass == RecordPass::Shadow     ? bindings.shadow->layout :
-		                                         a_context.pass == RecordPass::Refraction ? bindings.main->refractionLayout :
-		                                                                                    bindings.main->zLayout;
-		if (!layout.valid() || (a_context.pass == RecordPass::Refraction && !bindings.main->refraction.valid()))
+		a_context.layout = a_context.pass == RecordPass::Shadow     ? bindings.shadow->layout :
+		                   a_context.pass == RecordPass::Refraction ? bindings.main->refractionLayout :
+		                                                              bindings.main->zLayout;
+		if (!a_context.layout.valid() || (a_context.pass == RecordPass::Refraction && !bindings.main->refraction.valid()))
 			return false;
-		a_context.layout = layout;
 		auto& list = a_context.list;
 		list.SetDescriptorHeaps(bindings.resourceHeap, bindings.samplerHeap);
 		list.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
@@ -436,11 +428,6 @@ namespace SceneRenderer::Direct
 			list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, kDirectDrawPushDrawRecords, 2, records);
 		}
 		list.SetIndexBuffer(rhi::IndexBufferView{ bindings.indexPool, 0, 0, rhi::Format::R16_UInt });
-		if (a_context.pass == RecordPass::Refraction) {
-			a_context.boundBucket = 0;
-			a_context.boundPipeline = bindings.main->refraction;
-			list.BindPipeline(a_context.boundPipeline);
-		}
 		if (a_context.pass == RecordPass::FocusMark) {
 			a_context.stencilRef = a_context.markRef;
 			list.SetStencilRef(a_context.markRef);
@@ -481,7 +468,6 @@ namespace SceneRenderer::Direct
 		std::byte* const mapped = a_buffer.mapped;
 		const std::uint32_t prefix = IndirectDrawPrefix(), stride = IndirectDrawStride();
 		const bool rows = BindsRows(a_pass);
-		const auto poolFirsts = a_bindings.poolFirsts;
 		for (std::uint32_t k = 0; k < a_batch.count; ++k) {
 			const std::uint32_t lane = a_batch.lanes[k];
 			const std::uint32_t mask = a_batch.drawMasks[k], count = batch.sequenceCount[lane], part = partOf(lane);
@@ -493,11 +479,8 @@ namespace SceneRenderer::Direct
 				std::uint32_t word = 0;
 				if (!SequenceDrawn(mask, s, objectWord, word))
 					continue;
-				const DrawArgs* args = a_set.Args(sequence + s);
-				if (!args || !args->indexCount || args->geometrySlot >= poolFirsts.size())
-					continue;
-				const std::uint32_t poolFirst = poolFirsts[args->geometrySlot];
-				if (poolFirst == Draws::IndexPool::kNoRange)
+				const auto [args, firstIndex] = PoolDrawOf(a_set, a_bindings, sequence + s);
+				if (!args)
 					continue;
 				const std::uint32_t at = writer.Append(part);
 				// Write-combined memory, so write in order and never read. The prefix word is the draw's instance or its rows.
@@ -512,7 +495,7 @@ namespace SceneRenderer::Direct
 				draw.indexCount = args->indexCount;
 				indices += args->indexCount;
 				draw.instanceCount = 1;
-				draw.firstIndex = poolFirst + args->firstIndex;
+				draw.firstIndex = firstIndex;
 				draw.vertexOffset = 0;
 				draw.firstInstance = at;
 				draw.sequence = sequence + s;
@@ -564,86 +547,65 @@ namespace SceneRenderer::Direct
 		return row;
 	}
 
-	namespace
+	std::vector<StagedForwardDraw> SortForward(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::span<const CulledBatch* const> a_batches,
+		std::uint32_t a_laneBits, std::uint32_t a_lanes)
 	{
-		/** @brief The batches' draws with a_laneBits equal to a_lanes, sorted. Reads a_bindings' sort rows, view-projection and pool firsts. */
-		void SortForward(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::span<const CulledBatch* const> a_batches, std::uint32_t a_laneBits,
-			std::uint32_t a_lanes, std::vector<ForwardDraw>& a_draws)
-		{
-			const auto& m = a_bindings.viewProj;
-			a_draws.clear();
-			for (const CulledBatch* culled : a_batches) {
-				const ViewBatch& batch = *culled->batch;
-				for (std::uint32_t k = 0; k < culled->count; ++k) {
-					const std::uint32_t lane = culled->lanes[k];
-					const std::uint32_t flags = batch.flags[lane];
-					if ((flags & a_laneBits) != a_lanes)
+		const auto& m = a_bindings.viewProj;
+		// Reused, grown to the largest forward list.
+		thread_local std::vector<ForwardDraw> draws;
+		draws.clear();
+		for (const CulledBatch* culled : a_batches) {
+			const ViewBatch& batch = *culled->batch;
+			for (std::uint32_t k = 0; k < culled->count; ++k) {
+				const std::uint32_t lane = culled->lanes[k];
+				const std::uint32_t flags = batch.flags[lane];
+				if ((flags & a_laneBits) != a_lanes)
+					continue;
+				const std::uint32_t object = batch.object[lane];
+				// A BSOrderedNode group's leaf sorts at its node's centre.
+				ForwardDraw draw{};
+				draw.object = object;
+				// The refraction pass has two pipelines, whatever the list's buckets are.
+				draw.bucket = !(flags & kLaneRefraction) ? batch.pipelineBucket[lane] : (flags & kLaneRefractionLines) ? 1u :
+				                                                                                                         0u;
+				draw.phase = (flags & kLaneBlockOutHost) ? 0u : (flags & kLaneForwardLast) ? 2u :
+				                                                                             1u;
+				const std::uint32_t laneWord = culled->objectWords[k];
+				const std::uint32_t mask = culled->drawMasks[k];
+				if (object < a_bindings.sortRows.size()) {
+					const ForwardSortRow& placement = a_bindings.sortRows[object];
+					draw.ordinal = std::bit_cast<std::uint32_t>(placement.forwardSort[3]);
+					const float* centre = draw.ordinal != 0 ? placement.forwardSort : placement.bound;
+					const float clipW = m[12] * centre[0] + m[13] * centre[1] + m[14] * centre[2] + m[15];
+					draw.depth = std::isnan(clipW) ? 0.0f : clipW;  // a NaN would break the order
+					if (draw.ordinal != 0)
+						draw.group = (std::bit_cast<std::uint32_t>(centre[0]) * 0x9E3779B1u) ^ (std::bit_cast<std::uint32_t>(centre[1]) * 0x85EBCA77u) ^
+						             (std::bit_cast<std::uint32_t>(centre[2]) * 0xC2B2AE3Du);
+				}
+				for (std::uint32_t s = 0; s < batch.sequenceCount[lane]; ++s) {
+					if (!SequenceDrawn(mask, s, laneWord, draw.objectWord))
 						continue;
-					const std::uint32_t object = batch.object[lane];
-					// A BSOrderedNode group's leaf sorts at its node's centre.
-					ForwardDraw draw{};
-					draw.object = object;
-					// The refraction pass has two pipelines, whatever the list's buckets are.
-					draw.bucket = !(flags & kLaneRefraction) ? batch.pipelineBucket[lane] : (flags & kLaneRefractionLines) ? 1u :
-					                                                                                                         0u;
-					draw.phase = (flags & kLaneBlockOutHost) ? 0u : (flags & kLaneForwardLast) ? 2u :
-					                                                                             1u;
-					const std::uint32_t laneWord = culled->objectWords[k];
-					const std::uint32_t mask = culled->drawMasks[k];
-					if (object < a_bindings.sortRows.size()) {
-						const ForwardSortRow& placement = a_bindings.sortRows[object];
-						draw.ordinal = std::bit_cast<std::uint32_t>(placement.forwardSort[3]);
-						const float* centre = draw.ordinal != 0 ? placement.forwardSort : placement.bound;
-						const float clipW = m[12] * centre[0] + m[13] * centre[1] + m[14] * centre[2] + m[15];
-						draw.depth = std::isnan(clipW) ? 0.0f : clipW;  // a NaN would break the order
-						if (draw.ordinal != 0)
-							draw.group = (std::bit_cast<std::uint32_t>(centre[0]) * 0x9E3779B1u) ^ (std::bit_cast<std::uint32_t>(centre[1]) * 0x85EBCA77u) ^
-							             (std::bit_cast<std::uint32_t>(centre[2]) * 0xC2B2AE3Du);
-					}
-					for (std::uint32_t s = 0; s < batch.sequenceCount[lane]; ++s) {
-						if (!SequenceDrawn(mask, s, laneWord, draw.objectWord))
-							continue;
-						draw.sequence = batch.sequence[lane] + s;
-						const DrawArgs* args = a_set.Args(draw.sequence);
-						draw.first = args ? args->firstIndex : 0u;
-						const std::uint32_t slot = args ? args->geometrySlot : ~0u;
-						if (slot < a_bindings.poolFirsts.size() && a_bindings.poolFirsts[slot] != Draws::IndexPool::kNoRange)
-							draw.first += a_bindings.poolFirsts[slot];
-						a_draws.push_back(draw);
-					}
+					draw.sequence = batch.sequence[lane] + s;
+					const auto [args, firstIndex] = PoolDrawOf(a_set, a_bindings, draw.sequence);
+					if (!args)
+						continue;
+					draw.first = firstIndex;
+					draws.push_back(draw);
 				}
 			}
-			std::sort(a_draws.begin(), a_draws.end(), Before);
 		}
-
-		template <class Draw>
-		void RecordForwardDraws(RecordContext& a_context, std::span<const Draw> a_draws)
-		{
-			for (const Draw& draw : a_draws)
-				if (BindBucket(a_context, draw.bucket))
-					a_context.drawn += DrawSequenceDirect(a_context, draw.sequence, draw.objectWord) ? 1u : 0u;
-		}
-	}
-
-	void RecordForward(RecordContext& a_context, std::span<const CulledBatch* const> a_batches)
-	{
-		SortForward(a_context.set, a_context.bindings, a_batches, kLaneForward | kLaneRefraction,
-			a_context.pass == RecordPass::Refraction ? kLaneForward | kLaneRefraction : kLaneForward, forwardDraws);
-		RecordForwardDraws(a_context, std::span<const ForwardDraw>(forwardDraws));
-	}
-
-	void StageForward(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::span<const CulledBatch* const> a_batches, std::vector<StagedForwardDraw>& a_out)
-	{
-		auto& draws = forwardDraws;
-		SortForward(a_set, a_bindings, a_batches, 0u, 0u, draws);
-		a_out.resize(draws.size());
+		std::sort(draws.begin(), draws.end(), Before);
+		std::vector<StagedForwardDraw> sorted(draws.size());
 		for (std::size_t i = 0; i < draws.size(); ++i)
-			a_out[i] = { draws[i].bucket, draws[i].sequence, draws[i].objectWord };
+			sorted[i] = { draws[i].bucket, draws[i].sequence, draws[i].objectWord };
+		return sorted;
 	}
 
-	void RecordStagedForward(RecordContext& a_context, std::span<const StagedForwardDraw> a_draws)
+	void RecordForward(RecordContext& a_context, std::span<const StagedForwardDraw> a_draws)
 	{
-		RecordForwardDraws(a_context, a_draws);
+		for (const auto& draw : a_draws)
+			if (BindBucket(a_context, draw.bucket))
+				a_context.drawn += DrawSequenceDirect(a_context, draw.sequence, draw.objectWord) ? 1u : 0u;
 	}
 
 	void RecordDecalGroup(RecordContext& a_context, std::uint32_t a_group, std::span<const CulledBatch* const> a_batches)

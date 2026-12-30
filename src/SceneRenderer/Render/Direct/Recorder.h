@@ -196,24 +196,22 @@ namespace SceneRenderer::Direct
 	/** @brief A terrain group's colour draws in the second pass. */
 	void RecordTerrainGroup(RecordContext& a_context, std::uint32_t a_group, std::span<const CulledBatch* const> a_batches);
 
-	/**
-	 * @brief The batches' forward lanes in the engine's blended order, merged across batches. The block-out hosts (kLaneBlockOutHost)
-	 * come first and the engine's grouped alphas (kLaneForwardLast) last. Within a kind: farther first, then a
-	 * plain draw before a group's at equal depth, then by group, ordinal, object and first index. First person's opaque lanes are left
-	 * out: the main set's pipelines would shade them for the G-buffer, over their own colour.
-	 */
-	void RecordForward(RecordContext& a_context, std::span<const CulledBatch* const> a_batches);
-
-	/** @brief A forward draw in RecordForward's order. */
+	/** @brief A blended draw in SortForward's order. */
 	struct StagedForwardDraw
 	{
 		std::uint32_t bucket = 0, sequence = 0, objectWord = 0;
 	};
 
-	/** @brief Any thread. RecordForward's draws in order, for RecordStagedForward. a_bindings' sort rows, view-projection and pool firsts must be final. */
-	void StageForward(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::span<const CulledBatch* const> a_batches, std::vector<StagedForwardDraw>& a_out);
+	/**
+	 * @brief Any thread. The batches' lanes whose flags in a_laneBits equal a_lanes, in the engine's blended order, merged across batches. The
+	 * block-out hosts (kLaneBlockOutHost) come first and the engine's grouped alphas (kLaneForwardLast) last. Within a kind: farther first,
+	 * then a plain draw before a group's at equal depth, then by group, ordinal, object and first index. a_bindings' sort rows,
+	 * view-projection and pool firsts must be final.
+	 */
+	std::vector<StagedForwardDraw> SortForward(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::span<const CulledBatch* const> a_batches,
+		std::uint32_t a_laneBits, std::uint32_t a_lanes);
 
-	void RecordStagedForward(RecordContext& a_context, std::span<const StagedForwardDraw> a_draws);
+	void RecordForward(RecordContext& a_context, std::span<const StagedForwardDraw> a_draws);
 
 	/** @brief One decal group's draws, in the decal list's order. */
 	void RecordDecalGroup(RecordContext& a_context, std::uint32_t a_group, std::span<const CulledBatch* const> a_batches);

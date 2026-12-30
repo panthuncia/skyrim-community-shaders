@@ -71,7 +71,7 @@ namespace SceneRenderer::Direct::detail
 		std::uint32_t received = 0;
 		// Null uses the run's bindings.
 		const RecordBindings* bindings = nullptr;
-		// The forward and refraction views, which the view's last cull sorts on the pool (StageForward). Null for others.
+		// The forward and refraction views, which the view's last cull sorts on the pool (StageView). Null for others.
 		RecordBindings* stageBindings = nullptr;
 		std::atomic<std::uint32_t> cullJobs{ 0 };
 		std::atomic<bool> staged{ false };

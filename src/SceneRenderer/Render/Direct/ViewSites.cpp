@@ -285,7 +285,7 @@ namespace SceneRenderer::Direct::detail
 			TakeSortRows(a_slot, a_run.refraction);
 			RecordContext context{ a_list, *a_slot.set, ViewType::Refraction, Site::FirstPerson, false, a_run.refraction, a_slot.counters };
 			if (BeginList(context))
-				RecordForward(context, a_batches);
+				RecordForward(context, SortForward(*a_slot.set, a_run.refraction, a_batches, kLaneForward | kLaneRefraction, kLaneForward | kLaneRefraction));
 			a_list.EndPass();
 		}
 	}
@@ -316,7 +316,7 @@ namespace SceneRenderer::Direct::detail
 			TakeSortRows(slot, run->forward);
 			RecordContext context{ a_list, *slot.set, run->view->type, Site::FirstPerson, false, run->forward, slot.counters };
 			if (BeginList(context))
-				RecordForward(context, batches);
+				RecordForward(context, SortForward(*slot.set, run->forward, batches, kLaneForward | kLaneRefraction, kLaneForward));
 		} else {
 			RecordContext context{ a_list, *slot.set, run->view->type, Site::FirstPerson, false, run->colour, slot.counters };
 			context.mainTargets = false;  // kMAIN and the motion vectors only

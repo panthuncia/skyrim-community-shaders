@@ -238,7 +238,7 @@ namespace SceneRenderer::Direct::detail
 		DCLF_ZONE("CS.DCLF.Cpu.ForwardSort");
 		const auto batches = AwaitAll(a_run, a_view);
 		TakeSortRows(a_slot, *a_view.stageBindings);
-		StageForward(*a_slot.set, *a_view.stageBindings, batches, a_view.stagedDraws);
+		a_view.stagedDraws = SortForward(*a_slot.set, *a_view.stageBindings, batches, 0u, 0u);
 		a_view.staged.store(true, std::memory_order_release);
 		a_view.drawable->Arrive();
 	}
@@ -517,7 +517,7 @@ namespace SceneRenderer::Direct::detail
 			a_list.BeginPass(SiteRendering("DCLF direct forward", colours.first(Draws::kForwardTargets), a_targets.depth, MainArea(a_run)).begin);
 			RecordContext context{ a_list, *slot.set, ViewType::Forward, Site::Forward, false, a_run.bindings, slot.counters };
 			if (BeginList(context))
-				RecordStagedForward(context, a_run.forward->stagedDraws);
+				RecordForward(context, a_run.forward->stagedDraws);
 			a_list.EndPass();
 		}
 		if (const auto& normals = colours[Draws::kForwardTargets]; a_run.refractionView && a_run.refraction && normals.resource.valid()) {
@@ -525,7 +525,7 @@ namespace SceneRenderer::Direct::detail
 			BeginRefractionNormals(a_list, normals, a_targets.depth, MainArea(a_run), true, "DCLF direct refraction normals");
 			RecordContext context{ a_list, *slot.set, ViewType::Refraction, Site::Forward, false, a_run.refractionBindings, slot.counters };
 			if (BeginList(context))
-				RecordStagedForward(context, a_run.refractionView->stagedDraws);
+				RecordForward(context, a_run.refractionView->stagedDraws);
 			a_list.EndPass();
 		}
 	}
