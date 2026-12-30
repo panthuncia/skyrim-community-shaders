@@ -4,13 +4,13 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
+#include <ORGModuleServices/Buffers/RangeAllocator.h>
 #include <Resources/Buffers/Buffer.h>
 #include <rhi.h>
 
 #include <algorithm>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
 #include <vector>
 
@@ -22,7 +22,8 @@ namespace DCLF::Features::RayScene
 		struct Page
 		{
 			std::shared_ptr<org::Buffer> buffer;
-			std::map<std::uint64_t, std::uint64_t> holes;  // offset to size
+			org::buffers::FreeRuns holes;  // in units of kAlignment, like top
+			std::uint32_t top = 0;
 			std::uint64_t bytes = 0, used = 0;
 		};
 		struct Range
@@ -66,20 +67,8 @@ namespace DCLF::Features::RayScene
 			if (!a_range)
 				return;
 			auto& page = *a_range.page;
+			org::buffers::ReturnRange(page.holes, page.top, UnitsOf(a_range.offset), UnitsOf(a_range.bytes));
 			page.used -= a_range.bytes;
-			std::uint64_t offset = a_range.offset, bytes = a_range.bytes;
-			auto next = page.holes.lower_bound(offset);
-			if (next != page.holes.begin())
-				if (const auto before = std::prev(next); before->first + before->second == offset) {
-					offset = before->first;
-					bytes += before->second;
-					page.holes.erase(before);
-				}
-			if (next != page.holes.end() && a_range.offset + a_range.bytes == next->first) {
-				bytes += next->second;
-				page.holes.erase(next);
-			}
-			page.holes.emplace(offset, bytes);
 			if (!page.used && make)
 				std::erase(pages, a_range.page);
 		}
@@ -100,19 +89,15 @@ namespace DCLF::Features::RayScene
 		}
 
 	private:
+		static std::uint32_t UnitsOf(std::uint64_t a_bytes) { return static_cast<std::uint32_t>(a_bytes / kAlignment); }
+
 		Range Take(const std::shared_ptr<Page>& a_page, std::uint64_t a_bytes)
 		{
-			for (auto hole = a_page->holes.begin(); hole != a_page->holes.end(); ++hole) {
-				if (hole->second < a_bytes)
-					continue;
-				const auto [offset, size] = *hole;
-				a_page->holes.erase(hole);
-				if (size > a_bytes)
-					a_page->holes.emplace(offset + a_bytes, size - a_bytes);
-				a_page->used += a_bytes;
-				return { a_page, offset, a_bytes, this };
-			}
-			return {};
+			const std::uint32_t first = org::buffers::AllocateRange(a_page->holes, a_page->top, UnitsOf(a_bytes), UnitsOf(a_page->bytes));
+			if (first == org::buffers::kNoRange)
+				return {};
+			a_page->used += a_bytes;
+			return { a_page, first * kAlignment, a_bytes, this };
 		}
 
 		void AddPage(std::shared_ptr<org::Buffer> a_buffer, std::uint64_t a_bytes)
@@ -120,7 +105,6 @@ namespace DCLF::Features::RayScene
 			auto page = std::make_shared<Page>();
 			page->buffer = std::move(a_buffer);
 			page->bytes = a_bytes;
-			page->holes.emplace(0, a_bytes);
 			pages.push_back(std::move(page));
 		}
 
@@ -135,6 +119,12 @@ namespace DCLF::Features::RayScene
 		Arena::Range place;
 		rhi::AccelerationStructurePtr structure;
 		std::uint64_t address = 0;
+	};
+	/** @brief What no later run uses. */
+	struct Leaving
+	{
+		std::vector<Structure> structures;
+		std::vector<Arena::Range> positions;
 	};
 	/** @brief Makes the structure at a_out's place. */
 	bool MakeStructure(rhi::Device a_device, Structure& a_out, std::uint64_t a_bytes, rhi::RayTracingAccelerationStructureBuildFlags a_flags, const char* a_name);

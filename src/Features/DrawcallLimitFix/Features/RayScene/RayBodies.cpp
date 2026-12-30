@@ -74,21 +74,21 @@ namespace DCLF::Features::RayScene
 
 	void Bodies::Add(std::uint32_t a_index, std::shared_ptr<const Geometry> a_geometry) { bodies[a_index] = { .geometry = std::move(a_geometry) }; }
 
-	void Bodies::Remove(std::uint32_t a_index, std::vector<Structure>& a_structures, std::vector<Arena::Range>& a_positions)
+	void Bodies::Remove(std::uint32_t a_index, Leaving& a_leaving)
 	{
 		const auto at = bodies.find(a_index);
 		if (at == bodies.end())
 			return;
-		Release(at->second, a_structures, a_positions);
+		Release(at->second, a_leaving);
 		bodies.erase(at);
 	}
 
-	void Bodies::Release(Body& a_body, std::vector<Structure>& a_structures, std::vector<Arena::Range>& a_positions)
+	void Bodies::Release(Body& a_body, Leaving& a_leaving)
 	{
 		if (a_body.structure.place)
-			a_structures.push_back(std::exchange(a_body.structure, {}));
+			a_leaving.structures.push_back(std::exchange(a_body.structure, {}));
 		if (a_body.positions)
-			a_positions.push_back(std::exchange(a_body.positions, {}));
+			a_leaving.positions.push_back(std::exchange(a_body.positions, {}));
 		a_body.pose.reset();
 		a_body.evidence.reset();
 		a_body.proven = a_body.hidden = false;
@@ -100,11 +100,10 @@ namespace DCLF::Features::RayScene
 			body.distance = a_distanceOf(index);
 	}
 
-	bool Bodies::LetRest(const Scene& a_scene, float a_reach, std::vector<Structure>& a_structures, std::vector<Arena::Range>& a_positions, std::map<std::uint32_t, std::uint64_t>& a_addresses)
+	void Bodies::LetRest(const Scene& a_scene, float a_reach, Leaving& a_leaving, std::map<std::uint32_t, std::uint64_t>& a_addresses)
 	{
 		// Farther out than where it wakes, so a tree at the edge does not come and go.
 		constexpr float kRestBeyond = 1.1f;
-		bool any = false;
 		rigidTrees = false;
 		for (auto& [index, body] : bodies) {
 			if (!a_scene.skins[index]->OnlySways())
@@ -113,14 +112,12 @@ namespace DCLF::Features::RayScene
 			body.resting = body.distance > a_reach * (body.structure.place ? kRestBeyond : 1.0f);
 			if (!body.resting || !body.structure.place)
 				continue;
-			Release(body, a_structures, a_positions);
+			Release(body, a_leaving);
 			a_addresses[index] = 0;
-			any = true;
 		}
-		return any;
 	}
 
-	bool Bodies::MakeRoom(std::vector<Structure>& a_structures, std::vector<Arena::Range>& a_positions, std::map<std::uint32_t, std::uint64_t>& a_addresses)
+	bool Bodies::MakeRoom(Leaving& a_leaving, std::map<std::uint32_t, std::uint64_t>& a_addresses)
 	{
 		if (!waiting)
 			return false;
@@ -135,7 +132,7 @@ namespace DCLF::Features::RayScene
 				break;
 			auto& body = item->second;
 			indices += body.skin->indexCount;
-			Release(body, a_structures, a_positions);
+			Release(body, a_leaving);
 			a_addresses[item->first] = 0;
 		}
 		return indices != 0;

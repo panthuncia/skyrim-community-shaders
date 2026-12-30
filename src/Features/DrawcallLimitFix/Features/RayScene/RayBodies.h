@@ -48,17 +48,17 @@ namespace DCLF::Features::RayScene
 
 		void Add(std::uint32_t a_index, std::shared_ptr<const Geometry> a_geometry);
 		/** @brief Hands over what the object has, to free once the GPU is done with it. */
-		void Remove(std::uint32_t a_index, std::vector<Structure>& a_structures, std::vector<Arena::Range>& a_positions);
+		void Remove(std::uint32_t a_index, Leaving& a_leaving);
 		void SetDistances(const std::function<float(std::uint32_t)>& a_distanceOf);
 
 		/** @brief Takes the structures of the rigid trees farther than a_reach away, and hands them over like Remove. */
-		bool LetRest(const Scene& a_scene, float a_reach, std::vector<Structure>& a_structures, std::vector<Arena::Range>& a_positions, std::map<std::uint32_t, std::uint64_t>& a_addresses);
+		void LetRest(const Scene& a_scene, float a_reach, Leaving& a_leaving, std::map<std::uint32_t, std::uint64_t>& a_addresses);
 
 		/** @brief Makes what is missing and lists a_run's candidates, those without a structure first, then the nearest. a_addresses gets new addresses. */
 		void Plan(const BodyFrame& a_frame, const std::shared_ptr<Run>& a_run, std::map<std::uint32_t, std::uint64_t>& a_addresses);
 
 		/** @brief Takes the farthest structures away for the nearest object that found no room in the last Plan. Hands them over like Remove. */
-		bool MakeRoom(std::vector<Structure>& a_structures, std::vector<Arena::Range>& a_positions, std::map<std::uint32_t, std::uint64_t>& a_addresses);
+		bool MakeRoom(Leaving& a_leaving, std::map<std::uint32_t, std::uint64_t>& a_addresses);
 
 		/** @brief True with rigid trees, or when the last run left objects without a structure or their rows. */
 		bool FollowDistances() const { return rigidTrees || census.late || census.noRoom; }
@@ -91,7 +91,7 @@ namespace DCLF::Features::RayScene
 		void SendParts(const BodyFrame& a_frame, Body& a_body);
 		static void Follow(const BodyFrame& a_frame, Body& a_body);
 		/** @brief Hands over a body's structure and positions, to free once the GPU is done with them. */
-		static void Release(Body& a_body, std::vector<Structure>& a_structures, std::vector<Arena::Range>& a_positions);
+		static void Release(Body& a_body, Leaving& a_leaving);
 		static PoseCandidate CandidateOf(const BodyFrame& a_frame, const Body& a_body, const Run& a_run, RenderGraph::BufferRef a_stream);
 		/** @brief Has a_run weigh the skins among its candidates that no run did yet, and takes earlier results. */
 		void Weigh(const BodyFrame& a_frame, const std::shared_ptr<Run>& a_run);

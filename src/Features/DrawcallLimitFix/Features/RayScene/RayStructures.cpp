@@ -143,10 +143,10 @@ namespace DCLF::Features::RayScene
 			struct Release
 			{
 				std::uint32_t stamp = 0;  // the first run without them
-				std::vector<Structure> structures;
-				std::vector<Arena::Range> positions;
+				Leaving what;
 			};
 			std::deque<Release> releases;
+			Leaving leaving;                               // what this commit takes away
 			std::uint64_t measureAsked = 0, measured = 0;  // questions for the objects' bounds
 			std::uint64_t measuring = 0;                   // the question whose answer is on its way, or 0
 			RE::NiPoint3 measuredFrom;                     // the eye, at the last answer
@@ -404,7 +404,6 @@ namespace DCLF::Features::RayScene
 				return;
 			a_world.scene = g.adopted;
 			const auto& geometries = a_world.scene->geometries;
-			World::Release release{ .stamp = g.stamp };
 			bool left = !a_world.unlisted.empty(), came = false;
 			a_world.pending.insert(a_world.pending.end(), a_world.unlisted.begin(), a_world.unlisted.end());
 			a_world.unlisted.clear();
@@ -419,10 +418,10 @@ namespace DCLF::Features::RayScene
 					left = true;
 					for (auto* structure : { &entry.current, &entry.next })
 						if (structure->place)
-							release.structures.push_back(std::move(*structure));
+							a_world.leaving.structures.push_back(std::move(*structure));
 					a_world.addressWrites[i] = 0;
 					if (entry.state == State::Deformed)
-						a_world.bodies.Remove(i, release.structures, release.positions);
+						a_world.bodies.Remove(i, a_world.leaving);
 				}
 				entry = {};
 				if (!wanted)
@@ -448,8 +447,6 @@ namespace DCLF::Features::RayScene
 				a_world.pending.erase(std::unique(a_world.pending.begin(), a_world.pending.end()), a_world.pending.end());
 				std::erase_if(a_world.uncompacted, [&](std::uint32_t a_index) { return a_world.entries[a_index].state != State::Built; });
 			}
-			if (!release.structures.empty() || !release.positions.empty())
-				a_world.releases.push_back(std::move(release));
 			for (auto& entry : a_world.entries)
 				entry.replacing = entry.standIn = false;
 			for (const auto& standIn : a_world.scene->standIns) {
@@ -534,9 +531,10 @@ namespace DCLF::Features::RayScene
 				batch.reset();
 			}
 			while (!a_world.releases.empty() && Completed(a_world.releases.front().stamp)) {
-				for (auto& structure : a_world.releases.front().structures)
+				auto& [structures, positions] = a_world.releases.front().what;
+				for (auto& structure : structures)
 					FreeStructure(structure);
-				for (const auto& place : a_world.releases.front().positions)
+				for (const auto& place : positions)
 					place.arena->Free(place);
 				a_world.releases.pop_front();
 			}
@@ -629,10 +627,9 @@ namespace DCLF::Features::RayScene
 			if (evicted.empty())
 				return;
 			std::sort(evicted.begin(), evicted.end());
-			World::Release release{ .stamp = g.stamp };
 			for (const std::uint32_t index : evicted) {
 				auto& entry = a_world.entries[index];
-				release.structures.push_back(std::exchange(entry.current, {}));
+				a_world.leaving.structures.push_back(std::exchange(entry.current, {}));
 				entry.state = State::Pending;
 				entry.geometry->available.store(false, std::memory_order_release);
 				a_world.pending.push_back(index);
@@ -641,7 +638,6 @@ namespace DCLF::Features::RayScene
 			SortPending(a_world);
 			for (const std::uint32_t index : evicted)
 				a_world.addressWrites[index] = 0;
-			a_world.releases.push_back(std::move(release));
 			a_world.evicted = g.stamp;
 		}
 
@@ -880,16 +876,13 @@ namespace DCLF::Features::RayScene
 
 		void PlanMeshSets(const Api::CommitContext& a_commit, const Resources& a_resources, World& a_world, const std::shared_ptr<Run>& a_run, std::uint32_t a_slots, std::vector<std::shared_ptr<const GeometryInputs>>& a_inputs)
 		{
-			World::Release release{ .stamp = g.stamp };
-			const MeshSet::Planning planning{ a_commit, a_resources, a_run, g.completed->load(std::memory_order_acquire), release.structures, a_inputs };
+			const MeshSet::Planning planning{ a_commit, a_resources, a_run, g.completed->load(std::memory_order_acquire), a_world.leaving.structures, a_inputs };
 			std::uint32_t room = a_slots - std::min(a_slots, a_run->objectCount);
 			if (MostGrass()) {
 				PlanGrass(a_world.grass, planning, room);
 				room -= std::max(a_run->grass.most, a_run->grass.buckets);
 			}
 			PlanTreeLod(a_world.treeLod, planning, room);
-			if (!release.structures.empty())
-				a_world.releases.push_back(std::move(release));
 		}
 
 		void Commit(const Api::CommitContext& a_commit)
@@ -949,24 +942,20 @@ namespace DCLF::Features::RayScene
 			world.bodies.SetLimit(std::min(ArenaLimit() / 2, ArenaLimit() - std::min(ArenaLimit(), others)));
 			const auto wind = TreeWind::WindOf(a_commit);
 			// The distances are to the objects' bounds, and as old as the last measurement.
-			if (World::Release release{ .stamp = g.stamp }; world.bodies.LetRest(*world.scene, wind.rows ? wind.reach + kMeasureStep : 0.0f, release.structures, release.positions, world.addressWrites))
-				world.releases.push_back(std::move(release));
+			world.bodies.LetRest(*world.scene, wind.rows ? wind.reach + kMeasureStep : 0.0f, world.leaving, world.addressWrites);
 			world.bodies.Plan({ .device = resources->device, .resources = *resources, .commit = a_commit, .scene = *world.scene, .completed = g.completed->load(std::memory_order_acquire), .dropEvery = DropEvery(), .eye = { eye.x, eye.y, eye.z }, .wind = wind, .lowered = FrameGlobals::Current().technique.highDetailRange }, run, world.addressWrites);
 			FollowPoseCheck(*resources, g.completed->load(std::memory_order_acquire));
 			PreparePoseCheck(*resources, run);
 			if (run->poses)
 				FrameValues::Get().AfterValues([run](const DrawnChanges& a_changes) { ChoosePoses(a_changes, run, *run->poses); });
-			if (Completed(world.bodiesEvicted)) {
-				World::Release release{ .stamp = g.stamp };
-				if (world.bodies.MakeRoom(release.structures, release.positions, world.addressWrites)) {
-					world.releases.push_back(std::move(release));
-					world.bodiesEvicted = g.stamp;
-				}
-			}
+			if (Completed(world.bodiesEvicted) && world.bodies.MakeRoom(world.leaving, world.addressWrites))
+				world.bodiesEvicted = g.stamp;
 			PlanMeshSets(a_commit, *resources, world, run, slots, execution->inputs);
 			world.limit = ArenaLimit() - std::max(world.bodies.PageBytes(), BodyReserve());
 			std::optional<Batch> batch;
 			Pick(a_commit, *resources, world, *run, execution->inputs, batch);
+			if (!world.leaving.structures.empty() || !world.leaving.positions.empty())
+				world.releases.push_back({ g.stamp, std::exchange(world.leaving, {}) });
 			SendAddresses(a_commit, *resources, world);
 			UploadRows(a_commit, *resources, world, slots);
 			if (batch) {
@@ -1156,7 +1145,7 @@ namespace DCLF::Features::RayScene
 		census.arenaBytes = world.arena.Bytes() + world.fullSize.Bytes() + census.bodies.pageBytes + census.grass.pageBytes + census.treeLod.pageBytes;
 		census.buildUsed = world.buildArena.Used();
 		for (const auto& release : world.releases)
-			census.releasing += static_cast<std::uint32_t>(release.structures.size() + release.positions.size());
+			census.releasing += static_cast<std::uint32_t>(release.what.structures.size() + release.what.positions.size());
 		const bool out = std::any_of(world.batches.begin(), world.batches.end(), [](const auto& a_batch) { return a_batch.has_value(); });
 		census.settled = world.scene == g.adopted && world.scene && !out && !world.started && world.measured == world.measureAsked && !census.releasing &&
 		                 g.ended.expired() && census.bodies.proven + census.bodies.noRoom == census.bodies.objects &&
