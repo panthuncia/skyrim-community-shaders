@@ -24,9 +24,6 @@ namespace ScreenshotBurst
 
 struct ScreenshotFeature : public Feature
 {
-	/** @brief An engine target value past RE::RENDER_TARGETS: kCubeFaceTarget + f is face f (0-5) of the water reflection cube. */
-	static constexpr std::int32_t kCubeFaceTarget = 1000;
-
 	virtual ~ScreenshotFeature();
 	virtual std::string GetName() override { return "Screenshot"; }
 	virtual std::string GetDisplayName() override { return T("feature.screenshot.name", "Screenshot"); }
@@ -55,8 +52,8 @@ struct ScreenshotFeature : public Feature
 	void SuppressVanillaMultiScreenshot() const;
 	/**
 	 * @brief Any thread: saves the back buffer of the next Present whose frame renders snapshot a_minSnapshot or newer to a_outputPath (with the
-	 * format's extension), for scripted runs. Requests are taken in order, without the user's crop. a_engineTarget (RE::RENDER_TARGETS, or
-	 * kCubeFaceTarget + f) copies that target instead of the frame, from a later Present, since a change of source waits for the copy's
+	 * format's extension), for scripted runs. Requests are taken in order, without the user's crop. a_engineTarget (RE::RENDER_TARGETS)
+	 * copies that target instead of the frame, from a later Present, since a change of source waits for the copy's
 	 * registration. a_keep is let go once the file is saved or the capture failed.
 	 */
 	void RequestCapture(std::filesystem::path a_outputPath, std::uint64_t a_minSnapshot = 0, std::int32_t a_engineTarget = -1, std::shared_ptr<const void> a_keep = {});
@@ -106,8 +103,6 @@ private:
 		uint32_t cropY = 0;
 		std::shared_ptr<ScreenshotBurst::Entry> burst;  // a burst's frame or its end
 		std::shared_ptr<const void> keep;               // RequestCapture's
-		// A face of the reflection cube: the lane logs its mean colour, which the PNG clips.
-		std::int32_t cubeFace = -1;
 
 		/** @brief Copies the crop into image and frees the readback buffer. */
 		bool CropReadback();

@@ -83,7 +83,6 @@ namespace
 		ScreenshotPasses::OnPixels onPixels;
 		std::size_t buffer = kNoBuffer;
 		std::uint32_t width = 0, height = 0, rowPitch = 0;
-		std::uint32_t arraySlice = 0;   // a cube's face
 		ScreenshotPasses::Frame frame;  // set by the commit
 		bool taken = false;             // a run's commit took it
 		std::uint64_t takenAt = 0;
@@ -186,7 +185,6 @@ namespace
 			copy.texture = a_recording.Resolve(a_bindings.source).GetHandle();
 			copy.buffer = a_frame.shared->buffers[request->buffer]->GetAPIResource().GetHandle();
 			copy.mip = 0;
-			copy.arraySlice = request->arraySlice;
 			copy.footprint = { 0, request->rowPitch, request->width, request->height, 1 };
 			a_recording.Commands().CopyTextureToBuffer(copy);
 		}
@@ -394,7 +392,6 @@ ScreenshotPasses::Taken ScreenshotPasses::Capture(const Source& a_source, OnPixe
 	request->width = shared.width;
 	request->height = shared.height;
 	request->rowPitch = shared.rowPitch;
-	request->arraySlice = a_source.cubeFace >= 0 ? static_cast<std::uint32_t>(a_source.cubeFace) : 0u;
 	shared.armed = request;
 	state.outstanding.push_back(request);
 	// If it can't copy now, a later capture point takes it.

@@ -25,11 +25,9 @@
 #include "Utils/ComScope.h"
 #include "Utils/FileSystem.h"
 #include "Utils/GameThread.h"
-#include "Utils/Switches.h"
 
 #define I18N_KEY_PREFIX "feature.screenshot."
 
-#include <DirectXPackedVector.h>
 #include <DirectXTex.h>
 #pragma warning(push)
 #pragma warning(disable: 4244)  // double->float conversion in third-party header
@@ -122,29 +120,9 @@ namespace
 	ScreenshotPasses::Source SelectCaptureSource(std::int32_t a_engineTarget)
 	{
 		namespace Targets = RenderGraph::Engine::Targets;
-		if (a_engineTarget >= ScreenshotFeature::kCubeFaceTarget && a_engineTarget < ScreenshotFeature::kCubeFaceTarget + 6) {
-			const auto cube = Targets::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS);
-			return { .texture = FrameAnchors::EngineTexture(cube),
-				.format = Targets::ViewFormat(cube),
-				.description = "a face of the water reflection cube (the request's)",
-				.cubeFace = a_engineTarget - ScreenshotFeature::kCubeFaceTarget,
-				.frame = false };
-		}
-		const char* backBuffer = "the back buffer";
-		// A diagnostic: every shot copies this engine render target.
-		static const auto shotTarget = static_cast<std::int32_t>(Switches::Number("CS_ORG_SHOT_TARGET", RE::RENDER_TARGETS::kFRAMEBUFFER));
-		if (a_engineTarget < 0)
-			a_engineTarget = shotTarget;
-		if (a_engineTarget >= 0 && a_engineTarget < RE::RENDER_TARGETS::kTOTAL && a_engineTarget != RE::RENDER_TARGETS::kFRAMEBUFFER) {
+		if (a_engineTarget >= 0 && a_engineTarget != RE::RENDER_TARGETS::kFRAMEBUFFER) {
 			const auto target = Targets::Colour(static_cast<std::uint32_t>(a_engineTarget));
-			// The use of a target with no memory is fatal, so it is not asked for.
-			if (!Targets::Unbacked(target))
-				if (auto texture = FrameAnchors::EngineTexture(target))
-					return { .texture = std::move(texture), .format = Targets::ViewFormat(target), .description = "an engine target (the request's)", .frame = false };
-			static std::atomic_flag logged;
-			if (!logged.test_and_set())
-				logger::warn("[Screenshot] engine target {} has no texture to read; the capture takes the frame's source instead (logged once)", a_engineTarget);
-			backBuffer = "the frame's source: the requested engine target has no texture";
+			return { .texture = FrameAnchors::EngineTexture(target), .format = Targets::ViewFormat(target), .description = "an engine target (the request's)", .frame = false };
 		}
 
 		// Everything below has the back buffer's format.
@@ -156,7 +134,7 @@ namespace
 			return { .texture = ScreenshotPasses::Get().CleanSceneTexture(), .format = format, .description = "the scene before the interface" };
 		}
 		// The present copies kFRAMEBUFFER's slot into the swap chain, HDR's composite included.
-		return { .texture = RenderGraph::Engine::UiTargets::Current().backBuffer, .format = format, .description = backBuffer };
+		return { .texture = RenderGraph::Engine::UiTargets::Current().backBuffer, .format = format, .description = "the back buffer" };
 	}
 
 	// True when our hotkey is the single PrintScreen key vanilla binds. Anything
@@ -671,27 +649,6 @@ void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& screenshot)
 		return;
 	}
 
-	if (screenshot.cubeFace >= 0) {
-		if (const auto* raw = screenshot.image.GetImage(0, 0, 0); raw && raw->format == DXGI_FORMAT_R16G16B16A16_FLOAT && raw->width && raw->height) {
-			std::array<double, 3> sum{};
-			std::array<float, 3> peak{};
-			for (size_t y = 0; y < raw->height; ++y) {
-				const auto* row = reinterpret_cast<const DirectX::PackedVector::HALF*>(raw->pixels + y * raw->rowPitch);
-				for (size_t x = 0; x < raw->width; ++x)
-					for (size_t c = 0; c < 3; ++c) {
-						const float value = DirectX::PackedVector::XMConvertHalfToFloat(row[x * 4 + c]);
-						sum[c] += value;
-						peak[c] = (std::max)(peak[c], value);
-					}
-			}
-			const double texels = double(raw->width) * raw->height;
-			logger::info("[TEST] cube face {} ({}): mean {:.4f} {:.4f} {:.4f}, peak {:.3f} {:.3f} {:.3f}", screenshot.cubeFace, Util::PathHelpers::ToUtf8(screenshot.outputPath.filename()),
-				sum[0] / texels, sum[1] / texels, sum[2] / texels, peak[0], peak[1], peak[2]);
-		} else {
-			logger::info("[TEST] cube face {} ({}): format {} has no mean here", screenshot.cubeFace, Util::PathHelpers::ToUtf8(screenshot.outputPath.filename()),
-				raw ? static_cast<int>(raw->format) : -1);
-		}
-	}
 	Util::FileHelpers::EnsureDirectoryExists(screenshot.outputPath.parent_path());
 
 	const bool saveOk = SaveScreenshotToDisk(
@@ -784,7 +741,6 @@ bool ScreenshotFeature::Prepare(PendingScreenshot& a_screenshot, const Screensho
 		return false;
 	}
 	a_screenshot.format = a_source.format;
-	a_screenshot.cubeFace = a_source.cubeFace;
 	a_screenshot.saveAsHdrPng = flatHdrCapture && !hdrUseAvif;
 	a_screenshot.saveAsHdrAvif = flatHdrCapture && hdrUseAvif;
 	a_screenshot.saveAsSdrPng = !flatHdrCapture && sdrUsePng;

@@ -649,11 +649,9 @@ namespace Testing
 			return true;
 		}
 
-		/** @brief An engine render target by RE::RENDER_TARGETS index or by a name below, or cube0 to cube5 (a face of the water reflection cube). Else -1. */
+		/** @brief An engine render target by RE::RENDER_TARGETS index or by a name below. Else -1. */
 		std::int32_t EngineTargetOf(std::string_view a_text)
 		{
-			if (a_text.size() == 5 && a_text.starts_with("cube") && a_text[4] >= '0' && a_text[4] <= '5')
-				return ScreenshotFeature::kCubeFaceTarget + (a_text[4] - '0');
 			using T = RE::RENDER_TARGETS::RENDER_TARGET;
 			static constexpr std::pair<std::string_view, T> kNames[] = { { "framebuffer", T::kFRAMEBUFFER }, { "main", T::kMAIN },
 				{ "normal", T::kNORMAL_TAAMASK_SSRMASK }, { "motion", T::kMOTION_VECTOR }, { "shadowmask", T::kSHADOW_MASK }, { "sao", T::kSAO },
@@ -671,8 +669,6 @@ namespace Testing
 		 */
 		bool Backed(std::int32_t a_target, std::string_view a_command, std::string& a_error)
 		{
-			if (a_target >= ScreenshotFeature::kCubeFaceTarget)
-				return true;
 			const auto ref = RenderGraph::Engine::Targets::Colour(static_cast<std::uint32_t>(a_target));
 			if (!RenderGraph::Engine::Targets::Unbacked(ref))
 				return true;
@@ -718,7 +714,7 @@ namespace Testing
 			if (at != std::string::npos) {
 				target = EngineTargetOf(std::string_view(a_arg).substr(at + 1));
 				if (target < 0)
-					return Refuse(a_error, "shot '{}': the target is an engine render target's index or framebuffer, main, normal, motion, shadowmask, sao, indirect, vl, ssr or cube0-cube5",
+					return Refuse(a_error, "shot '{}': the target is an engine render target's index or framebuffer, main, normal, motion, shadowmask, sao, indirect, vl or ssr",
 						a_arg);
 				if (!Backed(target, fmt::format("shot '{}'", a_arg), a_error))
 					return false;
