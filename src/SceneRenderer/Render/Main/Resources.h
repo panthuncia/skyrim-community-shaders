@@ -127,7 +127,7 @@ namespace SceneRenderer::Draws
 		Versioned retests;
 		// Phase 2's dispatch arguments, reset by the depth commit.
 		std::shared_ptr<org::Buffer> retestDispatch;
-		std::shared_ptr<const ComputeProgram> forwardSort;
+		std::shared_ptr<const ComputeProgram> decalSort;
 		// Views drawing this frame's depth commit, such as the reflection faces, need the same frame and adopted set.
 		struct Committed
 		{

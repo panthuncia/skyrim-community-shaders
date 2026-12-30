@@ -291,7 +291,7 @@ static const uint kObjectFadeTest = 1u << 27;  // Mirrors kObjectFadeTest
 // A resident tree, dropped by phase 1 where BSTreeNode::OnVisible's height test would.
 static const uint kObjectHeightTest = 1u << 28;  // Mirrors kObjectHeightTest
 // Never an occluder or depth input. The colour segment tests it once against this frame's HZB and stages it with its ordinal, by which
-// ForwardSortCS puts a bucket's decals in the engine's order.
+// DecalSortCS puts a bucket's decals in the engine's order.
 static const uint kObjectDecal = 1u << 7;  // Mirrors kObjectDecal
 // With kObjectDecal this is kObjectFocusOnly.
 static const uint kObjectShadowOnly = 1u << 24;                         // Mirrors kObjectShadowOnly
@@ -368,11 +368,8 @@ static const uint kRangeLod = 1u << 14;              // Mirrors kRangeLod
 static const uint kRangeChainCount = kRangeLod - 1;  // Mirrors kRangeChainCount
 // 4-byte packed. Words 1-24 are the push data, laid out as DrawPipelines.h's kDrawPush*. The pad keeps pushed addresses 8-byte aligned for
 // BasicRHI. Slot 1's vertex view is a face shape's positions, else slot 0 again.
-static const uint kSequenceStride = 136;      // Mirrors sizeof(DrawSequence)
-static const uint kSequenceDrawOffset = 116;  // Mirrors kSequenceDrawOffset
-// ForwardSortCS reads the staged sort key from these.
-static const uint kSequenceInstanceCount = 120;  // Mirrors offsetof(DrawSequence, instanceCount)
-static const uint kSequenceVertexOffset = 128;   // Mirrors offsetof(DrawSequence, vertexOffset)
+static const uint kSequenceStride = 136;          // Mirrors sizeof(DrawSequence)
+static const uint kSequenceDrawOffset = 116;      // Mirrors kSequenceDrawOffset
 static const uint kSequenceFirstInstance = 132;  // Mirrors offsetof(DrawSequence, firstInstance)
 static const uint kPipelineRowTechniquePS = 256;   // Mirrors kPipelineRowTechniquePS
 static const uint kPipelineRowGeometryVS = 512;    // Mirrors kPipelineRowGeometryVS
@@ -832,13 +829,9 @@ void BuildInput(uint draw, DrawInput a_input)
 			if (indexCount != 0 && decalBucketRange.y != 0) {
 				uint taken;
 				if (TakePlainSlot(decalCountWord, decalBucketRange.y, kCountBucketOverflowWord * 4, taken)) {
-					const uint staged = decalBucketRange.x + taken;
-					StoreShadowSequence(sequences, staged, 0, rows, objectWord, vertexBuffer, decalStream, IndexWords(geometry), indexCount, geometry.firstIndex,
+					// DecalSortCS reads the ordinal as the first instance.
+					StoreShadowSequence(sequences, decalBucketRange.x + taken, decalOrdinal + k, rows, objectWord, vertexBuffer, decalStream, IndexWords(geometry), indexCount, geometry.firstIndex,
 						decalGeometry);
-					// Sort key "depth" minus the ordinal, so lower ordinals draw first.
-					sequences.Store(staged * kSequenceStride + kSequenceInstanceCount, 0);
-					sequences.Store(staged * kSequenceStride + kSequenceVertexOffset, 0);
-					sequences.Store(staged * kSequenceStride + kSequenceFirstInstance, asuint(-float(decalOrdinal + k)));
 				}
 			}
 			decalGeometry = geometry.nextRange;

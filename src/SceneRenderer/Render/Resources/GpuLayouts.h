@@ -163,8 +163,8 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kTerrainGroups = 2;
 	// Second-pass range slots: the decal groups, then the terrain groups. BuildDrawsCS's layout fixes them.
 	constexpr std::uint32_t kMainRangeSlotCount = kDecalGroups + kTerrainGroups;
-	// BuildDraws appends a decal bucket's draws to its staging half with their sort key, and this fills the sorted half.
-	constexpr const char* kForwardSortShader = "SceneRenderer/ForwardSortCS.hlsl";
+	// BuildDraws appends a decal bucket's draws to its staging half with their ordinals, and this fills the sorted half.
+	constexpr const char* kDecalSortShader = "SceneRenderer/DecalSortCS.hlsl";
 	// The deferred ranges follow the terrain ranges, Range0 first (Api/DeferredRanges.h).
 	constexpr std::uint32_t kDeferredRanges = 2;
 

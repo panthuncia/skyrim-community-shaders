@@ -203,7 +203,7 @@ namespace SceneRenderer::Direct
 
 	/**
 	 * @brief The batches' forward lanes in the engine's blended order, merged across batches. The block-out hosts (kLaneBlockOutHost)
-	 * come first and the engine's grouped alphas (kLaneForwardLast) last. Within a kind, as ForwardSortCS ranks them: farther first, then a
+	 * come first and the engine's grouped alphas (kLaneForwardLast) last. Within a kind: farther first, then a
 	 * plain draw before a group's at equal depth, then by group, ordinal, object and first index. First person's opaque lanes are left
 	 * out: the main set's pipelines would shade them for the G-buffer, over their own colour.
 	 */

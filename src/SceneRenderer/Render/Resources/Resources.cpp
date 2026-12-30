@@ -59,8 +59,8 @@ namespace SceneRenderer::Draws
 		const SetupPrograms::Compute kShadowCasterRows{ "DCLF shadow caster rows", [] { return BuildDrawsDesc(L"ShadowCasterRows"); } };
 		const SetupPrograms::Compute kViewFaces{ "DCLF view faces", [] { return BuildDrawsDesc(L"ViewFaces"); } };
 		const SetupPrograms::Compute kShadowViews{ "DCLF shadow views", [] { return BuildDrawsDesc(L"ShadowViews"); } };
-		const SetupPrograms::Compute kForwardSort{ "DCLF forward sort",
-			[] { return ComputeProgram::Desc{ .source = kForwardSortShader, .constantWords = kForwardSortConstantWords, .defines = SequenceDefines() }; } };
+		const SetupPrograms::Compute kDecalSort{ "DCLF decal sort",
+			[] { return ComputeProgram::Desc{ .source = kDecalSortShader, .constantWords = kDecalSortConstantWords, .defines = SequenceDefines() }; } };
 		const SetupPrograms::Compute kVisibilityEvents{ "DCLF visibility events",
 			[] { return ComputeProgram::Desc{ .source = kVisibilityEventsShader, .constantWords = kVisibilityEventsConstantWords }; } };
 
@@ -498,7 +498,7 @@ namespace SceneRenderer
 		a_state.buildDraws = kBuildDraws.Get();
 		a_state.clearPortalQueries = kClearPortalQueries.Get();
 		a_state.preparePortalQueries = kPreparePortalQueries.Get();
-		a_state.forwardSort = kForwardSort.Get();
+		a_state.decalSort = kDecalSort.Get();
 		// RequireMain grows them to the scene's draw bound.
 		const MainLayout firstLayout = InitialMainLayout();
 		a_state.sequences = MakeVersioned(CreateWords(SequenceSlots(firstLayout.sequenceDraws, firstLayout.sequenceDecals, firstLayout.decalRanges) * sizeof(DrawSequence) / 4,
