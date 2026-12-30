@@ -16,7 +16,7 @@ bool Upscaling::GetEffectiveReflex() const
 	// DLSS-G needs it: sl.dlss_g reports eFailReflexNotDetectedAtRuntime and generates nothing without it.
 	// FSR-FG runs without it: FidelityFX's replacement swapchain owns the present, so low-latency mode does not
 	// improve this path's pacing. The frame limit still holds (GetRenderedFrameRateLimit).
-	return IsFrameGenerationActive() ? GetFrameGenMethod() == FrameGenMethod::kDLSSG : settings.reflexEnabled;
+	return IsFrameGenerationActive() ? GetFrameGenMethod() == FrameGenMethod::kDLSSG : settings.reflexLowLatencyMode;
 }
 
 int Upscaling::GetMonitorRefreshRate() const

@@ -729,7 +729,7 @@ struct BSInputDeviceManager_PollInputDevices
 			const uint32_t reflexLimitUs = reflexHolds && renderedFpsLimit > 0.0 ?
 			                                   static_cast<uint32_t>(std::lround(1000000.0 / renderedFpsLimit)) :
 			                                   0u;
-			Streamline::GetSingleton()->UpdateReflex(wantReflex, wantReflex && upscaling.settings.reflexBoost, upscaling.settings.reflexUseMarkersToOptimize,
+			Streamline::GetSingleton()->UpdateReflex(wantReflex, wantReflex && upscaling.settings.reflexLowLatencyBoost, upscaling.settings.reflexUseMarkersToOptimize,
 				reflexLimitUs);
 			Streamline::GetSingleton()->SetPCLMarker(Streamline::PclMarker::SimulationStart);
 		}

@@ -74,9 +74,6 @@ public:
 		float sharpnessDLSS = 0.0f;
 		// The DLSS model: 0 the default for the GPU and the quality mode, then presets J, K, L and M.
 		uint presetDLSS = 0;
-		bool reflexEnabled = false;
-		bool reflexBoost = false;
-		// Legacy fields kept for JSON backward compatibility.
 		bool reflexLowLatencyMode = false;
 		bool reflexLowLatencyBoost = false;
 		// Reflex paces from its own frame timing, or from the PCL markers with this on.

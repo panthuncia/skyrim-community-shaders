@@ -50,8 +50,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	sharpnessEnabledDLSS,
 	sharpnessDLSS,
 	presetDLSS,
-	reflexEnabled,
-	reflexBoost,
 	reflexLowLatencyMode,
 	reflexLowLatencyBoost,
 	reflexUseMarkersToOptimize,
@@ -316,17 +314,17 @@ void Upscaling::DrawSettings()
 		ImGui::SeparatorText(T(TKEY("ll_header"), "Low Latency"));
 		const std::vector<const char*> reflexStates = { T(TKEY("off"), "Off"), T(TKEY("on"), "On"), T(TKEY("reflex_on_boost"), "On + Boost") };
 		if (IsFrameGenerationActive()) {
-			int idx = GetEffectiveReflex() ? (settings.reflexBoost ? 2 : 1) : 0;
+			int idx = GetEffectiveReflex() ? (settings.reflexLowLatencyBoost ? 2 : 1) : 0;
 			DrawStepper(T(TKEY("nv_reflex"), "NVIDIA Reflex Low Latency"), &idx, reflexStates, /*disabled=*/true);
 			ImGui::SameLine();
 			ImGui::TextDisabled("%s", GetFrameGenMethod() == FrameGenMethod::kDLSSG ?
 										  T(TKEY("reflex_forced_dlssg"), "(forced on by DLSS-G)") :
 										  T(TKEY("reflex_forced_fsrfg"), "(forced off by FSR frame gen)"));
 		} else {
-			int idx = settings.reflexEnabled ? (settings.reflexBoost ? 2 : 1) : 0;
+			int idx = settings.reflexLowLatencyMode ? (settings.reflexLowLatencyBoost ? 2 : 1) : 0;
 			if (DrawStepper(T(TKEY("nv_reflex"), "NVIDIA Reflex Low Latency"), &idx, reflexStates)) {
-				settings.reflexEnabled = (idx >= 1);
-				settings.reflexBoost = (idx == 2);
+				settings.reflexLowLatencyMode = (idx >= 1);
+				settings.reflexLowLatencyBoost = (idx == 2);
 			}
 		}
 
@@ -387,12 +385,6 @@ void Upscaling::LoadSettings(json& o_json)
 	if (settings.frameGenMethod > static_cast<uint>(FrameGenMethod::kDLSSG))
 		settings.frameGenMethod = static_cast<uint>(FrameGenMethod::kDLSSG);
 
-	if (settings.reflexLowLatencyMode && !settings.reflexEnabled) {
-		settings.reflexEnabled = true;
-		settings.reflexBoost = settings.reflexLowLatencyBoost;
-		settings.reflexLowLatencyMode = false;
-		settings.reflexLowLatencyBoost = false;
-	}
 	if (settings.qualityMode > 4) {
 		logger::warn("[Upscaling] Loaded qualityMode {} out of range, clamping to 4 (Ultra Performance)", settings.qualityMode.Get());
 		settings.qualityMode = 4;

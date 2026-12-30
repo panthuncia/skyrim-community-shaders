@@ -9,19 +9,19 @@ steps = """
 world-ready  console tai
 +1           console set timescale to 0
 +30          menu Tutorial Menu=hide
-+1           [wait=elapsed wait_s=12] setting Upscaling.reflexEnabled=false
++1           [wait=elapsed wait_s=12] setting Upscaling.reflexLowLatencyMode=false
 +1           mark switch-off
 +90          mark off
 +1           [wait=elapsed wait_s=21] mark off-end
-+1           setting Upscaling.reflexEnabled=true
++1           setting Upscaling.reflexLowLatencyMode=true
 +1           mark switch-on
 +90          mark on
 +1           [wait=elapsed wait_s=21] mark on-end
-+1           setting Upscaling.reflexBoost=true
++1           setting Upscaling.reflexLowLatencyBoost=true
 +1           mark switch-boost
 +90          mark boost
 +1           [wait=elapsed wait_s=21] mark boost-end
-+1           setting Upscaling.reflexBoost=false
++1           setting Upscaling.reflexLowLatencyBoost=false
 +1           setting Upscaling.reflexFPSLimit=50
 +1           setting Upscaling.reflexUseFPSLimit=true
 +1           mark switch-under
@@ -36,7 +36,7 @@ world-ready  console tai
 +90          mark over
 +1           [wait=elapsed wait_s=21] mark over-end
 +1           setting Upscaling.reflexUseFPSLimit=false
-+1           setting Upscaling.reflexEnabled=false
++1           setting Upscaling.reflexLowLatencyMode=false
 +1           mark switch-off-again
 +90          mark off-again
 +1           [wait=elapsed wait_s=21] mark off-again-end
@@ -57,8 +57,8 @@ frame_limit = 60
 
 [saved_settings.Upscaling]
 upscaleMethod = 1
-reflexEnabled = false
-reflexBoost = false
+reflexLowLatencyMode = false
+reflexLowLatencyBoost = false
 reflexUseFPSLimit = false
 frameGeneration = false
 frameRateLimitDivisor = 0
