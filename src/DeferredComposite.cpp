@@ -52,7 +52,7 @@ namespace
 		Handle linearSampler;
 		std::array<Handle, 9> inputs;  // the others
 	};
-	static_assert(sizeof(CompositeBlock) == 104, "matches the shader's push block (check-dual-target-shaders reports 104 bytes)");
+	static_assert(sizeof(CompositeBlock) == 100, "matches the shader's push block (check-dual-target-shaders reports 100 bytes)");
 
 	using Null = DCLF::NullTextures::Kind;
 

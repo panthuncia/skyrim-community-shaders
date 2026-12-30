@@ -146,8 +146,6 @@ namespace DCLF::Features::Water::Indirect
 			.keyName = "water",
 			.sourcePath = "Data/Shaders/Water.hlsl",
 			.build = Api::ProgramBuild::DeferredRanges,
-			// The water material rows hold the values, so the rows' blocks are not read.
-			.rowBlocks = false,
 			.programSource = &WaterShaderSource,
 		});
 		a_context.RegisterDeferredRange({ .slot = Api::DeferredRangeSlot::Range0,

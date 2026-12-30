@@ -121,8 +121,8 @@ namespace SceneRenderer::Draws
 		bool operator==(const TablesContentEpochs&) const = default;
 	};
 
-	/** @brief ForwardSortCS.hlsl's push constants. The sort reads a bucket's staging half and writes the half its plain draw reads. */
-	struct ForwardSortConstants
+	/** @brief DecalSortCS.hlsl's push constants. The sort reads a bucket's staging half and writes the half its plain draw reads. */
+	struct DecalSortConstants
 	{
 		std::uint32_t sequencesIndex;  // the main sequences
 		std::uint32_t countIndex;
@@ -131,8 +131,8 @@ namespace SceneRenderer::Draws
 		std::uint32_t sequenceStride;  // bytes
 		std::uint32_t countOffset;     // the count word's byte offset
 	};
-	constexpr std::uint32_t kForwardSortConstantWords = sizeof(ForwardSortConstants) / 4;
-	constexpr std::uint32_t kForwardSortGroup = 64;  // must match ForwardSortCS.hlsl
+	constexpr std::uint32_t kDecalSortConstantWords = sizeof(DecalSortConstants) / 4;
+	constexpr std::uint32_t kDecalSortGroup = 64;  // must match DecalSortCS.hlsl
 	inline bool DeferredRangeDrawn(const PassFrame& a_frame, std::uint32_t a_range) { return a_range < kDeferredRanges && !a_frame.deferred[a_range].empty(); }
 
 	struct IndexPool;

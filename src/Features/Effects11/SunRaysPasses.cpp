@@ -90,7 +90,7 @@ namespace
 		SharedConstants::Handles shared;
 		Handle sampler, depth, shadowHeights, cloudShadows;
 	};
-	static_assert(sizeof(RaymarchBlock) == 32);
+	static_assert(sizeof(RaymarchBlock) == 28);
 
 	struct BlurBlock
 	{
@@ -106,7 +106,7 @@ namespace
 		ShaderBindings::Latch vl;
 		Handle depth;
 	};
-	static_assert(sizeof(ApplyBlock) == 36);
+	static_assert(sizeof(ApplyBlock) == 32);
 
 	struct SunRaysBlock
 	{
@@ -115,7 +115,7 @@ namespace
 		ShaderBindings::Latch data;
 		Handle depth, cloudShadows;
 	};
-	static_assert(sizeof(SunRaysBlock) == 40);
+	static_assert(sizeof(SunRaysBlock) == 36);
 
 	org::DeclaredViewToken Read(org::PassBuilder& a_builder, const std::string& a_id)
 	{
@@ -205,7 +205,6 @@ namespace
 		a_desc.indirectOffset = a_state.fixed->gate->Offset(a_entry);
 		a_program.Draw(a_recording, a_desc);
 	}
-
 
 	struct RaymarchBindings
 	{
@@ -313,7 +312,6 @@ namespace
 		std::shared_ptr<const RaysState> state;
 	};
 
-
 	struct SunRaysBindings
 	{
 		SharedConstants::Bindings shared;
@@ -384,7 +382,6 @@ namespace
 		std::shared_ptr<const RaysState> state;
 		std::uint32_t pass = 0;
 	};
-
 
 	using DefineList = std::vector<std::pair<std::wstring, std::wstring>>;
 

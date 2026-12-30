@@ -523,13 +523,11 @@ namespace SceneRenderer
 				if (a_on)
 					request.defines.push_back({ std::move(a_name), std::move(a_value) });
 			};
-			addDefine(true, L"DCLF_ORG");
 			// Pixel stages too: they read a pulled draw's sequence by its instance (DCLFDrawSequence).
 			addDefine(startInstance, L"DCLF_START_INSTANCE");
 			// Compiles away everything past the alpha test, and so every per-frame pixel binding.
 			addDefine(a_depthOnly, L"DCLF_DEPTH_ONLY");
 			addDefine(true, L"DCLF_BINDLESS");
-			addDefine(true, L"DCLF_BINDLESS_DRAW");
 			// Without Light Limit Fix.
 			addDefine(true, L"DCLF_POINT_LIGHT_TABLE_LIGHTS", std::to_wstring(Draws::kPointLightTableLights));
 			addDefine(a_pulled, L"DCLF_PULLED");

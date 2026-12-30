@@ -66,7 +66,7 @@ The shader body does not change. Each entry is `X(kind, type, name, register num
 | `EXTERN_LATCH` | its handle and offset; the header declares the `LATCH`                                                      |
 | `UNREAD`       | nothing in the push block: `OrgHandle_<name>` is a constant 0, for a header resource the shader never reads |
 | `UNREAD_LATCH` | as `UNREAD`, with `OrgOffset_<name>` also 0, for a header's `LATCH` the shader never reads                  |
-| `SHARED`       | four handles, in that order: `FrameBuffer`, `SharedData`, `FeatureData` and `Permutation`                   |
+| `SHARED`       | three handles, in that order: `FrameBuffer`, `SharedData` and `FeatureData`                                 |
 
 `SRV` and `UAV` cover `Texture2D`, `Texture3D`, `TextureCube` and their arrays, the `RW` textures, `(RW)StructuredBuffer`,
 `(RW)ByteAddressBuffer` and typed buffers. `SAMPLER` covers `SamplerState` and `SamplerComparisonState`. `CBUFFER`, `LATCH` and
@@ -102,7 +102,6 @@ choose. All but the first are the scene renderer's (`src/SceneRenderer/Gpu/Pipel
 | ---------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `CS_ORG_BINDLESS`      | every graph program (`ProgramService.cpp`)                    | Resources come from handles in the push block. The engine draw families use these.       |
 | `DCLF_BINDLESS`        | every scene pipeline                                          | Per-object values come from the scene's rows, by the draw's object index.                |
-| `DCLF_BINDLESS_DRAW`   | with `DCLF_BINDLESS`                                          | Room index, alpha reference and such come from the object's record, not from b3 and b11. |
 | `DCLF_PULLED`          | plain indirect draws                                          | The vertex stage fetches the draw's words, indices and vertices itself.                  |
 | `DCLF_PULLED_ROWS`     | pulled Lighting and the feature families                      | The material and pipeline constants are read from the draw's rows.                       |
 | `DCLF_PULLED_VERTICES` | unpulled vertex stages (the CPU pipeline's pushed draws)      | The vertex stage fetches its vertices through the draw's push data.                      |
@@ -124,6 +123,8 @@ and keep `LATCH` for small blocks, indexed tables and data over 64 KB:
   New constant blocks use this.
 - A single number that both sides need, such as an offset, a flag or a size, gets a comment on the shader's line that names
   the C++ side: `// Mirrors kName` or `// Mirrors offsetof(Struct, field)`. `tools/check-shader-constants.py` compares the two. It reads scalars only.
+- Many values and structs that both sides need go in one file that both include, as `package/Shaders/SceneRenderer/BuildDrawsLayout.hlsli`
+  does for the scene's culling. Place each member at a multiple of its size, up to 16 bytes, so that no compiler moves it.
 
 The latch owns the views: one per offset, made on first use and released with the memory after the GPU has finished with it.
 `features/Screen Space GI/Shaders/ScreenSpaceGI/Constants.hlsli` is an example.
@@ -175,14 +176,14 @@ resource missing from the list is a DXC error (`use of undeclared identifier 'Or
 game, so check the shader with the defines its program really gets: its own, plus every loaded feature's define
 (`State::GetCommonDefines`). With all of them, ShadowSampling also includes Volumetric Shadows (t18) and IBL (t76, t77).
 
-**The shared constant buffers.** `FrameBuffer` (b12), `SharedData` (b5), `FeatureData` (b6) and `Permutation` (b4) are
+**The shared constant buffers.** `FrameBuffer` (b12), `SharedData` (b5) and `FeatureData` (b6) are
 declared with the `ORG_SHARED_*` macros (`Common/NamespacedCBuffer.hlsli`). A graph shader that defines `ORG_SHARED_CONSTANTS` before including
 `Common/OrgResources.hlsli`, and puts `X(SHARED, ConstantBuffer, Shared, 0)` first in its list, reads them from the heap:
 each becomes a struct read as a `ConstantBuffer` through its handle, and aliases give the members back their names.
 Shader bodies read `SharedData::BufferDim` and the rest unchanged. A `bool` member is declared
 `ORG_SHARED_BOOL`: a `uint` in the struct, since DXC emits invalid SPIR-V for a `bool` read from a `ConstantBuffer<T>`.
 The C++ side is `src/RenderGraph/SharedConstants.h`: a frame anchor client sets `ClientDesc::sharedConstants`, its passes
-declare the buffers with `SharedConstants::Declare` and fill the four handles with `SharedConstants::Index`.
+declare the buffers with `SharedConstants::Declare` and fill the three handles with `SharedConstants::Index`.
 
 ```hlsl
 #define ORG_SHARED_CONSTANTS

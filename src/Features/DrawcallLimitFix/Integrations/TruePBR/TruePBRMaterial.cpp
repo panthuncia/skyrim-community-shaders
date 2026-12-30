@@ -92,9 +92,6 @@ namespace DCLF::Integrations::TruePBR
 		constexpr std::uint16_t kLandOverlay = Off(offsetof(PBRLandscape, terrainOverlayTexture));
 		constexpr std::uint16_t kLandNoise = Off(offsetof(PBRLandscape, terrainNoiseTexture));
 		constexpr std::uint16_t kLandNormal = Off(offsetof(PBRLandscape, landscapeNormalTextures));
-		constexpr std::uint16_t kLandTexOffsetX = Off(offsetof(PBRLandscape, terrainTexOffsetX));
-		constexpr std::uint16_t kLandTexOffsetY = Off(offsetof(PBRLandscape, terrainTexOffsetY));
-		constexpr std::uint16_t kLandTexFade = Off(offsetof(PBRLandscape, terrainTexFade));
 		constexpr std::uint16_t kLandDisplacement = Off(offsetof(PBRLandscape, landscapeDisplacementTextures));
 		constexpr std::uint16_t kLandRmaos = Off(offsetof(PBRLandscape, landscapeRMAOSTextures));
 		constexpr std::uint16_t kLandDisplacementScale = Off(offsetof(PBRLandscape, displacementScales));
@@ -197,9 +194,6 @@ namespace DCLF::Integrations::TruePBR
 				const auto glint = ReadGlint(a_snapshot, GlintOf(kLandGlint, tile));
 				a_write.PS(PSVariable("LandscapeTexture1GlintParameters") + tile, glint.values, 4);
 			}
-
-			const float lodTexParams[4]{ a_snapshot.At<float>(kLandTexOffsetX), a_snapshot.At<float>(kLandTexOffsetY), 1.f, a_snapshot.At<float>(kLandTexFade) };
-			a_write.PS(PSVariable("LODTexParams"), lodTexParams, 4);
 		}
 
 		// None and TreeAnim, with the textures checked present.

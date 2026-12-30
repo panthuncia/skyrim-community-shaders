@@ -87,6 +87,7 @@ namespace Permutation
 		static const uint NoSkyScattering = (1 << 9);
 		static const uint IsAurora = (1 << 10);
 		static const uint IsMoon = (1 << 11);
+		static const uint Forward = (1 << 13);  // DCLF: a draw of the engine's blended pass
 		static const uint IsSecunda = (1 << 14);
 		static const uint ProjectedTextureIsSRGB = (1 << 12);
 		static const uint WaterFlowmapAtlas = (1 << 15);
@@ -120,18 +121,17 @@ namespace Permutation
 	static uint ExtraShaderDescriptor;
 	static uint ExtraFeatureDescriptor;
 #else
-	ORG_SHARED_CBUFFER(PerShader, Permutation, 4)
+	cbuffer PerShader : register(b4)
 	{
 		uint NSCB(Permutation, VertexShaderDescriptor);
 		uint NSCB(Permutation, PixelShaderDescriptor);
 		uint NSCB(Permutation, ExtraShaderDescriptor);
 		uint NSCB(Permutation, ExtraFeatureDescriptor);
 	};
-	ORG_SHARED_VIEW(Permutation)
-	ORG_SHARED_ALIAS(Permutation, Permutation, uint, VertexShaderDescriptor)
-	ORG_SHARED_ALIAS(Permutation, Permutation, uint, PixelShaderDescriptor)
-	ORG_SHARED_ALIAS(Permutation, Permutation, uint, ExtraShaderDescriptor)
-	ORG_SHARED_ALIAS(Permutation, Permutation, uint, ExtraFeatureDescriptor)
+	NSCB_ALIAS(Permutation, uint, VertexShaderDescriptor)
+	NSCB_ALIAS(Permutation, uint, PixelShaderDescriptor)
+	NSCB_ALIAS(Permutation, uint, ExtraShaderDescriptor)
+	NSCB_ALIAS(Permutation, uint, ExtraFeatureDescriptor)
 #endif  // DCLF_PULLED_ROWS
 
 #if !defined(ORG_LATCHED_PERMUTATION)

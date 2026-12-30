@@ -40,9 +40,7 @@ void DCLFRowStatics(uint4 a_rows)
 {
 	DCLFPipelineRowAddress = a_rows.xy;
 	DCLFMaterialRowAddress.ref = a_rows.zw;
-	DCLFPerTechniqueStatics();
 	DCLFPerMaterialStatics();
-	DCLFPerGeometryStatics();
 	DCLFPermutationStatics();
 }
 
@@ -155,6 +153,7 @@ VS_OUTPUT main(uint index : SV_VertexID)
 #	if defined(TREE_WIND_VS)
 	DCLFVertexIndex = index;
 #	endif
+	DCLFVertexObjectStatics();
 	return DCLFShade(DCLFPulledInput(index, first, second));
 }
 #elif defined(LIGHTING_ORG)

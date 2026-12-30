@@ -193,16 +193,12 @@ void LightLimitFix::DrawDebugSection()
 
 	{
 		const char* comboOptions[] = {
-			T(TKEY("lights_vis_mode_light_limit"), "Light Limit"),
-			T(TKEY("lights_vis_mode_strict_lights"), "Strict Lights Count"),
 			T(TKEY("lights_vis_mode_clustered_lights"), "Clustered Lights Count"),
 			T(TKEY("lights_vis_mode_shadow_mask"), "Shadow Mask")
 		};
-		ImGui::Combo(T(TKEY("lights_vis_mode"), "Lights Visualisation Mode"), (int*)&settings.LightsVisualisationMode, comboOptions, 4);
+		ImGui::Combo(T(TKEY("lights_vis_mode"), "Lights Visualisation Mode"), (int*)&settings.LightsVisualisationMode, comboOptions, 2);
 		if (auto _tt = Util::HoverTooltipWrapper()) {
 			ImGui::Text("%s", T(TKEY("lights_vis_mode_tooltip"),
-								  " - Visualise the light limit. Red when the \"strict\" light limit is reached (portal-strict lights).\n"
-								  " - Visualise the number of strict lights.\n"
 								  " - Visualise the number of clustered lights.\n"
 								  " - Visualize the Shadow Mask.\n"));
 		}
@@ -272,6 +268,8 @@ void LightLimitFix::SaveSettings(json& o_json)
 void LightLimitFix::LoadSettings(json& o_json)
 {
 	settings = o_json;
+	// Older files hold 2 for the clustered lights and 3 for the shadow mask.
+	settings.LightsVisualisationMode &= 1u;
 }
 
 void LightLimitFix::RestoreDefaultSettings()

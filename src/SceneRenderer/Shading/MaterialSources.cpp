@@ -77,13 +77,4 @@ namespace SceneRenderer::MaterialSources
 		const auto technique = SIE::ShaderCache::GetLightingTechnique(a_passDescriptor);
 		return technique == Technique::Envmap || technique == Technique::MultilayerParallax || technique == Technique::Eye ? 1u << 4 : 0u;
 	}
-
-	void KeepUnreadFloats(const MaterialRecord& a_from, MaterialRecord& a_to)
-	{
-		if (a_from.kind != kMaterialKindLighting || a_to.kind != kMaterialKindLighting)
-			return;  // IBLParams is Lighting's
-		const auto& layout = LightingPSLayout();
-		for (std::uint32_t c = 0; c < layout.size[kPSIBLParams]; ++c)
-			a_to.ps.floats[layout.offset[kPSIBLParams] + c] = a_from.ps.floats[layout.offset[kPSIBLParams] + c];
-	}
 }

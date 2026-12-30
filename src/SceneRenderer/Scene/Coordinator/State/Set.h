@@ -23,10 +23,10 @@ namespace SceneRenderer::Scene
 		std::vector<const RE::BSGeometry*> setGeometry;  // per slot: the geometry its claim is published under. A layer has none
 		ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint32_t> setMemberSlot;
 		LogCursor setCursor;
-		static constexpr std::uint32_t kWaitSources = 4;
-		static constexpr std::uint8_t kWaitLookups = 1, kWaitShadow = 2, kWaitConstants = 4, kWaitFit = 8;
-		static constexpr std::uint8_t kWaitOther = 16;  // any source retakes it
-		std::array<std::uint64_t, kWaitSources> setReadiness{ ~0ull, ~0ull, ~0ull, ~0ull };
+		static constexpr std::uint32_t kWaitSources = 3;
+		static constexpr std::uint8_t kWaitLookups = 1, kWaitShadow = 2, kWaitFit = 4;  // 1 << its source
+		static constexpr std::uint8_t kWaitOther = 8;                                   // any source retakes it
+		std::array<std::uint64_t, kWaitSources> setReadiness{ ~0ull, ~0ull, ~0ull };
 		// Held so no other catalog can take its address.
 		std::shared_ptr<const PipelineCatalog> setReadinessCatalog;
 		std::vector<std::uint8_t> setWaitCause;

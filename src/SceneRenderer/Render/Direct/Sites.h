@@ -103,7 +103,8 @@ namespace SceneRenderer::Direct
 	/** @brief Whether a view's site draws in CPU mode. An epoch whose site is not live is not covered. */
 	bool ViewSiteLive(std::uint32_t a_view);
 
-	// The GPU-driven graph's forward family also goes through these sites, because ForwardSortCS can only order draws within a pipeline.
+	// The GPU-driven graph's forward family also goes through these sites, since a bucket's draws share one pipeline and forward draws need
+	// one order across pipelines.
 	// Its root states come from the CPU fade stage as an observer, and the GPU's events keep reporting visibility.
 	/** @brief Render thread. The frame's batches in either mode. Without them a GPU-driven forward epoch is not covered. */
 	const ViewBatchSet* ForwardBatches();
@@ -116,8 +117,8 @@ namespace SceneRenderer::Direct
 		FrameCounters sum;
 		std::uint32_t frames = 0;
 		std::array<std::uint32_t, static_cast<std::size_t>(Site::kCount)> siteRuns{}, siteEmpty{};  // siteEmpty: recorded sites that drew nothing
-		std::uint32_t unsortedForward = 0;  // forward sorts whose upload job failed
-		std::uint32_t forwardSkipped = 0;   // GPU-driven frames whose forward draws had no cull frame
+		std::uint32_t unsortedForward = 0;                                                          // forward sorts whose upload job failed
+		std::uint32_t forwardSkipped = 0;                                                           // GPU-driven frames whose forward draws had no cull frame
 		// Depth commits with focus targets, their mark views, and GPU-driven frames whose marks had no cull frame.
 		std::uint32_t focusMarkFrames = 0, focusMarkViews = 0, focusMarksSkipped = 0;
 		// CPU time of the render thread from FrameStart to FrameStart, and wall time.

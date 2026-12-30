@@ -68,7 +68,7 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			ShaderBindings::Latch bones;
 			ShaderBindings::Latch frame;  // the draw's FrameBuffer rows (ORG_SHARED_FRAMEBUFFER_AT)
 		};
-		static_assert(sizeof(UtilityBlock) == 40, "the scene builds' push block is 40 bytes");
+		static_assert(sizeof(UtilityBlock) == 36, "the scene builds' push block is 36 bytes");
 
 		struct Client : Family::ClientState<Run>
 		{
@@ -106,12 +106,12 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			std::shared_ptr<org::Buffer> buffer;
 			std::shared_ptr<const Draws::FrameBlockViews> blocks;
 
-			/** @brief The push block's shared handles. The draws read FrameBuffer and Permutation from their latch, so those two only name a block. */
+			/** @brief The push block's shared handles. The draws read FrameBuffer from their latch, so it only names a block. */
 			SharedConstants::Handles Handles() const
 			{
 				const auto at = [&](std::uint32_t a_register) { return blocks->indices[Draws::FrameBlockOrdinal(true, a_register)]; };
 				const auto sharedData = at(kSharedDataRegister);
-				return { .frameBuffer = sharedData, .sharedData = sharedData, .featureData = at(kFeatureDataRegister), .permutation = sharedData };
+				return { .frameBuffer = sharedData, .sharedData = sharedData, .featureData = at(kFeatureDataRegister) };
 			}
 		};
 

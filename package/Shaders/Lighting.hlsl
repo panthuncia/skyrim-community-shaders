@@ -35,7 +35,7 @@ uint PixelDescriptor()
 #endif
 }
 
-#if defined(DCLF_BINDLESS_DRAW)
+#if defined(DCLF_BINDLESS)
 // The draw's shadow lights (LightLimitFix.hlsli's ShadowBitMaskOf), which BuildDrawsCS selects by the bound alone. The engine gives them only
 // to a pass that may have deferred shadows (AE 107784's flag, AE 106516). A pass without its static bits drops them here, or a blended
 // object would take each light unshadowed.
@@ -206,12 +206,7 @@ static row_major float4x4 ViewProj = FrameBuffer::CameraViewProj;
 static float3 BonesPivot = FrameBuffer::CameraPosAdjust.xyz;
 static float3 PreviousBonesPivot = FrameBuffer::CameraPreviousPosAdjust.xyz;
 #	else
-cbuffer PerTechnique : register(b0)
-{
-	float4 HighDetailRange : packoffset(c0);  // loaded cells center in xy, size in zw
-};
-
-// The frame's fog, in a block of its own so that no technique row changes with the time of day.
+// The frame's values, the same for every draw.
 cbuffer DCLFFrameFog : register(b13)
 {
 	float4 FogParam : packoffset(c0);
@@ -220,6 +215,9 @@ cbuffer DCLFFrameFog : register(b13)
 	// The extras' frame inputs (LightingConstants.h, ExtrasFrame): the land blend's position in xy, and the ProjectedUV projection's rows.
 	float4 DCLFExtrasLandBlend : packoffset(c3);
 	row_major float4x4 DCLFExtrasProjection : packoffset(c4);
+	// LightingFrameVertex (LightingConstants.h).
+	float4 HighDetailRange : packoffset(c8);  // loaded cells center in xy, absolute, size in zw
+	float4 WorldMapOverlayParameters : packoffset(c9);
 };
 
 cbuffer PerMaterial : register(b1)
@@ -227,13 +225,6 @@ cbuffer PerMaterial : register(b1)
 	float4 LeftEyeCenter : packoffset(c0);
 	float4 RightEyeCenter : packoffset(c1);
 	float4 TexcoordOffset : packoffset(c2);
-};
-
-cbuffer PerGeometry : register(b2)
-{
-	float4 EyePosition : packoffset(c6);
-	float IndexScale : packoffset(c13);
-	float4 WorldMapOverlayParameters : packoffset(c14);
 };
 
 #		if !defined(__spirv__)
@@ -252,15 +243,6 @@ cbuffer VS_PerFrame : register(b12)
 #	endif  // LIGHTING_ORG
 
 #	if defined(DCLF_BINDLESS)
-// The placement holds both worlds absolute. `precise` keeps the depth and colour epochs and the native draws the same to the bit.
-#		define DCLF_VS_WORLD float3x4(                                               \
-			DCLFPlacements[DCLFObjectIndex].World[0] - float4(0, 0, 0, BonesPivot.x), \
-			DCLFPlacements[DCLFObjectIndex].World[1] - float4(0, 0, 0, BonesPivot.y), \
-			DCLFPlacements[DCLFObjectIndex].World[2] - float4(0, 0, 0, BonesPivot.z))
-#		define DCLF_VS_PREVIOUS_WORLD float3x4(                                                      \
-			DCLFPlacements[DCLFObjectIndex].PreviousWorld[0] - float4(0, 0, 0, PreviousBonesPivot.x), \
-			DCLFPlacements[DCLFObjectIndex].PreviousWorld[1] - float4(0, 0, 0, PreviousBonesPivot.y), \
-			DCLFPlacements[DCLFObjectIndex].PreviousWorld[2] - float4(0, 0, 0, PreviousBonesPivot.z))
 // Per object: the landscape blend parameters (MTLand) and the ProjectedUV matrix come from the object's extras rows, completed from the
 // frame's inputs as the engine's SetupGeometry makes them. An object without extras points at row 0, which nothing reads for it.
 float4 DCLFLandBlendParamsOf(uint a_object)
@@ -284,30 +266,26 @@ float3x4 DCLFTextureProjOf(uint a_object)
 	const float4x4 columns = transpose(product);
 	return float3x4(columns[0], columns[1], columns[2]);
 }
-#		if defined(DCLF_PULLED)
+// `precise` keeps the depth and colour epochs and the native draws the same to the bit.
 static precise float3x4 World;
 static precise float3x4 PreviousWorld;
 static float4 TreeParams;
 static float2 WindTimers;
 static float4 LandBlendParams;
 static row_major float3x4 TextureProj;
+// Called by each main once it knows its object. The placement holds both worlds absolute.
 void DCLFVertexObjectStatics()
 {
-	World = DCLF_VS_WORLD;
-	PreviousWorld = DCLF_VS_PREVIOUS_WORLD;
+	const DCLFPlacement placement = DCLFPlacements[DCLFObjectIndex];
+	World = float3x4(placement.World[0] - float4(0, 0, 0, BonesPivot.x), placement.World[1] - float4(0, 0, 0, BonesPivot.y),
+		placement.World[2] - float4(0, 0, 0, BonesPivot.z));
+	PreviousWorld = float3x4(placement.PreviousWorld[0] - float4(0, 0, 0, PreviousBonesPivot.x),
+		placement.PreviousWorld[1] - float4(0, 0, 0, PreviousBonesPivot.y), placement.PreviousWorld[2] - float4(0, 0, 0, PreviousBonesPivot.z));
 	TreeParams = DCLFTreeParamsOf(DCLFObjectIndex);
 	WindTimers = DCLFWindTimersOf(DCLFObjectIndex);
 	LandBlendParams = DCLFLandBlendParamsOf(DCLFObjectIndex);
 	TextureProj = DCLFTextureProjOf(DCLFObjectIndex);
 }
-#		else
-static precise float3x4 World = DCLF_VS_WORLD;
-static precise float3x4 PreviousWorld = DCLF_VS_PREVIOUS_WORLD;
-static float4 TreeParams = DCLFTreeParamsOf(DCLFObjectIndex);
-static float2 WindTimers = DCLFWindTimersOf(DCLFObjectIndex);
-static float4 LandBlendParams = DCLFLandBlendParamsOf(DCLFObjectIndex);
-static row_major float3x4 TextureProj = DCLFTextureProjOf(DCLFObjectIndex);
-#		endif
 #	endif  // DCLF_BINDLESS
 
 #	if defined(TREE_ANIM)
@@ -374,7 +352,9 @@ VS_OUTPUT DCLFShade(VS_INPUT input)
 	}
 #	endif
 #	if defined(LODLANDNOISE) || defined(LODLANDSCAPE)
-#		if defined(DCLF_BINDLESS)
+#		if defined(WORLD_MAP) && defined(DCLF_BINDLESS)
+	// The world map has no loaded land to make room for.
+#		elif defined(DCLF_BINDLESS)
 	// DCLF keeps HighDetailRange's centre absolute, so the Z-prepass and the colour pass lower the same vertices.
 	inputPosition = LodLandscape::AdjustLodLandscapeVertexPositionMS(inputPosition, float4x4(World, float4(0, 0, 0, 1)), HighDetailRange - float4(BonesPivot.xy, 0, 0));
 #		else
@@ -624,7 +604,6 @@ static const bool PBRTextures = false;
 #	endif
 
 #	if defined(LIGHTING_ORG)
-#		include "SceneRenderer/LightingOrgTextures.hlsli"
 static float4 FogColor = LightingDraw.PSTechnique[0];
 static float4 ColourOutputClamp = LightingDraw.PSTechnique[1];
 static float4 VPOSOffset = LightingDraw.PSTechnique[2];
@@ -695,16 +674,21 @@ static float4 ProjectedGlintParameters = LightingDraw.MaterialObject[2];
 #	endif  // LIGHTING_ORG
 #endif      // PSHADER
 
-#if defined(PSHADER) && !defined(LIGHTING_ORG)
-// These stay in this file: Drawcall Limit Fix rewrites their lines for its own builds (PulledSource.cpp).
-SamplerState SampTerrainParallaxSampler : register(s1);
+#if defined(PSHADER)
+// The menu build reads its draw's latch instead (LightingOrgBindings.hlsli).
+#	if !defined(LIGHTING_ORG)
+#		define LIGHTING_SRV(T, N, R) T N : register(t##R);
+#		define LIGHTING_SAMPLER(T, N, R) T N : register(s##R);
+#	endif
+// These stay in this file, one to a line: Drawcall Limit Fix rewrites them for its pulled builds (PulledSource.cpp).
+LIGHTING_SAMPLER(SamplerState, SampTerrainParallaxSampler, 1)
 #	if defined(DCLF_BINDLESS)
-SamplerState SampTerrainVTSampler : register(s7);  // EvaluateTechnique's kTerrainVTSamplerSlot
+LIGHTING_SAMPLER(SamplerState, SampTerrainVTSampler, 7)  // EvaluateTechnique's kTerrainVTSamplerSlot
 #	endif
 
 #	if defined(LANDSCAPE)
 
-SamplerState SampColorSampler : register(s0);
+LIGHTING_SAMPLER(SamplerState, SampColorSampler, 0)
 
 #		define SampLandColor2Sampler SampColorSampler
 #		define SampLandColor3Sampler SampColorSampler
@@ -726,183 +710,180 @@ SamplerState SampColorSampler : register(s0);
 
 #	else
 
-SamplerState SampColorSampler : register(s0);
+LIGHTING_SAMPLER(SamplerState, SampColorSampler, 0)
 
 #		define SampNormalSampler SampColorSampler
 
 #		if defined(MODELSPACENORMALS) && !defined(LODLANDNOISE)
-SamplerState SampSpecularSampler : register(s2);
+LIGHTING_SAMPLER(SamplerState, SampSpecularSampler, 2)
 #		endif
 #		if defined(FACEGEN)
-SamplerState SampTintSampler : register(s3);
-SamplerState SampDetailSampler : register(s4);
+LIGHTING_SAMPLER(SamplerState, SampTintSampler, 3)
+LIGHTING_SAMPLER(SamplerState, SampDetailSampler, 4)
 #		elif defined(PARALLAX)
-SamplerState SampParallaxSampler : register(s3);
+LIGHTING_SAMPLER(SamplerState, SampParallaxSampler, 3)
 #		elif defined(PROJECTED_UV) && !defined(SPARKLE)
-SamplerState SampProjDiffuseSampler : register(s3);
+LIGHTING_SAMPLER(SamplerState, SampProjDiffuseSampler, 3)
 #		endif
 
 #		if (defined(ENVMAP) || defined(MULTI_LAYER_PARALLAX) || defined(SNOW_FLAG) || defined(EYE)) && !defined(FACEGEN)
-SamplerState SampEnvSampler : register(s4);
-SamplerState SampEnvMaskSampler : register(s5);
+LIGHTING_SAMPLER(SamplerState, SampEnvSampler, 4)
+LIGHTING_SAMPLER(SamplerState, SampEnvMaskSampler, 5)
 #		endif
 
 #		if defined(TRUE_PBR) && !defined(FACEGEN)
-SamplerState SampParallaxSampler : register(s4);
+LIGHTING_SAMPLER(SamplerState, SampParallaxSampler, 4)
 #		endif
 #		if defined(TRUE_PBR)
-SamplerState SampRMAOSSampler : register(s5);
+LIGHTING_SAMPLER(SamplerState, SampRMAOSSampler, 5)
 #		endif
 
-SamplerState SampGlowSampler : register(s6);
+LIGHTING_SAMPLER(SamplerState, SampGlowSampler, 6)
 
 #		if defined(PROJECTED_MLP)
 // The inner layer shares the diffuse texture's material clamp and filtering.
 #			define SampLayerSampler SampColorSampler
-SamplerState SampProjNormalSampler : register(s8);
+LIGHTING_SAMPLER(SamplerState, SampProjNormalSampler, 8)
 #		elif defined(MULTI_LAYER_PARALLAX)
-SamplerState SampLayerSampler : register(s8);
+LIGHTING_SAMPLER(SamplerState, SampLayerSampler, 8)
 #		elif defined(PROJECTED_UV) && !defined(SPARKLE)
-SamplerState SampProjNormalSampler : register(s8);
+LIGHTING_SAMPLER(SamplerState, SampProjNormalSampler, 8)
 #		endif
 
-SamplerState SampBackLightSampler : register(s9);
+LIGHTING_SAMPLER(SamplerState, SampBackLightSampler, 9)
 
 #		if defined(PROJECTED_UV)
-SamplerState SampProjDetailSampler : register(s10);
+LIGHTING_SAMPLER(SamplerState, SampProjDetailSampler, 10)
 #		endif
 
-SamplerState SampCharacterLightProjNoiseSampler : register(s11);
-SamplerState SampRimSoftLightWorldMapOverlaySampler : register(s12);
+LIGHTING_SAMPLER(SamplerState, SampCharacterLightProjNoiseSampler, 11)
+LIGHTING_SAMPLER(SamplerState, SampRimSoftLightWorldMapOverlaySampler, 12)
 
 #		if defined(WORLD_MAP) && (defined(LODLANDSCAPE) || defined(LODLANDNOISE))
-SamplerState SampWorldMapOverlaySnowSampler : register(s13);
+LIGHTING_SAMPLER(SamplerState, SampWorldMapOverlaySnowSampler, 13)
 #		endif
 
 #	endif
 
 #	if defined(LODLANDNOISE)
-SamplerState SampLandLodNoiseSampler : register(s15);
+LIGHTING_SAMPLER(SamplerState, SampLandLodNoiseSampler, 15)
 #	endif
 
-SamplerState SampShadowMaskSampler : register(s14);
+LIGHTING_SAMPLER(SamplerState, SampShadowMaskSampler, 14)
 
 #	if defined(LANDSCAPE)
 
-Texture2D<float4> TexColorSampler : register(t0);
-Texture2D<float4> TexLandColor2Sampler : register(t1);
-Texture2D<float4> TexLandColor3Sampler : register(t2);
-Texture2D<float4> TexLandColor4Sampler : register(t3);
-Texture2D<float4> TexLandColor5Sampler : register(t4);
-Texture2D<float4> TexLandColor6Sampler : register(t5);
-Texture2D<float4> TexNormalSampler : register(t7);
-Texture2D<float4> TexLandNormal2Sampler : register(t8);
-Texture2D<float4> TexLandNormal3Sampler : register(t9);
-Texture2D<float4> TexLandNormal4Sampler : register(t10);
-Texture2D<float4> TexLandNormal5Sampler : register(t11);
-Texture2D<float4> TexLandNormal6Sampler : register(t12);
+LIGHTING_SRV(Texture2D<float4>, TexColorSampler, 0)
+LIGHTING_SRV(Texture2D<float4>, TexLandColor2Sampler, 1)
+LIGHTING_SRV(Texture2D<float4>, TexLandColor3Sampler, 2)
+LIGHTING_SRV(Texture2D<float4>, TexLandColor4Sampler, 3)
+LIGHTING_SRV(Texture2D<float4>, TexLandColor5Sampler, 4)
+LIGHTING_SRV(Texture2D<float4>, TexLandColor6Sampler, 5)
+LIGHTING_SRV(Texture2D<float4>, TexNormalSampler, 7)
+LIGHTING_SRV(Texture2D<float4>, TexLandNormal2Sampler, 8)
+LIGHTING_SRV(Texture2D<float4>, TexLandNormal3Sampler, 9)
+LIGHTING_SRV(Texture2D<float4>, TexLandNormal4Sampler, 10)
+LIGHTING_SRV(Texture2D<float4>, TexLandNormal5Sampler, 11)
+LIGHTING_SRV(Texture2D<float4>, TexLandNormal6Sampler, 12)
 
-Texture2D<float4> TexLandTHDisp0Sampler : register(t92);
-Texture2D<float4> TexLandTHDisp1Sampler : register(t93);
-Texture2D<float4> TexLandTHDisp2Sampler : register(t94);
-Texture2D<float4> TexLandTHDisp3Sampler : register(t95);
-Texture2D<float4> TexLandTHDisp4Sampler : register(t96);
-Texture2D<float4> TexLandTHDisp5Sampler : register(t97);
+LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp0Sampler, 92)
+LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp1Sampler, 93)
+LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp2Sampler, 94)
+LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp3Sampler, 95)
+LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp4Sampler, 96)
+LIGHTING_SRV(Texture2D<float4>, TexLandTHDisp5Sampler, 97)
 
 #		if defined(TRUE_PBR)
 
-Texture2D<float4> TexLandDisplacement0Sampler : register(t80);
-Texture2D<float4> TexLandDisplacement1Sampler : register(t81);
-Texture2D<float4> TexLandDisplacement2Sampler : register(t82);
-Texture2D<float4> TexLandDisplacement3Sampler : register(t83);
-Texture2D<float4> TexLandDisplacement4Sampler : register(t84);
-Texture2D<float4> TexLandDisplacement5Sampler : register(t85);
+LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement0Sampler, 80)
+LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement1Sampler, 81)
+LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement2Sampler, 82)
+LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement3Sampler, 83)
+LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement4Sampler, 84)
+LIGHTING_SRV(Texture2D<float4>, TexLandDisplacement5Sampler, 85)
 
-Texture2D<float4> TexRMAOSSampler : register(t86);
-Texture2D<float4> TexLandRMAOS2Sampler : register(t87);
-Texture2D<float4> TexLandRMAOS3Sampler : register(t88);
-Texture2D<float4> TexLandRMAOS4Sampler : register(t89);
-Texture2D<float4> TexLandRMAOS5Sampler : register(t90);
-Texture2D<float4> TexLandRMAOS6Sampler : register(t91);
+LIGHTING_SRV(Texture2D<float4>, TexRMAOSSampler, 86)
+LIGHTING_SRV(Texture2D<float4>, TexLandRMAOS2Sampler, 87)
+LIGHTING_SRV(Texture2D<float4>, TexLandRMAOS3Sampler, 88)
+LIGHTING_SRV(Texture2D<float4>, TexLandRMAOS4Sampler, 89)
+LIGHTING_SRV(Texture2D<float4>, TexLandRMAOS5Sampler, 90)
+LIGHTING_SRV(Texture2D<float4>, TexLandRMAOS6Sampler, 91)
 
 #		endif
 
 #	else
 
-Texture2D<float4> TexColorSampler : register(t0);
-Texture2D<float4> TexNormalSampler : register(t1);  // normal in xyz, glossiness in w if not modelspacenormal
+LIGHTING_SRV(Texture2D<float4>, TexColorSampler, 0)
+LIGHTING_SRV(Texture2D<float4>, TexNormalSampler, 1)  // normal in xyz, glossiness in w if not modelspacenormal
 
 #		if defined(MODELSPACENORMALS) && !defined(LODLANDNOISE)
-Texture2D<float4> TexSpecularSampler : register(t2);
+LIGHTING_SRV(Texture2D<float4>, TexSpecularSampler, 2)
 #		endif
 #		if defined(FACEGEN)
-Texture2D<float4> TexTintSampler : register(t3);
-Texture2D<float4> TexDetailSampler : register(t4);
+LIGHTING_SRV(Texture2D<float4>, TexTintSampler, 3)
+LIGHTING_SRV(Texture2D<float4>, TexDetailSampler, 4)
 #		elif defined(PARALLAX)
-Texture2D<float4> TexParallaxSampler : register(t3);
+LIGHTING_SRV(Texture2D<float4>, TexParallaxSampler, 3)
 #		elif defined(PROJECTED_UV) && !defined(SPARKLE)
-Texture2D<float4> TexProjDiffuseSampler : register(t3);
+LIGHTING_SRV(Texture2D<float4>, TexProjDiffuseSampler, 3)
 #		endif
 
 #		if (defined(ENVMAP) || defined(MULTI_LAYER_PARALLAX) || defined(SNOW_FLAG) || defined(EYE)) && !defined(FACEGEN)
-TextureCube<float4> TexEnvSampler : register(t4);
-Texture2D<float4> TexEnvMaskSampler : register(t5);
+LIGHTING_SRV(TextureCube<float4>, TexEnvSampler, 4)
+LIGHTING_SRV(Texture2D<float4>, TexEnvMaskSampler, 5)
 #		endif
 
 #		if defined(TRUE_PBR) && !defined(FACEGEN)
-Texture2D<float4> TexParallaxSampler : register(t4);
+LIGHTING_SRV(Texture2D<float4>, TexParallaxSampler, 4)
 #		endif
 #		if defined(TRUE_PBR)
-Texture2D<float4> TexRMAOSSampler : register(t5);
+LIGHTING_SRV(Texture2D<float4>, TexRMAOSSampler, 5)
 #		endif
 
-Texture2D<float4> TexGlowSampler : register(t6);
+LIGHTING_SRV(Texture2D<float4>, TexGlowSampler, 6)
 
 #		if defined(PROJECTED_MLP)
-Texture2D<float4> TexLayerSampler : register(t7);  // ExtendedMaterials::SetupMaterial, Integrations/ExtendedMaterials/ProjectedMultilayer.cpp
-Texture2D<float4> TexProjNormalSampler : register(t8);
+LIGHTING_SRV(Texture2D<float4>, TexLayerSampler, 7)  // ExtendedMaterials::SetupMaterial, Integrations/ExtendedMaterials/ProjectedMultilayer.cpp
+LIGHTING_SRV(Texture2D<float4>, TexProjNormalSampler, 8)
 #		elif defined(MULTI_LAYER_PARALLAX)
-Texture2D<float4> TexLayerSampler : register(t8);
+LIGHTING_SRV(Texture2D<float4>, TexLayerSampler, 8)
 #		elif defined(PROJECTED_UV) && !defined(SPARKLE)
-Texture2D<float4> TexProjNormalSampler : register(t8);
+LIGHTING_SRV(Texture2D<float4>, TexProjNormalSampler, 8)
 #		endif
 
-Texture2D<float4> TexBackLightSampler : register(t9);
+LIGHTING_SRV(Texture2D<float4>, TexBackLightSampler, 9)
 
 #		if defined(PROJECTED_UV)
-Texture2D<float4> TexProjDetail : register(t10);
+LIGHTING_SRV(Texture2D<float4>, TexProjDetail, 10)
 #		endif
 
-Texture2D<float4> TexCharacterLightProjNoiseSampler : register(t11);
+LIGHTING_SRV(Texture2D<float4>, TexCharacterLightProjNoiseSampler, 11)
+#		if defined(DCLF_BINDLESS)
 // The character light's noise under DCLF. The engine binds it at t11, but it is a render target that alternates every frame: the frame record
 // gives it, not the material row.
-Texture2D<float4> DCLFCharacterLightNoise : register(t125);
-Texture2D<float4> TexRimSoftLightWorldMapOverlaySampler : register(t12);
+LIGHTING_SRV(Texture2D<float4>, DCLFCharacterLightNoise, 125)
+#		endif
+LIGHTING_SRV(Texture2D<float4>, TexRimSoftLightWorldMapOverlaySampler, 12)
 
 #		if defined(WORLD_MAP) && (defined(LODLANDSCAPE) || defined(LODLANDNOISE))
-Texture2D<float4> TexWorldMapOverlaySnowSampler : register(t13);
+LIGHTING_SRV(Texture2D<float4>, TexWorldMapOverlaySnowSampler, 13)
 #		endif
 
 #	endif
 
 #	if defined(LODLANDNOISE)
-Texture2D<float4> TexLandLodNoiseSampler : register(t15);
+LIGHTING_SRV(Texture2D<float4>, TexLandLodNoiseSampler, 15)
 #	endif
 
-Texture2D<float4> TexShadowMaskSampler : register(t14);
+LIGHTING_SRV(Texture2D<float4>, TexShadowMaskSampler, 14)
 
 #	if defined(SKIN) && defined(CS_SKIN)
-Texture2D<float4> TexSkinExtraSampler : register(t71);
-Texture2D<float4> TexSkinWetnessSampler : register(t74);
+LIGHTING_SRV(Texture2D<float4>, TexSkinExtraSampler, 71)
+LIGHTING_SRV(Texture2D<float4>, TexSkinWetnessSampler, 74)
 #	endif
+#endif
 
-cbuffer PerTechnique : register(b0)
-{
-	float4 FogColor : packoffset(c0);           // Color in xyz, invFrameBufferRange in w
-	float4 ColourOutputClamp : packoffset(c1);  // fLightingOutputColourClampPostLit in x, fLightingOutputColourClampPostEnv in y, fLightingOutputColourClampPostSpec in z
-	float4 VPOSOffset : packoffset(c2);         // ???
-};
-
+#if defined(PSHADER) && !defined(LIGHTING_ORG)
 cbuffer PerMaterial : register(b1)
 {
 	float4 LODTexParams : packoffset(c0);  // TerrainTexOffset in xy, LodBlendingEnabled in z
@@ -969,16 +950,6 @@ StructuredBuffer<DCLFMaterialObject> DCLFMaterialObjects : register(t28);
 #		define ProjectedGlintParameters DCLF_MATERIAL_OBJECT.GlintParameters
 #	endif
 
-cbuffer PerGeometry : register(b2)
-{
-	float4 ShadowLightMaskSelect : packoffset(c2);
-	float AlphaTestRef : packoffset(c4);
-	float4 SSRParams : packoffset(c7);
-	float4 WorldMapOverlayParametersPS : packoffset(c8);
-	float4 PointLightPosition[7] : packoffset(c15);  // point light radius in w
-	float4 PointLightColor[7] : packoffset(c22);
-	float2 NumLightNumShadowLight : packoffset(c29);
-};
 #endif  // !LIGHTING_ORG
 
 #ifdef PSHADER
@@ -991,15 +962,15 @@ cbuffer DCLFFrameLighting : register(b13)
 	float3 DirLightColor : packoffset(c1);
 	row_major float3x4 DirectionalAmbient : packoffset(c2);
 	float4 AmbientSpecularTintAndFresnelPower : packoffset(c5);  // Fresnel power in z, color in xyz
-	// LodFadeFrame: what BSFadeNode::OnVisible's fade value and GetRenderPasses' fade read.
-	float4 DCLFLodFadeEye : packoffset(c6);          // the main camera's world position, its lodAdjust in w
-	float4 DCLFLodFadeThresholds : packoffset(c7);   // specular start and end, envmap start and end
-	float4 DCLFLodFadeMetric : packoffset(c8);       // metric scale, default scale, the override metric, 1 when overridden
-	float4 DCLFLodFadeDivisors[4] : packoffset(c9);  // per LOD type
-	float4 DCLFLodFadeState : packoffset(c13);       // x: 1 when the engine updates the metric at all (else the property's fades stand)
-	uint4 DCLFViewBits : packoffset(c14);            // x: the view's bits (FrameSlots.h, kViewBitsPixelFrameOffset); 0 for the main view
+	// c6 to c13 are PixelRowsCS's (DCLFLodFadeFrameData).
+	uint4 DCLFViewBits : packoffset(c14);  // x: the view's bits (FrameSlots.h, kViewBitsPixelFrameOffset); 0 for the main view
 	// ProjectedUVParams3 (LightingConstants.h, ExtrasFrame): the two tilings, 0, the projected-normals switch.
 	float4 DCLFExtrasProjectedGlobals : packoffset(c16);
+	// LightingFramePixel (LightingConstants.h).
+	float4 SSRParams : packoffset(c22);   // the smoothstep's edges in xy
+	float4 VPOSOffset : packoffset(c23);  // the shadow mask's inverse size in xy
+	float4 WorldMapOverlayParametersPS : packoffset(c24);
+	float4 FogColor : packoffset(c25);  // color in xyz, invFrameBufferRange in w
 };
 
 // The object's row, written once a frame (Features/Fades' PixelRowsCS). A LOD cross-fade's copy (bit 30) takes the row's copy alpha.
@@ -1009,36 +980,19 @@ float4 DCLFPixelMaterialData(DCLFPixelObjectRow a_row)
 {
 	return float4(a_row.MaterialData.xy, DCLF_PS_CROSSFADE_COPY ? a_row.CopyAlpha : a_row.MaterialData.z, a_row.MaterialData.w);
 }
-#		if defined(DCLF_PULLED)
+// DCLFPixelObjectStatics.
 static float4 MaterialData;
 static float3 EmitColor;
 static float DCLFSSRSpecular;
 static float4 ProjectedUVParams;
 static float4 ProjectedUVParams2;
 static float4 ProjectedUVParams3;
-#		else
-static const DCLFPixelObjectRow DCLFPixelRow = DCLF_PIXEL_ROW;
-static float4 MaterialData = DCLFPixelMaterialData(DCLFPixelRow);
-static float3 EmitColor = DCLFPixelRow.EmitColorSSR.xyz;
-static float DCLFSSRSpecular = DCLFPixelRow.EmitColorSSR.w;
-static float4 ProjectedUVParams = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 4];
-static float4 ProjectedUVParams2 = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 5];
-static float4 ProjectedUVParams3 = DCLFExtrasProjectedGlobals;
-#		endif
+static float AlphaTestRefRS;
 #		define DCLF_SSR_SPECULAR DCLFSSRSpecular
 #	else
 #		define DCLF_SSR_SPECULAR SSRParams.w
-#	endif  // DCLF_BINDLESS
-
-#	if defined(DCLF_BINDLESS_DRAW)
-#		if defined(DCLF_PULLED)
-static float AlphaTestRefRS;  // DCLFPixelObjectStatics
-#		else
-static const float AlphaTestRefRS = DCLFPixelRow.AlphaTestRef;
-#		endif
-#	else
 static float AlphaTestRefRS = LightingDraw.AlphaTestRefRS;
-#	endif  // DCLF_BINDLESS_DRAW
+#	endif  // DCLF_BINDLESS
 
 float GetSoftLightMultiplier(float angle)
 {
@@ -1274,7 +1228,7 @@ float3 GetWorldMapBaseColor(float3 sampledBaseColor, float3 workingBaseColor, fl
 
 #	if defined(EMAT)
 #		if defined(LANDSCAPE) && defined(DCLF_BINDLESS)
-// Terrain Helper's height map flags, per material. Set before anything reads them.
+// Terrain Helper's height map flags, per material (DCLFPixelObjectStatics).
 static uint DCLFTerrainHelperFlags;
 static const uint kDCLFMaterialFeatureFlags = 984;  // Mirrors kMaterialRowHeader + offsetof(MaterialRowHeader, featureFlags)
 #			define TERRAIN_HELPER_FLAGS DCLFTerrainHelperFlags
@@ -1312,7 +1266,7 @@ uint2 DCLFMeshHeightBounds()
 #		include "LightLimitFix/LightLimitFix.hlsli"
 #	endif
 
-#	if defined(DCLF_BINDLESS_DRAW) && !defined(LIGHT_LIMIT_FIX) && !defined(LOD) && !defined(DCLF_DEPTH_ONLY)
+#	if defined(DCLF_BINDLESS) && !defined(LIGHT_LIMIT_FIX) && !defined(LOD) && !defined(DCLF_DEPTH_ONLY)
 // The point lights come from the frame's table, not the pipeline's PerGeometry.
 #		define DCLF_POINT_LIGHTS
 #		include "Common/DCLFPointLights.hlsli"
@@ -1535,7 +1489,7 @@ WetnessEffects::WallRainState EvaluateWallRain(PS_INPUT input, float3 vertexNorm
 // DCLF's colour builds test EQUAL against its Z-prepass and write no depth. Without the attribute a stage that may write memory (texture
 // streaming's feedback) is tested after shading. A pipeline that writes depth and may drop fragments (DCLF_LATE_DEPTH) keeps the late test,
 // or a dropped fragment would write depth.
-#	if defined(DCLF_ORG) && !defined(DCLF_DEPTH_ONLY) && !defined(DCLF_LATE_DEPTH)
+#	if defined(DCLF_BINDLESS) && !defined(DCLF_DEPTH_ONLY) && !defined(DCLF_LATE_DEPTH)
 #		define DCLF_EARLY_DEPTH 1
 #	else
 #		define DCLF_EARLY_DEPTH 0
@@ -1883,6 +1837,28 @@ uint4 DCLFTerrainBakePS(PS_INPUT input)
 #		endif
 #	endif
 
+#	if defined(DCLF_BINDLESS)
+// The per-object values, and the per-material ones outside PerMaterial. Called by each main once it knows its object and rows.
+void DCLFPixelObjectStatics()
+{
+	const DCLFPixelObjectRow row = DCLF_PIXEL_ROW;
+	MaterialData = DCLFPixelMaterialData(row);
+	EmitColor = row.EmitColorSSR.xyz;
+	DCLFSSRSpecular = row.EmitColorSSR.w;
+	ProjectedUVParams = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 4];
+	ProjectedUVParams2 = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 5];
+	ProjectedUVParams3 = DCLFExtrasProjectedGlobals;
+	AlphaTestRefRS = row.AlphaTestRef;
+#		if defined(EMAT) && defined(LANDSCAPE)
+#			if defined(DCLF_PULLED)
+	DCLFTerrainHelperFlags = DCLFRowUint(DCLFMaterialRowAddress, kDCLFMaterialFeatureFlags);
+#			else
+	DCLFTerrainHelperFlags = DeviceLoad(uint, DeviceRefAdd(DCLFMaterialRowRef(DCLFMaterialRowAddress), kDCLFMaterialFeatureFlags), 4);
+#			endif
+#		endif
+}
+#	endif
+
 #	if defined(DCLF_PULLED)
 PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #	else
@@ -1894,8 +1870,8 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 {
 	PS_OUTPUT psout;
 
-#	if defined(EMAT) && defined(LANDSCAPE) && defined(DCLF_BINDLESS) && !defined(DCLF_PULLED)
-	DCLFTerrainHelperFlags = DeviceLoad(uint, DeviceRefAdd(DCLFMaterialRowRef(DCLFMaterialRowAddress), kDCLFMaterialFeatureFlags), 4);
+#	if defined(DCLF_BINDLESS) && !defined(DCLF_PULLED)
+	DCLFPixelObjectStatics();
 #	endif
 
 #	if defined(DEFERRED)
@@ -2711,9 +2687,12 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	const DCLFPointLightSelection dclfPointLights = DCLFSelectPointLights(DCLFShadowLightMask(), DCLFPlacements[DCLFObjectIndex].Bound);
 	uint numLights = dclfPointLights.Count;
 	uint numShadowLights = dclfPointLights.ShadowCount;
-#	else
+#	elif defined(LIGHTING_ORG)
 	uint numLights = min(7, uint(NumLightNumShadowLight.x));
 	uint numShadowLights = min(4, uint(NumLightNumShadowLight.y));
+#	else
+	// Light Limit Fix's lists have them, and a LOD object has none.
+	const uint numShadowLights = 0;
 #	endif
 
 #	if defined(MODELSPACENORMALS) && !defined(SKINNED)
@@ -4599,10 +4578,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 
 #	if defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
 	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation) {
-		// The modes of the engine's own light list, which no draw has.
-		if (SharedData::lightLimitFixSettings.LightsVisualisationMode < 2) {
-			psout.Diffuse.xyz = Color::TurboColormap(0.0);
-		} else if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 2) {
+		if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 0) {
 			psout.Diffuse.xyz = Color::TurboColormap((float)numClusteredLights / MAX_CLUSTER_LIGHTS);
 		} else {
 			psout.Diffuse.xyz = shadowColor.xyz;
@@ -4704,7 +4680,11 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	normalAndSSR.z = 0.0;
 	normalAndSSR.w = DCLF_SSR_SPECULAR * smoothstep(SSRParams.x - 1e-5, SSRParams.y, normal.w);
 
+#		if defined(DCLF_BINDLESS)
+	const bool outputColorToAuxiliaryTarget = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::Forward) != 0;
+#		else
 	const bool outputColorToAuxiliaryTarget = SSRParams.z > 1e-5;
+#		endif
 	psout.NormalGlossiness = outputColorToAuxiliaryTarget ? psout.Diffuse : normalAndSSR;
 	psout.MotionVectors = outputColorToAuxiliaryTarget ? float4(1, 0, 0, 1) : float4(screenMotionVector, 0, 1);
 #	endif

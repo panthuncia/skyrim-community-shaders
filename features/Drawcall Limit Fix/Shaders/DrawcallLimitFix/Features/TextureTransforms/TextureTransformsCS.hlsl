@@ -4,6 +4,7 @@
 
 // Must match TextureTransformsPass.cpp's Constants.
 #include "Common/DeviceRef.hlsli"
+#include "SceneRenderer/BuildDrawsLatch.hlsli"
 
 cbuffer TextureTransformsConstants : register(b0)
 {
@@ -22,22 +23,18 @@ struct TextureTransformRow
 	float4 Values;
 };
 
-// BuildDrawsLatch words from GpuLayouts.h.
-static const uint kLatchStageWord = 300;        // Mirrors offsetof(BuildDrawsLatch, stageWord)
-static const uint kLatchMaterialRowsRef = 384;  // Mirrors offsetof(BuildDrawsLatch, materialRowsRef)
-static const uint kLatchAnimatedRowsRef = 392;  // Mirrors offsetof(BuildDrawsLatch, animatedRowsRef)
 // DrawPipelines.h's kMaterialRowBytes and kMaterialRowHeader.
 static const uint kMaterialRowBytes = 1024;  // Mirrors kMaterialRowBytes
 static const uint kMaterialRowHeader = 768;  // Mirrors kMaterialRowHeader
 static const uint kNoAnimatedRow = 0xFFFFFFFFu;
 
 [numthreads(64, 1, 1)] void main(uint3 id : SV_DispatchThreadID) {
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const uint transformsIndex = latch.Load(LatchOffset + kLatchStageWord);
+	const BuildDrawsLatch latch = BuildDrawsLatchAt(LatchIndex, LatchOffset);
+	const uint transformsIndex = latch.stageWord;
 	if (transformsIndex == 0)
 		return;  // no producer this frame, so the draws read the installed rows
-	const DeviceRef base = latch.Load2(LatchOffset + kLatchMaterialRowsRef);
-	const DeviceRef copyBase = latch.Load2(LatchOffset + kLatchAnimatedRowsRef);
+	const DeviceRef base = latch.materialRowsRef;
+	const DeviceRef copyBase = latch.animatedRowsRef;
 	StructuredBuffer<TextureTransformRow> transforms = ResourceDescriptorHeap[transformsIndex];
 	// Null refs make the counts 0. No early return on an `||`: AMD's RDNA2 compiler takes base.x as 0 past it (docs/development/shader-rules.md).
 	const bool rowsValid = !DeviceRefIsNull(base) && !DeviceRefIsNull(copyBase);

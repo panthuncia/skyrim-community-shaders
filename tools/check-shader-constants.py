@@ -4,11 +4,12 @@
 A compiler sees only its own side, so a number changed on one of them builds and draws wrong. This check reads both. It compares a scalar
 shader constant, or a define, with what the comment on its line, or on a line of its own right above, says it mirrors:
 
-    static const uint Segments = 64;       // Mirrors RealRain::kLayerSegments
-    static const uint kLatchCullEye = 368; // Mirrors offsetof(BuildDrawsLatch, cullEye)
+    static const uint Segments = 64;             // Mirrors RealRain::kLayerSegments
+    static const uint kDCLFRecordTextures = 224; // Mirrors offsetof(DrawBindings, textures)
 
 Also sizeof(T), an enumerator with its scope, and a sum or product of them. A size or an offset is what a static_assert in src/ says it is,
 with == and a number, so the C++ compiler has checked it. A name needs as much of its scope as tells it from others of other values.
+A shader file that a C++ file includes is one declaration for both, so its constants are the C++ side's and are compared with nothing.
 
 These are errors, so that no copy leaves the check without a word:
 
@@ -55,6 +56,7 @@ CPP_SCOPE = re.compile(r"\bnamespace\s+([\w:]+)\s*$|\b(?:struct|class|union)\s+(
 CPP_NAME = r"(?:(?:\w+::)+\w+|k[A-Z]\w*|[A-Z][A-Z0-9]*_[A-Z0-9_]+)\b(?!\(|::)"
 CPP_TERM = rf"(?:(?:sizeof|offsetof)\([\w:, ]+\)|{CPP_NAME})"
 MIRRORS = re.compile(rf"\bMirrors[ \t]+({CPP_TERM}(?:[ \t]*[-+*/][ \t]*(?:\d+\b|{CPP_TERM}))*)")
+SHADER_INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"\n]+\.hlsli)"', re.M)
 STATIC_ASSERT = re.compile(r"\bstatic_assert\s*\(")
 LAYOUT_FACT = re.compile(r"\s*\(*\s*(sizeof|offsetof)\s*\(\s*([\w:]+)\s*(?:,\s*([\w.\[\]]+)\s*)?\)\s*==\s*([^=]+?)\s*\Z", re.S)
 SHARED_NAME = re.compile(r"k[A-Z]\w*\Z")
@@ -83,8 +85,10 @@ def line_of(text, at):
 
 
 def read_cpp(path):
-    """A C++ file's constants, and the sizes and offsets its static_asserts state: ((sizeof or offsetof, field, scoped type), number)."""
-    code = strip_code(path.read_text(encoding="utf-8", errors="replace"))
+    """A C++ file's constants, those of the shader files it includes, and the sizes and offsets its static_asserts state:
+    ((sizeof or offsetof, field, scoped type), number)."""
+    source = path.read_text(encoding="utf-8", errors="replace")
+    code = strip_code(source)
     code = re.sub(r"^[ \t]*#[^\n]*(?:\\\n[^\n]*)*", lambda match: re.sub(r"[^\n]", " ", match[0]), code, flags=re.M)
     constants, facts = [], []
     # Each position's scopes, from the text in front of every opening brace.
@@ -111,6 +115,13 @@ def read_cpp(path):
         scope = scope_at(match.start())
         for name, text in declarators(match[1] or match[2]):
             constants.append(Constant(f"{scope}::{name}" if scope else name, text, path, line_of(code, match.start())))
+
+    for match in SHADER_INCLUDE.finditer(source):
+        # By line, since stripped code has its lines but not its columns.
+        line = line_of(source, match.start())
+        scope = scope_at(sum(len(text) + 1 for text in code.split("\n")[: line - 1]))
+        for constant in read_cpp((path.parent / match[1]).resolve())[0]:
+            constants.append(constant._replace(name=f"{scope}::{constant.name}" if scope else constant.name))
 
     for match in STATIC_ASSERT.finditer(code):
         condition = split_top(code[match.end() : matching(code, match.end() - 1) - 1])[0]
@@ -289,11 +300,13 @@ def main():
                 return only_value(cpp_values, [constant for constant in named(name) if constant != user])
             scopes.pop()
 
+    shared = {constant.path for found in cpp_by_name.values() for constant in found}
     hlsl, hlsl_by_name, markers = [], defaultdict(list), []
     roots = [ROOT / "package/Shaders", *sorted((ROOT / "features").glob("*/Shaders"))]
     for path in sorted(path for root in roots for path in root.rglob("*") if path.suffix in (".hlsl", ".hlsli") and LIBRARY not in path.parents):
         constants, file_markers = read_hlsl(path)
-        hlsl += constants
+        if path.resolve() not in shared:
+            hlsl += constants
         markers += file_markers
         for constant, _ in constants:
             hlsl_by_name[constant.name].append(constant)

@@ -346,7 +346,7 @@ namespace SceneRenderer
 			// Blended geometry and a fading pass (hint 9) draw after the deferred composite, as the engine's blended draw (AE 106585) does, with write
 			// mode 11. The engine never writes their depth, so faded actors rely on draw order to hide their own back parts. No fixed order hides
 			// both hair behind a head and a mouth inside it, so a fading part writes depth as its opaque pass would.
-			const bool fading = a_accumulated && a_accumulated->hint == kFadingHint && !a_layer;
+			const bool fading = a_accumulated && a_accumulated->blendFade && !a_layer;
 			const bool translucent = blending || a_property.materialAlpha < 1.0f || fading;
 			if (a_out.refraction) {
 				// Its state is set above. Alpha property not applied.

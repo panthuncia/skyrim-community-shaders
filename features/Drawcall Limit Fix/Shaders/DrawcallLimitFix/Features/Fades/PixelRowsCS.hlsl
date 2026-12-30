@@ -5,6 +5,7 @@
 
 #define DCLF_BINDLESS
 #include "Common/DCLFObjects.hlsli"
+#include "SceneRenderer/BuildDrawsLatch.hlsli"
 
 // Must match FadePixelRows.cpp's PixelRowsConstants.
 cbuffer PixelRowsConstants : register(b0)
@@ -16,8 +17,6 @@ cbuffer PixelRowsConstants : register(b0)
 	uint2 Padding;
 }
 
-// frameRowsRef, two words, and frameRowsCount.
-static const uint kLatchFrameRows = 356;                     // Mirrors offsetof(BuildDrawsLatch, frameRowsRef)
 static const uint kPixelObjectRowBytes = 48;                 // Mirrors kPixelObjectRowBytes: sizeof(DCLFPixelObjectRow)
 static const uint kPixelRowsGroups = 64;                     // Mirrors kPixelRowsGroups
 static const uint kDispatchThreads = 64 * kPixelRowsGroups;  // numthreads times the groups
@@ -25,9 +24,8 @@ static const uint kDispatchThreads = 64 * kPixelRowsGroups;  // numthreads times
 uint RecordTexture(uint a_register) { return DeviceLoad(uint, DeviceRefAdd(RecordTextures, 4u * a_register), 4); }
 
 [numthreads(64, 1, 1)] void main(uint3 id : SV_DispatchThreadID) {
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const uint3 rows = latch.Load3(LatchOffset + kLatchFrameRows);
-	const DeviceRef base = rows.xy;
+	const BuildDrawsLatch latch = BuildDrawsLatchAt(LatchIndex, LatchOffset);
+	const DeviceRef base = latch.frameRowsRef;
 	if (DeviceRefIsNull(base))
 		return;
 	StructuredBuffer<DCLFObjectRecord> objects = ResourceDescriptorHeap[RecordTexture(127)];
@@ -41,7 +39,7 @@ uint RecordTexture(uint a_register) { return DeviceLoad(uint, DeviceRefAdd(Recor
 	placements.GetDimensions(placementCount, stride);
 	const uint known = min(objectCount, placementCount);
 	const DCLFLodFadeFrameData frame = DeviceLoad(DCLFLodFadeFrameData, LodFadeFrame, 16);
-	[loop] for (uint object = id.x; object < rows.z; object += kDispatchThreads)
+	[loop] for (uint object = id.x; object < latch.frameRowsCount; object += kDispatchThreads)
 	{
 		// A slot past the payload's objects or the frame's placements is no draw's, so its row is 0.
 		DCLFPixelObjectRow row = (DCLFPixelObjectRow)0;

@@ -35,9 +35,7 @@ namespace DCLF::Diagnostics
 		std::optional<ColourCopies::Ticket> plainBucketTicket;  // the committed epoch's copy
 		std::uint32_t plainBucketEpochs = 0;
 
-		// The colour commit's last culling latch (sun test), and the depth commit's last terrain near test.
-		BuildDrawsLatch sunUpload{};
-		std::array<float, 4> terrainNearUpload{};
+		BuildDrawsLatch colourLatch{};  // the colour commit's last culling latch
 
 		// Set parity. One snapshot per frame in flight, compared once its copy is read.
 		struct SetParityFrame

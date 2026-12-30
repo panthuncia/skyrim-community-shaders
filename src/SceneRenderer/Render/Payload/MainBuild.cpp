@@ -192,49 +192,25 @@ namespace SceneRenderer::Draws
 			const auto& entry = lookups.pipelines[p];
 			if (entry.setIndex == Lookups::kNone || !(entry.key == tables.pipelines[p]))
 				continue;
-			// No published constants yet, so its members wait.
-			if (!tables.PipelineConstantsCurrent(p) || !tables.TechniqueConstantsValid(p))
-				continue;
 			setIndexOf[p] = entry.setIndex;
 			// For the commit's check of the frame record.
 			const auto& textures = entry.reflection->usage[kColorVariant].textures;
 			for (std::size_t w = 0; w < textures.size(); ++w)
 				out.frameRegisters[w] |= textures[w] & frameTextures[w];
-			WritePipelineRow(static_cast<std::uint32_t>(p), *entry.reflection);
+			WritePipelineRow(static_cast<std::uint32_t>(p));
 		}
 		TracyCZoneEnd(pipelinesZone);
 	}
 
-	void MainBuild::WritePipelineRow(std::uint32_t p, const PipelineReflection& a_reflection)
+	void MainBuild::WritePipelineRow(std::uint32_t p)
 	{
 		auto& state = rows.pipelines[p];
-		const auto& techniqueRow = tables.TechniqueOf(p);
 		const std::uint64_t vertexLayout = tables.pipelines[p].vertexLayout;
-		const std::array<std::uint32_t, 7> key{ tables.pipelineConstants[p].version, techniqueRow.constantsVersion,
-			techniqueRow.bindingVersion, lookups.pipelines[p].version, lookups.sharedVersion, static_cast<std::uint32_t>(vertexLayout),
-			static_cast<std::uint32_t>(vertexLayout >> 32) };
+		const std::array<std::uint32_t, 6> key{ tables.pipelineBindingVersion[p], tables.techniqueFrame.shadowMaskFilter, lookups.pipelines[p].version,
+			lookups.sharedVersion, static_cast<std::uint32_t>(vertexLayout), static_cast<std::uint32_t>(vertexLayout >> 32) };
 		if (state.written && state.key == key)
 			return;
-		const auto& technique = techniqueRow.value;
 		PipelineRow row;
-		// The Effect port reads frame values where a family without row blocks has its technique and PerGeometry blocks.
-		if (Extensions::FamilyRules(tables.pipelines[p].rasterFlags).rowBlocks) {
-			// A block that no stage declares stays zero, so its values don't change the row.
-			const auto pack = [&](bool a_pixel, std::uint32_t a_group, std::uint64_t a_variables, const ConstantBlock& a_block, std::uint32_t a_offset, std::uint32_t a_room) {
-				const auto declares = a_pixel ? &RegisterUsage::pixelConstants : &RegisterUsage::vertexConstants;
-				if (((a_reflection.usage[kColorVariant].*declares | a_reflection.usage[kDepthVariant].*declares) >> a_group) & 1)
-					PackRowBlock(a_block,
-						{ a_pixel ? LightingPSLayout() : LightingVSLayout(), ConstantPlaces(tables.pipelines[p], a_pixel), a_variables,
-							a_pixel ? kPSFirstVariable[a_group] : kVSFirstVariable[a_group] },
-						std::span(row.bytes.data() + a_offset, a_room));
-			};
-			const auto& geometry = tables.pipelineConstants[p].constants;
-			// The vertex stage reads its fog from VS b13.
-			pack(false, kPerTechnique, 1ull << kVSHighDetailRange, technique.vs, kPipelineRowTechniqueVS, kPipelineRowTechniqueBytes);
-			pack(true, kPerTechnique, kPSGroups[kPerTechnique], technique.ps, kPipelineRowTechniquePS, kPipelineRowTechniqueBytes);
-			pack(false, kPerGeometry, kVSGroups[kPerGeometry] & ~kVSBindlessGeometryUnread, geometry.vs, kPipelineRowGeometryVS, kPipelineRowGeometryVSBytes);
-			pack(true, kPerGeometry, kPSGroups[kPerGeometry] & ~kPSBindlessGeometryUnread, geometry.ps, kPipelineRowGeometryPS, kPipelineRowGeometryPSBytes);
-		}
 		// Its one per-object bit is read only by Effect.hlsl, never by Lighting.hlsl.
 		const auto& permutation = tables.permutations[p];
 		// A ProjectedUV pass samples the shared projected textures.
@@ -246,10 +222,10 @@ namespace SceneRenderer::Draws
 		static_assert(sizeof(data) == sizeof(State::PermutationCB));
 		std::memcpy(row.bytes.data() + kPipelineRowPermutation, data, sizeof(data));
 		auto& header = HeaderOf(row);
-		const std::uint32_t shadowMask = technique.shadowMask ? lookups.shadowMask : lookups.nullTexture;
+		const bool masked = tables.PassShadowMask(p);
+		const std::uint32_t shadowMask = masked ? lookups.shadowMask : lookups.nullTexture;
 		header.shadowMask = shadowMask == Lookups::kNone ? 0u : shadowMask;
-		const std::uint32_t filter = technique.shadowMask && technique.filterModes[kShadowMaskSlot] != kUnwrittenFilterMode ? technique.filterModes[kShadowMaskSlot] : 0u;
-		const std::uint32_t sampler = lookups.Sampler(0, filter);
+		const std::uint32_t sampler = lookups.Sampler(0, masked ? tables.techniqueFrame.shadowMaskFilter : 0u);
 		header.shadowMaskSampler = sampler == Lookups::kNone ? 0u : sampler;
 		header.vertexLayout = vertexLayout;
 		state.key = key;
@@ -311,7 +287,6 @@ namespace SceneRenderer::Draws
 		}
 	}
 
-	MainBuild::MaterialWrite MainBuild::WriteMaterialRow(std::uint32_t m)
 	{
 		auto& state = rows.materials[m];
 		const auto& slotKey = tables.materialSlotKey[m];

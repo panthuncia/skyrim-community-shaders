@@ -94,7 +94,8 @@ static const uint kMaterialRowHeader = 768;                        // Mirrors kM
 static const uint kMaterialRowTextures = kMaterialRowHeader + 16;  // Mirrors kMaterialRowHeader + offsetof(MaterialRowHeader, textures)
 static const uint kMaterialRowSamplers = kMaterialRowHeader + 80;  // Mirrors kMaterialRowHeader + offsetof(MaterialRowHeader, samplers)
 
-// A root's state, or the seed that decides its first frame in view (BuildDrawsCS.hlsl, RootState).
+// A root's state, or the seed that decides its first frame in view, as BuildDrawsCS.hlsl's RootState. But a root that no update has reached
+// keeps its row's fade, since a ray may see it before the camera does.
 FadeNodeState RootState(uint a_root, FadeRootStatic a_row)
 {
 	StructuredBuffer<FadeNodeState> states = ResourceDescriptorHeap[FadeStatesIndex];
@@ -103,11 +104,9 @@ FadeNodeState RootState(uint a_root, FadeRootStatic a_row)
 		return state;
 	if (StampOrSeeds != 0) {
 		StructuredBuffer<FadeRootStatic> seeds = ResourceDescriptorHeap[StampOrSeeds];
-		uint count, stride;
-		seeds.GetDimensions(count, stride);
-		const uint at = 2u * a_root + ((a_row.Bits & (1u << 23)) != 0u ? 1u : 0u);
-		if (at < count && seeds[at].Generation == a_row.Generation)
-			return seeds[at].Initial;
+		FadeRootStatic seed;
+		if (FadeSeedOf(seeds, a_root, a_row, seed))
+			return seed.Initial;
 	}
 	return a_row.Initial;
 }

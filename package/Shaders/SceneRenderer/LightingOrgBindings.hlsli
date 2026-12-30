@@ -110,12 +110,17 @@ static uint OrgHandle_SkyIBLTexture = LightingDraw.MaterialTextures.w;
 
 #include "Common/OrgSceneDrawBindings.hlsli"
 
-/** @brief The latched slot below t16, else the null view: CS's registers, read only by the features this build turns off. */
+/** @brief The latched slot below t16 and of CS Skin's textures, else the null view: CS's registers, read only by the features this build turns off. */
 uint LightingOrgTexture(uint a_register)
 {
+#if defined(LIGHTING_ORG_FEATURES)
+	if (a_register == 71 || a_register == 74)
+		return a_register == 71 ? LightingDraw.SkinResources.x : LightingDraw.SkinResources.y;
+#endif
 	return a_register < 16 ? LightingDraw.Textures[a_register >> 2][a_register & 3] : LightingDraw.NullTexture;
 }
 
+// Lighting.hlsl declares its textures and samplers with these.
 #define LIGHTING_SRV(T, N, R) static T N = ResourceDescriptorHeap[LightingOrgTexture(R)];
 #define LIGHTING_SAMPLER(T, N, R) static T N = SamplerDescriptorHeap[LightingDraw.Samplers[(R) >> 2][(R) & 3]];
 

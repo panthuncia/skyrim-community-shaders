@@ -11,13 +11,8 @@ void DCLFSetRows(uint4 a_rows)
 // Before anything reads the rows' blocks (PulledSource.cpp).
 void DCLFRowStatics()
 {
-	DCLFPerTechniqueStatics();
 	DCLFPerMaterialStatics();
-	DCLFPerGeometryStatics();
 	DCLFPermutationStatics();
-#if defined(EMAT) && defined(LANDSCAPE)
-	DCLFTerrainHelperFlags = DCLFRowUint(DCLFMaterialRowAddress, kDCLFMaterialFeatureFlags);
-#endif
 	// A reflection face's draws share the main view's pipeline row.
 	if (DCLFViewBits.x & kDCLFViewReflection)
 		Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
@@ -52,18 +47,6 @@ void main(DCLF_DEPTH_ALPHA_VS_OUTPUT input)
 #	endif
 }
 #else
-void DCLFPixelObjectStatics()
-{
-	const DCLFPixelObjectRow row = DCLF_PIXEL_ROW;
-	MaterialData = DCLFPixelMaterialData(row);
-	EmitColor = row.EmitColorSSR.xyz;
-	DCLFSSRSpecular = row.EmitColorSSR.w;
-	ProjectedUVParams = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 4];
-	ProjectedUVParams2 = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 5];
-	ProjectedUVParams3 = DCLFExtrasProjectedGlobals;
-	AlphaTestRefRS = row.AlphaTestRef;
-}
-
 // A wave can hold quads of several draws, so each lane reads the rows of its own instance and the descriptor indices are non-uniform
 // (DCLF_ROW_INDEX). A quad's four lanes are one draw's, so their derivatives hold.
 // DCLF_KEYED_DRAWS shades one draw of the wave at a time, with uniform rows and indices: AMD's and Intel's Vulkan drivers wrap every
@@ -176,11 +159,11 @@ float3 FoliageWeights(float3 a_edges)
 		const float3 room = abs(weights10 - weights00) + abs(weights01 - weights00);
 		RWByteAddressBuffer counts = ResourceDescriptorHeap[FoliageCountsIndex];
 		uint scratch;
-		counts.InterlockedAdd(kCountFoliageChecked, 1, scratch);
+		counts.InterlockedAdd(kCountFoliageCheckedWord * 4, 1, scratch);
 		if (any(weights < -room / 64.0))
-			counts.InterlockedAdd(kCountFoliageOutside, 1, scratch);
+			counts.InterlockedAdd(kCountFoliageOutsideWord * 4, 1, scratch);
 		if (hidden)
-			counts.InterlockedAdd(kCountFoliageHidden, 1, scratch);
+			counts.InterlockedAdd(kCountFoliageHiddenWord * 4, 1, scratch);
 	}
 #		else
 	if (hidden)
@@ -254,13 +237,13 @@ float3 FoliageWeights(float3 a_edges)
 		if (hidden)
 			continue;
 		if (!(difference <= 1.0 / 16.0))
-			differences.InterlockedAdd(kCountFoliageDiffers + t * 4, 1, ignored);
-		differences.InterlockedAdd(kCountFoliageDifference + t * 4, uint(min(difference, 4.0) * 1024.0 + 0.5), ignored);
-		differences.InterlockedMax(kCountFoliageLargest + t * 4, asuint(max(difference, 0.0)), ignored);
+			differences.InterlockedAdd((kCountFoliageDiffersWord + t) * 4, 1, ignored);
+		differences.InterlockedAdd((kCountFoliageDifferenceWord + t) * 4, uint(min(difference, 4.0) * 1024.0 + 0.5), ignored);
+		differences.InterlockedMax((kCountFoliageLargestWord + t) * 4, asuint(max(difference, 0.0)), ignored);
 	}
 	uint scratch;
 	if (hidden && apartTargets == 0)
-		differences.InterlockedAdd(kCountFoliageMissed, 1, scratch);
+		differences.InterlockedAdd(kCountFoliageMissedWord * 4, 1, scratch);
 #		else
 	[unroll] for (uint t = 0; t < 8; ++t)
 	{

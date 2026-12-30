@@ -1376,7 +1376,7 @@ PS_OUTPUT main(PS_INPUT input)
 		return psout;
 	}
 #		endif
-#	elif defined(DCLF_BINDLESS_DRAW)
+#	elif defined(DCLF_BINDLESS)
 	// This draw's depth pass runs this same shader, so the alpha test is here. The reference is 0 without one.
 	if (alpha - AlphaTestRefRS < 0) {
 		discard;
@@ -1620,15 +1620,8 @@ PS_OUTPUT main(PS_INPUT input)
 	psout.Diffuse = finalColor;
 
 #	if defined(LIGHTING) && defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
-	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation) {
-		if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 0) {
-			psout.Diffuse.xyz = Color::TurboColormap(0.0);
-		} else if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 1) {
-			psout.Diffuse.xyz = Color::TurboColormap(0.0);
-		} else {
-			psout.Diffuse.xyz = Color::TurboColormap((float)lightCount / MAX_CLUSTER_LIGHTS);
-		}
-	}
+	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation)
+		psout.Diffuse.xyz = Color::TurboColormap((float)lightCount / MAX_CLUSTER_LIGHTS);
 #	endif
 
 #	if defined(DEFERRED)

@@ -3,9 +3,9 @@
 #include "Features/LinearLighting.h"
 #include "Internal.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
-#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
@@ -94,32 +94,6 @@ namespace SceneRenderer::Scene
 			if (Api::AncestorValueOn())
 				RefreshAncestorValues();
 		}
-	}
-
-	void Coordinator::RefreshPipelineConstants()
-	{
-		// Without a sample yet the slot waits.
-		if (!scenePipelineFrame)
-			return;
-		const bool moved = pipelineConstantsFrame && !scenePipelineFrame->SamePipelineInputs(*pipelineConstantsFrame);
-		pipelineConstantsFrame = scenePipelineFrame;
-		bool wrote = false;
-		for (std::uint32_t p = 0; p < tables.pipelines.size(); ++p) {
-			const bool current = tables.PipelineConstantsCurrent(p);
-			if (current ? !moved : !tables.PipelineUsed(p))
-				continue;
-			const auto& key = tables.pipelines[p];
-			GeometryConstants constants{};
-			if (!GeometryPort::PipelineGeometryConstants(key.passDescriptor, *scenePipelineFrame, constants, RasterForward(key.rasterFlags)))
-				continue;
-			auto& row = tables.pipelineConstants[p];
-			if (current && SameBindlessGeometry(constants, row.constants))
-				continue;
-			row = { .constants = constants, .key = key, .binding = tables.pipelineBindingVersion[p], .version = tables.NextVersion(), .valid = true };
-			wrote = true;
-		}
-		if (wrote)
-			tables.NoteConstantsWrite();
 	}
 
 	template <class Result, class Evaluate>
@@ -351,9 +325,8 @@ namespace SceneRenderer::Scene
 		const std::uint32_t slot = AllocatePipelineSlot();
 		tables.pipelines[slot] = key;
 
-		// A port's key without technique rows holds the plain technique's, with no shadow mask.
 		const auto& rules = Extensions::PortRules(descriptors.port);
-		tables.pipelineTechnique[slot] = TechniqueRowFor(rules.techniqueRows ? descriptors.pass : 0u);
+		tables.pipelineTechniquePass[slot] = rules.techniqueRows ? descriptors.pass : 0u;
 
 		// Its pulled stages are compiled for them.
 		PipelinePermutation permutation;
@@ -371,6 +344,9 @@ namespace SceneRenderer::Scene
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>((key.rasterFlags & (kRasterEffect | kRasterParticleShader)) ?
 																				State::ExtraShaderDescriptors::SourceAlphaBlend :
 																				State::ExtraShaderDescriptors::HairNormalFlow);
+		// The engine's auxiliary-target switch, 1 in its blended draw: the shader marks the TAA mask.
+		if (!Extensions::FamilyRules(key.rasterFlags).kind && RasterForward(key.rasterFlags))
+			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::Forward);
 		tables.permutations[slot] = permutation;
 		tables.pipelineBindingVersion[slot] = tables.NextVersion();
 		return slot;
@@ -469,8 +445,8 @@ namespace SceneRenderer::Scene
 		derived.alphaState = a_result.alphaState;
 		derived.technique = accumulated->technique;
 		derived.subPass = accumulated->subPass;
-		derived.hint = accumulated->hint;
 		derived.fading = accumulated->fading;
+		derived.blendFade = accumulated->blendFade;
 		derived.biasWitness = a_frame.biasWitness;
 		derived.descriptors = descriptors;
 		derived.staticFlags = staticFlags;
@@ -619,7 +595,6 @@ namespace SceneRenderer::Scene
 		// No event promises to lift the limits on a decal's ordered slots and the indirect draw's room.
 		switch (a_why) {
 		case WaitReason::Pipeline:
-		case WaitReason::Constants:
 			{
 				if (a_slot < tables.objects.size() && (tables.objects[a_slot].flags & kObjectNoBindings))
 					return false;
@@ -656,8 +631,8 @@ namespace SceneRenderer::Scene
 			bindQueue.insert(bindQueue.end(), residents.begin(), residents.end());
 			membershipWitness = witness;
 		}
-		// The material sources know the Lighting shader only from the frame after it was found. Without waiting every record of the load would fail.
-		if (!EngineShaders::Lighting() || !FrameGlobals::Current().material.vanilla.sampled || !FrameGlobals::Current().material.vanilla.shaderKnown)
+		// Before the first sample every record would fail.
+		if (!EngineShaders::Lighting() || !FrameGlobals::Current().material.vanilla.sampled)
 			return;
 		bindQueue.insert(bindQueue.end(), bindRetry.begin(), bindRetry.end());
 		bindRetry.clear();
@@ -766,7 +741,7 @@ namespace SceneRenderer::Scene
 		const auto& derived = layer ? entry.layerDerived : entry.derived;
 		r.derivedWitness = derived.valid && derived.generation == tablesGeneration && derived.geometrySlot == r.geometrySlot && derived.property == r.property &&
 		                   derived.material == r.material && derived.flags == r.flags && derived.technique == accumulated->technique &&
-		                   derived.subPass == accumulated->subPass && derived.hint == accumulated->hint && derived.fading == accumulated->fading && derived.interior == frameInterior &&
+		                   derived.subPass == accumulated->subPass && derived.fading == accumulated->fading && derived.blendFade == accumulated->blendFade && derived.interior == frameInterior &&
 		                   derived.alphaBelowOne == r.alphaBelowOne && derived.alphaState == r.alphaState && derived.biasWitness == DecalBiasWitness();
 		r.classified = a_classify || !r.derivedWitness;
 		Ineligible reason = Ineligible::None;
@@ -874,7 +849,7 @@ namespace SceneRenderer::Scene
 		const auto* material = record ? static_cast<const RE::BSShaderMaterial*>(record->material) : nullptr;  // lifetime-ok: a key, only compared
 		const bool alphaBelowOne = record && record->materialAlpha < 1.0f;
 		const std::uint32_t alphaState = layer ? 0u : leaf.AlphaState();
-		// A fade starting or ending changes the synthetic pass's hint, so the binding goes with it.
+		// A fade starting or ending changes the synthetic pass, so the binding goes with it.
 		const bool fading = !layer && (BlendFading(leaf, record) || DecalFading(leaf, record));
 		return derived.valid && derived.fading == fading && derived.alphaState == alphaState && derived.generation == tablesGeneration && derived.geometrySlot == tables.objects[a_slot].geometryIndex &&
 		       derived.property == property && derived.material == material && derived.flags == (record ? record->flags : 0) &&

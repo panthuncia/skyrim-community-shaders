@@ -7,7 +7,7 @@
 #define NSCB_ALIAS(ns, type, name) static const type name = ns##_##name;
 #define NSCB_ARRAY_ALIAS(ns, type, name, count) static const type name[count] = ns##_##name;
 
-// CS's shared constant buffers (FrameBuffer b12, SharedData b5, FeatureData b6, Permutation b4) are cbuffers as above. A shader that defines
+// CS's shared constant buffers (FrameBuffer b12, SharedData b5, FeatureData b6) are cbuffers as above. A shader that defines
 // ORG_SHARED_CONSTANTS reads each as a ConstantBuffer from the descriptor heap instead, through its SHARED entry's handles
 // (Common/OrgResources.hlsli). ORG_SHARED_BOOL is a uint there: DXC 1.9 emits invalid SPIR-V for a bool read from a ConstantBuffer<T>.
 #if defined(CS_ORG_BINDLESS) && defined(ORG_SHARED_CONSTANTS)
@@ -18,7 +18,6 @@
 #		define ORG_SHARED_REGISTER_FrameBuffer b0
 #		define ORG_SHARED_REGISTER_SharedData b1
 #		define ORG_SHARED_REGISTER_FeatureData b2
-#		define ORG_SHARED_REGISTER_Permutation b3
 #	else
 #		define ORG_SHARED_HEAP_VIEW(view) static ConstantBuffer<OrgSharedValues_##view> OrgSharedView_##view = ResourceDescriptorHeap[OrgHandle_##view];
 #	endif
@@ -49,14 +48,12 @@ float4x4 OrgSharedRawValue(float4x4 a_value)
 #		endif
 #		define ORG_SHARED_VIEW_SharedData ORG_SHARED_HEAP_VIEW(SharedData)
 #		define ORG_SHARED_VIEW_FeatureData ORG_SHARED_HEAP_VIEW(FeatureData)
-#		define ORG_SHARED_VIEW_Permutation ORG_SHARED_HEAP_VIEW(Permutation)
 #	else
 #		define ORG_SHARED_VIEW(view) ORG_SHARED_HEAP_VIEW(view)
 #		define ORG_SHARED_FIX_FrameBuffer(value) value
 #	endif
 #	define ORG_SHARED_FIX_SharedData(value) value
 #	define ORG_SHARED_FIX_FeatureData(value) value
-#	define ORG_SHARED_FIX_Permutation(value) value
 #	define ORG_SHARED_ALIAS(view, ns, type, name) static const type name = ORG_SHARED_FIX_##view(OrgSharedView_##view.ns##_##name);
 #	define ORG_SHARED_ARRAY_ALIAS(view, ns, type, name, count) static const type name[count] = OrgSharedView_##view.ns##_##name;
 #else

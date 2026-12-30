@@ -30,7 +30,6 @@
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
-#include "SceneRenderer/Shading/GeometryPort.h"
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 #include "SceneRenderer/Api/EntryRanges.h"
 #include "SceneRenderer/Render/Dropped.h"
@@ -467,12 +466,8 @@ namespace SceneRenderer
 		void RefreshAncestorValues();
 		/** @brief For an actor that changes rooms: no join writes its resident slots again. */
 		void RefreshAncestorValue(Tracked& a_entry);
-		/** @brief Makes the block of each used pipeline without one, and every block again when an input they read moved. */
-		void RefreshPipelineConstants();
 		void TakeFrameInputs();
-		void RefreshTechniqueRows();
-		void EvaluateTechniqueRow(std::uint32_t a_row);
-		std::uint32_t TechniqueRowFor(std::uint32_t a_passDescriptor);
+		void RefreshTechniqueFrame();
 
 		std::uint32_t AcquireObjectSlot(Tracked& a_tracked, RE::BSGeometry* a_geometry);
 		void SweepObjectSlots();
@@ -761,8 +756,6 @@ namespace SceneRenderer
 			case WaitReason::ShadowPipelines:
 			case WaitReason::ShadowDiffuse:
 				return kWaitShadow;
-			case WaitReason::Constants:
-				return kWaitConstants;
 			case WaitReason::BufferGrowth:
 			case WaitReason::PastShadowBuffers:
 				return kWaitFit;

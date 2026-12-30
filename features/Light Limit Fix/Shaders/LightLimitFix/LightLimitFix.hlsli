@@ -41,7 +41,7 @@ namespace LightLimitFix
 		uint NSCB(LightLimitFix, FirstPerson);
 		float4 NSCB(LightLimitFix, WorldEyePosition);
 	};
-#	if defined(DCLF_BINDLESS_DRAW)
+#	if defined(DCLF_BINDLESS)
 	// Drawcall Limit Fix gives these two per object. Read them where used: a plain draw's object word (DCLF_PULLED) is loaded after
 	// statics are initialised.
 	int RoomIndexOf() { return DCLFObjects[DCLFObjectIndex].RoomIndex; }
@@ -57,7 +57,7 @@ namespace LightLimitFix
 	NSCB_ALIAS(LightLimitFix, uint, ShadowBitMask)
 	int RoomIndexOf() { return RoomIndex; }
 	uint ShadowBitMaskOf() { return ShadowBitMask; }
-#	endif  // DCLF_BINDLESS_DRAW
+#	endif  // DCLF_BINDLESS
 	NSCB_ALIAS(LightLimitFix, uint, FirstPerson)
 	NSCB_ALIAS(LightLimitFix, float4, WorldEyePosition)
 #endif      // CS_ORG_BINDLESS && ORG_HEADER_RESOURCES

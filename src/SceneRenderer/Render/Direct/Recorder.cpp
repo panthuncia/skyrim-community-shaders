@@ -326,7 +326,7 @@ namespace SceneRenderer::Direct
 			}
 		}
 
-		/** @brief As in ForwardSortCS.hlsl. */
+		/** @brief A blended draw and its place in the engine's order. */
 		struct ForwardDraw
 		{
 			// 0: the block-out hosts (kLaneBlockOutHost). 2: the engine's grouped alphas (kLaneForwardLast).
@@ -341,7 +341,9 @@ namespace SceneRenderer::Direct
 			std::uint32_t objectWord = 0;
 		};
 
-		// ForwardSortCS.hlsl's Before, which has no phase because it sorts within one pipeline.
+		// The engine sorts the blended list by view distance, farthest first (AE 106585, AE 107494, stable), and merges in ordered node groups by
+		// their node's distance (AE 107675). A group draws whole in child order, before a nearer list pass and after one at its distance or
+		// farther (AE 107673).
 		bool Before(const ForwardDraw& a, const ForwardDraw& b)
 		{
 			if (a.phase != b.phase)

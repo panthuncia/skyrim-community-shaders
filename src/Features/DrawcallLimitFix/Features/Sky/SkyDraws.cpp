@@ -57,7 +57,7 @@ namespace DCLF::Features::Sky::SkyDraws
 			std::array<ShaderBindings::Handle, kHeaderRegisters.size()> headers;  // EnvIBLTexture, SkyIBLTexture, EnvReflectionsTexture, EnvTexture
 			ShaderBindings::Latch draw;
 		};
-		static_assert(sizeof(SkyBlock) == 52, "Sky.hlsl's push block is 52 bytes");
+		static_assert(sizeof(SkyBlock) == 48, "Sky.hlsl's push block is 48 bytes");
 
 		/** @brief Effect.hlsl's push block (EFFECT_ORG_RESOURCES), as the menu scenes' builds take it. */
 		struct EffectBlock
@@ -67,7 +67,7 @@ namespace DCLF::Features::Sky::SkyDraws
 			ShaderBindings::Latch bones;  // for a skinned effect
 			ShaderBindings::Latch frame;
 		};
-		static_assert(sizeof(EffectBlock) == 40, "Effect.hlsl's push block is 40 bytes");
+		static_assert(sizeof(EffectBlock) == 36, "Effect.hlsl's push block is 36 bytes");
 
 		enum class Part : std::uint8_t
 		{

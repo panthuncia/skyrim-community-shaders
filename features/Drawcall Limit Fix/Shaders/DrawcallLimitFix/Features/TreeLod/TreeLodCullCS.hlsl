@@ -3,7 +3,7 @@
 // that hid against the rebuilt HZB and appends after phase 1's. The colour pass draws both phases'. The depth commit zeroes the counts.
 #include "Common/LinearDispatch.hlsli"
 #include "ORGModuleServices/HzbTest.hlsli"
-#include "SceneRenderer/CullEye.hlsli"
+#include "SceneRenderer/BuildDrawsLatch.hlsli"
 
 // Must match TreeLodCullConstants in TreeLodTables.h.
 cbuffer TreeLodCullConstants : register(b0)
@@ -36,18 +36,17 @@ static const uint kRetestCount = 48;         // Mirrors offsetof(TreeInstances::
 static const uint kVisibleHeaderBytes = 64;  // Mirrors sizeof(TreeInstances::VisibleHeader)
 
 // Tests the HZB only in cull mode 2 with an HZB bound.
-bool Occluded(float4x4 a_viewProj, float3 a_centre, float a_radius)
+bool Occluded(BuildDrawsLatch a_latch, float3 a_centre, float a_radius)
 {
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	if ((latch.Load(LatchOffset + kLatchCullFlags) & 0xFu) < 2)
+	if ((a_latch.cullFlags & 0xFu) < 2)
 		return false;
 	HzbView view;
-	view.ViewProj = a_viewProj;
-	view.Eye = LatchCullEye(latch, LatchOffset).xyz;
+	view.ViewProj = RowsMatrix(a_latch.viewProj);
+	view.Eye = a_latch.cullEye.xyz;
 	view.Index = HzbIndex;
 	view.BaseSize = HzbUnpackSize(HzbSizePacked);
 	view.Mips = HzbMips;
-	view.UvScale = HzbUnpackUvScale(latch.Load(LatchOffset + kLatchHzbUvScale));
+	view.UvScale = HzbUnpackUvScale(a_latch.hzbUvScalePacked);
 	return HzbTest(view, a_centre, a_radius).Occluded;
 }
 
@@ -112,13 +111,12 @@ bool Bound(uint a_index, out float3 a_centre, out float a_radius)
 	float radius;
 	if (!Bound(index, centre, radius))
 		return;
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const float4x4 viewProj = LatchViewProj(latch, LatchOffset);
+	const BuildDrawsLatch latch = BuildDrawsLatchAt(LatchIndex, LatchOffset);
 	// Phase 2 already has its frustum answer from phase 1 and only revisits occlusion.
-	if (Phase != 2 && !LatchInView(latch, LatchOffset, viewProj, centre, radius * 1.7320508))
+	if (Phase != 2 && !LatchInView(latch, centre, radius * 1.7320508))
 		return;
 	uint at;
-	if (Occluded(viewProj, centre, radius)) {
+	if (Occluded(latch, centre, radius)) {
 		if (Phase != 2) {
 			visible.InterlockedAdd(kRetestCount, 1u, at);
 			visible.Store(RetestOffset + at * 4, index);

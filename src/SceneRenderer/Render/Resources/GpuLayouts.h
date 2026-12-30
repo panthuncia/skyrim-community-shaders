@@ -2,12 +2,13 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// Capacities and GPU layouts for the DCLF draws. They must match the HLSL, mainly BuildDrawsCS.
+// Capacities and GPU layouts for the DCLF draws. The culling's layouts are shared with the shaders in BuildDrawsLayout.hlsli.
 // Features include this header directly, so it must stay self-contained.
 
 #include "SceneRenderer/Scene/Model/Records.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -16,6 +17,20 @@
 
 namespace SceneRenderer::Draws
 {
+#include "../../../../package/Shaders/SceneRenderer/BuildDrawsLayout.hlsli"
+
+	static_assert(sizeof(DrawInput) == 64 && sizeof(GeometryDraw) == 48 && sizeof(ShadowBuildView) == 24 && sizeof(GpuPyramidCamera) == 80);
+	static_assert(sizeof(BuildDrawsConstants) == 104);  // Vulkan's least maxPushConstantsSize is 128
+	static_assert(sizeof(BuildDrawsLatch) == 416 && sizeof(BuildDrawsLatch) % 16 == 0, "latches follow each other in a block");
+	// Members that DXC would move if they were not at a multiple of their size.
+	static_assert(offsetof(BuildDrawsLatch, viewProj) % 16 == 0 && offsetof(BuildDrawsLatch, cullPlanes) % 16 == 0 && offsetof(BuildDrawsLatch, treeHeight) % 8 == 0 &&
+				  offsetof(BuildDrawsLatch, fadeEye) % 16 == 0 && offsetof(BuildDrawsLatch, terrainNear) % 16 == 0 && offsetof(BuildDrawsLatch, frameRowsRef) % 8 == 0 &&
+				  offsetof(BuildDrawsLatch, cullEye) % 16 == 0 && offsetof(BuildDrawsLatch, materialRowsRef) % 8 == 0 && offsetof(BuildDrawsLatch, animatedRowsRef) % 8 == 0);
+	// The planes are read one at a time.
+	static_assert(sizeof(SunEntryProcess) == 112 && offsetof(SunEntryProcess, planes) == 16);
+	static_assert(sizeof(GpuCascade) == 208 && offsetof(GpuCascade, planes) == 16);
+	static_assert(sizeof(GpuShadowVolume) == 240 && offsetof(GpuShadowVolume, sphere) == 16 && offsetof(GpuShadowVolume, planes) == 32 && offsetof(GpuShadowVolume, portalContext) == 224);
+
 	constexpr const char* kExtensionId = "cs.dclf.main-opaque";
 	constexpr const char* kShadowExtensionId = "cs.dclf.shadow";
 	// BSGraphics::VertexDesc: the position attribute's flag in the first stream (bit 44) and in the second (bit 54 + attribute 0).
@@ -81,73 +96,7 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kInitialObjects = 32768;
 	constexpr std::uint32_t kInitialGeometries = 16384;
 	constexpr std::uint32_t kInitialPoolIndices = 1u << 23;  // shadow index pool, 16 MB
-	// BuildDrawsCS counter words. Free: 3 to 5, 16, 19, 20, 27, 32 to 39, 43, 51 and 52.
-	constexpr std::uint32_t kCountWords = 91;
-	constexpr std::uint32_t kCountDrawnWord = 0;
-	constexpr std::uint32_t kCountCulledWord = 1;
-	constexpr std::uint32_t kCountTestedWord = 2;
-	// Rejected by the HZB, then what the HZB held under the tested bounds.
-	constexpr std::uint32_t kCountOccludedWord = 6;
-	constexpr std::uint32_t kCountHzbNearWord = 7;
-	constexpr std::uint32_t kCountHzbFarWord = 8;
-	constexpr std::uint32_t kCountHzbSampledWord = 9;
-	// A dispatch's first HZB rejection. Meaningless while the first word is 0.
-	constexpr std::uint32_t kSampleTakenWord = 10;
-	constexpr std::uint32_t kSampleFarthestWord = 11;
-	constexpr std::uint32_t kSampleNearestZWord = 12;
-	constexpr std::uint32_t kSampleUvMinWord = 13;
-	constexpr std::uint32_t kSampleUvMaxWord = 14;
-	constexpr std::uint32_t kSampleMipWord = 15;
-	// Draws phase 2 appended, and objects it brought back.
-	constexpr std::uint32_t kCountDrawnPhaseTwoWord = 17;
-	constexpr std::uint32_t kCountRescuedByPhaseTwoWord = 18;
-	// The foliage visibility path (FoliageVisibility.hlsli): numbers and pose groups asked for, objects without room (drawn as before),
-	// pixels listed, IDs that name no draw or vertex, IDs of draws not lit, and the ID check's pixels, those outside their triangle and
-	// those whose triangle is nearer than the depth buffer.
-	constexpr std::uint32_t kCountFoliageNumbersWord = 53;
-	constexpr std::uint32_t kCountFoliagePoseGroupsWord = 54;
-	constexpr std::uint32_t kCountFoliageRasterWord = 55;
-	constexpr std::uint32_t kCountFoliagePixelsWord = 56;
-	constexpr std::uint32_t kCountFoliageBadIdsWord = 57;
-	constexpr std::uint32_t kCountFoliageUnlitWord = 58;
-	constexpr std::uint32_t kCountFoliageCheckedWord = 59;
-	constexpr std::uint32_t kCountFoliageOutsideWord = 60;
-	constexpr std::uint32_t kCountFoliageMissedWord = 61;
-	// The check's pixels that something drawn later owns, and per main target how the others differ from the raster draws.
-	constexpr std::uint32_t kCountFoliageHiddenWord = 62;
-	constexpr std::uint32_t kCountFoliageDiffersWord = 63;
-	constexpr std::uint32_t kCountFoliageDifferenceWord = 71;
-	constexpr std::uint32_t kCountFoliageLargestWord = 79;
-	// One bad ID: its two words, then the draws numbered and the vertices of the draw it names.
-	constexpr std::uint32_t kCountFoliageBadIdWord = 87;
 	inline constexpr std::uint32_t kZeroCounts[kCountWords] = {};
-	// Inputs tested against the sun, and those that missed every cascade.
-	constexpr std::uint32_t kCountSunTestedWord = 23;
-	constexpr std::uint32_t kCountSunMissedWord = 24;
-	// Inputs in the frustum tested for a fade, and those it hid.
-	constexpr std::uint32_t kCountFadeTestedWord = 25;
-	constexpr std::uint32_t kCountFadeHiddenWord = 26;
-	constexpr std::uint32_t kCountDecalsCulledWord = 21;
-	constexpr std::uint32_t kCountDecalsTestedWord = 22;
-	// The group words are tallies. The draws read their buckets' counts in plainCounts.
-	constexpr std::uint32_t kCountTerrainGroupWord = 28;  // group 1 at word 28, group 2 at word 29
-	constexpr std::uint32_t kCountTerrainNearTestedWord = 30;
-	constexpr std::uint32_t kCountTerrainNearWord = 31;
-	// Colour draws dropped: their set index has no bucket, or the bucket is full. Both must stay 0.
-	constexpr std::uint32_t kCountUnplannedWord = 40;
-	constexpr std::uint32_t kCountBucketOverflowWord = 41;
-	// Length of depth phase 1's retest list, where phase 2's threads stop.
-	constexpr std::uint32_t kCountRetestsWord = 42;
-	// Deferred ranges: inputs tested, in the frustum, rejected by the HZB, and draws dropped for want of a bucket or room.
-	constexpr std::uint32_t kCountDeferredTestedWord = 44;
-	constexpr std::uint32_t kCountDeferredInViewWord = 45;
-	constexpr std::uint32_t kCountDeferredOccludedWord = 46;
-	constexpr std::uint32_t kCountDeferredDroppedWord = 47;
-	// Main phase 1's member stamp rejections: inputs under a fade root without a result for this frame, others without one, and results
-	// that said not visible.
-	constexpr std::uint32_t kCountMemberStaleRootedWord = 48;
-	constexpr std::uint32_t kCountMemberStaleWord = 49;
-	constexpr std::uint32_t kCountMemberRejectedWord = 50;
 	// Phase 2's dispatch reset value. Phase 1 adds one group per 64 retests.
 	inline constexpr std::uint32_t kRetestDispatchReset[4] = { 0, 1, 1, 0 };
 	constexpr const char* kBuildDrawsShader = "SceneRenderer/BuildDrawsCS.hlsl";
@@ -168,9 +117,8 @@ namespace SceneRenderer::Draws
 		std::uint32_t rootsIndex = 0, statesIndex = 0, frameIndex = 0, frustumIndex = 0;
 		std::uint32_t rootReportedIndex = 0, objectReportedIndex = 0, eventsIndex = 0, eventCapacity = 0;
 		std::uint32_t rootSlots = 0, objectSlots = 0;
-		std::uint32_t latchIndex = 0, latchOffset = 0;  // the depth latch while the fade track runs, else 0
 	};
-	static_assert(sizeof(VisibilityEventsConstants) == 48);
+	static_assert(sizeof(VisibilityEventsConstants) == 40);
 	constexpr std::uint32_t kVisibilityEventsConstantWords = sizeof(VisibilityEventsConstants) / 4;
 	constexpr std::uint32_t kVisibilityEventsGroup = 64;
 	/** @brief A slot whose visibility changed since it was last reported. A root's generation is its listing's, an object's is 0. */
@@ -183,10 +131,6 @@ namespace SceneRenderer::Draws
 	};
 	static_assert(sizeof(VisibilityEvent) == 16);
 	constexpr std::uint32_t kVisibilityKindRoot = 0, kVisibilityKindObject = 1;
-	// The fade track's kinds. A root's drawn fade: bits 0-15 the fade in 1/65535ths, 16-17 its source (1 FadeStateCS's state, 2 the seed,
-	// 3 the listed row), then kTrack*. A frame mark: slot and generation are the fade eye's x and y as floats, bits the roots stepped.
-	constexpr std::uint32_t kVisibilityKindRootFade = 2, kVisibilityKindFrame = 3;
-	constexpr std::uint32_t kTrackSourceShift = 16, kTrackInView = 1u << 18, kTrackServiced = 1u << 19, kTrackDrawn = 1u << 20;
 	constexpr std::uint32_t kVisibilityBitVisible = 1u << 0;     // root: InView. object: stamped and not fade-hidden
 	constexpr std::uint32_t kVisibilityBitVerdict = 1u << 2;     // root: FadeStateCS updated it this frame
 	constexpr std::uint32_t kVisibilityBitFadeHidden = 1u << 3;  // object: in view but hidden by its root's fade
@@ -200,66 +144,12 @@ namespace SceneRenderer::Draws
 
 	constexpr std::uint32_t kStreamVertexBytes = 16;
 
-	struct DrawInput
-	{
-		std::uint32_t pipelineIndex;  // main set index, or a shadow input's key slot
-		std::uint32_t recordIndex;    // DrawBindings record
-		std::uint32_t geometryIndex;  // GeometryDraw
-		std::uint32_t flags;          // object flags, plus kInputDrawable for this epoch
-		/** @brief The view bits it takes part in, and the key each kind of view draws it by. */
-		struct ViewWords
-		{
-			std::uint32_t mask = 0;
-			std::uint32_t shadowKey = ~0u;              // caster key slot, shared by every caster mode
-			std::uint32_t occlusionKey[2]{ ~0u, ~0u };  // each occlusion map's key slot
-		} view;
-		// Lets the colour segment find the visibility the depth segment published.
-		std::uint32_t objectIndex;
-		std::uint32_t decalOrdinal;  // a decal's slot in its group's range
-		std::uint32_t ranges;        // what it draws of its geometry (Records.h's kRangeChain and kRangeLod bits)
-		// A face shape's second vertex stream: the GeometryDraw holding its row, or ~0u.
-		std::uint32_t streamIndex = ~0u;
-		// Fade root slot or ~0u. Depth phase 1 drops the input while OnVisible stops its root, shadow views while it fades.
-		std::uint32_t fadeRoot = ~0u;
-		std::uint32_t shadowRow = 0;           // a caster's ShadowMaterialRow
-		std::uint32_t sunCasterExclusion = 0;  // a caster's feature bits that drop it from a sun view that excludes them
-		float fadeDistance = 0.0f;
-	};
-	static_assert(sizeof(DrawInput) == 64);
-	static_assert(offsetof(DrawInput, decalOrdinal) == 36 && offsetof(DrawInput, sunCasterExclusion) == 56, "BuildDrawsCS reads words[2].y and words[3].z");
-	// The depth segment culls every candidate but records only inputs with a bindings record.
-	constexpr std::uint32_t kInputDrawable = 1u << 16;
-	// BuildDrawsCS's visibility word per object: the verdict in bits 0-1, whether the depth phases and the colour segment drew it, and the
-	// stamp of the frame that wrote it.
-	constexpr std::uint32_t kVisibilityOccludedRetest = 0, kVisibilityVisible = 1, kVisibilityRejectedFinal = 2, kVisibilityUnpublished = 3;
-	constexpr std::uint32_t kVisibilityVerdictMask = 3;
-	constexpr std::uint32_t kVisibilityDepthDrawn = 1u << 2;
-	constexpr std::uint32_t kVisibilityColourDrawn = 1u << 3;
-	constexpr std::uint32_t kVisibilityStampShift = 4;
-	// Its frustum word: the stamp of the last frame the bound was in view, and whether its root's fade hid it then.
-	constexpr std::uint32_t kFrustumStampMask = 0x0FFFFFFFu;
-	constexpr std::uint32_t kFrustumFadeHidden = 1u << 31;
-	// The views an object takes part in. Must match BuildDrawsCS.hlsl.
-	constexpr std::uint32_t kViewMainCull = 1u << 0;     // main-camera visibility candidate, the depth segment's inputs
-	constexpr std::uint32_t kViewMain = 1u << 1;         // drawn by the main camera
-	constexpr std::uint32_t kViewSunCaster = 1u << 2;    // the sun's cascades
-	constexpr std::uint32_t kViewSpotCaster = 1u << 3;   // the other clamped views (spot lights)
-	constexpr std::uint32_t kViewPointCaster = 1u << 4;  // the point lights' paraboloids
-	// Bits 5 and 6 are the occlusion maps' (sky and precipitation). Bit 7 is the water reflection's.
-	constexpr std::uint32_t kViewDecal = 1u << 8;        // a decal: the colour segment's decal buckets only
-	constexpr std::uint32_t kViewForward = 1u << 9;      // a forward object, which the CPU pipeline draws
-	constexpr std::uint32_t kViewRefraction = 1u << 10;  // kRasterRefraction, drawn by the forward epoch's refraction pass
-	// Bit 11 is First Person's.
-	// An object of a deferred range family (water). The colour segment culls it into its deferred ranges, which a later epoch draws. Never a
-	// depth segment input, so it never writes the HZB.
-	constexpr std::uint32_t kViewWater = 1u << 12;
 	/** @brief A feature's view bit must be none of these. */
 	constexpr std::uint32_t kCoreViewBits = kViewMainCull | kViewMain | kViewSunCaster | kViewSpotCaster | kViewPointCaster | kViewDecal |
 	                                        kViewForward | kViewRefraction | kViewWater;
 	// Depth culls every candidate; colour draws members and every decal's slot.
 	constexpr std::uint32_t kDepthViewBits = kViewMainCull;
 	constexpr std::uint32_t kColourViewBits = kViewMain | kViewDecal | kViewForward | kViewRefraction | kViewWater;
-	static_assert(offsetof(DrawInput, view) == 16 && offsetof(DrawInput, shadowRow) == 52 && offsetof(DrawInput, fadeDistance) == 60);
 	// The main sequence buffer: phase 1 and colour draws, phase 2's range, then each decal bucket's staging half and sorted half.
 	constexpr std::uint32_t kDecalGroups = 3;
 	/** @brief a_draws per draw range and a_decals per decal sub-range, a_decalRanges of them. */
@@ -271,196 +161,13 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kTerrainGroups = 2;
 	// Second-pass range slots: the decal groups, then the terrain groups. BuildDrawsCS's layout fixes them.
 	constexpr std::uint32_t kMainRangeSlotCount = kDecalGroups + kTerrainGroups;
-	// BuildDraws appends a decal bucket's draws to its staging half with their sort key, and this fills the sorted half.
-	constexpr const char* kForwardSortShader = "SceneRenderer/ForwardSortCS.hlsl";
+	// BuildDraws appends a decal bucket's draws to its staging half with their ordinals, and this fills the sorted half.
+	constexpr const char* kDecalSortShader = "SceneRenderer/DecalSortCS.hlsl";
 	// The deferred ranges follow the terrain ranges, Range0 first (Api/DeferredRanges.h).
 	constexpr std::uint32_t kDeferredRanges = 2;
-	// Marks a terrain group 1 bucket whose twin, the next bucket, takes the slot's near blocks.
-	constexpr std::uint32_t kBucketTerrainPair = 1u << 31;
 
-	// The header of the bucket map that routes each colour draw. Must match BuildDrawsCS.hlsl.
-	constexpr std::uint32_t kPlainMapHeaderWords = 8;
-
-#pragma pack(push, 4)
-	struct GeometryDraw
-	{
-		RenderGraph::BufferRef vertexBufferRef;  // pulled by the vertex stages
-		std::uint32_t vertexBufferSize;
-		std::uint32_t vertexStride;
-		std::uint64_t indexBufferAddress;  // device address
-		std::uint32_t indexBufferSize;
-		std::uint32_t indexCount;
-		std::uint32_t firstIndex;
-		std::uint32_t nextRange;               // GeometryBuffers::nextRange
-		std::array<std::uint32_t, 2> lodEnds;  // GeometryBuffers::lodEnds
-	};
-#pragma pack(pop)
-	static_assert(sizeof(GeometryDraw) == 48);
-
-	// Values fixed for a pass. Per-execution ones live in BuildDrawsLatch, so the recorded dispatch never changes.
-	struct BuildDrawsConstants
-	{
-		std::uint32_t latchIndex;      // the latch block's SRV
-		std::uint32_t sequencesIndex;  // ShadowViews: the views' table
-		std::uint32_t countIndex;      // ShadowViews: the table's rows
-		// Row strides, for the slots packed as RowsOf does.
-		std::uint32_t materialRowStride;
-		std::uint32_t phaseBits;        // the culling phase in bits 4-7 (CullFlags' phase field)
-		std::uint32_t visibilityIndex;  // RWByteAddressBuffer: one uint per object in the tables. The single phase does not use it
-		std::uint32_t latchOffset;      // set at record time
-		std::uint32_t frustumIndex;     // per object, the last frame it was in the frustum (depth phase 1 only)
-		std::uint32_t hzbIndex;         // 0 when there is no HZB to test against
-		std::uint32_t hzbSizePacked;    // mip 0: width in the low 16 bits, height in the high 16
-		std::uint32_t hzbMips;
-		std::uint32_t casterRowCapacity;  // ShadowCasterRows only
-		std::uint32_t decalStride;        // colour segment: the ordinals a decal group has room for
-		std::uint32_t pipelineRowStride;
-		// Depth phase 1 and shadow views only.
-		std::uint32_t fadeRootsIndex;
-		// Each object's strict-light gate. Shadow views and the colour segment.
-		std::uint32_t objectGatesIndex;
-		// Shadow views and the depth phases.
-		std::uint32_t bucketCountsIndex;
-		// Each geometry's first index in the index pool. Shadow views and the depth segment.
-		std::uint32_t poolFirstsIndex;
-		union
-		{
-			std::uint32_t rootProgramsIndex;  // PreparePortalQueries: each root's program
-			std::uint32_t faceCount;          // ViewFaces
-		};
-		// Depth phases: the pose groups the posed foliage vertices have room for. The raster draws take an object past them.
-		std::uint32_t foliagePoseGroups;
-		// Colour segment only.
-		std::uint32_t plainCountsIndex;
-		union
-		{
-			std::uint32_t memberQueriesIndex = 0;  // PreparePortalQueries
-			std::uint32_t faceBucketStride;        // ViewFaces: each face's bucket count words
-			std::uint32_t foliageNumbersIndex;     // the main view's culls
-		};
-		std::uint32_t memberResultsIndex = 0, foliageRecordsIndex = 0;
-		// The depth phases' retest list. Phase 1 grows phase 2's indirect dispatch by a group per 64 entries. With none, phase 2 runs over
-		// every input.
-		std::uint32_t retestsIndex = 0, retestDispatchIndex = 0;
-	};
-	static_assert(sizeof(BuildDrawsConstants) == 104);  // Vulkan's least maxPushConstantsSize is 128
 	constexpr std::uint32_t kBuildDrawsConstantWords = sizeof(BuildDrawsConstants) / 4;
 
-	/** @brief One BuildDrawsCS dispatch's values for one execution, written into a latch block by the render thread. */
-	struct BuildDrawsLatch
-	{
-		std::uint32_t dispatch[3];       // groups x, y, z
-		std::uint32_t drawCount;         // inputs to cull
-		std::uint32_t cullFlags;         // mode in bits 0-3, NoNearPlane at bit 9
-		std::uint32_t visibilityStamp;   // marks the verdicts as this frame's
-		std::uint32_t hzbUvScalePacked;  // rendered area over the area the HZB covers, 16-bit fixed point
-		std::uint32_t cullPlaneMask;     // which of cullPlanes are tested; 0 for the main camera
-		// Row-major for mul(M, v). Camera-relative, so a reader subtracts cullEye from a world position first.
-		float viewProj[16];
-		// A shadow view's caster volume in world space (NiCullingProcess::customCullPlanes). Inside is where dot(normal, p) - constant >= 0.
-		float cullPlanes[6][4];
-		// A shadow view's pipeline map row, bytes into the latch block. 0 for the main camera.
-		std::uint32_t pipelineMapOffset;
-		// With kSunTestOn the colour pass tests kObjectSunTest inputs against the cascades.
-		std::uint32_t sunState;
-		// BSTreeNode::OnVisible's height test (base, limit). +infinity turns it off.
-		float treeHeight[2];
-		// The camera position and LOD factor (NiCamera +0x184), for BSFadeNode::OnVisible's distance.
-		float fadeEye[4];
-		// The sun cascades, bytes into the latch block.
-		std::uint32_t sunCascadeOffset;
-		// A sun view's full-frustum processes. An input whose entry sphere is outside all of them is no sun caster. 0 skips the test.
-		std::uint32_t sunEntryOffset;
-		// The colour pass's local shadow lights, for each input's Light Limit Fix shadow mask.
-		std::uint32_t localShadowOffset;
-		// A shadow view's bucket table.
-		std::uint32_t bucketTableOffset;
-		// FadeStateCS's states from the frame before.
-		std::uint32_t fadeStatesIndex;
-		std::uint32_t phaseTwoBucketTableOffset;
-		// Each pipeline slot's Z-prepass bucket, or each LOD slot's for a reflection face.
-		std::uint32_t bucketMapOffset;
-		std::uint32_t placementsIndex;
-		// The installed payload's. Shadow and occlusion views get the shadow rows.
-		std::uint32_t inputsIndex;
-		std::uint32_t geometriesIndex;
-		// An input with none of these view types is skipped. 0 skips the test.
-		std::uint32_t viewBits;
-		// A focus view's target fade root slot + 1. 0 skips the test.
-		std::uint32_t focusRoot;
-		std::uint32_t materialRowsLo, materialRowsHi, pipelineRowsLo, pipelineRowsHi;
-		// Fade seeds hold a root's values until its first FadeStateCS update.
-		std::uint32_t fadeSeedsIndex;
-		std::uint32_t unused;
-		// The colour segment's bucket map, bytes into the latch block. With 0 every colour draw counts as unplanned.
-		std::uint32_t plainMapOffset;
-		// The stage word of the feature pass before the build that asks for one. The shaders read it by byte offset, so a second pass that
-		// needs one must grow this latch.
-		std::uint32_t stageWord;
-		// Terrain Blending's eye, with the near distance in w. Terrain group 1 draws within it go to the twin bucket. w = 0 is off.
-		float terrainNear[4];
-		// The depth segment's main-camera portal programs, 0 for none.
-		std::uint32_t portalProgramsIndex;
-		// Strict-light gating. strictContext is the light's atlas entry + 1, or 0.
-		std::uint32_t lightContextsIndex;
-		std::uint32_t strictGatesIndex;
-		std::uint32_t strictContext;
-		// Each shadow key slot's vertex layout, copied into the sequence so one bucket can draw every layout.
-		std::uint32_t slotLayoutsOffset;
-		// Under kCullMinTexels, the least bound radius in world units a sun caster keeps.
-		float minCasterRadius;
-		// The fade root bounds pool's backing, which FadeStateCS reads. 0 for none.
-		std::uint32_t fadeRootBoundsIndex;
-		// Address of the frame's animated material rows, for rows whose header names one. 0 for none.
-		std::uint32_t animatedRowsLo, animatedRowsHi;
-		// The frame's per-object rows from the feature pass that owns them. Null for none.
-		RenderGraph::BufferRef frameRowsRef;
-		std::uint32_t frameRowsCount;
-		// The eye viewProj is relative to, which fadeEye may not be. w holds the CullPlaneMargin.
-		float cullEye[4];
-		RenderGraph::BufferRef materialRowsRef;
-		RenderGraph::BufferRef animatedRowsRef;
-		// Depth segment: the stamp of the last render whose main camera stamped before this one. Often not visibilityStamp - 1, since the
-		// game half counts too. ~0u matches none.
-		std::uint32_t previousVisibilityStamp = ~0u;
-		// BuildDrawsCS reads the installed row for a header naming one past it.
-		std::uint32_t animatedRowsCount = 0;
-		// Depth phase 1: the camera that drew the depth pyramid (GpuPyramidCamera), bytes into the latch block, or 0 for an empty pyramid.
-		std::uint32_t pyramidCameraOffset = 0;
-		// A sun view drops each input whose DrawInput::sunCasterExclusion meets these (ShadowViewSet::excludedFeatureBits), such as Interior
-		// Sun's panes while their window entries are drawn. 0 for other views.
-		std::uint32_t viewExcludedFeatureBits = 0;
-	};
-	struct GpuPyramidCamera
-	{
-		float viewProj[16];  // row-major and relative to eye, as BuildDrawsLatch::viewProj
-		float eye[3];
-		float pad = 0.0f;
-	};
-	static_assert(sizeof(GpuPyramidCamera) == 80 && offsetof(GpuPyramidCamera, eye) == 64, "BuildDrawsCS reads the eye at byte 64");
-	// A focus target that is not a listed root, so no input matches.
-	constexpr std::uint32_t kFocusRootNone = 0xFFFFFFFFu;
-	// The shaders read the latch by these byte offsets, which BuildDrawsLatch.hlsli names.
-	static_assert(offsetof(BuildDrawsLatch, drawCount) == 12 && offsetof(BuildDrawsLatch, cullFlags) == 16 && offsetof(BuildDrawsLatch, visibilityStamp) == 20 &&
-				  offsetof(BuildDrawsLatch, hzbUvScalePacked) == 24 && offsetof(BuildDrawsLatch, cullPlaneMask) == 28);
-	static_assert(offsetof(BuildDrawsLatch, geometriesIndex) == 260 && offsetof(BuildDrawsLatch, pipelineRowsLo) == 280 && offsetof(BuildDrawsLatch, pipelineRowsHi) == 284 &&
-				  offsetof(BuildDrawsLatch, strictGatesIndex) == 328 && offsetof(BuildDrawsLatch, animatedRowsHi) == 352 && offsetof(BuildDrawsLatch, frameRowsCount) == 364);
-	static_assert(offsetof(BuildDrawsLatch, pyramidCameraOffset) == 408, "BuildDrawsCS reads pyramidCameraOffset at byte 408");
-	static_assert(offsetof(BuildDrawsLatch, viewExcludedFeatureBits) == 412, "BuildDrawsCS reads viewExcludedFeatureBits at byte 412");
-	static_assert(sizeof(BuildDrawsLatch) % 16 == 0, "latches follow each other in a block");
-	static_assert(sizeof(BuildDrawsLatch) == 416 && offsetof(BuildDrawsLatch, previousVisibilityStamp) == 400 && offsetof(BuildDrawsLatch, animatedRowsCount) == 404 && offsetof(BuildDrawsLatch, materialRowsRef) == 384 && offsetof(BuildDrawsLatch, animatedRowsRef) == 392 &&
-				  offsetof(BuildDrawsLatch, cullEye) == 368 && offsetof(BuildDrawsLatch, animatedRowsLo) == 348 && offsetof(BuildDrawsLatch, frameRowsRef) == 356 && offsetof(BuildDrawsLatch, fadeRootBoundsIndex) == 344 && offsetof(BuildDrawsLatch, slotLayoutsOffset) == 336 && offsetof(BuildDrawsLatch, minCasterRadius) == 340 && offsetof(BuildDrawsLatch, portalProgramsIndex) == 320 &&
-				  offsetof(BuildDrawsLatch, lightContextsIndex) == 324 && offsetof(BuildDrawsLatch, strictContext) == 332 && offsetof(BuildDrawsLatch, terrainNear) == 304 &&
-				  offsetof(BuildDrawsLatch, plainMapOffset) == 296 && offsetof(BuildDrawsLatch, focusRoot) == 268 && offsetof(BuildDrawsLatch, fadeSeedsIndex) == 288 && offsetof(BuildDrawsLatch, inputsIndex) == 256 &&
-				  offsetof(BuildDrawsLatch, viewBits) == 264 && offsetof(BuildDrawsLatch, materialRowsLo) == 272 &&
-				  offsetof(BuildDrawsLatch, viewProj) == 32 && offsetof(BuildDrawsLatch, cullPlanes) == 96 &&
-				  offsetof(BuildDrawsLatch, pipelineMapOffset) == 192 && offsetof(BuildDrawsLatch, sunState) == 196 &&
-				  offsetof(BuildDrawsLatch, treeHeight) == 200 && offsetof(BuildDrawsLatch, fadeEye) == 208 &&
-				  offsetof(BuildDrawsLatch, sunCascadeOffset) == 224 && offsetof(BuildDrawsLatch, sunEntryOffset) == 228 &&
-				  offsetof(BuildDrawsLatch, localShadowOffset) == 232 && offsetof(BuildDrawsLatch, bucketTableOffset) == 236 &&
-				  offsetof(BuildDrawsLatch, fadeStatesIndex) == 240 && offsetof(BuildDrawsLatch, phaseTwoBucketTableOffset) == 244 &&
-				  offsetof(BuildDrawsLatch, bucketMapOffset) == 248 && offsetof(BuildDrawsLatch, placementsIndex) == 252 &&
-				  offsetof(BuildDrawsLatch, materialRowsHi) == 276 && offsetof(BuildDrawsLatch, stageWord) == 300);
 	/** @brief A radius margin of 4 to 8 ulps of the eye's largest component, which sets the rounding of tests near the eye. */
 	inline float CullPlaneMargin(float a_x, float a_y, float a_z)
 	{
@@ -484,19 +191,6 @@ namespace SceneRenderer::Draws
 
 	// A pipeline slot with no bucket (BuildDrawsCS's kNoPipeline).
 	constexpr std::uint32_t kNoBucket = 0xFFFFFFFFu;
-	constexpr std::uint32_t kSunTestOn = 1u << 31;
-
-	/** @brief One view's row in the table BuildDrawsCS's ShadowViews dispatch reads. */
-	struct ShadowBuildView
-	{
-		std::uint32_t latchAt = 0;        // the view slot's BuildDrawsLatch, bytes into the frame slot's region
-		std::uint32_t drawArgsIndex = 0;  // draw arguments, count words and bucket counts (UAVs)
-		std::uint32_t countIndex = 0;
-		std::uint32_t bucketCountsIndex = 0;
-		std::uint32_t casterRowsIndex = 0;  // shared caster rows (UAV), then each object's first row (SRV)
-		std::uint32_t casterFirstsIndex = 0;
-	};
-	static_assert(sizeof(ShadowBuildView) == 24);
 	// A shadow draw is its first instance, which names its caster row, then DrawIndexedIndirect's arguments. D3D12's SV_InstanceID ignores
 	// the first instance, so its signature also writes it into the draw push word.
 	constexpr std::uint32_t kShadowDrawBytes = 24;
@@ -504,24 +198,6 @@ namespace SceneRenderer::Draws
 	// Half again a draw (ShadowSlotSequences), rounded to a word.
 	constexpr std::uint32_t kShadowDrawUnitBytes = 36;
 
-	/** @brief One full-frustum sun process. The engine has no limit on how many there are. */
-	struct SunEntryProcess
-	{
-		std::uint32_t mask = 0;  // the active planes
-		std::uint32_t pad[3]{};
-		float planes[6][4]{};  // (normal, constant), inside where dot(normal, p) - constant >= 0
-
-		bool operator==(const SunEntryProcess&) const = default;
-	};
-	/** @brief One sun cascade: plane masks (custom 0: none), 6 planes and 6 custom planes. */
-	struct GpuCascade
-	{
-		std::uint32_t masks[2]{};
-		std::uint32_t pad[2]{};
-		float planes[12][4]{};
-	};
-	static_assert(sizeof(SunEntryProcess) == 112 && sizeof(GpuCascade) == 208);
-	constexpr std::uint32_t kSunRegionHeader = 16;
 	template <class Record>
 	constexpr std::uint32_t SunRegionBytes(std::uint32_t a_records)
 	{
@@ -561,35 +237,6 @@ namespace SceneRenderer::Draws
 			}
 		}
 		return true;
-	}
-	/** @brief Where a sphere is, whether the shader rounds each step or fuses them. */
-	enum class CascadeSide : std::uint8_t
-	{
-		Out,
-		Border,  // within the rounding of a plane
-		In
-	};
-	/** @brief InSunCascade's test with a verdict only where rounding can't change it. a_slack takes the least distance inside a plane. */
-	inline CascadeSide SunCascadeSide(const GpuCascade& a_cascade, const float a_centre[3], float a_radius, double& a_slack)
-	{
-		// Three products and three sums: each product's error passes through at most four roundings, of half a unit in the last place each.
-		constexpr double kRounding = 4.0 * 0x1p-24 * (1.0 + 0x1p-20);
-		auto side = CascadeSide::In;
-		a_slack = std::numeric_limits<double>::max();
-		for (std::uint32_t p = 0; p < 12; ++p) {
-			if (!(a_cascade.masks[p / 6] & (1u << (p % 6))))
-				continue;
-			const float* plane = a_cascade.planes[p];
-			const double x = double(plane[0]) * a_centre[0], y = double(plane[1]) * a_centre[1], z = double(plane[2]) * a_centre[2];
-			const double slack = x + y + z - plane[3] + a_radius;
-			const double rounding = kRounding * (std::abs(x) + std::abs(y) + std::abs(z) + std::abs(double(plane[3])));
-			a_slack = (std::min)(a_slack, slack);
-			if (slack < -rounding)
-				return CascadeSide::Out;
-			if (slack <= rounding)
-				side = CascadeSide::Border;
-		}
-		return side;
 	}
 	/** @brief Copied into each draw's sequence by BuildDrawsCS. */
 	struct ShadowSlotEntry
@@ -636,20 +283,6 @@ namespace SceneRenderer::Draws
 		std::uint32_t Bytes() const { return ViewBlockOffset(viewSlots); }
 		bool operator==(const ShadowLatchLayout&) const = default;
 	};
-	/** @brief One cull volume of a local shadow light. A light with several shadowmap descriptors has one each, with the same mask bit. */
-	struct GpuShadowVolume
-	{
-		std::uint32_t masks[2];     // the active planes: frustum (planes 0-5), custom (6-11)
-		std::uint32_t maskBit;      // Light Limit Fix's ShadowBitMask bit (1 << maskIndex)
-		std::uint32_t affectsLand;  // 1 when landscape takes this light too
-		float sphere[4];            // the light's centre and radius
-		float planes[12][4];        // (normal, constant), inside where dot(normal, p) - constant >= 0
-		// A portal-strict point light's atlas entry + 1. 0 means not gated.
-		std::uint32_t portalContext;
-		std::uint32_t padding[3];
-	};
-	static_assert(sizeof(GpuShadowVolume) == 240);
-
 	/** @brief The main latch block's region per frame slot. */
 	struct MainLatchLayout
 	{
@@ -672,22 +305,4 @@ namespace SceneRenderer::Draws
 		std::uint32_t Bytes() const { return PreviousCameraOffset() + static_cast<std::uint32_t>(sizeof(GpuPyramidCamera)); }
 		bool operator==(const MainLatchLayout&) const = default;
 	};
-	// The world map hides the world: inputs with kObjectMapHidden draw nothing in any view.
-	constexpr std::uint32_t kCullMapHides = 0x1000000;
-	// A clamped view (0xE) pancakes casters in front of its near plane onto it, so the near plane rejects nothing.
-	constexpr std::uint32_t kCullNoNearPlane = 0x200;
-	constexpr std::uint32_t kCullSunEntry = 0x1000;
-	// Skylighting's occlusion size test: a bound radius <= 32 draws nothing.
-	constexpr std::uint32_t kCullMinRadius = 0x2000;
-	// Occlusion maps drop occluders under a fade root that OnVisible stops at, as Precipitation::SetupMask culls. Set while the engine's
-	// fades are on (AE 390866).
-	constexpr std::uint32_t kCullFadeOnVisible = 0x4000;
-	// Drops sun casters whose bound projects to fewer texels than the threshold. They cast no shadow at all then.
-	constexpr std::uint32_t kCullMinTexels = 0x8000;
-	// A point light hemisphere (BSParabolicCullingProcess), tested against the light's sphere and plane. AE 108609's codes (ParabolicSphereMask).
-	constexpr std::uint32_t kCullParabolic = 0x80000;
-	constexpr std::uint32_t kCullParabolicBack = 0x100000;
-	constexpr std::uint32_t kCullParabolicBothSides = 0x200000;
-	// Which key word a view reads, in bits 16-17. 0 is the pipeline word, 1 shadowKey, 2 and 3 occlusionKey[0] and [1].
-	constexpr std::uint32_t kCullKeyShift = 16;
 }

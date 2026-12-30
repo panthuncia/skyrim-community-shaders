@@ -203,7 +203,6 @@ namespace SceneRenderer::Draws
 			constants.frameBuffer = view(kPerFrameVertexRegister);
 			constants.sharedData = view(kSharedDataRegister);
 			constants.featureData = view(kFeatureDataRegister);
-			constants.permutation = constants.featureData;  // never read, but the layout binds the slot
 			constants.record = resources->frameConstantsRef + std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes;
 			constants.draw = tables->drawRef;
 			prepared.program = tables->lighting;

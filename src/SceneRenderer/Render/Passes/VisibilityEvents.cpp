@@ -23,8 +23,6 @@ namespace SceneRenderer::Draws
 			a_views.Bind(&Constants::objectReportedIndex, a_builder.UnorderedAccess(*scene.visibilityObjectReported).View());
 			a_views.Bind(&Constants::eventsIndex, a_builder.UnorderedAccess(*scene.visibilityEvents).View());
 		};
-		// The rest is in the uploaded fade frame row.
-		desc.revision = [](std::vector<std::uint64_t>& a_out) { a_out.push_back(FadeTrack::Enabled()); };
 		desc.prepare = [resources = std::move(a_resources)](const org::PassPrepareContext& a_preparation) {
 			org::services::Dispatch<Constants> dispatch;
 			const auto& scene = *resources->scene;
@@ -42,10 +40,6 @@ namespace SceneRenderer::Draws
 			                            static_cast<std::uint32_t>(std::min(NamedUnitsOf(a_preparation, resources->frustum), NamedUnitsOf(a_preparation, scene.visibilityObjectReported))) :
 			                            0u;
 			dispatch.x = (constants.rootSlots + constants.objectSlots + kVisibilityEventsGroup - 1) / kVisibilityEventsGroup;
-			// Without a latch the shader keeps no fade track.
-			if (FadeTrack::Enabled())
-				if (const auto frame = CurrentFrame(a_preparation, RenderGraphRuntime::Segment::ZPrepass))
-					dispatch.latch = frame->latch;
 			return dispatch;
 		};
 		return org::services::MakeDispatchPass(std::move(desc));

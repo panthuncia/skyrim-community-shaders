@@ -59,7 +59,8 @@ namespace DCLF::Features::Grass
 	inline constexpr std::uint32_t kGrassLightingGroup = 64;
 	struct GrassLightingConstants
 	{
-		std::uint32_t frameBuffer = 0, sharedData = 0, featureData = 0, permutation = 0;  // OrgResources.hlsli's SHARED handles
+		std::uint32_t frameBuffer = 0, sharedData = 0, featureData = 0;  // OrgResources.hlsli's SHARED handles
+		std::uint32_t sharedPadding = 0;                                 // a cbuffer's uint2 does not cross 16 bytes
 		RenderGraph::BufferRef record, draw, draws;
 		std::uint32_t lightIndex = 0, padding = 0;
 	};
@@ -100,14 +101,14 @@ namespace DCLF::Features::Grass
 		// Stepped once per render (timeFrame), so a second depth commit in it sends the same pair.
 		float timeBase = 0.0f, prevTimeBase = 0.0f;
 		std::uint32_t timeFrame = ~0u;
-		GrassShared::WindFrame wind;         // stepped with them
+		GrassShared::WindFrame wind;  // stepped with them
 		bool windy = false;
 		std::uint64_t relocationCursor = 0;  // GpuTextures::RelocatedViews
 		float emissiveScale = 1.0f;          // times the True PBR rows' own (SceneRenderer::EmissiveUnits)
 		std::vector<std::uint32_t> unbound;
 		// As of the last commit that fit. An outgrown commit draws these.
 		std::uint32_t sentInstanceSlots = 0, sentShapeSlots = 0, sentBucketSlots = 0;
-		std::uint32_t arenaWaiting = 0;  // the meshes without room at the last commit that fit
+		std::uint32_t arenaWaiting = 0;   // the meshes without room at the last commit that fit
 		std::uint32_t missedCommits = 0;  // depth commits that left a hole
 		// Since the last report.
 		std::uint64_t uploads = 0, shapesSent = 0, bucketsSent = 0, unboundBuckets = 0, outgrown = 0;

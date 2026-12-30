@@ -366,7 +366,7 @@ namespace
 	LinearLighting::EngineAmbient ReadShaderManagerAmbient()
 	{
 		const auto* state = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
-		return { state->directionalAmbientTransform, state->ambientSpecular };
+		return { state->directionalAmbientTransform };
 	}
 }
 

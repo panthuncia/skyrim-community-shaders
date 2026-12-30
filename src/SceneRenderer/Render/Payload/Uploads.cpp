@@ -1,13 +1,13 @@
 // The main epochs' commit on the render thread.
+#include "SceneRenderer/Api/LightVolumes.h"
+#include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/Commits.h"
-#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/SunVolume.h"
-#include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
@@ -352,7 +352,6 @@ namespace SceneRenderer
 				Api::LatchRootGlobals(a_latch.fadeEye, a_latch.treeHeight);
 				// For terrain twin buckets. Zero without a test.
 				(void)Api::NearTwinTest(a_latch.terrainNear);
-				DCLF::Diagnostics::Notify(DCLF::Diagnostics::CullLatchWritten{ a_latch, true });
 			}
 			// Both segments read LOD skin levels from them.
 			a_latch.fadeStatesIndex = CullBindingIndex(Api::CullBindingSlot::RootStates, *resources->scene, frameNumber, a_commit.adopted);
@@ -456,8 +455,8 @@ namespace SceneRenderer
 		auto& latched = a_commit.latched;
 		auto& uploads = a_commit.uploads;
 		const bool depthOnly = a_commit.depthOnly;
-		// Colour clears only its own draw word, or it would erase the depth phases' counters before they are read.
-		const std::size_t zeroBytes = depthOnly ? sizeof(kZeroCounts) : sizeof(std::uint32_t);
+		// Colour clears only its own words, or it would erase the depth phases' counters before they are read.
+		const std::size_t zeroBytes = depthOnly ? sizeof(kZeroCounts) : kColourCountWords * sizeof(std::uint32_t);
 		latched(epochResources->count, kZeroCounts, zeroBytes, 0);
 		// Until phase 1 appends to the retest list, phase 2 dispatches nothing.
 		if (depthOnly && epochResources->retestDispatch)
@@ -469,10 +468,6 @@ namespace SceneRenderer
 			epochResources->hzbScratchZeroed = true;
 		}
 		if (!depthOnly) {
-			latched(epochResources->count, kZeroCounts, 2 * sizeof(std::uint32_t), kCountDecalsCulledWord * sizeof(std::uint32_t));
-			latched(epochResources->count, kZeroCounts, kTerrainGroups * sizeof(std::uint32_t), kCountTerrainGroupWord * sizeof(std::uint32_t));
-			latched(epochResources->count, kZeroCounts, 2 * sizeof(std::uint32_t), kCountUnplannedWord * sizeof(std::uint32_t));
-			latched(epochResources->count, kZeroCounts, 4 * sizeof(std::uint32_t), kCountDeferredTestedWord * sizeof(std::uint32_t));
 			if (const auto words = a_commit.shape.plainPlan ? a_commit.shape.plainPlan->Words() : 0u; words && epochResources->plainCounts) {
 				plainCountZeros.assign(words, 0u);
 				latched(epochResources->plainCounts, plainCountZeros.data(), std::size_t(words) * sizeof(std::uint32_t), 0);
@@ -542,7 +537,7 @@ namespace SceneRenderer
 			counts = a_commit.resources->countReadback->Commit(a_latchRun, { a_latch.visibilityStamp, foliage && !conditions.interior }, words);
 		if (foliage && counts.read && counts.last.foliage)
 			foliage->demand->Note(words[kCountFoliagePoseGroupsWord]);
-		DCLF::Diagnostics::Notify(DCLF::Diagnostics::CullLatchWritten{ a_latch, false, counts.region, counts.read ? &words : nullptr });
+		DCLF::Diagnostics::Notify(DCLF::Diagnostics::CullLatchWritten{ a_latch, counts.region, counts.read ? &words : nullptr });
 	}
 
 	// The bucket map that routes every colour draw. Without a plan every colour draw is dropped.

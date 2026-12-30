@@ -27,7 +27,7 @@ namespace SceneRenderer::Draws
 	/** @brief Keeps the entry's shadow words. */
 	inline void SetMainPart(DrawInput& a_entry, const DrawInput& a_main)
 	{
-		const DrawInput::ViewWords view = a_entry.view;
+		const DrawViewWords view = a_entry.view;
 		const std::uint32_t shadowRow = a_entry.shadowRow, sunCasterExclusion = a_entry.sunCasterExclusion;
 		const std::uint32_t mainSide = MainSideBits();
 		a_entry = a_main;

@@ -867,7 +867,7 @@ namespace SceneRenderer::Scene
 			keys[Tracked::kListedEmittance] = lighting->emissive;
 		else if (port && Extensions::PortRules(port->port).emissiveAlwaysListed)
 			keys[Tracked::kListedEmittance] = port->emissive;
-		// The fade node crossing 1 changes the synthetic pass's hint.
+		// The fade node crossing 1 changes the synthetic pass.
 		const auto* fadeRecord = lighting && lighting->fadeNode ? leaf.FadeNodeOf(lighting) : nullptr;
 		if (fadeRecord)
 			keys[Tracked::kListedFadeNode] = fadeRecord->key;

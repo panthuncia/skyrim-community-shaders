@@ -48,7 +48,6 @@ namespace SceneRenderer
 		LayerPartner,
 		ShadowPipelines,
 		ReflectionPipeline,
-		Constants,
 		BufferGrowth,
 		RefractionPipeline,
 		PastShadowBuffers,
@@ -73,7 +72,6 @@ namespace SceneRenderer
 		{ WaitReason::LayerPartner, "layer partner", false },
 		{ WaitReason::ShadowPipelines, "shadow pipelines", true },
 		{ WaitReason::ReflectionPipeline, "reflection pipeline", false },
-		{ WaitReason::Constants, "constants", true },
 		{ WaitReason::BufferGrowth, "scene buffers' growth", true },
 		{ WaitReason::RefractionPipeline, "refraction pipeline", false },
 		{ WaitReason::PastShadowBuffers, "past the scene buffers (shadow)", true },
@@ -243,7 +241,6 @@ namespace SceneRenderer
 		Needed<std::uint64_t> materialLog;
 		Needed<std::uint64_t> extrasLog;
 		Needed<std::uint64_t> versionCounter;
-		Needed<std::uint64_t> constantsStamp;
 		Needed<std::uint64_t> familyStamps;
 		Needed<std::uint64_t> objects;
 		Needed<std::uint64_t> geometries;

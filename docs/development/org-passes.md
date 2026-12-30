@@ -227,7 +227,7 @@ waits for work the commit only started declares `WhenRecordable`. A late pass wi
 - **Run slots** (`org::RunSlots<T>`): one immutable CPU object per run, stored by the commit and taken by a pass recorded at execution. For data too
   large or irregular for a latch.
 - **Staging** (`RenderGraph::AcquireStaging`, `src/RenderGraph/FrameStaging.h`): memory for a run's uploads.
-- **Shared constants** (`src/RenderGraph/SharedConstants.h`): CS's FrameBuffer, SharedData, FeatureData and Permutation. Set `sharedConstants` and
+- **Shared constants** (`src/RenderGraph/SharedConstants.h`): CS's FrameBuffer, SharedData and FeatureData. Set `sharedConstants` and
   bind `Bind::Shared()`.
 
 Read a setting in the commit with `.Adopted()`, the value of the frame being drawn. Take the run inside the commit (`RenderGraph::RunGate::Current()`)

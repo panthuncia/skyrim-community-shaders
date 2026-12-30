@@ -29,7 +29,7 @@ namespace LandscapeSeams
 	static const float QuadSize = 2048.0;
 	static const float GridCells = 16.0;
 
-#if defined(DCLF_BINDLESS_DRAW)
+#if defined(DCLF_BINDLESS)
 	// LandscapeSeams.cpp's quad table: a quad is its QuadData, then the packed weights of its 17x17 vertices. The shading row's slot 1 names
 	// its last element, 0 for no quad.
 	StructuredBuffer<uint2> DCLFSeamQuads : register(t39);
@@ -98,7 +98,7 @@ namespace LandscapeSeams
 		return (Data.Flags & (flag << layer)) != 0;
 	}
 
-#if defined(DCLF_BINDLESS_DRAW)
+#if defined(DCLF_BINDLESS)
 	QuadData FetchData(uint first)
 	{
 		QuadData data;
@@ -125,7 +125,7 @@ namespace LandscapeSeams
 	{
 		ExtraWeights = 0;
 		Data = (QuadData)0;
-#if defined(DCLF_BINDLESS_DRAW)
+#if defined(DCLF_BINDLESS)
 		const uint last = RowWord(1);
 		if (last == 0u)
 			return;
@@ -192,7 +192,7 @@ namespace LandscapeSeams
 		LIGHTING_LANDSCAPE_BLEND_ONE_LAYER(INDEX, COLOR_TEX, SampColorSampler, NORM_TEX, SampColorSampler, WEIGHT)
 #endif
 
-#if defined(DCLF_BINDLESS_DRAW)
+#if defined(DCLF_BINDLESS)
 #	define LANDSCAPE_SEAMS_BLEND_EXTRAS                                                                                                                               \
 		LANDSCAPE_SEAMS_BLEND_EXTRA(0, LandscapeSeams::Borrowed(0, 0), LandscapeSeams::Borrowed(0, 1), LandscapeSeams::Borrowed(0, 2), LandscapeSeams::ExtraWeights.x) \
 		LANDSCAPE_SEAMS_BLEND_EXTRA(1, LandscapeSeams::Borrowed(1, 0), LandscapeSeams::Borrowed(1, 1), LandscapeSeams::Borrowed(1, 2), LandscapeSeams::ExtraWeights.y)

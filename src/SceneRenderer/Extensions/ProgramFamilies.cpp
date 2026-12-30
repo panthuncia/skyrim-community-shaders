@@ -47,7 +47,6 @@ namespace SceneRenderer::Extensions
 			rules.keyBit = slot.keyBit;
 			rules.spareShift = slot.spareShift;
 			rules.kind = kind;
-			rules.rowBlocks = registered.rowBlocks;
 			rules.deferredRanges = registered.build == Api::ProgramBuild::DeferredRanges;
 			rules.depthSegment = registered.build != Api::ProgramBuild::ForwardOrDecal && !rules.deferredRanges;
 			rules.rootViewsForwardOnly = registered.rootViewsForwardOnly;

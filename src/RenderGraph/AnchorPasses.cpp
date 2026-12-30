@@ -49,7 +49,7 @@ namespace RenderGraph::AnchorPasses
 		{
 			std::uint32_t words = 0;
 			for (const auto& bind : a_bindings)
-				words += bind.kind == Bind::Kind::Latch || bind.kind == Bind::Kind::Table ? 2u : (bind.kind == Bind::Kind::Shared ? 4u : 1u);
+				words += bind.kind == Bind::Kind::Latch || bind.kind == Bind::Kind::Table ? 2u : (bind.kind == Bind::Kind::Shared ? 3u : 1u);
 			return words;
 		}
 
@@ -172,7 +172,7 @@ namespace RenderGraph::AnchorPasses
 				case Bind::Kind::Shared:
 					{
 						const auto shared = SharedConstants::Index(a_recording, a_declared.shared);
-						for (const auto handle : { shared.frameBuffer, shared.sharedData, shared.featureData, shared.permutation })
+						for (const auto handle : { shared.frameBuffer, shared.sharedData, shared.featureData })
 							words.data[words.count++] = handle;
 						break;
 					}

@@ -167,8 +167,8 @@ namespace SceneRenderer
 	/** @brief A key space of its own: a caster's Utility technique does not follow its Lighting descriptors. */
 	struct ShadowPipelineKey
 	{
-		std::uint32_t technique = 0;     // mode bits included
-		std::uint32_t rasterFlags = 0;   // kRasterTwoSided
+		std::uint32_t technique = 0;    // mode bits included
+		std::uint32_t rasterFlags = 0;  // kRasterTwoSided
 		std::uint64_t vertexLayout = 0;
 		std::uint32_t viewState = 0;  // the view's rasterizer state id, 0 for a caster's base key
 		std::uint32_t reserved = 0;   // hashed as bytes: no padding
@@ -462,8 +462,8 @@ namespace SceneRenderer
 	}
 
 	/**
-	 * @brief A row at fade 1 with neither flag is a node no fade update has reached, and reads as faded out. Must match BuildDrawsCS.hlsl's
-	 * SeedState.
+	 * @brief A row at fade 1 with neither flag is a node no fade update has reached, and reads as faded out. Must match FadeRows.hlsli's
+	 * FadeUnseededState.
 	 */
 	inline FadeNodeState UnseededFadeState(const FadeRootStatic& a_root)
 	{

@@ -37,12 +37,10 @@ namespace DCLF::Diagnostics::CullHistory
 			"nothing or the CPU pipeline drew before the read. The counters are BuildDrawsCS's for the main camera, all phases:\n"
 			"  tested/culled/occluded: inputs tested, rejected by the frustum or portal stamps, and by the HZB.\n"
 			"  drawn/drawn_p2: sequences written (phase 1 and colour) and by phase 2.\n"
-			"  fade_tested/fade_hidden: phase 1 inputs under the fade test, and those it dropped.\n"
-			"  member_stale_rooted/member_stale: phase 1 inputs under a fade root, and others, rejected because the member evaluation's\n"
-			"  result was not this frame's. member_rejected: rejected by a result of this frame (including the frustum).\n"
-			"flags: STALE (member_stale_rooted over 100: the member results were not written, or not visible to phase 1), and against the\n"
-			"mean of the 60 read rows before: DRAWN-DROP (drawn under half), FADE-SPIKE, CULLED-SPIKE and OCCLUDED-SPIKE (over twice the\n"
-			"mean plus 100). The log also notes each run of stale frames ('member results stale').\n";
+			"  member_stale: phase 1 inputs under a fade root, rejected because the member evaluation's result was not this frame's.\n"
+			"flags: STALE (member_stale over 100: the member results were not written, or not visible to phase 1), and against the mean of\n"
+			"the 60 read rows before: DRAWN-DROP (drawn under half), CULLED-SPIKE and OCCLUDED-SPIKE (over twice the mean plus 100).\n"
+			"The log also notes each run of stale frames ('member results stale').\n";
 	}
 
 	void NoteCounters(const CounterRow& a_row)
@@ -59,7 +57,7 @@ namespace DCLF::Diagnostics::CullHistory
 		static std::uint32_t streak = 0;
 		static bool open = false;
 		static std::uint32_t openedAt = 0;
-		const std::uint32_t stale = a_row.words[Draws::kCountMemberStaleRootedWord];
+		const std::uint32_t stale = a_row.words[Draws::kCountMemberStaleWord];
 		const bool bad = stale > kStaleRows;
 		streak = bad == open ? 0 : streak + 1;
 		if (streak < 3)
@@ -83,33 +81,30 @@ namespace DCLF::Diagnostics::CullHistory
 		}
 		using namespace Draws;
 		std::string cull =
-			"render_frame,scene_step,window,stamp,read,inputs,tested,culled,occluded,drawn,drawn_p2,fade_tested,fade_hidden,"
-			"member_stale_rooted,member_stale,member_rejected,flags\n";
+			"render_frame,scene_step,window,stamp,read,inputs,tested,culled,occluded,drawn,drawn_p2,member_stale,flags\n";
 		// Running sums over the last kBaseline read rows, for the flags.
-		constexpr std::uint32_t kWatched[] = { kCountDrawnWord, kCountFadeHiddenWord, kCountCulledWord, kCountOccludedWord };
+		constexpr std::uint32_t kWatched[] = { kCountDrawnWord, kCountCulledWord, kCountOccludedWord };
 		std::array<double, std::size(kWatched)> sums{};
 		std::deque<const CounterRow*> window;
 		for (const auto& row : rows) {
 			const auto& w = row.words;
 			std::string flags;
-			if (row.read && w[kCountMemberStaleRootedWord] > kStaleRows)
+			if (row.read && w[kCountMemberStaleWord] > kStaleRows)
 				flags += "STALE ";
 			if (row.read && window.size() == kBaseline) {
 				const auto mean = [&](std::size_t a_i) { return sums[a_i] / double(kBaseline); };
 				if (mean(0) > 100.0 && w[kCountDrawnWord] < mean(0) * 0.5)
 					flags += "DRAWN-DROP ";
-				constexpr const char* kSpikes[] = { nullptr, "FADE-SPIKE ", "CULLED-SPIKE ", "OCCLUDED-SPIKE " };
+				constexpr const char* kSpikes[] = { nullptr, "CULLED-SPIKE ", "OCCLUDED-SPIKE " };
 				for (std::size_t i = 1; i < std::size(kWatched); ++i)
 					if (w[kWatched[i]] > mean(i) * 2.0 + 100.0)
 						flags += kSpikes[i];
 			}
 			if (!flags.empty())
 				flags.pop_back();
-			cull += fmt::format("{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n", row.renderFrame, row.sceneStep,
+			cull += fmt::format("{},{},{},{},{},{},{},{},{},{},{},{},{}\n", row.renderFrame, row.sceneStep,
 				Window(row.sceneStep, a_startStep, a_endStep), row.stamp, row.read ? 1 : 0, row.inputs, w[kCountTestedWord], w[kCountCulledWord], w[kCountOccludedWord],
-				w[kCountDrawnWord], w[kCountDrawnPhaseTwoWord],
-				w[kCountFadeTestedWord], w[kCountFadeHiddenWord], w[kCountMemberStaleRootedWord], w[kCountMemberStaleWord],
-				w[kCountMemberRejectedWord], flags);
+				w[kCountDrawnWord], w[kCountDrawnPhaseTwoWord], w[kCountMemberStaleWord], flags);
 			if (!row.read)
 				continue;
 			window.push_back(&row);

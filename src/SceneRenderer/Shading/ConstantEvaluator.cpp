@@ -106,7 +106,6 @@ namespace SceneRenderer
 	std::array<std::uint32_t, kPixelTextureSlots> TechniqueFilterModes(std::uint32_t a_technique)
 	{
 		constexpr auto kAnisotropic = static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kAnisotropic);
-		constexpr auto kBilinear = static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kBilinear);
 		std::array<std::uint32_t, kPixelTextureSlots> modes;
 		modes.fill(kUnwrittenFilterMode);
 		modes[0] = modes[1] = kAnisotropic;
@@ -127,7 +126,7 @@ namespace SceneRenderer
 			break;
 		case 9:   // LODLand
 		case 18:  // LODLandNoise
-			modes[0] = modes[1] = kBilinear;
+			modes[0] = modes[1] = static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kBilinear);
 			break;
 		default:
 			break;
@@ -144,18 +143,18 @@ namespace SceneRenderer
 
 		a_out.vs.Reset();
 		a_out.ps.Reset();
-		const std::uint32_t technique = (SetupTechniqueDescriptor(a_passDescriptor) >> 24) & 0x3f;
+
+		const std::uint32_t technique = LightingTechniqueOf(SetupTechniqueDescriptor(a_passDescriptor));
 		a_out.filterModes = TechniqueFilterModes(technique);
-		if (technique == 9 || technique == 18) {
-			// LODLand and LODLandNoise: HighDetailRange with its centre absolute. The world map has no loaded land to make room for.
+		if (technique == 9 || technique == 18) {  // LODLand, LODLandNoise
+			// HighDetailRange with its centre absolute. The world map has no loaded land to make room for.
 			constexpr std::uint32_t kWorldMap = 1u << 18;
 			const auto range = (a_passDescriptor & kWorldMap) ? std::array<float, 4>{} : a_inputs.highDetailRange;
 			std::memcpy(&a_out.vs.floats[LightingVSLayout().offset[kVSHighDetailRange]], range.data(), sizeof(range));
 		}
 
-		// Shadowed directional or shadow-casting point lights with DefShadow. The mask's inverse size goes to VPOSOffset.
-		const bool shadowLights = (a_passDescriptor & (1u << 13)) || (a_passDescriptor & 0x1c0u);
-		a_out.shadowMask = shadowLights && (a_passDescriptor & (1u << 14));
+		// The mask's inverse size goes to VPOSOffset.
+		a_out.shadowMask = PassTakesShadowMask(a_passDescriptor);
 		a_out.shadowMaskTexture = nullptr;
 		if (a_out.shadowMask) {
 			constexpr std::uint32_t kPSVPOSOffset = PSVariable("VPOSOffset");
@@ -171,29 +170,13 @@ namespace SceneRenderer
 		}
 
 		if (a_inputs.fog) {
+			FrameFog fog{};
+			WriteFrameFog(a_inputs, fog);
 			const auto& vsLayout = LightingVSLayout();
-			const auto& psLayout = LightingPSLayout();
-			float* param = &a_out.vs.floats[vsLayout.offset[kVSFogParam]];
-			if (a_inputs.fogFar != 0.0f || a_inputs.fogNear != 0.0f) {
-				const float inverseRange = 1.0f / (a_inputs.fogFar - a_inputs.fogNear);
-				param[0] = inverseRange * a_inputs.fogNear;
-				param[1] = inverseRange;
-				param[2] = a_inputs.fogPower;
-				param[3] = a_inputs.fogClamp;
-			} else {
-				param[0] = 5000000.0f;
-				param[1] = 0.1f;
-				param[2] = 1.0f;
-				param[3] = 0.0f;
-			}
-			const float nearColor[4] = { a_inputs.fogNearColor[0], a_inputs.fogNearColor[1], a_inputs.fogNearColor[2], a_inputs.invFrameBufferRange };
-			std::memcpy(&a_out.vs.floats[vsLayout.offset[kVSFogNearColor]], nearColor, sizeof(nearColor));
-			std::memcpy(&a_out.ps.floats[psLayout.offset[kPSFogColor]], nearColor, sizeof(nearColor));
-			// The engine leaves FogFarColor's w as whatever was on its stack.
-			float* farColor = &a_out.vs.floats[vsLayout.offset[kVSFogFarColor]];
-			farColor[0] = a_inputs.fogFarColor[0];
-			farColor[1] = a_inputs.fogFarColor[1];
-			farColor[2] = a_inputs.fogFarColor[2];
+			std::memcpy(&a_out.vs.floats[vsLayout.offset[kVSFogParam]], &fog[0], 4 * sizeof(float));
+			std::memcpy(&a_out.vs.floats[vsLayout.offset[kVSFogNearColor]], &fog[4], 4 * sizeof(float));
+			std::memcpy(&a_out.vs.floats[vsLayout.offset[kVSFogFarColor]], &fog[8], 3 * sizeof(float));
+			std::memcpy(&a_out.ps.floats[LightingPSLayout().offset[kPSFogColor]], &fog[4], 4 * sizeof(float));
 		}
 
 		float* clamp = &a_out.ps.floats[LightingPSLayout().offset[kPSColourOutputClamp]];

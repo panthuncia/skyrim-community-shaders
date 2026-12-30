@@ -186,7 +186,7 @@ card.
 
 ### Prefer bound constant buffers
 
-**Rule.** Read a pass's constants, and the shared blocks (FrameBuffer, SharedData, FeatureData, Permutation), through the
+**Rule.** Read a pass's constants, and the shared blocks (FrameBuffer, SharedData, FeatureData), through the
 mechanisms that ORG can bind as real constant buffers: the `SHARED` entry and `ORG_SHARED_CONSTANTS`, and the push block's
 constant buffer entries ([shader-workflow.md](./shader-workflow.md#dual-target-shaders-vulkan-and-d3d12)). Keep the number of
 constant buffers one stage reads small: well under 15.

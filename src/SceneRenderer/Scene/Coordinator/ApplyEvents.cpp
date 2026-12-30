@@ -466,7 +466,7 @@ namespace SceneRenderer::Scene
 				a_mirror.MeshReleased(a_event.update.releasedMesh, a_event.update.sequence);
 				return;
 			}
-			// A fade node crossing 1 or changing its door byte changes its members' synthetic pass hint.
+			// A fade node crossing 1 or changing its door byte changes its members' synthetic pass.
 			using Node = SceneCapture::NodeRecord;
 			const void* fadeKey = nullptr;
 			bool fadingBefore = false;

@@ -1,6 +1,7 @@
 #include "Common/LinearDispatch.hlsli"
 #include "DrawcallLimitFix/PortalPrograms.hlsli"
 #include "DrawcallLimitFix/PortalQueries.hlsli"
+#include "SceneRenderer/BuildDrawsLatch.hlsli"
 
 cbuffer PortalBatchConstants : register(b0)
 {
@@ -25,8 +26,7 @@ cbuffer PortalBatchConstants : register(b0)
 		results[query.Destination] = uint2(query.Generation, query.Program);
 		return;
 	}
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	ByteAddressBuffer programs = ResourceDescriptorHeap[latch.Load(LatchOffset + kLatchPortalPrograms)];
+	ByteAddressBuffer programs = ResourceDescriptorHeap[BuildDrawsLatchAt(LatchIndex, LatchOffset).portalProgramsIndex];
 	const int verdict = PortalTest(programs, query.Program, query.Bound.xyz, query.Bound.w,
 		(query.Flags & kPortalNodeAlwaysDraw) != 0, (query.Flags & kPortalNodePreprocessed) != 0, (query.Flags & kPortalNodeNotVisible) != 0);
 	results[query.Destination] = uint2(query.Generation, asuint(verdict));

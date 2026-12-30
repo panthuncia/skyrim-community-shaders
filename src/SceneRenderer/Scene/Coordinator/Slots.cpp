@@ -19,10 +19,8 @@ namespace SceneRenderer::Scene
 	std::uint32_t Coordinator::AllocatePipelineSlot()
 	{
 		const auto allocation = tables.pipelineSlots.Allocate();
-		if (allocation.grown) {
+		if (allocation.grown)
 			tables.PipelineColumns(kGrowColumn);
-			tables.NoteConstantsWrite();
-		}
 		tables.NotePipelinesWrite();
 		return allocation.slot;
 	}
