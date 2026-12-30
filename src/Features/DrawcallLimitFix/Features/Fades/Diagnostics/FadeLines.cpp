@@ -1,6 +1,5 @@
 #include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/RootStates.h"
@@ -27,33 +26,10 @@ namespace DCLF::Features::Fades
 		{
 			const auto* scene = IndirectDraws::Get().Scene();
 			if (const auto* fades = scene ? SceneOf(*scene) : nullptr; fades && fades->fadeWriteBack) {
-				auto& writeBack = *fades->fadeWriteBack;
-				const auto applied = writeBack.applied.exchange(0), stale = writeBack.stale.exchange(0);
-				const auto storeNs = writeBack.storeNs.exchange(0), notWritten = writeBack.notWritten.exchange(0);
-				const auto harvested = writeBack.harvested.exchange(0), withEvents = writeBack.harvestedWithEvents.exchange(0), events = writeBack.events.exchange(0);
-				const auto list = writeBack.list->Stats(true);
-				const auto overflowed = list.overflowed, missed = list.missed, setsAdded = list.setsAdded;
-				const std::uint32_t sets = list.sets, listEvents = list.largest;
-				if (applied || stale || harvested || missed)
-					a_text += fmt::format(
-						"[DCLF] fade write-back: {} milestones written onto owned roots' nodes by the main thread at Main::Update's entry "
-						"({:.1f} us in all), {} left (no longer DCLF's to write), {} stale (the root listed again or no longer "
-						"listed); readback {} frames read ({} with events), {} events, {} past their list, {} arms "
-						"missed, {} staging sets (+{}), event list {}\n",
-						applied, static_cast<double>(storeNs) / 1000.0, notWritten, stale, harvested, withEvents, events, overflowed, missed, sets, setsAdded,
-						listEvents);
+				// A lost event leaves its node mid-fade until the root is listed again.
+				if (const auto list = fades->fadeWriteBack->list->Stats(true); list.overflowed || list.missed)
+					a_text += fmt::format("[DCLF] fade write-back: {} events past their list of {}, {} arms missed\n", list.overflowed, list.largest, list.missed);
 			}
-		}
-
-		void WritersText(std::string& a_text)
-		{
-			const auto c = TakeFadeWriterCounts();
-			if (!c.gateSkipped && !c.onVisibleSkipped)
-				return;
-			a_text += fmt::format(
-				"[DCLF] fade writers (every listed root): {} fade updates of the animation gate skipped on roots DCLF writes, {} OnVisible fade steps "
-				"skipped ({} roots in the set)\n",
-				c.gateSkipped, c.onVisibleSkipped, c.roots);
 		}
 	}
 
@@ -61,6 +37,5 @@ namespace DCLF::Features::Fades
 	{
 		a_context.RegisterReportLines({ .name = "fade roots", .point = Api::ReportPoint::OwnedRoots, .lines = &RootsLines });
 		a_context.RegisterReportLines({ .name = "fade write-back", .point = Api::ReportPoint::AsyncWorkWriteBack, .text = &WriteBackText });
-		a_context.RegisterReportLines({ .name = "fade writers", .point = Api::ReportPoint::AsyncWorkWriteBack, .text = &WritersText });
 	}
 }

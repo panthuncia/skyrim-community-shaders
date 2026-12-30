@@ -79,10 +79,6 @@ namespace DCLF::Features::Fades
 			std::vector<Store> stores;
 		};
 		std::atomic<Stores*> ready{ nullptr };
-		// Since the last report. notWritten counts stores for roots DCLF does not own.
-		std::atomic<std::uint64_t> applied{ 0 }, stale{ 0 }, storeNs{ 0 }, notWritten{ 0 };
-		std::atomic<std::uint64_t> harvested{ 0 }, harvestedWithEvents{ 0 }, events{ 0 };
-		std::atomic<std::uint64_t> pendingBatches{ 0 }, readyStores{ 0 };
 
 		/** @brief Render thread, once a region's run is done. */
 		void Harvest(std::uint32_t a_frame, const org::RunReadback::ListRead& a_read);
@@ -141,21 +137,6 @@ namespace DCLF::Features::Fades
 
 	/** @brief The write-back that the lane serves from now on. */
 	void AdoptWriteBack(const std::shared_ptr<FadeWriteBack>& a_writeBack);
-
-	struct WriteBackCensus
-	{
-		bool present = false;  // false if there is no scene
-		std::uint64_t applied = 0, stale = 0, notWritten = 0, harvested = 0, harvestedWithEvents = 0, events = 0;
-		std::uint64_t overflowed = 0, missed = 0, setsAdded = 0;
-		std::uint64_t pendingBatches = 0, readyStores = 0;
-		std::size_t appliedFrameSize = 0;
-		std::vector<std::uint32_t> appliedFrame;  // filled only when asked
-	};
-	/** @brief Any thread, for the diagnostic capture. The lane may be running, so the numbers are not all of one moment. */
-	WriteBackCensus PeekWriteBackCensus(bool a_frames);
-
-	/** @brief Any thread. Seeds waiting for a kick. */
-	std::size_t UnsentSeeds();
 
 	/** @brief Null if a_scene has none. */
 	FadeScene* SceneOf(const Draws::SceneBuffers& a_scene);

@@ -6,7 +6,6 @@
 #include "SceneRenderer/Extensions/Registry.h"
 
 #include <algorithm>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -71,19 +70,6 @@ namespace SceneRenderer::Scene
 		lines.push_back(fmt::format("material index {}", materialIndex.size()));
 		lines.push_back(fmt::format("material dependents {}", materialDependents.size()));
 		lines.push_back(fmt::format("material owners {}", materialOwners.size()));
-		for (const auto& reportLines : Extensions::RegisteredReportLines()) {
-			if (reportLines.point != Api::ReportPoint::CaptureGrowth)
-				continue;
-			std::string text;
-			if (reportLines.text)
-				reportLines.text(text);
-			else if (reportLines.componentText)
-				reportLines.componentText({ tables, ComponentState(reportLines.component.index), *this, reportLines.component.index }, text);
-			std::istringstream stream(text);
-			for (std::string line; std::getline(stream, line);)
-				if (!line.empty())
-					lines.push_back(std::move(line));
-		}
 		return lines;
 	}
 }

@@ -28,15 +28,6 @@ namespace DCLF::Features::Fades
 	bool FadeWrittenByDclf(const void* a_node);
 	/** @brief Main thread. Whether a_node is a listed root that shows nothing at the fade the write-back last left on it. */
 	bool WrittenFadeHides(const RE::NiAVObject& a_node);
-	/** @brief Engine fade writes skipped since the last call. */
-	struct FadeWriterCounts
-	{
-		std::uint64_t gateSkipped = 0, onVisibleSkipped = 0;
-		std::size_t roots = 0;  // roots in the writer set
-	};
-	FadeWriterCounts TakeFadeWriterCounts();
-	/** @brief Any thread. Does not reset the counts. */
-	FadeWriterCounts PeekFadeWriterCounts();
 
 	/**
 	 * @brief One fade update of the animation job, with the root's slot in the writer tables. Readers of other tables take the slot only if the

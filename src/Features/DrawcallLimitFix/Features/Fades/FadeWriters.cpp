@@ -64,9 +64,6 @@ namespace DCLF::Features::Fades
 			std::uint64_t joins = 0;
 		};
 		std::vector<RetiredTables> retiredTables;   // main thread
-		std::atomic<std::size_t> writerRoots{ 0 };  // the published tables' root count, for the counts on any thread
-		std::atomic<std::uint64_t> onVisibleFadeSkipped{ 0 };
-		std::atomic<std::uint64_t> gateFadeSkipped{ 0 };
 
 		/** @brief Null before the family's first write. */
 		const Scene::FadeRootTables* RootsOf(const void* a_tables)
@@ -85,8 +82,6 @@ namespace DCLF::Features::Fades
 		void PublishWriterTables()
 		{
 			std::shared_ptr<const void> tables = Scene::FrameView::Get().AcceptedTables();
-			const auto* roots = tables ? RootsOf(tables.get()) : nullptr;
-			writerRoots.store(roots ? roots->fadeRootIndex.size() : 0, std::memory_order_relaxed);
 			fadeWriterTables.store(tables.get(), std::memory_order_release);
 			const bool tail = Simulation::Lane::TailOutstanding();
 			const std::uint64_t joins = Simulation::Lane::TailJoins();
@@ -125,11 +120,8 @@ namespace DCLF::Features::Fades
 		{
 			static void thunk(void* a_node, float a_amount, const float* a_camera)
 			{
-				if (NoteAnimatedFade(a_node, a_camera)) {
-					gateFadeSkipped.fetch_add(1, std::memory_order_relaxed);
-					return;
-				}
-				func(a_node, a_amount, a_camera);
+				if (!NoteAnimatedFade(a_node, a_camera))
+					func(a_node, a_amount, a_camera);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -176,7 +168,6 @@ namespace DCLF::Features::Fades
 					func(a_node, a_process, a_arg);
 					return;
 				}
-				onVisibleFadeSkipped.fetch_add(1, std::memory_order_relaxed);
 				if constexpr (a_kind == VisibleNode::Tree)
 					if (At<std::uint8_t>(a_process, Address::kProcessTreeHeightTest) && Global<std::uint8_t>(Address::kTreeHeightTestOn) &&
 						At<float>(a_node, kNodeBoundZ) - Global<float>(Address::kTreeHeightBase) > Global<float>(Address::kTreeHeightLimit))
@@ -256,20 +247,6 @@ namespace DCLF::Features::Fades
 	bool WrittenFadeHides(const RE::NiAVObject& a_node)
 	{
 		return FadeState::PlanOf(a_node) != kFadeRootOther && !ShowsChildren(&a_node, true) && FadeWrittenByDclf(&a_node);
-	}
-
-	FadeWriterCounts TakeFadeWriterCounts()
-	{
-		return { .gateSkipped = gateFadeSkipped.exchange(0, std::memory_order_relaxed),
-			.onVisibleSkipped = onVisibleFadeSkipped.exchange(0, std::memory_order_relaxed),
-			.roots = writerRoots.load(std::memory_order_relaxed) };
-	}
-
-	FadeWriterCounts PeekFadeWriterCounts()
-	{
-		return { .gateSkipped = gateFadeSkipped.load(std::memory_order_relaxed),
-			.onVisibleSkipped = onVisibleFadeSkipped.load(std::memory_order_relaxed),
-			.roots = writerRoots.load(std::memory_order_relaxed) };
 	}
 
 	namespace
