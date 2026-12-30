@@ -1,0 +1,36 @@
+# Menus that wait for the player while a load hold keeps the loading screen up: a message box asked for at the loading screen, one
+# asked for on the first held frame, and a menu that opens under the loading screen, which ends the hold. Then two cocs given as a
+# remote control plugin gives them, with the console open and through SKSE's tasks.
+# Compose it: native-vulkan+load-questions, native-d3d12+load-questions.
+extends = ["base"]
+steps = """
+world-ready+60   console coc WhiterunDragonsreach
+loading-screen   ask Asked while loading
+held-frame+30    shot box-loading
++10              msgbox 0
+world-ready+60   console coc Whiterun
+held-frame       ask Asked while held
++30              shot box-held
++10              msgbox 0
+world-ready+60   console coc WhiterunDragonsreach
+held-frame       menu Journal Menu=show
++90              shot menu-held
++10              menu Journal Menu=hide
+world-ready+60   menu Console=show
++20              skse-console coc Whiterun
+loading-screen   menu Console=hide
+world-ready+60   menu Console=show
++20              skse-console coc WhiterunDragonsreach
+loading-screen   menu Console=hide
+world-ready+60   shot end
++10              exit
+"""
+
+[run]
+timeout_s = 240
+
+[expect]
+reach = "world-ready"
+shots = ["box-loading", "box-held", "menu-held", "end"]
+log = ["[TEST] msgbox: button 0 pressed"]
+no_log = ["[TEST] msgbox: no message box is open"]

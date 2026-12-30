@@ -1720,6 +1720,16 @@ namespace Testing
 				queue->AddMessage(RE::BSFixedString(a_arg.substr(0, equals)), a_arg.substr(equals + 1) == "show" ? RE::UI_MESSAGE_TYPE::kShow : RE::UI_MESSAGE_TYPE::kHide, nullptr);
 				return true;
 			});
+			// "ask": <text>, a message box as a script's Debug.MessageBox shows it.
+			RegisterTask("ask", [](const std::string& a_arg) { RE::DebugMessageBox(a_arg.c_str()); });
+			// "skse-console": <command>, through SKSE's task queue and the console's own entry, as a remote control plugin runs one.
+			RegisterCommand("skse-console", [](const std::string& a_arg, std::string& a_error) {
+				const auto* tasks = SKSE::GetTaskInterface();
+				if (a_arg.empty() || !tasks)
+					return Refuse(a_error, "no console command or no SKSE tasks");
+				tasks->AddTask([a_arg] { RE::Console::ExecuteCommand(a_arg.c_str()); });
+				return true;
+			});
 			// "msgbox": <button index>, pressed on the open message box through its buttonPress callback, so the box closes as for a player.
 			// For prompts a run cannot answer with keys, such as a save's missing content.
 			RegisterCommand("msgbox", [](const std::string& a_arg, std::string& a_error) {
