@@ -6,8 +6,6 @@
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "SceneRenderer/Shading/MaterialPortVanilla.h"
 
-#include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <utility>
@@ -50,66 +48,26 @@ namespace DCLF::Integrations::TruePBR
 		constexpr std::uint32_t kCharacterLightSlot = 11;
 		constexpr std::uint32_t kNormalStart = 7;  // TruePBR's landscape normals, t7..t12
 
-		// The classes are this repo's, so offsetof gives what TruePBR's compiled code reads.
-		constexpr std::uint16_t Off(std::size_t a_offset) { return static_cast<std::uint16_t>(a_offset); }
-		constexpr std::uint16_t kTexCoordOffset = Off(offsetof(RE::BSShaderMaterial, texCoordOffset));
-		constexpr std::uint16_t kTexCoordScale = Off(offsetof(RE::BSShaderMaterial, texCoordScale));
-		constexpr std::uint16_t kSpecularColor = Off(offsetof(RE::BSLightingShaderMaterialBase, specularColor));
-		constexpr std::uint16_t kDiffuse = Off(offsetof(RE::BSLightingShaderMaterialBase, diffuseTexture));
-		constexpr std::uint16_t kDiffuseTarget = Off(offsetof(RE::BSLightingShaderMaterialBase, diffuseRenderTargetSourceIndex));
-		constexpr std::uint16_t kNormal = Off(offsetof(RE::BSLightingShaderMaterialBase, normalTexture));
-		constexpr std::uint16_t kRimSoft = Off(offsetof(RE::BSLightingShaderMaterialBase, rimSoftLightingTexture));
-		constexpr std::uint16_t kSpecularBack = Off(offsetof(RE::BSLightingShaderMaterialBase, specularBackLightingTexture));
-		constexpr std::uint16_t kClampMode = Off(offsetof(RE::BSLightingShaderMaterialBase, textureClampMode));
-		constexpr std::uint16_t kSpecularPower = Off(offsetof(RE::BSLightingShaderMaterialBase, specularPower));
-		constexpr std::uint16_t kSpecularColorScale = Off(offsetof(RE::BSLightingShaderMaterialBase, specularColorScale));
-		constexpr std::uint16_t kSubSurfaceRolloff = Off(offsetof(RE::BSLightingShaderMaterialBase, subSurfaceLightRolloff));
-		constexpr std::uint16_t kRimLightPower = Off(offsetof(RE::BSLightingShaderMaterialBase, rimLightPower));
-
-		constexpr std::uint16_t kPbrFlags = Off(offsetof(PBR, pbrFlags));
-		constexpr std::uint16_t kSubsurfaceBalance = Off(offsetof(PBR, subsurfaceBalance));
-		constexpr std::uint16_t kThinSurfaceParameters = Off(offsetof(PBR, thinSurfaceParameters));
-		constexpr std::uint16_t kCoatRoughness = Off(offsetof(PBR, coatRoughness));
-		constexpr std::uint16_t kCoatSpecularLevel = Off(offsetof(PBR, coatSpecularLevel));
-		constexpr std::uint16_t kFuzzColor = Off(offsetof(PBR, fuzzColor));
-		constexpr std::uint16_t kFuzzWeight = Off(offsetof(PBR, fuzzWeight));
-		constexpr std::uint16_t kFuzzRoughness = Off(offsetof(PBR, fuzzRoughness));
-		constexpr std::uint16_t kFuzzRoughnessTexture = Off(offsetof(PBR, fuzzRoughnessTexture));
-		constexpr std::uint16_t kGlint = Off(offsetof(PBR, glintParameters));
-		constexpr std::uint16_t kRmaos = Off(offsetof(PBR, rmaosTexture));
-		constexpr std::uint16_t kEmissive = Off(offsetof(PBR, emissiveTexture));
-		constexpr std::uint16_t kDisplacement = Off(offsetof(PBR, displacementTexture));
-		constexpr std::uint16_t kFeatures0 = Off(offsetof(PBR, featuresTexture0));
-		constexpr std::uint16_t kFeatures1 = Off(offsetof(PBR, featuresTexture1));
-		constexpr std::uint16_t kProjectedScale = Off(offsetof(PBR, projectedMaterialBaseColorScale));
-		constexpr std::uint16_t kProjectedRoughness = Off(offsetof(PBR, projectedMaterialRoughness));
-		constexpr std::uint16_t kProjectedSpecularLevel = Off(offsetof(PBR, projectedMaterialSpecularLevel));
-		constexpr std::uint16_t kProjectedGlint = Off(offsetof(PBR, projectedMaterialGlintParameters));
-
-		constexpr std::uint16_t kLandBaseColor = Off(offsetof(PBRLandscape, landscapeBaseColorTextures));
-		constexpr std::uint16_t kLandIsPbr = Off(offsetof(PBRLandscape, isPbr));
-		constexpr std::uint16_t kLandRoughness = Off(offsetof(PBRLandscape, roughnessScales));
-		constexpr std::uint16_t kLandOverlay = Off(offsetof(PBRLandscape, terrainOverlayTexture));
-		constexpr std::uint16_t kLandNoise = Off(offsetof(PBRLandscape, terrainNoiseTexture));
-		constexpr std::uint16_t kLandNormal = Off(offsetof(PBRLandscape, landscapeNormalTextures));
-		constexpr std::uint16_t kLandDisplacement = Off(offsetof(PBRLandscape, landscapeDisplacementTextures));
-		constexpr std::uint16_t kLandRmaos = Off(offsetof(PBRLandscape, landscapeRMAOSTextures));
-		constexpr std::uint16_t kLandDisplacementScale = Off(offsetof(PBRLandscape, displacementScales));
-		constexpr std::uint16_t kLandSpecularLevel = Off(offsetof(PBRLandscape, specularLevels));
-		constexpr std::uint16_t kLandGlint = Off(offsetof(PBRLandscape, glintParameters));
-
 		constexpr std::uint32_t kTiles = PBRLandscape::NumTiles;
 		// Displacement layers are its feature textures from local 0, RMAOS layers from local kTiles.
 		static_assert(2 * kTiles == kTextureRegisters.size());
 
-		/** @brief Element a_index of an array field of a_stride-byte elements. */
-		constexpr std::uint16_t Element(std::uint16_t a_base, std::uint32_t a_index, std::size_t a_stride)
+		/**
+		 * @brief The snapshot's bytes as the class they were copied from, once its size is tested. Nothing may copy or destroy the object, or
+		 * follow a pointer in it: the textures may be gone.
+		 */
+		template <class Material>
+		const Material& As(const Evaluation& a_evaluation)
 		{
-			return static_cast<std::uint16_t>(a_base + a_index * a_stride);
+			static_assert(alignof(Material) <= alignof(MaterialPort::MaterialSnapshot));
+			return *reinterpret_cast<const Material*>(a_evaluation.snapshot.bytes.data());
 		}
-		constexpr std::uint16_t Pointer(std::uint16_t a_base, std::uint32_t a_index) { return Element(a_base, a_index, sizeof(void*)); }
-		constexpr std::uint16_t Float(std::uint16_t a_base, std::uint32_t a_index) { return Element(a_base, a_index, sizeof(float)); }
-		constexpr std::uint16_t GlintOf(std::uint16_t a_base, std::uint32_t a_index) { return Element(a_base, a_index, sizeof(GlintParameters)); }
+
+		/** @brief The view of a texture field of As's object. */
+		ID3D11ShaderResourceView* ViewOf(const Evaluation& a_evaluation, const RE::NiPointer<RE::NiSourceTexture>& a_field)
+		{
+			return a_evaluation.View(static_cast<std::uint16_t>(reinterpret_cast<const std::byte*>(&a_field) - a_evaluation.snapshot.bytes.data()));
+		}
 
 		/** @brief RendererShadowState's Set* calls, in the record's terms. */
 		struct Writer
@@ -140,80 +98,66 @@ namespace DCLF::Integrations::TruePBR
 			void FeatureTexture(std::uint32_t a_local, ID3D11ShaderResourceView* a_view) { out.FeatureTexture(a_local, a_view); }
 		};
 
-		/** @brief GlintParameters at a_offset: enabled, then four floats. */
-		struct Glint
+		/** @brief As the shader takes them. */
+		std::array<float, 4> GlintValues(const GlintParameters& a_glint)
 		{
-			bool enabled;
-			float values[4];  // screenSpaceScale, 40 - logMicrofacetDensity, microfacetRoughness, densityRandomization
-		};
-		Glint ReadGlint(const Evaluation& a_snapshot, std::uint16_t a_offset)
-		{
-			Glint glint{};
-			glint.enabled = a_snapshot.At<bool>(a_offset + offsetof(GlintParameters, enabled));
-			glint.values[0] = a_snapshot.At<float>(a_offset + offsetof(GlintParameters, screenSpaceScale));
-			glint.values[1] = 40.f - a_snapshot.At<float>(a_offset + offsetof(GlintParameters, logMicrofacetDensity));
-			glint.values[2] = a_snapshot.At<float>(a_offset + offsetof(GlintParameters, microfacetRoughness));
-			glint.values[3] = a_snapshot.At<float>(a_offset + offsetof(GlintParameters, densityRandomization));
-			return glint;
+			return { a_glint.screenSpaceScale, 40.f - a_glint.logMicrofacetDensity, a_glint.microfacetRoughness, a_glint.densityRandomization };
 		}
 
 		void Landscape(const Evaluation& a_snapshot, const MaterialPort::VanillaFrame& a_frame, Writer& a_write)
 		{
 			// Without a default a full-PBR tile samples no RMAOS, giving AO 0 and roughness 0.
-			const auto orDefault = [&](std::uint16_t a_offset, ID3D11ShaderResourceView* a_default) {
-				return a_snapshot.HasTexture(a_offset) ? a_snapshot.View(a_offset) : a_default;
+			const auto orDefault = [&](const RE::NiPointer<RE::NiSourceTexture>& a_field, ID3D11ShaderResourceView* a_default) {
+				return a_field ? ViewOf(a_snapshot, a_field) : a_default;
 			};
+			const auto& material = As<PBRLandscape>(a_snapshot);
 			for (std::uint32_t tile = 0; tile < kTiles; ++tile) {
-				a_write.Texture(tile, orDefault(Pointer(kLandBaseColor, tile), a_frame.defaultBlackView), kWrap, kAnisotropic);
-				a_write.Texture(kNormalStart + tile, orDefault(Pointer(kLandNormal, tile), a_frame.defaultNormalMapView), kWrap, kAnisotropic);
-				a_write.FeatureTexture(tile, orDefault(Pointer(kLandDisplacement, tile), a_frame.defaultBlackView));
-				a_write.FeatureTexture(kTiles + tile, orDefault(Pointer(kLandRmaos, tile), a_frame.defaultWhiteView));
+				a_write.Texture(tile, orDefault(material.landscapeBaseColorTextures[tile], a_frame.defaultBlackView), kWrap, kAnisotropic);
+				a_write.Texture(kNormalStart + tile, orDefault(material.landscapeNormalTextures[tile], a_frame.defaultNormalMapView), kWrap, kAnisotropic);
+				a_write.FeatureTexture(tile, orDefault(material.landscapeDisplacementTextures[tile], a_frame.defaultBlackView));
+				a_write.FeatureTexture(kTiles + tile, orDefault(material.landscapeRMAOSTextures[tile], a_frame.defaultWhiteView));
 			}
-			if (a_snapshot.HasTexture(kLandOverlay))
-				a_write.Texture(13, a_snapshot.View(kLandOverlay), kClamp, kAnisotropic);
-			if (a_snapshot.HasTexture(kLandNoise))
-				a_write.Texture(15, a_snapshot.View(kLandNoise), kWrap, kBilinear);
+			if (material.terrainOverlayTexture)
+				a_write.Texture(13, ViewOf(a_snapshot, material.terrainOverlayTexture), kClamp, kAnisotropic);
+			if (material.terrainNoiseTexture)
+				a_write.Texture(15, ViewOf(a_snapshot, material.terrainNoiseTexture), kWrap, kBilinear);
 
 			std::uint32_t flags = 0;
 			for (std::uint32_t tile = 0; tile < kTiles; ++tile) {
-				if (!a_snapshot.At<bool>(kLandIsPbr + tile))
+				if (!material.isPbr[tile])
 					continue;
 				flags |= 1u << tile;
-				const auto* displacement = a_snapshot.At<const void*>(Pointer(kLandDisplacement, tile));
+				const void* displacement = material.landscapeDisplacementTextures[tile].get();
 				if (displacement != nullptr && displacement != a_frame.defaultBlack)
 					flags |= 1u << (kTiles + tile);
-				if (ReadGlint(a_snapshot, GlintOf(kLandGlint, tile)).enabled)
+				if (material.glintParameters[tile].enabled)
 					flags |= 1u << (2 * kTiles + tile);
 			}
 			a_write.PSBits(PSVariable("PBRFlags"), flags);
 
 			for (std::uint32_t tile = 0; tile < kTiles; ++tile) {
-				const float params[3]{ a_snapshot.At<float>(Float(kLandRoughness, tile)),
-					a_snapshot.At<float>(Float(kLandDisplacementScale, tile)), a_snapshot.At<float>(Float(kLandSpecularLevel, tile)) };
+				const float params[3]{ material.roughnessScales[tile], material.displacementScales[tile], material.specularLevels[tile] };
 				a_write.PS(PSVariable("PBRParams1") + tile, params, 3);
-				const auto glint = ReadGlint(a_snapshot, GlintOf(kLandGlint, tile));
-				a_write.PS(PSVariable("LandscapeTexture1GlintParameters") + tile, glint.values, 4);
+				a_write.PS(PSVariable("LandscapeTexture1GlintParameters") + tile, GlintValues(material.glintParameters[tile]).data(), 4);
 			}
 		}
 
 		// None and TreeAnim, with the textures checked present.
 		void Object(const Evaluation& a_snapshot, std::uint32_t a_lightingFlags, const MaterialPort::VanillaFrame& a_frame, Writer& a_write)
 		{
-			const auto clampMode = static_cast<std::uint32_t>(a_snapshot.At<std::int32_t>(kClampMode));
-			const auto diffuseTarget = a_snapshot.At<std::int32_t>(kDiffuseTarget);
-			a_write.Texture(0, diffuseTarget != -1 ? MaterialPort::RenderTargetView(a_frame, diffuseTarget) : a_snapshot.View(kDiffuse), clampMode, kAnisotropic);
-			a_write.Texture(1, a_snapshot.View(kNormal), clampMode, kAnisotropic);
-			a_write.Texture(5, a_snapshot.View(kRmaos), clampMode, kAnisotropic);
+			const auto& material = As<PBR>(a_snapshot);
+			const auto clampMode = static_cast<std::uint32_t>(material.textureClampMode);
+			const auto diffuseTarget = material.diffuseRenderTargetSourceIndex;
+			a_write.Texture(0, diffuseTarget != -1 ? MaterialPort::RenderTargetView(a_frame, diffuseTarget) : ViewOf(a_snapshot, material.diffuseTexture), clampMode, kAnisotropic);
+			a_write.Texture(1, ViewOf(a_snapshot, material.normalTexture), clampMode, kAnisotropic);
+			a_write.Texture(5, ViewOf(a_snapshot, material.rmaosTexture), clampMode, kAnisotropic);
 
-			const auto pbrFlags = a_snapshot.At<std::uint32_t>(kPbrFlags);
-			const auto has = [&](PBRFlags a_flag) { return (pbrFlags & static_cast<std::uint32_t>(a_flag)) != 0; };
+			const auto has = [&](PBRFlags a_flag) { return material.pbrFlags.any(a_flag); };
 			std::uint32_t shaderFlags = 0;
 			const auto set = [&](PBRShaderFlags a_flag) { shaderFlags |= static_cast<std::uint32_t>(a_flag); };
-			const auto color = [&](std::uint16_t a_offset, std::uint16_t a_fourth, float (&a_out)[4]) {
-				a_out[0] = a_snapshot.At<float>(a_offset);
-				a_out[1] = a_snapshot.At<float>(a_offset + 4);
-				a_out[2] = a_snapshot.At<float>(a_offset + 8);
-				a_out[3] = a_snapshot.At<float>(a_fourth);
+			const auto color = [&](std::uint32_t a_variable, const RE::NiColor& a_color, float a_fourth) {
+				const float values[4]{ a_color.red, a_color.green, a_color.blue, a_fourth };
+				a_write.PS(a_variable, values, 4);
 			};
 
 			if (!has(PBRFlags::TwoLayer) && !has(PBRFlags::HairMarschner)) {
@@ -222,8 +166,8 @@ namespace DCLF::Integrations::TruePBR
 				if (has(PBRFlags::Foliage))
 					set(PBRShaderFlags::Foliage);
 			}
-			const float lightingEffectParams[4]{ a_snapshot.At<float>(kSubsurfaceBalance), a_snapshot.At<float>(kThinSurfaceParameters),
-				a_snapshot.At<float>(kThinSurfaceParameters + 4), a_snapshot.At<float>(kThinSurfaceParameters + 8) };
+			const auto& thinSurface = material.GetThinSurfaceParameters();
+			const float lightingEffectParams[4]{ material.GetSubsurfaceBalance(), thinSurface[0], thinSurface[1], thinSurface[2] };
 			a_write.PS(PSVariable("LightingEffectParams"), lightingEffectParams, 4);
 
 			if (has(PBRFlags::TwoLayer)) {
@@ -234,68 +178,58 @@ namespace DCLF::Integrations::TruePBR
 					set(PBRShaderFlags::CoatNormal);
 				if (has(PBRFlags::ColoredCoat))
 					set(PBRShaderFlags::ColoredCoat);
-				float params2[4];  // coat colour (specularColor), strength (subSurfaceLightRolloff)
-				color(kSpecularColor, kSubSurfaceRolloff, params2);
-				a_write.PS(PSVariable("PBRParams2"), params2, 4);
-				const float params3[4]{ a_snapshot.At<float>(kCoatRoughness), a_snapshot.At<float>(kCoatSpecularLevel), 0.f, 0.f };
+				color(PSVariable("PBRParams2"), material.GetCoatColor(), material.GetCoatStrength());
+				const float params3[4]{ material.GetCoatRoughness(), material.GetCoatSpecularLevel(), 0.f, 0.f };
 				a_write.PS(PSVariable("MultiLayerParallaxData"), params3, 4);
 			} else if (has(PBRFlags::HairMarschner)) {
 				set(PBRShaderFlags::HairMarschner);
 			} else {
 				if (has(PBRFlags::Subsurface)) {
 					set(PBRShaderFlags::Subsurface);
-					float params2[4];  // subsurface colour (specularColor), opacity (subSurfaceLightRolloff)
-					color(kSpecularColor, kSubSurfaceRolloff, params2);
-					a_write.PS(PSVariable("PBRParams2"), params2, 4);
+					color(PSVariable("PBRParams2"), material.GetSubsurfaceColor(), material.GetSubsurfaceOpacity());
 				}
 				if (has(PBRFlags::Fuzz)) {
 					set(PBRShaderFlags::Fuzz);
-					float params3[4];
-					color(kFuzzColor, kFuzzWeight, params3);
-					a_write.PS(PSVariable("MultiLayerParallaxData"), params3, 4);
+					color(PSVariable("MultiLayerParallaxData"), material.GetFuzzColor(), material.GetFuzzWeight());
 				} else {
-					if (const auto glint = ReadGlint(a_snapshot, kGlint); glint.enabled) {
+					if (const auto& glint = material.GetGlintParameters(); glint.enabled) {
 						set(PBRShaderFlags::Glint);
-						a_write.PS(PSVariable("MultiLayerParallaxData"), glint.values, 4);
+						a_write.PS(PSVariable("MultiLayerParallaxData"), GlintValues(glint).data(), 4);
 					}
 					if ((a_lightingFlags & ShaderFlagBit(ShaderFlag::ProjectedUV)) != 0) {
-						if (const auto glint = ReadGlint(a_snapshot, kProjectedGlint); glint.enabled) {
+						if (const auto& glint = material.GetProjectedMaterialGlintParameters(); glint.enabled) {
 							set(PBRShaderFlags::ProjectedGlint);
-							a_write.PS(PSVariable("SparkleParams"), glint.values, 4);
+							a_write.PS(PSVariable("SparkleParams"), GlintValues(glint).data(), 4);
 						}
 					}
 				}
 			}
 
-			// w is the fuzz roughness, -1 for none (BSLightingShaderMaterialPBR::GetFuzzRoughness).
-			const float fuzzRoughness = a_snapshot.At<float>(kFuzzRoughness);
-			const float projected1[4]{ a_snapshot.At<float>(kProjectedScale), a_snapshot.At<float>(kProjectedScale + 4), a_snapshot.At<float>(kProjectedScale + 8),
-				std::isfinite(fuzzRoughness) && fuzzRoughness >= 0.f ? std::min(fuzzRoughness, 1.f) : -1.f };
+			const auto& projectedScale = material.GetProjectedMaterialBaseColorScale();
+			const float projected1[4]{ projectedScale[0], projectedScale[1], projectedScale[2], material.GetFuzzRoughness() };
 			a_write.PS(PSVariable("MaterialObjectRGBScale"), projected1, 4);
-			const float projected2[4]{ a_snapshot.At<float>(kProjectedRoughness), a_snapshot.At<float>(kProjectedSpecularLevel), 0.f, 0.f };
+			const float projected2[4]{ material.GetProjectedMaterialRoughness(), material.GetProjectedMaterialSpecularLevel(), 0.f, 0.f };
 			a_write.PS(PSVariable("ParallaxOccData"), projected2, 4);
 
 			// Optional maps are bound only when present and not the default they stand for.
-			const auto optionalMap = [&](std::uint16_t a_offset, const void* a_default, std::uint32_t a_slot, PBRShaderFlags a_flag) {
-				const auto* texture = a_snapshot.At<const void*>(a_offset);
-				if (texture == nullptr || texture == a_default)
+			const auto optionalMap = [&](const RE::NiPointer<RE::NiSourceTexture>& a_field, const void* a_default, std::uint32_t a_slot, PBRShaderFlags a_flag) {
+				if (!a_field || a_field.get() == a_default)
 					return;
-				a_write.Texture(a_slot, a_snapshot.View(a_offset), clampMode, kAnisotropic);
+				a_write.Texture(a_slot, ViewOf(a_snapshot, a_field), clampMode, kAnisotropic);
 				set(a_flag);
 			};
-			optionalMap(kEmissive, a_frame.defaultBlack, 6, PBRShaderFlags::HasEmissive);
-			optionalMap(kDisplacement, a_frame.defaultBlack, 4, PBRShaderFlags::HasDisplacement);
-			optionalMap(kFeatures0, a_frame.defaultWhite, 12, PBRShaderFlags::HasFeaturesTexture0);
-			optionalMap(kFeatures1, a_frame.defaultWhite, 9, PBRShaderFlags::HasFeaturesTexture1);
+			optionalMap(material.emissiveTexture, a_frame.defaultBlack, 6, PBRShaderFlags::HasEmissive);
+			optionalMap(material.displacementTexture, a_frame.defaultBlack, 4, PBRShaderFlags::HasDisplacement);
+			optionalMap(material.featuresTexture0, a_frame.defaultWhite, 12, PBRShaderFlags::HasFeaturesTexture0);
+			optionalMap(material.featuresTexture1, a_frame.defaultWhite, 9, PBRShaderFlags::HasFeaturesTexture1);
 			// TruePBR's HasFuzzRoughnessTexture: the displacement map's green, when asked for and the map is loaded.
-			const auto* displacement = a_snapshot.At<const void*>(kDisplacement);
-			if ((shaderFlags & static_cast<std::uint32_t>(PBRShaderFlags::Fuzz)) != 0 && a_snapshot.At<bool>(kFuzzRoughnessTexture) && displacement != nullptr &&
-				displacement != a_frame.defaultBlack && a_snapshot.View(kDisplacement) != nullptr)
+			if ((shaderFlags & static_cast<std::uint32_t>(PBRShaderFlags::HasDisplacement)) != 0 && (shaderFlags & static_cast<std::uint32_t>(PBRShaderFlags::Fuzz)) != 0 &&
+				material.fuzzRoughnessTexture && ViewOf(a_snapshot, material.displacementTexture) != nullptr)
 				set(PBRShaderFlags::HasFuzzRoughnessTexture);
 
 			a_write.PSBits(PSVariable("PBRFlags"), shaderFlags);
 
-			const float params1[3]{ a_snapshot.At<float>(kSpecularColorScale), a_snapshot.At<float>(kRimLightPower), a_snapshot.At<float>(kSpecularPower) };
+			const float params1[3]{ material.GetRoughnessScale(), material.GetDisplacementScale(), material.GetSpecularLevel() };
 			a_write.PS(PSVariable("PBRParams1"), params1, 3);
 		}
 	}
@@ -340,7 +274,7 @@ namespace DCLF::Integrations::TruePBR
 			if (!a_evaluation.OwnClass() || a_evaluation.Size() < sizeof(PBR))
 				return Api::MaterialOutcome::Uncovered;
 			// A missing diffuse, normal or RMAOS returns to vanilla, with nothing written before it.
-			if (!a_evaluation.HasTexture(kDiffuse) || !a_evaluation.HasTexture(kNormal) || !a_evaluation.HasTexture(kRmaos))
+			if (const auto& material = As<PBR>(a_evaluation); !material.diffuseTexture || !material.normalTexture || !material.rmaosTexture)
 				return Api::MaterialOutcome::HandBack;
 		}
 		if (a_evaluation.Size() < sizeof(RE::BSLightingShaderMaterialBase))
@@ -354,9 +288,10 @@ namespace DCLF::Integrations::TruePBR
 			Object(a_evaluation, lightingFlags, frame, write);
 
 		// TexcoordOffset: the buffer index unmasked.
-		const std::size_t buffer = frame.textureTransformBuffer;
-		const float texcoord[4]{ a_evaluation.At<float>(kTexCoordOffset + buffer * 8), a_evaluation.At<float>(kTexCoordOffset + buffer * 8 + 4),
-			a_evaluation.At<float>(kTexCoordScale + buffer * 8), a_evaluation.At<float>(kTexCoordScale + buffer * 8 + 4) };
+		const auto& base = As<RE::BSShaderMaterial>(a_evaluation);
+		const auto& offset = base.texCoordOffset[frame.textureTransformBuffer];
+		const auto& scale = base.texCoordScale[frame.textureTransformBuffer];
+		const float texcoord[4]{ offset.x, offset.y, scale.x, scale.y };
 		write.VS(kVSTexcoordOffset, texcoord, 4);
 
 		if (lightingFlags & ShaderFlagBit(ShaderFlag::CharacterLight)) {
@@ -379,25 +314,18 @@ namespace DCLF::Integrations::TruePBR
 				a_out[a_count++] = static_cast<std::uint16_t>(a_offset);
 		};
 		if (static_cast<std::uint32_t>(a_material.GetFeature()) == kLandscapeFeature) {
-			for (std::uint32_t tile = 0; tile < kTiles; ++tile) {
-				add(Pointer(kLandBaseColor, tile));
-				add(Pointer(kLandNormal, tile));
-				add(Pointer(kLandDisplacement, tile));
-				add(Pointer(kLandRmaos, tile));
-			}
-			add(kLandOverlay);
-			add(kLandNoise);
+			for (std::uint32_t tile = 0; tile < kTiles; ++tile)
+				for (const auto base : { offsetof(PBRLandscape, landscapeBaseColorTextures), offsetof(PBRLandscape, landscapeNormalTextures),
+						 offsetof(PBRLandscape, landscapeDisplacementTextures), offsetof(PBRLandscape, landscapeRMAOSTextures) })
+					add(base + tile * sizeof(void*));
+			add(offsetof(PBRLandscape, terrainOverlayTexture));
+			add(offsetof(PBRLandscape, terrainNoiseTexture));
 			return;
 		}
-		add(kDiffuse);
-		add(kNormal);
-		add(kRimSoft);
-		add(kSpecularBack);
-		add(kRmaos);
-		add(kEmissive);
-		add(kDisplacement);
-		add(kFeatures0);
-		add(kFeatures1);
+		for (const auto field : { offsetof(PBR, diffuseTexture), offsetof(PBR, normalTexture), offsetof(PBR, rimSoftLightingTexture),
+				 offsetof(PBR, specularBackLightingTexture), offsetof(PBR, rmaosTexture), offsetof(PBR, emissiveTexture), offsetof(PBR, displacementTexture),
+				 offsetof(PBR, featuresTexture0), offsetof(PBR, featuresTexture1) })
+			add(field);
 	}
 
 	std::uint32_t PBRMaterialBytes(const RE::BSShaderMaterial& a_material)
