@@ -1,22 +1,20 @@
-// The water census: every water shape DCLF tracks, how the port classified it, and Core's verdict. The derive queues each classification,
-// the census component files it at the end of each walk, and a report line counts them. While a capture records, each walk also
-// samples every tracked shape (Diagnostics/WaterShapes.h).
+// The water census: the water shapes DCLF tracks. The derive notes each shape it classifies, the census component files it at the end of the
+// walk, and Core reports each entry that leaves. While a capture records, each walk also samples every tracked shape
+// (Diagnostics/WaterShapes.h).
 
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterShapes.h"
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
 
 #include <array>
 #include <memory>
 #include <mutex>
 #include <string>
-#include <unordered_map>
-#include <utility>
+#include <unordered_set>
 #include <vector>
 
 namespace DCLF::Features::Water::WaterScene
@@ -24,30 +22,16 @@ namespace DCLF::Features::Water::WaterScene
 	namespace
 	{
 		using Placement = Shapes::Placement;
-		constexpr std::array<const char*, static_cast<std::size_t>(Placement::Count)> kPlacementNames{ "tile", "LOD", "procedural", "cell or static" };
 		constexpr std::array<const char*, static_cast<std::size_t>(Classification::Refusal::Count)> kRefusalNames{ "plain", "wading",
 			"no Light Limit Fix", "skinned", "not captured" };
 
-		// Past this, classifications are dropped and counted. A full evaluation of a large scene stays well below it.
-		constexpr std::size_t kMaxPending = 1u << 16;
-		constexpr std::uint32_t kMaxLogged = 1024;
-
-		struct Entry
-		{
-			Classification classification;
-			Placement placement = Placement::CellOrStatic;
-			std::uint8_t reason = 0;  // Core's verdict now (Ineligible)
-		};
-
-		// The derive queues from the scene lane's pool, the component drains on the scene lane, the report reads on the render thread.
+		// The derive notes shapes from the scene lane's pool, the component files them on the scene lane, and the snapshot capture reads them.
 		struct CensusState
 		{
 			std::mutex mutex;
-			std::vector<std::pair<const void*, Classification>> pending;
-			std::unordered_map<const void*, Entry> entries;
-			std::uint64_t dropped = 0;
-			std::uint32_t logged = 0;
-			std::uint64_t version = 1;  // bumped when a shape joins or leaves entries
+			std::unordered_set<const void*> noted;  // since the last walk's end
+			std::unordered_set<const void*> tracked;
+			std::uint64_t version = 1;  // bumped when a shape joins or leaves tracked
 		};
 
 		CensusState& Census()
@@ -56,50 +40,18 @@ namespace DCLF::Features::Water::WaterScene
 			return state;
 		}
 
-		/** @brief a_reference gets the nearest reference's node name. */
-		Placement PlacementOf(const SceneMirror& a_mirror, const void* a_geometry, const Classification& a_classification, const Roots& a_roots,
-			const char*& a_reference)
-		{
-			constexpr std::uint32_t kMaxDepth = 64;
-			const void* at = a_mirror.Parent(a_geometry);
-			for (std::uint32_t depth = 0; at && depth < kMaxDepth; ++depth) {
-				if (at == a_roots.waterLod)
-					return (a_classification.attributes & Classification::kLodBit) ? Placement::Lod : Placement::Tile;
-				if (at == a_roots.waterSystem)
-					return Placement::Procedural;
-				const auto* node = a_mirror.Node(at);
-				if (!node)
-					break;
-				if (node->userData && !a_reference)
-					a_reference = node->name.c_str();
-				at = node->parent;  // lifetime-ok: the mirror's record, a key
-			}
-			return Placement::CellOrStatic;
-		}
-
-		void LogShape(const SceneMirror& a_mirror, const void* a_geometry, const Entry& a_entry, const char* a_reference)
-		{
-			const auto* node = a_mirror.Node(a_geometry);
-			const auto* parent = node ? a_mirror.Node(node->parent) : nullptr;  // lifetime-ok: the mirror's record, a key
-			const auto& c = a_entry.classification;
-			logger::info(
-				"[DCLF] water scene: '{}' under '{}' (reference '{}', geometry {}): {}, flags {:#x}, surface {:#x} hint {}, "
-				"stencil pass {:#x}, {}",
-				node ? node->name.c_str() : "", parent ? parent->name.c_str() : "", a_reference ? a_reference : "", static_cast<const void*>(a_geometry),
-				kPlacementNames[static_cast<std::size_t>(a_entry.placement)], c.waterFlags, c.surfaceDescriptor, c.surfaceHint, c.stencilPass,
-				kRefusalNames[static_cast<std::size_t>(c.refusal)]);
-		}
-
 		/** @brief A shape's sample for the capture. */
-		Shapes::Sample SampleOf(const Api::CoordinatorComponentContext& a_context, const SceneMirror& a_mirror, const Roots& a_roots, const void* a_geometry,
-			const Entry& a_entry)
+		Shapes::Sample SampleOf(const Api::CoordinatorComponentContext& a_context, const SceneMirror& a_mirror, const Roots& a_roots, const void* a_geometry)
 		{
 			constexpr std::uint32_t kMaxDepth = 64;
 			constexpr std::uint32_t kAppCulled = 1u;  // NiAVObject +0xF4 bit 0, as the node record keeps it
 			Shapes::Sample out;
 			out.geometry = a_geometry;
-			out.placement = a_entry.placement;
-			out.refusal = kRefusalNames[static_cast<std::size_t>(a_entry.classification.refusal)];
+			const auto leaf = a_mirror.Leaf(a_geometry);
+			Classification classification;
+			if (const auto* property = SceneCapture::LeafView::Port(leaf.property))
+				classification = ClassifyLeaf(*property, leaf);
+			out.refusal = kRefusalNames[static_cast<std::size_t>(classification.refusal)];
 			const auto state = a_context.TrackedStateOf(a_geometry);
 			out.slot = state.slot;
 			out.layerSlot = state.layerSlot;
@@ -111,7 +63,15 @@ namespace DCLF::Features::Water::WaterScene
 			out.leafWaiting = state.leafWaiting;
 			out.resident = state.resident;
 			const void* at = a_geometry;
-			for (std::uint32_t depth = 0; at && depth < kMaxDepth && at != a_roots.waterLod && at != a_roots.waterSystem; ++depth) {
+			for (std::uint32_t depth = 0; at && depth < kMaxDepth; ++depth) {
+				if (at == a_roots.waterLod) {
+					out.placement = (classification.attributes & Classification::kLodBit) ? Placement::Lod : Placement::Tile;
+					break;
+				}
+				if (at == a_roots.waterSystem) {
+					out.placement = Placement::Procedural;
+					break;
+				}
 				const auto* node = a_mirror.Node(at);
 				if (!node)
 					break;
@@ -146,37 +106,18 @@ namespace DCLF::Features::Water::WaterScene
 		void WalkEnded(const Api::CoordinatorComponentContext& a_context)
 		{
 			auto& census = Census();
-			const Roots roots = ListedRoots();
-			const auto& mirror = a_context.Mirror();
 			std::lock_guard lock(census.mutex);
-			for (const auto& [geometry, classification] : census.pending) {
-				if (!a_context.TrackedStateOf(geometry).tracked)
-					continue;
-				const char* reference = nullptr;
-				Entry entry{ classification, PlacementOf(mirror, geometry, classification, roots, reference) };
-				const bool inserted = census.entries.insert_or_assign(geometry, entry).second;
-				census.version += inserted ? 1u : 0u;
-				if (inserted && census.logged < kMaxLogged) {
-					++census.logged;
-					LogShape(mirror, geometry, entry, reference);
-				}
-			}
-			census.pending.clear();
-			for (auto it = census.entries.begin(); it != census.entries.end();) {
-				const auto state = a_context.TrackedStateOf(it->first);
-				if (!state.tracked) {
-					it = census.entries.erase(it);
-					++census.version;
-					continue;
-				}
-				it->second.reason = state.reason;
-				++it;
-			}
+			for (const auto* geometry : census.noted)
+				if (a_context.TrackedStateOf(geometry).tracked)
+					census.version += census.tracked.insert(geometry).second ? 1u : 0u;
+			census.noted.clear();
 			if (Shapes::Active()) {
+				const Roots roots = ListedRoots();
+				const auto& mirror = a_context.Mirror();
 				std::vector<Shapes::Sample> samples;
-				samples.reserve(census.entries.size());
-				for (const auto& [geometry, entry] : census.entries)
-					samples.push_back(SampleOf(a_context, mirror, roots, geometry, entry));
+				samples.reserve(census.tracked.size());
+				for (const auto* geometry : census.tracked)
+					samples.push_back(SampleOf(a_context, mirror, roots, geometry));
 				Shapes::NoteWalk(samples);
 			}
 		}
@@ -185,48 +126,7 @@ namespace DCLF::Features::Water::WaterScene
 		{
 			auto& census = Census();
 			std::lock_guard lock(census.mutex);
-			census.version += census.entries.erase(a_entry);
-		}
-
-		void Lines(std::uint32_t a_frame)
-		{
-			if (!Reports::Due(a_frame))
-				return;
-			std::array<std::uint32_t, static_cast<std::size_t>(Placement::Count)> placements{};
-			std::array<std::uint32_t, static_cast<std::size_t>(Classification::Refusal::Count)> refusals{};
-			std::array<std::uint32_t, static_cast<std::size_t>(Ineligible::Count)> reasons{};
-			std::uint32_t wading = 0, hint13 = 0, vertexColors = 0, flowmap = 0;
-			std::size_t shapes = 0;
-			std::uint64_t dropped = 0;
-			{
-				auto& census = Census();
-				std::lock_guard lock(census.mutex);
-				shapes = census.entries.size();
-				dropped = census.dropped;
-				for (const auto& [geometry, entry] : census.entries) {
-					const auto& c = entry.classification;
-					++placements[static_cast<std::size_t>(entry.placement)];
-					++refusals[static_cast<std::size_t>(c.refusal)];
-					if (entry.reason < reasons.size())
-						++reasons[entry.reason];
-					wading += (c.attributes & Classification::kWading) ? 1u : 0u;
-					hint13 += (c.attributes & Classification::kHint13) ? 1u : 0u;
-					vertexColors += (c.attributes & Classification::kVertexColors) ? 1u : 0u;
-					flowmap += (c.attributes & Classification::kFlowmap) ? 1u : 0u;
-				}
-			}
-			std::string verdicts;
-			for (std::size_t r = 0; r < reasons.size(); ++r)
-				if (reasons[r])
-					verdicts += fmt::format("{}{} {}", verdicts.empty() ? "" : ", ", kIneligibleNames[r], reasons[r]);
-			const auto pools = CurrentPoolSizes();
-			logger::info(
-				"[DCLF] water scene: {} shapes tracked: {} tiles, {} LOD, {} procedural, {} cell or static; wading {}, hint 13 {}, vertex colours {}, "
-				"flowmap {}; plain {}, refused: wading {}, no Light Limit Fix {}, skinned {}, not captured {}; "
-				"verdicts now: {}; camera under water {}; material pool {} rows for {} members{}",
-				shapes, placements[0], placements[1], placements[2], placements[3], wading, hint13, vertexColors, flowmap, refusals[0], refusals[1], refusals[2],
-				refusals[3], refusals[4], verdicts.empty() ? "none" : verdicts, pools.cameraUnderwater ? "yes" : "no", pools.materialRows,
-				pools.materialMembers, dropped ? fmt::format("; {} classifications dropped <- WATER CENSUS", dropped) : std::string{});
+			census.version += census.tracked.erase(a_entry);
 		}
 	}
 
@@ -237,25 +137,18 @@ namespace DCLF::Features::Water::WaterScene
 		if (a_version == census.version)
 			return;
 		a_version = census.version;
-		a_out.clear();
-		for (const auto& [geometry, entry] : census.entries)
-			a_out.push_back(geometry);
+		a_out.assign(census.tracked.begin(), census.tracked.end());
 	}
 
-	void NoteClassified(const void* a_geometry, const Classification& a_classification)
+	void NoteWater(const void* a_geometry)
 	{
 		auto& census = Census();
 		std::lock_guard lock(census.mutex);
-		if (census.pending.size() >= kMaxPending) {
-			++census.dropped;
-			return;
-		}
-		census.pending.emplace_back(a_geometry, a_classification);
+		census.noted.insert(a_geometry);
 	}
 
 	void RegisterCensus(Api::InstallContext& a_context)
 	{
 		a_context.RegisterCoordinatorComponent({ .name = "water-census", .make = &MakeCensusComponent, .walk = { .ended = &WalkEnded }, .retirement = { .forgot = &Forgot } });
-		a_context.RegisterReportLines({ .name = "water scene", .point = Api::ReportPoint::RenderThread, .lines = &Lines });
 	}
 }

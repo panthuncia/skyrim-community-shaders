@@ -1,6 +1,6 @@
 #pragma once
 
-// Water as DCLF scene objects: tracked under the water roots, classified by the water port and counted by a census. Plain water is
+// Water as DCLF scene objects: tracked under the water roots, classified by the water port and listed by a census. Plain water is
 // claimed, and the rest is the water batches' (WaterBatches.cpp). This folder registers it all with Core.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -152,13 +152,6 @@ namespace DCLF::Features::Water::WaterScene
 	Classification ClassifyLeaf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf);
 	/** @brief The water shapes Core tracks, as of the last walk. Fills a_out only when they changed since a_version, which it updates. */
 	void TrackedShapes(std::vector<const void*>& a_out, std::uint64_t& a_version);
-	/** @brief Any thread. Queues a_classification for the census. */
-	void NoteClassified(const void* a_geometry, const Classification& a_classification);
-	/** @brief Render thread. */
-	struct PoolSizes
-	{
-		std::uint32_t materialRows = 0, materialMembers = 0;
-		bool cameraUnderwater = false;
-	};
-	PoolSizes CurrentPoolSizes();
+	/** @brief Any thread. A water shape for the census to file at the walk's end. */
+	void NoteWater(const void* a_geometry);
 }

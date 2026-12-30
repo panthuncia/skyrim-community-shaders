@@ -142,7 +142,7 @@ namespace DCLF::Features::Water::WaterScene
 			Port::RenderPasses passes;
 			const Classification c = Classify(a_derivation.property, a_derivation.leaf, passes);
 			if (a_derivation.leaf.geometry)
-				NoteClassified(a_derivation.leaf.geometry->key, c);
+				NoteWater(a_derivation.leaf.geometry->key);
 			if (c.refusal != Classification::Refusal::None) {
 				a_derivation.reason = Ineligible::WaterVariant;
 				return;
