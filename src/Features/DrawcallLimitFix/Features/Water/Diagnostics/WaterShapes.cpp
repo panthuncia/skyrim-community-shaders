@@ -225,10 +225,10 @@ namespace DCLF::Features::Water::Shapes
 			if (s.veto == Api::kVetoHold)
 				return set("held out", s.gate ? fmt::format("held out of DCLF's set by {}", GateText(s)) : std::string("held out of DCLF's set"));
 			if (std::strcmp(s.refusal, "plain") != 0)
-				return set("engine (refused)", fmt::format("the water port refused it ({}), so the engine's water batches draw it", s.refusal));
+				return set("engine (refused)", fmt::format("the water port refused it ({}), so CS's own water batches draw it", s.refusal));
 			if (s.reason != 0)
 				return set("engine (ineligible)",
-					fmt::format("Core's verdict is {}, so the engine draws it", s.reason < kIneligibleNames.size() ? kIneligibleNames[s.reason] : "?"));
+					fmt::format("Core's verdict is {}, so CS's own water batches draw it", s.reason < kIneligibleNames.size() ? kIneligibleNames[s.reason] : "?"));
 			if (s.leafWaiting || !s.classified)
 				return set("unclassified", "not classified yet: the mirror has no record of it, or no pass took its verdict");
 			const std::uint32_t slot = s.slot != kNoSlot ? s.slot : s.layerSlot;

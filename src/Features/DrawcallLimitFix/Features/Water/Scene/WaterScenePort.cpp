@@ -22,7 +22,6 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
-#include <string_view>
 #include <vector>
 
 namespace DCLF::Features::Water::WaterScene
@@ -90,7 +89,7 @@ namespace DCLF::Features::Water::WaterScene
 		{
 			const auto& water = static_cast<const RE::BSWaterShaderProperty&>(a_capture.property);
 			const std::uint32_t flags = water.waterFlags.underlying() & ~kWaterFlagUnderwater;
-			a_capture.feature = kFeatureCaptured | (flags & kFeatureFlagsMask);
+			a_capture.feature = flags & kFeatureFlagsMask;
 			// The global cube is read as a frame texture.
 			if (const auto* material = reinterpret_cast<const std::byte*>(a_capture.material);
 				!material || *reinterpret_cast<const std::uint8_t*>(material + kGlobalCubeByte) || !*reinterpret_cast<void* const*>(material + kMaterialStaticReflection))
@@ -107,46 +106,18 @@ namespace DCLF::Features::Water::WaterScene
 			values[kValueOffsets + 3] = std::bit_cast<float>(water.flowY);
 		}
 
-		/** @brief Pure. */
-		Classification Classify(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, Port::RenderPasses& a_passes)
-		{
-			using enum Classification::Refusal;
-			Classification c;
-			if (!(a_property.feature & kFeatureCaptured)) {
-				c.refusal = NotCaptured;
-				return c;
-			}
-			const Port::PassShape shape{ .waterFlags = a_property.feature & kFeatureFlagsMask,
-				.vertexDescLow = a_leaf.geometry ? static_cast<std::uint32_t>(a_leaf.geometry->shapeVertexDesc) : 0u };
-			a_passes = Port::DeriveRenderPasses(shape, 0, Port::kNeutralPassFrame);
-			c.waterFlags = shape.waterFlags;
-			c.surfaceDescriptor = a_passes.surfaceDescriptor;
-			c.stencilPass = a_passes.stencil.passEnum;
-			c.surfaceHint = a_passes.surface.accumulationHint;
-			const std::uint32_t flags = shape.waterFlags;
-			c.attributes = ((flags & 0x2) ? Classification::kLodBit : 0u) | ((flags & 0x1) ? Classification::kWading : 0u) |
-			               (c.surfaceHint == 13 ? Classification::kHint13 : 0u) |
-			               ((c.stencilPass == Port::kMaskColorsPass || c.stencilPass == Port::kWadingMaskColorsPass) ? Classification::kVertexColors : 0u) |
-			               ((flags & Port::kWaterFlagFlowmap) ? Classification::kFlowmap : 0u) | (a_leaf.Skinned() ? Classification::kSkinned : 0u);
-			if (a_leaf.Skinned())
-				c.refusal = Skinned;
-			else if (c.attributes & (Classification::kWading | Classification::kHint13))
-				c.refusal = Wading;
-			else if (!Extensions::ClassifyInputOn(Api::ClassifyInput::LightLimitFix))
-				c.refusal = NoLightLimitFix;
-			return c;
-		}
-
 		void DeriveWater(Api::MaterialPortDerivation& a_derivation)
 		{
-			Port::RenderPasses passes;
-			const Classification c = Classify(a_derivation.property, a_derivation.leaf, passes);
-			if (a_derivation.leaf.geometry)
-				NoteWater(a_derivation.leaf.geometry->key);
-			if (c.refusal != Classification::Refusal::None) {
+			const auto& leaf = a_derivation.leaf;
+			if (leaf.geometry)
+				NoteWater(leaf.geometry->key);
+			if (RefusalOf(a_derivation.property, leaf) != Refusal::None) {
 				a_derivation.reason = Ineligible::WaterVariant;
 				return;
 			}
+			const Port::PassShape shape{ .waterFlags = a_derivation.property.feature & kFeatureFlagsMask,
+				.vertexDescLow = leaf.geometry ? static_cast<std::uint32_t>(leaf.geometry->shapeVertexDesc) : 0u };
+			const auto passes = Port::DeriveRenderPasses(shape, 0, Port::kNeutralPassFrame);
 			auto& out = *a_derivation.out;
 			out = {};
 			out.port = kMaterialKindWater;
@@ -159,13 +130,6 @@ namespace DCLF::Features::Water::WaterScene
 			out.pixel = passes.lookupDescriptor;
 			a_derivation.reason = Ineligible::None;
 		}
-
-		std::uint32_t WaterVariants(const Api::MaterialPortDerivation& a_derivation)
-		{
-			return ClassifyLeaf(a_derivation.property, a_derivation.leaf).attributes;
-		}
-
-		constexpr std::string_view kVariantNames[] = { "lod", "wading", "hint-13", "vertex-colours", "flowmap", "skinned" };
 
 		template <class Variable, std::size_t N>
 		void WriteRows(const std::array<Port::Row, N>& a_rows, std::uint32_t a_count, const StageLayout& a_layout, float* a_out)
@@ -313,10 +277,13 @@ namespace DCLF::Features::Water::WaterScene
 		}
 	}
 
-	Classification ClassifyLeaf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf)
+	Refusal RefusalOf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf)
 	{
-		Port::RenderPasses passes;
-		return Classify(a_property, a_leaf, passes);
+		if (a_leaf.Skinned())
+			return Refusal::Skinned;
+		if (a_property.feature & kWaterFlagWading)
+			return Refusal::Wading;
+		return Extensions::ClassifyInputOn(Api::ClassifyInput::LightLimitFix) ? Refusal::None : Refusal::NoLightLimitFix;
 	}
 
 	void RegisterPort(Api::InstallContext& a_context)
@@ -338,8 +305,6 @@ namespace DCLF::Features::Water::WaterScene
 			.derive = &DeriveWater,
 			.evaluate = &EvaluateWater,
 			.shading = &SampleWaterShading,
-			.variants = &WaterVariants,
-			.variantNames = kVariantNames,
 		};
 		a_context.RegisterMaterialPort(port);
 		SceneWriter::FollowCall(SWF_HOOK_WATER_NORMALS_UPDATE, &OnWaterNormalsUpdate);

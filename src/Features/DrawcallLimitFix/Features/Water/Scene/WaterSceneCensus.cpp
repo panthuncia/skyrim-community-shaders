@@ -22,8 +22,7 @@ namespace DCLF::Features::Water::WaterScene
 	namespace
 	{
 		using Placement = Shapes::Placement;
-		constexpr std::array<const char*, static_cast<std::size_t>(Classification::Refusal::Count)> kRefusalNames{ "plain", "wading",
-			"no Light Limit Fix", "skinned", "not captured" };
+		constexpr std::array<const char*, static_cast<std::size_t>(Refusal::Count)> kRefusalNames{ "plain", "wading", "no Light Limit Fix", "skinned" };
 
 		// The derive notes shapes from the scene lane's pool, the component files them on the scene lane, and the snapshot capture reads them.
 		struct CensusState
@@ -48,10 +47,10 @@ namespace DCLF::Features::Water::WaterScene
 			Shapes::Sample out;
 			out.geometry = a_geometry;
 			const auto leaf = a_mirror.Leaf(a_geometry);
-			Classification classification;
-			if (const auto* property = SceneCapture::LeafView::Port(leaf.property))
-				classification = ClassifyLeaf(*property, leaf);
-			out.refusal = kRefusalNames[static_cast<std::size_t>(classification.refusal)];
+			const auto* property = SceneCapture::LeafView::Port(leaf.property);
+			if (property && property->port != kMaterialKindWater)
+				property = nullptr;
+			out.refusal = kRefusalNames[static_cast<std::size_t>(property ? RefusalOf(*property, leaf) : Refusal::None)];
 			const auto state = a_context.TrackedStateOf(a_geometry);
 			out.slot = state.slot;
 			out.layerSlot = state.layerSlot;
@@ -65,7 +64,7 @@ namespace DCLF::Features::Water::WaterScene
 			const void* at = a_geometry;
 			for (std::uint32_t depth = 0; at && depth < kMaxDepth; ++depth) {
 				if (at == a_roots.waterLod) {
-					out.placement = (classification.attributes & Classification::kLodBit) ? Placement::Lod : Placement::Tile;
+					out.placement = property && (property->feature & kWaterFlagLod) ? Placement::Lod : Placement::Tile;
 					break;
 				}
 				if (at == a_roots.waterSystem) {

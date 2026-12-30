@@ -35,7 +35,7 @@ namespace SceneRenderer
 		Switch,          // under an NiSwitchNode that does not select it
 		MultiIndex,      // BSMultiIndexTriShape: its main pass is the engine's (the snow layer), its shadow a tri-shape's
 		EffectVariant,   // an effect permutation not ported
-		WaterVariant,    // water the port does not draw: wading, a bad stencil bit, lights without Light Limit Fix
+		WaterVariant,    // water the port does not draw: wading, a skin, or any without Light Limit Fix
 		EmptyOverlay,    // a RaceMenu overlay layer with nothing on it, whose draw changes no pixel
 		Count
 	};

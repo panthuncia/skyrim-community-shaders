@@ -120,7 +120,7 @@ namespace DCLF::Features::Water::WaterScene
 			auto& tables = a_context.tables;
 			const auto* geometry = a_slot < tables.objectGeometry.size() ? tables.objectGeometry[a_slot] : nullptr;
 			const auto* property = geometry ? SceneCapture::LeafView::Port(a_context.Mirror().Leaf(geometry).property) : nullptr;
-			if (!property || property->port != kMaterialKindWater || !(property->feature & kFeatureCaptured)) {
+			if (!property || property->port != kMaterialKindWater) {
 				UnlistWater(a_context, a_slot);
 				return;
 			}
