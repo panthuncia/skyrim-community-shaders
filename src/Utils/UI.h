@@ -9,6 +9,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 #include <windows.h>  // For WPARAM and virtual key constants
 
@@ -176,6 +177,30 @@ namespace Util
 
 	/** @brief True when the worldspace's editor ID is in the list, case-insensitive like the engine. */
 	bool IsWorldspaceListed(std::span<const std::string> a_list, const RE::TESWorldSpace* a_worldspace);
+
+	/** @brief The game thread's copy of a worldspace list. It searches again only for another worldspace or list. */
+	class WorldspaceFilter
+	{
+	public:
+		void Set(std::vector<std::string> a_list)
+		{
+			list = std::move(a_list);
+			asked = nullptr;
+			listed = false;
+		}
+
+		bool Lists(const RE::TESWorldSpace* a_worldspace)
+		{
+			if (std::exchange(asked, a_worldspace) != a_worldspace)
+				listed = IsWorldspaceListed(list, a_worldspace);
+			return listed;
+		}
+
+	private:
+		std::vector<std::string> list;
+		const RE::TESWorldSpace* asked = nullptr;
+		bool listed = false;  // asked is in the list; no worldspace never is
+	};
 
 	/** @brief Draws an editable list of worldspace editor IDs with an Add Current button; true when it changed. */
 	bool WorldspaceListEditor(std::vector<std::string>& a_list);

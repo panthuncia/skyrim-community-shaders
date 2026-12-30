@@ -296,8 +296,7 @@ namespace
 		Control control;
 		float farWaterDistance = 0.0f;       // the radius while the skirt is shown
 		RE::TESWorldSpace* world = nullptr;  // the exterior the skirt was built for
-		const RE::TESWorldSpace* checkedWorld = nullptr;
-		bool checkedAllowed = false;
+		Util::WorldspaceFilter allowedWorldspaces;  // control's
 		RE::NiPointer<RE::NiNode> root;
 		RE::NiPointer<RE::BSTriShape> donor;
 		// Root children: tile clones first, then the merged far tiles.
@@ -312,16 +311,6 @@ namespace
 		bool mainMenuOpen = false;
 		bool loading = false;
 		std::chrono::steady_clock::time_point nextSearch{};
-
-		/** @brief The world itself, not its LOD parent: walled cities can inherit Tamriel's water. */
-		bool IsAllowed(const RE::TESWorldSpace* a_world)
-		{
-			if (a_world != checkedWorld) {
-				checkedWorld = a_world;
-				checkedAllowed = Util::IsWorldspaceListed(control.allowedWorldspaces, a_world);
-			}
-			return checkedAllowed;
-		}
 
 		void Detach()
 		{
@@ -637,7 +626,7 @@ void ExtendedHorizon::Reset()
 	sent = next;
 	GameThread::Write(GameWrite::kExtendedHorizonSettings, [this, next = std::move(next)]() mutable {
 		skirt.control = std::move(next);
-		skirt.checkedWorld = nullptr;
+		skirt.allowedWorldspaces.Set(skirt.control.allowedWorldspaces);
 		OnSkyUpdate();
 	});
 }
@@ -652,7 +641,8 @@ void ExtendedHorizon::OnSkyUpdate()
 	const auto world = control.enabled && !skirt.mainMenuOpen && !skirt.loading && tes && !tes->interiorCell && tes->objLODWaterRoot ?
 	                       tes->GetRuntimeData2().worldSpace :
 	                       nullptr;
-	if (!world || !skirt.IsAllowed(world)) {
+	// The world itself is listed, not its LOD parent: walled cities can inherit Tamriel's water.
+	if (!world || !skirt.allowedWorldspaces.Lists(world)) {
 		skirt.Clear();
 		return;
 	}

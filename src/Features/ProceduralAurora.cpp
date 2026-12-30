@@ -497,16 +497,10 @@ void ProceduralAurora::DrawDebugSection()
 	ImGui::Text(T(TKEY("debug_time"), "Animation Time: %.1f"), animationTime);
 }
 
-bool ProceduralAurora::IsWorldspaceDisabled(const RE::TESWorldSpace* worldspace) const
-{
-	return Util::IsWorldspaceListed(gameDisabledWorldspaces, worldspace);
-}
-
 void ProceduralAurora::PublishDisabledWorldspaces()
 {
 	GameThread::Write(GameWrite::kAuroraWorldspaces, [this, list = settings.DisabledWorldspaces]() mutable {
-		gameDisabledWorldspaces = std::move(list);
-		realmListChanged = true;
+		disabledWorldspaces.Set(std::move(list));
 	});
 }
 
@@ -635,14 +629,10 @@ void ProceduralAurora::OnSkyUpdate(RE::Sky* a_sky)
 	ZoneScoped;
 	const auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 	const auto worldspace = player ? player->GetWorldspace() : nullptr;
-	if (worldspace != lastWorldspace || std::exchange(realmListChanged, false)) {
-		lastWorldspace = worldspace;
-		worldspaceDisabled = IsWorldspaceDisabled(worldspace);
-	}
 	// Always-visible aurora models are scripted skies (eclipse, Bloodmoon, realm vortexes), so they keep their own art
 	const auto weather = a_sky ? a_sky->currentWeather : nullptr;
 	const bool specialSky = weather && weather->data.flags.any(RE::TESWeather::WeatherDataFlag::kPermAurora);
-	inOtherRealm = worldspaceDisabled || specialSky;
+	inOtherRealm = disabledWorldspaces.Lists(worldspace) || specialSky;
 	const bool hideRibbons = IsActive() && !inOtherRealm;
 	if (!hideRibbons && !ribbonsCulled)
 		return;
