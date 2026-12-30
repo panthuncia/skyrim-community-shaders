@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Features/CameraLatencyFix/InputTap.h"
 #include "Features/CameraLatencyFix/LookHooks.h"
 
 #include <cstdint>
@@ -20,9 +19,6 @@ namespace CameraLatency::UpdateChain
 
 	/** @brief At load, only when SiteIsEngines. */
 	void Install();
-
-	/** @brief Any thread. */
-	bool Installed();
 
 	/**
 	* @brief Main thread, right after the simulation lane's Main::UpdatePlayer. Polls when no frame job does and PlayerCharacter::Update did not

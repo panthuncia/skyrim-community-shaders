@@ -4,7 +4,6 @@
 
 #include "EnginePorts/Scaleform/UiTrace.h"
 #include "Features/CameraLatencyFix.h"
-#include "Features/CameraLatencyFix/InputTap.h"
 #include "Features/CameraLatencyFix/LateLook.h"
 #include "Features/ScreenshotFeature.h"
 #include "Globals.h"
@@ -58,10 +57,10 @@ namespace Diagnostics::Sections
 			void Begin(Capture::Context& a_context) override
 			{
 				files = {};
-				on = globals::features::cameraLatencyFix.loaded && CameraLatency::InputTap::Installed();
+				on = globals::features::cameraLatencyFix.installed;
 				if (!on) {
 					for (const auto* name : { "start/late-look.txt", "end/late-look.txt" })
-						a_context.Note(name, "skipped: late look is not installed (Camera Latency Fix is off)");
+						a_context.Note(name, "skipped: late look is not installed");
 					return;
 				}
 				LateLook::BeginTrace();

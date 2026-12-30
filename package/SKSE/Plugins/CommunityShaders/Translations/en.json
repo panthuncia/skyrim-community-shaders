@@ -933,8 +933,6 @@
     "feature.camera_latency_fix.debug_yaw_unlocked": "Third-person yaw unlocked: %s (True Directional Movement: %s)",
     "feature.camera_latency_fix.debug_yes": "yes",
     "feature.camera_latency_fix.description": "Shows mouse and gamepad look sooner. Reads input earlier in each game update and turns each rendered frame by the look input the game has not shown yet.",
-    "feature.camera_latency_fix.early_poll": "Early Input Poll",
-    "feature.camera_latency_fix.early_poll_tooltip": "Reads mouse, keyboard and gamepad at the start of each game update instead of near its end, so the update that follows a move already uses it. Saves one game update of look and control latency. Always on while Late Look is on.",
     "feature.camera_latency_fix.key_feature_1": "Early input poll: one game update less look latency",
     "feature.camera_latency_fix.key_feature_2": "Late look: the view follows the mouse at the render rate",
     "feature.camera_latency_fix.key_feature_3": "Third-person camera turning free of the character, for True Directional Movement",

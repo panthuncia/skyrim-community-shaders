@@ -32,9 +32,6 @@ namespace CameraLatency::InputTap
 	/** @brief Starts the input thread and hooks the read. At load, only when SiteIsEngines. */
 	void Install();
 
-	/** @brief Any thread. */
-	bool Installed();
-
 	/** @brief What the game's polls consumed so far. Any thread. */
 	TapCounts Consumed();
 
@@ -66,6 +63,6 @@ namespace CameraLatency::InputTap
 	/** @brief Any thread. */
 	TapStats GetStats();
 
-	/** @brief For LookHooks; empty before Install. Any thread. */
+	/** @brief For LookHooks. Any thread, after Install. */
 	std::vector<LookHooks::OwnHook> OwnHooks();
 }

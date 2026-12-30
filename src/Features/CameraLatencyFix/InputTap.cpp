@@ -45,7 +45,6 @@ namespace CameraLatency::InputTap
 			GameSide writer;  // the poll's copy
 			Input::Seqlock<GameSide> published;
 			std::atomic<std::uint64_t> gameReads{ 0 }, renderReads{ 0 }, padPolls{ 0 };
-			std::atomic<bool> installed{ false };
 		};
 
 		Tap& Get()
@@ -118,19 +117,11 @@ namespace CameraLatency::InputTap
 	{
 		Input::Thread::Start();
 		stl::write_thunk_call<MouseRead>(MouseReadSite());
-		Get().installed.store(true, std::memory_order_release);
 		logger::info("[CameraLatencyFix] input tap: the mouse poll's device read is served by the input thread");
-	}
-
-	bool Installed()
-	{
-		return Get().installed.load(std::memory_order_acquire);
 	}
 
 	std::vector<LookHooks::OwnHook> OwnHooks()
 	{
-		if (!Installed())
-			return {};
 		const auto site = MouseReadSite();
 		return { { "BSWin32MouseDevice::Poll's device read (call)", site, false, MouseRead::func.address() } };
 	}

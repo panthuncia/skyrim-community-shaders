@@ -20,7 +20,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 CameraLatencyFix::CameraLatencyFix()
 {
-	earlyPoll.Bind(CS::SettingRegistry::Declare("CameraLatencyFix.EarlyPoll"));
 	lateLook.Bind(CS::SettingRegistry::Declare("CameraLatencyFix.LateLook"));
 	CS_BIND_SETTINGS("CameraLatencyFix", settings, UnlockThirdPersonYaw, RawInput);
 }
@@ -34,13 +33,6 @@ Feature::BootToggleLock CameraLatencyFix::GetBootToggleLock() const
 
 void CameraLatencyFix::DrawDeveloperOptions()
 {
-	Util::Checkbox(T(TKEY("early_poll"), "Early Input Poll"), earlyPoll);
-	if (auto _tt = Util::HoverTooltipWrapper()) {
-		ImGui::Text("%s", T(TKEY("early_poll_tooltip"),
-							  "Reads mouse, keyboard and gamepad at the start of each game update instead of near its end, so the update that follows "
-							  "a move already uses it. Saves one game update of look and control latency. Always on while Late Look is on."));
-	}
-
 	Util::Checkbox(T(TKEY("late_look"), "Late Look"), lateLook);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("late_look_tooltip"),
@@ -53,7 +45,7 @@ void CameraLatencyFix::DrawDeveloperOptions()
 
 void CameraLatencyFix::DrawSettings()
 {
-	if (!CameraLatency::InputTap::Installed())
+	if (!installed)
 		Util::Text::WrappedWarning("%s", T(TKEY("not_installed"),
 											 "Another mod changed the game's input code, so this fix is not running and the settings below do nothing. "
 											 "CommunityShaders.log has the details."));
@@ -120,16 +112,17 @@ void CameraLatencyFix::DrawDebugSection()
 
 void CameraLatencyFix::PostPostLoad()
 {
-	// Each part needs the other, since late look applies the tap's counts at the early poll. So neither goes in when another plugin holds a site.
+	// Each part needs the others, since late look applies the tap's counts at the early poll. So none goes in when another plugin holds a site.
 	const bool poll = CameraLatency::UpdateChain::SiteIsEngines();
 	const bool tap = CameraLatency::InputTap::SiteIsEngines();
-	if (poll && tap) {
-		CameraLatency::UpdateChain::Install();
-		CameraLatency::InputTap::Install();
-	} else {
+	if (!poll || !tap) {
 		logger::warn("[CameraLatencyFix] the early poll and late look are not installed: the game reads its input itself");
+		return;
 	}
+	CameraLatency::UpdateChain::Install();
+	CameraLatency::InputTap::Install();
 	CameraLatency::LateLook::Install();
+	installed = true;
 }
 
 void CameraLatencyFix::SaveSettings(json& o_json)

@@ -557,7 +557,7 @@ namespace CameraLatency::LateLook
 				block.lockWhy |= kWhyNoView;
 			if (!game.lastApplyTurned)
 				block.lockWhy |= kWhyNotApplied;
-			const bool on = globals::features::cameraLatencyFix.lateLook.Adopted() && InputTap::Installed();
+			const bool on = globals::features::cameraLatencyFix.lateLook.Adopted();
 			block.lock = on ? LockOf(block.lockWhy) : LookLock::Off;
 			block.follows = block.lock == LookLock::None;
 			if (block.follows) {
@@ -673,8 +673,6 @@ namespace CameraLatency::LateLook
 
 	void Apply()
 	{
-		if (!InputTap::Installed())
-			return;
 		ThreadSide::ExpectGame("Camera Latency Fix's look application");
 		auto& game = Game();
 		const auto now = InputTap::Consumed();
@@ -763,7 +761,7 @@ namespace CameraLatency::LateLook
 
 	void OnPollDispatched(RE::InputEvent* const* a_events)
 	{
-		if (!InputTap::Installed() || !a_events)
+		if (!globals::features::cameraLatencyFix.installed || !a_events)
 			return;
 		bool mouse = false, stick = false;
 		for (const auto* event = *a_events; event; event = event->next) {
@@ -790,7 +788,7 @@ namespace CameraLatency::LateLook
 
 	void OnPollLookOwner(bool a_uiTook)
 	{
-		if (!InputTap::Installed())
+		if (!globals::features::cameraLatencyFix.installed)
 			return;
 		bool menu = true;
 		if (!a_uiTook) {
@@ -827,7 +825,7 @@ namespace CameraLatency::LateLook
 		const float horse = gains.mounted ? gains.horseMult : 1.0f;
 		controls->data.lookInputVec.x += static_cast<float>(a_x) * gains.sensitivity * gains.xScale * horse / PollDelta();
 		controls->data.lookInputVec.y += static_cast<float>(-a_y) * (gains.invertY ? -1.0f : 1.0f) * gains.sensitivity * gains.yScale * horse;
-		if (InputTap::Installed())
+		if (globals::features::cameraLatencyFix.installed)
 			InputTap::ConsumeVirtual({ static_cast<double>(a_x), static_cast<double>(a_y) });
 	}
 
@@ -1007,11 +1005,11 @@ namespace CameraLatency::LateLook
 		const auto& feature = globals::features::cameraLatencyFix;
 		const auto& settings = feature.settings;
 		section("settings (as adopted)");
-		line(fmt::format("loaded {}, early poll {}, late look {}, unlock third-person yaw {}, raw input {}", feature.loaded,
-			feature.earlyPoll.Adopted(), feature.lateLook.Adopted(), settings.UnlockThirdPersonYaw.Adopted(),
+		line(fmt::format("loaded {}, late look {}, unlock third-person yaw {}, raw input {}", feature.loaded,
+			feature.lateLook.Adopted(), settings.UnlockThirdPersonYaw.Adopted(),
 			settings.RawInput.Adopted()));
-		line(fmt::format("installed: early poll {}, input tap {}; True Directional Movement loaded {}, third-person yaw unlocked {}", UpdateChain::Installed(),
-			InputTap::Installed(), TrueDirectionalMovementLoaded(), YawUnlocked()));
+		line(fmt::format("installed {}; True Directional Movement loaded {}, third-person yaw unlocked {}", feature.installed,
+			TrueDirectionalMovementLoaded(), YawUnlocked()));
 
 		section("late look (since start)");
 		line(StatsLine(GetStats()));
@@ -1021,7 +1019,7 @@ namespace CameraLatency::LateLook
 		line(fmt::format("early polls {}, after the player's update {}, Poll controls jobs skipped {}, polled {}; PlayerCharacter::Update calls {}", chain.earlyPolls, chain.lanePolls, chain.jobSkips,
 			chain.jobPolls, chain.playerUpdates));
 
-		if (InputTap::Installed()) {
+		if (feature.installed) {
 			const auto input = Input::Thread::Read();
 			const char* source = "not running";
 			if (input.source == Input::Thread::Source::RawInput)

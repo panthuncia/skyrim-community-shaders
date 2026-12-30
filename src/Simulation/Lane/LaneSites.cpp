@@ -6,7 +6,9 @@
 
 #include "EnginePorts/CodeCheck.h"
 #include "EnginePorts/MainTick.h"
+#include "Features/CameraLatencyFix.h"
 #include "Features/CameraLatencyFix/UpdateChain.h"
+#include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "Scheduling/EngineTrace.h"
 #include "Testing/ChainHookTest.h"
@@ -86,7 +88,7 @@ namespace Simulation::Lane
 		/** @brief For a pass without a Poll controls job. Camera Latency Fix's early poll replaces it. */
 		void PollInput()
 		{
-			if (CameraLatency::UpdateChain::Installed())
+			if (globals::features::cameraLatencyFix.installed)
 				return;
 			static const auto poll = Fn<void (*)(RE::BSInputDeviceManager*, float)>(REL::RelocationID(67315, 68617));
 			if (auto* manager = RE::BSInputDeviceManager::GetSingleton())
