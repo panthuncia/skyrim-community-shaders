@@ -188,9 +188,6 @@ namespace SIE
 		enum class GrassShaderFlags
 		{
 			AlphaTest = 0x10000,
-			SimpleShading = 0x20000,
-			PbrNoFuzz = 0x40000,
-			PbrNoDisplacement = 0x80000,
 		};
 
 		enum class ParticleShaderTechniques
