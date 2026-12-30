@@ -32,7 +32,6 @@ namespace RenderGraph::Engine::ImageSpace
 		LensFlare,  // BSLensFlare's frame function (SE 100274), before the composites
 		// The pre-depth stage's water effects (StartSteps.cpp).
 		WaterDisplacement,  // 31385 / 32176
-		FlowCopy,           // 35561 / 36560
 		UnderwaterMask,     // ISUnderwaterMask over each water shape near the camera (AE 32225, from Main::RenderWaterEffects)
 		// The menu and loading screen composites (MenuSteps.cpp).
 		MenuHdr,   // inside UI3DSceneManager::Render

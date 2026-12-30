@@ -17,8 +17,7 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief What the start steps' registration is a function of (StepGroup). */
 	struct StartKey
 	{
-		std::uint32_t displacementSize = 0, flowCopySize = 0;
-		std::uint64_t flowMap = 0;
+		std::uint32_t displacementSize = 0;
 		std::uint32_t effects = 0, states = 0;
 		Frame::Vars::Extent2D display{};  // the underwater mask is display-sized
 		friend bool operator==(const StartKey&, const StartKey&) = default;
@@ -37,13 +36,10 @@ namespace RenderGraph::Engine::ImageSpace
 		return static_cast<std::int32_t>(SlotWritesSecond(a_slot) ? RE::RENDER_TARGET::kWATER_DISPLACEMENT_SWAP : RE::RENDER_TARGET::kWATER_DISPLACEMENT);
 	}
 
-	/** @brief A frame's flow copies. More wait for the next. */
-	inline constexpr std::uint16_t kFlowInstances = 32;
-
 	enum class StartOutcome : std::uint8_t
 	{
 		Staged,
-		Waits,    // no pass for it yet, or a flow copy's source is still loading
+		Waits,    // no pass for it yet
 		Dropped,  // a tap error says why
 	};
 
@@ -51,8 +47,6 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		StepGroup<StartBuild> group;
 		bool maskDrawn = false;   // the underwater mask was drawn and not cleared (NativePost)
-		std::uint16_t flows = 0;  // the flow copies in the frame so far
-		std::uint64_t frame = UINT64_MAX;
 	};
 
 	StartSteps& Start();

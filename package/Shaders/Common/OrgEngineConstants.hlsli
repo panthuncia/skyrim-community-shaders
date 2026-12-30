@@ -21,7 +21,7 @@ struct OrgEngineConstantsAt
 	uint FrameOffset;
 	uint Size;
 	uint FrameSize;
-	uint Source;  // the heap index of a texture the engine binds anew each time, or ORG_ENGINE_NO_SOURCE
+	uint Source;  // the heap index of a texture the engine binds anew each time, or 0xFFFFFFFF
 	uint Padding;
 	// A render-size step's viewport in its render area: scale xy, then offset xy, as fractions (RenderGraph/FullscreenLatchViewportVS.hlsl).
 	float4 Viewport;
@@ -31,8 +31,6 @@ struct OrgEngineConstantsAt
 	// The frame's jitter in UV, 0 when it is not upscaled. A display-size step takes it off the UV it reads render-size textures at.
 	float2 JitterUv;
 };
-
-#	define ORG_ENGINE_NO_SOURCE 0xFFFFFFFF
 
 /** The heap indices of t0 to t15, for textures the engine binds anew each time. An empty slot holds the null texture's. */
 struct OrgEngineSourcesAt

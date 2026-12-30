@@ -82,7 +82,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			.count = [] { return Snapshot::Holders::Count{ .items = Pending().Count() }; },
 			.limit = "the updates since the last world frame",
 			.varies = "how many updates ran since the last world frame",
-			.holds = "a water update's faces, displacement steps and flow texture views, for the render side to draw" });
+			.holds = "a water update's faces and displacement steps, for the render side to draw" });
 
 		/**
 		* @brief The reflection faces updates asked for and no frame has drawn yet. A slow frame has several updates behind it and would draw all
@@ -158,7 +158,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 
 		struct Stats
 		{
-			std::atomic<std::uint64_t> updates = 0, early = 0, faces = 0, steps = 0, ripples = 0, copies = 0, masks = 0, drawnFaces = 0, rendered = 0;
+			std::atomic<std::uint64_t> updates = 0, early = 0, faces = 0, steps = 0, ripples = 0, masks = 0, drawnFaces = 0, rendered = 0;
 		};
 		Stats g_counts;
 
@@ -501,50 +501,26 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			return (((state & 0x70000000u) + 0xd0000000u) & 0xefffffffu) == 0;
 		}
 
-		/** @brief Unified Water removes the engine's flow copies from RenderWaterEffects. */
-		bool EngineFlowCopies()
-		{
-			const auto site = REL::RelocationID(35561, 36560).address() + REL::Relocate(0x202, 0x242);
-			return *reinterpret_cast<const std::uint8_t*>(site) == 0xE8;
-		}
-
-		/** @brief Drains BGSAutoWater's pending ring (+0x1008): a loaded entry's copy is queued and the entry returns to the free pool
-		*  (+0x1818), an unloaded one waits. */
-		void DrainFlowRing(Work& a_work)
+		/**
+		* @brief BGSAutoWater asks for copies into the engine's flow map, which no draw reads. A loaded entry of its pending ring (+0x1008) goes
+		* back to the free pool (+0x1818), an unloaded one waits.
+		*/
+		void DrainFlowRing()
 		{
 			auto* water = *reinterpret_cast<std::byte**>(REL::RelocationID(514289, 400449).address());
 			if (!water)
 				return;
 			using Push = std::uint32_t (*)(void*, void*);
 			static REL::Relocation<Push> push{ REL::RelocationID(31245, 32047) };
-			static const bool copies = EngineFlowCopies();
 			auto* ring = water + 0x1008;
 			const auto readIndex = *reinterpret_cast<const std::uint32_t*>(ring + 0x800) & 0xff;
 			const auto writeIndex = *reinterpret_cast<const std::uint32_t*>(ring + 0x808) & 0xff;
 			const auto count = writeIndex >= readIndex ? writeIndex - readIndex : writeIndex - readIndex + 0x100;
-			auto* flowMap = *reinterpret_cast<RE::NiSourceTexture**>(REL::RelocationID(527694, 414616).address());
 			for (std::uint32_t i = 0; i < count; ++i) {
 				void* entry = PopRing(ring);
 				if (!entry)
 					break;
-				if (!EntryLoaded(entry)) {
-					push(ring, entry);
-					continue;
-				}
-				auto* texture = Field<RE::NiSourceTexture*>(Field<void*>(entry, 0), 0x28);
-				if (copies && texture && flowMap) {
-					auto* renderer = reinterpret_cast<std::byte*>(texture->rendererTexture);
-					auto* view = renderer ? *reinterpret_cast<ID3D11ShaderResourceView**>(renderer + 0x10) : nullptr;
-					if (view) {
-						FlowCopy copy;
-						copy.source.copy_from(view);
-						copy.region = { Field<std::uint32_t>(entry, 0x14), Field<std::uint32_t>(entry, 0x8), Field<std::uint32_t>(entry, 0xc), Field<std::uint32_t>(entry, 0x10),
-							Field<std::uint32_t>(entry, 0x18), Field<std::uint32_t>(entry, 0x1c), 0, 0 };
-						a_work.copies.push_back(std::move(copy));
-						g_counts.copies.fetch_add(1, std::memory_order_relaxed);
-					}
-				}
-				push(water + 0x1818, entry);
+				push(EntryLoaded(entry) ? water + 0x1818 : ring, entry);
 			}
 		}
 
@@ -595,14 +571,6 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		if (a_newer.rippleGeometry)
 			rippleGeometry = a_newer.rippleGeometry;
 		steps.insert(steps.end(), std::make_move_iterator(a_newer.steps.begin()), std::make_move_iterator(a_newer.steps.end()));
-	}
-
-	void Simulation::AddCopies(std::vector<FlowCopy>&& a_newer)
-	{
-		for (auto& copy : a_newer) {
-			std::erase_if(copies, [&](const FlowCopy& a_old) { return a_old.region[4] == copy.region[4] && a_old.region[5] == copy.region[5]; });
-			copies.push_back(std::move(copy));
-		}
 	}
 
 	std::int32_t DisplacementTarget()
@@ -679,7 +647,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			building = nullptr;
 			state[0x219] = previous;
 			trace(Trace::Outcome::Updated, work.displacement.steps.size());
-			DrainFlowRing(work);
+			DrainFlowRing();
 		}
 		UpdateExterior(work, a_snapshot);
 		Pending().Push(std::move(work));
@@ -712,8 +680,8 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			return;
 		}
 		g_counts.rendered.fetch_add(1, std::memory_order_relaxed);
-		// Several updates since the last render point: the faces FaceQueue picks, every displacement step in order, the newest flow copy of each
-		// tile, and the newest update's mask, which holds for its camera only.
+		// Several updates since the last render point: the faces FaceQueue picks, every displacement step in order, and the newest
+		// update's mask, which holds for its camera only.
 		Work merged;
 		std::size_t mostFaces = 0;
 		for (auto& work : ready) {
@@ -724,7 +692,6 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			g_faces.Add(work.faces);
 			mostFaces = std::max(mostFaces, work.faces.size());
 			s_simulation.waiting.Append(std::move(work.displacement));
-			s_simulation.AddCopies(std::move(work.copies));
 			merged.mask = std::move(work.mask);
 		}
 		if (merged.clearCube)
@@ -746,8 +713,8 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		auto& c = g_counts;
 		return fmt::format(
 			"[ORG native] water effects: {} water updates on the game thread ({} early-outs), {} faces recorded, {} displacement steps ({} ripples), "
-			"{} flow copies, {} underwater masks; {} render points, {} faces drawn",
-			c.updates.exchange(0), c.early.exchange(0), c.faces.exchange(0), c.steps.exchange(0), c.ripples.exchange(0), c.copies.exchange(0), c.masks.exchange(0),
+			"{} underwater masks; {} render points, {} faces drawn",
+			c.updates.exchange(0), c.early.exchange(0), c.faces.exchange(0), c.steps.exchange(0), c.ripples.exchange(0), c.masks.exchange(0),
 			c.rendered.exchange(0),
 			c.drawnFaces.exchange(0));
 	}

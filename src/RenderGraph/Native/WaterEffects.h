@@ -2,9 +2,6 @@
 
 #include "Snapshot/FrameSnapshot.h"
 
-#include <d3d11.h>
-#include <winrt/base.h>
-
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -23,7 +20,7 @@ namespace RE
 *
 * - Main::SetupSunAndSky (SE 35562, AE 36561) is CPU work, so the capture runs it before it reads the main camera.
 * - Main::RenderWaterEffects (SE 35561, AE 36560): the capture runs its game half, which records its draws instead of making them (reflection
-*   faces, displacement steps, flow copies, the underwater mask). Water counts as visible within the snapshot camera's far distance
+*   faces, displacement steps, the underwater mask). Water counts as visible within the snapshot camera's far distance
 *   in any direction (WaterVisible).
 * - The render side draws each queued item once, up to the snapshot it adopted, so a skipped snapshot's work comes with the next. Only the
 *   underwater mask is drawn again for a repeated snapshot, since the post chain clears it after its use.
@@ -69,13 +66,6 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		void Append(Displacement&& a_newer);
 	};
 
-	/** @brief One flow-map tile copy (ISCopySubRegionCS) of a loaded flow texture. */
-	struct FlowCopy
-	{
-		winrt::com_ptr<ID3D11ShaderResourceView> source;
-		std::array<std::uint32_t, 8> region{};  // the CS's b0: source x, y, width, height, destination x, y, 0, 0
-	};
-
 	/**
 	* @brief The displacement simulation as the render side has drawn it. Only that side knows which texture of the pair (kWATER_DISPLACEMENT
 	* and its SWAP) is the newest, since the game half plans steps for updates not drawn yet. Render owner.
@@ -83,11 +73,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 	struct Simulation
 	{
 		Displacement waiting;
-		std::vector<FlowCopy> copies;  // not drawn yet, one for each place in the flow map: the game asks for a copy only once
 		std::int32_t newest = 8;
-
-		/** @brief A newer copy replaces one that waits for the same tile. */
-		void AddCopies(std::vector<FlowCopy>&& a_newer);
 	};
 
 	/**
@@ -105,7 +91,6 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		std::uint64_t snapshot = 0;
 		std::vector<Face> faces;
 		Displacement displacement;
-		std::vector<FlowCopy> copies;
 		std::optional<UnderwaterMask> mask;
 		bool clearCube = false;  // for Water Reflection Cubemap Fix, when the scene changed
 	};
@@ -131,6 +116,6 @@ namespace RenderGraph::Engine::Native::WaterEffects
 	/** @brief The displacement pair's newest texture as drawn so far. Render thread and its recorders. */
 	std::int32_t DisplacementTarget();
 
-	/** @brief For the snapshot log: updates, faces, steps and copies since the last line. */
+	/** @brief For the snapshot log: updates, faces and steps since the last line. */
 	std::string TakeStatsLine();
 }

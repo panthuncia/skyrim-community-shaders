@@ -49,8 +49,7 @@ namespace RenderGraph::Engine::ImageSpace
 	inline constexpr std::int32_t kInputIndexMask = 0xFFFF;
 	inline constexpr std::int32_t kDepthInput = 1 << 16;
 	inline constexpr std::int32_t kCubeInput = 1 << 17;
-	/** @brief The water flow map, and a source read by the latched heap index. */
-	inline constexpr std::int32_t kFlowMapOutput = 1 << 18;
+	/** @brief A source read by the latched heap index. */
 	inline constexpr std::int32_t kLatchSourceInput = 1 << 19;
 	/** @brief A view of one mip of a target has that mip + 1 in these bits. */
 	inline constexpr std::int32_t kMipShift = 20;
@@ -67,9 +66,9 @@ namespace RenderGraph::Engine::ImageSpace
 	inline constexpr std::int32_t kDisplayTarget = 1 << 26;
 	/** @brief HDR Display's UI texture, the interface's target while HDR is on. Its alpha says how much of the scene a step hides. */
 	inline constexpr std::int32_t kHdrUiOutput = 1 << 27;
-	inline constexpr std::int32_t kKindBits = kDepthInput | kCubeInput | kFlowMapOutput | kLatchSourceInput | kDefaultTextureInput | kHdrSceneOutput | kHdrUiOutput |
+	inline constexpr std::int32_t kKindBits = kDepthInput | kCubeInput | kLatchSourceInput | kDefaultTextureInput | kHdrSceneOutput | kHdrUiOutput |
 	                                          kDisplayTarget;
-	static_assert(std::popcount(static_cast<std::uint32_t>(kKindBits)) == 8, "two kinds of target name share a bit");
+	static_assert(std::popcount(static_cast<std::uint32_t>(kKindBits)) == 7, "two kinds of target name share a bit");
 	static_assert((kKindBits & (kMipBits | kInputIndexMask)) == 0, "a kind of target name overlaps the index or the mip");
 	inline constexpr std::int32_t kDisplayMain = kDisplayTarget | static_cast<std::int32_t>(RE::RENDER_TARGET::kMAIN);
 	inline constexpr std::int32_t kDisplayMainDepth = kDisplayTarget | kDepthInput | static_cast<std::int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN);
@@ -205,7 +204,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// Reads depth at t1 (DEPTH_THRESHOLD).
 		{ .id = Effects::ISDepthOfFieldBlurHCS, .effectName = "ISDepthOfFieldBlurHCS", .source = "ISBlurCS.hlsl", .slots = 2, .reads = 0b11, .samplers = 2, .compute = true },
 		{ .id = Effects::ISDepthOfFieldBlurVCS, .effectName = "ISDepthOfFieldBlurVCS", .source = "ISBlurCS.hlsl", .slots = 2, .reads = 0b11, .samplers = 2, .compute = true },
-		// t0 to u0, no sampler. Main::RenderWaterEffects' flow copies read their source by heap index.
+		// t0 to u0, no sampler.
 		{ .id = Effects::ISCopySubRegionCS, .effectName = "ISCopySubRegionCS", .source = "ISCopySubRegionCS.hlsl", .slots = 1, .reads = 0b1, .samplers = 0, .compute = true },
 		// t0 image, t1 water history, t2 motion vectors, t3 depth, t4 water mask. Writes kMAIN and the next history.
 		{ .id = Effects::ISWaterBlend, .effectName = "ISWaterBlend", .source = "ISWaterBlend.hlsl", .slots = 5, .reads = 0b11111, .samplers = 5, .targets = 2 },
@@ -445,7 +444,7 @@ namespace RenderGraph::Engine::ImageSpace
 		Final,
 		WorldScopes,  // reflections, SAO, the kMAIN copy before its composite
 		WorldWater,   // water blend, after the water draws
-		Start,        // displacement simulation and flow copies
+		Start,        // displacement simulation and underwater mask
 		Menu,         // menu scene composites
 		Frozen,
 		FaceTint,   // pre-depth stage in a world frame, UI stage at a loading screen

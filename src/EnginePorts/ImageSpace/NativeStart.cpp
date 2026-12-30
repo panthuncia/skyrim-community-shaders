@@ -18,7 +18,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <utility>
 #include <vector>
 
 namespace RenderGraph::Engine::ImageSpace
@@ -140,32 +139,6 @@ namespace RenderGraph::Engine::ImageSpace
 				LeaveScope();
 			}
 
-			/**
-			* @brief ISCopySubRegionCS: b0 is the region, with one group per 8x8 pixels. A copy without a pass, or whose source is still loading,
-			* waits for a later render. The staged steps hold their sources.
-			*/
-			void StageFlowCopies(std::vector<Native::WaterEffects::FlowCopy>& a_copies)
-			{
-				auto& start = Start();
-				if (const auto frame = Frame::Driver::Current().frame; std::exchange(start.frame, frame) != frame)
-					start.flows = 0;
-				EnterScope();
-				std::erase_if(a_copies, [&](const Native::WaterEffects::FlowCopy& copy) {
-					if (start.flows >= kFlowInstances)
-						return false;
-					auto rows = NativePost::ExplicitRows(2);
-					for (std::uint32_t i = 0; i < 8; ++i)
-						NativePost::SetBits(rows, i / 4, i % 4, copy.region[i]);
-					const StepInput input{ .rows = rows, .groups = { (copy.region[2] + 7) >> 3, (copy.region[3] + 7) >> 3, 1 }, .flowSource = copy.source.get() };
-					// The instance of a copy that waits goes to the next copy, whose texture may be there.
-					if (TakeStartStep({ WorldScope::FlowCopy, Effects::ISCopySubRegionCS, { .index = start.flows } }, input) == StartOutcome::Waits)
-						return false;
-					++start.flows;
-					return true;
-				});
-				LeaveScope();
-			}
-
 			/** @brief ISUnderwaterMask over the game side's quad, into kUNDERWATER_MASK. */
 			void StageUnderwaterMask(const Native::WaterEffects::UnderwaterMask& a_mask)
 			{
@@ -193,7 +166,7 @@ namespace RenderGraph::Engine::ImageSpace
 																								 "not the render owner");
 			return;
 		}
-		// A change of the pair or the flow map in the shape is an event.
+		// A change of the pair in the shape is an event.
 		const auto raised = RaisedShape();
 		auto water = raised;
 		WaterShapeNow(water);
@@ -201,8 +174,6 @@ namespace RenderGraph::Engine::ImageSpace
 			RaiseShape("ImageSpace: the water update's textures changed");
 		if (waiting.clear || !waiting.steps.empty())
 			StageDisplacement(a_simulation);
-		if (!a_simulation.copies.empty())
-			StageFlowCopies(a_simulation.copies);
 		if (a_work.mask && a_work.mask->quad)
 			StageUnderwaterMask(*a_work.mask);
 	}

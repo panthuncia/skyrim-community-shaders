@@ -61,6 +61,5 @@ namespace RenderGraph::Engine::ImageSpace
 		NativeSteps::Sprite sprite;                                                 // for a step that draws a quad of the engine's
 		std::array<std::uint32_t, 3> groups{};                                      // a compute step's
 		const std::array<ID3D11ShaderResourceView*, kMaxSlots>* sources = nullptr;  // by slot, for a step that reads loaded textures
-		ID3D11ShaderResourceView* flowSource = nullptr;                             // a flow copy's source
 	};
 }
