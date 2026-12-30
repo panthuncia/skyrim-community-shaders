@@ -571,13 +571,13 @@ Where each input comes from:
 
 - the material's own fields: captured when they are written ([Material writes](#material-writes));
 - the texture transform: the frame's, patched on the GPU ([Texture transforms and frame variables](#texture-transforms-and-frame-variables));
-- the shader object, the globals (snow rim light, character light, LOD parameters) and the contributors' frame inputs: sampled each frame. When
+- the globals (the character light) and the contributors' frame inputs: sampled each frame. When
   one of them moves (`FrameComponentsWitness`), every record is evaluated again, and only records that differ get a new version;
 - textures a feature binds in its material setup (TruePBR's t80-t91, Advanced Skin's t71 and t74): feature textures of the material record
   (`Extensions::FeatureTextureRegister`). A register that is not listed falls through to the frame's record, where it is empty.
 
-Some constants drift with the time of day but no Lighting stage reads them (`IBLParams`, the fog colour). A record keeps its first value
-(`KeepUnreadFloats`, `KeepTechniqueFog`). Otherwise every material would get a new version in every frame.
+Constants that no Lighting stage reads are not evaluated: `IBLParams`, `LODTexParams`, the snow masks, `SnowRimLightParameters`. Some of them drift
+with the time of day and would version every material in every frame. A technique row keeps its first fog for the same reason (`KeepTechniqueFog`).
 
 ### Frame constants
 

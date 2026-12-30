@@ -37,10 +37,6 @@ namespace SceneRenderer::GeometryPort
 		// VS WorldMapOverlayParameters (8) and PS WorldMapOverlayParametersPS (17) for WorldMap passes: AE 414639 and AE 414642.
 		float worldMapVS[4]{};
 		float worldMapPS[4]{};
-		// PS AmbientSpecularTintAndFresnelPower (6) for AmbientSpecular passes, every True PBR pass among them: BSShaderManager::State+0xfc.
-		// Vanilla doesn't write it. SSE Engine Fixes patches that in around AE 107300 + 0xb1c, and ambientSpecularFix says so.
-		bool ambientSpecularFix = false;
-		float ambientSpecular[4]{};
 
 		/** @brief Whether both frames give every pipeline the same block in what a bindless draw reads. */
 		bool SamePipelineInputs(const PipelineFrame& a_other) const;

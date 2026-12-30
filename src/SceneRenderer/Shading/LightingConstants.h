@@ -52,7 +52,6 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kPSSSRParams = PSVariable("SSRParams");
 	inline constexpr std::uint32_t kPSFogColor = PSVariable("FogColor");          // first PerTechnique PS variable
 	inline constexpr std::uint32_t kPSLODTexParams = PSVariable("LODTexParams");  // first PerMaterial PS variable
-	inline constexpr std::uint32_t kPSIBLParams = PSVariable("IBLParams");        // read by no Lighting stage
 
 	constexpr std::uint64_t VariableBits(std::uint32_t a_first, std::uint32_t a_last)
 	{

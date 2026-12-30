@@ -55,7 +55,6 @@ namespace SceneRenderer::Scene
 		// The frame values own the texture transform, so a rewrite keeps the slot's.
 		const auto& held = tables.materials[a_slot];
 		MaterialSources::KeepFrameVariables(held, a_out.record);
-		MaterialSources::KeepUnreadFloats(held, a_out.record);
 		a_out.same = a_out.record == held;
 	}
 
@@ -101,7 +100,7 @@ namespace SceneRenderer::Scene
 		});
 		if (diffuseLoaded)
 			FollowRecordChanges();
-		// The shader object, the globals and the contributors' frame inputs may be in any record, so a change evaluates every one again.
+		// The globals and the contributors' frame inputs may be in any record, so a change evaluates every one again.
 		const auto& sources = FrameGlobals::Current().material;
 		if (sources.vanilla.sampled && materialsMadeFor != sources.components) {
 			materialsMadeFor = sources.components;

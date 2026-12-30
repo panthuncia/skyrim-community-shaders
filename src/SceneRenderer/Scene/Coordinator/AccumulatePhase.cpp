@@ -656,8 +656,8 @@ namespace SceneRenderer::Scene
 			bindQueue.insert(bindQueue.end(), residents.begin(), residents.end());
 			membershipWitness = witness;
 		}
-		// The material sources know the Lighting shader only from the frame after it was found. Without waiting every record of the load would fail.
-		if (!EngineShaders::Lighting() || !FrameGlobals::Current().material.vanilla.sampled || !FrameGlobals::Current().material.vanilla.shaderKnown)
+		// Before the first sample every record would fail.
+		if (!EngineShaders::Lighting() || !FrameGlobals::Current().material.vanilla.sampled)
 			return;
 		bindQueue.insert(bindQueue.end(), bindRetry.begin(), bindRetry.end());
 		bindRetry.clear();

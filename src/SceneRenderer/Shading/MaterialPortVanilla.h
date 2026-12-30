@@ -28,23 +28,9 @@ namespace SceneRenderer::MaterialPort
 		// Simulation::TextureFlips() read with it, which stamps the texcoord records of this buffer.
 		std::uint64_t textureFlips = 0;
 
-		// LODTexParams.z: 1 when the byte at AE 390936 is set, else 0.
-		std::uint8_t lodTexParamsZ = 0;
-		// LandscapeTexture5to6IsSnow: .z is 1 when AE 391641 is set, .w is 1 / (float)(int at AE 391662).
-		std::uint8_t landSnowZ = 0;
-		std::int32_t landSnowDivisor = 0;
-
-		// SnowRimLightParameters (PS 34): AE 391650, AE 391653, AE 391656, with .w 1 when AE 391659 is set.
-		std::array<float, 3> snowRim{};
-		std::uint8_t snowRimW = 0;
 		// CharacterLightParams (PS 35): 16 bytes at AE 391001 while the full-bright byte AE 390964 is set, else zero.
 		std::array<float, 4> characterLight{};
 		std::uint8_t fullBright = 0;
-
-		// IBLParams (PS 29): x is shader +0xcc, yzw shader +0xd0 if the byte at +0xf0 is set, else +0xe0.
-		// False until the lighting shader is known, which fails EvaluateVanilla.
-		bool shaderKnown = false;
-		std::array<float, 4> ibl{};
 
 		// For t5 when an envmap material has no mask: the default texture at AE 411503.
 		ID3D11ShaderResourceView* envMaskDefaultView = nullptr;

@@ -37,7 +37,5 @@ namespace SceneRenderer
 
 		/** @brief Keeps the values the frame values patch: the texture transform and a port's declared frame variables. */
 		void KeepFrameVariables(const MaterialRecord& a_from, MaterialRecord& a_to);
-		/** @brief Keeps IBLParams from the first evaluation. They drift, but no Lighting stage reads them. */
-		void KeepUnreadFloats(const MaterialRecord& a_from, MaterialRecord& a_to);
 	}
 }
