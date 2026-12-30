@@ -101,13 +101,11 @@ namespace RenderGraph::Engine::Native
 			if (!::K32EnumProcessModules(::GetCurrentProcess(), modules.data(), static_cast<DWORD>(modules.size() * sizeof(HMODULE)), &bytes))
 				return;
 			modules.resize((std::min)(modules.size(), bytes / sizeof(HMODULE)));
-			wchar_t exe[1024]{};
-			std::wstring gameFolder = lower(std::wstring(exe, ::GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(std::size(exe)))));
+			std::wstring gameFolder = lower(Util::ModulePath(::GetModuleHandleW(nullptr)));
 			gameFolder.resize(gameFolder.find_last_of(L'\\') + 1);
 			std::string plugins, out;
 			for (const auto module : modules) {
-				wchar_t buffer[1024]{};
-				const std::wstring path(buffer, ::GetModuleFileNameW(module, buffer, static_cast<DWORD>(std::size(buffer))));
+				const auto path = Util::ModulePath(module);
 				const auto key = lower(path);
 				if (path.empty() || key.starts_with(system))
 					continue;
