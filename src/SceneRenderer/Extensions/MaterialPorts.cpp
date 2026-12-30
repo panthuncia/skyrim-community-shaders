@@ -120,18 +120,6 @@ namespace SceneRenderer::Extensions
 		return differ(at, a_end);
 	}
 
-	bool DifferInFrameSpans(std::uint8_t a_kind, const std::byte* a_left, const std::byte* a_right, std::size_t a_first, std::size_t a_end)
-	{
-		if (a_kind >= kMaterialKinds)
-			return false;
-		for (const auto& [first, end] : PortTable()[a_kind].frameSpans) {
-			const std::size_t begin = std::max<std::size_t>(first, a_first), stop = std::min<std::size_t>(end, a_end);
-			if (begin < stop && std::memcmp(a_left + (begin - a_first), a_right + (begin - a_first), stop - begin) != 0)
-				return true;
-		}
-		return false;
-	}
-
 	void CapturePort(std::uint8_t a_kind, const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material, const void*& a_emissive, std::uint32_t& a_feature,
 		std::array<float, 8>& a_values, RE::BSFixedString& a_sourcePath)
 	{

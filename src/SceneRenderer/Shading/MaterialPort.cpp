@@ -286,26 +286,19 @@ namespace SceneRenderer::MaterialPort
 		return true;
 	}
 
-	SnapshotChange SnapshotChangeOf(const MaterialSnapshot& a_held, const MaterialSnapshot& a_new)
+	bool FieldsChanged(const MaterialSnapshot& a_held, const MaterialSnapshot& a_new)
 	{
-		// The frame-owned bytes are compared apart from the rest.
 		constexpr std::size_t kCount = 0x8, kFields = 0xc;
 		if (a_held.key != a_new.key || a_held.vtable != a_new.vtable || a_held.feature != a_new.feature || a_held.materialClass != a_new.materialClass ||
 			a_held.port != a_new.port || a_held.size != a_new.size || a_held.textureCount != a_new.textureCount)
-			return SnapshotChange::Fields;
+			return true;
 		for (std::uint32_t i = 0; i < a_new.textureCount && i < kMaxTextureFields; ++i)
 			if (a_held.textures[i].offset != a_new.textures[i].offset || a_held.textures[i].view != a_new.textures[i].view)
-				return SnapshotChange::Fields;
+				return true;
 		const std::size_t size = std::min<std::size_t>(a_new.size, kMaxMaterialBytes);
 		if (std::memcmp(a_held.bytes.data(), a_new.bytes.data(), std::min(kCount, size)) != 0)
-			return SnapshotChange::Fields;
-		if (size <= kFields)
-			return SnapshotChange::None;
-		const auto* held = a_held.bytes.data() + kFields;
-		const auto* now = a_new.bytes.data() + kFields;
-		if (Extensions::DifferOutsideFrameSpans(a_new.port, held, now, kFields, size))
-			return SnapshotChange::Fields;
-		return Extensions::DifferInFrameSpans(a_new.port, held, now, kFields, size) ? SnapshotChange::Transforms : SnapshotChange::None;
+			return true;
+		return size > kFields && Extensions::DifferOutsideFrameSpans(a_new.port, a_held.bytes.data() + kFields, a_new.bytes.data() + kFields, kFields, size);
 	}
 
 	FrameComponentsWitness WitnessOf(const VanillaFrame& a_vanilla, const Extensions::MaterialContributorSamples& a_contributors)

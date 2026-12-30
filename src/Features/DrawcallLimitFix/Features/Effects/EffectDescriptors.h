@@ -3,9 +3,7 @@
 // Pure functions of the capture records, safe on any thread.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include <array>
 #include <cstdint>
-#include <string_view>
 
 namespace SceneRenderer
 {
