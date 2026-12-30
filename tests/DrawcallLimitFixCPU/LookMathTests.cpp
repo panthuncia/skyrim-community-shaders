@@ -136,6 +136,23 @@ int main()
 		Drawn(target, target, shake, {}, matrix);
 		Check(matrix[0][0] == 1.0f && matrix[0][1] == 0.0f && matrix[2][2] == 1.0f, "a shake doesn't move the eye");
 	}
+	// Two turns one after the other are one turn by the sums, for a camera that is rolled too.
+	{
+		const float roll = 7.0f * kDegree, cr = std::cos(roll), sr = std::sin(roll);
+		const auto level = Camera(Plus(target, shake));
+		const auto camera = Multiply(level.entry, { { 1.0f, 0.0f, 0.0f }, { 0.0f, cr, -sr }, { 0.0f, sr, cr } });
+		const Angles first{ -8.0f * kDegree, 5.0f * kDegree }, second{ 35.0f * kDegree, -20.0f * kDegree }, sum = Plus(first, second);
+		const auto turned = [](const Rotation& a_rotation, const Angles& a_turn) {
+			float matrix[3][3];
+			TurnMatrix(a_rotation.entry, a_turn.yaw, a_turn.elevation, matrix);
+			return Multiply(matrix, a_rotation.entry);
+		};
+		const auto twice = turned(turned(camera, first), second), once = turned(camera, sum);
+		float largest = 0.0f;
+		for (int i = 0; i < 9; ++i)
+			largest = std::max(largest, std::abs(twice.entry[i / 3][i % 3] - once.entry[i / 3][i % 3]));
+		Check(largest < 1e-5f, "two turns are one turn by the sums");
+	}
 	// The camera states' rotation, straight up and down included.
 	for (int heading = -180; heading < 180; heading += 15)
 		for (int pitch = -90; pitch <= 90; pitch += 15) {

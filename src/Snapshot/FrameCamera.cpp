@@ -25,7 +25,10 @@ namespace Snapshot::FrameCamera
 {
 	namespace
 	{
-		/** @brief A camera sample in the blend. Its game-driven turn is LateLook::LookCamera::gameTurn, with run 0 for unknown. */
+		/** @brief The largest turn of the game's own that the blend spreads (radians). A sample that turns further is drawn at once. */
+		constexpr double kMaxGameTurnBlend = 0.2;
+
+		/** @brief A camera sample in the blend. */
 		struct Pose
 		{
 			std::uint64_t id = 0;
@@ -39,8 +42,10 @@ namespace Snapshot::FrameCamera
 			bool hasFirstPersonEye = false;
 			RE::NiPoint3 firstPersonOffset{};  // the first-person eye less the camera's position, in world space
 			float heading = 0.0f;              // radians
+			// CameraSample::gameTurn, unwrapped along a run of poses that look input turns in the same way. Run 0: the camera does not follow look input.
 			std::uint64_t turnRun = 0;
-			std::array<double, 2> gameTurn{};  // heading, elevation
+			std::array<double, 2> gameTurn{};
+			bool freeRotation = false, mounted = false;
 		};
 
 		/** @brief Presented's traits. A change of camera mode or of a killcam's shot breaks, as does a jump the events missed. */
@@ -65,6 +70,7 @@ namespace Snapshot::FrameCamera
 			CameraView drawn{};
 			Presented<Pose, PoseTraits, 4> poses;
 			std::uint64_t poseEpoch = 0;
+			std::uint64_t turnRuns = 0;
 			BodyTurn bodyTurn{};
 			bool hasFirstPersonEye = false;
 			RE::NiPoint3 firstPersonEye{};
@@ -225,7 +231,7 @@ namespace Snapshot::FrameCamera
 			return a_a.mode != a_b.mode || a_a.shot != a_b.shot || a_a.position.GetSquaredDistance(a_b.position) > kJumpDistance * kJumpDistance;
 		}
 
-		Pose PoseOf(const CameraSample& a_sample, std::uint64_t a_turnRun, const std::array<double, 2>& a_gameTurn)
+		Pose PoseOf(const CameraSample& a_sample)
 		{
 			Pose pose;
 			pose.id = a_sample.id;
@@ -240,20 +246,49 @@ namespace Snapshot::FrameCamera
 				pose.offset = ToCamera(a_sample.view.rotation, a_sample.view.position - a_sample.pivot);
 			pose.hasFirstPersonEye = a_sample.hasFirstPersonEye;
 			pose.firstPersonOffset = a_sample.firstPersonEye - a_sample.view.position;
-			pose.turnRun = a_turnRun;
-			pose.gameTurn = a_gameTurn;
+			pose.gameTurn = a_sample.gameTurn;
+			pose.freeRotation = a_sample.freeRotation;
+			pose.mounted = a_sample.mounted;
 			return pose;
 		}
 
-		/**
-		 * @brief Places a_view, the newest snapshot's camera, at the main clock's presentation time. Its rotation is turned back by the game-driven turn it
-		 * holds beyond that, so the look input's part stays the newest's. A locked state blends the rotation itself. a_blendedHeading includes the look
-		 * input's part. a_pivot is set only when the camera orbits a blended one. True if it changed the pose: the caller then derives the matrices.
-		 */
-		bool Place(RenderCamera& a_render, const FrameSnapshot& a_snapshot, CameraView& a_view, std::optional<RE::NiPoint3>& a_pivot, float& a_blendedHeading,
-			RE::NiPoint3& a_firstPersonOffset)
+		/** @brief Adds a_sample unless an equal or newer one is held. Its game turn continues the newest pose's run, or starts one. */
+		void AddPose(RenderCamera& a_render, const CameraSample& a_sample)
 		{
-			a_blendedHeading = Util::CameraAngles::Heading(a_view.rotation.entry);
+			auto& poses = a_render.poses;
+			if (!a_sample.valid || (poses.Count() && a_sample.id <= poses.Newest().id))
+				return;
+			auto pose = PoseOf(a_sample);
+			if (a_sample.followsLook) {
+				if (poses.Count()) {
+					const auto& newest = poses.Newest();
+					const double heading = std::remainder(pose.gameTurn[0] - newest.gameTurn[0], 2.0 * std::numbers::pi), elevation = pose.gameTurn[1] - newest.gameTurn[1];
+					if (newest.turnRun && newest.mode == pose.mode && newest.freeRotation == pose.freeRotation && newest.mounted == pose.mounted &&
+						std::hypot(heading, elevation) <= kMaxGameTurnBlend) {
+						pose.turnRun = newest.turnRun;
+						pose.gameTurn[0] = newest.gameTurn[0] + heading;
+					}
+				}
+				if (!pose.turnRun)
+					pose.turnRun = ++a_render.turnRuns;
+			}
+			poses.Push(PresentationClock::MainTime(a_sample), pose);
+		}
+
+		/** @brief a_rotation turned by a_elevation about its own right axis, then by a_yaw about world up (radians, positive right and up). */
+		RE::NiMatrix3 Turn(const RE::NiMatrix3& a_rotation, float a_yaw, float a_elevation)
+		{
+			RE::NiMatrix3 turn;
+			CameraLatency::LookMath::TurnMatrix(a_rotation.entry, a_yaw, a_elevation, turn.entry);
+			return turn * a_rotation;
+		}
+
+		/**
+		 * @brief The snapshot's camera at the main clock's presentation time, or nothing when that is the newest sample. a_behind gets the turn of the
+		 * game's own that the newest sample holds beyond that time.
+		 */
+		std::optional<Pose> Blend(RenderCamera& a_render, const FrameSnapshot& a_snapshot, std::array<double, 2>& a_behind)
+		{
 			const auto& frame = PresentationClock::Current();
 			auto& poses = a_render.poses;
 			if (!frame.active || frame.epoch != a_render.poseEpoch) {
@@ -261,57 +296,25 @@ namespace Snapshot::FrameCamera
 				a_render.poseEpoch = frame.epoch;
 			}
 			if (!frame.active)
-				return false;
-			// The previous sample's game-driven turn is the newest's less its step, when both are in one run.
-			const auto* look = a_snapshot.Block<CameraLatency::LateLook::LookCamera>();
+				return {};
 			const auto& now = GameCameraAccess::Sample(a_snapshot);
-			const auto& before = GameCameraAccess::PreviousSample(a_snapshot);
-			std::uint64_t run = 0, previousRun = 0;
-			std::array<double, 2> turn{}, previousTurn{};
-			if (look) {
-				run = look->gameTurnRun;
-				turn = look->gameTurn;
-				if (look->gameTurnPrevious != 0 && look->gameTurnPrevious == before.id) {
-					previousRun = run;
-					previousTurn = { turn[0] - look->gameTurnStep[0], turn[1] - look->gameTurnStep[1] };
-				}
-			}
-			// By id, so a sample older than the newest held is not added again.
-			const auto add = [&](const CameraSample& a_sample, std::uint64_t a_run, const std::array<double, 2>& a_turn) {
-				if (a_sample.valid && (!poses.Count() || a_sample.id > poses.Newest().id))
-					poses.Push(PresentationClock::MainTime(a_sample), PoseOf(a_sample, a_run, a_turn));
-			};
 			if (!a_snapshot.events.breaksHistory)
-				add(before, previousRun, previousTurn);
-			add(now, run, turn);
+				AddPose(a_render, GameCameraAccess::PreviousSample(a_snapshot));
+			AddPose(a_render, now);
 			if (poses.Count() < 2 || poses.Newest().id != now.id)
-				return false;
+				return {};
 			Pose blended;
 			float alpha = 1.0f;
 			const bool atNewest = poses.Evaluate(frame.present[static_cast<std::size_t>(PresentationClock::Clock::Main)], true, blended, &alpha);
 			PresentationClock::NoteCameraAlpha(alpha);
 			if (atNewest)
-				return false;
-			a_blendedHeading = blended.heading;
-			if (now.mode != CameraMode::Locked && run != 0 && blended.turnRun == run) {
-				std::array<double, 2> behind{};
-				for (std::size_t k = 0; k < 2; ++k)
-					behind[k] = turn[k] - blended.gameTurn[k];
-				const double angle = std::sqrt(behind[0] * behind[0] + behind[1] * behind[1]);
-				if (angle <= CameraLatency::LateLook::kMaxGameTurnBlend && angle > 1e-7)
-					a_view.rotation = CameraLatency::LateLook::Turn(a_view.rotation, static_cast<float>(-behind[0]), static_cast<float>(-behind[1]));
+				return {};
+			if (const auto& newest = poses.Newest(); newest.turnRun && newest.turnRun == blended.turnRun) {
+				const std::array behind{ newest.gameTurn[0] - blended.gameTurn[0], newest.gameTurn[1] - blended.gameTurn[1] };
+				if (std::hypot(behind[0], behind[1]) <= kMaxGameTurnBlend)
+					a_behind = behind;
 			}
-			a_view.position = blended.position;
-			if (now.mode == CameraMode::ThirdPerson && blended.hasPivot && now.hasPivot) {
-				// In the camera's space, so the boom keeps its length and the camera stays behind the player however the view turned.
-				a_pivot = blended.pivot;
-				a_view.position = blended.pivot + a_view.rotation * blended.offset;
-			} else if (now.mode == CameraMode::FirstPerson && blended.hasFirstPersonEye) {
-				a_firstPersonOffset = blended.firstPersonOffset;
-			} else if (now.mode == CameraMode::Locked) {
-				a_view.rotation = blended.rotation;
-			}
-			return true;
+			return blended;
 		}
 
 		/** @brief Once a render frame, so every reader of View() sees one camera. */
@@ -325,18 +328,24 @@ namespace Snapshot::FrameCamera
 				return;
 			const bool historyBreak = HistoryBreak();
 			PresentationClock::BeginRender(*snapshot, historyBreak);
-			const auto& view = GameCameraAccess::Main(*snapshot);
-			a_drawn = view;
-			if (!view.valid)
-				return;
-			std::optional<RE::NiPoint3> pivot;
-			float blendedHeading = 0.0f;
 			const auto& sample = GameCameraAccess::Sample(*snapshot);
-			RE::NiPoint3 firstPersonOffset = sample.firstPersonEye - sample.view.position;
-			const bool placed = Place(a_render, *snapshot, a_drawn, pivot, blendedHeading, firstPersonOffset);
-			const bool turned = CameraLatency::LateLook::Correct(*snapshot, historyBreak, a_drawn, pivot ? &*pivot : nullptr);
-			if (placed || turned)
+			a_drawn = sample.view;
+			if (!sample.view.valid)
+				return;
+			std::array<double, 2> behind{};
+			const auto blended = Blend(a_render, *snapshot, behind);
+			const Pose pose = blended ? *blended : PoseOf(sample);
+			const auto look = CameraLatency::LateLook::Correction(*snapshot, historyBreak, static_cast<float>(-behind[1]));
+			const bool orbits = sample.mode == CameraMode::ThirdPerson && sample.hasPivot && pose.hasPivot;
+			if (blended || look) {
+				// The game's own turning is spread over the blend, while look input's is drawn at once. Both are one turn (LookMath::TurnMatrix).
+				const auto input = look.value_or(CameraLatency::LookMath::Angles{});
+				a_drawn.rotation = sample.mode == CameraMode::Locked ? pose.rotation :
+				                                                       Turn(sample.view.rotation, static_cast<float>(input.yaw - behind[0]), static_cast<float>(input.elevation - behind[1]));
+				// Around the pivot in the camera's space, so the boom keeps its length and the camera stays behind the player however the view turned.
+				a_drawn.position = orbits ? pose.pivot + a_drawn.rotation * pose.offset : pose.position;
 				Derive(a_drawn);
+			}
 			if (g_pinRequested.load(std::memory_order_relaxed)) {
 				if (!a_render.pinned) {
 					a_render.pin = a_drawn;
@@ -347,22 +356,20 @@ namespace Snapshot::FrameCamera
 				a_render.pinned = false;
 			if (sample.mode == CameraMode::FirstPerson && sample.hasFirstPersonEye) {
 				a_render.hasFirstPersonEye = true;
-				a_render.firstPersonEye = a_drawn.position + firstPersonOffset;
+				a_render.firstPersonEye = a_drawn.position + (pose.hasFirstPersonEye ? pose.firstPersonOffset : sample.firstPersonEye - sample.view.position);
 			}
 			SideEffects::PostDrawnView(*snapshot, a_drawn);
 			PresentationClock::RecordRender(*snapshot, historyBreak, a_drawn.position);
 			// The body turns by the difference about the pivot the camera orbits (BodyTurn).
-			if (const auto* look = snapshot->Block<CameraLatency::LateLook::LookCamera>();
-				!a_render.pinned && look && look->follows && look->thirdPerson && !look->freeRotation && !look->mounted && !historyBreak &&
-				sample.mode == CameraMode::ThirdPerson && (pivot || look->orbit)) {
+			if (orbits && !a_render.pinned && !historyBreak && sample.followsLook && !sample.freeRotation && !sample.mounted) {
 				a_render.bodyTurn.valid = true;
-				a_render.bodyTurn.yaw = WrapAngle(Util::CameraAngles::Heading(a_drawn.rotation.entry) - blendedHeading);
-				a_render.bodyTurn.pivot = pivot ? *pivot : RE::NiPoint3{ look->pivot[0], look->pivot[1], look->pivot[2] };
+				a_render.bodyTurn.yaw = WrapAngle(Util::CameraAngles::Heading(a_drawn.rotation.entry) - pose.heading);
+				a_render.bodyTurn.pivot = pose.pivot;
 			}
 			if (StallProbe::On()) {
 				StallProbe::OnDrawnCamera(a_drawn.rotation, a_drawn.position);
 				if (sample.hasPivot) {
-					StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::CameraPivot, pivot.value_or(sample.pivot));
+					StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::CameraPivot, orbits ? pose.pivot : sample.pivot);
 					StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::CameraPivotNewest, sample.pivot);
 					StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::CameraEyeNewest, sample.view.position);
 				}

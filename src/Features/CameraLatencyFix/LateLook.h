@@ -2,10 +2,11 @@
 
 #include "Features/CameraLatencyFix/InputTap.h"
 #include "Features/CameraLatencyFix/LookHooks.h"
+#include "Features/CameraLatencyFix/LookMath.h"
 #include "Snapshot/FrameSnapshot.h"
 
-#include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -14,17 +15,14 @@
 * game's look vector, so nothing in the game or a camera mod applies the same input again. While the camera does not follow look input
 * (menus, scenes, other camera states, a seat, a stagger, a package that walks the player), the game applies its look vector as always.
 *
-* The snapshot carries a LookCamera block, and each render turns the drawn camera by what the game's camera lags CS's angles plus the counts
-* read since. What the game puts on top of the look (a camera shake, an animation) stays (LookMath.h).
+* The snapshot carries a LookCamera block, and each render's Correction is what the game's camera lags CS's angles plus the counts read since.
+* FrameCamera turns the drawn camera by it. What the game puts on top of the look (a camera shake, an animation) stays (LookMath.h).
 *
 * With third person's yaw unlocked (the setting, or True Directional Movement loaded), free rotation is always on: yaw input turns the
 * camera alone, and the character's heading is left to the game and its mods.
 */
 namespace CameraLatency::LateLook
 {
-	/** @brief The largest game-driven turn the presentation blend spreads (radians). A capture that turns further is drawn at once. */
-	inline constexpr float kMaxGameTurnBlend = 0.2f;
-
 	/** @brief Why a snapshot carries no correction, as bits. */
 	enum LockWhy : std::uint32_t
 	{
@@ -56,25 +54,11 @@ namespace CameraLatency::LateLook
 
 		std::uint32_t lockWhy = kWhyOff;            // LockWhy bits. None: CS drives the camera from look input
 		std::uint8_t cameraState = kNoCameraState;  // RE::CameraState
-		bool thirdPerson = false;
-		bool mounted = false;       // look input turns the player's mount
-		bool freeRotation = false;  // third person: look input turns the camera, not its target
-		bool yawUnlocked = false;
-		bool orbit = false;                              // third person: rotate around the pivot, not the eye
-		InputTap::TapCounts consumed{};                  // the counts CS applied through
-		float yawPerCount = 0.0f;                        // radians of heading a count of x (positive turns right)
-		float pitchPerCount = 0.0f;                      // radians of elevation a count of y (positive looks up)
-		float yaw = 0.0f, elevation = 0.0f;              // the camera's angles by CS's reckoning (TargetAngles)
-		float cameraYaw = 0.0f, cameraElevation = 0.0f;  // the snapshot camera's angles
-		// The look angles the game built the snapshot camera from, before its shake and animation.
-		float baseYaw = 0.0f, baseElevation = 0.0f;
-		std::array<float, 3> pivot{};
-		// The heading and elevation change that Apply did not make: a scripted angle, a mod turning the character, a camera shake. It is summed
-		// over a run of captures, so the presentation blend can spread it while look input stays immediate. Run 0: unknown.
-		std::uint64_t gameTurnRun = 0;
-		std::array<double, 2> gameTurn{};      // radians of heading and elevation since the run started
-		std::array<double, 2> gameTurnStep{};  // this capture's part
-		std::uint64_t gameTurnPrevious = 0;    // the previous capture's snapshot id when it is in this run
+		InputTap::TapCounts consumed{};             // the counts CS applied through
+		float yawPerCount = 0.0f;                   // radians of heading a count of x (positive turns right)
+		float pitchPerCount = 0.0f;                 // radians of elevation a count of y (positive looks up)
+		LookMath::Angles look{};                    // the camera's angles by CS's reckoning (TargetAngles)
+		LookMath::Angles base{};                    // what the game built the snapshot camera from, before its shake and animation
 
 		bool Follows() const { return lockWhy == 0; }
 		bool operator==(const LookCamera&) const = default;
@@ -120,15 +104,11 @@ namespace CameraLatency::LateLook
 	/** @brief Adds the "look" test command's counts to the look vector as the game would for that mouse motion. Game poll, after the dispatch. */
 	void ApplyTestLook(std::int32_t a_x, std::int32_t a_y);
 
-	/** @brief a_rotation turned by a_elevation about its own right axis, then by a_yaw about world up (radians, positive right and up). */
-	RE::NiMatrix3 Turn(const RE::NiMatrix3& a_rotation, float a_yaw, float a_elevation);
-
 	/**
-	* @brief Turns the pose of a_view, the snapshot's main camera as the presentation blend placed it. Third person orbits a_pivot when given
-	* (the blended pivot, which goes with a_view's position), else the block's. The caller derives the matrices. False, with a_view untouched,
-	* when there is nothing to correct. Render owner, once a render frame.
+	* @brief The turn that takes the snapshot's camera to where the look input stands now, or nothing when there is nothing to correct.
+	* a_placedElevation is the elevation (radians) the presentation blend turns the camera by. Render owner, once a render frame.
 	*/
-	bool Correct(const Snapshot::FrameSnapshot& a_snapshot, bool a_historyBreak, Snapshot::CameraView& a_view, const RE::NiPoint3* a_pivot = nullptr);
+	std::optional<LookMath::Angles> Correction(const Snapshot::FrameSnapshot& a_snapshot, bool a_historyBreak, float a_placedElevation);
 
 	/** @brief The capture's late-look.txt: the settings, the mouse source and the hooks. Any thread. */
 	std::string Report();
