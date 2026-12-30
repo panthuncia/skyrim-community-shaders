@@ -30,18 +30,6 @@ namespace RenderGraph::Frame::Revision
 			a_coordinator.source->source.drop(a_fragment.value, a_why, a_text, a_epochs);
 		}
 
-		/** @brief Hands a_fragment to the source's stale path when its stamp is no longer the source's. Returns whether it did. */
-		bool HandStale(const FragmentSource& a_source, std::optional<Fragment>& a_fragment)
-		{
-			if (!a_fragment || !a_source.current || a_source.current(a_fragment->stamp))
-				return false;
-			auto stale = std::move(*a_fragment);
-			a_fragment.reset();
-			if (a_source.stale)
-				a_source.stale(std::move(stale));
-			return true;
-		}
-
 		/**
 		* @brief Whether every build the fragment was recorded on is attached or staged. a_staged gets the staged ones, which attach with it. An
 		* outdated staged build (GraphHost::StagedOutdated) goes to a_outdated, and its replacement is still to come.
@@ -120,6 +108,18 @@ namespace RenderGraph::Frame::Revision
 			if (!manager)
 				RenderGraph::Fatal("frame revision", fmt::format("{}: the build manager is gone", a_what));
 			return *manager;
+		}
+
+		/** @brief Hands a_fragment to the source's stale path when its stamp is no longer the source's. Returns whether it did. */
+		bool HandStale(const FragmentSource& a_source, std::optional<Fragment>& a_fragment)
+		{
+			if (!a_fragment || !a_source.current || a_source.current(a_fragment->stamp))
+				return false;
+			auto stale = std::move(*a_fragment);
+			a_fragment.reset();
+			if (a_source.stale)
+				a_source.stale(std::move(stale));
+			return true;
 		}
 
 		/** @brief Holds a fragment recorded against the revision in preparation for its adoption. Any other is returned, to be adopted alone

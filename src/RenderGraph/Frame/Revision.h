@@ -193,7 +193,7 @@ namespace RenderGraph::Frame::Revision
 	/** @brief Render thread. */
 	FragmentVersions NextFragmentVersions();
 
-	/** @brief Any thread. Replaces a fragment posted and not yet taken. A post and a take pass a stale one to FragmentSource::stale. */
+	/** @brief Any thread. Replaces a fragment posted and not yet taken. A post, a take and an adoption pass a stale one to FragmentSource::stale. */
 	void PublishFragment(Fragment a_fragment);
 
 	/** @brief Takes the newest posted fragment, for a source whose take callback hands it to a later Begin. One game-side taker. */

@@ -432,8 +432,10 @@ namespace RenderGraph::Frame::Revision
 			// While a member source draws, the revision waits for a fragment recorded against its versions. A source that does not draw posts none:
 			// the revision adopts without it, and its next fragment is recorded on the new versions.
 			if (revision.sourceMember) {
-				const auto& state = *a_coordinator.source;
+				auto& state = *a_coordinator.source;
 				const auto& name = state.source.name;
+				// A held fragment can outlive its world, as a load runs while the revision waits.
+				HandStale(state.source, state.held);
 				if (state.held) {
 					// The source records one on the new graphs once they are staged, and it replaces this one.
 					if (!revision.reshapeEpochs.empty() && !FragmentOnReshapeBuilds(revision, *state.held)) {

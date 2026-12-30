@@ -307,6 +307,7 @@ namespace RenderGraph::Frame::Revision
 		std::string EpochText(std::uint32_t a_epoch);
 		void NoteSourceMember(const Coordinator& a_coordinator, PreparedRevision& a_revision);
 		RenderGraph::BuildManager& RequireBuilds(std::string_view a_what);
+		bool HandStale(const FragmentSource& a_source, std::optional<Fragment>& a_fragment);
 		std::optional<Fragment> TakePosted(Coordinator& a_coordinator, std::optional<Fragment> a_fragment);
 		std::vector<std::uint32_t> ReshapeClosure(const PreparedRevision& a_revision);
 		bool FragmentOnReshapeBuilds(const PreparedRevision& a_revision, const Fragment& a_fragment);
