@@ -272,8 +272,6 @@ namespace SceneRenderer
 		std::vector<std::uint8_t> listed;
 		std::vector<std::uint8_t> blockListed;
 		std::vector<std::uint8_t> shadingListed;
-		// Written slots still moving. Resampled until previous equals current.
-		std::vector<Plan::Item> settling;
 		// Written items under an actor that are no movers (a guard's shield), keyed under the actor so its records hold them. A null actor
 		// means the owner walk found none.
 		struct WrittenItem
@@ -352,7 +350,6 @@ namespace SceneRenderer
 			RowTurn turn;  // kept. A row with a turn holds the unturned values.
 		};
 		std::vector<SlotSample> slotSamples;
-		std::vector<ScenePublish::SampledWrite> rowWrite;  // by slot: the placement last sampled
 		static constexpr std::uint32_t kNotStaged = ~0u;
 		struct StagedBlock
 		{
@@ -702,12 +699,6 @@ namespace SceneRenderer
 		void RemoveDependent(const void* a_node, const void* a_geometry);
 		void ListSlotRoot(const Plan::Item& a_item, std::uint32_t a_root);
 		void UnlistSlotRoot(const Plan::Item& a_item, std::uint32_t a_root);
-		std::vector<const void*> drainedKeys;
-		std::vector<const void*> lastKeys;  // the gate is this frame or the last
-		// Due again next time, because their sample changed a row and must settle.
-		std::vector<const void*> owedKeys;
-		// The lane's NPC generation of the last job if it was main-only, else 0. If the next one has the same, only the player can have changed.
-		Snapshot::LaneStep lastMainOnlyGeneration;
 		// What the last job saw, to find the newly sealed records.
 		std::uint64_t actorsVersionSeen = 0;
 		std::uint64_t objectsVersionSeen = 0;
@@ -716,7 +707,6 @@ namespace SceneRenderer
 		bool keptChanged = true;
 		void HandKeptSet();
 		ankerl::unordered_dense::map<const void*, std::uint64_t> actorSeqSeen;
-		bool OwnedByPlayer(const RE::NiAVObject* a_object) const;
 		std::vector<std::uint8_t> moverDue, rootDue;
 		std::vector<std::uint32_t> dueMovers, dueRoots;
 		// The third-person root the last job hid (FrameGlobals::thirdPersonHidden). A change resamples its movers.
@@ -787,9 +777,6 @@ namespace SceneRenderer
 			// Covers the newest slot an item names, even before a plan does: a dropped item is never named again, and its row would stay zero.
 			std::size_t shadingSlots = 0;
 			std::shared_ptr<const FrameGlobals> globals;
-			// A main-only pass of the simulation lane, and the lane's NPC generation then.
-			bool mainOnly = false;
-			Snapshot::LaneStep npcGeneration;
 			std::shared_ptr<const Simulation::Publication::Step> sim;
 			// Set before a sampling job is dispatched. Null for an upload.
 			std::shared_ptr<const ScenePublish::SceneTable> scene;
@@ -843,8 +830,7 @@ namespace SceneRenderer
 		{
 			const Plan::Item* item;
 			bool palette;
-			bool settles = false;
-			bool mover = false;      // due again next frame when its sample changed
+			bool mover = false;      // else a written item
 			bool continued = false;  // the slot's row continues its last good sample
 			bool paletteContinued = false;
 			bool own = false;  // the slot's row holds its own samples
@@ -860,8 +846,6 @@ namespace SceneRenderer
 		{
 			std::vector<std::uint32_t> slots;
 			std::vector<std::pair<std::uint32_t, std::uint32_t>> paletteRuns;  // the class blocks'
-			std::vector<const Plan::Item*> settling;
-			std::vector<const void*> owed;
 			std::vector<StagedBlock> blocks;
 			std::vector<HeldBlock> held;
 			// Had no good sample this time.
@@ -871,8 +855,6 @@ namespace SceneRenderer
 			{
 				slots.clear();
 				paletteRuns.clear();
-				settling.clear();
-				owed.clear();
 				blocks.clear();
 				held.clear();
 				unsampledSlots.clear();
@@ -893,7 +875,6 @@ namespace SceneRenderer
 			std::vector<BindlessPlacement>& out;
 			std::vector<PaletteRow>& paletteOut;
 			std::vector<SlotSample>& samples;
-			std::vector<ScenePublish::SampledWrite>& rowWrite;
 			const void* hiddenRoot = nullptr;  // the rows under it are hidden
 			const WriterPublish::ActorTable* actors = nullptr;
 			const WriterPublish::ObjectTable* objects = nullptr;
@@ -914,9 +895,9 @@ namespace SceneRenderer
 		}
 		/**
 		 * @brief Writes a skin's palette block if it changed and lists it in a_blocks. A new owner's block is listed even when its rows match,
-		 * since the drawn rows can hold a class block's last expansion. Returns whether it listed the block.
+		 * since the drawn rows can hold a class block's last expansion.
 		 */
-		static bool WritePalette(const SampleOut& a_out, std::uint32_t a_offset, std::uint32_t a_rows, bool a_own, bool a_continued, std::uint8_t a_clock, const void* a_current,
+		static void WritePalette(const SampleOut& a_out, std::uint32_t a_offset, std::uint32_t a_rows, bool a_own, bool a_continued, std::uint8_t a_clock, const void* a_current,
 			const void* a_previous, std::vector<StagedBlock>& a_blocks,
 			const std::shared_ptr<const WriterPublish::BonePivots>& a_pivots = {});
 		struct PaletteRun
@@ -928,10 +909,9 @@ namespace SceneRenderer
 		struct Deferred
 		{
 			const Listed* listed = nullptr;
-			std::size_t slotsAt = 0, paletteRunsAt = 0, owedAt = 0;
+			std::size_t slotsAt = 0, paletteRunsAt = 0;
 			std::uint32_t paletteClass = 0, write = 0, paletteAt = 0;
 			void* state = nullptr;
-			bool layerChanged = false;
 			bool renderExpands = false;  // its write could hand a copy (PaletteRowsWrite::held)
 			bool hidden = false;
 			BindlessPlacement row{};
@@ -949,8 +929,9 @@ namespace SceneRenderer
 			DeferredChunk* deferred = nullptr;
 			std::array<std::size_t, Api::kPaletteRowsClasses> cursors{};
 		};
-		void ListItem(const Plan::Item& a_item, bool a_settles, bool a_mover, std::size_t a_rows, std::size_t a_blocks, std::vector<Listed>& a_items);
+		void ListItem(const Plan::Item& a_item, bool a_mover, std::size_t a_rows, std::size_t a_blocks, std::vector<Listed>& a_items);
 		void MarkSampledRoots();
+		BlendCamera sampledAnchor;  // the last job's first-person anchor
 		void ApplyRootViewSamples(const Job& a_job, const SampleOut& a_out);
 		static void SampleBounds(const std::vector<Listed>& a_items, std::vector<std::size_t>& a_bounds);
 		void SampleItems(const Job& a_job, const std::vector<Listed>& a_items, const SampleOut& a_out, std::vector<Changed>& a_changed);
@@ -963,8 +944,7 @@ namespace SceneRenderer
 			const float (*transform)[28] = nullptr;  // null: the slot keeps its last
 			PlacementRows::Turn turn;
 			std::uint8_t clock = kNoClock;  // for the presentation blend. A placement's row has none and draws its newest value.
-			bool drawnIsWorld = false, moving = false;
-			bool rests = false;  // the write the last sample took
+			bool drawnIsWorld = false;
 			const WriterPublish::ActorGeometry* actor = nullptr;
 			const WriterPublish::ActorRecord* record = nullptr;
 		};
@@ -974,10 +954,10 @@ namespace SceneRenderer
 		static Deferred& Defer(const Listed& a_listed, std::uint32_t a_class, const Api::PaletteRowsItem& a_classItem, ItemScratch& a_scratch);
 		static void WriteDeferred(const Job& a_job, const PaletteRuns& a_runs, DeferredChunk& a_deferred);
 		static void FinishDeferred(const SampleOut& a_out, Changed& a_mine, DeferredChunk& a_deferred);
-		static bool SamplePalette(const Plan::Item& a_item, bool a_continued, bool a_own, const SampleOut& a_out, Changed& a_mine,
+		static void SamplePalette(const Plan::Item& a_item, bool a_continued, bool a_own, const SampleOut& a_out, Changed& a_mine,
 			const WriterPublish::ActorGeometry* a_published, const WriterPublish::ActorRecord* a_record);
-		/** @brief The block had no good sample. A new owner's is zeroed, so it does not draw the last owner's rows. Returns whether it wrote. */
-		static bool UnsampledPalette(const Plan::Item& a_item, bool a_own, const SampleOut& a_out, Changed& a_mine);
+		/** @brief The block had no good sample. A new owner's is zeroed, so it does not draw the last owner's rows. */
+		static void UnsampledPalette(const Plan::Item& a_item, bool a_own, const SampleOut& a_out, Changed& a_mine);
 		void SampleRoots(const SampleOut& a_out, std::vector<std::vector<std::uint32_t>>& a_rootChanged);
 		void MarkSampled(const std::vector<Changed>& a_changed, const std::vector<std::vector<std::uint32_t>>& a_rootChanged);
 		/** @brief Once the job's rows are marked and before they are staged. */

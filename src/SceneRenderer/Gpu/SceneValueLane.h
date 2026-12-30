@@ -75,14 +75,12 @@ namespace SceneRenderer::ScenePublish
 	struct PlacementEntry
 	{
 		PlacementEntry() = default;
-		/** @brief a_number is the write's, and unique. */
-		PlacementEntry(const PlacementWrite& a_write, std::span<const std::byte> a_rows, std::uint64_t a_number) :
+		PlacementEntry(const PlacementWrite& a_write, std::span<const std::byte> a_rows) :
 			worldUpdated(a_write.worldUpdated)
 		{
 			std::memcpy(values.transform, a_write.transform, sizeof(values.transform));
 			values.moving = a_write.moving;
 			values.drawnIsWorld = a_write.drawnIsWorld;
-			values.write = a_number;
 			const auto* rows = reinterpret_cast<const std::array<float, 4>*>(a_rows.data());
 			const std::size_t count = a_rows.size() / sizeof(*rows);
 			if (a_write.turnRows)

@@ -171,7 +171,7 @@ namespace SceneRenderer
 			.holds = "a placement plan a sampling job reads (its engine references), or a root view mover",
 			.end = endWorld,
 			.order = H::EndOrder::FrameValues });
-		H::Register({ .name = "DCLF.FrameValues.ChainHeld", .bound = H::Bound::World, .side = H::Side::Any, .count = [] { return H::Count{ .items = Get().impl->chainHeld.load(std::memory_order_relaxed) }; }, .holds = "a kept mover or root, a written slot or item, or a settling item, as the chain's last turn left them", .end = endWorld, .order = H::EndOrder::FrameValues });
+		H::Register({ .name = "DCLF.FrameValues.ChainHeld", .bound = H::Bound::World, .side = H::Side::Any, .count = [] { return H::Count{ .items = Get().impl->chainHeld.load(std::memory_order_relaxed) }; }, .holds = "a kept mover or root, or a written slot or item, as the chain's last turn left them", .end = endWorld, .order = H::EndOrder::FrameValues });
 		return true;
 	}
 
@@ -423,8 +423,6 @@ namespace SceneRenderer
 			if (value.slot != kNoObjectSlot)
 				job.shadingSlots = std::max<std::size_t>(job.shadingSlots, std::size_t(value.slot) + 1);
 		job.globals = a_globals;
-		job.mainOnly = Simulation::Lane::MainOnlyPass();
-		job.npcGeneration = job.mainOnly ? Simulation::NpcGeneration() : Snapshot::LaneStep{};
 		job.sim = kickBuilding ? kickBuilding->sim : nullptr;
 		// For the presentation blend: Main records' time is the snapshot's capture, Lane records' their step's lane time. None while the snapshot has
 		// Motion Interpolation off. The first-person anchor is taken either way, since those members are placed relative to it.

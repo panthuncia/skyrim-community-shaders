@@ -93,7 +93,6 @@ namespace SceneRenderer::ScenePublish
 		bool drawnIsWorld = false;  // LOD: the draw's previous world is the current one
 		// Palette rows of a skin that no actor record has (a book's pages, an NPC's written skins).
 		std::shared_ptr<const std::vector<std::array<float, 4>>> palette;
-		std::uint64_t write = 0;  // for SampledWrite
 	};
 
 	struct SceneValues;
@@ -213,7 +212,7 @@ namespace SceneRenderer::ScenePublish
 	enum class ReadKind : std::uint8_t
 	{
 		Mover,
-		Written,  // a written or settling item
+		Written,  // a written item
 		Root      // a root's dependent
 	};
 

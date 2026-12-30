@@ -107,7 +107,7 @@ namespace SceneRenderer
 				continue;
 			ReleaseItem(kept.item);
 			kept.item = item;
-			// Written and settling items too: their other half comes from later records.
+			// Their other half comes from later records too.
 			keptChanged = true;
 			// The nearest reference above the geometry, as a key.
 			const void* const actorBefore = kept.actor;
@@ -238,9 +238,6 @@ namespace SceneRenderer
 		writtenSlots.clear();
 		writtenKeys.clear();
 		dueWritten.clear();
-		for (auto& item : settling)
-			ReleaseItem(item);
-		settling.clear();
 	}
 
 	void FrameValues::Impl::ClearKept()
@@ -467,7 +464,7 @@ namespace SceneRenderer
 
 	void FrameValues::Impl::HandKeptSet()
 	{
-		chainHeld.store(liveMovers + liveRoots + writtenSlots.size() + writtenItems.size() + settling.size(), std::memory_order_relaxed);
+		chainHeld.store(liveMovers + liveRoots + writtenSlots.size() + writtenItems.size(), std::memory_order_relaxed);
 		if (!std::exchange(keptChanged, false))
 			return;
 		DCLF_ZONE("CS.DCLF.FrameValues.SceneKept");
@@ -506,15 +503,5 @@ namespace SceneRenderer
 			return;
 		if (!std::exchange(rootDue[a_root], 1))
 			dueRoots.push_back(a_root);
-	}
-
-	bool FrameValues::Impl::OwnedByPlayer(const RE::NiAVObject* a_object) const
-	{
-		static const void* const player = RE::PlayerCharacter::GetSingleton();
-		ScenePublish::ChainFacts facts;
-		if (ScenePublish::ChainFactsOf(a_object, facts) != ScenePublish::ChainState::Unknown)
-			return facts.owner == player;
-		Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::ChainFacts, a_object, [&] { return Engine::LiveReads::Describe(a_object, "player ownership"); });
-		return false;
 	}
 }

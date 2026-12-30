@@ -56,7 +56,6 @@
   "src/RenderGraph/Native/WaterEffects.cpp": 43,
   "src/RenderGraph/Native/WorldPass.cpp": 7,
   "src/SceneRenderer/EngineAccess/EngineAccess.h": 2,
-  "src/SceneRenderer/Gpu/FrameValuesKept.cpp": 1,
   "src/SceneRenderer/Gpu/ScenePublish.cpp": 2,
   "src/SceneRenderer/Gpu/WriterPublish.cpp": 1,
   "src/Simulation/Lane/Lane.cpp": 8,
