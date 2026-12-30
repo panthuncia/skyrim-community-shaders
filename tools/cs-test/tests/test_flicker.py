@@ -9,7 +9,7 @@ import pytest
 
 from cstest import flicker
 from cstest.config import resolve
-from cstest.schema import ConfigError
+from cstest.switches import ConfigError
 
 W, H = 240, 135
 

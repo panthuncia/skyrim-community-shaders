@@ -7,11 +7,10 @@ Community Shaders runs automated game sessions through two parts:
 
 They talk through two JSON files in the SKSE log folder (`Documents\My Games\Skyrim Special Edition\SKSE`):
 
-| File                                | Written by                                           | Read by                                  |
-| ----------------------------------- | ---------------------------------------------------- | ---------------------------------------- |
-| `CommunityShaders-Test.json`        | the harness, before launch                           | the game, in `SKSEPlugin_Load`           |
-| `CommunityShaders-Test.status.json` | the game, about once a second and at every milestone | the harness                              |
-| `CommunityShaders-Switches.json`    | the game, with `CS_TEST_LIST_SWITCHES=1`             | `cs-test schema`, `cs-test check-schema` |
+| File                                | Written by                                           | Read by                        |
+| ----------------------------------- | ---------------------------------------------------- | ------------------------------ |
+| `CommunityShaders-Test.json`        | the harness, before launch                           | the game, in `SKSEPlugin_Load` |
+| `CommunityShaders-Test.status.json` | the game, about once a second and at every milestone | the harness                    |
 
 The test runner does not depend on any feature. Features add their own commands and load holds through `Testing::RegisterCommand` and `Testing::Holds`.
 
@@ -47,13 +46,9 @@ frame_limit = 60              # that limit in fps for the run instead, with v-sy
 [features]                    # short names; false disables the feature at boot, true loads it even when the saved settings disable it
 Upscaling = false
 
-[dclf]                        # typed keys; the schema names each one's switch
-cull = "frustum"
-
-[org]
-backend = "vulkan"            # "vulkan" or "d3d12"
-
-[env]                         # raw switches, still checked against the schema
+[env]                         # switches by name (src/Utils/SwitchTable.h); true and false are written as 1 and 0
+CS_ORG_NATIVE_BACKEND = "vulkan"
+CS_DCLF_CULL = "frustum"
 DXVK_DEBUG = "hang"
 
 [timeouts]                    # seconds per phase (defaults shown)
@@ -70,7 +65,7 @@ log = ["my check passed"]     # substrings that fail a passed run if no log has 
 live_frames = 30              # two shots this many frames apart at the exit must differ (0: off, base's default)
 ```
 
-`cs-test run a+b --set dclf.cull=frustum --set org.backend=d3d12` merges `a`, then `b`, then each `--set` in order. A `--set` always wins over the files. A key that isn't in `tools/cs-test/switches.json` is an error before launch.
+`cs-test run a+b --set CS_DCLF_CULL=frustum --set CS_ORG_NATIVE_BACKEND=d3d12` merges `a`, then `b`, then each `--set` in order. A `--set` always wins over the files. A switch that isn't in `src/Utils/SwitchTable.h`, or another unknown key, is an error before launch.
 
 ## `CommunityShaders-Test.json` (resolved configuration)
 
@@ -169,7 +164,7 @@ The game rewrites this file about once a second and at every milestone and outco
 
 - **`t`** is seconds since the plugin loaded. **`frame`** is the step clock: it counts game updates (one per published snapshot,
   `Testing::OnGameUpdate`) and every Present outside a game update (the main menu and loading screens publish no snapshot).
-  **`render_frame`** counts every Present. Steps and milestones count `frame`, so with `snapshot.cadence` set a run takes its
+  **`render_frame`** counts every Present. Steps and milestones count `frame`, so with `CS_SNAPSHOT_CADENCE` set a run takes its
   steps at the same game time as a normal run. Shots log the snapshot their frame rendered (`[TEST] shot <name> rendered
 snapshot <id> (render frame <n>)`): a shot asked at game frame N is the first render of snapshot N or later.
   `expect.live_frames` and the graph-frames report count rendered frames.
@@ -199,35 +194,3 @@ snapshot <id> (render frame <n>)`): a shot asked at game frame N is the first re
 The harness writes the final `result.json` in the run folder. It holds the outcome, the reason, the milestones, the stage manifest, the resolved configuration, the shots, the first error and the error counts by message kind. It also has the harness's own checks: `shot_refs` (reference shots), `flicker` (bursts), `live_image`, `graph_frames`, `detectors` (the snapshot detectors' summary) and `cpu_load` (seconds in the world when other processes saturated the CPUs). See `tools/cs-test/README.md`.
 
 Native renders routed world updates on its own render thread (`docs/development/render-thread.md`). Steps still run on the game thread and count game updates; shots and bursts are taken on the render side and name the snapshot they rendered, so a step that asks for a picture gets the first render of the next game update or later.
-
-## `CommunityShaders-Switches.json` (switch dump)
-
-With `CS_TEST_LIST_SWITCHES=1` the game writes every switch it knows and exits; in a test run (`cs-test run list-switches`) the outcome is `passed`. `cs-test schema` copies it to `tools/cs-test/switches.json`, cs-test's schema. `cs-test check-schema` compares the two.
-
-```json
-{
-    "version": 2,
-    "prefixes": ["CS_GPU_COUNTERS_", "DXVK_", "VK_"],
-    "features": ["CloudShadows", "..."],
-    "switches": [
-        {
-            "name": "CS_DCLF_CULL",
-            "key": "dclf.cull",
-            "type": "enum",
-            "default": "occlusion",
-            "choices": ["off", "frustum", "occlusion"],
-            "kind": "feature",
-            "family": "dclf",
-            "description": "off|frustum|occlusion (default): GPU culling"
-        }
-    ]
-}
-```
-
-- The rows are the switch table (`kSwitches` in `src/Utils/SwitchTable.h`), with cs-test's own columns in `src/Testing/SwitchDump.cpp`.
-- **`key`** is cs-test's typed config key, or empty: the switch is set by name in `[env]`.
-- **`type`** is `bool` (`"1"`/`"0"`), `int`, `string` or `enum` (`choices`). **`default`** is the text the switch acts as when unset, or empty.
-- **`kind`** is `feature`, `parity`, `diagnostic`, `test` or `other`.
-- **`family`** is the owner: `dclf` (`CS_DCLF*`), `org` (`CS_ORG*`, `ORG_*`), `cs` (other `CS_*`), `basicrhi` (`BASICRHI_*`, `SARP_*`), `dxvk`, `vk`.
-- **`prefixes`** are families read by a computed name: any name with one is known.
-- **`features`** are the feature short names, for `[features]`.

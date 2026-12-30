@@ -22,7 +22,6 @@ status
 hold take --owner NAME --minutes N [--reason TEXT] [--pid PID] | hold release --owner NAME | hold status | hold wait [--owner NAME]
 roster | roster set <name> active|finished ["<note>"]
 restore
-schema [<CommunityShaders-Switches.json>] [--out FILE] | check-schema [<CommunityShaders-Switches.json>]
 ```
 
 - **stage** mirrors a build into the MO2 mod `CS AB <name>`. From a worktree it takes `build/<preset>`'s DLL, PDB, crash helper and
@@ -47,8 +46,9 @@ Configs are `configs/*.toml`. `a+b` applies `a`, then `b`; `extends = ["base"]` 
 - Tables merge key by key. Lists and `steps` are replaced whole, so only the last config's steps run.
 - `--set` values are TOML when they parse (`true`, `12`, `[...]`), else plain text: `--set game.save=MySave`,
   `--set 'steps=[{at="world-ready", frames=5, do="exit"}]'`.
-- A typed key (`[dclf] cull = "frustum"`) stands for a switch. Any other switch goes in `[env]` by name. `[features]` turns features off
-  or on at boot. An unknown key or switch, or a wrong type, is a config error before launch.
+- A switch goes in `[env]` by name, as in the game's table (`src/Utils/SwitchTable.h`); `--set CS_DCLF_CULL=frustum` sets one for a run.
+  `true` and `false` are written as `1` and `0`. `[features]` turns features off or on at boot. An unknown key, switch or feature is a config
+  error before launch.
 - `<root>` in a switch's value becomes the lab root.
 
 Each file's first lines say what it covers and what a failure looks like. Put a mode first: `native-vulkan+quick`.
@@ -68,7 +68,7 @@ Each file's first lines say what it covers and what a failure looks like. Put a 
 | Field capture         | `capture-engine`, `capture-cancel`                                                                                                                                                 |
 | Flicker hunting       | `flicker-watch` (a person plays), `flickerscope-cellfly` (a flight)                                                                                                                |
 | Validation and speed  | `core-validation` (needs the Vulkan SDK), `memcheck`, `page-heap`, `perf-taa`, `flight-mem-quick`                                                                                  |
-| The tool              | `harness-selftest`, `list-switches`                                                                                                                                                |
+| The tool              | `harness-selftest`                                                                                                                                                                 |
 
 ### Steps
 
@@ -250,18 +250,6 @@ python tools/cs-test/cs_test.py run native-vulkan+C:/mine/cs-test/configs/my-bug
 
 `CS_TEST_EXTRA` (paths separated by `;`), or `"extra": ["C:/mine/cs-test"]` in `<root>\lab\settings.json`, adds a folder for every command.
 Its configs then need no path, and its keys and commands work with this suite's configs.
-
-## Schema
-
-`switches.json` lists every switch the game knows, one per line. It is a copy of the game's own dump of its table
-(`src/Utils/SwitchTable.h`), with the typed config keys of `src/Testing/SwitchDump.cpp`. After a change to either:
-
-```
-python tools/cs-test/cs_test.py run list-switches --stage p35
-python tools/cs-test/cs_test.py schema
-```
-
-Never edit it by hand. `check-schema` only compares.
 
 ## Lab
 

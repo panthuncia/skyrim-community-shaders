@@ -20,12 +20,12 @@ timeout_s = 1500
 [timeouts]
 step_wait = 900
 
-[org]
-memcheck = "content"
-memcheck_stop = "collect"
-memcheck_selftest = true
-async_compute = false
-defrag = false
+[env]
+ORG_MEMCHECK = "content"
+ORG_MEMCHECK_STOP = "collect"
+ORG_MEMCHECK_SELFTEST = true
+CS_ORG_ASYNC_COMPUTE = false
+CS_ORG_DEFRAG = false
 
 [expect]
 reach = "world-ready"

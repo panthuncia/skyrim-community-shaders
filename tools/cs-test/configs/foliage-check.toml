@@ -27,10 +27,8 @@ world-ready+60   [wait=elapsed wait_s=8] mark whiterun
 [run]
 timeout_s = 420
 
-[dclf]
-foliage_check = true
-
 [env]
+CS_DCLF_FOLIAGE_CHECK = true
 CS_DCLF_STATS = "1"
 
 [expect]

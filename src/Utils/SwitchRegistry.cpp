@@ -31,13 +31,6 @@ namespace SwitchRegistry
 		return row != end && row->name == a_name ? row : nullptr;
 	}
 
-	std::string_view KindName(Kind a_kind)
-	{
-		static constexpr std::string_view kNames[] = { "feature", "parity", "diagnostic", "test", "other" };
-		static_assert(std::size(kNames) == static_cast<std::size_t>(Kind::Other) + 1);
-		return kNames[static_cast<std::size_t>(a_kind)];
-	}
-
 	bool Known(std::string_view a_name)
 	{
 		return Find(a_name) || std::ranges::any_of(kPrefixes, [&](std::string_view a_prefix) { return a_name.starts_with(a_prefix) && a_name.size() > a_prefix.size(); });

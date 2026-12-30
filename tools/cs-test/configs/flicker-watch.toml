@@ -1,7 +1,7 @@
 # An interactive flicker hunt: a person plays from the autoloaded save while a flicker watch scores every rendered frame, until they close
 # the game (README, "Flicker watch"). Spikes while the camera itself moved away and back are only counted. The watch takes the Presents: a
 # shot takes one from it, and a burst cannot follow it. Capturing every frame costs up to 60% of the frame time.
-# Compose it with a mode, and add DCLF's parity checks with `--set dclf.parity=true`.
+# Compose it with a mode, and add DCLF's parity checks with `--set CS_DCLF_PARITY=1`.
 extends = ["base"]
 steps = """
 world-ready+30  flicker-watch watch:20

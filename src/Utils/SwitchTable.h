@@ -1,7 +1,8 @@
 #pragma once
 
 // The switch table: every switch the game reads, in alphabetical order (checked in SwitchRegistry.cpp). A name read at run time that is
-// not in it is logged (SwitchRegistry::NoteRead), so a new switch shows up.
+// not in it is logged (SwitchRegistry::NoteRead), so a new switch shows up. cs-test reads the names and kPrefixes from this file
+// (tools/cs-test/cstest/switches.py), so keep each row on one line.
 
 #include "Utils/SwitchRegistry.h"
 
@@ -21,7 +22,7 @@ namespace SwitchRegistry
 		{ .name = "BASICRHI_HEAP_BIND_REPEAT", .kind = Kind::Diagnostic, .description = "<n>, Vulkan: each descriptor heap bind is recorded n more times, to measure what a bind costs on the GPU" },
 		{ .name = "BASICRHI_KEPT_LIST_CHECK", .kind = Kind::Diagnostic, .description = "1: in a D3D12 stall or lost-device report, log what the stuck submission's kept lists bake in that changed since they were recorded (resources freed or placed over, slots written again); also BASICRHI_DX12_SUBMIT_LOG=1k" },
 		{ .name = "BASICRHI_LIST_LIFETIME", .kind = Kind::Diagnostic, .description = "1: log a command list submitted again, or its allocator reset, before its last submission completed (D3D12, and ORG inline late lists); 2: also end the process" },
-		{ .name = "BASICRHI_LOCAL_BUDGET_MIB", .kind = Kind::Test, .description = "<MiB>: the device-local heap acts as a card of that size: its budget reads at most that, and on Vulkan an allocation that takes the process past it fails as on a full card (D3D12: the budget only); pair it with cs.vram_budget_mib" },
+		{ .name = "BASICRHI_LOCAL_BUDGET_MIB", .kind = Kind::Test, .description = "<MiB>: the device-local heap acts as a card of that size: its budget reads at most that, and on Vulkan an allocation that takes the process past it fails as on a full card (D3D12: the budget only); pair it with CS_VRAM_BUDGET_MIB" },
 		{ .name = "BASICRHI_LOCAL_BUDGET_ONLY", .kind = Kind::Test, .description = "1, with BASICRHI_LOCAL_BUDGET_MIB: what that refuses finds no place in system memory either, as when both are full (Vulkan)" },
 		{ .name = "BASICRHI_MEMORY_DUMP", .kind = Kind::Diagnostic, .description = "<file>, Vulkan: each live memory report also writes every live allocation there, largest first; {n} in the path is the report's number" },
 		{ .name = "BASICRHI_PAD_LISTS", .kind = Kind::Diagnostic, .description = "<n>, Vulkan: n empty command buffers after each list of every submission, to measure a command buffer boundary's GPU cost" },
@@ -57,7 +58,7 @@ namespace SwitchRegistry
 		{ .name = "CS_DCLF_CULL", .kind = Kind::Feature, .reduced = "off|frustum", .description = "off|frustum|occlusion (default): GPU culling" },
 		{ .name = "CS_DCLF_FOLIAGE_CHECK", .kind = Kind::Diagnostic, .description = "1: trees are drawn as before, and the lighting from IDs checks each pixel against the triangle its ID names and compares what it would write with what the draws wrote, target by target; logged periodically ([DCLF] foliage ID check, foliage against raster)" },
 		{ .name = "CS_DCLF_FOLIAGE_VISBUF", .kind = Kind::Feature, .reduced = "0", .description = "0: the main view's trees are drawn and lit as before; 1 (default): as IDs in the Z-prepass and lit in compute, on a device with barycentrics and typed stores to the main targets" },
-		{ .name = "CS_DCLF_MIRROR_STRICT", .kind = Kind::Diagnostic, .description = "1: a value the scene mirror should hold but does not (a write hook coverage gap) stops the game instead of being counted. No cs-test config sets it: give --set dclf.mirror_strict=true" },
+		{ .name = "CS_DCLF_MIRROR_STRICT", .kind = Kind::Diagnostic, .description = "1: a value the scene mirror should hold but does not (a write hook coverage gap) stops the game instead of being counted. No cs-test config sets it: give --set CS_DCLF_MIRROR_STRICT=1" },
 		{ .name = "CS_DCLF_PARITY", .kind = Kind::Parity, .description = "1: set parity (the frame's claims against the set, and the visibility words read back after the colour epoch against the CPU's decisions), the kept stores against a rebuild every 60 frames, and the scene mirror against the live objects every frame" },
 		{ .name = "CS_DCLF_PIPELINE", .kind = Kind::Feature, .description = "auto (default: exteriors GPU-driven, interiors CPU-driven)|gpu|cpu: the draws culled and recorded on the GPU, or culled on the CPU and recorded as direct draws; gpu and cpu hold for both kinds of cell (over the saved setting)" },
 		{ .name = "CS_DCLF_PIPELINE_PRECOMPILE", .kind = Kind::Diagnostic, .description = "0: no startup pipeline step; each DCLF pipeline builds when first drawn (the pipeline manifest is still read and saved)" },
@@ -122,7 +123,7 @@ namespace SwitchRegistry
 		{ .name = "CS_ORG_MISMATCH_FATAL", .kind = Kind::Diagnostic, .description = "0/1: whether a frame that does not match its declaration stops the game (by default only in Dev-Fast, lab and Debug builds)" },
 		{ .name = "CS_ORG_NATIVE_BACKEND", .kind = Kind::Feature, .description = "the native device's API; overrides the Graphics API menu and GraphicsAPI.ini" },
 		{ .name = "CS_ORG_NATIVE_DEBUG_LABELS", .kind = Kind::Diagnostic, .description = "1: debug labels and object names without the validation layer, for profilers (RGP, Nsight); on D3D12 also AMD's marker extension; the AMD GPU capture's profile mode sets it" },
-		{ .name = "CS_ORG_NATIVE_LOCKSTEP", .kind = Kind::Feature, .description = "true: run in lockstep, the menu's \"Multithreaded engine\" off: input, update and render in order on the main thread, no render thread, the simulation lane off (unless cs.sim_lane is set) and no presentation interpolation; overrides the setting" },
+		{ .name = "CS_ORG_NATIVE_LOCKSTEP", .kind = Kind::Feature, .description = "true: run in lockstep, the menu's \"Multithreaded engine\" off: input, update and render in order on the main thread, no render thread, the simulation lane off (unless CS_SIM_LANE is set) and no presentation interpolation; overrides the setting" },
 		{ .name = "CS_ORG_NATIVE_VALIDATION", .kind = Kind::Diagnostic, .description = "true: BasicRHI's API validation (Vulkan layers or the D3D12 debug layer)" },
 		{ .name = "CS_ORG_PASS_CAPTURE", .kind = Kind::Diagnostic, .description = "<pass>[;<pass>...], native D3D12 in a build with CS_GPU_LEDGER: the graph passes org.capture-pass can dump for offline replay, by name; a name may end in *. Each gets a command list of its own, and video memory of freed resources is kept" },
 		{ .name = "CS_ORG_PASS_CAPTURE_DIR", .kind = Kind::Diagnostic, .description = "<folder>, with CS_ORG_PASS_CAPTURE: where the dumps go, instead of the run folder's passes" },
@@ -150,7 +151,6 @@ namespace SwitchRegistry
 		{ .name = "CS_TEST_CAPTURE_SECTIONS", .kind = Kind::Test, .description = "comma list of throw-begin, throw-poll, throw-sample, throw-end, throw-write, never, leak, cut-write, cut-zip: the diagnostic capture has one section with each of these faults; never is never done, the cut ones end the game while the files or the zip are half written, and leak stays on after a cancel, which the capture-cancel config must report (not in Release)" },
 		{ .name = "CS_TEST_CHAIN_HOOK", .kind = Kind::Test, .description = "1: test hooks written before CS's own, which must call through or skip them: Main::Update's stage reset and temp effects calls (simulation lane), the fade update call, BSBatchRenderer::RegisterPass's slot, BSFadeNode::OnVisible's entry (DCLF), Main::DrawFrame's RenderScene call (native), the JobThread init and Submit's dispatch calls (engine jobs); their call counts in the exit report (not in Release)" },
 		{ .name = "CS_TEST_CRASH", .kind = Kind::Test, .description = "<seconds>: a worker thread faults that long after load, to test the crash dump path" },
-		{ .name = "CS_TEST_LIST_SWITCHES", .kind = Kind::Diagnostic, .description = "1: the game writes CommunityShaders-Switches.json (every switch) at kPostPostLoad and exits" },
 		{ .name = "CS_TEST_MENU_UNDERLAY", .kind = Kind::Test, .description = "1: a stand-in for a plugin that draws under a menu's movie: it hooks the main menu's PostDisplay through a stub in no module and draws full-screen magenta before the movie, which must show over it (not in Release)" },
 		{ .name = "CS_TEST_PIN_COMPOSITE_SIZE", .kind = Kind::Test, .description = "1: the deferred composite keeps the smallest size it ever had, the fault capture.py screen must name (not in Release)" },
 		{ .name = "CS_TEST_RAY_PROBE_SKIP_ANCHOR", .kind = Kind::Test, .description = "1: the ray scene's probe gives rays in the world's coordinates, so its check must fail" },
@@ -207,7 +207,7 @@ namespace SwitchRegistry
 		{ .name = "ORG_STAGED_REVISION_DIAG", .kind = Kind::Diagnostic, .description = "true: a staged recording stale by a pass's revision logs the rows that changed, and a graph staged by run logs whether it takes its copies in run order" },
 		{ .name = "ORG_UPDATE_PROFILE", .kind = Kind::Diagnostic, .description = "<n>: ORG logs where a persistent graph's update spends its time every n updates (0: never)" },
 		{ .name = "SARP_D3D12_DRED", .kind = Kind::Diagnostic, .description = "0|1: D3D12's DRED off or on, over the default (on with the debug layer or crash markers)" },
-		{ .name = "SARP_D3D12_GPU_VALIDATION", .kind = Kind::Diagnostic, .description = "1, with the D3D12 debug layer (org.validation): GPU-based validation too" },
+		{ .name = "SARP_D3D12_GPU_VALIDATION", .kind = Kind::Diagnostic, .description = "1, with the D3D12 debug layer (CS_ORG_NATIVE_VALIDATION): GPU-based validation too" },
 		{ .name = "VK_INSTANCE_LAYERS", .kind = Kind::Diagnostic, .description = "the Vulkan loader's own: layers to enable" },
 		{ .name = "VK_LAYER_PATH", .kind = Kind::Diagnostic, .description = "the Vulkan loader's own: where to look for layers" },
 		{ .name = "VK_LOADER_DEBUG", .kind = Kind::Diagnostic, .description = "the Vulkan loader's own: its debug log" },
