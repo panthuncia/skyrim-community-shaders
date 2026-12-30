@@ -66,9 +66,10 @@ namespace TextureStreaming
 
 	/**
 	 * @brief Whether a_texture is a shell's, for another plugin that makes a view of it. a_out gets the shell's own view, which streams, with a
-	 * reference, or null when a_desc asks for another format or for some mips: the windows only have the whole chain. Any thread.
+	 * reference, or null when a_desc is no view D3D11 allows of the texture. a_exact is false when a_desc asks for some mips or a related format:
+	 * the windows only have the whole chain, so the plugin gets that. Any thread.
 	 */
-	bool ShellViewOf(const ID3D11Resource* a_texture, const D3D11_SHADER_RESOURCE_VIEW_DESC* a_desc, ID3D11ShaderResourceView** a_out);
+	bool ShellViewOf(const ID3D11Resource* a_texture, const D3D11_SHADER_RESOURCE_VIEW_DESC* a_desc, ID3D11ShaderResourceView** a_out, bool& a_exact);
 
 	/** @brief CurrentWindow, with a_graph's owner set when the render graph owns that window. Read as one, so the two always match. */
 	ID3D11ShaderResourceView* CurrentWindow(ID3D11ShaderResourceView* a_shell, GraphWindow& a_graph);

@@ -135,7 +135,7 @@ namespace TextureStreaming
 
 			// Keeps the view from being destroyed under a call that names it: the gone callback takes it first.
 			std::mutex stateMutex;
-			ID3D11ShaderResourceView* shell = nullptr;  // not held
+			ID3D11ShaderResourceView* shell = nullptr;     // not held
 			const ID3D11Resource* shellTexture = nullptr;  // an identity, which the shell keeps
 			std::uint64_t residentBytes = 0;
 			std::string failure;  // of the last failed load
@@ -828,9 +828,9 @@ namespace TextureStreaming
 		struct Controller
 		{
 			Policy::Pullback pullback;
-			std::uint64_t outsideBytes = 0;  // device-local memory that is not ORG's allocator's: the swap chain, the driver
-			std::uint64_t otherBytes = 0;    // what is not windows, smoothed
-			const void* world = nullptr;     // the worldspace last seen, as an identity
+			std::uint64_t outsideBytes = 0;                               // device-local memory that is not ORG's allocator's: the swap chain, the driver
+			std::uint64_t otherBytes = 0;                                 // what is not windows, smoothed
+			const void* world = nullptr;                                  // the worldspace last seen, as an identity
 			std::uint32_t worldChangeTicks = 0;                           // left of the fast release, counted in ticks that had a scene to judge by
 			std::unordered_map<TextureId, std::uint32_t> releasedAtOnce;  // in this change of place, and down to what
 			std::uint64_t bytesAtOnce = 0;
@@ -1462,22 +1462,28 @@ namespace TextureStreaming
 		return FindShell(a_shell) ? RenderGraph::Engine::Native::StreamGetWindow(a_shell) : nullptr;
 	}
 
-	bool ShellViewOf(const ID3D11Resource* a_texture, const D3D11_SHADER_RESOURCE_VIEW_DESC* a_desc, ID3D11ShaderResourceView** a_out)
+	bool ShellViewOf(const ID3D11Resource* a_texture, const D3D11_SHADER_RESOURCE_VIEW_DESC* a_desc, ID3D11ShaderResourceView** a_out, bool& a_exact)
 	{
 		*a_out = nullptr;
+		a_exact = true;
 		if (!Enabled() || !a_texture)
 			return false;
 		std::shared_lock lock(g_mutex);
 		for (const auto& [key, texture] : g_shells) {
 			if (texture->shellTexture != a_texture)
 				continue;
-			const auto whole = [&] {
+			bool allowed = true;
+			if (a_desc) {
 				const auto& desc = texture->desc;
-				return (a_desc->Format == DXGI_FORMAT_UNKNOWN || a_desc->Format == desc.Format) && a_desc->ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2D &&
-				       a_desc->Texture2D.MostDetailedMip == 0 && (a_desc->Texture2D.MipLevels == ~0u || a_desc->Texture2D.MipLevels == desc.MipLevels);
-			};
+				const auto& mips = a_desc->Texture2D;
+				const bool sameFormat = a_desc->Format == DXGI_FORMAT_UNKNOWN || a_desc->Format == desc.Format;
+				allowed = a_desc->ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2D && mips.MostDetailedMip < desc.MipLevels && mips.MipLevels != 0 &&
+				          (mips.MipLevels == ~0u || mips.MipLevels <= desc.MipLevels - mips.MostDetailedMip) &&
+				          (sameFormat || DirectX::MakeTypeless(a_desc->Format) == DirectX::MakeTypeless(desc.Format));
+				a_exact = sameFormat && mips.MostDetailedMip == 0 && (mips.MipLevels == ~0u || mips.MipLevels == desc.MipLevels);
+			}
 			// A shell whose last reference is just gone waits in OnGone for this lock. The count tells, and it must not be released again.
-			if ((!a_desc || whole()) && texture->shell->AddRef() > 1)
+			if (allowed && texture->shell->AddRef() > 1)
 				*a_out = texture->shell;
 			return true;
 		}

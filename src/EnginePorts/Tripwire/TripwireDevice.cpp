@@ -307,12 +307,14 @@ namespace RenderGraph::Engine::Tripwire
 		if (ForeignDraws::NativeDevice(twCaller) && twNative && a_out && IsTexture2DWithoutGraph(a_resource)) {
 			// No mirror can be made. The plugin gets the engine's own kind of view, which the game's materials can read.
 			const auto desc = a_desc ? FullViewDesc(a_resource, *a_desc) : D3D11_SHADER_RESOURCE_VIEW_DESC{};
-			if (!TextureStreaming::ShellViewOf(a_resource, a_desc, a_out))
+			bool exact = true;
+			if (!TextureStreaming::ShellViewOf(a_resource, a_desc, a_out, exact))
 				return MakeNativeView(a_resource, a_desc ? &desc : nullptr, a_out, "SRV", &::RenderGraph::Engine::Tripwire::CreateShaderResourceView);
-			if (*a_out)
-				return S_OK;
-			PluginGaps::Note(twCaller, "ID3D11Device", "CreateShaderResourceView", "for some mips or another format of a streamed game texture, so it fails");
-			return E_INVALIDARG;
+			if (!*a_out)
+				return E_INVALIDARG;
+			if (!exact)
+				PluginGaps::Note(twCaller, "ID3D11Device", "CreateShaderResourceView", "for some mips or another format of a streamed game texture, so it gets the whole one");
+			return S_OK;
 		}
 		if (ForeignDraws::NativeDevice(twCaller))
 			return ForeignDraws::Adopted(ForeignDraws::CreateSideShaderResourceView(a_resource, a_desc, a_out), a_out);
