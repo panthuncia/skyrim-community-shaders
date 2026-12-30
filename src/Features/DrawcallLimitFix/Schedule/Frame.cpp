@@ -98,7 +98,7 @@ namespace DCLF::Schedule
 			"foliage.check",
 			"diag.after-colour",
 			"core.direct",
-			"foliage.demand",
+			"core.count-readback",
 			"texture-streaming.feedback-readback",
 			"ray-scene.agreement",
 			"ray-scene.agreement-readback",

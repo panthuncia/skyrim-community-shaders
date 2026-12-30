@@ -1,4 +1,3 @@
-#include "CullCounters.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Observers.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
@@ -15,7 +14,6 @@ namespace DCLF::Diagnostics
 		// The order after a main epoch is culling counters, set parity, then plain bucket parity. Features add theirs after.
 		Subscribe<CullLatchWritten>(&NoteCullLatch);
 		Subscribe<MainEpochDone>(&ReadCullCounters);
-		Subscribe<MainGraphPasses>(&AppendCullCounterPass);
 #if !defined(CS_RELEASE_PROFILE)
 		Subscribe<GeometryPosted>(&CheckGeometryLeases);
 		Subscribe<MeshRowSent>(&CheckMeshLease);

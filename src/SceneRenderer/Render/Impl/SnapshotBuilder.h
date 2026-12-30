@@ -35,6 +35,15 @@ namespace SceneRenderer
 			std::shared_ptr<const StreamViews> streams;
 			std::array<std::shared_ptr<MainPayload>, 2> payloads;  // kAsyncColour, kAsyncZPrepass
 			std::shared_ptr<ShadowPayload> shadow;                 // with its exclusions
+			/** @brief What it was built from besides its publication. */
+			struct Source
+			{
+				std::uint64_t versions = 0;  // the sealed set it embeds addresses from, 0 for none
+				const void* main = nullptr;
+				const void* shadow = nullptr;
+				AheadInputs ahead;
+				bool operator==(const Source&) const = default;
+			} source;
 		};
 		template <::Snapshot::VersionHolds::SiteName Site>
 		using HeldDraws = ::Snapshot::VersionHolds::Held<DrawPublication, Site>;
@@ -43,40 +52,23 @@ namespace SceneRenderer
 		{
 			return a_draws.payloads[kAsyncColour] ? a_draws.payloads[kAsyncColour].get() : a_draws.payloads[kAsyncZPrepass].get();
 		}
-		struct AheadContext
+		/** @brief What the scene's buffers hold, main and shadow. Its serial moves with it. */
+		struct PostedFit
 		{
-			bool valid = false;
-			std::array<MainInputs, 2> inputs;
-			std::array<bool, 2> build{};
-			std::shared_ptr<Resources> target;
-			bool shadow = false;
-			ShadowInputs shadowInputs;
-			std::shared_ptr<ShadowResources> shadowTarget;
+			std::array<SceneFit, 2> fit{};
+			std::uint64_t serial = 0;
 		};
-		// Render thread. The fits the builds ahead are made against, main and shadow.
-		std::array<SceneFit, 2> postedFit{};
-		std::uint64_t postedFitSerial = 0;
+		PostedFit postedFit;  // the render thread's
 		// A fit reads only these, so it is remade only when one of them changes.
 		std::uint64_t fitSetSerial = ~0ull;
 		std::weak_ptr<const void> fitMain, fitShadow;
-		/** @brief The frame start's immutable post for the coordinator. */
-		struct AheadPost
-		{
-			AheadContext context;
-			std::array<SceneFit, 2> fit{};
-			std::uint64_t fitSerial = 0;
-		};
-		org::async::LatestSlot<AheadPost> aheadSlot;
-		AheadPost aheadTaken;  // the coordinator's
-		// Context for main resources made at a frame's Setup, so a snapshot for them need not wait for a coordinator publication.
-		org::async::LatestSlot<AheadContext> resourcesAheadSlot;
-		AheadContext resourcesAhead;                            // the builder's
+		org::async::LatestSlot<PostedFit> fitSlot;
+		PostedFit takenFit;                                     // the coordinator's
 		std::vector<std::shared_ptr<MainPayload>> payloadPool;  // the snapshot builder's
 		/** @brief The coordinator's hand-off to the snapshot builder. */
 		struct SnapshotWork
 		{
 			HeldPublication<"the snapshot builder's work"> publication;
-			AheadContext context;
 			std::uint32_t frame = 0;
 			std::uint64_t world = 0;  // Holders::WorldStamp at the start of the pass that made the publication
 		};
@@ -90,7 +82,7 @@ namespace SceneRenderer
 			HeldDraws<"scene snapshot (draws)"> draws;
 			// Null without draws or when a version's build failed. The snapshot then draws nothing.
 			std::shared_ptr<const ScenePayload> payload;
-			org::async::RevisionAssembler::Lease revision;
+			std::shared_ptr<const SceneRevision> revision;
 			std::shared_ptr<const NamedVersions> versions;  // the revision's
 			// Both main payloads were built for the main resources. Otherwise its frames have no claims.
 			bool drawsComplete = false;
@@ -108,8 +100,6 @@ namespace SceneRenderer
 			double aheadMs = 0.0, shapesMs = 0.0, recordingsMs = 0.0;
 			bool ahead = false;
 		};
-		// For recordings that named frame versions the builder no longer knows. The frame revision never adopts such a snapshot.
-		static constexpr std::uint64_t kUnknownFrameVersions = UINT64_MAX - 1;
 		org::async::LatestSlot<SnapshotWork> snapshotWorkSlot;  // the coordinator -> the builder
 		// Publication pacing: the coordinator waits for the builder.
 		std::atomic<std::uint64_t> snapshotWorkTaken{ 0 };
@@ -138,11 +128,7 @@ namespace SceneRenderer
 		// Parts of the adopted snapshot, null before the first and after a world ends.
 		const ScenePayload* InstalledScenePayload() const { return adoptedSnapshot ? adoptedSnapshot->payload.get() : nullptr; }
 		const DrawPublication* InstalledDraws() const { return adoptedSnapshot ? adoptedSnapshot->draws.get() : nullptr; }
-		const org::async::RevisionAssembler::Lease& AdoptedRevision() const
-		{
-			static const org::async::RevisionAssembler::Lease kNone;
-			return adoptedSnapshot ? adoptedSnapshot->revision : kNone;
-		}
+		const SceneRevision* AdoptedRevision() const { return adoptedSnapshot ? adoptedSnapshot->revision.get() : nullptr; }
 		/** @brief The adopted snapshot's view batches, or null. */
 		const std::shared_ptr<const Direct::ViewBatchSet>& InstalledViewBatches() const
 		{
@@ -201,8 +187,6 @@ namespace SceneRenderer
 			bool payloadFailed = false;
 			// Made once the payload is published, and posted once their sequences are GPU ready.
 			std::shared_ptr<Draws::ViewBatchBuilder> viewBatches;
-			std::uint64_t drawsSerial = 0;     // the sealed set the draws embed addresses from, 0 for none
-			std::uint64_t sealedSequence = 0;  // the assembler's, of the revision sealed for work
 			std::uint64_t serial = 0, lastPublication = 0;
 			std::uint64_t stamp = 0;  // the work's world, which the posted scene carries
 			std::chrono::steady_clock::time_point sealedAt{};
@@ -212,7 +196,6 @@ namespace SceneRenderer
 			bool publicationWaited = false;  // publicationsWaited counted this publication
 			std::uint64_t passes = 0, idlePasses = 0, passedThrough = 0;
 			std::uint64_t buildsStarted = 0, buildsDiscarded = 0, heldPasses = 0, stagesInline = 0, stagesPooled = 0;
-			std::uint64_t contextsReplaced = 0;
 			// With full statistics: since when the gate holds a publication back, and how long it held earlier ones, in ms.
 			std::optional<std::chrono::steady_clock::time_point> heldSince;
 			std::vector<double> heldMs;
@@ -234,12 +217,6 @@ namespace SceneRenderer
 			struct Posted
 			{
 				::Snapshot::VersionHolds::Held<SceneSnapshot, "the last posted snapshot"> snapshot;
-				std::uint64_t drawsSerial = 0;
-				bool valid = false, shadow = false;
-				std::array<bool, 2> build{};
-				const void* target = nullptr;
-				const void* shadowTarget = nullptr;
-				std::array<std::uint32_t, 2> vsMask{}, psMask{};
 			} posted;
 		} snapshotBuilder;
 		/** @brief What the last make that sealed a revision read. A make with the same key keeps that revision. */
@@ -258,7 +235,6 @@ namespace SceneRenderer
 				std::uint64_t volatiles = 0;   // other inputs, such as the event lists' asks
 			} key;
 			bool valid = false;      // key is the last sealed revision's, which has not failed since
-			bool reusedNow = false;  // this make kept the last revision
 			std::uint64_t kept = 0, ran = 0;
 			// Report counters: makes that kept the revision, those that ran, and which part of the key had moved.
 			enum Moved : std::size_t

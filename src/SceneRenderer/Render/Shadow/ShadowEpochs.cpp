@@ -177,14 +177,13 @@ namespace SceneRenderer
 		if (!impl->InstalledDraws() || !impl->InstalledDraws()->shadow)
 			return false;
 		const auto layout = LayoutOf(engine.occlusion[a_view].view, OcclusionSlot(a_view), OcclusionModeOf(a_view), OcclusionDepthTarget(a_view));
-		if (const auto& active = impl->AdoptedRevision())
-			if (const auto& fragment = active->Fragment(Impl::SceneRevisions::kShapeSlot + epoch))
-				if (const auto variants = fragment->Value<ShadowVariants>(); variants && !variants->shapes.empty() && variants->shapes.front()) {
-					const auto layouts = LayoutOf(*variants->shapes.front());
-					// Not ranges::find: the STL's vectorized search rejects an element this size under Clang.
-					if (std::ranges::any_of(layouts, [&](const ShadowViewLayout& a_known) { return a_known == layout; }))
-						return true;
-				}
+		const auto* active = impl->AdoptedRevision();
+		if (const auto variants = active ? active->shapes[epoch].shadow : nullptr; variants && !variants->shapes.empty() && variants->shapes.front()) {
+			const auto layouts = LayoutOf(*variants->shapes.front());
+			// Not ranges::find: the STL's vectorized search rejects an element this size under Clang.
+			if (std::ranges::any_of(layouts, [&](const ShadowViewLayout& a_known) { return a_known == layout; }))
+				return true;
+		}
 		a_missing = "the installed revision's shadow shape has no view of it";
 		return false;
 	}
@@ -201,7 +200,7 @@ namespace SceneRenderer
 				const NamedVersions& adopted;
 				CommitUploads& uploads;
 				const ShadowFrame& target;
-				const ShadowInputs& in;
+				const ShadowCommitInputs& in;
 				const std::vector<PendingView>& pending;
 				std::uint32_t frameNumber;
 				IndirectDraws::ShadowStats& stats;
@@ -400,8 +399,9 @@ namespace SceneRenderer
 				auto& resources = a_commit.resources;
 				const auto& parts = a_commit.parts;
 				const auto& in = a_commit.in;
+				const auto& values = FrameValues::Get();
 				DrawBindings record = a_commit.payload.frameRecord;
-				WriteRecordBuffers(record, parts, { in.addresses.placementsIndex, in.addresses.palettesIndex, in.addresses.shadingIndex }, a_commit.adopted,
+				WriteRecordBuffers(record, parts, { values.PlacementsIndex(), values.PalettesIndex(), values.ShadingIndex() }, a_commit.adopted,
 					*resources.scene, a_commit.frameNumber);
 				FillEmptyRegisters(record.textures);
 				WriteRecordBackings(record, resources.constantsRef, resources.constantsAddress, resources.constants->GetBufferSize(), parts);
@@ -523,17 +523,17 @@ namespace SceneRenderer
 		double occlusionMs = 0.0;
 		std::uint32_t mapsDrawn = 0;
 
-		ShadowInputs in = engine.PrepareShadowInputs(*resources, modeUsed, modeRasterStates);
+		ShadowCommitInputs in = ShadowEngine::PrepareShadowCommit();
 		const std::vector<ShadowViewLayout>& layouts = engine.shadowPlacements;
 		const std::uint32_t epoch = EpochOfShape(ShapeKind::Shadow, kShadowShape);
 		const auto revision = impl->RevisionOf(epoch);
 		const std::shared_ptr<const ShadowPayload> ahead = impl->InstalledDraws() ? impl->InstalledDraws()->shadow : nullptr;
-		if (!revision || !ahead || ahead->inputs.addresses.identity != in.addresses.identity) {
+		if (!revision || !ahead || ahead->inputs.addresses.identity != resources.get()) {
 			if (revision && impl->shadowUnbuilt++ == 0)
 				logger::warn("[DCLF] the shadow epoch of frame {} has no payload for its resources in the installed publication: not submitted <- UNBUILT", frameNumber);
 			return notReady(ShadowNotReady::Epoch);
 		}
-		const auto revisionShape = revision.shape->Value<ShadowVariants>()->shapes.front();
+		const auto revisionShape = revision.shape.shadow->shapes.front();
 		const ShadowFrame& target = *revisionShape;
 		// To what the latch was sized for.
 		if (in.sunEntryProcesses.size() > target.latchLayout.sunProcesses) {
@@ -606,7 +606,7 @@ namespace SceneRenderer
 			// before any pass reads them, in a run that is submitted.
 			if (!cpuFrame || (revision.recordings && !revision.recordings->recordings.empty())) {
 				FrameValues::Get().LatchScatter(latchRun);
-				impl->SubmitRevisionRecording(epoch, *revision.recordings, Draws::ShadowVariantToSubmit(commit, latchRun, revision.shape->Value<ShadowVariants>()->shapes, active));
+				impl->SubmitRevisionRecording(epoch, *revision.recordings, Draws::ShadowVariantToSubmit(commit, latchRun, revision.shape.shadow->shapes, active));
 			}
 			if (cpuFrame)
 				Direct::ShadowCommitted({ revisionShape, resources, &adopted, directViews, in.sunEntryProcesses, &payload.materialRows });
@@ -683,26 +683,19 @@ namespace SceneRenderer
 		pendingViews.clear();
 	}
 
-	ShadowInputs ShadowEngine::PrepareShadowInputs(const ShadowResources& a_resources, const std::array<bool, kShadowModeCount>& a_modeUsed,
-		const std::array<ModeRasterStates, kShadowModeCount>& a_modeRasterStates) const
+	void ShadowEngine::PostTextureFlip()
 	{
-		DCLF_ZONE("CS.DCLF.PrepareShadowInputs");
-		ShadowInputs in;
-		in.frameNumber = Scene::FrameView::Get().SceneStep();
-		in.modeUsed = a_modeUsed;
-		in.modeRasterStates = a_modeRasterStates;
-		// This frame's at the shadow epoch, last frame's for the build ahead, which is posted before UpdateCamera.
-		Api::SunEntryPlanesSink entryPlanes(in.sunEntryProcesses);
-		(void)Extensions::SampleSunEntryPlanes(entryPlanes, in.frameNumber);
-		in.addresses.placementsIndex = FrameValues::Get().PlacementsIndex();
-		in.addresses.palettesIndex = FrameValues::Get().PalettesIndex();
-		in.addresses.shadingIndex = FrameValues::Get().ShadingIndex();
-		in.addresses.identity = &a_resources;
-		in.tablesGeneration = Scene::FrameView::Get().GetTablesGeneration();
-		// The frame's capture, since the engine's index flips while the build runs.
+		// The frame's capture, since the engine's index flips while a build runs.
 		const auto& vanilla = FrameGlobals::Current().material.vanilla;
-		in.textureBuffer = vanilla.textureTransformBuffer & 1u;
-		in.textureFlips = vanilla.textureFlips;
+		postedTextureFlip.store(vanilla.textureFlips << 1 | (vanilla.textureTransformBuffer & 1u), std::memory_order_relaxed);
+	}
+
+	ShadowCommitInputs ShadowEngine::PrepareShadowCommit()
+	{
+		DCLF_ZONE("CS.DCLF.PrepareShadowCommit");
+		ShadowCommitInputs in;
+		Api::SunEntryPlanesSink entryPlanes(in.sunEntryProcesses);
+		(void)Extensions::SampleSunEntryPlanes(entryPlanes, Scene::FrameView::Get().SceneStep());
 		if (auto* csState = globals::state) {
 			const auto* shared = reinterpret_cast<const std::byte*>(&csState->lastSharedData);
 			in.sharedData.assign(shared, shared + sizeof(State::SharedDataCB));

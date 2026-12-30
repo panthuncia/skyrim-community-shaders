@@ -83,7 +83,8 @@ namespace SceneRenderer
 	struct AheadBuild
 	{
 		ImplSnapshotBuilder::DrawPublication& out;
-		const ImplSnapshotBuilder::AheadContext& context;
+		const AheadInputs& inputs;
+		const ResourceAddresses* shadow = nullptr;  // null when the publication gets no shadow payload
 		const SceneTables& tables;
 		const Lookups& lookups;
 		std::uint32_t generation = 0, frame = 0;
@@ -104,8 +105,8 @@ namespace SceneRenderer
 		virtual void MakeShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout) = 0;
 		/** @brief Render thread. */
 		virtual void PostInputs(RevisionInputs&) {}
-		/** @brief Render thread, at frame start. */
-		virtual void PrepareAhead(ImplSnapshotBuilder::AheadContext&) {}
+		/** @brief Render thread, before each post and at frame start. Writes in place, without allocating when nothing changed. */
+		virtual void UpdateAheadInputs(AheadInputs&) {}
 		/** @brief The part that needs no main build. It runs beside that build, so it must not touch mainRegion or write into a_build.out. */
 		virtual void BuildPayloadShared(const AheadBuild&) {}
 		/** @brief After the main build and BuildPayloadShared. */

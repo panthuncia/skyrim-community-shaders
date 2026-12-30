@@ -573,12 +573,9 @@ namespace SceneRenderer::Draws
 			// All but the diffuse, which comes from the material row.
 			auto& frameRecord = a_out.frameRecord;
 			const std::uint32_t nullIndex = a_lookups.nullTexture == Lookups::kNone ? 0u : a_lookups.nullTexture;
-			// Only the render thread can ask for a null descriptor, so the commit fills the empty frame registers.
+			// The commit writes the frame's buffers and fills the registers still empty, since only the render thread can ask for a null descriptor.
 			for (std::uint32_t t = 0; t < kTextureRegisters; ++t)
 				frameRecord.textures[t] = t < kPixelTextureSlots ? nullIndex : kInvalidIndex;
-			frameRecord.textures[kPlacementBufferRegister] = a_in.addresses.placementsIndex;
-			frameRecord.textures[kPaletteBufferRegister] = a_in.addresses.palettesIndex;
-			frameRecord.textures[kShadingBufferRegister] = a_in.addresses.shadingIndex;  // a tree's wind until its entry
 			Extensions::WriteFrameBindings(a_in.addresses.frameBindings, frameRecord.textures);
 			const std::uint32_t alphaSampler = a_lookups.ShadowAlphaSampler();
 			for (auto& index : frameRecord.samplers)

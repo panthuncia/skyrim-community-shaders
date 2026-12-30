@@ -33,8 +33,8 @@ namespace DCLF::Diagnostics::CullHistory
 
 		constexpr const char* kReadme =
 			"cull-history.csv: one row per main colour execution, from the last frames before the capture's end (up to 2400).\n"
-			"window says whether the scene step is before, in or after the capture window. read=0 means the readback had been\n"
-			"overwritten. The counters are BuildDrawsCS's for the main camera, all phases:\n"
+			"window says whether the scene step is before, in or after the capture window. read=0 means the execution copied\n"
+			"nothing or the CPU pipeline drew before the read. The counters are BuildDrawsCS's for the main camera, all phases:\n"
 			"  tested/culled/occluded: inputs tested, rejected by the frustum or portal stamps, and by the HZB.\n"
 			"  drawn/drawn_p2: sequences written (phase 1 and colour) and by phase 2.\n"
 			"  fade_tested/fade_hidden: phase 1 inputs under the fade test, and those it dropped.\n"
@@ -42,8 +42,7 @@ namespace DCLF::Diagnostics::CullHistory
 			"  result was not this frame's. member_rejected: rejected by a result of this frame (including the frustum).\n"
 			"flags: STALE (member_stale_rooted over 100: the member results were not written, or not visible to phase 1), and against the\n"
 			"mean of the 60 read rows before: DRAWN-DROP (drawn under half), FADE-SPIKE, CULLED-SPIKE and OCCLUDED-SPIKE (over twice the\n"
-			"mean plus 100). READBACK-REBUILT marks the first row after a graph build replaced the readback: frames just before it are\n"
-			"missing. The log also notes each run of stale frames ('member results stale').\n";
+			"mean plus 100). The log also notes each run of stale frames ('member results stale').\n";
 	}
 
 	void NoteCounters(const CounterRow& a_row)
@@ -92,7 +91,7 @@ namespace DCLF::Diagnostics::CullHistory
 		std::deque<const CounterRow*> window;
 		for (const auto& row : rows) {
 			const auto& w = row.words;
-			std::string flags = row.rebuilt ? "READBACK-REBUILT " : "";
+			std::string flags;
 			if (row.read && w[kCountMemberStaleRootedWord] > kStaleRows)
 				flags += "STALE ";
 			if (row.read && window.size() == kBaseline) {

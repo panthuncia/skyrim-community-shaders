@@ -923,7 +923,7 @@ The main view's alpha-tested trees are lit in compute from IDs too (`Features/Fo
 - The ID stages need shader barycentrics. The path is decided once at startup and logged (`[DCLF] foliage visibility`). Without it trees draw as other objects
   do. `CS_DCLF_FOLIAGE_VISBUF=0` turns it off, and `CS_DCLF_FOLIAGE_CHECK=1` draws both ways and compares.
 - A draw that finds no room in the records or the posed vertices is drawn as an ordinary object. The posed vertices grow to what the frames asked for, which
-  is read back without a wait (`FoliageDemand.h`).
+  is read back without a wait with the culling counts (`CountReadback.h`).
 - Interiors, other views and trees with projected or PBR materials do not use it.
 
 #### LOD gates: the scene side

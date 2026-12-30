@@ -76,7 +76,7 @@ namespace SceneRenderer
 			++f.noRecording;
 			return {};
 		}
-		const auto shape = revision.shape ? revision.shape->Value<PassFrame>() : nullptr;
+		const auto& shape = revision.shape.main;
 		if (a_submit.empty && shape && a_submit.empty(*shape)) {
 			++f.empty;
 			return {};
@@ -137,7 +137,7 @@ namespace SceneRenderer
 			return out;
 		// The one the colour epoch was submitted from, since a frame adopts only at its start.
 		const auto revision = impl->RevisionOf(EpochOfShape(ShapeKind::Main, static_cast<std::uint32_t>(kColourShape)));
-		out.shape = revision.shape ? revision.shape->Value<PassFrame>() : nullptr;
+		out.shape = revision.shape.main;
 		out.versions = impl->adoptedSnapshot ? impl->adoptedSnapshot->versions : nullptr;
 		out.resources = impl->resources;
 		if (!out.shape || !out.versions || !out.resources) {
@@ -229,18 +229,13 @@ namespace SceneRenderer
 				sizes.ps[slot] = std::max(sizes.ps[slot], static_cast<std::uint32_t>(blocks.ps[slot].size()));
 			}
 			inputs.known[shape] = true;
-			if (!knownBefore || viewportsBefore != inputs.viewport || sizesBefore != inputs.blockSizes[shape])
+			// The builds ahead are made for these. Taken without claims too, so the first payloads exist before any frame is DCLF's.
+			const Draws::EpochMasks masks{ blocks.vsMask, blocks.psMask, true };
+			const bool masksMoved = std::exchange(impl->epochMasks[jobIndex], masks) != masks;
+			if (!knownBefore || masksMoved || viewportsBefore != inputs.viewport || sizesBefore != inputs.blockSizes[shape])
 				impl->PostRevisionInputs();
 		}
-		// The builds ahead are made for these. Taken without claims too, so the first payloads exist before any frame is DCLF's.
-		auto& masks = impl->epochMasks[jobIndex];
-		masks.vsMask = blocks.vsMask;
-		masks.psMask = blocks.psMask;
-		masks.known = true;
-		// Post it now, so the next frame's adoption has its context.
 		const bool newResources = resources != resourcesBefore && resourcesBefore;
-		if (newResources)
-			impl->PostResourcesAhead();
 		if (Scene::FrameView::Get().NotDrawingYet())
 			return;
 		// DecideCoverage has checked the revision and payload. A payload built for other main resources names their buffers.

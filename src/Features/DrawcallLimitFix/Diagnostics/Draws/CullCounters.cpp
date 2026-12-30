@@ -1,14 +1,12 @@
-// The culling's counters, always on. The colour epoch's count words are copied to the host every execution and sampled every 120th
-// epoch. Under full statistics or set parity they are compared with the CPU's sun test. Set parity adds the terrain near test.
+// The culling's counters, always on. Every colour execution's count words go to the cull history, and every 120th epoch's to the
+// statistics. Under full statistics or set parity they are compared with the CPU's sun test. Set parity adds the terrain near test.
 
-#include "CullCounters.h"
 #include "CullHistory.h"
 #include "DrawsState.h"
 #include "DrawsView.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Observers.h"
-#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
@@ -17,8 +15,7 @@
 #include "State.h"
 #include "Utils/Zones.h"
 
-#include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/RenderGraph/RenderGraphExtension.h>
+#include <Render/RunReadback.h>
 #include <bit>
 
 namespace DCLF::Diagnostics
@@ -85,10 +82,10 @@ namespace DCLF::Diagnostics
 			}
 		};
 
-		/** @brief A colour sample, armed after its epoch and read at its slot's next colour commit. */
+		/** @brief A colour sample, armed after its epoch. Its words come with its region's next colour commit. */
 		struct ColourSample
 		{
-			std::weak_ptr<Draws::CounterReadback> on;  // a graph build makes another
+			std::uint32_t region = 0;
 			std::shared_ptr<CpuSide> cpu;
 			bool terrainCpu = false;
 			bool read = false;
@@ -98,13 +95,11 @@ namespace DCLF::Diagnostics
 		/** @brief Render thread. Never destroyed, so nothing is released at exit. */
 		struct CullCounterState
 		{
-			// The colour commit's readback range and culling stamp. ReadCullCounters arms a sample with them after the epoch.
-			std::uint32_t colourSlot = 0, colourStamp = 0;
-			bool colourNoted = false;
+			// The colour commit's readback region. ReadCullCounters arms a sample with it after the epoch.
+			std::uint32_t colourRegion = org::RunReadback::kNoRegion;
 			std::optional<ColourSample> sample;
 			std::uint32_t epochs = 0;
-			// The cull history's row for each range's last execution, read at the range's next colour commit.
-			std::weak_ptr<Draws::CounterReadback> historyOn;
+			// The cull history's row for each region's last execution, which gets its words at the region's next colour commit.
 			std::vector<std::optional<CullHistory::CounterRow>> historyPending;
 		};
 		CullCounterState& State()
@@ -157,55 +152,27 @@ namespace DCLF::Diagnostics
 			largest = {};
 		}
 
-		/** @brief Hands the range's last execution to the cull history, and holds this one's row until the range comes round again. */
-		void NoteHistory(CullCounterState& a_counters, const std::shared_ptr<Draws::CounterReadback>& a_readback, const Draws::BuildDrawsLatch& a_latch)
+		/** @brief Hands the region's last execution to the cull history, and holds this one's row until the region comes round again. */
+		void NoteHistory(CullCounterState& a_counters, const CullLatchWritten& a_written)
 		{
-			bool rebuilt = false;
-			if (a_counters.historyOn.lock() != a_readback) {
-				// A graph build made another readback, so the executions still pending are lost.
-				rebuilt = !a_counters.historyOn.expired() || !a_counters.historyPending.empty();
-				a_counters.historyPending.clear();
-				a_counters.historyOn = a_readback;
-			}
-			const std::uint32_t range = a_counters.colourSlot;
-			if (!a_readback || range == org::RunReadback::kNoRegion)
-				return;
 			auto& pending = a_counters.historyPending;
-			if (range >= pending.size())
-				pending.resize(range + 1);
-			if (auto& last = pending[range]) {
-				last->read = a_readback->Read(range, 0, last->stamp, [&](const std::uint32_t* a_words) { std::copy_n(a_words, Draws::kCountWords, last->words.begin()); });
-				CullHistory::NoteCounters(*last);
-				if (last->read)
-					NoteFoliageCheck(last->words);
+			if (a_written.countRegion >= pending.size())
+				pending.resize(a_written.countRegion + 1);
+			auto& row = pending[a_written.countRegion];
+			if (row) {
+				row->read = a_written.lastCounts != nullptr;
+				if (row->read)
+					row->words = *a_written.lastCounts;
+				CullHistory::NoteCounters(*row);
+				if (row->read)
+					NoteFoliageCheck(row->words);
 			}
-			auto& row = pending[range].emplace();
-			row.renderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0;
-			row.sceneStep = Scene::FrameView::Get().SceneStep();
-			row.stamp = a_latch.visibilityStamp;
-			row.inputs = a_latch.drawCount;
-			row.rebuilt = rebuilt;
+			row.emplace();
+			row->renderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0;
+			row->sceneStep = Scene::FrameView::Get().SceneStep();
+			row->stamp = a_written.latch.visibilityStamp;
+			row->inputs = a_written.latch.drawCount;
 		}
-	}
-
-	void AppendCullCounterPass(const MainGraphPasses& a_passes)
-	{
-		const auto& resources = a_passes.resources;
-		if (!resources->count)
-			return;
-		// The colour shape's culling latch is at its slot region's start.
-		auto pass = Draws::MakeCounterReadbackPass({ resources->count }, [](const org::PassPrepareContext& a_preparation) {
-			Draws::CounterSource out;
-			if (const auto frame = Draws::CurrentFrame(a_preparation, RenderGraphRuntime::Segment::MainOpaque); frame && frame->latch) {
-				out.latch = frame->latch;
-				out.copies.push_back({ 0, 0 });
-			}
-			return out;
-		});
-		// Graphics queue, after the draws it counts. On the copy queue it would add a wait between queues.
-		a_passes.out.push_back(org::ExternalPassDesc::Copy("cs.dclf.cull-counters", std::move(pass))
-				.PreferQueue(org::QueueKind::Graphics)
-				.Epoch(a_passes.epoch));
 	}
 
 	void NoteCullLatch(const CullLatchWritten& a_written)
@@ -216,24 +183,18 @@ namespace DCLF::Diagnostics
 			return;
 		}
 		state.sunUpload = a_written.latch;
-		// Inside the colour commit the lease has retired: this range's last execution is done, and this one is not yet submitted.
 		auto& counters = State();
-		auto* host = RenderGraphRuntime::Get().Host();
-		if (!host)
+		counters.colourRegion = a_written.countRegion;
+		if (a_written.countRegion == org::RunReadback::kNoRegion)
 			return;
-		const auto readback = Draws::CullCounterReadback();
-		counters.colourSlot = readback ? readback->RangeOf(org::host::CurrentRun(*host)) : org::RunReadback::kNoRegion;
-		counters.colourStamp = a_written.latch.visibilityStamp;
-		counters.colourNoted = true;
-		NoteHistory(counters, readback, a_written.latch);
+		NoteHistory(counters, a_written);
 		auto& sample = counters.sample;
-		if (!readback || !readback->armed.armed || readback->armed.range != counters.colourSlot || !sample || sample->read || sample->on.lock() != readback)
+		if (!sample || sample->read || sample->region != a_written.countRegion)
 			return;
-		auto& armed = readback->armed;
-		armed.armed = false;
-		sample->read = readback->Read(armed.range, armed.source, armed.stamp, [&](const std::uint32_t* a_words) { std::copy_n(a_words, Draws::kCountWords, sample->words.begin()); });
-		++(sample->read ? readback->harvested : readback->missed);
-		if (!sample->read)
+		if (a_written.lastCounts) {
+			sample->words = *a_written.lastCounts;
+			sample->read = true;
+		} else
 			sample.reset();
 	}
 
@@ -245,15 +206,8 @@ namespace DCLF::Diagnostics
 		const MainPayload& a_payload = a_epoch.payload;
 		const auto& impl = DrawsView::Get();
 		auto& counters = State();
-		const bool noted = std::exchange(counters.colourNoted, false);
-		const auto readback = Draws::CullCounterReadback();
-		if (auto& sample = counters.sample) {
-			if (!sample->read) {
-				// Waits for its slot's next colour commit. Dropped when a graph build replaced its readback.
-				if (!readback || sample->on.lock() != readback || !readback->armed.armed)
-					sample.reset();
-				return;
-			}
+		const std::uint32_t region = std::exchange(counters.colourRegion, org::RunReadback::kNoRegion);
+		if (auto& sample = counters.sample; sample && sample->read) {
 			if (sample->cpu && !sample->cpu->done.load(std::memory_order_acquire))
 				return;
 			const auto& words = sample->words;
@@ -316,16 +270,16 @@ namespace DCLF::Diagnostics
 			sample.reset();
 			return;
 		}
-		if ((counters.epochs++ % 120) != 0 || !readback || !noted || counters.colourSlot == org::RunReadback::kNoRegion)
+		// This also replaces a sample whose region was not committed again, as after a graph build.
+		if ((counters.epochs++ % 120) != 0 || region == org::RunReadback::kNoRegion)
 			return;
 		// The CPU's side costs a job over every resident, so it runs only where its result is read.
 		const bool compare = Reports::FullStatistics() || Diagnostics::Observe().parity;
 		const auto rows = compare ? FrameValues::Get().SharedRowsIfDone() : org::async::KeptElements<BindlessPlacement>{};
 		if (compare && !rows)
 			return;
-		readback->armed = { true, counters.colourSlot, 0, counters.colourStamp };
 		auto& sample = counters.sample.emplace();
-		sample.on = readback;
+		sample.region = region;
 		if (!compare)
 			return;
 		const auto& terrainNearUpload = DrawsState::Get().terrainNearUpload;

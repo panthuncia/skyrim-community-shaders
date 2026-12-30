@@ -52,32 +52,20 @@ namespace SceneRenderer
 		/** @brief Served at the build point, before its build. */
 		org::async::LatestSlot<ShadowSlotsRequest> shadowSlotsSlot;
 		/**
-		 * @brief The scene revisions. A recording needs exactly its shape and versions, so an unchanged epoch keeps the last recording and any
-		 * other is recorded on ORG's host thread.
+		 * @brief The snapshot builder's scene revisions, one at a time. A recording needs exactly its shape and versions, so an unchanged
+		 * epoch keeps the last recording and any other is recorded on ORG's host thread.
 		 */
 		struct SceneRevisions
 		{
-			// An epoch that shares a shape holds its source's.
-			static constexpr std::uint32_t kVersionsSlot = 0, kShapeSlot = 1, kRecordingSlot = kShapeSlot + kMaxEpochs, kSlots = kRecordingSlot + kMaxEpochs;
-			// The builder's. A revision's last recording completing wakes it.
-			org::async::RevisionAssembler assembler{ kSlots, [] { WakeSnapshotBuilder(); } };
 			SealedSet sealed;
 			std::shared_ptr<const MainLayout> layout;
-			// A recording belongs to its graph build, so a new build needs a new fragment and every epoch is recorded again.
-			std::shared_ptr<const org::async::RevisionFragment> versionsFragment;
-			std::shared_ptr<const NamedVersions> versionsFragmentSet;  // the sealed set versionsFragment was made for
-			SegmentBuilds graphBuilds{};                               // RevisionInputs::dclfBuilds it was made for
-			// RevisionInputs::frameVersionsSerial it was made for. New ones make every epoch record again.
-			std::uint64_t frameVersions = ~0ull;
+			std::shared_ptr<SceneRevision> made;  // the last one assembled
 			std::uint64_t growthWaits = 0;  // makes whose set waited on a growth, since the last report
 			std::uint64_t buildWaits = 0;   // makes that sealed nothing while waiting for a graph build
 			// Makes that sealed nothing because the host no longer records on a build their inputs name (StaleInputBuild). The total paces the
 			// log lines.
 			std::uint64_t staleBuildWaits = 0, staleBuildWaitsTotal = 0;
-			std::uint64_t seals = 0, versionSets = 0, sealFailures = 0;
-			// What the last sealed revision names, which its snapshot's draws embed.
-			std::shared_ptr<const NamedVersions> revisionVersions;
-			std::shared_ptr<const MainLayout> revisionLayout;
+			std::uint64_t seals = 0, versionSets = 0, remakes = 0;  // remakes: for a dropped recording
 			struct EpochStats
 			{
 				std::uint64_t changed = 0, requested = 0, refused = 0;
@@ -94,10 +82,11 @@ namespace SceneRenderer
 			// Whether the selected revision has recordings for the graph as built now, and why not.
 			std::array<bool, kMaxEpochs> covered{};
 			std::array<NotDrawnReason, kMaxEpochs> notDrawn{};
-			/** @brief What an epoch's recordings are for: the versions, the shape, then each hosted shape. */
+			/** @brief What an epoch's recordings are for, besides the versions and builds, whose change empties the caches. */
 			struct RecordingInputs
 			{
-				std::vector<std::shared_ptr<const org::async::RevisionFragment>> fragments;
+				std::vector<EpochShape> shapes;  // its own, then each hosted epoch's
+				std::uint32_t hosted = 0;        // which epochs those are
 				org::RecordingTimestampMode timestampMode = org::RecordingTimestampMode::Off;
 				friend bool operator==(const RecordingInputs&, const RecordingInputs&) = default;
 			};
@@ -105,20 +94,24 @@ namespace SceneRenderer
 			{
 				std::uint64_t operator()(const RecordingInputs& a_inputs) const
 				{
-					std::uint64_t hash = 0xcbf29ce484222325ull ^ static_cast<std::uint64_t>(a_inputs.timestampMode);
-					for (const auto& fragment : a_inputs.fragments)
-						hash = (hash ^ static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(fragment.get()))) * 0x100000001b3ull;
-					return hash;
+					Util::Fnv1a hash;
+					hash.Mix(static_cast<std::uint64_t>(a_inputs.timestampMode));
+					hash.Mix(a_inputs.hosted);
+					for (const auto& shape : a_inputs.shapes)
+						for (const void* part : { static_cast<const void*>(shape.main.get()), static_cast<const void*>(shape.shadow.get()), static_cast<const void*>(shape.view.get()) })
+							hash.Mix(part);
+					return hash.Value();
 				}
 			};
 			// The current inputs and the last ones.
 			static constexpr std::size_t kRecordingsKept = 2;
-			// An entry's payload is the fragment its recordings resolve. The builder looks up and adds.
+			// An entry's payload is its recordings as a revision holds them, made once they are in. The builder looks up and adds.
 			using RecordingCache = ::RenderGraph::Frame::EpochRecordings::Cache<RecordingInputs, kRecordingsKept,
-				::RenderGraph::Frame::EpochRecordings::AfterDrop::AskAgain, RecordingInputsHash, std::shared_ptr<org::async::RevisionFragment>>;
+				::RenderGraph::Frame::EpochRecordings::AfterDrop::AskAgain, RecordingInputsHash, std::shared_ptr<const RevisionRecordings>>;
 			std::array<RecordingCache, kMaxEpochs> recordingCaches;
+			std::array<RecordingCache::EntryPtr, kMaxEpochs> waits;  // what made still lacks
 		} revisions;
-		/** @brief Requests not yet completed. The build point releases unsubmitted tickets for them. */
+		/** @brief Requests not yet completed. The build point releases unsubmitted tickets for them. The last one to complete wakes the builder. */
 		std::atomic<std::uint32_t> recordingsOutstanding{ 0 };
 		/** @brief What the shapes are made from, in groups hashed separately. Shapes are remade only when one moves. */
 		enum ShapesKeyGroup : std::size_t

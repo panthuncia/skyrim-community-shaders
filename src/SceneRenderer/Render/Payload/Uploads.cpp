@@ -16,6 +16,7 @@
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Readback/CountReadback.h"
 #include "SceneRenderer/Render/Readback/FoliageDemand.h"
 #include "SceneRenderer/Render/Resources/DepthPyramids.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
@@ -565,9 +566,17 @@ namespace SceneRenderer
 		a_latch.sunState = kSunTestOn;
 		a_latch.sunCascadeOffset = static_cast<std::uint32_t>(latchBlock.Offset(a_latchRun)) + MainLatchLayout::CascadeOffset();
 		a_latch.localShadowOffset = static_cast<std::uint32_t>(latchBlock.Offset(a_latchRun)) + layout.ShadowVolumeOffset();
-		DCLF::Diagnostics::Notify(DCLF::Diagnostics::CullLatchWritten{ a_latch, false });
-		if (const auto& foliage = a_commit.resources->scene->foliage)
-			foliage->demand->Commit(a_latchRun, a_latch.visibilityStamp);
+		const auto conditions = AttachedGraphConditions();
+		const auto& foliage = a_commit.resources->scene->foliage;
+		CountReadback::Words words;
+		CountReadback::Committed counts;
+		if (conditions.cpuPipeline)
+			a_commit.resources->countReadback->Drop();
+		else
+			counts = a_commit.resources->countReadback->Commit(a_latchRun, { a_latch.visibilityStamp, foliage && !conditions.interior }, words);
+		if (foliage && counts.read && counts.last.foliage)
+			foliage->demand->Note(words[kCountFoliagePoseGroupsWord]);
+		DCLF::Diagnostics::Notify(DCLF::Diagnostics::CullLatchWritten{ a_latch, false, counts.region, counts.read ? &words : nullptr });
 	}
 
 	// The bucket map that routes every colour draw. Without a plan every colour draw is dropped.
@@ -604,7 +613,7 @@ namespace SceneRenderer
 		CommitUploads uploads(commitStagedPool, adopted, &a_resources->scene->content);
 		const std::size_t latchedShape = depthOnly ? kDepthShape : kColourShape;
 		const auto revisionEpoch = EpochOfShape(ShapeKind::Main, static_cast<std::uint32_t>(latchedShape));
-		const auto revisionShape = a_revision.shape->Value<PassFrame>();
+		const auto& revisionShape = a_revision.shape.main;
 		const PassFrame& shape = *revisionShape;
 		CommitShadowInputs(depthOnly, shape, revisionEpoch);
 		static const ZBucketPlan kNoPlan;

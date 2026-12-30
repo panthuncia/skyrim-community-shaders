@@ -33,7 +33,6 @@
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include <ORGModuleServices/Async/LatestSlot.h>
-#include <ORGModuleServices/Async/RevisionAssembly.h>
 #include <ORGModuleServices/Async/SerializedTaskPump.h>
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Observe/Observation.h"

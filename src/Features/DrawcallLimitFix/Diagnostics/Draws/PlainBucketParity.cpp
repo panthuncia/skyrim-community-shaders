@@ -125,9 +125,9 @@ namespace DCLF::Diagnostics
 			return;
 		}
 		// The adopted revision's shape, which holds its buckets.
-		const auto& active = DrawsView::Get().AdoptedRevision();
+		const auto* active = DrawsView::Get().AdoptedRevision();
 		const auto epoch = Draws::EpochOfShape(Draws::ShapeKind::Main, static_cast<std::uint32_t>(kColourShape));
-		const auto shape = active ? active->Get<PassFrame>(DrawsView::Impl::SceneRevisions::kShapeSlot + epoch) : nullptr;
+		const auto shape = active ? active->shapes[epoch].main : nullptr;
 		if (!shape || !shape->plainPlan)
 			return;
 		auto& armed = state.plainBuckets.emplace();
