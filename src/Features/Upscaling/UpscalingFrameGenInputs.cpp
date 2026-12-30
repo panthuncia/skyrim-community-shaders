@@ -3,9 +3,9 @@
 #include "Features/Upscaling.h"
 #include "Snapshot/Publication.h"
 
-#include "Features/Upscaling/FrameGenController.h"
 #include "Features/Upscaling/Streamline.h"
 #include "RenderGraph/Native/FrameLimiter.h"
+#include "RenderGraph/Native/Presentation.h"
 
 void Upscaling::PrepareFrameGeneration(bool a_hudless)
 {
@@ -13,8 +13,19 @@ void Upscaling::PrepareFrameGeneration(bool a_hudless)
 	// A snapshot before the first game update (id 0) is the startup's: no gameplay yet.
 	const bool gameplay = snapshot && snapshot->id != 0 && !snapshot->menus.paused && !snapshot->menus.main && !snapshot->menus.loading;
 	auto* streamline = Streamline::GetSingleton();
-	if (GetFrameGenMethod() == FrameGenMethod::kDLSSG) {
-		FrameGen::Controller::GetSingleton()->EngageDLSSG();
+	if (FrameGenerationMethod() == FrameGen::Method::kDLSSG) {
+		// The mode goes off for a resize of the swap chain, and stays off until it is done.
+		if (!RenderGraph::Engine::Native::Presentation::Get().Resizing()) {
+			// The dynamic setting falls back to DLSS-G's own choice of multiplier where the GPU has no dynamic mode.
+			const bool dynamic = settings.dlssgDynamic;
+			const bool supported = streamline->IsDLSSGDynamicSupported();
+			(void)streamline->SetDLSSGMode({ .on = true,
+				.sizes = Streamline::Sizes::Current(),
+				.numFrames = GetFixedDLSSGMultiplier() - 1u,
+				.autoMode = dynamic && !supported,
+				.dynamic = dynamic && supported,
+				.dynamicTargetFps = dynamic ? static_cast<float>(GetTargetFrameRate()) : 0.0f });
+		}
 		if (gameplay)
 			streamline->TagDLSSGResources(a_hudless);
 	} else if (gameplay) {

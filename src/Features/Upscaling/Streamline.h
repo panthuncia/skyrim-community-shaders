@@ -20,10 +20,10 @@ public:
 	bool InitializeForNative(uint64_t a_adapterLuid);
 
 	/**
-	 * @brief After the device and before the first swap chain: unloads DLSS-G, which would otherwise attach to a swap
-	 * chain made without a presentation layer. The frame generation controller loads it again through a presentation replacement.
+	 * @brief After the device and before the first swap chain: unloads DLSS-G and FSR-FG, which would otherwise attach to a swap chain
+	 * made without a presentation layer. CompleteSwapchainTeardown loads the one a swap chain is made for.
 	 */
-	void UnloadDLSSGBeforeFirstSwapchain();
+	void UnloadFrameGenBeforeFirstSwapchain();
 
 	/** @brief The interposer CS loaded (an HMODULE), after InitializeForNative. Null before or without it. */
 	[[nodiscard]] void* InterposerModule() const;
@@ -86,9 +86,10 @@ public:
 	/** @brief Prepares FSR frame generation independently of the active upscaler. a_hudless: the frame's hudless colour was copied. */
 	void EvaluateFSRFrameGen(bool a_hudless);
 
-	[[nodiscard]] bool SetFSRFrameGen(bool a_enable, bool a_hdr);
-
-	/** @brief Gives FSR frame generation the pacing for a frame rate that the limiter holds, or for one it does not. Render thread, each frame. */
+	/**
+	 * @brief Gives FSR frame generation the pacing for a frame rate that the limiter holds, or for one it does not. Render thread, each
+	 * frame that presents into its swap chain.
+	 */
 	void UpdateFSRFrameGenPacing(bool a_limiterHoldsRate);
 
 	void CaptureFSRFrameGenState();
@@ -133,6 +134,8 @@ public:
 	};
 	/** @brief False when DLSS-G is not loaded or refuses. Its numFrames is limited to what the GPU can do. */
 	bool SetDLSSGMode(DLSSGMode a_mode);
+	/** @brief Render thread, each frame that presents into DLSS-G's swap chain: its first options for that swap chain, the mode off. */
+	void EnsureDLSSGOptions();
 
 	/** @brief Establishes the Streamline frame ID at render-frame start. */
 	void BeginRenderFrame();
@@ -152,16 +155,6 @@ public:
 	[[nodiscard]] bool IsDLSSGVsyncSupported() const;
 	[[nodiscard]] bool IsDLSSGDynamicSupported() const;
 
-	/** @brief The load states wanted are applied at the next swap chain change (CompleteSwapchainTeardown). */
-	void SetDLSSGDesiredLoaded(bool a_loaded);
-	[[nodiscard]] bool IsDLSSGLoaded() const;
-	[[nodiscard]] bool IsDLSSGLoadSettled() const;
-
-	void SetFSRFGDesiredLoaded(bool a_loaded);
-	[[nodiscard]] bool IsFSRFGLoaded() const;
-	[[nodiscard]] bool IsFSRFGLoadSettled() const;
-	[[nodiscard]] bool IsFSRFGPresentOwner() const;
-
 	/** @brief Tags DLSS-G's inputs for the frame, or passthrough. a_hudless: the frame's hudless colour was copied. */
 	void TagDLSSGResources(bool a_hudless);
 
@@ -169,10 +162,10 @@ public:
 	[[nodiscard]] bool EnsureDLSSGPresentTag();
 
 	/**
-	 * @brief Turns DLSS-G's mode off before the swap chain is replaced or resized, as Streamline asks. The controller
-	 * turns it on again once the new swap chain is adopted. Render thread.
+	 * @brief Turns DLSS-G's mode off before the swap chain is replaced (a_replaced) or resized, as Streamline asks. PrepareFrameGeneration
+	 * turns it on again. Render thread.
 	 */
-	void TurnDLSSGOffBeforeSwapchainChange();
+	void TurnDLSSGOffBeforeSwapchainChange(bool a_replaced);
 	/** @brief FSR-FG counterpart: passes frames through when the render pass prepared none. */
 	bool EnsureFSRFGPresentState();
 
@@ -183,11 +176,11 @@ public:
 	static void NoteFrameGenSkip(const char* a_reason);
 
 	/**
-	 * @brief Runs between a swap chain's destruction and the next one's creation: FFX's swap chain teardown and the frame
-	 * generation features' load changes, which Streamline allows only while no swap chain exists. A feature loads only for a swap
-	 * chain made for its method, a_madeFor.
+	 * @brief Runs between a swap chain's destruction and the next one's creation, when alone Streamline allows a frame generation plugin's
+	 * load change: loads the plugin of a_method, for which the next swap chain is made, and unloads the other. a_hdr: that swap chain is
+	 * HDR10. False when a plugin refuses. Submission thread.
 	 */
-	static bool CompleteSwapchainTeardown(FrameGen::Method a_madeFor);
+	bool CompleteSwapchainTeardown(FrameGen::Method a_method, bool a_hdr);
 
 private:
 	Streamline() = default;

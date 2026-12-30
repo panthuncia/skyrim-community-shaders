@@ -34,33 +34,24 @@ namespace StreamlineDetail
 
 namespace
 {
-	bool ReconcileFgFeatureLoad(sl::Feature a_feature, std::atomic<bool>& a_desired, std::atomic<bool>& a_current, bool a_mayLoad)
+	bool Loaded(FrameGen::Method a_method)
 	{
-		const bool want = a_desired.load(std::memory_order_acquire);
-		if (want == a_current.load(std::memory_order_acquire))
+		return g_loadedGenerator.load(std::memory_order_acquire) == a_method;
+	}
+
+	/** @brief kNone does nothing. */
+	bool SetLoaded(FrameGen::Method a_method, bool a_loaded)
+	{
+		if (a_method == FrameGen::Method::kNone)
 			return true;
-		// The next swap chain is not made for this feature. The request that wants it loads it.
-		if (want && !a_mayLoad)
-			return true;
-		if (!g_sl.slSetFeatureLoaded || g_sl.slSetFeatureLoaded(a_feature, want) != sl::Result::eOk)
-			return false;
-		a_current.store(want, std::memory_order_release);
-		if (a_feature == sl::kFeatureFSR_G && !want)
-			g_fsrfgOwnsPresent.store(false, std::memory_order_release);
-		// Nothing calls these while they are loaded: the surface is not ready and the mode is off.
-		if (want && a_feature == sl::kFeatureFSR_G)
-			(void)cs_FindFSRFrameGenFunctions();
-		// DLSS-G's options and state calls are made unchecked from here on.
-		if (want && a_feature == sl::kFeatureDLSS_G)
-			return cs_FindDLSSGFunctions();
-		return true;
+		const sl::Feature feature = a_method == FrameGen::Method::kDLSSG ? sl::kFeatureDLSS_G : sl::kFeatureFSR_G;
+		return g_sl.slSetFeatureLoaded && g_sl.slSetFeatureLoaded(feature, a_loaded) == sl::Result::eOk;
 	}
 }
 
 void Streamline::CaptureDLSSGPresentState()
 {
-	if (!initialized || !featureDLSSG ||
-		!g_dlssgCurrentlyLoaded.load(std::memory_order_acquire) || !g_sl.DlssgOn())
+	if (!Loaded(FrameGen::Method::kDLSSG) || !g_sl.DlssgOn())
 		return;
 	sl::DLSSGState state{};
 	if (g_sl.slDLSSGGetState(g_sl.viewport, state, nullptr) == sl::Result::eOk) {
@@ -227,8 +218,7 @@ void Streamline::EvaluateFSRFrameGen(bool a_hudless)
 bool Streamline::EnsureFSRFGPresentState()
 {
 	// Says when a frame prepared no inputs. A present that finds nothing prepared passes the frame through.
-	if (!initialized || !featureFSRFG ||
-		!g_fsrfgCurrentlyLoaded.load(std::memory_order_acquire))
+	if (!Loaded(FrameGen::Method::kFSR))
 		return false;
 
 	const bool prepared = g_sl.fsrfgPreparedThisFrame.load(std::memory_order_acquire);
@@ -245,7 +235,7 @@ bool Streamline::EnsureFSRFGPresentState()
 bool Streamline::SetDLSSGMode(DLSSGMode a_mode)
 {
 	// The options entry point must not be called while DLSS-G is runtime-unloaded.
-	if (!initialized || !featureDLSSG || !g_dlssgCurrentlyLoaded.load(std::memory_order_acquire))
+	if (!Loaded(FrameGen::Method::kDLSSG))
 		return false;
 
 	// Clamp the requested multiplier to the reported hardware limit.
@@ -294,6 +284,13 @@ bool Streamline::SetDLSSGMode(DLSSGMode a_mode)
 	return true;
 }
 
+void Streamline::EnsureDLSSGOptions()
+{
+	// A plugin that refuses them cannot be switched on, or off before the next change.
+	if (!g_sl.dlssgMode && !SetDLSSGMode({ .sizes = Sizes::Current() }))
+		RenderGraph::Fatal("frame generation", "DLSS-G refused its options for a new swap chain");
+}
+
 namespace
 {
 	/**
@@ -314,49 +311,37 @@ namespace
 	// small. This is AMD's tuning set A (ffx_api_types.h), which gets back to full speed within a second or two.
 	constexpr FSRPacing kPacingFree{ 0.75f, 0.1f };
 
-	std::atomic<bool> g_fsrColorHDR{ false };
-	std::atomic<bool> g_fsrPacedAtLimit{ false };
-
-	sl::Result ApplyFSROptions(bool a_enable, bool a_hdr, const FSRPacing& a_pacing)
+	/**
+	 * @brief The options that change while FSR-FG is loaded. The submission thread writes them between two swap chains, the render thread
+	 * only while its frames present into FSR-FG's (Presentation::FrameMethod), so the two never overlap.
+	 */
+	struct
 	{
+		bool hdr = false;
+		bool atLimit = false;
+	} g_fsrOptions;
+
+	sl::Result ApplyFSROptions(bool a_enable)
+	{
+		const auto& pacing = g_fsrOptions.atLimit ? kPacingAtLimit : kPacingFree;
 		sl::FSRFrameGenOptions options{};
 		options.enabled = a_enable ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-		options.colorBuffersHDR = a_hdr ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-		options.pacingSafetyMarginMs = a_pacing.safetyMarginMs;
-		options.pacingVarianceFactor = a_pacing.varianceFactor;
-		// CS replaces the swap chain itself (NativePresenter).
+		options.colorBuffersHDR = g_fsrOptions.hdr ? sl::Boolean::eTrue : sl::Boolean::eFalse;
+		options.pacingSafetyMarginMs = pacing.safetyMarginMs;
+		options.pacingVarianceFactor = pacing.varianceFactor;
+		// CS replaces the swap chain itself (Presentation).
 		options.hostRecreatesSwapchain = sl::Boolean::eTrue;
-		return g_sl.slFSRFrameGenerationSetOptions(g_sl.viewport, options);
+		const sl::Result result = g_sl.slFSRFrameGenerationSetOptions(g_sl.viewport, options);
+		if (result != sl::Result::eOk)
+			logger::error("[Streamline] slFSRFrameGenerationSetOptions failed (result {})", static_cast<int>(result));
+		return result;
 	}
 }
 
 void Streamline::UpdateFSRFrameGenPacing(bool a_limiterHoldsRate)
 {
-	if (a_limiterHoldsRate == g_fsrPacedAtLimit.load(std::memory_order_relaxed) || !g_fsrfgOwnsPresent.load(std::memory_order_acquire) ||
-		!g_fsrfgCurrentlyLoaded.load(std::memory_order_acquire))
-		return;
-	if (ApplyFSROptions(true, g_fsrColorHDR.load(std::memory_order_acquire), a_limiterHoldsRate ? kPacingAtLimit : kPacingFree) == sl::Result::eOk)
-		g_fsrPacedAtLimit.store(a_limiterHoldsRate, std::memory_order_relaxed);
-}
-
-bool Streamline::SetFSRFrameGen(bool a_enable, bool a_hdr)
-{
-	// The caller retries until the runtime-loaded plugin accepts the option.
-	if (!initialized || !featureFSRFG || !g_sl.slFSRFrameGenerationSetOptions || !g_fsrfgCurrentlyLoaded.load(std::memory_order_acquire))
-		return false;
-
-	const sl::Result res = ApplyFSROptions(a_enable, a_hdr, g_fsrPacedAtLimit.load(std::memory_order_relaxed) ? kPacingAtLimit : kPacingFree);
-	if (res != sl::Result::eOk) {
-		logger::error("[Streamline] slFSRFrameGenerationSetOptions failed (result {})", static_cast<int>(res));
-		return false;
-	}
-	g_fsrColorHDR.store(a_hdr, std::memory_order_release);
-	g_fsrfgOwnsPresent.store(a_enable, std::memory_order_release);
-	if (!a_enable)
-		g_sl.frameGenerationMultiplier.store(1, std::memory_order_release);
-	logger::info("[Streamline] FSR frame generation {} (colorBuffersHDR={})",
-		a_enable ? "enabled" : "disabled", a_hdr);
-	return true;
+	if (std::exchange(g_fsrOptions.atLimit, a_limiterHoldsRate) != a_limiterHoldsRate)
+		(void)ApplyFSROptions(true);
 }
 
 void Streamline::CaptureFSRFrameGenState()
@@ -399,8 +384,7 @@ uint64_t Streamline::GetTotalPresentedFrames() const
 void Streamline::QueryDLSSGCapabilities()
 {
 	// Streamline requires this state query on the present thread.
-	if (!initialized || !featureDLSSG ||
-		!g_dlssgCurrentlyLoaded.load(std::memory_order_acquire))
+	if (!Loaded(FrameGen::Method::kDLSSG))
 		return;
 	if (g_sl.dlssgMaxFramesToGenerate.load(std::memory_order_acquire) != 0u)
 		return;
@@ -494,8 +478,7 @@ void Streamline::ClearDLSSGTags()
 bool Streamline::EnsureDLSSGPresentTag()
 {
 	// Supply passthrough tags when the render pass did not provide interpolation inputs.
-	if (!initialized || !featureDLSSG ||
-		!g_dlssgCurrentlyLoaded.load(std::memory_order_acquire))
+	if (!Loaded(FrameGen::Method::kDLSSG))
 		return false;
 	// Also logs where TagDLSSGResources was never called (paused, a menu is open, or the presenter was not ready).
 	const bool hadRealTags = g_sl.dlssgTaggedThisFrame;
@@ -511,70 +494,46 @@ bool Streamline::EnsureDLSSGPresentTag()
 	return hadRealTags;
 }
 
-bool Streamline::CompleteSwapchainTeardown(FrameGen::Method a_madeFor)
+bool Streamline::CompleteSwapchainTeardown(FrameGen::Method a_method, bool a_hdr)
 {
+	using FrameGen::Method;
 	// The render thread turned DLSS-G's mode off before it asked for this change (TurnDLSSGOffBeforeSwapchainChange), and its mode
 	// fields are not touched here.
 	g_sl.dlssgCloneTagsPrimed.store(false, std::memory_order_release);
+	g_sl.frameGenerationMultiplier.store(1, std::memory_order_release);
 
-	if (g_fsrfgCurrentlyLoaded.load(std::memory_order_acquire)) {
-		const bool releaseFeatureContext = !g_fsrfgDesiredLoaded.load(std::memory_order_acquire);
-		if (!g_sl.slFSRFrameGenerationCompleteSwapchainTeardown)
-			g_fsrfgCurrentlyLoaded.store(false, std::memory_order_release);
-		else if (!g_sl.slFSRFrameGenerationCompleteSwapchainTeardown(releaseFeatureContext))
+	const Method loaded = g_loadedGenerator.load(std::memory_order_acquire);
+	const bool leaves = loaded != a_method;
+	if (loaded == Method::kFSR) {
+		// Off first: DLSS-G does not attach to a swap chain made while they are on.
+		if (leaves && ApplyFSROptions(false) != sl::Result::eOk)
+			return false;
+		if (!g_sl.slFSRFrameGenerationCompleteSwapchainTeardown(leaves))
 			return false;
 	}
-
-	const bool dlssgReconciled = ReconcileFgFeatureLoad(
-		sl::kFeatureDLSS_G, g_dlssgDesiredLoaded, g_dlssgCurrentlyLoaded, a_madeFor == FrameGen::Method::kDLSSG);
-	const bool fsrfgReconciled = ReconcileFgFeatureLoad(
-		sl::kFeatureFSR_G, g_fsrfgDesiredLoaded, g_fsrfgCurrentlyLoaded, a_madeFor == FrameGen::Method::kFSR);
-	return dlssgReconciled && fsrfgReconciled;
+	if (leaves) {
+		if (!SetLoaded(loaded, false))
+			return false;
+		g_loadedGenerator.store(Method::kNone, std::memory_order_release);
+		if (!SetLoaded(a_method, true))
+			return false;
+		g_loadedGenerator.store(a_method, std::memory_order_release);
+		logger::info("[Streamline] frame generation plugin: {} (was {})", FrameGen::Name(a_method), FrameGen::Name(loaded));
+	}
+	// sl.fsr_g wraps the swap chain made while its options are on, with their colour space.
+	g_fsrOptions.hdr = a_hdr;
+	return a_method != Method::kFSR || ApplyFSROptions(true) == sl::Result::eOk;
 }
 
-void Streamline::TurnDLSSGOffBeforeSwapchainChange()
+void Streamline::TurnDLSSGOffBeforeSwapchainChange(bool a_replaced)
 {
-	if (!initialized || !featureDLSSG || !g_dlssgCurrentlyLoaded.load(std::memory_order_acquire) || !g_sl.DlssgOn())
-		return;
 	// Streamline asks for the mode off before any swap chain change. The presents already queued take it, then the change runs.
-	if (!SetDLSSGMode({ .sizes = g_sl.dlssgMode->sizes }))
-		RenderGraph::Fatal("frame generation", "DLSS-G refused its mode off before a swap chain change");
-	logger::info("[Streamline] DLSS-G mode off before a swap chain change");
-}
-
-void Streamline::SetDLSSGDesiredLoaded(bool a_loaded)
-{
-	g_dlssgDesiredLoaded.store(a_loaded, std::memory_order_release);
-}
-
-bool Streamline::IsDLSSGLoaded() const
-{
-	return g_dlssgCurrentlyLoaded.load(std::memory_order_acquire);
-}
-
-bool Streamline::IsDLSSGLoadSettled() const
-{
-	return g_dlssgDesiredLoaded.load(std::memory_order_acquire) ==
-	       g_dlssgCurrentlyLoaded.load(std::memory_order_acquire);
-}
-
-void Streamline::SetFSRFGDesiredLoaded(bool a_loaded)
-{
-	g_fsrfgDesiredLoaded.store(a_loaded, std::memory_order_release);
-}
-
-bool Streamline::IsFSRFGLoaded() const
-{
-	return g_fsrfgCurrentlyLoaded.load(std::memory_order_acquire);
-}
-
-bool Streamline::IsFSRFGLoadSettled() const
-{
-	return g_fsrfgDesiredLoaded.load(std::memory_order_acquire) ==
-	       g_fsrfgCurrentlyLoaded.load(std::memory_order_acquire);
-}
-
-bool Streamline::IsFSRFGPresentOwner() const
-{
-	return g_fsrfgOwnsPresent.load(std::memory_order_acquire);
+	if (g_sl.DlssgOn()) {
+		if (!SetDLSSGMode({ .sizes = g_sl.dlssgMode->sizes }))
+			RenderGraph::Fatal("frame generation", "DLSS-G refused its mode off before a swap chain change");
+		logger::info("[Streamline] DLSS-G mode off before a swap chain change");
+	}
+	// A new swap chain gets options of its own (EnsureDLSSGOptions).
+	if (a_replaced)
+		g_sl.dlssgMode.reset();
 }

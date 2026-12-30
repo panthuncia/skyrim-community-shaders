@@ -20,6 +20,7 @@
 #include "RenderGraph/Native/ParkGate.h"
 #include "RenderGraph/Native/PluginPresents.h"
 #include "RenderGraph/Native/PresentTrace.h"
+#include "RenderGraph/Native/Presentation.h"
 #include "RenderGraph/Native/SceneClient.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Scheduling/EngineTrace.h"
@@ -556,9 +557,11 @@ namespace RenderGraph::Engine::Native::RenderThread
 		{
 			const StallProbe::RenderScope probe(StallProbe::RenderPart::Pace);
 			const auto paceStart = std::chrono::steady_clock::now();
-			Native::PacePresent();
-			if (FrameAnchors::IsRenderOwner())
+			// A frame's first call comes before its thread takes rendering over.
+			if (FrameAnchors::IsRenderOwner()) {
+				Presentation::Get().Pace(FreeSlice::On());
 				RenderGraphRuntime::Get().WaitFrameSlot(FrameClock::BeginFrame() + 1);
+			}
 			const double waitedMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - paceStart).count();
 			FrameTiming::AddWaitMs(waitedMs);
 			PresentTrace::Current().gpuWaitMs = static_cast<float>(waitedMs);
@@ -709,7 +712,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			return;
 		const auto width = static_cast<std::uint32_t>(size), height = static_cast<std::uint32_t>(size >> 32);
 		if (Targets::Resize(width, height))
-			ResizeSwapChain(width, height);
+			Presentation::Get().ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN);
 	}
 
 	void OnAdopted()

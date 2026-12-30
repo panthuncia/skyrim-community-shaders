@@ -282,7 +282,7 @@ bool Streamline::Initialize()
 	// CS_STREAMLINE_DLSS=0 leaves DLSS and DLSS-G out.
 	const bool dlssAllowed = ::Switches::Value("CS_STREAMLINE_DLSS") != "0";
 	const bool dlssRequested = dlssAllowed && !otherVendor;
-	// DLSS-G is unloaded again before the first swap chain (UnloadDLSSGBeforeFirstSwapchain), but slInit must load it so the device
+	// DLSS-G is unloaded again before the first swap chain (UnloadFrameGenBeforeFirstSwapchain), but slInit must load it so the device
 	// takes its extensions and queues.
 	std::vector<sl::Feature> featuresToLoad = { sl::kFeatureFSR, sl::kFeatureXeSS };
 	if (!fsrfgLacksQueues)
@@ -375,16 +375,18 @@ void Streamline::ReadAdapterVendor()
 	isRTXBelow40Series = isNvidiaGPU && desc.DeviceId < kFirstAdaDeviceID;
 }
 
-void Streamline::UnloadDLSSGBeforeFirstSwapchain()
+void Streamline::UnloadFrameGenBeforeFirstSwapchain()
 {
-	if (!initialized || !std::ranges::contains(loadedFeatures, sl::kFeatureDLSS_G))
+	if (!initialized)
 		return;
-	// Not supported on this adapter: Streamline refuses the change, and the plugin never attaches.
-	const sl::Result result = g_sl.slSetFeatureLoaded ? g_sl.slSetFeatureLoaded(sl::kFeatureDLSS_G, false) : sl::Result::eErrorMissingOrInvalidAPI;
-	g_dlssgDesiredLoaded.store(false, std::memory_order_release);
-	g_dlssgCurrentlyLoaded.store(false, std::memory_order_release);
-	logger::info("[Streamline] DLSS-G unloaded before the native device's first swap chain (result {}); it loads again at a presentation replacement",
-		static_cast<int>(result));
+	for (const sl::Feature generator : { sl::kFeatureDLSS_G, sl::kFeatureFSR_G }) {
+		if (!std::ranges::contains(loadedFeatures, generator))
+			continue;
+		// Not supported on this adapter: Streamline refuses the change, and the plugin never attaches.
+		const sl::Result result = g_sl.slSetFeatureLoaded ? g_sl.slSetFeatureLoaded(generator, false) : sl::Result::eErrorMissingOrInvalidAPI;
+		logger::info("[Streamline] {} unloaded before the native device's first swap chain (result {}); it loads again for a swap chain of its own",
+			generator == sl::kFeatureDLSS_G ? "DLSS-G" : "FSR-FG", static_cast<int>(result));
+	}
 }
 
 void* Streamline::InterposerModule() const
@@ -427,19 +429,15 @@ void Streamline::SetNativeDevice(void* a_vkPhysicalDevice, bool a_mutableDescrip
 	}
 	featureXeSS = featureXeSS && cs_FindFunction(sl::kFeatureXeSS, "slXeSSSetOptions", g_sl.slXeSSSetOptions);
 	featureFSR = supported(sl::kFeatureFSR) && cs_FindFunction(sl::kFeatureFSR, "slFSRSetOptions", g_sl.slFSRSetOptions);
+	// The frame generation functions resolve while their plugins are unloaded (UnloadFrameGenBeforeFirstSwapchain). The plugins stay
+	// unloaded until a swap chain is made for them (CompleteSwapchainTeardown).
 	featureFSRFG = supported(sl::kFeatureFSR_G) && cs_FindFSRFrameGenFunctions();
-	// The functions resolve while the plugin is unloaded (UnloadDLSSGBeforeFirstSwapchain). It stays unloaded until the controller
-	// loads it at a presentation replacement.
 	featureDLSSG = dlssgHardware && supported(sl::kFeatureDLSS_G) && cs_FindDLSSGFunctions();
 	if (!featureDLSSG && !IsOtherVendorGPU())
 		logger::info("[Streamline] DLSS-G unsupported on the native device: {}", !dlssgHardware ? "no optical flow hardware on its adapter" :
 																				 !std::ranges::contains(loadedFeatures, sl::kFeatureDLSS_G) ?
 																								  "not loaded (CS_STREAMLINE_DLSS or CS_STREAMLINE_REFLEX)" :
 																								  "Streamline refused it on this adapter, or its functions are missing");
-	if (featureFSRFG) {
-		g_fsrfgDesiredLoaded.store(true, std::memory_order_release);
-		g_fsrfgCurrentlyLoaded.store(true, std::memory_order_release);
-	}
 	logger::info("[Streamline] native device feature support: DLSS={} Reflex={} FSR={} XeSS={} FSR-G={} DLSS-G={}; NVIDIA {}",
 		featureDLSS, featureReflex, featureFSR, featureXeSS, featureFSRFG, featureDLSSG, isNvidiaGPU);
 }

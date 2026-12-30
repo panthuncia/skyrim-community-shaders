@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Feature.h"
+#include "RenderGraph/Frame/PresentationConfig.h"
 #include "Utils/Setting.h"
 #include <array>
 #include <atomic>
@@ -148,6 +149,8 @@ public:
 
 	/** @brief What the feature decided and from what, for a diagnostic capture. Render thread. */
 	std::string DescribeState() const;
+	/** @brief The same for frame generation: the method wanted, the frame's, and the swap chain it waits for. */
+	std::string DescribeFrameGeneration() const;
 	virtual void PostPostLoad() override;
 	virtual void SetupResources() override;
 	/** @brief Asks for frame generation's presentation once HDR Display has written the colour space. */
@@ -170,10 +173,9 @@ public:
 	void ConfigureUpscaling(std::array<float, 2>& a_jitter);
 	/** @brief Queues the frame's evaluate. False when the upscaler skips the frame. Render thread. */
 	bool Upscale();
-	/** @brief Frame generation is selected and its presenter's surface is ready for this frame's inputs. */
-	bool IsFrameGenerationActive() const;
-	/** @brief Frame generation is selected and can run, whether or not a presentation replacement is still in flight. */
-	bool IsFrameGenerationSelected() const;
+	/** @brief The method whose swap chain the frame presents into. None while a new swap chain is on its way. Any thread. */
+	FrameGen::Method FrameGenerationMethod() const;
+	bool IsFrameGenerationActive() const { return FrameGenerationMethod() != FrameGen::Method::kNone; }
 
 	/** @brief DLSS-G generates (a_dlssg) and reports that vertical sync is not usable meanwhile (SL-VSYNC-011): the setting is ignored. */
 	[[nodiscard]] static bool IsVsyncForcedOff(bool a_dlssg);
@@ -233,7 +235,11 @@ public:
 
 private:
 	void BeginRenderFrame();
-	/** @brief Hands the frame's inputs to the selected frame generation. a_hudless: the frame's hudless colour was copied. */
+	/** @brief The method the settings choose, none when the GPU has none. */
+	FrameGen::Method WantedFrameGeneration() const;
+	/** @brief Tells the swap chain's owner which frame generation and vsync it is to be made for. Render thread. */
+	void WantPresentation();
+	/** @brief Hands the frame's inputs to the frame generation that runs. a_hudless: the frame's hudless colour was copied. */
 	void PrepareFrameGeneration(bool a_hudless);
 
 	// Whether the last present carried interpolation inputs.

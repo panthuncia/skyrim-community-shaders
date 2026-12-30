@@ -258,7 +258,7 @@ A call the handle does not answer fails and is logged with the caller.
 
 ### Present
 
-`Native::Present` runs at the end of CS's present chain. OMS's `Presenter` copies the finished back buffer into the swap chain image and presents it.
+`Presentation::Present` runs at the end of CS's present chain. OMS's `Presenter` copies the finished back buffer into the swap chain image and presents it.
 Both go through the submission thread, behind the frame's epochs, so the copy follows the frame's last write by queue order. On D3D12 it first waits
 for the swap chain's frame-latency object, because D3D12's Present does not wait for it.
 

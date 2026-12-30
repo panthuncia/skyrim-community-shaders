@@ -82,7 +82,7 @@ namespace StreamlineDetail
 		// The options Reflex last accepted: mode, frame limit in microseconds, markers.
 		std::optional<std::tuple<sl::ReflexMode, uint32_t, bool>> reflexOptions;
 
-		// The mode DLSS-G last accepted. The render thread's alone.
+		// The mode DLSS-G last accepted for its swap chain. The render thread's alone.
 		std::optional<Streamline::DLSSGMode> dlssgMode;
 		bool DlssgOn() const { return dlssgMode && dlssgMode->on; }
 		std::atomic<uint32_t> dlssgMaxFramesToGenerate = 0;
@@ -106,12 +106,9 @@ namespace StreamlineDetail
 
 	inline SLState g_sl;
 
-	// Feature load changes are applied only while the swapchain is torn down.
-	inline std::atomic<bool> g_dlssgDesiredLoaded{ false };
-	inline std::atomic<bool> g_dlssgCurrentlyLoaded{ false };
-	inline std::atomic<bool> g_fsrfgDesiredLoaded{ false };
-	inline std::atomic<bool> g_fsrfgCurrentlyLoaded{ false };
-	inline std::atomic<bool> g_fsrfgOwnsPresent{ false };
+	// The frame generation plugin that is loaded. It changes only between two swap chains, on the submission thread
+	// (CompleteSwapchainTeardown).
+	inline std::atomic<FrameGen::Method> g_loadedGenerator{ FrameGen::Method::kNone };
 
 	// The last frame whose common constants were set on viewport 0. DLSS-G reads them, and Streamline wants them once a frame.
 	inline std::atomic<uint32_t> g_viewport0ConstantsFrame{ UINT32_MAX };
@@ -139,7 +136,7 @@ namespace StreamlineDetail
 
 	// StreamlineFrameGen.cpp
 
-	/** @brief Whether DLSS-G gave all its functions. They are asked for at each load. */
+	/** @brief Whether DLSS-G gave all its functions. */
 	bool cs_FindDLSSGFunctions();
 	/** @brief FSR-FG's counterpart. */
 	bool cs_FindFSRFrameGenFunctions();

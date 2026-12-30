@@ -37,6 +37,7 @@
 #include "RenderGraph/Native/FreeSlice.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/PluginPresents.h"
+#include "RenderGraph/Native/Presentation.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "ShaderCache.h"
 #include "State.h"
@@ -58,7 +59,6 @@
 #include "Features/ScreenshotFeature.h"
 #include "Features/SkySync.h"
 #include "Features/Upscaling.h"
-#include "Features/Upscaling/NativePresenter.h"
 #include "Features/Upscaling/Streamline.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameAnchorsHost.h"
@@ -374,7 +374,7 @@ struct IDXGISwapChain_Present
 			up.PublishPacing();
 			if (up.loaded) {
 				SyncInterval = up.EffectiveVsync() ? 1u : 0u;
-				if (up.IsFrameGenerationActive() && up.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG)
+				if (up.FrameGenerationMethod() == FrameGen::Method::kDLSSG)
 					Streamline::GetSingleton()->QueryDLSSGCapabilities();
 			}
 		}
@@ -456,7 +456,7 @@ struct IDXGISwapChain_Present
 		if (DrawcallLimitFix::PresentsHeld() && !globals::features::upscaling.IsFrameGenerationActive()) {
 			// A load without a loading menu: the previous frame stays on screen until Drawcall Limit Fix draws the new objects.
 			// Not with frame generation, which presents itself.
-			FrameGen::NativePresenter::Get().HoldPresent();
+			RenderGraph::Engine::Native::Presentation::Get().Hold();
 			// Other plugins go on drawing into their own textures.
 			RenderGraph::Engine::Tripwire::ForeignDraws::RunHeldPresent();
 		} else {
@@ -475,7 +475,7 @@ struct IDXGISwapChain_Present
 		if (RenderGraph::Engine::Native::PluginPresents::PassesHooks()) {
 			// Other plugins' hooks run on the game thread, so this present goes past them.
 			RenderGraph::Engine::Native::PluginPresents::NotePresent();
-			return RenderGraph::Engine::Native::Present(a_syncInterval, a_flags);
+			return RenderGraph::Engine::Native::Presentation::Get().Present(a_syncInterval, a_flags);
 		}
 		// The plugin's hook may also draw from its PostDisplay hooks, on the main thread.
 		const auto serial = RenderGraph::Engine::Tripwire::ForeignDraws::SerializeForeignHook(reinterpret_cast<const void*>(func.address()));
@@ -860,13 +860,13 @@ namespace Hooks
 				break;
 			case WM_DISPLAYCHANGE:
 				// Windows' HDR switch sends it too.
-				FrameGen::NativePresenter::Get().NoteOutputChanged();
+				RenderGraph::Engine::Native::Presentation::Get().NoteOutputChanged();
 				break;
 			case WM_WINDOWPOSCHANGED:
 				{
 					static HMONITOR s_monitor = nullptr;
 					if (const HMONITOR monitor = ::MonitorFromWindow(a_hwnd, MONITOR_DEFAULTTONEAREST); std::exchange(s_monitor, monitor) != monitor)
-						FrameGen::NativePresenter::Get().NoteOutputChanged();
+						RenderGraph::Engine::Native::Presentation::Get().NoteOutputChanged();
 				}
 				break;
 			case WM_ENTERSIZEMOVE:

@@ -13,12 +13,11 @@
 #include "Menu.h"
 #include "PostProcessing.h"
 #include "RenderGraph/Frame/Variables.h"
+#include "RenderGraph/Native/Presentation.h"
 #include "ScreenshotFeature.h"
 #include "ShaderCache.h"
 #include "State.h"
 #include "Upscaling.h"
-#include "Upscaling/NativePresenter.h"
-#include "Upscaling/PresentationRevision.h"
 #include "Util.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
@@ -226,7 +225,7 @@ void HDRDisplay::DiagnoseHostHdr()
 		return;
 	hostSnap = wine.snap;
 	hostWaylandSocket = wine.waylandSocket;
-	const auto hdr10 = FrameGen::NativePresenter::Get().OutputTakesHdr10();
+	const auto hdr10 = RenderGraph::Engine::Native::Presentation::Get().OutputTakesHdr10();
 	if (hdr10.value_or(false))
 		hostHdr = HostHdr::kOutputTakesHdr10;
 	else if (wine.gamescope)
@@ -660,13 +659,13 @@ namespace
 	void RaiseHdrVariable(bool a_enableHDR, std::string_view a_writer)
 	{
 		namespace Vars = RenderGraph::Frame::Vars;
-		const bool shown = a_enableHDR && FrameGen::NativePresenter::Get().OutputTakesHdr10().value_or(false);
+		const bool shown = a_enableHDR && RenderGraph::Engine::Native::Presentation::Get().OutputTakesHdr10().value_or(false);
 		static bool s_withheld = false;
 		if (const bool withheld = a_enableHDR && !shown; std::exchange(s_withheld, withheld) != withheld)
 			logger::info("[HDR] {}", withheld ? "HDR is on, but the display does not take HDR10: the frame is SDR" : a_enableHDR ? "the display takes HDR10 again" :
 																																   "HDR is off");
 		Vars::Set(Vars::HdrEnabled(), shown, a_writer);
-		FrameGen::PresentationRevision::SetHdr(shown, a_writer);
+		RenderGraph::Engine::Native::Presentation::Get().WantHdr(shown);
 	}
 }
 
