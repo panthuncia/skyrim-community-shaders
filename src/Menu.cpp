@@ -789,7 +789,7 @@ void Menu::Init()
 		logger::warn("Menu::Init() - Failed to load UI icons. Will fallback to text buttons");
 	}
 
-	Util::CursorLoader::Load(*this);
+	pendingCursorReload = true;
 
 	// Detours must land before any feature draws, and this is the first guaranteed render-thread
 	// point; Install logs its own failure and leaves the interceptor inert.

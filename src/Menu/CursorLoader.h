@@ -16,17 +16,11 @@ namespace Util::CursorLoader
 	void MigrateLegacyCursorSettings(Menu::ThemeSettings& theme);
 
 	/**
-	 * @brief Loads the custom cursors at once, for the menu's setup.
-	 *
-	 * Each ImGui cursor type's image comes from the active theme directory, the
-	 * directory of the theme the image came from (SourceTheme) or the shared
-	 * cursors directory. Does nothing if custom cursors are disabled in the theme.
-	 */
-	void Load(Menu& menu);
-
-	/**
-	 * @brief Render thread, between ImGui frames. Reads the cursors again on a worker when pending asks for it, clears pending, and
+	 * @brief Render thread, between ImGui frames. Reads the cursors on a worker when pending asks for it, clears pending, and
 	 * swaps them once they are read. The menu shows the last ones until then, and none as soon as custom cursors are off.
+	 *
+	 * Each ImGui cursor type's image comes from the active theme directory, the directory of the theme the image came from
+	 * (SourceTheme) or the shared cursors directory.
 	 */
 	void UpdateReload(Menu& menu, bool& pending);
 
