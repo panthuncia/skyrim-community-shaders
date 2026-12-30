@@ -72,11 +72,9 @@ bool CSEditor::HasWidgetJsonFiles()
 void CSEditor::TakeFormEdits()
 {
 	const auto changedKeys = FormEditSources::TakeFiles();
-	// Without widgets yet, SetupResources takes the documents.
-	if (!changedKeys || !s_resourcesInitialized)
-		return;
-	EditorWindow::GetSingleton()->ReloadFormEdits(*changedKeys);
-	FormEditSources::DropDocuments();
+	// Without widgets yet, SetupResources loads them.
+	if (changedKeys && s_resourcesInitialized)
+		EditorWindow::GetSingleton()->ReloadFormEdits(*changedKeys);
 }
 
 bool CSEditor::ShouldPreloadEditorResources()
@@ -85,7 +83,7 @@ bool CSEditor::ShouldPreloadEditorResources()
 		return false;
 	// Prepass is render side.
 	const auto& snapshot = Snapshot::Current();
-	return snapshot && snapshot->worldLoaded && !snapshot->menus.main && !snapshot->menus.loading && FormEditSources::HoldsDocuments() && FormEditSources::HasFormEdits();
+	return snapshot && snapshot->worldLoaded && !snapshot->menus.main && !snapshot->menus.loading && FormEditSources::HasFormEdits();
 }
 
 void CSEditor::ReloadFormEdits()
@@ -109,10 +107,8 @@ void CSEditor::EnsureDataLoaded()
 
 	if (!s_resourcesInitialized) {
 		TakeFormEdits();
-		if (!FormEditSources::HoldsDocuments())
-			FormEditSources::ReadFilesNow();
+		FormEditSources::EnsureFiles();
 		EditorWindow::GetSingleton()->SetupResources();
-		FormEditSources::DropDocuments();
 		s_resourcesInitialized = true;
 	}
 	LoadAllWeathers();

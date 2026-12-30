@@ -60,7 +60,7 @@ void Widget::Save()
 			logger::error("{}: Failed to write settings file: {}", GetEditorID(), file);
 			return;
 		}
-		FormEditSources::NoteUserFile(GetFormKey(), true);
+		FormEditSources::NoteSaved(GetFormKey(), js);
 		EditorWindow::GetSingleton()->OnWidgetJsonAttachmentChanged(this);
 	} catch (const std::exception& e) {
 		logger::error("{}: Unexpected error saving settings file: {}", GetEditorID(), e.what());
@@ -122,7 +122,7 @@ void Widget::Delete()
 
 	try {
 		std::filesystem::remove(filePath);
-		FormEditSources::NoteUserFile(GetFormKey(), false);
+		FormEditSources::NoteDeleted(GetFormKey());
 
 		// The active preset's file, when it has one, takes over from the deleted user file.
 		Load(false);

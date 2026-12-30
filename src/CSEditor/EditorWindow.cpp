@@ -1813,14 +1813,15 @@ void EditorWindow::Save()
 
 	logger::info("Saving settings file: {}", file.string());
 
-	if (!Util::FileHelpers::WriteJsonAtomically(file, j, 1, "editor settings"))
+	if (Util::FileHelpers::WriteJsonAtomically(file, j, 1, "editor settings"))
+		FormEditSources::NoteEditorSettingsSaved(j);
+	else
 		logger::warn("Failed to write settings file: {}", file.string());
-	FormEditSources::NoteEditorSettingsSaved();
 }
 
 void EditorWindow::Load()
 {
-	auto [path, loaded, error] = FormEditSources::ReadEditorSettings();
+	const auto& [path, loaded, error] = FormEditSources::ReadEditorSettings();
 	// No settings file yet: keep the defaults untouched.
 	if (path.empty())
 		return;
@@ -1830,7 +1831,7 @@ void EditorWindow::Load()
 		return;
 	}
 	if (loaded)
-		j = std::move(*loaded);
+		j = *loaded;
 	LoadSettings();
 }
 
