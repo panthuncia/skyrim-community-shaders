@@ -139,27 +139,6 @@ namespace DCLF::Features::Sky::Native
 			}
 		}
 
-		/** @brief Which of t0-t2 a technique samples. */
-		std::array<bool, 3> TexturesOf(std::uint32_t a_technique)
-		{
-			switch (a_technique) {
-			case Technique::kSunGlare:
-				return { true, false, true };
-			case Technique::kMoonAndStarsMask:
-			case Technique::kStars:
-			case Technique::kClouds:
-			case Technique::kCloudsFade:
-			case Technique::kTexture:
-				return { true, false, false };
-			case Technique::kCloudsLerp:
-				return { true, true, false };
-			case Technique::kSky:
-				return { false, false, true };
-			default:
-				return { false, false, false };
-			}
-		}
-
 		/** @brief The render state modes a sky draw depends on, as the engine sets them pass by pass. */
 		struct Modes
 		{
@@ -269,7 +248,7 @@ namespace DCLF::Features::Sky::Native
 			float vParams = 0.0f;
 			std::array<float, 2 * kCloudLayers> cloudOffsets{};
 			std::array<float, 12> skyColours{};                  // the atmosphere's BlendColor
-			ID3D11ShaderResourceView* defaultView = nullptr;     // t0 of SunOcclude and Stars without a base texture
+			ID3D11ShaderResourceView* defaultView = nullptr;     // t0 of Stars without a base texture
 			ID3D11ShaderResourceView* whiteView = nullptr;       // t0 of the others without one
 			ID3D11ShaderResourceView* noiseView = nullptr;       // t2, the noise gradient
 			double gameTime = 0.0;                               // the ticket's snapshot's (FrameSnapshot::gameTime)
@@ -287,6 +266,49 @@ namespace DCLF::Features::Sky::Native
 				return out;
 			}
 		};
+
+		/** @brief A pass's t0-t2. A used one can still have no view. */
+		struct Textures
+		{
+			std::array<ID3D11ShaderResourceView*, 3> views{};
+			std::array<bool, 3> used{};
+		};
+
+		Textures TexturesOf(std::uint32_t a_technique, const PassObject& a_object, const SkyGlobals& a_sky)
+		{
+			Textures out;
+			const auto use = [&](std::size_t a_slot, ID3D11ShaderResourceView* a_view) {
+				out.views[a_slot] = a_view;
+				out.used[a_slot] = true;
+			};
+			const auto baseOr = [&](ID3D11ShaderResourceView* a_fallback) { return a_object.hasBase ? a_object.baseView.get() : a_fallback; };
+			const auto blendOr = [&](ID3D11ShaderResourceView* a_fallback) { return a_object.hasBlend ? a_object.blendView.get() : a_fallback; };
+			switch (a_technique) {
+			case Technique::kSunOcclude:
+				break;
+			case Technique::kSky:
+				use(2, a_sky.noiseView);
+				break;
+			case Technique::kSunGlare:
+				use(0, baseOr(a_sky.whiteView));
+				use(2, a_sky.noiseView);
+				break;
+			case Technique::kStars:
+				use(0, baseOr(a_sky.defaultView));
+				break;
+			case Technique::kCloudsLerp:
+				use(0, baseOr(a_sky.whiteView));
+				use(1, blendOr(baseOr(nullptr)));
+				break;
+			case Technique::kCloudsFade:
+				use(0, a_object.fadeSecond ? blendOr(a_sky.whiteView) : baseOr(a_sky.whiteView));
+				break;
+			default:
+				use(0, baseOr(a_sky.whiteView));
+				break;
+			}
+			return out;
+		}
 
 		/** @brief The globals the frame's ticket took, or null before the first ticket. */
 		const SkyGlobals* TicketGlobals();
@@ -586,33 +608,9 @@ namespace DCLF::Features::Sky::Native
 			// The MoonAndStarsMask and SunOcclude pixel shaders declare no PParams, and Sky.hlsl does not read it there.
 			c.pParams[1] = type == 6 || type == 1 || a_technique == Technique::kMoonAndStarsMask || a_technique == Technique::kSunOcclude ? 0.0f : a_frame.skyScale;
 
-			const auto& sky = a_frame.sky;
-			const auto baseOr = [&](ID3D11ShaderResourceView* a_fallback) { return a_object.hasBase ? a_object.baseView.get() : a_fallback; };
-			std::array<ID3D11ShaderResourceView*, 3> textures{};
-			switch (a_technique) {
-			case Technique::kSunOcclude:
-			case Technique::kStars:
-				textures[0] = baseOr(sky.defaultView);
-				break;
-			case Technique::kCloudsFade:
-				if (a_object.fadeSecond)
-					textures[0] = a_object.hasBlend ? a_object.blendView.get() : sky.whiteView;
-				else
-					textures[0] = baseOr(sky.whiteView);
-				break;
-			default:
-				textures[0] = baseOr(sky.whiteView);
-				if (a_technique == Technique::kCloudsLerp)
-					textures[1] = a_object.hasBlend ? a_object.blendView.get() : baseOr(nullptr);
-				break;
-			}
-			textures[2] = sky.noiseView;
-			const auto used = TexturesOf(a_technique);
-			std::array<ID3D11ShaderResourceView*, 3> views{};
-			for (std::uint32_t t = 0; t < 3; ++t)
-				views[t] = used[t] ? textures[t] : nullptr;
 			bool streaming = false;
-			auto* slots = SlotsOf(views, used, a_why, streaming);
+			const auto textures = TexturesOf(a_technique, a_object, a_frame.sky);
+			auto* slots = SlotsOf(textures.views, textures.used, a_why, streaming);
 			if (!slots)
 				return streaming ? PassResult::LeftOut : PassResult::Failed;
 			std::copy(slots->textures.begin(), slots->textures.end(), c.textures);
