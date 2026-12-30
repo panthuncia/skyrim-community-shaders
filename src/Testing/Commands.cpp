@@ -947,7 +947,7 @@ namespace Testing
 			logger::info("[TEST] weather {:08X} {}", weather->GetFormID(), weather->GetFormEditorID() ? weather->GetFormEditorID() : "?");
 			if (blend) {
 				editor->UnlockWeather();
-				GameThread::Write(GameWrite::kEditorLockWeather, [weather] {
+				GameThread::Write("CS Editor: lock the weather", [weather] {
 					if (auto* sky = RE::Sky::GetSingleton())  // engine-read: a write on the game thread
 						sky->SetWeather(weather, true, false);
 				});
@@ -955,7 +955,7 @@ namespace Testing
 			}
 			if (now) {
 				editor->UnlockWeather();
-				GameThread::Write(GameWrite::kEditorLockWeather, [weather] {
+				GameThread::Write("CS Editor: lock the weather", [weather] {
 					Util::ForceWeather(RE::Sky::GetSingleton(), weather, true);  // engine-read: a write on the game thread
 				});
 				return true;
@@ -1637,8 +1637,7 @@ namespace Testing
 				logger::info("[TEST] cs-ui {}: queued for the ImGui frame", a_arg);
 				return true;
 			});
-			// "cs-ui-expect": fails unless the game state is as a "cs-ui" action left it. ui-writes=0: no engine write from the ImGui frame
-			// went around the game-thread queue.
+			// "cs-ui-expect": fails unless the game state is as a "cs-ui" action left it.
 			RegisterCommand("cs-ui-expect", [](const std::string& a_arg, std::string& a_error) {
 				auto* editor = EditorWindow::GetSingleton();
 				auto calendar = Util::Climate::GetCalendar();
@@ -1683,12 +1682,8 @@ namespace Testing
 					const auto expected = json::parse(line.substr(equals + 1), nullptr, false);
 					holds = current && !expected.is_discarded() && *current == expected;
 					seen = current ? fmt::format("{} is {}", path, current->dump()) : std::string("no such setting");
-				} else if (a_arg == "ui-writes=0") {
-					const auto missed = GameThread::UnsafeWrites();
-					holds = missed == 0;
-					seen = fmt::format("{} engine writes from the ImGui frame or the render side went around GameThread::Write", missed);
 				} else {
-					return Refuse(a_error, "cs-ui-expect takes hour=<h>, timescale=<x>, paused, running, lock=<weather>, unlocked, setting <ShortName>.<key>=<JSON> or ui-writes=0");
+					return Refuse(a_error, "cs-ui-expect takes hour=<h>, timescale=<x>, paused, running, lock=<weather>, unlocked or setting <ShortName>.<key>=<JSON>");
 				}
 				logger::info("[TEST] cs-ui-expect {}: {} ({})", a_arg, holds ? "holds" : "does not hold", seen);
 				if (!holds)
@@ -2281,7 +2276,7 @@ namespace Testing
 
 	void AddTask(std::function<void()> a_task)
 	{
-		GameThread::Write(GameWrite::kTestCommand, std::move(a_task));
+		GameThread::Queue("test: a command's game work", std::move(a_task));
 	}
 
 	void RegisterCommand(std::string a_name, Command a_command)

@@ -561,7 +561,7 @@ void EditorWindow::OpenCellLighting(RE::TESObjectCELL* cell, bool notify)
 	if (!currentCellLightingWidget || currentCellLightingWidget->cell != cell) {
 		// The old widget's queued applies still use it, so it goes after them.
 		if (currentCellLightingWidget)
-			GameThread::Write(GameWrite::kEditorReleaseWidget, [old = std::shared_ptr<CellLightingWidget>(std::move(currentCellLightingWidget))] {});
+			GameThread::Queue("CS Editor: free a widget after its applies", [old = std::shared_ptr<CellLightingWidget>(std::move(currentCellLightingWidget))] {});
 		currentCellLightingWidget = std::make_unique<CellLightingWidget>(cell);
 		currentCellLightingWidget->CacheFormData();
 		currentCellLightingWidget->Load(notify);
@@ -1506,7 +1506,7 @@ void EditorWindow::UpdateOpenState()
 			globals::menu->Open();
 		overlayWeatherLockPending = false;
 		// After a lock attempt that is still queued.
-		GameThread::Write(GameWrite::kEditorOverlayWeatherLock, [this] {
+		GameThread::Queue("CS Editor: the overlay's weather lock", [this] {
 			if (weatherLockedByOverlay.exchange(false))
 				UnlockWeather();
 		});
@@ -1527,7 +1527,7 @@ void EditorWindow::UpdateOpenState()
 
 	// The lock reads the sky, so it is tried on the game thread, one attempt at a time.
 	if (overlayWeatherLockPending && !overlayWeatherLockQueued.exchange(true))
-		GameThread::Write(GameWrite::kEditorOverlayWeatherLock, [this] {
+		GameThread::Queue("CS Editor: the overlay's weather lock", [this] {
 			// The editor may have closed since.
 			if (overlayWeatherLockPending)
 				LockWeatherForOverlay();
@@ -2053,7 +2053,7 @@ void EditorWindow::LockWeather(RE::TESWeather* weather)
 	const bool wasLocked = IsWeatherLocked();
 	g_lockedWeather.store(weather, std::memory_order_release);
 	g_weatherLockActive.store(true, std::memory_order_release);
-	GameThread::Write(GameWrite::kEditorLockWeather, [this, wasLocked] {
+	GameThread::Write("CS Editor: lock the weather", [this, wasLocked] {
 		// ForceWeather clears the sky's region; UnlockWeather restores it so the engine doesn't reroll.
 		if (auto* sky = CS_ENGINE_READ(Sky, globals::game::sky); sky && !wasLocked)
 			regionBeforeLock = sky->region;
@@ -2135,7 +2135,7 @@ void EditorWindow::UnlockWeather()
 
 	// ReleaseWeatherOverride makes the next sky update pick a random region weather; hand the
 	// current weather back as the natural one instead so progression resumes from it.
-	GameThread::Write(GameWrite::kEditorUnlockWeather, [this] {
+	GameThread::Write("CS Editor: unlock the weather", [this] {
 		if (auto* sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
 			sky->overrideWeather = nullptr;
 			sky->defaultWeather = sky->currentWeather;
@@ -2210,7 +2210,7 @@ void EditorWindow::InstallGameTick()
 
 void EditorWindow::PauseTime()
 {
-	GameThread::Write(GameWrite::kEditorPauseTime, [this] {
+	GameThread::Write("CS Editor: pause time", [this] {
 		auto calendar = Util::Climate::GetCalendar();
 		if (!calendar || !calendar->timeScale)
 			return;
@@ -2228,7 +2228,7 @@ void EditorWindow::PauseTime()
 
 void EditorWindow::ResumeTime()
 {
-	GameThread::Write(GameWrite::kEditorResumeTime, [this] {
+	GameThread::Write("CS Editor: resume time", [this] {
 		if (!timePaused)
 			return;
 		auto calendar = Util::Climate::GetCalendar();
@@ -2243,7 +2243,7 @@ void EditorWindow::ResumeTime()
 void EditorWindow::ResetTimeScale()
 {
 	timeScaleSlider = kVanillaTimeScale;
-	GameThread::Write(GameWrite::kEditorResetTimeScale, [this] {
+	GameThread::Write("CS Editor: reset the timescale", [this] {
 		auto calendar = Util::Climate::GetCalendar();
 		if (!calendar || !calendar->timeScale)
 			return;
@@ -2256,7 +2256,7 @@ void EditorWindow::ResetTimeScale()
 
 void EditorWindow::SetGameHour(float a_hour)
 {
-	GameThread::Write(GameWrite::kEditorSetGameHour, [a_hour] {
+	GameThread::Write("CS Editor: set the game hour", [a_hour] {
 		auto calendar = Util::Climate::GetCalendar();
 		if (!calendar || !calendar->gameHour)
 			return;
@@ -2269,7 +2269,7 @@ void EditorWindow::SetGameHour(float a_hour)
 
 void EditorWindow::SetTimeScale(float a_scale)
 {
-	GameThread::Write(GameWrite::kEditorSetTimeScale, [a_scale] {
+	GameThread::Write("CS Editor: set the timescale", [a_scale] {
 		if (auto calendar = Util::Climate::GetCalendar(); calendar && calendar->timeScale)
 			calendar->timeScale->value = a_scale;
 	});
@@ -2601,7 +2601,7 @@ void EditorWindow::HideGameMenus()
 		return;
 
 	gameMenusHidden = true;
-	GameThread::Write(GameWrite::kEditorHideMenus, [] {
+	GameThread::Queue("CS Editor: hide the game's menus", [] {
 		if (auto ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton())) {
 			ui->ShowMenus(false);
 			logger::info("Game menus hidden for CS editor");
@@ -2615,7 +2615,7 @@ void EditorWindow::ShowGameMenus()
 		return;
 
 	gameMenusHidden = false;
-	GameThread::Write(GameWrite::kEditorShowMenus, [] {
+	GameThread::Queue("CS Editor: show the game's menus", [] {
 		if (auto ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton())) {
 			ui->ShowMenus(true);
 			logger::info("Game menus restored after CS editor");
@@ -2647,7 +2647,7 @@ void EditorWindow::EnterPreviewMode(PreviewMode mode)
 
 	if (mode == PreviewMode::FreeCamera) {
 		flySpeed = kDefaultFlySpeed;
-		GameThread::Write(GameWrite::kEditorEnterFreeCamera, [command = std::format("sucsm {:.0f}", flySpeed)] {
+		GameThread::Queue("CS Editor: enter the free camera", [command = std::format("sucsm {:.0f}", flySpeed)] {
 			RE::Console::ExecuteCommand("tfc");
 			RE::Console::ExecuteCommand(command.c_str());
 		});
@@ -2661,7 +2661,7 @@ void EditorWindow::ExitPreviewMode()
 	bool wasFlying = IsPreviewFlying();
 
 	if (previewMode == PreviewMode::FreeCamera || previewMode == PreviewMode::FreeCameraLocked)
-		GameThread::Write(GameWrite::kEditorLeaveFreeCamera, [] { RE::Console::ExecuteCommand("tfc"); });
+		GameThread::Queue("CS Editor: leave the free camera", [] { RE::Console::ExecuteCommand("tfc"); });
 
 	logger::info("Exited preview mode");
 	previewMode = PreviewMode::None;
@@ -2697,7 +2697,7 @@ void EditorWindow::AdjustFlySpeed(float scrollDelta)
 		return;
 
 	flySpeed = std::clamp(flySpeed + scrollDelta * kFlySpeedScrollStep, kMinFlySpeed, kMaxFlySpeed);
-	GameThread::Write(GameWrite::kEditorFreeCameraSpeed, [command = std::format("sucsm {:.0f}", flySpeed)] { RE::Console::ExecuteCommand(command.c_str()); });
+	GameThread::Queue("CS Editor: the free camera's speed", [command = std::format("sucsm {:.0f}", flySpeed)] { RE::Console::ExecuteCommand(command.c_str()); });
 }
 
 bool EditorWindow::ShouldHandleEscapeKey()

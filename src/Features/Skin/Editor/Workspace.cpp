@@ -142,7 +142,7 @@ void Skin::ChangeEditor(bool a_discards, std::function<void()> a_action)
 
 void Skin::ReadActor(std::function<RE::NiPointer<RE::Actor>()> a_find, std::function<void(Skin&, const Editor::Shown&)> a_take)
 {
-	GameThread::Write(GameWrite::kSkinEditorActor, [this, find = std::move(a_find), take = std::move(a_take)] {
+	GameThread::Queue("Advanced Skin: the editor's read of its actor", [this, find = std::move(a_find), take = std::move(a_take)] {
 		EditorResult result;
 		try {
 			result = [ended = worldsEnded.load(std::memory_order_acquire), shown = ShownBy(find().get()), take](Skin& a_skin) {

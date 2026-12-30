@@ -348,7 +348,7 @@ void ScreenshotFeature::SetupResources()
 void ScreenshotFeature::ApplyVanillaScreenshotSetting()
 {
 	// Toggles the in-memory value only; Skyrim.ini on disk is never rewritten.
-	GameThread::Write(GameWrite::kScreenshotIni, [this, disable = disableVanillaScreenshot] {
+	GameThread::Write("Screenshot: bAllowScreenShot", [this, disable = disableVanillaScreenshot] {
 		auto* setting = CS_ENGINE_READ(Ini, RE::GetINISetting("bAllowScreenShot:Display"));
 		if (!setting || setting->GetType() != RE::Setting::Type::kBool)
 			return;

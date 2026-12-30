@@ -87,7 +87,7 @@ Development builds stop at a wait that breaks this (`org::runtime::NoteLateWait`
    [an exception](#the-one-exception-to-rule-6). Don't add another.
    `tools/check-engine-access.py` counts the reads that don't say where they run. Such a read is not a race by itself: much of the older code that
    runs in the game half has no mark. The number may only fall, so mark yours (`CS_ENGINE_READ`, `CaptureScope`, `ThreadSide::ExpectGame`).
-7. **Write engine state only through `GameThread::Write`.** The menu runs on the render thread, so a settings callback must not
+7. **Write engine state only through `GameThread::Queue` or `Write`.** The menu runs on the render thread, so a settings callback must not
    write engine state directly.
 8. **An engine writer that CS replays or replaces reports through the same Scene Writer Framework (SWF) hook family**
    (`NotifyWritten`, `Write`). A private side channel would miss other mods' writes.

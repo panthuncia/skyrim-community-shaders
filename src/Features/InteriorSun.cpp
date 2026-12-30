@@ -218,7 +218,7 @@ void InteriorSun::UpdateInteriorShadowDistance(bool a_sunlitInterior)
 	const float distance = settings.InteriorShadowDistance.Adopted();
 	if (*gInteriorShadowDistance == distance && (!a_sunlitInterior || *gShadowDistance == distance))
 		return;
-	GameThread::Write(GameWrite::kInteriorShadowDistance, [this, distance] {
+	GameThread::Queue("Interior Sun's shadow distance", [this, distance] {
 		*gInteriorShadowDistance = distance;
 		// What the update that the write lands in shows, whose shadows the distance is for.
 		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);

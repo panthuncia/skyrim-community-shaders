@@ -4,7 +4,6 @@
 #include "I18n/I18n.h"
 #include "State.h"
 #include "Utils/GameThread.h"
-#include "Utils/GameWrites.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/UI.h"
 #include "VolumetricShadows/VolumetricShadowsPasses.h"
@@ -78,7 +77,7 @@ void VolumetricShadows::ApplyFocusShadows() const
 	if (!engineFocusLimit)
 		return;
 	const std::uint32_t limit = settings.FocusShadows ? *engineFocusLimit : 0u;
-	GameThread::Write(GameWrite::kFocusShadowLimit, [limit] { FocusTargetLimit() = limit; });
+	GameThread::Write("Volumetric Shadows: the focus target limit", [limit] { FocusTargetLimit() = limit; });
 }
 
 struct CreateDepthStencil_VolumetricLighting
