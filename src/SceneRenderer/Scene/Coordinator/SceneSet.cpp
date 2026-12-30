@@ -14,6 +14,7 @@
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
+#include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
@@ -848,7 +849,7 @@ namespace SceneRenderer::Scene
 			if (slot < setWaitingMark.size() && setWaitingMark[slot] && slot < setWaitWhy.size())
 				++publication->waiting[(std::min<std::size_t>)(setWaitWhy[slot], kSetWaitReasons - 1)];
 		publication->settled = sceneBuilt && !publication->TransientWaiting();
-		if (!SceneCoverage::Wanted()) {
+		if (!LoadHold::Active()) {
 			publishedTracked = nullptr;
 		} else if (!publishedTracked || publishedTrackedLayout != trackedLayout) {
 			DCLF_ZONE("CS.DCLF.Scene.PublishTracked");
@@ -945,7 +946,7 @@ namespace SceneRenderer::Scene
 			publishForced = true;
 		}
 		// A scene that stands still publishes nothing, so it would never bring what was just asked for.
-		if (SceneCoverage::Wanted() && !publishedTracked)
+		if (LoadHold::Active() && !publishedTracked)
 			publishForced = true;
 	}
 

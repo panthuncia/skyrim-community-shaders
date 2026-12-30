@@ -117,7 +117,7 @@ namespace SceneRenderer
 		bool built = false;
 		// The pass built the scene and no slot waits on a transient reason.
 		bool settled = false;
-		// Null unless SceneCoverage wants it.
+		// Null outside a load's hold, since the copy costs the scene lane time.
 		std::shared_ptr<const SceneCoverage::Tracked> tracked;
 
 		std::uint32_t TransientWaiting() const

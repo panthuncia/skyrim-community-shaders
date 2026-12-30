@@ -129,16 +129,6 @@ namespace SceneRenderer
 		return impl && (impl->FamilyState(static_cast<std::size_t>(a_family)) & Impl::kFamilyOwned);
 	}
 
-	std::uint32_t IndirectDraws::DrawFamiliesWaiting() const
-	{
-		if (!impl)
-			return 0u;
-		std::uint32_t waiting = 0;
-		for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f)
-			waiting += (impl->FamilyState(f) & Impl::kFamilyWaiting) ? 1u : 0u;
-		return waiting;
-	}
-
 	std::uint32_t IndirectDraws::DrawFamiliesNotReady() const
 	{
 		if (!impl)

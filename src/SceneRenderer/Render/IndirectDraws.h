@@ -260,8 +260,6 @@ namespace SceneRenderer
 		void DecideDrawFamilies(std::uint32_t a_frame);
 		/** @brief Any thread. Whether a_family's draws are DCLF's, as the game half last decided. */
 		bool DrawFamilyOwned(Api::DrawFamily a_family) const;
-		/** @brief Any thread. The draw families whose last decision waited for their pipelines. */
-		std::uint32_t DrawFamiliesWaiting() const;
 		/** @brief Any thread. The families that wait, and those with nothing to draw yet whose pipelines are still to come. A load's hold waits for them. */
 		std::uint32_t DrawFamiliesNotReady() const;
 		/**

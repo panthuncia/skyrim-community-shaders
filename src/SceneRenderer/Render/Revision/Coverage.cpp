@@ -237,7 +237,7 @@ namespace SceneRenderer
 			adopted ? adopted->frameVersions : 0,
 			builds,
 			adopted ? adopted->mainGeneration : 0, s.postedInputs.mainGeneration, !payload ? "none" : FrameValues::Get().Available() ? "installed" :
-																																						"installed, NO FRAME VALUES",
+																																	   "installed, NO FRAME VALUES",
 			s.adoptedSet ? "named" : "none", revisionSet, PayloadPools::Available(),
 			Draws::AttachedGraphConditions().cpuPipeline, Direct::FrameBatches() != nullptr, Direct::ForwardBatches() != nullptr, epochs);
 	}
