@@ -1503,7 +1503,7 @@ void DCLFTextureFeedback(float2 a_uv, uint2 a_pixel)
 	const float2 dx = LIGHTING_UV_DDX(a_uv), dy = LIGHTING_UV_DDY(a_uv);
 	if (!DCLFTextureFeedbackPixel(a_pixel))
 		return;
-	// MaterialRowHeader (DrawPipelines.h): the animated row, the slot, the buffer's ref.
+	// MaterialRowHeader (DrawLayout.h): the animated row, the slot, the buffer's ref.
 #		if defined(DCLF_PULLED)
 	const uint3 feedback = DCLFRowUint3(DCLFMaterialRowAddress, 768 + 4);
 #		else

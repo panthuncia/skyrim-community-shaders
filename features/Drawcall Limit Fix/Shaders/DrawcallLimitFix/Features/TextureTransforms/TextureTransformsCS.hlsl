@@ -23,7 +23,7 @@ struct TextureTransformRow
 	float4 Values;
 };
 
-// DrawPipelines.h's kMaterialRowBytes and kMaterialRowHeader.
+// DrawLayout.h's kMaterialRowBytes and kMaterialRowHeader.
 static const uint kMaterialRowBytes = 1024;  // Mirrors kMaterialRowBytes
 static const uint kMaterialRowHeader = 768;  // Mirrors kMaterialRowHeader
 static const uint kNoAnimatedRow = 0xFFFFFFFFu;

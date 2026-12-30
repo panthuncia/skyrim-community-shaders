@@ -10,7 +10,7 @@
 #include <memory>
 #include <span>
 
-// D3D12's descriptor tables of the frame record's textures, bound by the main layouts (DrawPipelines.h, kFramePushTextures).
+// D3D12's descriptor tables of the frame record's textures, bound by the main layouts (DrawLayout.h, kFramePushTextures).
 
 namespace org::runtime
 {

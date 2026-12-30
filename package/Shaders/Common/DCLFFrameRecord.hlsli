@@ -1,7 +1,7 @@
 #ifndef __DCLF_FRAME_RECORD_DEPENDENCY_HLSL__
 #define __DCLF_FRAME_RECORD_DEPENDENCY_HLSL__
 
-// DCLF's frame record (DrawPipelines.h, DrawBindings), read by its buffer view ref.
+// DCLF's frame record (DrawLayout.h, DrawBindings), read by its buffer view ref.
 //
 // On Vulkan the pipeline layout maps each register to its entry in the record (VK_EXT_descriptor_heap), so the block addresses in it and in
 // a draw's sequence are device addresses. A stage that reads through one turns it into a ref with the record's backings
@@ -14,7 +14,7 @@
 
 #include "Common/DeviceRef.hlsli"
 
-// The pass's push data after the draw's (DrawPipelines.h, kFramePushBinding): the frame record's device address for the layout, then its
+// The pass's push data after the draw's (DrawLayout.h, kFramePushBinding): the frame record's device address for the layout, then its
 // ref. D3D12 checks the block against the layout's root constants, so a shadow view's (kShadowPushWords: 14) ends at word 13.
 cbuffer DCLFFramePush : register(b191)
 {
@@ -30,17 +30,17 @@ cbuffer DCLFFramePush : register(b191)
 #endif
 };
 
-// DrawPipelines.h. A backing (RecordBacking) is its ref, address and bytes in 32 bytes.
+// DrawLayout.h. A backing (RecordBacking) is its ref, address and bytes in 32 bytes.
 static const uint kDCLFRecordVertexConstants = 0;   // Mirrors offsetof(DrawBindings, vertexConstants)
 static const uint kDCLFRecordPixelConstants = 112;  // Mirrors offsetof(DrawBindings, pixelConstants)
 static const uint kDCLFRecordTextures = 224;        // Mirrors offsetof(DrawBindings, textures)
 static const uint kDCLFRecordSamplers = 736;        // Mirrors offsetof(DrawBindings, samplers)
 static const uint kDCLFRecordBackings = 864;        // Mirrors offsetof(DrawBindings, backings)
-static const uint kDCLFBackingFrameConstants = 0;  // Mirrors kBackingFrameConstants
-static const uint kDCLFBackingPipelineRows = 1;    // Mirrors kBackingPipelineRows
-static const uint kDCLFBackingMaterialRows = 2;    // Mirrors kBackingMaterialRows
-static const uint kDCLFBackingAnimatedRows = 3;    // Mirrors kBackingAnimatedRows
-static const uint kDCLFBackingShadowRows = 4;      // Mirrors kBackingShadowRows
+static const uint kDCLFBackingFrameConstants = 0;   // Mirrors kBackingFrameConstants
+static const uint kDCLFBackingPipelineRows = 1;     // Mirrors kBackingPipelineRows
+static const uint kDCLFBackingMaterialRows = 2;     // Mirrors kBackingMaterialRows
+static const uint kDCLFBackingAnimatedRows = 3;     // Mirrors kBackingAnimatedRows
+static const uint kDCLFBackingShadowRows = 4;       // Mirrors kBackingShadowRows
 
 #if defined(DCLF_D3D12_FRAME) && !defined(__spirv__)
 // A D3D12 build reads the record as a constant buffer: bound in a main layout (kFrameTableRecord), in the heap at a push word's index in a

@@ -366,7 +366,7 @@ static const uint kRangeChain = 1u << 15;  // Mirrors kRangeChain
 // A LOD skin's level draws the first GeometryDraw::lodEnds of the indices, and level 3 all of them.
 static const uint kRangeLod = 1u << 14;              // Mirrors kRangeLod
 static const uint kRangeChainCount = kRangeLod - 1;  // Mirrors kRangeChainCount
-// 4-byte packed. Words 1-18 are the push data, laid out as DrawPipelines.h's kDrawPush*. The pad keeps pushed addresses 8-byte aligned for
+// 4-byte packed. Words 1-18 are the push data, laid out as DrawLayout.h's kDrawPush*. The pad keeps pushed addresses 8-byte aligned for
 // BasicRHI. Slot 1's vertex view is a face shape's positions, else slot 0 again.
 static const uint kSequenceStride = 112;          // Mirrors sizeof(DrawSequence)
 static const uint kSequenceDrawOffset = 92;       // Mirrors kSequenceDrawOffset
@@ -481,7 +481,7 @@ void StoreShadowSequence(RWByteAddressBuffer sequences, uint slot, uint instance
 	sequences.Store4(base + kSequenceDrawOffset, uint4(pooled ? indexCount : 0, 1, pooled ? poolFirst + firstIndex : 0, 0));
 	sequences.Store(base + kSequenceFirstInstance, instance);
 #if defined(DCLF_BOUND_ROWS)
-	// The colour draws' command signature binds the rows from the addresses before the draw's arguments (DrawPipelines.h,
+	// The colour draws' command signature binds the rows from the addresses before the draw's arguments (DrawLayout.h,
 	// kSequenceBoundRowsOffset). No draw reads the index buffer view they replace.
 	sequences.Store4(base + kSequenceDrawOffset - 16, rows);
 #elif !defined(__spirv__)
