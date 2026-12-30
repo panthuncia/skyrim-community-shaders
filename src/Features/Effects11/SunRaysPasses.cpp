@@ -3,6 +3,7 @@
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
+#include "Features/DrawcallLimitFix.h"
 #include "Features/Effects11.h"
 #include "Features/Effects11/SettingManager.h"
 #include "Features/TerrainBlending.h"
@@ -347,7 +348,7 @@ void SunRaysPasses::Setup()
 
 	auto made = std::make_unique<Impl>();
 	made->client = RF::DeclareClient<Shape>(
-		kClientId, RF::DependsOn(switches->Var(), globals::features::terrainBlending.settings.Enabled, TerrainBlendingPasses::PagesVar()),
+		kClientId, RF::DependsOn(switches->Var(), globals::features::terrainBlending.settings.Enabled, DrawcallLimitFix::PipelineDependency()),
 		[switches](const RF::Inputs& a_in) { return ShapeFor(SwitchesIn(*switches, a_in), a_in); },
 		[shared = std::shared_ptr<const Fixed>(fixed)](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return MakeClient(shared, a_shape, a_client); });
 	made->switches = switches;
