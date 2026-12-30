@@ -610,12 +610,12 @@ namespace
 		records.push_back({ at(5), at(1) });
 		records[1].formType = 3, records[1].formID = 77, records[1].gate = 2;
 		std::vector<TreeObject> objects;
-		Require(TreeObjectsOf(records, { { 1, 4, true } }, objects) && objects.size() == 6, "the records are a walk");
+		Require(TreeObjectsOf(records, { { 1, 4 } }, objects) && objects.size() == 6, "the records are a walk");
 		const std::uint32_t parents[] = { 0, 0, 1, 1, 0, 4 }, slots[] = { 0, 2, 2, 1, 0, 0 };
 		for (std::size_t n = 0; n < 6; ++n)
 			Require(objects[n].key == records[n].key && objects[n].parent == parents[n] && objects[n].slot == slots[n], "a place in the capture");
 		Require(objects[0].reference == at(6), "a root's reference");
-		Require(objects[1].reference == at(7) && objects[1].formID == 77 && objects[1].formType == 3 && objects[1].gate == 2 && objects[1].cullingMode == 4 && objects[1].shape,
+		Require(objects[1].reference == at(7) && objects[1].formID == 77 && objects[1].formType == 3 && objects[1].gate == 2 && objects[1].cullingMode == 4,
 			"what a record says");
 		std::swap(records[3], records[5]);
 		Require(!TreeObjectsOf(records, {}, objects), "records out of their order");

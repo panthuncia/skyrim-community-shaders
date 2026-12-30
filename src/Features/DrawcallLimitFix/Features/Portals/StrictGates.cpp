@@ -65,7 +65,6 @@ namespace DCLF::Portals
 	bool GateFactsOf(const void* a_object, ScenePublish::GateFacts& a_out)
 	{
 		using ScenePublish::ChainState;
-		a_out.chain.clear();
 		a_out.gates.clear();
 		if (!a_object)
 			return false;

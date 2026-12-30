@@ -61,20 +61,18 @@ namespace SceneRenderer::ScenePublish
 		const void* node = nullptr;  // a key, never followed
 		Kind kind = Kind::Room;
 		std::uint8_t cullingMode = 0;  // a room's or multibound node's BSCPCullingType
-		bool shape = false;            // a multibound node with a multibound shape and without kAlwaysDraw
 	};
 
 	/** @brief Any thread. Compares the vtable, so only the exact classes count. */
 	std::optional<GateNode::Kind> GateKindOf(const RE::NiAVObject& a_node);
 
-	/** @brief An object's chain as the portal culls see it. */
+	/** @brief The nodes on an object's chain, itself included, that the portal culls act on. */
 	struct GateFacts
 	{
-		std::vector<const void*> chain;  // the object, then its parents, nearest first (at most Engine::kMaxParentDepth)
-		std::vector<GateNode> gates;     // nearest first
+		std::vector<GateNode> gates;  // nearest first
 	};
 
-	/** @brief Any thread. OutOfWorld: the chain is a_object alone. Pending: ask again. */
+	/** @brief Any thread. OutOfWorld: no gates. Pending: ask again. */
 	ChainState GateFactsOf(const void* a_object, GateFacts& a_out);
 
 	struct NearestGate
