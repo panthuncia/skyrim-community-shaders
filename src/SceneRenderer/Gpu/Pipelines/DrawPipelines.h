@@ -341,27 +341,6 @@ namespace SceneRenderer
 		std::vector<std::pair<PipelineKey, std::uint32_t>> keys;
 	};
 
-	/** @brief A diagnostic's request for the driver's machine code of main pipelines. Each is built again on the build pool. */
-	struct PipelineCodeRequest
-	{
-		struct Code
-		{
-			std::string name;             // as in pipelines.csv
-			std::vector<std::byte> data;  // the pipeline's own VkPipelineCache data
-		};
-		struct Item
-		{
-			PipelineKey key;
-			std::vector<Code> codes;  // empty when the key has no build to repeat, or it failed
-		};
-		explicit PipelineCodeRequest(std::vector<Item> a_items) : items(std::move(a_items)), left(static_cast<std::uint32_t>(items.size())) {}
-		/** @brief Any thread. Once true, the items are read only. */
-		bool Done() const { return left.load(std::memory_order_acquire) == 0; }
-
-		std::vector<Item> items;
-		std::atomic<std::uint32_t> left;
-	};
-
 	/**
 	 * @brief The graphics pipelines for DCLF's indirect draws, owned by the pipeline lane.
 	 *
@@ -425,8 +404,6 @@ namespace SceneRenderer
 		void PostUsedKeys(std::unique_ptr<UsedPipelineKeys> a_keys);
 		/** @brief Any thread. Builds a key ahead of its use, to warm the driver's caches. Dropped unless the scene uses the key by then. */
 		void WarmLighting(const PipelineKey& a_key);
-		/** @brief Any thread. Answered only for keys built while CS_INTEL_GPU_CAPTURE was on. */
-		void RequestCode(std::shared_ptr<PipelineCodeRequest> a_request);
 		/** @brief Scene lane. Null if there is none newer than the last call's. */
 		std::shared_ptr<const PipelineCatalog> TakeCatalog();
 		/** @brief Frame start. Holds the catalog the frame's publication was resolved from, for the game half or the render side. */

@@ -11,7 +11,6 @@
 
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
 #include "SceneRenderer/Render/Dropped.h"
-#include "Utils/Switches.h"
 
 namespace SceneRenderer
 {
@@ -144,12 +143,6 @@ namespace SceneRenderer
 		WakePipelineLane();
 	}
 
-	void DrawPipelines::RequestCode(std::shared_ptr<PipelineCodeRequest> a_request)
-	{
-		impl->completions->codeRequests.Push(std::move(a_request));
-		WakePipelineLane();
-	}
-
 	void DrawPipelines::Impl::TryRequest(const PipelineKey& a_key)
 	{
 		auto& l = lane;
@@ -258,9 +251,6 @@ namespace SceneRenderer
 			else
 				ShaderPrograms::Get().RebuildLighting(key, *shader, std::move(a_done)); }, build);
 		l.entries.try_emplace(a_key);
-		static const bool s_keepBuilds = ::Switches::On("CS_INTEL_GPU_CAPTURE");
-		if (s_keepBuilds)
-			l.codeBuilds.insert_or_assign(a_key, [build, program] { return build(*program); });
 		// A built key is listed in the pipeline manifest for the next startup, and a failed one dropped. An expanded key is listed once play asked for
 		// it (Promote). The startup step's build queues behind play's until play asks for its key.
 		std::shared_ptr<BackgroundBuild> background;
@@ -379,27 +369,6 @@ namespace SceneRenderer
 	std::uint32_t DrawPipelines::Impl::ResidentMain() const
 	{
 		return static_cast<std::uint32_t>(lane.setPipelines.size() - lane.freeIndices.size());
-	}
-
-	void DrawPipelines::Impl::TakeCodeRequests()
-	{
-		auto& l = lane;
-		completions->codeRequests.Drain([&](std::shared_ptr<PipelineCodeRequest>&& a_request) {
-			for (auto& item : a_request->items) {
-				const auto found = l.codeBuilds.find(item.key);
-				if (found == l.codeBuilds.end()) {
-					a_request->left.fetch_sub(1, std::memory_order_release);
-					continue;
-				}
-				RequestBuild(
-					[build = found->second, request = a_request, &item] {
-						t_codes = &item.codes;
-						const SKSE::stl::scope_exit clear([] { t_codes = nullptr; });
-						return build();
-					},
-					[request = a_request](Artifact) { request->left.fetch_sub(1, std::memory_order_release); });
-			}
-		});
 	}
 
 	void DrawPipelines::Impl::TakeUsedKeys()

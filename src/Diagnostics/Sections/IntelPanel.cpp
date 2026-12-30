@@ -93,9 +93,7 @@ namespace Diagnostics::Sections::Intel
 			"LOAD_STORE_CACHE_BYTE_READ and _WRITE: memory the shaders read and wrote other than textures, register spills included.\n"
 			"\n"
 			"counters.csv lists every counter this driver has. Each pipeline's SIMD width, instruction count and scratch memory (register spills)\n"
-			"are in the log, on the lines with PipelineStats.\n"
-			"\n"
-			"isa/ holds the driver's machine code of the pipelines most objects of the scene use. tools/intel-isa.py turns it into assembly.\n";
+			"are in the log, on the lines with PipelineStats.\n";
 
 		// Render thread: the counters capture in flight, or 0.
 		std::uint64_t g_measuring = 0;
@@ -186,7 +184,6 @@ namespace Diagnostics::Sections::Intel
 	}
 
 	bool Active() { return g_session; }
-	bool Measuring() { return g_measuring != 0; }
 
 	void Register()
 	{

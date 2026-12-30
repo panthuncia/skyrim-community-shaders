@@ -331,7 +331,6 @@ namespace SceneRenderer
 		inputsChanged = TakeDrawFamilySources() || inputsChanged;
 		TakeUsedKeys();
 		TakeWarmRequests();
-		TakeCodeRequests();
 		completions->shadowRequests.Drain([&](ShadowRequest&& a_request) {
 			precompile.shadow.startupOnly.erase(a_request.viewKey);
 			if (s.asked.try_emplace(a_request.viewKey, a_request).second) {

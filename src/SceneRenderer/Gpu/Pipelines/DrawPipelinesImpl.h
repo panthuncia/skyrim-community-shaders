@@ -493,7 +493,6 @@ namespace SceneRenderer
 			RenderGraph::Frame::EventQueue<RefractionDone, 16> refraction;
 			// Requests to the lane, and its engine state requests to the render thread.
 			RenderGraph::Frame::EventQueue<PipelineKey, 256> warmRequests;
-			RenderGraph::Frame::EventQueue<std::shared_ptr<PipelineCodeRequest>, 8> codeRequests;
 			RenderGraph::Frame::EventQueue<ShadowRequest, 1024> shadowRequests;
 			RenderGraph::Frame::EventQueue<ForwardPipelineKey, 256> forwardRequests;
 			std::array<std::atomic<bool>, kDrawFamilyLanes> familyRequest{};
@@ -741,8 +740,6 @@ namespace SceneRenderer
 			std::shared_ptr<const FrameInput> input;
 			std::array<RE::BSShader*, kDrawFamilyLanes> drawFamilySource{};
 			ankerl::unordered_dense::set<std::uint32_t> statesAsked;
-			// For RequestCode, while CS_INTEL_GPU_CAPTURE is on.
-			ankerl::unordered_dense::map<PipelineKey, std::function<org::services::PipelinePayload()>, PipelineKeyHash> codeBuilds;
 			ankerl::unordered_dense::set<std::uint64_t> deferredStatesAsked;
 			ShaderPrograms::Finished finishedPrograms;
 			Versions<SetVersion> versions;
@@ -1083,7 +1080,6 @@ namespace SceneRenderer
 		void TakeWarmRequests();
 		/** @brief True when a draw family's shader changed. */
 		bool TakeDrawFamilySources();
-		void TakeCodeRequests();
 		/** @brief The key's last scene user left. Older set versions keep its pipeline until their holders retire. */
 		void ReleaseMain(const PipelineKey& a_key);
 		void ReleaseIndex(std::uint32_t a_index);
@@ -1125,8 +1121,6 @@ namespace SceneRenderer
 		bool CreateDrawSignatures();
 		bool CreateFoliageLayouts(std::span<const rhi::LayoutBindingRange> a_d3d12);
 
-		// Set while a build is repeated for a code request. Create adds each colour pipeline's code.
-		static inline thread_local std::vector<PipelineCodeRequest::Code>* t_codes = nullptr;
 		/** @brief A pipeline description without vertex input. Create throws on failure. */
 		struct PipelineDesc
 		{
@@ -1193,16 +1187,7 @@ namespace SceneRenderer
 				// DXVK_PIPELINE_STATS logs statistics under this name.
 				const std::string label = fmt::format("DCLF {}", a_what);
 				rhi::vulkan::set_pipeline_statistics_label(label.c_str());
-				PipelineCodeRequest::Code code{ label, {} };
-				const bool wantsCode = t_codes && a_what.ends_with("color");
-				if (wantsCode)
-					rhi::vulkan::set_pipeline_cache_data_sink(&code.data);
 				const auto result = a_device.CreatePipeline(items, static_cast<std::uint32_t>(std::size(items)) - (hasPixel ? 0u : 1u), a_out);
-				if (wantsCode) {
-					rhi::vulkan::set_pipeline_cache_data_sink(nullptr);
-					if (!code.data.empty())
-						t_codes->push_back(std::move(code));
-				}
 				rhi::vulkan::set_pipeline_statistics_label(nullptr);
 				{
 					PipelineCensus::PipelineNote note;

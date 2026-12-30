@@ -16,6 +16,4 @@ namespace Diagnostics::Sections::Intel
 	void DrawControls();
 	/** @brief On this session. */
 	bool Active();
-	/** @brief Render thread, in a capture: whether this capture's counters are still being measured. */
-	bool Measuring();
 }
