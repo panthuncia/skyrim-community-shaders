@@ -1,0 +1,21 @@
+# A diagnostic capture facing both moons: in cs.sky.main.latch both moon masks must have the same alphaTestRef.
+# Compose it: native-vulkan+sky-moon-capture.
+extends = ["sky-moon"]
+steps = """
+world-ready      console tgm
++1               console tai
++1               console set timescale to 0
++1               console set gamehour to 22
++1               weather SkyrimClear
++20              console coc WhiterunExterior06
+world-ready+60   pov first
++1               console player.setangle x -35
++1               console player.setangle z 102
++240             capture 1
++1               [wait=capture-done wait_s=120] shot moon
++20              exit
+"""
+
+[expect]
+reach = "world-ready"
+shots = ["moon"]

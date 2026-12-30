@@ -1,0 +1,25 @@
+# Flames and Frostbite held over open ground, looking level, in first and third person: the stream must last as long as the
+# button is held. Compose it: native-vulkan+cast-open.
+extends = ["fp-spells"]
+steps = """
+world-ready  pin SkyrimClear 13
++1           moveto 32216 -16692 -4446 look 0 200
++30          pov first
++1           console player.setangle x 0
++1           console player.setangle z 180
++0           [wait=elapsed wait_s=2] cast 12fcd,right,6
++0           [wait=elapsed wait_s=3] shot flames-first-a
++0           [wait=elapsed wait_s=2] shot flames-first-b
++0           [wait=elapsed wait_s=6] pov third
++0           [wait=elapsed wait_s=2] cast 12fcd,right,6
++0           [wait=elapsed wait_s=3] shot flames-third-a
++0           [wait=elapsed wait_s=2] shot flames-third-b
++0           [wait=elapsed wait_s=6] cast 2b96b,right,6
++0           [wait=elapsed wait_s=3] shot frost-third-a
++0           [wait=elapsed wait_s=2] shot frost-third-b
++30          exit
+"""
+
+[expect]
+reach = "world-ready"
+shots = ["flames-first-a", "flames-first-b", "flames-third-a", "flames-third-b", "frost-third-a", "frost-third-b"]
