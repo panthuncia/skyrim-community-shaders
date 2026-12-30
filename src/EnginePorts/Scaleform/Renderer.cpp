@@ -20,8 +20,8 @@
 #include "RenderGraph/Frame/MemoryDemand.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/RenderThread.h"
+#include "RenderGraph/RenderGraphRuntime.h"
 #include "Snapshot/Publication.h"
-#include "Snapshot/Retire.h"
 #include "Snapshot/UiCommandStream.h"
 #include "State.h"
 #include "Utils/Clocks.h"
@@ -199,7 +199,7 @@ namespace RenderGraph::Engine::Scaleform
 				ClearDisplay();
 			}
 			// The GPU may still read the views the stream before holds.
-			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::exchange(a_replay.stream, a_stream));
+			RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::exchange(a_replay.stream, a_stream));
 			g_streamsReplayed.fetch_add(1, std::memory_order_relaxed);
 			Diagnostics::History::MenuTimes::NoteUiDrawn(a_stream->begun);
 			a_replay.cursor = 0;
@@ -1062,7 +1062,7 @@ namespace RenderGraph::Engine::Scaleform
 				const auto repeat = holder ? holder->Get() : nullptr;
 				if (repeat) {
 					recorder.repeat = repeat;
-					Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::exchange(replay.stream, nullptr));
+					RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::exchange(replay.stream, nullptr));
 				}
 				{
 					const UiModeScope mode(UiMode::PerDisplay);
@@ -1089,7 +1089,7 @@ namespace RenderGraph::Engine::Scaleform
 				if (finished && holder)
 					holder->Set(std::exchange(finished, nullptr));
 				// A stream no snapshot took still went to the GPU through its replay.
-				Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::move(finished));
+				RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::move(finished));
 			}
 
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -1305,7 +1305,7 @@ namespace RenderGraph::Engine::Scaleform
 			return;
 		auto& replay = Replayer();
 		// So that a repeated render's replay starts from the header again.
-		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::exchange(replay.stream, nullptr));
+		RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::exchange(replay.stream, nullptr));
 		replay.target = a_target;
 		RunReplay(stream);
 	}

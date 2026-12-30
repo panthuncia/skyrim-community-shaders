@@ -668,7 +668,7 @@ namespace Snapshot
 		side.render.delta = side.lastAdopt.time_since_epoch().count() ? std::chrono::duration<float>(now - side.lastAdopt).count() : 0.0f;
 		side.lastAdopt = now;
 		side.render.frame = RenderGraph::FrameClock::BeginFrame();
-		Retire::DrainRender();
+		Holders::Service(Holders::Side::Render);
 		if (auto taken = hold ? nullptr : Slot().Take()) {
 			// It never renders again, so it retires once the GPU finished its last frame.
 			Retire::RenderedSnapshot(std::exchange(side.current, std::move(*taken)), lastRendered);

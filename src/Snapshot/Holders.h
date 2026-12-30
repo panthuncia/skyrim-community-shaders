@@ -27,7 +27,7 @@ namespace Snapshot::Holders
 	enum class Side : std::uint8_t
 	{
 		Game,       // the game's main thread, at the engine lane's drain
-		Render,     // the render side, at the render lane's drain
+		Render,     // the render side, when it takes a snapshot
 		SceneLane,  // DCLF's scene pass
 		Any,        // any thread: the count reads atomics or takes the holder's own lock
 	};
@@ -91,7 +91,7 @@ namespace Snapshot::Holders
 	/** @brief Start-up only. Returns true, so a static initializer can register. */
 	bool Register(const Row& a_row);
 
-	/** @brief a_side's safe point (the engine lane's drain, the render lane's, the scene pass). */
+	/** @brief a_side's safe point (the engine lane's drain, the render side's adoption, the scene pass). */
 	void Service(Side a_side);
 
 	/**

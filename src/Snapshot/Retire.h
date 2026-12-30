@@ -20,7 +20,7 @@ namespace RE
  * drains it right after the frame-job wait. Any thread may drop a reference that is not the last.
  * - Frame: the few big things each frame lets go. Drained before the engine lane and without a budget, so thousands of released objects never keep a
  * frame's state alive.
- * - Render: CS objects and the tripwire's handles, drained by the render side, so a loading screen's streams don't pile up while the main thread loads.
+ * CS objects without engine references go through RenderGraphRuntime::ReleaseAtFrameEnd instead.
  *
  * The queues are never cleaned up, since nothing may release engine objects while the process is torn down.
  */
@@ -34,7 +34,6 @@ namespace Snapshot
 		{
 			Engine,  // on the main thread, after the update's frame jobs
 			Frame,   // a frame's holders, on the main thread before the engine lane
-			Render,  // on the render side, at its frame start
 		};
 
 		std::uint64_t NewestFrame();
@@ -78,9 +77,6 @@ namespace Snapshot
 
 		/** @brief Main thread, after the update's frame jobs. Drains the frame lane first. */
 		void DrainEngine();
-
-		/** @brief Render side, at adoption. */
-		void DrainRender();
 
 		/** @brief Main thread. What waits in the main thread's lanes. */
 		std::string StatsLine();

@@ -10,6 +10,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameClock.h"
+#include "RenderGraph/RenderGraphRuntime.h"
 #include "StallProbe.h"
 #include "Utils/Clocks.h"
 
@@ -45,7 +46,7 @@ namespace Snapshot
 			std::uint64_t drains = 0;   // the drainer's
 		};
 
-		constexpr std::size_t kLanes = 3;
+		constexpr std::size_t kLanes = 2;
 
 		// Never destroyed: nothing may release engine objects while the process is torn down.
 		std::array<LaneState, kLanes>& Lanes()
@@ -68,7 +69,6 @@ namespace Snapshot
 			namespace H = ::Snapshot::Holders;
 			H::Register({ .name = "Retire.EngineLane", .bound = H::Bound::Frame, .side = H::Side::Game, .count = [] { return LaneCount(Retire::Lane::Engine); }, .watch = true, .holds = "an engine reference or owner waiting for its frame's GPU work and the main thread" });
 			H::Register({ .name = "Retire.FrameLane", .bound = H::Bound::Frame, .side = H::Side::Game, .count = [] { return LaneCount(Retire::Lane::Frame); }, .watch = true, .holds = "a frame's holder (snapshot, ticket, publication) waiting for its frame's GPU work" });
-			H::Register({ .name = "Retire.RenderLane", .bound = H::Bound::Frame, .side = H::Side::Render, .count = [] { return LaneCount(Retire::Lane::Render); }, .watch = true, .holds = "render-side state (UI streams, upload textures) waiting for its frame's GPU work" });
 			H::Register({ .name = "Retire.Snapshots", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] { return H::Count{ .items = H::Live<FrameSnapshot>::Alive() }; }, .holds = "a live frame snapshot" });
 			H::Register({ .name = "Retire.EngineRefs", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] { return H::Count{ .items = g_engineRefs.load(std::memory_order_relaxed) }; }, .holds = "an engine reference a snapshot block holds (EngineRef)" });
 			return true;
@@ -301,7 +301,7 @@ namespace Snapshot
 				return;
 			// Never rendered again, so its stream can go now.
 			if (a_snapshot->ui)
-				Push(Lane::Render, std::shared_ptr<const void>(a_snapshot->ui->Take()), a_lastFrame);
+				RenderGraphRuntime::Get().ReleaseAtFrameEnd(a_snapshot->ui->Take());
 			Push(Lane::Frame, std::move(a_snapshot), a_lastFrame);
 		}
 
@@ -322,12 +322,6 @@ namespace Snapshot
 			Drain(LaneOf(Lane::Engine), loading ? 0 : kEngineBudgetMs);
 			SendHandover();
 			Holders::Service(Holders::Side::Game);
-		}
-
-		void DrainRender()
-		{
-			Drain(LaneOf(Lane::Render), 0);
-			Holders::Service(Holders::Side::Render);
 		}
 
 		std::string StatsLine()

@@ -35,7 +35,6 @@
 #include "RenderGraph/ShaderBindings.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Holders.h"
-#include "Snapshot/Retire.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/Runtime/ResourceCleanupQueue.h>
@@ -252,7 +251,7 @@ namespace DCLF::Features::RayScene
 		void KeepForFrame()
 		{
 			if (g.last)
-				::Snapshot::Retire::AfterThisFrame(::Snapshot::Retire::Lane::Render, std::exchange(g.last, nullptr));
+				RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::exchange(g.last, nullptr));
 		}
 
 		/** @brief Outlives any scene, so a pass outside DCLF can declare it at its setup. */

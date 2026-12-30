@@ -29,7 +29,7 @@ point, which answers census requests, runs the side's out-of-world drains, and l
 | Side        | Thread                 | Ends run                                                                      | Counts run                                                     |
 | ----------- | ---------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `Game`      | the game's main thread | in `EndWorld`, from `FrameDriver::LeaveWorld`                                 | at the engine lane's drain                                     |
-| `Render`    | the render thread      | `FrameDriver::EndFrame`, at the first frame that draws no world after the end | at the render lane's drain                                     |
+| `Render`    | the render thread      | `FrameDriver::EndFrame`, at the first frame that draws no world after the end | when it takes a snapshot, each frame                           |
 | `SceneLane` | the coordinator strand | at its first pass after the end (`EndWorld` wakes it)                         | at each pass; a request wakes it                               |
 | `Any`       | none                   | ends run on the Game side                                                     | from any thread: the count takes its own lock or reads atomics |
 
@@ -78,7 +78,6 @@ To test it, run `ForceReset` in the console during play.
 | -------------------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------- |
 | Engine (`EngineReleases`, `Snapshot::Retire` engine lane)            | engine references, and owners that hold them        | main thread, once the GPU finished the frame they were pushed in |
 | Frame (`Snapshot::Retire` frame lane)                                | a frame's holders: tickets, publications, fragments | main thread, before the engine lane                              |
-| Render (`Snapshot::Retire` render lane)                              | render-side state                                   | render thread, at its frame start                                |
 | GPU, CS side (`RenderGraphRuntime` releases)                         | ORG resources CS frames named                       | render thread each frame                                         |
 | GPU, ORG side (`DeletionManager`, descriptor heap deferred releases) | anything ORG allocated                              | once every queue passed the batch's frontier                     |
 
