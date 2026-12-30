@@ -28,7 +28,6 @@ namespace RenderGraph::Engine
 {
 	void InstallGameHooks()
 	{
-		// First, so its DispatchCSShader detour sits inside ImageSpace's and Hooks.cpp's.
 		DrawCensus::Install();
 		Textures::InstallHooks();
 		Buffers::InstallGameHooks();

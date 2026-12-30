@@ -10,7 +10,6 @@
  */
 namespace RenderGraph::Engine::DrawCensus
 {
-	/** @brief Before any other DispatchCSShader detour. */
 	void Install();
 
 	/** @brief Install time. a_take is asked first in every Renderer::SubmitAccumulator. When it returns true the engine's submit does not run. */

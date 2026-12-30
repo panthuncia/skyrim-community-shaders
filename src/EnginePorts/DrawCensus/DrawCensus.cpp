@@ -484,7 +484,6 @@ namespace RenderGraph::Engine::DrawCensus
 			config.names[i] = names[i];
 			config.slots[i] = ClassOf(names[i]);
 		}
-		// Before ImageSpace's DispatchCSShader detour.
 		stl::detour_thunk<DispatchCSShader>(REL::RelocationID(75532, 77329));
 		if (!DispatchCSShader::func.address())
 			logger::error("[ORG] engine draws: the DispatchCSShader detour did not attach; a dropped dispatch names its caller instead");

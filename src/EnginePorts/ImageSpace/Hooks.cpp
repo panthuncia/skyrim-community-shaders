@@ -127,30 +127,6 @@ namespace RenderGraph::Engine::ImageSpace
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief DrawTriShape (75477 / 77263). An engine draw runs the batch first. */
-		struct DrawTriShape
-		{
-			static void thunk(void* a_renderer, void* a_shape, std::uint32_t a_start, std::uint32_t a_triangles)
-			{
-				if (const auto& state = IS(); state.on && !state.flushing && FrameAnchors::IsRenderOwner())
-					Flush();
-				func(a_renderer, a_shape, a_start, a_triangles);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		/** @brief DispatchCSShader (75532 / 77329). An engine dispatch runs the batch first. */
-		struct DispatchCSShader
-		{
-			static void thunk(void* a_renderer, void* a_shader, std::uint32_t a_x, std::uint32_t a_y, std::uint32_t a_z)
-			{
-				if (const auto& state = IS(); state.on && !state.flushing && FrameAnchors::IsRenderOwner())
-					Flush();
-				func(a_renderer, a_shader, a_x, a_y, a_z);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
 		/** @brief A function whose engine calls must reach CS's hook, and its first bytes with that hook in place. */
 		struct HookedEntry
 		{
@@ -354,18 +330,15 @@ namespace RenderGraph::Engine::ImageSpace
 		stl::detour_thunk<ShaderRender>(REL::RelocationID(100950, 107732));
 		stl::detour_thunk<ExplicitRender>(REL::RelocationID(100951, 107733));
 		stl::detour_thunk<DispatchComputeShader>(REL::RelocationID(100952, 107734));
-		stl::detour_thunk<DrawTriShape>(REL::RelocationID(75477, 77263));
-		stl::detour_thunk<DispatchCSShader>(REL::RelocationID(75532, 77329));
 		stl::detour_thunk<RenderEffect>(REL::RelocationID(99025, 105676));
 		stl::detour_thunk<RenderTextureEffect>(REL::RelocationID(99029, 105680));
-		if (!ShaderRender::func.address() || !ExplicitRender::func.address() || !DispatchComputeShader::func.address() || !DrawTriShape::func.address() ||
-			!DispatchCSShader::func.address() || !RenderEffect::func.address() || !RenderTextureEffect::func.address())
+		if (!ShaderRender::func.address() || !ExplicitRender::func.address() || !DispatchComputeShader::func.address() || !RenderEffect::func.address() || !RenderTextureEffect::func.address())
 			RenderGraph::Fatal("ImageSpace", "a hook could not be installed");
 		SaveHookedEntries();
 		MainTick::Add("the ImageSpace shader check", &ReplacedShadersTick);
 		logger::info(
-			"[ORG] ImageSpace: hooks installed (BSImagespaceShader::Render and its explicit-target form, DispatchComputeShader, DrawTriShape, "
-			"DispatchCSShader, RenderEffect and its texture form)");
+			"[ORG] ImageSpace: hooks installed (BSImagespaceShader::Render and its explicit-target form, DispatchComputeShader, "
+			"RenderEffect and its texture form)");
 	}
 
 	Compat::LocalMapLook ReadLocalMapLook()
