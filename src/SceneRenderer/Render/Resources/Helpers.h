@@ -9,6 +9,7 @@
 #include "Utils/Switches.h"
 
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
+#include <ORGModuleServices/GrowthPolicy.h>
 #include <Resources/Buffers/Buffer.h>
 #include <rhi.h>
 #include <rhi_helpers.h>
@@ -18,6 +19,7 @@
 #include <bit>
 #include <cstdint>
 #include <memory>
+#include <string_view>
 
 namespace SceneRenderer::Draws
 {
@@ -32,6 +34,16 @@ namespace SceneRenderer::Draws
 		if (a_needed <= a_current)
 			return std::min(a_current, a_limit);
 		return std::min(a_limit, std::max(256u, std::bit_ceil(a_needed)));
+	}
+
+	/** @brief Doubles a latch layout's a_held until it holds a_wanted, and logs that. At least a_least. */
+	inline void GrowTo(std::uint32_t& a_held, std::uint32_t a_wanted, std::string_view a_what, std::uint32_t a_least = 1)
+	{
+		if (a_wanted <= a_held)
+			return;
+		const auto grown = org::services::GrowthPolicy::Doubling(a_least).NextAs(a_held, a_wanted);
+		logger::info("[DCLF] {}: {} grown to {}", a_what, a_held, grown);
+		a_held = grown;
 	}
 
 	// One Dispatch argument, read from a latch.

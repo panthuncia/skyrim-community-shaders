@@ -279,10 +279,7 @@ namespace SceneRenderer
 			layout.viewSlots = slots;
 			logger::info("[DCLF] shadow view slots: {} grown to {}", latches.shadow.viewSlots, layout.viewSlots);
 		}
-		if (a_keys > layout.keySlots) {
-			layout.keySlots = org::services::GrowthPolicy::Doubling().NextAs(layout.keySlots, a_keys);
-			logger::info("[DCLF] shadow key slots: {} grown to {}", latches.shadow.keySlots, layout.keySlots);
-		}
+		GrowTo(layout.keySlots, a_keys, "shadow key slots");
 		// Every epoch rewrites them whole, so they need no fill.
 		buffers.Require(a_build, a_shadow.viewBlocks.buffer, layout.viewSlots);
 		UnitGroup counts;
@@ -290,14 +287,8 @@ namespace SceneRenderer
 			for (const auto& words : slotBuffers->bucketCounts)
 				counts.Add(words);
 		counts.Require(a_build, layout.keySlots);
-		if (a_rasterStates > layout.rasterStates) {
-			layout.rasterStates = org::services::GrowthPolicy::Doubling().NextAs(layout.rasterStates, a_rasterStates);
-			logger::info("[DCLF] shadow view rasterizer state rows: {} grown to {}", latches.shadow.rasterStates, layout.rasterStates);
-		}
-		if (a_sunProcesses > layout.sunProcesses) {
-			layout.sunProcesses = org::services::GrowthPolicy::Doubling().NextAs(layout.sunProcesses, a_sunProcesses);
-			logger::info("[DCLF] sun full-frustum processes: {} grown to {}", latches.shadow.sunProcesses, layout.sunProcesses);
-		}
+		GrowTo(layout.rasterStates, a_rasterStates, "shadow view rasterizer state rows");
+		GrowTo(layout.sunProcesses, a_sunProcesses, "sun full-frustum processes");
 		if (layout == latches.shadow)
 			return;
 		latches.shadow = layout;
@@ -320,17 +311,11 @@ namespace SceneRenderer
 		if (!producer.latches.viewsLaidOut[v])
 			return;
 		auto& buffers = SceneBufferSet::Get();
-		ViewLatchLayout layout = producer.latches.views[v];
-		if (a_slots > layout.slots)
-			layout.slots = org::services::GrowthPolicy::Doubling().NextAs(layout.slots, a_slots);
-		if (a_buckets > layout.buckets)
-			layout.buckets = org::services::GrowthPolicy::Doubling().NextAs(layout.buckets, a_buckets);
+		ViewLatchLayout& layout = producer.latches.views[v];
+		GrowTo(layout.slots, a_slots, fmt::format("{} latch pipeline slots", traits.name));
+		GrowTo(layout.buckets, a_buckets, fmt::format("{} latch buckets", traits.name));
 		if (TakesShadowVolumes(traits))
 			layout.shadowVolumes = std::max(layout.shadowVolumes, producer.latches.main.shadowVolumes);
-		if (layout != producer.latches.views[v]) {
-			producer.latches.views[v] = layout;
-			logger::info("[DCLF] {} latch: {} pipeline slots, {} buckets", traits.name, layout.slots, layout.buckets);
-		}
 		buffers.Require(a_build, a_view.bucketCounts, traits.faces * layout.buckets);
 		buffers.Require(a_build, a_view.sequences, a_draws);
 	}
