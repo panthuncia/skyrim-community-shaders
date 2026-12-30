@@ -30,7 +30,7 @@ namespace RenderGraph::ImageRegistry
 
 	std::optional<Entry> Find(std::uint64_t a_image);
 
-	/** @brief By a D3D11 texture or tripwire handle, through RenderGraphRuntime::DescribeResource. */
+	/** @brief By a D3D11 texture or tripwire handle, through Engine::Native::DescribeResource. */
 	std::optional<Entry> Find(const IUnknown* a_d3d11);
 
 	/** @brief Call before the image can go. Frames may still finish with the resource. */

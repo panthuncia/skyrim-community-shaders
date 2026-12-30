@@ -924,7 +924,7 @@ namespace DCLF
 				StepTimer timer{ t_importSteps.describe };
 				// WhyNotDescribed and DescribeResource take an image's view but the buffer itself.
 				IUnknown* object = structured ? static_cast<IUnknown*>(bufferResource.get()) : view;
-				if (!RenderGraphRuntime::Get().DescribeResource(object, info))
+				if (!RenderGraph::Engine::Native::DescribeResource(object, info))
 					return FailImport(a_entry, ImportFailure::NotImage,
 						std::format("native could not describe its {}: {}", window ? "window" : "view", RenderGraph::Engine::Native::WhyNotDescribed(object)));
 				if (info.kind != (structured ? NativeResourceKind::Buffer : NativeResourceKind::Image))

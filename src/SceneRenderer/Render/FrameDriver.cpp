@@ -705,12 +705,6 @@ namespace SceneRenderer
 				run(context);
 	}
 
-	void FrameDriver::BeforePresent()
-	{
-		// After the present it would ride the next frame's command list.
-		Direct::QueueFrameSignal();
-	}
-
 	void FrameDriver::NoteUpdate(const ::Snapshot::Events& a_events)
 	{
 		cutSeen |= a_events.BreaksHistory();
@@ -850,7 +844,6 @@ namespace SceneRenderer
 		LoadHold::OnFrameEnd();
 		Family::RecentOwners::EndFrame();
 		const auto start = std::chrono::steady_clock::now();
-		// First, so the retirement points bound below cover the CPU pipeline's frame.
 		Direct::EndFrame();
 		TracyCZoneN(efBind, "CS.DCLF.EF.BindAdoptedAndValues", true);
 		IndirectDraws::Get().BindAdopted();

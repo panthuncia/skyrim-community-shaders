@@ -393,8 +393,6 @@ struct IDXGISwapChain_Present
 		const auto queueFrameEnd = [&] {
 			if (std::exchange(frameEndQueued, true))
 				return;
-			if (globals::features::drawcallLimitFix.loaded)
-				globals::features::drawcallLimitFix.BeforePresent();
 			RenderGraphRuntime::Get().ServiceFrameEnd();
 		};
 

@@ -70,7 +70,7 @@ namespace SceneRenderer
 	 *
 	 * Game thread: GameHalfStart, SceneGameStart makes the ticket, ShadowCastersSelected lists its shadow views, GameHalfEnd confirms its
 	 * late poses, and the snapshot's publish hands it over. Render thread, for each render: ExpectTicket, TakeAtBegin, SceneRenderStart, the
-	 * draw points (BeforeShadowMaps to AfterOpaquePass), BeforePresent, EndFrame. A frame drawn on the main thread runs both halves in
+	 * draw points (BeforeShadowMaps to AfterOpaquePass), EndFrame. A frame drawn on the main thread runs both halves in
 	 * SceneFrameStart, after its Begin.
 	 *
 	 * The first render of a ticket takes its scene fragment, and a repeat takes nothing. A ticket no render took hands its fragment and
@@ -159,8 +159,6 @@ namespace SceneRenderer
 		static void EndCullFrame();
 		/** @brief Any thread: counts a_fragment as taken and drops it through the frame lane, as no world frame draws it. */
 		void PassOver(RenderGraph::Frame::Revision::Fragment&& a_fragment);
-		/** @brief Before Present, in menus too. */
-		void BeforePresent();
 		/** @brief After Present, in menus too. Ends the frame and writes its report. */
 		void EndFrame();
 		/** @brief Game thread, at each update's capture: its events. A camera cut, teleport or load is kept until the next ticket. */

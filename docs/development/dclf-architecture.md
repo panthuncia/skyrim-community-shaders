@@ -78,7 +78,7 @@ A **ticket** (`SceneRenderer/Render/FrameTicket.h`) is what the game half of a f
 | `DepthCommitted`                                                     | render | Submits the depth epoch, with the reflection's faces and first person's depth inside it                                                                                        |
 | `BeforeOpaquePass`, `AfterOpaquePass`                                | render | Captures the main view, then submits the colour epoch                                                                                                                          |
 | Water, blended and first-person points                               | render | Submit the remaining epochs                                                                                                                                                    |
-| `BeforePresent`, `EndFrame`                                          | render | Ties every buffer the frame read to its last submission, so that nothing is reused too early                                                                                   |
+| `EndFrame`                                                           | render | Ties every buffer the frame read to its last submission, so that nothing is reused too early                                                                                   |
 
 The scene lane and the snapshot builder run beside this, at their own pace. In frames that are not routed to the render thread (menus over the world,
 or with "Multithreaded engine" off), one thread runs both halves in turn (`SceneFrameStart`).
@@ -1044,13 +1044,14 @@ the legacy binding model, `auto` uses the CPU in exteriors too. Without counted 
   rebuilt when the tail or the dead lanes grow too large.
 - **Culling.** Pool jobs cull the batches with AVX-512, AVX2 or SSE kernels (`CullSimd.h`). Each kernel's file is built for its instruction set alone. All give
   the same verdicts, bit for bit, so none uses fused multiply-add.
-- **Sites** (`Sites.cpp`) replace the draw epochs at the same points of the frame: shadow, depth, colour, forward, first person, water mask and water. The render thread records each
-  site's draws into the epoch's command list.
-- **Recording.** The cull jobs write the draws into a buffer, and the render thread records one indirect draw per run of a pipeline. Decals, forward and
+- **Sites** (`Sites.cpp`) replace the draw epochs at the same points of the frame: shadow, depth, colour, forward, first person, water mask and water. A late pass of
+  each site's epoch records its draws, on the render thread or a recording worker.
+- **Recording.** The cull jobs write the draws into a buffer, and the late pass records one indirect draw per run of a pipeline. Decals, forward and
   refraction are recorded one by one, as one ordered stream.
 - **Stale geometry.** A list can name a geometry slot that was given away since. Such a draw is left out (`ViewBatchSet::indexContents`).
 - **Fades and visibility** come from the CPU fade stage and the CPU cull's verdicts.
-- **Frame state** is kept per slot. A slot is reused once the GPU has finished the frame that used it.
+- **Frame state** is kept per slot. A slot is reused once the graph host has retired every submission of the frame that used it.
+  With none free, the frame makes another, so it never waits for one.
 
 Differences: the CPU tests an object's sphere where the GPU tests a box, and has no occlusion test, so more is drawn over.
 

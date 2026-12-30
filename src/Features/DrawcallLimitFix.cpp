@@ -372,11 +372,6 @@ void DrawcallLimitFix::SetupResources()
 	SceneRenderer::SetupPrograms::Queue();
 }
 
-void DrawcallLimitFix::BeforePresent()
-{
-	SceneRenderer::FrameDriver::Get().BeforePresent();
-}
-
 void DrawcallLimitFix::Reset()
 {
 	DCLF::Diagnostics::TelemetryFrame();

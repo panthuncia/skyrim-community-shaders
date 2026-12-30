@@ -57,15 +57,6 @@ namespace
 
 bool RenderGraphRuntime::RegisterHolders()
 {
-	// The render owner drains the first two each frame. Any thread fills the third.
-	H::Register({ .name = "RenderGraph.Releases.Native", .bound = H::Bound::Frame, .side = H::Side::Render, .count = [] {
-					 auto* impl = Get().impl.get();
-					 if (!impl)
-						 return H::Count{};
-					 return H::Count{ .items = impl->nativeReleases.size(), .oldest = impl->nativeReleases.empty() ? 0 : impl->nativeReleases.front().submissions };
-				 },
-		.watch = true,
-		.holds = "an owner held until every graph submission made before its release completes" });
 	H::Register({ .name = "RenderGraph.Releases.FrameEnd", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] {
 					 auto* impl = Get().impl.get();
 					 if (!impl)

@@ -4,7 +4,6 @@
 #include <OpenRenderGraph/Host/GpuPoint.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/PublicationBindingBundle.h>
 
 namespace RenderGraph::Frame::Revision
 {
@@ -54,26 +53,6 @@ namespace RenderGraph::Frame::Revision
 			a_coordinator.Count([](RevisionStats& a_stats) { ++a_stats.superseded; });
 		}
 
-		/** @brief How many shader-visible views of the new version kept the old one's slot, and how many did not. */
-		std::pair<std::uint32_t, std::uint32_t> CompareSlots(org::Resource& a_old, org::Resource& a_new)
-		{
-			std::pair<std::uint32_t, std::uint32_t> counts{};
-			const auto before = org::PublicationBindingBundle::Capture(a_old), after = org::PublicationBindingBundle::Capture(a_new);
-			if (!before || !after || !before->views || !after->views)
-				return counts;
-			using Kind = org::BindlessViewKind;
-			for (const auto& view : after->views->views) {
-				if (view.kind != Kind::ShaderResource && view.kind != Kind::UnorderedAccess && view.kind != Kind::ConstantBuffer)
-					continue;
-				const bool same = std::ranges::any_of(before->views->views, [&](const auto& a_other) {
-					return a_other.kind == view.kind && a_other.variant == view.variant && a_other.mip == view.mip && a_other.slice == view.slice &&
-					       a_other.descriptor.index == view.descriptor.index;
-				});
-				++(same ? counts.first : counts.second);
-			}
-			return counts;
-		}
-
 		/**
 		* @brief The driver workaround's step (OpenRenderGraph/DriverWorkarounds.h): writes the revision's new versions into the descriptor slots of
 		* the versions they replace. It waits for an idle GPU, which can't deadlock: the submission thread holds only earlier frames, and those
@@ -82,38 +61,14 @@ namespace RenderGraph::Frame::Revision
 		void WriteKeptSlots(const PreparedRevision& a_revision)
 		{
 			ZoneScopedN("CS.Frame.Revision.WriteKeptSlots");
-			struct Pair
-			{
-				std::shared_ptr<org::Resource> old;
-				const std::string* name;
-			};
-			std::vector<Pair> replaced;
 			std::vector<org::Resource*> made;
-			for (std::size_t i = 0; i < a_revision.versions.size(); ++i) {
-				replaced.push_back({ a_revision.versions[i].slot->CurrentResource(), &a_revision.names[i] });
-				made.push_back(a_revision.versions[i].image.get());
-			}
+			for (const auto& version : a_revision.versions)
+				made.push_back(version.image.get());
 			if (a_revision.buffers)
 				for (const auto& entry : a_revision.buffers->buffers)
-					if (const auto buffer = entry.buffer.lock(); buffer && entry.version->buffer) {
-						replaced.push_back({ buffer->Get(), &entry.name });
+					if (!entry.buffer.expired() && entry.version->buffer)
 						made.push_back(entry.version->buffer.get());
-					}
-			const auto waited = org::host::TakeOverSlots(*a_revision.host, made);
-			std::uint32_t same = 0, other = 0;
-			std::string moved;
-			for (std::size_t i = 0; i < made.size(); ++i) {
-				const auto [kept, fresh] = replaced[i].old ? CompareSlots(*replaced[i].old, *made[i]) : std::pair<std::uint32_t, std::uint32_t>{};
-				same += kept;
-				other += fresh;
-				if (fresh || !replaced[i].old)
-					moved += fmt::format("{}{} ({} of {})", moved.empty() ? "" : ", ", *replaced[i].name, fresh, kept + fresh);
-			}
-			logger::info(
-				"[ORG] frame revision {}: NVIDIA D3D12 driver workaround, {} resources keep {} descriptor slots over {}, {} slots are new [{}]; "
-				"waited {:.2f} ms for the submission thread and {:.2f} ms for the GPU, wrote the slots in {:.2f} ms",
-				a_revision.serial, made.size(), same, a_revision.layout ? fmt::format("the move to frame placement {} after a size change", a_revision.layout->Id()) : std::string("the size change"),
-				other, moved.empty() ? "none" : moved, waited.submissionMs, waited.gpuMs, waited.writeMs);
+			(void)org::host::TakeOverSlots(*a_revision.host, made);
 		}
 
 		/** @brief Adopts a ready revision whole. The fragment's staged builds attached already. Inside the adoption point. */

@@ -149,8 +149,6 @@ namespace SceneRenderer::Direct::detail
 		bool valid = true;
 		// Per-file state for this run.
 		std::shared_ptr<void> shadowState, viewState, familyState;
-		// The CPU-frame timeline value after which its site stats can be read.
-		std::uint64_t frameValue = 0;
 		// Opens when its late pass would not wait for any view (SitePass::WhenRecordable). Armed by AdoptSiteRun. With marksOnly the run
 		// records only its focus marks.
 		std::shared_ptr<RecordLatch> recordable = std::make_shared<RecordLatch>();
@@ -166,17 +164,15 @@ namespace SceneRenderer::Direct::detail
 		SiteRun* run = nullptr;
 	};
 
-	/** @brief Everything a CPU frame's sites made, kept until the frame's signal completes. */
+	/** @brief Everything a frame's sites made, kept until the frame's submissions have retired. */
 	struct FrameSlot
 	{
-		std::uint64_t signal = 0;  // last frame's CPU-frame timeline value, 0 for none
 		bool used = false;
-		// False for a GPU-driven frame's forward family. Such a slot has no signal and retires by its point on the retirement clock.
-		bool ownsEpochs = true;
-		std::uint64_t retirePoint = 0;
+		bool ownsEpochs = false;        // a CPU frame's. A GPU-driven frame's holds only its forward family and focus marks.
+		std::uint64_t retirePoint = 0;  // on the retirement clock, taken at the frame's end
 		bool retireNoted = false;
-		bool closed = false;                               // its GPU work is done: its continuations do nothing
-		std::vector<CullArena> arenas;                     // per pool worker
+		bool closed = false;            // its GPU work is done: its continuations do nothing
+		std::vector<CullArena> arenas;  // per pool worker
 		std::vector<std::unique_ptr<CulledQueue>> queues;  // reused, because an EventQueue's ring is never freed
 		std::size_t queuesUsed = 0;
 		std::deque<SiteView> views;
@@ -213,7 +209,8 @@ namespace SceneRenderer::Direct::detail
 		std::array<std::uint32_t, kSites> siteRuns{}, siteEmpty{};
 		std::uint32_t waits = 0;
 		std::uint32_t unsortedForward = 0;  // without sort rows
-		// Written by cull jobs and read by the GPU until the frame's signal. A frame that needs more grows it, and its overflow draws directly.
+		// Written by cull jobs and read by the GPU until the frame retires, for a frame that ownsEpochs. A frame that needs more grows it, and
+		// its overflow draws directly.
 		std::shared_ptr<org::Buffer> drawBuffer;
 		IndirectBuffer indirect;
 		std::atomic<std::uint32_t> drawCursor{ 0 };
@@ -222,15 +219,9 @@ namespace SceneRenderer::Direct::detail
 	struct State
 	{
 		rhi::Device device;
-		std::shared_ptr<rhi::TimelinePtr> timeline;  // cs.dclf.cpu-frames, on the host's device
-		std::uint64_t signalled = 0;                 // the timeline's last value queued
+		// Never destroyed, since a continuation may still name one.
 		std::vector<std::unique_ptr<FrameSlot>> slots;
-		// Slots that changed places with one of slots whose pool jobs still ran. Never destroyed, since a continuation may still name one.
-		std::vector<std::unique_ptr<FrameSlot>> spareSlots;
-		std::vector<std::unique_ptr<FrameSlot>> forwardSlots;
-		std::uint64_t frames = 0;
 		FrameSlot* current = nullptr;
-		FrameSlot* signalQueuedFor = nullptr;
 		SiteRun* pending = nullptr;    // the site the running epoch body opened
 		SiteRun* handedOff = nullptr;  // a GPU-driven frame's forward run, on its way to its epoch's commit
 		// By the epoch's run, since the late pass can record when the render thread has already opened the next site. The last late pass
@@ -293,7 +284,8 @@ namespace SceneRenderer::Direct::detail
 
 	inline bool DrawsIndirect(const SiteRun& a_run, const SiteView& a_view)
 	{
-		if (!a_run.slot->indirect.mapped)
+		// A reused slot can still have the draw buffer of an earlier CPU frame.
+		if (!a_run.slot->ownsEpochs || !a_run.slot->indirect.mapped)
 			return false;
 		switch (a_view.type) {
 		case ViewType::Main:

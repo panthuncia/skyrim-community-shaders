@@ -31,6 +31,8 @@ namespace Vram
 {
 	namespace
 	{
+		using Kind = org::ui::MemoryReconciliationKind;
+
 		// HeapsOf's two entries.
 		constexpr std::uint32_t kVideoHeap = 0;
 		constexpr std::uint32_t kSystemHeap = 1;
@@ -74,7 +76,7 @@ namespace Vram
 						.category = "ORG/Device memory",
 						.detail = fmt::format("{} allocations", live.allocations[site][kind]),
 						.bytes = bytes,
-						.flags = kRowNotCounted | kRowInternal,
+						.flags = org::ui::MemoryRowFlag_NotCounted | org::ui::MemoryRowFlag_Internal,
 						.deviceLocal = deviceLocal });
 				}
 		}
@@ -88,7 +90,7 @@ namespace Vram
 				a_row.owner = OwnerFromD3DName(a_name);
 			if (a_row.owner.empty()) {
 				a_row.owner = a_unattributed;
-				a_row.flags |= kRowUnattributed;
+				a_row.flags |= org::ui::MemoryRowFlag_Unattributed;
 			}
 		}
 
@@ -169,9 +171,9 @@ namespace Vram
 				row.owner = record.owner.empty() && aliasPool ? "ORG/Alias pools" : record.owner;
 				OwnByName(row, record.resourceName, "Unattributed/ORG");
 				if (aliasPool)
-					row.flags |= kRowInternal;
+					row.flags |= org::ui::MemoryRowFlag_Internal;
 				if (!record.CountsTowardTotal())
-					row.flags |= kRowAliased | kRowNotCounted;
+					row.flags |= org::ui::MemoryRowFlag_Aliased | org::ui::MemoryRowFlag_NotCounted;
 				a_part.rows.push_back(std::move(row));
 			}
 		}
@@ -182,7 +184,6 @@ namespace Vram
 			const auto heap = [](std::uint32_t a_index, const GraphMemory::Segment& a_segment) {
 				return Heap{ .index = a_index,
 					.deviceLocal = a_index == kVideoHeap,
-					.hasBudget = a_segment.valid,
 					.size = a_segment.capacity ? a_segment.capacity : a_segment.budget,
 					.usage = a_segment.usage,
 					.budget = a_segment.budget,
@@ -220,7 +221,7 @@ namespace Vram
 						.category = "ORG/Allocator",
 						.detail = !video && owner.spilledBytes ? fmt::format("{:.1f} MB spilled from video memory", MiB(owner.spilledBytes)) : std::string(),
 						.bytes = bytes,
-						.flags = counted ? 0u : (kRowNotCounted | kRowInternal),
+						.flags = counted ? 0u : (org::ui::MemoryRowFlag_NotCounted | org::ui::MemoryRowFlag_Internal),
 						.deviceLocal = video });
 				}
 			}
@@ -231,21 +232,21 @@ namespace Vram
 		{
 			std::uint64_t bytes = 0;
 			for (const auto& row : a_snapshot.rows)
-				if (row.deviceLocal == a_deviceLocal && !(row.flags & kRowNotCounted) && (row.flags & a_flags) == a_flags)
+				if (row.deviceLocal == a_deviceLocal && !(row.flags & org::ui::MemoryRowFlag_NotCounted) && (row.flags & a_flags) == a_flags)
 					bytes += row.bytes;
 			return bytes;
 		}
 
 		// From the driver's usage of the device-local heaps down to resources. Each total's children add up to it, with a residual for the rest.
-		std::vector<Line> Reconcile(const Snapshot& a_snapshot, const GraphPart& a_graph)
+		std::vector<org::ui::MemoryReconciliationRow> Reconcile(const Snapshot& a_snapshot, const GraphPart& a_graph)
 		{
 			const Heap& heap = a_snapshot.heaps[kVideoHeap];
 			const auto graphCounted = CountedBytes(a_snapshot, true);
-			const auto graphAliasPools = CountedBytes(a_snapshot, true, kRowInternal);
+			const auto graphAliasPools = CountedBytes(a_snapshot, true, org::ui::MemoryRowFlag_Internal);
 			// The ledger is exact, so what resources and slack leave of it is untracked.
 			const auto untracked = Signed(a_graph.ledgerBytes) - Signed(graphCounted) - Signed(a_graph.slack);
 
-			std::vector<Line> lines;
+			std::vector<org::ui::MemoryReconciliationRow> lines;
 			lines.push_back({ "Device-local heap usage (driver)", heap.usage, Kind::Total, 0,
 				heap.usageAtBudget ? "at the driver's budget: AMD reports no more than the budget, so the real usage may be higher" :
 									 "the process's usage of the device-local heaps" });
@@ -305,8 +306,6 @@ namespace Vram
 		AppendAllocatorOwners(part);
 
 		snapshot.rows = std::move(part.rows);
-		for (auto& row : snapshot.rows)
-			row.heapIndex = row.deviceLocal ? kVideoHeap : kSystemHeap;
 		snapshot.heaps[kVideoHeap].attributed = CountedBytes(snapshot, true);
 		snapshot.heaps[kSystemHeap].attributed = CountedBytes(snapshot, false);
 
@@ -397,7 +396,7 @@ namespace Vram
 		for (const auto& row : snapshot.rows)
 			json["rows"].push_back({ { "name", row.name }, { "owner", row.owner }, { "type", row.type }, { "source", row.source },
 				{ "detail", row.detail }, { "bytes", row.bytes }, { "uid", row.uid }, { "flags", row.flags }, { "deviceLocal", row.deviceLocal },
-				{ "heap", row.heapIndex } });
+				{ "heap", row.deviceLocal ? kVideoHeap : kSystemHeap } });
 		return json.dump(1, '\t', false, nlohmann::json::error_handler_t::replace);
 	}
 

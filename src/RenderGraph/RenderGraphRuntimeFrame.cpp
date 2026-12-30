@@ -35,7 +35,6 @@ void RenderGraphRuntime::Impl::CheckUploadQueue()
 void RenderGraphRuntime::ServiceFrameEnd()
 {
 	ServicePipelineReload();
-	ServiceReleases();
 	RenderGraph::Engine::Tripwire::ServiceRetired();
 	// Epoch failures go to their owners at Frame::Driver::OnBegin.
 }
@@ -44,7 +43,7 @@ void RenderGraphRuntime::OnRendererBegin()
 {
 	auto& runtime = Get();
 	const bool owner = FrameAnchors::IsRenderOwner();
-	if (owner && runtime.impl && runtime.impl->host)
+	if (owner && runtime.impl)
 		runtime.impl->NoteFrameEnded(RenderGraph::FrameClock::BeginFrame());
 	RenderGraph::FrameClock::clock.Begin();
 	if (owner)
@@ -65,7 +64,7 @@ void RenderGraphRuntime::Impl::NoteFrameEnded(std::uint64_t a_frame)
 void RenderGraphRuntime::Impl::AdvanceGpuCompleted()
 {
 	const std::uint64_t ended = endedFrame.load(std::memory_order_acquire);
-	const std::uint64_t retired = retiredSubmissions.load(std::memory_order_acquire);
+	const std::uint64_t retired = RenderGraph::Frame::Retirement::Clock()->Completed();
 	auto frame = RenderGraph::FrameClock::GpuCompleted();
 	while (frame < ended && endedSubmissions[(frame + 1) % endedSubmissions.size()].load(std::memory_order_relaxed) <= retired)
 		++frame;
@@ -124,8 +123,7 @@ void RenderGraphRuntime::NoteFrameBegin()
 	if (!impl)
 		return;
 	auto& state = *impl;
-	if (state.graphRuntime)
-		state.graphRuntime->WakeDeleter();
+	state.graphRuntime->WakeDeleter();
 	RenderGraph::PipelineCache::Tick(state.device);
 	FollowProfilerTimestamps(state);
 }
@@ -190,21 +188,21 @@ void RenderGraphRuntime::SealPresented()
 {
 	FrameAnchors::BeforeGpuWork("the frame's end");
 	RenderGraph::FrameClock::clock.SealPresent();  // what a site latches from here on goes to the next present
-	if (impl && impl->host) {
-		SealHost(*impl->host);
-		// Holders of moved buffers' addresses follow before anything is made for the next frame.
-		RenderGraph::Relocation::FollowBufferMoves();
-	}
-	if (impl && impl->host && FrameAnchors::IsRenderOwner()) {
+	if (!impl)
+		return;
+	SealHost(*impl->host);
+	// Holders of moved buffers' addresses follow before anything is made for the next frame.
+	RenderGraph::Relocation::FollowBufferMoves();
+	// A loading screen's thread presents too.
+	const bool owner = FrameAnchors::IsRenderOwner();
+	if (owner) {
 		RenderGraph::Engine::Native::FollowRelocations();
 		FrameAnchors::DropSupersededRecordings();
 		StartMover();
 		// Short of memory, the frame placement closes its gaps without waiting for quiet.
 		impl->host->SetFramePlacementMemoryShort(Vram::Target().Over());
 		Vram::BlockTrim::AtFrameEnd();
-	}
-	// Outside every stage's window. The list is the render owner's.
-	if (impl && FrameAnchors::IsRenderOwner()) {
+		// Outside every stage's window.
 		auto released = std::make_shared<std::vector<std::shared_ptr<const void>>>();
 		{
 			const std::lock_guard lock(impl->frameEndLock);
@@ -213,10 +211,9 @@ void RenderGraphRuntime::SealPresented()
 		if (!released->empty())
 			ReleaseAfterGpu(std::move(released));
 	}
-	if (impl)
-		impl->CheckUploadQueue();
-	// Builds are polled here for frames DCLF does not run. Render owner only: a loading screen's thread presents too.
-	if (impl && impl->builds && IsActive() && FrameAnchors::IsRenderOwner()) {
+	impl->CheckUploadQueue();
+	// Builds are polled here for frames DCLF does not run.
+	if (owner) {
 		(void)GuardedBuild([&] { return impl->builds->Poll("frame end"); });
 		impl->builds->NoteFrameEnd();
 	}
@@ -224,18 +221,18 @@ void RenderGraphRuntime::SealPresented()
 
 void RenderGraphRuntime::DrainSubmissions(const char* a_why, bool a_anyThread)
 {
-	if (impl && impl->host && impl->host->SubmissionThreadOn() && (a_anyThread || FrameAnchors::IsRenderOwner()))
+	if (impl && (a_anyThread || FrameAnchors::IsRenderOwner()))
 		impl->host->DrainSubmissions(a_why);
 }
 
 bool RenderGraphRuntime::QueuesSubmissions() const
 {
-	return impl && impl->host && impl->host->SubmissionThreadOn() && FrameAnchors::IsRenderOwner();
+	return impl && FrameAnchors::IsRenderOwner();
 }
 
 void RenderGraphRuntime::QueueOnSubmitThread(std::function<void()> a_closure)
 {
-	if (!impl || !impl->host) {
+	if (!impl) {
 		a_closure();
 		return;
 	}
@@ -258,7 +255,7 @@ std::vector<std::function<void()>> RenderGraphRuntime::TakePresentWaits()
 
 void RenderGraphRuntime::MoveOwnerThread()
 {
-	if (impl && impl->host) {
+	if (impl) {
 		impl->host->SetOwnerThread();
 		if (auto* uploads = impl->host->Uploads())
 			uploads->SetOwnerThread();
@@ -275,40 +272,7 @@ void RenderGraphRuntime::ReleaseAtFrameEnd(std::shared_ptr<const void> a_owner)
 
 void RenderGraphRuntime::ReleaseAfterGpu(std::shared_ptr<const void> a_owner)
 {
-	if (!a_owner || !impl)
-		return;
-	// The queue progress below covers only the graphics queue. The arena also holds the owner until the other queues are done with it.
-	if (auto* runtime = org::Runtime::Current(); runtime && runtime->Arena())
-		runtime->Arena()->ReleaseAfterGpu(a_owner);
-	impl->nativeReleases.push_back({ impl->host ? impl->host->SubmissionsMade() : 0, RenderGraph::Engine::Native::GraphicsProgress(), std::move(a_owner) });
-	ServiceReleases();
-}
-
-void RenderGraphRuntime::ServiceReleases()
-{
-	if (!impl)
-		return;
-	const std::uint64_t retired = impl->retiredSubmissions.load(std::memory_order_acquire);
-	const std::size_t before = impl->nativeReleases.size();
-	std::vector<std::shared_ptr<const void>> done;
-	while (!impl->nativeReleases.empty() && impl->nativeReleases.front().submissions <= retired) {
-		auto& queue = impl->nativeReleases.front().queue;
-		if (queue.timeline && queue.submitted && queue.timeline.GetCompletedValue() < queue.submitted)
-			break;
-		done.push_back(std::move(impl->nativeReleases.front().owner));
-		impl->nativeReleases.pop_front();
-	}
-	// Driver frees can block on memory locks that streaming holds, so they run on the runtime's deleter thread.
-	if (!done.empty()) {
-		if (auto* runtime = org::Runtime::Current())
-			runtime->DestroyDetached(std::make_shared<std::vector<std::shared_ptr<const void>>>(std::move(done)), "native releases");
-	}
-	if (impl->nativeReleases.empty() || impl->nativeReleases.size() != before)
-		impl->nativeHeadWaits = 0;
-	else if (++impl->nativeHeadWaits % 2000 == 0) {
-		auto& head = impl->nativeReleases.front();
-		logger::warn("[ORG] native releases: the head has waited {} services; {} queued; it needs submission {} (retired {}) and queue value {} (completed {})",
-			impl->nativeHeadWaits, impl->nativeReleases.size(), head.submissions, retired, head.queue.submitted,
-			head.queue.timeline ? head.queue.timeline.GetCompletedValue() : 0);
-	}
+	// The arena counts work still queued on the submission thread, and drops the owner on the runtime's deleter thread.
+	if (auto* runtime = org::Runtime::Current(); a_owner && runtime)
+		runtime->Arena()->ReleaseAfterGpu(std::move(a_owner));
 }

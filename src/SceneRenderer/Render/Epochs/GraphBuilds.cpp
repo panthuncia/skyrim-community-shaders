@@ -77,11 +77,11 @@ namespace SceneRenderer
 	void IndirectDraws::Impl::SettleBuildState()
 	{
 		auto* host = RenderGraphRuntime::Get().Host();
-		if (!host || !RenderGraphRuntime::Get().IsActive())
+		if (!host)
 			return;
 		const auto state = CurrentBuildState();
 		// While a build is pending, the staged or attached graphs are the old ones.
-		const auto settled = Draws::BuildStateInputs().Settle(state->serial, AnyDclfGraph(*host), [] { return RenderGraphRuntime::Get().BuildsSettled(); });
+		const auto settled = Draws::BuildStateInputs().Settle(state->serial, AnyDclfGraph(*host), [] { return RenderGraphRuntime::Get().Builds()->Settled(); });
 		if (settled == Draws::BuildStates::Settled::None)
 			return;
 		// The first builds attach when they are staged.

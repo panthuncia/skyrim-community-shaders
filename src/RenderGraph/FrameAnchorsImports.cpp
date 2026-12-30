@@ -433,7 +433,7 @@ namespace FrameAnchors
 			}
 
 			NativeResourceInfo info{};
-			if (!runtime.DescribeResource(a_texture, info) || info.kind != NativeResourceKind::Image) {
+			if (!RenderGraph::Engine::Native::DescribeResource(a_texture, info) || info.kind != NativeResourceKind::Image) {
 				logger::warn("[ORG] frame anchors: {} cannot be described", a_id);
 				return {};
 			}

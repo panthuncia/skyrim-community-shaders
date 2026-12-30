@@ -126,8 +126,6 @@ An SDK's GPU work (Streamline, FSR, XeSS) is recorded inside a graph pass, into 
 afterwards. Do new SDK work the same way. An SDK that reads descriptor heaps in a command buffer of its own, right behind an epoch that binds heaps,
 reads wrong descriptors on NVIDIA.
 
-`RenderGraphRuntime::EmitCommands` records commands outside any epoch, between full barriers. It is for the few things that cannot be a pass.
-
 ## Graph-backed feature resources
 
 `src/RenderGraph/GraphResources.h` has the types: `Texture2D`, `Texture3D`, `StructuredBuffer`. A feature mostly makes them through
@@ -183,8 +181,7 @@ retires finished resources on the thread that asked.
 **Why.** On Windows, freeing a GPU address can wait for the GPU inside the kernel. The GPU may be waiting for a timeline value that only later work
 gives, and the host thread or the render thread prepares that work. A free on either one is then a deadlock.
 
-For the same reason a deletion waits for more than ORG's own queues: values signalled outside ORG are noted with `Runtime::NoteExternalPoint`, and a
-batch is not sealed while a submission holds values it has not published (`Runtime::AssignmentScope`).
+For the same reason a batch is not sealed while a submission holds values it has not published (`Runtime::AssignmentScope`).
 
 **Reading a slow free.** One over 100 ms logs `ORG runtime: freeing <kind> '<name>' (<bytes> bytes) took N ms`, with where it was marked, the timeline
 values it waited for and where they stand. `A sealed point is not reached` means the object was retired while the GPU still used it.

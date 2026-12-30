@@ -20,16 +20,11 @@ namespace RenderGraphMemory
 
 		org::ui::MemorySnapshot Snapshot(const Vram::Snapshot& a_snapshot)
 		{
-			constexpr auto same = [](std::uint32_t a, std::uint32_t b) { return a == b; };
-			static_assert(same(Vram::kRowAliased, org::ui::MemoryRowFlag_Aliased) && same(Vram::kRowNotCounted, org::ui::MemoryRowFlag_NotCounted) &&
-						  same(Vram::kRowUnattributed, org::ui::MemoryRowFlag_Unattributed) &&
-						  same(Vram::kRowInternal, org::ui::MemoryRowFlag_Internal));
-
 			org::ui::MemorySnapshot out;
 			std::unordered_map<std::string, std::uint64_t> categories;
 			out.resources.reserve(a_snapshot.rows.size());
 			for (const auto& row : a_snapshot.rows) {
-				if (!(row.flags & Vram::kRowNotCounted)) {
+				if (!(row.flags & org::ui::MemoryRowFlag_NotCounted)) {
 					out.totalBytes += row.bytes;
 					categories[row.category + (row.deviceLocal ? "" : " (host)")] += row.bytes;
 				}
@@ -53,12 +48,7 @@ namespace RenderGraphMemory
 					.budgetBytes = heap.budget,
 					.attributedBytes = heap.attributed,
 					.deviceLocal = heap.deviceLocal });
-			for (const auto& line : a_snapshot.reconciliation)
-				out.reconciliation.push_back({ .label = line.label,
-					.bytes = line.bytes,
-					.kind = static_cast<org::ui::MemoryReconciliationKind>(line.kind),
-					.depth = line.depth,
-					.note = line.note });
+			out.reconciliation = a_snapshot.reconciliation;
 			return out;
 		}
 

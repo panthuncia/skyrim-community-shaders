@@ -13,12 +13,12 @@ namespace SceneRenderer::Direct::SiteStats
 {
 	bool Enabled();
 	/**
-	 * @brief The recording thread: begins a_site's query in a_list. Collect waits for a_frameValue on the CPU-frame timeline.
-	 * Returns the slot, or ~0u for none.
+	 * @brief The recording thread: begins a_site's query in a_list. a_frame is the frame slot the site draws from.
+	 * Returns the query's slot, or ~0u for none.
 	 */
-	std::uint32_t Begin(rhi::Device a_device, rhi::CommandList& a_list, std::size_t a_site, std::uint64_t a_frameValue);
+	std::uint32_t Begin(rhi::Device a_device, rhi::CommandList& a_list, std::size_t a_site, const void* a_frame);
 	/** @brief Ends the query in a_slot and resolves it into the readback buffer. */
 	void End(rhi::CommandList& a_list, std::uint32_t a_slot);
-	/** @brief Render thread, at every slot release: reads the queries a_completed covers and logs every 300 frames. */
-	void Collect(std::uint64_t a_completed);
+	/** @brief Render thread, once a_frame has retired: reads its queries and logs every 300 frames. */
+	void Collect(const void* a_frame);
 }

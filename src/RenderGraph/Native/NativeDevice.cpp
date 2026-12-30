@@ -674,11 +674,6 @@ namespace RenderGraph::Engine::Native
 		return S_OK;
 	}
 
-	rhi::QueueProgress GraphicsProgress()
-	{
-		return g_device && g_device->graphics ? g_device->graphics.Progress() : rhi::QueueProgress{};
-	}
-
 	std::string DescribePresentation()
 	{
 		auto* device = g_device;
@@ -720,15 +715,6 @@ namespace RenderGraph::Engine::Native
 	uint64_t AdapterLuid()
 	{
 		return g_adapterLuid;
-	}
-
-	uint64_t AdapterDriverVersion()
-	{
-		LARGE_INTEGER version{};
-		// The one interface DXGI gives the driver's version for.
-		if (!g_device || !g_device->adapter || FAILED(g_device->adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version)))
-			return 0;
-		return static_cast<uint64_t>(version.QuadPart);
 	}
 
 	HWND Window()

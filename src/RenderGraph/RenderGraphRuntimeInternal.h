@@ -65,7 +65,6 @@
 
 #include <chrono>
 #include <cstring>
-#include <deque>
 #include <mutex>
 #include <vector>
 
@@ -87,17 +86,6 @@ struct RenderGraphRuntime::Impl
 	bool uploadQueueChecked = false;
 	/** @brief Fatal on a device without an upload queue of its own, which DCLF needs. Does nothing before the host's first graph. */
 	void CheckUploadQueue();
-	// ReleaseAfterGpu's owners. Each waits for the graph submissions made before its release, and for the graphics queue's other work.
-	struct NativeRelease
-	{
-		std::uint64_t submissions = 0;
-		rhi::QueueProgress queue{};
-		std::shared_ptr<const void> owner;
-	};
-	std::deque<NativeRelease> nativeReleases;
-	// How often the queue's head has waited, to log one that never goes.
-	std::uint64_t nativeHeadWaits = 0;
-	std::atomic<std::uint64_t> retiredSubmissions{ 0 };
 #if defined(ORG_MODULE_SERVICES_HAS_DXC)
 	std::unique_ptr<org::services::ShaderCompiler> shaderCompiler;
 #endif

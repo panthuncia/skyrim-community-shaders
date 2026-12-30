@@ -35,12 +35,15 @@ namespace
 		describedDevice = std::move(a_description);
 	}
 
-	/** @brief As the vendor packs it on Windows: NVIDIA 10.8.8.6, Intel 18.14, the others as Vulkan does. */
-	std::string VulkanDriverText(std::uint32_t a_vendor, std::uint32_t a_driver)
+	std::string DriverText(const AdapterFeatureInfo& a_adapter)
 	{
-		return a_vendor == 0x10DE ? fmt::format("{}.{:02}", a_driver >> 22, (a_driver >> 14) & 0xFF) :
-		       a_vendor == 0x8086 ? fmt::format("{}.{}", a_driver >> 14, a_driver & 0x3FFF) :
-		                            fmt::format("{}.{}.{}", VK_API_VERSION_MAJOR(a_driver), VK_API_VERSION_MINOR(a_driver), VK_API_VERSION_PATCH(a_driver));
+		const auto driver = a_adapter.driverVersion;
+		if (RenderGraph::Backend::IsD3D12())
+			return fmt::format("{}.{}.{}.{}", driver >> 48, (driver >> 32) & 0xFFFF, (driver >> 16) & 0xFFFF, driver & 0xFFFF);
+		// As the vendor packs it on Windows: NVIDIA 10.8.8.6, Intel 18.14, the others as Vulkan does.
+		return a_adapter.vendorId == 0x10DE ? fmt::format("{}.{:02}", driver >> 22, (driver >> 14) & 0xFF) :
+		       a_adapter.vendorId == 0x8086 ? fmt::format("{}.{}", driver >> 14, driver & 0x3FFF) :
+		                                      fmt::format("{}.{}.{}", VK_API_VERSION_MAJOR(driver), VK_API_VERSION_MINOR(driver), VK_API_VERSION_PATCH(driver));
 	}
 }
 
@@ -143,40 +146,22 @@ void RenderGraphRuntime::DescribeDevice(std::unique_ptr<Impl>& state)
 	state->device = RenderGraph::Engine::Native::Device();
 	if (!state->device || !*state->device)
 		CouldNotStart("there is no BasicRHI device");
-	if (RenderGraph::Backend::IsD3D12()) {
+	const bool d3d12 = RenderGraph::Backend::IsD3D12();
+	AdapterFeatureInfo adapter{};
+	if ((*state->device)->QueryFeatureInfo(&adapter.header) == rhi::Result::Ok) {
 		// The shaders' workarounds need the vendor (CS_GPU_AMD).
-		AdapterFeatureInfo adapter{};
-		if ((*state->device)->QueryFeatureInfo(&adapter.header) == rhi::Result::Ok) {
-			describedVendorId.store(adapter.vendorId, std::memory_order_relaxed);
-			const std::uint64_t driver = RenderGraph::Engine::Native::AdapterDriverVersion();
-			SetDescribedDevice({ .backend = "d3d12 (native)",
-				.name = adapter.name,
-				.vendorId = adapter.vendorId,
-				.deviceId = adapter.deviceId,
-				.driverVersion = driver,
-				.driver = fmt::format("{}.{}.{}.{}", driver >> 48, (driver >> 32) & 0xFFFF, (driver >> 16) & 0xFFFF, driver & 0xFFFF),
-				.dedicatedVideoMemory = adapter.dedicatedVideoMemory });
-			logger::info("[RenderGraph] D3D12 device: {} (vendor {:#06x}, device {:#06x})", adapter.name, adapter.vendorId, adapter.deviceId);
-		}
-	} else {
-		// The loader BasicRHI's volk loaded. CS does not use volk's globals.
-		const auto loader = reinterpret_cast<PFN_vkGetInstanceProcAddr>(::GetProcAddress(::LoadLibraryW(L"vulkan-1.dll"), "vkGetInstanceProcAddr"));
-		if (const auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
-				loader(rhi::vulkan::get_instance(state->device->Get()), "vkGetPhysicalDeviceProperties"))) {
-			VkPhysicalDeviceProperties properties{};
-			getProperties(rhi::vulkan::get_physical_device(state->device->Get()), &properties);
-			describedVendorId.store(properties.vendorID, std::memory_order_relaxed);
-			SetDescribedDevice({ .backend = "vulkan (native)",
-				.name = properties.deviceName,
-				.vendorId = properties.vendorID,
-				.deviceId = properties.deviceID,
-				.driverVersion = properties.driverVersion,
-				.driver = VulkanDriverText(properties.vendorID, properties.driverVersion),
-				.apiVersion = properties.apiVersion,
-				.timestampPeriodNs = properties.limits.timestampPeriod });
-			logger::info("[RenderGraph] Vulkan device: {} (vendor {:#06x}, device {:#06x}), Vulkan {}.{}.{}", properties.deviceName, properties.vendorID,
-				properties.deviceID, VK_API_VERSION_MAJOR(properties.apiVersion), VK_API_VERSION_MINOR(properties.apiVersion), VK_API_VERSION_PATCH(properties.apiVersion));
-		}
+		describedVendorId.store(adapter.vendorId, std::memory_order_relaxed);
+		SetDescribedDevice({ .backend = d3d12 ? "d3d12 (native)" : "vulkan (native)",
+			.name = adapter.name,
+			.vendorId = adapter.vendorId,
+			.deviceId = adapter.deviceId,
+			.driverVersion = adapter.driverVersion,
+			.driver = DriverText(adapter),
+			.apiVersion = adapter.apiVersion,
+			.timestampPeriodNs = adapter.timestampPeriodNs,
+			.dedicatedVideoMemory = adapter.dedicatedVideoMemory });
+		logger::info("[RenderGraph] {} device: {} (vendor {:#06x}, device {:#06x}){}", d3d12 ? "D3D12" : "Vulkan", adapter.name, adapter.vendorId, adapter.deviceId,
+			d3d12 ? std::string() : fmt::format(", Vulkan {}.{}.{}", VK_API_VERSION_MAJOR(adapter.apiVersion), VK_API_VERSION_MINOR(adapter.apiVersion), VK_API_VERSION_PATCH(adapter.apiVersion)));
 	}
 	RenderGraph::Engine::Native::Stage("render graph", "the graph host runs natively on BasicRHI's device (epochs submit directly)");
 }
@@ -291,10 +276,8 @@ void RenderGraphRuntime::InstallHostCallbacks(std::unique_ptr<Impl>& state)
 	state->host->SetCompletedFrameCallback(&GpuTimingSource::OnCompletedFrame);
 	// On the host's thread with async epochs.
 	state->host->SetRetiredCallback([self = state.get()](std::uint64_t a_submissions) {
-		self->retiredSubmissions.store(a_submissions, std::memory_order_release);
-		self->AdvanceGpuCompleted();
-		// With CPU pipeline frames, a point retires only once its frames' signals did too.
 		RenderGraph::Frame::Retirement::NoteGraphSubmissionsRetired(a_submissions);
+		self->AdvanceGpuCompleted();
 	});
 	state->host->SetEpochFailedCallback([this](const org::EpochFailure& a_failure) {
 		OnEpochFailed(a_failure.epoch, a_failure.error);
@@ -403,20 +386,17 @@ void RenderGraphRuntime::StartShaderCompiler()
 RenderGraphRuntime::~RenderGraphRuntime()
 {
 	// At process exit the driver may already be gone, so no Vulkan call is safe: the graph state is leaked.
-	if (impl) {
-		(void)impl->host.release();
-		(void)impl.release();
-	}
+	(void)impl.release();
 }
 
 bool RenderGraphRuntime::IsActive() const
 {
-	return impl && impl->host;
+	return impl != nullptr;
 }
 
 org::GraphHost* RenderGraphRuntime::Host()
 {
-	return IsActive() ? impl->host.get() : nullptr;
+	return impl ? impl->host.get() : nullptr;
 }
 
 void RenderGraphRuntime::JoinLateRecording()
@@ -427,7 +407,7 @@ void RenderGraphRuntime::JoinLateRecording()
 
 org::RangePool* RenderGraphRuntime::GeometryPool()
 {
-	return IsActive() ? impl->geometry.get() : nullptr;
+	return impl ? impl->geometry.get() : nullptr;
 }
 
 RenderGraph::BuildManager* RenderGraphRuntime::Builds()
