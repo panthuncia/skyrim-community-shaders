@@ -293,9 +293,9 @@ namespace RenderGraph::Engine::Native
 			const bool described = a_adapter && SUCCEEDED(a_adapter->GetDesc(&adapter));
 			if (described)
 				g_adapterLuid = (static_cast<uint64_t>(static_cast<uint32_t>(adapter.AdapterLuid.HighPart)) << 32) | adapter.AdapterLuid.LowPart;
-			// D3D12 too: Streamline's hardware check makes a Vulkan instance.
+			// D3D12 too: Streamline's plugins and the libraries they load can make a Vulkan instance of their own.
 			Util::VulkanLayers::SkipBlockedRtssLayer();
-			// After the adapter's LUID: DLSS-G loads only when this adapter has the hardware.
+			// After the adapter's LUID: its vendor decides what Streamline loads.
 			const bool streamline = NativeStreamline(streamlineHost, g_adapterLuid);
 			if (::RenderGraph::Mode::NativeD3D12()) {
 				D3D12DeviceOptions options{};
@@ -591,6 +591,11 @@ namespace RenderGraph::Engine::Native
 	uint64_t AdapterLuid()
 	{
 		return g_adapterLuid;
+	}
+
+	bool StreamlineLacksQueues(uint32_t a_feature)
+	{
+		return g_device && rhi::vulkan::StreamlineLacksQueues(g_device->Rhi(), a_feature);
 	}
 
 	HWND Window()

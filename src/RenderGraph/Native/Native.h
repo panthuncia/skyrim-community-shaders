@@ -142,6 +142,9 @@ namespace RenderGraph::Engine::Native
 	/** @brief 0 without an adapter. */
 	std::uint64_t AdapterLuid();
 
+	/** @brief Whether the device has too few graphics queues for a Streamline feature (an sl::Feature), which must stay unused then. */
+	bool StreamlineLacksQueues(std::uint32_t a_feature);
+
 	/** @brief Null before the native device exists. */
 	HWND Window();
 

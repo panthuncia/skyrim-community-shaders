@@ -195,7 +195,6 @@ private:
 	bool featureFSR = false;
 	bool featureFSRFG = false;
 
-	bool dlssgHardware = false;
 	bool fsrfgLacksQueues = false;
 	uint64_t nativeAdapterLuid = 0;
 
