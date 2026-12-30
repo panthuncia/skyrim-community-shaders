@@ -28,8 +28,8 @@ std::vector<std::string> DCLF::Reports::FrameSummary()
 	lines.push_back(fmt::format("DCLF set: {} members", set ? static_cast<std::uint32_t>(set->phases.size()) : 0u));
 	{
 		const auto& shadow = SceneRenderer::IndirectDraws::Get().GetShadowStats();
-		lines.push_back(fmt::format("Shadow views (since the last report): {} offered, {} drawn, {} not ready; last view {} inputs, {} records; sampled culling: {} tested, {} rejected",
-			shadow.views, shadow.viewsDrawn, shadow.notReady, shadow.inputs, shadow.records, shadow.cullTested, shadow.cullRejected));
+		lines.push_back(fmt::format("Shadow views (since the last report): {} offered, {} drawn, {} not ready; last view {} inputs, {} records",
+			shadow.views, shadow.viewsDrawn, shadow.notReady, shadow.inputs, shadow.records));
 		lines.push_back(fmt::format("Shadow views: the set's casters {} / {} / {} (plain / clamped / paraboloid)", shadow.casters[0], shadow.casters[1], shadow.casters[2]));
 	}
 	return lines;

@@ -6,6 +6,7 @@
 #include "Snapshot/Publication.h"
 #include "UpscalingPasses.h"
 
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
@@ -464,7 +465,7 @@ namespace
 				impl->sharpenSource->Register(a_graph);
 			}
 		};
-		a_evaluate.declared = [] { return RenderGraph::Frame::Driver::Current().post.upscaler; };
+		a_evaluate.declared = [] { return RenderGraph::Engine::PostChain::Current().upscaler; };
 		a_evaluate.active = [weak] {
 			const auto current = weak.lock();
 			return current && (current->queued & kEvaluate) != 0;

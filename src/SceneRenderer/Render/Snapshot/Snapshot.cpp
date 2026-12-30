@@ -188,9 +188,11 @@ namespace SceneRenderer
 		void NamedAddressesOf(const NamedVersions& a_sealed, const Resources& a_resources, std::uint32_t a_frame, ResourceAddresses& a_out)
 		{
 			const auto& scene = *a_resources.scene;
-			std::uint64_t objects = a_sealed.Of(a_resources.visibility).units;
+			std::uint64_t objects = 0;
 			if constexpr (requires { a_resources.frustum; })
-				objects = std::min(objects, a_sealed.Of(a_resources.frustum).units);
+				objects = std::min(a_sealed.Of(a_resources.visibility).units, a_sealed.Of(a_resources.frustum).units);
+			else
+				objects = a_sealed.Of(a_resources.casterFirsts).units;
 			Extensions::FrameBindingValuesOf(a_sealed, scene, a_frame, a_out.frameBindings, false);
 			a_out.streamBuffer = Extensions::VertexStreamTaken() ? RefOf(a_sealed.Of(scene.vertexStream)) : RenderGraph::BufferRef{};
 			a_out.fit = SceneFitOf(a_sealed, scene, objects);
