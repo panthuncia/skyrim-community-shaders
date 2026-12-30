@@ -254,9 +254,9 @@ never acquires its DirectInput mouse.
 - A process has one Raw Input target per device class. A plugin that registers the mouse, or acquires a DirectInput mouse of its own, takes it from
   CS. CS checks once a second and takes it back. After three losses in a minute it reads the DirectInput mouse at 1 kHz instead. For a plugin that
   needs Raw Input, turn off "Read the Mouse With Raw Input" in Camera Latency Fix.
-- Eleven user32 functions are detoured for the whole process (`src/Input/CursorGate.h`), because plugins confine the cursor without asking who has
-  the focus. They act as usual while the game's window is in the foreground. While another program is, `ClipCursor`, `SetCursorPos`, `ShowCursor`,
-  `SetCursor` and `SetCapture` don't touch its cursor, and `SetForegroundWindow`, `SetActiveWindow`, `SetFocus` and `BringWindowToTop` can't bring the
+- Ten user32 functions are detoured for the whole process (`src/Input/CursorGate.h`), because plugins confine the cursor without asking who has
+  the focus. They act as usual while the game's window is in the foreground. While another program is, `ClipCursor`, `SetCursorPos`, `ShowCursor`
+  and `SetCapture` don't touch its cursor, and `SetForegroundWindow`, `SetActiveWindow`, `SetFocus` and `BringWindowToTop` can't bring the
   game's window back. `ShowWindow` and `SetWindowPos` still change the window, but don't activate it.
 
 **Motion Interpolation.** A frame shows moving objects between their last two samples, so a plugin's transform is drawn up to one game update late.
