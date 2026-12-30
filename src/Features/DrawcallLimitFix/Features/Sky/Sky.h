@@ -23,9 +23,6 @@
 
 namespace DCLF::Features::Sky
 {
-	/** @brief The sun glare's pass id (raw technique 1), outside the sky batch's range. */
-	inline constexpr std::uint32_t kGlarePass = 0x5C006072;
-
 	/** @brief The scene depth the main view imports for t17: the Z-prepass copy. */
 	inline constexpr auto kSceneDepth = RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY;
 
