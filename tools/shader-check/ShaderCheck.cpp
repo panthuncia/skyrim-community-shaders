@@ -49,104 +49,6 @@ namespace ShaderCheck
 
 		bool IsAtomic(Op a_op) { return spvOpcodeIsAtomicOp(a_op); }
 
-		/**
-		 * @brief A quick look at the words, without building the module: false when no Level::Error or Level::Warning can come of it.
-		 * It lets the check run on every shader a game start loads. It only sees each form's outline, so true decides nothing.
-		 */
-		bool Suspicious(std::span<const std::uint32_t> a_spirv)
-		{
-			if (a_spirv.size() < 5 || a_spirv[0] != spv::MagicNumber)
-				return true;
-			bool fragment = false, perLane = false, writes = false;
-			std::unordered_set<std::uint32_t> nonZero;    // constants a branch or a comparison can take for true
-			std::unordered_set<std::uint32_t> constants;  // integer and bool constants
-			std::unordered_set<std::uint32_t> phis;       // this block's phis with such a constant, or one of an earlier phi
-			std::unordered_set<std::uint32_t> anyPhi;
-			std::unordered_set<std::uint32_t> decided;                // this block's conditions made of those phis
-			std::unordered_set<std::uint32_t> scalars, localScalars;  // the bool and integer types, and pointers to a local of one
-			for (std::size_t at = 5; at < a_spirv.size();) {
-				const std::uint32_t count = a_spirv[at] >> 16;
-				const Op op = Op(a_spirv[at] & 0xFFFFu);
-				if (count == 0 || at + count > a_spirv.size())
-					return true;
-				const std::uint32_t* words = &a_spirv[at];
-				at += count;
-				switch (op) {
-				case Op::OpEntryPoint:
-					fragment |= count > 1 && spv::ExecutionModel(words[1]) == spv::ExecutionModel::Fragment;
-					break;
-				case Op::OpDecorate:
-					perLane |= count > 2 && spv::Decoration(words[2]) == spv::Decoration::NonUniform;
-					break;
-				case Op::OpConstantTrue:
-					nonZero.insert(words[2]);
-					constants.insert(words[2]);
-					break;
-				case Op::OpConstantFalse:
-				case Op::OpConstantNull:
-					constants.insert(words[2]);
-					break;
-				case Op::OpConstant:
-					constants.insert(words[2]);
-					break;
-				case Op::OpTypeBool:
-				case Op::OpTypeInt:
-					scalars.insert(words[1]);
-					break;
-				case Op::OpTypePointer:
-					if (spv::StorageClass(words[2]) == spv::StorageClass::Function && scalars.contains(words[3]))
-						localScalars.insert(words[1]);
-					break;
-				case Op::OpFunctionCall:
-					return true;
-				case Op::OpVariable:
-					// A local that DXC did not turn into values, in a build without optimization: only the whole check does that. An array
-					// stays a local in every build.
-					if (localScalars.contains(words[1]))
-						return true;
-					break;
-				case Op::OpLabel:
-					phis.clear();
-					decided.clear();
-					break;
-				case Op::OpPhi:
-					{
-						bool fixed = false, truth = false;
-						for (std::uint32_t i = 3; i + 1 < count; i += 2) {
-							fixed |= constants.contains(words[i]) || anyPhi.contains(words[i]);
-							truth |= nonZero.contains(words[i]) || anyPhi.contains(words[i]);
-						}
-						if (fixed)
-							phis.insert(words[2]);
-						if (truth)
-							decided.insert(words[2]);
-						anyPhi.insert(words[2]);
-						break;
-					}
-				case Op::OpIEqual:
-				case Op::OpINotEqual:
-				case Op::OpLogicalEqual:
-				case Op::OpLogicalNotEqual:
-					if (count == 5 && ((phis.contains(words[3]) && constants.contains(words[4])) || (phis.contains(words[4]) && constants.contains(words[3]))))
-						decided.insert(words[2]);
-					break;
-				case Op::OpBranchConditional:
-					if (decided.contains(words[1]))
-						return true;
-					break;
-				case Op::OpStore:
-				case Op::OpImageWrite:
-				case Op::OpCopyMemory:
-					writes = true;
-					break;
-				default:
-					writes |= IsAtomic(op);
-					break;
-				}
-			}
-			return fragment && perLane && writes;
-		}
-
 		/** @brief One entry function of the module. */
 		class FunctionCheck
 		{
@@ -590,8 +492,6 @@ namespace ShaderCheck
 	{
 		a_error.clear();
 		std::vector<Finding> findings;
-		if (!Suspicious(a_spirv))
-			return findings;
 		std::string messages;
 		const auto context = spvtools::BuildModule(SPV_ENV_VULKAN_1_3, [&](spv_message_level_t a_level, const char*, const spv_position_t&, const char* a_message) {
 			if (a_level <= SPV_MSG_ERROR && a_message)
