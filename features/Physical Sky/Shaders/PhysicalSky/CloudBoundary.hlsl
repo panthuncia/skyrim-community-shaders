@@ -2,7 +2,7 @@
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 
-#define CLOUD_BOUNDARY_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float2>, CloudHeight, 0) X(SRV, Texture2D<float3>, CloudModeling, 1) X(SAMPLER, SamplerState, FieldSampler, 0) X(LATCH, CloudBoundaryData, CloudBoundaryFrame, 0)
+#define CLOUD_BOUNDARY_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float2>, CloudHeight, 0) X(SRV, Texture2D<float3>, CloudModeling, 1) X(SAMPLER, SamplerState, FieldSampler, 0) X(EXTERN_LATCH, CloudBoundaryData, CloudBoundaryFrame, 0)
 ORG_PUSH_BLOCK(CLOUD_BOUNDARY_RESOURCES(ORG_HANDLE))
 
 #include "Common/FrameBuffer.hlsli"
@@ -20,9 +20,7 @@ ORG_GLOBAL_LATCH_END(CloudBoundaryData, CloudBoundaryFrame, 0)
 CLOUD_BOUNDARY_FIELDS(ORG_GLOBAL_STATIC, ORG_GLOBAL_STATIC_ARRAY)
 #undef ORG_GLOBAL_LATCH
 
-ORG_RESOURCE(SRV, Texture2D<float2>, CloudHeight, 0)
-ORG_RESOURCE(SRV, Texture2D<float3>, CloudModeling, 1)
-ORG_RESOURCE(SAMPLER, SamplerState, FieldSampler, 0)
+CLOUD_BOUNDARY_RESOURCES(ORG_RESOURCE)
 
 struct BoundaryVertex
 {

@@ -717,7 +717,7 @@ namespace
 				const auto impl = weak.lock();
 				return impl && MakeHudlessClient(impl, a_key, a_client);
 			});
-		a_impl->inputsClient = DeclareClient<FrameAnchors::Texture, const FrameAnchors::Texture>(
+		a_impl->inputsClient = DeclareKeyedClient<FrameAnchors::Texture>(
 			kFrameGenInputsClientId, DependsOn(Vars::HdrEnabled(), Vars::PresenterFormat(), settings.frameGeneration),
 			[weak](const Inputs& a_in) -> std::optional<FrameAnchors::Texture> {
 				const auto impl = weak.lock();
@@ -726,12 +726,11 @@ namespace
 					return std::nullopt;
 				return SlotOf(impl->hudless[*index]);
 			},
-			[weak](const FrameAnchors::Texture& a_hudless, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const FrameAnchors::Texture> {
+			[weak](const FrameAnchors::Texture& a_hudless, FrameAnchors::ClientDesc& a_client) {
 				const auto impl = weak.lock();
-				if (!impl)
-					return nullptr;
-				MakeFrameGenInputsClient(impl, a_hudless, a_client);
-				return std::make_shared<const FrameAnchors::Texture>(a_hudless);
+				if (impl)
+					MakeFrameGenInputsClient(impl, a_hudless, a_client);
+				return impl != nullptr;
 			});
 	}
 

@@ -268,7 +268,7 @@ namespace
 	RenderGraph::Frame::DeclaredClientOf<const CaptureKey> DeclareCaptureClient(const std::shared_ptr<Shared>& a_shared)
 	{
 		const std::weak_ptr<Shared> weak = a_shared;
-		return RenderGraph::Frame::DeclareClient<CaptureKey, const CaptureKey>(
+		return RenderGraph::Frame::DeclareKeyedClient<CaptureKey>(
 			kClientId, RenderGraph::Frame::DependsOn(a_shared->wantedSeen.Var()),
 			[weak](const RenderGraph::Frame::Inputs& a_in) -> std::optional<CaptureKey> {
 				const auto owner = weak.lock();
@@ -278,12 +278,11 @@ namespace
 				const auto* wanted = owner->wantedSeen.Get(a_in);
 				return CaptureKey{ wanted ? *wanted : 0 };
 			},
-			[weak](const CaptureKey& a_key, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const CaptureKey> {
+			[weak](const CaptureKey&, FrameAnchors::ClientDesc& a_client) {
 				const auto owner = weak.lock();
-				if (!owner)
-					return nullptr;
-				MakeClient(owner, a_client);
-				return std::make_shared<const CaptureKey>(a_key);
+				if (owner)
+					MakeClient(owner, a_client);
+				return owner != nullptr;
 			});
 	}
 

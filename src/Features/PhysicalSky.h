@@ -101,18 +101,14 @@ struct PhysicalSky final : public Feature
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::PhysicalSky;
 
 		std::string worldspace;  // the current worldspace's editor ID, or empty
-		bool interior = false;   // for the settings page
 		std::uint32_t screenWidth = 0;
 		std::uint32_t screenHeight = 0;
-		bool skyRoot = false;  // the billboard tangents below are set
-		float sunTan = 0.f;    // billboards' half tangents as seen from the sky root, 0 for none
+		float sunTan = 0.f;  // billboards' half tangents as seen from the sky root, 0 for none
 		float masserTan = 0.f;
 		float secundaTan = 0.f;
 		// Masser and Secunda: the texture the mesh has bound, and the full-moon texture. Empty for none.
 		std::array<std::string, 2> moonBoundTexture{};
 		std::array<std::string, 2> moonFullTexture{};
-		bool sunLight = false;             // the shadow scene node has one
-		RE::NiPoint3 sunLightDirection{};  // in the world
 		bool operator==(const Block&) const = default;
 	};
 
@@ -441,11 +437,11 @@ struct PhysicalSky final : public Feature
 	std::array<int, 2> cloudWeatherPreviewChannel{};
 
 	CloudTexture baseShapeNoise;
-	winrt::com_ptr<ID3D11ShaderResourceView> cloudProfileLutSrv = nullptr;
+	CloudFile cloudProfileLut;
 	CloudTexture cloudAdjustmentLut;
-	winrt::com_ptr<ID3D11ShaderResourceView> importedShapeNoiseSrv = nullptr;
-	winrt::com_ptr<ID3D11ShaderResourceView> importedAdjustmentLutSrv = nullptr;
-	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 3> adoptedCloudTextures;  // before the checks that may refuse one
+	CloudFile importedShapeNoise;
+	CloudFile importedAdjustmentLut;
+	std::array<CloudFile, 3> adoptedCloudTextures;  // before the checks that may refuse one
 	uint64_t adoptedCloudRevision = 0;  // ndfTexManager's at the last adoption
 	CloudNoiseGenerator cloudNoiseGenerator;
 	TextureManager ndfTexManager{ "Cloud Map" };
@@ -502,7 +498,6 @@ struct PhysicalSky final : public Feature
 	static_assert(sizeof(CloudAmbientVolumeCB) == 32);
 	uint32_t volFrameIndex = 0;
 	bool volMainHistoryValid = false;
-	bool cloudHeightBoundsDirty = true;
 	bool cloudWeatherChanged = false;
 	bool volHistoryUnifiedMedium = false;
 	float2 volHistoryFrameDim = {};
@@ -549,7 +544,6 @@ struct PhysicalSky final : public Feature
 	static constexpr uint32_t kMiddleBoundsSize = 32, kMiddleBoundsLevels = 6;
 	const GraphResources::Texture2D* texMiddleBounds = nullptr;
 	const GraphResources::Texture2D* texUpperTiles = nullptr;
-	bool middleBoundsDirty = true;
 	// Volumetric cloud methods
 	void SetupVolumetricResources();
 	bool rendersWhenEnabled = false;        ///< BeginRender's checks but the toggle

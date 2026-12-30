@@ -19,6 +19,7 @@
 #include <type_traits>
 #include <typeinfo>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace GraphResources
@@ -407,6 +408,25 @@ namespace RenderGraph::Frame
 				};
 		}
 		return DeclaredClientOf<State>(Detail::DeclareClient(std::move(a_id), std::move(a_dependencies), std::move(functions)));
+	}
+
+	/** @brief A client that registers once and never changes. */
+	inline DeclaredClientOf<void> DeclareClient(std::string a_id, std::function<bool(FrameAnchors::ClientDesc&)> a_make)
+	{
+		return DeclareClient<std::monostate>(
+			std::move(a_id), {}, [](const Inputs&) { return std::optional<std::monostate>(std::in_place); },
+			[make = std::move(a_make)](const std::monostate&, FrameAnchors::ClientDesc& a_client) { return make(a_client); });
+	}
+
+	/** @brief A client whose state is the key its registration was made from. a_make returns false when it cannot be made (fatal). */
+	template <class Key>
+	DeclaredClientOf<const Key> DeclareKeyedClient(std::string a_id, Dependencies a_dependencies, std::function<std::optional<Key>(const Inputs&)> a_key,
+		std::function<bool(const Key&, FrameAnchors::ClientDesc&)> a_make)
+	{
+		return DeclareClient<Key, const Key>(std::move(a_id), std::move(a_dependencies), std::move(a_key),
+			[make = std::move(a_make)](const Key& a_value, FrameAnchors::ClientDesc& a_client) {
+				return make(a_value, a_client) ? std::make_shared<const Key>(a_value) : nullptr;
+			});
 	}
 
 	namespace Detail

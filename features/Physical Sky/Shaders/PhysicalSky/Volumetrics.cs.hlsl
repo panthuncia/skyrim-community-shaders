@@ -46,7 +46,7 @@
 	X(EXTERN_LATCH, VoxelCloudData, VoxelClouds, 77)                        \
 	X(EXTERN_LATCH, LightningSegment, LightningSegments, 94)
 
-#define PHYSSKY_CLOUD_TABLE_FIELD(N) uint OrgHandle_##N;
+#define PHYSSKY_CLOUD_TABLE_FIELD(D, N) uint OrgHandle_##N;
 struct PhysSkyCloudTable
 {
 	PHYSSKY_CLOUD_TABLE(PHYSSKY_CLOUD_TABLE_FIELD)
@@ -55,9 +55,9 @@ struct PhysSkyCloudTable
 ORG_PUSH_BLOCK(PHYSSKY_CLOUD_PUSH(ORG_HANDLE))
 PHYSSKY_CLOUD_TABLE_ENTRY(ORG_RESOURCE)
 #if defined(CLOUD_CONSTANT_TABLE)
-#	define PHYSSKY_CLOUD_TABLE_STATIC(N) static uint OrgHandle_##N = ORG_CB(CloudTable).OrgHandle_##N;
+#	define PHYSSKY_CLOUD_TABLE_STATIC(D, N) static uint OrgHandle_##N = ORG_CB(CloudTable).OrgHandle_##N;
 #else
-#	define PHYSSKY_CLOUD_TABLE_STATIC(N) static uint OrgHandle_##N = CloudTable.OrgHandle_##N;
+#	define PHYSSKY_CLOUD_TABLE_STATIC(D, N) static uint OrgHandle_##N = CloudTable.OrgHandle_##N;
 #endif
 PHYSSKY_CLOUD_TABLE(PHYSSKY_CLOUD_TABLE_STATIC)
 #undef PHYSSKY_CLOUD_TABLE_STATIC
@@ -245,8 +245,6 @@ float4 CloudStormMsCalibration(uint a_index, uint a_row)
 {
 	return asfloat(OrgCloudStormBytes.Load4(CloudStormOffset(a_index) + kCloudStormMsCalibrationOffset + a_row * 16u));
 }
-#define CLOUD_STORM_PARCEL(storm, index, parcel) CloudStormParcelAt(index, parcel)
-#define CLOUD_STORM_MS_CALIBRATION(storm, index, row) CloudStormMsCalibration(index, row)
 
 float2 LocalNdfUV(float2 worldXY, VolumetricCloudData info)
 {
@@ -1012,7 +1010,7 @@ struct VolumetricCloudResult
 #endif
 };
 
-#define PHYSSKY_CLOUD_SLOT(N) kCloudSlot_##N,
+#define PHYSSKY_CLOUD_SLOT(D, N) kCloudSlot_##N,
 enum CloudTableSlot : uint
 {
 	PHYSSKY_CLOUD_TABLE(PHYSSKY_CLOUD_SLOT)

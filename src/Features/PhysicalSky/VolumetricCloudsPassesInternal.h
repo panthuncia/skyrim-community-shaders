@@ -5,7 +5,6 @@
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
 
 #include "Features/PhysicalSky/CloudInputs.h"
-#include "Features/PhysicalSky/CloudMaps.h"
 #include "RenderGraph/FrameClock.h"
 
 #include "Buffer.h"
@@ -20,7 +19,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
-#include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
@@ -38,6 +36,7 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <optional>
 #include <span>
@@ -53,7 +52,7 @@ namespace VolumetricCloudsPassesDetail
 	{
 		enum Value : std::uint32_t
 		{
-#define PHYSSKY_CLOUD_SLOT(N) N,
+#define PHYSSKY_CLOUD_SLOT(D, N) N,
 			PHYSSKY_CLOUD_TABLE(PHYSSKY_CLOUD_SLOT)
 #undef PHYSSKY_CLOUD_SLOT
 			Count
@@ -319,54 +318,15 @@ namespace VolumetricCloudsPassesDetail
 		bool operator==(const CloudClientKey&) const = default;
 	};
 
-	// The dimension each texture slot's ORG_HEADER_SRV line declares.
-	constexpr org::runtime::NullViewKind NullKindOf(Slot a_slot)
-	{
+	// The dimension each slot is declared with. A slot without one is set wherever it is read, so its null does not matter.
+	inline constexpr std::array kNullKinds = [] {
 		using enum org::runtime::NullViewKind;
-		if ((a_slot >= Slot::TexVoxelModeling0 && a_slot <= Slot::TexVoxelModeling7) || (a_slot >= Slot::TexVoxelDistance0 && a_slot <= Slot::TexVoxelDistance7))
-			return Texture2DArray;
-		switch (a_slot) {
-		case Slot::TexDirectShadows:
-		case Slot::TexLocalNdfHeight:
-		case Slot::TexLocalNdfModeling:
-		case Slot::TexLocalNdfMaximum:
-		case Slot::TexStormHeight:
-		case Slot::TexStormModeling:
-		case Slot::TexVoxelLighting:
-			return Texture2DArray;
-		case Slot::TexShadowVolume:
-		case Slot::TexShadowVolumeHistory:
-		case Slot::TexAerialPerspective:
-		case Slot::TexCloudShapeNoise:
-		case Slot::NoiseVoxel:
-		case Slot::TexCloudAmbientDensity:
-		case Slot::TexCloudAmbientSweep:
-		case Slot::TexCloudAmbientSource0:
-		case Slot::TexCloudAmbientSource1:
-		case Slot::TexCloudAmbientSource2:
-		case Slot::TexCloudAmbientSource3:
-		case Slot::TexCloudAmbientView0:
-		case Slot::TexCloudAmbientView1:
-		case Slot::TexCloudAmbientView2:
-		case Slot::TexCloudAmbientView3:
-			return Texture3D;
-		case Slot::CloudShadowsTexture:
-		case Slot::TexCloudGroundReflection:
-		case Slot::TexLightningCubeTrace:
-		case Slot::TexLightningCubeHistory:
-		case Slot::LightningResolvedCubeMask:
-		case Slot::TexCubeStormMotion:
-		case Slot::TexCubeHistoryTr:
-		case Slot::TexCubeHistoryLum:
-		case Slot::TexCubeHistoryAux:
-		case Slot::TexCubeTraceTr:
-		case Slot::TexCubeTraceLum:
-		case Slot::TexCubeTraceAux:
-			return TextureCube;
-		default:
-			return Texture2D;
-		}
-	}
+		constexpr auto Other = Texture2D;
+#define PHYSSKY_CLOUD_SLOT(D, N) D,
+		return std::array{ PHYSSKY_CLOUD_TABLE(PHYSSKY_CLOUD_SLOT) };
+#undef PHYSSKY_CLOUD_SLOT
+	}();
+	static_assert(kNullKinds.size() == Slot::Count);
 
 	// Heap indices by NullViewKind.
 	using CloudNulls = std::array<std::uint32_t, static_cast<std::size_t>(org::runtime::NullViewKind::TextureCube) + 1>;
@@ -415,7 +375,7 @@ namespace VolumetricCloudsPassesDetail
 		}
 
 	private:
-		Bind NullOf(Slot a_slot) const { return Bind::Handle(nulls[static_cast<std::size_t>(NullKindOf(a_slot))]); }
+		Bind NullOf(Slot a_slot) const { return Bind::Handle(nulls[static_cast<std::size_t>(kNullKinds[a_slot])]); }
 
 		CloudNulls nulls;
 		std::array<Bind, Slot::Count> entries;
@@ -452,12 +412,13 @@ struct VolumetricCloudsPasses::Impl
 		std::vector<std::pair<std::uint32_t, std::array<std::uint32_t, 3>>> dispatches;
 		bool boundary = false;
 		bool query = false;
-		bool middleBounds = false, heightBounds = false;
 		// Commit marches every other run, or when the key changed or the history restarted.
 		std::optional<std::pair<std::uint32_t, std::array<std::uint32_t, 3>>> shadowMarch;
 		ShadowVolumeKey shadowKey;
 		float3 shadowIncrement{};  // the march's step in voxels
 		bool shadowRebuild = false;
+		// What this run makes true for the next ones. Commit calls them: a staged run can be dropped.
+		std::vector<std::function<void()>> marks;
 	};
 	std::optional<Pending> pending;
 	std::uint64_t pendingFrame = UINT64_MAX;  // the FrameClock frame that staged pending
@@ -471,14 +432,9 @@ struct VolumetricCloudsPasses::Impl
 	// The screen targets' versions the last commit read, in Twins().screens' order. Executed marks them written.
 	std::vector<const void*> committedScreens;
 	std::optional<std::uint32_t> queryStamp;  // of the last lightning query
-	std::uint64_t middleCommits = 0;          // the middle weather map's commits when the bounds were last asked for
-	std::uint64_t ndfCommits = 0;             // the same for the NDF maps and the noise LUTs
-	RenderGraph::Frame::OneShot middleBoundsShot{ "the middle cloud bounds" };
-	RenderGraph::Frame::OneShot heightBoundsShot{ "the cloud height bounds" };
-	std::shared_ptr<const CloudClientKey> boundsRegistration;  // whose maps the bounds were last asked for
-	VoxelLightingMaps voxelLightingMaps;                       // what the last PlanLighting saw bound
-	ShadowVolumeKey shadowKey;                                 // what the raw shadow volume was last marched from
-	float3 shadowIncrement{};                                  // and its step, from which the resample takes its sub-voxel offsets
+	VoxelLightingMaps voxelLightingMaps;      // what the last PlanLighting saw bound
+	ShadowVolumeKey shadowKey;                // what the raw shadow volume was last marched from
+	float3 shadowIncrement{};                 // and its step, from which the resample takes its sub-voxel offsets
 	bool shadowMarchedLastRun = false;
 
 	void Open(Pending& a_pending, std::uint32_t a_entry, std::uint32_t a_x, std::uint32_t a_y = 1, std::uint32_t a_z = 1)
@@ -535,10 +491,8 @@ struct VolumetricCloudsPasses::Impl
 			gate->OpenDraw(kBoundary, PhysicalSky::kCloudBoundaryCells * PhysicalSky::kCloudBoundaryCells * 6u, 2);
 		if (frame.query)
 			queryStamp = stamp.value;
-		if (frame.middleBounds)
-			middleBoundsShot.Take();
-		if (frame.heightBounds)
-			heightBoundsShot.Take();
+		for (const auto& mark : frame.marks)
+			mark();
 		pending.reset();
 	}
 

@@ -163,12 +163,10 @@ void GrassCollisionPasses::Setup(std::uint32_t a_maxBoxes, std::uint32_t a_maxSh
 	PublishedResources::Publish(*state->collision);
 	PublishedResources::Publish(*state->tileMask);
 	impl = std::move(state);
-	impl->client = RenderGraph::Frame::DeclareClient<bool>(
-		kClientId, {}, [](const RenderGraph::Frame::Inputs&) -> std::optional<bool> { return true; },
-		[made = impl.get()](const bool&, FrameAnchors::ClientDesc& a_client) {
-			made->MakeClient(a_client);
-			return true;
-		});
+	impl->client = RenderGraph::Frame::DeclareClient(std::string(kClientId), [made = impl.get()](FrameAnchors::ClientDesc& a_client) {
+		made->MakeClient(a_client);
+		return true;
+	});
 	logger::info("[ORG] Grass Collision: the collision update runs on the render graph (EarlyPrepass anchor, {}x{}, {} latch bytes a run)",
 		kTextureSize, kTextureSize, latchBytes);
 }

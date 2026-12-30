@@ -158,7 +158,8 @@ bool FooPasses::Setup()
 ### The client
 
 `RenderGraph::Frame::DeclareClient` (`src/RenderGraph/Frame/Declare.h`) is the one way to register. It takes the id, what the registration depends on
-(`Frame::DependsOn(Frame::Vars::DisplaySize(), setting, ...)`), a key function and a make function.
+(`Frame::DependsOn(Frame::Vars::DisplaySize(), setting, ...)`), a key function and a make function. A client that never changes takes only the id and
+the make function. `Frame::DeclareKeyedClient` gives the frame the key its registration was made from.
 
 - **The key** is what the registration depends on. Return `std::nullopt` for no client. An equal key does nothing; a new one registers the client
   again and builds its graphs. Never put a per-frame value in it.

@@ -796,7 +796,8 @@ void PhysicalSky::SettingsGeneral()
 {
 	const auto* frame = Snapshot::CurrentBlock<Block>();
 	const auto currentWorldspaceName = frame ? frame->worldspace : std::string{};
-	const bool inInterior = frame && frame->interior;
+	const auto& snapshot = Snapshot::Current();
+	const bool inInterior = snapshot && snapshot->interior;
 
 	if (ImGui::BeginTable("Info", 2, ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchSame, { -1, 0 })) {
 		ImGui::TableNextColumn();
@@ -1492,12 +1493,12 @@ void PhysicalSky::DrawCloudResourcesSection()
 			LoadCloudTextures();
 		}
 		ImGui::Text("%s: %s", T(TKEY("cloud_shape_source"), "Shape source"),
-			(settings.cloudNoise.procedural || !importedShapeNoiseSrv) ? T(TKEY("cloud_source_generated"), "Generated") : T(TKEY("cloud_source_dds"), "DDS"));
+			(settings.cloudNoise.procedural || !importedShapeNoise) ? T(TKEY("cloud_source_generated"), "Generated") : T(TKEY("cloud_source_dds"), "DDS"));
 		ImGui::Text("%s: %s", T(TKEY("cloud_profile_source"), "Profile source"), T(TKEY("cloud_source_dds"), "DDS"));
 		ImGui::Text("%s: %s", T(TKEY("cloud_adjustment_source"), "Adjustment source"), settings.cloudNoise.procedural ? T(TKEY("cloud_source_generated"), "Generated") : T(TKEY("cloud_source_dds"), "DDS"));
-		if (baseShapeNoise && cloudProfileLutSrv && cloudAdjustmentLut)
+		if (baseShapeNoise && cloudProfileLut && cloudAdjustmentLut)
 			ImGui::TextColored(Util::Colors::GetSuccess(), "%s", T(TKEY("cloud_textures_loaded"), "Cloud Textures: Loaded"));
-		else if ((!cloudProfileLutSrv || !importedAdjustmentLutSrv) && !CloudTexturesWaiting())
+		else if ((!cloudProfileLut || !importedAdjustmentLut) && !CloudTexturesWaiting())
 			Util::Text::WrappedWarning("%s", T(TKEY("cloud_luts_missing"), "Cloud Textures: Required Nubis LUTs missing or invalid"));
 		else
 			Util::Text::WrappedWarning("%s", T(TKEY("cloud_textures_preparing"), "Cloud Textures: Preparing"));
@@ -1794,7 +1795,7 @@ void PhysicalSky::SetupResources()
 bool PhysicalSky::CloudInputsReady() const
 {
 	return !VolumetricCloudsEnabled() ||
-	       (baseShapeNoise && cloudProfileLutSrv && cloudAdjustmentLut && ndfManager.texHeight && ndfManager.texModeling);
+	       (baseShapeNoise && cloudProfileLut && cloudAdjustmentLut && ndfManager.texHeight && ndfManager.texModeling);
 }
 
 void PhysicalSky::ResolveSkyReplacement()
@@ -1829,8 +1830,6 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 	globals::features::physicalSky.ResolveSkyReplacement();
 	Block block{};
 	block.worldspace = GetCurrentWorldspaceEditorID();
-	const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
-	block.interior = Util::ShowsInterior(player ? player->GetParentCell() : nullptr);
 	if (const auto* graphicsState = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)) {
 		block.screenWidth = graphicsState->screenWidth;
 		block.screenHeight = graphicsState->screenHeight;
@@ -1838,7 +1837,6 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 	if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
 		if (sky->root) {
 			const auto& viewer = sky->root->world.translate;
-			block.skyRoot = true;
 			block.sunTan = sky->sun ? Util::GetBillboardHalfTan(sky->sun->sunBase.get(), viewer, 0.f) : 0.f;
 			block.masserTan = sky->masser ? Util::GetBillboardHalfTan(sky->masser->moonMesh.get(), viewer, 0.f) : 0.f;
 			block.secundaTan = sky->secunda ? Util::GetBillboardHalfTan(sky->secunda->moonMesh.get(), viewer, 0.f) : 0.f;
@@ -1846,13 +1844,6 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 		std::tie(block.moonBoundTexture[0], block.moonFullTexture[0]) = MoonTextures(sky->masser);
 		std::tie(block.moonBoundTexture[1], block.moonFullTexture[1]) = MoonTextures(sky->secunda);
 	}
-	if (const auto* shaderManager = CS_ENGINE_READ(ShaderManagerState, globals::game::smState))
-		if (auto* shadowSceneNode = shaderManager->shadowSceneNode[0])
-			if (const auto& sunLight = shadowSceneNode->GetRuntimeData().sunLight; sunLight && sunLight->light)
-				if (auto* dirLight = skyrim_cast<RE::NiDirectionalLight*>(sunLight->light.get())) {
-					block.sunLight = true;
-					block.sunLightDirection = dirLight->GetWorldDirection();
-				}
 	a_builder.Set(std::move(block));
 }
 
@@ -2096,17 +2087,12 @@ void PhysicalSky::BeginRender()
 	};
 	cbData.moonDiscRadiance[0] = discRadiance(settings.masserColor, cbData.diskAngularRadius.y, moonPhotometry[0], settings.masserDiscMatchLight);
 	cbData.moonDiscRadiance[1] = discRadiance(settings.secundaColor, cbData.diskAngularRadius.z, moonPhotometry[1], settings.secundaDiscMatchLight);
-	if (frame->skyRoot) {
-		const auto sunTan = frame->sunTan;
-		const auto masserTan = frame->masserTan;
-		const auto secundaTan = frame->secundaTan;
-		if (settings.proceduralSun && sunTan > 0.f)
-			cbData.diskBillboardScale.x = std::tan(cbData.diskAngularRadius.x) / sunTan;
-		if (masserTan > 0.f)
-			cbData.diskBillboardScale.y = std::tan(cbData.diskAngularRadius.y) / masserTan;
-		if (secundaTan > 0.f)
-			cbData.diskBillboardScale.z = std::tan(cbData.diskAngularRadius.z) / secundaTan;
-	}
+	if (settings.proceduralSun && frame->sunTan > 0.f)
+		cbData.diskBillboardScale.x = std::tan(cbData.diskAngularRadius.x) / frame->sunTan;
+	if (frame->masserTan > 0.f)
+		cbData.diskBillboardScale.y = std::tan(cbData.diskAngularRadius.y) / frame->masserTan;
+	if (frame->secundaTan > 0.f)
+		cbData.diskBillboardScale.z = std::tan(cbData.diskAngularRadius.z) / frame->secundaTan;
 	cbData.sunDiskCos = settings.proceduralSun ? std::cos(cbData.diskAngularRadius.x) : 0.f;
 	// Caster order matches the disc slots and phase LUT rows: Sun, Masser, Secunda
 	const auto blend = skyBlock.blend;
@@ -2138,15 +2124,15 @@ void PhysicalSky::Prepass()
 {
 	if (Snapshot::HistoryBreak())
 		volMainHistoryValid = false;
-	if (IsActive() && VolumetricCloudsEnabled() && cloudProfileLutSrv && importedAdjustmentLutSrv) {
-		const bool generatedShape = settings.cloudNoise.procedural || !importedShapeNoiseSrv;
+	if (IsActive() && VolumetricCloudsEnabled() && cloudProfileLut && importedAdjustmentLut) {
+		const bool generatedShape = settings.cloudNoise.procedural || !importedShapeNoise;
 		const bool generatedAdjustment = settings.cloudNoise.procedural;
 		const bool generatedNoise = generatedShape || generatedAdjustment;
-		if (generatedNoise && cloudNoiseGenerator.Update(settings.cloudNoise, importedAdjustmentLutSrv.get())) {
+		if (generatedNoise && cloudNoiseGenerator.Update(settings.cloudNoise, importedAdjustmentLut)) {
 			volMainHistoryValid = false;
 		}
-		const CloudTexture shape = generatedShape && cloudNoiseGenerator.Shape() ? cloudNoiseGenerator.Shape() : CloudTexture(importedShapeNoiseSrv.get());
-		const CloudTexture adjustment = generatedAdjustment && cloudNoiseGenerator.Adjustment() ? cloudNoiseGenerator.Adjustment() : CloudTexture(importedAdjustmentLutSrv.get());
+		const CloudTexture shape = generatedShape && cloudNoiseGenerator.Shape() ? cloudNoiseGenerator.Shape() : CloudTexture(importedShapeNoise);
+		const CloudTexture adjustment = generatedAdjustment && cloudNoiseGenerator.Adjustment() ? cloudNoiseGenerator.Adjustment() : CloudTexture(importedAdjustmentLut);
 		if (baseShapeNoise != shape || cloudAdjustmentLut != adjustment) {
 			baseShapeNoise = shape;
 			cloudAdjustmentLut = adjustment;
@@ -2173,18 +2159,15 @@ void PhysicalSky::Prepass()
 				settings.marchStepScale, globals::features::viewAtmosphere.IsPrepared(), settings.planetRadius, cbData.zBottom);
 			if (cloudWeatherChanged) {
 				// A continuous weather blend changes values every frame. Keep the
-				// accumulated image and transport solution, but refresh weather bounds.
-				cloudHeightBoundsDirty = true;
+				// accumulated image and transport solution.
 				cloudCrossSectionDirty = true;
 			}
-			if (ndfManager.UpdateNdf(settings.cloudMap, ndfTexManager)) {
-				cloudHeightBoundsDirty = true;
+			if (ndfManager.UpdateNdf(settings.cloudMap, ndfTexManager))
 				cloudCrossSectionDirty = true;
-			}
 			if (settings.cloudLayer.cirrus.enabled)
 				cirrusMapManager.Update(settings.cloudLayer.cirrus, ndfTexManager, ndfManager);
-			if (settings.cloudLayer.middle.enabled && midCloudMapManager.Update(settings.cloudLayer.middle, ndfTexManager, ndfManager))
-				middleBoundsDirty = true;
+			if (settings.cloudLayer.middle.enabled)
+				midCloudMapManager.Update(settings.cloudLayer.middle, ndfTexManager, ndfManager);
 
 			// Resource/layer switches and reference-frame changes still invalidate
 			// history. Map regeneration and continuous appearance changes do not.
@@ -2202,11 +2185,7 @@ void PhysicalSky::Prepass()
 				RenderCloudCrossSection();
 			if (settings.cloudNoise.useVoxelNoise)
 				voxelCloudManager.Noise();
-			CloudMaps::Get().EndFrame();
 			RenderVolumetricClouds();
-		} else if (VolumetricCloudsEnabled()) {
-			// The cloud noise generates before the renderer is ready.
-			CloudMaps::Get().EndFrame();
 		}
 
 		// Atmosphere and Fog's composite reads the sky tail, and its medium replaces the aerial perspective.
@@ -2225,8 +2204,8 @@ void PhysicalSky::Prepass()
 			volHistoryFrameDim = float2{};
 			cloudAmbientValid = false;
 		}
-	} else if (IsActive() && VolumetricCloudsEnabled()) {
-		// The sky waits for the cloud noise (CloudInputsReady), so its steps must run while the sky is off.
-		CloudMaps::Get().EndFrame();
 	}
+	// Also while the sky is off or its clouds are not ready: they wait for the cloud noise (CloudInputsReady), whose steps this runs.
+	if (IsActive() && VolumetricCloudsEnabled())
+		CloudMaps::Get().EndFrame();
 }

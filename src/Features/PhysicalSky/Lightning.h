@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <memory>
+#include <optional>
 
 struct PhysicalSky;
 
@@ -67,16 +68,15 @@ private:
 	{
 		uint32_t generation = 0;
 		float3 source = {};
+		float radius = 0;
 		float bottomZ = 0;
-		std::array<float2, 8> candidates = {};
+		uint32_t randomState = 0;
 	};
-	/** @brief How many candidates were tried, and the ground height of the last if it hit. */
 	struct GroundPick
 	{
 		uint32_t generation = 0;
-		uint32_t attempts = 0;
-		bool hit = false;
-		float z = 0;
+		uint32_t randomState = 0;     // after the points it drew, so BuildChannel goes on from there
+		std::optional<float3> point;  // none if no ray hit the ground
 	};
 	org::async::PublishedValue<const GroundPick> groundPick;
 	bool thunderPlayed = false;
@@ -111,8 +111,8 @@ private:
 	void Cancel();
 	void ReadSource(PhysicalSky& sky);
 	void SelectSource(PhysicalSky& sky, const float4* positions);
-	void PromoteSource(PhysicalSky& sky);
-	void BuildChannel(float bottomZ);
+	void PromoteSource();
+	void BuildChannel();
 	void RequestGroundPick(float bottomZ);
 	/** @brief The Havok picks for BuildChannel's ground. Game thread. */
 	static GroundPick PickGround(const GroundPickRequest& a_request);

@@ -219,7 +219,7 @@ void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
 	using namespace RenderGraph::Frame;
 	const auto& settings = a_feature.settings;
 	const std::weak_ptr<Impl> weak = next;
-	next->client = DeclareClient<CloudClientKey, const CloudClientKey>(
+	next->client = DeclareKeyedClient<CloudClientKey>(
 		kCloudsClientId, DependsOn(Vars::RenderSize(), settings.enabled, settings.enableVolumetricClouds, Vars::MemoryDemands(), next->observed.Var()),
 		[weak](const Inputs& a_in) -> std::optional<CloudClientKey> {
 			const auto state = weak.lock();
@@ -232,11 +232,9 @@ void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
 				return std::nullopt;
 			return CloudClientKey{ seen->Resolved(), CloudScreenExtent(a_in) };
 		},
-		[weak](const CloudClientKey& a_key, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const CloudClientKey> {
+		[weak](const CloudClientKey& a_key, FrameAnchors::ClientDesc& a_client) {
 			const auto state = weak.lock();
-			if (!state || !state->Make(globals::features::physicalSky, a_key, state, a_client))
-				return nullptr;
-			return std::make_shared<const CloudClientKey>(a_key);
+			return state && state->Make(globals::features::physicalSky, a_key, state, a_client);
 		});
 	impl = next;
 	logger::info("[ORG] Physical Sky clouds: {} programs loaded; the client follows the frame revisions once a frame found its inputs", kCloudProgramCount + 3);
@@ -484,6 +482,7 @@ namespace
 				if (const auto update = f.voxelCloudManager.PlanLighting(f.cloudPlacement.Voxels(), c.dirlightDir)) {
 					Impl::Put(frame, kVoxelUpdateOffset, std::array<std::uint32_t, 4>{ (*update)[0], (*update)[1], 0u, 0u });
 					state.Open(frame, kVoxelLighting, 64, 64, ((*update)[1] + 3u) / 4u);
+					frame.marks.push_back([&f = f, count = (*update)[1]] { f.voxelCloudManager.LightingBuilt(count); });
 				}
 			state.Open(frame, kAmbientSH, 8);
 			state.Open(frame, kAmbientReduce, 1);
@@ -495,20 +494,8 @@ namespace
 
 		void StageBounds()
 		{
-			// The bounds do not describe a newly adopted registration's maps yet.
-			if (const auto registration = state.client.Adopted(); registration != state.boundsRegistration) {
-				state.boundsRegistration = registration;
-				f.middleBoundsDirty = f.cloudHeightBoundsDirty = true;
-			}
-			// The middle weather map can be made frames after the manager's update, so its bounds follow each committed update.
-			if (const auto middleCommits = CloudMaps::Get().Committed("middle"); middleCommits != state.middleCommits) {
-				state.middleCommits = middleCommits;
-				f.middleBoundsDirty = true;
-			}
-			if (std::exchange(f.middleBoundsDirty, false))
-				state.middleBoundsShot.Request();
-			if (c.middleLayer.z > 0.f && state.middleBoundsShot.Due()) {
-				frame.middleBounds = true;
+			// Each run makes the bounds again from the maps it reads, so they can't be older than the maps.
+			if (c.middleLayer.z > 0.f) {
 				state.Open(frame, kMiddleBounds, PhysicalSky::kMiddleBoundsSize, PhysicalSky::kMiddleBoundsSize);
 				for (std::uint32_t mip = 1; mip < PhysicalSky::kMiddleBoundsLevels; ++mip) {
 					const auto groups = ((PhysicalSky::kMiddleBoundsSize >> mip) + 7u) / 8u;
@@ -517,32 +504,27 @@ namespace
 			}
 			if (c.middleLayer.z > 0.f || a_frame.renderCirrus)
 				state.Open(frame, kUpperSunDepth, 32, 32);
-			// The same for the NDF maps and the noise LUTs, which the height bounds read.
-			if (const auto& maps = CloudMaps::Get(); maps.Committed("ndf") + maps.Committed("noise") != state.ndfCommits) {
-				state.ndfCommits = maps.Committed("ndf") + maps.Committed("noise");
-				f.cloudHeightBoundsDirty = true;
-			}
-			if (std::exchange(f.cloudHeightBoundsDirty, false) || !f.volMainHistoryValid)
-				state.heightBoundsShot.Request();
-			if (state.heightBoundsShot.Due()) {
-				frame.heightBounds = true;
-				state.Open(frame, kHeightBounds, 16, 16);
-				state.Open(frame, kHeightBoundsReduce, 1);
-			}
+			state.Open(frame, kHeightBounds, 16, 16);
+			state.Open(frame, kHeightBoundsReduce, 1);
 		}
 
 		void StageAmbientTransport(bool ambient)
 		{
 			if (ambient) {
 				const bool resetField = !f.cloudAmbientValid;
-				if (resetField) {
+				if (resetField)
 					state.Open(frame, kAmbientReset, 1);
-					f.cloudAmbientIterations.fill(0);
-					f.cloudAmbientUpdateIndex = 0;
-					f.cloudAmbientValid = true;
-				}
+				const std::uint32_t updateIndex = resetField ? 0u : f.cloudAmbientUpdateIndex;
 				static constexpr std::uint32_t schedule[] = { 0, 1, 0, 2, 0, 3 };
-				const std::uint32_t cascade = schedule[f.cloudAmbientUpdateIndex++ % std::size(schedule)];
+				const std::uint32_t cascade = schedule[updateIndex % std::size(schedule)];
+				const std::uint32_t iterations = resetField ? 1u : f.cloudAmbientIterations[cascade] + 1u;
+				frame.marks.push_back([&f = f, resetField, updateIndex, cascade, iterations] {
+					if (resetField)
+						f.cloudAmbientIterations.fill(0);
+					f.cloudAmbientIterations[cascade] = iterations;
+					f.cloudAmbientUpdateIndex = updateIndex + 1u;
+					f.cloudAmbientValid = true;
+				});
 				const std::uint32_t width = cascade == 0 ? PhysicalSky::kCloudAmbientVolumeWidth : PhysicalSky::kCloudAmbientVolumeWidth / 2;
 				const std::uint32_t depth = width / 2;
 				const PhysicalSky::CloudAmbientVolumeCB volume{
@@ -550,7 +532,7 @@ namespace
 					.cascade = cascade,
 					.width = width,
 					.reset = resetField ? 1u : 0u,
-					.iterations = ++f.cloudAmbientIterations[cascade]
+					.iterations = iterations
 				};
 				Impl::Put(frame, kAmbientOffset, volume);
 				state.Open(frame, kAmbientBoundary, 1, 5);
@@ -652,16 +634,19 @@ namespace
 
 		void FinishHistory()
 		{
-			f.lightning.CloudFrameComplete(f.volMainHistoryValid && !mapMenu);
-			f.volMainHistoryValid = true;
-			f.volHistoryWind = f.volWind;
-			f.cloudStormManager.Storms().CommitMotion();
-			f.cloudPlacement.CommitMotion();
-			f.volHistoryViewProj = Snapshot::FrameCamera::Main().GetCameraViewProj();
-			f.volHistoryCamera = a_frame.camera;
-			f.volHistoryCurvatureRadius = c.cloudCurvatureRadius;
-			f.volHistoryFrameDim = mapMenu ? float2{} : a_frame.frameDim;
-			++f.volFrameIndex;
+			frame.marks.push_back([&f = f, usedHistory = f.volMainHistoryValid && !mapMenu, wind = f.volWind, viewProj = Snapshot::FrameCamera::Main().GetCameraViewProj(),
+									  camera = a_frame.camera, curvatureRadius = c.cloudCurvatureRadius, frameDim = mapMenu ? float2{} : a_frame.frameDim] {
+				f.lightning.CloudFrameComplete(usedHistory);
+				f.volMainHistoryValid = true;
+				f.volHistoryWind = wind;
+				f.cloudStormManager.Storms().CommitMotion();
+				f.cloudPlacement.CommitMotion();
+				f.volHistoryViewProj = viewProj;
+				f.volHistoryCamera = camera;
+				f.volHistoryCurvatureRadius = curvatureRadius;
+				f.volHistoryFrameDim = frameDim;
+				++f.volFrameIndex;
+			});
 		}
 	};
 }

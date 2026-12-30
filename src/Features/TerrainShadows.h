@@ -72,8 +72,6 @@ public:
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::TerrainShadows;
 
 		std::string landWorldspace;  // editor ID, empty for none
-		bool sunLight = false;
-		RE::NiPoint3 sunLightDirection{};  // world direction
 		// How many jumps of the sky's time were complete, so that a refresh for one uses the direction after it.
 		std::uint32_t timeJumps = 0;
 		bool operator==(const Block&) const = default;

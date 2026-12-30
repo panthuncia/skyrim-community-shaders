@@ -63,7 +63,7 @@ The shader body does not change. Each entry is `X(kind, type, name, register num
 | `LATCH`        | `static T name = ((ByteAddressBuffer)ResourceDescriptorHeap[handle]).Load<T>(offset)`                       |
 | `PUSH`         | the struct itself, inside the push block                                                                    |
 | `EXTERN`       | its handle; the header reads `OrgHandle_<name>`                                                             |
-| `EXTERN_LATCH` | its handle and offset; the header declares the `LATCH`                                                      |
+| `EXTERN_LATCH` | its handle and offset; the header, or the shader's `ORG_GLOBAL_LATCH_BEGIN` block, declares the `LATCH`     |
 | `UNREAD`       | nothing in the push block: `OrgHandle_<name>` is a constant 0, for a header resource the shader never reads |
 | `UNREAD_LATCH` | as `UNREAD`, with `OrgOffset_<name>` also 0, for a header's `LATCH` the shader never reads                  |
 | `SHARED`       | three handles, in that order: `FrameBuffer`, `SharedData` and `FeatureData`                                 |

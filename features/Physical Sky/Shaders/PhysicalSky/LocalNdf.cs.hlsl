@@ -11,15 +11,15 @@
 	M(uint, dimension)         \
 	M(uint, modelingBlend)
 
-#define LOCAL_NDF_RESOURCES(X)                          \
-	X(SRV, Texture2D<float2>, HeightInput, 0)           \
-	X(SRV, Texture2D<float4>, ModelingInput, 1)         \
-	X(SRV, Texture2D<float>, MaskInput, 2)              \
-	X(UAV, RWTexture2DArray<float4>, HeightOutput, 0)   \
-	X(UAV, RWTexture2DArray<float4>, ModelingOutput, 1) \
-	X(UAV, RWTexture2DArray<float4>, MaximumOutput, 2)  \
-	X(SAMPLER, SamplerState, ClampSampler, 0)           \
-	X(LATCH, LocalNdfConstants, LocalNdfParameters, 1)  \
+#define LOCAL_NDF_RESOURCES(X)                                \
+	X(SRV, Texture2D<float2>, HeightInput, 0)                 \
+	X(SRV, Texture2D<float4>, ModelingInput, 1)               \
+	X(SRV, Texture2D<float>, MaskInput, 2)                    \
+	X(UAV, RWTexture2DArray<float4>, HeightOutput, 0)         \
+	X(UAV, RWTexture2DArray<float4>, ModelingOutput, 1)       \
+	X(UAV, RWTexture2DArray<float4>, MaximumOutput, 2)        \
+	X(SAMPLER, SamplerState, ClampSampler, 0)                 \
+	X(EXTERN_LATCH, LocalNdfConstants, LocalNdfParameters, 1) \
 	X(EXTERN, uint, OutputSlice, 0)
 ORG_PUSH_BLOCK(LOCAL_NDF_RESOURCES(ORG_HANDLE))
 
@@ -30,13 +30,7 @@ ORG_GLOBAL_LATCH_END(LocalNdfConstants, LocalNdfParameters, 1)
 LOCAL_NDF_FIELDS(ORG_GLOBAL_STATIC, ORG_GLOBAL_STATIC_ARRAY)
 #undef ORG_GLOBAL_LATCH
 
-ORG_RESOURCE(SRV, Texture2D<float2>, HeightInput, 0)
-ORG_RESOURCE(SRV, Texture2D<float4>, ModelingInput, 1)
-ORG_RESOURCE(SRV, Texture2D<float>, MaskInput, 2)
-ORG_RESOURCE(SAMPLER, SamplerState, ClampSampler, 0)
-ORG_RESOURCE(UAV, RWTexture2DArray<float4>, HeightOutput, 0)
-ORG_RESOURCE(UAV, RWTexture2DArray<float4>, ModelingOutput, 1)
-ORG_RESOURCE(UAV, RWTexture2DArray<float4>, MaximumOutput, 2)
+LOCAL_NDF_RESOURCES(ORG_RESOURCE)
 
 [numthreads(8, 8, 1)] void main(uint2 pixel : SV_DispatchThreadID) {
 	if (any(pixel >= dimension))

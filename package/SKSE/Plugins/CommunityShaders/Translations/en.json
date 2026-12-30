@@ -2704,7 +2704,6 @@
     "feature.physical_sky.ndf_preview_coverage_a": "Coverage A",
     "feature.physical_sky.ndf_preview_coverage_b": "Coverage B",
     "feature.physical_sky.ndf_preview_height_variation": "Height variation",
-    "feature.physical_sky.ndf_preview_hint": "Writes one component of the generated weather map to the texture PhysicalSky::NdfPreview, for the texture viewer on the Shader Debug page.",
     "feature.physical_sky.ndf_preview_off": "Off",
     "feature.physical_sky.ndf_preview_shaping_start": "Bottom shaping start",
     "feature.physical_sky.ndf_preview_top_height": "Top height",

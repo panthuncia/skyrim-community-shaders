@@ -291,13 +291,10 @@ void DeferredComposite::Setup()
 		return;
 	auto state = std::make_unique<Impl>();
 	state->QueuePrograms();
-	// The client never changes, so its key is constant.
-	state->client = RenderGraph::Frame::DeclareClient<bool>(
-		kClientId, {}, [](const RenderGraph::Frame::Inputs&) -> std::optional<bool> { return true; },
-		[made = state.get()](const bool&, FrameAnchors::ClientDesc& a_client) {
-			made->Make(a_client);
-			return true;
-		});
+	state->client = RenderGraph::Frame::DeclareClient(kClientId, [made = state.get()](FrameAnchors::ClientDesc& a_client) {
+		made->Make(a_client);
+		return true;
+	});
 	impl = std::move(state);
 	logger::info("[ORG] Deferred composite runs on the render graph");
 }

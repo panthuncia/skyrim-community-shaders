@@ -14,13 +14,13 @@ struct TextureManager
 {
 	struct Loaded
 	{
-		winrt::com_ptr<ID3D11ShaderResourceView> view;
+		CloudFile file;
 		HRESULT result = E_FAIL;
 	};
 
 	std::string name;
 	uint64_t revision = 0;
-	ankerl::unordered_dense::map<std::string, winrt::com_ptr<ID3D11ShaderResourceView>> texList;
+	ankerl::unordered_dense::map<std::string, CloudFile> texList;
 	// S_FALSE: a missing optional file, or a texture the player removed.
 	ankerl::unordered_dense::map<std::string, HRESULT> loadResults;
 
@@ -36,12 +36,10 @@ struct TextureManager
 	bool Absent(const std::string& path) const;
 	static std::string Key(const std::filesystem::path& path);
 
-	inline ID3D11ShaderResourceView* Query(const std::string& path) const
+	CloudFile Query(const std::string& path) const
 	{
-		const auto key = Key(std::filesystem::u8path(path));
-		if (texList.contains(key))
-			return texList.at(key).get();
-		return nullptr;
+		const auto found = texList.find(Key(std::filesystem::u8path(path)));
+		return found != texList.end() ? found->second : nullptr;
 	}
 
 	inline std::vector<std::string> ListPaths()
@@ -280,7 +278,7 @@ struct NdfManager
 	/// Channel picker plus a preview of the generated weather map.
 	void DrawPreview();
 
-	static bool IsTextureNdf(ID3D11ShaderResourceView* srv, uint32_t channels);
+	static bool IsTextureNdf(const CloudFile& file, uint32_t channels);
 	static bool IsLinearFormat(DXGI_FORMAT format, uint32_t channels);
 	static bool IsTexturePair(const NdfTextureSet& maps);
 
