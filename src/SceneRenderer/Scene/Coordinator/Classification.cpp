@@ -470,11 +470,17 @@ namespace SceneRenderer::Scene
 		trackedLayout += inserted ? 1 : 0;
 		auto& entry = it->second;
 		const auto* ownerReference = a_prep.ownerReference;
-		const auto identity = sceneIdentity.Attach(a_geometry, ownerReference);
-		if (identity.replaced) {
+		const bool newOwner = !inserted && entry.ownerReference != ownerReference;
+		if (newOwner) {
 			ReleaseObjectSlot(entry, "identity replaced");
 			entry.ownerResolved = false;
 			entry.entryClassResolved = false;
+			sceneIdentity.Leave(entry.ownerReference);
+		}
+		if (inserted || newOwner) {
+			entry.identity = sceneIdentity.Next();
+			entry.groupIdentity = ownerReference ? sceneIdentity.Join(ownerReference) : entry.identity;
+			entry.ownerReference = ownerReference;
 		}
 		if (inserted) {
 			if (const auto erased = erasedByDetach.find(a_geometry); erased != erasedByDetach.end()) {
@@ -492,9 +498,6 @@ namespace SceneRenderer::Scene
 				erasedByDetach.erase(erased);
 			}
 		}
-		entry.identity = identity.member;
-		entry.groupIdentity = identity.group;
-		entry.ownerReference = ownerReference;
 		// The engine moved the object to another room. The joins write it only when they evaluate the object again.
 		if (entry.ancestorKey != a_prep.ancestorKey) {
 			entry.ancestorKey = a_prep.ancestorKey;
