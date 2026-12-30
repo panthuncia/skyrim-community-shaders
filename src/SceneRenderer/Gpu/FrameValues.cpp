@@ -492,8 +492,6 @@ namespace SceneRenderer
 
 	std::uint64_t FrameValues::NextSample() const { return impl->sampleSeq + 1; }
 
-	std::uint64_t FrameValues::LastUpload() const { return impl->seq; }
-
 	std::uint64_t FrameValues::SettledSample() const { return impl->settledSample.load(std::memory_order_acquire); }
 
 	void FrameValues::NoteFieldsWaiting(std::uint64_t a_values) { impl->fieldsWaiting.fetch_add(a_values, std::memory_order_relaxed); }
@@ -793,7 +791,6 @@ namespace SceneRenderer
 			s.renderPalettes.reset();
 			s.renderShading.reset();
 			s.drawnChanges.rows = nullptr;
-			s.drawnChanges.paletteRows = nullptr;
 		}
 		s.RetireFieldOwners();
 	}

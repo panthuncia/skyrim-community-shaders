@@ -53,7 +53,6 @@ namespace Testing
 			{ .name = "CS_DCLF_PIPELINE_PRECOMPILE", .key = "dclf.pipeline_precompile", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_DCLF_PLAYER_PARITY", .key = "dclf.player_parity", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_RELEASE_GUARD", .type = Bool, .defaultValue = "0" },
-			{ .name = "CS_DCLF_SHADOW_EVENTS", .type = Int, .defaultValue = "0" },
 			{ .name = "CS_DCLF_SITE_STATS", .type = Bool },
 			{ .name = "CS_DCLF_STATS", .key = "dclf.stats", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_VALUE_CHECK", .key = "dclf.value_check", .type = Int, .defaultValue = "0" },

@@ -187,7 +187,6 @@ namespace SceneRenderer::Direct
 	struct ViewBatchSet
 	{
 		std::uint64_t serial = 0;
-		std::uint64_t casterSerial = 0;  // the local lights' casters' (ShadowEvents.h), 0 without the events
 		bool forwardOnly = false;  // fills only the forward lanes and the focus marks' candidates (actors' main lanes)
 		std::array<std::vector<ViewBatch>, kViewTypes> lists;
 		std::array<ViewBuckets, kViewTypes> buckets;

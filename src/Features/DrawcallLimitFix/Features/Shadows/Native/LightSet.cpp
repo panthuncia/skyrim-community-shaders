@@ -4,16 +4,12 @@
 #include "Features/DrawcallLimitFix/Features/Actors/Actors.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunReuse.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
-#include "SceneRenderer/Gpu/SceneTreeQueries.h"
-#include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
-#include "SceneRenderer/Render/IndirectDraws.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Publication.h"
@@ -423,65 +419,6 @@ namespace DCLF::Features::Shadows::Native
 			a_set.boards.selection = std::move(frame);
 		}
 
-		/** @brief Has ShadowEvents decide which of the picked local lights' maps could be kept. */
-		void JudgeMaps(const LightSet& a_set)
-		{
-			using enum ::Snapshot::Event;
-			if (!a_set.boards.lights)
-				return;
-			const auto hash = [](std::uint64_t a_seed, const void* a_data, std::size_t a_bytes) {
-				return ankerl::unordered_dense::detail::wyhash::mix(a_seed ^ 0x9E3779B97F4A7C15ull, ankerl::unordered_dense::detail::wyhash::hash(a_data, a_bytes));
-			};
-			std::vector<ShadowEvents::LightNow> lights;
-			for (const auto& light : a_set.lights) {
-				if (light.light == a_set.sun.light || light.descriptors.empty())
-					continue;
-				const auto entry = std::ranges::find(a_set.boards.lights->lights, light.light, &Local::LightFrame::Light::light);
-				if (entry == a_set.boards.lights->lights.end())
-					continue;
-				auto& now = lights.emplace_back();
-				now.light = light.light;
-				now.target = static_cast<std::uint32_t>(light.descriptors[0].target);
-				now.slice = light.descriptors[0].slice;
-				now.at = light.position;
-				now.radius = entry->sphere[3];
-				std::uint32_t context = 0;
-				for (const auto& view : entry->views) {
-					if (!view.valid)
-						continue;
-					now.point = view.parabolic;
-					context = view.portalContext ? view.portalContext : context;
-					// A frustum's depth row follows the radius, and a paraboloid's is part of its rotation.
-					auto matrix = view.viewProj;
-					std::array<float, 5> range{ now.radius };
-					if (!view.parabolic) {
-						std::copy_n(matrix.begin() + 8, 4, range.begin() + 1);
-						std::fill_n(matrix.begin() + 8, 4, 0.0f);
-					}
-					now.camera = hash(now.camera, matrix.data(), sizeof(matrix));
-					now.camera = hash(now.camera, view.eye.data(), sizeof(view.eye));
-					now.camera = hash(now.camera, view.port.data(), sizeof(view.port));
-					now.range = hash(now.range, range.data(), sizeof(range));
-				}
-				if (context) {
-					const std::array<std::uint64_t, 2> gates{ SceneRenderer::ScenePublish::GatesVersion(), context };
-					now.gates = hash(1, gates.data(), sizeof(gates)) | 1u;
-				}
-			}
-			// The last render's local lights whose views were all drawn.
-			std::vector<const void*> drawnLast, missed;
-			for (const auto& view : ShadowViews::Rendered().All())
-				if (view.kind != ShadowViews::Kind::Directional && !view.focus)
-					(view.drawn ? drawnLast : missed).push_back(view.light);
-			std::erase_if(drawnLast, [&](const void* a_light) { return std::ranges::find(missed, a_light) != missed.end(); });
-			static std::uint64_t last = 0;
-			const auto& snapshot = ::Snapshot::Current();
-			bool jumped = !snapshot;
-			if (snapshot && std::exchange(last, snapshot->id) != snapshot->id)
-				jumped = snapshot->events.Has(LoadStarted) || snapshot->events.Has(FirstAfterLoad) || snapshot->events.Has(Teleport);
-			ShadowEvents::Judge(lights, drawnLast, jumped);
-		}
-
 		/** @brief The sun refits' counts under CS_DCLF_STATS. Render thread. */
 		struct RefitStats
 		{
@@ -567,8 +504,6 @@ namespace DCLF::Features::Shadows::Native
 				ForgetSunMaps();
 			}
 			PickLights(*set, drawn);
-			if (ShadowEvents::On())
-				JudgeMaps(*set);
 			return set;
 		}
 	}

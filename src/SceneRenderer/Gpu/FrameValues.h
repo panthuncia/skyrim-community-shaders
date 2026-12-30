@@ -140,10 +140,6 @@ namespace SceneRenderer
 			viewBatches = std::move(a_set);
 			forwardRows = std::move(a_forwardRows);
 		}
-		/** @brief Render thread. */
-		const Direct::ViewBatchSet* ViewBatches() const { return viewBatches.get(); }
-		/** @brief Render thread. As in DrawnChanges::Upload. */
-		std::uint64_t LastUpload() const;
 		enum class SphereReader
 		{
 			ViewLists,

@@ -19,7 +19,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -215,31 +214,6 @@ namespace DCLF::Features::Shadows::Native
 		KeptLights() = keptThisFrame;
 	}
 
-	namespace
-	{
-		/** @brief Tells ShadowEvents where the local lights' casters are. */
-		void PostVolumes(const Local::LightFrame& a_lights)
-		{
-			// Larger than any distance in a world, with a square that is still a float.
-			constexpr float kUnbounded = 1e18f;
-			std::vector<ShadowEvents::Volume> volumes;
-			if (a_lights.sceneFrame == Scene::FrameView::Get().SceneStep())
-				for (const auto& light : a_lights.lights)
-					if (const auto view = std::ranges::find(light.views, true, &ShadowCameras::Camera::valid); view != light.views.end()) {
-						auto& volume = volumes.emplace_back();
-						volume.light = light.light;
-						if (view->parabolic) {
-							volume.sphere = view->parabolicSphere;
-						} else {
-							volume.sphere = { view->eye[0], view->eye[1], view->eye[2], kUnbounded };
-							volume.planes = view->cull.plane;
-							volume.planeMask = view->cull.mask;
-						}
-					}
-			ShadowEvents::PostVolumes(std::move(volumes));
-		}
-	}
-
 	void CaptureSet()
 	{
 		const Snapshot::EngineReads::CaptureScope scope;
@@ -294,8 +268,6 @@ namespace DCLF::Features::Shadows::Native
 		set->boards.sun = std::make_shared<const Sun::SunFrame>(Sun::SunBoard());
 		set->boards.lights = std::make_shared<const Local::LightFrame>(Local::LightsBoard());
 		set->boards.focus = std::make_shared<const Local::FocusFrame>(Local::FocusBoard());
-		if (ShadowEvents::On())
-			PostVolumes(*set->boards.lights);
 		MadeSet(std::move(set));
 	}
 
