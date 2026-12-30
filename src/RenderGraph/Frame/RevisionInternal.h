@@ -323,7 +323,6 @@ namespace RenderGraph::Frame::Revision
 		std::vector<const org::IVersionedResource*> ChangedSlots(const PreparedRevision& a_revision, std::vector<std::shared_ptr<org::VersionedBuffer>>& a_held);
 		void NoteNewInput(Coordinator& a_coordinator);
 		void OnExtent(GraphResources::Resource& a_twin, const Extent& a_extent, bool a_renew);
-		void OnBufferElements(Coordinator& a_coordinator, GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero);
 		void StartPreparation(Coordinator& a_coordinator, std::uint64_t a_frame);
 
 		// RevisionMemory.cpp

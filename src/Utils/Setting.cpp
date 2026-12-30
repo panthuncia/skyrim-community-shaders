@@ -1,206 +1,162 @@
 #include "Utils/Setting.h"
 
-#include <algorithm>
-#include <cstring>
-#include <deque>
-#include <memory>
+#include "RenderGraph/Fatal.h"
+#include "RenderGraph/Frame/Variables.h"
+
+#include <map>
 #include <mutex>
 #include <string>
-#include <unordered_map>
 
 namespace CS
 {
 	namespace
 	{
-		struct SettingBinding
+		namespace Vars = RenderGraph::Frame::Vars;
+
+		/** @brief A name's setting. Kept for the process: settings hold a pointer to the cell. */
+		struct BoundSetting
 		{
-			const void* address = nullptr;
-			std::size_t size = 0;
-			std::vector<std::byte> raised;  // the bytes last raised
+			const void* address = nullptr;  // null while no object is bound
+			SettingValue raised;            // the bytes last raised, size 0 before the first bind
+			AdoptedSettingCell adopted;
 		};
 
 		struct SettingTable
 		{
 			std::mutex mutex;
-			std::deque<std::string> names;  // id n at n - 1. A deque, so names never move.
-			std::unordered_map<std::string_view, SettingVariableId> idsByName;
-			std::unordered_map<SettingVariableId, SettingBinding> bindings;
-			std::unordered_map<const void*, SettingVariableId> idsByAddress;
-			// One cell per id, kept for the process: a setting holds a pointer to it.
-			std::unordered_map<SettingVariableId, std::unique_ptr<AdoptedSettingCell>> cells;
-			SettingRegistry::RaiseHook hook = nullptr;
+			std::map<SettingVariableId, BoundSetting> settings;
+			bool adopting = false;  // frame revisions publish the adopted values
 		};
 
 		SettingTable& Settings()
 		{
-			static SettingTable s_table;
-			return s_table;
+			// Never destroyed: settings are bound and destroyed with the features, which are globals.
+			static auto* s_table = new SettingTable;
+			return *s_table;
 		}
 
-		bool SettingBytesRaised(const SettingBinding& a_binding)
+		org::services::Variable<SettingValue> SettingVariable(SettingVariableId a_id) { return { a_id }; }
+
+		SettingValue SettingValueAt(const void* a_address, std::size_t a_size)
 		{
-			return std::memcmp(a_binding.address, a_binding.raised.data(), a_binding.size) == 0;
+			SettingValue value{ .size = static_cast<std::uint32_t>(a_size) };
+			std::memcpy(value.bytes.data(), a_address, a_size);
+			return value;
 		}
 
-		void RecordSettingBytes(SettingBinding& a_binding)
+		bool SettingBytesRaised(const BoundSetting& a_setting)
 		{
-			std::memcpy(a_binding.raised.data(), a_binding.address, a_binding.size);
+			return !a_setting.address || std::memcmp(a_setting.address, a_setting.raised.bytes.data(), a_setting.raised.size) == 0;
 		}
 
-		/** @brief Records the binding's bytes as raised, then calls the hook outside a_lock, the table's. */
-		void RaiseSetting(SettingTable& a_table, std::unique_lock<std::mutex> a_lock, SettingVariableId a_id)
+		/** @brief Writes the setting's bytes to its variable. a_lock is the table's. */
+		void RaiseSetting(SettingTable& a_table, std::unique_lock<std::mutex> a_lock, SettingVariableId a_id, BoundSetting& a_setting)
 		{
-			std::vector<std::byte> bytes;
-			if (const auto found = a_table.bindings.find(a_id); found != a_table.bindings.end()) {
-				RecordSettingBytes(found->second);
-				bytes = found->second.raised;
-			}
-			const std::string_view name = a_id != 0 && a_id <= a_table.names.size() ? std::string_view(a_table.names[a_id - 1]) : std::string_view();
-			const auto hook = a_table.hook;
+			if (!a_setting.address)
+				return;
+			a_setting.raised = SettingValueAt(a_setting.address, a_setting.raised.size);
+			const bool changed = Vars::Store().Set(SettingVariable(a_id), a_setting.raised);
+			const bool adopting = a_table.adopting;
+			if (!adopting)
+				a_setting.adopted.Store(a_setting.raised.bytes.data(), a_setting.raised.size);
 			a_lock.unlock();
-			if (hook)
-				hook(a_id, name, bytes.empty() ? nullptr : bytes.data(), bytes.size());
+			if (changed && adopting)
+				Vars::Detail::NoteWrite(a_id, "new value", "setting write");
 		}
 	}
 
 	SettingVariableId SettingRegistry::Declare(std::string_view a_name)
 	{
 		auto& table = Settings();
-		std::scoped_lock lock(table.mutex);
-		if (const auto found = table.idsByName.find(a_name); found != table.idsByName.end())
-			return found->second;
-		const auto& name = table.names.emplace_back(a_name);
-		const auto id = static_cast<SettingVariableId>(table.names.size());
-		table.idsByName.emplace(name, id);
+		const std::scoped_lock lock(table.mutex);
+		auto name = fmt::format("Setting.{}", a_name);
+		auto id = Vars::Store().Find(name);
+		if (id == org::services::kNoVariable)
+			id = Vars::Store().Declare(std::move(name), SettingValue{}).index;
+		table.settings.try_emplace(id);
 		return id;
-	}
-
-	std::string_view SettingRegistry::Name(SettingVariableId a_id)
-	{
-		auto& table = Settings();
-		std::scoped_lock lock(table.mutex);
-		if (a_id == 0 || a_id > table.names.size())
-			return {};
-		return table.names[a_id - 1];
-	}
-
-	SettingRegistry::RaiseHook SettingRegistry::SetRaiseHook(RaiseHook a_hook)
-	{
-		auto& table = Settings();
-		std::scoped_lock lock(table.mutex);
-		const auto previous = table.hook;
-		table.hook = a_hook;
-		// When frame revisions start, every bound setting's adopted value is the one it raised last.
-		if (a_hook && !previous)
-			for (const auto& [id, binding] : table.bindings)
-				if (const auto cell = table.cells.find(id); cell != table.cells.end() && binding.size <= kAdoptedSettingCapacity)
-					cell->second->Store(binding.raised.data(), binding.size);
-		adopting.store(a_hook != nullptr, std::memory_order_release);
-		return previous;
 	}
 
 	const AdoptedSettingCell* SettingRegistry::Attach(SettingVariableId a_id, const void* a_address, std::size_t a_size)
 	{
 		auto& table = Settings();
-		std::scoped_lock lock(table.mutex);
-		// One address per id. Binding an id again moves it.
-		if (const auto old = table.bindings.find(a_id); old != table.bindings.end())
-			table.idsByAddress.erase(old->second.address);
-		if (const auto other = table.idsByAddress.find(a_address); other != table.idsByAddress.end())
-			table.bindings.erase(other->second);
-		auto& binding = table.bindings[a_id];
-		binding.address = a_address;
-		binding.size = a_size;
-		binding.raised.resize(a_size);
-		RecordSettingBytes(binding);
-		table.idsByAddress[a_address] = a_id;
-		auto& cell = table.cells[a_id];
-		if (!cell)
-			cell = std::make_unique<AdoptedSettingCell>();
-		// A cell that has a value while revisions run keeps it: a new instance's default would stay in it, since setting the old value
-		// again changes no revision.
-		const bool adopted = adopting.load(std::memory_order_acquire) && cell->Size() == a_size;
-		if (a_size <= kAdoptedSettingCapacity && !adopted)
-			cell->Store(binding.raised.data(), a_size);
-		return cell.get();
+		const std::scoped_lock lock(table.mutex);
+		auto& setting = table.settings.at(a_id);
+		const bool first = !setting.raised.size;
+		if (!first && setting.raised.size != a_size)
+			RenderGraph::Fatal("settings", fmt::format("{} is bound with {} bytes, and was bound with {}", Vars::Store().Name(a_id), a_size, setting.raised.size));
+		setting.address = a_address;
+		setting.raised = SettingValueAt(a_address, a_size);
+		if (first || !table.adopting) {
+			Vars::Store().Set(SettingVariable(a_id), setting.raised);
+			setting.adopted.Store(setting.raised.bytes.data(), a_size);
+		}
+		return &setting.adopted;
 	}
 
-	void SettingRegistry::Detach(const void* a_address)
+	void SettingRegistry::Detach(SettingVariableId a_id, const void* a_address)
 	{
 		auto& table = Settings();
-		std::scoped_lock lock(table.mutex);
-		const auto found = table.idsByAddress.find(a_address);
-		if (found == table.idsByAddress.end())
-			return;
-		table.bindings.erase(found->second);
-		table.idsByAddress.erase(found);
+		const std::scoped_lock lock(table.mutex);
+		// A newer instance may have the name already.
+		if (auto& setting = table.settings.at(a_id); setting.address == a_address)
+			setting.address = nullptr;
 	}
 
 	void SettingRegistry::Raise(SettingVariableId a_id)
 	{
 		auto& table = Settings();
-		RaiseSetting(table, std::unique_lock(table.mutex), a_id);
+		std::unique_lock lock(table.mutex);
+		RaiseSetting(table, std::move(lock), a_id, table.settings.at(a_id));
 	}
 
 	void SettingRegistry::RaiseAt(const void* a_address)
 	{
 		auto& table = Settings();
 		std::unique_lock lock(table.mutex);
-		auto found = table.bindings.end();
-		if (const auto id = table.idsByAddress.find(a_address); id != table.idsByAddress.end()) {
-			found = table.bindings.find(id->second);
-		} else {
-			// A member of a struct-valued setting: the binding whose bytes hold the address.
-			const auto at = reinterpret_cast<std::uintptr_t>(a_address);
-			found = std::ranges::find_if(table.bindings, [&](const auto& a_entry) {
-				const auto begin = reinterpret_cast<std::uintptr_t>(a_entry.second.address);
-				return at > begin && at < begin + a_entry.second.size;
-			});
+		const auto at = reinterpret_cast<std::uintptr_t>(a_address);
+		for (auto& [id, setting] : table.settings) {
+			const auto begin = reinterpret_cast<std::uintptr_t>(setting.address);
+			if (!begin || at < begin || at >= begin + setting.raised.size)
+				continue;
+			if (!SettingBytesRaised(setting))
+				RaiseSetting(table, std::move(lock), id, setting);
+			return;
 		}
-		if (found != table.bindings.end() && !SettingBytesRaised(found->second))
-			RaiseSetting(table, std::move(lock), found->first);
-	}
-
-	bool SettingRegistry::RaisedBytes(SettingVariableId a_id, void* a_out, std::size_t a_size)
-	{
-		auto& table = Settings();
-		std::scoped_lock lock(table.mutex);
-		const auto found = table.bindings.find(a_id);
-		if (found == table.bindings.end() || found->second.size != a_size)
-			return false;
-		std::memcpy(a_out, found->second.raised.data(), a_size);
-		return true;
 	}
 
 	std::vector<SettingVariableId> SettingRegistry::Unraised()
 	{
 		auto& table = Settings();
-		std::scoped_lock lock(table.mutex);
+		const std::scoped_lock lock(table.mutex);
 		std::vector<SettingVariableId> ids;
-		for (const auto& [id, binding] : table.bindings)
-			if (!SettingBytesRaised(binding))
+		for (const auto& [id, setting] : table.settings)
+			if (!SettingBytesRaised(setting))
 				ids.push_back(id);
 		return ids;
 	}
 
-	bool SettingRegistry::PublishAdopted(SettingVariableId a_id, const void* a_bytes, std::size_t a_size, void* a_before)
+	void SettingRegistry::StartAdopting()
 	{
 		auto& table = Settings();
-		std::scoped_lock lock(table.mutex);
-		const auto binding = table.bindings.find(a_id);
-		const auto cell = table.cells.find(a_id);
-		if (binding == table.bindings.end() || cell == table.cells.end() || binding->second.size != a_size || a_size > kAdoptedSettingCapacity)
-			return false;
-		cell->second->Load(a_before, a_size);
-		cell->second->Store(a_bytes, a_size);
-		return true;
+		const std::scoped_lock lock(table.mutex);
+		table.adopting = true;
+	}
+
+	void SettingRegistry::PublishAdopted(const org::services::VariableSnapshot& a_values, std::span<const std::uint32_t> a_changed)
+	{
+		auto& table = Settings();
+		const std::scoped_lock lock(table.mutex);
+		for (const auto index : a_changed)
+			if (const auto found = table.settings.find(index); found != table.settings.end())
+				if (const auto& value = a_values.Get(SettingVariable(index)); value.size)
+					found->second.adopted.Store(value.bytes.data(), value.size);
 	}
 
 	const AdoptedSettingCell* SettingRegistry::AdoptedCell(SettingVariableId a_id)
 	{
 		auto& table = Settings();
-		std::scoped_lock lock(table.mutex);
-		const auto found = table.cells.find(a_id);
-		return found == table.cells.end() ? nullptr : found->second.get();
+		const std::scoped_lock lock(table.mutex);
+		return &table.settings.at(a_id).adopted;
 	}
 }

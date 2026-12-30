@@ -3,7 +3,6 @@
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/Variables.h"
-#include "RenderGraph/Frame/VariablesLane.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/Logging.h"
 
@@ -41,7 +40,7 @@ namespace RenderGraph::PipelineVersions
 		/** @brief The revision's input for a new ShaderGeneration: every graph rebuilt. Render thread. */
 		Revision::InputWait ProduceShaderGeneration(const org::services::VariableSnapshot& a_values, std::uint64_t a_revision)
 		{
-			const std::uint64_t generation = Vars::Lane::ValueIn(a_values, Vars::ShaderGeneration());
+			const std::uint64_t generation = a_values.Get(Vars::ShaderGeneration());
 			Revision::InputWait wait;
 			wait.what = fmt::format("every graph built with pipeline generation {}", generation);
 			wait.pipelineGeneration = generation;

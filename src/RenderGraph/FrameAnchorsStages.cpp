@@ -9,7 +9,6 @@
 
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/Recipe.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/SlotParity.h"
 #include "RenderGraph/FrameStaging.h"
@@ -816,23 +815,16 @@ namespace FrameAnchors
 			return true;
 		}
 
-		/** @brief Whether this frame's recipe has more than the UI stage. */
-		bool WorldKindNow()
-		{
-			const auto& frame = Driver::Current();
-			return Table::KindOf(frame.kind, frame.capture).count > 1;
-		}
-
 		bool WorldStepsEnded(const State& a_state, std::uint32_t a_declared)
 		{
-			return WorldKindNow() && a_state.worldEndedFrame[a_declared] == Driver::Current().frame;
+			return Driver::Current().DrawsWorld() && a_state.worldEndedFrame[a_declared] == Driver::Current().frame;
 		}
 
 		/** @brief The stage's world steps, once they take no more taps this frame. */
 		StepMask ClosedSteps(const State& a_state, std::uint32_t a_declared)
 		{
 			const std::uint32_t world = declaredInfo[a_declared].worldSteps;
-			if (!world || (WorldKindNow() && a_state.worldEndedFrame[a_declared] != Driver::Current().frame))
+			if (!world || (Driver::Current().DrawsWorld() && a_state.worldEndedFrame[a_declared] != Driver::Current().frame))
 				return 0;
 			return (StepMask{ 1 } << world) - 1;
 		}
@@ -1095,7 +1087,7 @@ namespace FrameAnchors
 			state.frameRecording[d].reset();
 			state.frameBuilt[d].reset();
 			state.frameWanted[d] = {};
-			const bool inRecipe = RenderGraph::Frame::Recipes::KindHas(a_frame.kind, a_frame.capture, static_cast<SegmentId>(d));
+			const bool inRecipe = a_frame.Holds(static_cast<SegmentId>(d));
 			ZoneScopedN("CS.Anchors.Schedule");
 			a_frame.segments[d] = Schedule(state, d, inRecipe, a_frame);
 			if (state.frameRecording[d])
@@ -1103,7 +1095,7 @@ namespace FrameAnchors
 		}
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
 			ZoneScopedN("CS.Anchors.UpdateKey");
-			UpdateKey(state, d, RenderGraph::Frame::Recipes::KindHas(a_frame.kind, a_frame.capture, static_cast<SegmentId>(d)), a_frame);
+			UpdateKey(state, d, a_frame.Holds(static_cast<SegmentId>(d)), a_frame);
 		}
 	}
 

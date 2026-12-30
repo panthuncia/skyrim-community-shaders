@@ -582,7 +582,7 @@ namespace GraphResources
 		{
 			std::shared_lock lock(RegisterMutex());
 			if (!ShapeAt(CurrentExtent(), shape))
-				return RenderGraph::Frame::Birth::Undefined();
+				return options.birth.Resolved(false, false);
 		}
 		return options.birth.Resolved(options.lifetime == Lifetime::History, BirthWritable(shape));
 	}
@@ -859,7 +859,7 @@ namespace GraphResources
 					if (!down && !up)
 						continue;
 					logger::error("[ORG] graph resources: {} ({}x{}) has the size of {} over {} but is not declared on it, so it would keep it after a resize",
-						a_name, a_desc.Width, a_desc.Height, variable.name, divisor);
+						a_name, a_desc.Width, a_desc.Height, Vars::Store().Name(variable.index), divisor);
 					return;
 				}
 			}

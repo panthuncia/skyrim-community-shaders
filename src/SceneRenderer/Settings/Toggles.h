@@ -2,7 +2,6 @@
 
 #include "SceneRenderer/Api/Settings.h"
 #include "SceneRenderer/Settings/Switches.h"
-#include "Utils/Setting.h"
 
 #include <atomic>
 #include <cstddef>
@@ -57,9 +56,9 @@ namespace SceneRenderer
 	inline constexpr std::string_view kPlainSnowSparkleName = "plain snow sparkle";
 
 	/**
-	 * @brief The requested set is a CS::Setting, which a frame revision adopts and so makes the active set. The scene side commits its next
-	 * publication under the active set, and the frame set comes with the publication DCLF installs, so a toggle never changes under a running
-	 * frame. The sets are packed 64-bit words behind relaxed atomics, because hooks on engine and DCLF threads read them with a single load.
+	 * @brief The requested set is a frame variable (Vars::SceneToggles), and the revision that adopts it makes it the active set. The scene
+	 * side commits its next publication under the active set, and the frame set comes with the publication DCLF installs, so a toggle never
+	 * changes under a running frame. The sets are packed 64-bit words behind relaxed atomics, because hooks on engine and DCLF threads read them with a single load.
 	 */
 	class Toggles
 	{
@@ -70,9 +69,9 @@ namespace SceneRenderer
 		const ToggleSet& Seeded() const { return seeded; }
 
 		/** @brief Any thread. A copy for a writer to edit and Commit. */
-		ToggleSet Requested() const { return Unpack(requested.Get()); }
+		ToggleSet Requested() const;
 
-		/** @brief Render or main thread, once the frame driver is installed (before is fatal). Applies when a revision that carries it is adopted. */
+		/** @brief Any thread. Applies when a revision that carries it is adopted. */
 		void Commit(const ToggleSet& a_set, std::string_view a_writer);
 
 		/** @brief Any thread. */
@@ -93,14 +92,13 @@ namespace SceneRenderer
 	private:
 		Toggles();
 
-		/** @brief Inside the adoption point of a revision that changed the requested setting. */
+		/** @brief Inside the adoption point of a revision that changed the requested set. */
 		void ApplyAdopted(std::uint64_t a_word);
 
 		static std::uint64_t Pack(const ToggleSet& a_set);
 		static ToggleSet Unpack(std::uint64_t a_word);
 
 		const ToggleSet seeded;
-		CS::Setting<std::uint64_t> requested;
 		std::atomic<std::uint64_t> active{ 0 };
 		std::atomic<std::uint64_t> frame{ 0 };
 		std::atomic<std::uint64_t> gameFrame{ 0 };

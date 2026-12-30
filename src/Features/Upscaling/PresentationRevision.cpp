@@ -4,8 +4,6 @@
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/Variables.h"
 
-#include "RenderGraph/Frame/VariablesLane.h"
-
 #include <format>
 #include <functional>
 #include <mutex>
@@ -52,7 +50,7 @@ namespace FrameGen::PresentationRevision
 		 */
 		Revision::InputWait ProducePresentation(const org::services::VariableSnapshot& a_values, std::uint64_t a_revision)
 		{
-			const auto wanted = Vars::Lane::ValueIn(a_values, Vars::PresentationConfig());
+			const auto wanted = a_values.Get(Vars::PresentationConfig());
 			auto& requests = Requests();
 			PresentationChange change;
 			// A superseded revision's replacement serves the revision that replaces it. Serial 0 there is the swap chain made at startup.

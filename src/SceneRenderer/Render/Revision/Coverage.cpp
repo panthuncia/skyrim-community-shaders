@@ -16,7 +16,7 @@
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/RecipeTable.h"
 #include "RenderGraph/Frame/Revision.h"
-#include "RenderGraph/Frame/VariablesLane.h"
+#include "RenderGraph/Frame/Variables.h"
 #include "Snapshot/FrameCamera.h"
 
 #include <OpenRenderGraph/Host/GraphHostClass.h>
@@ -81,7 +81,7 @@ namespace SceneRenderer
 			a_out.width = a_out.height = 0;
 			if (!a_versions.variables)
 				return;
-			const auto shapes = Vars::Lane::ValueIn(*a_versions.variables, Vars::EngineTargetShapes());
+			const auto shapes = a_versions.variables->Get(Vars::EngineTargetShapes());
 			const auto& target = a_depth ? shapes.depths[static_cast<std::size_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN)] :
 			                               shapes.colours[static_cast<std::size_t>(RE::RENDER_TARGETS::kMAIN)];
 			a_out.width = target.width;

@@ -50,7 +50,7 @@ namespace RenderGraph::Frame::Revision
 	{
 		auto& coordinator = GetCoordinator();
 		coordinator.installed = true;
-		CS::SettingRegistry::SetRaiseHook(&Vars::RaiseSetting);  // bound settings raise their variable from here on
+		CS::SettingRegistry::StartAdopting();
 #if !defined(CS_RELEASE_PROFILE)
 		Testing::RegisterExitReport([] { LogStats(); });
 #endif
@@ -71,14 +71,7 @@ namespace RenderGraph::Frame::Revision
 		if (!values)
 			return;
 		Declarations::JoinProgramsAtSetup(*values);
-		const auto needs = Declarations::Evaluate(
-			*values,
-			[](GraphResources::Resource& a_twin, const std::array<unsigned int, 3>& a_extent, bool a_renew) {
-				OnExtent(a_twin, Extent{ a_extent[0], a_extent[1], a_extent[2] }, a_renew);
-			},
-			[&coordinator](GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero) {
-				OnBufferElements(coordinator, a_buffer, a_elements, a_zero);
-			});
+		const auto needs = Declarations::Evaluate(*values, &OnExtent);
 		const auto adopted = Declarations::AdoptAtSetup();
 		logger::info("[ORG] frame revision: the declarations are evaluated at {}: {} client changes go into the setup build, {} clients adopted",
 			a_point, needs.size(), adopted);

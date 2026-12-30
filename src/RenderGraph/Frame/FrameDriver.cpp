@@ -329,9 +329,9 @@ namespace RenderGraph::Frame::Driver
 			auto unraised = CS::SettingRegistry::Unraised();
 			for (const auto id : unraised)
 				if (std::ranges::contains(unraisedBefore, id) && reported.insert(id).second) {
-					logger::error("[ORG] missed settings writer: {} changed with no event", CS::SettingRegistry::Name(id));
+					logger::error("[ORG] missed settings writer: {} changed with no event", Vars::Store().Name(id));
 					NoteTapError(TapError::MissedSettingsWriter, SegmentId::Count,
-						fmt::format("the setting {} changed with no settings event", CS::SettingRegistry::Name(id)));
+						fmt::format("{} changed with no settings event", Vars::Store().Name(id)));
 				}
 			unraisedBefore = std::move(unraised);
 #endif
@@ -399,8 +399,7 @@ namespace RenderGraph::Frame::Driver
 				*reinterpret_cast<bool*>(REL::RelocationID(516934, 403436).address()) = false;
 		}
 		// The fragment sources stage their builds here, before the schedule is chosen. AdoptLatest attaches them.
-		if (FrameAnchors::IsRenderOwner() &&
-			(next.kind == Kind::World || (next.kind == Kind::FrozenWorld && next.capture)))
+		if (FrameAnchors::IsRenderOwner() && next.DrawsWorld())
 			Revision::FragmentFrameStart(next.frame);
 		ZoneNamedN(drawsWorldZone, "CS.Frame.Begin.FragmentsDrawWorld", true);
 		next.sceneDraws = (next.kind == Kind::World || next.kind == Kind::FrozenWorld) && Revision::FragmentsDrawWorld();
@@ -412,11 +411,8 @@ namespace RenderGraph::Frame::Driver
 		{
 			const std::lock_guard lock(state.mutex);
 			if (state.began && (next.kind != state.current.kind || next.sceneDraws != state.current.sceneDraws)) {
-				if (++state.kindChanges <= 256 || state.kindChanges % 1000 == 0) {
-					const auto recipe = Recipes::DiffKinds(state.current.kind, state.current.capture, next.kind, next.capture);
-					logger::info("[ORG] frame kind: {} (frame {}{}){}{}", DiffFrame(state.current, next), next.frame, next.capture ? ", draws the frozen background" : "",
-						recipe.empty() ? "" : "; ", recipe);
-				}
+				if (++state.kindChanges <= 256 || state.kindChanges % 1000 == 0)
+					logger::info("[ORG] frame kind: {} (frame {}{})", DiffFrame(state.current, next), next.frame, next.capture ? ", draws the frozen background" : "");
 			}
 			if (!state.began)
 				logger::info("[ORG] frame kind: {} (frame {}, the first frame described)", KindName(next.kind), next.frame);

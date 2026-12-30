@@ -1,11 +1,12 @@
 #pragma once
 
+#include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/Port.h"
-#include "Utils/Setting.h"
 
 #include <cstdint>
 #include <d3d11.h>
 #include <memory>
+#include <optional>
 #include <string_view>
 
 namespace FrameAnchors
@@ -47,7 +48,7 @@ public:
 	static bool AdoptPages(bool a_active);
 
 	/** @brief What a declaration that asks BlendsDepthIn depends on, besides Terrain Blending's Enabled. */
-	static const CS::Setting<std::uint64_t>& PagesVar();
+	static RenderGraph::Frame::Vars::Var<std::optional<bool>> PagesVar();
 
 	/** @brief Whether a_in's revision writes the blended depth. A reader takes the engine's depth otherwise, since the blended one keeps an old frame. */
 	static bool BlendsDepthIn(const RenderGraph::Frame::Inputs& a_in);

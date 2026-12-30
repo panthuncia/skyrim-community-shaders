@@ -39,7 +39,6 @@ namespace DCLF::Screen
 			"buffers.csv       Every screen-sized texture: shape, format, the pass that wrote it last and the counts it wrote it with, its\n"
 			"                  pictures, the value each picture shows as white, and the edge check.\n"
 			"constants.csv     Sizes and ratios found by value in the blocks the frame wrote for its passes.\n"
-			"size-history.csv  The session's changes of render size, ratios, upscaler, quality, display size and frame generation.\n"
 			"The pictures are of the anchor frame (frame/b/), whose passes were recorded again to copy what they write.\n"
 			"before/           What earlier frames left in the buffers that outlive one, before the first pass that reads it. Those frames ran\n"
 			"                  the recordings they had, so a value kept in a recording still shows here.\n"
@@ -347,17 +346,6 @@ namespace DCLF::Screen
 			}
 		};
 
-		/** @brief The frame the session last left the size at. */
-		std::uint64_t LastFrameOf(const Recording& a_r, Size a_size)
-		{
-			const auto left = Text(a_size) + " ->";
-			std::uint64_t frame = 0;
-			for (const auto& change : a_r.history.changes)
-				if (change.variable == "RenderSize" && change.change.starts_with(left))
-					frame = change.frame;
-			return frame;
-		}
-
 		struct Report
 		{
 			const Recording& r;
@@ -447,7 +435,7 @@ namespace DCLF::Screen
 					std::vector<std::string> olds, written;
 					for (std::size_t i = 0; i < row.given.matches.size(); ++i)
 						if (row.given.matches[i].old)
-							olds.push_back(fmt::format("{}, in use until frame {}", row.given.fits[i], LastFrameOf(r, row.given.matches[i].size)));
+							olds.push_back(row.given.fits[i]);
 					for (const auto& name : row.pass->writes) {
 						if (!Screen(name))
 							continue;
@@ -512,8 +500,8 @@ namespace DCLF::Screen
 								               " It is gone after the last write of the anchor frame, whose passes were recorded again, so a kept recording held the old size.";
 						}
 						const auto writer = writers.find(name);
-						findings.push_back(fmt::format("BUFFER {} has a straight edge at {}, a render size in use until frame {} ({}). Last written by {}.{}", name, Text(edge.size),
-							LastFrameOf(r, edge.size), entry.file, writer == writers.end() ? "no pass of this frame, so it kept an older one's picture" : writer->second->Name(), also));
+						findings.push_back(fmt::format("BUFFER {} has a straight edge at {}, an earlier render size ({}). Last written by {}.{}", name, Text(edge.size),
+							entry.file, writer == writers.end() ? "no pass of this frame, so it kept an older one's picture" : writer->second->Name(), also));
 					}
 			}
 
@@ -540,11 +528,7 @@ namespace DCLF::Screen
 					for (const auto& line : r.left)
 						text += "- " + line + '\n';
 				}
-				const auto& changes = r.history.changes;
-				constexpr std::size_t kShown = 12;
-				text += "\nThe last changes of size (all in size-history.csv):\n";
-				for (std::size_t i = changes.size() > kShown ? changes.size() - kShown : 0; i < changes.size(); ++i)
-					text += fmt::format("- frame {}, {:.1f} s: {} {}\n", changes[i].frame, changes[i].seconds, changes[i].variable, changes[i].change);
+				text += "\nWhen each size was in use: history/events.tsv, the events of kind size.\n";
 				return text;
 			}
 
@@ -594,16 +578,6 @@ namespace DCLF::Screen
 				}
 				return csv;
 			}
-
-			std::string HistoryCsv() const
-			{
-				std::string csv = "frame,seconds,variable,change,writer\n";
-				for (const auto& change : r.history.changes)
-					csv += fmt::format("{},{:.3f},{},{},{}\n", change.frame, change.seconds, change.variable, Util::CsvField(change.change), Util::CsvField(change.writer));
-				if (r.history.dropped)
-					csv += fmt::format(",,,\"{} changes after the first ones were let go\",\n", r.history.dropped);
-				return csv;
-			}
 		};
 	}
 
@@ -643,7 +617,6 @@ namespace DCLF::Screen
 		files.emplace_back("buffers.csv", report.BuffersCsv());
 		files.emplace_back("constants.csv", report.constantsCsv);
 		files.emplace_back("detail.csv", report.detailCsv);
-		files.emplace_back("size-history.csv", report.HistoryCsv());
 		return files;
 	}
 }

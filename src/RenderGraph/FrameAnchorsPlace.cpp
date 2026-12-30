@@ -83,6 +83,8 @@ namespace FrameAnchors
 						inSchedule = true;
 						a_place.draws = (fields.clientsOn >> i & 1u) != 0;
 						a_place.generation = clients[i]->generation;
+						if (a_place.draws)
+							a_place.state = clients[i]->state;
 					}
 				}
 			}

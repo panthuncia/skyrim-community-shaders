@@ -173,7 +173,7 @@ namespace GraphResources
 		/** @brief Expires with the twin, for holders of a pointer to it. */
 		std::weak_ptr<const void> Alive() const { return alive; }
 
-		/** @brief Zeros for a buffer. Render thread. */
+		/** @brief A structured buffer's is its element count, one high and deep. Zeros for other buffers. Render thread. */
 		virtual Extent CurrentExtent() const { return {}; }
 
 		/** @brief Why Prepare makes no version at a_next, or nothing when it can. Any thread. */
@@ -317,6 +317,7 @@ namespace GraphResources
 		/** @brief The current version's. Render thread. */
 		UINT Count() const { return count; }
 		UINT Stride() const { return stride; }
+		Extent CurrentExtent() const override { return { count, 1, 1 }; }
 
 		/** @brief Render thread, at a frame boundary, after BufferVersions() adopted a_version. */
 		void AdoptVersion(const std::shared_ptr<const org::BufferVersion>& a_version, UINT a_count);

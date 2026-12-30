@@ -182,7 +182,7 @@ std::uint32_t ViewAtmosphereVolume::Inputs::Bound() const
 struct ViewAtmosphereVolume::Impl
 {
 	RenderGraph::Programs::Fixed<ComputeProgram> inject, integrate, pyramidBase, pyramidMips;
-	RenderGraph::Frame::DeclaredTransient2D depthPyramid;
+	RenderGraph::Frame::DeclaredTexture2D depthPyramid;
 	org::OwnedDescriptorBinding linearSampler, shadowSampler;
 	DCLF::NullTextures nulls{ kName };
 	std::shared_ptr<org::LatchBlock> latch;
@@ -228,7 +228,7 @@ void ViewAtmosphereVolume::Setup(const AtlasDeclaration& a_atlas)
 	state->pyramidMips = RenderGraph::Programs::Queue("ViewAtmosphere",
 		ComputeProgram::Desc{ .source = kPyramidMipsShader, .constantWords = ShaderBindings::Words<PyramidMipsBlock>() });
 	namespace Vars = RenderGraph::Frame::Vars;
-	state->depthPyramid = RenderGraph::Frame::DeclareTransient2D("ViewAtmosphere::FarthestDepth",
+	state->depthPyramid = RenderGraph::Frame::DeclareTexture2D("ViewAtmosphere::FarthestDepth",
 		RenderGraph::Frame::SizedDesc2D{ RenderGraph::Frame::DependsOn(Vars::RenderSize()),
 			[](const RenderGraph::Frame::Inputs& a_in) {
 				const auto render = a_in.Get(Vars::RenderSize());
@@ -242,7 +242,7 @@ void ViewAtmosphereVolume::Setup(const AtlasDeclaration& a_atlas)
 					.Usage = D3D11_USAGE_DEFAULT,
 					.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
 			} },
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
+		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient }, a_atlas.exists);
 	state->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 	state->shadowSampler = ShaderBindings::CreateSamplerFromD3D11(ExponentialHeightFog::ShadowSamplerDesc());
 	if (!state->linearSampler || !state->shadowSampler)
@@ -260,8 +260,8 @@ void ViewAtmosphereVolume::Setup(const AtlasDeclaration& a_atlas)
 
 RenderGraph::Frame::Dependencies ViewAtmosphereVolume::Dependencies() const
 {
-	return RenderGraph::Frame::DependsOn(impl->observed.Var(), globals::features::ibl.settings.EnableIBL, RenderGraph::Frame::Vars::RenderSize(),
-		globals::features::terrainBlending.settings.Enabled, TerrainBlendingPasses::PagesVar());
+	return RenderGraph::Frame::DependsOn(impl->observed.Var(), globals::features::ibl.settings.EnableIBL, globals::features::terrainBlending.settings.Enabled,
+		TerrainBlendingPasses::PagesVar());
 }
 
 ViewAtmosphereVolume::Inputs ViewAtmosphereVolume::KeyAt(const RenderGraph::Frame::Inputs& a_in) const
@@ -286,11 +286,10 @@ ViewAtmosphereVolume::Inputs ViewAtmosphereVolume::KeyAt(const RenderGraph::Fram
 	inputs.depth = ScreenSpaceShadowsDetail::DepthFor(a_in);
 	if (!inputs.depth)
 		Impl::Fatal("the z-prepass copy has no slot");
-	inputs.depthPyramid = impl->depthPyramid.ExtentAt(a_in);
 	return inputs;
 }
 
-std::shared_ptr<GraphResources::Texture2D> ViewAtmosphereVolume::AddPasses(const Inputs& a_inputs, RenderGraph::AnchorPasses::Builder& a_builder, const GraphResources::Resource& a_luminance,
+void ViewAtmosphereVolume::AddPasses(const Inputs& a_inputs, RenderGraph::AnchorPasses::Builder& a_builder, const GraphResources::Resource& a_luminance,
 	const GraphResources::Resource& a_transmittance, const GraphResources::Resource& a_parameters)
 {
 	using Null = DCLF::NullTextures::Kind;
@@ -303,8 +302,8 @@ std::shared_ptr<GraphResources::Texture2D> ViewAtmosphereVolume::AddPasses(const
 	injectTable[InjectSlot::ShadowSampler] = Bind::Handle(impl->shadowSampler.Index());
 	injectTable[InjectSlot::DirectionalShadowMap] = a_inputs.shadowMap ? Bind::SrvArray(a_inputs.shadowMap) : null(Null::Texture2DArray);
 	injectTable[InjectSlot::MediumMsLut] = Bind::Published(PhysicalSkyPasses::kMultiscatterLutId);
-	const std::shared_ptr<GraphResources::Texture2D> pyramid = impl->depthPyramid.Make(a_inputs.depthPyramid);
-	injectTable[InjectSlot::FarthestDepth] = Bind::Srv(*pyramid);
+	const auto& pyramid = *impl->depthPyramid;
+	injectTable[InjectSlot::FarthestDepth] = Bind::Srv(pyramid);
 	injectTable[InjectSlot::ViewAtmosphereData] = Bind::Srv(a_parameters);
 	injectTable[InjectSlot::TexTrLut] = Bind::Published(PhysicalSkyPasses::kTransmittanceLutId);
 	injectTable[InjectSlot::TexDiskPhaseLut] = Bind::Published(PhysicalSkyPasses::kDiskPhaseLutId);
@@ -342,12 +341,12 @@ std::shared_ptr<GraphResources::Texture2D> ViewAtmosphereVolume::AddPasses(const
 	const auto integrateProgram = impl->integrate.Get();
 	a_builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "farthest-depth",
 		.program = impl->pyramidBase.Get(),
-		.bindings = { a_inputs.depth.resource ? Bind::Srv(a_inputs.depth.resource) : Bind::Published(a_inputs.depth.published), Bind::Uav(*pyramid, 0),
+		.bindings = { a_inputs.depth.resource ? Bind::Srv(a_inputs.depth.resource) : Bind::Published(a_inputs.depth.published), Bind::Uav(pyramid, 0),
 			Bind::Latch(static_cast<std::uint32_t>(offsetof(LatchData, pyramidBase))) },
 		.gate = kPyramidBase });
-	std::vector<Bind> mips{ Bind::Srv(*pyramid, 0) };
+	std::vector<Bind> mips{ Bind::Srv(pyramid, 0) };
 	for (std::uint32_t mip = 1; mip <= kPyramidOutputs; ++mip)
-		mips.push_back(Bind::Uav(*pyramid, mip));
+		mips.push_back(Bind::Uav(pyramid, mip));
 	mips.push_back(Bind::Latch(static_cast<std::uint32_t>(offsetof(LatchData, pyramidMips))));
 	a_builder.Add(RenderGraph::AnchorPasses::Dispatch{
 		.name = "farthest-depth-mips",
@@ -381,7 +380,6 @@ std::shared_ptr<GraphResources::Texture2D> ViewAtmosphereVolume::AddPasses(const
 			.steps = kGrids,
 			.table = std::move(integrate) });
 	}
-	return pyramid;
 }
 
 std::shared_ptr<const org::LatchBlock> ViewAtmosphereVolume::Latch() const
@@ -394,12 +392,11 @@ std::shared_ptr<RenderGraph::RunGate> ViewAtmosphereVolume::Gate() const
 	return impl->gate;
 }
 
-void ViewAtmosphereVolume::RegisterResources(org::RenderGraph& a_graph, const GraphResources::Texture2D* a_depthPyramid) const
+void ViewAtmosphereVolume::RegisterResources(org::RenderGraph& a_graph) const
 {
 	impl->pair[0]->Register(a_graph);
 	impl->pair[1]->Register(a_graph);
-	if (a_depthPyramid)
-		RenderGraph::Frame::RegisterTransients(a_graph, { a_depthPyramid });
+	impl->depthPyramid->Register(a_graph);
 }
 
 void ViewAtmosphereVolume::Observe()

@@ -124,7 +124,7 @@ was made, in every build.
 
 | File                                                    | What it holds                                                                                           |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `frame.json`, `sizes.json`                              | The backend, the frame's keys, the counts and what is missing (`dropped`); the render and display sizes |
+| `frame.json`, `sizes.json`                              | The backend, the frame's keys, the counts and what is missing (`dropped`); the session's sizes          |
 | `submissions.jsonl`, `recordings.jsonl`                 | What went to the queues, in order; each list's commands by pass                                         |
 | `schedule/<epoch>.json`                                 | The epoch's passes, batches, barriers and waits, and the resource behind each entry                     |
 | `resources.jsonl`, `pipelines.jsonl`, `descriptors.csv` | The objects by handle, and what each descriptor slot views                                              |

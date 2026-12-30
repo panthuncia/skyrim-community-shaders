@@ -174,7 +174,6 @@ namespace FrameAnchors
 				for (const auto& client : snapshot->clients)
 					if (client->registerResources)
 						client->registerResources(a_graph);
-				::RenderGraph::Frame::Detail::LogBuildTransients(declaredInfo[declared].names.label);
 			}
 
 			void GatherStructuralPasses(org::RenderGraph& a_graph, std::vector<org::ExternalPassDesc>& a_out) override

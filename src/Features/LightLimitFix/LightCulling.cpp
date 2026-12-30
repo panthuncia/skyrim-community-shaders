@@ -95,7 +95,7 @@ namespace
 	Grid BoundGrid(const Resources& a_resources)
 	{
 		const auto& adopted = Frame::Revision::Adopted();
-		const auto bound = adopted.Elements(a_resources.clusters);
+		const auto bound = adopted.Extent(a_resources.clusters)[0];
 		auto grid = GridFor(a_resources.setupGrid, adopted.Get(Frame::Vars::RenderSize()));
 		if (ClustersOf(grid) != bound)
 			grid = a_resources.firstGrid;

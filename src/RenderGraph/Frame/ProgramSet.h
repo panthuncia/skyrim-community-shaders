@@ -64,7 +64,7 @@ namespace RenderGraph::Frame
 		bool Wanted(const Key& a_key) const { return queued.contains(a_key) || std::binary_search(latest.begin(), latest.end(), a_key); }
 
 		/** @brief For a client that reads the set: DependsOn(set.Var(), ...). */
-		const CS::Setting<std::uint64_t>& Var() const { return wanted.Var(); }
+		auto Var() const { return wanted.Var(); }
 
 		/** @brief In a client's key or make. */
 		std::shared_ptr<const P> For(const Inputs& a_in, const Key& a_key) const

@@ -43,7 +43,6 @@ public:
 		FrameAnchors::Texture shadowMap;
 		FrameAnchors::Texture engineShadows;
 		ScreenSpaceShadowsDetail::DepthSource depth;  // the farthest-depth pyramid's source
-		RenderGraph::Frame::DeclaredTransient2D::Extent depthPyramid{};
 		std::string terrain;        // Terrain Shadows' heights, by published id
 		std::string cloudLayer;     // Cloud Shadows' last layer, by published id
 		bool clouds = false;        // Physical Sky's cloud shadow volume and mean
@@ -76,15 +75,15 @@ public:
 
 	Inputs KeyAt(const RenderGraph::Frame::Inputs& a_in) const;
 
-	/** @brief Returns the registration's depth pyramid, for RegisterResources. a_builder has this class's latch and gate. */
-	std::shared_ptr<GraphResources::Texture2D> AddPasses(const Inputs& a_inputs, RenderGraph::AnchorPasses::Builder& a_builder, const GraphResources::Resource& a_luminance,
+	/** @brief a_builder has this class's latch and gate. */
+	void AddPasses(const Inputs& a_inputs, RenderGraph::AnchorPasses::Builder& a_builder, const GraphResources::Resource& a_luminance,
 		const GraphResources::Resource& a_transmittance, const GraphResources::Resource& a_parameters);
 
 	std::shared_ptr<const org::LatchBlock> Latch() const;
 
 	std::shared_ptr<RenderGraph::RunGate> Gate() const;
 
-	void RegisterResources(org::RenderGraph& a_graph, const GraphResources::Texture2D* a_depthPyramid) const;
+	void RegisterResources(org::RenderGraph& a_graph) const;
 
 	/** @brief At every Prepass. A change registers the client again with the next revision. */
 	void Observe();

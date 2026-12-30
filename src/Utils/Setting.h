@@ -1,14 +1,15 @@
 #pragma once
 
-// Feature settings that raise an event when their value changes.
+// Feature settings that are frame variables.
 // No ORG includes here. Feature headers include this file.
 
 #include "Utils/AdoptedSettingCell.h"
 
-#include <atomic>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -16,41 +17,58 @@
 
 #include <nlohmann/json_fwd.hpp>
 
+namespace org::services
+{
+	class VariableSnapshot;
+}
+
 namespace CS
 {
-	/// Names the frame variable a setting raises. Zero means unbound.
+	/// A setting's frame variable: its index in RenderGraph::Frame::Vars::Store().
 	using SettingVariableId = std::uint32_t;
+	/// The id of a setting that is not bound.
+	inline constexpr SettingVariableId kNoSetting = UINT32_MAX;
+
+	/** @brief What a setting's variable holds: the value's bytes. */
+	struct SettingValue
+	{
+		std::array<std::byte, kAdoptedSettingCapacity> bytes{};
+		std::uint32_t size = 0;  // 0 before the first bind
+		friend bool operator==(const SettingValue&, const SettingValue&) = default;
+
+		/** @brief T{} when a value of another size is held. */
+		template <class T>
+		T As() const
+		{
+			T out{};
+			if (size == sizeof(T))
+				std::memcpy(&out, bytes.data(), sizeof(T));
+			return out;
+		}
+	};
 
 	/**
-	 * @brief Setting ids, the address of each bound setting, and the hook that raises their events. Any thread, under one lock. Code that
-	 * runs in a frame reads a setting with Setting::Adopted or AdoptedSetting, which take none.
+	 * @brief The bound settings. A write goes to the setting's frame variable, and the frame revision that carries it publishes the adopted
+	 * value. Until revisions run, a write is adopted at once. Any thread, under one lock. Code that runs in a frame reads a setting with
+	 * Setting::Adopted or AdoptedSetting, which take none.
 	 */
 	class SettingRegistry
 	{
 	public:
-		/// Receives a raise with the value's bytes (null for an unbound id). Wired to the frame variables. Called outside the registry lock.
-		using RaiseHook = void (*)(std::uint32_t a_id, std::string_view a_name, const void* a_bytes, std::size_t a_size);
-
-		/** @brief The id for a_name, made on first use. Never zero. The same name always gives the same id. */
+		/** @brief The variable "Setting.<a_name>", declared on first use. The same name always gives the same id. */
 		static SettingVariableId Declare(std::string_view a_name);
 
-		/** @brief The declared name of a_id, or empty for an unknown id. The view stays valid for the process. */
-		static std::string_view Name(SettingVariableId a_id);
-
-		/** @brief Installs the hook every raise calls, or none with nullptr. Returns the hook it replaces, for a test to restore. */
-		static RaiseHook SetRaiseHook(RaiseHook a_hook);
-
 		/**
-		 * @brief Records that a_id's value lives at a_address (a_size bytes). Its current bytes count as raised, and as adopted
-		 * until a revision adopts another value. An id bound again while revisions run keeps its adopted value: a new instance's
-		 * defaults were never adopted. Setting::Bind calls it. Returns the id's adopted cell.
+		 * @brief Records that a_id's value lives at a_address, which replaces an earlier address. Its bytes count as raised. While revisions
+		 * run, an id bound again keeps its variable and adopted value: a new instance's defaults were never asked for. Fatal at another size
+		 * than before. Setting::Bind calls it. Returns the id's adopted cell, which never moves.
 		 */
 		static const AdoptedSettingCell* Attach(SettingVariableId a_id, const void* a_address, std::size_t a_size);
 
-		/** @brief Forgets the binding at a_address, if any. A bound setting's destructor calls it. */
-		static void Detach(const void* a_address);
+		/** @brief Forgets a_id's address when it is still a_address. A bound setting's destructor calls it. */
+		static void Detach(SettingVariableId a_id, const void* a_address);
 
-		/** @brief Raises a_id. It records the current bytes as raised and calls the hook. Setting::Set calls it on a change. */
+		/** @brief Writes a_id's current bytes to its variable. Setting::Set calls it on a change. */
 		static void Raise(SettingVariableId a_id);
 
 		/**
@@ -59,26 +77,20 @@ namespace CS
 		 */
 		static void RaiseAt(const void* a_address);
 
-		/** @brief Copies the bytes a_id last raised (or had when bound) into a_out. False when a_id is not bound at this size. */
-		static bool RaisedBytes(SettingVariableId a_id, void* a_out, std::size_t a_size);
-
 		/** @brief The bound ids whose bytes differ from the ones last raised. For the missed-writer check. */
 		static std::vector<SettingVariableId> Unraised();
 
-		/** @brief At the adoption point: stores a_id's adopted value and copies the old one into a_before. False when a_id is not bound at this size. */
-		static bool PublishAdopted(SettingVariableId a_id, const void* a_bytes, std::size_t a_size, void* a_before);
+		/** @brief From here on only PublishAdopted changes the adopted values. */
+		static void StartAdopting();
 
-		/** @brief Any thread. a_id's adopted cell, which never moves, or null when a_id was never bound. */
+		/** @brief At the adoption point: stores the adopted value of every setting among a_changed, the variables a_values changed. */
+		static void PublishAdopted(const org::services::VariableSnapshot& a_values, std::span<const std::uint32_t> a_changed);
+
+		/** @brief a_id's adopted cell, which never moves. It holds zeros before the first bind. */
 		static const AdoptedSettingCell* AdoptedCell(SettingVariableId a_id);
-
-		/** @brief Any thread. Whether frame revisions adopt settings, so a raise hook is installed. */
-		static bool Adopting() noexcept { return adopting.load(std::memory_order_acquire); }
-
-	private:
-		static inline std::atomic<bool> adopting{ false };
 	};
 
-	/** @brief A setting's adopted value, found by name, so the setting's object may be replaced meanwhile. Make it after the first Bind. */
+	/** @brief A setting's adopted value, found by name, so the setting's object may be replaced meanwhile. */
 	template <class T>
 	class AdoptedSetting
 	{
@@ -86,22 +98,18 @@ namespace CS
 
 	public:
 		explicit AdoptedSetting(std::string_view a_name) :
-			id(SettingRegistry::Declare(a_name)), cell(SettingRegistry::AdoptedCell(id)) {}
+			cell(SettingRegistry::AdoptedCell(SettingRegistry::Declare(a_name))) {}
 
-		/** @brief Any thread. Without frame revisions, the value last raised. T{} for a setting that was never bound. */
+		/** @brief Any thread, without a lock. */
 		T Get() const
 		{
 			T out{};
-			if (cell && SettingRegistry::Adopting())
-				cell->Load(&out, sizeof(T));
-			else
-				SettingRegistry::RaisedBytes(id, &out, sizeof(T));
+			cell->Load(&out, sizeof(T));
 			return out;
 		}
 
 	private:
-		SettingVariableId id = 0;
-		const AdoptedSettingCell* cell = nullptr;
+		const AdoptedSettingCell* cell;
 	};
 
 	/** @brief A writable element of an array setting. A write sets the whole value, so it raises the event. */
@@ -129,7 +137,7 @@ namespace CS
 	};
 
 	/**
-	 * @brief A feature setting whose writes raise its frame variable's event. Its address is its value's. A copy is unbound; assigning keeps
+	 * @brief A feature setting whose writes go to its frame variable. Its address is its value's. A copy is unbound; assigning keeps
 	 * the binding.
 	 */
 	template <class T>
@@ -152,8 +160,8 @@ namespace CS
 
 		~Setting()
 		{
-			if (id != 0)
-				SettingRegistry::Detach(&value);
+			if (id != kNoSetting)
+				SettingRegistry::Detach(id, &value);
 		}
 
 		Setting& operator=(const Setting& a_other)
@@ -196,15 +204,14 @@ namespace CS
 			if (value == a_value)
 				return;
 			value = a_value;
-			if (id != 0)
+			if (id != kNoSetting)
 				SettingRegistry::Raise(id);
 		}
 
-		/** @brief Any thread. The value of the frame revision adopted last. Without frame revisions, or unbound, the value itself. */
+		/** @brief Any thread, without a lock. The value of the frame revision adopted last. Unbound, the value itself. */
 		T Adopted() const
 		{
-			static_assert(sizeof(T) <= kAdoptedSettingCapacity, "a frame variable carries settings of 32 bytes or fewer");
-			if (!cell || !SettingRegistry::Adopting())
+			if (!cell)
 				return value;
 			T out{};
 			cell->Load(&out, sizeof(T));
@@ -215,20 +222,22 @@ namespace CS
 		T* Raw() noexcept { return &value; }
 		const T* Raw() const noexcept { return &value; }
 
-		/** @brief Binds this setting to a_id, or unbinds it with zero. Done once, where the feature registers. */
+		/** @brief Binds this setting to a_id. Done where its owner is made, which may be before anything else runs. */
 		void Bind(SettingVariableId a_id)
 		{
-			if (id != 0)
-				SettingRegistry::Detach(&value);
+			static_assert(sizeof(T) <= kAdoptedSettingCapacity, "a frame variable carries settings of 32 bytes or fewer");
+			if (id != kNoSetting)
+				SettingRegistry::Detach(id, &value);
 			id = a_id;
-			cell = id != 0 ? SettingRegistry::Attach(id, &value, sizeof(T)) : nullptr;
+			cell = SettingRegistry::Attach(id, &value, sizeof(T));
 		}
 
+		/** @brief kNoSetting while unbound. */
 		SettingVariableId Id() const noexcept { return id; }
 
 	private:
 		T value;
-		SettingVariableId id = 0;
+		SettingVariableId id = kNoSetting;
 		const AdoptedSettingCell* cell = nullptr;  // the registry's, while bound
 	};
 }
