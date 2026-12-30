@@ -468,14 +468,6 @@ public:
 		static constexpr float PRESET_THUMB_HEIGHT_FRAMES = 4.0f;                              // Screenshot thumbnail width, in frame heights
 		static constexpr float SCREENSHOT_ASPECT = 16.0f / 9.0f;                               // Screenshot width over height
 
-		// Shader compile breakdown bar (ShaderCacheStatusWidget)
-		static constexpr float SHADER_BREAKDOWN_BAR_HEIGHT = 14.0f;  // Bar height, 1080p baseline
-		static constexpr ImU32 SHADER_BAR_BACKGROUND = IM_COL32(40, 40, 40, 255);
-		static constexpr ImU32 SHADER_BAR_DISK_CACHE = IM_COL32(70, 130, 200, 255);
-		static constexpr ImU32 SHADER_BAR_FAST = IM_COL32(80, 180, 80, 255);
-		static constexpr ImU32 SHADER_BAR_SLOW = IM_COL32(220, 180, 50, 255);
-		static constexpr ImU32 SHADER_BAR_VERY_SLOW = IM_COL32(220, 60, 60, 255);
-
 		// CS Editor (sizes are before UI scale unless noted)
 		static constexpr float CSE_PALETTE_BUTTON_SIZE = 24.0f;                                // Palette swatch button edge, before UI scale
 		static constexpr float CSE_PALETTE_SPACING = 4.0f;                                     // Gap between palette swatches, before UI scale

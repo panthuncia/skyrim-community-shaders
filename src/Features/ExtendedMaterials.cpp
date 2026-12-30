@@ -48,15 +48,15 @@ void ExtendedMaterials::GenerateShaderPermutations(RE::BSShader* shader)
 	constexpr auto projectedMLP = (static_cast<uint32_t>(multilayer) << 24) | projectedUV;
 	constexpr auto vc = static_cast<uint32_t>(LightingFlags::VC);
 	for (auto vertex : { projectedMLP, projectedMLP | vc })
-		globals::shaderCache->QueueStages(*shader, SIE::ShaderClass::Vertex, vertex);
+		DrawcallLimitFix::QueueStartupStages(*shader, false, vertex);
 
 	// Lighting pixel descriptors always carry VC, even when the vertex shader supplies white.
 	for (auto pixel : { projectedMLP | vc, projectedMLP | vc | static_cast<uint32_t>(LightingFlags::DoAlphaTest) }) {
 		auto vertex = projectedMLP;
 		globals::state->ModifyShaderLookup(*shader, vertex, pixel);
-		globals::shaderCache->QueueStages(*shader, SIE::ShaderClass::Pixel, pixel);
+		DrawcallLimitFix::QueueStartupStages(*shader, true, pixel);
 		globals::state->ModifyShaderLookup(*shader, vertex, pixel, true);
-		globals::shaderCache->QueueStages(*shader, SIE::ShaderClass::Pixel, pixel);
+		DrawcallLimitFix::QueueStartupStages(*shader, true, pixel);
 	}
 }
 
@@ -231,15 +231,10 @@ void ExtendedMaterials::EarlyPrepass()
 		// No land to page in an interior or outside the world, nor behind a loading screen, where no land is drawn.
 		terrainPages->BeginFrame(block ? block->landCells : kNoCells, block ? block->seams : nullptr, TerrainVTContentKey(), block && block->landWorldSpace && !globals::state->IsMainOrLoadingMenuOpen());
 	}
-	// The draw-time shader caches key on the descriptor alone, so a gate change must drop the variants compiled
-	// with the other EM_TERRAIN_VT state.
+	// Lighting.hlsl reads EM_TERRAIN_VT, so a gate change builds what is made from it again.
 	const bool vtActive = TerrainVTActive();
-	if (terrainVTWasActive && *terrainVTWasActive != vtActive) {
-		globals::shaderCache->Clear(RE::BSShader::Type::Lighting);
-		globals::shaderCache->Clear(RE::BSShader::Type::Utility);
-		// Drawcall Limit Fix's programs are kept until their shader files are reloaded.
+	if (terrainVTWasActive && *terrainVTWasActive != vtActive)
 		RenderGraphRuntime::RequestShaderReload("Data/Shaders/Lighting.hlsl");
-	}
 	terrainVTWasActive = vtActive;
 }
 

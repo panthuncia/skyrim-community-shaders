@@ -65,7 +65,6 @@ namespace SceneRenderer::Family
 	{
 		if (!RenderGraphRuntime::Get().Host() || !FrameAnchors::IsRenderOwner())
 			::RenderGraph::Fatal("draw families", "CS's setup ran without the render graph, so no family could declare its clients");
-		StartStagePrecompile();
 		for (const auto& setup : Setups()) {
 			setup.run();
 			logger::info("[DCLF] {}: its clients are declared; they register with the next frame revision", setup.family);

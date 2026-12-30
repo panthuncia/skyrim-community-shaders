@@ -158,17 +158,20 @@ struct BSShader_LoadShaders
 
 		auto state = globals::state;
 		auto shaderCache = globals::shaderCache;
-		// The sky, water, screen blood and shadow mask programs must exist before their first draw, also with background compilation.
-		// DCLF's Lighting and Utility stages are queued here only when the precompile below makes no compile tasks for them.
-		const bool csPrecompiles = shaderCache->IsDiskCache() && !shaderCache->backgroundCompilation;
+		DrawcallLimitFix::NoteShaderLoaded(*shader);
 		for (const auto& entry : shader->vertexShaders) {
 			auto vertexDescriptor = entry->id;
 			auto pixelDescriptor = entry->id;
 			NormalizeLegacyUtilityDescriptors(*shader, vertexDescriptor, pixelDescriptor);
 			state->ModifyShaderLookup(*shader, vertexDescriptor, pixelDescriptor);
-			DrawcallLimitFix::PrecompileFamilyStages(*shader, false, vertexDescriptor);
-			if (!csPrecompiles)
-				DrawcallLimitFix::QueueProgramStages(*shader, false, vertexDescriptor);
+			DrawcallLimitFix::QueueStartupStages(*shader, false, vertexDescriptor);
+			if (entry->shader && shaderCache->IsDump()) {
+				if (const auto bytecode = GetShaderBytecode(RenderGraph::Engine::Tripwire::Unwrap(reinterpret_cast<IUnknown*>(entry->shader)))) {
+					DumpShader(shader, entry, std::span(*bytecode));
+				} else {
+					logger::warn("No captured bytecode for vertex shader {} descriptor {:X}", shader->fxpFilename ? shader->fxpFilename : "Unknown", entry->id);
+				}
+			}
 		}
 		for (const auto& entry : shader->pixelShaders) {
 			for (const bool deferred : { false, true }) {
@@ -176,52 +179,22 @@ struct BSShader_LoadShaders
 				auto pixelDescriptor = entry->id;
 				NormalizeLegacyUtilityDescriptors(*shader, vertexDescriptor, pixelDescriptor);
 				state->ModifyShaderLookup(*shader, vertexDescriptor, pixelDescriptor, deferred);
-				DrawcallLimitFix::PrecompileFamilyStages(*shader, true, pixelDescriptor);
-				if (!csPrecompiles)
-					DrawcallLimitFix::QueueProgramStages(*shader, true, pixelDescriptor);
+				DrawcallLimitFix::QueueStartupStages(*shader, true, pixelDescriptor);
+			}
+			if (entry->shader && shaderCache->IsDump()) {
+				if (const auto bytecode = GetShaderBytecode(RenderGraph::Engine::Tripwire::Unwrap(reinterpret_cast<IUnknown*>(entry->shader)))) {
+					DumpShader(shader, entry, std::span(*bytecode));
+				} else {
+					logger::warn("No captured bytecode for pixel shader {} descriptor {:X}", shader->fxpFilename ? shader->fxpFilename : "Unknown", entry->id);
+				}
 			}
 		}
-		// The shadow, occlusion and refraction techniques DCLF composes, which the engine never loads.
-		if (shader->shaderType.get() == RE::BSShader::Type::Utility)
-			DrawcallLimitFix::PrecompileDerivedStages(*shader);
-		if (csPrecompiles || shaderCache->IsDump()) {
-			if (csPrecompiles) {
-				Feature::ForEachLoadedFeature("GenerateShaderPermutations", [shader](Feature* feature) {
-					feature->GenerateShaderPermutations(shader);
-				});
-				EngineFix::GenerateAllShaderPermutations(shader);
-			}
-
-			for (const auto& entry : shader->vertexShaders) {
-				if (entry->shader && shaderCache->IsDump()) {
-					if (const auto bytecode = GetShaderBytecode(RenderGraph::Engine::Tripwire::Unwrap(reinterpret_cast<IUnknown*>(entry->shader)))) {
-						DumpShader(shader, entry, std::span(*bytecode));
-					} else {
-						logger::warn("No captured bytecode for vertex shader {} descriptor {:X}", shader->fxpFilename ? shader->fxpFilename : "Unknown", entry->id);
-					}
-				}
-				auto vertexShaderDesriptor = entry->id;
-				auto pixelShaderDescriptor = entry->id;
-				NormalizeLegacyUtilityDescriptors(*shader, vertexShaderDesriptor, pixelShaderDescriptor);
-				state->ModifyShaderLookup(*shader, vertexShaderDesriptor, pixelShaderDescriptor);
-				shaderCache->QueueStages(*shader, SIE::ShaderClass::Vertex, vertexShaderDesriptor);
-			}
-			for (const auto& entry : shader->pixelShaders) {
-				if (entry->shader && shaderCache->IsDump()) {
-					if (const auto bytecode = GetShaderBytecode(RenderGraph::Engine::Tripwire::Unwrap(reinterpret_cast<IUnknown*>(entry->shader)))) {
-						DumpShader(shader, entry, std::span(*bytecode));
-					} else {
-						logger::warn("No captured bytecode for pixel shader {} descriptor {:X}", shader->fxpFilename ? shader->fxpFilename : "Unknown", entry->id);
-					}
-				}
-				auto vertexShaderDesriptor = entry->id;
-				auto pixelShaderDescriptor = entry->id;
-				NormalizeLegacyUtilityDescriptors(*shader, vertexShaderDesriptor, pixelShaderDescriptor);
-				state->ModifyShaderLookup(*shader, vertexShaderDesriptor, pixelShaderDescriptor);
-				shaderCache->QueueStages(*shader, SIE::ShaderClass::Pixel, pixelShaderDescriptor);
-				state->ModifyShaderLookup(*shader, vertexShaderDesriptor, pixelShaderDescriptor, true);
-				shaderCache->QueueStages(*shader, SIE::ShaderClass::Pixel, pixelShaderDescriptor);
-			}
+		// The variants CS and its features add wait for their first use when nothing could keep them or the start does not wait for them.
+		if (shaderCache->IsDiskCache() && !shaderCache->backgroundCompilation) {
+			Feature::ForEachLoadedFeature("GenerateShaderPermutations", [shader](Feature* feature) {
+				feature->GenerateShaderPermutations(shader);
+			});
+			EngineFix::GenerateAllShaderPermutations(shader);
 		}
 	};
 	static inline REL::Relocation<decltype(thunk)> func;

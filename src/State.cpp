@@ -76,7 +76,7 @@ namespace
 	{
 		const bool changesDefines = !a_feature->GetShaderDefineName().empty() || !a_feature->GetCommonShaderDefines().empty();
 		if (changesDefines && !globals::shaderCache->backgroundCompilation) {
-			globals::shaderCache->SetBackgroundCompilation(true);
+			globals::shaderCache->backgroundCompilation = true;
 			logger::info("{}: shaders compile in the background, on demand (no startup precompile)", a_switch);
 		}
 	}

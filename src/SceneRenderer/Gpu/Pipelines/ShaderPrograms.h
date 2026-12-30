@@ -341,18 +341,16 @@ namespace SceneRenderer
 		void RebuildForward(const ProgramDescriptors& a_descriptors, const RE::BSShader& a_lighting, Rebuilt<ForwardProgram> a_done);
 		void RebuildDrawFamilyForward(Api::DrawFamily a_family, const RE::BSShader& a_shader, Rebuilt<ForwardProgram> a_done);
 
-		// Called by CS's compile workers. Requests before ORG is initialised wait for StartPrecompile.
-		struct Precompiled
-		{
-			bool built = true;       // no stage it waited for failed
-			bool fromStore = false;  // every such stage came from the shader store
-		};
-		Precompiled Precompile(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
-		/** @brief Any thread. Whether a_shader's type is Lighting, Utility or a deferred range family's. */
-		static bool Precompiles(const RE::BSShader& a_shader);
+		/**
+		 * @brief Any thread. Asks for the stages of a descriptor before the first world (StartupStages): Lighting, Utility and the families of the
+		 * deferred ranges. Other shaders have none. A failed Lighting or Utility stage ends the game.
+		 */
+		void QueueStartupStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
+		/** @brief Any thread. The same for every technique of the shadow, occlusion and refraction pipelines, which the engine never loads. */
+		void QueueDerivedStages(const RE::BSShader& a_utility);
 		/** @brief Any thread. The engine shader last handed over for a family whose shader has no known global. Null before the first. */
 		static const RE::BSShader* FamilyShader(Api::ProgramFamily a_family);
-		/** @brief Any thread. The engine's shader load calls it for every shader, so a family need not wait for a compile task that a warm cache never makes. */
+		/** @brief Any thread. The engine's shader load calls it for every shader. */
 		static void NoteFamilyShader(const RE::BSShader& a_shader);
 		/** @brief Any thread. Null before NoteFamilyShader had it. */
 		static const RE::BSShader* LoadedLightingShader();
@@ -367,11 +365,6 @@ namespace SceneRenderer
 		};
 		/** @brief Any thread. */
 		static StageCounts CountStages();
-		void StartPrecompile();
-		/** @brief Any thread. Precompile as a CS compile job, for a descriptor CS has no task of its own for (background compilation, or no disk cache). */
-		void QueuePrecompile(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
-		/** @brief Any thread. Compiles every technique of the shadow, occlusion and refraction pipelines as CS compile jobs, so the startup gate waits. */
-		void PrecompileDerivedStages(const RE::BSShader& a_utility);
 
 		/** @brief Any thread. */
 		Stats GetStats() const
@@ -412,10 +405,6 @@ namespace SceneRenderer
 		std::shared_ptr<const Sources> SourcesLocked();
 		/** @brief Any thread. */
 		std::shared_ptr<const Sources> CurrentSources();
-		/** @brief A compile job. Waits for the stages and logs the summary. */
-		void RunDerivedStages(const RE::BSShader& a_utility);
-		/** @brief Any thread. */
-		void DetachDerivedStages(const RE::BSShader& a_utility);
 		/** @brief Any thread. */
 		template <class P, std::size_t N>
 		void CompileProgram(const RE::BSShader& a_shader, const std::array<ShaderStageSpec, N>& a_stages, Rebuilt<P> a_done);
