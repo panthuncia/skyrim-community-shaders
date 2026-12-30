@@ -15,7 +15,6 @@
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/FrameAudit.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Screen/ScreenCapture.h"
 #include "Features/DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadeCensus.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterShapes.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
@@ -171,7 +170,6 @@ namespace DCLF::CaptureSections
 				executor.push_back(fmt::format("parallel for {}: {} calls, {} chunks ({} by helpers), {} blocked for {:.3f} ms in all (longest {:.3f} ms)", loop.name, loop.calls,
 					loop.chunks, loop.helperChunks, loop.blocked, loop.blockedNanoseconds / 1e6, loop.maxBlockedNanoseconds / 1e6));
 			section("scene executor (cumulative since start)", executor);
-			section("render-thread growth", Fades::RenderGrowthLines());
 			return text;
 		}
 

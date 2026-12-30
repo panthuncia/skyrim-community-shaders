@@ -2,7 +2,7 @@
 #include "Features/DrawcallLimitFix/Features/Lod/LodCoverComponent.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
-#include "Features/DrawcallLimitFix/Features/Lod/LodSegmentEvents.h"
+#include "Features/DrawcallLimitFix/Features/Lod/LodSegmentHooks.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodSegments.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeLodWind.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
@@ -51,9 +51,8 @@ namespace DCLF::Features::Lod
 			a_context.RegisterGeometryType({ .geometryType = kSubIndexLandTriShape, .ranges = &DrawnLandRanges });
 			for (const auto technique : { Technique::LODLand, Technique::LODLandNoise })
 				a_context.RegisterTechnique({ .technique = static_cast<std::uint32_t>(technique) });
-			// The gates register first, so their component runs before the segments' and every later feature's.
+			// The gates register first, so their component runs before the covers' and every later feature's.
 			Gates::RegisterGates(a_context);
-			RegisterSegmentChannel(a_context);
 			Covers::Register(a_context);
 		}
 	}

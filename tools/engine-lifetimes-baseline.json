@@ -96,7 +96,7 @@
     "src/SceneRenderer/Render/Readback/Visibility.cpp": 1,
     "src/SceneRenderer/Scene/Coordinator/ApplyEvents.cpp": 5,
     "src/SceneRenderer/Scene/Coordinator/Classification.cpp": 11,
-    "src/SceneRenderer/Scene/Coordinator/Components.cpp": 3,
+    "src/SceneRenderer/Scene/Coordinator/Components.cpp": 1,
     "src/SceneRenderer/Scene/Coordinator/Walk.cpp": 2,
     "src/SceneRenderer/Scene/Model/SceneMirror.cpp": 2,
     "src/SceneRenderer/Shading/GeometryPort.cpp": 1,

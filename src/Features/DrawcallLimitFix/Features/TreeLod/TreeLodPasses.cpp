@@ -11,15 +11,12 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include <ORGModuleServices/Passes/DispatchPass.h>
 #include <Render/PassBuilders.h>
-#include <RenderPasses/RunReadbackPass.h>
 #include <rhi.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <memory>
-#include <vector>
 
 namespace SceneRenderer::Draws
 {
@@ -66,33 +63,6 @@ namespace SceneRenderer::Draws
 		};
 		return org::services::MakeDispatchPass(std::move(desc));
 	}
-
-	/** @brief Reads the region's previous copy, then copies this frame's visible header. */
-	static std::shared_ptr<org::RenderPass> MakeTreeLodReadbackPass(std::shared_ptr<const DCLF::Features::TreeLod::TreeLodTables> a_tables)
-	{
-		org::RunReadbackPassDesc desc;
-		desc.readback = a_tables->counts->readback;
-		desc.sources.push_back([tables = a_tables](org::PassBuilder& a_builder) { return a_builder.CopySource(*tables->visible); });
-		desc.fixed.copies.push_back({ 0, 0, 0, sizeof(DCLF::TreeInstances::VisibleHeader) });
-		desc.beforeCopies = [counts = a_tables->counts](std::uint32_t a_region, org::PassRecordContext&) {
-			// The region's last copy is done, since its lease retired before it recorded again.
-			if (a_region >= counts->filled.size())
-				return false;
-			if (counts->filled[a_region]) {
-				counts->readback->ReadRegion(a_region, [&](const std::byte* a_bytes) {
-					DCLF::TreeInstances::VisibleHeader header;
-					std::memcpy(&header, a_bytes, sizeof(header));
-					counts->frames.fetch_add(1, std::memory_order_relaxed);
-					counts->phaseOne.fetch_add(header.phaseOne[1], std::memory_order_relaxed);
-					counts->retests.fetch_add(header.retests, std::memory_order_relaxed);
-					counts->phaseTwo.fetch_add(header.phaseTwo[1], std::memory_order_relaxed);
-				});
-			}
-			counts->filled[a_region] = 1;
-			return true;
-		};
-		return org::MakeRunReadbackPass(std::move(desc));
-	}
 }
 
 namespace DCLF::Features::TreeLod
@@ -104,12 +74,6 @@ namespace DCLF::Features::TreeLod
 			return SharedTablesOf(a_setup.scene);
 		}
 
-		std::shared_ptr<const void> CountsSetup(const Api::PassSetup& a_setup)
-		{
-			auto tables = SharedTablesOf(a_setup.scene);
-			return tables && tables->counts ? tables : nullptr;
-		}
-
 		// No tree LOD in an interior: its passes are left out. Phase 2's retest only runs with the HZB rebuilt this frame.
 		template <std::uint32_t Phase>
 		std::shared_ptr<org::RenderPass> MakeCull(const Api::PassContext& a_context)
@@ -118,19 +82,11 @@ namespace DCLF::Features::TreeLod
 				return nullptr;
 			return Draws::MakeTreeLodCullPass(a_context.Main(), a_context.State<TreeLodTables>(), Phase, a_context.segment, a_context.Conditions());
 		}
-
-		std::shared_ptr<org::RenderPass> MakeCounts(const Api::PassContext& a_context)
-		{
-			if (a_context.Interior())
-				return nullptr;
-			return Draws::MakeTreeLodReadbackPass(a_context.State<TreeLodTables>());
-		}
 	}
 
 	void RegisterPasses(Api::InstallContext& a_context)
 	{
 		a_context.RegisterPass({ .key = "tree-lod.cull", .passName = "cs.dclf.z.tree-lod-cull", .make = &MakeCull<1>, .setup = &CullSetup, .cpuPipeline = true });
 		a_context.RegisterPass({ .key = "tree-lod.cull-phase2", .passName = "cs.dclf.tree-lod-cull-phase2", .make = &MakeCull<2>, .setup = &CullSetup });
-		a_context.RegisterPass({ .key = "tree-lod.counts", .passName = "cs.dclf.z.tree-lod-counts", .kind = Api::PassKind::Copy, .make = &MakeCounts, .setup = &CountsSetup });
 	}
 }

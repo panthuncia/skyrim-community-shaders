@@ -8,7 +8,6 @@
 #include <vector>
 
 #include <cstdint>
-#include <span>
 
 namespace DCLF::Diagnostics
 {
@@ -50,10 +49,9 @@ namespace DCLF::Diagnostics
 		Scene::Coordinator& store;
 	};
 
-	/** @brief A batch was applied to the mirror, with the objects named by its value-less events, by engine channel. */
+	/** @brief A batch was applied to the mirror. */
 	struct MirrorEventsApplied
 	{
 		Scene::Coordinator& store;
-		std::span<const std::vector<const void*>> channelKeys;
 	};
 }

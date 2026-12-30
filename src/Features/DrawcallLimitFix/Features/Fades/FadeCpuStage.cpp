@@ -49,7 +49,10 @@ namespace DCLF::Features::Fades
 	namespace
 	{
 		Api::FrameRowSetId cpuStatesPool;
-		constexpr std::uint32_t kNoObject = ~0u;  // matches FadeStateCS's kNoObject
+
+		// The shaders skip a root row whose Object, the row's padding here, is this. The generation alone says which rows have a root.
+		constexpr std::uint32_t kNoObject = ~0u;
+		static_assert(FadeRootStatic{}.pad != kNoObject);
 
 		/** @brief Holds no engine references. */
 		struct CpuStageInput
@@ -358,7 +361,7 @@ namespace DCLF::Features::Fades
 			FadeNodeState& state = a_context.states[a_slot];
 			auto& storage = a_context.storage;
 			storage.rootGenerations[a_slot] = row.generation;
-			const bool listed = row.object != kNoObject && row.generation != 0;
+			const bool listed = row.generation != 0;
 			FadeRootStatic root = row;
 			const bool merged = listed && MergeFadeSeed(row, a_context.seeds.data(), a_context.seeds.size(), a_slot, root);
 			// A root waits for its first sampled bound like its seed.

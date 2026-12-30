@@ -43,8 +43,6 @@ namespace DCLF::Features::Fades
 		// Producer only, one at a time in frame order.
 		KeptWholeArray<FadeRootStatic> fadeSeeds;
 
-		std::atomic<std::size_t> unsentSeedCount{ 0 };
-
 		/** @brief Game half, before this frame's culls and fade updates write the nodes. */
 		void FadeSeedsFrameStart(const Api::FrameRowSetFrameStart& a_start)
 		{
@@ -69,7 +67,6 @@ namespace DCLF::Features::Fades
 				unsentSeeds.push_back({ seed.row, root });
 				seedRows = std::max(seedRows, seed.row + 1);
 			}
-			unsentSeedCount.store(unsentSeeds.size(), std::memory_order_relaxed);
 		}
 
 		Api::FrameValueInput FadeSeedsKick(const Api::FrameRowSetKick&)
@@ -79,7 +76,6 @@ namespace DCLF::Features::Fades
 				return { idleSeeds };
 			auto input = std::make_shared<SeedInput>();
 			input->values = std::exchange(unsentSeeds, {});
-			unsentSeedCount.store(0, std::memory_order_relaxed);
 			input->rows = seedRows;
 			if (input->values.empty())
 				idleSeeds = input;
@@ -126,10 +122,5 @@ namespace DCLF::Features::Fades
 	const std::vector<FadeRootStatic>& ProducerSeeds()
 	{
 		return fadeSeeds.Get();
-	}
-
-	std::size_t UnsentSeeds()
-	{
-		return unsentSeedCount.load(std::memory_order_relaxed);
 	}
 }

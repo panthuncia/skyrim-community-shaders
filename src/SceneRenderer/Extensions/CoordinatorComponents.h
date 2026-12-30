@@ -3,7 +3,6 @@
 // What a component's hooks receive: the live tables, their own state and a few coordinator services, never the coordinator itself.
 
 #include "SceneRenderer/Api/CoordinatorComponents.h"
-#include "SceneRenderer/Api/EntryRanges.h"
 #include "SceneRenderer/Api/MainRanges.h"
 
 #include <ankerl/unordered_dense.h>
@@ -41,6 +40,8 @@ namespace SceneRenderer::Api
 		{
 			return *static_cast<T*>(state.get());
 		}
+		// Another component's state.
+		const std::shared_ptr<void>& StateOf(CoordinatorComponentId a_component) const;
 
 		// The fade node of a_slot's property as the mirror holds it, and its capture kind. Reads no engine memory.
 		const void* MirroredFadeNode(std::uint32_t a_slot, std::uint32_t& a_kind) const;
@@ -89,16 +90,6 @@ namespace SceneRenderer::Api
 		// Never 0, for a check run once per pass.
 		std::uint32_t PassStamp() const;
 
-		// Drawn index ranges kept per tracked entry, such as object LOD's sub-index shapes. Erased with the entry.
-		using EntryRangesMap = ankerl::unordered_dense::map<const RE::BSGeometry*, std::vector<EntryRange>>;
-		const EntryRangesMap& EntryRanges() const;
-		// Null when none are kept. Only a tracked entry with ranges is known alive.
-		const std::vector<EntryRange>* EntryRangesOf(const void* a_entry) const;
-		// From the mirror's record of a_entry, or null.
-		const std::vector<EntryRange>* MirroredRanges(const void* a_entry) const;
-		// a_rewrite rewrites a_entry's range slot chain this walk.
-		void SetEntryRanges(const void* a_entry, std::vector<EntryRange>&& a_ranges, bool a_rewrite) const;
-
 		// Marks on scene roots, written only while the mirror's events are applied, before the adds.
 		// a_ownHide makes the mirror count the subtree's hide as the component's. Returns the mark it displaced.
 		Mark MarkRoot(const void* a_key, std::uint64_t a_token, std::uint8_t a_side, bool a_ownHide) const;
@@ -113,8 +104,6 @@ namespace SceneRenderer::Api
 		ObservedState ObservedSlot(std::uint32_t a_slot) const;
 		// Whether a_slot is a layer's. A publication claims a layer with its base geometry.
 		bool LayerSlot(std::uint32_t a_slot) const;
-		// Across every component.
-		std::uint32_t VetoCount(std::uint8_t a_veto) const;
 		// Asks for the commit to run live, so settle is called, whatever the vetoes.
 		void SetCommitLive(bool a_live) const;
 		// Does nothing when a_entry is not tracked.
@@ -186,6 +175,6 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	// Game thread, in the game half, in registration order. a_claims is null until claims are installed.
-	void ComponentsAdopt(std::uint32_t a_frame, const void* a_claims, std::span<const std::vector<std::shared_ptr<const void>>> a_deltas);
+	// Game thread, in the game half, in registration order.
+	void ComponentsAdopt(std::span<const std::vector<std::shared_ptr<const void>>> a_deltas);
 }

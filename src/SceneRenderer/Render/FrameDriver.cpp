@@ -450,9 +450,9 @@ namespace SceneRenderer
 			// Until then nothing of DCLF's scene draws.
 			if (view.HasInstalled() && (!view.NotDrawingYet() || coveredLast.load(std::memory_order_acquire) == view.StopsApplied() + 1))
 				view.InstallClaims();
-			DCLF::Diagnostics::Notify(DCLF::Diagnostics::GateReleasesReport{ view.SceneStep() });
+			DCLF::Diagnostics::Notify(DCLF::Diagnostics::GameHalfReport{ view.SceneStep() });
 			// Release the LOD gates the installed publications flipped.
-			Extensions::ComponentsAdopt(view.SceneStep(), view.AdoptedClaims(), view.AdoptedDeltas());
+			Extensions::ComponentsAdopt(view.AdoptedDeltas());
 			view.ClearAdoptedDeltas();
 		}
 		// Switch catch-ups write engine memory, so they go before the culls.

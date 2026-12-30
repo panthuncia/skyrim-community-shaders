@@ -74,11 +74,9 @@ namespace SceneRenderer::Api
 		bool ready = false;  // all phases present and not waiting
 	};
 
-	/** @brief claims is null before DCLF's first covered frame. deltas are this component's, oldest first. */
+	/** @brief deltas are this component's, oldest first. */
 	struct AdoptionContext
 	{
-		std::uint32_t frame = 0;
-		const void* claims = nullptr;
 		std::span<const std::shared_ptr<const void>> deltas;
 	};
 

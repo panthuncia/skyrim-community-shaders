@@ -17,10 +17,6 @@ namespace DCLF::Features::TreeLod
 		// SE's two are jmp thunks to the conversions, as its refill calls them.
 		constexpr Engine::Offset kHalfToFloat{ { 76218 }, { 74492 } }, kFloatToHalf{ { 76217 }, { 74491 } };
 		constexpr Engine::Offset kCos{ { 109720 }, { 102264 } }, kSin{ { 109721 }, { 102265 } };  // the CRT's, as the refill calls them
-
-		// The render thread's id, from its first drain, so pushes from other threads can be counted.
-		std::atomic<std::uint32_t> drainThread{ 0 };
-		std::atomic<std::uint64_t> offThread{ 0 };
 	}
 
 	void PackGroup(bool a_allVisible, const RE::BGSDistantTreeBlock::TreeGroup& a_group, std::vector<TreeInstances::Instance>& a_out)
@@ -49,18 +45,6 @@ namespace DCLF::Features::TreeLod
 		}
 	}
 
-	void Push(Event&& a_event)
-	{
-		if (const auto drain = drainThread.load(std::memory_order_relaxed); drain && drain != GetCurrentThreadId())
-			offThread.fetch_add(1, std::memory_order_relaxed);
-		events.Push(std::move(a_event));
-	}
-
-	std::uint64_t TakeOffThread()
-	{
-		return offThread.exchange(0, std::memory_order_relaxed);
-	}
-
 	Mirror& RenderMirror()
 	{
 		static Mirror mirror;
@@ -69,7 +53,6 @@ namespace DCLF::Features::TreeLod
 
 	void Mirror::Drain()
 	{
-		drainThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
 		events.Drain([&](Event&& a_event) {
 			if (a_event.kind == Event::Kind::Remove) {
 				++stats.removes;
@@ -81,23 +64,19 @@ namespace DCLF::Features::TreeLod
 				}
 				return;
 			}
-			if (a_event.intended) {
-				const auto it = groups.find(a_event.shape);
-				if (it == groups.end() || it->second.instances == a_event.instances)
-					return;
-				++stats.intended;
-				it->second.instances = std::move(a_event.instances);
-				it->second.row.count = static_cast<std::uint32_t>(it->second.instances.size());
-				slots.Mark(it->second.slot);
-				return;
-			}
-			++stats.adds;
 			auto [it, inserted] = groups.try_emplace(a_event.shape);
 			auto& group = it->second;
 			if (inserted) {
 				group.slot = slots.Acquire();
 				slotGroups.resize(slots.Size());
 				slotGroups[group.slot] = a_event.shape;
+				++stats.adds;
+			} else if (group.instances == a_event.instances && group.mesh == a_event.mesh.key && group.row.extent == a_event.extent &&
+					   std::ranges::equal(group.row.translate, a_event.translate)) {
+				// A block update sends each group with a hidden instance every time.
+				return;
+			} else {
+				++stats.changes;
 			}
 			group.instances = std::move(a_event.instances);
 			if (a_event.mesh.key != group.mesh) {

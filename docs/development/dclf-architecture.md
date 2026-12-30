@@ -891,8 +891,8 @@ publication's. `Features/Lod/LodCovers.h` says what stands in for a cell's LOD, 
 #### Object LOD: segments
 
 An object LOD block is a `BSSubIndexTriShape` with a segment per cell. The engine shows and hides segments through three functions. Their call sites are
-patched (`LodSegmentHooks.cpp`), and each write is an event that gives the shape its drawn ranges again. A shape with several ranges has a chain of geometry
-slots.
+patched (`LodSegmentHooks.cpp`), and each write updates the drawn ranges in the shape's mirror record. When they changed, the shape is evaluated again. A shape
+with several ranges has a chain of geometry slots.
 
 #### Tree LOD: what the engine does
 
@@ -906,7 +906,8 @@ An instance is hidden while the full tree is shown. The engine's block update ta
 
 #### Tree LOD: the draws
 
-A mirror (`TreeLodMirror`, `TreeLodHooks.cpp`) copies the instance records as the engine writes them, and the engine's own instance buffers are not made.
+A mirror (`TreeLodMirror`, `TreeLodHooks.cpp`) packs the instance records by the engine's rule whenever the engine packs its own. The engine's instance buffers
+are not made.
 `TreeLodCullCS.hlsl` culls instances in two phases, like the objects. `DistantTree.hlsl` draws one instanced draw per pass: the Z-prepass, then colour with EQUAL.
 
 #### Grass: a visibility buffer

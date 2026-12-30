@@ -18,6 +18,7 @@
 #include "Utils/AtomicStats.h"
 #include "Utils/VersionedRelocation.h"
 
+#include <Render/Runtime/PushStack.h>
 #include <ankerl/unordered_dense.h>
 
 #include <algorithm>
@@ -50,11 +51,11 @@ namespace DCLF::Features::Lod::Covers
 		{
 			std::int32_t x = 0, y = 0;
 			Kind kind = Kind::Cell;
-			std::uint32_t slot = 0;
-			std::uint64_t token = 0;
+			std::uint64_t token = 0;  // its serial number
 			std::uint64_t openedNs = 0;
 			RE::TESObjectCELL* cell = nullptr;  // Kind::Cell and Land. Detach removes the cover before the cell goes.
 			bool named = false;                 // its references were handed to the scene
+			bool drawn = false;                 // NoteDrawn named it
 			bool whole = false;                 // drawn, and its references' fade-in was ended: its LOD hides
 			bool holds = false;                 // its references wait, unseen, while its LOD shows
 			std::uint32_t listedIn = 0;         // Kind::LargeReferences: the last FollowLargeReferences whose cells had it
@@ -69,15 +70,12 @@ namespace DCLF::Features::Lod::Covers
 		// The fade amount of a held reference. It compares equal to 0, and its sign tells it from the 0 a script writes.
 		constexpr float kHeldAmount = -0.0f;
 
-		// A token's low bits are its slot. NoteDrawn writes the slot, so the engine side never waits for the scene lane.
-		// Two covers for an attached cell and one for a cell of the large reference grid, whose sizes are ini settings.
-		constexpr std::uint32_t kSlots = 4096;
-		std::array<std::atomic<std::uint64_t>, kSlots> drawnTokens{};
+		// The tokens NoteDrawn named, taken under the lock by the next reader (TakeDrawn).
+		org::runtime::PushStack<std::uint64_t, org::runtime::QueueTeardown::Leak> drawnTokens;
 
 		// Under the terrain manager's lock.
 		std::vector<Cover> covers;
 		ankerl::unordered_dense::map<std::uint64_t, std::uint32_t> coverAt;  // by CoverKey
-		std::vector<std::uint32_t> freeSlots;
 		std::uint64_t serial = 0;
 
 		// For the holder census. Changed under the lock.
@@ -308,29 +306,27 @@ namespace DCLF::Features::Lod::Covers
 			return it != coverAt.end() ? &covers[it->second] : nullptr;
 		}
 
-		bool Drawn(const Cover& a_cover)
+		/** @brief Marks the covers drawn since the last call. Under the lock, before a read of Cover::drawn. */
+		void TakeDrawn()
 		{
-			return a_cover.named && drawnTokens[a_cover.slot].load(std::memory_order_acquire) == a_cover.token;
+			drawnTokens.Drain([](std::uint64_t a_token) {
+				// One that closed since has no cover.
+				if (const auto cover = std::ranges::find(covers, a_token, &Cover::token); cover != covers.end())
+					cover->drawn = true;
+			});
 		}
 
 		Cover* Open(Kind a_kind, std::int32_t a_x, std::int32_t a_y, RE::TESObjectCELL* a_cell)
 		{
 			if (auto* cover = Find(a_kind, a_x, a_y))
 				return cover;
-			if (covers.empty() && freeSlots.empty())
-				for (std::uint32_t slot = kSlots; slot-- > 0;)
-					freeSlots.push_back(slot);
-			if (freeSlots.empty())
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("more than {} LOD covers are open at once. A smaller uGridsToLoad in Skyrim.ini needs fewer", kSlots));
 			coverAt.emplace(CoverKey(a_kind, a_x, a_y), static_cast<std::uint32_t>(covers.size()));
 			auto& cover = covers.emplace_back();
 			cover.x = a_x;
 			cover.y = a_y;
 			cover.kind = a_kind;
 			cover.cell = a_cell;
-			cover.slot = freeSlots.back();
-			freeSlots.pop_back();
-			cover.token = ++serial * kSlots + cover.slot;
+			cover.token = ++serial;
 			cover.openedNs = Util::SteadyNowNs();
 			// While a load screen is up nobody sees the change, and the player's own surroundings should not wait for all of it.
 			cover.holds = a_kind != Kind::Land && !LoadScreenUp() && HasLodObjects(SegmentedNode(RE::BGSTerrainManager::GetActiveManager(), a_x, a_y), a_x, a_y);
@@ -370,7 +366,6 @@ namespace DCLF::Features::Lod::Covers
 			// The scene stops waiting for references that may never come now.
 			if (a_cover.named)
 				Extensions::PushStacked(coverChannel, a_cover.token | kClosedCover, {}, {});
-			freeSlots.push_back(a_cover.slot);
 			detached.fetch_add(1, std::memory_order_relaxed);
 			coverAt.erase(CoverKey(a_cover.kind, a_cover.x, a_cover.y));
 			if (&a_cover != &covers.back()) {
@@ -596,10 +591,11 @@ namespace DCLF::Features::Lod::Covers
 			std::vector<RE::TESObjectCELL*> cells;
 			{
 				TerrainLock lock;
+				TakeDrawn();
 				for (auto& cover : covers) {
 					if (cover.kind == Kind::Land || cover.whole)
 						continue;
-					if (!Drawn(cover)) {
+					if (!cover.drawn) {
 						// Around the player the full objects show as soon as each can be drawn.
 						if (const auto* tes = RE::TES::GetSingleton(); cover.holds && tes && tes->currentGridX == cover.x && tes->currentGridY == cover.y)
 							ReleaseHeld(cover);
@@ -758,7 +754,7 @@ namespace DCLF::Features::Lod::Covers
 				if (!land || !land->loadedData)
 					return true;
 				const auto* cover = Find(Kind::Land, a_x, a_y);
-				return cover && Drawn(*cover);
+				return cover && cover->drawn;
 			}
 
 			static void thunk(RE::TES* a_tes, Rect* a_rect)
@@ -770,6 +766,7 @@ namespace DCLF::Features::Lod::Covers
 				std::int32_t x0 = a_tes->currentGridX - half, x1 = a_tes->currentGridX + half;
 				std::int32_t y0 = a_tes->currentGridY - half, y1 = a_tes->currentGridY + half;
 				TerrainLock lock;
+				TakeDrawn();
 				static std::vector<std::pair<std::int32_t, std::int32_t>> missing;
 				missing.clear();
 				for (std::int32_t x = x0; x <= x1; ++x)
@@ -852,11 +849,7 @@ namespace DCLF::Features::Lod::Covers
 
 	void NoteDrawn(std::uint64_t a_token)
 	{
-		// A cover that detached can still be noted. Its slot may hold a newer token by then, which must stand.
-		auto& slot = drawnTokens[a_token % kSlots];
-		for (std::uint64_t seen = slot.load(std::memory_order_relaxed); seen < a_token;)
-			if (slot.compare_exchange_weak(seen, a_token, std::memory_order_release, std::memory_order_relaxed))
-				return;
+		drawnTokens.Push(a_token);
 	}
 
 	Totals Take()

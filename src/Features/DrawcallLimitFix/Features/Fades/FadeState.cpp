@@ -223,7 +223,6 @@ namespace DCLF::FadeState
 		row.fadeAmount = At<float>(&a_node, Features::Fades::FadeNodeField::kFadeAmount);
 		row.nearDistance = At<float>(&a_node, Features::Fades::FadeNodeField::kNearDistance);
 		row.farDistance = At<float>(&a_node, Features::Fades::FadeNodeField::kFarDistance);
-		row.object = 0;
 		const std::uint8_t flags109 = At<std::uint8_t>(&a_node, 0x109);
 		const auto* lodSwitch = Engine::TreeLodSwitch(a_node);
 		const bool pastFirst = lodSwitch && At<std::int32_t>(lodSwitch, 0x12C) > 0;

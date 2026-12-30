@@ -147,30 +147,6 @@ namespace SceneRenderer::Api
 		return coordinator.PassStamp();
 	}
 
-	const CoordinatorComponentContext::EntryRangesMap& CoordinatorComponentContext::EntryRanges() const
-	{
-		return coordinator.entryRanges;
-	}
-
-	const std::vector<EntryRange>* CoordinatorComponentContext::EntryRangesOf(const void* a_entry) const
-	{
-		return coordinator.EntryRangesOf(static_cast<const RE::BSGeometry*>(a_entry));
-	}
-
-	const std::vector<EntryRange>* CoordinatorComponentContext::MirroredRanges(const void* a_entry) const
-	{
-		const auto* record = coordinator.mirror.Geometry(a_entry);
-		return record ? &record->ranges : nullptr;
-	}
-
-	void CoordinatorComponentContext::SetEntryRanges(const void* a_entry, std::vector<EntryRange>&& a_ranges, bool a_rewrite) const
-	{
-		auto* geometry = static_cast<RE::BSGeometry*>(const_cast<void*>(a_entry));
-		if (a_rewrite)
-			coordinator.pendingEvaluation.push_back(geometry);
-		coordinator.entryRanges[geometry] = std::move(a_ranges);
-	}
-
 	Mark CoordinatorComponentContext::MarkRoot(const void* a_key, std::uint64_t a_token, std::uint8_t a_side, bool a_ownHide) const
 	{
 		// A root another mark names becomes this one's. The displaced mark's hide goes with it unless this one owns it too.
@@ -228,10 +204,9 @@ namespace SceneRenderer::Api
 		return tables.IsLayer(a_slot);
 	}
 
-	std::uint32_t CoordinatorComponentContext::VetoCount(std::uint8_t a_veto) const
+	const std::shared_ptr<void>& CoordinatorComponentContext::StateOf(CoordinatorComponentId a_component) const
 	{
-		return a_veto == kVetoHold ? coordinator.vetoHeld : a_veto == kVetoObserve ? coordinator.vetoObserved :
-		                                                                             0u;
+		return coordinator.ComponentState(a_component.index);
 	}
 
 	void CoordinatorComponentContext::SetCommitLive(bool a_live) const
@@ -601,13 +576,13 @@ namespace SceneRenderer::Scene
 
 namespace SceneRenderer::Extensions
 {
-	void ComponentsAdopt(std::uint32_t a_frame, const void* a_claims, std::span<const std::vector<std::shared_ptr<const void>>> a_deltas)
+	void ComponentsAdopt(std::span<const std::vector<std::shared_ptr<const void>>> a_deltas)
 	{
 		const auto registered = RegisteredCoordinatorComponents();
 		for (std::uint32_t c = 0; c < registered.size(); ++c) {
 			if (!registered[c].adoption.adopt)
 				continue;
-			Api::AdoptionContext context{ a_frame, a_claims };
+			Api::AdoptionContext context;
 			if (c < a_deltas.size())
 				context.deltas = a_deltas[c];
 			registered[c].adoption.adopt(context);

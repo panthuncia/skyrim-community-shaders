@@ -81,7 +81,6 @@ namespace DCLF::Schedule
 			"core.z.focus-marks",
 			"diag.object-picture",
 			"fp.depth/view.depth",
-			"tree-lod.counts",
 			"grass.counts",
 			"core.z.visibility-events",
 			"core.z.visibility-readback",

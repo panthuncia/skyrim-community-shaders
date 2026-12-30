@@ -1,10 +1,8 @@
-#include "Features/DrawcallLimitFix/Features/Lod/LodSegmentEvents.h"
+#include "Features/DrawcallLimitFix/Features/Lod/LodSegmentHooks.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodSegments.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Api/MaterialWrites.h"
-#include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 
@@ -12,14 +10,6 @@ namespace DCLF::Features::Lod
 {
 	namespace
 	{
-		// No wake. Writes happen constantly as the camera moves and mostly leave the ranges unchanged, so the next pass takes them.
-		RenderGraph::Frame::EventQueue<const void*> segmentEvents;
-
-		void PushShape(const RE::BSGeometry* a_shape)
-		{
-			ChangeOrder::Push([&] { Extensions::PushRangesUpdate(a_shape); }, [&] { segmentEvents.Push(a_shape); });
-		}
-
 		/** @brief Whether the segment draws. Showing the whole shape draws segment 0 by its run alone and leaves it disabled. */
 		bool SegmentDrawn(const SWF_EventHeader* a_event)
 		{
@@ -34,12 +24,12 @@ namespace DCLF::Features::Lod
 			if (SceneWriter::IsPre(a_event))
 				a_scratch[0] = SegmentDrawn(a_event);
 			else if (SegmentDrawn(a_event) != (a_scratch[0] != 0))
-				PushShape(SceneWriter::Arg<RE::BSGeometry*>(a_event, 0));
+				Extensions::PushRangesUpdate(SceneWriter::Arg<RE::BSGeometry*>(a_event, 0));
 		}
 
 		void OnShowAll(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
-			PushShape(SceneWriter::Arg<RE::BSGeometry*>(a_event, 0));
+			Extensions::PushRangesUpdate(SceneWriter::Arg<RE::BSGeometry*>(a_event, 0));
 		}
 
 		/**
@@ -71,10 +61,5 @@ namespace DCLF::Features::Lod
 		stl::detour_thunk<TerrainChunkPrepare>(REL::RelocationID(30947, 31750));
 		if (!TerrainChunkPrepare::func.address())
 			::RenderGraph::Fatal("Drawcall Limit Fix", "BGSTerrainChunk::Prepare could not be hooked, so terrain LOD would draw without its noise texture");
-	}
-
-	std::size_t DrainSegmentEvents(Api::KeySink& a_sink)
-	{
-		return segmentEvents.Drain(a_sink);
 	}
 }

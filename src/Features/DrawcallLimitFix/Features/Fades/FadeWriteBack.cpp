@@ -17,7 +17,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <memory>
 #include <vector>
 
@@ -57,15 +56,11 @@ namespace DCLF::Features::Fades
 		std::unique_ptr<FadeWriteBack::Stores> stores{ writeBack.ready.exchange(nullptr, std::memory_order_acq_rel) };
 		if (!stores)
 			return;
-		writeBack.readyStores.store(0, std::memory_order_relaxed);
 		// The stores hold their publications' retirement node, so the nodes live.
 		DCLF_ZONE("CS.DCLF.FadeWriteBack.Stores");
-		const auto start = std::chrono::steady_clock::now();
-		std::uint64_t applied = 0, notWritten = 0;
 		for (const auto& store : stores->stores) {
 			if (!FadeWrittenByDclf(store.node)) {
 				LogLost("[DCLF] fade write-back: store dropped (not listed): node {} fade {:.3f}", store.node, store.fade);
-				++notWritten;
 				continue;
 			}
 			if (FadeStoredSince(store.node, store.generation))
@@ -88,12 +83,7 @@ namespace DCLF::Features::Fades
 				fields |= SceneCapture::NodeRecord::kFadeLevel;
 			}
 			SceneTracker::Get().PushWritten(store.node, [&] { return SceneCapture::Update{ fields, SceneCapture::CaptureNodeFields(*static_cast<const RE::NiAVObject*>(store.node), fields) }; });
-			++applied;
 		}
-		writeBack.applied.fetch_add(applied, std::memory_order_relaxed);
-		writeBack.notWritten.fetch_add(notWritten, std::memory_order_relaxed);
-		writeBack.storeNs.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
-			std::memory_order_relaxed);
 	}
 
 	void AdoptWriteBack(const std::shared_ptr<FadeWriteBack>& a_writeBack)
@@ -105,12 +95,8 @@ namespace DCLF::Features::Fades
 	{
 		static auto& lane = ::RenderGraph::Frame::MakeLane({ "fade write-back", ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu },
 			[] { PrepareStores(); });
-		harvested.fetch_add(1, std::memory_order_relaxed);
 		if (a_events.empty())
 			return;
-		events.fetch_add(a_events.size(), std::memory_order_relaxed);
-		harvestedWithEvents.fetch_add(1, std::memory_order_relaxed);
-		pendingBatches.fetch_add(1, std::memory_order_relaxed);
 		batches.Push(new Batch{ .events = std::move(a_events), .frame = a_frame, .source = std::move(a_source) });
 		(void)lane.Notify();
 	}
@@ -166,14 +152,8 @@ namespace DCLF::Features::Fades
 				const std::uint32_t appliedBefore = event.root < list.rows.size() ? (*appliedFrame)[event.root].load(std::memory_order_relaxed) : 0u;
 				// The root was listed again, or a later event was applied.
 				if (event.root >= list.rows.size() || list.rows[event.root].generation != event.generation ||
-					!list.nodes[event.root] || a_batch.frame < appliedBefore) {
-					LogLost("[DCLF] fade write-back: event stale: root {} gen {} (list {} rows, row gen {}, node {}), frame {} applied {}, fade {:.3f}", event.root,
-						event.generation, list.rows.size(), event.root < list.rows.size() ? list.rows[event.root].generation : 0u,
-						event.root < list.rows.size() ? list.nodes[event.root] : nullptr,
-						a_batch.frame, appliedBefore, event.currentFade);
-					a_writeBack.stale.fetch_add(1, std::memory_order_relaxed);
+					!list.nodes[event.root] || a_batch.frame < appliedBefore)
 					continue;
-				}
 				(*appliedFrame)[event.root].store(a_batch.frame, std::memory_order_relaxed);
 				const std::uint32_t plan = list.rows[event.root].bits & kFadeRootPlanMask;
 				a_stores.push_back({ const_cast<void*>(list.nodes[event.root]), event.generation, event.flags & kFadeFlagMask, event.currentFade, event.amountFade,
@@ -194,7 +174,6 @@ namespace DCLF::Features::Fades
 			if (batches.empty())
 				return;
 			DCLF_ZONE("CS.DCLF.FadeWriteBack");
-			state.pendingBatches.fetch_sub(batches.size(), std::memory_order_relaxed);
 			std::ranges::stable_sort(batches, {}, [](const auto& a_batch) { return a_batch->frame; });
 			auto stores = std::make_unique<FadeWriteBack::Stores>();
 			// The oldest retirement node also holds every newer one.
@@ -212,41 +191,8 @@ namespace DCLF::Features::Fades
 				}
 				stores = std::move(earlier);
 			}
-			if (!stores->stores.empty()) {
-				state.readyStores.store(stores->stores.size(), std::memory_order_relaxed);
+			if (!stores->stores.empty())
 				state.ready.store(stores.release(), std::memory_order_release);
-			}
 		}
-	}
-
-	WriteBackCensus PeekWriteBackCensus(bool a_frames)
-	{
-		WriteBackCensus census;
-		const auto writeBack = CurrentWriteBack();
-		if (!writeBack)
-			return census;
-		const auto& w = *writeBack;
-		census.present = true;
-		census.applied = w.applied.load(std::memory_order_relaxed);
-		census.stale = w.stale.load(std::memory_order_relaxed);
-		census.notWritten = w.notWritten.load(std::memory_order_relaxed);
-		census.harvested = w.harvested.load(std::memory_order_relaxed);
-		census.harvestedWithEvents = w.harvestedWithEvents.load(std::memory_order_relaxed);
-		census.events = w.events.load(std::memory_order_relaxed);
-		const auto list = w.list->Stats(false);
-		census.overflowed = list.overflowed;
-		census.missed = list.missed;
-		census.setsAdded = list.setsAdded;
-		census.pendingBatches = w.pendingBatches.load(std::memory_order_relaxed);
-		census.readyStores = w.readyStores.load(std::memory_order_relaxed);
-		if (const auto frames = w.appliedFrame.Load()) {
-			census.appliedFrameSize = frames->size();
-			if (a_frames) {
-				census.appliedFrame.reserve(frames->size());
-				for (const auto& frame : *frames)
-					census.appliedFrame.push_back(frame.load(std::memory_order_relaxed));
-			}
-		}
-		return census;
 	}
 }

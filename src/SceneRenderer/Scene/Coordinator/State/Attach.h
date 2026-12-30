@@ -42,14 +42,12 @@ namespace SceneRenderer::Scene
 			const void* ancestorKey = nullptr;
 			const RE::NiNode* source = nullptr;  // its entry class's held parent, such as a face shape's head (EntryRule::holdsParent)
 			bool mirrored = false;
-			bool ranged = false;
 			const void* sunEntry = nullptr;
 			RE::NiRefObject* geometryPin = nullptr;
 			RE::NiRefObject* sourcePin = nullptr;
 			HeldKeys held;
 			const RE::TESObjectREFR* sunEntryReference = nullptr;
 			Api::Mark mark;
-			std::vector<Api::EntryRange> ranges;
 		};
 		struct SubtreePrep
 		{

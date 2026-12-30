@@ -461,8 +461,6 @@ namespace SceneRenderer::Scene
 				MarkListedRootDirty(entry.entryRoot);
 			}
 		}
-		if (a_prep.ranged)
-			entryRanges[a_geometry] = std::move(a_prep.ranges);
 		pendingEvaluation.push_back(a_geometry);
 		if (a_prep.mark)
 			ComponentsUnderMark(a_geometry, a_prep.mark);
@@ -510,12 +508,9 @@ namespace SceneRenderer::Scene
 		const auto entryClass = parent && g ? Extensions::EntryClassOf(g->type, parent->kind) : Api::EntryClass::None;
 		const bool held = entryClass != Api::EntryClass::None && Extensions::EntryClassRuleOf(entryClass).holdsParent;
 		a_out.source = held ? static_cast<const RE::NiNode*>(record->parent) : nullptr;
-		a_out.ranged = g && Extensions::GeometryTypeRanged(g->type);
 		a_out.geometryPin = PinOf(a_geometry);
 		a_out.sourcePin = a_out.source ? PinOf(a_out.source) : nullptr;
 		a_out.held = HeldKeysOf(a_geometry);
-		if (a_out.ranged && g)
-			a_out.ranges = g->ranges;
 		// Marks change only with the mirror's events, before the adds, so the parallel prepares read them as data.
 		if (!rootMarks.empty())
 			for (const void* key = record ? record->parent : nullptr; key;) {

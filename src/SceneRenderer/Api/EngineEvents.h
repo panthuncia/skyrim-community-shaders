@@ -39,13 +39,11 @@ namespace SceneRenderer::Api
 	 *   detaches, channel by channel in registration order.
 	 * - Without one, its events go on the scene's own stack (PushStacked), ordered with the attaches and detaches around them. Each wakes a pass.
 	 *
-	 * - namesKeys: the writers' events carry no value of their own, so the mirror parity counts these keys as named.
 	 * - drain: scene lane, the only consumer. Moves every key pushed so far into a_sink, oldest first, and never dereferences one.
 	 */
 	struct EngineChannel
 	{
 		std::string_view name;
-		bool namesKeys = false;
 		std::size_t (*drain)(KeySink& a_sink) = nullptr;
 	};
 
@@ -55,7 +53,6 @@ namespace SceneRenderer::Api
 		std::uint64_t token = 0;
 		std::span<const void* const> pinned, named;
 		std::uint64_t stampNs = 0;
-		std::uint32_t stampFrame = 0;
 	};
 
 	/** @brief Who receives a move event. Placements is for keys only FrameValues knows, such as a BSOrderedNode. */

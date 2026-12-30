@@ -8,12 +8,10 @@
 #include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Gpu/NamedRefs.h"
 #include "SceneRenderer/Observe/LeaseEvents.h"
-#include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Payload/Uploads.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
-#include "SceneRenderer/Render/Readback/Readbacks.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
@@ -80,13 +78,6 @@ namespace DCLF::Features::TreeLod
 				logger::warn("[DCLF] Tree LOD's tables have no buffer view ref; nobody draws tree LOD");
 				return nullptr;
 			}
-			if (Diagnostics::Observe().stats && RenderGraphRuntime::Get().Host()) {
-				auto counts = std::make_shared<TreeLodCounts>();
-				counts->readback = org::RunReadback::CreateRegions("cs.dclf.tree-lod-counts-readback", sizeof(VisibleHeader),
-					Draws::kReadbackRanges, RenderGraph::FatalHandler("Drawcall Limit Fix"));
-				counts->filled.assign(counts->readback->Regions(), 0u);
-				tables->counts = std::move(counts);
-			}
 			a_setup.Plain(tables->draw);
 			// Only the draw row and list header. The next-frame state's rows are read by the compute queue.
 			a_setup.Latched(tables->draw, sizeof(DrawRow));
@@ -108,13 +99,12 @@ namespace DCLF::Features::TreeLod
 			a_words[kMeshSlotsInput] = mirror.MeshSlots();
 		}
 
-		/** @brief Uploads the mirror's changes into the versions a_sealed names. Retired mesh leases go to the execution. */
-		void UploadTreeLod(const Draws::NamedVersions& a_sealed, Mirror& a_mirror, TreeLodTables& a_tables, Draws::LatchedUploads& a_uploads,
+		/** @brief Uploads the mirror's changes into the versions a_sealed names. Retired mesh leases go to the execution. Returns whether the row draws. */
+		bool UploadTreeLod(const Draws::NamedVersions& a_sealed, Mirror& a_mirror, TreeLodTables& a_tables, Draws::LatchedUploads& a_uploads,
 			std::vector<std::shared_ptr<const void>>& a_owners, bool a_draw)
 		{
-			a_tables.ready.store(false, std::memory_order_release);
 			if (!a_tables.cull || !a_tables.shapes)
-				return;
+				return false;
 			a_mirror.FollowMoves();
 			for (auto& owner : a_mirror.TakeRetired())
 				a_owners.push_back(std::move(owner));
@@ -175,8 +165,7 @@ namespace DCLF::Features::TreeLod
 			VisibleHeader header{};
 			header.phaseOne[0] = header.phaseTwo[0] = header.colour[0] = row.maxIndices;
 			a_uploads(a_tables.visible, &header, sizeof(header), 0);
-			if (row.shapeSlots)
-				a_tables.ready.store(true, std::memory_order_release);
+			return row.shapeSlots != 0;
 		}
 
 		/** @brief The tree LOD atlas a game update had. Its reference keeps the view until the ticket's last render let go of it. */
@@ -218,9 +207,9 @@ namespace DCLF::Features::TreeLod
 				return;
 			auto& mirror = RenderMirror();
 			const bool owned = IndirectDraws::Get().DrawFamilyOwned(Api::DrawFamily::TreeInstances);
-			UploadTreeLod(a_commit.adopted, mirror, *tables, *a_commit.latched, a_commit.executionOwners, owned);
+			const bool drawn = UploadTreeLod(a_commit.adopted, mirror, *tables, *a_commit.latched, a_commit.executionOwners, owned);
 			// Nothing else draws tree LOD, so a commit that cannot leaves a hole.
-			if (owned && !tables->ready.load(std::memory_order_acquire) && tables->missedCommits++ < 8)
+			if (owned && !drawn && tables->missedCommits++ < 8)
 				logger::warn("[DCLF] tree LOD: frame {}: the depth commit could not draw it (tables {} of {} shape slots)", a_commit.frame, mirror.ShapeSlots(),
 					a_commit.adopted.Of(tables->shapes).units);
 		}
