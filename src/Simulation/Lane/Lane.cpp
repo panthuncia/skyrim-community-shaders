@@ -83,8 +83,8 @@ namespace Simulation::Lane
 			// As the movement queue (SE 40296, AE 41306) does for the player's entry when ProcessLists +0x1E5 (run movement) is set.
 			const bool runMovement = *reinterpret_cast<const bool*>(reinterpret_cast<std::uintptr_t>(lists) + 0x1E5);
 			if (player->GetActorRuntimeData().currentProcess && runMovement) {
-				static const auto multiplier = Fn<float (*)(void*)>(43104, 44301);
-				static const auto move = Fn<void (*)(RE::Actor*, float)>(36359, 37350);
+				static const auto multiplier = Fn<float (*)(void*)>(REL::RelocationID(43104, 44301));
+				static const auto move = Fn<void (*)(RE::Actor*, float)>(REL::RelocationID(36359, 37350));
 				void* vats = RE::VATS::GetSingleton();
 				move(player, *g_delta * (vats ? multiplier(vats) : 1.0f));
 			}
@@ -92,7 +92,7 @@ namespace Simulation::Lane
 			FootIk::g_playerHandle.store(player->GetHandle().native_handle(), std::memory_order_relaxed);
 			if (auto* flag = FootIk::PlayerFlag())
 				*flag = 0;
-			static const auto animate = Fn<void (*)(RE::ProcessLists*)>(40358, 41371);
+			static const auto animate = Fn<void (*)(RE::ProcessLists*)>(REL::RelocationID(40358, 41371));
 			animate(lists);
 		}
 
@@ -103,9 +103,9 @@ namespace Simulation::Lane
 			auto* lists = RE::ProcessLists::GetSingleton();
 			if (!player || !lists || !player->Get3D())
 				return;
-			static const auto counter = Fn<void (*)(RE::ProcessLists*, bool)>(40365, 41379);
-			static const auto update3D = Fn<void (*)(RE::PlayerCharacter*)>(39446, 40522);
-			static const auto equips = Fn<void (*)(RE::AIProcess*, RE::Actor*)>(38789, 39814);
+			static const auto counter = Fn<void (*)(RE::ProcessLists*, bool)>(REL::RelocationID(40365, 41379));
+			static const auto update3D = Fn<void (*)(RE::PlayerCharacter*)>(REL::RelocationID(39446, 40522));
+			static const auto equips = Fn<void (*)(RE::AIProcess*, RE::Actor*)>(REL::RelocationID(38789, 39814));
 			// The world-pass counter, which the job raises around its actors and the player. The mount's pass needs it.
 			counter(lists, true);
 			t_inline3D = true;
@@ -130,7 +130,7 @@ namespace Simulation::Lane
 			*g_realDelta = real;
 			*g_frameAnimTime = game;
 			// As UpdateTimeManager tells the Havok world.
-			static const auto setFrameDelta = Fn<void (*)(float, bool, bool)>(76017, 77850);
+			static const auto setFrameDelta = Fn<void (*)(float, bool, bool)>(REL::RelocationID(76017, 77850));
 			const auto* vats = RE::VATS::GetSingleton();
 			const bool vatsMode = vats && *reinterpret_cast<const std::int32_t*>(reinterpret_cast<std::uintptr_t>(vats) + 0x20) == 4;
 			setFrameDelta(game, *g_complex != 0, vatsMode);

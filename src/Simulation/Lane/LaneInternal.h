@@ -51,12 +51,12 @@ namespace Simulation::Lane
 		extern float* g_havokFrameDelta;
 
 		template <class T>
-		T Fn(int a_se, int a_ae)
+		T Fn(REL::RelocationID a_id)
 		{
-			return reinterpret_cast<T>(REL::RelocationID(a_se, a_ae).address());
+			return reinterpret_cast<T>(a_id.address());
 		}
 
-		std::uintptr_t At(int a_seFn, std::ptrdiff_t a_seOff, int a_aeFn, std::ptrdiff_t a_aeOff);
+		std::uintptr_t At(REL::RelocationID a_function, std::ptrdiff_t a_se, std::ptrdiff_t a_ae);
 		std::uintptr_t InMainUpdate(std::ptrdiff_t a_se, std::ptrdiff_t a_ae, std::ptrdiff_t a_ae17);
 
 		/**

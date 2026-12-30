@@ -131,14 +131,14 @@ namespace DCLF::Features::Water::Trace
 				++a_state.dropped;
 		}
 
-		double WaterClock() { return Global<double>(516230, 402394); }
+		double WaterClock() { return Global<double>(REL::RelocationID(516230, 402394)); }
 
 		EngineState ReadEngine(const RE::TESWaterSystem* a_system)
 		{
 			EngineState out;
 			out.clock = WaterClock();
-			out.frameCounter = Global<std::uint32_t>(508776, 380737);
-			out.delta = Global<float>(513214, 390954);
+			out.frameCounter = Global<std::uint32_t>(REL::RelocationID(508776, 380737));
+			out.delta = Global<float>(REL::RelocationID(513214, 390954));
 			if (a_system) {
 				out.enabled = a_system->enabled;
 				out.skipNext = a_system->skipNextUpdate;
@@ -305,7 +305,7 @@ namespace DCLF::Features::Water::Trace
 				entries.insert_or_assign(static_cast<const void*>(normals->waterMaterial), entry);
 			}
 		}
-		const auto* standIn = Global<const RE::NiSourceTexture*>(525021, 411503);
+		const auto* standIn = Global<const RE::NiSourceTexture*>(REL::RelocationID(525021, 411503));
 		auto& state = Get();
 		std::scoped_lock lock(state.mutex);
 		if (!Active())

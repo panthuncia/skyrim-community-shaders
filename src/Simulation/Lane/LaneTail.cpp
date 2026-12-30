@@ -490,7 +490,7 @@ namespace Simulation::Lane::detail::Tail
 			for (auto n = g_deferred[kIo].exchange(0); n; --n)
 				run("IO", [] { JobStub<kIo>::func(nullptr); });
 			if (g_aiPending.exchange(false, std::memory_order_acq_rel)) {
-				static const auto counter = Fn<void (*)(RE::ProcessLists*, bool)>(40365, 41379);
+				static const auto counter = Fn<void (*)(RE::ProcessLists*, bool)>(REL::RelocationID(40365, 41379));
 				auto* lists = RE::ProcessLists::GetSingleton();
 				counter(lists, true);
 				// The job read its delta after the lane pass put the main pass's back.
@@ -672,8 +672,8 @@ namespace Simulation::Lane::detail::Tail
 		g_havokFrameDelta = reinterpret_cast<float*>(setFrameDelta + 14 + *reinterpret_cast<const std::int32_t*>(setFrameDelta + 10));
 		// Every check comes before the first patch. Each thunk calls whatever its call held, which may be another plugin's hook.
 		const auto uiGate = InMainUpdate(0x5BA, 0xA7A, 0xA8C);
-		const auto nrsLists = At(38133, 0x177, 39089, 0x18F);
-		const auto nrsPostAi = At(38133, 0x1C5, 39089, 0x1DD);
+		const auto nrsLists = At(REL::RelocationID(38133, 39089), 0x177, 0x18F);
+		const auto nrsPostAi = At(REL::RelocationID(38133, 39089), 0x1C5, 0x1DD);
 		const auto housekeeping = InMainUpdate(0x44E, 0x7F6, 0x808);
 		const auto entryBatchEnd = InMainUpdate(0x90, 0xAB, 0xAB);
 		Check::RequireChainedCall("simulation lane", "Main::Update's UI gate", uiGate, REL::RelocationID(34551, 35406).address());

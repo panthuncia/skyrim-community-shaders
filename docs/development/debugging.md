@@ -160,8 +160,8 @@ python tools/re/address_audit.py --library-dir "<MO2 instance>/mods/Address Libr
 python tools/re/address_audit.py --forms-only    # no libraries: only that every id use is in a form the tool reads
 ```
 
-The comment at its top lists the options, the forms it reads and the runtimes each id is looked up on. It reports an id it can't read, so add a new form to
-the tool. The `address-audit` pre-commit hook and `tests/test_address_audit.py` check the forms everywhere, and the ids where `CS_ADDRESS_LIBRARY` names
+The comment at its top lists the options, the forms it reads and the runtimes each id is looked up on. It reports an id it can't read: a helper takes a
+`REL::RelocationID`, so that its callers name their ids. The `address-audit` pre-commit hook and `tests/test_address_audit.py` check the forms everywhere, and the ids where `CS_ADDRESS_LIBRARY` names
 the libraries. CI has none: they are not in the repository.
 
 **A miss.** Find the function or global on that runtime (Ghidra, or a byte match against the other runtime's code) and give its id: `Engine::Offset`'s third

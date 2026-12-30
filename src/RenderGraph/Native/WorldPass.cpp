@@ -122,19 +122,19 @@ namespace RenderGraph::Engine::Native::WorldPass
 			if (kind != Snapshot::FrameKind::World && kind != Snapshot::FrameKind::MenuOverWorld)
 				return;
 			Block block;
-			const bool mapMenu = Global<bool>(528005, 414950);  // the local map open
-			const bool flag = Global<bool>(528095, 415040);     // the shift needs this one off without the map
-			const auto* sceneGraph = Global<const void*>(528087, 415032);
-			const bool toggle = Global<bool>(513435, 391260);  // ToggleDepthShift
+			const bool mapMenu = Global<bool>(REL::RelocationID(528005, 414950));  // the local map open
+			const bool flag = Global<bool>(REL::RelocationID(528095, 415040));     // the shift needs this one off without the map
+			const auto* sceneGraph = Global<const void*>(REL::RelocationID(528087, 415032));
+			const bool toggle = Global<bool>(REL::RelocationID(513435, 391260));  // ToggleDepthShift
 			block.depthShift = (mapMenu || !flag) && sceneGraph && toggle;
-			block.shiftedMax = (std::min)(1.0f, Global<float>(304859, 254902));
+			block.shiftedMax = (std::min)(1.0f, Global<float>(REL::RelocationID(304859, 254902)));
 			if (block.depthShift) {
 				// SceneGraph::GetFarDistance and GetNearDistance.
 				using Distance = float (*)(const void*);
 				const auto* vtable = *static_cast<const std::uintptr_t* const*>(sceneGraph);
 				block.farDistance = reinterpret_cast<Distance>(vtable[0x1f0 / 8])(sceneGraph);
 				block.nearDistance = reinterpret_cast<Distance>(vtable[0x1f8 / 8])(sceneGraph);
-				block.shiftScale = Global<float>(304860, 254903);
+				block.shiftScale = Global<float>(REL::RelocationID(304860, 254903));
 			}
 			a_builder.Set(block);
 		}

@@ -290,10 +290,10 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		{
 			DisplacementStep step{ .kind = a_kind };
 			ReadPixelIds(a_effect, a_index, step);
-			const auto& blend = Global<float>(528281, 415231);
-			const auto* offset = &Global<float>(528288, 415238);
-			const auto* rain = &Global<float>(528304, 415254);
-			const auto* wading = &Global<float>(528308, 415258);
+			const auto& blend = Global<float>(REL::RelocationID(528281, 415231));
+			const auto* offset = &Global<float>(REL::RelocationID(528288, 415238));
+			const auto* rain = &Global<float>(REL::RelocationID(528304, 415254));
+			const auto* wading = &Global<float>(REL::RelocationID(528308, 415258));
 			SetId(step, 0, a_clock);
 			SetId(step, 1, blend);
 			SetId(step, 2, offset[0], offset[1]);
@@ -312,10 +312,10 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			auto* effect = manager && manager->effects.size() > 0x1f ? static_cast<void*>(manager->effects[0x1f]) : nullptr;
 			if (!effect)
 				RenderGraph::Fatal("native water effects", "the ImageSpace manager has no water displacement effect");
-			auto& rendering = Global<std::uint8_t>(528282, 415232);
-			auto& stepped = Global<std::uint8_t>(528283, 415233);
-			auto& rippleCount = Global<std::int32_t>(528284, 415234);
-			const float delta = Global<float>(513214, 390954);
+			auto& rendering = Global<std::uint8_t>(REL::RelocationID(528282, 415232));
+			auto& stepped = Global<std::uint8_t>(REL::RelocationID(528283, 415233));
+			auto& rippleCount = Global<std::int32_t>(REL::RelocationID(528284, 415234));
+			const float delta = Global<float>(REL::RelocationID(513214, 390954));
 			auto& clock = Field<float>(effect, 0x98);
 			auto& done = Field<float>(effect, 0x9c);
 			auto& sum = Field<float>(effect, 0xa4);
@@ -326,12 +326,12 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			if (rendering) {
 				a_out.steps.push_back(QuadStep(effect, DisplacementStep::Kind::TexOffset, 1, clock));
 				rippleCount = 0;
-				auto& positions = Global<RippleArray>(528290, 415240);
-				auto& previous = Global<RippleArray>(528293, 415243);
+				auto& positions = Global<RippleArray>(REL::RelocationID(528290, 415240));
+				auto& previous = Global<RippleArray>(REL::RelocationID(528293, 415243));
 				if (!positions.empty()) {
 					a_out.rippleGeometry = RippleGeometry(effect);
-					const float epsilon = Global<float>(229955, 187051);
-					const float c64 = Global<float>(528299, 415249), c74 = Global<float>(528303, 415253);
+					const float epsilon = Global<float>(REL::RelocationID(229955, 187051));
+					const float c64 = Global<float>(REL::RelocationID(528299, 415249)), c74 = Global<float>(REL::RelocationID(528303, 415253));
 					for (std::uint32_t i = 0; i < positions.size(); ++i) {
 						const auto& a = positions[i];
 						const auto& b = previous[i];
@@ -374,8 +374,8 @@ namespace RenderGraph::Engine::Native::WaterEffects
 					RenderGraph::Fatal("native water effects", "TESWaterSystem::RenderDisplacement ran outside the capture's water update");
 				auto& idle = a_system->timeSinceLastRipplePlaced;
 				auto& restart = a_system->ripplesActive;
-				auto& stepped = Global<std::uint8_t>(528283, 415233);
-				if (Global<float>(232794, 470027) <= idle) {
+				auto& stepped = Global<std::uint8_t>(REL::RelocationID(528283, 415233));
+				if (Global<float>(REL::RelocationID(232794, 470027)) <= idle) {
 					stepped = 0;
 					restart = true;
 					return;
@@ -383,17 +383,17 @@ namespace RenderGraph::Engine::Native::WaterEffects
 				auto& out = building->displacement;
 				if (restart) {
 					// The engine clears to its constant in every channel. ClearSimulation's shader writes 0.5.
-					if (Global<float>(230690, 187405) != 0.5f)
+					if (Global<float>(REL::RelocationID(230690, 187405)) != 0.5f)
 						RenderGraph::Fatal("native water effects", "the displacement clear colour is not ClearSimulation's 0.5");
 					out.clear = true;
 					restart = 0;
 				}
-				auto& rendering = Global<std::uint8_t>(528282, 415232);
+				auto& rendering = Global<std::uint8_t>(REL::RelocationID(528282, 415232));
 				rendering = 1;
-				std::memcpy(&Global<float>(528308, 415258), reinterpret_cast<const void*>(REL::RelocationID(255829, 204903).address()), 16);
+				std::memcpy(&Global<float>(REL::RelocationID(528308, 415258)), reinterpret_cast<const void*>(REL::RelocationID(255829, 204903).address()), 16);
 				// The wading actors' ripples: each one's current and previous position.
-				auto& positions = Global<RippleArray>(528290, 415240);
-				auto& previous = Global<RippleArray>(528293, 415243);
+				auto& positions = Global<RippleArray>(REL::RelocationID(528290, 415240));
+				auto& previous = Global<RippleArray>(REL::RelocationID(528293, 415243));
 				for (const auto& item : a_system->wadingWaterData) {
 					const auto* data = reinterpret_cast<const std::array<float, 2>*>(item.second);
 					if (!data)
@@ -402,7 +402,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 					previous.push_back(data[1]);
 				}
 				if (positions.empty())
-					idle += Global<float>(513214, 390954);
+					idle += Global<float>(REL::RelocationID(513214, 390954));
 				else
 					idle = 0.0f;
 				PlanEffect(out);
@@ -650,13 +650,13 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		auto* strings = RE::InterfaceStrings::GetSingleton();
 		auto* tes = RE::TES::GetSingleton();
 		const bool map = ui && strings && ui->IsMenuOpen(strings->mapMenu);
-		const bool waterOff = (Global<std::uint32_t>(514793, 400942) >> 11) & 1;
+		const bool waterOff = (Global<std::uint32_t>(REL::RelocationID(514793, 400942)) >> 11) & 1;
 		const bool dry = tes && tes->interiorCell && !tes->interiorCell->cellFlags.all(RE::TESObjectCELL::Flag::kHasWater);
-		if (!Global<bool>(508354, 379982)) {
+		if (!Global<bool>(REL::RelocationID(508354, 379982))) {
 			trace(Trace::Outcome::EffectsOff);
 		} else if (!map && (waterOff || dry)) {
 			// The engine's early-out: its resets, with the water shapes hidden and the underwater effects off.
-			Global<std::int32_t>(513267, 391008) = 0;
+			Global<std::int32_t>(REL::RelocationID(513267, 391008)) = 0;
 			system->unk010 = 0;
 			system->playerUnderwater = false;
 			static REL::Relocation<void (*)(RE::TESWaterSystem*)> hideShapes{ REL::RelocationID(31412, 32219) };

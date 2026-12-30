@@ -418,7 +418,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		*/
 		namespace Bodies
 		{
-			bool& InFrame() { return Global<bool>(525009, 411490); }
+			bool& InFrame() { return Global<bool>(REL::RelocationID(525009, 411490)); }
 
 			/**
 			* @brief Left out: the context's ClearState and its constant buffer 12, as nothing is drawn through the engine's context, and the window
@@ -478,7 +478,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		using ReuseGroupSlots = void (*)();
 		static REL::Relocation<ReuseGroupSlots> reuseGroupSlots{ REL::RelocationID(100856, 107646) };
 		reuseGroupSlots();
-		Global<bool>(516934, 403436) = false;  // gIsInMenuMode2
+		Global<bool>(REL::RelocationID(516934, 403436)) = false;  // gIsInMenuMode2
 		{
 			const ScrapHeapScope scrap;
 			// WorldPtToScreenPt3's camera.
@@ -489,9 +489,9 @@ namespace RenderGraph::Engine::Native::RenderThread
 			payload->prepared = Scene::PrepareRouted(a_main, a_snapshot);
 		}
 		// The console's TVL flags. The render half draws it.
-		if (Global<const bool>(528190, 415135) && Global<const bool>(528189, 415134)) {
+		if (Global<const bool>(REL::RelocationID(528190, 415135)) && Global<const bool>(REL::RelocationID(528189, 415134))) {
 			payload->volumetricLighting = true;
-			payload->volumetricTarget = Global<const std::int32_t>(513720, 391674) == 0 ? 0x4D : 0x4F;
+			payload->volumetricTarget = Global<const std::int32_t>(REL::RelocationID(513720, 391674)) == 0 ? 0x4D : 0x4F;
 		}
 		// The UI jobs' wait. servingStateIs compares its whole argument with the serving thread's state (1: the frame jobs run).
 		using ServingStateIs = bool (*)(std::uint32_t);
@@ -695,7 +695,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			std::uint32_t width, height, format;
 			bool flag;
 		};
-		Global<ScreenSize>(524970, 411451) = { width, height, 0x1C, false };
+		Global<ScreenSize>(REL::RelocationID(524970, 411451)) = { width, height, 0x1C, false };
 		Snapshot::NoteWindowResize(width, height);
 	}
 
