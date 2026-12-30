@@ -236,7 +236,7 @@ namespace DCLF::Features::RayScene
 	{
 		std::uint32_t geometries = 0;  // the adopted scene's, and those of grass and tree LOD
 		std::uint32_t pending = 0, building = 0, built = 0, compacting = 0, ready = 0, refused = 0;
-		bool overBudget = false;                           // something waits for room the budget does not have
+		bool overBudget = false;                           // meshes are left out for nearer ones
 		bool settled = false;                              // nothing is out, and nothing more can start
 		std::uint64_t builtBytes = 0, compactedBytes = 0;  // of the structures that are Ready
 		std::uint64_t arenaUsed = 0, arenaBytes = 0;

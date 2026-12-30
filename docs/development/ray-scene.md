@@ -99,9 +99,11 @@ its own (`RayBodies.cpp`):
 - The choice needs the frame's rows, which a job computes after the commit. It is made at the end of that job, so the render thread doesn't wait
   (`FrameValues::AfterValues`).
 
-**Budget.** `CS_DCLF_RAY_SCENE_BUDGET_MB` (2048 by default) covers the structures of meshes and deformed objects, not the scratch memory or the top level. When it is full, a nearer mesh takes a farther one's place
-(`MakeRoom`), so the far field goes first. Meshes arrive in any order and the player moves, so this must go on after the first build. It ends when the
-eye rests, because a mesh only ever gives way to a nearer one.
+**Budget.** `CS_DCLF_RAY_SCENE_BUDGET_MB` (2048 by default) covers the structures of meshes and deformed objects, not the scratch memory or the top
+level. `RayBudget.h` has the rule: sorted by distance, structures are kept up to where their sizes fill the room, and those beyond are let go or not
+built. Meshes and deformed objects have a cut each, with the same rule. It is made again when meshes, sizes or distances change. A structure that is
+there stays up to the cut, and a new one has to be a tenth nearer, so nothing goes back and forth at the edge. One that takes more than half of the
+room is left out. Stand-ins, grass and tree LOD count as nearest. A size is known after the first build, and guessed from the others before.
 
 **The end of a world** frees all structures at once. The next world's builds start when the old ones are gone.
 

@@ -54,11 +54,11 @@ namespace DCLF::Features::RayScene
 		/** @brief Takes the structures of the rigid trees farther than a_reach away, and hands them over like Remove. */
 		void LetRest(const Scene& a_scene, float a_reach, Leaving& a_leaving, std::map<std::uint32_t, std::uint64_t>& a_addresses);
 
-		/** @brief Makes what is missing and lists a_run's candidates, those without a structure first, then the nearest. a_addresses gets new addresses. */
-		void Plan(const BodyFrame& a_frame, const std::shared_ptr<Run>& a_run, std::map<std::uint32_t, std::uint64_t>& a_addresses);
-
-		/** @brief Takes the farthest structures away for the nearest object that found no room in the last Plan. Hands them over like Remove. */
-		bool MakeRoom(Leaving& a_leaving, std::map<std::uint32_t, std::uint64_t>& a_addresses);
+		/**
+		 * @brief Makes what is missing and lists a_run's candidates, those without a structure first, then the nearest. Without room for all, the
+		 * farthest go, handed over like Remove. a_addresses gets the addresses that change.
+		 */
+		void Plan(const BodyFrame& a_frame, const std::shared_ptr<Run>& a_run, Leaving& a_leaving, std::map<std::uint32_t, std::uint64_t>& a_addresses);
 
 		/** @brief True with rigid trees, or when the last run left objects without a structure or their rows. */
 		bool FollowDistances() const { return rigidTrees || census.late || census.noRoom; }
@@ -74,6 +74,7 @@ namespace DCLF::Features::RayScene
 			Structure structure;
 			RenderGraph::BufferRef positionsRef;
 			std::uint64_t buildScratch = 0, updateScratch = 0;
+			std::uint64_t bytes = 0;                // of both, once known
 			std::vector<PartRow> parts;             // as they were last sent
 			std::shared_ptr<const Skin> partsSkin;  // what they were made from, and where its positions were
 			RenderGraph::BufferRef partsPositions;
@@ -86,6 +87,8 @@ namespace DCLF::Features::RayScene
 			bool resting = false;  // a rigid tree the wind does not reach
 		};
 
+		/** @brief What the structures and positions of all may take together. */
+		std::uint64_t RoomFor() const;
 		/** @brief False when there is no room. */
 		bool Make(const BodyFrame& a_frame, Body& a_body);
 		void SendParts(const BodyFrame& a_frame, Body& a_body);
@@ -100,7 +103,6 @@ namespace DCLF::Features::RayScene
 		Arena structures, positions;
 		std::map<std::uint32_t, Body> bodies;  // by geometry index
 		bool rigidTrees = false;
-		const Body* waiting = nullptr;                    // the nearest one the last Plan found no room for
 		BodyCensus census;                                // of the last Plan
 		std::deque<std::shared_ptr<const Run>> weighing;  // the runs that weigh skins, oldest first
 	};

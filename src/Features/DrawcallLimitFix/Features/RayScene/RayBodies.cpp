@@ -2,6 +2,7 @@
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayBodies.h"
 
+#include "Features/DrawcallLimitFix/Features/RayScene/RayBudget.h"
 #include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/Commits.h"
@@ -117,25 +118,11 @@ namespace DCLF::Features::RayScene
 		}
 	}
 
-	bool Bodies::MakeRoom(Leaving& a_leaving, std::map<std::uint32_t, std::uint64_t>& a_addresses)
+	std::uint64_t Bodies::RoomFor() const
 	{
-		if (!waiting)
-			return false;
-		std::vector<std::pair<const std::uint32_t, Body>*> farther;
-		for (auto& item : bodies)
-			if (item.second.structure.place && item.second.distance > waiting->distance)
-				farther.push_back(&item);
-		std::sort(farther.begin(), farther.end(), [](const auto* a_left, const auto* a_right) { return a_left->second.distance > a_right->second.distance; });
-		std::uint64_t indices = 0;
-		for (auto* item : farther) {
-			if (indices >= waiting->skin->indexCount)
-				break;
-			auto& body = item->second;
-			indices += body.skin->indexCount;
-			Release(body, a_leaving);
-			a_addresses[item->first] = 0;
-		}
-		return indices != 0;
+		// Pages that are there stay when the limit falls. The last one of either kind may be nearly empty.
+		const std::uint64_t room = std::max(limit, PageBytes());
+		return room - std::min(room / 2, structures.PageSize() + positions.PageSize());
 	}
 
 	bool Bodies::Make(const BodyFrame& a_frame, Body& a_body)
@@ -159,9 +146,10 @@ namespace DCLF::Features::RayScene
 		const std::uint64_t alignment = a_frame.resources.scratchAlignment;
 		a_body.buildScratch = (sizes.scratchDataSizeInBytes + alignment - 1) & ~(alignment - 1);
 		a_body.updateScratch = (sizes.updateScratchDataSizeInBytes + alignment - 1) & ~(alignment - 1);
+		a_body.bytes = sizes.resultDataMaxSizeInBytes + a_body.positions.bytes;
 		const bool built = sized && std::max(a_body.buildScratch, a_body.updateScratch) <= kScratchBytes;
 		// One that takes most of a small budget would send all others away.
-		if (!built || sizes.resultDataMaxSizeInBytes + a_body.positions.bytes > most / 2) {
+		if (!built || a_body.bytes > most / 2) {
 			a_body.refused = true;
 			positions.Free(std::exchange(a_body.positions, {}));
 			if (!built)
@@ -238,13 +226,14 @@ namespace DCLF::Features::RayScene
 		return candidate;
 	}
 
-	void Bodies::Plan(const BodyFrame& a_frame, const std::shared_ptr<Run>& a_run, std::map<std::uint32_t, std::uint64_t>& a_addresses)
+	void Bodies::Plan(const BodyFrame& a_frame, const std::shared_ptr<Run>& a_run, Leaving& a_leaving, std::map<std::uint32_t, std::uint64_t>& a_addresses)
 	{
 		using namespace BodyBuilds;
 		census = {};
-		waiting = nullptr;
 		census.objects = static_cast<std::uint32_t>(bodies.size());
 		std::vector<std::pair<const std::uint32_t, Body>*> order;
+		std::vector<Share> shares;
+		const auto ShareOf = [](const Body& a_body) { return Share{ a_body.distance, a_body.skin->indexCount / 3, a_body.bytes }; };
 		for (auto& item : bodies) {
 			auto& body = item.second;
 			body.skin = a_frame.scene.skins[item.first];
@@ -259,7 +248,20 @@ namespace DCLF::Features::RayScene
 				continue;
 			}
 			order.push_back(&item);
+			shares.push_back(ShareOf(body));
 		}
+		const auto cut = CutOf(std::move(shares), RoomFor());
+		std::erase_if(order, [&](auto* a_item) {
+			auto& [index, body] = *a_item;
+			if (cut.Keeps(ShareOf(body), static_cast<bool>(body.structure.place)))
+				return false;
+			++census.noRoom;
+			if (body.structure.place || body.positions) {
+				Release(body, a_leaving);
+				a_addresses[index] = 0;
+			}
+			return true;
+		});
 		// The order only says which ones get a structure first.
 		if (std::ranges::any_of(order, [](const auto* a_item) { return !a_item->second.proven; }))
 			std::sort(order.begin(), order.end(), [](const auto* a_left, const auto* a_right) {
@@ -294,10 +296,7 @@ namespace DCLF::Features::RayScene
 				}
 				continue;
 			}
-			// The rest of the room is kept for the nearest one that found too little.
-			if ((waiting && !body.structure.place) || !Make(a_frame, body)) {
-				if (!waiting && !body.refused)
-					waiting = &body;
+			if (!Make(a_frame, body)) {
 				++census.noRoom;
 				continue;
 			}

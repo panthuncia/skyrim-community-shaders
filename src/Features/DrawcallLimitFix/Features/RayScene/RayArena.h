@@ -71,6 +71,7 @@ namespace DCLF::Features::RayScene
 				std::erase(pages, a_range.page);
 		}
 
+		std::uint64_t PageSize() const { return pageBytes; }
 		std::uint64_t Bytes() const
 		{
 			std::uint64_t bytes = 0;

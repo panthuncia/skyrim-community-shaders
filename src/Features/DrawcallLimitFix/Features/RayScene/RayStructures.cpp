@@ -7,6 +7,7 @@
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayArena.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayBodies.h"
+#include "Features/DrawcallLimitFix/Features/RayScene/RayBudget.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayVerify.h"
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TextureTransforms.h"
@@ -81,12 +82,12 @@ namespace DCLF::Features::RayScene
 			std::shared_ptr<const Geometry> geometry;      // null for a free index
 			std::shared_ptr<const GeometryInputs> inputs;  // until it is built. One whose structure was taken away gets them again in Pick.
 			State state = State::Pending;
-			Structure current, next;  // next: the compacted one, while Compacting
-			std::uint64_t builtBytes = 0, compactedBytes = 0;
-			float distance = FLT_MAX;  // from the eye to the nearest object with it, as last measured
-			std::uint32_t slot = 0;    // that object's
-			bool replacing = false;    // an object has a stand-in until this is built
-			bool standIn = false;      // an object's stand-in
+			Structure current, next;                           // next: the compacted one, while Compacting
+			std::uint64_t builtBytes = 0, compactedBytes = 0;  // as last built, also once it was taken away
+			float distance = FLT_MAX;                          // from the eye to the nearest object with it, as last measured
+			std::uint32_t slot = 0;                            // that object's
+			bool replacing = false;                            // an object has a stand-in until this is built
+			bool standIn = false;                              // an object's stand-in
 		};
 
 		struct Batch
@@ -162,13 +163,14 @@ namespace DCLF::Features::RayScene
 			bool measureWanted = false;                    // something came or moved since the last question
 			std::shared_ptr<const Measurement> measuring;  // on its way
 			RE::NiPoint3 measuredFrom;                     // the eye, at the last answer
-			std::shared_ptr<const Scene> measuredScene;    // the scene, then
 			/** @brief The distances are those of the scene. */
 			bool Measured() const { return !measureWanted && !measuring; }
-			std::uint32_t evicted = 0;        // the last run that took structures away to make room
-			std::uint32_t bodiesEvicted = 0;  // likewise, of deformed objects
-			bool overBudget = false;
-			bool started = false;  // the last commit started a batch
+			Cut cut;                     // which meshes have room
+			std::uint64_t cutLimit = 0;  // the limit it was made for
+			bool cutStale = false;       // meshes, their distances or their sizes changed since
+			bool overBudget = false;     // the cut leaves meshes out
+			bool noPlace = false;        // the last commit found no place for one that has room
+			bool started = false;        // the last commit started a batch
 		};
 
 		struct Top
@@ -423,6 +425,7 @@ namespace DCLF::Features::RayScene
 			if (a_world.scene == g.adopted)
 				return;
 			a_world.scene = g.adopted;
+			a_world.cutStale = true;
 			const auto& geometries = a_world.scene->geometries;
 			bool left = !a_world.unlisted.empty(), came = false;
 			a_world.pending.insert(a_world.pending.end(), a_world.unlisted.begin(), a_world.unlisted.end());
@@ -463,7 +466,7 @@ namespace DCLF::Features::RayScene
 			}
 			SortPending(a_world);
 			// Objects that came or went change how near a mesh is, even one that was there before.
-			if (came || !a_world.pending.empty())
+			if (came || !a_world.pending.empty() || a_world.overBudget)
 				a_world.measureWanted = true;
 		}
 
@@ -536,6 +539,7 @@ namespace DCLF::Features::RayScene
 				}
 				if (again)
 					a_world.measureWanted = true;
+				a_world.cutStale = true;
 				batch.reset();
 			}
 			while (!a_world.releases.empty() && Completed(a_world.releases.front().stamp)) {
@@ -580,7 +584,7 @@ namespace DCLF::Features::RayScene
 			if (const auto answer = a_world.measuring; answer && answer->done.load(std::memory_order_acquire)) {
 				a_world.measuring.reset();
 				a_world.measuredFrom = answer->eye;
-				a_world.measuredScene = answer->scene;
+				a_world.cutStale = true;
 				for (std::size_t i = kFirstGeometry; i < a_world.entries.size(); ++i) {
 					auto& entry = a_world.entries[i];
 					// The scene may have moved on since. What came with it has no distance until the next answer.
@@ -609,63 +613,46 @@ namespace DCLF::Features::RayScene
 			FrameValues::Get().AfterValues([question = std::move(question)](const DrawnChanges& a_changes) { FindNearest(a_changes, *question); });
 		}
 
-		/**
-		 * @brief Takes structures away for nearer geometries when the budget has no room left. a_unfit are the built ones without a place in the
-		 * arena, nearest first. Each may have the room of compacted ones farther away. The rest stay where they were built, and make room for
-		 * nearer ones that wait. Only a nearer geometry replaces one, so this comes to an end.
-		 */
-		void MakeRoom(World& a_world, const std::vector<std::uint32_t>& a_unfit, bool a_noBuildPlace)
+		/** @brief Its size is the compacted one, which stays. One that an object waits for or has instead counts as the nearest. */
+		Share ShareOf(const Entry& a_entry)
 		{
-			if (a_unfit.empty() || !a_world.Measured() || !Completed(a_world.evicted))
+			return { a_entry.replacing || a_entry.standIn ? 0.0f : a_entry.distance, a_entry.geometry->key.indexCount / 3, a_entry.compactedBytes };
+		}
+
+		/** @brief Takes the structures of the meshes away that nearer ones leave no room for. */
+		void KeepNearest(World& a_world)
+		{
+			if (!std::exchange(a_world.cutStale, false) && a_world.cutLimit == a_world.limit)
 				return;
-			if (a_world.measuredScene != a_world.scene) {
-				a_world.measureWanted = true;
-				return;
-			}
-			std::vector<std::uint32_t> evicted;
-			std::vector<std::uint32_t> compacted;  // nearest first, like the others
-			for (std::uint32_t i = 0; i < a_world.entries.size(); ++i)
-				if (const auto& entry = a_world.entries[i]; entry.state == State::Ready && !entry.standIn && entry.distance > a_world.entries[a_unfit.front()].distance)
-					compacted.push_back(i);
-			SortByDistance(a_world, compacted);
-			std::size_t served = 0;
-			for (; served < a_unfit.size(); ++served) {
-				const auto& entry = a_world.entries[a_unfit[served]];
-				std::uint64_t room = 0;
-				while (room < entry.compactedBytes && !compacted.empty() && a_world.entries[compacted.back()].distance > entry.distance) {
-					room += a_world.entries[compacted.back()].current.place.bytes;
-					evicted.push_back(compacted.back());
-					compacted.pop_back();
-				}
-				if (room < entry.compactedBytes)
-					break;
-			}
-			std::size_t last = a_unfit.size();
-			for (const std::uint32_t index : a_world.pending) {
-				if (a_world.entries[index].replacing)
-					continue;
-				// A stand-in goes with its object's new geometry, not to make room.
-				while (last > served && a_world.entries[a_unfit[last - 1]].standIn)
-					--last;
-				if (!a_noBuildPlace || last == served || a_world.entries[a_unfit[last - 1]].distance <= a_world.entries[index].distance)
-					break;
-				evicted.push_back(a_unfit[--last]);
-			}
-			if (evicted.empty())
-				return;
-			std::sort(evicted.begin(), evicted.end());
-			for (const std::uint32_t index : evicted) {
+			a_world.cutLimit = a_world.limit;
+			const auto isMesh = [](const Entry& a_entry) { return a_entry.geometry && a_entry.state != State::Refused && a_entry.state != State::Deformed; };
+			std::vector<Share> shares;
+			for (const auto& entry : a_world.entries)
+				if (isMesh(entry))
+					shares.push_back(ShareOf(entry));
+			// The holes between structures of many sizes take some of the pages.
+			a_world.cut = CutOf(std::move(shares), a_world.limit - a_world.limit / 8);
+			a_world.overBudget = false;
+			bool left = false;
+			for (std::uint32_t index = 0; index < a_world.entries.size(); ++index) {
 				auto& entry = a_world.entries[index];
+				if (!isMesh(entry) || a_world.cut.Keeps(ShareOf(entry), entry.state != State::Pending))
+					continue;
+				a_world.overBudget = true;
+				// One in a batch goes once the batch is back.
+				if (entry.state != State::Built && entry.state != State::Ready)
+					continue;
 				a_world.leaving.structures.push_back(std::exchange(entry.current, {}));
+				a_world.addressWrites[index] = 0;
 				entry.state = State::Pending;
 				entry.geometry->available.store(false, std::memory_order_release);
 				a_world.pending.push_back(index);
+				left = true;
 			}
-			std::erase_if(a_world.uncompacted, [&](std::uint32_t a_index) { return a_world.entries[a_index].state != State::Built; });
+			if (!left)
+				return;
+			DropLeft(a_world);
 			SortPending(a_world);
-			for (const std::uint32_t index : evicted)
-				a_world.addressWrites[index] = 0;
-			a_world.evicted = g.stamp;
 		}
 
 		/** @brief The ranges of a geometry whose structure was taken away. The scene is older than the tables, so no object may have it: then null. */
@@ -694,7 +681,7 @@ namespace DCLF::Features::RayScene
 			// The last world's batches have the regions until the GPU is done with them.
 			if (free == a_world.batches.end() || !g.ended.expired())
 				return;
-			a_world.overBudget = false;
+			a_world.noPlace = false;
 			auto device = a_resources.device;
 			Batch batch;
 			std::vector<std::uint64_t> addresses;
@@ -704,18 +691,15 @@ namespace DCLF::Features::RayScene
 				a_run.addressIndices.push_back(a_index);
 				addresses.push_back(dropEvery && a_index % dropEvery == 0 ? 0 : a_address);
 			};
-			// None passes a nearer one that has no room, because it would take what is being freed for that one.
 			SortByDistance(a_world, a_world.uncompacted);
-			std::vector<std::uint32_t> unfit;
 			std::erase_if(a_world.uncompacted, [&](std::uint32_t a_index) {
 				auto& entry = a_world.entries[a_index];
 				if (batch.compactions.size() >= kMaxCompactions)
 					return false;
-				if (unfit.empty())
-					entry.next.place = a_world.CompactedPlace(entry.compactedBytes);
+				entry.next.place = a_world.CompactedPlace(entry.compactedBytes);
 				if (!entry.next.place) {
-					a_world.overBudget = true;
-					unfit.push_back(a_index);
+					// It is traced where it was built. The others may still fit the holes there are.
+					a_world.noPlace = true;
 					return false;
 				}
 				if (!MakeStructure(device, entry.next, entry.compactedBytes, kBottomFlags, "RayScene::Blas"))
@@ -729,7 +713,7 @@ namespace DCLF::Features::RayScene
 			std::uint64_t scratch = 0;
 			std::uint32_t triangles = 0;
 			std::size_t taken = 0;
-			bool demoted = false;
+			std::vector<std::uint32_t> beyond;  // the cut
 			// Those without a distance wait for the newest answer, unless they replace a stand-in.
 			const bool measured = a_world.Measured();
 			for (; taken < a_world.pending.size() && batch.builds.size() < kMaxBuilds; ++taken) {
@@ -737,6 +721,10 @@ namespace DCLF::Features::RayScene
 				auto& entry = a_world.entries[index];
 				const auto& key = entry.geometry->key;
 				const auto& ranges = entry.geometry->ranges;
+				if (!a_world.cut.Keeps(ShareOf(entry), false)) {
+					beyond.push_back(index);
+					continue;
+				}
 				if (!measured && entry.distance == FLT_MAX && !entry.replacing)
 					break;
 				if (triangles && triangles + key.indexCount / 3 > kBatchTriangles)
@@ -764,9 +752,7 @@ namespace DCLF::Features::RayScene
 				if (!entry.current.place) {
 					a_run.geometries.resize(firstGeometry);
 					if (fits) {
-						// A mesh that finds no place in the arena would hold up nearer ones that have nothing. Its object has the stand-in.
-						if (!unfit.empty())
-							demoted = std::exchange(entry.replacing, false);
+						a_world.noPlace = true;
 						break;
 					}
 					Refuse(entry, sized ? "it is larger than a build page or the scratch memory" : "the driver gives no size for it");
@@ -790,9 +776,7 @@ namespace DCLF::Features::RayScene
 				triangles += key.indexCount / 3;
 			}
 			a_world.pending.erase(a_world.pending.begin(), a_world.pending.begin() + static_cast<std::ptrdiff_t>(taken));
-			if (demoted)
-				SortPending(a_world);
-			MakeRoom(a_world, unfit, batch.builds.empty());
+			a_world.pending.insert(a_world.pending.begin(), beyond.begin(), beyond.end());
 			if (a_run.addressIndices.empty())
 				return;
 			a_world.started = true;
@@ -934,6 +918,7 @@ namespace DCLF::Features::RayScene
 			}
 			if (!changed)
 				return;
+			a_world.cutStale = true;
 			DropLeft(a_world);
 			SortPending(a_world);
 		}
@@ -996,13 +981,11 @@ namespace DCLF::Features::RayScene
 			const auto wind = TreeWind::WindOf(a_commit);
 			// The distances are to the objects' bounds, and as old as the last measurement.
 			world.bodies.LetRest(*world.scene, wind.rows ? wind.reach + kMeasureStep : 0.0f, world.leaving, world.addressWrites);
-			world.bodies.Plan({ .device = resources->device, .resources = *resources, .commit = a_commit, .scene = *world.scene, .completed = g.completed->load(std::memory_order_acquire), .dropEvery = DropEvery(), .eye = { eye.x, eye.y, eye.z }, .wind = wind, .lowered = FrameGlobals::Current().technique.highDetailRange }, run, world.addressWrites);
+			world.bodies.Plan({ .device = resources->device, .resources = *resources, .commit = a_commit, .scene = *world.scene, .completed = g.completed->load(std::memory_order_acquire), .dropEvery = DropEvery(), .eye = { eye.x, eye.y, eye.z }, .wind = wind, .lowered = FrameGlobals::Current().technique.highDetailRange }, run, world.leaving, world.addressWrites);
 			FollowPoseCheck(*resources, g.completed->load(std::memory_order_acquire));
 			PreparePoseCheck(*resources, run);
 			if (run->poses)
 				FrameValues::Get().AfterValues([run](const DrawnChanges& a_changes) { ChoosePoses(a_changes, run, *run->poses); });
-			if (Completed(world.bodiesEvicted) && world.bodies.MakeRoom(world.leaving, world.addressWrites))
-				world.bodiesEvicted = g.stamp;
 			std::uint32_t room = slots - std::min(slots, run->objectCount);
 			if (MostGrass()) {
 				TakeMeshes(a_commit, *resources, world, 0, kMaxGrassMeshes, &GrassMesh);
@@ -1012,6 +995,7 @@ namespace DCLF::Features::RayScene
 			TakeMeshes(a_commit, *resources, world, kFirstTreeLodMesh, kMaxTreeLodMeshes, &TreeLodMesh);
 			run->treeLod = PlanTreeLod(room);
 			world.limit = ArenaLimit() - std::max(world.bodies.PageBytes(), BodyReserve());
+			KeepNearest(world);
 			std::optional<Batch> batch;
 			Pick(a_commit, *resources, world, *run, execution->inputs, batch);
 			if (!world.leaving.structures.empty() || !world.leaving.positions.empty())
@@ -1206,7 +1190,7 @@ namespace DCLF::Features::RayScene
 		const bool out = std::any_of(world.batches.begin(), world.batches.end(), [](const auto& a_batch) { return a_batch.has_value(); });
 		census.settled = world.scene == g.adopted && world.scene && !out && !world.started && world.Measured() && !census.releasing &&
 		                 g.ended.expired() && census.bodies.proven + census.bodies.noRoom == census.bodies.objects &&
-		                 (census.overBudget || (!census.pending && !census.built));
+		                 (census.overBudget || world.noPlace || (!census.pending && !census.built));
 		return census;
 	}
 
