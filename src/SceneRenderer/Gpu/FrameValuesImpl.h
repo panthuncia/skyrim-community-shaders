@@ -42,6 +42,7 @@
 #include "Snapshot/Publication.h"
 #include "StallProbe.h"
 
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameStaging.h"
@@ -57,7 +58,6 @@
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/LoadHold.h"
-#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 #include "Simulation/Lane/Lane.h"
@@ -462,7 +462,7 @@ namespace SceneRenderer
 		{
 			std::uint64_t seq = 0;  // the sampling job's
 			SampleTimes times;
-			std::size_t rowCount = 0, paletteCount = 0, shadingCount = 0;           // the sampled arrays' sizes
+			std::size_t rowCount = 0, paletteCount = 0, shadingCount = 0;               // the sampled arrays' sizes
 			std::vector<std::pair<std::uint32_t, std::uint32_t>> rowRuns, shadingRuns;  // (first, count)
 			Blend::PlainBuffer<BindlessPlacement> rows;
 			std::vector<RowPrevious> rowModes;  // by element of rows, like rowClocks

@@ -746,8 +746,7 @@ namespace SceneRenderer
 			}
 		}
 		// The drawn rows take the previous transform the last render drew, so a repeated snapshot draws without motion and a render after skipped
-		// updates moves from what was really drawn. That goes for a row that keeps its last sample too: the sample's own previous transform is an
-		// old step. LOD keeps its current transform.
+		// updates moves from what was really drawn. That goes for a row that keeps its last sample too. LOD keeps its current transform.
 		const bool drawnPrevious = source.transform ? a_listed.continued && !source.drawnIsWorld : own && !firstPerson && !classItem;
 		const auto mode = drawnPrevious ? kDrawnPrevious : kSampledPrevious;
 		const auto write = [&](std::uint32_t a_slot, const BindlessPlacement& a_row, RowTurn a_turn) {

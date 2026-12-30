@@ -719,7 +719,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 				// A palette that could not be read isn't compared.
 				if constexpr (std::is_same_v<W, PlacementWrite>)
 					if (const auto palette = a_bytes.subspan(value.turnRows * sizeof(Palette::value_type)); held->worldUpdated && !palette.empty() &&
-																									  (!held->values.palette || !std::ranges::equal(std::as_bytes(std::span(*held->values.palette)), palette)))
+																											(!held->values.palette || !std::ranges::equal(std::as_bytes(std::span(*held->values.palette)), palette)))
 						differs += " has another palette";
 				if (differs.empty())
 					return;
