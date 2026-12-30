@@ -240,12 +240,11 @@ namespace DCLF::Features::Fades
 			return std::span<const std::uint8_t>(animatedCounts.data(), a_list.rows.size());
 		}
 
-		/** @brief FadeStateCS's FadeMilestone. The engine still fades a root that is not owned, so each of 32 fade steps is a milestone there. */
-		std::uint32_t Milestone(const FadeNodeState& a_state, std::uint32_t a_rootBits)
+		/** @brief FadeStateCS's FadeMilestone. */
+		std::uint32_t Milestone(const FadeNodeState& a_state)
 		{
 			const std::uint32_t fade = a_state.currentFade <= 0.0f ? 0u : (a_state.currentFade >= 1.0f ? 2u : 1u);
-			const std::uint32_t step = fade == 1u && !(a_rootBits & kFadeRootEntryOwned) ? std::min(static_cast<std::uint32_t>(a_state.currentFade * 32.0f), 31u) : 0u;
-			return fade | ((a_state.levels & 0xFu) << 2) | (((a_state.levels >> 12) & 0x7u) << 6) | (step << 9);
+			return fade | ((a_state.levels & 0xFu) << 2) | (((a_state.levels >> 12) & 0x7u) << 6);
 		}
 		// Milestone never returns this, so the next milestone always differs.
 		constexpr std::uint32_t kNoMilestone = ~0u;
@@ -340,7 +339,7 @@ namespace DCLF::Features::Fades
 			// A new listing always writes its first update, since the engine may have stepped the node after the seed was read.
 			if (last.first != a_row.generation)
 				last = { a_row.generation, kNoMilestone };
-			const std::uint32_t milestone = Milestone(a_state, a_row.bits);
+			const std::uint32_t milestone = Milestone(a_state);
 			if (last.second != milestone)
 				a_context.events.push_back({ .root = a_root,
 					.generation = a_row.generation,

@@ -48,7 +48,7 @@ namespace Snapshot::Holders
 		// Game side, in End(World), before the render side can see the end.
 		GameTickets,          // the game ticket and the recent tickets, which keep the world's scenes and frames
 		FrameViewGame,        // the frame view's game half
-		EntryOwnership,       // what the handoff owns
+		OwnedTrees,           // the trees taken off the tree manager's animation list
 		SceneFragment,        // on the post
 		IndirectDrawsWrites,  // the indirect draws' game-side writes
 		FrameValues,          // the plans and the chain

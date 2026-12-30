@@ -180,7 +180,7 @@ namespace DCLF::Features::Fades
 
 	void InstallEarlyHooks()
 	{
-		// The entry ownership will not install without NoteRootStatesInstalled.
+		// InstallUpdateEntry fails without NoteRootStatesInstalled.
 		SceneWriter::FollowCall(SWF_HOOK_FADE_SNAP, &OnFadeSnap, SWF_PHASE_POST);
 		SceneWriter::Follow(SWF_EVENT_WRITTEN, &OnFadeWritten);
 		SceneWriter::FollowCall(SWF_HOOK_FADE_SET_LOD_TYPE, &OnFadeLodType, SWF_PHASE_POST);

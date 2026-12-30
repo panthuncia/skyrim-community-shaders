@@ -14,7 +14,7 @@ namespace SceneRenderer::Api
 	class CullBindingSelect;
 
 	/**
-	 * @brief The main camera's cull input. One registration only: without it DCLF owns no scene entry (Handoff/EntryOwnership).
+	 * @brief The main camera's cull input. One registration only: without it DCLF does not start.
 	 *
 	 * - noProgram: the program for a root culled by the frustum alone, and for a root without a node.
 	 * - programsVersion: render thread, per depth commit. Changes whenever judge's answers may have.

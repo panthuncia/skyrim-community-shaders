@@ -17,13 +17,6 @@ namespace RE
 
 namespace SceneRenderer::Api
 {
-	class OwnedRootsChange
-	{
-	public:
-		const std::vector<const RE::NiAVObject*>& left;
-		const std::vector<const RE::NiAVObject*>& joined;
-	};
-
 	// Where an engine channel's drain puts its keys: the pass's batch, a load screen's named keys, or nowhere.
 	class KeySink
 	{
@@ -69,13 +62,13 @@ namespace SceneRenderer::Extensions
 	// Any thread, in a feature's own writer's hook after the write. A null key is dropped.
 	void PushReservedMove(const void* a_key, Api::MoveReach a_reach);
 
-	// Main thread, at install. Owned-roots observers are called only once it is installed.
-	void NoteEntryOwnershipInstalled();
-	bool EntryOwnershipInstalled();
-	// The entry ownership's calls, each to every owned-roots observer in order.
-	void OwnedRootsChanged(const Api::OwnedRootsChange& a_change);
-	void OwnedRootsUpdateEntry();
-	void OwnedRootsAfterWrites();
+	// Main thread, before InstallFeatures. The update entry's writes need the main walk's and the root states' hooks. Without them it is not
+	// installed, and no owned-roots observer is taken.
+	void InstallUpdateEntry();
+	bool UpdateEntryInstalled();
+	// Main thread at Main::Update's entry, where no animation job reads the flags. Writes the owned roots' kAccumulated, then calls the
+	// owned-roots observers.
+	void AtUpdateEntry();
 	// DCLF's main-camera verdicts as written at Main::Update's entry. Main thread, after that point. Reads no engine memory.
 	// Visible if none is written yet.
 	bool OwnedRootVerdict(const void* a_root);

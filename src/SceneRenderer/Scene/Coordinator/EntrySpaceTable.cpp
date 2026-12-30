@@ -28,7 +28,6 @@ namespace SceneRenderer::Scene
 			const std::vector<std::uint32_t>& geometryEntry;
 			const std::vector<std::int32_t>& geometrySlot;
 			const std::vector<std::uint8_t>& geometryVerdicts;
-			const std::vector<std::shared_ptr<const EntryCutPlan>>& plans;
 		};
 
 		/**
@@ -44,7 +43,6 @@ namespace SceneRenderer::Scene
 				s.entryNodes.resize(a_entries, nullptr);
 				s.entryVersion.resize(a_entries, 0);
 				s.entryGeometries.resize(a_entries);
-				s.entryPlans.resize(a_entries);
 				s.geometryNodes.resize(a_geometries, nullptr);
 				s.geometryEntry.resize(a_geometries, EntrySpace::kNone);
 				s.geometrySlot.resize(a_geometries, -1);
@@ -73,7 +71,6 @@ namespace SceneRenderer::Scene
 			for (const std::uint32_t e : a_moved) {
 				s.entryVersion[e] = e < capacity ? a_rows.version[e] : 0u;
 				const auto* root = e < capacity ? a_rows.nodes[e] : nullptr;
-				s.entryPlans[e] = e < capacity ? a_rows.plans[e] : nullptr;
 				if (!root) {
 					s.entryGeometries[e].clear();
 					continue;
@@ -123,7 +120,7 @@ namespace SceneRenderer::Scene
 			}
 			BringUp(a_spare,
 				CandidateRows{ a_source.entryNodes, a_source.entryVersion, a_source.entryGeometries, a_source.geometryNodes, a_source.geometryEntry, a_source.geometrySlot,
-					a_source.geometryVerdicts, a_source.entryPlans },
+					a_source.geometryVerdicts },
 				moved);
 			a_state.log = a_source.changes ? a_source.changes->log : 0;
 			a_state.generation = a_source.generation;
@@ -150,8 +147,6 @@ namespace SceneRenderer::Scene
 		std::fill(nodes.begin(), nodes.end(), nullptr);
 		for (auto& entry : geometries)
 			entry.clear();
-		for (auto& plan : plans)
-			plan.reset();
 		free.resize(nodes.size());
 		std::iota(free.rbegin(), free.rend(), 0u);
 		geometryIndex.clear();
@@ -196,7 +191,7 @@ namespace SceneRenderer::Scene
 				if (differs(e))
 					moved.push_back(e);
 		}
-		BringUp(s, CandidateRows{ nodes, version, geometries, geometryNodes, geometryEntry, geometrySlot, geometryVerdicts, plans }, moved);
+		BringUp(s, CandidateRows{ nodes, version, geometries, geometryNodes, geometryEntry, geometrySlot, geometryVerdicts }, moved);
 		if (owned.size() < capacity)
 			owned.resize(capacity);
 		for (const std::uint32_t e : moved) {

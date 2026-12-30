@@ -2,7 +2,6 @@
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeList.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWalk.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWind.h"
-#include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "Snapshot/Holders.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -12,6 +11,8 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
+#include "SceneRenderer/Extensions/RootStates.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -19,6 +20,8 @@
 #include <array>
 #include <atomic>
 #include <cstring>
+#include <span>
+#include <vector>
 
 namespace DCLF::Features::TreeWind::TreeAnimation
 {
@@ -50,6 +53,8 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 		std::atomic<std::uint32_t> held{ 0 };
 
 		ankerl::unordered_dense::map<const RE::NiAVObject*, RE::NiPointer<RE::NiAVObject>> ownedTrees;
+		// The fade roots as last followed, by root slot. Keys only.
+		std::vector<const void*> followedRoots;
 		bool running = false;
 		struct WrittenResult
 		{
@@ -148,6 +153,65 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 			stats.takenOffAgain += TakeOff(AnimationList(a_manager), take);
 			lock.Unlock();
 		}
+
+		/** @brief Left is applied first, so a root in both stays owned. */
+		void UpdateOwned(const std::vector<const RE::NiAVObject*>& a_left, const std::vector<const RE::NiAVObject*>& a_joined)
+		{
+			// It may be dead, so it is matched by key alone.
+			for (const auto* root : a_left)
+				if (const auto it = ownedTrees.find(root); it != ownedTrees.end()) {
+					EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(it->second)));
+					ownedTrees.erase(it);
+				}
+			// Alive because the installed tables hold it.
+			for (const auto* root : a_joined)
+				if (Engine::RttiIs(root, "BSTreeNode"))
+					ownedTrees.try_emplace(root, RE::NiPointer<RE::NiAVObject>(const_cast<RE::NiAVObject*>(root)));
+			for (const auto* root : a_left)
+				owned.erase(root);
+			for (const auto* root : a_joined)
+				owned.insert(root);
+			auto* manager = Manager();
+			DrainAdds(manager);
+			++stats.syncs;
+			if (!manager)
+				return;
+			std::vector<RE::NiAVObject*> putBack;
+			ankerl::unordered_dense::set<const RE::NiAVObject*> take(a_joined.begin(), a_joined.end());
+			auto& lock = Lock(manager);
+			lock.Lock();
+			auto& list = AnimationList(manager);
+			for (const auto* root : a_left)
+				if (const auto it = owned.contains(root) ? detached.end() : detached.find(root); it != detached.end()) {
+					list.push_back(it->second);
+					putBack.push_back(it->second);
+					detached.erase(it);
+				}
+			held.store(static_cast<std::uint32_t>(detached.size()), std::memory_order_relaxed);
+			if (!take.empty())
+				stats.takenOff += TakeOff(list, take);
+			lock.Unlock();
+			stats.putBack += putBack.size();
+		}
+
+		void FollowRoots(std::span<const void* const> a_nodes)
+		{
+			std::vector<const RE::NiAVObject*> left, joined;
+			for (std::size_t r = 0, end = std::max(a_nodes.size(), followedRoots.size()); r < end; ++r) {
+				const void* const was = r < followedRoots.size() ? followedRoots[r] : nullptr;
+				const void* const is = r < a_nodes.size() ? a_nodes[r] : nullptr;
+				if (was == is)
+					continue;
+				if (was)
+					left.push_back(static_cast<const RE::NiAVObject*>(was));  // lifetime-ok: a key
+				if (is)
+					joined.push_back(static_cast<const RE::NiAVObject*>(is));  // lifetime-ok: the installed tables hold it
+			}
+			if (left.empty() && joined.empty())
+				return;
+			followedRoots.assign(a_nodes.begin(), a_nodes.end());
+			UpdateOwned(left, joined);
+		}
 	}
 
 	void Install()
@@ -166,50 +230,19 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 		return ownedTrees.size();
 	}
 
-	void UpdateOwned(const std::vector<const RE::NiAVObject*>& a_left, const std::vector<const RE::NiAVObject*>& a_joined)
+	void AtUpdateEntry()
 	{
 		if (!installed)
 			return;
-		// It may be dead, so it is matched by key alone.
-		for (const auto* root : a_left)
-			if (const auto it = ownedTrees.find(root); it != ownedTrees.end()) {
-				EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(it->second)));
-				ownedTrees.erase(it);
-			}
-		// Alive because the cut's snapshot holds it.
-		for (const auto* root : a_joined)
-			if (Engine::RttiIs(root, "BSTreeNode"))
-				ownedTrees.try_emplace(root, RE::NiPointer<RE::NiAVObject>(const_cast<RE::NiAVObject*>(root)));
-		for (const auto* root : a_left)
-			owned.erase(root);
-		for (const auto* root : a_joined)
-			owned.insert(root);
-		auto* manager = Manager();
-		DrainAdds(manager);
-		++stats.syncs;
-		if (!manager)
-			return;
-		std::vector<RE::NiAVObject*> putBack;
-		ankerl::unordered_dense::set<const RE::NiAVObject*> take(a_joined.begin(), a_joined.end());
-		auto& lock = Lock(manager);
-		lock.Lock();
-		auto& list = AnimationList(manager);
-		for (const auto* root : a_left)
-			if (const auto it = owned.contains(root) ? detached.end() : detached.find(root); it != detached.end()) {
-				list.push_back(it->second);
-				putBack.push_back(it->second);
-				detached.erase(it);
-			}
-		held.store(static_cast<std::uint32_t>(detached.size()), std::memory_order_relaxed);
-		if (!take.empty())
-			stats.takenOff += TakeOff(list, take);
-		lock.Unlock();
-		stats.putBack += putBack.size();
+		const auto& tables = Scene::FrameView::Get().AcceptedTables();
+		FollowRoots(tables ? Extensions::RootListOf(*tables).nodes : std::span<const void* const>{});
+		running = true;
 	}
 
-	void AtUpdateEntry()
+	void EndWorld()
 	{
-		running = true;
+		if (installed)
+			FollowRoots({});
 	}
 
 	void BeforeListLoop(std::byte* a_manager)
@@ -271,14 +304,12 @@ namespace DCLF::Features::TreeWind
 {
 	namespace
 	{
-		[[maybe_unused]] const bool g_treeAnimationHolders = Snapshot::Holders::Register({ .name = "DCLF.TreeAnimation.OwnedTrees", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = TreeAnimation::OwnedCount() }; }, .holds = "a tree node DCLF animates, held while owned", .end = &SceneRenderer::EntryOwnership::EndWorld, .order = Snapshot::Holders::EndOrder::EntryOwnership });
-
-		void RootsChanged(const Api::OwnedRootsChange& a_change) { TreeAnimation::UpdateOwned(a_change.left, a_change.joined); }
+		[[maybe_unused]] const bool g_treeAnimationHolders = Snapshot::Holders::Register({ .name = "DCLF.TreeAnimation.OwnedTrees", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = TreeAnimation::OwnedCount() }; }, .holds = "a tree node DCLF animates, held while owned", .end = &TreeAnimation::EndWorld, .order = Snapshot::Holders::EndOrder::OwnedTrees });
 	}
 
 	void RegisterAnimation(Api::InstallContext& a_context)
 	{
-		if (a_context.RegisterOwnedRootsObserver({ .changed = &RootsChanged, .updateEntry = &TreeAnimation::AtUpdateEntry }))
+		if (a_context.RegisterOwnedRootsObserver({ .updateEntry = &TreeAnimation::AtUpdateEntry }))
 			TreeAnimation::Install();
 		TreeList::Install();
 		TreeWalk::Install();

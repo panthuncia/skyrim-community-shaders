@@ -82,7 +82,7 @@ namespace SceneRenderer
 			std::uint32_t passedFrame = 0;                 // the newest frame a write pass was made for
 			bool restarted = false;                        // the verdicts began again since that pass
 			std::shared_ptr<const EntrySpace> candidates;  // the snapshot entryMembers indexes into
-			// Per root slot: class as last judged (0 not written, 1 owned, 2 wide: DCLF may not draw all of it), node, and object slots.
+			// Per root slot: class as last judged (0 not written, 1 listed), node, and object slots.
 			std::vector<std::uint8_t> rootClass;
 			std::vector<const void*> rootNode;
 			std::vector<std::vector<std::uint32_t>> rootMembers;
@@ -303,7 +303,7 @@ namespace SceneRenderer
 					readback.rootWritten[a_root] = Readback::kWrittenNone;
 			} else {
 				const auto& row = rootList.rows[a_root];
-				rootClass = (row.bits & kFadeRootEntryOwned) ? 1 : 2;
+				rootClass = 1;
 				bool visible = a_pass.cutPending;
 				const bool listed = a_root < readback.roots.size() && readback.roots[a_root].generation == row.generation && readback.roots[a_root].known;
 				if (!visible)
@@ -348,7 +348,7 @@ namespace SceneRenderer
 			}
 		}
 
-		/** @brief A drawn object's class (1 owned, 2 wide) and the root it writes through. */
+		/** @brief A drawn object's class (1 under a listed fade root, 2 under a plain entry) and the root it writes through. */
 		struct ObjectClass
 		{
 			std::uint8_t objectClass = 0;
@@ -422,7 +422,7 @@ namespace SceneRenderer
 			IndexObject(decode, a_object, geometry, drawn, root);
 			auto [objectClass, rootNode, entry, entryOf] = ClassifyObject(a_pass, a_object, geometry, drawn, root);
 			ListUnderEntry(a_pass, a_object, entryOf);
-			// A wide geometry DCLF does not draw in the main view (engine residue, shadow-only) keeps the engine cull's bit.
+			// Under a plain entry a geometry DCLF does not draw in the main view (such as a shadow-only one) keeps its bit.
 			std::uint8_t share = 0;
 			if (objectClass == 2 && a_object < tables.objects.size() &&
 				(!(tables.objects[a_object].flags & kObjectMember) || (tables.objects[a_object].flags & (kObjectNoBindings | kObjectShadowOnly | kObjectFree)))) {

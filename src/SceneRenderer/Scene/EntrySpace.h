@@ -12,23 +12,6 @@ namespace SceneRenderer
 {
 	struct EntrySpaceChanges;
 
-	/** @brief What is under an entry, from the mirror (EntryOwnership::PlanFromMirror). EntryOwnership splices it into its cut. */
-	struct EntryCutPlan
-	{
-		struct Member
-		{
-			const RE::BSGeometry* geometry = nullptr;
-			bool ours = false;                             // DCLF draws it in the main view
-			std::int32_t object = -1;                      // -1 for none
-			std::uint32_t switchBegin = 0, switchEnd = 0;  // into switchPaths: the switches above it, each with the child on its path
-		};
-		std::uint8_t plan = 0;  // EntryOwnership::EntryPlan
-		std::vector<Member> members;
-		std::vector<std::pair<const RE::NiSwitchNode*, std::int32_t>> switchPaths;
-		std::vector<const RE::NiSwitchNode*> switches;
-		const char* rejectReason = nullptr;  // a static string
-	};
-
 	/**
 	 * @brief The entries DCLF could have whole: every tracked geometry under one is a table object or never draws into a shadow map.
 	 * Immutable once published, any thread. Indices are stable while an entry is a candidate, and each change takes a session-unique
@@ -54,7 +37,6 @@ namespace SceneRenderer
 		std::vector<std::int32_t> geometrySlot;
 		// Eligibility::OwnVerdict.
 		std::vector<std::uint8_t> geometryVerdicts;
-		std::vector<std::shared_ptr<const EntryCutPlan>> entryPlans;
 		// Null for a snapshot no table published.
 		std::shared_ptr<const EntrySpaceChanges> changes;
 

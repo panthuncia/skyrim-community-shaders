@@ -414,7 +414,7 @@ namespace DCLF::Features::Fades
 
 	void RegisterWriters(Api::InstallContext& a_context)
 	{
-		// The last observer, so the tables publish after the others' updateEntry. Without the entry ownership no hooks go in.
+		// The last observer, so the tables publish after the others' updateEntry. Without the update entry no hooks go in.
 		if (!a_context.RegisterOwnedRootsObserver({ .updateEntry = &WriteFadeWriters }))
 			return;
 		InstallWriterHooks();

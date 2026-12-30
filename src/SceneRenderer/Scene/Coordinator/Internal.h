@@ -12,7 +12,6 @@
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
-#include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "SceneRenderer/Scene/EntrySpace.h"

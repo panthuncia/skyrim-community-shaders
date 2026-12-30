@@ -64,7 +64,7 @@ namespace SceneRenderer::Extensions
 	// Null without a producer.
 	const Api::RootStatesContribution* RootStates();
 
-	// Main thread, from the producer's early hooks, before InstallFeatures. The entry ownership requires them.
+	// Main thread, from the producer's early hooks, before InstallFeatures. InstallUpdateEntry requires them.
 	void NoteRootStatesInstalled();
 	bool RootStatesInstalled();
 

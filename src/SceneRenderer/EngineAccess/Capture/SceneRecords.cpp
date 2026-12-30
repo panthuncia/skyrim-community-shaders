@@ -106,10 +106,7 @@ namespace SceneRenderer::SceneCapture
 	void NodeRecord::Assign(const NodeRecord& a_o, std::uint32_t a_f)
 	{
 		CopyIf(a_f & kParent, parent, a_o.parent);
-		if (a_f & kRtti) {
-			rtti = a_o.rtti;
-			onVisible = a_o.onVisible;
-		}
+		CopyIf(a_f & kRtti, rtti, a_o.rtti);
 		if (a_f & kKind) {
 			kind = a_o.kind;
 			gate = a_o.gate;

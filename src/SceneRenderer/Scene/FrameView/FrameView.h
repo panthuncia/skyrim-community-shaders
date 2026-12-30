@@ -76,7 +76,7 @@ namespace SceneRenderer::Scene
 		static bool InGameHalf() { return t_gameHalf; }
 		/**
 		 * @brief Whether the caller reads the game half's state: inside the game half, or on the game thread while the render thread runs, for
-		 * the Main::Update hooks outside it (EntryOwnership::AtUpdateEntry, the tree list loop).
+		 * the Main::Update hooks outside it (Extensions::AtUpdateEntry, the tree list loop).
 		 */
 		static bool GameSide();
 		/**
@@ -141,8 +141,6 @@ namespace SceneRenderer::Scene
 		static bool CatchUpSwitch(RE::NiSwitchNode& a_switch);
 		/** @brief Game thread, in the game half. */
 		void CatchUpSwitches(const Scene::SwitchCatchUp& a_request);
-		/** @brief The switches are only keys. True when the caller must reread every switch. */
-		bool TakeSwitchChanges(std::vector<const RE::NiAVObject*>& a_out);
 		/**
 		 * @brief Nothing may walk the scene graph while this is true. A loading menu that a load's hold keeps open does not count: the load is
 		 * done, and the world's frames under it build the tables.
@@ -235,17 +233,6 @@ namespace SceneRenderer::Scene
 		}
 		/** @brief Game thread, in the game half. It reads only its own state, immutable publications, the log and messages. */
 		void BeginFrame();
-		std::uint8_t SetPhasesOf(std::int32_t a_object) const
-		{
-			const auto& phases = View().setPhases;
-			return a_object >= 0 && static_cast<std::size_t>(a_object) < phases.size() ? phases[a_object] : std::uint8_t{ 0 };
-		}
-		/** @brief Game thread, in the game half. */
-		void PostOwnedRoots(const std::vector<const void*>& a_roots)
-		{
-			// No wake: the frame's next pass takes it.
-			channels.ownedRootsPosted.Post(std::make_unique<std::vector<const void*>>(a_roots));
-		}
 		/** @brief How many held category captures pin each key. It tells DCLF's holds from the engine's. */
 		void CapturePinsOf(std::span<const void* const> a_keys, std::span<std::uint32_t> a_counts) const
 		{
@@ -326,9 +313,6 @@ namespace SceneRenderer::Scene
 		bool categoryCapturePending = false;
 		std::shared_ptr<const EntrySpace> frameEntryCandidates;
 		std::uint32_t frameTablesGeneration = 0;
-		std::vector<const RE::NiAVObject*> frameSwitchChanges;
-		bool frameSwitchResync = true;
-		bool switchResyncNext = false;  // EntryOwnership rereads every switch from the next frame start
 		// Pushed at the game half's frame start, taken whole by the render thread's commits and the end of a world.
 		struct RetiredImports
 		{
@@ -353,7 +337,6 @@ namespace SceneRenderer::Scene
 		org::async::PublishedValue<const SetSnapshot> renderClaims;
 		// The last node the frames took. Null means the log's first.
 		org::async::PublicationLog<PublicationDeltas>::Node* deltasCursor = nullptr;
-		std::vector<std::vector<const RE::BSGeometry*>> installNotes;
 		bool installPending = false;
 		// Written by the game half, read from any thread.
 		org::async::PublishedValue<const SetSnapshot> frameClaims;

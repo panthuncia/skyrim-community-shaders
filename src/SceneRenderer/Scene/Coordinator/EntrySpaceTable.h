@@ -33,7 +33,6 @@ namespace SceneRenderer::Scene
 		std::vector<std::uint32_t> geometryEntry;
 		std::vector<std::int32_t> geometrySlot;
 		std::vector<std::uint8_t> geometryVerdicts;
-		std::vector<std::shared_ptr<const EntryCutPlan>> plans;
 		std::vector<std::uint32_t> geometryFree;
 		struct PoolTraits
 		{
@@ -81,8 +80,7 @@ namespace SceneRenderer::Scene
 		}
 		/** @brief Null a_dependents: not a candidate. a_geometry(geometry) gives a new geometry's object slot and own verdict. */
 		template <class Geometry>
-		void Set(const RE::NiAVObject* a_root, const std::vector<RE::BSGeometry*>* a_dependents, std::uint32_t& a_versions, Geometry&& a_geometry,
-			std::shared_ptr<const EntryCutPlan> a_plan = {});
+		void Set(const RE::NiAVObject* a_root, const std::vector<RE::BSGeometry*>* a_dependents, std::uint32_t& a_versions, Geometry&& a_geometry);
 		std::shared_ptr<const EntrySpace> Publish(std::uint32_t& a_generation, std::uint64_t a_publication,
 			const std::function<RE::NiPointer<RE::NiAVObject>(const RE::NiAVObject*)>& a_ownedRoot);
 		/** @brief The last Publish's a_publication is the first not to name them. */
@@ -103,8 +101,7 @@ namespace SceneRenderer::Scene
 	};
 
 	template <class Geometry>
-	void EntrySpaceTable::Set(const RE::NiAVObject* a_root, const std::vector<RE::BSGeometry*>* a_dependents, std::uint32_t& a_versions, Geometry&& a_geometry,
-		std::shared_ptr<const EntryCutPlan> a_plan)
+	void EntrySpaceTable::Set(const RE::NiAVObject* a_root, const std::vector<RE::BSGeometry*>* a_dependents, std::uint32_t& a_versions, Geometry&& a_geometry)
 	{
 		const auto found = index.find(a_root);
 		if (!a_dependents && found == index.end())
@@ -120,7 +117,6 @@ namespace SceneRenderer::Scene
 			nodes.push_back(nullptr);
 			version.push_back(0);
 			geometries.emplace_back();
-			plans.emplace_back();
 		}
 		// A geometry listed again at its position keeps its index and map entry.
 		auto& list = geometries[e];
@@ -146,14 +142,12 @@ namespace SceneRenderer::Scene
 		++entriesWritten;
 		if (!a_dependents) {
 			list.clear();
-			plans[e].reset();
 			index.erase(found);
 			nodes[e] = nullptr;
 			free.push_back(e);
 			return;
 		}
 		nodes[e] = a_root;
-		plans[e] = std::move(a_plan);
 		index.insert_or_assign(a_root, e);
 		auto& previous = setPrevious;
 		previous.swap(list);

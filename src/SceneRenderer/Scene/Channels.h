@@ -105,8 +105,6 @@ namespace SceneRenderer::Scene
 		org::async::LatestSlot<AncestorMapInput> ancestorMapPosted;
 		// The game half's. The scene lane peeks at it and compares.
 		org::async::PublishedValue<const SharedBindings::ProjectedCapture> projectedPosted;
-		// Whole, latest wins.
-		org::async::LatestSlot<std::vector<const void*>> ownedRootsPosted;
 		// The passes run no live check then.
 		std::atomic<bool> loadingSeen{ false };
 		Retired<ScenePublication> retiredPublications;

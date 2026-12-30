@@ -118,7 +118,7 @@ DCLF is persistent. Once a frame has installed claims, no later frame withdraws 
 
 ### Main::Update's entry
 
-All writes to the engine's scene happen at the entry of `Main::Update` (`EntryOwnership::AtUpdateEntry`). At that point the last update's jobs have ended and this
+All writes to the engine's scene happen at the entry of `Main::Update` (`Extensions::AtUpdateEntry`). At that point the last update's jobs have ended and this
 one's have not begun, so no animation job runs beside the writes. In order: the `kAccumulated` bits, room visibility, the fades, then the actors'
 animation stamp. The order is declared in `SceneRenderer/Api/EngineEvents.h`.
 
@@ -515,9 +515,9 @@ The engine's game code still reads results of its renderer: whether an object wa
 The menu's choice of pipeline (`PipelineSetting` in `SceneRenderer/Settings/Toggles.h`) is a setting that a frame revision adopts. The graph conditions made there follow it, and frames keep their graphs until a
 scene recorded on the new ones is adopted. So nothing disappears during a change. Culling is not a setting: `CS_DCLF_CULL` holds for the session.
 
-### The entries DCLF has whole
+### The owned roots
 
-`EntryOwnership` (`SceneRenderer/Handoff/EntryOwnership.h`) knows for each reference's root whether DCLF draws everything it shows. For those DCLF writes what the engine's cull would have left on the nodes.
+DCLF owns every fade root it lists (`Features/Fades/FadeRoots.h`). At `Main::Update`'s entry it writes what the engine's cull would have left on their nodes: `kAccumulated`, the fade, and the tree manager's cull result.
 
 ### kAccumulated from visibility events
 
@@ -856,7 +856,7 @@ In the engine the tree manager advances each tree's clock, and `SetupGeometry` m
 
 #### Owned trees off the tree manager's animation list
 
-DCLF takes the trees it draws off the tree manager's animation list. They stay on the tree list, because its loop also selects LOD levels and updates the bones
+DCLF takes the trees among its owned roots off the tree manager's animation list. They stay on the tree list, because its loop also selects LOD levels and updates the bones
 that DCLF's draws read. `Features/TreeWind/TreeAnimation.h` says how.
 
 #### NPC faces: positions published by the engine's own writer

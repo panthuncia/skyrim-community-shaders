@@ -219,8 +219,8 @@ namespace SceneRenderer::Scene
 
 	bool Coordinator::DeltasPending() const
 	{
-		return !publicationJoined.empty() || placementPlanReady || !placementPlansHeld.empty() || !shadingNamed.empty() ||
-		       !componentSeedRequests.empty() || !switchesApplied.empty() || switchResync || !retiredImports.empty() ||
+		return placementPlanReady || !placementPlansHeld.empty() || !shadingNamed.empty() ||
+		       !componentSeedRequests.empty() || !retiredImports.empty() ||
 		       tables.ClassMemberChangesPending() || !componentDeltaRequests.empty();
 	}
 

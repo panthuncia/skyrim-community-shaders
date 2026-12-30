@@ -79,7 +79,7 @@ namespace SceneRenderer::Extensions
 	// Null without an input.
 	const Api::MainCullInputContribution* MainCullInput();
 
-	// Main thread, from a feature's early hooks: the main walk's hook is in, which the entry ownership's install requires.
+	// Main thread, from a feature's early hooks: the main walk's hook is in, which InstallUpdateEntry requires.
 	void NoteMainWalkInstalled();
 	bool MainWalkInstalled();
 

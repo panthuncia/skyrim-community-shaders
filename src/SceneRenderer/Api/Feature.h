@@ -53,7 +53,7 @@ namespace SceneRenderer::Api
 		virtual void RegisterFrameBinding(const FrameBinding& a_binding) = 0;
 		virtual void RegisterClassifyInput(const ClassifyInputContribution& a_input) = 0;
 		virtual void RegisterReportLines(const ReportLines& a_lines) = 0;
-		/** @brief Returns false, and never calls the observer, when the entry ownership failed to install. */
+		/** @brief Returns false, and never calls the observer, when the update entry's hooks are missing. */
 		virtual bool RegisterOwnedRootsObserver(const OwnedRootsObserver& a_observer) = 0;
 		virtual EngineChannelId RegisterEngineChannel(const EngineChannel& a_channel) = 0;
 		/** @brief Looks up a channel by name, from any feature. Pushes are dropped until every install has run. */

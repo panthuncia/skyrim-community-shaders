@@ -224,12 +224,9 @@ namespace SceneRenderer
 		std::uint64_t eventNs = 0;
 		std::uint32_t eventFrame = 0;
 		std::uint64_t stamp = 0;  // at its pass's start, so the frame side can let go of an ended world's
-		std::vector<const RE::BSGeometry*> joined;
 		std::vector<std::shared_ptr<const PlacementPlan>> plans;
 		std::vector<ShadingItem> shading;
 		std::vector<std::vector<FadeSeedItem>> componentSeeds;  // by Api::CoordinatorComponentId
-		std::vector<const RE::NiAVObject*> switches;
-		bool switchResync = false;
 		std::vector<std::shared_ptr<const void>> retiredImports;
 		std::array<std::vector<Api::ClassMemberChange>, Extensions::kPublishedEntryClasses> classMembers;
 		std::vector<std::vector<std::shared_ptr<const void>>> componentDeltas;

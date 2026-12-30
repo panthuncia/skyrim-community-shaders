@@ -29,7 +29,6 @@ cbuffer FadeStateConstants : register(b0)
 }
 
 static const uint kNoObject = 0xFFFFFFFFu;         // Mirrors Fades::kNoObject
-static const uint kFadeRootEntryOwned = 1u << 19;  // Mirrors kFadeRootEntryOwned
 static const uint kFadeRootMapHiddenShift = 18;    // Mirrors kFadeRootMapHiddenShift
 static const uint kFadeEventHeaderWords = 4;       // Mirrors kFadeEventHeaderWords
 static const uint kFadeEventWords = 8;             // Mirrors kFadeEventWords
@@ -102,12 +101,11 @@ bool FrustumInView(float3 a_centre, float a_radius, uint a_rootBits)
 }
 
 // What the write-back is told of, since the engine reads the root's node: 0 faded out, 1 fading, 2 faded in, plus the LOD level and
-// transition. A root DCLF does not own as a whole entry also reports each of 32 fade steps.
-uint FadeMilestone(FadeNodeState a_state, uint a_rootBits)
+// transition.
+uint FadeMilestone(FadeNodeState a_state)
 {
 	const uint fade = a_state.CurrentFade <= 0.0 ? 0u : (a_state.CurrentFade >= 1.0 ? 2u : 1u);
-	const uint step = fade == 1u && (a_rootBits & kFadeRootEntryOwned) == 0u ? min(uint(a_state.CurrentFade * 32.0), 31u) : 0u;
-	return fade | ((a_state.Levels & 0xFu) << 2) | (((a_state.Levels >> 12) & 0x7u) << 6) | (step << 9);
+	return fade | ((a_state.Levels & 0xFu) << 2) | (((a_state.Levels >> 12) & 0x7u) << 6);
 }
 
 // Appends an event when the milestone changed. One that does not fit is tried again next frame.
@@ -121,7 +119,7 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	// A new listing always writes its first update. The engine may still step the node after the seed was copied from it.
 	if (last.x != a_root.Generation)
 		last = uint2(a_root.Generation, 0xFFFFFFFFu);
-	const uint milestone = FadeMilestone(a_state, a_root.Bits);
+	const uint milestone = FadeMilestone(a_state);
 	const bool report = last.y != milestone;
 	uint2 next = uint2(a_root.Generation, milestone);
 	if (report) {

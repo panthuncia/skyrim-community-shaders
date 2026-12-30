@@ -13,7 +13,6 @@ namespace SceneRenderer::Scene
 		// A changed signature moves the generation.
 		ankerl::unordered_dense::map<const RE::NiAVObject*, std::uint64_t> ownSignature;
 		std::vector<const RE::NiAVObject*> entriesDirty;
-		ankerl::unordered_dense::set<const RE::NiAVObject*> entriesForced;  // an attach or detach changed their subtree
 		std::shared_ptr<const EntrySpace> entryCandidates;
 		std::uint32_t entryCandidatesGeneration = 0;
 		EntrySpaceTable entryTable;

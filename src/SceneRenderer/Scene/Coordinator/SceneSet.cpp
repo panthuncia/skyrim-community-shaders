@@ -157,8 +157,6 @@ namespace SceneRenderer::Scene
 				NoteSetPhases(was);
 			}
 		if (is) {
-			if ((a_phases & kSetMain) && (!(before & kSetMain) || was != is))
-				publicationJoined.push_back(is);
 			setMemberSlot.insert_or_assign(is, a_slot);
 			setBuilding->phases.insert_or_assign(is, a_phases);
 			NoteSetPhases(is);
@@ -378,7 +376,6 @@ namespace SceneRenderer::Scene
 			setCursor.Restart(tablesGeneration);
 			setGeometry.assign(objects, nullptr);
 			setMemberSlot.clear();
-			publicationJoined.clear();
 			setBuilding->phases.clear();
 			setPhaseLog.Invalidate();
 			setSnapshotDirty = true;
@@ -663,8 +660,7 @@ namespace SceneRenderer::Scene
 		DCLF_ZONE("CS.DCLF.Scene.PublishScene");
 		// A pass whose only changes are frame deltas publishes the last tables again, and the snapshot builder reposts the last snapshot.
 		bool deltasOnly = publishedKey && !publishForced && publishedTables && !setSnapshotDirty &&
-		                  publicationJoined.empty() &&
-		                  componentSeedRequests.empty() && switchesApplied.empty() && !switchResync && !tables.ClassMemberChangesPending() &&
+		                  componentSeedRequests.empty() && !tables.ClassMemberChangesPending() &&
 		                  componentDeltaRequests.empty() && CurrentPublishKey() == publishedKey;
 		const bool claimsMoved = PublishClaims();
 		CheckClaimsDrawable();
@@ -720,7 +716,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::TakeDeltas(PublicationDeltas& a_deltas)
 	{
-		a_deltas.joined = std::exchange(publicationJoined, {});
 		for (auto& held : placementPlansHeld)
 			a_deltas.plans.push_back(std::move(held));
 		placementPlansHeld.clear();
@@ -728,9 +723,6 @@ namespace SceneRenderer::Scene
 			a_deltas.plans.push_back(std::exchange(placementPlanReady, nullptr));
 		a_deltas.shading = std::exchange(shadingNamed, {});
 		a_deltas.componentSeeds = std::exchange(componentSeedRequests, {});
-		// No cap, since EntryOwnership reads them all only on a full walk.
-		a_deltas.switches = std::exchange(switchesApplied, {});
-		a_deltas.switchResync = std::exchange(switchResync, false);
 		a_deltas.retiredImports = std::exchange(retiredImports, {});
 		for (std::size_t c = 0; c < a_deltas.classMembers.size(); ++c)
 			a_deltas.classMembers[c] = std::exchange(tables.classMembers[c].changes, {});
@@ -763,12 +755,7 @@ namespace SceneRenderer::Scene
 	void Coordinator::TakeCoordinatorInputs()
 	{
 		DCLF_ZONE("CS.DCLF.Scene.TakeCoordinatorInputs");
-		// Order matters. The journaled families' sent epochs first, then the owned roots, which force a publication.
 		tables.families.TakeSent();
-		if (const auto roots = channels.ownedRootsPosted.Take()) {
-			ComponentsAdmitted(*roots);
-			publishForced = true;
-		}
 		// A scene that stands still publishes nothing, so it would never bring what was just asked for.
 		if (LoadHold::Active() && !publishedTracked)
 			publishForced = true;

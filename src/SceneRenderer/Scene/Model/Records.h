@@ -433,8 +433,6 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kFadeRootAlwaysDraw = 1u << 20;
 	inline constexpr std::uint32_t kFadeRootPreprocessed = 1u << 21;
 	inline constexpr std::uint32_t kFadeRootPreprocessHidden = 1u << 22;
-	// DCLF draws its every part (EntryOwnership). FadeStateCS alone owns its state, and the write-back gives the node the GPU's result.
-	inline constexpr std::uint32_t kFadeRootEntryOwned = 1u << 19;
 	// Under a node the world map hides. The main view skips it while FadeFrame::mapHides is 1.
 	inline constexpr std::uint32_t kFadeRootMapHiddenShift = 18;
 	inline constexpr std::uint32_t kFadeRootMapHidden = 1u << kFadeRootMapHiddenShift;
@@ -448,7 +446,7 @@ namespace SceneRenderer
 	// From the node's seed, and from the coordinator's row.
 	inline constexpr std::uint32_t kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBitsShift) | kFadeRootTreeThresholds | kFadeRootAlwaysDraw |
 	                                                   kFadeRootPreprocessed | kFadeRootPreprocessHidden;
-	inline constexpr std::uint32_t kFadeRootCoordinatorBits = kFadeRootTreeLod | kFadeRootMapHidden | kFadeRootEntryOwned | kFadeRootSeedOdd |
+	inline constexpr std::uint32_t kFadeRootCoordinatorBits = kFadeRootTreeLod | kFadeRootMapHidden | kFadeRootSeedOdd |
 	                                                          kFadeRootTypeMask | kFadeRootTyped;
 	inline constexpr std::size_t FadeSeedRow(std::uint32_t a_slot, std::uint32_t a_bits) { return 2ull * a_slot + ((a_bits & kFadeRootSeedOdd) ? 1u : 0u); }
 	/** @brief False without a seed of the row's generation. Must match FadeStateCS.hlsl's MergeSeed. */

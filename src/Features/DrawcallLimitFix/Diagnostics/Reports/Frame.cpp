@@ -38,9 +38,9 @@ namespace DCLF::Reports
 	void RenderThread(std::uint32_t a_frame)
 	{
 		Extensions::ReportLinesAt(Api::ReportPoint::RenderThread, a_frame);
-		EntryOwnershipLines(a_frame);
 		if (!Due(a_frame))
 			return;
+		Extensions::ReportLinesAt(Api::ReportPoint::OwnedRoots, a_frame);
 		LogLines(CpuPipelineLine());
 		const auto& draws = IndirectDraws::Get().GetStats();
 		if (draws.cullDrawn || draws.cullRejected || draws.cullOccluded) {

@@ -18,7 +18,7 @@ namespace SceneRenderer::Api
 
 	/**
 	 * @brief The producer of the fade roots' OnVisible state, which decides whether and how faded the objects under them draw. It lists the
-	 * roots in a table family and steps their states on the GPU. One contribution only: without it DCLF owns no scene entry.
+	 * roots in a table family and steps their states on the GPU. One contribution only: without it DCLF does not start.
 	 *
 	 * - view: any thread holding the tables. Never per object.
 	 * - test: per join, never per frame.

@@ -104,11 +104,9 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::UpdateEntryCandidates(bool a_full)
 	{
-		// A written candidate's plan, from the mirror. Structural events under an entry write it again (ApplyEvents).
 		const auto geometryOf = [this](const RE::BSGeometry* a_geometry) {
 			return std::pair{ FindObject(a_geometry), OwnVerdictOf(const_cast<RE::BSGeometry*>(a_geometry)) };
 		};
-		const auto planOf = [&](const RE::NiAVObject* a_root) { return EntryOwnership::Get().PlanFromMirror(mirror, a_root, geometryOf); };
 		if (a_full) {
 			entryTable.Reset(candidateVersions);
 			entryCandidateSet.clear();
@@ -153,23 +151,16 @@ namespace SceneRenderer::Scene
 				} else {
 					ownSignature.erase(root);
 				}
-				written = written || (candidate && entriesForced.contains(root));
-				if (written) {
-					const auto* dependents = candidate ? rootDependents.Find(root) : nullptr;
-					entryTable.Set(root, dependents, candidateVersions, geometryOf, dependents ? planOf(root) : nullptr);
-				}
+				if (written)
+					entryTable.Set(root, candidate ? rootDependents.Find(root) : nullptr, candidateVersions, geometryOf);
 			}
 			entriesDirty.clear();
-			entriesForced.clear();
 		}
 		WriteReleasedRoots(
 			entryTable, [this](const RE::BSGeometry* a_geometry) {
 				const auto it = tracked.find(const_cast<RE::BSGeometry*>(a_geometry));
 				return it != tracked.end() ? it->second.listedRoot : nullptr; },
-			[&](const RE::NiAVObject* a_root) {
-				const auto* dependents = rootDependents.Find(a_root);
-				entryTable.Set(a_root, dependents, candidateVersions, geometryOf, dependents ? planOf(a_root) : nullptr);
-			});
+			[&](const RE::NiAVObject* a_root) { entryTable.Set(a_root, rootDependents.Find(a_root), candidateVersions, geometryOf); });
 		if (entryTable.changed || !entryCandidates)
 			entryCandidates = entryTable.Publish(entryCandidatesGeneration, publicationSequence + 1, [this](const RE::NiAVObject* a_root) { return OwnedRoot(a_root); });
 		for (auto& root : entryTable.TakeRetiredRoots())

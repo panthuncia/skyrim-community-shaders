@@ -13,8 +13,5 @@ namespace SceneRenderer::Scene
 		std::vector<const void*> propertyChanged;
 		std::vector<RE::NiPointer<RE::NiAVObject>> nodeChanged;
 		ankerl::unordered_dense::set<const void*> switchesSelected;  // SceneMirror::TakeSwitchesSelected, for the next walk. Keys only
-		// With switchResync EntryOwnership must read them all.
-		std::vector<const RE::NiAVObject*> switchesApplied;
-		bool switchResync = true;
 	};
 }
