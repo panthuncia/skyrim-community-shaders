@@ -89,7 +89,7 @@ Paths are under `src/`.
 | Rows sampled per ticket and blended per render                                                    | `SceneRenderer/Gpu/FrameValues.{h,cpp}`                                   |
 | The hold after a load, until the scene is ready                                                   | `SceneRenderer/Render/LoadHold.{h,cpp}`                                   |
 | Tasks for the game thread, writes to engine state                                                 | `Utils/GameThread.{h,cpp}`                                                |
-| Checks of which thread touches what                                                               | `Utils/ThreadSide.{h,cpp}`, `Utils/ThreadOwned.h`                         |
+| Checks of which thread touches what                                                               | `Utils/ThreadSide.{h,cpp}`                                                |
 | The simulation lane and what it publishes                                                         | `Simulation/Lane/Lane.h`, `Simulation/Publication.h`                      |
 
 Three names that don't explain themselves:

@@ -13,7 +13,7 @@
 #include "Snapshot/PresentationTrack.h"
 #include "Snapshot/ShadowCameras.h"
 #include "State.h"
-#include "Utils/ThreadOwned.h"
+#include "Utils/ThreadSide.h"
 
 #include <algorithm>
 #include <cstring>
@@ -39,8 +39,9 @@ namespace DCLF
 
 		std::shared_ptr<const PlainLights>& AdoptedPlainLights()
 		{
-			static ThreadSide::OwnedBy<ThreadSide::Side::Render, std::shared_ptr<const PlainLights>> adopted("the point light table's plain lights");
-			return adopted.Get();
+			ThreadSide::ExpectRender("the point light table's plain lights");
+			static std::shared_ptr<const PlainLights> adopted;
+			return adopted;
 		}
 
 		/** @brief Blends the plain lights' positions on the bodies' clocks, so a light on an actor moves with it. Render thread. */
