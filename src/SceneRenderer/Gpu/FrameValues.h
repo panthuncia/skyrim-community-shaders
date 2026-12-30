@@ -4,7 +4,6 @@
 
 #include "SceneRenderer/Api/FrameValues.h"
 #include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
-#include "SceneRenderer/Gpu/ValuesChain.h"
 #include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include <array>
@@ -215,35 +214,21 @@ namespace SceneRenderer
 		template <class T>
 		struct Counts
 		{
-			T frames{ 0 }, sampled{ 0 }, settled{ 0 }, seeded{ 0 }, rowsChanged{ 0 }, skins{ 0 }, paletteRowsChanged{ 0 }, shadingSampled{ 0 }, shadingChanged{ 0 },
-				wetnessChanged{ 0 }, runs{ 0 }, bytes{ 0 }, sampleUs{ 0 }, uploadUs{ 0 }, maxTotalUs{ 0 };
-			T movers{ 0 }, roots{ 0 };
-			// Settling re-samples skipped between two main-only passes of one lane step.
-			T npcSettlesSkipped{ 0 };
+			T frames{ 0 }, runs{ 0 }, bytes{ 0 };
 			// Palettes from an actor's record while the plan held an older skin.
 			T unplannedSkins{ 0 };
 			// Palette blocks not sampled because the bone count changed before the plan did.
 			T waitingSkins{ 0 };
-			T plansApplied{ 0 }, planResets{ 0 }, planItems{ 0 };
-			// Rows and blocks a repeated render drew still, still blocks dropped because theirs was retired or reshaped, uploads that sent a later
-			// ticket's rows, and uploads that held them back. From here on, counts of rows and blocks are sums over uploads.
-			T stillRows{ 0 }, stillBlocks{ 0 }, staleBlocks{ 0 }, aheadUploads{ 0 }, heldBack{ 0 };
-			// Field values that waited for a row set's row, and rows past their buffer's version.
+			// Uploads that sent a later ticket's rows.
+			T aheadUploads{ 0 };
+			// Field values that waited for a row set's row, and rows past their buffer's version: sums over uploads.
 			T fieldsHeld{ 0 }, rowsPastVersion{ 0 };
-			// The presentation blend. Breaks drew a newest sample unblended.
-			T blendRows{ 0 }, blendBlocks{ 0 }, blendMade{ 0 }, blendBreaks{ 0 }, blendUs{ 0 };
-			// The rows under billboards.
-			T turnRows{ 0 }, turnComputed{ 0 }, turnUs{ 0 }, turnMaxUs{ 0 };
-			// The class blocks expanded per render. Skipped: copy and camera unchanged. Repeats: the render applied no new ticket.
-			T heldExpanded{ 0 }, heldExpandedRows{ 0 }, heldSkipped{ 0 }, heldRepeats{ 0 }, heldUs{ 0 };
 			// The scatter's staging: bytes reserved in the own regions, uploads sent whole because the runs outgrew the table, and uploads whose own
 			// region held the bound because the overflow was busy.
-			T stagingReserved{ 0 }, stagingWriteUs{ 0 }, wholeResends{ 0 }, overflowUploads{ 0 }, fullReservations{ 0 };
+			T stagingReserved{ 0 }, wholeResends{ 0 }, overflowUploads{ 0 }, fullReservations{ 0 };
 		};
 		struct Counters : Counts<std::uint64_t>
 		{
-			// Sampling jobs that had to wait for their table.
-			ValuesChain::Waits tableWaits;
 			std::uint64_t overflowBytes = 0;
 		};
 		Counters TakeCounters();

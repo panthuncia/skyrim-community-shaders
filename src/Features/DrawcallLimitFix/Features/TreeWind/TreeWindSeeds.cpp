@@ -112,7 +112,6 @@ namespace DCLF::Features::TreeWind
 				trees.resize(rows, TreeStatic{});
 				seeds.MarkRange(first, rows - first);
 			}
-			std::uint64_t seeded = 0;
 			if (input)
 				for (const auto& [at, row] : input->values) {
 					if (at >= trees.size())
@@ -124,9 +123,7 @@ namespace DCLF::Features::TreeWind
 						still[at] = listing;
 						stillChanged = true;
 					}
-					++seeded;
 				}
-			a_producer.NoteSeeded(seeded);
 		}
 
 		void Send(Api::FrameRowSetProducer& a_producer)

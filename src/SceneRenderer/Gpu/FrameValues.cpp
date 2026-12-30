@@ -107,11 +107,11 @@ namespace SceneRenderer
 			a_out[3] = ForwardSortOrdinal(index, ordered == fading);
 		}
 
-		/** @brief World, previousWorld and bound. Returns the turn of a geometry under billboards. */
+		/** @brief World and bound, at rest: a drawn row's previous world is what was drawn. Returns the turn of a geometry under billboards. */
 		PlacementRows::Turn SampleTransformHalf(const RE::BSGeometry& a_geometry, BindlessPlacement& a_out)
 		{
 			StoreTransform(a_geometry.world, a_out.world);
-			StoreTransform(DrawnPreviousWorld(a_geometry), a_out.previousWorld);
+			std::ranges::copy(a_out.world, a_out.previousWorld);
 			a_out.bound[0] = a_geometry.worldBound.center.x;
 			a_out.bound[1] = a_geometry.worldBound.center.y;
 			a_out.bound[2] = a_geometry.worldBound.center.z;
@@ -120,14 +120,10 @@ namespace SceneRenderer
 		}
 
 		/** @brief For the actor family's publishes, on the writer's thread. */
-		PlacementRows::Turn SampleTransformPublished(const RE::BSGeometry& a_geometry, BindlessPlacement& a_row, bool& a_moving, bool& a_drawnIsWorld)
+		PlacementRows::Turn SampleTransformPublished(const RE::BSGeometry& a_geometry, BindlessPlacement& a_row, bool& a_drawnIsWorld)
 		{
-			auto turn = SampleTransformHalf(a_geometry, a_row);
-			const auto& previous = DrawnPreviousWorld(a_geometry);
-			a_drawnIsWorld = &previous == &a_geometry.world;
-			// The engine's culls write the worlds below a billboard, so they say nothing of its motion.
-			a_moving = !turn && std::memcmp(&a_geometry.world, &previous, sizeof(RE::NiTransform)) != 0;
-			return turn;
+			a_drawnIsWorld = DrawnWithoutMotion(a_geometry);
+			return SampleTransformHalf(a_geometry, a_row);
 		}
 	}
 
@@ -146,23 +142,6 @@ namespace SceneRenderer
 		MakeRegistered();
 		WriterPublish::SetTransformSampler(&SampleTransformPublished);
 		ScenePublish::SetPlacementSampler(&SampleTransformPublished);
-	}
-
-	void FrameValues::Impl::WaitTurn(std::uint64_t a_chain)
-	{
-		// In kick order: each job builds on the rows the previous one left, and upload signals rise monotonically.
-		auto finished = chainDone.load(std::memory_order_acquire);
-		if (finished + 1 >= a_chain)
-			return;
-		ThreadSide::ReportRenderWait("the frame values jobs kicked before");
-		for (; finished + 1 < a_chain; finished = chainDone.load(std::memory_order_acquire))
-			chainDone.wait(finished, std::memory_order_acquire);
-	}
-
-	void FrameValues::Impl::EndTurn(std::uint64_t a_chain)
-	{
-		chainDone.store(a_chain, std::memory_order_release);
-		chainDone.notify_all();
 	}
 
 	FrameValues::FrameValues() :
@@ -188,7 +167,7 @@ namespace SceneRenderer
 			.holds = "a placement plan a sampling job reads (its engine references), or a root view mover",
 			.end = endWorld,
 			.order = H::EndOrder::FrameValues });
-		H::Register({ .name = "DCLF.FrameValues.ChainHeld", .bound = H::Bound::World, .side = H::Side::Any, .count = [] { return H::Count{ .items = Get().impl->chainHeld.load(std::memory_order_relaxed) }; }, .holds = "a kept mover or root, a written slot or item, or a settling item, as the chain's last turn left them", .end = endWorld, .order = H::EndOrder::FrameValues });
+		H::Register({ .name = "DCLF.FrameValues.ChainHeld", .bound = H::Bound::World, .side = H::Side::Any, .count = [] { return H::Count{ .items = Get().impl->chainHeld.load(std::memory_order_relaxed) }; }, .holds = "a kept mover or root, or a written slot or item, as the chain's last turn left them", .end = endWorld, .order = H::EndOrder::FrameValues });
 		return true;
 	}
 
@@ -316,14 +295,11 @@ namespace SceneRenderer
 			sample.blockGeneration = a_item.blockGeneration;
 			if (a_item.skinPartition && std::ranges::find(watched, a_item.skinPartition) != watched.end())
 				MeshReleaseWatch::NoteHolder(a_item.geometry, nullptr, a_item.skinPartition);
-			const float* current = nullptr;
-			const float* previous = nullptr;
-			if (!SceneRenderer::SkinPalettes::Sample(geometry, a_item.boneRows, current, previous))
+			const float* palette = nullptr;
+			if (!SceneRenderer::SkinPalettes::Sample(geometry, a_item.boneRows, palette))
 				return;
-			const auto* currentRows = reinterpret_cast<const PaletteRow*>(current);
-			const auto* previousRows = reinterpret_cast<const PaletteRow*>(previous);
-			sample.current.assign(currentRows, currentRows + a_item.boneRows);
-			sample.previous.assign(previousRows, previousRows + a_item.boneRows);
+			const auto* paletteRows = reinterpret_cast<const PaletteRow*>(palette);
+			sample.palette.assign(paletteRows, paletteRows + a_item.boneRows);
 			// Shared from the last sample's while the skin's bind is the same.
 			const auto* skin = geometry.GetGeometryRuntimeData().skinInstance.get();
 			if (const auto* data = skin ? skin->skinData.get() : nullptr; data && data->GetBoneCount() * 3 == a_item.boneRows) {  // lifetime-ok: as the palette update above
@@ -440,8 +416,6 @@ namespace SceneRenderer
 			if (value.slot != kNoObjectSlot)
 				job.shadingSlots = std::max<std::size_t>(job.shadingSlots, std::size_t(value.slot) + 1);
 		job.globals = a_globals;
-		job.mainOnly = Simulation::Lane::MainOnlyPass();
-		job.npcGeneration = job.mainOnly ? Simulation::NpcGeneration() : Snapshot::LaneStep{};
 		job.sim = kickBuilding ? kickBuilding->sim : nullptr;
 		// For the presentation blend: Main records' time is the snapshot's capture, Lane records' their step's lane time. None while the snapshot has
 		// Motion Interpolation off. The first-person anchor is taken either way, since those members are placed relative to it.
@@ -487,8 +461,7 @@ namespace SceneRenderer
 		// For the stall probe: this job's rows belong to the snapshot being built.
 		pending->snapshotId = StallProbe::On() ? kickId : 0;
 		// Its place in kick order first, then its two conditions, which may already hold.
-		s.chain.PushSampling(seq, [&s, pending](std::uint64_t a_chain) {
-			pending->job.chain = a_chain;
+		s.chain.PushSampling(seq, [&s, pending] {
 			if (pending->snapshotId)
 				pending->dispatchNs = Util::ClockNs();
 			// For a job that never reached RunSample's own release.
@@ -552,15 +525,14 @@ namespace SceneRenderer
 		}
 		const std::uint64_t seq = ++s.sampleSeq;
 		s.sampleKicked.store(seq, std::memory_order_release);
-		s.chain.PushSampling(seq, [&s, seq, unfinished = std::move(unfinished)](std::uint64_t a_chain) mutable {
-			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(::RenderGraph::Frame::DetachedScope(), "frame values world end", [&s, seq, a_chain, unfinished = std::move(unfinished)](const auto&) mutable {
-					s.WaitTurn(a_chain);
+		s.chain.PushSampling(seq, [&s, seq, unfinished = std::move(unfinished)]() mutable {
+			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(::RenderGraph::Frame::DetachedScope(), "frame values world end", [&s, seq, unfinished = std::move(unfinished)](const auto&) mutable {
 					s.ClearKept();
 					s.ClearWrittenSlots();
 					s.HandKeptSet();
 					EngineReleases::PushOwner(std::move(unfinished));
 					s.NoteSampleDone(seq);
-					s.EndTurn(a_chain);
+					s.chain.End();
 				}))
 				::RenderGraph::Fatal("Drawcall Limit Fix", "the frame values' world end was refused by DCLF's executor");
 		});
@@ -669,8 +641,7 @@ namespace SceneRenderer
 		// From here the job is certain to run: its dispatch cannot fail quietly.
 		job.cullPromise = Direct::TakeCullPromise();
 		auto upload = std::make_shared<Impl::Job>(std::move(job));
-		s.chain.PushUpload(a_ticketSample, [&s, upload](std::uint64_t a_chain) {
-			upload->chain = a_chain;
+		s.chain.PushUpload(a_ticketSample, [&s, upload] {
 			if (upload->kickNs)
 				upload->dispatchNs = Util::ClockNs();
 			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(::RenderGraph::Frame::DetachedScope(), "frame values", [&s, upload](const auto&) {
@@ -844,7 +815,6 @@ namespace SceneRenderer
 		auto* to = reinterpret_cast<std::uint64_t*>(static_cast<Counts<std::uint64_t>*>(&c));
 		for (std::size_t i = 0; i < sizeof(Live) / sizeof(std::uint64_t); ++i)
 			to[i] = from[i].exchange(0);
-		c.tableWaits = s.chain.TakeTableWaits();
 		c.overflowBytes = s.overflowSize.load(std::memory_order_relaxed);
 		return c;
 	}

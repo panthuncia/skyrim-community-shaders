@@ -205,14 +205,4 @@ namespace SceneRenderer::ScenePublish
 		else
 			a_all();
 	}
-
-	/**
-	 * @brief The write a row was last sampled from. Finding it again means the row rests: the engine's next update copied its world to its
-	 * previous world. Each row has its own, because two rows, or two jobs with one version, may read one write.
-	 */
-	struct SampledWrite
-	{
-		std::uint64_t write = 0;
-		bool Rests(std::uint64_t a_write) { return std::exchange(write, a_write) == a_write; }
-	};
 }

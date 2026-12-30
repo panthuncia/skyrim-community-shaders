@@ -70,8 +70,6 @@ namespace SceneRenderer
 		DCLF_ZONE("CS.DCLF.FrameValues");
 		using Step = StallProbe::ValuesStep;
 		BeginProbe(a_job);
-		WaitTurn(a_job.chain);
-		EndStep(Step::Turn);
 		// With one of the last render's views held, this job's first write would copy the whole array. That render's thread reads none until this job is
 		// done, since it kicked it.
 		renderRows.reset();
@@ -100,7 +98,6 @@ namespace SceneRenderer
 		// The game-side samples until the next upload open at the same floor.
 		for (std::size_t i = 0; i < a_job.registered.size(); ++i)
 			registered[i].sampleFloor = a_job.registered[i].oldestContentEpoch = HeldEpoch(a_job, kFrameValueBuffers + i);
-		const auto start = std::chrono::steady_clock::now();
 		try {
 			// Each upload opens its own builds, so what it applies and marks is a new content epoch that every version is sent.
 			OpenDrawnBuilds(drawnFloors);
@@ -108,23 +105,16 @@ namespace SceneRenderer
 			// Only forced early applies (kMaxStaged) can have sent a later ticket's rows than this render's.
 			if (drawn.applied > a_job.ticketSample)
 				++aheadUploads;
-			const std::uint64_t appliedSeq = drawn.applied;
 			ApplyStaged(a_job.ticketSample);
-			EndStep(Step::Apply);
-			if (!staged.empty())
-				++heldBack;
 			// The late copies' rows of the last upload go back to the plain rows in the versions that held them.
 			MarkLateDirty();
-			DrawStill();
-			EndStep(Step::Still);
+			EndStep(Step::Apply);
 			BlendDrawn(a_job);
 			EndStep(Step::Blend);
 			TurnDrawn(a_job);
 			EndStep(Step::Billboards);
 			NotifyPalettesDrawn(a_job);
 			const auto& out = drawn.rows.Get();
-			if (StallProbe::On())
-				MeasureDrawnBodies(a_job.seq, drawn.palettes.Get());
 			EndStep(Step::Probe);
 			StoreLiveSpheres(a_job, out);
 			EndStep(Step::Live);
@@ -139,7 +129,7 @@ namespace SceneRenderer
 			// The recorders wait for the culls, so the row set that starts them goes first.
 			SampleRenderSide(a_job, true);
 			EndStep(Step::Pools);
-			ExpandHeld(a_job, drawn.applied == appliedSeq);
+			ExpandHeld(a_job);
 			EndStep(Step::Held);
 			SampleRenderSide(a_job, false);
 			EndStep(Step::Pools);
@@ -153,7 +143,6 @@ namespace SceneRenderer
 			if (heldFields.empty())
 				settledSample.store(drawn.applied, std::memory_order_release);
 			EndStep(Step::Write);
-			uploadUs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
 		} catch (const std::exception& e) {
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame values {} failed: {}", a_job.seq, e.what()));
 		}
@@ -162,9 +151,6 @@ namespace SceneRenderer
 		// Always, from the CPU: the frame's scatters wait for it.
 		if (!a_job.timeline || !*a_job.timeline || (*a_job.timeline)->HostSignal(a_job.seq) != rhi::Result::Ok)
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame values {} could not signal the frame's wait; the GPU would wait for it forever", a_job.seq));
-		const auto total = std::exchange(pendingSampleUs, 0) +
-		                   static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
-		Util::AtomicMax(maxTotalUs, total);
 		++frames;
 		renderRows = drawn.rows.Shared();
 		renderPalettes = drawn.palettes.Shared();
@@ -176,7 +162,7 @@ namespace SceneRenderer
 			probed.sentKb = static_cast<std::uint32_t>((bytes.load(std::memory_order_relaxed) - bytesBefore) / 1024);
 		}
 		EndProbe();
-		EndTurn(a_job.chain);
+		chain.End();
 	}
 
 	namespace
@@ -233,18 +219,13 @@ namespace SceneRenderer
 			DCLF_ZONE("CS.DCLF.FrameValues.Send.Emit");
 			a_emit(a_view, from, sendTarget, sink);
 		}
-		QueueGathered(a_job, b, registered[a_pool].sent, a_contentEpoch);
+		QueueGathered(a_job, b, a_contentEpoch);
 	}
 
-	void FrameValues::Impl::QueueGathered(const Job& a_job, std::size_t a_buffer, Sent& a_sent, std::uint64_t a_contentEpoch)
+	void FrameValues::Impl::QueueGathered(const Job& a_job, std::size_t a_buffer, std::uint64_t a_contentEpoch)
 	{
-		for (const auto& range : gatherRanges) {
+		for (const auto& range : gatherRanges)
 			scatterPieces.push_back({ static_cast<std::uint32_t>(a_buffer), range.data, range.size, range.dstOffset });
-			a_sent.bytes += range.size;
-			bytes += range.size;
-		}
-		a_sent.runs += gatherRanges.size();
-		runs += gatherRanges.size();
 		pending[a_buffer] = { a_job.targets[a_buffer].serial, a_contentEpoch, false };
 		gathered |= std::uint64_t(1) << a_buffer;
 	}
@@ -266,7 +247,7 @@ namespace SceneRenderer
 		a_rows.Emit(from, [&](const void* a_data, std::size_t a_bytes, std::size_t a_offset) { ranges.push_back({ a_data, a_bytes, a_offset }); }, static_cast<std::size_t>(target.units));
 		if (!a_overrides.empty())
 			SpliceOverrides(ranges, a_overrides, splicedRanges);
-		QueueGathered(a_job, b, builtInSent[b % kBuiltInPools], a_rows.ContentEpoch());
+		QueueGathered(a_job, b, a_rows.ContentEpoch());
 	}
 
 	std::array<std::optional<std::uint64_t>, FrameValues::kBuiltInPools> FrameValues::Impl::DrawnFloors(const Job& a_job, bool a_lateCounted) const
@@ -461,7 +442,6 @@ namespace SceneRenderer
 		} else {
 			return false;
 		}
-		const auto start = std::chrono::steady_clock::now();
 		if (chunks) {
 			const auto& regions = *parts;
 			auto* table = reinterpret_cast<Chunk*>(regions[0]->mapped + layout->tableAt);
@@ -471,9 +451,14 @@ namespace SceneRenderer
 			std::uint64_t at = layout->dataAt;
 			std::size_t c = 0;
 			for (const auto& piece : scatterPieces) {
+				auto& sent = SentOf(piece.buffer);
+				++sent.runs;
+				sent.bytes += piece.bytes;
+				++runs;
+				bytes += piece.bytes;
 				for (std::uint64_t copied = 0; copied < piece.bytes; copied += kChunkBytes) {
-					const std::uint64_t bytes = (std::min<std::uint64_t>)(kChunkBytes, piece.bytes - copied);
-					const std::uint64_t padded = (bytes + 15) & ~std::uint64_t(15);
+					const std::uint64_t size = (std::min<std::uint64_t>)(kChunkBytes, piece.bytes - copied);
+					const std::uint64_t padded = (size + 15) & ~std::uint64_t(15);
 					if (at + padded > regions[part]->size) {
 						if (part + 1 >= regions.size()) {
 							logger::error("[DCLF] frame values: the scatter's rows outgrew their {} staging regions", regions.size());
@@ -483,8 +468,8 @@ namespace SceneRenderer
 						at = 0;
 					}
 					const auto* region = regions[part];
-					std::memcpy(region->mapped + at, static_cast<const std::byte*>(piece.data) + copied, bytes);
-					table[c++] = { .target = piece.buffer, .dstByte = static_cast<std::uint32_t>(piece.dstOffset + copied), .srcByte = static_cast<std::uint32_t>(region->offset + at), .bytes = static_cast<std::uint32_t>(bytes), .view = region->srvIndex };
+					std::memcpy(region->mapped + at, static_cast<const std::byte*>(piece.data) + copied, size);
+					table[c++] = { .target = piece.buffer, .dstByte = static_cast<std::uint32_t>(piece.dstOffset + copied), .srcByte = static_cast<std::uint32_t>(region->offset + at), .bytes = static_cast<std::uint32_t>(size), .view = region->srvIndex };
 					at += padded;
 				}
 			}
@@ -495,7 +480,6 @@ namespace SceneRenderer
 			std::atomic_thread_fence(std::memory_order_release);
 			header->chunks = static_cast<std::uint32_t>(chunks);
 		}
-		stagingWriteUs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
 		for (std::size_t b = 0; b < pending.size(); ++b)
 			if (gathered & (std::uint64_t(1) << b))
 				pending[b].valid = true;

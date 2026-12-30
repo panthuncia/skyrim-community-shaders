@@ -41,7 +41,6 @@ namespace SceneRenderer::WriterPublish
 		std::uint64_t seq = 0;     // the publish, across all objects: whether it is older than a removal
 		std::uint32_t order = 0;   // the read, of this geometry: the highest is the newest
 		PlacementRows::Turn turn;  // under billboards. transform then holds the unturned values
-		bool moving = false;
 		bool drawnIsWorld = false;  // LOD: the draw's previous world is the current one
 		// Main for a main-thread write in a pass that runs no lane step, else Lane (projectiles and the sync point included).
 		Simulation::Publication::Clock clock = Simulation::Publication::Clock::Lane;
@@ -205,7 +204,7 @@ namespace SceneRenderer::WriterPublish
 				// A record whose values the table has changes no row: its mover does not come due. No reader has those of a geometry that left.
 				const auto left = gone->find(geometry);
 				const bool same = slot.order && (left == gone->end() || slot.seq > left->second) && std::memcmp(slot.transform, record.transform, sizeof(record.transform)) == 0 &&
-				                  PlacementRows::SameTurn(slot.turn, record.turn) && slot.moving == record.moving && slot.drawnIsWorld == record.drawnIsWorld;
+				                  PlacementRows::SameTurn(slot.turn, record.turn) && slot.drawnIsWorld == record.drawnIsWorld;
 				slot = record;
 				if (!same)
 					changed->push_back(geometry);
@@ -240,12 +239,11 @@ namespace SceneRenderer::WriterPublish
 			{
 				float transform[28];
 				std::uint64_t serial;
-				std::uint8_t moving, drawnIsWorld, clock, main, unused[4];
+				std::uint8_t drawnIsWorld, clock, main, unused[5];
 			} all{};
 			static_assert(sizeof(all) == 128);  // no padding: its bytes are hashed
 			std::memcpy(all.transform, a_record.transform, sizeof(all.transform));
 			all.serial = a_serial;
-			all.moving = a_record.moving;
 			all.drawnIsWorld = a_record.drawnIsWorld;
 			all.clock = static_cast<std::uint8_t>(a_record.clock);
 			all.main = a_main;

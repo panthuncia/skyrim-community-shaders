@@ -89,11 +89,9 @@ namespace SceneRenderer::ScenePublish
 	{
 		float transform[28]{};
 		PlacementRows::Turn turn;   // under billboards. transform then holds the unturned values
-		bool moving = false;        // world differs from the previous world the draw uses
 		bool drawnIsWorld = false;  // LOD: the draw's previous world is the current one
 		// Palette rows of a skin that no actor record has (a book's pages, an NPC's written skins).
 		std::shared_ptr<const std::vector<std::array<float, 4>>> palette;
-		std::uint64_t write = 0;  // for SampledWrite
 	};
 
 	struct SceneValues;
@@ -213,7 +211,7 @@ namespace SceneRenderer::ScenePublish
 	enum class ReadKind : std::uint8_t
 	{
 		Mover,
-		Written,  // a written or settling item
+		Written,  // a written item
 		Root      // a root's dependent
 	};
 
@@ -236,8 +234,28 @@ namespace SceneRenderer::ScenePublish
 	/** @brief The property's material alpha may have changed. */
 	void NoteMaterialAlpha(const RE::BSShaderProperty& a_property);
 
-	/** @brief A writer moved a_key: publishes the watched bounds and placements that answer to it. */
-	void PublishBounds(const void* a_key);
+	/** @brief The placements that one publish read, for a caller that keeps values of its own. */
+	struct PlacesRead
+	{
+		struct Place
+		{
+			float transform[28]{};
+			PlacementRows::Turn turn;
+			bool drawnIsWorld = false;
+			std::uint32_t paletteAt = 0, paletteRows = 0;  // in palettes. No rows: no skin, or its bones can't be read
+		};
+		ankerl::unordered_dense::map<const void*, Place> places;
+		std::vector<std::array<float, 4>> palettes;
+
+		void Clear()
+		{
+			places.clear();
+			palettes.clear();
+		}
+	};
+
+	/** @brief A writer moved a_key: publishes the watched bounds and placements that answer to it. a_read: takes the placements too. */
+	void PublishBounds(const void* a_key, PlacesRead* a_read = nullptr);
 
 	/** @brief After NiAVObject::Update: everything under a_node, whatever its keys. */
 	void PublishPlacementsUnder(const void* a_node);
@@ -246,7 +264,7 @@ namespace SceneRenderer::ScenePublish
 	void PublishPhysicsSkins();
 
 	/** @brief Set once, by FrameValues. */
-	using PlacementSampler = PlacementRows::Turn (*)(const RE::BSGeometry&, BindlessPlacement& a_row, bool& a_moving, bool& a_drawnIsWorld);
+	using PlacementSampler = PlacementRows::Turn (*)(const RE::BSGeometry&, BindlessPlacement& a_row, bool& a_drawnIsWorld);
 	void SetPlacementSampler(PlacementSampler a_sample);
 
 	/** @brief The property's shading inputs changed. Call before queuing the change, so the sample it starts finds them. */

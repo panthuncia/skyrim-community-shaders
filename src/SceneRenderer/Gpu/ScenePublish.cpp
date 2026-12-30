@@ -249,7 +249,6 @@ namespace SceneRenderer::ScenePublish
 			std::uint64_t installs = 0;
 			ankerl::unordered_dense::set<const void*> changed;  // move keys of entries whose value changed since the last table
 			std::uint64_t number = 0;                           // the last table's
-			std::uint64_t placementWrites = 0;                  // the last Placement::write
 			std::shared_ptr<const SceneTable> newest;
 			ValueLane::Latest latest;
 			std::vector<const void*> written;                                  // what latest changed that other halves read, not composed yet
@@ -505,7 +504,7 @@ namespace SceneRenderer::ScenePublish
 					inputs.pointers = a_value;
 					copies.Write<Kind>(a_key, std::move(inputs));
 				} else if constexpr (Kind == SceneValues::kPlacements)
-					copies.Write<Kind>(a_key, PlacementEntry(a_write, a_bytes, ++state.placementWrites));
+					copies.Write<Kind>(a_key, PlacementEntry(a_write, a_bytes));
 				else {
 					if (const auto* held = copies.Written().Find<Kind>(a_key))
 						composes = !ComposesAlike(*held, a_value);
@@ -1384,11 +1383,11 @@ namespace SceneRenderer::ScenePublish
 		ValueLane::PublishMaterialAlpha(a_property);
 	}
 
-	void PublishBounds(const void* a_key)
+	void PublishBounds(const void* a_key, PlacesRead* a_read)
 	{
 		if (!a_key)
 			return;
-		ValueLane::PublishKey(a_key, false);
+		ValueLane::PublishKey(a_key, false, a_read);
 		LightLane::Refresh(a_key);
 	}
 
@@ -1509,7 +1508,7 @@ namespace SceneRenderer::ScenePublish
 		const auto passes = load(g_stats.passes), cuts = load(g_stats.cuts);
 		std::string out = fmt::format(
 			"the lane: {} passes ({:.1f} us mean, {:.1f} us max); {} cuts, {:.1f} us mean until the table is there ({:.1f} us max); rows without another half: movers {}, "
-			"written or settling {}, roots' dependents {}; {} lights with no record",
+			"written {}, roots' dependents {}; {} lights with no record",
 			passes, mean(load(g_stats.passNs), passes), load(g_stats.passMaxNs) / 1000.0, cuts, mean(load(g_stats.tableNs), cuts), load(g_stats.tableMaxNs) / 1000.0,
 			load(g_stats.readMissing[0]), load(g_stats.readMissing[1]), load(g_stats.readMissing[2]), load(g_stats.lightsMissing));
 		out += ValueLane::Stats();

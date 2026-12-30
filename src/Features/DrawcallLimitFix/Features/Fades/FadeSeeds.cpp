@@ -105,7 +105,6 @@ namespace DCLF::Features::Fades
 				out[seed.row] = seed.root;
 				fadeSeeds.Mark(seed.row);
 			}
-			a_producer.NoteSeeded(input->values.size());
 		}
 
 		void FadeSeedsSend(Api::FrameRowSetProducer& a_producer)

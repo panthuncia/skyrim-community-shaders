@@ -60,13 +60,12 @@ namespace SceneRenderer::ScenePublish
 	{
 		float transform[28]{};
 		std::uint16_t turnRows = 0;  // of the bytes' rows
-		bool moving = false;
 		bool drawnIsWorld = false;
 		bool worldUpdated = false;
-		std::uint8_t unused[3]{};  // no padding, because the bytes up to here are hashed
+		std::uint8_t unused[4]{};  // no padding, because the bytes up to here are hashed
 		std::uint64_t hash = 0;    // with the rows'
 	};
-	static_assert(offsetof(PlacementWrite, unused) == 117 && sizeof(PlacementWrite) == 128);
+	static_assert(offsetof(PlacementWrite, unused) == 116 && sizeof(PlacementWrite) == 128);
 	/** @brief Which placement the lane has. Only its readers' copies hold the placement itself. */
 	struct PlacementSeen
 	{
@@ -75,14 +74,11 @@ namespace SceneRenderer::ScenePublish
 	struct PlacementEntry
 	{
 		PlacementEntry() = default;
-		/** @brief a_number is the write's, and unique. */
-		PlacementEntry(const PlacementWrite& a_write, std::span<const std::byte> a_rows, std::uint64_t a_number) :
+		PlacementEntry(const PlacementWrite& a_write, std::span<const std::byte> a_rows) :
 			worldUpdated(a_write.worldUpdated)
 		{
 			std::memcpy(values.transform, a_write.transform, sizeof(values.transform));
-			values.moving = a_write.moving;
 			values.drawnIsWorld = a_write.drawnIsWorld;
-			values.write = a_number;
 			const auto* rows = reinterpret_cast<const std::array<float, 4>*>(a_rows.data());
 			const std::size_t count = a_rows.size() / sizeof(*rows);
 			if (a_write.turnRows)
@@ -247,8 +243,8 @@ namespace SceneRenderer::ScenePublish
 
 		// ---- Write hooks, any thread, after the engine's write. What they are given is alive ----
 
-		/** @brief What answers to a_key (SceneTree::Version::Answering), or with a_under everything below the object. */
-		void PublishKey(const void* a_key, bool a_under);
+		/** @brief What answers to a_key (SceneTree::Version::Answering), or with a_under everything below the object. a_read takes the placements. */
+		void PublishKey(const void* a_key, bool a_under, PlacesRead* a_read = nullptr);
 		void PublishNode(const RE::NiAVObject& a_node);
 		/** @brief Only a_object's own values. It may have gone by now. */
 		void PublishObject(const void* a_object);
