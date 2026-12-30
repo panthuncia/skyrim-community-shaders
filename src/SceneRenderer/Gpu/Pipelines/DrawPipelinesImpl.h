@@ -1203,7 +1203,7 @@ namespace SceneRenderer
 		};
 
 		/** @brief A depth pipeline and one colour pipeline per colour program. */
-		static org::services::PipelinePayload BuildDrawFamily(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderPrograms::DrawProgram* a_program,
+		static org::services::PipelinePayload BuildDrawFamily(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderProgram& a_program,
 			std::uint8_t a_colours, bool a_visibility, TargetFormats a_targets, rhi::BlendState a_blend, bool a_frontCCW, std::string_view a_label);
 
 		/** @brief Draws to kREFRACTION_NORMALS alone with depth LESS_EQUAL and no writes (AE 106599). No culling: the pixel stage drops one-sided back faces. */

@@ -70,7 +70,7 @@ namespace SceneRenderer
 		}
 		// Needs no engine state, so it compiles while that is still to come.
 		ProgramFailure programFailed;
-		const auto drawProgram = ShaderPrograms::Get().FindDrawFamily(ProgramId::DrawFamily(a_family), *source, &programFailed);
+		const auto drawProgram = ShaderPrograms::Get().FindProgram(ProgramId::DrawFamily(a_family), *source, &programFailed);
 		if (programFailed.failed) {
 			if (precompile.familyStartupOnly[f])
 				return ForgetStartupFamily(f, ProgramFailureReason(programFailed));
@@ -112,11 +112,11 @@ namespace SceneRenderer
 		const std::string id = fmt::format("dclf.{}", family.program.keyName);
 		const auto build = [device = device, zLayout = zLayout->GetHandle(), formats = inputTargets, blend, frontCCW = *input->frontCCW, colours = program.colours,
 							   visibility = program.build == Api::DrawFamilyBuild::VisibilityThenResolve,
-							   label = family.program.label](const ShaderPrograms::DrawProgram& a_program) {
-			const auto own = ProgramForBuild(a_program);
-			return BuildDrawFamily(device, zLayout, &own, colours, visibility, formats, blend, frontCCW, label);
+							   label = family.program.label](const ShaderProgram& a_program) {
+			const auto own = a_program.ForBuild();
+			return BuildDrawFamily(device, zLayout, own, colours, visibility, formats, blend, frontCCW, label);
 		};
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*source), *drawProgram, [a_family, shader = source](ShaderPrograms::Rebuilt<ShaderPrograms::DrawProgram> a_done) { ShaderPrograms::Get().RebuildDrawFamily(ProgramId::DrawFamily(a_family), *shader, std::move(a_done)); }, build);
+		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*source), *drawProgram, [a_family, shader = source](ShaderPrograms::Rebuilt<ShaderProgram> a_done) { ShaderPrograms::Get().RebuildProgram(ProgramId::DrawFamily(a_family), *shader, std::move(a_done)); }, build);
 		t.requested = true;
 		RequestBuild([build, drawProgram] { return build(*drawProgram); },
 			[completions = completions, f, live = std::move(live), manifestTag = DrawFamilyManifestTag(a_family),
@@ -200,16 +200,16 @@ namespace SceneRenderer
 		});
 	}
 
-	org::services::PipelinePayload DrawPipelines::Impl::BuildDrawFamily(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderPrograms::DrawProgram* a_program,
+	org::services::PipelinePayload DrawPipelines::Impl::BuildDrawFamily(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderProgram& a_program,
 		std::uint8_t a_colours, bool a_visibility, TargetFormats a_targets, rhi::BlendState a_blend, bool a_frontCCW, std::string_view a_label)
 	{
 		const bool second = a_colours == 2;
-		if (second != !a_program->vertex2.empty() || second != !a_program->pixel2.empty())
+		if (second != !a_program[StageRole::Vertex2].empty() || second != !a_program[StageRole::Pixel2].empty())
 			throw std::runtime_error(fmt::format("its program's second colour stages do not match its {} colour programs", a_colours));
-		for (const auto* stage : { &a_program->vertex, &a_program->depthVertex, &a_program->vertex2 })
+		for (const auto* stage : { &a_program[StageRole::Vertex], &a_program[StageRole::DepthVertex], &a_program[StageRole::Vertex2] })
 			if (!stage->empty())
 				CheckPulledBindings(stage->Reflection(), false);
-		for (const auto* stage : { &a_program->pixel, &a_program->depthPixel, &a_program->pixel2 })
+		for (const auto* stage : { &a_program[StageRole::Pixel], &a_program[StageRole::DepthPixel], &a_program[StageRole::Pixel2] })
 			if (!stage->empty())
 				CheckPulledBindings(stage->Reflection(), true);
 		struct Made
@@ -220,8 +220,8 @@ namespace SceneRenderer
 			std::string_view name;
 		};
 		auto built = std::make_shared<FamilyBuilt>();
-		const std::array<Made, 3> made{ { { a_program->depthVertex, a_program->depthPixel, built->depth, "depth" },
-			{ a_program->vertex, a_program->pixel, built->colours[0], "colour" }, { a_program->vertex2, a_program->pixel2, built->colours[1], "colour 2" } } };
+		const std::array<Made, 3> made{ { { a_program[StageRole::DepthVertex], a_program[StageRole::DepthPixel], built->depth, "depth" },
+			{ a_program[StageRole::Vertex], a_program[StageRole::Pixel], built->colours[0], "colour" }, { a_program[StageRole::Vertex2], a_program[StageRole::Pixel2], built->colours[1], "colour 2" } } };
 		for (std::size_t p = 0; p < (second ? 3u : 2u); ++p) {
 			const bool colour = p > 0;
 			const bool resolve = colour && a_visibility;

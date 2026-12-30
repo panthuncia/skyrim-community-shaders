@@ -731,22 +731,6 @@ namespace SceneRenderer
 			return { ShaderStageSpec{ false, v }, ShaderStageSpec{ true, p }, ShaderStageSpec{ true, p }, ShaderStageSpec{ false, v, false, true, kLiteralVertex, rv, rp },
 				pulledPixel, pulledPixel };
 		}
-		std::array<ShaderStageSpec, 6> DrawFamilyStages(Api::DrawFamily a_family)
-		{
-			// With one colour program the second pair repeats the first, and KeepColourPrograms empties it.
-			const auto& program = Extensions::DrawFamilyOf(a_family).program;
-			const auto& descriptors = program.descriptors;
-			const std::uint32_t colour2 = program.colours == 2 ? descriptors.colour2 : descriptors.colour;
-			return { ShaderStageSpec{ false, descriptors.colour }, ShaderStageSpec{ true, descriptors.colour }, ShaderStageSpec{ false, descriptors.depth },
-				ShaderStageSpec{ true, descriptors.depth }, ShaderStageSpec{ false, colour2 }, ShaderStageSpec{ true, colour2 } };
-		}
-		void KeepColourPrograms(Api::DrawFamily a_family, ShaderPrograms::DrawProgram& a_program)
-		{
-			if (Extensions::DrawFamilyOf(a_family).program.colours == 2)
-				return;
-			a_program.vertex2 = {};
-			a_program.pixel2 = {};
-		}
 
 		struct RoleStage
 		{
@@ -768,6 +752,18 @@ namespace SceneRenderer
 				return { { StageRole::Vertex, { false, v, false, true } },
 					{ StageRole::Pixel, { true, p, false, true, kLiteralBoth, rv, rp, false, ShaderPrograms::LightingPixelDiscards(p), false,
 											static_cast<std::uint8_t>(descriptors.pixelView) } } };
+			case ProgramKind::DrawFamily:
+				{
+					const auto& program = Extensions::DrawFamilyOf(static_cast<Api::DrawFamily>(a_id.family)).program;
+					const std::uint32_t colour = program.descriptors.colour, depth = program.descriptors.depth, colour2 = program.descriptors.colour2;
+					std::vector<RoleStage> list{ { StageRole::Vertex, { false, colour } }, { StageRole::Pixel, { true, colour } },
+						{ StageRole::DepthVertex, { false, depth } }, { StageRole::DepthPixel, { true, depth } } };
+					if (program.colours == 2) {
+						list.push_back({ StageRole::Vertex2, { false, colour2 } });
+						list.push_back({ StageRole::Pixel2, { true, colour2 } });
+					}
+					return list;
+				}
 			case ProgramKind::DrawFamilyForward:
 				{
 					// Writes depth (BuildForward), so the pixel stage keeps the late depth test.
@@ -1079,7 +1075,6 @@ namespace SceneRenderer
 		};
 		drop(entries);
 		drop(programs);
-		drop(drawFamilyEntries);
 		drop(familyEntries);
 		logger::info("[DCLF] shader programs: sources generation {}; {} program entries of the files before dropped, made again as they are asked for", generation, dropped);
 		return true;
@@ -1150,11 +1145,6 @@ namespace SceneRenderer
 		return made->program;
 	}
 
-	std::shared_ptr<const ShaderPrograms::DrawProgram> ShaderPrograms::FindDrawFamily(const ProgramId& a_key, const RE::BSShader& a_shader, ProgramFailure* a_failed)
-	{
-		return FindIn(drawFamilyEntries, a_key, a_shader, [&] { return DrawFamilyStages(static_cast<Api::DrawFamily>(a_key.family)); }, a_failed);
-	}
-
 	namespace
 	{
 		template <class P>
@@ -1185,8 +1175,6 @@ namespace SceneRenderer
 			}(std::make_index_sequence<N>{});
 			program->fingerprint = fingerprint;
 			program->sourcesGeneration = generation;
-			if constexpr (std::is_same_v<P, ShaderPrograms::DrawProgram>)
-				KeepColourPrograms(static_cast<Api::DrawFamily>(a_key.family), *program);
 			// DrawPipelines checks that the key's vertex layout has these attributes.
 			if constexpr (std::is_same_v<P, ShaderPrograms::Program>)
 				program->vertexAttributes = a_stages[0]->vertexAttributes;
@@ -1266,9 +1254,6 @@ namespace SceneRenderer
 			case ProgramKind::Family:
 				finish(familyEntries);
 				break;
-			case ProgramKind::DrawFamily:
-				finish(drawFamilyEntries);
-				break;
 			default:
 				FinishProgram(*programs.find(key)->second);
 			}
@@ -1325,10 +1310,5 @@ namespace SceneRenderer
 			auto program = JoinProgram(made);
 			done(std::move(program.program), std::move(program.error));
 		});
-	}
-
-	void ShaderPrograms::RebuildDrawFamily(const ProgramId& a_key, const RE::BSShader& a_shader, Rebuilt<DrawProgram> a_done)
-	{
-		CompileProgram<DrawProgram>(a_key, a_shader, DrawFamilyStages(static_cast<Api::DrawFamily>(a_key.family)), std::move(a_done));
 	}
 }

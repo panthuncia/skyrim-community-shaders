@@ -156,6 +156,11 @@ namespace SceneRenderer
 	{
 		Vertex,
 		Pixel,
+		DepthVertex,
+		DepthPixel,
+		// A draw family's second colour program.
+		Vertex2,
+		Pixel2,
 		Count
 	};
 
@@ -268,25 +273,10 @@ namespace SceneRenderer
 		/** @brief In Program's member order. Without foliage stages the last four repeat the first. */
 		static constexpr std::size_t kLightingStages = 12;
 
-		struct DrawProgram
-		{
-			StageBinary vertex, pixel;            // colour
-			StageBinary depthVertex, depthPixel;  // depth
-			StageBinary vertex2, pixel2;          // empty with one colour program
-			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
-
-			void ForEachStage(auto&& a_visit)
-			{
-				for (auto* stage : { &vertex, &pixel, &depthVertex, &depthPixel, &vertex2, &pixel2 })
-					a_visit(*stage);
-			}
-		};
-
 		/** @brief The pipeline lane. Each requests the program on the first call. Null until it is made. */
 		std::shared_ptr<const Program> Find(const ProgramId& a_key, const RE::BSShader& a_lighting, ProgramFailure* a_failed = nullptr);
 		std::shared_ptr<const Program> FindFamily(const ProgramId& a_key, const RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
 		std::shared_ptr<const ShaderProgram> FindProgram(const ProgramId& a_id, const RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
-		std::shared_ptr<const DrawProgram> FindDrawFamily(const ProgramId& a_key, const RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
 
 		/** @brief The pipeline lane. Makes the programs whose stages are done, and adds them and the failed ones to a_finished. */
 		void UpdateLane(std::vector<ProgramId>& a_finished);
@@ -312,7 +302,6 @@ namespace SceneRenderer
 		};
 		void Rebuild(const ProgramId& a_key, const RE::BSShader& a_shader, Rebuilt<Program> a_done);
 		void RebuildProgram(const ProgramId& a_id, const RE::BSShader& a_shader, Rebuilt<ShaderProgram> a_done);
-		void RebuildDrawFamily(const ProgramId& a_key, const RE::BSShader& a_shader, Rebuilt<DrawProgram> a_done);
 
 		/**
 		 * @brief Any thread. Asks for the stages of a descriptor before the first world (StartupStages): Lighting, Utility and the families of the
@@ -357,8 +346,6 @@ namespace SceneRenderer
 		template <class P, std::size_t N>
 		struct ProgramEntry;
 		using Entry = ProgramEntry<Program, kLightingStages>;
-		// The depth pair comes before the second colour pair, which repeats the first when there is one colour program.
-		using DrawFamilyEntry = ProgramEntry<DrawProgram, 6>;
 		// Vertex and pixel, then the pulled pair. The depth slots repeat the pixel stages and are unread.
 		using FamilyEntry = ProgramEntry<Program, 6>;
 		struct LaneProgram;
@@ -387,7 +374,6 @@ namespace SceneRenderer
 
 		EntryMap<Entry> entries;
 		EntryMap<LaneProgram> programs;
-		EntryMap<DrawFamilyEntry> drawFamilyEntries;
 		EntryMap<FamilyEntry> familyEntries;
 		std::uint64_t entriesGeneration = 0;
 		struct LaneStats
