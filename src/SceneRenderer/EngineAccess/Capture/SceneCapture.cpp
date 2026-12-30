@@ -208,8 +208,6 @@ namespace SceneRenderer::SceneCapture
 		auto& object = const_cast<RE::NiAVObject&>(a_object);
 		NodeRecord r;
 		r.key = &a_object;
-		r.capturedFrame = SceneClock::Step();
-		r.thread = ::GetCurrentThreadId();
 		r.parent = a_object.parent;
 		r.rtti = object.GetRTTI();
 		r.onVisible = (*reinterpret_cast<const std::uintptr_t* const*>(&a_object))[0x34];
@@ -415,7 +413,6 @@ namespace SceneRenderer::SceneCapture
 			r.effectData = effectData != nullptr;
 			// The property flag that adds no membrane pass (bit 17) adds no holes either.
 			r.blockOut = effectData && effectData->blockOutTexture && !(r.flags & (1ull << 17));
-			r.alpha = a_property.alpha;  // GetRenderPasses' update carries it
 			r.emissive = lighting->emissiveColor;
 			const auto& params = lighting->projectedUVParams;
 			const auto& colour = lighting->projectedUVColor;

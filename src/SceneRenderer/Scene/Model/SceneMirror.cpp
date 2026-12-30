@@ -386,8 +386,8 @@ namespace SceneRenderer
 			std::size_t depth = 0;
 			for (const void* at = root->parent; at && depth < 64; at = Node(at) ? Node(at)->parent : nullptr)
 				++depth;
-			firstEviction = fmt::format("{} held as a {} {} deep (captured frame {}, {} records under it), now {}", a_key, rtti && rtti->name ? rtti->name : "?", depth,
-				root->capturedFrame, records, a_what);
+			firstEviction = fmt::format("{} held as a {} {} deep (capture {}, {} records under it), now {}", a_key, rtti && rtti->name ? rtti->name : "?", depth,
+				root->sequence, records, a_what);
 		}
 		Detach(a_key, subtree, 0);
 		--detached;

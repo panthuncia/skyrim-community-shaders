@@ -139,18 +139,16 @@ namespace DCLF::Diagnostics
 				std::string what = fmt::format("{} {} '{}': {}", SceneMirror::kTypeNames[a_type], a_live.key, a_name ? a_name : "", a_fields(differ));
 				if constexpr (std::is_same_v<std::decay_t<decltype(a_live)>, SceneCapture::NodeRecord>) {
 					if (differ & (SceneCapture::NodeRecord::kFadeNear | SceneCapture::NodeRecord::kFadeFar | SceneCapture::NodeRecord::kFadeType))
-						what += fmt::format(" (near {} -> {}, far {} -> {}, type {} -> {}; captured frame {} thread {}, updated frame {}, probed frame {})", a_mirror->fadeNear,
-							a_live.fadeNear, a_mirror->fadeFar, a_live.fadeFar, a_mirror->fadeType, a_live.fadeType, a_mirror->capturedFrame, a_mirror->thread,
-							a_mirror->updatedFrame, a_live.capturedFrame);
+						what += fmt::format(" (near {} -> {}, far {} -> {}, type {} -> {}; capture {})", a_mirror->fadeNear,
+							a_live.fadeNear, a_mirror->fadeFar, a_live.fadeFar, a_mirror->fadeType, a_live.fadeType, a_mirror->sequence);
 					if (differ & SceneCapture::NodeRecord::kFlags)
 						what += fmt::format(" (flags {:#x} -> {:#x})", a_mirror->flags, a_live.flags);
 					if (differ & (SceneCapture::NodeRecord::kFadeCurrent | SceneCapture::NodeRecord::kFadeLevel | SceneCapture::NodeRecord::kFadeDoor))
-						what += fmt::format(" (current fade {} -> {}, LOD level {} -> {}, screen door {} -> {}; captured frame {} thread {}, updated frame {}, probed frame {})",
-							a_mirror->currentFade, a_live.currentFade, a_mirror->fadeLevel, a_live.fadeLevel, a_mirror->fadeDoor, a_live.fadeDoor, a_mirror->capturedFrame,
-							a_mirror->thread, a_mirror->updatedFrame, a_live.capturedFrame);
+						what += fmt::format(" (current fade {} -> {}, LOD level {} -> {}, screen door {} -> {}; capture {})",
+							a_mirror->currentFade, a_live.currentFade, a_mirror->fadeLevel, a_live.fadeLevel, a_mirror->fadeDoor, a_live.fadeDoor, a_mirror->sequence);
 					if (differ & (SceneCapture::NodeRecord::kBody | SceneCapture::NodeRecord::kFade109))
-						what += fmt::format(" (body {} -> {}, +0x109 {:#x} -> {:#x}; captured frame {} thread {}, updated frame {})", a_mirror->body, a_live.body, a_mirror->fade109,
-							a_live.fade109, a_mirror->capturedFrame, a_mirror->thread, a_mirror->updatedFrame);
+						what += fmt::format(" (body {} -> {}, +0x109 {:#x} -> {:#x}; capture {})", a_mirror->body, a_live.body, a_mirror->fade109,
+							a_live.fade109, a_mirror->sequence);
 				}
 				if constexpr (std::is_same_v<std::decay_t<decltype(a_live)>, SceneCapture::AlphaRecord>)
 					what += fmt::format(" (flags {:#x} -> {:#x}, threshold {} -> {})", a_mirror->flags, a_live.flags, a_mirror->threshold, a_live.threshold);
@@ -163,9 +161,9 @@ namespace DCLF::Diagnostics
 							writer,
 							a_mirror->writtenFrame, SceneRenderer::SceneClock::Step(),
 							SceneCapture::NextSequence());
-					if (differ & (SceneCapture::PropertyRecord::kAlphaValue | SceneCapture::PropertyRecord::kProjected | SceneCapture::PropertyRecord::kLandBlend))
-						what += fmt::format(" (alpha {} -> {}, projected [{}] -> [{}], land blend [{}] -> [{}]; captured frame {} thread {}, last written by {} at frame {}; now frame {})",
-							a_mirror->alpha, a_live.alpha, fmt::join(a_mirror->projected, " "), fmt::join(a_live.projected, " "), fmt::join(a_mirror->landBlend, " "),
+					if (differ & (SceneCapture::PropertyRecord::kProjected | SceneCapture::PropertyRecord::kLandBlend))
+						what += fmt::format(" (projected [{}] -> [{}], land blend [{}] -> [{}]; captured frame {} thread {}, last written by {} at frame {}; now frame {})",
+							fmt::join(a_mirror->projected, " "), fmt::join(a_live.projected, " "), fmt::join(a_mirror->landBlend, " "),
 							fmt::join(a_live.landBlend, " "), a_mirror->capturedFrame, a_mirror->thread, writer,
 							a_mirror->writtenFrame, SceneRenderer::SceneClock::Step());
 				}

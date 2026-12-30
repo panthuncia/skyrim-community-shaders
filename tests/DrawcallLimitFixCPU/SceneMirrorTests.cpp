@@ -635,7 +635,7 @@ namespace
 		PropertyRecord property;
 		property.rtti = property.material = property.diffuseView = property.fadeNode = property.emissive = kA;
 		property.flags = 1;
-		property.materialAlpha = property.alpha = 0.5f;
+		property.materialAlpha = 0.5f;
 		property.feature = 1;
 		property.contributorBits = 1;
 		property.emptyOverlay = property.controllers = property.shadowPasses = property.effectData = property.blockOut = true;
