@@ -165,16 +165,6 @@ namespace Snapshot::SideEffects
 
 		// HighActorCuller. +0x148 is null until its first run initialises it.
 		constexpr std::size_t kCullerReady = 0x148;
-		constexpr std::size_t kCullerCamera = 0x28;
-		constexpr std::size_t kCullerProcess = 0x10;
-		constexpr std::size_t kCameraFrustum = 0x150;  // NiCamera::viewFrustum
-
-		std::byte* Culler()
-		{
-			static REL::Relocation<std::byte*> culler{ REL::RelocationID(517032, 403540) };
-			return culler.get();
-		}
-
 		/** @brief AfterCapture does what the high actor culler does (AE 40336, SE 39263), so only its first, initialising call runs. */
 		struct SkipHighActorCuller
 		{
@@ -185,20 +175,6 @@ namespace Snapshot::SideEffects
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-
-		/** @brief AE 40336's setup. CS reads the frustum's near and far at the next capture (Util::GetCameraData). */
-		bool SetCullerFrustum()
-		{
-			auto* culler = Culler();
-			auto* camera = RE::Main::WorldRootCamera();
-			if (!camera || !*reinterpret_cast<void**>(culler + kCullerReady))
-				return false;
-			using SetFrustum = void (*)(void*, const void*);
-			static REL::Relocation<SetFrustum> setFrustum{ REL::RelocationID(69699, 71081) };
-			*reinterpret_cast<RE::NiCamera**>(culler + kCullerCamera) = camera;
-			setFrustum(culler + kCullerProcess, reinterpret_cast<const std::byte*>(camera) + kCameraFrustum);
-			return true;
-		}
 
 		/**
 		 * @brief BGSDecalManager queues new decals in state 3 for Main::DecalTest (SE 35563, AE 36562). Each gets a visible answer: state 5 with a non-zero
@@ -386,7 +362,7 @@ namespace Snapshot::SideEffects
 			static REL::Relocation<bool*> preCull{ REL::RelocationID(508891, 380927) };
 			auto* lists = RE::ProcessLists::GetSingleton();
 			PackedPlanes active;
-			if (!*preCull || !lists || !MainPlanes(a_snapshot, active) || !SetCullerFrustum())
+			if (!*preCull || !lists || !MainPlanes(a_snapshot, active))
 				return;
 
 			struct Entry
