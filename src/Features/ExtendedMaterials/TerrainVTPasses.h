@@ -11,6 +11,7 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class TerrainPages;
@@ -62,7 +63,7 @@ public:
 		std::uint32_t* TableEntry(std::uint32_t a_mip, std::uint32_t a_x, std::uint32_t a_y) const;
 	};
 
-	/** @brief Collects writes and stages them. One thread at a time, any thread. */
+	/** @brief Puts writes into staging memory. One thread at a time, any thread, after Setup. */
 	class Writes
 	{
 	public:
@@ -79,27 +80,23 @@ public:
 		void Reserve(std::uint64_t a_bytes, std::uint32_t a_count);
 		/** @brief Whether a reserved region is free. */
 		bool CanStage() const;
-		/** @brief The writes since the last call, or null without any. Allocates when they don't fit a free reserved region. */
-		std::shared_ptr<const Upload> Stage();
+		/** @brief The writes since the last call, or null without any. */
+		std::shared_ptr<const Upload> Stage() { return std::exchange(open, nullptr); }
 
 	private:
-		struct Pending
-		{
-			Target target;
-			std::uint32_t mip, slice, x, y, width, height, rows, rowBytes;
-			std::vector<std::byte> bytes;
-		};
 		struct Reserved
 		{
 			RenderGraph::Staging region;
 			std::shared_ptr<std::atomic<bool>> busy;
 		};
 		RenderGraph::Staging TakeReserved(std::uint64_t a_bytes);
+		/** @brief The offset of a_bytes more in the open upload. The first write takes a free reserved region. Allocates when there is none, or it is full. */
+		std::uint64_t Place(std::uint64_t a_bytes);
 
 		std::vector<Reserved> reserved;
-		std::vector<Pending> pending;
-		std::vector<std::byte> constants;
-		bool constantsDirty = false;
+		std::shared_ptr<Upload> open;
+		std::uint64_t used = 0;            // of open's region
+		std::vector<std::byte> constants;  // the last written
 	};
 
 	/** @brief A page to bake: its world rectangle with the border, and its pool tile. */

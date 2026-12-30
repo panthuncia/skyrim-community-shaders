@@ -38,6 +38,7 @@ TerrainPages::TerrainPages()
 	port.Setup(*this);
 	{
 		TerrainVTPasses::Writes writes;
+		writes.Reserve(kTableStagingBytes, 1);
 		const std::vector<std::uint32_t> zeros(TerrainVT::kTableSize * TerrainVT::kTableSize, 0u);
 		for (std::uint32_t mip = 0; mip < TerrainVT::kMips; ++mip)
 			writes.WriteTexture(TerrainVTPasses::Target::PageTable, 0, mip, nullptr, zeros.data(), TerrainVT::kTableSize * 4);

@@ -29,6 +29,8 @@
 #include <Render/RunReadback.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 
+#include <DirectXTex.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -609,36 +611,51 @@ std::uint32_t* TerrainVTPasses::Upload::TableEntry(std::uint32_t a_mip, std::uin
 	return nullptr;
 }
 
+std::uint64_t TerrainVTPasses::Writes::Place(std::uint64_t a_bytes)
+{
+	if (!open) {
+		open = std::make_shared<Upload>();
+		used = 0;
+		open->staging = TakeReserved(a_bytes);
+	}
+	const std::uint64_t offset = Align(used, kOffsetAlign);
+	if (!open->staging || open->staging->size < offset + a_bytes) {
+		auto larger = RenderGraph::AcquireStaging(kName, (std::max)(offset + a_bytes, 2 * used));
+		if (used)
+			std::memcpy(larger->mapped, open->staging->mapped, used);
+		open->staging = std::move(larger);
+	}
+	used = offset + a_bytes;
+	return offset;
+}
+
 void TerrainVTPasses::Writes::WriteTexture(Target a_target, std::uint32_t a_mip, std::uint32_t a_slice, const D3D11_BOX* a_box, const void* a_bytes, std::uint32_t a_rowPitch)
 {
-	struct Shape
-	{
-		std::uint32_t width, height, slices, block, blockBytes;
-	};
-	const Shape shape = a_target == Target::PageTable ? Shape{ TerrainVT::kTableSize, TerrainVT::kTableSize, TerrainVT::kMips, 1, 4 } :
-	                    a_target == Target::LodData   ? Shape{ LodTerrain::kCells * LodTerrain::kSlotTexels, LodTerrain::kCells * LodTerrain::kSlotTexels + LodTerrain::kCells * 2, 1, 1, 16 } :
-	                                                    Shape{ LodTerrain::kPaletteResolution, LodTerrain::kPaletteResolution, LodTerrain::kPaletteSize * LodTerrain::kPaletteLayers, 4, 16 };
-	Pending write{ a_target, a_mip, a_slice, 0, 0, (std::max)(shape.width >> a_mip, 1u), (std::max)(shape.height >> a_mip, 1u), 0, 0, {} };
-	if (a_slice >= shape.slices)
-		RenderGraph::Fatal(kName, std::format("a write names slice {} of {}", a_slice, shape.slices));
+	const auto& state = *TerrainVTPasses::Get().impl;
+	const auto& desc = (a_target == Target::PageTable ? state.pageTable : a_target == Target::LodData ? state.lodData : state.palette)->Desc();
+	Upload::Copy copy{ .target = a_target, .mip = a_mip, .slice = a_slice, .width = (std::max)(desc.Width >> a_mip, 1u), .height = (std::max)(desc.Height >> a_mip, 1u) };
+	if (a_slice >= desc.ArraySize)
+		RenderGraph::Fatal(kName, std::format("a write names slice {} of {}", a_slice, desc.ArraySize));
 	if (a_box) {
-		if (a_box->right > write.width || a_box->bottom > write.height || a_box->left >= a_box->right || a_box->top >= a_box->bottom)
+		if (a_box->right > copy.width || a_box->bottom > copy.height || a_box->left >= a_box->right || a_box->top >= a_box->bottom)
 			RenderGraph::Fatal(kName, "a write's box is outside its subresource");
-		write.x = a_box->left;
-		write.y = a_box->top;
-		write.width = a_box->right - a_box->left;
-		write.height = a_box->bottom - a_box->top;
+		copy.x = a_box->left;
+		copy.y = a_box->top;
+		copy.width = a_box->right - a_box->left;
+		copy.height = a_box->bottom - a_box->top;
 	}
 	// A block-compressed mip below a block still copies a whole one.
-	write.width = (write.width + shape.block - 1) / shape.block * shape.block;
-	write.height = (write.height + shape.block - 1) / shape.block * shape.block;
-	write.rows = write.height / shape.block;
-	write.rowBytes = write.width / shape.block * shape.blockBytes;
-	write.bytes.resize(static_cast<std::size_t>(write.rowBytes) * write.rows);
+	const std::uint32_t block = DirectX::IsCompressed(desc.Format) ? 4 : 1;
+	copy.width = static_cast<std::uint32_t>(Align(copy.width, block));
+	copy.height = static_cast<std::uint32_t>(Align(copy.height, block));
+	const auto rows = copy.height / block;
+	const auto rowBytes = static_cast<std::uint32_t>(copy.width * DirectX::BitsPerPixel(desc.Format) * block / 8);
+	copy.rowPitch = static_cast<std::uint32_t>(Align(rowBytes, kRowAlign));
+	copy.offset = Place(static_cast<std::uint64_t>(copy.rowPitch) * rows);
 	const auto* source = static_cast<const std::byte*>(a_bytes);
-	for (std::uint32_t y = 0; y < write.rows; ++y)
-		std::memcpy(write.bytes.data() + static_cast<std::size_t>(write.rowBytes) * y, source + static_cast<std::size_t>(a_rowPitch) * y, write.rowBytes);
-	pending.push_back(std::move(write));
+	for (std::uint32_t y = 0; y < rows; ++y)
+		std::memcpy(open->staging->mapped + copy.offset + static_cast<std::size_t>(copy.rowPitch) * y, source + static_cast<std::size_t>(a_rowPitch) * y, rowBytes);
+	open->copies.push_back(copy);
 }
 
 void TerrainVTPasses::Writes::WriteLodConstants(std::span<const std::byte> a_bytes)
@@ -646,7 +663,12 @@ void TerrainVTPasses::Writes::WriteLodConstants(std::span<const std::byte> a_byt
 	if (std::ranges::equal(constants, a_bytes))
 		return;
 	constants.assign(a_bytes.begin(), a_bytes.end());
-	constantsDirty = true;
+	if (!open || !open->constantsBytes) {
+		const auto offset = Place(a_bytes.size());
+		open->constantsOffset = offset;
+		open->constantsBytes = static_cast<std::uint32_t>(a_bytes.size());
+	}
+	std::memcpy(open->staging->mapped + open->constantsOffset, a_bytes.data(), a_bytes.size());
 }
 
 void TerrainVTPasses::Writes::Reserve(std::uint64_t a_bytes, std::uint32_t a_count)
@@ -668,48 +690,13 @@ RenderGraph::Staging TerrainVTPasses::Writes::TakeReserved(std::uint64_t a_bytes
 		busy->store(true, std::memory_order_relaxed);
 		// Its last holder is the recording that reads it. A submission may still be queued then, so the region is free only once the
 		// arena's GPU frontier has passed.
-		return { region.get(), [busy](const org::FrameArena::Region*) {
+		return { region.get(), [busy, region](const org::FrameArena::Region*) {
 					std::shared_ptr<const void> done(busy.get(), [busy](const void*) { busy->store(false, std::memory_order_release); });
 					if (auto* runtime = org::Runtime::Current(); runtime && runtime->Arena())
 						runtime->Arena()->ReleaseAfterGpu(std::move(done));
 				} };
 	}
 	return nullptr;
-}
-
-std::shared_ptr<const TerrainVTPasses::Upload> TerrainVTPasses::Writes::Stage()
-{
-	if (pending.empty() && !constantsDirty)
-		return nullptr;
-	auto upload = std::make_shared<Upload>();
-	std::uint64_t total = 0;
-	for (const auto& write : pending) {
-		const auto rowPitch = static_cast<std::uint32_t>(Align(write.rowBytes, kRowAlign));
-		total = Align(total, kOffsetAlign);
-		upload->copies.push_back({ write.target, write.mip, write.slice, write.x, write.y, write.width, write.height, rowPitch, total });
-		total += static_cast<std::uint64_t>(rowPitch) * write.rows;
-	}
-	if (constantsDirty) {
-		total = Align(total, kOffsetAlign);
-		upload->constantsOffset = total;
-		upload->constantsBytes = static_cast<std::uint32_t>(constants.size());
-		total += constants.size();
-	}
-	upload->staging = TakeReserved(total);
-	if (!upload->staging)
-		upload->staging = RenderGraph::AcquireStaging(kName, total);
-	std::byte* mapped = upload->staging->mapped;
-	for (std::size_t i = 0; i < pending.size(); ++i) {
-		const auto& write = pending[i];
-		const auto& copy = upload->copies[i];
-		for (std::uint32_t y = 0; y < write.rows; ++y)
-			std::memcpy(mapped + copy.offset + static_cast<std::size_t>(copy.rowPitch) * y, write.bytes.data() + static_cast<std::size_t>(write.rowBytes) * y, write.rowBytes);
-	}
-	if (constantsDirty)
-		std::memcpy(mapped + upload->constantsOffset, constants.data(), constants.size());
-	pending.clear();
-	constantsDirty = false;
-	return upload;
 }
 
 const GraphResources::Texture2D* TerrainVTPasses::LandTarget() const
