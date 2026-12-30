@@ -1,4 +1,4 @@
-// The frame revision's fragment source: the fragments it posts, held for the revision in preparation or adopted alone.
+// The frame revision's fragment source: the fragments it offers, held for the revision in preparation or adopted alone.
 #include "RenderGraph/Frame/RevisionInternal.h"
 #include "Snapshot/Holders.h"
 
@@ -110,41 +110,23 @@ namespace RenderGraph::Frame::Revision
 			return *manager;
 		}
 
-		/** @brief Hands a_fragment to the source's stale path when its stamp is no longer the source's. Returns whether it did. */
-		bool HandStale(const FragmentSource& a_source, std::optional<Fragment>& a_fragment)
+		/** @brief Holds a fragment recorded against the revision in preparation for its adoption. Any other stays in a_fragment, to be adopted
+		*  alone or dropped. */
+		void HoldForRevision(Coordinator& a_coordinator, std::optional<Fragment>& a_fragment)
 		{
-			if (!a_fragment || !a_source.current || a_source.current(a_fragment->stamp))
-				return false;
-			auto stale = std::move(*a_fragment);
-			a_fragment.reset();
-			if (a_source.stale)
-				a_source.stale(std::move(stale));
-			return true;
-		}
-
-		/** @brief Holds a fragment recorded against the revision in preparation for its adoption. Any other is returned, to be adopted alone
-		*  or dropped. */
-		std::optional<Fragment> TakePosted(Coordinator& a_coordinator, std::optional<Fragment> a_fragment)
-		{
-			auto& state = *a_coordinator.source;
-			auto fragment = std::move(a_fragment);
-			if (!fragment || HandStale(state.source, fragment))
-				return std::nullopt;
-			if (state.source.taken)
-				state.source.taken(fragment->value);
 			const auto* preparing = a_coordinator.preparing.get();
-			const bool member = preparing && preparing->sourceMember;
-			if (fragment->frameVersions == kAnyFrameVersions || !member || fragment->frameVersions != preparing->serial) {
+			if (!a_fragment || a_fragment->frameVersions == kAnyFrameVersions || !preparing || !preparing->sourceMember)
+				return;
+			auto& state = *a_coordinator.source;
+			if (a_fragment->frameVersions != preparing->serial) {
 				// It is on other versions while a revision waits for this source.
-				if (fragment->frameVersions != kAnyFrameVersions && member)
-					state.watch.NoteMiss(fmt::format("fragment {} names the versions of revision {}, and revision {} waits", fragment->serial,
-						fragment->frameVersions, preparing->serial));
-				return fragment;
+				state.watch.NoteMiss(fmt::format("fragment {} names the versions of revision {}, and revision {} waits", a_fragment->serial,
+					a_fragment->frameVersions, preparing->serial));
+				return;
 			}
 			if (state.held)
 				DropFragment(a_coordinator, std::move(*state.held), FragmentDrop::Superseded, "a newer fragment was recorded for the same revision");
-			state.held = std::move(fragment);
-			return std::nullopt;
+			state.held = std::exchange(a_fragment, std::nullopt);
 		}
 
 		/** @brief The epochs whose graphs declare a slot that gets a new slice count. */
@@ -280,8 +262,8 @@ namespace RenderGraph::Frame::Revision
 		auto& coordinator = GetCoordinator();
 		if (coordinator.source)
 			RenderGraph::Fatal("frame revision", fmt::format("a second fragment source ({})", a_source.name));
-		if (!a_source.adopt || !a_source.drop)
-			RenderGraph::Fatal("frame revision", fmt::format("the fragment source {} has no adopt or drop", a_source.name));
+		if (!a_source.atBegin || !a_source.adopt || !a_source.drop)
+			RenderGraph::Fatal("frame revision", fmt::format("the fragment source {} has no atBegin, adopt or drop", a_source.name));
 		logger::info(
 			"[ORG] frame revision: fragment source {} registered for segments [{}]; a revision with its epochs adopts its fragment recorded "
 			"against it",
@@ -322,18 +304,6 @@ namespace RenderGraph::Frame::Revision
 		return source && source->source.drawsWorld && source->source.drawsWorld();
 	}
 
-	namespace
-	{
-		/** @brief a_what names the caller. */
-		SourceState& RequireSource(std::string_view a_what)
-		{
-			const auto& source = GetCoordinator().source;
-			if (!source)
-				RenderGraph::Fatal("frame revision", fmt::format("{} with no fragment source registered", a_what));
-			return *source;
-		}
-	}
-
 	FragmentVersions NextFragmentVersions()
 	{
 		const auto& coordinator = GetCoordinator();
@@ -343,51 +313,6 @@ namespace RenderGraph::Frame::Revision
 		if (const auto& preparing = coordinator.preparing; preparing && preparing->sourceMember)
 			return { preparing->serial, preparing->versionSet, preparing->variables };
 		return { coordinator.source->adoptedVersions, nullptr, Vars::Lane::Adopted() };
-	}
-
-	void PublishFragment(Fragment a_fragment)
-	{
-		auto& state = RequireSource("a fragment was published");
-		auto posted = std::make_unique<Fragment>(std::move(a_fragment));
-		auto* const mine = posted.get();
-		const std::uint64_t stamp = mine->stamp;
-		state.posted.Post(std::move(posted));
-		// Published, then checked: an end of the source that came first is seen here, and one that comes later takes the fragment. The source has
-		// one poster, so only its own fragment is taken back.
-		if (state.source.current && !state.source.current(stamp)) {
-			Fragment* expected = mine;
-			if (state.posted.slot.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel)) {
-				std::unique_ptr<Fragment> back(mine);
-				if (state.source.stale)
-					state.source.stale(std::move(*back));
-			}
-		}
-	}
-
-	std::optional<Fragment> TakePostedFragment()
-	{
-		auto& state = RequireSource("a fragment was taken");
-		auto posted = state.posted.Take();
-		std::optional<Fragment> taken = posted ? std::optional<Fragment>(std::move(*posted)) : std::nullopt;
-		HandStale(state.source, taken);
-		return taken;
-	}
-
-	bool FragmentPosted()
-	{
-		const auto& source = GetCoordinator().source;
-		return source && source->posted.slot.load(std::memory_order_acquire) != nullptr;
-	}
-
-	bool ReturnPostedFragment(Fragment a_fragment)
-	{
-		auto& state = RequireSource("a fragment was returned");
-		auto returned = std::make_unique<Fragment>(std::move(a_fragment));
-		Fragment* empty = nullptr;
-		if (!state.posted.slot.compare_exchange_strong(empty, returned.get(), std::memory_order_acq_rel))
-			return false;
-		returned.release();
-		return true;
 	}
 
 	namespace

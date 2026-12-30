@@ -68,7 +68,7 @@ namespace SceneRenderer
 	 * snapshot) or not at all, and neither side waits for the other.
 	 *
 	 * Game thread: GameHalfStart, SceneGameStart makes the ticket, ShadowCastersSelected lists its shadow views, GameHalfEnd confirms its
-	 * late poses, and the snapshot's publish hands it over. Render thread, for each render: ExpectTicket, TakeAtBegin, SceneRenderStart, the
+	 * late poses, and the snapshot's publish hands it over. Render thread, for each render: ExpectTicket, SceneAtBegin, SceneRenderStart, the
 	 * draw points (BeforeShadowMaps to AfterOpaquePass), BeforePresent, EndFrame. A frame drawn on the main thread runs both halves in
 	 * SceneFrameStart, after its Begin.
 	 *
@@ -122,8 +122,8 @@ namespace SceneRenderer
 		void ExpectTicket(std::shared_ptr<const FrameTicket> a_ticket);
 		/** @brief Render owner: the render half of the ticket ExpectTicket named. */
 		void SceneRenderStart();
-		/** @brief The scene source's take at a Begin (Revision::FragmentSource::take). Render owner. */
-		RenderGraph::Frame::Revision::FragmentTake TakeAtBegin(std::optional<RenderGraph::Frame::Revision::Fragment>& a_given);
+		/** @brief The scene this Begin gets (Revision::FragmentSource::atBegin). Render owner. */
+		RenderGraph::Frame::Revision::FragmentOffer SceneAtBegin();
 		/** @brief Inside the adoption point: the publication the frame revision has now adopted. */
 		void NoteAdopted(std::shared_ptr<const void> a_publication);
 		/** @brief Inside the adoption point: a revision left DCLF's scene, so no coverage counts until a render decides it again. */

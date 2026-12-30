@@ -22,7 +22,6 @@
 #include "Utils/Setting.h"
 
 #include <ORGModuleServices/Async/ArtifactResources.h>
-#include <ORGModuleServices/Async/LatestSlot.h>
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/ComposedVersions.h>
 #include <ORGModuleServices/GrowableBufferSet.h>
@@ -217,15 +216,14 @@ namespace RenderGraph::Frame::Revision
 			std::array<std::uint64_t, 4> fragmentsDropped{};
 		};
 
+		/** @brief Render thread. */
 		struct SourceState
 		{
 			explicit SourceState(FragmentSource a_source) :
 				source(std::move(a_source)), watch(source.name + "'s fragment for a revision") {}
 
 			FragmentSource source;
-			// Its newest fragment (PublishFragment). A replaced one is released on the poster's thread.
-			org::async::LatestSlot<Fragment> posted;
-			// Render thread from here. Recorded against the revision in preparation.
+			// Recorded against the revision in preparation.
 			std::optional<Fragment> held;
 			// The last adopted revision with its epochs, whose versions a fragment adopted alone must name.
 			std::uint64_t adoptedVersions = 0;
@@ -303,8 +301,7 @@ namespace RenderGraph::Frame::Revision
 		std::string EpochText(std::uint32_t a_epoch);
 		void NoteSourceMember(const Coordinator& a_coordinator, PreparedRevision& a_revision);
 		RenderGraph::BuildManager& RequireBuilds(std::string_view a_what);
-		bool HandStale(const FragmentSource& a_source, std::optional<Fragment>& a_fragment);
-		std::optional<Fragment> TakePosted(Coordinator& a_coordinator, std::optional<Fragment> a_fragment);
+		void HoldForRevision(Coordinator& a_coordinator, std::optional<Fragment>& a_fragment);
 		std::vector<std::uint32_t> ReshapeClosure(const PreparedRevision& a_revision);
 		bool FragmentOnReshapeBuilds(const PreparedRevision& a_revision, const Fragment& a_fragment);
 		bool AttachLayoutBuilds(Coordinator& a_coordinator, PreparedRevision& a_revision, std::string& a_why);

@@ -1,0 +1,35 @@
+#pragma once
+
+// The post slot between the scene's builder and the frames: the newest scene fragment that no Begin and no ticket took yet.
+
+#include "RenderGraph/Frame/Revision.h"
+
+#include <cstdint>
+#include <optional>
+#include <utility>
+
+namespace SceneRenderer::ScenePost
+{
+	using Fragment = RenderGraph::Frame::Revision::Fragment;
+
+	/** @brief Any thread. Replaces a scene posted and not yet taken. One of an ended world is passed over instead. */
+	void Post(Fragment a_scene);
+
+	/** @brief Any thread. Takes the newest posted scene. One of an ended world is passed over instead. */
+	std::optional<Fragment> Take();
+
+	/** @brief Any thread. Passes a_scene over when its world ended, and says whether it did. */
+	bool PassOverEnded(std::optional<Fragment>& a_scene);
+
+	/** @brief Any thread. A scene that no Begin was handed goes back to the slot, or is released when a newer one was taken or posted. */
+	void Return(Fragment a_scene);
+
+	/** @brief Any thread. A Begin took the scene with this serial, or it was passed over. */
+	void NoteTaken(std::uint64_t a_serial);
+
+	/** @brief Any thread. For the holder table's count. */
+	bool Posted();
+
+	/** @brief Any thread. The scenes returned to the slot and released by Return since the last call. */
+	std::pair<std::uint64_t, std::uint64_t> TakeReturnCounts();
+}

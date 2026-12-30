@@ -16,6 +16,7 @@
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/ScenePost.h"
 #include "SceneRenderer/Render/Snapshot/ViewBatches.h"
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "SceneRenderer/Shading/EngineShaders.h"
@@ -772,11 +773,11 @@ namespace SceneRenderer
 				if (const auto kind = static_cast<RenderGraphRuntime::Segment>(segment); SceneRenderer::IsDclfSegment(kind))
 					posting.builds.emplace_back(RenderGraphRuntime::EpochOf(kind), snapshot->epochBuilds[segment]);
 		}
+		// The post takes back a scene of a world that ended meanwhile, so it doesn't live on through the menu.
+		snapshot->world = snapshotBuilder.stamp;
 		posting.value = std::move(snapshot);
-		// The post takes back a scene of a world that ended meanwhile (FrameDriver's stale path), so it doesn't live on through the menu.
-		posting.stamp = snapshotBuilder.stamp;
 		snapshotPosted.store(posting.serial, std::memory_order_relaxed);
-		RenderGraph::Frame::Revision::PublishFragment(std::move(posting));
+		ScenePost::Post(std::move(posting));
 		snapshotsBuilt.fetch_add(1, std::memory_order_relaxed);
 		// Only the statistics report empties the records.
 		if (DCLF::Reports::FullStatistics())
@@ -815,6 +816,12 @@ namespace SceneRenderer
 	{
 		const auto* snapshot = static_cast<const Impl::SceneSnapshot*>(a_scene.get());
 		return snapshot ? snapshot->serial : 0;
+	}
+
+	std::uint64_t IndirectDraws::WorldOf(const std::shared_ptr<const void>& a_scene)
+	{
+		const auto* snapshot = static_cast<const Impl::SceneSnapshot*>(a_scene.get());
+		return snapshot ? snapshot->world : 0;
 	}
 
 	namespace

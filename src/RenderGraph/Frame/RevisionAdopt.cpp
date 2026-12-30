@@ -431,8 +431,9 @@ namespace RenderGraph::Frame::Revision
 			if (revision.sourceMember) {
 				auto& state = *a_coordinator.source;
 				const auto& name = state.source.name;
-				// A held fragment can outlive its world, as a load runs while the revision waits.
-				HandStale(state.source, state.held);
+				// A load can run while the revision waits.
+				if (state.held && state.source.takeBack)
+					(void)state.source.takeBack(state.held);
 				if (state.held) {
 					// The source records one on the new graphs once they are staged, and it replaces this one.
 					if (!revision.reshapeEpochs.empty() && !FragmentOnReshapeBuilds(revision, *state.held)) {

@@ -99,21 +99,13 @@ namespace RenderGraph::Frame::Revision
 		if (coordinator.variables != previous)
 			NoteNewInput(coordinator);  // drops asked again before it are not starvation
 		// A fragment recorded against the revision in preparation is held for its adoption. A source that skips this Begin keeps its fragment.
-		std::optional<Fragment> taken;
-		bool skipped = !coordinator.source;
+		FragmentOffer offer;
 		if (coordinator.source) {
 			auto& state = *coordinator.source;
 			// Also at a Begin the source skips, so a load that follows a world frame does not leave a revision waiting for a fragment.
 			state.drawing = !state.source.drawing || state.source.drawing();
-			const auto take = state.source.take ? state.source.take(taken) : FragmentTake::Newest;
-			skipped = take == FragmentTake::Skip;
-			if (!skipped) {
-				if (take == FragmentTake::Newest) {
-					if (auto posted = state.posted.Take())
-						taken = std::move(*posted);
-				}
-				taken = TakePosted(coordinator, std::move(taken));
-			}
+			offer = state.source.atBegin();
+			HoldForRevision(coordinator, offer.fragment);
 		}
 		if (coordinator.preparing && coordinator.preparing->done.load(std::memory_order_acquire))
 			Advance(coordinator, frame);
@@ -124,8 +116,8 @@ namespace RenderGraph::Frame::Revision
 		if (idle && coordinator.preparing && coordinator.preparing->done.load(std::memory_order_acquire))
 			Advance(coordinator, frame);
 		// A fragment of the adopted versions is adopted alone, after any revision.
-		if (!skipped) {
-			AdoptAlone(coordinator, taken);
+		if (offer.runs) {
+			AdoptAlone(coordinator, offer.fragment);
 			if (coordinator.source->source.afterAdoption)
 				coordinator.source->source.afterAdoption();
 		}
