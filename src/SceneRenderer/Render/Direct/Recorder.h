@@ -133,11 +133,6 @@ namespace SceneRenderer::Direct
 		std::uint64_t lodFadeFrame = 0;
 		// D3D12 pushes the ref instead, since no layout can turn the address into a view.
 		RenderGraph::BufferRef lodFadeFrameRef;
-		// The frame's animated material rows, 0 for the installed rows.
-		std::uint64_t animatedRows = 0;
-		RenderGraph::BufferRef animatedRowsRef;
-		// The rows in the frame's copy. An animated row past it draws the installed row.
-		std::uint32_t animatedRowsCount = 0;
 		// Terrain Blending's depth offset, for a terrain group 1 twin's recording.
 		bool offsetDepth = false;
 		// Draw the deferred ranges' alternate programs (DeferredRangeContribution::alternate).

@@ -9,6 +9,7 @@
 #include "Features/DrawcallLimitFix/Features/RayScene/RayArena.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayBodies.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
+#include "Features/DrawcallLimitFix/Features/TextureTransforms/TextureTransforms.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/RootStates.h"
@@ -17,7 +18,6 @@
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Render/Direct/Direct.h"
-#include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Payload/Uploads.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
@@ -1067,9 +1067,7 @@ namespace DCLF::Features::RayScene
 			run->objectsIndex = objects->buffer->GetSRVInfo(0).slot.index;
 			run->shadingIndex = FrameValues::Get().ShadingIndex();
 			run->materialRows = a_commit.materialRows;
-			const auto animated = Draws::PassAnimatedRows();
-			run->animatedRows = animated.ref;
-			run->animatedCount = animated.ref ? animated.count : 0;
+			run->materialFramesIndex = TextureTransforms::RowsIndex();
 			run->testFlags = Tests().flags | (SceneRenderer::Scene::FrameView::Get().MapHidesWorld() ? kMapHides : 0);
 			// As the depth pass culls: by what the last frame decided for the roots it had in view (RayInstancesCS.hlsl).
 			if (Draws::RootRowsCurrent(a_commit.scene)) {

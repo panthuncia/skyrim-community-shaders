@@ -120,8 +120,6 @@ namespace SceneRenderer::Draws
 		const auto& shadowRows = a_parts[PayloadPart::ShadowRows];
 		backing(kBackingPipelineRows, pipelineRows.ref, pipelineRows.address, pipelineRows.units * kPipelineRowBytes);
 		backing(kBackingMaterialRows, materialRows.ref, materialRows.address, materialRows.units * kMaterialRowBytes);
-		const auto animatedRows = PassAnimatedRows();
-		backing(kBackingAnimatedRows, animatedRows.ref, animatedRows.address, std::uint64_t(animatedRows.count) * kMaterialRowBytes);
 		backing(kBackingShadowRows, shadowRows.ref, shadowRows.address, shadowRows.units * sizeof(ShadowMaterialRow));
 	}
 

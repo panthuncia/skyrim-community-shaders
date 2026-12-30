@@ -39,8 +39,7 @@ static const uint kDCLFRecordBackings = 864;        // Mirrors offsetof(DrawBind
 static const uint kDCLFBackingFrameConstants = 0;   // Mirrors kBackingFrameConstants
 static const uint kDCLFBackingPipelineRows = 1;     // Mirrors kBackingPipelineRows
 static const uint kDCLFBackingMaterialRows = 2;     // Mirrors kBackingMaterialRows
-static const uint kDCLFBackingAnimatedRows = 3;     // Mirrors kBackingAnimatedRows
-static const uint kDCLFBackingShadowRows = 4;       // Mirrors kBackingShadowRows
+static const uint kDCLFBackingShadowRows = 3;       // Mirrors kBackingShadowRows
 
 #if defined(DCLF_D3D12_FRAME) && !defined(__spirv__)
 // A D3D12 build reads the record as a constant buffer: bound in a main layout (kFrameTableRecord), in the heap at a push word's index in a
@@ -69,18 +68,6 @@ DeviceRef DCLFRefFromBacking(uint a_backing, uint2 a_address)
 {
 	const uint4 backing = DCLFRecordBacking(a_backing);
 	return DeviceRefFromVA(backing.xy, backing.zw, a_address);
-}
-bool DCLFInBacking(uint a_backing, uint2 a_address)
-{
-	const uint4 backing = DCLFRecordBacking(a_backing);
-	const uint bytes = DCLFFrameRecordWord(kDCLFRecordBackings + 32 * a_backing + 16);
-	const uint64_t at = ((uint64_t(a_address.y) << 32) | uint64_t(a_address.x)) - ((uint64_t(backing.w) << 32) | uint64_t(backing.z));
-	return any(backing.zw != 0) && at < uint64_t(bytes);
-}
-// The address is a sequence's: in the frame's copy of the animated rows, else in the installed ones.
-DeviceRef DCLFMaterialRowRef(uint2 a_address)
-{
-	return DCLFRefFromBacking(DCLFInBacking(kDCLFBackingAnimatedRows, a_address) ? kDCLFBackingAnimatedRows : kDCLFBackingMaterialRows, a_address);
 }
 
 #if !defined(__spirv__)

@@ -154,8 +154,8 @@ namespace DCLF::Features::RayScene
 		std::uint32_t objectsIndex = 0;  // the ObjectRows' descriptor
 		std::uint32_t shadingIndex = 0;  // the shading rows' descriptor
 		std::uint64_t topScratchBytes = 0;
-		RenderGraph::BufferRef materialRows, animatedRows;  // the installed material rows, and the frame's copy of the animated ones
-		std::uint32_t animatedCount = 0;
+		RenderGraph::BufferRef materialRows;                                        // the installed ones
+		std::uint32_t materialFramesIndex = 0;                                      // the frame's material rows' descriptor
 		std::uint32_t testFlags = 0;                                                // kTest* and kMapHides, as RayInstancesCS.hlsl has them
 		std::uint32_t fadeRootsIndex = 0, fadeStatesIndex = 0, fadeSeedsIndex = 0;  // the roots' rows, their states as the last frame left them, and what decides new ones. 0: none.
 		std::array<float, 4> fadeEye{};                                             // the camera fades are measured from, and its LOD factor

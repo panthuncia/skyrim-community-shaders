@@ -21,11 +21,11 @@ namespace SceneRenderer::Draws
 
 	static_assert(sizeof(DrawInput) == 64 && sizeof(GeometryDraw) == 48 && sizeof(ShadowBuildView) == 24 && sizeof(GpuPyramidCamera) == 80);
 	static_assert(sizeof(BuildDrawsConstants) == 104);  // Vulkan's least maxPushConstantsSize is 128
-	static_assert(sizeof(BuildDrawsLatch) == 416 && sizeof(BuildDrawsLatch) % 16 == 0, "latches follow each other in a block");
+	static_assert(sizeof(BuildDrawsLatch) == 384 && sizeof(BuildDrawsLatch) % 16 == 0, "latches follow each other in a block");
 	// Members that DXC would move if they were not at a multiple of their size.
 	static_assert(offsetof(BuildDrawsLatch, viewProj) % 16 == 0 && offsetof(BuildDrawsLatch, cullPlanes) % 16 == 0 && offsetof(BuildDrawsLatch, treeHeight) % 8 == 0 &&
 				  offsetof(BuildDrawsLatch, fadeEye) % 16 == 0 && offsetof(BuildDrawsLatch, terrainNear) % 16 == 0 && offsetof(BuildDrawsLatch, frameRowsRef) % 8 == 0 &&
-				  offsetof(BuildDrawsLatch, cullEye) % 16 == 0 && offsetof(BuildDrawsLatch, materialRowsRef) % 8 == 0 && offsetof(BuildDrawsLatch, animatedRowsRef) % 8 == 0);
+				  offsetof(BuildDrawsLatch, cullEye) % 16 == 0);
 	// The planes are read one at a time.
 	static_assert(sizeof(SunEntryProcess) == 112 && offsetof(SunEntryProcess, planes) == 16);
 	static_assert(sizeof(GpuCascade) == 208 && offsetof(GpuCascade, planes) == 16);

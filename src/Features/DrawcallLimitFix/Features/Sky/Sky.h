@@ -127,7 +127,6 @@ namespace DCLF::Features::Sky
 	{
 		std::uint32_t face = 0;
 		RE::NiTransform world;                // the face camera's. Its translation is the eye and the face's posAdjust
-		RE::NiFrustum frustum;                // the cube camera's
 		ShadowCameras::Camera camera;         // SetCameraData's matrices
 		std::array<std::uint32_t, 4> rect{};  // the face's viewport
 		std::array<float, 4> clear{};         // what a face without a sky shows

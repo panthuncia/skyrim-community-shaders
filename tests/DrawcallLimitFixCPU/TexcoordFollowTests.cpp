@@ -1,4 +1,4 @@
-// The kept texcoord values of the game half and of the shadow rows, against a read of every entry.
+// The kept texcoord values of the game half and of the shadow rows, against a read of every slot.
 #include "Check.h"
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TexcoordFollow.h"
 #include "SceneRenderer/Gpu/TexcoordRecords.h"
@@ -12,7 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
-using DCLF::Features::TextureTransforms::EntryIndex;
+using DCLF::Features::TextureTransforms::SlotIndex;
 using DCLF::Features::TextureTransforms::TexcoordFollower;
 using SceneRenderer::TexcoordRecords;
 
@@ -25,15 +25,19 @@ namespace
 
 	struct List
 	{
-		struct Entry
+		struct Slot
 		{
 			const Material* material = nullptr;
-			const void* components = nullptr;
+			bool texcoord = false;
+
+			bool Texcoord() const { return texcoord; }
+			bool operator==(const Slot&) const = default;
 		};
-		std::vector<Entry> entries;
-		EntryIndex<Material> index;
+		std::vector<Slot> slots;
+		std::vector<std::array<TexcoordRecords::Value, 2>> first;
+		SlotIndex<Material> index;
 	};
-	using Values = std::vector<TexcoordRecords::Value>;
+	using Rows = decltype(List::first);
 
 	struct Engine
 	{
@@ -57,24 +61,28 @@ namespace
 	{
 		TexcoordFollower<List, Material> follower;
 		std::shared_ptr<const List> last;
-		Values kept;
+		Rows kept;
 
-		/** @brief One frame start, compared with a read of every entry. Returns how many materials it read. */
+		/** @brief One frame start, compared with a read of every slot. Returns how many materials it read. */
 		std::size_t Step(Engine& a_engine, const std::shared_ptr<const List>& a_list, std::uint32_t a_buffer, std::uint64_t a_flips)
 		{
-			Values out(3);  // a reused vector holds old values
+			Rows out(3);  // a reused vector holds old values
 			const auto read = follower.Read(*a_list, last.get(), kept, out, a_engine.records, a_buffer, a_flips);
 			Require(read != follower.kMissing, "a listed material without a record");
-			Require(out.size() == a_list->entries.size(), "the values are not the list's");
-			for (std::size_t i = 0; i < out.size(); ++i) {
-				const auto& entry = a_list->entries[i];
-				if (entry.components)
+			Require(out.size() == a_list->slots.size(), "the rows are not the list's");
+			for (std::size_t s = 0; s < out.size(); ++s) {
+				const auto& slot = a_list->slots[s];
+				if (!slot.texcoord) {
+					Require(out[s][0] == a_list->first[s][0], "a slot without texcoords is written");
 					continue;
+				}
 				TexcoordRecords::Value whole{};
-				Require(a_engine.records.At(entry.material, a_buffer, a_flips, whole), "no record");
-				Require(whole == out[i], "a kept value differs from the full read");
+				Require(a_engine.records.At(slot.material, a_buffer, a_flips, whole), "no record");
+				Require(whole == out[s][0], "a kept value differs from the full read");
 				TexcoordRecords::Value checked{};
-				Require(!a_engine.records.AtForCheck(TexcoordRecords::Follower::MainRows, entry.material, a_buffer, a_flips, checked) || checked == out[i], "the check reports a right value");
+				Require(!a_engine.records.AtForCheck(TexcoordRecords::Follower::MainRows, slot.material, a_buffer, a_flips, checked) || checked == out[s][0], "the check reports a right value");
+				const bool same = last && s < last->slots.size() && last->slots[s] == slot;
+				Require(out[s][1] == (same ? kept[s][1] : a_list->first[s][1]), "another value is not the last read's");
 			}
 			last = a_list;
 			kept = std::move(out);
@@ -121,16 +129,20 @@ namespace
 		}
 	};
 
+	/** @brief A slot a material, and after every third one a slot that reads no texcoords. */
 	std::shared_ptr<const List> ListOf(const std::vector<const Material*>& a_materials)
 	{
+		static float made = 0;
+		++made;
 		auto list = std::make_shared<List>();
-		static const int variable = 0;
 		for (std::size_t i = 0; i < a_materials.size(); ++i) {
-			list->entries.push_back({ a_materials[i], nullptr });
+			list->slots.push_back({ a_materials[i], true });
 			if (i % 3 == 0)
-				list->entries.push_back({ a_materials[i], &variable });
+				list->slots.push_back({ a_materials[i], false });
 		}
-		list->index.Build(list->entries);
+		// The second value names the list whose row the slot started from.
+		list->first.assign(list->slots.size(), { TexcoordRecords::Value{}, TexcoordRecords::Value{ made } });
+		list->index.Build(list->slots);
 		return list;
 	}
 
@@ -187,7 +199,7 @@ namespace
 				engine.records.Publish(&materials[m], engine.Read(materials[m]));
 				Require(reader.follower.Written(engine.records), "a write at the same flip asks for no read");
 				reader.Step(engine, list, engine.Buffer(), engine.flips);
-				Require(reader.kept[reader.last->index.first.at(&materials[m])][0] == float(write), "a write at the same flip is not shown");
+				Require(reader.kept[reader.last->index.first.at(&materials[m])][0][0] == float(write), "a write at the same flip is not shown");
 				Require(!reader.follower.Written(engine.records), "a read write asks for another read");
 			}
 		// Writing what is there asks for nothing.
@@ -318,9 +330,9 @@ namespace
 				}
 				--left;
 			});
-		Values out;
+		Rows out;
 		while (left) {
-			Values next;
+			Rows next;
 			Require(reader.follower.Read(*list, list.get(), out.empty() ? reader.kept : out, next, engine.records, 0, 1) != reader.follower.kMissing, "a lost record");
 			out = std::move(next);
 		}

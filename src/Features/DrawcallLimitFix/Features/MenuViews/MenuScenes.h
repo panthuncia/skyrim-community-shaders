@@ -350,8 +350,8 @@ namespace DCLF::Features::MenuViews::Scenes
 			Snapshot::CameraView camera;
 			bool shadowMaps = false;    // the render renders shadow maps (scheme 4 with a depth pass): shadow lights add their descriptor bits
 			bool closestPoint = false;  // the colour accumulator sorts by closest point (SortsByClosestPoint), which moves the blended groups' bias mode
-			// The local map's draws (SampleLocalMapInputs), lit in the engine's own units: the sun as the only light, and the land's
-			// descriptor bits as the engine's local map passes carry them.
+			// The local map's draws (SampleLocalMapInputs), lit in the engine's own units: the sun as the only light, and the land
+			// without its glint and seam bits.
 			bool localMap = false;
 			// A view of the world (DrawsInWorld): the FrameBuffer (b12) rows its objects' own draws read, which must outlive the call, and
 			// their viewport, with no depth bias in its range.
@@ -455,7 +455,6 @@ namespace DCLF::Features::MenuViews::Scenes
 		{
 			std::uint32_t pass = 0, vertex = 0, pixel = 0, rawPixel = 0;  // the pass and shader descriptors
 			MaterialPort::MaterialSnapshot material;
-			float softFalloffDepth = 0.0f;  // the material's
 			RE::NiColor emittance{ 1.0f, 1.0f, 1.0f };
 			float alpha = 1.0f;  // the property's
 			RE::NiTransform world, previousWorld;
@@ -527,13 +526,12 @@ namespace DCLF::Features::MenuViews::Scenes
 			MaterialPort::TextureOwners materialOwners;
 			RE::NiTransform world, previousWorld;
 			BindlessShading shading{};
-			float radius = 0.0f;                            // the world bound's
-			bool emptyOverlay = false;                      // refused as Ineligible::EmptyOverlay: nothing to draw, and nothing missing
-			bool hairNormalFlow = false;                    // Hair Specular's flow map
-			bool waterReflection = false;                   // the diffuse is the water reflection target
-			std::uint32_t extraFeature = 0;                 // the permutation's extra feature descriptor: Extended Translucency's material model
-			std::optional<std::uint32_t> materialObject;    // a hybrid pass's True PBR material object
-			ID3D11ShaderResourceView* heightMap = nullptr;  // the local map's: the graphics state's default height map
+			float radius = 0.0f;                          // the world bound's
+			bool emptyOverlay = false;                    // refused as Ineligible::EmptyOverlay: nothing to draw, and nothing missing
+			bool hairNormalFlow = false;                  // Hair Specular's flow map
+			bool waterReflection = false;                 // the diffuse is the water reflection target
+			std::uint32_t extraFeature = 0;               // the permutation's extra feature descriptor: Extended Translucency's material model
+			std::optional<std::uint32_t> materialObject;  // a hybrid pass's True PBR material object
 			/** @brief What a ProjectedUV pass reads besides: its rows (kExtraRow*, LandBlend's x a kTextureProj*), the frame's part and the four textures. */
 			struct Projected
 			{
@@ -781,9 +779,6 @@ namespace DCLF::Features::MenuViews::Scenes
 			// The world pass's positions of a dynamic shape, which its vertex buffer does not hold. Its glow must lie on what that pass drew.
 			std::uint32_t positionsAt = ~0u;  // where the run's latch holds them, ~0u for none
 			bool AlphaTesting() const { return alpha && (alphaFlags & (1u << 9)); }
-			bool AlphaBlending() const { return alpha && (alphaFlags & 1u); }
-			RE::NiAlphaProperty::AlphaFunction Source() const { return static_cast<RE::NiAlphaProperty::AlphaFunction>((alphaFlags >> 1) & 0xF); }
-			RE::NiAlphaProperty::AlphaFunction Destination() const { return static_cast<RE::NiAlphaProperty::AlphaFunction>((alphaFlags >> 5) & 0xF); }
 		};
 
 		/**

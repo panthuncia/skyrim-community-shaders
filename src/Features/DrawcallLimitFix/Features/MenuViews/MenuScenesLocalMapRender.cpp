@@ -164,7 +164,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			land.name = a_out.AddName(a_geometry);
 			for (std::uint32_t i = 0; i < facts.material.textureCount; ++i)
 				a_out.Hold(facts.material.textures[i].view);
-			a_out.Hold(facts.heightMap);
 			a_out.order.push_back({ MapBatch::Land, static_cast<std::uint32_t>(a_out.lands.size()) });
 			a_out.lands.push_back(std::move(land));
 		}

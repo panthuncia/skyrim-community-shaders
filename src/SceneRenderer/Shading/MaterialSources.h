@@ -27,15 +27,13 @@ namespace SceneRenderer
 	 */
 	namespace MaterialSources
 	{
-		const std::vector<std::uint32_t>& FrameVSFloats();
-
 		/** @brief Drops the view, not the modes, at a character-light pass's t11. */
 		void StripFrameViews(MaterialRecord& a_record, std::uint32_t a_passDescriptor);
 		bool FrameCharacterLight(std::uint32_t a_passDescriptor);
 		/** @brief A bit per texture slot declared as a cube. */
 		std::uint32_t CubeSlots(std::uint8_t a_kind, std::uint32_t a_passDescriptor);
 
-		/** @brief Keeps the values the frame values patch: the texture transform and a port's declared frame variables. */
+		/** @brief Keeps the values the frame's rows hold, so they never make a record differ: the texture transform and a port's declared frame variables. */
 		void KeepFrameVariables(const MaterialRecord& a_from, MaterialRecord& a_to);
 	}
 }

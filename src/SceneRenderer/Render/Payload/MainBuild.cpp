@@ -84,11 +84,9 @@ namespace SceneRenderer::Draws
 			};
 			/** @brief Any thread. */
 			MaterialWrite WriteMaterialRow(std::uint32_t m);
-			void PackMaterialBlocks(std::uint32_t m, MainRows::MaterialState& a_state, MaterialRow& a_row) const;
+			void PackMaterialBlocks(std::uint32_t m, MaterialRow& a_row) const;
 			void PackMaterialTextures(std::uint32_t m, MaterialRowHeader& a_header) const;
 			void PackMaterialSamplers(std::uint32_t m, MaterialRowHeader& a_header) const;
-			/** @brief Before the rows' views are made. */
-			void AssignAnimatedRows();
 
 			void BuildResidentRegion();
 			// A CategoryRoot view's members are drawn through the view's phase alone.
@@ -147,7 +145,6 @@ namespace SceneRenderer::Draws
 			rows.pipeline.Clear();
 			rows.materials.clear();
 			rows.pipelines.clear();
-			rows.animated.Clear();
 			rows.materialCursor = {};
 			rows.lookupCursor = {};
 			rows.active = true;
@@ -302,27 +299,21 @@ namespace SceneRenderer::Draws
 		if (state.written && state.key == key)
 			return {};
 		MaterialRow row;
-		state = {};
-		PackMaterialBlocks(m, state, row);
+		PackMaterialBlocks(m, row);
 		auto& header = HeaderOf(row);
 		PackMaterialTextures(m, header);
 		PackMaterialSamplers(m, header);
 		state.key = key;
 		state.written = true;
-		// Assigned and released in Finish.
-		header.animatedRow = MainRows::AnimatedRows::Animated(state) ? rows.animated.RowOf(m) : ~0u;
 		return { true, rows.material.WriteParts(m, row, kMaterialRowParts) };
 	}
 
-	void MainBuild::PackMaterialBlocks(std::uint32_t m, MainRows::MaterialState& a_state, MaterialRow& a_row) const
+	void MainBuild::PackMaterialBlocks(std::uint32_t m, MaterialRow& a_row) const
 	{
 		const auto& material = tables.materials[m];
 		const std::uint32_t pass = tables.materialSlotKey[m].second;
-		const RowBlock vs = MaterialBlockOf(material.kind, pass, false), ps = MaterialBlockOf(material.kind, pass, true);
-		PackRowBlock(material.vs, vs, std::span(a_row.bytes.data() + kMaterialRowVS, kMaterialRowVSBytes));
-		PackRowBlock(material.ps, ps, std::span(a_row.bytes.data() + kMaterialRowPS, kMaterialRowPSBytes));
-		// A feature's frame patch overwrites the frame-owned values.
-		PlaceFrameVariables(material, material.kind, vs, ps, a_state);
+		PackRowBlock(material.vs, MaterialBlockOf(material.kind, pass, false), std::span(a_row.bytes.data() + kMaterialRowVS, kMaterialRowVSBytes));
+		PackRowBlock(material.ps, MaterialBlockOf(material.kind, pass, true), std::span(a_row.bytes.data() + kMaterialRowPS, kMaterialRowPSBytes));
 	}
 
 	void MainBuild::PackMaterialTextures(std::uint32_t m, MaterialRowHeader& a_header) const
@@ -332,7 +323,7 @@ namespace SceneRenderer::Draws
 		const std::uint32_t pass = tables.materialSlotKey[m].second;
 		const auto& family = Extensions::FamilyRulesOfKind(material.kind);
 		const bool projected = Projected(family, pass);
-		a_header.feedbackSlot = m;
+		a_header.slot = m;
 		a_header.feedbackRef = DCLF::TextureFeedback::Ref();
 		a_header.featureFlags = material.featureFlags;
 		a_header.heightBounds = lookup.heightBounds;
@@ -690,44 +681,6 @@ namespace SceneRenderer::Draws
 		out.decalsDrawn += static_cast<std::uint32_t>(r.decals);
 	}
 
-	void MainBuild::AssignAnimatedRows()
-	{
-		DCLF_ZONE("CS.DCLF.BuildMain.AnimatedRows");
-		auto& animated = rows.animated;
-		const auto held = static_cast<std::uint32_t>(std::min(rows.materials.size(), rows.material.Size()));
-		const auto release = [&](std::uint32_t m) {
-			if (m < held && !MainRows::AnimatedRows::Animated(rows.materials[m]))
-				animated.Release(m);
-		};
-		const auto assign = [&](std::uint32_t m) {
-			if (m >= held)
-				return;
-			const std::uint32_t row = MainRows::AnimatedRows::Animated(rows.materials[m]) ? animated.Assign(m) : ~0u;
-			if (MaterialRowHeader header = *reinterpret_cast<const MaterialRowHeader*>(rows.material.Get()[m].bytes.data() + kMaterialRowHeader); header.animatedRow != row) {
-				MaterialRow written = rows.material.Get()[m];
-				HeaderOf(written).animatedRow = row;
-				rows.material.SetParts(m, written, kMaterialRowParts);
-			}
-		};
-		// Every release goes first, so the copy never has more rows than FrameVariableCounts::AnimatedRows allowed for.
-		const auto& dirty = rows.productDirty;
-		if (dirty.every) {
-			for (std::uint32_t m = 0; m < held; ++m)
-				release(m);
-			for (std::uint32_t m = 0; m < held; ++m)
-				assign(m);
-		} else {
-			// Slot order, so the rows taken don't depend on chunk order.
-			static std::vector<std::uint32_t> slots;  // the builds run one at a time (the snapshot builder's)
-			slots.assign(dirty.list.begin(), dirty.list.end());
-			std::sort(slots.begin(), slots.end());
-			for (const std::uint32_t m : slots)
-				release(m);
-			for (const std::uint32_t m : slots)
-				assign(m);
-		}
-	}
-
 	void MainBuild::Finish(std::shared_ptr<const StreamViews> a_streams)
 	{
 		DCLF_ZONE("CS.DCLF.BuildMain.Finish");
@@ -738,7 +691,6 @@ namespace SceneRenderer::Draws
 		if (in.addresses.streamBuffer)
 			out.streamRows = tables.streamRows;
 		TracyCZoneEnd(streamRowsZone);
-		AssignAnimatedRows();
 		out.materialRows = rows.material.View();
 		out.pipelineRows = rows.pipeline.View();
 		TracyCZoneN(textureListZone, "CS.DCLF.BuildMain.TextureList", true);

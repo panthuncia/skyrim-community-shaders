@@ -36,7 +36,6 @@ namespace DCLF::Schedule
 		constexpr std::string_view kMainDepth[] = {
 			"core.z.frame-values-scatter",
 			"core.z.latched-copies",
-			"texture-transforms.apply",
 			"fades.pixel-rows",
 			"core.z.portal-queries",
 			"portals.member-evaluate",

@@ -194,7 +194,6 @@ static float4 RightEyeCenter = LightingDraw.VSMaterial[1];
 static float4 TexcoordOffset = LightingDraw.VSMaterial[2];
 static row_major float3x4 World = float3x4(LightingDraw.VSGeometry[0], LightingDraw.VSGeometry[1], LightingDraw.VSGeometry[2]);
 static row_major float3x4 PreviousWorld = float3x4(LightingDraw.VSGeometry[3], LightingDraw.VSGeometry[4], LightingDraw.VSGeometry[5]);
-static float4 EyePosition = LightingDraw.VSGeometry[6];
 static float4 LandBlendParams = LightingDraw.VSGeometry[7];
 static float4 TreeParams = LightingDraw.VSGeometry[8];
 static float2 WindTimers = LightingDraw.VSGeometry[9].xy;
@@ -224,7 +223,6 @@ cbuffer PerMaterial : register(b1)
 {
 	float4 LeftEyeCenter : packoffset(c0);
 	float4 RightEyeCenter : packoffset(c1);
-	float4 TexcoordOffset : packoffset(c2);
 };
 
 #		if !defined(__spirv__)
@@ -424,6 +422,9 @@ VS_OUTPUT DCLFShade(VS_INPUT input)
 	vsout.Position.z = lodDepth;
 #	endif
 
+#	if !defined(LIGHTING_ORG)
+	const float4 TexcoordOffset = DCLFMaterialFrame().TexcoordOffset;
+#	endif
 	// The Z-prepass's alpha test and the colour pass's must sample the same texels.
 	precise float2 uv = input.TexCoord0.xy * TexcoordOffset.zw + TexcoordOffset.xy;
 #	if defined(LANDSCAPE)
@@ -1244,7 +1245,7 @@ uint2 DCLFMeshHeightBounds()
 #			if defined(DCLF_PULLED)
 	return uint2(DCLFRowUint(DCLFMaterialRowAddress, kDCLFMaterialHeightBounds), DCLFRowUint(DCLFMaterialRowAddress, kDCLFMaterialHeightBounds + 4));
 #			else
-	return DeviceLoad(uint2, DeviceRefAdd(DCLFMaterialRowRef(DCLFMaterialRowAddress), kDCLFMaterialHeightBounds), 4);
+	return DeviceLoad(uint2, DeviceRefAdd(DCLFRefFromBacking(kDCLFBackingMaterialRows, DCLFMaterialRowAddress), kDCLFMaterialHeightBounds), 4);
 #			endif
 }
 #			define EM_MESH_HEIGHT_BOUNDS DCLFMeshHeightBounds()
@@ -1503,11 +1504,11 @@ void DCLFTextureFeedback(float2 a_uv, uint2 a_pixel)
 	const float2 dx = LIGHTING_UV_DDX(a_uv), dy = LIGHTING_UV_DDY(a_uv);
 	if (!DCLFTextureFeedbackPixel(a_pixel))
 		return;
-	// MaterialRowHeader (DrawLayout.h): the animated row, the slot, the buffer's ref.
+	// MaterialRowHeader (DrawLayout.h): the slot, then the buffer's ref.
 #		if defined(DCLF_PULLED)
 	const uint3 feedback = DCLFRowUint3(DCLFMaterialRowAddress, 768 + 4);
 #		else
-	const DeviceRef row = DCLFMaterialRowRef(DCLFMaterialRowAddress);
+	const DeviceRef row = DCLFRefFromBacking(kDCLFBackingMaterialRows, DCLFMaterialRowAddress);
 	const uint3 feedback = DeviceLoad(uint3, DeviceRefAdd(row, 768 + 4), 4);
 #		endif
 	DCLFReportTexture(feedback.yz, feedback.x, dx, dy);
@@ -1853,7 +1854,7 @@ void DCLFPixelObjectStatics()
 #			if defined(DCLF_PULLED)
 	DCLFTerrainHelperFlags = DCLFRowUint(DCLFMaterialRowAddress, kDCLFMaterialFeatureFlags);
 #			else
-	DCLFTerrainHelperFlags = DeviceLoad(uint, DeviceRefAdd(DCLFMaterialRowRef(DCLFMaterialRowAddress), kDCLFMaterialFeatureFlags), 4);
+	DCLFTerrainHelperFlags = DeviceLoad(uint, DeviceRefAdd(DCLFRefFromBacking(kDCLFBackingMaterialRows, DCLFMaterialRowAddress), kDCLFMaterialFeatureFlags), 4);
 #			endif
 #		endif
 }

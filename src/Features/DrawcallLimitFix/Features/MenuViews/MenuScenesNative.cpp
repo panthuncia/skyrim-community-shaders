@@ -41,7 +41,6 @@
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "Snapshot/ShadowCameras.h"
 
-#include "EngineFixes/LandscapeSeamsFix.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
@@ -69,7 +68,6 @@
 #include "Snapshot/EngineReads.h"
 #include "State.h"
 #include "TruePBR.h"
-#include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
 #include "Utils/Logging.h"
 
 #include <algorithm>
@@ -458,15 +456,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			}
 		}
 		LightingShaderDescriptors(a_out.pass, false, a_out.vertex, a_out.pixel);
-		// The local map's land passes as the engine draws them: True PBR's glint bit from its material (its GetRenderPasses hook,
-		// TruePBR.cpp). The land build compiles glints out, so the bit only names the program. Landscape Seams' bit is a runtime
-		// branch that names no program, and the ORG Lighting build never takes it (LandscapeSeams::IsActive), so it is left off.
+		// The land build has no glints, and Landscape Seams never runs in an ORG Lighting build (LandscapeSeams::IsActive). Their bits would only
+		// name a second, identical program.
 		if (a_in.localMap && property->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kMultiTextureLandscape)) {
 			using LF = SIE::ShaderCache::LightingShaderFlags;
-			const auto seams = static_cast<std::uint32_t>(LF::LandscapeSeams), glint = static_cast<std::uint32_t>(LF::AnisoLighting);
-			const bool glints = (a_out.pass & static_cast<std::uint32_t>(LF::TruePbr)) && static_cast<const BSLightingShaderMaterialPBRLandscape*>(property->material)->HasGlint();
+			constexpr auto kUnused = static_cast<std::uint32_t>(LF::LandscapeSeams) | static_cast<std::uint32_t>(LF::AnisoLighting);
 			for (auto* d : { &a_out.pass, &a_out.pixel, &a_out.rawPixel })
-				*d = (*d & ~(seams | glint)) | (glints ? glint : 0u);
+				*d &= ~kUnused;
 		}
 		if (!MaterialPort::Capture(*property->material, a_out.material, &a_out.materialOwners)) {
 			a_why = "the material port does not cover its material";
@@ -479,8 +475,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		a_out.shading.shading.materialData[2] = LightingAlphaOf(*property);
 		a_out.hairNormalFlow = HairSpecular::HasNormalFlow(property);
 		a_out.waterReflection = static_cast<const RE::BSLightingShaderMaterialBase*>(property->material)->diffuseRenderTargetSourceIndex == RE::RENDER_TARGETS::kWATER_REFLECTIONS;
-		if (a_in.localMap)
-			a_out.heightMap = MaterialPort::ViewOf(RE::BSGraphics::State::GetSingleton()->GetRuntimeData().defaultHeightMap.get());
 		return true;
 	}
 
@@ -568,16 +562,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					for (std::uint32_t i = 0; i < 4; ++i)
 						if (written[r][i] != 0.0f)
 							c.psGeometry[r][i] = rows[r][i];
-			}
-			// The local map's land draws find the graphics state's default height map in t6 and t14. The ORG build reads neither.
-			if (a_in.localMap) {
-				for (const std::uint32_t slot : { 6u, 14u })
-					if (!((a_out.record.textureWritten >> slot) & 1)) {
-						a_out.record.textures[slot] = a_facts.heightMap;
-						a_out.record.addressModes[slot] = 3;
-						a_out.record.filterModes[slot] = 3;
-						a_out.record.textureWritten |= 1u << slot;
-					}
 			}
 			// An actor's shape keeps its character light in a menu. Its t11 is the world's adapted luminance, which the lighting does not
 			// sample (only projected UV noise does), so the slot is null, as DCLF's main pass has it.
@@ -668,8 +652,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/** @brief BSEffectShader::SetupTechnique's rows (AE 107524): the scene graph's fog, as Lighting's, and FilteringParam. */
-		void EffectTechnique(const Inputs& a_in, std::uint32_t a_pass, const StageLayout& a_vsLayout, const StageLayout& a_psLayout,
-			EffectSceneConstants& a_c)
+		void EffectTechnique(const Inputs& a_in, const StageLayout& a_vsLayout, const StageLayout& a_psLayout, EffectSceneConstants& a_c)
 		{
 			ConstantBlock vs0, ps0;
 			vs0.Reset();
@@ -697,28 +680,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					farColour[i] = a_in.technique.fogFarColor[i];
 			}
 			std::ranges::copy(a_in.technique.effectFiltering, Variable(ps0, a_psLayout, Effects::kEffectPSFilteringParam));
-			// A Soft pass: CameraDataEffect.yz, the current camera's near and far - near (the menu camera during the render), and VPOSOffset,
-			// the inverse render size.
-			if (a_pass & Effects::EffectFlag::Soft) {
-				float* camera = Variable(ps0, a_psLayout, Effects::kEffectPSCameraData);
-				camera[1] = a_in.camera.frustum.fNear;
-				camera[2] = a_in.camera.frustum.fFar - a_in.camera.frustum.fNear;
-				static const REL::Relocation<const std::uint32_t*> width{ RELOCATION_ID(524972, 411453) }, height{ RELOCATION_ID(524973, 411454) };
-				float* offset = Variable(ps0, a_psLayout, Effects::kEffectPSVPOSOffset);
-				offset[0] = 1.0f / static_cast<float>(*width.get());
-				offset[1] = 1.0f / static_cast<float>(*height.get());
-				offset[2] = 0.0f;
-				offset[3] = 0.0f;
-			}
 			Pack(vs0, a_vsLayout, Effects::kEffectVSPlaces, Effects::kEffectVSGroups[0], Effects::kEffectVSFirstVariable[0], a_c.vsTechnique, kEffectVSTechniqueRows);
 			Pack(ps0, a_psLayout, Effects::kEffectPSPlaces, Effects::kEffectPSGroups[0], Effects::kEffectPSFirstVariable[0], a_c.psTechnique, kEffectPSTechniqueRows);
 		}
 
 		/**
-		 * @brief A lit Effect pass's light rows (SetupGeometry, AE 107527): DLightColor from light 0 (the HDR multiplier times its fade
-		 * times its colour at +0x14c), then up to four point lights' PLightPosition (in model space, or less the eye for a skinned pass),
-		 * PLightingRadiusInverseSquared (of the radius over the world scale, unskinned) and PLightColor (LOD dimmer times fade times
-		 * diffuse); the rest zero. Linear Lighting converts the colours.
+		 * @brief A lit Effect pass's light rows (SetupGeometry, AE 107527): up to four point lights' PLightPosition (in model space, or less the
+		 * eye for a skinned pass), PLightingRadiusInverseSquared (of the radius over the world scale, unskinned) and PLightColor (LOD dimmer
+		 * times fade times diffuse); the rest zero. Linear Lighting converts the colours. DLightColor, light 0's, is not read by the shader.
 		 */
 		void EffectLightRows(const Inputs& a_in, const RE::BSGeometry& a_geometry, std::uint32_t a_pass, bool a_linear, ConstantBlock& a_block, const StageLayout& a_layout)
 		{
@@ -727,29 +696,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (!lights.count || !lights.lights[0] || !lights.lights[0]->light)
 				return;
 			auto& linear = globals::features::linearLighting;
-			{
-				const auto* light = lights.lights[0]->light.get();
-				const auto* bytes = reinterpret_cast<const std::byte*>(light);
-				const auto read = [](const std::byte* a_from, std::size_t a_offset) {
-					float value = 0.0f;
-					std::memcpy(&value, a_from + a_offset, sizeof(value));
-					return value;
-				};
-				float* colour = Variable(a_block, a_layout, Effects::kEffectPSDLightColor);
-				const auto* directional = netimmerse_cast<const RE::NiDirectionalLight*>(light);
-				if (directional && (a_linear || linear.IsSunlightOverridden(directional))) {
-					const auto rgb = linear.LightColorToWorking(directional, true) * (directional->GetLightRuntimeData().fade * linear.GetSunlightScale(directional));
-					colour[0] = rgb.red;
-					colour[1] = rgb.green;
-					colour[2] = rgb.blue;
-				} else {
-					const auto* imageSpace = RE::ImageSpaceManager::GetSingleton();
-					const float scale = (imageSpace ? imageSpace->GetRuntimeData().data.baseData.hdr.sunlightScale : 1.0f) * read(bytes, 0x134);
-					colour[0] = scale * read(bytes, 0x14c);
-					colour[1] = scale * read(bytes, 0x150);
-					colour[2] = scale * read(bytes, 0x154);
-				}
-			}
 			// The inverse world (AE 76220), then D3DXVec3TransformCoord with it.
 			const auto& t = a_geometry.world;
 			const auto& m = t.rotate.entry;
@@ -874,7 +820,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			a_why = "the Effect material port does not cover its material";
 			return false;
 		}
-		a_out.softFalloffDepth = static_cast<const RE::BSEffectShaderMaterial*>(property->material)->softFalloffDepth;
 		if (const auto* emittance = property->emittanceColor)
 			a_out.emittance = *emittance;
 		a_out.alpha = property->alpha;
@@ -912,7 +857,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		const auto& vsLayout = space.vs.layout;
 		const auto& psLayout = space.ps.layout;
 		auto& c = a_out.constants;
-		EffectTechnique(a_in, a_out.pass, vsLayout, psLayout, c);
+		EffectTechnique(a_in, vsLayout, psLayout, c);
 
 		// PerMaterial (the Effect material port, which converts BaseColor into Linear Lighting's working space).
 		if (!MaterialPort::Evaluate(a_facts.material, a_out.pass, a_in.material, a_out.record)) {
@@ -921,13 +866,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 		auto& linear = globals::features::linearLighting;
 		const bool linearOn = linear.loaded && linear.IsLinearLightingActive();
-		// A Soft pass fades where the menu scene's own depth (t3) lies close behind it. That depth is the pass's depth target here, so t3 is
-		// the null texture, whose zero reads as the far plane's distance with far * far / softFalloffDepth in LightingInfluence.y: the pass
-		// shows as over a cleared depth. The engine's far * near (SetupMaterial) would make zero the near plane and hide it.
-		if (a_out.pass & EF::Soft) {
-			const auto& camera = a_in.camera.frustum;
-			a_out.record.ps.floats[psLayout.offset[Effects::kEffectPSLightingInfluence] + 1] = camera.fFar * camera.fFar / a_facts.softFalloffDepth;
-		}
 		Pack(a_out.record.vs, vsLayout, Effects::kEffectVSPlaces, Effects::kEffectVSGroups[1], Effects::kEffectVSFirstVariable[1], c.vsMaterial, kEffectVSMaterialRows);
 		Pack(a_out.record.ps, psLayout, Effects::kEffectPSPlaces, Effects::kEffectPSGroups[1], Effects::kEffectPSFirstVariable[1], c.psMaterial, kEffectPSMaterialRows);
 
@@ -1126,7 +1064,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const auto& vsLayout = space.vs.layout;
 			const auto& psLayout = space.ps.layout;
 			auto& c = a_out.constants;
-			EffectTechnique(a_in, a_out.pass, vsLayout, psLayout, c);
+			EffectTechnique(a_in, vsLayout, psLayout, c);
 
 			// SetupMaterial (AE 107525) writes no constants for a membrane; it binds the Lighting material's textures. SetupTechnique set
 			// the base texture's filter.
@@ -2466,15 +2404,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The fog of war's overlay (model space normals and vertex colours).
 		queue(View::LocalMapFog, Shader::Utility, ShadowMask::Native::VertexDescriptorOf(UtilityShaderDecl(0x1000ull | 0x20'0000'0000ull) | static_cast<std::uint32_t>(UF::LocalMapFogOfWar)),
 			Family::DefineStage::Vertex, 0, DrawState{ .write = 8, .depth = 0, .cull = 0, .stencil = 0 });
-		// The land: MTLand and MTLandLODBlend with vertex colours, True PBR and glint, in the plain variant. Landscape Seams is a
-		// runtime branch, so it names no program of its own.
+		// The land: MTLand and MTLandLODBlend with vertex colours and True PBR, in the plain variant.
 		using LF = SIE::ShaderCache::LightingShaderFlags;
 		for (const std::uint32_t technique : { 8u, 19u })
 			for (const std::uint32_t pbr : { 0u, static_cast<std::uint32_t>(LF::TruePbr) })
-				for (const std::uint32_t glint : { 0u, static_cast<std::uint32_t>(LF::AnisoLighting) })
-					if (pbr || !glint)
-						queue(View::LocalMap, Shader::Lighting, (technique << 24) | static_cast<std::uint32_t>(LF::VC) | pbr | glint, Family::DefineStage::Pixel, 0,
-							DrawState{ .write = 1, .depth = 3, .cull = 1, .stencil = 0 });
+				queue(View::LocalMap, Shader::Lighting, (technique << 24) | static_cast<std::uint32_t>(LF::VC) | pbr, Family::DefineStage::Pixel, 0,
+					DrawState{ .write = 1, .depth = 3, .cull = 1, .stencil = 0 });
 		// The water's LOD pass, with and without vertex colours.
 		for (const std::uint32_t descriptor : { 0x4802u, 0x4803u })
 			queue(View::LocalMap, Shader::Water, descriptor, Family::DefineStage::Vertex, 0, DrawState{ .write = 1, .depth = 1, .cull = 0, .stencil = 30, .stencilRef = 1 });

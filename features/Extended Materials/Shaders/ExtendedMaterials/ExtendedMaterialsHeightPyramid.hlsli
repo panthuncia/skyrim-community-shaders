@@ -30,8 +30,8 @@ namespace ExtendedMaterials
 			const uint n = PyramidBaseCells >> level;
 			const uint2 cell = min((uint2)(frac(uv) * n), n - 1);
 			const uint index = PyramidCellIndex(level, cell);
-			// The pyramids lie in several buffers, so the draws of a wave can differ in it (DCLFObjects.hlsli, DCLFMaterialBuffer).
-#	if defined(DCLF_KEYED_DRAWS) || defined(DCLF_KEYED_MATERIAL_ROWS)
+			// The pyramids lie in several buffers, so the draws of a wave can differ in it.
+#	if defined(DCLF_KEYED_DRAWS)
 			ByteAddressBuffer cells = DeviceRefBuffer(pyramid);
 #	else
 			ByteAddressBuffer cells = ResourceDescriptorHeap[NonUniformResourceIndex(pyramid.x)];

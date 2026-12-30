@@ -101,13 +101,6 @@ namespace SceneRenderer::Draws
 		a_latch.materialRowsHi = static_cast<std::uint32_t>(materialRows >> 32);
 		a_latch.pipelineRowsLo = static_cast<std::uint32_t>(pipelineRows);
 		a_latch.pipelineRowsHi = static_cast<std::uint32_t>(pipelineRows >> 32);
-		a_latch.materialRowsRef = a_payload[PayloadPart::MaterialRows].ref;
-		// The frame's copy of animated rows, read instead of the installed ones.
-		const auto animatedRows = PassAnimatedRows();
-		a_latch.animatedRowsLo = static_cast<std::uint32_t>(animatedRows.address);
-		a_latch.animatedRowsHi = static_cast<std::uint32_t>(animatedRows.address >> 32);
-		a_latch.animatedRowsRef = animatedRows.ref;
-		a_latch.animatedRowsCount = animatedRows.address ? animatedRows.count : 0u;
 		const auto frameRows = PassFrameRows();
 		a_latch.frameRowsRef = frameRows.ref;
 		a_latch.frameRowsCount = frameRows.ref ? frameRows.count : 0u;
@@ -119,7 +112,6 @@ namespace SceneRenderer::Draws
 		a_latch.geometriesIndex = a_payload[PayloadPart::Geometries].srvIndex;
 		a_latch.materialRowsLo = static_cast<std::uint32_t>(shadowRows);
 		a_latch.materialRowsHi = static_cast<std::uint32_t>(shadowRows >> 32);
-		a_latch.materialRowsRef = a_payload[PayloadPart::ShadowRows].ref;
 		a_latch.pipelineRowsLo = a_latch.pipelineRowsHi = 0;
 	}
 	/** @brief Slots added since the map was made get kNoBucket. */

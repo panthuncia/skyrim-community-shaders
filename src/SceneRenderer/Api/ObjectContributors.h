@@ -238,8 +238,8 @@ namespace SceneRenderer::Api
 		bool propertySnapshot = false;
 	};
 
-	/** @brief A material row has this many places, so grow both together. */
-	inline constexpr std::size_t kMaxMaterialFrameVariables = 4;
+	/** @brief The places a material's frame row has after its texture transform. Grow DCLFMaterialFrameRow (Common/DCLFObjects.hlsli) with it. */
+	inline constexpr std::size_t kMaxMaterialFrameVariables = 3;
 
 	/** @brief The float at `source`, times the float at `scale` unless it is kNoScale. */
 	struct MaterialFrameComponent
@@ -264,11 +264,26 @@ namespace SceneRenderer::Api
 		std::array<MaterialFrameComponent, 4> alternate{};
 		bool workingColour = false;
 		std::uint32_t workingColourExceptBits = 0;
-		const std::array<MaterialFrameComponent, 4>& ComponentsFor(std::uint32_t a_passDescriptor) const
+
+		/**
+		 * @brief The value under a pass descriptor. a_read returns the material's float at an offset, and a_toWorking converts an rgb in
+		 * place, or leaves it as it is while Linear Lighting is off.
+		 */
+		template <class Read, class ToWorking>
+		std::array<float, 4> Value(std::uint32_t a_passDescriptor, const Read& a_read, const ToWorking& a_toWorking) const
 		{
-			return (a_passDescriptor & alternateBits) ? alternate : components;
+			const auto& from = (a_passDescriptor & alternateBits) ? alternate : components;
+			std::array<float, 4> value;
+			for (std::size_t c = 0; c < value.size(); ++c)
+				value[c] = a_read(from[c].source);
+			// Linear Lighting converts the colour before the scale, as its upload hook does.
+			if (workingColour && !(a_passDescriptor & workingColourExceptBits))
+				a_toWorking(value.data());
+			for (std::size_t c = 0; c < value.size(); ++c)
+				if (from[c].scale != MaterialFrameComponent::kNoScale)
+					value[c] *= a_read(from[c].scale);
+			return value;
 		}
-		bool WorkingColourFor(std::uint32_t a_passDescriptor) const { return workingColour && !(a_passDescriptor & workingColourExceptBits); }
 	};
 
 	/**

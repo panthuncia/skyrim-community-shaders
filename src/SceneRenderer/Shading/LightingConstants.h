@@ -36,7 +36,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kVSPreviousWorld = VSVariable("PreviousWorld");
 	inline constexpr std::uint32_t kVSTextureProj = VSVariable("TextureProj");          // ProjectedUV, per object
 	inline constexpr std::uint32_t kVSLeftEyeCenter = VSVariable("LeftEyeCenter");      // first PerMaterial VS variable
-	inline constexpr std::uint32_t kVSTexcoordOffset = VSVariable("TexcoordOffset");    // from the frame, because texture transforms patch the rows
+	inline constexpr std::uint32_t kVSTexcoordOffset = VSVariable("TexcoordOffset");    // the draws read the frame's (Features/TextureTransforms)
 	inline constexpr std::uint32_t kVSHighDetailRange = VSVariable("HighDetailRange");  // first PerTechnique VS variable
 	inline constexpr std::uint32_t kPSNumLights = PSVariable("NumLightNumShadowLight");
 	inline constexpr std::uint32_t kPSPointLightPosition = PSVariable("PointLightPosition");
@@ -297,10 +297,6 @@ namespace SceneRenderer
 	constexpr PaletteRows PaletteRowsOf(std::uint32_t a_offset, std::uint32_t a_rows) { return { 2 * a_offset, 2 * a_offset + a_rows }; }
 
 	void BuildObjectRecord(const SceneTables& a_tables, std::uint32_t a_objectIndex, BindlessObject& a_out);
-
-	/** @brief ~0 when no variable covers the float. */
-	std::uint32_t PackedPositionOf(const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_firstVariable,
-		std::uint32_t a_float);
 
 	/** @brief A multiple of 16. */
 	std::size_t ConstantGroupSize(const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_firstVariable);

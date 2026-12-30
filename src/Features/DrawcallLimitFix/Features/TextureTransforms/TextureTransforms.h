@@ -1,10 +1,12 @@
 #pragma once
 
-// Texture transforms (TexcoordOffset) and the ports' declared frame variables, patched each frame into the main material rows.
+// The material values that change without a record write: each main material slot's texture transform (TexcoordOffset) and its port's declared
+// frame variables. The draws read them by material slot from a frame row set.
 
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TexcoordFollow.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
+#include "SceneRenderer/Api/ObjectContributors.h"
 
 #include <array>
 #include <cstddef>
@@ -17,59 +19,40 @@ namespace RE
 	class BSShaderMaterial;
 }
 
-namespace SceneRenderer::Api
-{
-	struct MaterialFrameComponent;
-}
-
 namespace DCLF::Features::TextureTransforms
 {
-	/**
-	 * @brief Must match TextureTransformsCS.hlsl's TextureTransformRow. Row 0 is the header with the entry count E and the animated row count.
-	 * Entries are rows 1..E, each stored at rowOffset into the frame copy where mask bits are set. The animated rows follow, copied whole before
-	 * any entry is stored.
-	 */
-	struct TextureTransformRow
-	{
-		std::uint32_t rowOffset = 0;
-		std::uint32_t mask = 0;
-		std::uint32_t padding[2]{};
-		float values[4]{};
-	};
-	static_assert(sizeof(TextureTransformRow) == 32);
+	/** @brief t100 in every stage. Must match DCLFMaterialFrameRows in Common/DCLFObjects.hlsli. */
+	inline constexpr std::uint32_t kMaterialFrameRegister = 100;
 
-	/** @brief One main payload's entries, immutable once built. Every frame patches all of them, so a backing needs no history. */
-	struct TextureTransformList
+	/** @brief A material slot's values: the texture transform, then the port's frame variables in order. Must match DCLFMaterialFrameRow. */
+	using MaterialFrameRow = std::array<std::array<float, 4>, 1 + Api::kMaxMaterialFrameVariables>;
+	static_assert(sizeof(MaterialFrameRow) == 64);
+
+	/** @brief What a main payload's material slots read each frame, immutable once built. */
+	struct MaterialFrameList
 	{
-		struct Entry
+		struct Slot
 		{
 			const RE::BSShaderMaterial* material = nullptr;
-			std::uint32_t rowOffset = 0;  // of the first component, in bytes from the material rows' address
-			std::uint32_t mask = 0;       // the components the record wrote (bit c)
-			// Null means TexcoordOffset, from the frame's buffer.
-			const Api::MaterialFrameComponent* components = nullptr;
-			// Its rgb converts to Linear Lighting's working space (MaterialFrameVariable::WorkingColourFor).
-			bool workingColour = false;
-			bool operator==(const Entry&) const = default;
+			std::uint32_t pass = 0;  // its pass descriptor
+			std::uint8_t kind = 0;   // its port
+			std::uint8_t reads = 0;  // a bit per value of the row
+
+			bool Texcoord() const { return reads & 1; }
+			bool operator==(const Slot&) const = default;
 		};
-		std::vector<Entry> entries;
-		EntryIndex<RE::BSShaderMaterial> index;
-		// By row of the frame copy, ~0u when free.
-		std::vector<std::uint32_t> animatedSlots;
-		// The next build rewrites only the slots that moved.
-		std::vector<std::uint32_t> entrySlots;
-		std::size_t slots = 0;  // that the build covered
+		std::vector<Slot> slots;              // by material slot
+		std::vector<MaterialFrameRow> first;  // as the records had them, until a frame start reads the slot
+		SlotIndex<RE::BSShaderMaterial> index;
+		std::vector<std::uint32_t> variables;  // the slots that read frame variables
 	};
 
 	Api::Feature Feature();
-	void RegisterPool(Api::InstallContext& a_context);
-	void InstallList(std::shared_ptr<const void> a_list);
-	/** @brief 0 before the first frame. Render thread. */
-	std::uint32_t RowsIndex();
-	/** @brief None without a producer. Render thread. */
-	Api::FrameRows AnimatedRowsAddress();
-	/** @brief The frame copy's pool. Any thread after install. */
-	Api::FrameRowSetId CopyPool();
+	void RegisterRows(Api::InstallContext& a_context);
 	void RegisterProduct(Api::InstallContext& a_context);
-	void RegisterPass(Api::InstallContext& a_context);
+	/** @brief The descriptor of the frame's rows, 0 without a producer. Render thread. */
+	std::uint32_t RowsIndex();
+	void InstallList(std::shared_ptr<const void> a_list);
+	/** @brief For the stats line, at the end of every sample. */
+	void CountPoolLine(std::size_t a_slots, std::uint64_t a_changed, std::uint64_t a_unread);
 }

@@ -7,8 +7,7 @@ namespace DCLF::Features::TextureTransforms
 	{
 		void Install(Api::InstallContext& a_context)
 		{
-			RegisterPool(a_context);
-			RegisterPass(a_context);
+			RegisterRows(a_context);
 			RegisterProduct(a_context);
 		}
 	}

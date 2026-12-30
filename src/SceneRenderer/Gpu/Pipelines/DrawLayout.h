@@ -59,18 +59,12 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kDirectDrawPushRowBases = 8;
 	static_assert(kDirectDrawPushObjectWord > kZDrawPushOffsetDepth && kDirectDrawPushObjectWord >= kShadowDrawPushVertexLayout + 2 && kDirectDrawPushFlags < kDrawPushWords);
 	static_assert(kDirectDrawPushRowBases > kDirectDrawPushFlags && kDirectDrawPushRowBases + 4 <= kDrawPushWords);
-	// The frame's copy of the animated material rows. Matches BuildDrawsCS's MaterialRowAddress.
-	inline constexpr std::uint32_t kDirectDrawPushAnimatedRows = kDirectDrawPushRowBases + 4;
-	static_assert(kDirectDrawPushAnimatedRows + 2 <= kDrawPushWords);
 	// The draw's instance names its record in the frame slot's draw buffer.
 	inline constexpr std::uint32_t kDirectFlagDrawRecords = 4;
-	inline constexpr std::uint32_t kDirectDrawPushDrawRecords = kDirectDrawPushAnimatedRows + 2;
+	inline constexpr std::uint32_t kDirectDrawPushDrawRecords = kDirectDrawPushRowBases + 4;
 	static_assert(kDirectDrawPushDrawRecords + 2 <= kDrawPushWords && kDirectDrawPushDrawRecords % 2 == 0);
-	// A row at or past this count draws the installed row.
-	inline constexpr std::uint32_t kDirectDrawPushAnimatedRowCount = kDirectDrawPushDrawRecords + 2;
-	static_assert(kDirectDrawPushAnimatedRowCount < kDrawPushInstance);
 	// With bound rows (Backend::BoundDrawRows), the addresses the layout binds as constant buffers. Only direct draws push them.
-	inline constexpr std::uint32_t kDrawPushBoundRows = kDirectDrawPushAnimatedRowCount + 2;
+	inline constexpr std::uint32_t kDrawPushBoundRows = kDirectDrawPushDrawRecords + 2;
 	inline constexpr std::uint32_t kDrawPushBoundRowWords = 4;
 	static_assert(kDrawPushBoundRows % 2 == 0 && kDrawPushBoundRows + kDrawPushBoundRowWords <= kDrawPushInstance);
 	/** @brief sizeof(IndirectDraw) (Direct/Recorder.h). */
@@ -98,10 +92,10 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kMaterialRowVSBytes = 256, kMaterialRowPSBytes = 512;
 	struct MaterialRowHeader
 	{
-		// Index among the version's animated rows, or ~0u. The pulled stages read these fields at fixed offsets.
-		std::uint32_t animatedRow = ~0u;
-		// For texture streaming's feedback.
-		std::uint32_t feedbackSlot = 0;
+		// The stages read these fields at fixed offsets.
+		std::uint32_t unused = 0;
+		// The row's index: the material's in the frame's material rows and in texture streaming's feedback.
+		std::uint32_t slot = 0;
 		RenderGraph::BufferRef feedbackRef;
 		std::uint32_t textures[kPixelTextureSlots]{};
 		std::uint32_t samplers[16]{};
@@ -112,7 +106,7 @@ namespace SceneRenderer
 	};
 	static_assert(kMaterialRowHeader + sizeof(MaterialRowHeader) <= kMaterialRowBytes);
 	// Must match DCLFMaterialTextureIndex in DCLFObjects.hlsli.
-	static_assert(offsetof(MaterialRowHeader, textures) == 16 && offsetof(MaterialRowHeader, samplers) == 80 && offsetof(MaterialRowHeader, features) == 16 + 4 * 32 &&
+	static_assert(offsetof(MaterialRowHeader, slot) == 4 && offsetof(MaterialRowHeader, textures) == 16 && offsetof(MaterialRowHeader, samplers) == 80 && offsetof(MaterialRowHeader, features) == 16 + 4 * 32 &&
 				  offsetof(MaterialRowHeader, featureFlags) == 216 && offsetof(MaterialRowHeader, heightBounds) == 224);
 	inline constexpr std::uint32_t kPipelineRowBytes = 1024;
 	// Zero up to the permutation block. A stage's technique and geometry blocks (b0, b2) both start at the row, because a scene build takes
@@ -176,7 +170,6 @@ namespace SceneRenderer
 		kBackingFrameConstants,
 		kBackingPipelineRows,
 		kBackingMaterialRows,
-		kBackingAnimatedRows,
 		kBackingShadowRows,
 		kRecordBackings
 	};
@@ -189,8 +182,9 @@ namespace SceneRenderer
 		std::uint32_t samplers[kSamplerRegisters];  // descriptor heap indices
 		std::uint32_t frameBlocks[kFrameBlocks];    // uniform buffer heap indices of face 0's table
 		RecordBacking backings[kRecordBackings];
+		std::uint32_t padding[8];
 	};
 	static_assert(offsetof(DrawBindings, vertexConstants) == 0 && offsetof(DrawBindings, pixelConstants) == 112 && offsetof(DrawBindings, textures) == 224 &&
-				  offsetof(DrawBindings, samplers) == 736 && offsetof(DrawBindings, backings) == 864 && sizeof(DrawBindings) == 864 + 32 * kRecordBackings);
+				  offsetof(DrawBindings, samplers) == 736 && offsetof(DrawBindings, backings) == 864);
 	static_assert(sizeof(DrawBindings) % 256 == 0, "a uniform buffer view of a face's record starts and ends on 256 bytes");
 }

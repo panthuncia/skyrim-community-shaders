@@ -128,9 +128,8 @@ namespace SceneRenderer::Extensions
 	struct MaterialSpace
 	{
 		MaterialStageEntry vs, ps;
-		// The floats the frame owns, which record comparisons leave out.
-		std::vector<std::uint32_t> frameVSFloats;
-		std::vector<std::uint32_t> declaredVSFloats, declaredPSFloats;
+		// The floats the frame owns, which record comparisons leave out: the texture transform's and the declared frame variables'.
+		std::vector<std::uint32_t> frameVSFloats, framePSFloats;
 	};
 	// [first, end) in a material's bytes.
 	using MaterialSpan = std::pair<std::uint16_t, std::uint16_t>;
@@ -146,7 +145,7 @@ namespace SceneRenderer::Extensions
 		MaterialSpace space;
 		Api::MaterialPortRules rules;
 		std::span<const Api::MaterialFrameVariable> frameVariables;
-		// Material bytes a frame patch owns, sorted and disjoint: the texture transforms at +0xc..+0x2c and the declared frame variables' spans.
+		// Material bytes the frame owns, sorted and disjoint: the texture transforms at +0xc..+0x2c and the declared frame variables' spans.
 		std::vector<MaterialSpan> frameSpans;
 		decltype(Api::MaterialPortContribution::capture) capture = nullptr;
 		decltype(Api::MaterialPortContribution::derive) derive = nullptr;

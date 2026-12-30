@@ -54,7 +54,6 @@
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/FrameTicket.h"
 #include "SceneRenderer/Runtime/SceneGraph.h"
-#include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 #include "ShaderCache.h"
 #include "ShaderTools/StartupStages.h"
@@ -304,8 +303,6 @@ void DrawcallLimitFix::PostPostLoad()
 	SceneRenderer::Extensions::InstallEarlyHooks(DCLF::Features::List());
 	DCLF::Diagnostics::Install();
 	SceneRenderer::MaterialWrites::Install();
-	// Built now, so the render thread's first frame does not pay for it.
-	(void)SceneRenderer::MaterialSources::FrameVSFloats();
 	SceneRenderer::Extensions::InstallUpdateEntry();
 	// Registered before DCLF's threads start and read-only after.
 	SceneRenderer::Extensions::InstallFeatures(DCLF::Features::List(), DCLF::Integrations::List(), DCLF::Schedule::Frame());

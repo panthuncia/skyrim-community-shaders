@@ -5,7 +5,7 @@
 void DCLFSetRows(uint4 a_rows)
 {
 	DCLFPipelineRowAddress = a_rows.xy;
-	DCLFMaterialRowAddress.ref = a_rows.zw;
+	DCLFMaterialRowAddress = a_rows.zw;
 }
 #endif
 // Before anything reads the rows' blocks (PulledSource.cpp).

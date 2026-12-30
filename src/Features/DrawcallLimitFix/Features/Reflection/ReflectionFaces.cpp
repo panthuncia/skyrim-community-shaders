@@ -62,14 +62,14 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 		/** @brief Uses the camera's local translate: its world transform follows only at the engine's SetFace. */
 		Sky::FaceView FaceViewOf(const Face& a_face, const std::array<std::uint32_t, 2>& a_size)
 		{
-			Sky::FaceView view{ .face = a_face.face, .frustum = a_face.frustum, .clear = a_face.clear, .noSky = a_face.noSky };
+			Sky::FaceView view{ .face = a_face.face, .clear = a_face.clear, .noSky = a_face.noSky };
 			const auto& rotation = kFaceRotations[a_face.face];
 			for (std::uint32_t r = 0; r < 3; ++r)
 				for (std::uint32_t c = 0; c < 3; ++c)
 					view.world.rotate.entry[r][c] = rotation[r * 3 + c];
 			view.world.translate = a_face.translate;
 			view.world.scale = a_face.scale;
-			ShadowCameras::CameraMatrices(view.world, view.frustum, a_face.port, view.camera);
+			ShadowCameras::CameraMatrices(view.world, a_face.frustum, a_face.port, view.camera);
 			view.rect = ShadowCameras::Viewport(a_face.port, a_size[0], a_size[1]);
 			return view;
 		}

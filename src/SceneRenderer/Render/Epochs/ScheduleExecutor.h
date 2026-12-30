@@ -32,10 +32,6 @@ namespace SceneRenderer::Draws
 
 	/** @brief Render thread, after every table. Runs each pass's setup in registration order. Null where a pass has none. */
 	std::vector<std::shared_ptr<const void>> SetUpPassStates(rhi::Device a_device, const SceneBuffers& a_scene);
-	/** @brief Render thread. The depth segment's latch stage word, 0 for none. */
-	std::uint32_t PassLatchWord();
-	/** @brief Render thread. The frame's copy of the animated material rows, 0 for none. */
-	Api::FrameRows PassAnimatedRows();
 	/** @brief Render thread. 0 for none. */
 	Api::FrameRows PassFrameRows();
 	/**

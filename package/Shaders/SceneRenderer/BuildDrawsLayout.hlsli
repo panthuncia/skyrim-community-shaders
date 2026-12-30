@@ -167,18 +167,14 @@ struct BuildDrawsLatch
 	uint materialRowsLo, materialRowsHi, pipelineRowsLo, pipelineRowsHi;
 	// Fade seeds hold a root's values until its first FadeStateCS update.
 	uint fadeSeedsIndex;
-	uint unused;
 	// The colour segment's bucket map, bytes into the latch block. With 0 every colour draw counts as unplanned.
 	uint plainMapOffset;
-	// The stage word of the feature pass before the build that asks for one. A second pass that needs one must grow this latch.
-	uint stageWord;
-	// Terrain Blending's eye, with the near distance in w. Terrain group 1 draws within it go to the twin bucket. w = 0 is off.
-	SHARED_FLOAT4(terrainNear);
 	// The depth segment's main-camera portal programs, 0 for none.
 	uint portalProgramsIndex;
-	// Strict-light gating. strictContext is the light's place in the gate words + 1, or 0.
-	uint unusedGates;
 	uint strictGatesIndex;
+	// Terrain Blending's eye, with the near distance in w. Terrain group 1 draws within it go to the twin bucket. w = 0 is off.
+	SHARED_FLOAT4(terrainNear);
+	// Strict-light gating: the light's place in the words at strictGatesIndex + 1, or 0.
 	uint strictContext;
 	// Each shadow key slot's vertex layout, copied into the sequence so one bucket can draw every layout.
 	uint slotLayoutsOffset;
@@ -186,25 +182,20 @@ struct BuildDrawsLatch
 	float minCasterRadius;
 	// The fade root bounds pool's backing, which FadeStateCS reads. 0 for none.
 	uint fadeRootBoundsIndex;
-	uint frameRowsCount;
 	// The frame's per-object rows from the feature pass that owns them. Null for none.
 	SHARED_BUFFER(frameRowsRef);
-	// Address of the frame's animated material rows, for rows whose header names one. 0 for none.
-	uint animatedRowsLo, animatedRowsHi;
-	// The eye viewProj is relative to, which fadeEye may not be. w holds the CullPlaneMargin.
-	SHARED_FLOAT4(cullEye);
-	SHARED_BUFFER(materialRowsRef);
-	SHARED_BUFFER(animatedRowsRef);
+	uint frameRowsCount;
 	// Depth segment: the stamp of the last render whose main camera stamped before this one. Often not visibilityStamp - 1, since the
 	// game half counts too. ~0u matches none.
 	uint previousVisibilityStamp SHARED_DEFAULT(~0u);
-	// BuildDrawsCS reads the installed row for a header naming one past it.
-	uint animatedRowsCount SHARED_DEFAULT(0);
+	// The eye viewProj is relative to, which fadeEye may not be. w holds the CullPlaneMargin.
+	SHARED_FLOAT4(cullEye);
 	// Depth phase 1: the camera that drew the depth pyramid (GpuPyramidCamera), bytes into the latch block, or 0 for an empty pyramid.
 	uint pyramidCameraOffset SHARED_DEFAULT(0);
 	// A sun view drops each input whose DrawInput::sunCasterExclusion meets these (ShadowViewSet::excludedFeatureBits), such as Interior
 	// Sun's panes while their window entries are drawn. 0 for other views.
 	uint viewExcludedFeatureBits SHARED_DEFAULT(0);
+	SHARED_UINT2(unused);
 };
 struct GpuPyramidCamera
 {

@@ -101,11 +101,9 @@ namespace DCLF::Features::Effects
 	}
 	inline constexpr std::uint32_t kEffectPassEnumBase = 0x4000002Cu;
 
-	// In PS b13. Effect.hlsl reads them as DCLFEffectCamera, DCLFEffectDLightColor, DCLFEffectBlood and DCLFEffectCloudLightColor.
+	// In PS b13. Effect.hlsl reads them as DCLFEffectCamera and DCLFEffectBlood.
 	inline constexpr std::uint32_t kEffectCameraFrameRow = 17;
-	inline constexpr std::uint32_t kEffectLightFrameRow = 18;
 	inline constexpr std::uint32_t kEffectBloodFrameRow = 19;
-	inline constexpr std::uint32_t kEffectCloudLightFrameRow = 20;
 	/** @brief The engine binds the depth copy at t3 for a Soft pass. */
 	inline constexpr std::uint32_t kSoftDepthRegister = 118;
 

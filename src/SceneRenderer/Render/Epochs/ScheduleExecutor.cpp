@@ -26,8 +26,6 @@ namespace SceneRenderer::Draws
 			decltype(Api::PassDef::make) make = nullptr;
 			decltype(Api::PassDef::emit) emit = nullptr;
 			decltype(Api::PassDef::setup) setup = nullptr;
-			decltype(Api::PassDef::latchWord) latchWord = nullptr;
-			decltype(Api::PassDef::animatedRows) animatedRows = nullptr;
 			decltype(Api::PassDef::frameRows) frameRows = nullptr;
 			bool cpuPipeline = false;
 			bool recordAtExecution = false;
@@ -52,7 +50,7 @@ namespace SceneRenderer::Draws
 		};
 
 		constexpr std::string_view kViewToken = "{view}";
-		// Reads the stage word from its latch, so the pass that writes the word runs first.
+		// Its latch names the frame rows, so the pass that writes them runs first.
 		constexpr std::string_view kDepthBuild = "core.z.build-draws";
 
 		template <std::size_t N>
@@ -69,9 +67,7 @@ namespace SceneRenderer::Draws
 			std::vector<PassEntry> passes;
 			// By shape, in the schedule's order.
 			std::array<std::vector<ResolvedEpoch>, 3> epochs;
-			decltype(Api::PassDef::latchWord) latchWord = nullptr;  // only one pass may have one
-			decltype(Api::PassDef::animatedRows) animatedRows = nullptr;
-			decltype(Api::PassDef::frameRows) frameRows = nullptr;
+			decltype(Api::PassDef::frameRows) frameRows = nullptr;  // only one pass may have them
 			bool resolved = false;
 			// By epoch row.
 			std::array<EpochTraits, kMaxEpochs> traits{};
@@ -178,14 +174,14 @@ namespace SceneRenderer::Draws
 	void RegisterPassDef(const Api::PassDef& a_pass, std::string_view a_who)
 	{
 		auto& state = State();
-		if (a_pass.key.empty() || !a_pass.make == !a_pass.emit || (a_pass.make && a_pass.passName.empty()) || (a_pass.emit && (a_pass.setup || a_pass.latchWord || a_pass.animatedRows || a_pass.frameRows)) ||
+		if (a_pass.key.empty() || !a_pass.make == !a_pass.emit || (a_pass.make && a_pass.passName.empty()) || (a_pass.emit && (a_pass.setup || a_pass.frameRows)) ||
 			(a_pass.recordAtExecution && !a_pass.cpuPipeline && !a_pass.gpuLate))
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete pass {}", a_who, a_pass.key));
 		for (const auto& entry : state.passes)
 			if (entry.key == a_pass.key)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered pass {}, which {} has", a_who, a_pass.key, entry.who));
 		state.passes.push_back({ std::string(a_pass.key), std::string(a_pass.passName), std::string(a_who), a_pass.kind, a_pass.queue, a_pass.make, a_pass.emit,
-			a_pass.setup, a_pass.latchWord, a_pass.animatedRows, a_pass.frameRows, a_pass.cpuPipeline, a_pass.recordAtExecution, a_pass.gpuLate,
+			a_pass.setup, a_pass.frameRows, a_pass.cpuPipeline, a_pass.recordAtExecution, a_pass.gpuLate,
 			a_pass.passName.find(kViewToken) != std::string_view::npos, a_pass.present });
 	}
 
@@ -195,26 +191,18 @@ namespace SceneRenderer::Draws
 		if (std::exchange(state.resolved, true))
 			::RenderGraph::Fatal("Drawcall Limit Fix", "the schedule was resolved twice");
 		ResolveEpochs(state, a_schedule);
-		// What passes write into the depth commit's latch, one pass each, before the depth build that reads it.
-		struct LatchPart
-		{
-			std::string_view name;
-			std::uint32_t pass = ~0u;
-			bool scheduled = false;
-		};
-		const auto partOf = [&](std::string_view a_name, auto PassEntry::* a_part) {
-			LatchPart part{ a_name };
-			for (std::uint32_t i = 0; i < state.passes.size(); ++i) {
-				if (!(state.passes[i].*a_part))
-					continue;
-				if (part.pass != ~0u)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s pass {} asks for the latch's {}, which {}'s pass {} has",
-																   state.passes[i].who, state.passes[i].key, a_name, state.passes[part.pass].who, state.passes[part.pass].key));
-				part.pass = i;
-			}
-			return part;
-		};
-		std::array latchParts{ partOf("stage word", &PassEntry::latchWord), partOf("animated rows", &PassEntry::animatedRows), partOf("frame rows", &PassEntry::frameRows) };
+		// The pass whose rows the depth commit's latch names. It runs before the depth build that reads them.
+		constexpr std::uint32_t kNoPass = ~0u;
+		std::uint32_t rowsPass = kNoPass;
+		bool rowsScheduled = false;
+		for (std::uint32_t i = 0; i < state.passes.size(); ++i) {
+			if (!state.passes[i].frameRows)
+				continue;
+			if (rowsPass != kNoPass)
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s pass {} has frame rows, as {}'s pass {} does", state.passes[i].who, state.passes[i].key,
+															   state.passes[rowsPass].who, state.passes[rowsPass].key));
+			rowsPass = i;
+		}
 		for (std::uint32_t row = 0; row < a_schedule.size(); ++row) {
 			const auto& epoch = a_schedule[row];
 			const auto& traits = state.traits[row];
@@ -237,32 +225,23 @@ namespace SceneRenderer::Draws
 				// A setup's state is held with the scene's tables, which a Shadow epoch's context does not reach.
 				if (state.passes[found].setup && epoch.shape == Api::EpochShape::Shadow)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule's epoch {} names pass {}, which has a setup, in a shadow epoch", epoch.id, key));
-				for (auto& part : latchParts) {
-					if (part.pass != found)
-						continue;
+				if (found == rowsPass) {
 					const auto later = epoch.passes.subspan(k + 1);
-					const bool beforeBuild = row == state.mainEpochs[kDepthShape] &&
-					                         std::find(later.begin(), later.end(), kDepthBuild) != later.end();
-					if (!beforeBuild)
-						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule's epoch {} names pass {}, which asks for the latch's {}, outside the depth epoch before {}",
-																	   epoch.id, key, part.name, kDepthBuild));
-					part.scheduled = true;
+					if (row != state.mainEpochs[kDepthShape] || std::find(later.begin(), later.end(), kDepthBuild) == later.end())
+						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule's epoch {} names pass {}, which has frame rows, outside the depth epoch before {}",
+																	   epoch.id, key, kDepthBuild));
+					rowsScheduled = true;
 				}
 				resolved.passes.push_back({ found, hosted });
 			}
 			state.epochs[static_cast<std::size_t>(traits.shape)].push_back(std::move(resolved));
 		}
 		CheckViewStages(state);
-		for (const auto& part : latchParts)
-			if (part.pass != ~0u && !part.scheduled)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("pass {} asks for the latch's {}, but the schedule does not name it", state.passes[part.pass].key, part.name));
-		const auto& [word, animated, frame] = latchParts;
-		if (word.pass != ~0u)
-			state.latchWord = state.passes[word.pass].latchWord;
-		if (animated.pass != ~0u)
-			state.animatedRows = state.passes[animated.pass].animatedRows;
-		if (frame.pass != ~0u)
-			state.frameRows = state.passes[frame.pass].frameRows;
+		if (rowsPass == kNoPass)
+			return;
+		if (!rowsScheduled)
+			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("pass {} has frame rows, but the schedule does not name it", state.passes[rowsPass].key));
+		state.frameRows = state.passes[rowsPass].frameRows;
 	}
 
 	std::vector<std::shared_ptr<const void>> SetUpPassStates(rhi::Device a_device, const SceneBuffers& a_scene)
@@ -274,18 +253,6 @@ namespace SceneRenderer::Draws
 			if (passes[i].setup)
 				states[i] = passes[i].setup(setup);
 		return states;
-	}
-
-	std::uint32_t PassLatchWord()
-	{
-		const auto latchWord = State().latchWord;
-		return latchWord ? latchWord() : 0u;
-	}
-
-	Api::FrameRows PassAnimatedRows()
-	{
-		const auto animatedRows = State().animatedRows;
-		return animatedRows ? animatedRows() : Api::FrameRows{};
 	}
 
 	Api::FrameRows PassFrameRows()
