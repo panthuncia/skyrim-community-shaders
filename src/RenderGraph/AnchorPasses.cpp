@@ -871,7 +871,7 @@ namespace RenderGraph::AnchorPasses
 
 	void Builder::Add(Copy a_copy)
 	{
-		if (!a_copy.source || !a_copy.target || !a_copy.width != !a_copy.height || !a_copy.depth || !a_copy.slices || !a_copy.mips)
+		if (!a_copy.source || !a_copy.target || !a_copy.width != !a_copy.height || (!a_copy.depth && a_copy.width) || !a_copy.slices || !a_copy.mips)
 			return Fail(std::format("{}: the copy's textures or size are missing", a_copy.name));
 		for (const auto& entry : { a_copy.gate, a_copy.skipGate })
 			if (entry && (!gate || *entry >= gate->Entries()))
