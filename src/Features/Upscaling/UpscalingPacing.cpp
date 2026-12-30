@@ -155,18 +155,16 @@ double Upscaling::GetRenderedFrameRateLimit() const
 	return targetFps / GetFrameGenerationFactor();
 }
 
-HRESULT Upscaling::PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags,
-	const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& a_present)
+void Upscaling::NotePresentInputs()
 {
-	if (IsFrameGenerationActive()) {
-		// DLSS-G needs a valid or passthrough tag for every present once it owns them. Between selecting it and its plugin's load the tag
-		// call does nothing, which is not a fault. FFX passes the real frame through where the render pass prepared none (the main menu,
-		// load screens).
-		auto* streamline = Streamline::GetSingleton();
-		const bool dlssg = GetFrameGenMethod() == FrameGenMethod::kDLSSG;
-		presentHasInputs.store(dlssg ? streamline->EnsureDLSSGPresentTag() : streamline->EnsureFSRFGPresentState(), std::memory_order_release);
-	}
-	return a_present(a_swapChain, a_syncInterval, a_flags);
+	if (!IsFrameGenerationActive())
+		return;
+	// DLSS-G needs a valid or passthrough tag for every present once it owns them. Between selecting it and its plugin's load the tag
+	// call does nothing, which is not a fault. FFX passes the real frame through where the render pass prepared none (the main menu,
+	// load screens).
+	auto* streamline = Streamline::GetSingleton();
+	const bool dlssg = GetFrameGenMethod() == FrameGenMethod::kDLSSG;
+	presentHasInputs.store(dlssg ? streamline->EnsureDLSSGPresentTag() : streamline->EnsureFSRFGPresentState(), std::memory_order_release);
 }
 
 /*

@@ -213,8 +213,8 @@ public:
 	[[nodiscard]] uint32_t GetFixedDLSSGMultiplier() const;
 	/** @brief Shown frames per rendered frame, for a limiter: 1 while the presents carry no interpolation inputs (menus, load screens). */
 	[[nodiscard]] uint32_t GetFrameGenerationFactor() const;
-	HRESULT PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags,
-		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& a_present);
+	/** @brief Before each present: notes whether it carries interpolation inputs. Gives DLSS-G its passthrough tags where it does not. */
+	void NotePresentInputs();
 
 	void PostDisplay();
 	void PerformUpscaling();

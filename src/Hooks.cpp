@@ -432,19 +432,16 @@ struct IDXGISwapChain_Present
 		HRESULT retval;
 		{
 			ZoneScopedN("CS.Present.Chain");
+			globals::features::upscaling.NotePresentInputs();
 			retval = globals::features::hdrDisplay.HandleSwapChainPresent(
 				This,
 				SyncInterval,
 				Flags,
-				[&](IDXGISwapChain* swapChain, UINT syncInterval, UINT presentFlags) {
-					return globals::features::upscaling.PresentWithFrameGeneration(
-						swapChain, syncInterval, presentFlags,
-						[&](IDXGISwapChain* sc, UINT si, UINT f) {
-							// HDR Display's deferred composite ends the frame at its own present.
-							if (globals::features::hdrDisplay.IsPresentSuppressed())
-								return func(sc, si, f);
-							return frameEnd(sc, si, f, [](IDXGISwapChain* a_sc, UINT a_si, UINT a_f) { return func(a_sc, a_si, a_f); });
-						});
+				[&](IDXGISwapChain* sc, UINT si, UINT f) {
+					// HDR Display's deferred composite ends the frame at its own present.
+					if (globals::features::hdrDisplay.IsPresentSuppressed())
+						return func(sc, si, f);
+					return frameEnd(sc, si, f, [](IDXGISwapChain* a_sc, UINT a_si, UINT a_f) { return func(a_sc, a_si, a_f); });
 				},
 				frameEnd);
 		}
