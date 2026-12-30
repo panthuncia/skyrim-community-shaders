@@ -501,8 +501,6 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 	block.worldFOV = Util::GetWorldFOVDegrees();
 	if (const auto* imageSpace = CS_ENGINE_READ(ImageSpace, globals::game::imageSpaceManager))
 		block.imageSpace = imageSpace->GetRuntimeData().data;
-	static const auto* multipleReferences = CS_ENGINE_READ(Ini, RE::GetINISetting("bUseMultipleLuminanceReferences:Display"));
-	block.multipleLuminanceReferences = multipleReferences && multipleReferences->GetBool();
 	static const auto* reinhardWhiteScale = CS_ENGINE_READ(Ini, RE::GetINISetting("fReinhardWhiteScale:Display"));
 	block.reinhardWhiteScale = reinhardWhiteScale ? reinhardWhiteScale->GetFloat() : 1.0f;
 	a_builder.Set(block);
