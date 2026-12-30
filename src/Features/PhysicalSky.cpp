@@ -796,7 +796,8 @@ void PhysicalSky::SettingsGeneral()
 {
 	const auto* frame = Snapshot::CurrentBlock<Block>();
 	const auto currentWorldspaceName = frame ? frame->worldspace : std::string{};
-	const bool inInterior = frame && frame->interior;
+	const auto& snapshot = Snapshot::Current();
+	const bool inInterior = snapshot && snapshot->interior;
 
 	if (ImGui::BeginTable("Info", 2, ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchSame, { -1, 0 })) {
 		ImGui::TableNextColumn();
@@ -1829,8 +1830,6 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 	globals::features::physicalSky.ResolveSkyReplacement();
 	Block block{};
 	block.worldspace = GetCurrentWorldspaceEditorID();
-	const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
-	block.interior = Util::ShowsInterior(player ? player->GetParentCell() : nullptr);
 	if (const auto* graphicsState = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)) {
 		block.screenWidth = graphicsState->screenWidth;
 		block.screenHeight = graphicsState->screenHeight;
@@ -1838,7 +1837,6 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 	if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
 		if (sky->root) {
 			const auto& viewer = sky->root->world.translate;
-			block.skyRoot = true;
 			block.sunTan = sky->sun ? Util::GetBillboardHalfTan(sky->sun->sunBase.get(), viewer, 0.f) : 0.f;
 			block.masserTan = sky->masser ? Util::GetBillboardHalfTan(sky->masser->moonMesh.get(), viewer, 0.f) : 0.f;
 			block.secundaTan = sky->secunda ? Util::GetBillboardHalfTan(sky->secunda->moonMesh.get(), viewer, 0.f) : 0.f;
@@ -1846,13 +1844,6 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 		std::tie(block.moonBoundTexture[0], block.moonFullTexture[0]) = MoonTextures(sky->masser);
 		std::tie(block.moonBoundTexture[1], block.moonFullTexture[1]) = MoonTextures(sky->secunda);
 	}
-	if (const auto* shaderManager = CS_ENGINE_READ(ShaderManagerState, globals::game::smState))
-		if (auto* shadowSceneNode = shaderManager->shadowSceneNode[0])
-			if (const auto& sunLight = shadowSceneNode->GetRuntimeData().sunLight; sunLight && sunLight->light)
-				if (auto* dirLight = skyrim_cast<RE::NiDirectionalLight*>(sunLight->light.get())) {
-					block.sunLight = true;
-					block.sunLightDirection = dirLight->GetWorldDirection();
-				}
 	a_builder.Set(std::move(block));
 }
 
@@ -2096,17 +2087,12 @@ void PhysicalSky::BeginRender()
 	};
 	cbData.moonDiscRadiance[0] = discRadiance(settings.masserColor, cbData.diskAngularRadius.y, moonPhotometry[0], settings.masserDiscMatchLight);
 	cbData.moonDiscRadiance[1] = discRadiance(settings.secundaColor, cbData.diskAngularRadius.z, moonPhotometry[1], settings.secundaDiscMatchLight);
-	if (frame->skyRoot) {
-		const auto sunTan = frame->sunTan;
-		const auto masserTan = frame->masserTan;
-		const auto secundaTan = frame->secundaTan;
-		if (settings.proceduralSun && sunTan > 0.f)
-			cbData.diskBillboardScale.x = std::tan(cbData.diskAngularRadius.x) / sunTan;
-		if (masserTan > 0.f)
-			cbData.diskBillboardScale.y = std::tan(cbData.diskAngularRadius.y) / masserTan;
-		if (secundaTan > 0.f)
-			cbData.diskBillboardScale.z = std::tan(cbData.diskAngularRadius.z) / secundaTan;
-	}
+	if (settings.proceduralSun && frame->sunTan > 0.f)
+		cbData.diskBillboardScale.x = std::tan(cbData.diskAngularRadius.x) / frame->sunTan;
+	if (frame->masserTan > 0.f)
+		cbData.diskBillboardScale.y = std::tan(cbData.diskAngularRadius.y) / frame->masserTan;
+	if (frame->secundaTan > 0.f)
+		cbData.diskBillboardScale.z = std::tan(cbData.diskAngularRadius.z) / frame->secundaTan;
 	cbData.sunDiskCos = settings.proceduralSun ? std::cos(cbData.diskAngularRadius.x) : 0.f;
 	// Caster order matches the disc slots and phase LUT rows: Sun, Masser, Secunda
 	const auto blend = skyBlock.blend;

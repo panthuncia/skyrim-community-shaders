@@ -1,5 +1,6 @@
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/CloudMaps.h"
+#include "Snapshot/CoreFrame.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 
@@ -654,10 +655,7 @@ namespace
 		// while elevated clouds are still sunlit. Trace their actual solar column.
 		if (a_useSun)
 			return a_sunDir;
-		const auto* block = Snapshot::CurrentBlock<PhysicalSky::Block>();
-		if (!block || !block->sunLight)
-			return a_sunDir;
-		const auto& direction = block->sunLightDirection;
+		const auto& direction = Snapshot::Core().dirLightDirection;  // zero for no light
 		const float3 light{ -direction.x, -direction.y, -direction.z };
 		const float lengthSq = light.x * light.x + light.y * light.y + light.z * light.z;
 		if (!(lengthSq > 1e-6f))

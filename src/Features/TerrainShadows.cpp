@@ -1,4 +1,5 @@
 #include "TerrainShadows.h"
+#include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 
@@ -155,13 +156,6 @@ void TerrainShadows::Capture(Snapshot::Builder& a_builder)
 	// Heightmaps are keyed by the worldspace that provides the land data.
 	if (const auto* worldspace = Util::GetLandDataWorldspace(tes ? tes->GetRuntimeData2().worldSpace : nullptr))
 		block.landWorldspace = worldspace->GetFormEditorID();
-	if (const auto* shaderManager = CS_ENGINE_READ(ShaderManagerState, globals::game::smState))
-		if (auto* shadowSceneNode = shaderManager->shadowSceneNode[0])
-			if (const auto& sunLight = shadowSceneNode->GetRuntimeData().sunLight; sunLight && sunLight->light)
-				if (auto* dirLight = skyrim_cast<RE::NiDirectionalLight*>(sunLight->light.get())) {
-					block.sunLight = true;
-					block.sunLightDirection = dirLight->GetWorldDirection();
-				}
 	a_builder.Set(std::move(block));
 }
 
@@ -182,9 +176,9 @@ std::string TerrainShadows::DescribeState() const
 	json j;
 	j["enabled"] = settings.EnableTerrainShadow.Get();
 	j["worldspace"] = frame ? frame->landWorldspace : "";
-	j["sunLight"] = frame && frame->sunLight;
-	if (frame)
-		j["sunLightDirection"] = { frame->sunLightDirection.x, frame->sunLightDirection.y, frame->sunLightDirection.z };
+	const auto& sunLight = Snapshot::Core().dirLightDirection;
+	j["sunLight"] = sunLight.SqrLength() != 0.0f;
+	j["sunLightDirection"] = { sunLight.x, sunLight.y, sunLight.z };
 	j["heightmap"] = { { "anyFound", !heightMap.Empty() }, { "foundForWorldspace", frame && heightMap.Contains(frame->landWorldspace) }, { "ready", heightMap.IsReady() },
 		{ "cachedFor", cached ? cached->worldspace : "" }, { "loadFailed", cached && cached->loadFailed }, { "size", { heightMap.GetWidth(), heightMap.GetHeight() } },
 		{ "loads", heightMap.GetLoadGeneration() } };
@@ -317,9 +311,8 @@ bool TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 	constexpr uint updateLength = 128u;
 	constexpr uint logUpdateLength = std::bit_width(128u) - 1;  // integer log2, https://stackoverflow.com/questions/994593/how-to-do-an-integer-log2-in-c
 
-	// The sun light as the capture found it.
-	const auto* frame = Snapshot::CurrentBlock<Block>();
-	if (!frame || !frame->sunLight)
+	const auto& worldDirection = Snapshot::Core().dirLightDirection;
+	if (worldDirection.SqrLength() == 0.0f)  // no sun light
 		return false;
 
 	const auto& heightMap = *globals::terrainHeightMap;
@@ -334,7 +327,6 @@ bool TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 	if (a_refreshImmediately)
 		shadowUpdateIdx = 0;
 	if (shadowUpdateIdx == 0) {
-		const auto& worldDirection = frame->sunLightDirection;
 		float3 dirLightDir = { worldDirection.x, worldDirection.y, worldDirection.z };
 		if (dirLightDir.z > 0)
 			dirLightDir = -dirLightDir;

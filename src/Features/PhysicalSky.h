@@ -101,18 +101,14 @@ struct PhysicalSky final : public Feature
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::PhysicalSky;
 
 		std::string worldspace;  // the current worldspace's editor ID, or empty
-		bool interior = false;   // for the settings page
 		std::uint32_t screenWidth = 0;
 		std::uint32_t screenHeight = 0;
-		bool skyRoot = false;  // the billboard tangents below are set
-		float sunTan = 0.f;    // billboards' half tangents as seen from the sky root, 0 for none
+		float sunTan = 0.f;  // billboards' half tangents as seen from the sky root, 0 for none
 		float masserTan = 0.f;
 		float secundaTan = 0.f;
 		// Masser and Secunda: the texture the mesh has bound, and the full-moon texture. Empty for none.
 		std::array<std::string, 2> moonBoundTexture{};
 		std::array<std::string, 2> moonFullTexture{};
-		bool sunLight = false;             // the shadow scene node has one
-		RE::NiPoint3 sunLightDirection{};  // in the world
 		bool operator==(const Block&) const = default;
 	};
 
