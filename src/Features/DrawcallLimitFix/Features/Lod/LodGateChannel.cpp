@@ -29,7 +29,8 @@ namespace DCLF::Features::Lod::Gates
 			.commit = { .settle = &Settle, .take = &Take },
 			.adoption = { .adopt = &Adopt } });
 		a_context.RegisterReportLines({ .name = "LOD gates",
-			.point = Api::ReportPoint::SceneCoordinatorGates,
+			.point = Api::ReportPoint::Coordinator,
+			.always = true,
 			.component = component,
 			.componentText = &GateLines });
 	}

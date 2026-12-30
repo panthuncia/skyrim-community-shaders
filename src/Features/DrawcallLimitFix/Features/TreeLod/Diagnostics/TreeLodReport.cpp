@@ -35,7 +35,7 @@ namespace DCLF::Features::TreeLod
 
 	void RegisterReport(Api::InstallContext& a_context)
 	{
-		a_context.RegisterReportLines({ .name = "tree-lod draws", .point = Api::ReportPoint::AsyncWorkFamilies, .text = &DrawsText });
-		a_context.RegisterReportLines({ .name = "tree-lod mirror", .point = Api::ReportPoint::SceneFrame, .text = &MirrorText });
+		a_context.RegisterReportLines({ .name = "tree-lod draws", .text = &DrawsText });
+		a_context.RegisterReportLines({ .name = "tree-lod mirror", .text = &MirrorText });
 	}
 }

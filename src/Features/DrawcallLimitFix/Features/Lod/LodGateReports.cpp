@@ -60,5 +60,6 @@ namespace DCLF::Features::Lod::Gates
 			a_text += fmt::format(", the oldest for {:.1f} ms: it waits for {} geometries, {} roots or nodes without a record{}",
 				GateMs(oldest->stampNs, Util::SteadyNowNs()), oldest->pending, oldest->unmirrored,
 				oldest->incoming.empty() ? ", and has lost every incoming root" : "");
+		a_text += '\n';
 	}
 }

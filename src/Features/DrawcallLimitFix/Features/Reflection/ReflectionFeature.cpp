@@ -48,7 +48,7 @@ namespace DCLF::Features::Reflection
 			a_context.RegisterViewWork({ .view = gView, .point = Api::ViewPoint::DepthCommitted, .run = &Execute });
 			// The engine's update hides these.
 			a_context.RegisterCullHiddenSource({ .bit = Api::CullHiddenBit::AsNow, .nodes = &CullHiddenByUpdate });
-			a_context.RegisterReportLines({ .name = "reflection", .point = Api::ReportPoint::AsyncWorkViews, .text = &Lines });
+			a_context.RegisterReportLines({ .name = "reflection", .text = &Lines });
 		}
 	}
 

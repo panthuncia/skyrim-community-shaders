@@ -9,7 +9,7 @@
 
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
-#include "SceneRenderer/Extensions/Reports.h"
+#include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
 
@@ -33,10 +33,13 @@ namespace DCLF::Reports
 {
 	void RenderThread(std::uint32_t a_frame)
 	{
-		Extensions::ReportLinesAt(Api::ReportPoint::RenderThread, a_frame);
 		if (!Due(a_frame))
 			return;
-		Extensions::ReportLinesAt(Api::ReportPoint::OwnedRoots, a_frame);
+		std::string features;
+		for (const auto& lines : Extensions::RegisteredReportLines())
+			if (lines.point == Api::ReportPoint::Frame && (lines.always || FullStatistics()))
+				lines.text(features);
+		LogLines(features);
 		LogLines(CpuPipelineLine());
 		const auto& draws = IndirectDraws::Get().GetStats();
 		const auto faults = IndirectDraws::Get().TakeCountedFaults();
@@ -100,11 +103,7 @@ namespace DCLF::Reports
 					registers += fmt::format(" t{}", t);
 			logger::warn("[DCLF] frame textures (last colour epoch): {} reads of registers the commit could not resolve, which read zero:{}", draws.frameTexturesMissing, registers);
 		}
-		std::string extensions;
-		using enum Api::ReportPoint;
-		for (const auto point : { AsyncWorkWriteBack, AccumulatedWrites, AsyncWorkViews, AsyncWorkForward, AsyncWork, AsyncWorkFamilies, SceneFrame })
-			Extensions::ReportTextAt(point, extensions);
-		LogLines(IndirectDraws::Get().EpochReport() + extensions);
+		LogLines(IndirectDraws::Get().EpochReport());
 		{
 			const auto& shadow = IndirectDraws::Get().GetShadowStats();
 			std::string notReadyReasons;
@@ -124,6 +123,5 @@ namespace DCLF::Reports
 				draws.residentInputs, draws.residentDraws, draws.residentUndrawable, draws.residentEpochs, draws.residentResyncs,
 				draws.residentResyncBy[0], draws.residentResyncBy[1], draws.residentResyncBy[2], draws.residentDecalRetakes);
 		logger::info("[DCLF] leases on the game's buffers: {}", GpuResources::Leases());
-		Extensions::ReportLinesAt(Api::ReportPoint::Statistics, a_frame);
 	}
 }

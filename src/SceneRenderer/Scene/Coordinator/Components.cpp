@@ -507,32 +507,11 @@ namespace SceneRenderer::Scene
 		ForEachComponent(&ComponentEntry::commit, &Api::CoordinatorComponent::Commit::published);
 	}
 
-	void Coordinator::ComponentsReportText(Api::ReportPoint a_point, std::string& a_text)
+	std::string Coordinator::ReportTextOf(const Api::ReportLines& a_lines)
 	{
-		for (const auto& reportLines : Extensions::RegisteredReportLines()) {
-			if (reportLines.point != a_point)
-				continue;
-			if (reportLines.text)
-				reportLines.text(a_text);
-			else if (reportLines.componentText)
-				reportLines.componentText({ tables, ComponentState(reportLines.component.index), *this, reportLines.component.index }, a_text);
-		}
-	}
-
-	void Coordinator::ComponentsReportLines(Api::ReportPoint a_point, std::uint32_t a_frame)
-	{
-		for (const auto& reportLines : Extensions::RegisteredReportLines()) {
-			if (reportLines.point != a_point)
-				continue;
-			if (reportLines.lines)
-				reportLines.lines(a_frame);
-			else if (reportLines.componentText) {
-				std::string text;
-				reportLines.componentText({ tables, ComponentState(reportLines.component.index), *this, reportLines.component.index }, text);
-				if (!text.empty())
-					logger::info("{}", text);
-			}
-		}
+		std::string text;
+		a_lines.componentText({ tables, ComponentState(a_lines.component.index), *this, a_lines.component.index }, text);
+		return text;
 	}
 
 	void Coordinator::ComponentsListed(RE::BSGeometry& a_geometry, const Tracked& a_tracked, Api::EntryClass a_class)

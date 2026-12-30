@@ -13,7 +13,6 @@
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
 #include "SceneRenderer/Gpu/SceneTable.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "Simulation/Publication.h"
@@ -359,13 +358,13 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 			return { world[3], world[7], world[11], bound[3] };
 		}
 
-		void Lines(std::uint32_t a_frame)
+		void Lines(std::string& a_text)
 		{
 			const auto listed = listedCount.load(std::memory_order_relaxed);
-			if (!listed || !Reports::Due(a_frame))
+			if (!listed)
 				return;
 			const auto block = newest.Load();
-			logger::info("[DCLF] particle lights: {} sprites listed, {} not drawn, {} lights in the newest block", listed, heldCount.load(std::memory_order_relaxed),
+			a_text += fmt::format("[DCLF] particle lights: {} sprites listed, {} not drawn, {} lights in the newest block\n", listed, heldCount.load(std::memory_order_relaxed),
 				block ? block->lights.size() : 0u);
 		}
 	}
@@ -381,7 +380,7 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 			.accumulate = { .joinsDone = &SpriteJoinsDone },
 			.retirement = { .reset = &SpritesReset },
 			.commit = { .settle = &SpriteSettle, .published = &SpritesPublished } });
-		a_context.RegisterReportLines({ .name = "particle lights", .point = Api::ReportPoint::RenderThread, .lines = &Lines });
+		a_context.RegisterReportLines({ .name = "particle lights", .always = true, .text = &Lines });
 		ScenePublish::FollowCuts(&FollowCut);
 		LLFSprites::SetSource({ .newest = &Newest, .turned = &Turned });
 	}

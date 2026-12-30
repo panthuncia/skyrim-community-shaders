@@ -215,7 +215,7 @@ namespace DCLF::Features::Decals
 	{
 		const auto& order = a_context.State<DecalOrder>();
 		if (!order.unplaced.empty())
-			a_text += fmt::format("[DCLF] decals: {} of {} without a place in the scene", order.unplaced.size(), order.memberDecals.size());
+			a_text += fmt::format("[DCLF] decals: {} of {} without a place in the scene\n", order.unplaced.size(), order.memberDecals.size());
 	}
 
 	Api::CoordinatorComponentId RegisterOrder(Api::InstallContext& a_context)

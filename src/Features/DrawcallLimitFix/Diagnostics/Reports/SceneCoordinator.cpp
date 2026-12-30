@@ -4,6 +4,7 @@
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneObservers.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneView.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Scene/Coordinator/Internal.h"
 
@@ -81,17 +82,15 @@ namespace DCLF::Diagnostics
 		logger::info("[DCLF] tracked {} under {} category nodes: {} objects, {} geometries, {} pipelines, {} materials; left native:{}; {} members, waiting for: {}",
 			stats.tracked, stats.categoryNodes, stats.objects, stats.geometries, stats.pipelines, stats.materials, native, s.setMemberSlot.size(), WaitingText(s));
 		Reports::LogLines(Reports::ReleaseGuardLine());
-		s.ComponentsReportLines(Api::ReportPoint::SceneCoordinatorGates, a_sceneFrame);
+		for (const auto& lines : Extensions::RegisteredReportLines())
+			if (lines.point == Api::ReportPoint::Coordinator && (lines.always || Reports::FullStatistics()))
+				Reports::LogLines(s.ReportTextOf(lines));
 		// Claims are never taken back from a publication, so one it cannot draw is a defect.
 		if (const auto undrawn = std::exchange(s.undrawnClaims, 0))
 			logger::warn("[DCLF] claims published that their records do not draw: {} (first: {}) <- UNDRAWN CLAIM", undrawn, std::exchange(s.undrawnFirst, {}));
 		if (!Reports::FullStatistics())
 			return;
 		Reports::LogLines(DefectLines(s));
-		std::string segments;
-		s.ComponentsReportText(Api::ReportPoint::SceneCoordinatorSegments, segments);
-		Reports::LogLines(segments);
-		s.ComponentsReportLines(Api::ReportPoint::SceneCoordinatorLastPass, a_sceneFrame);
 		Reports::LogLines(HeldVersionsLine(s));
 	}
 }

@@ -368,7 +368,7 @@ namespace SceneRenderer::Scene
 			for (const auto& owner : a_context.State<FadeRootState>().owners)
 				owners.Add(owner.get());
 			const auto& roots = LiveRootsOf(a_context).roots;
-			a_text += fmt::format("[DCLF] fade roots: {}; {} listed by node, {} rows ({} free)", owners.Text("owners"), roots.fadeRootIndex.size(), roots.fadeRoots.size(),
+			a_text += fmt::format("[DCLF] fade roots: {}; {} listed by node, {} rows ({} free)\n", owners.Text("owners"), roots.fadeRootIndex.size(), roots.fadeRoots.size(),
 				roots.fadeRootFree.size());
 		}
 
@@ -502,7 +502,7 @@ namespace DCLF::Features::Fades
 			.slots = { .written = &Scene::ListFadeRoot, .released = &Scene::UnlistFadeRoot },
 			.retirement = { .reset = &Scene::Reset },
 			.events = { .keys = &Scene::ApplyFadeKeys, .switched = &Scene::RefreshFadeRootSwitch } });
-		a_context.RegisterReportLines({ .name = "fade root owners", .point = Api::ReportPoint::SceneCoordinatorLastPass, .component = Scene::fadeRootComponent, .componentText = &Scene::OwnerLines });
+		a_context.RegisterReportLines({ .name = "fade root owners", .point = Api::ReportPoint::Coordinator, .component = Scene::fadeRootComponent, .componentText = &Scene::OwnerLines });
 		a_context.RegisterReportLines({ .name = "fade roots", .point = Api::ReportPoint::CaptureCensus, .component = Scene::fadeRootComponent, .componentText = &Scene::FadeRootsCensus });
 	}
 }

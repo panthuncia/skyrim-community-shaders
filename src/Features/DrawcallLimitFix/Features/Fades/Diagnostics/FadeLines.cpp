@@ -14,12 +14,12 @@ namespace DCLF::Features::Fades
 {
 	namespace
 	{
-		void RootsLines(std::uint32_t)
+		void RootsText(std::string& a_text)
 		{
 			const auto& lodTables = Scene::FrameView::Get().GetTables();
 			const auto lodSkins = std::ranges::count_if(lodTables.drawnRanges, [](std::uint32_t a_ranges) { return (a_ranges & (kRangeChain | kRangeLod)) == kRangeLod; });
 			const auto* listed = Extensions::RootListOf(lodTables).index;
-			logger::info("[DCLF] fade roots: {} listed; {} LOD skins (drawn at their root's level on the GPU)", listed ? listed->size() : 0u, lodSkins);
+			a_text += fmt::format("[DCLF] fade roots: {} listed; {} LOD skins (drawn at their root's level on the GPU)\n", listed ? listed->size() : 0u, lodSkins);
 		}
 
 		void WriteBackText(std::string& a_text)
@@ -35,7 +35,7 @@ namespace DCLF::Features::Fades
 
 	void RegisterDiagnostics(Api::InstallContext& a_context)
 	{
-		a_context.RegisterReportLines({ .name = "fade roots", .point = Api::ReportPoint::OwnedRoots, .lines = &RootsLines });
-		a_context.RegisterReportLines({ .name = "fade write-back", .point = Api::ReportPoint::AsyncWorkWriteBack, .text = &WriteBackText });
+		a_context.RegisterReportLines({ .name = "fade roots", .always = true, .text = &RootsText });
+		a_context.RegisterReportLines({ .name = "fade write-back", .text = &WriteBackText });
 	}
 }

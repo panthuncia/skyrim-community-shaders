@@ -70,6 +70,6 @@ namespace DCLF::Integrations::ExtendedMaterials
 			.sample = &Sample,
 			.covers = &Covers,
 			.evaluate = &Evaluate });
-		a_context.RegisterReportLines({ .name = "parallax height bounds", .point = Api::ReportPoint::AsyncWork, .text = &Lines });
+		a_context.RegisterReportLines({ .name = "parallax height bounds", .text = &Lines });
 	}
 }

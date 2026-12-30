@@ -22,11 +22,7 @@ namespace SceneRenderer::Scene
 		for (const auto& reportLines : Extensions::RegisteredReportLines()) {
 			if (reportLines.point != Api::ReportPoint::CaptureCensus)
 				continue;
-			std::string text;
-			if (reportLines.text)
-				reportLines.text(text);
-			else if (reportLines.componentText)
-				reportLines.componentText({ tables, ComponentState(reportLines.component.index), *this, reportLines.component.index }, text);
+			const std::string text = ReportTextOf(reportLines);
 			// A document that does not parse is kept as text.
 			auto parsed = json::parse(text, nullptr, false);
 			if (parsed.is_discarded())

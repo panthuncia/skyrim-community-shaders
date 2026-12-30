@@ -12,7 +12,7 @@ namespace DCLF::Features::Decals
 			a_context.RegisterMainRange({ .slot = kLayerRange, .name = "decals-layers", .order = 1 });
 			a_context.RegisterMainRange({ .slot = kBlendedRange, .name = "decals-blended", .order = 4 });
 			const auto order = RegisterOrder(a_context);
-			a_context.RegisterReportLines({ .name = "decals", .point = Api::ReportPoint::SceneCoordinatorLastPass, .component = order, .componentText = &UnplacedLines });
+			a_context.RegisterReportLines({ .name = "decals", .point = Api::ReportPoint::Coordinator, .component = order, .componentText = &UnplacedLines });
 		}
 	}
 

@@ -290,16 +290,11 @@ namespace SceneRenderer::Extensions
 
 			void RegisterReportLines(const Api::ReportLines& a_lines) override
 			{
-				// Points that compose text take text lines, and the others logged lines.
-				const auto point = a_lines.point;
-				const bool text = Api::ReportPointComposesText(point);
-				// A component's lines replace text or lines at a coordinator point, and the component must be registered first.
-				const bool component = Api::ReportPointTakesComponents(point) && a_lines.componentText;
+				// On the scene lane the lines read a component's state, so the component must be registered first.
+				const bool component = a_lines.point != Api::ReportPoint::Frame;
 				if (component && (!a_lines.component || a_lines.component.index >= lists.coordinatorComponents.size()))
 					Refuse("{}'s report lines {} name no registered component", feature, a_lines.name);
-				if (a_lines.name.empty() || (component ? a_lines.text || a_lines.lines :
-												text   ? !a_lines.text || a_lines.lines || a_lines.componentText :
-														 !a_lines.lines || a_lines.text || a_lines.componentText))
+				if (a_lines.name.empty() || component != !a_lines.text || component != bool(a_lines.componentText))
 					Refuse("{} registered incomplete report lines", feature);
 				lists.reportLines.push_back(a_lines);
 			}

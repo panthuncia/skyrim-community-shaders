@@ -248,7 +248,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 			gView = a_context.RegisterView(Contribution());
 			a_context.RegisterViewWork({ .view = gView, .point = Api::ViewPoint::FrameStartAfterTreeLod, .run = &Prepare });
 			a_context.RegisterViewWork({ .view = gView, .point = Api::ViewPoint::DepthSubmitted, .run = &Execute });
-			a_context.RegisterReportLines({ .name = "terrain bake", .point = Api::ReportPoint::AsyncWorkViews, .text = &Lines });
+			a_context.RegisterReportLines({ .name = "terrain bake", .text = &Lines });
 
 			// LOD land's vertex stage takes the land's heights from the LOD terrain data, in the depth pass too.
 			RegisterTexture<::TerrainVTPasses::kPageTableId>(a_context, "terrain virtual texture page table", 23, org::runtime::NullViewKind::Texture2DArray);
