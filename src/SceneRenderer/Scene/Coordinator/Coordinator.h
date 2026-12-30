@@ -791,7 +791,6 @@ namespace SceneRenderer
 		Api::ViewSetId ViewRootOfSlot(std::uint32_t a_slot) const;
 
 		void PublishTables();
-		void ReplayTableColumns(SceneTables& a_snapshot, bool a_replay);
 		// A kept publication may still name them, so they go through the retirement chain.
 		template <class T>
 		void HandBack(RE::NiPointer<T>&& a_reference)

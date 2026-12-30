@@ -972,227 +972,86 @@ namespace SceneRenderer::Scene
 		}
 
 		template <class Column>
-		void ForGeometryColumns(SceneTables& a_left, SceneTables& a_right, Column&& a_column)
+		void ForGeometryColumns(SceneTables& a_left, const SceneTables& a_right, Column&& a_column)
 		{
 			a_column(a_left.geometries, a_right.geometries);
 			a_column(a_left.geometryImports, a_right.geometryImports);
 			a_column(a_left.geometryLayerKey, a_right.geometryLayerKey);
 		}
 
-		// The one with the least to replay. a_pool.size() when none is free.
-		std::size_t NearestPooledTables(std::vector<std::shared_ptr<SceneTables>>& a_pool, const std::vector<std::uint8_t>& a_replayable,
-			const std::shared_ptr<SceneTables>& a_published, SceneTables& a_tables)
-		{
-			std::size_t index = a_pool.size();
-			std::uint64_t nearest = 0;
-			for (std::size_t i = 0; i < a_pool.size(); ++i) {
-				auto& pooled = a_pool[i];
-				if (pooled.use_count() != 1 || pooled == a_published)
-					continue;
-				const bool reached = a_replayable[i] && a_tables.changeLog.Readable(pooled->changeLog.End()) && a_tables.materialLog.Readable(pooled->materialLog.End());
-				const std::uint64_t reach = reached ? pooled->changeLog.End() + pooled->materialLog.End() + 1 : 0;
-				if (index == a_pool.size() || reach > nearest) {
-					index = i;
-					nearest = reach;
-				}
-			}
-			if (index != a_pool.size())
-				std::atomic_thread_fence(std::memory_order_acquire);  // pairs with the last holder's release, since use_count reads relaxed
-			return index;
-		}
-
+		/** @brief What a pooled snapshot takes from the tables' logs, from where its own copies of them end. The rest is copied whole. */
 		struct TablesReplayPlan
 		{
-			std::uint64_t position = 0, publicationPosition = 0, materialPosition = 0, geometryPosition = 0, extrasPosition = 0;
-			bool replayExtras = false, replayGeometry = false, replay = false, replayMaterials = false;
-			bool keepPipelines = false;
+			bool objects = false, materials = false, extras = false, geometry = false;
+			bool samePipelines = false;
 		};
 
-		TablesReplayPlan PlanTablesReplay(const SceneTables& a_snapshot, const SceneTables& a_tables, std::uint8_t a_replayable)
+		TablesReplayPlan PlanTablesReplay(const SceneTables& a_snapshot, const SceneTables& a_tables)
 		{
+			const auto reaches = [](const auto& a_tablesLog, const auto& a_snapshotLog) {
+				return a_tablesLog.Readable(a_snapshotLog.End()) && a_snapshotLog.base <= a_tablesLog.base;
+			};
 			TablesReplayPlan plan;
-			auto& snapshot = a_snapshot;
-			auto& tables = a_tables;
-			plan.position = snapshot.changeLog.End();
-			plan.publicationPosition = snapshot.publicationLog.End();
-			plan.materialPosition = snapshot.materialLog.End();
-			plan.geometryPosition = snapshot.geometryLog.End();
-			plan.extrasPosition = snapshot.extrasBlockLog.End();
-			plan.replayExtras = a_replayable && tables.extrasBlockLog.Readable(plan.extrasPosition) &&
-			                    snapshot.extrasBlockLog.base <= tables.extrasBlockLog.base && snapshot.extraRows.size() <= tables.extraRows.size();
-			plan.replayGeometry = a_replayable && tables.geometryLog.Readable(plan.geometryPosition) &&
-			                      snapshot.geometryLog.base <= tables.geometryLog.base && snapshot.geometries.size() <= tables.geometries.size();
-			plan.replay = a_replayable && tables.changeLog.Readable(plan.position) && snapshot.changeLog.base <= tables.changeLog.base &&
-			              tables.publicationLog.Readable(plan.publicationPosition) && snapshot.publicationLog.base <= tables.publicationLog.base &&
-			              snapshot.objects.size() <= tables.objects.size();
-			plan.replayMaterials = a_replayable && tables.materialLog.Readable(plan.materialPosition) && snapshot.materialLog.base <= tables.materialLog.base &&
-			                       snapshot.materials.size() <= tables.materials.size();
-			plan.keepPipelines = a_replayable && snapshot.pipelinesStamp == tables.pipelinesStamp;
+			plan.objects = reaches(a_tables.changeLog, a_snapshot.changeLog) && reaches(a_tables.publicationLog, a_snapshot.publicationLog) &&
+			               a_snapshot.objects.size() <= a_tables.objects.size();
+			plan.materials = reaches(a_tables.materialLog, a_snapshot.materialLog) && a_snapshot.materials.size() <= a_tables.materials.size();
+			plan.extras = reaches(a_tables.extrasBlockLog, a_snapshot.extrasBlockLog) && a_snapshot.extraRows.size() <= a_tables.extraRows.size();
+			plan.geometry = reaches(a_tables.geometryLog, a_snapshot.geometryLog) && a_snapshot.geometries.size() <= a_tables.geometries.size();
+			plan.samePipelines = a_snapshot.pipelinesStamp == a_tables.pipelinesStamp;
 			return plan;
 		}
 
+		/** @brief The slots under a_count that a_log names from a_position on, each once and in order. */
+		std::vector<std::uint32_t> SlotsNamed(const SharedEventLog<std::uint32_t>& a_log, std::uint64_t a_position, std::size_t a_count)
+		{
+			std::vector<std::uint32_t> slots;
+			for (const std::uint32_t slot : a_log.From(a_position))
+				if (slot < a_count)
+					slots.push_back(slot);
+			SortUnique(slots);
+			return slots;
+		}
+
+		struct ReplaySlots
+		{
+			std::vector<std::uint32_t> slots;   // in order
+			std::vector<std::uint32_t> causes;  // by slot, 0 for one not named
+		};
+
 		/** @brief Also grows the object columns to the tables'. */
-		void NameReplaySlots(SceneTables& a_snapshot, const SceneTables& a_tables, const TablesReplayPlan& a_plan, std::vector<std::uint32_t>& a_slots,
-			std::vector<std::uint32_t>& a_causes)
+		ReplaySlots NameReplaySlots(SceneTables& a_snapshot, const SceneTables& a_tables)
 		{
 			const std::size_t objectSlots = a_tables.objects.size();
 			a_snapshot.GrowObjects(objectSlots);
 			ForSidedColumns(a_snapshot, a_tables, [](auto& a_to, const auto& a_from, auto a_initial) { a_to.resize(a_from.size(), a_initial); });
-			a_slots.clear();
-			if (a_causes.size() < objectSlots)
-				a_causes.resize(objectSlots, 0);
-			auto name = [&](std::uint32_t a_slot, std::uint32_t a_slotCauses) {
+			ReplaySlots replay;
+			replay.causes.resize(objectSlots, 0);
+			auto name = [&](std::uint32_t a_slot, std::uint32_t a_causes) {
 				if (a_slot >= objectSlots)
 					return;
-				if (!a_causes[a_slot])
-					a_slots.push_back(a_slot);
-				a_causes[a_slot] |= a_slotCauses;
+				if (!replay.causes[a_slot])
+					replay.slots.push_back(a_slot);
+				replay.causes[a_slot] |= a_causes;
 			};
-			for (const auto& change : a_tables.changeLog.From(a_plan.position))
+			for (const auto& change : a_tables.changeLog.From(a_snapshot.changeLog.End()))
 				name(change.slot, change.causes ? change.causes : kChangeAll);
-			for (const std::uint32_t slot : a_tables.publicationLog.From(a_plan.publicationPosition))
+			for (const std::uint32_t slot : a_tables.publicationLog.From(a_snapshot.publicationLog.End()))
 				name(slot, kChangeAll);
+			std::sort(replay.slots.begin(), replay.slots.end());
+			return replay;
 		}
 
-		/** @brief A layer's write notes only the layer, so the other end is copied too. Then clears the causes NameReplaySlots set. */
-		void ReplayLayerEnds(SceneTables& a_snapshot, const SceneTables& a_tables, const std::vector<std::uint32_t>& a_slots, std::vector<std::uint32_t>& a_causes)
+		/** @brief Copies the entries of a_slots, which are in order, that a_keep takes, by runs. */
+		template <class Values, class Keep>
+		void CopyRuns(Values& a_to, const Values& a_from, std::span<const std::uint32_t> a_slots, Keep&& a_keep)
 		{
-			for (const std::uint32_t slot : a_slots)
-				for (const std::uint32_t end : { a_tables.layerBase[slot], a_tables.layerOf[slot] })
-					if (end < a_tables.objects.size() && !a_causes[end]) {
-						a_snapshot.layerBase[end] = a_tables.layerBase[end];
-						a_snapshot.layerOf[end] = a_tables.layerOf[end];
-					}
-			for (const std::uint32_t slot : a_slots)
-				a_causes[slot] = 0;
-		}
-
-		/** @brief Also sizes the material columns. */
-		void NameReplayMaterials(SceneTables& a_snapshot, const SceneTables& a_tables, const TablesReplayPlan& a_plan, std::vector<std::uint32_t>& a_slots,
-			std::vector<std::uint8_t>& a_marks)
-		{
-			// A grown slot's version is 0 until its first write, which the log names.
-			const std::size_t materialCount = a_tables.materials.size();
-			a_snapshot.materials.resize(materialCount);
-			a_snapshot.materialVersion.resize(materialCount, 0);
-			a_slots.clear();
-			a_marks.assign(materialCount, 0);
-			for (const std::uint32_t slot : a_tables.materialLog.From(a_plan.materialPosition))
-				if (slot < materialCount && !std::exchange(a_marks[slot], std::uint8_t{ 1 }))
-					a_slots.push_back(slot);
-		}
-
-		void ReplayExtras(SceneTables& a_snapshot, const SceneTables& a_tables, const TablesReplayPlan& a_plan)
-		{
-			a_snapshot.extraRows.resize(a_tables.extraRows.size(), 0.0f);
-			for (const std::uint32_t offset : a_tables.extrasBlockLog.From(a_plan.extrasPosition))
-				if ((std::size_t(offset) + kExtraRows) * 4 <= a_tables.extraRows.size())
-					std::copy_n(a_tables.extraRows.begin() + std::ptrdiff_t(offset) * 4, std::size_t(kExtraRows) * 4, a_snapshot.extraRows.begin() + std::ptrdiff_t(offset) * 4);
-			a_snapshot.extrasBlockLog = a_tables.extrasBlockLog;
-		}
-
-		// A snapshot the logs no longer reach takes the logged columns and logs whole.
-		void CollectReplaySlots(SceneTables& a_snapshot, SceneTables& a_tables, const TablesReplayPlan& a_plan,
-			std::vector<std::uint32_t>& a_slots, std::vector<std::uint32_t>& a_causes, bool& a_versionsKnown)
-		{
-			auto& snapshot = a_snapshot;
-			auto& tables = a_tables;
-			auto& slots = a_slots;
-			slots.clear();
-			if (a_plan.replay) {
-				DCLF_ZONE("CS.DCLF.Scene.PublishTables.Collect");
-				NameReplaySlots(snapshot, tables, a_plan, slots, a_causes);
-				std::sort(slots.begin(), slots.end());
-			} else {
-				ForLoggedColumns(snapshot, tables, [](auto& a_to, auto& a_from, std::uint32_t) { a_to = a_from; });
-				ForSidedColumns(snapshot, tables, [](auto& a_to, auto& a_from, auto) { a_to = a_from; });
-				snapshot.changeLog = tables.changeLog;
-				snapshot.publicationLog = tables.publicationLog;
-				snapshot.geometryLog = tables.geometryLog;
-				snapshot.materialLog = tables.materialLog;
-				a_versionsKnown = false;
-			}
-		}
-
-		// A snapshot the log no longer reaches is compared by version, which is session-unique per write.
-		void ReplayMaterialRecords(SceneTables& a_snapshot, SceneTables& a_tables, const TablesReplayPlan& a_plan, bool a_versionsKnown,
-			std::vector<std::uint32_t>& a_materialSlots, std::vector<std::uint8_t>& a_marks)
-		{
-			auto& snapshot = a_snapshot;
-			auto& tables = a_tables;
-			auto& materialSlots = a_materialSlots;
-			const std::size_t materialCount = tables.materials.size();
-			snapshot.materials.resize(materialCount);
-			materialSlots.clear();
-			if (a_plan.replayMaterials) {
-				NameReplayMaterials(snapshot, tables, a_plan, materialSlots, a_marks);
-				std::sort(materialSlots.begin(), materialSlots.end());
-			} else {
-				const auto& recordVersions = snapshot.materialVersion;
-				for (std::size_t slot = 0; slot < materialCount; ++slot) {
-					if (a_versionsKnown && slot < recordVersions.size() && recordVersions[slot] == tables.materialVersion[slot])
-						continue;
-					snapshot.materials[slot] = tables.materials[slot];
-				}
-				snapshot.materialVersion = tables.materialVersion;
-			}
-		}
-
-		void FinishObjectReplay(SceneTables& a_snapshot, SceneTables& a_tables, const std::vector<std::uint32_t>& a_slots, std::vector<std::uint32_t>& a_causes)
-		{
-			auto& snapshot = a_snapshot;
-			auto& tables = a_tables;
-			auto& slots = a_slots;
-			ReplayLayerEnds(snapshot, tables, slots, a_causes);
-			snapshot.changeLog = tables.changeLog;
-			snapshot.publicationLog = tables.publicationLog;
-			snapshot.geometryLog = tables.geometryLog;
-			snapshot.materialLog = tables.materialLog;
-		}
-
-		// On the lane, since an import lease the snapshot drops must never be let go on a pool worker.
-		void ReplayGeometryColumns(SceneTables& a_snapshot, SceneTables& a_tables, const TablesReplayPlan& a_plan, std::vector<std::uint8_t>& a_marks)
-		{
-			auto& snapshot = a_snapshot;
-			auto& tables = a_tables;
-			const std::size_t geometrySlots = tables.geometries.size();
-			if (a_plan.replayGeometry) {
-				snapshot.GeometryColumns([geometrySlots](auto& a_column, auto&&... a_initial) { a_column.resize(geometrySlots, a_initial...); });
-				auto& marks = a_marks;
-				marks.assign(geometrySlots, 0);
-				for (const std::uint32_t slot : tables.geometryLog.From(a_plan.geometryPosition)) {
-					if (slot >= geometrySlots || std::exchange(marks[slot], std::uint8_t{ 1 }))
-						continue;
-					ForGeometryColumns(snapshot, tables, [slot](auto& a_to, auto& a_from) { a_to[slot] = a_from[slot]; });
-				}
-			} else {
-				ForGeometryColumns(snapshot, tables, [](auto& a_to, auto& a_from) { a_to = a_from; });
-			}
-		}
-	}
-
-	void Coordinator::ReplayTableColumns(SceneTables& a_snapshot, bool a_replay)
-	{
-		// Each job writes only its own column or record range of a snapshot only the pool holds, and reads tables nothing writes meanwhile.
-		auto& snapshot = a_snapshot;
-		auto& slots = replaySlots;
-		auto& causes = replaySlotCauses;
-		auto& materialSlots = replayMaterialSlots;
-		std::size_t columnJobs = 0;
-		if (a_replay) {
-			ForLoggedColumns(snapshot, tables, [&](auto&, auto&, std::uint32_t) { ++columnJobs; });
-			ForSidedColumns(snapshot, tables, [&](auto&, auto&, auto) { ++columnJobs; });
-		}
-		const std::size_t materialJobs = (materialSlots.size() + kReplayMaterialGrain - 1) / kReplayMaterialGrain;
-		const std::size_t jobs = columnJobs + materialJobs;
-		auto copyRuns = [](auto& a_to, const auto& a_from, std::span<const std::uint32_t> a_list, auto&& a_keep) {
 			const std::size_t limit = (std::min)(a_to.size(), a_from.size());
 			std::size_t runBegin = 0, runEnd = 0;
 			auto flush = [&] {
 				if (runEnd > runBegin)
 					std::copy(a_from.begin() + std::ptrdiff_t(runBegin), a_from.begin() + std::ptrdiff_t(runEnd), a_to.begin() + std::ptrdiff_t(runBegin));
 			};
-			for (const std::uint32_t slot : a_list) {
+			for (const std::uint32_t slot : a_slots) {
 				if (slot >= limit)
 					break;
 				if (!a_keep(slot))
@@ -1204,188 +1063,104 @@ namespace SceneRenderer::Scene
 				runEnd = std::size_t(slot) + 1;
 			}
 			flush();
-		};
-		auto job = [&](std::size_t a_job) {
-			if (a_job < columnJobs) {
-				std::size_t at = 0;
-				auto column = [&](auto& a_to, auto& a_from, std::uint32_t a_gate) {
-					if (at++ == a_job)
-						copyRuns(a_to, a_from, slots, [&](std::uint32_t a_slot) { return (causes[a_slot] & a_gate) != 0; });
-				};
-				ForLoggedColumns(snapshot, tables, column);
-				ForSidedColumns(snapshot, tables, [&](auto& a_to, auto& a_from, auto) { column(a_to, a_from, kChangeAll); });
-				return;
-			}
-			const std::size_t begin = (a_job - columnJobs) * kReplayMaterialGrain;
-			const std::span<const std::uint32_t> range(materialSlots.data() + begin, (std::min)(kReplayMaterialGrain, materialSlots.size() - begin));
-			auto all = [](std::uint32_t) { return true; };
-			copyRuns(snapshot.materials, tables.materials, range, all);
-			copyRuns(snapshot.materialVersion, tables.materialVersion, range, all);
-		};
-		auto run = [&](std::size_t a_begin, std::size_t a_end) {
-			DCLF_ZONE("CS.DCLF.Scene.PublishTables.Shards");
-			for (std::size_t j = a_begin; j < a_end; ++j)
-				job(j);
-		};
-		const bool worth = slots.size() >= kReplayMinSlots || materialSlots.size() >= kReplayMinMaterials;
-		if (jobs && worth && UsePool(jobs, 2))
-			::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.PublishTables.Replay", jobs, 1, run);
-		else if (jobs)
-			run(0, jobs);
-	}
-
-	namespace
-	{
-		/**
-		 * @brief After each publication the preparation pool catches up the free snapshot nearest the logs, so the lane replays only one
-		 * publication's changes. The geometry columns stay the lane's, since a dropped lease must be let go there.
-		 */
-		struct TablesSpare
-		{
-			/** @brief A new one per dispatch. Whichever of the job and the lane claims it runs it. */
-			struct State
-			{
-				std::atomic<bool> claimed{ false };
-				std::atomic<bool> busy{ false };  // released once done, and the snapshot's writes with it
-			};
-			SceneTables* target = nullptr;                 // the pool's, which never lets go of its snapshots
-			HeldTables<"the spare tables' build"> source;  // the publication it is brought up to
-			std::shared_ptr<State> state;
-			std::vector<std::uint32_t> slots, causes;
-			std::vector<std::uint8_t> marks;
-		};
-
-		TablesSpare& Spare()
-		{
-			// Never destroyed: a pool job may still use it when the process exits.
-			static auto* const spare = new TablesSpare();
-			return *spare;
 		}
 
-		void CatchUpTables(SceneTables& a_spare, const SceneTables& a_source, TablesSpare& a_scratch)
+		/** @brief a_pool: a large replay is spread over the pool. Only a scene pass may ask, since ParallelFor waits. */
+		void ReplayColumns(SceneTables& a_snapshot, const SceneTables& a_tables, const ReplaySlots& a_objects, std::span<const std::uint32_t> a_materials, bool a_pool)
 		{
-			DCLF_ZONE("CS.DCLF.Scene.PublishTables.Spare");
-			auto& s = a_spare;
-			const auto& p = a_source;
-			const TablesReplayPlan plan = PlanTablesReplay(s, p, 1);
-			if (plan.replay) {
-				auto& slots = a_scratch.slots;
-				auto& causes = a_scratch.causes;
-				NameReplaySlots(s, p, plan, slots, causes);
-				ForLoggedColumns(s, p, [&](auto& a_to, const auto& a_from, std::uint32_t a_gate) {
-					const std::size_t limit = (std::min)(a_to.size(), a_from.size());
-					for (const std::uint32_t slot : slots)
-						if (slot < limit && (causes[slot] & a_gate))
-							a_to[slot] = a_from[slot];
-				});
-				ForSidedColumns(s, p, [&](auto& a_to, const auto& a_from, auto) {
-					const std::size_t limit = (std::min)(a_to.size(), a_from.size());
-					for (const std::uint32_t slot : slots)
-						if (slot < limit)
-							a_to[slot] = a_from[slot];
-				});
-				ReplayLayerEnds(s, p, slots, causes);
-				s.changeLog = p.changeLog;
-				s.publicationLog = p.publicationLog;
+			constexpr std::size_t kMinSlots = 96, kMinMaterials = 24;
+			// A material record is about 2.4 KB.
+			constexpr std::size_t kMaterialGrain = 32;
+			// Each job writes only its own column or record range of a snapshot only the pool holds, and reads tables nothing writes meanwhile.
+			std::size_t columnJobs = 0;
+			if (!a_objects.slots.empty()) {
+				ForLoggedColumns(a_snapshot, a_tables, [&](auto&, auto&, std::uint32_t) { ++columnJobs; });
+				ForSidedColumns(a_snapshot, a_tables, [&](auto&, auto&, auto) { ++columnJobs; });
 			}
-			if (plan.replayMaterials) {
-				NameReplayMaterials(s, p, plan, a_scratch.slots, a_scratch.marks);
-				for (const std::uint32_t slot : a_scratch.slots) {
-					s.materials[slot] = p.materials[slot];
-					if (slot < p.materialVersion.size())
-						s.materialVersion[slot] = p.materialVersion[slot];
-				}
-				s.materialLog = p.materialLog;
-			}
-			if (plan.replayExtras)
-				ReplayExtras(s, p, plan);
-		}
-
-		/** @brief Runs the spare's catch-up here if its job has not started, else waits for it. */
-		void FinishTablesSpare()
-		{
-			auto& spare = Spare();
-			if (spare.state && spare.state->busy.load(std::memory_order_acquire)) {
-				if (!spare.state->claimed.exchange(true, std::memory_order_acq_rel)) {
-					CatchUpTables(*spare.target, *spare.source, spare);
-					spare.state->busy.store(false, std::memory_order_relaxed);
-				} else {
-					spare.state->busy.wait(true, std::memory_order_acquire);
-				}
-			}
-			spare.source.reset();
-			spare.target = nullptr;
-		}
-
-		void DispatchTablesSpare(const std::vector<std::shared_ptr<SceneTables>>& a_pool, const std::vector<std::uint8_t>& a_replayable,
-			const std::shared_ptr<SceneTables>& a_published)
-		{
-			std::size_t index = a_pool.size();
-			std::uint64_t nearest = 0;
-			for (std::size_t i = 0; i < a_pool.size(); ++i) {
-				const auto& pooled = a_pool[i];
-				if (pooled.use_count() != 1 || pooled == a_published || !a_replayable[i])
-					continue;
-				const TablesReplayPlan plan = PlanTablesReplay(*pooled, *a_published, 1);
-				if (!plan.replay && !plan.replayMaterials && !plan.replayExtras)
-					continue;
-				const std::uint64_t reach = pooled->changeLog.End() + pooled->materialLog.End() + 1;
-				if (index == a_pool.size() || reach > nearest) {
-					index = i;
-					nearest = reach;
-				}
-			}
-			if (index == a_pool.size())
-				return;
-			std::atomic_thread_fence(std::memory_order_acquire);  // pairs with the last holder's release
-			auto& spare = Spare();
-			spare.target = a_pool[index].get();
-			spare.source = a_published;
-			auto state = std::make_shared<TablesSpare::State>();
-			state->busy.store(true, std::memory_order_relaxed);
-			spare.state = state;
-			// The job reads the snapshots by address. The pool and the spare's source hold them until the lane finishes it.
-			auto job = [target = spare.target, source = spare.source.get(), state = std::move(state)]() {
-				if (state->claimed.exchange(true, std::memory_order_acq_rel))
+			const std::size_t jobs = columnJobs + (a_materials.size() + kMaterialGrain - 1) / kMaterialGrain;
+			auto job = [&](std::size_t a_job) {
+				if (a_job < columnJobs) {
+					std::size_t at = 0;
+					auto column = [&](auto& a_to, const auto& a_from, std::uint32_t a_gate) {
+						if (at++ == a_job)
+							CopyRuns(a_to, a_from, a_objects.slots, [&](std::uint32_t a_slot) { return (a_objects.causes[a_slot] & a_gate) != 0; });
+					};
+					ForLoggedColumns(a_snapshot, a_tables, column);
+					ForSidedColumns(a_snapshot, a_tables, [&](auto& a_to, const auto& a_from, auto) { column(a_to, a_from, kChangeAll); });
 					return;
-				CatchUpTables(*target, *source, Spare());
-				state->busy.store(false, std::memory_order_release);
-				state->busy.notify_all();
+				}
+				const std::size_t begin = (a_job - columnJobs) * kMaterialGrain;
+				const auto range = a_materials.subspan(begin, (std::min)(kMaterialGrain, a_materials.size() - begin));
+				auto all = [](std::uint32_t) { return true; };
+				CopyRuns(a_snapshot.materials, a_tables.materials, range, all);
+				CopyRuns(a_snapshot.materialVersion, a_tables.materialVersion, range, all);
 			};
-			if (!::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu,
-					"DCLF tables spare", [job](const auto&) { job(); }))
-				job();
+			auto run = [&](std::size_t a_begin, std::size_t a_end) {
+				DCLF_ZONE("CS.DCLF.Scene.PublishTables.Shards");
+				for (std::size_t j = a_begin; j < a_end; ++j)
+					job(j);
+			};
+			if (a_pool && jobs >= 2 && (a_objects.slots.size() >= kMinSlots || a_materials.size() >= kMinMaterials))
+				::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.PublishTables.Replay", jobs, 1, run);
+			else if (jobs)
+				run(0, jobs);
+		}
+
+		/** @brief Replays the objects, materials and extras that a_plan names. */
+		void ReplayTables(SceneTables& a_snapshot, const SceneTables& a_tables, const TablesReplayPlan& a_plan, bool a_pool)
+		{
+			ReplaySlots objects;
+			std::vector<std::uint32_t> materials;
+			if (a_plan.objects)
+				objects = NameReplaySlots(a_snapshot, a_tables);
+			if (a_plan.materials) {
+				// A grown slot's version is 0 until its first write, which the log names.
+				const std::size_t materialCount = a_tables.materials.size();
+				a_snapshot.materials.resize(materialCount);
+				a_snapshot.materialVersion.resize(materialCount, 0);
+				materials = SlotsNamed(a_tables.materialLog, a_snapshot.materialLog.End(), materialCount);
+			}
+			ReplayColumns(a_snapshot, a_tables, objects, materials, a_pool);
+			if (a_plan.objects) {
+				// A layer's write notes only the layer, so the other end is copied too.
+				for (const std::uint32_t slot : objects.slots)
+					if (const std::uint32_t end = a_tables.PartnerOf(slot); end < a_tables.objects.size()) {
+						a_snapshot.layerBase[end] = a_tables.layerBase[end];
+						a_snapshot.layerOf[end] = a_tables.layerOf[end];
+					}
+				a_snapshot.changeLog = a_tables.changeLog;
+				a_snapshot.publicationLog = a_tables.publicationLog;
+			}
+			if (a_plan.materials)
+				a_snapshot.materialLog = a_tables.materialLog;
+			if (a_plan.extras) {
+				a_snapshot.extraRows.resize(a_tables.extraRows.size(), 0.0f);
+				for (const std::uint32_t offset : a_tables.extrasBlockLog.From(a_snapshot.extrasBlockLog.End()))
+					if ((std::size_t(offset) + kExtraRows) * 4 <= a_tables.extraRows.size())
+						std::copy_n(a_tables.extraRows.begin() + std::ptrdiff_t(offset) * 4, std::size_t(kExtraRows) * 4, a_snapshot.extraRows.begin() + std::ptrdiff_t(offset) * 4);
+				a_snapshot.extrasBlockLog = a_tables.extrasBlockLog;
+			}
+		}
+
+		// On the lane, since an import lease the snapshot drops must never be let go on a pool worker.
+		void ReplayGeometry(SceneTables& a_snapshot, const SceneTables& a_tables, bool a_replay)
+		{
+			if (a_replay) {
+				const std::size_t geometrySlots = a_tables.geometries.size();
+				a_snapshot.GeometryColumns([geometrySlots](auto& a_column, auto&&... a_initial) { a_column.resize(geometrySlots, a_initial...); });
+				for (const std::uint32_t slot : SlotsNamed(a_tables.geometryLog, a_snapshot.geometryLog.End(), geometrySlots))
+					ForGeometryColumns(a_snapshot, a_tables, [slot](auto& a_to, const auto& a_from) { a_to[slot] = a_from[slot]; });
+			} else {
+				ForGeometryColumns(a_snapshot, a_tables, [](auto& a_to, const auto& a_from) { a_to = a_from; });
+			}
+			a_snapshot.geometryLog = a_tables.geometryLog;
 		}
 	}
 
-	namespace
+	void CoordinatorPublication::TablesTraits::CatchUp(SceneTables& a_snapshot, const SceneTables& a_source, Spare&)
 	{
-		void TrimTablesPool(std::vector<std::shared_ptr<SceneTables>>& a_pool, std::vector<std::uint8_t>& a_replayable, const std::shared_ptr<SceneTables>& a_published)
-		{
-			constexpr std::size_t kFreeTables = 2;
-			const auto* spareTarget = Spare().target;
-			std::vector<std::size_t> idle;
-			for (std::size_t i = 0; i < a_pool.size(); ++i)
-				if (a_pool[i].use_count() == 1 && a_pool[i] != a_published && a_pool[i].get() != spareTarget)
-					idle.push_back(i);
-			if (idle.size() <= kFreeTables)
-				return;
-			const auto reach = [&](std::size_t a_i) { return a_replayable[a_i] ? a_pool[a_i]->changeLog.End() + a_pool[a_i]->materialLog.End() + 1 : 0; };
-			std::sort(idle.begin(), idle.end(), [&](std::size_t a_left, std::size_t a_right) { return reach(a_left) > reach(a_right); });
-			std::vector<std::uint8_t> drop(a_pool.size(), 0);
-			for (std::size_t k = kFreeTables; k < idle.size(); ++k)
-				drop[idle[k]] = 1;
-			std::size_t kept = 0;
-			for (std::size_t i = 0; i < a_pool.size(); ++i) {
-				if (drop[i])
-					continue;
-				a_pool[kept] = std::move(a_pool[i]);
-				a_replayable[kept] = a_replayable[i];
-				++kept;
-			}
-			a_pool.resize(kept);
-			a_replayable.resize(kept);
-		}
+		DCLF_ZONE("CS.DCLF.Scene.PublishTables.Spare");
+		ReplayTables(a_snapshot, a_source, PlanTablesReplay(a_snapshot, a_source), false);
 	}
 
 	/**
@@ -1396,75 +1171,77 @@ namespace SceneRenderer::Scene
 	{
 		if (!publishedTables)
 			return;
-		auto& spare = Spare();
-		const bool catchingUp = spare.state && spare.state->busy.load(std::memory_order_acquire);
-		for (std::size_t i = 0; i < tablesPool.size(); ++i) {
-			auto& idle = tablesPool[i];
-			if (idle.use_count() != 1 || (catchingUp && idle.get() == spare.target) || idle->geometryLog.End() == publishedTables->geometryLog.End())
+		for (auto& entry : *tablesPool) {
+			if (!TablesPool::Free(entry) || TablesPool::Busy(entry) || entry.snapshot->geometryLog.End() == publishedTables->geometryLog.End())
 				continue;
 			DCLF_ZONE("CS.DCLF.Scene.RefreshIdleTables");
-			std::atomic_thread_fence(std::memory_order_acquire);  // pairs with the last holder's release
-			ReplayGeometryColumns(*idle, *publishedTables, PlanTablesReplay(*idle, *publishedTables, tablesPoolReplayable[i]), replayGeometryMarks);
-			idle->geometryLog = publishedTables->geometryLog;
+			std::atomic_thread_fence(std::memory_order_acquire);  // pairs with the last holder's release, since use_count reads relaxed
+			ReplayGeometry(*entry.snapshot, *publishedTables, PlanTablesReplay(*entry.snapshot, *publishedTables).geometry);
 		}
 	}
 
 	void Coordinator::ReleaseWorldTables()
 	{
-		FinishTablesSpare();
 		publishedTables.reset();
 		publishedLookups.reset();
 		publishedLookupsKey = {};
 		// Texture streaming reads it, which would keep the world's leases and textures wanted.
 		LatestScene().Publish(nullptr);
-		tablesPool.clear();
-		tablesPoolReplayable.clear();
+		tablesPool.emplace();
 		retiredImports.clear();
 	}
 
 	void Coordinator::PublishTables()
 	{
 		DCLF_ZONE("CS.DCLF.Scene.PublishTables");
-		std::size_t index = tablesPool.size();
+		// Higher the less there is to replay, and 0 for a snapshot the logs no longer reach.
+		const auto reach = [this](const TablesPool::Entry& a_entry) -> std::uint64_t {
+			const std::uint64_t change = a_entry.snapshot->changeLog.End(), material = a_entry.snapshot->materialLog.End();
+			return tables.changeLog.Readable(change) && tables.materialLog.Readable(material) ? change + material + 1 : 0;
+		};
+		TablesPool::Taken taken;
 		{
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.Pool");
 			RetireIntoChain();
-			FinishTablesSpare();
-			index = NearestPooledTables(tablesPool, tablesPoolReplayable, publishedTables, tables);
+			// The catch-up writes the logs the ranking reads, and its source is an older publication to take again.
+			for (auto& entry : *tablesPool) {
+				TablesPool::FinishSpare(entry);
+				entry.source.reset();
+			}
+			// The one taken here, the next spare and two more. Leases of the rest go here, on the lane.
+			constexpr std::size_t kFreeTables = 4;
+			tablesPool->Trim(kFreeTables, reach);
+			taken = tablesPool->Take(reach);
 		}
-		if (index == tablesPool.size()) {
-			tablesPool.emplace_back(std::make_shared<SceneTables>());
-			tablesPoolReplayable.push_back(0);
-		}
-		const std::shared_ptr<SceneTables> target = tablesPool[index];
+		const std::shared_ptr<SceneTables> target = (*tablesPool)[taken.index].snapshot;
 		SceneTables& snapshot = *target;
 
-		// Replays what the logs name since the snapshot's change log end, keeps families whose stamps stood and copies the rest whole.
-		const TablesReplayPlan plan = PlanTablesReplay(snapshot, tables, tablesPoolReplayable[index]);
-		// No material version is trusted after a whole copy of the objects.
-		bool versionsKnown = tablesPoolReplayable[index] != 0;
+		// Replays what the logs name since the snapshot's own end, keeps families whose stamps stood and copies the rest whole.
+		const TablesReplayPlan plan = taken.grew ? TablesReplayPlan{} : PlanTablesReplay(snapshot, tables);
 		static_cast<SceneTablesWhole&>(snapshot) = tables;
-		CollectReplaySlots(snapshot, tables, plan, replaySlots, replaySlotCauses, versionsKnown);
-		ReplayMaterialRecords(snapshot, tables, plan, versionsKnown, replayMaterialSlots, replayMaterialMarks);
-		ReplayTableColumns(snapshot, plan.replay);
-		if (plan.replay)
-			FinishObjectReplay(snapshot, tables, replaySlots, replaySlotCauses);
+		ReplayTables(snapshot, tables, plan, true);
+		if (!plan.objects) {
+			ForLoggedColumns(snapshot, tables, [](auto& a_to, auto& a_from, std::uint32_t) { a_to = a_from; });
+			ForSidedColumns(snapshot, tables, [](auto& a_to, auto& a_from, auto) { a_to = a_from; });
+			snapshot.changeLog = tables.changeLog;
+			snapshot.publicationLog = tables.publicationLog;
+		}
+		if (!plan.materials) {
+			snapshot.materials = tables.materials;
+			snapshot.materialVersion = tables.materialVersion;
+			snapshot.materialLog = tables.materialLog;
+		}
+		if (!plan.extras) {
+			snapshot.extraRows = tables.extraRows;
+			snapshot.extrasBlockLog = tables.extrasBlockLog;
+		}
 		DCLF_ZONE_NAMED(familiesZone, "CS.DCLF.Scene.PublishTables.Families", true);
 		{
-			DCLF_ZONE("CS.DCLF.Scene.PublishTables.Extras");
-			if (plan.replayExtras) {
-				ReplayExtras(snapshot, tables, plan);
-			} else {
-				snapshot.extraRows = tables.extraRows;
-				snapshot.extrasBlockLog = tables.extrasBlockLog;
-			}
-		}
-		{
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.TableFamilies");
-			snapshot.families.Publish(tables.families, tablesPoolReplayable[index] != 0);
+			snapshot.families.Publish(tables.families, !taken.grew);
 			tables.families.ClosePublished();
 		}
-		if (!plan.keepPipelines) {
+		if (!plan.samePipelines) {
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.PipelineFamily");
 			snapshot.pipelines = tables.pipelines;
 			snapshot.pipelineBindingVersion = tables.pipelineBindingVersion;
@@ -1473,9 +1250,8 @@ namespace SceneRenderer::Scene
 		}
 		{
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.Geometry");
-			ReplayGeometryColumns(snapshot, tables, plan, replayGeometryMarks);
+			ReplayGeometry(snapshot, tables, plan.geometry);
 		}
-		tablesPoolReplayable[index] = 1;
 
 		tables.publicationLog.Trim(1u << 16);
 		{
@@ -1487,9 +1263,19 @@ namespace SceneRenderer::Scene
 		}
 		publishedTables = target;
 		{
+			// The preparation pool catches up the free snapshot nearest the logs, so the next publication replays only its own changes into it.
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.SpareDispatch");
-			DispatchTablesSpare(tablesPool, tablesPoolReplayable, publishedTables);
-			TrimTablesPool(tablesPool, tablesPoolReplayable, publishedTables);
+			tablesPool->DispatchSpare(
+				taken.index, publishedTables, false,
+				[&](const TablesPool::Entry& a_entry) {
+					const std::uint64_t reached = reach(a_entry);
+					return reached ? std::optional(reached) : std::nullopt;
+				},
+				[](TablesPool::Entry&, TablesPool::Spare&) {},
+				[](std::function<void()> a_job) {
+					return ::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Preparation,
+						org::async::TaskDispatch::Cpu, "DCLF tables spare", [job = std::move(a_job)](const auto&) { job(); });
+				});
 		}
 	}
 }

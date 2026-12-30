@@ -32,9 +32,9 @@ namespace DCLF::Diagnostics
 	std::string SceneView::HeldVersionsLine(const Scene::Coordinator& s)
 	{
 		std::vector<const SceneTables*> held;
-		for (const auto& pooled : s.tablesPool)
-			if (pooled.use_count() > 1 && pooled != s.publishedTables)
-				held.push_back(pooled.get());
+		for (const auto& pooled : *s.tablesPool)
+			if (pooled.snapshot.use_count() > 1 && pooled.snapshot != s.publishedTables)
+				held.push_back(pooled.snapshot.get());
 		if (held.empty())
 			return {};
 		std::ranges::sort(held, {}, &SceneTables::publishedSequence);
