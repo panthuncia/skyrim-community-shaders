@@ -238,7 +238,6 @@ namespace SceneRenderer
 			stats.residentInputs = static_cast<std::uint32_t>(payload.resident.Count());
 			if (!depthOnly) {
 				stats.residentDraws = payload.residentDraws;
-				stats.residentPairs = payload.residentPairs;
 				stats.residentUndrawable = payload.residentUndrawable;
 			}
 			stats.residentEpochs += payload.resident.ContentEpoch() != stats.residentLastEpoch[depthOnly ? 0 : 1] ? 1 : 0;
@@ -255,10 +254,6 @@ namespace SceneRenderer
 		{
 			const auto& payload = a_commit.payload;
 			auto& stats = a_commit.stats;
-			stats.skipped = payload.skipped;
-			stats.missingTextures = payload.missingTextures;
-			stats.missingVertexConstants = payload.missingVertexConstants;
-			stats.missingPixelConstants = payload.missingPixelConstants;
 			if (!a_commit.depthOnly)
 				stats.decalsDrawn = payload.decalsDrawn;
 			// PayloadVersions counts the snapshot builder's own uploads.

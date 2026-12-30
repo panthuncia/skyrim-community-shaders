@@ -199,11 +199,8 @@ namespace SceneRenderer
 		}
 
 		auto resources = impl->resources;
-		stats.skipped = {};
-		stats.missingTextures = {};
-		stats.missingVertexConstants = stats.missingPixelConstants = 0;
 
-		// Their slot mask feeds the build, and the commit uploads their bytes.
+		// The commit uploads their bytes.
 		FrameBlocks blocks;
 		impl->PackFrameBlocks(a_depthOnly, blocks);
 		// Revision inputs only the capture has. Taken whether or not the epoch is submitted, so revisions never wait for a commit. The block
@@ -227,10 +224,8 @@ namespace SceneRenderer
 				sizes.ps[slot] = std::max(sizes.ps[slot], static_cast<std::uint32_t>(blocks.ps[slot].size()));
 			}
 			inputs.known[shape] = true;
-			// The builds ahead are made for these. Taken without claims too, so the first payloads exist before any frame is DCLF's.
-			const Draws::EpochMasks masks{ blocks.vsMask, blocks.psMask, true };
-			const bool masksMoved = std::exchange(impl->epochMasks[jobIndex], masks) != masks;
-			if (!knownBefore || masksMoved || viewportsBefore != inputs.viewport || sizesBefore != inputs.blockSizes[shape])
+			// Taken without claims too, so the first payloads exist before any frame is DCLF's.
+			if (!knownBefore || viewportsBefore != inputs.viewport || sizesBefore != inputs.blockSizes[shape])
 				impl->PostRevisionInputs();
 		}
 		const bool newResources = resources != resourcesBefore && resourcesBefore;
@@ -309,7 +304,7 @@ namespace SceneRenderer
 					a_out.ps[kFeatureDataRegister].assign(feature, feature + state->lastFeatureData.size());
 				}
 			}
-			// Latched by the commit. In the mask, since a pipeline that reads an unsupplied slot fails the constants check.
+			// Latched by the commit. In the mask, so the frame record names it.
 			a_out.vs[kFrameFogRegister].clear();
 			a_out.vsMask |= 1u << kFrameFogRegister;
 		}

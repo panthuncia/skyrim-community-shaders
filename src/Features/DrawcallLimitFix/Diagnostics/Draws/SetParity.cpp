@@ -91,14 +91,22 @@ namespace DCLF::Diagnostics
 
 		std::string StateName(const std::vector<std::uint8_t>& a_states, std::size_t a_object)
 		{
-			const auto state = BuildStateOf(a_states, a_object);
-			if (state == kObjectStateDrawable)
+			switch (const auto state = BuildStateOf(a_states, a_object)) {
+			case kObjectStateDrawable:
 				return "drawable";
-			if (state == kObjectStateDecal)
+			case kObjectStateDecal:
 				return "decal";
-			if (state == kObjectStateAbsent)
+			case kObjectStateUnbound:
+				return "without bindings";
+			case kObjectStateWaiting:
+				return "not in the set";
+			case kObjectStateUndrawable:
+				return "in the set but not drawable";
+			case kObjectStateAbsent:
 				return "absent";
-			return state < kSkipNames.size() ? std::string("skipped: ") + kSkipNames[state] : fmt::format("state {}", state);
+			default:
+				return fmt::format("state {}", state);
+			}
 		}
 	}
 

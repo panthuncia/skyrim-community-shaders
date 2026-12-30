@@ -39,19 +39,10 @@ namespace SceneRenderer::Draws
 		return false;
 	}
 
-	/** @brief The frame slots a main epoch last supplied. */
-	struct EpochMasks
-	{
-		std::uint32_t vsMask = 0, psMask = 0;
-		bool known = false;
-		bool operator==(const EpochMasks&) const = default;
-	};
-
 	/** @brief What a publication's draws are built from besides its tables, the main and shadow resources and the sealed set. */
 	struct AheadInputs
 	{
-		std::array<EpochMasks, 2> masks{};  // kAsyncColour, kAsyncZPrepass
-		bool main = false;                  // both main epochs can be built
+		bool main = false;  // both main epochs can be built
 		bool shadow = false;
 		std::array<bool, kShadowModeCount> shadowModes{};
 		std::array<ModeRasterStates, kShadowModeCount> shadowRasterStates{};

@@ -10,6 +10,7 @@
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "SceneRenderer/Extensions/Materials.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "Utils/D3D.h"
@@ -67,6 +68,16 @@ namespace SceneRenderer::Extensions
 			if (binding.textureRegister == a_register)
 				return true;
 		return false;
+	}
+
+	bool FrameTextureRegister(std::uint32_t a_register)
+	{
+		return a_register == kCharacterLightRegister || (!CoreFrameRegister(a_register) && FeatureTextureSlotOf(a_register) < 0 && !FrameBindingRegister(a_register));
+	}
+
+	bool DepthFrameTextureRegister(std::uint32_t a_register)
+	{
+		return a_register == kCharacterLightRegister || (FrameTextureRegister(a_register) && VertexFrameTexture(a_register));
 	}
 
 	namespace

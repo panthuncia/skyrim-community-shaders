@@ -103,49 +103,54 @@ namespace SceneRenderer
 		}
 	}
 
+	std::array<std::uint32_t, kPixelTextureSlots> TechniqueFilterModes(std::uint32_t a_technique)
+	{
+		constexpr auto kAnisotropic = static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kAnisotropic);
+		constexpr auto kBilinear = static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kBilinear);
+		std::array<std::uint32_t, kPixelTextureSlots> modes;
+		modes.fill(kUnwrittenFilterMode);
+		modes[0] = modes[1] = kAnisotropic;
+		modes[kTerrainVTSamplerSlot] = kAnisotropic;
+		switch (a_technique) {
+		case 1:  // Envmap (and 0x10, not drawn): cube map and its mask
+			modes[4] = modes[5] = kAnisotropic;
+			break;
+		case 2:  // Glowmap
+			modes[6] = kAnisotropic;
+			break;
+		case 3:  // Parallax
+		case 7:  // ParallaxOcc
+			modes[3] = kAnisotropic;
+			break;
+		case 11:  // MultilayerParallax: the cube map, its mask and the inner layer
+			modes[4] = modes[5] = modes[8] = kAnisotropic;
+			break;
+		case 9:   // LODLand
+		case 18:  // LODLandNoise
+			modes[0] = modes[1] = kBilinear;
+			break;
+		default:
+			break;
+		}
+		return modes;
+	}
+
 	void EvaluateTechnique(std::uint32_t a_passDescriptor, const TechniqueInputs& a_inputs, TechniqueConstants& a_out)
 	{
 		constexpr std::uint32_t kVSFogParam = VSVariable("FogParam");
 		constexpr std::uint32_t kVSFogNearColor = VSVariable("FogNearColor");
 		constexpr std::uint32_t kVSFogFarColor = VSVariable("FogFarColor");
 		constexpr std::uint32_t kPSColourOutputClamp = PSVariable("ColourOutputClamp");
-		constexpr auto kAnisotropic = static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kAnisotropic);
 
 		a_out.vs.Reset();
 		a_out.ps.Reset();
-		a_out.filterModes.fill(kUnwrittenFilterMode);
-
 		const std::uint32_t technique = (SetupTechniqueDescriptor(a_passDescriptor) >> 24) & 0x3f;
-		a_out.filterModes[0] = a_out.filterModes[1] = kAnisotropic;
-		a_out.filterModes[kTerrainVTSamplerSlot] = kAnisotropic;
-		switch (technique) {
-		case 1:  // Envmap (and 0x10, not drawn): cube map and its mask
-			a_out.filterModes[4] = a_out.filterModes[5] = kAnisotropic;
-			break;
-		case 2:  // Glowmap
-			a_out.filterModes[6] = kAnisotropic;
-			break;
-		case 3:  // Parallax
-		case 7:  // ParallaxOcc
-			a_out.filterModes[3] = kAnisotropic;
-			break;
-		case 11:  // MultilayerParallax: the cube map, its mask and the inner layer
-			a_out.filterModes[4] = a_out.filterModes[5] = a_out.filterModes[8] = kAnisotropic;
-			break;
-		case 9:   // LODLand
-		case 18:  // LODLandNoise
-			{
-				// HighDetailRange with its centre absolute.
-				constexpr auto kBilinear = static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kBilinear);
-				a_out.filterModes[0] = a_out.filterModes[1] = kBilinear;
-				// The world map has no loaded land to make room for.
-				constexpr std::uint32_t kWorldMap = 1u << 18;
-				const auto range = (a_passDescriptor & kWorldMap) ? std::array<float, 4>{} : a_inputs.highDetailRange;
-				std::memcpy(&a_out.vs.floats[LightingVSLayout().offset[kVSHighDetailRange]], range.data(), sizeof(range));
-				break;
-			}
-		default:
-			break;
+		a_out.filterModes = TechniqueFilterModes(technique);
+		if (technique == 9 || technique == 18) {
+			// LODLand and LODLandNoise: HighDetailRange with its centre absolute. The world map has no loaded land to make room for.
+			constexpr std::uint32_t kWorldMap = 1u << 18;
+			const auto range = (a_passDescriptor & kWorldMap) ? std::array<float, 4>{} : a_inputs.highDetailRange;
+			std::memcpy(&a_out.vs.floats[LightingVSLayout().offset[kVSHighDetailRange]], range.data(), sizeof(range));
 		}
 
 		// Shadowed directional or shadow-casting point lights with DefShadow. The mask's inverse size goes to VPOSOffset.

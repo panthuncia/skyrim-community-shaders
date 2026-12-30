@@ -345,8 +345,9 @@ the scene list, and shadow material rows (`SceneRenderer/Render/Payload/PayloadV
 - **A part that did not change keeps its version.** A changed part gets a new version: a GPU copy from the last one, plus an upload of the changes on
   the upload queue. So each change crosses PCIe once.
 - **A snapshot is posted only when all its parts are ready on the GPU**, and its recordings are made. A frame never waits for one.
-- **The resident region** (`ResidentRegion`) keeps the whole scene's draw inputs between builds. An object's entry changes when the change log names it or when the
-  verdict on its material and pipeline pair moves. A pair can draw only if its row holds everything the shaders read.
+- **The resident region** (`ResidentRegion`) keeps the whole scene's draw inputs between builds. An object's entry changes when the change log names it or when its
+  pipeline enters, leaves or moves in the pipeline set. The build does not judge an object. The coordinator puts one in the set only once everything its draw
+  reads is there (`Coordinator::MainWaitWith`), and a pipeline that reads a register no draw is given fails when it is built.
 
 ### FrameValues
 

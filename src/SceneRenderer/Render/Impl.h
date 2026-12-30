@@ -221,7 +221,6 @@ namespace SceneRenderer
 		/** @brief Render thread. A commit's inputs. */
 		MainInputs PrepareMainInputs(bool a_depthOnly, const Resources& a_resources, std::uint32_t a_vsMask, std::uint32_t a_psMask);
 
-		std::array<EpochMasks, 2> epochMasks;
 		AheadInputs aheadInputs;  // the render thread's, as they are now
 		bool CommitMainPayload(const Draws::Capture& a_capture, const FrameBlocks& a_blocks, const MainInputs& a_frame, const MainPayload& a_payload,
 			const std::shared_ptr<Resources>& a_resources, IndirectDraws::Stats& a_stats,

@@ -53,11 +53,10 @@ namespace SceneRenderer
 
 	void IndirectDraws::Impl::UpdateAheadInputs()
 	{
-		// The main epochs' first run needs an installed publication's pipelines and gives the masks. They stay when a load leaves the new
+		// The main epochs' first run needs an installed publication's pipelines and makes both known. They stay when a load leaves the new
 		// world without a publication.
 		auto& in = aheadInputs;
-		in.masks = epochMasks;
-		in.main = epochMasks[kAsyncZPrepass].known && epochMasks[kAsyncColour].known && EngineShaders::Lighting() && DrawPipelines::Get().Enabled();
+		in.main = mainEpochInputs.known[kDepthShape] && mainEpochInputs.known[kColourShape] && EngineShaders::Lighting() && DrawPipelines::Get().Enabled();
 		for (auto* participant : participants)
 			participant->UpdateAheadInputs(in);
 	}
@@ -267,25 +266,24 @@ namespace SceneRenderer
 			NamedAddressesOf(*a_sealed, *from.shadow, a_frame, shadowAddresses);
 		// Stage 0 makes the stream views and the participants' shared halves. The main build reads the stream views only in Finish, so the
 		// two stages can overlap.
-		auto& pairStats = mainRows.pairStats;
 		const auto stagesStart = std::chrono::steady_clock::now();
 		std::optional<Draws::MainBuildStages> mainBuild;
 		if (buildMain)
-			mainBuild.emplace(in, from.ahead.masks, *a_tables, a_lookups, *out->main, mainRows, mainRegion);
+			mainBuild.emplace(in, *a_tables, a_lookups, *out->main, mainRows, mainRegion);
 		const AheadBuild build{ *out, from.ahead, buildShadow ? &shadowAddresses : nullptr, *a_tables, a_lookups, a_generation, a_frame, mainRegion,
-			pairStats };
+			mainRows.stats };
 		const auto stage = [&](std::size_t a_stage) {
 			const auto start = std::chrono::steady_clock::now();
 			if (a_stage == 0) {
 				out->streams = MakeStreamViews(objectStore, extrasStore, geometryStore, oldestTables, a_tables, *a_tables, a_generation, a_frame);
-				pairStats.streamsMs += MillisecondsSince(start);
+				mainRows.stats.streamsMs += MillisecondsSince(start);
 				// Every shared half must be followed by BuildPayload.
 				if (buildMain)
 					for (auto* participant : participants)
 						participant->BuildPayloadShared(build);
 			} else {
 				mainBuild->Run();
-				pairStats.mainMs += MillisecondsSince(start);
+				mainRows.stats.mainMs += MillisecondsSince(start);
 			}
 		};
 		const auto unread = [a_generation](const LogCursor& a_cursor, const auto& a_log) -> std::uint64_t {
@@ -298,7 +296,7 @@ namespace SceneRenderer
 				for (std::size_t s = a_begin; s < a_end; ++s)
 					stage(s);
 			});
-			++pairStats.overlapped;
+			++mainRows.stats.overlapped;
 			++snapshotBuilder.stagesPooled;
 		} else {
 			stage(0);
@@ -306,13 +304,13 @@ namespace SceneRenderer
 				stage(1);
 			snapshotBuilder.stagesInline += buildMain && smallChange ? 1u : 0u;
 		}
-		++pairStats.aheads;
+		++mainRows.stats.aheads;
 		if (!buildMain) {
-			pairStats.stagesMs += MillisecondsSince(stagesStart);
+			mainRows.stats.stagesMs += MillisecondsSince(stagesStart);
 			return out;
 		}
 		mainBuild->Finish(out->streams);
-		pairStats.stagesMs += MillisecondsSince(stagesStart);
+		mainRows.stats.stagesMs += MillisecondsSince(stagesStart);
 		for (auto* participant : participants)
 			participant->BuildPayload(build);
 		ShareAheadRegion(*out, mainRegion);

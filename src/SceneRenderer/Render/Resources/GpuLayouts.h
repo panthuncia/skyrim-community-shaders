@@ -81,8 +81,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kInitialObjects = 32768;
 	constexpr std::uint32_t kInitialGeometries = 16384;
 	constexpr std::uint32_t kInitialPoolIndices = 1u << 23;  // shadow index pool, 16 MB
-	constexpr std::uint32_t kNoRecord = ~0u;
-	constexpr std::uint32_t kNoSkip = ~0u;
 	// BuildDrawsCS counter words. Free: 3 to 5, 16, 19, 20, 27, 32 to 39, 43, 51 and 52.
 	constexpr std::uint32_t kCountWords = 91;
 	constexpr std::uint32_t kCountDrawnWord = 0;

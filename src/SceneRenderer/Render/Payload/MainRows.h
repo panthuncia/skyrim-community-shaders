@@ -44,14 +44,8 @@ namespace SceneRenderer::Draws
 		};
 		struct MaterialState
 		{
-			std::array<std::uint32_t, 5> key{};
-			bool written = false;
-			bool texturesOk = false;  // every texture the material sets resolved
-			std::uint32_t missingTexture = 0;
-			std::uint32_t textures = 0;  // t0-t15 the row gives a descriptor (bit per register)
-			std::uint32_t samplers = 0;  // s0-s15 likewise
-			std::uint32_t features = 0;  // the feature texture slots likewise (Extensions::FeatureTextureRegister)
-			bool blocksOk = false;       // the record is of its key's shader
+			std::array<std::uint32_t, 3> key{};  // the material's, lookup's and shared lookups' versions
+			bool written = false;                // false while its textures are not resolved
 			// Where the VS block placed TexcoordOffset, which a feature patches on the GPU. ~0 for nowhere.
 			std::uint32_t texcoordDword = ~0u;
 			std::uint8_t texcoordMask = 0;
@@ -61,7 +55,6 @@ namespace SceneRenderer::Draws
 		{
 			std::array<std::uint32_t, 7> key{};
 			bool written = false;
-			bool shadowMask = false, shadowMaskSampler = false;  // t14, s14 given
 		};
 		std::vector<MaterialState> materials;
 		std::vector<PipelineState> pipelines;
@@ -74,7 +67,7 @@ namespace SceneRenderer::Draws
 
 			static bool Animated(const MaterialState& a_state)
 			{
-				return a_state.written && a_state.blocksOk &&
+				return a_state.written &&
 				       (a_state.texcoordMask || std::any_of(a_state.frameVariables.begin(), a_state.frameVariables.end(), [](const auto& a_place) { return a_place.mask != 0; }));
 			}
 			std::uint32_t RowOf(std::uint32_t a_slot) const { return a_slot < rowOf.size() ? rowOf[a_slot] : ~0u; }
@@ -118,13 +111,12 @@ namespace SceneRenderer::Draws
 		} animated;
 		const void* identity = nullptr;
 		std::uint32_t generation = 0;  // the tables generation its rows were written for
-		// Counts the times every row was cleared. A region whose pairs saw an older count resolves them all.
-		std::uint64_t clears = 0;
+		// A build writes the materials these logs name, and every one after a log it cannot continue or another shared version.
+		LogCursor materialCursor, lookupCursor;
+		std::uint32_t sharedVersion = 0;
 		bool active = false;
 		// Counters since the last report.
 		std::uint64_t builds = 0, materialsWritten = 0, pipelinesWritten = 0, resyncs = 0;
-		// By which key part moved.
-		std::array<std::uint64_t, 5> keyMoved{};
 		/** @brief Material slots whose payload products may have moved since the last build. Builder thread only. */
 		struct ProductDirty : MarkedList
 		{
@@ -148,23 +140,16 @@ namespace SceneRenderer::Draws
 		} productDirty;
 		Extensions::PayloadProducts products;
 		// Since the last report.
-		struct PairStats
+		struct BuildStats
 		{
-			std::uint64_t builds = 0;                 // builds that updated the region's pairs
-			std::uint64_t checked = 0;                // pairs the events named
-			std::uint64_t resolved = 0;               // of those, resolved again
-			std::uint64_t everyPair = 0;              // builds that checked every pair
-			std::uint64_t pipelinesMoved = 0;         // pipelines whose witness moved
-			std::uint64_t fannedOut = 0, chunks = 0;  // builds that resolved on the pool, and their chunks
-			std::uint64_t entriesRewritten = 0;       // region entries Pairs.Inputs rewrote
+			std::uint64_t entriesRewritten = 0;  // region entries whose pipeline moved in the pipeline set
 			std::uint64_t resyncs = 0, resyncsFannedOut = 0;
-			double resolveMs = 0, resolveMaxMs = 0, inputsMs = 0;
 			std::uint64_t aheads = 0, overlapped = 0;
 			double streamsMs = 0, mainMs = 0, stagesMs = 0, shadowMs = 0;
-		} pairStats;
+		} stats;
 	};
-	/** @brief Formats the `[DCLF] main pairs` report line and resets the counters. */
-	std::string MainPairsReport(MainRows& a_rows);
+	/** @brief Formats the `[DCLF] main build` report line and resets the counters. */
+	std::string MainBuildReport(MainRows& a_rows);
 
 	/** @brief One constant block of a row: a stage's variables and their places (ConstantPlaces). */
 	struct RowBlock

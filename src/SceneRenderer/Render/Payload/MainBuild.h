@@ -12,22 +12,11 @@
 
 namespace SceneRenderer::Draws
 {
-	struct EpochMasks;
-
-	/** @brief A material and pipeline pair's verdict for one build: its rows, or why it cannot draw. */
-	struct ResolvedBindings
-	{
-		std::uint32_t recordIndex = kNoRecord;  // RowsOf(pipeline, material)
-		std::uint32_t skipReason = kNoSkip;
-		std::uint32_t missingTexture = 0;  // the register that failed, for the skip sample
-	};
-
 	constexpr std::uint32_t kNoRegion = ~0u;
 	// A drawable decal's sequence is its group's slot, not a draw.
 	constexpr std::uint16_t kRegionDecal = 0x8000;
 	static_assert(kRangeChainCount < kRegionDecal);
 	constexpr std::uint16_t RegionDraws(std::uint16_t a_draws) { return a_draws & 0x7FFF; }
-	constexpr std::uint64_t kNoPair = ~0ull;  // a region entry without bindings (a cull-only candidate)
 
 	// The scene list has one entry per object: the main build writes its main part, the shadow build its shadow words. A main view bit
 	// missing here is dropped when an entry's parts merge, and BuildDraws then skips that view's input entirely.
@@ -137,36 +126,10 @@ namespace SceneRenderer::Draws
 	/** @brief The scene's resident draws for both segments, written from the tables' change feed. Payloads share the inputs copy-on-write. */
 	struct ResidentRegion : KeptRegion
 	{
-		LogCursor cursor;                   // the change log, and the tables generation it was read from
-		std::vector<std::uint64_t> pairOf;  // per entry
+		LogCursor cursor;  // the change log, and the tables generation it was read from
 		// Per entry, its sequences: 0 when it cannot draw this frame, kRegionDecal for a drawable decal.
 		std::vector<std::uint16_t> drawsOf;
-		struct Pair
-		{
-			std::uint32_t slot = 0;  // its rows (RowsOf), once it can draw
-			// The objects using this pair, and its places in its material's and pipeline's lists so removal needs no search.
-			std::vector<std::uint32_t> objects;
-			std::uint32_t materialAt = 0, pipelineAt = 0;
-			bool ok = true;  // its rows can draw
-			// What the last resolution read, 0 before the first. It is resolved again only when this changes.
-			std::uint64_t witness = 0;
-			std::uint32_t skip = 0;  // its skip reason when it cannot draw
-		};
-		ankerl::unordered_dense::map<std::uint64_t, Pair> pairs;
-		std::uint64_t frameWitness = 0;  // of the frame inputs the resolutions read
-		std::uint64_t rowsClears = 0;    // MainRows::clears when its pairs last wrote their rows
-		// A build checks the pairs of materials the logs name, new pairs, and pairs of pipelines whose witness moved. After a log it cannot
-		// continue, or a moved frame witness, it checks every pair.
-		LogCursor materialCursor, lookupCursor;
-		ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint64_t>> materialPairs;
-		ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint64_t>> pipelinePairs;
-		std::vector<std::uint32_t> pairObjectAt;  // per object slot: its place in Pair::objects
-		std::vector<std::uint64_t> freshPairs;
-		ankerl::unordered_dense::map<std::uint32_t, std::uint64_t> pipelineWitness;  // the last build's
-		std::vector<std::uint64_t> pipelineWitnessNow;                               // this build's, per pipeline slot
-		// Pairs that cannot draw, by skip reason.
-		std::array<std::uint32_t, static_cast<std::size_t>(IndirectDraws::Skip::Count)> skipCounts{};
-		ankerl::unordered_dense::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> pipelines;  // pipeline -> (set index, entries)
+		std::vector<std::uint32_t> setIndexOf;  // per pipeline slot: the place in the pipeline set its entries name, or Lookups::kNone
 		std::size_t draws = 0;
 		std::size_t decals = 0;      // drawable decal entries
 		std::size_t undrawable = 0;  // entries with no draw this frame
@@ -194,7 +157,6 @@ namespace SceneRenderer::Draws
 		std::uint32_t AddEntry(std::uint32_t a_object, const DrawInput& a_input, std::uint8_t a_side)
 		{
 			const std::uint32_t i = Add(a_object, a_input);
-			pairOf.push_back(kNoPair);
 			drawsOf.push_back(0);
 			sideOf.push_back(a_side);
 			return i;
@@ -204,10 +166,8 @@ namespace SceneRenderer::Draws
 			const auto removal = Remove(a_object);
 			if (removal.at == kNoRegion)
 				return;
-			pairOf[removal.at] = pairOf[removal.from];
 			drawsOf[removal.at] = drawsOf[removal.from];
 			sideOf[removal.at] = sideOf[removal.from];
-			pairOf.pop_back();
 			drawsOf.pop_back();
 			sideOf.pop_back();
 		}
@@ -226,15 +186,14 @@ namespace SceneRenderer::Draws
 	};
 
 	/**
-	 * @brief Builds the main payload, whose one list both segments draw, so a member draws in both or neither. An entry not resolved yet defers its
-	 * draw. The commit patches the frame's own textures. Call Run, then Finish, which alone reads the stream views, so they can be made
-	 * while Run runs.
+	 * @brief Builds the main payload, whose one list both segments draw, so a member draws in both or neither. The scene coordinator decides what
+	 * can draw, so a member's pipeline, material and textures are there. The commit patches the frame's own textures. Call Run, then Finish,
+	 * which alone reads the stream views, so they can be made while Run runs.
 	 */
 	class MainBuildStages
 	{
 	public:
-		MainBuildStages(const MainInputs& a_in, const std::array<EpochMasks, 2>& a_masks, const SceneTables& a_tables, const Lookups& a_lookups, MainPayload& a_out,
-			MainRows& a_rows, ResidentRegion& a_region);
+		MainBuildStages(const MainInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, MainPayload& a_out, MainRows& a_rows, ResidentRegion& a_region);
 		~MainBuildStages();
 		MainBuildStages(const MainBuildStages&) = delete;
 		MainBuildStages& operator=(const MainBuildStages&) = delete;

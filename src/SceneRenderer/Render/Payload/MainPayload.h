@@ -95,12 +95,8 @@ namespace SceneRenderer::Draws
 		// The frame textures the frame's colour pipelines read, which only the commit can resolve.
 		std::array<std::uint64_t, 2> frameRegisters{};
 		// Merged into IndirectDraws::Stats by the commit.
-		std::array<std::uint32_t, static_cast<std::size_t>(IndirectDraws::Skip::Count)> skipped{};
-		std::array<std::uint32_t, 4> missingTextures{};
-		std::uint32_t missingNext = 0;
-		std::uint32_t missingVertexConstants = 0, missingPixelConstants = 0;
 		std::uint32_t decalsDrawn = 0;
-		std::uint32_t residentDraws = 0, residentPairs = 0, residentUndrawable = 0;
+		std::uint32_t residentDraws = 0, residentUndrawable = 0;
 		std::uint64_t materialRowsWritten = 0, pipelineRowsWritten = 0;
 		std::uint32_t residentResyncs = 0;
 		std::uint32_t residentResyncReasons = 0;  // bit k: kResyncReasons' k
@@ -120,12 +116,8 @@ namespace SceneRenderer::Draws
 			objectState.clear();
 			decalCount = {};
 			frameRegisters = {};
-			skipped = {};
-			missingTextures = {};
-			missingNext = 0;
-			missingVertexConstants = missingPixelConstants = 0;
 			decalsDrawn = 0;
-			residentDraws = residentPairs = residentUndrawable = 0;
+			residentDraws = residentUndrawable = 0;
 			materialRowsWritten = pipelineRowsWritten = 0;
 			residentResyncs = residentResyncReasons = residentDecalRetakes = 0;
 		}

@@ -77,11 +77,19 @@ namespace SceneRenderer
 
 	std::span<const std::uint8_t> ConstantPlaces(const PipelineKey& a_key, bool a_pixel)
 	{
-		if (const std::uint8_t kind = Extensions::FamilyRules(a_key.rasterFlags).kind) {
-			const auto& space = Extensions::MaterialSpaceOf(kind);
+		if (const std::uint8_t kind = Extensions::FamilyRules(a_key.rasterFlags).kind)
+			return MaterialPlaces(kind, a_key.passDescriptor, a_pixel);
+		return a_pixel ? LightingPSPlaces(a_key.pixelDescriptor) : LightingVSPlaces();
+	}
+
+	std::span<const std::uint8_t> MaterialPlaces(std::uint8_t a_kind, std::uint32_t a_pass, bool a_pixel)
+	{
+		if (a_kind) {
+			const auto& space = Extensions::MaterialSpaceOf(a_kind);
 			return a_pixel ? space.ps.places : space.vs.places;
 		}
-		return a_pixel ? LightingPSPlaces(a_key.pixelDescriptor) : LightingVSPlaces();
+		// The places depend on TruePbr and the landscape techniques, which the pixel descriptor takes from the pass unless the split drops them.
+		return a_pixel ? LightingPSPlaces(a_pass & ~Extensions::LightingPixelDropped()) : LightingVSPlaces();
 	}
 
 	bool SameBindlessGeometry(const GeometryConstants& a_a, const GeometryConstants& a_b)

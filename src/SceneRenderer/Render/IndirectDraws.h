@@ -119,7 +119,6 @@ namespace SceneRenderer
 	class IndirectDraws
 	{
 	public:
-		using Skip = DrawSkip;
 		using Stats = IndirectDrawStats;
 		using ShadowNotReady = ShadowViewNotReady;
 		using ShadowStats = ShadowDrawStats;
