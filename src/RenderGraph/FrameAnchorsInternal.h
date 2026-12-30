@@ -55,7 +55,6 @@ namespace FrameAnchors
 			"DeferredPasses",
 			"DeferredComposite",
 			"PostComposite",
-			"PostProcessing",
 			"Upscale",
 			"Tonemap",
 			"FrameGeneration",
@@ -253,7 +252,6 @@ namespace FrameAnchors
 		/** @brief Render thread, except the snapshot and built serials, which builds also touch. */
 		struct State
 		{
-			bool frozen = false;  // AddToFrame ran: the stages are the frame's epochs
 			org::GraphHost* host = nullptr;
 			std::vector<Client> clients;
 			// Made at Publish: indices in clients, by id and by anchor.
@@ -265,7 +263,6 @@ namespace FrameAnchors
 			// These atomics have two readers, the build lane and the render owner, so they can't be a LatestSlot. They change with a build or
 			// a revision, not with a frame, so the short lock in MSVC's atomic shared_ptr does not matter.
 			std::atomic<std::shared_ptr<const Snapshot>> snapshot;
-			std::array<bool, kDeclared> declaredEpochs{};
 			std::array<std::atomic<std::shared_ptr<const Snapshot>>, kDeclared> declaredSnapshots{};
 			std::array<SegmentRecordings, kDeclared> declaredRecordings;
 			// Each segment graph's passes recorded ahead, whose revisions go into its description.
@@ -341,7 +338,7 @@ namespace FrameAnchors
 		std::unique_lock<std::recursive_mutex> Guard();
 		Client* FindClient(State& a_state, std::string_view a_id);
 		std::uint32_t DeclaredOfEpoch(std::uint32_t a_epoch);
-		std::uint32_t DeclaredOfAnchor(const State& a_state, std::uint32_t a_index);
+		std::uint32_t DeclaredOfAnchor(std::uint32_t a_index);
 		void Publish(State& a_state);
 		void Rebuild(State& a_state, StageMask a_stages, std::string_view a_reason, bool a_structural = false);
 		StageMask HeldStages(Client& a_client);

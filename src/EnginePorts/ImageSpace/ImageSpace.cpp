@@ -17,7 +17,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/PostChain.h"
-#include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/WaterEffects.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -53,12 +52,6 @@ namespace RenderGraph::Engine::ImageSpace
 		if (std::error_code error; !std::filesystem::exists(std::filesystem::path(RenderGraphRuntime::kShaderDirectory) / "Common/OrgEngineConstants.hlsli", error))
 			RenderGraph::Fatal("ImageSpace", "Data/Shaders has no Common/OrgEngineConstants.hlsli. The installed shaders are incomplete: reinstall Community Shaders");
 		state.heldSources.Clear();
-		const auto epochs = FrameAnchors::SegmentEpochs();
-		const auto runs = [&](Frame::SegmentId a_stage) {
-			return std::ranges::find(epochs, RenderGraphRuntime::EpochOf(RenderGraphRuntime::StageSegment(static_cast<std::uint32_t>(a_stage)))) != epochs.end();
-		};
-		if (!runs(Frame::SegmentId::Deferred) || !runs(Frame::SegmentId::PreDepth) || !runs(Frame::SegmentId::Ui))
-			RenderGraph::Fatal("ImageSpace", "not every CS stage with ImageSpace steps runs");
 		for (std::size_t p = 0; p < state.post.size(); ++p) {
 			auto& client = state.post[p];
 			client.id = kPostIds[p];

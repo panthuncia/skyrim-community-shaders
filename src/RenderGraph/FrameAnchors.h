@@ -43,7 +43,6 @@ namespace rhi
 
 namespace RenderGraph
 {
-	class RunGate;
 	namespace Frame
 	{
 		struct Description;
@@ -140,7 +139,6 @@ namespace FrameAnchors
 		DeferredPasses,      // the G-buffer is full, and its depth is final and copied. The scene is not lit yet: ambient occlusion and GI go here (Deferred::DeferredPasses)
 		DeferredComposite,   // the lit opaque world is put together in kMAIN (Deferred::DeferredPasses)
 		PostComposite,       // the lit opaque world is in kMAIN; no water, no blended objects (Deferred::DeferredPasses)
-		PostProcessing,      // the whole world is in kMAIN, in HDR at render size, first person included. Not upscaled, not tonemapped
 		Upscale,             // the upscaler, then the scene at display size for what draws after it (Upscaling::AroundEndOfFrame)
 		Tonemap,             // the tonemap's place, still HDR before it. Effects11 replaces it, Post Processing follows it
 		FrameGeneration,     // the finished picture without the interface, where frame generation's inputs are taken (Upscaling::AroundEndOfFrame)
@@ -175,13 +173,6 @@ namespace FrameAnchors
 		Render,
 	};
 
-	/** @brief Compute and copy run on graphics by default. */
-	enum class PassQueue : std::uint8_t
-	{
-		Default,
-		Compute,  // the graph's async compute queue: the anchor's later graphics work waits for it
-	};
-
 	/** @brief Where Run was called from. The engine targets are -1 where the hook has none. */
 	struct Point
 	{
@@ -197,7 +188,6 @@ namespace FrameAnchors
 		Anchor anchor = Anchor::Count;
 		std::int32_t order = 0;
 		PassKind kind = PassKind::Compute;
-		PassQueue queue = PassQueue::Default;
 		std::function<std::shared_ptr<org::RenderPass>()> make;
 		// Replaces make for a client with instances: one pass per instance.
 		std::function<std::shared_ptr<org::RenderPass>(std::uint32_t a_instance)> makeInstance;
@@ -219,8 +209,6 @@ namespace FrameAnchors
 		std::function<void(const Point&)> commit;
 		std::function<bool()> active;
 		bool sharedConstants = false;
-		std::vector<std::shared_ptr<RenderGraph::RunGate>> gates;
-
 		// Once per tap, after its stage was submitted. The tap's Run has returned by then.
 		std::function<void(const Point&)> executed;
 		// At the tap, right after the commit. Nothing is submitted yet.
@@ -237,8 +225,6 @@ namespace FrameAnchors
 		std::function<void(std::array<std::uint64_t, 4>&)> rows;
 		// Allows the commit at several taps of one segment run. Each writes entries no earlier tap wrote.
 		bool repeats = false;
-		// Only in the declared segments that hold it. Work outside an open window is a tap error and draws nothing.
-		bool segmentOnly = false;
 		// Orders passes by instance first, so the taps' order holds across targets. Scaleform displays draw over earlier ones.
 		bool instanceMajor = false;
 		// Declare and Register set the rest.
@@ -350,20 +336,14 @@ namespace FrameAnchors
 	/** @brief Inside a commit: a_done runs once the run is submitted, before the executed callbacks. Never when the work is dropped. */
 	void AfterSubmit(std::function<void()> a_done);
 
-	/** @brief Whether one stage holds a_anchor alone. False before init. Any thread. */
-	bool HeldByStage(Anchor a_anchor);
-
 	/** @brief A stage's state: None while its window is open, Absent while it has no schedule in this frame yet, NoStage otherwise. */
 	Placement Stage(std::uint32_t a_segment);
 
 	/** @brief For work that ends, such as a Bink movie: a late batch keeps what its last recording retained until it records again. */
 	void DropKeptRecordings(Anchor a_anchor, std::string_view a_why);
 
-	/** @brief The instance whose passes come first in the stage's graph. Empty without stages. Any thread, after init. */
-	std::optional<std::uint32_t> FirstGraphInstance(Anchor a_anchor);
-
-	/** @brief Whether a stage names client a_id at one of its steps. Any thread, after init. */
-	bool NamedByStage(std::string_view a_id);
+	/** @brief The instance whose passes come first in the graph of the stage that holds a_anchor alone. Any thread. */
+	std::uint32_t FirstGraphInstance(Anchor a_anchor);
 
 	/** @brief Writes a client's frame inputs outside its tap, such as the clear colour. False unless its stage is open and has it on. */
 	bool StageInputs(std::string_view a_id, const std::function<void()>& a_write);

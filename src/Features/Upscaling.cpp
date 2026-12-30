@@ -10,7 +10,6 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -857,8 +856,6 @@ void Upscaling::Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)
 
 void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 {
-	FrameAnchors::Run(FrameAnchors::Anchor::PostProcessing);
-
 	auto& upscaling = globals::features::upscaling;
 	auto upscaleMethod = upscaling.FrameUpscaleMethod();
 

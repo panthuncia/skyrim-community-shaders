@@ -145,10 +145,9 @@ bool FooPasses::Setup()
 | Field                | What it does                                                                                                  |
 | -------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `id`                 | `"cs.<feature>"`. It must be in a step of the recipe table, or the game stops and names it.                   |
-| `passes`             | `PassDesc`s: `name`, `anchor`, `order`, `kind` (`Compute`, `Copy`, `Render`), `queue`, `make`, `atExecution`. |
+| `passes`             | `PassDesc`s: `name`, `anchor`, `order`, `kind` (`Compute`, `Copy`, `Render`), `make`, `atExecution`.          |
 | `registerResources`  | Registers the client's resources with the graph, at each build.                                               |
 | `commit`             | On the render owner, each run: writes the run's latches and opens gates.                                      |
-| `gates`              | The client's run gates. They are closed before each commit.                                                   |
 | `active`, `declared` | Whether the client works this run, or this frame. Off, its passes record only barriers.                       |
 | `executed`           | Called after the stage with this commit's values was submitted. The signal that work reached the GPU.         |
 | `sharedConstants`    | The stage copies CS's shared constant buffers into graph buffers for the client.                              |
@@ -198,7 +197,8 @@ waits for work the commit only started declares `WhenRecordable`. A late pass wi
 - **Latches** (`org::LatchBlock`, made with `RenderGraph::MakeLatch`): a small host-visible region per run. The commit writes with
   `latch->WriteValue(run, offset, value)`; `Record` finds it with `latch->At(a_recording.Run())`. A large block that a hot shader reads many times
   should bind the region's constant view (`Bind::Constants`, [shader-workflow.md](./shader-workflow.md#dual-target-shaders-vulkan-and-d3d12)).
-- **Run gates** (`RenderGraph::RunGate::Create(name, entries)`): dispatch or draw counts. The commit opens entries with `OpenDispatch` or `OpenDraw`.
+- **Run gates** (`RenderGraph::RunGate::Create(name, entries)`): dispatch or draw counts. Every run starts with them closed. The commit opens
+  entries with `OpenDispatch` or `OpenDraw`.
 - **Run slots** (`org::RunSlots<T>`): one immutable CPU object per run, stored by the commit and taken by a pass recorded at execution. For data too
   large or irregular for a latch.
 - **Staging** (`RenderGraph::AcquireStaging`, `src/RenderGraph/FrameStaging.h`): memory for a run's uploads.

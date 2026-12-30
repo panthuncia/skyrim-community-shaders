@@ -318,15 +318,14 @@ void RenderGraphRuntime::ConfigureAsyncEpochs(std::unique_ptr<Impl>& state)
 		std::vector<std::uint32_t> epochs = frameConfig.epochOrder;
 		std::vector<std::uint32_t> revisionEpochs = frameConfig.revisionEpochs;
 		FrameAnchors::AddToFrame(epochs);
-		if (const auto segments = FrameAnchors::SegmentEpochs(); !segments.empty()) {
-			revisionEpochs.insert(revisionEpochs.end(), segments.begin(), segments.end());
-			// Each stage submission writes its staging run whole (FrameAnchors' commit), so the host skips its clear.
-			state->host->SetStagedEpochs(segments);
-			// Each stage has a range of its own in the frame arena, so alias plans repeat every frame. In a shared arena another epoch would
-			// take the memory between frames, and every admission would plan again.
-			RenderGraph::Frame::Transients::Install(*state->host);
-			logger::info("[ORG] frame segments: epochs {} are revision-driven and open", fmt::format("{}", fmt::join(segments, ",")));
-		}
+		const auto segments = FrameAnchors::SegmentEpochs();
+		revisionEpochs.insert(revisionEpochs.end(), segments.begin(), segments.end());
+		// Each stage submission writes its staging run whole (FrameAnchors' commit), so the host skips its clear.
+		state->host->SetStagedEpochs(segments);
+		// Each stage has a range of its own in the frame arena, so alias plans repeat every frame. In a shared arena another epoch would
+		// take the memory between frames, and every admission would plan again.
+		RenderGraph::Frame::Transients::Install(*state->host);
+		logger::info("[ORG] frame segments: epochs {} are revision-driven and open", fmt::format("{}", fmt::join(segments, ",")));
 		logger::info("[ORG] async epochs: {}; revision-driven: {}", fmt::format("{}", fmt::join(epochs, ",")), fmt::format("{}", fmt::join(revisionEpochs, ",")));
 		state->host->SetInlineAtExecution(true);
 		logger::info(

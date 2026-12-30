@@ -79,11 +79,10 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				UiTrace::LeftOut(a_reason);
 		}
 
-		/** @brief Reports a display refused while a stage holds displays, which is fatal in development builds. */
+		/** @brief Fatal in development builds. */
 		void NoteRefused(const char* a_reason)
 		{
-			if (FrameAnchors::HeldByStage(FrameAnchors::Anchor::Interface))
-				Frame::Driver::NoteTapError(Frame::Driver::TapError::Refused, Frame::SegmentId::Count, fmt::format("a Scaleform display: {}", a_reason));
+			Frame::Driver::NoteTapError(Frame::Driver::TapError::Refused, Frame::SegmentId::Count, fmt::format("a Scaleform display: {}", a_reason));
 		}
 
 		/** @brief Counts a whole display that is not drawn. */

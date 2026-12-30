@@ -802,7 +802,6 @@ namespace RenderGraph::Engine::ImageSpace
 			// The registration's own table, never a newer one's.
 			desc.rows = [rows = std::shared_ptr<const StepTable<3>>(table), a_p](std::array<std::uint64_t, 4>& a_rows) { ChainRows(rows->parts[a_p], a_rows); };
 			desc.repeats = true;
-			desc.segmentOnly = true;
 			if (!desc.passes.empty())
 				a_build.descs[a_p] = std::move(desc);
 		}

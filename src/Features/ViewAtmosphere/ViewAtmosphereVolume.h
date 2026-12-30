@@ -17,6 +17,11 @@ namespace org
 	class RenderGraph;
 }
 
+namespace RenderGraph
+{
+	class RunGate;
+}
+
 namespace RenderGraph::AnchorPasses
 {
 	class Builder;

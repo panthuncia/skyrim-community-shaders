@@ -65,7 +65,7 @@ namespace FrameAnchors
 			return 0;
 		std::uint64_t segments = 0;
 		for (std::uint32_t d = 0; d < kDeclared; ++d)
-			if (state.declaredEpochs[d] && ClientHolds(*client, d))
+			if (ClientHolds(*client, d))
 				segments |= std::uint64_t{ 1 } << d;
 		return segments;
 	}
@@ -87,7 +87,7 @@ namespace FrameAnchors
 		if (!state.host)
 			return false;
 		for (std::uint32_t d = 0; d < kDeclared; ++d)
-			if (state.declaredEpochs[d] && state.host->StagedGeneration(EpochOfDeclared(d)) && state.stagedSnapshots[d].load(std::memory_order_acquire))
+			if (state.host->StagedGeneration(EpochOfDeclared(d)) && state.stagedSnapshots[d].load(std::memory_order_acquire))
 				return true;
 		return false;
 	}
@@ -122,12 +122,12 @@ namespace FrameAnchors
 		};
 		// Every staged build joins: its attached graph takes no new recording until the build is attached.
 		for (std::uint32_t d = 0; d < kDeclared; ++d)
-			if (state.declaredEpochs[d] && host.StagedGeneration(EpochOfDeclared(d)) && state.stagedSnapshots[d].load(std::memory_order_acquire))
+			if (host.StagedGeneration(EpochOfDeclared(d)) && state.stagedSnapshots[d].load(std::memory_order_acquire))
 				JoinRevision(a_revision, d);
 		// So does every stage a needed build lands in, staged yet or not.
 		for (const auto& need : a_revision.needs)
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				if ((need.segments >> d & 1u) && state.declaredEpochs[d])
+				if (need.segments >> d & 1u)
 					JoinRevision(a_revision, d);
 		// The need a member still waits for: the build it installs must hold it.
 		const auto lacking = [&](const RevisionRecordings::Member& a_member) -> const StageBuildNeed* {
@@ -310,8 +310,6 @@ namespace FrameAnchors
 		auto& host = *state.host;
 		std::size_t dropped = 0;
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
-			if (!state.declaredEpochs[d])
-				continue;
 			// Only the cache's references go: a slot's schedule and a retiring revision hold their own.
 			dropped += state.declaredRecordings[d].cache.EraseIf([&](const SegmentRecording& a_kept) {
 				if (a_kept.key.versionsSerial != 0)  // no lookup asks for a past revision's serial
@@ -344,14 +342,13 @@ namespace FrameAnchors
 		for (bool checked = false; left && !checked; --left) {
 			const auto d = next;
 			next = (next + 1) % kDeclared;
-			if (state.declaredEpochs[d])
-				state.declaredRecordings[d].cache.EraseIf([&](const SegmentRecording& a_kept) {
-					checked = true;
-					const auto& status = a_kept.LockedStatus();
-					recording |= !status.settled;
-					return status.Ready() && !status.recordings.empty() && status.recordings.front() &&
-					       !host.EpochRecordingBackingsCurrent(*status.recordings.front(), a_kept.key.slot);
-				});
+			state.declaredRecordings[d].cache.EraseIf([&](const SegmentRecording& a_kept) {
+				checked = true;
+				const auto& status = a_kept.LockedStatus();
+				recording |= !status.settled;
+				return status.Ready() && !status.recordings.empty() && status.recordings.front() &&
+				       !host.EpochRecordingBackingsCurrent(*status.recordings.front(), a_kept.key.slot);
+			});
 		}
 		// One still under way may have bound what a move left behind, so check again.
 		if (recording)

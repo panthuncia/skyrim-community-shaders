@@ -477,7 +477,7 @@ namespace RenderGraph::Frame::Driver
 			{ TapError::Starved, "staged build starved", "a staged build's recordings were asked for again and again, so it would never switch in" },
 			{ TapError::Unbacked, "unbacked engine target used", "GPU work reached an engine target that has no memory" },
 			{ TapError::NotExecuted, "run not executed", "a skeleton clear or copy run did not execute what it took" },
-			{ TapError::OwnEpoch, "own epoch", "an anchor would run an epoch of its own" },
+			{ TapError::OwnEpoch, "own epoch", "work came at an anchor where no open stage of the frame has a place for it" },
 			{ TapError::MissedSettingsWriter, "missed settings writer", "a bound setting changed with no settings event" },
 			{ TapError::OutsideAdoption, "outside the adoption point", "a version was adopted or a build attached outside the frame's adoption point" },
 			{ TapError::ClientInputChanged, "client input changed after it drew", "what a client's graphs are built for changed after it first drew" },
