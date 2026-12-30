@@ -240,13 +240,13 @@ namespace RenderGraph::Engine::Native
 				if (ledger) {
 					handles.emplace_back();
 					ledgers.push_back(ledger);
-					// A copy leaves a tracked image in the copy layout. Drawcall Limit Fix may read it through a raw view made while it rested in
-					// shader-read (an exempt texture a write promoted), which no graph pass moves back. D3D12's Common layout takes both copies and
-					// shader reads. No Vulkan layout does, so there a second submission moves the texture back.
+					// A copy leaves a tracked image in the copy layout. A texture that only shaders read is also read through raw views, which no
+					// graph pass moves back. D3D12's Common layout takes both copies and shader reads. No Vulkan layout does, so there a second
+					// submission moves the texture back.
 					const bool copy = use.layout == rhi::ResourceLayout::CopyDest || use.layout == rhi::ResourceLayout::CopySource;
 					const rhi::ResourceLayout layout = copy && OnD3D12() ? rhi::ResourceLayout::Common : use.layout;
 					accesses.push_back({ ledger.get(), RangeOf(*use.record, use.range), { use.access, layout, use.sync } });
-					if (!OnD3D12() && use.record->ownership == NativeResource::Ownership::Exempt && layout != rhi::ResourceLayout::ShaderResource &&
+					if (!OnD3D12() && use.record->OnlyShadersRead() && layout != rhi::ResourceLayout::ShaderResource &&
 						std::ranges::none_of(backToShaderRead, [&](const auto& a_access) { return a_access.resource == ledger.get(); })) {
 						backToShaderRead.push_back({ ledger.get(), RangeOf(*use.record, AllOf(*use.record)),
 							{ rhi::ResourceAccessType::ShaderResource, rhi::ResourceLayout::ShaderResource, rhi::ResourceSyncState::All } });
@@ -279,8 +279,8 @@ namespace RenderGraph::Engine::Native
 			static std::atomic_flag s_logged;
 			if (!s_logged.test_and_set())
 				logger::info(
-					"[ORG native] {}: a context write left a promoted exempt texture outside shader-read; a second submission moves it back "
-					"for Drawcall Limit Fix's raw view (logged once)",
+					"[ORG native] {}: a context write left a shader-only texture outside shader-read; a second submission moves it back "
+					"for raw views (logged once)",
 					a_label);
 			const Immediate::Work back{ .accesses = backToShaderRead, .used = used, .bindHeaps = false };
 			return g_device->immediate.Run(a_label + " (back to shader-read)", back, [](rhi::CommandList&, const Immediate::Descriptors&) {}, std::move(backKeep));

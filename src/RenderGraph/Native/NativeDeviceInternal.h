@@ -185,6 +185,9 @@ namespace RenderGraph::Engine::Native
 			std::shared_ptr<org::RangeItem> geometry;
 			std::shared_ptr<const org::Range> described;
 
+			/** @brief A texture that no pass draws into or writes. It rests in shader-read between the context's writes. */
+			bool OnlyShadersRead() const { return kind == Kind::Image && bindFlags == D3D11_BIND_SHADER_RESOURCE; }
+
 			NativeResource();
 			~NativeResource();
 			NativeResource(const NativeResource&) = delete;
