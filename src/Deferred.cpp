@@ -469,14 +469,14 @@ void Deferred::Hooks::Main_RenderShadowMaps::thunk()
 	globals::deferred->EarlyPrepasses();
 };
 
-void Deferred::Hooks::Main_RenderWorld::thunk(bool a1)
+void Deferred::Hooks::Main_RenderWorld::thunk(bool)
 {
 	NativeHooks::Fired<Main_RenderWorld>();
 	auto* const state = globals::state;
 	state->permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
 	state->inWorld = true;
 	// CS drives Main::RenderWorld's work itself; the engine's function is not entered.
-	RenderGraph::Engine::Native::RenderWorld(a1);
+	RenderGraph::Engine::Native::RenderWorld();
 
 	state->inWorld = false;
 	state->permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);

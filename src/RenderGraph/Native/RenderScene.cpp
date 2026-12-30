@@ -292,7 +292,6 @@ namespace RenderGraph::Engine::Native::Scene
 			p.sceneShadows = Global<const bool>(513204, 390933);
 			p.keptCasters = Global<const std::int32_t>(528090, 415035);
 			p.sunShadowsOff = Global<const bool>(528095, 415040);
-			p.postResolveFlag = Global<const bool>(513335, 391110);
 			if (auto* manager = RE::ImageSpaceManager::GetSingleton())
 				if (auto* taa = Field<std::byte*>(manager, 0x1f0))
 					p.taaWaterHistory = Field<bool>(taa, 0x38);

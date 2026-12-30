@@ -52,9 +52,8 @@ namespace RenderGraph::Engine::Native::Scene
 		bool sceneShadows = false;
 		std::int32_t keptCasters = 0;
 		bool sunShadowsOff = false;
-		// The post-resolve's flag 1 (391110), and what the water blend tests: TAA's water history (ImageSpaceManager +0x1f0 +0x38), the
-		// water's height (TESWaterSystem +0xc0) and the local map's passes (414746).
-		bool postResolveFlag = false;
+		// What the water blend tests: TAA's water history (ImageSpaceManager +0x1f0 +0x38), the water's height
+		// (TESWaterSystem +0xc0) and the local map's passes (414746).
 		bool taaWaterHistory = false;
 		float waterHeight = 0.0f;
 		bool localMapPasses = false;
