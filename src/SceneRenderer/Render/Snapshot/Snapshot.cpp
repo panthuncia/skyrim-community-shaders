@@ -905,25 +905,6 @@ namespace SceneRenderer
 				staleSceneVersions);
 	}
 
-	bool IndirectDraws::Impl::AdoptedCurrent() const
-	{
-		const auto& adopted = adoptedSnapshot;
-		if (!adopted || !adopted->revision || !adopted->drawsComplete || !adopted->payload)
-			return false;
-		// The main resources change only before DCLF first draws.
-		for (const std::size_t j : { kAsyncZPrepass, kAsyncColour })
-			if (!adopted->draws || !adopted->draws->payloads[j] || adopted->draws->payloads[j]->inputs.addresses.identity != resources.get())
-				return false;
-		// The scene's staged builds attached with it.
-		if (auto* host = RenderGraphRuntime::Get().Host())
-			for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(RenderGraphRuntime::Segment::Count); ++segment) {
-				const auto kind = static_cast<RenderGraphRuntime::Segment>(segment);
-				if (SceneRenderer::IsDclfSegment(kind) && adopted->epochBuilds[segment] != host->BuildGeneration(RenderGraphRuntime::EpochOf(kind)))
-					return false;
-			}
-		return true;
-	}
-
 	void IndirectDraws::AfterSceneStep()
 	{
 		if (!impl)

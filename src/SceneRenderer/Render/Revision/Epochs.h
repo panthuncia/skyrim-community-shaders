@@ -28,34 +28,22 @@ namespace SceneRenderer::Draws
 	// One shape holds both the shadow views and the occlusion maps.
 	constexpr std::uint32_t kShadowShape = 0, kShadowShapes = 1;
 
-	/**
-	 * @brief Why an epoch draws nothing in a frame, decided from what the frame's Begin adopted. An epoch DCLF must draw that is neither
-	 * covered nor given a reason is an error (TapError::Uncovered).
-	 */
-	enum class NotDrawnReason : std::uint8_t
+	/** @brief Whether an epoch draws in a frame and if not, why. Decided once at the frame's Begin, from what it adopted. */
+	enum class EpochVerdict : std::uint8_t
 	{
-		None,          // DCLF covers the epoch
-		NotDrawing,    // DCLF has not drawn yet, or an adoption stopped it
+		NotDrawing,  // DCLF has not drawn yet, or an adoption stopped it
+		Drawn,
 		LoadScreen,
 		NoShape,  // nothing of the epoch is in the scene
 		HostNotDrawn,
+		Defect,  // DCLF must draw it and cannot (TapError::Uncovered)
 	};
 
-	constexpr const char* NotDrawnReasonName(NotDrawnReason a_state)
+	constexpr const char* EpochVerdictName(EpochVerdict a_verdict)
 	{
-		switch (a_state) {
-		case NotDrawnReason::None:
-			return "drawn";
-		case NotDrawnReason::NotDrawing:
-			return "not drawing";
-		case NotDrawnReason::LoadScreen:
-			return "load screen";
-		case NotDrawnReason::NoShape:
-			return "no shape";
-		case NotDrawnReason::HostNotDrawn:
-			return "host not drawn";
-		}
-		return "?";
+		constexpr std::array kNames{ "not drawing", "drawn", "not drawn (load screen)", "not drawn (no shape)", "not drawn (host not drawn)", "UNCOVERED" };
+		static_assert(kNames.size() == static_cast<std::size_t>(EpochVerdict::Defect) + 1);
+		return kNames[static_cast<std::size_t>(a_verdict)];
 	}
 
 	enum class ShapeKind : std::uint8_t

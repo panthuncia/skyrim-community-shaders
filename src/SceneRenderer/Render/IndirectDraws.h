@@ -391,7 +391,7 @@ namespace SceneRenderer
 		void BuildPoint();
 		/**
 		 * @brief Whether the adopted snapshot covers the main epochs. False is a tap error, unless DCLF does not draw yet or a load screen is
-		 * up. Each other uncovered epoch gets a NotDrawnReason; one the recipe has DCLF cover without a reason is a tap error too.
+		 * up. Every epoch gets an EpochVerdict; a defect of one the recipe has DCLF cover is a tap error too.
 		 */
 		bool DecideCoverage();
 		/** @brief The coverage inputs and verdicts, for a defect report. */
