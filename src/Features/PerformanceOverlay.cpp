@@ -103,10 +103,6 @@ static SummaryText SummaryTextOf(SpecialShaderType a_type)
 	switch (a_type) {
 	case SpecialShaderType::CSPasses:
 		return { T(TKEY("summary_passes"), "CS Passes:"), T(TKEY("summary_passes_tooltip"), "GPU time of Community Shaders' passes.") };
-	case SpecialShaderType::Present:
-		return { T(TKEY("summary_present"), "Present:"), T(TKEY("summary_present_tooltip"), "CPU time spent waiting inside the swap chain's Present call. Capped at the frame time.") };
-	case SpecialShaderType::Other:
-		return { T(TKEY("summary_other"), "Other:"), T(TKEY("summary_other_tooltip"), "Frame time not spent waiting in Present.") };
 	case SpecialShaderType::Total:
 		return { T(TKEY("summary_total"), "Total:"), T(TKEY("summary_total_tooltip"), "Total frame time.") };
 	}
@@ -144,13 +140,6 @@ auto MakeMetricColumn(const auto& theme, auto valueGetter, auto colorGetter, aut
 			}
 		}
 	};
-}
-
-// --- Helper Functions ---
-/** @brief Smoothed CPU wait in Present, capped at the frame time it is part of. */
-static float CalculatePresentTime(float a_frameTime)
-{
-	return std::min(globals::state->smoothPresentTimeMs, std::max(0.0f, a_frameTime));
 }
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
@@ -1470,8 +1459,6 @@ std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> PerformanceOverlay
 	view(T(TKEY("draws_local_shadows"), "Light shadows:"), counts.localShadows ? T(TKEY("draws_local_shadows_tooltip"), "Shadow casters of spot and point lights.") : gpuTooltip, counts.localShadows);
 	view(T(TKEY("draws_other_views"), "Other views:"), counts.otherViews ? T(TKEY("draws_other_views_tooltip"), "Sky and rain occlusion, reflections and the features' own cameras.") : gpuTooltip, counts.otherViews);
 
-	const float presentTime = CalculatePresentTime(a_frameTimeMs);
-	const float otherTime = std::max(0.0f, a_frameTimeMs - presentTime);
 	const auto summary = [&](SpecialShaderType a_type, float a_time) {
 		const auto text = SummaryTextOf(a_type);
 		const auto test = testData.find(magic_enum::enum_integer(a_type));
@@ -1482,8 +1469,6 @@ std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> PerformanceOverlay
 		globals::profiler->KeepActive();
 		summaryRows.push_back(summary(SpecialShaderType::CSPasses, globals::profiler->GetTotalTimeMs()));
 	}
-	summaryRows.push_back(summary(SpecialShaderType::Present, presentTime));
-	summaryRows.push_back(summary(SpecialShaderType::Other, otherTime));
 	summaryRows.push_back(summary(SpecialShaderType::Total, a_frameTimeMs));
 	summaryRows.back().drawCalls = static_cast<int>(counts.Total());
 	return { viewRows, summaryRows };
@@ -1499,8 +1484,6 @@ void PerformanceOverlay::UpdateTestData()
 	if (!abTestingManager->IsEnabled() || !abTestingManager->IsUsingTestConfig())
 		return;
 	const auto frameTime = static_cast<float>(state.smoothFrameTimeMs);
-	const float otherTime = std::max(0.0f, frameTime - CalculatePresentTime(frameTime));
-	testData[magic_enum::enum_integer(SpecialShaderType::Other)] = { otherTime, Util::CalculatePercentage(otherTime, frameTime) };
 	testData[magic_enum::enum_integer(SpecialShaderType::Total)] = { frameTime, 100.0f };
 	QueryPerformanceCounter(&testDataLastUpdated);
 }

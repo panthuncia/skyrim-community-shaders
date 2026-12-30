@@ -17,9 +17,7 @@ struct DrawCallRow;
 enum class SpecialShaderType
 {
 	Total = -1,
-	Other = -2,
-	CSPasses = -3,
-	Present = -4
+	CSPasses = -2
 };
 
 // Constants for special draw call values
