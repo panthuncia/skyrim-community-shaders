@@ -7,7 +7,6 @@
 #include "SceneRenderer/Render/Resources/IndexPool.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 
-#include "EnginePorts/Buffers/GeometryHistory.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/HostCopy.h"
 
@@ -76,7 +75,6 @@ namespace DCLF::Diagnostics::MeshCapture
 		bool lod = false;
 		std::uint64_t vertexContents = 0;
 		std::shared_ptr<const org::Range> vertexRange, indexRange;
-		std::optional<::RenderGraph::Engine::Buffers::GeometryHistory::Record> vertexRecord, indexRecord;
 		Draws::IndexRanges::Range pool;
 
 		Check vertices = Check::None, indices = Check::None, poolIndices = Check::None, draw = Check::None, inRange = Check::None;

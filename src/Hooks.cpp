@@ -469,7 +469,6 @@ struct IDXGISwapChain_Present
 			RenderGraphRuntime::Get().SealPresented();
 		// Every anchor of the frame has run, so the frame's uploaded constants can retire.
 		RenderGraph::Engine::Constants::EndFrame();
-		RenderGraph::Engine::Buffers::EndFrame();
 
 		// Not in the overlay's draw path: hiding the overlay would later count the whole hidden time as one frame.
 		{

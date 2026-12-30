@@ -35,8 +35,17 @@ namespace RenderGraph::Engine::Buffers
 	/** @brief After InitD3D. */
 	void InstallDeviceHooks(ID3D11Device* a_device);
 
-	/** @brief After Present, on the presenting thread. */
-	void EndFrame();
+	/** @brief What a static geometry buffer was made with. A capture checks the GPU's bytes against it. */
+	struct Origin
+	{
+		std::uint64_t checksum = 0;  // of the bytes the engine gave
+		std::uint32_t bytes = 0;     // of them: a range is rounded up
+		std::uint32_t frame = 0;     // when it was made
+		std::uintptr_t maker = 0;    // the code that asked for it: the caller of the engine's creator, or of the device
+	};
+	std::uint64_t Checksum(const void* a_data, std::size_t a_bytes);
+	/** @brief Of static geometry's range, and valid as long as that. org::Range::Origin tells how often it was moved, and whether a plugin wrote into it. */
+	const Origin* OriginOf(const org::Range* a_range);
 
 	struct Direct
 	{

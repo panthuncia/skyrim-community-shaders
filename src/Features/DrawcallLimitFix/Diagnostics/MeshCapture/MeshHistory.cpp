@@ -1,7 +1,6 @@
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshHistory.h"
 
 #include "EnginePorts/Buffers/EngineBuffers.h"
-#include "EnginePorts/Buffers/GeometryHistory.h"
 #include "Globals.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "State.h"
@@ -9,19 +8,74 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <ankerl/unordered_dense.h>
 
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <memory>
+#include <type_traits>
+
 namespace DCLF::Diagnostics::MeshHistory
 {
 	namespace
 	{
-		template <class Event, std::size_t Capacity>
-		auto& HistoryRing()
+		/**
+		 * @brief The last Capacity events of one writer. Memory is made as the first events need it.
+		 * One thread writes. Read, on any thread, may copy an event that is being replaced, and then drops it. That is a formal data race,
+		 * accepted for a diagnostic.
+		 */
+		template <class T, std::size_t Capacity>
+		class EventRing
 		{
-			static auto* ring = new ::RenderGraph::Engine::Buffers::EventRing<Event, Capacity>();
+			static_assert((Capacity & (Capacity - 1)) == 0);
+			static_assert(std::is_trivially_copyable_v<T>, "a torn copy must be harmless to drop");
+
+		public:
+			void Push(const T& a_event)
+			{
+				const auto at = written.load(std::memory_order_relaxed);
+				auto& chunk = chunks[(at & (Capacity - 1)) / kChunk];
+				if (!chunk)
+					chunk = std::make_unique_for_overwrite<Chunk>();
+				(*chunk)[at % kChunk] = a_event;
+				written.store(at + 1, std::memory_order_release);
+			}
+
+			/** @brief The events, oldest first. a_lost: how many were replaced since the start. */
+			std::vector<T> Read(std::uint64_t& a_lost) const
+			{
+				const auto end = written.load(std::memory_order_acquire);
+				std::uint64_t first = end > Capacity ? end - Capacity : 0;
+				std::vector<T> read;
+				read.reserve(static_cast<std::size_t>(end - first));
+				for (auto i = first; i < end; ++i)
+					read.push_back((*chunks[(i & (Capacity - 1)) / kChunk])[i % kChunk]);
+				const auto now = written.load(std::memory_order_acquire) + 1;
+				const auto safe = now > Capacity ? now - Capacity : 0;
+				if (safe > first) {
+					read.erase(read.begin(), read.begin() + static_cast<std::ptrdiff_t>(std::min<std::uint64_t>(safe - first, read.size())));
+					first = safe;
+				}
+				a_lost = first;
+				return read;
+			}
+			std::size_t Bytes() const
+			{
+				const auto used = std::min<std::uint64_t>(written.load(std::memory_order_acquire), Capacity);
+				return static_cast<std::size_t>((used + kChunk - 1) / kChunk) * sizeof(Chunk);
+			}
+
+		private:
+			static constexpr std::size_t kChunk = std::min<std::size_t>(Capacity, 4096);
+			using Chunk = std::array<T, kChunk>;
+			std::array<std::unique_ptr<Chunk>, Capacity / kChunk> chunks;
+			std::atomic<std::uint64_t> written{ 0 };
+		};
+
+		auto& Shapes()
+		{
+			static auto* ring = new EventRing<ShapeEvent, std::size_t(1) << 16>();
 			return *ring;
 		}
-		auto& Shapes() { return HistoryRing<ShapeEvent, std::size_t(1) << 19>(); }
-		auto& Pool() { return HistoryRing<PoolEvent, std::size_t(1) << 17>(); }
-		auto& Ranges() { return HistoryRing<RangeEvent, std::size_t(1) << 15>(); }
 
 		// The scene lane's: the mesh each shape was last captured with. An attach reads a shape several times over, and only a change is news.
 		ankerl::unordered_dense::map<const void*, std::pair<std::uint64_t, std::uint64_t>>& LastCaptured()
@@ -31,44 +85,6 @@ namespace DCLF::Diagnostics::MeshHistory
 		}
 
 		std::uint32_t FrameNow() { return globals::state ? static_cast<std::uint32_t>(globals::state->frameCountAtomic.load(std::memory_order_relaxed)) : 0u; }
-	}
-
-	void NotePool(const Draws::IndexRanges::Update& a_update, const Draws::IndexRanges& a_pool)
-	{
-		if (a_update.notes.empty() && !a_update.relaidOut)
-			return;
-		auto& ring = Pool();
-		const auto frame = FrameNow();
-		const auto copies = static_cast<std::uint32_t>(a_update.copies.size());
-		using What = Draws::IndexRanges::Note::What;
-		const auto push = [&](const Draws::IndexRanges::Note& a_note) {
-			const auto what = a_note.what == What::Given ? PoolEvent::What::Given : a_note.what == What::Released ? PoolEvent::What::Released :
-			                                                                                                        PoolEvent::What::Waiting;
-			ring.Push({ a_note.contents, frame, what, a_note.slot, a_note.first, a_note.count, copies });
-		};
-		// An update releases, then lays out again, then gives out.
-		for (const auto& note : a_update.notes)
-			if (note.what == What::Released)
-				push(note);
-		if (a_update.relaidOut || a_update.allFirsts)
-			ring.Push({ 0, frame, a_update.relaidOut ? PoolEvent::What::RelaidOut : PoolEvent::What::Rebuilt, static_cast<std::uint32_t>(a_pool.slots.size()), a_pool.end, 0, copies });
-		for (const auto& note : a_update.notes)
-			if (note.what != What::Released)
-				push(note);
-	}
-
-	void NoteEntryRanges(const void* a_shape, std::span<const Api::EntryRange> a_ranges)
-	{
-		RangeEvent event{ .shape = a_shape, .frame = FrameNow(), .ranges = static_cast<std::uint32_t>(a_ranges.size()) };
-		for (const auto& range : a_ranges) {
-			event.indices += range.indexCount;
-			event.end = std::max(event.end, range.firstIndex + range.indexCount);
-		}
-		if (!a_ranges.empty()) {
-			event.first = a_ranges[0].firstIndex;
-			event.firstCount = a_ranges[0].indexCount;
-		}
-		Ranges().Push(event);
 	}
 
 	void NoteCapture(const SceneRenderer::SceneCapture::Records& a_records)
@@ -105,8 +121,6 @@ namespace DCLF::Diagnostics::MeshHistory
 	}
 
 	std::vector<ShapeEvent> ShapeEvents(std::uint64_t& a_lost) { return Shapes().Read(a_lost); }
-	std::vector<PoolEvent> PoolEvents(std::uint64_t& a_lost) { return Pool().Read(a_lost); }
-	std::vector<RangeEvent> RangeEvents(std::uint64_t& a_lost) { return Ranges().Read(a_lost); }
 
-	std::uint64_t MemoryBytes() { return Pool().Bytes() + Ranges().Bytes() + Shapes().Bytes(); }
+	std::uint64_t MemoryBytes() { return Shapes().Bytes(); }
 }

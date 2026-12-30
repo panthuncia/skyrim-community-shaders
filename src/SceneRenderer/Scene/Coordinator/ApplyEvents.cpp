@@ -372,8 +372,6 @@ namespace SceneRenderer::Scene
 				const std::uint8_t dependents = dependentsOf(kGeometryFieldDependents, fields);
 				follow(static_cast<RE::BSGeometry*>(const_cast<void*>(key)), dependents);  // lifetime-ok: a key
 				const auto* geometry = mirror.Geometry(key);
-				if (geometry && (fields & SceneCapture::GeometryRecord::kRanges))
-					DCLF::Diagnostics::Notify(DCLF::Diagnostics::EntryRangesChanged{ key, geometry->ranges });
 				if (geometry && geometry->property && (dependents & kShadingRow))
 					MaterialWrites::NoteShading(static_cast<const RE::BSShaderProperty*>(geometry->property));  // lifetime-ok: a key
 				continue;

@@ -1,6 +1,7 @@
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshCheck.h"
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshHistory.h"
 
+#include "EnginePorts/Buffers/EngineBuffers.h"
 #include "EnginePorts/CodeCheck.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
 #include "SceneRenderer/Gpu/SceneTreeQueries.h"
@@ -19,11 +20,17 @@ namespace DCLF::Diagnostics::MeshCapture
 {
 	namespace
 	{
-		namespace History = ::RenderGraph::Engine::Buffers::GeometryHistory;
+		namespace Buffers = ::RenderGraph::Engine::Buffers;
 		constexpr double kMB = 1048576.0;
 
 		const char* Name(Check a_check) { return a_check == Check::None ? "-" : a_check == Check::Good ? "good" :
 		                                                                                                 "BAD"; }
+
+		std::uint32_t MovesOf(const std::shared_ptr<const org::Range>& a_range)
+		{
+			const auto* origin = a_range ? a_range->Origin() : nullptr;
+			return origin ? origin->moves.load(std::memory_order_relaxed) : 0u;
+		}
 
 		std::string ObjectsText(const FrameScene& a_scene, const DrawnMeshes& a_drawn)
 		{
@@ -73,7 +80,7 @@ namespace DCLF::Diagnostics::MeshCapture
 					Name(mesh.inRange), mesh.farRadii, mesh.longestEdge, mesh.leavesBound ? 1 : 0, mesh.engineVertices, mesh.engineIndices);
 				text += fmt::format("{}\t{}\t{}:{}\t{}:{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:#x}\t{}\n", mesh.vertexContents, g.indexContents, g.vertexRef.viewSlot,
 					g.vertexRef.byteOffset, g.indexRef.viewSlot, g.indexRef.byteOffset, g.vertexBytes, g.indexBytes, g.vertexStride, g.vertexCount, g.firstIndex, g.indexCount,
-					mesh.pool.first, mesh.pool.count, (mesh.vertexRecord ? mesh.vertexRecord->moves : 0u) + (mesh.indexRecord ? mesh.indexRecord->moves : 0u), g.vertexDesc,
+					mesh.pool.first, mesh.pool.count, MovesOf(mesh.vertexRange) + MovesOf(mesh.indexRange), g.vertexDesc,
 					mesh.detail);
 			}
 			return text;
@@ -97,12 +104,22 @@ namespace DCLF::Diagnostics::MeshCapture
 			}
 		}
 
+		/** @brief Whether the range in the index pool was copied from the index buffer the tables draw the mesh with. */
+		std::string PoolSource(const FrameScene& a_scene, std::uint32_t a_mesh)
+		{
+			if (!a_scene.pool || a_mesh >= a_scene.pool->slots.size() || a_scene.pool->slots[a_mesh].first == Draws::IndexRanges::kNoRange)
+				return "no range";
+			const auto held = a_scene.pool->slots[a_mesh].contents;
+			return held == a_scene.tables->geometries[a_mesh].indexContents ? "same" : fmt::format("DIFFERS: contents {}", held);
+		}
+
 		std::string StaleText(const FrameScene& a_scene)
 		{
-			std::string text = "object\tmesh\tdrawn\tname < parents\tx\ty\tz\tthe shape's mesh\n";
+			std::string text = "object\tmesh\tdrawn\tname < parents\tx\ty\tz\tthe shape's mesh\tindex pool\n";
 			for (const auto& [object, facts] : a_scene.stale)
-				text += fmt::format("{}\t{}\t{}\t{}\t{:.1f}\t{:.1f}\t{:.1f}\t{}\n", object, a_scene.tables->objects[object].geometryIndex, a_scene.objects.contains(object) ? 1 : 0, facts.chain,
-					facts.world.translate.x, facts.world.translate.y, facts.world.translate.z, facts.ownMesh);
+				text += fmt::format("{}\t{}\t{}\t{}\t{:.1f}\t{:.1f}\t{:.1f}\t{}\t{}\n", object, a_scene.tables->objects[object].geometryIndex, a_scene.objects.contains(object) ? 1 : 0, facts.chain,
+					facts.world.translate.x, facts.world.translate.y, facts.world.translate.z, facts.ownMesh,
+					PoolSource(a_scene, a_scene.tables->objects[object].geometryIndex));
 			return text;
 		}
 
@@ -157,80 +174,25 @@ namespace DCLF::Diagnostics::MeshCapture
 
 		std::string HistoryText(const SceneTables& a_tables, const DrawnMeshes& a_drawn)
 		{
-			using PoolEvent = MeshHistory::PoolEvent;
-			std::uint64_t movesLost = 0, poolLost = 0, rangesLost = 0;
-			const auto moves = History::Moves(movesLost);
-			const auto pool = MeshHistory::PoolEvents(poolLost);
-			const auto ranges = MeshHistory::RangeEvents(rangesLost);
-			ankerl::unordered_dense::map<std::uint64_t, std::vector<const History::Move*>> movesOf;
-			for (const auto& move : moves)
-				movesOf[move.contents].push_back(&move);
-			const auto whole = [](const PoolEvent& a_event) { return a_event.what == PoolEvent::What::RelaidOut || a_event.what == PoolEvent::What::Rebuilt; };
-			ankerl::unordered_dense::map<std::uint32_t, std::vector<const PoolEvent*>> poolOf;
-			std::vector<const PoolEvent*> wholes;
-			for (const auto& event : pool)
-				(whole(event) ? wholes : poolOf[event.slot]).push_back(&event);
-			ankerl::unordered_dense::map<const void*, std::vector<const MeshHistory::RangeEvent*>> rangesOf;
-			for (const auto& event : ranges)
-				rangesOf[event.shape].push_back(&event);
-
-			std::string text = fmt::format(
-				"The drawn meshes' histories by render frame. Places are view:offset.\n"
-				"Kept since the start: the last {} moves ({} older ones are gone), {} index pool events ({} gone), {} drawn range changes ({} gone).\n"
-				"A relayout packs every range of the index pool and copies each again. Ranges it gave meshes are not listed.\n\n",
-				moves.size(), movesLost, pool.size(), poolLost, ranges.size(), rangesLost);
-			const auto buffer = [&](const char* a_what, std::uint64_t a_contents, const std::optional<History::Record>& a_record) {
-				if (!a_record) {
+			std::string text = "Where the drawn meshes' bytes came from. Places are view:offset, frames are render frames.\n\n";
+			const auto buffer = [&](const char* a_what, std::uint64_t a_contents, const std::shared_ptr<const org::Range>& a_range) {
+				const auto* origin = Buffers::OriginOf(a_range.get());
+				if (!origin) {
 					text += fmt::format("  {}: contents {}, not in the geometry pool\n", a_what, a_contents);
 					return;
 				}
-				text += fmt::format("  {}: contents {}, made at frame {} at {}:{}, {} bytes, checksum {:016x}, moved {} times{}, asked for by {}\n", a_what, a_contents, a_record->frame,
-					a_record->made.view, a_record->made.offset, a_record->bytes, a_record->checksum, a_record->moves,
-					a_record->rewritten ? ", then written by a plugin" : "", ::RenderGraph::Engine::CodeCheck::ModuleName(a_record->maker));
-				if (const auto at = movesOf.find(a_contents); at != movesOf.end())
-					for (const auto* move : at->second)
-						text += fmt::format("    frame {}: moved from {}:{} to {}:{} in batch {}\n", move->frame, move->from.view, move->from.offset, move->to.view, move->to.offset,
-							move->batch);
+				text += fmt::format("  {}: contents {}, made at frame {}, {} bytes, checksum {:016x}, at {}:{} after {} moves{}, asked for by {}\n", a_what, a_contents, origin->frame,
+					origin->bytes, origin->checksum, a_range->Ref().viewSlot, a_range->Ref().byteOffset, MovesOf(a_range),
+					a_range->Origin()->written.load(std::memory_order_relaxed) ? ", written by a plugin since" : "", ::RenderGraph::Engine::CodeCheck::ModuleName(origin->maker));
 			};
-			const auto wholeText = [&](const PoolEvent& a_event) {
-				text += fmt::format("    frame {}: {}, {} ranges copied\n", a_event.frame, a_event.what == PoolEvent::What::RelaidOut ? "relayout" : "every range given out anew", a_event.copies);
-			};
-			constexpr std::size_t kWholesShown = 8;
 			for (const auto& mesh : a_drawn.meshes) {
 				text += fmt::format("mesh {}{}\n", mesh.slot, mesh.Failed() ? " FAILED: " + mesh.step : std::string());
-				buffer("vertices", mesh.vertexContents, mesh.vertexRecord);
-				buffer("indices", a_tables.geometries[mesh.slot].indexContents, mesh.indexRecord);
+				buffer("vertices", mesh.vertexContents, mesh.vertexRange);
+				buffer("indices", a_tables.geometries[mesh.slot].indexContents, mesh.indexRange);
 				if (mesh.pool.first == Draws::IndexRanges::kNoRange)
 					text += "  index pool: no range\n";
 				else
-					text += fmt::format("  index pool: {}+{}\n", mesh.pool.first, mesh.pool.count);
-				// The slot's own events, then the pool's whole updates after them, which moved its range too. Both lie in the one ring, in order.
-				const PoolEvent* last = nullptr;
-				if (const auto at = poolOf.find(mesh.slot); at != poolOf.end())
-					for (const auto* event : at->second) {
-						last = event;
-						if (event->what == PoolEvent::What::Waiting)
-							text += fmt::format("    frame {}: no room yet for contents {}\n", event->frame, event->contents);
-						else
-							text += fmt::format("    frame {}: {} {}+{} of contents {}\n", event->frame, event->what == PoolEvent::What::Given ? "given and copied" : "released", event->first,
-								event->count, event->contents);
-					}
-				auto at = last ? std::ranges::upper_bound(wholes, last) : wholes.begin();
-				if (const auto left = static_cast<std::size_t>(wholes.end() - at); left > kWholesShown) {
-					text += fmt::format("    {} more relayouts, then\n", left - kWholesShown);
-					at = wholes.end() - kWholesShown;
-				}
-				for (; at != wholes.end(); ++at)
-					wholeText(**at);
-				for (const auto object : mesh.objects) {
-					const auto changes = object < a_tables.objectGeometry.size() ? rangesOf.find(a_tables.objectGeometry[object]) : rangesOf.end();
-					if (changes == rangesOf.end())
-						continue;
-					text += fmt::format("  drawn ranges of object {}\n", object);
-					for (const auto* event : changes->second)
-						text += fmt::format("    frame {}: {} ranges of {} indices in all, the first {}+{}, the last up to {}\n", event->frame, event->ranges, event->indices, event->first,
-							event->firstCount, event->end);
-				}
+					text += fmt::format("  index pool: {}+{} of contents {}\n", mesh.pool.first, mesh.pool.count, mesh.pool.contents);
 			}
 			return text;
 		}
@@ -265,15 +227,7 @@ namespace DCLF::Diagnostics::MeshCapture
 				indexPool->fragmentedAt.load(std::memory_order_relaxed), indexPool->firstsSerial);
 		} else
 			text += "not made yet\n";
-		const auto costs = History::GetCosts();
-		const double megabytes = costs.createdBytes / kMB;
-		text += fmt::format(
-			"\n[what the history costs, since the start]\n"
-			"checksums of {} buffers, {:.1f} MB: {:.1f} ms on the threads that loaded them, {:.4f} ms per MB\n"
-			"filing on the render thread: {:.5f} ms a frame over {} frames, the longest {:.3f} ms; the pool's list of moves was read too late {} times\n"
-			"memory: {} buffers and the moves {:.1f} MB, index pool and drawn range events {:.1f} MB\n",
-			costs.created, megabytes, costs.checksumMs, megabytes > 0.0 ? costs.checksumMs / megabytes : 0.0, costs.frames ? costs.frameMs / costs.frames : 0.0, costs.frames,
-			costs.longestFrameMs, costs.movesMissed, costs.records, costs.memoryBytes / kMB, MeshHistory::MemoryBytes() / kMB);
+		text += fmt::format("\nthe shapes' history: {:.1f} MB\n", MeshHistory::MemoryBytes() / kMB);
 		return text;
 	}
 
