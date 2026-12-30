@@ -15,7 +15,6 @@
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "Snapshot/EngineReads.h"
-#include "Utils/Logging.h"
 
 #include <format>
 #include <memory>
@@ -193,14 +192,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				auto* light = pointer.get();
 				if (!light)
 					continue;
-				// CS has no cascades for a menu scene. A mod's model can hold such a light. Its draws take it as a plain point light, without
-				// a shadow (SelectLights).
-				if (light->GetIsDirectionalLight()) {
-					static Util::ReasonLog s_directional("[DCLF] menu scenes: a light casts no shadow", spdlog::level::warn);
-					(void)s_directional.Report("a directional shadow light in a loading screen's model");
-					Shadows::Native::ReturnShadowmaps(*light);
-					continue;
-				}
 				if (kept < kMaxShadowSlices && Shadows::Native::UpdateLightCamera(*light, a_camera)) {
 					Keep(*node, light, count);
 					light->GetRuntimeData().maskIndex = kept;

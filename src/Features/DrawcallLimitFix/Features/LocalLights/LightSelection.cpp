@@ -12,6 +12,7 @@
 #include "SceneRenderer/Handoff/ShadowViews.h"
 
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
+#include "Utils/Logging.h"
 
 #include <algorithm>
 #include <cmath>
@@ -139,6 +140,14 @@ namespace DCLF
 			if (!light)
 				continue;
 			auto* shadowLight = const_cast<RE::BSShadowLight*>(light);
+			// The game's one directional shadow light is the sun, which is not in this list. Only a plugin could add another.
+			if (shadowLight->GetIsDirectionalLight()) {
+				static Util::ReasonLog s_refused("[DCLF] a shadow light is left out", spdlog::level::warn);
+				(void)s_refused.Report("a second directional light, which another plugin added");
+				frame.refused.push_back(light);
+				Features::Shadows::Native::ReleaseLight(*shadowLight);
+				continue;
+			}
 			bool seen = false;
 			if (!Features::Shadows::Native::UpdateLightCamera(*shadowLight, *camera, &seen)) {
 				if (history)
@@ -190,22 +199,21 @@ namespace DCLF
 			PortalViews::Get().CommitLightWalk();
 			const auto& rooms = lightRooms.at(shadowLight);
 			frame.locals.push_back({ shadowLight, slot, mask, rooms.context, ~0u, rooms.walk, candidate.order });
-			// Without a host yet, the first directional or spot light takes the role.
+			// Without a host yet, the first spot light takes the role.
 			auto& hosts = focusFlags[shadowLight];
-			if (hosts || (!focusFound && (shadowLight->GetIsDirectionalLight() || shadowLight->GetIsFrustumLight()))) {
+			if (hosts || (!focusFound && shadowLight->GetIsFrustumLight())) {
 				hosts = true;
 				focusFound = true;
 				lastFocusHost = shadowLight;
 				Features::Shadows::Native::FocusHost(*shadowLight, *camera);
 			}
 			Features::Shadows::Native::KeepLocal(*shadowLight, *camera);
-			// The engine writes the light into one slot, but its Accumulate takes one per hemisphere or cascade. The others keep stale contents, so
+			// The engine writes the light into one slot, but its Accumulate takes one per hemisphere. The others keep stale contents, so
 			// they are null here.
 			const std::uint32_t maps = At<std::uint32_t>(shadowLight, kShadowMapCount);
-			const std::uint32_t taken = shadowLight->GetIsParabolicLight() ? (maps == 2 ? 2u : 1u) : shadowLight->GetIsDirectionalLight() ? maps :
-			                                                                                                                                1u;
+			const std::uint32_t taken = shadowLight->GetIsParabolicLight() && maps == 2 ? 2u : 1u;
 			frame.slots.push_back(shadowLight);
-			frame.slots.resize(frame.slots.size() + (taken ? taken - 1 : 0), nullptr);
+			frame.slots.resize(frame.slots.size() + taken - 1, nullptr);
 			slot += taken;
 			++mask;
 			++kept;

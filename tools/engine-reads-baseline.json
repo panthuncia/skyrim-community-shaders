@@ -22,6 +22,7 @@
   "src/Features/DrawcallLimitFix/Features/Grass/GrassDraws.cpp": 1,
   "src/Features/DrawcallLimitFix/Features/Grass/GrassTables.cpp": 6,
   "src/Features/DrawcallLimitFix/Features/LocalLights/LightSelection.cpp": 5,
+  "src/Features/DrawcallLimitFix/Features/LocalLights/LightSelectionNotes.cpp": 1,
   "src/Features/DrawcallLimitFix/Features/Lod/LodCovers.cpp": 2,
   "src/Features/DrawcallLimitFix/Features/MenuViews/MenuScenesLocalMap.cpp": 7,
   "src/Features/DrawcallLimitFix/Features/MenuViews/MenuScenesNative.cpp": 5,
