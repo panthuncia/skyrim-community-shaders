@@ -34,7 +34,6 @@ namespace SceneRenderer::Api
 	 * @brief A main range, drawn by ascending order under the nvperf range "cs.dclf.colour.<name>".
 	 *
 	 * - depthPrepass: fixed slots only. Draws depth first, so a host fragment under an opaque texel fails the colour pass's EQUAL test.
-	 * - objectClass: Count for a held group's range.
 	 */
 	struct MainRangeContribution
 	{
@@ -42,7 +41,6 @@ namespace SceneRenderer::Api
 		std::string_view name;
 		std::uint8_t order = 0;
 		bool depthPrepass = false;
-		ObjectClass objectClass = ObjectClass::Count;
 	};
 
 	/**

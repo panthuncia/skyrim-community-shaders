@@ -75,8 +75,8 @@ namespace SceneRenderer::Scene
 		mutable std::vector<RE::NiPointer<RE::NiRefObject>> pins;
 		// By view, a CategoryRoot view's root or null.
 		std::array<const RE::NiNode*, Extensions::kViewSets> viewRoots{};
-		// By object class, the category root its categoryRoot listed, or null.
-		std::array<const RE::NiNode*, static_cast<std::size_t>(Api::ObjectClass::Count)> classRoots{};
+		// By Api::CategoryRootId, what the registration's root answered. Null for one that gathers.
+		std::vector<const RE::NiNode*> listedRoots;
 		// Such as the particle manager's masters. Keys only.
 		ankerl::unordered_dense::set<const RE::NiAVObject*> unheld;
 		// Of the unheld, the nodes that geometries draw. The capture holds them, since their own events bring them to the mirror.

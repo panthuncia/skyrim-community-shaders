@@ -88,7 +88,6 @@ namespace SceneRenderer::Api
 	struct DrawFamilyContribution
 	{
 		DrawFamily family = DrawFamily::Count;
-		ObjectClass objectClass = ObjectClass::Count;
 		SceneResourcesId resources;
 		std::string_view colourRange;  // the timing range of its colour draws, empty for VisibilityThenResolve
 		struct Frame

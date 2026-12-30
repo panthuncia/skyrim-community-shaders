@@ -166,9 +166,9 @@ namespace SceneRenderer::Scene
 			d.entryClass = EntryClassOfLeaf(leaf);
 			entryClassOf = d.entryClass;
 		}
-		const bool entryTaken = entryClassOf != Api::EntryClass::None && Extensions::EntryClassTaken(entryClassOf);
+		const bool entryTaken = entryClassOf != Api::EntryClass::None;
 		// Its records follow its component's per-frame state.
-		const bool classifiedEveryFrame = entryTaken && Extensions::EntryClassRuleOf(entryClassOf).perFrame;
+		const bool classifiedEveryFrame = PerFrameEntryClass(entryClassOf);
 		if (!entry.ownerResolved) {
 			d.ownerSet = true;
 			d.owner = Extensions::OwnerClassOf(*leaf.node);
@@ -215,7 +215,7 @@ namespace SceneRenderer::Scene
 	{
 		auto& d = a_out.delta;
 		LightingDescriptors descriptors;
-		Ineligible reason = Eligibility::Static(leaf, &descriptors, nullptr, RootAdmitted(entry, leaf.Type()));
+		Ineligible reason = Eligibility::Static(leaf, &descriptors);
 		timer.Add(BuildPart::ClassifyStatic);
 		if (reason == Ineligible::None)
 			reason = ClassifyFrame(entry);
@@ -265,7 +265,7 @@ namespace SceneRenderer::Scene
 		else
 			a_out.drawnRanges = LevelRangesOf(leaf);
 		a_out.lodChain = lodChain;
-		if (leaf.Skinned() && Extensions::ObjectClassOn(Api::ObjectClass::Skinned)) {
+		if (leaf.Skinned()) {
 			const std::uint32_t rows = SkinPalettes::RowsOf(*leaf.geometry);
 			if (SkinPalettes::Fits(rows))
 				a_out.boneRows = rows;
@@ -1113,7 +1113,7 @@ namespace SceneRenderer::Scene
 	{
 		const auto reason = a_tracked.candidateReason;
 		return a_tracked.slot != kNoObjectSlot || a_tracked.candidateFrame == 0 || reason == Ineligible::None || reason == Ineligible::Hidden ||
-		       reason == Ineligible::Switch || reason == Ineligible::Actor;
+		       reason == Ineligible::Switch;
 	}
 
 	void Coordinator::ScheduleRoot(const RE::NiAVObject* a_root, bool a_whole)
@@ -1244,7 +1244,7 @@ namespace SceneRenderer::Scene
 			if (kept && recorded && (entry.lightTraits & kTraitSkin)) {
 				const auto* record = mirror.Geometry(geometry);
 				const std::uint32_t rows = record ? SkinPalettes::RowsOf(*record) : 0u;
-				kept = record && record->skin && Extensions::ObjectClassOn(Api::ObjectClass::Skinned) && SkinPalettes::Fits(rows);
+				kept = record && record->skin && SkinPalettes::Fits(rows);
 				if (kept) {
 					r.lightSkin = true;
 					r.skinRows = rows;

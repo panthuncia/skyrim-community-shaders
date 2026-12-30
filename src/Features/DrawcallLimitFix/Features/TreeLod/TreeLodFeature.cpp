@@ -37,7 +37,6 @@ namespace DCLF::Features::TreeLod
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::TreeLod });
 			sunAmbientSlot = a_context.RegisterFrameGlobals({ .name = "tree LOD sun ambient", .floats = 4, .capture = &CaptureSunAmbient });
 			a_context.RegisterFrameConstantRow({ "tree LOD sun ambient", kSunAmbientFrameRow, &SampleSunAmbient });
 			RegisterTables(a_context);

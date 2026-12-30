@@ -4,6 +4,7 @@
 
 #include "SceneRenderer/Api/ClassifyInputs.h"
 #include "SceneRenderer/Api/EntryRanges.h"
+#include "SceneRenderer/Api/RegistrationId.h"
 #include "SceneRenderer/Api/Settings.h"
 
 #include <array>
@@ -44,6 +45,8 @@ namespace SceneRenderer::Api
 		ObjectExtras extras = ObjectExtras::None;
 	};
 
+	using CategoryRootId = RegistrationId<struct CategoryRootTag>;
+
 	/** @brief Bits of a mirrored node's kind, equal to the capture's. LeafAnim is a node SetupGeometry's tree animation reads. */
 	inline constexpr std::uint32_t kMirroredKindNode = 1u << 1;
 	inline constexpr std::uint32_t kMirroredKindTree = 1u << 8;
@@ -53,10 +56,8 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief An engine geometry type whose objects the feature ports.
 	 *
-	 * - ported: false only when the contribution sets just the entry rule.
-	 * - propertyFlags: limits the objects to Lighting properties with any of these flags. 0 means every object of the type.
-	 * - rootClass: an ObjectClass, or 0xFF. Objects under that class's category root are the type's too, such as DynDOLOD's tree LOD
-	 *   shapes in object LOD blocks. They never cast or occlude.
+	 * - categoryRoot: the type's objects under this root never cast or occlude, whatever their property flags, such as DynDOLOD's tree LOD
+	 *   shapes in object LOD blocks.
 	 * - itemClass: the FrameValues class of its skinless objects that have a palette block.
 	 * - moves: its objects change every frame without events, so they are placed every frame.
 	 * - entry: the entry class its objects get under a parent of parentKind. holdsParent keeps that parent alive as the entry's source.
@@ -75,73 +76,13 @@ namespace SceneRenderer::Api
 		};
 
 		std::uint8_t geometryType = 0xFF;
-		bool ported = false;
-		std::uint64_t propertyFlags = 0;
-		std::uint8_t rootClass = 0xFF;
+		CategoryRootId categoryRoot;
 		FrameValueItemClass itemClass{};
 		bool moves = false;
 		EntryRule entry;
 		void (*ranges)(const void* a_geometry, std::vector<EntryRange>& a_out) = nullptr;
 		std::shared_ptr<const GeometryCopy> (*copy)(const void* a_geometry) = nullptr;
 		std::uint32_t (*paletteUnits)(const void* a_geometry) = nullptr;
-	};
-
-	/** @brief An engine parent class whose leaves need a parent contribution to be drawn. */
-	enum class EngineParent : std::uint8_t
-	{
-		Billboard,  // NiBillboardNode. Its OnVisible turns it to face each culling camera.
-		Switch,     // NiSwitchNode. Its OnVisible culls all but the selected child.
-		Actor,      // A node whose reference is an actor.
-		Count,
-	};
-
-	enum class ParentLeaves : std::uint8_t
-	{
-		// Every leaf but particle systems. Its row, and a skin's palette, are turned to the drawn camera.
-		TurnedShapes,
-		ParticleSystems,
-		// Every leaf, drawn only in the frames where each switch selects its branch.
-		SelectedLeaves,
-		AllLeaves,
-		Count,
-	};
-
-	struct ParentContribution
-	{
-		EngineParent parent = EngineParent::Billboard;
-		ParentLeaves leaves = ParentLeaves::TurnedShapes;
-	};
-
-	/** @brief An object class that is drawn only once a feature takes it. */
-	enum class ObjectClass : std::uint8_t
-	{
-		// Decals (accumulation hints 2 and 3) and the opaque effects drawn through the opaque decal group.
-		Decal,
-		// The layers of a multi-index shape and the MultiIndexSparkle technique.
-		Layer,
-		// Object LOD sub-index shapes under TES::lodLandRoot, drawn by their visible segments.
-		LodObjects,
-		// Terrain LOD land block shapes under TES::lodLandRoot.
-		LodTerrain,
-		// Tree LOD instance groups, drawn from mirrored instance records as the TreeInstances draw family.
-		TreeLod,
-		Effect,
-		// Drawn through the opaque decal group without its bias.
-		OpaqueEffect,
-		// Shapes with a single-partition NiSkinInstance.
-		Skinned,
-		// Skins with several partitions, or a BSDismemberSkinInstance.
-		SkinPartitions,
-		// Blended objects. This class gates the whole forward epoch.
-		Forward,
-		// Refraction objects, drawn into the refraction normals.
-		Refraction,
-		// Grass instance shapes, drawn from mirrored instance records as the Grass draw family.
-		Grass,
-		Water,
-		// Particle shader geometry under the shader effects' particle root (BSParticleShaderProperty without an emitter).
-		ParticleShader,
-		Count,
 	};
 
 	class CategoryRootSink
@@ -155,14 +96,16 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief Makes an object class DCLF's. categoryRoot or categoryRoots gives the engine roots its objects live under, called once per game
-	 * update on the game thread. A root that moves or goes away must also leave the list.
+	 * @brief The engine roots a feature's objects live under, asked once per game update on the game thread. A root that moves or goes away must
+	 * also leave the list.
+	 *
+	 * - root: one root, or null for none now. A geometry type can name it by the registration's id.
+	 * - gather: any number of roots.
 	 */
-	struct ObjectClassContribution
+	struct CategoryRootsContribution
 	{
-		ObjectClass objectClass = ObjectClass::Count;
-		RE::NiNode* (*categoryRoot)() = nullptr;
-		void (*categoryRoots)(CategoryRootSink& a_sink) = nullptr;
+		RE::NiNode* (*root)() = nullptr;
+		void (*gather)(CategoryRootSink& a_sink) = nullptr;
 	};
 
 	class UnheldRootSink
@@ -373,7 +316,6 @@ namespace SceneRenderer::Api
 	{
 		std::string_view name;
 		std::uint8_t shaderType = 0xFF;
-		ObjectClass objectClass = ObjectClass::Count;
 		const void* (*propertyRtti)() = nullptr;
 		const void* (*materialVtable)() = nullptr;
 		std::uint32_t materialBytes = 0;

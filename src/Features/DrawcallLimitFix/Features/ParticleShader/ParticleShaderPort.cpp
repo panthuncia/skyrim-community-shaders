@@ -43,11 +43,6 @@ namespace DCLF::Features::ParticleShader
 				a_derivation.reason = Ineligible::NotLightingShader;
 				return;
 			}
-			// The engine draws them in the grouped alphas, after its blended draw.
-			if (!Extensions::ObjectClassOn(Api::ObjectClass::Forward)) {
-				a_derivation.reason = Ineligible::AlphaBlend;
-				return;
-			}
 			// The descriptor is the Particle technique, 0-3.
 			const std::uint32_t technique = property.feature & kFeatureTechnique;
 			auto& out = *a_derivation.out;
@@ -110,7 +105,6 @@ namespace DCLF::Features::ParticleShader
 		static const Api::MaterialPortContribution port{
 			.name = "particle-shader",
 			.shaderType = static_cast<std::uint8_t>(RE::BSShader::Type::Particle),
-			.objectClass = Api::ObjectClass::ParticleShader,
 			.propertyRtti = []() -> const void* { return REL::Relocation<const RE::NiRTTI*>{ RE::BSParticleShaderProperty::Ni_RTTI }.get(); },
 			.materialVtable = []() -> const void* { return reinterpret_cast<const void*>(RE::VTABLE_BSParticleShaderProperty[0].address()); },
 			.materialBytes = kPropertyBytes,

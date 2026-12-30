@@ -97,15 +97,6 @@ namespace SceneRenderer::Extensions
 	bool GeometryRootsRegistered();
 
 	inline constexpr std::uint32_t kGeometryTypeSlots = 16;
-	using GeometryTypesPorted = std::array<bool, kGeometryTypeSlots>;
-	const GeometryTypesPorted& RegisteredGeometryTypes();
-
-	inline bool GeometryTypeOn(std::uint8_t a_type)
-	{
-		const auto& types = RegisteredGeometryTypes();
-		return a_type < types.size() && types[a_type];
-	}
-
 	using GeometryTypeContributions = std::array<Api::GeometryTypeContribution, kGeometryTypeSlots>;
 	const GeometryTypeContributions& RegisteredGeometryTypeContributions();
 
@@ -119,8 +110,7 @@ namespace SceneRenderer::Extensions
 
 	inline bool GeometryTypeMoves(std::uint8_t a_type)
 	{
-		const auto& type = GeometryTypeContributionOf(a_type);
-		return type.moves && type.ported;
+		return GeometryTypeContributionOf(a_type).moves;
 	}
 
 	// Null when a_type's objects draw whole.
@@ -137,8 +127,7 @@ namespace SceneRenderer::Extensions
 	// For a_type's skinless objects.
 	inline Api::FrameValueItemClass GeometryItemClassOn(std::uint8_t a_type)
 	{
-		const auto& type = GeometryTypeContributionOf(a_type);
-		return type.ported ? type.itemClass : Api::FrameValueItemClass::None;
+		return GeometryTypeContributionOf(a_type).itemClass;
 	}
 
 	// The item class the coordinator plans a record as, which the frame values parity tests too. Only a skinless geometry with a palette
@@ -190,28 +179,8 @@ namespace SceneRenderer::Extensions
 	// The timing report's label for owner class entries. "owned" while none is registered.
 	std::string_view OwnedEntriesLabel(bool a_withoutRecord);
 
-	using ParentsTaken = std::array<std::array<bool, static_cast<std::size_t>(Api::ParentLeaves::Count)>, static_cast<std::size_t>(Api::EngineParent::Count)>;
-	const ParentsTaken& RegisteredParents();
-
-	// Whether a_leaves under a_parent are DCLF's.
-	inline bool ParentAdmits(Api::EngineParent a_parent, Api::ParentLeaves a_leaves)
-	{
-		return RegisteredParents()[static_cast<std::size_t>(a_parent)][static_cast<std::size_t>(a_leaves)];
-	}
-
-	using ObjectClassesTaken = std::array<bool, static_cast<std::size_t>(Api::ObjectClass::Count)>;
-	const ObjectClassesTaken& RegisteredObjectClasses();
-
-	inline bool ObjectClassOn(Api::ObjectClass a_class)
-	{
-		return RegisteredObjectClasses()[static_cast<std::size_t>(a_class)];
-	}
-
-	using CategoryRoots = std::array<RE::NiNode* (*)(), static_cast<std::size_t>(Api::ObjectClass::Count)>;
-	const CategoryRoots& RegisteredCategoryRoots();
-	using CategoryRootGathers = std::array<void (*)(Api::CategoryRootSink&), static_cast<std::size_t>(Api::ObjectClass::Count)>;
-	// A null entry means the class lists no roots this way.
-	const CategoryRootGathers& RegisteredCategoryRootGathers();
+	// By CategoryRootId.
+	std::span<const Api::CategoryRootsContribution> RegisteredCategoryRoots();
 	// A null gather means none.
 	const Api::UnheldRootsContribution& RegisteredUnheldRoots();
 	// The family whose geometry claim takes a_facts, or empty.

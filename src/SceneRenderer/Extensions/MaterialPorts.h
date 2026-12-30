@@ -156,7 +156,6 @@ namespace SceneRenderer::Extensions
 	{
 		std::string_view name;
 		std::uint8_t shaderType = 0xFF;
-		Api::ObjectClass objectClass = Api::ObjectClass::Count;
 		const void* rtti = nullptr;
 		const void* vtable = nullptr;
 		std::uint32_t materialBytes = 0;
@@ -213,15 +212,10 @@ namespace SceneRenderer::Extensions
 				return true;
 		return false;
 	}
-	// Whether port a_kind's objects are DCLF's.
-	inline bool PortOn(std::uint8_t a_kind)
-	{
-		return a_kind != 0 && a_kind < kMaterialKinds && ObjectClassOn(MaterialPorts()[a_kind].objectClass);
-	}
 	// Whether port a_kind classifies a particle geometry's leaf.
 	inline bool PortTakesParticles(std::uint8_t a_kind)
 	{
-		return PortOn(a_kind) && MaterialPorts()[a_kind].rules.particleGeometry;
+		return a_kind != 0 && a_kind < kMaterialKinds && MaterialPorts()[a_kind].rules.particleGeometry;
 	}
 	inline const Api::MaterialPortRules& PortRules(std::uint8_t a_kind) { return MaterialPorts()[a_kind].rules; }
 	inline const MaterialSpace& MaterialSpaceOf(std::uint8_t a_kind) { return MaterialPorts()[a_kind].space; }
@@ -229,8 +223,7 @@ namespace SceneRenderer::Extensions
 	{
 		return a_kind < kMaterialKinds ? MaterialPorts()[a_kind].frameVariables : std::span<const Api::MaterialFrameVariable>{};
 	}
-	// Whether two copies of a material's bytes [a_first, a_end) differ outside the frame-owned spans. The caller checks whether a feature
-	// actually patches those spans.
+	// Whether two copies of a material's bytes [a_first, a_end) differ outside the frame-owned spans.
 	bool DifferOutsideFrameSpans(std::uint8_t a_kind, const std::byte* a_left, const std::byte* a_right, std::size_t a_first, std::size_t a_end);
 	bool DifferInFrameSpans(std::uint8_t a_kind, const std::byte* a_left, const std::byte* a_right, std::size_t a_first, std::size_t a_end);
 

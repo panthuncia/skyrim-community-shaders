@@ -1,5 +1,4 @@
 #include "SceneRenderer/Extensions/VertexStreams.h"
-#include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -23,12 +22,6 @@ namespace SceneRenderer::Extensions
 	}
 
 	std::span<const std::uint32_t> SceneResourcesOrder() { return resourcesOrder; }
-
-	bool VertexStreamTaken()
-	{
-		const auto* stream = VertexStream();
-		return stream && EntryClassTaken(stream->entryClass);
-	}
 
 	bool VertexStreamResources(std::uint32_t a_resources)
 	{

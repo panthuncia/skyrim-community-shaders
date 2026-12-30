@@ -180,7 +180,6 @@ namespace DCLF::Features::ParticleShader
 		static_assert(kRowsPerVertex == 3);
 		// The quads and the bound change with each update, invisibly to the walk, so these are movers placed every frame.
 		a_context.RegisterGeometryType({ .geometryType = kGeometryType,
-			.ported = true,
 			.itemClass = Api::FrameValueItemClass::EffectParticles,
 			.moves = true,
 			.paletteUnits = &PaletteUnits });

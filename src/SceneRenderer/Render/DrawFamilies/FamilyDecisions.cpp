@@ -100,7 +100,7 @@ namespace SceneRenderer
 			bool owned = false, waits = false, empty = false, expected = false, building = false, failed = false;
 			FamilyBuild build;
 			// The CPU pipeline draws a family only through its main.direct.
-			if (scene && Draws::FamilySetUp(*scene, family) && Extensions::DrawFamilyOn(family) && !Scene::FrameView::Get().NotDrawingYet() &&
+			if (scene && Draws::FamilySetUp(*scene, family) && !Scene::FrameView::Get().NotDrawingYet() &&
 				(!Draws::CpuFrame() || entry.contribution.main.direct)) {
 				owned = entry.contribution.frame.decide({ a_frame, scene, family, &build, &waits, &empty });
 				// Asked before there is anything to draw: the engine attaches tree LOD and grass in game updates that an open loading menu stops.

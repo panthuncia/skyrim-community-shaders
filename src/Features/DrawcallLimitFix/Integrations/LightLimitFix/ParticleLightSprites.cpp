@@ -375,7 +375,7 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 	{
 		// A change drops the classification caches, so a pass runs and SpriteJoinsDone sees it.
 		hidesInput = a_context.RegisterClassifyInput({ .name = "particle light sprites hidden", .sample = &HidesSprites });
-		a_context.RegisterGeometryType({ .geometryType = kTriShapeType, .ported = true, .copy = &CopyTint });
+		a_context.RegisterGeometryType({ .geometryType = kTriShapeType, .copy = &CopyTint });
 		a_context.RegisterCoordinatorComponent({ .name = "particle light sprites",
 			.make = &MakeSpriteState,
 			.residency = { .resident = &SpriteResident, .left = &SpriteLeft },

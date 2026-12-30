@@ -787,8 +787,7 @@ namespace SceneRenderer
 		std::int32_t NearestFadeNodeBsx(const SceneCapture::LeafView& a_leaf) const;
 		Ineligible ClassifyFrame(const Tracked& a_tracked) const;
 		/**
-		 * @brief Whether the object is taken without its property flags, for hanging under its type's class root
-		 * (Api::GeometryTypeContribution::rootClass). The engine's shadow and occlusion culls never reach that root, so it never casts.
+		 * @brief Whether the object hangs under its type's category root (Api::GeometryTypeContribution::categoryRoot). The engine's shadow and occlusion culls never reach that root, so it never casts.
 		 */
 		bool RootAdmitted(const Tracked& a_tracked, std::uint8_t a_type) const;
 		/** @brief Focus shadows register the target's whole subtree, so a hidden actor part still casts there and nowhere else. */

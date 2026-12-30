@@ -387,7 +387,7 @@ namespace SceneRenderer::SceneCapture
 	bool CapturesMaterial(const RE::BSShaderProperty& a_property)
 	{
 		return netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property) ||
-		       Extensions::PortOn(Extensions::PortOfRtti(const_cast<RE::BSShaderProperty&>(a_property).GetRTTI()));
+		       Extensions::PortOfRtti(const_cast<RE::BSShaderProperty&>(a_property).GetRTTI()) != 0;
 	}
 
 	PropertyRecord CaptureProperty(const RE::BSShaderProperty& a_property)

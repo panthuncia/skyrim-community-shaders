@@ -88,7 +88,7 @@ namespace SceneRenderer::MaterialSources
 	void CopyFrameComponents(const MaterialRecord& a_from, MaterialRecord& a_to, std::uint32_t a_passDescriptor)
 	{
 		if (a_to.kind != kMaterialKindLighting || a_from.kind != kMaterialKindLighting) {
-			// TexcoordOffset and, while a feature patches them, its declared frame variables. The pass descriptor bits are not Lighting's.
+			// TexcoordOffset and the kind's declared frame variables. The pass descriptor bits are not Lighting's.
 			if (a_to.kind == a_from.kind) {
 				const auto copy = [](const std::vector<std::uint32_t>& a_positions, const ConstantBlock& a_source, ConstantBlock& a_target) {
 					for (const auto position : a_positions)
@@ -97,10 +97,8 @@ namespace SceneRenderer::MaterialSources
 				};
 				const auto& space = Extensions::MaterialSpaceOf(a_to.kind);
 				copy(PortVSPositions(a_to.kind), a_from.vs, a_to.vs);
-				if (Extensions::FrameVSVariablePatched()) {
-					copy(space.declaredVSFloats, a_from.vs, a_to.vs);
-					copy(space.declaredPSFloats, a_from.ps, a_to.ps);
-				}
+				copy(space.declaredVSFloats, a_from.vs, a_to.vs);
+				copy(space.declaredPSFloats, a_from.ps, a_to.ps);
 			}
 			return;
 		}

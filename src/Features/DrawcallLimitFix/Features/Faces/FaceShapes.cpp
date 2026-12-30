@@ -271,7 +271,7 @@ namespace DCLF::Features::Faces
 			.make = &Make,
 			.walk = { .begun = &WalkBegun, .scheduling = &Scheduling, .ended = &WalkEnded },
 			.retirement = { .reset = &Reset, .forgot = &Forgot, .recycled = &Recycled },
-			.entryClass = { .follows = Api::EntryClass::DynamicShape, .takes = true, .listed = &Listed, .resolve = &Resolve, .streamed = &Streamed } });
+			.entryClass = { .follows = Api::EntryClass::DynamicShape, .listed = &Listed, .resolve = &Resolve, .streamed = &Streamed } });
 		a_context.RegisterReportLines({ .name = "face publications", .point = Api::ReportPoint::SceneCoordinatorDelta, .component = component, .componentText = &DeltaLine });
 	}
 }

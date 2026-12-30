@@ -789,14 +789,14 @@ namespace SceneRenderer::Scene
 
 	bool Coordinator::RootAdmitted(const Tracked& a_tracked, std::uint8_t a_type) const
 	{
-		const auto rootClass = Extensions::GeometryTypeContributionOf(a_type).rootClass;
+		const auto root = Extensions::GeometryTypeContributionOf(a_type).categoryRoot;
 		const auto* capture = categoryTaken.get();
-		return capture && a_tracked.categoryNode && rootClass < capture->classRoots.size() && a_tracked.categoryNode == capture->classRoots[rootClass];
+		return capture && a_tracked.categoryNode && root.index < capture->listedRoots.size() && a_tracked.categoryNode == capture->listedRoots[root.index];
 	}
 
 	bool Coordinator::HiddenFocusCaster(const Tracked& a_tracked, Ineligible a_reason, const SceneCapture::LeafView& a_leaf) const
 	{
-		if (a_reason != Ineligible::Hidden || !a_leaf || !Extensions::ParentAdmits(Api::EngineParent::Actor, Api::ParentLeaves::AllLeaves))
+		if (a_reason != Ineligible::Hidden || !a_leaf)
 			return false;
 		// A caster the focus registration builds passes for, not a volumetric-only one.
 		if (ShadowCasterReject(a_leaf) != ShadowReject::None)
@@ -814,64 +814,24 @@ namespace SceneRenderer::Scene
 
 	Ineligible Coordinator::ClassifyFrame(const Tracked& a_tracked) const
 	{
-		const auto switchLeaves = [] { return Extensions::ParentAdmits(Api::EngineParent::Switch, Api::ParentLeaves::SelectedLeaves); };
-		const bool underSwitch = a_tracked.parentReason == Ineligible::Switch;
-		if (underSwitch && !switchLeaves())
-			return Ineligible::Switch;
-		// Billboard outranks switch and ordered in parentReason, so the chain walk below applies their tests too.
-		const bool underBillboard = a_tracked.parentReason == Ineligible::Billboard;
-		// A particle system under billboards needs no turn: the engine updates it in AE 71061, and its UpdateWorldData (AE 74508) is empty.
-		const bool underBillboardIsOurs = !underBillboard || [&] {
-			const auto leaf = mirror.Leaf(a_tracked.geometry.get());
-			const bool particles = leaf && ParticleGeometryType(leaf.Type());
-			return leaf &&
-			       Extensions::ParentAdmits(Api::EngineParent::Billboard, particles ? Api::ParentLeaves::ParticleSystems : Api::ParentLeaves::TurnedShapes);
-		}();
-		if (!underBillboardIsOurs)
-			return Ineligible::Billboard;
-		const bool chainTests = underSwitch || underBillboard;
-		// Under an ordered node only a blended leaf is rejected, unless the forward epoch takes it.
-		const bool ordered = a_tracked.parentReason == Ineligible::UnsupportedParent;
-		if (a_tracked.parentReason != Ineligible::None && !underSwitch && !ordered && !underBillboard)
-			return a_tracked.parentReason;
-		const auto orderedLeaf = [&] {
-			return !Extensions::ObjectClassOn(Api::ObjectClass::Forward) && Eligibility::OrderedLeaf(mirror.Leaf(a_tracked.geometry.get()));
-		};
-		if (ordered && orderedLeaf())
-			return Ineligible::UnsupportedParent;
-
-		const bool actors = Extensions::ParentAdmits(Api::EngineParent::Actor, Api::ParentLeaves::AllLeaves);
+		// NiSwitchNode::OnVisible culls all but the selected child, so a leaf is drawn in the frames where every switch above it selects its
+		// branch. Billboard outranks Switch in parentReason, so a leaf under a billboard is tested too. A billboard alone refuses nothing: the
+		// upload turns its leaves' rows, and the engine updates a particle system under one (AE 71061) before its snapshot is taken.
+		const bool switches = a_tracked.parentReason != Ineligible::None;
 		// The ticket's rows hide the player's third-person members (kHiddenBoundRadius), so they stay.
 		const void* thirdPersonRoot = FrameGlobals::Current().thirdPersonRoot;
 		const void* child = nullptr;
 		const void* key = a_tracked.geometry.get();
-		std::uint32_t depth = 0;
-		for (const auto* record = mirror.Node(key); record; child = key, key = record->parent, record = key ? mirror.Node(key) : nullptr, ++depth) {
+		for (const auto* record = mirror.Node(key); record; child = key, key = record->parent, record = key ? mirror.Node(key) : nullptr) {
 			// The engine toggles the first-person root's kHidden within the frame (AE 40476 at the camera switch), so the chain stops before it.
 			if (ViewRootOf(key) != Api::kNoViewSet)
 				break;
-			if (key != thirdPersonRoot && HiddenForWalk(key, *record)) {
-				// Diagnostic only. Pointers are never dereferenced.
-				if (DCLF::Diagnostics::Armed<DCLF::Diagnostics::RootViewHidden>() && FirstViewRoot()) {
-					const auto& globals = FrameGlobals::Current();
-					const bool sameRoot = ViewRoot(a_tracked.categoryNode);
-					if (sameRoot || (globals.firstPersonGeometry &&
-										std::ranges::binary_search(*globals.firstPersonGeometry, static_cast<const RE::NiAVObject*>(static_cast<const void*>(a_tracked.geometry.get())))))
-						DCLF::Diagnostics::Notify(DCLF::Diagnostics::RootViewHidden{ *this, a_tracked.geometry.get(), a_tracked.categoryNode, FirstViewRoot(), sameRoot, key, depth,
-							(record->flags & static_cast<std::uint32_t>(RE::NiAVObject::Flag::kHidden)) != 0, globals.cullHidden });
-				}
+			if (key != thirdPersonRoot && HiddenForWalk(key, *record))
 				return Ineligible::Hidden;
-			}
 			if (key == a_tracked.categoryNode)
 				break;
-			if (underBillboard && (record->kind & SceneCapture::kKindSwitch) && !switchLeaves())
+			if (switches && child && (record->kind & SceneCapture::kKindSwitch) && !SwitchSelects(*record, child))
 				return Ineligible::Switch;
-			if (chainTests && child && (record->kind & SceneCapture::kKindSwitch) && !SwitchSelects(*record, child))
-				return Ineligible::Switch;
-			if (chainTests && (record->kind & SceneCapture::kKindOrdered) && orderedLeaf())
-				return Ineligible::UnsupportedParent;
-			if (!actors && record->userData && record->actor)
-				return Ineligible::Actor;
 		}
 
 		return Ineligible::None;

@@ -70,17 +70,11 @@ namespace SceneRenderer::Api
 		virtual void RegisterNodeCapture(const NodeCaptureContribution& a_capture) = 0;
 		/** @brief Early hooks use Extensions::ReserveMoveWriter instead, because they have no context. */
 		virtual MoveWriterId ReserveMoveWriter(std::string_view a_name) = 0;
-		/**
-		 * @brief Declares that the feature writes every material row's frame variables each frame, such as TexcoordOffset.
-		 * Captures that only move those bytes then rewrite no record.
-		 */
-		virtual void RegisterFrameVSVariablePatch() = 0;
 		virtual TableFamilyId RegisterTableFamily(const TableFamily& a_family) = 0;
 		virtual CoordinatorComponentId RegisterCoordinatorComponent(const CoordinatorComponent& a_component) = 0;
 		virtual void RegisterTechnique(const TechniqueContribution& a_technique) = 0;
 		virtual void RegisterGeometryType(const GeometryTypeContribution& a_type) = 0;
-		virtual void RegisterParent(const ParentContribution& a_parent) = 0;
-		virtual void RegisterObjectClass(const ObjectClassContribution& a_class) = 0;
+		virtual CategoryRootId RegisterCategoryRoots(const CategoryRootsContribution& a_roots) = 0;
 		virtual void RegisterUnheldRoots(const UnheldRootsContribution& a_roots) = 0;
 		virtual void RegisterGeometryRoot(const GeometryRootContribution& a_root) = 0;
 		virtual void RegisterGeometryClaim(const GeometryClaimContribution& a_claim) = 0;

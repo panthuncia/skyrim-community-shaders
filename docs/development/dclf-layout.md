@@ -75,7 +75,7 @@ contract's header documents its thread and lifetime.
 
 | Header in `Api/`                                                   | What a feature can add                                                                                                         |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `ObjectContributors.h`                                             | the objects DCLF takes: techniques, geometry types, object classes, roots, entry classes, and material ports for other shaders |
+| `ObjectContributors.h`                                             | the objects DCLF takes: techniques, geometry types, category roots, entry classes, and material ports for other shaders        |
 | `Materials.h`, `MaterialWrites.h`                                  | a CS feature's part of `SetupMaterial`, and notes that a material was written in place                                         |
 | `EngineEvents.h`                                                   | event channels for its engine hooks, move writers, node captures, vetoes on show writes                                        |
 | `CoordinatorComponents.h`, `TableFamilies.h`                       | state on the scene lane that follows the members, and columns of its own in the tables                                         |
@@ -165,7 +165,7 @@ Some code names a feature's subject and still belongs to the core:
 
 - **The cull shader.** `package/Shaders/SceneRenderer/BuildDrawsCS.hlsl` holds every feature's cull logic: portals, fades, light masks, cascades, decal order. It is
   one dispatch per view and phase. A cull pass per feature would walk the scene list again.
-- **The slot enums** (`ObjectClass`, `DrawFamily`, `ProgramFamily`, `OcclusionMap`, `ShadowSource`): the core's vocabulary, which features fill. A new slot is a
+- **The slot enums** (`DrawFamily`, `ProgramFamily`, `OcclusionMap`, `ShadowSource`): the core's vocabulary, which features fill. A new slot is a
   change of the core.
 - **Refraction's pipeline**, which the pipeline lane builds beside the others.
 - **Billboards' turn and skins as one mesh**: they are part of every row's sampling and of every skin's geometry slot.

@@ -10,8 +10,6 @@ namespace DCLF::Features::TextureTransforms
 			RegisterPool(a_context);
 			RegisterPass(a_context);
 			RegisterProduct(a_context);
-			// So a capture or controller write that moved only these leaves the records as they are.
-			a_context.RegisterFrameVSVariablePatch();
 		}
 	}
 

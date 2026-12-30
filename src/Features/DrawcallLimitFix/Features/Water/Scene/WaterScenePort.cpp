@@ -332,7 +332,6 @@ namespace DCLF::Features::Water::WaterScene
 		static const Api::MaterialPortContribution port{
 			.name = "water",
 			.shaderType = static_cast<std::uint8_t>(RE::BSShader::Type::Water),
-			.objectClass = Api::ObjectClass::Water,
 			.propertyRtti = []() -> const void* { return REL::Relocation<const RE::NiRTTI*>{ RE::BSWaterShaderProperty::Ni_RTTI }.get(); },
 			.materialVtable = []() -> const void* { return reinterpret_cast<const void*>(RE::VTABLE_BSWaterShaderMaterial[0].address()); },
 			.materialBytes = static_cast<std::uint32_t>(Port::kMaterialBytes),

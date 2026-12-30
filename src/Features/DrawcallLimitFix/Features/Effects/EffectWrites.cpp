@@ -53,7 +53,6 @@ namespace DCLF::Features::Effects
 			RE::BSShaderMaterial* material;
 			EffectWritten before;
 			bool propertyColour;
-			bool captured;  // the Effect class was on at PRE
 			std::array<float, 4> colour;
 		};
 		thread_local std::vector<Update> updates;
@@ -62,20 +61,17 @@ namespace DCLF::Features::Effects
 		void EffectControllerUpdate(const SWF_EventHeader* a_event, bool a_propertyColour)
 		{
 			if (SceneWriter::IsPre(a_event)) {
-				// No effect record exists while the toggle is off.
 				auto* controller = SceneWriter::Arg<RE::NiTimeController*>(a_event, 0);
 				auto* property = static_cast<RE::BSShaderProperty*>(controller->target);
 				auto* material = property ? property->material : nullptr;
-				const bool captured = Extensions::ObjectClassOn(Api::ObjectClass::Effect);
-				updates.push_back({ property, material, captured ? EffectWrittenOf(material) : EffectWritten{}, a_propertyColour, captured,
-					captured ? EffectColourOf(material) : std::array<float, 4>{} });
+				updates.push_back({ property, material, EffectWrittenOf(material), a_propertyColour, EffectColourOf(material) });
 				return;
 			}
 			const Update update = updates.back();
 			updates.pop_back();
 			auto* property = update.property;
 			auto* material = update.material;
-			if (!update.captured || !property)
+			if (!property)
 				return;
 			// Bytes that the frame patches are not the record's, so a write confined to them captures nothing. A swapped material is always captured, and
 			// the old one is not read: the swap may have released it.
@@ -84,9 +80,7 @@ namespace DCLF::Features::Effects
 			if (swapped)
 				material = nullptr;
 			const auto after = material ? EffectWrittenOf(material) : EffectWritten{};
-			const bool moved = material && (Extensions::FrameVSVariablePatched() ?
-												   Extensions::DifferOutsideFrameSpans(kMaterialKindEffect, before.data(), after.data(), kEffectWrittenFirst, kEffectWrittenEnd) :
-												   std::memcmp(after.data(), before.data(), after.size()) != 0);
+			const bool moved = material && Extensions::DifferOutsideFrameSpans(kMaterialKindEffect, before.data(), after.data(), kEffectWrittenFirst, kEffectWrittenEnd);
 			// An alpha that crosses 1 makes the object a blended one or an opaque one.
 			const auto belowOne = [](const EffectWritten& a_bytes) {
 				float value;
@@ -127,7 +121,7 @@ namespace DCLF::Features::Effects
 				a_scratch[1] = alpha;
 				return;
 			}
-			if (!material || !Extensions::ObjectClassOn(Api::ObjectClass::Effect))
+			if (!material)
 				return;
 			if (reinterpret_cast<std::uintptr_t>(material) == a_scratch[0] && alpha == a_scratch[1])
 				return;

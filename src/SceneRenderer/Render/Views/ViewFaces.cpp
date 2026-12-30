@@ -18,7 +18,7 @@ namespace SceneRenderer
 			faces.pipeline = {};
 			bool building = false, failed = false;
 			// Grass has no faces and so no forward pipeline.
-			if (a_on && Extensions::DrawFamilyHasFaces(family) && Extensions::DrawFamilyOn(family)) {
+			if (a_on && Extensions::DrawFamilyHasFaces(family)) {
 				auto& drawPipelines = DrawPipelines::Get();
 				const ForwardPipelineKey key{ 0, 0, DrawFamilyLaneSlotOf(family).forwardFlags };
 				drawPipelines.RequestForward(key);

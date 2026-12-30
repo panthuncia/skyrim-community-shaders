@@ -20,7 +20,6 @@ namespace SceneRenderer::Extensions
 		std::uint32_t slot = 0;
 		std::string colourRange;  // the full nvperf range name
 		bool depthPrepass = false;
-		Api::ObjectClass objectClass = Api::ObjectClass::Count;
 	};
 
 	struct MainRangeTable

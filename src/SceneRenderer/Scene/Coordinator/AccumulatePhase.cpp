@@ -927,7 +927,7 @@ namespace SceneRenderer::Scene
 		r.classified = a_classify || !r.derivedWitness;
 		Ineligible reason = Ineligible::None;
 		if (r.classified)
-			reason = layer ? Eligibility::Layer(r.leaf, &r.descriptors, accumulated) : Eligibility::Static(r.leaf, &r.descriptors, accumulated, RootAdmitted(entry, r.leaf.Type()));
+			reason = layer ? Eligibility::Layer(r.leaf, &r.descriptors, accumulated) : Eligibility::Static(r.leaf, &r.descriptors, accumulated);
 		if (r.classified && reason == Ineligible::None && !layer)
 			ViewDecalForward(entry, r.descriptors);
 		// Every time, since an object just hidden must lose its bindings now or DCLF keeps drawing what the engine stopped.
@@ -1038,7 +1038,7 @@ namespace SceneRenderer::Scene
 		const bool alphaBelowOne = record && record->materialAlpha < 1.0f;
 		const std::uint32_t alphaState = layer ? 0u : leaf.AlphaState();
 		// A fade starting or ending changes the synthetic pass's hint, so the binding goes with it.
-		const bool fading = !layer && ((BlendFading(leaf, record) && Extensions::ObjectClassOn(Api::ObjectClass::Forward)) || DecalFading(leaf, record));
+		const bool fading = !layer && (BlendFading(leaf, record) || DecalFading(leaf, record));
 		return derived.valid && derived.fading == fading && derived.alphaState == alphaState && derived.generation == tablesGeneration && derived.geometrySlot == tables.objects[a_slot].geometryIndex &&
 		       derived.property == property && derived.material == material && derived.flags == (record ? record->flags : 0) &&
 		       derived.alphaBelowOne == alphaBelowOne && derived.interior == frameInterior && derived.pipelineSlot == tables.objects[a_slot].pipelineIndex &&

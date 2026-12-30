@@ -144,13 +144,10 @@ namespace SceneRenderer::Scene
 			// RaceMenu stores an overlay's alpha straight into its material, and gives the same material another texture set. The attach that names
 			// the material can still be to come, so the mirror keeps the values for it.
 			mirror.WriteMaterial(material, RecordValuesOf(*a_held));
-			// A capture whose frame-owned bytes alone moved is only counted while a feature patches them every frame. Unpatched, those bytes belong
-			// to the record, so it is rewritten.
+			// A capture whose frame-owned bytes alone moved is only counted: the texture transforms' pool patches them every frame.
 			auto change = MaterialPort::SnapshotChange::Fields;
 			if (entry.held)
 				change = MaterialPort::SnapshotChangeOf(entry.held->snapshot, a_held->snapshot);
-			if (change == MaterialPort::SnapshotChange::Transforms && !Extensions::FrameVSVariablePatched())
-				change = MaterialPort::SnapshotChange::Fields;
 			if (DCLF::Reports::FullStatistics() && entry.held && change == MaterialPort::SnapshotChange::Fields && entry.held->snapshot.size == a_held->snapshot.size) {
 				++s.fieldsMoved;
 				if (!s.fieldsMovedVtable)
@@ -1183,7 +1180,7 @@ namespace SceneRenderer::Scene
 				const bool marked = recorded ? (tables.objects[kept.objectId].flags & kObjectMapHidden) != 0 : underMap;
 				if ((kept.owner.everyFrame || underMap) && marked == underMap && kept.candidateFrame) {
 					const auto reason = kept.candidateReason;
-					const bool frameVerdict = reason == Ineligible::None || reason == Ineligible::Switch || reason == Ineligible::Hidden || reason == Ineligible::Actor;
+					const bool frameVerdict = reason == Ineligible::None || reason == Ineligible::Switch || reason == Ineligible::Hidden;
 					stats.verdictsChecked += frameVerdict ? 1u : 0u;
 					if (!frameVerdict || ClassifyFrame(kept) == reason)
 						continue;
