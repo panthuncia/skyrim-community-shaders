@@ -758,7 +758,6 @@ namespace SceneRenderer
 			}
 			return kWaitOther;
 		}
-		std::size_t TakeClaimsEntry();
 		/** @brief False when the last publication's claims stand. */
 		bool PublishClaims();
 		void RefreshPending();
@@ -769,24 +768,22 @@ namespace SceneRenderer
 		void LeaveSet(std::uint32_t a_slot, std::uint8_t a_lost, bool a_partner = true);
 		/** @brief Changes only on a toggle, load, failure or setup, so the views the engine asks for never change the set. */
 		static std::uint32_t SetCapability();
-		std::uint8_t SetParticipation(std::uint32_t a_slot, std::uint32_t a_drawn) const;
+		std::uint8_t SetParticipation(std::uint32_t a_slot) const;
 		/** @brief Notes a first-person slot its view cannot draw, once per geometry. Any pool thread. */
 		void NoteRootViewLeftOut(std::uint32_t a_slot, std::string_view a_reason) const;
 		mutable std::mutex rootViewLeftOutLock;
 		mutable ankerl::unordered_dense::set<const void*> rootViewLeftOut;
 		/** @brief Pure. */
-		SlotDecision DecideSlot(std::uint32_t a_slot, bool a_live, std::uint32_t a_drawn) const;
-		struct SetCommit;
-		void CommitMembershipEvents(const SetCommit& a_commit);
+		SlotDecision DecideSlot(std::uint32_t a_slot) const;
+		void CommitMembershipEvents();
 		void CommitReadinessSources();
 		void QueueMembersOfLostPipelines(const PipelineCatalog& a_last);
-		void CommitShadowModeRequeues(std::size_t a_objects);
-		std::uint8_t CommitDecideSlot(std::uint32_t a_slot, const SetCommit& a_commit, bool& a_wait);
-		void CommitApplySlot(std::uint32_t a_slot, std::uint8_t a_phases, bool a_wait, SetCommit& a_commit);
-		void CommitQueuedSlots(SetCommit& a_commit);
-		void CommitComponentsSettle(SetCommit& a_commit);
+		void CommitShadowModeRequeues();
+		void CommitApplySlot(std::uint32_t a_slot, std::uint8_t a_phases, bool a_wait);
+		void CommitQueuedSlots(bool a_gatesLive);
+		void CommitComponentsSettle();
 		/** @brief Hold applies nothing. Observe also records what it would have applied. */
-		std::uint8_t VetoedPhases(std::uint32_t a_slot, std::uint8_t a_phases, bool a_wait, std::uint32_t a_drawn, bool a_live);
+		std::uint8_t VetoedPhases(std::uint32_t a_slot, std::uint8_t a_phases, bool a_wait);
 		/** @brief Why the main view can't draw the slot yet. */
 		std::optional<WaitReason> MainWait(std::uint32_t a_slot) const;
 		/** @brief MainWait for a rebind, before the slot is bound. */
