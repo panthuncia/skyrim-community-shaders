@@ -111,7 +111,7 @@ renderer's (DCLF's) `dclf:<name>`, from `Diagnostics/TestHarness.cpp`:
 
 | Command                                                                | What it does                                                                                                                                    |
 | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dclf:pipeline=auto\|gpu\|cpu`, `dclf:cpu-batch=<lanes>`             | The values of `CS_DCLF_PIPELINE` and `CS_DCLF_CPU_BATCH` in a running game, from the next build point                                          |
+| `dclf:pipeline=auto\|gpu\|cpu`                                         | The value of `CS_DCLF_PIPELINE` in a running game, from the next build point                                                                    |
 | `dclf:compat=0\|1`, `dclf:compat-report`, `dclf:foreign-write=<n>`     | The compatibility monitor, its report beside the log (`CommunityShaders-DCLF-Compat-<time>.txt`), and offenders to check it with                |
 | `dclf:tex-stats`, `dclf:tex-dump=<name>`                               | Texture streaming's totals in the log; every texture's state to `texture-<name>.tsv`                                                            |
 | `dclf:tex-distance=0\|1`, `dclf:tex-feedback=0\|1`                     | The demand's two sources                                                                                                                        |

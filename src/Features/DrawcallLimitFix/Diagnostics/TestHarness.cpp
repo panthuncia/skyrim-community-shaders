@@ -293,11 +293,6 @@ namespace DCLF
 					a_error = fmt::format("{}: not a pipeline (auto, gpu, cpu)", command);
 				return true;
 			}
-			// "dclf:cpu-batch=<lanes>" applies from the next snapshot.
-			if (const auto* lanes = ArgumentOf(command, "dclf:cpu-batch=")) {
-				SceneRenderer::Draws::SetBatchLanes(CountOf(lanes));
-				return true;
-			}
 			if (RunTextureStreamingCommand(command))
 				return true;
 			a_error = fmt::format("no DCLF command named '{}'", command);

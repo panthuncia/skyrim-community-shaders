@@ -24,7 +24,6 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
-#include <cstdlib>
 #include <cstring>
 
 namespace SceneRenderer::Draws
@@ -42,30 +41,12 @@ namespace SceneRenderer::Draws
 			                        RenderGraph::BufferRef{};
 		}
 
-		/** @brief A multiple of 8 within [8, 65528], since a lane index is 16 bits. */
-		std::uint32_t RoundedLanes(unsigned long a_lanes)
-		{
-			return std::max<std::uint32_t>(8, (static_cast<std::uint32_t>(std::min<unsigned long>(a_lanes, 65528)) + 7) & ~7u);
-		}
-
-		/** @brief Seeded from CS_DCLF_CPU_BATCH. */
-		std::atomic<std::uint32_t>& LiveLanes()
-		{
-			static std::atomic<std::uint32_t> lanes{ [] {
-				if (const auto& text = SwitchValue(Switch::CpuBatch); !text.empty())
-					if (const unsigned long parsed = std::strtoul(text.c_str(), nullptr, 10); parsed != 0)
-						return RoundedLanes(parsed);
-				return Direct::kDefaultBatchLanes;
-			}() };
-			return lanes;
-		}
-
 		/** @brief Builder thread. The set's few lanes are all movers. */
 		std::shared_ptr<Direct::ViewBatchSet> MakeForwardBatches(const ViewBatchInputs& a_in, std::vector<DrawSequence>& a_sequences)
 		{
 			DCLF_ZONE("CS.DCLF.ViewBatches");
 			const RowBases rows = RowBasesOf(a_in);
-			auto set = NewSet(a_in, rows, BatchLanes());
+			auto set = NewSet(a_in, rows);
 			set->forwardOnly = true;
 			auto& scratch = BuilderScratch();
 			for (auto& lanes : scratch.lanes)
@@ -82,14 +63,14 @@ namespace SceneRenderer::Draws
 			std::size_t batches = 0;
 			for (std::size_t v = 0; v < Direct::kViewTypes; ++v) {
 				SortList(scratch.lanes[v], set->buckets[v], bucketOf);
-				batches += (scratch.lanes[v].size() + set->lanes - 1) / set->lanes;
+				batches += (scratch.lanes[v].size() + Direct::kBatchLanes - 1) / Direct::kBatchLanes;
 			}
 			// Not zeroed, since nothing past a batch's count is read.
-			const std::size_t batchBytes = std::size_t(set->lanes) * kLaneBytes;
+			const std::size_t batchBytes = std::size_t(Direct::kBatchLanes) * kLaneBytes;
 			set->storage = StoragePool::Get().Take(batches * batchBytes);
 			std::size_t next = 0;
 			for (std::size_t v = 0; v < Direct::kViewTypes; ++v) {
-				LayOutLanes(scratch.lanes[v], static_cast<std::uint32_t>(v), set->lanes, set->storage.get() + next * batchBytes, 0, set->lists[v], *a_in.tables, nullptr,
+				LayOutLanes(scratch.lanes[v], static_cast<std::uint32_t>(v), Direct::kBatchLanes, set->storage.get() + next * batchBytes, 0, set->lists[v], *a_in.tables, nullptr,
 					set->moverLanes);
 				next += set->lists[v].size();
 			}
@@ -127,16 +108,6 @@ namespace SceneRenderer::Draws
 			const std::shared_ptr<ViewBatchBuilder::Pending>& a_pending);
 	}
 
-	std::uint32_t BatchLanes()
-	{
-		return LiveLanes().load(std::memory_order_relaxed);
-	}
-
-	void SetBatchLanes(std::uint32_t a_lanes)
-	{
-		LiveLanes().store(RoundedLanes(a_lanes), std::memory_order_relaxed);
-	}
-
 	ViewBatchBuilder::ViewBatchBuilder() = default;
 	ViewBatchBuilder::~ViewBatchBuilder() = default;
 
@@ -151,10 +122,9 @@ namespace SceneRenderer::Draws
 
 	bool ViewBatchBuilder::Ready(const ViewBatchInputs& a_in)
 	{
-		if (const std::uint32_t want = BatchLanes(); payload != a_in.payload || lanes != want || forwardOnly != a_in.forwardOnly) {
+		if (payload != a_in.payload || forwardOnly != a_in.forwardOnly) {
 			Reset();
 			payload = a_in.payload;
-			lanes = want;
 			forwardOnly = a_in.forwardOnly;
 		}
 		if (!a_in.payload || set || failed)

@@ -68,13 +68,6 @@ namespace SceneRenderer::Direct
 
 namespace SceneRenderer::Direct::detail
 {
-	namespace
-	{
-		// Lanes per cull job. Smaller batches are coalesced into a job.
-		constexpr std::size_t kJobLanes = 2048;
-
-	}
-
 	State& S()
 	{
 		static State state;
@@ -290,39 +283,36 @@ namespace SceneRenderer::Direct::detail
 	}
 
 	/** @brief Returns whether the caller is to report the frame's visibility (DiffVisibility) once the draws are handed on. */
-	bool CullJob(FrameSlot& a_slot, SiteRun& a_run, SiteView& a_view, const CullFrame& a_frame, std::size_t a_first, std::size_t a_end)
+	bool CullJob(FrameSlot& a_slot, SiteRun& a_run, SiteView& a_view, const CullFrame& a_frame, std::size_t a_batch)
 	{
 		DCLF_ZONE("CS.DCLF.Cpu.Cull");
 		[[maybe_unused]] const auto viewName = CpuViewName(static_cast<std::size_t>(a_view.type));
 		ZoneText(viewName.data(), viewName.size());
 		const auto start = Clock::now();
 		auto& arena = WorkerOf(a_slot);
-		const auto& list = *a_view.list;
+		const auto& batch = (*a_view.list)[a_batch];
 		const std::uint32_t parity = static_cast<std::uint32_t>(LiveParity(a_frame.frameValuesSeq));
 		const bool depthMain = a_run.site == Site::Depth && a_view.type == ViewType::Main && !a_view.focusMark;
 		const auto& bindings = a_view.bindings ? *a_view.bindings : a_run.bindings;
 		bool lastStamps = false;
-		for (std::size_t i = a_first; i < a_end; ++i) {
-			const auto& batch = list[i];
-			const CulledBatch* culled = nullptr;
-			if (a_view.colourWords) {
-				const CulledBatch* depth = i < a_slot.mainDepthCount ? a_slot.mainDepth[i].load(std::memory_order_acquire) : nullptr;
-				if (!depth) {
-					depth = &CullBatch(batch, parity, a_view.mainView, a_frame, arena);
-					lastStamps |= LastStamps(a_view.mainView, a_frame);
-				}
-				culled = &ColourObjectWords(*depth, a_view.view, a_frame, arena);
-			} else {
-				culled = &CullBatch(batch, parity, a_view.view, a_frame, arena);
-				lastStamps |= LastStamps(a_view.view, a_frame);
+		const CulledBatch* culled = nullptr;
+		if (a_view.colourWords) {
+			const CulledBatch* depth = a_batch < a_slot.mainDepthCount ? a_slot.mainDepth[a_batch].load(std::memory_order_acquire) : nullptr;
+			if (!depth) {
+				depth = &CullBatch(batch, parity, a_view.mainView, a_frame, arena);
+				lastStamps = LastStamps(a_view.mainView, a_frame);
 			}
-			auto* out = FinishCulled(a_slot, a_run, a_view, arena, *culled, bindings);
-			if (depthMain && i < a_slot.mainDepthCount)
-				a_slot.mainDepth[i].store(out, std::memory_order_release);
-			a_view.queue->Push(out);
+			culled = &ColourObjectWords(*depth, a_view.view, a_frame, arena);
+		} else {
+			culled = &CullBatch(batch, parity, a_view.view, a_frame, arena);
+			lastStamps = LastStamps(a_view.view, a_frame);
 		}
+		auto* out = FinishCulled(a_slot, a_run, a_view, arena, *culled, bindings);
+		if (depthMain && a_batch < a_slot.mainDepthCount)
+			a_slot.mainDepth[a_batch].store(out, std::memory_order_release);
+		a_view.queue->Push(out);
 		Add(a_slot.counters.cullUs[static_cast<std::size_t>(a_view.type)], MicrosecondsSince(start));
-		if (depthMain && a_slot.mainDepthPending.fetch_sub(static_cast<std::uint32_t>(a_end - a_first), std::memory_order_acq_rel) == a_end - a_first)
+		if (depthMain && a_slot.mainDepthPending.fetch_sub(1, std::memory_order_acq_rel) == 1)
 			ArriveColour(a_slot);
 		return lastStamps;
 	}
@@ -385,18 +375,16 @@ namespace SceneRenderer::Direct::detail
 	{
 		DCLF_ZONE("CS.DCLF.Cpu.DispatchCulls");
 		const std::size_t count = a_view.list->size();
-		const std::size_t jobBatches = std::max<std::size_t>(1, kJobLanes / a_slot.set->lanes);
-		a_view.cullJobs.store(static_cast<std::uint32_t>((count + jobBatches - 1) / jobBatches), std::memory_order_release);
+		a_view.cullJobs.store(static_cast<std::uint32_t>(count), std::memory_order_release);
 		if (!count) {
 			if (a_view.stageBindings)
 				DispatchSlotJob(a_slot, "dclf cpu forward sort", "forward sort", [slot = &a_slot, run = &a_run, view = &a_view] { StageView(*slot, *run, *view); });
 			else
 				a_view.drawable->Arrive();
 		}
-		for (std::size_t first = 0; first < count; first += jobBatches) {
-			const std::size_t end = std::min(count, first + jobBatches);
-			DispatchSlotJob(a_slot, "dclf cpu cull", "cull", [slot = &a_slot, run = &a_run, view = &a_view, frame = a_frame, first, end] {
-				const bool lastStamps = CullJob(*slot, *run, *view, *frame, first, end);
+		for (std::size_t batch = 0; batch < count; ++batch) {
+			DispatchSlotJob(a_slot, "dclf cpu cull", "cull", [slot = &a_slot, run = &a_run, view = &a_view, frame = a_frame, batch] {
+				const bool lastStamps = CullJob(*slot, *run, *view, *frame, batch);
 				// The last cull job of a staged view sorts it here. The frame's sort rows were filled before its culls began.
 				if (view->cullJobs.fetch_sub(1, std::memory_order_acq_rel) == 1) {
 					if (view->stageBindings)
