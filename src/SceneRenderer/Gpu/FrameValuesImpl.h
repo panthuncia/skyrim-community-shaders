@@ -309,8 +309,6 @@ namespace SceneRenderer
 			kDrawnPrevious,    // a continued object
 			kSampledPrevious,  // a new object, or LOD
 		};
-		// By slot, for the rows the sampling job writes. Staging moves them out and clears them.
-		std::vector<std::uint8_t> rowPrevious;
 		// The clock a row's values step on, for the presentation blend. Without one the row draws its newest value. First-person rows blend in
 		// the first-person camera's space, and the player's third-person rows take the render's body turn.
 		enum RowClock : std::uint8_t
@@ -333,8 +331,6 @@ namespace SceneRenderer
 			constexpr RE::FormID kPlayer = 0x14;
 			return RowClockOf(a_record.clock) | (a_record.formID == kPlayer ? kPlayerBody : 0);
 		}
-		// Beside rowPrevious.
-		std::vector<std::uint8_t> rowClock;
 		/** @brief The turn of a row under billboards, and the palette block it turns too. */
 		struct RowTurn
 		{
@@ -347,8 +343,15 @@ namespace SceneRenderer
 				turn(std::move(a_turn)), block(turn && a_rows && PlacementRows::TurnPaletteRows(*turn) == a_rows ? a_offset : kNoObjectSlot) {}
 			bool operator==(const RowTurn& a_other) const { return block == a_other.block && PlacementRows::SameTurn(turn, a_other.turn); }
 		};
-		// By slot. A row with a turn holds the unturned values.
-		std::vector<RowTurn> rowTurn;
+		/** @brief What a slot's ticket says beside its sampled row. */
+		struct SlotSample
+		{
+			// Of this job's write. Staging clears both.
+			RowPrevious previous = kKeepPrevious;
+			std::uint8_t clock = kNoClock;
+			RowTurn turn;  // kept. A row with a turn holds the unturned values.
+		};
+		std::vector<SlotSample> slotSamples;
 		std::vector<ScenePublish::SampledWrite> rowWrite;  // by slot: the placement last sampled
 		static constexpr std::uint32_t kNotStaged = ~0u;
 		struct StagedBlock
@@ -889,9 +892,7 @@ namespace SceneRenderer
 		{
 			std::vector<BindlessPlacement>& out;
 			std::vector<PaletteRow>& paletteOut;
-			std::vector<std::uint8_t>& rowPrevious;
-			std::vector<std::uint8_t>& rowClock;
-			std::vector<RowTurn>& rowTurn;
+			std::vector<SlotSample>& samples;
 			std::vector<ScenePublish::SampledWrite>& rowWrite;
 			const void* hiddenRoot = nullptr;  // the rows under it are hidden
 			const WriterPublish::ActorTable* actors = nullptr;
@@ -900,6 +901,17 @@ namespace SceneRenderer
 			// The skin partitions RaceMenu is copying. An item holding one checks its skin for a swap.
 			const ankerl::unordered_dense::set<const void*>* watched = nullptr;
 		};
+		/** @brief Writes a slot's row if it or its turn changed. A new owner's is written even when equal, so the drawn rows start anew. */
+		static bool WriteRow(const SampleOut& a_out, std::uint32_t a_slot, const BindlessPlacement& a_row, bool a_own, SlotSample a_sample)
+		{
+			auto& row = a_out.out[a_slot];
+			auto& sample = a_out.samples[a_slot];
+			if (a_own && std::memcmp(&row, &a_row, sizeof(row)) == 0 && sample.turn == a_sample.turn)
+				return false;
+			row = a_row;
+			sample = std::move(a_sample);
+			return true;
+		}
 		/**
 		 * @brief Writes a skin's palette block if it changed and lists it in a_blocks. A new owner's block is listed even when its rows match,
 		 * since the drawn rows can hold a class block's last expansion. Returns whether it listed the block.
@@ -945,6 +957,19 @@ namespace SceneRenderer
 		static void BeginPaletteRuns(const Job& a_job, const std::vector<Listed>& a_items, PaletteRuns& a_runs);
 		static void SampleChunk(const Job& a_job, const std::vector<Listed>& a_items, const PaletteRuns& a_runs, std::size_t a_begin, std::size_t a_end,
 			const SampleOut& a_out, Changed& a_mine);
+		/** @brief What an item's transform half is read from this time. */
+		struct RowSource
+		{
+			const float (*transform)[28] = nullptr;  // null: the slot keeps its last
+			PlacementRows::Turn turn;
+			std::uint8_t clock = kNoClock;  // for the presentation blend. A placement's row has none and draws its newest value.
+			bool drawnIsWorld = false, moving = false;
+			bool rests = false;  // the write the last sample took
+			const WriterPublish::ActorGeometry* actor = nullptr;
+			const WriterPublish::ActorRecord* record = nullptr;
+		};
+		/** @brief For a third-person item that no class places. */
+		static RowSource SourceOf(const Listed& a_listed, const SampleOut& a_out, Changed& a_mine);
 		static void SampleListed(const Listed& a_listed, const PaletteRuns& a_runs, const SampleOut& a_out, Changed& a_mine, ItemScratch& a_scratch);
 		static Deferred& Defer(const Listed& a_listed, std::uint32_t a_class, const Api::PaletteRowsItem& a_classItem, ItemScratch& a_scratch);
 		static void WriteDeferred(const Job& a_job, const PaletteRuns& a_runs, DeferredChunk& a_deferred);

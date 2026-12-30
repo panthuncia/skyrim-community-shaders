@@ -258,9 +258,7 @@ namespace SceneRenderer
 		GrowTo(palettes, 2ull * work.boneCapacity);  // current and previous
 		auto& out = rows.Mutable();
 		auto& paletteOut = palettes.Mutable();
-		Grow(rowPrevious, out.size(), kKeepPrevious);
-		Grow(rowClock, out.size(), kNoClock);
-		Grow(rowTurn, out.size());
+		Grow(slotSamples, out.size());
 		Grow(rowWrite, out.size());
 		TracyCZoneEnd(sBegin);
 		MarkDue(a_job);
@@ -316,7 +314,7 @@ namespace SceneRenderer
 		TracyCZoneN(sRoots0, "CS.DCLF.FV.S.MarkRootsAndRootView", true);
 		MarkSampledRoots();
 		const auto* simStep = a_job.sim.get();
-		const SampleOut sampleOut{ out, paletteOut, rowPrevious, rowClock, rowTurn, rowWrite, hiddenRoot, WriterPublish::ReadActors(simStep),
+		const SampleOut sampleOut{ out, paletteOut, slotSamples, rowWrite, hiddenRoot, WriterPublish::ReadActors(simStep),
 			WriterPublish::ReadObjects(simStep), *a_job.scene, &watchedPartitions };
 		ApplyRootViewSamples(a_job, sampleOut);
 		auto& changed = sampleChanged;
@@ -576,16 +574,10 @@ namespace SceneRenderer
 			const auto mode = claim.continued ? kDrawnPrevious : kSampledPrevious;
 			// The first-person skeleton steps with the main passes and blends in the first-person camera's space.
 			constexpr std::uint8_t clock = kMainClock | kFirstPersonRow;
-			const auto write = [&](std::uint32_t a_slot, const BindlessPlacement& a_row, const RowTurn& a_turn) {
-				if (claim.own && std::memcmp(&out[a_slot], &a_row, sizeof(a_row)) == 0 && a_out.rowTurn[a_slot] == a_turn)
-					return;
-				a_out.rowTurn[a_slot] = a_turn;
-				out[a_slot] = a_row;
-				a_out.rowPrevious[a_slot] = mode;
-				a_out.rowClock[a_slot] = clock;
-				rows.Mark(a_slot);
+			const auto write = [&](std::uint32_t a_slot, const BindlessPlacement& a_row, RowTurn a_turn) {
+				if (WriteRow(a_out, a_slot, a_row, claim.own, { mode, clock, std::move(a_turn) }))
+					rows.Mark(a_slot);
 			};
-			// A new owner's row is staged even when equal, so the drawn rows start anew.
 			write(sample.slot, row, RowTurn(sample.turn, sample.boneOffset, sample.boneRows));
 			if (hasLayer)
 				write(sample.layerSlot, layer, RowTurn(sample.turn, 0, 0));
@@ -731,145 +723,133 @@ namespace SceneRenderer
 		FinishDeferred(a_out, a_mine, *scratch.deferred);
 	}
 
+	FrameValues::Impl::RowSource FrameValues::Impl::SourceOf(const Listed& a_listed, const SampleOut& a_out, Changed& a_mine)
+	{
+		const auto& item = *a_listed.item;
+		RowSource source;
+		if (item.itemClass == Api::FrameValueItemClass::None) {
+			// A skin slot keyed before FrameValues listed it has no row in the record yet.
+			if (const auto* actor = a_out.actors ? a_out.actors->Find(item.geometry.get(), &source.record) : nullptr; actor && actor->rows) {
+				source.actor = actor;
+				source.transform = &actor->transform;
+				source.turn = actor->turn;
+				source.clock = source.record ? ActorClockOf(*source.record) : kNoClock;
+				source.drawnIsWorld = actor->drawnIsWorld;
+				source.moving = actor->moving;
+				return source;
+			}
+			if (const auto* object = a_out.objects ? a_out.objects->Find(item.geometry.get()) : nullptr) {
+				source.transform = &object->transform;
+				source.turn = object->turn;
+				source.clock = RowClockOf(object->clock);
+				source.drawnIsWorld = object->drawnIsWorld;
+				source.moving = object->moving;
+				return source;
+			}
+		}
+		const ScenePublish::Placement* placement = nullptr;
+		const auto state = a_out.scene.PlacementOf(item.geometry.get(), placement);
+		if (placement) {
+			// The same write again: the engine's next update copied its world to its previous world.
+			auto& last = a_out.rowWrite[item.slot];
+			if (!a_listed.own)
+				last = {};
+			source.rests = last.Rests(placement->write);
+			source.transform = &placement->transform;
+			source.turn = placement->turn;
+			source.drawnIsWorld = placement->drawnIsWorld;
+			source.moving = placement->moving && !source.rests;
+			return source;
+		}
+		// With no placement from the write hooks, the row keeps its owner's last transform (a new owner's draws nothing) and its next good sample
+		// starts anew. One the world update has not written yet (Pending) is not counted as a miss.
+		if (a_listed.own)
+			source.turn = a_out.samples[item.slot].turn.turn;
+		a_mine.unsampledSlots.push_back(item.slot);
+		if (state == ScenePublish::ChainState::Unknown)
+			Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::Placement, item.geometry.get(),
+				[&] { return Engine::LiveReads::Describe(item.geometry.get(), a_listed.mover ? "mover's placement" : "written item's placement"); });
+		return source;
+	}
+
 	void FrameValues::Impl::SampleListed(const Listed& a_listed, const PaletteRuns& a_runs, const SampleOut& a_out, Changed& a_mine, ItemScratch& a_scratch)
 	{
 		auto& out = a_out.out;
 		auto& row = a_scratch.row;
 		auto& layer = a_scratch.layer;
-		const auto& [itemPointer, palette, settles, mover, continued, paletteContinued, own, paletteOwn] = a_listed;
-		const auto& item = *itemPointer;
+		const auto& item = *a_listed.item;
+		const bool own = a_listed.own;
 		const auto paletteClass = static_cast<std::uint32_t>(item.itemClass);
-		const bool deferred = palette && paletteClass != 0 && paletteClass <= a_runs.size() && a_runs[paletteClass - 1].entry;
+		const bool deferred = a_listed.palette && paletteClass != 0 && paletteClass <= a_runs.size() && a_runs[paletteClass - 1].entry;
 		const Api::PaletteRowsItem* classItem = deferred ? &a_runs[paletteClass - 1].items[a_scratch.cursors[paletteClass - 1]++] : nullptr;
 		// Reads no engine memory and never settles.
 		const bool firstPerson = item.firstPerson;
-		bool changes = false;
-		// From a sample, not the slot's last or a class's.
-		bool sampled = false;
+		const bool hasLayer = !firstPerson && item.layerSlot != kNoObjectSlot && item.layerSlot < out.size();
 		bool hidden = false;  // under the ticket's hidden root
-		PlacementRows::Turn turn;
-		const WriterPublish::ActorRecord* record = nullptr;
-		const WriterPublish::ActorGeometry* published = a_out.actors && !firstPerson && paletteClass == 0 ? a_out.actors->Find(item.geometry.get(), &record) : nullptr;
-		// A skin slot keyed before FrameValues listed it has no row in the record yet.
-		if (published && !published->rows)
-			published = nullptr;
-		const WriterPublish::ObjectRecord* object = !published && a_out.objects && !firstPerson && paletteClass == 0 ? a_out.objects->Find(item.geometry.get()) : nullptr;
-		// For a row that no actor or object record carries.
-		const ScenePublish::Placement* placement = nullptr;
-		bool placementMoving = false;
-		ScenePublish::OtherHalf scene;
-		if (!firstPerson && !ComposeRow(a_out.scene, item, item.listedRoot.get(), mover ? ScenePublish::ReadKind::Mover : ScenePublish::ReadKind::Written,
-								mover ? "mover's other half" : "written item's other half", scene)) {
-			const bool lastLayer = own && item.layerSlot != kNoObjectSlot && item.layerSlot < out.size();
-			KeptOtherHalf(own ? &out[item.slot] : nullptr, lastLayer ? &out[item.layerSlot] : nullptr, scene);
-		}
+		RowSource source;
 		if (firstPerson) {
 			// Its class writes only the transform half, and the scene has no other half for it.
 			if (own)
 				row = out[item.slot];
 			else {
-				KeptOtherHalf(nullptr, nullptr, scene);
-				ItemFromLast(item, nullptr, scene, row, layer);
+				ScenePublish::OtherHalf none;
+				KeptOtherHalf(nullptr, nullptr, none);
+				ItemFromLast(item, nullptr, none, row, layer);
 			}
 		} else {
-			if (published) {
-				ItemFromRecords(item, published->transform, scene, row, layer);
-				turn = published->turn;
-				sampled = true;
-			} else if (object) {
-				ItemFromRecords(item, object->transform, scene, row, layer);
-				turn = object->turn;
-				sampled = true;
-			} else if (classItem)
+			ScenePublish::OtherHalf scene;
+			if (!ComposeRow(a_out.scene, item, item.listedRoot.get(), a_listed.mover ? ScenePublish::ReadKind::Mover : ScenePublish::ReadKind::Written,
+					a_listed.mover ? "mover's other half" : "written item's other half", scene))
+				KeptOtherHalf(own ? &out[item.slot] : nullptr, own && hasLayer ? &out[item.layerSlot] : nullptr, scene);
+			if (!classItem)
+				source = SourceOf(a_listed, a_out, a_mine);
+			if (source.transform)
+				ItemFromRecords(item, *source.transform, scene, row, layer);
+			else
 				ItemFromLast(item, own ? &out[item.slot] : nullptr, scene, row, layer);
-			else {
-				// With no placement from the write hooks, the row keeps its owner's last transform (a new owner's draws nothing) and its next good sample
-				// starts anew. One the world update has not written yet (Pending) is not counted as a miss.
-				const auto state = a_out.scene.PlacementOf(item.geometry.get(), placement);
-				if (placement) {
-					ItemFromRecords(item, placement->transform, scene, row, layer);
-					turn = placement->turn;
-					sampled = true;
-					// The same write again: the engine's next update copied its world to its previous world.
-					auto& last = a_out.rowWrite[item.slot];
-					if (!own)
-						last = {};
-					const bool rests = last.Rests(placement->write);
-					placementMoving = placement->moving && !rests;
-					if (rests)
-						ClearMotion(row, layer);
-				} else {
-					ItemFromLast(item, own ? &out[item.slot] : nullptr, scene, row, layer);
-					if (own)
-						turn = a_out.rowTurn[item.slot].turn;
-					a_mine.unsampledSlots.push_back(item.slot);
-					if (state == ScenePublish::ChainState::Unknown)
-						Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::Placement, item.geometry.get(),
-							[&] { return Engine::LiveReads::Describe(item.geometry.get(), mover ? "mover's placement" : "written item's placement"); });
-				}
-			}
 			hidden = a_out.hiddenRoot && Under(*item.geometry, a_out.hiddenRoot);
 			if (hidden) {
 				HideRow(row);
 				HideRow(layer);
 			}
 			// A new owner's first sample has no motion. The engine's previous transform is the origin for fresh 3D.
-			if (!continued && sampled)
+			if (source.transform && (source.rests || !a_listed.continued))
 				ClearMotion(row, layer);
 		}
-		// The drawn rows take the previous transform the last render drew, so a repeated snapshot draws without motion and a render after skipped
-		// updates moves from what was really drawn. LOD keeps its current transform. The sampled row keeps the engine's, which settling compares.
-		const bool lodPrevious = published ? published->drawnIsWorld :
-		                         object    ? object->drawnIsWorld :
-		                         placement ? placement->drawnIsWorld :
-		                                     false;
-		// A row that keeps its last sample too: that sample's own previous transform is an old step.
-		const bool drawnPrevious = sampled ? continued && !lodPrevious : own && !firstPerson && !classItem;
-		const auto mode = drawnPrevious ? kDrawnPrevious : kSampledPrevious;
-		// For the presentation blend. A row with no actor or object record has none and draws its newest value.
-		const std::uint8_t clock = published && record ? ActorClockOf(*record) : object ? RowClockOf(object->clock) :
-		                                                                                  kNoClock;
-		const bool moving = published ? published->moving :
-		                    object    ? object->moving :
-		                    placement ? placementMoving :
-		                                false;
-		if (settles && !firstPerson && moving)
+		if (a_listed.settles && source.moving)
 			a_mine.settling.push_back(&item);
-		const RowTurn slotTurn(turn, item.boneOffset, item.boneRows), layerTurn(turn, 0, 0);
+		// The drawn rows take the previous transform the last render drew, so a repeated snapshot draws without motion and a render after skipped
+		// updates moves from what was really drawn. That goes for a row that keeps its last sample too: the sample's own previous transform is an
+		// old step. LOD keeps its current transform. The sampled row keeps the engine's previous, which settling compares.
+		const bool drawnPrevious = source.transform ? a_listed.continued && !source.drawnIsWorld : own && !firstPerson && !classItem;
+		const auto mode = drawnPrevious ? kDrawnPrevious : kSampledPrevious;
+		bool changes = false;
+		const auto write = [&](std::uint32_t a_slot, const BindlessPlacement& a_row, RowTurn a_turn) {
+			if (WriteRow(a_out, a_slot, a_row, own, { mode, source.clock, std::move(a_turn) })) {
+				a_mine.slots.push_back(a_slot);
+				changes = true;
+			}
+		};
 		// Its row waits for its class's write.
 		Deferred* waiting = classItem ? &Defer(a_listed, paletteClass - 1, *classItem, a_scratch) : nullptr;
 		if (waiting) {
 			waiting->row = row;
 			waiting->hidden = hidden;
 			waiting->slotsAt = a_mine.slots.size();
-		} else if (!own || std::memcmp(&out[item.slot], &row, sizeof(row)) != 0 || (!firstPerson && a_out.rowTurn[item.slot] != slotTurn)) {
-			// A new owner's row is staged even when equal, so the drawn rows start anew.
-			out[item.slot] = row;
-			a_out.rowPrevious[item.slot] = mode;
-			a_out.rowClock[item.slot] = firstPerson ? kNoClock : clock;
-			if (!firstPerson)
-				a_out.rowTurn[item.slot] = slotTurn;
-			a_mine.slots.push_back(item.slot);
-			changes = true;
-		}
-		if (!firstPerson && item.layerSlot != kNoObjectSlot && item.layerSlot < out.size() && (!own || std::memcmp(&out[item.layerSlot], &layer, sizeof(layer)) != 0 || a_out.rowTurn[item.layerSlot] != layerTurn)) {
-			out[item.layerSlot] = layer;
-			a_out.rowPrevious[item.layerSlot] = mode;
-			a_out.rowClock[item.layerSlot] = clock;
-			a_out.rowTurn[item.layerSlot] = layerTurn;
-			a_mine.slots.push_back(item.layerSlot);
-			changes = true;
-		}
+		} else
+			write(item.slot, row, RowTurn(source.turn, item.boneOffset, item.boneRows));
+		if (hasLayer)
+			write(item.layerSlot, layer, RowTurn(source.turn, 0, 0));
 		if (waiting) {
 			waiting->layerChanged = changes;
 			waiting->paletteRunsAt = a_mine.paletteRuns.size();
 			waiting->owedAt = a_mine.owed.size();
 			return;
 		}
-		if (palette && SamplePalette(item, paletteContinued, paletteOwn, a_out, a_mine, published, record))
+		if (a_listed.palette && SamplePalette(item, a_listed.paletteContinued, a_listed.paletteOwn, a_out, a_mine, source.actor, source.record))
 			changes = true;
 		// Until a sample changes nothing, so the previous world and palette settle after motion stops.
-		if (mover && changes)
+		if (a_listed.mover && changes)
 			a_mine.owed.push_back(item.geometry.get());
 	}
 
@@ -920,7 +900,6 @@ namespace SceneRenderer
 	// In reverse, so inserting at a later place leaves earlier ones unchanged.
 	void FrameValues::Impl::FinishDeferred(const SampleOut& a_out, Changed& a_mine, DeferredChunk& a_deferred)
 	{
-		auto& out = a_out.out;
 		auto& paletteOut = a_out.paletteOut;
 		for (std::uint32_t k = a_deferred.count; k-- > 0;) {
 			auto& deferred = a_deferred.items[k];
@@ -938,14 +917,10 @@ namespace SceneRenderer
 			bool changes = deferred.layerChanged;
 			// Relative to its sample's eye, so it is staged with every sample: the eye moves while the row stays.
 			const bool anchored = item.firstPerson && write.placed;
-			const bool differs = std::memcmp(&out[item.slot], &row, sizeof(row)) != 0;
-			if (differs || anchored || !deferred.listed->own) {
-				out[item.slot] = row;
-				a_out.rowPrevious[item.slot] = kSampledPrevious;
-				a_out.rowClock[item.slot] = anchored ? kMainClock | kFirstPersonRow | (write.blends ? 0 : kNewestOnly) : kNoClock;
-				a_out.rowTurn[item.slot] = {};
+			const std::uint8_t clock = anchored ? kMainClock | kFirstPersonRow | (write.blends ? 0 : kNewestOnly) : kNoClock;
+			if (WriteRow(a_out, item.slot, row, deferred.listed->own && !anchored, { kSampledPrevious, clock, {} })) {
 				a_mine.slots.insert(a_mine.slots.begin() + static_cast<std::ptrdiff_t>(deferred.slotsAt), item.slot);
-				changes |= differs;
+				changes = true;
 			}
 			// A block whose write handed a copy is expanded by every render's upload. A write that could have and did not drops the block's earlier
 			// copy, and its rows are staged even when equal: the drawn rows hold the last expansion.

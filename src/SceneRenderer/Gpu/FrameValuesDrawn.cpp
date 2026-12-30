@@ -189,14 +189,11 @@ namespace SceneRenderer
 		next.rowClocks.reserve(next.rows.Size());
 		for (const auto& [first, count] : next.rowRuns)
 			for (std::uint32_t slot = first; slot < first + count; ++slot) {
-				next.rowModes.push_back(slot < rowPrevious.size() ? static_cast<RowPrevious>(rowPrevious[slot]) : kSampledPrevious);
-				next.rowClocks.push_back(slot < rowClock.size() ? rowClock[slot] : kNoClock);
-				if (slot < rowTurn.size() && rowTurn[slot].turn)
-					next.turns.emplace_back(slot, rowTurn[slot]);
-				if (slot < rowPrevious.size())
-					rowPrevious[slot] = kKeepPrevious;
-				if (slot < rowClock.size())
-					rowClock[slot] = kNoClock;
+				auto& sample = slotSamples[slot];
+				next.rowModes.push_back(std::exchange(sample.previous, kKeepPrevious));
+				next.rowClocks.push_back(std::exchange(sample.clock, kNoClock));
+				if (sample.turn.turn)
+					next.turns.emplace_back(slot, sample.turn);
 			}
 		StageBlocks(next);
 		stagedPaletteRows = next.paletteCount;

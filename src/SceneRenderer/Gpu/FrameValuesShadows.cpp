@@ -32,9 +32,9 @@ namespace SceneRenderer
 			if (item.firstPerson)
 				continue;
 			const auto add = [&](std::uint32_t a_slot) {
-				if (a_slot >= rowClock.size())
+				if (a_slot >= slotSamples.size())
 					return;
-				std::uint8_t clock = rowClock[a_slot];
+				std::uint8_t clock = slotSamples[a_slot].clock;
 				const auto block = item.boneRows ? posed.find(PaletteRowsOf(item.boneOffset, item.boneRows).current) : posed.end();
 				if (block != posed.end())
 					clock |= block->second;
