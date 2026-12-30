@@ -13,7 +13,7 @@
 #include "../../RenderGraph/RenderGraphRuntime.h"
 #include "../../State.h"
 #include "../../Utils/Game.h"
-#include "../../Utils/RefusalLog.h"
+#include "../../Utils/Logging.h"
 #include "../Upscaling.h"
 #include "UpscalerMemory.h"
 #include "UpscalingPasses.h"
@@ -65,18 +65,20 @@ namespace
 	}
 
 	/** @brief What was logged about an upscaler's refused frames. Never destroyed: a late recording may use it while the process ends. */
-	Util::RefusalLog& Refusals(UpscalerMemory::Kind a_kind)
+	Util::ReasonLog& Refusals(UpscalerMemory::Kind a_kind)
 	{
-		static auto* logs = new std::array<Util::RefusalLog, static_cast<std::size_t>(UpscalerMemory::Kind::Count)>;
+		using Kind = UpscalerMemory::Kind;
+		constexpr auto logOf = [](Kind a_of) {
+			return Util::ReasonLog(fmt::format("[Streamline] {}: frames have no newly upscaled picture while this lasts", SdkOf(a_of).name), spdlog::level::err);
+		};
+		static auto* logs = new std::array<Util::ReasonLog, static_cast<std::size_t>(Kind::Count)>{ logOf(Kind::DLSS), logOf(Kind::FSR), logOf(Kind::XeSS) };
 		return (*logs)[static_cast<std::size_t>(a_kind)];
 	}
 
 	/** @brief A driver or a card that cannot run an upscaler fails in every frame, so each cause is logged once. */
 	void NoteRefused(UpscalerMemory::Kind a_kind, const char* a_call, sl::Result a_result)
 	{
-		const auto cause = fmt::format("{} failed (result {})", a_call, static_cast<int>(a_result));
-		if (Refusals(a_kind).Refused(cause))
-			logger::error("[Streamline] {}: {}. Frames have no newly upscaled picture while this lasts (logged once)", SdkOf(a_kind).name, cause);
+		Refusals(a_kind).Report(fmt::format("{} failed (result {})", a_call, static_cast<int>(a_result)));
 	}
 
 	/** @brief Frees what an upscaler made for its viewport. Frame generation's plugins have features of their own, which this leaves alone. */
@@ -316,7 +318,7 @@ namespace StreamlineDetail
 				NoteRefused(a_kind, "slEvaluateFeature", evalRes);
 				return false;
 			}
-			if (const auto refused = Refusals(a_kind).Accepted())
+			if (const auto refused = Refusals(a_kind).Recovered())
 				logger::info("[Streamline] {} works again after {} refused frames", SdkOf(a_kind).name, refused);
 			if (reset)
 				reset->Served();
