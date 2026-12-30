@@ -2,25 +2,25 @@
 # An effect that is there in the first shot must still be there in the last. Compose it: native-vulkan+fp-cast.
 extends = ["fp-spells"]
 steps = """
-world-ready  pin SkyrimClear 13
+# At night: in sunlight the effects are too faint to judge.
+world-ready  pin SkyrimClear 0
+# pin switches the game's AI off. The game then stops updating the player's caster and a held spell ends within a second or so: on again.
++1           console tai
 +1           moveto 32216 -16692 -4446 look 0 200
 +30          pov first
 +1           console player.setangle x 10
 +0           [wait=elapsed wait_s=2] cast 12fcd,right,5
 +0           [wait=elapsed wait_s=2] shot flames-a
-+0           [wait=elapsed wait_s=1] shot flames-b
-+0           [wait=elapsed wait_s=2] shot flames-c
++0           [wait=elapsed wait_s=3] shot flames-b
 +0           [wait=elapsed wait_s=3] cast 2b96b,right,5
 +0           [wait=elapsed wait_s=2] shot frost-a
-+0           [wait=elapsed wait_s=1] shot frost-b
-+0           [wait=elapsed wait_s=2] shot frost-c
++0           [wait=elapsed wait_s=3] shot frost-b
 +0           [wait=elapsed wait_s=3] cast 12fcc,right,5
 +0           [wait=elapsed wait_s=2] shot heal-a
-+0           [wait=elapsed wait_s=1] shot heal-b
-+0           [wait=elapsed wait_s=2] shot heal-c
++0           [wait=elapsed wait_s=3] shot heal-b
 +60          exit
 """
 
 [expect]
 reach = "world-ready"
-shots = ["flames-a", "flames-b", "flames-c", "frost-a", "frost-b", "frost-c", "heal-a", "heal-b", "heal-c"]
+shots = ["flames-a", "flames-b", "frost-a", "frost-b", "heal-a", "heal-b"]
