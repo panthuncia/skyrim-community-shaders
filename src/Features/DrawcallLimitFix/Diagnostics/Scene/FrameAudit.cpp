@@ -4,7 +4,7 @@
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneTreeQueries.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "TextureStreaming/Streamer.h"

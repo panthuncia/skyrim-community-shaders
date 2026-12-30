@@ -17,7 +17,7 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneTable.h"
 #include "Snapshot/ShadowCameras.h"
 #include "Utils/Switches.h"
 

@@ -3,7 +3,7 @@
 
 #include "EnginePorts/CodeCheck.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneTreeQueries.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

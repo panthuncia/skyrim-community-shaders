@@ -5,7 +5,7 @@
 #include "EnginePorts/CodeCheck.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneTreeQueries.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Payload/Geometry.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"

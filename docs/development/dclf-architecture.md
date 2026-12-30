@@ -371,7 +371,7 @@ rows that features register.
 ### The scene index
 
 FrameValues' jobs do not read the engine either. The write hooks also log each value they see: placements, bounds, fades, shading inputs. One serial lane, the **composer**, makes two things from
-the logs (`SceneRenderer/Gpu/ScenePublish.h`):
+the logs (`SceneRenderer/Gpu/SceneTable.h`; the hooks' side is `ScenePublish.h` and `SceneValueLane.h`):
 
 - **The scene table**: the values as of one point, a **cut**. The main thread sends a cut when it has adopted what the sampling job's plans name. A job works on one table,
   so two rows of a job cannot see two states of a node.

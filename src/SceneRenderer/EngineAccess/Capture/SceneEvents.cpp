@@ -14,6 +14,7 @@
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneValueLane.h"
 #include "SceneRenderer/Gpu/TexcoordWrites.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Observe/Hooks.h"
@@ -84,7 +85,7 @@ namespace SceneRenderer::Scene
 			if (IsPre(a_event))
 				std::memcpy(a_scratch, colour, sizeof(RE::NiColor));
 			else if (std::memcmp(a_scratch, colour, sizeof(RE::NiColor)) != 0) {
-				ScenePublish::PublishEmittance(colour);
+				ScenePublish::ValueLane::PublishEmittance(colour);
 				emittanceEvents.Push(colour);
 			}
 		}
@@ -99,7 +100,7 @@ namespace SceneRenderer::Scene
 			thread_local std::vector<const RE::NiColor*> changed;
 			if (!IsPre(a_event)) {
 				for (const auto* colour : changed) {
-					ScenePublish::PublishEmittance(colour);
+					ScenePublish::ValueLane::PublishEmittance(colour);
 					emittanceEvents.Push(colour);
 				}
 				changed.clear();
@@ -141,7 +142,7 @@ namespace SceneRenderer::Scene
 			const auto port = static_cast<std::uint8_t>(a_scratch[3]);
 			const auto emissiveOf = port ? Extensions::MaterialPorts()[port].emissiveOf : nullptr;
 			if (property && property->emissiveColor != before) {
-				ScenePublish::PublishShading(property);
+				ScenePublish::ValueLane::PublishShading(property);
 				PushPropertyChange(property, SceneCapture::PropertyRecord::kEmissive);
 			} else if (emissiveOf && emissiveOf(*shaderProperty) != before) {
 				PushPropertyChange(shaderProperty, SceneCapture::PropertyRecord::kEmissive);
@@ -401,7 +402,7 @@ namespace SceneRenderer::Scene
 		void OnPropertiesSetFlag(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			if (auto* geometry = GeometryArg(a_event, 0)) {
-				ScenePublish::PublishShading(geometry->GetGeometryRuntimeData().shaderProperty.get());
+				ScenePublish::ValueLane::PublishShading(geometry->GetGeometryRuntimeData().shaderProperty.get());
 				PushPropertyUpdate(geometry->GetGeometryRuntimeData().shaderProperty.get(),
 					SceneCapture::PropertyRecord::kFlags | SceneCapture::PropertyRecord::kMaterialOther);
 			}
@@ -439,7 +440,7 @@ namespace SceneRenderer::Scene
 			}
 			// Non-member records shade with these.
 			if (Bits(property->specularLODFade) != a_scratch[0] || Bits(property->envmapLODFade) != a_scratch[1] || Bits(property->alpha) != a_scratch[2]) {
-				ScenePublish::PublishShading(property);
+				ScenePublish::ValueLane::PublishShading(property);
 				lodFadeEvents.Push(property);
 			}
 			if (Bits(property->alpha) != a_scratch[2])
@@ -456,7 +457,7 @@ namespace SceneRenderer::Scene
 			}
 			if (Bits(property->alpha) == a_scratch[0])
 				return;
-			ScenePublish::PublishShading(property);
+			ScenePublish::ValueLane::PublishShading(property);
 			lodFadeEvents.Push(property);
 		}
 
@@ -467,7 +468,7 @@ namespace SceneRenderer::Scene
 			if (IsPre(a_event))
 				a_scratch[0] = property->flags.underlying();
 			else if (property->flags.underlying() != a_scratch[0]) {
-				ScenePublish::PublishShading(property);
+				ScenePublish::ValueLane::PublishShading(property);
 				// The glints follow kVertexLighting.
 				PushPropertyChange(property, SceneCapture::PropertyRecord::kFlags | SceneCapture::PropertyRecord::kMaterialOther);
 				MaterialWrites::NoteSetterWrite(property, nullptr);
@@ -487,7 +488,7 @@ namespace SceneRenderer::Scene
 				SceneCapture::HoldSequence("a material swap's capture", nullptr, [&] {
 					if (SceneCapture::CapturesMaterial(*property))
 						MaterialPort::PushCaptureOf(*property, property->material);
-					ScenePublish::PublishShading(property);
+					ScenePublish::ValueLane::PublishShading(property);
 					PushPropertyChange(property, SceneCapture::PropertyRecord::kMaterial | SceneCapture::PropertyRecord::kMaterialAlpha |
 													 SceneCapture::PropertyRecord::kMaterialOther);
 				});
@@ -504,7 +505,7 @@ namespace SceneRenderer::Scene
 			if (IsPre(a_event))
 				a_scratch[0] = Bits(material ? material->materialAlpha : 0.0f);
 			else if (material && Bits(material->materialAlpha) != a_scratch[0]) {
-				ScenePublish::PublishShading(property);
+				ScenePublish::ValueLane::PublishShading(property);
 				PushPropertyChange(property, SceneCapture::PropertyRecord::kMaterialAlpha);
 			}
 		}
@@ -558,7 +559,7 @@ namespace SceneRenderer::Scene
 					MaterialWrites::NoteWritten(a_property->material);
 					MaterialWrites::NoteShading(a_property);
 				}
-				ScenePublish::PublishShading(a_property);
+				ScenePublish::ValueLane::PublishShading(a_property);
 				PushPropertyChange(a_property, (1u << SceneCapture::PropertyRecord::kFieldCount) - 1);
 			});
 		}

@@ -6,7 +6,7 @@
 #include <functional>
 
 /**
-* The scene tree in the plugin. Hooks send it messages, the composer's lane (ScenePublish.cpp) owns it, and any thread reads its versions.
+* The scene tree in the plugin. Hooks send it messages, the composer's lane (SceneTable.cpp) owns it, and any thread reads its versions.
 */
 namespace SceneRenderer::ScenePublish
 {

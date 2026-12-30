@@ -7,7 +7,7 @@
 
 #	include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #	include "SceneRenderer/EngineAccess/Lifetime.h"
-#	include "SceneRenderer/Gpu/ScenePublish.h"
+#	include "SceneRenderer/Gpu/SceneTable.h"
 #	include "SceneRenderer/Gpu/WriterPublish.h"
 #	include "Snapshot/Holders.h"
 

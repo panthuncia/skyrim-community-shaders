@@ -1,5 +1,6 @@
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
+#include "SceneRenderer/Gpu/SceneValueLane.h"
 #include "Snapshot/Holders.h"
 #include "Utils/ThreadSide.h"
 
@@ -145,7 +146,7 @@ namespace SceneRenderer
 	{
 		MakeRegistered();
 		WriterPublish::SetTransformSampler(&SampleTransformPublished);
-		ScenePublish::SetPlacementSampler(&SampleTransformPublished);
+		ScenePublish::ValueLane::SetSampler(&SampleTransformPublished);
 	}
 
 	void FrameValues::Impl::WaitTurn(std::uint64_t a_chain)

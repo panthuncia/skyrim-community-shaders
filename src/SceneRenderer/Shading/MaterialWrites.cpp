@@ -8,7 +8,7 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneValueLane.h"
 #include "SceneRenderer/Shading/FollowedWrites.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "Simulation/Lane/Lane.h"
@@ -31,8 +31,8 @@ namespace SceneRenderer::MaterialWrites
 		/** @brief In a write hook. The scene record takes the inputs before the sample is queued, and the material's alpha for the forward sort. */
 		void QueueShading(const RE::BSShaderProperty* a_property)
 		{
-			ScenePublish::PublishShading(a_property);
-			ScenePublish::NoteMaterialAlpha(*a_property);
+			ScenePublish::ValueLane::PublishShading(a_property);
+			ScenePublish::ValueLane::PublishMaterialAlpha(*a_property);
 			ShadingQueue().Push(a_property);
 		}
 

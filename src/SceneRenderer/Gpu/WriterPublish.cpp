@@ -11,6 +11,7 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneValueLane.h"
 #include "SceneRenderer/Gpu/TexcoordWrites.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 
@@ -634,7 +635,7 @@ namespace SceneRenderer::WriterPublish
 				for (auto* actor : t_moved)
 					Publish(actor, ActorSource::Republish);
 				// It moves placed objects too, where a plugin asks it to: banners, curtains.
-				ScenePublish::PublishPhysicsSkins();
+				ScenePublish::ValueLane::PublishPhysicsSkins();
 			}
 
 			// Actors whose body ran inside the tail writer's span on this thread. They publish at its end (Lane::SetAfterWriter), so the main thread's

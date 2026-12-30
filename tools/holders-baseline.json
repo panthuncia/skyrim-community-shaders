@@ -23,7 +23,7 @@
   "src/SceneRenderer/EngineAccess/Capture/SceneEvents.h": 1,
   "src/SceneRenderer/EngineAccess/Capture/SceneTracker.h": 3,
   "src/SceneRenderer/Gpu/FrameValuesImpl.h": 1,
-  "src/SceneRenderer/Gpu/ScenePublish.h": 2,
+  "src/SceneRenderer/Gpu/SceneTable.h": 2,
   "src/SceneRenderer/Gpu/SceneTreeLane.cpp": 1,
   "src/SceneRenderer/Gpu/WriterPublish.cpp": 1,
   "src/SceneRenderer/LatePoses/LatePoseOverrides.cpp": 3,
