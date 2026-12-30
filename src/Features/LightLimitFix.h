@@ -534,7 +534,7 @@ struct LightLimitFix : OverlayFeature
 		CS::Setting<bool> EnableParticleLights = true;
 		CS::Setting<bool> EnableParticleLightsCulling = true;
 		bool EnableLightsVisualisation = false;
-		uint LightsVisualisationMode = 0;
+		uint LightsVisualisationMode = 0;  // 0 the clustered light count, 1 the shadow mask
 		// The cache's shape follows these.
 		CS::Setting<bool> EnableLocalShadows = false;
 		CS::Setting<std::uint32_t> LocalShadowSlots = 16;

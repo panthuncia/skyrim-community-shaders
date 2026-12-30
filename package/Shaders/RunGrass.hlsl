@@ -1029,13 +1029,8 @@ PS_OUTPUT DCLFGrassShade(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 
 	float3 outputColor = FogNearColor.w * directColor;
 #			if defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
-	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation) {
-		if (SharedData::lightLimitFixSettings.LightsVisualisationMode < 2) {
-			outputColor = Color::TurboColormap(0);
-		} else {
-			outputColor = Color::TurboColormap((float)lightCount / MAX_CLUSTER_LIGHTS);
-		}
-	}
+	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation)
+		outputColor = Color::TurboColormap((float)lightCount / MAX_CLUSTER_LIGHTS);
 #			endif
 
 	float3 outputNormal = normal;
@@ -1358,20 +1353,10 @@ PS_OUTPUT DCLFGrassShade(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	specularColor += wetnessDirectSpecularColor;
 #			endif
 
-#			if defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
-	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation) {
-		if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 0) {
-			diffuseColor.xyz = Color::TurboColormap(0);
-		} else if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 1) {
-			diffuseColor.xyz = Color::TurboColormap(0);
-		} else {
-			diffuseColor.xyz = Color::TurboColormap((float)lightCount / MAX_CLUSTER_LIGHTS);
-		}
-	} else {
-		psout.Diffuse = float4(diffuseColor, 1);
-	}
-#			else
 	psout.Diffuse.xyz = FogNearColor.w * diffuseColor;
+#			if defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
+	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation)
+		psout.Diffuse.xyz = Color::TurboColormap((float)lightCount / MAX_CLUSTER_LIGHTS);
 #			endif
 
 	float3 outputNormal = normal;

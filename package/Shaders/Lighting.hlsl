@@ -4599,10 +4599,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 
 #	if defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
 	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation) {
-		// The modes of the engine's own light list, which no draw has.
-		if (SharedData::lightLimitFixSettings.LightsVisualisationMode < 2) {
-			psout.Diffuse.xyz = Color::TurboColormap(0.0);
-		} else if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 2) {
+		if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 0) {
 			psout.Diffuse.xyz = Color::TurboColormap((float)numClusteredLights / MAX_CLUSTER_LIGHTS);
 		} else {
 			psout.Diffuse.xyz = shadowColor.xyz;
