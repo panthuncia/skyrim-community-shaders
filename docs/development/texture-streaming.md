@@ -135,12 +135,12 @@ There is no cache of base windows on disk: loading one takes about a millisecond
 Lines marked `[TextureReport]` say where file textures' memory is: when use first passes the target, at each new high, after a change of place, and at
 a diagnostic capture's start and end.
 
-| Part            | Read it as                                                                                                                         |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `streamed`      | What the windows take, and why each has its size. `pinned to full size` can't be taken back; the next line names who pinned it     |
-| `windows alive` | `LEFT BEHIND` counts windows that nothing shows and that should be gone: a leak, listed with the holders                           |
-| Loaded whole    | What the engine loaded itself, by the reason                                                                                       |
-| `UNEXPLAINED`   | Memory beyond those lists. It is large only while many textures are being freed. If it stays, something was let go and never freed |
+| Part           | Read it as                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| First line     | What the process uses against the target, what the windows may take, and how far detail is pulled back                         |
+| `streamed`     | What the windows take, and why each has its size. `pinned to full size` can't be taken back; the next line names who pinned it |
+| `LEFT BEHIND`  | Windows that nothing shows and that should be gone: a leak, listed with the holders. The line is missing when there are none   |
+| `loaded whole` | What the engine loaded itself, by the reason                                                                                   |
 
 A leak is a figure that grows from report to report while the place stays the same.
 

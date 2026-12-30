@@ -77,18 +77,6 @@ namespace TextureStreaming
 			return size;
 		}
 
-		/** @brief How a texture's last window build ended, for reports. */
-		enum class BuildStep : std::uint8_t
-		{
-			None,
-			Skipped,
-			Failed,
-			Queued,
-			ShellGone,
-			WouldCoarsen,
-			Shown
-		};
-
 		struct Texture
 		{
 			TextureId id = 0;
@@ -106,9 +94,6 @@ namespace TextureStreaming
 			const ID3D11Resource* shellTexture = nullptr;  // an identity, which the shell keeps
 			std::uint64_t residentBytes = 0;
 			std::string failure;  // of the last failed load
-			BuildStep lastStep = BuildStep::None;
-			std::uint32_t lastTop = 0;  // the mip that build asked for
-			std::chrono::steady_clock::time_point lastStepAt;
 			std::shared_ptr<GraphWindows::Window> graphWindow;  // the shell's window, when the render graph owns it
 
 			std::mutex buildMutex;
@@ -313,15 +298,7 @@ namespace TextureStreaming
 			a_texture.texelState.store(why.empty() ? TexelState::Ready : TexelState::NotStreamed, std::memory_order_release);
 		}
 
-		/** @brief For DescribeState. Under the texture's stateMutex. */
-		void NoteStep(Texture& a_texture, BuildStep a_step, std::uint32_t a_top)
-		{
-			a_texture.lastStep = a_step;
-			a_texture.lastTop = a_top;
-			a_texture.lastStepAt = std::chrono::steady_clock::now();
-		}
-
-		void Fail(Texture& a_texture, std::uint32_t a_top, Policy::LoadFailure a_failure, std::string a_why)
+		void Fail(Texture& a_texture, Policy::LoadFailure a_failure, std::string a_why)
 		{
 			g_loadFailures.fetch_add(1, std::memory_order_relaxed);
 			const bool hadGivenUp = a_texture.GaveUp();
@@ -339,7 +316,6 @@ namespace TextureStreaming
 			{
 				std::scoped_lock state(a_texture.stateMutex);
 				a_texture.failure = std::move(a_why);
-				NoteStep(a_texture, BuildStep::Failed, a_top);
 			}
 			// Opens the gate: who asks now is told that the load failed. The tick asks for it again.
 			a_texture.baseReady.store(true, std::memory_order_release);
@@ -360,21 +336,16 @@ namespace TextureStreaming
 		/** @brief False when the window is there, would coarsen a pinned one, or can't be read. Under the texture's build lock. */
 		bool ReadWindow(Texture& a_texture, std::uint32_t a_top, WindowRead& a_read)
 		{
-			const auto skip = [&](std::uint32_t a_asked) {
-				std::scoped_lock state(a_texture.stateMutex);
-				NoteStep(a_texture, BuildStep::Skipped, a_asked);
-				return false;
-			};
 			a_read.resident = a_texture.residentTop.load(std::memory_order_relaxed);
 			if (a_top == kBaseTop && a_read.resident != Policy::kNoWindow)
-				return skip(a_texture.baseTop);
+				return false;
 			a_read.top = LimitTop(a_texture, a_top);
 			if (a_read.resident == a_read.top || !Policy::Shows(a_texture.pinned.load(std::memory_order_acquire), a_read.resident, a_read.top))
-				return skip(a_read.top);
+				return false;
 			a_read.bytes = BytesFrom(a_texture.desc, a_read.top);
 			a_read.started = std::chrono::steady_clock::now();
 			if (auto why = ReadFile(a_texture.path, WindowOffset(a_texture, a_read.top), a_read.bytes, a_read.contents); !why.empty()) {
-				Fail(a_texture, a_read.top, Policy::LoadFailure::File, std::move(why));
+				Fail(a_texture, Policy::LoadFailure::File, std::move(why));
 				return false;
 			}
 			a_read.readDone = std::chrono::steady_clock::now();
@@ -422,10 +393,8 @@ namespace TextureStreaming
 				std::scoped_lock state(a_texture.stateMutex);
 				if (a_unseen && a_texture.shell && a_texture.baseReady.load(std::memory_order_acquire))
 					return false;
-				if (!a_texture.shell || !Policy::Shows(a_texture.pinned.load(std::memory_order_relaxed), a_texture.residentTop.load(std::memory_order_relaxed), a_top)) {
-					NoteStep(a_texture, a_texture.shell ? BuildStep::WouldCoarsen : BuildStep::ShellGone, a_top);
+				if (!a_texture.shell || !Policy::Shows(a_texture.pinned.load(std::memory_order_relaxed), a_texture.residentTop.load(std::memory_order_relaxed), a_top))
 					return true;
-				}
 				shell = a_texture.shell;
 				RenderGraph::Engine::Native::StreamSetWindow(a_texture.shell, a_view);
 				g_residentBytes.fetch_add(a_bytes, std::memory_order_relaxed);
@@ -436,7 +405,6 @@ namespace TextureStreaming
 					GraphWindows::NoteHidden(*replaced);
 				resident = a_texture.residentTop.exchange(a_top, std::memory_order_acq_rel);
 				hadFailed = a_texture.failures.End();
-				NoteStep(a_texture, BuildStep::Shown, a_top);
 			}
 			if (resident == Policy::kNoWindow)
 				g_withWindow.fetch_add(1, std::memory_order_relaxed);
@@ -476,7 +444,7 @@ namespace TextureStreaming
 			if (SUCCEEDED(result))
 				result = a_texture.device->CreateShaderResourceView(window.get(), nullptr, view.put());
 			if (FAILED(result))
-				return Fail(a_texture, a_read.top, Policy::LoadFailure::Window, std::format("could not create a {}x{} {} texture with {} mips (error {:#010x})", a_read.desc.Width, a_read.desc.Height, Util::FormatName(a_read.desc.Format), a_read.desc.MipLevels, static_cast<std::uint32_t>(result)));
+				return Fail(a_texture, Policy::LoadFailure::Window, std::format("could not create a {}x{} {} texture with {} mips (error {:#010x})", a_read.desc.Width, a_read.desc.Height, Util::FormatName(a_read.desc.Format), a_read.desc.MipLevels, static_cast<std::uint32_t>(result)));
 			Util::SetResourceNameIfUnnamed(window.get(), a_texture.path);
 			Util::SetResourceName(view.get(), "TextureStreaming::Window %s SRV", a_texture.path.c_str());
 			CountBuild(a_read);
@@ -485,14 +453,14 @@ namespace TextureStreaming
 
 		/** @brief What a build throws (a full descriptor heap, no memory for the upload) is a failed load like any other, and the tick tries again. */
 		template <class Step>
-		void FailOnThrow(Texture& a_texture, const WindowRead& a_read, Step&& a_build)
+		void FailOnThrow(Texture& a_texture, Step&& a_build)
 		{
 			try {
 				a_build();
 			} catch (const std::exception& e) {
-				Fail(a_texture, a_read.top, Policy::LoadFailure::Window, std::format("making its window failed: {}", e.what()));
+				Fail(a_texture, Policy::LoadFailure::Window, std::format("making its window failed: {}", e.what()));
 			} catch (...) {
-				Fail(a_texture, a_read.top, Policy::LoadFailure::Window, "making its window failed, with an exception that has no message");
+				Fail(a_texture, Policy::LoadFailure::Window, "making its window failed, with an exception that has no message");
 			}
 		}
 
@@ -521,7 +489,7 @@ namespace TextureStreaming
 		{
 			UnderBuildLock(a_texture, [&] {
 				WindowRead read;
-				FailOnThrow(a_texture, read, [&] {
+				FailOnThrow(a_texture, [&] {
 					if (ReadWindow(a_texture, a_top, read))
 						CreateOnD3D11(a_texture, read);
 				});
@@ -551,17 +519,12 @@ namespace TextureStreaming
 				const auto locked = texture.lock();
 				return locked && ReplaceGraphWindow(*locked, a_from, a_to);
 			};
-			{
-				// First, so that the install's own note comes after.
-				std::scoped_lock state(a_texture->stateMutex);
-				NoteStep(*a_texture, BuildStep::Queued, a_read.top);
-			}
 			std::string why;
 			auto pending = GraphWindows::Queue(std::move(upload), why);
 			if (pending)
 				CountBuild(a_read);
 			else if (!why.empty())
-				Fail(*a_texture, a_read.top, Policy::LoadFailure::Window, std::move(why));
+				Fail(*a_texture, Policy::LoadFailure::Window, std::move(why));
 			return pending;
 		}
 
@@ -575,7 +538,7 @@ namespace TextureStreaming
 			std::shared_ptr<PendingWindow> pending;
 			UnderBuildLock(*a_texture, [&] {
 				WindowRead read;
-				FailOnThrow(*a_texture, read, [&] {
+				FailOnThrow(*a_texture, [&] {
 					if (ReadWindow(*a_texture, a_top, read))
 						pending = QueueWindow(a_texture, read);
 				});
@@ -1642,9 +1605,6 @@ namespace TextureStreaming
 		                                                                                              ", its window is a D3D11 texture";
 		if (texture->pinned.load(std::memory_order_relaxed))
 			text += ", pinned to full size";
-		if (texture->lastStep != BuildStep::None)
-			text += std::format(", last build: {} from mip {}, {} ms ago", magic_enum::enum_name(texture->lastStep), texture->lastTop,
-				std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - texture->lastStepAt).count());
 		if (!texture->failure.empty())
 			text += std::format(", last failure: {}", texture->failure);
 		return text;

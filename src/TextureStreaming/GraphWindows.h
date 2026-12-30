@@ -54,14 +54,6 @@ namespace TextureStreaming::GraphWindows
 	/** @brief Any thread; the last holder may let a window go on this thread. */
 	std::vector<LiveWindow> LiveWindows();
 
-	/** @brief Windows let go that the next FrameTick begins to release. */
-	struct Waiting
-	{
-		std::uint64_t count = 0;
-		std::uint64_t bytes = 0;
-	};
-	Waiting WaitingForRelease();
-
 	/** @brief Lives as long as a_window, as its index does. */
 	ID3D11ShaderResourceView* ViewOf(const Window& a_window);
 	std::uint32_t IndexOf(const Window& a_window);

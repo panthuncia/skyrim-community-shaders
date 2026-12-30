@@ -467,18 +467,6 @@ namespace TextureStreaming::GraphWindows
 		return out;
 	}
 
-	Waiting WaitingForRelease()
-	{
-		auto& state = S();
-		std::scoped_lock lock(state.mutex);
-		Waiting waiting;
-		for (const auto& parts : state.retired) {
-			++waiting.count;
-			waiting.bytes += parts.image->Size();
-		}
-		return waiting;
-	}
-
 	std::shared_ptr<PendingWindow> Queue(Upload a_upload, std::string& a_why)
 	{
 		// Gone only while the game exits.
