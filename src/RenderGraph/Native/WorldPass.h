@@ -109,10 +109,10 @@ namespace RenderGraph::Engine::Native::WorldPass
 	std::array<RE::RENDER_TARGET, 4> ForwardTargets();
 
 	/**
-	* @brief The post-resolve's test for the water blend (SE 99939, AE 106584), after which the surface draws into kRAW_WATER. a_flags are its
-	* render flags. Render thread, after the water mask point.
+	* @brief The post-resolve's test for the water blend (SE 99939, AE 106584), after which the surface draws into kRAW_WATER. The render flags
+	* that would stop it are never set for the world. Render thread, after the water mask point.
 	*/
-	bool WaterBlendRuns(std::uint32_t a_flags);
+	bool WaterBlendRuns();
 
 	/** @brief TESWaterSystem's state from the adopted snapshot: 1 or 2 under water, else 0. Render owner. */
 	std::int32_t Underwater();

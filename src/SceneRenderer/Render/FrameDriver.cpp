@@ -33,7 +33,6 @@
 #include "SceneRenderer/Gpu/FrameData.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/LatePoses/LatePoseOverrides.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/ReportEvents.h"
@@ -593,10 +592,6 @@ namespace SceneRenderer
 			FrameValues::Get().SetLatePoses(t.latePlan);
 			// A repeated render uploads again.
 			(void)FrameValues::Get().Kick(t.globals, t.valuesSample);
-			if (ShadowEvents::On()) {
-				const auto* batches = FrameValues::Get().ViewBatches();
-				ShadowEvents::BeginRender(t.valuesSample, FrameValues::Get().LastUpload(), batches ? batches->casterSerial : 0);
-			}
 		}
 		{
 			DCLF_ZONE("CS.DCLF.BF.MakeFramePayload");

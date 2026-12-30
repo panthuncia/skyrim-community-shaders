@@ -39,8 +39,6 @@ namespace SceneRenderer::Api
 		SceneCoordinatorSegments,
 		// Coordinator statistics for its last pass, on the scene lane, under CS_DCLF_STATS. Logged.
 		SceneCoordinatorLastPass,
-		// Shadow view statistics on report frames with CS_DCLF_STATS and shadows on. Logged.
-		ShadowViews,
 		// The last statistics on report frames with CS_DCLF_STATS.
 		Statistics,
 		// Diagnostic capture census, on the scene lane. One JSON document per registration. Not part of the periodic report.

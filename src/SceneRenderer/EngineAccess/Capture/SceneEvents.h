@@ -21,6 +21,8 @@ namespace SceneRenderer::Scene
 {
 	/** @brief Main thread, PostPostLoad. */
 	void InstallSceneEvents();
+	/** @brief Detours the hair visibility function (SE 24220, AE 24724) after every plugin's kDataLoaded hooks. Main thread, at kDataLoaded. */
+	void InstallHairVisibility();
 
 	// What a push does:
 	// - Push...Update: a record's new values. What reads the changed fields follows it.

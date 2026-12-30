@@ -60,9 +60,6 @@ namespace DCLF::Portals
 		/** @brief BSMultiBoundRoom::QPointWithin (AE 75890): the room's multibound, or one joined to it, holds the point. */
 		bool RoomHolds(const void* a_room, const float a_point[3]) const;
 
-		std::size_t Objects() const { return objects.size(); }
-		std::size_t Size() const { return arena.size(); }
-
 		/** @brief Game thread, in Build, after the room and shared node indexes. */
 		static std::shared_ptr<const GraphCopy> Take(const void* a_graph, std::span<const void* const> a_rooms,
 			std::span<const Shared> a_shared, const ankerl::unordered_dense::map<const void*, std::array<std::uint8_t, 4>>& a_edgeFlags);

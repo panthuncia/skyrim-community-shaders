@@ -201,7 +201,7 @@ uint LocalShadowMask(float3 a_centre, float a_radius, bool a_landscape, uint a_o
 			continue;
 		bool inside = InsidePlaneSets(latch, head.xy, record + 32, a_centre, a_radius);
 		const uint portalContext = latch.Load(record + 224);
-		if (inside && portalContext != 0 && StrictGateRejects(Latch.strictGatesIndex, Latch.lightContextsIndex, Push.objectGatesIndex, portalContext - 1, a_object, a_centre, a_radius))
+		if (inside && portalContext != 0 && StrictGateRejects(Latch.strictGatesIndex, Push.objectGatesIndex, portalContext - 1, a_object, a_centre, a_radius))
 			inside = false;
 		if (inside)
 			mask |= head.z;
@@ -884,7 +884,7 @@ void BuildInput(uint draw, DrawInput a_input)
 		                                       (phase != kPhaseTwo && ((Latch.cullFlags & kCullParabolic) != 0 ? ParabolicRejected(bound.xyz, bound.w) : Culled(bound.xyz, bound.w)));
 		// Gated by the caster's rooms and room frusta.
 		if (!frustumRejected && phase == kPhaseSingle && Latch.strictContext != 0)
-			frustumRejected = StrictGateRejects(Latch.strictGatesIndex, Latch.lightContextsIndex, Push.objectGatesIndex, Latch.strictContext - 1, objectIndex, bound.xyz, bound.w + Latch.cullEye.w);
+			frustumRejected = StrictGateRejects(Latch.strictGatesIndex, Push.objectGatesIndex, Latch.strictContext - 1, objectIndex, bound.xyz, bound.w + Latch.cullEye.w);
 		if (frustumRejected) {
 			count.InterlockedAdd(kCountCulledWord * 4, 1, scratch);
 			if (phase == kPhaseOne && a_input.fadeRoot != 0xFFFFFFFFu && MemberResultStale(objectIndex))

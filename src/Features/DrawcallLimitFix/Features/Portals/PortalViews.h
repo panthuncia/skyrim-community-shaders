@@ -9,7 +9,6 @@
 #include <thread>
 #include <vector>
 
-#include <ORGModuleServices/Async/JoiningSlot.h>
 #include <ORGModuleServices/Async/PublishedValue.h>
 #include <ankerl/unordered_dense.h>
 
@@ -18,7 +17,6 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramModel.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
 
 namespace RE
 {
@@ -28,18 +26,6 @@ namespace RE
 
 namespace DCLF
 {
-	/** @brief The fade roots a depth commit asks the programs of. */
-	struct RootPrograms
-	{
-		std::size_t Count() const { return asked.size(); }
-		const void* Root(std::size_t a_index) const { return nodes[roots[asked[a_index]]]; }
-
-		std::span<const void* const> nodes;    // by root slot
-		std::span<const std::uint32_t> roots;  // in Core's order
-		std::span<const std::uint32_t> asked;  // per question, its place in roots
-		std::span<std::uint32_t> programs;     // per place in roots, the answers
-	};
-
 	/**
 	 * @brief The engine's portal and occluder walk for the main camera (AE 13408, Traverse AE 106378), with DCLF's own copy of the shape scratch.
 	 * One compound-frustum program per visible room, one for unbound space, and one per portal shared node after the rooms' (BuildShared).
@@ -94,8 +80,13 @@ namespace DCLF
 		 */
 		bool WalkCopy(const Portals::Context& a_context, const std::byte* a_camera, std::vector<std::uint32_t>& a_words);
 		/**
-		 * @brief The game half's scene step for the main walk and its context. Build runs before the step exists, and the light walks and the light
-		 * context atlas compare against it.
+		 * @brief WalkCopy written out, step by step, with the graph and every program (Diagnostics/PortalWalkText.cpp). a_drawn is the words a
+		 * frame drew with, to compare. Any thread.
+		 */
+		static std::string WalkText(const Portals::Context& a_context, const std::byte* a_camera, std::span<const std::uint32_t> a_drawn, std::span<const std::string> a_roomNames);
+		/**
+		 * @brief The game half's scene step for the main walk and its context. Build runs before the step exists, and the light walks compare
+		 * against it.
 		 */
 		void StampMainStep(std::uint32_t a_step);
 		const Frame& Current() const { return frame; }
@@ -127,18 +118,10 @@ namespace DCLF
 		 * FrameContext's. The chains come from one version of the scene family's records.
 		 */
 		void ProgramsOf(std::span<const void* const> a_nodes, std::span<std::uint32_t> a_out) const;
-		/** @brief ProgramsOf for the asked roots, in one batch. Render thread. */
-		void JudgeRoots(const RootPrograms& a_roots);
 		/** @brief 1 + the room's index in FrameContext's graph, else kPortalNoProgram. */
 		std::uint32_t ProgramOfRoom(const void* a_room) const;
 		/** @brief Changes whenever ProgramsOf's or Portals::ChainOf's answers may have. Read it before them, so that they are never older than it. */
 		std::uint64_t ProgramsVersion() const;
-		/**
-		 * @brief After a dump, the first full judge writes a sample of the roots: their chains, programs, and how the engine's culls would reach
-		 * them (Diagnostics/PortalDump.cpp). The judge's thread.
-		 */
-		void DumpJudgedRoots(const RootPrograms& a_roots);
-
 		/** @brief What Main::IsRoomVisible (AE 36618) answers from for the main view. Immutable once published. */
 		struct VisibleSet
 		{
@@ -299,71 +282,16 @@ namespace DCLF
 		void AfterBuild();
 		void PublishVisible();
 
-		/**
-		 * @brief The main walk written out, every 300 walks under CS_DCLF_PORTAL_DUMP and for a diagnostic capture (Diagnostics/PortalCapture.h).
-		 * Lines are kept while Build walks and written at AfterBuild (Diagnostics/PortalDump.cpp).
-		 */
-		struct Dump
-		{
-			bool active = false;
-			bool log = false;      // the switch's dump: its lines go to the log
-			bool capture = false;  // the capture's dump: its lines go to portals.txt
-			std::uint32_t captureId = 0;
-			std::uint32_t walks = 0;   // walks so far in this Build
-			std::uint64_t builds = 0;  // Builds, for the period
-			std::vector<std::string> lines;
-			std::vector<const void*> startRooms;                                   // rooms holding the near point, in graph order
-			ankerl::unordered_dense::map<const void*, std::uint32_t> startStates;  // the states once the graph planes were judged
-			const char* viewHow = "";                                              // how the last WithinFrustumDistFirst decided
-		};
-		Dump dump;
-		/** @brief Whether this Build takes a dump. Call once a Build. */
-		bool DumpWanted();
-		void DumpHeader(const RE::NiPoint3& a_nearPoint, float a_near);
-		void DumpFinish();
-		/** @brief What a dump hands the next full judge. */
-		struct RootDumpInput
-		{
-			std::uint32_t frame = ~0u;
-			bool log = false;
-			bool capture = false;
-			std::uint32_t captureId = 0;
-			bool listsRead = false;
-			ankerl::unordered_dense::set<const void*> listEntries;
-		};
-		/** @brief A dump whose roots no judge has written yet hands its destinations to the next one's. */
-		static void JoinRootDumps(const RootDumpInput& a_older, RootDumpInput& a_newer);
-		// Posted by DumpFinish, taken by DumpJudgedRoots. Every full judge looks, dump or not, so it must not be a lock.
-		org::async::JoiningSlot<RootDumpInput, &JoinRootDumps> rootDumpInput;
-		std::atomic<std::uint64_t> dumps{ 0 };  // ProgramsVersion counts them: each has every root judged again
-		/** @brief Writes the engine's scene list entries by room, and fills a_input's entry set. */
-		void DumpSceneLists(RootDumpInput& a_input);
-		/** @brief "room i" (its index in the graph's list), or "unbound". */
-		std::string RoomLabel(const void* a_room) const;
+		// WalkText's steps, null in every other walk.
+		std::vector<std::string>* notes = nullptr;
 		template <class... A>
 		void Note(std::format_string<A...> a_format, A&&... a_args)
 		{
-			if (dump.active)
-				dump.lines.push_back(std::format(a_format, std::forward<A>(a_args)...));
+			if (notes)
+				notes->push_back(std::format(a_format, std::forward<A>(a_args)...));
 		}
-
-		/**
-		 * @brief The capture's portal history: the walk's row, and the graph's description when it is new to the window or changed
-		 * (Diagnostics/PortalHistoryWalk.cpp). At AfterBuild.
-		 */
-		void NoteHistory();
-		/** @brief The graph timeline's events: a new graph, or changed rooms, portals or occluders. Every Build. */
-		void NoteTimeline(const void* a_graph, bool a_newGraph, bool a_roomsChanged);
-		std::string DescribeGraph(const void* a_graph, std::string_view a_why) const;
-		struct HistoryState
-		{
-			std::uint32_t window = 0;                                                // the capture whose window the graph was last described in
-			std::uint64_t signature = 0;                                             // the described graph's version and counts
-			ankerl::unordered_dense::map<const void*, std::array<float, 4>> bounds;  // each room's world bound as last noted
-			const void* timelineGraph = nullptr;
-			std::uint32_t timelineRooms = 0, timelinePortals = 0, timelineOccluders = 0;
-		};
-		HistoryState history;
+		/** @brief "room i" (its index in the graph's list), or "unbound". */
+		std::string SpaceName(const void* a_room) const;
 
 		Frame frame;  // the engine walk's: the game camera's view, what the engine's own questions read
 		Camera camera;
@@ -402,20 +330,6 @@ namespace DCLF
 		org::async::PublishedValue<const VisibleSet> visibleSet;
 		std::shared_ptr<const VisibleSet> visibleOwned;          // Build's thread: the set it published last
 		std::shared_ptr<const VisibleSet::GraphKeys> graphKeys;  // reused while graphVersion and the graph's counts hold
-		Reports::Window visibleReports;                          // RoomVisibility's line every 300 sets
-
-		/** @brief The main walk's cost, logged every report window. Build's thread. */
-		struct WalkReport
-		{
-			std::uint32_t walks = 0;
-			double sumMs = 0.0, maxMs = 0.0, sumCopyMs = 0.0, maxCopyMs = 0.0;
-			std::uint64_t sumRooms = 0, sumWords = 0;
-			std::uint32_t maxRooms = 0, graphRooms = 0;
-			std::size_t copyObjects = 0, copyBytes = 0;
-			Reports::Window window;
-			void Add(double a_ms, double a_copyMs, std::uint32_t a_rooms, std::uint32_t a_graphRooms, std::size_t a_words, const Portals::GraphCopy* a_copy);
-		};
-		WalkReport walkReport;
 
 		/** @brief BSParabolicCullingProcess's view test (TestBaseVisibility3, AE 108606). */
 		struct Parabolic

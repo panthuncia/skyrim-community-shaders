@@ -171,13 +171,11 @@ namespace RenderGraph::Engine::Native::WorldPass
 		return { frustum.fNear, frustum.fFar };
 	}
 
-	bool WaterBlendRuns(std::uint32_t a_flags)
+	bool WaterBlendRuns()
 	{
 		// TAA's form is CS's (SetTaaForm): 1 after the water mask point.
 		const auto& frame = Scene::Current();
 		if (!frame.valid || frame.taaWaterHistory || taaForm != 1)
-			return false;
-		if ((a_flags & 0x280) || (a_flags & 10))
 			return false;
 		// 1 or 2 under water. At 1 the blend runs only with the drawn camera above the water.
 		const auto underwater = Underwater();

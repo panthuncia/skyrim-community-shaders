@@ -468,9 +468,7 @@ namespace SceneRenderer::Extensions
 
 			void RegisterOcclusionMap(const Api::OcclusionMapContribution& a_map) override
 			{
-				// The bits are checked against Core's and other views' once all are registered.
-				if (a_map.map >= Api::OcclusionMap::Count || !a_map.available || !a_map.bits.phase || !a_map.bits.viewBit ||
-					!a_map.technique || !a_map.camera || (a_map.target == Api::OcclusionTarget::ImportedTexture && !a_map.importTarget))
+				if (a_map.map >= Api::OcclusionMap::Count || !a_map.technique || !a_map.camera)
 					Refuse("{} registered an incomplete occlusion map contribution", feature);
 				auto& entry = lists.occlusionMaps[static_cast<std::size_t>(a_map.map)];
 				if (entry.map != Api::OcclusionMap::Count)
@@ -480,9 +478,7 @@ namespace SceneRenderer::Extensions
 
 			void RegisterShadowSource(const Api::ShadowSourceContribution& a_source) override
 			{
-				// Local light sources hear about each kept light.
-				const bool local = a_source.source == Api::ShadowSource::Spot || a_source.source == Api::ShadowSource::Point;
-				if (a_source.source >= Api::ShadowSource::Count || !a_source.camera || (local && !a_source.lightKept))
+				if (a_source.source >= Api::ShadowSource::Count || !a_source.camera)
 					Refuse("{} registered an incomplete shadow source contribution", feature);
 				auto& entry = lists.shadowSources[static_cast<std::size_t>(a_source.source)];
 				if (entry.source != Api::ShadowSource::Count)

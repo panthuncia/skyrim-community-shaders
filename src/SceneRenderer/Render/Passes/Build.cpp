@@ -46,7 +46,7 @@ namespace SceneRenderer::Draws
 			a_builder.PreferQueue(org::QueueKind::Graphics);
 			BuildDrawsBindings bindings{};
 			const bool depth = segment == RenderGraphRuntime::Segment::ZPrepass;
-			Extensions::DeclareCullBindingPublications(a_builder, *resources->scene, { Api::CullBindingSlot::LightContexts, Api::CullBindingSlot::StrictGates });
+			Extensions::DeclareCullBindingPublications(a_builder, *resources->scene, { Api::CullBindingSlot::StrictGates });
 			FrameValues::Get().DeclareReads(a_builder, FrameValues::kReadPlacements | FrameValues::kReadRowSets);
 			if (const auto& results = Extensions::CullBindingBuffer(Api::CullBindingSlot::MemberResults, *resources->scene); results && depth && fixedPhase != 2)
 				bindings.memberResults = a_builder.ShaderResource(*results).View();
@@ -224,7 +224,7 @@ namespace SceneRenderer::Draws
 					bindings.rootPrograms = a_builder.ShaderResource(*programs).View();
 				// Late-bound, so the copies that fill them come first on whatever queue this pass runs.
 				Extensions::DeclareCullBindingPublications(a_builder, *resources->scene,
-					{ Api::CullBindingSlot::Programs, Api::CullBindingSlot::LightContexts, Api::CullBindingSlot::StrictGates });
+					{ Api::CullBindingSlot::Programs, Api::CullBindingSlot::StrictGates });
 				FrameValues::Get().DeclareReads(a_builder, FrameValues::kReadPlacements);
 				DeclarePayloadReads(a_builder);
 				return bindings;

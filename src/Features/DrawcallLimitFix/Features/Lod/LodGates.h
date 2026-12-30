@@ -5,7 +5,6 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -30,7 +29,6 @@ namespace DCLF::Features::Lod::LodGates
 	void Preflight();
 
 	/** @brief The show veto of the engine's LOD show stores. Any thread, lock-free. True for a pending incoming node of an open gate. */
-	const std::atomic<std::uint32_t>& OpenGates();
 	bool Vetoes(const void* a_object);
 
 	/** @brief Game thread, in the game half. False for a gate that was already force-released. */

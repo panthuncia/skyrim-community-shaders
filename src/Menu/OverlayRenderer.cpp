@@ -42,6 +42,9 @@
 #include "Features/DrawcallLimitFix.h"
 #include "Features/PerformanceOverlay.h"
 #include "Features/PerformanceOverlay/ABTesting/ABTesting.h"
+
+#include <ORGModuleServices/Async/BuildPump.h>
+
 namespace
 {
 	std::unordered_map<ImGuiID, float> s_windowOverlapAlpha;
@@ -84,7 +87,7 @@ namespace
 	 * @brief Whether DCLF's play builds get a card.
 	 * Frames a load hold keeps off screen are not presented, so the card shows at loading screens and in play.
 	 */
-	bool ShowPlayPipelines(const DrawcallLimitFix::PlayPipelineProgress& a_progress)
+	bool ShowPlayPipelines(const org::async::ForegroundBuildProgress& a_progress)
 	{
 		return a_progress.active && a_progress.total > 0 && a_progress.seconds >= kShowBuildsAfterSeconds;
 	}

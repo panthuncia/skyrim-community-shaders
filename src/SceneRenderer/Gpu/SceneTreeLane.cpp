@@ -41,15 +41,13 @@ namespace SceneRenderer::ScenePublish::TreeLane
 			g_wake();
 		}
 
-		/** @brief As the engine's OnVisible of a_node's exact class acts: its cull mode and whether its shape is tested. */
+		/** @brief A room's or multibound node's cull mode, which the engine's OnVisible of its exact class acts on. */
 		TreeGate GateOf(const RE::NiAVObject& a_node, std::uint32_t a_at)
 		{
-			constexpr std::uint32_t kAlwaysDraw = 1u << 11;
 			const auto kind = GateKindOf(a_node);
 			if (!kind || *kind == GateNode::Kind::Shared)
 				return { a_at };
-			const auto& data = static_cast<const RE::BSMultiBoundNode&>(a_node).GetRuntimeData();
-			return { a_at, static_cast<std::uint8_t>(data.cullingMode), *kind == GateNode::Kind::MultiBound && data.multiBound && !(Engine::FlagsOf(&a_node) & kAlwaysDraw) };
+			return { a_at, static_cast<std::uint8_t>(static_cast<const RE::BSMultiBoundNode&>(a_node).GetRuntimeData().cullingMode) };
 		}
 
 		/** @brief As they act now: gates have no write hook. */

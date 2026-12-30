@@ -575,7 +575,7 @@ namespace SceneRenderer::Direct
 		ApplyPlaneMargin(view);
 		view.minCasterRadius = a_latch.minCasterRadius;
 		view.excludedFeatureBits = a_latch.viewExcludedFeatureBits;
-		view.strictContext = a_latch.lightContextsIndex && a_latch.strictGatesIndex ? a_latch.strictContext : 0u;
+		view.strictContext = a_latch.strictGatesIndex ? a_latch.strictContext : 0u;
 		view.sunTest = (a_latch.sunState & Draws::kSunTestOn) != 0;
 		return view;
 	}

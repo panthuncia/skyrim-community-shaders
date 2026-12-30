@@ -469,14 +469,14 @@ void Deferred::Hooks::Main_RenderShadowMaps::thunk()
 	globals::deferred->EarlyPrepasses();
 };
 
-void Deferred::Hooks::Main_RenderWorld::thunk(bool a1)
+void Deferred::Hooks::Main_RenderWorld::thunk(bool)
 {
 	NativeHooks::Fired<Main_RenderWorld>();
 	auto* const state = globals::state;
 	state->permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
 	state->inWorld = true;
 	// CS drives Main::RenderWorld's work itself; the engine's function is not entered.
-	RenderGraph::Engine::Native::RenderWorld(a1);
+	RenderGraph::Engine::Native::RenderWorld();
 
 	state->inWorld = false;
 	state->permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
@@ -487,8 +487,7 @@ void Deferred::WorldStart()
 	if (globals::state->inWorld) {
 		// Here is where the first opaque objects start rendering
 		StartDeferred();
-		if (globals::features::drawcallLimitFix.loaded)
-			globals::features::drawcallLimitFix.BeforeOpaquePass();
+		globals::features::drawcallLimitFix.BeforeOpaquePass();
 	}
 }
 
@@ -496,8 +495,7 @@ void Deferred::WorldOpaqueEnd()
 {
 	if (globals::state->inWorld) {
 		// DCLF draws its objects where the engine would have, before anything that blends onto or tests against them.
-		if (globals::features::drawcallLimitFix.loaded)
-			globals::features::drawcallLimitFix.AfterOpaquePass();
+		globals::features::drawcallLimitFix.AfterOpaquePass();
 
 		auto& terrainBlending = globals::features::terrainBlending;
 		if (terrainBlending.loaded && (terrainBlending.FrameEnabled() || terrainBlending.useTerrainVT))
@@ -507,7 +505,7 @@ void Deferred::WorldOpaqueEnd()
 	EndDeferred();
 
 	// The main pass's membrane group (AE 106587) follows the blended decals.
-	if (globals::state->inWorld && globals::features::drawcallLimitFix.loaded)
+	if (globals::state->inWorld)
 		globals::features::drawcallLimitFix.DrawMembranes();
 }
 

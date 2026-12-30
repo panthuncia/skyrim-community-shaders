@@ -11,12 +11,6 @@
 
 namespace DCLF::Features::OcclusionMaps
 {
-	// The install checks these against Core's.
-	inline constexpr std::uint8_t kSetOccluderSky = 1u << 2;            // Skylighting's occlusion map
-	inline constexpr std::uint8_t kSetOccluderPrecipitation = 1u << 3;  // the precipitation occlusion mask
-	inline constexpr std::uint32_t kViewSkyOccluder = 1u << 5;
-	inline constexpr std::uint32_t kViewPrecipOccluder = 1u << 6;
-
 	Api::Feature Feature();
 
 	// Each copies its engine or Skylighting technique's filter.
@@ -25,6 +19,4 @@ namespace DCLF::Features::OcclusionMaps
 	std::uint32_t EnginePrecipitationTechnique(const Api::OccluderLeaf& a_leaf);
 	void PrecipitationCamera(Api::OcclusionCamera& a_camera);
 	void SkyCamera(Api::OcclusionCamera& a_camera);
-
-	void RegisterReport(Api::InstallContext& a_context);
 }

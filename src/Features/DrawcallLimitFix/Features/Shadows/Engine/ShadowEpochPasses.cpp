@@ -102,7 +102,7 @@ namespace SceneRenderer::Draws
 		{
 			a_builder.PreferQueue(org::QueueKind::Graphics);
 			ShadowBuildBindings bindings{};
-			Extensions::DeclareCullBindingPublications(a_builder, *resources->scene, { Api::CullBindingSlot::LightContexts, Api::CullBindingSlot::StrictGates });
+			Extensions::DeclareCullBindingPublications(a_builder, *resources->scene, { Api::CullBindingSlot::StrictGates });
 			bindings.casterRows = a_builder.UnorderedAccess(*resources->casterRows).View();
 			bindings.casterFirsts = a_builder.ShaderResource(*resources->casterFirsts).View();
 			// The live vectors grow on the render thread, so use the build state's copy.

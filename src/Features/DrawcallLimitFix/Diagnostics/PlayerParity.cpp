@@ -13,7 +13,6 @@
 #	include "SceneRenderer/Observe/Hooks.h"
 #	include "SceneRenderer/Observe/MirrorEvents.h"
 #	include "SceneRenderer/Scene/Model/SceneMirror.h"
-#	include "Utils/Switches.h"
 #	include "Utils/FileSystem.h"
 #	include "Utils/Format.h"
 #	include "Utils/UI.h"
@@ -122,8 +121,6 @@ namespace DCLF::Diagnostics::PlayerParity
 			NoteMissed(a_event.rtti, 0, kEvicted, 0, fmt::format("a {} with {} records under it, {}", a_event.rtti ? a_event.rtti : "?", a_event.records, a_event.what));
 		},
 			&active);
-		if (::Switches::On("CS_DCLF_PLAYER_PARITY"))
-			requested.store(true, std::memory_order_relaxed);
 	}
 
 	void Request(bool a_on) { requested.store(a_on, std::memory_order_relaxed); }

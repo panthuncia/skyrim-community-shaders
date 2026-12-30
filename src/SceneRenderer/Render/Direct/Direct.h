@@ -71,6 +71,11 @@ namespace SceneRenderer::Direct
 	{
 		return static_cast<ViewType>(static_cast<std::uint32_t>(ViewType::ViewSetFirst) + a_view.index);
 	}
+	/** @brief a_map: Api::OcclusionMap's order. */
+	constexpr ViewType OccluderViewType(std::uint32_t a_map)
+	{
+		return static_cast<ViewType>(static_cast<std::uint32_t>(ViewType::SkyOccluder) + a_map);
+	}
 	constexpr bool IsViewSetType(ViewType a_type)
 	{
 		return a_type >= ViewType::ViewSetFirst && a_type < ViewType::Water;
@@ -187,7 +192,6 @@ namespace SceneRenderer::Direct
 	struct ViewBatchSet
 	{
 		std::uint64_t serial = 0;
-		std::uint64_t casterSerial = 0;  // the local lights' casters' (ShadowEvents.h), 0 without the events
 		bool forwardOnly = false;  // fills only the forward lanes and the focus marks' candidates (actors' main lanes)
 		std::array<std::vector<ViewBatch>, kViewTypes> lists;
 		std::array<ViewBuckets, kViewTypes> buckets;
@@ -273,7 +277,7 @@ namespace SceneRenderer::Direct
 		float planeMargin = 0.0f;
 		float minCasterRadius = 0.0f;           // kCullMinTexels
 		std::uint32_t excludedFeatureBits = 0;  // BuildDrawsLatch::viewExcludedFeatureBits
-		std::uint32_t strictContext = 0;        // portal-strict point light's atlas entry + 1, 0 when not gated
+		std::uint32_t strictContext = 0;        // portal-strict light's place in the gate words + 1, 0 when not gated
 		bool sunTest = false;                   // the colour pass's sun test (kSunTestOn)
 		// The water surface's view: the mask's culls the same lanes and stamps them.
 		bool noStamp = false;

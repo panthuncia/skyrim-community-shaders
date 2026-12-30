@@ -19,7 +19,6 @@ namespace DCLF::RoomVisibility
 		bool installed = false;
 		// Written on the main thread, read by the job threads' calls.
 		std::atomic<bool> live{ false };
-		std::atomic<std::uint64_t> answered{ 0 }, engineAnswered{ 0 };
 
 		/** @brief One type per site, so a site another plugin hooked calls on through its own hook. */
 		template <std::size_t>
@@ -28,11 +27,8 @@ namespace DCLF::RoomVisibility
 			static bool thunk(void* a_main, RE::NiNode* a_node)
 			{
 				const PortalViews::VisibleSetHold hold;
-				if (hold && live.load(std::memory_order_acquire)) {
-					answered.fetch_add(1, std::memory_order_relaxed);
+				if (hold && live.load(std::memory_order_acquire))
 					return hold->Visible(a_node);
-				}
-				engineAnswered.fetch_add(1, std::memory_order_relaxed);
 				return func(a_main, a_node);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -67,10 +63,5 @@ namespace DCLF::RoomVisibility
 	void SetLive()
 	{
 		live.store(true, std::memory_order_release);
-	}
-
-	Answers Take()
-	{
-		return { answered.exchange(0, std::memory_order_relaxed), engineAnswered.exchange(0, std::memory_order_relaxed) };
 	}
 }

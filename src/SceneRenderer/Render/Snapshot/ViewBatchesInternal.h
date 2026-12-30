@@ -341,13 +341,6 @@ namespace SceneRenderer::Draws::detail
 					setBits[v] = Extensions::ViewEntryOf(set).viewBit;
 					setForward[v] = Extensions::ViewEntryOf(set).shape.OverMainView();
 				}
-			for (std::uint32_t v = 0; v < kOcclusionViews; ++v) {
-				const std::uint32_t bit = Extensions::OcclusionMapOf(v).viewBit;
-				// Must match GpuLayouts.h.
-				occlusionBits[v] = bit;
-				occlusionView[v] = bit == (1u << 5) ? ViewType::SkyOccluder : bit == (1u << 6) ? ViewType::PrecipOccluder :
-				                                                                                 ViewType::kCount;
-			}
 		}
 
 		/** @brief Redirect where Add pushes lanes and emits sequences. */
@@ -435,11 +428,11 @@ namespace SceneRenderer::Draws::detail
 			}
 			for (std::uint32_t v = 0; v < kOcclusionViews; ++v) {
 				const std::uint32_t key = a_input.view.occlusionKey[v];
-				if (key == kNoKey || !occlusionBits[v] || !(mask & occlusionBits[v]) || occlusionView[v] == ViewType::kCount)
+				if (key == kNoKey || !(mask & (kViewSkyOccluder << v)))
 					continue;
 				if (occlusionRuns[v].first == kNoKey)
 					occlusionRuns[v] = sink.EmitRanges(rows.Shadow(a_input, key), a_input);
-				AddShadow(occlusionView[v], a_input, occlusionRuns[v], key);
+				AddShadow(Direct::OccluderViewType(v), a_input, occlusionRuns[v], key);
 			}
 			return out;
 		}
@@ -502,8 +495,6 @@ namespace SceneRenderer::Draws::detail
 		const SceneTables* tables = nullptr;
 		std::array<std::uint32_t, Api::kMaxViewSets> setBits{};
 		std::array<bool, Api::kMaxViewSets> setForward{};
-		std::array<std::uint32_t, kOcclusionViews> occlusionBits{};
-		std::array<ViewType, kOcclusionViews> occlusionView{};
 	};
 
 	/** @brief The bytes a lane takes in its batch. Must match LayOut's columns. */

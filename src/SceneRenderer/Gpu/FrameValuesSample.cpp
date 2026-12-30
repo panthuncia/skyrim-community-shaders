@@ -291,8 +291,6 @@ namespace SceneRenderer
 		part.emplace(StallProbe::GroupPart::SampleMark, t_partSnapshot);
 		TracyCZoneN(sMarked, "CS.DCLF.FV.S.MarkSampled", true);
 		MarkSampled(changed, rootChanged);
-		if (ShadowEvents::On())
-			TellShadowEvents(a_job);
 		// The chunks' scratch must not keep the held copies until the next job.
 		for (auto& chunk : changed)
 			chunk.held.clear();
@@ -564,7 +562,7 @@ namespace SceneRenderer
 			std::memcpy(rows, a_palette, bytes);
 		// Pivots that don't give a bone each stay out: the blend then turns the block about the skin's origin.
 		const bool pivots = a_pivots && a_pivots->size() * 3 == a_rows;
-		a_blocks.push_back({ .offset = a_offset, .rows = a_rows, .kind = a_continued ? kContinuedBlock : kNewBlock, .clock = a_clock, .pivots = pivots ? a_pivots : nullptr, .posed = changes });
+		a_blocks.push_back({ .offset = a_offset, .rows = a_rows, .kind = a_continued ? kContinuedBlock : kNewBlock, .clock = a_clock, .pivots = pivots ? a_pivots : nullptr });
 	}
 
 	void FrameValues::Impl::SampleItems(const Job& a_job, const std::vector<Listed>& a_items, const SampleOut& a_out, std::vector<Changed>& a_changed)
@@ -842,7 +840,7 @@ namespace SceneRenderer
 			const std::size_t bytes = std::size_t(item.boneRows) * sizeof(PaletteRow);
 			if (!held && (deferred.renderExpands || !deferred.listed->paletteOwn || std::memcmp(rows, write.palette, bytes) != 0)) {
 				std::memcpy(rows, write.palette, bytes);
-				a_mine.blocks.push_back({ .offset = item.boneOffset, .rows = item.boneRows, .kind = kClassBlock, .posed = true });
+				a_mine.blocks.push_back({ .offset = item.boneOffset, .rows = item.boneRows, .kind = kClassBlock });
 			}
 		}
 	}

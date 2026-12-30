@@ -40,7 +40,7 @@ namespace SceneRenderer::Direct
 	/** @brief The portal-strict point lights' gates on the CPU. hold keeps the gate words alive. */
 	struct StrictGates
 	{
-		std::span<const std::uint32_t> gates, atlas, objectGates;
+		std::span<const std::uint32_t> gates, objectGates;
 		bool (*rejects)(const StrictGates& a_gates, std::uint32_t a_context, std::uint32_t a_object, const float a_centre[3], float a_radius) = nullptr;
 		std::shared_ptr<const void> hold;
 	};

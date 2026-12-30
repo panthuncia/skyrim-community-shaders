@@ -12,16 +12,4 @@ namespace DCLF::Features::Portals
 	Api::Feature Feature();
 
 	void RegisterPrograms(Api::InstallContext& a_context);
-
-	// Self-scheduled every 300 published VisibleSets.
-	void RoomVisibilityLines();
-
-	/**
-	 * @brief With SceneWriterFramework's cell-placement-calls: keeps the last room placements in interiors with rooms for the capture, and with
-	 * CS_DCLF_PORTAL_DUMP=2 logs each one (Diagnostics/RoomPlacementTrace.cpp).
-	 */
-	void InstallRoomPlacementTrace();
-
-	/** @brief Whether the engine's main camera walk runs, so its visibility map is this update's. */
-	bool EngineWalkKept();
 }

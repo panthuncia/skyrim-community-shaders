@@ -3,16 +3,12 @@
 #include <array>
 #include <cstdint>
 #include <memory>
-#include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "RE/N/NiFrustum.h"
-#include "RE/N/NiTransform.h"
 
 namespace RE
 {
@@ -22,54 +18,28 @@ namespace RE
 
 namespace DCLF
 {
-	/** @brief What a scene frame's selections kept. */
+	/** @brief What a selection kept. */
 	struct LightSelectionFrame
 	{
 		struct Selected
 		{
 			const RE::BSShadowLight* light = nullptr;
-			std::uint32_t slot = 0;                  // shadowLightsAccum slot.
-			std::uint32_t maskIndex = 0;             // +0x520
-			Portals::ContextHold portalContext;      // An owned snapshot, never the walk's scratch.
-			std::uint32_t portalContextIndex = ~0u;  // Entry in portalContexts, or ~0u without a strict context.
-			std::uint32_t portalWalk = 0;            // PortalViews::LightWalk
-			std::uint32_t order = 0;                 // The light's index in activeShadowLights.
-			bool seen = true;                        // The game camera sees it (a candidate may be kept unseen).
-		};
-		/** @brief A light kept by any selection of the frame. A frame can select more than once, and the atlas holds every selection's contexts. */
-		struct FrameLight
-		{
-			const RE::BSShadowLight* light = nullptr;
-			Portals::ContextHold portalContext;
-			std::uint32_t portalContextIndex = ~0u;
-			std::uint32_t portalWalk = 0;
+			std::uint32_t slot = 0;           // shadowLightsAccum slot.
+			std::uint32_t maskIndex = 0;      // +0x520
+			std::uint32_t portalContext = 0;  // The place in strictContexts + 1, or 0 without a portal-strict walk.
+			std::uint32_t portalWalk = 0;     // PortalViews::LightWalk
+			std::uint32_t order = 0;          // The light's index in activeShadowLights.
 		};
 
 		std::uint32_t sceneFrame = ~0u;
-		std::uint32_t selections = 0;         // Selections this frame. locals holds the last one's.
-		std::vector<FrameLight> frameLights;  // In first-kept order.
-		const FrameLight* LightOf(const RE::BSShadowLight* a_light) const
-		{
-			for (const auto& entry : frameLights)
-				if (entry.light == a_light)
-					return &entry;
-			return nullptr;
-		}
+		std::uint64_t serial = 0;                // Another for every selection: a frame can have more than one.
 		const RE::BSShadowLight* sun = nullptr;  // Null when the sun does not draw.
 		std::uint32_t sunSlots = 0;
 		std::vector<Selected> locals;                 // The candidates after the sun.
 		std::vector<const RE::BSShadowLight*> slots;  // shadowLightsAccum. Null marks a slot a light took but did not fill.
 		std::vector<const RE::BSShadowLight*> focusHosts;
-		std::uint32_t focusCount = 0;               // At most 4.
-		std::vector<std::uint32_t> portalContexts;  // The camera's context, then frameLights' strict contexts.
-		// CS_DCLF_STATS: the spot lights the candidates' cap left out, with their cameras.
-		struct MissedSpot
-		{
-			const RE::BSShadowLight* light = nullptr;  // a key
-			RE::NiTransform world;
-			RE::NiFrustum frustum;
-		};
-		std::vector<MissedSpot> missedSpots;
+		std::uint32_t focusCount = 0;                      // At most 4.
+		std::vector<Portals::ContextHold> strictContexts;  // The candidates' portal-strict walks.
 		// Failed their own tests or share no room with the camera. Light Limit Fix's rotation leaves them out.
 		std::vector<const RE::BSShadowLight*> refused;
 		bool valid = false;
@@ -91,7 +61,6 @@ namespace DCLF
 	public:
 		using Frame = LightSelectionFrame;
 		using Selected = Frame::Selected;
-		using FrameLight = Frame::FrameLight;
 
 		/** @brief The most lights a render keeps, with the sun: the shadow mask's four channels. */
 		static constexpr std::uint32_t kMaxLights = 4;
@@ -114,10 +83,7 @@ namespace DCLF
 	private:
 		LightSelection() = default;
 		bool SharesRoomWithCamera(const RE::BSShadowLight* a_light);
-		static void TellKeptLights(const Frame& a_frame);
-		/** @brief CS_DCLF_PORTAL_DUMP: logs the engine's light rooms against DCLF's walk. */
-		void ProbeLightRooms();
-		/** @brief A shadow light the selection weighed, for the capture's portal history. The verdict says why it was kept or not. */
+		/** @brief A shadow light the selection weighed, for a capture. The verdict says why it was kept or not. */
 		struct Candidate
 		{
 			const RE::BSShadowLight* light = nullptr;
@@ -127,21 +93,12 @@ namespace DCLF
 			std::uint32_t slot = 0;
 			std::uint32_t order = 0;  // its index in activeShadowLights
 		};
-		/** @brief Notes every candidate and the plain strict lights whose rooms changed in the portal history. */
+		/** @brief Notes every candidate and the plain strict lights whose rooms changed, for a capture (LightSelectionNotes.cpp). */
 		void NoteHistory(const std::vector<Candidate>& a_candidates);
-		/** @brief Notes each shadow light's first selection in a graph in the portal history. */
-		void NoteFirstSeen(const RE::BSTArray<RE::NiPointer<RE::BSShadowLight>>& a_lights);
-		struct FirstSeen
-		{
-			const void* graph = nullptr;
-			std::unordered_set<const void*> lights;
-		};
-		FirstSeen firstSeen;
 
 		Frame frame;
 		// A light not walked this frame keeps its last entry.
 		std::unordered_map<const RE::BSShadowLight*, PortalViews::LightRooms> lightRooms;
-		std::unordered_map<const RE::BSShadowLight*, bool> roomVerdicts;
 		// DCLF's copy of +0x558 per light, and last frame's focus host (AE 415267).
 		std::unordered_map<const RE::BSShadowLight*, bool> focusFlags;
 		const RE::BSShadowLight* lastFocusHost = nullptr;

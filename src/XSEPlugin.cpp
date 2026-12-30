@@ -218,7 +218,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 			Compat::LocalMapUpgrade::Listen();
 			Compat::LocalMapEnhanced::ReadSettings();
 			// SceneWriterFramework's copies elect the one that patches the engine's scene writers.
-			if (errors.empty() && globals::features::drawcallLimitFix.loaded)
+			if (errors.empty())
 				globals::features::drawcallLimitFix.PostLoad();
 			break;
 		}

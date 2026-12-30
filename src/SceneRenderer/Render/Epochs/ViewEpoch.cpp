@@ -294,7 +294,6 @@ namespace SceneRenderer
 			latch.bucketTableOffset = region + layout.TableOffset(f);
 			if (TakesShadowVolumes(traits)) {
 				latch.localShadowOffset = region + layout.ShadowVolumeOffset();
-				latch.lightContextsIndex = CullBindingIndex(Api::CullBindingSlot::LightContexts, *scene, frameNumber, Adopted());
 				latch.strictGatesIndex = CullBindingIndex(Api::CullBindingSlot::StrictGates, *scene, frameNumber, Adopted());
 			}
 			latchBlock.WriteValue(latchRun, f * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);

@@ -38,7 +38,7 @@ namespace DCLF::ShadowCameras
 
 namespace SceneRenderer::Api
 {
-	// For an ImportedTexture map. A graph-owned target also gives its graph resource, which the shadow epoch declares instead of
+	// The answer of a map's importTarget. A graph-owned target also gives its graph resource, which the shadow epoch declares instead of
 	// importing again.
 	class OcclusionTargetImport
 	{
@@ -75,13 +75,6 @@ namespace SceneRenderer::Api
 		std::array<float, 4> port{};  // NiRect<float>: left, right, top, bottom
 	};
 
-	class ShadowLightKept
-	{
-	public:
-		const RE::BSShadowLight* light = nullptr;
-		std::uint32_t sceneFrame = 0;  // of the selection
-	};
-
 	// A view's light, descriptor and scene frame. The source answers with DCLF's camera, or null, and for a focus view the target's node.
 	class ShadowSourceCamera
 	{
@@ -115,22 +108,19 @@ namespace SceneRenderer::Extensions
 	struct OcclusionMapEntry
 	{
 		bool registered = false;
-		const bool* available = nullptr;  // read whenever the map is
-		std::uint8_t phase = 0;
-		std::uint32_t viewBit = 0;
+		std::uint8_t phase = 0;                                          // set for every map
+		std::uint32_t viewBit = 0;                                       // as phase
 		std::uint32_t (*technique)(const Api::OccluderLeaf&) = nullptr;  // per walked entry
 		bool minRadius = false;                                          // kCullMinRadius
 		float (*floorHeight)() = nullptr;                                // null means no floor
-		Api::OcclusionTarget target = Api::OcclusionTarget::EngineMask;
-		std::string list, report, targetName;  // owned here
-		void (*importTarget)(Api::OcclusionTargetImport&) = nullptr;
+		std::string name;
+		void (*importTarget)(Api::OcclusionTargetImport&) = nullptr;  // null: the engine's mask
 		void (*camera)(Api::OcclusionCamera&) = nullptr;
 	};
 	struct ShadowSourceEntry
 	{
 		bool registered = false;
 		void (*camera)(Api::ShadowSourceCamera&) = nullptr;
-		void (*lightKept)(const Api::ShadowLightKept&) = nullptr;
 		void (*frameStart)(std::uint32_t) = nullptr;
 		void (*focusTargets)(Api::ShadowFocusTargets&) = nullptr;  // Focus only
 	};
@@ -138,7 +128,7 @@ namespace SceneRenderer::Extensions
 	{
 		std::array<OcclusionMapEntry, kOcclusionMaps> maps;
 		std::array<ShadowSourceEntry, kShadowSources> sources;
-		// Each mode's set phase. 0 for a map nobody takes.
+		// Each mode's set phase.
 		std::array<std::uint8_t, kShadowEngineModes> phaseOfMode{};
 		// The phases the set decision tests readiness for, in order: casters first, then the registered maps in slot order.
 		std::array<std::uint8_t, 2 + kOcclusionMaps> readinessOrder{};
@@ -155,12 +145,11 @@ namespace SceneRenderer::Extensions
 
 	inline const ShadowViewSet& ShadowViewsSet() { return Detail::resolvedShadowViews; }
 	inline const OcclusionMapEntry& OcclusionMapOf(std::uint32_t a_map) { return ShadowViewsSet().maps[a_map]; }
+	// Whether DCLF draws occlusion map a_map.
+	inline bool OcclusionOn(std::uint32_t a_map) { return a_map < kOcclusionMaps && OcclusionMapOf(a_map).registered; }
 	// Whether DCLF's pass clears a_map before it draws it. The engine's mask target needs it: RenderMask, which would clear it, does not
 	// run. A map in a feature's own texture is cleared by its feature.
-	inline bool ClearsOcclusionMap(std::uint32_t a_map)
-	{
-		return a_map < kOcclusionMaps && OcclusionMapOf(a_map).registered && OcclusionMapOf(a_map).target == Api::OcclusionTarget::EngineMask;
-	}
+	inline bool ClearsOcclusionMap(std::uint32_t a_map) { return OcclusionOn(a_map) && !OcclusionMapOf(a_map).importTarget; }
 	inline const ShadowSourceEntry& ShadowSourceOf(Api::ShadowSource a_source) { return ShadowViewsSet().sources[static_cast<std::size_t>(a_source)]; }
 	// Render thread. Null for an unregistered source.
 	inline const DCLF::ShadowCameras::Camera* SourceCamera(Api::ShadowSource a_source, Api::ShadowSourceCamera& a_request)
@@ -181,13 +170,4 @@ namespace SceneRenderer::Extensions
 		std::span<const Api::ShadowSourceContribution, kShadowSources> a_sources);
 	// Game half, once per frame, in source order.
 	void ShadowSourcesFrameStart(std::uint32_t a_frame);
-
-	// Whether DCLF draws occlusion map a_map. The available flag comes from Skylighting, whose hook drives both maps.
-	inline bool OcclusionOn(std::uint32_t a_map)
-	{
-		if (a_map >= kOcclusionMaps)
-			return false;
-		const auto& map = OcclusionMapOf(a_map);
-		return map.registered && *map.available;
-	}
 }

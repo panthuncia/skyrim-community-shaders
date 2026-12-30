@@ -13,16 +13,10 @@ namespace SceneRenderer::Extensions
 		void FillRegistered(OcclusionMapEntry& a_entry, const Api::OcclusionMapContribution& a_map)
 		{
 			a_entry.registered = true;
-			a_entry.available = a_map.available;
-			a_entry.phase = a_map.bits.phase;
-			a_entry.viewBit = a_map.bits.viewBit;
 			a_entry.technique = a_map.technique;
 			a_entry.minRadius = a_map.minRadius;
 			a_entry.floorHeight = a_map.floorHeight;
-			a_entry.target = a_map.target;
-			a_entry.list = a_map.labels.list;
-			a_entry.report = a_map.labels.report;
-			a_entry.targetName = a_map.labels.target;
+			a_entry.name = a_map.name;
 			a_entry.importTarget = a_map.importTarget;
 			a_entry.camera = a_map.camera;
 		}
@@ -51,12 +45,16 @@ namespace SceneRenderer::Extensions
 		std::span<const Api::ShadowSourceContribution, kShadowSources> a_sources)
 	{
 		ShadowViewSet set;
-		for (std::size_t v = 0; v < a_maps.size(); ++v)
+		static_assert(kOcclusionSky == 0 && kOcclusionPrecipitation == 1);
+		for (std::size_t v = 0; v < a_maps.size(); ++v) {
+			set.maps[v].phase = static_cast<std::uint8_t>(kSetOccluderSky << v);
+			set.maps[v].viewBit = Draws::kViewSkyOccluder << v;
 			if (a_maps[v].map < Api::OcclusionMap::Count)
 				FillRegistered(set.maps[v], a_maps[v]);
+		}
 		for (std::size_t s = 0; s < a_sources.size(); ++s) {
 			if (a_sources[s].source < Api::ShadowSource::Count)
-				set.sources[s] = { true, a_sources[s].camera, a_sources[s].lightKept, a_sources[s].frameStart, a_sources[s].focusTargets };
+				set.sources[s] = { true, a_sources[s].camera, a_sources[s].frameStart, a_sources[s].focusTargets };
 		}
 		DeriveShadowOrders(set);
 		Detail::resolvedShadowViews = std::move(set);

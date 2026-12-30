@@ -135,8 +135,8 @@ namespace DCLF::Features::Water
 	/** @brief The main camera's mask batch in the driver's RenderWorld. Render owner. */
 	void NativeMaskBatch();
 
-	/** @brief The main camera's surface batch in the driver's RenderWorld. Render owner. */
-	void NativeSurfaceBatch(RE::BSShaderAccumulator* a_accumulator);
+	/** @brief The main camera's surface batch in the driver's RenderWorld. a_wading: the frame's Scene::Prepared::wadingBatch. Render owner. */
+	void NativeSurfaceBatch(bool a_wading);
 
 	namespace WaterDraws
 	{

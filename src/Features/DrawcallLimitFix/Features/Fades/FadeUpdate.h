@@ -28,12 +28,6 @@ namespace DCLF::FadeState
 	void AnimatedUpdate(FadeNodeState& a_state, const FadeRootStatic& a_root, const float a_centre[3], const FadeFrame& a_frame, std::uint32_t a_updates);
 
 	/**
-	 * @brief Whether the next update could change if the root is fully faded in, or with a_lod its LOD level, when the camera and the root come up
-	 * to a_reach closer or farther. Updates by a script or the animation job on a settled root are not foreseen.
-	 */
-	bool MayChange(const FadeNodeState& a_state, const FadeRootStatic& a_root, const float a_centre[3], const FadeFrame& a_frame, float a_reach, bool a_lod);
-
-	/**
 	 * @brief What the engine's next OnVisible does to a node's fade and faded-in flag, and whether it draws the node (the verdict). The engine
 	 * updates before it draws, so a seed carries the result and the first render shows the engine's fade. a_state may be a_root's.
 	 */

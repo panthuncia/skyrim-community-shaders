@@ -22,9 +22,6 @@ namespace SceneRenderer
 		bool ShadingSince(std::uint32_t a_slot, std::uint64_t a_upload) const { return shading.Since(a_slot, 1, a_upload); }
 		/** @brief As the render draws it, but for late poses. Null when there is none. */
 		const BindlessPlacement* Placement(std::uint32_t a_slot) const;
-		/** @brief To keep: they don't change any more. Null after a failed upload. */
-		const org::async::KeptElements<BindlessPlacement>& Placements() const { return rows; }
-		const org::async::KeptElements<FrameValues::PaletteRow>& Palettes() const { return paletteRows; }
 
 	private:
 		friend class FrameValues;
@@ -43,6 +40,5 @@ namespace SceneRenderer
 		std::uint64_t upload = 0;
 		Rows placements, palettes, shading;
 		org::async::KeptElements<BindlessPlacement> rows;
-		org::async::KeptElements<FrameValues::PaletteRow> paletteRows;  // with ShadowEvents::Checked only
 	};
 }

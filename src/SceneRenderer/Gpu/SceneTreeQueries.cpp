@@ -121,7 +121,6 @@ namespace SceneRenderer::ScenePublish
 
 	ChainState GateFactsOf(const void* a_object, GateFacts& a_out)
 	{
-		a_out.chain.clear();
 		a_out.gates.clear();
 		if (!a_object)
 			return ChainState::Unknown;
@@ -136,13 +135,11 @@ namespace SceneRenderer::ScenePublish
 			return ChainState::Pending;
 		}
 		const auto take = [&](const auto& a_node) {
-			a_out.chain.push_back(a_node.key);
 			if (a_node.gate)
-				a_out.gates.push_back({ a_node.key, static_cast<GateNode::Kind>(a_node.gate - 1), a_node.cullingMode, a_node.shape });
+				a_out.gates.push_back({ a_node.key, static_cast<GateNode::Kind>(a_node.gate - 1), a_node.cullingMode });
 		};
 		take(*entry);
 		if (!tree->Above(*entry, Engine::kMaxParentDepth, take)) {
-			a_out.chain.assign(1, a_object);
 			a_out.gates.clear();
 			return ChainState::OutOfWorld;
 		}

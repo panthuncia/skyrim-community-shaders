@@ -29,7 +29,6 @@ namespace SceneRenderer::ScenePublish
 		std::uint8_t formType = 0;
 		std::uint8_t gate = 0;  // as NodeRecord::gate
 		std::uint8_t cullingMode = 0;
-		bool shape = false;
 	};
 
 	struct TreeMessage
@@ -73,7 +72,6 @@ namespace SceneRenderer::ScenePublish
 	{
 		std::uint32_t at = 0;  // its record's place in the capture
 		std::uint8_t cullingMode = 0;
-		bool shape = false;
 	};
 
 	/**
@@ -122,7 +120,6 @@ namespace SceneRenderer::ScenePublish
 			object.gate = record.gate;
 			if (gate != a_gates.end() && gate->at == at) {
 				object.cullingMode = gate->cullingMode;
-				object.shape = gate->shape;
 				++gate;
 			}
 			if (!record.children.empty())
@@ -282,7 +279,6 @@ namespace SceneRenderer::ScenePublish
 			std::uint8_t formType = 0;
 			std::uint8_t gate = 0;
 			std::uint8_t cullingMode = 0;
-			bool shape = false;
 			bool world = false;  // a named root (AddRoot)
 			bool gone = false;   // it left and no message can still bring it back, so its address may name another object
 			Owner former;        // without a parent: the owner it left with
@@ -835,7 +831,6 @@ namespace SceneRenderer::ScenePublish
 			entry.kind = a_object.kind;
 			entry.gate = a_object.gate;
 			entry.cullingMode = a_object.cullingMode;
-			entry.shape = a_object.shape;
 			entry.gone = false;
 			if (held != a_object.reference) {
 				LetGoOf(a_at, held);

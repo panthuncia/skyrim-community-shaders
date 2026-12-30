@@ -183,7 +183,7 @@ namespace SceneRenderer
 		static ShadowCommitInputs PrepareShadowCommit();
 		/** @brief The modes of the frame's views, and of every occlusion map, whose occluders stay in the payload on frames that do not draw it. */
 		std::array<bool, kShadowModeCount> FrameModes() const;
-		void NoteShadowEpochDrawn(const ShadowPayload& a_payload, const std::array<bool, kShadowModeCount>& a_modeUsed, std::uint32_t a_mapsDrawn, double a_occlusionMs, IndirectDraws::ShadowStats& a_stats);
+		void NoteShadowEpochDrawn(const ShadowPayload& a_payload, const std::array<bool, kShadowModeCount>& a_modeUsed, IndirectDraws::ShadowStats& a_stats);
 		/** @brief What the shadow views wait for. Each is logged once. */
 		enum class ShadowWait : std::uint32_t
 		{

@@ -187,7 +187,7 @@ namespace DCLF::Features::Shadows::Native
 	 */
 	void AdoptSet(std::shared_ptr<const LightSet> a_set);
 
-	/** @brief While a capture records, notes this render's pick and which maps drew in the portal history. Render side, after the shadow maps. */
+	/** @brief While a capture records, notes this render's pick and which maps drew. Render side, after the shadow maps. */
 	void NotePicks();
 
 	/** @brief The adopted set, or null before the first world frame. Render side. */

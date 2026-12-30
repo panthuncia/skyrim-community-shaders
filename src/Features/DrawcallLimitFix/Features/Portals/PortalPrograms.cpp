@@ -22,8 +22,6 @@
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
-#include "Snapshot/FrameCamera.h"
-#include "State.h"
 
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/GrowableBufferTypes.h>
@@ -97,25 +95,6 @@ namespace DCLF::Features::Portals
 			return scene ? MakeBatchPass(resources, scene->members, a_context.segment) : nullptr;
 		}
 
-		/** @brief The capture's portal history: the frame's drawn camera and walk. */
-		void NoteView(std::shared_ptr<const ::DCLF::Portals::DrawnWalk> a_drawn)
-		{
-			const auto* context = PortalViews::Get().FrameContext();
-			const auto& view = ::Snapshot::FrameCamera::View();
-			if (!context || !view.valid)
-				return;
-			History::ViewRow row;
-			row.renderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0;
-			row.generation = context->generation;
-			row.contextFrame = context->frame;
-			row.eye = { view.position.x, view.position.y, view.position.z };
-			row.forward = { view.rotation.entry[0][0], view.rotation.entry[1][0], view.rotation.entry[2][0] };
-			row.frustum = view.frustum;
-			row.rotation = view.rotation;
-			row.drawn = std::move(a_drawn);
-			History::NoteView(row);
-		}
-
 		/** @brief An unchanged encoding keeps the last publication. Render thread. */
 		std::shared_ptr<const Publication> Publish(ProgramsScene& a_scene, Draws::CommitUploads& a_uploads)
 		{
@@ -123,7 +102,7 @@ namespace DCLF::Features::Portals
 			const auto drawn = ::DCLF::Portals::DrawnPrograms();
 			const auto encoded = drawn ? std::span<const std::uint32_t>(drawn->words) : PortalViews::Get().FramePrograms();
 			if (History::Active())
-				NoteView(drawn);
+				History::NoteView(drawn);
 			if (encoded.size() < kPortalHeaderBytes / 4)
 				return nullptr;
 			if (a_scene.current && std::ranges::equal(a_scene.current->words, encoded))

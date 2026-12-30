@@ -5,6 +5,7 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/EffectDataShapes.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
+#include "SceneRenderer/EngineAccess/Capture/HiddenSweep.h"
 #include "SceneRenderer/EngineAccess/Capture/MapScene.h"
 #include "SceneRenderer/EngineAccess/Capture/MeshReleaseWatch.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
@@ -537,7 +538,12 @@ namespace SceneRenderer::Scene
 			WriterPublish::OnMoved(event.key, event.writer, event.keyKind);
 		}
 
-		// A plugin's scene write made through SWF: a property swapped on a geometry, or an alpha property's flags.
+		void OnHidden(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
+		{
+			PushHiddenUpdate(reinterpret_cast<const SWF_HiddenEvent*>(a_event)->object);
+		}
+
+		// A plugin's scene write made through SWF: a property swapped on a geometry, an alpha property's flags, or a hidden bit.
 		void OnSceneWrite(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			const auto& write = *reinterpret_cast<const SWF_SceneWriteEvent*>(a_event);
@@ -546,6 +552,8 @@ namespace SceneRenderer::Scene
 					PushLeafUpdate(*geometry);
 			} else if (write.kind == SWF_WRITE_ALPHA_FLAGS) {
 				PushAlphaChange(static_cast<const RE::NiAlphaProperty*>(write.object), SceneCapture::AlphaRecord::kFlags);
+			} else if (write.kind == SWF_WRITE_HIDDEN) {
+				PushHiddenUpdate(write.object);
 			}
 		}
 
@@ -573,7 +581,7 @@ namespace SceneRenderer::Scene
 				PushSwitch(a_switch);
 		}
 
-		// The report's bits something follows, here or in HiddenStores, FadeEvents and FaceSnapshots.
+		// The report's bits something follows, here or in FadeEvents and FaceSnapshots.
 		constexpr SWF_Fields kFollowedFields = SWF_FIELD_HIDDEN | SWF_FIELD_TRANSFORM | SWF_FIELD_FADE | SWF_FIELD_SWITCH_INDEX | SWF_FIELD_CHILDREN |
 		                                       SWF_FIELD_PROPERTIES | SWF_FIELD_SHADER_FLAGS | SWF_FIELD_MATERIAL | SWF_FIELD_SKIN | SWF_FIELD_MESH;
 
@@ -628,6 +636,9 @@ namespace SceneRenderer::Scene
 					LoadedCapture::NoteWrite(parent);
 					ScenePublish::NoteSlots(*parent);
 				}
+			// Write sends no event for a bit the object already holds.
+			if (fields & SWF_FIELD_HIDDEN)
+				PushHiddenUpdate(node);
 		}
 
 		// NiSwitchNode's own child edits (its NiNode slots 0x35, 0x37-0x3C).
@@ -774,6 +785,7 @@ namespace SceneRenderer::Scene
 		// PostPostLoad required these families before any hook was written.
 		for (const auto& call : kCalls)
 			SceneWriter::FollowCall(call.hook, call.handler, call.phases);
+		SceneWriter::Follow(SWF_EVENT_HIDDEN, &OnHidden);
 		SceneWriter::Follow(SWF_EVENT_SWITCH_INDEX, &OnSwitchIndex);
 		SceneWriter::Follow(SWF_EVENT_FADE_RESET, &OnFadeReset);
 		SceneWriter::Follow(SWF_EVENT_SWITCH_STRUCTURAL, &OnSwitchStructural);
@@ -781,6 +793,7 @@ namespace SceneRenderer::Scene
 		SceneWriter::Follow(SWF_EVENT_WRITTEN, &OnWritten);
 		// Animation, 3D positions, ragdolls, the cells' update passes and projectiles.
 		SceneWriter::Follow(SWF_EVENT_MOVED, &OnMoved);
+		HiddenSweep::Install();
 		logger::info("[DCLF] scene events subscribed to SceneWriterFramework ({} engine calls: fades, property flags, materials and material alpha, LOD fades, emittance, Havok node transforms, controllers) and its moves",
 			std::size(kCalls));
 		// The texture transform controllers, then Animated cell object update.

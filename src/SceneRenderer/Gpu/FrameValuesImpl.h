@@ -14,7 +14,6 @@
 #include "SceneRenderer/Gpu/DrawnChanges.h"
 #include "SceneRenderer/Gpu/FrameValueStaging.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
-#include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/LatePoses/LatePoseOverrides.h"
 #include "Utils/Zones.h"
 #include <Render/PassBuilders.h>
@@ -353,7 +352,6 @@ namespace SceneRenderer
 			std::shared_ptr<const WriterPublish::BonePivots> pivots;  // what the blend turns its bones about
 			// Set by StageBlocks: its first row in the ticket's palettes, and a continued block's first group in columns.
 			std::uint32_t at = 0, columns = kNotStaged;
-			bool posed = false;  // its rows changed
 		};
 		/** @brief A class block that every render expands from a copy (PaletteRowsWrite::held). A null copy returns to the sampled rows. */
 		struct HeldBlock
@@ -828,9 +826,6 @@ namespace SceneRenderer
 		std::vector<Listed> sampleItems;
 		std::vector<Changed> sampleChanged;
 		std::vector<std::size_t> sampleBounds;
-		ankerl::unordered_dense::map<std::uint32_t, std::uint8_t> shadowPosed;
-		std::vector<ShadowEvents::Sampled> shadowSampled;
-		std::vector<std::uint32_t> shadowTurned;
 		std::vector<const ShadingItem*> shadingItemsScratch;
 		struct SampleOut
 		{
@@ -922,8 +917,6 @@ namespace SceneRenderer
 		static void UnsampledPalette(const Plan::Item& a_item, bool a_own, const SampleOut& a_out, Changed& a_mine);
 		void SampleRoots(const SampleOut& a_out, std::vector<std::vector<std::uint32_t>>& a_rootChanged);
 		void MarkSampled(const std::vector<Changed>& a_changed, const std::vector<std::vector<std::uint32_t>>& a_rootChanged);
-		/** @brief Once the job's rows are marked and before they are staged. */
-		void TellShadowEvents(const Job& a_job);
 		// Game half.
 		static void FrameStartRegistered(const std::shared_ptr<const FrameGlobals>& a_globals, bool a_perRender);
 		void ApplyRootViewPlans(const std::vector<std::shared_ptr<const Plan>>& a_plans);

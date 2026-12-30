@@ -1,78 +1,76 @@
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 
-#include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
+#include "Features/DrawcallLimitFix/Features/Portals/PortalGraph.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramModel.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Globals.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/Gpu/SceneTable.h"
+#include "SceneRenderer/Gpu/SceneTreeQueries.h"
+#include "SceneRenderer/Render/FrameDriver.h"
+#include "Snapshot/FrameCamera.h"
 #include "Snapshot/ShadowCameras.h"
-#include "Utils/Format.h"
+#include "State.h"
 
 #include <ankerl/unordered_dense.h>
 #include <fmt/ranges.h>
 
 #include <algorithm>
 #include <array>
-#include <chrono>
-#include <cmath>
-#include <deque>
 #include <iterator>
 #include <map>
 #include <mutex>
-#include <numbers>
 
 namespace DCLF::Features::Portals::History
 {
 	namespace
 	{
-		// The most rows kept of each kind. A 30 s window at 144 fps has about 4,300 frames.
+		using ::DCLF::Portals::Context;
+		using ::DCLF::Portals::ContextHold;
+		using ::DCLF::Portals::DrawnWalk;
+
+		// A 30 s window at 144 fps has about 4,300 frames.
 		constexpr std::size_t kMaxFrames = 8192;
-		constexpr std::size_t kMaxLightRows = 1 << 16;
-		constexpr std::size_t kMaxLines = 4096;
-		constexpr std::size_t kMaxGraphs = 16;
-		// The program words held, of contexts and drawn walks. Past it a frame's roots are not evaluated.
-		constexpr std::size_t kMaxContextWords = std::size_t(8) << 20;
-		constexpr std::size_t kTimeline = 256;
-		// roots.txt's lines per section, and the runs listed per root.
-		constexpr std::size_t kMaxRootLines = 4000;
-		constexpr std::size_t kMaxRuns = 12;
+		// The program words held. A frame past it keeps its walk's rooms only.
+		constexpr std::size_t kMaxWords = std::size_t(8) << 20;
+		constexpr std::size_t kMaxRuns = 12;  // listed per root
+
+		struct Root
+		{
+			const void* node = nullptr;  // a key
+			RE::FormID owner = 0;
+			std::string name;
+			float bound[4]{};  // the scene record's world bound
+			std::uint32_t program = 0;
+			std::uint32_t flags = 0;  // NiAVObject flags (PortalModel::Visible's node flags)
+		};
+
+		struct View
+		{
+			std::uint64_t renderFrame = 0, generation = 0, roomsVersion = 0;
+			std::uint32_t contextFrame = 0;
+			::Snapshot::CameraView camera;
+			std::shared_ptr<const DrawnWalk> drawn;
+		};
 	}
 
 	struct Recording
 	{
 		std::uint32_t capture = 0;
-		std::vector<WalkRow> walks;
-		ankerl::unordered_dense::map<std::uint64_t, ::DCLF::Portals::ContextHold> contexts;
-		std::size_t contextWords = 0, contextsDropped = 0;
-		std::vector<std::string> graphs, boundChanges;
-		std::size_t graphsDropped = 0, boundChangesDropped = 0;
-		bool rootsSet = false;
-		std::vector<RootRecord> roots;
-		const void* rootRooms = nullptr;
-		const void* rootShared = nullptr;
-		std::vector<ViewRow> views;
-		struct PickFrame
+		std::map<std::uint64_t, std::vector<std::string>> roomNames;  // by rooms version
+		std::vector<View> views;
+		std::size_t viewsDropped = 0, words = 0;
+		ContextHold walked;          // the first drawn walk's context
+		std::size_t walkedView = 0;  // its view
+		ContextHold judged;          // the roots' context
+		std::vector<Root> roots;
+
+		std::span<const std::string> NamesOf(const Context& a_context) const
 		{
-			std::uint64_t renderFrame = 0;
-			std::uint32_t sceneFrame = 0;
-			std::string source;
-			std::vector<ShadowPick> picks;
-		};
-		std::vector<PickFrame> picks;
-		struct LocalShadowFrame
-		{
-			std::uint64_t renderFrame = 0;
-			std::uint32_t cacheFrame = 0;
-			std::uint64_t inputs = 0;
-			std::vector<LocalShadowRow> rows;
-		};
-		std::vector<LocalShadowFrame> localShadows;
-		std::vector<LightRow> lights;
-		std::size_t lightsDropped = 0;
-		std::vector<std::string> strict;
-		ankerl::unordered_dense::map<const void*, std::vector<std::int32_t>> strictLast;
-		std::vector<std::string> timeline;
-		std::size_t dropped = 0;  // walk, view, pick and local shadow rows past kMaxFrames
+			const auto it = roomNames.find(a_context.roomsGeneration);
+			return it != roomNames.end() ? std::span<const std::string>(it->second) : std::span<const std::string>();
+		}
 	};
 
 	namespace
@@ -80,693 +78,327 @@ namespace DCLF::Features::Portals::History
 		std::mutex mutex;
 		std::shared_ptr<Recording> current;  // the recording window's, null outside it
 
-		std::mutex timelineMutex;
-		std::deque<std::string> timeline;
-		std::uint64_t timelineTotal = 0;
-		std::chrono::steady_clock::time_point timelineStart;
-
 		template <class F>
 		void WithRecording(F&& a_add)
 		{
 			std::lock_guard lock(mutex);
-			if (current)
+			if (current && Active())
 				a_add(*current);
 		}
 
-		/** @brief Adds a_row, or counts it in a_dropped past a_max rows. */
-		template <class T>
-		void AddCapped(std::vector<T>& a_rows, std::size_t a_max, std::size_t& a_dropped, std::type_identity_t<T> a_row)
-		{
-			if (a_rows.size() < a_max)
-				a_rows.push_back(std::move(a_row));
-			else
-				++a_dropped;
-		}
-
-		std::string RoomList(const std::vector<std::int32_t>& a_rooms)
-		{
-			return a_rooms.empty() ? "-" : fmt::format("{}", fmt::join(a_rooms, ";"));
-		}
-
-		std::vector<std::int32_t> Sorted(std::vector<std::int32_t> a_rooms)
-		{
-			std::ranges::sort(a_rooms);
-			a_rooms.erase(std::unique(a_rooms.begin(), a_rooms.end()), a_rooms.end());
-			return a_rooms;
-		}
-
-		bool Shares(const std::vector<std::int32_t>& a_a, const std::vector<std::int32_t>& a_b)
-		{
-			return std::ranges::any_of(a_a, [&](std::int32_t a_room) { return std::ranges::find(a_b, a_room) != a_b.end(); });
-		}
-
-		float Degrees(const std::array<float, 3>& a_a, const std::array<float, 3>& a_b)
-		{
-			const float dot = a_a[0] * a_b[0] + a_a[1] * a_b[1] + a_a[2] * a_b[2];
-			const float la = std::sqrt(a_a[0] * a_a[0] + a_a[1] * a_a[1] + a_a[2] * a_a[2]);
-			const float lb = std::sqrt(a_b[0] * a_b[0] + a_b[1] * a_b[1] + a_b[2] * a_b[2]);
-			if (la <= 0.0f || lb <= 0.0f)
-				return 0.0f;
-			return std::acos(std::clamp(dot / (la * lb), -1.0f, 1.0f)) * (180.0f / std::numbers::pi_v<float>);
-		}
-
-		float Distance(const std::array<float, 3>& a_a, const std::array<float, 3>& a_b)
-		{
-			const float dx = a_a[0] - a_b[0], dy = a_a[1] - a_b[1], dz = a_a[2] - a_b[2];
-			return std::sqrt(dx * dx + dy * dy + dz * dz);
-		}
-
-		const char* WalkName(std::uint32_t a_walk)
-		{
-			switch (a_walk) {
-			case PortalViews::kLightUntouched:
-				return "untouched";
-			case PortalViews::kLightBounds:
-				return "bounds";
-			case PortalViews::kLightWalked:
-				return "walked";
-			case PortalViews::kLightNoGraph:
-				return "no graph";
-			default:
-				return "?";
-			}
-		}
-
-		std::string WalksCsv(const Recording& a_r)
-		{
-			std::string out =
-				"scene_frame,generation,graph,graph_version,graph_rooms,graph_portals,graph_occluders,engine_walk,eye_x,eye_y,eye_z,fwd_x,fwd_y,fwd_z,"
-				"camera_room,unbound_reached,rooms_reached,popped,shared_reached,shared_nodes,program_words,reached\n";
-			auto it = std::back_inserter(out);
-			for (const auto& w : a_r.walks)
-				fmt::format_to(it, "{},{},{},{},{},{},{},{},{:.1f},{:.1f},{:.1f},{:.4f},{:.4f},{:.4f},{},{},{},{},{},{},{},{}\n", w.sceneFrame, w.generation,
-					w.graph, w.graphVersion, w.graphRooms, w.graphPortals, w.graphOccluders, w.engineWalk ? "kept" : "skipped", w.eye[0], w.eye[1], w.eye[2], w.forward[0],
-					w.forward[1], w.forward[2], w.cameraRoom, w.unbound ? 1 : 0, w.reached.size(), w.popped, w.sharedReached, w.sharedNodes, w.programWords,
-					RoomList(w.reached));
-			return out;
-		}
+		/** @brief The render frame's context. Render thread. */
+		ContextHold HeldContext() { return std::static_pointer_cast<const Context>(TicketPartHeld(TicketPart::Portals)); }
 
 		enum class Cull : std::uint8_t
 		{
 			Visible,
-			ViewPlane,   // the programs' view planes: the drawn view saw past them
-			NotReached,  // its room's program was not reached by the walk
-			Program,     // its program's portal or occluder tests
-			Other,       // cull mode 2, a zero radius, no program
+			NotReached,  // the walk did not reach its room
+			Program,     // its room's portal or occluder tests
+			Other,       // cull mode 2, a zero radius, no program, the view planes
 			Count
 		};
+		using Tally = std::array<std::uint32_t, static_cast<std::size_t>(Cull::Count)>;
 
-		struct Tally
+		std::uint32_t Of(const Tally& a_tally, Cull a_cull) { return a_tally[static_cast<std::size_t>(a_cull)]; }
+		std::uint32_t InView(const Tally& a_tally) { return a_tally[0] + a_tally[1] + a_tally[2] + a_tally[3]; }
+
+		Cull CullOf(const PortalModel::Verdict& a_verdict)
 		{
-			std::array<std::uint32_t, static_cast<std::size_t>(Cull::Count)> answers{};
-			std::uint32_t inView = 0;
-			// Culled by the game camera's walk (the context's words) only, or by the drawn camera's only.
-			std::uint32_t gameOnly = 0, drawnOnly = 0;
+			using R = PortalModel::Reason;
+			return a_verdict.visible == 1 ? Cull::Visible : a_verdict.reason == R::kNotReached ? Cull::NotReached :
+			                                            a_verdict.reason == R::kRejected       ? Cull::Program :
+			                                                                                     Cull::Other;
+		}
 
-			void Add(Cull a_cull)
-			{
-				++inView;
-				++answers[static_cast<std::size_t>(a_cull)];
-			}
-			std::uint32_t Of(Cull a_cull) const { return answers[static_cast<std::size_t>(a_cull)]; }
-			Tally& operator+=(const Tally& a_other)
-			{
-				for (std::size_t i = 0; i < answers.size(); ++i)
-					answers[i] += a_other.answers[i];
-				inView += a_other.inView;
-				gameOnly += a_other.gameOnly;
-				drawnOnly += a_other.drawnOnly;
-				return *this;
-			}
-		};
-
+		/** @brief Consecutive frames with the same answer, of those that have the root in the drawn view. */
 		struct Run
 		{
 			std::uint64_t first = 0, last = 0;
+			PortalModel::Verdict verdict;
 			std::string why;
 		};
-
 		struct RootTrack
 		{
-			Tally tally;
-			std::vector<Run> runs;  // consecutive frames with the same answer, in the drawn view only
+			Tally tally{};
+			std::vector<Run> runs;
 			std::size_t runsLeftOut = 0;
 		};
-
 		struct ViewCounts
 		{
-			bool evaluated = false;
-			const char* skipped = "";
-			Tally tally;
+			const char* skipped = nullptr;  // why no root was tested
+			Tally tally{};
 		};
 
-		/** @brief Tests every root against each frame's programs and drawn view. */
-		void EvaluateRoots(const Recording& a_r, std::vector<ViewCounts>& a_counts, std::vector<RootTrack>& a_tracks)
+		void TestRoots(const Recording& a_r, const View& a_view, ViewCounts& a_counts, std::vector<RootTrack>& a_tracks)
 		{
-			a_counts.assign(a_r.views.size(), {});
-			a_tracks.assign(a_r.roots.size(), {});
-			if (!a_r.rootsSet) {
-				for (auto& c : a_counts)
-					c.skipped = "no roots";
+			if (!a_view.drawn)
+				a_counts.skipped = "no walk at the drawn camera";
+			else if (!a_r.judged)
+				a_counts.skipped = "no roots";
+			else if (a_view.roomsVersion != a_r.judged->roomsGeneration)
+				a_counts.skipped = "the rooms changed since the roots were judged";
+			else if (a_view.drawn->words.empty())
+				a_counts.skipped = "words not held";
+			if (a_counts.skipped)
 				return;
-			}
-			std::string why;
-			for (std::size_t v = 0; v < a_r.views.size(); ++v) {
-				const auto& view = a_r.views[v];
-				auto& counts = a_counts[v];
-				const auto context = a_r.contexts.find(view.generation);
-				if (context == a_r.contexts.end() || !context->second) {
-					counts.skipped = "context not held";
+			const auto& eye = a_view.camera.position;
+			ShadowCameras::Planes planes;
+			ShadowCameras::FrustumPlanes(a_view.camera.frustum, ::DCLF::Portals::CameraWorld(a_view.camera.rotation, eye), planes);
+			const std::span<const std::uint32_t> words(a_view.drawn->words);
+			for (std::size_t i = 0; i < a_r.roots.size(); ++i) {
+				const auto& root = a_r.roots[i];
+				const float radius = root.bound[3], centre[3] = { root.bound[0], root.bound[1], root.bound[2] };
+				if (radius <= 0.0f || !ShadowCameras::SphereInside(centre, radius, planes))
 					continue;
+				PortalModel::Verdict verdict;
+				bool lowered = true;
+				try {
+					verdict = PortalModel::Visible(words, root.program, centre, radius, root.flags);
+				} catch (const std::exception&) {
+					lowered = false;
 				}
-				if (context->second->rooms.get() != a_r.rootRooms || context->second->sharedPrograms.get() != a_r.rootShared) {
-					counts.skipped = "rooms numbered otherwise than the judge's";
-					continue;
-				}
-				counts.evaluated = true;
-				ShadowCameras::Planes drawn;
-				ShadowCameras::FrustumPlanes(view.frustum, ::DCLF::Portals::CameraWorld(view.rotation, { view.eye[0], view.eye[1], view.eye[2] }), drawn);
-				// The frame uploaded the drawn camera's walk, or without one the context's (the game camera's walk).
-				const std::span<const std::uint32_t> game(context->second->programs);
-				const std::span<const std::uint32_t> words = view.drawn ? std::span<const std::uint32_t>(view.drawn->words) : game;
-				for (std::size_t i = 0; i < a_r.roots.size(); ++i) {
-					const auto& root = a_r.roots[i];
-					const float centre[3] = { root.bound[0], root.bound[1], root.bound[2] };
-					if (root.bound[3] <= 0.0f || !ShadowCameras::SphereInside(centre, root.bound[3], drawn))
-						continue;
-					auto& track = a_tracks[i];
-					int verdict = -1;
-					PortalModel::Verdict detail;
-					try {
-						detail = PortalModel::Visible(words, root.program, centre, root.bound[3], root.flags);
-						verdict = detail.visible;
-						PortalViews::Visible(words, root.program, centre, root.bound[3], root.flags, why);
-					} catch (const std::exception& e) {
-						detail.reason = PortalModel::Reason::kNoProgram;
-						why = fmt::format("encoding not lowered ({})", e.what());
-					}
-					using R = PortalModel::Reason;
-					Cull cull = Cull::Other;
-					if (verdict == 1)
-						cull = Cull::Visible;
-					else if (detail.reason == R::kViewPlane)
-						cull = Cull::ViewPlane;
-					else if (detail.reason == R::kNotReached)
-						cull = Cull::NotReached;
-					else if (detail.reason == R::kRejected)
-						cull = Cull::Program;
-					counts.tally.Add(cull);
-					track.tally.Add(cull);
-					if (view.drawn) {
-						int gameVerdict = -1;
-						try {
-							gameVerdict = PortalModel::Visible(game, root.program, centre, root.bound[3], root.flags).visible;
-						} catch (const std::exception&) {
-						}
-						if (verdict == 1 && gameVerdict == 0) {
-							++counts.tally.gameOnly;
-							++track.tally.gameOnly;
-						} else if (verdict == 0 && gameVerdict == 1) {
-							++counts.tally.drawnOnly;
-							++track.tally.drawnOnly;
-						}
-					}
-					if (verdict == 1)
-						why = "visible (" + why + ")";
-					else if (verdict == -1)
-						why = "no program (" + why + ")";
-					auto& runs = track.runs;
-					if (!runs.empty() && runs.back().why == why && runs.back().last + 1 >= view.renderFrame)
-						runs.back().last = view.renderFrame;
-					else if (runs.size() < kMaxRuns)
-						runs.push_back({ view.renderFrame, view.renderFrame, why });
-					else
-						++track.runsLeftOut;
-				}
+				auto& track = a_tracks[i];
+				const auto cull = static_cast<std::size_t>(CullOf(verdict));
+				++a_counts.tally[cull];
+				++track.tally[cull];
+				auto& runs = track.runs;
+				if (!runs.empty() && runs.back().verdict.visible == verdict.visible && runs.back().verdict.reason == verdict.reason &&
+					runs.back().verdict.detail == verdict.detail && runs.back().last + 1 >= a_view.renderFrame) {
+					runs.back().last = a_view.renderFrame;
+				} else if (runs.size() < kMaxRuns) {
+					std::string why = "encoding not lowered";
+					if (lowered)
+						PortalViews::Visible(words, root.program, centre, radius, root.flags, why);
+					runs.push_back({ a_view.renderFrame, a_view.renderFrame, verdict, std::move(why) });
+				} else
+					++track.runsLeftOut;
 			}
 		}
 
 		std::string ViewsCsv(const Recording& a_r, const std::vector<ViewCounts>& a_counts)
 		{
-			ankerl::unordered_dense::map<std::uint64_t, const WalkRow*> walks;
-			for (const auto& w : a_r.walks)
-				walks[w.generation] = &w;
 			std::string out =
-				"render_frame,generation,context_frame,walk_scene_frame,drawn_eye_x,drawn_eye_y,drawn_eye_z,drawn_fwd_x,drawn_fwd_y,drawn_fwd_z,"
-				"look_past_walk_deg,eye_offset,camera_room,rooms_reached,drawn_walk,drawn_rooms_reached,drawn_walk_ms,roots_evaluated,roots_in_drawn_view,visible,"
-				"culled_view_plane,culled_not_reached,culled_program,culled_other,culled_by_game_walk_only,culled_by_drawn_walk_only\n";
+				"render_frame,generation,context_frame,rooms_version,eye_x,eye_y,eye_z,forward_x,forward_y,forward_z,drawn_walk,unbound_reached,rooms_reached,"
+				"roots_in_view,visible,culled_not_reached,culled_program,culled_other,not_tested\n";
 			auto it = std::back_inserter(out);
 			for (std::size_t v = 0; v < a_r.views.size(); ++v) {
 				const auto& view = a_r.views[v];
-				const auto walk = walks.find(view.generation);
-				const WalkRow* w = walk != walks.end() ? walk->second : nullptr;
-				const float delta = w ? Degrees(w->forward, view.forward) : 0.0f;
-				fmt::format_to(it, "{},{},{},{},{:.1f},{:.1f},{:.1f},{:.4f},{:.4f},{:.4f},", view.renderFrame, view.generation, view.contextFrame,
-					w ? std::to_string(w->sceneFrame) : std::string(), view.eye[0], view.eye[1], view.eye[2], view.forward[0], view.forward[1], view.forward[2]);
-				if (w)
-					fmt::format_to(it, "{:.2f},{:.1f},{},{},", delta, Distance(w->eye, view.eye), w->cameraRoom, w->reached.size());
-				else
-					out += ",,,,";
+				const auto& eye = view.camera.position;
+				const auto& r = view.camera.rotation.entry;
+				fmt::format_to(it, "{},{},{},{},{:.1f},{:.1f},{:.1f},{:.4f},{:.4f},{:.4f},", view.renderFrame, view.generation, view.contextFrame, view.roomsVersion, eye.x,
+					eye.y, eye.z, r[0][0], r[1][0], r[2][0]);
 				if (view.drawn)
-					fmt::format_to(it, "1,{},{:.4f},", view.drawn->reached.size(), view.drawn->ms);
+					fmt::format_to(it, "1,{},{},", view.drawn->unbound ? 1 : 0, view.drawn->reached.empty() ? "-" : fmt::format("{}", fmt::join(view.drawn->reached, ";")));
 				else
 					out += "0,,,";
-				const auto& c = a_counts[v];
-				const auto& t = c.tally;
-				if (c.evaluated)
-					fmt::format_to(it, "1,{},{},{},{},{},{},{},{}\n", t.inView, t.Of(Cull::Visible), t.Of(Cull::ViewPlane), t.Of(Cull::NotReached), t.Of(Cull::Program),
-						t.Of(Cull::Other), t.gameOnly, t.drawnOnly);
+				const auto& t = a_counts[v].tally;
+				if (a_counts[v].skipped)
+					fmt::format_to(it, ",,,,,{}\n", a_counts[v].skipped);
 				else
-					fmt::format_to(it, "0 ({}),,,,,,,,\n", c.skipped);
+					fmt::format_to(it, "{},{},{},{},{},\n", InView(t), Of(t, Cull::Visible), Of(t, Cull::NotReached), Of(t, Cull::Program), Of(t, Cull::Other));
 			}
 			return out;
 		}
 
-		std::string RootLine(const RootRecord& a_root, const RootTrack& a_track)
+		std::string RootsText(const Recording& a_r, const std::vector<RootTrack>& a_tracks)
 		{
-			const auto& t = a_track.tally;
-			std::string out = fmt::format(
-				"'{}' {:#x} ({:.0f} {:.0f} {:.0f}) r {:.0f}: room {}{}, program {}, flags {:#x}; in the drawn view {} frames: visible {}, "
-				"view plane {}, not reached {}, program {}, other {}; culled by the game walk only {}, by the drawn walk only {}",
-				a_root.name, a_root.node, a_root.bound[0], a_root.bound[1], a_root.bound[2], a_root.bound[3], a_root.room, a_root.under,
-				a_root.program == kPortalNoProgram ? std::string("none") : std::to_string(a_root.program), a_root.flags, t.inView, t.Of(Cull::Visible),
-				t.Of(Cull::ViewPlane), t.Of(Cull::NotReached), t.Of(Cull::Program), t.Of(Cull::Other), t.gameOnly, t.drawnOnly);
-			for (const auto& run : a_track.runs)
-				out += fmt::format("\n    frames {}-{}: {}", run.first, run.last, run.why);
-			if (a_track.runsLeftOut)
-				out += fmt::format("\n    ... {} more runs", a_track.runsLeftOut);
-			return out;
-		}
-
-		std::string RootsText(const Recording& a_r, const std::vector<ViewCounts>& a_counts, const std::vector<RootTrack>& a_tracks)
-		{
-			std::size_t evaluated = 0;
-			std::map<std::string, std::size_t> skipped;
-			for (const auto& c : a_counts) {
-				if (c.evaluated)
-					++evaluated;
-				else
-					++skipped[c.skipped];
-			}
-			std::string out = fmt::format(
-				"DCLF capture {}: the dump's {} roots tested against each render frame's programs (the context its upload took) and its drawn camera.\n"
-				"A root counts in a frame when its scene record's bound meets the drawn camera's frustum. The test is PortalPrograms.hlsli's on the CPU\n"
-				"(PortalModel::Visible) with the root's program and node flags from the judge; bounds are the judge's, so a moving root's are its own then.\n"
-				"The frame's programs are the walk at the drawn camera (views.csv's drawn_walk), else the context's, the game camera's walk.\n"
-				"view plane N: the programs' view planes missed it while the drawn camera saw it, which needs programs walked at another camera.\n"
-				"Plane 0 is the near plane, 1 the far, 2 to 5 the sides. not reached: its room's program was not reached by the walk. program: a portal\n"
-				"or occluder test rejected it (op N: roots.txt's program's records in portals.txt). A root in another room is culled by its portals\n"
-				"rightly; the sections list what is never right (view plane), what changed between frames, and the replay: the same roots against\n"
-				"the game camera's walk, where it and the drawn walk disagree. A cull the game walk makes and the drawn walk does not is one the game\n"
-				"eye made wrongly.\n"
-				"{} of {} render frames evaluated",
-				a_r.capture, a_r.roots.size(), evaluated, a_r.views.size());
-			for (const auto& [why, n] : skipped)
-				out += fmt::format("; {} not: {}", n, why);
-			out += ".\n";
-			if (!a_r.rootsSet) {
-				out += "No roots: no full judge ran after the window's portal dump (portals.txt says why).\n";
-				return out;
-			}
-			const auto section = [&](std::string_view a_title, auto&& a_listed) {
+			std::string out = fmt::format("DCLF capture {}: {} fade roots with their portal programs, judged once in the window.\n", a_r.capture, a_r.roots.size());
+			if (!a_r.judged)
+				return out + "None: no frame of the window judged every root.\n";
+			const auto& context = *a_r.judged;
+			const auto names = a_r.NamesOf(context);
+			const auto line = [&](std::size_t a_index) {
+				const auto& root = a_r.roots[a_index];
+				const auto& b = root.bound;
+				const auto& t = a_tracks[a_index].tally;
+				std::string text = fmt::format("'{}' {} of {:08X} ({:.0f} {:.0f} {:.0f}) r {:.0f}, flags {:#x}: {}, program {}", root.name, root.node, root.owner, b[0], b[1],
+					b[2], b[3], root.flags, ProgramName(context, names, root.program), root.program == kPortalNoProgram ? std::string("none") : std::to_string(root.program));
+				if (InView(t))
+					text += fmt::format("; in view {} frames: visible {}, not reached {}, program {}, other {}", InView(t), Of(t, Cull::Visible), Of(t, Cull::NotReached),
+						Of(t, Cull::Program), Of(t, Cull::Other));
+				return text + '\n';
+			};
+			const auto section = [&](std::string_view a_title, bool a_runs, auto&& a_listed) {
 				std::string lines;
-				std::size_t roots = 0;
-				for (std::size_t i = 0; i < a_tracks.size(); ++i)
-					if (a_listed(a_tracks[i].tally) && roots++ < kMaxRootLines)
-						lines += RootLine(a_r.roots[i], a_tracks[i]) + '\n';
-				out += fmt::format("\n[{}: {} roots]\n{}", a_title, roots, lines);
-				if (roots > kMaxRootLines)
-					out += fmt::format("... {} more roots\n", roots - kMaxRootLines);
-			};
-			section("culled by the walk's view planes while in the drawn view", [](const Tally& t) { return t.Of(Cull::ViewPlane) != 0; });
-			section("visible in some frames and culled in others while in the drawn view", [](const Tally& t) { return t.Of(Cull::Visible) && t.Of(Cull::Visible) < t.inView; });
-			section("replay: culled by the game camera's walk, visible by the drawn camera's, while in the drawn view", [](const Tally& t) { return t.gameOnly != 0; });
-			section("replay: culled by the drawn camera's walk, visible by the game camera's, while in the drawn view", [](const Tally& t) { return t.drawnOnly != 0; });
-			struct RoomTotal
-			{
-				std::uint32_t roots = 0;
-				Tally tally;
-			};
-			std::map<std::int64_t, RoomTotal> rooms;
-			for (std::size_t i = 0; i < a_tracks.size(); ++i) {
-				auto& total = rooms[a_r.roots[i].room];
-				++total.roots;
-				total.tally += a_tracks[i].tally;
-			}
-			out += "\n[per room: root-frames in the drawn view, by answer]\n";
-			for (const auto& [room, total] : rooms) {
-				const auto& t = total.tally;
-				out += fmt::format("room {}: {} roots; {} in view: visible {}, not reached {}, program {}, view plane {}, other {}; game walk only {}, drawn walk only {}\n",
-					room, total.roots, t.inView, t.Of(Cull::Visible), t.Of(Cull::NotReached), t.Of(Cull::Program), t.Of(Cull::ViewPlane), t.Of(Cull::Other), t.gameOnly,
-					t.drawnOnly);
-			}
-			return out;
-		}
-
-		std::string LightsCsv(const Recording& a_r)
-		{
-			std::string out =
-				"scene_frame,selection,light,name,kind,strict,this_graph,x,y,z,radius,fade,verdict,walk,walk_unbound,dclf_walk_rooms,engine_rooms,placed_rooms,"
-				"holding_rooms,engine_portals,slot,mask,flags\n";
-			auto it = std::back_inserter(out);
-			for (const auto& l : a_r.lights) {
-				std::string flags;
-				const bool walked = l.walk == PortalViews::kLightWalked || l.walk == PortalViews::kLightBounds;
-				const auto engine = Sorted(l.engine), walk = Sorted(l.walked);
-				const auto finalRooms = l.placedSet ? Sorted(l.placed) : engine;
-				if (walked && engine != walk)
-					flags += " ENGINE-DIFFERS";
-				if (walked && std::string_view(l.verdict).starts_with("kept") && finalRooms != walk)
-					flags += " STALE";
-				if (l.placedSet && walked && finalRooms != walk)
-					flags += " PLACE-DIFFERS";
-				if (!l.holding.empty() && !Shares(l.holding, finalRooms))
-					flags += " NOT-HOLDING";
-				fmt::format_to(it, "{},{},{},{},{},{},{},{:.0f},{:.0f},{:.0f},{:.0f},{:.2f},{},{},{},{},{},{},{},{},{},{},{}\n", l.sceneFrame, l.selection, l.light,
-					Util::CsvField(l.name), l.kind, l.strict ? 1 : 0, l.thisGraph ? 1 : 0, l.position[0], l.position[1], l.position[2], l.radius, l.fade, l.verdict,
-					WalkName(l.walk), l.walkUnbound ? 1 : 0, RoomList(l.walked), RoomList(l.engine), l.placedSet ? RoomList(l.placed) : std::string("not placed"),
-					RoomList(l.holding), l.portals, std::string_view(l.verdict).starts_with("kept") ? std::to_string(l.slot) : std::string(),
-					l.maskIndex == 0xFF ? std::string() : std::to_string(l.maskIndex), flags.empty() ? std::string() : flags.substr(1));
-			}
-			if (a_r.lightsDropped)
-				fmt::format_to(it, "# {} more rows left out\n", a_r.lightsDropped);
-			return out;
-		}
-
-		std::string PicksCsv(const Recording& a_r)
-		{
-			std::string out = "render_frame,scene_frame,source,light,kind,picked,drawn,mask,x,y,z,radius,fade,slices,reason\n";
-			auto it = std::back_inserter(out);
-			for (const auto& frame : a_r.picks)
-				for (const auto& p : frame.picks)
-					fmt::format_to(it, "{},{},{},{},{},{},{},{},{:.0f},{:.0f},{:.0f},{:.0f},{:.2f},{},{}\n", frame.renderFrame, frame.sceneFrame, frame.source, p.light, p.kind,
-						p.picked ? 1 : 0, p.drawn ? 1 : 0, p.maskIndex == 0xFF ? std::string() : std::to_string(p.maskIndex), p.position[0], p.position[1], p.position[2],
-						p.radius, p.fade, Util::CsvField(p.slices), Util::CsvField(p.reason));
-			return out;
-		}
-
-		std::string LocalShadowsCsv(const Recording& a_r)
-		{
-			std::string out =
-				"render_frame,cache_frame,inputs_snapshot,light,type,outcome,claims,target,engine_slice,cache_slice,map_radius,lookup_radius,"
-				"tracked_radius,depth_bias,lookup_error,tracked_error,flags\n";
-			auto it = std::back_inserter(out);
-			// The depth error at the light's radius when a lookup divides by a_radius instead of the map's, in bias units. Past 1 a smaller
-			// radius shadows the surface itself and a larger one loses the shadow.
-			const auto error = [](const LocalShadowRow& a_row, float a_radius) {
-				if (a_row.mapRadius <= 0.0f || a_radius <= 0.0f || a_row.depthBias <= 0.0f)
-					return 0.0f;
-				return std::abs(a_row.mapRadius / a_radius - 1.0f) / a_row.depthBias;
-			};
-			for (const auto& frame : a_r.localShadows)
-				for (const auto& row : frame.rows) {
-					const float lookup = error(row, row.lookupRadius);
-					const float tracked = error(row, row.trackedRadius);
-					std::string flags;
-					if (lookup > 1.0f)
-						flags += "LOOKUP-DIFFERS ";
-					if (tracked > 1.0f)
-						flags += "TRACKED-DIFFERS ";
-					if (row.claims > 1)
-						flags += "SLICE-SHARED ";
-					if (!flags.empty())
-						flags.pop_back();
-					fmt::format_to(it, "{},{},{},{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.6f},{:.2f},{:.2f},{}\n", frame.renderFrame, frame.cacheFrame, frame.inputs,
-						row.light, row.type, Util::CsvField(row.outcome), row.claims, row.target, row.engineSlice == ~0u ? std::string() : std::to_string(row.engineSlice),
-						row.cacheSlice, row.mapRadius, row.lookupRadius, row.trackedRadius, row.depthBias, lookup, tracked, flags);
+				std::size_t count = 0;
+				for (std::size_t i = 0; i < a_tracks.size(); ++i) {
+					if (!a_listed(i))
+						continue;
+					++count;
+					lines += line(i);
+					if (!a_runs)
+						continue;
+					for (const auto& run : a_tracks[i].runs)
+						lines += fmt::format("    frames {}-{}: {} ({})\n", run.first, run.last, run.verdict.visible == 1 ? "visible" : "culled", run.why);
+					if (a_tracks[i].runsLeftOut)
+						lines += fmt::format("    ... {} more changes\n", a_tracks[i].runsLeftOut);
 				}
+				out += fmt::format("\n[{}: {}]\n{}", a_title, count, lines);
+			};
+			section("placed in a room that does not hold their bound's centre", false, [&](std::size_t a_index) {
+				const auto& root = a_r.roots[a_index];
+				const auto* graph = context.graph.get();
+				return graph && root.program >= 1 && root.program <= graph->rooms.size() && graph->rooms[root.program - 1] &&
+				       !graph->RoomHolds(graph->rooms[root.program - 1], root.bound);
+			});
+			section("visible in some frames and culled in others, while in the drawn view", true, [&](std::size_t a_index) {
+				const auto& t = a_tracks[a_index].tally;
+				return Of(t, Cull::Visible) && Of(t, Cull::Visible) < InView(t);
+			});
+			section("every root", false, [](std::size_t) { return true; });
 			return out;
 		}
 
-		std::string GraphText(const Recording& a_r)
+		std::string WalkFile(const Recording& a_r)
 		{
-			std::string out = fmt::format("DCLF capture {}: the portal graph at the window's first walk and at each change in it, read by the walk's thread.\n", a_r.capture);
-			if (a_r.graphs.empty())
-				out += "No walk in the window.\n";
-			for (const auto& graph : a_r.graphs)
-				out += '\n' + graph;
-			if (a_r.graphsDropped)
-				out += fmt::format("\n[... {} more graph descriptions left out]\n", a_r.graphsDropped);
-			out += "\n[room bound changes in the window: a room's world bound against its last description's]\n";
-			if (a_r.boundChanges.empty())
-				out += "none\n";
-			for (const auto& line : a_r.boundChanges)
-				out += line + '\n';
-			if (a_r.boundChangesDropped)
-				out += fmt::format("... {} more\n", a_r.boundChangesDropped);
-			out += "\n[the session's graph timeline: the last events, kept whether or not a capture records]\n";
-			for (const auto& line : a_r.timeline)
-				out += line + '\n';
-			return out;
-		}
-
-		std::string StrictText(const Recording& a_r)
-		{
-			std::string out = fmt::format(
-				"DCLF capture {}: the portal-strict lights (BSLight +0x47) of the scene node's active lights, at the window's first selection and at each change\n"
-				"of their engine rooms (+0xD8). Light Limit Fix lights a strict light only in its engine rooms and its portals' shared nodes, so a light whose\n"
-				"engine rooms do not hold it (NOT-HOLDING) lights nothing it should. holding: the graph's rooms whose multibound holds its position.\n",
-				a_r.capture);
-			for (const auto& line : a_r.strict)
-				out += line + '\n';
-			return out;
+			if (!a_r.walked)
+				return "No frame of the window walked a portal graph at its drawn camera.\n";
+			const auto& view = a_r.views[a_r.walkedView];
+			const auto camera = ::DCLF::Portals::CameraBytes(view.camera);
+			return fmt::format("DCLF capture {}: the portal walk render frame {} drew with.\n", a_r.capture, view.renderFrame) +
+			       PortalViews::WalkText(*a_r.walked, camera.data(), view.drawn->words, a_r.NamesOf(*a_r.walked));
 		}
 
 		constexpr std::string_view kReadme =
-			"The DCLF capture's portal history (Features/Portals/Diagnostics/PortalHistory.h). Every file covers the capture's window, a row per\n"
-			"frame, so a problem that depends on the view angle reads from the frames it happened in. portals.txt, beside this folder, has one\n"
-			"full portal dump (the walk's portals, occluders, programs and every root's room) at the window's first walk.\n"
-			"Rooms are the graph's room indices (graph.txt), -1 for unbound space or a room not in the graph's list. A scene frame is the game\n"
-			"update's step, a render frame frames.csv's; a context's generation joins a walk to the render frames that drew with it.\n"
-			"The walk runs before its update's step begins, so a walk, a graph description and a bound change carry the step before.\n"
+			"The portal culling of the capture's window. Rooms are the portal graph's room indices, -1 for a room not in its list. Program 0 is\n"
+			"unbound space's, then one per room, one per portal shared node, and the always-render children's.\n"
 			"\n"
-			"walks.csv         every main camera walk: the game camera, the rooms its walk reached, its program words.\n"
-			"views.csv         every render frame: the drawn camera against its context's walk (look_past_walk_deg, eye_offset), whether its\n"
-			"                  programs came from the walk at the drawn camera (drawn_walk) with its rooms and time, and the dump's roots in the\n"
-			"                  drawn view by their programs' answer, and where the game walk's words answer otherwise.\n"
-			"roots.txt         the roots culled by view planes while in the drawn view, the roots that flipped between visible and culled while\n"
-			"                  in it, the replay's disagreements between the game camera's walk and the drawn camera's, with the frames and the\n"
-			"                  reason, and the totals per room.\n"
-			"graph.txt         the graph's rooms (bound, multibound, cull mode, portals, occluders, lights, children outside the bound),\n"
-			"                  portals with their rooms and shared nodes, DCLF's indexes against the graph's lists, bound changes in the\n"
-			"                  window, and the session's timeline (when the graph, its rooms and portals, and each shadow light came).\n"
-			"lights.csv        every shadow light candidate of every selection (game half): verdict and why, DCLF's walk, the\n"
-			"                  engine's rooms before and after CS placed it again, the rooms holding it, slot and mask index. flags:\n"
-			"                  ENGINE-DIFFERS the engine's rooms at the selection are not the walk's; STALE a kept light keeps rooms that\n"
-			"                  are not the walk's after the frame's placement; PLACE-DIFFERS the placement's are not the walk's; NOT-HOLDING\n"
-			"                  no engine room holds the light. A strict light's walk uses the largest radius it has had, the engine the radius\n"
-			"                  of the moment, so a flickering light can differ with nothing wrong.\n"
-			"strict-lights.txt every portal-strict light (Light Limit Fix's strict flag) when its engine rooms change, with the holding rooms.\n"
-			"shadow-picks.csv  the render side's shadow lights per render frame: candidates, which were picked and why, mask and slices, and\n"
-			"                  whether DCLF drew their maps.\n"
-			"local-shadows.csv Light Limit Fix's local shadow cache per frame: every light it looked at, whether it copied the light's map and\n"
-			"                  why not, the engine and cache slices, and the radii a lookup depends on. A paraboloid map stores distance /\n"
-			"                  radius, so a lookup must divide by the radius the map was drawn with (map_radius); lookup_radius is what\n"
-			"                  the cache's data holds, tracked_radius the caster tracking's. The errors are the depth error at the light's\n"
-			"                  radius, in units of the lookup's bias. flags: LOOKUP-DIFFERS the lookup's radius is not the map's by more\n"
-			"                  than the bias (shadows that flicker with the light's radius: whole surfaces dark past a sphere, or shadows\n"
-			"                  gone); TRACKED-DIFFERS the tracking's radius is not the map's, so its inputs and the light set come from\n"
-			"                  different moments; SLICE-SHARED more than one caster named the engine slice, and none was copied.\n";
+			"walk.txt   the walk the window's first frame drew with, walked again: the graph's rooms and portals, each step, the occluders, and\n"
+			"           every program with its tests and plane sets.\n"
+			"views.csv  every render frame: the drawn camera, the rooms its walk reached, and the roots in its view by their programs' answer.\n"
+			"           generation and context_frame name the game update's context, rooms_version changes with the graph's lists.\n"
+			"roots.txt  every fade root with its program: first those placed in a room that does not hold them, then those that changed between\n"
+			"           visible and culled while in the drawn view, with the frames and the reason. The test is PortalPrograms.hlsli's on the\n"
+			"           CPU. \"op N\" is walk.txt's, while the graph is the same. Bounds are from the judge's frame, so a moving root's are too.\n";
 	}
 
 	void Begin(std::uint32_t a_capture)
 	{
 		auto recording = std::make_shared<Recording>();
 		recording->capture = a_capture;
-		recording->walks.reserve(1024);
 		recording->views.reserve(1024);
 		{
 			std::lock_guard lock(mutex);
 			current = std::move(recording);
 		}
-		Detail::window.store(a_capture, std::memory_order_relaxed);
 		Detail::recording.store(true, std::memory_order_release);
+		Detail::rootsWanted.store(true, std::memory_order_release);
+		// Last: it has every root judged again.
+		Detail::window.store(a_capture, std::memory_order_release);
 	}
 
 	void End()
 	{
+		Detail::rootsWanted.store(false, std::memory_order_release);
 		Detail::recording.store(false, std::memory_order_release);
 	}
 
 	std::shared_ptr<Recording> Take()
 	{
 		End();
-		std::shared_ptr<Recording> taken;
-		{
-			std::lock_guard lock(mutex);
-			taken = std::exchange(current, nullptr);
-		}
-		if (!taken)
-			return nullptr;
-		std::lock_guard lock(timelineMutex);
-		taken->timeline.assign(timeline.begin(), timeline.end());
-		if (timelineTotal > timeline.size())
-			taken->timeline.insert(taken->timeline.begin(), fmt::format("({} earlier events not kept)", timelineTotal - timeline.size()));
-		return taken;
-	}
-
-	void Cancel()
-	{
-		End();
 		std::lock_guard lock(mutex);
-		current.reset();
+		return std::exchange(current, nullptr);
 	}
 
-	std::vector<std::pair<std::string, std::string>> Files(Recording& a_r)
+	void Cancel() { Take(); }
+
+	std::vector<std::pair<std::string, std::string>> Files(const Recording& a_r)
 	{
-		std::vector<ViewCounts> counts;
-		std::vector<RootTrack> tracks;
-		EvaluateRoots(a_r, counts, tracks);
+		std::vector<ViewCounts> counts(a_r.views.size());
+		std::vector<RootTrack> tracks(a_r.roots.size());
+		for (std::size_t v = 0; v < a_r.views.size(); ++v)
+			TestRoots(a_r, a_r.views[v], counts[v], tracks);
+		std::string readme(kReadme);
+		if (a_r.viewsDropped)
+			readme += fmt::format("\nThis capture left out {} frames past {}.\n", a_r.viewsDropped, kMaxFrames);
 		std::vector<std::pair<std::string, std::string>> files;
-		files.emplace_back("README.txt", std::string(kReadme) +
-											 (a_r.dropped || a_r.contextsDropped ? fmt::format("\nThis capture left out {} rows past {} frames, and held no context for {} walks "
-																							   "past {} program words.\n",
-																					   a_r.dropped, kMaxFrames, a_r.contextsDropped, kMaxContextWords) :
-																				   std::string()));
-		files.emplace_back("walks.csv", WalksCsv(a_r));
+		files.emplace_back("README.txt", std::move(readme));
+		files.emplace_back("walk.txt", WalkFile(a_r));
 		files.emplace_back("views.csv", ViewsCsv(a_r, counts));
-		files.emplace_back("roots.txt", RootsText(a_r, counts, tracks));
-		files.emplace_back("graph.txt", GraphText(a_r));
-		files.emplace_back("lights.csv", LightsCsv(a_r));
-		files.emplace_back("strict-lights.txt", StrictText(a_r));
-		files.emplace_back("shadow-picks.csv", PicksCsv(a_r));
-		files.emplace_back("local-shadows.csv", LocalShadowsCsv(a_r));
-		a_r.contexts.clear();
+		files.emplace_back("roots.txt", RootsText(a_r, tracks));
 		return files;
 	}
 
-	void NoteWalk(WalkRow a_row, ::DCLF::Portals::ContextHold a_context)
+	void NoteRooms(std::uint64_t a_version, std::span<const void* const> a_rooms)
 	{
 		WithRecording([&](Recording& a_r) {
-			if (a_r.walks.size() >= kMaxFrames) {
-				++a_r.dropped;
+			const auto [it, added] = a_r.roomNames.try_emplace(a_version);
+			if (!added)
 				return;
+			for (const void* room : a_rooms) {
+				const char* name = room ? static_cast<const RE::NiAVObject*>(room)->name.c_str() : nullptr;  // lifetime-ok: a room of the graph's list, in Build
+				it->second.emplace_back(name ? name : "");
 			}
-			if (a_context && !a_r.contexts.contains(a_row.generation)) {
-				if (a_r.contextWords + a_context->programs.size() <= kMaxContextWords) {
-					a_r.contextWords += a_context->programs.size();
-					// Without its graph copy, which is large and not read here.
-					auto held = std::make_shared<::DCLF::Portals::Context>(*a_context);
-					held->graph = nullptr;
-					a_r.contexts.emplace(a_row.generation, std::move(held));
-				} else
-					++a_r.contextsDropped;
-			}
-			a_r.walks.push_back(std::move(a_row));
 		});
 	}
 
-	void NoteGraph(std::string a_text)
+	void NoteView(std::shared_ptr<const DrawnWalk> a_drawn)
 	{
-		WithRecording([&](Recording& a_r) { AddCapped(a_r.graphs, kMaxGraphs, a_r.graphsDropped, std::move(a_text)); });
-	}
-
-	void NoteBoundChange(std::string a_line)
-	{
-		WithRecording([&](Recording& a_r) { AddCapped(a_r.boundChanges, kMaxLines, a_r.boundChangesDropped, std::move(a_line)); });
-	}
-
-	void NoteTimeline(std::uint32_t a_sceneFrame, std::string a_line)
-	{
-		const auto now = std::chrono::steady_clock::now();
-		std::lock_guard lock(timelineMutex);
-		if (timelineTotal++ == 0)
-			timelineStart = now;
-		timeline.push_back(fmt::format("+{:.3f} s, scene frame {}: {}", std::chrono::duration<double>(now - timelineStart).count(), a_sceneFrame, a_line));
-		if (timeline.size() > kTimeline)
-			timeline.pop_front();
-	}
-
-	void NoteRoots(std::vector<RootRecord> a_roots, const void* a_rooms, const void* a_shared)
-	{
-		WithRecording([&](Recording& a_r) {
-			if (a_r.rootsSet)
-				return;
-			a_r.rootsSet = true;
-			a_r.roots = std::move(a_roots);
-			a_r.rootRooms = a_rooms;
-			a_r.rootShared = a_shared;
-		});
-	}
-
-	void NoteView(const ViewRow& a_row)
-	{
+		const auto context = HeldContext();
+		const auto& camera = ::Snapshot::FrameCamera::View();
+		if (!context || !camera.valid)
+			return;
+		const std::uint64_t renderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0;
 		WithRecording([&](Recording& a_r) {
 			if (a_r.views.size() >= kMaxFrames) {
-				++a_r.dropped;
+				++a_r.viewsDropped;
 				return;
 			}
-			auto& view = a_r.views.emplace_back(a_row);
-			if (!view.drawn)
-				return;
-			if (a_r.contexts.contains(view.generation)) {
-				a_r.contextWords += view.drawn->words.size();
-				return;
+			if (a_drawn && !a_r.walked) {
+				a_r.walked = context;
+				a_r.walkedView = a_r.views.size();
 			}
-			// Its roots are not evaluated, so the words are not needed.
-			const auto& drawn = *view.drawn;
-			view.drawn = std::make_shared<::DCLF::Portals::DrawnWalk>(
-				::DCLF::Portals::DrawnWalk{ .generation = drawn.generation, .reached = drawn.reached, .unbound = drawn.unbound, .ms = drawn.ms });
+			// A still camera's frames share one walk.
+			const bool counted = !a_r.views.empty() && a_r.views.back().drawn == a_drawn;
+			if (a_drawn && !counted && a_r.words + a_drawn->words.size() > kMaxWords)
+				a_drawn = std::make_shared<DrawnWalk>(DrawnWalk{ .generation = a_drawn->generation, .reached = a_drawn->reached, .unbound = a_drawn->unbound });
+			else if (a_drawn && !counted)
+				a_r.words += a_drawn->words.size();
+			a_r.views.push_back({ renderFrame, context->generation, context->roomsGeneration, context->frame, camera, std::move(a_drawn) });
 		});
 	}
 
-	void NoteShadowPicks(std::uint64_t a_renderFrame, std::uint32_t a_sceneFrame, std::string_view a_source, std::span<const ShadowPick> a_picks)
+	void NoteRoots(std::span<const void* const> a_roots, std::span<const std::uint32_t> a_programs)
 	{
+		auto context = HeldContext();
+		// Without a graph every root is unbound. A later frame with one judges them all again.
+		if (!context || !context->graph)
+			return;
+		const auto table = ScenePublish::NewestTable();
+		std::vector<Root> roots(a_roots.size());
+		for (std::size_t i = 0; i < a_roots.size(); ++i) {
+			const auto* node = static_cast<const RE::NiAVObject*>(a_roots[i]);  // lifetime-ok: a root Core lists, as the judge reads it
+			auto& root = roots[i];
+			root.node = node;
+			root.name = node->name.c_str() ? node->name.c_str() : "";
+			root.program = a_programs[i];
+			root.flags = Engine::FlagsOf(node);
+			if (table)
+				(void)table->BoundOf(node, root.bound);
+			ScenePublish::ChainFacts facts;
+			if (ScenePublish::ChainFactsOf(node, facts) == ScenePublish::ChainState::Known)
+				root.owner = facts.ownerID;
+		}
 		WithRecording([&](Recording& a_r) {
-			AddCapped(a_r.picks, kMaxFrames, a_r.dropped, { a_renderFrame, a_sceneFrame, std::string(a_source), { a_picks.begin(), a_picks.end() } });
+			a_r.roots = std::move(roots);
+			a_r.judged = std::move(context);
+			Detail::rootsWanted.store(false, std::memory_order_release);
 		});
 	}
 
-	void NoteLocalShadows(std::uint64_t a_renderFrame, std::uint32_t a_cacheFrame, std::uint64_t a_inputs, std::span<const LocalShadowRow> a_rows)
+	std::string ProgramName(const Context& a_context, std::span<const std::string> a_roomNames, std::uint32_t a_program)
 	{
-		WithRecording([&](Recording& a_r) {
-			AddCapped(a_r.localShadows, kMaxFrames, a_r.dropped, { a_renderFrame, a_cacheFrame, a_inputs, { a_rows.begin(), a_rows.end() } });
-		});
-	}
-
-	void NoteSelection(std::vector<LightRow> a_rows)
-	{
-		WithRecording([&](Recording& a_r) {
-			for (auto& row : a_rows)
-				AddCapped(a_r.lights, kMaxLightRows, a_r.lightsDropped, std::move(row));
-		});
-	}
-
-	void NotePlaced(const void* a_light, std::vector<std::int32_t> a_rooms)
-	{
-		WithRecording([&](Recording& a_r) {
-			// The newest selection's row for the light.
-			if (a_r.lights.empty())
-				return;
-			const auto selection = a_r.lights.back().selection;
-			const auto frame = a_r.lights.back().sceneFrame;
-			for (auto it = a_r.lights.rbegin(); it != a_r.lights.rend() && it->selection == selection && it->sceneFrame == frame; ++it)
-				if (it->light == a_light) {
-					it->placed = std::move(a_rooms);
-					it->placedSet = true;
-					return;
-				}
-		});
-	}
-
-	bool StrictLightChanged(const void* a_light, const std::vector<std::int32_t>& a_engine)
-	{
-		std::lock_guard lock(mutex);
-		if (!current)
-			return false;
-		const auto it = current->strictLast.find(a_light);
-		return it == current->strictLast.end() || it->second != a_engine;
-	}
-
-	void NoteStrictLight(const void* a_light, std::uint32_t a_sceneFrame, std::vector<std::int32_t> a_engine, std::string a_line)
-	{
-		WithRecording([&](Recording& a_r) {
-			auto [it, added] = a_r.strictLast.try_emplace(a_light);
-			if (!added && it->second == a_engine)
-				return;
-			it->second = std::move(a_engine);
-			if (a_r.strict.size() < kMaxLines)
-				a_r.strict.push_back(fmt::format("scene frame {}{}: {}", a_sceneFrame, added ? "" : " (changed)", a_line));
-		});
+		if (a_program == kPortalNoProgram)
+			return "none";
+		if (a_program == 0)
+			return "unbound";
+		if (a_program == a_context.alwaysRenderProgram)
+			return "always-render";
+		const std::size_t rooms = a_context.graph ? a_context.graph->rooms.size() : 0, room = a_program - 1;
+		if (room < rooms)
+			return fmt::format("room {} '{}'", room, room < a_roomNames.size() ? a_roomNames[room] : std::string());
+		if (a_context.graph && room - rooms < a_context.graph->shared.size())
+			return fmt::format("shared node {}", a_context.graph->shared[room - rooms].node);
+		return fmt::format("program {}", a_program);
 	}
 }

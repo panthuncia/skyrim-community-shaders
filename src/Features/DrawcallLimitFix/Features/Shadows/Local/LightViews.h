@@ -17,6 +17,11 @@ namespace SceneRenderer::Api
 	class ShadowSourceCamera;
 }
 
+namespace DCLF
+{
+	struct LightSelectionFrame;
+}
+
 namespace DCLF::Features::Shadows::Local
 {
 	/** @brief The kept local shadow lights' views: per descriptor, the camera and the planes the light's cull tests. */
@@ -58,8 +63,8 @@ namespace DCLF::Features::Shadows::Local
 	/** @brief Game half. The render side reads its light set's copy. */
 	LightFrame& LightsBoard();
 
-	/** @brief Computes a kept light's views into the board, once its UpdateCamera has run. The first of a frame drops the last frame's. */
-	void RecordLightViews(const RE::BSShadowLight* a_light);
+	/** @brief Computes the views of a selection's spot and point lights into the board, once their UpdateCamera has run. */
+	void RecordLightViews(const LightSelectionFrame& a_selection);
 
 	void LightCamera(Api::ShadowSourceCamera& a_camera);
 }
