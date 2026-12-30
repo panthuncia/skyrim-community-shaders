@@ -14,10 +14,9 @@ namespace DCLF::Features::FirstPerson
 {
 	struct FirstPersonFrame
 	{
-		std::uint32_t slots = 0, pipelinesReady = 0;
 		bool latch = false;
 		std::uint32_t latchFrame = ~0u;
-		// World space. previous is the camera of the render previousRender (FrameView::RenderSerial), for the motion vectors.
+		// World space, for the frame of depthFrame. previous is the camera of the render previousRender (FrameView::RenderSerial), for the motion vectors.
 		std::array<std::byte, Draws::kViewBlockBytes> perFrame{};
 		std::array<float, 16> viewProj{};
 		RE::NiPoint3 eye;
@@ -25,10 +24,11 @@ namespace DCLF::Features::FirstPerson
 		std::uint64_t previousRender = ~0ull;
 		// Whose depth epoch built the sequences the colour epoch draws.
 		std::uint32_t depthFrame = ~0u;
-		// Since the last report.
-		std::uint64_t frames = 0, latched = 0, depthEpochs = 0, colourEpochs = 0;
-		std::array<std::uint64_t, 7> skipped{};  // not drawn (latch, claims), not covered, no camera, stale inputs, no resources, failed, no depth epoch
-		std::uint64_t forwardMembers = 0;
+		// Why this frame has no depth epoch although the view has members, else null.
+		const char* depthMissed = nullptr;
+		// Since the last report. missed counts the frames whose colour could draw but did not.
+		std::uint64_t frames = 0, depthEpochs = 0, colourEpochs = 0, missed = 0;
+		const char* missedCause = "";
 	};
 
 	/** @brief Render thread. The report reads and resets its counters. */

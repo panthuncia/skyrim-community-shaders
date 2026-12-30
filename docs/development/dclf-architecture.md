@@ -765,7 +765,7 @@ as a mover even when it is still.
 ### The forward epoch
 
 Blended objects (Lighting, effects, particles, particle shader geometry, billboards) and refraction are drawn after the opaque ones, sorted back to front
-(`Features/Forward`, epoch `forward`). The epoch's point is after the water, or before it while the camera is under water.
+(`IndirectDraws::SubmitForward`, epoch `forward`). The epoch's point is after the water, or before it while the camera is under water.
 
 - **Targets.** The main colour and the TAA mask, which TAA and the upscalers read. Lighting and particle shaders write the mask as the engine's do; effects do
   not.

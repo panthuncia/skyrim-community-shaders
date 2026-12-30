@@ -754,6 +754,8 @@ namespace SceneRenderer
 			bool havePlace = false;
 			// the drawn main camera, for the held class blocks,
 			Api::PaletteRowsCamera drawnCamera;
+			// the same for the spheres' readers,
+			Direct::SphereCamera sphereCamera;
 			// and the turn of the player's body (FrameCamera::PlayerBodyTurn).
 			Snapshot::FrameCamera::BodyTurn bodyTurn;
 			FrameValueTargets targets;

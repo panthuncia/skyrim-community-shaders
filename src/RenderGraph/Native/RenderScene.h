@@ -94,6 +94,9 @@ namespace RenderGraph::Engine::Native::Scene
 	/** @brief Whether InstallHooks ran. */
 	bool Owns();
 
+	/** @brief Main::RenderPlayerView's first-person branch: the root is shown, with neither the main menu nor the free camera on. Main thread. */
+	bool ShowsFirstPerson(RE::PlayerCharacter& a_player, const Snapshot::FrameSnapshot& a_snapshot);
+
 	/** @brief The Prepared that the driver's render half records from. Render side only; invalid outside it. */
 	const Prepared& Current();
 }

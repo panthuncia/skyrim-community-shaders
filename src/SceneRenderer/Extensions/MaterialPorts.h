@@ -72,7 +72,7 @@ namespace SceneRenderer::Api
 		RE::BSFixedString& sourcePath;
 	};
 
-	// A derive writes out and reason, where None means drawn. For variants, out is null.
+	// A derive writes out and reason, where None means drawn.
 	class MaterialPortDerivation
 	{
 	public:
@@ -152,8 +152,6 @@ namespace SceneRenderer::Extensions
 		decltype(Api::MaterialPortContribution::derive) derive = nullptr;
 		decltype(Api::MaterialPortContribution::evaluate) evaluate = nullptr;
 		decltype(Api::MaterialPortContribution::shading) shading = nullptr;
-		decltype(Api::MaterialPortContribution::variants) variants = nullptr;
-		std::span<const std::string_view> variantNames;
 		decltype(Api::MaterialPortContribution::emissiveOf) emissiveOf = nullptr;
 		decltype(Api::MaterialPortContribution::colourOf) colourOf = nullptr;
 	};
@@ -208,7 +206,6 @@ namespace SceneRenderer::Extensions
 	}
 	// Whether two copies of a material's bytes [a_first, a_end) differ outside the frame-owned spans.
 	bool DifferOutsideFrameSpans(std::uint8_t a_kind, const std::byte* a_left, const std::byte* a_right, std::size_t a_first, std::size_t a_end);
-	bool DifferInFrameSpans(std::uint8_t a_kind, const std::byte* a_left, const std::byte* a_right, std::size_t a_first, std::size_t a_end);
 
 	// A port material's alpha as its property's record holds it: 0 when below 1, else 1. The value itself moves every frame under a
 	// controller and is the shading's. a_material is the material's bytes, or null.

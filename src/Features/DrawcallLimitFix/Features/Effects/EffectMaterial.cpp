@@ -135,11 +135,6 @@ namespace DCLF::Features::Effects
 		{
 			a_derivation.reason = DeriveEffectDescriptors(a_derivation.property, a_derivation.leaf, *a_derivation.out);
 		}
-
-		std::uint32_t EffectVariants(const Api::MaterialPortDerivation& a_derivation)
-		{
-			return EffectVariantsOf(a_derivation.property, a_derivation.leaf);
-		}
 	}
 
 	void RegisterPort(Api::InstallContext& a_context)
@@ -160,8 +155,6 @@ namespace DCLF::Features::Effects
 			.derive = &DeriveEffect,
 			.evaluate = &EvaluateEffect,
 			.shading = &SampleEffectShading,
-			.variants = &EffectVariants,
-			.variantNames = kEffectVariantNames,
 			.emissiveOf = &EffectEmissive,
 			.colourOf = &EffectLightColour,
 		};

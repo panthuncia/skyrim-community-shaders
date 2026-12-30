@@ -2,15 +2,19 @@
 
 #include "Deferred.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
-#include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
+#include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
 #include "Features/DrawcallLimitFix/Features/Precipitation/Precipitation.h"
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
 #include "Features/ViewAtmosphere.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/RenderScene.h"
 #include "RenderGraph/Native/WorldPass.h"
+#include "RenderGraph/RenderGraphRuntime.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
 #include "Snapshot/Publication.h"
 #include "Utils/Logging.h"
 
@@ -37,6 +41,19 @@ namespace RenderGraph::Engine::Native
 			ImageSpace::NativeReflections();
 		}
 
+		/**
+		 * @brief The main pass's blended draw point (SE 99939 +0x54 / +0x551, AE 106584 +0x51 / +0x543). The deferred and water stage commits here
+		 * every world frame, also when the forward epoch has nothing to draw.
+		 */
+		void BlendedDraw()
+		{
+			// The forward epoch draws the hosts after it.
+			DCLF::Features::MenuViews::DrawWorldBlockOut();
+			(void)::FrameAnchors::TapPoint(::RenderGraph::Frame::SegmentId::Deferred);
+			if (::SceneRenderer::IndirectDraws::Get().SubmitForward())
+				::RenderGraph::Engine::PostChain::NoteRefractionDrawn();
+		}
+
 		/** @brief The post-resolve (SE 99939, AE 106584) for the main accumulator. */
 		void PostResolve(bool a_firstPerson)
 		{
@@ -45,7 +62,7 @@ namespace RenderGraph::Engine::Native
 			const bool underwater = WorldPass::Underwater() == 2;
 			// The blended draw ends with the engine's grouped alphas, whose rain and snow CS draws from the frame ticket.
 			if (underwater) {
-				DCLF::Features::Forward::NativeBlendedDraw();
+				BlendedDraw();
 				DCLF::Features::Precipitation::NativePrecipitation();
 			}
 			// SetRenderTarget(0, kMAIN, SRTM_FORCE_COPY_RESTORE) with kMAIN bound copies it into its copy.
@@ -60,7 +77,7 @@ namespace RenderGraph::Engine::Native
 			// (ApplyReflections) is active. CS keeps that effect off on the game side (Snapshot/SideEffects), so the mask is cleared with
 			// kMAIN before the world instead (Native/RenderScene, ClearWorldTargets).
 			if (!underwater) {
-				DCLF::Features::Forward::NativeBlendedDraw();
+				BlendedDraw();
 				DCLF::Features::Precipitation::NativePrecipitation();
 			}
 			// RenderBatches(0x5C006072). First person draws the glare in RenderFirstPersonView instead.

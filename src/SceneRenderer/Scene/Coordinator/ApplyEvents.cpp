@@ -127,13 +127,11 @@ namespace SceneRenderer::Scene
 			// the material can still be to come, so the mirror keeps the values for it.
 			mirror.WriteMaterial(material, RecordValuesOf(*a_held));
 			// A capture whose frame-owned bytes alone moved rewrites nothing: the texture transforms' pool patches them every frame.
-			auto change = MaterialPort::SnapshotChange::Fields;
-			if (entry.held)
-				change = MaterialPort::SnapshotChangeOf(entry.held->snapshot, a_held->snapshot);
+			const bool changed = !entry.held || MaterialPort::FieldsChanged(entry.held->snapshot, a_held->snapshot);
 			if (entry.held)
 				HandBackHeld(std::move(entry.held));
 			entry.held = std::move(a_held);
-			if (change != MaterialPort::SnapshotChange::Fields)
+			if (!changed)
 				return;
 			if (const auto waiting = materialUncoveredJoins.find(material); waiting != materialUncoveredJoins.end()) {
 				bindRetry.insert(bindRetry.end(), waiting->second.begin(), waiting->second.end());

@@ -151,15 +151,8 @@ namespace SceneRenderer
 		/** @brief TakeMaterial, then PushHeldCapture. Returns whether it pushed. */
 		bool PushCaptureOf(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_expected = nullptr);
 
-		enum class SnapshotChange : std::uint8_t
-		{
-			None,        // but for the reference count
-			Transforms,  // only the bytes a frame patch owns (Extensions::DifferInFrameSpans): the texture-transform buffers at
-			// +0xc..+0x2c and the port's declared frame variables' spans
-			Fields,  // anything else
-		};
-		/** @brief Pure. Ignores the reference count at +0x8, which every capture moves. */
-		SnapshotChange SnapshotChangeOf(const MaterialSnapshot& a_held, const MaterialSnapshot& a_new);
+		/** @brief Pure. Whether more moved than the reference count at +0x8 and the bytes a frame patch owns (Extensions::DifferOutsideFrameSpans). */
+		bool FieldsChanged(const MaterialSnapshot& a_held, const MaterialSnapshot& a_new);
 
 		/** @brief Game thread, in the game half. */
 		MaterialFrame SampleFrame();

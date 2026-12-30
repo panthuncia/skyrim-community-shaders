@@ -51,12 +51,11 @@ namespace DCLF::Features::FirstPerson
 			a_context.RegisterViewWork({ .view = gView, .point = Api::ViewPoint::DepthCommitted, .run = &ExecuteDepth });
 			a_context.RegisterCullHiddenSource({ .bit = Api::CullHiddenBit::Hidden, .nodes = &CullHiddenSkeleton });
 			a_context.RegisterReportLines({ .name = "first person", .point = Api::ReportPoint::AsyncWork, .text = &Lines });
-			InstallHooks();
 		}
 	}
 
 	Api::Feature Feature()
 	{
-		return { .name = "first person", .install = &Install, .preflight = &PreflightHooks };
+		return { .name = "first person", .install = &Install };
 	}
 }

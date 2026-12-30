@@ -3,12 +3,11 @@
 
 namespace SceneRenderer
 {
-	void DrawPipelines::SetRefractionInputs(RE::BSShader& a_utility, DXGI_FORMAT a_format, std::uint8_t a_writeMask)
+	void DrawPipelines::SetRefractionInputs(DXGI_FORMAT a_format, std::uint8_t a_writeMask)
 	{
 		auto& input = impl->renderInput;
-		if ((input.refractionUtility == &a_utility && input.refractionFormat == a_format && input.refractionWriteMask == a_writeMask) || !Enabled())
+		if ((input.refractionFormat == a_format && input.refractionWriteMask == a_writeMask) || !Enabled())
 			return;
-		input.refractionUtility = &a_utility;
 		input.refractionFormat = a_format;
 		input.refractionWriteMask = a_writeMask;
 		impl->PostInput(*this);
@@ -126,9 +125,9 @@ namespace SceneRenderer
 					return FamilySpec(*input, *source, static_cast<Api::DrawFamily>(a_key.which));
 				}
 			default:
-				if (!input->refractionUtility || !mainTargets)
+				if (!input->utility || !mainTargets)
 					return std::nullopt;
-				return RefractionSpec(*input->refractionUtility, a_key, input->targets.depth, *input->frontCCW);
+				return RefractionSpec(*input->utility, a_key, input->targets.depth, *input->frontCCW);
 			}
 		}();
 		if (!spec) {

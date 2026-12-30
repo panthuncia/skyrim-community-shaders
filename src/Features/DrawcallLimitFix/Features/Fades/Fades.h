@@ -9,6 +9,4 @@
 namespace DCLF::Features::Fades
 {
 	Api::Feature Feature();
-	/** @brief Any thread, lock-free, after a store to a 3D root's fadeAmount or LOD type. The next pass takes it, without a wake. */
-	void PushFadeAmount(RE::NiAVObject* a_root);
 }

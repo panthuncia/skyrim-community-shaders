@@ -228,8 +228,8 @@ namespace SceneRenderer
 
 		/** @brief Render thread. The engine shader a draw family's programs come from. */
 		void SetFamilyInputs(Api::DrawFamily a_family, RE::BSShader& a_shader);
-		/** @brief Render thread. */
-		void SetRefractionInputs(RE::BSShader& a_utility, DXGI_FORMAT a_format, std::uint8_t a_writeMask);
+		/** @brief Render thread, when the refraction normals are imported. */
+		void SetRefractionInputs(DXGI_FORMAT a_format, std::uint8_t a_writeMask);
 		/** @brief Render thread. A change rebuilds every forward pipeline. */
 		void SetViewForwardTargets(Api::ViewSetId a_view, const ForwardTargets& a_targets);
 

@@ -5,7 +5,7 @@
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayStructures.h"
 
-#include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
+#include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPersonView.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayArena.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayBodies.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
@@ -18,6 +18,7 @@
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Render/Direct/Direct.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Payload/Uploads.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
@@ -961,12 +962,15 @@ namespace DCLF::Features::RayScene
 		/** @brief The objects must be in view, or nothing is asked of the check. */
 		void SetFirstPersonCamera(Check& a_check, const Run& a_run)
 		{
-			std::array<float, 16> clip{};
-			RE::NiPoint3 eye;
-			if (!FirstPerson::DrawnCamera(clip, eye, a_check.depthRange))
+			const auto& frame = FirstPerson::FrameState();
+			if (frame.depthFrame != SceneRenderer::Scene::FrameView::Get().SceneStep())
 				return;
+			// The drawn view projection, by rows and with its jitter: ViewProj of VS_PerFrame.
+			std::array<float, 16> clip{};
+			std::memcpy(clip.data(), frame.perFrame.data() + 8 * 16, sizeof(clip));
 			a_check.clipToEye = ::Snapshot::FrameCamera::Inverse(clip);
-			a_check.eye = { eye.x - a_run.anchor[0], eye.y - a_run.anchor[1], eye.z - a_run.anchor[2] };
+			a_check.eye = { frame.eye.x - a_run.anchor[0], frame.eye.y - a_run.anchor[1], frame.eye.z - a_run.anchor[2] };
+			a_check.depthRange = IndirectDraws::Get().ViewDepthRange(FirstPerson::gView);
 		}
 
 		void SetCamera(Check& a_check, const Run& a_run)

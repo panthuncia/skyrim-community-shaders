@@ -9,6 +9,7 @@
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Native/RenderScene.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -17,7 +18,6 @@
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Runtime/KeptState.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/SceneSet.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Settings/Toggles.h"
@@ -40,21 +40,15 @@ namespace DCLF::Features::FirstPerson
 			return node && SceneRenderer::Engine::At<float>(node, 0x100) == 0.0f && (SceneRenderer::Engine::At<std::uint8_t>(node, 0x153) & 0xF) != 6;
 		}
 
-		// Main::Draw's first-person flag (AE 36559). The root's bit is the snapshot's, taken before the water update hides the root. The camera
-		// check reads the current state (PlayerCamera +0x28), not the free camera (+0xD0). Game half.
+		/** @brief Whether the frame shows a first-person skeleton of its own. Game half. */
 		bool FirstPersonLatch()
 		{
-			bool latch = false;
 			const auto& snapshot = Snapshot::Building();
-			if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()); player && snapshot && snapshot->firstPersonShown)
-				if (auto* root = player->Get3D(true); root && root != player->Get3D(false)) {
-					auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
-					const auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::PlayerCamera::GetSingleton());
-					const bool mainMenu = ui && ui->IsMenuOpen(RE::MainMenu::MENU_NAME);
-					const bool freeCamera = camera && camera->IsCurrentState(RE::CameraState::kFree, RE::CameraState::kFree);
-					latch = !mainMenu && camera && !freeCamera && !RootFadedOut(*root);
-				}
-			return latch;
+			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+			if (!player || !snapshot || !RenderGraph::Engine::Native::Scene::ShowsFirstPerson(*player, *snapshot))
+				return false;
+			auto* root = player->Get3D(true);
+			return root && root != player->Get3D(false) && !RootFadedOut(*root);
 		}
 
 		// As the engine binds them (AE 107129): kMAIN, the motion vectors and kPOST_ZPREPASS_COPY, whose format is CS's target set's, since a resize
@@ -85,7 +79,6 @@ namespace DCLF::Features::FirstPerson
 		{
 			bool latch = false;
 			std::vector<std::uint8_t> slotsWanted;
-			std::uint32_t forwardMembersNow = 0;
 		};
 
 		// Game thread, until the ticket takes it.
@@ -123,18 +116,15 @@ namespace DCLF::Features::FirstPerson
 			kept.changes.Advance(a_tables.changeLog);
 		}
 
-		/** @brief The members' pipelines, and how many of them the view draws in its forward part. */
+		/** @brief The members' pipelines. */
 		void TakeSkeletonPipelines(const SceneTables& a_tables, GamePart& a_part)
 		{
 			a_part.slotsWanted.assign(a_tables.pipelines.size(), 0);
-			const auto claims = Scene::FrameView::Get().FrameClaims();
 			for (const std::uint32_t o : skeletonSlots.slots) {
 				const auto& object = a_tables.objects[o];
 				if ((object.flags & kObjectFree) || object.pipelineIndex >= a_part.slotsWanted.size())
 					continue;
 				a_part.slotsWanted[object.pipelineIndex] = 1;
-				if ((object.flags & kObjectForward) && claims && (claims->PhasesOf(a_tables.objectGeometry[o]) & kSetFirstPerson))
-					++a_part.forwardMembersNow;
 			}
 		}
 	}
@@ -169,12 +159,12 @@ namespace DCLF::Features::FirstPerson
 		const bool on = Extensions::ViewRegistered(gView);
 		f.latch = false;
 		f.latchFrame = frame;
+		f.depthMissed = "no main depth commit";
 		const auto* part = static_cast<const GamePart*>(TicketPartOf(TicketPart::FirstPerson));
 		if (!on || !part)
 			return;
-		++f.frames;
 		f.latch = part->latch;
-		f.latched += f.latch ? 1 : 0;
+		f.frames += f.latch ? 1 : 0;
 		const auto& state = *draws.ViewState(gView);
 		if (CaptureFirstPersonTargets(*formats)) {
 			draws.PostViewInputs();
@@ -188,13 +178,10 @@ namespace DCLF::Features::FirstPerson
 		const auto& tables = *a_context.tables;
 		if (formats->depth != state.targets.depth)
 			::RenderGraph::Fatal("first person", std::format("the main depth is drawn in format {} and kPOST_ZPREPASS_COPY in {}", static_cast<int>(formats->depth), static_cast<int>(state.targets.depth)));
-		f.forwardMembers += part->forwardMembersNow;
 		// The slot table may have grown since the game half.
 		std::vector<std::uint8_t> wanted = part->slotsWanted;
 		wanted.resize(tables.pipelines.size(), 0);
-		const auto pipelines = draws.ResolveViewPipelines(gView, tables, catalog, wanted);
-		f.slots = pipelines.slots;
-		f.pipelinesReady = pipelines.ready;
+		draws.ResolveViewPipelines(gView, tables, catalog, wanted);
 		if (draws.SetUpView(gView))
 			draws.ImportViewTarget(gView);
 	}
@@ -217,6 +204,14 @@ namespace DCLF::Features::FirstPerson
 			if (firstPerson && firstPerson != thirdPerson)
 				a_capture.root = firstPerson->AsNode();
 		}
+	}
+
+	void CullPoint()
+	{
+		// As the first-person cull saw them, for the next frame's member chains.
+		if (Extensions::ViewRegistered(gView))
+			if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))
+				FrameGlobals::NoteFirstPersonCulled(player->Get3D(true));
 	}
 
 	void CullHiddenSkeleton(Api::CullHiddenNodes& a_nodes)

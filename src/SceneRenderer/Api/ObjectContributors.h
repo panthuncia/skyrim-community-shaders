@@ -300,8 +300,6 @@ namespace SceneRenderer::Api
 		void (*derive)(MaterialPortDerivation& a_derivation) = nullptr;
 		bool (*evaluate)(MaterialPortEvaluation& a_evaluation) = nullptr;
 		void (*shading)(MaterialPortShading& a_shading) = nullptr;
-		std::uint32_t (*variants)(const MaterialPortDerivation& a_derivation) = nullptr;
-		std::span<const std::string_view> variantNames;
 		const void* (*emissiveOf)(const RE::BSShaderProperty& a_property) = nullptr;
 		void (*colourOf)(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial& a_material, float (&a_colour)[4]) = nullptr;
 	};

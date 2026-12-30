@@ -1,6 +1,7 @@
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
 #include "SceneRenderer/Gpu/SceneValueLane.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/Holders.h"
 #include "Utils/ThreadSide.h"
 
@@ -539,6 +540,24 @@ namespace SceneRenderer
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the frame values' world end {} is not on the chain", seq));
 	}
 
+	namespace
+	{
+		Direct::SphereCamera SphereCameraOf(const Snapshot::CameraView& a_view)
+		{
+			const auto& at = a_view.position;
+			const auto& rotation = a_view.rotation.entry;
+			Direct::SphereCamera camera{ .valid = true,
+				.worldHidden = Scene::FrameView::Get().MapHidesWorld(),
+				.eye = { at.x, at.y, at.z },
+				.forward = { rotation[0][0], rotation[1][0], rotation[2][0] } };
+			if (const float top = a_view.frustum.fTop, right = a_view.frustum.fRight; top > 0.0f) {
+				camera.pixelsPerRadian = static_cast<float>(RE::BSGraphics::Renderer::GetScreenSize().height) / (2.0f * top);
+				camera.cosine = 1.0f / std::sqrt(1.0f + top * top + right * right);
+			}
+			return camera;
+		}
+	}
+
 	bool FrameValues::Kick(std::shared_ptr<const FrameGlobals> a_globals, std::uint64_t a_ticketSample)
 	{
 		ThreadSide::ExpectRender("the frame values' kick");
@@ -595,8 +614,10 @@ namespace SceneRenderer
 			job.bodyTurn = Snapshot::FrameCamera::PlayerBodyTurn();
 		}
 		// Faces the held class blocks (late look and the presentation blend move it off the game's).
-		if (const auto& drawnCamera = Snapshot::FrameCamera::View(); drawnCamera.valid)
+		if (const auto& drawnCamera = Snapshot::FrameCamera::View(); drawnCamera.valid) {
 			job.drawnCamera = Impl::PaletteCameraOf(Impl::BlendCameraOf(drawnCamera.rotation, drawnCamera.position));
+			job.sphereCamera = SphereCameraOf(drawnCamera);
+		}
 		job.viewBatches = viewBatches;
 		job.forwardRows = std::exchange(forwardRows, nullptr);
 		job.lastScattered = lastScattered;

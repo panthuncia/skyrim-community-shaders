@@ -17,7 +17,6 @@
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
 
 #include "EnginePorts/Textures/GpuTextures.h"
-#include "Features/DrawcallLimitFix/Features/TextureStreaming/TextureStreaming.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Gpu/BuildExecutor.h"
@@ -115,7 +114,6 @@ namespace DCLF::Reports
 				slow += (slow.empty() ? "; the slowest: " : "; ") + text;
 			logger::info("[DCLF] texture imports: a request queued at most {:.0f} ms, an answer took at most {:.0f} ms{}", times.queuedMax, times.answerMax, slow);
 		}
-		LogLines(Features::Streaming::TakeWindowTimes());
 		if (draws.frameTexturesMissing) {
 			std::string registers;
 			for (std::uint32_t t = 0; t < 128; ++t)

@@ -6,7 +6,6 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -34,23 +33,12 @@ namespace DCLF::Features::FirstPerson
 	void CaptureRoot(Api::ViewRootCapture& a_capture);
 	void CullHiddenSkeleton(Api::CullHiddenNodes& a_nodes);
 
-	void TakeDepthRange(bool a_controlDriven);
 	/** @brief The hidden bits under the first-person root as the culls left them, for the next capture. Game thread, in RenderDepth's place. */
 	void CullPoint();
 	/** @brief The depth range, at RenderDepth's first-person block. Render thread. */
-	void DepthDrawPoint(bool a_controlDriven);
+	void TakeDepthRange(bool a_controlDriven);
 	void ExecuteDepth(const Api::ViewPointContext& a_context);
-	void ExecuteColour();
-	/**
-	 * @brief The camera this frame's first-person depth was drawn with: the view projection by rows, jittered, around the eye. a_depthRange is
-	 * its viewport's largest depth. False when the frame drew none. Render thread, after ExecuteDepth.
-	 */
-	bool DrawnCamera(std::array<float, 16>& a_viewProj, RE::NiPoint3& a_eye, float& a_depthRange);
 	/** @brief The colour epoch, at Main::RenderFirstPersonView's accumulator render. Render thread. */
-	void ColourDrawPoint();
+	void ExecuteColour();
 	std::string Report();
-
-	void InstallHooks();
-	// Before any hook is written.
-	void PreflightHooks();
 }

@@ -422,7 +422,6 @@ namespace SceneRenderer
 		static std::uint32_t CausesBetween(const Columns& a_before, const Columns& a_after);
 		void NoteWrite(std::uint32_t a_slot, const Columns& a_before) { NoteChange(a_slot, CausesBetween(a_before, ColumnsOf(a_slot))); }
 		std::vector<std::uint32_t> streamRowFree;
-		std::vector<std::pair<const void*, std::uint32_t>> streamRowsReleased;
 		void SetStreamRow(std::uint32_t a_slot, Api::VertexStreamRow a_row);
 		void ClearStreamRow(std::uint32_t a_slot);
 		// The distinct views that came or went, so lookups refresh per view, not per caster.

@@ -251,6 +251,16 @@ namespace SceneRenderer::Direct
 	/** @brief The live sphere column of a frame. */
 	inline std::size_t LiveParity(std::uint64_t a_frameValuesSeq) { return static_cast<std::size_t>(a_frameValuesSeq & 1u); }
 
+	/** @brief The camera a frame is drawn with, as a distance estimate needs it. */
+	struct SphereCamera
+	{
+		bool valid = false;
+		bool worldHidden = false;  // the world map hides the world
+		std::array<float, 3> eye{}, forward{ 1.0f, 0.0f, 0.0f };
+		float cosine = -1.0f;  // of its corner's angle from the axis
+		float pixelsPerRadian = 0.0f;
+	};
+
 	/** @brief Placement spheres as a FrameValues producer left them. A slot that moves or changed owner has none, and its lanes become movers with radius -1. */
 	struct SnapshotSpheres
 	{
@@ -258,6 +268,7 @@ namespace SceneRenderer::Direct
 		std::vector<std::array<float, 4>> sphere;
 		std::vector<const void*> owner;
 		std::vector<std::uint8_t> moving;
+		SphereCamera camera;  // of the same frame, for the Streaming reader
 	};
 
 	/** @brief One view's culling inputs, the CPU equivalent of BuildDrawsLatch. */

@@ -574,7 +574,6 @@ namespace SceneRenderer
 			std::shared_ptr<const std::vector<ShadowRasterState>> shadowStates;
 			std::array<ForwardTargets, Extensions::kViewSets> viewTargets{};
 			std::array<DeferredTargets, Api::kDeferredRanges> deferredTargets{};
-			RE::BSShader* refractionUtility = nullptr;
 			DXGI_FORMAT refractionFormat = DXGI_FORMAT_UNKNOWN;
 			std::uint8_t refractionWriteMask = 0xF;
 		};

@@ -35,7 +35,6 @@ namespace SceneRenderer::Api
 		std::uint64_t generation = 0;     // a new value triggers an upload
 		const float* vertices = nullptr;  // float4 per vertex, valid while owner is held
 		std::shared_ptr<const std::vector<float>> owner;
-		const void* source = nullptr;  // the entry's BSGeometry, a key for the row's release
 	};
 
 	// Features/Faces defines both.

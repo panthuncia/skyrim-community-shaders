@@ -72,6 +72,8 @@ namespace SceneRenderer
 	struct ForwardStats
 	{
 		std::uint64_t reached = 0, epochs = 0, noColour = 0, noRecording = 0, empty = 0, failed = 0;
+		// Epochs that drew the refraction normals, and epochs with refraction slots that did not. Slots stay when their last object goes.
+		std::uint64_t refraction = 0, noRefraction = 0;
 		std::uint32_t submittedFrame = ~0u;
 	};
 	/** @brief This frame's colour commit, as a pass outside DCLF's epochs reads it (IndirectDraws::TakeColourCommit). */
@@ -154,17 +156,15 @@ namespace SceneRenderer
 		void ExecuteColour();
 
 		/**
-		 * @brief Submits the forward epoch, at most once a frame, after this frame's colour commit. a_refraction runs right before it and says
-		 * whether its recording draws the refraction normals. Returns whether they were drawn.
+		 * @brief Render thread. Submits the forward epoch, at most once a frame, after this frame's colour commit. True when it drew the
+		 * refraction normals, which the caller must then mark for the engine.
 		 */
-		bool SubmitForward(bool (*a_refraction)(const Draws::Resources* a_resources, const Draws::PassFrame& a_shape));
+		bool SubmitForward();
 		/**
 		 * @brief Render thread, after this frame's colour epoch. What a pass outside DCLF's epochs needs to draw deferred range a_range of the
 		 * colour commit. Empty in a CPU-driven frame, and when the shape has no bucket of the range.
 		 */
 		ColourCommit TakeColourCommit(std::uint32_t a_range);
-		/** @brief Returns and resets the forward epoch's counters since the last report. */
-		ForwardStats TakeForwardStats();
 
 		/** @brief Render thread, frame start. Posts the frame-only inputs that the scene lane's lookups need. */
 		void PostLookupInputs();
@@ -243,6 +243,7 @@ namespace SceneRenderer
 		/** @brief After a camera cut every owned root counts as visible until a batch from a_frame or later. */
 		void NoteCameraCut(std::uint32_t a_frame);
 		std::string VisibilityReport();
+		std::string ForwardReport();
 		/** @brief Game half. Decides which draw families DCLF draws this frame. One waiting for its pipelines is not drawn. */
 		void DecideDrawFamilies(std::uint32_t a_frame);
 		/** @brief Any thread. Whether a_family's draws are DCLF's, as the game half last decided. */

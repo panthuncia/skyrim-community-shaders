@@ -3,9 +3,7 @@
 // Pure functions of the capture records, safe on any thread.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include <array>
 #include <cstdint>
-#include <string_view>
 
 namespace SceneRenderer
 {
@@ -29,23 +27,10 @@ namespace DCLF::Features::Effects
 
 	/**
 	 * @brief A sky-object pass (property flag bit 45) under the sky root, which GetRenderPasses gives hint 0x12 and the sky family draws at the head
-	 * of geometry group 13. EffectVariant for a pass that is not one or has another variant.
+	 * of geometry group 13. EffectVariant for a pass that is not one or is not ported.
 	 */
 	Ineligible DeriveSkyEffectDescriptors(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out);
 
-	enum EffectVariantBit : std::uint32_t
-	{
-		kEffectVariantShape = 1u << 0,  // a geometry type without a vertex and index buffer of its own
-		kEffectVariantDecal = 1u << 1,  // kDynamicDecal that registers no pass
-		// See ParticleRejectionOf.
-		kEffectVariantParticleClass = 1u << 2,
-		kEffectVariantParticleData = 1u << 3,
-		kEffectVariantCount = 4
-	};
-	constexpr std::array<std::string_view, kEffectVariantCount> kEffectVariantNames{ "shape", "decal", "particle: class", "particle: no data" };
-	std::uint32_t EffectVariantsOf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf);
 	/** @brief Needs the property's kSkinned, a skinned vertex description (AE 106881) and a skin instance. */
 	bool EffectSkinned(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf);
-	/** @brief 0 when the particle pass is taken. */
-	std::uint32_t ParticleRejectionOf(const SceneCapture::LeafView& a_leaf);
 }
