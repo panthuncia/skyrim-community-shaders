@@ -21,7 +21,7 @@ namespace SceneRenderer
 	{
 		/** @brief a_old when the shape is the same, so its recording stays valid. */
 		template <class Frame>
-		std::shared_ptr<const Frame> Kept(const std::shared_ptr<const Frame>& a_old, const std::shared_ptr<const Frame>& a_made, bool& a_changed)
+		std::shared_ptr<const Frame> Kept(const std::shared_ptr<const Frame>& a_old, const std::shared_ptr<const Frame>& a_made)
 		{
 			if (a_old && a_made && a_old->SameShape(*a_made)) {
 				if (DCLF::Diagnostics::Observe().parity)
@@ -32,7 +32,6 @@ namespace SceneRenderer
 					}
 				return a_old;
 			}
-			a_changed = true;
 			// A copy, since live recordings are prepared against the identity of the live shape.
 			return std::make_shared<const Frame>(*a_made);
 		}
@@ -41,12 +40,11 @@ namespace SceneRenderer
 		using RecordingCache = Revisions::RecordingCache;
 
 		/** @brief Brings a_shapes, the last revision's, up to date with the shapes made now. */
-		void AssembleShapes(Revisions& a_rv, std::array<EpochShape, kMaxEpochs>& a_shapes, const MadeShapes& a_made)
+		void AssembleShapes(std::array<EpochShape, kMaxEpochs>& a_shapes, const MadeShapes& a_made)
 		{
 			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
 				const auto& traits = EpochTraitsOf(e);
 				auto& shape = a_shapes[e];
-				bool changed = false;
 				if (traits.sharesWith != kNoEpoch) {
 					const auto& source = a_shapes[traits.sharesWith];
 					EpochShape shared;
@@ -54,29 +52,26 @@ namespace SceneRenderer
 						shared.main = source.main;
 					else
 						shared.view = source.view;
-					changed = shared && !(shared == shape);
 					shape = std::move(shared);
 				} else if (traits.shape == ShapeKind::Main) {
 					if (const auto& made = a_made.main[traits.index])
-						shape.main = Kept<PassFrame>(shape.main, made, changed);
+						shape.main = Kept<PassFrame>(shape.main, made);
 				} else if (traits.shape == ShapeKind::Shadow) {
 					const auto& made = a_made.shadow;
 					if (made.empty())
 						continue;
 					const auto& old = shape.shadow;
 					auto variants = std::make_shared<ShadowVariants>();
-					changed = !old || old->shapes.size() != made.size();
 					for (std::size_t v = 0; v < made.size(); ++v)
-						variants->shapes.push_back(Kept<ShadowFrame>(old && v < old->shapes.size() ? old->shapes[v] : nullptr, made[v], changed));
-					if (changed)
+						variants->shapes.push_back(Kept<ShadowFrame>(old && v < old->shapes.size() ? old->shapes[v] : nullptr, made[v]));
+					if (!old || old->shapes != variants->shapes)
 						shape.shadow = std::move(variants);
 				} else if (const auto& made = a_made.views[traits.index]) {
-					shape.view = Kept<ViewFrame>(shape.view, made, changed);
+					shape.view = Kept<ViewFrame>(shape.view, made);
 				} else if (Extensions::Views().views[traits.index].shape.OverMainView()) {
 					// Without a new shape, a view over the main targets loses its last one and any other keeps it.
 					shape.view = nullptr;
 				}
-				a_rv.epochs[e].changed += changed;
 			}
 		}
 
@@ -169,23 +164,18 @@ namespace SceneRenderer
 			auto& cache = a_rv.recordingCaches[e];
 			// The cache keeps the recordings of the host's attached and staged builds, read here on the builder thread.
 			auto entry = cache.Add(a_host, epoch, std::move(a_key), a_use, requests.size());
-			auto& stats = a_rv.epochs[e];
+			auto& drops = a_rv.dropped[e];
 			a_outstanding.fetch_add(1, std::memory_order_acq_rel);
 			// On ORG's host thread. After a drop or a recording on another graph build the next make asks again. A real error has already
 			// stopped the game in the service.
 			auto what = fmt::format("DCLF's {} epoch", traits.name);
-			auto settled = [&stats, &a_outstanding, what, buildGeneration, a_use, recordedFor = std::move(recordedFor)](const RecordingCache::Status& a_status) {
+			auto settled = [&drops, &a_outstanding, what, buildGeneration, a_use, recordedFor = std::move(recordedFor)](const RecordingCache::Status& a_status) {
 				for (const auto& data : recordedFor)
 					data->Recorded();
-				if (a_status.Ready()) {
-					++stats.recorded;
-					stats.shapes += a_status.recordings.size();
-				} else if (a_status.dropped) {
-					++stats.dropped;
-					if (const auto count = stats.droppedTotal.fetch_add(1, std::memory_order_relaxed) + 1; LoggedAtPace(count))
+				if (!a_status.Ready() && a_status.dropped)
+					if (const auto count = drops.fetch_add(1, std::memory_order_relaxed) + 1; LoggedAtPace(count))
 						logger::info("[DCLF] {}: the recording asked on graph build {} for the revision of frame {} was dropped: {} ({} drops in all)", what,
 							buildGeneration, a_use, a_status.error, count);
-				}
 				if (a_outstanding.fetch_sub(1, std::memory_order_acq_rel) == 1)
 					WakeSnapshotBuilder();
 			};
@@ -204,20 +194,20 @@ namespace SceneRenderer
 		auto& rv = revisions;
 		// Recording now would use the graph that the build we asked for is about to replace.
 		if (producer.buildWantedAfter && !AnyNewerBuild(producer.inputs.dclfBuilds, *producer.buildWantedAfter)) {
-			++rv.buildWaits;
+			rv.waitsFor = "a graph build it asked for";
 			return false;
 		}
 		// The host no longer records on a build the inputs name. The render thread posts inputs with the staged builds right after staging
 		// them, which wakes the builder. The frame keeps its last scene meanwhile.
 		if (const auto* host = RenderGraphRuntime::Get().Host())
 			if (const auto stale = StaleInputBuild(*host, producer.inputs)) {
-				++rv.staleBuildWaits;
-				if (LoggedAtPace(++rv.staleBuildWaitsTotal, 8))
+				rv.waitsFor = "inputs that name the staged builds";
+				if (LoggedAtPace(++rv.staleBuildWaits, 8))
 					logger::info(
 						"[DCLF] the revision of frame {} waits for new inputs: they name the {} segment's build {}, and the host records it on "
 						"build {} now (attached {}, staged {}); the inputs posted after the staging wake the builder ({} such waits in all)",
 						a_frame, RenderGraphRuntime::SegmentName(stale->segment), stale->named, stale->builds.staged ? stale->builds.staged : stale->builds.attached,
-						stale->builds.attached, stale->builds.staged, rv.staleBuildWaitsTotal);
+						stale->builds.attached, stale->builds.staged, rv.staleBuildWaits);
 				return false;
 			}
 		producer.buildWantedAfter.reset();
@@ -231,12 +221,10 @@ namespace SceneRenderer
 			next->shapes = rv.made->shapes;
 		// A recording belongs to its versions and its graph build, so with new ones every epoch records again. No older recording is looked
 		// up any more, and each holds its set's buffer versions. The revisions the frame still runs keep their own references.
-		if (const auto& last = rv.made; !last || last->versions != next->versions || last->builds != next->builds || last->frameVersions != next->frameVersions) {
-			++rv.versionSets;
+		if (const auto& last = rv.made; !last || last->versions != next->versions || last->builds != next->builds || last->frameVersions != next->frameVersions)
 			for (auto& cache : rv.recordingCaches)
 				(void)cache.EraseIf([](const RecordingCache::Entry&) { return true; });
-		}
-		AssembleShapes(rv, next->shapes, producer.made);
+		AssembleShapes(next->shapes, producer.made);
 		rv.waits = {};
 
 		// Keep a recording while its inputs are exactly this revision's. A dropped one is asked for again: the host can record on the same
@@ -264,10 +252,8 @@ namespace SceneRenderer
 			if (wait)
 				continue;
 			wait = RequestRecordings(*host, rv, recordingsOutstanding, e, next->versions, producer.inputs, std::move(key), a_frame);
-			++(wait ? rv.epochs[e].requested : rv.epochs[e].refused);
 		}
 		rv.made = std::move(next);
-		++rv.seals;
 		return true;
 	}
 
@@ -319,8 +305,6 @@ namespace SceneRenderer
 			// The recording binds the run's own table of the main record's textures. A commit that wrote the record filled it.
 			if (resources && resources->frameBlocks && resources->frameBlocks->textures && EpochTraitsOf(a_epoch).shape != ShapeKind::Shadow)
 				resources->frameBlocks->textures->Carry(org::host::CurrentRun(*host));
-			++revisions.submitted[a_epoch];
-			revisions.variants[a_epoch] += a_index != 0;
 		}
 	}
 }

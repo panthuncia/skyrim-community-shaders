@@ -427,14 +427,5 @@ namespace SceneRenderer::Draws
 		{
 			return Parts().chains.OldestContentEpoch(Part(a_part));
 		}
-
-		std::array<PartReport, kPayloadParts> TakeReport()
-		{
-			const auto reports = Parts().chains.TakeReport();
-			std::array<PartReport, kPayloadParts> out{};
-			for (std::size_t k = 0; k < kPayloadParts && k < reports.size(); ++k)
-				out[k] = reports[k];
-			return out;
-		}
 	}
 }

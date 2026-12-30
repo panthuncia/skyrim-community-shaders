@@ -62,8 +62,6 @@ namespace SceneRenderer::Draws
 		/** @brief The most asked of a_buffer, at least what it holds. */
 		std::uint64_t Asked(const GrowthBuild& a_build, const Versioned& a_buffer) { return set.MostAsked(a_build, a_buffer); }
 		org::services::GrowableBufferSet& Set() { return set; }
-		/** @brief The report line, which resets its counters. Empty when nothing happened. */
-		std::string Report();
 		/** @brief Whether a shrink waits to be observed or named. */
 		bool ShrinkPending() const { return set.ShrinkPending(); }
 		/** @brief Whether buffers moved since the last seal, so the next one names their new addresses. */

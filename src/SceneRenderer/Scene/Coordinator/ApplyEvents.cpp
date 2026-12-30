@@ -68,10 +68,6 @@ namespace SceneRenderer::Scene
 		batch->Append(drained);
 		// A detach forces the next category capture, since it can take a category node before the signature sees its cell go.
 		for (const auto* event = drained; event; event = event->next) {
-			if (event->stampNs && (!batch->oldestNs || event->stampNs < batch->oldestNs)) {
-				batch->oldestNs = event->stampNs;
-				batch->oldestFrame = event->stampFrame;
-			}
 			if (event->mirrorOnly)
 				continue;
 			if (event->type == SceneTracker::EventType::Detached && !event->unheldExit)
@@ -205,10 +201,6 @@ namespace SceneRenderer::Scene
 		HoldLeafProperties(index);
 		FollowRecordChanges();
 		PrewarmLoadTextures(index);
-		if (batch->oldestNs && (!unpublishedNs || batch->oldestNs < unpublishedNs)) {
-			unpublishedNs = batch->oldestNs;
-			unpublishedFrame = batch->oldestFrame;
-		}
 		materialCaptureFloor = batch->floor;
 		LetGoUnnamedMaterials(batch->floor);
 		{

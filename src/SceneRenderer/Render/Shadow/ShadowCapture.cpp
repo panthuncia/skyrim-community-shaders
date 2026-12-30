@@ -130,7 +130,6 @@ namespace SceneRenderer
 		}
 		const bool recorded = impl->EpochCovered(EpochOfShape(ShapeKind::Shadow, kShadowShape));
 		if (!recorded || !impl->InstalledDraws() || !impl->InstalledDraws()->shadow) {
-			impl->shadowUnrecorded += a_views ? 1 : 0;
 			// Outside a hold this is a tap error. A missing payload alone is not, since a scene with no casters has none.
 			if (!recorded)
 				LoadHold::NoteUndrawable(LoadHold::View::Shadow, "the shadow epoch is not recorded");

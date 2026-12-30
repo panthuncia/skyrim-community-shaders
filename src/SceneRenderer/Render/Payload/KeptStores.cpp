@@ -22,12 +22,10 @@ namespace SceneRenderer::Draws
 		a_out.extraRows = static_cast<std::uint32_t>(a_tables.extraRows.size() / 4);
 		a_out.extras = a_tables.extraRows.data();
 		auto& s = a_store;
-		++s.updates;
 		s.rows.BeginBuild(a_oldestContentEpoch);
 		if (!s.cursor.Continues(a_tables.changeLog, a_generation)) {
 			s.cursor.Restart(a_generation);
 			s.rows.Resync();
-			++s.resyncs;
 		} else {
 			for (const auto& change : s.cursor.Unread(a_tables.changeLog)) {
 				const std::uint32_t o = change.slot;
@@ -45,7 +43,6 @@ namespace SceneRenderer::Draws
 		DCLF_ZONE("CS.DCLF.Build.UpdateObjectRecords");
 		const std::size_t count = a_tables.objects.size();
 		auto& s = a_store;
-		++s.updates;
 		s.records.BeginBuild(a_oldestContentEpoch);
 		TracyCZoneN(updateRecordsZone, "CS.DCLF.Build.Objects.ApplyChanges", true);
 		if (!s.cursor.Continues(a_tables.changeLog, a_generation) || s.records.Size() > count) {
@@ -65,7 +62,6 @@ namespace SceneRenderer::Draws
 			}
 			s.records.Resync();
 			s.cursor.Restart(a_generation);
-			++s.resyncs;
 		} else {
 			if (s.records.Size() < count) {
 				auto& records = s.records.Mutable();
@@ -78,22 +74,12 @@ namespace SceneRenderer::Draws
 			}
 			BindlessObject fresh;
 			s.changedObjects.Clear();
-			std::uint32_t causes = 0;
-			for (const auto& change : s.cursor.Unread(a_tables.changeLog))
-				causes |= change.causes;
-			if (causes) {
-				++s.structural;
-				for (std::uint32_t c = 0; c < kChangeCauseCount; ++c)
-					s.byCause[c] += (causes >> c) & 1u;
-			} else {
-				++s.streamOnly;
-			}
 			for (const auto& change : s.cursor.Unread(a_tables.changeLog)) {
 				// Each event reads the final table row.
 				if (!(change.causes & kObjectRecordCauses) || change.slot >= count || !s.changedObjects.Add(change.slot))
 					continue;
 				BuildObjectRecord(a_tables, change.slot, fresh);
-				s.rewritten += s.records.Set(change.slot, fresh) ? 1u : 0u;
+				(void)s.records.Set(change.slot, fresh);
 			}
 		}
 		s.cursor.Advance(a_tables.changeLog);
@@ -134,7 +120,6 @@ namespace SceneRenderer::Draws
 			return PackGeometryDraw(a_tables, static_cast<std::uint32_t>(a_slot), count);
 		};
 		auto& s = a_store;
-		++s.updates;
 		s.packed.BeginBuild(a_oldestContentEpoch);
 		if (!s.cursor.Continues(a_tables.geometryLog, a_generation) || s.packed.Size() > count) {
 			auto& packed = s.packed.Mutable();
@@ -143,7 +128,6 @@ namespace SceneRenderer::Draws
 				packed[g] = pack(g);
 			s.packed.Resync();
 			s.cursor.Restart(a_generation);
-			++s.resyncs;
 		} else {
 			if (s.packed.Size() < count) {
 				auto& packed = s.packed.Mutable();
@@ -156,7 +140,7 @@ namespace SceneRenderer::Draws
 			}
 			for (const std::uint32_t g : s.cursor.Unread(a_tables.geometryLog))
 				if (g < count)
-					s.rewritten += s.packed.Set(g, pack(g)) ? 1u : 0u;
+					(void)s.packed.Set(g, pack(g));
 		}
 		s.cursor.Advance(a_tables.geometryLog);
 		DCLF::Diagnostics::Notify(DCLF::Diagnostics::StoreUpdated<GeometryStore>{ s, a_tables, a_frame });

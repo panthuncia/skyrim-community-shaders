@@ -13,7 +13,6 @@
 #include "SceneRenderer/Gpu/NamedRefs.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Observe/LeaseEvents.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/FrameDriver.h"
@@ -206,9 +205,6 @@ namespace SceneRenderer
 		// A publication that moved only deltas passes through, with nothing built.
 		if (!closed || (b.stage == SnapshotBuilder::Stage::Idle && !b.inputsUnposted && !snapshotInputsMoved.load(std::memory_order_acquire) && PassesThrough(b.posted, *b.held)))
 			return std::move(b.held);
-		++b.heldPasses;
-		if (!b.heldSince && DCLF::Reports::FullStatistics())
-			b.heldSince = std::chrono::steady_clock::now();
 		return nullptr;
 	}
 
@@ -222,18 +218,12 @@ namespace SceneRenderer
 	{
 		auto& b = snapshotBuilder;
 		const auto& publication = *b.work->publication;
-		const auto start = std::chrono::steady_clock::now();
 		std::shared_ptr<const DrawPublication> built;
 		if (publication.tables && publication.lookups)
 			built = RunAhead(publication.tables, a_sealed, a_layout, *publication.lookups, publication.tablesGeneration, b.work->frame);
 		b.draws = std::move(built);
-		b.drawsPosted = false;
-		++b.buildsStarted;
 		b.payload.reset();
 		b.payloadFailed = false;
-		b.publicationWaited = false;
-		b.timing.ahead = true;
-		b.timing.aheadMs = MillisecondsSince(start);
 	}
 
 	std::shared_ptr<const IndirectDraws::Impl::DrawPublication> IndirectDraws::Impl::RunAhead(std::shared_ptr<const SceneTables> a_tables,
@@ -270,24 +260,19 @@ namespace SceneRenderer
 			NamedAddressesOf(*a_sealed, *from.shadow, a_frame, shadowAddresses);
 		// Stage 0 makes the stream views and the participants' shared halves. The main build reads the stream views only in Finish, so the
 		// two stages can overlap.
-		const auto stagesStart = std::chrono::steady_clock::now();
 		std::optional<Draws::MainBuildStages> mainBuild;
 		if (buildMain)
 			mainBuild.emplace(in, *a_tables, a_lookups, *out->main, mainRows, mainRegion);
-		const AheadBuild build{ *out, from.ahead, buildShadow ? &shadowAddresses : nullptr, *a_tables, a_lookups, a_generation, a_frame, mainRegion,
-			mainRows.stats };
+		const AheadBuild build{ *out, from.ahead, buildShadow ? &shadowAddresses : nullptr, *a_tables, a_lookups, a_generation, a_frame, mainRegion };
 		const auto stage = [&](std::size_t a_stage) {
-			const auto start = std::chrono::steady_clock::now();
 			if (a_stage == 0) {
 				out->streams = MakeStreamViews(objectStore, extrasStore, geometryStore, oldestTables, a_tables, *a_tables, a_generation, a_frame);
-				mainRows.stats.streamsMs += MillisecondsSince(start);
 				// Every shared half must be followed by BuildPayload.
 				if (buildMain)
 					for (auto* participant : participants)
 						participant->BuildPayloadShared(build);
 			} else {
 				mainBuild->Run();
-				mainRows.stats.mainMs += MillisecondsSince(start);
 			}
 		};
 		const auto unread = [a_generation](const LogCursor& a_cursor, const auto& a_log) -> std::uint64_t {
@@ -300,21 +285,14 @@ namespace SceneRenderer
 				for (std::size_t s = a_begin; s < a_end; ++s)
 					stage(s);
 			});
-			++mainRows.stats.overlapped;
-			++snapshotBuilder.stagesPooled;
 		} else {
 			stage(0);
 			if (buildMain)
 				stage(1);
-			snapshotBuilder.stagesInline += buildMain && smallChange ? 1u : 0u;
 		}
-		++mainRows.stats.aheads;
-		if (!buildMain) {
-			mainRows.stats.stagesMs += MillisecondsSince(stagesStart);
+		if (!buildMain)
 			return out;
-		}
 		mainBuild->Finish(out->streams);
-		mainRows.stats.stagesMs += MillisecondsSince(stagesStart);
 		for (auto* participant : participants)
 			participant->BuildPayload(build);
 		ShareAheadRegion(*out, mainRegion);
@@ -392,10 +370,8 @@ namespace SceneRenderer
 			const auto ended = [](const std::unique_ptr<SnapshotWork>& a_work) { return a_work && !::Snapshot::Holders::Current(a_work->world); };
 			if (auto next = snapshotWorkSlot.Take())
 				b.held = std::move(next);
-			if (ended(b.held)) {
+			if (ended(b.held))
 				b.held.reset();
-				b.heldSince.reset();
-			}
 			if (ended(b.work))
 				b.work.reset();
 			b.draws.reset();
@@ -420,24 +396,14 @@ namespace SceneRenderer
 		else if (sourceKeepsLeft && PayloadPools::ReleaseKeeps())
 			sourceKeepsLeft = false;
 		ResetIdlePayloads();
-		if (producerReportWanted.exchange(false, std::memory_order_acq_rel))
-			producerReportSlot.Post(std::make_unique<std::string>(ProducerReport()));
 		auto& b = snapshotBuilder;
 		auto& rv = revisions;
 		using Stage = SnapshotBuilder::Stage;
 		const auto takeWork = [&](std::unique_ptr<SnapshotWork> a_next) {
-			const std::uint64_t sequence = a_next->publication ? a_next->publication->sequence : 0;
-			if (b.lastPublication && sequence > b.lastPublication + 1)
-				snapshotsCoalesced.fetch_add(sequence - b.lastPublication - 1, std::memory_order_relaxed);
-			b.lastPublication = sequence;
-			NoteWorkTaken(sequence);
+			NoteWorkTaken(a_next->publication ? a_next->publication->sequence : 0);
 			b.work = std::move(a_next);
-			if (const auto since = std::exchange(b.heldSince, std::nullopt))
-				b.heldMs.push_back(MillisecondsSince(*since));
 			b.stamp = b.work->world;
-			b.buildsDiscarded += b.draws && !b.drawsPosted ? 1u : 0u;
 			b.draws.reset();
-			b.timing = {};
 			b.stage = Stage::Make;
 			b.fresh = true;
 			publicationGated.store(false, std::memory_order_relaxed);
@@ -447,7 +413,6 @@ namespace SceneRenderer
 			waitsFor(!b.held ? a_none : HeldBetweenWorlds() ? "the next world's first publication" :
 															  "its publication gate, to take a held publication");
 		};
-		++b.passes;
 		try {
 			for (;;) {
 				if (b.stage == Stage::Recordings) {
@@ -457,12 +422,10 @@ namespace SceneRenderer
 						PublishPayload();
 					const auto recordings = TakeRecordings();
 					if (recordings == Recordings::Ready && PayloadSettled()) {
-						b.timing.recordingsMs = MillisecondsSince(b.sealedAt);
 						PostSnapshot(rv.made);
 						b.inputsUnposted = false;
 						b.stage = Stage::Idle;
 					} else if (recordings == Recordings::Dropped) {
-						++rv.remakes;
 						revisionReuse.valid = false;
 						b.stage = Stage::Make;
 					} else {
@@ -479,7 +442,6 @@ namespace SceneRenderer
 					takeWork(std::move(next));
 				if (!b.work || !b.work->publication) {
 					waitsForWork("a publication");
-					++b.idlePasses;
 					return;
 				}
 				// Only deltas moved, so the last snapshot serves this publication too. Not while the inputs name a build state whose builds are
@@ -491,8 +453,6 @@ namespace SceneRenderer
 					b.draws = b.posted.snapshot->draws;
 					b.payload = b.posted.snapshot->payload;
 					b.payloadFailed = false;
-					b.publicationWaited = false;
-					++b.passedThrough;
 					PostSnapshot(b.posted.snapshot->revision);
 					b.stage = Stage::Idle;
 					continue;
@@ -501,10 +461,8 @@ namespace SceneRenderer
 					// The move listener only wakes the builder.
 					if (!snapshotInputsMoved.exchange(false, std::memory_order_acq_rel) && !Draws::SceneBufferSet::Get().AddressesMoved()) {
 						waitsForWork("a publication or new inputs");
-						++b.idlePasses;
 						return;
 					}
-					b.timing = {};
 					// This make's snapshot closes the gate again, so with inputs that move every frame a held publication would never find it open.
 					if (b.held && !HeldBetweenWorlds()) {
 						takeWork(std::move(b.held));
@@ -513,13 +471,8 @@ namespace SceneRenderer
 				}
 				snapshotInputsMoved.store(false, std::memory_order_release);
 				b.inputsUnposted = true;
-				const auto start = std::chrono::steady_clock::now();
-				const std::uint64_t growths = rv.growthWaits, builds = rv.buildWaits, staleBuilds = rv.staleBuildWaits;
 				const auto& publication = *b.work->publication;
-				const bool made = MakeRevision(publication, publication.commitFrame);
-				b.timing.shapesMs += MillisecondsSince(start);
-				if (made) {
-					b.sealedAt = std::chrono::steady_clock::now();
+				if (MakeRevision(publication, publication.commitFrame)) {
 					const auto& sealed = producer.inputs;
 					b.sealedInputs = { sealed.epochBuilds, sealed.build };
 					// A snapshot must never pair draws and a revision of different versions.
@@ -543,10 +496,7 @@ namespace SceneRenderer
 					return;
 				}
 				b.stage = Stage::Waiting;
-				waitsFor(rv.growthWaits != growths         ? "a buffer growth" :
-						 rv.buildWaits != builds           ? "a graph build it asked for" :
-						 rv.staleBuildWaits != staleBuilds ? "inputs that name the staged builds" :
-															 "the builds of a newer build state");
+				waitsFor(rv.waitsFor);
 				return;
 			}
 		} catch (const std::exception& e) {
@@ -577,10 +527,8 @@ namespace SceneRenderer
 		if (PublicationGateClosed()) {
 			// That Begin wakes the builder only while flagged. Re-read the gate after setting the flag.
 			publicationGated.store(true, std::memory_order_seq_cst);
-			if (PublicationGateClosed()) {
-				b.publicationsWaited += std::exchange(b.publicationWaited, true) ? 0u : 1u;
+			if (PublicationGateClosed())
 				return;
-			}
 		}
 		publicationGated.store(false, std::memory_order_relaxed);
 		auto source = PayloadPools::MakeSource(b.draws, *b.draws->streams, b.draws->main.get(), b.draws->shadow.get());
@@ -606,7 +554,6 @@ namespace SceneRenderer
 		snapshot->draws = b.draws;
 		if (b.draws && b.draws->streams)
 			DCLF::Diagnostics::Notify(DCLF::Diagnostics::GeometryPosted{ *b.draws->streams });
-		b.drawsPosted = true;
 		snapshot->payload = b.payload;
 		snapshot->revision = std::move(a_revision);
 		snapshot->versions = snapshot->revision ? snapshot->revision->versions : nullptr;
@@ -624,7 +571,6 @@ namespace SceneRenderer
 		const bool complete = b.draws && inputs.main && b.draws->main && b.draws->main->inputs.addresses.identity == inputs.main.get();
 		snapshot->drawsComplete = complete && snapshot->revision != nullptr;
 		if (!snapshot->drawsComplete) {
-			snapshotsWithoutDraws.fetch_add(1, std::memory_order_relaxed);
 			// Builder lane.
 			static std::uint64_t s_loggedWorld = ~std::uint64_t{ 0 };
 			if (std::exchange(s_loggedWorld, b.stamp) != b.stamp) {
@@ -672,10 +618,6 @@ namespace SceneRenderer
 		posting.value = std::move(snapshot);
 		snapshotPosted.store(posting.serial, std::memory_order_relaxed);
 		ScenePost::Post(std::move(posting));
-		snapshotsBuilt.fetch_add(1, std::memory_order_relaxed);
-		// Only the statistics report empties the records.
-		if (DCLF::Reports::FullStatistics())
-			snapshotTimings.Push(b.timing);
 	}
 
 	std::shared_ptr<const void> IndirectDraws::AdoptedPublication() const
@@ -718,7 +660,6 @@ namespace SceneRenderer
 		if (!impl)
 			return;
 		auto& s = *impl;
-		s.sceneTakenThisBegin = true;
 		const auto* snapshot = static_cast<const Impl::SceneSnapshot*>(a_scene.get());
 		// A failed feature's posts have no serial.
 		if (!snapshot || !snapshot->serial)
@@ -745,10 +686,7 @@ namespace SceneRenderer
 		auto& s = *impl;
 		DCLF_ZONE("CS.DCLF.Snapshot.Install");
 		auto snapshot = std::static_pointer_cast<const Impl::SceneSnapshot>(a_scene);
-		const std::uint32_t frame = Scene::FrameView::Get().NextSceneStep();
 		// Its staged builds attached just before.
-		if (snapshot->revision && s.adoptedSnapshot && s.adoptedSnapshot->revision && snapshot->epochBuilds != s.adoptedSnapshot->epochBuilds)
-			++s.stagedAdoptions;
 		s.restageWatch.NoteInput();
 		if (snapshot->build && snapshot->build->serial > Draws::AttachedBuildSerial())
 			Draws::PublishAttachedBuildState(snapshot->build);
@@ -757,23 +695,16 @@ namespace SceneRenderer
 			snapshot->draws->main->inputs.addresses.identity == s.pendingResources.get())
 			s.AdoptPendingMain();
 		TracyCZoneN(adoptVersions, "CS.DCLF.Snapshot.AdoptVersions", true);
-		if (snapshot->versions && snapshot->versions->AdoptAll()) {
-			if (s.growthAdoptedFrame == ~0u)
-				s.growthAdoptedFrame = frame;
-		}
+		if (snapshot->versions)
+			(void)snapshot->versions->AdoptAll();
 		TracyCZoneEnd(adoptVersions);
 		if (const auto& payload = snapshot->payload; s.InstalledScenePayload() != payload.get()) {
 			DCLF_ZONE("CS.DCLF.Snapshot.InstallPayload");
 			// The replaced versions stay until submitted work retires, since a frame without EndFrame may have read them.
 			PayloadPools::BindInstalled(::RenderGraph::Frame::Retirement::SubmittedPoint());
-			if (payload)
-				s.payloadsInstalled.fetch_add(1, std::memory_order_relaxed);
 			PayloadPools::Install(payload);
 			Extensions::InstallPayloadProducts(payload ? &payload->products : nullptr);
 		}
-		++s.snapshotsAdopted;
-		if (const auto& publication = snapshot->publication; publication && DCLF::Reports::FullStatistics())
-			s.adoptionLatency.push_back(frame >= publication->commitFrame ? frame - publication->commitFrame : 0u);
 		// Released on the builder.
 		{
 			DCLF_ZONE("CS.DCLF.Snapshot.RetireReplaced");
@@ -814,7 +745,6 @@ namespace SceneRenderer
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("scene {}'s staged builds of epochs [{}] were refused at its adoption: {}", snapshot->serial, epochs, a_text));
 		}
 		const auto kind = static_cast<std::size_t>(a_why);
-		++s.scenesDropped[kind];
 		static constexpr std::array<const char*, 4> kWhy{ "recorded against other frame versions", "recorded on a replaced build", "its staged builds were refused",
 			"superseded" };
 		if (++s.scenesDroppedLogged <= 16 || s.scenesDroppedLogged % 100 == 0)
@@ -884,7 +814,6 @@ namespace SceneRenderer
 			return;
 		auto& s = *impl;
 		s.UpdateConditionsAtAdoption();
-		s.CountSceneKept();
 		// After every adoption of this Begin, so a revision that left the scene stopped DCLF first.
 		if (s.adoptedSnapshot)
 			s.CheckSceneVersions(*s.adoptedSnapshot);
@@ -898,12 +827,6 @@ namespace SceneRenderer
 			FollowDisplaySize();
 			Draws::UpdateGraphConditions();
 		}
-	}
-
-	void IndirectDraws::Impl::CountSceneKept()
-	{
-		if (!std::exchange(sceneTakenThisBegin, false))
-			++snapshotFramesKept;
 	}
 
 	void IndirectDraws::NoteScenePassDone(std::uint32_t a_frame)
@@ -953,14 +876,6 @@ namespace SceneRenderer
 			return false;
 		impl->framePayloadMade = PayloadPools::MakeFramePayload(impl->framePayload);
 		return impl->framePayloadMade;
-	}
-
-	void IndirectDraws::NoteEventAdoption(double a_ms, std::uint32_t a_frames)
-	{
-		if (!impl || !DCLF::Reports::FullStatistics())
-			return;
-		impl->eventAdoptionMs.push_back(a_ms);
-		impl->eventAdoptionFrames.push_back(a_frames);
 	}
 
 	bool IndirectDraws::RegisterHolders()

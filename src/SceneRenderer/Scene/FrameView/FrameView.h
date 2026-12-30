@@ -79,8 +79,6 @@ namespace SceneRenderer::Scene
 		std::uint64_t RenderSerial() const { return renderSerial.load(std::memory_order_acquire); }
 		/** @brief The newest step whose frame inputs went to the scene pump. It stands still while the game is paused. Any thread. */
 		std::uint32_t PostedStep() const { return postedStep.load(std::memory_order_acquire); }
-		/** @brief At a CS Begin, before DCLF's BeginFrame. On one thread it is the step the beginning frame runs. */
-		std::uint32_t NextSceneStep() const { return stepCounter.load(std::memory_order_acquire) + 1; }
 		/** @brief From FrameDriver::GameHalfStart to GameHalfEnd, which no scope spans. */
 		static void SetGameHalf(bool a_in) { t_gameHalf = a_in; }
 		static bool InGameHalf() { return t_gameHalf; }

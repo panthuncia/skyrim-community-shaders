@@ -253,13 +253,6 @@ namespace SceneRenderer
 		auto* host = RenderGraphRuntime::Get().Host();
 		const auto* active = AdoptedRevision();
 		const bool drawable = !SceneRefusal();
-		// Frames between a growth's adoption and the first draws that use its versions.
-		if (drawable && growthAdoptedFrame != ~0u) {
-			const std::uint32_t frameNow = Scene::FrameView::Get().SceneStep();
-			if (DCLF::Reports::FullStatistics())
-				growthToDraws.push_back(frameNow >= growthAdoptedFrame ? frameNow - growthAdoptedFrame : 0u);
-			growthAdoptedFrame = ~0u;
-		}
 		const bool cpu = Draws::CpuFrame(), viewBatches = Direct::FrameBatches(), forwardBatches = Direct::ForwardBatches();
 		// Whether what the CPU culled for the epoch is there and has a site that draws it.
 		const auto batchesReady = [&](const EpochTraits& a_traits) {

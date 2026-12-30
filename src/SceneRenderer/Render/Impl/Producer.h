@@ -58,25 +58,15 @@ namespace SceneRenderer
 			SealedSet sealed;
 			std::shared_ptr<const MainLayout> layout;
 			std::shared_ptr<SceneRevision> made;  // the last one assembled
-			std::uint64_t growthWaits = 0;        // makes whose set waited on a growth, since the last report
-			std::uint64_t buildWaits = 0;         // makes that sealed nothing while waiting for a graph build
-			// Makes that sealed nothing because the host no longer records on a build their inputs name (StaleInputBuild). The total paces the
-			// log lines.
-			std::uint64_t staleBuildWaits = 0, staleBuildWaitsTotal = 0;
-			std::uint64_t seals = 0, versionSets = 0, remakes = 0;  // remakes: for a dropped recording
-			struct EpochStats
-			{
-				std::uint64_t changed = 0, requested = 0, refused = 0;
-				// Written by completions on ORG's host thread. droppedTotal paces the log lines.
-				std::atomic<std::uint64_t> recorded = 0, dropped = 0, shapes = 0;
-				std::atomic<std::uint64_t> droppedTotal = 0;
-			};
-			std::array<EpochStats, kMaxEpochs> epochs;
+			// Why the last make sealed nothing (DescribeBuilderWait).
+			const char* waitsFor = "";
+			// Paces the log lines on makes that sealed nothing because the host no longer records on a build their inputs name (StaleInputBuild).
+			std::uint64_t staleBuildWaits = 0;
+			// By epoch: dropped recordings, which pace the log lines. Written by completions on ORG's host thread.
+			std::array<std::atomic<std::uint64_t>, kMaxEpochs> dropped{};
 			// The frame owns everything from here on.
-			std::uint64_t latchedMisses = 0;
-			// Since the last report. variants counts submissions of a recording other than the first.
-			std::array<std::uint64_t, kMaxEpochs> unrevised{}, latchClamped{}, submitted{}, variants{};
-			std::uint64_t occlusionSubmitted = 0;
+			// Since the last report.
+			std::array<std::uint64_t, kMaxEpochs> unrevised{}, latchClamped{};
 			std::array<EpochVerdict, kMaxEpochs> verdicts{};  // DecideEpochCoverage's
 			/** @brief What an epoch's recordings are for, besides the versions and builds, whose change empties the caches. */
 			struct RecordingInputs
@@ -126,8 +116,6 @@ namespace SceneRenderer
 			"casting bound outgrown" };
 		using ShapesKey = std::array<std::uint64_t, kKeyGroups>;
 		ShapesKey revisionShapesKey{};
-		std::array<std::uint64_t, kKeyGroups> shapesMadeBy{};  // since the last report, by the group whose inputs moved
-		std::uint64_t shapesMade = 0, shapesKept = 0;
 		// Development runs: kept shapes compared with ones made again (AuditKeptShapes).
 		DCLF::Diagnostics::ParityCounter keptShapes;
 		// Only outgrowing the casting bound remakes the shapes.

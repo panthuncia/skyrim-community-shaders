@@ -67,7 +67,6 @@ namespace SceneRenderer
 			bool unheldExit = false;
 			// Push time (steady clock, ns) and frame, for latency reports.
 			std::uint64_t stampNs = 0;
-			std::uint32_t stampFrame = 0;
 			// A Stacked event's. The pinned roots are held in `pins`, the named roots are keys the pusher holds.
 			std::uint32_t stackedChannel = ~0u;
 			std::uint64_t stackedToken = 0;

@@ -36,10 +36,6 @@ namespace SceneRenderer::Draws
 		LogCursor cursor;
 		MarkedList changedObjects;
 		KeptArray<BindlessObject> records;
-		// Report counters. streamOnly: only per-frame placement and palette changes.
-		std::uint64_t updates = 0, rewritten = 0, resyncs = 0;
-		std::uint64_t streamOnly = 0, structural = 0;
-		std::array<std::uint64_t, kChangeCauseCount> byCause{};
 	};
 
 	/**
@@ -69,7 +65,7 @@ namespace SceneRenderer::Draws
 		struct ShadowShare
 		{
 			std::uint32_t produced = 0;
-			bool caster = false;         // not kObjectNoShadow
+			bool caster = false;  // not kObjectNoShadow
 			std::uint32_t technique = 0;
 			std::array<std::uint32_t, kOcclusionViews> occlusion{};
 			std::uint32_t rasterFlags = 0;
@@ -84,7 +80,6 @@ namespace SceneRenderer::Draws
 		ModeKeyDraws modeKeyDraws;
 		// Over all modes. Each view family takes one draw, not each mode.
 		std::uint64_t casterRows = 0;
-		std::uint64_t updates = 0, changes = 0, resyncs = 0;
 		// Bumped when modeKeyDraws changes, which sizes the shadow shapes.
 		std::uint64_t shadowVersion = 0;
 
@@ -111,7 +106,6 @@ namespace SceneRenderer::Draws
 	{
 		LogCursor cursor;
 		ChangeJournal rows;
-		std::uint64_t updates = 0, resyncs = 0;
 	};
 
 	/** @brief A build's view of the extras rows. Content epoch 0 means sent whole. */
@@ -174,7 +168,6 @@ namespace SceneRenderer::Draws
 	{
 		LogCursor cursor;
 		KeptArray<GeometryDraw> packed;
-		std::uint64_t updates = 0, rewritten = 0, resyncs = 0;
 	};
 
 	/** @brief Snapshot builder only. Brings the stores up to a_tables and returns them as views. */

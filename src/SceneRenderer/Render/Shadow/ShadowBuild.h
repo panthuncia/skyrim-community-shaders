@@ -148,18 +148,14 @@ namespace SceneRenderer::Draws
 			return static_cast<std::uint32_t>(slotMaterial.size() - 1);
 		}
 		bool Holds(std::uint32_t a_mode, std::uint32_t a_object) const { return a_object < heldModes.size() && ((heldModes[a_object] >> a_mode) & 1); }
-		/** @brief Every object is then read again. The journals and report counters carry on. */
+		/** @brief Every object is then read again. The journal carries on. */
 		void Reset()
 		{
 			auto keptRows = std::move(rows);
-			const auto counters = std::tuple{ builds, entriesWritten, rowsWritten, resyncs };
 			*this = ShadowKept{};
 			rows = std::move(keptRows);
 			rows.Clear();
-			std::tie(builds, entriesWritten, rowsWritten, resyncs) = counters;
 		}
-		// Counters since the last report.
-		std::uint64_t builds = 0, entriesWritten = 0, rowsWritten = 0, resyncs = 0;
 	};
 
 	/** @brief Builds from the tables alone, as the reference for the parity check of the kept build. */

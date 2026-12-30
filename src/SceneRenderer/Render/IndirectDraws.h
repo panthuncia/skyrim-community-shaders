@@ -196,8 +196,6 @@ namespace SceneRenderer
 		bool SnapshotWorkTaken(std::uint64_t a_publication);
 		/** @brief Any thread. What the snapshot builder waits for, for a log line. */
 		std::string DescribeBuilderWait() const;
-		/** @brief For the snapshot report: the age of the oldest event an installed publication carried. */
-		void NoteEventAdoption(double a_ms, std::uint32_t a_frames);
 		/** @brief Render thread, at Begin. The frame revision took a_scene, adopted or not. Opens the builder's publication gate. */
 		void SceneTaken(const std::shared_ptr<const void>& a_scene);
 		/** @brief Render thread, inside the adoption point, after the staged builds attached: the frame revision adopts a_scene. */

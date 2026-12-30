@@ -659,15 +659,12 @@ namespace SceneRenderer
 			(void)latched.Finish();
 		}
 		TracyCZoneEnd(cLatch);
-		revisions.latchedMisses += latched.Misses();
 		// Reflection faces, first person depth. Their latches and owners join this execution.
 		std::uint32_t hostedDrawn = 0;
 		if (const auto hosts = EpochTraitsOf(revisionEpoch).hostsMask; hosts && hostedWork && *hostedWork) {
 			hostedCommit = { revisionEpoch, &a_bindingOwners, 0 };
 			(*hostedWork)();
 			hostedDrawn = std::exchange(hostedCommit, {}).drawn & hosts;
-			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e)
-				revisions.submitted[e] += (hostedDrawn >> e) & 1;
 		}
 		const Direct::MainCommitInputs site{ revisionShape, a_resources, &adopted, &latch, sunCascades, shadowVolumes };
 		if (depthOnly)

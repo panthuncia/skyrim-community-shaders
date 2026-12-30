@@ -89,7 +89,6 @@ namespace SceneRenderer
 		const Lookups& lookups;
 		std::uint32_t generation = 0, frame = 0;
 		ResidentRegion& mainRegion;
-		MainRows::BuildStats& stats;
 	};
 
 	class RevisionParticipant

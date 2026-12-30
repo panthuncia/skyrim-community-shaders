@@ -1,6 +1,5 @@
 #include "Draws.h"
 
-#include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsState.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Gpu/FrameData.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -28,12 +27,6 @@ namespace DCLF::Reports
 			line += fmt::format("; {} rows past their versions (summed over uploads), {} field values waited for a row (summed over captures)", c.rowsPastVersion, c.fieldsWaiting);
 		if (const auto late = LatePoses::TakeReport(); !late.empty())
 			line += "; " + late;
-		if (auto& s = Diagnostics::DrawsState::Get().frameValues; s.shadingChecks) {
-			line += fmt::format("; {} resident shading rows checked, {} never sampled{}{}", s.shadingChecks, s.shadingUnsampled,
-				s.shadingUnsampled ? " <- UNSAMPLED; first: " : " <- OK", s.shadingUnsampled ? s.shadingFirst : std::string());
-			s.shadingChecks = s.shadingUnsampled = 0;
-			s.shadingFirst.clear();
-		}
 		// The built-in row sets, then the registered ones.
 		line += "\n[DCLF] frame values' buffers:";
 		const auto buffers = FrameValues::Get().TakeBufferStats();

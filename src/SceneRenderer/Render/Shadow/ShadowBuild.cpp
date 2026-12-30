@@ -109,9 +109,8 @@ namespace SceneRenderer::Draws
 					rows.resize(std::size_t(a_slot) + 1);
 					rows[a_slot] = a_row;
 					k.rows.Mark(a_slot);
-					++k.rowsWritten;
-				} else if (k.rows.Set(a_slot, a_row)) {
-					++k.rowsWritten;
+				} else {
+					(void)k.rows.Set(a_slot, a_row);
 				}
 			}
 			/** @brief False when the row must be written again at the next build. */
@@ -272,7 +271,6 @@ namespace SceneRenderer::Draws
 					if (i == kNoRegion || !(r.sideOf[i] & kSideShadow))
 						return;
 					DropShadowSide(r, i);
-					++k.entriesWritten;
 					return;
 				}
 				const DrawInput part = ShadowEntry(tables, lookups, o, k.objectRecord[o], heldNow, ~0u);
@@ -280,14 +278,12 @@ namespace SceneRenderer::Draws
 					DrawInput entry{};
 					SetShadowPart(entry, part, false);
 					r.AddEntry(o, entry, kSideShadow);
-					++k.entriesWritten;
 					return;
 				}
 				DrawInput entry = r.inputs.Get()[i];
 				SetShadowPart(entry, part, (r.sideOf[i] & kSideMain) != 0);
 				r.sideOf[i] |= kSideShadow;
-				if (r.inputs.Set(i, entry))
-					++k.entriesWritten;
+				(void)r.inputs.Set(i, entry);
 			}
 		};
 
@@ -305,7 +301,6 @@ namespace SceneRenderer::Draws
 				k.cursor.Restart(in.tablesGeneration);
 				k.identity = in.addresses.identity;
 				k.fit = in.addresses.fit;
-				++k.resyncs;
 			}
 			if (k.objectRecord.size() < b.objects) {
 				k.objectRecord.resize(b.objects, ShadowKept::kNoRecord);
@@ -457,7 +452,6 @@ namespace SceneRenderer::Draws
 	{
 		DCLF_ZONE("CS.DCLF.BuildShadow.KeptShared");
 		const std::uint32_t objects = static_cast<std::uint32_t>(a_tables.objects.size());
-		++k.builds;
 		KeptShadowBuild b{ a_in, a_tables, a_lookups, a_out, k, nullptr, objects };
 		// The last build was abandoned before its region half.
 		const bool carried = a_split.pending;

@@ -1,30 +1,15 @@
 #pragma once
 
-#include "RenderGraph/Async/EventQueue.h"
 #include "SceneRenderer/Render/Impl/SnapshotBuilder.h"
 
-// Included by Impl.h after Impl/SnapshotBuilder.h, which defines SnapshotTiming.
+// Included by Impl.h after Impl/SnapshotBuilder.h.
 
 namespace SceneRenderer
 {
-	// Since the last report unless noted.
+	// Since the last report.
 	struct ImplStats
 	{
 		std::uint64_t shadowUnbuilt = 0;  // covered frames whose publication had no shadow payload
-		// Frames whose views had no shape or payload yet.
-		std::uint64_t shadowUnrecorded = 0;
-		// The report exchanges them.
-		std::atomic<std::uint64_t> snapshotsBuilt{ 0 }, snapshotsCoalesced{ 0 }, snapshotsWithoutDraws{ 0 };
-		std::atomic<std::uint64_t> payloadsInstalled{ 0 };
-		RenderGraph::Frame::EventQueue<ImplSnapshotBuilder::SnapshotTiming, 256> snapshotTimings;
-		std::uint64_t snapshotsAdopted = 0, snapshotFramesKept = 0;
-		std::vector<std::uint32_t> adoptionLatency;
-		// Frames from a growth's adoption to draws that embed its versions. ~0u for none.
-		std::uint32_t growthAdoptedFrame = ~0u;
-		std::vector<std::uint32_t> growthToDraws;
-		// From the oldest event a publication carried to its adoption, in ms and frames.
-		std::vector<double> eventAdoptionMs;
-		std::vector<std::uint32_t> eventAdoptionFrames;
 		ForwardStats forward;
 		// Per main epoch, covered frames with no payload for the main resources.
 		std::array<std::uint64_t, 2> unbuilt{};

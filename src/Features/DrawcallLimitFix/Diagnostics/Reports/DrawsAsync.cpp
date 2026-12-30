@@ -27,7 +27,6 @@ namespace SceneRenderer
 				content.owners, content.snapshotsMade);
 		}
 		text += impl->RevisionReport();
-		text += impl->SnapshotReport();
 		static constexpr const char* kNames[3] = { "colour", "zprepass", "shadow" };
 		for (std::size_t i = 0; i < stats.async.size(); ++i) {
 			auto& a = stats.async[i];

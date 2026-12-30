@@ -613,7 +613,6 @@ namespace SceneRenderer
 				s.perPipeline[pipeline] += produced;
 			}
 		};
-		++s.updates;
 		// The ranges column coming or going is not logged.
 		if (!s.cursor.Continues(a_tables.changeLog, a_generation) || s.produced.size() > count || s.ranged != ranged) {
 			s.produced.assign(count, 0u);
@@ -628,7 +627,6 @@ namespace SceneRenderer
 			for (std::size_t o = 0; o < count; ++o)
 				set(o);
 			s.cursor.Restart(a_generation);
-			++s.resyncs;
 			++s.shadowVersion;
 		} else {
 			if (const std::size_t first = s.produced.size(); first < count) {
@@ -639,10 +637,8 @@ namespace SceneRenderer
 					set(o);
 			}
 			for (const auto& change : s.cursor.Unread(a_tables.changeLog)) {
-				if (change.slot >= count)
-					continue;
-				set(change.slot);
-				++s.changes;
+				if (change.slot < count)
+					set(change.slot);
 			}
 		}
 		s.cursor.Advance(a_tables.changeLog);

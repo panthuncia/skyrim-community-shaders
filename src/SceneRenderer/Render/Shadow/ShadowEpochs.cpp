@@ -3,11 +3,11 @@
 #include "SceneRenderer/Render/Shadow/ShadowEpochs.h"
 #include "Diagnostics/History/History.h"
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/SunVolume.h"
-#include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Direct/ShadowSite.h"
@@ -388,9 +388,9 @@ namespace SceneRenderer
 
 			/**
 			 * @brief Latches the patched frame record, and SharedData and FeatureData as they are now, since the water reflection prepasses refresh
-			 * the two after the build. Returns the latch misses.
+			 * the two after the build.
 			 */
-			std::uint32_t LatchShadowConstants(const ShadowCommit& a_commit, const org::RunRef& a_latchRun)
+			void LatchShadowConstants(const ShadowCommit& a_commit, const org::RunRef& a_latchRun)
 			{
 				auto& resources = a_commit.resources;
 				const auto& parts = a_commit.parts;
@@ -419,7 +419,6 @@ namespace SceneRenderer
 				writeBlock(blocks.sharedData, blocks.sharedBytes, in.sharedData);
 				writeBlock(blocks.featureData, blocks.featureBytes, in.featureData);
 				(void)latched.Finish();
-				return latched.Misses();
 			}
 
 			/** @brief What the frame's execution must keep alive until it retires. */
@@ -570,7 +569,7 @@ namespace SceneRenderer
 			mapsDrawn = Draws::LatchOcclusionViews(commit, latchRun, revisionShape, engine.occlusion, maps, active, cpuFrame ? &directViews : nullptr);
 			TracyCZoneEnd(occlusionZone);
 			TracyCZoneN(constantsZone, "CS.DCLF.ShadowInputs.Constants", true);
-			impl->revisions.latchedMisses += Draws::LatchShadowConstants(commit, latchRun);
+			Draws::LatchShadowConstants(commit, latchRun);
 			TracyCZoneEnd(constantsZone);
 			engine.lastActiveViews = active | engine.heldViews;
 			engine.holdableViews |= engine.heldViews;
@@ -607,7 +606,6 @@ namespace SceneRenderer
 		if (!ok)
 			return notReady(ShadowNotReady::Epoch);
 		engine.NoteShadowEpochDrawn(*ahead, modeUsed, shadowStats);
-		impl->revisions.occlusionSubmitted += mapsDrawn != 0;
 		return mapsDrawn;
 	}
 

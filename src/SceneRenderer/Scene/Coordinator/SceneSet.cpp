@@ -706,8 +706,6 @@ namespace SceneRenderer::Scene
 		LatestScene().Publish(std::make_shared<const PublishedScene>(PublishedScene{ publication->tables, publication->lookups }));
 		publication->catalog = publishedCatalog;
 		publication->entryRoots = entryRoots;
-		deltas.eventNs = std::exchange(unpublishedNs, 0);
-		deltas.eventFrame = std::exchange(unpublishedFrame, 0u);
 		++pumpStats.published;
 		// Deltas first, so whoever adopts the publication finds its node on the log.
 		deltas.publication = publication->sequence;
@@ -867,8 +865,6 @@ namespace SceneRenderer::Scene
 			DropLeftWorldNames(false);
 			CloseLeftWorldRetirement();
 			// No publication is due here, so the events' wait for one is no delay to report.
-			unpublishedNs = 0;
-			unpublishedFrame = 0;
 		}
 		[[maybe_unused]] const double workMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - workStart).count();
 		TracyPlot("CS.DCLF.SceneWorkMs", workMs);

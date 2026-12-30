@@ -84,13 +84,4 @@ namespace SceneRenderer::Draws
 			logger::error("[DCLF] a growth of the scene's buffers failed: {}", sealed.error);
 		return sealed;
 	}
-
-	std::string SceneBufferSet::Report()
-	{
-		const auto stats = set.TakeStats();
-		if (!stats.batches && !stats.grown && !stats.failed && !stats.latches && !stats.sealed && !stats.kept)
-			return {};
-		return fmt::format("{} growth batches posted, {} buffers grown ({} of them shrunk), {} failed; {} latch blocks made; {} sets sealed, {} seals kept the last set",
-			stats.batches, stats.grown, stats.shrunk, stats.failed, stats.latches, stats.sealed, stats.kept);
-	}
 }

@@ -123,8 +123,6 @@ namespace SceneRenderer::Draws
 		LogCursor materialCursor, lookupCursor;
 		std::uint32_t sharedVersion = 0;
 		bool active = false;
-		// Counters since the last report.
-		std::uint64_t builds = 0, materialsWritten = 0, pipelinesWritten = 0, resyncs = 0;
 		/** @brief Material slots whose payload products may have moved since the last build. Builder thread only. */
 		struct ProductDirty : MarkedList
 		{
@@ -147,17 +145,7 @@ namespace SceneRenderer::Draws
 			}
 		} productDirty;
 		Extensions::PayloadProducts products;
-		// Since the last report.
-		struct BuildStats
-		{
-			std::uint64_t entriesRewritten = 0;  // region entries whose pipeline moved in the pipeline set
-			std::uint64_t resyncs = 0, resyncsFannedOut = 0;
-			std::uint64_t aheads = 0, overlapped = 0;
-			double streamsMs = 0, mainMs = 0, stagesMs = 0, shadowMs = 0;
-		} stats;
 	};
-	/** @brief Formats the `[DCLF] main build` report line and resets the counters. */
-	std::string MainBuildReport(MainRows& a_rows);
 
 	/** @brief One constant block of a row: a stage's variables and their places (ConstantPlaces). */
 	struct RowBlock

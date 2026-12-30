@@ -350,7 +350,6 @@ namespace SceneRenderer
 			ZeroSharedLightOnce(uploads, own->frameConstants, own->sharedLightZeroed);
 			LatchFrameRows(frame, own->frameConstants, traits.viewBits);
 			(void)frame.Finish();
-			revisions.latchedMisses += frame.Misses();
 		}
 	}
 
