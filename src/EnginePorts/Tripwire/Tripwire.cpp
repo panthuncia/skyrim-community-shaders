@@ -19,8 +19,6 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
-#include <mutex>
-#include <vector>
 
 namespace RenderGraph::Engine::Tripwire
 {
@@ -68,36 +66,7 @@ namespace RenderGraph::Engine::Tripwire
 			return pristine;
 		}
 
-		/** @brief Where other plugins' patches of the device's and the context's slots lead (ThroughPatches). Immutable once published. */
-		struct PatchMap
-		{
-			struct Table
-			{
-				const void* const* table = nullptr;  // null while the kind has no pristine copy
-				std::size_t count = 0;
-				std::array<const void*, kMaxMethodSlots> entries{};
-				std::array<std::array<std::uint64_t, 2>, kMaxMethodSlots> heads{};  // first 16 bytes of CS's method in each slot
-				bool operator==(const Table&) const = default;
-			};
-			struct Hook
-			{
-				const void* function = nullptr;  // start of the function the patch leads to
-				const void* address = nullptr;
-				Kind kind{};
-				std::uint16_t slot = 0;
-			};
-			std::array<Table, 2> tables;
-			std::vector<Hook> hooks;
-		};
-
 		constexpr std::array<Kind, 2> kPatchedKinds{ Kind::Device, Kind::DeviceContext };
-
-		std::array<std::uint64_t, 2> CodeHead(const void* a_code)
-		{
-			std::array<std::uint64_t, 2> head;
-			std::memcpy(head.data(), a_code, sizeof(head));
-			return head;
-		}
 
 		/** @brief The vtable the engine's own object points at now, since another plugin may have given it a changed copy. Null before the pristine copy. */
 		const void* const* PatchedTable(std::size_t a_index)
@@ -111,97 +80,39 @@ namespace RenderGraph::Engine::Tripwire
 			return static_cast<const void* const*>(GetClasses().vtables[a_index].load(std::memory_order_acquire));
 		}
 
-		bool Current(const PatchMap& a_map)
-		{
-			const auto& pristine = GetPristine();
-			for (std::size_t i = 0; i < kPatchedKinds.size(); ++i) {
-				const auto index = static_cast<std::size_t>(kPatchedKinds[i]);
-				const auto& seen = a_map.tables[i];
-				const auto* const table = PatchedTable(index);
-				if (table != seen.table)
-					return false;
-				for (std::size_t slot = 0; slot < seen.count; ++slot) {
-					if (table[slot] != seen.entries[slot] || CodeHead(pristine.slots[index][slot]) != seen.heads[slot])
-						return false;
-				}
-			}
-			return true;
-		}
-
-		struct PatchMaps
-		{
-			std::atomic<const PatchMap*> current{ nullptr };
-			std::mutex lock;                                    // guards seen; taken only when a slot changed
-			std::vector<std::unique_ptr<const PatchMap>> seen;  // never freed, since readers hold no reference
-		};
-		PatchMaps& GetPatchMaps()
-		{
-			static auto* maps = new PatchMaps;
-			return *maps;
-		}
-
-		/** @brief Made again when a slot changed. */
-		const PatchMap* CurrentPatchMap()
-		{
-			auto& maps = GetPatchMaps();
-			if (const auto* map = maps.current.load(std::memory_order_acquire); map && Current(*map))
-				return map;
-			auto made = std::make_unique<PatchMap>();
-			const auto& pristine = GetPristine();
-			for (std::size_t i = 0; i < kPatchedKinds.size(); ++i) {
-				const auto kind = kPatchedKinds[i];
-				const auto index = static_cast<std::size_t>(kind);
-				auto& seen = made->tables[i];
-				seen.table = PatchedTable(index);
-				if (!seen.table)
-					continue;
-				seen.count = pristine.counts[index];
-				for (std::size_t slot = 0; slot < seen.count; ++slot) {
-					const void* const own = pristine.slots[index][slot];
-					seen.entries[slot] = seen.table[slot];
-					seen.heads[slot] = CodeHead(own);
-					// A patched slot, else an inline detour on CS's own method.
-					const void* hook = seen.entries[slot] != own ? seen.entries[slot] : Util::CodeAddress::JumpTarget(own);
-					if (!hook)
-						continue;
-					hook = Util::CodeAddress::PastStubs(hook);
-					if (Util::CodeAddress::IsOwnCode(hook))
-						continue;
-					if (const auto function = Util::CodeAddress::FunctionStart(hook))
-						made->hooks.push_back({ function, hook, kind, static_cast<std::uint16_t>(slot) });
-				}
-			}
-			const PatchMap* map = nullptr;
-			std::size_t added = 0;
-			{
-				std::lock_guard guard(maps.lock);
-				if (const auto old = std::ranges::find(maps.seen, made->tables, [](const auto& a_map) -> const auto& { return a_map->tables; }); old != maps.seen.end())
-					map = old->get();
-				if (!map) {
-					map = maps.seen.emplace_back(std::move(made)).get();
-					added = maps.seen.size();
-				}
-				maps.current.store(map, std::memory_order_release);
-			}
-			if (added) {
-				// Outside the lock: naming a module takes the loader's, and a DLL's entry point may call a handle.
-				std::string hooks;
-				for (const auto& hook : map->hooks)
-					hooks += fmt::format("; {} slot {} leads to {}", InterfaceName(hook.kind), hook.slot, Util::CodeAddress::Describe(hook.address));
-				logger::info("[ORG] tripwire: handle slot state {}: {} patched by other plugins{}", added, map->hooks.size(), hooks);
-			}
-			return map;
-		}
-
-		/** @brief One return address's verdict, for its thread. */
+		/** @brief For its thread, whether a return address lies in another plugin's patch of a device or context method, and in which. */
 		struct CallerVerdict
 		{
 			const void* caller = nullptr;
-			const PatchMap* map = nullptr;
-			std::int32_t hook = -1;   // the hook a_caller is in, an index into map->hooks, or -1
+			const void* patch = nullptr;  // where the patch leads, or null when the caller is in none
+			Kind kind{};
+			std::uint16_t slot = 0;
 			std::uint32_t depth = 0;  // frames up to the patch's caller at the last stack walk, or 0
 		};
 		thread_local std::array<CallerVerdict, 64> t_verdicts{};
+
+		CallerVerdict Judge(const void* a_caller)
+		{
+			const auto* const function = Util::CodeAddress::FunctionStart(a_caller);
+			if (!function)
+				return { a_caller };
+			const auto& pristine = GetPristine();
+			for (const auto kind : kPatchedKinds) {
+				const auto index = static_cast<std::size_t>(kind);
+				const auto* const table = PatchedTable(index);
+				for (std::size_t slot = 0; table && slot < pristine.counts[index]; ++slot) {
+					// A patched slot, else an inline detour on CS's own method.
+					const void* const own = pristine.slots[index][slot];
+					const void* patch = table[slot] != own ? table[slot] : Util::CodeAddress::JumpTarget(own);
+					if (!patch)
+						continue;
+					patch = Util::CodeAddress::PastStubs(patch);
+					if (Util::CodeAddress::FunctionStart(patch) == function)
+						return { a_caller, patch, kind, static_cast<std::uint16_t>(slot) };
+				}
+			}
+			return { a_caller };
+		}
 
 		constexpr GUID kGraphTagGuid = { 0x6b4c2a7e, 0x3d51, 0x4f0b, { 0x9e, 0x27, 0x8a, 0x1c, 0x5d, 0x0f, 0x3b, 0x64 } };
 
@@ -456,14 +367,9 @@ namespace RenderGraph::Engine::Tripwire
 			// A patch's code only runs once the patch is in place, so the first call from it finds it in the slots, and later calls need no check.
 			const auto address = reinterpret_cast<std::uintptr_t>(a_caller);
 			auto& verdict = t_verdicts[(address ^ (address >> 7)) % t_verdicts.size()];
-			if (verdict.caller != a_caller) {
-				const PatchMap* const map = CurrentPatchMap();
-				verdict = { a_caller, map, -1, 0 };
-				if (const auto function = Util::CodeAddress::FunctionStart(a_caller))
-					if (const auto hook = std::ranges::find(map->hooks, function, &PatchMap::Hook::function); hook != map->hooks.end())
-						verdict.hook = static_cast<std::int32_t>(hook - map->hooks.begin());
-			}
-			if (verdict.hook < 0)
+			if (verdict.caller != a_caller)
+				verdict = Judge(a_caller);
+			if (!verdict.patch)
 				return a_caller;
 			// The patch's own caller is the next frame up. The walk goes as far as last time first, then the whole way.
 			void* frames[32];
@@ -482,12 +388,11 @@ namespace RenderGraph::Engine::Tripwire
 				patchCaller = above(static_cast<ULONG>(std::size(frames)));
 			if (!patchCaller)
 				return a_caller;
-			const auto& hook = verdict.map->hooks[verdict.hook];
-			if (!GetPristine().logged[static_cast<std::size_t>(hook.kind)][hook.slot].exchange(true, std::memory_order_relaxed))
+			if (!GetPristine().logged[static_cast<std::size_t>(verdict.kind)][verdict.slot].exchange(true, std::memory_order_relaxed))
 				logger::info(
 					"[ORG] tripwire: {} vtable slot {} leads to {}, a patch by another plugin; a call through it is judged by the patch's "
 					"caller (first: {})",
-					InterfaceName(hook.kind), hook.slot, Util::CodeAddress::Describe(hook.address), Util::CodeAddress::Describe(patchCaller));
+					InterfaceName(verdict.kind), verdict.slot, Util::CodeAddress::Describe(verdict.patch), Util::CodeAddress::Describe(patchCaller));
 			return patchCaller;
 		}
 
