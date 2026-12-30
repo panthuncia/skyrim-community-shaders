@@ -66,7 +66,17 @@ namespace LightLimitFix
 	ORG_HEADER_SRV(StructuredBuffer<uint>, lightList, 36)       //MAX_CLUSTER_LIGHTS * 16^3
 	ORG_HEADER_SRV(StructuredBuffer<LightGrid>, lightGrid, 37)  //16^3
 
-#include "LightLimitFix/LocalShadowProjection.hlsli"
+	struct LocalShadowData
+	{
+		column_major float4x4 ShadowProj;
+		float4 Params;   // x: 0 spot / 1 hemisphere / 2 omni, y: radius (<= 0 = no data), z: depth bias, w: fade-in
+		float4 Params2;  // x: spot cone falloff exponent, y: skinned receiver offset toward the light
+		float4 Origin;
+	};
+
+	static const uint LOCAL_SHADOW_TYPE_SPOT = 0;
+	static const uint LOCAL_SHADOW_TYPE_HEMISPHERE = 1;
+	static const uint LOCAL_SHADOW_TYPE_OMNI = 2;
 
 	ORG_HEADER_SRV(StructuredBuffer<LocalShadowData>, LocalShadows, 102)
 	ORG_HEADER_SRV(Texture2DArray<float>, LocalShadowMaps, 103)
@@ -171,15 +181,70 @@ namespace LightLimitFix
 		return shadow;
 	}
 
+	// positionLS is the position through ShadowProj, which takes it relative to Origin. params and coneExponent are the data's Params and
+	// Params2.x. Both kinds of map share one filter call, since the unrolled taps are most of the code.
 	float SampleLocalShadow(Texture2DArray<float> shadowMaps, SamplerState samp, uint slice, float4 positionLS, float4 params, float coneExponent, float noise, float texel, uint sampleCount, float radiusUV, float backHalfShadow)
 	{
-		const LocalShadowLookup lookup = GetLocalShadowLookup(positionLS, params, coneExponent, texel);
-		// An unsampled hemisphere position is behind the light.
-		const float unsampled = (uint)params.x == LOCAL_SHADOW_TYPE_HEMISPHERE ? backHalfShadow : lookup.unsampled;
-		return lookup.sampled ? SampleLocalShadowPCF(shadowMaps, samp, slice, lookup.uv, lookup.receiverDepth, noise, lookup.clampMin, lookup.clampMax, texel,
-									sampleCount, radiusUV, lookup.paraboloid, lookup.omni, lookup.lowerHalf) *
-		                            lookup.scale :
-		                        unsampled;
+		bool sampled = false;
+		float unsampled = 1.0;
+		float2 uv = 0.0;
+		float receiverDepth = 0.0;
+		float2 clampMin = texel;
+		float2 clampMax = 1.0 - texel;
+		bool paraboloid = false;
+		bool omni = false;
+		bool lowerHalf = false;
+		float spotFalloff = 1.0;
+
+		const uint shadowType = (uint)params.x;
+		[branch] if (shadowType == LOCAL_SHADOW_TYPE_SPOT)
+		{
+			// The vanilla mask only draws the frustum volume: behind the light and outside the cone is dark.
+			unsampled = 0.0;
+			[branch] if (positionLS.w > 1e-4)
+			{
+				positionLS.xyz /= positionLS.w;
+				[branch] if (all(abs(positionLS.xy) < 1.0) && positionLS.z >= 0.0)
+				{
+					sampled = true;
+					uv = positionLS.xy * 0.5 + 0.5;
+					receiverDepth = positionLS.z - params.z;
+					spotFalloff = saturate(1.0 - pow(length(positionLS.xy), coneExponent));
+				}
+			}
+		}
+		else
+		{
+			const bool isOmni = shadowType == LOCAL_SHADOW_TYPE_OMNI;
+			const bool isLowerHalf = positionLS.z < -1.0;
+			[branch] if (isOmni || !isLowerHalf)
+			{
+				float3 lightDirection = normalize(normalize(positionLS.xyz) + float3(0.0, 0.0, isLowerHalf ? -1.0 : 1.0));
+				// Must keep the sign: the lower paraboloid half has a negative axis term, and the
+				// flip it produces is what maps that hemisphere. Clamping to a positive epsilon
+				// collapses the whole lower half onto one edge texel. Matches vanilla Utility.hlsl.
+				float axialTerm = lightDirection.z;
+				axialTerm = abs(axialTerm) < 1e-4 ? (axialTerm < 0.0 ? -1e-4 : 1e-4) : axialTerm;
+				uv = lightDirection.xy / axialTerm * 0.5 + 0.5;
+				if (isOmni) {
+					uv.y = isLowerHalf ? 1.0 - 0.5 * uv.y : 0.5 * uv.y;
+					clampMin.y = isLowerHalf ? 0.5 + texel : texel;
+					clampMax.y = isLowerHalf ? 1.0 - texel : 0.5 - texel;
+				}
+				sampled = true;
+				paraboloid = true;
+				omni = isOmni;
+				lowerHalf = isLowerHalf;
+				receiverDepth = saturate(length(positionLS.xyz) / params.y) - params.z;
+			}
+			else
+			{
+				unsampled = backHalfShadow;
+			}
+		}
+
+		return sampled ? SampleLocalShadowPCF(shadowMaps, samp, slice, uv, receiverDepth, noise, clampMin, clampMax, texel, sampleCount, radiusUV, paraboloid, omni, lowerHalf) * spotFalloff :
+		                 unsampled;
 	}
 
 	// position is relative to eyePosition; each cached projection is relative to its own Origin.
