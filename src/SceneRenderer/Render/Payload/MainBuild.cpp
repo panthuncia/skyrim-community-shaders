@@ -68,7 +68,6 @@ namespace SceneRenderer::Draws
 
 			std::vector<std::uint32_t> setIndexOf;  // per pipeline slot, its place in the pipeline set, or Lookups::kNone while it cannot draw
 
-			void Reset();
 			void BeginRows();
 			void PackPipelines();
 			void WritePipelineRow(std::uint32_t p);
@@ -118,19 +117,14 @@ namespace SceneRenderer::Draws
 	void MainBuild::Run()
 	{
 		DCLF_ZONE("CS.DCLF.BuildMainPayload");
-		Reset();
+		{
+			DCLF_ZONE("CS.DCLF.BuildMain.Reset");
+			out.inputs = in;
+			BeginRows();
+		}
 		PackPipelines();
 		UpdateMaterialRows();
 		BuildResidentRegion();
-	}
-
-	void MainBuild::Reset()
-	{
-		TracyCZoneN(resetMainZone, "CS.DCLF.BuildMain.Reset", true);
-		out.Reset();
-		out.inputs = in;
-		BeginRows();
-		TracyCZoneEnd(resetMainZone);
 	}
 
 	void MainBuild::BeginRows()

@@ -27,7 +27,7 @@ namespace SceneRenderer::Draws
 		std::uint64_t materialRowsOldestContentEpoch = 0, pipelineRowsOldestContentEpoch = 0;
 	};
 
-	/** @brief What one main build makes, for both segments. Immutable once the build hands it over. The builder reuses one that nobody holds. */
+	/** @brief What one main build makes, for both segments. Immutable once the build hands it over. */
 	struct MainPayload
 	{
 		MainInputs inputs;
@@ -50,24 +50,5 @@ namespace SceneRenderer::Draws
 		std::uint32_t residentResyncs = 0;
 		std::uint32_t residentResyncReasons = 0;  // bit k: kResyncReasons' k
 		std::uint32_t residentDecalRetakes = 0;   // builds whose decal groups' counts moved
-
-		void Reset()
-		{
-			inputs = {};
-			geometryDraws.Reset();
-			streamRows = {};
-			materialRows.Reset();
-			pipelineRows.Reset();
-			resident.Reset();
-			for (auto& product : products)
-				product.reset();
-			streams.reset();
-			objectState.clear();
-			decalCount = {};
-			frameRegisters = {};
-			decalsDrawn = 0;
-			residentDraws = residentUndrawable = 0;
-			residentResyncs = residentResyncReasons = residentDecalRetakes = 0;
-		}
 	};
 }

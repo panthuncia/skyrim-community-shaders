@@ -250,7 +250,7 @@ namespace SceneRenderer
 			in.materialRowsOldestContentEpoch = oldest(PayloadPart::MaterialRows);
 			in.pipelineRowsOldestContentEpoch = oldest(PayloadPart::PipelineRows);
 			in.inputsOldestContentEpoch = oldest(PayloadPart::Inputs);
-			out->main = AcquirePayload();
+			out->main = std::make_shared<MainPayload>();
 		}
 		const bool buildShadow = buildMain && from.ahead.shadow && from.shadow && from.shadow->scene && a_tables->shadowTechnique.size() == a_tables->objects.size();
 		ResourceAddresses shadowAddresses;
@@ -393,7 +393,7 @@ namespace SceneRenderer
 			sourceKeepsLeft = false;
 		else if (sourceKeepsLeft && PayloadPools::ReleaseKeeps())
 			sourceKeepsLeft = false;
-		ResetIdlePayloads();
+		shadowEngine->ResetIdleShadowPayloads();
 		auto& b = snapshotBuilder;
 		auto& rv = revisions;
 		using Stage = SnapshotBuilder::Stage;

@@ -20,7 +20,6 @@ namespace SceneRenderer
 #include "SceneRenderer/Render/Impl/Views.h"
 #include "SceneRenderer/Render/Revision/Participant.h"
 #include "SceneRenderer/Render/Shadow/ShadowEngine.h"
-#include "Utils/SoleOwner.h"
 
 #include <atomic>
 #include <Render/RunRef.h>
@@ -185,25 +184,6 @@ namespace SceneRenderer
 		ObjectRecordStore objectStore;
 		ExtrasStore extrasStore;
 		GeometryStore geometryStore;
-		/**
-		 * @brief The snapshot builder, at each pass. The stream views of an idle payload would keep a publication's tables, and
-		 * those their time's meshes.
-		 */
-		void ResetIdlePayloads()
-		{
-			for (auto& payload : payloadPool)
-				if (Util::SoleOwner(payload))
-					payload->Reset();
-			shadowEngine->ResetIdleShadowPayloads();
-		}
-		std::shared_ptr<MainPayload> AcquirePayload()
-		{
-			ResetIdlePayloads();
-			for (auto& payload : payloadPool)
-				if (Util::SoleOwner(payload))
-					return payload;
-			return payloadPool.emplace_back(std::make_shared<MainPayload>());
-		}
 		// What this frame's main epochs committed. Forward and first person draw the colour one's.
 		std::array<const MainPayload*, 2> committedPayload{};
 		std::array<std::uint32_t, 2> committedFrame{};

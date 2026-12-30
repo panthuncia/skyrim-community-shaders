@@ -105,7 +105,6 @@ namespace SceneRenderer::Draws
 		std::uint64_t ContentEpoch() const { return changes.contentEpoch; }
 		std::uint32_t Rows() const { return extraRows; }
 		const float* Row(std::uint64_t a_row) const { return extras + std::size_t(a_row) * 4; }
-		void Reset() { *this = {}; }
 		/** @brief Emits the rows a buffer at a_contentEpoch lacks. */
 		template <class Fn>
 		void Emit(std::uint64_t a_contentEpoch, Fn&& a_emit) const

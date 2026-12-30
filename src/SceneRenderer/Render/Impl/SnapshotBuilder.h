@@ -59,8 +59,7 @@ namespace SceneRenderer
 		std::uint64_t fitSetSerial = ~0ull;
 		std::weak_ptr<const void> fitMain, fitShadow;
 		org::async::LatestSlot<PostedFit> fitSlot;
-		PostedFit takenFit;                                     // the coordinator's
-		std::vector<std::shared_ptr<MainPayload>> payloadPool;  // the snapshot builder's
+		PostedFit takenFit;  // the coordinator's
 		/** @brief The coordinator's hand-off to the snapshot builder. */
 		struct SnapshotWork
 		{
