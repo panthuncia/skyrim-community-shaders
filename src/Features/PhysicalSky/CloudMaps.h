@@ -29,10 +29,12 @@ public:
 	static constexpr std::string_view kName = "Physical Sky cloud maps";
 
 	/**
-	* @brief A map for a manager, cleared before its first use. The graph holds it while a copy of the pointer lives.
-	* Bind flags become SRV and UAV, and misc flags are dropped.
+	* @brief A map for a manager. The graph holds it while a copy of the pointer lives. Its contents are undefined until a step
+	* writes them, so a manager gives it out only with work that writes every texel its readers use. Bind flags become SRV and UAV, and misc flags
+	* are dropped. a_d3d11 is for a map that ImGui draws by its D3D11 view.
 	*/
-	static CloudMap2D MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, bool a_array = false);
+	static CloudMap2D MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, bool a_array = false,
+		GraphResources::Export a_d3d11 = GraphResources::Export::None);
 	static CloudMap3D MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const char* a_name);
 
 	/** @brief After the managers made their textures. */
@@ -126,6 +128,9 @@ public:
 
 	/** @brief Takes an update's work, which runs once a registration holds its steps. A file texture written to or not importable is fatal. */
 	void Submit(Work a_work);
+
+	/** @brief A map for a pass of another client. Empty until the registration that makes it holds it. */
+	static FrameAnchors::Texture Registered(const CloudTexture& a_map);
 
 	/** @brief At the feature's Prepass, after the managers updated. */
 	void EndFrame();

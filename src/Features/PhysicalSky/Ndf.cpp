@@ -3,6 +3,7 @@
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
 #include "Features/PhysicalSky/CloudMaps.h"
 #include "I18n/I18n.h"
+#include "Menu/TextureViewer.h"
 #include "State.h"
 #include "Util.h"
 
@@ -482,7 +483,8 @@ void NdfManager::DrawPreview()
 		T(TKEY("ndf_preview_height_variation"), "Height variation")
 	};
 	ImGui::Combo(T(TKEY("ndf_preview"), "NDF component"), &preview, channels, IM_ARRAYSIZE(channels));
-	Util::SettingHint(T(TKEY("ndf_preview_hint"), "Writes one component of the generated weather map to the texture PhysicalSky::NdfPreview, for the texture viewer on the Shader Debug page."));
+	if (preview)
+		TextureViewer::Image(CloudMaps::Registered(texPreview), {}, std::clamp(ImGui::GetContentRegionAvail().x, 1.f, ImGui::GetFontSize() * 20.f));
 }
 
 #undef I18N_KEY_PREFIX
@@ -739,7 +741,7 @@ static void AddWeatherStep(CloudMaps::Work& work, CloudMaps::Program program, st
 	CloudMaps::Dispatch dispatch{ .step = std::move(step),
 		.order = CloudMaps::kWeatherOrder + order,
 		.program = program,
-		.inputs = { Input::Srv(noise[0]), Input::Srv(noise[1]), Input::Srv(noise[2]), Input::Srv(noise[3]), Input::Srv(local), Input::Srv(previous),
+		.inputs = { Input::Srv(noise[0]), Input::Srv(noise[1]), Input::Srv(noise[2]), Input::Srv(noise[3]), Input::Srv(local), Input::SrvMip(previous, 0),
 			Input::Uav(target, 0), Input::SamplerOf(CloudMaps::Sampler::WrapLinear), Input::Latch() },
 		.groups = { (target->Desc().Width + 7u) >> 3, (target->Desc().Height + 7u) >> 3, 1 } };
 	dispatch.Constants(data);

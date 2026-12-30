@@ -349,7 +349,8 @@ namespace
 namespace
 {
 	template <class Texture, class Desc>
-	std::shared_ptr<const Texture> MakeMap(Desc a_desc, UINT a_depth, const char* a_name, bool a_array = false)
+	std::shared_ptr<const Texture> MakeMap(Desc a_desc, UINT a_depth, const char* a_name, bool a_array = false,
+		GraphResources::Export a_d3d11 = GraphResources::Export::None)
 	{
 		a_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 		a_desc.MiscFlags = a_desc.CPUAccessFlags = 0;
@@ -358,21 +359,27 @@ namespace
 			a_desc.MipLevels = static_cast<UINT>(std::bit_width((std::max)({ a_desc.Width, a_desc.Height, a_depth, 1u })));
 		const auto name = UniqueName(a_name);
 		auto twin = std::make_shared<Texture>(a_desc, name,
-			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV, .array = a_array });
-		if (!twin->D3D11())
+			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = a_d3d11, .array = a_array });
+		if (!twin->Graph())
 			RenderGraph::Fatal(CloudMaps::kName, fmt::format("{} could not be made on the render graph", name));
 		return Remember(std::move(twin));
 	}
 }
 
-CloudMap2D CloudMaps::MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, bool a_array)
+CloudMap2D CloudMaps::MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, bool a_array, GraphResources::Export a_d3d11)
 {
-	return MakeMap<GraphResources::Texture2D>(a_desc, 1, a_name, a_array);
+	return MakeMap<GraphResources::Texture2D>(a_desc, 1, a_name, a_array, a_d3d11);
 }
 
 CloudMap3D CloudMaps::MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const char* a_name)
 {
 	return MakeMap<GraphResources::Texture3D>(a_desc, a_desc.Depth, a_name);
+}
+
+FrameAnchors::Texture CloudMaps::Registered(const CloudTexture& a_map)
+{
+	const auto twin = TwinOf(a_map);
+	return twin && s_registeredTwins.contains(twin.get()) ? RenderGraph::AnchorPasses::TextureOf(*twin->resource) : FrameAnchors::Texture{};
 }
 
 void CloudMaps::Setup(const PhysicalSky& a_feature)

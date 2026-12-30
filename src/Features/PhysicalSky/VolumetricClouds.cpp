@@ -423,7 +423,7 @@ void PhysicalSky::SetupVolumetricResources()
 		desc.SampleDesc.Count = 1;
 		desc.Usage = D3D11_USAGE_DEFAULT;
 		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		texCloudCrossSection = CloudMaps::MakeTexture2D(desc, "PhysicalSky::CloudCrossSection");
+		texCloudCrossSection = CloudMaps::MakeTexture2D(desc, "PhysicalSky::CloudCrossSection", false, GraphResources::Export::SRV);
 		cloudCrossSectionReady = false;
 		cloudCrossSectionDirty = true;
 	}
@@ -561,7 +561,7 @@ void PhysicalSky::SetupVolumetricResources()
 
 void PhysicalSky::RenderCloudCrossSection()
 {
-	if (!texCloudCrossSection || !ndfManager.texHeight || !ndfManager.texModeling || !cloudProfileLutSrv || !cloudAdjustmentLut)
+	if (!texCloudCrossSection || !ndfManager.GetNdf() || !cloudProfileLutSrv || !cloudAdjustmentLut)
 		return;
 
 	const auto& low = settings.cloudLayer.low;
