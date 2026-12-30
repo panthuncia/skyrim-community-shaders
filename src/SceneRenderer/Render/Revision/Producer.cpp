@@ -426,6 +426,7 @@ namespace SceneRenderer
 		{
 			std::uint64_t hash = Util::Fnv1a::kOffset;
 			MixWitness(hash, a_tables.objects.size());
+			MixWitness(hash, a_tables.materials.size());
 			MixWitness(hash, a_bound.draws);
 			MixWitness(hash, a_bound.shadowVersion);
 			MixWitness(hash, a_bound.perPipeline.size());
@@ -702,7 +703,7 @@ namespace SceneRenderer
 		auto& r = *inputs.main;
 		const auto& latches = producer.latches;
 		if (inputs.scene)
-			RequireSceneTables(a_build, *inputs.scene, tables, a_make.publication.tablesGeneration);
+			RequireSceneTables(a_build, *inputs.scene, tables);
 		// RequireMain lays out a bucket per set index.
 		a_make.indirect = a_make.catalog ? GetIndirectState(*a_make.catalog) : IndirectState{};
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d)

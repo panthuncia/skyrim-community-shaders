@@ -102,7 +102,7 @@ namespace SceneRenderer
 		}
 	}
 
-	void IndirectDraws::Impl::RequireSceneTables(GrowthBuild& a_build, SceneBuffers& a_scene, const SceneTables& a_tables, std::uint32_t a_generation)
+	void IndirectDraws::Impl::RequireSceneTables(GrowthBuild& a_build, SceneBuffers& a_scene, const SceneTables& a_tables)
 	{
 		auto& buffers = SceneBufferSet::Get();
 		const auto& inputs = producer.inputs;
@@ -127,14 +127,12 @@ namespace SceneRenderer
 		palettes.Add(s.frameValues[std::size_t(FV::Palettes)]).Add(s.frameValues[std::size_t(FV::PalettesLate)]);
 		palettes.Require(a_build, 2ull * a_tables.BoneCapacity());
 		Extensions::RequireSceneResources(a_build, a_tables, s.sceneResources, inputs.resourceInputs);
-		frameVariables.Follow(a_tables, a_generation);
 		const auto pools = Extensions::RegisteredRowSets();
 		for (std::size_t i = 0; i < pools.size() && i < s.framePools.size(); ++i) {
 			if (!s.framePools[i])
 				continue;
 			const Api::FrameRowSetRequirements requirements{ a_tables, static_cast<std::uint32_t>(a_tables.objects.size()),
-				i < inputs.poolRows.size() ? inputs.poolRows[i] : 0u,
-				frameVariables.Variables(), frameVariables.AnimatedRows(mainRows) };
+				i < inputs.poolRows.size() ? inputs.poolRows[i] : 0u };
 			buffers.Require(a_build, s.framePools[i], std::max<std::uint64_t>(pools[i].require(requirements), 1));
 		}
 		// After every row buffer. An upload may send each of them whole, as large as this seal's growth makes it.

@@ -33,14 +33,15 @@ namespace DCLF::Features::RayScene
 			std::uint32_t stampOrSeeds = 0;
 			std::uint32_t begin = 0;  // 1: write the frame row, 0: write the instances
 			std::uint32_t meshes = 0, objectsOut = 0;
-			RenderGraph::BufferRef materialRows, animatedRows;
-			std::uint32_t animatedCount = 0;
+			RenderGraph::BufferRef materialRows;
+			std::uint32_t materialFrames = 0;
 			std::uint32_t topOrShading = 0, objects = 0;
 			std::uint32_t testFlags = 0;
 			std::uint32_t fadeRoots = 0, fadeStates = 0, ranges = 0, parts = 0;
+			std::uint32_t padding[2]{};
 			float fadeEye[4] = {};
 		};
-		static_assert(sizeof(InstanceConstants) == 128);
+		static_assert(sizeof(InstanceConstants) == 128 && offsetof(InstanceConstants, fadeEye) == 112);
 
 		const SetupPrograms::Compute kInstanceProgram{ "DCLF ray scene",
 			[] { return ComputeProgram::Desc{ .source = "DrawcallLimitFix/Features/RayScene/RayInstancesCS.hlsl", .constantWords = sizeof(InstanceConstants) / 4 }; }, &Wanted };
@@ -344,8 +345,7 @@ namespace DCLF::Features::RayScene
 				constants.meshes = a_recording.Index(a_bindings.meshes);
 				constants.objectsOut = a_recording.Index(a_bindings.objects);
 				constants.materialRows = run->materialRows;
-				constants.animatedRows = run->animatedRows;
-				constants.animatedCount = run->animatedCount;
+				constants.materialFrames = run->materialFramesIndex;
 				constants.topOrShading = run->topIndex;
 				constants.objects = run->objectsIndex;
 				constants.testFlags = run->testFlags;

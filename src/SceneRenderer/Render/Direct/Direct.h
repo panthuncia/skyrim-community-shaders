@@ -207,8 +207,6 @@ namespace SceneRenderer::Direct
 		std::vector<DrawArgs> sequenceArgs;
 		// CPU copies for the pushed colour draws, split like the arguments. Read through Sequence.
 		std::shared_ptr<const std::vector<DrawSequence>> ownSequences;
-		// Per material row, its animated row or ~0u.
-		std::vector<std::uint32_t> animatedRowOf;
 		/** @brief Null past the set's sequences. */
 		const DrawSequence* Sequence(std::uint32_t a_sequence) const;
 		/** @brief Null past the set's sequences. */

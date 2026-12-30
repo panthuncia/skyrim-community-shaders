@@ -341,20 +341,6 @@ namespace SceneRenderer
 			Api::DeriveShading(a_fadeNode, a_out.featureBlock);
 	}
 
-	std::uint32_t PackedPositionOf(const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_firstVariable,
-		std::uint32_t a_float)
-	{
-		for (std::uint32_t i = 0; i < a_layout.count; ++i) {
-			const std::uint32_t first = a_layout.offset[i];
-			const std::uint32_t end = first + a_layout.size[i];
-			if (!((a_variables >> i) & 1) || a_float < first || a_float >= end)
-				continue;
-			const auto offset = OffsetOf(a_table, a_variables, i, a_firstVariable);
-			return offset == ~0u ? ~0u : offset + (a_float - first);
-		}
-		return ~0u;
-	}
-
 	std::size_t ConstantGroupSize(const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_firstVariable)
 	{
 		std::size_t end = 0;

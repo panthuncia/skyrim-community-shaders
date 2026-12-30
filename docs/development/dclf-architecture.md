@@ -398,10 +398,9 @@ another thread can still capture the child in between.
 
 ### Texture transforms and frame variables
 
-Some material values move every frame: the texture offset of scrolling water, or the colours that effect controllers animate. They change no record. The payload lists where they are, FrameValues
-sends them, and a pass at the start of the depth epoch (`texture-transforms.apply`) writes a copy of each animated material row for this frame. The culling shader points a draw at the copy when its
-row has one. The installed payload is never written, because frames in flight share it.
-The buffers of both are sized before the payload is built, from the tables' materials (`FrameVariableCounts`), so a scene always has room for its own list.
+Some material values move every frame: the texture offset of scrolling water, or the colours that effect controllers animate. They change no record and no material row. FrameValues sends them in a
+row set of their own (t100), one row a material slot: the texture transform, then the port's frame variables. A draw's material row holds its slot, and the shader reads both rows
+(`DCLFMaterialFrame`). The payload lists what each slot reads, so an upload never gives a slot's draws the values of another material.
 
 The game half keeps the texture transforms between updates and reads again only the materials that were written, and those that still move
 (`TexcoordFollow.h`, over `SceneRenderer/Gpu/TexcoordRecords.h`). The kept shadow rows follow the same records. The frame variables are read in every update, because other plugins store an effect's colour
@@ -575,7 +574,7 @@ keeps the newest snapshot of each material and evaluates records from it.
 Where each input comes from:
 
 - the material's own fields: captured when they are written ([Material writes](#material-writes));
-- the texture transform: the frame's, patched on the GPU ([Texture transforms and frame variables](#texture-transforms-and-frame-variables));
+- the texture transform and the frame variables: the frame's, in rows of their own ([Texture transforms and frame variables](#texture-transforms-and-frame-variables));
 - the globals (the character light) and the contributors' frame inputs: sampled each frame. When
   one of them moves (`FrameComponentsWitness`), every record is evaluated again, and only records that differ get a new version;
 - textures a feature binds in its material setup (TruePBR's t80-t91, Advanced Skin's t71 and t74): feature textures of the material record
@@ -623,6 +622,7 @@ A draw binds nothing. Its push data names its rows, and the rows name textures a
 | t124       | tree wind                    | [Tree wind on the GPU](#tree-wind-on-the-gpu)                                                                |
 | t120, t119 | fade states, fade roots      | [Fades on the GPU](#fades-on-the-gpu)                                                                        |
 | t118       | scene depth for soft effects |                                                                                                              |
+| t100       | material frame values, 64 B  | by material slot: [Texture transforms and frame variables](#texture-transforms-and-frame-variables)          |
 
 Positions in the rows are absolute. The vertex stage subtracts the drawing view's eye, so one set of rows serves every view.
 

@@ -189,7 +189,7 @@ namespace SceneRenderer
 			if (pendingResources)
 				pendingResources->shadow = a_shadow;
 		}
-		void RequireSceneTables(GrowthBuild& a_build, SceneBuffers& a_scene, const SceneTables& a_tables, std::uint32_t a_generation);
+		void RequireSceneTables(GrowthBuild& a_build, SceneBuffers& a_scene, const SceneTables& a_tables);
 		ObjectRecordStore objectStore;
 		ExtrasStore extrasStore;
 		GeometryStore geometryStore;
@@ -216,7 +216,6 @@ namespace SceneRenderer
 		std::array<const MainPayload*, 2> committedPayload{};
 		std::array<std::uint32_t, 2> committedFrame{};
 		MainRows mainRows;
-		Draws::FrameVariableCounts frameVariables;  // of the tables whose revision is being made
 
 		/** @brief Render thread. Packs an epoch's per-frame constant blocks from CS's frame. */
 		void PackFrameBlocks(bool a_depthOnly, FrameBlocks& a_out);

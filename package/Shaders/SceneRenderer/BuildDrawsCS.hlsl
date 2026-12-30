@@ -513,23 +513,10 @@ uint CasterSpan(uint a_ranges)
 	return (a_ranges & kRangeLod) != 0 ? 2u : 1u;
 }
 
-uint2 MaterialRowAddress(uint a_materialSlot)
-{
-	const uint2 installed = AddressOf(Latch.materialRowsLo, Latch.materialRowsHi, a_materialSlot * Push.materialRowStride);
-	// A row a frame patch writes is drawn from the frame's patched copy (TextureTransformsCS), when there is one.
-	if ((Latch.animatedRowsLo | Latch.animatedRowsHi) == 0)
-		return installed;
-	// The no-row value 0xFFFFFFFF is past every count.
-	const uint animatedRow = DeviceLoad(uint, DeviceRefAdd(Latch.materialRowsRef, a_materialSlot * Push.materialRowStride + 768), 4);
-	if (animatedRow >= Latch.animatedRowsCount)
-		return installed;
-	return AddressOf(Latch.animatedRowsLo, Latch.animatedRowsHi, animatedRow * 1024);  // kMaterialRowBytes
-}
-
 uint4 RowsOf(uint a_rows)
 {
 	const uint2 pipelineRow = Push.pipelineRowStride ? AddressOf(Latch.pipelineRowsLo, Latch.pipelineRowsHi, (a_rows >> 16) * Push.pipelineRowStride) : uint2(0, 0);
-	const uint2 materialRow = MaterialRowAddress(a_rows & 0xFFFFu);
+	const uint2 materialRow = AddressOf(Latch.materialRowsLo, Latch.materialRowsHi, (a_rows & 0xFFFFu) * Push.materialRowStride);
 	return uint4(pipelineRow, materialRow);
 }
 

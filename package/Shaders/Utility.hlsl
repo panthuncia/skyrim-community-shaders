@@ -594,7 +594,7 @@ VS_OUTPUT DCLFRefractionVertex(uint index, uint a_instance)
 		normalVS = max(min(normalVS, 0.1), -0.1);
 	vsout.PositionCS = positionCS;
 	vsout.Normal = float4(normalVS, vertexAlpha);
-	const float4 texcoordOffset = DCLFRowFloat4(DCLFMaterialRowAddress, 32);  // Lighting's PerMaterial c2
+	const float4 texcoordOffset = DCLFMaterialFrame().TexcoordOffset;
 	vsout.TexCoord0 = float4(texCoord * texcoordOffset.zw + texcoordOffset.xy, max(1, 0.0013333333 * positionCS.z + 0.8),
 		fade * falloff * DCLFShading[object].MaterialData.w);
 	vsout.DCLFDraw = uint2(DCLFMaterialTextureIndex(0), DCLFObjectWord);

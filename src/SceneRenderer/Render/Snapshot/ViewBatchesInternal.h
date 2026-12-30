@@ -219,7 +219,7 @@ namespace SceneRenderer::Draws::detail
 			           RenderGraph::MakeBufferRef(org::host::Device(*host), version->lease->buffer->GetAPIResource().GetHandle(), 0, std::source_location::current()) :
 			           RenderGraph::BufferRef{};
 		}
-		/** @brief A main input's rows. The draw resolves an animated row to the frame's copy. */
+		/** @brief A main input's rows. */
 		DrawSequence Main(const DrawInput& a_input) const
 		{
 			DrawSequence s{};
@@ -242,19 +242,6 @@ namespace SceneRenderer::Draws::detail
 			return s;
 		}
 	};
-
-	/** @brief Fills a set's animated material rows from the main payload's row headers. */
-	inline void FillAnimatedRows(Direct::ViewBatchSet& a_set, const ViewBatchInputs& a_in)
-	{
-		a_set.animatedRowOf.clear();
-		if (!a_in.main)
-			return;
-		const auto& rows = a_in.main->materialRows;
-		a_set.animatedRowOf.assign(rows.Count(), ~0u);
-		for (std::size_t m = 0; m < rows.Count(); ++m)
-			if (const auto* row = rows.At(m); row && row->bytes.size() >= kMaterialRowHeader + sizeof(MaterialRowHeader))
-				a_set.animatedRowOf[m] = reinterpret_cast<const MaterialRowHeader*>(row->bytes.data() + kMaterialRowHeader)->animatedRow;
-	}
 
 	inline const GeometryDrawsOut& GeometriesOf(const ViewBatchInputs& a_in) { return a_in.main ? a_in.main->geometryDraws : a_in.shadow->geometries; }
 
@@ -285,7 +272,6 @@ namespace SceneRenderer::Draws::detail
 		set->pipelineRowsRef = a_rows.pipelineRowsRef;
 		set->materialRowsRef = a_rows.materialRowsRef;
 		set->shadowRowsRef = a_rows.shadowRowsRef;
-		FillAnimatedRows(*set, a_in);
 		return set;
 	}
 

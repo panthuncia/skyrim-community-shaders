@@ -71,13 +71,6 @@ namespace SceneRenderer::Direct
 				Split(bases + 2, set.materialRowsRef);
 			}
 			list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, kDirectDrawPushRowBases, 4, bases);
-			// For the texture transforms' TexcoordOffset.
-			if (a_context.pass != RecordPass::Shadow && bindings.animatedRowsRef) {
-				std::uint32_t animated[2]{};
-				Split(animated, bindings.animatedRowsRef);
-				list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, kDirectDrawPushAnimatedRows, 2, animated);
-				list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, kDirectDrawPushAnimatedRowCount, 1, &bindings.animatedRowsCount);
-			}
 		}
 
 		/** @brief a_values[a_index], or a_other past the end. */
@@ -185,14 +178,10 @@ namespace SceneRenderer::Direct
 		}
 
 		/** @brief A main draw's pipeline row and material row addresses, from its packed rows (DrawArgs::rows). */
-		std::array<std::uint64_t, 2> RowAddresses(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::uint32_t a_rows)
+		std::array<std::uint64_t, 2> RowAddresses(const ViewBatchSet& a_set, std::uint32_t a_rows)
 		{
-			const std::uint32_t material = a_rows & Draws::kRowMaterialMask;
-			// A row past the copy's count has no copy this frame, so it draws the installed one.
-			const std::uint32_t animated = a_bindings.animatedRows && material < a_set.animatedRowOf.size() ? a_set.animatedRowOf[material] : ~0u;
 			return { a_set.pipelineRowsBase + std::uint64_t(a_rows >> Draws::kRowPipelineShift) * kPipelineRowBytes,
-				animated < a_bindings.animatedRowsCount ? a_bindings.animatedRows + std::uint64_t(animated) * kMaterialRowBytes :
-														  a_set.materialRowsBase + std::uint64_t(material) * kMaterialRowBytes };
+				a_set.materialRowsBase + std::uint64_t(a_rows & Draws::kRowMaterialMask) * kMaterialRowBytes };
 		}
 
 		/** @brief Pushes the same words as the GPU path's plain draws. */
@@ -216,7 +205,7 @@ namespace SceneRenderer::Direct
 				if (!source)
 					return false;
 				DrawSequence s = *source;
-				const auto rows = RowAddresses(set, bindings, args.rows);
+				const auto rows = RowAddresses(set, args.rows);
 				s.pipelineRowAddress = rows[0];
 				s.materialRowAddress = rows[1];
 				s.objectIndex = a_objectWord;
@@ -255,7 +244,7 @@ namespace SceneRenderer::Direct
 			list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, 0, kDirectDrawWords, words);
 			++a_context.pushes;
 			if (BindsRows(a_context.pass)) {
-				const auto rows = RowAddresses(set, bindings, args.rows);
+				const auto rows = RowAddresses(set, args.rows);
 				std::uint32_t bound[kDrawPushBoundRowWords];
 				Split(bound, rows[0]);
 				Split(bound + 2, rows[1]);
@@ -541,7 +530,7 @@ namespace SceneRenderer::Direct
 				// Write-combined memory, so write in order and never read. The prefix word is the draw's instance or its rows.
 				std::byte* const record = mapped + std::uint64_t(at) * stride;
 				if (rows) {
-					const auto addresses = RowAddresses(a_set, a_bindings, args->rows);
+					const auto addresses = RowAddresses(a_set, args->rows);
 					std::memcpy(record, addresses.data(), sizeof(addresses));
 				} else {
 					std::memcpy(record + prefix - sizeof(at), &at, sizeof(at));

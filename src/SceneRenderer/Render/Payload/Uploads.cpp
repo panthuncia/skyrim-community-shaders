@@ -323,7 +323,6 @@ namespace SceneRenderer
 			if (!depthOnly) {
 				a_latch.strictGatesIndex = CullBindingIndex(Api::CullBindingSlot::StrictGates, *resources->scene, frameNumber, a_commit.adopted);
 			}
-			a_latch.stageWord = depthOnly ? Draws::PassLatchWord() : 0u;
 			PayloadLatch(a_commit.parts, a_latch);
 			a_latch.dispatch[0] = Draws::InputGroups(a_cull.inputCount);
 			a_latch.dispatch[1] = 1;

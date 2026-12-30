@@ -238,8 +238,8 @@ namespace SceneRenderer::Api
 		bool propertySnapshot = false;
 	};
 
-	/** @brief A material row has this many places, so grow both together. */
-	inline constexpr std::size_t kMaxMaterialFrameVariables = 4;
+	/** @brief The places a material's frame row has after its texture transform. Grow DCLFMaterialFrameRow (Common/DCLFObjects.hlsli) with it. */
+	inline constexpr std::size_t kMaxMaterialFrameVariables = 3;
 
 	/** @brief The float at `source`, times the float at `scale` unless it is kNoScale. */
 	struct MaterialFrameComponent

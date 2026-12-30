@@ -47,7 +47,7 @@ namespace SceneRenderer::Api
 namespace SceneRenderer::Extensions
 {
 	// Grow this before registering more. A build embeds the bindings' values.
-	inline constexpr std::size_t kFrameBindingSlots = 12;
+	inline constexpr std::size_t kFrameBindingSlots = 13;
 	// Select gave nothing, so the register keeps what the record set.
 	inline constexpr std::uint32_t kNoFrameBinding = ~0u;
 	// One frame's, in registration order.

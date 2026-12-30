@@ -146,7 +146,7 @@ namespace SceneRenderer::Extensions
 		MaterialSpace space;
 		Api::MaterialPortRules rules;
 		std::span<const Api::MaterialFrameVariable> frameVariables;
-		// Material bytes a frame patch owns, sorted and disjoint: the texture transforms at +0xc..+0x2c and the declared frame variables' spans.
+		// Material bytes the frame owns, sorted and disjoint: the texture transforms at +0xc..+0x2c and the declared frame variables' spans.
 		std::vector<MaterialSpan> frameSpans;
 		decltype(Api::MaterialPortContribution::capture) capture = nullptr;
 		decltype(Api::MaterialPortContribution::derive) derive = nullptr;

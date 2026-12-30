@@ -277,9 +277,7 @@ cbuffer DCLFFrameFog : register(b13)
 
 cbuffer PerMaterial : register(b1)
 {
-	float4 TexcoordOffset : packoffset(c0);
 	float4 SoftMateralVSParams : packoffset(c1);
-	float4 FalloffData : packoffset(c2);
 };
 
 cbuffer PerGeometry : register(b2)
@@ -543,6 +541,10 @@ VS_OUTPUT DCLFShade(VS_INPUT input)
 
 	float4 texCoord = float4(0, 0, 1, 0);
 
+#	if !defined(EFFECT_ORG)
+	const DCLFMaterialFrameRow materialFrame = DCLFMaterialFrame();
+	const float4 TexcoordOffset = materialFrame.TexcoordOffset, FalloffData = materialFrame.Variables[0];
+#	endif
 #	if defined(MEMBRANE)
 	float4 texCoordOffset = TexcoordOffsetMembrane;
 #	else
@@ -863,8 +865,6 @@ static float4 MembraneVars = EffectDraw.PSGeometry[11];
 #	else
 cbuffer PerMaterial : register(b1)
 {
-	float4 BaseColor : packoffset(c0);
-	float4 BaseColorScale : packoffset(c1);
 	float4 LightingInfluence : packoffset(c2);
 };
 
@@ -1256,6 +1256,10 @@ PS_OUTPUT main(PS_INPUT input)
 		}
 	}
 
+#	if !defined(EFFECT_ORG)
+	const DCLFMaterialFrameRow materialFrame = DCLFMaterialFrame();
+	const float4 BaseColor = materialFrame.Variables[1], BaseColorScale = materialFrame.Variables[2];
+#	endif
 #	if defined(MEMBRANE)
 	float4 baseColorMul = float4(1, 1, 1, 1);
 #	else
