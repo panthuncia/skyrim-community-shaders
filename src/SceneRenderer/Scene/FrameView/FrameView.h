@@ -229,21 +229,6 @@ namespace SceneRenderer::Scene
 		}
 		/** @brief Game thread, in the game half. It reads only its own state, immutable publications, the log and messages. */
 		void BeginFrame();
-		/** @brief How many held category captures pin each key. It tells DCLF's holds from the engine's. */
-		void CapturePinsOf(std::span<const void* const> a_keys, std::span<std::uint32_t> a_counts) const
-		{
-			std::ranges::fill(a_counts, 0u);
-			if (a_keys.empty())
-				return;
-			ankerl::unordered_dense::map<const void*, std::size_t> index;
-			index.reserve(a_keys.size());
-			for (std::size_t i = 0; i < a_keys.size(); ++i)
-				index.try_emplace(a_keys[i], i);
-			for (const auto& capture : categoryCapturesHeld)
-				for (const auto& pin : capture->pins)
-					if (const auto it = index.find(pin.get()); it != index.end())
-						++a_counts[it->second];
-		}
 		/**
 		 * @brief Any thread. Leases of cleared geometry slots, each given to one taker, who holds it until the GPU retires the execution:
 		 * in-flight frames read those buffers by address.

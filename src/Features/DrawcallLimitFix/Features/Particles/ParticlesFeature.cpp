@@ -18,7 +18,6 @@ namespace DCLF::Features::Particles
 			RegisterStripRows(a_context);
 			MasterParticles::Install(a_context);
 			MeshParticles::InstallHooks();
-			RegisterReport(a_context);
 		}
 	}
 

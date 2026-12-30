@@ -68,7 +68,6 @@ namespace DCLF::Features
 					retired.push_back(std::move(it->second.record));
 					it = records.erase(it);
 					dirty = true;
-					pruned.fetch_add(1, std::memory_order_relaxed);
 				} else {
 					++it;
 				}
@@ -90,7 +89,6 @@ namespace DCLF::Features
 				tables.push_back(std::move(table));
 				dirty = false;
 				replaced = true;
-				published.fetch_add(1, std::memory_order_relaxed);
 			}
 			// With no writer inside after the store, every later writer reads the newest table.
 			if ((replaced || tables.size() > 1 || !retired.empty()) && writersInside.load(std::memory_order_seq_cst) == 0) {
@@ -106,7 +104,6 @@ namespace DCLF::Features
 		/** @brief Any thread. */
 		std::uint32_t Runs() const { return runs.load(std::memory_order_relaxed); }
 
-		std::atomic<std::uint64_t> published{ 0 }, pruned{ 0 };  // since the report last took them
 		std::atomic<std::uint32_t> waiting{ 0 };                 // retired records and replaced tables at the last run's end
 		std::atomic<std::uint32_t> followed{ 0 };                // the records at the last run's end
 

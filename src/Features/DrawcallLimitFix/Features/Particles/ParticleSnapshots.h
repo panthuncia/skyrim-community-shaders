@@ -65,7 +65,6 @@ namespace DCLF::Features::Particles
 		{
 			float world[12]{};
 			float bound[4]{};
-			std::uint32_t particles = 0;
 			bool worldSpace = false;  // its particles lie in world space: the snapshot's world does not carry them
 			bool snapshot = false;    // false: no snapshot yet, so the block is all degenerate quads
 		};
@@ -77,30 +76,18 @@ namespace DCLF::Features::Particles
 		 * @param a_blends a render may draw the placement between two snapshots' (PaletteRowsWrite::blends). A system in its own space then has its
 		 * quads relative to the system, not to the bound's centre, which moves with the particles.
 		 */
-		std::shared_ptr<const void> Hold(Record& a_record, std::uint32_t a_quads, bool a_blends, Expanded& a_out);
+		std::shared_ptr<const void> Hold(Record& a_record, bool a_blends, Expanded& a_out);
 		/**
 		 * @brief Expands a copy into a_rows (a block of a_quads quads), back to front, and returns the quads it wrote: none without a valid camera.
 		 * a_rows' quads from a_liveQuads on must be zero already. Any thread.
 		 */
 		std::uint32_t ExpandHeld(const void* a_held, const Camera& a_camera, std::uint32_t a_quads, std::uint32_t a_liveQuads, float* a_rows);
 		/** @brief ExpandHeld for a system's state read now, for a menu scene, whose draws are made right after its update half. Main thread. */
-		static void ExpandNow(const RE::NiParticleSystem& a_system, const Camera& a_camera, std::uint32_t a_quads, float* a_rows, Expanded& a_out);
+		static std::uint32_t ExpandNow(const RE::NiParticleSystem& a_system, const Camera& a_camera, std::uint32_t a_quads, float* a_rows);
 		/** @brief A strip system's points read now, as CopyStrips hands them out, for a menu scene. Main thread. */
 		static std::vector<float> StripsNow(const RE::NiParticleSystem& a_system);
 		/** @brief Prunes records and frees what no writer can hold. Producer, after its items. */
 		void EndRun();
-
-		/** @brief A snapshot unchanged for this many runs counts as frozen in the report. */
-		static constexpr std::uint32_t kFrozenRuns = 30;
-
-		struct Counters
-		{
-			std::uint64_t captures = 0, contended = 0, aligned = 0, expansions = 0, expandedParticles = 0, withoutSnapshot = 0;
-			std::uint64_t published = 0, pruned = 0, unchanged = 0, frozen = 0;
-			std::uint64_t holds = 0, copies = 0;
-			std::uint32_t followed = 0;
-		};
-		Counters Take();
 
 		~ParticleSnapshots();
 
@@ -113,9 +100,5 @@ namespace DCLF::Features::Particles
 		void Capture(const RE::NiParticleSystem& a_system);
 
 		FollowedRecords<Record> records;
-
-		std::atomic<std::uint64_t> captures{ 0 }, contended{ 0 }, aligned{ 0 }, expansions{ 0 }, expandedParticles{ 0 }, withoutSnapshot{ 0 };
-		std::atomic<std::uint64_t> unchanged{ 0 }, frozen{ 0 };
-		std::atomic<std::uint64_t> holds{ 0 }, copies{ 0 };
 	};
 }

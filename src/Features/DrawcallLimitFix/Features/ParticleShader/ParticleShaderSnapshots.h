@@ -70,14 +70,6 @@ namespace DCLF::Features::ParticleShader
 		/** @brief Prunes records and frees what no writer can hold. Producer, after its items. */
 		void EndRun();
 
-		struct Counters
-		{
-			std::uint64_t thunks = 0, captures = 0, contended = 0, grown = 0, unfit = 0, withoutSnapshot = 0, taken = 0, recaptured = 0;
-			std::uint64_t published = 0, pruned = 0, leafRecaptured = 0;
-			std::uint32_t followed = 0, peakQuads = 0;
-		};
-		Counters TakeCounters();
-
 		~Snapshots();
 
 	private:
@@ -102,9 +94,5 @@ namespace DCLF::Features::ParticleShader
 		};
 		std::mutex unfollowedLock;
 		std::unordered_map<const void*, Unfollowed> unfollowed;
-
-		std::atomic<std::uint64_t> thunks{ 0 }, captures{ 0 }, contended{ 0 }, grown{ 0 }, unfit{ 0 }, withoutSnapshot{ 0 }, taken{ 0 }, recaptured{ 0 };
-		std::atomic<std::uint64_t> leafRecaptured{ 0 };
-		std::atomic<std::uint32_t> peakQuads{ 0 };
 	};
 }

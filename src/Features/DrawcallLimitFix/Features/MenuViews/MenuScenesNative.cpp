@@ -1970,9 +1970,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			camera.eye[1] = a_in.eye.y;
 			camera.eye[2] = a_in.eye.z;
 			camera.valid = true;
-			Snapshots::Expanded expanded;
-			Snapshots::ExpandNow(a_system, camera, count, reinterpret_cast<float*>(a_block.data() + kRowsAt), expanded);
-			a_draw.indexCount = expanded.particles * 6;
+			a_draw.indexCount = Snapshots::ExpandNow(a_system, camera, count, reinterpret_cast<float*>(a_block.data() + kRowsAt)) * 6;
 			return nullptr;
 		}
 

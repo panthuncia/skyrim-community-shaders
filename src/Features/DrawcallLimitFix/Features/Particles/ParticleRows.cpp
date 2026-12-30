@@ -31,8 +31,7 @@ namespace DCLF::Features::Particles
 			for (auto& write : a_chunk.writes) {
 				ParticleSnapshots::Expanded expanded;
 				auto& record = *static_cast<ParticleSnapshots::Record*>(write.state);
-				const std::uint32_t quads = write.rows / ParticleSnapshots::kRowsPerParticle;
-				write.held = snapshots.Hold(record, quads, write.firstPerson, expanded);
+				write.held = snapshots.Hold(record, write.firstPerson, expanded);
 				if (!expanded.snapshot)
 					continue;
 				std::memcpy(write.world, expanded.world, sizeof(write.world));

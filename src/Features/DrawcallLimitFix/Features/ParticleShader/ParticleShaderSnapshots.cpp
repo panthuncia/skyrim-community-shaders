@@ -9,7 +9,6 @@
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
-#include "Utils/AtomicStats.h"
 
 #include <ORGModuleServices/Async/TripleSlots.h>
 
@@ -152,7 +151,6 @@ namespace DCLF::Features::ParticleShader
 		Scene::PushPropertyUpdate(property, SceneCapture::PropertyRecord::kMaterialOther);
 		// Its port captures the property in place of a material.
 		MaterialPort::PushCaptureOf(*property);
-		recaptured.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	void Snapshots::NoteUnfollowed(const RE::BSGeometry& a_geometry)
@@ -171,7 +169,6 @@ namespace DCLF::Features::ParticleShader
 			entry.property = property;
 		}
 		Scene::PushLeafUpdate(a_geometry);
-		leafRecaptured.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	void Snapshots::NoteCaptured(const RE::BSGeometry& a_geometry)
@@ -185,30 +182,24 @@ namespace DCLF::Features::ParticleShader
 
 	void Snapshots::Capture(const RE::BSGeometry& a_geometry)
 	{
-		thunks.fetch_add(1, std::memory_order_relaxed);
 		const FollowedRecords<Record>::Lookup lookup(records, &a_geometry);
 		if (Record* record = lookup.record) {
 			if (record->writing.exchange(true, std::memory_order_acquire)) {
 				// The engine updated it twice at once. The other capture stands.
-				contended.fetch_add(1, std::memory_order_relaxed);
 			} else {
 				auto& slot = record->slots[record->handover.WriteSlot()];
 				FillSlot(a_geometry, slot);
 				slot.sequence = ++record->written;
-				const std::uint32_t quads = slot.quads;
-				record->handover.Publish(quads);
+				record->handover.Publish(slot.quads);
 				// A re-capture sizes a new block. Asked once per allocation.
 				const std::uint32_t block = record->blockQuads.load(std::memory_order_relaxed);
 				const std::uint32_t allocated = AllocatedQuads(a_geometry);
 				if (block && allocated > block && allocated > record->askedQuads) {
 					record->askedQuads = allocated;
 					Extensions::PushPaletteUnitsUpdate(&a_geometry);
-					grown.fetch_add(1, std::memory_order_relaxed);
 				}
 				NoteProperty(a_geometry, *record);
 				record->writing.store(false, std::memory_order_release);
-				captures.fetch_add(1, std::memory_order_relaxed);
-				Util::AtomicMax(peakQuads, quads);
 			}
 		} else {
 			NoteUnfollowed(a_geometry);
@@ -223,16 +214,10 @@ namespace DCLF::Features::ParticleShader
 	const Snapshots::Slot* Snapshots::Take(Record& a_record, std::uint32_t a_blockQuads)
 	{
 		a_record.blockQuads.store(a_blockQuads, std::memory_order_relaxed);
-		if (a_record.handover.TakeIf([&](std::uint32_t a_quads) { return a_quads <= a_blockQuads; }) == org::async::TripleSlots::Taken::Refused)
-			unfit.fetch_add(1, std::memory_order_relaxed);
+		(void)a_record.handover.TakeIf([&](std::uint32_t a_quads) { return a_quads <= a_blockQuads; });
 		// It can be from before the object got a smaller block.
 		const auto& slot = a_record.slots[a_record.handover.ReadSlot()];
-		if (!slot.sequence || slot.quads > a_blockQuads) {
-			withoutSnapshot.fetch_add(1, std::memory_order_relaxed);
-			return nullptr;
-		}
-		taken.fetch_add(1, std::memory_order_relaxed);
-		return &slot;
+		return slot.sequence && slot.quads <= a_blockQuads ? &slot : nullptr;
 	}
 
 	void Snapshots::EndRun()
@@ -242,17 +227,6 @@ namespace DCLF::Features::ParticleShader
 		const std::uint32_t run = records.Runs();
 		std::scoped_lock lock(unfollowedLock);
 		std::erase_if(unfollowed, [&](const auto& a_entry) { return run - a_entry.second.run > records.kPruneRuns; });
-	}
-
-	Snapshots::Counters Snapshots::TakeCounters()
-	{
-		Counters c;
-		c.thunks = thunks.exchange(0), c.captures = captures.exchange(0), c.contended = contended.exchange(0), c.grown = grown.exchange(0);
-		c.unfit = unfit.exchange(0), c.withoutSnapshot = withoutSnapshot.exchange(0), c.taken = taken.exchange(0), c.recaptured = recaptured.exchange(0);
-		c.published = records.published.exchange(0), c.pruned = records.pruned.exchange(0), c.leafRecaptured = leafRecaptured.exchange(0);
-		c.followed = records.followed.load(std::memory_order_relaxed);
-		c.peakQuads = peakQuads.exchange(0);
-		return c;
 	}
 
 	bool Snapshots::RegisterHolders()
