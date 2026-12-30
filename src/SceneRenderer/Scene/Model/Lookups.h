@@ -190,6 +190,5 @@ namespace SceneRenderer
 		std::vector<PipelineKey> postedUsedKeys;
 		ankerl::unordered_dense::set<ShadowPipelineKey, ShadowPipelineKeyHash> postedShadowKeys;
 		std::vector<std::uint64_t> shadowResolvedScratch;
-		std::array<std::vector<std::uint32_t>, 5> shadowModeStates;
 	};
 }
