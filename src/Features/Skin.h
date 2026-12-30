@@ -253,6 +253,14 @@ private:
 			std::string normalKey;
 			SkinSurfaces::Description description;
 		};
+		/** @brief What the editor shows of an actor. */
+		struct Shown
+		{
+			RE::ActorHandle actor;
+			std::string name;
+			SkinCharacters::Target target;
+			std::vector<Surface> surfaces;
+		};
 		struct Draft
 		{
 			SkinMaterials::Changes material;
@@ -272,6 +280,7 @@ private:
 		std::string actorName;
 		std::vector<Surface> surfaces;
 		uint32_t lastRefresh = 0;
+		bool refreshing = false;  ///< RefreshSurfaces waits for the game thread.
 		std::string filter;
 		std::string key;            ///< Selected skin texture.
 		std::string draftKey;       ///< The texture the draft is of. Differs from key while that texture's file is read.
@@ -359,7 +368,12 @@ private:
 	const char* LayerLabel(Layer a_layer) const;
 	void Notify(const std::string& a_message, bool a_error = false) const;
 	void ChangeEditor(bool a_discards, std::function<void()> a_action);
-	void SelectActor(RE::Actor* a_actor, Editor::Source a_source);
+	/** @brief Reads the actor a_find returns on the game thread, then runs a_take on the menu's thread. a_find may throw a message to show. */
+	void ReadActor(std::function<RE::NiPointer<RE::Actor>()> a_find, std::function<void(Skin&, const Editor::Shown&)> a_take);
+	/** @brief Game thread. Walks the actor's 3D. */
+	static Editor::Shown ShownBy(RE::Actor* a_actor);
+	void SelectActor(Editor::Source a_source);
+	void ShowActor(const Editor::Shown& a_shown, Editor::Source a_source);
 	void RefreshSurfaces();
 	void SelectKey(const std::string& a_key);
 	void LoadMaterialDraft(const std::string& a_key, bool a_clearHistory = true);

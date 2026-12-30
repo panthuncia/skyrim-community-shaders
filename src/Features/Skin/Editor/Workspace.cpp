@@ -4,6 +4,7 @@
 #include "CSEditor/EditorWindow.h"
 #include "Globals.h"
 #include "State.h"
+#include "Utils/GameThread.h"
 #include "Utils/UI.h"
 
 #include <set>
@@ -63,6 +64,7 @@ void Skin::TakeEditorResults()
 	if (const auto ended = worldsEnded.load(std::memory_order_acquire); std::exchange(editor.worldsEnded, ended) != ended) {
 		editor.surfaces.clear();
 		editor.actor = {};
+		editor.refreshing = false;
 	}
 	EditorResults().Drain([this](EditorResult&& a_result) {
 		try {
@@ -138,19 +140,51 @@ void Skin::ChangeEditor(bool a_discards, std::function<void()> a_action)
 		a_action();
 }
 
-void Skin::SelectActor(RE::Actor* a_actor, Editor::Source a_source)
+void Skin::ReadActor(std::function<RE::NiPointer<RE::Actor>()> a_find, std::function<void(Skin&, const Editor::Shown&)> a_take)
 {
-	if (!a_actor || !a_actor->Get3D(false))
-		throw std::runtime_error(T("feature.skin.select_loaded_character", "Select a character with loaded 3D."));
-	const auto handle = a_actor->GetHandle();
-	ChangeEditor(CharacterDirty() && !(SkinCharacters::TargetOf(a_actor) == editor.draftTarget), [this, handle, a_source] {
-		const auto actor = handle.get();
-		if (!actor)
+	GameThread::Write(GameWrite::kSkinEditorActor, [this, find = std::move(a_find), take = std::move(a_take)] {
+		EditorResult result;
+		try {
+			result = [ended = worldsEnded.load(std::memory_order_acquire), shown = ShownBy(find().get()), take](Skin& a_skin) {
+				if (a_skin.worldsEnded.load(std::memory_order_acquire) == ended)
+					take(a_skin, shown);
+			};
+		} catch (const std::exception& error) {
+			result = [message = std::string(error.what())](Skin& a_skin) {
+				a_skin.editor.refreshing = false;
+				a_skin.Notify(message, true);
+			};
+		}
+		EditorResults().Push(std::move(result));
+	});
+}
+
+void Skin::SelectActor(Editor::Source a_source)
+{
+	const auto find = [a_source] {
+		RE::NiPointer<RE::Actor> actor;
+		if (a_source == Editor::Source::Player) {
+			actor.reset(CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()));
+		} else {
+			const auto reference = RE::Console::GetSelectedRef();
+			actor.reset(reference ? reference->As<RE::Actor>() : nullptr);
+			if (!actor)
+				throw std::runtime_error(T("feature.skin.select_a_reference_in_the_console_or_choose_player", "Select a reference in the console, or choose Player."));
+		}
+		if (!actor || !actor->Get3D(false))
 			throw std::runtime_error(T("feature.skin.select_loaded_character", "Select a character with loaded 3D."));
+		return actor;
+	};
+	ReadActor(find, [a_source](Skin& a_skin, const Editor::Shown& a_shown) { a_skin.ShowActor(a_shown, a_source); });
+}
+
+void Skin::ShowActor(const Editor::Shown& a_shown, Editor::Source a_source)
+{
+	ChangeEditor(CharacterDirty() && !(a_shown.target == editor.draftTarget), [this, a_shown, a_source] {
 		editor.source = a_source;
-		editor.actor = handle;
-		editor.actorName = actor->GetName() ? actor->GetName() : "";
-		const auto target = SkinCharacters::TargetOf(actor.get());
+		editor.actor = a_shown.actor;
+		editor.actorName = a_shown.name;
+		const auto& target = a_shown.target;
 		if (!(target == editor.draftTarget) || !editor.draftTarget) {
 			editor.draftTarget = target;
 			const auto* saved = target ? SkinCharacters::Find(*SkinCharacters::Get(), target.key) : nullptr;
@@ -162,7 +196,8 @@ void Skin::SelectActor(RE::Actor* a_actor, Editor::Source a_source)
 		}
 		if (!LayerAvailable(editor.layer))
 			editor.layer = Layer::Material;
-		RefreshSurfaces();
+		editor.surfaces = a_shown.surfaces;
+		editor.lastRefresh = globals::state->frameCount;
 		const bool shown = std::any_of(editor.surfaces.begin(), editor.surfaces.end(), [this](const auto& surface) {
 			return surface.diffuseKey == editor.key || surface.normalKey == editor.key;
 		});
@@ -177,7 +212,7 @@ void Skin::SelectActor(RE::Actor* a_actor, Editor::Source a_source)
 			if (chosen != editor.surfaces.end()) {
 				// Asking posts the reads of both material files. Jobs run in order, so the result below runs once both are read.
 				(void)EditorMaterials().ActiveKey(chosen->diffuseKey, chosen->normalKey, EditorCustomization());
-				RunJob([handle, before = editor.key, diffuse = chosen->diffuseKey, normal = chosen->normalKey]() -> EditorResult {
+				RunJob([handle = editor.actor, before = editor.key, diffuse = chosen->diffuseKey, normal = chosen->normalKey]() -> EditorResult {
 					return [handle, before, diffuse, normal](Skin& a_skin) {
 						auto& editor = a_skin.editor;
 						// Something else was selected meanwhile.
@@ -196,24 +231,40 @@ void Skin::SelectActor(RE::Actor* a_actor, Editor::Source a_source)
 void Skin::RefreshSurfaces()
 {
 	editor.lastRefresh = globals::state->frameCount;
-	const auto actor = editor.actor.get();
-	if (!actor) {
-		editor.surfaces.clear();
-		return;
-	}
-	std::vector<Editor::Surface> surfaces;
+	editor.refreshing = true;
+	ReadActor([handle = editor.actor] { return handle.get(); },
+		[handle = editor.actor](Skin& a_skin, const Editor::Shown& a_shown) {
+			auto& editor = a_skin.editor;
+			editor.refreshing = false;
+			if (editor.actor != handle)
+				return;
+			editor.surfaces = a_shown.surfaces;
+			// Null once the actor is gone.
+			editor.actor = a_shown.actor;
+		});
+}
+
+Skin::Editor::Shown Skin::ShownBy(RE::Actor* a_actor)
+{
+	Editor::Shown shown;
+	if (!a_actor)
+		return shown;
+	shown.actor = a_actor->GetHandle();
+	shown.name = a_actor->GetName() ? a_actor->GetName() : "";
+	shown.target = SkinCharacters::TargetOf(a_actor);
+	auto& surfaces = shown.surfaces;
 	std::set<RE::NiAVObject*> roots;
 	for (bool first : { false, true }) {
-		if (first && actor.get() != CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()))
+		if (first && a_actor != CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()))
 			continue;
-		auto* root = actor->Get3D(first);
+		auto* root = a_actor->Get3D(first);
 		if (!root || !roots.insert(root).second)
 			continue;
 		RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* geometry) {
 			auto* property = geometry->GetGeometryRuntimeData().shaderProperty.get();
 			if (IsCompatible(property) && !SkinSurfaces::IsRaceMenuOverlay(geometry, property)) {
 				auto keys = SkinSurfaces::TextureKeys(property);
-				surfaces.push_back({ std::move(keys.diffuse), std::move(keys.normal), SkinSurfaces::Describe(geometry, actor.get()) });
+				surfaces.push_back({ std::move(keys.diffuse), std::move(keys.normal), SkinSurfaces::Describe(geometry, a_actor) });
 			}
 			return RE::BSVisit::BSVisitControl::kContinue;
 		});
@@ -221,7 +272,7 @@ void Skin::RefreshSurfaces()
 	std::stable_sort(surfaces.begin(), surfaces.end(), [](const auto& a, const auto& b) {
 		return std::tie(a.description.firstPerson, a.description.part) < std::tie(b.description.firstPerson, b.description.part);
 	});
-	editor.surfaces = std::move(surfaces);
+	return shown;
 }
 
 void Skin::SelectKey(const std::string& a_key)
