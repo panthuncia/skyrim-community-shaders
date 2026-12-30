@@ -201,12 +201,10 @@ namespace DCLF::Features::Water::WaterDraws
 			static void RecordClaimed(const Bindings& a_bindings, const Client& a_client, const ClaimedDraws& a_claimed, org::PassRecordContext& a_recording)
 			{
 				const auto& entry = Extensions::DeferredRanges()[a_claimed.range];
-				if (!entry.taken || !entry.contribution.target)
-					return;
 				std::array<Direct::Attachment, Api::kDeferredRangeTargets> colours{};
 				std::uint32_t count = 0;
 				for (std::uint32_t i = 0; i < Api::kDeferredRangeTargets; ++i) {
-					const auto target = entry.contribution.target(a_claimed.water.variant, i);
+					const auto target = entry.target(a_claimed.water.variant, i);
 					if (!target)
 						break;
 					std::size_t k = 0;

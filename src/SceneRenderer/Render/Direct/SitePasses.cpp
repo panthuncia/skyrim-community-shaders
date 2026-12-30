@@ -188,8 +188,8 @@ namespace SceneRenderer::Direct
 			// An interior's graph has none of the ID families' passes.
 			SitePass::Textures ids(Extensions::kDrawFamilies);
 			for (std::size_t f = 0; f < ids.size() && !a_context.Interior(); ++f)
-				if (const auto& family = Extensions::DrawFamilies()[f]; family.taken && family.contribution.main.target)
-					ids[f] = family.contribution.main.target(*main.scene);
+				if (const auto target = Extensions::DrawFamilies()[f].main.target)
+					ids[f] = target(*main.scene);
 			return std::make_shared<SitePass>(Site::Depth, std::move(ids), main.nativeDepth,
 				[resources = a_context.Main(), hosted = std::move(hosted), cubes = std::move(cubes)](org::PassBuilder& a_builder, SiteTokens& a_targets) {
 					DeclareFrameReads(a_builder, *resources);

@@ -75,7 +75,7 @@ namespace SceneRenderer
 			t.failed = true;
 			t.counters.failed.fetch_add(1, std::memory_order_relaxed);
 			lane.dirty = true;
-			NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.label);
+			NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.program.label);
 			return;
 		}
 		// Needs no engine state, so it compiles while that is still to come.
@@ -87,7 +87,7 @@ namespace SceneRenderer
 			FailProgram(programFailed);
 		}
 		// The render thread is asked once for another write mode's blend state. If it is inexpressible, the family is not drawn.
-		const auto& program = family.contribution.program;
+		const auto& program = family.program;
 		const std::uint32_t stateBits = std::uint32_t(program.writeMode) << kRasterWriteModeShift;
 		const EngineState* state = nullptr;
 		if (const auto liveState = input->states->find(stateBits); liveState != input->states->end()) {
@@ -109,8 +109,8 @@ namespace SceneRenderer
 			t.failed = true;
 			t.counters.failed.fetch_add(1, std::memory_order_relaxed);
 			lane.dirty = true;
-			logger::warn("[DCLF] {}'s pipelines cannot be built: write mode {}'s state cannot be read; it {}", family.label, program.writeMode, LeftOutPhrase(false));
-			NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.label);
+			logger::warn("[DCLF] {}'s pipelines cannot be built: write mode {}'s state cannot be read; it {}", family.program.label, program.writeMode, LeftOutPhrase(false));
+			NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.program.label);
 			return;
 		}
 		if (!drawProgram)
@@ -119,10 +119,10 @@ namespace SceneRenderer
 		const auto blend = state->blend;
 		auto manifestIdentity = DrawFamilyManifestIdentity(inputTargets, *input->frontCCW);
 		auto manifestInputs = EngineStateWords(stateBits, *state);
-		const std::string id = fmt::format("dclf.{}", family.keyName);
+		const std::string id = fmt::format("dclf.{}", family.program.keyName);
 		const auto build = [device = device, zLayout = zLayout->GetHandle(), formats = inputTargets, blend, frontCCW = *input->frontCCW, colours = program.colours,
 							   visibility = program.build == Api::DrawFamilyBuild::VisibilityThenResolve,
-							   label = std::string_view(family.label)](const ShaderPrograms::DrawProgram& a_program) {
+							   label = family.program.label](const ShaderPrograms::DrawProgram& a_program) {
 			const auto own = ProgramForBuild(a_program);
 			return BuildDrawFamily(device, zLayout, &own, colours, visibility, formats, blend, frontCCW, label);
 		};
@@ -137,7 +137,7 @@ namespace SceneRenderer
 			});
 		t.counters.requested.fetch_add(1, std::memory_order_relaxed);
 		if (!precompile.listedFamilies[f])
-			logger::warn("[DCLF] on-demand pipeline build: {} (draw family), write mode {}", family.label, program.writeMode);
+			logger::warn("[DCLF] on-demand pipeline build: {} (draw family), write mode {}", family.program.label, program.writeMode);
 	}
 
 	void DrawPipelines::Impl::AdmitFamiliesAndForward()
@@ -152,14 +152,14 @@ namespace SceneRenderer
 						return ForgetStartupFamily(d, a_done.artifact.error);
 					t.failed = true;
 					t.counters.failed.fetch_add(1, std::memory_order_relaxed);
-					logger::warn("[DCLF] {}'s pipelines failed: {}; it {}", family.label, a_done.artifact.error, LeftOutPhrase(false));
-					NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.label);
+					logger::warn("[DCLF] {}'s pipelines failed: {}; it {}", family.program.label, a_done.artifact.error, LeftOutPhrase(false));
+					NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.program.label);
 					return;
 				}
 				t.built = a_done.artifact.payload;
 				t.slot = RegisterLive(a_done.live, t.built);
 				t.counters.ready.fetch_add(1, std::memory_order_relaxed);
-				logger::info("[DCLF] {} pipelines ready", family.label);
+				logger::info("[DCLF] {} pipelines ready", family.program.label);
 			});
 		}
 		completions->refraction.Drain([&](RefractionDone&& a_done) {
@@ -266,7 +266,7 @@ namespace SceneRenderer
 			if (!a_catalog || !a_catalog->families[f].pipelines || !signature)
 				return false;
 			const auto* built = static_cast<const DrawPipelines::Impl::FamilyBuilt*>(a_catalog->families[f].pipelines.get());
-			const auto kind = Extensions::DrawFamilyOf(a_family).contribution.program.signature;
+			const auto kind = Extensions::DrawFamilyOf(a_family).program.signature;
 			const bool instanceWord = kind == Api::DrawFamilySignature::InstanceWordDrawIndexedInstanced;
 			a_out = FamilyPipelines{ built->depth->GetHandle(), built->colours[0]->GetHandle(), built->colours[1] ? built->colours[1]->GetHandle() : rhi::PipelineHandle{},
 				signature->GetHandle(), instanceWord && !impl.instanceWord ? 4u : 0u, built->frontCCW ? 1u : 0u };

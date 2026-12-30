@@ -46,7 +46,7 @@ namespace SceneRenderer
 		const auto* scene = impl->scene.get();
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
 			const auto family = static_cast<Api::DrawFamily>(d);
-			const auto& faces = Extensions::DrawFamilyOf(family).contribution.faces;
+			const auto& faces = Extensions::DrawFamilyOf(family).faces;
 			auto& own = state.faces[d];
 			const auto rowDraws = [&] {
 				own.row.assign(faces.rowBytes, std::byte{});
@@ -77,7 +77,7 @@ namespace SceneRenderer
 			const auto family = static_cast<Api::DrawFamily>(d);
 			if (!Extensions::DrawFamilyHasFaces(family))
 				continue;
-			const auto& faces = Extensions::DrawFamilyOf(family).contribution.faces;
+			const auto& faces = Extensions::DrawFamilyOf(family).faces;
 			auto& own = state.faces[d];
 			own.row.assign(faces.rowBytes, std::byte{});
 			const bool shown = faces.root >= Api::ViewRoot::Count || (state.rootsShown & Api::ViewRootBit(faces.root));

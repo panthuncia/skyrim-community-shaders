@@ -357,7 +357,7 @@ namespace SceneRenderer
 		/** @brief Null if it could not be made. Valid after InstallFeatures. */
 		const rhi::CommandSignaturePtr& FamilySignature(Api::DrawFamily a_family) const
 		{
-			if (Extensions::DrawFamilyOf(a_family).contribution.program.signature == Api::DrawFamilySignature::InstanceWordDrawIndexedInstanced)
+			if (Extensions::DrawFamilyOf(a_family).program.signature == Api::DrawFamilySignature::InstanceWordDrawIndexedInstanced)
 				return familyInstanceWordIndexedSignature;
 			return familySignatures[static_cast<std::size_t>(a_family)];
 		}

@@ -828,7 +828,7 @@ namespace SceneRenderer
 		std::array<std::uint32_t, Extensions::kDrawFamilies> familyUnits{};
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
 			const auto family = static_cast<Api::DrawFamily>(d);
-			const auto& faces = Extensions::DrawFamilyOf(family).contribution.faces;
+			const auto& faces = Extensions::DrawFamilyOf(family).faces;
 			if (const auto& s = inputs.scene; s && faces.lists && FamilySetUp(*s, family)) {
 				UnitGroup units;
 				Api::DrawFamilyLists lists{ *s, {}, &units };

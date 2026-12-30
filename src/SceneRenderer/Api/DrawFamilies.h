@@ -58,6 +58,7 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief What Core builds a draw family's pipelines from.
 	 *
+	 * - The strings are literals.
 	 * - shaderType: the engine shader whose defines the programs use. It must not be Lighting or another family's.
 	 * - descriptors.forward is 0 without faces. colour2 is used only when colours is 2.
 	 * - writeMode: the engine alphaBlendWriteMode (0-12) whose blend state the colour pipelines use.
@@ -81,7 +82,6 @@ namespace SceneRenderer::Api
 	 *
 	 * - frame.serve: render thread, at each render's start.
 	 * - frame.decide: once per game half, unless the family is off or not set up. Returns whether DCLF draws the family this frame.
-	 * - frame.owned: every frame after the decision, even when decide was skipped. Listen here for the frame's ownership.
 	 * - main.record: only once the slot's pipelines are published.
 	 * - faces: the callbacks and data come all together or not at all. The faces' cull is the feature's own pass.
 	 */
@@ -94,7 +94,6 @@ namespace SceneRenderer::Api
 		{
 			void (*serve)(const DrawFamilyFrame& a_frame) = nullptr;
 			bool (*decide)(const DrawFamilyFrame& a_frame) = nullptr;
-			void (*owned)(bool a_owned) = nullptr;
 			const void* (*programSource)() = nullptr;
 		} frame;
 		struct Main

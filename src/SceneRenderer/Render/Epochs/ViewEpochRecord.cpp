@@ -193,7 +193,7 @@ namespace SceneRenderer
 						Extensions::DeclareGraphTextures(a_builder, Extensions::CharacterLightGraphTextureIds());
 					}
 					for (std::size_t d = 0; d < Extensions::kDrawFamilies && mode == DrawMode::Faces; ++d)
-						if (const auto& family = Extensions::DrawFamilies()[d].contribution.faces; Extensions::DrawFamilyHasFaces(static_cast<Api::DrawFamily>(d))) {
+						if (const auto& family = Extensions::DrawFamilies()[d].faces; Extensions::DrawFamilyHasFaces(static_cast<Api::DrawFamily>(d))) {
 							Api::DrawFamilyDeclare declare{ a_builder, scene, resources.get(), std::span(bindings.faceLists[d]) };
 							family.declare(declare);
 						}
@@ -278,7 +278,7 @@ namespace SceneRenderer
 							});
 						// Tree LOD: one instanced draw of the face's list.
 						for (std::size_t d = 0; d < Extensions::kDrawFamilies && mode == DrawMode::Faces; ++d) {
-							const auto& faces = families[d].contribution.faces;
+							const auto& faces = families[d].faces;
 							const auto& drawn = frame.faces[d];
 							if (Extensions::DrawFamilyHasFaces(static_cast<Api::DrawFamily>(d)) && drawn.pipeline.valid() && drawn.groups) {
 								faces.record({ commands, Api::DrawFamilyPass::Face, kNothing, a_prepared.faceRows[d][f], a_recording.Resolve(a_bindings.faceLists[d][f]).GetHandle(),
@@ -320,7 +320,7 @@ namespace SceneRenderer
 					for (std::size_t d = 0; d < Extensions::kDrawFamilies && traits.trees; ++d)
 						if (Extensions::DrawFamilyHasFaces(static_cast<Api::DrawFamily>(d)))
 							for (std::uint32_t f = 0; f < traits.faces; ++f)
-								Register(a_graph, id(fmt::format("{}{}", Extensions::DrawFamilies()[d].rowName, f)), resources->faceRows[d][f]);
+								Register(a_graph, id(fmt::format("{}{}", Extensions::DrawFamilies()[d].faces.rowName, f)), resources->faceRows[d][f]);
 				}
 
 				void GatherStructuralPasses(org::RenderGraph& a_graph, std::vector<org::ExternalPassDesc>& a_out) override

@@ -5,36 +5,13 @@
 #include "SceneRenderer/Api/LightVolumes.h"
 
 #include <cstdint>
-#include <string>
 #include <vector>
-
-namespace SceneRenderer::Draws
-{
-	struct GpuShadowVolume;
-}
-
-namespace SceneRenderer::Api
-{
-	// One GpuShadowVolume per put, in order.
-	class LightVolumeSink
-	{
-	public:
-		explicit LightVolumeSink(std::vector<Draws::GpuShadowVolume>& a_out) :
-			out(a_out) {}
-
-		void Put(const LightVolume& a_volume);
-
-	private:
-		std::vector<Draws::GpuShadowVolume>& out;
-	};
-}
 
 namespace SceneRenderer::Extensions
 {
-
 	const Api::LightVolumesContribution& LightVolumes();
 	// Render thread, once per colour commit.
-	void SampleLightVolumes(Api::LightVolumeSink& a_sink);
+	void SampleLightVolumes(std::vector<Draws::GpuShadowVolume>& a_out);
 	// Whether Lighting draws read the point light table.
 	bool PointLightsActive();
 	// Render thread, per commit while PointLightsActive. Returns how many it wrote.

@@ -65,10 +65,10 @@ namespace DCLF::Integrations::ExtendedMaterials
 			return state;
 		}
 
-		bool LandPipelines(const Api::ViewSetSlot& a_slot, Api::ViewSetPipeline&)
+		bool LandPipelines(const Api::ProgramKey& a_key, Api::ViewSetPipeline&)
 		{
 			using Technique = SIE::ShaderCache::LightingShaderTechniques;
-			const auto technique = SIE::ShaderCache::GetLightingTechnique(a_slot.passDescriptor);
+			const auto technique = SIE::ShaderCache::GetLightingTechnique(a_key.passDescriptor);
 			return technique == Technique::MTLand || technique == Technique::MTLandLODBlend;
 		}
 

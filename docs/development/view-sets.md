@@ -43,9 +43,9 @@ whether DCLF draws them. Phases are bits of one byte, so take one only for that.
 ### The pipeline rule
 
 ```cpp
-bool LodPipelines(const Api::ViewSetSlot& a_slot, Api::ViewSetPipeline&)
+bool LodPipelines(const Api::ProgramKey& a_key, Api::ViewSetPipeline&)
 {
-	return SceneRenderer::LodLightingTechnique(a_slot.passDescriptor);  // the reflection draws LOD techniques only
+	return SceneRenderer::LodLightingTechnique(a_key.passDescriptor);  // the reflection draws LOD techniques only
 }
 ```
 

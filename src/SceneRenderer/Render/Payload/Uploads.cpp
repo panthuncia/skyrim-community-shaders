@@ -386,8 +386,7 @@ namespace SceneRenderer
 				sunTestEmpty = 0;
 			}
 			shadowVolumes.clear();
-			Api::LightVolumeSink sink(shadowVolumes);
-			Extensions::SampleLightVolumes(sink);
+			Extensions::SampleLightVolumes(shadowVolumes);
 		}
 		if (sunCascades.size() > a_shape.latchLayout.cascades || shadowVolumes.size() > a_shape.latchLayout.shadowVolumes) {
 			++revisions.latchClamped[a_revisionEpoch];

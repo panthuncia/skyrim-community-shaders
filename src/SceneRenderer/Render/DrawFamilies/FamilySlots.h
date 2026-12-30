@@ -19,11 +19,10 @@
 
 namespace SceneRenderer::Draws
 {
-	/** @brief Whether a_family is taken and its scene resources exist. */
+	/** @brief Whether a_family's scene resources exist. */
 	inline bool FamilySetUp(const SceneBuffers& a_scene, Api::DrawFamily a_family)
 	{
-		const auto& entry = Extensions::DrawFamilyOf(a_family);
-		return entry.taken && Extensions::SceneResourcesStateOf(a_scene, entry.contribution.resources) != nullptr;
+		return Extensions::SceneResourcesStateOf(a_scene, Extensions::DrawFamilyOf(a_family).resources) != nullptr;
 	}
 
 	/**

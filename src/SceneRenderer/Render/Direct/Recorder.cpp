@@ -737,7 +737,7 @@ namespace SceneRenderer::Direct
 				list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, bindings.framePush.data());
 			}
 			// The CPU pipeline has no HZB, so the depth draw is phase 1's.
-			Extensions::DrawFamilies()[draw.family].contribution.main.record(
+			Extensions::DrawFamilies()[draw.family].main.record(
 				{ list, colour ? Api::DrawFamilyPass::Colour : Api::DrawFamilyPass::Depth, draw.pipelines, draw.row, draw.arguments, {}, {}, draw.indices });
 			if (draw.indices.valid())
 				list.SetIndexBuffer(rhi::IndexBufferView{ bindings.indexPool, 0, 0, rhi::Format::R16_UInt });

@@ -851,8 +851,8 @@ namespace SceneRenderer::Scene
 		if (!descriptors.port && !descriptors.refraction && Util::ShaderDescriptor::HasHairNormalFlow(a_property.flags))
 			rasterFlags |= kRasterHairNormalFlow;
 		// The runtime descriptors are the permutation block's, as MakeJoinPipeline writes it.
-		r.key = PipelineKey{ descriptors.vertex, descriptors.pixel, rasterFlags, descriptors.pass,
-			VertexLayoutOf(tables.geometries[r.geometrySlot].vertexDesc), descriptors.rawVertex, descriptors.rawPixel & ~descriptors.pixel };
+		r.key = PipelineKey{ { descriptors.vertex, descriptors.pixel, rasterFlags, descriptors.pass, VertexLayoutOf(tables.geometries[r.geometrySlot].vertexDesc) },
+			descriptors.rawVertex, descriptors.rawPixel & ~descriptors.pixel };
 		// In an interior, external emittance needs an emittance source on the object's reference.
 		const bool suppress = a_interior && (a_property.flags & static_cast<std::uint64_t>(PropertyFlag::kExternalEmittance)) && !r.leaf.node->emittance;
 		r.staticFlags = (alphaTest ? kObjectAlphaTest : 0u) | (twoSided ? kObjectTwoSided : 0u) |

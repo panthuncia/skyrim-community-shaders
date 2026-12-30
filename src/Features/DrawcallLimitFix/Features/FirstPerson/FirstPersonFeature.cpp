@@ -16,9 +16,9 @@ namespace DCLF::Features::FirstPerson
 		}
 
 		/** @brief The view's forward part draws forward slots with the main set's colour pipelines. */
-		bool BucketPipelines(const Api::ViewSetSlot& a_slot, Api::ViewSetPipeline&)
+		bool BucketPipelines(const Api::ProgramKey& a_key, Api::ViewSetPipeline&)
 		{
-			return !SceneRenderer::RasterForward(a_slot.rasterFlags);
+			return !SceneRenderer::RasterForward(a_key.rasterFlags);
 		}
 
 		Api::ViewContribution Contribution()

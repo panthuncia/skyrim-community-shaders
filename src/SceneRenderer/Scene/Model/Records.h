@@ -3,6 +3,7 @@
 // The scene's records, written by the coordinator and read by the render thread's builds and the shaders, whose HLSL layouts must match.
 
 #include "RenderGraph/BufferRef.h"
+#include "SceneRenderer/Api/ProgramKey.h"
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <array>
@@ -152,20 +153,16 @@ namespace SceneRenderer
 		std::uint32_t extraFeatureDescriptor = 0;
 	};
 
-	struct PipelineKey
+	struct PipelineKey : Api::ProgramKey
 	{
-		std::uint32_t vertexDescriptor = 0;  // after State::ModifyShaderLookup
-		std::uint32_t pixelDescriptor = 0;
-		std::uint32_t rasterFlags = 0;     // PipelineRasterFlags
-		std::uint32_t passDescriptor = 0;  // the raw technique the Setup* functions read
-		std::uint64_t vertexLayout = 0;    // BSGraphics::VertexDesc without the stride
 		// PipelinePermutation's first two words. The pulled stages are compiled for them (ShaderPrograms::ProgramDescriptorsOf).
 		std::uint32_t runtimeVertex = 0;
 		std::uint32_t runtimePixel = 0;
 
 		bool operator==(const PipelineKey&) const = default;
 	};
-	static_assert(std::has_unique_object_representations_v<PipelineKey>);
+	// Hashed as bytes.
+	static_assert(std::has_unique_object_representations_v<PipelineKey> && sizeof(PipelineKey) == 32);
 
 	/** @brief A key space of its own: a caster's Utility technique does not follow its Lighting descriptors. */
 	struct ShadowPipelineKey

@@ -255,7 +255,7 @@ namespace SceneRenderer
 
 	std::string DrawPipelines::Impl::DrawFamilyManifestTag(Api::DrawFamily a_family)
 	{
-		return ManifestTag(kDrawFamilyPipelineTagPrefix, Extensions::DrawFamilyOf(a_family).keyName);
+		return ManifestTag(kDrawFamilyPipelineTagPrefix, Extensions::DrawFamilyOf(a_family).program.keyName);
 	}
 
 	PipelineWords DrawPipelines::Impl::DrawFamilyManifestIdentity(const TargetFormats& a_targets, bool a_frontCCW)
@@ -300,7 +300,7 @@ namespace SceneRenderer
 			!ShaderPrograms::Get().CanPrepareStages())
 			return;
 		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f)
-			if (Extensions::ProgramFamilies()[f].taken && !ShaderPrograms::FamilyShader(static_cast<Api::ProgramFamily>(f)))
+			if (!ShaderPrograms::FamilyShader(static_cast<Api::ProgramFamily>(f)))
 				return;
 		if (std::uint32_t none = Impl::Precompile::kNoStageBase; !p.stageBase.compare_exchange_strong(none, ShaderPrograms::CountStages().finished, std::memory_order_acq_rel))
 			return;
@@ -361,16 +361,14 @@ namespace SceneRenderer
 		if (!input.frontCCW)
 			input.frontCCW = impl->EngineFrontCCW();
 		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f) {
-			const auto& family = Extensions::ProgramFamilies()[f];
-			if (!input.familySource[f] && family.taken)
-				input.familySource[f] = family.contribution.programSource();
+			if (!input.familySource[f])
+				input.familySource[f] = Extensions::ProgramFamilies()[f].programSource();
 		}
 		// As their frame decisions post them (SetFamilyInputs).
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f) {
-			const auto& family = Extensions::DrawFamilies()[f];
 			auto& source = impl->drawFamilySource[f];
-			if (!source.load(std::memory_order_relaxed) && family.taken && family.contribution.frame.programSource)
-				source.store(static_cast<RE::BSShader*>(const_cast<void*>(family.contribution.frame.programSource())), std::memory_order_release);
+			if (!source.load(std::memory_order_relaxed))
+				source.store(static_cast<RE::BSShader*>(const_cast<void*>(Extensions::DrawFamilies()[f].frame.programSource())), std::memory_order_release);
 		}
 		if (!input.states)
 			input.states = std::make_shared<const decltype(impl->engineStates)>(impl->engineStates);
@@ -455,14 +453,14 @@ namespace SceneRenderer
 				job->deferred.push_back(key);
 			} else if (tag.starts_with(kDrawFamilyPipelineTagPrefix)) {
 				std::size_t f = 0;
-				while (f < kDrawFamilyLanes && !(Extensions::DrawFamilies()[f].taken && Impl::DrawFamilyManifestTag(static_cast<Api::DrawFamily>(f)) == tag))
+				while (f < kDrawFamilyLanes && Impl::DrawFamilyManifestTag(static_cast<Api::DrawFamily>(f)) != tag)
 					++f;
 				TargetFormats lineTargets{};
 				bool frontCCW = false;
 				if (f == kDrawFamilyLanes || !impl->drawFamilySource[f].load(std::memory_order_relaxed))
 					return Line::OtherTargets;  // not drawn this session
 				Impl::EngineState state{};
-				const std::uint32_t bits = std::uint32_t(Extensions::DrawFamilies()[f].contribution.program.writeMode) << kRasterWriteModeShift;
+				const std::uint32_t bits = std::uint32_t(Extensions::DrawFamilies()[f].program.writeMode) << kRasterWriteModeShift;
 				if (!Impl::DrawFamilyFromManifest(identity, lineTargets, frontCCW) || !Impl::EngineStateFromWords(inputs, bits, state))
 					return Line::Malformed;
 				if (!(lineTargets == Targets()) || !input.frontCCW || frontCCW != *input.frontCCW)
@@ -495,9 +493,8 @@ namespace SceneRenderer
 		// The engine's state objects exist since its renderer started.
 		for (const auto& key : job->deferred) {
 			const auto draws = Extensions::DeferredDrawsOf(key);
-			const Api::DeferredKey rangeKey{ key.vertexDescriptor, key.pixelDescriptor, key.rasterFlags, key.passDescriptor, key.vertexLayout };
 			for (std::size_t r = 0; r < Extensions::kDeferredRanges; ++r)
-				if (Api::DeferredRangeState wanted{}; ((draws.ranges >> r) & 1u) && Extensions::DeferredRanges()[r].contribution.state(rangeKey, wanted))
+				if (Api::DeferredRangeState wanted{}; ((draws.ranges >> r) & 1u) && Extensions::DeferredRanges()[r].state(key, wanted))
 					impl->pendingDeferredStates.push_back(Impl::PackDeferredState(wanted));
 		}
 		(void)impl->CaptureDeferredInputs();
@@ -756,12 +753,12 @@ namespace SceneRenderer
 				p.built.fetch_add(1, std::memory_order_relaxed);
 			} else if (t.failed) {
 				p.failed.fetch_add(1, std::memory_order_relaxed);
-				logger::warn("[DCLF] pipeline precompile: {} pipelines failed; dropped from the pipeline manifest", Extensions::DrawFamilies()[d].label);
+				logger::warn("[DCLF] pipeline precompile: {} pipelines failed; dropped from the pipeline manifest", Extensions::DrawFamilies()[d].program.label);
 			} else if (t.requested) {
 				continue;
 			} else {
 				// Its program is on its way when every input is in, else it waits for an input only play gives.
-				const std::uint32_t bits = std::uint32_t(Extensions::DrawFamilies()[d].contribution.program.writeMode) << kRasterWriteModeShift;
+				const std::uint32_t bits = std::uint32_t(Extensions::DrawFamilies()[d].program.writeMode) << kRasterWriteModeShift;
 				const bool stateKnown = input && input->states && (input->states->contains(bits) || p.recordedStates.contains(bits));
 				if (input && l.drawFamilySource[d] && input->frontCCW && stateKnown && zLayout && FamilySignature(static_cast<Api::DrawFamily>(d)))
 					continue;
@@ -885,7 +882,7 @@ namespace SceneRenderer
 			if (l.input && l.input->frontCCW)
 				PipelineManifest::Get().Forget(DrawFamilyManifestTag(static_cast<Api::DrawFamily>(d)), DrawFamilyManifestIdentity(l.input->targets, *l.input->frontCCW));
 			l.dirty = true;
-			logger::warn("[DCLF] pipeline precompile: {} pipelines are built again with the engine's live state", Extensions::DrawFamilies()[d].label);
+			logger::warn("[DCLF] pipeline precompile: {} pipelines are built again with the engine's live state", Extensions::DrawFamilies()[d].program.label);
 		}
 		if (p.rebuild.empty())
 			return;
@@ -1021,7 +1018,7 @@ namespace SceneRenderer
 		if (lane.input && lane.input->frontCCW)
 			DropStartupLine(DrawFamilyManifestTag(static_cast<Api::DrawFamily>(a_family)), DrawFamilyManifestIdentity(lane.input->targets, *lane.input->frontCCW));
 		logger::warn("[DCLF] pipeline precompile: {} pipelines failed: {}; left out of the next startup, built again if the scene asks for them",
-			Extensions::DrawFamilies()[a_family].label, a_why);
+			Extensions::DrawFamilies()[a_family].program.label, a_why);
 	}
 
 	void DrawPipelines::Impl::ForgetStartupRefraction(std::string_view a_why)

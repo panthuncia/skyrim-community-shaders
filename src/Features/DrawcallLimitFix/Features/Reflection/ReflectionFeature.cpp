@@ -17,9 +17,9 @@ namespace DCLF::Features::Reflection
 		}
 
 		/** @brief Only slots of a LOD Lighting technique, with their own descriptors. */
-		bool LodPipelines(const Api::ViewSetSlot& a_slot, Api::ViewSetPipeline&)
+		bool LodPipelines(const Api::ProgramKey& a_key, Api::ViewSetPipeline&)
 		{
-			return SceneRenderer::LodLightingTechnique(a_slot.passDescriptor);
+			return SceneRenderer::LodLightingTechnique(a_key.passDescriptor);
 		}
 
 		/** @brief The main set's LOD techniques and tree LOD on the engine's cube, with DCLF's own depth. */

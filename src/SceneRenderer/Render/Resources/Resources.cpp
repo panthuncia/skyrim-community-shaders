@@ -872,18 +872,18 @@ namespace SceneRenderer
 			if (!Extensions::DrawFamilyHasFaces(family))
 				continue;
 			const auto& entry = Extensions::DrawFamilyOf(family);
-			const auto& faces = entry.contribution.faces;
+			const auto& faces = entry.faces;
 			const std::uint32_t headerWords = faces.headerBytes / 4;
 			for (std::uint32_t f = 0; f < traits.faces; ++f) {
-				state->faceRows[d][f] = CreateWords(faces.rowBytes / 4, false, name(fmt::format("{}{}", entry.rowName, f)).c_str());
+				state->faceRows[d][f] = CreateWords(faces.rowBytes / 4, false, name(fmt::format("{}{}", faces.rowName, f)).c_str());
 				state->faceRowsRef[d][f] = RenderGraph::DeclaredRefOf(device, *state->faceRows[d][f]);
 				if (!state->faceRowsRef[d][f])
-					return fail(fmt::format("{} rows have no buffer view ref", entry.label).c_str());
+					return fail(fmt::format("{} rows have no buffer view ref", entry.program.label).c_str());
 				if (faces.lists && FamilySetUp(*scene, family)) {
 					Api::DrawFamilyLists lists{ *scene };
 					faces.lists(lists);
 					const std::uint32_t words = headerWords + lists.current * faces.unitWords;
-					state->faceLists[d][f] = MakeVersioned(CreateWords(words, true, name(fmt::format("{}{}", entry.listName, f)).c_str()),
+					state->faceLists[d][f] = MakeVersioned(CreateWords(words, true, name(fmt::format("{}{}", faces.listName, f)).c_str()),
 						{ .extent = { faces.headerBytes, faces.unitWords * 4, 4 } });
 				}
 			}

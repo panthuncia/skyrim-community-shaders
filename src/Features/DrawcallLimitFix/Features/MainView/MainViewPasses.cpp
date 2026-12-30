@@ -69,7 +69,7 @@ namespace SceneRenderer::Draws
 			{
 				const auto& drawn = prepared.families[a_family];
 				const auto& indices = bindings.familyIndices[a_family];
-				Extensions::DrawFamilies()[a_family].contribution.main.record({ commands, a_pass, drawn.drawn, drawn.row,
+				Extensions::DrawFamilies()[a_family].main.record({ commands, a_pass, drawn.drawn, drawn.row,
 					recording.Resolve(bindings.familyArguments[a_family]).GetHandle(), {}, {},
 					indices.globalResourceID ? recording.Resolve(indices).GetHandle() : rhi::ResourceHandle{} });
 				// The pass's later draws read the index pool.
@@ -243,7 +243,7 @@ namespace SceneRenderer::Draws
 			// A draw family's colour tests EQUAL against its Z-prepass draw, under the Z-prepass layout.
 			for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f)
 				if (a_pass.prepared.families[f].drawn && !Extensions::Resolves(f)) {
-					const bool familyPart = subRange(Extensions::DrawFamilies()[f].colourRange.c_str());
+					const bool familyPart = subRange(Extensions::DrawFamilies()[f].colourRange.data());
 					a_pass.BindFrame();
 					a_pass.DrawFamily(f, Api::DrawFamilyPass::Colour);
 					endSubRange(familyPart);
@@ -313,9 +313,9 @@ namespace SceneRenderer::Draws
 			DeclareFrameBuffers(a_builder, *resources, depth ? FrameRecordKind::Depth : FrameRecordKind::Colour);
 			a_builder.ShaderResource(resources->frameConstants, noViews);  // the frame record's slots, by address
 			for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f)
-				if (const auto& family = Extensions::DrawFamilies()[f]; family.taken && (depth || !Extensions::Resolves(f))) {
+				if (depth || !Extensions::Resolves(f)) {
 					Api::DrawFamilyDeclare declare{ .builder = a_builder, .scene = *resources->scene, .view = nullptr, .arguments = std::span(&bindings.familyArguments[f], 1), .indices = &bindings.familyIndices[f], .depth = depth };
-					family.contribution.main.declare(declare);
+					Extensions::DrawFamilies()[f].main.declare(declare);
 					bindings.familyRows[f] = declare.row;
 				}
 			// An interior's graph has none of the passes that light pixels from their IDs.
@@ -331,8 +331,7 @@ namespace SceneRenderer::Draws
 			// Draw family pipelines live in the shape, which the revision does not see.
 			static const std::shared_ptr<const void> kNoPipelines;
 			for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f)
-				if (const auto& family = Extensions::DrawFamilies()[f]; family.taken)
-					family.contribution.main.revision({ *resources->scene, kNoPipelines }, a_out);
+				Extensions::DrawFamilies()[f].main.revision({ *resources->scene, kNoPipelines }, a_out);
 		}
 
 		PreparedDraws Prepare(const PassBindings& a_bindings, const org::PassPrepareContext& a_preparation) const

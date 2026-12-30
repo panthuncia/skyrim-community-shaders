@@ -4,6 +4,7 @@
 
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/LightVolumes.h"
+#include "SceneRenderer/Render/Resources/GpuLayouts.h"
 
 #include <algorithm>
 #include <cstring>
@@ -18,20 +19,19 @@ namespace DCLF::Features::LocalLights
 			return !Extensions::ClassifyInputOn(Api::ClassifyInput::LightLimitFix);
 		}
 
-		void Sample(Api::LightVolumeSink& a_sink)
+		void Sample(std::vector<Draws::GpuShadowVolume>& a_out)
 		{
 			const auto localShadows = LocalShadowLights::Sample();
 			for (const auto& light : localShadows.lights) {
 				for (const auto& volume : light.volumes) {
-					Api::LightVolume out;
+					auto& out = a_out.emplace_back();
 					out.masks[0] = volume.mask;
 					out.maskBit = light.maskBit;
-					out.affectsLand = light.affectsLand;
+					out.affectsLand = light.affectsLand ? 1u : 0u;
 					std::ranges::copy(light.center, out.sphere);
 					out.sphere[3] = light.radius;
 					std::memcpy(out.planes, volume.planes.data(), sizeof(volume.planes));
 					out.portalContext = light.portalContext;
-					a_sink.Put(out);
 				}
 			}
 		}

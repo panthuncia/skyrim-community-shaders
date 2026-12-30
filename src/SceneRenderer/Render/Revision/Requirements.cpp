@@ -137,10 +137,10 @@ namespace SceneRenderer
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
 			const auto family = static_cast<Api::DrawFamily>(d);
 			const auto& entry = Extensions::DrawFamilyOf(family);
-			if (!entry.contribution.faces.lists || !FamilySetUp(s, family))
+			if (!entry.faces.lists || !FamilySetUp(s, family))
 				continue;
-			Api::DrawFamilyLists lists{ s, Extensions::SceneResourceInputsOf(inputs.resourceInputs, entry.contribution.resources) };
-			entry.contribution.faces.lists(lists);
+			Api::DrawFamilyLists lists{ s, Extensions::SceneResourceInputsOf(inputs.resourceInputs, entry.resources) };
+			entry.faces.lists(lists);
 			UnitGroup faces;
 			for (const auto& view : inputs.views)
 				if (view.resources)

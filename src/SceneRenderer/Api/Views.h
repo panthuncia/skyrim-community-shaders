@@ -2,6 +2,7 @@
 
 // View sets: views drawn from the scene list, possibly in the engine's place, and the work a feature does for them at engine points.
 
+#include "SceneRenderer/Api/ProgramKey.h"
 #include "SceneRenderer/Api/ViewCommon.h"
 
 #include <cstddef>
@@ -36,14 +37,6 @@ namespace SceneRenderer::Api
 		CategoryRoot,   // only entries under the view's category root, in a phase of their own
 		LodTechniques,  // main-eligible slots using a LOD Lighting technique, alongside the main phase
 	};
-	/** @brief A pipeline slot's key words, as a view set's pipeline rule sees them (Scene/Model/Records.h PipelineKey). */
-	struct ViewSetSlot
-	{
-		std::uint32_t vertexDescriptor = 0;
-		std::uint32_t pixelDescriptor = 0;
-		std::uint32_t rasterFlags = 0;     // PipelineRasterFlags
-		std::uint32_t passDescriptor = 0;  // the Lighting technique is bits 24-29
-	};
 	/**
 	 * @brief The descriptors a view set draws a slot with. Core fills in the slot's own, the pixel descriptor without Deferred, and the
 	 * rule may change them to draw the slot with another permutation.
@@ -54,7 +47,7 @@ namespace SceneRenderer::Api
 		std::uint32_t pixelDescriptor = 0;
 	};
 	/** @brief Returns false when the set does not draw the slot. Pure: the scene lane calls it. */
-	using ViewSetPipelineRule = bool (*)(const ViewSetSlot& a_slot, ViewSetPipeline& a_out);
+	using ViewSetPipelineRule = bool (*)(const ProgramKey& a_key, ViewSetPipeline& a_out);
 
 	/** @brief How a view's forward keys tell their view apart and cull. */
 	struct ViewKeyRule

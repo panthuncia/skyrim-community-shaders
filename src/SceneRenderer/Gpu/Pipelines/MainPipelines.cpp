@@ -921,7 +921,6 @@ namespace SceneRenderer
 		const auto draws = Extensions::DeferredDrawsOf(a_key);
 		if (!draws.ranges)
 			return fail("no deferred range draws it");
-		const Api::DeferredKey key{ a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.rasterFlags, a_key.passDescriptor, a_key.vertexLayout };
 		std::array<DeferredRangeBuild, Api::kDeferredRanges> ranges{};
 		std::vector<PipelineKey> programKeys{ a_key };
 		std::vector<std::shared_ptr<const ShaderPrograms::Program>> programs{ own };
@@ -933,10 +932,10 @@ namespace SceneRenderer
 			range.drawn = true;
 			// Another technique's program, such as the water mask's Stencil for a surface key, or the surface's while the camera is under water. False when
 			// the key fails or waits for it.
-			const auto programOf = [&](Api::DeferredKey (*a_programKey)(const Api::DeferredKey&), std::uint32_t& a_out) {
+			const auto programOf = [&](Api::ProgramKey (*a_programKey)(const Api::ProgramKey&), std::uint32_t& a_out) {
 				if (!a_programKey)
 					return true;
-				const auto programKey = a_programKey(key);
+				const auto programKey = a_programKey(a_key);
 				PipelineKey other = a_key;
 				other.vertexDescriptor = programKey.vertexDescriptor;
 				other.pixelDescriptor = programKey.pixelDescriptor;
@@ -956,10 +955,10 @@ namespace SceneRenderer
 				programKeys.push_back(other);
 				return true;
 			};
-			if (!programOf(entry.contribution.programKey, range.program) || !programOf(entry.contribution.alternateKey, range.alternate))
+			if (!programOf(entry.programKey, range.program) || !programOf(entry.alternateKey, range.alternate))
 				return;
 			Api::DeferredRangeState wanted{};
-			if (!entry.contribution.state(key, wanted))
+			if (!entry.state(a_key, wanted))
 				return fail(fmt::format("range {} has no state for it", entry.name));
 			range.twoSided = wanted.twoSided;
 			// The startup step read its listed keys' states. For another key the render thread reads the engine's state objects once, at its next
