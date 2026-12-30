@@ -48,7 +48,7 @@
   "src/Features/VolumetricLighting/VolumetricLightingPasses.cpp": 9,
   "src/HangWatchdog.cpp": 1,
   "src/Presets/PresetActivation.h": 1,
-  "src/RenderGraph/Native/RenderScene.cpp": 52,
+  "src/RenderGraph/Native/RenderScene.cpp": 51,
   "src/RenderGraph/Native/RenderThread.cpp": 13,
   "src/RenderGraph/Native/WaterEffects.cpp": 43,
   "src/RenderGraph/Native/WorldPass.cpp": 7,

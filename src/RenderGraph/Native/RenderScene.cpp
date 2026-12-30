@@ -73,21 +73,14 @@ namespace RenderGraph::Engine::Native::Scene
 		RE::NiAVObject* ReadBranches(RE::PlayerCharacter& a_player, const Snapshot::FrameSnapshot& a_snapshot, Prepared& a_frame)
 		{
 			auto* ui = RE::UI::GetSingleton();
-			const auto* strings = RE::InterfaceStrings::GetSingleton();
-			// RenderScene's test (AE 82074).
-			const bool mainMenu = ui && strings && ui->IsMenuOpen(strings->mainMenu.c_str());
-			auto* firstPersonRoot = a_player.Get3D1(true);
-			// RenderPlayerView's. The root's bit comes from the snapshot, taken before the water update, which hides the root in first person.
-			const auto* camera = RE::PlayerCamera::GetSingleton();
-			const bool freeCamera = camera && camera->currentState.get() == camera->GetRuntimeData().cameraStates[RE::CameraStates::kFree].get();
-			a_frame.firstPerson = firstPersonRoot && a_snapshot.firstPersonShown && !mainMenu && !freeCamera;
+			a_frame.firstPerson = ShowsFirstPerson(a_player, a_snapshot);
 			static REL::Relocation<void** (*)(RE::Actor*)> getController{ REL::RelocationID(36776, 37792) };
 			if (void** controller = getController(&a_player); controller && *controller) {
 				using Driven = bool (*)(void*);
 				a_frame.controlDriven = (*reinterpret_cast<Driven**>(*controller))[0x78 / sizeof(void*)](*controller);
 			}
 			a_frame.menuMode = ui && Field<std::int32_t>(ui, 0x160) != 0;
-			return firstPersonRoot;
+			return a_player.Get3D1(true);
 		}
 
 		/**
@@ -428,6 +421,20 @@ namespace RenderGraph::Engine::Native::Scene
 	bool InGameHalf()
 	{
 		return t_routedGameHalf;
+	}
+
+	bool ShowsFirstPerson(RE::PlayerCharacter& a_player, const Snapshot::FrameSnapshot& a_snapshot)
+	{
+		// The root's bit comes from the snapshot, taken before the water update, which hides the root in first person.
+		if (!a_player.Get3D1(true) || !a_snapshot.firstPersonShown)
+			return false;
+		// RenderScene's test (AE 82074).
+		auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
+		const auto* strings = RE::InterfaceStrings::GetSingleton();
+		if (ui && strings && ui->IsMenuOpen(strings->mainMenu.c_str()))
+			return false;
+		const auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::PlayerCamera::GetSingleton());
+		return !camera || camera->currentState.get() != camera->GetRuntimeData().cameraStates[RE::CameraStates::kFree].get();
 	}
 
 	const Prepared& Current()

@@ -83,18 +83,6 @@ namespace DCLF::Features::FirstPerson
 			draws.SetViewDepthRange(gView, *REL::Relocation<float*>{ REL::Offset(a_controlDriven ? kFarDepthRangeControlDriven : kFarDepthRange) });
 	}
 
-	bool DrawnCamera(std::array<float, 16>& a_viewProj, RE::NiPoint3& a_eye, float& a_depthRange)
-	{
-		const auto& f = FrameState();
-		if (f.depthFrame != Scene::FrameView::Get().SceneStep())
-			return false;
-		// ViewProj of VS_PerFrame.
-		std::memcpy(a_viewProj.data(), f.perFrame.data() + 8 * 16, sizeof(a_viewProj));
-		a_eye = f.eye;
-		a_depthRange = IndirectDraws::Get().ViewDepthRange(gView);
-		return true;
-	}
-
 	void ExecuteDepth(const Api::ViewPointContext&)
 	{
 		DCLF_ZONE("CS.DCLF.ExecuteFirstPersonDepth");
@@ -103,36 +91,36 @@ namespace DCLF::Features::FirstPerson
 			return;
 		auto& f = FrameState();
 		const std::uint32_t frameNumber = Scene::FrameView::Get().SceneStep();
-		auto skip = [&](std::uint32_t a_cause) { ++f.skipped[a_cause]; };
+		f.depthMissed = nullptr;
+		auto skip = [&](const char* a_cause) { f.depthMissed = a_cause; };
 		if (!Extensions::ViewRegistered(gView) || !f.latch || f.latchFrame != frameNumber)
-			return skip(0);
+			return;
 		const auto set = Scene::FrameView::Get().FrameClaims();
 		if (!set || !(set->drawn & kSetFirstPerson))
-			return skip(0);
+			return;
 		if (!draws.ViewCovered(gView))
-			return skip(1);
+			return skip("not covered at the depth");
 		// Main::Draw sets the camera up before RenderDepth.
 		if (!CaptureCamera(f))
-			return skip(2);
-		// If the main depth commit did not commit, nothing is drawn.
+			return skip("no camera");
 		IndirectDraws::ViewListed listed;
 		switch (draws.TakeViewInputs(gView, IndirectDraws::ViewInputsFrom::DepthThisFrame, listed)) {
 		case IndirectDraws::ViewInputsTaken::Stale:
-			return skip(3);
+			return skip("stale depth inputs");
 		case IndirectDraws::ViewInputsTaken::NoTarget:
-			return skip(4);
+			return skip("no depth target");
 		case IndirectDraws::ViewInputsTaken::Taken:
 			break;
 		}
 		const std::array<Draws::ViewFace, 1> faces{ Draws::ViewFace{ true, std::span<const std::byte>(f.perFrame.data(), f.perFrame.size()), f.viewProj, f.eye } };
 		switch (draws.SubmitViewEpoch(gView, 0, listed, faces)) {
 		case ViewSubmit::NoRevision:
-			return skip(1);
+			return skip("no depth revision");
 		case ViewSubmit::NoOwners:
-			return skip(4);
+			return skip("no owners at the depth");
 		case ViewSubmit::Failed:
 			logger::error("[DCLF] the first-person depth epoch's commit failed");
-			return skip(5);
+			return skip("the depth epoch failed");
 		case ViewSubmit::Submitted:
 			break;
 		}
@@ -148,22 +136,28 @@ namespace DCLF::Features::FirstPerson
 			return;
 		auto& f = FrameState();
 		const std::uint32_t frameNumber = Scene::FrameView::Get().SceneStep();
-		auto skip = [&](std::uint32_t a_cause) { ++f.skipped[a_cause]; };
+		auto skip = [&](const char* a_cause) {
+			++f.missed;
+			f.missedCause = a_cause;
+		};
 		if (!Extensions::ViewRegistered(gView) || !f.latch || f.latchFrame != frameNumber || !draws.ViewCovered(gView))
 			return;
-		if (f.depthFrame != frameNumber)
-			return skip(6);
+		if (f.depthFrame != frameNumber) {
+			if (f.depthMissed)
+				skip(f.depthMissed);
+			return;
+		}
 		IndirectDraws::ViewListed listed;
 		if (draws.TakeViewInputs(gView, IndirectDraws::ViewInputsFrom::ColourThisFrame, listed) != IndirectDraws::ViewInputsTaken::Taken)
-			return skip(3);
+			return skip("stale colour inputs");
 		switch (draws.SubmitViewEpoch(gView, 1, listed, {})) {
 		case ViewSubmit::NoRevision:
-			return skip(1);
+			return skip("no colour revision");
 		case ViewSubmit::NoOwners:
-			return skip(4);
+			return skip("no owners at the colour");
 		case ViewSubmit::Failed:
 			logger::error("[DCLF] the first-person colour epoch failed");
-			return skip(5);
+			return skip("the colour epoch failed");
 		case ViewSubmit::Submitted:
 			break;
 		}
@@ -174,26 +168,14 @@ namespace DCLF::Features::FirstPerson
 
 	std::string Report()
 	{
-		auto& draws = IndirectDraws::Get();
-		const auto* state = draws.ViewState(gView);
-		if (!state)
-			return {};
 		auto& f = FrameState();
-		const bool on = Extensions::ViewRegistered(gView);
-		if (!f.frames && !on)
+		if (!f.frames)
 			return {};
-		const auto& s = f.skipped;
-		std::string text = fmt::format(
-			"[DCLF] first person: {} frames, {} with first person latched; epochs: {} depth (in the Z-prepass epoch), {} colour; not drawn: "
-			"{} not the view's frame, {} not covered, {} without the camera, {} stale inputs, {} without resources, {} failed{}, {} colour without the "
-			"frame's depth epoch{}; targets colour {} motion {} depth {}, {} first-person pipeline slots, {} pipelines ready, depth range {:.4f}\n",
-			f.frames, f.latched, f.depthEpochs, f.colourEpochs, s[0], s[1], s[2], s[3], s[4], s[5], s[5] ? " <- EPOCH FAILED" : "", s[6],
-			s[6] ? " <- NO DEPTH EPOCH" : "", static_cast<int>(state->targets.colour), static_cast<int>(state->targets.colour2), static_cast<int>(state->targets.depth), f.slots,
-			f.pipelinesReady, draws.ViewDepthRange(gView));
-		text += fmt::format("[DCLF] first person's forward part: {:.1f} forward members a frame (blended Lighting, effects, particles)\n",
-			f.frames ? static_cast<double>(f.forwardMembers) / static_cast<double>(f.frames) : 0.0);
-		f.frames = f.latched = f.depthEpochs = f.colourEpochs = f.forwardMembers = 0;
-		f.skipped = {};
+		std::string text = fmt::format("[DCLF] first person: {} frames shown; {} depth and {} colour epochs", f.frames, f.depthEpochs, f.colourEpochs);
+		if (f.missed)
+			text += fmt::format("; {} covered frames drew nothing, the last because of: {} <- MISSING", f.missed, f.missedCause);
+		text += '\n';
+		f.frames = f.depthEpochs = f.colourEpochs = f.missed = 0;
 		return text;
 	}
 }
