@@ -239,9 +239,8 @@ namespace Diagnostics::Sections
 
 		// The scene renderer's epochs, with the names frames.csv's columns use.
 		constexpr std::pair<Segment, const char*> kSegments[] = { { Segment::ZPrepass, "z_prepass" },
-			{ Segment::MainOpaque, "main_opaque" }, { Segment::ShadowView, "shadow_view" }, { Segment::SkyOcclusion, "sky_occlusion" },
-			{ Segment::Reflection, "reflection" }, { Segment::Forward, "forward" }, { Segment::FirstPersonDepth, "first_person_depth" },
-			{ Segment::FirstPerson, "first_person" }, { Segment::TerrainBake, "terrain_bake" } };
+			{ Segment::MainOpaque, "main_opaque" }, { Segment::ShadowView, "shadow_view" },
+			{ Segment::Forward, "forward" }, { Segment::FirstPerson, "first_person" }, { Segment::TerrainBake, "terrain_bake" } };
 		constexpr std::size_t kSegmentCount = std::size(kSegments);
 		// frames.csv's main opaque passes and sub-ranges with a column: the largest over the window.
 		constexpr std::size_t kTopPasses = 8;

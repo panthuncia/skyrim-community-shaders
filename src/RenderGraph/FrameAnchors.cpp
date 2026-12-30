@@ -28,17 +28,6 @@ namespace FrameAnchors
 	{
 		constexpr const char* kExtensionId = "cs.org.frame-anchors";
 
-		// AddToFrame puts each stage's epoch just before the next one in this order.
-		constexpr auto kTimeline = Table::Timeline();
-
-		std::uint32_t RankOf(std::uint32_t a_segment)
-		{
-			for (std::uint32_t i = 0; i < kTimeline.size(); ++i)
-				if (static_cast<std::uint32_t>(kTimeline[i]) == a_segment)
-					return i;
-			return static_cast<std::uint32_t>(kTimeline.size());
-		}
-
 		bool HasPassesAt(const ClientDesc& a_client, Anchor a_anchor)
 		{
 			return std::ranges::any_of(a_client.passes, [&](const PassDesc& a_pass) { return a_pass.anchor == a_anchor; });
@@ -670,17 +659,12 @@ namespace FrameAnchors
 		return left == 0;
 	}
 
-	void AddToFrame(std::vector<std::uint32_t>& a_epochs)
+	std::vector<std::uint32_t> EpochOrder()
 	{
-		// Each stage's epoch goes before the first one that runs after it in the frame.
-		for (std::uint32_t d = 0; d < kDeclared; ++d) {
-			const auto segment = static_cast<std::uint32_t>(declaredInfo[d].segment);
-			const std::uint32_t epoch = RenderGraphRuntime::EpochOf(declaredInfo[d].segment);
-			if (std::ranges::find(a_epochs, epoch) != a_epochs.end())
-				continue;
-			const auto after = std::ranges::find_if(a_epochs, [&](std::uint32_t a_epoch) { return RankOf(a_epoch) > RankOf(segment); });
-			a_epochs.insert(after, epoch);
-		}
+		std::vector<std::uint32_t> epochs;
+		for (const auto segment : Table::Timeline())
+			epochs.push_back(RenderGraphRuntime::EpochOf(segment));
+		return epochs;
 	}
 
 	void Attach(org::GraphHost& a_host)

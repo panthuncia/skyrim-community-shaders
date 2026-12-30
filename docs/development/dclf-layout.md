@@ -131,13 +131,15 @@ Casters are sorted by the engine's render mode and not by source, so a source ha
     - `sharesWith`: the epoch draws the shape of an earlier epoch. `forward` draws `main.colour`'s.
     - `hostedBy`: another epoch runs this one's passes. The reflection and first person's depth sit in `main.depth`, with keys such as `reflection/view.faces`.
     - `claims`: a frame draws the scene only when this epoch has a recording.
-- **`frameOrder`**: the order in which a frame runs the epochs.
+
+The order in which a frame runs the epochs is the recipe table's (`src/RenderGraph/Frame/RecipeTable.h`), with CS's own stages.
 
 A pass is an `Api::PassDef`, registered with a key. Its key's prefix names the owner (`core.*`, `view.*`, `fades.*`). `make` returns the graph pass, or null when it
 is not needed. The `diag.*` keys are places where diagnostics can add passes.
 
-**To add a pass:** register the `PassDef`, and put its key in the epoch's list where it belongs. **To add an epoch:** add a `RenderGraphRuntime::Segment`, an epoch
-row with its place in `frameOrder`, and a call that submits it at its point of the frame. A key that nobody registered, or a row that breaks the rules, fails the install with a message.
+**To add a pass:** register the `PassDef`, and put its key in the epoch's list where it belongs. **To add an epoch:** add a `RenderGraphRuntime::Segment` with its place
+in the recipe table, an epoch row, and a call that submits it at its point of the frame. A row that breaks the rules fails the build (`Valid` in `Frame.cpp`), and a key
+that nobody registered fails the install with a message.
 
 ## The rules
 

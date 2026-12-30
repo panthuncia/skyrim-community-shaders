@@ -15,14 +15,11 @@ namespace SceneRenderer::Extensions
 {
 	// Main thread, once, before DCLF's threads start. Every feature's install, then every integration's, then the resolutions. The frame
 	// schedule is checked last, against Core's passes and the registered ones.
-	void InstallFeatures(std::span<const Api::Feature> a_features, std::span<const Api::Feature> a_integrations, const Api::FrameSchedule& a_schedule);
+	void InstallFeatures(std::span<const Api::Feature> a_features, std::span<const Api::Feature> a_integrations, std::span<const Api::EpochDef> a_schedule);
 	// Main thread, once, before DCLF's own engine hooks and observers install.
 	void InstallEarlyHooks(std::span<const Api::Feature> a_features);
 	// Main thread, before any DCLF hook is written. Conflicts land in HookSites::Conflicts().
 	void PreflightFeatures(std::span<const Api::Feature> a_features);
-	// The frame's epoch order as RenderGraphRuntime::Segment values. Main thread, after InstallFeatures. For
-	// RenderGraphRuntime::ConfigureFrame, before the runtime initializes.
-	const std::vector<std::uint32_t>& ScheduledEpochOrder();
 
 	// Words all scene resources may post with the revision inputs. Grow it before registering more.
 	inline constexpr std::uint32_t kSceneResourceInputWords = 12;

@@ -132,10 +132,7 @@ namespace GpuTimingSource
 				{ Segment::ZPrepass, "Z-prepass" },
 				{ Segment::MainOpaque, "Main opaque" },
 				{ Segment::ShadowView, "Shadow views" },
-				{ Segment::SkyOcclusion, "Skylighting occlusion" },
-				{ Segment::Reflection, "Reflection faces" },
 				{ Segment::Forward, "Forward" },
-				{ Segment::FirstPersonDepth, "First-person depth" },
 				{ Segment::FirstPerson, "First person" },
 				{ Segment::TerrainBake, "Terrain bake" },
 			};

@@ -8,8 +8,8 @@
 #include "SceneRenderer/Settings/Switches.h"
 #include "Utils/Switches.h"
 
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <ORGModuleServices/GrowthPolicy.h>
+#include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
 #include <rhi.h>
 #include <rhi_helpers.h>

@@ -328,9 +328,8 @@ void DrawcallLimitFix::PostPostLoad()
 	SceneRenderer::EntryOwnership::Get().Install();
 	// Registered before DCLF's threads start and read-only after.
 	SceneRenderer::Extensions::InstallFeatures(DCLF::Features::List(), DCLF::Integrations::List(), DCLF::Schedule::Frame());
-	// Both before the render graph initializes, which turns the scene's segments into lane-only build epochs.
+	// Before the render graph initializes, which turns the scene's segments into lane-only build epochs.
 	SceneRenderer::RegisterSceneSource();
-	RenderGraphRuntime::ConfigureFrame(SceneRenderer::Extensions::ScheduledEpochOrder());
 	// Starts DCLF's threads and state graph.
 	(void)SceneRenderer::Runtime::SceneGraph::Shared();
 	Hooks::Install();

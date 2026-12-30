@@ -144,10 +144,7 @@ namespace SceneRenderer
 			{ "CS DCLF: Z-prepass", "CS DCLF: Z-prepass inputs" },
 			{ "CS DCLF: main opaque", "CS DCLF: main opaque inputs" },
 			{ "CS DCLF: shadow view", "CS DCLF: shadow view inputs" },
-			{ "CS DCLF: Skylighting occlusion", "CS DCLF: Skylighting occlusion inputs" },
-			{ "CS DCLF: reflection faces", "CS DCLF: reflection faces inputs" },
 			{ "CS DCLF: forward", "CS DCLF: forward inputs" },
-			{ "CS DCLF: first-person depth", "CS DCLF: first-person depth inputs" },
 			{ "CS DCLF: first person", "CS DCLF: first-person inputs" },
 			{ "CS DCLF: terrain bake", "CS DCLF: terrain bake inputs" },
 		};

@@ -349,7 +349,7 @@ namespace SceneRenderer::Scene
 		LoadPhase PhaseOf(bool a_menuOpen)
 		{
 			const bool menuHeld = LoadHold::MenuHeld();
-			return a_menuOpen && !menuHeld          ? LoadPhase::Loading :
+			return a_menuOpen && !menuHeld        ? LoadPhase::Loading :
 			       menuHeld || LoadHold::Active() ? LoadPhase::Held :
 			                                        LoadPhase::None;
 		}

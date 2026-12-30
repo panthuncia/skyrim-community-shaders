@@ -1026,7 +1026,7 @@ namespace SceneRenderer::Extensions
 				feature.earlyHooks();
 	}
 
-	void InstallFeatures(std::span<const Api::Feature> a_features, std::span<const Api::Feature> a_integrations, const Api::FrameSchedule& a_schedule)
+	void InstallFeatures(std::span<const Api::Feature> a_features, std::span<const Api::Feature> a_integrations, std::span<const Api::EpochDef> a_schedule)
 	{
 		auto& lists = Registered();
 		if (std::exchange(lists.installed, true))
