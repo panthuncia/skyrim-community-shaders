@@ -38,7 +38,7 @@ OVERWRITE = "_overwrite"
 DEFAULT_SLOTS = 3
 
 # Copied into a slot, never linked: files a game or plugin writes. Configs anywhere, every SKSE file but code, and everything in
-# overwrite, which holds what the games wrote (Community Shaders rewrites its water flowmap textures there at each start). Its
+# overwrite, which holds what the games wrote (Community Shaders' water files, for one). Its
 # grass cache is linked: No Grass In Objects writes it only in its precache mode (PrecacheGrass.txt), which no run uses.
 CONFIG_EXT = (".ini", ".json", ".toml", ".yaml", ".yml", ".txt", ".cfg", ".config", ".xml", ".log")
 CODE_EXT = (".dll", ".pdb", ".exe")

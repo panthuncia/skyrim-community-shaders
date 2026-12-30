@@ -3,7 +3,6 @@
 #include "EnginePorts/ImageSpace/Draws.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
-#include "EnginePorts/ImageSpace/FlowMap.h"
 #include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
@@ -56,13 +55,6 @@ namespace RenderGraph::Engine::ImageSpace
 			displacement->GetDesc(&desc);
 			a_shape.displacementSize = desc.Width;
 		}
-		a_shape.flowCopySize = 0;
-		if (auto* flow = FlowCopyTexture()) {
-			D3D11_TEXTURE2D_DESC desc{};
-			flow->GetDesc(&desc);
-			a_shape.flowCopySize = desc.Width;
-		}
-		a_shape.flowMap = reinterpret_cast<std::uint64_t>(FlowMapTexture());
 	}
 
 	std::uint32_t MadeEffects()
@@ -99,9 +91,9 @@ namespace RenderGraph::Engine::ImageSpace
 		if (!Frame::Vars::Set(Frame::Vars::EngineImageSpace(), shape, a_writer))
 			return;
 		logger::info(
-			"[ORG] ImageSpace: the engine's shape changed ({}): luminance {}, displacement {}, flow copies {}, effects {}, states {}, "
+			"[ORG] ImageSpace: the engine's shape changed ({}): luminance {}, displacement {}, effects {}, states {}, "
 			"TAA water {}, blurs after the tonemap {}, SAO on {}",
-			a_writer, shape.luminanceLevels, shape.displacementSize, shape.flowCopySize, shape.effects, shape.states,
+			a_writer, shape.luminanceLevels, shape.displacementSize, shape.effects, shape.states,
 			shape.taaWater, shape.ldrSlots, shape.sao);
 		// So the composites' programs build before their first revision.
 		WantMenuPrograms(shape);

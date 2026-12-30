@@ -4,6 +4,8 @@
 // payload while later tickets may install others, and a slot can hold another material there.
 
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TextureTransforms.h"
+#include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
+#include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
 #include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Fatal.h"
@@ -71,7 +73,8 @@ namespace DCLF::Features::TextureTransforms
 		struct Built
 		{
 			KeptWholeArray<MaterialFrameRow> rows;
-			std::vector<std::uint32_t> wraps;        // four masks a value: texcoord offsets repeat every whole unit
+			std::shared_ptr<const MaterialFrameList> list;
+			std::vector<std::uint32_t> wraps;        // list's four masks a value: texcoord offsets and scrolls repeat every whole unit
 			std::vector<std::uint64_t> changed;      // a bit per value
 			std::vector<MaterialFrameRow> from, to;  // a pair with slots one read lacks
 		};
@@ -241,6 +244,33 @@ namespace DCLF::Features::TextureTransforms
 			return { r[first].get(), r[first + 1].get(), Snapshot::PairAlpha(a_present, times[first], times[first + 1]) };
 		}
 
+		/** @brief A slot that reads no frame variable keeps its old masks, because its variables are zero. */
+		void TakeWraps(const std::shared_ptr<const MaterialFrameList>& a_list)
+		{
+			constexpr std::size_t kRowMasks = std::tuple_size_v<MaterialFrameRow> * 4;
+			for (std::size_t at = built.wraps.size(); at < a_list->slots.size() * kRowMasks; at += kRowMasks) {
+				built.wraps.resize(at + kRowMasks, 0u);
+				built.wraps[at] = built.wraps[at + 1] = ~0u;
+			}
+			if (built.list == a_list)
+				return;
+			for (const std::uint32_t s : a_list->variables) {
+				const auto variables = Extensions::FrameVariablesOf(a_list->slots[s].kind);
+				for (std::size_t i = 0; i < variables.size(); ++i)
+					std::fill_n(built.wraps.data() + s * kRowMasks + (1 + i) * 4, 4, variables[i].wraps ? ~0u : 0u);
+			}
+			built.list = a_list;
+		}
+
+		/** @brief For the diagnostic capture's water record. */
+		void TraceWater(const MaterialFrameList& a_list)
+		{
+			const auto& rows = built.rows.Mutable();
+			for (const std::uint32_t s : a_list.variables)
+				if (a_list.slots[s].kind == Water::WaterScene::kMaterialKindWater)
+					Water::Trace::OnProduced(a_list.slots[s].material, { rows[s][1], rows[s][2] });
+		}
+
 		/** @brief a_from and a_to into the kept rows, blended at a_alpha, and marks the rows that changed. */
 		void BlendRows(const MaterialFrameRow* a_from, const MaterialFrameRow* a_to, float a_alpha, std::size_t a_slots, std::uint64_t& a_changed)
 		{
@@ -248,10 +278,6 @@ namespace DCLF::Features::TextureTransforms
 			static_assert(64 % kRowValues == 0);
 			const std::size_t values = a_slots * kRowValues;
 			built.changed.resize((values + 63) / 64);
-			for (std::size_t at = built.wraps.size(); at < values * 4; at += kRowValues * 4) {
-				built.wraps.resize(at + kRowValues * 4, 0u);
-				built.wraps[at] = built.wraps[at + 1] = ~0u;
-			}
 			// A scroll's loop back by whole units is no jump: it lerps by the step left over.
 			::SceneRenderer::Blend::Active().transforms({ .a = a_from->front().data(), .b = a_to->front().data(), .wraps = built.wraps.data(), .alpha = a_alpha, .jump = kTransformJump, .entries = static_cast<std::uint32_t>(values), .values = built.rows.Mutable().front().front().data(), .changed = built.changed.data() });
 			for (std::size_t w = 0; w < built.changed.size(); ++w)
@@ -277,6 +303,7 @@ namespace DCLF::Features::TextureTransforms
 			}
 			std::uint64_t changed = 0, unread = 0;
 			if (count) {
+				TakeWraps(list);
 				// The newest read is the ring's, so the pair and the newest are of one publish.
 				const auto ring = input->present.active ? publishedReads.Load() : nullptr;
 				const auto newest = ring ? ring->reads[2] : published.Load();
@@ -300,6 +327,8 @@ namespace DCLF::Features::TextureTransforms
 					}
 					BlendRows(built.from.data(), built.to.data(), pair.alpha, count, changed);
 				}
+				if (Water::Trace::Active())
+					TraceWater(*list);
 			}
 			CountPoolLine(count, changed, unread);
 		}

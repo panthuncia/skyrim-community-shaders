@@ -2,7 +2,6 @@
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
-#include "EnginePorts/ImageSpace/FlowMap.h"
 #include "EnginePorts/ImageSpace/Hooks.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "EnginePorts/ImageSpace/MenuSteps.h"
@@ -63,10 +62,6 @@ namespace RenderGraph::Engine::ImageSpace
 		// Before the declarations, which read it.
 		RaiseShape("ImageSpace::Setup");
 		logger::info("[ORG] ImageSpace: on; every covered effect; every ImageSpace draw is a CS step's pass");
-		// Unified Water puts its own flow map in the slot at DataLoaded, but it can fail to get one, and publishing ends with the first graph build.
-		// So this map is always made: with the slot empty the engine would make one that no graph knows.
-		SetupFlowMap();
-		RaiseShape("ImageSpace::Setup, the flow map");
 		// So the build is ready for the main menu.
 		DeclareSteps();
 	}

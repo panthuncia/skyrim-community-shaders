@@ -346,8 +346,6 @@ namespace SceneRenderer
 			if (frameBuffer.textureRegister < kTextureRegisters)
 				copied[frameBuffer.textureRegister] = true;
 		DCLF_ZONE_NAMED(registersZone, "CS.DCLF.CMP.FT.Registers", true);
-		if (!depthOnly)
-			frameTextureOwners.clear();
 		for (std::uint32_t t = kPixelTextureSlots; t < kTextureRegisters && !depthOnly; ++t) {
 			const auto at = frameTextureAt[t];
 			const auto* const texture = at != Extensions::kNoFrameTexture ? &frameTextures[at] : nullptr;
@@ -355,10 +353,8 @@ namespace SceneRenderer
 			if (((a_commit.payload.frameRegisters[t / 64] >> (t % 64)) & 1) && !Extensions::FrameRegisterProvided(t))
 				Extensions::UnprovidedFrameRegister("a main-view program", t);
 			if (!copied[t])
-				a_frameTextures[t] = FrameTextureAt(texture, t, false, frameTextureOwners);
+				a_frameTextures[t] = FrameTextureAt(texture, t, false);
 		}
-		if (!depthOnly)
-			a_commit.bindingOwners.insert(a_commit.bindingOwners.end(), frameTextureOwners.begin(), frameTextureOwners.end());
 		for (const auto& texture : frameTextures) {
 			std::uint32_t graphIndex = 0;
 			if (depthOnly && texture.depth && Extensions::FrameTextureIndex(texture, graphIndex))

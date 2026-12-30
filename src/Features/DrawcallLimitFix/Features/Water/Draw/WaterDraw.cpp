@@ -3,15 +3,12 @@
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 
-#include "EnginePorts/ImageSpace/ImageSpace.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Features/UnifiedWater/WorldFlowMap.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/KeptBindings.h"
-#include "RenderGraph/PublishedResources.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 #include "State.h"
 
@@ -119,38 +116,18 @@ namespace DCLF::Features::Water::Indirect
 		bool MaskHostReady() { return WaterDraws::Clients().Registered(View::Mask); }
 		bool SurfaceHostReady() { return WaterDraws::Clients().Registered(View::Surface); }
 
-		constexpr std::string_view kFlowMapId = ::RenderGraph::Engine::ImageSpace::kFlowMapId;
-
-		/** @brief t8 of a Flowmap draw. */
-		ID3D11ShaderResourceView* FlowMapView()
+		/** @brief None in an interior, or before the map is made. */
+		std::string_view FlowMapId()
 		{
 			const auto* block = Snapshot::CurrentBlock<Port::GameBlock>();
-			return block ? block->flowMapView : nullptr;
-		}
-
-		/** @brief The engine's own flow map, which a graph pass writes. */
-		std::string_view FlowMapId() { return PublishedResources::IsExportOf(FlowMapView(), kFlowMapId) ? kFlowMapId : std::string_view{}; }
-
-		/** @brief Any other, such as Unified Water's world flow map. */
-		std::uint32_t ImportFlowMap(std::vector<std::shared_ptr<const void>>& a_owners)
-		{
-			static auto& s_bindings = *new ::RenderGraph::KeptBindings;
-			auto* const view = FlowMapView();
-			if (!view)
-				return GpuTextures::Get().NullIndex();
-			const ::RenderGraph::KeptBindings::Kept* kept = nullptr;
-			if (!s_bindings.Resolve(view, GpuTextures::Tag(GpuTextures::Source::FrameSlot, kFlowMapRegister)).Take(kept).Ready())
-				return GpuTextures::kInvalid;
-			a_owners.push_back(kept->owner);
-			a_owners.push_back(kept->view);
-			return kept->index;
+			return block && !block->inputs.inInterior && WaterFlowMap::Current() ? WaterFlowMap::kId : std::string_view{};
 		}
 
 		/** @brief CS's cubemap fix leaves t3 empty where the engine binds kREFLECTIONS: in an interior, outside the map menu. */
 		bool GlobalCubeUnbound()
 		{
 			const auto* block = Snapshot::CurrentBlock<Port::GameBlock>();
-			return block && block->inputs.cubemapFixInterior && !(globals::state && globals::state->isMapMenuOpen);
+			return block && block->inputs.inInterior && !(globals::state && globals::state->isMapMenuOpen);
 		}
 		constexpr std::string_view kRefractionId = "Engine::kMAIN Copy", kDepthId = "Engine::Depth::kPOST_ZPREPASS_COPY", kSsrId = "Engine::kSSR",
 								   kSsrRawId = "Engine::kSSR_RAW", kGlobalCubeId = "Engine::Cubemap::kREFLECTIONS";
@@ -206,9 +183,9 @@ namespace DCLF::Features::Water::Indirect
 		a_context.RegisterFrameTexture({ .name = "water flow map",
 			.textureRegister = kFlowMapRegister,
 			.faces = true,
-			.graphResources = { kFlowMapId },
+			.graphResources = { WaterFlowMap::kId },
 			.graphId = &FlowMapId,
-			.imported = &ImportFlowMap });
+			.declared = org::runtime::NullViewKind::StructuredBuffer });
 		a_context.RegisterFrameTexture({ .name = "water SSR", .textureRegister = kSsrRegister, .faces = true, .graphResources = { kSsrId }, .graphId = &SsrId });
 		a_context.RegisterFrameTexture(
 			{ .name = "water SSR raw", .textureRegister = kSsrRawRegister, .faces = true, .graphResources = { kSsrRawId }, .graphId = &SsrRawId });

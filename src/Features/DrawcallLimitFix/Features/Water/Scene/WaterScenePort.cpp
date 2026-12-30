@@ -2,11 +2,13 @@
 // - capture leaves out kUnderwater, which GetRenderPasses writes from the camera, and the water-type stencil bit (+0x8C), which
 //   TESWaterSystem::Update hands out again in every update.
 // - derive uses a neutral frame, so a classification never depends on the camera. Port/WaterPasses.h (FrameDescriptors) has the rest.
-// - evaluate uses a neutral frame too. The shader reads the frame's values from the water material pool (WaterSceneRows.cpp).
+// - evaluate writes the material's own values, its colours in Linear Lighting's working space. The shader applies the frame's fog, water
+//   lighting and SSR values to them from the water frame row (WaterSceneRows.cpp).
 
 #include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
+#include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/MaterialWrites.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
@@ -18,70 +20,81 @@
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
+#include "SceneRenderer/Shading/MaterialPortFrame.h"
 
 #include <algorithm>
-#include <bit>
 #include <cstring>
-#include <vector>
+#include <string_view>
 
 namespace DCLF::Features::Water::WaterScene
 {
 	namespace
 	{
-		constexpr std::uint32_t kVsVariables = static_cast<std::uint32_t>(Port::VsVariable::Count);
-		constexpr std::uint32_t kPsVariables = static_cast<std::uint32_t>(Port::PsVariable::Count);
+		// Water.hlsl's PerMaterial variables under DCLF, and each one's packoffset in floats. The scroll is a frame variable, so its block has none.
+		enum VSVariable : std::uint32_t
+		{
+			kNormalsScroll0,
+			kNormalsScroll1,
+			kMaterialNormalsScale,
+			kVSVariables
+		};
+		constexpr std::array<std::string_view, kVSVariables> kVSNames{ "NormalsScroll0", "NormalsScroll1", "MaterialNormalsScale" };
+		constexpr std::array<std::uint8_t, kVSVariables> kVSPlaces{};
+		constexpr std::uint64_t kVSBlock = 1ull << kMaterialNormalsScale;
+
+		enum PSVariable : std::uint32_t
+		{
+			kMaterialShallowColor,
+			kMaterialDeepColor,
+			kMaterialReflectionColor,
+			kMaterialFresnelRI,
+			kBlendRadius,
+			kVarAmounts,
+			kNormalsAmplitude,
+			kWaterParams,
+			kMaterialFogAmount,
+			kMaterialFogDistances,
+			kDepthControl,
+			kPSVariables
+		};
+		constexpr std::array<std::string_view, kPSVariables> kPSNames{ "MaterialShallowColor", "MaterialDeepColor", "MaterialReflectionColor", "MaterialFresnelRI",
+			"BlendRadius", "VarAmounts", "NormalsAmplitude", "WaterParams", "MaterialFogAmount", "MaterialFogDistances", "DepthControl" };
+		constexpr std::array<std::uint8_t, kPSVariables> kPSPlaces{ 0, 4, 8, 12, 16, 20, 24, 28, 31, 32, 36 };
+		constexpr std::uint64_t kPSBlock = (1ull << kPSVariables) - 1;
+		constexpr std::pair<std::uint32_t, std::uint32_t> kPSSized[] = { { kWaterParams, 3 }, { kMaterialFogAmount, 1 }, { kMaterialFogDistances, 2 } };
+
+		const StageLayout& VSLayout()
+		{
+			static const StageLayout layout = MakeStageLayout(kVSVariables, {}, {});
+			return layout;
+		}
+
+		const StageLayout& PSLayout()
+		{
+			static const StageLayout layout = MakeStageLayout(kPSVariables, kPSSized, {});
+			return layout;
+		}
+
+		constexpr Api::MaterialFrameVariable ScrollVariable(std::uint32_t a_variable, std::uint16_t a_first)
+		{
+			const auto at = [&](std::uint16_t a_component) { return Api::MaterialFrameComponent{ .source = static_cast<std::uint16_t>(a_first + 4 * a_component) }; };
+			return { .pixel = false, .variable = a_variable, .first = a_first, .end = static_cast<std::uint16_t>(a_first + 16), .components = { at(0), at(1), at(2), at(3) }, .wraps = true };
+		}
+		// TESWaterNormals::Update writes the scroll into the material every update, wrapped to [0, 1). No other record value reads those bytes.
+		constexpr Api::MaterialFrameVariable kFrameVariables[] = {
+			ScrollVariable(kNormalsScroll0, Port::kMaterialNormalScroll),
+			ScrollVariable(kNormalsScroll1, Port::kMaterialNormalScroll + 16),
+		};
 
 		constexpr std::uint16_t kGlobalCubeByte = 0x17D;
 		constexpr std::uint32_t kWrap = 3;         // SetupMaterial's address mode for the normal maps
 		constexpr std::uint32_t kAnisotropic = 3;  // and filter mode
 		constexpr std::uint32_t kBilinear = 1;     // the cube's filter mode, with address mode 0
 
-		/** @brief One stage's space from the engine's variable order and Water.hlsl's packoffsets. */
-		struct StageSpace
-		{
-			std::vector<std::pair<std::uint32_t, std::uint32_t>> sized;
-			std::uint64_t groups[3]{};
-			std::uint32_t first[3]{};
-			std::uint8_t firstRow[3]{ 0xFF, 0xFF, 0xFF };
-			StageLayout layout;
-		};
-
-		template <class Variable>
-		StageSpace MakeSpace(std::uint32_t a_count)
-		{
-			StageSpace space;
-			for (std::uint32_t i = 0; i < a_count; ++i) {
-				const auto& place = Port::PlacementOf(static_cast<Variable>(i));
-				if (place.rows > 1)
-					space.sized.emplace_back(i, place.rows * 4u);
-				if (!place.present)
-					continue;
-				space.groups[place.group] |= 1ull << i;
-				if (place.row < space.firstRow[place.group]) {
-					space.firstRow[place.group] = place.row;
-					space.first[place.group] = i;
-				}
-			}
-			space.layout = MakeStageLayout(a_count, space.sized, {});
-			return space;
-		}
-
-		const StageSpace& VsSpace()
-		{
-			static const StageSpace space = MakeSpace<Port::VsVariable>(kVsVariables);
-			return space;
-		}
-
-		const StageSpace& PsSpace()
-		{
-			static const StageSpace space = MakeSpace<Port::PsVariable>(kPsVariables);
-			return space;
-		}
-
-		/** @brief Nothing of the camera, no fog, unit water lighting. */
+		/** @brief Nothing of the camera, a fog of unit range and unit water lighting. */
 		const Port::FrameInputs& NeutralFrame()
 		{
-			static const Port::FrameInputs frame{ .invFrameBufferRange = 1.0f, .renderWidth = 1, .renderHeight = 1, .waterLighting = { 1.0f, 1.0f, 1.0f, 1.0f } };
+			static const Port::FrameInputs frame{ .invFrameBufferRange = 1.0f, .renderWidth = 1, .renderHeight = 1, .waterLighting = { 1.0f, 1.0f, 1.0f, 1.0f }, .hasFog = true, .fogFar = 1.0f };
 			return frame;
 		}
 
@@ -100,10 +113,6 @@ namespace DCLF::Features::Water::WaterScene
 			values[kValuePlane + 1] = water.plane.normal.y;
 			values[kValuePlane + 2] = water.plane.normal.z;
 			values[kValuePlane + 3] = water.plane.constant;
-			values[kValueOffsets + 0] = std::bit_cast<float>(water.cellX);
-			values[kValueOffsets + 1] = std::bit_cast<float>(water.cellY);
-			values[kValueOffsets + 2] = std::bit_cast<float>(water.flowX);
-			values[kValueOffsets + 3] = std::bit_cast<float>(water.flowY);
 		}
 
 		void DeriveWater(Api::MaterialPortDerivation& a_derivation)
@@ -131,31 +140,35 @@ namespace DCLF::Features::Water::WaterScene
 			a_derivation.reason = Ineligible::None;
 		}
 
-		template <class Variable, std::size_t N>
-		void WriteRows(const std::array<Port::Row, N>& a_rows, std::uint32_t a_count, const StageLayout& a_layout, float* a_out)
-		{
-			for (std::uint32_t i = 0; i < a_count; ++i) {
-				const auto& place = Port::PlacementOf(static_cast<Variable>(i));
-				if (!place.present || place.group != 1)
-					continue;
-				for (std::uint32_t r = 0; r < place.rows && place.row + r < N; ++r) {
-					const auto& row = a_rows[place.row + r];
-					for (std::uint32_t c = 0; c < 4; ++c)
-						if (row.written & (1u << c))
-							a_out[a_layout.offset[i] + r * 4 + c] = row.v[c];
-				}
-			}
-		}
-
 		bool EvaluateWater(Api::MaterialPortEvaluation& a_port)
 		{
-			if (a_port.Port() != kMaterialKindWater || a_port.Size() < Port::kMaterialBytes)
+			if (a_port.Port() != kMaterialKindWater || a_port.Size() < Port::kMaterialBytes || !a_port.FrameSampled())
 				return false;
 			a_port.ResetRecord(kMaterialKindWater);
 			const auto bytes = a_port.At<std::array<std::byte, Port::kMaterialBytes>>(0);
-			const Port::MaterialRow rows = Port::EvaluateMaterial(Port::MaterialBytes(bytes), NeutralFrame());
-			WriteRows<Port::VsVariable>(rows.vs, kVsVariables, VsSpace().layout, a_port.VSFloats());
-			WriteRows<Port::PsVariable>(rows.ps, kPsVariables, PsSpace().layout, a_port.PSFloats());
+			Port::MaterialRow rows = Port::EvaluateMaterial(Port::MaterialBytes(bytes), NeutralFrame());
+			if (const auto* space = Integrations::LinearLighting::FrameWorkingSpace(a_port.frame.contributors))
+				for (std::size_t colour = 0; colour < 3; ++colour)
+					Integrations::LinearLighting::ToWorking(*space, rows.ps[colour].data());
+			const auto put = [](const StageLayout& a_layout, float* a_floats, std::uint32_t a_variable, const float* a_values) {
+				std::copy_n(a_values, a_layout.size[a_variable], a_floats + a_layout.offset[a_variable]);
+			};
+			// A frame variable's first value. The frame's rows have the later ones.
+			put(VSLayout(), a_port.VSFloats(), kNormalsScroll0, rows.vs[3].data());
+			put(VSLayout(), a_port.VSFloats(), kNormalsScroll1, rows.vs[4].data());
+			put(VSLayout(), a_port.VSFloats(), kMaterialNormalsScale, rows.vs[5].data());
+			const auto putPS = [&](PSVariable a_variable, const float* a_values) { put(PSLayout(), a_port.PSFloats(), a_variable, a_values); };
+			putPS(kMaterialShallowColor, rows.ps[0].data());
+			putPS(kMaterialDeepColor, rows.ps[1].data());
+			putPS(kMaterialReflectionColor, rows.ps[2].data());
+			putPS(kMaterialFresnelRI, rows.ps[3].data());
+			putPS(kBlendRadius, rows.ps[4].data());
+			putPS(kVarAmounts, rows.ps[5].data());
+			putPS(kNormalsAmplitude, rows.ps[6].data());
+			putPS(kWaterParams, rows.ps[7].data());
+			putPS(kMaterialFogAmount, &rows.ps[8][3]);
+			putPS(kMaterialFogDistances, &rows.ps[10][2]);
+			putPS(kDepthControl, rows.ps[11].data());
 
 			// t1, t2, t7, t8 and the global cube at t3 are frame textures.
 			const std::uint32_t pass = a_port.passDescriptor;
@@ -180,10 +193,8 @@ namespace DCLF::Features::Water::WaterScene
 			if ((pass & Port::Flag::kRefractions) || Port::TechniqueOf(pass) != Port::kTechniqueLod)
 				a_port.SetSamplerModes(1, 0, kBilinear);
 			const bool flowmap = (pass & Port::Flag::kFlowmap) != 0;
-			if (flowmap) {
-				a_port.SetSamplerModes(8, kWrap, 0);
+			if (flowmap)
 				bindNormal(9, kMaterialFlowNormals);
-			}
 			bindNormal(4, kMaterialNormal1);
 			// A flowmap without BlendNormals binds only t4 for the surface, underwater and LOD techniques.
 			const std::uint32_t technique = Port::TechniqueOf(pass);
@@ -211,7 +222,7 @@ namespace DCLF::Features::Water::WaterScene
 
 		/**
 		 * @brief The engine stores the normal textures into the material in place once they load, seconds after its capture. A change of the
-		 * material or a texture is reported as a write. The normal scroll, written in every call, comes from the water material pool instead.
+		 * material or a texture is reported as a write. The normal scroll, written in every call, is a frame variable.
 		 */
 		void OnWaterNormalsUpdate(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
@@ -229,7 +240,7 @@ namespace DCLF::Features::Water::WaterScene
 		}
 
 		/**
-		 * @brief The engine's water setup writes a shape's plane, offsets and flags into its property inline: TESWaterSystem::AddWater, then the cell
+		 * @brief The engine's water setup writes a shape's plane and flags into its property inline: TESWaterSystem::AddWater, then the cell
 		 * attach's flowmap setup. A cell's water is attached and captured before both, so without this the record would keep a zero plane and the
 		 * old flags for as long as the cell stays loaded.
 		 */
@@ -268,7 +279,6 @@ namespace DCLF::Features::Water::WaterScene
 
 		void SampleWaterShading(Api::MaterialPortShading& a_shading)
 		{
-			// The material pool row is a shading field, which samples leave alone.
 			auto& row = a_shading.out;
 			row.shading = {};
 			row.written = 0;
@@ -288,8 +298,6 @@ namespace DCLF::Features::Water::WaterScene
 
 	void RegisterPort(Api::InstallContext& a_context)
 	{
-		const auto& vs = VsSpace();
-		const auto& ps = PsSpace();
 		static const Api::MaterialPortContribution port{
 			.kind = kMaterialKindWater,
 			.name = "water",
@@ -298,9 +306,10 @@ namespace DCLF::Features::Water::WaterScene
 			.materialVtable = []() -> const void* { return reinterpret_cast<const void*>(RE::VTABLE_BSWaterShaderMaterial[0].address()); },
 			.materialBytes = static_cast<std::uint32_t>(Port::kMaterialBytes),
 			.textureFields = kMaterialTextureFields,
-			.vs = { .variables = kVsVariables, .sized = vs.sized, .groups = { vs.groups[0], vs.groups[1], vs.groups[2] }, .first = { vs.first[0], vs.first[1], vs.first[2] } },
-			.ps = { .variables = kPsVariables, .sized = ps.sized, .groups = { ps.groups[0], ps.groups[1], ps.groups[2] }, .first = { ps.first[0], ps.first[1], ps.first[2] } },
+			.vs = { .variables = kVSVariables, .groups = { 0, kVSBlock, 0 }, .first = { 0, kMaterialNormalsScale, 0 }, .names = kVSNames, .places = kVSPlaces },
+			.ps = { .variables = kPSVariables, .sized = kPSSized, .groups = { 0, kPSBlock, 0 }, .first = { 0, kMaterialShallowColor, 0 }, .names = kPSNames, .places = kPSPlaces },
 			.rules = { .passEnumBase = Port::kSurfacePassBase, .cubeSlots = 1u << 3, .techniqueRows = false, .rawPermutation = true },
+			.frameVariables = kFrameVariables,
 			.capture = &CaptureWater,
 			.derive = &DeriveWater,
 			.evaluate = &EvaluateWater,

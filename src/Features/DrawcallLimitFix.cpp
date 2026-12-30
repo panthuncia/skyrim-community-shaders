@@ -20,6 +20,7 @@
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
 #include "Features/DrawcallLimitFix/Schedule/Schedule.h"
 #include "Features/Skylighting.h"
+#include "Features/UnifiedWater/WorldFlowMap.h"
 #include "HangWatchdog.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
@@ -197,8 +198,10 @@ void DrawcallLimitFix::DataLoaded()
 	}
 	SceneRenderer::SceneWriter::CheckIntegrity();
 	SceneRenderer::DeclaredTargets::InitShadows();
-	if (installed)
+	if (installed) {
 		SceneRenderer::Scene::InstallHairVisibility();
+		WaterFlowMap::Load();
+	}
 }
 
 void DrawcallLimitFix::GameReset()

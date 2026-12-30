@@ -57,8 +57,6 @@ namespace RenderGraph::Engine::Native::Scene
 		bool taaWaterHistory = false;
 		float waterHeight = 0.0f;
 		bool localMapPasses = false;
-		// The main accumulator's (415009) geometry group 10, the wading surface, is a batch and not a pass list.
-		bool wadingBatch = false;
 		// What the shadow maps, masks and lens flares draw from. Null without DCLF.
 		std::shared_ptr<const DCLF::Features::Shadows::Native::LightSet> shadowLights;
 		// Taken after the queued lights and the casters. Null without Light Limit Fix.

@@ -240,7 +240,7 @@ namespace SceneRenderer
 		 * @brief A view's frame textures, t16 and up, from this frame's sources only. What is older or belongs to the main camera (Light Limit
 		 * Fix's clusters) reads null. A published texture is read by its graph id, which orders the read after its producer.
 		 */
-		void ResolveViewFrameTextures(ViewEpochState& a_state, std::vector<std::shared_ptr<const void>>& a_owners)
+		void ResolveViewFrameTextures(ViewEpochState& a_state)
 		{
 			a_state.frameTextures.fill(kInvalidIndex);
 			const auto frameTextures = Extensions::RegisteredFrameTextures();
@@ -248,7 +248,7 @@ namespace SceneRenderer
 			for (std::uint32_t t = kPixelTextureSlots; t < kTextureRegisters; ++t) {
 				const auto at = frameTextureAt[t];
 				const auto* const texture = at != Extensions::kNoFrameTexture && at < frameTextures.size() ? &frameTextures[at] : nullptr;
-				a_state.frameTextures[t] = FrameTextureAt(texture, t, true, a_owners);
+				a_state.frameTextures[t] = FrameTextureAt(texture, t, true);
 			}
 		}
 	}
@@ -272,7 +272,7 @@ namespace SceneRenderer
 		const bool ownFrame = state.resources && state.resources->frameConstants;
 		if (ownFrame) {
 			DCLF_ZONE("CS.DCLF.HostedView.FrameTextures");
-			ResolveViewFrameTextures(state, owners);
+			ResolveViewFrameTextures(state);
 		}
 		ViewFamilyRows rows{};
 		const bool trees = TraitsOf(a_view).trees;
@@ -419,11 +419,11 @@ namespace SceneRenderer
 			shape = revision.shape.view;
 		auto& state = impl->View(a_view);
 		const bool ownFrame = !a_faces.empty() && state.resources && state.resources->frameConstants;
-		auto owners = impl->EpochOwners(!ownFrame);
+		auto owners = impl->EpochOwners();
 		if (!owners)
 			return ViewSubmit::NoOwners;
 		if (ownFrame)
-			ResolveViewFrameTextures(state, owners.List());
+			ResolveViewFrameTextures(state);
 		ViewFamilyRows rows{};
 		const bool trees = !a_faces.empty() && TraitsOf(a_view).trees;
 		if (trees)

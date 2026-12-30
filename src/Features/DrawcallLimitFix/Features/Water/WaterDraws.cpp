@@ -8,8 +8,8 @@
 #include "SceneRenderer/Render/Passes/DeferredRanges.h"
 #include "Utils/Zones.h"
 
-#include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Features/UnifiedWater/WorldFlowMap.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -243,8 +243,7 @@ namespace DCLF::Features::Water::WaterDraws
 			a_inputs.AddEngine(RE::RENDER_TARGET_CUBEMAP::kREFLECTIONS);
 			// t1: the engine copies kMAIN before the water draws.
 			a_inputs.AddEngineCopy(Colour::kMAIN);
-			// t8: written by the ImageSpace port's flow copies. Unified Water's map is a file's instead.
-			a_inputs.Add(::RenderGraph::Engine::ImageSpace::kFlowMapId);
+			a_inputs.Add(WaterFlowMap::kId);
 		}
 
 		DrawsState& GetState()
@@ -329,6 +328,7 @@ namespace DCLF::Features::Water::WaterDraws
 	{
 		auto& state = GetState();
 		state.programs.Prebuild();
+		WaterFlowMap::Setup();
 		namespace RF = ::RenderGraph::Frame;
 		for (const auto view : { View::Mask, View::Surface }) {
 			const auto client = MakeClient({ .view = view });

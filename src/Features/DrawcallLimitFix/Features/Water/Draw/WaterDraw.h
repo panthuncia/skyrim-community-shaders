@@ -30,7 +30,7 @@ namespace DCLF::Features::Water::Indirect
 	/** @brief The frame textures Water.hlsl's DCLF path reads in place of the engine's per-draw slots. */
 	inline constexpr std::uint32_t kRefractionRegister = 46;   // t1: kMAIN's copy
 	inline constexpr std::uint32_t kDepthRegister = 48;        // t7: kPOST_ZPREPASS_COPY
-	inline constexpr std::uint32_t kFlowMapRegister = 49;      // t8: the flow map source (Unified Water's world flow map, or the ImageSpace port's map)
+	inline constexpr std::uint32_t kFlowMapRegister = 49;      // t8: the world's flow map, a buffer (WorldFlowMap.h)
 	inline constexpr std::uint32_t kSsrRegister = 56;          // t10: kSSR
 	inline constexpr std::uint32_t kSsrRawRegister = 75;       // t11: kSSR_RAW
 	inline constexpr std::uint32_t kGlobalCubeRegister = 101;  // t3 for a material that reads the global cube: kREFLECTIONS

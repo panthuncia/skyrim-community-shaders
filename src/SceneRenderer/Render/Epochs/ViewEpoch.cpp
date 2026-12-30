@@ -353,15 +353,11 @@ namespace SceneRenderer
 		}
 	}
 
-	ExecutionOwners IndirectDraws::Impl::EpochOwners(bool a_mainTextures)
+	ExecutionOwners IndirectDraws::Impl::EpochOwners()
 	{
 		auto owners = ExecutionOwners::Make();
 		if (!owners)
 			return owners;
-		// The colour segment's record names these, and the forward epoch and first person read it. A view with its own frame constants does not.
-		if (a_mainTextures)
-			for (const auto& owner : frameTextureOwners)
-				owners.Add(owner);
 		owners.Add(adoptedSnapshot);
 		return owners;
 	}

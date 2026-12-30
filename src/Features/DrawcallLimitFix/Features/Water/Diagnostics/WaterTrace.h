@@ -5,7 +5,7 @@
 // - Its normals entries (TESWaterNormals, one per water form) write one material's scroll each. A material without an entry keeps its
 //   scroll. Unified Water's distant tiles are outside the water system, so they move only while a loaded water shares their material.
 // - Flowing water moves by the engine's reflection timer instead.
-// - DCLF's material pool samples the scroll at each kick, and each render moves scroll and timer to its own game time.
+// - DCLF reads the scroll of each drawn material once an update, and each render moves scroll and timer to its own game time.
 // These are CPU values only, not what the GPU read. While off, each call costs one relaxed load.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -18,11 +18,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-
-namespace RE
-{
-	class BSWaterShaderMaterial;
-}
 
 namespace DCLF::Features::Water::Trace
 {
@@ -58,21 +53,12 @@ namespace DCLF::Features::Water::Trace
 	/** @brief Game thread, after it, with the displacement steps it recorded. */
 	void AfterUpdate(std::uint64_t a_snapshot, double a_gameTime, Outcome a_outcome, std::size_t a_displacementSteps);
 
-	/** @brief The pointer is read inside OnKick only. */
-	struct KickMaterial
-	{
-		std::uint32_t row = 0;
-		const RE::BSWaterShaderMaterial* material = nullptr;
-		std::uint32_t members = 0, flowMembers = 0;  // the drawn objects that use it, and those of them with a flow map
-		std::uint32_t tileMembers = 0;               // and those under the LOD water root: Unified Water's distant tiles
-		Scroll scroll{};
-	};
-	/** @brief Game thread, in the pool's kick. */
-	void OnKick(double a_gameTime, float a_timer, std::span<const KickMaterial> a_materials);
+	/** @brief Game thread, once an update after the water update, with the water shapes DCLF draws. They are alive. */
+	void OnKick(std::span<const void* const> a_drawn);
 
-	/** @brief The material producer: the scroll it sends for a_row. */
-	void OnProduced(std::uint32_t a_row, const Scroll& a_scroll);
+	/** @brief The texture transforms' producer: the scroll it sends for a material, which it does not read. */
+	void OnProduced(const void* a_material, const Scroll& a_scroll);
 
 	/** @brief Render thread, in the depth commit. */
-	void OnRender(float a_timer, float a_toPresent);
+	void OnRender(float a_timer);
 }

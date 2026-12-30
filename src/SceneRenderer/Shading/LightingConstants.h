@@ -164,9 +164,7 @@ namespace SceneRenderer
 		std::uint32_t written;
 		// Advanced Skin's row in its material table, zero for the disabled profile.
 		std::uint32_t skinMaterial;
-		// The water material row, zero for none. A shading field, so samples leave it.
-		std::uint32_t waterMaterial;
-		std::uint32_t padding;
+		std::uint64_t padding;
 		// The feature block. The contribution that claims it derives the first blockWords (TreeWind's TreeParams and WindTimers.xy).
 		float featureBlock[8];
 		std::uint32_t landscapeSeams[8];  // descriptor index + 1 in the low 20 bits, height maps above (PackHeights). Zero for none.

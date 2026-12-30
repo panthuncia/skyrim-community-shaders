@@ -81,8 +81,6 @@ namespace RenderGraph::Frame::Vars
 	{
 		std::uint32_t luminanceLevels = 0;   // the HDR effect's chain, from kHDR_DOWNSAMPLE0's size and two engine flags
 		std::uint32_t displacementSize = 0;  // kWATER_DISPLACEMENT's width, 0 before the engine made it
-		std::uint32_t flowCopySize = 0;      // the width of the flow map that the flow copies write, 0 for none
-		std::uint64_t flowMap = 0;           // the water's texture, 0 for none
 		std::uint32_t effects = 0;           // those the engine has made, 0 before its ImageSpace manager exists
 		std::uint32_t states = 0;            // the engine blend states made, of those the steps use
 		bool taaWater = false;               // bTAAWater, or the console's ttaaw
@@ -345,8 +343,8 @@ namespace RenderGraph::Frame::Vars
 
 	inline std::string Describe(const ImageSpaceShape& a_value)
 	{
-		return std::format("luminance {} displacement {} flow copies {} flow map {:#x} effects {} states {}{}{}{}", a_value.luminanceLevels,
-			a_value.displacementSize, a_value.flowCopySize, a_value.flowMap, a_value.effects, a_value.states,
+		return std::format("luminance {} displacement {} effects {} states {}{}{}{}", a_value.luminanceLevels,
+			a_value.displacementSize, a_value.effects, a_value.states,
 			a_value.taaWater ? " TAA water" : "", a_value.ldrSlots ? " blurs after the tonemap" : "", a_value.sao ? " SAO on" : "");
 	}
 

@@ -2,7 +2,6 @@
 
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
-#include "EnginePorts/ImageSpace/FlowMap.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
@@ -336,8 +335,6 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		if (a_name < 0)
 			return "none";
-		if (a_name & kFlowMapOutput)
-			return "flowmap";
 		if (a_name & kHdrSceneOutput)
 			return "hdr-scene";
 		if (a_name & kHdrUiOutput)
@@ -417,8 +414,6 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		if (a_name < 0 || (a_name & kLatchSourceInput))
 			return nullptr;
-		if (a_name & kFlowMapOutput)
-			return FlowMapImport();
 		if (a_name & kHdrSceneOutput)
 			return Engine::UiTargets::With(true).sceneTarget;
 		if (a_name & kHdrUiOutput)

@@ -80,8 +80,6 @@ namespace SceneRenderer
 		/** @brief Lays out every latch block. Call once per make, after every reserve. */
 		void RequireLatches(GrowthBuild& a_build);
 
-		// Of the imported frame textures of the last colour commit, whose record the forward epoch and first person read too.
-		std::vector<std::shared_ptr<const void>> frameTextureOwners;
 		std::vector<std::shared_ptr<org::runtime::StagedUploadBatch>> commitStagedPool;
 		ResidentRegion mainRegion;
 		void PostFit();
@@ -166,7 +164,7 @@ namespace SceneRenderer
 		/** @brief Render thread. This frame's colour commit, or null when the frame has none. */
 		const MainPayload* CommittedColour() const;
 		/** @brief What an epoch must keep alive until it retires. False without a cleanup lane. */
-		ExecutionOwners EpochOwners(bool a_mainTextures = true);
+		ExecutionOwners EpochOwners();
 		/** @brief Render thread. Makes the tables of the scene on the first call. */
 		void EnsureSceneBuffers(rhi::Device a_device);
 		std::shared_ptr<SceneBuffers> ShadowSceneBuffers(rhi::Device a_device) override

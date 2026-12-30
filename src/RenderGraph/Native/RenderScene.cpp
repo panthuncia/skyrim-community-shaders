@@ -284,10 +284,6 @@ namespace RenderGraph::Engine::Native::Scene
 			if (auto* water = RE::TESWaterSystem::GetSingleton())
 				p.waterHeight = Field<float>(water, 0xc0);
 			p.localMapPasses = Global<const bool>(REL::RelocationID(527793, 414746));
-			if (auto* accumulator = Global<RE::BSShaderAccumulator*>(REL::RelocationID(528064, 415009)))
-				if (const auto* batchRenderer = accumulator->GetRuntimeData().batchRenderer)
-					if (const auto* group = batchRenderer->geometryGroups[10])
-						p.wadingBatch = !(group->flags & 1);
 			if (auto* dofCamera = Global<RE::NiCamera*>(REL::RelocationID(528062, 415007))) {
 				const auto& frustum = dofCamera->GetRuntimeData2().viewFrustum;
 				p.dofCamera = true;
