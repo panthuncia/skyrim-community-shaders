@@ -536,12 +536,6 @@ namespace DCLF::Integrations::AdvancedSkin
 		}
 
 		void SendMaterials(Api::FrameRowSetProducer& a_producer) { a_producer.Send(producedRows); }
-
-		void SelectMaterialTable(Api::FrameBindingSelect& a_select)
-		{
-			if (a_select.renderThread)
-				a_select.index = FrameValues::Get().RowSetIndex(materialPool);
-		}
 	}
 
 	std::uint32_t DetailSamplerIndex(std::shared_ptr<const void>& a_owner)
@@ -554,8 +548,7 @@ namespace DCLF::Integrations::AdvancedSkin
 	void InstallMaterials(Api::InstallContext& a_context)
 	{
 		materialPool = a_context.RegisterFrameRowSet(
-			{ .name = "skin-materials", .stride = sizeof(MaterialRow), .kick = &KickMaterials, .sample = &SampleMaterials, .send = &SendMaterials, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; }, .postRows = [] { return materialRows.load(std::memory_order_acquire); } });
-		a_context.RegisterFrameBinding({ .name = "skin materials SRV", .textureRegister = 38, .select = &SelectMaterialTable });
+			{ .name = "skin-materials", .stride = sizeof(MaterialRow), .kick = &KickMaterials, .sample = &SampleMaterials, .send = &SendMaterials, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; }, .postRows = [] { return materialRows.load(std::memory_order_acquire); }, .textureRegister = 38 });
 		// Actor-owned surfaces only. A skin surface no actor owns keeps row 0 (skin off).
 		a_context.RegisterShadingField({ .name = "skin material", .field = Api::ShadingRowField::SkinMaterial, .members = Api::EntryClass::ActorOwned, .membership = &MaterialMembership, .capture = &CaptureMaterials, .rowsOf = materialPool, .rowWord = 0 });
 		// DCLF's draws take SkinPerGeometry from the shading row and the material table instead.

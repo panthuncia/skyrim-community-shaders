@@ -482,12 +482,6 @@ namespace DCLF::Features::Water::WaterScene
 			a_producer.Send(producedMaterials);
 		}
 
-		void SelectMaterials(Api::FrameBindingSelect& a_select)
-		{
-			if (a_select.renderThread)
-				a_select.index = FrameValues::Get().RowSetIndex(materialPool);
-		}
-
 		std::array<float, 4> Switches(bool a_x, bool a_y, bool a_z, bool a_w)
 		{
 			return { a_x ? 1.0f : 0.0f, a_y ? 1.0f : 0.0f, a_z ? 1.0f : 0.0f, a_w ? 1.0f : 0.0f };
@@ -547,9 +541,8 @@ namespace DCLF::Features::Water::WaterScene
 		a_context.RegisterCommitHook({ .name = "water-rows", .commit = &CommitRows });
 		a_context.RegisterFrameBinding({ .name = "water object rows SRV", .textureRegister = Indirect::kObjectRowsRegister, .select = &SelectRows });
 		materialPool = a_context.RegisterFrameRowSet(
-			{ .name = "water-materials", .stride = sizeof(WaterMaterialRow), .kick = &KickMaterials, .sample = &SampleMaterials, .send = &SendMaterials, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; }, .postRows = [] { return materialRows.load(std::memory_order_acquire); } });
+			{ .name = "water-materials", .stride = sizeof(WaterMaterialRow), .kick = &KickMaterials, .sample = &SampleMaterials, .send = &SendMaterials, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; }, .postRows = [] { return materialRows.load(std::memory_order_acquire); }, .textureRegister = kMaterialPoolRegister });
 		a_context.RegisterFrameBinding({ .name = "water frame row SRV", .textureRegister = kFrameRowRegister, .select = &SelectFrame });
-		a_context.RegisterFrameBinding({ .name = "water materials SRV", .textureRegister = kMaterialPoolRegister, .select = &SelectMaterials });
 		a_context.RegisterShadingField(
 			{ .name = "water material", .field = Api::ShadingRowField::WaterMaterial, .capture = &CaptureMaterials, .rowsOf = materialPool, .rowWord = 0 });
 	}

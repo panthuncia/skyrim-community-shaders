@@ -58,12 +58,6 @@ namespace DCLF::Integrations::TruePBR
 
 		void Send(Api::FrameRowSetProducer& a_producer) { a_producer.Send(producedRows); }
 
-		void Select(Api::FrameBindingSelect& a_select)
-		{
-			if (a_select.renderThread)
-				a_select.index = FrameValues::Get().RowSetIndex(materialObjects);
-		}
-
 		// Lighting.hlsl reads it only in a hybrid pass, whose objects have an index.
 		float ProjectedValue(const Api::LightingJoinView& a_view) { return static_cast<float>((std::max)(MaterialObjectOf(a_view), std::int64_t{ 0 })); }
 	}
@@ -84,7 +78,7 @@ namespace DCLF::Integrations::TruePBR
 			.sample = &Sample,
 			.send = &Send,
 			.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; },
-			.postRows = [] { return RowCount(globals::features::truePBR.hybridMaterials.load().get()); } });
-		a_context.RegisterFrameBinding({ .name = "pbr material objects SRV", .textureRegister = 28, .select = &Select });
+			.postRows = [] { return RowCount(globals::features::truePBR.hybridMaterials.load().get()); },
+			.textureRegister = 28 });
 	}
 }

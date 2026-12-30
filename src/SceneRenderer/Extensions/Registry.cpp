@@ -243,7 +243,10 @@ namespace SceneRenderer::Extensions
 				if (a_pool.name.empty() || !a_pool.stride || !a_pool.kick || !a_pool.require || (!a_pool.gpuWritten && (!a_pool.sample || !a_pool.send)))
 					Refuse("{} registered an incomplete frame row set", feature);
 				lists.pools.push_back(a_pool);
-				return { static_cast<std::uint32_t>(lists.pools.size() - 1) };
+				const Api::FrameRowSetId id{ static_cast<std::uint32_t>(lists.pools.size() - 1) };
+				if (a_pool.textureRegister != ~0u)
+					AddFrameBinding({ .name = a_pool.name, .textureRegister = a_pool.textureRegister, .rowSet = id });
+				return id;
 			}
 
 			void RegisterPass(const Api::PassDef& a_pass) override { Draws::RegisterPassDef(a_pass, feature); }
@@ -275,7 +278,14 @@ namespace SceneRenderer::Extensions
 
 			void RegisterFrameBinding(const Api::FrameBinding& a_binding) override
 			{
-				if (a_binding.name.empty() || !a_binding.select || a_binding.textureRegister >= kTextureRegisters)
+				if (!a_binding.select)
+					Refuse("{} registered an incomplete frame binding", feature);
+				AddFrameBinding(a_binding);
+			}
+
+			void AddFrameBinding(const Api::FrameBinding& a_binding)
+			{
+				if (a_binding.name.empty() || a_binding.textureRegister >= kTextureRegisters)
 					Refuse("{} registered an incomplete frame binding", feature);
 				RequireFreeRegister(lists, feature, fmt::format("frame binding {}", a_binding.name), a_binding.textureRegister);
 				if (lists.frameBindings.size() >= kFrameBindingSlots)

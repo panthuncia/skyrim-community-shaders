@@ -35,7 +35,10 @@ namespace SceneRenderer::Extensions
 		for (std::size_t i = 0; i < bindings.size(); ++i) {
 			Api::FrameBindingSelect select{ a_scene, a_frame, a_renderThread };
 			select.adopted = &a_sealed;
-			bindings[i].select(select);
+			if (bindings[i].select)
+				bindings[i].select(select);
+			else if (a_renderThread)
+				select.index = FrameValues::Get().RowSetIndex(bindings[i].rowSet);
 			a_out[i] = select.buffer && *select.buffer     ? a_sealed.Of(**select.buffer).srvIndex :
 			           a_renderThread && select.index != 0 ? select.index :
 			                                                 kNoFrameBinding;

@@ -140,12 +140,6 @@ namespace DCLF::Features::Fades
 			return {};
 		}
 
-		void SelectPixelRowsBinding(Api::FrameBindingSelect& a_select)
-		{
-			if (a_select.renderThread)
-				a_select.index = FrameValues::Get().RowSetIndex(pixelRowsPool);
-		}
-
 		Api::FrameRows PixelFrameRows()
 		{
 			const auto& values = FrameValues::Get();
@@ -175,8 +169,8 @@ namespace DCLF::Features::Fades
 			.perRender = true,  // the render's object rows, read on the render thread
 			.gpuWritten = true,
 			.kick = &PixelRowsKick,
-			.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.objectRows; } });
-		a_context.RegisterFrameBinding({ .name = "object rows SRV", .textureRegister = kPixelObjectsRegister, .select = &SelectPixelRowsBinding });
+			.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.objectRows; },
+			.textureRegister = kPixelObjectsRegister });
 		a_context.RegisterPass({ .key = "fades.pixel-rows", .passName = "cs.dclf.z.pixel-rows", .make = &MakePixelRows, .setup = &PixelRowsSetup, .frameRows = &PixelFrameRows, .cpuPipeline = true });
 	}
 }

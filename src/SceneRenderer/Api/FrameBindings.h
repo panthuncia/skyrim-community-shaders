@@ -2,6 +2,8 @@
 
 // Resources that every DCLF draw reads at a fixed register. The install checks the registers for clashes.
 
+#include "SceneRenderer/Api/FrameValues.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -17,12 +19,16 @@ namespace SceneRenderer::Api
 {
 	class FrameBindingSelect;
 
-	/** @brief A versioned feature buffer. select reads only handles made at scene setup. No answer leaves the register as the record set it. */
+	/**
+	 * @brief A versioned feature buffer. select reads only handles made at scene setup. No answer leaves the register as the record set it.
+	 * Core fills rowSet, in place of select, for a frame row set's own register (FrameRowSet::textureRegister).
+	 */
 	struct FrameBinding
 	{
 		std::string_view name;
 		std::uint32_t textureRegister = ~0u;
 		void (*select)(FrameBindingSelect& a_select) = nullptr;
+		FrameRowSetId rowSet{};
 	};
 
 	/** @brief Most published graph ids one frame texture may list. */
