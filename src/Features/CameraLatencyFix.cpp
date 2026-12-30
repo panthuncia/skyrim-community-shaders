@@ -22,8 +22,7 @@ CameraLatencyFix::CameraLatencyFix()
 {
 	earlyPoll.Bind(CS::SettingRegistry::Declare("CameraLatencyFix.EarlyPoll"));
 	lateLook.Bind(CS::SettingRegistry::Declare("CameraLatencyFix.LateLook"));
-	settings.UnlockThirdPersonYaw.Bind(CS::SettingRegistry::Declare("CameraLatencyFix.UnlockThirdPersonYaw"));
-	settings.RawInput.Bind(CS::SettingRegistry::Declare("CameraLatencyFix.RawInput"));
+	CS_BIND_SETTINGS("CameraLatencyFix", settings, UnlockThirdPersonYaw, RawInput);
 }
 
 Feature::BootToggleLock CameraLatencyFix::GetBootToggleLock() const

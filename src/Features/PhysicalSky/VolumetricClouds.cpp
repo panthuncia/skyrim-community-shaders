@@ -426,7 +426,7 @@ void PhysicalSky::SetupVolumetricResources()
 	texCloudAmbientPartial = CreateCloudTexture(8, 8, DXGI_FORMAT_R32G32B32A32_FLOAT, "PhysicalSky::CloudAmbientPartial");
 
 	// One texel per a_tile x a_tile tile of a trace target.
-	const auto createTrace = [&](DXGI_FORMAT a_format, const char* a_name, uint32_t a_tile = 1, const float (&a_neutral)[4] = kClearLuminance,
+	const auto createTrace = [&](DXGI_FORMAT a_format, const char* a_name, uint32_t a_tile = 1, const std::array<float, 4>& a_neutral = kClearLuminance,
 								 UINT a_output = D3D11_BIND_UNORDERED_ACCESS) {
 		const D3D11_TEXTURE2D_DESC desc{ .MipLevels = 1,
 			.ArraySize = 1,
@@ -434,7 +434,7 @@ void PhysicalSky::SetupVolumetricResources()
 			.SampleDesc = { .Count = 1, .Quality = 0 },
 			.Usage = D3D11_USAGE_DEFAULT,
 			.BindFlags = D3D11_BIND_SHADER_RESOURCE | a_output };
-		return VolumetricCloudsPasses::MakeTraceTarget(desc, a_name, a_tile, { a_neutral[0], a_neutral[1], a_neutral[2], a_neutral[3] });
+		return VolumetricCloudsPasses::MakeTraceTarget(desc, a_name, a_tile, a_neutral);
 	};
 	texVolLowTr = createTrace(DXGI_FORMAT_R16_FLOAT, "PhysicalSky::CloudTraceTr", 1, kClearTransmittance);
 	texVolLowLum = createTrace(kHistoryRadianceFormat, "PhysicalSky::CloudTraceLum");
@@ -461,7 +461,7 @@ void PhysicalSky::SetupVolumetricResources()
 		texMiddleBounds = VolumetricCloudsPasses::MakeTexture2D(desc, "PhysicalSky::MiddleCloudBounds");
 	}
 
-	const auto createCube = [](uint32_t size, DXGI_FORMAT format, const char* name, std::string_view id = {}) {
+	const auto createCube = [](uint32_t size, DXGI_FORMAT format, const char* name, std::string_view id = {}, const std::array<float, 4>& neutral = kClearLuminance) {
 		const D3D11_TEXTURE2D_DESC desc = {
 			.Width = size,
 			.Height = size,
@@ -474,9 +474,9 @@ void PhysicalSky::SetupVolumetricResources()
 			.CPUAccessFlags = 0,
 			.MiscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE
 		};
-		return VolumetricCloudsPasses::MakeTexture2D(desc, name, id);
+		return VolumetricCloudsPasses::MakeTexture2D(desc, name, id, neutral);
 	};
-	texVolCubeTr = createCube(kVolCubeSize, DXGI_FORMAT_R16_FLOAT, "PhysicalSky::VolCubeTr", VolumetricCloudsPasses::kVolCubeTrId);
+	texVolCubeTr = createCube(kVolCubeSize, DXGI_FORMAT_R16_FLOAT, "PhysicalSky::VolCubeTr", VolumetricCloudsPasses::kVolCubeTrId, kClearTransmittance);
 	texVolCubeLum = createCube(kVolCubeSize, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::VolCubeLum", VolumetricCloudsPasses::kVolCubeLumId);
 	texVolCubeAux = createCube(kVolCubeSize, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::VolCubeAux", VolumetricCloudsPasses::kVolCubeDepthId);
 	texVolCubeHistoryTr = createCube(kVolCubeSize, DXGI_FORMAT_R16_FLOAT, "PhysicalSky::VolCubeHistoryTr");
@@ -492,7 +492,7 @@ void PhysicalSky::SetupVolumetricResources()
 	texVolCubeStormMotion = createCube(kVolCubeSize / 4u, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::VolCubeStormMotion");
 	lightning.Restart();
 
-	const auto createVolume = [](uint32_t width, uint32_t height, uint32_t depth, DXGI_FORMAT format, const std::string& name, std::string_view id = {}) {
+	const auto createVolume = [](uint32_t width, uint32_t height, uint32_t depth, DXGI_FORMAT format, const std::string& name, std::string_view id = {}, const std::array<float, 4>& neutral = kClearLuminance) {
 		const D3D11_TEXTURE3D_DESC desc = {
 			.Width = width,
 			.Height = height,
@@ -502,10 +502,10 @@ void PhysicalSky::SetupVolumetricResources()
 			.Usage = D3D11_USAGE_DEFAULT,
 			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS
 		};
-		return VolumetricCloudsPasses::MakeTexture3D(desc, name.c_str(), id);
+		return VolumetricCloudsPasses::MakeTexture3D(desc, name.c_str(), id, neutral);
 	};
 	const auto createShadowVolume = [&](const char* name, std::string_view id = {}) {
-		return createVolume(kShadowVolW, kShadowVolH, kShadowVolD, DXGI_FORMAT_R16_FLOAT, name, id);
+		return createVolume(kShadowVolW, kShadowVolH, kShadowVolD, DXGI_FORMAT_R16_FLOAT, name, id, kClearShadowVolume);
 	};
 	texShadowVolume = createShadowVolume("PhysicalSky::VolumetricCloudShadowVolume", VolumetricCloudsPasses::kShadowVolumeId);
 	texShadowVolumeHistory = createShadowVolume("PhysicalSky::VolumetricCloudShadowVolumeHistory");
@@ -530,8 +530,7 @@ void PhysicalSky::SetupVolumetricResources()
 			.SampleDesc = { .Count = 1, .Quality = 0 },
 			.Usage = D3D11_USAGE_DEFAULT,
 			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
-		const auto& neutral = target.transmittance ? kClearTransmittance : kClearLuminance;
-		this->*target.texture = VolumetricCloudsPasses::MakeScreenTarget(desc, target.name, target.id, { neutral[0], neutral[1], neutral[2], neutral[3] }, target.lightning);
+		this->*target.texture = VolumetricCloudsPasses::MakeScreenTarget(desc, target.name, target.id, target.transmittance ? kClearTransmittance : kClearLuminance, target.lightning);
 	}
 
 	texCloudAmbientLighting = CreateCloudTexture(512, 7, DXGI_FORMAT_R32G32B32A32_FLOAT, "PhysicalSky::CloudAmbientLighting");
@@ -699,7 +698,6 @@ void PhysicalSky::RenderVolumetricClouds()
 		volMainHistoryValid = false;
 		volHistoryUnifiedMedium = unified;
 	}
-	volumetricNeutralCleared = false;
 
 	const float3 cloudLightDir = CloudLightDirection(cbData.sunDir, cbData.volCloudUseSun != 0);
 	// The world's targets are the render size, so textureDim and frameDim are the same.

@@ -11,9 +11,7 @@
 
 SubsurfaceScattering::SubsurfaceScattering()
 {
-	settings.EnableCharacterLighting.Bind(CS::SettingRegistry::Declare("SubsurfaceScattering.EnableCharacterLighting"));
-	settings.CharacterLightingStrength.Bind(CS::SettingRegistry::Declare("SubsurfaceScattering.CharacterLightingStrength"));
-	settings.SSMode.Bind(CS::SettingRegistry::Declare("SubsurfaceScattering.SSMode"));
+	CS_BIND_SETTINGS("SubsurfaceScattering", settings, EnableCharacterLighting, CharacterLightingStrength, SSMode);
 }
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SubsurfaceScattering::DiffusionProfile,

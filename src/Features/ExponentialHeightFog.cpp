@@ -1,18 +1,21 @@
 #include "ExponentialHeightFog.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 
+#include "Deferred.h"
 #include "Effects11.h"
 #include "Effects11/SettingManager.h"
 #include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
+#include "Features/IBL.h"
 #include "Features/InteriorSun.h"
 #include "Features/LightLimitFix.h"
 #include "Features/LinearLighting.h"
+#include "Features/Skylighting.h"
 #include "Features/ViewAtmosphere.h"
 #include "Features/ViewAtmosphere/ViewAtmospherePasses.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
+#include "RenderGraph/Frame/Declare.h"
 #include "State.h"
 #include "Utils/D3D.h"
 #include "Utils/Game.h"
@@ -74,13 +77,8 @@ namespace
 
 ExponentialHeightFog::ExponentialHeightFog()
 {
-	settings.enabled.Bind(CS::SettingRegistry::Declare("ExponentialHeightFog.enabled"));
-	settings.volumetricFogEnabled.Bind(CS::SettingRegistry::Declare("ExponentialHeightFog.volumetricFogEnabled"));
-	settings.useSkyIBL.Bind(CS::SettingRegistry::Declare("ExponentialHeightFog.useSkyIBL"));
-	settings.useDynamicCubemaps.Bind(CS::SettingRegistry::Declare("ExponentialHeightFog.useDynamicCubemaps"));
-	settings.fogDensity.Bind(CS::SettingRegistry::Declare("ExponentialHeightFog.fogDensity"));
-	settings.fogDensity2.Bind(CS::SettingRegistry::Declare("ExponentialHeightFog.fogDensity2"));
-	settings.volumetricFogExtinctionScale.Bind(CS::SettingRegistry::Declare("ExponentialHeightFog.volumetricFogExtinctionScale"));
+	CS_BIND_SETTINGS("ExponentialHeightFog", settings, enabled, volumetricFogEnabled, useSkyIBL, useDynamicCubemaps, fogDensity, fogDensity2,
+		volumetricFogExtinctionScale);
 }
 
 void ExponentialHeightFog::RestoreDefaultSettings()
@@ -351,29 +349,46 @@ ExponentialHeightFog::GridSizes ExponentialHeightFog::GridSizesFor(float2 a_size
 	return sizes;
 }
 
-bool ExponentialHeightFog::HasEngineLocalShadowMaps()
+ExponentialHeightFog::LightInputs ExponentialHeightFog::ReadLightInputs(bool a_localLights)
 {
-	auto* renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
-	return renderer && renderer->GetDepthStencilData().depthStencils[kEngineLocalShadowMaps].depthSRV;
+	const auto& adopted = RenderGraph::Frame::Revision::Adopted();
+	auto& ibl = globals::features::ibl;
+	auto& lights = globals::features::lightLimitFix;
+	LightInputs inputs;
+	if (Deferred::Sun().map)
+		inputs.flags |= kFogDirectionalShadowMap;
+	if (ibl.loaded && adopted.Get(ibl.settings.EnableIBL) != 0 && !ibl.IsDisabledForCurrentScene())
+		inputs.flags |= kFogIBL;
+	if (globals::features::skylighting.loaded)
+		inputs.flags |= kFogSkylighting;
+	if (!a_localLights || !lights.loaded)
+		return inputs;
+	inputs.flags |= kFogLocalLights;
+	if (lights.IsLocalShadowCacheActive())
+		inputs.flags |= kFogLocalShadowCache;
+	// Once the engine has made the maps.
+	if (adopted.Get(RenderGraph::Frame::Vars::EngineShadowMap()).size.width != 0) {
+		inputs.flags |= kFogEngineLocalShadows;
+		inputs.engineShadows = lights.DrawnShadowLights();
+	}
+	return inputs;
 }
 
-ExponentialHeightFog::VolumetricFogCB ExponentialHeightFog::BuildConstants(const ConstantInputs& a_inputs, bool& a_farGridEnabled) const
+ExponentialHeightFog::VolumeDepths ExponentialHeightFog::DepthsNow() const
+{
+	// The near volume spans [start, nearEnd] at full resolution; the far one continues to farEnd at quarter lattice.
+	const auto& quality = globals::features::viewAtmosphere.settings;
+	const double start = std::max(static_cast<double>(Util::GetCameraData().y), static_cast<double>(std::max(settings.volumetricFogStartDistance, 0.0f)));
+	const double farEnd = std::max(start + 1.0, static_cast<double>(std::max(quality.localRange, settings.volumetricFogStartDistance + 1.0f)));
+	return { start, std::min(std::max(static_cast<double>(std::max(quality.nearRange, 0.0f)), start + 1.0), farEnd), farEnd };
+}
+
+ExponentialHeightFog::VolumetricFogCB ExponentialHeightFog::BuildConstants(const ConstantInputs& a_inputs) const
 {
 	const auto& quality = globals::features::viewAtmosphere.settings;
-	const auto& gridSize = a_inputs.sizes.nearSize;
-	const auto& farGridSize = a_inputs.sizes.farSize;
-
-	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-	// Depth ranges. The near volume spans [nearPlane, nearEndDepth] at full resolution;
-	// the far volume continues [nearEndDepth, totalFarPlane] at quarter lattice.
-	// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-	const auto cameraData = Util::GetCameraData();
-	const double nearPlane = std::max(static_cast<double>(cameraData.y), static_cast<double>(std::max(settings.volumetricFogStartDistance, 0.0f)));
-	const double totalFarPlane = std::max(nearPlane + 1.0, static_cast<double>(std::max(quality.localRange, settings.volumetricFogStartDistance + 1.0f)));
-	const double nearEndDepth = std::min(
-		std::max(static_cast<double>(std::max(quality.nearRange, 0.0f)), nearPlane + 1.0),
-		totalFarPlane);
-	a_farGridEnabled = nearEndDepth + 1.0 < totalFarPlane;
+	const auto& gridSize = a_inputs.nearSize;
+	const auto& farGridSize = a_inputs.farSize;
+	const auto depths = DepthsNow();
 
 	auto computeGridZParams = [](double a_nearPlane, double a_farPlane, uint32_t a_gridZ, float a_distributionScale) {
 		constexpr double kNearOffset = 0.095 * 100.0;
@@ -391,26 +406,14 @@ ExponentialHeightFog::VolumetricFogCB ExponentialHeightFog::BuildConstants(const
 		};
 	};
 
-	const uint32_t sharedFlags =
-		kFogConservativeDepth |
-		(a_inputs.directionalShadow ? kFogDirectionalShadowMap : 0u) |
-		(a_inputs.ibl ? kFogIBL : 0u) |
-		(a_inputs.skylighting ? kFogSkylighting : 0u) |
-		(a_inputs.terrainShadows ? kFogTerrainShadows : 0u) |
-		(a_inputs.cloudShadows ? kFogCloudShadows : 0u) |
-		(a_inputs.physSkyTransmittance ? kFogPhysSkyTransmittance : 0u) |
-		(a_inputs.physSkyShadowVolume ? kFogPhysSkyShadowVolume : 0u);
+	const uint32_t sharedFlags = kFogConservativeDepth | a_inputs.lightFlags;
 
 	VolumetricFogCB cb{};
 	cb.gridSizeAndFlags = {
 		gridSize.x,
 		gridSize.y,
 		gridSize.z,
-		sharedFlags |
-			(a_inputs.historyValid ? kFogPrevConservativeDepth : 0u) |
-			(a_inputs.localLights ? kFogLocalLights : 0u) |
-			(a_inputs.localShadows ? kFogLocalShadowCache : 0u) |
-			(a_inputs.engineLocalShadows ? kFogEngineLocalShadows : 0u)
+		sharedFlags | (a_inputs.historyValid ? kFogPrevConservativeDepth : 0u)
 	};
 	cb.invGridSizeAndNearFade = float4{
 		1.0f / static_cast<float>(gridSize.x),
@@ -418,14 +421,13 @@ ExponentialHeightFog::VolumetricFogCB ExponentialHeightFog::BuildConstants(const
 		1.0f / static_cast<float>(gridSize.z),
 		settings.volumetricFogNearFadeInDistance > 0.0f ? 1.0f / settings.volumetricFogNearFadeInDistance : 100000000.0f
 	};
-	cb.gridZParams = computeGridZParams(nearPlane, nearEndDepth, gridSize.z, quality.depthDistribution);
+	cb.gridZParams = computeGridZParams(depths.start, depths.nearEnd, gridSize.z, quality.depthDistribution);
 
 	cb.farGridSizeAndFlags = {
 		farGridSize.x,
 		farGridSize.y,
 		farGridSize.z,
-		sharedFlags |
-			(a_inputs.historyValidFar ? kFogPrevConservativeDepth : 0u)
+		sharedFlags | (a_inputs.historyValidFar ? kFogPrevConservativeDepth : 0u)
 	};
 	cb.farInvGridSizeAndNearFade = float4{
 		1.0f / static_cast<float>(farGridSize.x),
@@ -433,7 +435,7 @@ ExponentialHeightFog::VolumetricFogCB ExponentialHeightFog::BuildConstants(const
 		1.0f / static_cast<float>(farGridSize.z),
 		settings.volumetricFogNearFadeInDistance > 0.0f ? 1.0f / settings.volumetricFogNearFadeInDistance : 100000000.0f
 	};
-	cb.farGridZParams = computeGridZParams(nearEndDepth, totalFarPlane, farGridSize.z, quality.depthDistribution);
+	cb.farGridZParams = computeGridZParams(depths.nearEnd, depths.farEnd, farGridSize.z, quality.depthDistribution);
 
 	cb.clipToWorld = Snapshot::FrameCamera::Main().GetCameraViewProjUnjittered().Invert();
 
@@ -461,9 +463,4 @@ ExponentialHeightFog::VolumetricFogCB ExponentialHeightFog::BuildConstants(const
 	return cb;
 }
 
-void ExponentialHeightFog::Prepass()
-{
-	if (!IsSuppressed())
-		ExponentialHeightFogPasses::Get().Prepass();
-}
 #undef I18N_KEY_PREFIX

@@ -20,7 +20,6 @@
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/Frame/TemporalHistory.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -45,6 +44,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace
@@ -78,18 +78,6 @@ namespace
 	// After three 12-word grids and the atlas.
 	constexpr std::size_t kFlagsWord = 3 * 12 + 4;
 	constexpr std::size_t kHistoryWord = kFlagsWord + 4;
-
-	/** @brief The client's key. Empty or false means null. */
-	struct ReflectionInputs
-	{
-		bool clouds = false;     // their shadow volume, its mean and the cubes
-		bool ibl = false;        // its environment SH
-		bool probes = false;     // Skylighting's
-		bool terrain = false;    // Terrain Shadows' heights
-		std::string cloudLayer;  // Cloud Shadows' cubemap of all clouds
-
-		bool operator==(const ReflectionInputs&) const = default;
-	};
 }
 
 struct ViewAtmosphereReflection::Impl
@@ -106,9 +94,7 @@ struct ViewAtmosphereReflection::Impl
 	RenderGraph::Frame::DeclaredTexture2D skySH;
 	std::unique_ptr<GraphResources::StructuredBuffer> parameters;
 
-	// Each registration keeps the inputs it binds, for the commit.
-	RenderGraph::Frame::DeclaredClientOf<const ReflectionInputs> client;
-	RenderGraph::Frame::Observed<ReflectionInputs> observed{ "ViewAtmosphere.Reflection" };
+	RenderGraph::Frame::DeclaredClient client;
 
 	bool transportWritten = false;  // the sky SH holds a run's output
 	RenderGraph::Frame::OneShot transportClear{ "the reflection sky SH's clear" };
@@ -149,42 +135,21 @@ struct ViewAtmosphereReflection::Impl
 		PublishedResources::Publish(*skySH);
 	}
 
-	static ReflectionInputs InputsNow()
+	/** @brief The shared volume is on only with its setting, Physical Sky and the composite. */
+	static bool RunsNow()
 	{
-		ReflectionInputs inputs;
-		inputs.clouds = VolumetricCloudsPasses::OutputsWritten();
-		const auto& ibl = globals::features::ibl;
-		inputs.ibl = ibl.loaded && ibl.settings.EnableIBL.Get() != 0;
-		inputs.probes = globals::features::skylighting.loaded;
-		inputs.terrain = globals::features::terrainShadows.IsShadowMapReady();
-		if (globals::features::cloudShadows.loaded)
-			inputs.cloudLayer = CloudShadowsPasses::kTotalId;
-		return inputs;
-	}
-
-	static bool RunsNow(const ReflectionInputs& a_inputs)
-	{
-		const auto& atmosphere = globals::features::viewAtmosphere;
-		const auto& graph = ViewAtmospherePasses::Get();
-		if (!atmosphere.loaded || atmosphere.settings.enabled.Adopted() == 0 || !graph.SharedVolumeActive() || !graph.CompositeActive())
-			return false;
-		if (!globals::features::physicalSky.cbData.enabled || globals::state->isMapMenuOpen)
-			return false;
-		// With the clouds on, only a registration that binds their outputs runs, once they are written.
-		return a_inputs.clouds == VolumetricCloudsPasses::OutputsWritten();
+		return ViewAtmospherePasses::Get().SharedVolumeActive() && globals::features::physicalSky.cbData.enabled && !globals::state->isMapMenuOpen;
 	}
 
 	void Commit()
 	{
 		ranFrame = RenderGraph::FrameClock::BeginFrame();
-		const auto held = client.Held(Anchor::ReflectionsPrepass);
 		Parameters words{};
-		if (held && RunsNow(*held)) {
+		if (RunsNow()) {
 			const bool fog = globals::features::exponentialHeightFog.IsActive();
-			words = ViewAtmosphere::ReflectionParameters(fog, { .ibl = fog && held->ibl && !globals::features::ibl.IsDisabledForCurrentScene(),
-																  .probes = held->probes,
-																  .terrain = held->terrain && globals::features::terrainShadows.IsShadowMapReady(),
-																  .cloudLayer = !held->cloudLayer.empty() });
+			using Fog = ExponentialHeightFog;
+			words = ViewAtmosphere::ReflectionParameters(fog, (Fog::ReadLightInputs(false).flags & (Fog::kFogIBL | Fog::kFogSkylighting)) |
+																  (globals::features::terrainShadows.IsShadowMapReady() ? ViewAtmosphere::kTerrainShadows : 0u));
 			RenderGraph::Frame::TemporalHistory::Key flags{};
 			std::copy_n(words.begin() + kFlagsWord, flags.size(), flags.begin());
 			const float historyWeight = mediumHistory.Valid(flags) ? std::clamp(globals::features::viewAtmosphere.settings.historyWeight, 0.0f, 0.99f) : 0.0f;
@@ -208,24 +173,25 @@ struct ViewAtmosphereReflection::Impl
 		latch->WriteValue(RenderGraph::RunGate::Current(), 0, words);
 	}
 
-	void Make(const ReflectionInputs& a_inputs, FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
+	void Make(FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
 	{
 		namespace AnchorPasses = RenderGraph::AnchorPasses;
 		using Null = org::runtime::NullViewKind;
 		const auto null = [](Null a_kind) { return Bind::Handle(DCLF::GpuTextures::Get().NullIndex(a_kind)); };
-		const auto cloud = [&](std::string_view a_id, Null a_kind) { return a_inputs.clouds ? Bind::Published(a_id) : null(a_kind); };
 		// In Reflection.cs.hlsl's list order. The transport (t70), the environment SH (t76) and the sky SH (t77) follow, then the tail.
 		const auto common = [&](Bind a_luminanceHistory, Bind a_transmittanceHistory) {
 			return std::vector<Bind>{ Bind::Shared(), Bind::Handle(sampler.Index()), Bind::Published(PhysicalSkyPasses::kMultiscatterLutId), Bind::Published(kParametersId),
 				std::move(a_luminanceHistory), std::move(a_transmittanceHistory), Bind::Published(PhysicalSkyPasses::kTransmittanceLutId),
 				Bind::Published(PhysicalSkyPasses::kSkyViewLutId), Bind::Published(PhysicalSkyPasses::kApLutId), Bind::Published(PhysicalSkyPasses::kDiskPhaseLutId),
-				cloud(VolumetricCloudsPasses::kShadowVolumeId, Null::Texture3D), cloud(VolumetricCloudsPasses::kCloudShadowMeanId, Null::Texture2D), cloud(VolumetricCloudsPasses::kVolCubeTrId, Null::TextureCube),
-				cloud(VolumetricCloudsPasses::kVolCubeLumId, Null::TextureCube), cloud(VolumetricCloudsPasses::kVolCubeDepthId, Null::TextureCube) };
+				// The shaders read the clouds only once a cloud run wrote them.
+				Bind::Published(VolumetricCloudsPasses::kShadowVolumeId), Bind::Published(VolumetricCloudsPasses::kCloudShadowMeanId), Bind::Published(VolumetricCloudsPasses::kVolCubeTrId),
+				Bind::Published(VolumetricCloudsPasses::kVolCubeLumId), Bind::Published(VolumetricCloudsPasses::kVolCubeDepthId) };
 		};
-		const auto environment = a_inputs.ibl ? Bind::Published(IBLPasses::kEnvId) : null(Null::Texture2D);
-		const std::vector<Bind> tail{ a_inputs.probes ? Bind::Published(SkylightingPasses::kProbeArrayId) : null(Null::Texture3D),
-			a_inputs.terrain ? Bind::Published(TerrainShadowsPasses::kShadowHeightId) : null(Null::Texture2D),
-			a_inputs.cloudLayer.empty() ? null(Null::TextureCube) : Bind::Published(a_inputs.cloudLayer, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)) };
+		const auto environment = globals::features::ibl.loaded ? Bind::Published(IBLPasses::kEnvId) : null(Null::Texture2D);
+		const std::vector<Bind> tail{ globals::features::skylighting.loaded ? Bind::Published(SkylightingPasses::kProbeArrayId) : null(Null::Texture3D),
+			globals::features::terrainShadows.loaded ? Bind::Published(TerrainShadowsPasses::kShadowHeightId) : null(Null::Texture2D),
+			globals::features::cloudShadows.loaded ? Bind::Published(CloudShadowsPasses::kTotalId, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)) :
+													 null(Null::TextureCube) };
 		auto skyBindings = common(null(Null::Texture3D), null(Null::Texture3D));
 		skyBindings.insert(skyBindings.end(), { null(Null::Texture2D), environment, null(Null::Texture2D) });
 		skyBindings.insert(skyBindings.end(), tail.begin(), tail.end());
@@ -269,8 +235,6 @@ struct ViewAtmosphereReflection::Impl
 		// The anchor runs at every cubemap render, and the inputs do not change within a frame.
 		a_client.active = [state = a_self] { return state->ranFrame != RenderGraph::FrameClock::BeginFrame(); };
 		a_client.commit = [state = a_self](const FrameAnchors::Point&) { state->Commit(); };
-		logger::info("[ORG] Atmosphere and Fog: a reflection medium for the next revision ({}; clouds {}, IBL {}, probes {}, terrain heights {}, cloud layer {})",
-			kClientId, a_inputs.clouds, a_inputs.ibl, a_inputs.probes, a_inputs.terrain, a_inputs.cloudLayer.empty() ? "none" : a_inputs.cloudLayer);
 	}
 
 	/** @brief Registered even with the features off, since the parameters are born undefined and the faces read them from the first render on. */
@@ -278,24 +242,14 @@ struct ViewAtmosphereReflection::Impl
 	{
 		using namespace RenderGraph::Frame;
 		const std::weak_ptr<Impl> weak = a_self;
-		client = DeclareClient<ReflectionInputs, const ReflectionInputs>(
-			kClientId, DependsOn(globals::features::physicalSky.settings.enableVolumetricClouds, observed.Var()),
-			[weak](const Inputs& a_in) -> std::optional<ReflectionInputs> {
+		client = DeclareClient<std::monostate>(
+			kClientId, DependsOn(), [](const Inputs&) { return std::optional(std::monostate{}); },
+			[weak](const std::monostate&, FrameAnchors::ClientDesc& a_client) {
 				const auto state = weak.lock();
 				if (!state)
-					return std::nullopt;
-				const auto* seen = state->observed.Get(a_in);
-				auto inputs = seen ? *seen : ReflectionInputs{};
-				// In a revision with the clouds off their outputs were not written.
-				inputs.clouds = inputs.clouds && a_in.Get(globals::features::physicalSky.settings.enableVolumetricClouds);
-				return inputs;
-			},
-			[weak](const ReflectionInputs& a_inputs, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const ReflectionInputs> {
-				const auto state = weak.lock();
-				if (!state)
-					return nullptr;
-				state->Make(a_inputs, a_client, state);
-				return std::make_shared<const ReflectionInputs>(a_inputs);
+					return false;
+				state->Make(a_client, state);
+				return true;
 			});
 	}
 };
@@ -335,16 +289,4 @@ void ViewAtmosphereReflection::Setup()
 	impl = state;
 	state->DeclareReflectionClient(state);
 	logger::info("[ORG] Atmosphere and Fog: the reflection medium is on the render graph ({} at the ReflectionsPrepass anchor)", kClientId);
-}
-
-void ViewAtmosphereReflection::Observe()
-{
-	if (!impl)
-		return;
-	impl->observed.Observe(Impl::InputsNow());
-}
-
-bool ViewAtmosphereReflection::TransportPublished() const
-{
-	return impl != nullptr;
 }

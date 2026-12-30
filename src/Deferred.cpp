@@ -76,10 +76,6 @@ void Deferred::ReflectionsPrepasses()
 
 	Feature::ForEachLoadedFeature("ReflectionsPrepass", [](Feature* feature) { feature->ReflectionsPrepass(); }, &Feature::FrameCallbacks::reflectionsPrepass);
 	FrameAnchors::Run(FrameAnchors::Anchor::ReflectionsPrepass);
-	{
-		ZoneScopedN("CS.ViewAtmosphere.ObserveReflection");
-		globals::features::viewAtmosphere.ObserveReflection();
-	}
 }
 
 namespace

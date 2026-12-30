@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Features/TerrainBlending/TerrainBlendingPasses.h"
+#include "RenderGraph/AnchorPasses.h"
+#include "RenderGraph/Frame/Declare.h"
 
 #include <array>
 #include <string_view>
@@ -20,4 +22,12 @@ namespace SceneDepth
 	void Note();
 	/** @brief The scene depth that graph passes read with the shared data. Empty before the first upload. */
 	std::string_view NotedId();
+
+	/**
+	* @brief For a client's key: the depth the Z-prepass left. Terrain Blending's blended depth (R32_FLOAT) in the revisions that blend, else
+	* the engine's copy, since an import is not ordered after its writer. Fatal if there is none.
+	*/
+	RenderGraph::AnchorPasses::Bind PrepassBind(const RenderGraph::Frame::Inputs& a_in);
+	/** @brief What PrepassBind reads, after a_own. */
+	RenderGraph::Frame::Dependencies PrepassDependencies(RenderGraph::Frame::Dependencies a_own = {});
 }

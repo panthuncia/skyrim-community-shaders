@@ -647,7 +647,7 @@ namespace Snapshot::SideEffects
 		RequireSkippingCall("Main::Draw's high actor culler", culler, REL::RelocationID(39263, 40336).address(), "after its first run");
 		stl::write_thunk_call<SkipHighActorCuller>(culler);
 		SkipListCulls();
-		// CS computes the VL render's constants from the snapshot (VolumetricLightingPasses::RenderNative). AE 1.7.104's offsets are 0x1E later.
+		// CS computes the VL render's constants from the snapshot (VolumetricLightingPasses::Run). AE 1.7.104's offsets are 0x1E later.
 		const auto draw = REL::RelocationID(35560, 36559).address();
 		JumpOver("Main::Draw's volumetric lighting render", draw + Util::VersionedRelocation::Select(0x2F1, 0x2F1, 0x30F), { 0x80, 0x3D },
 			draw + Util::VersionedRelocation::Select(0x33A, 0x33A, 0x358));

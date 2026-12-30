@@ -3,7 +3,6 @@
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "State.h"
-#include "Utils/DebugSection.h"
 #include "Utils/GameThread.h"
 #include "Utils/GameWrites.h"
 #include "Utils/NativeHooks.h"
@@ -24,13 +23,6 @@ namespace
 		static REL::Relocation<std::uint32_t*> limit{ REL::RelocationID(527699, 414621) };
 		return *limit.get();
 	}
-
-	/** @brief The focus targets the loop added this frame (AE 414625, SE 527703). */
-	std::uint32_t FocusTargetCount()
-	{
-		static REL::Relocation<std::uint32_t*> count{ REL::RelocationID(527703, 414625) };
-		return std::atomic_ref<std::uint32_t>(*count.get()).load(std::memory_order_relaxed);
-	}
 }
 
 void VolumetricShadows::SetupResources()
@@ -41,15 +33,6 @@ void VolumetricShadows::SetupResources()
 void VolumetricShadows::OnShadowMaskDraw()
 {
 	sharedShadowMapWritten = globals::state->HasDirectionalShadows();
-}
-
-void VolumetricShadows::DrawDebugSection()
-{
-	Util::DebugSection section;
-	if (!section)
-		return;
-
-	ImGui::Text(T(TKEY("focus_targets"), "Focus shadow targets: %u"), FocusTargetCount());
 }
 
 void VolumetricShadows::DrawSettings()

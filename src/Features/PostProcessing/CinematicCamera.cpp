@@ -169,11 +169,7 @@ namespace CinematicCamera
 
 	Controller::Controller()
 	{
-		settings.Enabled.Bind(CS::SettingRegistry::Declare("PostProcessing.CinematicCamera.Enabled"));
-		settings.Filmback.Bind(CS::SettingRegistry::Declare("PostProcessing.CinematicCamera.Filmback"));
-		settings.Lens.Bind(CS::SettingRegistry::Declare("PostProcessing.CinematicCamera.Lens"));
-		settings.Focus.Bind(CS::SettingRegistry::Declare("PostProcessing.CinematicCamera.Focus"));
-		settings.Exposure.Bind(CS::SettingRegistry::Declare("PostProcessing.CinematicCamera.Exposure"));
+		CS_BIND_SETTINGS("PostProcessing.CinematicCamera", settings, Enabled, Filmback, Lens, Focus, Exposure);
 	}
 
 	void Controller::LoadSettings(json& o_json)

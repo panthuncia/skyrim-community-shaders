@@ -57,7 +57,6 @@ namespace Snapshot::PrecipitationOcclusion
 		bool precipitation = false;  // the sky has a Precipitation
 		bool object = false;         // its current or last precipitation geometry exists
 		bool engineMask = false;     // Main::Precipitation::RenderOcclusion's test
-		bool rainEmitter = false;    // the geometry's particle property has an emitter, which holds the mask's projection
 		MapCameraFixed fixed{};
 		RE::NiPoint3 direction{};  // ComputeProjection's inputs, for DrawnMask
 		float cubeSize = 0.0f;

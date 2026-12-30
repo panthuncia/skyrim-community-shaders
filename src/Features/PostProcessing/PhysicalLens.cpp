@@ -10,9 +10,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(PhysicalLens::Settings,
 
 PhysicalLens::PhysicalLens()
 {
-	settings.Intensity.Bind(CS::SettingRegistry::Declare("PostProcessing.PhysicalLens.Intensity"));
-	settings.ImageEffects.Bind(CS::SettingRegistry::Declare("PostProcessing.PhysicalLens.ImageEffects"));
-	settings.Diffraction.Bind(CS::SettingRegistry::Declare("PostProcessing.PhysicalLens.Diffraction"));
+	CS_BIND_SETTINGS("PostProcessing.PhysicalLens", settings, Intensity, ImageEffects, Diffraction);
 }
 
 void PhysicalLens::SanitizeSettings()

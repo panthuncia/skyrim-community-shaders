@@ -50,7 +50,7 @@ namespace
 
 TreeWind::TreeWind()
 {
-	settings.Enabled.Bind(CS::SettingRegistry::Declare("TreeWind.Enabled"));
+	CS_BIND_SETTINGS("TreeWind", settings, Enabled);
 }
 
 void TreeWind::DrawSettings()

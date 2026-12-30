@@ -24,7 +24,7 @@ public:
 
 	void Setup();
 
-	/** @brief Before the features' Prepass. What it finds for the composite is used when the next revision starts. */
+	/** @brief At every Prepass. What it finds for the composite is used when the next revision starts. */
 	void Prepass();
 
 	/** @brief Whether this frame's medium is composed after the water (SharedData::PostWaterComposite). Stable within a frame. */
@@ -42,9 +42,6 @@ public:
 	/** @brief Whether the shared volume runs for a revision's values. False before Setup. */
 	bool SharedVolumeAt(const RenderGraph::Frame::Inputs& a_in) const;
 
-	bool MediumPublished() const;
-
-	void ClearShaderCache();
 	~ViewAtmospherePasses();
 
 private:

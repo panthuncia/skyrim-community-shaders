@@ -142,7 +142,7 @@ namespace
 
 VRAMBudget::VRAMBudget()
 {
-	settings.ThresholdPercent.Bind(CS::SettingRegistry::Declare("VRAMBudget.ThresholdPercent"));
+	CS_BIND_SETTINGS("VRAMBudget", settings, ThresholdPercent);
 }
 
 void VRAMBudget::DrawSettings()

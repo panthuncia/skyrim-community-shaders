@@ -57,8 +57,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 PhysicalGlare::PhysicalGlare()
 {
-	settings.FFTResolution.Bind(CS::SettingRegistry::Declare("PostProcessing.PhysicalGlare.FFTResolution"));
-	settings.ApertureMode.Bind(CS::SettingRegistry::Declare("PostProcessing.PhysicalGlare.ApertureMode"));
+	CS_BIND_SETTINGS("PostProcessing.PhysicalGlare", settings, FFTResolution, ApertureMode);
 }
 
 void PhysicalGlare::DrawSettings()

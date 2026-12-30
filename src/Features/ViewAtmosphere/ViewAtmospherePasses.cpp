@@ -2,7 +2,6 @@
 #include "Snapshot/FrameCamera.h"
 
 #include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DynamicCubemaps.h"
 #include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
 #include "Features/ExponentialHeightFog.h"
@@ -42,6 +41,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace
@@ -70,74 +70,31 @@ namespace
 
 	struct MediumKey
 	{
-		std::optional<ViewAtmosphereVolume::Inputs> volume;
+		std::optional<ViewAtmosphereVolume::Key> volume;
 
 		bool operator==(const MediumKey&) const = default;
-	};
-
-	struct CompositeInputs
-	{
-		bool fog = false;  // the fog's volumes, else the no-fog volume
-		bool ibl = false;
-		bool cubemap = false;
-		bool skyLut = false;  // Physical Sky's transmittance LUT
-		bool clouds = false;  // a cloud run wrote the clouds' targets
-
-		bool operator==(const CompositeInputs&) const = default;
-	};
-
-	struct CompositeKey
-	{
-		std::shared_ptr<const ComputeProgram> program;
-		FrameAnchors::Texture main, depth;
-		CompositeInputs inputs;
-
-		bool operator==(const CompositeKey&) const = default;
-	};
-
-	/** @brief What the last Prepass found that is no variable yet. */
-	struct CompositeSeen
-	{
-		std::optional<CompositeInputs> inputs;  // empty without the fog and Physical Sky
-		bool sky = false;                       // it would render if its toggle were on
-
-		bool operator==(const CompositeSeen&) const = default;
-	};
-
-	/** @brief Equal when the reload counts are. */
-	struct CompositeProgramKey
-	{
-		std::uint32_t reloads = 0;
-		ComputeProgram::Desc desc;
-
-		bool operator==(const CompositeProgramKey& a_other) const { return reloads == a_other.reloads; }
 	};
 }
 
 struct ViewAtmospherePasses::Impl
 {
-	RenderGraph::Frame::Observed<std::uint32_t> programReloads{ "ViewAtmosphere.CompositeProgram" };
-	std::uint32_t reloads = 0;
-	RenderGraph::Frame::DeclaredProgram<ComputeProgram> program;
+	RenderGraph::Programs::Fixed<ComputeProgram> program;  // the composite's
 
 	org::OwnedDescriptorBinding sampler;
 	std::shared_ptr<org::LatchBlock> latch;
 	std::shared_ptr<RenderGraph::RunGate> gate;
 
-	// Each version is born as no medium: nothing scattered, everything transmitted. The no-fog volume is born as a fog that is off.
-	RenderGraph::Frame::DeclaredTexture3D luminance, transmittance, noFog;
+	// Each version is born as no medium: nothing scattered, everything transmitted.
+	RenderGraph::Frame::DeclaredTexture3D luminance, transmittance;
 	std::unique_ptr<GraphResources::StructuredBuffer> parameters;
 	RenderGraph::Frame::DeclaredClientOf<const MediumKey> medium;
 	ViewAtmosphereVolume volume;
-	RenderGraph::Frame::DeclaredClientOf<const CompositeKey> composite;
-	// Stands in for the clouds' transmittance while the composite reads no clouds.
-	RenderGraph::Frame::DeclaredTexture2D noCloud;
+	RenderGraph::Frame::DeclaredClientOf<const std::monostate> composite;
 
-	RenderGraph::Frame::Observed<CompositeSeen> observed{ "ViewAtmosphere.Composite" };
+	// Whether Physical Sky would render if its toggle were on, as the last Prepass found it.
+	RenderGraph::Frame::Observed<bool> skyRenders{ "ViewAtmosphere.Composite" };
 	std::optional<std::array<std::uint32_t, 2>> pendingGroups;  // for the commit of the same run
 	std::uint64_t compositeFrame = UINT64_MAX;                  // the composite last ran in
-	// Staged by Prepass. The commit clears what the executed registration does not bind.
-	ViewAtmosphere::Parameters frameParameters{};
 	// For the composite, which runs later in the frame with a latch of its own.
 	ViewAtmosphere::Parameters committedParameters{};
 	std::shared_ptr<org::LatchBlock> compositeLatch;
@@ -145,11 +102,7 @@ struct ViewAtmospherePasses::Impl
 	static D3D11_TEXTURE3D_DESC AtlasDesc(const RenderGraph::Frame::Inputs& a_in)
 	{
 		auto desc = VolumeDesc(D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-		const auto& s = globals::features::viewAtmosphere.settings;
-		// For the display. The shaders map the dynamic-resolution region.
-		const auto display = a_in.Get(RenderGraph::Frame::Vars::DisplaySize());
-		const auto layout = ViewAtmosphere::LayoutFor(float2{ static_cast<float>(display.width), static_cast<float>(display.height) }, a_in.Get(s.nearPixelSize),
-			a_in.Get(s.middlePixelSize), a_in.Get(s.distantPixelSize), a_in.Get(s.nearSlices), a_in.Get(s.middleSlices), a_in.Get(s.distantSlices));
+		const auto layout = globals::features::viewAtmosphere.LayoutAt(a_in);
 		desc.Width = layout.atlas.x;
 		desc.Height = layout.atlas.y;
 		desc.Depth = layout.atlas.z;
@@ -169,9 +122,6 @@ struct ViewAtmospherePasses::Impl
 		};
 		luminance = DeclareTexture3D(std::string(kLuminanceId), dependencies, AtlasDesc, published({ 0.0f, 0.0f, 0.0f, 0.0f }), exists());
 		transmittance = DeclareTexture3D(std::string(kTransmittanceId), dependencies, AtlasDesc, published({ 1.0f, 1.0f, 1.0f, 1.0f }), exists());
-		noFog = DeclareTexture3D(
-			"ViewAtmosphere::NoFog", Dependencies{}, [](const Inputs&) { return VolumeDesc(D3D11_BIND_SHADER_RESOURCE); },
-			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Value({ 0.0f, 0.0f, 0.0f, 1.0f }) });
 		CD3D11_BUFFER_DESC bufferDesc(kParametersBytes, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, kParametersBytes);
 		parameters = std::make_unique<GraphResources::StructuredBuffer>(bufferDesc, 1, std::string(kParametersId),
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
@@ -201,28 +151,18 @@ struct ViewAtmospherePasses::Impl
 		a_client.registerResources = [this](org::RenderGraph& a_graph) {
 			luminance->Register(a_graph);
 			transmittance->Register(a_graph);
-			noFog->Register(a_graph);
 			parameters->Register(a_graph);
 			volume.RegisterResources(a_graph);
 		};
 		// The newest registration's commit also runs for an older one that the schedule still holds, so it reads the held one's key.
 		a_client.commit = [this](const FrameAnchors::Point&) {
 			const auto held = medium.Held(Anchor::Prepass);
-			const auto* inputs = held && held->volume ? &*held->volume : nullptr;
-			auto values = frameParameters;
-			volume.Commit(inputs, values);
-			latch->WriteValue(RenderGraph::RunGate::Current(), 0, values);
-			committedParameters = values;
+			const bool shared = held && held->volume && ViewAtmospherePasses::Get().SharedVolumeActive();
+			committedParameters = shared ? volume.Commit() : ViewAtmosphere::Parameters{};
+			latch->WriteValue(RenderGraph::RunGate::Current(), 0, committedParameters);
 		};
 		a_client.executed = [this](const FrameAnchors::Point&) { volume.Executed(); };
-		if (const auto& v = a_key.volume)
-			logger::info(
-				"[ORG] Atmosphere and Fog: the medium with the shared volume for the next revision (shadow map {}, engine shadows {}, terrain {}, "
-				"cloud layer {}, clouds {}, local shadows {}, IBL {}, probes {}, environment {})",
-				v->shadowMap ? "imported" : "none", v->engineShadows ? "imported" : "none", v->terrain.empty() ? "none" : v->terrain,
-				v->cloudLayer.empty() ? "none" : v->cloudLayer, v->clouds, v->localShadows, v->ibl, v->probes, v->environment);
-		else
-			logger::info("[ORG] Atmosphere and Fog: the medium without the shared volume for the next revision (Exponential Height Fog's volumes are the fog)");
+		logger::info("[ORG] Atmosphere and Fog: the medium {} the shared volume for the next revision", a_key.volume ? "with" : "without");
 	}
 
 	RenderGraph::Frame::Dependencies SharedVolumeDependencies() const
@@ -233,33 +173,17 @@ struct ViewAtmospherePasses::Impl
 		return dependencies;
 	}
 
-	/** @brief Needs the composite, since only that applies the medium to what was drawn before it. */
+	/** @brief Whenever the sky renders with both toggles on. The composite then runs too, and applies the medium to what was drawn before it. */
 	bool SharedVolumeAt(const RenderGraph::Frame::Inputs& a_in)
 	{
 		const auto& sky = globals::features::physicalSky;
 		if (!sky.loaded || !a_in.Get(globals::features::viewAtmosphere.settings.enabled) || !a_in.Get(sky.settings.enabled))
 			return false;
-		const auto* seen = observed.Get(a_in);
-		if (!seen || !seen->sky)
-			return false;
-		return CompositeKeyAt(a_in).has_value();
+		const auto* renders = skyRenders.Get(a_in);
+		return renders && *renders;
 	}
 
-	static CompositeSeen SeenNow()
-	{
-		const auto& sky = globals::features::physicalSky;
-		const bool fog = globals::features::exponentialHeightFog.loaded;
-		if (!fog && !sky.loaded)
-			return {};
-		const CompositeInputs inputs{ .fog = fog,
-			.ibl = globals::features::ibl.loaded,
-			.cubemap = fog && globals::features::dynamicCubemaps.loaded,
-			.skyLut = sky.loaded,
-			.clouds = VolumetricCloudsPasses::OutputsWritten() };
-		return { inputs, sky.loaded && sky.RendersWhenEnabled() };
-	}
-
-	ComputeProgram::Desc CompositeDesc() const
+	static ComputeProgram::Desc CompositeDesc()
 	{
 		std::vector<std::pair<std::string, std::string>> defines;
 		if (globals::features::physicalSky.loaded)
@@ -276,38 +200,27 @@ struct ViewAtmospherePasses::Impl
 		return { .source = kCompositeShader, .constantWords = kCompositeWords, .defines = RenderGraph::AnchorPasses::Defines(defines) };
 	}
 
-	void DeclareCompositeProgram()
+	void MakeComposite(FrameAnchors::ClientDesc& a_client)
 	{
-		using namespace RenderGraph::Frame;
-		program = DeclareProgram(
-			"ViewAtmosphere::Composite", DependsOn(programReloads.Var()),
-			[this](const Inputs& a_in) {
-				const auto* count = programReloads.Get(a_in);
-				CompositeProgramKey key{ count ? *count : 0u, CompositeDesc() };
-				RenderGraph::Programs::ResolveDefines(key.desc);
-				return key;
-			},
-			[](const CompositeProgramKey& a_key) { return RenderGraph::Programs::Load(a_key.desc); });
-	}
-
-	void MakeComposite(const CompositeKey& a_key, FrameAnchors::ClientDesc& a_client)
-	{
-		const auto fogVolume = [&](std::string_view a_id) { return a_key.inputs.fog ? Bind::Published(a_id) : Bind::Srv(*noFog); };
-		const auto& inputs = a_key.inputs;
-		const auto null = Bind::Handle(DCLF::GpuTextures::Get().NullIndex());
-		const auto cloud = [&](std::string_view a_id) { return inputs.clouds ? Bind::Published(a_id) : null; };
+		const auto main = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMAIN));
+		const auto depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN));
+		if (!main || !depth)
+			Fatal("kMAIN or its depth could not be imported for the post-water composite");
+		const auto when = [](bool a_loaded, std::string_view a_id) { return a_loaded ? Bind::Published(a_id) : Bind::Unused(); };
+		const bool fog = globals::features::exponentialHeightFog.loaded;
+		const bool ibl = globals::features::ibl.loaded;
+		const bool sky = globals::features::physicalSky.loaded;
 		RenderGraph::AnchorPasses::Builder builder(Anchor::EngineDraws, kCompositeClientId, 0, compositeLatch, gate);
 		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "dispatch",
-			.program = a_key.program,
-			.bindings = { Bind::Shared(), Bind::Handle(sampler.Index()), Bind::Srv(a_key.depth), Bind::Uav(a_key.main), Bind::Published(kLuminanceId),
+			.program = program.Get(),
+			.bindings = { Bind::Shared(), Bind::Handle(sampler.Index()), Bind::Srv(depth), Bind::Uav(main), Bind::Published(kLuminanceId),
 				Bind::Published(kTransmittanceId), Bind::Published(kParametersId),
-				Bind::Constants(0), fogVolume(ExponentialHeightFogPasses::kNearIntegratedId),
-				fogVolume(ExponentialHeightFogPasses::kFarIntegratedId), inputs.ibl ? Bind::Published(IBLPasses::kEnvId) : Bind::Unused(),
-				inputs.ibl ? Bind::Published(IBLPasses::kSkyId) : Bind::Unused(), inputs.cubemap ? Bind::Published(DynamicCubemapsPasses::kEnvBC6HId) : Bind::Unused(),
-				// Physical Sky's: the filtered cloud targets, not the reprojected ones.
-				cloud(VolumetricCloudsPasses::kVolAuxId), inputs.skyLut ? Bind::Published(PhysicalSkyPasses::kTransmittanceLutId) : null,
-				inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kVolTrId) : Bind::Srv(*noCloud), cloud(VolumetricCloudsPasses::kVolLumId),
-				cloud(VolumetricCloudsPasses::kLightningChannelsId) },
+				Bind::Constants(0), when(fog, ExponentialHeightFogPasses::kNearIntegratedId), when(fog, ExponentialHeightFogPasses::kFarIntegratedId),
+				when(ibl, IBLPasses::kEnvId), when(ibl, IBLPasses::kSkyId),
+				when(fog && globals::features::dynamicCubemaps.loaded, DynamicCubemapsPasses::kEnvBC6HId),
+				// Physical Sky's: the filtered cloud targets, not the reprojected ones. The shader reads them only once a cloud run wrote them.
+				when(sky, VolumetricCloudsPasses::kVolAuxId), when(sky, PhysicalSkyPasses::kTransmittanceLutId), when(sky, VolumetricCloudsPasses::kVolTrId),
+				when(sky, VolumetricCloudsPasses::kVolLumId), when(sky, VolumetricCloudsPasses::kLightningChannelsId) },
 			.gate = 0u });
 		a_client.id = kCompositeClientId;
 		a_client.sharedConstants = builder.ReadsSharedConstants();
@@ -318,50 +231,19 @@ struct ViewAtmospherePasses::Impl
 			gate->OpenDispatch(0, (*pendingGroups)[0], (*pendingGroups)[1]);
 			compositeLatch->WriteValue(RenderGraph::RunGate::Current(), 0, committedParameters);
 		};
-		a_client.registerResources = [this](org::RenderGraph& a_graph) { noCloud->Register(a_graph); };
-		// Every registration commits the same run, so the older one composes until the revision with the new one is adopted.
-		logger::info("[ORG] Atmosphere and Fog: a post-water composite for the next revision (fog {}, IBL {}, cubemap {}, Physical Sky {}, clouds {})",
-			inputs.fog, inputs.ibl, inputs.cubemap, inputs.skyLut, inputs.clouds);
-	}
-
-	void MakeCompositeResources()
-	{
-		using namespace RenderGraph::Frame;
-		noCloud = DeclareTexture2D(
-			"ViewAtmosphere::NoCloud", Dependencies{},
-			[](const Inputs&) { return CD3D11_TEXTURE2D_DESC(DXGI_FORMAT_R16G16B16A16_FLOAT, 1, 1, 1, 1); },
-			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Value({ 1.0f, 1.0f, 1.0f, 1.0f }) });
 	}
 
 	RenderGraph::Frame::Dependencies CompositeDependencies() const
 	{
-		using namespace RenderGraph::Frame;
-		const auto& fog = globals::features::exponentialHeightFog.settings;
-		const auto& sky = globals::features::physicalSky.settings;
-		return DependsOn(fog.enabled, sky.enabled, sky.enableVolumetricClouds, observed.Var(), programReloads.Var());
+		return RenderGraph::Frame::DependsOn(globals::features::exponentialHeightFog.settings.enabled, globals::features::physicalSky.settings.enabled, skyRenders.Var());
 	}
 
-	/** @brief On while the fog is on or Physical Sky renders. */
-	std::optional<CompositeKey> CompositeKeyAt(const RenderGraph::Frame::Inputs& a_in)
+	/** @brief While the fog is on or Physical Sky renders. */
+	bool CompositeAt(const RenderGraph::Frame::Inputs& a_in) const
 	{
 		const auto& fog = globals::features::exponentialHeightFog;
-		const auto& physicalSky = globals::features::physicalSky;
-		const auto* seen = observed.Get(a_in);
-		if (!seen || !seen->inputs || !program)
-			return std::nullopt;
-		const bool fogOn = fog.loaded && a_in.Get(fog.settings.enabled);
-		const bool skyOn = physicalSky.loaded && seen->sky && a_in.Get(physicalSky.settings.enabled);
-		if (!fogOn && !skyOn)
-			return std::nullopt;
-		// kMAIN and its depth are slots that never change.
-		CompositeKey key{ program.For(a_in), FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMAIN)),
-			FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN)), *seen->inputs };
-		if (!key.main || !key.depth)
-			Fatal("kMAIN or its depth could not be imported for the post-water composite");
-		// The clouds' targets are one texel in a revision with the clouds off, and nothing wrote that version.
-		if (!skyOn || !a_in.Get(physicalSky.settings.enableVolumetricClouds))
-			key.inputs.clouds = false;
-		return key;
+		const auto* renders = skyRenders.Get(a_in);
+		return renders && ((fog.loaded && a_in.Get(fog.settings.enabled)) || (*renders && a_in.Get(globals::features::physicalSky.settings.enabled)));
 	}
 
 	void DeclareClients()
@@ -383,13 +265,14 @@ struct ViewAtmospherePasses::Impl
 				MakeMediumClient(a_key, a_client);
 				return std::make_shared<const MediumKey>(a_key);
 			});
-		composite = RenderGraph::Frame::DeclareClient<CompositeKey, const CompositeKey>(
-			kCompositeClientId, CompositeDependencies(), [this](const Inputs& a_in) { return CompositeKeyAt(a_in); },
-			[this](const CompositeKey& a_key, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const CompositeKey> {
-				MakeComposite(a_key, a_client);
-				return std::make_shared<const CompositeKey>(a_key);
+		composite = RenderGraph::Frame::DeclareClient<std::monostate, const std::monostate>(
+			kCompositeClientId, CompositeDependencies(),
+			[this](const Inputs& a_in) { return CompositeAt(a_in) ? std::optional(std::monostate{}) : std::nullopt; },
+			[this](const std::monostate&, FrameAnchors::ClientDesc& a_client) {
+				MakeComposite(a_client);
+				return std::make_shared<const std::monostate>();
 			},
-			[](const CompositeKey&, const CompositeKey&) {
+			[](const std::monostate&, const std::monostate&) {
 				logger::info("[ORG] Atmosphere and Fog: a post-water composite switches in with the revision adopted at frame {}; PostWaterComposite is on",
 					RenderGraph::FrameClock::BeginFrame());
 			});
@@ -413,10 +296,8 @@ void ViewAtmospherePasses::Setup()
 	// DCLF's draws read the published ids from their first frame on.
 	state->MakeMedium();
 	// The composite needs the fog or Physical Sky.
-	if (globals::features::exponentialHeightFog.loaded || globals::features::physicalSky.loaded) {
-		state->MakeCompositeResources();
-		state->DeclareCompositeProgram();
-	}
+	if (globals::features::exponentialHeightFog.loaded || globals::features::physicalSky.loaded)
+		state->program = RenderGraph::Programs::Queue("ViewAtmosphere", Impl::CompositeDesc());
 	state->DeclareClients();
 	impl = std::move(state);
 }
@@ -425,10 +306,8 @@ void ViewAtmospherePasses::Prepass()
 {
 	if (!impl)
 		return;
-	// Noted every frame, so the registration that switches the shared volume on binds its inputs.
-	impl->volume.Observe();
-	impl->frameParameters = SharedVolumeActive() ? impl->volume.Stage() : ViewAtmosphere::Parameters{};
-	impl->observed.Observe(Impl::SeenNow());
+	const auto& sky = globals::features::physicalSky;
+	impl->skyRenders.Observe(sky.loaded && sky.RendersWhenEnabled());
 }
 
 bool ViewAtmospherePasses::CompositeActive() const
@@ -481,16 +360,4 @@ RenderGraph::Frame::Dependencies ViewAtmospherePasses::SharedVolumeDependencies(
 bool ViewAtmospherePasses::SharedVolumeAt(const RenderGraph::Frame::Inputs& a_in) const
 {
 	return impl && impl->SharedVolumeAt(a_in);
-}
-
-bool ViewAtmospherePasses::MediumPublished() const
-{
-	return impl != nullptr;
-}
-
-void ViewAtmospherePasses::ClearShaderCache()
-{
-	// The registered composite keeps composing until the new program is built and adopted.
-	if (impl)
-		impl->programReloads.Observe(++impl->reloads);
 }

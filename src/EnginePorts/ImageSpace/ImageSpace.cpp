@@ -13,7 +13,6 @@
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/TonemapAnchor.h"
 #include "Features/ViewAtmosphere.h"
-#include "Features/VolumetricLighting/VolumetricLightingPasses.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -200,8 +199,6 @@ namespace RenderGraph::Engine::ImageSpace
 	void WorldPostProcess(std::uint32_t a_target)
 	{
 		CheckOtherPluginsHooksOnce();
-		// As in Main::Draw, VL's render comes before RenderPostProcess, which reads its results.
-		VolumetricLightingPasses::Get().RenderNative();
 		NativePost::ReadB();
 		NativePost::RunNativeBody(a_target);
 	}

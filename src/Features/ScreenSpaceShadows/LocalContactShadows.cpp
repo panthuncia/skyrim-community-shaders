@@ -1,13 +1,11 @@
 
 #include "LocalContactShadows.h"
 
-#include "Features/DrawcallLimitFix.h"
 #include "Features/LightLimitFix.h"
 #include "Features/ScreenSpaceShadows.h"
-#include "Features/ScreenSpaceShadows/PrepassDepth.h"
 #include "Features/TerrainBlending.h"
-#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Globals.h"
+#include "SceneDepth.h"
 #include "Utils/Game.h"
 
 #include "RenderGraph/AnchorPasses.h"
@@ -68,14 +66,6 @@ namespace
 		return globals::features::lightLimitFix.loaded && a_in.Get(globals::features::screenSpaceShadows.localContact.LocalContactEnable);
 	}
 
-	/** @brief What the client is made for. */
-	struct Shape
-	{
-		ScreenSpaceShadowsDetail::DepthSource depth;
-
-		bool operator==(const Shape&) const = default;
-	};
-
 	/** @brief Made at setup and kept. */
 	struct Fixed
 	{
@@ -106,20 +96,18 @@ namespace
 		gate.OpenDispatch(kBlur, (halfWidth + 7) / 8, (halfHeight + 7) / 8);
 	}
 
-	/** @brief The registration for a new shape, when a revision starts. */
-	bool MakeClient(const std::shared_ptr<const Fixed>& a_fixed, const Shape& a_shape, FrameAnchors::ClientDesc& a_client)
+	/** @brief The registration for a new scene depth, when a revision starts. */
+	bool MakeClient(const std::shared_ptr<const Fixed>& a_fixed, const RenderGraph::AnchorPasses::Bind& a_depth, FrameAnchors::ClientDesc& a_client)
 	{
 		using namespace RenderGraph::AnchorPasses;
-		const auto depth = a_shape.depth.resource ? Bind::Srv(a_shape.depth.resource) : Bind::Published(a_shape.depth.published);
-
 		Builder builder(FrameAnchors::Anchor::Prepass, kClientId, kOrder, a_fixed->latch, a_fixed->gate);
 		builder.Add(Dispatch{ .name = "trace",
 			.program = a_fixed->trace.Get(),
-			.bindings = { Bind::Shared(), Bind::Latch(0), depth, Bind::Unused(), Bind::Uav(*a_fixed->traced) },
+			.bindings = { Bind::Shared(), Bind::Latch(0), a_depth, Bind::Unused(), Bind::Uav(*a_fixed->traced) },
 			.gate = kTrace });
 		builder.Add(Dispatch{ .name = "blur",
 			.program = a_fixed->blur.Get(),
-			.bindings = { Bind::Shared(), Bind::Latch(0), depth, Bind::Srv(*a_fixed->traced), Bind::Uav(*a_fixed->result) },
+			.bindings = { Bind::Shared(), Bind::Latch(0), a_depth, Bind::Srv(*a_fixed->traced), Bind::Uav(*a_fixed->result) },
 			.gate = kBlur });
 
 		a_client.id = kClientId;
@@ -130,7 +118,7 @@ namespace
 			a_fixed->traced->Register(a_graph);
 		};
 		a_client.commit = [a_fixed](const FrameAnchors::Point&) { Commit(*a_fixed); };
-		logger::info("[ORG] Local contact shadows: a client for the next revision (depth from {})", ScreenSpaceShadowsDetail::DepthLabel(a_shape.depth));
+		logger::info("[ORG] Local contact shadows: a client for the next revision");
 		return true;
 	}
 }
@@ -175,16 +163,13 @@ void LocalContactShadows::Setup()
 
 	auto made = std::make_unique<Impl>();
 	made->fixed = fixed;
-	made->client = DeclareClient<Shape>(
-		kClientId, DependsOn(enable, globals::features::terrainBlending.settings.Enabled, DrawcallLimitFix::PipelineDependency()),
-		[](const Inputs& a_in) -> std::optional<Shape> {
+	made->client = DeclareClient<RenderGraph::AnchorPasses::Bind>(
+		kClientId, SceneDepth::PrepassDependencies(DependsOn(enable)),
+		[](const Inputs& a_in) -> std::optional<RenderGraph::AnchorPasses::Bind> {
 			if (!Traced(a_in))
 				return std::nullopt;
-			Shape shape{ .depth = ScreenSpaceShadowsDetail::DepthFor(a_in) };
-			if (!shape.depth)
-				Fatal("the z-prepass copy has no slot");
-			return shape;
+			return SceneDepth::PrepassBind(a_in);
 		},
-		[shared = std::shared_ptr<const Fixed>(fixed)](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return MakeClient(shared, a_shape, a_client); });
+		[shared = std::shared_ptr<const Fixed>(fixed)](const RenderGraph::AnchorPasses::Bind& a_depth, FrameAnchors::ClientDesc& a_client) { return MakeClient(shared, a_depth, a_client); });
 	impl = std::move(made);
 }

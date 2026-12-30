@@ -240,7 +240,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 GrassCollision::GrassCollision()
 {
-	settings.EnableGrassCollision.Bind(CS::SettingRegistry::Declare("GrassCollision.EnableGrassCollision"));
+	CS_BIND_SETTINGS("GrassCollision", settings, EnableGrassCollision);
 }
 
 void GrassCollision::DrawSettings()

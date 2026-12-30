@@ -1,11 +1,8 @@
 #include "ScreenSpaceShadowsPasses.h"
 #include "RenderGraph/Fatal.h"
 
-#include "Features/DrawcallLimitFix.h"
 #include "Features/ScreenSpaceShadows.h"
-#include "Features/ScreenSpaceShadows/PrepassDepth.h"
 #include "Features/TerrainBlending.h"
-#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
@@ -16,6 +13,7 @@
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "SceneDepth.h"
 #include "Utils/Game.h"
 
 #include <Render/LatchBlock.h>
@@ -31,10 +29,6 @@ namespace
 	constexpr std::uint32_t kMaxDispatches = ScreenSpaceShadows::Dispatches::kMax;
 	// After the dispatches' entries. Every commit opens it.
 	constexpr std::uint32_t kClearEntry = kMaxDispatches;
-
-	using ScreenSpaceShadowsDetail::DepthFor;
-	using ScreenSpaceShadowsDetail::DepthLabel;
-	using ScreenSpaceShadowsDetail::DepthSource;
 
 	// In RAYMARCH_RESOURCES order.
 	struct RaymarchBlock
@@ -57,16 +51,11 @@ namespace
 			float2{ static_cast<float>(render.width), static_cast<float>(render.height) });
 	}
 
-	FrameAnchors::Texture PrepassCopy()
-	{
-		return FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
-	}
-
 	/** @brief A disabled feature keeps the clear, since readers Load t45 by pixel. */
 	struct Shape
 	{
 		std::shared_ptr<const ComputeProgram> program;  // null while disabled: no raymarch
-		DepthSource depth;
+		RenderGraph::AnchorPasses::Bind depth;
 
 		bool operator==(const Shape&) const = default;
 	};
@@ -91,7 +80,7 @@ namespace
 		if (a_shape.program)
 			builder.Add(Dispatch{ .name = "raymarch",
 				.program = a_shape.program,
-				.bindings = { a_shape.depth.resource ? Bind::Srv(a_shape.depth.resource) : Bind::Published(a_shape.depth.published), Bind::Uav(*a_fixed->output),
+				.bindings = { a_shape.depth, Bind::Uav(*a_fixed->output),
 					Bind::Handle(a_fixed->sampler.Index()), Bind::Constants(0, sizeof(RaymarchEntry)) },
 				.gate = 0,
 				.steps = kMaxDispatches });
@@ -111,24 +100,8 @@ namespace
 			for (std::uint32_t i = 0; i < dispatches.count; ++i)
 				a_fixed->gate->OpenDispatch(i, dispatches.groups[i][0], dispatches.groups[i][1], dispatches.groups[i][2]);
 		};
-		logger::info("[ORG] Screen Space Shadows: a client for the next revision ({}, depth from {})",
-			raymarch ? "on" : "off, clear only", DepthLabel(a_shape.depth));
+		logger::info("[ORG] Screen Space Shadows: a client for the next revision ({})", raymarch ? "on" : "off, clear only");
 		return true;
-	}
-}
-
-namespace ScreenSpaceShadowsDetail
-{
-	DepthSource DepthFor(const RenderGraph::Frame::Inputs& a_in)
-	{
-		if (TerrainBlendingPasses::BlendsDepthIn(a_in))
-			return { nullptr, TerrainBlendingPasses::kBlendedDepthId };
-		return { PrepassCopy(), {} };
-	}
-
-	const char* DepthLabel(const DepthSource& a_depth)
-	{
-		return a_depth.published.empty() ? "the z-prepass copy" : "Terrain Blending's graph texture";
 	}
 }
 
@@ -147,7 +120,6 @@ try {
 		return;
 	using namespace RenderGraph::Frame;
 	const auto& bend = globals::features::screenSpaceShadows.bendSettings;
-	const auto& terrainEnabled = globals::features::terrainBlending.settings.Enabled;
 	auto fixed = std::make_shared<Fixed>();
 	// Point, border white, since beyond the screen is far depth with no shadow.
 	fixed->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::PointBorderWhite);
@@ -158,8 +130,6 @@ try {
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 	fixed->latch = RenderGraph::MakeLatch("cs.screen-space-shadows.latch", static_cast<std::uint32_t>(sizeof(RaymarchLatchData)));
 	fixed->gate = RenderGraph::RunGate::Create("cs.screen-space-shadows.dispatches", kMaxDispatches + 1);
-	if (!PrepassCopy())
-		Fatal("the z-prepass copy has no slot");
 	auto made = std::make_unique<Impl>();
 	// Built on the programs lane, before the revision that needs them starts.
 	made->program = DeclareProgram(
@@ -174,21 +144,21 @@ try {
 			return RenderGraph::Programs::Load(desc);
 		});
 	made->client = DeclareClient<Shape>(
-		kClientId, DependsOn(bend.Enable, bend.SampleCount, Vars::RenderSize(), terrainEnabled, DrawcallLimitFix::PipelineDependency()),
+		kClientId, SceneDepth::PrepassDependencies(DependsOn(bend.Enable, bend.SampleCount, Vars::RenderSize())),
 		[self = made.get()](const Inputs& a_in) -> std::optional<Shape> {
 			Shape shape;
 			if (a_in.Get(globals::features::screenSpaceShadows.bendSettings.Enable))
 				shape.program = self->program.For(a_in);
-			shape.depth = DepthFor(a_in);
+			shape.depth = SceneDepth::PrepassBind(a_in);
 			return shape;
 		},
 		[fixed](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return MakeClient(fixed, a_shape, a_client); });
 	PublishedResources::Publish(*fixed->output);
 	impl = std::move(made);
 	logger::info(
-		"[ORG] Screen Space Shadows runs on the render graph ({} samples, depth from {}); its texture, program and client follow "
+		"[ORG] Screen Space Shadows runs on the render graph ({} samples); its texture, program and client follow "
 		"the frame revisions",
-		SampleCountFor(Inputs(nullptr)), DepthLabel(DepthFor(Inputs(nullptr))));
+		SampleCountFor(Inputs(nullptr)));
 } catch (const std::exception& e) {
 	Fatal(std::format("its setup threw ({})", e.what()));
 }

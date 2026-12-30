@@ -195,12 +195,10 @@ float DirectVisibility(float3 position, float terrainBlur, out float fogVisibili
 {
 	float visibility = 1.0;
 #	ifdef TERRAIN_SHADOWS
-	if (ViewAtmosphere::Data[0].flags.z & 256u)
-		visibility *= TerrainShadows::GetTerrainShadow(position + FrameBuffer::CameraPosAdjust.xyz, LinearSampler, terrainBlur);
+	visibility *= TerrainShadows::GetTerrainShadow(position + FrameBuffer::CameraPosAdjust.xyz, LinearSampler, terrainBlur);
 #	endif
 #	ifdef CLOUD_SHADOWS
-	if (ViewAtmosphere::Data[0].flags.z & 512u)
-		visibility *= CloudShadows::GetCloudShadowMult(position, LinearSampler);
+	visibility *= CloudShadows::GetCloudShadowMult(position, LinearSampler);
 #	endif
 	const float cloudVisibility = PhysSky::SampleCloudTransmittance(position + FrameBuffer::CameraPosAdjust.xyz, LinearSampler, true).x;
 	fogVisibility = saturate(visibility * (SharedData::physSkyData.directionalLightEnabled ? cloudVisibility : 1.0));

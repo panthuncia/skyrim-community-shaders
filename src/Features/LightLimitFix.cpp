@@ -69,11 +69,8 @@ static int FindOptionIndex(const std::array<uint32_t, N>& a_options, uint32_t a_
 
 LightLimitFix::LightLimitFix()
 {
-	settings.EnableParticleLights.Bind(CS::SettingRegistry::Declare("LightLimitFix.EnableParticleLights"));
-	settings.EnableParticleLightsCulling.Bind(CS::SettingRegistry::Declare("LightLimitFix.EnableParticleLightsCulling"));
-	settings.EnableLocalShadows.Bind(CS::SettingRegistry::Declare("LightLimitFix.EnableLocalShadows"));
-	settings.LocalShadowSlots.Bind(CS::SettingRegistry::Declare("LightLimitFix.LocalShadowSlots"));
-	settings.LocalShadowResolution.Bind(CS::SettingRegistry::Declare("LightLimitFix.LocalShadowResolution"));
+	CS_BIND_SETTINGS("LightLimitFix", settings, EnableParticleLights, EnableParticleLightsCulling, EnableLocalShadows, LocalShadowSlots,
+		LocalShadowResolution);
 }
 
 uint32_t LightLimitFix::LocalShadowResolutionFor(uint32_t a_setting, uint32_t a_engineResolution)

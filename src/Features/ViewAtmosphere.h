@@ -7,6 +7,11 @@
 #include <array>
 #include <cstdint>
 
+namespace RenderGraph::Frame
+{
+	class Inputs;
+}
+
 class ViewAtmosphere : public Feature
 {
 public:
@@ -29,25 +34,25 @@ public:
 	/** @brief Restores shared volume quality defaults. */
 	void RestoreDefaultSettings() override;
 	void SetupResources() override;
-	/** @brief FeatureData's block. Its layout is fixed. */
+	/** @brief FeatureData's block. Its layout is fixed. AtmosphereGpuBlock fills every member. */
 	struct alignas(16) GpuSettings
 	{
-		uint enabled = 1;
-		uint nearPixelSize = 16;
-		uint nearSlices = 64;
-		uint middlePixelSize = 64;
-		uint middleSlices = 32;
-		uint distantPixelSize = 32;
-		uint distantSlices = 64;
-		uint historyMissSamples = 4;
-		float nearRange = 8000.0f;
-		float localRange = 60000.0f;
-		float historyWeight = 0.96f;
-		float sampleJitter = 0.0f;
-		float shadowBias = 0.002f;
-		float depthDistribution = 8.0f;
-		float lookupJitter = 1.0f;
-		float padding = 0.0f;
+		uint enabled;
+		uint nearPixelSize;
+		uint nearSlices;
+		uint middlePixelSize;
+		uint middleSlices;
+		uint distantPixelSize;
+		uint distantSlices;
+		uint historyMissSamples;
+		float nearRange;
+		float localRange;
+		float historyWeight;
+		float sampleJitter;
+		float shadowBias;
+		float depthDistribution;
+		float lookupJitter;
+		float padding;
 	};
 	STATIC_ASSERT_ALIGNAS_16(GpuSettings);
 	static_assert(sizeof(GpuSettings) == 64);
@@ -81,9 +86,8 @@ public:
 		DirectX::XMUINT4 atlas;
 	};
 
-	/** @brief For a screen size, at most 8 M texels. Clamps the settings. */
-	static AtlasLayout LayoutFor(float2 a_screen, std::uint32_t a_nearPixels, std::uint32_t a_middlePixels, std::uint32_t a_distantPixels,
-		std::uint32_t a_nearSlices, std::uint32_t a_middleSlices, std::uint32_t a_distantSlices);
+	/** @brief For a revision's display size and settings, at most 8 M texels. Clamps the settings. */
+	AtlasLayout LayoutAt(const RenderGraph::Frame::Inputs& a_in) const;
 
 	/** @brief As in Common/ViewAtmosphere.hlsli. */
 	struct Grid
@@ -104,28 +108,17 @@ public:
 	STATIC_ASSERT_ALIGNAS_16(Parameters);
 	static_assert(sizeof(Grid) == 48 && sizeof(Parameters) == 256);
 
-	/** @brief The bits of flags.z: what the inject pass reads this frame. */
-	struct InputFlags
+	/** @brief The bits of flags.z that ExponentialHeightFog::VolumetricFogInput's light inputs leave free. */
+	enum MediumInput : std::uint32_t
 	{
-		bool directionalShadow = false;  // 1
-		bool ibl = false;                // 4
-		bool probes = false;             // 8
-		bool localLights = false;        // 32
-		bool localShadows = false;       // 64
-		bool engineShadows = false;      // 128
-		bool terrain = false;            // 256
-		bool cloudLayer = false;         // 512
-		bool environment = false;        // 1024
-
-		std::uint32_t Bits() const;
+		kTerrainShadows = 256u,  // only for the histories: the shaders ask SharedData
+		kEnvironment = 1024u,    // Dynamic Cubemaps' environment
 	};
-	/** @brief The bits whose change resets the history: the directional shadow, terrain and cloud layer. */
-	static constexpr std::uint32_t kShadowInputBits = 1u | 256u | 512u;
 
 	/** @brief With the weight of a continuous history in history.x. flags.z is left zero. */
 	Parameters ParametersFor(const AtlasLayout& a_layout, bool a_useFog) const;
 
-	/** @brief Before the features' Prepass, where the fog and Physical Sky ask IsPrepared. */
+	/** @brief At every Prepass: notes what the next revision's clients depend on. */
 	void Prepare();
 	/** @brief Reports whether post-water composition is available for the active media. */
 	bool CompositeEnabled() const;
@@ -133,14 +126,8 @@ public:
 	std::uint32_t CompositeState() const;
 	/** @brief Composes the finished medium once after water and before transparency. */
 	void CompositeAfterWater();
-	/** @brief After the ReflectionsPrepass anchor. */
-	void ObserveReflection();
 	/** @brief The block Reflection.cs.hlsl reads, with flags.w = 1. */
-	static std::array<std::uint32_t, 64> ReflectionParameters(bool a_useFog, const InputFlags& a_inputs);
-	void ClearShaderCache() override;
+	static std::array<std::uint32_t, 64> ReflectionParameters(bool a_useFog, std::uint32_t a_inputs);
 	/** @brief Whether the shared volume replaces the fog's volumes and the AP shadow this frame. */
-	bool IsPrepared() const { return prepared; }
-
-private:
-	bool prepared = false;
+	bool IsPrepared() const;
 };

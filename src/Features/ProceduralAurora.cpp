@@ -42,7 +42,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 ProceduralAurora::ProceduralAurora()
 {
-	settings.Enabled.Bind(CS::SettingRegistry::Declare("ProceduralAurora.Enabled"));
+	CS_BIND_SETTINGS("ProceduralAurora", settings, Enabled);
 }
 
 namespace

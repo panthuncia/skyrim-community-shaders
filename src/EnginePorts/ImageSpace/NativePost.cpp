@@ -918,7 +918,6 @@ namespace RenderGraph::Engine::ImageSpace
 				f.slots &= static_cast<std::uint8_t>(~PostChain::kDepthOfFieldSlot);
 			if (f.eof && PostChain::RefractionDrawn())
 				f.slots |= 1u << Slot::kRefraction;
-			f.volumetric = VolumetricLightingPasses::NativeActive();
 			f.vlColour = VolumetricLightingPasses::NativeColour();
 			const auto& frustum = MainCamera().frustum;
 			f.cameraNear = frustum.fNear;
@@ -1116,10 +1115,10 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			ZoneScopedN("CS.PostNative.Body");
 			auto& r = R();
-			if (r.frame.volumetric) {
-				VolumetricLightingPasses::Get().ApplyNative();
-				r.frame.volumetric = VolumetricLightingPasses::NativeDrawn();
-				r.frame.vlParity = VolumetricLightingPasses::NativeParity();
+			if (r.frame.readB) {
+				const auto vl = VolumetricLightingPasses::Get().Run();
+				r.frame.volumetric = vl.drawn;
+				r.frame.vlParity = vl.parity;
 			}
 			// The flares and the composites run in one batch.
 			EnterScope();

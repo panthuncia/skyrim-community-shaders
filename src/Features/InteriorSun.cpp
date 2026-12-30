@@ -42,17 +42,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 InteriorSun::InteriorSun()
 {
-	const auto bind = [](auto& a_setting, std::string_view a_name) { a_setting.Bind(CS::SettingRegistry::Declare(fmt::format("InteriorSun.{}", a_name))); };
-	bind(settings.ForceDoubleSidedRendering, "ForceDoubleSidedRendering");
-	bind(settings.InteriorShadowDistance, "InteriorShadowDistance");
-	bind(settings.WindowShadows, "WindowShadows");
-	bind(settings.DetectOpenings, "DetectOpenings");
-	bind(settings.TraceOpeningRims, "TraceOpeningRims");
-	bind(settings.StabilizeShadows, "StabilizeShadows");
-	bind(settings.MinimumOpeningWidth, "MinimumOpeningWidth");
-	bind(settings.MaximumOpeningWidth, "MaximumOpeningWidth");
-	bind(settings.MinimumDepthDrop, "MinimumDepthDrop");
-	bind(settings.MinimumRimCoverage, "MinimumRimCoverage");
+	CS_BIND_SETTINGS("InteriorSun", settings, ForceDoubleSidedRendering, InteriorShadowDistance, WindowShadows, DetectOpenings, TraceOpeningRims,
+		StabilizeShadows, MinimumOpeningWidth, MaximumOpeningWidth, MinimumDepthDrop, MinimumRimCoverage);
 }
 
 void InteriorSun::DrawSettings()

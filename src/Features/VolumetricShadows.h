@@ -32,9 +32,6 @@ public:
 	 */
 	bool sharedShadowMapWritten = false;
 
-	/** @brief Draws the ImGui settings panel for volumetric shadows. */
-	virtual bool HasDebugSection() const override { return true; }
-	virtual void DrawDebugSection() override;
 	virtual void SetupResources() override;
 
 	/** @brief At the sun's shadow mask draw. */

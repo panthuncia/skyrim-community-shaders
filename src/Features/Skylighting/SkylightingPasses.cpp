@@ -47,31 +47,11 @@ namespace
 		bool operator==(const Imports&) const = default;
 	};
 
-	/** @brief As UpdateProbesShadows in UpdateProbesCS.hlsl: float4 rows, tightly packed. */
-	struct Shadows
-	{
-		float shadowProj[32];   // column_major, as stored
-		float4 splitDistances;  // end xy, start zw
-	};
-	static_assert(sizeof(Shadows) == 9 * 16);
-
-	/** @brief The sun's shadow projections and splits. Zero without shadow maps. */
-	Shadows MakeShadows(const Skylighting& a_feature)
-	{
-		Shadows shadows{};
-		if (const auto& sun = Deferred::Sun(); a_feature.sunMaskDrawn && sun.lit) {
-			const auto& light = sun.light;
-			std::memcpy(shadows.shadowProj, &light.ShadowProj, sizeof(shadows.shadowProj));
-			shadows.splitDistances = float4{ light.EndSplitDistances.x, light.EndSplitDistances.y, light.StartSplitDistances.x, light.StartSplitDistances.y };
-		}
-		return shadows;
-	}
-
 	/** @brief What one run does. */
 	struct ProbeRun
 	{
-		bool zenith = false;             // the frame's map is the zenith capture, which is copied before the update
-		std::optional<Shadows> shadows;  // on a frame that updates the probes
+		bool zenith = false;                                          // the frame's map is the zenith capture, which is copied before the update
+		std::optional<Deferred::DirectionalShadowLightData> shadows;  // on a frame that updates the probes
 	};
 
 	// In list order.
@@ -171,7 +151,7 @@ void SkylightingPasses::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2
 	next->groups = { Util::DivideRoundUp(dims[0], 8u), Util::DivideRoundUp(dims[1], 8u), dims[2] };
 	next->program = RenderGraph::Programs::Queue("Skylighting", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<UpdateProbesBlock>() });
 	next->sampler = ShaderBindings::CreateSampler({ .compareEnable = true, .compareOp = rhi::CompareOp::LessEqual, .reduction = rhi::ReductionMode::Comparison });
-	next->latch = RenderGraph::MakeLatch("cs.skylighting.latch", static_cast<std::uint32_t>(sizeof(Shadows)));
+	next->latch = RenderGraph::MakeLatch("cs.skylighting.latch", static_cast<std::uint32_t>(sizeof(Deferred::DirectionalShadowLightData)));
 	next->gate = RenderGraph::RunGate::Create("cs.skylighting.gate", kGateEntries);
 	// Cleared and drawn by DCLF's shadow epoch, which names its targets by their D3D11 texture and depth view.
 	D3D11_TEXTURE2D_DESC mapDesc = a_map;
@@ -263,7 +243,8 @@ void SkylightingPasses::Update(const Skylighting& a_feature)
 		return;
 	ProbeRun run{ .zenith = a_feature.zenithFrame };
 	if (a_feature.UpdatesProbes())
-		run.shadows = MakeShadows(a_feature);
+		// Without shadow maps the cascades end at 0, which is fully lit.
+		run.shadows = a_feature.sunMaskDrawn && Deferred::Sun().lit ? Deferred::Sun().light : Deferred::DirectionalShadowLightData{};
 	impl->pending.reset();
 	if (run.zenith || run.shadows)
 		impl->pending = run;

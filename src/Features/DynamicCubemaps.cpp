@@ -16,7 +16,7 @@
 
 DynamicCubemaps::DynamicCubemaps()
 {
-	settings.EnabledSSR.Bind(CS::SettingRegistry::Declare("DynamicCubemaps.EnabledSSR"));
+	CS_BIND_SETTINGS("DynamicCubemaps", settings, EnabledSSR);
 }
 
 namespace

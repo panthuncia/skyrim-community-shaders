@@ -479,7 +479,8 @@ namespace RenderGraph::AnchorPasses
 		/** @brief As given, or the smaller of the two versions the preparation binds, since a revision may be prepared while old ones are adopted. */
 		std::pair<std::uint32_t, std::uint32_t> CopyExtent(const Copy& a_copy, const org::PassPrepareContext& a_context)
 		{
-			if (a_copy.width || a_copy.height)
+			// A copy region of zero extents is the whole mip.
+			if (a_copy.width || a_copy.height || !a_copy.depth)
 				return { a_copy.width, a_copy.height };
 			const auto source = a_copy.source.PreparedSize(a_context);
 			const auto target = a_copy.target.PreparedSize(a_context);

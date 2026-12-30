@@ -8,6 +8,7 @@
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/PhysicalSkyPasses.h"
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
+#include "Features/ViewAtmosphere.h"
 #include "Features/ViewAtmosphere/ViewAtmospherePasses.h"
 #include "Features/ViewAtmosphere/ViewAtmosphereReflection.h"
 #include "RenderGraph/PublishedResources.h"
@@ -112,7 +113,7 @@ namespace DCLF::Integrations::PhysicalSky
 		/** @brief As DCLF's frame textures at t104, t107 and t108 (ViewAtmosphereIntegration.cpp). Null views read as no medium. */
 		bool ResolveMedium(LatchedHandles& a_out, const ReadPublished& a_read, std::string& a_why, bool a_faces)
 		{
-			const bool published = a_faces ? PublishedResources::IsPublished(ViewAtmosphereReflection::kParametersId) : ViewAtmospherePasses::Get().MediumPublished();
+			const bool published = a_faces ? PublishedResources::IsPublished(ViewAtmosphereReflection::kParametersId) : globals::features::viewAtmosphere.loaded;
 			if (published) {
 				const auto& ids = a_faces ? kFacesMediumIds : kMainMediumIds;
 				for (std::size_t i = 0; i < ids.size(); ++i) {
@@ -169,13 +170,9 @@ namespace DCLF::Integrations::PhysicalSky
 				return false;
 		const auto& graph = PhysicalSkyPasses::Get();
 		for (const auto [at, which] : { std::pair{ 0, PhysicalSkyPasses::Sampler::Transmittance }, std::pair{ 1, PhysicalSkyPasses::Sampler::SkyView } }) {
-			std::shared_ptr<const void> owner;
-			a_out.samplers[at] = graph.SamplerIndex(which, &owner);
-			if (a_out.samplers[at] == PhysicalSkyPasses::kNoSampler) {
-				a_why = "Physical Sky's samplers were not made";
-				return false;
-			}
-			a_owners.push_back(std::move(owner));
+			const auto& sampler = graph.SamplerOf(which);
+			a_out.samplers[at] = sampler.Index();
+			a_owners.push_back(sampler.Owner());
 		}
 		return true;
 	}

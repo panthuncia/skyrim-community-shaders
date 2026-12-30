@@ -40,24 +40,9 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 SkySync::SkySync()
 {
-	const auto bind = [](auto& a_setting, std::string_view a_name) { a_setting.Bind(CS::SettingRegistry::Declare(fmt::format("SkySync.{}", a_name))); };
-	bind(settings.Enabled, "Enabled");
-	bind(settings.UseAlternateSunPath, "UseAlternateSunPath");
-	bind(settings.MoonLightSource, "MoonLightSource");
-	bind(settings.SunPath, "SunPath");
-	bind(settings.CustomAngle, "CustomAngle");
-	bind(settings.MinShadowElevation, "MinShadowElevation");
-	bind(settings.ShadowTransitionDuration, "ShadowTransitionDuration");
-	bind(settings.DimSunlightUnderHorizon, "DimSunlightUnderHorizon");
-	bind(settings.DimVolumetricLighting, "DimVolumetricLighting");
-	bind(settings.HorizonFadeHours, "HorizonFadeHours");
-	bind(settings.HorizonFadeElevation, "HorizonFadeElevation");
-	bind(settings.HorizonElevation, "HorizonElevation");
-	bind(settings.NewMoonIntensity, "NewMoonIntensity");
-	bind(settings.CrescentMoonIntensity, "CrescentMoonIntensity");
-	bind(settings.FullMoonIntensity, "FullMoonIntensity");
-	bind(settings.OverrideSkyNorth, "OverrideSkyNorth");
-	bind(settings.SkyNorthAngle, "SkyNorthAngle");
+	CS_BIND_SETTINGS("SkySync", settings, Enabled, UseAlternateSunPath, MoonLightSource, SunPath, CustomAngle, MinShadowElevation,
+		ShadowTransitionDuration, DimSunlightUnderHorizon, DimVolumetricLighting, HorizonFadeHours, HorizonFadeElevation, HorizonElevation,
+		NewMoonIntensity, CrescentMoonIntensity, FullMoonIntensity, OverrideSkyNorth, SkyNorthAngle);
 }
 
 void SkySync::DrawSettings()
@@ -226,14 +211,6 @@ void SkySync::DataLoaded()
 		gSunAlphaTransTime = collection->GetSetting("fSunAlphaTransTime");
 		gWeatherFlashDirectional = collection->GetSetting("fWeatherFlashDirectional");
 	}
-
-	// In BSVolumetricLightingRenderData's order.
-	constexpr std::array<const char*, 9> names{ "fVolumetricLightingIntensity:Display", "fVolumetricLightingCustomColorContribution:Display",
-		"fVolumetricLightingDensityContribution:Display", "fVolumetricLightingDensityScale:Display", "fVolumetricLightingWindSpeedScale:Display",
-		"fVolumetricLightingWindFallingSpeed:Display", "fVolumetricLightingPhaseContribution:Display", "fVolumetricLightingPhaseScattering:Display",
-		"fVolumetricLightingRangeFactor:Display" };
-	for (std::size_t i = 0; i < names.size(); ++i)
-		gDefaultVolumetricLighting[i] = CS_ENGINE_READ(Ini, RE::GetINISetting(names[i]));
 }
 
 std::string SkySync::DescribeState() const
@@ -389,18 +366,25 @@ float SkySync::GetDirectionalFlash(const RE::Sky* sky)
 
 RE::BSVolumetricLightingRenderData SkySync::GetDefaultVolumetricLighting()
 {
-	// Read live, as the console can change them.
-	auto value = [](std::size_t a_index) {
-		const RE::Setting* setting = gDefaultVolumetricLighting[a_index];
-		return setting ? setting->GetFloat() : 0.0f;
-	};
+	// Resolve once but read live, as the console can change them
+	static const auto intensity = CS_ENGINE_READ(Ini, RE::GetINISetting("fVolumetricLightingIntensity:Display"));
+	static const auto customColorContribution = CS_ENGINE_READ(Ini, RE::GetINISetting("fVolumetricLightingCustomColorContribution:Display"));
+	static const auto densityContribution = CS_ENGINE_READ(Ini, RE::GetINISetting("fVolumetricLightingDensityContribution:Display"));
+	static const auto densityScale = CS_ENGINE_READ(Ini, RE::GetINISetting("fVolumetricLightingDensityScale:Display"));
+	static const auto windSpeedScale = CS_ENGINE_READ(Ini, RE::GetINISetting("fVolumetricLightingWindSpeedScale:Display"));
+	static const auto windFallingSpeed = CS_ENGINE_READ(Ini, RE::GetINISetting("fVolumetricLightingWindFallingSpeed:Display"));
+	static const auto phaseContribution = CS_ENGINE_READ(Ini, RE::GetINISetting("fVolumetricLightingPhaseContribution:Display"));
+	static const auto phaseScattering = CS_ENGINE_READ(Ini, RE::GetINISetting("fVolumetricLightingPhaseScattering:Display"));
+	static const auto rangeFactor = CS_ENGINE_READ(Ini, RE::GetINISetting("fVolumetricLightingRangeFactor:Display"));
+
+	auto value = [](const RE::Setting* setting) { return setting ? setting->GetFloat() : 0.0f; };
 	return {
-		value(0),
-		{ value(1) },
+		value(intensity),
+		{ value(customColorContribution) },
 		{ 1.0f, 1.0f, 1.0f },
-		{ value(2), value(3), value(4), value(5) },
-		{ value(6), value(7) },
-		{ value(8) }
+		{ value(densityContribution), value(densityScale), value(windSpeedScale), value(windFallingSpeed) },
+		{ value(phaseContribution), value(phaseScattering) },
+		{ value(rangeFactor) }
 	};
 }
 

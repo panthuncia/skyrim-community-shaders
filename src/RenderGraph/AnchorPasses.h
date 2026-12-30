@@ -203,7 +203,7 @@ namespace RenderGraph::AnchorPasses
 		// The gate entry that leaves the copy out, for one that runs unless its run says otherwise.
 		std::optional<std::uint32_t> skipGate;
 		bool mayNotWrite = false;
-		std::uint32_t depth = 1;
+		std::uint32_t depth = 1;   // 0, with width and height 0: all of a volume, whose two versions then have one size
 		std::uint32_t slices = 1;  // of an array or cube, each copied in turn
 		std::uint32_t mips = 1;    // from the first, whose size is width and height
 	};

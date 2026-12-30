@@ -354,23 +354,28 @@ namespace SceneRenderer::Extensions
 		return index.has_value();
 	}
 
-	std::string_view MainGraphIdOf(const Api::FrameTexture& a_texture)
+	namespace
 	{
-		if (!a_texture.graphId) {
+		std::string_view GraphIdOf(const Api::FrameTexture& a_texture)
+		{
+			if (a_texture.graphId)
+				return a_texture.graphId();
 			std::uint32_t index = 0;
 			const auto id = a_texture.graphResources.front();
 			return !id.empty() && PublishedIndex(id, index) ? id : std::string_view{};
 		}
-		const auto id = a_texture.graphId();
+	}
+
+	std::string_view MainGraphIdOf(const Api::FrameTexture& a_texture)
+	{
+		const auto id = GraphIdOf(a_texture);
 		return id.empty() && a_texture.standingGraphId ? a_texture.standingGraphId() : id;
 	}
 
 	bool FrameTextureIndex(const Api::FrameTexture& a_texture, std::uint32_t& a_index, bool a_faces)
 	{
-		if (!a_texture.graphId)
-			return DeclaredTextureIndex(std::span(a_texture.graphResources).first(1), a_index);
 		// Only an id the registration lists: that string is static, so the answers may keep it.
-		const std::string_view asked = a_faces ? a_texture.graphId() : MainGraphIdOf(a_texture);
+		const std::string_view asked = a_faces ? GraphIdOf(a_texture) : MainGraphIdOf(a_texture);
 		const auto listed = asked.empty() ? a_texture.graphResources.end() : std::ranges::find(a_texture.graphResources, asked);
 		return listed != a_texture.graphResources.end() && DeclaredTextureIndex(std::span(&*listed, 1), a_index);
 	}

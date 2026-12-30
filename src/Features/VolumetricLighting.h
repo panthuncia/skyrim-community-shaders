@@ -53,8 +53,6 @@ public:
 	virtual void RestoreDefaultSettings() override;
 	/** @brief Draws the ImGui settings panel for volumetric lighting configuration. */
 	virtual void DrawSettings() override;
-	/** @brief Handles post-data-load initialization. */
-	virtual void DataLoaded() override;
 	/** @brief Resolves the addresses of the engine's volume sizes. */
 	virtual void PostPostLoad() override;
 	virtual bool IsCore() const override { return true; };

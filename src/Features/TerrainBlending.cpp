@@ -18,7 +18,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 TerrainBlending::TerrainBlending()
 {
-	settings.Enabled.Bind(CS::SettingRegistry::Declare("TerrainBlending.Enabled"));
+	CS_BIND_SETTINGS("TerrainBlending", settings, Enabled);
 }
 
 TerrainBlending::GpuSettings TerrainBlending::GetCommonBufferData() const

@@ -44,8 +44,7 @@ namespace SceneRenderer::Api
 	 * - facesGraphResources: ids the reflection faces read in place of the main view's texture. They read the first one published, and the
 	 *   null texture until one is. Empty: they read what the main view reads.
 	 * - graphId: render thread, per colour commit and per epoch of a view with its own frame constants. Picks one of graphResources, or
-	 *   returns empty for none, which reads the null texture. Without it the first of graphResources is read, and the null texture until
-	 *   that is published.
+	 *   returns empty for none, which reads the null texture. Without it the first of graphResources is read once that is published.
 	 * - imported: render thread, as often as graphId. The index of a texture from outside the graph, for when graphId's is not read. It adds what
 	 *   keeps the texture alive to a_owners. kInvalidIndex, which counts as a defect, for one that cannot be read.
 	 * - standingGraphId: what the main view reads when graphId is empty, left from an earlier frame. The faces don't read it.
