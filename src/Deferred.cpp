@@ -73,7 +73,7 @@ void Deferred::ReflectionsPrepasses()
 	state->activeReflections = true;
 	state->UpdateSharedData(false);
 
-	Feature::ForEachLoadedFeature("ReflectionsPrepass", [](Feature* feature) { feature->ReflectionsPrepass(); }, &Feature::FrameCallbacks::reflectionsPrepass);
+	Feature::ForEachLoadedFeature("ReflectionsPrepass", [](Feature* feature) { feature->ReflectionsPrepass(); });
 	FrameAnchors::Run(FrameAnchors::Anchor::ReflectionsPrepass);
 }
 
@@ -120,7 +120,7 @@ void Deferred::EarlyPrepasses()
 
 	LatchSunShadow();
 
-	Feature::ForEachLoadedFeature("EarlyPrepass", [](Feature* feature) { feature->EarlyPrepass(); }, &Feature::FrameCallbacks::earlyPrepass);
+	Feature::ForEachLoadedFeature("EarlyPrepass", [](Feature* feature) { feature->EarlyPrepass(); });
 	FrameAnchors::Run(FrameAnchors::Anchor::EarlyPrepass);
 }
 
@@ -132,7 +132,7 @@ void Deferred::PrepassPasses()
 		ZoneScopedN("CS.ViewAtmosphere.Prepare");
 		globals::features::viewAtmosphere.Prepare();
 	}
-	Feature::ForEachLoadedFeature("Prepass", [](Feature* feature) { feature->Prepass(); }, &Feature::FrameCallbacks::prepass);
+	Feature::ForEachLoadedFeature("Prepass", [](Feature* feature) { feature->Prepass(); });
 	FrameAnchors::Run(FrameAnchors::Anchor::Prepass);
 }
 
@@ -223,11 +223,8 @@ void Deferred::Hooks::Main_RenderWorld::thunk(bool)
 	NativeHooks::Fired<Main_RenderWorld>();
 	auto* const state = globals::state;
 	state->permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
-	state->inWorld = true;
 	// CS drives Main::RenderWorld's work itself; the engine's function is not entered.
 	RenderGraph::Engine::Native::RenderWorld();
-
-	state->inWorld = false;
 	state->permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
 };
 

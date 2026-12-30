@@ -318,7 +318,7 @@ bool ViewAtmospherePasses::CompositeActive() const
 
 void ViewAtmospherePasses::CompositeAfterWater()
 {
-	if (!CompositeActive() || !globals::state->inWorld)
+	if (!CompositeActive())
 		return;
 	// Not for the reflection faces.
 	const auto frame = RenderGraph::FrameClock::BeginFrame();

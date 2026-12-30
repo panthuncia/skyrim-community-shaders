@@ -3,6 +3,7 @@
 #include "Browser/BrowserWidgets.h"
 #include "EditorWindow.h"
 #include "PaletteWindow.h"
+#include "SceneManager/SceneSettingsManager.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Climate.h"
 #include "Utils/Format.h"
@@ -605,8 +606,7 @@ namespace TOD
 
 	float GetCurrentGameTime()
 	{
-		const auto view = EditorWindow::PublishedGameView();
-		return view.hasSky ? std::clamp(view.skyGameHour, 0.0f, 24.0f) : 12.0f;  // Default to noon
+		return std::clamp(SceneSettingsManager::ContextOrEmpty().skyGameHour, 0.0f, 24.0f);
 	}
 
 	void GetTimeOfDayFactors(float outFactors[4])
@@ -614,10 +614,9 @@ namespace TOD
 		using ColorTime = RE::TESWeather::ColorTime;
 		static_assert(Sunrise == static_cast<int>(ColorTime::kSunrise) && Day == static_cast<int>(ColorTime::kDay) &&
 					  Sunset == static_cast<int>(ColorTime::kSunset) && Night == static_cast<int>(ColorTime::kNight));
-		const auto view = EditorWindow::PublishedGameView();
 		Util::Climate::ColorTimeWeights weights{};
-		if (view.climate)
-			weights = Util::Climate::GetColorTimeWeights(*view.climate, GetCurrentGameTime());
+		if (const auto* climate = RE::TESForm::LookupByID<RE::TESClimate>(SceneSettingsManager::ContextOrEmpty().climateId))
+			weights = Util::Climate::GetColorTimeWeights(*climate, GetCurrentGameTime());
 		else
 			weights[Day] = 1.0f;
 		std::ranges::copy(weights, outFactors);

@@ -709,17 +709,13 @@ bool Upscaling::Upscale()
 {
 	ZoneScoped;
 
-	auto state = globals::state;
 	auto* streamline = Streamline::GetSingleton();
 	const auto method = FrameUpscaleMethod();
 	const uint qualityMode = FrameQualityMode();
 
-	state->BeginPerfEvent("Upscaling");
-	const bool queued = method == UpscaleMethod::kFSR  ? streamline->EvaluateFSR(qualityMode, settings.sharpnessFSR) :
-	                    method == UpscaleMethod::kDLSS ? streamline->EvaluateDLSS(qualityMode, settings.presetDLSS) :
-	                                                     streamline->EvaluateXeSS(qualityMode);
-	state->EndPerfEvent();
-	return queued;
+	return method == UpscaleMethod::kFSR  ? streamline->EvaluateFSR(qualityMode, settings.sharpnessFSR) :
+	       method == UpscaleMethod::kDLSS ? streamline->EvaluateDLSS(qualityMode, settings.presetDLSS) :
+	                                        streamline->EvaluateXeSS(qualityMode);
 }
 
 float2 Upscaling::RenderJitterUv() const

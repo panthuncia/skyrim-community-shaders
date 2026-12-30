@@ -23,7 +23,6 @@ namespace RenderGraph::Engine::Native
 		void DrawDepthPass(bool a_firstPerson, bool a_controlDriven)
 		{
 			ZoneScopedN("CS.Native.RenderDepth");
-			globals::state->BeginPerfEvent("Depth");
 			const WorldPass::RenderDepthScope depthPass;
 			// SetCurrentDepthStencilTarget(kMAIN, SRTM_CLEAR).
 			Skeleton::ClearDepth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL);
@@ -35,7 +34,6 @@ namespace RenderGraph::Engine::Native
 			// The pre-depth stage ends here at the latest. The engine's CopyResource(kPOST_ZPREPASS_COPY, the main depth) is the next stage's first pass.
 			(void)::FrameAnchors::TapPoint(::RenderGraph::Frame::SegmentId::PreDepth);
 			// The shadow state RenderDepth leaves is not written, since nothing after reads it.
-			globals::state->EndPerfEvent();
 		}
 	}
 
@@ -56,19 +54,16 @@ namespace RenderGraph::Engine::Native
 		if (!frame.sceneShadows)
 			return;
 		ZoneScopedN("CS.Native.RenderShadowMasks");
-		globals::state->BeginPerfEvent("Shadowmasks");
 		// Renderer::SetClearColor(r, 0, 0, 0), with the sun's shadows off from SE 528095 / AE 415040.
 		const float clear[4]{ frame.sunShadowsOff ? 0.0f : 1.0f, 0.0f, 0.0f, 0.0f };
 		DCLF::Features::ShadowMask::DrawWorldMasks(clear);
 		// The shadow state the masks leave is not written, since nothing after reads it. The game reads the current camera, which the game side
 		// writes (Snapshot/SideEffects.cpp).
-		globals::state->EndPerfEvent();
 	}
 
 	void RenderFirstPersonView()
 	{
 		ZoneScopedN("CS.Native.RenderFirstPersonView");
-		globals::state->BeginPerfEvent("First Person View");
 		DCLF::Features::FirstPerson::ExecuteColour();
 		// The engine draws the glare's batch again on kMAIN, over first person. The glare reads its state and camera from CS's frame, as at
 		// RenderWorld's points, so it needs their scopes.
@@ -77,6 +72,5 @@ namespace RenderGraph::Engine::Native
 			const WorldPass::Scope glare(WorldPass::Point::SunGlare);
 			DCLF::Features::Sky::SubmitGlare();
 		}
-		globals::state->EndPerfEvent();
 	}
 }

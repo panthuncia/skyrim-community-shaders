@@ -46,7 +46,6 @@
 #include "WeatherUtils.h"
 #include "imgui_internal.h"
 
-#include <ORGModuleServices/Async/PublishedValue.h>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -228,7 +227,7 @@ std::string EditorWindow::ResolveEditorId(RE::TESForm* form, const WidgetVec& wi
 
 void EditorWindow::DrawActiveWeatherIndicator(bool drawTrailer)
 {
-	auto* weather = PublishedGameView().currentWeather;
+	auto* weather = CurrentWeather();
 	if (!weather)
 		return;
 
@@ -984,7 +983,7 @@ void EditorWindow::RenderUI()
 				ImGui::Separator();
 
 				// Current cell lighting
-				if (auto* cell = PublishedGameView().interior) {
+				if (auto* cell = CurrentInterior()) {
 					if (ImGui::MenuItem(T(TKEY("edit_current_cell_lighting"), "Edit Current Cell Lighting")))
 						OpenCellLighting(cell, true);
 				} else {
@@ -1244,7 +1243,7 @@ void EditorWindow::RenderUI()
 			const bool weatherLocked = IsWeatherLockedByUser();
 			RE::TESWeather* statusWeather = GetLockedWeather();
 			if (!statusWeather)
-				statusWeather = PublishedGameView().currentWeather;
+				statusWeather = CurrentWeather();
 			const char* weatherName = nullptr;
 			if (statusWeather)
 				weatherName = statusWeather->GetFormEditorID();
@@ -1341,14 +1340,14 @@ void EditorWindow::RenderUI()
 				Util::AddTooltip(IsTimePaused() ? T(TKEY("resume_time"), "Resume Time") : T(TKEY("pause_time"), "Pause Time"));
 			}
 
-			if (const auto view = PublishedGameView(); view.hasCalendar) {
+			if (const auto& context = SceneSettingsManager::ContextOrEmpty(); context.hasCalendar) {
 				ImGui::SetCursorScreenPos(ImVec2(gameTimeSliderX, iconY));
 				ImGui::SetNextItemWidth(gameTimeSliderWidth);
 				DrawPausedAwareGameHourSlider("##MenuBarGameTimeSlider");
 
 				ImGui::SetCursorScreenPos(ImVec2(timeSpeedSliderX, iconY));
 				ImGui::SetNextItemWidth(halfSliderWidth);
-				DrawTimeScaleSlider("##MenuBarTimeScaleSlider", view);
+				DrawTimeScaleSlider("##MenuBarTimeScaleSlider", context.timeScale);
 			}
 
 			// Save: the editor's own save, red while any widget has unsaved changes.
@@ -1813,14 +1812,15 @@ void EditorWindow::Save()
 
 	logger::info("Saving settings file: {}", file.string());
 
-	if (!Util::FileHelpers::WriteJsonAtomically(file, j, 1, "editor settings"))
+	if (Util::FileHelpers::WriteJsonAtomically(file, j, 1, "editor settings"))
+		FormEditSources::NoteEditorSettingsSaved(j);
+	else
 		logger::warn("Failed to write settings file: {}", file.string());
-	FormEditSources::NoteEditorSettingsSaved();
 }
 
 void EditorWindow::Load()
 {
-	auto [path, loaded, error] = FormEditSources::ReadEditorSettings();
+	const auto& [path, loaded, error] = FormEditSources::ReadEditorSettings();
 	// No settings file yet: keep the defaults untouched.
 	if (path.empty())
 		return;
@@ -1830,7 +1830,7 @@ void EditorWindow::Load()
 		return;
 	}
 	if (loaded)
-		j = std::move(*loaded);
+		j = *loaded;
 	LoadSettings();
 }
 
@@ -2147,13 +2147,20 @@ void EditorWindow::UnlockWeather()
 	logger::info("Weather unlocked: {}", locked->GetFormEditorID() ? locked->GetFormEditorID() : "Unknown");
 }
 
-namespace
+RE::TESWeather* EditorWindow::CurrentWeather()
 {
-	org::async::PublishedValue<const EditorWindow::GameView>& Published()
-	{
-		static org::async::PublishedValue<const EditorWindow::GameView> s_published;
-		return s_published;
-	}
+	return RE::TESForm::LookupByID<RE::TESWeather>(SceneSettingsManager::ContextOrEmpty().currentWeatherId);
+}
+
+RE::TESWeather* EditorWindow::LastWeather()
+{
+	return RE::TESForm::LookupByID<RE::TESWeather>(SceneSettingsManager::ContextOrEmpty().lastWeatherId);
+}
+
+RE::TESObjectCELL* EditorWindow::CurrentInterior()
+{
+	const auto& context = SceneSettingsManager::ContextOrEmpty();
+	return context.interiorCell ? RE::TESForm::LookupByID<RE::TESObjectCELL>(context.cellId) : nullptr;
 }
 
 void EditorWindow::DropForms()
@@ -2170,7 +2177,6 @@ void EditorWindow::DropForms()
 	regionBeforeLock = nullptr;
 	weatherLockedByOverlay = false;
 	overlayWeatherLockPending = false;
-	Published().Publish(std::make_shared<const GameView>());
 
 	lightEditor.DropForms();
 	// The steps hold forms, and their widgets are gone.
@@ -2187,48 +2193,18 @@ void EditorWindow::DropForms()
 	currentCellLightingWidget.reset();
 }
 
-EditorWindow::GameView EditorWindow::PublishedGameView()
-{
-	const auto view = Published().Read();
-	return view ? *view : GameView{};
-}
-
 void EditorWindow::InstallGameTick()
 {
-	// After the game-thread queue's tasks, so the view includes the writes a frame asked for.
+	// After the game-thread queue's tasks, so it sees the writes a frame asked for.
 	if (!RenderGraph::Engine::MainTick::AddIdle("CS Editor's game side", [] {
 			auto* editor = GetSingleton();
 			MaintainWeatherLock();
-			GameView view;
-			if (auto calendar = Util::Climate::GetCalendar(); calendar && calendar->gameHour && calendar->timeScale) {
-				view.hasCalendar = true;
-				view.gameHour = calendar->gameHour->value;
-				view.timeScale = calendar->timeScale->value;
-				// An external timescale change (console, other mods, the menu guard) overrides our pause.
-				if (editor->timePaused && view.timeScale > 0.0f)
-					editor->timePaused = false;
-			}
-			if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
-				view.hasSky = true;
-				view.fullSky = sky->mode.get() == RE::Sky::Mode::kFull;
-				view.skyGameHour = sky->currentGameHour;
-				view.skyWindSpeed = sky->windSpeed;
-				view.currentWeather = sky->currentWeather;
-				view.lastWeather = sky->lastWeather;
-				view.defaultWeather = sky->defaultWeather;
-				view.currentWeatherPct = sky->currentWeatherPct;
-				view.climate = sky->currentClimate;
-			}
-			const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
-			if (auto* cell = player ? player->parentCell : nullptr) {
-				view.hasCell = true;
-				view.interior = cell->IsInteriorCell() ? cell : nullptr;
-				view.lightingTemplate = cell->GetRuntimeData().lightingTemplate;
-			}
-			Published().Publish(std::make_shared<const GameView>(view));
+			// An external timescale change (console, other mods, the menu guard) overrides our pause.
+			if (auto calendar = Util::Climate::GetCalendar(); editor->timePaused && calendar && calendar->timeScale && calendar->timeScale->value > 0.0f)
+				editor->timePaused = false;
 			LightEditor::CopySceneLightsIfWanted();
 		}))
-		RenderGraph::Fatal("CS Editor", "the frame-job wait is not hooked, so the weather lock and the editor's game view would never update");
+		RenderGraph::Fatal("CS Editor", "the frame-job wait is not hooked, so the weather lock and the editor's time pause would never update");
 	Util::FormReload::Register({ .name = "CS Editor", .drop = [] { GetSingleton()->DropForms(); } });
 }
 
@@ -2408,7 +2384,7 @@ namespace
 	{
 		PeriodSegments segments;
 		if (periodSet == EditorWindow::TimePeriodSet::Weather) {
-			const auto* climate = EditorWindow::PublishedGameView().climate;
+			const auto* climate = RE::TESForm::LookupByID<RE::TESClimate>(SceneSettingsManager::ContextOrEmpty().climateId);
 			if (!climate)
 				return segments;
 			const auto day = Util::Climate::GetDayHours(*climate);
@@ -2471,11 +2447,11 @@ void EditorWindow::ClaimTimePeriodSet(TimePeriodSet periodSet)
 
 bool EditorWindow::DrawGameHourSlider(const char* label, const char* format)
 {
-	const auto view = PublishedGameView();
-	if (!view.hasCalendar)
+	const auto& context = SceneSettingsManager::ContextOrEmpty();
+	if (!context.hasCalendar)
 		return false;
-	// The published hour catches up at the next main tick.
-	float hour = gameHourDragging ? gameHourSlider : view.gameHour;
+	// The captured hour catches up at the next game update.
+	float hour = gameHourDragging ? gameHourSlider : context.gameHour;
 	const bool changed = ImGui::SliderFloat(label, &hour, 0.0f, kGameHourMax, format);
 	gameHourDragging = ImGui::IsItemActive();
 	gameHourSlider = hour;
@@ -2536,13 +2512,13 @@ bool EditorWindow::DrawTimePauseToggle(const char* id, const ImVec2& size)
 	return clicked;
 }
 
-void EditorWindow::DrawTimeScaleSlider(const char* id, const GameView& view)
+void EditorWindow::DrawTimeScaleSlider(const char* id, float gameTimeScale)
 {
 	const bool paused = IsTimePaused();
 	if (paused)
 		timeScaleSlider = std::max(savedTimeScale.load(), kTimeScaleMin);
-	else if (std::abs(view.timeScale - timeScaleSlider) > ThemeManager::Constants::CSE_TIME_SCALE_SYNC_EPSILON)
-		timeScaleSlider = view.timeScale;
+	else if (std::abs(gameTimeScale - timeScaleSlider) > ThemeManager::Constants::CSE_TIME_SCALE_SYNC_EPSILON)
+		timeScaleSlider = gameTimeScale;
 
 	ImGui::BeginDisabled(paused);
 	if (ImGui::SliderFloat(id, &timeScaleSlider, kTimeScaleMin, kTimeScaleMax,
@@ -2557,8 +2533,8 @@ void EditorWindow::DrawTimeScaleSlider(const char* id, const GameView& view)
 
 void EditorWindow::DrawTimeControls()
 {
-	const auto view = PublishedGameView();
-	if (!view.hasCalendar)
+	const auto& context = SceneSettingsManager::ContextOrEmpty();
+	if (!context.hasCalendar)
 		return;
 
 	const float gap = ImGui::GetStyle().ItemSpacing.x;
@@ -2576,7 +2552,7 @@ void EditorWindow::DrawTimeControls()
 
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(sliderWidth);
-	DrawTimeScaleSlider("##TimeScale", view);
+	DrawTimeScaleSlider("##TimeScale", context.timeScale);
 
 	ImGui::SameLine();
 	const ImVec4 textColor = ImGui::GetStyleColorVec4(ImGuiCol_Text);

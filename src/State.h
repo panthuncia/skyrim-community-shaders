@@ -316,11 +316,6 @@ public:
 	 */
 	[[nodiscard]] static uint32_t GetRuntimePixelBits(const RE::BSShader& a_shader);
 
-	/** @brief Opens a named perf event: a Tracy CPU zone on this thread, while a Tracy client is connected. */
-	void BeginPerfEvent(std::string_view title);
-	/** @brief Closes the most recent perf event of this thread. */
-	void EndPerfEvent();
-
 	/** @brief Converts and stores the GPU adapter description from wide string. */
 	void SetAdapterDescription(const std::wstring& description);
 
@@ -370,8 +365,6 @@ public:
 		THLandHasDisplacement = 1 << 9
 	};
 
-	/** @brief This thread draws the main world pass now. Another plugin can draw a scene of its own on the game thread at the same time. */
-	static inline thread_local bool inWorld = false;
 	bool activeReflections = false;
 
 	// The adopted snapshot's menu states, set at each render frame's Begin (AdoptMenus).

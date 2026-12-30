@@ -157,11 +157,10 @@ try {
 	}
 
 	// The bake needs every layer, so files a worker is still reading are read here.
-	if (overwriteReloadPending || !weatherDataLoaded || !locationDataLoaded) {
+	if (overwriteRead.Pending()) {
 		overwriteRead.Cancel();
 		overwriteFiles = SceneOverwriteFiles::Read(GetOverwriteRoots());
-		if (overwriteReloadPending)
-			ApplyOverwriteReload();
+		ApplyOverwriteReload();
 	}
 
 	const bool exportEffects11 = info.type == PresetType::E11;

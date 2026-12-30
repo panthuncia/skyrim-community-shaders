@@ -24,25 +24,12 @@ namespace Util
 		/// {6c1c5f0e-6f6e-4c8e-9a1d-3f0b7b2d5a11}: private data on an icon's full view, holding its per-level views.
 		constexpr GUID kIconMipViewsGuid = { 0x6c1c5f0e, 0x6f6e, 0x4c8e, { 0x9a, 0x1d, 0x3f, 0x0b, 0x7b, 0x2d, 0x5a, 0x11 } };
 
-		/// Private data on an icon's single-level view: its IconMipViews, without a reference as the full view owns it, and its level.
-		constexpr GUID kIconLevelGuid = { 0x0e6a3b4d, 0x2f71, 0x4c9a, { 0x8b, 0x52, 0x6d, 0x1e, 0x9a, 0x7c, 0x3f, 0x20 } };
-
-		struct IconMipViews;
-		struct IconLevelTag
-		{
-			IconMipViews* holder;
-			std::uint32_t level;
-		};
-
 		/** @brief One view per mip of an icon, owned by the full view through D3D private data. */
 		struct IconMipViews
 		{
 			std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> views;
 			int width;
 			int height;
-			std::vector<std::vector<uint8_t>> levels;  // the pixels, until the ORG copy is made
-			std::shared_ptr<ImGuiBasicRHI::Texture> graphTexture;
-			bool graphFailed = false;
 		};
 
 		/** @brief sRGB byte to linear light, so downsampling averages light rather than encoded values. */
@@ -178,15 +165,7 @@ namespace Util
 			levelDesc.Texture2D.MostDetailedMip = static_cast<UINT>(i);
 			device->CreateShaderResourceView(pTexture, &levelDesc, levelViews[i].put());
 		}
-		const auto holder = PrivateData<IconMipViews>::Make(std::move(levelViews), width, height);
-		auto& mips = holder->value;
-		for (std::uint32_t i = 0; i < mips.views.size(); i++) {
-			const IconLevelTag tag{ &mips, i };
-			if (mips.views[i])
-				mips.views[i]->SetPrivateData(kIconLevelGuid, sizeof(tag), &tag);
-		}
-		mips.levels = std::move(levels);
-		holder->Attach(*out_srv, kIconMipViewsGuid);
+		PrivateData<IconMipViews>::Make(std::move(levelViews), width, height)->Attach(*out_srv, kIconMipViewsGuid);
 
 		pTexture->Release();
 
@@ -215,35 +194,6 @@ namespace Util::IconLoader
 				view = mips.views[level].get();
 		}
 		return view;
-	}
-
-	ImGuiBasicRHI::Binding GraphBinding(ID3D11ShaderResourceView* texture)
-	{
-		if (!texture)
-			return {};
-		winrt::com_ptr<Util::PrivateData<Util::IconMipViews>> full;
-		Util::IconMipViews* holder = nullptr;
-		int level = -1;
-		Util::IconLevelTag tag{};
-		UINT dataSize = sizeof(tag);
-		if (SUCCEEDED(texture->GetPrivateData(Util::kIconLevelGuid, &dataSize, &tag)) && dataSize == sizeof(tag)) {
-			holder = tag.holder;
-			level = static_cast<int>(tag.level);
-		} else {
-			full = Util::PrivateData<Util::IconMipViews>::Of(texture, Util::kIconMipViewsGuid);
-			if (!full)
-				return {};
-			holder = &full->value;
-		}
-		if (!holder->graphTexture && !holder->graphFailed && !holder->levels.empty()) {
-			std::vector<std::span<const std::byte>> spans;
-			for (const auto& pixels : holder->levels)
-				spans.push_back(std::as_bytes(std::span(pixels)));
-			holder->graphTexture = ImGuiBasicRHI::MakeTexture(static_cast<std::uint32_t>(holder->width), static_cast<std::uint32_t>(holder->height), spans, "cs.imgui.icon");
-			holder->graphFailed = !holder->graphTexture;
-			holder->levels.clear();
-		}
-		return ImGuiBasicRHI::BindingOf(holder->graphTexture, level);
 	}
 
 	UIIcons& GetIcons()

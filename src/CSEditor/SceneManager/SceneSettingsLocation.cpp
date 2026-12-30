@@ -104,6 +104,9 @@ void SceneSettingsManager::CaptureLocation(ContextBlock& a_block)
 		return;
 	a_block.hasPlayerCell = true;
 	a_block.interior = Util::IsInterior();
+	a_block.interiorCell = cell->IsInteriorCell();
+	if (const auto* lighting = cell->GetRuntimeData().lightingTemplate)
+		a_block.lightingTemplateId = lighting->GetFormID();
 	auto* location = player->GetCurrentLocation();
 	if (!location)
 		location = cell->GetLocation();

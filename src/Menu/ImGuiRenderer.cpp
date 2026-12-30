@@ -1,6 +1,5 @@
 #include "Menu/ImGuiRenderer.h"
 
-#include "Menu/IconLoader.h"
 #include "Menu/TextureViewer.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -48,7 +47,7 @@ namespace ImGuiRenderer
 		}
 
 		constexpr const char* kClientId = "cs.imgui";
-		/** @brief A draw's D3D11 view as a descriptor: an icon's ORG copy, else its image imported (DCLF::GpuTextures). */
+		/** @brief A draw's D3D11 view as a descriptor: its image imported (DCLF::GpuTextures). */
 		ImGuiBasicRHI::Binding Resolve(std::uint64_t a_texture)
 		{
 			if (TextureViewer::IsOutput(a_texture))
@@ -59,9 +58,6 @@ namespace ImGuiRenderer
 			// The overlay of other plugins: a texture of the side device, not one of the engine's.
 			if (ImGuiBasicRHI::Binding overlay{ .premultiplied = true }; RenderGraph::Engine::Tripwire::ForeignDraws::ResolveNativeOverlay(a_texture, overlay.index, overlay.owner))
 				return overlay;
-			// An icon's ORG copy is one of the backend's exempt textures, read through its own views.
-			if (auto icon = Util::IconLoader::GraphBinding(view); icon.texture)
-				return icon;
 			const RenderGraph::KeptBindings::Kept* kept = nullptr;
 			if (!Renderer().bindings.Resolve(view, DCLF::GpuTextures::Tag(DCLF::GpuTextures::Source::ImGui)).Take(kept).Ready())
 				return {};

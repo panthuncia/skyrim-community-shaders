@@ -204,13 +204,6 @@ public:
 	/** @brief Draws the UI shown when this feature failed to load. */
 	virtual void DrawUnloadedUI();
 
-	/** @brief Which of the per-frame callbacks below a feature overrides. ForEachLoadedFeature passes over the others. */
-	struct FrameCallbacks
-	{
-		bool beginRender = false, reflectionsPrepass = false, prepass = false, earlyPrepass = false;
-	};
-	FrameCallbacks frameCallbacks;  // set from the feature's type when GetFeatureList is made
-
 	/**
 	 * @brief Render thread, at each render's start: after the snapshot, the settings and the camera are taken and before the render's first
 	 * shared constants (State::BeginRender). For the state a feature makes once for the whole render. Also in renders without a world.
@@ -423,13 +416,12 @@ public:
 	 * @brief Invokes a callback on every loaded feature with optional Tracy profiling.
 	 * @param methodName Label for the Tracy zone (e.g. "Reset", "Prepass").
 	 * @param callback Callable receiving a Feature* for each loaded feature.
-	 * @param frameCallback For a frame callback: the one it is, so that features without it are passed over, with no zone.
 	 */
 	template <typename Func>
-	static inline void ForEachLoadedFeature([[maybe_unused]] std::string_view methodName, Func&& callback, bool FrameCallbacks::* frameCallback = nullptr)
+	static inline void ForEachLoadedFeature([[maybe_unused]] std::string_view methodName, Func&& callback)
 	{
 		for (auto* feature : GetFeatureList()) {
-			if (!feature->loaded || (frameCallback && !(feature->frameCallbacks.*frameCallback)))
+			if (!feature->loaded)
 				continue;
 #ifdef TRACY_ENABLE
 			const bool tracy = TracyIsConnected;
