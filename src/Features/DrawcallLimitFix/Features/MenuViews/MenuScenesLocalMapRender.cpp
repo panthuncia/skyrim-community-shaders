@@ -376,7 +376,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		bool CanDrawLocalMap()
 		{
 			::RenderGraph::Frame::MemoryDemand::Want(MapMemory::LocalMap);
-			return ::RenderGraph::Frame::MemoryDemand::Held(MapMemory::LocalMap) && SceneDraws::CanTake(View::LocalMap);
+			return ::RenderGraph::Frame::MemoryDemand::Held(MapMemory::LocalMap) && SceneDraws::Clients().CanTake(View::LocalMap);
 		}
 
 		/** @brief The newest request no ticket has taken yet. The game thread's. */

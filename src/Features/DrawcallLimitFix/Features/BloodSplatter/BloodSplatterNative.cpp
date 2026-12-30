@@ -266,7 +266,7 @@ namespace DCLF::Features::BloodSplatter
 			// The flare's t3, the adapted luminance the post chain wrote last.
 			const auto luminanceId = ::RenderGraph::Engine::ImageSpace::AdaptedLuminanceId();
 			std::uint32_t luminanceIndex = GpuTextures::kInvalid;
-			const auto luminanceResult = BloodSplatterDraws::ReadPublished(luminanceId, luminanceIndex);
+			const auto luminanceResult = BloodSplatterDraws::Clients().ReadPublished(luminanceId, luminanceIndex);
 			for (const auto& input : inputs) {
 				const std::uint32_t technique = input.flare ? 1u : 0u;
 				auto& prepared = techniques[technique];
@@ -282,7 +282,7 @@ namespace DCLF::Features::BloodSplatter
 					} else {
 						prepared.key.colourFormats[0] = format;
 						bool building = false;
-						prepared.program = BloodSplatterDraws::Program(prepared.key, &building);
+						prepared.program = BloodSplatterDraws::Programs().Get(prepared.key, &building);
 						if (!prepared.program)
 							Refusals().Report(building ? Family::PassResult::LeftOut : Family::PassResult::Failed, std::format("descriptor {:#x}", pixelDescriptor),
 								building ? Family::kProgramBuilding : "its program cannot be built");
@@ -336,17 +336,17 @@ namespace DCLF::Features::BloodSplatter
 			static void thunk()
 			{
 				NativeHooks::Fired<RenderScreenSplatter>();
-				if (!BloodSplatterDraws::CanTake())
+				if (!BloodSplatterDraws::Clients().CanTake())
 					return;
 				Family::BeginBatch();
 				auto run = BuildRun();
 				if (!run)
 					return;
 				if (run->draws.empty()) {
-					BloodSplatterDraws::Keep(std::move(run->owners));
+					BloodSplatterDraws::Clients().Keep(std::move(run->owners));
 					return;
 				}
-				BloodSplatterDraws::Submit(std::move(run));
+				BloodSplatterDraws::Clients().Submit(std::move(run));
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};

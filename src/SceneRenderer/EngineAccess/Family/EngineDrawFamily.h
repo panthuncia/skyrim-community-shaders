@@ -220,9 +220,8 @@ namespace SceneRenderer::Family
 		/** @brief Render thread. On Graph, a_index gets the id's bindless index. */
 		InputResult Resolve(std::string_view a_id, std::uint32_t& a_index) const;
 
+		/** @brief The listed ids for a log line, and those that nothing publishes yet. */
 		std::string Describe() const;
-
-		std::string Unregistered() const;
 
 	private:
 		std::vector<std::string> ids;
@@ -265,6 +264,16 @@ namespace SceneRenderer::Family
 	/** @brief As a header would read a_view: a published id, an import, or the null view of a_kind when a_view is null. */
 	bool ResolveHeaderView(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
 		Util::Outcome* a_failure = nullptr);
+
+	/** @brief How a client reads a published id: false, with a_why set, when it cannot (Client::Reader). */
+	using PublishedReader = std::function<bool(std::string_view a_id, std::uint32_t& a_index, std::string& a_why)>;
+
+	/**
+	 * @brief Render thread. ResolveHeader for each of a_registers, with the published ones read by a_read. False, reported as a_batch's, when one
+	 * cannot be read.
+	 */
+	bool ResolveHeaders(std::span<const std::uint32_t> a_registers, std::span<const DCLF::GpuTextures::ViewKind> a_kinds, std::span<std::uint32_t> a_indices, Owners& a_owners,
+		const PublishedReader& a_read, RefusalLog& a_refusals, std::string_view a_batch);
 
 	/**
 	 * @brief The leases and imports of every family's batches in this render frame and the one before. The registries hold them weakly, so

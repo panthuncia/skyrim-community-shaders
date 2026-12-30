@@ -41,39 +41,11 @@ namespace DCLF::Features::Sky
 			return log;
 		}
 
-		struct PublishedInputIds
-		{
-			std::array<std::string, kHeaderRegisters.size()> headers;
-			std::string sceneDepth;
-		};
-
-		/** @brief Resolves kHeaderRegisters as imports or published ids. */
-		bool ResolveHeaders(std::array<std::uint32_t, 4>& a_indices, Family::Owners& a_owners, PublishedInputIds& a_published)
-		{
-			DCLF_ZONE("CS.DCLF.Sky.ResolveHeaders");
-			for (std::size_t h = 0; h < kHeaderRegisters.size(); ++h) {
-				Family::Header header;
-				Util::Outcome failure;
-				ID3D11ShaderResourceView* view = nullptr;
-				if (!Family::ResolveHeader(kHeaderRegisters[h], kHeaderKinds[h], GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)), header,
-						a_owners, &failure, &view)) {
-					Refusals().Report(Family::ResultOf(failure), std::format("a batch whose t{} cannot be read", kHeaderRegisters[h]),
-						GpuTextures::DescribeFailure(view, kHeaderRegisters[h], failure));
-					return false;
-				}
-				a_published.headers[h] = std::move(header.publishedId);
-				a_indices[h] = header.index;
-			}
-			return true;
-		}
-
-		/** @brief Reads the main batch's targets and inputs at its RenderWorld point. */
-		bool ReadMain(Run& a_run, PublishedInputIds& a_published, Native::BatchInputs& a_inputs)
+		/** @brief Reads the main batch's targets at its RenderWorld point. */
+		bool ReadMain(Native::BatchInputs& a_inputs)
 		{
 			// The targets are the driver's, not the shadow state's.
 			const auto& world = *::RenderGraph::Engine::Native::WorldPass::Current();
-			if (!ResolveHeaders(a_run.headerIndices, a_run.owners, a_published))
-				return false;
 			if (!globals::deferred->deferredPass) {
 				Refusals().Report("a main batch outside CS's deferred pass");
 				return false;
@@ -88,39 +60,26 @@ namespace DCLF::Features::Sky
 				Refusals().Report("a main batch with a target that has no format");
 				return false;
 			}
-			// t17. The client imports the depth copy.
-			if (const auto id = SceneDepth::Id(); id != SceneDepth::kDepthCopyId)
-				a_published.sceneDepth = id;
 			return true;
 		}
 
-		/** @brief Resolves a batch's published inputs and Physical Sky's handles. */
-		bool ReadInputs(View a_view, const PublishedInputIds& a_published, std::array<std::uint32_t, 4>& a_headerIndices, std::uint32_t& a_sceneDepthIndex,
-			Integrations::PhysicalSky::LatchedHandles& a_physSky, Family::Owners& a_owners)
+		/** @brief Resolves a batch's headers, Physical Sky's handles and, with a_sceneDepthIndex, the scene depth where it is not the copy the client imports. */
+		bool ReadInputs(View a_view, std::array<std::uint32_t, 4>& a_headerIndices, Integrations::PhysicalSky::LatchedHandles& a_physSky, Family::Owners& a_owners,
+			std::uint32_t* a_sceneDepthIndex = nullptr)
 		{
 			DCLF_ZONE("CS.DCLF.Sky.ReadInputs");
-			const auto read = [&](std::uint32_t a_register, const std::string& a_id, std::uint32_t& a_index) {
-				if (a_id.empty())
-					return true;
-				const auto result = SkyDraws::ReadPublished(a_view, a_id, a_index);
-				if (result == Family::InputResult::Graph)
-					return true;
-				Refusals().Report(std::format("a {} batch whose t{} holds '{}'", NameOf(a_view), a_register, a_id), Family::ReasonOf(result));
+			const auto read = SkyDraws::Clients().Reader(a_view);
+			const auto batch = std::format("a {} batch", NameOf(a_view));
+			if (!Family::ResolveHeaders(kHeaderRegisters, kHeaderKinds, a_headerIndices, a_owners, read, Refusals(), batch))
 				return false;
-			};
-			for (std::size_t h = 0; h < kHeaderRegisters.size(); ++h)
-				if (!read(kHeaderRegisters[h], a_published.headers[h], a_headerIndices[h]))
+			if (const auto id = a_sceneDepthIndex ? SceneDepth::Id() : SceneDepth::kDepthCopyId; id != SceneDepth::kDepthCopyId)
+				if (std::string why; !read(id, *a_sceneDepthIndex, why)) {
+					Refusals().Report(std::format("{} whose t17 holds '{}'", batch, id), why);
 					return false;
-			if (!read(17, a_published.sceneDepth, a_sceneDepthIndex))
-				return false;
-			const auto readPhysSky = [a_view](std::string_view a_id, std::uint32_t& a_index, std::string& a_why) {
-				const auto result = SkyDraws::ReadPublished(a_view, a_id, a_index);
-				a_why = Family::ReasonOf(result);
-				return result == Family::InputResult::Graph;
-			};
+				}
 			std::string why;
-			if (!Integrations::PhysicalSky::ResolveLatchedHandles(a_physSky, a_owners, readPhysSky, why, a_view == View::Face)) {
-				Refusals().Report(std::format("a {} batch", NameOf(a_view)), why);
+			if (!Integrations::PhysicalSky::ResolveLatchedHandles(a_physSky, a_owners, read, why, a_view == View::Face)) {
+				Refusals().Report(batch, why);
 				return false;
 			}
 			return true;
@@ -144,7 +103,7 @@ namespace DCLF::Features::Sky
 			Native::BatchInputs inputs;
 			std::string why;
 			const char* skip = nullptr;
-			if (!SkyDraws::CanTake(View::Sun)) {
+			if (!SkyDraws::Clients().CanTake(View::Sun)) {
 				skip = "its client is not ready";
 			} else if (!ReadMainFormats(View::Sun, inputs)) {
 				skip = "a target format cannot be read";
@@ -158,7 +117,7 @@ namespace DCLF::Features::Sky
 				}
 			}
 			if (skip) {
-				SkyDraws::Keep(std::move(run->owners));
+				SkyDraws::Clients().Keep(std::move(run->owners));
 				a_bracket.Skip(skip);
 				return;
 			}
@@ -171,27 +130,25 @@ namespace DCLF::Features::Sky
 	void MainBatch()
 	{
 		const ::RenderGraph::Engine::Native::WorldPass::Scope world(::RenderGraph::Engine::Native::WorldPass::Point::SkyBatch);
-		if (!SkyDraws::CanTake(View::Main))
+		if (!SkyDraws::Clients().CanTake(View::Main))
 			return;
 		Family::BeginBatch();
 		auto run = std::make_shared<Run>();
 		run->view = View::Main;
-		PublishedInputIds published;
 		Native::BatchInputs inputs;
-		if (!ReadMain(*run, published, inputs) ||
-			!ReadInputs(View::Main, published, run->headerIndices, run->sceneDepthIndex, run->physSky, run->owners)) {
-			SkyDraws::Keep(std::move(run->owners));
+		if (!ReadMain(inputs) || !ReadInputs(View::Main, run->headerIndices, run->physSky, run->owners, &run->sceneDepthIndex)) {
+			SkyDraws::Clients().Keep(std::move(run->owners));
 			return;
 		}
 		inputs.physSky = run->physSky;
 		std::string why;
 		if (!Native::BuildMain(inputs, run->draws, run->owners, why)) {
 			Refusals().Report("a main batch", why);
-			SkyDraws::Keep(std::move(run->owners));
+			SkyDraws::Clients().Keep(std::move(run->owners));
 			return;
 		}
 		if (run->draws.empty())
-			SkyDraws::Keep(std::move(run->owners));
+			SkyDraws::Clients().Keep(std::move(run->owners));
 		else
 			SkyDraws::Submit(std::move(run));
 	}
@@ -218,17 +175,14 @@ namespace DCLF::Features::Sky
 		/** @brief A glare run with its inputs read. Null, reported, when it cannot be drawn now. */
 		std::shared_ptr<Run> GlareRun(Native::BatchInputs& a_inputs)
 		{
-			if (!SkyDraws::CanTake(View::Glare))
+			if (!SkyDraws::Clients().CanTake(View::Glare))
 				return nullptr;
 			Family::BeginBatch();
 			auto run = std::make_shared<Run>();
 			run->view = View::Glare;
 			// t17 is the Z-prepass copy, because kMAIN is the depth target.
-			PublishedInputIds published;
-			std::uint32_t sceneDepth = GpuTextures::kInvalid;
-			if (!ResolveHeaders(run->headerIndices, run->owners, published) ||
-				!ReadInputs(View::Glare, published, run->headerIndices, sceneDepth, run->physSky, run->owners)) {
-				SkyDraws::Keep(std::move(run->owners));
+			if (!ReadInputs(View::Glare, run->headerIndices, run->physSky, run->owners)) {
+				SkyDraws::Clients().Keep(std::move(run->owners));
 				return nullptr;
 			}
 			ReadMainFormats(View::Glare, a_inputs);
@@ -249,7 +203,7 @@ namespace DCLF::Features::Sky
 		const auto built = Native::BuildGlare(inputs, run->draws.emplace_back(), run->owners, why);
 		if (built != Native::PassResult::Drawn) {
 			GlareSkips().Report(built, built == Native::PassResult::LeftOut ? "its program is still building or a texture is still streaming in" : "its draw cannot be computed", why);
-			SkyDraws::Keep(std::move(run->owners));
+			SkyDraws::Clients().Keep(std::move(run->owners));
 			return;
 		}
 		SkyDraws::Submit(std::move(run));
@@ -259,7 +213,7 @@ namespace DCLF::Features::Sky
 	{
 		a_result = Family::PassResult::Failed;
 		DCLF_ZONE("CS.DCLF.Sky.PrepareFace");
-		if (!SkyDraws::CanTake(View::Face)) {
+		if (!SkyDraws::Clients().CanTake(View::Face)) {
 			a_why = "the faces' client is not ready";
 			return nullptr;
 		}
@@ -275,14 +229,14 @@ namespace DCLF::Features::Sky
 		run->view = View::Face;
 		run->face = a_view.face;
 		if (!Native::BuildFace(a_view, inputs, run->draws, run->owners, a_why)) {
-			SkyDraws::Keep(std::move(run->owners));
+			SkyDraws::Clients().Keep(std::move(run->owners));
 			return nullptr;
 		}
 		// An empty run means a sky that shows nothing, so one whose draws still wait is not returned as empty. A face is cleared by its first draw
 		// that isn't a cloud layer's occlusion: without one, the clouds would blend over what it held before.
 		if (!a_why.empty() && std::ranges::all_of(run->draws, &Draw::occlusion)) {
 			a_result = Family::PassResult::LeftOut;
-			SkyDraws::Keep(std::move(run->owners));
+			SkyDraws::Clients().Keep(std::move(run->owners));
 			return nullptr;
 		}
 		a_result = Family::PassResult::Drawn;
@@ -293,12 +247,9 @@ namespace DCLF::Features::Sky
 	{
 		DCLF_ZONE("CS.DCLF.Sky.ReadFaceInputs");
 		FaceInputs inputs;
-		PublishedInputIds published;
-		std::uint32_t sceneDepth = GpuTextures::kInvalid;
-		inputs.readable = ResolveHeaders(inputs.headerIndices, inputs.owners, published) &&
-		                  ReadInputs(View::Face, published, inputs.headerIndices, sceneDepth, inputs.physSky, inputs.owners);
+		inputs.readable = ReadInputs(View::Face, inputs.headerIndices, inputs.physSky, inputs.owners);
 		if (!inputs.readable)
-			SkyDraws::Keep(std::move(inputs.owners));
+			SkyDraws::Clients().Keep(std::move(inputs.owners));
 		return inputs;
 	}
 
@@ -306,7 +257,7 @@ namespace DCLF::Features::Sky
 	{
 		DCLF_ZONE("CS.DCLF.Sky.SubmitFace");
 		if (!a_inputs.readable) {
-			SkyDraws::Keep(std::move(a_run->owners));
+			SkyDraws::Clients().Keep(std::move(a_run->owners));
 			return false;
 		}
 		a_run->headerIndices = a_inputs.headerIndices;

@@ -400,7 +400,7 @@ namespace DCLF::Features::Precipitation
 				return Failed;
 			}
 			bool building = false;
-			a_draw.program = PrecipitationDraws::Program(a_draw.key, &building);
+			a_draw.program = PrecipitationDraws::Programs().Get(a_draw.key, &building);
 			if (!a_draw.program) {
 				a_why = building ? Family::kProgramBuilding : "its program cannot be built";
 				return building ? LeftOut : Failed;
@@ -415,7 +415,7 @@ namespace DCLF::Features::Precipitation
 			// t1 is not read.
 			const std::array<ID3D11ShaderResourceView*, kMaterialSlots> views{ a_fall.source.get(), nullptr, a_frame.occlusionMap, a_frame.underwaterMask };
 			for (std::uint32_t t = 0; t < kMaterialSlots; ++t)
-				if (const auto bound = Family::BindSlot(SlotRead(t) ? views[t] : nullptr, Kind::Texture2D, t, kSamplers[t][0], kSamplers[t][1], &PrecipitationDraws::ReadPublished, c,
+				if (const auto bound = Family::BindSlot(SlotRead(t) ? views[t] : nullptr, Kind::Texture2D, t, kSamplers[t][0], kSamplers[t][1], PrecipitationDraws::Clients().Reader(), c,
 						a_owners, a_why);
 					bound != Drawn)
 					return bound;
@@ -435,7 +435,7 @@ namespace DCLF::Features::Precipitation
 		const auto* captured = static_cast<const Captured*>(TicketPartOf(TicketPart::Precipitation));
 		if (!captured || captured->falls.empty())
 			return;
-		if (!PrecipitationDraws::CanTake())
+		if (!PrecipitationDraws::Clients().CanTake())
 			return;
 		Family::BeginBatch();
 		Frame frame;
@@ -444,22 +444,18 @@ namespace DCLF::Features::Precipitation
 			return;
 		}
 		auto run = std::make_shared<Run>();
-		const auto readPhysSky = [](std::string_view a_id, std::uint32_t& a_index, std::string& a_why) {
-			const auto result = PrecipitationDraws::ReadPublished(a_id, a_index);
-			a_why = Family::ReasonOf(result);
-			return result == Family::InputResult::Graph;
-		};
+		const auto read = PrecipitationDraws::Clients().Reader();
 		const auto resolve = [&] {
-			if (!ResolveRunHeaders(*run))
+			if (!Family::ResolveHeaders(Family::LitHeaders::kRegisters, Family::LitHeaders::kKinds, run->headerIndices, run->owners, read, NativeRefusals(), "a run"))
 				return false;
-			if (std::string why; !Integrations::PhysicalSky::ResolveLatchedHandles(frame.physSky, run->owners, readPhysSky, why, false, true)) {
+			if (std::string why; !Integrations::PhysicalSky::ResolveLatchedHandles(frame.physSky, run->owners, read, why, false, true)) {
 				NativeRefusals().Report("a run's Physical Sky resources", why);
 				return false;
 			}
 			return ResolveRaindrops(frame, run->owners);
 		};
 		if (!resolve()) {
-			PrecipitationDraws::Keep(std::move(run->owners));
+			PrecipitationDraws::Clients().Keep(std::move(run->owners));
 			return;
 		}
 		// The drop copies belong to the denser rain's volume while one weather's rain gives way to another's.
@@ -486,13 +482,13 @@ namespace DCLF::Features::Precipitation
 			}
 		}
 		if (run->draws.empty()) {
-			PrecipitationDraws::Keep(std::move(run->owners));
+			PrecipitationDraws::Clients().Keep(std::move(run->owners));
 			return;
 		}
 		static bool logged = false;
 		if (!std::exchange(logged, true))
 			logger::info("[DCLF] precipitation: the first precipitation run ({} draws, from the frame ticket)", run->draws.size());
-		const bool drawn = PrecipitationDraws::Submit(std::move(run));
+		const bool drawn = PrecipitationDraws::Clients().Submit(std::move(run));
 		if (drawn && rainDrawn && frame.rain.enable)
 			RealRainPasses::Get().Draw({ .occlusion = frame.occlusionValid ? frame.occlusion : densest->occlusionProjection, .occlusionSize = kOcclusionMapSize, .cubeSize = densest->cubeSize });
 	}

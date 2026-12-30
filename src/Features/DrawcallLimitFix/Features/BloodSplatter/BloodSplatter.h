@@ -10,6 +10,7 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
+#include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
 #include "Snapshot/FrameSnapshot.h"
 
 #include <array>
@@ -122,15 +123,7 @@ namespace DCLF::Features::BloodSplatter
 	{
 		/** @brief Main thread, at CS's setup. */
 		void Setup();
-		/** @brief False is a tap error. */
-		bool CanTake();
-		/** @brief Null with a_building set while the program is still building. */
-		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building);
-		/** @brief Keeps a refused draw's imports and leases as long as a run's. */
-		void Keep(Family::Owners&& a_owners);
-		/** @brief False means the draws were not drawn. Logged. */
-		bool Submit(std::shared_ptr<Run> a_run);
-		/** @brief How the client reads a published target (the flare's adapted luminance). */
-		Family::InputResult ReadPublished(std::string_view a_id, std::uint32_t& a_index);
+		Family::Client<Run>& Clients();
+		Family::EngineDrawPrograms& Programs();
 	}
 }

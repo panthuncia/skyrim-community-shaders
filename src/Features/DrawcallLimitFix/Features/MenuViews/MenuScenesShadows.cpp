@@ -100,7 +100,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		void SubmitRun(std::shared_ptr<Run> a_run)
 		{
 			if (a_run->draws.empty())
-				SceneDraws::Keep(std::move(a_run->owners));
+				SceneDraws::Clients().Keep(std::move(a_run->owners));
 			else
 				SceneDraws::Hand(std::move(a_run));
 		}

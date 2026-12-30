@@ -338,7 +338,7 @@ namespace DCLF::Features::ShadowMask::Native
 				.sceneShadows = settings.sceneShadows,
 				.filterBits = settings.filterBits,
 				.colourFormat = a_frame.colourFormat };
-			const auto* cached = s_programs.Find(ShadowMaskDraws::ProgramEpoch(), inputs);
+			const auto* cached = s_programs.Find(ShadowMaskDraws::Programs().Epoch(), inputs);
 			if (!cached) {
 				CachedProgram entry{ .inputs = inputs };
 				const std::uint32_t vertexDescriptor = VertexDescriptorOf(technique, settings.sceneShadows);
@@ -354,7 +354,7 @@ namespace DCLF::Features::ShadowMask::Native
 				entry.key.colourFormats[0] = a_frame.colourFormat;
 				entry.vertexDesc = Family::VertexDescOf(*a_frame.shader, vertexDescriptor);
 				bool building = false;
-				entry.program = ShadowMaskDraws::Program(entry.key, &building);
+				entry.program = ShadowMaskDraws::Programs().Get(entry.key, &building);
 				if (!entry.program) {
 					a_why = std::format("descriptor {:#x}: {}", pixelDescriptor, building ? Family::kProgramBuilding : "its program cannot be built");
 					return building ? PassResult::LeftOut : PassResult::Failed;
@@ -394,7 +394,7 @@ namespace DCLF::Features::ShadowMask::Native
 				views[kFocusMapSlot] = Unwrap(depths[RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS].depthSRV);
 			std::string unread;
 			const auto readPublished = [&](std::uint32_t a_slot, std::string_view a_id) {
-				const auto result = ShadowMaskDraws::ReadPublished(a_frame.view, a_id, c.textures[a_slot]);
+				const auto result = ShadowMaskDraws::Clients().ReadPublished(a_id, c.textures[a_slot], a_frame.view);
 				if (result != Family::InputResult::Graph)
 					unread = std::format("t{} holds '{}': {}", a_slot, a_id, Family::ReasonOf(result));
 				return result == Family::InputResult::Graph;

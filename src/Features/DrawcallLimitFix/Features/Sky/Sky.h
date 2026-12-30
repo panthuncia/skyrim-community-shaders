@@ -12,6 +12,7 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
+#include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Retire.h"
 
@@ -188,19 +189,11 @@ namespace DCLF::Features::Sky
 	{
 		/** @brief Makes every view's client and queues their programs. Main thread, at CS's setup. */
 		void Setup();
-		/** @brief Whether a_view's batch is taken now. Logs a tap error when not. */
-		bool CanTake(View a_view);
-		/** @brief Resolves a published id for a_view's client. */
-		Family::InputResult ReadPublished(View a_view, std::string_view a_id, std::uint32_t& a_index);
-		/** @brief The program for a key, or null. a_building is then true when it is still building. */
-		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building = nullptr);
-		/** @brief Changes when a program Program returned may be replaced, so a kept one must be dropped. */
-		std::uint64_t ProgramEpoch();
-		/** @brief The Effect.hlsl program for a sky-object effect's key. */
-		std::shared_ptr<const void> EffectProgram(const Family::ProgramKey& a_key, bool* a_building = nullptr);
-		/** @brief Keeps a batch's imports and leases alive when it ran nothing, so the next batches find them. */
-		void Keep(Family::Owners&& a_owners);
-		/** @brief False means the draws were not drawn, and that is logged. */
+		Family::Client<Run, View>& Clients();
+		Family::EngineDrawPrograms& Programs();
+		/** @brief The Effect.hlsl programs, for the sky-object effects. */
+		Family::EngineDrawPrograms& Effects();
+		/** @brief Lays out the run's latch and submits it to its client. */
 		bool Submit(std::shared_ptr<Run> a_run);
 	}
 }

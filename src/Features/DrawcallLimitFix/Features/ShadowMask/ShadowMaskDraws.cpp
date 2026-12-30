@@ -4,32 +4,22 @@
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
 
-#include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
+#include "SceneRenderer/EngineAccess/Family/DrawPass.h"
 
 #include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/Frame/FrameDescription.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RasterProgram.h"
-#include "RenderGraph/RenderGraphRuntime.h"
-#include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
 #include "ShaderCache.h"
-#include "Utils/Logging.h"
 
-#include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/LatchBlock.h>
 #include <Render/PassBuilders.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
-#include <Resources/ExternalTextureResource.h>
 #include <Resources/GloballyIndexedResource.h>
 
+#include <array>
 #include <atomic>
-#include <cstring>
 #include <format>
 #include <optional>
 
@@ -38,8 +28,6 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 	namespace
 	{
 		constexpr const char* kShader = "Utility.hlsl";
-		constexpr std::uint32_t kDrawStride = static_cast<std::uint32_t>(sizeof(DrawConstants));
-		constexpr std::size_t kViews = static_cast<std::size_t>(View::Count);
 
 		/** @brief Utility.hlsl's push block (UTILITY_ORG_RESOURCES), in list order. */
 		struct ShadowMaskBlock
@@ -58,106 +46,33 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 			return Family::EngineTargetId(RE::RENDER_TARGET_DEPTHSTENCIL::kMAIN);
 		}
 
-		struct Client : Family::ClientState<Run>
+		struct Traits
 		{
-			View view = View::World;
-			std::string mainDepthId;
-			// Fixed at setup, so a new Publish needs no new client.
-			Family::PublishedInputs inputs;
-			// Set by a build that declared the main depth's stencil view, read by the render thread.
-			std::atomic<bool> stencilDeclared{ false };
-			Family::RunDraws<Run> draws;
-		};
-
-		/** @brief kSHADOW_MASK's graph slot. A new texture of the same format keeps it, another format is a new slot. */
-		struct TargetKey
-		{
-			FrameAnchors::Texture target;
-			bool operator==(const TargetKey&) const = default;
-		};
-
-		struct Bindings
-		{
-			SharedConstants::Bindings shared;
-			Extensions::DeclaredReads inputs;  // the published inputs (Client::inputs)
-			org::DeclaredViewToken target{};
-		};
-
-		struct Frame
-		{
-			std::shared_ptr<const Client> client;
-		};
-
-		class ShadowMaskPass final : public org::TypedRenderGraphPass<ShadowMaskPass, Frame, Bindings>
-		{
-		public:
-			// Record reads only its run's committed draws and latches and what the client fixed at setup, nothing of the frame that follows.
-			static constexpr bool kRecordOnWorker = true;
-
-			ShadowMaskPass(std::shared_ptr<Client> a_client, FrameAnchors::Texture a_target) :
-				client(std::move(a_client)), target(std::move(a_target)) {}
-
-			Bindings Declare(org::PassBuilder& a_builder)
+			using Run = ShadowMask::Run;
+			using Block = ShadowMaskBlock;
+			static constexpr const char* kDebugName = "ShadowMask";
+			static const DrawConstants& Constants(const Draw& a_draw) { return a_draw.constants; }
+			static void Fill(ShadowMaskBlock& a_block, const Run&, const org::LatchBlock& a_latch, const org::RunRef& a_run, std::uint32_t a_offset)
 			{
-				Bindings bindings{};
-				bindings.shared = SharedConstants::Declare(a_builder);
-				bindings.target = a_builder.RenderTarget(target).View();
-				// All of them, read this frame or not, so a new Publish needs no new client.
-				bindings.inputs = client->inputs.Declare(a_builder);
-				// The focus masks read the main depth's stencil at t5, and on D3D12 it is a subresource of its own.
-				if (const auto& id = client->mainDepthId; PublishedResources::IsRegistered(id)) {
-					const org::SrvView stencil{ .variant = static_cast<std::uint32_t>(org::SRVViewType::Texture2DStencil) };
-					(void)a_builder.ShaderResource(org::ResourceIdentifier(id), stencil);
-					client->stencilDeclared.store(true, std::memory_order_release);
-				}
-				return bindings;
+				a_block.draw = ShaderBindings::ConstantsOf(a_latch, a_run, a_offset);
 			}
+		};
 
-			// The run is read at execution, so a kept recording stays current when the draws change.
-			void Revision(std::vector<std::uint64_t>&) const {}
+		/** @brief The main depth's stencil, which the focus masks read at t5. On D3D12 it is a subresource of its own. */
+		struct StencilRead
+		{
+			std::string depthId;
+			// Set by a build that declared the stencil view, read by the render thread.
+			std::atomic<bool> declared{ false };
 
-			Frame Prepare(const Bindings& a_bindings, const org::PassPrepareContext& a_preparation) const
+			void Declare(org::PassBuilder& a_builder)
 			{
-				Extensions::CheckDeclaredReads(a_bindings.inputs, a_preparation, client->id);
-				return { client };
-			}
-
-			/** @brief A run whose commit opened no draw records only the pass's barriers. */
-			static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
-			{
-				return a_frame.client->draws.Skips(a_recording.Run());
-			}
-
-			static void Record(const Bindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
-			{
-				const org::RunRef latchRun = a_recording.Run();
-				const auto committed = a_frame.client->draws.Find(latchRun);
-				if (!committed)
+				if (!PublishedResources::IsRegistered(depthId))
 					return;
-				const auto& run = *committed->run;
-				const auto& storage = *committed->storage;
-				const auto shared = SharedConstants::Index(a_recording, a_bindings.shared);
-				const RasterProgram::Colour colour{ .view = &a_bindings.target };
-				// Consecutive draws into the same target share one rendering pass.
-				RasterProgram::PassRun passes(a_recording);
-				for (std::uint32_t i = 0; i < run.draws.size(); ++i) {
-					const auto& draw = run.draws[i];
-					if (!draw.program)
-						continue;
-					const auto& program = *static_cast<const RasterProgram*>(draw.program.get());
-					const ShadowMaskBlock block{ shared, ShaderBindings::ConstantsOf(*storage.latch, latchRun, i * kDrawStride) };
-					program.Draw(passes, { .colours = std::span<const RasterProgram::Colour>(&colour, 1),
-											 .viewport = { .x = draw.viewport.rect[0], .y = draw.viewport.rect[1], .width = draw.viewport.rect[2], .height = draw.viewport.rect[3], .minDepth = draw.viewport.depthRange[0], .maxDepth = draw.viewport.depthRange[1] },
-											 .constants = ShaderBindings::Data(block),
-											 .debugName = "ShadowMask",
-											 .indirect = &storage.gate->Latch(),
-											 .indirectOffset = storage.gate->Offset(i) });
-				}
+				const org::SrvView stencil{ .variant = static_cast<std::uint32_t>(org::SRVViewType::Texture2DStencil) };
+				(void)a_builder.ShaderResource(org::ResourceIdentifier(depthId), stencil);
+				declared.store(true, std::memory_order_release);
 			}
-
-		private:
-			std::shared_ptr<Client> client;
-			FrameAnchors::Texture target;  // the registration's kSHADOW_MASK slot
 		};
 
 		/** @brief The shadow mask programs a Utility pixel descriptor can be drawn with: a RenderShadowmask* bit plus RenderDepth. */
@@ -173,7 +88,8 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 
 		struct DrawsState
 		{
-			Family::Client<Run, Client, kViews> clients{ "shadow mask" };
+			Family::Client<Run, View> clients{ "shadow mask" };
+			std::array<StencilRead, static_cast<std::size_t>(View::Count)> stencils;
 			Family::EngineDrawPrograms programs{ "shadow mask", { .source = kShader,
 																	.constantWords = ShaderBindings::Words<ShadowMaskBlock>(),
 																	.shaderType = static_cast<std::uint32_t>(RE::BSShader::Type::Utility),
@@ -205,47 +121,6 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 			constexpr std::array<std::uint32_t, 1> kSceneDepthRegister{ 17 };
 			a_inputs.Add(Family::RegisteredIdsAt(kSceneDepthRegister));
 		}
-
-		std::shared_ptr<Client> MakeClient(View a_view)
-		{
-			auto client = std::make_shared<Client>();
-			client->view = a_view;
-			client->mainDepthId = MainDepthIdOf(a_view);
-			client->id = std::string("cs.shadow-mask.") + NameOf(a_view);
-			ListInputs(a_view, client->inputs);
-			return client;
-		}
-
-		/** @brief False, logged, when kSHADOW_MASK was not imported. */
-		bool MakeDesc(const std::shared_ptr<Client>& a_client, const FrameAnchors::Texture& a_target, FrameAnchors::ClientDesc& a_desc)
-		{
-			if (!a_target) {
-				logger::error("[DCLF] shadow mask: kSHADOW_MASK cannot be imported for the {} client", a_client->id);
-				return false;
-			}
-			a_desc.id = a_client->id;
-			a_desc.sharedConstants = true;
-			a_desc.passes.push_back({ .name = a_client->id + ".draws",
-				.anchor = FrameAnchors::Anchor::EngineDraws,
-				.order = a_client->view == View::World ? 3 : 4,
-				.kind = FrameAnchors::PassKind::Render,
-				.make = [client = a_client, target = a_target]() -> std::shared_ptr<org::RenderPass> {
-					return std::make_shared<ShadowMaskPass>(client, target);
-				},
-				.atExecution = true });
-			a_desc.commit = [client = a_client](const FrameAnchors::Point&) {
-				const auto run = client->Current();
-				auto* host = RenderGraphRuntime::Get().Host();
-				if (!host)
-					return;
-				const org::RunRef latchRun = org::host::CurrentRun(*host);
-				client->draws.Commit(client->id, latchRun, run, [](const Draw& a_draw) -> const DrawConstants& { return a_draw.constants; });
-			};
-			const auto late = a_client->inputs.Unregistered();
-			logger::info("[DCLF] shadow mask: the {} client is made for {} (published inputs it may read: {}{})", a_client->id, a_target.Id(),
-				a_client->inputs.Describe(), late.empty() ? std::string() : std::format("; not published yet: {}", late));
-			return true;
-		}
 	}
 
 	void Setup()
@@ -256,64 +131,42 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 			::RenderGraph::Fatal("shadow masks", "kSHADOW_MASK cannot be imported");
 		namespace RF = ::RenderGraph::Frame;
 		for (const auto view : { View::World, View::Menu }) {
-			const auto client = MakeClient(view);
-			// The engine remakes kSHADOW_MASK with its other targets, which raises the display size, and the key then imports the new slot.
-			state.clients.Declare<TargetKey>(
-				static_cast<std::size_t>(view), client, RF::DependsOn(RF::Vars::DisplaySize()),
-				[](const RF::Inputs&) -> std::optional<TargetKey> { return TargetKey{ FrameAnchors::EngineTexture(FrameAnchors::Colour(kShadowMaskTarget)) }; },
-				[client](const TargetKey& a_key, FrameAnchors::ClientDesc& a_desc) { return MakeDesc(client, a_key.target, a_desc); });
+			auto& stencil = state.stencils[static_cast<std::size_t>(view)];
+			stencil.depthId = MainDepthIdOf(view);
+			auto client = std::make_shared<Family::DrawClient<Run>>();
+			client->id = std::string("cs.shadow-mask.") + NameOf(view);
+			client->segment = view == View::World ? RF::SegmentId::PreMain : RF::SegmentId::Ui;
+			client->order = view == View::World ? 3 : 4;
+			client->declareMore = [&stencil](org::PassBuilder& a_builder) { stencil.Declare(a_builder); };
+			ListInputs(view, client->inputs);
+			// The engine remakes kSHADOW_MASK with its other targets, which raises the display size. A new texture of the same format keeps the
+			// slot. Another format is a new slot, and the key then imports it.
+			Family::DeclareDraws<Traits>(state.clients, view, client, RF::DependsOn(RF::Vars::DisplaySize()), [](const RF::Inputs&) -> std::optional<Family::DrawTargets> {
+				return Family::DrawTargets{ .colours = { FrameAnchors::EngineTexture(FrameAnchors::Colour(kShadowMaskTarget)) } };
+			});
 		}
-	}
-
-	bool CanTake(View a_view)
-	{
-		const auto segment = a_view == View::World ? ::RenderGraph::Frame::SegmentId::PreMain : ::RenderGraph::Frame::SegmentId::Ui;
-		return GetState().clients.CanTake(static_cast<std::size_t>(a_view), static_cast<std::uint32_t>(segment));
-	}
-
-	Family::InputResult ReadPublished(View a_view, std::string_view a_id, std::uint32_t& a_index)
-	{
-		const auto& client = GetState().clients.At(static_cast<std::size_t>(a_view));
-		return client ? client->inputs.Resolve(a_id, a_index) : Family::InputResult::NotListed;
 	}
 
 	bool ReadMainStencil(View a_view, std::uint32_t& a_index, std::string& a_why)
 	{
-		const auto& client = GetState().clients.At(static_cast<std::size_t>(a_view));
-		if (!client || !client->stencilDeclared.load(std::memory_order_acquire)) {
+		const auto& state = GetState();
+		const auto& stencil = state.stencils[static_cast<std::size_t>(a_view)];
+		if (!stencil.declared.load(std::memory_order_acquire)) {
 			a_why = "no build declared the main depth's stencil";
 			return false;
 		}
 		std::uint32_t depth = 0;
-		if (const auto result = client->inputs.Resolve(client->mainDepthId, depth); result != Family::InputResult::Graph) {
+		if (const auto result = state.clients.ReadPublished(stencil.depthId, depth, a_view); result != Family::InputResult::Graph) {
 			a_why = std::format("the main depth: {}", Family::ReasonOf(result));
 			return false;
 		}
-		if (!PublishedResources::StencilResourceIndex(client->mainDepthId, a_index)) {
+		if (!PublishedResources::StencilResourceIndex(stencil.depthId, a_index)) {
 			a_why = "the main depth has no stencil view";
 			return false;
 		}
 		return true;
 	}
 
-	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building)
-	{
-		return GetState().programs.Get(a_key, a_building);
-	}
-
-	std::uint64_t ProgramEpoch()
-	{
-		return GetState().programs.Epoch();
-	}
-
-	void Keep(Family::Owners&& a_owners)
-	{
-		GetState().clients.Keep(std::move(a_owners));
-	}
-
-	void Submit(std::shared_ptr<Run> a_run)
-	{
-		const auto view = static_cast<std::size_t>(a_run->view);
-		GetState().clients.Submit(view, std::move(a_run));
-	}
+	Family::Client<Run, View>& Clients() { return GetState().clients; }
+	Family::EngineDrawPrograms& Programs() { return GetState().programs; }
 }

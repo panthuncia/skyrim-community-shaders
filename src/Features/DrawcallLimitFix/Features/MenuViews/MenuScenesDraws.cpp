@@ -12,7 +12,7 @@
 #include "RenderGraph/Fatal.h"
 
 #include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
-#include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
+#include "SceneRenderer/EngineAccess/Family/DrawPass.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -80,8 +80,6 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			std::uint32_t depthFormat = 0;
 			std::uint32_t depthTarget = 0;  // RE::RENDER_TARGETS_DEPTHSTENCIL: kMAIN, whose format the local map's own depth has too, or the shadow maps for the shadow batch
 			std::uint32_t depthSlices = 1;  // the slices its passes draw into
-			// Fixed at setup, so a new Publish needs no new client.
-			Family::PublishedInputs inputs;
 			// One per instance, so that a later menu scene of the frame keeps what the earlier ones committed.
 			std::array<Family::RunDraws<Run>, kMenuScenePlaces> draws;
 			std::uint32_t instances = 1;
@@ -246,14 +244,12 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 					clearDepth = false;
 					const UtilityBlock block{ shared, ShaderBindings::LatchOf(*storage.latch, latchRun, draw.latchOffset), ShaderBindings::LatchOf(*storage.latch, latchRun, draw.bonesOffset),
 						ShaderBindings::LatchOf(*storage.latch, latchRun, draw.frameOffset) };
-					program.Draw(a_recording, { .colours = std::span<const RasterProgram::Colour>(colours.data(), draw.colourCount),
-												  .depth = &depth,
-												  .viewport = { .x = draw.viewport.rect[0], .y = draw.viewport.rect[1], .width = draw.viewport.rect[2], .height = draw.viewport.rect[3], .minDepth = draw.viewport.depthRange[0], .maxDepth = draw.viewport.depthRange[1] },
-												  .constants = ShaderBindings::Data(block),
-												  .debugName = DebugName(c.view),
-												  .stencilReference = draw.stencilRef,
-												  .indirect = &storage.gate->Latch(),
-												  .indirectOffset = storage.gate->Offset(i) });
+					auto desc = Family::DescOf(draw, storage, i);
+					desc.colours = std::span<const RasterProgram::Colour>(colours.data(), draw.colourCount);
+					desc.depth = &depth;
+					desc.constants = ShaderBindings::Data(block);
+					desc.debugName = DebugName(c.view);
+					program.Draw(a_recording, desc);
 				}
 			}
 
@@ -332,9 +328,10 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 		/** @brief Render-thread state. */
 		struct DrawsState
 		{
-			Family::Client<Run, Client, kViews> clients{ "menu scenes" };
-			// First person's membranes: no client of the frame's, so it is never declared. Its pass takes its targets from its epoch.
-			std::shared_ptr<Client> firstPerson = MakeFirstPersonClient();
+			Family::Client<Run, View> clients{ "menu scenes" };
+			// The clients' states. First person's membranes have no client of the frame's, so theirs is never declared. Its pass takes its targets
+			// from its epoch.
+			std::array<std::shared_ptr<Client>, kViews> views;
 			std::shared_ptr<const Run> firstPersonStaged;  // for the epoch being submitted
 			Family::EngineDrawPrograms utility{ "menu scenes (Utility)", { .source = "Utility.hlsl",
 																			 .constantWords = ShaderBindings::Words<UtilityBlock>(),
@@ -357,6 +354,8 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 																		 .shaderType = static_cast<std::uint32_t>(RE::BSShader::Type::Water),
 																		 .variantDefines = &WaterDefines,
 																		 .stagesOf = &WaterStagesOf } };
+
+			DrawsState() { views[static_cast<std::size_t>(View::FirstPersonMembrane)] = MakeFirstPersonClient(); }
 		};
 
 		DrawsState& GetState()
@@ -391,6 +390,7 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 		{
 			auto client = std::make_shared<Client>();
 			client->view = a_view;
+			client->segment = static_cast<::RenderGraph::Frame::SegmentId>(SegmentOf(a_view));
 			client->instances = a_view == View::MenuColour ? kMenuScenePlaces : 1;
 			client->objectRows = ReadsObjectRows(a_view);
 			client->id = std::string("cs.menu-scenes.") + NameOf(a_view);
@@ -476,15 +476,10 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			}
 			a_desc.passes.push_back(std::move(pass));
 			a_desc.commit = [client = a_client](const FrameAnchors::Point&) {
-				const auto run = client->Current();
-				auto* host = RenderGraphRuntime::Get().Host();
-				if (!host)
-					return;
-				const org::RunRef latchRun = org::host::CurrentRun(*host);
 				const std::uint32_t instance = client->instances > 1 ? FrameAnchors::TapInstance() : 0;
 				if (instance >= client->instances)
 					return;
-				CommitRun(client->id, client->draws[instance], run, latchRun);
+				CommitRun(client->id, client->draws[instance], client->Current(), Family::CommittingRun());
 			};
 			logger::info("[DCLF] menu scenes: the {} client is made", a_client->id);
 			return true;
@@ -503,9 +498,7 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 
 		const std::shared_ptr<Client>& ClientOf(View a_view)
 		{
-			if (a_view == View::FirstPersonMembrane)
-				return GetState().firstPerson;
-			return GetState().clients.At(static_cast<std::size_t>(a_view));
+			return GetState().views[static_cast<std::size_t>(a_view)];
 		}
 	}
 
@@ -516,50 +509,25 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 		state.lighting.Prebuild();
 		state.effect.Prebuild();
 		state.water.Prebuild();
-		SetFormats(*state.firstPerson);
+		SetFormats(*ClientOf(View::FirstPersonMembrane));
 		namespace RF = ::RenderGraph::Frame;
 		for (std::size_t v = 0; v < kViews; ++v) {
 			if (static_cast<View>(v) == View::FirstPersonMembrane)
 				continue;
-			const auto client = MakeClient(static_cast<View>(v));
+			const auto client = state.views[v] = MakeClient(static_cast<View>(v));
 			state.clients.Declare<Family::NoKey>(
-				v, client, RF::DependsOn(), [](const RF::Inputs&) -> std::optional<Family::NoKey> { return Family::NoKey{}; },
+				client->view, client, RF::DependsOn(), [](const RF::Inputs&) -> std::optional<Family::NoKey> { return Family::NoKey{}; },
 				[client](const Family::NoKey&, FrameAnchors::ClientDesc& a_desc) { return MakeDesc(client, a_desc); });
 		}
 		// The local map's programs are queued now, so its first render draws every pass.
 		Native::QueueLocalMapPrograms();
 	}
 
-	bool CanTake(View a_view)
-	{
-		return GetState().clients.CanTake(static_cast<std::size_t>(a_view), SegmentOf(a_view));
-	}
-
-	Family::InputResult ReadPublished(View a_view, std::string_view a_id, std::uint32_t& a_index)
-	{
-		const auto& client = ClientOf(a_view);
-		return client ? client->inputs.Resolve(a_id, a_index) : Family::InputResult::NotListed;
-	}
-
-	std::shared_ptr<const void> UtilityProgram(const Family::ProgramKey& a_key, bool* a_building)
-	{
-		return GetState().utility.Get(a_key, a_building);
-	}
-
-	std::shared_ptr<const void> LightingProgram(const Family::ProgramKey& a_key, bool* a_building)
-	{
-		return GetState().lighting.Get(a_key, a_building);
-	}
-
-	std::shared_ptr<const void> EffectProgram(const Family::ProgramKey& a_key, bool* a_building)
-	{
-		return GetState().effect.Get(a_key, a_building);
-	}
-
-	std::shared_ptr<const void> WaterProgram(const Family::ProgramKey& a_key, bool* a_building)
-	{
-		return GetState().water.Get(a_key, a_building);
-	}
+	Family::Client<Run, View>& Clients() { return GetState().clients; }
+	Family::EngineDrawPrograms& UtilityPrograms() { return GetState().utility; }
+	Family::EngineDrawPrograms& LightingPrograms() { return GetState().lighting; }
+	Family::EngineDrawPrograms& EffectPrograms() { return GetState().effect; }
+	Family::EngineDrawPrograms& WaterPrograms() { return GetState().water; }
 
 	std::uint32_t ColourFormat(View a_view, std::uint32_t a_index)
 	{
@@ -573,24 +541,12 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 		return client ? client->depthFormat : 0;
 	}
 
-	void Keep(Family::Owners&& a_owners)
-	{
-		GetState().clients.Keep(std::move(a_owners));
-	}
-
-	bool Submit(std::shared_ptr<Run> a_run)
-	{
-		if (!a_run)
-			return false;
-		const auto view = static_cast<std::size_t>(a_run->view);
-		return GetState().clients.Submit(view, std::move(a_run));
-	}
-
 	bool Hand(std::shared_ptr<Run> a_run)
 	{
-		if (CanTake(a_run->view))
-			return Submit(std::move(a_run));
-		Keep(std::move(a_run->owners));
+		auto& clients = Clients();
+		if (clients.CanTake(a_run->view))
+			return clients.Submit(std::move(a_run));
+		clients.Keep(std::move(a_run->owners));
 		return false;
 	}
 
@@ -603,7 +559,7 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 		PassTargets targets{ .colourCount = 2, .depth = view->target };
 		targets.colours[0] = view->main->native[0];
 		targets.colours[1] = view->main->native[1];
-		return std::make_shared<ScenePass>(GetState().firstPerson, std::move(targets), SceneConstants{ view->main->frameConstants, view->main->frameBlocks });
+		return std::make_shared<ScenePass>(ClientOf(View::FirstPersonMembrane), std::move(targets), SceneConstants{ view->main->frameConstants, view->main->frameBlocks });
 	}
 
 	void StageFirstPerson(std::shared_ptr<Run> a_run, std::vector<std::shared_ptr<const void>>& a_owners)
@@ -621,7 +577,8 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 	{
 		auto& state = GetState();
 		const auto run = std::exchange(state.firstPersonStaged, nullptr);
-		CommitRun(state.firstPerson->id, state.firstPerson->draws[0], run, org::host::CurrentRun(*RenderGraphRuntime::Get().Host()));
+		const auto& client = ClientOf(View::FirstPersonMembrane);
+		CommitRun(client->id, client->draws[0], run, Family::CommittingRun());
 	}
 }
 
