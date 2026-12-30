@@ -507,12 +507,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		}
 	}
 
-	NativeTargetStack& NativeTargets()
-	{
-		static NativeTargetStack s_targets;
-		return s_targets;
-	}
-
 	bool ReadEngineTargets(DisplayTargets& a_out, bool a_atReplay, RE::RENDER_TARGET a_target)
 	{
 		auto* renderer = a_atReplay ? CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) : CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer);

@@ -92,25 +92,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 
 		std::atomic<std::uint64_t> g_appliedSequence{ 0 };
 
-		/** @brief PushTempRenderTarget's pools, holding one reference to each. UI producer. */
-		struct Pools
-		{
-			std::vector<RenderTarget*> targets;
-			std::vector<Texture*> stencils;
-		};
-
-		Pools& Pool()
-		{
-			static Pools s_pools;
-			return s_pools;
-		}
-
 		Texture* AsTexture(RE::GTexture* a_texture) { return reinterpret_cast<Texture*>(a_texture); }
-
-		std::int32_t Ref(const void* a_object)
-		{
-			return a_object ? static_cast<const Texture*>(a_object)->refCount : 0;
-		}
 
 		void SwapRef(RE::GTexture*& a_slot, RE::GTexture* a_value)
 		{
@@ -629,11 +611,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		return a_texture && *reinterpret_cast<void* const*>(a_texture) == g_textureVtable.data() + 1;
 	}
 
-	bool IsRenderTarget(const void* a_target)
-	{
-		return a_target && *static_cast<void* const*>(a_target) == g_targetVtable.data() + 1;
-	}
-
 	void AddRef(void* a_object)
 	{
 		if (a_object)
@@ -679,118 +656,26 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		return Mode().context.get();
 	}
 
-	namespace
+	RenderTarget* AcquireTempTarget(void* a_renderer, std::uint32_t a_width, std::uint32_t a_height)
 	{
-		/** @brief Gives a pooled texture its size but no data, since the replay draws a pushed target into a scratch image. */
-		void SetPooledSize(Texture& a_texture, std::uint32_t a_width, std::uint32_t a_height, DXGI_FORMAT a_format)
-		{
-			a_texture.desc = {};
-			a_texture.desc.Width = a_width;
-			a_texture.desc.Height = a_height;
-			a_texture.desc.MipLevels = a_texture.desc.ArraySize = 1;
-			a_texture.desc.Format = a_format;
-			a_texture.desc.SampleDesc.Count = 1;
+		// None is released: a frame's draws name these textures by address.
+		static std::vector<RenderTarget*> s_targets;
+		const auto free = std::ranges::find_if(s_targets, [](const RenderTarget* a_target) { return AsTexture(a_target->target)->refCount < 2; });
+		RenderTarget* target = nullptr;
+		if (free != s_targets.end()) {
+			target = *free;
+		} else {
+			target = s_targets.emplace_back(CreateRenderTarget(a_renderer));
+			target->target = CreateTexture(a_renderer);
 		}
-
-		const Texture* PooledTexture(const RenderTarget* a_target) { return AsTexture(a_target->target); }
-		const Texture* PooledTexture(const Texture* a_stencil) { return a_stencil; }
-
-		/** @brief The first entry of at least this size that only its pool holds, or null. */
-		template <class T>
-		T* FindFree(const std::vector<T*>& a_pool, std::uint32_t a_width = 0, std::uint32_t a_height = 0)
-		{
-			for (auto* entry : a_pool) {
-				const auto* texture = PooledTexture(entry);
-				if (Ref(texture) < 2 && a_width <= texture->desc.Width && a_height <= texture->desc.Height)
-					return entry;
-			}
-			return nullptr;
-		}
-
-		/** @brief Drops a pool's free entries that go over a_budget pixels. */
-		template <class T>
-		void TrimPool(std::vector<T*>& a_pool, std::uint32_t a_budget)
-		{
-			std::vector<T*> kept;
-			for (auto* entry : a_pool) {
-				const auto* texture = PooledTexture(entry);
-				const std::uint32_t area = texture->desc.Width * texture->desc.Height;
-				if (Ref(texture) > 1 || area <= a_budget) {
-					kept.push_back(entry);
-					// The D3D1x renderer takes every kept entry's area off, in use or not, in unsigned arithmetic.
-					a_budget -= area;
-				} else {
-					Release(entry);
-				}
-			}
-			a_pool = std::move(kept);
-		}
-	}
-
-	RenderTarget* AcquireTempTarget(void* a_renderer, std::uint32_t a_width, std::uint32_t a_height, bool a_stencil)
-	{
-		auto& pools = Pool();
-		std::uint32_t width = 1, height = 1;
-		// A free target that is large enough keeps its size.
-		auto* target = FindFree(pools.targets, a_width, a_height);
-		const bool fresh = !target;
-		if (fresh) {
-			while (width < a_width)
-				width *= 2;
-			while (height < a_height)
-				height *= 2;
-			target = FindFree(pools.targets);
-			if (!target) {
-				auto* texture = CreateTexture(a_renderer);
-				target = CreateRenderTarget(a_renderer);
-				target->pooled = 1;
-				SwapRef(target->target, texture);
-				AddRef(target);
-				pools.targets.push_back(target);
-				Release(target);
-				Release(texture);
-			}
-		}
-		auto* texture = AsTexture(target->target);
-		width = (std::max)(width, texture->desc.Width);
-		height = (std::max)(height, texture->desc.Height);
-		Texture* stencil = nullptr;
-		const bool haveDepth = target->depth && Ref(target->depth) < 2;
-		if (a_stencil && !haveDepth) {
-			stencil = FindFree(pools.stencils, a_width, a_height);
-			if (!stencil) {
-				stencil = FindFree(pools.stencils);
-				if (!stencil) {
-					stencil = AsTexture(CreateTexture(a_renderer));
-					AddRef(stencil);
-					pools.stencils.push_back(stencil);
-					Release(stencil);
-				}
-				SetPooledSize(*stencil, width, height, DXGI_FORMAT_D24_UNORM_S8_UINT);
-			}
-		} else if (!fresh) {
-			target->width = a_width;
-			target->height = a_height;
-			return target;
-		}
-		if (width != texture->desc.Width || height != texture->desc.Height)
-			SetPooledSize(*texture, width, height, DXGI_FORMAT_R8G8B8A8_UNORM);
-		auto* stencilTexture = reinterpret_cast<RE::GTexture*>(stencil);
-		TargetInit(target, target->target, stencilTexture, stencilTexture);
-		target->width = a_width;
-		target->height = a_height;
+		auto& desc = AsTexture(target->target)->desc;
+		desc = {};
+		desc.Width = target->width = a_width;
+		desc.Height = target->height = a_height;
+		desc.MipLevels = desc.ArraySize = 1;
+		desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+		desc.SampleDesc.Count = 1;
 		return target;
-	}
-
-	void ReleaseTempTargets(std::uint32_t a_keepPixels)
-	{
-		TrimPool(Pool().targets, a_keepPixels);
-		TrimPool(Pool().stencils, a_keepPixels);
-	}
-
-	void OpenStream(std::uint64_t a_sequence)
-	{
-		g_uploadSequence.store(a_sequence, std::memory_order_release);
 	}
 
 	void CloseStream(std::uint64_t a_sequence)

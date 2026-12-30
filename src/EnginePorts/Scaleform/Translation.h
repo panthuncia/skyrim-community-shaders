@@ -199,24 +199,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	/** @brief Draws the segment on the graph, or counts it left out. */
 	void Flush();
 
-	/** @brief What the D3D1x push saves (SE 82887) and the pop sets back (SE 82882). */
-	struct PushedFrame
-	{
-		void* target = nullptr;
-		float view[16]{};
-		float perspective[16]{};
-		const float* world = nullptr;
-	};
-
-	/** @brief GFx's render target stack, on the UI producer. */
-	struct NativeTargetStack
-	{
-		void* current = nullptr;
-		std::vector<PushedFrame> pushed;
-	};
-
-	NativeTargetStack& NativeTargets();
-
 	/**
 	 * @brief The target and depth UI::DrawInterface bound, from the engine's shadow state: at record time, a capture point, or at the replay
 	 * of a record-only stream (a_atReplay), on the render owner. a_target is the colour target when the caller knows it. False without one.

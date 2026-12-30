@@ -238,6 +238,14 @@ namespace RenderGraph::Engine::Scaleform
 			float worldValues[16]{};
 			// For a repeated render: GFx's calls are not recorded, and this stream is replayed in their place.
 			std::shared_ptr<const UiStream> repeat;
+			/** @brief What PushRenderTarget (SE 82887) saves and PopRenderTarget (SE 82882) sets back. */
+			struct PushedFrame
+			{
+				float view[16];
+				float perspective[16];
+				const float* world;
+			};
+			std::vector<PushedFrame> pushed;
 			// The last finished stream's sizes, which a new one reserves.
 			std::size_t commands = 0, payload = 0, textures = 0;
 		};
@@ -304,7 +312,6 @@ namespace RenderGraph::Engine::Scaleform
 				recorder.stream->sequence = ++recorder.sequence;
 				recorder.stream->begun = Util::ClockNs();
 				recorder.stream->header = recorder.next;
-				UiResources::OpenStream(recorder.stream->sequence);
 				// The new stream carries its own copies.
 				recorder.vertexPending = recorder.mirror.vertexData != nullptr;
 				recorder.indexPending = recorder.mirror.indexData != nullptr;
@@ -418,7 +425,6 @@ namespace RenderGraph::Engine::Scaleform
 
 		void SetDisplayRenderTarget(void*, void* a_target, bool)
 		{
-			NativeTargets().current = a_target;
 			static std::atomic_flag logged;
 			if (a_target && !logged.test_and_set())
 				logger::warn("[ORG] Scaleform: GFx was given a display target of its own, which CS does not draw onto: menus go to the target the engine bound");
@@ -654,10 +660,8 @@ namespace RenderGraph::Engine::Scaleform
 			return nullptr;
 		}
 
-		void ReleaseTempRenderTargets(void*, std::uint32_t a_keepPixels)
-		{
-			UiResources::ReleaseTempTargets(a_keepPixels);
-		}
+		/** @brief ReleaseTempRenderTargets (SE 82895 / AE 85012). CS's temp targets have no memory of their own to give back. */
+		void ReleaseTempRenderTargets(void*, std::uint32_t) {}
 
 		/** @brief GetRenderCaps (SE 82852 / AE 84973). */
 		bool GetRenderCaps(void*, std::uint32_t* a_caps)
@@ -717,20 +721,17 @@ namespace RenderGraph::Engine::Scaleform
 			return UiResources::VideoModeSet() ? 0u : 1u;
 		}
 
-		/** @brief PushRenderTarget (SE 82887): makes the target current, with a camera for its frame and no world matrix. */
+		/** @brief PushRenderTarget (SE 82887): draws go into the target, with a camera for its frame and no world matrix. */
 		void PushRenderTarget(void* a_renderer, const float* a_frame, void* a_target)
 		{
 			if (!a_frame || !a_target)
 				RenderGraph::Fatal("Scaleform", "GFx pushed a render target without a frame or a target");
 			const PushedTarget pushed = ReadPushedTarget(a_target);
-			auto& targets = NativeTargets();
 			auto& recorder = Rec();
-			PushedFrame& frame = targets.pushed.emplace_back();
-			frame.target = targets.current;
+			auto& frame = recorder.pushed.emplace_back();
 			std::memcpy(frame.view, recorder.mirror.view3D, sizeof(frame.view));
 			std::memcpy(frame.perspective, recorder.mirror.perspective3D, sizeof(frame.perspective));
 			frame.world = recorder.world;
-			targets.current = a_target;
 			if (Recording()) {
 				auto& stream = Stream();
 				stream.NoteTexture(pushed.texture);
@@ -750,29 +751,21 @@ namespace RenderGraph::Engine::Scaleform
 			SetWorld3D(a_renderer, nullptr);
 		}
 
-		RE::GTexture* PushTempRenderTarget(void* a_renderer, const float* a_frame, std::uint32_t a_width, std::uint32_t a_height, bool a_stencil)
+		RE::GTexture* PushTempRenderTarget(void* a_renderer, const float* a_frame, std::uint32_t a_width, std::uint32_t a_height, bool)
 		{
-			auto* target = UiResources::AcquireTempTarget(a_renderer, a_width, a_height, a_stencil);
+			auto* target = UiResources::AcquireTempTarget(a_renderer, a_width, a_height);
 			PushRenderTarget(a_renderer, a_frame, target);
 			return target->target;
 		}
 
-		/** @brief PopRenderTarget (SE 82882). A pooled target lets its depth-stencil go. */
+		/** @brief PopRenderTarget (SE 82882). */
 		void PopRenderTarget(void* a_renderer)
 		{
-			auto& targets = NativeTargets();
-			if (targets.pushed.empty())
+			auto& pushed = Rec().pushed;
+			if (pushed.empty())
 				RenderGraph::Fatal("Scaleform", "GFx popped a render target it never pushed");
-			if (UiResources::IsRenderTarget(targets.current)) {
-				auto* popped = static_cast<UiResources::RenderTarget*>(targets.current);
-				if (popped->pooled && popped->depth) {
-					UiResources::Release(popped->depth);
-					popped->depth = nullptr;
-				}
-			}
-			const PushedFrame frame = targets.pushed.back();
-			targets.pushed.pop_back();
-			targets.current = frame.target;
+			const auto frame = pushed.back();
+			pushed.pop_back();
 			if (Recording())
 				Stream().Add(UiOp::PopRenderTarget);
 			SetFloats<UiOp::SetView3D, 16>(a_renderer, frame.view);

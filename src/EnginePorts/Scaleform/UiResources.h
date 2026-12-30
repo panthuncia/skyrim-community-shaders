@@ -65,17 +65,15 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		ID3D11DepthStencilView* dsv;    // 0x58, borrowed
 		std::uint32_t width;            // 0x60: the size the pusher asked for
 		std::uint32_t height;           // 0x64
-		std::uint8_t pooled;            // 0x68: a temp pool target, whose depth Pop lets go
 	};
-	static_assert(offsetof(RenderTarget, target) == 0x38 && offsetof(RenderTarget, rtv) == 0x50 && offsetof(RenderTarget, pooled) == 0x68);
+	static_assert(offsetof(RenderTarget, target) == 0x38 && offsetof(RenderTarget, rtv) == 0x50 && offsetof(RenderTarget, height) == 0x64);
 
 	// Renderer slots 2 (SE 82832 / AE 84953) and 6 (SE 82830 / AE 84951): a CS object with one reference. Any thread.
 	RE::GTexture* CreateTexture(void* a_renderer);
 	RenderTarget* CreateRenderTarget(void* a_renderer);
 
-	/** @brief Whether the object is one of CS's. */
+	/** @brief Whether the texture is one of CS's. */
 	bool IsTexture(const RE::GTexture* a_texture);
-	bool IsRenderTarget(const void* a_target);
 
 	/** @brief GFx's AddRef and Release on a refcounted object (+0x08, slot 0 with 1 deletes). Null is ignored. */
 	void AddRef(void* a_object);
@@ -89,16 +87,12 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 	ID3D11DeviceContext* Context();
 
 	/**
-	 * @brief PushTempRenderTarget's pool (SE 82888 / AE 85005): a target at least a_width x a_height, with a depth-stencil when a_stencil.
-	 * UI producer.
+	 * @brief PushTempRenderTarget's target (SE 82888 / AE 85005): one GFx no longer holds the texture of, or a new one. It has a size and no
+	 * data, since the replay draws a pushed target into a scratch image. UI producer.
 	 */
-	RenderTarget* AcquireTempTarget(void* a_renderer, std::uint32_t a_width, std::uint32_t a_height, bool a_stencil);
+	RenderTarget* AcquireTempTarget(void* a_renderer, std::uint32_t a_width, std::uint32_t a_height);
 
-	/** @brief ReleaseTempRenderTargets (SE 82895 / AE 85012): keeps the targets in use and the rest up to a_keepPixels. */
-	void ReleaseTempTargets(std::uint32_t a_keepPixels);
-
-	/** @brief The recorder opens and closes stream a_sequence. Uploads made between streams belong to the next one. UI producer. */
-	void OpenStream(std::uint64_t a_sequence);
+	/** @brief The recorder finished stream a_sequence: uploads from now on belong to the next one. UI producer. */
 	void CloseStream(std::uint64_t a_sequence);
 	/** @brief Applies every queued upload of streams up to a_sequence, in call order. Render owner. */
 	void ApplyUploads(std::uint64_t a_sequence);
