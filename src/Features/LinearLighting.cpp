@@ -8,12 +8,12 @@
 #include "Util.h"
 
 #include "Effects11.h"
-#include "EngineFixes/WaterReflectionCubemapFix.h"
 #include "Globals.h"
 #include "InteriorSun.h"
 #include "LightLimitFix/Common.h"
 #include "PostProcessing.h"
 #include "PostProcessingMode.h"
+#include "RenderGraph/Native/WaterEffects.h"
 #include "ShaderCache.h"
 #include "Snapshot/CoreFrame.h"
 #include "Utils/ColorSpace.h"
@@ -171,7 +171,7 @@ void LinearLighting::ClearShaderCache()
 	if (!globals::d3d::context)
 		return;
 	globals::state->RequestHistoryReset();
-	WaterReflectionCubemapFix::ClearCubemap();
+	RenderGraph::Engine::Native::WaterEffects::ClearReflectionCube();
 }
 
 std::vector<std::pair<std::string_view, std::string_view>> LinearLighting::GetCommonShaderDefines()

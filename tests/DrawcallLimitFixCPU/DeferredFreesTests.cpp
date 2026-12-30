@@ -22,56 +22,42 @@ namespace
 	struct Entry
 	{
 		Entry* next = nullptr;
-		std::uint64_t stamp = 0;
+		std::uint64_t freeAt = 0;
 		Block* block = nullptr;
 	};
 
-	using Epochs = EngineFixes::ReaderEpochs;
-	using Frees = EngineFixes::DeferredFrees<Entry>;
+	struct Runs : org::async::NoPinStops
+	{};
+	using Frees = EngineFixes::DeferredFrees<Entry, Runs>;
+	using Epochs = Frees::Epochs;
 
-	std::unique_ptr<Entry> Of(Block& a_block, std::uint64_t a_stamp) { return std::make_unique<Entry>(Entry{ nullptr, a_stamp, &a_block }); }
+	std::unique_ptr<Entry> Of(Block& a_block, std::uint64_t a_freeAt) { return std::make_unique<Entry>(Entry{ nullptr, a_freeAt, &a_block }); }
 	void Free(Entry& a_entry) { a_entry.block->state.store(kFreed, std::memory_order_relaxed); }
 
 	void WaitsForTheRun()
 	{
-		Epochs epochs;
 		Frees frees;
 		std::array<Block, 2> blocks;
-		const int reader = epochs.Claim();
-		Check(!epochs.Covered(epochs.Stamp()), "no run, nothing to wait for");
-
-		Check(epochs.Begin(reader), "the outer run begins");
-		Check(!epochs.Begin(reader), "a run inside it is not a run of its own");
-		const auto during = epochs.Stamp();
-		Check(epochs.Covered(during), "a run that began before the drop covers it");
-		frees.Push(Of(blocks[0], during));
-		frees.Drain(epochs, Free);
-		Check(blocks[0].state == kAlive, "the block stays while the run goes on");
-
-		epochs.End(reader);
-		Check(epochs.Begin(reader), "the next run begins");
-		Check(!epochs.Covered(during), "a later run does not cover an earlier drop");
-		frees.Push(Of(blocks[1], epochs.Stamp()));
-		frees.Drain(epochs, Free);
-		Check(blocks[0].state == kFreed, "the first block goes once its run is over");
-		Check(blocks[1].state == kAlive, "the second waits for the run that covers it");
-		epochs.End(reader);
-		frees.Drain(epochs, Free);
+		{
+			const Epochs::Pin first;
+			frees.Push(Of(blocks[0], Epochs::Advance()));
+			frees.Drain(Free);
+			Check(blocks[0].state == kAlive, "the block stays while the run goes on");
+		}
+		{
+			const Epochs::Pin next;
+			frees.Push(Of(blocks[1], Epochs::Advance()));
+			frees.Drain(Free);
+			Check(blocks[0].state == kFreed, "a later run does not keep an earlier drop");
+			Check(blocks[1].state == kAlive, "the second waits for the run that covers it");
+		}
+		frees.Drain(Free);
 		Check(blocks[1].state == kFreed, "and goes after it");
-	}
-
-	void SlotsRunOut()
-	{
-		Epochs epochs;
-		for (std::size_t i = 0; i < Epochs::kSlots; ++i)
-			Check(epochs.Claim() == static_cast<int>(i), "each thread gets its own slot");
-		Check(epochs.Claim() == -1, "no slot is given twice");
 	}
 
 	void Threads()
 	{
 		constexpr int kReaders = 2, kDroppers = 2, kDrops = 20000;
-		Epochs epochs;
 		Frees frees;
 		// Every block there will be, so a late read stays inside memory the test owns.
 		std::vector<Block> blocks(kDroppers * (kDrops + 1));
@@ -84,16 +70,14 @@ namespace
 		std::vector<std::thread> readers, droppers;
 		for (int i = 0; i < kReaders; ++i)
 			readers.emplace_back([&] {
-				const int slot = epochs.Claim();
 				while (!stop.load(std::memory_order_relaxed)) {
-					epochs.Begin(slot);
+					const Epochs::Pin pin;
 					for (auto& link : linked) {
 						const auto* block = link.load(std::memory_order_acquire);
 						for (int read = 0; read < 16; ++read)
 							if (block->state.load(std::memory_order_relaxed) != kAlive)
 								++lateReads;
 					}
-					epochs.End(slot);
 				}
 			});
 		const auto free = [&](Entry& a_entry) {
@@ -105,8 +89,8 @@ namespace
 				for (int drop = 0; drop < kDrops; ++drop) {
 					auto* old = &blocks[dropper * (kDrops + 1) + drop];
 					linked[dropper].store(old + 1, std::memory_order_release);  // unlinks the old one
-					frees.Drain(epochs, free);
-					frees.Push(Of(*old, epochs.Stamp()));
+					frees.Drain(free);
+					frees.Push(Of(*old, Epochs::Advance()));
 				}
 			});
 		for (auto& thread : droppers)
@@ -114,7 +98,7 @@ namespace
 		stop = true;
 		for (auto& thread : readers)
 			thread.join();
-		frees.Drain(epochs, free);
+		frees.Drain(free);
 		Check(lateReads == 0, "no reader sees a freed block");
 		Check(freed == kDroppers * kDrops, "every dropped block is freed once");
 	}
@@ -123,7 +107,6 @@ namespace
 int main()
 {
 	WaitsForTheRun();
-	SlotsRunOut();
 	Threads();
 	return failures ? 1 : 0;
 }

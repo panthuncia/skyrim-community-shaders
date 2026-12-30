@@ -2,15 +2,17 @@
 
 #include "RenderGraph/Native/WaterEffects.h"
 
-#include "EngineFixes/WaterReflectionCubemapFix.h"
 #include "EnginePorts/CodeCheck.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
+#include "Globals.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/Native.h"
+#include "Snapshot/EngineReads.h"
 #include "Snapshot/GameCamera.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/Publication.h"
@@ -219,14 +221,34 @@ namespace RenderGraph::Engine::Native::WaterEffects
 				ReflectionFaces::ReleaseRoots(a_camera);
 		}
 
-		/** @brief Water Reflection Cubemap Fix's exterior reflection, when the water update recorded no face. */
+		/** @brief The exterior reflection CS adds, when the water update recorded no face. */
 		void UpdateExterior(Work& a_work, const Snapshot::FrameSnapshot& a_snapshot)
 		{
 			if (!a_work.faces.empty())
 				return;
 			building = &a_work;
-			WaterReflectionCubemapFix::RenderExteriorCubemap(a_snapshot.menus.map);
+			DCLF::Features::Reflection::ReflectionFaces::UpdateExterior(a_snapshot.menus.map);
 			building = nullptr;
+		}
+
+		/** @brief Whether the cell or worldspace changed since the last call. Game thread. */
+		bool SceneChanged()
+		{
+			const auto tes = CS_ENGINE_READ(TES, RE::TES::GetSingleton());
+			if (!tes)
+				return false;
+
+			const auto interiorCell = tes->interiorCell;
+			const auto worldSpace = interiorCell ? nullptr : tes->GetRuntimeData2().worldSpace;
+			static const RE::TESObjectCELL* previousInteriorCell = nullptr;
+			static const RE::TESWorldSpace* previousWorldSpace = nullptr;
+			static bool initialized = false;
+			if (initialized && interiorCell == previousInteriorCell && worldSpace == previousWorldSpace)
+				return false;
+			previousInteriorCell = interiorCell;
+			previousWorldSpace = worldSpace;
+			initialized = true;
+			return true;
 		}
 
 		/** @brief The ripple queue's positions: TESWaterSystem::AddRipple appends, the effect drains. */
@@ -629,6 +651,23 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		return sunAndSky;
 	}
 
+	void ClearReflectionCube()
+	{
+		const auto renderer = CS_ENGINE_READ(Renderer, globals::game::renderer);
+		const auto context = globals::d3d::context;
+		if (!renderer || !context)
+			return;
+
+		auto& reflections = renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS];
+		for (auto* rtv : reflections.cubeSideRTV)
+			if (!rtv)
+				return;
+
+		const float clear[4]{};
+		for (auto* rtv : reflections.cubeSideRTV)
+			context->ClearRenderTargetView(RenderGraph::Engine::Tripwire::Unwrap(rtv), clear);
+	}
+
 	void Capture(const Snapshot::FrameSnapshot& a_snapshot)
 	{
 		if (!installed || a_snapshot.kind != Snapshot::FrameKind::World)
@@ -644,7 +683,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		}
 		Work work;
 		work.snapshot = a_snapshot.id;
-		work.clearCube = WaterReflectionCubemapFix::SceneChanged();
+		work.clearCube = SceneChanged();
 		g_counts.updates.fetch_add(1, std::memory_order_relaxed);
 		auto* ui = RE::UI::GetSingleton();
 		auto* strings = RE::InterfaceStrings::GetSingleton();
@@ -728,7 +767,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			merged.mask = std::move(work.mask);
 		}
 		if (merged.clearCube)
-			WaterReflectionCubemapFix::ClearCubemap();
+			ClearReflectionCube();
 		merged.faces = g_faces.Next(mostFaces);
 		if (!merged.faces.empty()) {
 			const auto result = DCLF::Features::Reflection::ReflectionFaces::DrawRecorded(merged.faces);

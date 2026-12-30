@@ -1,14 +1,7 @@
 #include "BipedCopySkinFix.h"
 
-#include "Testing/Testing.h"
-
-#include <atomic>
-
 namespace
 {
-	std::atomic<std::uint64_t> g_shapes{ 0 };      // skin shapes set
-	std::atomic<std::uint64_t> g_redirected{ 0 };  // of those, ones given another slot's skin
-
 	/** @brief What the engine's function gets, on the caller's stack. */
 	struct SkinSource
 	{
@@ -54,8 +47,6 @@ namespace
 		{
 			SkinSource source = *a_source;
 			source.slot = SkinSlot(source);
-			g_shapes.fetch_add(1, std::memory_order_relaxed);
-			g_redirected.fetch_add(source.slot != a_source->slot, std::memory_order_relaxed);
 			func(&source, a_shape);
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
@@ -67,8 +58,5 @@ EngineFix::Result BipedCopySkinFix::Install()
 	stl::detour_thunk<SetSkin>(REL::RelocationID(15561, 15739));
 	if (!Detoured<SetSkin>())
 		return Refuse("the biped's skin setter could not be hooked");
-	::Testing::RegisterExitReport([] {
-		::Testing::SetReport("biped_copy_skin", { { "shapes", g_shapes.load() }, { "redirected", g_redirected.load() } });
-	});
 	return Result::Applied;
 }

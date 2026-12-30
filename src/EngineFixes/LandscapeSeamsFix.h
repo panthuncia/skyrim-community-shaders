@@ -100,7 +100,7 @@ struct LandscapeSeamsFix : EngineFix
 		std::array<RE::TESLandTexture*, EngineLayers> slots{};
 		Border border{};
 		std::unique_ptr<WeightGrid> grid;
-		RE::BSGeometry* geometry = nullptr;
+		RE::NiPointer<RE::BSGeometry> geometry;  // holder: LandscapeSeams.LoadedQuads
 		std::shared_ptr<Resources> resources;
 		uint64_t generation = 0;
 		bool pbr = false;
@@ -122,6 +122,7 @@ struct LandscapeSeamsFix : EngineFix
 	{
 		QuadKey key;
 		uint64_t generation = 0;
+		size_t hash = 0;  // HashBlend of the rest
 		bool active = false;
 		bool pbr = false;
 		uint32_t extraCount = 0;
@@ -129,11 +130,6 @@ struct LandscapeSeamsFix : EngineFix
 		std::array<std::array<uint8_t, GridVertices>, MaxLayers> weights{};
 	};
 
-	/**
-	 * @brief Releases the geometry of land that unloaded or got new quads. Game side, once per update after the capture
-	 * (State::WriteCsEngineState), also outside the world.
-	 */
-	void Reset();
 	/** @brief Lets go of a land record's geometry and blends before the game releases its 3D. Its borders stay known. Any thread. */
 	void TESObjectLAND_Release3D(const RE::TESObjectLAND* a_land);
 	/**
@@ -192,6 +188,7 @@ private:
 	std::vector<QuadKey> CollectRebuilds(const std::vector<QuadKey>& a_changed);
 	void Heal(const QuadKey& a_key, const Quad& a_quad, Healed& a_out) const;
 	std::shared_ptr<Resources> CreateResources(const Healed& a_healed) const;
+	/** @brief The build lane only: two at a time could install an older blend over a newer one. */
 	void Rebuild(const std::vector<QuadKey>& a_keys);
 	/** @brief Queues a_keys for the build lane. Any thread. */
 	void QueueRebuild(const std::vector<QuadKey>& a_keys);
@@ -201,7 +198,6 @@ private:
 	std::shared_mutex mutex;
 	std::unordered_map<QuadKey, Quad, QuadKeyHash> quads;
 	std::unordered_map<RE::BSGeometry*, QuadKey> loadedQuads;
-	std::vector<RE::BSGeometry*> retiredGeometry;
 	uint32_t currentWorldSpace = 0;
 	std::atomic<uint64_t> changes{ 0 };                // bumped under the unique lock after each change
 	std::shared_ptr<const LandscapeSeamsDrawn> drawn;  // game thread

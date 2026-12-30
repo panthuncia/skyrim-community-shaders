@@ -1,31 +1,24 @@
 #include "CellFreeDeferFix.h"
 
 #include "EngineFixes/DeferredFrees.h"
-#include "Testing/Testing.h"
-#include "Utils/AtomicStats.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <memory>
 #include <utility>
 
 namespace
 {
-	using Clock = std::chrono::steady_clock;
-
 	constexpr std::size_t kPendingWarning = 1024;
-	constexpr std::uint32_t kTemporaryFlag = 1u << 14;  // TESForm::RecordFlags::kTemporary
 
-	// Cell layout, SE first (the SE cell is 8 bytes shorter from +0x60 on).
-	constexpr std::size_t kExteriorDataSize = 0x28;
-	std::size_t g_cellSize = 0;                        // 0x140 / 0x148
-	std::ptrdiff_t g_cellDataOffset = 0;               // TESObjectCELL::cellData: 0x60 / 0x68
+	std::ptrdiff_t g_cellDataOffset = 0;               // TESObjectCELL::cellData: 0x60 on SE, 0x68 on AE
 	constexpr std::ptrdiff_t kCellFlagsOffset = 0x40;  // cellFlags; bit 0 is kInterior
 
-	EngineFixes::ReaderEpochs g_loaderTasks;  // a run is one task of the loader thread
-	thread_local int t_slot = -1;
+	/** @brief This fix's own epochs, where a pin is one task of the loader thread. */
+	struct LoaderTasks : org::async::NoPinStops
+	{};
+	using LoaderEpochs = org::async::BasicReaderEpochs<LoaderTasks>;
 
 	/** @brief The cell whose destructor DropCell is running without the free, and the exterior data block kept from it. */
 	thread_local std::uintptr_t t_droppingCell = 0;
@@ -34,46 +27,24 @@ namespace
 	struct Pending
 	{
 		Pending* next;
-		std::uint64_t stamp;
+		std::uint64_t freeAt;
 		void* cell;
 		void* data;
-		Clock::time_point time;
 	};
 
 	// Dropped by the grid purge, on the main thread or on CS's simulation lane when it runs the game's update.
-	EngineFixes::DeferredFrees<Pending> g_pending;
+	EngineFixes::DeferredFrees<Pending, LoaderTasks> g_pending;
 	std::atomic<std::size_t> g_pendingCount{ 0 };
-	std::atomic<std::size_t> g_pendingBytes{ 0 };
-
-	std::atomic<std::uint64_t> g_drops{ 0 };
-	std::atomic<std::uint64_t> g_immediate{ 0 };
-	std::atomic<std::uint64_t> g_deferred{ 0 };
-	std::atomic<std::uint64_t> g_freedLate{ 0 };
-	std::atomic<std::uint64_t> g_offMain{ 0 };  // drops on another thread than the main one
-	DWORD g_mainThread = 0;                     // the one that ran Install
-	std::atomic<std::uint64_t> g_temporary{ 0 };
-	std::atomic<std::uint64_t> g_slotOverflow{ 0 };
-	std::atomic<std::size_t> g_pendingMax{ 0 };
-	std::atomic<std::size_t> g_pendingBytesMax{ 0 };
-	std::atomic<std::int64_t> g_maxWaitMs{ 0 };
 	std::atomic<bool> g_warnedPending{ false };
-
-	std::size_t EntryBytes(const Pending& a_entry)
-	{
-		return g_cellSize + (a_entry.data ? kExteriorDataSize : 0);
-	}
 
 	/** @brief Frees the blocks no running loader task can still hold: a task finds a cell only in cellMap, which the drop took it out of. */
 	void Drain()
 	{
-		g_pending.Drain(g_loaderTasks, [](const Pending& a_entry) {
+		g_pending.Drain([](const Pending& a_entry) {
 			g_pendingCount.fetch_sub(1, std::memory_order_relaxed);
-			g_pendingBytes.fetch_sub(EntryBytes(a_entry), std::memory_order_relaxed);
 			if (a_entry.data)
 				RE::free(a_entry.data);
 			RE::free(a_entry.cell);
-			g_freedLate.fetch_add(1, std::memory_order_relaxed);
-			Util::AtomicMax(g_maxWaitMs, static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - a_entry.time).count()));
 		});
 	}
 
@@ -85,52 +56,32 @@ namespace
 	{
 		using Run = bool (*)(void*);
 		const auto run = (*reinterpret_cast<Run**>(a_task))[5];
-		if (t_slot < 0) {
-			t_slot = g_loaderTasks.Claim();
-			if (t_slot < 0) {
-				// There is only one BackgroundProcessThread. A run here keeps the vanilla race.
-				g_slotOverflow.fetch_add(1, std::memory_order_relaxed);
-				return run(a_task);
-			}
-		}
-		const bool outer = g_loaderTasks.Begin(t_slot);
-		const bool result = run(a_task);
-		if (outer)
-			g_loaderTasks.End(t_slot);
-		return result;
+		const LoaderEpochs::Pin pin;
+		return run(a_task);
 	}
 
-	/** @brief Patch site A, the drop's `cell->vtbl[0](cell, 1)`, after the cell left cellMap. */
+	/**
+	 * @brief Patch site A, the drop's `cell->vtbl[0](cell, 1)`, after the cell left cellMap. A kTemporary cell is not covered: its destructor
+	 * empties the table without the cell's lock, which a walker may hold. Only a defining record with flag 0x4000 makes such a cell.
+	 */
 	void DropCell(void* a_cell)
 	{
-		g_drops.fetch_add(1, std::memory_order_relaxed);
 		const auto deletingDtor = **reinterpret_cast<void (***)(void*, std::uint32_t)>(a_cell);
-		// A kTemporary cell's destructor empties the table without the cell's lock, so the kept block would not cover a walker inside the
-		// lock. Only a defining record with flag 0x4000 makes such a cell. Counted, not handled.
-		if (*reinterpret_cast<const std::uint32_t*>(reinterpret_cast<std::uintptr_t>(a_cell) + 0x10) & kTemporaryFlag)
-			g_temporary.fetch_add(1, std::memory_order_relaxed);
-		if (GetCurrentThreadId() != g_mainThread)
-			g_offMain.fetch_add(1, std::memory_order_relaxed);
 		Drain();
-		// After the unlink: a run that loads a later epoch can't find the cell.
-		const auto stamp = g_loaderTasks.Stamp();
-		if (!g_loaderTasks.Covered(stamp)) {
-			g_immediate.fetch_add(1, std::memory_order_relaxed);
+		// After the unlink: a run that pins this epoch or a later one can't find the cell.
+		const auto freeAt = LoaderEpochs::Advance();
+		if (LoaderEpochs::Oldest() >= freeAt) {
 			deletingDtor(a_cell, 1);
 			return;
 		}
 		t_droppingCell = reinterpret_cast<std::uintptr_t>(a_cell);
 		t_keptData = nullptr;
 		deletingDtor(a_cell, 0);  // the destructor, unchanged; the exterior data hook keeps that block
-		std::unique_ptr<Pending> entry(new Pending{ nullptr, stamp, a_cell, t_keptData, Clock::now() });
+		std::unique_ptr<Pending> entry(new Pending{ nullptr, freeAt, a_cell, t_keptData });
 		t_droppingCell = 0;
 		t_keptData = nullptr;
-		g_deferred.fetch_add(1, std::memory_order_relaxed);
 		// Counted before the push: another thread may free the entry as soon as it is on the stack.
-		const auto bytes = EntryBytes(*entry);
 		const auto count = g_pendingCount.fetch_add(1, std::memory_order_relaxed) + 1;
-		Util::AtomicMax(g_pendingMax, count);
-		Util::AtomicMax(g_pendingBytesMax, g_pendingBytes.fetch_add(bytes, std::memory_order_relaxed) + bytes);
 		g_pending.Push(std::move(entry));
 		if (count > kPendingWarning && !g_warnedPending.exchange(true, std::memory_order_relaxed))
 			logger::warn("[Engine Fixes] Cell Free Defer: {} purged cells wait for a background loader task that began before them", count);
@@ -178,7 +129,6 @@ namespace
 EngineFix::Result CellFreeDeferFix::Install()
 {
 	const bool ae = REL::Module::IsAE();
-	g_cellSize = ae ? 0x148 : 0x140;
 	g_cellDataOffset = ae ? 0x68 : 0x60;
 
 	// A: the drop's deleting destructor call, `mov rax,[rdi]; mov edx,1; mov rcx,rdi; call [rax]` (rdi = cell).
@@ -193,8 +143,6 @@ EngineFix::Result CellFreeDeferFix::Install()
 
 	if (!REL::verify_code(dropSite, dropBytes) || !REL::verify_code(runSite, runBytes) || !Util::VersionedRelocation::IsCallTo(dataSite, dataTarget))
 		return Refuse("unexpected code at the cell drop, the loader's task run or the cell destructor; another mod changed it");
-
-	g_mainThread = GetCurrentThreadId();
 
 	auto& trampoline = SKSE::GetTrampoline();
 	// B first: nothing is deferred before the loader publishes its runs. `mov rcx,rdi; call RunTask; nop`.
@@ -213,15 +161,5 @@ EngineFix::Result CellFreeDeferFix::Install()
 	trampoline.write_call<5>(dropSite + 3, &DropCell);
 	REL::safe_fill(dropSite + 8, 0x90, 5);
 
-	::Testing::RegisterExitReport([] {
-		const auto pendingAtExit = g_pendingCount.load();
-		const auto bytesAtExit = g_pendingBytes.load();
-		Drain();  // so a leak shows as what stays
-		::Testing::SetReport("cell_free_defer", { { "drops", g_drops.load() }, { "immediate", g_immediate.load() }, { "deferred", g_deferred.load() },
-													{ "freed_late", g_freedLate.load() }, { "pending_at_exit", pendingAtExit }, { "deferred_bytes_at_exit", bytesAtExit },
-													{ "pending_after_drain", g_pendingCount.load() }, { "deferred_bytes_after_drain", g_pendingBytes.load() }, { "pending_max", g_pendingMax.load() },
-													{ "peak_deferred_bytes", g_pendingBytesMax.load() }, { "max_wait_ms", g_maxWaitMs.load() }, { "off_main", g_offMain.load() },
-													{ "temporary", g_temporary.load() }, { "slot_overflow", g_slotOverflow.load() } });
-	});
 	return Result::Applied;
 }

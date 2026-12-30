@@ -1,12 +1,10 @@
 #include "WaterCurrentLifetimeFix.h"
 
-#include "Testing/Testing.h"
-
 #include <atomic>
 
 namespace
 {
-	std::atomic<std::uint64_t> g_cleared{ 0 };
+	std::atomic<bool> g_clearedLogged{ false };
 
 	struct WaterDataDelete
 	{
@@ -20,7 +18,8 @@ namespace
 					auto& zones = *reinterpret_cast<const void**>(node + 0x38);
 					if (zones == currents) {
 						zones = nullptr;
-						g_cleared.fetch_add(1, std::memory_order_relaxed);
+						if (!g_clearedLogged.exchange(true, std::memory_order_relaxed))
+							logger::info("[Engine Fixes] Water Current Lifetime: cleared a freed current array from a water phantom");
 					}
 				}
 			}
@@ -34,6 +33,5 @@ EngineFix::Result WaterCurrentLifetimeFix::Install()
 {
 	REL::Relocation<std::uintptr_t> waterData{ RE::VTABLE_ExtraWaterData[0] };
 	WaterDataDelete::func = waterData.write_vfunc(0, WaterDataDelete::thunk);
-	::Testing::RegisterExitReport([] { logger::info("[Engine Fixes] water phantoms cleared of a freed current array: {}", g_cleared.load()); });
 	return Result::Applied;
 }

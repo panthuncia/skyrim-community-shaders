@@ -1,78 +1,17 @@
 #include "AutoDynamicResolutionFix.h"
 
 #include "EnginePorts/CodeCheck.h"
-#include "Globals.h"
-#include "Snapshot/EngineReads.h"
 #include "Utils/VersionedRelocation.h"
-
-namespace
-{
-	// Main::DrawFrame's auto-scale step, as SE 1.5.97 and AE 1.6.1170 encode it. It is found by scanning, so its offset may differ:
-	//   CMP byte ptr [bEnableAutoDynamicResolution], 0; JZ skip; LEA RCX, [renderer]; CALL scale; UCOMISS XMM0, XMM6; JZ skip;
-	//   MOVAPS XMM1, XMM0; LEA RCX, [state]; CALL apply
-	constexpr auto ScaleStep = REL::make_pattern<
-		"80 3D ?? ?? ?? ?? 00 74 ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 0F 2E C6 74 ?? 0F 28 C8 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ??">();
-	constexpr std::uintptr_t ScaleStepSize = 41;
-	constexpr std::uintptr_t ApplyCallOffset = 36;
-	// It is about 0x5CB (SE) to 0x636 (AE) bytes in.
-	constexpr std::uintptr_t ScanLength = 0x1000;
-
-	/** @brief Another plugin's hook on the call goes too, which is logged with the plugin's name. */
-	void RemoveCall(std::string_view a_name, std::string_view a_what, std::uintptr_t a_site)
-	{
-		RenderGraph::Engine::CodeCheck::NoteSkippedHook(a_name, a_what, a_site, "always", "never runs");
-		REL::safe_write(a_site, REL::NOP5, sizeof(REL::NOP5));
-	}
-}
 
 EngineFix::Result AutoDynamicResolutionFix::Install()
 {
-	const auto drawFrame = REL::RelocationID(35556, 36555).address();
-
-	const auto setDrs = drawFrame + 0x2D;
-	const auto setDrsTarget = Util::VersionedRelocation::GetCallTarget(setDrs);
-	const bool removedSetDrs = setDrsTarget && (setDrsTarget == REL::RelocationID(75706, 77515).address() || RenderGraph::Engine::CodeCheck::IsHook(setDrsTarget));
-	if (removedSetDrs)
-		RemoveCall(GetName(), "Main::DrawFrame's dynamic resolution call", setDrs);
-
-	for (std::uintptr_t offset = 0; offset + ScaleStepSize <= ScanLength; ++offset) {
-		if (!REL::verify_code(drawFrame + offset, ScaleStep))
-			continue;
-		RemoveCall(GetName(), "Main::DrawFrame's auto-scale call", drawFrame + offset + ApplyCallOffset);
-		logger::info("[Engine Fixes] {}: removed the auto-scale step at Main::DrawFrame+{:#x}", GetName(), offset + ApplyCallOffset);
-		if (removedSetDrs)
-			return Result::Applied;
-		logger::warn("[Engine Fixes] {} partly applied: Main::DrawFrame no longer calls Main::SetDRS at +0x2D; another mod changed it", GetName());
-		return Result::Refused;
-	}
-	if (!removedSetDrs)
-		return Refuse("Main::DrawFrame's dynamic resolution call and auto-scale step not found; bEnableAutoDynamicResolution is still cleared");
-	logger::warn("[Engine Fixes] {} partly applied: the dynamic resolution call is removed, but Main::DrawFrame's auto-scale step was not found; bEnableAutoDynamicResolution is still cleared", GetName());
-	return Result::Refused;
-}
-
-EngineFix::Result AutoDynamicResolutionIniFix::Install()
-{
-	// The setting's storage is the global Main::DrawFrame tests (SE 508794 / AE 380760).
-	auto* global = reinterpret_cast<bool*>(REL::RelocationID(508794, 380760).address());
-	auto* setting = CS_ENGINE_READ(Ini, RE::GetINISetting("bEnableAutoDynamicResolution:Display"));
-	if (!setting)
-		logger::warn("[Engine Fixes] {}: bEnableAutoDynamicResolution:Display not found; clearing its global directly", GetName());
-	else if (reinterpret_cast<bool*>(&setting->data.b) != global)
-		logger::warn("[Engine Fixes] {}: bEnableAutoDynamicResolution:Display is not stored at its known global; clearing both", GetName());
-	if (setting) {
-		if (setting->data.b)
-			logger::info("[Engine Fixes] {}: bEnableAutoDynamicResolution was set in the INI; cleared", GetName());
-		setting->data.b = false;
-	}
-	*global = false;
-
-	auto& data = CS_ENGINE_READ(GraphicsState, globals::game::graphicsState)->GetRuntimeData();
-	if (data.dynamicResolutionWidthRatio != 1.0f || data.dynamicResolutionHeightRatio != 1.0f ||
-		data.dynamicResolutionPreviousWidthRatio != 1.0f || data.dynamicResolutionPreviousHeightRatio != 1.0f) {
-		logger::warn("[Engine Fixes] {}: the engine's dynamic resolution ratios are not 1; setting them to 1", GetName());
-		data.dynamicResolutionWidthRatio = data.dynamicResolutionHeightRatio = 1.0f;
-		data.dynamicResolutionPreviousWidthRatio = data.dynamicResolutionPreviousHeightRatio = 1.0f;
-	}
+	namespace CodeCheck = RenderGraph::Engine::CodeCheck;
+	const auto call = REL::RelocationID(35556, 36555).address() + 0x2D;
+	const auto target = Util::VersionedRelocation::GetCallTarget(call);
+	if (!target || (target != REL::RelocationID(75706, 77515).address() && !CodeCheck::IsHook(target)))
+		return Refuse("unexpected code at Main::DrawFrame's dynamic resolution call; another mod changed it");
+	// Another plugin's hook on the call goes too, which is logged with the plugin's name.
+	CodeCheck::NoteSkippedHook(GetName(), "Main::DrawFrame's dynamic resolution call", call, "always", "never runs");
+	REL::safe_write(call, REL::NOP5, sizeof(REL::NOP5));
 	return Result::Applied;
 }

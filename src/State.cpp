@@ -20,7 +20,6 @@
 #include "CSEditor/SceneManager/SceneSettingsManager.h"
 #include "Deferred.h"
 #include "Diagnostics/Sections/Sections.h"
-#include "EngineFixes/LandscapeSeamsFix.h"
 #include "EnginePorts/Engine.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "FeatureIssues.h"
@@ -188,8 +187,6 @@ void State::BeginRender()
 
 void State::WriteCsEngineState()
 {
-	// Landscape Seams Fix releases land geometry the engine dropped (DecRefCount runs engine destructors).
-	LandscapeSeamsFix::GetInstance().Reset();
 	// Reflections are applied to water only: the console's ToggleAR is the engine's only writer of ApplyReflections' flag.
 	if (auto* manager = CS_ENGINE_READ(ImageSpace, RE::ImageSpaceManager::GetSingleton())) {
 		// CommonLib types this field as the effect, but the engine keeps a 16-byte struct there. The effect's own `active` (+0x98)
