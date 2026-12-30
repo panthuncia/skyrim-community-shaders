@@ -101,5 +101,5 @@ CS_NVPERF_TEMPLATE=dclf-timing  CS_NVPERF_LABEL=after  CS_NVPERF_BASELINE=before
 ## Code
 
 All in `src/Features/RemoteControl/`: `GpuCounters.h` is the interface, `GpuCountersBackend.h` what a GPU vendor's backend implements
-(`NvPerfVulkan.cpp`, `IntelVulkan.cpp`), `GpuCountersTrace.h` the traces, `GpuTimestamps.h` the timestamp source and `TraceStatistics.h` the
-statistics. The NVIDIA backend uses ORG's `Telemetry/NvPerfCapture`.
+(`NvPerfVulkan.cpp`, `IntelVulkan.cpp`), `GpuCountersTrace.h` the traces, and `TraceStatistics.h` the statistics.
+`src/RenderGraph/GpuTimingSource.h` is the timestamp source. The NVIDIA backend uses ORG's `Telemetry/NvPerfCapture`.

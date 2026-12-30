@@ -93,9 +93,9 @@ namespace
 	{
 		if (!a_state.host)
 			return;
-		const bool capture = a_state.captureTiming.load(std::memory_order_relaxed);
+		const bool capture = GpuTimingSource::Capturing();
 		const bool profiler = !a_state.timestampModeForced && globals::profiler && globals::profiler->IsActive();
-		const bool trace = GpuCounters::Timestamps::Collecting();
+		const bool trace = GpuTimingSource::Tracing();
 		const bool wanted = capture || trace || profiler;
 		if (!wanted && !a_state.profilerTimestamps)
 			return;
@@ -108,8 +108,6 @@ namespace
 				logger::info("[ORG] {}: the kept recordings record a timestamp per pass", capture ? "a diagnostic capture times epochs" :
 																						  trace   ? "a timestamp trace collects them" :
 																									"the profiler is in use");
-				if (capture && globals::state)
-					a_state.captureFromRenderFrame = globals::state->frameCountAtomic.load(std::memory_order_relaxed);  // only epochs from here on count for the capture
 			}
 			return;
 		}

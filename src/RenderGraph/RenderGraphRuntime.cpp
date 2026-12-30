@@ -290,9 +290,7 @@ void RenderGraphRuntime::InstallHostCallbacks(std::unique_ptr<Impl>& state)
 	if (state->graphRuntime)
 		if (const auto& statistics = state->graphRuntime->Statistics())
 			statistics->SetSharedTimestamps(state->startupTimestampMode != org::RecordingTimestampMode::Off);
-	state->host->SetCompletedFrameCallback([self = state.get()](std::uint64_t a_frameNumber, const org::runtime::IStatisticsService& a_stats) {
-		self->OnCompletedFrame(a_frameNumber, a_stats);
-	});
+	state->host->SetCompletedFrameCallback(&GpuTimingSource::OnCompletedFrame);
 	// On the host's thread with async epochs.
 	state->host->SetRetiredCallback([self = state.get()](std::uint64_t a_submissions) {
 		self->retiredSubmissions.store(a_submissions, std::memory_order_release);

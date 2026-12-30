@@ -213,8 +213,6 @@ public:
 	static void RequestShaderReload(std::string_view a_changedFile = {}, bool a_force = false);
 	/** @brief Any thread. No shader reload is pending or running, and frames bind the newest pipeline versions. */
 	static bool DefinesReloadSettled();
-	/** @brief Any thread. The next a_epochs completed epochs log each graphics timestamp range in GPU order ("[TSDUMP]"). */
-	static void RequestTimestampDump(std::uint32_t a_epochs);
 
 	/** @brief DEFAULT usage, no CPU access. */
 	winrt::com_ptr<ID3D11Buffer> WrapBuffer(org::Resource& a_buffer, const D3D11_BUFFER_DESC& a_desc);
@@ -229,51 +227,6 @@ public:
 
 	/** @brief Any thread. ReleaseAfterGpu at the frame's end. Freed at once when inactive. */
 	void ReleaseAtFrameEnd(std::shared_ptr<const void> a_owner);
-
-	/** @brief Totals each segment's GPU time from ORG's pass timestamps over a_frames frames. Render thread. */
-	void ReportGpuTimings(std::uint32_t a_frames, bool a_log);
-
-	/** @brief One line per segment, for the menu; empty before the first ReportGpuTimings. */
-	const std::string& GpuTimingSummary() const { return gpuTimingSummary; }
-
-	/** @brief One timed range of a captured epoch. */
-	struct CapturedPass
-	{
-		enum class Kind : std::uint8_t
-		{
-			Pass,        // on the graphics queue
-			Sub,         // a range inside its pass (BeginRecordingSubRange)
-			Barrier,     // around a pass
-			OtherQueue,  // on the compute or copy queue, with that queue's ticks
-		};
-		std::string name;
-		double inclusiveMs = 0.0;
-		double exclusiveMs = 0.0;  // Pass only: from the previous pass's end, so overlapping passes are not counted twice
-		Kind kind = Kind::Pass;
-		double beginMs = 0.0;  // on its queue's clock, the same for every epoch
-	};
-	struct CapturedEpoch
-	{
-		std::uint64_t renderFrame = 0;  // State::frameCount at the submission
-		Segment segment = Segment::Count;
-		double spanMs = 0.0;  // the graphics queue's first pass begin to last pass end
-		bool timed = false;
-		std::vector<CapturedPass> passes;
-	};
-
-	/** @brief Render thread. Times every pass from now on, which rebuilds the graphs, and collects epochs until EndCaptureTiming. */
-	void BeginCaptureTiming();
-
-	/** @brief Render thread. */
-	void EndCaptureTiming();
-
-	/** @brief Render thread. Whether an epoch (of a_segment) submitted since then has completed with pass timestamps. */
-	bool CaptureTimingReady(Segment a_segment) const;
-
-	bool CaptureTimingReady() const;
-
-	/** @brief Render thread. The epochs completed since the last call, in order. */
-	std::vector<CapturedEpoch> TakeCapturedEpochs();
 
 	/** @brief The feature that a pass or resource name belongs to ("cs.ssgi.blur"). Null for the engine's and CS's own. Any thread. */
 	static const char* FeatureOf(std::string_view a_name);
@@ -296,7 +249,7 @@ public:
 	/** @brief Any thread. */
 	static DeviceDescription Describe();
 
-	/** @brief From the last completed epoch, 0 before one. Any thread. */
+	/** @brief The graphics queue's timestamp period, 0 without a graph. Any thread. */
 	double GpuMillisecondsPerTick() const;
 
 	~RenderGraphRuntime();
@@ -325,11 +278,10 @@ private:
 	void StartShaderCompiler();
 
 	std::unique_ptr<Impl> impl;
-	std::string gpuTimingSummary;
 	EpochCpuTotals epochTotals;
 	std::uint64_t pipelineGenerationPublished = 0;  // the newest generation the registry's Service published
 	std::uint64_t pipelineGenerationRaised = 0;     // the last ShaderGeneration written
 	double reloadProgressLoggedAt = 0.0;            // the running reload's age then
 	std::uint64_t definesRevisionSeen = 0;          // State's, at the last ServicePipelineReload
-	std::vector<std::uint32_t> epochOrder;  // ConfigureFrame's; empty before
+	std::vector<std::uint32_t> epochOrder;          // ConfigureFrame's; empty before
 };

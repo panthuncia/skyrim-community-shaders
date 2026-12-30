@@ -1,4 +1,4 @@
-// The report at Present: culling and GPU timings always, the rest with CS_DCLF_STATS.
+// The report at Present: culling always, the rest with CS_DCLF_STATS.
 
 #include "Draws.h"
 #include "Engine.h"
@@ -90,11 +90,6 @@ namespace DCLF::Reports
 		if (draws.rowTableConflicts)
 			logger::warn("[DCLF] main rows: {} (material, pipeline) pairs met a pipeline whose constant tables differ from their material row's; those draws {}",
 				draws.rowTableConflicts, LeftOutPhrase(true));
-		// A flush ends a window early, so the window's own frame count divides the times.
-		static std::uint32_t gpuWindowStart = 0;
-		const std::uint32_t gpuFrames = a_frame > gpuWindowStart && a_frame - gpuWindowStart <= Interval() ? a_frame - gpuWindowStart : Interval();
-		gpuWindowStart = a_frame;
-		RenderGraphRuntime::Get().ReportGpuTimings(gpuFrames, FullStatistics());
 		auto& timing = FrameDriver::Get().ReportCounters().timing;
 		if (!FullStatistics()) {
 			timing = {};

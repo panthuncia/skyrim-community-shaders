@@ -8,7 +8,6 @@
 #include "EnginePorts/Targets/EngineTargets.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/RemoteControl/GpuCounters.h"
-#include "Features/RemoteControl/GpuTimestamps.h"
 #include "Globals.h"
 #include "Profiler.h"
 #include "RenderGraph/Backend.h"
@@ -67,7 +66,6 @@
 #include <chrono>
 #include <cstring>
 #include <deque>
-#include <map>
 #include <mutex>
 #include <vector>
 
@@ -122,102 +120,16 @@ struct RenderGraphRuntime::Impl
 
 	std::uint64_t submittedSegments = 0;
 
-	// ORG's pass timestamps per segment.
-	static constexpr std::size_t kSegments = static_cast<std::size_t>(Segment::Count);
-	// Indexed by host frame number. Holds far more runs than are ever in flight.
-	static constexpr std::size_t kSegmentRing = 2048;
-	static_assert(kSegmentRing >= 4 * (RenderGraphRuntime::kRunCapacity + kSegments));
-	struct PassTime
-	{
-		double inclusiveMs = 0.0;
-		double exclusiveMs = 0.0;
-	};
-	struct SegmentTime
-	{
-		std::map<std::string, PassTime> passes;
-		double spanMs = 0.0;
-		std::uint32_t epochs = 0;
-	};
-	// Written by the render thread, read on the host's thread when timestamps return.
-	std::array<std::atomic<Segment>, kSegmentRing> frameSegments{};
-	// The frame each host frame's epoch ran in while a timestamp trace collects, else 0.
-	std::array<std::atomic<std::uint64_t>, kSegmentRing> frameTimestampFrames{};
 	// How many submissions the host had made when each begin frame ended. Its GPU work is done once that many are retired. Overwriting
 	// an entry too early would only delay that.
 	std::array<std::atomic<std::uint64_t>, 64> endedSubmissions{};
 	std::atomic<std::uint64_t> endedFrame{ 0 };
-	// The State::frameCount of each host frame's submission, where the profiler adds its pass times.
-	std::array<std::atomic<std::uint64_t>, kSegmentRing> frameRenderFrames{};
-	std::array<SegmentTime, kSegments> segmentTimes{};
-	// How many completions since have left out each profiler name of a segment. A segment can run several epochs a frame with different
-	// passes, so a pass counts as stopped only after kStoppedEpochs. Its row then reads 0 until it retires.
-	static constexpr std::uint32_t kStoppedEpochs = 32;
-	static constexpr std::uint32_t kForgottenEpochs = 512;
-	std::array<std::unordered_map<std::string, std::uint32_t>, kSegments> profiledPasses{};
-	std::uint32_t timedEpochs = 0;
-	std::uint32_t completedFrames = 0;  // timed or not: tells "no readback" from "no timestamps"
-	std::atomic<double> msPerTick{ 0.0 };
-
-	// For BeginCaptureTiming. captureTiming is read on the host's thread, the rest on the render thread.
-	std::atomic<bool> captureTiming{ false };
-	std::uint64_t captureFromRenderFrame = 0;  // epochs submitted after it count toward readiness
-	std::vector<bool> captureReadySegments;    // a timed epoch submitted after the switch has completed
-	std::vector<RenderGraphRuntime::CapturedEpoch> capturedEpochs;
-	static constexpr std::size_t kMaxCapturedEpochs = 1u << 16;  // between two takes; the rest are dropped
-
-	// One epoch's pass timings. The host's thread hands batches to the render thread through completedInbox, one at a time.
-	struct CompletedPass
-	{
-		std::string name;
-		double inclusiveMs = 0.0;
-		double exclusiveMs = 0.0;
-		double beginMs = 0.0;
-	};
-	struct CompletedEpoch
-	{
-		std::size_t segment = kSegments;
-		double spanMs = 0.0;
-		bool timed = false;
-		std::vector<CompletedPass> passes;
-		// With the compute queue's ticks, so they stay out of the graphics queue's exclusive times.
-		std::vector<CompletedPass> otherQueuePasses;
-		// While a capture times epochs: ranges inside passes, and barrier batches.
-		std::vector<CompletedPass> subPasses, barriers;
-		// While a timestamp trace collects: the epoch's frame and every range it timed.
-		std::uint64_t timestampFrame = 0;
-		std::vector<GpuCounters::Timestamps::Range> ranges;
-		std::uint64_t renderFrame = 0;
-	};
-	std::vector<CompletedEpoch> hostPending;  // the host's thread only
-	std::atomic<std::shared_ptr<std::vector<CompletedEpoch>>> completedInbox;
-	// Set after a batch is published, since reading the inbox (an atomic shared_ptr) takes a lock.
-	std::atomic<bool> completedPublished{ false };
-
-	void Aggregate(CompletedEpoch& a_epoch);
-
-	// Render thread.
-	void Capture(const CompletedEpoch& a_epoch);
-
-	// Render thread.
-	void TakeCompletedEpochs();
-
-	void OnCompletedFrame(std::uint64_t a_frameNumber, const org::runtime::IStatisticsService& a_stats);
-
-	void ReadCompletedEpoch(std::uint64_t a_frameNumber, const org::runtime::IStatisticsService& a_stats, CompletedEpoch& a_out);
-
-	static constexpr double kProfilerMinPassMs = 0.003;
 
 	/** @brief Render owner, before the frame clock leaves a_frame. */
 	void NoteFrameEnded(std::uint64_t a_frame);
 
 	/** @brief Any thread. Moves the frame clock's gpuCompleted to the newest ended frame whose submissions have all retired. */
 	void AdvanceGpuCompleted();
-
-	// "<Feature>::<segment> / <pass>", under the feature the pass's client belongs to. The profiler and the menu's cost chip group by it.
-	static std::string ProfilerName(Segment a_segment, const std::string& a_pass);
-
-	// Render thread. Notes which segment and frame a host frame runs.
-	void MarkEpoch(std::uint64_t a_hostFrame, Segment a_segment);
 
 	static const char* SegmentLabel(Segment a_segment);
 

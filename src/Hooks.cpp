@@ -393,7 +393,6 @@ struct IDXGISwapChain_Present
 #endif
 		{
 			ZoneScopedN("CS.Present.Begin");
-			GpuTimingSource::OnPresent();
 			HangWatchdog::OnPresent();
 		}
 
@@ -517,6 +516,8 @@ struct IDXGISwapChain_Present
 
 		FrameRecorder::OnPresentEnd();
 
+		// After the frame's last epoch, the overlay's, and before the trace takes the frames.
+		GpuTimingSource::OnPresent();
 		GpuCounters::OnPresentEnd();
 
 		return retval;

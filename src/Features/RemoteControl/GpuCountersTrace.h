@@ -31,7 +31,7 @@
  * - "nvperf" (the default): hardware counter captures, one per metric group, each repeats times. A row's time and metrics are medians
  *   over the samples of every capture; a sample without the range counts as 0 time. With maxRepeats above repeats, further rounds of
  *   every group run until each row's and group's time converged, up to maxRepeats rounds.
- * - "timestamps": OpenRenderGraph's pass timestamps (GpuTimestamps.h): every frame is a sample of every pass and barrier batch
+ * - "timestamps": OpenRenderGraph's pass timestamps (RenderGraph/GpuTimingSource.h): every frame is a sample of every pass and barrier batch
  *   (cs.org.barrier.<where>.<pass>), on every queue. Kept recordings need a graph rebuild to carry them. Then settlingFrames frames are
  *   discarded, and every frame is sampled until all converged, maxSamples frames or timeoutFrames presents. A row's time is the mean
  *   per frame. A range on another queue is its own row ("<name> [compute]"), left out of the groups and the total: it overlaps the
