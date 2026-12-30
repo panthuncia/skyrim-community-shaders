@@ -47,7 +47,7 @@ Configs are `configs/*.toml`. `a+b` applies `a`, then `b`; `extends = ["base"]` 
 - `--set` values are TOML when they parse (`true`, `12`, `[...]`), else plain text: `--set game.save=MySave`,
   `--set 'steps=[{at="world-ready", frames=5, do="exit"}]'`.
 - A switch goes in `[env]` by name, as in the game's table (`src/Utils/SwitchTable.h`); `--set CS_DCLF_CULL=frustum` sets one for a run.
-  `true` and `false` are written as `1` and `0`. `[features]` turns features off or on at boot. An unknown key, switch or feature is a config
+  `true` and `false` are written as `1` and `0`. `[features]` turns features off or on at boot. An unknown key, `CS_*` switch or feature is a config
   error before launch.
 - `<root>` in a switch's value becomes the lab root.
 

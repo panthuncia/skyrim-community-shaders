@@ -315,7 +315,8 @@ lines name code that still expects a real D3D11 device.
 
 ## Switches
 
-`src/Utils/SwitchTable.h` lists every switch with its description; the graph's start with `CS_ORG_`, `ORG_` and `BASICRHI_`.
+`src/Utils/SwitchTable.h` lists CS's switches with their descriptions; the graph's start with `CS_ORG_`. The libraries list their own:
+[ORG's](../../extern/OpenRenderGraph/docs/switches.md) (`ORG_*`) and [BasicRHI's](../../extern/BasicRHI/SWITCHES.md) (`BASICRHI_*`).
 [How switches are read](./debugging.md#how-switches-are-read) says where to set one. Code reads one only through `src/Utils/Switches.h`, which keeps
 its value for the session.
 

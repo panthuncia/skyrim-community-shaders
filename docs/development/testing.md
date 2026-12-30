@@ -65,7 +65,7 @@ log = ["my check passed"]     # substrings that fail a passed run if no log has 
 live_frames = 30              # two shots this many frames apart at the exit must differ (0: off, base's default)
 ```
 
-`cs-test run a+b --set CS_DCLF_CULL=frustum --set CS_ORG_NATIVE_BACKEND=d3d12` merges `a`, then `b`, then each `--set` in order. A `--set` always wins over the files. A switch that isn't in `src/Utils/SwitchTable.h`, or another unknown key, is an error before launch.
+`cs-test run a+b --set CS_DCLF_CULL=frustum --set CS_ORG_NATIVE_BACKEND=d3d12` merges `a`, then `b`, then each `--set` in order. A `--set` always wins over the files. A `CS_*` switch that isn't in `src/Utils/SwitchTable.h`, or another unknown key, is an error before launch. A library's name (`ORG_*`, `BASICRHI_*`, `DXVK_*`...) is passed on unchecked.
 
 ## `CommunityShaders-Test.json` (resolved configuration)
 

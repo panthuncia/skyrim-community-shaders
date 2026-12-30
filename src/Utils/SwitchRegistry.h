@@ -29,7 +29,7 @@ namespace SwitchRegistry
 	/** @brief The table's row for a_name, or null. */
 	const Row* Find(std::string_view a_name);
 
-	/** @brief Whether a_name is a switch. Families read by a computed name (DXVK_, VK_, CS_GPU_COUNTERS_) are known by their prefix. */
+	/** @brief Whether a_name is a switch. The libraries' switches (ORG_, BASICRHI_, DXVK_, ...) are known by their prefix. */
 	bool Known(std::string_view a_name);
 
 	/** @brief Any thread: a switch was read. A name the registry does not know is logged once. */
