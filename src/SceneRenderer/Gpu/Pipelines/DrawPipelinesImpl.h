@@ -375,7 +375,7 @@ namespace SceneRenderer
 		static std::shared_ptr<org::services::LivePipelineSlot> RegisterLive(const std::shared_ptr<const Live>& a_live, const org::services::PipelinePayload& a_payload)
 		{
 			auto* registry = RenderGraphRuntime::PipelineRegistry();
-			if (!a_live || !registry)
+			if (!registry)
 				return {};
 			return registry->Register(a_live->desc, a_payload, a_live->fingerprint, a_live->builtFor);
 		}
@@ -502,8 +502,7 @@ namespace SceneRenderer
 			float depthBiasClamp = 0.0f;
 			float slopeScaledDepthBias = 0.0f;
 			rhi::BlendState blend{};
-			bool valid = false;  // false when it has an error
-			// An opaque key takes only the blend write masks.
+			// Of an opaque key, which takes only the blend write masks.
 			bool blendOnly = false;
 		};
 		// The engine lets alpha-tested draws write every channel and keeps plain opaque from writing RT0's alpha.
@@ -523,6 +522,7 @@ namespace SceneRenderer
 			a_blendOnly = true;
 			return writeMode << kRasterWriteModeShift;
 		}
+		/** @brief a_error is empty when it can be built. */
 		static EngineState EngineStateOf(const EngineStateTable& a_states, std::uint32_t a_stateBits, std::string& a_error);
 
 		/** @brief A deferred range's state, from the engine's state objects. */
@@ -530,7 +530,6 @@ namespace SceneRenderer
 		{
 			rhi::BlendState blend{};
 			rhi::DepthStencilState depthStencil{};
-			bool valid = false;  // false when it has an error
 		};
 		struct DeferredTargets
 		{
@@ -539,6 +538,7 @@ namespace SceneRenderer
 			bool read = false;  // every target had a format
 			bool operator==(const DeferredTargets&) const = default;
 		};
+		/** @brief a_error is empty when it can be built. */
 		static DeferredEngineState DeferredStateOf(const EngineStateTable& a_states, const Api::DeferredRangeState& a_state, std::string& a_error);
 		/** @brief Reads what the builds need of the engine and is not in renderInput yet. True on a change. Render thread, or the main thread at startup. */
 		bool ReadInputs();

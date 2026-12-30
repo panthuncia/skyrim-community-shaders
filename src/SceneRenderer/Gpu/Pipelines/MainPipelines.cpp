@@ -201,7 +201,7 @@ namespace SceneRenderer
 		const std::uint32_t stateBits = EngineStateBitsOf(a_key, blendOnly);
 		std::string stateError;
 		auto state = EngineStateOf(*a_input.states, stateBits, stateError);
-		if (!state.valid) {
+		if (!stateError.empty()) {
 			spec.error = fmt::format("the engine's state {:05X} cannot be built: {}", stateBits, stateError);
 			return spec;
 		}
@@ -486,7 +486,7 @@ namespace SceneRenderer
 			throw std::runtime_error(fmt::format("{} key: a deferred range key reached the forward and decal build", a_keyName));
 		const auto &vertex = a_program[StageRole::PushedVertex].Reflection(), &pixel = a_program[StageRole::PushedPixel].Reflection();
 		const std::uint32_t decalGroup = RasterDecalGroup(a_key.rasterFlags);
-		if (!a_state.valid || (!RasterForward(a_key.rasterFlags) && decalGroup != 1 && decalGroup != 2))
+		if (a_state.blendOnly || (!RasterForward(a_key.rasterFlags) && decalGroup != 1 && decalGroup != 2))
 			throw std::runtime_error(fmt::format("an {} key without the forward or a decal group's state", a_keyName));
 		CheckBindings(vertex, false);
 		CheckBindings(pixel, true);
@@ -686,13 +686,13 @@ namespace SceneRenderer
 		built->reflection = std::move(reflection);
 		// An opaque-group decal writes depth in the decal depth pass, a blended one writes none, and a multi-index layer writes depth from its colour
 		// draw after its host is shaded.
-		const std::uint32_t decalGroup = a_state.valid ? RasterDecalGroup(a_key.rasterFlags) : 0u;
+		const std::uint32_t decalGroup = a_state.blendOnly ? 0u : RasterDecalGroup(a_key.rasterFlags);
 		// A terrain key has the engine's blend but no decal depth. Its colour variant tests as Terrain Blending's replay does: group 1 LESS_EQUAL with
 		// writes, group 2 EQUAL.
 		const std::uint32_t terrainGroup = RasterTerrainGroup(a_key.rasterFlags);
-		const bool engineDepth = a_state.valid && terrainGroup == 0;
+		const bool engineDepth = !a_state.blendOnly && terrainGroup == 0;
 		// Drawn after the deferred composite, on targets of its own (ForwardColours). Its depth variant is never drawn.
-		const bool forward = a_state.valid && RasterForward(a_key.rasterFlags);
+		const bool forward = !a_state.blendOnly && RasterForward(a_key.rasterFlags);
 		bool writesPlainly = false;  // the colour variant's, which is built first
 		for (std::uint32_t variant = 0; variant < kVariantCount; ++variant) {
 			const bool depthOnly = variant == kDepthVariant;
@@ -720,9 +720,7 @@ namespace SceneRenderer
 				depth.depthFunc = (depthOnly || test) ? rhi::CompareOp::LessEqual : rhi::CompareOp::Always;
 			}
 			if (!depthOnly) {
-				// Keys without engine state do not blend.
-				if (a_state.valid || a_state.blendOnly)
-					desc.blend.bs = a_state.blend;
+				desc.blend.bs = a_state.blend;
 				if (forward)
 					desc.ForwardColours(a_targets, WritesTaaMask(a_key.rasterFlags, pixel));
 				else
@@ -814,7 +812,7 @@ namespace SceneRenderer
 			range.twoSided = wanted.twoSided;
 			std::string stateError;
 			range.state = DeferredStateOf(*a_input.states, wanted, stateError);
-			if (!range.state.valid) {
+			if (!stateError.empty()) {
 				a_spec.error = fmt::format("the engine's state for range {} (blend [{}][{}][{}][{}], depth {}, stencil {}) cannot be built: {}", entry.name, wanted.blendMode,
 					wanted.alphaToCoverage, wanted.writeMode, wanted.blendExtra, wanted.depthMode, wanted.stencilMode, stateError);
 				return;

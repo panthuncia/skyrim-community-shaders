@@ -50,7 +50,6 @@ namespace SceneRenderer
 		state.blend = blend->state;
 		// The builds change single attachments.
 		state.blend.independentBlend = true;
-		state.valid = true;
 		return state;
 	}
 
@@ -570,7 +569,6 @@ namespace SceneRenderer
 		}
 		out.blend = blend->state;
 		out.depthStencil = state;
-		out.valid = true;
 		return out;
 	}
 
