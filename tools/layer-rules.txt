@@ -143,10 +143,8 @@ except RenderGraph/Native/Native.cpp -> Features/RenderDoc.h
 except RenderGraph/Native/NativeDevice.cpp -> Features/RemoteControl/GpuCounters.h
 except RenderGraph/RenderGraphRuntimeInternal.h -> Features/RemoteControl/GpuCounters.h
 
-because The snapshot, the simulation lane and the player's view run a feature's capture or step at a fixed point: need a hook that the feature fills.
+because The snapshot and the player's view run a feature's capture or step at a fixed point: need a hook that the feature fills.
 except RenderGraph/Native/RenderScene.cpp -> Features/LightLimitFix.h
-except Simulation/Lane/LaneSites.cpp -> Features/CameraLatencyFix.h
-except Simulation/Lane/LaneSites.cpp -> Features/CameraLatencyFix/UpdateChain.h
 except Snapshot/CoreFrame.cpp -> Features/LinearLighting.h
 except Snapshot/CoreFrame.cpp -> Features/SkySync.h
 except Snapshot/FrameCamera.cpp -> Features/CameraLatencyFix/LateLook.h

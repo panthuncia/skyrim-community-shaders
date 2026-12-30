@@ -1,12 +1,9 @@
 #include "Features/CameraLatencyFix/UpdateChain.h"
 
-#include "Features/CameraLatencyFix.h"
 #include "Features/CameraLatencyFix/LateLook.h"
-#include "Globals.h"
 #include "Simulation/Lane/Lane.h"
 
 #include <atomic>
-#include <utility>
 
 namespace CameraLatency::UpdateChain
 {
@@ -17,8 +14,7 @@ namespace CameraLatency::UpdateChain
 			// The early poll ran and the job has not run since. Main thread sets it; the job (serving thread) clears it in the same update, since
 			// Main::Update joins the frame jobs before the next one.
 			std::atomic<bool> polledEarly{ false };
-			std::atomic<std::uint64_t> earlyPolls{ 0 }, jobSkips{ 0 }, jobPolls{ 0 }, playerUpdates{ 0 }, lanePolls{ 0 };
-			bool polledForLane = false;  // main thread: the player's update polled in this pass (PollIfPlayerDidNot)
+			std::atomic<std::uint64_t> earlyPolls{ 0 }, jobSkips{ 0 }, jobPolls{ 0 }, playerUpdates{ 0 };
 		};
 
 		State& Get()
@@ -70,15 +66,11 @@ namespace CameraLatency::UpdateChain
 				auto& state = Get();
 				// The job's frame delta (SE 523661, AE 410200), as the job passes it.
 				static REL::Relocation<float*> pollDelta{ REL::RelocationID(523661, 410200) };
-				// The simulation lane's main-only pass runs no Poll controls job, so the input is polled here. Otherwise one early poll an update, and
-				// only when its frame jobs run, or they would poll again. Late look needs it: the job's poll would set a look vector after Apply.
-				const bool forLane = Simulation::Lane::MainPollsInput();
+				// One early poll an update, and only when its frame jobs run, or they would poll again. The simulation lane polls for a pass without a
+				// Poll controls job. Late look needs the poll here: the job's would set a look vector after Apply.
 				auto* manager = RE::BSInputDeviceManager::GetSingleton();
-				if (manager && (forLane || (FrameJobsRun() && !state.polledEarly.load(std::memory_order_acquire)))) {
-					if (forLane)
-						state.polledForLane = true;
-					else
-						state.polledEarly.store(true, std::memory_order_release);
+				if (manager && !Simulation::Lane::MainPollsInput() && FrameJobsRun() && !state.polledEarly.load(std::memory_order_acquire)) {
+					state.polledEarly.store(true, std::memory_order_release);
 					PollInputDevices(manager, *pollDelta);
 					state.earlyPolls.fetch_add(1, std::memory_order_relaxed);
 				}
@@ -102,22 +94,11 @@ namespace CameraLatency::UpdateChain
 		logger::info("[CameraLatencyFix] early poll: hooked PlayerCharacter::Update and the Poll controls job");
 	}
 
-	void PollIfPlayerDidNot(float a_delta)
-	{
-		auto& state = Get();
-		if (std::exchange(state.polledForLane, false) || !globals::features::cameraLatencyFix.installed || !Simulation::Lane::MainPollsInput())
-			return;
-		if (auto* manager = RE::BSInputDeviceManager::GetSingleton()) {
-			PollInputDevices(manager, a_delta);
-			state.lanePolls.fetch_add(1, std::memory_order_relaxed);
-		}
-	}
-
 	ChainStats GetStats()
 	{
 		const auto& state = Get();
 		return { state.earlyPolls.load(std::memory_order_relaxed), state.jobSkips.load(std::memory_order_relaxed), state.jobPolls.load(std::memory_order_relaxed),
-			state.playerUpdates.load(std::memory_order_relaxed), state.lanePolls.load(std::memory_order_relaxed) };
+			state.playerUpdates.load(std::memory_order_relaxed) };
 	}
 
 	std::vector<LookHooks::OwnHook> OwnHooks()
