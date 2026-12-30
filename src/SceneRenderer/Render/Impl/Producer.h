@@ -37,7 +37,6 @@ namespace SceneRenderer
 			IndexPool::Bound poolBound;
 			RowBucketsCache rowBuckets;
 			MainLayout mainLayout;
-			bool mainLayoutMade = false;
 			// The builds a frame request was made at, until a newer one. Sealing before that would record without its declarations.
 			std::optional<SegmentBuilds> buildWantedAfter;
 		} producer;

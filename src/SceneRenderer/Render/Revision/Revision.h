@@ -143,8 +143,8 @@ namespace SceneRenderer::Draws
 	/** @brief The producer's latch layouts, which only grow. The sealed set owns the blocks. */
 	struct RevisionLatchLayouts
 	{
-		MainLatchLayout main;
-		bool mainLaidOut = false;
+		// Outlives any one set of main resources.
+		MainLatchLayout main{ .cascades = kInitialSunCascades, .shadowVolumes = kInitialShadowVolumes };
 		ShadowLatchLayout shadow;
 		bool shadowLaidOut = false;
 		std::array<ViewLatchLayout, kViews> views;

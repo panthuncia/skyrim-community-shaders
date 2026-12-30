@@ -536,13 +536,6 @@ namespace SceneRenderer
 				handles.viewZeros[v] = buffers.RegisterLatch(fmt::format("{}.zeros", TraitsOf(slot.view).prefix), shared);
 			}
 		}
-		// Outlives any one set of main resources.
-		if (!latches.mainLaidOut && inputs.main) {
-			latches.main = {};
-			latches.main.cascades = kInitialSunCascades;
-			latches.main.shadowVolumes = kInitialShadowVolumes;
-			latches.mainLaidOut = true;
-		}
 		if (!latches.shadowLaidOut && inputs.shadow) {
 			latches.shadow = InitialShadowLatchLayout();
 			latches.shadowLaidOut = true;
