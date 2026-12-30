@@ -187,7 +187,7 @@ namespace Diagnostics::Sections::Intel
 
 	void Register()
 	{
-		Capture::Register({ .name = "intel", .stage = Capture::Stage::Finish, .perturbs = Capture::Perturbs::Yes, .deadline = kDeadline }, std::make_unique<Section>());
+		Capture::Register({ .name = "intel", .stage = Capture::Stage::Finish, .deadline = kDeadline }, std::make_unique<Section>());
 	}
 
 	void DrawControls()

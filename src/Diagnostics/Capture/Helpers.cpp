@@ -58,7 +58,7 @@ namespace Diagnostics::Capture
 	void WriteFiles(Writer& a_writer, Files a_files)
 	{
 		for (auto& file : a_files)
-			if (file.binary ? a_writer.Binary(file.name, file.text) : a_writer.Text(file.name, std::move(file.text)))
+			if (a_writer.Text(file.name, std::move(file.text)))
 				a_writer.Note(file.name, file.state);
 	}
 

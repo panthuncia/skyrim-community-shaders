@@ -13,12 +13,26 @@
 
 namespace Diagnostics::Sections
 {
-	/** @brief Cancels the running one, which ReleaseFrameCapture then ends. Render thread. */
-	void DropFrameCapture();
+	/** @brief Takes one frame. Render thread. */
+	class FrameTake
+	{
+	public:
+		/** @brief The next frame is the taken one. */
+		void Begin(const Capture::Keys& a_keys);
+		/** @brief Every Present. True once there is a record, or a failure that says why not. a_last: the last call. */
+		bool Poll(bool a_last);
+		void Cancel();
+		bool Running() const { return running; }
+
+		std::shared_ptr<const org::capture::FrameRecord> record;
+		std::string failure;
+
+	private:
+		bool running = false;
+	};
 
 	/** @brief Any thread. */
 	std::string EpochName(std::uint32_t a_epoch);
-	org::capture::Request FrameRequest(const Capture::Keys& a_keys, std::uint64_t a_renderFrame);
 	/** @brief The manifest's line for a taken frame. */
 	std::string FrameNote(const org::capture::FrameRecord& a_record);
 	void WriteFiles(Capture::Writer& a_writer, const std::vector<org::capture::FrameRecord::File>& a_files, std::string_view a_folder, std::string_view a_section);

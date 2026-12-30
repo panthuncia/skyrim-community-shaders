@@ -39,7 +39,7 @@ python tools/capture/capture.py memory <zip>           who holds the system memo
 | Slow frames                        | `gpu-summary.txt` first: with no render thread wait, the CPU limits the frame. `telemetry/capture.threads.csv` then has the time per thread and zone, `telemetry/capture.stalls.csv` the long zones. A growing `scene_lag_frames` in `frames.csv` means that scene work falls behind |
 | Slow GPU passes                    | `gpu-summary.txt` per epoch and pass. Timing every pass costs time, so compare frame rates outside the captures                                                                                                                                                                      |
 | Late game updates, uneven input    | `engine/summary.txt`, `motion/`, `late-look/`                                                                                                                                                                                                                                        |
-| Memory                             | `end/memory.json`, `summary`: `vramMB` at the budget with a large `sharedGpuMB` means the driver moved video memory to system memory, and passes that read it are slow. `vram.json` says who holds it. A large `privateMB` is [system memory](#system-memory): `capture.py memory`      |
+| Memory                             | `end/memory.json`, `summary`: `vramMB` at the budget with a large `sharedGpuMB` means the driver moved video memory to system memory, and passes that read it are slow. `vram.json` says who holds it; its `driverObjects` has what the driver keeps for itself in both heaps. A large `privateMB` is [system memory](#system-memory): `capture.py memory`      |
 | A straight edge in the lighting    | `screen/summary.txt` names the pass or buffer that kept an earlier render size                                                                                                                                                                                                       |
 | A wrong pixel                      | `capture.py pixel`. It follows a NaN to the pass it starts in. A wrong value has no mark: compare the listed values with what each pass should give                                                                                                                                  |
 | Water still or missing             | `water/summary.txt` and `water/shapes.txt`, the findings first                                                                                                                                                                                                                       |
@@ -50,8 +50,8 @@ python tools/capture/capture.py memory <zip>           who holds the system memo
 
 ## The window
 
-Before the window starts, the capture takes one frame as the game played it. Then it turns on the timing of every pass and the main passes' pipeline
-statistics, which records the kept recordings again. The window starts once an epoch timed that way has completed, or after 10 s; the manifest's
+Before the window starts, the capture takes one frame as the game played it. Then it turns on the timing of every pass,
+which records the kept recordings again. The window starts once an epoch timed that way has completed, or after 10 s; the manifest's
 `gpu timing` says which.
 
 A second frame, the **anchor**, is recorded with copies of what its passes wrote. The screenshot, object picture, camera and poses belong to it, so
@@ -83,8 +83,7 @@ Text files have the profile path replaced with `%USERPROFILE%`, and a Documents 
 | `engine/`                                             | What each game update took and waited for. SE 1.5.97 and AE 1.6.1170 only, with the simulation lane                                                                                                                                                                                                                                |
 | `motion/`                                             | Rows per game update and per render: how even they are                                                                                                                                                                                                                                                                             |
 | `late-look.txt`, `late-look/`                         | Late look: its settings, hooks and locks, then a row per event                                                                                                                                                                                                                                                                     |
-| `start/`, `end/`                                      | `snapshot.txt` (the statistics), `drawn-audit.txt` (bad placement rows, palettes and textures that are drawn), `fades.json`, `vram.json`, `memory.json`, `address-space.csv`, `texture-streaming.json` and `.tsv`; at the end also `actor-shapes.tsv`, `left-out.tsv`, `face-tints.tsv` and `slots.txt` (the object slots by name) |
-| `end/live-memory.csv`, `end/driver-memory.json`       | BasicRHI's live allocations and resources; its driver objects and the driver's own memory                                                                                                                                                                                                                                          |
+| `start/`, `end/`                                      | `snapshot.txt` (the statistics), `drawn-audit.txt` (bad placement rows, palettes and textures that are drawn), `fades.json`, `vram.json`, `memory.json`, `texture-streaming.json` and `.tsv`; at the end also `actor-shapes.tsv`, `left-out.tsv`, `face-tints.tsv` and `slots.txt` (the object slots by name) |
 | `frames.csv`                                          | A row per Present: times, memory, clocks, threads, and the GPU time of its epochs                                                                                                                                                                                                                                                  |
 | `gpu-passes.csv`, `gpu-summary.txt`                   | Every timed range; the time per frame                                                                                                                                                                                                                                                                                              |
 | `telemetry/`, `capture.log`                           | CPU zones; every line logged during the capture                                                                                                                                                                                                                                                                                    |
@@ -99,14 +98,14 @@ Text files have the profile path replaced with `%USERPROFILE%`, and a Documents 
 Both are settings under the capture button and apply at the next launch. Leave them off otherwise.
 
 **"AMD GPU capture"** runs AMD's Radeon Developer Panel tool beside the game (`src/Diagnostics/Sections/RadeonPanel.h`). `CS_AMD_GPU_CAPTURE`
-overrides the setting. The tool's files are in `AmdGpuCapture\<date>-<time>\` beside the log, its output in `cli.log`, and the capture copies them to
-`amd/`. A file over 512 MB stays there, and the manifest names it.
+overrides the setting. The tool's files are in `AmdGpuCapture\<date>-<time>\` beside the log, its output in `cli.log`. The
+capture copies the profile and the output to `amd/`. A profile over 512 MB stays there, and the manifest names it. A dump belongs to the session that
+crashed: "Package its logs" at the next start puts it into `faults/`.
 
 | Mode                             | What it adds                                                                                                                                                                                                                    |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Profile (RGP)                    | One frame's GPU timings from the middle of the window, with pass names on Vulkan. D3D12 has none: RGP reads AMD's marker extension, not D3D12 events. The log gets each pipeline's register use and spills                      |
 | Profile with instruction tracing | The same, with the time per shader instruction. The file is several times larger                                                                                                                                                |
-| Memory trace (RMV)               | Every GPU allocation since the start. It grows with the session                                                                                                                                                                 |
 | Crash dump (RGD)                 | A dump when the GPU crashes or hangs. Don't ask for it lightly: the tool has frozen games at start, and on D3D12 it once locked a machine, so its detailed analysis is off there. The tool outlives the game to finish the dump |
 
 **"Intel GPU capture"** (Vulkan only, `CS_INTEL_GPU_CAPTURE`) adds the driver's own counters. The first start with it compiles every pipeline again.
@@ -134,8 +133,8 @@ frame has a gap nobody can see.
 
 **The contents.** The capture records each epoch once more, with a copy after each pass, before the barriers that follow it. An aliased transient
 still owns its memory there. The schedule and the memory are those of the normal frame, and a recording that differs in backings or batches is not
-used. `CS_CAPTURE_BUDGET_MB` limits the host memory, and `contents.overBudget` in the manifest lists what had no room. A pass may declare a write it
-doesn't make: its copy then shows what the memory held before, often another texture's bytes.
+used. `CS_CAPTURE_BUDGET_MB` limits the host memory (0: no anchor frame), and `contents.overBudget` in the manifest lists what had no room. A pass may
+declare a write it doesn't make: its copy then shows what the memory held before, often another texture's bytes.
 
 ## The capture's mesh folder
 
@@ -242,13 +241,14 @@ The waits come from the import tables of the game, the plugins and the C++ runti
   must be able to move it out of the card, but it takes no RAM while it is there.
 - **Since when?** `history/memory.csv` has the whole session: a row every few seconds and at each load, at most 720 rows, thinned out as the session
   grows. The log has a `[Memory]` line at each load's end and every ten minutes, so a crash's zip tells it too.
-- **Who?** `end/memory-owners.json`, from a walk of the address space after the window. `address-space.csv` lists the allocations.
+- **Who?** `end/memory-owners.json`, from a walk of the address space after the window. `address-space.csv` lists the 400 largest
+  allocations with their module or file.
   `countedBySystems` is what systems of CS count themselves, a part of the owners' figures. A system that keeps much memory adds itself with a
   static `Util::HeldBytes` (`src/Utils/HeldBytes.h`).
 
 | Owner                                           | What it is                                                                                                                            |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `video memory`                                  | Write-combined memory of the driver: the commit behind video memory, and upload buffers. `vram.json` and `live-memory.csv` split it  |
+| `video memory`                                  | Write-combined memory of the driver: the commit behind video memory, and upload buffers. `vram.json` splits it                      |
 | `TBB allocator`                                 | The game's own allocations, when Engine Fixes replaces its allocator. It keeps freed memory                                           |
 | `process heap`                                  | `malloc` and `new` of CS and of nearly every plugin and driver. `heaps` says how much of it is freed blocks                           |
 | `arenas of <module>`                            | What an allocator inside that module took from Windows, such as a graphics driver's                                                  |
@@ -256,12 +256,9 @@ The waits come from the import tables of the game, the plugins and the C++ runti
 | `modules`, `mapped files`, `shared memory`, `thread stacks` | Little of a module or a file is private. Windows drops the rest from RAM when it needs to                                 |
 | `unknown`                                       | What no rule names. It is never left out, and always the last row                                                                     |
 
-**The process heap can't be split afterwards**, since nothing marks whose a block is. For that, set `CS_MEMORY_PROFILE=1` in `CommunityShaders.env`
-beside the log and start the game again. About one allocation in 256 KB is then kept with its call stack (`src/Diagnostics/Memory/HeapProfile.h`), and
-the capture gets `end/memory-profile.tsv`. The game is slower with it, and nothing is hooked without it.
+**The process heap can't be split afterwards**, since nothing marks whose a block is. To compare two captures:
 
 ```
-python tools/capture/memory.py profile <tsv> [tsv] --symbols <build folder>    functions by what they hold, or what the second file has more of
 python tools/capture/memory.py owners <json> [json]...                        owners side by side
 ```
 
@@ -275,7 +272,7 @@ builds, size and upscaler changes, skipped epochs, long frames), `frames.csv` (t
 ## After a crash, a hang or a lost device
 
 Nothing new runs in a crash handler. Each session leaves the note `CommunityShaders.session` beside the log and deletes it when it closes. A start
-that finds one looks for what that session left (`src/Diagnostics/Sections/Recovery.h`), and the menu offers "Package its logs". That zip has `logs/`, `shader-variants/`,
+that finds one moves that session's logs to `CommunityShaders-LastSession\`, looks for what else it left (`src/Diagnostics/Sections/Recovery.h`), and the menu offers "Package its logs". That zip has `logs/`, `shader-variants/`,
 `faults/` (dumps, hang reports, GPU files) and `cut-off/` (unfinished captures); `recovered` in its manifest says how the session ended. A dump is
 memory, so the profile path in it is not replaced. The kept logs and the unfinished captures are copied, and deleted only once the zip is whole:
 after a cancel or a failed zip the menu offers them again.

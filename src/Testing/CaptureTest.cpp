@@ -159,8 +159,6 @@ namespace Testing::CaptureTest
 							std::this_thread::sleep_for(std::chrono::milliseconds(1));
 						EndGame("a capture's zip is half written");
 					}).detach();
-				if (fault == "large")
-					a_writer.Binary("test-large.bin", std::string(4096, 'x'));
 			}
 
 		private:
@@ -186,7 +184,7 @@ namespace Testing::CaptureTest
 	void Install()
 	{
 		for (const auto& fault : ::Switches::List("CS_TEST_CAPTURE_SECTIONS")) {
-			Capture::Register({ .name = "test " + fault, .stage = Capture::Stage::Window, .maxBytes = 1024, .deadline = std::chrono::milliseconds(500) },
+			Capture::Register({ .name = "test " + fault, .stage = Capture::Stage::Window, .deadline = std::chrono::milliseconds(500) },
 				std::make_unique<Faulty>(fault));
 			logger::info("[TEST] the diagnostic capture has the faulty section '{}'", fault);
 		}

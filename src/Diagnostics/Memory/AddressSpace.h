@@ -18,7 +18,7 @@ namespace Diagnostics::Memory
 		std::uint64_t reserved = 0;      // address space without memory behind it
 		std::uint64_t committed = 0;     // what counts against RAM and page file; a module's or a file's pages mostly don't
 		std::uint64_t privateBytes = 0;  // of committed, what only this process can use: the commit charge
-		std::uint64_t resident = 0;      // in RAM now, 0 when it was not asked for
+		std::uint64_t resident = 0;      // in RAM now
 	};
 
 	/** @brief One VirtualAlloc, mapping or module. */
@@ -35,14 +35,14 @@ namespace Diagnostics::Memory
 
 	struct AddressSpace
 	{
-		std::vector<Owner> owners;            // largest first; the last is what no rule names
+		std::vector<Owner> owners;
 		std::vector<Allocation> allocations;  // largest first
-		std::uint64_t committed = 0, privateBytes = 0, reserved = 0, regions = 0;
+		std::uint64_t committed = 0, privateBytes = 0, reserved = 0;
 		double walkMs = 0.0, residentMs = 0.0;
 	};
 
-	/** @brief A worker's work: tens of milliseconds, and a few hundred with a_resident, which asks for each page whether it is in RAM. */
-	AddressSpace WalkAddressSpace(bool a_resident);
+	/** @brief A worker's work: a few hundred milliseconds, most of them to ask for each page whether it is in RAM. */
+	AddressSpace WalkAddressSpace();
 
 	/** @brief One of the process's Windows heaps. */
 	struct Heap
@@ -61,7 +61,7 @@ namespace Diagnostics::Memory
 
 	/** @brief memory-owners.json. */
 	std::string OwnersJson(const AddressSpace& a_space, const std::vector<Heap>& a_heaps);
-	/** @brief address-space.csv: the committed memory by owner and by module, and the largest allocations. */
+	/** @brief address-space.csv: the largest allocations, each with its owner and its module or file. */
 	std::string AddressSpaceCsv(const AddressSpace& a_space);
 
 	/** @brief Both files beside the log, for a test run or the menu's button. Returns the JSON's path, empty on failure. A worker. */

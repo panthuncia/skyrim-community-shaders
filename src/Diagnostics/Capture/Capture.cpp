@@ -101,8 +101,8 @@ namespace Diagnostics::Capture
 				a_contributor.Begin(context);
 				return true;
 			});
-			if (runs && section.perturbs == Perturbs::Yes)
-				Log(std::format("[Capture] {}: {} runs from now on and changes the frames it runs in", session->id, section.name));
+			if (runs && section.stage == Stage::Contents)
+				Log(std::format("[Capture] {}: {} runs from now on and may change the frames it runs in", session->id, section.name));
 		}
 
 		/** @brief Asks a section whether it is done. Past its deadline it is settled or dropped. True when nothing waits for it. */
@@ -334,8 +334,6 @@ namespace Diagnostics::Capture
 	void Register(Section a_section, std::unique_ptr<Contributor> a_contributor)
 	{
 		auto& registry = Registry();
-		if (a_section.stage == Stage::AsPlayed && a_section.perturbs == Perturbs::Yes)
-			a_section.stage = Stage::Contents;
 		const auto before = [](const Section& a_left, const Section& a_right) {
 			return a_left.stage != a_right.stage ? a_left.stage < a_right.stage : a_left.order < a_right.order;
 		};

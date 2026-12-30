@@ -116,7 +116,6 @@ namespace Diagnostics::Sections
 		++presents;
 		History::OnPresent();
 		Capture::OnPresent();
-		ReleaseFrameCapture();
 	}
 
 	void Install()

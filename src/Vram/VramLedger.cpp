@@ -25,6 +25,7 @@
 #include <chrono>
 #include <cmath>
 #include <fstream>
+#include <span>
 #include <unordered_map>
 
 namespace Vram
@@ -356,6 +357,28 @@ namespace Vram
 			return json;
 		}
 
+		/** @brief The driver's objects, and its own report of both heaps. The reconciliation has the report's video memory only. */
+		nlohmann::json DriverObjectsJson()
+		{
+			auto* host = RenderGraphRuntime::Get().Host();
+			if (!host)
+				return nullptr;
+			const auto objects = org::host::Device(*host).DriverObjectStats();
+			auto json = nlohmann::json::object();
+			if (objects.counted)
+				json["counts"] = { { "pipelines", objects.pipelines }, { "commandPools", objects.commandPools }, { "commandBuffers", objects.commandBuffers },
+					{ "queryPools", objects.queryPools }, { "queries", objects.queries } };
+			// Null on D3D12, and on Vulkan without VK_EXT_device_memory_report.
+			auto& report = json["report"];
+			if (objects.memoryReport)
+				report = nlohmann::json::array();
+			for (const auto& entry : std::span(objects.report).first(objects.reportEntries))
+				report.push_back({ { "objectType", entry.objectType }, { "heap", entry.heapIndex }, { "count", entry.count }, { "bytes", entry.bytes } });
+			if (objects.reportEntriesLeftOut)
+				json["reportLeftOut"] = objects.reportEntriesLeftOut;
+			return json;
+		}
+
 		/** @brief The replaced graph versions something still holds, longest held first. */
 		nlohmann::json HeldVersionsJson()
 		{
@@ -384,15 +407,13 @@ namespace Vram
 		for (const auto& line : snapshot.reconciliation)
 			json["reconciliation"].push_back({ { "label", line.label }, { "bytes", line.bytes }, { "depth", line.depth }, { "kind", static_cast<int>(line.kind) },
 				{ "note", line.note } });
-		// The kernel's figures do not depend on the API.
+		// Not clamped to the budget, as the driver's figures can be.
 		if (const auto gpu = basic_telemetry::process_memory::ReadGpu(); gpu.valid)
 			json["kernel"] = { { "localUsage", gpu.localUsage }, { "localBudget", gpu.localBudget }, { "nonLocalUsage", gpu.nonLocalUsage },
 				{ "nonLocalBudget", gpu.nonLocalBudget } };
-		// Private bytes include driver commit that is not in RAM.
-		if (const auto process = basic_telemetry::process_memory::ReadProcess(); process.valid)
-			json["process"] = { { "privateBytes", process.privateBytes }, { "workingSet", process.workingSet }, { "peakWorkingSet", process.peakWorkingSet } };
 		json["engineTextures"] = EngineTexturesJson(snapshot);
 		json["heldVersions"] = HeldVersionsJson();
+		json["driverObjects"] = DriverObjectsJson();
 		for (const auto& row : snapshot.rows)
 			json["rows"].push_back({ { "name", row.name }, { "owner", row.owner }, { "type", row.type }, { "source", row.source },
 				{ "detail", row.detail }, { "bytes", row.bytes }, { "uid", row.uid }, { "flags", row.flags }, { "deviceLocal", row.deviceLocal },

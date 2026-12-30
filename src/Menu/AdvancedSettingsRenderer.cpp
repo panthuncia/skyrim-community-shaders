@@ -452,7 +452,7 @@ void AdvancedSettingsRenderer::RenderTestingSection()
 				[] { logger::info("[Memory] who holds the process's memory: {}", Diagnostics::Memory::WriteFiles()); });
 		Util::HoverTip(T("menu.advanced.memory_dump_tooltip",
 			"Writes who holds the game's system memory next to the Community Shaders log: allocators, modules, mapped files and video "
-			"memory. With the switch CS_MEMORY_PROFILE=1 also whose code allocated it."));
+			"memory."));
 
 		ImGui::Spacing();
 		if (Util::LabeledButton("##TestConditions", Icons::TI(MenuIcons::kTestScene), T("menu.advanced.test_conditions", "Test Conditions")))
