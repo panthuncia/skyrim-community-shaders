@@ -99,8 +99,9 @@ namespace Snapshot
 			RE::FormID previousWorld = 0;  // 0 for an interior
 			RE::NiPoint3 previousPlayer{};
 			bool havePlayer = false;
-			std::uint64_t updates = 0;      // as the cadence mode counts
-			std::uint64_t lineUpdates = 0;  // for the periodic lines
+			std::uint64_t loggedLoads = ~0ull;  // the load epoch of the last stats line
+			std::uint64_t updates = 0;          // as the cadence mode counts
+			std::uint64_t lineUpdates = 0;      // for the periodic lines
 		};
 
 		/** @brief Since the last load's line. Atomic, since the render side adds to them too. */
@@ -162,6 +163,7 @@ namespace Snapshot
 		std::atomic_flag g_publishing;
 		thread_local bool t_inGameUpdate = false;
 		std::atomic<bool> g_loadStartedPending{ false };
+		// Only a game update takes it: a frame-only snapshot after the load still holds the old world.
 		std::atomic<bool> g_loadEndedPending{ false };
 
 		const Cadence& CadenceMode()
@@ -339,11 +341,9 @@ namespace Snapshot
 			auto& events = a_snapshot.events;
 			events.gameDelta = a_snapshot.gameDelta;
 			events.windowSize = PendingWindowSize();
-			if (g_loadStartedPending.exchange(false, std::memory_order_acq_rel))
-				events.Add(Event::LoadStarted);
+			const bool loadStarted = g_loadStartedPending.exchange(false, std::memory_order_acq_rel);
 			const bool loadEnded = g_loadEndedPending.exchange(false, std::memory_order_acq_rel);
-			if (loadEnded)
-				events.Add(Event::FirstAfterLoad);
+			events.breaksHistory = loadStarted || loadEnded;
 			if (!a_previous)
 				return;
 			const auto& before = GameCameraAccess::Main(*a_previous);
@@ -353,8 +353,7 @@ namespace Snapshot
 				// Skyrim cameras look down their local X, the rotation's first column.
 				const float turn = main.rotation.entry[0][0] * before.rotation.entry[0][0] + main.rotation.entry[1][0] * before.rotation.entry[1][0] +
 				                   main.rotation.entry[2][0] * before.rotation.entry[2][0];
-				if (loadEnded || main.position.GetSquaredDistance(before.position) > kCutDistance * kCutDistance || turn < kCutTurnCos)
-					events.Add(Event::CameraCut);
+				events.breaksHistory |= main.position.GetSquaredDistance(before.position) > kCutDistance * kCutDistance || turn < kCutTurnCos;
 			}
 			if (player && has3D) {
 				const auto position = player->GetPosition();
@@ -362,8 +361,7 @@ namespace Snapshot
 				// Walking into the next exterior cell is not a teleport, or every history would reset at each border.
 				const bool sameWorld = worldId != 0 && worldId == a_game.previousWorld;
 				const bool cellChanged = a_game.havePlayer && cellId != a_game.previousCell && !sameWorld;
-				if (!loadEnded && !events.Has(Event::LoadStarted) && (moved || cellChanged))
-					events.Add(Event::Teleport);
+				events.breaksHistory |= moved || cellChanged;
 				a_game.previousPlayer = position;
 				a_game.previousCell = cellId;
 				a_game.previousWorld = worldId;
@@ -481,8 +479,8 @@ namespace Snapshot
 
 		void LogFirst(const FrameSnapshot& a_snapshot)
 		{
-			if (a_snapshot.id == 1 || a_snapshot.events.Has(Event::FirstAfterLoad))
-				LogStats(a_snapshot, a_snapshot.id == 1 ? "first snapshot" : "load ended");
+			if (std::exchange(Game().loggedLoads, a_snapshot.loadEpoch) != a_snapshot.loadEpoch)
+				LogStats(a_snapshot, a_snapshot.id == 1 ? "first snapshot" : "after a load");
 		}
 
 		/** @brief 1 outside the cadence test mode. Main thread. */
@@ -676,8 +674,7 @@ namespace Snapshot
 		}
 		fresh->ui = std::make_shared<const UiCommandStream>();
 		fresh->nativeFrame = nullptr;
-		if (g_loadStartedPending.exchange(false, std::memory_order_acq_rel))
-			fresh->events.Add(Event::LoadStarted);
+		fresh->events.breaksHistory = g_loadStartedPending.exchange(false, std::memory_order_acq_rel);
 		fresh->events.windowSize = PendingWindowSize();
 		counters.frameOnly.fetch_add(1, std::memory_order_relaxed);
 		Publish(std::move(fresh));
@@ -764,7 +761,7 @@ namespace Snapshot
 		const auto& side = RenderSide();
 		if (!side.current || side.render.repeat)
 			return false;
-		return side.current->events.BreaksHistory();
+		return side.current->events.breaksHistory;
 	}
 
 	void NoteWindowResize(std::uint32_t a_width, std::uint32_t a_height)

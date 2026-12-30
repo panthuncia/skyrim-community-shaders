@@ -262,7 +262,7 @@ namespace Snapshot::FrameCamera
 				if (a_sample.valid && (!poses.Count() || a_sample.id > poses.Newest().id))
 					poses.Push(PresentationClock::MainTime(a_sample), PoseOf(a_sample, a_run, a_turn));
 			};
-			if (!a_snapshot.events.BreaksHistory())
+			if (!a_snapshot.events.breaksHistory)
 				add(before, previousRun, previousTurn);
 			add(now, run, turn);
 			if (poses.Count() < 2 || poses.Newest().id != now.id)

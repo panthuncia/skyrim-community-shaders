@@ -627,7 +627,7 @@ namespace SceneRenderer
 
 	void FrameDriver::NoteUpdate(const ::Snapshot::Events& a_events)
 	{
-		cutSeen |= a_events.BreaksHistory();
+		cutSeen |= a_events.breaksHistory;
 	}
 
 	void FrameDriver::GameHalfStart()

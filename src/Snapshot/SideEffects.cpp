@@ -287,7 +287,7 @@ namespace Snapshot::SideEffects
 		/** @brief A view older than the last history break shows another place, so it is dropped. A repeated view counts once. */
 		void TakeDrawnViews(const FrameSnapshot& a_snapshot)
 		{
-			if (a_snapshot.events.BreaksHistory())
+			if (a_snapshot.events.breaksHistory)
 				g_breakSnapshot = a_snapshot.id;
 			g_drawn.clear();
 			drawnViews.Drain([&](DrawnView&& a_view) {
