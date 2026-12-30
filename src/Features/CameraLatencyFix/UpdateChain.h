@@ -2,7 +2,6 @@
 
 #include "Features/CameraLatencyFix/LookHooks.h"
 
-#include <cstdint>
 #include <vector>
 
 /**
@@ -20,16 +19,6 @@ namespace CameraLatency::UpdateChain
 
 	/** @brief At load, only when SiteIsEngines. */
 	void Install();
-
-	/** @brief For the Debug section. Any thread. */
-	struct ChainStats
-	{
-		std::uint64_t earlyPolls = 0;
-		std::uint64_t jobSkips = 0;       // Poll controls jobs that skipped their poll after an early one
-		std::uint64_t jobPolls = 0;       // Poll controls jobs that polled
-		std::uint64_t playerUpdates = 0;
-	};
-	ChainStats GetStats();
 
 	/** @brief For LookHooks. Any thread, after Install. */
 	std::vector<LookHooks::OwnHook> OwnHooks();

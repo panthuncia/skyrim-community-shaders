@@ -25,37 +25,26 @@ namespace CameraLatency::LateLook
 	/** @brief The largest game-driven turn the presentation blend spreads (radians). A capture that turns further is drawn at once. */
 	inline constexpr float kMaxGameTurnBlend = 0.2f;
 
-	/** @brief Why a snapshot carries no correction. */
-	enum class LookLock : std::uint8_t
-	{
-		None,
-		Off,       // the setting is off
-		NotWorld,  // not a world frame, or paused
-		Menu,      // a menu or CS's UI owns the mouse, or the console or dialogue is open
-		Camera,    // a camera state that does not follow look input (vanity, furniture, killcam, free camera, transitions)
-		Input,     // the player's controls or looking are disabled (scenes, dialogue, scripts)
-		Count
-	};
-
-	/** @brief Every reason against correcting, as bits. LookCamera::lock names only the first, by the order above. */
-	enum LockWhy : std::uint16_t
+	/** @brief Why a snapshot carries no correction, as bits. */
+	enum LockWhy : std::uint32_t
 	{
 		kWhyNotWorldFrame = 1u << 0,  // loading, main menu
 		kWhyPaused = 1u << 1,
-		kWhyNoView = 1u << 2,             // the snapshot has no main camera
-		kWhyMenuOwnsLook = 1u << 3,       // OnPollLookOwner
-		kWhyUiTakesInput = 1u << 4,       // CS's UI swallows the game's input
+		kWhyNoView = 1u << 2,        // the snapshot has no main camera
+		kWhyMenuOwnsLook = 1u << 3,  // OnPollLookOwner
+		kWhyUiTakesInput = 1u << 4,  // CS's UI swallows the game's input
 		kWhyConsoleOrDialogue = 1u << 5,
-		kWhyNotApplied = 1u << 6,         // the update's Apply left look input to the game
-		kWhyHeadingHeld = 1u << 7,        // look input does not turn the camera's target now, or the target is neither the player nor the mount
-		kWhyNoCamera = 1u << 8,           // no PlayerCamera, player, camera state or camera target
-		kWhyCameraState = 1u << 9,        // the camera state is neither first nor third person (nor mounted)
+		kWhyNotApplied = 1u << 6,   // the update's Apply left look input to the game
+		kWhyHeadingHeld = 1u << 7,  // look input does not turn the camera's target now, or the target is neither the player nor the mount
+		kWhyNoCamera = 1u << 8,     // no PlayerCamera, player, camera state or camera target
+		kWhyCameraState = 1u << 9,  // the camera state is neither first nor third person (nor mounted)
 		kWhyKillMove = 1u << 10,
-		kWhyAnimCam = 1u << 11,           // ThirdPersonState::toggleAnimCam
-		kWhyNoControls = 1u << 12,        // no PlayerControls or ControlMap
-		kWhyInputBlocked = 1u << 13,      // PlayerControls::blockPlayerInput
-		kWhyLookingDisabled = 1u << 14,   // ControlMap
-		kWhyZoom = 1u << 15,              // Toggle POV held in third person: look input zooms (PlayerControlsData::fovSlideMode)
+		kWhyAnimCam = 1u << 11,          // ThirdPersonState::toggleAnimCam
+		kWhyNoControls = 1u << 12,       // no PlayerControls or ControlMap
+		kWhyInputBlocked = 1u << 13,     // PlayerControls::blockPlayerInput
+		kWhyLookingDisabled = 1u << 14,  // ControlMap
+		kWhyZoom = 1u << 15,             // Toggle POV held in third person: look input zooms (PlayerControlsData::fovSlideMode)
+		kWhyOff = 1u << 16,              // the Late Look developer option
 	};
 
 	inline constexpr std::uint8_t kNoCameraState = 0xFF;
@@ -65,11 +54,9 @@ namespace CameraLatency::LateLook
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::LookCamera;
 
-		LookLock lock = LookLock::Off;
-		std::uint16_t lockWhy = 0;                  // LockWhy bits, whatever the setting
+		std::uint32_t lockWhy = kWhyOff;            // LockWhy bits. None: CS drives the camera from look input
 		std::uint8_t cameraState = kNoCameraState;  // RE::CameraState
 		bool thirdPerson = false;
-		bool follows = false;       // CS drives the camera from look input
 		bool mounted = false;       // look input turns the player's mount
 		bool freeRotation = false;  // third person: look input turns the camera, not its target
 		bool yawUnlocked = false;
@@ -89,6 +76,7 @@ namespace CameraLatency::LateLook
 		std::array<double, 2> gameTurnStep{};  // this capture's part
 		std::uint64_t gameTurnPrevious = 0;    // the previous capture's snapshot id when it is in this run
 
+		bool Follows() const { return lockWhy == 0; }
 		bool operator==(const LookCamera&) const = default;
 	};
 
@@ -129,9 +117,6 @@ namespace CameraLatency::LateLook
 	*/
 	void OnPollLookOwner(bool a_uiTook);
 
-	/** @brief The last poll's owner was a menu, or CS's UI takes input now. Any thread. */
-	bool MenuOwnsLook();
-
 	/** @brief Adds the "look" test command's counts to the look vector as the game would for that mouse motion. Game poll, after the dispatch. */
 	void ApplyTestLook(std::int32_t a_x, std::int32_t a_y);
 
@@ -145,42 +130,6 @@ namespace CameraLatency::LateLook
 	*/
 	bool Correct(const Snapshot::FrameSnapshot& a_snapshot, bool a_historyBreak, Snapshot::CameraView& a_view, const RE::NiPoint3* a_pivot = nullptr);
 
-	struct LateLookStats
-	{
-		std::uint64_t renders = 0, corrected = 0, historyResets = 0;
-		std::array<std::uint64_t, static_cast<std::size_t>(LookLock::Count)> locked{};
-		std::uint64_t LockedBy(LookLock a_lock) const { return locked[static_cast<std::size_t>(a_lock)]; }
-		// Renders not corrected for another reason than a lock (LateLook.cpp's Outcome).
-		std::uint64_t noBlock = 0, noView = 0, noInput = 0, degenerate = 0;
-		std::uint64_t pitchAtLimit = 0;  // corrected renders held at the pitch limit
-		double meanCorrectionDeg = 0.0, maxCorrectionDeg = 0.0;
-		double meanLagDeg = 0.0, maxLagDeg = 0.0;  // how far the snapshot cameras were behind CS's angles
-		// Updates whose Apply turned the camera, and those that left look input to the game.
-		std::uint64_t applied = 0, leftToGame = 0;
-	};
-	LateLookStats GetStats();
-
-	/** @brief Any thread. */
-	void LogStatsNow();
-
-	/** @brief Starts recording a row per render, Apply and new snapshot for the diagnostic capture. Drops any earlier one. Any thread. */
-	void BeginTrace();
-
-	/** @brief The recording as CSV text, one file a table. */
-	struct Trace
-	{
-		std::string renders;  // late-look/renders.csv
-		std::string applies;  // late-look/applies.csv
-		std::string updates;  // late-look/updates.csv
-		std::uint64_t rendersDropped = 0, appliesDropped = 0, updatesDropped = 0;
-	};
-
-	/** @brief Any thread. */
-	Trace EndTrace();
-
-	/** @brief Any thread. */
-	bool Recording();
-
-	/** @brief late-look.txt: settings, counters, the game's look settings, the last look state and, with a_hooks, LookHooks' scan. Any thread. */
-	std::string Report(bool a_hooks);
+	/** @brief The capture's late-look.txt: the settings, the mouse source and the hooks. Any thread. */
+	std::string Report();
 }

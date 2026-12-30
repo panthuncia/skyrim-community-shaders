@@ -32,8 +32,6 @@ struct CameraLatencyFix : Feature
 	virtual BootToggleLock GetBootToggleLock() const override;
 
 	virtual void DrawSettings() override;
-	virtual bool HasDebugSection() const override { return true; }
-	virtual void DrawDebugSection() override;
 	/** @brief Late look's switch, for the Developer page. */
 	void DrawDeveloperOptions();
 

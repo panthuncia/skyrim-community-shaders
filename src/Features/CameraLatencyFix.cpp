@@ -4,9 +4,6 @@
 #include "Features/CameraLatencyFix/LateLook.h"
 #include "Features/CameraLatencyFix/UpdateChain.h"
 #include "I18n/I18n.h"
-#include "Input/CursorGate.h"
-#include "Input/InputThread.h"
-#include "Utils/DebugSection.h"
 #include "Utils/UI.h"
 
 #include <imgui.h>
@@ -71,43 +68,6 @@ void CameraLatencyFix::DrawSettings()
 							  "reads the game's DirectInput mouse 1000 times a second instead. Turn it off if another mod that reads the mouse stops "
 							  "working. The thread also switches to DirectInput by itself when another program keeps taking Raw Input."));
 	}
-}
-
-void CameraLatencyFix::DrawDebugSection()
-{
-	Util::DebugSection section;
-	if (!section)
-		return;
-	const auto chain = CameraLatency::UpdateChain::GetStats();
-	ImGui::Text(T(TKEY("debug_early_poll"), "Early polls: %llu, Poll controls jobs skipped: %llu, polled: %llu"), chain.earlyPolls, chain.jobSkips, chain.jobPolls);
-	const auto input = Input::Thread::Read();
-	const char* source = T(TKEY("debug_input_source_none"), "not running");
-	if (input.source == Input::Thread::Source::RawInput)
-		source = T(TKEY("debug_input_source_raw"), "Raw Input");
-	else if (input.source == Input::Thread::Source::DirectInput && input.bySetting)
-		source = T(TKEY("debug_input_source_dinput_setting"), "DirectInput (setting)");
-	else if (input.source == Input::Thread::Source::DirectInput)
-		source = T(TKEY("debug_input_source_dinput"), "DirectInput (fallback)");
-	ImGui::Text(T(TKEY("debug_input_source"), "Mouse source: %s"), source);
-	ImGui::Text(T(TKEY("debug_input_thread"), "Raw Input reports: %llu, registration lost: %llu, DirectInput reads: %llu"), input.reports, input.registrationLost,
-		input.fallbackReads);
-	ImGui::Text(T(TKEY("debug_input_pad"), "Gamepad: %s, polls: %llu"),
-		input.padConnected ? T(TKEY("debug_input_pad_connected"), "connected") : T(TKEY("debug_input_pad_none"), "none"), input.padPolls);
-	ImGui::Text(T(TKEY("debug_input_clip"), "Cursor confined: %s"),
-		Input::CursorGate::Confined() ? T(TKEY("debug_input_clip_yes"), "yes") : T(TKEY("debug_input_clip_no"), "no"));
-	const auto tap = CameraLatency::InputTap::GetStats();
-	ImGui::Text(T(TKEY("debug_tap"), "Mouse reads: game %llu, render %llu; polls with a gamepad gain: %llu"), tap.gameReads, tap.renderReads, tap.padPolls);
-	const auto look = CameraLatency::LateLook::GetStats();
-	ImGui::Text(T(TKEY("debug_applied"), "Game updates turned by Community Shaders: %llu, left to the game: %llu"), look.applied, look.leftToGame);
-	ImGui::Text(T(TKEY("debug_corrected"), "Renders: %llu, corrected: %llu, reset at cuts: %llu"), look.renders, look.corrected, look.historyResets);
-	ImGui::Text(T(TKEY("debug_correction"), "Correction: mean %.2f deg, max %.2f deg"), look.meanCorrectionDeg, look.maxCorrectionDeg);
-	ImGui::Text(T(TKEY("debug_lag"), "Game camera behind: mean %.2f deg, max %.2f deg"), look.meanLagDeg, look.maxLagDeg);
-	using Lock = CameraLatency::LateLook::LookLock;
-	ImGui::Text(T(TKEY("debug_locked"), "Not corrected: off %llu, not world %llu, menu %llu, camera %llu, input %llu"), look.LockedBy(Lock::Off),
-		look.LockedBy(Lock::NotWorld), look.LockedBy(Lock::Menu), look.LockedBy(Lock::Camera), look.LockedBy(Lock::Input));
-	ImGui::Text(T(TKEY("debug_yaw_unlocked"), "Third-person yaw unlocked: %s (True Directional Movement: %s)"),
-		CameraLatency::LateLook::YawUnlocked() ? T(TKEY("debug_yes"), "yes") : T(TKEY("debug_no"), "no"),
-		CameraLatency::LateLook::TrueDirectionalMovementLoaded() ? T(TKEY("debug_tdm_loaded"), "loaded") : T(TKEY("debug_tdm_not_loaded"), "not loaded"));
 }
 
 void CameraLatencyFix::PostPostLoad()

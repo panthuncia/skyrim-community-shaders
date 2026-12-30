@@ -53,16 +53,6 @@ namespace CameraLatency::InputTap
 	*/
 	void ConsumePad(TapCounts a_counts, double a_seconds);
 
-	struct TapStats
-	{
-		std::uint64_t gameReads = 0;
-		std::uint64_t renderReads = 0;
-		std::uint64_t padPolls = 0;     // game polls that set a gamepad gain
-	};
-
-	/** @brief Any thread. */
-	TapStats GetStats();
-
 	/** @brief For LookHooks. Any thread, after Install. */
 	std::vector<LookHooks::OwnHook> OwnHooks();
 }
