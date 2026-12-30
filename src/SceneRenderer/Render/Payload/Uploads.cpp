@@ -407,13 +407,6 @@ namespace SceneRenderer
 		std::array<ID3D11ShaderResourceView*, Extensions::kFrameTextureSlots> frameTextureViews{};
 		for (std::size_t i = 0; i < frameTextures.size() && !depthOnly; ++i)
 			frameTextureViews[i] = Extensions::MainViewOf(frameTextures[i]);
-		const auto graphBuffers = Extensions::RegisteredFrameGraphBuffers();
-		std::array<bool, kTextureRegisters> onGraph{};
-		for (std::size_t b = 0; b < graphBuffers.size() && !depthOnly; ++b)
-			if ((epochResources->graphBuffers >> b) & 1)
-				for (std::uint32_t r = 0; r < graphBuffers[b].count; ++r)
-					if (graphBuffers[b].firstRegister + r < kTextureRegisters)
-						onGraph[graphBuffers[b].firstRegister + r] = true;
 		// The graph buffers the colour passes declare.
 		std::array<bool, kTextureRegisters> copied{};
 		for (const auto& frameBuffer : depthOnly ? decltype(epochResources->frameBuffers){} : epochResources->frameBuffers)
@@ -430,7 +423,7 @@ namespace SceneRenderer
 			auto* const view = texture ? frameTextureViews[at] : nullptr;
 			// Declared by the colour passes, so the published texture's descriptor serves and nothing is imported.
 			std::uint32_t graphIndex = 0;
-			if (onGraph[t] || copied[t]) {
+			if (copied[t]) {
 				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
 				continue;
 			}
@@ -448,21 +441,6 @@ namespace SceneRenderer
 			std::uint32_t graphIndex = 0;
 			if (depthOnly && texture.depth && texture.graphId && Extensions::FrameTextureIndex(texture, nullptr, graphIndex))
 				a_frameTextures[texture.textureRegister] = graphIndex;
-		}
-		ZoneNamedN(graphBuffersZone, "CS.DCLF.CMP.FT.GraphBuffers", true);
-		// Declared by the colour passes, so the reads are ordered.
-		for (std::size_t b = 0; b < graphBuffers.size() && !depthOnly; ++b) {
-			if (!((epochResources->graphBuffers >> b) & 1))
-				continue;
-			const bool indexed = graphBuffers[b].indices(std::span(a_frameTextures).subspan(graphBuffers[b].firstRegister, graphBuffers[b].count));
-			// The producer left the graph since the epoch was built. Its registers read null until the next setup.
-			for (std::uint32_t r = 0; !indexed && r < graphBuffers[b].count; ++r) {
-				const std::uint32_t t = graphBuffers[b].firstRegister + r;
-				if (t >= kTextureRegisters)
-					continue;
-				auto& held = frameTextureBindings[t];
-				a_frameTextures[t] = HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
-			}
 		}
 		ZoneNamedN(frameBuffersZone, "CS.DCLF.CMP.FT.FrameBuffers", true);
 		for (const auto& frameBuffer : depthOnly ? decltype(epochResources->frameBuffers){} : epochResources->frameBuffers) {

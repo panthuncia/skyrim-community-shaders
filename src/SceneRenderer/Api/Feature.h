@@ -94,7 +94,6 @@ namespace SceneRenderer::Api
 		virtual void RegisterFrameConstantRow(const FrameConstantRow& a_row) = 0;
 		/** @brief Frame textures, graph buffers and frame data take free registers from t16 to t127. */
 		virtual void RegisterFrameTexture(const FrameTexture& a_texture) = 0;
-		virtual void RegisterFrameGraphBuffers(const FrameGraphBuffers& a_buffers) = 0;
 		virtual void RegisterFrameData(const FrameData& a_data) = 0;
 		virtual void RegisterLightVolumes(const LightVolumesContribution& a_volumes) = 0;
 		virtual void RegisterSunVolume(const SunVolumeContribution& a_volume) = 0;

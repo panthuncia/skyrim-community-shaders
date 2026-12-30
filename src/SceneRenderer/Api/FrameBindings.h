@@ -61,18 +61,6 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief Another feature's graph buffers, one per register from firstRegister up to the first empty id.
-	 * indices runs on the render thread and writes their bindless indices. When it returns false the registers read null.
-	 */
-	struct FrameGraphBuffers
-	{
-		std::string_view name;
-		std::uint32_t firstRegister = ~0u;
-		std::array<std::string_view, 4> resources{};
-		bool (*indices)(std::span<std::uint32_t> a_out) = nullptr;
-	};
-
-	/**
 	 * @brief A small structured buffer whose contents the CPU gives every frame, read by every DCLF colour draw. contents runs on the render
 	 * thread, per colour commit and per epoch of a view with its own frame constants, and returns stride * elements bytes, copied at once.
 	 */

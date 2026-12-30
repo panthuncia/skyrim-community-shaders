@@ -92,7 +92,6 @@ namespace SceneRenderer::Extensions
 			Api::NearTwinContribution nearTwin{};
 			std::array<Api::DeferredRangeContribution, kDeferredRanges> deferredRanges{};
 			ClassifyInputSamplers classifyInputs{};
-			std::vector<FrameGraphBuffersEntry> frameGraphBuffers;
 			std::vector<Api::FrameData> frameData;
 			Api::LightVolumesContribution lightVolumes{};
 			Api::SunVolumeContribution sunVolume{};
@@ -185,14 +184,6 @@ namespace SceneRenderer::Extensions
 			return callbacks == 0 ? data == 0 : callbacks == 5 && data == 7;
 		}
 
-		const FrameGraphBuffersEntry* GraphBuffersAt(const Lists& a_lists, std::uint32_t a_register)
-		{
-			for (const auto& buffers : a_lists.frameGraphBuffers)
-				if (a_register >= buffers.firstRegister && a_register - buffers.firstRegister < buffers.count)
-					return &buffers;
-			return nullptr;
-		}
-
 		// Fatal when anything else has a_register, which a_what of a_who asks for.
 		void RequireFreeRegister(const Lists& a_lists, std::string_view a_who, std::string_view a_what, std::uint32_t a_register)
 		{
@@ -204,8 +195,6 @@ namespace SceneRenderer::Extensions
 					holder = binding.name;
 			if (const auto texture = a_lists.frameTextureIndices[a_register]; texture != kNoFrameTexture)
 				holder = a_lists.frameTextures[texture].name;
-			if (const auto* buffers = GraphBuffersAt(a_lists, a_register))
-				holder = buffers->name;
 			for (const auto& data : a_lists.frameData)
 				if (data.textureRegister == a_register)
 					holder = data.name;
@@ -304,33 +293,6 @@ namespace SceneRenderer::Extensions
 				if (sample)
 					Refuse("{} registered classify input {}, which another registration has", feature, fmt::underlying(a_input.input));
 				sample = a_input.sample;
-			}
-
-			void RegisterFrameGraphBuffers(const Api::FrameGraphBuffers& a_buffers) override
-			{
-				std::uint32_t count = 0;
-				while (count < a_buffers.resources.size() && !a_buffers.resources[count].empty())
-					++count;
-				bool gap = false;
-				for (std::size_t r = count; r < a_buffers.resources.size(); ++r)
-					gap = gap || !a_buffers.resources[r].empty();
-				const auto first = a_buffers.firstRegister;
-				if (a_buffers.name.empty() || !a_buffers.indices || !count || gap || first < kPixelTextureSlots || first >= kTextureRegisters ||
-					count > kTextureRegisters - first)
-					Refuse("{} registered incomplete frame graph buffers", feature);
-				for (std::uint32_t r = first; r < first + count; ++r) {
-					RequireFreeRegister(lists, feature, fmt::format("frame graph buffers {}", a_buffers.name), r);
-					lists.frameNullKinds[r] = org::runtime::NullViewKind::StructuredBuffer;
-				}
-				if (lists.frameGraphBuffers.size() >= kFrameGraphBufferSlots)
-					Refuse("{}'s frame graph buffers {} are one past kFrameGraphBufferSlots: grow it first", feature, a_buffers.name);
-				auto& entry = lists.frameGraphBuffers.emplace_back();
-				entry.name = std::string(a_buffers.name);
-				entry.firstRegister = first;
-				entry.count = count;
-				for (std::uint32_t r = 0; r < count; ++r)
-					entry.resources[r] = std::string(a_buffers.resources[r]);
-				entry.indices = a_buffers.indices;
 			}
 
 			void RegisterFrameData(const Api::FrameData& a_data) override
@@ -1073,7 +1035,6 @@ namespace SceneRenderer::Extensions
 	std::span<const Api::FrameBinding> RegisteredFrameBindings() { return Registered().frameBindings; }
 	std::span<const FrameConstantRowEntry> RegisteredFrameConstantRows() { return Registered().frameConstantRows; }
 	std::span<const Api::FrameTexture> RegisteredFrameTextures() { return Registered().frameTextures; }
-	std::span<const FrameGraphBuffersEntry> RegisteredFrameGraphBuffers() { return Registered().frameGraphBuffers; }
 	std::span<const Api::FrameData> RegisteredFrameData() { return Registered().frameData; }
 	std::span<const std::uint8_t> FrameTextureIndices() { return Registered().frameTextureIndices; }
 	org::runtime::NullViewKind FrameNullKind(std::uint32_t a_register) { return Registered().frameNullKinds[a_register]; }

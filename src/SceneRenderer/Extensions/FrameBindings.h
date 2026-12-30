@@ -10,7 +10,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <vector>
 
 struct ID3D11ShaderResourceView;
@@ -113,8 +112,6 @@ namespace SceneRenderer::Extensions
 
 	// Render thread, for a reader that declares the id itself. False when it is not published.
 	bool PublishedIndex(std::string_view a_id, std::uint32_t& a_index);
-	// False when one is not published.
-	bool PublishedIndices(std::span<const std::string_view> a_ids, std::span<std::uint32_t> a_out);
 
 	// What the character light's noise can read: the post chain's adapted luminance pair, which it writes in turn.
 	std::span<const std::string_view> CharacterLightGraphTextureIds();
@@ -128,30 +125,12 @@ namespace SceneRenderer::Extensions
 	// GraphTextureIndex for a view of an engine render target. The view may be a tripwire handle, so it is matched as the wrapped D3D11 view.
 	bool EngineTargetTextureIndex(ID3D11ShaderResourceView* a_view, std::span<const std::string_view> a_ids, std::uint32_t& a_index);
 
-	// Whether a feature registered a frame texture, frame graph buffers or frame data at a_register, or it is the character light's.
+	// Whether a feature registered a frame texture or frame data at a_register, or it is the character light's.
 	bool FrameRegisterProvided(std::uint32_t a_register);
 	// Render thread. Stops the game: a_reader reads a_register and nothing registers it.
 	[[noreturn]] void UnprovidedFrameRegister(std::string_view a_reader, std::uint32_t a_register);
 	// A view's shape and its resource's debug name, for a message.
 	std::string DescribeView(ID3D11ShaderResourceView* a_view);
-
-	// Grow this before registering more. A commit keeps the indices in a fixed array.
-	inline constexpr std::size_t kFrameGraphBufferSlots = 2;
-	inline constexpr std::size_t kFrameGraphBufferRegisters = std::tuple_size_v<decltype(Api::FrameGraphBuffers::resources)>;
-	// One commit's indices, by registration then register.
-	using FrameGraphBufferValues = std::array<std::array<std::uint32_t, kFrameGraphBufferRegisters>, kFrameGraphBufferSlots>;
-	// Covers registers [firstRegister, firstRegister + count).
-	struct FrameGraphBuffersEntry
-	{
-		std::string name;
-		std::uint32_t firstRegister = ~0u;
-		std::uint32_t count = 0;                                        // leading non-empty resources
-		std::array<std::string, kFrameGraphBufferRegisters> resources;  // owned so c_str can feed ORG's ResourceIdentifier
-		decltype(Api::FrameGraphBuffers::indices) indices = nullptr;
-	};
-	std::span<const FrameGraphBuffersEntry> RegisteredFrameGraphBuffers();
-	// Render thread. Returns whether the registration's buffers are on the graph.
-	bool FrameGraphBufferIndices(std::size_t a_buffers, std::span<std::uint32_t, kFrameGraphBufferRegisters> a_out);
 
 	// Constant buffers Core treats as bound per draw.
 	inline constexpr std::uint32_t kCorePerDrawVS = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 4) | (1u << 9) | (1u << 10);

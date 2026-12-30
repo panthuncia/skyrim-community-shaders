@@ -350,13 +350,7 @@ namespace SceneRenderer
 		D3D11_TEXTURE2D_DESC target{};
 		a_capture.targets[0]->GetDesc(&target);
 		const auto& targets = DrawPipelines::Get().Targets();
-		std::uint32_t graphBuffers = 0;
-		for (std::size_t b = 0; b < Extensions::RegisteredFrameGraphBuffers().size(); ++b) {
-			std::array<std::uint32_t, Extensions::kFrameGraphBufferRegisters> indices;
-			if (Extensions::FrameGraphBufferIndices(b, indices))
-				graphBuffers |= 1u << b;
-		}
-		const bool sameShape = resources && targets == formats && resources->graphBuffers == graphBuffers;
+		const bool sameShape = resources && targets == formats;
 		if (sameShape && target.Width == width && target.Height == height)
 			return true;
 		// Resources for the new display size are on their way (FollowDisplaySize). The frame runs these until it adopts a scene made for them.
@@ -371,8 +365,6 @@ namespace SceneRenderer
 				what += "the target formats, ";
 			if (target.Width != width || target.Height != height)
 				what += fmt::format("the size {}x{} -> {}x{}, ", width, height, target.Width, target.Height);
-			if (resources->graphBuffers != graphBuffers)
-				what += fmt::format("the frame graph buffers with indices {:#x} -> {:#x}, ", resources->graphBuffers, graphBuffers);
 			IndirectDraws::NoteInputChanged(fmt::format("the main-pass graph resources would be made again after DCLF drew; changed: {}", what.substr(0, what.size() - 2)));
 			return false;
 		}
@@ -398,7 +390,6 @@ namespace SceneRenderer
 
 		SetUpHzb(*state, device);
 
-		state->graphBuffers = graphBuffers;
 		state->frameBuffers = FrameBuffersOf();
 		for (auto& frameBuffer : state->frameBuffers) {
 			frameBuffer.copy = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Persistent, frameBuffer.elements, frameBuffer.stride, false);

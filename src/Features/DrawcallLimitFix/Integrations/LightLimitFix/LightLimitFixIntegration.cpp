@@ -51,10 +51,10 @@ namespace DCLF::Integrations::LightLimitFix
 				a_map.Put(node, index);
 		}
 
-		bool GraphBufferIndices(std::span<std::uint32_t> a_out)
+		template <const std::string_view& Id>
+		std::string_view CullingId()
 		{
-			static constexpr std::array<std::string_view, 3> kIds{ LightCulling::kLightsId, LightCulling::kLightIndexListId, LightCulling::kLightGridId };
-			return LightCulling::Get().IsActive() && Extensions::PublishedIndices(kIds, a_out);
+			return LightCulling::Get().IsActive() ? Id : std::string_view{};
 		}
 
 		template <const std::string_view& Id>
@@ -68,7 +68,10 @@ namespace DCLF::Integrations::LightLimitFix
 		{
 			a_context.RegisterClassifyInput({ .input = Api::ClassifyInput::LightLimitFix, .sample = &Loaded });
 			a_context.RegisterAncestorValue({ .name = "Light Limit Fix's room index", .recordWord = kRoomRecordWord, .none = -1, .ancestorRtti = { &RoomRtti, &PortalRtti }, .whileOn = Api::ClassifyInput::LightLimitFix, .generation = &RoomMapGeneration, .fill = &RoomMap });
-			a_context.RegisterFrameGraphBuffers({ .name = "light limit fix", .firstRegister = 35, .resources = { LightCulling::kLightsId, LightCulling::kLightIndexListId, LightCulling::kLightGridId }, .indices = &GraphBufferIndices });
+			// The clusters are the main camera's, so the reflection's faces read null.
+			a_context.RegisterFrameTexture({ .name = "light limit fix lights", .textureRegister = 35, .graphResources = { LightCulling::kLightsId }, .graphId = &CullingId<LightCulling::kLightsId>, .declared = org::runtime::NullViewKind::StructuredBuffer });
+			a_context.RegisterFrameTexture({ .name = "light limit fix light index list", .textureRegister = 36, .graphResources = { LightCulling::kLightIndexListId }, .graphId = &CullingId<LightCulling::kLightIndexListId>, .declared = org::runtime::NullViewKind::StructuredBuffer });
+			a_context.RegisterFrameTexture({ .name = "light limit fix light grid", .textureRegister = 37, .graphResources = { LightCulling::kLightGridId }, .graphId = &CullingId<LightCulling::kLightGridId>, .declared = org::runtime::NullViewKind::StructuredBuffer });
 			// EarlyPrepass updates the local shadow cache after the reflection's faces, which read null.
 			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow data", .textureRegister = 102, .graphResources = { LocalShadowsPasses::kDataId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kDataId>, .declared = org::runtime::NullViewKind::StructuredBuffer });
 			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow maps", .textureRegister = 103, .graphResources = { LocalShadowsPasses::kCacheId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kCacheId>, .declared = org::runtime::NullViewKind::Texture2DArray });

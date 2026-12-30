@@ -646,7 +646,7 @@ Rules:
 - Every pass declares each registered id at setup, so the set never grows during play.
 - A register from t16 up that a program reads needs a registration. Without one the game stops, and the message names the register
   (`Extensions::UnprovidedFrameRegister`).
-- Buffers are registered the same way (`Api::FrameGraphBuffers`).
+- Buffers are registered the same way, with `declared` set to the buffer's kind.
 
 ### Object rows
 

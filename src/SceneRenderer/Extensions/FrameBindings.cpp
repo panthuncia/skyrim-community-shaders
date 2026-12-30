@@ -50,16 +50,6 @@ namespace SceneRenderer::Extensions
 				a_textures[bindings[i].textureRegister] = a_values[i];
 	}
 
-	bool FrameGraphBufferIndices(std::size_t a_buffers, std::span<std::uint32_t, kFrameGraphBufferRegisters> a_out)
-	{
-		const auto registered = RegisteredFrameGraphBuffers();
-		if (a_buffers >= registered.size())
-			return false;
-		const auto& buffers = registered[a_buffers];
-		// Only checks that the indices exist. The colour passes that read them declare their ids.
-		return buffers.indices(a_out.first(buffers.count));
-	}
-
 	bool FrameBindingRegister(std::uint32_t a_register)
 	{
 		for (const auto& binding : RegisteredFrameBindings())
@@ -350,16 +340,6 @@ namespace SceneRenderer::Extensions
 		return index.has_value();
 	}
 
-	bool PublishedIndices(std::span<const std::string_view> a_ids, std::span<std::uint32_t> a_out)
-	{
-		if (a_ids.size() > a_out.size())
-			return false;
-		for (std::size_t i = 0; i < a_ids.size(); ++i)
-			if (!PublishedIndex(a_ids[i], a_out[i]))
-				return false;
-		return true;
-	}
-
 	ID3D11ShaderResourceView* MainViewOf(const Api::FrameTexture& a_texture)
 	{
 		return a_texture.view ? static_cast<ID3D11ShaderResourceView*>(a_texture.view()) : nullptr;
@@ -443,9 +423,6 @@ namespace SceneRenderer::Extensions
 	bool FrameRegisterProvided(std::uint32_t a_register)
 	{
 		return a_register == kCharacterLightRegister || FrameTextureIndices()[a_register] != kNoFrameTexture ||
-		       std::ranges::any_of(RegisteredFrameGraphBuffers(), [&](const auto& a_buffers) {
-				   return a_register >= a_buffers.firstRegister && a_register - a_buffers.firstRegister < a_buffers.count;
-			   }) ||
 		       std::ranges::any_of(RegisteredFrameData(), [&](const auto& a_data) { return a_data.textureRegister == a_register; });
 	}
 

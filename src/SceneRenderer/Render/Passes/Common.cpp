@@ -73,12 +73,6 @@ namespace SceneRenderer::Draws
 		} else {
 			for (const auto& frameBuffer : a_resources.frameBuffers)
 				a_builder.ShaderResource(frameBuffer.copy, std::span<const org::SrvView>{});
-			// Each with the view whose index the commit latches.
-			const auto graphBuffers = Extensions::RegisteredFrameGraphBuffers();
-			for (std::size_t b = 0; b < graphBuffers.size(); ++b)
-				if ((a_resources.graphBuffers >> b) & 1)
-					for (std::uint32_t r = 0; r < graphBuffers[b].count; ++r)
-						Extensions::DeclarePublishedRead(a_builder, graphBuffers[b].resources[r]);
 			// By their published ids, which orders the reads after the producers' writes.
 			Extensions::DeclareGraphTextures(a_builder, Extensions::ColourGraphTextureIds());
 			// Whichever HDR downsample level the engine names this frame.
