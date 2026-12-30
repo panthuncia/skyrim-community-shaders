@@ -99,7 +99,6 @@ namespace TextureStreaming::GraphWindows
 			std::vector<Retired> retired;                 // any thread's
 			std::vector<std::weak_ptr<Window>> live;      // every window made; expired ones pruned when it doubles
 			std::size_t livePruneAt = 1024;
-			std::atomic<bool> ready{ false };
 			std::atomic<std::uint64_t> serial{ 0 };
 			std::atomic<std::uint64_t> frameTicks{ 0 };
 		};
@@ -346,8 +345,6 @@ namespace TextureStreaming::GraphWindows
 			a_why = a_reason;
 			return nullptr;
 		};
-		if (!Available())
-			return ignore(IgnoreReason::Unsupported);
 		// Only a window a shell shows can be shown again elsewhere. One the streamer replaced waits for its imports to let it go.
 		if (!shell.shows(*this))
 			return ignore(IgnoreReason::Stale);
@@ -388,27 +385,17 @@ namespace TextureStreaming::GraphWindows
 	void FrameTick()
 	{
 		// Off the render thread, made windows wait for the main thread's next frame. The loading loop runs this too.
-		if (!FrameAnchors::IsRenderOwner())
+		if (!TextureStreaming::Enabled() || !FrameAnchors::IsRenderOwner())
 			return;
 		auto& state = S();
 		state.frameTicks.fetch_add(1, std::memory_order_relaxed);
 		ServiceRetired();
-		auto& runtime = RenderGraphRuntime::Get();
-		const bool up = TextureStreaming::Enabled() && runtime.IsActive();
-		if (up != state.ready.load(std::memory_order_acquire)) {
-			// An upload runs on the graph's queue, so the submissions after it retire once its mips are in. With none after it, the next
-			// FrameTick installs the window.
-			if (up) {
-				(void)FirstLane();
-				RenderGraph::Frame::Retirement::SetRetiredWake([] {
-					if (S().firstStaged.load(std::memory_order_relaxed))
-						(void)FirstLane().Notify();
-				});
-			}
-			state.ready.store(up, std::memory_order_release);
-			if (up)
-				logger::info("[TextureStreaming] windows are made on the render graph: created with their mips in the native device's uploads, read by index");
-		}
+		// An upload runs on the graph's queue, so the submissions after it retire once its mips are in. With none after it, the next FrameTick
+		// installs the window.
+		RenderGraph::Frame::Retirement::SetRetiredWake([] {
+			if (S().firstStaged.load(std::memory_order_relaxed))
+				(void)FirstLane().Notify();
+		});
 		for (const auto& item : TakeReady(false)) {
 			(void)item->install(item->window, false);
 			Shown(*item);
@@ -416,8 +403,6 @@ namespace TextureStreaming::GraphWindows
 	}
 
 	std::uint64_t FrameTicks() { return S().frameTicks.load(std::memory_order_relaxed); }
-
-	bool Available() { return S().ready.load(std::memory_order_acquire); }
 
 	ID3D11ShaderResourceView* ViewOf(const Window& a_window) { return a_window.view.get(); }
 
@@ -450,9 +435,10 @@ namespace TextureStreaming::GraphWindows
 
 	std::shared_ptr<PendingWindow> Queue(Upload a_upload, std::string& a_why)
 	{
-		// Gone only while the game exits.
-		if (!RenderGraphRuntime::Get().Host())
+		if (!RenderGraphRuntime::Get().Host()) {
+			a_why = "the render graph is not up";
 			return nullptr;
+		}
 		const auto shape = [&] {
 			return std::format("{}x{}, {} mips, format {}", a_upload.desc.Width, a_upload.desc.Height, a_upload.desc.MipLevels, static_cast<std::uint32_t>(a_upload.desc.Format));
 		};

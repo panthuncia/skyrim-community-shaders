@@ -93,9 +93,7 @@ namespace DCLF::Features::Streaming
 					++unresolved;
 					continue;
 				}
-				winrt::com_ptr<ID3D11ShaderResourceView> window;
-				window.attach(TextureStreaming::CurrentWindow(const_cast<ID3D11ShaderResourceView*>(view)));
-				if (GpuTextures::ImportedWindow(owner) == window.get()) {
+				if (GpuTextures::ImportedWindow(owner) == TextureStreaming::CurrentWindow(view).owner.get()) {
 					++current;
 					continue;
 				}

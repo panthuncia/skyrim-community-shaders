@@ -43,7 +43,7 @@ namespace TextureStreaming
 	Settings GetSettings();
 
 	/** @brief The DDS loader's hook asks for a file as a shell. Null leaves it to the engine. a_plain: none of the loader's extra arguments. Loader threads. */
-	RE::BSGraphics::Texture* LoadShell(ID3D11Device* a_device, RE::NiBinaryStream* a_stream, void* a_header, const std::string& a_name, bool a_plain);
+	RE::BSGraphics::Texture* LoadShell(RE::NiBinaryStream* a_stream, void* a_header, const std::string& a_name, bool a_plain);
 
 	/** @brief After LoadShell gave null. a_texture is null if the engine made none. Loader threads. */
 	void EngineLoaded(const std::string& a_name, HRESULT a_result, RE::BSGraphics::Texture* a_texture);
@@ -53,15 +53,14 @@ namespace TextureStreaming
 	/** @brief 0 if a_view is not a shell. It only compares the address. Any thread. */
 	TextureId IdOf(const ID3D11ShaderResourceView* a_view);
 
-	/** @brief With a reference, or null. a_shell must be alive. Any thread. */
-	ID3D11ShaderResourceView* CurrentWindow(ID3D11ShaderResourceView* a_shell);
-
-	/** @brief A window the render graph owns: read by index, kept alive by owner. */
+	/** @brief A shell's window, or neither: read by index, kept alive by owner, whose address tells it from every other window that lives. */
 	struct GraphWindow
 	{
 		std::uint32_t index = 0;  // of the whole chain's descriptor in ORG's resource heap
 		std::shared_ptr<const void> owner;
 	};
+	/** @brief Without an owner if a_shell has no window yet or is no shell. It only compares the address. Any thread. */
+	GraphWindow CurrentWindow(const ID3D11ShaderResourceView* a_shell);
 
 	/**
 	 * @brief Whether a_texture is a shell's, for another plugin that makes a view of it. a_out gets the shell's own view, which streams, with a
@@ -69,12 +68,6 @@ namespace TextureStreaming
 	 * the windows only have the whole chain, so the plugin gets that. Any thread.
 	 */
 	bool ShellViewOf(const ID3D11Resource* a_texture, const D3D11_SHADER_RESOURCE_VIEW_DESC* a_desc, ID3D11ShaderResourceView** a_out, bool& a_exact);
-
-	/** @brief CurrentWindow, with a_graph's owner set when the render graph owns that window. Read as one, so the two always match. */
-	ID3D11ShaderResourceView* CurrentWindow(ID3D11ShaderResourceView* a_shell, GraphWindow& a_graph);
-
-	/** @brief Whether the render graph owns a_window, which CurrentWindow returned for a_shell. False if it was replaced since. Any thread. */
-	bool GraphWindowOf(ID3D11ShaderResourceView* a_shell, const ID3D11ShaderResourceView* a_window, GraphWindow& a_out);
 
 	/** @brief False only for a shell that still waits for its base window. A failed load ends the wait too (TriesAgain). Any thread. */
 	bool BaseReady(const ID3D11ShaderResourceView* a_view);
@@ -114,9 +107,6 @@ namespace TextureStreaming
 	/** @brief The window to build at the base's top. */
 	inline constexpr std::uint32_t kBaseTop = ~0u;
 
-	/** @brief A blocking read and upload, for a background thread. a_top is limited to what the texture allows. */
-	void BuildWindow(TextureId a_id, std::uint32_t a_top);
-
 	/** @brief A window that is installed once its mips are uploaded. Whoever waits for the window gates on this, so no frame waits for it. */
 	class PendingWindow
 	{
@@ -128,7 +118,7 @@ namespace TextureStreaming
 		virtual void Subscribe(std::function<void()> a_wake) = 0;
 	};
 
-	/** @brief BuildWindow for a scheduled build. Null when the window is in place on return, or its build failed. */
+	/** @brief A blocking read and upload, for a background thread. a_top is limited to what the texture allows. Null when nothing was built. */
 	std::shared_ptr<PendingWindow> BuildWindowAsync(TextureId a_id, std::uint32_t a_top);
 
 	/** @brief Where window builds run. Without one, new loads stay the engine's. */
@@ -171,8 +161,8 @@ namespace TextureStreaming
 	/** @brief For reports. False if a_view is not a shell. Any thread. */
 	bool Describe(const ID3D11ShaderResourceView* a_view, std::string& a_path, std::uint32_t& a_residentTop, std::uint32_t& a_wantedTop);
 
-	/** @brief For reports. Empty if a_view is not a shell. Any thread that holds a_view. */
-	std::string DescribeState(ID3D11ShaderResourceView* a_view);
+	/** @brief For reports. Empty if a_view is not a shell. Any thread. */
+	std::string DescribeState(const ID3D11ShaderResourceView* a_view);
 
 	/**
 	 * @brief The worker writes every streamed texture's state to a_path on its next tick, then calls a_done with their count. False when nothing

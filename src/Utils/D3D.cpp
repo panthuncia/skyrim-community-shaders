@@ -45,15 +45,6 @@ namespace Util
 		Resource->SetPrivateData(WKPDID_D3DDebugObjectNameT, static_cast<UINT>(len), buffer);
 	}
 
-	void SetResourceNameIfUnnamed(ID3D11DeviceChild* a_resource, std::string_view a_name)
-	{
-		if (!a_resource)
-			return;
-		UINT size = 0;
-		if (a_resource->GetPrivateData(WKPDID_D3DDebugObjectNameT, &size, nullptr) != S_OK || size == 0)
-			a_resource->SetPrivateData(WKPDID_D3DDebugObjectNameT, static_cast<UINT>(a_name.size()), a_name.data());
-	}
-
 	HRESULT SaveImageToFile(const std::filesystem::path& path, const DirectX::ScratchImage& image)
 	{
 		if (path.empty()) {

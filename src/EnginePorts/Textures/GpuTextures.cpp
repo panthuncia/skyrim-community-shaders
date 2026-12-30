@@ -653,26 +653,6 @@ namespace DCLF
 			return Found::Unknown;
 		}
 
-		// A streamed shell has no storage, so its current window is imported. A worker makes a missing base window. A frame thread never reads the
-		// file: without a window there the load has failed, and the streamer tries again. a_graph gets an owner when the render graph owns the window.
-		static bool StreamedWindow(Entry& a_entry, winrt::com_ptr<ID3D11ShaderResourceView>& a_window, TextureStreaming::GraphWindow& a_graph)
-		{
-			a_window.attach(TextureStreaming::CurrentWindow(a_entry.view.get(), a_graph));
-			if (!a_window) {
-				const auto streamed = TextureStreaming::IdOf(a_entry.view.get());
-				if (!streamed)
-					return true;
-				if (!RenderGraph::Frame::OnExecutorThread())
-					return false;
-				TextureStreaming::BuildWindow(streamed, TextureStreaming::kBaseTop);
-				a_window.attach(TextureStreaming::CurrentWindow(a_entry.view.get(), a_graph));
-				if (!a_window)
-					return false;
-			}
-			a_entry.window = a_window.get();
-			return true;
-		}
-
 		static void NoteImported([[maybe_unused]] std::uint32_t a_sourceTag)
 		{
 			TracyPlot("CS.DCLF.Texture.ImportSource", static_cast<std::int64_t>(a_sourceTag));
@@ -883,19 +863,19 @@ namespace DCLF
 				const auto view = copy->srv;
 				return ImportEngineTexture(a_entry, std::move(copy), view, a_context, a_sourceTag);
 			}
-			winrt::com_ptr<ID3D11ShaderResourceView> window;
-			TextureStreaming::GraphWindow graph;
-			if (!StreamedWindow(a_entry, window, graph)) {
-				a_entry.retry = ImportRetry::Contents;  // also for a file that counts as broken: its window may come much later
-				return FailImport(a_entry, ImportFailure::NotImage, "no part of its file could be loaded");
-			}
-			if (graph.owner) {
-				a_entry.graphWindow = std::move(graph.owner);
-				a_entry.index = graph.index;
+			// A streamed shell has no storage, so its window is read.
+			if (auto streamed = TextureStreaming::CurrentWindow(a_entry.view.get()); streamed.owner) {
+				a_entry.window = streamed.owner.get();
+				a_entry.index = streamed.index;
+				a_entry.graphWindow = std::move(streamed.owner);
 				NoteImported(a_sourceTag);
 				return ImportFailure::None;
 			}
-			auto* view = RenderGraph::Engine::Tripwire::Unwrap(window ? window.get() : a_entry.view.get());
+			if (TextureStreaming::IdOf(a_entry.view.get())) {
+				a_entry.retry = ImportRetry::Contents;  // also for a file that counts as broken: its window may come much later
+				return FailImport(a_entry, ImportFailure::NotImage, "no part of its file could be loaded");
+			}
+			auto* view = RenderGraph::Engine::Tripwire::Unwrap(a_entry.view.get());
 			D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
 			view->GetDesc(&viewDesc);
 			rhi::SrvDesc srv{};
@@ -909,7 +889,7 @@ namespace DCLF
 				DCLF_ZONE("CS.DCLF.Texture.Import.DescribeResource");
 				if (!RenderGraph::Engine::Native::DescribeResource(view, info))
 					return FailImport(a_entry, ImportFailure::NotImage,
-						std::format("native could not describe its {}: {}", window ? "window" : "view", RenderGraph::Engine::Native::WhyNotDescribed(view)));
+						std::format("native could not describe its view: {}", RenderGraph::Engine::Native::WhyNotDescribed(view)));
 				if (info.kind != NativeResourceKind::Image)
 					return FailImport(a_entry, ImportFailure::NotImage, std::format("its view is an image's but its GPU resource is kind {}", static_cast<int>(info.kind)));
 			}
@@ -1016,9 +996,7 @@ namespace DCLF
 		{
 			if (const auto copy = SideTextures::Current(a_view))
 				return copy.get();
-			winrt::com_ptr<ID3D11ShaderResourceView> window;
-			window.attach(TextureStreaming::CurrentWindow(a_view));
-			return window.get();
+			return TextureStreaming::CurrentWindow(a_view).owner.get();
 		}
 
 		static bool HasWindow(ID3D11ShaderResourceView* a_view) { return WindowOf(a_view) != nullptr; }
@@ -1274,7 +1252,7 @@ namespace DCLF
 
 	Util::Resolved<GpuTextures::Binding> GpuTextures::ResolveFollowingWindow(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, std::source_location a_where)
 	{
-		// An import without a window would read its file here.
+		// An import without a window fails.
 		if (a_view && !TextureStreaming::BaseReady(a_view)) {
 			TextureStreaming::RequestBase(a_view);
 			return Util::Resolved<Binding>::Pending(Util::Wake::WindowInstalled, "it is streaming in");

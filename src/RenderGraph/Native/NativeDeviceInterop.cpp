@@ -576,14 +576,6 @@ namespace RenderGraph::Engine::Native
 		}
 	}
 
-	ID3D11ShaderResourceView* StreamGetWindow(ID3D11ShaderResourceView* a_shell)
-	{
-		const auto record = Resolve(a_shell);
-		if (!record || record->kind != NativeResource::Kind::Shell)
-			return nullptr;
-		return record->Window().detach();
-	}
-
 	bool DescribeForCommands(rhi::CommandList& a_list, const std::string& a_work, std::span<const rhi::Resource> a_images, void*& a_nativeList, std::vector<ExternalImageInfo>& a_infos,
 		std::shared_ptr<const void>& a_views, std::string& a_why)
 	{

@@ -24,7 +24,7 @@ namespace DCLF
 	 * @brief Shader-visible descriptors for the game's textures and samplers. Each D3D11 view is imported once, and every index comes with
 	 * ownership of its descriptor and view.
 	 *
-	 * An import can take milliseconds, because it can build a streamed window and waits on the driver. So Request leaves it to the import lane, and
+	 * An import can take milliseconds, because it waits on the driver. So Request leaves it to the import lane, and
 	 * an object still waiting is not drawn. ResolveBinding imports inline for the frame's own textures, whose draws cannot be deferred.
 	 *
 	 * ORG may move a graph texture. That supersedes the import, which keeps the old memory until its last owner goes.

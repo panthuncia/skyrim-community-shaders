@@ -55,7 +55,7 @@ namespace RenderGraph::Engine::Textures
 				std::uint32_t a_arg6)
 			{
 				const std::string name = StreamName(a_stream);
-				if (auto* shell = a_out ? TextureStreaming::LoadShell(a_device, a_stream, a_header, name, a_device && a_arg5 == 0 && a_arg6 == 0) : nullptr) {
+				if (auto* shell = a_out ? TextureStreaming::LoadShell(a_stream, a_header, name, a_device && a_arg5 == 0 && a_arg6 == 0) : nullptr) {
 					*a_out = shell;
 					return S_OK;
 				}

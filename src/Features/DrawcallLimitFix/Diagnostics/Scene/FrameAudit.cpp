@@ -267,15 +267,13 @@ namespace DCLF::Diagnostics
 						++superseded;
 						name(fmt::format("t{} import replaced{}", t, file()));
 					} else if (TextureStreaming::IdOf(view)) {
-						winrt::com_ptr<ID3D11ShaderResourceView> window;
-						window.attach(TextureStreaming::CurrentWindow(view));
-						TextureStreaming::GraphWindow graph;
-						if (GpuTextures::ImportedWindow(owner) != window.get()) {
+						const auto window = TextureStreaming::CurrentWindow(view);
+						if (GpuTextures::ImportedWindow(owner) != window.owner.get()) {
 							++staleWindow;
 							name(fmt::format("t{} imported another window than the current one{}", t, file()));
-						} else if (window.get() && TextureStreaming::GraphWindowOf(view, window.get(), graph) && graph.index != entry.textureIndex[t]) {
+						} else if (window.owner && window.index != entry.textureIndex[t]) {
 							++indexDiffers;
-							name(fmt::format("t{} index {} but its window's {}{}", t, entry.textureIndex[t], graph.index, file()));
+							name(fmt::format("t{} index {} but its window's {}{}", t, entry.textureIndex[t], window.index, file()));
 						}
 					}
 				}

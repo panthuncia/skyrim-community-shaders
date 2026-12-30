@@ -16,7 +16,7 @@
 * so DCLF binds them by index.
 *
 * A worker builds a window with its mips as the wrap's initial data. Nothing waits for the upload. Once the mips are in, a lane installs a
-* texture's first window, which nothing draws yet, and the render thread installs the others after a Present. It is Static from then on. Windows built before the graph is up are D3D11's.
+* texture's first window, which nothing draws yet, and the render thread installs the others after a Present. It is Static from then on.
 */
 namespace TextureStreaming::GraphWindows
 {
@@ -24,9 +24,6 @@ namespace TextureStreaming::GraphWindows
 	void FrameTick();
 	/** @brief Any thread. How many FrameTicks could show windows so far. */
 	std::uint64_t FrameTicks();
-
-	/** @brief Any thread. Requested, and the graph is up. */
-	bool Available();
 
 	/** @brief Held by the texture that shows it and by each DCLF import of it. */
 	class Window;
@@ -73,8 +70,8 @@ namespace TextureStreaming::GraphWindows
 	};
 
 	/**
-	* @brief On a window build's thread, while Available. Makes the window and queues it for the next FrameTick.
-	* @return Done once installed. Null when no window could be made, with a_why; a_why stays empty while the game exits.
+	* @brief On a window build's thread. Makes the window and queues it for the next FrameTick.
+	* @return Done once installed. Null when no window could be made, with a_why.
 	* Throws when the graph has no room for the window.
 	*/
 	std::shared_ptr<PendingWindow> Queue(Upload a_upload, std::string& a_why);

@@ -257,8 +257,6 @@ namespace RenderGraph::Engine::Native
 	/** @brief a_gone runs with a_user when the shell view's last reference goes. Fails on a view that is no shell or already enabled. */
 	HRESULT StreamEnableView(ID3D11ShaderResourceView* a_shell, void (*a_gone)(std::uint64_t), std::uint64_t a_user);
 	void StreamSetWindow(ID3D11ShaderResourceView* a_shell, ID3D11ShaderResourceView* a_window);
-	/** @brief Adds a reference. */
-	ID3D11ShaderResourceView* StreamGetWindow(ID3D11ShaderResourceView* a_shell);
 	/** @} */
 
 	/** @brief At window close: waits for the last present and destroys the swap chain and back buffer. */
