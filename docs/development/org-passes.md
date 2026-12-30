@@ -291,6 +291,8 @@ buffer). A resource of fixed size can be a plain `Texture2D`, `Texture3D` or `St
 
 - A transient's first use in a frame must be a write. Before it, the memory holds another resource's data.
 - A history is born zeroed, so it needs no clear pass. `Options::birth` sets other first contents (`Frame::Birth`).
+- A reset is a flag in the constants with which the pass takes nothing from the old contents, never a new version: that needs the memory twice, often
+  at the end of a load. Screen history has a helper for it, `Frame::TemporalHistory`. New versions are for a changed size or format.
 - `Options::d3d11` adds D3D11 views, only for code that still takes one.
 - A slot can have its next size before the pass is registered for it. So take a draw's render area from the bound version: `AnchorPasses::Draw`
   without a viewport does, and `FrameAnchors::Texture::PreparedSize` gives it in `Prepare`.

@@ -115,8 +115,5 @@ namespace SceneRenderer::Extensions
 	inline const OcclusionMapEntry& OcclusionMapOf(std::uint32_t a_map) { return ShadowViewsSet().maps[a_map]; }
 	// Whether DCLF draws occlusion map a_map.
 	inline bool OcclusionOn(std::uint32_t a_map) { return a_map < kOcclusionMaps && OcclusionMapOf(a_map).registered; }
-	// Whether DCLF's pass clears a_map before it draws it. The engine's mask target needs it: RenderMask, which would clear it, does not
-	// run. A map in a feature's own texture is cleared by its feature.
-	inline bool ClearsOcclusionMap(std::uint32_t a_map) { return OcclusionOn(a_map) && !OcclusionMapOf(a_map).importTarget; }
 	void ResolveShadowViews(std::span<const Api::OcclusionMapContribution, kOcclusionMaps> a_maps);
 }

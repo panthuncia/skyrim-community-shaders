@@ -1003,8 +1003,8 @@ A local light's casters are the set's members, culled by the view's volume on th
 
 ### The occlusion maps, drawn by DCLF
 
-Two maps look down on the scene from the sky: Skylighting's sky occlusion map and the engine's precipitation mask. The shadow epoch draws both
-(`Features/OcclusionMaps`). Each has its own rule for what occludes (`OccluderRules.cpp`). The sky map leaves out small objects (`kCullMinRadius`) and those below
+Two maps look down on the scene from the sky: Skylighting's sky occlusion map and the engine's precipitation mask. The shadow epoch clears and
+draws both (`Features/OcclusionMaps`). Each has its own rule for what occludes (`OccluderRules.cpp`). The sky map leaves out small objects (`kCullMinRadius`) and those below
 Skylighting's probe grid. Without Skylighting, `DrawcallLimitFix::RenderPrecipitationAtShadowMaps` sets up the mask alone, in frames where the engine would
 draw it.
 

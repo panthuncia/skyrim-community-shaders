@@ -12,22 +12,18 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
+#include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "Utils/Game.h"
-#if defined(ORG_MODULE_SERVICES_HAS_DXC)
-#	include "RenderGraph/ProgramBuild.h"
-#endif
 
-#include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
 
 #include <array>
 #include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace
 {
@@ -53,41 +49,6 @@ namespace
 	};
 	using RaymarchLatchData = std::array<RaymarchEntry, kMaxDispatches>;
 
-	struct Program
-	{
-		std::shared_ptr<const ComputeProgram> compute;
-		std::uint32_t sampleCount = 0;
-	};
-
-	using Defines = std::vector<std::pair<std::wstring, std::wstring>>;
-
-	/** @brief Render thread, at setup. Every sample count's defines, which take the common defines at each build. */
-	Defines ResolveDefines()
-	{
-		Defines defines{ { L"SAMPLE_COUNT", L"0" } };
-		// The depth texture's HLSL type follows Terrain Blending.
-		if (globals::features::terrainBlending.loaded)
-			defines.push_back({ L"TERRAIN_BLENDING", L"" });
-#if defined(ORG_MODULE_SERVICES_HAS_DXC)
-		return RenderGraph::ProgramBuild::WithCommonDefines(defines, L"cs_6_6");
-#else
-		return defines;
-#endif
-	}
-
-	/** @brief Any thread. Null, logged, on failure. */
-	std::shared_ptr<const Program> LoadProgram(rhi::Device a_device, std::uint32_t a_sampleCount, Defines a_defines)
-	{
-		for (auto& [name, value] : a_defines)
-			if (name == L"SAMPLE_COUNT")
-				value = std::to_wstring(a_sampleCount);
-		auto program = std::make_shared<Program>();
-		program->sampleCount = a_sampleCount;
-		program->compute = ComputeProgram::Load(a_device,
-			{ .source = "ScreenSpaceShadows/RaymarchCS.hlsl", .constantWords = ShaderBindings::Words<RaymarchBlock>(), .defines = std::move(a_defines), .commonDefines = false });
-		return program->compute ? program : nullptr;
-	}
-
 	/** @brief The sample count a revision's values give: the multiplier at the revision's render size. */
 	std::uint32_t SampleCountFor(const RenderGraph::Frame::Inputs& a_in)
 	{
@@ -104,7 +65,7 @@ namespace
 	/** @brief A disabled feature keeps the clear, since readers Load t45 by pixel. */
 	struct Shape
 	{
-		std::shared_ptr<const Program> program;  // null while disabled: no raymarch
+		std::shared_ptr<const ComputeProgram> program;  // null while disabled: no raymarch
 		DepthSource depth;
 
 		bool operator==(const Shape&) const = default;
@@ -129,7 +90,7 @@ namespace
 		// Bend's dispatches write separate pixels, so they need no barrier between them.
 		if (a_shape.program)
 			builder.Add(Dispatch{ .name = "raymarch",
-				.program = a_shape.program->compute,
+				.program = a_shape.program,
 				.bindings = { a_shape.depth.resource ? Bind::Srv(a_shape.depth.resource) : Bind::Published(a_shape.depth.published), Bind::Uav(*a_fixed->output),
 					Bind::Handle(a_fixed->sampler.Index()), Bind::Constants(0, sizeof(RaymarchEntry)) },
 				.gate = 0,
@@ -151,7 +112,7 @@ namespace
 				a_fixed->gate->OpenDispatch(i, dispatches.groups[i][0], dispatches.groups[i][1], dispatches.groups[i][2]);
 		};
 		logger::info("[ORG] Screen Space Shadows: a client for the next revision ({}, depth from {})",
-			a_shape.program ? fmt::format("{} samples", a_shape.program->sampleCount) : std::string("off, clear only"), DepthLabel(a_shape.depth));
+			raymarch ? "on" : "off, clear only", DepthLabel(a_shape.depth));
 		return true;
 	}
 }
@@ -173,17 +134,16 @@ namespace ScreenSpaceShadowsDetail
 
 struct ScreenSpaceShadowsPasses::Impl
 {
-	RenderGraph::Frame::DeclaredProgram<Program> program;
+	RenderGraph::Frame::DeclaredProgram<ComputeProgram> program;
 	RenderGraph::Frame::DeclaredClient client;
 };
 
 ScreenSpaceShadowsPasses::ScreenSpaceShadowsPasses() = default;
 ScreenSpaceShadowsPasses::~ScreenSpaceShadowsPasses() = default;
 
-void ScreenSpaceShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
+void ScreenSpaceShadowsPasses::Setup()
 try {
-	auto* host = BeginSetup();
-	if (!host)
+	if (!BeginSetup())
 		return;
 	using namespace RenderGraph::Frame;
 	const auto& bend = globals::features::screenSpaceShadows.bendSettings;
@@ -191,8 +151,10 @@ try {
 	auto fixed = std::make_shared<Fixed>();
 	// Point, border white, since beyond the screen is far depth with no shadow.
 	fixed->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::PointBorderWhite);
+	// Visibility for front faces, and the reversed depth offset's for back faces, which transmission reads.
 	// Published, so never aliased. Readers Load it by pixel, and Bend's dispatches write only inside the render size.
-	fixed->output = DeclareTexture2D(std::string(kShadowTextureId), RenderSized(a_desc),
+	fixed->output = DeclareTexture2D(std::string(kShadowTextureId),
+		RenderSized(CD3D11_TEXTURE2D_DESC(DXGI_FORMAT_R8G8_UNORM, 1, 1, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS)),
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 	fixed->latch = RenderGraph::MakeLatch("cs.screen-space-shadows.latch", static_cast<std::uint32_t>(sizeof(RaymarchLatchData)));
 	fixed->gate = RenderGraph::RunGate::Create("cs.screen-space-shadows.dispatches", kMaxDispatches + 1);
@@ -200,7 +162,17 @@ try {
 		Fatal("the z-prepass copy has no slot");
 	auto made = std::make_unique<Impl>();
 	// Built on the programs lane, before the revision that needs them starts.
-	made->program = DeclareProgram("ScreenSpaceShadows::Raymarch", DependsOn(Vars::RenderSize(), bend.SampleCount), [](const Inputs& a_in) { return SampleCountFor(a_in); }, [device = org::host::Device(*host), defines = ResolveDefines()](const std::uint32_t& a_sampleCount) { return LoadProgram(device, a_sampleCount, defines); });
+	made->program = DeclareProgram(
+		"ScreenSpaceShadows::Raymarch", DependsOn(Vars::RenderSize(), bend.SampleCount), [](const Inputs& a_in) { return SampleCountFor(a_in); },
+		[terrainBlending = globals::features::terrainBlending.loaded](const std::uint32_t& a_sampleCount) {
+			ComputeProgram::Desc desc{ .source = "ScreenSpaceShadows/RaymarchCS.hlsl",
+				.constantWords = ShaderBindings::Words<RaymarchBlock>(),
+				.defines = { { L"SAMPLE_COUNT", std::to_wstring(a_sampleCount) } } };
+			// The depth texture's HLSL type follows Terrain Blending.
+			if (terrainBlending)
+				desc.defines.push_back({ L"TERRAIN_BLENDING", L"" });
+			return RenderGraph::Programs::Load(desc);
+		});
 	made->client = DeclareClient<Shape>(
 		kClientId, DependsOn(bend.Enable, bend.SampleCount, Vars::RenderSize(), terrainEnabled, DrawcallLimitFix::PipelineDependency()),
 		[self = made.get()](const Inputs& a_in) -> std::optional<Shape> {
@@ -214,10 +186,9 @@ try {
 	PublishedResources::Publish(*fixed->output);
 	impl = std::move(made);
 	logger::info(
-		"[ORG] Screen Space Shadows runs on the render graph ({}x{}, {} samples, depth from {}); its texture, program and client follow "
+		"[ORG] Screen Space Shadows runs on the render graph ({} samples, depth from {}); its texture, program and client follow "
 		"the frame revisions",
-		a_desc.Width, a_desc.Height, SampleCountFor(Inputs(nullptr)),
-		DepthLabel(DepthFor(Inputs(nullptr))));
+		SampleCountFor(Inputs(nullptr)), DepthLabel(DepthFor(Inputs(nullptr))));
 } catch (const std::exception& e) {
 	Fatal(std::format("its setup threw ({})", e.what()));
 }

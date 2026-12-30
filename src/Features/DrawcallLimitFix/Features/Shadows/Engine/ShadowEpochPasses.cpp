@@ -200,7 +200,7 @@ namespace SceneRenderer::Draws
 
 	/**
 	 * @brief Draws each view's culled sequences into its slice and viewport.
-	 * The shadow map slices are cleared before this pass (ShadowMapsNative.cpp). The engine's occlusion mask target is cleared here.
+	 * The shadow map slices are cleared before this pass (ShadowMapsNative.cpp). The occlusion maps are cleared here.
 	 */
 	class ShadowViewPass final : public org::TypedRenderGraphPass<ShadowViewPass, ShadowPrepared, ShadowPassBindings>
 	{
@@ -250,7 +250,10 @@ namespace SceneRenderer::Draws
 				// A view the variant's frames leave unused has a zero latch, with nothing to draw or load.
 				if (i < 64 && !((frame->activeViews >> i) & 1))
 					continue;
-				if (!view.capacity || view.slot >= a_bindings.drawArgs.size() || view.target >= kShadowDepthTargets || !slots->depth[view.target])
+				// Without a caster an occlusion map still has to be cleared, or it keeps those of the last place.
+				if (!view.capacity && !IsOcclusionTarget(view.target))
+					continue;
+				if (view.slot >= a_bindings.drawArgs.size() || view.target >= kShadowDepthTargets || !slots->depth[view.target])
 					continue;
 				// Use the declared slices. A target grown since has slices these bindings cannot name.
 				if (view.slice >= slots->depthLayers[view.target] || view.slice >= a_bindings.depthViews[view.target].size())
@@ -282,11 +285,10 @@ namespace SceneRenderer::Draws
 				begin.height = view.height;
 				begin.minDepth = view.minDepth;
 				begin.maxDepth = view.maxDepth;
-				// The slice is already cleared, so load and store. The engine's mask target is not, so it starts cleared to the far plane.
+				// A shadow map's slice is already cleared. An occlusion map is not, so it starts cleared to the far plane.
 				auto& depth = depths[i];
 				depth.dsv = a_recording.View(a_bindings.depthViews[view.target][view.slice]);
-				const bool clear = IsOcclusionTarget(view.target) && Extensions::ClearsOcclusionMap(view.target - kFirstOcclusionTarget);
-				depth.depthLoad = clear ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
+				depth.depthLoad = IsOcclusionTarget(view.target) ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
 				depth.clear.type = rhi::ClearValueType::DepthStencil;
 				depth.clear.depthStencil = { 1.0f, 0 };
 				depth.depthStore = rhi::StoreOp::Store;

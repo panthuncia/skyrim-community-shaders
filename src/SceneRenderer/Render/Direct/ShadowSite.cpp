@@ -33,8 +33,7 @@ namespace SceneRenderer::Direct::detail
 			SiteView* view = nullptr;
 			std::uint32_t target = 0, slice = 0;
 			Area area;
-			bool occlusion = false;
-			bool clear = false;  // for the engine's occlusion mask target, which nothing clears before this pass
+			bool occlusion = false;  // the map is cleared here. Nothing does it before this pass
 		};
 
 		/** @brief Released with the run. */
@@ -73,7 +72,7 @@ namespace SceneRenderer::Direct::detail
 			if (pass.slice >= slices.size())
 				continue;
 			SiteRendering rendering(pass.occlusion ? "DCLF direct occlusion map" : "DCLF direct shadow view", {}, slices[pass.slice], pass.area);
-			if (pass.clear)
+			if (pass.occlusion)
 				rendering.ClearDepth();
 			RecordViewPass(a_list, a_run, *pass.view, rendering.begin, *pass.view->bindings);
 		}
@@ -136,9 +135,8 @@ namespace SceneRenderer::Direct
 			if (view.target >= Draws::kShadowDepthTargets)
 				continue;
 			const bool occlusion = IsOcclusionView(latched.type);
-			const bool clears = occlusion && Draws::IsOcclusionTarget(view.target) && Extensions::ClearsOcclusionMap(view.target - Draws::kFirstOcclusionTarget);
 			// Without a caster the map still has to be cleared, or it keeps those of the last place.
-			if (slot->set->List(latched.type).empty() && !clears)
+			if (slot->set->List(latched.type).empty() && !occlusion)
 				continue;
 			auto& mapRow = state->mapRows.emplace_back();
 			MapRowOf((*shape.rows)[latched.index], mapRow);
@@ -172,7 +170,6 @@ namespace SceneRenderer::Direct
 			pass.slice = view.slice;
 			pass.area = { view.x, view.y, view.width, view.height, view.minDepth, view.maxDepth };
 			pass.occlusion = occlusion;
-			pass.clear = clears;
 			state->passes.push_back(pass);
 		}
 		DCLF_ZONE_NAMED(sCull, "CS.DCLF.Cpu.Shadow.OnCullFrame", true);

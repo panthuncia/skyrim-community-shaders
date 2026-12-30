@@ -20,11 +20,6 @@
 
 #define I18N_KEY_PREFIX "feature.skylighting."
 
-Skylighting::Skylighting()
-{
-	resets.Bind(CS::SettingRegistry::Declare("Skylighting.resets"));
-}
-
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	Skylighting::Settings,
 	MaxZenith,
@@ -50,12 +45,10 @@ void Skylighting::RestoreDefaultSettings()
 
 void Skylighting::ResetSkylighting()
 {
-	zenith.valid = false;
-	// The old volumes stand until the new ones are adopted.
-	probesStale = true;
 	// Taken first: a load's end (the game thread's menu event) during this reset queues another.
 	queuedResetSkylighting.store(false);
-	SkylightingPasses::Get().QueueReset(*this);
+	zenith.valid = false;
+	probesStale = true;
 	// Stale until the next in-world buffer update, so this frame culls no occluder below it.
 	probeGridBottomZ = -FLT_MAX;
 }
@@ -69,7 +62,7 @@ void Skylighting::DrawSettings()
 	ImGui::Separator();
 
 	if (Util::Button(T(TKEY("rebuild"), "Rebuild Skylighting")))
-		ResetSkylighting();
+		queuedResetSkylighting.store(true);
 
 	if (auto _tt = Util::HoverTooltipWrapper())
 		ImGui::Text("%s", T(TKEY("rebuild_tooltip"), "Changes below require rebuilding, a loading screen, or moving away from the current location to apply."));
@@ -94,14 +87,12 @@ void Skylighting::SetupResources()
 
 Skylighting::SkylightingCB Skylighting::GetCommonBufferData(bool a_inWorld)
 {
-	if (!a_inWorld)
-		return Skylighting::SkylightingCB{};
-
-	// A grid this far away holds no position, so every reader takes full visibility, which is also what new volumes hold.
+	// A grid this far away holds no position, so every reader takes full visibility. It lies there until the revision with the volumes is
+	// adopted, and while the probes are stale until the world of the frame that updates them, whose draws run after the update.
 	const float3 kFarAway{ 1e7f, 1e7f, 1e7f };
-	const bool volumes = SkylightingPasses::Get().VolumesExist();
-	if (globals::state->isMapMenuOpen)
-		return Skylighting::SkylightingCB{ .PosOffset = volumes ? float3{} : kFarAway };
+	const bool placed = SkylightingPasses::Get().VolumesExist() && (!probesStale || (a_inWorld && UpdatesProbes()));
+	if (!a_inWorld || globals::state->isMapMenuOpen)
+		return Skylighting::SkylightingCB{ .PosOffset = placed ? float3{} : kFarAway };
 
 	auto eyePosNI = Util::GetEyePosition();
 	auto eyePos = float3{ eyePosNI.x, eyePosNI.y, eyePosNI.z };
@@ -123,8 +114,7 @@ Skylighting::SkylightingCB Skylighting::GetCommonBufferData(bool a_inWorld)
 	const bool left = probesStale || std::abs(moved.x) >= dims[0] || std::abs(moved.y) >= dims[1] || std::abs(moved.z) >= dims[2];
 	const std::array<int, 3> margin = left ? dims : std::array<int, 3>{ static_cast<int>(moved.x), static_cast<int>(moved.y), static_cast<int>(moved.z) };
 
-	// Until the revision with the volumes is adopted, the grid lies far away.
-	const float3 posOffset = volumes ? float3(cellOrigin - eyePos) : kFarAway;
+	const float3 posOffset = placed ? float3(cellOrigin - eyePos) : kFarAway;
 
 	// The graph copies the frame's zenith capture before anything reads the map.
 	const auto& zenithView = zenithFrame && UpdatesThisFrame() ? zenithDrawn : zenith;
@@ -150,22 +140,16 @@ Skylighting::SkylightingCB Skylighting::GetCommonBufferData(bool a_inWorld)
 
 void Skylighting::Prepass()
 {
-	if (globals::state->isMapMenuOpen)
-		return;
-
-	// Without a sky every reader takes unit SH and full visibility (SharedData::InInterior), and the probes keep the place outside.
-	if (Util::IsInterior())
+	// Without a sky every reader takes unit SH and full visibility (SharedData::InInterior), and the probes keep the place outside. New
+	// volumes hold no probes.
+	if (Util::IsInterior() || !SkylightingPasses::Get().VolumesExist())
 		probesStale = true;
 
-	// Probes update under a full sky only, as the capture found it.
-	if (!Snapshot::Core().fullSky)
+	if (globals::state->isMapMenuOpen)
 		return;
 
 	if (UpdatesThisFrame())
 		SkylightingPasses::Get().Update(*this);
-	else
-		SkylightingPasses::Get().ClearFirstMap();
-	probeVolumesStand = true;
 }
 
 void Skylighting::PostPostLoad()
@@ -242,10 +226,16 @@ bool Skylighting::UpdatesThisFrame() const
 	return skyMapDrawn && occlusionFrame == RenderGraph::FrameClock::BeginFrame() && Snapshot::Core().fullSky && !Util::IsInterior();
 }
 
+bool Skylighting::UpdatesProbes() const
+{
+	const auto& passes = SkylightingPasses::Get();
+	return loaded && UpdatesThisFrame() && sunMaskDrawn && !globals::state->isMapMenuOpen && passes.HasClient() && passes.VolumesExist();
+}
+
 void Skylighting::PlaceSkyOcclusionMap()
 {
 	ZoneScopedN("Skylighting - Setup Projection");
-	zenithFrame = zenithDue && SkylightingPasses::Get().ZenithReady();
+	zenithFrame = zenithDue && SkylightingPasses::Get().HasClient();
 	const auto* block = Snapshot::PrecipitationOcclusion::Current();
 	const auto& drawn = Snapshot::FrameCamera::View();
 	if (!block || !block->mask.valid || !drawn.valid)

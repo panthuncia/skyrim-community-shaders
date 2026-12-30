@@ -522,10 +522,8 @@ namespace RenderGraph::Frame
 			Refuse("{} could not be made", a_name);
 		if (!twin->BufferVersions())
 			Refuse("{} has no versions: a declared buffer is not a transient", a_name);
-		using BirthKind = Birth::Kind;
-		const auto birth = a_options.birth.GetKind();
-		if (birth == BirthKind::Value || birth == BirthKind::Fill)
-			Refuse("{} is a buffer born with a value or contents; a buffer is born Zero or Undefined", a_name);
+		if (a_options.birth.GetKind() == Birth::Kind::Value)
+			Refuse("{} is a buffer born with a value; a buffer is born Zero or Undefined", a_name);
 		declaration->extent = [name = a_name, desc, next = std::move(a_desc)](const Inputs& a_inputs) { return BufferExtent(next(a_inputs), desc, name); };
 		return Declared(std::move(declaration), std::move(twin));
 	}

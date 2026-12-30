@@ -102,43 +102,6 @@ float HorizonCosBack(float perpSq, float along, float thickness)
 	return backAlong * rsqrt(perpSq + backAlong * backAlong + EPSILON_LENGTH_SQ);
 }
 
-#ifdef GI
-// InternalMipUV's scale at each level the radiance and normal lookups take.
-struct RadianceMipScales
-{
-	float2 mip1;
-	float2 mip2;
-	float2 mip3;
-	float2 mip4;
-};
-
-RadianceMipScales GetRadianceMipScales(float2 frameScale)
-{
-	float level1 = 1, level2 = 2, level3 = 3, level4 = 4;
-	RadianceMipScales scales;
-	scales.mip1 = InternalMipUV(1.0, level1, frameScale);
-	scales.mip2 = InternalMipUV(1.0, level2, frameScale);
-	scales.mip3 = InternalMipUV(1.0, level3, frameScale);
-	scales.mip4 = InternalMipUV(1.0, level4, frameScale);
-	return scales;
-}
-
-float2 GetRadianceMipScale(RadianceMipScales scales, float level)
-{
-	const float2 coarse = level < 3.5 ? scales.mip3 : scales.mip4;
-#	if RES_MIP == 2
-	return coarse;
-#	else
-	const float2 middle = level < 2.5 ? scales.mip2 : coarse;
-#		if RES_MIP == 1
-	return middle;
-#		else
-	return level < 1.5 ? scales.mip1 : middle;
-#		endif
-#	endif
-}
-#endif
-
 void CalculateGI(
 	uint2 dtid, float2 uv, float viewspaceZ, float3 viewspaceNormal,
 	out float o_ao, out sh2 o_currY, out float2 o_currCoCg, out float4 o_currGIAOSpecular)
@@ -199,8 +162,9 @@ void CalculateGI(
 	// reads a constant buffer behind a branch.
 	// The lookups stay on texels the prefilters wrote: at the frame's edge the UV rounds to the texel past it.
 	const float2 lastLookupUV = (OutFrameLastTexel() + 0.5) * RCP_OUT_FRAME_DIM;
+	const float2 depthChainScale = DEPTH_CHAIN_SCALE;
 #ifdef GI
-	const RadianceMipScales radianceMipScales = GetRadianceMipScales(frameScale);
+	const float2 internalChainScale = INTERNAL_CHAIN_SCALE;
 #endif
 
 	for (uint slice = 0; slice < SsgiFrame.NumSlices; slice++) {
@@ -263,7 +227,7 @@ void CalculateGI(
 				// mipBias holds the per-slice log2 of |omega|. s > 0 since s += minS > 0.
 				const float mipLevel = clamp(log2(s) + mipBias, RES_MIP, 5);
 
-				float SZ = srcWorkingDepth.SampleLevel(samplerPointClamp, lookupUV * frameScale, mipLevel);
+				float SZ = srcWorkingDepth.SampleLevel(samplerPointClamp, lookupUV * depthChainScale, mipLevel);
 
 				// Reconstruct sample viewspace position for correct horizon angles.
 				float3 samplePos = ScreenToViewPosition(sampleScreenPos, SZ);
@@ -315,9 +279,9 @@ void CalculateGI(
 					float giBoost = 1 + SsgiFrame.GIDistanceCompensation * smoothstep(0, SsgiFrame.GICompensationMaxDist, s * SsgiFrame.EffectRadius);
 
 					// IL
-					// One mip coarser than the working depth's finest, and the level the point sampler picks.
-					const float mipLevelRadiance = min(floor(max(mipLevel, RES_MIP + 1) + 0.5), 4);
-					const float2 mipUV = lookupUV * GetRadianceMipScale(radianceMipScales, mipLevelRadiance);
+					// One mip coarser than the working depth's finest.
+					const float mipLevelRadiance = max(mipLevel, RES_MIP + 1);
+					const float2 mipUV = lookupUV * internalChainScale;
 					float3 normalSample = GBuffer::DecodeNormal(srcNormal.SampleLevel(samplerPointClamp, mipUV, mipLevelRadiance));
 					float3 sampleHorizonVec = sampleDelta * rcpDist;
 					// A normal that faces away from the eye counts as turned around.
@@ -395,10 +359,9 @@ void CalculateGI(
 }
 
 [numthreads(8, 8, 1)] void main(const uint2 dtid : SV_DispatchThreadID) {
-	// The groups pass the frame's edge, and the outputs end at it below full resolution.
-	if (!InsideInternalMip(dtid, 0))
+	// Early exit if dispatch thread is outside frame bounds
+	if (any(dtid >= uint2(OUT_FRAME_DIM)))
 		return;
-	const float2 frameScale = SsgiFrame.FrameDim * SsgiFrame.RcpTexDim;
 
 	uint2 pxCoord = dtid;
 
@@ -406,7 +369,7 @@ void CalculateGI(
 
 	float viewspaceZ = READ_DEPTH(srcWorkingDepth, pxCoord);
 
-	float2 normalSample = FULLRES_LOAD(srcNormal, pxCoord, uv * INTERNAL_FRAME_SCALE, samplerLinearClamp);
+	float2 normalSample = FULLRES_LOAD(srcNormal, pxCoord, uv * INTERNAL_CHAIN_SCALE, samplerLinearClamp);
 	float3 viewspaceNormal = GBuffer::DecodeNormal(normalSample);
 
 	half2 encodedWorldNormal = GBuffer::EncodeNormal(ViewToWorldVector(viewspaceNormal, FrameBuffer::CameraViewInverse));

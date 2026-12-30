@@ -186,7 +186,7 @@ namespace RenderGraph::Frame
 	* A Transient texture is written before it is read in every frame, so its versions may share memory with other transients under
 	* ORG's frame placement. It is graph-only and born undefined, and its readers need a writer in their own stage.
 	*
-	* With a birth that writes (Zero, Value, Fill), the first version comes with the first revision after this call.
+	* With a birth that writes (Zero, Value), the first version comes with the first revision after this call.
 	*/
 	DeclaredTexture2D DeclareTexture2D(std::string a_name, Dependencies a_dependencies, Texture2DDescFn a_desc, const GraphResources::Options& a_options,
 		RenewFn a_renew = {});
