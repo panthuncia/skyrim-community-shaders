@@ -12,6 +12,14 @@
 
 namespace SceneRenderer
 {
+	/** @brief A read of a capture that waits for its attach: a_stamp() copies the counters of what a_read() reads (WriteStamps::Of). */
+	template <class Stamp, class Read>
+	void StampThenRead(Stamp&& a_stamp, Read&& a_read)
+	{
+		a_stamp();
+		a_read();
+	}
+
 	/** @brief The objects a capture read, each with its counters from before its first field was read. */
 	template <class Stamps>
 	struct LoadedKeys
@@ -80,5 +88,36 @@ namespace SceneRenderer
 			if (moved(a_keys.alphas[i]))
 				verdict.alphas.push_back(i);
 		return verdict;
+	}
+
+	enum class LoadedUse
+	{
+		Refused,        // by a write below the root
+		OtherChildren,  // the root's children are not those of the load
+		Used
+	};
+	/**
+	 * @brief An attach's use of the capture with a_keys, after it took its number (JudgeLoaded). a_attach has:
+	 * - Changed(i): JudgeLoaded's a_changed.
+	 * - Root(), which reads the root again and says whether it still has the children it had.
+	 * - Alpha(i) and Property(i), which read those again, a property with the material it names now.
+	 * - Material(i), which takes a material's capture that still holds.
+	 */
+	template <class Stamps, class Attach>
+	LoadedUse UseLoaded(const Stamps& a_stamps, const LoadedKeys<Stamps>& a_keys, Attach& a_attach)
+	{
+		const auto verdict = JudgeLoaded(a_stamps, a_keys, [&](std::size_t a_at) { return a_attach.Changed(a_at); });
+		if (verdict.refused)
+			return LoadedUse::Refused;
+		if (!a_attach.Root())
+			return LoadedUse::OtherChildren;
+		for (const auto at : verdict.alphas)
+			a_attach.Alpha(at);
+		for (const auto at : verdict.properties)
+			a_attach.Property(at);
+		for (std::size_t i = 0; i < verdict.materials.size(); ++i)
+			if (verdict.materials[i])
+				a_attach.Material(i);
+		return LoadedUse::Used;
 	}
 }
