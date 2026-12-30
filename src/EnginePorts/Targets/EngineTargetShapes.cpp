@@ -177,10 +177,9 @@ namespace RenderGraph::Engine::Targets
 			setPosition(cursor, x, y);
 		}
 
-		void RaiseShapeVariables(const ShapeTable& a_table, const Extent2D& a_display)
+		void RaiseMapVariables(const ShapeTable& a_table, const Extent2D& a_display)
 		{
 			namespace Vars = Frame::Vars;
-			Vars::Set(Vars::EngineTargetRecordedShapes(), a_table, kWriter);
 			Vars::Set(Vars::DisplaySize(), a_display, kWriter);
 			const auto shadow = [](const Shape& a_shape) {
 				return Vars::ShadowMapShape{ { a_shape.width, a_shape.height }, static_cast<std::uint32_t>(a_shape.format), a_shape.depthOrSlices };
@@ -192,28 +191,17 @@ namespace RenderGraph::Engine::Targets
 			if (const auto& shape = a_table.cubes[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS]; shape.width)
 				Vars::Set(Vars::ReflectionCubemap(), { shape.width }, kWriter);
 		}
+
+		void RaiseShapeVariables(const ShapeTable& a_table, const Extent2D& a_display)
+		{
+			Frame::Vars::Set(Frame::Vars::EngineTargetRecordedShapes(), a_table, kWriter);
+			RaiseMapVariables(a_table, a_display);
+		}
 	}
 
-	// From the engine's fields, since the set is not declared yet.
 	void OnEngineSet()
 	{
-		namespace Vars = Frame::Vars;
-		Vars::Set(Vars::DisplaySize(), ScreenSize(), kWriter);
-		auto* renderer = Renderer();
-		if (!renderer)
-			return;
-		D3D11_TEXTURE2D_DESC desc{};
-		const auto raiseShadow = [&](std::uint32_t a_target, const auto& a_variable) {
-			if (auto* texture = REX::W32::AsReal(DepthData(a_target).texture)) {
-				texture->GetDesc(&desc);
-				Vars::Set(a_variable, { { desc.Width, desc.Height }, static_cast<std::uint32_t>(desc.Format), desc.ArraySize }, kWriter);
-			}
-		};
-		raiseShadow(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS, Vars::EngineShadowMap());
-		raiseShadow(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM, Vars::ShadowCascades());
-		if (auto* cube = REX::W32::AsReal(CubeData(static_cast<std::uint32_t>(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS)).texture)) {
-			cube->GetDesc(&desc);
-			Vars::Set(Vars::ReflectionCubemap(), { desc.Width }, kWriter);
-		}
+		const auto display = ScreenSize();
+		RaiseMapVariables(BuildTable(display), display);
 	}
 }
