@@ -11,12 +11,9 @@
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Render/FrameDriver.h"
-#include "Testing/Testing.h"
-#include "Utils/AtomicStats.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <atomic>
-#include <chrono>
 #include <cstring>
 
 namespace DCLF::Features::Portals
@@ -38,14 +35,12 @@ namespace DCLF::Features::Portals
 		namespace EngineWalk
 		{
 			std::atomic<bool> skip{ false };
-			std::atomic<std::uint64_t> setupNs{ 0 }, setups{ 0 }, walkNs{ 0 }, walks{ 0 };
 
 			/** @brief AE 13409: resets occluder states and refreshes the rooms' world bounds. Skipped, only the states are reset. */
 			struct Setup
 			{
 				static void thunk(void* a_tes, void* a_process, std::uint64_t a_arg, bool a_rooms)
 				{
-					const auto start = Util::SteadyNowNs();
 					if (!skip.load(std::memory_order_relaxed)) {
 						func(a_tes, a_process, a_arg, a_rooms);
 					} else {
@@ -62,8 +57,6 @@ namespace DCLF::Features::Portals
 										*reinterpret_cast<std::uint32_t*>(static_cast<std::byte*>(const_cast<void*>(a_occluder)) + 0x40) = 0;
 								});
 					}
-					setupNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
-					setups.fetch_add(1, std::memory_order_relaxed);
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
@@ -120,14 +113,6 @@ namespace DCLF::Features::Portals
 				static REL::Relocation<void (*)(void*, void*)> setCameraRoom{ REL::RelocationID(74392, 76116) };
 				setCameraRoom(entry, const_cast<void*>(room));
 			}
-
-			void Report()
-			{
-				const auto setupCount = setups.load(), walkCount = walks.load();
-				const double perSetup = setupCount ? setupNs.load() / 1e3 / setupCount : 0.0;
-				const double perWalk = walkCount ? walkNs.load() / 1e3 / walkCount : 0.0;
-				logger::info("[DCLF] portals: engine walk {}: setup {:.2f} us, walk {:.2f} us an update ({} updates)", skip.load() ? "skipped" : "kept", perSetup, perWalk, walkCount);
-			}
 		}
 
 		/** @brief The writers of a portal graph's rooms and always-render children, which Build reads. */
@@ -169,10 +154,7 @@ namespace DCLF::Features::Portals
 					EngineWalk::skip.store(decided, std::memory_order_relaxed);
 					return decided;
 				}();
-				const auto start = Util::SteadyNowNs();
 				func(a_tes, a_process);
-				EngineWalk::walkNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
-				EngineWalk::walks.fetch_add(1, std::memory_order_relaxed);
 				// Only with the update entry installed (written once at PostPostLoad), which needs this thunk.
 				if (Extensions::UpdateEntryInstalled())
 					PortalViews::Get().Build();
@@ -190,10 +172,9 @@ namespace DCLF::Features::Portals
 				logger::info("[DCLF] portals: Main::Update's portal walk call is hooked by {}; DCLF's thunk chains onto it", HookSites::BranchTargetModule(base + kPortalWalkCallSite));
 			stl::write_thunk_call<PortalWalk>(base + kPortalWalkCallSite);
 			Extensions::NoteMainWalkInstalled();
-			if (const auto setup = base + kPortalWalkCallSite - kSetupBeforeWalk; *reinterpret_cast<const std::uint8_t*>(setup) == 0xE8) {
+			if (const auto setup = base + kPortalWalkCallSite - kSetupBeforeWalk; *reinterpret_cast<const std::uint8_t*>(setup) == 0xE8)
 				stl::write_thunk_call<EngineWalk::Setup>(setup);
-				::Testing::RegisterExitReport(&EngineWalk::Report);
-			} else
+			else
 				logger::info("[DCLF] portals: the walk's setup call is not a call; native keeps the engine's walk");
 		}
 

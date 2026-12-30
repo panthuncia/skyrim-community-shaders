@@ -38,7 +38,6 @@ namespace DCLF::Portals
 		std::vector<std::uint32_t> words;   // its encoding, in the context's numbering, the drawn camera's planes in the header
 		std::vector<std::int32_t> reached;  // the rooms the walk reached, as graph room indexes (-1: not in the graph's list)
 		bool unbound = false;               // it reached unbound space
-		double ms = 0.0;
 	};
 
 	/**

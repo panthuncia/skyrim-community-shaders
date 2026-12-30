@@ -2,7 +2,6 @@
 // a comparison, so that the results can match the engine's to the last bit on AE.
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
-#include "Utils/Clocks.h"
 #include "Utils/Zones.h"
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBytecode.h"
@@ -1038,7 +1037,6 @@ namespace DCLF
 		frame.valid = false;
 		frame.sceneFrame = Scene::FrameView::Get().SceneStep();
 		graphCopy.reset();
-		const auto start = Util::ClockTicks();
 		const auto* sceneGraph = Global<const std::byte*>(Engine::Address::kWorldSceneGraph);
 		const auto* cam = sceneGraph ? At<const std::byte*>(sceneGraph, 0x128) : nullptr;
 		// Read before the graph, so one that ends after this is seen by the next build.
@@ -1106,9 +1104,7 @@ namespace DCLF
 		ClearWalk();
 		dump.active = DumpWanted();
 		// Before the walk, which writes the edge flags the copy starts from.
-		const auto copyStart = Util::ClockTicks();
 		graphCopy = Portals::GraphCopy::Take(graph, roomList, sharedNodes, edgeFlags);
-		const double copyMs = Util::TicksToMs(Util::ClockTicks() - copyStart);
 		states.clear();  // AE 13409, before the walk
 		boxes.clear();
 		nearPoint = SetCamera(cam);
@@ -1117,8 +1113,6 @@ namespace DCLF
 		WalkFrom(graph, nearPoint);
 		frame.valid = true;
 		AfterBuild();
-		walkReport.Add(Util::TicksToMs(Util::ClockTicks() - start), copyMs, static_cast<std::uint32_t>(frame.roomKeys.size()),
-			static_cast<std::uint32_t>(roomList.size()), mainContext->programs.size(), graphCopy.get());
 	}
 
 	void PortalViews::ClearWalk()
@@ -1647,31 +1641,6 @@ namespace DCLF
 		}
 		if (publishVisible.load(std::memory_order_acquire))
 			PublishVisible();
-	}
-
-	void PortalViews::WalkReport::Add(double a_ms, double a_copyMs, std::uint32_t a_rooms, std::uint32_t a_graphRooms, std::size_t a_words, const Portals::GraphCopy* a_copy)
-	{
-		++walks;
-		sumMs += a_ms;
-		maxMs = std::max(maxMs, a_ms);
-		sumCopyMs += a_copyMs;
-		maxCopyMs = std::max(maxCopyMs, a_copyMs);
-		sumRooms += a_rooms;
-		maxRooms = std::max(maxRooms, a_rooms);
-		graphRooms = a_graphRooms;
-		sumWords += a_words;
-		if (a_copy) {
-			copyObjects = a_copy->Objects();
-			copyBytes = a_copy->Size();
-		}
-		if (!window.Tick())
-			return;
-		logger::info(
-			"[DCLF] portal walk: {} builds of {} rooms: {:.3f} ms mean, {:.3f} ms max, of which the graph copy {:.3f} ms mean, {:.3f} ms max ({} objects, {} bytes); "
-			"rooms reached {:.1f} mean, {} max; {:.0f} program words mean",
-			walks, graphRooms, sumMs / walks, maxMs, sumCopyMs / walks, maxCopyMs, copyObjects, copyBytes, static_cast<double>(sumRooms) / walks, maxRooms,
-			static_cast<double>(sumWords) / walks);
-		*this = WalkReport{ .window = window };
 	}
 
 	void PortalViews::PublishVisible()

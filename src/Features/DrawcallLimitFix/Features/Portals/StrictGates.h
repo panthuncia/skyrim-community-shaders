@@ -28,7 +28,6 @@ namespace DCLF::Portals
 			kRoom,     // BSMultiBoundRoom: program (1 + its room index; kPortalNoProgram: not the walked graph's), its culling mode
 			kShared,   // BSPortalSharedNode
 			kAllPass,  // BSMultiBoundNode with cullingMode kAllPass
-			kShape,    // BSMultiBoundNode with a shape: tested by the engine outside modes 1, 3 and 4 (not modelled)
 		};
 		Kind kind = kRoom;
 		const void* node = nullptr;

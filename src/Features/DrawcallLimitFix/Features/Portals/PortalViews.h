@@ -18,7 +18,6 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramModel.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
 
 namespace RE
 {
@@ -402,19 +401,6 @@ namespace DCLF
 		org::async::PublishedValue<const VisibleSet> visibleSet;
 		std::shared_ptr<const VisibleSet> visibleOwned;          // Build's thread: the set it published last
 		std::shared_ptr<const VisibleSet::GraphKeys> graphKeys;  // reused while graphVersion and the graph's counts hold
-
-		/** @brief The main walk's cost, logged every report window. Build's thread. */
-		struct WalkReport
-		{
-			std::uint32_t walks = 0;
-			double sumMs = 0.0, maxMs = 0.0, sumCopyMs = 0.0, maxCopyMs = 0.0;
-			std::uint64_t sumRooms = 0, sumWords = 0;
-			std::uint32_t maxRooms = 0, graphRooms = 0;
-			std::size_t copyObjects = 0, copyBytes = 0;
-			Reports::Window window;
-			void Add(double a_ms, double a_copyMs, std::uint32_t a_rooms, std::uint32_t a_graphRooms, std::size_t a_words, const Portals::GraphCopy* a_copy);
-		};
-		WalkReport walkReport;
 
 		/** @brief BSParabolicCullingProcess's view test (TestBaseVisibility3, AE 108606). */
 		struct Parabolic

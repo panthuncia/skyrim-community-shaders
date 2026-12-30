@@ -96,8 +96,6 @@ namespace DCLF::Portals
 			case GateNode::Kind::MultiBound:
 				if (gate.cullingMode == static_cast<std::uint8_t>(RE::BSCullingProcess::BSCPCullingType::kAllPass))
 					a_out.push_back({ GateLink::kAllPass, gate.node });
-				else if (gate.shape)
-					a_out.push_back({ GateLink::kShape, gate.node });
 				break;
 			}
 		std::reverse(a_out.begin(), a_out.end());
@@ -114,8 +112,6 @@ namespace DCLF::Portals
 			case GateLink::kAllPass:
 				if (mode != 3)
 					mode = 1;
-				break;
-			case GateLink::kShape:
 				break;
 			case GateLink::kRoom:
 				{

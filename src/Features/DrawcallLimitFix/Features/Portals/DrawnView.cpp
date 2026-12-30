@@ -3,8 +3,6 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
-#include "Utils/Clocks.h"
 #include "Utils/ThreadSide.h"
 #include "Utils/Zones.h"
 
@@ -35,10 +33,6 @@ namespace DCLF::Portals
 			std::unique_ptr<PortalViews> walker = PortalViews::Walker();
 			std::shared_ptr<const DrawnWalk> last;
 			std::array<std::byte, 0x188> lastCamera{};
-			// For the report. hits: callers answered by the last walk.
-			std::uint64_t walks = 0, hits = 0, sumRooms = 0;
-			double sumMs = 0.0, maxMs = 0.0;
-			Reports::Window window;
 		};
 
 		Walks& State()
@@ -57,32 +51,18 @@ namespace DCLF::Portals
 			return nullptr;
 		const auto camera = CameraBytes(view);
 		auto& s = State();
-		if (s.last && s.last->generation == context->generation && s.lastCamera == camera) {
-			++s.hits;
+		if (s.last && s.last->generation == context->generation && s.lastCamera == camera)
 			return s.last;
-		}
 		DCLF_ZONE("CS.DCLF.Portals.DrawnWalk");
-		const auto start = Util::ClockTicks();
 		auto walk = std::make_shared<DrawnWalk>();
 		walk->generation = context->generation;
 		if (!s.walker->WalkCopy(*context, camera.data(), walk->words))
 			return nullptr;
-		walk->ms = Util::TicksToMs(Util::ClockTicks() - start);
 		const auto& walked = s.walker->Current();
 		walk->unbound = walked.visibleUnbound;
 		walk->reached.reserve(walked.roomKeys.size());
 		for (const void* room : walked.roomKeys)
 			walk->reached.push_back(GraphIndexOf(context->rooms.get(), room));
-		++s.walks;
-		s.sumMs += walk->ms;
-		s.maxMs = std::max(s.maxMs, walk->ms);
-		s.sumRooms += walk->reached.size();
-		if (s.window.Tick()) {
-			logger::info("[DCLF] drawn portal walk: {} walks, {:.3f} ms mean, {:.3f} ms max; {:.1f} rooms reached mean; {} callers answered from the frame's walk",
-				s.walks, s.sumMs / static_cast<double>(s.walks), s.maxMs, static_cast<double>(s.sumRooms) / static_cast<double>(s.walks), s.hits);
-			s.walks = s.hits = s.sumRooms = 0;
-			s.sumMs = s.maxMs = 0.0;
-		}
 		s.last = walk;
 		s.lastCamera = camera;
 		return walk;

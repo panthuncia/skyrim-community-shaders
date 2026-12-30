@@ -313,7 +313,7 @@ namespace DCLF::Features::Portals::History
 				walks[w.generation] = &w;
 			std::string out =
 				"render_frame,generation,context_frame,walk_scene_frame,drawn_eye_x,drawn_eye_y,drawn_eye_z,drawn_fwd_x,drawn_fwd_y,drawn_fwd_z,"
-				"look_past_walk_deg,eye_offset,camera_room,rooms_reached,drawn_walk,drawn_rooms_reached,drawn_walk_ms,roots_evaluated,roots_in_drawn_view,visible,"
+				"look_past_walk_deg,eye_offset,camera_room,rooms_reached,drawn_walk,drawn_rooms_reached,roots_evaluated,roots_in_drawn_view,visible,"
 				"culled_view_plane,culled_not_reached,culled_program,culled_other,culled_by_game_walk_only,culled_by_drawn_walk_only\n";
 			auto it = std::back_inserter(out);
 			for (std::size_t v = 0; v < a_r.views.size(); ++v) {
@@ -328,9 +328,9 @@ namespace DCLF::Features::Portals::History
 				else
 					out += ",,,,";
 				if (view.drawn)
-					fmt::format_to(it, "1,{},{:.4f},", view.drawn->reached.size(), view.drawn->ms);
+					fmt::format_to(it, "1,{},", view.drawn->reached.size());
 				else
-					out += "0,,,";
+					out += "0,,";
 				const auto& c = a_counts[v];
 				const auto& t = c.tally;
 				if (c.evaluated)
@@ -542,7 +542,7 @@ namespace DCLF::Features::Portals::History
 			"\n"
 			"walks.csv         every main camera walk: the game camera, the rooms its walk reached, its program words.\n"
 			"views.csv         every render frame: the drawn camera against its context's walk (look_past_walk_deg, eye_offset), whether its\n"
-			"                  programs came from the walk at the drawn camera (drawn_walk) with its rooms and time, and the dump's roots in the\n"
+			"                  programs came from the walk at the drawn camera (drawn_walk) with its rooms, and the dump's roots in the\n"
 			"                  drawn view by their programs' answer, and where the game walk's words answer otherwise.\n"
 			"roots.txt         the roots culled by view planes while in the drawn view, the roots that flipped between visible and culled while\n"
 			"                  in it, the replay's disagreements between the game camera's walk and the drawn camera's, with the frames and the\n"
@@ -706,7 +706,7 @@ namespace DCLF::Features::Portals::History
 			// Its roots are not evaluated, so the words are not needed.
 			const auto& drawn = *view.drawn;
 			view.drawn = std::make_shared<::DCLF::Portals::DrawnWalk>(
-				::DCLF::Portals::DrawnWalk{ .generation = drawn.generation, .reached = drawn.reached, .unbound = drawn.unbound, .ms = drawn.ms });
+				::DCLF::Portals::DrawnWalk{ .generation = drawn.generation, .reached = drawn.reached, .unbound = drawn.unbound });
 		});
 	}
 
