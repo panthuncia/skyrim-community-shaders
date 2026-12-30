@@ -374,10 +374,8 @@ namespace DCLF::Features::Grass
 
 	void Mirror::FollowMoves()
 	{
-		auto& gpu = GpuResources::Frame();
-		gpu.BeginFrame();
-		if (gpu.Enabled())
-			meshes.FollowMoves(gpu);
+		if (GpuResources::Enabled())
+			meshes.FollowMoves(GpuResources{});
 	}
 
 	void Mirror::TakeChanges(Changes& a_changes, std::uint32_t a_arenaIndices)
@@ -396,7 +394,7 @@ namespace DCLF::Features::Grass
 			}
 			return filled;
 		};
-		const bool settled = meshes.Settle(GpuResources::Frame(), a_changes.meshes, fill, refused);
+		const bool settled = meshes.Settle(GpuResources{}, a_changes.meshes, fill, refused);
 		if (settled || totalsChanged) {
 			LayOutVisible();
 			totalsChanged = false;

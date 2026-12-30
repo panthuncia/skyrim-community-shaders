@@ -105,7 +105,6 @@ namespace SceneRenderer::Draws
 		LogCursor cursor;
 		const void* identity = nullptr;
 		SceneFit fit;  // at the last build. Growth forces every object to be read again
-		std::uint64_t build = 0;
 		KeptArray<ShadowMaterialRow> rows;
 		ankerl::unordered_dense::map<const RE::BSShaderMaterial*, std::uint32_t> slotOf;
 		std::vector<const RE::BSShaderMaterial*> slotMaterial;
@@ -115,12 +114,9 @@ namespace SceneRenderer::Draws
 		std::vector<std::uint8_t> slotReady;
 		std::vector<std::shared_ptr<const void>> slotOwner;  // keeps the diffuse texture alive while the row names it
 		std::set<std::uint32_t> freeSlots;                   // reused lowest first, so the table stays dense
-		// Rows are rewritten only on events. A texture transform stays watched for 2 builds after its last change, so both row buffers
-		// catch up.
+		// Rows are rewritten only on events, and a moving texture transform's at every build until it rests.
 		std::vector<std::uint32_t> rowDirty;
 		std::vector<std::uint8_t> rowDirtyMark;
-		std::vector<std::uint32_t> transformWatch;
-		std::vector<std::uint64_t> transformWatchBuild;  // build of the slot's last event, 0 when unwatched
 		std::uint64_t lookupsGeneration = ~0ull;
 		std::shared_ptr<const std::vector<std::shared_ptr<const void>>> owners;
 		bool ownersChanged = true;
@@ -156,11 +152,11 @@ namespace SceneRenderer::Draws
 		void Reset()
 		{
 			auto keptRows = std::move(rows);
-			const auto counters = std::tuple{ build, builds, entriesWritten, rowsWritten, resyncs };
+			const auto counters = std::tuple{ builds, entriesWritten, rowsWritten, resyncs };
 			*this = ShadowKept{};
 			rows = std::move(keptRows);
 			rows.Clear();
-			std::tie(build, builds, entriesWritten, rowsWritten, resyncs) = counters;
+			std::tie(builds, entriesWritten, rowsWritten, resyncs) = counters;
 		}
 		// Counters since the last report.
 		std::uint64_t builds = 0, entriesWritten = 0, rowsWritten = 0, resyncs = 0;
@@ -175,7 +171,6 @@ namespace SceneRenderer::Draws
 	{
 		std::vector<std::uint32_t> changed;
 		std::vector<std::uint32_t> touched;  // in touch order, which sets the region's entry order
-		std::uint64_t build = 0;
 		std::uint32_t transformBuffer = 0;
 		bool resync = false;   // the kept state was emptied, so the region half clears the shadow words first
 		bool pending = false;  // the shared half ran and the region half has not

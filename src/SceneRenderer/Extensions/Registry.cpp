@@ -1,4 +1,5 @@
 #include "SceneRenderer/Extensions/Registry.h"
+#include "SceneRenderer/Api/MaterialWrites.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
@@ -9,7 +10,6 @@
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
-#include "SceneRenderer/Extensions/MaterialWrites.h"
 #include "SceneRenderer/Extensions/Materials.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/PaletteRows.h"

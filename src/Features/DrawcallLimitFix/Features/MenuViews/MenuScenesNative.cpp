@@ -1945,7 +1945,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				return nullptr;
 			// One list a power of two, since a list stays once made.
 			Api::PaletteGeometrySource pattern{};
-			auto leased = Extensions::QuadPatternSource(std::bit_ceil(isStrips ? count * 2 : count), pattern) ? GpuResources::Frame().Acquire(pattern.indexBuffer) : std::nullopt;
+			auto leased = Extensions::QuadPatternSource(std::bit_ceil(isStrips ? count * 2 : count), pattern) ? GpuResources::Acquire(pattern.indexBuffer) : std::nullopt;
 			if (!leased || !leased->buffer.ref)
 				return "the particles' quad index list could not be leased";
 			constexpr std::size_t kRowsAt = sizeof(EffectSceneConstants) + kEffectIndexedTexCoordBytes;
@@ -2567,8 +2567,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		SceneGeometry(root, *camera, closestPoint, passes);
 
 		const auto targets = ColourTargets(scheme);
-		// The frame's family resources start before the draws lease theirs, then kMAIN's depth and stencil clear, as at the render's start.
-		Family::BeginBatch();
+		// kMAIN's depth and stencil clear comes before the draws, as at the render's start.
 		// A later render's pass clears the depth itself, at its own place.
 		if (first && !::RenderGraph::Engine::Skeleton::ClearDepth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL))
 			::RenderGraph::Fatal("menu scenes", "kMAIN's depth clear at a native menu scene render was not taken");

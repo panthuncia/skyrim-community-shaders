@@ -334,8 +334,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			ZoneScopedN("CS.LocalMap.Draw");
 			auto& state = MapDrawing();
 			QueueLocalMapPrograms();
-			// The frame's family resources start before the draws lease theirs.
-			Family::BeginBatch();
 			const LocalMapDraws draws(a_request);
 			const auto map = MapRun(View::LocalMap), fog = MapRun(View::LocalMapFog);
 			std::uint32_t mapFrame = ~0u, fogFrame = ~0u;
@@ -420,7 +418,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const auto request = state.waiting;
 			// The entry the last try stopped at, alone: until it can be drawn, the rest need not be tried.
 			if (state.blockedBy != ~0u && !state.repeated) {
-				Family::BeginBatch();
 				const auto& entry = request->order[state.blockedBy];
 				Run probe{ .view = entry.batch == MapBatch::Fog ? View::LocalMapFog : View::LocalMap };
 				std::uint32_t frame = ~0u;

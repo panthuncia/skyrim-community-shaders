@@ -16,11 +16,6 @@ namespace RE
 	class TESObjectREFR;
 }
 
-namespace SceneRenderer
-{
-	class TexcoordRecords;
-}
-
 namespace SceneRenderer::WriterPublish
 {
 	/** @brief What a mover's row is sampled from. FrameValues' kept movers hold the pointers. */
@@ -164,25 +159,6 @@ namespace SceneRenderer::WriterPublish
 	using SurfaceFn = std::shared_ptr<const void> (*)(RE::BSGeometry& a_geometry, const std::shared_ptr<const void>& a_previous);
 	void SetSurfaceSampler(SurfaceFn a_sample);
 
-	/** @brief The actor readers outside FrameValues, for their counters. */
-	enum class ActorReader : std::uint8_t
-	{
-		GrassBodies,
-		Wetness,
-		SkinSurfaces,  // Advanced Skin's resolve inputs
-		SkinOwners,    // Advanced Skin's owner revalidation
-		kCount
-	};
-
-	enum class ReaderCheck : std::uint8_t
-	{
-		NoRecord,
-		FromRecord,
-		kCount
-	};
-
-	/** @brief Any thread. */
-	void NoteReader(ActorReader a_reader, ReaderCheck a_check, std::uint64_t a_count = 1);
 	const ActorTable* ReadActors(const Simulation::Publication::Step* a_step);
 
 	/** @brief In a write hook, with a_geometry in the world. The palette from the bones as they are now. False, with a_out empty, when one is missing. */
@@ -207,24 +183,4 @@ namespace SceneRenderer::WriterPublish
 	void SubscribeObjectWriters();
 
 	const ObjectTable* ReadObjects(const Simulation::Publication::Step* a_step);
-
-	/** @brief Any thread. Starts a_material's texcoord records with its buffers' values. Release before giving the material's reference back. */
-	void HoldTexcoords(const RE::BSShaderMaterial* a_material);
-	/** @brief Any thread. A held material was captured, perhaps because it was rewritten: records its buffers' values. */
-	void NoteTexcoords(const RE::BSShaderMaterial* a_material);
-	void ReleaseTexcoords(const RE::BSShaderMaterial* a_material);
-	/** @brief Any thread. TexcoordOffset buffer a_buffer's offset (xy) and scale (zw) as of flip a_flips (Simulation::TextureFlips). False when not held. */
-	bool TexcoordsAt(const RE::BSShaderMaterial* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, std::array<float, 4>& a_out);
-	enum class TexcoordRead : std::uint8_t
-	{
-		Read,
-		Busy,    // a writer holds the record now
-		NotHeld  // DCLF holds no reference on the material
-	};
-	/** @brief TexcoordsAt for the render thread, never waiting for a writer. a_out is written only for Read. */
-	TexcoordRead TryTexcoordsAt(const RE::BSShaderMaterial* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, std::array<float, 4>& a_out);
-	/** @brief Any thread. Whether the newest record's two buffers differ. */
-	bool TexcoordBuffersDiffer(const RE::BSShaderMaterial* a_material);
-	/** @brief Game half, for the texture transforms' frame start (TexcoordRecords::Follow). */
-	TexcoordRecords& FollowedTexcoords();
 }

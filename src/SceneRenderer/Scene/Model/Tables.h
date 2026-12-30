@@ -87,7 +87,7 @@ namespace SceneRenderer
 		std::vector<GeometryBuffers> geometries;
 		struct GeometryImport
 		{
-			std::uint64_t vertexGeneration = 0, indexGeneration = 0;
+			std::uint64_t vertexContents = 0;  // the lease's. The indices' are in the record
 			std::shared_ptr<const void> vertexOwner, indexOwner;
 		};
 		std::vector<GeometryImport> geometryImports;  // parallel to geometries
@@ -192,7 +192,7 @@ namespace SceneRenderer
 			publicationLog.Invalidate();
 		}
 		std::vector<std::uint32_t> streamRow;  // parallel to objects: its streamRows index, or kNoStreamRow
-		// Of an alpha-tested caster. The material is the key of its texcoord records (WriterPublish::TexcoordsAt).
+		// Of an alpha-tested caster. The material is the key of its texcoord records (TexcoordWrites).
 		std::vector<ID3D11ShaderResourceView*> shadowDiffuse;     // parallel to objects
 		std::vector<const RE::BSShaderMaterial*> shadowMaterial;  // parallel to objects
 		std::size_t ShadowKeyCount() const

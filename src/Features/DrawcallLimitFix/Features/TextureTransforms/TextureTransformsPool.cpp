@@ -10,8 +10,7 @@
 #include "SceneRenderer/Gpu/Blend/Kernels.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Gpu/TexcoordRecords.h"
-#include "SceneRenderer/Gpu/WriterPublish.h"
+#include "SceneRenderer/Gpu/TexcoordWrites.h"
 #include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Simulation/Publication.h"
@@ -206,13 +205,13 @@ namespace DCLF::Features::TextureTransforms
 
 		void CheckKept(const Values& a_values, std::uint32_t a_buffer, std::uint64_t a_flips)
 		{
-			const auto& records = WriterPublish::FollowedTexcoords();
+			const auto& records = TexcoordWrites::Records();
 			const auto& entries = a_values.list->entries;
 			std::uint64_t checked = 0, stale = 0;
 			std::size_t firstStale = 0;
 			for (std::size_t i = 0; i < entries.size(); ++i) {
 				std::array<float, 4> found{};
-				if (entries[i].components || !records.AtForCheck(entries[i].material, a_buffer, a_flips, found))
+				if (entries[i].components || !records.AtForCheck(SceneRenderer::TexcoordRecords::Follower::MainRows, entries[i].material, a_buffer, a_flips, found))
 					continue;
 				++checked;
 				if (std::memcmp(found.data(), a_values.values[i].data(), sizeof(found)) != 0 && stale++ == 0)
@@ -243,7 +242,7 @@ namespace DCLF::Features::TextureTransforms
 			// time, and in a paused game no step follows, so a written record is read at once.
 			LastRead now{ list, space, buffer, Simulation::TextureFlips(), nullptr };
 			if (now.list == lastRead.list && now.space == lastRead.space && now.buffer == lastRead.buffer && now.step == lastRead.step &&
-				lastRead.values && !follower.Written(WriterPublish::FollowedTexcoords()))
+				lastRead.values && !follower.Written(TexcoordWrites::Records()))
 				return;
 			std::shared_ptr<Values> values;
 			for (auto& spare : spares) {
@@ -261,7 +260,7 @@ namespace DCLF::Features::TextureTransforms
 			const std::uint64_t flips = a_start.globals ? a_start.globals->material.vanilla.textureFlips : 0u;
 			static const std::vector<std::array<float, 4>> none;
 			const std::size_t read = follower.Read(*list, lastRead.list.get(), lastRead.values ? lastRead.values->values : none, values->values,
-				WriterPublish::FollowedTexcoords(), static_cast<std::uint32_t>(buffer), flips);
+				TexcoordWrites::Records(), static_cast<std::uint32_t>(buffer), flips);
 			if (read == follower.kMissing)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("no texcoord record for material {:p}, which the installed list names", static_cast<const void*>(follower.missing)));
 			for (const std::uint32_t i : list->index.variables) {

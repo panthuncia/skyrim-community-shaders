@@ -7,7 +7,6 @@
 #include "SceneRenderer/Api/MaterialWrites.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
-#include "SceneRenderer/Extensions/MaterialWrites.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Settings/Toggles.h"
 

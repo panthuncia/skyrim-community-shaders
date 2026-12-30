@@ -4,7 +4,7 @@
     "src/Features/DrawcallLimitFix/Features/Fades/FadeRoots.cpp": 1,
     "src/SceneRenderer/EngineAccess/Capture/SceneCapture.cpp": 2,
     "src/SceneRenderer/Gpu/FrameValues.cpp": 2,
-    "src/SceneRenderer/Gpu/ScenePublish.cpp": 3,
+    "src/SceneRenderer/Gpu/SceneTable.cpp": 3,
     "src/SceneRenderer/Render/Direct/Cull.cpp": 3,
     "src/SceneRenderer/Scene/Coordinator/AccumulatePhase.cpp": 1,
     "src/SceneRenderer/Scene/Coordinator/Classification.cpp": 4,
@@ -87,7 +87,7 @@
     "src/SceneRenderer/Gpu/FrameValues.cpp": 1,
     "src/SceneRenderer/Gpu/Pipelines/MainPipelines.cpp": 2,
     "src/SceneRenderer/Gpu/Pipelines/PipelinePrecompile.cpp": 1,
-    "src/SceneRenderer/Gpu/ScenePublish.cpp": 6,
+    "src/SceneRenderer/Gpu/ScenePublish.cpp": 5,
     "src/SceneRenderer/Gpu/WriterPublish.cpp": 1,
     "src/SceneRenderer/LatePoses/LatePoseOverrides.cpp": 1,
     "src/SceneRenderer/Observe/ReleaseGuard.cpp": 1,
@@ -100,6 +100,6 @@
     "src/SceneRenderer/Scene/Coordinator/Walk.cpp": 2,
     "src/SceneRenderer/Scene/Model/SceneMirror.cpp": 2,
     "src/SceneRenderer/Shading/GeometryPort.cpp": 1,
-    "src/SceneRenderer/Shading/MaterialWrites.cpp": 9
+    "src/SceneRenderer/Shading/MaterialWrites.cpp": 7
   }
 }

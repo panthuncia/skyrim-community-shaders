@@ -83,8 +83,6 @@ namespace DCLF::Integrations::ExtendedMaterials
 					.prefix = "cs.dclf.terrain-vt",
 					.blocks = "page-blocks",
 					.target = "land",
-					.labels = { "terrain bake bucket map", "terrain bake bucket tables", "terrain bake culling latches", "terrain bake page per-frame data",
-						"terrain bake tree rows" },
 					.width = kTile,
 					.height = kTile,
 					.targets = Api::ViewTargets::Owned },

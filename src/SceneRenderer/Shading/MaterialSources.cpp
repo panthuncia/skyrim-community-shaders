@@ -1,7 +1,7 @@
 #include "SceneRenderer/Shading/MaterialSources.h"
+#include "SceneRenderer/Api/MaterialWrites.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
-#include "SceneRenderer/Extensions/MaterialWrites.h"
 #include "SceneRenderer/Extensions/Materials.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/MaterialPort.h"

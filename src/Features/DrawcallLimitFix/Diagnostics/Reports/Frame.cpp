@@ -201,13 +201,7 @@ namespace DCLF::Reports
 		if (draws.fadeTested)
 			logger::info("[DCLF] fade on the GPU (sampled frame): {} draws under a fade root in view, {} dropped by their root's fade; {} roots",
 				draws.fadeTested, draws.fadeHidden, draws.fadeRoots);
-		const auto gpu = GpuResources::Scene().GetStats();
-		const auto treeGpu = GpuResources::Frame().GetStats();
-		logger::info(
-			"[DCLF] game buffers for the render graph: {} stable, {} rejected; {} resolved so far in {:.1f} ms (slowest {:.3f} ms); tree LOD's (render thread): {} stable, "
-			"{} rejected, {} resolved in {:.1f} ms (slowest {:.3f} ms)",
-			gpu.cached, gpu.rejected, gpu.resolvedTotal, gpu.resolveMsTotal, gpu.resolveMsMax, treeGpu.cached,
-			treeGpu.rejected, treeGpu.resolvedTotal, treeGpu.resolveMsTotal, treeGpu.resolveMsMax);
+		logger::info("[DCLF] leases on the game's buffers: {}", GpuResources::Leases());
 		logger::info(
 			"[DCLF] render thread scene CPU per frame: Present {:.3f} ms; BeforeShadowMaps' views {:.3f} "
 			"(max {:.3f}); EarlyPrepass's posts and material serving {:.3f} (max {:.3f})",

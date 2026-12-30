@@ -52,7 +52,7 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/Gpu/FrameValuesScatter.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneTable.h"
 #include "SceneRenderer/Gpu/SceneValues.h"
 #include "SceneRenderer/Gpu/ValuesChain.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"

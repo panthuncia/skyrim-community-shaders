@@ -86,10 +86,6 @@ namespace SceneRenderer::Api
 		bool trees = false;
 		std::uint32_t viewBits = 0;
 		std::string_view name, prefix, blocks, target;
-		struct Labels
-		{
-			std::string_view map, tables, latches, blocks, trees;
-		} labels;
 		float depthRange = 1.0f;
 		// Owned targets only: a face's size. The colour target has a layer per face.
 		std::uint32_t width = 0, height = 0;

@@ -36,6 +36,10 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		};
 		org::async::SingleConsumerInbox<std::vector<PlacedSkin>> g_placedSkins;  // for the main thread, only with HDT-SMP
 
+		struct ColourTag;
+		using ColourLogs = org::async::ThreadLogs<ColourTag, ColourWrite>;
+		std::atomic<std::uint64_t> g_colourOrder{ 0 };
+
 		struct
 		{
 			std::atomic<std::uint64_t> unreadable{ 0 };  // skins whose bones can't be read
@@ -508,12 +512,26 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		if (Named(a_property))
 			HookReads(SceneCapture::NextSequence()).Alpha(a_property);
 	}
-	void PublishShading(const RE::BSShaderProperty& a_property)
+	void PublishShading(const RE::BSShaderProperty* a_property)
 	{
-		if (Named(a_property))
-			HookReads(SceneCapture::NextSequence()).Shading(a_property);
+		if (a_property && Named(*a_property))
+			HookReads(SceneCapture::NextSequence()).Shading(*a_property);
 	}
 	void PublishAlpha(const RE::NiAlphaProperty& a_alpha) { HookReads(SceneCapture::NextSequence()).Blend(a_alpha); }
+
+	void PublishEmittance(const RE::NiColor* a_colour)
+	{
+		if (!a_colour)
+			return;
+		ColourWrite write{ a_colour, g_colourOrder.fetch_add(1, std::memory_order_seq_cst) + 1 };
+		write.colour = { a_colour->red, a_colour->green, a_colour->blue };
+		(void)ColourLogs::Append(write);
+	}
+
+	void TakeColours(const std::function<void(const ColourWrite&)>& a_visit)
+	{
+		(void)ColourLogs::TakeAll([&](const ColourWrite& a_write, std::span<const std::byte>) { a_visit(a_write); });
+	}
 
 	void PublishPointers(const RE::BSGeometry& a_geometry)
 	{

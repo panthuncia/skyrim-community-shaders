@@ -158,24 +158,17 @@ void Skin::PruneGeometries()
 
 void Skin::RevalidateOwners(const Snapshot::FrameSnapshot* a_snapshot)
 {
-	using SceneRenderer::WriterPublish::ActorReader;
-	using SceneRenderer::WriterPublish::ReaderCheck;
 	// A geometry has no record when its actor hasn't published since it was keyed, or when DCLF draws nothing of it.
 	const auto* records = a_snapshot ? SceneRenderer::WriterPublish::ReadActors(a_snapshot->sim.get()) : nullptr;
-	std::uint64_t fromRecord = 0, noRecord = 0;
 	const auto mark = [this](GeometryEntry& a_entry, bool a_stale) { staleRevision += std::exchange(a_entry.stale, a_stale) != a_stale; };
 	for (auto& [geometry, entry] : geometries) {
 		const auto* published = records ? records->Find(geometry) : nullptr;
 		if (const auto* surface = published ? static_cast<const SurfaceInputs*>(published->surface.get()) : nullptr) {
 			mark(entry, (entry.actor && surface->owner != entry.actor) || !surface->compatible);
-			++fromRecord;
 			continue;
 		}
-		++noRecord;
 		mark(entry, IsStale(geometry, entry));
 	}
-	SceneRenderer::WriterPublish::NoteReader(ActorReader::SkinOwners, ReaderCheck::FromRecord, fromRecord);
-	SceneRenderer::WriterPublish::NoteReader(ActorReader::SkinOwners, ReaderCheck::NoRecord, noRecord);
 }
 
 bool Skin::IsStale(RE::BSGeometry* a_geometry, const GeometryEntry& a_entry)

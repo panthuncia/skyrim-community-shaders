@@ -32,8 +32,6 @@ namespace DCLF::Features::FirstPerson
 					.prefix = "cs.dclf.first-person",
 					.blocks = "block",
 					.target = "depth-copy",
-					.labels = { "first-person bucket map", "first-person bucket table", "first-person culling latch", "first-person per-frame data",
-						"first-person tree rows" },
 					.depthRange = 0.1f,
 					// The colour tests LESS_EQUAL over the main depth.
 					.targets = Api::ViewTargets::MainView },

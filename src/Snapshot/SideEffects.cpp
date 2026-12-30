@@ -23,7 +23,7 @@
 #include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneValueLane.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "Snapshot/ShadowCameras.h"
 #include "Utils/VersionedRelocation.h"
@@ -619,7 +619,7 @@ namespace Snapshot::SideEffects
 				if (verdict.visible && verdict.plan != SceneRenderer::kFadeRootOther && haveCamera) {
 					StepFade(reinterpret_cast<std::byte*>(verdict.root.get()), verdict.plan, camera);
 					// The tree LOD fix-up stores the LOD type directly, so the scene family reads the root's geometries again.
-					SceneRenderer::ScenePublish::NoteFade(verdict.root.get());
+					SceneRenderer::ScenePublish::ValueLane::PublishNode(*verdict.root);
 					groupStats.fadesStepped.fetch_add(1, std::memory_order_relaxed);
 				}
 				// The update's jobs still run, so a root detached meanwhile is not destroyed here.

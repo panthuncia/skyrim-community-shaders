@@ -30,7 +30,6 @@ namespace DCLF::Features::ShadowMask
 		/** @brief Clears kSHADOW_MASK for a batch of a_view and makes its run, or null when the batch is not taken. */
 		std::shared_ptr<Run> BeginMasks(View a_view, const float a_clear[4])
 		{
-			Family::BeginBatch();
 			if (!::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kSHADOW_MASK, a_clear))
 				::RenderGraph::Fatal("shadow masks", std::format("kSHADOW_MASK's clear at the {} masks was not taken", NameOf(a_view)));
 			if (!ShadowMaskDraws::Clients().CanTake(a_view))

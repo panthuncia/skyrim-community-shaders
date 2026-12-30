@@ -11,7 +11,8 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
-#include "SceneRenderer/Gpu/TexcoordRecords.h"
+#include "SceneRenderer/Gpu/SceneValueLane.h"
+#include "SceneRenderer/Gpu/TexcoordWrites.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 
 #include "RenderGraph/FrameAnchors.h"
@@ -97,12 +98,6 @@ namespace SceneRenderer::WriterPublish
 				const auto it = shard.actors.find(a_actor);
 				return it != shard.actors.end() ? it->second : nullptr;
 			}
-
-			constexpr std::size_t kReaders = static_cast<std::size_t>(ActorReader::kCount);
-			constexpr std::size_t kChecks = static_cast<std::size_t>(ReaderCheck::kCount);
-			constexpr std::array<const char*, kReaders> kReaderNames{ "grass-bodies", "wetness", "skin-surfaces", "skin-owners" };
-			constexpr std::array<const char*, kChecks> kCheckNames{ "no record", "from records" };
-			std::array<std::array<std::atomic<std::uint64_t>, kChecks>, kReaders> readerCounts{};
 
 			// Inside one of the actor family's own writers, whose root updates publish at the writer's end.
 			thread_local std::uint32_t t_inWriter = 0;
@@ -643,17 +638,7 @@ namespace SceneRenderer::WriterPublish
 				for (auto* actor : t_moved)
 					Publish(actor, ActorSource::Republish);
 				// It moves placed objects too, where a plugin asks it to: banners, curtains.
-				ScenePublish::PublishPhysicsSkins();
-			}
-
-			std::string Stats()
-			{
-				std::string out;
-				for (std::size_t r = 0; r < kReaders; ++r)
-					for (std::size_t k = 0; k < kChecks; ++k)
-						if (const auto n = readerCounts[r][k].load(std::memory_order_relaxed))
-							out += fmt::format("{}{} {} {}", out.empty() ? "" : ", ", kReaderNames[r], kCheckNames[k], n);
-				return out.empty() ? "no reads outside the frame values" : out;
+				ScenePublish::ValueLane::PublishPhysicsSkins();
 			}
 
 			// Actors whose body ran inside the tail writer's span on this thread. They publish at its end (Lane::SetAfterWriter), so the main thread's
@@ -869,50 +854,14 @@ namespace SceneRenderer::WriterPublish
 				delete held;
 			}
 
-			// ---- The two TexcoordOffset buffers of each material DCLF holds (TexcoordRecords.h) ----
-			TexcoordRecords g_texcoords;
-
-			auto TexcoordsOf(const RE::BSShaderMaterial& a_material)
-			{
-				return [&a_material] {
-					TexcoordRecords::Record record;
-					record.flips = Simulation::TextureFlips();
-					for (std::size_t b = 0; b < 2; ++b)
-						record.values[b] = { a_material.texCoordOffset[b].x, a_material.texCoordOffset[b].y, a_material.texCoordScale[b].x, a_material.texCoordScale[b].y };
-					return record;
-				};
-			}
-
-			constexpr std::size_t kControllerTarget = 0x38, kControllerType = 0x50;
-
-			/** @brief NiTimeController slot 0x27, at POST. Types from FirstTransform on write one TexcoordOffset buffer of the target's material. */
-			template <std::uint32_t FirstTransform>
-			void OnFloatController(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
-			{
-				const auto* controller = SceneWriter::Arg<const std::byte*>(a_event, 0);
-				if (!controller || *reinterpret_cast<const std::uint32_t*>(controller + kControllerType) < FirstTransform)
-					return;
-				const auto* target = *reinterpret_cast<const RE::BSShaderProperty* const*>(controller + kControllerTarget);
-				if (const auto* material = target ? target->material : nullptr)
-					g_texcoords.Publish(material, TexcoordsOf(*material));
-			}
-
 			void SubscribeWriters()
 			{
-				SceneWriter::FollowCall(SWF_HOOK_FLOAT_CONTROLLER_UPDATE, &OnFloatController<0x14>, SWF_PHASE_POST);
-				SceneWriter::FollowCall(SWF_HOOK_EFFECT_FLOAT_CONTROLLER_UPDATE, &OnFloatController<6>, SWF_PHASE_POST);
 				// SWF's detour of the job is installed after the lane's, so its POST runs outside the lane's writer span and doesn't hold the read window.
 				SceneWriter::FollowCall(SWF_HOOK_ANIMATED_CELL_OBJECTS, &OnAnimatedCellObjects, SWF_PHASE_PRE | SWF_PHASE_POST);
 				SceneWriter::FollowCall(SWF_HOOK_UPDATE_CELL_NODE, &OnUpdateCellNode, SWF_PHASE_PRE | SWF_PHASE_POST);
 			}
 
 			std::shared_ptr<const void> Take(bool a_seal, std::uint64_t) { return g_records.Take(a_seal); }
-
-			std::string Stats()
-			{
-				return fmt::format("texcoord reads behind both records {}, of a material not held {}", g_texcoords.TooNew(),
-					g_texcoords.Missing());
-			}
 		}
 
 		/**
@@ -1077,7 +1026,7 @@ namespace SceneRenderer::WriterPublish
 
 	void InstallActors()
 	{
-		Simulation::Publication::RegisterFamily(ActorTable::kFamily, { .take = &Actors::Take, .beforeSeal = &Actors::BeforeSeal, .stats = &Actors::Stats });
+		Simulation::Publication::RegisterFamily(ActorTable::kFamily, { .take = &Actors::Take, .beforeSeal = &Actors::BeforeSeal });
 		stl::detour_thunk<Actors::ActorBody>(REL::RelocationID(40367, 41381));
 		Simulation::Lane::SetAfterWriter(&Actors::PublishAfterWriter);
 		Simulation::Publication::SetBeforeCapture(&Actors::PublishPhysicsActors);
@@ -1141,18 +1090,12 @@ namespace SceneRenderer::WriterPublish
 
 	void SetSurfaceSampler(SurfaceFn a_sample) { Actors::g_surface.store(a_sample, std::memory_order_release); }
 
-	void NoteReader(ActorReader a_reader, ReaderCheck a_check, std::uint64_t a_count)
-	{
-		if (a_count)
-			Actors::readerCounts[static_cast<std::size_t>(a_reader)][static_cast<std::size_t>(a_check)].fetch_add(a_count, std::memory_order_relaxed);
-	}
-
 	void InstallObjects()
 	{
-		Simulation::Publication::RegisterFamily(ObjectTable::kFamily, { .take = &Objects::Take, .stats = &Objects::Stats });
+		Simulation::Publication::RegisterFamily(ObjectTable::kFamily, { .take = &Objects::Take, .stats = &TexcoordWrites::Stats });
 		logger::info(
-			"[SimPub] objects: publishing at graph animation, the cells' world pass, reference moves and projectiles (SWF moved events), at "
-			"Animated cell object update's end; the float controllers publish their texture transforms (SWF call events)");
+			"[SimPub] objects: publishing at graph animation, the cells' world pass, reference moves and projectiles (SWF moved events), and at "
+			"Animated cell object update's end");
 	}
 
 	void SubscribeObjectWriters()
@@ -1165,27 +1108,4 @@ namespace SceneRenderer::WriterPublish
 	{
 		return a_step ? a_step->Table<ObjectTable>() : nullptr;
 	}
-
-	void HoldTexcoords(const RE::BSShaderMaterial* a_material) { Objects::g_texcoords.Hold(a_material, Objects::TexcoordsOf(*a_material)); }
-
-	void NoteTexcoords(const RE::BSShaderMaterial* a_material) { Objects::g_texcoords.Publish(a_material, Objects::TexcoordsOf(*a_material)); }
-
-	void ReleaseTexcoords(const RE::BSShaderMaterial* a_material) { Objects::g_texcoords.Release(a_material); }
-
-	bool TexcoordsAt(const RE::BSShaderMaterial* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, std::array<float, 4>& a_out)
-	{
-		return Objects::g_texcoords.At(a_material, a_buffer, a_flips, a_out);
-	}
-
-	TexcoordRead TryTexcoordsAt(const RE::BSShaderMaterial* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, std::array<float, 4>& a_out)
-	{
-		bool held = false;
-		if (!Objects::g_texcoords.TryAt(a_material, a_buffer, a_flips, a_out, held))
-			return TexcoordRead::Busy;
-		return held ? TexcoordRead::Read : TexcoordRead::NotHeld;
-	}
-
-	bool TexcoordBuffersDiffer(const RE::BSShaderMaterial* a_material) { return Objects::g_texcoords.BuffersDiffer(a_material); }
-
-	TexcoordRecords& FollowedTexcoords() { return Objects::g_texcoords; }
 }

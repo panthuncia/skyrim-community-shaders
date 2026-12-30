@@ -1,9 +1,7 @@
 #pragma once
 
 // What the render thread's mirrors of engine instances (grass, tree LOD) share: table slots that are marked when they change, and the meshes
-// the instances draw, with leases on their buffers. Its registry's thread only.
-
-#include "SceneRenderer/Gpu/MovedBuffers.h"
+// the instances draw, with leases on their buffers. One thread only. The buffers are GpuResources, or a test's.
 
 #include <ankerl/unordered_dense.h>
 
@@ -12,10 +10,9 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <type_traits>
 #include <utility>
 #include <vector>
-
-struct ID3D11Buffer;
 
 namespace SceneRenderer
 {
@@ -75,7 +72,8 @@ namespace SceneRenderer
 		std::uint32_t users = 0;
 		Source source;
 		Row row;
-		std::shared_ptr<const void> vertexOwner, indexOwner;  // the registry's leases
+		std::shared_ptr<const void> vertexOwner, indexOwner;  // the leases
+		std::uint64_t vertexContents = 0, indexContents = 0;  // the leases'
 		bool resolved = false, failed = false;
 	};
 
@@ -138,26 +136,33 @@ namespace SceneRenderer
 		 * @brief Leases the moved buffers again and rewrites their rows' refs. The old leases retire, since the rows on the GPU name the old memory
 		 * until the new ones are sent. A mesh that cannot be leased again keeps what it has. Returns the meshes that changed.
 		 */
-		template <class Registry>
-		std::size_t FollowMoves(Registry& a_buffers)
+		template <class Buffers>
+		std::size_t FollowMoves(Buffers&& a_buffers)
 		{
-			std::vector<ID3D11Buffer*> moved;
+			std::vector<std::uint64_t> moved;
 			const bool reached = a_buffers.MovedSince(moves, moved);
 			if (reached && moved.empty())
 				return 0;
-			const auto named = [&](ID3D11Buffer* a_buffer) { return !reached || std::binary_search(moved.begin(), moved.end(), a_buffer); };
+			std::ranges::sort(moved);
+			const auto named = [&](std::uint64_t a_contents) { return !reached || std::ranges::binary_search(moved, a_contents); };
 			std::size_t changed = 0;
 			for (auto& [key, mesh] : meshes) {
-				if (!mesh.resolved || (!named(mesh.source.vertexBuffer.get()) && !named(mesh.source.indexBuffer.get())))
+				if (!mesh.resolved || (!named(mesh.vertexContents) && !named(mesh.indexContents)))
 					continue;
 				auto vertex = a_buffers.Acquire(mesh.source.vertexBuffer.get());
 				auto index = vertex ? a_buffers.Acquire(mesh.source.indexBuffer.get()) : std::nullopt;
-				if (!vertex || !index || !vertex->buffer.ref || !index->buffer.ref || (vertex->owner == mesh.vertexOwner && index->owner == mesh.indexOwner))
+				if (!vertex || !index || !vertex->buffer.ref || !index->buffer.ref)
+					continue;
+				// Leased after the move or the write. Two places never have the same ref while the old one is leased.
+				if (vertex->contents == mesh.vertexContents && index->contents == mesh.indexContents && vertex->buffer.ref == mesh.row.vertexRef &&
+					index->buffer.ref == mesh.row.indexRef)
 					continue;
 				retired.push_back(std::exchange(mesh.vertexOwner, std::move(vertex->owner)));
 				retired.push_back(std::exchange(mesh.indexOwner, std::move(index->owner)));
 				mesh.row.vertexRef = vertex->buffer.ref;
 				mesh.row.indexRef = index->buffer.ref;
+				mesh.vertexContents = vertex->contents;
+				mesh.indexContents = index->contents;
 				slots.Mark(mesh.slot);
 				++changed;
 			}
@@ -170,8 +175,8 @@ namespace SceneRenderer
 		 * mesh gets no lease now, and a_fill set failed or marks the slot again later. a_refused(mesh, why) hears of one that can never be leased.
 		 * Returns whether a mesh became resolved or failed.
 		 */
-		template <class Registry, class Fill, class Refused>
-		bool Settle(Registry& a_buffers, std::vector<std::uint32_t>& a_changed, Fill&& a_fill, Refused&& a_refused)
+		template <class Buffers, class Fill, class Refused>
+		bool Settle(Buffers&& a_buffers, std::vector<std::uint32_t>& a_changed, Fill&& a_fill, Refused&& a_refused)
 		{
 			const std::size_t first = a_changed.size();
 			slots.Take(a_changed);
@@ -181,7 +186,7 @@ namespace SceneRenderer
 				if (it == meshes.end() || it->second.resolved || it->second.failed)
 					continue;
 				auto& mesh = it->second;
-				typename Registry::MeshLease lease;
+				typename std::remove_cvref_t<Buffers>::MeshLease lease;
 				const auto outcome = a_buffers.LeaseMesh(mesh.source.vertexBuffer.get(), mesh.source.indexBuffer.get()).Take(lease);
 				if (outcome.Waits()) {
 					slots.Mark(mesh.slot);
@@ -193,6 +198,8 @@ namespace SceneRenderer
 				} else if (a_fill(mesh)) {
 					mesh.row.vertexRef = lease.vertex.buffer.ref;
 					mesh.row.indexRef = lease.index.buffer.ref;
+					mesh.vertexContents = lease.vertex.contents;
+					mesh.indexContents = lease.index.contents;
 					mesh.vertexOwner = std::move(lease.vertex.owner);
 					mesh.indexOwner = std::move(lease.index.owner);
 					mesh.resolved = true;
@@ -211,6 +218,6 @@ namespace SceneRenderer
 		std::vector<const void*> keys;  // by slot, null when free
 		MarkedSlots slots;
 		std::vector<std::shared_ptr<const void>> retired;
-		MovedBuffers::Cursor moves;
+		std::uint64_t moves = 0;  // MovedSince's cursor
 	};
 }

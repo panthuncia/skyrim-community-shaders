@@ -71,16 +71,6 @@ namespace SceneRenderer::Family
 		}
 	}
 
-	void BeginBatch()
-	{
-		static std::uint32_t last = ~0u;
-		const std::uint32_t frame = RenderFrame();
-		if (frame == last)
-			return;
-		last = frame;
-		GpuResources::Frame().BeginFrame();
-	}
-
 	std::uint32_t RenderFrame()
 	{
 		// Not gFrameCounter: that moves once per game update, and a repeated render must still start a new frame.
@@ -122,9 +112,8 @@ namespace SceneRenderer::Family
 				*a_detail = std::format("topology {}", a_topology);
 			return GeometryResult::Topology;
 		}
-		auto& buffers = GpuResources::Frame();
-		auto vertices = buffers.Acquire(a_shape->vertexBuffer);
-		auto indices = buffers.Acquire(a_shape->indexBuffer);
+		auto vertices = GpuResources::AcquireForDraw(a_shape->vertexBuffer);
+		auto indices = GpuResources::AcquireForDraw(a_shape->indexBuffer);
 		if (!vertices || !indices || !vertices->buffer.ref || !indices->buffer.ref) {
 			// A buffer without a ref imported but got no view ref pair: the shader-visible heap is full or the device has none.
 			const auto describe = [](const auto& a_lease) { return !a_lease ? "not imported" : a_lease->buffer.ref ? "ok" :

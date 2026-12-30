@@ -166,7 +166,7 @@ grows (`BufferVersion`), a payload part's next version (`PayloadPart`), and a st
   belong to geometry slots, not to buffer addresses.
 - **Materials are released through the engine's material manager** (`Coordinator::MaterialReference`). A plain smart pointer would delete the material and leave it in the
   manager's database, and a later load would crash.
-- **Moved buffers** (`SceneRenderer/Gpu/MovedBuffers.h`). The memory of a mesh may be relocated. Each registry logs its moves, and whoever keeps addresses across frames follows
+- **Moved buffers** (`SceneRenderer/Gpu/GpuResources.h`). The memory of a mesh may be relocated. The geometry pool logs its moves, and whoever keeps addresses across frames follows
   the log (`LeasedMeshes.h` does it for the grass and tree LOD meshes). The old place keeps its contents until its last user is gone. Only the geometry row changes, not the thousands of objects that share it.
 
 The rules for all holders are in [lifetimes.md](./lifetimes.md).
@@ -371,7 +371,7 @@ rows that features register.
 ### The scene index
 
 FrameValues' jobs do not read the engine either. The write hooks also log each value they see: placements, bounds, fades, shading inputs. One serial lane, the **composer**, makes two things from
-the logs (`SceneRenderer/Gpu/ScenePublish.h`):
+the logs (`SceneRenderer/Gpu/SceneTable.h`; the hooks' side is `ScenePublish.h` and `SceneValueLane.h`):
 
 - **The scene table**: the values as of one point, a **cut**. The main thread sends a cut when it has adopted what the sampling job's plans name. A job works on one table,
   so two rows of a job cannot see two states of a node.
@@ -394,7 +394,7 @@ The tree (`SceneRenderer/Gpu/SceneTree.h`) has one entry per scene object with a
 ordered node come. Only the composer's lane changes it. Readers pin an immutable version.
 
 Messages may arrive in any order, with the same result as in the order of their numbers. A detach is therefore two messages, one numbered before the engine's change and one after:
-another thread can still capture the child in between. `CS_DCLF_TREE_CHECK=n` compares the tree with a plain one that gets the same messages.
+another thread can still capture the child in between.
 
 ### Texture transforms and frame variables
 
@@ -403,7 +403,7 @@ sends them, and a pass at the start of the depth epoch (`texture-transforms.appl
 row has one. The installed payload is never written, because frames in flight share it.
 
 The game half keeps the texture transforms between updates and reads again only the materials that were written, and those that still move
-(`TexcoordFollow.h`, over `SceneRenderer/Gpu/TexcoordRecords.h`). The frame variables are read in every update, because other plugins store an effect's colour
+(`TexcoordFollow.h`, over `SceneRenderer/Gpu/TexcoordRecords.h`). The kept shadow rows follow the same records. The frame variables are read in every update, because other plugins store an effect's colour
 into its material with no hook that says so. `CS_DCLF_VALUE_CHECK=n` compares the kept transforms with a full read at every n-th one.
 
 ### Pooled versions and the retirement clock

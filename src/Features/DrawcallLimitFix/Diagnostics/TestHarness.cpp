@@ -9,7 +9,6 @@
 #include "Features/DrawcallLimitFix/Diagnostics/PlayerParity.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/FrameAudit.h"
 #include "Globals.h"
-#include "SceneRenderer/Extensions/MaterialWrites.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Readback/Readbacks.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
@@ -312,10 +311,6 @@ namespace DCLF
 			const auto requested = SceneRenderer::PipelineSetting().Get();
 			return SceneRenderer::PipelineSetting().Adopted() == requested &&
 			       SceneRenderer::Draws::CpuFrame() == SceneRenderer::Draws::CpuPipelineForCell(requested, SceneRenderer::Draws::AttachedGraphConditions().interior);
-		});
-		Testing::RegisterExitReport([] {
-			const auto moves = SceneRenderer::Extensions::TransformMoveStats();
-			logger::info("[DCLF] transform moves at exit: {} spilled (allocated past the queue), {} dropped on a full queue", moves.spilled, moves.dropped);
 		});
 	}
 }

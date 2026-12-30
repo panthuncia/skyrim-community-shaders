@@ -13,6 +13,7 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/SceneTreeLane.h"
+#include "SceneRenderer/Gpu/SceneValueLane.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 
@@ -133,7 +134,7 @@ namespace SceneRenderer
 
 		void OnMultiBoundMoved(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
-			ScenePublish::NoteBound(*static_cast<const RE::NiAVObject*>(reinterpret_cast<const SWF_NodeEvent*>(a_event)->node));
+			ScenePublish::ValueLane::PublishNode(*static_cast<const RE::NiAVObject*>(reinterpret_cast<const SWF_NodeEvent*>(a_event)->node));
 		}
 
 		// Compared by the hooks, never dereferenced except for descendants' parent chains.

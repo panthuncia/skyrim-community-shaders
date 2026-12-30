@@ -96,7 +96,7 @@ except RenderGraph/Native/WaterEffects.cpp -> Features/DrawcallLimitFix/Features
 because The snapshot's side effects run DCLF's fade steps and actor pre-cull with DCLF's records: that logic moves to the Fades port behind a Snapshot hook.
 except Snapshot/SideEffects.cpp -> SceneRenderer/EngineAccess/EngineAccess.h
 except Snapshot/SideEffects.cpp -> SceneRenderer/Extensions/EngineEvents.h
-except Snapshot/SideEffects.cpp -> SceneRenderer/Gpu/ScenePublish.h
+except Snapshot/SideEffects.cpp -> SceneRenderer/Gpu/SceneValueLane.h
 except Snapshot/SideEffects.cpp -> SceneRenderer/Gpu/WriterPublish.h
 except Snapshot/SideEffects.cpp -> Features/DrawcallLimitFix/Features/Fades/FadeState.h
 except Snapshot/SideEffects.cpp -> Features/DrawcallLimitFix/Features/Fades/FadeWriters.h

@@ -1,11 +1,13 @@
 #pragma once
 
-#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneTable.h"
 #include "SceneRenderer/Gpu/SceneTreeLane.h"
 #include "SceneRenderer/Gpu/SceneWrites.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 
 #include <ORGModuleServices/Async/ThreadLogs.h>
+
+#include <functional>
 
 namespace SceneRenderer::ScenePublish
 {
@@ -234,11 +236,35 @@ namespace SceneRenderer::ScenePublish
 		std::vector<std::byte> memory;
 	};
 
+	/** @brief The placements that one publish read, for a caller that keeps values of its own. */
+	struct PlacesRead
+	{
+		struct Place
+		{
+			float transform[28]{};
+			PlacementRows::Turn turn;
+			bool drawnIsWorld = false;
+			std::uint32_t paletteAt = 0, paletteRows = 0;  // in palettes. No rows: no skin, or its bones can't be read
+		};
+		ankerl::unordered_dense::map<const void*, Place> places;
+		std::vector<std::array<float, 4>> palettes;
+
+		void Clear()
+		{
+			places.clear();
+			palettes.clear();
+		}
+	};
+
+	/** @brief Reads the engine's transform half of a geometry's row. */
+	using PlacementSampler = PlacementRows::Turn (*)(const RE::BSGeometry&, BindlessPlacement& a_row, bool& a_drawnIsWorld);
+
 	/** @brief The write hooks' reads of the engine, on their way to the composer's lane. */
 	namespace ValueLane
 	{
 		/** @brief Before any hook publishes. a_wake asks for a pass of the lane. */
 		void Install(void (*a_wake)());
+		/** @brief Once, by FrameValues. */
 		void SetSampler(PlacementSampler a_sample);
 
 		// ---- Write hooks, any thread, after the engine's write. What they are given is alive ----
@@ -252,8 +278,11 @@ namespace SceneRenderer::ScenePublish
 		void PublishIfFade(const void* a_object);
 		void PublishFlags(const RE::BSShaderProperty& a_property);
 		void PublishMaterialAlpha(const RE::BSShaderProperty& a_property);
-		void PublishShading(const RE::BSShaderProperty& a_property);
+		/** @brief Nothing for null. Call before queuing the change, so the sample it starts finds the values. */
+		void PublishShading(const RE::BSShaderProperty* a_property);
 		void PublishAlpha(const RE::NiAlphaProperty& a_alpha);
+		/** @brief a_colour, which emissive colours may point at, changed. */
+		void PublishEmittance(const RE::NiColor* a_colour);
 		/** @brief With the values of the properties, which the lane may not have yet. */
 		void PublishPointers(const RE::BSGeometry& a_geometry);
 		/** @brief In the hook of attach a_number, with its SequenceHold open. From now on this thread's publishes know the objects too. */
@@ -286,6 +315,14 @@ namespace SceneRenderer::ScenePublish
 		{
 			a_values.ForEach([&](const auto& a_write, std::span<const std::byte> a_bytes) { a_latest.Seed(a_write, a_bytes, a_out); });
 		}
+		/** @brief A colour that external emittance points at (AE 105659): Sky's, a region's or a light form's. The engine writes these few in place. */
+		struct ColourWrite
+		{
+			const void* key = nullptr;
+			std::uint64_t order = 0;  // taken between the engine's write and the read: the highest has seen the last write
+			std::array<float, 3> colour{};
+		};
+		void TakeColours(const std::function<void(const ColourWrite&)>& a_visit);
 		/** @brief To the main thread. */
 		void SendOwed(std::vector<Latest::OwedRead>&& a_owed);
 		/** @brief Compares ReadToCheck's reads with a_latest, which has had every log since, and with its placements. */

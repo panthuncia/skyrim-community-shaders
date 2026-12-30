@@ -123,15 +123,14 @@ namespace SceneRenderer::Draws
 		a_latch.pipelineRowsLo = a_latch.pipelineRowsHi = 0;
 	}
 	/** @brief Slots added since the map was made get kNoBucket. */
-	inline void WriteBucketMap(const org::LatchBlock& a_latch, std::string_view a_what, const org::RunRef& a_run, std::uint32_t a_offset, std::span<const std::uint32_t> a_map,
-		std::uint32_t a_slots)
+	inline void WriteBucketMap(const org::LatchBlock& a_latch, const org::RunRef& a_run, std::uint32_t a_offset, std::span<const std::uint32_t> a_map, std::uint32_t a_slots)
 	{
 		if (!a_map.empty())
-			LatchWrite(a_latch, a_what, a_run, a_offset, std::as_bytes(a_map));
+			a_latch.Write(a_run, a_offset, std::as_bytes(a_map));
 		if (a_slots <= a_map.size())
 			return;
 		static thread_local std::vector<std::uint32_t> none;
 		none.assign(a_slots - a_map.size(), kNoBucket);
-		LatchWrite(a_latch, a_what, a_run, a_offset + static_cast<std::uint32_t>(a_map.size() * sizeof(std::uint32_t)), std::as_bytes(std::span(none)));
+		a_latch.Write(a_run, a_offset + static_cast<std::uint32_t>(a_map.size() * sizeof(std::uint32_t)), std::as_bytes(std::span(none)));
 	}
 }

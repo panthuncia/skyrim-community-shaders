@@ -338,7 +338,6 @@ namespace DCLF::Features::BloodSplatter
 				NativeHooks::Fired<RenderScreenSplatter>();
 				if (!BloodSplatterDraws::Clients().CanTake())
 					return;
-				Family::BeginBatch();
 				auto run = BuildRun();
 				if (!run)
 					return;

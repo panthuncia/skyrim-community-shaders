@@ -2,7 +2,6 @@
 // from a place nobody leases any more.
 #include "Check.h"
 #include "SceneRenderer/Gpu/LeasedMeshes.h"
-#include "SceneRenderer/Gpu/MovedBuffers.h"
 #include "SceneRenderer/Render/Resources/IndexRanges.h"
 #include "SceneRenderer/Scene/Coordinator/State/BufferSlots.h"
 
@@ -11,6 +10,8 @@
 #include <optional>
 #include <set>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 struct ID3D11Buffer
 {
@@ -19,7 +20,6 @@ struct ID3D11Buffer
 
 namespace
 {
-	using SceneRenderer::MovedBuffers;
 	using SceneRenderer::Draws::IndexRanges;
 
 	struct Place
@@ -30,56 +30,63 @@ namespace
 	struct Lease
 	{
 		Place buffer;
-		std::uint64_t generation = 0;
 		std::uint64_t contents = 0;
 		std::shared_ptr<const void> owner;
 	};
 
-	// Follows GpuResources: an entry lives while a lease does, and a move drops it, so the next lease names the new place.
+	// Follows GpuResources and the geometry pool: a move gives a buffer a new place, a write gives it a new contents number, and the log names
+	// both by the number the buffer had.
 	struct Registry
 	{
-		struct Entry
+		struct Item
 		{
 			Place place;
-			std::uint64_t generation = 0;
-			std::weak_ptr<const std::uint32_t> owner;
+			std::uint64_t contents = 0;
 		};
-		std::unordered_map<ID3D11Buffer*, Entry> entries;
-		std::unordered_map<ID3D11Buffer*, std::uint64_t> contents;  // kept over a move, erased by a test that writes the buffer
-		std::set<std::uint32_t> held;                               // the view slots some lease names
-		MovedBuffers moves;
-		std::uint64_t generations = 0, contentNumbers = 0;
+		static constexpr std::uint64_t kKept = 64;  // frames with news that the log reaches back
+		std::unordered_map<ID3D11Buffer*, Item> items;
+		std::multiset<std::uint32_t> held;  // the view slots that leases name
+		std::vector<std::vector<std::uint64_t>> log;
+		std::uint64_t contentNumbers = 0;
 		std::uint32_t views = 0;
 		bool refuse = false, waits = false, track = true;  // waits: what is refused is still on its way
 
+		Place NewPlace()
+		{
+			const std::uint32_t view = ++views;
+			return { 1024, 0x1000ull * view, { view, 0 } };
+		}
 		std::optional<Lease> Acquire(ID3D11Buffer* a_buffer)
 		{
 			if (!a_buffer || refuse)
 				return std::nullopt;
-			auto& number = contents[a_buffer];
-			if (!number)
-				number = ++contentNumbers;
-			if (const auto it = entries.find(a_buffer); it != entries.end())
-				if (auto owner = it->second.owner.lock())
-					return Lease{ it->second.place, it->second.generation, number, std::move(owner) };
-			const std::uint32_t view = ++views;
+			auto [it, made] = items.try_emplace(a_buffer);
+			if (made)
+				it->second = { NewPlace(), ++contentNumbers };
+			const auto& [place, contents] = it->second;
 			if (track)
-				held.insert(view);
-			std::shared_ptr<const std::uint32_t> owner(new std::uint32_t(view), [this](const std::uint32_t* a_view) {
+				held.insert(place.ref.viewSlot);
+			std::shared_ptr<const std::uint32_t> owner(new std::uint32_t(place.ref.viewSlot), [this](const std::uint32_t* a_view) {
 				if (track)
-					held.erase(*a_view);
+					held.erase(held.find(*a_view));
 				delete a_view;
 			});
-			Entry entry{ { 1024, 0x1000ull * view, { view, 0 } }, ++generations, owner };
-			entries.insert_or_assign(a_buffer, entry);
-			return Lease{ entry.place, entry.generation, number, std::move(owner) };
+			return Lease{ place, contents, std::move(owner) };
 		}
-		void BeginFrame(std::span<ID3D11Buffer* const> a_moved = {})
+		/** @brief One frame's moves and writes. */
+		void Frame(std::span<ID3D11Buffer* const> a_moved = {}, std::span<ID3D11Buffer* const> a_written = {})
 		{
-			moves.Trim();
+			std::vector<std::uint64_t> news;
 			for (auto* buffer : a_moved)
-				if (entries.erase(buffer))
-					moves.Note(buffer);
+				if (const auto it = items.find(buffer); it != items.end()) {
+					news.push_back(it->second.contents);
+					it->second.place = NewPlace();
+				}
+			for (auto* buffer : a_written)
+				if (const auto it = items.find(buffer); it != items.end())
+					news.push_back(std::exchange(it->second.contents, ++contentNumbers));
+			if (!news.empty())
+				log.push_back(std::move(news));
 		}
 		struct MeshLease
 		{
@@ -105,7 +112,16 @@ namespace
 			}
 		};
 		ResolvedLease LeaseMesh(ID3D11Buffer* a_vertex, ID3D11Buffer* a_index) { return { Acquire(a_vertex), Acquire(a_index), waits }; }
-		bool MovedSince(MovedBuffers::Cursor& a_cursor, std::vector<ID3D11Buffer*>& a_moved) const { return moves.Read(a_cursor, a_moved); }
+		bool MovedSince(std::uint64_t& a_cursor, std::vector<std::uint64_t>& a_moved) const
+		{
+			a_moved.clear();
+			const std::uint64_t end = log.size();
+			const bool reached = end - a_cursor <= kKept;
+			for (std::uint64_t at = reached ? a_cursor : end - kKept; at < end; ++at)
+				a_moved.insert(a_moved.end(), log[at].begin(), log[at].end());
+			a_cursor = end;
+			return reached;
+		}
 	};
 
 	// As the mirrors keep their meshes.
@@ -158,7 +174,7 @@ namespace
 	};
 	struct Import
 	{
-		std::uint64_t vertexGeneration = 0, indexGeneration = 0;
+		std::uint64_t vertexContents = 0;
 		std::shared_ptr<const void> vertexOwner, indexOwner;
 	};
 	struct Tables
@@ -167,8 +183,8 @@ namespace
 		std::vector<Record> records;
 		std::vector<Import> imports;
 		SceneRenderer::Scene::BufferSlots slots;
-		MovedBuffers::Cursor cursor;
-		std::vector<ID3D11Buffer*> moved;
+		std::uint64_t cursor = 0;
+		std::vector<std::uint64_t> moved;
 		std::vector<std::uint32_t> named, log;
 		std::vector<std::shared_ptr<const void>> retired;
 
@@ -186,13 +202,13 @@ namespace
 			auto index = registry.Acquire(&a_indices);
 			records[a_slot] = { &a_vertices, &a_indices, vertex->buffer.address, index->buffer.address, vertex->buffer.ref, index->buffer.ref, vertex->buffer.size,
 				std::uint64_t(a_indexCount) * 2, index->contents, a_indexCount };
-			imports[a_slot] = { vertex->generation, index->generation, vertex->owner, index->owner };
-			slots.Add(a_slot, &a_vertices, &a_indices);
+			imports[a_slot] = { vertex->contents, vertex->owner, index->owner };
+			slots.Add(a_slot, vertex->contents, index->contents);
 			log.push_back(a_slot);
 		}
 		void Free(std::uint32_t a_slot)
 		{
-			slots.Remove(a_slot, records[a_slot].vertexBuffer, records[a_slot].indexBuffer);
+			slots.Remove(a_slot, imports[a_slot].vertexContents, records[a_slot].indexContents);
 			retired.push_back(std::move(imports[a_slot].vertexOwner));
 			retired.push_back(std::move(imports[a_slot].indexOwner));
 			records[a_slot] = {};
@@ -213,7 +229,7 @@ namespace
 						named.push_back(g);
 			}
 			std::size_t count = 0;
-			SceneRenderer::Scene::FollowMovedSlots(registry, std::span<const std::uint32_t>(named), records, imports, [&](std::shared_ptr<const void> a_owner) { retired.push_back(std::move(a_owner)); }, [&](std::uint32_t a_slot) {
+			SceneRenderer::Scene::FollowMovedSlots(registry, std::span<const std::uint32_t>(named), slots, records, imports, [&](std::shared_ptr<const void> a_owner) { retired.push_back(std::move(a_owner)); }, [&](std::uint32_t a_slot) {
 					log.push_back(a_slot);
 					++count; });
 			return count;
@@ -269,35 +285,33 @@ namespace
 			second.Add(buffers[i * 2], buffers[i * 2 + 1]);
 		}
 		Require(first.Settle(registry).size() == 4 && second.Settle(registry).size() == 4, "every new mesh is sent once");
-		registry.BeginFrame();
-		Require(first.Follow(registry) == 0 && second.Follow(registry) == 0, "a first read checks everything and changes nothing");
+		registry.Frame();
+		Require(first.Follow(registry) == 0 && second.Follow(registry) == 0, "without a move nothing changes");
 		ID3D11Buffer* moved[] = { &buffers[0], &buffers[0], &buffers[3] };
-		registry.BeginFrame(moved);
+		registry.Frame(moved);
 		Require(first.Follow(registry) == 2 && first.Current(registry), "the first user follows");
-		registry.BeginFrame();  // begun again before the second user looks
+		registry.Frame();  // begun again before the second user looks
 		Require(first.Follow(registry) == 0, "a move is followed once");
 		Require(second.Follow(registry) == 2 && second.Current(registry), "the second user still sees the move");
 		Require(second.meshes.TakeRetired().size() == 4 && second.Settle(registry).size() == 2, "its old leases and changed rows are handed on");
 
 		// The second user falls behind the log. This cursor reads when it does.
-		std::vector<ID3D11Buffer*> none;
-		MovedBuffers::Cursor behind;
+		std::vector<std::uint64_t> none;
+		std::uint64_t behind = 0;
 		(void)registry.MovedSince(behind, none);
-		for (std::uint32_t frame = 0; frame < 5000; ++frame) {
+		for (std::uint32_t frame = 0; frame < 2 * Registry::kKept; ++frame) {
 			ID3D11Buffer* many[] = { &buffers[0], &buffers[2], &buffers[5], &buffers[6] };
-			registry.BeginFrame(many);
+			registry.Frame(many);
 			(void)first.Follow(registry);
 			(void)first.meshes.TakeRetired();
 		}
 		Require(!registry.MovedSince(behind, none), "the log forgot the second user's place");
 		Require(second.Follow(registry) == 4 && second.Current(registry), "a user behind the log checks every mesh");
 		Require(second.Follow(registry) == 0, "and reads on from there");
-		registry.moves.Invalidate();
-		Require(!registry.MovedSince(behind, none), "a cleared registry makes everybody check");
 
 		// A buffer that cannot be leased again keeps its old place and lease.
 		ID3D11Buffer* one[] = { &buffers[0] };
-		registry.BeginFrame(one);
+		registry.Frame(one);
 		registry.refuse = true;
 		Require(first.Follow(registry) == 0, "no new place without a lease");
 		Require(registry.held.contains(first.meshes.In(0)->row.vertexRef.viewSlot), "the old lease is kept");
@@ -311,12 +325,12 @@ namespace
 		Mirror mirror;
 		mirror.Add(buffers[0], buffers[1]);
 		(void)mirror.Settle(registry);
-		registry.BeginFrame();
+		registry.Frame();
 		(void)mirror.Follow(registry);
 		const auto sent = mirror.meshes.In(0)->row;
 		for (std::uint32_t commit = 0; commit < 3; ++commit) {
 			ID3D11Buffer* moved[] = { &buffers[0], &buffers[1] };
-			registry.BeginFrame(moved);
+			registry.Frame(moved);
 			(void)mirror.Follow(registry);  // does not fit: neither the rows nor the old leases go
 			Require(registry.held.contains(sent.vertexRef.viewSlot) && registry.held.contains(sent.indexRef.viewSlot), "the rows last sent stay leased");
 		}
@@ -357,13 +371,13 @@ namespace
 		Pool pool;
 		for (std::uint32_t g = 0; g < 5; ++g)
 			tables.Set(g, buffers[g * 2], buffers[g * 2 + 1], 10 + g);
-		registry.BeginFrame();
+		registry.Frame();
 		(void)tables.Follow();
 		pool.capacity = 100;
 		pool.Check(tables, pool.Update(tables, false));
 
 		ID3D11Buffer* moved[] = { &buffers[3], &buffers[4] };
-		registry.BeginFrame(moved);
+		registry.Frame(moved);
 		Require(tables.Follow() == 2, "both slots follow");
 		tables.retired.clear();
 		auto update = pool.Update(tables, true);
@@ -371,17 +385,20 @@ namespace
 		pool.Check(tables, update);
 
 		ID3D11Buffer* written[] = { &buffers[5] };
-		registry.contents.erase(&buffers[5]);
-		registry.BeginFrame(written);
+		registry.Frame({}, written);
 		Require(tables.Follow() == 1, "the written slot follows");
 		tables.retired.clear();
 		update = pool.Update(tables, true);
 		Require(update.copies.size() == 1, "a write copies its indices again");
 		pool.Check(tables, update);
+		registry.Frame(written);
+		Require(tables.Follow() == 1, "a move after the write is followed under the new number");
+		tables.retired.clear();
+		pool.Check(tables, pool.Update(tables, true));
 
 		// In one update: a move, the older move's source, a new version and a slot given to another mesh.
 		ID3D11Buffer* again[] = { &buffers[1], &buffers[5] };
-		registry.BeginFrame(again);
+		registry.Frame(again);
 		(void)tables.Follow();
 		tables.Set(3, buffers[10], buffers[11], 40);
 		tables.retired.clear();
@@ -391,7 +408,7 @@ namespace
 		pool.Check(tables, update);
 
 		ID3D11Buffer* pending[] = { &buffers[0], &buffers[1], &buffers[2] };
-		registry.BeginFrame(pending);
+		registry.Frame(pending);
 		tables.Free(0);
 		Require(tables.Follow() == 1, "only the live slot follows");
 		Require(!tables.records[0].vertexRef && !tables.imports[0].vertexOwner, "the freed slot stays empty");
@@ -400,7 +417,7 @@ namespace
 		pool.Check(tables, update);
 		Require(pool.ranges.slots[0].first == IndexRanges::kNoRange, "and its range goes");
 		tables.Set(0, buffers[6], buffers[7], 6);
-		registry.BeginFrame();
+		registry.Frame();
 		Require(tables.Follow() == 0, "the old mesh's move does not touch the new one");
 	}
 
@@ -415,7 +432,7 @@ namespace
 			tables.Set(g, buffers[g * 2], buffers[g * 2 + 1], 3000);
 		pool.capacity = SceneRenderer::Draws::PoolSlack(8 * 3000);
 		pool.Check(tables, pool.Update(tables, false));
-		registry.BeginFrame();
+		registry.Frame();
 		(void)tables.Follow();
 
 		tables.Set(8, buffers[16], buffers[17], kLarge);
@@ -423,7 +440,7 @@ namespace
 		Require(pool.ranges.waiting.size() == 1 && !update.fragmented && update.copies.empty(), "it waits for growth");
 		pool.Check(tables, update);
 		ID3D11Buffer* moved[] = { &buffers[17] };
-		registry.BeginFrame(moved);
+		registry.Frame(moved);
 		(void)tables.Follow();
 		tables.retired.clear();
 		pool.capacity = SceneRenderer::Draws::PoolSlack(8 * 3000 + kLarge);
@@ -468,14 +485,14 @@ namespace
 		constexpr std::uint32_t kSlots = 54000;
 		Registry registry;
 		registry.track = false;
-		registry.entries.reserve(kSlots * 2);
+		registry.items.reserve(kSlots * 2);
 		std::vector<ID3D11Buffer> buffers(kSlots * 2);
 		Tables tables(registry);
 		for (std::uint32_t g = 0; g < kSlots; ++g)
 			tables.Set(g, buffers[g * 2], buffers[g * 2 + 1], 300);
 		Pool pool;
 		pool.capacity = SceneRenderer::Draws::PoolSlack(std::uint64_t(kSlots) * 300);
-		registry.BeginFrame();
+		registry.Frame();
 		(void)tables.Follow();
 		(void)pool.Update(tables, false);
 		double poolBest = 1e9;
@@ -484,7 +501,7 @@ namespace
 			std::vector<ID3D11Buffer*> moved;
 			for (std::uint32_t i = 0; i < 512; ++i)
 				moved.push_back(&buffers[(at += 211) % buffers.size()]);
-			registry.BeginFrame(moved);
+			registry.Frame(moved);
 			const auto start = std::chrono::steady_clock::now();
 			Require(tables.Follow() > 0, "the moves reach their slots");
 			const auto middle = std::chrono::steady_clock::now();
@@ -494,7 +511,7 @@ namespace
 			return std::chrono::duration<double, std::milli>(middle - start).count();
 		});
 		const double idle = BestMs([&] {
-			registry.BeginFrame();
+			registry.Frame();
 			const auto start = std::chrono::steady_clock::now();
 			Require(tables.Follow() == 0, "no move, no work");
 			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();

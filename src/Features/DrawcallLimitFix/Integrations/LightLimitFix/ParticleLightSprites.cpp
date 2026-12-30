@@ -12,7 +12,7 @@
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/SceneTable.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
@@ -313,19 +313,19 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 		}
 
 		/** @brief The main thread, at each sampling job's cut. The block is made where the job's table is. */
-		void FollowCut(const ScenePublish::Promised<ScenePublish::SceneTable>& a_table)
+		ScenePublish::TableReader FollowCut()
 		{
 			const auto& building = ::Snapshot::Building();
 			if (!building)
-				return;
+				return {};
 			using Clock = Simulation::Publication::Clock;
 			std::array<double, 2> times{};
 			times[static_cast<std::size_t>(Clock::Main)] = ::Snapshot::PresentationClock::MainTime(*building);
 			if (building->sim)
 				times[static_cast<std::size_t>(Clock::Lane)] = ::Snapshot::PresentationClock::LaneTime(*building->sim);
-			a_table.WhenMade([id = building->id, times](const std::shared_ptr<const ScenePublish::SceneTable>& a_made) {
+			return [id = building->id, times](const std::shared_ptr<const ScenePublish::SceneTable>& a_made) {
 				const auto sprites = published.Load();
-				const bool any = a_made && sprites && !sprites->empty();
+				const bool any = sprites && !sprites->empty();
 				if (!any)
 					if (const auto last = newest.Read(); !last || last->lights.empty())
 						return;
@@ -339,7 +339,7 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 							block->lights.push_back(std::move(light));
 				}
 				newest.Publish(std::move(block));
-			});
+			};
 		}
 
 		std::shared_ptr<const Block> Newest() { return newest.Load(); }

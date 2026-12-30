@@ -2,49 +2,14 @@
 
 #include "SceneRenderer/Observe/Observation.h"
 
-#include <Render/LatchBlock.h>
-
 namespace SceneRenderer
 {
 	namespace
 	{
-		using Counts = FrameData::Counts;
 		// Render thread only.
-		std::map<std::string, Counts, std::less<>> counts;
+		std::map<std::string, FrameData::Counts, std::less<>> counts;
 		std::uint64_t frames = 0;
 		std::atomic<std::uint32_t> renderThread{ 0 };
-
-		// So a repeated name makes no string.
-		struct Seen
-		{
-			std::string name;  // without the prefix
-			bool latch;
-			Counts* counts;  // std::map nodes stay put
-		};
-		std::vector<Seen> seen;
-
-		Counts& CountsOf(std::string_view a_where, bool a_latch)
-		{
-			for (auto& entry : seen)
-				if (entry.latch == a_latch && entry.name == a_where)
-					return *entry.counts;
-			std::string key = a_latch ? "latch: " : "";
-			key += a_where;
-			auto it = counts.find(key);
-			if (it == counts.end())
-				it = counts.emplace(std::move(key), Counts{}).first;
-			seen.push_back({ std::string(a_where), a_latch, &it->second });
-			return it->second;
-		}
-
-		void Count(std::string_view a_where, bool a_latch, std::size_t a_bytes)
-		{
-			if (!a_bytes || !FrameData::Enabled() || ::GetCurrentThreadId() != renderThread.load(std::memory_order_relaxed))
-				return;
-			auto& c = CountsOf(a_where, a_latch);
-			c.bytes += a_bytes;
-			++c.writes;
-		}
 	}
 
 	bool FrameData::Enabled()
@@ -60,7 +25,13 @@ namespace SceneRenderer
 
 	void FrameData::Note(std::string_view a_where, std::size_t a_bytes)
 	{
-		Count(a_where, false, a_bytes);
+		if (!a_bytes || !Enabled() || ::GetCurrentThreadId() != renderThread.load(std::memory_order_relaxed))
+			return;
+		auto it = counts.find(a_where);
+		if (it == counts.end())
+			it = counts.emplace(std::string(a_where), Counts{}).first;
+		it->second.bytes += a_bytes;
+		++it->second.writes;
 	}
 
 	FrameData::Taken FrameData::Take()
@@ -69,14 +40,7 @@ namespace SceneRenderer
 			return {};
 		Taken taken{ frames, std::move(counts) };
 		counts.clear();
-		seen.clear();
 		frames = 0;
 		return taken;
-	}
-
-	void LatchWrite(const org::LatchBlock& a_block, std::string_view a_what, const org::RunRef& a_run, std::uint32_t a_offset, std::span<const std::byte> a_bytes)
-	{
-		a_block.Write(a_run, a_offset, a_bytes);
-		Count(a_what, true, a_bytes.size());
 	}
 }

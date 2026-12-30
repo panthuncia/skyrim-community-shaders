@@ -7,7 +7,7 @@
 #include "Utils/Zones.h"
 
 #include "SceneRenderer/Gpu/FrameValues.h"
-#include "SceneRenderer/Gpu/WriterPublish.h"
+#include "SceneRenderer/Gpu/TexcoordWrites.h"
 #include "SceneRenderer/Shading/EngineShaders.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 
@@ -340,7 +340,7 @@ namespace SceneRenderer::Scene
 		// property already has one, so it cannot be at zero here.
 		if (a_material) {
 			InterlockedIncrement(reinterpret_cast<volatile LONG*>(reinterpret_cast<std::byte*>(a_material) + 0x8));
-			WriterPublish::HoldTexcoords(a_material);
+			TexcoordWrites::Hold(a_material);
 		}
 		MaterialPort::ReleaseTaken(material);
 		material = a_material;

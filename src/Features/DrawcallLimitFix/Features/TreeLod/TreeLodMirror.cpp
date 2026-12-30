@@ -135,10 +135,8 @@ namespace DCLF::Features::TreeLod
 
 	void Mirror::FollowMoves()
 	{
-		auto& gpu = GpuResources::Frame();
-		gpu.BeginFrame();
-		if (gpu.Enabled())
-			meshes.FollowMoves(gpu);
+		if (GpuResources::Enabled())
+			meshes.FollowMoves(GpuResources{});
 	}
 
 	void Mirror::TakeChanges(std::vector<std::uint32_t>& a_slots, std::vector<std::uint32_t>& a_meshes)
@@ -155,7 +153,7 @@ namespace DCLF::Features::TreeLod
 			logger::warn("[DCLF] tree LOD: mesh slot {} ({} indices, vertex desc {:#x}) is not drawn: {}", a_mesh.slot, a_mesh.source.indexCount, a_mesh.source.vertexDesc, a_why);
 			NoteDropped("tree LOD", a_why, fmt::format("mesh of {} indices", a_mesh.source.indexCount));
 		};
-		meshes.Settle(GpuResources::Frame(), a_meshes, fill, refused);
+		meshes.Settle(GpuResources{}, a_meshes, fill, refused);
 		slots.Take(a_slots);
 	}
 
