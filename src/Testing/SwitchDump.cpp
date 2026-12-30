@@ -81,8 +81,6 @@ namespace Testing
 			{ .name = "CS_ORG_D3D12_SIMULATE", .type = Enum, .defaultValue = "off", .choices = "off|win10|win10-old|win11-22h2|linux" },
 			{ .name = "CS_ORG_DEFRAG", .key = "org.defrag", .type = Bool },
 			{ .name = "CS_ORG_DROP_COMMIT_TEST", .type = Int, .defaultValue = "0" },
-			{ .name = "CS_ORG_ENGINE_CENSUS_TAP", .type = Bool, .defaultValue = "1" },
-			{ .name = "CS_ORG_ENGINE_DRAW_TAP", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_ORG_LATE_RECORD_STRICT", .key = "org.late_record_strict", .type = Bool },
 			{ .name = "CS_ORG_MISMATCH_FATAL", .key = "org.mismatch_fatal" },
 			{ .name = "CS_ORG_NATIVE_BACKEND", .key = "org.backend", .type = Enum, .defaultValue = "vulkan", .choices = "vulkan|d3d12" },

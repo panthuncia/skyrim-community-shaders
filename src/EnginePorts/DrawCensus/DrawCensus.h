@@ -3,14 +3,12 @@
 #include <cstdint>
 
 /**
- * @brief Names each draw and dispatch the engine's context (a native handle) drops, once per caller chain.
+ * @brief Reports what the engine's context (a native handle) drops: a draw or dispatch of the engine that no port took, and the scene of another plugin.
  *
- * With CS_ORG_ENGINE_DRAW_TAP=1, and always for grass and tree LOD groups, a dropped engine draw is an EngineDraw tap error. In development builds
- * so is a game draw outside the engine's draw functions, unless CS_ORG_ENGINE_CENSUS_TAP=0.
+ * A dropped engine draw is logged once per call stack. In development builds it is an EngineDraw tap error too.
  */
 namespace RenderGraph::Engine::DrawCensus
 {
-	/** @brief Before any other DispatchCSShader detour. */
 	void Install();
 
 	/** @brief A call of the engine's context that reaches nothing: its vtable slot and the caller. Only draws and dispatches count. Any thread. */
