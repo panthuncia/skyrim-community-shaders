@@ -101,9 +101,7 @@ namespace SceneRenderer::Scene
 			return WaitReason::RefractionPipeline;
 		if (m >= lookups.materials.size() || m >= tables.materialSlotKey.size() || !lookups.materials[m].resolved || lookups.materials[m].key != tables.materialSlotKey[m])
 			return WaitReason::Material;
-		if (!tables.PipelineConstantsCurrent(p) || !tables.TechniqueConstantsValid(p))
-			return WaitReason::Constants;
-		if (tables.TechniqueShadowMask(p) && lookups.shadowMask == Lookups::kNone)
+		if (tables.PassShadowMask(p) && lookups.shadowMask == Lookups::kNone)
 			return WaitReason::ShadowMask;
 		if (!lookups.samplersResolved || lookups.nullTexture == Lookups::kNone)
 			return WaitReason::SharedLookups;
@@ -415,7 +413,7 @@ namespace SceneRenderer::Scene
 	void Coordinator::CommitReadinessSources()
 	{
 		const std::array<std::uint64_t, kWaitSources> readiness{ (std::uint64_t(lookups.versionCounter) << 32) ^ lookups.generation, lookups.shadowGeneration,
-			tables.constantsStamp, IndirectDraws::Get().SceneFitSerial() };
+			IndirectDraws::Get().SceneFitSerial() };
 		std::uint8_t moved = 0;
 		for (std::uint32_t source = 0; source < kWaitSources; ++source)
 			if (readiness[source] != setReadiness[source]) {
@@ -748,9 +746,6 @@ namespace SceneRenderer::Scene
 			return;
 		passTookFrameInputs = true;
 		sceneFrame = sceneInputs.frame;
-		// Without a sun its values don't hold, so the last one that had it stays.
-		if (const auto& pipeline = sceneInputs.globals->pipeline; pipeline && pipeline->sun)
-			scenePipelineFrame = pipeline;
 		if (sceneInputs.verdictsGeneration != verdictsApplied) {
 			verdictsApplied = sceneInputs.verdictsGeneration;
 			InvalidateVerdicts();
@@ -845,8 +840,8 @@ namespace SceneRenderer::Scene
 		if (!full)
 			return;
 		{
-			DCLF_ZONE("CS.DCLF.Scene.RefreshTechniqueRows");
-			RefreshTechniqueRows();
+			DCLF_ZONE("CS.DCLF.Scene.RefreshTechniqueFrame");
+			RefreshTechniqueFrame();
 		}
 		RefreshMaterialRecords();
 		{
@@ -858,10 +853,6 @@ namespace SceneRenderer::Scene
 			{
 				DCLF_ZONE("CS.DCLF.Scene.Accumulate");
 				BindObjects();
-			}
-			{
-				DCLF_ZONE("CS.DCLF.Scene.RefreshPipelineConstants");
-				RefreshPipelineConstants();
 			}
 			UpdateMaterialBindings();
 			UpdateSharedBindings();
@@ -1048,7 +1039,6 @@ namespace SceneRenderer::Scene
 			tables.PipelineColumns([top](auto& a_column, auto&&...) { a_column.erase(a_column.begin() + static_cast<std::ptrdiff_t>(top), a_column.end()); });
 			tables.TrimPipelineUsed(static_cast<std::uint32_t>(top));
 			tables.NotePipelinesWrite();
-			tables.NoteConstantsWrite();
 		}
 	}
 
@@ -1125,7 +1115,7 @@ namespace SceneRenderer::Scene
 		{
 			std::uint64_t position = 0, publicationPosition = 0, materialPosition = 0, geometryPosition = 0, extrasPosition = 0;
 			bool replayExtras = false, replayGeometry = false, replay = false, replayMaterials = false;
-			bool keepConstants = false, keepPipelines = false;
+			bool keepPipelines = false;
 		};
 
 		TablesReplayPlan PlanTablesReplay(const SceneTables& a_snapshot, const SceneTables& a_tables, std::uint8_t a_replayable)
@@ -1147,7 +1137,6 @@ namespace SceneRenderer::Scene
 			              snapshot.objects.size() <= tables.objects.size();
 			plan.replayMaterials = a_replayable && tables.materialLog.Readable(plan.materialPosition) && snapshot.materialLog.base <= tables.materialLog.base &&
 			                       snapshot.materials.size() <= tables.materials.size();
-			plan.keepConstants = a_replayable && snapshot.constantsStamp == tables.constantsStamp;
 			plan.keepPipelines = a_replayable && snapshot.pipelinesStamp == tables.pipelinesStamp;
 			return plan;
 		}
@@ -1585,16 +1574,11 @@ namespace SceneRenderer::Scene
 			snapshot.families.Publish(tables.families, tablesPoolReplayable[index] != 0);
 			tables.families.ClosePublished();
 		}
-		if (!plan.keepConstants) {
-			DCLF_ZONE("CS.DCLF.Scene.PublishTables.Constants");
-			snapshot.pipelineConstants = tables.pipelineConstants;
-			snapshot.techniqueConstants = tables.techniqueConstants;
-		}
 		if (!plan.keepPipelines) {
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.PipelineFamily");
 			snapshot.pipelines = tables.pipelines;
 			snapshot.pipelineBindingVersion = tables.pipelineBindingVersion;
-			snapshot.pipelineTechnique = tables.pipelineTechnique;
+			snapshot.pipelineTechniquePass = tables.pipelineTechniquePass;
 			snapshot.permutations = tables.permutations;
 		}
 		{

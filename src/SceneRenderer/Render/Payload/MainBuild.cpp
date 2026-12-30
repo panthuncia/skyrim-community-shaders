@@ -194,12 +194,14 @@ namespace SceneRenderer::Draws
 			/** @brief Checks what a pair's rows give against what its pipeline reads. Any thread. */
 			void ResolvePair(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks, const MainRows::MaterialState& a_material, ResolvedBindings& resolved,
 				PairWork& a_work) const;
-			void WritePipelineRow(std::uint32_t p, const PipelineBlocks& blocks);
+			void WritePipelineRow(std::uint32_t p);
 			/** @brief Bit 15 is ProjectedUV on a Lighting key but Membrane on an effect key, so the family names it. */
 			bool Projected(std::uint32_t p) const
 			{
 				return (tables.pipelines[p].passDescriptor & Extensions::FamilyRules(tables.pipelines[p].rasterFlags).projectedPassBit) != 0;
 			}
+			/** @brief The engine technique whose sampler modes the pipeline's materials take. */
+			std::uint32_t TechniqueOf(std::uint32_t p) const { return LightingTechniqueOf(tables.techniqueFrame.Remap(tables.pipelineTechniquePass[p])); }
 			std::array<std::uint32_t, 5> MaterialRowKey(std::uint32_t m, std::uint32_t p) const;
 			/** @brief Any thread. */
 			void PackMaterialRow(std::uint32_t m, std::uint32_t p, const std::array<std::uint32_t, 5>& a_key, MainRows::MaterialState& a_state, MaterialRow& a_row) const;
@@ -340,48 +342,24 @@ namespace SceneRenderer::Draws
 			const auto& entry = lookups.pipelines[p];
 			if (entry.setIndex == Lookups::kNone || !(entry.key == tables.pipelines[p]))
 				continue;
-			// No published constants yet, so its members wait.
-			if (!tables.PipelineConstantsCurrent(p) || !tables.TechniqueConstantsValid(p))
-				continue;
 			blocks.setIndex = entry.setIndex;
 			const auto& reflection = *entry.reflection;
 			blocks.usage[kAsyncColour] = &reflection.usage[kColorVariant];
 			blocks.usage[kAsyncZPrepass] = &reflection.usage[kDepthVariant];
-			WritePipelineRow(static_cast<std::uint32_t>(p), blocks);
+			WritePipelineRow(static_cast<std::uint32_t>(p));
 		}
 		TracyCZoneEnd(pipelinesZone);
 	}
 
-	void MainBuild::WritePipelineRow(std::uint32_t p, const PipelineBlocks& blocks)
+	void MainBuild::WritePipelineRow(std::uint32_t p)
 	{
 		auto& state = rows.pipelines[p];
-		const auto& techniqueRow = tables.TechniqueOf(p);
 		const std::uint64_t vertexLayout = tables.pipelines[p].vertexLayout;
-		const std::array<std::uint32_t, 7> key{ tables.pipelineConstants[p].version, techniqueRow.constantsVersion,
-			techniqueRow.bindingVersion, lookups.pipelines[p].version, lookups.sharedVersion, static_cast<std::uint32_t>(vertexLayout),
-			static_cast<std::uint32_t>(vertexLayout >> 32) };
+		const std::array<std::uint32_t, 6> key{ tables.pipelineBindingVersion[p], tables.techniqueFrame.shadowMaskFilter, lookups.pipelines[p].version,
+			lookups.sharedVersion, static_cast<std::uint32_t>(vertexLayout), static_cast<std::uint32_t>(vertexLayout >> 32) };
 		if (state.written && state.key == key)
 			return;
-		const auto& technique = techniqueRow.value;
 		PipelineRow row;
-		// The Effect port reads frame values where a family without row blocks has its technique and PerGeometry blocks.
-		if (Extensions::FamilyRules(tables.pipelines[p].rasterFlags).rowBlocks) {
-			// A block that no stage declares stays zero, so its values don't change the row.
-			const auto pack = [&](bool a_pixel, std::uint32_t a_group, std::uint64_t a_variables, const ConstantBlock& a_block, std::uint32_t a_offset, std::uint32_t a_room) {
-				const auto declares = a_pixel ? &RegisterUsage::pixelConstants : &RegisterUsage::vertexConstants;
-				if (((blocks.usage[0]->*declares | blocks.usage[1]->*declares) >> a_group) & 1)
-					PackRowBlock(a_block,
-						{ a_pixel ? LightingPSLayout() : LightingVSLayout(), ConstantPlaces(tables.pipelines[p], a_pixel), a_variables,
-							a_pixel ? kPSFirstVariable[a_group] : kVSFirstVariable[a_group] },
-						std::span(row.bytes.data() + a_offset, a_room));
-			};
-			const auto& geometry = tables.pipelineConstants[p].constants;
-			// The vertex stage reads its fog from VS b13.
-			pack(false, kPerTechnique, 1ull << kVSHighDetailRange, technique.vs, kPipelineRowTechniqueVS, kPipelineRowTechniqueBytes);
-			pack(true, kPerTechnique, kPSGroups[kPerTechnique], technique.ps, kPipelineRowTechniquePS, kPipelineRowTechniqueBytes);
-			pack(false, kPerGeometry, kVSGroups[kPerGeometry] & ~kVSBindlessGeometryUnread, geometry.vs, kPipelineRowGeometryVS, kPipelineRowGeometryVSBytes);
-			pack(true, kPerGeometry, kPSGroups[kPerGeometry] & ~kPSBindlessGeometryUnread, geometry.ps, kPipelineRowGeometryPS, kPipelineRowGeometryPSBytes);
-		}
 		// Its one per-object bit is read only by Effect.hlsl, never by Lighting.hlsl.
 		const auto& permutation = tables.permutations[p];
 		// A ProjectedUV pass samples the shared projected textures.
@@ -393,10 +371,10 @@ namespace SceneRenderer::Draws
 		static_assert(sizeof(data) == sizeof(State::PermutationCB));
 		std::memcpy(row.bytes.data() + kPipelineRowPermutation, data, sizeof(data));
 		auto& header = HeaderOf(row);
-		const std::uint32_t shadowMask = technique.shadowMask ? lookups.shadowMask : lookups.nullTexture;
+		const bool masked = tables.PassShadowMask(p);
+		const std::uint32_t shadowMask = masked ? lookups.shadowMask : lookups.nullTexture;
 		header.shadowMask = shadowMask == Lookups::kNone ? 0u : shadowMask;
-		const std::uint32_t filter = technique.shadowMask && technique.filterModes[kShadowMaskSlot] != kUnwrittenFilterMode ? technique.filterModes[kShadowMaskSlot] : 0u;
-		const std::uint32_t sampler = lookups.Sampler(0, filter);
+		const std::uint32_t sampler = lookups.Sampler(0, masked ? tables.techniqueFrame.shadowMaskFilter : 0u);
 		header.shadowMaskSampler = sampler == Lookups::kNone ? 0u : sampler;
 		header.vertexLayout = vertexLayout;
 		state.shadowMask = shadowMask != Lookups::kNone;
@@ -517,10 +495,10 @@ namespace SceneRenderer::Draws
 
 	std::array<std::uint32_t, 5> MainBuild::MaterialRowKey(std::uint32_t m, std::uint32_t p) const
 	{
-		// The technique's bindings give the filter modes a material leaves unwritten.
+		// The technique gives the filter modes a material leaves unwritten.
 		const Lookups::Material* lookup = m < lookups.materials.size() ? &lookups.materials[m] : nullptr;
 		return { m < tables.materialVersion.size() ? tables.materialVersion[m] : 0u,
-			lookup ? lookup->version : ~0u, lookups.sharedVersion, tables.TechniqueOf(p).bindingVersion, Projected(p) ? 1u : 0u };
+			lookup ? lookup->version : ~0u, lookups.sharedVersion, TechniqueOf(p), Projected(p) ? 1u : 0u };
 	}
 
 	void MainBuild::WriteMaterialRow(std::uint32_t m, std::uint32_t p, PairWork& a_work)
@@ -613,18 +591,18 @@ namespace SceneRenderer::Draws
 
 	void MainBuild::PackMaterialSamplers(std::uint32_t p, bool projected, const MaterialRecord& material, MainRows::MaterialState& state, MaterialRowHeader& header) const
 	{
-		const auto& technique = tables.TechniqueOf(p).value;
+		const auto techniqueModes = TechniqueFilterModes(TechniqueOf(p));
 		const std::uint32_t noiseSlot = Extensions::FamilyRules(tables.pipelines[p].rasterFlags).projectedNoiseSlot;
 		for (std::uint32_t sampler = 0; sampler < kSamplerRegisters; ++sampler) {
 			if (sampler == kShadowMaskSlot)
 				continue;
 			std::uint32_t address = 0, filter = 0;
-			if (sampler == kTerrainVTSamplerSlot && technique.filterModes[sampler] != kUnwrittenFilterMode) {
+			if (sampler == kTerrainVTSamplerSlot && techniqueModes[sampler] != kUnwrittenFilterMode) {
 				// Only Lighting techniques write this mode. A material may have a texture at the slot, but reads it with another sampler.
-				filter = technique.filterModes[sampler];
+				filter = techniqueModes[sampler];
 			} else if ((material.textureWritten >> sampler) & 1) {
 				address = material.addressModes[sampler];
-				filter = material.filterModes[sampler] != kUnwrittenFilterMode ? material.filterModes[sampler] : technique.filterModes[sampler];
+				filter = material.filterModes[sampler] != kUnwrittenFilterMode ? material.filterModes[sampler] : techniqueModes[sampler];
 			} else if (ProjectedSlot(projected, noiseSlot, sampler) >= 0) {
 				address = 3;  // SetupGeometry: wrap, anisotropic (engine notes: samplers)
 				filter = 1;
@@ -1036,7 +1014,7 @@ namespace SceneRenderer::Draws
 		std::uint64_t value = Util::Fnv1a::kOffset;
 		const auto& blocks = pipelineBlocks[p];
 		value = Mix(value, lookups.sharedVersion);
-		value = Mix(value, tables.TechniqueOf(p).bindingVersion);
+		value = Mix(value, TechniqueOf(p));
 		value = Mix(value, Projected(p) ? 1u : 0u);
 		value = Mix(value, blocks.setIndex);
 		value = Mix(value, tables.pipelines[p].rasterFlags);

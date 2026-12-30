@@ -90,20 +90,6 @@ namespace SceneRenderer
 
 		inline constexpr auto kGrowColumn = [](auto& a_column, auto&&... a_initial) { a_column.emplace_back(a_initial...); };
 
-		/** @brief Bitwise, all that EvaluateTechnique reads except fog, which a row keeps from its making. */
-		inline bool SameTechniqueWitness(const TechniqueInputs& a_a, const TechniqueInputs& a_b)
-		{
-			auto same = [](const auto& a, const auto& b) { return std::memcmp(&a, &b, sizeof(a)) == 0; };
-			return same(a_a.highDetailRange, a_b.highDetailRange) && a_a.shadowMask == a_b.shadowMask && a_a.shadowMaskFilter == a_b.shadowMaskFilter &&
-			       a_a.shadowMaskSized == a_b.shadowMaskSized && same(a_a.shadowMaskInverseSize, a_b.shadowMaskInverseSize) && same(a_a.colourClamp, a_b.colourClamp);
-		}
-
-		inline bool SameTechniqueFloats(const TechniqueConstants& a_a, const TechniqueConstants& a_b) { return a_a.vs.SameBits(a_b.vs) && a_a.ps.SameBits(a_b.ps); }
-		inline bool SameTechniqueBindings(const TechniqueConstants& a_a, const TechniqueConstants& a_b)
-		{
-			return a_a.filterModes == a_b.filterModes && a_a.shadowMask == a_b.shadowMask && a_a.shadowMaskTexture == a_b.shadowMaskTexture;
-		}
-
 		// The columns the accumulate patch can change.
 		struct AccumulateSnapshot
 		{

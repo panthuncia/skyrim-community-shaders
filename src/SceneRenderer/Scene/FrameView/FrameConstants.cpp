@@ -24,7 +24,6 @@ namespace SceneRenderer::Scene
 		// The frame start's game half took it. A sample without a sun changes no lighting.
 		if (const GeometryPort::PipelineFrame& portFrame = *FrameGlobals::Current().pipeline; portFrame.sun)
 			GeometryPort::WriteFrameLighting(portFrame, frameCapture.lighting);
-		// The technique rows keep the fog they were made with, so the time of day versions none of them. No engine read.
 		if (const auto& inputs = FrameGlobals::Current().technique; inputs.fog)
 			WriteFrameFog(inputs, frameCapture.fog);
 	}

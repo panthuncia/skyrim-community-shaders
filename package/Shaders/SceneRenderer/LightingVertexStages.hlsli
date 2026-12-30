@@ -40,9 +40,7 @@ void DCLFRowStatics(uint4 a_rows)
 {
 	DCLFPipelineRowAddress = a_rows.xy;
 	DCLFMaterialRowAddress.ref = a_rows.zw;
-	DCLFPerTechniqueStatics();
 	DCLFPerMaterialStatics();
-	DCLFPerGeometryStatics();
 	DCLFPermutationStatics();
 }
 

@@ -34,9 +34,6 @@ namespace SceneRenderer
 
 	inline constexpr std::uint32_t kVSWorld = VSVariable("World");
 	inline constexpr std::uint32_t kVSPreviousWorld = VSVariable("PreviousWorld");
-	inline constexpr std::uint32_t kVSLandBlendParams = VSVariable("LandBlendParams");  // MTLand, per object
-	inline constexpr std::uint32_t kVSTreeParams = VSVariable("TreeParams");            // TreeAnim wind, per object
-	inline constexpr std::uint32_t kVSWindTimers = VSVariable("WindTimers");
 	inline constexpr std::uint32_t kVSTextureProj = VSVariable("TextureProj");          // ProjectedUV, per object
 	inline constexpr std::uint32_t kVSLeftEyeCenter = VSVariable("LeftEyeCenter");      // first PerMaterial VS variable
 	inline constexpr std::uint32_t kVSTexcoordOffset = VSVariable("TexcoordOffset");    // from the frame, because texture transforms patch the rows
@@ -70,24 +67,12 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kFrameLightingRegister = 13;
 	inline constexpr std::uint32_t kFrameLightingRows = 6;
 	using FrameLighting = std::array<float, kFrameLightingRows * 4>;
-	// Fog drifts with the time of day, so the vertex stage reads it from VS b13 (DCLFFrameFog). No Lighting stage reads PS FogColor's colour.
-	inline constexpr std::uint32_t kVSFrameFog[3] = { 13, 14, 15 };
+	// The vertex stage reads the fog from VS b13 (DCLFFrameFog).
 	inline constexpr std::uint32_t kFrameFogRegister = 13;
 	inline constexpr std::uint32_t kFrameFogRows = 3;
 	using FrameFog = std::array<float, kFrameFogRows * 4>;
-	/** @brief PerGeometry variables the bindless stages take from elsewhere or never read, packed as zero. SSRParams stays for its w. */
-	inline constexpr std::uint64_t kVSBindlessGeometryUnread = (1ull << kVSWorld) | (1ull << kVSPreviousWorld) | (1ull << kVSEyePosition) | (1ull << kVSLandBlendParams) |
-	                                                           (1ull << kVSTreeParams) | (1ull << kVSWindTimers) | (1ull << kVSTextureProj);
-	inline constexpr std::uint64_t kPSBindlessGeometryUnread = (1ull << 3) | (1ull << 4) | (1ull << 5) | (1ull << 6) | (1ull << 18) | (1ull << kPSMaterialData) |
-	                                                           (1ull << kPSEmitColor) | (7ull << kPSProjectedUVParams);
-
-	/** @brief Whether they agree in everything a DCLF_BINDLESS draw reads. */
-	bool SameBindlessGeometry(const GeometryConstants& a_a, const GeometryConstants& a_b);
-
 	/** @brief The fog as the engine's SetupTechnique makes it. The engine leaves FogFarColor's w as whatever was on its stack, so a_out keeps its own. */
 	void WriteFrameFog(const TechniqueInputs& a_inputs, FrameFog& a_out);
-	/** @brief A technique row keeps the fog it was made with. */
-	void KeepTechniqueFog(const TechniqueConstants& a_from, TechniqueConstants& a_to);
 
 	struct BindlessPlacement;
 	struct BindlessShading;
@@ -118,6 +103,24 @@ namespace SceneRenderer
 	};
 	static_assert(sizeof(ExtrasFrame) == 96);
 	inline constexpr std::size_t kExtrasFrameVertexBytes = offsetof(ExtrasFrame, projectedGlobals);
+	/** @brief What SetupTechnique and SetupGeometry give every pipeline alike. At VS b13, after the extras' rows. Mirrors DCLFFrameFog. */
+	struct LightingFrameVertex
+	{
+		float highDetailRange[4]{};  // its centre absolute
+		float worldMapOverlay[4]{};
+	};
+	/** @brief The same for the pixel stage, at PS b13 after the features' rows. Mirrors DCLFFrameLighting. */
+	struct LightingFramePixel
+	{
+		float ssrParams[4]{};         // xy: the smoothstep's edges
+		float shadowMaskOffset[4]{};  // xy: the mask's inverse size
+		float worldMapOverlay[4]{};
+		float fogColor[4]{};  // w: 1 / the frame buffer range
+	};
+	/** @brief Render thread. a_highDetailRange is the drawn tables', so the distant land is lowered under the loaded cells they hold. */
+	LightingFrameVertex SampleLightingFrameVertex(const std::array<float, 4>& a_highDetailRange);
+	LightingFramePixel SampleLightingFramePixel(const FrameFog& a_fog);
+
 	/** @brief Game side. */
 	void CaptureExtrasInputs(std::array<float, 2>& a_landBlend, std::array<float, 4>& a_projectedGlobals);
 	/** @brief Render thread. */

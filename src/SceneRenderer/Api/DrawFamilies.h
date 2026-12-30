@@ -142,7 +142,6 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief Draws a material port's keys with the main pipeline set.
 	 *
-	 * - rowBlocks: false leaves the technique and geometry blocks zero, because the variants read the frame and object instead.
 	 * - rootViewsForwardOnly: a category root's view, such as first person, draws these keys only when forward.
 	 * - records.alphaRefPassBits: pass bits whose keys keep the alpha threshold as reference whatever the alpha test.
 	 */
@@ -152,7 +151,6 @@ namespace SceneRenderer::Api
 		std::uint8_t shaderType = 0xFF;
 		std::string_view name, keyName, sourcePath;
 		ProgramBuild build = ProgramBuild::ForwardOrDecal;
-		bool rowBlocks = true;
 		bool rootViewsForwardOnly = false;
 		struct Records
 		{

@@ -18,7 +18,6 @@ namespace SceneRenderer::Extensions
 		std::uint32_t keyBit = 0;  // 0 for a Lighting key
 		std::uint32_t spareShift = 0;
 		std::uint8_t kind = 0;  // material kind of its keys' shader
-		bool rowBlocks = true;
 		bool depthSegment = true;     // false for ForwardOrDecal and DeferredRanges: no depth segment input or Z-prepass bucket
 		bool deferredRanges = false;  // drawn only by the deferred ranges, view bit kViewWater
 		bool rootViewsForwardOnly = false;

@@ -233,7 +233,6 @@ namespace SceneRenderer::Scene
 			.materialLog = tables.materialLog.End(),
 			.extrasLog = tables.extrasBlockLog.End(),
 			.versionCounter = tables.versionCounter,
-			.constantsStamp = tables.constantsStamp,
 			.familyStamps = tables.families.StampSum(),
 			.objects = tables.objects.size(),
 			.geometries = tables.geometries.size(),

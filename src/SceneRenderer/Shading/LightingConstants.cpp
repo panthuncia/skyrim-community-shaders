@@ -6,6 +6,7 @@
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
+#include "SceneRenderer/Shading/GeometryPort.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "ShaderCache.h"
@@ -84,20 +85,6 @@ namespace SceneRenderer
 		return a_pixel ? LightingPSPlaces(a_key.pixelDescriptor) : LightingVSPlaces();
 	}
 
-	bool SameBindlessGeometry(const GeometryConstants& a_a, const GeometryConstants& a_b)
-	{
-		for (std::uint32_t stage = 0; stage < 2; ++stage) {
-			const auto& layout = stage ? LightingPSLayout() : LightingVSLayout();
-			const std::uint64_t read = (stage ? kPSGroups[kPerGeometry] & ~kPSBindlessGeometryUnread : kVSGroups[kPerGeometry] & ~kVSBindlessGeometryUnread);
-			const auto& a = stage ? a_a.ps : a_a.vs;
-			const auto& b = stage ? a_b.ps : a_b.vs;
-			for (std::uint32_t v = 0; v < layout.count; ++v)
-				if (((read >> v) & 1) && std::memcmp(&a.floats[layout.offset[v]], &b.floats[layout.offset[v]], layout.size[v] * sizeof(float)) != 0)
-					return false;
-		}
-		return true;
-	}
-
 	void WriteFrameFog(const TechniqueInputs& a_inputs, FrameFog& a_out)
 	{
 		if (a_inputs.fogFar != 0.0f || a_inputs.fogNear != 0.0f) {
@@ -115,16 +102,6 @@ namespace SceneRenderer
 		std::ranges::copy(a_inputs.fogNearColor, &a_out[4]);
 		a_out[7] = a_inputs.invFrameBufferRange;
 		std::ranges::copy(a_inputs.fogFarColor, &a_out[8]);
-	}
-
-	void KeepTechniqueFog(const TechniqueConstants& a_from, TechniqueConstants& a_to)
-	{
-		const auto keep = [](const auto& a_layout, std::uint32_t a_variable, const auto& a_source, auto& a_target) {
-			std::copy_n(&a_source.floats[a_layout.offset[a_variable]], a_layout.size[a_variable], &a_target.floats[a_layout.offset[a_variable]]);
-		};
-		for (const std::uint32_t variable : kVSFrameFog)
-			keep(LightingVSLayout(), variable, a_from.vs, a_to.vs);
-		keep(LightingPSLayout(), kPSFogColor, a_from.ps, a_to.ps);
 	}
 
 	void CaptureExtrasInputs(std::array<float, 2>& a_landBlend, std::array<float, 4>& a_projectedGlobals)
@@ -152,6 +129,26 @@ namespace SceneRenderer
 		const auto& globals = FrameGlobals::Current();
 		std::ranges::copy(globals.landBlend, frame.landBlend);
 		std::memcpy(frame.projectedGlobals, globals.projectedGlobals.data(), sizeof(frame.projectedGlobals));
+		return frame;
+	}
+
+	LightingFrameVertex SampleLightingFrameVertex(const std::array<float, 4>& a_highDetailRange)
+	{
+		LightingFrameVertex frame;
+		std::ranges::copy(a_highDetailRange, frame.highDetailRange);
+		std::ranges::copy(FrameGlobals::Current().pipeline->worldMapVS, frame.worldMapOverlay);
+		return frame;
+	}
+
+	LightingFramePixel SampleLightingFramePixel(const FrameFog& a_fog)
+	{
+		LightingFramePixel frame;
+		const auto& globals = FrameGlobals::Current();
+		std::copy_n(globals.pipeline->ssrParams, 2, frame.ssrParams);
+		if (globals.technique.shadowMaskSized)
+			std::ranges::copy(globals.technique.shadowMaskInverseSize, frame.shadowMaskOffset);
+		std::ranges::copy(globals.pipeline->worldMapPS, frame.worldMapOverlay);
+		std::copy_n(&a_fog[4], 4, frame.fogColor);
 		return frame;
 	}
 

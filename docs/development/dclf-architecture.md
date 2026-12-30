@@ -577,15 +577,16 @@ Where each input comes from:
   (`Extensions::FeatureTextureRegister`). A register that is not listed falls through to the frame's record, where it is empty.
 
 Constants that no Lighting stage reads are not evaluated: `IBLParams`, `LODTexParams`, the snow masks, `SnowRimLightParameters`. Some of them drift
-with the time of day and would version every material in every frame. A technique row keeps its first fog for the same reason (`KeepTechniqueFog`).
+with the time of day and would version every material in every frame.
 
 ### Frame constants
 
-- **PerGeometry.** `GeometryPort` makes a pipeline's PerGeometry block from the frame's sample. Only the values that change per frame (sun, ambient)
-  are written again. A block is shared by every object of the pipeline, so whatever differs per object is in the object's rows.
+- **PerTechnique and PerGeometry.** The scene build of Lighting has neither block. What the engine writes there is the same for every pipeline, or
+  belongs to the object: the first is in the frame's rows below, the second in the object's rows. Only the menu's draws still evaluate the blocks.
 - **The frame's blocks** (`SupplyFixedBlocks`, `SceneRenderer/Render/Epochs/MainEpochs.cpp`): the PerFrame block from CS's frame camera, SharedData and
   the feature data from CS's state.
-- **The frame's lighting** (`DCLFFrameLighting`, PS b13) and **fog** (`DCLFFrameFog`, VS b13), written by each commit.
+- **The frame's lighting** (`DCLFFrameLighting`, PS b13) and **fog** (`DCLFFrameFog`, VS b13), written by each commit. The loaded land's range
+  (`HighDetailRange`) comes from the drawn publication, so the distant land is lowered exactly under the cells that publication holds.
 - **Frame data** (`Api::FrameData`): structured buffers whose contents a feature gives from the CPU.
 - **D3D12.** The frame record is also a constant buffer there, so the frame textures' heap indices are constants of the draw. Vulkan reads the record
   through its pushed address.
@@ -879,8 +880,8 @@ Face shapes are `BSDynamicTriShape`s: the engine's morph job writes their positi
 Object and terrain LOD are `Features/Lod`, tree LOD is `Features/TreeLod`. Classification reads the property's LOD flags, never names, because LOD generators
 name their files differently. LOD casts no shadow, the water reflection draws LOD only, and occlusion maps take no terrain LOD.
 
-Terrain LOD is lowered under the loaded cells whose land is drawn (`HighDetailRange`). That moves vertices, so both passes read one value, sampled at the frame's
-start. `Features/Lod/LodCovers.h` says what stands in for a cell's LOD, and when it hides.
+Terrain LOD is lowered under the loaded cells whose land is drawn (`HighDetailRange`). That moves vertices, so both passes read one value, the drawn
+publication's. `Features/Lod/LodCovers.h` says what stands in for a cell's LOD, and when it hides.
 
 #### Object LOD: segments
 

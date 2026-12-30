@@ -127,9 +127,9 @@ namespace SceneRenderer
 	static_assert(offsetof(MaterialRowHeader, textures) == 16 && offsetof(MaterialRowHeader, samplers) == 80 && offsetof(MaterialRowHeader, features) == 16 + 4 * 32 &&
 				  offsetof(MaterialRowHeader, featureFlags) == 216 && offsetof(MaterialRowHeader, heightBounds) == 224);
 	inline constexpr std::uint32_t kPipelineRowBytes = 2048;
+	// Zero up to the permutation block: the scene build of Lighting takes its technique and geometry values from the frame and the object.
 	inline constexpr std::uint32_t kPipelineRowTechniqueVS = 0, kPipelineRowTechniquePS = 256, kPipelineRowGeometryVS = 512, kPipelineRowGeometryPS = 768,
 								   kPipelineRowPermutation = 1280, kPipelineRowHeader = 1536;
-	inline constexpr std::uint32_t kPipelineRowTechniqueBytes = 256, kPipelineRowGeometryVSBytes = 256, kPipelineRowGeometryPSBytes = 512;
 	struct PipelineRowHeader
 	{
 		std::uint64_t reserved[6]{};

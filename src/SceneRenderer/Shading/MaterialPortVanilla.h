@@ -59,13 +59,17 @@ namespace SceneRenderer::MaterialPort
 	}
 
 	/** @brief The descriptor after SetupTechnique's remap (AE 107297): 0x12 -> 9 and 7 -> 0, each unless its byte is set. Idempotent. */
-	inline std::uint32_t TechniqueDescriptor(std::uint32_t a_pass, const VanillaFrame& a_frame)
+	inline std::uint32_t TechniqueDescriptor(std::uint32_t a_pass, std::uint8_t a_byte12, std::uint8_t a_byte7)
 	{
 		const std::uint32_t technique = a_pass & 0x3f000000u;
-		if (technique == 0x12000000u && !a_frame.techniqueByte12)
+		if (technique == 0x12000000u && !a_byte12)
 			return (a_pass & 0xc9ffffffu) | 0x9000000u;
-		if (technique == 0x7000000u && !a_frame.techniqueByte7)
+		if (technique == 0x7000000u && !a_byte7)
 			return a_pass & 0xc0ffffffu;
 		return a_pass;
+	}
+	inline std::uint32_t TechniqueDescriptor(std::uint32_t a_pass, const VanillaFrame& a_frame)
+	{
+		return TechniqueDescriptor(a_pass, a_frame.techniqueByte12, a_frame.techniqueByte7);
 	}
 }

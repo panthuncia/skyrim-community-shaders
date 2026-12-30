@@ -74,12 +74,6 @@ namespace SceneRenderer::GeometryPort
 		}
 	}
 
-	bool PipelineFrame::SamePipelineInputs(const PipelineFrame& a_other) const
-	{
-		return std::memcmp(ssrParams, a_other.ssrParams, sizeof(ssrParams)) == 0 && std::memcmp(worldMapVS, a_other.worldMapVS, sizeof(worldMapVS)) == 0 &&
-		       std::memcmp(worldMapPS, a_other.worldMapPS, sizeof(worldMapPS)) == 0;
-	}
-
 	PipelineFrame SamplePipelineFrame()
 	{
 		// SetupGeometry reads it through BSLight+0x48.
@@ -144,7 +138,7 @@ namespace SceneRenderer::GeometryPort
 		return frame;
 	}
 
-	bool PipelineGeometryConstants(std::uint32_t a_passDescriptor, const PipelineFrame& a_frame, GeometryConstants& a_out, bool a_forward)
+	bool PipelineGeometryConstants(std::uint32_t a_passDescriptor, const PipelineFrame& a_frame, GeometryConstants& a_out)
 	{
 		a_out.vs.Reset();
 		a_out.ps.Reset();
@@ -173,8 +167,6 @@ namespace SceneRenderer::GeometryPort
 		// For every pass. w is the object's specular LOD fade.
 		float* ssr = VariableAt(a_out.ps, psLayout, kPSSSRParams);
 		std::memcpy(ssr, a_frame.ssrParams, sizeof(a_frame.ssrParams));
-		if (a_forward)
-			ssr[2] = 1.0f;
 		return true;
 	}
 

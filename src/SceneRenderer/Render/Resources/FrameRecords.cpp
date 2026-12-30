@@ -149,10 +149,11 @@ namespace SceneRenderer::Draws
 		a_latched(a_target, viewBits, sizeof(viewBits), kViewBitsPixelFrameOffset);
 		const DecalFadeFrame decalFade = SampleDecalFadeFrame();
 		a_latched(a_target, &decalFade, sizeof(decalFade), kDecalFadePixelFrameOffset);
-		// The technique rows keep their fog.
 		a_latched(a_target, frameCapture.fog.data(), sizeof(FrameFog), FrameSlotOffset(false, kFrameFogRegister));
 		const ExtrasFrame extrasFrame = SampleExtrasFrame();
 		a_latched(a_target, &extrasFrame, kExtrasFrameVertexBytes, FrameSlotOffset(false, kFrameFogRegister) + sizeof(FrameFog));
+		const auto lightingVertex = SampleLightingFrameVertex(Scene::FrameView::Get().GetTables().techniqueFrame.highDetailRange);
+		a_latched(a_target, &lightingVertex, sizeof(lightingVertex), kLightingFrameVertexOffset);
 		a_latched(a_target, extrasFrame.projectedGlobals, sizeof(extrasFrame.projectedGlobals), kExtrasPixelFrameOffset);
 		// In ascending order, as FrameRowWrites lays them out.
 		for (const auto& row : Extensions::RegisteredFrameConstantRows()) {
@@ -163,6 +164,8 @@ namespace SceneRenderer::Draws
 				row.sample(value);
 			a_latched(a_target, value, sizeof(value), FrameConstantRowOffset(row.row));
 		}
+		const auto lightingPixel = SampleLightingFramePixel(frameCapture.fog);
+		a_latched(a_target, &lightingPixel, sizeof(lightingPixel), kLightingFramePixelOffset);
 		if (Api::PointLightsActive()) {
 			const auto& table = SamplePointLightTable();
 			a_latched(a_target, &table, sizeof(table), kSharedLightBlockOffset);
@@ -177,9 +180,11 @@ namespace SceneRenderer::Draws
 		a_add(a_context, sizeof(DecalFadeFrame), kDecalFadePixelFrameOffset);
 		a_add(a_context, sizeof(FrameFog), FrameSlotOffset(false, kFrameFogRegister));
 		a_add(a_context, kExtrasFrameVertexBytes, FrameSlotOffset(false, kFrameFogRegister) + sizeof(FrameFog));
+		a_add(a_context, sizeof(LightingFrameVertex), kLightingFrameVertexOffset);
 		a_add(a_context, sizeof(ExtrasFrame::projectedGlobals), kExtrasPixelFrameOffset);
 		for (const auto& row : Extensions::RegisteredFrameConstantRows())
 			a_add(a_context, sizeof(float[4]), FrameConstantRowOffset(row.row));
+		a_add(a_context, sizeof(LightingFramePixel), kLightingFramePixelOffset);
 		if (Api::PointLightsActive())
 			a_add(a_context, sizeof(GpuPointLightTable), kSharedLightBlockOffset);
 	}

@@ -345,57 +345,16 @@ namespace SceneRenderer::Scene
 		material = a_material;
 	}
 
-	std::uint32_t Coordinator::TechniqueRowFor(std::uint32_t a_passDescriptor)
+	void Coordinator::RefreshTechniqueFrame()
 	{
-		const std::uint32_t key = TechniqueKey(a_passDescriptor);
-		const auto [it, fresh] = tables.techniqueRow.try_emplace(key, static_cast<std::uint32_t>(tables.techniqueKeys.size()));
-		if (fresh) {
-			tables.techniqueKeys.push_back(key);
-			tables.techniqueConstants.emplace_back().passDescriptor = a_passDescriptor;
-			// Evaluated now so it is drawable with this publication.
-			EvaluateTechniqueRow(it->second);
-			tables.NoteConstantsWrite();
-		}
-		return it->second;
-	}
-
-	void Coordinator::RefreshTechniqueRows()
-	{
-		// While the witness holds every row is already this sample's. It moves with the loaded grid, the shadow mask target and the INI clamps.
-		const auto& g = FrameGlobals::Current();
-		const auto& vanilla = g.material.vanilla;
-		auto& w = techniqueWitness;
-		if (w.valid && w.byte12 == vanilla.techniqueByte12 && w.byte7 == vanilla.techniqueByte7 && SameTechniqueWitness(w.inputs, g.technique))
+		const auto& globals = FrameGlobals::Current();
+		const auto& vanilla = globals.material.vanilla;
+		const SceneTables::TechniqueFrame now{ .highDetailRange = globals.technique.highDetailRange, .shadowMaskFilter = globals.technique.shadowMaskFilter,
+			.byte12 = vanilla.techniqueByte12, .byte7 = vanilla.techniqueByte7 };
+		if (now == tables.techniqueFrame)
 			return;
-		w.inputs = g.technique;
-		w.byte12 = vanilla.techniqueByte12;
-		w.byte7 = vanilla.techniqueByte7;
-		w.valid = true;
-		for (std::uint32_t r = 0; r < tables.techniqueConstants.size(); ++r)
-			EvaluateTechniqueRow(r);
-	}
-
-	void Coordinator::EvaluateTechniqueRow(std::uint32_t a_row)
-	{
-		if (a_row >= tables.techniqueConstants.size())
-			return;
-		auto& row = tables.techniqueConstants[a_row];
-		const auto& inputs = FrameGlobals::Current().technique;
-		TechniqueConstants now;
-		EvaluateTechnique(row.passDescriptor, inputs, now);
-		// The row keeps the fog it was made with, so the time of day versions no row.
-		if (row.valid)
-			KeepTechniqueFog(row.value, now);
-		const bool floats = !row.valid || !SameTechniqueFloats(now, row.value);
-		const bool binding = !row.valid || !SameTechniqueBindings(now, row.value);
-		if (!floats && !binding)
-			return;
-		row.value = now;
-		if (floats)
-			row.constantsVersion = tables.NextVersion();
-		if (binding)
-			row.bindingVersion = tables.NextVersion();
-		row.valid = true;
-		tables.NoteConstantsWrite();
+		tables.techniqueFrame = now;
+		// Publishes it.
+		tables.NextVersion();
 	}
 }

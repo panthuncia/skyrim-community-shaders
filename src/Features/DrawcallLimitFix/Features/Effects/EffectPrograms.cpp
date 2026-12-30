@@ -25,7 +25,6 @@ namespace DCLF::Features::Effects
 			.keyName = "effect",
 			.sourcePath = "Data/Shaders/Effect.hlsl",
 			.build = Api::ProgramBuild::ForwardOrDecal,
-			.rowBlocks = false,
 			.rootViewsForwardOnly = true,
 			.records = { .suppressEmittance = kRecordEffectSuppressEmittance,
 				.alphaRefPassBits = EffectFlag::Blood },

@@ -59,7 +59,7 @@ namespace SceneRenderer::Draws
 		};
 		struct PipelineState
 		{
-			std::array<std::uint32_t, 7> key{};
+			std::array<std::uint32_t, 6> key{};
 			bool written = false;
 			bool shadowMask = false, shadowMaskSampler = false;  // t14, s14 given
 		};

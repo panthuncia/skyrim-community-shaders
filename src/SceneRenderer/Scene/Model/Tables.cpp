@@ -286,10 +286,6 @@ namespace SceneRenderer
 		shadowKeysUsed.clear();
 		for (auto& keys : occlusionKeysUsed)
 			keys.clear();
-		techniqueKeys.clear();
-		techniqueRow.clear();
-		techniqueConstants.clear();
-		NoteConstantsWrite();
 		NotePipelinesWrite();
 		rangeOrdinal.clear();
 		rangeCount = {};

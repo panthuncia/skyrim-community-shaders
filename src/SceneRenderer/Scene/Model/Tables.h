@@ -58,8 +58,15 @@ namespace SceneRenderer
 	{
 		// Moved by every write of the pipeline family, so the publication copies it only then.
 		std::uint64_t pipelinesStamp = 0;
-		// Moves with the constants. The publication copies them, and the set's readiness checks again, only then.
-		std::uint64_t constantsStamp = 0;
+		/** @brief The frame's technique inputs that belong to the published scene. */
+		struct TechniqueFrame
+		{
+			std::array<float, 4> highDetailRange{};  // TechniqueInputs::highDetailRange
+			std::uint32_t shadowMaskFilter = 0;
+			std::uint8_t byte12 = 0, byte7 = 0;  // of SetupTechnique's remap
+			std::uint32_t Remap(std::uint32_t a_pass) const { return MaterialPort::TechniqueDescriptor(a_pass, byte12, byte7); }
+			bool operator==(const TechniqueFrame&) const = default;
+		} techniqueFrame;
 		// Moves with every noted write but a move, so whoever only sizes or plans from the records can skip the rest.
 		std::uint64_t geometryShapes = 0;
 		std::array<std::uint32_t, Api::kFixedMainRanges> rangeCount{};
@@ -95,46 +102,16 @@ namespace SceneRenderer
 		std::vector<MaterialRecord> materials;
 		// New whenever the record is evaluated again with another result. Compared instead of the 2.3 KB record.
 		std::vector<std::uint32_t> materialVersion;
-		// MainBuild's kept bindings key on it. New when a pipeline's PerGeometry floats, or what its pairs read of it, change.
+		// MainBuild's kept rows and bindings key on it. New for every pipeline a slot is given.
 		std::vector<std::uint32_t> pipelineBindingVersion;  // parallel to pipelines
 		void NotePipelinesWrite() { ++pipelinesStamp; }
 		std::vector<ObjectAncestorValue> ancestorValue;  // parallel to objects
 		Extensions::TableFamilies families;
 		// kRangeChain and kRangeLod bits, 0 for the whole mesh.
 		std::vector<std::uint16_t> drawnRanges;        // parallel to objects
-		std::vector<std::uint32_t> pipelineTechnique;  // parallel to pipelines
-		// Packed into pipeline rows. A pipeline without them is not drawable.
-		struct PipelineConstantsRow
-		{
-			GeometryConstants constants{};
-			PipelineKey key{};  // what it was evaluated for
-			std::uint32_t binding = 0;
-			std::uint32_t version = 0;  // NextVersion
-			bool valid = false;
-		};
-		std::vector<PipelineConstantsRow> pipelineConstants;  // parallel to pipelines
-		struct TechniqueConstantsRow
-		{
-			TechniqueConstants value{};
-			std::uint32_t constantsVersion = 0, bindingVersion = 0;  // of the floats, and of the bindings (filter modes, the shadow mask)
-			std::uint32_t passDescriptor = 0;                        // the first of the row's key, to evaluate it again with
-			bool valid = false;
-		};
-		std::vector<TechniqueConstantsRow> techniqueConstants;  // parallel to techniqueKeys
-		void NoteConstantsWrite() { ++constantsStamp; }
-		bool PipelineConstantsCurrent(std::size_t a_pipeline) const
-		{
-			if (a_pipeline >= pipelineConstants.size() || a_pipeline >= pipelines.size() || a_pipeline >= pipelineBindingVersion.size())
-				return false;
-			const auto& row = pipelineConstants[a_pipeline];
-			return row.valid && row.key == pipelines[a_pipeline] && row.binding == pipelineBindingVersion[a_pipeline];
-		}
-		bool TechniqueConstantsValid(std::size_t a_pipeline) const
-		{
-			return a_pipeline < pipelineTechnique.size() && pipelineTechnique[a_pipeline] < techniqueConstants.size() &&
-			       techniqueConstants[pipelineTechnique[a_pipeline]].valid;
-		}
-		const TechniqueConstantsRow& TechniqueOf(std::size_t a_pipeline) const { return techniqueConstants[pipelineTechnique[a_pipeline]]; }
+		// The pass descriptor whose technique a pipeline takes. 0, the plain technique without a shadow mask, for a port that has none.
+		std::vector<std::uint32_t> pipelineTechniquePass;  // parallel to pipelines
+		bool PassShadowMask(std::size_t a_pipeline) const { return PassTakesShadowMask(pipelineTechniquePass[a_pipeline]); }
 		std::vector<PipelinePermutation> permutations;  // parallel to pipelines
 		std::vector<DrawSequence> draws;                // parallel to objects
 		// Each object's fixed slot in its main range, in the order the range's feature gives, or ~0u. The colour epoch writes its draw or a
@@ -253,10 +230,9 @@ namespace SceneRenderer
 		void PipelineColumns(F&& a_column)
 		{
 			a_column(pipelines);
-			a_column(pipelineTechnique);
+			a_column(pipelineTechniquePass);
 			a_column(permutations);
 			a_column(pipelineBindingVersion);
-			a_column(pipelineConstants);
 		}
 		template <class F>
 		void MaterialColumns(F&& a_column)
@@ -307,10 +283,6 @@ namespace SceneRenderer
 		{
 			return std::ranges::any_of(classMembers, [](const ClassMembers& a_members) { return !a_members.changes.empty(); });
 		}
-		// Shared by the pipelines of a technique. Never freed: there are a few dozen.
-		std::vector<std::uint32_t> techniqueKeys;
-		ankerl::unordered_dense::map<std::uint32_t, std::uint32_t> techniqueRow;
-		bool TechniqueShadowMask(std::size_t a_pipeline) const { return (techniqueKeys[pipelineTechnique[a_pipeline]] & 1u) != 0; }
 		/**
 		 * @brief The three shared tables keep their slots across frames. A slot lives while objects reference it, and the drain runs before the
 		 * loop, so no object of the frame points at a reused one. Only a slot in a used set has engine pointers that are safe to evaluate.

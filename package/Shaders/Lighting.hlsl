@@ -206,12 +206,7 @@ static row_major float4x4 ViewProj = FrameBuffer::CameraViewProj;
 static float3 BonesPivot = FrameBuffer::CameraPosAdjust.xyz;
 static float3 PreviousBonesPivot = FrameBuffer::CameraPreviousPosAdjust.xyz;
 #	else
-cbuffer PerTechnique : register(b0)
-{
-	float4 HighDetailRange : packoffset(c0);  // loaded cells center in xy, size in zw
-};
-
-// The frame's fog, in a block of its own so that no technique row changes with the time of day.
+// The frame's values, the same for every draw.
 cbuffer DCLFFrameFog : register(b13)
 {
 	float4 FogParam : packoffset(c0);
@@ -220,6 +215,9 @@ cbuffer DCLFFrameFog : register(b13)
 	// The extras' frame inputs (LightingConstants.h, ExtrasFrame): the land blend's position in xy, and the ProjectedUV projection's rows.
 	float4 DCLFExtrasLandBlend : packoffset(c3);
 	row_major float4x4 DCLFExtrasProjection : packoffset(c4);
+	// LightingFrameVertex (LightingConstants.h).
+	float4 HighDetailRange : packoffset(c8);  // loaded cells center in xy, absolute, size in zw
+	float4 WorldMapOverlayParameters : packoffset(c9);
 };
 
 cbuffer PerMaterial : register(b1)
@@ -227,13 +225,6 @@ cbuffer PerMaterial : register(b1)
 	float4 LeftEyeCenter : packoffset(c0);
 	float4 RightEyeCenter : packoffset(c1);
 	float4 TexcoordOffset : packoffset(c2);
-};
-
-cbuffer PerGeometry : register(b2)
-{
-	float4 EyePosition : packoffset(c6);
-	float IndexScale : packoffset(c13);
-	float4 WorldMapOverlayParameters : packoffset(c14);
 };
 
 #		if !defined(__spirv__)
@@ -361,7 +352,9 @@ VS_OUTPUT DCLFShade(VS_INPUT input)
 	}
 #	endif
 #	if defined(LODLANDNOISE) || defined(LODLANDSCAPE)
-#		if defined(DCLF_BINDLESS)
+#		if defined(WORLD_MAP) && defined(DCLF_BINDLESS)
+	// The world map has no loaded land to make room for.
+#		elif defined(DCLF_BINDLESS)
 	// DCLF keeps HighDetailRange's centre absolute, so the Z-prepass and the colour pass lower the same vertices.
 	inputPosition = LodLandscape::AdjustLodLandscapeVertexPositionMS(inputPosition, float4x4(World, float4(0, 0, 0, 1)), HighDetailRange - float4(BonesPivot.xy, 0, 0));
 #		else
@@ -883,13 +876,6 @@ Texture2D<float4> TexSkinExtraSampler : register(t71);
 Texture2D<float4> TexSkinWetnessSampler : register(t74);
 #	endif
 
-cbuffer PerTechnique : register(b0)
-{
-	float4 FogColor : packoffset(c0);           // Color in xyz, invFrameBufferRange in w
-	float4 ColourOutputClamp : packoffset(c1);  // fLightingOutputColourClampPostLit in x, fLightingOutputColourClampPostEnv in y, fLightingOutputColourClampPostSpec in z
-	float4 VPOSOffset : packoffset(c2);         // ???
-};
-
 cbuffer PerMaterial : register(b1)
 {
 	float4 LODTexParams : packoffset(c0);  // TerrainTexOffset in xy, LodBlendingEnabled in z
@@ -956,16 +942,6 @@ StructuredBuffer<DCLFMaterialObject> DCLFMaterialObjects : register(t28);
 #		define ProjectedGlintParameters DCLF_MATERIAL_OBJECT.GlintParameters
 #	endif
 
-cbuffer PerGeometry : register(b2)
-{
-	float4 ShadowLightMaskSelect : packoffset(c2);
-	float AlphaTestRef : packoffset(c4);
-	float4 SSRParams : packoffset(c7);
-	float4 WorldMapOverlayParametersPS : packoffset(c8);
-	float4 PointLightPosition[7] : packoffset(c15);  // point light radius in w
-	float4 PointLightColor[7] : packoffset(c22);
-	float2 NumLightNumShadowLight : packoffset(c29);
-};
 #endif  // !LIGHTING_ORG
 
 #ifdef PSHADER
@@ -982,6 +958,11 @@ cbuffer DCLFFrameLighting : register(b13)
 	uint4 DCLFViewBits : packoffset(c14);  // x: the view's bits (FrameSlots.h, kViewBitsPixelFrameOffset); 0 for the main view
 	// ProjectedUVParams3 (LightingConstants.h, ExtrasFrame): the two tilings, 0, the projected-normals switch.
 	float4 DCLFExtrasProjectedGlobals : packoffset(c16);
+	// LightingFramePixel (LightingConstants.h).
+	float4 SSRParams : packoffset(c22);   // the smoothstep's edges in xy
+	float4 VPOSOffset : packoffset(c23);  // the shadow mask's inverse size in xy
+	float4 WorldMapOverlayParametersPS : packoffset(c24);
+	float4 FogColor : packoffset(c25);  // color in xyz, invFrameBufferRange in w
 };
 
 // The object's row, written once a frame (Features/Fades' PixelRowsCS). A LOD cross-fade's copy (bit 30) takes the row's copy alpha.
@@ -2698,9 +2679,12 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	const DCLFPointLightSelection dclfPointLights = DCLFSelectPointLights(DCLFShadowLightMask(), DCLFPlacements[DCLFObjectIndex].Bound);
 	uint numLights = dclfPointLights.Count;
 	uint numShadowLights = dclfPointLights.ShadowCount;
-#	else
+#	elif defined(LIGHTING_ORG)
 	uint numLights = min(7, uint(NumLightNumShadowLight.x));
 	uint numShadowLights = min(4, uint(NumLightNumShadowLight.y));
+#	else
+	// Light Limit Fix's lists have them, and a LOD object has none.
+	const uint numShadowLights = 0;
 #	endif
 
 #	if defined(MODELSPACENORMALS) && !defined(SKINNED)
@@ -4688,7 +4672,11 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	normalAndSSR.z = 0.0;
 	normalAndSSR.w = DCLF_SSR_SPECULAR * smoothstep(SSRParams.x - 1e-5, SSRParams.y, normal.w);
 
+#		if defined(DCLF_BINDLESS)
+	const bool outputColorToAuxiliaryTarget = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::Forward) != 0;
+#		else
 	const bool outputColorToAuxiliaryTarget = SSRParams.z > 1e-5;
+#		endif
 	psout.NormalGlossiness = outputColorToAuxiliaryTarget ? psout.Diffuse : normalAndSSR;
 	psout.MotionVectors = outputColorToAuxiliaryTarget ? float4(1, 0, 0, 1) : float4(screenMotionVector, 0, 1);
 #	endif

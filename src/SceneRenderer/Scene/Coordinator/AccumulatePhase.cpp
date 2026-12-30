@@ -96,32 +96,6 @@ namespace SceneRenderer::Scene
 		}
 	}
 
-	void Coordinator::RefreshPipelineConstants()
-	{
-		// Without a sample yet the slot waits.
-		if (!scenePipelineFrame)
-			return;
-		const bool moved = pipelineConstantsFrame && !scenePipelineFrame->SamePipelineInputs(*pipelineConstantsFrame);
-		pipelineConstantsFrame = scenePipelineFrame;
-		bool wrote = false;
-		for (std::uint32_t p = 0; p < tables.pipelines.size(); ++p) {
-			const bool current = tables.PipelineConstantsCurrent(p);
-			if (current ? !moved : !tables.PipelineUsed(p))
-				continue;
-			const auto& key = tables.pipelines[p];
-			GeometryConstants constants{};
-			if (!GeometryPort::PipelineGeometryConstants(key.passDescriptor, *scenePipelineFrame, constants, RasterForward(key.rasterFlags)))
-				continue;
-			auto& row = tables.pipelineConstants[p];
-			if (current && SameBindlessGeometry(constants, row.constants))
-				continue;
-			row = { .constants = constants, .key = key, .binding = tables.pipelineBindingVersion[p], .version = tables.NextVersion(), .valid = true };
-			wrote = true;
-		}
-		if (wrote)
-			tables.NoteConstantsWrite();
-	}
-
 	template <class Result, class Evaluate>
 	void Coordinator::EvaluateJoins(std::size_t a_count, bool a_pool, std::vector<Result>& a_results, Evaluate&& a_evaluate)
 	{
@@ -351,9 +325,8 @@ namespace SceneRenderer::Scene
 		const std::uint32_t slot = AllocatePipelineSlot();
 		tables.pipelines[slot] = key;
 
-		// A port's key without technique rows holds the plain technique's, with no shadow mask.
 		const auto& rules = Extensions::PortRules(descriptors.port);
-		tables.pipelineTechnique[slot] = TechniqueRowFor(rules.techniqueRows ? descriptors.pass : 0u);
+		tables.pipelineTechniquePass[slot] = rules.techniqueRows ? descriptors.pass : 0u;
 
 		// Its pulled stages are compiled for them.
 		PipelinePermutation permutation;
@@ -371,6 +344,9 @@ namespace SceneRenderer::Scene
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>((key.rasterFlags & (kRasterEffect | kRasterParticleShader)) ?
 																				State::ExtraShaderDescriptors::SourceAlphaBlend :
 																				State::ExtraShaderDescriptors::HairNormalFlow);
+		// The engine's auxiliary-target switch, 1 in its blended draw: the shader marks the TAA mask.
+		if (!Extensions::FamilyRules(key.rasterFlags).kind && RasterForward(key.rasterFlags))
+			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::Forward);
 		tables.permutations[slot] = permutation;
 		tables.pipelineBindingVersion[slot] = tables.NextVersion();
 		return slot;
@@ -619,7 +595,6 @@ namespace SceneRenderer::Scene
 		// No event promises to lift the limits on a decal's ordered slots and the indirect draw's room.
 		switch (a_why) {
 		case WaitReason::Pipeline:
-		case WaitReason::Constants:
 			{
 				if (a_slot < tables.objects.size() && (tables.objects[a_slot].flags & kObjectNoBindings))
 					return false;

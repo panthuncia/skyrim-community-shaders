@@ -11,9 +11,7 @@ void DCLFSetRows(uint4 a_rows)
 // Before anything reads the rows' blocks (PulledSource.cpp).
 void DCLFRowStatics()
 {
-	DCLFPerTechniqueStatics();
 	DCLFPerMaterialStatics();
-	DCLFPerGeometryStatics();
 	DCLFPermutationStatics();
 	// A reflection face's draws share the main view's pipeline row.
 	if (DCLFViewBits.x & kDCLFViewReflection)
