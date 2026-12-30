@@ -557,7 +557,7 @@ namespace SceneRenderer
 			}
 			// D3D12 indexes device refs as uniform, since drivers wrap every non-uniform load in a slow loop. Pushed refs and backing slots are
 			// constants, and per-sequence refs come from the draw's sequence, so they are uniform while a wave's lanes are one draw's. Texture and
-			// sampler indices don't rely on that and keep NonUniformResourceIndex, and so do the material rows, which are in two buffers.
+			// sampler indices don't rely on that and keep NonUniformResourceIndex.
 			//
 			// NVIDIA's Effect, Water and Particle pixel stages shade every draw of a wave together (DCLF_UNKEYED_DRAWS), because its D3D12 driver
 			// compiles a stage inside the loop over a wave's draws to much slower code. Their refs are then not uniform, so they leave

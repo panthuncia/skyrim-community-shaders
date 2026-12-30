@@ -512,7 +512,7 @@ VS_OUTPUT DCLFRefractionVertex(uint index, uint a_instance)
 	const uint4 rows = DCLFSequenceRows(sequence);
 	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
 	DCLFPipelineRowAddress = rows.xy;
-	DCLFMaterialRowAddress.ref = rows.zw;
+	DCLFMaterialRowAddress = rows.zw;
 	DCLFDrawVertexLayout = DCLFPipelineVertexLayout();
 	DCLFStream first = DCLFSequenceStream(sequence, 0), second = DCLFSequenceStream(sequence, 1);
 	DCLFStreamsAt(index, first, second);

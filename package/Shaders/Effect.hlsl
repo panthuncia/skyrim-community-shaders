@@ -97,9 +97,6 @@ static const uint DCLFObjectIndex = EffectDraw.ObjectRows.z;
 #endif
 
 #include "Common/ColorManagement.hlsli"
-#if !defined(DCLF_UNKEYED_DRAWS)
-#	define DCLF_KEYED_MATERIAL_ROWS  // the pulled mains shade one draw of a wave at a time
-#endif
 #include "Common/DCLFObjects.hlsli"
 #include "Common/FrameBuffer.hlsli"
 #include "Common/GBuffer.hlsli"
@@ -132,7 +129,7 @@ void DCLFDrawStatics(DeviceRef a_sequence)
 	const uint4 rows = DCLFSequenceRows(a_sequence);
 	DCLFObjectWord = DCLFSequenceObjectWord(a_sequence);
 	DCLFPipelineRowAddress = rows.xy;
-	DCLFMaterialRowAddress.ref = rows.zw;
+	DCLFMaterialRowAddress = rows.zw;
 	DCLFPerMaterialStatics();
 	DCLFPerGeometryStatics();
 	Permutation::VertexShaderDescriptor = DCLFPermutationVertexDescriptor();

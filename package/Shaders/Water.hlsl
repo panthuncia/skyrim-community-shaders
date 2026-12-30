@@ -196,9 +196,6 @@ void WaterOrgPermutation()
 // values move every frame, so they come from the water material pool's row. ObjectUV and CellTexCoordOffset are computed here, as
 // Port::EvaluateObject does. The water frame row's camera values may be a frame old, so the camera comes from FrameBuffer.
 // The constants below must match Features/Water/Scene/WaterScene.h and Features/Water/Draw/WaterDraw.h.
-#		if !defined(DCLF_UNKEYED_DRAWS)
-#			define DCLF_KEYED_MATERIAL_ROWS  // the pulled mains shade one draw of a wave at a time
-#		endif
 #		include "Common/DCLFObjects.hlsli"
 
 // WaterScene::WaterMaterialRow: VS b1 c0-c5, PS b1 c0-c13, then the change of NormalsScroll0 and 1 a game second. Row 0 is none.
@@ -325,7 +322,7 @@ DeviceRef DCLFWaterSequence(uint a_instance)
 	const uint4 rows = DCLFSequenceRows(sequence);
 	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
 	DCLFPipelineRowAddress = rows.xy;
-	DCLFMaterialRowAddress.ref = rows.zw;
+	DCLFMaterialRowAddress = rows.zw;
 	DCLFWaterPermutation();
 	return sequence;
 }

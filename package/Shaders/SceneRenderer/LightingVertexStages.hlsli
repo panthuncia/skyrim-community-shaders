@@ -39,7 +39,7 @@ VS_INPUT DCLFPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
 void DCLFRowStatics(uint4 a_rows)
 {
 	DCLFPipelineRowAddress = a_rows.xy;
-	DCLFMaterialRowAddress.ref = a_rows.zw;
+	DCLFMaterialRowAddress = a_rows.zw;
 	DCLFPerMaterialStatics();
 	DCLFPermutationStatics();
 }

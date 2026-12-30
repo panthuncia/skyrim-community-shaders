@@ -18,7 +18,7 @@ DeviceRef DeviceRefFromVA(DeviceRef a_base, uint2 a_baseVA, uint2 a_va)
 }
 
 // D3D12 drivers compile a non-uniform buffer into a loop around every load. DCLF's refs are uniform within a draw, so its D3D12 builds define
-// DEVICE_REF_ASSUME_UNIFORM and mark the material rows' loads on their own (DCLFMaterialBuffer).
+// DEVICE_REF_ASSUME_UNIFORM.
 ByteAddressBuffer DeviceRefBuffer(DeviceRef a_ref)
 {
 #if defined(DEVICE_REF_ASSUME_UNIFORM)
