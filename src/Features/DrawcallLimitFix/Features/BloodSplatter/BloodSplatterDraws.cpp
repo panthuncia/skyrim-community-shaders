@@ -77,10 +77,9 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 		if (!UiTargets::With(false).sceneTarget)
 			::RenderGraph::Fatal("blood splatter", "the back buffer cannot be imported");
 		namespace RF = ::RenderGraph::Frame;
-		// A new swap chain image of the same format is the slot's next version and keeps the key. A revision that carries a new slot (another
-		// format, or a back buffer made again) registers the client again and waits for the UI stage's build, so a batch never meets a graph
-		// built for another target.
-		Family::DeclareDraws<Traits>(state.clients, Family::OnlyView::Only, client, RF::DependsOn(RF::Vars::DisplaySize(), RF::Vars::PresenterFormat(), RF::Vars::HdrEnabled()),
+		// A new swap chain image is the slot's next version and keeps the key. A revision that changes the target (HDR on or off) registers
+		// the client again and waits for the UI stage's build, so a batch never meets a graph built for another target.
+		Family::DeclareDraws<Traits>(state.clients, Family::OnlyView::Only, client, RF::DependsOn(RF::Vars::DisplaySize(), RF::Vars::HdrEnabled()),
 			[](const RF::Inputs& a_in) -> std::optional<Family::DrawTargets> { return Family::DrawTargets{ .colours = { UiTargets::Current(a_in).sceneTarget } }; });
 	}
 

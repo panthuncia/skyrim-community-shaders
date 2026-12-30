@@ -6,6 +6,7 @@
 #include "Snapshot/Publication.h"
 
 #include "../../Globals.h"
+#include "../../RenderGraph/Fatal.h"
 #include "../../RenderGraph/FrameClock.h"
 #include "../../RenderGraph/Mode.h"
 #include "../../RenderGraph/Native/Native.h"
@@ -233,10 +234,6 @@ static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid, bool a_opticalFlo
 	if (a_opticalFlow)
 		logger::info("[Streamline] hardware probe: DLSS-G-class GPU (VK_NV_optical_flow) {}{}", found ? "present" : "absent",
 			a_luid ? " on the native device's adapter" : "");
-	if (Switches::On("CS_FORCE_FSR_FG")) {
-		logger::info("[Streamline] CS_FORCE_FSR_FG=1: hardware probe reports no DLSS-G (FSR-FG path forced)");
-		found = false;
-	}
 	// The device is made with the same cap (NativeDevice.cpp).
 	if (const auto cap = Switches::Number("CS_ORG_VK_QUEUES"); a_luid && cap > 0)
 		hardware.graphicsQueues = std::min(hardware.graphicsQueues, static_cast<uint32_t>(cap));
@@ -245,7 +242,7 @@ static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid, bool a_opticalFlo
 
 bool Streamline::Initialize()
 {
-	// The graphics mode, since the device does not exist yet. On D3D12 everything runs but sl.fsr_g, which is Vulkan-only.
+	// The graphics mode, since the device does not exist yet.
 	const bool d3d12 = RenderGraph::Mode::NativeD3D12();
 
 	if (RenderDocLoaded()) {
@@ -467,17 +464,12 @@ void Streamline::SetNativeDevice(void* a_vkInstance, void* a_vkGetInstanceProcAd
 
 namespace StreamlineDetail
 {
-	sl::FrameToken* TokenForFrame(uint32_t a_frameId)
+	const sl::FrameToken& TokenOf(uint32_t a_frameId)
 	{
 		sl::FrameToken* token = nullptr;
-		if (g_sl.slGetNewFrameToken(token, &a_frameId) != sl::Result::eOk)
-			return nullptr;
-		return token;
-	}
-
-	sl::FrameToken* RenderFrameToken()
-	{
-		return TokenForFrame(g_sl.renderFrameId.load(std::memory_order_acquire));
+		if (g_sl.slGetNewFrameToken(token, &a_frameId) != sl::Result::eOk || !token)
+			RenderGraph::Fatal("Streamline", "it gave no frame token");
+		return *token;
 	}
 }  // namespace StreamlineDetail
 

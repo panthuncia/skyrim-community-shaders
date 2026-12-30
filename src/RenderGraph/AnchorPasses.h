@@ -142,7 +142,7 @@ namespace RenderGraph::AnchorPasses
 		}
 	};
 
-	/** @brief A fullscreen raster pass into one target or mip. */
+	/** @brief A fullscreen raster pass into one target or mip, or into the depth alone when no target is given. */
 	struct Draw
 	{
 		std::string name;  // the pass is "<prefix>.<name>"
@@ -153,7 +153,7 @@ namespace RenderGraph::AnchorPasses
 		std::optional<std::uint32_t> slice;  // the one slice of an array target (its first mip)
 		// SV_Target1 and up: whole textures, with the same load op.
 		std::vector<FrameAnchors::Texture> extraTargets;
-		// The render area. With width and height 0, the whole target or mip of the version each preparation binds.
+		// The render area. With width and height 0, the whole target, mip or depth of the version each preparation binds.
 		RasterProgram::Viewport viewport;
 		rhi::LoadOp load = rhi::LoadOp::Load;
 		std::array<float, 4> clear{};       // with LoadOp::Clear
@@ -161,9 +161,11 @@ namespace RenderGraph::AnchorPasses
 		// Gated apart from the passes that read what it writes, so its writes are not guaranteed in a run (org MayNotWrite). The alias
 		// planners then keep a resource it writes first out of shared memory. Leave it off when the readers are gated with it.
 		bool mayNotWrite = false;
-		// Loaded and stored. Read-only unless the program's depth state writes depth or stencil.
+		// Stored after the draw. Read-only unless the program's depth state writes depth or stencil.
 		FrameAnchors::Texture depth;
 		bool depthReadOnly = true;
+		rhi::LoadOp depthLoad = rhi::LoadOp::Load;
+		bool clearStencil = false;           // with a depthLoad of Clear
 		std::uint32_t stencilReference = 0;  // for the stencil test and REPLACE
 		// The four indirect words, in a buffer a GPU pass wrote. The gate can't close such a draw, since a kept recording draws again
 		// with the counts it finds. So write zero counts on a run without it.

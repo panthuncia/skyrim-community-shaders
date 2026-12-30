@@ -34,7 +34,7 @@ CS_GPU_LOAD_MS = "0"
 uncapped = true
 
 [saved_settings.Upscaling]
-reflexEnabled = false
+reflexLowLatencyMode = false
 frameRateLimitDivisor = 0
 vsync = false
 

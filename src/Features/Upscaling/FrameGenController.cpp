@@ -71,7 +71,7 @@ namespace FrameGen
 		const auto& presenter = NativePresenter::Get();
 		const auto surface = presenter.Surface();
 		json j;
-		j["setting"] = upscaling.settings.frameGeneration.Get();
+		j["setting"] = upscaling.settings.frameGeneration;
 		j["wanted"] = Name(DesiredMethod());
 		j["owner"] = Name(owner);
 		j["switching"] = phase == Phase::kTransitioning;

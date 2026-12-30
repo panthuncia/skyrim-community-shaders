@@ -3,8 +3,8 @@
 # back at 1. Time is stopped, so the shots of one quality compare across methods' passes and between builds.
 # Compose it: native-vulkan+upscale-quality, native-d3d12+upscale-quality.
 #
-# Read in the log after each quality change: the "[ORG] frame revision N: adopted" lines carry the variables (Setting.Upscaling.qualityMode,
-# RenderSize, UpscalerOptions) with "twins []", "staged builds 0" and "member stages [none]". No "[ORG] frame declaration:
+# Read in the log after each quality change: the "[ORG] frame revision N: adopted" lines carry the variables (RenderSize,
+# UpscalerOptions) with "twins []", "staged builds 0" and "member stages [none]". No "[ORG] frame declaration:
 # client ... registered" and no "[ORG] ImageSpace: ... are CS passes" line follows a quality change; they follow only the upscale steps.
 extends = ["base"]
 steps = """

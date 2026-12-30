@@ -64,19 +64,16 @@ public:
 
 	struct Settings
 	{
-		// The method, the quality and frame generation choose textures, clients and the render size: frame revision events.
-		CS::Setting<uint> upscaleMethod = (uint)UpscaleMethod::kFSR;
-		CS::Setting<uint> upscaleMethodNoDLSS = (uint)UpscaleMethod::kFSR;
-		CS::Setting<uint> qualityMode = 1;
+		// The method and the quality reach the frames through Vars::UpscalerOptionsVar, frame generation through Vars::PresentationConfig.
+		uint upscaleMethod = (uint)UpscaleMethod::kFSR;
+		uint upscaleMethodNoDLSS = (uint)UpscaleMethod::kFSR;
+		uint qualityMode = 1;
 		float sharpnessFSR = 0.0f;
-		// RCAS after DLSS adds a pass and a display-size texture.
+		// RCAS after DLSS adds a pass and a display-size texture, so it is a frame revision event of its own.
 		CS::Setting<bool> sharpnessEnabledDLSS = false;
 		float sharpnessDLSS = 0.0f;
 		// The DLSS model: 0 the default for the GPU and the quality mode, then presets J, K, L and M.
 		uint presetDLSS = 0;
-		bool reflexEnabled = false;
-		bool reflexBoost = false;
-		// Legacy fields kept for JSON backward compatibility.
 		bool reflexLowLatencyMode = false;
 		bool reflexLowLatencyBoost = false;
 		// Reflex paces from its own frame timing, or from the PCL markers with this on.
@@ -84,9 +81,9 @@ public:
 		// A cap of any rate through Reflex's limiter, beside frameRateLimitDivisor's fractions of the refresh rate.
 		bool reflexUseFPSLimit = false;
 		float reflexFPSLimit = 60.0f;
-		CS::Setting<bool> frameGeneration = false;
-		CS::Setting<uint> frameGenMethod = (uint)FrameGenMethod::kDLSSG;
-		CS::Setting<uint> frameGenMultiplier = 2;
+		bool frameGeneration = false;
+		uint frameGenMethod = (uint)FrameGenMethod::kDLSSG;
+		uint frameGenMultiplier = 2;
 		bool dlssgDynamic = false;
 		bool hardwareDefaultsApplied = false;
 
@@ -108,16 +105,11 @@ public:
 	// Runtime state
 	bool hardwareKnown = false;  // SetupResources ran: Streamline says what the adapter supports
 
-	/** @brief Returns whether the game window is minimized. */
-	static bool IsWindowMinimized();
-
-	static void NotifyWindowFocus(bool a_focused);        // WM_ACTIVATEAPP / WM_ACTIVATE
 	static void NotifyWindowModifying(bool a_modifying);  // WM_ENTERSIZEMOVE / WM_EXITSIZEMOVE
-	static void NotifyDisplayState(bool a_on);            // GUID_CONSOLE_DISPLAY_STATE
 
 	/**
 	* @brief Whether frame generation, the PCL markers and HDR's composite are suspended: the window is minimized, unfocused (unless
-	* CS_UPSCALE_UNFOCUSED=1), or being sized or moved. Once frames begin, this is LatchWindowState's answer for the frame.
+	* CS_UPSCALE_UNFOCUSED=1), or being sized or moved. LatchWindowState's answer for the frame.
 	*/
 	static bool IsWindowUnusable();
 
@@ -140,8 +132,6 @@ public:
 	static inline std::atomic<bool> s_windowModifying{ false };
 	static inline std::atomic<bool> s_windowUnusableLatched{ false };
 	static inline std::atomic<bool> s_upscalerSuspendedLatched{ false };
-	static inline std::atomic<bool> s_windowLatched{ false };  // LatchWindowState has run
-	static inline std::atomic<bool> s_displayOff{ false };
 
 	// Timing and scaling
 	double refreshRate = 0.0;
@@ -178,7 +168,8 @@ public:
 	void ConfigureTAA();
 	/** @brief The frame's render size and upscaler jitter. a_jitter comes in as the TAA jitter and leaves as the frame's. */
 	void ConfigureUpscaling(std::array<float, 2>& a_jitter);
-	void Upscale();
+	/** @brief Queues the frame's evaluate. False when the upscaler skips the frame. Render thread. */
+	bool Upscale();
 	/** @brief Frame generation is selected and its presenter's surface is ready for this frame's inputs. */
 	bool IsFrameGenerationActive() const;
 	/** @brief Frame generation is selected and can run, whether or not a presentation replacement is still in flight. */
@@ -223,12 +214,10 @@ public:
 	[[nodiscard]] uint32_t GetFixedDLSSGMultiplier() const;
 	/** @brief Shown frames per rendered frame, for a limiter: 1 while the presents carry no interpolation inputs (menus, load screens). */
 	[[nodiscard]] uint32_t GetFrameGenerationFactor() const;
-	HRESULT PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags,
-		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& a_present);
+	/** @brief Before each present: notes whether it carries interpolation inputs. Gives DLSS-G its passthrough tags where it does not. */
+	void NotePresentInputs();
 
 	void PostDisplay();
-	void PerformUpscaling();
-	void UpscaleDepth();
 	/** @brief The frame's jitter in UV of its render-size textures, as the depth upscale takes it off. Zero when the frame is not
 	 * upscaled. Render thread. */
 	[[nodiscard]] float2 RenderJitterUv() const;

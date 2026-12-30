@@ -432,19 +432,16 @@ struct IDXGISwapChain_Present
 		HRESULT retval;
 		{
 			ZoneScopedN("CS.Present.Chain");
+			globals::features::upscaling.NotePresentInputs();
 			retval = globals::features::hdrDisplay.HandleSwapChainPresent(
 				This,
 				SyncInterval,
 				Flags,
-				[&](IDXGISwapChain* swapChain, UINT syncInterval, UINT presentFlags) {
-					return globals::features::upscaling.PresentWithFrameGeneration(
-						swapChain, syncInterval, presentFlags,
-						[&](IDXGISwapChain* sc, UINT si, UINT f) {
-							// HDR Display's deferred composite ends the frame at its own present.
-							if (globals::features::hdrDisplay.IsPresentSuppressed())
-								return func(sc, si, f);
-							return frameEnd(sc, si, f, [](IDXGISwapChain* a_sc, UINT a_si, UINT a_f) { return func(a_sc, a_si, a_f); });
-						});
+				[&](IDXGISwapChain* sc, UINT si, UINT f) {
+					// HDR Display's deferred composite ends the frame at its own present.
+					if (globals::features::hdrDisplay.IsPresentSuppressed())
+						return func(sc, si, f);
+					return frameEnd(sc, si, f, [](IDXGISwapChain* a_sc, UINT a_si, UINT a_f) { return func(a_sc, a_si, a_f); });
 				},
 				frameEnd);
 		}
@@ -729,7 +726,7 @@ struct BSInputDeviceManager_PollInputDevices
 			const uint32_t reflexLimitUs = reflexHolds && renderedFpsLimit > 0.0 ?
 			                                   static_cast<uint32_t>(std::lround(1000000.0 / renderedFpsLimit)) :
 			                                   0u;
-			Streamline::GetSingleton()->UpdateReflex(wantReflex, wantReflex && upscaling.settings.reflexBoost, upscaling.settings.reflexUseMarkersToOptimize,
+			Streamline::GetSingleton()->UpdateReflex(wantReflex, wantReflex && upscaling.settings.reflexLowLatencyBoost, upscaling.settings.reflexUseMarkersToOptimize,
 				reflexLimitUs);
 			Streamline::GetSingleton()->SetPCLMarker(Streamline::PclMarker::SimulationStart);
 		}
@@ -845,40 +842,24 @@ namespace Hooks
 				return TRUE;
 			auto menu = globals::menu;
 			// Windows does not count a controller as input, so keep the screen on while the game has focus.
-			if (a_msg == WM_ACTIVATEAPP) {
+			if (a_msg == WM_ACTIVATEAPP)
 				(void)SetThreadExecutionState(a_wParam ? ES_CONTINUOUS | ES_DISPLAY_REQUIRED : ES_CONTINUOUS);
-				static const auto displayNotification = [&] {
-					static constexpr GUID kConsoleDisplayState{ 0x6fe69556, 0x704a, 0x47a0, { 0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47 } };
-					return RegisterPowerSettingNotification(a_hwnd, &kConsoleDisplayState, DEVICE_NOTIFY_WINDOW_HANDLE);
-				}();
-				(void)displayNotification;
-			}
-			if (a_msg == WM_POWERBROADCAST && a_wParam == PBT_POWERSETTINGCHANGE) {
-				const auto* setting = reinterpret_cast<const POWERBROADCAST_SETTING*>(a_lParam);
-				// 0: off, 1: on, 2: dimmed.
-				if (setting->DataLength >= sizeof(DWORD))
-					Upscaling::NotifyDisplayState(*reinterpret_cast<const DWORD*>(setting->Data) != 0);
-			}
 			if ((a_msg == WM_KILLFOCUS || a_msg == WM_SETFOCUS) && menu->initialized) {
 				menu->focusChanged = true;
 			}
 			// Only update atomics from the window thread; SL/FFX calls stay on the render thread.
-			const auto focus = [](bool a_focused) {
-				Upscaling::NotifyWindowFocus(a_focused);
-				Vram::BlockTrim::NotifyFocus(a_focused);
-			};
 			switch (a_msg) {
 			case WM_ACTIVATEAPP:
-				focus(a_wParam != FALSE);
+				Vram::BlockTrim::NotifyFocus(a_wParam != FALSE);
 				break;
 			case WM_ACTIVATE:
-				focus(LOWORD(a_wParam) != WA_INACTIVE);
+				Vram::BlockTrim::NotifyFocus(LOWORD(a_wParam) != WA_INACTIVE);
 				break;
 			case WM_SETFOCUS:
-				focus(true);
+				Vram::BlockTrim::NotifyFocus(true);
 				break;
 			case WM_KILLFOCUS:
-				focus(false);
+				Vram::BlockTrim::NotifyFocus(false);
 				break;
 			case WM_DISPLAYCHANGE:
 				// Windows' HDR switch sends it too.

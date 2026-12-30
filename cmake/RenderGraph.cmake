@@ -36,8 +36,8 @@ if(_cs_org_missing)
 endif()
 
 # PIX and Tracy GPU zones belong to the host. Streamline: CS owns slInit and the evaluates; the device comes up through
-# BasicRHI's Streamline support (DeviceCreateInfo::streamlineHost), on the fork's headers. BasicRHI's direct Streamline
-# calls resolve to CS's forwarders (Features/Upscaling/StreamlineImports.cpp).
+# BasicRHI's Streamline support (DeviceCreateInfo::streamlineHost), on the fork's headers and with the
+# functions of the module CS loaded.
 set(BASICRHI_ENABLE_D3D12 ${CS_ORG_D3D12} CACHE BOOL "" FORCE)
 set(BASICRHI_ENABLE_VULKAN ON CACHE BOOL "" FORCE)
 set(BASICRHI_ENABLE_STREAMLINE ON CACHE BOOL "" FORCE)

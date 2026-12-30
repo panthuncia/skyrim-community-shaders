@@ -44,7 +44,7 @@ frame_limit = 60
 
 [saved_settings.Upscaling]
 upscaleMethod = 1
-reflexEnabled = false
+reflexLowLatencyMode = false
 frameGeneration = false
 frameRateLimitDivisor = 0
 vsync = false

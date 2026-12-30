@@ -1,11 +1,9 @@
 #pragma once
 
-#include "Features/Upscaling/UpscalerMemory.h"
 #include "RenderGraph/Frame/PresentationConfig.h"
 
 #include <cstdint>
 #include <d3d11.h>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -71,27 +69,19 @@ public:
 		bool operator==(const Sizes&) const = default;
 	};
 
-	/** @brief Outcome of one regular upscaler evaluation. */
-	enum class EvaluationResult : uint8_t
-	{
-		kReady,
-		kSkipped,
-		kFailed,
-	};
-
-	/** @brief a_preset is Upscaling::Settings::presetDLSS. */
-	[[nodiscard]] EvaluationResult EvaluateDLSS(uint32_t a_qualityMode, uint32_t a_preset);
-	[[nodiscard]] EvaluationResult EvaluateXeSS(uint32_t a_qualityMode);
-	[[nodiscard]] EvaluationResult EvaluateFSR(uint32_t a_qualityMode, float a_sharpness);
+	/** @brief Queues the frame's evaluate. False when it has none. a_preset is Upscaling::Settings::presetDLSS. Render thread. */
+	[[nodiscard]] bool EvaluateDLSS(uint32_t a_qualityMode, uint32_t a_preset);
+	[[nodiscard]] bool EvaluateXeSS(uint32_t a_qualityMode);
+	[[nodiscard]] bool EvaluateFSR(uint32_t a_qualityMode, float a_sharpness);
 
 	/** @brief Render thread. The frame drew the world without its upscaler, so the next evaluate starts the upscaler's history again. */
 	static void NoteWorldWithoutUpscaler();
 
 	/**
-	 * @brief Render thread, each world render. Frees the memory of the upscalers other than a_running, the adopted revision's, once the GPU has
-	 * finished their last evaluate. The free runs on the submission thread. Frame generation keeps its own.
+	 * @brief Render thread, each world render. Frees DLSS's memory once the adopted revision does not run it and the GPU has finished its last
+	 * evaluate. The FSR and XeSS plugins have no call to free theirs. Frame generation keeps its own.
 	 */
-	static void FreeUnusedUpscalers(std::optional<UpscalerMemory::Kind> a_running);
+	static void FreeUnusedDLSS(bool a_running);
 
 	/** @brief Prepares FSR frame generation independently of the active upscaler. a_hudless: the frame's hudless colour was copied. */
 	void EvaluateFSRFrameGen(bool a_hudless);

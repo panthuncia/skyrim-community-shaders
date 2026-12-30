@@ -220,8 +220,7 @@ namespace RenderGraph::AnchorPasses
 
 		struct DrawBindings
 		{
-			org::DeclaredViewToken target;
-			std::vector<org::DeclaredViewToken> extraTargets;
+			std::vector<org::DeclaredViewToken> targets;  // the draw's target, then its extra ones; none for the depth alone
 			DeclaredBindings declared;
 			std::optional<org::DeclaredViewToken> depth;
 			std::optional<org::ResourceBindingToken> arguments;
@@ -235,7 +234,7 @@ namespace RenderGraph::AnchorPasses
 		};
 
 		/**
-		* @brief The render area as given, or the whole target or mip that the preparation binds. It ends where the smallest target ends, since a
+		* @brief The render area as given, or the whole target, mip or depth that the preparation binds. It ends where the smallest target ends, since a
 		* render-sized target can stand beside a screen-sized one. The viewport then stays unclipped, so the geometry lands where it would.
 		*/
 		DrawFrame DrawFrameOf(const std::shared_ptr<const Spec<Draw>>& a_spec, const org::PassPrepareContext& a_context)
@@ -243,7 +242,7 @@ namespace RenderGraph::AnchorPasses
 			const auto& draw = a_spec->step;
 			auto area = draw.viewport;
 			if (!area.width && !area.height) {
-				const auto size = draw.target.PreparedSize(a_context);
+				const auto size = (draw.target ? draw.target : draw.depth).PreparedSize(a_context);
 				const std::uint32_t mip = draw.mip == kAllMips ? 0u : draw.mip;
 				area.width = (std::max)(size.width >> mip, 1u);
 				area.height = (std::max)(size.height >> mip, 1u);
@@ -264,6 +263,12 @@ namespace RenderGraph::AnchorPasses
 			return frame;
 		}
 
+		/** @brief Whether the pass clears something, which it does on every run, even when the gate leaves the draw closed. */
+		bool Clears(const Draw& a_draw)
+		{
+			return a_draw.load == rhi::LoadOp::Clear || a_draw.depthLoad == rhi::LoadOp::Clear;
+		}
+
 		class FullscreenPass final : public org::TypedRenderGraphPass<FullscreenPass, DrawFrame, DrawBindings>
 		{
 		public:
@@ -273,23 +278,23 @@ namespace RenderGraph::AnchorPasses
 			DrawBindings Declare(org::PassBuilder& a_builder)
 			{
 				const auto& draw = spec->step;
-				// A clear writes the target on every run, even when the gate leaves the draw closed.
-				if (draw.mayNotWrite && draw.load != rhi::LoadOp::Clear)
+				if (draw.mayNotWrite && !Clears(draw))
 					a_builder.MayNotWrite();
-				auto view = draw.slice           ? a_builder.RenderTarget(org::Subresources(draw.target.Plain(), org::Mip(0, 1), org::Slice(*draw.slice, 1)), org::RtvView{ .slice = *draw.slice }).View() :
-				            draw.mip == kAllMips ? a_builder.RenderTarget(draw.target).View() :
-				            draw.target.Slot()   ? a_builder.RenderTarget(SlotOf(*draw.target.Slot(), draw.mip), org::RtvView{ .mip = draw.mip }).View() :
-				                                   a_builder.RenderTarget(MipOf(draw.target.Plain(), draw.mip), org::RtvView{ .mip = draw.mip }).View();
-				std::vector<org::DeclaredViewToken> extra;
+				std::vector<org::DeclaredViewToken> targets;
+				if (draw.target)
+					targets.push_back(draw.slice           ? a_builder.RenderTarget(org::Subresources(draw.target.Plain(), org::Mip(0, 1), org::Slice(*draw.slice, 1)), org::RtvView{ .slice = *draw.slice }).View() :
+									  draw.mip == kAllMips ? a_builder.RenderTarget(draw.target).View() :
+									  draw.target.Slot()   ? a_builder.RenderTarget(SlotOf(*draw.target.Slot(), draw.mip), org::RtvView{ .mip = draw.mip }).View() :
+															 a_builder.RenderTarget(MipOf(draw.target.Plain(), draw.mip), org::RtvView{ .mip = draw.mip }).View());
 				for (const auto& target : draw.extraTargets)
-					extra.push_back(a_builder.RenderTarget(target).View());
+					targets.push_back(a_builder.RenderTarget(target).View());
 				std::optional<org::DeclaredViewToken> depth;
 				if (draw.depth)
 					depth = draw.depthReadOnly ? a_builder.DepthRead(draw.depth).View() : a_builder.DepthReadWrite(draw.depth).View();
 				std::optional<org::ResourceBindingToken> arguments;
 				if (draw.arguments)
 					arguments = a_builder.IndirectArguments(draw.arguments);
-				return { view, std::move(extra), DeclareBindings(a_builder, draw.bindings, draw.table), depth, arguments };
+				return { std::move(targets), DeclareBindings(a_builder, draw.bindings, draw.table), depth, arguments };
 			}
 
 			void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(reinterpret_cast<std::uintptr_t>(spec.get())); }
@@ -306,7 +311,7 @@ namespace RenderGraph::AnchorPasses
 			static bool SkipsAtExecution(const DrawBindings&, const DrawFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
 				const auto& spec = *a_frame.spec;
-				return spec.step.gate && spec.gate && spec.step.load != rhi::LoadOp::Clear && !spec.gate->IsOpen(a_recording.Run(), *spec.step.gate);
+				return spec.step.gate && spec.gate && !Clears(spec.step) && !spec.gate->IsOpen(a_recording.Run(), *spec.step.gate);
 			}
 
 			static void Record(const DrawBindings& a_bindings, const DrawFrame& a_frame, org::PassRecordContext& a_recording)
@@ -317,12 +322,11 @@ namespace RenderGraph::AnchorPasses
 				const auto words = FillWords(draw.bindings, a_bindings.declared, spec.latch.get(), a_recording, table);
 				std::array<RasterProgram::Colour, 8> colours{};
 				std::size_t colourCount = 0;
-				colours[colourCount++] = { .view = &a_bindings.target, .load = draw.load, .clear = draw.clear };
-				for (const auto& extra : a_bindings.extraTargets)
-					colours[colourCount++] = { .view = &extra, .load = draw.load, .clear = draw.clear };
+				for (const auto& target : a_bindings.targets)
+					colours[colourCount++] = { .view = &target, .load = draw.load, .clear = draw.clear };
 				RasterProgram::Depth depth{};
 				if (a_bindings.depth)
-					depth = { .view = &*a_bindings.depth, .readOnly = draw.depthReadOnly, .load = rhi::LoadOp::Load };
+					depth = { .view = &*a_bindings.depth, .readOnly = draw.depthReadOnly, .load = draw.depthLoad, .clearStencil = draw.clearStencil };
 				RasterProgram::DrawDesc desc{ .colours = { colours.data(), colourCount },
 					.depth = a_bindings.depth ? &depth : nullptr,
 					.viewport = a_frame.viewport,
@@ -835,12 +839,12 @@ namespace RenderGraph::AnchorPasses
 
 	void Builder::Add(Draw a_draw)
 	{
-		if (!a_draw.program || !a_draw.target || std::ranges::any_of(a_draw.extraTargets, [](const auto& a_target) { return !a_target; }))
+		if (!a_draw.program || (!a_draw.target && (!a_draw.depth || !a_draw.extraTargets.empty())) || std::ranges::any_of(a_draw.extraTargets, [](const auto& a_target) { return !a_target; }))
 			return Fail(std::format("{}: a program or target is missing", a_draw.name));
 		if (static_cast<bool>(a_draw.depth) != a_draw.program->hasDepth)
 			return Fail(std::format("{}: {}", a_draw.name, a_draw.program->hasDepth ? "the program has a depth format and no depth target is given" : "a depth target is given and the program has no depth format"));
-		if (1 + a_draw.extraTargets.size() != a_draw.program->targetCount)
-			return Fail(std::format("{}: {} targets, the program has {}", a_draw.name, 1 + a_draw.extraTargets.size(), a_draw.program->targetCount));
+		if (const auto targets = (a_draw.target ? 1u : 0u) + a_draw.extraTargets.size(); targets != a_draw.program->targetCount)
+			return Fail(std::format("{}: {} targets, the program has {}", a_draw.name, targets, a_draw.program->targetCount));
 		if (!Check(a_draw.name, a_draw.bindings, a_draw.program->constantWords, a_draw.gate, a_draw.table))
 			return;
 		const std::string step = a_draw.name;
