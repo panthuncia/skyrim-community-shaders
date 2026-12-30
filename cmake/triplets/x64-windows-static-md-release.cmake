@@ -10,3 +10,8 @@ set(VCPKG_CHAINLOAD_TOOLCHAIN_FILE
 set(VCPKG_LOAD_VCVARS_ENV ON)
 # The compiler itself is already part of each package's hash.
 set(VCPKG_ENV_PASSTHROUGH_UNTRACKED CS_LLVM_DIR)
+
+if(PORT STREQUAL "directxtex")
+    # Clang's OpenMP runtime (libomp140.x86_64.dll) is not in the Visual C++ redistributable, so the plugin must not import it.
+    list(APPEND VCPKG_CMAKE_CONFIGURE_OPTIONS -DBC_USE_OPENMP=OFF)
+endif()
