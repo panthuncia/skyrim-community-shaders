@@ -16,13 +16,11 @@
 // Texture feedback would report fragments that end up hidden, because this stage tests depth after its alpha test.
 #	undef DCLF_TEX_FEEDBACK
 #endif
-// DrawLayout.h, kDrawPushBinding: the draw row's ref, the pass's phase and the colour program (0 base, 1 TruePBR). Nothing reads the
-// phase, since a phase-two draw's firstInstance already starts past phase one's instances.
+// DrawLayout.h, kDrawPushBinding: the draw row's ref and the colour program (0 base, 1 TruePBR).
 cbuffer DCLFGrassPush : register(b190)
 {
 	uint2 DCLFGrassDrawAddress : packoffset(c0.x);
-	uint DCLFGrassPhase : packoffset(c0.z);
-	uint DCLFGrassProgram : packoffset(c0.w);
+	uint DCLFGrassProgram : packoffset(c0.z);
 #if !defined(RENDER_DEPTH)
 	uint DCLFGrassIds : packoffset(c1.x);
 	uint DCLFGrassDepth : packoffset(c1.y);

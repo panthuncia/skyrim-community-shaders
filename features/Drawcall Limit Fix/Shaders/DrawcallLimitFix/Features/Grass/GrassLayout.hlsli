@@ -170,7 +170,6 @@ struct CullRow
 	uint flags SHARED_DEFAULT(0);
 	float occlusionDepthBias SHARED_DEFAULT(0.0f);  // separation behind an occluder, as a fraction of its view depth
 	float occlusionTightness SHARED_DEFAULT(1.0f);  // scales the occlusion sphere; below 1 culls more
-	uint pad[12] SHARED_DEFAULTS();
 };
 
 /** @brief GrassShared::WindFrame, which the cull applies to each instance's wave. */
@@ -209,7 +208,6 @@ struct DrawRow
 	// Where the displacement texture lies (GrassShared::CollisionConstants).
 	SHARED_FLOAT2(collisionOffset, 0.0f);
 	SHARED_UINT2(collisionOrigin, 0);
-	uint collisionPad[12] SHARED_DEFAULTS();
 	SHARED_DESCRIPTOR(wrapSampler);  // Skylighting's probe volume
 	uint pad SHARED_DEFAULT(0);
 	SHARED_BUFFER(light);
@@ -218,7 +216,7 @@ struct DrawRow
 	CullRow cull;
 	WindRow wind;
 };
-static const uint kRowGustTable = 416;
+static const uint kRowGustTable = 320;
 
 /**
  * @brief The draws buffer's start. ExecuteIndirect takes the phases' draw counts. A colour program's resolve draws nothing at 0 colourDraws.
@@ -229,18 +227,17 @@ struct DrawsHeader
 	uint phaseTwoDraws SHARED_DEFAULT(0);
 	uint colourDraws[2] SHARED_DEFAULTS();
 	uint retests SHARED_DEFAULT(0);
-	uint tested SHARED_DEFAULT(0);  // unused
 	uint phaseOneInstances SHARED_DEFAULT(0);
 	uint phaseTwoInstances SHARED_DEFAULT(0);
-	uint stats[8] SHARED_DEFAULTS();  // unused
+	uint pad SHARED_DEFAULT(0);
 };
 // The words that the shaders count in.
 static const uint kPhaseOneDraws = 0;
 static const uint kPhaseTwoDraws = 4;
 static const uint kColourDraws = 8;
 static const uint kRetests = 16;
-static const uint kPhaseOneInstances = 24;
-static const uint kPhaseTwoInstances = 28;
+static const uint kPhaseOneInstances = 20;
+static const uint kPhaseTwoInstances = 24;
 
 /**
  * @brief The instance word, then DrawIndexedInstanced arguments. D3D12 below Shader Model 6.8 writes the word into a push constant. Vulkan

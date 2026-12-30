@@ -298,7 +298,7 @@ namespace SceneRenderer::Draws
 			for (std::uint32_t program = 0; program < 2; ++program) {
 				commands.BindPipeline(program ? a_prepared.pipelines->colour2 : a_prepared.pipelines->colour);
 				// DCLFGrassPush in RunGrass.hlsl.
-				const std::uint32_t words[kDrawPushWords]{ a_prepared.row.viewSlot, a_prepared.row.byteOffset, 0u, program, a_recording.Index(a_bindings.ids),
+				const std::uint32_t words[kDrawPushWords]{ a_prepared.row.viewSlot, a_prepared.row.byteOffset, program, 0u, a_recording.Index(a_bindings.ids),
 					a_recording.Index(a_bindings.depth), draws.viewSlot, draws.byteOffset,
 					std::bit_cast<std::uint32_t>(1.0f / static_cast<float>(frame.width)), std::bit_cast<std::uint32_t>(1.0f / static_cast<float>(frame.height)),
 					std::bit_cast<std::uint32_t>(frame.minDepth), std::bit_cast<std::uint32_t>(frame.maxDepth), a_prepared.pipelines->frontCCW };

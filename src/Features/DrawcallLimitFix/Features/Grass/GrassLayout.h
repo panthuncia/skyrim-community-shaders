@@ -20,8 +20,8 @@ namespace DCLF::GrassInstances
 #include "../../../../../features/Drawcall Limit Fix/Shaders/DrawcallLimitFix/Features/Grass/GrassLayout.hlsli"
 
 	static_assert(sizeof(ShapeRow) == 32 && sizeof(MeshRow) == 48 && sizeof(BucketRow) == 192 && sizeof(TextureRow) == 32 && sizeof(BucketEntry) == 288);
-	static_assert(sizeof(InstanceFrame) == 12 && sizeof(InstanceLight) == 32 && sizeof(CullRow) == 128 && sizeof(WindRow) == 320 && sizeof(DrawRow) == 704);
-	static_assert(sizeof(DrawsHeader) == 64 && sizeof(DrawArgs) == 24 && kDrawsBytes == 172096);
+	static_assert(sizeof(InstanceFrame) == 12 && sizeof(InstanceLight) == 32 && sizeof(CullRow) == 80 && sizeof(WindRow) == 320 && sizeof(DrawRow) == 608);
+	static_assert(sizeof(DrawsHeader) == 32 && sizeof(DrawArgs) == 24 && kDrawsBytes == 172064);
 	static_assert(offsetof(BucketRow, mesh) == kBucketMesh && offsetof(BucketRow, visibleBase) == kBucketVisibleBase && offsetof(BucketRow, canopyHeight) == kBucketCanopyHeight &&
 				  offsetof(BucketEntry, textures) == kBucketTextures && offsetof(InstanceFrame, light) == kFrameLight && offsetof(DrawRow, wind) + offsetof(WindConstants, gustTable) == kRowGustTable);
 	static_assert(offsetof(DrawsHeader, phaseOneDraws) == kPhaseOneDraws && offsetof(DrawsHeader, phaseTwoDraws) == kPhaseTwoDraws && offsetof(DrawsHeader, colourDraws) == kColourDraws &&
