@@ -1,6 +1,5 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
-#include "SceneRenderer/Render/Dropped.h"
 
 namespace SceneRenderer
 {
@@ -35,133 +34,117 @@ namespace SceneRenderer
 		impl->PostInput(*this);
 	}
 
-	void DrawPipelines::Impl::Lane::Refraction::Reset()
+	DrawPipelines::Impl::PipelineSpec DrawPipelines::Impl::RefractionSpec(const RE::BSShader& a_utility, const OwnKey& a_key, DXGI_FORMAT a_depthFormat, bool a_frontCCW) const
 	{
-		built = {};
-		slot = {};
-		requested = false;
-		failed = false;
-		format = DXGI_FORMAT_UNKNOWN;
-		++generation;
-	}
-
-	void DrawPipelines::Impl::TryRequestRefraction()
-	{
-		TryRequestRefraction(lane.refraction, false);
-		// It shares the triangles' inputs and program. The manifest doesn't list it.
-		if (lane.refraction.built)
-			TryRequestRefraction(lane.refractionLines, true);
-	}
-
-	void DrawPipelines::Impl::TryRequestRefraction(Lane::Refraction& a_entry, bool a_lines)
-	{
-		auto& r = a_entry;
-		if ((!r.used && (a_lines || !precompile.refraction)) || r.requested || r.built || r.failed)
-			return;
-		const auto* input = lane.input.get();
-		if (!input || !input->refractionUtility || input->refractionFormat == DXGI_FORMAT_UNKNOWN || input->targets.depth == DXGI_FORMAT_UNKNOWN || !input->frontCCW ||
-			!shadowLayout)
-			return;
-		ProgramFailure programFailed;
-		const auto program = ShaderPrograms::Get().Find(ProgramId::Shadow(kRefractionTechnique), *input->refractionUtility, &programFailed);
-		if (programFailed.failed) {
-			if (!r.used)
-				return ForgetStartupRefraction(ProgramFailureReason(programFailed));
-			FailProgram(programFailed);
-		}
-		if (!program)
-			return;
-		const DXGI_FORMAT format = input->refractionFormat, depthFormat = input->targets.depth;
-		const std::uint8_t writeMask = input->refractionWriteMask;
-		const bool frontCCW = *input->frontCCW;
-		auto manifestIdentity = RefractionManifestIdentity(format, depthFormat, writeMask, frontCCW);
-		const std::string id = a_lines ? "dclf.refraction.lines" : "dclf.refraction";
-		const auto build = [device = device, layout = ShadowLayout(), format, depthFormat, writeMask, frontCCW, a_lines](const ProgramList& a_programs) {
+		const bool lines = a_key.which != 0;
+		PipelineSpec spec;
+		// Line lists' is not listed.
+		if (!lines)
+			spec.line = { std::string(kRefractionPipelineTag), RefractionManifestIdentity(a_key.format, a_depthFormat, static_cast<std::uint8_t>(a_key.writeMask), a_frontCCW) };
+		spec.id = lines ? "dclf.refraction.lines" : "dclf.refraction";
+		spec.what = fmt::format("refraction{}, normals format {}, depth format {}, write mask {:X}", lines ? " of line lists" : "", static_cast<int>(a_key.format),
+			static_cast<int>(a_depthFormat), a_key.writeMask);
+		spec.shader = &a_utility;
+		spec.programs = { ProgramId::Shadow(kRefractionTechnique) };
+		spec.build = [device = device, layout = ShadowLayout(), format = a_key.format, a_depthFormat, writeMask = static_cast<std::uint8_t>(a_key.writeMask), a_frontCCW,
+						 lines](const ProgramList& a_programs) {
 			const auto own = a_programs.front()->ForBuild();
-			return BuildRefraction(device, layout, own, format, depthFormat, writeMask, frontCCW, a_lines);
+			return BuildRefraction(device, layout, own, format, a_depthFormat, writeMask, a_frontCCW, lines);
 		};
-		const ProgramList programs{ program };
-		auto live = MakeLive(id, *input->refractionUtility, { ProgramId::Shadow(kRefractionTechnique) }, programs, build);
-		r.requested = true;
-		r.format = format;
-		RequestBuild([build, programs] { return build(programs); },
-			[completions = completions, a_lines, generation = r.generation, format, live = std::move(live), manifestIdentity = std::move(manifestIdentity)](Artifact a_artifact) {
-				if (!a_lines)
-					NoteBuild(a_artifact, std::string(kRefractionPipelineTag), manifestIdentity);
-				completions->refraction.Push({ a_lines, generation, format, a_artifact, live });
-				WakePipelineLane();
-			});
-		if (!precompile.refraction && !a_lines && r.warmedFormat != format)
-			logger::warn("[DCLF] on-demand pipeline build: refraction, normals format {}, depth format {}, write mask {:X}", static_cast<int>(format),
-				static_cast<int>(depthFormat), writeMask);
+		return spec;
 	}
 
-	void DrawPipelines::Impl::TryRequestForward(const ForwardPipelineKey& a_key)
+	DrawPipelines::Impl::PipelineSpec DrawPipelines::Impl::ForwardSpec(const RE::BSShader& a_source, const ForwardPipelineKey& a_key, const ForwardTargets& a_targets,
+		bool a_frontCCW) const
 	{
-		auto& f = lane.forward;
-		if (f.entries.contains(a_key))
-			return;  // requested, or failed for good
-		if (!f.used.contains(a_key) && !precompile.forward.keys.contains(a_key))
-			return;  // parked before its last user left
 		const auto family = ForwardFamilyOf(a_key.flags);
 		const bool familyKey = family != Api::DrawFamily::Count;
-		const auto d = static_cast<std::size_t>(family);
 		const auto view = Extensions::ForwardKeyView(a_key.flags);
-		const bool cullBack = view != Api::kNoViewSet && Extensions::ViewEntryOf(view).keys.cullBackFaces;
-		const auto* input = lane.input.get();
-		auto* const source = familyKey ? lane.drawFamilySource[d] : input ? input->lighting :
-		                                                                    nullptr;
-		const ForwardTargets* keyTargets = input && view != Api::kNoViewSet ? &input->viewTargets[view.index] : nullptr;
-		if (!input || !keyTargets || keyTargets->colour == DXGI_FORMAT_UNKNOWN || keyTargets->depth == DXGI_FORMAT_UNKNOWN || !input->frontCCW ||
-			!source || !zLayout) {
-			f.blocked.push_back(a_key);
-			return;
-		}
-		ProgramFailure programFailed;
-		const std::uint32_t pixelView = Extensions::ViewEntryOf(view).keys.pixelDefine.empty() ? 0u : view.index + 1u;
-		const auto programId = familyKey ? ProgramId::DrawFamilyForward(family) :
-		                                   ProgramId::Forward({ a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.runtimeVertex, a_key.runtimePixel, 0, pixelView });
-		const auto program = ShaderPrograms::Get().Find(programId, *source, &programFailed);
-		auto manifestIdentity = ForwardManifestIdentity(a_key, *keyTargets, *input->frontCCW);
-		if (programFailed.failed) {
-			if (StartupOnly(a_key))
-				return ForgetStartupKey(a_key, ProgramFailureReason(programFailed));
-			FailProgram(programFailed);
-		}
-		if (!program) {
-			f.programWaiters[programId].push_back(a_key);
-			return;
-		}
-		const ForwardTargets forwardTargets = *keyTargets;
-		const auto cull = (a_key.flags & ForwardPipelineKey::kForwardTwoSided) ? rhi::CullMode::None : cullBack ? rhi::CullMode::Back :
-		                                                                                                          rhi::CullMode::Front;
-		const std::string id = familyKey ? fmt::format("dclf.forward.{}", Extensions::DrawFamilyOf(family).program.keyName) :
-		                                   fmt::format("dclf.forward.{:08X}.{:08X}.{:X}.{:08X}.{:08X}", a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.flags, a_key.runtimeVertex,
-											   a_key.runtimePixel);
-		const auto build = [device = device, zLayout = zLayout->GetHandle(), forwardTargets, cull, frontCCW = *input->frontCCW,
-							   lines = (a_key.flags & ForwardPipelineKey::kForwardLines) != 0](const ProgramList& a_programs) {
+		const auto& viewKeys = Extensions::ViewEntryOf(view).keys;
+		PipelineSpec spec;
+		spec.line = { std::string(kForwardPipelineTag), ForwardManifestIdentity(a_key, a_targets, a_frontCCW) };
+		spec.id = familyKey ? fmt::format("dclf.forward.{}", Extensions::DrawFamilyOf(family).program.keyName) :
+		                      fmt::format("dclf.forward.{:08X}.{:08X}.{:X}.{:08X}.{:08X}", a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.flags, a_key.runtimeVertex,
+								  a_key.runtimePixel);
+		spec.what = fmt::format("{} runtime VS {:08X} PS {:08X}, colour {} colour 2 {} depth {}", DescribeKey(a_key), a_key.runtimeVertex, a_key.runtimePixel,
+			static_cast<int>(a_targets.colour), static_cast<int>(a_targets.colour2), static_cast<int>(a_targets.depth));
+		spec.shader = &a_source;
+		const std::uint32_t pixelView = viewKeys.pixelDefine.empty() ? 0u : view.index + 1u;
+		spec.programs = { familyKey ? ProgramId::DrawFamilyForward(family) :
+									  ProgramId::Forward({ a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.runtimeVertex, a_key.runtimePixel, 0, pixelView }) };
+		const auto cull = (a_key.flags & ForwardPipelineKey::kForwardTwoSided) ? rhi::CullMode::None : viewKeys.cullBackFaces ? rhi::CullMode::Back :
+		                                                                                                                        rhi::CullMode::Front;
+		spec.build = [device = device, zLayout = zLayout->GetHandle(), a_targets, cull, a_frontCCW, lines = (a_key.flags & ForwardPipelineKey::kForwardLines) != 0](
+						 const ProgramList& a_programs) {
 			const auto own = a_programs.front()->ForBuild();
-			return BuildForward(device, zLayout, own, forwardTargets, cull, frontCCW, lines);
+			return BuildForward(device, zLayout, own, a_targets, cull, a_frontCCW, lines);
 		};
-		const RE::BSShader* shader = source;
-		const ProgramList programs{ program };
-		auto live = MakeLive(id, *shader, { programId }, programs, build);
-		f.entries.try_emplace(a_key).first->second.requested = true;
-		// Listed in the manifest, and queued, as the shadow set's keys.
-		std::shared_ptr<BackgroundBuild> background;
-		if (precompile.forward.keys.contains(a_key) && !precompile.forward.playAsked.contains(a_key))
-			background = precompile.forward.Background(a_key);
-		RequestBuild([build, programs] { return build(programs); },
-			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity)](Artifact a_artifact) {
-				NoteBuild(a_artifact, std::string(kForwardPipelineTag), manifestIdentity);
-				completions->forward.Push({ key, a_artifact, live });
-				WakePipelineLane();
-			},
-			std::move(background));
-		lane.dirty |= !StartupOnly(a_key);  // the catalog says that its program is in
-		if (!precompile.forward.keys.contains(a_key) && !f.warmed.contains(a_key))
-			logger::warn("[DCLF] on-demand pipeline build: {} runtime VS {:08X} PS {:08X}, colour {} colour 2 {} depth {}", DescribeKey(a_key), a_key.runtimeVertex,
-				a_key.runtimePixel, static_cast<int>(forwardTargets.colour), static_cast<int>(forwardTargets.colour2), static_cast<int>(forwardTargets.depth));
+		return spec;
+	}
+
+	DrawPipelines::Impl::Counters* DrawPipelines::Impl::KindCounters(const OwnKey& a_key)
+	{
+		switch (a_key.kind) {
+		case OwnKey::Kind::Forward:
+			return &lane.own.forwardCounters;
+		case OwnKey::Kind::DrawFamily:
+			return &lane.own.familyCounters[a_key.which];
+		default:
+			return nullptr;
+		}
+	}
+
+	void DrawPipelines::Impl::TryRequestOwn(const OwnKey& a_key)
+	{
+		auto& own = lane.own;
+		// A parked key may have lost its last user.
+		if (own.entries.contains(a_key) || !own.used.contains(a_key))
+			return;
+		auto spec = [&]() -> std::optional<PipelineSpec> {
+			const auto* input = lane.input.get();
+			if (!input || !input->frontCCW || !zLayout || !shadowLayout)
+				return std::nullopt;
+			const bool mainTargets = input->targets.colorCount != 0 && input->targets.depth != DXGI_FORMAT_UNKNOWN;
+			switch (a_key.kind) {
+			case OwnKey::Kind::Forward:
+				{
+					const auto family = ForwardFamilyOf(a_key.forward.flags);
+					const auto* source = family != Api::DrawFamily::Count ? lane.drawFamilySource[static_cast<std::size_t>(family)] : input->lighting;
+					const auto view = Extensions::ForwardKeyView(a_key.forward.flags);
+					if (!source || view == Api::kNoViewSet)
+						return std::nullopt;
+					const auto& targets = input->viewTargets[view.index];
+					if (targets.colour == DXGI_FORMAT_UNKNOWN || targets.depth == DXGI_FORMAT_UNKNOWN)
+						return std::nullopt;
+					return ForwardSpec(*source, a_key.forward, targets, *input->frontCCW);
+				}
+			case OwnKey::Kind::DrawFamily:
+				{
+					const auto* source = lane.drawFamilySource[a_key.which];
+					if (!source || !mainTargets || !input->states)
+						return std::nullopt;
+					return FamilySpec(*input, *source, static_cast<Api::DrawFamily>(a_key.which));
+				}
+			default:
+				if (!input->refractionUtility || !mainTargets)
+					return std::nullopt;
+				return RefractionSpec(*input->refractionUtility, a_key, input->targets.depth, *input->frontCCW);
+			}
+		}();
+		if (!spec) {
+			own.blocked.push_back(a_key);
+			return;
+		}
+		Request(own, a_key, std::move(*spec), completions->own);
+	}
+
+	void DrawPipelines::Impl::AdmitOwn()
+	{
+		AdmitFinished(lane.own, completions->own, [&](const OwnKey&, OwnEntry& a_entry, const Done<OwnKey>& a_build) {
+			a_entry.built = a_build.artifact.payload;
+			a_entry.slot = RegisterLive(a_build.live, a_entry.built);
+			++lane.versions.serial;
+		});
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildRefraction(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, const ShaderProgram& a_program,

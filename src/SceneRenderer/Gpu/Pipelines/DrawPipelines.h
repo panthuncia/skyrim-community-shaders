@@ -313,10 +313,9 @@ namespace SceneRenderer
 		struct ForwardEntry
 		{
 			std::shared_ptr<const void> pipeline;  // an rhi::PipelinePtr
-			bool program = false;
-			bool failed = false;  // for good
+			bool failed = false;                   // for good
 		};
-		ankerl::unordered_dense::map<ForwardPipelineKey, ForwardEntry, ForwardPipelineKeyHash> forwardEntries;
+		ankerl::unordered_dense::map<ForwardPipelineKey, ForwardEntry, ForwardPipelineKeyHash> forwardEntries;  // the keys whose programs are made, and the failed ones
 		std::array<ForwardTargets, Api::kMaxViewSets> viewTargets{};
 
 		const Entry* Find(const PipelineKey& a_key) const
@@ -358,9 +357,8 @@ namespace SceneRenderer
 			std::array<Kind, kDrawFamilyLanes> drawFamilies{};
 			std::array<Kind, Extensions::kProgramFamilies> families{};  // also in main
 			std::uint32_t resident = 0;                                 // main pipelines the scene holds
-			// Unfinished builds of every kind.
+			// Without the builds that only warm the caches.
 			std::uint32_t buildsInFlight = 0;
-			// Finished builds, without the startup step's.
 			std::uint32_t playBuildsFinished = 0;
 			// Keys the scene waited for during play.
 			std::uint32_t waits = 0;
@@ -387,7 +385,7 @@ namespace SceneRenderer
 		void PostUsedForwardKeys(Api::ViewSetId a_view, bool a_faces, std::vector<ForwardPipelineKey> a_keys);
 		/** @brief Any thread. Whether the scene uses a draw family's Z-prepass and colour pipelines. */
 		void UseFamily(Api::DrawFamily a_family, bool a_used);
-		/** @brief Any thread. Builds a key ahead of its use, to warm the driver's caches. Dropped unless the scene uses the key by then. */
+		/** @brief Any thread. Builds a key ahead of its use, only to warm the driver's caches. */
 		void WarmLighting(const PipelineKey& a_key);
 		/** @brief Scene lane. Null if there is none newer than the last call's. */
 		std::shared_ptr<const PipelineCatalog> TakeCatalog();
