@@ -15,7 +15,6 @@
 
 #include <Render/RenderGraph/RenderGraphTypes.h>
 
-
 namespace org
 {
 	struct EpochRecording;
