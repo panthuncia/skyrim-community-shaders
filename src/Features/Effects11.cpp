@@ -69,7 +69,7 @@ namespace
 	/** @brief Whether the frame can have rays at all: an exterior with its sky drawn, and no full-screen menu. */
 	bool SkyDrawsRays(const Effects11& a_effects11, const Effects11::Block& a_frame)
 	{
-		return a_effects11.enableEffect && !Util::IsInterior() && a_frame.hasSky && !a_frame.skyHidden && !globals::state->IsFullScreenMenuOpen();
+		return a_effects11.enableEffect && !Util::IsInterior() && a_frame.hasSky && !Snapshot::Core().hideSky && !globals::state->IsFullScreenMenuOpen();
 	}
 
 	/** @brief The sky body the sun rays stream from this frame. */
@@ -428,9 +428,7 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 
 	if (const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky)) {
 		block.hasSky = true;
-		block.skyMode = sky->mode.underlying();
-		block.skyHidden = sky->flags.any(RE::Sky::Flags::kHideSky);
-		block.weatherPct = sky->currentWeatherPct;
+		block.factors.weatherBlend = sky->currentWeatherPct;
 		block.gameHour = sky->currentGameHour;
 		const auto& horizon = sky->skyColor[(uint)RE::TESWeather::ColorTypes::kHorizon];
 		block.horizonColor = float3{ horizon.red, horizon.green, horizon.blue };
@@ -441,8 +439,8 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 			heldLastWeather = sky->lastWeather->formID;
 		auto& weatherManager = WeatherManager::GetSingleton();
 		constexpr auto localMask = WeatherManager::LocalFormIDMask;
-		block.currentWeather = weatherManager.GetEffectiveWeatherID(sky->currentWeather ? sky->currentWeather->formID & localMask : 0);
-		block.previousWeather = weatherManager.GetEffectiveWeatherID(heldLastWeather & localMask);
+		block.factors.currentWeatherID = weatherManager.GetEffectiveWeatherID(sky->currentWeather ? sky->currentWeather->formID & localMask : 0);
+		block.factors.lastWeatherID = weatherManager.GetEffectiveWeatherID(heldLastWeather & localMask);
 
 		const auto& skySync = globals::features::skySync;
 		if (auto* sun = sky->sun) {
@@ -478,6 +476,7 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 			block.moonDirection = toFloat3(skySync.GetCelestialDirection(sky, caster));
 		}
 	}
+	EffectManager::GetSingleton().CaptureTimeOfDay(block, Util::IsInterior());
 	// The sky's update graded these, on this thread.
 	const auto& self = globals::features::effects11;
 	block.scatteringSunColor = self.scatteringSunColor;
@@ -485,7 +484,6 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 	const auto& volumetricLighting = GetGameVolumetricLighting();
 	block.volumetricContribution = volumetricLighting.customColor.contribution;
 	block.volumetricColor = float3{ volumetricLighting.color.red, volumetricLighting.color.green, volumetricLighting.color.blue };
-	block.worldFOV = Util::GetWorldFOVDegrees();
 	if (const auto* imageSpace = CS_ENGINE_READ(ImageSpace, globals::game::imageSpaceManager))
 		block.imageSpace = imageSpace->GetRuntimeData().data;
 	static const auto* reinhardWhiteScale = CS_ENGINE_READ(Ini, RE::GetINISetting("fReinhardWhiteScale:Display"));
@@ -628,7 +626,7 @@ namespace
 		const auto& frame = Effects11::GameSideBlock();
 		const auto& weatherManager = WeatherManager::GetSingleton();
 		if (!SettingManager::GetSingleton().IsWeatherSystemEnabled() ||
-			weatherManager.FindWeatherEntry(frame.currentWeather) == weatherManager.FindWeatherEntry(frame.previousWeather))
+			weatherManager.FindWeatherEntry(frame.factors.currentWeatherID) == weatherManager.FindWeatherEntry(frame.factors.lastWeatherID))
 			return std::nullopt;
 
 		GradedTransition result{ pct };
@@ -979,9 +977,7 @@ void Effects11::CheckCommonData()
 
 		effectManager.UpdateCommonData();
 
-		const auto& commonData = effectManager.GetCommonData();
-		settingManager.SetTimeOfDayData(commonData.timeOfDay1, commonData.timeOfDay2);
-		settingManager.SetWeatherBlendFactors(effectManager.currentWeatherID, effectManager.previousWeatherID, commonData.weather[2]);
+		settingManager.SetFactors(FrameBlock().factors);
 
 		pointLighting.curve = settingManager.GetInterpolatedTimeOfDayValue("PointLightingCurve", "ENVIRONMENT");
 		pointLighting.desaturation = settingManager.GetInterpolatedTimeOfDayValue("PointLightingDesaturation", "ENVIRONMENT");
@@ -1060,27 +1056,9 @@ void Effects11::BlendGradedAmbient(RE::Sky* a_sky, DirectionalAmbientColors& a_g
 	}
 }
 
-const SettingManager::Factors* Effects11::GameFactors()
+const SettingManager::Factors* Effects11::GameFactors() const
 {
-	if (!IsActive() || !ThreadSide::GameSideOfRunningSplit())
-		return nullptr;
-	const auto& building = Snapshot::Building();
-	if (!building)
-		return nullptr;
-	if (building->id != gameFactorsSnapshot) {
-		gameFactorsSnapshot = building->id;
-		const auto& frame = GameSideBlock();
-		const auto* core = building->Block<Snapshot::CoreFrame>();
-		// The render side's UpdateCommonData makes the same from the snapshot it renders.
-		EffectManager::CommonVariableData data{};
-		EffectManager::GetSingleton().TimeOfDayInto(frame, core ? core->noSky : true, data);
-		std::copy(std::begin(data.timeOfDay1), std::end(data.timeOfDay1), gameFactors.timeOfDay1.begin());
-		std::copy(std::begin(data.timeOfDay2), std::end(data.timeOfDay2), gameFactors.timeOfDay2.begin());
-		gameFactors.currentWeatherID = frame.currentWeather;
-		gameFactors.lastWeatherID = frame.previousWeather;
-		gameFactors.weatherBlend = frame.weatherPct;
-	}
-	return &gameFactors;
+	return IsActive() && ThreadSide::GameSideOfRunningSplit() && Snapshot::Building() ? &GameSideBlock().factors : nullptr;
 }
 
 void Effects11::OnSkyUpdateColors(RE::Sky* a_sky)
@@ -1112,18 +1090,9 @@ bool Effects11::WantsTonemapOwnership()
 	return enableEffect && !SettingManager::GetSingleton().GetValue<bool>("UseOriginalPostProcessing", "EFFECT");
 }
 
-bool Effects11::RenderTonemap()
-{
-	// The ORG FX runtime ran the chain in the Tonemap anchor's epoch, just before this. A frame it has no chain for draws the game's tonemap.
-	if (!FxRuntime::Get().RanThisFrame())
-		return false;
-	tonemapReplacedFrame = globals::state->frameCount;
-	return true;
-}
-
 bool Effects11::ReplacedTonemapperThisFrame() const
 {
-	return tonemapReplacedFrame == globals::state->frameCount;
+	return FxRuntime::Get().RanThisFrame();
 }
 
 void Effects11::ModifySky(std::uint32_t a_skyObjectType)

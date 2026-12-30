@@ -199,9 +199,8 @@ public:
 	// Weather integration
 	/** @brief True when EnableMultipleWeathers is on, so weather-aware settings read and write the weather files. */
 	bool IsWeatherSystemEnabled() const;
-	void SetWeatherBlendFactors(uint32_t currentWeatherID, uint32_t lastWeatherID, float blendFactor);
 
-	/** @brief What weather-aware and time-of-day reads blend by: SetTimeOfDayData's and SetWeatherBlendFactors' values. */
+	/** @brief What weather-aware and time-of-day reads blend by. */
 	struct Factors
 	{
 		std::array<float, 4> timeOfDay1{};
@@ -209,7 +208,12 @@ public:
 		uint32_t currentWeatherID = 0;
 		uint32_t lastWeatherID = 0;
 		float weatherBlend = 0.0f;
+
+		bool IsInterior() const { return timeOfDay2[2] + timeOfDay2[3] > 0.5f; }
+		bool operator==(const Factors&) const = default;
 	};
+	/** @brief The render side's, for every read outside ScopedFactors. */
+	void SetFactors(const Factors& a_factors);
 
 	/**
 	 * @brief Makes reads on this thread blend by a_factors, which must outlive the scope, instead of the shared ones, which the render
@@ -274,9 +278,6 @@ public:
 	void SetIgnoreWeatherSystem(const std::string& category, bool ignore);
 	void SetIgnoreWeatherSystemInterior(const std::string& category, bool ignore);
 
-	// Time of day interpolation data
-	void SetTimeOfDayData(const float timeOfDay1[4], const float timeOfDay2[4]);
-
 private:
 	struct CategorySettings
 	{
@@ -312,15 +313,12 @@ private:
 	WeatherMap weathers;
 	WeatherMap lastSavedWeathers;
 
-	uint32_t currentWeatherID = 0;
-	uint32_t lastWeatherID = 0;
-	float weatherBlendFactor = 0.0f;
+	const Factors& BlendFactors() const { return threadFactors ? *threadFactors : factors; }
+
+	Factors factors;
 	static inline thread_local float threadWeatherBlend = -1.0f;
 	static inline thread_local const Factors* threadFactors = nullptr;
 	uint32_t multipleWeathersSettingID = 0xFFFFFFFF;
-
-	float timeOfDay1[4] = { 0, 0, 0, 0 };
-	float timeOfDay2[4] = { 0, 0, 0, 0 };
 
 	mutable std::shared_mutex mutex;
 

@@ -316,6 +316,7 @@ void Effect::Unload()
 
 	filePresent = false;
 	errors.clear();
+	graphError.clear();
 	preprocessedSource.clear();
 
 	logger::info("[EFFECTS11] Unloaded effect '{}'", GetName());

@@ -161,7 +161,7 @@ namespace RenderGraph::Engine::ImageSpace
 			// Refraction turns on when a refracting object is drawn.
 			on[SlotGroup(Slot::kRefraction, false)] = true;
 			// The tonemap form and the last luminance form are picked late, so both stay on. So does the game's tonemap while Effects11 owns it: a
-			// frame that Effects11's chain lags draws it (Effects11::RenderTonemap).
+			// frame that Effects11's chain lags draws it (FxRuntime::RanThisFrame).
 			on[ChainGroup::kHdrLum] |= a_post.hdr;
 			on[ChainGroup::kHdrAdapt] |= a_post.hdr;
 			on[ChainGroup::kTonemap] |= a_post.hdr;

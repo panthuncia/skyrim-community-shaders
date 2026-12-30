@@ -153,7 +153,8 @@ namespace RenderGraph::Frame
 			std::string name;
 			DependencyState dependencies;
 			ProgramFunctions functions;
-			// Render thread only. Every key built, kept for the session.
+			KeepPrograms keep = KeepPrograms::Session;
+			// Render thread only.
 			std::vector<std::pair<ErasedKey, ErasedProgram>> built;
 			std::vector<ProgramBuild> building;
 			ErasedKey wanted;     // the key of the newest values checked
@@ -219,6 +220,20 @@ namespace RenderGraph::Frame
 				if (a_program.functions.equal(key.get(), a_key.get()))
 					return &program;
 			return nullptr;
+		}
+
+		/** @brief Forgets the keys from before the adopted one and, unless they are kept for the session, the programs that no remaining key names. */
+		void DropUnused(Detail::ProgramDeclaration& a_program)
+		{
+			const auto adopted = std::ranges::find(a_program.keys, a_program.adoptedKey->serials, &Detail::ProgramKeyAt::serials);
+			if (adopted != a_program.keys.end())
+				a_program.keys.erase(a_program.keys.begin(), adopted);
+			if (a_program.keep == KeepPrograms::Session)
+				return;
+			std::erase_if(a_program.built, [&](const auto& a_built) {
+				const auto same = [&](const Detail::ErasedKey& a_key) { return a_key && a_program.functions.equal(a_key.get(), a_built.first.get()); };
+				return !same(a_program.wanted) && !same(a_program.adoptedKey->key) && std::ranges::none_of(a_program.keys, same, &Detail::ProgramKeyAt::key);
+			});
 		}
 
 		/** @brief Takes the builds Programs::Collect collected, which is fatal there when one failed. */
@@ -568,7 +583,8 @@ namespace RenderGraph::Frame
 		return DeclaredClient(std::move(declaration));
 	}
 
-	std::shared_ptr<Detail::ProgramDeclaration> Detail::DeclareProgram(std::string a_name, Dependencies a_dependencies, ProgramFunctions a_functions)
+	std::shared_ptr<Detail::ProgramDeclaration> Detail::DeclareProgram(std::string a_name, Dependencies a_dependencies, ProgramFunctions a_functions,
+		KeepPrograms a_keep)
 	{
 		RequireRenderOwner(fmt::format("the declaration of program {}", a_name));
 		if (!a_functions.key || !a_functions.equal || !a_functions.build)
@@ -577,6 +593,7 @@ namespace RenderGraph::Frame
 		declaration->name = std::move(a_name);
 		declaration->dependencies.Resolve(a_dependencies, declaration->name);
 		declaration->functions = std::move(a_functions);
+		declaration->keep = a_keep;
 		// The next revision start evaluates the key and queues the build.
 		auto& registry = DeclarationsOf();
 		registry.programs.push_back(declaration);
@@ -686,7 +703,7 @@ namespace RenderGraph::Frame
 				}
 				if (FindProgram(*program, program->wanted))
 					continue;
-				// A build for older values keeps running and is kept.
+				// A build for older values keeps running, and its program is kept like the others.
 				StartProgramBuild(*program, program->wanted);
 				ready = false;
 			}
@@ -746,6 +763,7 @@ namespace RenderGraph::Frame
 					if (const auto* found = FindProgram(*program, key)) {
 						program->adopted = *found;
 						program->adoptedKey = Detail::ProgramKeyAt{ program->dependencies.SerialsIn(*adopted), std::move(key) };
+						DropUnused(*program);
 					}
 				}
 			// A registration is the frame's once the adopted values give its key. Only values as new as the registration's are asked: the
