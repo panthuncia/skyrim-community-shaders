@@ -129,22 +129,19 @@ namespace RenderGraph::Engine::Tripwire
 			std::array<std::atomic<HandleCore* (*)(void*)>, kKinds> cores{};
 		};
 
-		/** @brief The handles KeepEngineObject was given. They are never freed, so an address here is always that handle. */
-		struct EngineObjects
+		/** @brief The engine's handles, which are never freed, so an address here is always that handle. */
+		struct KeptObjects
 		{
 			struct Entry
 			{
-				std::atomic<const void*> object{ nullptr };
-				HandleCore* core = nullptr;  // written before object
+				const void* object = nullptr;
+				HandleCore* core = nullptr;
 			};
-			std::array<Entry, 8> entries;
-			std::mutex lock;  // writers only
+			EngineObjects engine;
+			std::array<Entry, 3> entries;
 		};
-		EngineObjects& GetEngineObjects()
-		{
-			static EngineObjects objects;
-			return objects;
-		}
+		/** @brief Null before InstallEngineObjects. */
+		constinit std::atomic<const KeptObjects*> g_kept{ nullptr };
 
 		Classes& GetClasses()
 		{
@@ -257,13 +254,10 @@ namespace RenderGraph::Engine::Tripwire
 		{
 			if (GetPristine().state[a_index].load(std::memory_order_acquire) != 2)
 				return nullptr;
-			for (const auto& entry : GetEngineObjects().entries) {
-				const void* const object = entry.object.load(std::memory_order_acquire);
-				if (!object)
-					break;
-				if (static_cast<std::size_t>(entry.core->kind) == a_index)
-					return *static_cast<const void* const* const*>(object);
-			}
+			if (const auto* const kept = g_kept.load(std::memory_order_acquire))
+				for (const auto& entry : kept->entries)
+					if (static_cast<std::size_t>(entry.core->kind) == a_index)
+						return *static_cast<const void* const* const*>(entry.object);
 			return static_cast<const void* const*>(GetClasses().vtables[a_index].load(std::memory_order_acquire));
 		}
 
@@ -557,7 +551,6 @@ namespace RenderGraph::Engine::Tripwire
 
 	namespace Detail
 	{
-		std::atomic<ID3D11Device*> pairedDevice{ nullptr };
 		std::atomic<const NativeServices*> nativeServices{ nullptr };
 	}
 
@@ -817,13 +810,10 @@ namespace RenderGraph::Engine::Tripwire
 				return nullptr;  // a kind with no handle yet has a null entry
 			if (!OwnImage().Holds(vtable)) {
 				// Unless another plugin gave one of the engine's own objects a vtable of its own.
-				for (const auto& entry : GetEngineObjects().entries) {
-					const void* const object = entry.object.load(std::memory_order_acquire);
-					if (!object)
-						break;
-					if (object == a_object)
-						return entry.core;
-				}
+				if (const auto* const kept = g_kept.load(std::memory_order_acquire))
+					for (const auto& entry : kept->entries)
+						if (entry.object == a_object)
+							return entry.core;
 				return nullptr;
 			}
 			auto& classes = GetClasses();
@@ -954,25 +944,22 @@ namespace RenderGraph::Engine::Tripwire
 
 	bool IsHandle(const void* a_object) { return Detail::CoreOf(a_object) != nullptr; }
 
-	void KeepEngineObject(IUnknown* a_handle)
+	void InstallEngineObjects(const EngineObjects& a_objects)
 	{
-		auto& objects = GetEngineObjects();
-		std::lock_guard guard(objects.lock);
-		auto* const core = Detail::CoreOf(a_handle);
-		if (!core)
-			return;
-		for (auto& entry : objects.entries) {
-			const void* const object = entry.object.load(std::memory_order_relaxed);
-			if (object == a_handle)
-				return;
-			if (object)
-				continue;
-			a_handle->AddRef();
-			entry.core = core;
-			entry.object.store(a_handle, std::memory_order_release);
-			return;
+		static KeptObjects s_kept;
+		s_kept.engine = a_objects;
+		IUnknown* const handles[] = { a_objects.device, a_objects.context, a_objects.swapChain };
+		for (std::size_t i = 0; i < std::size(handles); ++i) {
+			handles[i]->AddRef();
+			s_kept.entries[i] = { handles[i], Detail::CoreOf(handles[i]) };
 		}
-		logger::error("[ORG] tripwire: no room to keep the engine object \"{}\"", core->Name());
+		g_kept.store(&s_kept, std::memory_order_release);
+	}
+
+	EngineObjects EngineHandles()
+	{
+		const auto* const kept = g_kept.load(std::memory_order_acquire);
+		return kept ? kept->engine : EngineObjects{};
 	}
 
 	Info Describe(const void* a_object)
@@ -1003,20 +990,6 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		const auto* core = Detail::CoreOf(a_object);
 		return core ? core->Owner() : nullptr;
-	}
-
-	bool PairDeviceAndContext(ID3D11Device* a_device, ID3D11DeviceContext* a_context)
-	{
-		const auto* deviceCore = Detail::CoreOf(a_device);
-		const auto* contextCore = Detail::CoreOf(a_context);
-		if (!deviceCore || deviceCore->kind != Kind::Device || !contextCore || contextCore->kind != Kind::DeviceContext)
-			return false;
-		static_cast<DeviceHandle*>(a_device)->immediate.copy_from(a_context);
-		static_cast<DeviceContextHandle*>(a_context)->device.store(a_device, std::memory_order_release);
-		// The first pair is the engine's.
-		ID3D11Device* none = nullptr;
-		Detail::pairedDevice.compare_exchange_strong(none, a_device, std::memory_order_acq_rel);
-		return true;
 	}
 
 	namespace

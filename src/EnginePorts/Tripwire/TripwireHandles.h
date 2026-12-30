@@ -20,9 +20,6 @@ namespace RenderGraph::Engine::Tripwire
 {
 	namespace Detail
 	{
-		/** @brief What every handle answers GetDevice with, without a reference: the first device paired with a context. */
-		extern std::atomic<ID3D11Device*> pairedDevice;
-
 		extern std::atomic<const NativeServices*> nativeServices;
 		inline const NativeServices& Services() { return *nativeServices.load(std::memory_order_acquire); }
 	}
@@ -137,6 +134,17 @@ namespace RenderGraph::Engine::Tripwire
 		{
 			if (a_out && a_count)
 				ZeroN(a_out, *a_count);
+		}
+
+		/** @brief a_object with a reference, or null. */
+		template <class T>
+		void Give(T* a_object, T** a_out)
+		{
+			if (!a_out)
+				return;
+			if (a_object)
+				a_object->AddRef();
+			*a_out = a_object;
 		}
 
 		inline void ZeroBytes(void* a_out, UINT a_size)
@@ -383,21 +391,7 @@ namespace RenderGraph::Engine::Tripwire
 	public:
 		void STDMETHODCALLTYPE GetDevice(ID3D11Device** a_out) override
 		{
-			constexpr auto slot = static_cast<std::uint16_t>(Trips::Slot::GetDevice);
-			if (!this->core.Wrapped()) {
-				if (auto* const paired = Detail::pairedDevice.load(std::memory_order_acquire)) {
-					if (a_out) {
-						paired->AddRef();
-						*a_out = paired;
-					}
-					return;
-				}
-			}
-			if (this->core.Enter(slot, "GetDevice", _ReturnAddress())) {
-				static_cast<typename Trips::Interface*>(this->core.Wrapped())->GetDevice(a_out);
-				return;
-			}
-			Detail::Zero(a_out);
+			Detail::Give(EngineDevice(), a_out);
 		}
 
 	protected:
@@ -506,8 +500,7 @@ namespace RenderGraph::Engine::Tripwire
 	class DeviceHandle final : public Handle<DeviceHandle, ID3D11DeviceTrips, Kind::Device>
 	{
 	public:
-		~DeviceHandle();
-		void STDMETHODCALLTYPE GetImmediateContext(ID3D11DeviceContext** a_out) override;
+		void STDMETHODCALLTYPE GetImmediateContext(ID3D11DeviceContext** a_out) override { Detail::Give(EngineContext(), a_out); }
 		HRESULT STDMETHODCALLTYPE CreateTexture2D(const D3D11_TEXTURE2D_DESC* a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Texture2D** a_out) override;
 
 		/** @name Answered through the native services. */
@@ -561,17 +554,12 @@ namespace RenderGraph::Engine::Tripwire
 		void STDMETHODCALLTYPE CheckCounterInfo(D3D11_COUNTER_INFO* a_info) override;
 		UINT STDMETHODCALLTYPE GetExceptionMode() override;
 		/** @} */
-
-		/** @brief Set once by PairDeviceAndContext. */
-		winrt::com_ptr<ID3D11DeviceContext> immediate;
 	};
 
 	/** @brief It drops the engine's binds, draws and dispatches. A plugin's go to the side device. */
-	class DeviceContextHandle final : public Handle<DeviceContextHandle, ID3D11DeviceContextTrips, Kind::DeviceContext>
+	class DeviceContextHandle final : public ChildHandle<DeviceContextHandle, ID3D11DeviceContextTrips, Kind::DeviceContext>
 	{
 	public:
-		void STDMETHODCALLTYPE GetDevice(ID3D11Device** a_out) override;
-
 		/** @name Answered through the native services. */
 		/** @{ */
 		HRESULT STDMETHODCALLTYPE QueryInterface(REFIID a_riid, void** a_out) override;
@@ -670,10 +658,6 @@ namespace RenderGraph::Engine::Tripwire
 		D3D11_DEVICE_CONTEXT_TYPE STDMETHODCALLTYPE GetType() override { return D3D11_DEVICE_CONTEXT_IMMEDIATE; }
 		UINT STDMETHODCALLTYPE GetContextFlags() override { return 0; }
 		/** @} */
-
-		/** @brief The paired device without a reference, since it holds this context. Cleared by its destructor. */
-		std::atomic<ID3D11Device*> device{ nullptr };
-
 	};
 
 	/** @brief Goes to ORG's swap chain. Fullscreen calls succeed without changing anything. */

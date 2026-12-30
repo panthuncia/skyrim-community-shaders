@@ -40,7 +40,6 @@
 #	include "Menu.h"
 #	include "Profiler.h"
 #	include "EnginePorts/Targets/EngineTargetSet.h"
-#	include "EnginePorts/Tripwire/EngineDevice.h"
 #	include "EnginePorts/Tripwire/ForeignDraws.h"
 #	include "RenderGraph/Async/Lanes.h"
 #	include "RenderGraph/Frame/Recipe.h"

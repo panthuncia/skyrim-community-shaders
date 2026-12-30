@@ -565,7 +565,8 @@ namespace RenderGraph::Engine::Native
 
 	bool CreateStreamShell(const D3D11_TEXTURE2D_DESC& a_desc, ID3D11Texture2D** a_texture, ID3D11ShaderResourceView** a_view)
 	{
-		if (!g_device || !g_device->deviceHandle || !a_texture || !a_view)
+		auto* const device = Tripwire::EngineDevice();
+		if (!device || !a_texture || !a_view)
 			return false;
 		*a_texture = nullptr;
 		*a_view = nullptr;
@@ -577,7 +578,7 @@ namespace RenderGraph::Engine::Native
 			desc.MipLevels = FullMipCount(desc.Width, desc.Height, 1);
 		auto texture = Tripwire::CreateTexture2D(desc, { .name = record->name, .owner = record });
 		winrt::com_ptr<ID3D11ShaderResourceView> view;
-		if (!texture || FAILED(g_device->deviceHandle->CreateShaderResourceView(texture.get(), nullptr, view.put())) || !view)
+		if (!texture || FAILED(device->CreateShaderResourceView(texture.get(), nullptr, view.put())) || !view)
 			return false;
 		*a_texture = texture.detach();
 		*a_view = view.detach();

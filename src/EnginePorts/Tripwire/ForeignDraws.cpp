@@ -1,7 +1,6 @@
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 
 #include "EnginePorts/Targets/EngineTargets.h"
-#include "EnginePorts/Tripwire/EngineDevice.h"
 #include "EnginePorts/Tripwire/ForeignDraws/EngineMirrors.h"
 #include "EnginePorts/Tripwire/ForeignDraws/Readbacks.h"
 #include "EnginePorts/Tripwire/ForeignDraws/SideDevice.h"

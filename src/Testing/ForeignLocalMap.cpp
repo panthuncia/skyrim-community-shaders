@@ -3,7 +3,6 @@
 
 #if !defined(CS_RELEASE_PROFILE)
 
-#	include "EnginePorts/Tripwire/EngineDevice.h"
 #	include "EnginePorts/Tripwire/Tripwire.h"
 #	include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #	include "Globals.h"

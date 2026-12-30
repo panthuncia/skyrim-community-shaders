@@ -17,7 +17,6 @@
 
 #include "Aftermath.h"
 #include "EnginePorts/Skeleton/SkeletonSites.h"
-#include "EnginePorts/Tripwire/EngineDevice.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/Upscaling.h"
 #include "Features/Upscaling/NativePresenter.h"
@@ -559,7 +558,6 @@ namespace RenderGraph::Engine::Native
 			bool validation = false;
 
 			winrt::com_ptr<IDXGIAdapter> adapter;
-			ID3D11Device* deviceHandle = nullptr;  // the engine holds it for the process
 			winrt::com_ptr<IDXGIDevice1> dxgiDevice;
 
 			std::atomic<bool> loggedCpuAccess = false, loggedFormat = false, loggedCreate = false, loggedUpload = false, loggedMultisample = false;

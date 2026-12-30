@@ -416,8 +416,8 @@ namespace RenderGraph::Engine::Native
 					*a_out = static_cast<IDXGIDevice1*>(this);
 					return S_OK;
 				}
-				if (a_riid == __uuidof(ID3D11Device) && g_device && g_device->deviceHandle)
-					return g_device->deviceHandle->QueryInterface(a_riid, a_out);
+				if (auto* const device = Tripwire::EngineDevice(); device && a_riid == __uuidof(ID3D11Device))
+					return device->QueryInterface(a_riid, a_out);
 				*a_out = nullptr;
 				return E_NOINTERFACE;
 			}
@@ -492,8 +492,6 @@ namespace RenderGraph::Engine::Native
 			std::atomic<ULONG> refs{ 1 };
 		};
 
-		GivenHandles g_given;
-
 		HRESULT QueryDxgiDevice(REFIID a_riid, void** a_out)
 		{
 			return g_device->dxgiDevice->QueryInterface(a_riid, a_out);
@@ -503,11 +501,6 @@ namespace RenderGraph::Engine::Native
 	bool Active()
 	{
 		return g_device != nullptr;
-	}
-
-	GivenHandles Given()
-	{
-		return g_given;
 	}
 
 	std::shared_ptr<rhi::DevicePtr> Device()
@@ -654,21 +647,17 @@ namespace RenderGraph::Engine::Native
 
 		auto device = Tripwire::CreateDevice({ .name = "Engine::Device (native)" });
 		auto context = Tripwire::CreateDeviceContext({ .name = "Engine::ImmediateContext (native)" });
-		Tripwire::PairDeviceAndContext(device.get(), context.get());
 		auto swapChain = Tripwire::CreateSwapChain({ .name = "Engine::SwapChain (native)" });
-		state->deviceHandle = device.get();
-		Tripwire::InstallNativeDevice(device.get(), context.get());
-		Tripwire::KeepEngineObject(swapChain.get());
+		Tripwire::InstallEngineObjects({ device.get(), context.get(), swapChain.get() });
 		PluginPresents::NoteMade(swapChain.get());
 
-		g_given = { device.get(), context.get(), swapChain.get() };
+		Stage("handles", fmt::format("the engine gets native handles: device {}, context {}, swap chain {}", fmt::ptr(device.get()), fmt::ptr(context.get()),
+							 fmt::ptr(swapChain.get())));
 		*a_device = device.detach();
 		*a_context = context.detach();
 		*a_swapChain = swapChain.detach();
 		if (a_featureLevel)
 			*a_featureLevel = D3D_FEATURE_LEVEL_11_1;
-		Stage("handles", fmt::format("the engine gets native handles: device {}, context {}, swap chain {}", fmt::ptr(g_given.device), fmt::ptr(g_given.context),
-							 fmt::ptr(g_given.swapChain)));
 		return S_OK;
 	}
 

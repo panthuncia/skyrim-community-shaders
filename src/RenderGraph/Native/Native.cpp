@@ -54,7 +54,7 @@ namespace RenderGraph::Engine::Native
 		std::string FieldProblems()
 		{
 			const auto fields = ReadFields();
-			const auto given = Given();
+			const auto given = Tripwire::EngineHandles();
 			std::string out;
 			const auto check = [&](const char* a_name, const void* a_held, const void* a_given, Tripwire::Kind a_kind) {
 				if (a_held == a_given && Tripwire::IsHandle(a_held))

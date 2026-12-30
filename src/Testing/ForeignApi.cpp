@@ -3,7 +3,6 @@
 
 #if !defined(CS_RELEASE_PROFILE)
 
-#	include "EnginePorts/Tripwire/EngineDevice.h"
 #	include "EnginePorts/Tripwire/Tripwire.h"
 #	include "Globals.h"
 #	include "RenderGraph/Backend.h"

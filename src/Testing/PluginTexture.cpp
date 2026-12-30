@@ -8,7 +8,6 @@
 #	include "EnginePorts/Textures/GpuTextures.h"
 #	include "EnginePorts/Textures/ReadableFormat.h"
 #	include "EnginePorts/Textures/SideTextures.h"
-#	include "EnginePorts/Tripwire/EngineDevice.h"
 #	include "Globals.h"
 #	include "RenderGraph/Native/Native.h"
 #	include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"

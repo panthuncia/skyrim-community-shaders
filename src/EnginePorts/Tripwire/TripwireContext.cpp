@@ -571,18 +571,4 @@ namespace RenderGraph::Engine::Tripwire
 #undef TW_FOREIGN_IMMEDIATE
 #undef TW_FOREIGN_ORDERED
 #undef TW_FOREIGN
-
-	void STDMETHODCALLTYPE DeviceContextHandle::GetDevice(ID3D11Device** a_out)
-	{
-		if (auto* paired = device.load(std::memory_order_acquire)) {
-			if (a_out) {
-				paired->AddRef();
-				*a_out = paired;
-			}
-			return;
-		}
-		core.Record(static_cast<std::uint16_t>(Slot::GetDevice), "GetDevice", _ReturnAddress(), false, {});
-		Detail::Zero(a_out);
-	}
-
 }

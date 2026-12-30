@@ -139,8 +139,26 @@ namespace RenderGraph::Engine::Tripwire
 	/** @brief Whether the handle has nothing behind it. Any thread. */
 	bool IsUnbacked(const void* a_object);
 
-	/** @brief So each answers the other. Call once, before either is handed out. */
-	bool PairDeviceAndContext(ID3D11Device* a_device, ID3D11DeviceContext* a_context);
+	/** @brief The handles the engine has for the whole process. */
+	struct EngineObjects
+	{
+		ID3D11Device* device = nullptr;
+		ID3D11DeviceContext* context = nullptr;
+		IDXGISwapChain* swapChain = nullptr;
+	};
+
+	/**
+	 * @brief Keeps the engine's handles for the process and recognises them by their addresses from then on. Overlays hook these by pointing them at
+	 * a changed copy of their vtable, which IsHandle would otherwise take for a foreign object. Once, before the engine or another plugin can
+	 * reach them.
+	 */
+	void InstallEngineObjects(const EngineObjects& a_objects);
+
+	/** @brief All null before InstallEngineObjects. Any thread. */
+	EngineObjects EngineHandles();
+
+	inline ID3D11Device* EngineDevice() { return EngineHandles().device; }
+	inline ID3D11DeviceContext* EngineContext() { return EngineHandles().context; }
 
 	struct Info
 	{
@@ -153,13 +171,6 @@ namespace RenderGraph::Engine::Tripwire
 
 	/** @brief Safe on any COM object. */
 	bool IsHandle(const void* a_object);
-
-	/**
-	 * @brief Keeps the engine's device, context or swap chain handle for the process and recognises it by its address from then on. Overlays hook
-	 * these by pointing them at a changed copy of their vtable, which IsHandle would otherwise take for a foreign object. Call before the
-	 * engine or another plugin can reach the handle.
-	 */
-	void KeepEngineObject(IUnknown* a_handle);
 
 	/** @brief kind is Count when a_object is not a handle. */
 	Info Describe(const void* a_object);

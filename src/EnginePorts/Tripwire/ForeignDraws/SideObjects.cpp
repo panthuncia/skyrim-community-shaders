@@ -1,6 +1,5 @@
 #include "EnginePorts/Tripwire/ForeignDraws/SideObjects.h"
 
-#include "EnginePorts/Tripwire/EngineDevice.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Utils/Modules.h"
 

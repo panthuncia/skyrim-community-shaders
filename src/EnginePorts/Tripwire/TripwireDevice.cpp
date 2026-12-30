@@ -1,5 +1,4 @@
 #include "EnginePorts/Pipeline/StateConversion.h"
-#include "EnginePorts/Tripwire/EngineDevice.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "EnginePorts/Tripwire/TripwireInternal.h"
@@ -15,26 +14,6 @@
 
 namespace RenderGraph::Engine::Tripwire
 {
-	DeviceHandle::~DeviceHandle()
-	{
-		ID3D11Device* self = this;
-		Detail::pairedDevice.compare_exchange_strong(self, nullptr, std::memory_order_acq_rel);
-		// The context may outlive this device, so it must stop answering GetDevice with it.
-		if (immediate)
-			static_cast<DeviceContextHandle*>(immediate.get())->device.store(nullptr, std::memory_order_release);
-	}
-
-	void STDMETHODCALLTYPE DeviceHandle::GetImmediateContext(ID3D11DeviceContext** a_out)
-	{
-		if (immediate) {
-			if (a_out)
-				immediate.copy_to(a_out);
-			return;
-		}
-		core.Record(static_cast<std::uint16_t>(Slot::GetImmediateContext), "GetImmediateContext", _ReturnAddress(), false, {});
-		Detail::Zero(a_out);
-	}
-
 	namespace
 	{
 		struct ViewSource
