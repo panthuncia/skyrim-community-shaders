@@ -15,7 +15,7 @@
   "src/Features/CameraLatencyFix/UpdateChain.cpp": 2,
   "src/Features/DrawcallLimitFix.cpp": 1,
   "src/Features/DrawcallLimitFix/Features/Actors/ActorRate.cpp": 1,
-  "src/Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatterNative.cpp": 6,
+  "src/Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatterNative.cpp": 4,
   "src/Features/DrawcallLimitFix/Features/Fades/FadeRoots.cpp": 2,
   "src/Features/DrawcallLimitFix/Features/Fades/FadeState.cpp": 37,
   "src/Features/DrawcallLimitFix/Features/Fades/FadeWriters.cpp": 6,
