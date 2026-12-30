@@ -181,6 +181,8 @@ namespace DCLF::CaptureSections
 				Take(a_context, "end");
 				AddFile(a_context, Capture::Thread::Game, "end/actor-shapes.tsv", &ActorShapes::Text);
 				AddFile(a_context, Capture::Thread::Game, "end/face-tints.tsv", &Snapshot::FaceTint::Text);
+				if (Installed())
+					AddFile(a_context, Capture::Thread::Render, "end/drawn-audit.txt", &Diagnostics::AuditDrawnValues);
 			}
 
 		private:
@@ -189,7 +191,6 @@ namespace DCLF::CaptureSections
 				AddFile(a_context, Capture::Thread::Render, a_label + "/snapshot.txt", [&] { return FrameState(a_label); });
 				if (!Installed())
 					return a_context.Note(a_label + "/scene", fmt::format("skipped: {}", kNoSceneWork));
-				AddFile(a_context, Capture::Thread::Render, a_label + "/drawn-audit.txt", [] { return Diagnostics::AuditDrawnValues(); });
 				a_context.RunOn(Capture::Thread::SceneLane, a_label + "/scene", [a_label](Capture::Answer& a_answer) {
 					auto& coordinator = Scene::Coordinator::Get();
 					a_answer.File(a_label + "/fades.json", coordinator.FadeCensus().dump(1));
