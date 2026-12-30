@@ -471,7 +471,8 @@ void OverlayRenderer::RenderOverlay(
 	if (forms)
 		RenderFeatureOverlays();
 	RenderFirstTimeSetupOverlay();
-	HandleABTesting();
+	ABTestingManager::GetSingleton()->Update();
+	ABTestingManager::GetSingleton()->DrawOverlayUI();
 	PatchOverlappingWindowBackgrounds();
 	FinalizeImGuiFrame();
 }
@@ -653,30 +654,6 @@ void OverlayRenderer::RenderFeatureOverlays()
 			}
 		}
 	}
-}
-
-void OverlayRenderer::HandleABTesting()
-{
-	// A/B Testing management
-	auto* abTestingManager = ABTestingManager::GetSingleton();
-	abTestingManager->Update();
-
-	// Always update test data during TEST phase, regardless of overlay visibility
-	if (abTestingManager->IsEnabled()) {
-		globals::features::performanceOverlay.UpdateTestData();
-
-		// Add A/B test aggregator data collection here
-		auto& overlay = globals::features::performanceOverlay;
-		// Each frame's own time: the shown one is a mean over the update interval, which would hide the outliers and count one
-		// variant's frames for the other.
-		auto [mainRows, summaryRows] = overlay.BuildDrawCallRows(true, overlay.state.frameTimeMs);
-
-		// Update the A/B test aggregator with current frame data
-		abTestingManager->GetAggregator().OnFrame(summaryRows);
-	}
-
-	// Draw A/B testing overlay
-	abTestingManager->DrawOverlayUI();
 }
 
 void OverlayRenderer::FinalizeImGuiFrame()

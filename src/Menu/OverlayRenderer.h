@@ -48,6 +48,5 @@ private:
 	static void RenderShaderCompilationStatus(const std::function<const char*(std::vector<InputCombo>)>& keyIdToString);
 	static void RenderFirstTimeSetupOverlay();
 	static void RenderFeatureOverlays();
-	static void HandleABTesting();
 	static void FinalizeImGuiFrame();
 };

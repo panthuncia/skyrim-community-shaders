@@ -61,8 +61,6 @@
 #include "Features/Effects11.h"
 #include "Features/Effects11/Editor/Effects11Editor.h"
 #include "Features/PerformanceOverlay.h"
-#include "Features/PerformanceOverlay/ABTesting/ABTestAggregator.h"
-#include "Features/PerformanceOverlay/ABTesting/ABTesting.h"
 #include "Features/ScreenshotFeature.h"
 #include "RenderGraph/MemoryWindow.h"
 

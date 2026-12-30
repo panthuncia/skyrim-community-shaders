@@ -2,7 +2,6 @@
 
 #include "Menu.h"
 #include "OverlayFeature.h"
-#include "PerformanceOverlay/ABTesting/ABTestAggregator.h"
 #include "Utils/PerfUtils.h"
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -30,10 +29,7 @@ struct DrawCallRow
 	int drawCalls = kDrawCallsNotApplicable;
 	float frameTime = 0.0f;
 	float percent = 0.0f;
-	float median = 0.0f;  // an A/B result's median frame time of variant A
 	std::string tooltip;
-	std::optional<float> testFrameTime;
-	std::optional<float> testMedian;  // and of variant B
 };
 
 // Legend and configuration structures
@@ -43,23 +39,11 @@ struct ColumnLegend
 	Util::ColoredTextLines tooltip;
 };
 
-struct ABTestLegends
-{
-	ColumnLegend shaderType;
-	ColumnLegend aAvg;
-	ColumnLegend bAvg;
-	ColumnLegend delta;
-	ColumnLegend aMedian;
-	ColumnLegend bMedian;
-	ColumnLegend medianDelta;
-};
-
 struct DrawCallLegends
 {
 	ColumnLegend shaderType;
 	ColumnLegend drawCalls;
 	ColumnLegend frameTime;
-	ColumnLegend testFrameTime;
 };
 
 struct ColumnConfig
@@ -192,28 +176,13 @@ struct PerformanceOverlay : OverlayFeature
 	void DrawInputGraph(float a_width);
 
 	// ============================================================================
-	// A/B TESTING FUNCTIONS
-	// ============================================================================
-	void DrawABTestSection();
-	void DrawABTestResultsTable();
-	void DrawABTestStatisticalValidity(const Menu::ThemeSettings& theme, const ABTestAggregator& aggregator) const;
-	void ConvertABTestResultsToRows(const std::vector<AggregatedDrawCallStats>& results, std::vector<DrawCallRow>& rows) const;
-	ABTestLegends BuildABTestLegends(const Menu::ThemeSettings& theme) const;
-	std::vector<ColumnConfig> BuildABTestResultsTableColumns(const Menu::ThemeSettings& theme, const ABTestLegends& legends) const;
-	static ABTestAggregator& GetABTestAggregator();
-
-	// ============================================================================
 	// TABLE BUILDING AND RENDERING FUNCTIONS
 	// ============================================================================
 	void DrawDrawCallsTable(const std::vector<DrawCallRow>& mainRows, const std::vector<DrawCallRow>& summaryRows);
 	DrawCallLegends BuildDrawCallLegends(const Menu::ThemeSettings& theme) const;
-	std::vector<ColumnConfig> BuildDrawCallTableColumns(const Menu::ThemeSettings& theme, const DrawCallLegends& legends, bool anyTestData);
+	std::vector<ColumnConfig> BuildDrawCallTableColumns(const Menu::ThemeSettings& theme, const DrawCallLegends& legends);
 	/** @brief A row per view of the scene, then the summary rows. a_timePasses times every pass on the GPU. */
 	std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> BuildDrawCallRows(bool a_timePasses, float a_frameTimeMs) const;
-
-	/** @brief Keeps the frame times of an A/B test's variant B while it runs, for the table's test column. */
-	void UpdateTestData();
-	std::string GetTestDataTooltip() const;
 
 	// ============================================================================
 	// PERFORMANCE OVERLAY STATE MANAGEMENT
@@ -335,7 +304,6 @@ struct PerformanceOverlay : OverlayFeature
 		static constexpr float kSmoothingFactor = 0.15f;                  // Smoothing factor: 0.1f = slow, 0.3f = fast.
 		static constexpr float kFrameTimeGoodThreshold = 2.0f;            // ms - Good performance threshold
 		static constexpr float kFrameTimeWarningThreshold = 5.0f;         // ms - Warning performance threshold
-		static constexpr float kPercentDisplayThreshold = 0.01f;          // Minimum percent difference to display
 		static constexpr float kGraphMinSpread = 2.0f;                    // ms - Minimum graph spread
 		static constexpr float kGraphMaxRangeMs = 100.0f;                 // ms - The frame time graph's highest top
 		static constexpr float kUpdateGraphMaxRangeMs = 250.0f;           // ms - The update graph's highest top: a long update shows whole
@@ -344,7 +312,6 @@ struct PerformanceOverlay : OverlayFeature
 		static constexpr float kDefaultWindowPadding = 10.0f;             // pixels - Default window padding
 		static constexpr float kClassicBaseWidth = 320.0f;                // pixels - Classic content width for FPS, graphs and VRAM
 		static constexpr float kDrawCallsTableWidth = 460.0f;             // pixels - Classic content width with the draw calls table or pass graph
-		static constexpr float kDrawCallsTestTableWidth = 620.0f;         // pixels - Classic content width while the table shows test columns
 		static constexpr ImVec2 kClassicWindowPadding = { 10.0f, 8.0f };  // pixels - Classic window padding
 		static constexpr ImVec2 kClassicCellPadding = { 6.0f, 2.0f };     // pixels - Classic draw calls table cell padding
 		static constexpr int kMinFrameHistorySize = 120;                  // 2s @ 60fps, 0.5s @ 240fps
@@ -409,23 +376,9 @@ private:
 	// ============================================================================
 	// PRIVATE DATA STRUCTURES
 	// ============================================================================
-	struct TestData
-	{
-		float frameTime;
-		float percent;
-	};
-
-	// A/B testing settings diff data
-	std::vector<SettingsDiffEntry> settingsDiff;
-	bool settingsDiffLoaded = false;
-
 	/// Where the window was put while no position is saved; cleared once one is.
 	std::optional<ImVec2> defaultPlacement;
 
 	/** @brief The settings' render pass picker: a filter chip per profiler group, with Show All / Hide All. */
 	void DrawProfilerGroupFilter();
-
-	// Test data management
-	LARGE_INTEGER testDataLastUpdated = { 0 };
-	std::unordered_map<int, TestData> testData;
 };

@@ -10,6 +10,7 @@
 
 #include "Features/DrawcallLimitFix.h"
 #include "Features/PerformanceOverlay.h"
+#include "Features/PerformanceOverlay/ABTesting/ABTesting.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "Input/InputThread.h"
@@ -451,7 +452,7 @@ void PerformanceOverlay::DrawStyledOverlay()
 	ImGui::SetWindowFontScale(1.0f);
 	ImGui::PopStyleVar();  // ItemSpacing
 
-	DrawABTestSection();
+	ABTestingManager::GetSingleton()->DrawResults();
 
 	ImGui::End();
 	ImGui::PopStyleVar(4);  // WindowMinSize, WindowPadding, WindowRounding, WindowBorderSize
@@ -471,8 +472,6 @@ void PerformanceOverlay::DrawClassicStyle(const std::vector<DrawCallRow>& mainRo
 	const bool showPasses = settings.ShowPassBreakdown && settings.ShowCSPasses;
 	if (settings.ShowDrawCalls || showPasses)
 		baseWidth = Settings::kDrawCallsTableWidth;
-	if (settings.ShowDrawCalls && !testData.empty())
-		baseWidth = Settings::kDrawCallsTestTableWidth;
 	const float width = baseWidth * scale * settings.TextSize;
 	const float x0 = ImGui::GetCursorPosX();
 	ImGui::Dummy(ImVec2(width, 0.0f));

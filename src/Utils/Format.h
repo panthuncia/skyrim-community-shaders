@@ -45,16 +45,6 @@ namespace Util
 	std::string TimeAgoString(std::chrono::steady_clock::time_point last);
 
 	/**
-	 * Returns a human-readable string for the time elapsed since the given QueryPerformanceCounter time point (e.g., '5s', '2m', '1h').
-	 * Uses QueryPerformanceCounter for high-performance timing without std::chrono dependencies.
-	 *
-	 * @param lastTime LARGE_INTEGER timestamp from QueryPerformanceCounter
-	 * @param frequency LARGE_INTEGER frequency from QueryPerformanceFrequency
-	 * @return Formatted string showing time elapsed (e.g., "5s", "2m", "1h")
-	 */
-	std::string TimeAgoStringQPC(const LARGE_INTEGER& lastTime, const LARGE_INTEGER& frequency);
-
-	/**
 	 * Returns a human-readable string for the time elapsed since the given filesystem time point (e.g., '5s ago', '2m ago', '1h ago').
 	 * @param fileTime The filesystem time point to calculate time ago from
 	 * @return Formatted string showing time elapsed (e.g., "5s ago", "2m ago", "1h ago", or "Unknown" on error)
