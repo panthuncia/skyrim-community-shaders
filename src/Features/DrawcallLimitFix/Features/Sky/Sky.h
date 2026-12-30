@@ -115,7 +115,6 @@ namespace DCLF::Features::Sky
 		std::uint64_t revision = 0;                             // what the recording depends on (SkyDraws.cpp, Run::Hash)
 		std::uint32_t latchBytes = 0;                           // every draw's constants, then the effects' bytes (Submit)
 		Family::Owners owners;                                  // the textures' imports and the buffers' leases
-		std::int32_t query = -1;                                // View::Sun only: the query slot its draw answers
 
 		/** @brief Covers everything but the latched values and counts. */
 		std::uint64_t Hash() const;
@@ -158,10 +157,17 @@ namespace DCLF::Features::Sky
 	void MainBatch();
 
 	/**
-	 * @brief Render thread: Main::RenderWorld's sun occlusion draw into CS's own query slot, tagged a_tag (the snapshot id). Skipped while the
-	 * last answer has not reached the game side, or when the frame's ticket has no sun.
+	 * @brief Render thread: publishes the newest answer the GPU has given, then makes Main::RenderWorld's sun occlusion draw, once for each
+	 * snapshot (a_snapshot is its id). A frame whose ticket has no sun draws nothing.
 	 */
-	void SubmitSunQuery(std::uint64_t a_tag);
+	void SubmitSunQuery(std::uint64_t a_snapshot);
+
+	/** @brief One answered sun query. Queries are numbered as they are drawn. 0 is none. */
+	struct SunAnswer
+	{
+		std::uint32_t query = 0;
+		std::uint32_t samples = 0;
+	};
 
 	/**
 	 * @brief Render thread, inside a point of the driver's RenderWorld: the sun glare, as the post-resolve's last RenderBatches (0x5C006072) and
@@ -180,6 +186,11 @@ namespace DCLF::Features::Sky
 		Family::EngineDrawPrograms& Programs();
 		/** @brief The Effect.hlsl programs, for the sky-object effects. */
 		Family::EngineDrawPrograms& Effects();
+		/** @brief Render thread: takes the sun counts whose GPU work is done. Nothing waits. */
+		void PollSun();
+		/** @brief Any thread: the newest answer, and the last query drawn. Read in this order, the query is never the older one. */
+		SunAnswer LastSunAnswer();
+		std::uint32_t LastSunQuery();
 		/** @brief Lays out the run's latch and submits it to its client. */
 		bool Submit(std::shared_ptr<Run> a_run);
 	}

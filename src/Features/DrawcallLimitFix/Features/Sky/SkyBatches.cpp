@@ -8,7 +8,6 @@
 #include "Utils/Zones.h"
 
 #include "Deferred.h"
-#include "EnginePorts/Queries/OcclusionQueries.h"
 #include "Features/CloudShadows.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
@@ -27,11 +26,9 @@ namespace DCLF::Features::Sky
 		                                                                     a_view == View::Glare    ? "sun glare" :
 		                                                                                                "sun occlusion"; }
 
-		namespace Queries = ::RenderGraph::Engine::OcclusionQueries;
-
 		Family::RefusalLog& SunSkips()
 		{
-			static Family::RefusalLog log("[DCLF] sky: a sun occlusion draw is skipped, its query answers its last count");
+			static Family::RefusalLog log("[DCLF] sky: a sun occlusion draw is skipped, the last answer stays");
 			return log;
 		}
 
@@ -94,35 +91,26 @@ namespace DCLF::Features::Sky
 			return a_inputs.colourFormats[0] && a_inputs.depthFormat;
 		}
 
-		/** @brief The sun's occlusion draw into the query a_bracket began (AE 106604). A draw that cannot run skips the bracket. */
-		void DrawSun(const Native::PassObject& a_object, Queries::Bracket& a_bracket)
+		/** @brief The sun's occlusion draw (AE 106604). Whether it was submitted. */
+		bool DrawSun(const Native::PassObject& a_object)
 		{
+			if (!SkyDraws::Clients().CanTake(View::Sun))
+				return false;
 			auto run = std::make_shared<Run>();
 			run->view = View::Sun;
 			Native::BatchInputs inputs;
 			std::string why;
-			const char* skip = nullptr;
-			if (!SkyDraws::Clients().CanTake(View::Sun)) {
-				skip = "its client is not ready";
-			} else if (!ReadMainFormats(View::Sun, inputs)) {
-				skip = "a target format cannot be read";
-				SunSkips().Report(skip);
-			} else {
-				inputs.physSky = run->physSky;
-				const auto built = Native::BuildSun(a_object, inputs, run->draws.emplace_back(), run->owners, why);
-				if (built != Native::PassResult::Drawn) {
-					skip = built == Native::PassResult::LeftOut ? "its program is still building or a texture is still streaming in" : "its draw cannot be computed";
-					SunSkips().Report(built, skip, why);
-				}
+			if (!ReadMainFormats(View::Sun, inputs)) {
+				SunSkips().Report("a target format cannot be read");
+				return false;
 			}
-			if (skip) {
+			inputs.physSky = run->physSky;
+			if (const auto built = Native::BuildSun(a_object, inputs, run->draws.emplace_back(), run->owners, why); built != Native::PassResult::Drawn) {
+				SunSkips().Report(built, built == Native::PassResult::LeftOut ? "its program or its texture is not ready" : "its draw cannot be computed", why);
 				SkyDraws::Clients().Keep(std::move(run->owners));
-				a_bracket.Skip(skip);
-				return;
+				return false;
 			}
-			run->query = a_bracket.Slot();
-			if (!SkyDraws::Submit(std::move(run)))
-				a_bracket.Skip("its run was not submitted");
+			return SkyDraws::Submit(std::move(run));
 		}
 	}
 
@@ -151,15 +139,17 @@ namespace DCLF::Features::Sky
 			SkyDraws::Submit(std::move(run));
 	}
 
-	void SubmitSunQuery(std::uint64_t a_tag)
+	void SubmitSunQuery(std::uint64_t a_snapshot)
 	{
-		// As the engine does, draw nothing while the game has not read the last answer.
+		SkyDraws::PollSun();
+		// The game reads an answer once for each snapshot, so more queries would give it nothing.
+		static std::uint64_t drawn = ~0ull;
 		const auto* sun = Native::TicketSunPass();
-		if (!sun || Queries::Pending(Queries::kSunSlot))
+		if (!sun || drawn == a_snapshot)
 			return;
 		const ::RenderGraph::Engine::Native::WorldPass::Scope world(::RenderGraph::Engine::Native::WorldPass::Point::SunQuery);
-		Queries::Bracket bracket(Queries::kSunSlot, a_tag);
-		DrawSun(*sun, bracket);
+		if (DrawSun(*sun))
+			drawn = a_snapshot;
 	}
 
 	namespace
