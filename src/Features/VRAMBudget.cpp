@@ -101,7 +101,6 @@ namespace
 	constexpr auto kRelease = 500ms;  // from a step to the purge that frees what the render graph let go of
 	constexpr std::uint32_t kMaxCellsPerStep = 16;
 	constexpr double kMiB = 1024.0 * 1024.0;
-	constexpr auto kWatch = 60s;  // how long an unloaded exterior cell is watched for being loaded again
 	constexpr float kCellUnits = 4096.0f;
 
 	// The cell loader preloads the ring just outside the grid, and the grid moves a cell before the player's position says so.
@@ -136,24 +135,6 @@ namespace
 
 	std::int64_t Ticks(std::chrono::steady_clock::duration a_duration) { return a_duration.count(); }
 	std::int64_t Now() { return Ticks(std::chrono::steady_clock::now().time_since_epoch()); }
-
-	double Seconds(std::int64_t a_ticks) { return std::chrono::duration<double>(std::chrono::steady_clock::duration(a_ticks)).count(); }
-
-	/** @brief An exterior cell's place, for the log. */
-	std::string Where(const RE::TESObjectCELL& a_cell)
-	{
-		const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
-		if (!player || !a_cell.IsExteriorCell())
-			return "interior";
-		const auto offset = OffsetFrom(*player, a_cell);
-		return std::format("{:+},{:+} from the player", offset.x, offset.y);
-	}
-
-	std::string Describe(const RE::TESObjectCELL* a_cell)
-	{
-		const char* editorID = a_cell->GetFormEditorID();
-		return editorID && *editorID ? std::format("{} ({:08X})", editorID, a_cell->GetFormID()) : std::format("{:08X}", a_cell->GetFormID());
-	}
 }
 
 VRAMBudget::VRAMBudget()
@@ -173,7 +154,6 @@ void VRAMBudget::DrawSettings()
 
 	ImGui::Text(T(TKEY("usage"), "VRAM use: %.0f of %.0f MiB"), usage.load() / kMiB, budget.load() / kMiB);
 	ImGui::Text(T(TKEY("unloaded"), "Cells unloaded: %u"), cellsUnloaded.load());
-	ImGui::Text(T(TKEY("returned"), "Unloaded cells loaded again within a minute: %u (%u by the grid)"), cellsReturned.load(), cellsReturnedByGrid.load());
 	if (exhausted)
 		ImGui::Text("%s", T(TKEY("exhausted"), "Over the threshold with no cached cells left to unload."));
 }
@@ -208,9 +188,6 @@ void VRAMBudget::PostPostLoad()
 void VRAMBudget::OnFrameJobsDone()
 {
 	const std::int64_t now = Now();
-	if (!unloadedCells.empty())
-		TrackReturns(CS_ENGINE_READ(TES, RE::TES::GetSingleton()), now);
-	lastFrame = now;
 	if (now < nextTick)
 		return;
 	nextTick = now + Ticks(kTickInterval);
@@ -229,30 +206,6 @@ bool VRAMBudget::Sample()
 	usage = info.CurrentUsage > pending ? info.CurrentUsage - pending : 0;
 	budget = Vram::Target().Budget(info.Budget);
 	return true;
-}
-
-void VRAMBudget::TrackReturns(const RE::TES* a_tes, std::int64_t a_now)
-{
-	if (!a_tes || !a_tes->exteriorBuffer)
-		return;
-	const auto grid = a_tes->gridCells;
-	const std::uint32_t gridSlots = grid && grid->cells ? grid->length * grid->length : 0;
-	RE::TESObjectCELL* const* buffer = a_tes->exteriorBuffer;
-	RE::TESObjectCELL* const* bufferEnd = buffer + ExteriorBufferSize();
-	const double frameMs = lastFrame ? Seconds(a_now - lastFrame) * 1000.0 : 0.0;
-	std::erase_if(unloadedCells, [&](const Unloaded& a_cell) {
-		const auto found = std::find_if(buffer, bufferEnd, [&](const RE::TESObjectCELL* a_buffered) { return a_buffered && a_buffered->GetFormID() == a_cell.id; });
-		if (found == bufferEnd)
-			return a_now - a_cell.at > Ticks(kWatch);
-		// This runs every frame after the grid update, so a preloaded cell shows up outside the grid first.
-		const bool inGrid = gridSlots && std::find(grid->cells, grid->cells + gridSlots, *found) != grid->cells + gridSlots;
-		++cellsReturned;
-		if (inGrid)
-			++cellsReturnedByGrid;
-		logger::info("[VRAM Budget] cell {} unloaded {:.1f} s ago is loaded again, {}, {}; the frame took {:.1f} ms", Describe(*found), Seconds(a_now - a_cell.at),
-			inGrid ? "by the grid" : "preloaded", Where(**found), frameMs);
-		return true;
-	});
 }
 
 void VRAMBudget::SetUnloadBeforeLoads(bool a_tight)
@@ -417,18 +370,14 @@ std::uint32_t VRAMBudget::Unload(RE::TES* a_tes, std::string& o_what)
 		o_what = "unloaded the distant land";
 	} else {
 		// Picked again with IO paused, since IO threads write the buffers.
-		std::string names;
-		const std::int64_t now = Now();
 		for (auto* cell : PickVictims(a_tes)) {
-			names += std::format("{}{} {}", count++ ? "; " : "", Describe(cell), Where(*cell));
-			if (cell->IsInteriorCell()) {
+			++count;
+			if (cell->IsInteriorCell())
 				RemoveInteriorFromBuffer(a_tes, cell);
-			} else {
-				unloadedCells.push_back({ cell->GetFormID(), now });
+			else
 				RemoveExteriorFromBuffer(a_tes, cell);
-			}
 		}
-		o_what = std::format("unloaded {} cells: {}", count, names.empty() ? "none (taken meanwhile)" : names);
+		o_what = std::format("unloaded {} cells", count);
 	}
 	FreeAll();
 	EndMemoryFree(state);

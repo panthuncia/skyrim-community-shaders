@@ -4895,7 +4895,6 @@
     "feature.vram_budget.key_feature_2": "Never touches the cells around the player or the current interior",
     "feature.vram_budget.key_feature_3": "In interiors, also unloads the invisible distant land once the exterior cells are gone",
     "feature.vram_budget.name": "VRAM Budget",
-    "feature.vram_budget.returned": "Unloaded cells loaded again within a minute: %u (%u by the grid)",
     "feature.vram_budget.threshold": "Threshold",
     "feature.vram_budget.threshold_tooltip": "Share of the GPU's VRAM budget the game keeps to. Above it, the farthest cached cells are unloaded, Texture Streaming gives up detail, starting away from the camera, and free space inside memory blocks is given back. Above 92% it counts as 92%, and 100% also leaves the game's own cell caching alone.",
     "feature.vram_budget.unloaded": "Cells unloaded: %u",

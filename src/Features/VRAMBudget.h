@@ -68,17 +68,6 @@ private:
 	 */
 	void SetUnloadBeforeLoads(bool a_tight);
 
-	/** @brief Each frame: logs the unloaded exterior cells that are loaded again. */
-	void TrackReturns(const RE::TES* a_tes, std::int64_t a_now);
-
-	struct Unloaded
-	{
-		RE::FormID id;
-		std::int64_t at;
-	};
-	std::vector<Unloaded> unloadedCells;
-	std::int64_t lastFrame = 0;
-
 	/** @brief As the game's files have them. */
 	struct IniLoadSettings
 	{
@@ -96,7 +85,5 @@ private:
 	std::atomic<std::uint64_t> usage = 0;
 	std::atomic<std::uint64_t> budget = 0;
 	std::atomic<std::uint32_t> cellsUnloaded = 0;
-	std::atomic<std::uint32_t> cellsReturned = 0;        // unloaded cells loaded again within kWatch
-	std::atomic<std::uint32_t> cellsReturnedByGrid = 0;  // of those, the ones first seen already in the grid
-	std::atomic<bool> exhausted = false;                 // over budget with nothing left to unload
+	std::atomic<bool> exhausted = false;  // over budget with nothing left to unload
 };
