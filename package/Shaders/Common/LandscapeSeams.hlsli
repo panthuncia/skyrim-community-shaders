@@ -32,9 +32,9 @@ namespace LandscapeSeams
 #if defined(DCLF_BINDLESS)
 	// LandscapeSeams.cpp's quad table: a quad is its QuadData, then the packed weights of its 17x17 vertices. The shading row's slot 1 names
 	// its last element, 0 for no quad.
-	StructuredBuffer<uint2> DCLFSeamQuads : register(t39);
-	static const uint DataPairs = 12;   // Mirrors Landscape::kDataPairs
-	static const uint QuadPairs = 301;  // Mirrors Landscape::kQuadPairs
+	StructuredBuffer<uint4> DCLFSeamQuads : register(t39);
+	static const uint DataBlocks = 6;    // Mirrors Landscape::kDataBlocks
+	static const uint QuadBlocks = 151;  // Mirrors Landscape::kQuadBlocks
 
 	// A texture word holds a descriptor in its low DescriptorBits. A borrowed layer's first two hold its height map's above those (PackHeights).
 	static const uint DescriptorBits = 20;  // Mirrors kDescriptorBits
@@ -102,17 +102,25 @@ namespace LandscapeSeams
 	QuadData FetchData(uint first)
 	{
 		QuadData data;
-		data.Origin = asfloat(DCLFSeamQuads[first]);
-		const uint2 flags = DCLFSeamQuads[first + 1];
-		data.Flags = flags.x;
-		data.ExtraCount = flags.y;
-		data.IsSnow = asfloat(DCLFSeamQuads[first + 2]);
-		data.SpecPower = asfloat(DCLFSeamQuads[first + 3]);
-		data.PBRParams[0] = float4(asfloat(DCLFSeamQuads[first + 4]), asfloat(DCLFSeamQuads[first + 5]));
-		data.PBRParams[1] = float4(asfloat(DCLFSeamQuads[first + 6]), asfloat(DCLFSeamQuads[first + 7]));
-		data.GlintParams[0] = float4(asfloat(DCLFSeamQuads[first + 8]), asfloat(DCLFSeamQuads[first + 9]));
-		data.GlintParams[1] = float4(asfloat(DCLFSeamQuads[first + 10]), asfloat(DCLFSeamQuads[first + 11]));
+		const uint4 place = DCLFSeamQuads[first];
+		data.Origin = asfloat(place.xy);
+		data.Flags = place.z;
+		data.ExtraCount = place.w;
+		const float4 perLayer = asfloat(DCLFSeamQuads[first + 1]);
+		data.IsSnow = perLayer.xy;
+		data.SpecPower = perLayer.zw;
+		data.PBRParams[0] = asfloat(DCLFSeamQuads[first + 2]);
+		data.PBRParams[1] = asfloat(DCLFSeamQuads[first + 3]);
+		data.GlintParams[0] = asfloat(DCLFSeamQuads[first + 4]);
+		data.GlintParams[1] = asfloat(DCLFSeamQuads[first + 5]);
 		return data;
+	}
+
+	// Two vertices a block.
+	uint2 PackedWeights(uint first, uint vertex)
+	{
+		const uint4 block = DCLFSeamQuads[first + DataBlocks + (vertex >> 1)];
+		return (vertex & 1) != 0 ? block.zw : block.xy;
 	}
 
 	float4 UnpackWeights(uint packed)
@@ -129,7 +137,7 @@ namespace LandscapeSeams
 		const uint last = RowWord(1);
 		if (last == 0u)
 			return;
-		const uint first = last - (QuadPairs - 1);
+		const uint first = last - (QuadBlocks - 1);
 		Data = FetchData(first);
 		[branch] if ((Data.Flags & FlagValid) != 0)
 		{
@@ -138,11 +146,11 @@ namespace LandscapeSeams
 			float2 blend = grid - cellF;
 			int2 cell = int2(cellF);
 
-			const uint vertex = first + DataPairs + uint(cell.y) * 17 + uint(cell.x);
-			const uint2 w00 = DCLFSeamQuads[vertex];
-			const uint2 w10 = DCLFSeamQuads[vertex + 1];
-			const uint2 w01 = DCLFSeamQuads[vertex + 17];
-			const uint2 w11 = DCLFSeamQuads[vertex + 18];
+			const uint vertex = uint(cell.y) * 17 + uint(cell.x);
+			const uint2 w00 = PackedWeights(first, vertex);
+			const uint2 w10 = PackedWeights(first, vertex + 1);
+			const uint2 w01 = PackedWeights(first, vertex + 17);
+			const uint2 w11 = PackedWeights(first, vertex + 18);
 
 			weights1 = lerp(lerp(UnpackWeights(w00.x), UnpackWeights(w10.x), blend.x), lerp(UnpackWeights(w01.x), UnpackWeights(w11.x), blend.x), blend.y);
 			const float4 upper = lerp(lerp(UnpackWeights(w00.y), UnpackWeights(w10.y), blend.x), lerp(UnpackWeights(w01.y), UnpackWeights(w11.y), blend.x), blend.y);

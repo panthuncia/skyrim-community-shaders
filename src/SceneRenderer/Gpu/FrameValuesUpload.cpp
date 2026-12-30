@@ -190,8 +190,12 @@ namespace SceneRenderer
 
 	void FrameValues::Impl::QueueGathered(const Job& a_job, std::size_t a_buffer, std::uint64_t a_contentEpoch)
 	{
-		for (const auto& range : gatherRanges)
+		for (const auto& range : gatherRanges) {
+			// The scatter copies whole blocks, so any other piece would write over its neighbour.
+			if ((range.dstOffset | range.size) % Api::kFrameRowAlignment)
+				throw std::runtime_error(fmt::format("buffer {} sends {} bytes at {}, which is not whole blocks of {}", a_buffer, range.size, range.dstOffset, Api::kFrameRowAlignment));
 			scatterPieces.push_back({ static_cast<std::uint32_t>(a_buffer), range.data, range.size, range.dstOffset });
+		}
 		pending[a_buffer] = { a_job.targets[a_buffer].serial, a_contentEpoch, false };
 		gathered |= std::uint64_t(1) << a_buffer;
 	}
