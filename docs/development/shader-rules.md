@@ -468,16 +468,14 @@ A GPU crash dump names the lowered modules, so match its shader hashes against t
 ### Driver behaviour
 
 Some driver behaviour is handled below the shader. Do not work around it again in HLSL, but know it exists when you read ISA or
-chase a defect:
+chase a defect. Traps that decide how lists, images and memory are handled are in [Driver traps](./driver-traps.md).
 
 - **Read-only buffers on AMD.** DXC marks a read-only buffer by its members; AMD's driver looks only at the variable. BasicRHI
   marks the variable `NonWritable`, so a stage that only reads buffers is not taken for one that writes memory
   (`extern/BasicRHI/rhi_vulkan_spirv_lowering.cpp`). Older AMD drivers also get a dead storage-buffer read of the heap in
   fragment stages (`LoweringTarget::fragmentHeapStorageUse` in `extern/BasicRHI/rhi_vulkan.cpp`).
-- **Stale reads after a barrier on NVIDIA.** A Vulkan buffer barrier to shader reads alone left heap reads returning data from
-  before the barrier. BasicRHI adds memory reads to such barriers (`extern/BasicRHI/rhi_vulkan.cpp`). If a read is one frame
-  old behind a correct-looking barrier, suspect this first, and use the render graph rather than a barrier of your own
-  ([org-passes.md](./org-passes.md)).
+- **Stale reads after a barrier on NVIDIA.** A read one frame old behind a correct-looking buffer barrier:
+  [the trap and its rule](./driver-traps.md#stale-reads-after-a-buffer-barrier).
 
 ## Testing by GPU generation
 

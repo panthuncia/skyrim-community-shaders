@@ -73,7 +73,7 @@ What recordings bind must change in one frame for every pass that uses it. A fra
 textures, new element counts of declared buffers, new contents of versioned buffers, staged graph builds, and changed frame-wide variables (render
 size, settings). A worker lane makes the new versions and records the affected stages against them. When all of it is ready, one frame's Begin adopts
 it whole. One revision is prepared at a time, and the newest input wins meanwhile. A new size therefore needs no code in a feature and no device wait,
-apart from the [driver workaround below](#hazard-nvidias-d3d12-driver-keeps-old-descriptor-indices).
+apart from the [driver workaround](./driver-traps.md#replaced-shaders-old-descriptor-indices).
 
 An import or a version may only change at that adoption point. Anywhere else it is a tap error (`TapError::OutsideAdoption`).
 
@@ -188,28 +188,10 @@ values it waited for and where they stand. `A sealed point is not reached` means
 logs `the deleter thread has been in one free for`. The allocator frees under its own locks, so a blocked free can also block other threads'
 allocations.
 
-## Hazard: NVIDIA's D3D12 driver keeps old descriptor indices
+## Hazard: driver faults
 
-**What the driver does.** Shaders get textures as descriptor indices in root constants. The driver makes versions of a shader with the constants'
-values built in. After a size change our lists push the new textures' indices, and the driver can still run a version with the old ones. The shader
-then reads a destroyed texture and the device is lost. In a build with `CS_GPU_LEDGER`, `ORG_GPU_LEDGER=2` with `ORG_GPU_LEDGER_HANDLES=1` shows the
-pushed words in the device loss report: only new indices, and a fault on an old texture.
-
-**The workaround**, only on NVIDIA with D3D12 (`OpenRenderGraph/DriverWorkarounds.h`): a revision that changes the display or render size makes its
-new textures and buffers in the descriptor slots of the ones they replace. An index that is built in then names the new texture. The slots may only be
-written while nothing reads them, so the adoption waits until the GPU has finished (`WriteKeptSlots` in `src/RenderGraph/Frame/RevisionAdopt.cpp`).
-That is one long frame per size change. The frame placement that follows from the size change does the same. The log line is
-`NVIDIA D3D12 driver workaround`.
-
-**What it does not cover:** slots that change for another reason, such as a transient made per registration, streamed textures or a growing buffer. So
-declare a transient of the render size with `DeclareTexture2D` and a Transient lifetime, not per registration, when its memory goes away after a size
-change.
-
-**Rule.** The workaround is no cover for a stale index of ours. The ledger compares the resource a slot names, not the slot's number, so it still
-finds a list that should have been recorded again.
-
-**Testing a later driver.** Run with `ORG_NV_STABLE_SLOTS=0` and change the upscaler's quality many times while other programs load the CPU. If the
-device survives a long series, the workaround can go. Its header says what depends on it.
+Some driver faults decide how the graph submits lists, makes images and gives out descriptor slots. [Driver traps](./driver-traps.md) has each one with its
+rule. The one to know when you declare a texture: [a size change must keep descriptor slots](./driver-traps.md#replaced-shaders-old-descriptor-indices).
 
 ## ImGui on the graph
 

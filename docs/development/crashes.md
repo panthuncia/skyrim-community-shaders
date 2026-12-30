@@ -60,8 +60,10 @@ What each kind of failure leaves behind, and what to turn on before you try agai
 resource` names the pass, the binding and the slot: a kept list was not recorded again when its texture went.
 - If it finds nothing and a freed texture is still read, the index didn't come from a pass's declared views, or the shader didn't use the index that we gave it.
   The second is a known fault of NVIDIA's D3D12 driver, with a workaround (`ORG_NV_STABLE_SLOTS`):
-  [how to tell](./render-graph.md#hazard-nvidias-d3d12-driver-keeps-old-descriptor-indices).
+  [how to tell](./driver-traps.md#replaced-shaders-old-descriptor-indices).
 - `ORG_RELOCATION_POISON=1` and `BASICRHI_VK_VIEW_REF_POISON=1` turn late reads of freed memory into visible faults.
+
+When our own side is ruled out, compare the picture with the [driver traps](./driver-traps.md).
 
 ## The validation layers
 

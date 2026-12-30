@@ -22,6 +22,7 @@
 | Hold a pointer to an engine object           | [Lifetimes](./lifetimes.md)                                                                                 |
 | Change threading, snapshots or interpolation | [The render thread](./render-thread.md)                                                                     |
 | Change the scene renderer                    | [DCLF architecture](./dclf-architecture.md), [DCLF layout](./dclf-layout.md)                                |
+| Change how lists, images or memory are made  | [Driver traps](./driver-traps.md), [The render graph](./render-graph.md)                                    |
 | Fix a flicker, crash or slow frame           | [Debugging](./debugging.md)                                                                                 |
 | Read a capture that a user sent              | [Diagnostic capture](./diagnostic-capture.md)                                                               |
 | Run the game from a script                   | [Developer tools](./devtools.md), [Testing](./testing.md)                                                   |
@@ -43,6 +44,7 @@
 - **[The render graph](./render-graph.md)** - How the graph runs inside the game: anchors, epochs, resources, switches
 - **[Render graph schedule](./render-graph-schedule.md)** - The order of the passes, their barriers and waits, and where to read them
 - **[Porting a feature](./porting-features.md)** - From D3D11 to the graph: what changes, and what usually goes wrong
+- **[Driver traps](./driver-traps.md)** - Driver faults that decide how lists, descriptors, images and memory are handled
 
 **The scene renderer (Drawcall Limit Fix, DCLF)**
 
