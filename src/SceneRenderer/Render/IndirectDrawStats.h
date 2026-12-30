@@ -99,8 +99,6 @@ namespace SceneRenderer
 			float uvMin[2]{}, uvMax[2]{};
 			std::uint32_t mip = 0;
 		} hzbSample;
-		// Pairs whose pipeline's constant tables differ from the ones their material row was packed with. They are not drawn.
-		std::uint32_t rowTableConflicts = 0;
 		struct Async
 		{
 			// Commits of a payload built ahead.

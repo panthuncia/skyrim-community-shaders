@@ -21,28 +21,6 @@ namespace SceneRenderer::Draws
 		std::uint32_t missingTexture = 0;  // the register that failed, for the skip sample
 	};
 
-	// The PerGeometry group, packed once per pipeline. Objects on a pipeline differ in only five variables, so each copies this and rewrites
-	// those.
-	struct GeometryTemplate
-	{
-		std::vector<std::byte> vs;
-		std::vector<std::byte> ps;
-	};
-
-	/** @brief Values the draws never read from the block pack as zero, so the bytes change only with the pipeline's own values. */
-	inline void PackGeometryTemplate(const GeometryConstants& a_constants, std::span<const std::uint8_t> a_vsTable, std::span<const std::uint8_t> a_psTable,
-		GeometryTemplate& a_out)
-	{
-		const auto vsSize = ConstantGroupSize(LightingVSLayout(), a_vsTable, kVSGroups[kPerGeometry], kVSFirstVariable[kPerGeometry]);
-		const auto psSize = ConstantGroupSize(LightingPSLayout(), a_psTable, kPSGroups[kPerGeometry], kPSFirstVariable[kPerGeometry]);
-		a_out.vs.assign(std::max<std::size_t>(vsSize, 16), std::byte{});
-		a_out.ps.assign(std::max<std::size_t>(psSize, 16), std::byte{});
-		PackConstantGroup(a_constants.vs, LightingVSLayout(), a_vsTable, kVSGroups[kPerGeometry] & ~kVSBindlessGeometryUnread, kVSFirstVariable[kPerGeometry], a_out.vs);
-		PackConstantGroup(a_constants.ps, LightingPSLayout(), a_psTable, kPSGroups[kPerGeometry] & ~kPSBindlessGeometryUnread, kPSFirstVariable[kPerGeometry], a_out.ps);
-		a_out.vs.resize(vsSize);
-		a_out.ps.resize(psSize);
-	}
-
 	constexpr std::uint32_t kNoRegion = ~0u;
 	// A drawable decal's sequence is its group's slot, not a draw.
 	constexpr std::uint16_t kRegionDecal = 0x8000;

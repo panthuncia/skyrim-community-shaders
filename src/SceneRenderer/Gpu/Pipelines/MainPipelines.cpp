@@ -20,45 +20,33 @@ namespace SceneRenderer
 		// Toward the camera, in the depth format's smallest steps.
 		constexpr float kFocusMarkDepthBias = 8.0f;
 
-		std::span<const std::string_view> VariableNames(const PipelineKey& a_key, bool a_pixel)
-		{
-			const auto& space = Extensions::MaterialSpaceOf(Extensions::FamilyRules(a_key.rasterFlags).kind);
-			const auto names = a_pixel ? space.ps.names : space.vs.names;
-			return names.empty() ? LightingNames(a_pixel) : names;
-		}
-
-		/** @brief Each variable's offset in its block, in floats. Lighting.hlsl uses packoffset, so it is one across builds. Pulled stages have no blocks. */
-		std::vector<std::uint8_t> ConstantTableOf(std::initializer_list<const SpirvReflection*> a_modules, bool a_pixel, const PipelineKey& a_key)
+		/**
+		 * @brief Stops the game when a stage declares a variable at another place than ConstantPlaces gives, where the scene's rows are packed.
+		 * A variable that no table names reads zero.
+		 */
+		void CheckConstantPlaces(std::initializer_list<const SpirvReflection*> a_modules, bool a_pixel, const PipelineKey& a_key)
 		{
 			static std::atomic<std::uint32_t> logged{ 0 };
-			const auto names = VariableNames(a_key, a_pixel);
-			std::vector<std::uint8_t> table(names.size(), 0);
-			std::vector<std::uint8_t> found(names.size(), 0);
+			const std::uint8_t kind = Extensions::FamilyRules(a_key.rasterFlags).kind;
+			const auto& space = Extensions::MaterialSpaceOf(kind);
+			const auto names = kind ? (a_pixel ? space.ps.names : space.vs.names) : LightingNames(a_pixel);
+			const auto places = ConstantPlaces(a_key, a_pixel);
 			for (const auto* module : a_modules) {
 				for (const auto& member : module->blockMembers) {
 					if (member.block != "PerTechnique" && member.block != "PerMaterial" && member.block != "PerGeometry")
 						continue;
-					const auto it = std::find(names.begin(), names.end(), member.name);
-					if (it == names.end()) {
+					const auto variable = static_cast<std::size_t>(std::find(names.begin(), names.end(), member.name) - names.begin());
+					if (variable == names.size()) {
 						if (logged.fetch_add(1, std::memory_order_relaxed) < kMaxLoggedFailures)
-							logger::warn("[DCLF] Constant tables: {} {} member {} is no Lighting variable (VS {:08X} PS {:08X}); left out", a_pixel ? "PS" : "VS",
+							logger::warn("[DCLF] Constant places: {} {} member {} is no engine variable (VS {:08X} PS {:08X}), so it reads zero", a_pixel ? "PS" : "VS",
 								member.block, member.name, a_key.vertexDescriptor, a_key.pixelDescriptor);
-						continue;
+					} else if (member.offset != places[variable] * 4u) {
+						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} {} declares {} at byte {}, and the scene's rows hold it at {} (VS {:08X} PS {:08X})",
+																	   a_pixel ? "PS" : "VS", member.block, member.name, member.offset, places[variable] * 4u,
+																	   a_key.vertexDescriptor, a_key.pixelDescriptor));
 					}
-					const auto variable = static_cast<std::size_t>(it - names.begin());
-					const std::uint32_t offset = member.offset / 4;
-					if (offset > std::numeric_limits<std::uint8_t>::max() || (found[variable] && table[variable] != offset)) {
-						if (logged.fetch_add(1, std::memory_order_relaxed) < kMaxLoggedFailures)
-							logger::error("[DCLF] Constant tables: {} {} at float {} ({}) cannot be a table entry (VS {:08X} PS {:08X})", a_pixel ? "PS" : "VS", member.name,
-								offset, found[variable] ? fmt::format("another stage has it at {}", table[variable]) : std::string("beyond 255"), a_key.vertexDescriptor,
-								a_key.pixelDescriptor);
-						continue;
-					}
-					table[variable] = static_cast<std::uint8_t>(offset);
-					found[variable] = 1;
 				}
 			}
-			return table;
 		}
 	}
 
@@ -606,8 +594,8 @@ namespace SceneRenderer
 			AddUsage(vertex, false, usage);
 			AddUsage(pixel, true, usage);
 		}
-		reflection->vsTable = ConstantTableOf({ &vertex }, false, a_key);
-		reflection->psTable = ConstantTableOf({ &pixel }, true, a_key);
+		CheckConstantPlaces({ &vertex }, false, a_key);
+		CheckConstantPlaces({ &pixel }, true, a_key);
 		built->reflection = std::move(reflection);
 		built->zKey.vertex = ModuleHash(a_program->vertex) ^ a_slot.zSalt;  // never shared with a Lighting pipeline
 		built->zKey.vertexBytes = static_cast<std::uint32_t>(a_program->vertex.size());
@@ -790,8 +778,8 @@ namespace SceneRenderer
 		AddUsage(pixel, true, reflection->usage[kColorVariant]);
 		AddUsage(vertex, false, reflection->usage[kDepthVariant]);
 		AddUsage(depthPixel, true, reflection->usage[kDepthVariant]);
-		reflection->vsTable = ConstantTableOf({ &vertex }, false, a_key);
-		reflection->psTable = ConstantTableOf({ &pixel, &depthPixel }, true, a_key);
+		CheckConstantPlaces({ &vertex }, false, a_key);
+		CheckConstantPlaces({ &pixel, &depthPixel }, true, a_key);
 		built->reflection = std::move(reflection);
 		// An opaque-group decal writes depth in the decal depth pass, a blended one writes none, and a multi-index layer writes depth from its colour
 		// draw after its host is shaded.
@@ -1085,11 +1073,11 @@ namespace SceneRenderer
 		auto built = std::make_shared<Built>();
 		auto reflection = std::make_shared<PipelineReflection>();
 		built->reflection = reflection;
-		// Its constant tables, and a Z key that no bucket ever takes.
+		// A Z key that no bucket ever takes.
 		{
 			auto [vertex, pixel] = Parse<2>({ own.vertex, own.pixel });
-			reflection->vsTable = ConstantTableOf({ &vertex }, false, a_key);
-			reflection->psTable = ConstantTableOf({ &pixel }, true, a_key);
+			CheckConstantPlaces({ &vertex }, false, a_key);
+			CheckConstantPlaces({ &pixel }, true, a_key);
 		}
 		built->zKey.vertex = ModuleHash(own.vertex) ^ a_slot.zSalt;
 		built->zKey.vertexBytes = static_cast<std::uint32_t>(own.vertex.size());

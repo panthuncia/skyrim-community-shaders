@@ -26,7 +26,6 @@
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
@@ -76,10 +75,6 @@ namespace DCLF::Reports
 					sample.mip);
 			}
 		}
-		// Whether the shaders' table matches the constant buffer path, which no screenshot can show.
-		if (draws.rowTableConflicts)
-			logger::warn("[DCLF] main rows: {} (material, pipeline) pairs met a pipeline whose constant tables differ from their material row's; those draws {}",
-				draws.rowTableConflicts, LeftOutPhrase(true));
 		logger::info("[DCLF] {}", GpuTextures::Get().DescribeFailures());
 		auto& timing = FrameDriver::Get().ReportCounters().timing;
 		if (!FullStatistics()) {

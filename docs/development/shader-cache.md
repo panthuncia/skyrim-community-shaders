@@ -28,8 +28,8 @@ With **Enable Disk Cache** off, nothing is read from or written to disk, so ever
 of time are then left out and compile as they are needed.
 
 **When you change a `packoffset`** in `Lighting.hlsl`, `Effect.hlsl` or `Water.hlsl`, change the C++ too. The scene renderer writes those constants at
-places kept in tables (`LightingVSPlaces`, `LightingPSPlaces`, `kEffectVSPlaces`, `kEffectPSPlaces`, `PlacementOf` for water), because its shaders
-have no constant buffer to read the layout from.
+places kept in tables (`LightingVSPlaces`, `LightingPSPlaces`, `kEffectVSPlaces`, `kEffectPSPlaces`, `PlacementOf` for water). For Lighting and Effect,
+building a pipeline whose shader disagrees with its table stops the game with the variable's name. Water has no such check.
 
 ## The shipped store
 

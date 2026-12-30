@@ -723,7 +723,8 @@ namespace SceneRenderer::Extensions
 			std::uint8_t RegisterMaterialPort(const Api::MaterialPortContribution& a_port) override
 			{
 				const auto spaceValid = [](const Api::MaterialStageSpace& a_stage) {
-					return a_stage.variables <= kMaxStageVariables && (a_stage.names.empty() || a_stage.names.size() == a_stage.variables);
+					return a_stage.variables <= kMaxStageVariables && (a_stage.names.empty() || a_stage.names.size() == a_stage.variables) &&
+					       a_stage.places.size() == a_stage.names.size();
 				};
 				if (a_port.shaderType == RE::BSShader::Type::Lighting || a_port.shaderType >= RE::BSShader::Type::Total || a_port.name.empty() || !a_port.propertyRtti ||
 					!a_port.materialVtable || !a_port.capture || !a_port.derive || !a_port.evaluate || !a_port.shading || !spaceValid(a_port.vs) || !spaceValid(a_port.ps))

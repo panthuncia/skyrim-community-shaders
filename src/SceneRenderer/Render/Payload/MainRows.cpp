@@ -13,23 +13,23 @@ namespace SceneRenderer::Draws
 		};
 
 		// A zero mask means it is not placed.
-		Placed Place(const ConstantBlock& a_block, const MaterialRowStage& a_stage, std::uint32_t a_variable, std::size_t a_bytes)
+		Placed Place(const ConstantBlock& a_block, const RowBlock& a_stage, std::uint32_t a_variable, std::size_t a_bytes)
 		{
 			const auto& layout = a_stage.layout;
 			if (a_variable >= layout.count || !((a_stage.group >> a_variable) & 1))
 				return {};
 			const std::uint32_t first = layout.offset[a_variable];
-			const std::uint32_t dword = PackedPositionOf(layout, a_stage.table, a_stage.group, a_stage.first, first);
+			const std::uint32_t dword = PackedPositionOf(layout, a_stage.places, a_stage.group, a_stage.first, first);
 			std::uint8_t mask = 0;
 			for (std::uint32_t c = 0; dword != ~0u && c < layout.size[a_variable] && c < 4; ++c)
-				if (a_block.Written(first + c) && PackedPositionOf(layout, a_stage.table, a_stage.group, a_stage.first, first + c) == dword + c &&
+				if (a_block.Written(first + c) && PackedPositionOf(layout, a_stage.places, a_stage.group, a_stage.first, first + c) == dword + c &&
 					(dword + c) * 4 + 4 <= a_bytes)
 					mask |= static_cast<std::uint8_t>(1u << c);
 			return mask ? Placed{ dword, mask } : Placed{};
 		}
 	}
 
-	void PlaceFrameVariables(const MaterialRecord& a_material, std::uint8_t a_kind, const MaterialRowStage& a_vs, const MaterialRowStage& a_ps,
+	void PlaceFrameVariables(const MaterialRecord& a_material, std::uint8_t a_kind, const RowBlock& a_vs, const RowBlock& a_ps,
 		MainRows::MaterialState& a_state)
 	{
 		// A feature's frame patch overwrites the capture-time value with the live buffer.

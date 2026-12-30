@@ -44,17 +44,14 @@ namespace SceneRenderer::Draws
 		};
 		struct MaterialState
 		{
-			std::array<std::uint32_t, 7> key{};
+			std::array<std::uint32_t, 5> key{};
 			bool written = false;
 			bool texturesOk = false;  // every texture the material sets resolved
 			std::uint32_t missingTexture = 0;
 			std::uint32_t textures = 0;  // t0-t15 the row gives a descriptor (bit per register)
 			std::uint32_t samplers = 0;  // s0-s15 likewise
 			std::uint32_t features = 0;  // the feature texture slots likewise (Extensions::FeatureTextureRegister)
-			std::uint64_t tables = 0;    // a hash of the constant tables its blocks were packed with
-			// The pipeline slot of those tables.
-			std::uint32_t packedFor = ~0u;
-			bool blocksOk = false;  // both blocks fit their places
+			bool blocksOk = false;       // the record is of its key's shader
 			// Where the VS block placed TexcoordOffset, which a feature patches on the GPU. ~0 for nowhere.
 			std::uint32_t texcoordDword = ~0u;
 			std::uint8_t texcoordMask = 0;
@@ -64,7 +61,6 @@ namespace SceneRenderer::Draws
 		{
 			std::array<std::uint32_t, 7> key{};
 			bool written = false;
-			bool blocksOk = false;
 			bool shadowMask = false, shadowMaskSampler = false;  // t14, s14 given
 		};
 		std::vector<MaterialState> materials;
@@ -127,16 +123,8 @@ namespace SceneRenderer::Draws
 		bool active = false;
 		// Counters since the last report.
 		std::uint64_t builds = 0, materialsWritten = 0, pipelinesWritten = 0, resyncs = 0;
-		// By which key part moved. The constant tables take two words.
-		std::array<std::uint64_t, 7> keyMoved{};
-		// Per pipeline slot, so a build rehashes only changed lookup entries.
-		struct TablesHashOf
-		{
-			std::uint64_t instance = 0;
-			std::uint32_t version = 0;
-			std::uint64_t hash = 0;
-		};
-		std::vector<TablesHashOf> tablesHashes;
+		// By which key part moved.
+		std::array<std::uint64_t, 5> keyMoved{};
 		/** @brief Material slots whose payload products may have moved since the last build. Builder thread only. */
 		struct ProductDirty : MarkedList
 		{
@@ -180,10 +168,11 @@ namespace SceneRenderer::Draws
 	/** @brief Formats the `[DCLF] main pairs` report line and resets the counters. */
 	std::string MainPairsReport(MainRows& a_rows);
 
-	struct MaterialRowStage
+	/** @brief One constant block of a row: a stage's variables and their places (ConstantPlaces). */
+	struct RowBlock
 	{
 		const StageLayout& layout;
-		std::span<const std::uint8_t> table;
+		std::span<const std::uint8_t> places;
 		std::uint64_t group = 0;
 		std::uint32_t first = 0;
 	};
@@ -191,6 +180,6 @@ namespace SceneRenderer::Draws
 	 * @brief Finds where a material row's packed blocks placed the variables the frame owns, which a feature patches on the GPU. Only
 	 * components at consecutive packed dwords inside the block count.
 	 */
-	void PlaceFrameVariables(const MaterialRecord& a_material, std::uint8_t a_kind, const MaterialRowStage& a_vs, const MaterialRowStage& a_ps,
+	void PlaceFrameVariables(const MaterialRecord& a_material, std::uint8_t a_kind, const RowBlock& a_vs, const RowBlock& a_ps,
 		MainRows::MaterialState& a_state);
 }
