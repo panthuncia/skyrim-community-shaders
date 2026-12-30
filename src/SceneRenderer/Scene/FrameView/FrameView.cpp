@@ -48,13 +48,10 @@ namespace SceneRenderer::Scene
 	void FrameView::BeginFrame()
 	{
 		gameStep = stepCounter.fetch_add(1, std::memory_order_acq_rel) + 1;
-		const auto captureStart = std::chrono::steady_clock::now();
 		// The Lighting shader first, since the globals' material sources read it.
 		CaptureLightingShader();
 		CaptureProjectedTextures();
 		frameGlobals = FrameGlobals::Capture();
-		captureNs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - captureStart).count());
-		++captureFrames;
 		PostFrameInputs();
 	}
 
@@ -182,13 +179,9 @@ namespace SceneRenderer::Scene
 		if (fresh) {
 			channels.publicationLog.Release(at);
 			TracyPlot("CS.DCLF.InstallDelayFrames", static_cast<std::int64_t>(SceneStep() - adopted->commitFrame));
-			publicationStats.skipped += installed ? adopted->sequence - installed->sequence - 1 : 0;
 			ReturnPublication(installed.Take());
 			installed = std::move(adopted);
 			installPending = true;
-			++publicationStats.installed;
-		} else {
-			++publicationStats.kept;
 		}
 		// All from one publication, so indices match the set versions it binds.
 		acceptedTables = installed ? installed->tables : nullptr;

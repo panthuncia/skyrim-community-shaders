@@ -30,7 +30,6 @@
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/Views.h"
-#include "SceneRenderer/Gpu/FrameData.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/LatePoses/LatePoseOverrides.h"
@@ -77,12 +76,6 @@ namespace SceneRenderer
 		// It goes back to the post, unless a newer scene was taken or posted.
 		if (scene && !sceneHanded.exchange(true, std::memory_order_acq_rel))
 			ScenePost::Return(std::move(*scene));
-	}
-
-	FrameDriver::TicketCounts FrameDriver::TakeTicketCounts()
-	{
-		const auto [returned, released] = ScenePost::TakeReturnCounts();
-		return { ticketsMade.exchange(0), ticketsUnrendered.exchange(0), ticketsUnpaired.exchange(0), ticketScenesCarried.exchange(0), returned, released };
 	}
 
 	// Defined in Scene/FrameView/FrameView.cpp. Whether DCLF's first claims are installed. Render thread.
@@ -335,10 +328,8 @@ namespace SceneRenderer
 		// it when it brought none.
 		if (a_old.sceneHanded.exchange(true, std::memory_order_acq_rel) || !a_old.scene)
 			return;
-		if (!a_fresh->scene) {
+		if (!a_fresh->scene)
 			a_fresh->scene = std::exchange(a_old.scene, std::nullopt);
-			ticketScenesCarried.fetch_add(1, std::memory_order_relaxed);
-		}
 	}
 
 	void FrameDriver::EndWorldBefore(const FrameTicket& a_ticket)
@@ -383,14 +374,11 @@ namespace SceneRenderer
 			const StallProbe::SlowScope slow("dclf: ticket", nullptr, kPartUs);
 			gameTicket = GameFrameStart(a_scene);
 		}
-		ticketsMade.fetch_add(1, std::memory_order_relaxed);
 		if (!previous)
 			return;
 		if (previous->partsLeft.exchange(false, std::memory_order_acq_rel))
 			FoldTicketParts(*previous, *gameTicket);
 		// It may hold a publication's last reference, so it goes after the newest frame that may have rendered it.
-		if (!previous->rendered.load(std::memory_order_acquire))
-			ticketsUnrendered.fetch_add(1, std::memory_order_relaxed);
 		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::move(previous));
 	}
 
@@ -450,7 +438,6 @@ namespace SceneRenderer
 			// Until then nothing of DCLF's scene draws.
 			if (view.HasInstalled() && (!view.NotDrawingYet() || coveredLast.load(std::memory_order_acquire) == view.StopsApplied() + 1))
 				view.InstallClaims();
-			DCLF::Diagnostics::Notify(DCLF::Diagnostics::GameHalfReport{ view.SceneStep() });
 			// Release the LOD gates the installed publications flipped.
 			Extensions::ComponentsAdopt(view.AdoptedDeltas());
 			view.ClearAdoptedDeltas();
@@ -523,8 +510,6 @@ namespace SceneRenderer
 		const bool first = !t.rendered.exchange(true, std::memory_order_acq_rel);
 		// A ticket's fragment can be held for a revision still in preparation, or dropped. The render then draws the scene adopted before.
 		const bool paired = AdoptedSequence() == t.publication;
-		if (!paired)
-			ticketsUnpaired.fetch_add(1, std::memory_order_relaxed);
 		occlusionWanted = occlusionDrawn = 0;
 		// Usually ran at Renderer::Begin already. No build may attach later than this.
 		if (s_buildPointFrame != RenderGraph::Frame::Driver::Current().frame)
@@ -764,12 +749,10 @@ namespace SceneRenderer
 		}
 		LoadHold::OnFrameEnd();
 		Family::RecentOwners::EndFrame();
-		const auto start = std::chrono::steady_clock::now();
 		Direct::EndFrame();
 		TracyCZoneN(efBind, "CS.DCLF.EF.BindAdoptedAndValues", true);
 		IndirectDraws::Get().BindAdopted();
 		FrameValues::Get().EndFrame();
-		FrameData::EndFrame();
 		TracyCZoneEnd(efBind);
 		TracyCZoneN(efReports, "CS.DCLF.EF.Reports", true);
 		// Menus and loads hold the frame number still while Presents continue.
@@ -780,18 +763,13 @@ namespace SceneRenderer
 		if (!RenderGraph::Engine::Native::RenderThread::OnRenderThread())
 			Scene::FrameView::Get().NoteLoadingScreen(Scene::FrameView::LoadPhaseIn(Snapshot::Current().get()) == Scene::LoadPhase::Loading);
 		TracyCZoneEnd(efReports);
-		counters.timing.eventsMs += MillisecondsSince(start);
 	}
 
 	void FrameDriver::BeforeShadowMaps()
 	{
 		const TimedPoint timed(frameUs);
-		const auto start = std::chrono::steady_clock::now();
 		IndirectDraws::Get().NoteRevisionInputs();
 		IndirectDraws::Get().BeginShadowFrame();
-		const double ms = MillisecondsSince(start);
-		counters.timing.sceneMs += ms;
-		counters.timing.sceneMaxMs = std::max(counters.timing.sceneMaxMs, ms);
 	}
 
 	void FrameDriver::AfterShadowMaps()
@@ -808,13 +786,7 @@ namespace SceneRenderer
 	{
 		const TimedPoint timed(frameUs);
 		// Reads none of the coordinator's state.
-		const auto start = std::chrono::steady_clock::now();
-		auto& view = Scene::FrameView::Get();
-		view.PostAccumulateInputs();
-		const double ms = MillisecondsSince(start);
-		counters.timing.buildMs += ms;
-		counters.timing.buildMaxMs = std::max(counters.timing.buildMaxMs, ms);
-		++counters.timing.frames;
+		Scene::FrameView::Get().PostAccumulateInputs();
 	}
 
 	void FrameDriver::Prepass()

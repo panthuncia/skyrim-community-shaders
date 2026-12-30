@@ -165,7 +165,6 @@ namespace SceneRenderer
 
 	std::string IndirectDraws::CaptureShadowView(const ShadowView& a_view)
 	{
-		const auto start = std::chrono::steady_clock::now();
 		auto& engine = *impl->shadowEngine;
 		if (!DrawPipelines::Get().Enabled() || !TicketUtilityShader() || !engine.SetupShadow())
 			return "the shadow resources or the Utility shader are not set up";
@@ -227,7 +226,6 @@ namespace SceneRenderer
 			FocusToSlice(view, camera, target);
 		engine.pendingViews.push_back(std::move(view));
 		++shadowStats.views;
-		shadowStats.captureMs += MillisecondsSince(start);
 		return {};
 	}
 

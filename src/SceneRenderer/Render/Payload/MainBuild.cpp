@@ -228,8 +228,7 @@ namespace SceneRenderer::Draws
 		header.vertexLayout = vertexLayout;
 		state.key = key;
 		state.written = true;
-		if (rows.pipeline.Set(p, row))
-			++out.pipelineRowsWritten;
+		(void)rows.pipeline.Set(p, row);
 	}
 
 	void MainBuild::UpdateMaterialRows()
@@ -279,7 +278,6 @@ namespace SceneRenderer::Draws
 			// An animated effect moves one part, not the whole row.
 			rows.material.MarkParts(slots[n], writes[n].parts, kMaterialRowParts);
 			rows.productDirty.Mark(slots[n]);
-			out.materialRowsWritten += writes[n].parts ? 1u : 0u;
 		}
 	}
 

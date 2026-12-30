@@ -17,10 +17,6 @@ namespace DCLF::Diagnostics
 
 		/** @brief Logs the coordinator's lines. Coordinator thread. */
 		static void Report(Scene::Coordinator& s, std::uint32_t a_sceneFrame);
-		/** @brief The lines of what the render thread keeps, newline-terminated. Render thread. */
-		static std::string FrameLines();
-		/** @brief The lines of the game half's captures, newline-terminated. */
-		static std::string CaptureLines();
 
 	private:
 		/** @brief How many slots wait for each reason, and the first of them. */

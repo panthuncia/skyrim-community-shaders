@@ -134,10 +134,6 @@ namespace SceneRenderer::Scene
 			// The DCLF_BINDLESS vertex stage reads it at VS b13.
 			std::array<float, 12> fog{};
 		};
-		struct PublicationStats
-		{
-			std::uint64_t installed = 0, kept = 0, skipped = 0;
-		};
 		/**
 		 * @brief On the first sighting of a load screen, withdraws the set and raises Channels::loadingSeen. a_loading is the game half's
 		 * capture, or the drawn snapshot's at Present, and is returned.
@@ -207,7 +203,6 @@ namespace SceneRenderer::Scene
 		/** @brief Game thread, in the game half. The deltas are by component, oldest first. */
 		std::span<const std::vector<std::shared_ptr<const void>>> AdoptedDeltas() const { return frameComponentDeltas; }
 		void ClearAdoptedDeltas();
-		PublicationStats TakePublicationStats() { return std::exchange(publicationStats, PublicationStats{}); }
 		/** @brief Game thread, in the game half. Installs a_adopted when it is newer. Reads no coordinator state. */
 		void HandOverAtFrameStart(std::shared_ptr<const void> a_adopted);
 		const std::shared_ptr<const Tables>& AcceptedTables() const { return RenderSide() ? renderFrame->tables.Shared() : acceptedTables.Shared(); }
@@ -284,8 +279,6 @@ namespace SceneRenderer::Scene
 		std::shared_ptr<const CategoryCapture> categoryCapture;
 		std::deque<std::shared_ptr<const CategoryCapture>> categoryCapturesHeld;
 		std::uint64_t categoryCaptures = 0;  // the last one's generation
-		std::uint64_t captureNs = 0, categoryCaptureNs = 0, categoryCapturesMade = 0, captureFrames = 0;
-		std::uint64_t categoryMirrorCaptures = 0, categoryMirrorRecords = 0;  // made for the mirror
 		std::shared_ptr<const FrameGlobals> frameGlobals;
 		std::uint64_t ancestorMapPostedGeneration = ~0ull;  // render thread
 		// The first frame after a load catches up every switch and forces a category capture.
@@ -319,7 +312,6 @@ namespace SceneRenderer::Scene
 		bool installPending = false;
 		// Written by the game half, read from any thread.
 		org::async::PublishedValue<const SetSnapshot> frameClaims;
-		PublicationStats publicationStats;
 		std::atomic<bool> drawingStarted{ false };  // never cleared
 		bool stopped = false;                       // game half: by StopDrawing, until a covered frame installs the claims
 		// Stops the render side asked for, and those the game half applied.

@@ -83,7 +83,6 @@ namespace SceneRenderer::Extensions
 		for (const auto& item : a_view.ShadingChanges())
 			changedObjects.push_back(item.slot);
 		const std::uint64_t sample = FrameValues::Get().NextSample(), settled = FrameValues::Get().SettledSample();
-		std::uint64_t waiting = 0;
 		for (const auto& entry : ShadingFields()) {
 			DCLF_ZONE("CS.DCLF.ShadingField");
 			ZoneText(entry.name.data(), entry.name.size());
@@ -95,12 +94,9 @@ namespace SceneRenderer::Extensions
 				for (const auto slot : members[static_cast<std::size_t>(entry.members)].left)
 					capture.Put(slot, {});
 			entry.capture(capture);
-			waiting += capture.waiting;
 		}
 		for (auto& mine : members)
 			mine.left.clear();
-		if (waiting)
-			FrameValues::Get().NoteFieldsWaiting(waiting);
 		return values;
 	}
 }

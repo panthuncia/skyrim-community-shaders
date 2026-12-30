@@ -213,5 +213,4 @@ namespace SceneRenderer::Draws
 	constexpr std::size_t kResyncReasons = 3;
 	constexpr std::size_t kAsyncColour = 0;
 	constexpr std::size_t kAsyncZPrepass = 1;
-	constexpr std::size_t kAsyncShadow = 2;
 }

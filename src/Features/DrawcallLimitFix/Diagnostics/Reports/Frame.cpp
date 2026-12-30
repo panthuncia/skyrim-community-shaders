@@ -8,12 +8,9 @@
 #include <algorithm>
 
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
-#include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneView.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/Reports.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
-#include "SceneRenderer/Render/FrameDriver.h"
-#include "SceneRenderer/Render/Resources/IndexPool.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
 
 #include "EnginePorts/Textures/GpuTextures.h"
@@ -58,10 +55,6 @@ namespace DCLF::Reports
 				logger::info("[DCLF] foliage IDs: {} draws numbered, {} pose groups of {}, {} objects drawn as before for want of room; {} pixels lit from IDs, {} of draws not lit so",
 					numbered, counted(Draws::kCountFoliagePoseGroupsWord), scene && scene->foliage ? Draws::NamedUnits(impl->Adopted(), scene->foliage->posed) : 0,
 					counted(Draws::kCountFoliageRasterWord), counted(Draws::kCountFoliagePixelsWord), counted(Draws::kCountFoliageUnlitWord));
-			if (scene && scene->pool)
-				logger::info("[DCLF] index pool: {} indices held of {} ({:.0f} of {:.0f} MB)", scene->pool->indicesHeld,
-					Draws::NamedUnits(impl->Adopted(), scene->pool->indices), scene->pool->indicesHeld * 2.0 / 1048576.0,
-					Draws::NamedUnits(impl->Adopted(), scene->pool->indices) * 2.0 / 1048576.0);
 		}
 		// Every colour run since the last report.
 		if (faults.foliageBadIds)
@@ -72,20 +65,8 @@ namespace DCLF::Reports
 		if (faults.deferredDropped)
 			logger::warn("[DCLF] deferred ranges: {} draws dropped (no bucket or no room) <- DEFERRED DROP", faults.deferredDropped);
 		logger::info("[DCLF] {}", GpuTextures::Get().DescribeFailures());
-		auto& timing = FrameDriver::Get().ReportCounters().timing;
-		if (!FullStatistics()) {
-			timing = {};
+		if (!FullStatistics())
 			return;
-		}
-		// One ticket per game update. Renders of a repeated snapshot reuse it, and an update no frame rendered retires it unused.
-		const auto tickets = FrameDriver::Get().TakeTicketCounts();
-		logger::info(
-			"[DCLF] frame-start tickets: {} made, {} retired unused, {} renders whose ticket's "
-			"scene was not adopted yet (they drew the scene adopted before), {} scenes handed on from a ticket no render took; of the scenes a retired ticket never handed "
-			"on, {} went back to the post and {} were let go for a newer one",
-			tickets.made, tickets.unrendered, tickets.unpaired, tickets.carried, tickets.returned, tickets.released);
-		// Only the frame's own state. The coordinator logs the scene's from its pass.
-		const double frames = std::max(1u, timing.frames);
 		const auto& shaders = ShaderPrograms::Get().GetStats();
 		logger::info("[DCLF] SPIR-V programs: {} requested, {} ready ({} stages from cache), {} failed", shaders.requested, shaders.ready, shaders.fromCache, shaders.failed);
 		// Queue waits are what hold a disk cache hit for seconds after a load.
@@ -110,17 +91,8 @@ namespace DCLF::Reports
 			indirect.main.ready, indirect.resident, failed(indirect.main.failed), indirect.waits, indirect.waitLongestMs, indirect.shadow.ready, failed(indirect.shadow.failed),
 			indirect.forward.ready, failed(indirect.forward.failed), familyLanes);
 		const auto& textures = GpuTextures::Get().GetStats();
-		logger::info("[DCLF] indirect draws (last frame): {} candidates built from {} material rows; {:.1f} MB written by the build (the delta: the payload parts' versions), {:.3f} ms CPU; {} epochs, {} not ready; textures {} live in {} registry slots, {} cleanup pending, {} samplers; imports: {} made off the render thread; requests (the scene work's): {} answered, {} not answered yet",
-			draws.drawn, draws.records, draws.uploadBytes / 1048576.0,
-			draws.cpuMs, draws.epochs, draws.notReady, textures.cached, textures.registrySlots, textures.cleanupPending,
-			textures.samplers, textures.importedAsync,
-			textures.requestsAnswered, textures.requestsPending);
-		if (auto times = GpuTextures::Get().TakeImportTimes(); times.queuedMax > 0 || times.answerMax > 0) {
-			std::string slow;
-			for (const auto& text : times.slowest)
-				slow += (slow.empty() ? "; the slowest: " : "; ") + text;
-			logger::info("[DCLF] texture imports: a request queued at most {:.0f} ms, an answer took at most {:.0f} ms{}", times.queuedMax, times.answerMax, slow);
-		}
+		logger::info("[DCLF] indirect draws (last frame): {} candidates built from {} material rows; {} epochs, {} not ready; textures {} live in {} registry slots, {} cleanup pending",
+			draws.drawn, draws.records, draws.epochs, draws.notReady, textures.cached, textures.registrySlots, textures.cleanupPending);
 		if (draws.frameTexturesMissing) {
 			std::string registers;
 			for (std::uint32_t t = 0; t < 128; ++t)
@@ -128,28 +100,21 @@ namespace DCLF::Reports
 					registers += fmt::format(" t{}", t);
 			logger::warn("[DCLF] frame textures (last colour epoch): {} reads of registers the commit could not resolve, which read zero:{}", draws.frameTexturesMissing, registers);
 		}
-		if (draws.commitEpochs) {
-			std::string commitParts;
-			for (std::size_t i = 0; i < kCommitPartNames.size(); ++i)
-				commitParts += fmt::format("{}{} {:.1f}", commitParts.empty() ? "" : ", ", kCommitPartNames[i], draws.commitUs[i] / draws.commitEpochs);
-			logger::info("[DCLF] main epoch commit on the render thread, us per epoch over {} epochs: {}", draws.commitEpochs, commitParts);
-			IndirectDraws::Get().ResetCommitTimings();
-		}
-		LogLines(IndirectDraws::Get().AsyncReport() + Diagnostics::SceneView::FrameLines());
+		std::string extensions;
+		using enum Api::ReportPoint;
+		for (const auto point : { AsyncWorkWriteBack, AccumulatedWrites, AsyncWorkViews, AsyncWorkForward, AsyncWork, AsyncWorkFamilies, SceneFrame })
+			Extensions::ReportTextAt(point, extensions);
+		LogLines(IndirectDraws::Get().EpochReport() + extensions);
 		{
 			const auto& shadow = IndirectDraws::Get().GetShadowStats();
 			std::string notReadyReasons;
 			for (std::size_t r = 0; r < shadow.notReadyReasons.size(); ++r)
 				if (shadow.notReadyReasons[r])
 					notReadyReasons += fmt::format(" {}={}", kShadowNotReadyNames[r], shadow.notReadyReasons[r]);
-			logger::info("[DCLF] shadow views: {} captured, {} drawn in {} epochs, {} not ready ({}); last mode {} inputs ({} without a pipeline, {} without a texture), {} records; CPU {:.3f} ms per frame ({:.3f} capturing)",
-				shadow.views, shadow.viewsDrawn, shadow.epochs, shadow.notReady, notReadyReasons.empty() ? "-" : notReadyReasons.c_str() + 1, shadow.inputs, shadow.deferredPipelines,
-				shadow.skippedTexture, shadow.records, (shadow.cpuMs + shadow.captureMs) / frames, shadow.captureMs / frames);
-			if (shadow.views)
-				LogLines(IndirectDraws::Get().ShadowCapabilityReport());
-			logger::info("[DCLF] shadow views by the set: the set's casters {} / {} / {} (plain / clamped / paraboloid, last epoch); {} members a shadow build could not draw{}{}; {} face regions uploaded",
-				shadow.casters[0], shadow.casters[1], shadow.casters[2], shadow.setWaiting, shadow.setWaiting ? " <- SET SHADOW" : "",
-				shadow.setWaitingFirst.empty() ? "" : " (first: " + shadow.setWaitingFirst + ")", shadow.faceUploads);
+			logger::info("[DCLF] shadow views: {} captured, {} drawn, {} not ready ({}); last mode {} inputs ({} without a pipeline, {} without a texture), {} records; the set's casters {} / {} / {} (plain / clamped / paraboloid); {} members a shadow build could not draw{}{}",
+				shadow.views, shadow.viewsDrawn, shadow.notReady, notReadyReasons.empty() ? "-" : notReadyReasons.c_str() + 1, shadow.inputs, shadow.deferredPipelines,
+				shadow.skippedTexture, shadow.records, shadow.casters[0], shadow.casters[1], shadow.casters[2], shadow.setWaiting, shadow.setWaiting ? " <- SET SHADOW" : "",
+				shadow.setWaitingFirst.empty() ? "" : " (first: " + shadow.setWaitingFirst + ")");
 			IndirectDraws::Get().ResetShadowStats();
 		}
 		if (draws.residentInputs || draws.residentResyncs)
@@ -159,16 +124,6 @@ namespace DCLF::Reports
 				draws.residentInputs, draws.residentDraws, draws.residentUndrawable, draws.residentEpochs, draws.residentResyncs,
 				draws.residentResyncBy[0], draws.residentResyncBy[1], draws.residentResyncBy[2], draws.residentDecalRetakes);
 		logger::info("[DCLF] leases on the game's buffers: {}", GpuResources::Leases());
-		logger::info(
-			"[DCLF] render thread scene CPU per frame: Present {:.3f} ms; BeforeShadowMaps' views {:.3f} "
-			"(max {:.3f}); EarlyPrepass's posts and material serving {:.3f} (max {:.3f})",
-			timing.eventsMs / frames, timing.sceneMs / frames, timing.sceneMaxMs, timing.buildMs / frames, timing.buildMaxMs);
-		const auto installs = Scene::FrameView::Get().TakePublicationStats();
-		logger::info(
-			"[DCLF] scene publications (installed with their snapshot): {} installed ({} skipped past by the builder), {} frames whose snapshot brought "
-			"no newer one",
-			installs.installed, installs.skipped, installs.kept);
 		Extensions::ReportLinesAt(Api::ReportPoint::Statistics, a_frame);
-		timing = {};
 	}
 }

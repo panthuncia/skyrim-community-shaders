@@ -155,10 +155,6 @@ namespace SceneRenderer::Draws
 		std::vector<RE::NiAVObject*> chain;  // scratch for a geometry's nodes up to its root
 		// Main thread. Each listed root's verdict as last written, until the newest tables no longer list it.
 		ankerl::unordered_dense::map<const void*, bool> rootVerdicts;
-		// Counters since the last report.
-		std::atomic<std::uint64_t> batches{ 0 }, stale{ 0 };                        // decoded batches, and events dropped as late
-		std::atomic<std::uint64_t> writeLists{ 0 }, fullWrites{ 0 }, writeNs{ 0 };  // writeNs: the main thread's time
-		std::atomic<std::uint64_t> writesSet{ 0 }, writesCleared{ 0 };
 	};
 
 	/** @brief The readback CPU culls post to from now on. */

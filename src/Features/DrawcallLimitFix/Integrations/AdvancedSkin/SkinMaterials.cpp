@@ -477,10 +477,8 @@ namespace DCLF::Integrations::AdvancedSkin
 				// A slot that waits for a row draws the one it has, unless that is another object's.
 				const std::uint32_t row = resolved ? *resolved : sameMesh ? slot.row :
 				                                                            0u;
-				if (!resolved) {
+				if (!resolved)
 					slot.complete = false;
-					++a_capture.waiting;
-				}
 				if (row == slot.row && !slot.force)
 					continue;
 				AcquireRow(state, row);

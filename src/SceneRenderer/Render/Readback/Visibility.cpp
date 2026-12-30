@@ -102,8 +102,6 @@ namespace SceneRenderer
 				if (!std::exchange(a_entry.marked, true))
 					entriesMarked.push_back(a_root);
 			}
-			// CS_DCLF_STATS, since the last line.
-			std::uint64_t passes = 0, prepareNs = 0, visits = 0, wholePasses = 0;
 		};
 
 		/** @brief Decode lane. */
@@ -153,14 +151,12 @@ namespace SceneRenderer
 				a_readback.objectApplied.resize(tables.objects.size(), 0u);
 			}
 			const std::uint32_t frame = a_batch.frame;
-			std::uint64_t stale = 0;
 			for (const VisibilityEvent& event : a_batch.events) {
 				const bool visible = (event.bits & kVisibilityBitVisible) != 0;
 				if (event.kind == kVisibilityKindRoot) {
 					// It must match its listing in its frame's tables and be no older than the last applied event.
 					if (event.slot >= rootList.rows.size() || rootList.rows[event.slot].generation != event.generation || !rootList.nodes[event.slot] ||
 						frame < a_readback.rootApplied[event.slot]) {
-						++stale;
 						continue;
 					}
 					a_readback.rootApplied[event.slot] = frame;
@@ -176,7 +172,6 @@ namespace SceneRenderer
 				} else {
 					// Also for a slot whose object is gone: that event comes once, and the slot's next object starts from it.
 					if (event.slot >= tables.objects.size() || frame < a_readback.objectApplied[event.slot]) {
-						++stale;
 						continue;
 					}
 					a_readback.objectApplied[event.slot] = frame;
@@ -193,8 +188,6 @@ namespace SceneRenderer
 				a_readback.previousDecodedFrame = a_readback.decodedFrame;
 				a_readback.decodedFrame = frame;
 			}
-			a_readback.batches.fetch_add(1, std::memory_order_relaxed);
-			a_readback.stale.fetch_add(stale, std::memory_order_relaxed);
 			return reset;
 		}
 
@@ -492,18 +485,6 @@ namespace SceneRenderer
 				a_decode.Mark(root, entry);
 		}
 
-		/** @brief Every 300 passes (CS_DCLF_STATS). */
-		void ReportDecode(VisibilityDecode& a_decode)
-		{
-			if (++a_decode.passes >= 300) {
-				if (DCLF::Diagnostics::Observe().stats)
-					logger::info("[DCLF] accumulated writes decode: {} passes, {:.1f} us preparing ({:.2f} us a pass), {} slots visited ({:.1f} a pass), {} whole",
-						a_decode.passes, double(a_decode.prepareNs) / 1000.0, double(a_decode.prepareNs) / 1000.0 / double(a_decode.passes), a_decode.visits,
-						double(a_decode.visits) / double(a_decode.passes), a_decode.wholePasses);
-				a_decode.passes = a_decode.prepareNs = a_decode.visits = a_decode.wholePasses = 0;
-			}
-		}
-
 		/**
 		 * @brief The kAccumulated writes that differ from the last ask, or all on a full write. Null for none. A slot is visible if in view in
 		 * either of the last two decoded frames or during an unanswered camera cut. A root without a verdict is visible, an object is not.
@@ -511,7 +492,6 @@ namespace SceneRenderer
 		Readback::Writes* PrepareWrites(Readback& a_readback, VisibilityDecode& a_decode, const Readback::Batch& a_newest, bool a_reset)
 		{
 			DCLF_ZONE("CS.DCLF.VisibilityPrepare");
-			const auto start = std::chrono::steady_clock::now();
 			const auto& tables = *a_newest.tables;
 			const std::uint32_t cut = a_readback.cutFrame.load(std::memory_order_acquire);
 			const bool cutPending = cut && a_readback.decodedFrame < cut;
@@ -545,19 +525,14 @@ namespace SceneRenderer
 				JudgeRoot(pass, r);
 			for (std::size_t k = 0; k < a_decode.objects.list.size(); ++k)
 				JudgeObject(pass, a_decode.objects.list[k]);
-			a_decode.visits += a_decode.roots.Size() + a_decode.objects.Size() + a_decode.entriesMarked.size();
 			for (const void* entry : std::exchange(a_decode.entriesMarked, {}))
 				JudgeEntry(pass, entry);
-			a_decode.wholePasses += everything ? 1 : 0;
 			a_decode.roots.Clear();
 			a_decode.objects.Clear();
-			a_decode.prepareNs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
-			ReportDecode(a_decode);
 			if (list->writes.empty()) {
 				delete list;
 				return nullptr;
 			}
-			a_readback.fullWrites.fetch_add(full ? 1 : 0, std::memory_order_relaxed);
 			list->tables = a_newest.tables;
 			list->retirement = a_newest.retirement;
 			return list;
@@ -569,18 +544,15 @@ namespace SceneRenderer
 		using Engine::kObjectFlags;
 
 		/** @brief Main thread. Atomic, and no write when the bit is already right. */
-		void Store(Readback& a_readback, void* a_node, bool a_set)
+		void Store(void* a_node, bool a_set)
 		{
 			std::atomic_ref<std::uint32_t> flags(*reinterpret_cast<std::uint32_t*>(static_cast<std::byte*>(a_node) + kObjectFlags));
 			if (((flags.load(std::memory_order_relaxed) & kFlagAccumulated) != 0) == a_set)
 				return;
-			if (a_set) {
+			if (a_set)
 				flags.fetch_or(kFlagAccumulated, std::memory_order_relaxed);
-				a_readback.writesSet.fetch_add(1, std::memory_order_relaxed);
-			} else {
+			else
 				flags.fetch_and(~kFlagAccumulated, std::memory_order_relaxed);
-				a_readback.writesCleared.fetch_add(1, std::memory_order_relaxed);
-			}
 		}
 
 		/**
@@ -675,9 +647,7 @@ namespace SceneRenderer
 			auto& state = DecodeOf(readback);
 			for (const auto& batch : batches) {
 				// A GPU frame's batch can arrive after the CPU batch that began the verdicts again.
-				if (batch->frame < state.startedFrame)
-					readback.stale.fetch_add(batch->events.size(), std::memory_order_relaxed);
-				else
+				if (batch->frame >= state.startedFrame)
 					state.restarted = Apply(readback, state, *batch) || state.restarted;
 			}
 			// Never back to older tables: the next newer pass judges what a late batch marked.
@@ -802,7 +772,6 @@ namespace SceneRenderer
 		if (!impl->scene || !impl->scene->visibilityReadback)
 			return;
 		auto& r = *impl->scene->visibilityReadback;
-		const auto start = std::chrono::steady_clock::now();
 		// In frame order.
 		Readback::Writes* ordered = r.writes.TakeInOrder();
 		const std::uint32_t cut = r.cutFrame.load(std::memory_order_acquire);
@@ -814,13 +783,12 @@ namespace SceneRenderer
 			for (const auto& write : list->writes) {
 				if (beforeCut && !write.set)
 					continue;
-				Store(r, write.node, write.set);
+				Store(write.node, write.set);
 				if (!write.geometry)
 					r.rootVerdicts.insert_or_assign(write.node, write.set);
 				else if (write.set)
 					SetChain(r, static_cast<RE::NiAVObject*>(write.node), write.root);
 			}
-			r.writeLists.fetch_add(1, std::memory_order_relaxed);
 			auto* following = list->next;
 			delete list;
 			list = following;
@@ -840,7 +808,7 @@ namespace SceneRenderer
 				if (!node || root >= rootList.rows.size())
 					continue;
 				written[root] = 1;
-				Store(r, const_cast<void*>(node), true);
+				Store(const_cast<void*>(node), true);
 				r.rootVerdicts.insert_or_assign(node, true);
 			}
 			for (std::size_t o = 0; o < tables.objectGeometry.size(); ++o) {
@@ -849,7 +817,7 @@ namespace SceneRenderer
 					continue;
 				const std::uint32_t root = rootList.RootOf(static_cast<std::uint32_t>(o));
 				if (root < written.size() && written[root]) {
-					Store(r, geometry, true);
+					Store(geometry, true);
 					SetChain(r, geometry, rootList.nodes[root]);
 					continue;
 				}
@@ -857,8 +825,8 @@ namespace SceneRenderer
 				if (root != kNoFadeRoot || !entryNode || !r.writtenEntryRoots || !r.writtenEntryRoots->Contains(entryNode) || rootList.Contains(entryNode))
 					continue;
 				r.rootVerdicts.insert_or_assign(entryNode, true);
-				Store(r, const_cast<RE::NiAVObject*>(entryNode), true);
-				Store(r, geometry, true);
+				Store(const_cast<RE::NiAVObject*>(entryNode), true);
+				Store(geometry, true);
 				SetChain(r, geometry, entryNode);
 			}
 		}
@@ -872,8 +840,6 @@ namespace SceneRenderer
 				         r.rootVerdicts.erase(it);
 		}
 		CellRoots();
-		r.writeNs.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
-			std::memory_order_relaxed);
 	}
 
 	bool IndirectDraws::AccumulatedVerdict(const void* a_root) const

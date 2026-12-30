@@ -214,7 +214,7 @@ namespace SceneRenderer
 				const auto& adopted = a_commit.adopted;
 				auto& uploads = a_commit.uploads;
 				auto& scene = *a_commit.resources.scene;
-				shadowStats.faceUploads += Api::UploadVertexStream(adopted, payload.streamRows, scene, uploads);
+				Api::UploadVertexStream(adopted, payload.streamRows, scene, uploads);
 				Extensions::SunCasters().BeginCommit();
 				Extensions::RunCommitHooks({ Api::CommitKind::Shadow, adopted, Scene::FrameView::Get().GetTables(), Scene::FrameView::Get().SceneStep(), scene, uploads, nullptr,
 					a_frameOwners, &a_commit.pending });
@@ -486,7 +486,6 @@ namespace SceneRenderer
 			pending.clear();
 			return 0;
 		}
-		const auto start = std::chrono::steady_clock::now();
 		auto notReady = [&](ShadowNotReady a_reason) {
 			shadowStats.notReady += static_cast<std::uint32_t>(pending.size());
 			if (!pending.empty())
@@ -533,7 +532,6 @@ namespace SceneRenderer
 		const bool ok = Direct::ExecuteEpoch(EpochTraitsOf(epoch).segment, [&] {
 			DCLF_ZONE("CS.DCLF.ShadowInputs");
 			TracyCZoneN(shadowPrepareZone, "CS.DCLF.ShadowInputs.Prepare", true);
-			++stats.async[kAsyncShadow].used;
 			const ShadowPayload& payload = *ahead;
 			const PayloadVersions& parts = *impl->InstalledPayload();
 			Draws::HoldShadowCommit(payload, impl->adoptedSnapshot, owners.List());
@@ -601,7 +599,6 @@ namespace SceneRenderer
 				Draws::LogShadowEpoch(commit);
 			}
 			TracyCZoneEnd(shadowViewsZone); }, owners.Handle());
-		shadowStats.cpuMs += MillisecondsSince(start);
 		// This one ran out of published copies, which the runtime notes.
 		if (!ok)
 			return notReady(ShadowNotReady::Epoch);
@@ -630,7 +627,6 @@ namespace SceneRenderer
 		const auto& payload = a_payload;
 		const auto& modeUsed = a_modeUsed;
 		auto& epochStats = a_stats;
-		++epochStats.epochs;
 		epochStats.viewsDrawn += static_cast<std::uint32_t>(pendingViews.size());
 		for (std::uint32_t m = 0; m < kFirstOcclusionMode && m < epochStats.casters.size(); ++m)
 			if (modeUsed[m])

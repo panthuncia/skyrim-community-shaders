@@ -4,7 +4,6 @@
 // use, so they stay alive while the bytes are current. Features include this header directly, so it must stay self-contained.
 
 #include "RenderGraph/Fatal.h"
-#include "SceneRenderer/Gpu/FrameData.h"
 #include "SceneRenderer/Gpu/OwnedRows.h"
 #include "SceneRenderer/Render/Payload/Latched.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
@@ -25,10 +24,7 @@
 
 namespace SceneRenderer::Draws
 {
-	/** @brief Names the part of the frame-constants buffer at a_offset. */
-	std::string FrameConstantsPart(std::uint64_t a_offset);
-
-	/** @brief RenderGraph::Fatal for the upload classes' errors, FrameData for their bytes. */
+	/** @brief RenderGraph::Fatal for the upload classes' errors. */
 	const org::services::CommitUploadHooks& CommitHooks();
 	/** @brief Reuses a released batch from a_pool, or adds a new one. */
 	std::shared_ptr<org::runtime::StagedUploadBatch> AcquireCommitBatch(std::vector<std::shared_ptr<org::runtime::StagedUploadBatch>>& a_pool);

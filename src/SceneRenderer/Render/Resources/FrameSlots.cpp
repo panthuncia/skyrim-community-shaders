@@ -120,28 +120,6 @@ namespace SceneRenderer::Draws
 				service->RetireDescriptorSlotWithOwner(slot, owner);
 	}
 
-	std::string FrameConstantsPart(std::uint64_t a_offset)
-	{
-		const auto slot = static_cast<std::uint32_t>(a_offset / kFrameSlotBytes);
-		const std::uint64_t within = a_offset % kFrameSlotBytes;
-		if (slot == kFrameFogRegister)
-			return within < sizeof(FrameFog) ? "frame constants VS b13 (fog)" : "frame constants VS b13 (features' rows)";
-		if (slot < kConstantBufferRegisters)
-			return fmt::format("frame constants VS b{}", slot);
-		if (slot < 2 * kConstantBufferRegisters)
-			return fmt::format("frame constants PS b{}", slot - kConstantBufferRegisters);
-		if (slot == kFrameSlotSharedLight)
-			return within < kSharedLightBlockBytes ? "frame constants: zero block" : "frame constants: shared light block (PS b3)";
-		if (slot == kFrameSlotLighting)
-			return within < sizeof(FrameLighting)                        ? "frame constants: frame lighting" :
-			       within < sizeof(FrameLighting) + sizeof(LodFadeFrame) ? "frame constants: LOD fade frame" :
-			       within < kExtrasPixelFrameOffset % kFrameSlotBytes    ? "frame constants: view bits, decal fade" :
-			                                                               "frame constants PS b13 (features' rows)";
-		if (slot == kFrameSlotRecord)
-			return "frame constants: frame record";
-		return "frame constants: ?";
-	}
-
 	namespace
 	{
 		template <class View>

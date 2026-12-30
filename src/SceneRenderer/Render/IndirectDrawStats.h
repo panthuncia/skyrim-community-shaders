@@ -10,17 +10,6 @@
 
 namespace SceneRenderer
 {
-	/** @brief The timed parts of a main epoch's commit, in the order the report prints them. */
-	enum class CommitPart : std::uint8_t
-	{
-		FrameTextures,
-		FrameBlocks,
-		Uploads,
-		Rest,
-		Count
-	};
-	inline constexpr std::array<const char*, static_cast<std::size_t>(CommitPart::Count)> kCommitPartNames{ "frame textures and patches", "frame blocks", "payload uploads", "rest" };
-
 	/** @brief The count words that must stay 0, summed. */
 	struct CountedFaults
 	{
@@ -35,13 +24,8 @@ namespace SceneRenderer
 	struct IndirectDrawStats
 	{
 		std::uint32_t epochs = 0;
-		std::uint32_t drawn = 0;        // last epoch
-		std::uint32_t records = 0;      // binding records built, last epoch
-		std::uint64_t uploadBytes = 0;  // last epoch
-		double cpuMs = 0.0;             // last epoch, assembly and epoch
-		// Render thread, summed since the last report.
-		std::array<double, static_cast<std::size_t>(CommitPart::Count)> commitUs{};
-		std::uint32_t commitEpochs = 0;
+		std::uint32_t drawn = 0;     // last epoch
+		std::uint32_t records = 0;   // binding records built, last epoch
 		std::uint32_t notReady = 0;  // epochs skipped (mirrors, targets or pipelines not ready)
 		// Frame textures (t16 up) a record reads that were not bound at the commit, last epoch.
 		std::uint32_t frameTexturesMissing = 0;
@@ -56,13 +40,6 @@ namespace SceneRenderer
 		std::array<std::uint64_t, 3> residentResyncBy{};  // since the start, by reason (MainBuild::UpdateRegionEntries)
 		std::uint64_t residentDecalRetakes = 0;           // since the start, decal group counts moved
 		std::array<std::uint64_t, 2> residentLastEpoch{};
-		std::uint32_t extraRows = 0;  // extras rows uploaded by the last epoch
-		struct Async
-		{
-			// Commits of a payload built ahead.
-			std::uint32_t used = 0;
-		};
-		std::array<Async, 3> async{};
 
 		void NoteCounts(const std::array<std::uint32_t, Draws::kCountWords>& a_words)
 		{
@@ -89,10 +66,8 @@ namespace SceneRenderer
 	{
 		std::uint32_t views = 0;  // views captured, per report interval
 		std::uint32_t viewsDrawn = 0;
-		std::uint32_t epochs = 0;    // one per frame with views
 		std::uint32_t notReady = 0;  // captured views no epoch drew
 		std::array<std::uint32_t, static_cast<std::size_t>(ShadowViewNotReady::Count)> notReadyReasons{};
-		std::uint32_t faceUploads = 0;  // a head's snapshot changed, per report interval
 		// Per render mode at the last epoch. setWaiting counts set members a mode could not draw, which is a defect.
 		std::array<std::uint32_t, 3> casters{};
 		std::uint64_t setWaiting = 0;
@@ -101,8 +76,6 @@ namespace SceneRenderer
 		std::uint32_t deferredPipelines = 0;  // casters without a ready shadow pipeline, last commit
 		std::uint32_t skippedTexture = 0;     // alpha-tested casters whose diffuse could not be resolved, last commit
 		std::uint32_t records = 0;            // material rows, last frame
-		double cpuMs = 0.0;                   // per report interval, the epochs
-		double captureMs = 0.0;               // per report interval, the captures
 	};
 
 	inline constexpr std::array<const char*, static_cast<std::size_t>(ShadowViewNotReady::Count)> kShadowNotReadyNames{

@@ -430,7 +430,6 @@ namespace DCLF::Features::Landscape
 						candidates.erase(slot);
 			}
 			ReportDrawn();
-			a_capture.waiting = waitingSlots.size();
 			if (!TracyIsConnected)
 				return;
 			char text[320];

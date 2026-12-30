@@ -167,7 +167,6 @@ namespace SceneRenderer
 	{
 		const auto segment = a_depthOnly ? RenderGraphRuntime::Segment::ZPrepass : RenderGraphRuntime::Segment::MainOpaque;
 		DCLF_ZONE("CS.DCLF.RunEpoch");
-		const auto start = std::chrono::steady_clock::now();
 		const std::size_t jobIndex = a_depthOnly ? kAsyncZPrepass : kAsyncColour;
 		if (!impl->pending)
 			return;
@@ -241,7 +240,6 @@ namespace SceneRenderer
 			return;
 		}
 		MainInputs in = impl->PrepareMainInputs(a_depthOnly, *resources, blocks.vsMask, blocks.psMask);
-		auto& async = stats.async[jobIndex];
 		const MainPayload* committed = nullptr;
 
 		auto owners = ExecutionOwners::Make();
@@ -250,7 +248,6 @@ namespace SceneRenderer
 			return;
 		}
 		const bool ok = Direct::ExecuteEpoch(segment, [&] {
-			++async.used;
 			committed = ahead.get();
 			owners.Add(ahead);
 			// Its lookups own the descriptors the rows name. Released through the cleanup queue after the GPU is done.
@@ -266,7 +263,6 @@ namespace SceneRenderer
 			const bool afterDepth = !a_depthOnly && impl->committedFrame[kAsyncZPrepass] == Scene::FrameView::Get().SceneStep() && impl->committedPayload[kAsyncZPrepass] == committed;
 			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainEpochDone{ resources, *committed, afterDepth, a_depthOnly });
 		}
-		stats.cpuMs = MillisecondsSince(start);
 	}
 
 	const Draws::SceneBuffers* IndirectDraws::Scene() const

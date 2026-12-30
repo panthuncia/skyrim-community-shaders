@@ -116,8 +116,6 @@ namespace SceneRenderer
 		std::uint64_t NextSample() const;
 		/** @brief Any thread. A sampling job whose shading values, or later ones, every later upload sends whole. */
 		std::uint64_t SettledSample() const;
-		/** @brief Any thread. a_values shading field values wait for a row of their row set. */
-		void NoteFieldsWaiting(std::uint64_t a_values);
 		/**
 		 * @brief Game half, when the world ends. Lets go of everything that holds the world's objects, since the main menu kicks no job whose
 		 * plan would replace them. The kept set is cleared in a turn of the chain.
@@ -208,36 +206,7 @@ namespace SceneRenderer
 		const org::async::KeptChunks<BindlessShading>* ShadingIfDone() const;
 		/** @brief Render thread, after Kick. Calls a_then once the rows are final: now, or on the upload job's thread before it sends them, so keep it short. */
 		void AfterValues(std::function<void(const DrawnChanges&)> a_then);
-		/** @brief Counts since the last take. Only T members. */
-		template <class T>
-		struct Counts
-		{
-			T frames{ 0 }, runs{ 0 }, bytes{ 0 };
-			// Palettes from an actor's record while the plan held an older skin.
-			T unplannedSkins{ 0 };
-			// Palette blocks not sampled because the bone count changed before the plan did.
-			T waitingSkins{ 0 };
-			// Uploads that sent a later ticket's rows.
-			T aheadUploads{ 0 };
-			// Field values that waited for a row set's row, summed over the captures, and rows past their buffer's version, over the uploads.
-			T fieldsWaiting{ 0 }, rowsPastVersion{ 0 };
-			// The scatter's staging: the bytes the uploads used, and the most one did.
-			T stagingUsed{ 0 }, stagingMost{ 0 };
-		};
-		struct Counters : Counts<std::uint64_t>
-		{
-			std::uint64_t stagingSlice = 0;  // the bytes one upload may use
-		};
-		Counters TakeCounters();
-		/** @brief Since the last take. */
-		struct BufferStats
-		{
-			const char* name = "";
-			std::uint64_t runs = 0, bytes = 0;
-		};
 		static constexpr std::size_t kBuiltInPools = 3;  // placements, palettes, shading
-		/** @brief Any thread. */
-		std::vector<BufferStats> TakeBufferStats();
 
 	private:
 		FrameValues();

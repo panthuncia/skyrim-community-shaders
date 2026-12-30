@@ -3,7 +3,6 @@
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
 #include "SceneRenderer/Gpu/ScatterRuns.h"
-#include "Utils/AtomicStats.h"
 
 namespace SceneRenderer
 {
@@ -71,7 +70,6 @@ namespace SceneRenderer
 		renderShading.reset();
 		drawnChanges.rows = nullptr;
 		const std::uint64_t copiedBefore = probedAt ? CopiedBytes(drawn.rows, drawn.palettes, drawn.shading) : 0;
-		const std::uint64_t runsBefore = runs.load(std::memory_order_relaxed), bytesBefore = bytes.load(std::memory_order_relaxed);
 		// The last upload's sends are in the versions only if an epoch took its scatter. Otherwise they are sent again.
 		for (std::size_t b = 0; b < pending.size(); ++b) {
 			if (a_job.lastScattered && pending[b].valid)
@@ -95,9 +93,6 @@ namespace SceneRenderer
 			// Each upload opens its own builds, so what it applies and marks is a new content epoch that every version is sent.
 			OpenDrawnBuilds(drawnFloors);
 			EndStep(Step::Open);
-			// Only forced early applies (kMaxStaged) can have sent a later ticket's rows than this render's.
-			if (drawn.applied > a_job.ticketSample)
-				++aheadUploads;
 			ApplyStaged(a_job.ticketSample);
 			// The late copies' rows of the last upload go back to the plain rows in the versions that held them.
 			MarkLateDirty();
@@ -142,15 +137,17 @@ namespace SceneRenderer
 		// Always, from the CPU: the frame's scatters wait for it.
 		if (!a_job.timeline || !*a_job.timeline || (*a_job.timeline)->HostSignal(a_job.seq) != rhi::Result::Ok)
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame values {} could not signal the frame's wait; the GPU would wait for it forever", a_job.seq));
-		++frames;
 		renderRows = drawn.rows.Shared();
 		renderPalettes = drawn.palettes.Shared();
 		renderShading = drawn.shading.Shared();
 		done.store(a_job.seq, std::memory_order_release);
 		if (probedAt) {
 			probed.copiedKb = static_cast<std::uint32_t>((CopiedBytes(drawn.rows, drawn.palettes, drawn.shading) - copiedBefore) / 1024);
-			probed.runs = static_cast<std::uint32_t>(runs.load(std::memory_order_relaxed) - runsBefore);
-			probed.sentKb = static_cast<std::uint32_t>((bytes.load(std::memory_order_relaxed) - bytesBefore) / 1024);
+			std::uint64_t sent = 0;
+			for (const auto& piece : scatterPieces)
+				sent += piece.bytes;
+			probed.runs = static_cast<std::uint32_t>(scatterPieces.size());
+			probed.sentKb = static_cast<std::uint32_t>(sent / 1024);
 		}
 		EndProbe();
 		chain.End();
@@ -209,8 +206,6 @@ namespace SceneRenderer
 			return;
 		// As above.
 		const std::uint64_t from = HeldEpoch(a_job, b).value_or(0);
-		if (a_rows.Size() > target.units)
-			rowsPastVersion += a_rows.Size() - target.units;
 		auto& ranges = gatherRanges;
 		ranges.clear();
 		a_rows.Emit(from, [&](const void* a_data, std::size_t a_bytes, std::size_t a_offset) { ranges.push_back({ a_data, a_bytes, a_offset }); }, static_cast<std::size_t>(target.units));
@@ -254,9 +249,6 @@ namespace SceneRenderer
 		const std::uint64_t tableAt = TableAt(a_job.targets.size());
 		std::uint64_t at = tableAt + chunks * sizeof(Chunk);
 		const std::uint64_t need = at + rowBytes;
-		sliceBytes.store(memory.SliceBytes(), std::memory_order_relaxed);
-		stagingUsed += need;
-		Util::AtomicMax(stagingMost, need);
 		if (need > memory.SliceBytes())
 			throw std::runtime_error(fmt::format("its rows need {} bytes of staging and the scene's set holds {} ({})", need, memory.SliceBytes(), DescribePieces(a_job)));
 		std::byte* const slice = memory.Slice(a_job.staging.slice);
@@ -265,11 +257,6 @@ namespace SceneRenderer
 		auto* chunk = reinterpret_cast<Chunk*>(slice + tableAt);
 		std::array<std::size_t, kFrameValueBuffers> nextPatch{};
 		for (const auto& piece : scatterPieces) {
-			auto& sent = SentOf(piece.buffer);
-			++sent.runs;
-			sent.bytes += piece.bytes;
-			++runs;
-			bytes += piece.bytes;
 			for (std::uint64_t copied = 0; copied < piece.bytes; copied += kChunkBytes) {
 				const std::uint64_t size = (std::min<std::uint64_t>)(kChunkBytes, piece.bytes - copied);
 				std::memcpy(slice + at, static_cast<const std::byte*>(piece.data) + copied, size);
