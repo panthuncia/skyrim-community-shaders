@@ -1,4 +1,5 @@
 #include "EnginePorts/Textures/EngineTextures.h"
+#include "EnginePorts/Textures/ReadableFormat.h"
 
 #include "TextureStreaming/Streamer.h"
 
@@ -83,6 +84,7 @@ namespace RenderGraph::Engine::Textures
 					(a_dimension == D3D11_RESOURCE_DIMENSION_TEXTURE2D || a_dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D)) {
 					CreateInfo info;
 					info.writtenOnce = true;
+					info.convert = IsPackedFormat(a_format);  // the engine's own path takes the others
 					info.dimension = static_cast<D3D11_RESOURCE_DIMENSION>(a_dimension);
 					info.width = a_width;
 					info.height = a_height;
