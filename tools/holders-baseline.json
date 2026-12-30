@@ -11,7 +11,6 @@
   "src/Features/DrawcallLimitFix/Features/Precipitation/PrecipitationNative.cpp": 1,
   "src/Features/DrawcallLimitFix/Features/Sky/SkyNative.cpp": 4,
   "src/Features/DrawcallLimitFix/Features/TreeWind/TreeAnimation.cpp": 2,
-  "src/Features/DrawcallLimitFix/Features/TreeWind/TreeLodWind.cpp": 1,
   "src/Features/DrawcallLimitFix/Features/TreeWind/TreeWindTables.cpp": 1,
   "src/Features/ExtendedHorizon/WaterSkirt.cpp": 2,
   "src/Features/GrassCollision.cpp": 2,

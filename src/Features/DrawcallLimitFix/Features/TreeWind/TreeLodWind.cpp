@@ -1,6 +1,6 @@
 // Tree Wind for the object LOD tree shapes DCLF draws.
-// - CopyLodShape classifies a sub-index shape under the LOD root and copies its positions and indices. Nothing is copied while the sway is
-//   off, so a change of the settings captures the LOD shapes again (Adopt).
+// - CopyLodShape classifies a sub-index shape under the LOD root and copies its positions and indices, also while the sway is off: the frame's
+//   wind alone decides whether the shapes move.
 // - One background lane builds the bend data (TreeShapes), keeps the LOD blocks' trunk cards, crowns and segments, and frees the positions.
 //   A shape that follows its block is built again from its units when the block gains more.
 // - Once built, a shape gets rows in the tree LOD wind buffer (t99). The object records' word 6 names the first row.
@@ -15,8 +15,6 @@
 #include "Globals.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Lanes.h"
-#include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
-#include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
@@ -32,13 +30,11 @@
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "Snapshot/EngineReads.h"
-#include "Snapshot/Holders.h"
 
 #include <ORGModuleServices/Buffers/RangeAllocator.h>
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <functional>
 #include <map>
 #include <memory>
@@ -57,10 +53,6 @@ namespace DCLF::Features::TreeWind
 		constexpr std::uint32_t kRowBytes = 16;
 		static_assert(sizeof(::TreeWind::WindCB) == kLodWindRows * kRowBytes, "the tree LOD wind buffer's first rows are not TreeWindCB");
 
-		// What the captures copy by: bit 0 the sway is on, bit 1 tree-mod support. Stored by Adopt.
-		constexpr std::uint32_t kModeSways = 1u << 0, kModeTreeMods = 1u << 1;
-		std::atomic<std::uint32_t> captureMode{ 0 };
-
 		/** @brief One LOD block's trunk cards, shared by its shapes. */
 		struct LodBlock
 		{
@@ -75,7 +67,6 @@ namespace DCLF::Features::TreeWind
 			const void* vertexBuffer = nullptr;
 			TreeShapes::ShapeFacts facts;
 			Kind kind = Kind::None;
-			bool treeMods = false;
 			std::uint64_t blockKey = 0;
 
 			// The build lane's after the capture.
@@ -105,7 +96,7 @@ namespace DCLF::Features::TreeWind
 				const auto& x = *shape;
 				const auto& y = *other->shape;
 				return x.vertexBuffer == y.vertexBuffer && x.facts.vertexCount == y.facts.vertexCount && x.blockKey == y.blockKey &&
-				       x.facts.worldScale == y.facts.worldScale && x.kind == y.kind && x.treeMods == y.treeMods;
+				       x.facts.worldScale == y.facts.worldScale && x.kind == y.kind;
 			}
 		};
 
@@ -212,7 +203,7 @@ namespace DCLF::Features::TreeWind
 				source.worldScale = shape.facts.worldScale;
 				source.treeName = shape.facts.treeName;
 				// Keyed by vertex buffer, so a shape captured again adds its trunk cards once.
-				result.built = TreeShapes::BuildBendData(a_block->cards, shape.vertexBuffer, source, shape.kind, shape.treeMods, *data, shape.units);
+				result.built = TreeShapes::BuildBendData(a_block->cards, shape.vertexBuffer, source, shape.kind, globals::features::treeWind.TreeModSupport(), *data, shape.units);
 				shape.positions = {};
 				shape.indices = {};
 				Counters().vertices += shape.facts.vertexCount;
@@ -233,7 +224,7 @@ namespace DCLF::Features::TreeWind
 		struct LodComponent
 		{
 			std::unordered_map<std::uint32_t, std::shared_ptr<LodShape>> bySlot;
-			std::map<std::pair<std::uint64_t, bool>, std::weak_ptr<LodBlock>> blocks;  // by world translate and tree-mod support
+			std::map<std::uint64_t, std::weak_ptr<LodBlock>> blocks;  // by world translate
 			std::vector<std::shared_ptr<LodShape>> toBuild;
 		};
 
@@ -325,7 +316,7 @@ namespace DCLF::Features::TreeWind
 			state.bySlot.emplace(a_slot, shape);
 			shape->slots.push_back(a_slot);
 			if (!shape->block) {
-				auto& known = state.blocks[{ shape->blockKey, shape->treeMods }];
+				auto& known = state.blocks[shape->blockKey];
 				shape->block = known.lock();
 				if (!shape->block)
 					known = shape->block = std::make_shared<LodBlock>();
@@ -494,43 +485,12 @@ namespace DCLF::Features::TreeWind
 			}
 			return under;
 		}
-
-		// Main thread. Never destroyed, because nothing may release engine objects while the process is torn down.
-		auto& recapture = *new std::vector<RE::NiPointer<RE::BSGeometry>>();
-		// A world's end dropped shapes still waiting, but LOD stays attached across it, so the next frame start asks for them again.
-		bool recaptureAgain = false;
-		[[maybe_unused]] const bool g_recaptureHolders = Snapshot::Holders::Register({ .name = "DCLF.TreeLodWind.Recapture", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = recapture.size() }; }, .holds = "an attached LOD shape waiting to be captured under the changed settings", .end = [] { recaptureAgain = recaptureAgain || !std::exchange(recapture, {}).empty(); } });
-
-		/** @brief Main thread, at the frame start: a change of the settings captures every attached LOD shape again, a few a frame. */
-		void Adopt(const Api::AdoptionContext&)
-		{
-			const auto& treeWind = globals::features::treeWind;
-			const std::uint32_t mode = !treeWind.loaded || !treeWind.settings.Enabled.Adopted() ? 0u : kModeSways | (treeWind.settings.TreeModSupport.Adopted() ? kModeTreeMods : 0u);
-			// Stored before the walk, so a shape attached during it is captured with the new mode.
-			const bool again = std::exchange(recaptureAgain, false);
-			if (captureMode.exchange(mode, std::memory_order_acq_rel) != mode || again) {
-				recapture.clear();
-				if (const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton()); tes && tes->lodLandRoot)
-					RE::BSVisit::TraverseScenegraphGeometries(tes->lodLandRoot, [&](RE::BSGeometry* a_geometry) {
-						if (a_geometry->GetType() == RE::BSGeometry::Type::kSubIndexTriShape)
-							recapture.emplace_back(a_geometry);
-						return RE::BSVisit::BSVisitControl::kContinue;
-					});
-			}
-			using Clock = std::chrono::steady_clock;
-			const auto until = Clock::now() + std::chrono::milliseconds(1);
-			while (!recapture.empty() && Clock::now() < until) {
-				if (recapture.back()->parent)
-					Scene::PushGeometryUpdate(recapture.back().get(), SceneCapture::GeometryRecord::kRenderer);
-				recapture.pop_back();
-			}
-		}
 	}
 
 	std::shared_ptr<const Api::GeometryCopy> CopyLodShape(const void* a_geometry)
 	{
-		const std::uint32_t mode = captureMode.load(std::memory_order_acquire);
-		if (!a_geometry || !(mode & kModeSways))
+		const auto& treeWind = globals::features::treeWind;
+		if (!a_geometry || !treeWind.loaded)
 			return nullptr;
 		const auto& geometry = *static_cast<const RE::BSGeometry*>(a_geometry);  // lifetime-ok: in a_geometry's capture
 		const auto& data = geometry.GetGeometryRuntimeData();
@@ -546,7 +506,7 @@ namespace DCLF::Features::TreeWind
 		facts.treeName = TreeShapes::IsTreeShapeName(geometry.name.c_str());
 		facts.vertexCount = shape.vertexCount;
 		facts.triangleCount = shape.triangleCount;
-		const bool treeMods = (mode & kModeTreeMods) != 0;
+		const bool treeMods = treeWind.TreeModSupport();
 		if (!facts.vertexCount || TreeShapes::Classify(facts, treeMods) == Kind::None)
 			return nullptr;
 		auto& desc = renderer->vertexDesc;
@@ -568,7 +528,6 @@ namespace DCLF::Features::TreeWind
 		copied->vertexBuffer = renderer->vertexBuffer;
 		copied->facts = facts;
 		copied->kind = kind;
-		copied->treeMods = treeMods;
 		copied->blockKey = TreeShapes::BlockKey(world.translate.x, world.translate.y);
 		copied->positions.resize(facts.vertexCount);
 		const auto* raw = static_cast<const std::uint8_t*>(renderer->rawVertexData);
@@ -602,8 +561,7 @@ namespace DCLF::Features::TreeWind
 			.make = &MakeLodComponent,
 			.residency = { .resident = &ListShape, .left = &UnlistShape },
 			.retirement = { .reset = &ResetShapes },
-			.commit = { .take = &TakeBuilds },
-			.adoption = { .adopt = &Adopt } });
+			.commit = { .take = &TakeBuilds } });
 		lodSceneId = a_context.RegisterSceneResources(
 			{ .name = "tree-lod-wind", .setup = &LodSetup });
 		a_context.RegisterCommitHook({ .name = "tree-lod-wind", .commit = &LodCommit });

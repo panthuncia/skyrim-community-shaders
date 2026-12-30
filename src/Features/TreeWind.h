@@ -43,7 +43,7 @@ public:
 		float GustRainy = 1.0f;
 		float GustSnow = 0.85f;
 		float GustCloudy = 0.35f;
-		CS::Setting<bool> TreeModSupport = true;
+		bool TreeModSupport = true;
 	};
 
 	/** @brief Mirrors TreeWindCB in TreeWind.hlsli. Not alignas(16): a member copy would pad TreeWind (C4324). */
@@ -98,10 +98,14 @@ public:
 	/** @brief For Drawcall Limit Fix's tree LOD rows. Render thread. */
 	const WindCB& FrameWind() const { return frameWind; }
 
+	/** @brief As the game started, since the LOD shapes are built with it as they load. */
+	bool TreeModSupport() const { return treeModSupportAtBoot; }
+
 	void ApplyPreset(Preset a_preset);
 
 private:
 	WindCB frameWind{};
+	bool treeModSupportAtBoot = false;
 
 	double phase = 0.0;
 	double prevPhase = 0.0;
