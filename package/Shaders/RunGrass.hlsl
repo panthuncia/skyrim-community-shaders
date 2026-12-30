@@ -677,10 +677,11 @@ uint2 main(PS_INPUT input) : SV_Target0
 #		if defined(WETNESS_EFFECTS)
 #			include "WetnessEffects/WetnessEffects.hlsli"
 
-/** @brief Rain wetness override. Distant grass uses it to skip splashes. */
-float GetGrassRainWetness(float3 vertexNormal)
+/** @brief GetSurfaceWetnessState's override: grass with simple shading takes the same wetness without the splashes, others -1 for none. */
+float GetGrassRainWetness(float3 vertexNormal, bool fullShading)
 {
-	return -1.0;
+	const float angle = saturate(max(SharedData::wetnessEffectsSettings.MinRainWetness, vertexNormal.z));
+	return fullShading ? -1.0 : max(0.0, SharedData::wetnessEffectsSettings.Wetness * angle * SharedData::wetnessEffectsSettings.MaxRainWetness);
 }
 #		endif
 
@@ -834,7 +835,7 @@ PS_OUTPUT DCLFGrassShade(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #				else
 	float wetnessOcclusion = 1.0;
 #				endif
-	WetnessEffects::SurfaceWetnessState wetnessState = WetnessEffects::GetSurfaceWetnessState(input.WorldPosition.xyz, wetnessWorldPosition, wetnessWorldPosition, normal, vertexNormal, waterHeight, wetnessOcclusion, nearFactor, GetGrassRainWetness(vertexNormal), 0.0, false, false, (WetnessEffects::WallRainState)0);
+	WetnessEffects::SurfaceWetnessState wetnessState = WetnessEffects::GetSurfaceWetnessState(input.WorldPosition.xyz, wetnessWorldPosition, wetnessWorldPosition, normal, vertexNormal, waterHeight, wetnessOcclusion, nearFactor, GetGrassRainWetness(vertexNormal, pbrDetail), 0.0, false, false, (WetnessEffects::WallRainState)0);
 	float wetnessPorosity = 1.0;
 	WetnessEffects::ApplySurfaceWetnessAlbedo(material.BaseColor, wetnessState, wetnessPorosity);
 #			endif
@@ -1129,7 +1130,7 @@ PS_OUTPUT DCLFGrassShade(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #				else
 	float wetnessOcclusion = 1.0;
 #				endif
-	WetnessEffects::SurfaceWetnessState wetnessState = WetnessEffects::GetSurfaceWetnessState(input.WorldPosition.xyz, wetnessWorldPosition, wetnessWorldPosition, normal, vertexNormal, waterHeight, wetnessOcclusion, nearFactor, GetGrassRainWetness(vertexNormal), 0.0, false, false, (WetnessEffects::WallRainState)0);
+	WetnessEffects::SurfaceWetnessState wetnessState = WetnessEffects::GetSurfaceWetnessState(input.WorldPosition.xyz, wetnessWorldPosition, wetnessWorldPosition, normal, vertexNormal, waterHeight, wetnessOcclusion, nearFactor, GetGrassRainWetness(vertexNormal, fullShading), 0.0, false, false, (WetnessEffects::WallRainState)0);
 	float wetnessPorosity = 1.0;
 	WetnessEffects::ApplySurfaceWetnessAlbedo(baseColor.xyz, wetnessState, wetnessPorosity);
 #			endif
