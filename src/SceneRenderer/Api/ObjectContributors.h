@@ -351,7 +351,7 @@ namespace SceneRenderer::Api
 		bool ports = false;  // also for the properties a material port draws, such as the Effect shader's
 	};
 
-	/** @brief A per-object flag a feature's Lighting hook sets, carried as an object flag and a record flag. applies runs per join. */
+	/** @brief A per-object flag a feature's Lighting hook sets, carried as an object flag and a record flag. applies runs per join. One registration. */
 	struct LightingObjectFlag
 	{
 		std::uint32_t objectFlag = 0;
@@ -385,13 +385,12 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief What a feature's Lighting hooks change in the pass descriptor, as TruePBR's do.
+	 * @brief What a feature's Lighting hooks change in the pass descriptor, as TruePBR's do. One registration.
 	 *
-	 * - pixelKeep: pixel split bits to keep. ORed across registrations.
+	 * - pixelKeep: pixel split bits to keep.
 	 * - pixelMoveFrom, pixelMoveTo: replaces one bit in the pixel descriptor, for a flag whose pixel bit means something else in a pass.
 	 * - rawWhen, rawSet, rawFlip: a raw technique with any rawWhen bit gains rawSet, then flips rawFlip.
 	 * - derivePass: pure. The pass descriptor as the feature's GetRenderPasses hook would leave it.
-	 * Only one registration may set the move, and one the raw rule.
 	 */
 	struct LightingPassRules
 	{

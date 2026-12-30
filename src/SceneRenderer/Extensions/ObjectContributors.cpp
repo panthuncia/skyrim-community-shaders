@@ -69,11 +69,8 @@ namespace SceneRenderer::Extensions
 
 	std::uint32_t LightingObjectFlagsOf(const Api::LightingJoinView& a_view)
 	{
-		const auto& rules = RegisteredLightingJoinRules();
-		std::uint32_t flags = 0;
-		for (std::uint32_t i = 0; i < rules.objectFlagCount; ++i)
-			flags |= rules.objectFlags[i].applies(a_view) ? rules.objectFlags[i].objectFlag : 0u;
-		return flags;
+		const auto& flag = RegisteredLightingJoinRules().objectFlag;
+		return flag.applies && flag.applies(a_view) ? flag.objectFlag : 0u;
 	}
 
 	SunCasterRules& SunCasters()
@@ -111,9 +108,7 @@ namespace SceneRenderer::Extensions
 
 	std::uint32_t DeriveLightingPass(std::uint32_t a_pass, const Api::LightingJoinView& a_view)
 	{
-		const auto& rules = RegisteredLightingJoinRules();
-		for (std::uint32_t i = 0; i < rules.deriveCount; ++i)
-			a_pass = rules.derives[i](a_pass, a_view);
-		return a_pass;
+		const auto derive = LightingPassRule().derivePass;
+		return derive ? derive(a_pass, a_view) : a_pass;
 	}
 }

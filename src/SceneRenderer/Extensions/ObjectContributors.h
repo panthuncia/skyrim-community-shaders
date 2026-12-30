@@ -194,9 +194,7 @@ namespace SceneRenderer::Extensions
 	// Grow these before registering more. Facts share the node record's 32 bits, and property bits the property record's 16.
 	inline constexpr std::size_t kReferenceFactSlots = 4;
 	inline constexpr std::size_t kPropertyBitsSlots = 4;
-	inline constexpr std::size_t kLightingObjectFlagSlots = 2;
 	inline constexpr std::size_t kFeatureObjectBitSlots = 9;
-	inline constexpr std::size_t kLightingPassDeriveSlots = 2;
 	// Pass descriptor bits 3-8, the light counts, which the engine's GetPixelTechnique drops.
 	inline constexpr std::uint32_t kLightingPixelSplitBits = 0x1f8u;
 	inline constexpr std::uint32_t kLightingKeySpareBits = 3;
@@ -204,13 +202,6 @@ namespace SceneRenderer::Extensions
 	struct ReferenceFactEntry : Api::ReferenceFact
 	{
 		std::uint32_t first = 0;  // its first bit
-	};
-	// The pass rules' masks, ORed across registrations.
-	struct LightingPassMasks
-	{
-		std::uint32_t pixelKeep = 0;
-		std::uint32_t pixelMoveFrom = 0, pixelMoveTo = 0;
-		std::uint32_t rawWhen = 0, rawSet = 0, rawFlip = 0;
 	};
 	struct LightingJoinRules
 	{
@@ -224,8 +215,7 @@ namespace SceneRenderer::Extensions
 		std::array<Api::PropertyBits, kPropertyBitsSlots> propertyBits{};
 		std::uint32_t propertyBitsCount = 0;
 		std::uint16_t propertyBitsTaken = 0;
-		std::array<Api::LightingObjectFlag, kLightingObjectFlagSlots> objectFlags{};
-		std::uint32_t objectFlagCount = 0;
+		Api::LightingObjectFlag objectFlag{};
 		std::array<Api::FeatureObjectBit, kFeatureObjectBitSlots> featureBits{};
 		std::uint32_t featureBitCount = 0;
 		std::uint32_t featureBitsTaken = 0;
@@ -233,9 +223,7 @@ namespace SceneRenderer::Extensions
 		std::uint32_t emissiveScaleBit = 0;     // the feature bit with an emissiveScale, or 0
 		decltype(Api::FeatureObjectBit::emissiveScale) emissiveScale = nullptr;
 		Api::LightingKeyBits keyBits{};
-		LightingPassMasks passMasks{};
-		std::array<decltype(Api::LightingPassRules::derivePass), kLightingPassDeriveSlots> derives{};
-		std::uint32_t deriveCount = 0;
+		Api::LightingPassRules passRules{};
 	};
 	const LightingJoinRules& RegisteredLightingJoinRules();
 
@@ -330,17 +318,14 @@ namespace SceneRenderer::Extensions
 	inline std::uint32_t SunCasterExclusionBits() { return RegisteredLightingJoinRules().sunCasterExclusions; }
 	inline std::uint32_t LightingRecordFlagsOf(std::uint32_t a_objectFlags)
 	{
-		const auto& rules = RegisteredLightingJoinRules();
-		std::uint32_t flags = 0;
-		for (std::uint32_t i = 0; i < rules.objectFlagCount; ++i)
-			flags |= (a_objectFlags & rules.objectFlags[i].objectFlag) ? rules.objectFlags[i].recordFlag : 0u;
-		return flags;
+		const auto& flag = RegisteredLightingJoinRules().objectFlag;
+		return (a_objectFlags & flag.objectFlag) ? flag.recordFlag : 0u;
 	}
 	// Per join. The Lighting key's spare bits for a_view, or 0 without a claimant.
 	std::uint32_t LightingKeyBitsOf(const Api::LightingJoinView& a_view);
 	// Per new pipeline key. The extraFeatureDescriptor for a_keyBits, or 0 without a claimant.
 	std::uint32_t LightingKeyPermutation(std::uint32_t a_keyBits);
-	inline const LightingPassMasks& LightingPassRule() { return RegisteredLightingJoinRules().passMasks; }
+	inline const Api::LightingPassRules& LightingPassRule() { return RegisteredLightingJoinRules().passRules; }
 	// The pixel split bits PixelDescriptorFromPass clears.
 	inline std::uint32_t LightingPixelDropped() { return kLightingPixelSplitBits & ~LightingPassRule().pixelKeep; }
 	inline std::uint32_t LightingRawTechnique(std::uint32_t a_raw)
@@ -352,6 +337,6 @@ namespace SceneRenderer::Extensions
 		}
 		return a_raw;
 	}
-	// Per derive. a_pass after every derivePass, in registration order.
+	// Per derive.
 	std::uint32_t DeriveLightingPass(std::uint32_t a_pass, const Api::LightingJoinView& a_view);
 }

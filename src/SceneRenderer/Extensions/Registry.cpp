@@ -958,15 +958,10 @@ namespace SceneRenderer::Extensions
 
 			void RegisterLightingObjectFlag(const Api::LightingObjectFlag& a_flag) override
 			{
-				auto& rules = lists.lightingJoinRules;
-				if (!std::has_single_bit(a_flag.objectFlag) || !std::has_single_bit(a_flag.recordFlag) || !a_flag.applies)
-					Refuse("{} registered an incomplete Lighting object flag", feature);
-				for (std::uint32_t i = 0; i < rules.objectFlagCount; ++i)
-					if (rules.objectFlags[i].objectFlag == a_flag.objectFlag || rules.objectFlags[i].recordFlag == a_flag.recordFlag)
-						Refuse("{}'s Lighting object flag {:#x} (record flag {:#x}) is another registration's", feature, a_flag.objectFlag, a_flag.recordFlag);
-				if (rules.objectFlagCount >= kLightingObjectFlagSlots)
-					Refuse("{}'s Lighting object flag {:#x} is one past kLightingObjectFlagSlots: grow it first", feature, a_flag.objectFlag);
-				rules.objectFlags[rules.objectFlagCount++] = a_flag;
+				auto& flag = lists.lightingJoinRules.objectFlag;
+				if (!std::has_single_bit(a_flag.objectFlag) || !std::has_single_bit(a_flag.recordFlag) || !a_flag.applies || flag.applies)
+					Refuse("{} registered an incomplete Lighting object flag, or a second one", feature);
+				flag = a_flag;
 			}
 
 			void RegisterFeatureObjectBit(const Api::FeatureObjectBit& a_bit) override
@@ -1004,27 +999,13 @@ namespace SceneRenderer::Extensions
 
 			void RegisterLightingPassRules(const Api::LightingPassRules& a_rules) override
 			{
-				auto& rules = lists.lightingJoinRules;
-				auto& masks = rules.passMasks;
-				const bool empty = !a_rules.pixelKeep && !a_rules.pixelMoveFrom && !a_rules.rawWhen && !a_rules.rawSet && !a_rules.rawFlip && !a_rules.derivePass;
-				if (empty || (a_rules.pixelKeep & ~kLightingPixelSplitBits) || (a_rules.pixelMoveTo && !a_rules.pixelMoveFrom) || ((a_rules.rawSet || a_rules.rawFlip) && !a_rules.rawWhen))
-					Refuse("{} registered incomplete Lighting pass rules", feature);
-				// SetupGeometry's raw technique takes only one rule.
-				if (a_rules.rawWhen && masks.rawWhen)
-					Refuse("{}'s Lighting pass rules give a raw technique rule, which another registration has", feature);
-				if (a_rules.derivePass && rules.deriveCount >= kLightingPassDeriveSlots)
-					Refuse("{}'s Lighting pass rules' derivePass is one past kLightingPassDeriveSlots: grow it first", feature);
-				masks.pixelKeep |= a_rules.pixelKeep;
-				if (a_rules.rawWhen)
-					masks.rawWhen = a_rules.rawWhen, masks.rawSet = a_rules.rawSet, masks.rawFlip = a_rules.rawFlip;
-				if (a_rules.pixelMoveFrom) {
-					if (masks.pixelMoveFrom || !std::has_single_bit(a_rules.pixelMoveFrom) || !std::has_single_bit(a_rules.pixelMoveTo))
-						Refuse("{}'s Lighting pass rules move a pixel bit twice, or not one bit to one bit", feature);
-					masks.pixelMoveFrom = a_rules.pixelMoveFrom;
-					masks.pixelMoveTo = a_rules.pixelMoveTo;
-				}
-				if (a_rules.derivePass)
-					rules.derives[rules.deriveCount++] = a_rules.derivePass;
+				auto& rules = lists.lightingJoinRules.passRules;
+				const bool moves = a_rules.pixelMoveFrom || a_rules.pixelMoveTo;
+				if (!a_rules.derivePass || rules.derivePass || (a_rules.pixelKeep & ~kLightingPixelSplitBits) ||
+					(moves && (!std::has_single_bit(a_rules.pixelMoveFrom) || !std::has_single_bit(a_rules.pixelMoveTo))) ||
+					((a_rules.rawSet || a_rules.rawFlip) && !a_rules.rawWhen))
+					Refuse("{} registered incomplete Lighting pass rules, or a second set", feature);
+				rules = a_rules;
 			}
 
 			void DeclarePerDrawBuffer(const Api::PerDrawBuffer& a_buffer) override
