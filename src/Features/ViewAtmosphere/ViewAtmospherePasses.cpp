@@ -191,21 +191,20 @@ struct ViewAtmospherePasses::Impl
 			return RenderGraph::AnchorPasses::MakeLatchCopy({ { buffer, 0, kParametersBytes } }, latch);
 		});
 		RenderGraph::AnchorPasses::Builder volumeBuilder(Anchor::Prepass, kMediumClientId, kVolumeOrder, volume.Latch(), volume.Gate());
-		std::shared_ptr<GraphResources::Texture2D> depthPyramid;
 		if (a_key.volume)
-			depthPyramid = volume.AddPasses(*a_key.volume, volumeBuilder, *luminance, *transmittance, *parameters);
+			volume.AddPasses(*a_key.volume, volumeBuilder, *luminance, *transmittance, *parameters);
 		a_client.id = kMediumClientId;
 		a_client.passes = builder.TakeOrFatal("Atmosphere and Fog");
 		for (auto& pass : volumeBuilder.TakeOrFatal("Atmosphere and Fog"))
 			a_client.passes.push_back(std::move(pass));
 		a_client.sharedConstants = volumeBuilder.ReadsSharedConstants();
 		a_client.gates = { volume.Gate() };
-		a_client.registerResources = [this, depthPyramid](org::RenderGraph& a_graph) {
+		a_client.registerResources = [this](org::RenderGraph& a_graph) {
 			luminance->Register(a_graph);
 			transmittance->Register(a_graph);
 			noFog->Register(a_graph);
 			parameters->Register(a_graph);
-			volume.RegisterResources(a_graph, depthPyramid.get());
+			volume.RegisterResources(a_graph);
 		};
 		// The newest registration's commit also runs for an older one that the schedule still holds, so it reads the held one's key.
 		a_client.commit = [this](const FrameAnchors::Point&) {

@@ -237,67 +237,6 @@ namespace RenderGraph::Frame
 	DeclaredTexture3D DeclareTexture3D(std::string a_name, Dependencies a_dependencies, Texture3DDescFn a_desc, const GraphResources::Options& a_options,
 		Existence a_exists);
 
-	namespace Detail
-	{
-		struct TransientDeclaration;
-	}
-
-	/**
-	* @brief A texture whose description follows variables but that has no versions: each registration of its client makes its own, which
-	* shares memory with that stage's other transients. The client depends on Depends(), keys on ExtentAt() and calls Make with the
-	* key's extent. It is written before it is read in one run of one stage, and never published. Render thread.
-	*
-	* Prefer a DeclareTexture2D/3D with a Transient lifetime: a resize then needs no new registration.
-	*/
-	template <class Twin>
-	class DeclaredTransient
-	{
-	public:
-		/** @brief Width, height, and depth (3D) or slice count (2D). */
-		using Extent = std::array<std::uint32_t, 3>;
-
-		DeclaredTransient() = default;
-		explicit DeclaredTransient(std::shared_ptr<Detail::TransientDeclaration> a_declaration) :
-			declaration(std::move(a_declaration)) {}
-
-		explicit operator bool() const { return declaration != nullptr; }
-
-		const std::string& Name() const;
-
-		const Dependencies& Depends() const;
-
-		/** @brief For the client's key. */
-		Extent ExtentAt(const Inputs& a_values) const;
-
-		/** @brief The extent the frame's builds were made with. */
-		Extent AdoptedExtent() const;
-
-		/** @brief A new transient for one registration. Never null. */
-		std::shared_ptr<Twin> Make(const Extent& a_extent) const;
-
-	private:
-		std::shared_ptr<Detail::TransientDeclaration> declaration;
-	};
-
-	using DeclaredTransient2D = DeclaredTransient<GraphResources::Texture2D>;
-	using DeclaredTransient3D = DeclaredTransient<GraphResources::Texture3D>;
-
-	/**
-	* @brief Render owner, at setup. a_options.lifetime is Transient, or History to keep it out of the pool (a diagnostic). As for
-	* DeclareTexture2D, only the extent may change.
-	*/
-	DeclaredTransient2D DeclareTransient2D(std::string a_name, SizedDesc2D a_desc, const GraphResources::Options& a_options);
-	DeclaredTransient3D DeclareTransient3D(std::string a_name, Dependencies a_dependencies, Texture3DDescFn a_desc, const GraphResources::Options& a_options);
-
-	/** @brief Call from the client's registerResources. Null entries are skipped. */
-	void RegisterTransients(org::RenderGraph& a_graph, const std::vector<const GraphResources::Resource*>& a_transients);
-
-	namespace Detail
-	{
-		/** @brief Logs what RegisterTransients registered on this thread since the last call. */
-		void LogBuildTransients(std::string_view a_build);
-	}
-
 	/** @brief Passes declare its slot (BufferVersions()), never Graph(), so that a new element count needs no build. */
 	using DeclaredBuffer = DeclaredTwin<Detail::BufferDeclaration, GraphResources::StructuredBuffer>;
 

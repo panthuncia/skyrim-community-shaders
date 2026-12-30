@@ -218,13 +218,12 @@ namespace
 	constexpr std::uint32_t kTextureRows = static_cast<std::uint32_t>(std::size(kTextures));
 
 	/**
-	* @brief The graph textures, declared on first use and kept for the session. A Transient row is made anew for each plan and aliased in its
-	* builds' pool. The others get a new version when the display size changes.
+	* @brief The graph textures, declared on first use and kept for the session, with a new version when the display size changes. The Transient
+	* rows are declared with the chain (Impl::Declare), since they exist only while its plan uses them.
 	*/
 	struct Textures
 	{
 		std::array<RF::DeclaredTexture2D, kTextureRows> declared{};
-		std::array<RF::DeclaredTransient2D, kTextureRows> transients{};
 
 		static D3D11_TEXTURE2D_DESC DescOf(const TextureSpec& a_spec, RF::Vars::Extent2D a_display)
 		{
@@ -239,35 +238,20 @@ namespace
 				.BindFlags = bind };
 		}
 
-		/** @brief Render thread. A kept row, or null when the texture cannot be made. */
-		GraphResources::Texture2D* Get(const TextureSpec& a_spec)
+		/** @brief Render thread. */
+		GraphResources::Texture2D* Get(const TextureSpec& a_spec, RF::Existence a_exists = {})
 		{
 			auto& texture = declared[RowOf(a_spec)];
-			if (texture)
-				return texture.Get();
-			texture = RF::DeclareTexture2D(
-				fmt::format("Effects11::{}", a_spec.name), RF::DependsOn(RF::Vars::DisplaySize()),
-				[&a_spec](const RF::Inputs& a_in) { return DescOf(a_spec, DisplayOf(a_in)); },
+			if (!texture) {
+				GraphResources::Options options{ .lifetime = a_spec.lifetime };
 				// An effect may read a kept row before anything wrote it.
-				GraphResources::Options{ .lifetime = a_spec.lifetime,
-					.birth = a_spec.birth ? RF::Birth::Value({ a_spec.birth, a_spec.birth, a_spec.birth, a_spec.birth }) : RF::Birth::Zero() });
-			if (!texture || !*texture) {
-				texture = {};
-				return nullptr;
+				if (a_spec.lifetime != Lifetime::Transient)
+					options.birth = a_spec.birth ? RF::Birth::Value({ a_spec.birth, a_spec.birth, a_spec.birth, a_spec.birth }) : RF::Birth::Zero();
+				texture = RF::DeclareTexture2D(fmt::format("Effects11::{}", a_spec.name),
+					RF::SizedDesc2D{ RF::DependsOn(RF::Vars::DisplaySize()), [&a_spec](const RF::Inputs& a_in) { return DescOf(a_spec, DisplayOf(a_in)); } }, options,
+					std::move(a_exists));
 			}
 			return texture.Get();
-		}
-
-		/** @brief Render thread. A Transient row's texture for one plan. The tonemap's run writes it before it reads it, so it starts Undefined. */
-		std::shared_ptr<GraphResources::Texture2D> Make(const TextureSpec& a_spec, RF::Vars::Extent2D a_display)
-		{
-			auto& transient = transients[RowOf(a_spec)];
-			if (!transient)
-				transient = RF::DeclareTransient2D(fmt::format("Effects11::{}", a_spec.name),
-					RF::SizedDesc2D{ RF::DependsOn(RF::Vars::DisplaySize()), [&a_spec](const RF::Inputs& a_in) { return DescOf(a_spec, DisplayOf(a_in)); } },
-					GraphResources::Options{ .lifetime = Lifetime::Transient });
-			const auto desc = DescOf(a_spec, a_display);
-			return transient.Make({ desc.Width, desc.Height, 1 });
 		}
 	};
 
@@ -449,9 +433,7 @@ namespace
 		Res output;
 		std::uint32_t width = 0;
 		std::uint32_t height = 0;
-		std::vector<GraphResources::Texture2D*> textures;  // every kept texture the steps use
-		// The Transient rows the steps use, by kTextures row: this plan's own, aliased in its builds' pool.
-		std::vector<std::pair<std::uint32_t, std::shared_ptr<GraphResources::Texture2D>>> transients;
+		std::vector<GraphResources::Texture2D*> textures;  // every row of kTextures the steps use
 		// ImageSpace's adapted pair when the plan publishes the adaptation into it. Declared, so alive for the session.
 		std::array<const GraphResources::Resource*, 2> adapted{};
 		std::uint32_t fxPasses = 0;
@@ -468,6 +450,7 @@ namespace
 	{
 		std::shared_ptr<const DrawSpec> spec;
 		std::shared_ptr<const org::LatchBlock> latch;
+		std::uint32_t width = 0, height = 0;
 	};
 
 	class DrawPass final : public org::TypedRenderGraphPass<DrawPass, DrawFrame, DrawBindings>
@@ -491,7 +474,12 @@ namespace
 			FrameAnchors::RevisionOf(a_out, spec.get(), spec->program.get(), latch.get());
 		}
 
-		DrawFrame Prepare(const DrawBindings&, const org::PassPrepareContext&) const { return { spec, latch }; }
+		// A chain can be recorded once more for versions that a newer plan made smaller.
+		DrawFrame Prepare(const DrawBindings&, const org::PassPrepareContext& a_context) const
+		{
+			const auto size = spec->target.PreparedSize(a_context);
+			return { spec, latch, (std::min)(spec->width, size.width), (std::min)(spec->height, size.height) };
+		}
 
 		static void Record(const DrawBindings& a_bindings, const DrawFrame& a_frame, org::PassRecordContext& a_recording)
 		{
@@ -524,7 +512,7 @@ namespace
 				a_recording.Commands().SetBlendFactor(draw.blendFactor->data());
 			const RasterProgram::Colour colour{ .view = &a_bindings.target, .load = rhi::LoadOp::Load };
 			draw.program->Draw(a_recording, { .colours = { &colour, 1 },
-												.viewport = { .width = draw.width, .height = draw.height },
+												.viewport = { .width = a_frame.width, .height = a_frame.height },
 												.constants = { words.data(), count },
 												.vertexCount = draw.vertexCount,
 												.debugName = draw.name.c_str() });
@@ -909,12 +897,11 @@ namespace
 		std::uint32_t offset = 0;
 	};
 
-	/** @brief A fullscreen draw of CS's own. No size: the whole target of the version each preparation binds. */
+	/** @brief A fullscreen draw of CS's own, over the whole target of the version each preparation binds. */
 	struct PlanDraw
 	{
 		std::string program;
 		PlanImage target;
-		std::optional<std::uint32_t> size;
 		std::vector<PlanBind> bindings;
 	};
 
@@ -972,6 +959,24 @@ namespace
 		std::unordered_map<std::string, std::shared_ptr<const RasterProgram>> raster;
 		std::unordered_map<std::string, std::shared_ptr<const ComputeProgram>> compute;
 		std::vector<SkippedFile> skipped;
+
+		/** @brief Whether a step reads or writes the row of kTextures. */
+		bool Uses(std::uint32_t a_row) const
+		{
+			const PlanImage image{ PlanImage::Kind::Row, Fx::Count, a_row };
+			const auto uses = [&](const auto& a_work) {
+				using Work = std::decay_t<decltype(a_work)>;
+				if constexpr (std::is_same_v<Work, PlanFxDraw>)
+					return a_work.target == image || std::ranges::contains(a_work.inputs, image);
+				else if constexpr (std::is_same_v<Work, PlanDraw>)
+					return a_work.target == image || std::ranges::contains(a_work.bindings, image, &PlanBind::image);
+				else if constexpr (std::is_same_v<Work, PlanCopy>)
+					return a_work.target == image || a_work.source == image;
+				else
+					return a_work.target == image;
+			};
+			return std::ranges::any_of(steps, [&](const PlanStep& a_step) { return std::visit(uses, a_step.work); });
+		}
 	};
 
 	/**
@@ -1096,7 +1101,7 @@ namespace
 				for (const auto& [name, size] : levels) {
 					const PlanImage target = Tex(name);
 					Request(kDownsampleKey, DownsampleDesc);
-					CsDraw(fmt::format("downsample-{}", size), kDownsampleKey, target, size,
+					CsDraw(fmt::format("downsample-{}", size), kDownsampleKey, target,
 						{ { PlanBind::Kind::Srv, source }, { PlanBind::Kind::LinearSampler } });
 					source = target;
 				}
@@ -1123,7 +1128,7 @@ namespace
 				plan.writes.push_back({ .kind = RegionWrite::Kind::SunMask, .offset = region });
 				const PlanImage masked = Tex("SunMasked");
 				Request(kSunMaskKey, SunMaskDesc);
-				CsDraw("adaptation-sun-mask", kSunMaskKey, masked, ENBAdaptation::kSunMaskSize,
+				CsDraw("adaptation-sun-mask", kSunMaskKey, masked,
 					{ { PlanBind::Kind::Srv, Tex("Downsampled256") }, { PlanBind::Kind::LinearSampler }, { PlanBind::Kind::Latch, {}, region } });
 				// Without Downsample, Draw samples the masked image directly.
 				const bool downsampled16 = Technique(Fx::Adaptation, "Downsample", "AdaptationCurrent", { { "TextureCurrent", masked } });
@@ -1165,7 +1170,7 @@ namespace
 				const std::uint32_t region = Region(sizeof(DitherConstants));
 				plan.writes.push_back({ .kind = RegionWrite::Kind::Dither, .offset = region });
 				for (std::uint32_t parity = 0; parity < 2; ++parity)
-					CsDraw(fmt::format("publish-adaptation.p{}", parity), key, { PlanImage::Kind::Adapted, Fx::Count, parity }, std::nullopt,
+					CsDraw(fmt::format("publish-adaptation.p{}", parity), key, { PlanImage::Kind::Adapted, Fx::Count, parity },
 						{ { PlanBind::Kind::Srv, adaptation }, { PlanBind::Kind::Latch, {}, region } });
 			}
 
@@ -1209,11 +1214,11 @@ namespace
 			plan.steps.push_back({ std::move(a_name), std::move(a_work) });
 		}
 
-		void CsDraw(std::string a_step, std::string a_program, PlanImage a_target, std::optional<std::uint32_t> a_size, std::vector<PlanBind> a_bindings)
+		void CsDraw(std::string a_step, std::string a_program, PlanImage a_target, std::vector<PlanBind> a_bindings)
 		{
 			// The .fx passes after one of CS's own draws start from the default states.
 			state = {};
-			AddStep(std::move(a_step), PlanDraw{ std::move(a_program), a_target, a_size, std::move(a_bindings) });
+			AddStep(std::move(a_step), PlanDraw{ std::move(a_program), a_target, std::move(a_bindings) });
 		}
 
 		/** @brief Between display-sized images, over the whole version it is recorded for. a_amplitude is the dither's, 0 for none. */
@@ -1223,7 +1228,7 @@ namespace
 			plan.writes.push_back({ .kind = RegionWrite::Kind::Dither, .offset = region, .amplitude = a_amplitude });
 			const auto key = CopyKey(a_format);
 			Request(key, [&] { return CopyDesc(a_format); });
-			CsDraw(std::move(a_step), key, a_target, std::nullopt, { { PlanBind::Kind::Srv, a_source }, { PlanBind::Kind::Latch, {}, region } });
+			CsDraw(std::move(a_step), key, a_target, { { PlanBind::Kind::Srv, a_source }, { PlanBind::Kind::Latch, {}, region } });
 		}
 
 		void CopyTexture(std::string a_step, PlanImage a_source, PlanImage a_target, std::uint32_t a_size)
@@ -1703,20 +1708,7 @@ struct FxRuntime::Impl
 		switch (a_image.kind) {
 		case PlanImage::Kind::Row:
 			{
-				const auto& spec = kTextures[a_image.index];
-				if (spec.lifetime == Lifetime::Transient) {
-					for (const auto& [used, texture] : a_frame.transients)
-						if (used == a_image.index)
-							return AP::TextureOf(*texture);
-					auto texture = textures.Make(spec, a_key.display);
-					if (!texture)
-						break;
-					a_frame.transients.emplace_back(a_image.index, texture);
-					return AP::TextureOf(*texture);
-				}
-				auto* texture = textures.Get(spec);
-				if (!texture)
-					break;
+				auto* texture = textures.Get(kTextures[a_image.index]);
 				if (std::ranges::find(a_frame.textures, texture) == a_frame.textures.end())
 					a_frame.textures.push_back(texture);
 				// Passes declare the slot, so a new version needs no build.
@@ -1812,8 +1804,6 @@ struct FxRuntime::Impl
 				add(step.name, std::shared_ptr<const DrawSpec>(std::move(draw)));
 			} else if (const auto* quad = std::get_if<PlanDraw>(&step.work)) {
 				AP::Draw draw{ .name = step.name, .program = plan.raster.at(quad->program), .target = texture(quad->target) };
-				if (quad->size)
-					draw.viewport = { .width = width(*quad->size), .height = height(*quad->size) };
 				for (const auto& bind : quad->bindings)
 					switch (bind.kind) {
 					case PlanBind::Kind::Srv:
@@ -1873,10 +1863,6 @@ struct FxRuntime::Impl
 		desc.registerResources = [a_frame](org::RenderGraph& a_graph) {
 			for (auto* texture : a_frame->textures)
 				texture->Register(a_graph);
-			std::vector<const GraphResources::Resource*> transients;
-			for (const auto& [row, texture] : a_frame->transients)
-				transients.push_back(texture.get());
-			RF::RegisterTransients(a_graph, transients);
 			for (const auto* twin : a_frame->adapted)
 				if (twin)
 					twin->Register(a_graph);
@@ -1935,16 +1921,22 @@ struct FxRuntime::Impl
 		return { seen ? ShapeOf(*seen) : FxShape{}, CommonDefines::Resolve() };
 	}
 
-	/** @brief Nullopt while no chain runs. The revision started once its plan was built, so the plan is there. */
-	std::optional<ClientKey> KeyFor(const RF::Inputs& a_in) const
+	/** @brief Null while no chain runs. The revision started once its plan was built, so the plan is there. */
+	std::shared_ptr<const FxPlan> PlanAt(const RF::Inputs& a_in) const
 	{
 		const auto* seen = observed.Get(a_in);
 		if (!seen || !seen->ready || !seen->effects[static_cast<std::size_t>(Fx::Effect)].source)
-			return std::nullopt;
+			return nullptr;
 		auto plan = programs.For(a_in);
-		if (!plan || !plan->draws)
+		return plan && plan->draws ? plan : nullptr;
+	}
+
+	std::optional<ClientKey> KeyFor(const RF::Inputs& a_in) const
+	{
+		auto plan = PlanAt(a_in);
+		if (!plan)
 			return std::nullopt;
-		return ClientKey{ std::move(plan), *seen, DisplayOf(a_in), RenderGraph::Engine::Targets::DisplayFill::WorldAtDisplaySize(a_in) };
+		return ClientKey{ std::move(plan), *observed.Get(a_in), DisplayOf(a_in), RenderGraph::Engine::Targets::DisplayFill::WorldAtDisplaySize(a_in) };
 	}
 
 	/** @brief Null is fatal (Frame/Declare.h), so the reason is logged first. */
@@ -2028,6 +2020,12 @@ struct FxRuntime::Impl
 		programs = RF::DeclareProgram(
 			"Effects11::FxChain", RF::DependsOn(observed.Var()), [this](const RF::Inputs& a_in) { return PlanFor(a_in); },
 			[store = store, device = org::host::Device(*RenderGraphRuntime::Get().Host())](const FxPlanKey& a_key) { return BuildPlan(*store, device, a_key); });
+		for (const auto& spec : kTextures)
+			if (spec.lifetime == Lifetime::Transient)
+				textures.Get(spec, RF::ExistsWhen(RF::DependsOn(observed.Var()), [this, row = RowOf(spec)](const RF::Inputs& a_in) {
+					const auto plan = PlanAt(a_in);
+					return plan && plan->Uses(row);
+				}));
 		client = RF::DeclareClient<ClientKey, Frame>(
 			kClientId, RF::DependsOn(RF::Vars::DisplaySize(), RF::Vars::RenderSize(), observed.Var()), [this](const RF::Inputs& a_in) { return KeyFor(a_in); },
 			[this](const ClientKey& a_key, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<Frame> { return Make(a_key, a_client); });

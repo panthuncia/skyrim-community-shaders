@@ -208,13 +208,6 @@ namespace
 		friend bool operator==(const VLInputs&, const VLInputs&) = default;
 	};
 
-	struct VLKey
-	{
-		VLInputs inputs;
-		RenderGraph::Frame::DeclaredTransient3D::Extent extent{};
-		friend bool operator==(const VLKey&, const VLKey&) = default;
-	};
-
 	/** @brief From RenderNative until ApplyNative. */
 	struct VLPending
 	{
@@ -430,8 +423,7 @@ namespace
 struct VolumetricLightingPasses::Impl
 {
 	std::shared_ptr<VLFixed> fixed;
-	// Each registration makes its own transient at the key's extent.
-	RenderGraph::Frame::DeclaredTransient3D volume;
+	RenderGraph::Frame::DeclaredTexture3D volume;
 	RenderGraph::Frame::DeclaredClient client;
 	RenderGraph::Frame::Observed<VLInputs> observed{ "VolumetricLighting.Inputs" };
 	VLPending pending;
@@ -465,60 +457,59 @@ struct VolumetricLightingPasses::Impl
 		return AnchorPasses::Bind::Handle(binding.Index());
 	}
 
+	/**
+	* @brief The volume's size for a revision's values, none while its location's VL is off. Without the feature the engine sets it from the
+	* INI's quality when it makes its ImageSpace, after this setup, and again at a quality change (the console's command).
+	*/
+	VolumeSize VolumeSizeAt(const RenderGraph::Frame::Inputs& a_in) const
+	{
+		namespace Vars = RenderGraph::Frame::Vars;
+		if (fixed->vanilla) {
+			const auto engine = a_in.Get(Vars::VolumetricLightingSize());
+			return { engine.width, engine.height, engine.depth };
+		}
+		const auto& feature = globals::features::volumetricLighting;
+		const auto& s = feature.settings;
+		const bool interior = a_in.Get(Vars::Interior());
+		if (!(interior ? a_in.Get(s.InteriorEnabled) : a_in.Get(s.ExteriorEnabled)))
+			return {};
+		return SizeOf(interior ? feature.VolumeSizeFor(a_in.Get(s.InteriorQuality), a_in.Get(s.InteriorCustomSize)) :
+		                         feature.VolumeSizeFor(a_in.Get(s.ExteriorQuality), a_in.Get(s.ExteriorCustomSize)));
+	}
+
+	/** @brief Whether the client exists: the VL render has run with the sky's noise gradient. */
+	bool Exists(const RenderGraph::Frame::Inputs& a_in) const
+	{
+		const auto* seen = observed.Get(a_in);
+		return seen && seen->noiseGradient;
+	}
+
 	void DeclareVolume()
 	{
 		using namespace RenderGraph::Frame;
-		const std::string name = "VolumetricLighting::Volume";
-		// Written by the generate and read by the apply in the same run, so a transient. A new size registers the client again.
-		const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::Transient };
-		if (fixed->vanilla) {
-			// The engine sets its size from the INI's quality when it makes its ImageSpace, after this setup, and again at a quality
-			// change (the console's command). One texel until the engine has a size.
-			volume = DeclareTransient3D(
-				name, DependsOn(Vars::VolumetricLightingSize()),
-				[](const Inputs& a_in) {
-					const auto engine = a_in.Get(Vars::VolumetricLightingSize());
-					const VolumeSize size{ engine.width, engine.height, engine.depth };
-					return VolumeDesc(size ? size : VolumeSize{ 1, 1, 1 });
-				},
-				options);
-			return;
-		}
-		// The size for the location, and one texel while its VL is off.
 		const auto& s = globals::features::volumetricLighting.settings;
-		volume = DeclareTransient3D(
-			name,
-			DependsOn(Vars::Interior(), s.ExteriorEnabled, s.ExteriorQuality, s.ExteriorCustomSize, s.InteriorEnabled, s.InteriorQuality,
-				s.InteriorCustomSize),
-			[](const Inputs& a_in) {
-				const auto& feature = globals::features::volumetricLighting;
-				const auto& f = feature.settings;
-				const bool interior = a_in.Get(Vars::Interior());
-				if (!(interior ? a_in.Get(f.InteriorEnabled) : a_in.Get(f.ExteriorEnabled)))
-					return VolumeDesc({ 1, 1, 1 });
-				const auto size = interior ? feature.VolumeSizeFor(a_in.Get(f.InteriorQuality), a_in.Get(f.InteriorCustomSize)) :
-				                             feature.VolumeSizeFor(a_in.Get(f.ExteriorQuality), a_in.Get(f.ExteriorCustomSize));
-				return VolumeDesc(SizeOf(size));
-			},
-			options);
+		// Written by the generate and read by the apply in the same run, so a transient.
+		volume = DeclareTexture3D(
+			"VolumetricLighting::Volume",
+			fixed->vanilla ? DependsOn(Vars::VolumetricLightingSize()) :
+							 DependsOn(Vars::Interior(), s.ExteriorEnabled, s.ExteriorQuality, s.ExteriorCustomSize, s.InteriorEnabled, s.InteriorQuality,
+								 s.InteriorCustomSize),
+			[this](const Inputs& a_in) { return VolumeDesc(VolumeSizeAt(a_in)); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient },
+			ExistsWhen(DependsOn(observed.Var()), [this](const Inputs& a_in) { return Exists(a_in); }));
 	}
 
 	void DeclareClient()
 	{
-		auto dependencies = RenderGraph::Frame::DependsOn(observed.Var(), globals::features::physicalSky.settings.enableVolumetricClouds);
-		for (const auto& dependency : volume.Depends())
-			dependencies.push_back(dependency);
-		client = RenderGraph::Frame::DeclareClient<VLKey>(
-			kClientId, std::move(dependencies),
-			[this](const RenderGraph::Frame::Inputs& a_in) -> std::optional<VLKey> {
-				const auto* seen = observed.Get(a_in);
-				if (!seen || !seen->noiseGradient)
+		client = RenderGraph::Frame::DeclareClient<VLInputs>(
+			kClientId, RenderGraph::Frame::DependsOn(observed.Var(), globals::features::physicalSky.settings.enableVolumetricClouds),
+			[this](const RenderGraph::Frame::Inputs& a_in) -> std::optional<VLInputs> {
+				if (!Exists(a_in))
 					return std::nullopt;
-				VLKey key{ *seen, volume.ExtentAt(a_in) };
-				key.inputs.clouds = key.inputs.clouds && a_in.Get(globals::features::physicalSky.settings.enableVolumetricClouds);
+				VLInputs key = *observed.Get(a_in);
+				key.clouds = key.clouds && a_in.Get(globals::features::physicalSky.settings.enableVolumetricClouds);
 				return key;
 			},
-			[this](const VLKey& a_key, FrameAnchors::ClientDesc& a_client) { return MakeClient(a_key, a_client); });
+			[this](const VLInputs& a_key, FrameAnchors::ClientDesc& a_client) { return MakeClient(a_key, a_client); });
 	}
 
 	void Observe()
@@ -537,11 +528,8 @@ struct VolumetricLightingPasses::Impl
 		observed.Observe(seen);
 	}
 
-	bool MakeClient(const VLKey& a_key, FrameAnchors::ClientDesc& a_client)
+	bool MakeClient(const VLInputs& a_inputs, FrameAnchors::ClientDesc& a_client)
 	{
-		const auto& inputs = a_key.inputs;
-		const std::shared_ptr<GraphResources::Texture3D> density = volume.Make(a_key.extent);
-		const VolumeSize size{ a_key.extent[0], a_key.extent[1], a_key.extent[2] };
 		const auto colour = [](std::uint32_t a_target) { return FrameAnchors::EngineTexture(FrameAnchors::Colour(a_target)); };
 		const auto depthOf = [](DepthTarget a_target) { return FrameAnchors::EngineTexture(FrameAnchors::Depth(a_target)); };
 		const FrameAnchors::Texture outputs[] = { colour(kVolumetricTarget), colour(kPreviousTarget) };
@@ -551,9 +539,9 @@ struct VolumetricLightingPasses::Impl
 		if (!outputs[0] || !outputs[1] || !swap || !motionVectors || !depth || !previousDepth || !shadowmap || !shadowmapVL)
 			Fatal("an engine target or depth could not be imported");
 		winrt::com_ptr<ID3D11Resource> resource;
-		inputs.noiseGradient->GetResource(resource.put());
+		a_inputs.noiseGradient->GetResource(resource.put());
 		const auto texture = resource.try_as<ID3D11Texture2D>();
-		const FrameAnchors::Texture noiseGradient = texture ? FrameAnchors::ImportTexture("cs.d3d11.volumetric-lighting.noise-gradient", { .texture = texture.get(), .srv = inputs.noiseGradient, .immutable = true }) : nullptr;
+		const FrameAnchors::Texture noiseGradient = texture ? FrameAnchors::ImportTexture("cs.d3d11.volumetric-lighting.noise-gradient", { .texture = texture.get(), .srv = a_inputs.noiseGradient, .immutable = true }) : nullptr;
 		if (!noiseGradient)
 			Fatal("the sky's noise gradient texture could not be imported");
 
@@ -574,17 +562,17 @@ struct VolumetricLightingPasses::Impl
 			Bind::SrvArray(shadowmap),
 			Bind::SrvArray(shadowmapVL),
 			Bind::Srv(*fixed->noiseVolume),
-			Bind::Uav(*density),
+			Bind::Uav(*volume),
 			Bind::Latch(offsetof(LatchData, generate)),
-			feature(inputs.shadowHeights),
-			feature(inputs.cloudShadows),
-			inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kShadowVolumeId) : nullVolume,
-			inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kCloudShadowMeanId) : nullTexture,
+			feature(a_inputs.shadowHeights),
+			feature(a_inputs.cloudShadows),
+			a_inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kShadowVolumeId) : nullVolume,
+			a_inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kCloudShadowMeanId) : nullTexture,
 		};
 		// The entry maps are one texel outside an interior with mapped windows, which reads as none, as the null texture does.
 		if (fixed->windows)
 			for (const auto id : WindowEntries::kEntryIds)
-				generate.push_back(inputs.windows ? Bind::Published(id) : nullTexture);
+				generate.push_back(a_inputs.windows ? Bind::Published(id) : nullTexture);
 		passes.Add(Dispatch{ .name = "generate", .program = fixed->generate.Get(), .bindings = std::move(generate), .gate = kGenerateEntry });
 		// The apply, then the blurs, so each frame's three steps are adjacent.
 		for (std::uint32_t o = 0; o < 2; ++o) {
@@ -599,7 +587,7 @@ struct VolumetricLightingPasses::Impl
 					Bind::Shared(),
 					Bind::Srv(depth),
 					Bind::Srv(previous),
-					Bind::Srv(*density),
+					Bind::Srv(*volume),
 					Bind::Srv(noiseGradient),
 					Bind::Srv(motionVectors),
 					Bind::Srv(previousDepth),
@@ -628,18 +616,18 @@ struct VolumetricLightingPasses::Impl
 		passes.Add(AnchorPasses::Copy{ .name = "depth-copy", .source = depth, .target = previousDepth, .gate = kDepthCopyEntry });
 		a_client.id = kClientId;
 		a_client.passes = passes.TakeOrFatal("Volumetric Lighting");
-		a_client.registerResources = [this, density](org::RenderGraph& a_graph) {
+		a_client.registerResources = [this](org::RenderGraph& a_graph) {
 			fixed->noiseVolume->Register(a_graph);
-			RenderGraph::Frame::RegisterTransients(a_graph, { density.get() });
+			volume->Register(a_graph);
 		};
-		a_client.commit = [this, size](const FrameAnchors::Point&) { Commit(size); };
+		a_client.commit = [this](const FrameAnchors::Point&) { Commit(); };
 		a_client.active = [this] { return run.has_value(); };
 		a_client.executed = [this](const FrameAnchors::Point&) { Executed(); };
 		a_client.sharedConstants = true;
 		a_client.gates = { fixed->gate };
-		logger::info("{}: a client for the next revision (Terrain Shadows {}, Cloud Shadows {}, cloud shadow volume {}, volume {}x{}x{})", kLogPrefix,
-			inputs.shadowHeights.empty() ? "off" : "by its published id", inputs.cloudShadows.empty() ? "off" : "by its published id",
-			inputs.clouds ? "by its published id" : "null", size.width, size.height, size.depth);
+		logger::info("{}: a client for the next revision (Terrain Shadows {}, Cloud Shadows {}, cloud shadow volume {})", kLogPrefix,
+			a_inputs.shadowHeights.empty() ? "off" : "by its published id", a_inputs.cloudShadows.empty() ? "off" : "by its published id",
+			a_inputs.clouds ? "by its published id" : "null");
 		return true;
 	}
 
@@ -690,14 +678,10 @@ struct VolumetricLightingPasses::Impl
 		}
 	}
 
-	/** @brief a_size is the volume's of the registration whose build this run executes. */
-	void Commit(const VolumeSize& a_size)
+	void Commit()
 	{
 		committed.reset();
 		if (!run)
-			return;
-		// An older registration's build draws nothing for this frame.
-		if (run->size != a_size)
 			return;
 		run->opened = true;
 		committed = CommittedRun{ .noise = run->noise, .size = run->size };
@@ -736,10 +720,9 @@ struct VolumetricLightingPasses::Impl
 	{
 		pending = {};
 		const auto* block = Snapshot::CurrentBlock<Block>();
-		const auto extent = volume ? volume.AdoptedExtent() : decltype(volume.AdoptedExtent()){};
-		const VolumeSize size{ extent[0], extent[1], extent[2] };
+		const auto size = VolumeSizeAt(RenderGraph::Frame::Revision::Adopted().Values());
 		auto& rendered = Rendered();
-		// The adopted volume can be one texel already while the snapshot still has volumetric lighting on.
+		// The adopted settings can have no volume already while the snapshot still has volumetric lighting on.
 		if (!block || !block->enabled || !block->active || !size) {
 			rendered.drawn = false;
 			return;
