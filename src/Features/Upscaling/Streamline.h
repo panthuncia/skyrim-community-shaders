@@ -1,11 +1,9 @@
 #pragma once
 
-#include "Features/Upscaling/UpscalerMemory.h"
 #include "RenderGraph/Frame/PresentationConfig.h"
 
 #include <cstdint>
 #include <d3d11.h>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -80,10 +78,10 @@ public:
 	static void NoteWorldWithoutUpscaler();
 
 	/**
-	 * @brief Render thread, each world render. Frees the memory of the upscalers other than a_running, the adopted revision's, once the GPU has
-	 * finished their last evaluate. The free runs on the submission thread. Frame generation keeps its own.
+	 * @brief Render thread, each world render. Frees DLSS's memory once the adopted revision does not run it and the GPU has finished its last
+	 * evaluate. The FSR and XeSS plugins have no call to free theirs. Frame generation keeps its own.
 	 */
-	static void FreeUnusedUpscalers(std::optional<UpscalerMemory::Kind> a_running);
+	static void FreeUnusedDLSS(bool a_running);
 
 	/** @brief Prepares FSR frame generation independently of the active upscaler. a_hudless: the frame's hudless colour was copied. */
 	void EvaluateFSRFrameGen(bool a_hudless);

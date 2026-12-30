@@ -8,6 +8,7 @@
 #include <d3d11.h>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -60,6 +61,12 @@ public:
 	* refused, which is logged once a label.
 	*/
 	using EvaluateRecord = std::function<bool(void* a_nativeList, std::span<const RenderGraph::Engine::Native::ExternalImageInfo> a_images)>;
+
+	/**
+	* @brief Held around an SDK call recorded into a pass's list. Two frames' late recordings may run on two workers at once, and the
+	* SDKs' evaluate and tag calls for one context are made one at a time.
+	*/
+	static std::mutex& SdkRecordMutex();
 
 	/** @brief For the next Run. a_record runs once, in the evaluate pass's Record, on whichever thread records it. */
 	void QueueEvaluate(std::string a_label, EvaluateRecord a_record);

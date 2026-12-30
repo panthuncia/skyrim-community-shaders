@@ -182,16 +182,6 @@ namespace
 {
 	using Impl = UpscalingPasses::Impl;
 
-	/**
-	* @brief Held around an SDK call recorded into a pass's list. Two frames' late recordings may run on two workers at once, and the
-	* SDKs' evaluate and tag calls for one context are made one at a time.
-	*/
-	std::mutex& SdkRecordMutex()
-	{
-		static std::mutex s_mutex;
-		return s_mutex;
-	}
-
 	/** @brief What an SDK call's pass is made for. */
 	struct SdkPassSpec
 	{
@@ -263,8 +253,6 @@ namespace
 			const auto work = a_frame.spec->runs->Take(a_recording.Run());
 			if (!work)
 				return;
-			// Until the GPU is done with the list: the upscaler's memory is freed only after that (UpscalerMemory).
-			a_recording.Retain(work);
 			std::vector<rhi::Resource> images;
 			for (const auto& image : a_bindings.images)
 				images.push_back(a_recording.Resolve(image));
@@ -285,7 +273,7 @@ namespace
 				infos.back().state = static_cast<std::uint64_t>(a_frame.hudlessRests);
 			const bool accepted = [&] {
 				ZoneScopedN("CS.Upscaling.SdkEvaluate");
-				const std::scoped_lock lock(SdkRecordMutex());
+				const std::scoped_lock lock(UpscalingPasses::SdkRecordMutex());
 				return work->record(nativeList, infos);
 			}();
 			// Streamline may bind its own descriptor heaps, so restore the frame's.
@@ -364,7 +352,7 @@ namespace
 	*/
 	void MakeEvaluateClient(Impl& a_impl, bool a_sharpen, FrameAnchors::ClientDesc& a_evaluate)
 	{
-		// The registration's own, so an evaluate stored for a run that never recorded goes with it, and with that the upscaler's memory.
+		// The registration's own, so an evaluate stored for a run that never recorded goes with it.
 		const auto runs = std::make_shared<const SdkRuns>();
 		const auto output = a_sharpen ? SlotOf(a_impl.sharpenSource) : a_impl.output;
 		const auto reactive = SlotOf(a_impl.reactiveMask);
@@ -694,6 +682,12 @@ void UpscalingPasses::Setup()
 	} catch (const std::exception& e) {
 		Fatal(fmt::format("its setup threw ({})", e.what()));
 	}
+}
+
+std::mutex& UpscalingPasses::SdkRecordMutex()
+{
+	static std::mutex s_mutex;
+	return s_mutex;
 }
 
 bool UpscalingPasses::EvaluateScheduled() const

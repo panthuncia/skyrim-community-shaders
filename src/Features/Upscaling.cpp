@@ -635,10 +635,7 @@ void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 	const uint qualityMode = FrameQualityMode();
 
 	FrameGen::Controller::GetSingleton()->Reconcile();
-	Streamline::FreeUnusedUpscalers(upscaleMethod == UpscaleMethod::kDLSS ? std::optional(UpscalerMemory::Kind::DLSS) :
-									upscaleMethod == UpscaleMethod::kFSR  ? std::optional(UpscalerMemory::Kind::FSR) :
-									upscaleMethod == UpscaleMethod::kXeSS ? std::optional(UpscalerMemory::Kind::XeSS) :
-																			std::nullopt);
+	Streamline::FreeUnusedDLSS(upscaleMethod == UpscaleMethod::kDLSS);
 
 	auto state = globals::state;
 	const float2 screenSize = Util::DisplaySize();

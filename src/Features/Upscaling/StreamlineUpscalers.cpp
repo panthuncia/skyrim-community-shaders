@@ -9,13 +9,13 @@
 #include "../../Globals.h"
 #include "../../RenderGraph/Backend.h"
 #include "../../RenderGraph/Frame/HistoryReset.h"
+#include "../../RenderGraph/FrameClock.h"
 #include "../../RenderGraph/Native/Native.h"
 #include "../../RenderGraph/RenderGraphRuntime.h"
 #include "../../State.h"
 #include "../../Utils/Game.h"
 #include "../../Utils/RefusalLog.h"
 #include "../Upscaling.h"
-#include "UpscalerMemory.h"
 #include "UpscalingPasses.h"
 
 #include <algorithm>
@@ -23,7 +23,6 @@
 #include <atomic>
 #include <cmath>
 #include <mutex>
-#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -35,25 +34,27 @@ namespace
 	// The history the upscalers keep between their evaluates. Render thread.
 	RenderGraph::Frame::HistoryReset g_upscalerHistory;
 
-	/** @brief Never destroyed: a command list may let go of its evaluate while the process tears down. */
-	UpscalerMemory& Memory()
+	// The newest frame with a DLSS evaluate, or 0 once its memory's free is queued. Render thread.
+	std::uint64_t g_dlssFrame = 0;
+	// How many DLSS evaluates were recorded. Written under UpscalingPasses::SdkRecordMutex.
+	std::atomic<std::uint64_t> g_dlssRecorded{ 0 };
+
+	enum class SdkKind : std::uint8_t
 	{
-		static auto* memory = new UpscalerMemory;
-		return *memory;
-	}
+		DLSS,
+		FSR,
+		XeSS
+	};
 
 	struct SdkUpscaler
 	{
 		sl::Feature feature;
 		const char* name;
 	};
-	// In UpscalerMemory::Kind's order.
-	constexpr std::array<SdkUpscaler, static_cast<std::size_t>(UpscalerMemory::Kind::Count)> kUpscalers{ { { sl::kFeatureDLSS, "DLSS" }, { sl::kFeatureFSR, "FSR" },
-		{ sl::kFeatureXeSS, "XeSS" } } };
-	static_assert(UpscalerMemory::Kind::DLSS == UpscalerMemory::Kind{ 0 } && UpscalerMemory::Kind::FSR == UpscalerMemory::Kind{ 1 } &&
-				  UpscalerMemory::Kind::XeSS == UpscalerMemory::Kind{ 2 });
+	// In SdkKind's order.
+	constexpr std::array<SdkUpscaler, 3> kUpscalers{ { { sl::kFeatureDLSS, "DLSS" }, { sl::kFeatureFSR, "FSR" }, { sl::kFeatureXeSS, "XeSS" } } };
 
-	const SdkUpscaler& SdkOf(UpscalerMemory::Kind a_kind)
+	const SdkUpscaler& SdkOf(SdkKind a_kind)
 	{
 		return kUpscalers[static_cast<std::size_t>(a_kind)];
 	}
@@ -66,14 +67,14 @@ namespace
 	}
 
 	/** @brief What was logged about an upscaler's refused frames. Never destroyed: a late recording may use it while the process ends. */
-	Util::RefusalLog& Refusals(UpscalerMemory::Kind a_kind)
+	Util::RefusalLog& Refusals(SdkKind a_kind)
 	{
-		static auto* logs = new std::array<Util::RefusalLog, static_cast<std::size_t>(UpscalerMemory::Kind::Count)>;
+		static auto* logs = new std::array<Util::RefusalLog, kUpscalers.size()>;
 		return (*logs)[static_cast<std::size_t>(a_kind)];
 	}
 
 	/** @brief A driver or a card that cannot run an upscaler fails in every frame, so each cause is logged once. Returns false. */
-	bool Refuse(UpscalerMemory::Kind a_kind, std::string_view a_cause)
+	bool Refuse(SdkKind a_kind, std::string_view a_cause)
 	{
 		if (Refusals(a_kind).Refused(a_cause))
 			logger::error("[Streamline] {}: {}. Frames have no newly upscaled picture while this lasts (logged once)", SdkOf(a_kind).name, a_cause);
@@ -81,22 +82,9 @@ namespace
 	}
 
 	/** @brief Whether a_call was accepted. */
-	bool Accepts(UpscalerMemory::Kind a_kind, const char* a_call, sl::Result a_result)
+	bool Accepts(SdkKind a_kind, const char* a_call, sl::Result a_result)
 	{
 		return a_result == sl::Result::eOk || Refuse(a_kind, fmt::format("{} failed (result {})", a_call, static_cast<int>(a_result)));
-	}
-
-	/** @brief Frees what an upscaler made for its viewport. Frame generation's plugins have features of their own, which this leaves alone. */
-	void FreeUpscaler(UpscalerMemory::Kind a_kind)
-	{
-		const auto& [feature, name] = SdkOf(a_kind);
-		const sl::Result result = g_sl.slFreeResources(feature, g_sl.viewport);
-		if (result == sl::Result::eOk)
-			logger::info("[Streamline] {} was switched off and the GPU is done with it: its memory is freed", name);
-		else if (result == sl::Result::eErrorMissingOrInvalidAPI)
-			logger::info("[Streamline] {} was switched off, but its plugin cannot free its memory before the game closes", name);
-		else
-			logger::warn("[Streamline] {} was switched off, but its memory could not be freed (result {})", name, static_cast<int>(result));
 	}
 }
 
@@ -261,7 +249,7 @@ namespace StreamlineDetail
 	 * @brief The frame's constants now, then the tags and the evaluate in the post stage's pass, on the thread that records it. False when
 	 * the frame has no evaluate: kMAIN keeps the render-size image.
 	 */
-	static bool cs_Evaluate(UpscalerMemory::Kind a_kind, uint32_t a_qualityMode, const Streamline::Sizes& a_sizes, cs_SetOptions a_options)
+	static bool cs_Evaluate(SdkKind a_kind, uint32_t a_qualityMode, const Streamline::Sizes& a_sizes, cs_SetOptions a_options)
 	{
 		using RenderGraph::Engine::Native::ExternalImageInfo;
 		const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
@@ -278,6 +266,8 @@ namespace StreamlineDetail
 
 		// Runs later, in the evaluate pass's Record: everything it uses is captured by value.
 		const auto evaluate = [=](void* a_list, std::span<const ExternalImageInfo> a_infos) {
+			if (a_kind == SdkKind::DLSS)
+				g_dlssRecorded.fetch_add(1, std::memory_order_relaxed);
 			if (!Accepts(a_kind, "setting its options", a_options()))
 				return false;
 			static constexpr std::array<ImageTag, UpscalingPasses::kEvaluateImages> kTags{ {
@@ -290,7 +280,7 @@ namespace StreamlineDetail
 			} };
 			// Only FSR reads the transparency mask, the last tag. DLSS documents its own as unused, and sl.dlss takes that image from an
 			// undefined layout on Vulkan, which may discard it.
-			const ImageTags tags(a_infos, std::span(kTags).first(a_kind == UpscalerMemory::Kind::FSR ? kTags.size() : kTags.size() - 1), a_sizes);
+			const ImageTags tags(a_infos, std::span(kTags).first(a_kind == SdkKind::FSR ? kTags.size() : kTags.size() - 1), a_sizes);
 			if (!Accepts(a_kind, "slSetTagForFrame", tags.Set(TokenOf(frame), viewport, a_list)))
 				return false;
 			const sl::BaseStructure* inputs[] = { &viewport };
@@ -303,11 +293,9 @@ namespace StreamlineDetail
 				reset->Served();
 			return true;
 		};
-		// The pass keeps its work until the GPU is done with the list, and with it the upscaler's use.
-		auto record = [evaluate, use = Memory().Hold(a_kind)](void* a_list, std::span<const ExternalImageInfo> a_infos) {
-			return use->Record([&] { return evaluate(a_list, a_infos); });
-		};
-		UpscalingPasses::Get().QueueEvaluate(fmt::format("Streamline {}", SdkOf(a_kind).name), std::move(record));
+		UpscalingPasses::Get().QueueEvaluate(fmt::format("Streamline {}", SdkOf(a_kind).name), evaluate);
+		if (a_kind == SdkKind::DLSS)
+			g_dlssFrame = RenderGraph::FrameClock::BeginFrame();
 
 		static std::array<Streamline::Sizes, kUpscalers.size()> s_logged;
 		if (std::exchange(s_logged[static_cast<std::size_t>(a_kind)], a_sizes) != a_sizes)
@@ -322,18 +310,22 @@ void Streamline::NoteWorldWithoutUpscaler()
 	g_upscalerHistory.Stale();
 }
 
-void Streamline::FreeUnusedUpscalers(std::optional<UpscalerMemory::Kind> a_running)
+void Streamline::FreeUnusedDLSS(bool a_running)
 {
-	if (!g_sl.slFreeResources)
+	if (a_running || !g_sl.slFreeResources || !g_dlssFrame || RenderGraph::FrameClock::GpuCompleted() < g_dlssFrame)
 		return;
-	auto& memory = Memory();
-	memory.KeepOnly(a_running);
-	// On the submission thread, which also makes the presents: DLSS-G runs in those, and Streamline frees an upscaler's old size there too.
-	memory.TakeEnded([](UpscalerMemory::Kind a_kind, std::uint64_t a_use) {
-		RenderGraphRuntime::Get().QueueOnSubmitThread([a_kind, a_use] {
-			ZoneScopedN("CS.Upscaling.FreeUpscaler");
-			Memory().Free(a_kind, a_use, [a_kind] { FreeUpscaler(a_kind); });
-		});
+	g_dlssFrame = 0;
+	// On the submission thread, which also makes the presents: DLSS-G runs in those, and Streamline frees DLSS's old size there too.
+	RenderGraphRuntime::Get().QueueOnSubmitThread([recorded = g_dlssRecorded.load(std::memory_order_relaxed)] {
+		ZoneScopedN("CS.Upscaling.FreeDLSS");
+		const std::scoped_lock lock(UpscalingPasses::SdkRecordMutex());
+		// DLSS was chosen again and recorded an evaluate meanwhile, so the memory is in use.
+		if (g_dlssRecorded.load(std::memory_order_relaxed) != recorded)
+			return;
+		if (const sl::Result result = g_sl.slFreeResources(sl::kFeatureDLSS, g_sl.viewport); result == sl::Result::eOk)
+			logger::info("[Streamline] DLSS was switched off and the GPU is done with it: its memory is freed");
+		else
+			logger::warn("[Streamline] DLSS was switched off, but its memory could not be freed (result {})", static_cast<int>(result));
 	});
 }
 
@@ -383,7 +375,7 @@ bool Streamline::EvaluateDLSS(uint32_t a_qualityMode, uint32_t a_preset)
 			static_cast<int>(options.mode), a_preset, static_cast<int>(options.qualityPreset),
 			isNvidiaGPU && !isRTXBelow40Series, isRTXBelow40Series);
 
-	return cs_Evaluate(UpscalerMemory::Kind::DLSS, a_qualityMode, sizes, [options] { return g_sl.slDLSSSetOptions(g_sl.viewport, options); });
+	return cs_Evaluate(SdkKind::DLSS, a_qualityMode, sizes, [options] { return g_sl.slDLSSSetOptions(g_sl.viewport, options); });
 }
 
 bool Streamline::EvaluateXeSS(uint32_t a_qualityMode)
@@ -401,7 +393,7 @@ bool Streamline::EvaluateXeSS(uint32_t a_qualityMode)
 	options.colorBuffersHDR = sl::Boolean::eTrue;
 	// The input color is pre-exposed. The plugin gives XeSS its inverse as the exposure multiplier, as Intel's guide asks.
 	options.preExposure = globals::state->preExposure;
-	return cs_Evaluate(UpscalerMemory::Kind::XeSS, a_qualityMode, sizes, [options] { return g_sl.slXeSSSetOptions(g_sl.viewport, options); });
+	return cs_Evaluate(SdkKind::XeSS, a_qualityMode, sizes, [options] { return g_sl.slXeSSSetOptions(g_sl.viewport, options); });
 }
 
 bool Streamline::EvaluateFSR(uint32_t a_qualityMode, float a_sharpness)
@@ -419,5 +411,5 @@ bool Streamline::EvaluateFSR(uint32_t a_qualityMode, float a_sharpness)
 	options.sharpness = a_sharpness;
 	options.colorBuffersHDR = sl::Boolean::eTrue;
 	options.preExposure = globals::state->preExposure;
-	return cs_Evaluate(UpscalerMemory::Kind::FSR, a_qualityMode, sizes, [options] { return g_sl.slFSRSetOptions(g_sl.viewport, options); });
+	return cs_Evaluate(SdkKind::FSR, a_qualityMode, sizes, [options] { return g_sl.slFSRSetOptions(g_sl.viewport, options); });
 }

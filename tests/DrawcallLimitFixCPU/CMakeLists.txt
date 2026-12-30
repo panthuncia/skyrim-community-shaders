@@ -128,7 +128,6 @@ target_compile_definitions(
     PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN
 )
 target_link_libraries(CursorClipTests PRIVATE user32)
-dclf_test(UpscalerMemoryTests UpscalerMemoryTests.cpp)
 dclf_test(CloudCaptureWindowTests CloudCaptureWindowTests.cpp)
 dclf_test(SkyModesTests SkyModesTests.cpp)
 if(WIN32)
