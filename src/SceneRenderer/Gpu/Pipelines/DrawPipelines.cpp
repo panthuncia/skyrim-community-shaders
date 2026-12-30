@@ -313,6 +313,47 @@ namespace SceneRenderer
 		DrawPipelines::Get().impl->DrainLane();
 	}
 
+	std::shared_ptr<const DrawPipelines::Impl::Live> DrawPipelines::Impl::MakeLive(std::string a_id, const RE::BSShader& a_shader, std::vector<ProgramId> a_ids,
+		const ProgramList& a_programs, BuildPayload a_build)
+	{
+		const auto fingerprintOf = [](const ProgramList& a_list) {
+			std::uint64_t fingerprint = 0;
+			for (const auto& program : a_list)
+				fingerprint = (fingerprint ^ program->fingerprint) * 0x100000001b3ull;
+			return fingerprint;
+		};
+		auto live = std::make_shared<Live>();
+		live->desc.id = std::move(a_id);
+		live->desc.sources = { ShaderPrograms::SourcePathOf(a_shader) };
+		live->desc.rebuild = [shader = &a_shader, ids = std::move(a_ids), build = std::move(a_build), fingerprintOf](const org::services::LiveRebuildRequest& a_request, org::services::LiveRebuildDone a_done) {
+			auto rebuilt = [a_request, build, fingerprintOf, a_done = std::move(a_done)](ProgramList a_rebuilt, std::string a_error) {
+				if (a_rebuilt.empty())
+					return a_done({ .error = std::move(a_error) });
+				const std::uint64_t fingerprint = fingerprintOf(a_rebuilt);
+				if (fingerprint == a_request.fingerprint && !a_request.force)
+					return a_done({ .fingerprint = fingerprint });
+				// The last compile may have completed on any thread.
+				auto task = [a_request, a_rebuilt, build, a_done, fingerprint] {
+					if (a_request.Superseded())
+						return a_done({ .error = "superseded by a newer reload" });
+					try {
+						a_done({ .payload = build(a_rebuilt), .fingerprint = fingerprint });
+					} catch (const std::exception& e) {
+						a_done({ .error = e.what() });
+					}
+				};
+				if (!BuildSubmitter(BuildKind::Reload)(task))
+					task();
+			};
+			ShaderPrograms::Get().Rebuild(ids, *shader, { std::move(rebuilt), a_request.superseded });
+		};
+		live->fingerprint = fingerprintOf(a_programs);
+		live->builtFor = std::numeric_limits<std::uint64_t>::max();
+		for (const auto& program : a_programs)
+			live->builtFor = std::min(live->builtFor, program->sourcesGeneration);
+		return live;
+	}
+
 	void DrawPipelines::Impl::DrainLane()
 	{
 		DCLF_ZONE("CS.DCLF.PipelineLane");

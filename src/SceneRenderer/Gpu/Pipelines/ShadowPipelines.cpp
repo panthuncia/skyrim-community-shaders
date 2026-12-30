@@ -119,18 +119,19 @@ namespace SceneRenderer
 			return;
 		}
 		const std::string id = fmt::format("dclf.shadow.{:08X}.{:X}.{:016X}.{}", a_key.technique, a_key.rasterFlags, a_key.vertexLayout, a_key.viewState);
-		const auto build = [device = device, layout = ShadowLayout(), key = a_key, rasterState](const ShaderProgram& a_program) {
-			const auto own = a_program.ForBuild();
+		const auto build = [device = device, layout = ShadowLayout(), key = a_key, rasterState](const ProgramList& a_programs) {
+			const auto own = a_programs.front()->ForBuild();
 			return BuildShadow(device, layout, key, own, rasterState);
 		};
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->utility), *program, [programId, utility = input->utility](ShaderPrograms::Rebuilt<ShaderProgram> a_done) { ShaderPrograms::Get().Rebuild(programId, *utility, std::move(a_done)); }, build);
+		const ProgramList programs{ program };
+		auto live = MakeLive(id, *input->utility, { programId }, programs, build);
 		s.entries.try_emplace(a_key);
 		// The manifest lists a built key for the next startup and drops a failed one. An expanded key is listed only once play asked for it too
 		// (Promote). The startup step's build queues behind play's until play asks for its key.
 		std::shared_ptr<BackgroundBuild> background;
 		if (startup && !precompile.shadow.playAsked.contains(a_key))
 			background = precompile.shadow.Background(a_key);
-		RequestBuild([build, program] { return build(*program); },
+		RequestBuild([build, programs] { return build(programs); },
 			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
 				expanded = precompile.shadow.expanded.contains(a_key)](Artifact a_artifact) {
 				NoteBuild(a_artifact, std::string(kShadowPipelineTag), manifestIdentity, {}, !expanded);

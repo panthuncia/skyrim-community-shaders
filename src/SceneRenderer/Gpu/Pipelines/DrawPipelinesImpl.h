@@ -401,39 +401,10 @@ namespace SceneRenderer
 			std::uint64_t fingerprint = 0;
 			std::uint64_t builtFor = 0;  // its program's sources generation
 		};
-		/** @brief A rebuild makes the pipeline again only when its program changed or it is forced. */
-		template <class P, class RebuildProgram, class BuildPayload>
-		static std::shared_ptr<const Live> MakeLive(std::string a_id, std::string a_source, const P& a_program, RebuildProgram a_rebuildProgram, BuildPayload a_build)
-		{
-			auto live = std::make_shared<Live>();
-			live->desc.id = std::move(a_id);
-			live->desc.sources = { std::move(a_source) };
-			live->desc.rebuild = [a_rebuildProgram, a_build](const org::services::LiveRebuildRequest& a_request, org::services::LiveRebuildDone a_done) {
-				auto rebuilt = [a_request, a_build, a_done = std::move(a_done)](std::shared_ptr<const P> a_rebuilt, std::string a_error) {
-					if (!a_rebuilt)
-						return a_done({ .error = std::move(a_error) });
-					const std::uint64_t fingerprint = a_rebuilt->fingerprint;
-					if (fingerprint == a_request.fingerprint && !a_request.force)
-						return a_done({ .fingerprint = fingerprint });
-					// The program's last compile may have completed on any thread.
-					auto task = [a_request, a_rebuilt, a_build, a_done, fingerprint] {
-						if (a_request.Superseded())
-							return a_done({ .error = "superseded by a newer reload" });
-						try {
-							a_done({ .payload = a_build(*a_rebuilt), .fingerprint = fingerprint });
-						} catch (const std::exception& e) {
-							a_done({ .error = e.what() });
-						}
-					};
-					if (!BuildSubmitter(BuildKind::Reload)(task))
-						task();
-				};
-				a_rebuildProgram(ShaderPrograms::Rebuilt<P>{ std::move(rebuilt), a_request.superseded });
-			};
-			live->fingerprint = a_program.fingerprint;
-			live->builtFor = a_program.sourcesGeneration;
-			return live;
-		}
+		/** @brief Any thread. Makes a pipeline from its programs. Throws when it can't. */
+		using BuildPayload = std::function<org::services::PipelinePayload(const ProgramList&)>;
+		/** @brief a_programs are a_ids'. A rebuild makes the pipeline again only when one of them changed or it is forced. */
+		static std::shared_ptr<const Live> MakeLive(std::string a_id, const RE::BSShader& a_shader, std::vector<ProgramId> a_ids, const ProgramList& a_programs, BuildPayload a_build);
 		/** @brief Lane. Null without a registry. */
 		static std::shared_ptr<org::services::LivePipelineSlot> RegisterLive(const std::shared_ptr<const Live>& a_live, const org::services::PipelinePayload& a_payload)
 		{
@@ -1235,21 +1206,10 @@ namespace SceneRenderer
 		static org::services::PipelinePayload Build(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key,
 			const ShaderProgram& a_program, TargetFormats a_targets, EngineState a_state, bool a_frontCCW);
 
-		/** @brief Every program a DeferredRanges key draws with, its own first. A reload builds all of them again. */
-		struct DeferredPrograms
-		{
-			std::vector<std::shared_ptr<const ShaderProgram>> programs;
-			// The oldest program's sources generation.
-			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
-		};
-		static std::shared_ptr<const DeferredPrograms> JoinDeferredPrograms(std::vector<std::shared_ptr<const ShaderProgram>> a_programs);
-		/** @brief a_done gets all the programs, or the first error, on the thread that finished the last one. */
-		static void RebuildDeferredPrograms(const std::vector<ProgramId>& a_keys, const RE::BSShader& a_shader,
-			ShaderPrograms::Rebuilt<DeferredPrograms> a_done);
 		struct DeferredRangeBuild
 		{
 			bool drawn = false;
-			// Places in DeferredPrograms, 0 for the key's own.
+			// Places in the build's ProgramList, 0 for the key's own.
 			std::uint32_t program = 0;
 			std::uint32_t alternate = 0;  // 0 without one
 			DeferredEngineState state;
@@ -1258,7 +1218,7 @@ namespace SceneRenderer
 		};
 		/** @brief A pipeline per range the key draws in, and one per alternate program. Throws when one cannot be built, so the key draws nothing. */
 		static org::services::PipelinePayload BuildDeferred(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
-			rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const DeferredPrograms& a_programs,
+			rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ProgramList& a_programs,
 			const std::array<DeferredRangeBuild, Api::kDeferredRanges>& a_ranges, DXGI_FORMAT a_depthFormat, bool a_frontCCW);
 
 		/** @brief Depth only, LESS with writes. Two-sided casters are not culled, as in the engine's Utility pass. */

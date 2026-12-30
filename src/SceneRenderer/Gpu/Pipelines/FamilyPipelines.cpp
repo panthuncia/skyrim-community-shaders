@@ -112,13 +112,14 @@ namespace SceneRenderer
 		const std::string id = fmt::format("dclf.{}", family.program.keyName);
 		const auto build = [device = device, zLayout = zLayout->GetHandle(), formats = inputTargets, blend, frontCCW = *input->frontCCW, colours = program.colours,
 							   visibility = program.build == Api::DrawFamilyBuild::VisibilityThenResolve,
-							   label = family.program.label](const ShaderProgram& a_program) {
-			const auto own = a_program.ForBuild();
+							   label = family.program.label](const ProgramList& a_programs) {
+			const auto own = a_programs.front()->ForBuild();
 			return BuildDrawFamily(device, zLayout, own, colours, visibility, formats, blend, frontCCW, label);
 		};
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*source), *drawProgram, [a_family, shader = source](ShaderPrograms::Rebuilt<ShaderProgram> a_done) { ShaderPrograms::Get().Rebuild(ProgramId::DrawFamily(a_family), *shader, std::move(a_done)); }, build);
+		const ProgramList programs{ drawProgram };
+		auto live = MakeLive(id, *source, { ProgramId::DrawFamily(a_family) }, programs, build);
 		t.requested = true;
-		RequestBuild([build, drawProgram] { return build(*drawProgram); },
+		RequestBuild([build, programs] { return build(programs); },
 			[completions = completions, f, live = std::move(live), manifestTag = DrawFamilyManifestTag(a_family),
 				manifestIdentity = std::move(manifestIdentity), manifestInputs = std::move(manifestInputs)](Artifact a_artifact) {
 				NoteBuild(a_artifact, manifestTag, manifestIdentity, manifestInputs);

@@ -89,14 +89,15 @@ namespace SceneRenderer
 		const bool frontCCW = *input->frontCCW;
 		auto manifestIdentity = RefractionManifestIdentity(format, depthFormat, writeMask, frontCCW);
 		const std::string id = a_lines ? "dclf.refraction.lines" : "dclf.refraction";
-		const auto build = [device = device, layout = ShadowLayout(), format, depthFormat, writeMask, frontCCW, a_lines](const ShaderProgram& a_program) {
-			const auto own = a_program.ForBuild();
+		const auto build = [device = device, layout = ShadowLayout(), format, depthFormat, writeMask, frontCCW, a_lines](const ProgramList& a_programs) {
+			const auto own = a_programs.front()->ForBuild();
 			return BuildRefraction(device, layout, own, format, depthFormat, writeMask, frontCCW, a_lines);
 		};
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->refractionUtility), *program, [utility = input->refractionUtility](ShaderPrograms::Rebuilt<ShaderProgram> a_done) { ShaderPrograms::Get().Rebuild(ProgramId::Shadow(kRefractionTechnique), *utility, std::move(a_done)); }, build);
+		const ProgramList programs{ program };
+		auto live = MakeLive(id, *input->refractionUtility, { ProgramId::Shadow(kRefractionTechnique) }, programs, build);
 		r.requested = true;
 		r.format = format;
-		RequestBuild([build, program] { return build(*program); },
+		RequestBuild([build, programs] { return build(programs); },
 			[completions = completions, a_lines, generation = r.generation, format, live = std::move(live), manifestIdentity = std::move(manifestIdentity)](Artifact a_artifact) {
 				if (!a_lines)
 					NoteBuild(a_artifact, std::string(kRefractionPipelineTag), manifestIdentity);
@@ -150,19 +151,20 @@ namespace SceneRenderer
 		                                   fmt::format("dclf.forward.{:08X}.{:08X}.{:X}.{:08X}.{:08X}", a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.flags, a_key.runtimeVertex,
 											   a_key.runtimePixel);
 		const auto build = [device = device, zLayout = zLayout->GetHandle(), forwardTargets, cull, frontCCW = *input->frontCCW,
-							   lines = (a_key.flags & ForwardPipelineKey::kForwardLines) != 0](const ShaderProgram& a_program) {
-			const auto own = a_program.ForBuild();
+							   lines = (a_key.flags & ForwardPipelineKey::kForwardLines) != 0](const ProgramList& a_programs) {
+			const auto own = a_programs.front()->ForBuild();
 			return BuildForward(device, zLayout, own, forwardTargets, cull, frontCCW, lines);
 		};
 		const RE::BSShader* shader = source;
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *program, [programId, shader](ShaderPrograms::Rebuilt<ShaderProgram> a_done) { ShaderPrograms::Get().Rebuild(programId, *shader, std::move(a_done)); }, build);
+		const ProgramList programs{ program };
+		auto live = MakeLive(id, *shader, { programId }, programs, build);
 		f.entries.try_emplace(a_key).first->second.requested = true;
 		// Listed in the manifest as the shadow set's keys. Until play asks for an expanded key, its build queues behind play's.
 		const bool expanded = precompile.forward.expanded.contains(a_key);
 		std::shared_ptr<BackgroundBuild> background;
 		if (expanded && precompile.forward.keys.contains(a_key) && !precompile.forward.playAsked.contains(a_key))
 			background = precompile.forward.Background(a_key);
-		RequestBuild([build, program] { return build(*program); },
+		RequestBuild([build, programs] { return build(programs); },
 			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
 				expanded](Artifact a_artifact) {
 				NoteBuild(a_artifact, std::string(kForwardPipelineTag), manifestIdentity, {}, !expanded);

@@ -187,6 +187,8 @@ namespace SceneRenderer
 		/** @brief A build's own copy, whose stages give their bytes (StageBinary::ForBuild). */
 		ShaderProgram ForBuild() const;
 	};
+	/** @brief The programs a pipeline is built from. */
+	using ProgramList = std::vector<std::shared_ptr<const ShaderProgram>>;
 
 	/** @brief Whether a program can never be made from the current sources, and what the compiler said. */
 	struct ProgramFailure
@@ -258,18 +260,16 @@ namespace SceneRenderer
 		static std::string SourcePathOf(const RE::BSShader& a_shader);
 
 		/**
-		 * @brief The callback of the Rebuild functions, which compile a program from the current files on any thread without blocking.
-		 * It runs once with the program, or null and why. Once superseded is set, queued compiles do not run and it may get null.
+		 * @brief What Rebuild calls once, on any thread: with the programs in the order asked, or none and why. Once superseded is set, queued compiles
+		 * do not run and it may get none.
 		 */
-		template <class P>
 		struct Rebuilt
 		{
-			std::function<void(std::shared_ptr<const P>, std::string)> done;
+			std::function<void(ProgramList, std::string)> done;
 			std::shared_ptr<const std::atomic<bool>> superseded;
-
-			void operator()(std::shared_ptr<const P> a_program, std::string a_error) const { done(std::move(a_program), std::move(a_error)); }
 		};
-		void Rebuild(const ProgramId& a_id, const RE::BSShader& a_shader, Rebuilt<ShaderProgram> a_done);
+		/** @brief Any thread. Compiles the programs from the current files without blocking. */
+		void Rebuild(const std::vector<ProgramId>& a_ids, const RE::BSShader& a_shader, Rebuilt a_done);
 
 		/**
 		 * @brief Any thread. Asks for the stages of a descriptor before the first world (StartupStages): Lighting, Utility and the families of the

@@ -1113,24 +1113,36 @@ namespace SceneRenderer
 		});
 	}
 
-	void ShaderPrograms::Rebuild(const ProgramId& a_id, const RE::BSShader& a_shader, Rebuilt<ShaderProgram> a_done)
+	void ShaderPrograms::Rebuild(const std::vector<ProgramId>& a_ids, const RE::BSShader& a_shader, Rebuilt a_done)
 	{
 		auto* compiler = RenderGraphRuntime::Get().ShaderCompiler();
 		const auto current = CurrentSources();
 		if (!compiler)
-			return a_done(nullptr, "no runtime shader compiler");
+			return a_done.done({}, "no runtime shader compiler");
 		// Past the stage cache: a reload may be forced, and its compiles can be abandoned.
 		std::vector<ProgramStage> made;
-		for (const auto& [role, spec] : StagesOf(a_id)) {
-			auto [stage, request] = current->MakeStage(a_shader, spec);
-			request.abandoned = a_done.superseded;
-			request.background = true;
-			CompileInto(*compiler, stage, std::move(request));
-			made.push_back({ role, std::move(stage) });
+		std::vector<std::size_t> ends;  // of each program's stages
+		for (const auto& id : a_ids) {
+			for (const auto& [role, spec] : StagesOf(id)) {
+				auto [stage, request] = current->MakeStage(a_shader, spec);
+				request.abandoned = a_done.superseded;
+				request.background = true;
+				CompileInto(*compiler, stage, std::move(request));
+				made.push_back({ role, std::move(stage) });
+			}
+			ends.push_back(made.size());
 		}
-		WhenAllDone(made, [made, done = std::move(a_done)] {
-			auto program = JoinProgram(made);
-			done(std::move(program.program), std::move(program.error));
+		WhenAllDone(made, [made, ends = std::move(ends), done = std::move(a_done.done)] {
+			ProgramList programs;
+			std::size_t begin = 0;
+			for (const std::size_t end : ends) {
+				auto program = JoinProgram(std::span(made).subspan(begin, end - begin));
+				if (!program.program)
+					return done({}, std::move(program.error));
+				programs.push_back(std::move(program.program));
+				begin = end;
+			}
+			done(std::move(programs), {});
 		});
 	}
 }

@@ -241,11 +241,12 @@ namespace SceneRenderer
 		const std::string id = fmt::format("dclf.{}.{:08X}.{:08X}.{:08X}.{:X}.{:016X}", member ? std::string_view(Extensions::ProgramFamilyOf(family).keyName) : std::string_view("lighting"),
 			a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.passDescriptor, a_key.rasterFlags, a_key.vertexLayout);
 		const auto build = [device = device, layout = layout->GetHandle(), zLayout = zLayout->GetHandle(), key = a_key, formats = inputTargets, state,
-							   frontCCW = *input->frontCCW](const ShaderProgram& a_program) {
-			const auto own = a_program.ForBuild();
+							   frontCCW = *input->frontCCW](const ProgramList& a_programs) {
+			const auto own = a_programs.front()->ForBuild();
 			return Build(device, layout, zLayout, key, own, formats, state, frontCCW);
 		};
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *program, [programId, shader](ShaderPrograms::Rebuilt<ShaderProgram> a_done) { ShaderPrograms::Get().Rebuild(programId, *shader, std::move(a_done)); }, build);
+		const ProgramList programs{ program };
+		auto live = MakeLive(id, *shader, { programId }, programs, build);
 		l.entries.try_emplace(a_key);
 		// A built key is listed in the pipeline manifest for the next startup, and a failed one dropped. An expanded key is listed once play asked for
 		// it (Promote). The startup step's build queues behind play's until play asks for its key.
@@ -258,7 +259,7 @@ namespace SceneRenderer
 			completions->main.Push({ key, a_artifact, live });
 			WakePipelineLane();
 		};
-		RequestBuild([build, program] { return build(*program); }, std::move(done), std::move(background));
+		RequestBuild([build, programs] { return build(programs); }, std::move(done), std::move(background));
 		l.counters.requested.fetch_add(1, std::memory_order_relaxed);
 		if (member)
 			l.programFamilyCounters[f].requested.fetch_add(1, std::memory_order_relaxed);
@@ -873,7 +874,7 @@ namespace SceneRenderer
 			return fail("no deferred range draws it");
 		std::array<DeferredRangeBuild, Api::kDeferredRanges> ranges{};
 		std::vector<ProgramId> programIds{ ownId };
-		std::vector<std::shared_ptr<const ShaderProgram>> programs{ own };
+		ProgramList programs{ own };
 		for (std::uint32_t r = 0; r < Api::kDeferredRanges; ++r) {
 			if (!((draws.ranges >> r) & 1u))
 				continue;
@@ -943,21 +944,20 @@ namespace SceneRenderer
 		const std::string id = fmt::format("dclf.{}.{:08X}.{:08X}.{:08X}.{:X}.{:016X}", keyName, a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.passDescriptor,
 			a_key.rasterFlags, a_key.vertexLayout);
 		const auto build = [device = device, zLayout = zLayout->GetHandle(), key = a_key, ranges, depth = input->targets.depth, frontCCW = *input->frontCCW, family,
-							   keyName](const DeferredPrograms& a_programs) {
-			DeferredPrograms own = a_programs;
-			for (auto& program : own.programs)
-				program = std::make_shared<const ShaderProgram>(program->ForBuild());
+							   keyName](const ProgramList& a_programs) {
+			ProgramList own;
+			for (const auto& program : a_programs)
+				own.push_back(std::make_shared<const ShaderProgram>(program->ForBuild()));
 			return BuildDeferred(ProgramFamilySlotOf(family), keyName, device, zLayout, key, own, ranges, depth, frontCCW);
 		};
-		const auto joined = JoinDeferredPrograms(std::move(programs));
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *joined, [keys = std::move(programIds), shader](ShaderPrograms::Rebuilt<DeferredPrograms> a_done) { RebuildDeferredPrograms(keys, *shader, std::move(a_done)); }, build);
+		auto live = MakeLive(id, *shader, std::move(programIds), programs, build);
 		l.entries.try_emplace(a_key);
 		// As in TryRequest.
 		const bool startup = precompile.main.keys.contains(a_key);
 		std::shared_ptr<BackgroundBuild> background;
 		if (startup && !precompile.main.playAsked.contains(a_key))
 			background = precompile.main.Background(a_key);
-		RequestBuild([build, joined] { return build(*joined); },
+		RequestBuild([build, programs = std::move(programs)] { return build(programs); },
 			[completions = completions, key = a_key, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity)](
 				Artifact a_artifact) {
 				NoteBuild(a_artifact, manifestTag, manifestIdentity);
@@ -971,54 +971,11 @@ namespace SceneRenderer
 			LogOnDemandBuild(a_key, family, a_slot);
 	}
 
-	std::shared_ptr<const DrawPipelines::Impl::DeferredPrograms> DrawPipelines::Impl::JoinDeferredPrograms(std::vector<std::shared_ptr<const ShaderProgram>> a_programs)
-	{
-		auto joined = std::make_shared<DeferredPrograms>();
-		joined->sourcesGeneration = std::numeric_limits<std::uint64_t>::max();
-		for (const auto& program : a_programs) {
-			joined->fingerprint = (joined->fingerprint ^ program->fingerprint) * 0x100000001b3ull;
-			joined->sourcesGeneration = std::min(joined->sourcesGeneration, program->sourcesGeneration);
-		}
-		joined->programs = std::move(a_programs);
-		return joined;
-	}
-
-	void DrawPipelines::Impl::RebuildDeferredPrograms(const std::vector<ProgramId>& a_keys, const RE::BSShader& a_shader,
-		ShaderPrograms::Rebuilt<DeferredPrograms> a_done)
-	{
-		// Each completion writes its own place. The last one joins them.
-		struct Rebuilds
-		{
-			std::vector<std::shared_ptr<const ShaderProgram>> programs;
-			std::vector<std::string> errors;
-			std::atomic<std::size_t> remaining{ 0 };
-			ShaderPrograms::Rebuilt<DeferredPrograms> done;
-		};
-		auto rebuilds = std::make_shared<Rebuilds>();
-		rebuilds->programs.resize(a_keys.size());
-		rebuilds->errors.resize(a_keys.size());
-		rebuilds->remaining.store(a_keys.size(), std::memory_order_relaxed);
-		rebuilds->done = std::move(a_done);
-		for (std::size_t i = 0; i < a_keys.size(); ++i) {
-			auto done = [rebuilds, i](std::shared_ptr<const ShaderProgram> a_program, std::string a_error) {
-				rebuilds->programs[i] = std::move(a_program);
-				rebuilds->errors[i] = std::move(a_error);
-				if (rebuilds->remaining.fetch_sub(1, std::memory_order_acq_rel) != 1)
-					return;
-				for (std::size_t p = 0; p < rebuilds->programs.size(); ++p)
-					if (!rebuilds->programs[p])
-						return rebuilds->done(nullptr, std::move(rebuilds->errors[p]));
-				rebuilds->done(JoinDeferredPrograms(std::move(rebuilds->programs)), {});
-			};
-			ShaderPrograms::Get().Rebuild(a_keys[i], a_shader, ShaderPrograms::Rebuilt<ShaderProgram>{ std::move(done), rebuilds->done.superseded });
-		}
-	}
-
 	org::services::PipelinePayload DrawPipelines::Impl::BuildDeferred(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
-		rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const DeferredPrograms& a_programs, const std::array<DeferredRangeBuild, Api::kDeferredRanges>& a_ranges,
+		rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ProgramList& a_programs, const std::array<DeferredRangeBuild, Api::kDeferredRanges>& a_ranges,
 		DXGI_FORMAT a_depthFormat, bool a_frontCCW)
 	{
-		const auto& own = *a_programs.programs.front();
+		const auto& own = *a_programs.front();
 		auto built = std::make_shared<Built>();
 		auto reflection = std::make_shared<PipelineReflection>();
 		built->reflection = reflection;
@@ -1066,9 +1023,9 @@ namespace SceneRenderer
 				if (!a_into)
 					throw std::runtime_error(fmt::format("{} key: its {}{} pipeline was not created", a_keyName, name, a_use));
 			};
-			create(*a_programs.programs[range.program], built->pulledDeferred[r], "");
+			create(*a_programs[range.program], built->pulledDeferred[r], "");
 			if (range.alternate)
-				create(*a_programs.programs[range.alternate], built->pulledDeferredAlternate[r], " alternate");
+				create(*a_programs[range.alternate], built->pulledDeferredAlternate[r], " alternate");
 		}
 		return built;
 	}
