@@ -520,12 +520,7 @@ namespace DCLF::Features::Grass
 			a_words[kInstanceSlotsInput] = mirror.InstanceSlots();
 			a_words[kShapeSlotsInput] = mirror.ShapeSlots();
 			a_words[kMeshSlotsInput] = mirror.MeshSlots();
-			a_words[kArenaIndicesInput] = mirror.IndexArenaWanted();
-		}
-
-		std::uint32_t ArenaIndices(const Draws::NamedVersions& a_sealed, const GrassTables& a_tables)
-		{
-			return static_cast<std::uint32_t>(std::min<std::uint64_t>(a_sealed.Of(*a_tables.indexArena).units * kArenaUnitIndices, kNoIndices));
+			a_words[kArenaIndicesInput] = mirror.IndexArenaEnd();
 		}
 
 		bool Fits(const Draws::NamedVersions& a_sealed, const Mirror& a_mirror, const GrassTables& a_tables)
@@ -533,7 +528,7 @@ namespace DCLF::Features::Grass
 			const std::uint64_t instances = std::min({ a_sealed.Of(*a_tables.instances).units, a_sealed.Of(*a_tables.owners).units, a_sealed.Of(*a_tables.frame).units,
 				a_sealed.Of(*a_tables.visible).units });
 			return a_mirror.InstanceSlots() <= instances && a_mirror.ShapeSlots() <= a_sealed.Of(*a_tables.shapes).units &&
-			       a_mirror.MeshSlots() <= a_sealed.Of(*a_tables.meshes).units && a_mirror.IndexArenaEnd() <= ArenaIndices(a_sealed, a_tables);
+			       a_mirror.MeshSlots() <= a_sealed.Of(*a_tables.meshes).units && a_mirror.IndexArenaEnd() <= a_sealed.Of(*a_tables.indexArena).units * kArenaUnitIndices;
 		}
 
 		/** @brief The streaming worker asks for the resolution of what grass draws. */
@@ -575,10 +570,7 @@ namespace DCLF::Features::Grass
 			FollowRelocatedTextures(a_tables, a_mirror);
 			FollowEmissiveScale(a_tables, a_mirror);
 			Mirror::Changes changes;
-			a_mirror.TakeChanges(changes, ArenaIndices(a_sealed, a_tables));
-			if (const auto waiting = a_mirror.IndexArenaMisses(); waiting != std::exchange(a_tables.arenaWaiting, waiting) && waiting)
-				logger::info("[DCLF] grass: {} meshes are not drawn until the index arena has grown from {} to {} indices", waiting,
-					ArenaIndices(a_sealed, a_tables), a_mirror.IndexArenaWanted());
+			a_mirror.TakeChanges(changes);
 			for (const auto& [first, count] : changes.freedRanges) {
 				const std::vector<std::uint32_t> none(count, ~0u);
 				a_uploads(a_tables.owners, none.data(), none.size() * 4, std::uint64_t(first) * 4);

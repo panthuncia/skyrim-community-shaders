@@ -37,10 +37,10 @@ namespace DCLF::Features::Grass
 			const auto ready = a_mirror.ReadinessOf();
 			return fmt::format(
 				"[DCLF] grass mirror: {} shapes, {} instances, {} buckets ({} drawable), {} meshes ({} leased, {} failed, {} pending); {} adds, {} shape removes, {} group removes; "
-				"index arena {} indices, {} meshes waiting for it to grow\n",
+				"index arena {} indices\n",
 				a_mirror.Size(), a_mirror.InstanceCount(), a_mirror.BucketCount(), ready.bucketsDrawable, a_mirror.MeshCount(), ready.meshesResolved, ready.meshesFailed,
 				ready.meshesPending, s.adds, s.removes, s.groupRemoves,
-				a_mirror.IndexArenaEnd(), a_mirror.IndexArenaMisses());
+				a_mirror.IndexArenaEnd());
 		}
 
 		void MirrorText(std::string& a_text)

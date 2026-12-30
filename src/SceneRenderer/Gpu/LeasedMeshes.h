@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <type_traits>
@@ -82,9 +83,9 @@ namespace SceneRenderer
 	class LeasedMeshes
 	{
 	public:
-		/** @brief Counts a user of a_source's mesh. Returns its key, null without one. */
-		template <class Source>
-		const void* Add(Source&& a_source)
+		/** @brief Counts a user of a_source's mesh, and calls a_made(mesh) for a new one. Returns its key, null without one. */
+		template <class Source, class Made = std::identity>
+		const void* Add(Source&& a_source, Made&& a_made = {})
 		{
 			if (!a_source.key)
 				return nullptr;
@@ -95,6 +96,7 @@ namespace SceneRenderer
 				keys.resize(slots.Size());
 				keys[mesh.slot] = a_source.key;
 				mesh.source = std::forward<Source>(a_source);
+				(void)a_made(mesh);
 				slots.Mark(mesh.slot);
 			}
 			++mesh.users;
@@ -129,7 +131,6 @@ namespace SceneRenderer
 		const auto& All() const { return meshes; }
 		std::uint32_t Slots() const { return slots.Size(); }
 
-		void Mark(std::uint32_t a_slot) { slots.Mark(a_slot); }
 		void MarkAll() { slots.MarkAll(); }
 
 		/**
@@ -172,7 +173,7 @@ namespace SceneRenderer
 		/**
 		 * @brief Appends the marked slots to a_changed, and leases their meshes that have no lease yet. One that must wait stays marked, and its row
 		 * is still sent, because the one on the GPU can be the slot's last mesh's. a_fill(mesh) fills a leased mesh's row beside its refs. False: the
-		 * mesh gets no lease now, and a_fill set failed or marks the slot again later. a_refused(mesh, why) hears of one that can never be leased.
+		 * mesh gets no lease, and a_fill set failed. a_refused(mesh, why) hears of one that can never be leased.
 		 * Returns whether a mesh became resolved or failed.
 		 */
 		template <class Buffers, class Fill, class Refused>

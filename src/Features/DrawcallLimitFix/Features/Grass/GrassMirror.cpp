@@ -224,7 +224,7 @@ namespace DCLF::Features::Grass
 			bucket = Bucket{ .key = a_event.key, .source = std::move(a_event.source), .slot = slot, .live = true };
 			FillBucketRow(bucket.row, bucket.key, bucket.source);
 			bucket.tiers[0].textures = SourceTextures(bucket.source);
-			bucket.meshes[0] = meshes.Add(std::move(a_event.mesh));
+			bucket.meshes[0] = AddMeshUser(std::move(a_event.mesh));
 		}
 		auto& bucket = buckets[slot];
 		if (!bucket.lodMesh && a_event.lodMesh)
@@ -296,7 +296,7 @@ namespace DCLF::Features::Grass
 					.pinBase = lod->pinBase };
 				source.vertexBuffer.copy_from(lod->vertexBuffer);
 				source.indexBuffer.copy_from(lod->indexBuffer);
-				bucket.meshes[tier] = meshes.Add(std::move(source));
+				bucket.meshes[tier] = AddMeshUser(std::move(source));
 				SetLodTextures(bucket, tier, lod->material);
 			}
 			bucket.lodPending = false;
@@ -305,10 +305,18 @@ namespace DCLF::Features::Grass
 		}
 	}
 
+	const void* Mirror::AddMeshUser(MeshSource&& a_source)
+	{
+		return meshes.Add(std::move(a_source), [&](Mesh& a_mesh) {
+			a_mesh.arenaIndices = GrassInstances::MeshArenaIndices(a_mesh.source.indexCount, a_mesh.source.vertexCount);
+			a_mesh.arenaFirst = org::buffers::AllocateRange(freeIndices, indexEnd, a_mesh.arenaIndices);
+		});
+	}
+
 	void Mirror::RemoveMeshUser(const void* a_key)
 	{
-		if (auto removed = meshes.Remove(a_key))
-			ReturnIndices(*removed);
+		if (const auto removed = meshes.Remove(a_key))
+			org::buffers::ReturnRange(freeIndices, indexEnd, removed->arenaFirst, removed->arenaIndices);
 	}
 
 	void Mirror::LayOutVisible()
@@ -363,7 +371,6 @@ namespace DCLF::Features::Grass
 		shapeSlots.MarkAll();
 		bucketSlots.MarkAll();
 		meshes.MarkAll();
-		arenaWaiting.clear();
 		// A new owners backing starts empty.
 		for (const auto& [first, count] : freeRanges)
 			freedRanges.emplace_back(first, count);
@@ -375,21 +382,17 @@ namespace DCLF::Features::Grass
 			meshes.FollowMoves(GpuResources{});
 	}
 
-	void Mirror::TakeChanges(Changes& a_changes, std::uint32_t a_arenaIndices)
+	void Mirror::TakeChanges(Changes& a_changes)
 	{
-		if (std::exchange(arenaIndices, a_arenaIndices) < a_arenaIndices)
-			RetryArenaWaiting();
 		const auto refused = [](const Mesh& a_mesh, const char* a_why) {
 			NoteDropped("grass", a_why, fmt::format("mesh of {} indices, vertex desc {:#x}", a_mesh.source.indexCount, a_mesh.source.vertexDesc));
 		};
 		const auto fill = [&](Mesh& a_mesh) {
-			const char* why = nullptr;
-			const bool filled = FillMesh(a_mesh, why);
-			if (why) {
-				a_mesh.failed = true;
+			const char* why = FillMesh(a_mesh);
+			a_mesh.failed = why != nullptr;
+			if (why)
 				refused(a_mesh, why);
-			}
-			return filled;
+			return !why;
 		};
 		const bool settled = meshes.Settle(GpuResources{}, a_changes.meshes, fill, refused);
 		if (settled || totalsChanged) {
@@ -406,53 +409,16 @@ namespace DCLF::Features::Grass
 			count = std::min(count, instanceSlots - first);
 	}
 
-	bool Mirror::FillMesh(Mesh& a_mesh, const char*& a_why)
+	const char* Mirror::FillMesh(Mesh& a_mesh)
 	{
 		const auto& source = a_mesh.source;
 		const std::uint32_t triangles = source.indexCount / 3;
-		if (!triangles || !source.vertexCount) {
-			a_why = "it has no triangles or no vertices";
-			return false;
-		}
-		if (triangles + source.vertexCount > GrassInstances::kMaxMeshLeads) {
-			a_why = "it has more vertices and triangles than R16 indices can tell apart";
-			return false;
-		}
-		const std::uint32_t size = GrassInstances::MeshArenaIndices(source.indexCount, source.vertexCount);
-		const std::uint32_t first = org::buffers::AllocateRange(freeIndices, indexEnd, size, arenaIndices);
-		if (first == org::buffers::kNoRange) {
-			if (std::ranges::find(arenaWaiting, a_mesh.slot) == arenaWaiting.end())
-				arenaWaiting.push_back(a_mesh.slot);
-			return false;
-		}
-		a_mesh.arenaIndices = size;
-		a_mesh.row = { .vertexDesc = source.vertexDesc, .indexCount = source.indexCount, .vertexStride = static_cast<std::uint32_t>(source.vertexDesc & 0xF) * 4, .firstIndex = first, .vertexCount = source.vertexCount };
-		return true;
-	}
-
-	void Mirror::ReturnIndices(Mesh& a_mesh)
-	{
-		std::erase(arenaWaiting, a_mesh.slot);
-		if (!a_mesh.arenaIndices)
-			return;
-		org::buffers::ReturnRange(freeIndices, indexEnd, a_mesh.row.firstIndex, std::exchange(a_mesh.arenaIndices, 0u));
-		RetryArenaWaiting();
-	}
-
-	void Mirror::RetryArenaWaiting()
-	{
-		for (const std::uint32_t slot : arenaWaiting)
-			meshes.Mark(slot);
-		arenaWaiting.clear();
-	}
-
-	std::uint32_t Mirror::IndexArenaWanted() const
-	{
-		std::uint64_t wanted = indexEnd;
-		for (const std::uint32_t slot : arenaWaiting)
-			if (const auto* mesh = MeshIn(slot))
-				wanted += GrassInstances::MeshArenaIndices(mesh->source.indexCount, mesh->source.vertexCount);
-		return static_cast<std::uint32_t>(std::min<std::uint64_t>(wanted, GrassInstances::kNoIndices));
+		if (!triangles || !source.vertexCount)
+			return "it has no triangles or no vertices";
+		if (triangles + source.vertexCount > GrassInstances::kMaxMeshLeads)
+			return "it has more vertices and triangles than R16 indices can tell apart";
+		a_mesh.row = { .vertexDesc = source.vertexDesc, .indexCount = source.indexCount, .vertexStride = static_cast<std::uint32_t>(source.vertexDesc & 0xF) * 4, .firstIndex = a_mesh.arenaFirst, .vertexCount = source.vertexCount };
+		return nullptr;
 	}
 
 	const GrassInstances::MeshRow& Mirror::MeshSlotRow(std::uint32_t a_slot) const

@@ -113,7 +113,7 @@ namespace DCLF::Features::Grass
 
 	struct Mesh : LeasedMesh<MeshSource, GrassInstances::MeshRow>
 	{
-		std::uint32_t arenaIndices = 0;  // its range of the index arena, from row.firstIndex (MeshArenaIndices)
+		std::uint32_t arenaFirst = 0, arenaIndices = 0;  // its range of the index arena (MeshArenaIndices)
 	};
 
 	struct Bucket
@@ -173,10 +173,7 @@ namespace DCLF::Features::Grass
 		/** @brief Any thread. Whether the last drain left bucket slots. */
 		bool HasBuckets() const { return hasBuckets.load(std::memory_order_acquire); }
 		std::uint32_t MeshSlots() const { return meshes.Slots(); }
-		/** @brief The length that would also hold the meshes waiting for room in the arena, and their count. No tier draws a waiting mesh. */
 		std::uint32_t IndexArenaEnd() const { return indexEnd; }
-		std::uint32_t IndexArenaWanted() const;
-		std::uint32_t IndexArenaMisses() const { return static_cast<std::uint32_t>(arenaWaiting.size()); }
 		/** @brief For a new table backing. */
 		void MarkAllChanged();
 
@@ -185,11 +182,8 @@ namespace DCLF::Features::Grass
 			std::vector<std::uint32_t> shapes, buckets, meshes;
 			std::vector<std::pair<std::uint32_t, std::uint32_t>> freedRanges;  // instance ranges whose owners become ~0u
 		};
-		/**
-		 * @brief A mesh without a lease or an index range draws nothing, and its tier names kNoMesh. One that only lacks room is tried again when
-		 * the arena has grown or another mesh gives its range back.
-		 */
-		void TakeChanges(Changes& a_changes, std::uint32_t a_arenaIndices);
+		/** @brief A mesh without a lease draws nothing, and its tier names kNoMesh. */
+		void TakeChanges(Changes& a_changes);
 		/** @brief A free slot has a count of 0 and no instances. */
 		const GrassInstances::ShapeRow& SlotRow(std::uint32_t a_slot) const { return groups[a_slot].row; }
 		const std::vector<GrassInstances::Instance>& SlotInstances(std::uint32_t a_slot) const { return groups[a_slot].instances; }
@@ -215,12 +209,11 @@ namespace DCLF::Features::Grass
 		void RemoveBucketUser(std::uint32_t a_slot, std::uint32_t a_instances);
 		void AdoptLodMesh(Bucket& a_bucket, void* a_lodMesh);
 		void ResolveLods();
+		const void* AddMeshUser(MeshSource&& a_source);
 		void RemoveMeshUser(const void* a_key);
 		void LayOutVisible();
-		/** @brief Fills a leased mesh's row. False when it cannot be drawn, with a_why, or while it waits for the index arena. */
-		bool FillMesh(Mesh& a_mesh, const char*& a_why);
-		void ReturnIndices(Mesh& a_mesh);
-		void RetryArenaWaiting();
+		/** @brief Fills a leased mesh's row. Returns why it cannot be drawn, or null. */
+		static const char* FillMesh(Mesh& a_mesh);
 
 		Shapes shapes;
 		Buckets buckets;
@@ -233,8 +226,6 @@ namespace DCLF::Features::Grass
 		// can change owners between two commits.
 		std::map<std::uint32_t, std::uint32_t> freeIndices;  // first to count, coalesced
 		std::uint32_t indexEnd = 0;
-		std::uint32_t arenaIndices = 0;           // what the arena of the last TakeChanges held
-		std::vector<std::uint32_t> arenaWaiting;  // slots
 		std::uint32_t instanceSlots = 0;
 		std::uint64_t instanceCount = 0;
 		std::map<std::uint32_t, std::uint32_t> freeRanges;  // first to count, coalesced
