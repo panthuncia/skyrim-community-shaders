@@ -21,7 +21,7 @@
 
 #define NDF_NOISE_RESOURCES(X)            \
 	X(UAV, RWTexture2D<float>, Output, 0) \
-	X(LATCH, NdfNoiseConstants, CB, 1)
+	X(EXTERN_LATCH, NdfNoiseConstants, CB, 1)
 ORG_PUSH_BLOCK(NDF_NOISE_RESOURCES(ORG_HANDLE))
 
 ORG_GLOBAL_LATCH_BEGIN(NdfNoiseConstants, CB, 1)
@@ -31,7 +31,7 @@ ORG_GLOBAL_LATCH_END(NdfNoiseConstants, CB, 1)
 NDF_NOISE_FIELDS(ORG_GLOBAL_STATIC, ORG_GLOBAL_STATIC_ARRAY)
 #undef ORG_GLOBAL_LATCH
 
-ORG_RESOURCE(UAV, RWTexture2D<float>, Output, 0)
+NDF_NOISE_RESOURCES(ORG_RESOURCE)
 
 float3 CellHash(int3 cell, uint period, uint salt)
 {

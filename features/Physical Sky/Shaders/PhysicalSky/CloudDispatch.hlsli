@@ -35,8 +35,8 @@ ORG_HEADER_UAV(RWTexture2D<uint>, RWStormTiles, 7)
 		if (IsVolcanic(storm)) {
 			[loop] for (uint segment = 0u; segment < 7u; ++segment)
 			{
-				const float4 a = CLOUD_STORM_PARCEL(storm, index, segment).sphere;
-				const float4 b = CLOUD_STORM_PARCEL(storm, index, segment + 1u).sphere;
+				const float4 a = CloudStormParcelAt(index, segment).sphere;
+				const float4 b = CloudStormParcelAt(index, segment + 1u).sphere;
 				bool intersects = true;
 				[unroll] for (uint plane = 0u; plane < 5u; ++plane)
 				{

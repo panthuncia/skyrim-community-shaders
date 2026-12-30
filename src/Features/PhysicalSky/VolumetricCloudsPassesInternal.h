@@ -53,7 +53,7 @@ namespace VolumetricCloudsPassesDetail
 	{
 		enum Value : std::uint32_t
 		{
-#define PHYSSKY_CLOUD_SLOT(N) N,
+#define PHYSSKY_CLOUD_SLOT(D, N) N,
 			PHYSSKY_CLOUD_TABLE(PHYSSKY_CLOUD_SLOT)
 #undef PHYSSKY_CLOUD_SLOT
 			Count
@@ -319,54 +319,15 @@ namespace VolumetricCloudsPassesDetail
 		bool operator==(const CloudClientKey&) const = default;
 	};
 
-	// The dimension each texture slot's ORG_HEADER_SRV line declares.
-	constexpr org::runtime::NullViewKind NullKindOf(Slot a_slot)
-	{
+	// The dimension each slot is declared with. A slot without one is set wherever it is read, so its null does not matter.
+	inline constexpr std::array kNullKinds = [] {
 		using enum org::runtime::NullViewKind;
-		if ((a_slot >= Slot::TexVoxelModeling0 && a_slot <= Slot::TexVoxelModeling7) || (a_slot >= Slot::TexVoxelDistance0 && a_slot <= Slot::TexVoxelDistance7))
-			return Texture2DArray;
-		switch (a_slot) {
-		case Slot::TexDirectShadows:
-		case Slot::TexLocalNdfHeight:
-		case Slot::TexLocalNdfModeling:
-		case Slot::TexLocalNdfMaximum:
-		case Slot::TexStormHeight:
-		case Slot::TexStormModeling:
-		case Slot::TexVoxelLighting:
-			return Texture2DArray;
-		case Slot::TexShadowVolume:
-		case Slot::TexShadowVolumeHistory:
-		case Slot::TexAerialPerspective:
-		case Slot::TexCloudShapeNoise:
-		case Slot::NoiseVoxel:
-		case Slot::TexCloudAmbientDensity:
-		case Slot::TexCloudAmbientSweep:
-		case Slot::TexCloudAmbientSource0:
-		case Slot::TexCloudAmbientSource1:
-		case Slot::TexCloudAmbientSource2:
-		case Slot::TexCloudAmbientSource3:
-		case Slot::TexCloudAmbientView0:
-		case Slot::TexCloudAmbientView1:
-		case Slot::TexCloudAmbientView2:
-		case Slot::TexCloudAmbientView3:
-			return Texture3D;
-		case Slot::CloudShadowsTexture:
-		case Slot::TexCloudGroundReflection:
-		case Slot::TexLightningCubeTrace:
-		case Slot::TexLightningCubeHistory:
-		case Slot::LightningResolvedCubeMask:
-		case Slot::TexCubeStormMotion:
-		case Slot::TexCubeHistoryTr:
-		case Slot::TexCubeHistoryLum:
-		case Slot::TexCubeHistoryAux:
-		case Slot::TexCubeTraceTr:
-		case Slot::TexCubeTraceLum:
-		case Slot::TexCubeTraceAux:
-			return TextureCube;
-		default:
-			return Texture2D;
-		}
-	}
+		constexpr auto Other = Texture2D;
+#define PHYSSKY_CLOUD_SLOT(D, N) D,
+		return std::array{ PHYSSKY_CLOUD_TABLE(PHYSSKY_CLOUD_SLOT) };
+#undef PHYSSKY_CLOUD_SLOT
+	}();
+	static_assert(kNullKinds.size() == Slot::Count);
 
 	// Heap indices by NullViewKind.
 	using CloudNulls = std::array<std::uint32_t, static_cast<std::size_t>(org::runtime::NullViewKind::TextureCube) + 1>;
@@ -415,7 +376,7 @@ namespace VolumetricCloudsPassesDetail
 		}
 
 	private:
-		Bind NullOf(Slot a_slot) const { return Bind::Handle(nulls[static_cast<std::size_t>(NullKindOf(a_slot))]); }
+		Bind NullOf(Slot a_slot) const { return Bind::Handle(nulls[static_cast<std::size_t>(kNullKinds[a_slot])]); }
 
 		CloudNulls nulls;
 		std::array<Bind, Slot::Count> entries;

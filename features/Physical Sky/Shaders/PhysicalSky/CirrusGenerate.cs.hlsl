@@ -31,7 +31,7 @@ struct NoiseLayer
 	X(SRV, Texture2D<float2>, PreviousWeather, 5) \
 	X(UAV, RWTexture2D<float2>, OutputWeather, 0) \
 	X(SAMPLER, SamplerState, NoiseSampler, 0)     \
-	X(LATCH, CirrusConstants, CB, 1)
+	X(EXTERN_LATCH, CirrusConstants, CB, 1)
 ORG_PUSH_BLOCK(CIRRUS_RESOURCES(ORG_HANDLE))
 
 ORG_GLOBAL_LATCH_BEGIN(CirrusConstants, CB, 1)
@@ -41,14 +41,7 @@ ORG_GLOBAL_LATCH_END(CirrusConstants, CB, 1)
 CIRRUS_FIELDS(ORG_GLOBAL_STATIC, ORG_GLOBAL_STATIC_ARRAY)
 #undef ORG_GLOBAL_LATCH
 
-ORG_RESOURCE(SRV, Texture2D<float>, Noise0, 0)
-ORG_RESOURCE(SRV, Texture2D<float>, Noise1, 1)
-ORG_RESOURCE(SRV, Texture2D<float>, Noise2, 2)
-ORG_RESOURCE(SRV, Texture2D<float>, Noise3, 3)
-ORG_RESOURCE(SRV, Texture2D<float4>, LocalWeather, 4)
-ORG_RESOURCE(SRV, Texture2D<float2>, PreviousWeather, 5)
-ORG_RESOURCE(SAMPLER, SamplerState, NoiseSampler, 0)
-ORG_RESOURCE(UAV, RWTexture2D<float2>, OutputWeather, 0)
+CIRRUS_RESOURCES(ORG_RESOURCE)
 
 float SampleNoise(Texture2D<float> source, NoiseLayer layer, float2 uv, uint2 size)
 {

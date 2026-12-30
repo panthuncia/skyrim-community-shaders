@@ -41,8 +41,8 @@ float VolcanoCoreProfile(float3 position, uint index, out float coordinate, out 
 	const float widthSquared = width * width;
 	[unroll] for (uint i = 0u; i < 7u; ++i)
 	{
-		const float4 a = CLOUD_STORM_PARCEL(CloudStorms[index], index, i).sphere;
-		const float4 b = CLOUD_STORM_PARCEL(CloudStorms[index], index, i + 1u).sphere;
+		const float4 a = CloudStormParcelAt(index, i).sphere;
+		const float4 b = CloudStormParcelAt(index, i + 1u).sphere;
 		const float3 axis = b.xyz - a.xyz;
 		const float along = saturate(dot(position - a.xyz, axis) / max(dot(axis, axis), 1e-6));
 		float3 delta = position - lerp(a.xyz, b.xyz, along);
@@ -73,13 +73,13 @@ float VolcanoCoreProfile(float3 position, uint index, out float coordinate, out 
 
 float3 PlumeNoisePosition(float3 position, uint index, uint parcelIndex)
 {
-	const CloudStormParcel parcel = CLOUD_STORM_PARCEL(CloudStorms[index], index, parcelIndex);
+	const CloudStormParcel parcel = CloudStormParcelAt(index, parcelIndex);
 	return PlumeRotate(position - parcel.sphere.xyz, parcel.rotation) - parcel.noiseOffset.xyz;
 }
 
 float3 PlumeDisplacement(float3 position, uint index, uint parcelIndex)
 {
-	const CloudStormParcel parcel = CLOUD_STORM_PARCEL(CloudStorms[index], index, parcelIndex);
+	const CloudStormParcel parcel = CloudStormParcelAt(index, parcelIndex);
 	const float3 field = PlumeRotate(position - parcel.sphere.xyz, parcel.rotation) - parcel.noiseOffset.xyz;
 	const float4 inversePrevious = float4(-parcel.previousRotation.xyz, parcel.previousRotation.w);
 	return position - (PlumeRotate(field + parcel.previousNoiseOffset.xyz, inversePrevious) + parcel.previousSphere.xyz);
@@ -251,7 +251,7 @@ NDFInfo SampleVolcanicNdf(float3 positionMeters, uint index)
 			return ndf;
 		const uint first = min((uint)ndf.plumeCoordinate, 6u);
 		const float blend = smoothstep(0.0, 1.0, saturate(ndf.plumeCoordinate - first));
-		const float3 centre = lerp(CLOUD_STORM_PARCEL(CloudStorms[index], index, first).sphere.xyz, CLOUD_STORM_PARCEL(CloudStorms[index], index, first + 1u).sphere.xyz, blend);
+		const float3 centre = lerp(CloudStormParcelAt(index, first).sphere.xyz, CloudStormParcelAt(index, first + 1u).sphere.xyz, blend);
 		// Transport the authored modeling with the local section. The old fixed
 		// Height footprint must not slice off a wind-displaced or spreading parcel.
 		const float3 uv = float3((positionMeters.xy - centre.xy) / (2.0 * storm.animation.z) + .5, index);
@@ -272,7 +272,7 @@ NDFInfo SampleVolcanicNdf(float3 positionMeters, uint index)
 		ndf.stormAmbientPhase = storm.ambientPhase.xy;
 		ndf.stormEmission = any(storm.emission.rgb > 0.0) ? storm.emission.rgb * exp(-ndf.height_fraction / storm.emission.w) : 0.0;
 #	endif
-		ndf.plumeDensity = lerp(CLOUD_STORM_PARCEL(CloudStorms[index], index, first).flow.w, CLOUD_STORM_PARCEL(CloudStorms[index], index, first + 1u).flow.w, blend);
+		ndf.plumeDensity = lerp(CloudStormParcelAt(index, first).flow.w, CloudStormParcelAt(index, first + 1u).flow.w, blend);
 		const float age = saturate((ndf.plumeCoordinate - 4.0) / 3.0);
 		ndf.dimension_profile = profile * lerp(1.0, .55, age);
 		ndf.dimension_profile *= smoothstep(0.0, .025, ndf.height_fraction);
@@ -504,8 +504,8 @@ float2 PlumeRayInterval(float3 eye, float3 direction, uint index, float start, b
 	float2 result = 0.0;
 	[unroll] for (uint i = 0u; i < 7u; ++i)
 	{
-		const float4 a = CLOUD_STORM_PARCEL(CloudStorms[index], index, i).sphere;
-		const float4 b = CLOUD_STORM_PARCEL(CloudStorms[index], index, i + 1u).sphere;
+		const float4 a = CloudStormParcelAt(index, i).sphere;
+		const float4 b = CloudStormParcelAt(index, i + 1u).sphere;
 		// Linear centre/radius interpolation stays within these endpoint bounds.
 		const float3 lower = min(a.xyz - a.w, b.xyz - b.w) - 200.0;
 		const float3 upper = max(a.xyz + a.w, b.xyz + b.w) + 200.0;
