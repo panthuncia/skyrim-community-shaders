@@ -227,7 +227,7 @@ namespace DCLF::Features::Water::WaterDraws
 				if (a_claimed.water.gpuRange)
 					Draws::RecordGpuRange(*a_claimed.water.gpuRange, a_recording.Commands(), std::span<const Direct::Attachment>(colours.data(), count), depth);
 				else
-					(void)Direct::RecordWaterDraws(a_claimed.water.cpuRun, a_recording.Commands(), std::span(colours.data(), count), depth);
+					Direct::RecordWaterDraws(a_claimed.water.cpuRun, a_recording.Commands(), std::span(colours.data(), count), depth);
 			}
 
 			std::shared_ptr<Client> client;

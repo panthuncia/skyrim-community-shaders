@@ -3,6 +3,7 @@
 #include "SceneRenderer/Render/Passes/DeferredRanges.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Extensions/PassContext.h"
+#include "SceneRenderer/Render/Direct/SiteFrame.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
@@ -31,8 +32,6 @@ namespace SceneRenderer::Draws
 {
 	namespace
 	{
-		constexpr std::uint32_t kTargets = Api::kDeferredRangeTargets;
-
 		/** @brief Render thread, inside the range's trigger. */
 		std::uint32_t VariantNow(const Extensions::DeferredRangeEntry& a_entry)
 		{
@@ -122,46 +121,33 @@ namespace SceneRenderer::Draws
 
 	void RecordGpuRange(const GpuRange& a_range, rhi::CommandList& a_list, std::span<const Direct::Attachment> a_colours, const Direct::Attachment& a_depth)
 	{
-		if (!a_range.frame || a_colours.empty() || a_colours.size() > kTargets)
+		if (!a_range.frame || a_colours.empty())
 			return;
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host)
 			return;
 		const auto& frame = *a_range.frame;
-		const rhi::GlobalBarrier full = rhi::FullMemoryBarrier();
-		a_list.Barriers({ {}, {}, { &full, 1 } });
-		a_list.SetDescriptorHeaps(frame.resourceHeap, frame.samplerHeap);
-		std::array<rhi::ColorAttachment, kTargets> colours{};
-		for (std::size_t i = 0; i < a_colours.size(); ++i)
-			colours[i] = { .rtv = a_colours[i].view, .resource = a_colours[i].resource };
-		rhi::DepthAttachment depth{ .dsv = a_depth.view, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store, .resource = a_depth.resource };
-		a_list.BeginPass({ .colors = { colours.data(), static_cast<std::uint32_t>(a_colours.size()) },
-			.depth = &depth,
-			.width = frame.width,
-			.height = frame.height,
-			.debugName = a_range.name,
-			.minDepth = frame.minDepth,
-			.maxDepth = frame.maxDepth });
-		a_list.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
-		// As the colour pass's plain buckets have.
-		a_list.BindLayout(frame.indirect.zLayout);
-		a_list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, a_range.framePushWords.data());
-		a_list.SetIndexBuffer(rhi::IndexBufferView{ a_range.indices->buffer->GetAPIResource().GetHandle(), 0, 0, rhi::Format::R16_UInt });
 		const auto sequences = a_range.sequences->buffer->GetAPIResource().GetHandle();
 		const auto sequencesRef = ::RenderGraph::MakeBufferRef(org::host::Device(*host), sequences, 0, std::source_location::current());
 		const auto counts = a_range.plainCounts->buffer->GetAPIResource().GetHandle();
-		// The buckets come ordered by stencil reference.
-		std::uint32_t reference = ~0u;
-		for (const auto& call : frame.deferred[a_range.range]) {
-			if (call.stencilRef != reference) {
-				reference = call.stencilRef;
-				a_list.SetStencilRef(reference);
+		const Direct::detail::SiteRendering pass(a_range.name, a_colours, a_depth, { .width = frame.width, .height = frame.height, .minDepth = frame.minDepth, .maxDepth = frame.maxDepth });
+		Direct::detail::RecordRangePass(a_list, pass, [&] {
+			a_list.SetDescriptorHeaps(frame.resourceHeap, frame.samplerHeap);
+			a_list.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
+			// As the colour pass's plain buckets have.
+			a_list.BindLayout(frame.indirect.zLayout);
+			a_list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, a_range.framePushWords.data());
+			a_list.SetIndexBuffer(rhi::IndexBufferView{ a_range.indices->buffer->GetAPIResource().GetHandle(), 0, 0, rhi::Format::R16_UInt });
+			// The buckets come ordered by stencil reference.
+			std::uint32_t reference = ~0u;
+			for (const auto& call : frame.deferred[a_range.range]) {
+				if (call.stencilRef != reference) {
+					reference = call.stencilRef;
+					a_list.SetStencilRef(reference);
+				}
+				RecordBucketDraw(a_list, PlainDepthDraws(frame.indirect), sequences, sequencesRef, call.first, a_range.alternate ? call.alternate : call.pipeline, counts, call.countWord, call.capacity);
 			}
-			RecordBucketDraw(a_list, PlainDepthDraws(frame.indirect), sequences, sequencesRef, call.first, a_range.alternate ? call.alternate : call.pipeline, counts, call.countWord, call.capacity);
-		}
-		a_list.EndPass();
-		// Later passes on this list expect its initial value.
-		a_list.SetStencilRef(0);
+		});
 		gpuRangeStats[a_range.range].recorded.fetch_add(1, std::memory_order_relaxed);
 	}
 
