@@ -707,7 +707,7 @@ namespace SceneRenderer
 		auto& r = *inputs.main;
 		const auto& latches = producer.latches;
 		if (inputs.scene)
-			RequireSceneTables(a_build, *inputs.scene, tables);
+			RequireSceneTables(a_build, *inputs.scene, tables, a_make.publication.tablesGeneration);
 		// RequireMain lays out a bucket per set index.
 		a_make.indirect = a_make.catalog ? GetIndirectState(*a_make.catalog) : IndirectState{};
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d)

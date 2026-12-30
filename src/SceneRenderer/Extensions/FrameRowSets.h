@@ -38,6 +38,8 @@ namespace SceneRenderer::Api
 		const SceneTables& tables;
 		std::uint32_t objectRows = 0;  // stable object-slot high-water mark
 		std::uint32_t posted = 0;      // the row set's postRows, 0 without one
+		// The materials' variables that the frame owns, and the rows of the frame's copy of those materials: the most the revision's build lists.
+		std::uint32_t frameVariables = 0, animatedRows = 0;
 	};
 
 	class FrameRowSetKick
