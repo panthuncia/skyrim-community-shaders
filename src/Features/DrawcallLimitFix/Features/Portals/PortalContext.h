@@ -38,7 +38,7 @@ namespace DCLF::Portals
 		// their program, the last.
 		std::shared_ptr<const ankerl::unordered_dense::set<const void*>> alwaysRender;
 		std::uint32_t alwaysRenderProgram = UINT32_MAX;
-		// For the render side's walk at the drawn camera (PortalViews::WalkCopy). Null without a graph.
+		// For the render side's walk at the drawn camera (DrawnPrograms). Null without a graph.
 		std::shared_ptr<const GraphCopy> graph;
 		// By room index and by shared node, whether the engine's visibility map holds it (PortalViews::RoomVisible). Empty without a graph.
 		std::vector<std::uint8_t> roomReached, sharedVisible;

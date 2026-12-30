@@ -2,6 +2,7 @@
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
+#include "Features/DrawcallLimitFix/Features/Portals/PortalWalk.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Utils/ThreadSide.h"
 #include "Utils/Zones.h"
@@ -18,7 +19,7 @@ namespace DCLF::Portals
 
 		struct Walks
 		{
-			std::unique_ptr<PortalViews> walker = PortalViews::Walker();
+			PortalWalk walk;
 			std::shared_ptr<const DrawnWalk> last;
 			std::array<std::byte, 0x188> lastCamera{};
 		};
@@ -55,9 +56,9 @@ namespace DCLF::Portals
 		DCLF_ZONE("CS.DCLF.Portals.DrawnWalk");
 		auto walk = std::make_shared<DrawnWalk>();
 		walk->generation = context->generation;
-		if (!s.walker->WalkCopy(*context, camera.data(), walk->words))
-			return nullptr;
-		const auto& walked = s.walker->Current();
+		s.walk.RunMain(*context->graph, camera.data());
+		s.walk.EncodeMain(*context->sharedPrograms, walk->words);
+		const auto& walked = s.walk.Current();
 		walk->unbound = walked.visibleUnbound;
 		walk->reached.reserve(walked.roomKeys.size());
 		for (const void* room : walked.roomKeys)

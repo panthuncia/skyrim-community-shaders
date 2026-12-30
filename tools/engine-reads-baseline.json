@@ -27,7 +27,7 @@
   "src/Features/DrawcallLimitFix/Features/MenuViews/MenuScenesLocalMap.cpp": 7,
   "src/Features/DrawcallLimitFix/Features/MenuViews/MenuScenesNative.cpp": 5,
   "src/Features/DrawcallLimitFix/Features/Particles/MasterParticles.cpp": 1,
-  "src/Features/DrawcallLimitFix/Features/Portals/PortalViews.cpp": 3,
+  "src/Features/DrawcallLimitFix/Features/Portals/PortalViews.cpp": 2,
   "src/Features/DrawcallLimitFix/Features/Portals/PortalsFeature.cpp": 1,
   "src/Features/DrawcallLimitFix/Features/Shadows/Engine/ShadowMapsNative.cpp": 5,
   "src/Features/DrawcallLimitFix/Features/Shadows/Local/FocusViews.cpp": 2,

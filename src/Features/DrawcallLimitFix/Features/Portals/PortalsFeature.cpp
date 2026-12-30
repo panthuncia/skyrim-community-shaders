@@ -104,7 +104,7 @@ namespace DCLF::Features::Portals
 				constexpr std::size_t kProcessEntry = 0x30190, kEntryCameraRoom = 0x30;
 				const auto& views = PortalViews::Get();
 				void* const entry = a_process ? Engine::At<void*>(static_cast<const std::byte*>(a_process), kProcessEntry) : nullptr;
-				if (!entry || !views.Current().valid)
+				if (!entry || !views.Walked())
 					return;
 				const void* const previous = Engine::At<const void*>(static_cast<const std::byte*>(entry), kEntryCameraRoom);
 				const void* const room = views.CameraRoom(previous);

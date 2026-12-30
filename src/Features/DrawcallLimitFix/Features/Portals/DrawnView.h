@@ -33,7 +33,7 @@ namespace DCLF::Portals
 		return view.valid;
 	}
 
-	/** @brief The bytes a walk reads from an NiCamera (PortalViews::WalkCopy), for a_view. */
+	/** @brief The bytes a walk reads from an NiCamera (PortalWalk), for a_view. */
 	std::array<std::byte, 0x188> CameraBytes(const ::Snapshot::CameraView& a_view);
 
 	/** @brief The main programs walked at one drawn camera. */

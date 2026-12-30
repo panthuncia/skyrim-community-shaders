@@ -4,6 +4,7 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramModel.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
+#include "Features/DrawcallLimitFix/Features/Portals/PortalWalk.h"
 #include "Globals.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Gpu/SceneTable.h"
@@ -255,7 +256,7 @@ namespace DCLF::Features::Portals::History
 			const auto& view = a_r.views[a_r.walkedView];
 			const auto camera = ::DCLF::Portals::CameraBytes(view.camera);
 			return fmt::format("DCLF capture {}: the portal walk render frame {} drew with.\n", a_r.capture, view.renderFrame) +
-			       PortalViews::WalkText(*a_r.walked, camera.data(), view.drawn->words, a_r.NamesOf(*a_r.walked));
+			       PortalWalk::Text(*a_r.walked, camera.data(), view.drawn->words, a_r.NamesOf(*a_r.walked));
 		}
 
 		constexpr std::string_view kReadme =

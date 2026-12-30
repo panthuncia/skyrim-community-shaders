@@ -6,9 +6,11 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 
+#include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cstring>
+#include <utility>
 
 namespace DCLF::Portals
 {
@@ -17,7 +19,6 @@ namespace DCLF::Portals
 		using namespace PortalShapes;
 		using Ports::Bound;
 
-		constexpr std::size_t kGraphBytes = 0xC8;  // BSPortalGraph
 		constexpr std::size_t kRoomBytes = 0x180;  // BSMultiBoundRoom up to its joined list's count (+0x178)
 		constexpr std::size_t kMultiBoundBytes = 0x20;
 		constexpr std::size_t kPortalBytes = 0x130;
@@ -192,27 +193,36 @@ namespace DCLF::Portals
 			AddPortal(portal);
 	}
 
-	std::shared_ptr<const GraphCopy> GraphCopy::Take(const void* a_graph, std::span<const void* const> a_rooms,
-		std::span<const Shared> a_shared, const ankerl::unordered_dense::map<const void*, std::array<std::uint8_t, 4>>& a_edgeFlags)
+	std::shared_ptr<const GraphCopy> GraphCopy::Take(const void* a_graph, EdgeFlags a_edgeFlags)
 	{
+		const auto list = [&](std::size_t a_data, std::size_t a_count) {
+			const auto* data = Engine::At<const void* const*>(a_graph, a_data);
+			return data ? std::vector<const void*>(data, data + Engine::At<std::uint32_t>(a_graph, a_count)) : std::vector<const void*>();
+		};
 		auto copy = std::make_shared<GraphCopy>();
 		copy->graph = a_graph;
-		copy->rooms.assign(a_rooms.begin(), a_rooms.end());
-		copy->shared.assign(a_shared.begin(), a_shared.end());
-		copy->edgeFlags = a_edgeFlags;
-		if (!a_graph)
-			return copy;
-		copy->Add(a_graph, kGraphBytes, Kind::Graph);
-		if (const auto* rooms = Engine::At<const void* const*>(a_graph, kGraphRooms)) {
-			const std::uint32_t count = Engine::At<std::uint32_t>(a_graph, kGraphRoomCount);
-			copy->Add(rooms, std::max<std::size_t>(count, 1) * sizeof(void*), Kind::Array);
-			for (std::uint32_t i = 0; i < count; ++i)
-				copy->AddRoom(rooms[i]);
-		}
+		copy->edgeFlags = std::move(a_edgeFlags);
+		copy->rooms = list(kGraphRooms, kGraphRoomCount);
+		// It grows as the pending list (+0x78) moves into it (AE 76141).
+		copy->alwaysRender = list(kGraphAlwaysRender, kGraphAlwaysRenderCount);
+		for (const void* room : copy->rooms)
+			copy->AddRoom(room);
 		for (const void* occluder : copy->AddList(a_graph, kGraphOccluders))
 			copy->AddOccluder(occluder);
 		for (const void* portal : copy->AddList(a_graph, kGraphPortals))
 			copy->AddPortal(portal);
+		const auto share = [&](const void* a_owner, std::size_t a_head) {
+			for (const void* portal : copy->List(a_owner, a_head)) {
+				const auto* bytes = portal ? copy->Bytes(portal) : nullptr;
+				const void* node = bytes ? Engine::At<const void*>(bytes, kPortalShared) : nullptr;
+				if (node && std::ranges::find(copy->shared, node, &Shared::node) == copy->shared.end())
+					copy->shared.push_back({ node, { Engine::At<const void*>(bytes, kPortalRoomA), Engine::At<const void*>(bytes, kPortalRoomB) } });
+			}
+		};
+		share(a_graph, kGraphPortals);
+		for (const void* room : copy->rooms)
+			if (room)
+				share(room, kRoomPortals);
 		return copy;
 	}
 }
