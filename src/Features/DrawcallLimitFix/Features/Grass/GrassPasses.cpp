@@ -2,7 +2,6 @@
 // lighting and the resolve.
 
 #include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
-#include "GrassShared/GrassFrame.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/PassContext.h"

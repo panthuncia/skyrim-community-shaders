@@ -2,7 +2,6 @@
 
 #include "Buffer.h"
 #include "Globals.h"
-#include "GrassShared/GrassFrame.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"

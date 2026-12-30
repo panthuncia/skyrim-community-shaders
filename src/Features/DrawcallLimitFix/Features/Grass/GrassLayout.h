@@ -5,7 +5,7 @@
 // GrassCullCS.hlsl, GrassArgsCS.hlsl and RunGrass.hlsl mirror these structs byte for byte.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "GrassShared/GrassFrame.h"
+#include "Features/GrassCollision/GrassFrame.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Gpu/OwnedRows.h"
 

@@ -11,7 +11,6 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
 
-#include "GrassShared/GrassFrame.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/AnchorPasses.h"

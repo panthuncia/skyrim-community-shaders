@@ -5,6 +5,7 @@
 #include "EnginePorts/Textures/TextureFeedback.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassMirror.h"
 #include "Features/GrassCollision.h"
+#include "Features/GrassOptimizations.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
@@ -30,8 +31,6 @@
 #include "Snapshot/PresentationClock.h"
 #include "TextureStreaming/Streamer.h"
 #include "Utils/Zones.h"
-
-#include "GrassShared/GrassFrame.h"
 
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
@@ -178,7 +177,8 @@ namespace DCLF::Features::Grass
 			auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer);
 			if (Taken(kCamera) == 0.0f || !renderer)
 				return false;
-			const auto settings = GrassShared::Settings();
+			const auto published = globals::features::grassOptimizations.published.Read();
+			const auto settings = published ? *published : GrassOptimizations::VanillaSettings();
 			static const float startFade = IniFloat("fGrassStartFadeDistance:Grass", 6000.0f);
 			static const float vanillaMax = startFade + IniFloat("fGrassFadeRange:Grass", 2000.0f);
 			const float maxDistance = settings.RenderDistanceOverride > 0.0f ? settings.RenderDistanceOverride : vanillaMax;
@@ -195,7 +195,7 @@ namespace DCLF::Features::Grass
 			cull.maxDistSq = maxDistance * maxDistance;
 			cull.alphaParam1 = Taken(kAlphaParams);
 			// Grass Optimizations ends the engine's fade at its own render distance.
-			cull.alphaParam2 = settings.valid ? maxDistance : Taken(kAlphaParams + 1);
+			cull.alphaParam2 = published ? maxDistance : Taken(kAlphaParams + 1);
 			cull.invisibleFadeCull = settings.InvisibleFadeCull;
 			cull.simpleShadingPx = std::max(0.0f, settings.SimpleShadingPixelSize);
 			const float collision = std::max(0.0f, settings.CollisionDistance);
@@ -659,9 +659,8 @@ namespace DCLF::Features::Grass
 			} else if (!Bind(a_row, &DrawRow::shadowMaskIndex, mask)) {
 				return false;
 			}
-			GrassShared::CollisionConstants collision;
-			if (GrassShared::LatestCollision(collision) && BindCollision(a_row))
-				a_row.Plain().collision = collision;
+			if (const auto& collision = globals::features::grassCollision.drawn; collision && BindCollision(a_row))
+				a_row.Plain().collision = *collision;
 			else
 				a_row.Unbind(&DrawRow::collisionIndex, DescriptorIndex::Sentinel(~0u));
 			return true;
@@ -690,9 +689,9 @@ namespace DCLF::Features::Grass
 				const float now = WindTimeBase();
 				a_tables.prevTimeBase = last == ~0u ? now : a_tables.timeBase;
 				a_tables.timeBase = now;
-				const float eye[3]{ Taken(kCameraPosition), Taken(kCameraPosition + 1), Taken(kCameraPosition + 2) };
+				const RE::NiPoint3 eye{ Taken(kCameraPosition), Taken(kCameraPosition + 1), Taken(kCameraPosition + 2) };
 				a_tables.wind = {};
-				a_tables.windy = GrassShared::StepWind(eye, a_tables.timeBase - a_tables.prevTimeBase, a_tables.wind);
+				a_tables.windy = globals::features::grassCollision.StepSharedWind(eye, a_tables.timeBase - a_tables.prevTimeBase, a_tables.wind);
 			}
 			WriteWind(a_tables, row);
 			row.timeBase = a_tables.timeBase;

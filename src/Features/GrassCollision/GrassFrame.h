@@ -4,39 +4,9 @@
 #include <cstdint>
 #include <string_view>
 
-// What Grass Optimizations and Grass Collision publish for DCLF's grass draws. Nothing in this header includes DCLF.
+// What Grass Collision hands to DCLF's grass draws. Nothing in this header includes DCLF.
 namespace GrassShared
 {
-	/** @brief The defaults are the vanilla-equivalent settings used without Grass Optimizations. */
-	struct CullSettings
-	{
-		float FullDetailPixelSize = 16.0f;
-		float MinDensity = 1.0f;
-		float MeshCostBias = 0.0f;
-		float CostBiasStartDistance = 6000.0f;
-		float InvisibleFadeCull = 0.0f;
-		float RenderDistanceOverride = 0.0f;
-		bool EnableEdgeFade = false;
-		float EdgeFadeFraction = 0.0f;
-		bool EnableOcclusionCulling = true;
-		float SimpleShadingPixelSize = 0.0f;
-		float OcclusionDepthBias = 0.02f;
-		float OcclusionTightness = 0.9f;
-		float CollisionDistance = 2048.0f;
-		bool EnableMeshLOD = false;
-		bool EnableMidLOD = true;
-		float MidLODPixelSize = 8.0f;
-		bool EnableFarLOD = true;
-		float FarLODPixelSize = 4.0f;
-		float MeshLODBandPixels = 3.0f;
-		bool valid = false;  // true once Grass Optimizations has published
-	};
-
-	void PublishSettings(const CullSettings& settings);
-
-	/** @brief The vanilla-equivalent defaults (valid false) before the first publish. */
-	CullSettings Settings();
-
 	/** @brief For GrassWind.hlsli and GrassCullCS.hlsl. */
 	struct alignas(16) WindConstants
 	{
@@ -76,15 +46,7 @@ namespace GrassShared
 		float swayScale = 1.0f;            // multiplies the engine's wind strength
 	};
 
-	/** @brief False when it is not available. Render thread. */
-	using WindSource = bool (*)(const float (&a_eye)[3], float a_waveStep, WindFrame& a_out);
-
-	void SetWindSource(WindSource a_source);
-
-	/** @brief Call once per drawn frame. False without a source. */
-	bool StepWind(const float (&a_eye)[3], float a_waveStep, WindFrame& a_out);
-
-	/** @brief The collision texture's published id (RenderGraph/PublishedResources.h). */
+	/** @brief The collision texture's published id	/** @brief The collision texture's published id (RenderGraph/PublishedResources.h). */
 	inline constexpr std::string_view kCollisionGraphId = "GrassCollision::Collision";
 	/** @brief Its tile mask's: a texel per 8x8 cells, above 0 where grass can still be displaced. */
 	inline constexpr std::string_view kCollisionTileMaskGraphId = "GrassCollision::TileMask";
@@ -103,9 +65,4 @@ namespace GrassShared
 		float3 pad0;
 	};
 	static_assert(sizeof(CollisionConstants) == 48);
-
-	void PublishCollision(const CollisionConstants& collision);
-
-	/** @brief False when none was ever published. */
-	bool LatestCollision(CollisionConstants& out);
 }

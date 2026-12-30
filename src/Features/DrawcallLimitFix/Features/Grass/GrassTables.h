@@ -4,7 +4,6 @@
 
 #include "Features/DrawcallLimitFix/Features/Grass/Grass.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassLayout.h"
-#include "GrassShared/GrassFrame.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

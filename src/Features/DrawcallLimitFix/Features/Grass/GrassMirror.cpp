@@ -2,11 +2,11 @@
 #include "Snapshot/Holders.h"
 
 #include "Features/GrassLighting.h"
+#include "Features/GrassOptimizations.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Render/Dropped.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "GrassShared/GrassFrame.h"
 #include "GrassShared/GrassMeshLibrary.h"
 #include "RenderGraph/Frame/TapErrors.h"
 
@@ -267,7 +267,9 @@ namespace DCLF::Features::Grass
 	void Mirror::ResolveLods()
 	{
 		// LOD meshes load off the render thread. The tiers resolve once both loads settle, and the far one falls back to the middle mesh.
-		if (!lodPending || !GrassShared::Settings().EnableMeshLOD)
+		if (!lodPending)
+			return;
+		if (const auto settings = globals::features::grassOptimizations.published.Read(); !settings || !settings->EnableMeshLOD)
 			return;
 		auto& library = GrassShared::MeshLibrary();
 		library.CommitLoadedLODMeshes();

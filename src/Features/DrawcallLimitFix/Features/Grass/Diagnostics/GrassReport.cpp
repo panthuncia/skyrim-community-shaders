@@ -4,7 +4,6 @@
 #include "SceneRenderer/Render/IndirectDraws.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "GrassShared/GrassFrame.h"
 
 #include <string>
 

@@ -13,12 +13,12 @@
 #include <ankerl/unordered_dense.h>
 
 #include "Globals.h"
-#include "GrassShared/GrassFrame.h"
 #include "I18n/I18n.h"
 #include "Simulation/Step.h"
 #include "State.h"
 #include "Utils/ActorUtils.h"
 #include "Utils/D3D.h"
+#include "Utils/Zones.h"
 #include "Wind.h"
 
 #define I18N_KEY_PREFIX "feature.grass_collision."
@@ -374,21 +374,21 @@ GrassCollision::GrassWindCB GrassCollision::StepWindConstants(const RE::NiPoint3
 	return params;
 }
 
-bool GrassCollision::StepSharedWind(const float (&a_eye)[3], float a_waveStep, GrassShared::WindFrame& a_out)
+bool GrassCollision::StepSharedWind(const RE::NiPoint3& a_eye, float a_waveStep, GrassShared::WindFrame& a_out)
 {
-	auto& self = globals::features::grassCollision;
-	if (!self.loaded)
+	if (!loaded)
 		return false;
+	DCLF_ZONE("CS.Grass.StepWind");
 	Wind::Update();
-	self.AdvanceStormTime(a_waveStep);
-	a_out.constants = self.StepWindConstants({ a_eye[0], a_eye[1], a_eye[2] });
-	a_out.stormTime[0] = static_cast<float>(self.stormTimeExtra);
-	a_out.stormTime[1] = static_cast<float>(self.stormTimeExtraPrev);
-	a_out.followShared = self.settings.WindFollowShared;
+	AdvanceStormTime(a_waveStep);
+	a_out.constants = StepWindConstants(a_eye);
+	a_out.stormTime[0] = static_cast<float>(stormTimeExtra);
+	a_out.stormTime[1] = static_cast<float>(stormTimeExtraPrev);
+	a_out.followShared = settings.WindFollowShared;
 	const auto& wind = Wind::Get();
 	a_out.direction[0] = wind.direction.x;
 	a_out.direction[1] = wind.direction.y;
-	a_out.swayScale = 1.0f + self.settings.WindStormBoost * wind.storminess;
+	a_out.swayScale = 1.0f + settings.WindStormBoost * wind.storminess;
 	return true;
 }
 
@@ -682,7 +682,6 @@ void GrassCollision::PostPostLoad()
 {
 	Snapshot::RegisterCapture(&GrassCollision::Capture);
 	SceneRenderer::WriterPublish::SetBodiesSampler(&SampleBodies);
-	GrassShared::SetWindSource(&GrassCollision::StepSharedWind);
 }
 
 void GrassCollision::EarlyPrepass()
@@ -698,7 +697,7 @@ void GrassCollision::EarlyPrepass()
 
 	// DCLF's grass reads these at the depth commit, later on this thread. They place the texture's cells, so with an older frame's values the
 	// grass would bend ahead of a moving player.
-	GrassShared::PublishCollision(perFrameData);
+	drawn = perFrameData;
 }
 
 void GrassCollision::SetupResources()

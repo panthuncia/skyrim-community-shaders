@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Buffer.h"
-#include "GrassShared/GrassFrame.h"
+#include "Features/GrassCollision/GrassFrame.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Utils/Setting.h"
 
@@ -103,7 +103,7 @@ public:
 
 	virtual void SetupResources() override;
 
-	/** @brief Stages the frame for the anchor that runs right after, and publishes it for DCLF's grass. */
+	/** @brief Stages the frame for the anchor that runs right after. */
 	virtual void EarlyPrepass() override;
 
 	/** @brief Draws the ImGui settings UI for grass collision options. */
@@ -125,12 +125,14 @@ public:
 	Placement staged;
 	std::optional<Placement> updated;      // the last submitted update
 	float unspentTime = 0.0f;              // the game time since that update
+	std::optional<PerFrame> drawn;         // the constants of the last staged frame, for the grass draws of the same render
 	Snapshot::UpdateTick steppedSnapshot;  // a snapshot drawn again does not step the decay
 
 	using GrassWindCB = GrassShared::WindConstants;
 	/** @brief Steps the wind. Once per drawn frame. */
 	GrassWindCB StepWindConstants(const RE::NiPoint3& eyePosition);
-	static bool StepSharedWind(const float (&a_eye)[3], float a_waveStep, GrassShared::WindFrame& a_out);
+	/** @brief StepWindConstants and the rest of the wind, for the grass draws. False without this feature. Render thread. */
+	bool StepSharedWind(const RE::NiPoint3& a_eye, float a_waveStep, GrassShared::WindFrame& a_out);
 	/** @brief Advances the storm wave time by the grass wave's own time step. */
 	void AdvanceStormTime(float a_step);
 
