@@ -104,7 +104,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		Effects::ImageSpaceEffectEnum id;  // index in ImageSpaceManager::effects
 		std::string_view effectName;
-		const char* source;         // under Data/Shaders
+		const char* source = "";    // under Data/Shaders. Empty with rastersNothing.
 		std::uint32_t slots;        // SRV count in the source's ORG resource list
 		std::uint32_t reads;        // bit per texture slot the shader reads with these defines
 		std::uint32_t samplers;     // read slots below this count have a sampler
@@ -226,9 +226,9 @@ namespace RenderGraph::Engine::ImageSpace
 		{ .id = Effects::ISLocalMap, .effectName = "ISLocalMap", .source = "ISLocalMap.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		// Sixteen loaded tint masks, read by heap index from the latch.
 		{ .id = Effects::ISAlphaBlend, .effectName = "ISAlphaBlend", .source = "ISAlphaBlend.hlsl", .slots = 16, .reads = 0xFFFF, .samplers = 16, .latched = 0xFFFF },
-		{ .id = Effects::ISMap, .effectName = "ISMap", .source = "ISMap.hlsl", .slots = 0, .reads = 0, .samplers = 0, .rastersNothing = true },
-		{ .id = Effects::ISNoiseScrollAndBlend, .effectName = "ISNoiseScrollAndBlend", .source = "ISNoise.hlsl", .slots = 0, .reads = 0, .samplers = 0, .rastersNothing = true },
-		{ .id = Effects::ISNoiseNormalmap, .effectName = "ISNoiseNormalmap", .source = "ISNoise.hlsl", .slots = 0, .reads = 0, .samplers = 0, .rastersNothing = true },
+		{ .id = Effects::ISMap, .effectName = "ISMap", .slots = 0, .reads = 0, .samplers = 0, .rastersNothing = true },
+		{ .id = Effects::ISNoiseScrollAndBlend, .effectName = "ISNoiseScrollAndBlend", .slots = 0, .reads = 0, .samplers = 0, .rastersNothing = true },
+		{ .id = Effects::ISNoiseNormalmap, .effectName = "ISNoiseNormalmap", .slots = 0, .reads = 0, .samplers = 0, .rastersNothing = true },
 	});
 
 	/** @brief For a dispatch. */
