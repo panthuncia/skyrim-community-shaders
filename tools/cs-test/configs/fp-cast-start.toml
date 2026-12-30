@@ -8,7 +8,7 @@ world-ready  pin SkyrimClear 13
 +1           console player.setangle x 10
 +0           [wait=elapsed wait_s=2] cast 12fcd,right,4
 +0           [wait=elapsed wait_s=1] burst cast:200
-+0           [wait=elapsed wait_s=6] shot end
++0           [wait=elapsed wait_s=25] shot end
 +10          exit
 """
 
