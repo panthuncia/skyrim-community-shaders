@@ -26,14 +26,6 @@
 
 namespace SceneRenderer
 {
-	struct RegisterUsage
-	{
-		std::uint32_t vertexConstants = 0;  // bit per register
-		std::uint32_t pixelConstants = 0;
-		std::array<std::uint64_t, kTextureRegisters / 64> textures{};
-		std::uint32_t samplers = 0;
-	};
-
 	struct Lookups;
 
 	/** @brief The main colour pass with depth EQUAL, and the Z-prepass with depth LESS and writes. */
@@ -41,10 +33,10 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kDepthVariant = 1;
 	inline constexpr std::uint32_t kVariantCount = 2;
 
-	/** @brief What a pipeline's modules read. A build makes one, which never changes, so its address tells whether two are the same. */
+	/** @brief What the rows of a pipeline need to know of its modules. A build makes one, which never changes, so its address tells whether two are the same. */
 	struct PipelineReflection
 	{
-		std::array<RegisterUsage, kVariantCount> usage{};
+		std::array<std::uint64_t, kTextureRegisters / 64> textures{};  // a bit per register the colour stages read
 	};
 
 	/** @brief The refraction draw's Utility technique. The pulled build reads the engine's other options per draw. */

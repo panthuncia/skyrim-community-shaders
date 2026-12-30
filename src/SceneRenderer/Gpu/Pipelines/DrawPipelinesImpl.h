@@ -155,6 +155,13 @@ namespace SceneRenderer
 		static_assert(std::has_unique_object_representations_v<ZPipelineKey>);
 		using ZPipelineKeyHash = BytesHash<ZPipelineKey>;
 
+		/** @brief The registers that stages read, a bit each. */
+		struct RegisterUsage
+		{
+			std::uint32_t vertexConstants = 0;
+			std::uint32_t pixelConstants = 0;
+			std::array<std::uint64_t, kTextureRegisters / 64> textures{};
+		};
 		inline void AddUsage(const SpirvReflection& a_module, bool a_pixel, RegisterUsage& a_usage)
 		{
 			using Kind = SpirvReflection::BindingKind;
@@ -175,9 +182,6 @@ namespace SceneRenderer
 						const std::uint32_t t = binding.binding - kBindingShiftT;
 						a_usage.textures[t / 64] |= 1ull << (t % 64);
 					}
-					break;
-				case Kind::Sampler:
-					a_usage.samplers |= 1u << (binding.binding - kBindingShiftS);
 					break;
 				default:
 					break;

@@ -492,15 +492,13 @@ namespace SceneRenderer
 		CheckBindings(pixel, true);
 		CheckVertexAttributes(a_program.vertexAttributes, a_key.vertexLayout);
 		auto built = std::make_shared<Built>();
-		auto reflection = std::make_shared<PipelineReflection>();
-		for (auto& usage : reflection->usage) {
-			AddUsage(vertex, false, usage);
-			AddUsage(pixel, true, usage);
-		}
-		CheckConstantRegisters(reflection->usage[kColorVariant]);
+		RegisterUsage usage;
+		AddUsage(vertex, false, usage);
+		AddUsage(pixel, true, usage);
+		CheckConstantRegisters(usage);
 		CheckConstantPlaces({ &vertex }, false, a_key);
 		CheckConstantPlaces({ &pixel }, true, a_key);
-		built->reflection = std::move(reflection);
+		built->reflection = std::make_shared<const PipelineReflection>(PipelineReflection{ usage.textures });
 		built->zKey.vertex = a_program[StageRole::PushedVertex].Hash() ^ a_slot.zSalt;  // never shared with a Lighting pipeline
 		built->zKey.vertexBytes = static_cast<std::uint32_t>(a_program[StageRole::PushedVertex].size());
 		built->zKey.pixel = a_program[StageRole::PushedPixel].Hash();
@@ -670,20 +668,21 @@ namespace SceneRenderer
 		CheckVertexAttributes(a_program.vertexAttributes, a_key.vertexLayout);
 		auto built = std::make_shared<Built>();
 		const bool pulledPixel = a_program[StageRole::DepthPixel].DefersDepth();
-		auto reflection = std::make_shared<PipelineReflection>();
-		AddUsage(vertex, false, reflection->usage[kColorVariant]);
-		AddUsage(pixel, true, reflection->usage[kColorVariant]);
-		AddUsage(vertex, false, reflection->usage[kDepthVariant]);
-		AddUsage(depthPixel, true, reflection->usage[kDepthVariant]);
-		CheckConstantRegisters(reflection->usage[kColorVariant]);
+		RegisterUsage colourUsage;
+		AddUsage(vertex, false, colourUsage);
+		AddUsage(pixel, true, colourUsage);
+		CheckConstantRegisters(colourUsage);
 		// A forward key's depth variant is never drawn.
 		if (!RasterForward(a_key.rasterFlags)) {
-			CheckConstantRegisters(reflection->usage[kDepthVariant]);
-			CheckDepthTextures(reflection->usage[kDepthVariant]);
+			RegisterUsage depthUsage;
+			AddUsage(vertex, false, depthUsage);
+			AddUsage(depthPixel, true, depthUsage);
+			CheckConstantRegisters(depthUsage);
+			CheckDepthTextures(depthUsage);
 		}
 		CheckConstantPlaces({ &vertex }, false, a_key);
 		CheckConstantPlaces({ &pixel, &depthPixel }, true, a_key);
-		built->reflection = std::move(reflection);
+		built->reflection = std::make_shared<const PipelineReflection>(PipelineReflection{ colourUsage.textures });
 		// An opaque-group decal writes depth in the decal depth pass, a blended one writes none, and a multi-index layer writes depth from its colour
 		// draw after its host is shaded.
 		const std::uint32_t decalGroup = a_state.blendOnly ? 0u : RasterDecalGroup(a_key.rasterFlags);
@@ -834,8 +833,7 @@ namespace SceneRenderer
 	{
 		const auto& own = *a_programs.front();
 		auto built = std::make_shared<Built>();
-		auto reflection = std::make_shared<PipelineReflection>();
-		built->reflection = reflection;
+		RegisterUsage usage;
 		CheckConstantPlaces({ &own[StageRole::PushedVertex].Reflection() }, false, a_key);
 		CheckConstantPlaces({ &own[StageRole::PushedPixel].Reflection() }, true, a_key);
 		// A Z key that no bucket ever takes.
@@ -857,10 +855,8 @@ namespace SceneRenderer
 				CheckPulledBindings(pulledPixel, true);
 				CheckVertexAttributes(a_from.vertexAttributes, a_key.vertexLayout);
 				// The unpulled stages bind the registers the pulled ones read, so the commit resolves them for both.
-				for (auto& usage : reflection->usage) {
-					AddUsage(vertex, false, usage);
-					AddUsage(pixel, true, usage);
-				}
+				AddUsage(vertex, false, usage);
+				AddUsage(pixel, true, usage);
 				PipelineDesc desc(a_zLayout, a_from[StageRole::Vertex], a_from[StageRole::Pixel], a_depthFormat);
 				desc.raster.rs.cull = range.twoSided ? rhi::CullMode::None : rhi::CullMode::Back;
 				desc.raster.rs.frontCCW = a_frontCCW;
@@ -884,7 +880,8 @@ namespace SceneRenderer
 			if (range.alternate)
 				create(*a_programs[range.alternate], built->pulledDeferredAlternate[r], " alternate");
 		}
-		CheckConstantRegisters(reflection->usage[kColorVariant]);
+		CheckConstantRegisters(usage);
+		built->reflection = std::make_shared<const PipelineReflection>(PipelineReflection{ usage.textures });
 		return built;
 	}
 
