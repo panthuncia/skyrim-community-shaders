@@ -109,11 +109,7 @@ namespace DCLF::Diagnostics::MeshCapture
 		ankerl::unordered_dense::map<std::uint32_t, std::uint32_t> byGeometry;
 	};
 
-	struct File
-	{
-		std::string name;  // in mesh/
-		std::vector<std::byte> bytes;
-	};
+	using File = org::capture::FrameRecord::File;  // named in mesh/
 
 	struct Totals
 	{
@@ -164,5 +160,4 @@ namespace DCLF::Diagnostics::MeshCapture
 	std::string PoolsText();
 	/** @brief The files that list the objects, meshes, draws and histories. A worker's. a_picture may be null. */
 	void WriteTables(const FrameScene& a_scene, const DrawnMeshes& a_drawn, const ObjectPicture::Picture* a_picture, std::vector<File>& a_files);
-	void AddText(std::vector<File>& a_files, std::string a_name, const std::string& a_text);
 }

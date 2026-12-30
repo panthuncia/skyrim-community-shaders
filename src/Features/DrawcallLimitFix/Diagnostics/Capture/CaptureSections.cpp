@@ -22,7 +22,6 @@
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Frame/SizeHistory.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
 #include "SceneRenderer/Gpu/Pipelines/ProgramFamilySlots.h"
@@ -48,10 +47,8 @@ namespace DCLF::CaptureSections
 		namespace Capture = ::Diagnostics::Capture;
 		using Capture::Context;
 		using Capture::Contributor;
-		using Capture::Perturbs;
 		using Capture::Stage;
 		using Capture::Writer;
-		using namespace std::chrono_literals;
 
 		bool Installed() { return globals::features::drawcallLimitFix.Installed(); }
 
@@ -219,31 +216,6 @@ namespace DCLF::CaptureSections
 			::RenderGraph::Frame::SizeHistory::History history;
 		};
 
-		class Meshes final : public Contributor
-		{
-		public:
-			std::string Unavailable() const override
-			{
-				return RenderGraphRuntime::Get().IsActive() && Installed() ? std::string{} : "DCLF is not running its scene work on the render graph this session";
-			}
-			void Begin(Context& a_context) override
-			{
-				std::string why;
-				if (!Diagnostics::MeshCapture::Begin(::Diagnostics::Anchor::Last().get(), why))
-					a_context.Note("mesh/", "skipped: " + why);
-			}
-			bool Poll(Context& a_context) override
-			{
-				if (!Diagnostics::MeshCapture::OnPresent())
-					return false;
-				for (auto& [section, state] : Diagnostics::MeshCapture::TakeNotes())
-					a_context.Note(std::move(section), std::move(state));
-				return true;
-			}
-			void Cancel() override { Diagnostics::MeshCapture::Cancel(); }
-			bool Armed() const override { return Diagnostics::MeshCapture::Active(); }
-		};
-
 		class Poses final : public Contributor
 		{
 		public:
@@ -372,10 +344,9 @@ namespace DCLF::CaptureSections
 		// The surface pictures of screen/ are read against the poses of the anchor frame.
 		Capture::Register({ .name = "poses/poses.bin", .stage = Stage::AsPlayed }, std::make_unique<Poses>());
 
-		// The mesh check adds the object picture to the anchor frame, which frame/contents takes before these begin.
-		Diagnostics::MeshCapture::Install(&Installed);
+		// Both read the anchor frame, which frame/contents takes before they begin. The mesh check adds the object picture to it.
 		Capture::Register({ .name = "screen/", .stage = Stage::Contents, .order = Capture::kOrderScreen }, std::make_unique<ScreenBuffers>());
-		Capture::Register({ .name = "mesh/", .stage = Stage::Contents, .perturbs = Perturbs::Yes, .deadline = 60s, .order = Capture::kOrderMesh }, std::make_unique<Meshes>());
+		Diagnostics::MeshCapture::Install(&Installed);
 
 		Capture::Register({ .name = "reports", .order = Capture::kOrderReports }, std::make_unique<ReportWindow>());
 		Capture::Register({ .name = "telemetry", .order = Capture::kOrderTelemetry }, std::make_unique<Telemetry>());

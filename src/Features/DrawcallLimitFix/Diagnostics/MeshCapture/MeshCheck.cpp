@@ -311,7 +311,7 @@ namespace DCLF::Diagnostics::MeshCapture
 		void AddBytes(const Mesh& a_mesh, const char* a_name, ByteSpan a_bytes, std::vector<File>& a_files)
 		{
 			if (!a_bytes.empty())
-				a_files.push_back({ fmt::format("bytes/mesh-{}-{}.bin", a_mesh.slot, a_name), { a_bytes.begin(), a_bytes.end() } });
+				a_files.push_back({ fmt::format("bytes/mesh-{}-{}.bin", a_mesh.slot, a_name), { reinterpret_cast<const char*>(a_bytes.data()), a_bytes.size() } });
 		}
 
 		void Keep(const Mesh& a_mesh, const Bytes& a_gpu, Totals& a_totals, std::vector<File>& a_files)
