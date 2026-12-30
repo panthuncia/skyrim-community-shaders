@@ -80,7 +80,8 @@ public:
 	float4 GetSharedDataHDR() const;
 	/** @brief Adopts the HDR mode of the frame's revision, before rendering starts. */
 	void BeginRenderFrame();
-	bool IsHDREnabledForFrame() const { return hdrEnabledForFrame; }
+	/** @brief Whether the adopted revision's frame is HDR. Render thread. */
+	bool IsHDREnabledForFrame() const;
 
 	/** @brief Before a Bink movie's tiles draw: with HDR on, asks the composite to clear the scene, since the movie draws into the UI texture. */
 	void PrepareMovieDraw();
@@ -141,8 +142,7 @@ public:
 
 	static_assert((sizeof(HDRDataCB) % 16) == 0, "CB size not padded correctly");
 
-	HDRDataCB BuildHDRData() const;
-	/** @brief BuildHDRData under the settings' lock. */
+	/** @brief The composite's constants for this frame. */
 	HDRDataCB FrameHDRData();
 
 	uint movieDrawnFrame = UINT32_MAX;  // frameCount when a Bink movie was last drawn into the UI buffer
@@ -182,7 +182,6 @@ public:
 
 private:
 	bool showHDRWarningPopup = false;
-	bool hdrEnabledForFrame = false;
 	// HDR at the first PreCreateRenderTargets, which gave the main target its format for the session.
 	std::optional<bool> startedWithHdr;
 	bool presentSuppressed = false;

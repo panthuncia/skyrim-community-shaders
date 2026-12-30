@@ -694,13 +694,16 @@ void HDRDisplay::SetupResources()
 		std::lock_guard<std::mutex> lock(settingsMutex);
 		enableHDR = settings.enableHDR;
 	}
-	// The frame renders for the HDR state of the revision it adopted.
-	hdrEnabledForFrame = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::HdrEnabled());
 	RaiseHdrVariable(enableHDR, "HDRDisplay::SetupResources");
 
 	RefreshDisplayLuminance();
 
 	HDRDisplayPasses::Get().Setup();
+}
+
+bool HDRDisplay::IsHDREnabledForFrame() const
+{
+	return loaded && RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::HdrEnabled());
 }
 
 void HDRDisplay::BeginRenderFrame()
@@ -711,9 +714,9 @@ void HDRDisplay::BeginRenderFrame()
 		requestedHDR = settings.enableHDR;
 	}
 	// The presenter asked for its swap chain at the same adoption, so no frame presents into the other colour space.
-	if (const bool adopted = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::HdrEnabled()); adopted != hdrEnabledForFrame) {
-		hdrEnabledForFrame = adopted;
-		logger::info("HDR: enableHDR={} adopted with the frame revision (the setting is {})", hdrEnabledForFrame, requestedHDR);
+	static bool s_adopted = false;
+	if (const bool adopted = IsHDREnabledForFrame(); std::exchange(s_adopted, adopted) != adopted) {
+		logger::info("HDR: enableHDR={} adopted with the frame revision (the setting is {})", adopted, requestedHDR);
 		RefreshDisplayLuminance();
 	}
 	RaiseHdrVariable(requestedHDR, "HDRDisplay::BeginRenderFrame");
@@ -729,7 +732,7 @@ void HDRDisplay::PrepareMovieDraw()
 
 bool HDRDisplay::UsesDeferredPresentComposite() const
 {
-	return loaded && IsHDREnabledForFrame() && HDRDisplayPasses::Get().IsActive();
+	return IsHDREnabledForFrame() && HDRDisplayPasses::Get().IsActive();
 }
 
 namespace
@@ -897,11 +900,6 @@ float4 HDRDisplay::GetSharedDataHDR() const
 HDRDisplay::HDRDataCB HDRDisplay::FrameHDRData()
 {
 	std::lock_guard<std::mutex> lock(settingsMutex);
-	return BuildHDRData();
-}
-
-HDRDisplay::HDRDataCB HDRDisplay::BuildHDRData() const
-{
 	bool isMainOrLoadingMenu = globals::state->IsMainOrLoadingMenuOpen() || movieDrawnFrame == globals::state->frameCount;
 	// Linear Lighting keeps the pipeline linear throughout.
 	// Without it, ISHDR gamma-encodes its output even in HDR mode.
