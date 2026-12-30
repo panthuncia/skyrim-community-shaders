@@ -277,7 +277,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		const auto& permutation = globals::state->permutationData;
 		c.descriptors[0] = descriptor;
 		c.descriptors[1] = Util::ShaderDescriptor::UploadedPixelDescriptor(descriptor, a_out.pixel, State::GetRuntimePixelBits(*shader));
-		c.descriptors[2] = Port::ExtraShaderDescriptor(permutation.ExtraShaderDescriptor, a_frame);
+		c.descriptors[2] = permutation.ExtraShaderDescriptor;
 		c.descriptors[3] = permutation.ExtraFeatureDescriptor;
 		// The states: SetupGeometry's water stencil test (mode 30, reference 1) and depth test without write; the batch leaves no blend,
 		// colour writes (mode 1) and no culling.

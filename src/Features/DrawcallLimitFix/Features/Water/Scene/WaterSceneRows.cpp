@@ -23,7 +23,6 @@
 
 #include <ORGModuleServices/GrowableBufferTypes.h>
 
-#include <bit>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -76,10 +75,6 @@ namespace DCLF::Features::Water::WaterScene
 		{
 			WaterObjectRow row;
 			const auto& values = a_property.projected;
-			row.cellX = std::bit_cast<std::int32_t>(values[kValueOffsets + 0]);
-			row.cellY = std::bit_cast<std::int32_t>(values[kValueOffsets + 1]);
-			row.flowX = std::bit_cast<std::int32_t>(values[kValueOffsets + 2]);
-			row.flowY = std::bit_cast<std::int32_t>(values[kValueOffsets + 3]);
 			row.plane = { values[kValuePlane + 0], values[kValuePlane + 1], values[kValuePlane + 2], values[kValuePlane + 3] };
 			row.waterFlags = (a_property.feature & kFeatureFlagsMask) | ((a_property.feature & kFeatureGlobalCube) ? kRowGlobalCube : 0u);
 			return row;
@@ -163,7 +158,7 @@ namespace DCLF::Features::Water::WaterScene
 			auto at = [&](FrameRowEntry a_entry) -> std::array<float, 4>& { return out.rows[static_cast<std::size_t>(a_entry)]; };
 			// The Depth bit makes VPOSOffset written. The other rows do not depend on the descriptor.
 			const auto technique = Port::EvaluateTechnique(Port::Flag::kDepth, frame);
-			at(Frame) = { frame.invFrameBufferRange, frame.timer, frame.interior ? 1.0f : 0.0f, 0.0f };
+			at(Frame) = { frame.invFrameBufferRange, frame.timer, frame.interior ? 1.0f : 0.0f, frame.unifiedWater ? 1.0f : 0.0f };
 			at(VposOffset) = technique.vposOffset;
 			at(CameraData) = technique.cameraData;
 			at(SunDir) = technique.sunDir;
@@ -174,9 +169,8 @@ namespace DCLF::Features::Water::WaterScene
 			at(FogNearColor) = { frame.fogNearColor[0], frame.fogNearColor[1], frame.fogNearColor[2], 0.0f };
 			at(FogFarColor) = { frame.fogFarColor[0], frame.fogFarColor[1], frame.fogFarColor[2], 0.0f };
 			at(Ssr) = material.ssr;
-			const auto& uw = frame.unifiedWater;
-			at(Flowmap) = { static_cast<float>(frame.flowmapSize), frame.meshFlowCellOffset[0], frame.meshFlowCellOffset[1], uw.active ? 1.0f : 0.0f };
-			at(UnifiedWaterFlow) = { static_cast<float>(uw.width), static_cast<float>(uw.height), static_cast<float>(uw.offsetX), static_cast<float>(uw.offsetY) };
+			const auto& flow = frame.flow;
+			at(Flow) = { static_cast<float>(flow.width), static_cast<float>(flow.height), static_cast<float>(flow.offsetX), static_cast<float>(flow.offsetY) };
 			return out;
 		}
 

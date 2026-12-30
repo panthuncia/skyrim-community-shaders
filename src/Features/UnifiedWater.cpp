@@ -1,6 +1,6 @@
 #include "UnifiedWater.h"
-#include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "Features/DrawcallLimitFix.h"
+#include "Features/UnifiedWater/WorldFlowMap.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 #include "Utils/FormReload.h"
@@ -81,7 +81,7 @@ namespace
 		return IsShortBranch(bytes[0]) || IsNearConditionalBranch(bytes[0], bytes[1]);
 	}
 
-	/** @brief Disables the vanilla LOD water and flow map paths that Unified Water supersedes. Irreversible, so it must only run once water resources are validated. */
+	/** @brief Disables the vanilla LOD water path that Unified Water supersedes. Irreversible, so it must only run once water resources are validated. */
 	bool DisableVanillaWaterLOD()
 	{
 		// DataLoaded can run more than once, and re-patching a patched branch no longer matches either encoding
@@ -102,10 +102,6 @@ namespace
 		PatchBranchToUnconditional(attachedMeshAddLoop, "attached mesh add loop");
 		PatchBranchToUnconditional(lodWaterAddLoop, "LOD water add loop");
 
-		// Patch out the compute shader calls that write to the flow map in Main::RenderWaterEffects
-		REL::safe_fill(REL::RelocationID(35561, 36560).address() + REL::Relocate(0x1B7, 0x1F7), REL::NOP, 5);
-		REL::safe_fill(REL::RelocationID(35561, 36560).address() + REL::Relocate(0x1EA, 0x22A), REL::NOP, 5);
-		REL::safe_fill(REL::RelocationID(35561, 36560).address() + REL::Relocate(0x202, 0x242), REL::NOP, 5);
 		return true;
 	}
 
@@ -213,8 +209,8 @@ void UnifiedWater::DrawDebugSection()
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T(TKEY("regenerate_tooltip"), "Takes effect the next time the game starts."));
 	};
-	if (Util::Button(T(TKEY("regenerate_flowmap"), "Regenerate Flowmap")) && IsWaterDataReady())
-		Flowmap::RemoveSelection();
+	if (Util::Button(T(TKEY("regenerate_flowmap"), "Regenerate Flowmap")))
+		WaterFlowMap::RemoveFile();
 	tooltip();
 
 	if (Util::Button(T(TKEY("regenerate_caches"), "Regenerate Caches")) && IsWaterDataReady()) {
@@ -284,7 +280,6 @@ void UnifiedWater::DataLoaded()
 {
 	if (IsWaterDataReady())
 		return;
-	const SKSE::stl::scope_exit settleFlowmap([this]() noexcept { flowmapSettled = true; });
 
 	auto args = RE::BSModelDB::DBTraits::ArgsType();
 	args.unk8 = false;
@@ -314,15 +309,7 @@ void UnifiedWater::DataLoaded()
 	}
 	auto loadedWaterMesh = RE::NiPointer(waterShape);
 	logger::debug("[Unified Water] Water mesh loaded");
-	const auto identity = CacheIdentity();
-	auto loadedFlowmap = std::make_unique<Flowmap>(identity);
-	const bool flowmapLoaded = loadedFlowmap->LoadOrGenerateFlowmap();
-	if (!flowmapLoaded || !loadedFlowmap->IsValid() || !gFlowMapSourceTex || !gFlowMapSize ||
-		!gDisplacementCellTexCoordOffset || !gDisplacementMeshPos) {
-		fail("Flowmap initialization failed");
-		return;
-	}
-	const bool cachesLoaded = waterCache.Load(identity);
+	const bool cachesLoaded = waterCache.Load(CacheIdentity());
 	waterCache.ShrinkPluginCopies();
 	if (!cachesLoaded) {
 		fail("Water cache initialization failed");
@@ -333,8 +320,6 @@ void UnifiedWater::DataLoaded()
 		return;
 	}
 	waterMesh = std::move(loadedWaterMesh);
-	flowmap = loadedFlowmap.release();
-	SetFlowmapTex();
 	failedLoadedMessage.clear();
 	waterDataReady.store(true, std::memory_order_release);
 }
@@ -365,30 +350,6 @@ uint64_t UnifiedWater::CacheIdentity()
 	return hash.Bytes(Plugin::VERSION.string()).Value();
 }
 
-void UnifiedWater::SetFlowmapTex() const
-{
-	RE::NiPointer<RE::NiSourceTexture> tex;
-	if (!flowmap->TryGetFlowmap(tex))
-		return;
-
-	if (!gFlowMapSourceTex || !gFlowMapSize) {
-		logger::error("[Unified Water] Global pointers not initialized");
-		return;
-	}
-
-	// Earlier frames may still read the flowmap in use, so a regenerated one loads at the next start. ImageSpace's, made at setup, gives
-	// way until the game's data is loaded.
-	const bool setupMap = !flowmapSettled && RenderGraph::Engine::ImageSpace::IsSetupFlowMap(gFlowMapSourceTex->get());
-	if (*gFlowMapSourceTex && *gFlowMapSourceTex != tex && !setupMap) {
-		logger::warn("[Unified Water] [Flowmap] A flowmap is already in use; the new one loads at the next start");
-		return;
-	}
-	*gFlowMapSourceTex = tex;
-	*gFlowMapSize = flowmap->GetWidth();
-
-	logger::debug("[Unified Water] [Flowmap] Texture set");
-}
-
 void UnifiedWater::PostPostLoad()
 {
 	stl::detour_thunk<TES_SetWorldSpace>(REL::RelocationID(13170, 13315));
@@ -405,15 +366,9 @@ void UnifiedWater::PostPostLoad()
 
 	stl::detour_thunk<BGSTerrainNode_UpdateWaterMeshSubVisibility>(Util::VersionedRelocation::ResolveID(31059, 31846, 523588));
 
-	stl::detour_thunk<TESWaterSystem_UpdateDisplacementMeshPosition>(REL::RelocationID(31384, 32175));
-
 	Snapshot::RegisterCapture(&UnifiedWater::Capture);
 
 	gWaterLOD = reinterpret_cast<RE::NiNode**>(REL::RelocationID(516171, 402322).address());
-	gFlowMapSize = reinterpret_cast<int32_t*>(REL::RelocationID(527644, 414596).address());
-	gFlowMapSourceTex = reinterpret_cast<RE::NiPointer<RE::NiSourceTexture>*>(REL::RelocationID(527694, 414616).address());
-	gDisplacementCellTexCoordOffset = reinterpret_cast<float4*>(REL::RelocationID(528184, 415129).address());
-	gDisplacementMeshPos = reinterpret_cast<RE::NiPoint2*>(REL::RelocationID(516235, 402400).address());
 
 	logger::info("[Unified Water] Installed hooks");
 }
@@ -464,11 +419,9 @@ bool UnifiedWater::IsWaterDataReady() const
 	return waterDataReady.load(std::memory_order_acquire);
 }
 
-UnifiedWater::FlowRewrite UnifiedWater::GetFlowRewrite() const
+bool UnifiedWater::InUse() const
 {
-	if (!IsWaterDataReady() || !IsExteriorWorldspaceActive())
-		return {};
-	return { true, flowmap->GetWidth(), flowmap->GetHeight(), flowmap->GetOffsetX(), flowmap->GetOffsetY() };
+	return IsWaterDataReady() && IsExteriorWorldspaceActive();
 }
 
 bool UnifiedWater::IsExteriorWorldspaceActive() const
@@ -716,22 +669,4 @@ void UnifiedWater::BGSTerrainChunk_Detach::thunk(RE::BGSTerrainChunk* block)
 	}
 }
 
-void UnifiedWater::TESWaterSystem_UpdateDisplacementMeshPosition::thunk(RE::TESWaterSystem* waterSystem)
-{
-	func(waterSystem);
-
-	const auto& singleton = globals::features::unifiedWater;
-	if (!singleton.IsWaterDataReady() || !singleton.IsExteriorWorldspaceActive())
-		return;
-
-	const float posX = singleton.gDisplacementMeshPos->x / 4096.0f;
-	const float posY = singleton.gDisplacementMeshPos->y / 4096.0f;
-	const float offsetX = static_cast<float>(singleton.flowmap->GetOffsetX());
-	const float offsetY = static_cast<float>(singleton.flowmap->GetOffsetY());
-	const float height = static_cast<float>(singleton.flowmap->GetHeight());
-
-	// CellTexCoordOffset.xyzw below - applies to displacement water only
-	// Previously the values were calculated relative to the 5x5 flow grid
-	*singleton.gDisplacementCellTexCoordOffset = float4(posX + offsetX, height - (posY + offsetY), posX, 1 - posY);
-}
 #undef I18N_KEY_PREFIX

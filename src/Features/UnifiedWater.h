@@ -1,7 +1,6 @@
 ﻿#pragma once
 #include "OverlayFeature.h"
 #include "Snapshot/FrameSnapshot.h"
-#include "UnifiedWater/Flowmap.h"
 #include "UnifiedWater/WaterCache.h"
 
 #include <atomic>
@@ -27,17 +26,11 @@ struct UnifiedWater : OverlayFeature
 
 	virtual inline bool HasShaderDefine(RE::BSShader::Type) override { return true; }
 
-	struct FlowRewrite
-	{
-		bool active = false;  // an exterior worldspace is active and the flowmap exists
-		int32_t width = 0;
-		int32_t height = 0;
-		int32_t offsetX = 0;
-		int32_t offsetY = 0;
-	};
+	/** @brief Game thread. Whether its tiles draw the distant water of the current worldspace. */
+	bool InUse() const;
 
-	/** @brief Game thread. DCLF's water port captures it. */
-	FlowRewrite GetFlowRewrite() const;
+	/** @brief Main thread. A hash of the load order and this plugin's version, which the water files on disk are kept under. */
+	static uint64_t CacheIdentity();
 
 	/** @brief Hook that overrides water shader material parameters during water initialization. */
 	struct TESWaterSystem_InitializeWater_SetWaterShaderMaterialParams
@@ -95,16 +88,9 @@ struct UnifiedWater : OverlayFeature
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	/** @brief Hook that updates displacement mesh position for water surface animation. */
-	struct TESWaterSystem_UpdateDisplacementMeshPosition
-	{
-		static void thunk(RE::TESWaterSystem* waterSystem);
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
 	virtual bool HasDebugSection() const override { return true; }
 
-	/** @brief Draws the Debug section (flowmap and water cache regeneration). */
+	/** @brief Draws the Debug section (flow map and water cache regeneration). */
 	virtual void DrawDebugSection() override;
 
 	/** @brief Draws the debug overlay showing water cache build progress. */
@@ -112,7 +98,7 @@ struct UnifiedWater : OverlayFeature
 	/** @brief Returns whether the overlay should be displayed. */
 	virtual bool IsOverlayVisible() const override;
 
-	/** @brief Handles post-data-load initialization including flowmap and cache setup. */
+	/** @brief Handles post-data-load initialization: the water mesh and the caches. */
 	virtual void DataLoaded() override;
 	virtual void FormsUnloading() override;
 	/** @brief Loads the water caches again, or builds them if the plugins changed, and waits for them. */
@@ -129,22 +115,13 @@ struct UnifiedWater : OverlayFeature
 private:
 	std::atomic_bool waterDataReady{ false };
 	RE::NiPointer<RE::BSTriShape> waterMesh;
-	Flowmap* flowmap = nullptr;
 	WaterCache waterCache;
 
 	RE::NiNode** gWaterLOD = nullptr;
-	RE::NiPointer<RE::NiSourceTexture>* gFlowMapSourceTex = nullptr;
-	int32_t* gFlowMapSize = nullptr;
-	float4* gDisplacementCellTexCoordOffset = nullptr;
-	RE::NiPoint2* gDisplacementMeshPos = nullptr;
 
 	std::atomic_bool exteriorWorldspaceActive{ false };
-	bool flowmapSettled = false;  // frames may read the flowmap in the slot. Main thread.
 
-	void SetFlowmapTex() const;
 	/** @brief Returns whether DataLoaded published validated water resources for hooks and shaders. */
 	bool IsWaterDataReady() const;
 	bool IsExteriorWorldspaceActive() const;
-	/** @brief Main thread. A hash of the load order and this plugin's version, which the caches on disk are kept under. */
-	static uint64_t CacheIdentity();
 };

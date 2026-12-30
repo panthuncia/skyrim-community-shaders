@@ -7,7 +7,6 @@
 #include "Features/LinearLighting.h"
 #include "Globals.h"
 #include "ShaderCache.h"
-#include "State.h"
 #include "Utils/Game.h"
 
 #include <DirectXMath.h>
@@ -212,46 +211,27 @@ namespace DCLF::Features::Water::Port
 	ObjectRow EvaluateObject(const ObjectInputs& a_object, std::uint32_t a_descriptor, const FrameInputs& a_frame)
 	{
 		ObjectRow out;
-		out.cellX = a_object.cellX;
-		out.cellY = a_object.cellY;
-		out.flowX = a_object.flowX;
-		out.flowY = a_object.flowY;
-
-		std::int32_t flowmapSize = a_frame.flowmapSize;
-		std::array<float, 2> meshFlowCellOffset = a_frame.meshFlowCellOffset;
-		const auto& uw = a_frame.unifiedWater;
-		if (uw.active) {
-			flowmapSize = uw.width;
-			meshFlowCellOffset[0] = static_cast<float>(uw.height);
-			meshFlowCellOffset[1] = 1.0f - a_object.localScale;
-			std::int32_t x = 0, y = 0;
-			Util::WorldToCell(a_object.world.translate, x, y);
-			out.flowX = x + uw.offsetX;
-			out.flowY = y + uw.offsetY + uw.width - uw.height;
-			out.cellX = x;
-			out.cellY = y;
-		}
-
-		if (a_object.waterFlags & kWaterFlagVertexColors)
+		// Without a map every cell is the one cell of an empty one, and the shader finds no flow in it.
+		const auto& flow = a_frame.flow;
+		const auto width = static_cast<float>(std::max(flow.width, 1)), height = static_cast<float>(std::max(flow.height, 1));
+		const auto offsetX = static_cast<float>(flow.offsetX), offsetY = static_cast<float>(flow.offsetY);
+		if (a_object.waterFlags & kWaterFlagFlowmap)
+			out.objectUV = { width, height, flow ? a_object.localScale : 1.0f, 0.0f };
+		else if (a_object.waterFlags & kWaterFlagVertexColors)
 			out.objectUV[0] = 1.0f;
-		else if (a_object.waterFlags & kWaterFlagFlowmap)
-			out.objectUV = { static_cast<float>(flowmapSize), meshFlowCellOffset[0], 1.0f - meshFlowCellOffset[1], 0.0f };
+		out.objectUV[3] = a_frame.unifiedWater ? 1.0f : 0.0f;
 
-		// The displacement mesh (Wading) reads the frame's global instead.
-		if (a_descriptor & Flag::kFlowmap) {
-			if (a_descriptor & Flag::kWading)
-				out.cellTexCoordOffset = a_frame.displacementOffset;
-			else
-				out.cellTexCoordOffset = { static_cast<float>(out.flowX), static_cast<float>((flowmapSize - out.flowY) - 1), static_cast<float>(out.cellX),
-					static_cast<float>(-out.cellY) };
+		if (a_descriptor & Flag::kWading) {
+			const auto [x, y] = a_frame.displacementCell;
+			if (a_descriptor & Flag::kFlowmap)
+				out.cellTexCoordOffset = { x + offsetX, height - (y + offsetY), x, 1.0f - y };
+		} else if (a_descriptor & Flag::kFlowmap) {
+			std::int32_t cellX = 0, cellY = 0;
+			Util::WorldToCell(a_object.world.translate, cellX, cellY);
+			const auto x = static_cast<float>(cellX), y = static_cast<float>(cellY);
+			out.cellTexCoordOffset = { x + offsetX, height - (y + offsetY) - 1.0f, x, -y };
 		}
 		return out;
-	}
-
-	std::uint32_t ExtraShaderDescriptor(std::uint32_t a_engine, const FrameInputs& a_frame)
-	{
-		constexpr auto atlas = static_cast<std::uint32_t>(State::ExtraShaderDescriptors::WaterFlowmapAtlas);
-		return (a_engine & ~atlas) | (a_frame.unifiedWater.active ? atlas : 0u);
 	}
 
 	GeometryRows EvaluateGeometry(const ObjectInputs& a_object, const FrameInputs& a_frame)

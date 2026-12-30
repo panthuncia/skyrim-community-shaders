@@ -191,12 +191,8 @@ namespace DCLF::Features::Water::Trace
 		/** @brief Game thread. */
 		std::string FlowText()
 		{
-			const auto offset = Port::Address::kFlowmapSource.Get();
-			const auto* source = offset ? reinterpret_cast<const RE::NiPointer<RE::NiSourceTexture>*>(REL::Module::get().base() + offset)->get() : nullptr;
 			const auto& unifiedWater = globals::features::unifiedWater;
-			const auto rewrite = unifiedWater.GetFlowRewrite();
-			return fmt::format("Flow map: {}{}. Unified Water: {}, its flow map {} ({}x{}).", NameOf(source), source && !source->rendererTexture ? " (no GPU texture)" : "",
-				unifiedWater.loaded ? "loaded" : "not loaded", rewrite.active ? "in use" : "not in use here", rewrite.width, rewrite.height);
+			return fmt::format("Unified Water: {}{}.", unifiedWater.loaded ? "loaded" : "not loaded", unifiedWater.InUse() ? ", in use here" : "");
 		}
 
 		struct Run

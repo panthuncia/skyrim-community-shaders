@@ -44,8 +44,7 @@ namespace DCLF::Features::Water::WaterScene
 	inline constexpr std::uint32_t kWaterFlagLod = 0x2;  // vanilla LOD water, technique 9
 	/** @brief kUnderwater: GetRenderPasses copies the camera's state into it, so the record never keeps it. */
 	inline constexpr std::uint32_t kWaterFlagUnderwater = 0x20;
-	inline constexpr std::size_t kValuePlane = 0;    // 4 floats: the property's plane (+0xA0), normal and constant
-	inline constexpr std::size_t kValueOffsets = 4;  // 4 ints as float bits: cellX, cellY, flowX, flowY (+0x90..+0x9C)
+	inline constexpr std::size_t kValuePlane = 0;  // 4 floats: the property's plane (+0xA0), normal and constant
 
 	// BSWaterShaderMaterial's textures, and the slots SetupMaterial (SE 100604) binds them to.
 	inline constexpr std::uint16_t kMaterialStaticReflection = 0x38;  // t3, unless the material's +0x17D byte picks the global cube
@@ -55,20 +54,19 @@ namespace DCLF::Features::Water::WaterScene
 	inline constexpr std::uint16_t kMaterialFlowNormals = 0x58;       // t9, with the Flowmap bit
 	inline constexpr std::uint16_t kMaterialTextureFields[] = { kMaterialStaticReflection, kMaterialNormal1, kMaterialNormal2, kMaterialNormal3, kMaterialFlowNormals };
 
-	/** @brief What SetupGeometry reads of the property. The shader applies the frame's flowmap values and Unified Water's rewrite. */
+	/** @brief What SetupGeometry reads of the property. The shader computes the flow map's values from the placement. */
 	struct WaterObjectRow
 	{
-		std::int32_t cellX = 0, cellY = 0, flowX = 0, flowY = 0;  // as the property holds them
 		std::array<float, 4> plane{};
 		std::uint32_t waterFlags = 0;  // +0x88 without kUnderwater
 		std::uint32_t padding[3]{};
 	};
-	static_assert(sizeof(WaterObjectRow) == 48);
+	static_assert(sizeof(WaterObjectRow) == 32);
 
 	/** @brief Water.hlsl's kDCLFWaterFrame* places. */
 	enum class FrameRowEntry : std::uint32_t
 	{
-		Frame,             // x the framebuffer range, y the reflection timer at the render's game time, z 1 in an interior
+		Frame,             // x the framebuffer range, y the reflection timer at the render's game time, z 1 in an interior, w 1 with Unified Water
 		VposOffset,        // PS b0 c0, as with the Depth bit
 		CameraData,        // PS b0 c2
 		SunDir,            // PS b0 c3
@@ -78,8 +76,7 @@ namespace DCLF::Features::Water::WaterScene
 		FogNearColor,      // rgb
 		FogFarColor,       // rgb
 		Ssr,               // SSRParams.xy, SSRParams2.x
-		Flowmap,           // the flowmap size and the mesh flow cell offset as the engine holds them, w Unified Water's rewrite on
-		UnifiedWaterFlow,  // Unified Water's flowmap width, height and offsets
+		Flow,              // WaterFlowMap::Grid
 		Count
 	};
 	inline constexpr std::uint32_t kFrameRows = static_cast<std::uint32_t>(FrameRowEntry::Count);

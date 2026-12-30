@@ -7,6 +7,7 @@
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPasses.h"
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Features/UnifiedWater/WorldFlowMap.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "Snapshot/FrameSnapshot.h"
 
@@ -28,11 +29,8 @@ namespace DCLF::Features::Water::Port
 		inline constexpr Engine::Offset kSsrIntensity{ { 391666 }, { 513715 } };        // float: SSRParams.x while SSR is on
 		inline constexpr Engine::Offset kSsrBlur{ { 391669 }, { 513717 } };             // float: SSRParams.y
 		inline constexpr Engine::Offset kSsrPerturbation{ { 391672 }, { 513719 } };     // float: SSRParams2.x
-		inline constexpr Engine::Offset kFlowmapSource{ { 414616 }, { 527694 } };       // NiPointer<NiSourceTexture>: SetupGeometry binds its view at t8
 		inline constexpr Engine::Offset kWhiteTexture{ { 411503 }, { 525021 } };        // NiSourceTexture*: a normal map slot without a texture
-		inline constexpr Engine::Offset kFlowmapSize{ { 414596 }, { 527644 } };         // std::int32_t (Unified Water's gFlowMapSize)
-		inline constexpr Engine::Offset kMeshFlowCellOffset{ { 415109 }, { 528164 } };  // float[2] (Unified Water's gDisplacementMeshFlowCellOffset)
-		inline constexpr Engine::Offset kDisplacementOffset{ { 415129 }, { 528184 } };  // float[4] (Unified Water's gDisplacementCellTexCoordOffset)
+		inline constexpr Engine::Offset kDisplacementMesh{ { 402400 }, { 516235 } };    // float[2]: the wading surface's place in the world
 		inline constexpr Engine::Offset kCameraUnderwater{ { 415111 }, { 528166 } };    // bool: TESWaterSystem::SetUnderwaterVariables writes it
 		inline constexpr Engine::Offset kWaterEnabled{ { 391120 }, { 513342 } };        // bool: TESWaterSystem::Enable writes it
 		inline constexpr Engine::Offset kLocalMapPasses{ { 414746 }, { 527793 } };      // bool: GetRenderPasses takes the local map's path
@@ -72,10 +70,7 @@ namespace DCLF::Features::Water::Port
 		bool hasFog = false;
 		std::array<float, 3> fogNearColor{}, fogFarColor{};  // the default colour without a fog property
 		float fogNear = 0.0f, fogFar = 0.0f, fogPower = 0.0f, fogClamp = 0.0f;
-		// As the engine holds them. Unified Water rewrites the first two per draw (unifiedWater below).
-		std::int32_t flowmapSize = 0;
-		std::array<float, 2> meshFlowCellOffset{};
-		std::array<float, 4> displacementOffset{};
+		std::array<float, 2> displacementCell{};  // the wading surface's place in the world, in cells
 		// BGSTerrainManager's "WaterLOD" node, above vanilla LOD water and Unified Water's tiles.
 		const RE::NiAVObject* waterLodRoot = nullptr;
 		// For ReflectPlane.w.
@@ -85,13 +80,10 @@ namespace DCLF::Features::Water::Port
 		bool localMapPasses = false;
 		bool rawWater = false;
 		bool linearLighting = false;  // Linear Lighting converts the colours
-		struct Flowmap
-		{
-			bool active = false;  // Unified Water rewrites the draw's flowmap values (UnifiedWater::GetFlowRewrite)
-			std::int32_t width = 0, height = 0, offsetX = 0, offsetY = 0;
-			bool operator==(const Flowmap&) const = default;
-		} unifiedWater;
-		bool cubemapFixInterior = false;  // the cubemap fix's interior test: TES's interior cell or the player's cell
+		// The world's flow map. No cells in an interior, or before the map is made.
+		WaterFlowMap::Grid flow;
+		bool unifiedWater = false;        // Unified Water draws the distant water of this worldspace
+		bool inInterior = false;          // TES's interior cell or the player's cell. The cubemap fix tests it
 		bool mapMenuOpen = false;         // the cubemap fix leaves the map menu alone
 		bool operator==(const FrameInputs&) const = default;
 	};
@@ -101,10 +93,9 @@ namespace DCLF::Features::Water::Port
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::WaterPort;
 		FrameInputs inputs;
-		// Held while a render reads their views.
-		Snapshot::EngineRef white, flowMap;
+		// Held while a render reads its view.
+		Snapshot::EngineRef white;
 		ID3D11ShaderResourceView* whiteView = nullptr;
-		ID3D11ShaderResourceView* flowMapView = nullptr;  // t8 of a Flowmap draw. Unified Water makes it its world flow map.
 		bool operator==(const GameBlock&) const = default;
 	};
 
@@ -148,7 +139,6 @@ namespace DCLF::Features::Water::Port
 	{
 		std::uint32_t waterFlags = 0;                             // BSWaterShaderProperty +0x88
 		std::uint32_t stencilBit = 0;                             // +0x8C: the water type's stencil bit (2..0x80)
-		std::int32_t cellX = 0, cellY = 0, flowX = 0, flowY = 0;  // +0x90..+0x9C as the property holds them
 		std::array<float, 4> plane{};                             // +0xA0: normal and constant
 		RE::NiTransform world;
 		float localScale = 1.0f;
@@ -156,21 +146,13 @@ namespace DCLF::Features::Water::Port
 	};
 	ObjectInputs CaptureObject(const RE::BSWaterShaderProperty& a_property, const RE::BSGeometry& a_geometry);
 
-	/** @brief ObjectUV and CellTexCoordOffset (VS b2 c12, c13), after Unified Water's rewrite. */
+	/** @brief ObjectUV and CellTexCoordOffset (VS b2 c12, c13). */
 	struct ObjectRow
 	{
-		Row objectUV{};
-		Row cellTexCoordOffset{};           // written only with the Flowmap bit; the displacement mesh's (Wading) is the frame's
-		std::int32_t flowX = 0, flowY = 0;  // what the property holds after Unified Water's hook
-		std::int32_t cellX = 0, cellY = 0;
+		Row objectUV{};            // with a flow map its size in cells and the shape's scale, else x 1 with vertex colours. w 1 with Unified Water
+		Row cellTexCoordOffset{};  // written only with the Flowmap bit: the cell's place in the flow map, then in the world
 	};
 	ObjectRow EvaluateObject(const ObjectInputs& a_object, std::uint32_t a_descriptor, const FrameInputs& a_frame);
-
-	/**
-	 * @brief CS's extra descriptor for a water draw, with WaterFlowmapAtlas set exactly when Unified Water rewrites its flowmap values. The
-	 * bit in CS's own state is the last engine water draw's.
-	 */
-	std::uint32_t ExtraShaderDescriptor(std::uint32_t a_engine, const FrameInputs& a_frame);
 
 	/** @brief SetupGeometry's object-by-frame rows. */
 	struct GeometryRows

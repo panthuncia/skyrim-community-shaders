@@ -353,7 +353,6 @@ public:
 		ProjectedTextureIsSRGB = 1 << 12,
 		Forward = 1 << 13,  ///< DCLF draw of the engine's blended pass, whose second target takes the color
 		IsSecunda = 1 << 14,
-		WaterFlowmapAtlas = 1 << 15,  ///< Water draw whose ObjectUV and CellTexCoordOffset hold Unified Water flowmap atlas values
 		HairNormalFlow = 1 << 16,     ///< Hair normal map holds the normal xy in RG and the flow xy in BA (HairSpecular)
 	};
 

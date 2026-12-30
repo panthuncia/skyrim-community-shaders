@@ -23,7 +23,6 @@
 #include "SceneRenderer/Shading/MaterialPortFrame.h"
 
 #include <algorithm>
-#include <bit>
 #include <cstring>
 #include <string_view>
 
@@ -114,10 +113,6 @@ namespace DCLF::Features::Water::WaterScene
 			values[kValuePlane + 1] = water.plane.normal.y;
 			values[kValuePlane + 2] = water.plane.normal.z;
 			values[kValuePlane + 3] = water.plane.constant;
-			values[kValueOffsets + 0] = std::bit_cast<float>(water.cellX);
-			values[kValueOffsets + 1] = std::bit_cast<float>(water.cellY);
-			values[kValueOffsets + 2] = std::bit_cast<float>(water.flowX);
-			values[kValueOffsets + 3] = std::bit_cast<float>(water.flowY);
 		}
 
 		void DeriveWater(Api::MaterialPortDerivation& a_derivation)
@@ -198,10 +193,8 @@ namespace DCLF::Features::Water::WaterScene
 			if ((pass & Port::Flag::kRefractions) || Port::TechniqueOf(pass) != Port::kTechniqueLod)
 				a_port.SetSamplerModes(1, 0, kBilinear);
 			const bool flowmap = (pass & Port::Flag::kFlowmap) != 0;
-			if (flowmap) {
-				a_port.SetSamplerModes(8, kWrap, 0);
+			if (flowmap)
 				bindNormal(9, kMaterialFlowNormals);
-			}
 			bindNormal(4, kMaterialNormal1);
 			// A flowmap without BlendNormals binds only t4 for the surface, underwater and LOD techniques.
 			const std::uint32_t technique = Port::TechniqueOf(pass);
@@ -247,7 +240,7 @@ namespace DCLF::Features::Water::WaterScene
 		}
 
 		/**
-		 * @brief The engine's water setup writes a shape's plane, offsets and flags into its property inline: TESWaterSystem::AddWater, then the cell
+		 * @brief The engine's water setup writes a shape's plane and flags into its property inline: TESWaterSystem::AddWater, then the cell
 		 * attach's flowmap setup. A cell's water is attached and captured before both, so without this the record would keep a zero plane and the
 		 * old flags for as long as the cell stays loaded.
 		 */

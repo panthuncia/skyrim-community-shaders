@@ -90,7 +90,6 @@ namespace Permutation
 		static const uint Forward = (1 << 13);  // DCLF: a draw of the engine's blended pass
 		static const uint IsSecunda = (1 << 14);
 		static const uint ProjectedTextureIsSRGB = (1 << 12);
-		static const uint WaterFlowmapAtlas = (1 << 15);
 		static const uint HairNormalFlow = (1 << 16);
 	}
 

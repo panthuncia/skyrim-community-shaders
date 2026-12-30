@@ -27,6 +27,7 @@
 #include "Utils/Zones.h"
 
 #include "EnginePorts/Pipeline/Descriptions.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LightLimitFix.h"
@@ -37,6 +38,7 @@
 #include "Utils/Logging.h"
 #include "Utils/ShaderDescriptor.h"
 
+#include <Render/Runtime/NullViews.h>
 #include <ankerl/unordered_dense.h>
 
 #include <algorithm>
@@ -56,6 +58,8 @@ namespace DCLF::Features::Water::Native
 
 		// BSWaterShaderMaterial's texture fields, and the byte that picks the global cube.
 		constexpr std::size_t kStaticCube = 0x38, kNormal1 = 0x40, kNormal2 = 0x48, kNormal3 = 0x50, kFlowNormals = 0x58, kGlobalCubeByte = 0x17D;
+
+		constexpr std::uint32_t kFlowMapSlot = 8;
 
 		template <std::size_t N>
 		void PutRows(const std::array<Port::Row, N>& a_rows, float (*a_out)[4])
@@ -244,7 +248,7 @@ namespace DCLF::Features::Water::Native
 				const void* cube = Engine::At<const void*>(a_material, kStaticCube);
 				auto* view = !Engine::At<std::uint8_t>(a_material, kGlobalCubeByte) && cube ? Family::ViewOf(cube) : Unwrap(reflections);
 				// The cubemap fix leaves kREFLECTIONS unbound in interiors, outside the map menu.
-				if (a_frame.port.cubemapFixInterior && !a_frame.port.mapMenuOpen && view == Unwrap(reflections))
+				if (a_frame.port.inInterior && !a_frame.port.mapMenuOpen && view == Unwrap(reflections))
 					view = nullptr;
 				bind(3, view, 0, 1);
 			}
@@ -263,8 +267,6 @@ namespace DCLF::Features::Water::Native
 				bind(7, REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV), 0, 0);
 			const bool flowmap = (a_descriptor & Port::Flag::kFlowmap) != 0;
 			if (flowmap) {
-				if (a_frame.game->flowMapView)
-					bind(8, a_frame.game->flowMapView, 3, 0);
 				normal(9, kFlowNormals);
 				normal(4, kNormal1);
 			}
@@ -379,11 +381,11 @@ namespace DCLF::Features::Water::Native
 			PutRows(rows.psGeometry, c.psGeometry);
 			a_frame.StrictLights(a_object.room, a_draw.latch.strictLights);
 			std::memcpy(a_draw.latch.directionalShadow, a_frame.inputs.directionalShadow, Family::LitHeaders::kDirectionalShadowBytes);
-			// CS's permutation block, as its BeginTechnique hook sets it. The shaders read the extra descriptor's InWorld and WaterFlowmapAtlas bits.
+			// CS's permutation block, as its BeginTechnique hook sets it. The shaders read the extra descriptor's InWorld bit.
 			const auto& permutation = globals::state->permutationData;
 			c.descriptors[0] = descriptor;
 			c.descriptors[1] = Util::ShaderDescriptor::UploadedPixelDescriptor(descriptor, pixelDescriptor, State::GetRuntimePixelBits(a_shader));
-			c.descriptors[2] = Port::ExtraShaderDescriptor(permutation.ExtraShaderDescriptor, frame);
+			c.descriptors[2] = permutation.ExtraShaderDescriptor;
 			c.descriptors[3] = permutation.ExtraFeatureDescriptor;
 			c.physSky = a_frame.inputs.physSky;
 
@@ -398,6 +400,12 @@ namespace DCLF::Features::Water::Native
 			for (std::uint32_t t = 0; t < kMaterialSlots; ++t)
 				if (const auto bound = Family::BindSlot(slots[t].view, MaterialKind(t), t, slots[t].address, slots[t].filter, read, c, a_owners, a_why); bound != Drawn)
 					return bound;
+			// t8 is a buffer, null for a draw that finds no flow.
+			auto& flowMap = c.textures[kFlowMapSlot];
+			if (!(descriptor & Port::Flag::kFlowmap) || !frame.flow)
+				flowMap = GpuTextures::Get().NullIndex(org::runtime::NullViewKind::StructuredBuffer);
+			else if (!read(WaterFlowMap::kId, flowMap, a_why))
+				return Failed;
 			a_draw.viewport = Family::LatchViewport(a_modes.depthBias);
 			return Drawn;
 		}

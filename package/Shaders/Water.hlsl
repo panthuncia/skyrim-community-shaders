@@ -98,7 +98,7 @@ struct WaterOrgDraw
 {
 	float4 VSTechnique[1];  // VS b0: QPosAdjust
 	float4 VSMaterial[6];   // VS b1: VSFogParam, VSFogNearColor, VSFogFarColor, NormalsScroll0, NormalsScroll1, NormalsScale
-	float4 VSGeometry[14];  // VS b2: World, PreviousWorld, WorldViewProj (rows), ObjectUV, CellTexCoordOffset
+	float4 VSGeometry[14];  // VS b2: World, PreviousWorld, WorldViewProj (rows), ObjectUV (w 1 with Unified Water), CellTexCoordOffset
 	float4 PSTechnique[5];  // PS b0
 	float4 PSMaterial[14];  // PS b1
 	float4 PSGeometry[22];  // PS b2: TextureProj (its columns), ReflectPlane, ProjData, LightPos[8], LightColor[8]
@@ -201,7 +201,6 @@ void WaterOrgPermutation()
 // WaterScene::WaterObjectRow.
 struct DCLFWaterObject
 {
-	int4 Offsets;  // cellX, cellY, flowX, flowY
 	float4 Plane;  // world space, normal and constant
 	uint WaterFlags;
 	uint3 Padding;
@@ -209,7 +208,7 @@ struct DCLFWaterObject
 
 static const uint kDCLFWaterFrameRegister = 59;          // Mirrors WaterScene::kFrameRowRegister
 static const uint kDCLFWaterObjectsRegister = 42;        // Mirrors kObjectRowsRegister
-static const uint kDCLFWaterFrameRow = 0;                // Mirrors FrameRowEntry::Frame. x is the framebuffer range, y the reflection timer at the render's game time, z 1 in an interior, else 0
+static const uint kDCLFWaterFrameRow = 0;                // Mirrors FrameRowEntry::Frame. x is the framebuffer range, y the reflection timer at the render's game time, z 1 in an interior, w 1 with Unified Water
 static const uint kDCLFWaterFrameVposOffset = 1;         // Mirrors FrameRowEntry::VposOffset
 static const uint kDCLFWaterFrameCameraData = 2;         // Mirrors FrameRowEntry::CameraData
 static const uint kDCLFWaterFrameSunDir = 3;             // Mirrors FrameRowEntry::SunDir
@@ -219,8 +218,7 @@ static const uint kDCLFWaterFrameFog = 6;                // Mirrors FrameRowEntr
 static const uint kDCLFWaterFrameFogNearColor = 7;       // Mirrors FrameRowEntry::FogNearColor
 static const uint kDCLFWaterFrameFogFarColor = 8;        // Mirrors FrameRowEntry::FogFarColor
 static const uint kDCLFWaterFrameSsr = 9;                // Mirrors FrameRowEntry::Ssr
-static const uint kDCLFWaterFrameFlowmap = 10;           // Mirrors FrameRowEntry::Flowmap
-static const uint kDCLFWaterFrameUnifiedWaterFlow = 11;  // Mirrors FrameRowEntry::UnifiedWaterFlow
+static const uint kDCLFWaterFrameFlow = 10;              // Mirrors FrameRowEntry::Flow. The flow map's width, height and offsets in cells
 static const uint kDCLFWaterFlagVertexColors = 0x100;  // Mirrors Port::kWaterFlagVertexColors
 static const uint kDCLFWaterFlagFlowmap = 0x8000;      // Mirrors Port::kWaterFlagFlowmap
 // The material reads the global reflection cube, the frame's kREFLECTIONS at GlobalCubeMapTex.
@@ -252,40 +250,27 @@ float4x4 DCLFWaterWorld(uint a_object, float3 a_eye)
 
 float4 DCLFWaterPosAdjust() { return float4(FrameBuffer::CameraPosAdjust.xyz, DCLFWaterFrameRow(kDCLFWaterFrameRow).x); }
 
-/**
- * As Port::EvaluateObject after Unified Water's rewrite. Unified Water's local scale is the placement's world scale here, because its tiles
- * hang under the LOD water root without a scale of their own.
- */
+/** As Port::EvaluateObject. The scale is the placement's world scale: Unified Water's tiles hang under a root without a scale of its own. */
 void DCLFWaterObjectValues(uint a_object, uint a_descriptor, out float3 a_objectUV, out float4 a_cellTexCoordOffset)
 {
-	const DCLFWaterObject object = DCLFWaterObjectOf(a_object);
-	const float4 flowmap = DCLFWaterFrameRow(kDCLFWaterFrameFlowmap);
-	float flowmapSize = flowmap.x;
-	float2 meshFlowCellOffset = flowmap.yz;
-	int2 cell = object.Offsets.xy;
-	int2 flow = object.Offsets.zw;
-	if (flowmap.w != 0) {
-		const float4 unified = DCLFWaterFrameRow(kDCLFWaterFrameUnifiedWaterFlow);  // width, height, offsets
-		const DCLFPlacement placement = DCLFPlacements[a_object];
-		const float scale = length(float3(placement.World[0].x, placement.World[1].x, placement.World[2].x));
-		flowmapSize = unified.x;
-		meshFlowCellOffset = float2(unified.y, 1.0 - scale);
-		cell = int2(floor(float2(placement.World[0].w, placement.World[1].w) / 4096.0));
-		flow = int2(cell.x + int(unified.z), cell.y + int(unified.w) + int(unified.x) - int(unified.y));
-	}
+	const float4 flow = DCLFWaterFrameRow(kDCLFWaterFrameFlow);
+	const float2 size = max(flow.xy, 1.0);
+	const DCLFPlacement placement = DCLFPlacements[a_object];
+	const uint flags = DCLFWaterObjectOf(a_object).WaterFlags;
 	a_objectUV = 0;
-	if (object.WaterFlags & kDCLFWaterFlagVertexColors)
+	if (flags & kDCLFWaterFlagFlowmap)
+		a_objectUV = float3(size, flow.x != 0 ? length(float3(placement.World[0].x, placement.World[1].x, placement.World[2].x)) : 1.0);
+	else if (flags & kDCLFWaterFlagVertexColors)
 		a_objectUV.x = 1;
-	else if (object.WaterFlags & kDCLFWaterFlagFlowmap)
-		a_objectUV = float3(flowmapSize, meshFlowCellOffset.x, 1.0 - meshFlowCellOffset.y);
 	a_cellTexCoordOffset = 0;
-	if (a_descriptor & kDCLFWaterDescriptorFlowmap)
-		a_cellTexCoordOffset = float4(flow.x, (flowmapSize - flow.y) - 1, cell.x, -cell.y);
+	if (a_descriptor & kDCLFWaterDescriptorFlowmap) {
+		const float2 cell = floor(float2(placement.World[0].w, placement.World[1].w) / 4096.0);
+		a_cellTexCoordOffset = float4(cell.x + flow.z, size.y - (cell.y + flow.w) - 1.0, cell.x, -cell.y);
+	}
 }
 
 #		if defined(DCLF_PULLED)
-// Interior and WaterFlowmapAtlas are frame values, not a pipeline's: the engine sets Interior for the surface technique alone, and the frame
-// row's flowmap w says whether Unified Water rewrites ObjectUV.
+// Interior is a frame value, not a pipeline's: the engine sets it for the surface technique alone.
 void DCLFWaterPermutation()
 {
 	Permutation::VertexShaderDescriptor = DCLFPermutationVertexDescriptor();
@@ -294,8 +279,7 @@ void DCLFWaterPermutation()
 	if (DCLFWaterFrameRow(kDCLFWaterFrameRow).z != 0)
 		Permutation::PixelShaderDescriptor |= Permutation::WaterFlags::Interior;
 #			endif
-	const uint atlas = DCLFWaterFrameRow(kDCLFWaterFrameFlowmap).w != 0 ? Permutation::ExtraFlags::WaterFlowmapAtlas : 0;
-	Permutation::ExtraShaderDescriptor = (DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 8) & ~Permutation::ExtraFlags::WaterFlowmapAtlas) | atlas;
+	Permutation::ExtraShaderDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 8);
 	Permutation::ExtraFeatureDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 12);
 }
 
@@ -315,26 +299,14 @@ DeviceRef DCLFWaterSequence(uint a_instance)
 #		endif
 #	endif
 
-// UNIFIED_WATER only means the feature is loaded. WaterFlowmapAtlas is set per draw once its ObjectUV and
-// CellTexCoordOffset hold flowmap atlas values, so interior water and draws before the atlas loads keep vanilla UVs.
-#	if defined(UNIFIED_WATER) && defined(DCLF_PULLED_ROWS)
-// Not a static: main assigns the permutation block after static initializers run.
-#		define useFlowmapAtlas ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::WaterFlowmapAtlas) != 0)
-#	elif defined(UNIFIED_WATER)
-static const bool useFlowmapAtlas = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::WaterFlowmapAtlas) != 0;
-#	else
-static const bool useFlowmapAtlas = false;
-#	endif
-
-#	if defined(VC)
-// Vertex-coloured streams keep native distance blending and per-vertex fog.
+// Whether Unified Water draws the distant water here: its tiles and the engine's meet at cell edges, so both must blend distance and fog alike.
+// UNIFIED_WATER only means the feature is loaded. Vertex-coloured streams keep the engine's distance blending and per-vertex fog.
+#	if defined(VC) || !defined(UNIFIED_WATER)
 static const bool useUnifiedSurface = false;
-#	elif defined(UNIFIED_WATER) && defined(DCLF_PULLED_ROWS)
-// Native and replacement tiles meet at cell edges and must share distance and fog interpolation.
-#		define useUnifiedSurface useFlowmapAtlas
+#	elif defined(CS_ORG_BINDLESS)
+static const bool useUnifiedSurface = WaterDraw.VSGeometry[12].w != 0;
 #	else
-// Native and replacement tiles meet at cell edges and must share distance and fog interpolation.
-static const bool useUnifiedSurface = useFlowmapAtlas;
+#		define useUnifiedSurface (DCLFWaterFrameRow(kDCLFWaterFrameRow).w != 0)
 #	endif
 
 #	if defined(VSHADER)
@@ -537,7 +509,7 @@ VS_OUTPUT WaterVertex(VS_INPUT input)
 	float2 scrollAdjust2 = posAdjust / NormalsScale.yy;
 	float2 scrollAdjust3 = posAdjust / NormalsScale.zz;
 
-#				if defined(UNIFIED_WATER) && defined(NORMAL_TEXCOORD)
+#				if defined(NORMAL_TEXCOORD)
 	float2 cellShift = float2(floor(ObjectUV.z * 0.5), floor((ObjectUV.z - 1.0) * 0.5));
 	float2 scaledUV = input.TexCoord0.xy * ObjectUV.z - cellShift;
 #				endif
@@ -579,33 +551,14 @@ VS_OUTPUT WaterVertex(VS_INPUT input)
 #					if !defined(NORMAL_TEXCOORD)
 	vsout.TexCoord3 = 0.0;
 #					elif defined(WADING)
-#						if defined(UNIFIED_WATER)
-	if (useFlowmapAtlas) {
-		float2 wadingUV = (input.TexCoord0.xy - 0.5f) * 0.5f;
-		vsout.TexCoord2.zw = (CellTexCoordOffset.xy + wadingUV) / ObjectUV.xy;
-		vsout.TexCoord3.xy = CellTexCoordOffset.zw + wadingUV;
-	} else
-#						endif
-	{
-		vsout.TexCoord2.zw = ((-0.5 + input.TexCoord0.xy) * 0.1 + CellTexCoordOffset.xy) +
-		                     float2(CellTexCoordOffset.z, -CellTexCoordOffset.w + ObjectUV.x) / ObjectUV.xx;
-		vsout.TexCoord3.xy = -0.25 + (input.TexCoord0.xy * 0.5 + ObjectUV.yz);
-	}
+	float2 wadingUV = (input.TexCoord0.xy - 0.5) * 0.5;
+	vsout.TexCoord2.zw = (CellTexCoordOffset.xy + wadingUV) / ObjectUV.xy;
+	vsout.TexCoord3.xy = CellTexCoordOffset.zw + wadingUV;
 	vsout.TexCoord3.zw = input.TexCoord0.xy;
 #					elif (defined(REFRACTIONS) || NUM_SPECULAR_LIGHTS == 0 || defined(BLEND_NORMALS))
-#						if defined(UNIFIED_WATER)
-	if (useFlowmapAtlas) {
-		float2 dims = float2(ObjectUV.x, ObjectUV.y);
-		vsout.TexCoord2.zw = (CellTexCoordOffset.xy + scaledUV) / dims;
-		vsout.TexCoord3.xy = CellTexCoordOffset.zw + scaledUV;
-		vsout.TexCoord3.zw = scaledUV;
-	} else
-#						endif
-	{
-		vsout.TexCoord2.zw = (CellTexCoordOffset.xy + input.TexCoord0.xy) / ObjectUV.xx;
-		vsout.TexCoord3.xy = CellTexCoordOffset.zw + input.TexCoord0.xy;
-		vsout.TexCoord3.zw = input.TexCoord0.xy;
-	}
+	vsout.TexCoord2.zw = (CellTexCoordOffset.xy + scaledUV) / ObjectUV.xy;
+	vsout.TexCoord3.xy = CellTexCoordOffset.zw + scaledUV;
+	vsout.TexCoord3.zw = scaledUV;
 #					endif
 	vsout.TexCoord4 = ObjectUV.xy;
 #				else
@@ -732,7 +685,6 @@ static SamplerState Normals01Sampler = SamplerDescriptorHeap[WaterDraw.Samplers[
 static SamplerState Normals02Sampler = SamplerDescriptorHeap[WaterDraw.Samplers[1].y];
 static SamplerState Normals03Sampler = SamplerDescriptorHeap[WaterDraw.Samplers[1].z];
 static SamplerState DepthSampler = SamplerDescriptorHeap[WaterDraw.Samplers[1].w];
-static SamplerState FlowMapSampler = SamplerDescriptorHeap[WaterDraw.Samplers[2].x];
 static SamplerState FlowMapNormalsSampler = SamplerDescriptorHeap[WaterDraw.Samplers[2].y];
 static SamplerState SSRReflectionSampler = SamplerDescriptorHeap[WaterDraw.Samplers[2].z];
 static SamplerState RawSSRReflectionSampler = SamplerDescriptorHeap[WaterDraw.Samplers[2].w];
@@ -748,7 +700,7 @@ static Texture2D<float4> Normals01Tex = ResourceDescriptorHeap[WaterDraw.Texture
 static Texture2D<float4> Normals02Tex = ResourceDescriptorHeap[WaterDraw.Textures[1].y];
 static Texture2D<float4> Normals03Tex = ResourceDescriptorHeap[WaterDraw.Textures[1].z];
 static Texture2D<float4> DepthTex = ResourceDescriptorHeap[WaterDraw.Textures[1].w];
-static Texture2D<float4> FlowMapTex = ResourceDescriptorHeap[WaterDraw.Textures[2].x];
+static StructuredBuffer<uint> FlowMap = ResourceDescriptorHeap[WaterDraw.Textures[2].x];
 static Texture2D<float4> FlowMapNormalsTex = ResourceDescriptorHeap[WaterDraw.Textures[2].y];
 static Texture2D<float4> SSRReflectionTex = ResourceDescriptorHeap[WaterDraw.Textures[2].z];
 static Texture2D<float4> RawSSRReflectionTex = ResourceDescriptorHeap[WaterDraw.Textures[2].w];
@@ -789,7 +741,6 @@ SamplerState Normals01Sampler : register(s4);
 SamplerState Normals02Sampler : register(s5);
 SamplerState Normals03Sampler : register(s6);
 SamplerState DepthSampler : register(s7);
-SamplerState FlowMapSampler : register(s8);
 SamplerState FlowMapNormalsSampler : register(s9);
 SamplerState SSRReflectionSampler : register(s10);
 SamplerState RawSSRReflectionSampler : register(s11);
@@ -805,7 +756,7 @@ Texture2D<float4> Normals01Tex : register(t4);
 Texture2D<float4> Normals02Tex : register(t5);
 Texture2D<float4> Normals03Tex : register(t6);
 Texture2D<float4> DepthTex : register(t48);
-Texture2D<float4> FlowMapTex : register(t49);
+StructuredBuffer<uint> FlowMap : register(t49);
 Texture2D<float4> FlowMapNormalsTex : register(t9);
 Texture2D<float4> SSRReflectionTex : register(t56);
 Texture2D<float4> RawSSRReflectionTex : register(t75);
@@ -1020,27 +971,22 @@ struct FlowmapData
 	float2 flowVector;  // Flow vector (coordinate space depends on source function)
 };
 
+static const uint kFlowTileSize = 64;  // Mirrors WorldFlowMap.cpp's kTileSize
+
 /**
- * The flowmap's texel at a_uv, as the engine's point filter reads it. In Unified Water's packed world map (WaterFlowmapLayout::Packing) the
- * rows after the first hold one texel per cell, which names the cell's 64x64 tile; the signature in the first texel tells it from the engine's
- * map. Water whose UVs Unified Water does not rewrite has no cell in it. a_cells is the map's size in cells.
+ * The world flow map's texel at a_uv (WorldFlowMap.h has the layout). a_cells is the map's size in cells. The buffer is null where no water flows,
+ * so that every cell reads as one without a tile.
  */
 float4 FlowmapTexel(float2 a_uv, float2 a_cells)
 {
-#				if defined(UNIFIED_WATER)
-	if (useFlowmapAtlas) {
-		const uint2 cells = uint2(round(a_cells));
-		const uint2 texel = min(uint2(frac(a_uv) * a_cells * 64.0), cells * 64 - 1);
-		const float4 tile = FlowMapTex.Load(int3(texel / 64 + uint2(0, 1), 0));
-		if (tile.w == 0)
-			return 0;
-		const uint firstTile = (cells.y + 1 + 63) / 64 * 64;
-		return FlowMapTex.Load(int3(uint2(round(tile.xy * 255.0)) * 64 + texel % 64 + uint2(0, firstTile), 0));
-	}
-	if (all(uint4(round(FlowMapTex.Load(int3(0, 0, 0)) * 255.0)) == uint4(0x4F, 0x4C, 0x46, 0x57)))
+	const uint2 cells = uint2(a_cells);
+	const uint2 texel = min(uint2(frac(a_uv) * a_cells * kFlowTileSize), cells * kFlowTileSize - 1);
+	const uint2 cell = texel / kFlowTileSize, inTile = texel % kFlowTileSize;
+	const uint tile = FlowMap[cell.y * cells.x + cell.x];
+	if (tile == 0)
 		return 0;
-#				endif
-	return FlowMapTex.SampleLevel(FlowMapSampler, a_uv, 0);
+	const uint bgra = FlowMap[tile + inTile.y * kFlowTileSize + inTile.x];
+	return float4((bgra >> 16) & 0xFF, (bgra >> 8) & 0xFF, bgra & 0xFF, bgra >> 24) / 255.0;
 }
 
 /**
@@ -1274,11 +1220,7 @@ WaterNormalData GetWaterNormal(PS_INPUT input, float distanceFactor, float norma
 #			endif
 
 #			if defined(FLOWMAP)
-#				if defined(UNIFIED_WATER)
-	float2 flowmapDimensions = useFlowmapAtlas ? input.TexCoord4.xy : input.TexCoord4.xx;
-#				else
-	float2 flowmapDimensions = input.TexCoord4.xx;
-#				endif
+	float2 flowmapDimensions = input.TexCoord4.xy;
 	float2 uvShift = 1 / (128 * flowmapDimensions);
 
 	// Compute flowmap parallax and create parallaxed input for normal sampling
