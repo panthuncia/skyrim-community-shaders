@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -8,6 +7,11 @@
 #include <vector>
 
 #include "SceneRenderer/Api/RegistrationId.h"
+
+namespace RE
+{
+	class NiAVObject;
+}
 
 namespace SceneRenderer::Api
 {
@@ -86,16 +90,6 @@ namespace SceneRenderer::Api
 		std::uint32_t stampFrame = 0;
 	};
 
-	/**
-	 * @brief Lets a feature skip engine show stores. The stubs test `open` and call `vetoes` only while it is non-zero.
-	 * A vetoed store raises no hidden event.
-	 */
-	struct ShowVeto
-	{
-		const std::atomic<std::uint32_t>* open = nullptr;
-		bool (*vetoes)(const void* a_object) = nullptr;
-	};
-
 	/** @brief Who receives a move event. Placements is for keys only FrameValues knows, such as a BSOrderedNode. */
 	enum class MoveReach : std::uint8_t
 	{
@@ -103,16 +97,11 @@ namespace SceneRenderer::Api
 		Placements,
 	};
 
-	/**
-	 * @brief A node class whose OnVisible visits its own ordered list instead of its children, such as a BGSDecalNode's decals.
-	 * capture runs once per captured node, in a copy group member or under the engine call that holds the node.
-	 */
-	struct NodeCaptureContribution
-	{
-		std::string_view name;
-		const void* (*rtti)() = nullptr;
-		void (*capture)(const void* a_node, std::vector<const void*>& a_out) = nullptr;
-	};
+	// A node class whose OnVisible visits its own ordered list instead of its children: a BGSDecalNode's decals. Features/Decals defines both.
+
+	bool HasOrderedList(const void* a_rtti);
+	/** @brief Appends the list, once per captured node, in a copy group member or under the engine call that holds the node. */
+	void CaptureOrderedList(const RE::NiAVObject& a_node, std::vector<const void*>& a_out);
 
 	/** @brief Node record fields a feature's hook may push. FadeAmount is the fade node's float at +0x100. */
 	inline constexpr std::uint32_t kNodeFieldCaptured = 1u << 21;

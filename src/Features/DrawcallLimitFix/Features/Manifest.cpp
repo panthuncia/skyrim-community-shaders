@@ -66,8 +66,6 @@ namespace DCLF::Features
 		"the feature block is not Api::kShadingBlockWords");
 	static_assert(offsetof(BindlessObject, featureBlock) == TreeWind::kRecordBlockWord * 4, "TreeWind's record block word is not DCLFTreeParams");
 	static_assert(offsetof(BindlessShading, featureBlock) == TreeWind::kShadingBlockWord * 4, "TreeWind's shading block word is not DCLFShadingTreeParams");
-	static_assert(TreeWind::kBlockWords <= Api::kShadingBlockWords && TreeWind::kTreeParamsVariable == kVSTreeParams && TreeWind::kWindTimersVariable == kVSWindTimers,
-		"TreeWind's block is past the feature block, or its variables are not the Lighting VS TreeParams and WindTimers");
 	// DCLFWindTimers.zw must sit inside the record block.
 	static_assert(TreeWind::kTreeRecordWord >= TreeWind::kRecordBlockWord && TreeWind::kTreeRecordWord + 2 <= TreeWind::kRecordBlockWord + Api::kShadingBlockWords,
 		"TreeWind's record word is outside the record's feature block");

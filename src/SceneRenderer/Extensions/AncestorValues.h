@@ -4,10 +4,8 @@
 
 #include <ankerl/unordered_dense.h>
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <string>
 
 namespace SceneRenderer::Extensions
 {
@@ -30,27 +28,4 @@ namespace SceneRenderer::Api
 	private:
 		Extensions::AncestorValueMap& out;
 	};
-}
-
-namespace SceneRenderer::Extensions
-{
-	struct AncestorValueEntry
-	{
-		bool registered = false;
-		std::string name;
-		std::uint32_t recordWord = 0;
-		std::int32_t none = -1;
-		std::array<const void*, 2> ancestorRtti{};  // the key classes. A null entry is unused.
-		Api::ClassifyInput whileOn = Api::ClassifyInput::Count;
-		decltype(Api::AncestorValueContribution::generation) generation = nullptr;
-		decltype(Api::AncestorValueContribution::fill) fill = nullptr;
-
-		bool IsKey(const void* a_rtti) const { return a_rtti && (a_rtti == ancestorRtti[0] || a_rtti == ancestorRtti[1]); }
-	};
-
-	void ResolveAncestorValue(const Api::AncestorValueContribution& a_registered);
-	// Null without a contribution.
-	const AncestorValueEntry* AncestorValue();
-	// Whether a contribution is registered and its whileOn input is on.
-	bool AncestorValueOn();
 }

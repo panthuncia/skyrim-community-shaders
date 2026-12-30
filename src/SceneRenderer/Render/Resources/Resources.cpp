@@ -12,7 +12,7 @@
 #include "SceneRenderer/Extensions/DepthPyramid.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
-#include "SceneRenderer/Extensions/VertexStreams.h"
+#include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Render/Readback/CountReadback.h"
@@ -663,7 +663,7 @@ namespace SceneRenderer
 		buffers->foliage = MakeFoliageBuffers(objects);
 		// The vertex stream comes first, since the sealed set owns its address and capacity.
 		buffers->sceneResources = Extensions::SetUpSceneResources(a_device);
-		buffers->vertexStream = Extensions::SelectVertexStream(buffers->sceneResources);
+		buffers->vertexStream = Api::VertexStreamOf(*buffers);
 		// The visibility readback reads the root states' rows.
 		if (Extensions::CullBindingBuffer(Api::CullBindingSlot::RootRows, *buffers)) {
 			const std::uint32_t roots = kInitialVisibilityRoots;

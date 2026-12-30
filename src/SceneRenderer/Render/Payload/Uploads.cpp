@@ -7,7 +7,7 @@
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/SunVolume.h"
-#include "SceneRenderer/Extensions/VertexStreams.h"
+#include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
@@ -453,7 +453,7 @@ namespace SceneRenderer
 		const auto& adopted = a_commit.adopted;
 		const auto& epochResources = a_commit.resources;
 		const bool depthOnly = a_commit.depthOnly;
-		Extensions::UploadVertexStream(adopted, a_commit.payload.body->streamRows, *epochResources->scene, a_commit.uploads);
+		Api::UploadVertexStream(adopted, a_commit.payload.body->streamRows, *epochResources->scene, a_commit.uploads);
 		Extensions::RunCommitHooks({ depthOnly ? Api::CommitKind::Depth : Api::CommitKind::Colour, adopted, Scene::FrameView::Get().GetTables(),
 			Scene::FrameView::Get().SceneStep(), *epochResources->scene, a_commit.uploads, &a_commit.latched, a_commit.bindingOwners, nullptr, a_commit.parts[Draws::PayloadPart::MaterialRows].ref, a_commit.payload.body,
 			a_commit.payload.body->streamRows });

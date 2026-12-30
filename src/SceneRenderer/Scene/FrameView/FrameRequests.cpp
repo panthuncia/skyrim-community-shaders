@@ -576,15 +576,14 @@ namespace SceneRenderer::Scene
 	void FrameView::PostAncestorMap()
 	{
 		// Light Limit Fix swaps its map at its own point, so a copy is posted.
-		if (!Extensions::AncestorValueOn())
+		if (!Api::AncestorValueOn())
 			return;
-		const auto& value = *Extensions::AncestorValue();
-		const std::uint64_t generation = value.generation();
+		const std::uint64_t generation = Api::AncestorMapGeneration();
 		if (generation == ancestorMapPostedGeneration)
 			return;
 		auto map = std::make_shared<Extensions::AncestorValueMap>();
 		Api::AncestorMapSink sink(*map);
-		value.fill(sink);
+		Api::FillAncestorMap(sink);
 		auto input = std::make_unique<AncestorMapInput>();
 		input->map = std::move(map);
 		input->generation = generation;

@@ -1,31 +1,22 @@
 #pragma once
 
-#include "SceneRenderer/Api/ClassifyInputs.h"
-
-#include <array>
 #include <cstdint>
-#include <string_view>
 
 namespace SceneRenderer::Api
 {
 	class AncestorMapSink;
 
-	/**
-	 * @brief A per-object value keyed by an engine node above the object, such as Light Limit Fix's room index. One contribution only.
-	 *
-	 * - none: the value when there is no keyed ancestor, no map entry, or whileOn is off.
-	 * - ancestorRtti: the node classes whose nearest instance above the object is its key. One may be null.
-	 * - generation: render thread, once per frame while whileOn. Changes whenever fill would hand over a different map.
-	 * - fill: render thread. Core posts a copy, so the feature's map stays render-thread only.
-	 */
-	struct AncestorValueContribution
-	{
-		std::string_view name;
-		std::uint32_t recordWord = 0;
-		std::int32_t none = -1;
-		std::array<const void* (*)(), 2> ancestorRtti{};
-		ClassifyInput whileOn = ClassifyInput::Count;
-		std::uint64_t (*generation)() = nullptr;
-		void (*fill)(AncestorMapSink& a_map) = nullptr;
-	};
+	// A per-object value keyed by an engine node above the object: Light Limit Fix's room index. Integrations/LightLimitFix defines the functions.
+
+	/** @brief The value when there is no keyed ancestor, no map entry, or the values are off. */
+	inline constexpr std::int32_t kNoAncestorValue = -1;
+
+	/** @brief Whether the feature is on, for the frame being classified. */
+	bool AncestorValueOn();
+	/** @brief Whether a node of class a_rtti is a key. An object's is the nearest one above it. */
+	bool IsAncestorKey(const void* a_rtti);
+	/** @brief Render thread, once per frame while on. Changes whenever FillAncestorMap would hand over a different map. */
+	std::uint64_t AncestorMapGeneration();
+	/** @brief Render thread. Core posts the copy, so the feature's map stays render-thread only. */
+	void FillAncestorMap(AncestorMapSink& a_map);
 }

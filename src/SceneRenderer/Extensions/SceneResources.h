@@ -68,7 +68,7 @@ namespace SceneRenderer::Api
 		void PerFamily(TableFamilyId a_family, Buffers a_buffers, std::uint32_t a_least = 0) { Group({ SceneBufferGroup::Unit::FamilyRow, a_family, a_least }, a_buffers); }
 		// One unit per object slot.
 		void PerObject(Buffers a_buffers) { Group({ SceneBufferGroup::Unit::Object }, a_buffers); }
-		// The vertex stream's buffer (Api::VertexStreamContribution).
+		// The vertex stream's buffer (Api::VertexStreamOf).
 		void PerStreamVertex(const std::shared_ptr<org::VersionedBuffer>& a_buffer) { Group({ SceneBufferGroup::Unit::StreamVertex }, { a_buffer }); }
 		// The depth commit latches a_bytes from offset 0. A versioned buffer is copied into the adopted version.
 		void Latched(std::shared_ptr<org::Buffer> a_buffer, std::size_t a_bytes) { buffers.latched.push_back({ std::move(a_buffer), nullptr, a_bytes }); }

@@ -16,6 +16,7 @@
 #include <ankerl/unordered_dense.h>
 
 #include "SceneRenderer/Api/MainRanges.h"
+#include "SceneRenderer/Api/ObjectContributors.h"
 #include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"

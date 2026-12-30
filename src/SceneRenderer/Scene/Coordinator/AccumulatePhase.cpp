@@ -71,7 +71,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::RefreshAncestorValue(Tracked& a_entry)
 	{
-		std::int32_t value = Extensions::AncestorValue()->none;
+		std::int32_t value = Api::kNoAncestorValue;
 		if (ancestorMap && a_entry.ancestorKey)
 			if (const auto found = ancestorMap->find(a_entry.ancestorKey); found != ancestorMap->end())
 				value = found->second;
@@ -91,7 +91,7 @@ namespace SceneRenderer::Scene
 		if (auto posted = channels.ancestorMapPosted.Take()) {
 			ancestorMap = posted->map;
 			ancestorMapGeneration = posted->generation;
-			if (Extensions::AncestorValueOn())
+			if (Api::AncestorValueOn())
 				RefreshAncestorValues();
 		}
 	}
@@ -169,7 +169,7 @@ namespace SceneRenderer::Scene
 
 		TracyCZoneEnd(captureZone);
 
-		const bool ancestorValueOn = Extensions::AncestorValueOn();
+		const bool ancestorValueOn = Api::AncestorValueOn();
 		JoinFrame frame{ frameInterior, DecalBiasWitness(), ancestorValueOn };
 
 		// Every other record keeps its binding, or has none and is only a culling candidate.
@@ -785,9 +785,9 @@ namespace SceneRenderer::Scene
 		r.kind = JoinResult::Kind::Joined;
 		if (r.classified)
 			KeyJoin(layer, *propertyRecord, frameInterior, r);
-		if (Extensions::AncestorValueOn() && entry.ancestorMapGeneration != ancestorMapGeneration) {
+		if (Api::AncestorValueOn() && entry.ancestorMapGeneration != ancestorMapGeneration) {
 			r.ancestorSet = true;
-			r.ancestorValue = Extensions::AncestorValue()->none;
+			r.ancestorValue = Api::kNoAncestorValue;
 			if (ancestorMap && entry.ancestorKey)
 				if (const auto it = ancestorMap->find(entry.ancestorKey); it != ancestorMap->end())
 					r.ancestorValue = it->second;

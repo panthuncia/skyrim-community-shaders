@@ -10,7 +10,7 @@
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
-#include "SceneRenderer/Extensions/ObjectContributors.h"
+#include "SceneRenderer/Api/ObjectContributors.h"
 #include "Snapshot/Holders.h"
 
 namespace SceneRenderer::GeometryRoots
@@ -36,8 +36,7 @@ namespace SceneRenderer::GeometryRoots
 
 		RE::NiNode* RootOf(const RE::BSGeometry& a_geometry)
 		{
-			const auto* contribution = Extensions::GeometryRootOf(const_cast<RE::BSGeometry&>(a_geometry).GetRTTI());
-			auto* root = contribution ? contribution->rootOf(a_geometry) : nullptr;
+			auto* root = const_cast<RE::BSGeometry&>(a_geometry).GetRTTI() == Api::GeometryRootClass() ? Api::GeometryRootOf(a_geometry) : nullptr;
 			return root && !root->parent ? root : nullptr;  // lifetime-ok: its live geometry holds it
 		}
 
@@ -109,8 +108,6 @@ namespace SceneRenderer::GeometryRoots
 	std::vector<const RE::BSGeometry*> OwnersIn(const SceneCapture::Records& a_captured)
 	{
 		std::vector<const RE::BSGeometry*> out;
-		if (!Extensions::GeometryRootsRegistered())
-			return out;
 		for (const auto& record : a_captured.geometries)
 			if (record.type == static_cast<std::uint8_t>(RE::BSGeometry::Type::kParticles))
 				if (const auto* geometry = static_cast<const RE::BSGeometry*>(record.key); RootOf(*geometry))  // lifetime-ok: in the attach's hook
@@ -127,8 +124,7 @@ namespace SceneRenderer::GeometryRoots
 
 	void JoinedUnder(const RE::NiAVObject& a_root)
 	{
-		if (Extensions::GeometryRootsRegistered())
-			ForEachOwner(a_root, &Join);
+		ForEachOwner(a_root, &Join);
 	}
 
 	void Leaving(const RE::NiAVObject& a_root)

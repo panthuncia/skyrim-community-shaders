@@ -1,5 +1,4 @@
 #include "SceneRenderer/Extensions/Registry.h"
-#include "SceneRenderer/Extensions/AncestorValues.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
@@ -12,7 +11,6 @@
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/MaterialWrites.h"
 #include "SceneRenderer/Extensions/Materials.h"
-#include "SceneRenderer/Extensions/NodeCaptures.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/PaletteRows.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
@@ -20,7 +18,6 @@
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
-#include "SceneRenderer/Extensions/VertexStreams.h"
 #include "SceneRenderer/Extensions/ViewCommon.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/Pipelines/PulledSource.h"
@@ -39,10 +36,6 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// What the show veto stubs load when no veto is registered.
-		const std::atomic<std::uint32_t> kShowVetoClosed{ 0 };
-		bool NoShowVeto(const void*) { return false; }
-
 		// Written only during InstallFeatures.
 		struct Lists
 		{
@@ -56,9 +49,6 @@ namespace SceneRenderer::Extensions
 			std::vector<Api::OwnedRootsObserver> ownedRootsObservers;
 			std::vector<Api::EngineChannel> engineChannels;
 			std::vector<std::string> engineChannelNeeds;
-			// Its address stays fixed for the session.
-			Api::ShowVeto showVeto{ &kShowVetoClosed, &NoShowVeto };
-			bool showVetoRegistered = false;
 			std::vector<Api::TableFamily> tableFamilies;
 			std::vector<Api::CoordinatorComponent> coordinatorComponents;
 			TechniqueEntries techniques{};
@@ -67,9 +57,7 @@ namespace SceneRenderer::Extensions
 			EntryClassRules entryClassRules{};
 			std::vector<Api::CategoryRootsContribution> categoryRoots;
 			Api::UnheldRootsContribution unheldRoots{};
-			std::vector<std::pair<const void*, Api::GeometryRootContribution>> geometryRoots;  // by class
 			std::vector<Api::GeometryClaimContribution> geometryClaims;
-			std::vector<Api::ShadingContribution> shadingContributions;
 			std::vector<FrameGlobalsEntry> frameGlobals;
 			std::uint32_t frameGlobalsFloats = 0;
 			// A set's id is its index.
@@ -87,8 +75,6 @@ namespace SceneRenderer::Extensions
 			std::array<Api::DeferredRangeContribution, kDeferredRanges> deferredRanges{};
 			ClassifyInputSamplers classifyInputs{};
 			std::vector<Api::FrameData> frameData;
-			Api::AncestorValueContribution ancestorValue{};
-			Api::VertexStreamContribution vertexStream{};
 			std::array<Api::CullBinding, kCullBindingSlots> cullBindings{};
 			// By palette rows class minus 1.
 			std::array<Api::PaletteRowsContribution, Api::kPaletteRowsClasses> paletteRows{};
@@ -302,16 +288,6 @@ namespace SceneRenderer::Extensions
 				lists.frameData.push_back(a_data);
 			}
 
-			void RegisterAncestorValue(const Api::AncestorValueContribution& a_value) override
-			{
-				if (a_value.name.empty() || (!a_value.ancestorRtti[0] && !a_value.ancestorRtti[1]) || !a_value.generation || !a_value.fill ||
-					a_value.whileOn >= Api::ClassifyInput::Count)
-					Refuse("{} registered an incomplete ancestor value", feature);
-				if (!lists.ancestorValue.name.empty())
-					Refuse("{} contributes ancestor value {}, which {} has", feature, a_value.name, lists.ancestorValue.name);
-				lists.ancestorValue = a_value;
-			}
-
 			void RegisterReportLines(const Api::ReportLines& a_lines) override
 			{
 				// Points that compose text take text lines, and the others logged lines.
@@ -354,18 +330,6 @@ namespace SceneRenderer::Extensions
 			{
 				return { kEngineChannelNeedBit | NeedSlot(lists.engineChannelNeeds, a_name, "engine channel", kEngineChannelNeedSlots, "kEngineChannelNeedSlots") };
 			}
-
-			void RegisterShowVeto(const Api::ShowVeto& a_veto) override
-			{
-				if (!a_veto.open || !a_veto.vetoes)
-					Refuse("{} registered an incomplete show veto", feature);
-				// The stubs load only one veto's cells.
-				if (std::exchange(lists.showVetoRegistered, true))
-					Refuse("{} registered a show veto, which another registration has", feature);
-				lists.showVeto = { a_veto.open, a_veto.vetoes };
-			}
-
-			void RegisterNodeCapture(const Api::NodeCaptureContribution& a_capture) override { AddNodeCapture(feature, a_capture); }
 
 			Api::TableFamilyId RegisterTableFamily(const Api::TableFamily& a_family) override
 			{
@@ -444,43 +408,11 @@ namespace SceneRenderer::Extensions
 				lists.unheldRoots = a_roots;
 			}
 
-			void RegisterGeometryRoot(const Api::GeometryRootContribution& a_root) override
-			{
-				const void* rtti = a_root.rtti ? a_root.rtti() : nullptr;
-				if (!rtti || !a_root.rootOf)
-					Refuse("{} registered an incomplete geometry root contribution", feature);
-				if (std::ranges::contains(lists.geometryRoots, rtti, &std::pair<const void*, Api::GeometryRootContribution>::first))
-					Refuse("{} contributes a geometry root of a class another has", feature);
-				lists.geometryRoots.emplace_back(rtti, a_root);
-			}
-
 			void RegisterGeometryClaim(const Api::GeometryClaimContribution& a_claim) override
 			{
 				if (a_claim.family.empty() || !a_claim.claims)
 					Refuse("{} registered an incomplete geometry claim", feature);
 				lists.geometryClaims.push_back(a_claim);
-			}
-
-			void RegisterShading(const Api::ShadingContribution& a_shading) override
-			{
-				// Each variable must lie in the block, and there may be at most one per block word, so each has a bit in the VS mask.
-				const auto blockValid = [&] {
-					if (a_shading.blockWords > Api::kShadingBlockWords || (a_shading.blockWords && !a_shading.objectFlags) ||
-						a_shading.vsVariables.size() > a_shading.blockWords)
-						return false;
-					for (const auto& variable : a_shading.vsVariables)
-						if (variable.variable >= 64 || !variable.floats ||
-							std::uint32_t(variable.firstWord) + variable.floats > a_shading.blockWords)
-							return false;
-					return true;
-				};
-				if (a_shading.name.empty() || !a_shading.propertyFlags || !a_shading.derive || !blockValid())
-					Refuse("{} registered an incomplete shading contribution", feature);
-				if (a_shading.blockWords)
-					for (const auto& other : lists.shadingContributions)
-						if (other.blockWords)
-							Refuse("{}'s shading contribution {} claims the feature block, which {} has", feature, a_shading.name, other.name);
-				lists.shadingContributions.push_back(a_shading);
 			}
 
 			Api::FrameGlobalsSlot RegisterFrameGlobals(const Api::FrameGlobalsContribution& a_globals) override
@@ -610,19 +542,6 @@ namespace SceneRenderer::Extensions
 				if (entry.slot != Api::DeferredRangeSlot::Count)
 					Refuse("{} contributes deferred range slot {}, which {} has", feature, fmt::underlying(a_range.slot), entry.name);
 				entry = a_range;
-			}
-
-			void RegisterVertexStream(const Api::VertexStreamContribution& a_stream) override
-			{
-				// Its scene resources and the component following its entry class must be registered first.
-				bool followed = false;
-				for (const auto& component : lists.coordinatorComponents)
-					followed = followed || (a_stream.entryClass != Api::EntryClass::None && component.entryClass.follows == a_stream.entryClass);
-				if (a_stream.name.empty() || !a_stream.upload || a_stream.resources.index >= lists.sceneResources.size() || !followed)
-					Refuse("{} registered an incomplete vertex stream", feature);
-				if (lists.vertexStream.entryClass != Api::EntryClass::Count)
-					Refuse("{} contributes vertex stream {}, which {} has: Core's draws have one second stream", feature, a_stream.name, lists.vertexStream.name);
-				lists.vertexStream = a_stream;
 			}
 
 			void RegisterPaletteRows(const Api::PaletteRowsContribution& a_rows) override
@@ -903,7 +822,6 @@ namespace SceneRenderer::Extensions
 		}
 		// A channel needed by name may come from a later feature.
 		BindEngineChannelNeeds(lists.engineChannelNeeds);
-		ResolveAncestorValue(lists.ancestorValue);
 		ResolveViews(lists.views, lists.viewWork, lists.viewRoots, lists.cullHiddenSources);
 		ResolveShadowViews(lists.occlusionMaps, lists.shadowSources);
 		ResolveViewBits();
@@ -931,7 +849,6 @@ namespace SceneRenderer::Extensions
 	std::span<const Api::ReportLines> RegisteredReportLines() { return Registered().reportLines; }
 	std::span<const Api::OwnedRootsObserver> RegisteredOwnedRootsObservers() { return Registered().ownedRootsObservers; }
 	std::span<const Api::EngineChannel> RegisteredEngineChannels() { return Registered().engineChannels; }
-	const Api::ShowVeto& RegisteredShowVeto() { return Registered().showVeto; }
 	std::span<const Api::TableFamily> RegisteredTableFamilies() { return Registered().tableFamilies; }
 	std::span<const Api::CoordinatorComponent> RegisteredCoordinatorComponents() { return Registered().coordinatorComponents; }
 	const TechniqueEntries& RegisteredTechniques() { return Registered().techniques; }
@@ -939,15 +856,6 @@ namespace SceneRenderer::Extensions
 	const EntryClassRules& RegisteredEntryClassRules() { return Registered().entryClassRules; }
 	std::span<const Api::CategoryRootsContribution> RegisteredCategoryRoots() { return Registered().categoryRoots; }
 	const Api::UnheldRootsContribution& RegisteredUnheldRoots() { return Registered().unheldRoots; }
-	const Api::GeometryRootContribution* GeometryRootOf(const void* a_rtti)
-	{
-		for (const auto& [rtti, contribution] : Registered().geometryRoots)
-			if (rtti == a_rtti)
-				return &contribution;
-		return nullptr;
-	}
-	bool GeometryRootsRegistered() { return !Registered().geometryRoots.empty(); }
-
 	std::string_view ClaimedBy(const Api::GeometryClaimFacts& a_facts)
 	{
 		for (const auto& claim : Registered().geometryClaims)
@@ -955,12 +863,10 @@ namespace SceneRenderer::Extensions
 				return claim.family;
 		return {};
 	}
-	std::span<const Api::ShadingContribution> RegisteredShadingContributions() { return Registered().shadingContributions; }
 	std::span<const FrameGlobalsEntry> RegisteredFrameGlobals() { return Registered().frameGlobals; }
 	const ClassifyInputSamplers& RegisteredClassifyInputs() { return Registered().classifyInputs; }
 	std::span<const HeldGroupEntry> HeldGroups() { return Registered().heldGroups; }
 	std::span<const Api::ShadingFieldContribution> ShadingFields() { return Registered().shadingFields; }
-	const Api::VertexStreamContribution* VertexStream() { return OrNull(Registered().vertexStream, Registered().vertexStream.entryClass != Api::EntryClass::Count); }
 	const Api::CullBinding* CullBindingOf(Api::CullBindingSlot a_slot)
 	{
 		const auto& binding = Registered().cullBindings[static_cast<std::size_t>(a_slot)];

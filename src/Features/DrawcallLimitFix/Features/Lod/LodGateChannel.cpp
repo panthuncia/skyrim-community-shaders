@@ -12,8 +12,6 @@ namespace DCLF::Features::Lod::Gates
 			.kind = Api::ChannelKind::SceneStack,
 			.apply = Api::ChannelApply::AfterBatch,
 			.wake = Api::WakeSource::Pass });
-		a_context.RegisterShowVeto({ .open = &LodGates::OpenGates(),
-			.vetoes = &LodGates::Vetoes });
 		LodGates::NoteRegistered(channel);
 		// No adoption guard is needed. A forced release reaches the scene as ordinary hidden and tracker events and wakes a pass.
 		component = a_context.RegisterCoordinatorComponent({ .name = "LOD gates",

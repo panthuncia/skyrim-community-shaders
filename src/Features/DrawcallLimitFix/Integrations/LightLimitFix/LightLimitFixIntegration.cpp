@@ -3,6 +3,7 @@
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/ParticleLightSprites.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
+#include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
@@ -26,31 +27,6 @@ namespace DCLF::Integrations::LightLimitFix
 			return globals::features::lightLimitFix.loaded;
 		}
 
-		// As Light Limit Fix's GetParentRoomNode: the nearest BSMultiBoundRoom or BSPortalSharedNode up the chain.
-		const void* RoomRtti()
-		{
-			return REL::Relocation<const RE::NiRTTI*>{ RE::NiRTTI_BSMultiBoundRoom }.get();
-		}
-
-		const void* PortalRtti()
-		{
-			return REL::Relocation<const RE::NiRTTI*>{ RE::NiRTTI_BSPortalSharedNode }.get();
-		}
-
-		std::uint64_t RoomMapGeneration()
-		{
-			return globals::features::lightLimitFix.GetRoomMapGeneration();
-		}
-
-		// A copy, since Light Limit Fix swaps its map on the render thread at its own point.
-		void RoomMap(Api::AncestorMapSink& a_map)
-		{
-			const auto& lightFix = globals::features::lightLimitFix;
-			a_map.Reserve(lightFix.roomNodes.size());
-			for (const auto& [node, index] : lightFix.roomNodes)
-				a_map.Put(node, index);
-		}
-
 		template <const std::string_view& Id>
 		std::string_view CullingId()
 		{
@@ -67,7 +43,6 @@ namespace DCLF::Integrations::LightLimitFix
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterClassifyInput({ .input = Api::ClassifyInput::LightLimitFix, .sample = &Loaded });
-			a_context.RegisterAncestorValue({ .name = "Light Limit Fix's room index", .recordWord = kRoomRecordWord, .none = -1, .ancestorRtti = { &RoomRtti, &PortalRtti }, .whileOn = Api::ClassifyInput::LightLimitFix, .generation = &RoomMapGeneration, .fill = &RoomMap });
 			// The clusters are the main camera's, so the reflection's faces read null.
 			a_context.RegisterFrameTexture({ .name = "light limit fix lights", .textureRegister = 35, .graphResources = { LightCulling::kLightsId }, .graphId = &CullingId<LightCulling::kLightsId>, .declared = org::runtime::NullViewKind::StructuredBuffer });
 			a_context.RegisterFrameTexture({ .name = "light limit fix light index list", .textureRegister = 36, .graphResources = { LightCulling::kLightIndexListId }, .graphId = &CullingId<LightCulling::kLightIndexListId>, .declared = org::runtime::NullViewKind::StructuredBuffer });
@@ -122,5 +97,29 @@ namespace DCLF::Integrations::LightLimitFix
 	Api::Feature Integration()
 	{
 		return { .name = "light limit fix", .install = &Install, .status = [] { return FeatureStatus(globals::features::lightLimitFix); } };
+	}
+}
+
+namespace SceneRenderer::Api
+{
+	bool AncestorValueOn() { return Extensions::ClassifyInputOn(ClassifyInput::LightLimitFix); }
+
+	// The classes Light Limit Fix's GetParentRoomNode looks for.
+	bool IsAncestorKey(const void* a_rtti)
+	{
+		static const REL::Relocation<const RE::NiRTTI*> room{ RE::NiRTTI_BSMultiBoundRoom };
+		static const REL::Relocation<const RE::NiRTTI*> portal{ RE::NiRTTI_BSPortalSharedNode };
+		return a_rtti == room.get() || a_rtti == portal.get();
+	}
+
+	std::uint64_t AncestorMapGeneration() { return globals::features::lightLimitFix.GetRoomMapGeneration(); }
+
+	// A copy, since Light Limit Fix swaps its map on the render thread at its own point.
+	void FillAncestorMap(AncestorMapSink& a_map)
+	{
+		const auto& lightFix = globals::features::lightLimitFix;
+		a_map.Reserve(lightFix.roomNodes.size());
+		for (const auto& [node, index] : lightFix.roomNodes)
+			a_map.Put(node, index);
 	}
 }

@@ -29,15 +29,6 @@ namespace RE
 
 namespace SceneRenderer::Api
 {
-	// block comes zero-filled. Read the fade node from fadeNode, never from property.fadeNode, which can name a freed node.
-	class ShadingDerivation
-	{
-	public:
-		const RE::BSShaderProperty& property;
-		const RE::BSFadeNode* fadeNode;  // the property's while it is alive (Lifetime::FadeNodeOf), or null
-		std::span<float, kShadingBlockWords> block;
-	};
-
 	// What a Lighting join rule reads of an object. Built per join and per derive.
 	class LightingJoinView
 	{
@@ -94,10 +85,6 @@ namespace SceneRenderer::Extensions
 		const auto& techniques = RegisteredTechniques();
 		return a_technique < techniques.size() ? techniques[a_technique].extras : Api::ObjectExtras::None;
 	}
-
-	// The contribution of exactly the class a_rtti, or null.
-	const Api::GeometryRootContribution* GeometryRootOf(const void* a_rtti);
-	bool GeometryRootsRegistered();
 
 	inline constexpr std::uint32_t kGeometryTypeSlots = 16;
 	using GeometryTypeContributions = std::array<Api::GeometryTypeContribution, kGeometryTypeSlots>;
@@ -171,21 +158,6 @@ namespace SceneRenderer::Extensions
 	// The family whose geometry claim takes a_facts, or empty.
 	std::string_view ClaimedBy(const Api::GeometryClaimFacts& a_facts);
 
-	// Runs every shading contribution matching a_flags, a_property's shader flags, in registration order. a_fadeNode is the property's
-	// live fade node (Lifetime::FadeNodeOf), or null.
-	void DeriveShading(const RE::BSShaderProperty& a_property, std::uint64_t a_flags, const RE::BSFadeNode* a_fadeNode,
-		std::span<float, Api::kShadingBlockWords> a_block);
-	// Whether a contribution matches a_flags. Its derive reads the property's fade node.
-	bool DerivesShading(std::uint64_t a_flags);
-	// From the shading contribution that claims the feature block. Empty when none does.
-	struct ShadingBlock
-	{
-		std::uint32_t objectFlags = 0;
-		std::uint32_t blockWords = 0;
-		std::span<const Api::ShadingVariable> variables;
-		std::uint64_t vsMask = 0;
-	};
-	const ShadingBlock& ShadingBlockRule();
 	// Game thread, in the game half. a_out comes zeroed.
 	void CaptureFrameGlobals(std::array<float, kFrameGlobalsFloats>& a_out);
 

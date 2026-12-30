@@ -210,8 +210,8 @@ namespace SceneRenderer
 	/** @brief In a write hook, on the writer's thread. */
 	LightingShadingInputs ReadShadingInputs(const RE::BSShaderProperty& a_property);
 
-	/** @brief SampleShading from recorded inputs. Reads no engine memory: a_property is only a key for the derives. */
-	void SampleShadingFrom(const LightingShadingInputs& a_inputs, const RE::BSShaderProperty& a_property, const RE::BSFadeNode* a_fadeNode,
+	/** @brief SampleShading from recorded inputs. Reads no engine memory but a_fadeNode, which Api::DeriveShading reads. */
+	void SampleShadingFrom(const LightingShadingInputs& a_inputs, const RE::BSFadeNode* a_fadeNode,
 		std::uint32_t a_pass, bool a_member, BindlessShading& a_out, const EmissiveUnits& a_units);
 
 	// Bit 0 is a Lighting object flag's (Api::LightingRecordFlagsOf).

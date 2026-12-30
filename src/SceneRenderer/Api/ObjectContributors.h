@@ -15,6 +15,8 @@
 
 namespace RE
 {
+	class BSFadeNode;
+	class BSGeometry;
 	class BSShaderProperty;
 	class NiNode;
 	class TESObjectREFR;
@@ -22,7 +24,6 @@ namespace RE
 
 namespace SceneRenderer::Api
 {
-	class ShadingDerivation;
 	class LightingJoinView;
 	class MaterialPortCapture;
 	class MaterialPortDerivation;
@@ -132,15 +133,13 @@ namespace SceneRenderer::Api
 		void (*gather)(UnheldRootSink& a_sink) = nullptr;
 	};
 
-	/**
-	 * @brief A geometry class that draws a parentless node of its own, such as a mesh particle system's node of meshes. The node joins,
-	 * leaves and hides with the geometry, which must keep the same node while it is in the world. The feature reports the node's moves.
-	 */
-	struct GeometryRootContribution
-	{
-		const void* (*rtti)() = nullptr;
-		RE::NiNode* (*rootOf)(const RE::BSGeometry& a_geometry) = nullptr;
-	};
+	// A geometry class that draws a parentless node of its own: a mesh particle system's node of meshes. The node joins, leaves and hides with
+	// the geometry, which must keep the same node while it is in the world. Features/Particles defines both and reports the node's moves.
+
+	/** @brief The class, as records and GetRTTI have it. */
+	const void* GeometryRootClass();
+	/** @brief The node a_geometry, which must be of that class, draws. May be null. */
+	RE::NiNode* GeometryRootOf(const RE::BSGeometry& a_geometry);
 
 	/**
 	 * @brief An engine geometry that no Lighting or Effect entry draws. propertyRtti is null without a property. rootName is its category
@@ -177,28 +176,16 @@ namespace SceneRenderer::Api
 	/** @brief Size of the feature block in the shading row and object record, as in DCLFObjects.hlsli. */
 	inline constexpr std::uint32_t kShadingBlockWords = 8;
 
-	struct ShadingVariable
-	{
-		std::uint32_t variable = 0;
-		std::uint8_t firstWord = 0, floats = 0;
-	};
+	// The per-object values that BSLightingShader::SetupGeometry derives for a tree: its parameters and wind timers. Features/TreeWind defines
+	// both.
 
+	/** @brief Whether an object with these property flags has them. */
+	bool DerivesShading(std::uint64_t a_propertyFlags);
 	/**
-	 * @brief Per-object values SetupGeometry derives for the feature's property, such as tree parameters and wind timers.
-	 *
-	 * - derive: writes the zero-filled block, once per sampled property with the flags.
-	 * - objectFlags, blockWords, vsVariables: one contribution owns the feature block. Objects with any of objectFlags draw vsVariables
-	 *   (static storage) from it instead of the pipeline template.
+	 * @brief Writes them to the zero-filled block, once per sampled property. a_fadeNode is the property's while it is alive
+	 * (Lifetime::FadeNodeOf), a copy of it, or null.
 	 */
-	struct ShadingContribution
-	{
-		std::string_view name;
-		std::uint64_t propertyFlags = 0;  // BSShaderProperty::EShaderPropertyFlag bits
-		void (*derive)(const ShadingDerivation& a_derivation) = nullptr;
-		std::uint32_t objectFlags = 0;
-		std::uint32_t blockWords = 0;
-		std::span<const ShadingVariable> vsVariables;
-	};
+	void DeriveShading(const RE::BSFadeNode* a_fadeNode, std::span<float, kShadingBlockWords> a_block);
 
 	struct FrameGlobalsSlot
 	{

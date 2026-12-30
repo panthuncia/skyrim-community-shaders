@@ -6,7 +6,7 @@
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/TapErrors.h"
-#include "SceneRenderer/Extensions/VertexStreams.h"
+#include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/NamedRefs.h"
 #include "SceneRenderer/Observe/DrawEvents.h"

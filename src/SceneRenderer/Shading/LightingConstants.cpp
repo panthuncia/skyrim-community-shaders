@@ -303,10 +303,10 @@ namespace SceneRenderer
 			return;
 		}
 		const auto& property = static_cast<const RE::BSLightingShaderProperty&>(a_base);
-		SampleShadingFrom(ReadShadingInputs(property), property, a_geometry ? Engine::Lifetime::FadeNodeOf(*a_geometry, &property) : nullptr, a_pass, a_member, a_out, units);
+		SampleShadingFrom(ReadShadingInputs(property), a_geometry ? Engine::Lifetime::FadeNodeOf(*a_geometry, &property) : nullptr, a_pass, a_member, a_out, units);
 	}
 
-	void SampleShadingFrom(const LightingShadingInputs& a_inputs, const RE::BSShaderProperty& a_property, const RE::BSFadeNode* a_fadeNode,
+	void SampleShadingFrom(const LightingShadingInputs& a_inputs, const RE::BSFadeNode* a_fadeNode,
 		std::uint32_t a_pass, bool a_member, BindlessShading& a_out, const EmissiveUnits& a_units)
 	{
 		using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
@@ -336,11 +336,9 @@ namespace SceneRenderer
 			c *= a_inputs.emissiveMult * a_units.scale;
 		shading.ssrSpecular = specular ? a_inputs.specularLODFade : 0.0f;
 		a_out.padding = 0u;
-		float block[Api::kShadingBlockWords]{};
-		Extensions::DeriveShading(a_property, a_inputs.flags, a_fadeNode, block);
-		const std::uint32_t words = Extensions::ShadingBlockRule().blockWords;
-		std::memcpy(a_out.featureBlock, block, words * sizeof(float));
-		std::fill(std::begin(a_out.featureBlock) + words, std::end(a_out.featureBlock), 0.0f);
+		std::ranges::fill(a_out.featureBlock, 0.0f);
+		if (Api::DerivesShading(a_inputs.flags))
+			Api::DeriveShading(a_fadeNode, a_out.featureBlock);
 	}
 
 	std::uint32_t PackedPositionOf(const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_firstVariable,
