@@ -39,8 +39,8 @@ namespace SceneRenderer::Family
 	template <class Run>
 	struct DrawClient : ClientState<Run>
 	{
-		std::int32_t order = 0;  // among its anchor's passes
-		bool repeats = false;    // FrameAnchors::ClientDesc::repeats
+		std::int32_t order = 0;                              // among its anchor's passes
+		bool repeats = false;                                // FrameAnchors::ClientDesc::repeats
 		std::function<void(org::PassBuilder&)> declareMore;  // what the pass declares beside the targets and inputs. May be empty
 		// By run, because the pass may record after the render thread published the next one.
 		RunDraws<Run> draws;
@@ -76,7 +76,7 @@ namespace SceneRenderer::Family
 	 */
 	template <class Traits>
 	class DrawPass final :
-		public org::TypedRenderGraphPass<DrawPass<Traits>, std::shared_ptr<const DrawClient<typename Traits::Run>>, DrawPassBindings>
+	    public org::TypedRenderGraphPass<DrawPass<Traits>, std::shared_ptr<const DrawClient<typename Traits::Run>>, DrawPassBindings>
 	{
 		using Client = DrawClient<typename Traits::Run>;
 		using Frame = std::shared_ptr<const Client>;
