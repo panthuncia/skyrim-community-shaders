@@ -652,8 +652,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/** @brief BSEffectShader::SetupTechnique's rows (AE 107524): the scene graph's fog, as Lighting's, and FilteringParam. */
-		void EffectTechnique(const Inputs& a_in, std::uint32_t a_pass, const StageLayout& a_vsLayout, const StageLayout& a_psLayout,
-			EffectSceneConstants& a_c)
+		void EffectTechnique(const Inputs& a_in, const StageLayout& a_vsLayout, const StageLayout& a_psLayout, EffectSceneConstants& a_c)
 		{
 			ConstantBlock vs0, ps0;
 			vs0.Reset();
@@ -681,28 +680,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					farColour[i] = a_in.technique.fogFarColor[i];
 			}
 			std::ranges::copy(a_in.technique.effectFiltering, Variable(ps0, a_psLayout, Effects::kEffectPSFilteringParam));
-			// A Soft pass: CameraDataEffect.yz, the current camera's near and far - near (the menu camera during the render), and VPOSOffset,
-			// the inverse render size.
-			if (a_pass & Effects::EffectFlag::Soft) {
-				float* camera = Variable(ps0, a_psLayout, Effects::kEffectPSCameraData);
-				camera[1] = a_in.camera.frustum.fNear;
-				camera[2] = a_in.camera.frustum.fFar - a_in.camera.frustum.fNear;
-				static const REL::Relocation<const std::uint32_t*> width{ RELOCATION_ID(524972, 411453) }, height{ RELOCATION_ID(524973, 411454) };
-				float* offset = Variable(ps0, a_psLayout, Effects::kEffectPSVPOSOffset);
-				offset[0] = 1.0f / static_cast<float>(*width.get());
-				offset[1] = 1.0f / static_cast<float>(*height.get());
-				offset[2] = 0.0f;
-				offset[3] = 0.0f;
-			}
 			Pack(vs0, a_vsLayout, Effects::kEffectVSPlaces, Effects::kEffectVSGroups[0], Effects::kEffectVSFirstVariable[0], a_c.vsTechnique, kEffectVSTechniqueRows);
 			Pack(ps0, a_psLayout, Effects::kEffectPSPlaces, Effects::kEffectPSGroups[0], Effects::kEffectPSFirstVariable[0], a_c.psTechnique, kEffectPSTechniqueRows);
 		}
 
 		/**
-		 * @brief A lit Effect pass's light rows (SetupGeometry, AE 107527): DLightColor from light 0 (the HDR multiplier times its fade
-		 * times its colour at +0x14c), then up to four point lights' PLightPosition (in model space, or less the eye for a skinned pass),
-		 * PLightingRadiusInverseSquared (of the radius over the world scale, unskinned) and PLightColor (LOD dimmer times fade times
-		 * diffuse); the rest zero. Linear Lighting converts the colours.
+		 * @brief A lit Effect pass's light rows (SetupGeometry, AE 107527): up to four point lights' PLightPosition (in model space, or less the
+		 * eye for a skinned pass), PLightingRadiusInverseSquared (of the radius over the world scale, unskinned) and PLightColor (LOD dimmer
+		 * times fade times diffuse); the rest zero. Linear Lighting converts the colours. DLightColor, light 0's, is not read by the shader.
 		 */
 		void EffectLightRows(const Inputs& a_in, const RE::BSGeometry& a_geometry, std::uint32_t a_pass, bool a_linear, ConstantBlock& a_block, const StageLayout& a_layout)
 		{
@@ -711,29 +696,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (!lights.count || !lights.lights[0] || !lights.lights[0]->light)
 				return;
 			auto& linear = globals::features::linearLighting;
-			{
-				const auto* light = lights.lights[0]->light.get();
-				const auto* bytes = reinterpret_cast<const std::byte*>(light);
-				const auto read = [](const std::byte* a_from, std::size_t a_offset) {
-					float value = 0.0f;
-					std::memcpy(&value, a_from + a_offset, sizeof(value));
-					return value;
-				};
-				float* colour = Variable(a_block, a_layout, Effects::kEffectPSDLightColor);
-				const auto* directional = netimmerse_cast<const RE::NiDirectionalLight*>(light);
-				if (directional && (a_linear || linear.IsSunlightOverridden(directional))) {
-					const auto rgb = linear.LightColorToWorking(directional, true) * (directional->GetLightRuntimeData().fade * linear.GetSunlightScale(directional));
-					colour[0] = rgb.red;
-					colour[1] = rgb.green;
-					colour[2] = rgb.blue;
-				} else {
-					const auto* imageSpace = RE::ImageSpaceManager::GetSingleton();
-					const float scale = (imageSpace ? imageSpace->GetRuntimeData().data.baseData.hdr.sunlightScale : 1.0f) * read(bytes, 0x134);
-					colour[0] = scale * read(bytes, 0x14c);
-					colour[1] = scale * read(bytes, 0x150);
-					colour[2] = scale * read(bytes, 0x154);
-				}
-			}
 			// The inverse world (AE 76220), then D3DXVec3TransformCoord with it.
 			const auto& t = a_geometry.world;
 			const auto& m = t.rotate.entry;
@@ -858,7 +820,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			a_why = "the Effect material port does not cover its material";
 			return false;
 		}
-		a_out.softFalloffDepth = static_cast<const RE::BSEffectShaderMaterial*>(property->material)->softFalloffDepth;
 		if (const auto* emittance = property->emittanceColor)
 			a_out.emittance = *emittance;
 		a_out.alpha = property->alpha;
@@ -896,7 +857,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		const auto& vsLayout = space.vs.layout;
 		const auto& psLayout = space.ps.layout;
 		auto& c = a_out.constants;
-		EffectTechnique(a_in, a_out.pass, vsLayout, psLayout, c);
+		EffectTechnique(a_in, vsLayout, psLayout, c);
 
 		// PerMaterial (the Effect material port, which converts BaseColor into Linear Lighting's working space).
 		if (!MaterialPort::Evaluate(a_facts.material, a_out.pass, a_in.material, a_out.record)) {
@@ -905,13 +866,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 		auto& linear = globals::features::linearLighting;
 		const bool linearOn = linear.loaded && linear.IsLinearLightingActive();
-		// A Soft pass fades where the menu scene's own depth (t3) lies close behind it. That depth is the pass's depth target here, so t3 is
-		// the null texture, whose zero reads as the far plane's distance with far * far / softFalloffDepth in LightingInfluence.y: the pass
-		// shows as over a cleared depth. The engine's far * near (SetupMaterial) would make zero the near plane and hide it.
-		if (a_out.pass & EF::Soft) {
-			const auto& camera = a_in.camera.frustum;
-			a_out.record.ps.floats[psLayout.offset[Effects::kEffectPSLightingInfluence] + 1] = camera.fFar * camera.fFar / a_facts.softFalloffDepth;
-		}
 		Pack(a_out.record.vs, vsLayout, Effects::kEffectVSPlaces, Effects::kEffectVSGroups[1], Effects::kEffectVSFirstVariable[1], c.vsMaterial, kEffectVSMaterialRows);
 		Pack(a_out.record.ps, psLayout, Effects::kEffectPSPlaces, Effects::kEffectPSGroups[1], Effects::kEffectPSFirstVariable[1], c.psMaterial, kEffectPSMaterialRows);
 
@@ -1110,7 +1064,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const auto& vsLayout = space.vs.layout;
 			const auto& psLayout = space.ps.layout;
 			auto& c = a_out.constants;
-			EffectTechnique(a_in, a_out.pass, vsLayout, psLayout, c);
+			EffectTechnique(a_in, vsLayout, psLayout, c);
 
 			// SetupMaterial (AE 107525) writes no constants for a membrane; it binds the Lighting material's textures. SetupTechnique set
 			// the base texture's filter.

@@ -209,13 +209,13 @@ namespace DCLF::Features::Sky::Native
 			SkyGlobals sky;
 			float skyScale = 0.0f, alphaRef = 0.0f;
 			Family::Viewport viewport;
-			RE::NiFrustum frustum;           // for a soft effect's depth range
 			const FaceView* face = nullptr;  // for an effect's FrameBuffer rows
 
 			/** @brief What a main view, sun or glare draw reads, at its RenderWorld point (WorldPass). */
 			Frame(const BatchInputs& a_inputs, const SkyGlobals& a_sky) :
-				Frame(a_inputs, a_sky, Snapshot::FrameCamera::View().frustum)
+				inputs(a_inputs), sky(a_sky), skyScale(a_sky.vParams * SkyBrightness())
 			{
+				Anchor();
 				// The sun's query is unjittered.
 				const auto& block = a_inputs.view == View::Sun ? Snapshot::FrameCamera::Post() : Snapshot::FrameCamera::Main();
 				const auto eyes = Snapshot::FrameCamera::EyesOf(block);
@@ -228,8 +228,9 @@ namespace DCLF::Features::Sky::Native
 
 			/** @brief A face, with the values the engine's face render would hold at its sky batch. SetCameraData leaves its previous posAdjust zero. */
 			Frame(const FaceView& a_view, const BatchInputs& a_inputs, const SkyGlobals& a_sky) :
-				Frame(a_inputs, a_sky, a_view.frustum)
+				inputs(a_inputs), sky(a_sky), skyScale(a_sky.vParams * SkyBrightness())
 			{
+				Anchor();
 				posAdjust = eye = a_view.world.translate;
 				viewProj = a_view.camera.viewProj;
 				face = &a_view;
@@ -238,8 +239,7 @@ namespace DCLF::Features::Sky::Native
 			}
 
 		private:
-			Frame(const BatchInputs& a_inputs, const SkyGlobals& a_sky, const RE::NiFrustum& a_frustum) :
-				inputs(a_inputs), sky(a_sky), skyScale(a_sky.vParams * SkyBrightness()), frustum(a_frustum)
+			void Anchor()
 			{
 				// The game placed the sky objects around its own camera. A face can wait for a later frame than the update that placed its eye, and
 				// the dome is only a few hundred units wide, so without this a walking step would turn the clouds by degrees.
@@ -1016,7 +1016,6 @@ namespace DCLF::Features::Sky::Native
 			const auto& frameGlobals = FrameGlobals::Current();
 			in.technique = frameGlobals.technique;
 			in.material = frameGlobals.material;
-			in.camera.frustum = a_frame.frustum;
 			Scenes::Native::EffectResult result;
 			if (!Scenes::Native::ComputeEffect(in, facts, result, a_why))
 				return PassResult::Failed;
@@ -1074,7 +1073,6 @@ namespace DCLF::Features::Sky::Native
 			c.nullTexture = null.index;
 			if (null.owner)
 				a_owners.push_back(std::move(null.owner));
-			// A soft effect samples a depth copy, which a graph pass writes.
 			const auto read = SkyDraws::Clients().Reader(inputs.view);
 			for (std::uint32_t t = 0; t < Scenes::kEffectSlots; ++t) {
 				const bool written = t < Scenes::kEffectSlotsRead && ((result.record.textureWritten >> t) & 1);

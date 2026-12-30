@@ -77,11 +77,8 @@ namespace DCLF::Features::Effects
 		const auto inputs = a_shading.inputs ? *a_shading.inputs : ReadShadingInputs(a_shading.property);
 		auto& row = a_shading.out;
 		auto& shading = row.shading;
-		shading.materialData[0] = shading.materialData[1] = 0.0f;
+		shading.materialData[0] = shading.materialData[1] = shading.materialData[3] = 0.0f;
 		shading.materialData[2] = a_shading.member && inputs.hasMaterial ? inputs.materialAlpha : inputs.alpha;
-		// As the engine's light choice (AE 107784).
-		const bool cloudLight = (inputs.flags & static_cast<std::uint64_t>(RE::BSShaderProperty::EShaderPropertyFlag::kCloudLOD)) != 0;
-		shading.materialData[3] = cloudLight ? 1.0f : 0.0f;
 		shading.emitColor[0] = inputs.hasEmissive ? inputs.emissive[0] : 1.0f;
 		shading.emitColor[1] = inputs.hasEmissive ? inputs.emissive[1] : 1.0f;
 		shading.emitColor[2] = inputs.hasEmissive ? inputs.emissive[2] : 1.0f;
@@ -89,7 +86,7 @@ namespace DCLF::Features::Effects
 		if (const auto* space = a_shading.units.space; space && !(a_shading.pass & EffectFlag::GrayscaleToColor))
 			Integrations::LinearLighting::ToWorking(*space, shading.emitColor);
 		shading.ssrSpecular = 0.0f;
-		row.written = 4u | 0x70u;  // MaterialData.w is DCLF-only, with no engine write to compare
+		row.written = 4u | 0x70u;
 		row.padding = 0u;
 		std::fill(std::begin(row.featureBlock), std::end(row.featureBlock), 0.0f);
 	}

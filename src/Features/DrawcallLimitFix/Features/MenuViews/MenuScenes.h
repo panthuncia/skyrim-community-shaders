@@ -455,7 +455,6 @@ namespace DCLF::Features::MenuViews::Scenes
 		{
 			std::uint32_t pass = 0, vertex = 0, pixel = 0, rawPixel = 0;  // the pass and shader descriptors
 			MaterialPort::MaterialSnapshot material;
-			float softFalloffDepth = 0.0f;  // the material's
 			RE::NiColor emittance{ 1.0f, 1.0f, 1.0f };
 			float alpha = 1.0f;  // the property's
 			RE::NiTransform world, previousWorld;
