@@ -1,7 +1,13 @@
 #pragma once
 
 #include "Feature.h"
+#include "SceneRenderer/Api/PipelineProgress.h"
 #include "SceneRenderer/Api/RayScene.h"
+
+namespace org::async
+{
+	struct ForegroundBuildProgress;
+}
 
 /**
  * @brief Drawcall Limit Fix, Community Shaders' scene renderer: draws what the engine would draw per object, with GPU-driven indirect draws or a
@@ -35,16 +41,6 @@ struct DrawcallLimitFix : Feature
 	virtual void DataLoaded() override;
 	virtual void GameReset() override;
 
-	/** @brief For the startup gate and the overlay. */
-	struct PipelinePrecompileProgress
-	{
-		bool pending = false;  // the startup gate holds while set, unless shader compilation went to the background
-		std::uint32_t total = 0;
-		std::uint32_t finished = 0;
-		bool preparing = false;  // the pipelines' shader stages are being read or compiled, and none of the pipelines has finished
-		std::uint32_t stages = 0;
-		std::uint32_t stagesFinished = 0;
-	};
 	/**
 	 * @brief Any thread, when a batch of Community Shaders' startup compile ends. Starts on the shader stages the listed pipelines need.
 	 */
@@ -55,18 +51,9 @@ struct DrawcallLimitFix : Feature
 	 */
 	void StartPipelinePrecompile();
 	/** @brief Any thread. */
-	PipelinePrecompileProgress GetPipelinePrecompileProgress() const;
-
-	/** @brief The pipeline builds and shader stages play asked for, for the overlay. */
-	struct PlayPipelineProgress
-	{
-		bool active = false;  // builds queued or running
-		std::uint64_t total = 0;
-		std::uint64_t finished = 0;
-		double seconds = 0.0;  // since the batch started
-	};
-	/** @brief Any thread. */
-	PlayPipelineProgress GetPlayPipelineProgress() const;
+	static SceneRenderer::Api::PrecompileProgress GetPipelinePrecompileProgress();
+	/** @brief Any thread. The pipeline builds and shader stages play asked for. */
+	static org::async::ForegroundBuildProgress GetPlayPipelineProgress();
 
 	/**
 	 * @brief Any thread. Whether DCLF draws an exterior's loaded land on the GPU, so it can also draw it into the terrain virtual
@@ -164,13 +151,6 @@ struct DrawcallLimitFix : Feature
 	 * there is one, and in the pass's commit whether this frame has built it.
 	 */
 	static SceneRenderer::Api::RaySceneAccess GetRayScene();
-	/** @brief The local maps other plugins asked the engine for, and how many were drawn. */
-	struct PluginLocalMaps
-	{
-		std::uint64_t asked = 0, drawn = 0;
-	};
-	/** @brief Any thread. */
-	static PluginLocalMaps GetPluginLocalMaps();
 	/** @brief The scene's draws in the last finished frame. Nothing for those the GPU picks, whose number is not read back. */
 	struct DrawCounts
 	{
@@ -224,6 +204,4 @@ private:
 	};
 
 	bool installed = false;
-	json savedSettings;  // applied at the install, and again at each load
-	void ApplySavedSettings();
 };

@@ -5,7 +5,7 @@
 
 #	include "EnginePorts/Tripwire/EngineDevice.h"
 #	include "EnginePorts/Tripwire/Tripwire.h"
-#	include "Features/DrawcallLimitFix.h"
+#	include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #	include "Globals.h"
 #	include "RenderGraph/Native/Native.h"
 #	include "Testing/ForeignCall.h"
@@ -165,8 +165,8 @@ float4 PSShow(V i) : SV_Target
 			return s.failed.empty();
 		}
 
-		std::uint64_t Drawn() { return DrawcallLimitFix::GetPluginLocalMaps().drawn - S().drawnAtStart; }
-		std::uint64_t Asked() { return DrawcallLimitFix::GetPluginLocalMaps().asked - S().askedAtStart; }
+		std::uint64_t Drawn() { return DCLF::Features::MenuViews::Scenes::Native::PluginLocalMapCounts().drawn - S().drawnAtStart; }
+		std::uint64_t Asked() { return DCLF::Features::MenuViews::Scenes::Native::PluginLocalMapCounts().asked - S().askedAtStart; }
 
 		void DrawOver(ID3D11RenderTargetView* a_target, const D3D11_VIEWPORT& a_viewport, ID3D11PixelShader* a_shader, ID3D11ShaderResourceView* a_depth,
 			ID3D11ShaderResourceView* a_map)
@@ -309,7 +309,7 @@ float4 PSShow(V i) : SV_Target
 		auto& s = S();
 		if (!RenderGraph::Engine::Native::Active() || !Tripwire::EngineDevice() || !Tripwire::EngineContext())
 			return Fail("the native device or context is missing");
-		const auto maps = DrawcallLimitFix::GetPluginLocalMaps();
+		const auto maps = DCLF::Features::MenuViews::Scenes::Native::PluginLocalMapCounts();
 		s.askedAtStart = maps.asked;
 		s.drawnAtStart = maps.drawn;
 		s.left = a_maps;

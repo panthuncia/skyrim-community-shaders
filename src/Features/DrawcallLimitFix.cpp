@@ -147,7 +147,7 @@ namespace
 		// While a load hold keeps the world off screen, or play's pipeline builds are queued.
 		RenderGraph::Frame::Driver::wantsWideBackground = [] {
 			const auto& dclf = globals::features::drawcallLimitFix;
-			return dclf.loaded && dclf.Installed() && (SceneRenderer::LoadHold::PresentsHeld() || SceneRenderer::GetForegroundBuildProgress().active);
+			return dclf.Installed() && (SceneRenderer::LoadHold::PresentsHeld() || SceneRenderer::GetForegroundBuildProgress().active);
 		};
 		RenderGraph::Engine::Native::sceneClient = {
 			.gameHalfStart = [] { FrameDriver::Get().GameHalfStart(); },
@@ -227,31 +227,13 @@ void DrawcallLimitFix::StartPipelinePrecompile()
 	SceneRenderer::DrawPipelines::Get().StartPrecompile();
 }
 
-DrawcallLimitFix::PipelinePrecompileProgress DrawcallLimitFix::GetPipelinePrecompileProgress() const
-{
-	if (!installed)
-		return {};
-	const auto progress = SceneRenderer::DrawPipelines::Get().GetPrecompileProgress();
-	return { progress.pending, progress.total, progress.finished, progress.preparing, progress.stages, progress.stagesFinished };
-}
+SceneRenderer::Api::PrecompileProgress DrawcallLimitFix::GetPipelinePrecompileProgress() { return SceneRenderer::DrawPipelines::Get().GetPrecompileProgress(); }
 
-DrawcallLimitFix::PlayPipelineProgress DrawcallLimitFix::GetPlayPipelineProgress() const
-{
-	if (!installed)
-		return {};
-	const auto progress = SceneRenderer::GetForegroundBuildProgress();
-	return { progress.active, progress.total, progress.finished, progress.seconds };
-}
+org::async::ForegroundBuildProgress DrawcallLimitFix::GetPlayPipelineProgress() { return SceneRenderer::GetForegroundBuildProgress(); }
 
 SceneRenderer::Api::RaySceneAccess DrawcallLimitFix::GetRayScene()
 {
 	return DCLF::Features::RayScene::Access();
-}
-
-DrawcallLimitFix::PluginLocalMaps DrawcallLimitFix::GetPluginLocalMaps()
-{
-	const auto counts = DCLF::Features::MenuViews::Scenes::Native::PluginLocalMapCounts();
-	return { counts.asked, counts.drawn };
 }
 
 DrawcallLimitFix::DrawCounts DrawcallLimitFix::GetDrawCounts()
@@ -335,7 +317,6 @@ void DrawcallLimitFix::PostPostLoad()
 	Hooks::Install();
 	installed = true;
 	DCLF::RegisterTestCommands();
-	ApplySavedSettings();
 	// The pump's passes only apply events until the first frame runs DCLF.
 	SceneRenderer::Scene::Coordinator::Get().SetScenePassMode(false);
 	SceneRenderer::Scene::Coordinator::Get().StartScenePump();
@@ -629,82 +610,39 @@ void DrawcallLimitFix::DrawSettings()
 
 namespace
 {
-	/**
-	 * @brief Every setting SaveSettings writes, at the code's default. The setting's own value won't do: a switch may have set it for this run.
-	 */
-	json DefaultSettings()
+	/** @brief The player's choices. A set switch wins over them for its run and is not saved. */
+	struct SavedSettings
 	{
-		json settings = json::object();
-		settings["Pipeline"] = std::string(SceneRenderer::PipelineName(SceneRenderer::Pipeline::Auto));
-		if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt)
-			settings["CompatibilityMonitor"] = false;
-		return settings;
-	}
+		std::string Pipeline{ SceneRenderer::PipelineName(SceneRenderer::Pipeline::Auto) };
+		bool CompatibilityMonitor = false;
+	};
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SavedSettings, Pipeline, CompatibilityMonitor)
+
+	SavedSettings chosenSettings;
 }
 
 void DrawcallLimitFix::SaveSettings(json& o_json)
 {
-	// The saved settings are applied at the install.
-	if (!installed) {
-		o_json = savedSettings.is_null() ? DefaultSettings() : savedSettings;
-		return;
-	}
-	const auto pipeline = SceneRenderer::PipelineSetting().Get();
-	const json saved = savedSettings.is_object() ? savedSettings : json::object();
-	// A value that only a set switch gave isn't the user's choice, so what they saved before stays.
-	const auto write = [](json& o_to, const json& a_saved, const std::string& a_key, std::string_view a_switch, bool a_seeded, json a_value) {
-		if (!a_seeded || ::Switches::Value(a_switch).empty())
-			o_to[a_key] = std::move(a_value);
-		else if (const auto kept = a_saved.find(a_key); kept != a_saved.end())
-			o_to[a_key] = *kept;
-		else
-			o_to.erase(a_key);
-	};
-	write(o_json, saved, "Pipeline", "CS_DCLF_PIPELINE", pipeline == SceneRenderer::SeededPipeline(), std::string(SceneRenderer::PipelineName(pipeline)));
-	if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt) {
-		const bool monitor = DCLF::Diagnostics::PlayerParity::Requested();
-		write(o_json, saved, "CompatibilityMonitor", "CS_DCLF_PLAYER_PARITY", monitor == ::Switches::On("CS_DCLF_PLAYER_PARITY"), monitor);
-	}
-	savedSettings = o_json;
+	namespace PlayerParity = DCLF::Diagnostics::PlayerParity;
+	if (const auto pipeline = SceneRenderer::PipelineSetting().Get(); ::Switches::Value("CS_DCLF_PIPELINE").empty() || pipeline != SceneRenderer::SeededPipeline())
+		chosenSettings.Pipeline = SceneRenderer::PipelineName(pipeline);
+	if (const bool on = PlayerParity::Requested(); ::Switches::Value("CS_DCLF_PLAYER_PARITY").empty() || on != ::Switches::On("CS_DCLF_PLAYER_PARITY"))
+		chosenSettings.CompatibilityMonitor = on;
+	o_json = chosenSettings;
 }
 
 void DrawcallLimitFix::LoadSettings(json& o_json)
 {
-	savedSettings = o_json;
-	if (installed)
-		ApplySavedSettings();
+	chosenSettings = o_json;
+	SceneRenderer::PipelineSetting() = ::Switches::Value("CS_DCLF_PIPELINE").empty() ? SceneRenderer::PipelineOf(chosenSettings.Pipeline).value_or(SceneRenderer::Pipeline::Auto) :
+	                                                                                   SceneRenderer::SeededPipeline();
+	DCLF::Diagnostics::PlayerParity::Request(::Switches::Value("CS_DCLF_PLAYER_PARITY").empty() ? chosenSettings.CompatibilityMonitor : ::Switches::On("CS_DCLF_PLAYER_PARITY"));
 }
 
 void DrawcallLimitFix::RestoreDefaultSettings()
 {
-	savedSettings = json::object();
-	if (installed)
-		ApplySavedSettings();
-}
-
-void DrawcallLimitFix::ApplySavedSettings()
-{
-	if (!savedSettings.is_object())
-		return;
-	// A setting the saved ones leave out goes back to its default.
-	auto pipeline = SceneRenderer::SeededPipeline();
-	std::string applied;
-	if (const auto saved = savedSettings.find("Pipeline"); saved != savedSettings.end() && saved->is_string() && ::Switches::Value("CS_DCLF_PIPELINE").empty())
-		if (const auto named = SceneRenderer::PipelineOf(saved->get<std::string>()); named && *named != pipeline) {
-			pipeline = *named;
-			applied = fmt::format("pipeline {}", SceneRenderer::PipelineName(pipeline));
-		}
-	if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt) {
-		bool on = ::Switches::On("CS_DCLF_PLAYER_PARITY");
-		if (const auto saved = savedSettings.find("CompatibilityMonitor"); saved != savedSettings.end() && saved->is_boolean() && ::Switches::Value("CS_DCLF_PLAYER_PARITY").empty())
-			on = saved->get<bool>();
-		if (on != DCLF::Diagnostics::PlayerParity::Requested())
-			applied += fmt::format("{}compatibility monitor {}", applied.empty() ? "" : ", ", on ? 1 : 0);
-		DCLF::Diagnostics::PlayerParity::Request(on);
-	}
-	if (!applied.empty())
-		logger::info("[DCLF] from the saved settings (where no switch is set): {}", applied);
-	SceneRenderer::PipelineSetting() = pipeline;
+	json defaults = json::object();
+	LoadSettings(defaults);
 }
 
 void DrawcallLimitFix::ClearShaderCache()
