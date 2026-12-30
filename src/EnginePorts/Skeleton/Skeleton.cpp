@@ -15,7 +15,7 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Observed.h"
-#include "RenderGraph/Frame/PostChain.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Native/SceneClient.h"
@@ -756,7 +756,7 @@ namespace RenderGraph::Engine::Skeleton
 					return Host::ZPrepass;
 				return a_target.index == DepthTarget::kMAIN && a_flags == D3D11_CLEAR_STENCIL ? Host::EngineDraws : Host::Own;
 			}
-			if (InChainClears(a_target.index) && RF::PostChain::InChain())
+			if (InChainClears(a_target.index) && ::RenderGraph::Engine::PostChain::InChain())
 				return Host::PostChain;
 			switch (a_target.index) {
 			case ColourTarget::kSHADOW_MASK:

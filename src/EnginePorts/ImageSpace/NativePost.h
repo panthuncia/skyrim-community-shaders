@@ -11,7 +11,7 @@
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "RenderGraph/Frame/HistoryReset.h"
-#include "RenderGraph/Frame/PostChain.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "RenderGraph/Frame/TemporalHistory.h"
 #include "RenderGraph/Native/WaterEffects.h"
 #include "State.h"
@@ -110,7 +110,7 @@ namespace RenderGraph::Engine::ImageSpace
 			std::uint8_t slots = 0;               // the game's, and refraction, which turns on mid-frame
 			std::uint32_t vlParity = 0;           // VL Render bumps the counter during the frame
 			float cameraNear = 0, cameraFar = 0;  // the world camera, current at the end of frame
-			std::array<float, 2> jitter{};        // CS's (PostChain::Jitter)
+			std::array<float, 2> jitter{};        // CS's (PostChain::UpdateJitter)
 			float dofNear = 0, dofFar = 0;        // the depth of field's camera (+0x14C, +0x150)
 			bool fullBlurAtLeast2 = false;        // the full-screen blur's camera test (Main::RenderWorld)
 			// The end-of-frame entry: Upscaling's call-site hook turns TAA on just before it.

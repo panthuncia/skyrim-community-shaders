@@ -1,5 +1,5 @@
 #include "Upscaling.h"
-#include "RenderGraph/Frame/PostChain.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
@@ -849,7 +849,7 @@ void Upscaling::Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)
 		}
 	}
 	upscaling.ConfigureTAA();
-	auto jitter = RenderGraph::Frame::PostChain::UpdateJitter(a_state);
+	auto jitter = RenderGraph::Engine::PostChain::UpdateJitter(a_state);
 	upscaling.ConfigureUpscaling(jitter);
 	Snapshot::FrameCamera::BeginRender(jitter);
 }

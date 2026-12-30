@@ -11,7 +11,7 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/LightLimitFix.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/PostChain.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/SceneClient.h"
@@ -344,7 +344,7 @@ namespace RenderGraph::Engine::Native::Scene
 			}
 			if (!a_frame.endOfFrame)
 				return;
-			Frame::PostChain::RunWorld(a_target);
+			Engine::PostChain::RunWorld(a_target);
 			if (a_frame.splatter)
 				Point<void (*)()>(0xA6A, 0xA73, 0xA90, "RenderScreenSplatter")();
 		}

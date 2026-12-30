@@ -14,7 +14,7 @@
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
 #include "RenderGraph/Frame/OneShot.h"
-#include "RenderGraph/Frame/PostChain.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "RenderGraph/Frame/Recipe.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/SlotParity.h"
@@ -181,7 +181,7 @@ namespace RenderGraph::Frame::Driver
 				return snapshot->kind == Snapshot::FrameKind::World ? Kind::World : Kind::MainMenu;
 			}
 			const bool opened = !std::exchange(a_state.frozen, true);
-			auto& background = PostChain::MenuBackground();
+			auto& background = Engine::PostChain::MenuBackground();
 			if (opened)
 				background.Request();
 			a_capture = snapshot->worldLoaded && background.Due();
@@ -418,7 +418,7 @@ namespace RenderGraph::Frame::Driver
 		MemoryDemand::OnBegin(state.current.kind);
 		{
 			ZoneScopedN("CS.Frame.Begin.PostChain");
-			PostChain::OnBegin(state.current);
+			Engine::PostChain::OnBegin(state.current);
 		}
 		if (FrameAnchors::IsRenderOwner())
 			if (auto* host = RenderGraphRuntime::Get().Host())

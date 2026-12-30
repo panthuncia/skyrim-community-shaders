@@ -24,7 +24,7 @@
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/PostChain.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/RenderScene.h"
@@ -768,7 +768,7 @@ namespace RenderGraph::Engine::ImageSpace
 				if (a_slot == Slot::kGetHit)
 					r.hitBlurDynamic = r.frame.getHitDynamic;
 				if (a_slot == Slot::kRefraction)
-					Frame::PostChain::ClearRefractionDrawn();
+					PostChain::ClearRefractionDrawn();
 			}
 		}
 
@@ -948,8 +948,8 @@ namespace RenderGraph::Engine::ImageSpace
 				return;
 			f.slots = f.gameSlots;
 			if (globals::features::postProcessing.SkipsVanillaDoF())
-				f.slots &= static_cast<std::uint8_t>(~Frame::PostChain::kDepthOfFieldSlot);
-			if (f.eof && Frame::PostChain::RefractionDrawn())
+				f.slots &= static_cast<std::uint8_t>(~PostChain::kDepthOfFieldSlot);
+			if (f.eof && PostChain::RefractionDrawn())
 				f.slots |= 1u << Slot::kRefraction;
 			f.volumetric = VolumetricLightingPasses::NativeActive();
 			f.vlColour = VolumetricLightingPasses::NativeColour();
@@ -1097,7 +1097,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			ZoneScopedN("CS.PostNative.Hdr");
 			auto& r = R();
-			if (Usable() && Frame::PostChain::LuminanceLevels() != RaisedShape().luminanceLevels)
+			if (Usable() && PostChain::LuminanceLevels() != RaisedShape().luminanceLevels)
 				RaiseShape("ImageSpace: the HDR effect's luminance chain changed");
 			const auto levels = HeldLevels();
 			if (levels == 0) {
@@ -1155,14 +1155,14 @@ namespace RenderGraph::Engine::ImageSpace
 			if (r.frame.volumetric) {
 				VolumetricLightingPasses::Get().ApplyNative();
 				r.frame.volumetric = VolumetricLightingPasses::NativeDrawn();
-				r.frame.vlParity = Frame::PostChain::VolumetricParity();
+				r.frame.vlParity = VolumetricLightingPasses::NativeParity();
 			}
 			{
 				ZoneScopedN("CS.PostNative.LensFlares");
 				RunLensFlares();
 			}
 			RunComposites();
-			const auto endOfFrame = [&] { Frame::PostChain::RunEndOfFrame(RE::RENDER_TARGET::kMAIN, static_cast<std::int32_t>(a_target)); };
+			const auto endOfFrame = [&] { PostChain::RunEndOfFrame(RE::RENDER_TARGET::kMAIN, static_cast<std::int32_t>(a_target)); };
 			if (globals::features::upscaling.loaded)
 				Upscaling::AroundEndOfFrame(endOfFrame);
 			else {

@@ -12,7 +12,7 @@
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "Globals.h"
-#include "RenderGraph/Frame/PostChain.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "RenderGraph/Frame/TapErrors.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -38,7 +38,7 @@ namespace RenderGraph::Engine::ImageSpace
 				shape.effects += ShaderOf(i) ? 1u : 0u;
 			if (!shape.effects)
 				return shape;
-			shape.luminanceLevels = Frame::PostChain::LuminanceLevels();
+			shape.luminanceLevels = PostChain::LuminanceLevels();
 			shape.saoLevels = EngineSaoLevels();
 			shape.taaWater = TaaWaterNow();
 			shape.sao = SaoWanted();

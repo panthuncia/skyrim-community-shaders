@@ -7,7 +7,7 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/OneShot.h"
-#include "RenderGraph/Frame/PostChain.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
@@ -771,7 +771,7 @@ namespace SceneRenderer::LoadHold
 		// A menu that freezes the world keeps one picture of it, which still misses what the hold waits for. So the next frame draws the
 		// world again.
 		if (::RenderGraph::Frame::Driver::Current().kind == ::RenderGraph::Frame::Kind::FrozenWorld)
-			::RenderGraph::Frame::PostChain::MenuBackground().Request();
+			::RenderGraph::Engine::PostChain::MenuBackground().Request();
 		// Only the first render of a game update's snapshot from the hold's load epoch counts, so the hold lasts the same number of updates
 		// at any cadence.
 		const std::uint32_t scene = Scene::FrameView::Get().SceneStep();

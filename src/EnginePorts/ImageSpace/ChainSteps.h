@@ -3,7 +3,7 @@
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
-#include "RenderGraph/Frame/PostChain.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
@@ -215,7 +215,7 @@ namespace RenderGraph::Engine::ImageSpace
 	bool QueueThrough();
 
 	/**
-	* @brief Runs the frozen background copy. Without it in the schedule the request stays due (Frame::PostChain::MenuBackground), so the next frozen
+	* @brief Runs the frozen background copy. Without it in the schedule the request stays due (PostChain::MenuBackground), so the next frozen
 	* frame draws the world again. Render owner.
 	*/
 	void OpenCapture();

@@ -1,4 +1,4 @@
-#include "RenderGraph/Frame/PostChain.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "Snapshot/FrameCamera.h"
 
 #include "Deferred.h"
@@ -6,7 +6,6 @@
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "Features/PostProcessing.h"
 #include "Features/Upscaling.h"
-#include "Features/VolumetricLighting/VolumetricLightingPasses.h"
 #include "Globals.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/OneShot.h"
@@ -22,7 +21,7 @@
 #include <algorithm>
 #include <array>
 
-namespace RenderGraph::Frame::PostChain
+namespace RenderGraph::Engine::PostChain
 {
 	namespace
 	{
@@ -63,8 +62,8 @@ namespace RenderGraph::Frame::PostChain
 		auto& state = Get();
 		state.inChain = true;
 		// The world stages end here at the latest, so the post+UI stage takes the chain's taps.
-		for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(SegmentId::Ui); ++segment)
-			(void)FrameAnchors::TapPoint(static_cast<SegmentId>(segment));
+		for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(Frame::SegmentId::Ui); ++segment)
+			(void)FrameAnchors::TapPoint(static_cast<Frame::SegmentId>(segment));
 		Engine::ImageSpace::WorldPostProcess(a_target);
 		state.inChain = false;
 	}
@@ -75,7 +74,7 @@ namespace RenderGraph::Frame::PostChain
 		Engine::ImageSpace::WorldEndOfFrame(a_source, a_final);
 		Engine::ImageSpace::OnEndOfFrame(false);
 		// A later tap at these anchors, such as a menu scene's tonemap, is not the world's.
-		FrameAnchors::EndWorldSteps(SegmentId::Ui);
+		FrameAnchors::EndWorldSteps(Frame::SegmentId::Ui);
 	}
 
 	std::array<float, 2> UpdateJitter(RE::BSGraphics::State* a_state)
@@ -129,9 +128,9 @@ namespace RenderGraph::Frame::PostChain
 		return fields;
 	}
 
-	OneShot& MenuBackground()
+	Frame::OneShot& MenuBackground()
 	{
-		static OneShot background("the menu background's copy",
+		static Frame::OneShot background("the menu background's copy",
 			[] { return FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGET::kMENUBG)).Version(); });
 		return background;
 	}
@@ -155,21 +154,15 @@ namespace RenderGraph::Frame::PostChain
 		return levels;
 	}
 
-	std::uint32_t VolumetricParity()
-	{
-		return VolumetricLightingPasses::NativeParity();
-	}
+	const PostFields& Current() { return Get().lastChain; }
 
-	void OnBegin(Description& a_frame)
+	void OnBegin(const Frame::Description& a_frame)
 	{
 		// A frame without the chain keeps the last one's fields: a build attached behind a menu records the post+UI schedules ahead from them, and
 		// the first world frame after the menu runs those.
-		auto& last = Get().lastChain;
-		if (a_frame.kind == Kind::World || (a_frame.kind == Kind::FrozenWorld && a_frame.capture)) {
+		if (a_frame.DrawsWorld())
 			if (const auto now = Read(); now.read)
-				last = now;
-		}
-		a_frame.post = last;
+				Get().lastChain = now;
 	}
 
 	WorldFields ReadWorld()
