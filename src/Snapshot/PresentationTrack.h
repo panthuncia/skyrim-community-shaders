@@ -20,24 +20,24 @@ namespace Snapshot
 	public:
 		using Clock = PresentationClock::Clock;
 
-		/** @brief Before Evaluate and after the frame camera's take. */
-		void BeginRender(const PresentationClock::Frame& a_frame);
-
-		/** @brief False when capture a_id's samples were fed already or interpolation is off: the caller skips feeding. */
-		bool BeginFeed(std::uint64_t a_id);
+		/**
+		 * @brief Before a render's Evaluate. True when capture a_id is new: the caller then feeds its samples and calls EndFeed. False when they were
+		 * fed already or nothing blends.
+		 */
+		bool Begin(std::uint64_t a_id);
 		/**
 		 * @brief a_time is in source seconds; 0 means unknown, and the key leaves. a_stride is the floats a point: each point's first three are a position,
 		 * for the jump test.
 		 */
 		void Feed(std::uint64_t a_key, Clock a_clock, double a_time, std::span<const float> a_value, std::uint32_t a_stride = 3);
-		/** @brief Keys not fed since BeginFeed leave. */
+		/** @brief Keys not fed since Begin leave. */
 		void EndFeed();
 
 		/** @brief a_key's value at this render's presentation time. False when nothing is blended: the caller keeps its newest value. */
 		bool Evaluate(std::uint64_t a_key, std::span<float> a_out);
 
-		void Clear();
-
+		/** @brief As of Begin. */
+		bool Enabled() const { return frame.enabled; }
 		std::size_t Size() const { return entries.size(); }
 
 	private:
@@ -58,7 +58,8 @@ namespace Snapshot
 		ankerl::unordered_dense::map<std::uint64_t, Entry> entries;
 		PresentationClock::Frame frame{};
 		std::uint64_t epoch = 0;
-		std::uint64_t lastSet = 0, sets = 0;
+		std::uint64_t lastSet = ~0ull;  // the capture fed last
+		std::uint64_t sets = 0;
 		bool feeding = false;
 		std::vector<float> scratch;
 	};

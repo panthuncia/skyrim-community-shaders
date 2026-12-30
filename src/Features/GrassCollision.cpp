@@ -534,18 +534,13 @@ const GrassCollision::Colliders& GrassCollision::DrawnColliders()
 		return std::span(a_spheres).subspan(a_box.IndexStart, a_box.IndexEnd - a_box.IndexStart);
 	};
 
-	if (Snapshot::PresentationClock::Available()) {
-		// The frame camera's take starts the render's presentation clocks.
-		(void)Snapshot::FrameCamera::View();
-		track.BeginRender(Snapshot::PresentationClock::Current());
-		if (track.BeginFeed(snapshot->id + 1)) {
-			const std::array<double, 2> times{ Snapshot::PresentationClock::MainTime(*snapshot), snapshot->sim ? Snapshot::PresentationClock::LaneTime(*snapshot->sim) : 0.0 };
-			for (std::size_t i = 0; i < actors.size(); ++i)
-				track.Feed(actors[i].formID, actors[i].clock, times[static_cast<std::size_t>(actors[i].clock)], Floats(spheresOf(bodies, drawn.boxes[i])), 4);
-			track.EndFeed();
-		}
-		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Grass, track.Size());
+	if (track.Begin(snapshot->id)) {
+		const std::array<double, 2> times{ Snapshot::PresentationClock::MainTime(*snapshot), snapshot->sim ? Snapshot::PresentationClock::LaneTime(*snapshot->sim) : 0.0 };
+		for (std::size_t i = 0; i < actors.size(); ++i)
+			track.Feed(actors[i].formID, actors[i].clock, times[static_cast<std::size_t>(actors[i].clock)], Floats(spheresOf(bodies, drawn.boxes[i])), 4);
+		track.EndFeed();
 	}
+	Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Grass, track.Size());
 	for (std::size_t i = 0; i < actors.size(); ++i) {
 		auto& box = drawn.boxes[i];
 		const auto spheres = spheresOf(drawn.spheres, box);
