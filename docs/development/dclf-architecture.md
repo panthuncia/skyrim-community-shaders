@@ -166,7 +166,7 @@ grows (`BufferVersion`), a payload part's next version (`PayloadPart`), and a st
 - **Materials are released through the engine's material manager** (`Coordinator::MaterialReference`). A plain smart pointer would delete the material and leave it in the
   manager's database, and a later load would crash.
 - **Moved buffers** (`SceneRenderer/Gpu/MovedBuffers.h`). The memory of a mesh may be relocated. Each registry logs its moves, and whoever keeps addresses across frames follows
-  the log. The old place keeps its contents until its last user is gone. Only the geometry row changes, not the thousands of objects that share it.
+  the log (`LeasedMeshes.h` does it for the grass and tree LOD meshes). The old place keeps its contents until its last user is gone. Only the geometry row changes, not the thousands of objects that share it.
 
 The rules for all holders are in [lifetimes.md](./lifetimes.md).
 

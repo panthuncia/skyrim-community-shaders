@@ -7,10 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
-#include <optional>
 #include <span>
-#include <utility>
 #include <vector>
 
 struct ID3D11Buffer;
@@ -50,36 +47,4 @@ namespace SceneRenderer
 		static constexpr std::size_t kKept = 1u << 14;
 		org::async::EventLog<ID3D11Buffer*> log;
 	};
-
-	/**
-	 * @brief Leases a mirror's moved buffers again and rewrites their rows' refs. The slots go on a_changed and the old leases on a_retired,
-	 * since the rows on the GPU name the old memory until the new ones are sent. A mesh that cannot be leased again keeps what it has.
-	 * Returns the meshes that changed.
-	 */
-	template <class Registry, class Meshes>
-	std::size_t FollowMovedMeshes(Registry& a_buffers, MovedBuffers::Cursor& a_cursor, Meshes& a_meshes, std::vector<std::uint32_t>& a_changed,
-		std::vector<std::shared_ptr<const void>>& a_retired)
-	{
-		std::vector<ID3D11Buffer*> moved;
-		const bool reached = a_buffers.MovedSince(a_cursor, moved);
-		if (reached && moved.empty())
-			return 0;
-		const auto named = [&](ID3D11Buffer* a_buffer) { return !reached || std::binary_search(moved.begin(), moved.end(), a_buffer); };
-		std::size_t changed = 0;
-		for (auto& [key, mesh] : a_meshes) {
-			if (!mesh.resolved || (!named(mesh.source.vertexBuffer.get()) && !named(mesh.source.indexBuffer.get())))
-				continue;
-			auto vertex = a_buffers.Acquire(mesh.source.vertexBuffer.get());
-			auto index = vertex ? a_buffers.Acquire(mesh.source.indexBuffer.get()) : std::nullopt;
-			if (!vertex || !index || !vertex->buffer.ref || !index->buffer.ref || (vertex->owner == mesh.vertexOwner && index->owner == mesh.indexOwner))
-				continue;
-			a_retired.push_back(std::exchange(mesh.vertexOwner, std::move(vertex->owner)));
-			a_retired.push_back(std::exchange(mesh.indexOwner, std::move(index->owner)));
-			mesh.row.vertexRef = vertex->buffer.ref;
-			mesh.row.indexRef = index->buffer.ref;
-			a_changed.push_back(mesh.slot);
-			++changed;
-		}
-		return changed;
-	}
 }

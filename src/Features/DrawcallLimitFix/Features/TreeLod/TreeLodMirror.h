@@ -15,7 +15,7 @@
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeInstancesLayout.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Async/EventQueue.h"
-#include "SceneRenderer/Gpu/MovedBuffers.h"
+#include "SceneRenderer/Gpu/LeasedMeshes.h"
 
 struct ID3D11Buffer;
 
@@ -77,15 +77,7 @@ namespace DCLF::Features::TreeLod
 		TreeInstances::ShapeRow row;
 	};
 
-	struct Mesh
-	{
-		std::uint32_t slot = 0;
-		std::uint32_t users = 0;
-		MeshSource source;
-		TreeInstances::MeshRow row;
-		std::shared_ptr<const void> vertexOwner, indexOwner;  // GpuResources leases
-		bool resolved = false, failed = false;
-	};
+	using Mesh = LeasedMesh<MeshSource, TreeInstances::MeshRow>;
 
 	struct Stats
 	{
@@ -109,8 +101,8 @@ namespace DCLF::Features::TreeLod
 		Stats TakeStats() { return std::exchange(stats, {}); }
 
 		/** @brief The slot high-water marks, which the GPU's tables must hold. */
-		std::uint32_t ShapeSlots() const { return static_cast<std::uint32_t>(slotGroups.size()); }
-		std::uint32_t MeshSlots() const { return static_cast<std::uint32_t>(meshSlots.size()); }
+		std::uint32_t ShapeSlots() const { return slots.Size(); }
+		std::uint32_t MeshSlots() const { return meshes.Slots(); }
 		/** @brief Marks every slot and mesh changed, for a new table backing. */
 		void MarkAllChanged();
 		/**
@@ -121,13 +113,13 @@ namespace DCLF::Features::TreeLod
 		/** @brief The slot's group, or null when it is free. */
 		const Group* GroupIn(std::uint32_t a_slot) const;
 		/** @brief The slot's mesh, or null when it is free. */
-		const Mesh* MeshIn(std::uint32_t a_slot) const;
+		const Mesh* MeshIn(std::uint32_t a_slot) const { return meshes.In(a_slot); }
 		/** @brief The largest index count of the meshes, the draw's vertices per instance. */
 		std::uint32_t MaxIndices() const { return maxIndices; }
 		/** @brief Leases of meshes no shape draws any more. The next execution holds them until it retires. */
-		std::vector<std::shared_ptr<const void>> TakeRetired() { return std::exchange(retired, {}); }
+		std::vector<std::shared_ptr<const void>> TakeRetired() { return meshes.TakeRetired(); }
 		/** @brief The leases waiting for TakeRetired, for the holder table. */
-		std::size_t RetiredCount() const { return retired.size(); }
+		std::size_t RetiredCount() const { return meshes.RetiredCount(); }
 		/**
 		 * @brief Leases meshes whose buffers moved again and marks their rows changed. Once per commit, before TakeRetired and
 		 * TakeChanges, also when the tables do not fit, since the registry's log of moves does not wait.
@@ -135,23 +127,12 @@ namespace DCLF::Features::TreeLod
 		void FollowMoves();
 
 	private:
-		std::uint32_t AcquireSlot();
-		void ReleaseSlot(std::uint32_t a_slot);
-		void MarkSlot(std::uint32_t a_slot);
-		const void* AddMeshUser(MeshSource&& a_source);
 		void RemoveMeshUser(const void* a_key);
 
 		Groups groups;
-		std::vector<const void*> slotGroups;
-		std::vector<std::uint32_t> freeSlots;
-		std::vector<std::uint32_t> changedSlots;
-		std::vector<std::uint8_t> slotChanged;
-		ankerl::unordered_dense::map<const void*, Mesh> meshes;
-		std::vector<const void*> meshSlots;  // each mesh slot's key (null when free)
-		std::vector<std::uint32_t> freeMeshSlots;
-		std::vector<std::uint32_t> changedMeshes;
-		std::vector<std::shared_ptr<const void>> retired;
-		MovedBuffers::Cursor moves;  // GpuResources::Frame()'s
+		MarkedSlots slots;
+		std::vector<const void*> slotGroups;  // each slot's key in groups (null when free)
+		LeasedMeshes<Mesh> meshes;
 		std::uint32_t maxIndices = 0;
 		std::atomic<bool> hasGroups = false;
 		Stats stats;
