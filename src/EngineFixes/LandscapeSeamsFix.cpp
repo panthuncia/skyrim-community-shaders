@@ -11,7 +11,6 @@
 #include "TruePBR.h"
 #include "Utils/FormReload.h"
 #include "Utils/Game.h"
-#include "Utils/ThreadSide.h"
 
 namespace
 {
@@ -602,8 +601,7 @@ void LandscapeSeamsFix::TESObjectLAND_SetupMaterial(RE::TESObjectLAND* a_land)
 			coordinates->cellY * 2 + static_cast<int32_t>(quadIndex >> 1)
 		};
 		ReadQuad(a_land, quadIndex, entry.quad);
-		geometry->IncRefCount();
-		entry.quad.geometry = geometry;
+		entry.quad.geometry.reset(geometry);
 		entry.quad.pbr = pbr;
 	}
 
@@ -625,15 +623,15 @@ void LandscapeSeamsFix::TESObjectLAND_SetupMaterial(RE::TESObjectLAND* a_land)
 		for (auto& entry : loadedNow) {
 			auto& quad = quads[entry.key];
 			if (quad.geometry != nullptr) {
-				loadedQuads.erase(quad.geometry);
-				retiredGeometry.push_back(quad.geometry);
+				loadedQuads.erase(quad.geometry.get());
+				Snapshot::Retire::Release(std::move(quad.geometry));
 			}
-			loadedQuads[entry.quad.geometry] = entry.key;
+			loadedQuads[entry.quad.geometry.get()] = entry.key;
 
 			quad.slots = entry.quad.slots;
 			quad.border = entry.quad.border;
 			quad.grid = std::move(entry.quad.grid);
-			quad.geometry = entry.quad.geometry;
+			quad.geometry = std::move(entry.quad.geometry);
 			quad.pbr = entry.quad.pbr;
 			// A rebuild already under way read the previous data.
 			++quad.generation;
@@ -722,9 +720,8 @@ void LandscapeSeamsFix::Forget()
 		queuedKeys.clear();
 	}
 	const std::unique_lock lock(mutex);
-	for (const auto& [key, quad] : quads)
-		if (quad.geometry)
-			retiredGeometry.push_back(quad.geometry);
+	for (auto& [key, quad] : quads)
+		Snapshot::Retire::Release(std::move(quad.geometry));
 	quads.clear();
 	loadedQuads.clear();
 	currentWorldSpace = 0;
@@ -743,11 +740,9 @@ void LandscapeSeamsFix::TESObjectLAND_Release3D(const RE::TESObjectLAND* a_land)
 			loadedIt = loadedQuads.find(a_land->loadedData->geom[quadIndex].get());
 		if (loadedIt == loadedQuads.end())
 			continue;
-		if (const auto quadIt = quads.find(loadedIt->second); quadIt != quads.end() && quadIt->second.geometry == loadedIt->first) {
+		if (const auto quadIt = quads.find(loadedIt->second); quadIt != quads.end() && quadIt->second.geometry.get() == loadedIt->first) {
 			auto& quad = quadIt->second;
-			// Reset drops the reference: the engine's destructor belongs on the main thread.
-			retiredGeometry.push_back(quad.geometry);
-			quad.geometry = nullptr;
+			Snapshot::Retire::Release(std::move(quad.geometry));
 			quad.resources.reset();
 			quad.grid.reset();
 			quad.blendHash = 0;
@@ -758,22 +753,6 @@ void LandscapeSeamsFix::TESObjectLAND_Release3D(const RE::TESObjectLAND* a_land)
 	}
 	if (changed)
 		changes.fetch_add(1, std::memory_order_release);
-}
-
-void LandscapeSeamsFix::Reset()
-{
-	ThreadSide::ExpectGame("Landscape Seams Fix's geometry release");
-	std::vector<RE::BSGeometry*> released;
-	{
-		const std::unique_lock lock(mutex, std::try_to_lock);
-		if (!lock.owns_lock())
-			return;
-		released.swap(retiredGeometry);
-	}
-
-	for (auto* geometry : released) {
-		geometry->DecRefCount();
-	}
 }
 
 std::string LandscapeSeamsFix::DescribeQuads()
@@ -902,8 +881,9 @@ struct LandscapeSeamsFix::Hooks
 
 LandscapeSeamsFix& LandscapeSeamsFix::GetInstance()
 {
-	static LandscapeSeamsFix instance;
-	return instance;
+	// Never destroyed: nothing may release engine objects while the process is torn down.
+	static auto* instance = new LandscapeSeamsFix;
+	return *instance;
 }
 
 EngineFix::Result LandscapeSeamsFix::Install()
@@ -938,12 +918,6 @@ bool LandscapeSeamsFix::RegisterHolders()
 									 return Snapshot::Holders::Count{ .items = fix.loadedQuads.size() };
 								 },
 		.holds = "a loaded land quad's geometry, held until the game releases the land's 3D" });
-	Snapshot::Holders::Register({ .name = "LandscapeSeams.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] {
-									 auto& fix = GetInstance();
-									 std::shared_lock lock(fix.mutex);
-									 return Snapshot::Holders::Count{ .items = fix.retiredGeometry.size() };
-								 },
-		.holds = "a retired geometry reference (released at the next reset)" });
 	return true;
 }
 
