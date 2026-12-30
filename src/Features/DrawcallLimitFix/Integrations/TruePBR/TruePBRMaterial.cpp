@@ -162,7 +162,6 @@ namespace DCLF::Integrations::TruePBR
 
 		void Landscape(const Evaluation& a_snapshot, const MaterialPort::VanillaFrame& a_frame, Writer& a_write)
 		{
-			const auto& ps = ShaderConstants::LightingPS::Get();
 			// Without a default a full-PBR tile samples no RMAOS, giving AO 0 and roughness 0.
 			const auto orDefault = [&](std::uint16_t a_offset, ID3D11ShaderResourceView* a_default) {
 				return a_snapshot.HasTexture(a_offset) ? a_snapshot.View(a_offset) : a_default;
@@ -189,24 +188,23 @@ namespace DCLF::Integrations::TruePBR
 				if (ReadGlint(a_snapshot, GlintOf(kLandGlint, tile)).enabled)
 					flags |= 1u << (2 * kTiles + tile);
 			}
-			a_write.PSBits(ps.PBRFlags, flags);
+			a_write.PSBits(PSVariable("PBRFlags"), flags);
 
 			for (std::uint32_t tile = 0; tile < kTiles; ++tile) {
 				const float params[3]{ a_snapshot.At<float>(Float(kLandRoughness, tile)),
 					a_snapshot.At<float>(Float(kLandDisplacementScale, tile)), a_snapshot.At<float>(Float(kLandSpecularLevel, tile)) };
-				a_write.PS(ps.PBRParams1 + tile, params, 3);
+				a_write.PS(PSVariable("PBRParams1") + tile, params, 3);
 				const auto glint = ReadGlint(a_snapshot, GlintOf(kLandGlint, tile));
-				a_write.PS(ps.LandscapeTexture1GlintParameters + tile, glint.values, 4);
+				a_write.PS(PSVariable("LandscapeTexture1GlintParameters") + tile, glint.values, 4);
 			}
 
 			const float lodTexParams[4]{ a_snapshot.At<float>(kLandTexOffsetX), a_snapshot.At<float>(kLandTexOffsetY), 1.f, a_snapshot.At<float>(kLandTexFade) };
-			a_write.PS(ps.LODTexParams, lodTexParams, 4);
+			a_write.PS(PSVariable("LODTexParams"), lodTexParams, 4);
 		}
 
 		// None and TreeAnim, with the textures checked present.
 		void Object(const Evaluation& a_snapshot, std::uint32_t a_lightingFlags, const MaterialPort::VanillaFrame& a_frame, Writer& a_write)
 		{
-			const auto& ps = ShaderConstants::LightingPS::Get();
 			const auto clampMode = static_cast<std::uint32_t>(a_snapshot.At<std::int32_t>(kClampMode));
 			const auto diffuseTarget = a_snapshot.At<std::int32_t>(kDiffuseTarget);
 			a_write.Texture(0, diffuseTarget != -1 ? MaterialPort::RenderTargetView(a_frame, diffuseTarget) : a_snapshot.View(kDiffuse), clampMode, kAnisotropic);
@@ -232,7 +230,7 @@ namespace DCLF::Integrations::TruePBR
 			}
 			const float lightingEffectParams[4]{ a_snapshot.At<float>(kSubsurfaceBalance), a_snapshot.At<float>(kThinSurfaceParameters),
 				a_snapshot.At<float>(kThinSurfaceParameters + 4), a_snapshot.At<float>(kThinSurfaceParameters + 8) };
-			a_write.PS(ps.LightingEffectParams, lightingEffectParams, 4);
+			a_write.PS(PSVariable("LightingEffectParams"), lightingEffectParams, 4);
 
 			if (has(PBRFlags::TwoLayer)) {
 				set(PBRShaderFlags::TwoLayer);
@@ -244,9 +242,9 @@ namespace DCLF::Integrations::TruePBR
 					set(PBRShaderFlags::ColoredCoat);
 				float params2[4];  // coat colour (specularColor), strength (subSurfaceLightRolloff)
 				color(kSpecularColor, kSubSurfaceRolloff, params2);
-				a_write.PS(ps.PBRParams2, params2, 4);
+				a_write.PS(PSVariable("PBRParams2"), params2, 4);
 				const float params3[4]{ a_snapshot.At<float>(kCoatRoughness), a_snapshot.At<float>(kCoatSpecularLevel), 0.f, 0.f };
-				a_write.PS(ps.MultiLayerParallaxData, params3, 4);
+				a_write.PS(PSVariable("MultiLayerParallaxData"), params3, 4);
 			} else if (has(PBRFlags::HairMarschner)) {
 				set(PBRShaderFlags::HairMarschner);
 			} else {
@@ -254,22 +252,22 @@ namespace DCLF::Integrations::TruePBR
 					set(PBRShaderFlags::Subsurface);
 					float params2[4];  // subsurface colour (specularColor), opacity (subSurfaceLightRolloff)
 					color(kSpecularColor, kSubSurfaceRolloff, params2);
-					a_write.PS(ps.PBRParams2, params2, 4);
+					a_write.PS(PSVariable("PBRParams2"), params2, 4);
 				}
 				if (has(PBRFlags::Fuzz)) {
 					set(PBRShaderFlags::Fuzz);
 					float params3[4];
 					color(kFuzzColor, kFuzzWeight, params3);
-					a_write.PS(ps.MultiLayerParallaxData, params3, 4);
+					a_write.PS(PSVariable("MultiLayerParallaxData"), params3, 4);
 				} else {
 					if (const auto glint = ReadGlint(a_snapshot, kGlint); glint.enabled) {
 						set(PBRShaderFlags::Glint);
-						a_write.PS(ps.MultiLayerParallaxData, glint.values, 4);
+						a_write.PS(PSVariable("MultiLayerParallaxData"), glint.values, 4);
 					}
 					if ((a_lightingFlags & ShaderFlagBit(ShaderFlag::ProjectedUV)) != 0) {
 						if (const auto glint = ReadGlint(a_snapshot, kProjectedGlint); glint.enabled) {
 							set(PBRShaderFlags::ProjectedGlint);
-							a_write.PS(ps.SparkleParams, glint.values, 4);
+							a_write.PS(PSVariable("SparkleParams"), glint.values, 4);
 						}
 					}
 				}
@@ -279,9 +277,9 @@ namespace DCLF::Integrations::TruePBR
 			const float fuzzRoughness = a_snapshot.At<float>(kFuzzRoughness);
 			const float projected1[4]{ a_snapshot.At<float>(kProjectedScale), a_snapshot.At<float>(kProjectedScale + 4), a_snapshot.At<float>(kProjectedScale + 8),
 				std::isfinite(fuzzRoughness) && fuzzRoughness >= 0.f ? std::min(fuzzRoughness, 1.f) : -1.f };
-			a_write.PS(ps.MaterialObjectRGBScale, projected1, 4);
+			a_write.PS(PSVariable("MaterialObjectRGBScale"), projected1, 4);
 			const float projected2[4]{ a_snapshot.At<float>(kProjectedRoughness), a_snapshot.At<float>(kProjectedSpecularLevel), 0.f, 0.f };
-			a_write.PS(ps.ParallaxOccData, projected2, 4);
+			a_write.PS(PSVariable("ParallaxOccData"), projected2, 4);
 
 			// Optional maps are bound only when present and not the default they stand for.
 			const auto optionalMap = [&](std::uint16_t a_offset, const void* a_default, std::uint32_t a_slot, PBRShaderFlags a_flag) {
@@ -301,10 +299,10 @@ namespace DCLF::Integrations::TruePBR
 				displacement != a_frame.defaultBlack && a_snapshot.View(kDisplacement) != nullptr)
 				set(PBRShaderFlags::HasFuzzRoughnessTexture);
 
-			a_write.PSBits(ps.PBRFlags, shaderFlags);
+			a_write.PSBits(PSVariable("PBRFlags"), shaderFlags);
 
 			const float params1[3]{ a_snapshot.At<float>(kSpecularColorScale), a_snapshot.At<float>(kRimLightPower), a_snapshot.At<float>(kSpecularPower) };
-			a_write.PS(ps.PBRParams1, params1, 3);
+			a_write.PS(PSVariable("PBRParams1"), params1, 3);
 		}
 	}
 
@@ -374,7 +372,7 @@ namespace DCLF::Integrations::TruePBR
 			std::array<float, 4> params{};
 			if (frame.fullBright)
 				params = frame.characterLight;
-			write.PS(ShaderConstants::LightingPS::Get().CharacterLightParams, params.data(), 4);
+			write.PS(PSVariable("CharacterLightParams"), params.data(), 4);
 		}
 		return Api::MaterialOutcome::Made;
 	}

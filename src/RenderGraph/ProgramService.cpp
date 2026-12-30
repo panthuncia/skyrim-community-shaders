@@ -14,13 +14,12 @@
 #include <OpenRenderGraph/Host/HostAccess.h>
 
 #include <atomic>
-#include <format>
 #include <string>
 #include <string_view>
 
 #if defined(ORG_MODULE_SERVICES_HAS_DXC)
-#	include "RenderGraph/PipelineVersions.h"
 #	include "RenderGraph/ProgramBuild.h"
+#	include <ORGModuleServices/PipelinePins.h>
 #endif
 
 namespace RenderGraph::Programs
@@ -39,7 +38,7 @@ namespace RenderGraph::Programs
 		};
 		environment.refreshDefines = [](const org::services::ProgramDefines& a_defines) { return ProgramBuild::RefreshDefines(a_defines); };
 		environment.versionFor = [](const org::services::LivePipelineSlot& a_slot, const org::RecordingContext& a_recording) {
-			return PipelineVersions::VersionFor(a_slot, a_recording);
+			return org::services::VersionFor(a_slot, a_recording);
 		};
 #endif
 		environment.requestDefines = [] {
@@ -63,42 +62,13 @@ namespace RenderGraph::Programs
 	namespace
 	{
 		std::atomic<org::services::ProgramService*> s_madeService{ nullptr };
-
-		std::atomic<std::uint32_t> s_pendingBuilds{ 0 };
-
-		/** @brief Counts one build until the slot drops its build function. */
-		struct PendingBuild
-		{
-			PendingBuild() { s_pendingBuilds.fetch_add(1, std::memory_order_relaxed); }
-			~PendingBuild() { s_pendingBuilds.fetch_sub(1, std::memory_order_relaxed); }
-			PendingBuild(const PendingBuild&) = delete;
-			PendingBuild& operator=(const PendingBuild&) = delete;
-		};
-
-		/** @brief OMS's fixed-program queue, with the build counted. */
-		template <class P, class Desc>
-		Fixed<P> QueueFixed(std::string_view a_owner, Desc a_desc)
-		{
-			if (!Service().Available())
-				return {};
-			ResolveDefines(a_desc);
-			auto label = std::format("{}: {}", a_owner, Label(a_desc));
-			return Fixed<P>(Detail::Queue(std::move(label), [desc = std::move(a_desc)]() -> std::shared_ptr<const void> { return Service().Load(desc); }, true));
-		}
-	}
-
-	std::shared_ptr<Detail::Slot> Detail::Queue(std::string a_label, std::function<std::shared_ptr<const void>()> a_build, bool a_gates)
-	{
-		return Service().Queue(std::move(a_label), [counted = std::make_shared<PendingBuild>(), build = std::move(a_build)] { return build(); }, a_gates);
 	}
 
 	std::uint32_t PendingBuilds()
 	{
-		return s_pendingBuilds.load(std::memory_order_relaxed);
+		const auto* service = s_madeService.load(std::memory_order_acquire);
+		return service ? service->PendingCount() : 0;
 	}
-
-	Fixed<RasterProgram> Queue(std::string_view a_owner, RasterProgram::Desc a_desc) { return QueueFixed<RasterProgram>(a_owner, std::move(a_desc)); }
-	Fixed<ComputeProgram> Queue(std::string_view a_owner, ComputeProgram::Desc a_desc) { return QueueFixed<ComputeProgram>(a_owner, std::move(a_desc)); }
 
 	org::services::ProgramService& Service()
 	{

@@ -30,6 +30,8 @@ void RenderGraphRuntime::RequestShaderReload(std::string_view a_changedFile, boo
 {
 	logger::info("[ORG] shader reload asked: {}{}", a_changedFile.empty() ? std::string("every live pipeline") : fmt::format("the live pipelines built from {}", a_changedFile),
 		a_force ? ", each swapped even if unchanged" : "");
+	// Programs asked for before the registry serves the request read the files as they are now too.
+	Util::BeginShaderStoreGeneration();
 	PipelineRegistry()->RequestReload(a_changedFile, a_force);
 }
 

@@ -15,7 +15,6 @@
 #include "Menu/MenuIcons.h"
 #include "Menu/PresetsPageRenderer.h"
 #include "PostProcessingMode.h"
-#include "ShaderCache.h"
 #include "State.h"
 #include "Util.h"
 
@@ -25,6 +24,7 @@
 #include "Features/LinearLighting.h"
 #include "Utils/ColorSpace.h"
 #include "Utils/GameThread.h"
+#include "Utils/SharedShaderStore.h"
 
 #include <algorithm>
 #include <array>
@@ -254,7 +254,7 @@ void PostProcessing::DrawSettings()
 			ImGui::SetCursorPos(ImVec2(ImGui::GetContentRegionMax().x - Util::IconButtonSize(), headerTop));
 			if (Util::IconButton("##RecompileShaders", Icons::TI(ICON_TI_REFRESH),
 					T("feature.post_processing.recompile_shaders", "Recompile the Post Processing shaders."))) {
-				globals::shaderCache->ReloadShaderSources();
+				Util::BeginShaderStoreGeneration();
 				feat->OnShadersRecompiled();
 				PostProcessingPasses::Get().ClearShaderCache();
 			}

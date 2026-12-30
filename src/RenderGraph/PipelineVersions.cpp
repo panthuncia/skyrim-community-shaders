@@ -60,11 +60,6 @@ namespace RenderGraph::PipelineVersions
 		}
 	}
 
-	std::shared_ptr<const org::services::PipelineVersion> VersionFor(const org::services::LivePipelineSlot& a_slot, const org::RecordingContext& a_recording)
-	{
-		return org::services::VersionFor(a_slot, a_recording);
-	}
-
 	std::uint64_t Adopted()
 	{
 		return adoptedGeneration.load(std::memory_order_acquire);

@@ -78,4 +78,4 @@ stops the game with its name.
 
 Set **Post Processing Mode** to Effects11 with a preset installed. The log has `[ORG] Effects11: <effect> parsed and lowered` for each file and
 `[ORG] Effects11: FX chain built for the next revision` for each plan. Change settings, resize the
-window and clear the shader cache during play. Also try a preset with array textures.
+window and reload the shaders during play. Also try a preset with array textures.

@@ -242,8 +242,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				if (globals::state->flatWorldMapLoaded)
 					logger::info("FlatMapMarkersSSE detected, treating the world map as flat art");
 
-				auto shaderCache = globals::shaderCache;
-
 				// A service, not a feature: its capture runs whatever features are loaded.
 				Snapshot::RegisterCapture(&Wind::Capture);
 
@@ -261,9 +259,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 					RenderGraph::Engine::Native::RequireDclf("its feature did not load (see its line above)");
 				// The test runner, once DCLF's switches and commands are registered.
 				Testing::OnSkseMessage(message->type);
-
-				if (shaderCache->UseFileWatcher())
-					shaderCache->StartFileWatcher();
 			}
 
 			break;

@@ -637,18 +637,17 @@ namespace Permutations
 void TruePBR::GenerateShaderPermutations(RE::BSShader* shader)
 {
 	auto state = globals::state;
-	auto shaderCache = globals::shaderCache;
 	if (shader->shaderType == RE::BSShader::Type::Lighting) {
 		const auto pixelPermutations = Permutations::GeneratePBRLightingPixelPermutations();
 		for (auto descriptor : pixelPermutations) {
 			auto vertexShaderDesriptor = descriptor;
 			auto pixelShaderDescriptor = descriptor;
 			state->ModifyShaderLookup(*shader, vertexShaderDesriptor, pixelShaderDescriptor);
-			shaderCache->QueueStages(*shader, SIE::ShaderClass::Pixel, pixelShaderDescriptor);
+			DrawcallLimitFix::QueueStartupStages(*shader, true, pixelShaderDescriptor);
 		}
 	} else if (shader->shaderType == RE::BSShader::Type::Utility) {
 		for (auto descriptor : Permutations::GeneratePBRUtilityPixelPermutations()) {
-			shaderCache->QueueStages(*shader, SIE::ShaderClass::Pixel, descriptor);
+			DrawcallLimitFix::QueueStartupStages(*shader, true, descriptor);
 		}
 	}
 }

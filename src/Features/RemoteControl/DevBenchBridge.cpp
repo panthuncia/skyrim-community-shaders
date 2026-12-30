@@ -413,8 +413,7 @@ namespace
 			});
 		}
 		if (kind == "shadercache") {
-			// Built from thread-safe ShaderCache accessors. Poll completedTasks against a
-			// pre-deploy snapshot to know a hot-reloaded shader finished.
+			// The start's stages. communityshaders.pipelines reports a reload.
 			auto* cache = globals::shaderCache;
 			if (!cache)
 				return json{ { "error", "shader cache unavailable" } };
@@ -460,25 +459,20 @@ namespace
 			return json{ { "error", "SKSE task interface unavailable" } };
 		const uint frame = EnqueuedFrame();
 
-		// Mutating cache ops touch the live ShaderCache (and, for deleteDisk, the filesystem)
-		// — the clear runs on the render thread at the frame's end, the deletion on the main thread. Recompiles are observable via inspect(kind=shadercache)
-		// + the communityshaders.shaderRecompiled event. NOTE clear vs deleteDisk: clear only drops
-		// the in-memory maps, so with the disk cache enabled shaders reload from the shader store
-		// rather than recompiling — only deleteDisk guarantees a cold recompile.
+		// The clear runs on the render thread at the frame's end, the deletion on the main thread. After a clear alone, unchanged shaders
+		// come from the shader store.
 		if (action == "clear") {
 			cache->RequestClear();
-			return json{ { "action", "clear" }, { "queued", true }, { "enqueued_at_frame", frame }, { "note", "in-memory cache dropped; shaders reload from the disk cache if present, else recompile (use deleteDisk to force a cold recompile)" } };
+			return json{ { "action", "clear" }, { "queued", true }, { "enqueued_at_frame", frame }, { "note", "every live pipeline is built again; unchanged shaders come from the disk cache (use deleteDisk to force a cold recompile)" } };
 		}
 		if (action == "deleteDisk") {
-			// Delete on disk AND drop the in-memory cache — otherwise existing variants keep
-			// serving from memory and the promised full recompile never happens (mirrors
-			// PerformClearShaderCache and the ShaderCache invalidation path).
+			// The live pipelines must be built again too, as in PerformClearShaderCache.
 			task->AddTask([cache]() {
 				cache->DeleteDiskCache();
 				cache->DeletePipelineCaches();
 				cache->RequestClear();
 			});
-			return json{ { "action", "deleteDisk" }, { "queued", true }, { "enqueued_at_frame", frame }, { "note", "on-disk + in-memory shader cache cleared; a full recompile follows (cold-compile benchmark)" } };
+			return json{ { "action", "deleteDisk" }, { "queued", true }, { "enqueued_at_frame", frame }, { "note", "disk cache deleted; every live pipeline is compiled again (cold-compile benchmark)" } };
 		}
 		return json{ { "error", "unknown action (clear|deleteDisk)" }, { "action", action } };
 	}
@@ -1056,7 +1050,7 @@ namespace DevBenchBridge
 		dvb->RegisterTool("communityshaders.inspect", inspectDesc, &InspectToolHandler, nullptr);
 
 		static constexpr const char* shadercacheDesc =
-			R"({"description":"Manage Community Shaders' compiled shader cache. Action-dispatched, fire-and-forget on the main thread. clear: drop the IN-MEMORY cache only; with the disk cache enabled shaders reload from Data/ShaderCache rather than recompiling, so this does NOT guarantee a recompile. deleteDisk: delete the on-disk cache AND drop the in-memory cache, forcing a full cold recompile (use this for compile benchmarks). Watch progress via communityshaders.inspect kind=shadercache and the communityshaders.shaderRecompiled event. Read-only status is communityshaders.inspect kind=shadercache.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["clear","deleteDisk"]}},"required":["action"]}})";
+			R"({"description":"Manage Community Shaders' compiled shader cache. Action-dispatched, fire-and-forget on the main thread. clear: build every live pipeline again from the shader files; unchanged shaders come from Data/ShaderCache, so this does NOT guarantee a recompile. deleteDisk: delete the on-disk cache too, which forces a full cold recompile (use this for compile benchmarks). communityshaders.inspect kind=shadercache and the communityshaders.shaderRecompiled event report the start's compiles.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["clear","deleteDisk"]}},"required":["action"]}})";
 		dvb->RegisterTool("communityshaders.shadercache", shadercacheDesc, &ShadercacheToolHandler, nullptr);
 
 		static constexpr const char* captureDesc =

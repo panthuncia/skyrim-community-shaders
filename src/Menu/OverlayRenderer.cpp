@@ -30,7 +30,6 @@
 #include "Menu/SettingsTabRenderer.h"
 #include "Menu/TextureViewer.h"
 #include "Presets/UnifiedPresetCatalog.h"
-#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/ProgramService.h"
 #include "ShaderCache.h"
 #include "State.h"
@@ -560,12 +559,10 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 	uint64_t totalShaders = shaderCache->GetTotalTasks();
 	uint64_t compiledShaders = shaderCache->GetCompletedTasks();
 
-	auto state = globals::state;
 	auto& themeSettings = Menu::GetSingleton()->GetTheme();
 
 	const bool effectFailed = ShownEffectErrors().files != 0;
-	// The pool can hold tasks the compilation set does not count (ORG requests), which would show as "0/0".
-	const bool compiling = shaderCache->IsCompiling() && totalShaders > 0;
+	const bool compiling = shaderCache->IsCompiling();
 	const auto pipelines = globals::features::drawcallLimitFix.GetPipelinePrecompileProgress();
 	// The startup step's card covers the menu's builds.
 	const auto playPipelines = globals::features::drawcallLimitFix.GetPlayPipelineProgress();
@@ -586,29 +583,12 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 	}
 
 	if (compiling) {
-		const std::unordered_map<std::string, std::string> statsArg{ { "stats", shaderCache->GetShaderStatsString(!state->IsDeveloperMode()) } };
+		const std::unordered_map<std::string, std::string> statsArg{ { "stats", shaderCache->GetCompileTime() } };
 		const auto progressTitle = shaderCache->backgroundCompilation ?
 		                               I18n::GetSingleton()->Format("overlay.compiling_shaders_background", statsArg, "Background Compiling Shaders: {stats}") :
 		                               I18n::GetSingleton()->Format("overlay.compiling_shaders", statsArg, "Compiling Shaders: {stats}");
 		ImGui::TextUnformatted(progressTitle.c_str());
 		DrawCompileProgressBar(compiledShaders, totalShaders);
-		if (state->IsDeveloperMode()) {
-			const auto threadLimit = static_cast<int>(SIE::ShaderCache::GetCompilationJobLimit());
-			const auto compilationRunning = static_cast<int>(shaderCache->GetCompilationJobs());
-			int heavyInFlight = shaderCache->GetHeavyTasksInFlight();
-			int heavyLimit = static_cast<int>(Util::GetPerformanceCoreCount());
-			uint64_t slow = shaderCache->GetSlowTasks();
-			uint64_t verySlow = shaderCache->GetVerySlowTasks();
-			ImGui::Text(T("overlay.compile_threads", "Threads: %d / %d limit | Heavy: %d / %d P-cores | %d workers"),
-				compilationRunning,
-				threadLimit,
-				heavyInFlight,
-				heavyLimit,
-				static_cast<int>(RenderGraph::Frame::SharedExecutor().Workers()));
-			if (slow > 0) {
-				ImGui::Text(T("overlay.slow_shaders", "Slow shaders: %llu (very slow: %llu)"), slow, verySlow);
-			}
-		}
 		if (!shaderCache->backgroundCompilation && shaderCache->menuLoaded) {
 			const auto skipShadersText = I18n::GetSingleton()->Format("overlay.skip_compilation",
 				{ { "key", keyIdToString(Menu::GetSingleton()->GetSettings().SkipCompilationKey) } },

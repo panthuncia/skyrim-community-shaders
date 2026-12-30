@@ -1212,7 +1212,7 @@ void Menu::ProcessInputEventQueue()
 						 }
 					 } },
 					// Also skips DCLF's startup pipeline step, whose builds go on in the background.
-					{ settings.SkipCompilationKey, [this, shaderCache]() { if (!ShouldSwallowInput() && (shaderCache->IsCompiling() || globals::features::drawcallLimitFix.GetPipelinePrecompileProgress().pending)) shaderCache->SetBackgroundCompilation(true); } },
+					{ settings.SkipCompilationKey, [this, shaderCache]() { if (!ShouldSwallowInput() && (shaderCache->IsCompiling() || globals::features::drawcallLimitFix.GetPipelinePrecompileProgress().pending)) shaderCache->backgroundCompilation = true; } },
 					{ settings.OverlayToggleKey, []() { auto& overlay = globals::features::performanceOverlay; if (overlay.loaded) overlay.SetShowInOverlay(!overlay.IsOverlayVisible()); } },
 					{ settings.CSEditorToggleKey, []() {
 						 auto* ew = EditorWindow::GetSingleton();

@@ -60,6 +60,7 @@
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 #include "ShaderCache.h"
+#include "ShaderTools/StartupStages.h"
 #include "Utils/FileSystem.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
@@ -360,8 +361,9 @@ void DrawcallLimitFix::PostPostLoad()
 void DrawcallLimitFix::SetupResources()
 {
 	auto& graph = RenderGraphRuntime::Get();
+	// The graph has a shader compiler from here on.
 	if (graph.IsActive())
-		SceneRenderer::ShaderPrograms::Get().StartPrecompile();
+		StartupStages::Open();
 	// The hooks went in before any device existed, so its support is checked here.
 	if (!graph.Host())
 		RenderGraph::Engine::Native::RequireDclf("the render graph has no host");
@@ -775,7 +777,6 @@ void DrawcallLimitFix::ApplySavedSettings()
 
 void DrawcallLimitFix::ClearShaderCache()
 {
-	RenderGraphRuntime::RequestShaderReload();
 	// These programs compile with CS's shader defines, which may have changed (Effects 11 on or off).
 	SceneRenderer::Family::RebuildAll();
 }
@@ -817,36 +818,18 @@ void DrawcallLimitFix::WriteAlphaFlags(RE::NiAlphaProperty* a_alpha, std::uint16
 		a_alpha->alphaFlags = a_flags;
 }
 
-bool DrawcallLimitFix::HasShaderStages(const RE::BSShader& a_shader)
+void DrawcallLimitFix::QueueStartupStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
 {
-	return SceneRenderer::ShaderPrograms::Precompiles(a_shader);
-}
-
-DrawcallLimitFix::StageOutcome DrawcallLimitFix::PrecompileShader(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
-{
-	const auto outcome = SceneRenderer::ShaderPrograms::Get().Precompile(a_shader, a_pixel, a_descriptor);
+	SceneRenderer::ShaderPrograms::Get().QueueStartupStages(a_shader, a_pixel, a_descriptor);
 	// The sky's, the water's, the screen blood's and the shadow masks' stages.
-	SceneRenderer::Family::PrecompileStages(a_shader, a_pixel, a_descriptor);
-	return { outcome.built, outcome.fromStore };
+	SceneRenderer::Family::QueueStartupStages(a_shader, a_pixel, a_descriptor);
 }
 
-void DrawcallLimitFix::PrecompileFamilyStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
+void DrawcallLimitFix::NoteShaderLoaded(const RE::BSShader& a_shader)
 {
-	// A program family's pipelines need the shader object, and with a warm cache no compile task may ever get it.
 	SceneRenderer::ShaderPrograms::NoteFamilyShader(a_shader);
-	SceneRenderer::Family::PrecompileStages(a_shader, a_pixel, a_descriptor);
-}
-
-void DrawcallLimitFix::QueueProgramStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
-{
-	const auto type = a_shader.shaderType.get();
-	if (type == RE::BSShader::Type::Lighting || type == RE::BSShader::Type::Utility)
-		SceneRenderer::ShaderPrograms::Get().QueuePrecompile(a_shader, a_pixel, a_descriptor);
-}
-
-void DrawcallLimitFix::PrecompileDerivedStages(const RE::BSShader& a_utility)
-{
-	SceneRenderer::ShaderPrograms::Get().PrecompileDerivedStages(a_utility);
+	if (a_shader.shaderType.get() == RE::BSShader::Type::Utility)
+		SceneRenderer::ShaderPrograms::Get().QueueDerivedStages(a_shader);
 }
 
 void DrawcallLimitFix::PostSetupResources()

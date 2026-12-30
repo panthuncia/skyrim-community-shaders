@@ -28,8 +28,7 @@ namespace Util
 	/// Whether the disk cache is on, so a build can be read back instead of kept in memory. Opens the store.
 	bool ShaderStoreSaves();
 
-	/// Source files may have changed, so the store must read them again. Does nothing before the store is opened: ShaderCache::Clear
-	/// also runs at exit, when it is too late to open it.
+	/// Source files may have changed, so the store must read them again. Does nothing before the store is opened.
 	void BeginShaderStoreGeneration();
 
 	/// Call when a batch of builds ends: saves the index now and logs what the batch cost.

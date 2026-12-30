@@ -29,7 +29,6 @@
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "Menu/ThemeManager.h"
-#include "Shadercache.h"
 #include "Simulation/Step.h"
 #include "State.h"
 #include "Utils/DebugSection.h"
@@ -217,7 +216,6 @@ void LightLimitFix::Reset()
 		return;
 	lightsVisualisationDefine = settings.EnableLightsVisualisation;
 	globals::state->SetFeatureDefine("LLFDEBUG", lightsVisualisationDefine);
-	globals::shaderCache->Clear(RE::BSShader::Type::Lighting);
 }
 
 void LightLimitFix::DrawOverlay()

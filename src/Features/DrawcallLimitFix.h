@@ -157,23 +157,10 @@ struct DrawcallLimitFix : Feature
 	static void WriteHidden(RE::NiAVObject* a_object, bool a_hidden);
 	static void WriteShaderProperty(RE::BSGeometry* a_geometry, RE::BSShaderProperty* a_property);
 	static void WriteAlphaFlags(RE::NiAlphaProperty* a_alpha, std::uint16_t a_flags);
-	struct StageOutcome
-	{
-		bool built = true, fromStore = false;  // fromStore: every stage came from the shader store
-	};
-	/** @brief Whether PrecompileShader builds stages for a_shader's descriptors and waits for them. */
-	static bool HasShaderStages(const RE::BSShader& a_shader);
-	/** @brief ShaderCache's precompile of a permutation, for the shaders HasShaderStages names. */
-	static StageOutcome PrecompileShader(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
-	/** @brief A descriptor the engine loaded for a_shader. Builds the engine draw families' ORG stages and keeps the shader object for their defines. */
-	static void PrecompileFamilyStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
-	/**
-	 * @brief Queues DCLF's Lighting and Utility stages for a descriptor no Community Shaders compile task hands to PrecompileShader
-	 * (background compilation on, or no disk cache).
-	 */
-	static void QueueProgramStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
-	/** @brief The shadow, occlusion and refraction techniques DCLF composes from the engine's Utility shader. */
-	static void PrecompileDerivedStages(const RE::BSShader& a_utility);
+	/** @brief Any thread. Asks for every stage DCLF draws a descriptor of a_shader with, before the first world (StartupStages). */
+	static void QueueStartupStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
+	/** @brief The engine loaded a_shader. Keeps it for its family's pipelines, and asks for the techniques DCLF composes from the Utility shader. */
+	static void NoteShaderLoaded(const RE::BSShader& a_shader);
 	/**
 	 * @brief Render thread. The ray scene, for a pass outside DCLF that traces it (docs/development/ray-scene.md). Ask at setup whether
 	 * there is one, and in the pass's commit whether this frame has built it.

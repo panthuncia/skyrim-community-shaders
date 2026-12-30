@@ -7,7 +7,9 @@
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "SceneRenderer/Gpu/BuildExecutor.h"
 #include "ShaderCache.h"
+#include "ShaderTools/StartupStages.h"
 #include "Utils/FileRename.h"
 #include "Utils/Logging.h"
 #include "Utils/SharedShaderStore.h"
@@ -32,7 +34,6 @@ namespace SceneRenderer::Family
 {
 	namespace Pipeline = ::RenderGraph::Engine::Pipeline;
 	namespace ProgramsDetail = ::RenderGraph::Programs;
-	namespace Service = ::RenderGraph::Programs::Detail;
 
 	namespace
 	{
@@ -343,7 +344,7 @@ namespace SceneRenderer::Family
 		// A slot is null when the key has no ORG form, and a failure is null for a key a draw asked for.
 		struct Build
 		{
-			std::shared_ptr<Service::Slot> slot;
+			std::shared_ptr<org::services::ProgramSlot> slot;
 			std::shared_ptr<BuildFailure> failure;
 
 			bool Failed() const { return failure && slot->program == failure; }
@@ -357,9 +358,7 @@ namespace SceneRenderer::Family
 		std::atomic<bool> rebuilding{ false };  // rebuilds is not empty
 		std::atomic<std::uint64_t> epoch{ 0 };
 		std::atomic<std::uint64_t> stillBuilding{ 0 };  // draws that found their program still building
-		// Each stage request is compiled or queued once.
-		std::mutex stageMutex;
-		std::set<StageRequest> stages;
+		std::set<StageRequest> stages;                  // each request is queued once; under StageRegistry::mutex
 
 		Impl(std::string a_family, ProgramSource a_source) :
 			family(std::move(a_family)), tag(TagOf(family)), source(std::move(a_source)) {}
@@ -372,7 +371,7 @@ namespace SceneRenderer::Family
 		{
 			Defines defines;
 			const auto stage = a_stage == DefineStage::Vertex ? SIE::ShaderClass::Vertex : SIE::ShaderClass::Pixel;
-			for (const auto& [name, value] : SIE::ShaderCache::GetCompileDefines(ShaderType(), stage, a_descriptor)) {
+			for (const auto& [name, value] : SIE::GetCompileDefines(ShaderType(), stage, a_descriptor)) {
 				if (name == "VSHADER" || name == "PSHADER")
 					continue;
 				defines.emplace_back(std::wstring(name.begin(), name.end()), std::wstring(value.begin(), value.end()));
@@ -441,12 +440,12 @@ namespace SceneRenderer::Family
 		 * failed one is fatal at the next revision start (Programs::Collect). The manifest lists the key once its program is built, so a key
 		 * that ends the session is not built again at the next start.
 		 */
-		std::shared_ptr<Service::Slot> Queue(const ProgramKey& a_key, std::string& a_why) const
+		std::shared_ptr<org::services::ProgramSlot> Queue(const ProgramKey& a_key, std::string& a_why) const
 		{
 			auto desc = DescOf(a_key, a_why);
 			if (!desc)
 				return nullptr;
-			return Service::Queue(LabelOf(a_key), [desc = std::move(*desc), key = a_key, tag = tag]() -> std::shared_ptr<const void> {
+			return ProgramsDetail::Service().Queue(LabelOf(a_key), [desc = std::move(*desc), key = a_key, tag = tag]() -> std::shared_ptr<const void> {
 				auto program = ProgramsDetail::Load(desc);
 				if (program && Manifest::Get().Add(tag, key))
 					ProgramsDetail::Service().Post([] { Manifest::Get().Save(); });
@@ -463,7 +462,7 @@ namespace SceneRenderer::Family
 			if (!desc)
 				return {};
 			auto failure = std::make_shared<BuildFailure>();
-			auto slot = Service::Queue(LabelOf(a_key), [desc = std::move(*desc), failure, onFailure = std::move(a_onFailure)]() -> std::shared_ptr<const void> {
+			auto slot = ProgramsDetail::Service().Queue(LabelOf(a_key), [desc = std::move(*desc), failure, onFailure = std::move(a_onFailure)]() -> std::shared_ptr<const void> {
 				if (failure->superseded.load(std::memory_order_acquire))
 					return failure;
 				try {
@@ -539,13 +538,11 @@ namespace SceneRenderer::Family
 
 	namespace
 	{
-		/** @brief The families PrecompileStages serves, registered at install. */
+		/** @brief The families QueueStartupStages serves, registered at install. */
 		struct StageRegistry
 		{
 			std::mutex mutex;
 			std::vector<EngineDrawPrograms::Impl*> families;
-			bool started = false;  // the runtime had a compiler, so requests compile at once
-			std::vector<std::pair<EngineDrawPrograms::Impl*, StageRequest>> pending;
 		};
 
 		StageRegistry& Stages()
@@ -554,19 +551,19 @@ namespace SceneRenderer::Family
 			return registry;
 		}
 
-		/** @brief Blocks, so call on a compile thread. */
-		void CompileStageRequest(EngineDrawPrograms::Impl& a_impl, const StageRequest& a_request)
+		/** @brief A StartupStages ask. The defines are read here, and the compile runs in the build pump, since it blocks. */
+		void RequestStages(const EngineDrawPrograms::Impl& a_impl, const StageRequest& a_request)
 		{
-			try {
-				auto desc = a_impl.StageDescOf(a_request.descriptor, a_request.stage, a_request.variant);
-				ProgramsDetail::ResolveDefines(desc);
+			auto desc = a_impl.StageDescOf(a_request.descriptor, a_request.stage, a_request.variant);
+			ProgramsDetail::ResolveDefines(desc);
+			StartupStages::Begin();
+			(void)BuildSubmitter(BuildKind::Stage)([desc = std::move(desc), name = std::format("{} descriptor {:#x} variant {}", a_impl.family, a_request.descriptor, a_request.variant)] {
+				const SKSE::stl::scope_exit ended([]() noexcept { StartupStages::End(); });
 				if (!RasterProgram::CompileStages(desc)) {
 					static Util::ReasonLog failures("[DCLF] engine draw programs: a stage precompile failed", spdlog::level::warn);
-					failures.Report(std::format("{} descriptor {:#x} variant {}", a_impl.family, a_request.descriptor, a_request.variant));
+					failures.Report(name);
 				}
-			} catch (const std::exception& e) {
-				logger::warn("[DCLF] {}: the stage precompile of descriptor {:#x} threw: {}", a_impl.family, a_request.descriptor, e.what());
-			}
+			});
 		}
 	}
 
@@ -612,7 +609,6 @@ namespace SceneRenderer::Family
 		auto& registry = Stages();
 		std::scoped_lock lock(registry.mutex);
 		std::erase(registry.families, impl.get());
-		std::erase_if(registry.pending, [&](const auto& a_request) { return a_request.first == impl.get(); });
 	}
 
 	std::size_t EngineDrawPrograms::Built() const
@@ -756,58 +752,23 @@ namespace SceneRenderer::Family
 	{
 		auto& registry = Stages();
 		std::scoped_lock lock(registry.mutex);
-		for (auto* family : registry.families) {
+		for (auto* family : registry.families)
 			family->stale.store(true, std::memory_order_release);
-			// The engine loads its shaders again after a reload, so their stages precompile with the new defines. Cleared before those loads, since
-			// the render thread's next Get may come after them.
-			std::scoped_lock stageLock(family->stageMutex);
-			family->stages.clear();
-		}
 	}
 
-	void PrecompileStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
+	void QueueStartupStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
 	{
 		auto& registry = Stages();
-		std::vector<std::pair<EngineDrawPrograms::Impl*, StageRequest>> now;
-		{
-			std::scoped_lock lock(registry.mutex);
-			for (auto* family : registry.families) {
-				if (family->source.shaderType != static_cast<std::uint32_t>(a_shader.shaderType.underlying()) || !family->source.stagesOf)
-					continue;
-				std::vector<StageRequest> requests;
-				family->source.stagesOf(a_pixel, a_descriptor, requests);
-				for (const auto& request : requests) {
-					{
-						std::scoped_lock stageLock(family->stageMutex);
-						if (!family->stages.insert(request).second)
-							continue;
-					}
-					if (registry.started)
-						now.emplace_back(family, request);
-					else
-						registry.pending.emplace_back(family, request);
-				}
+		std::scoped_lock lock(registry.mutex);
+		for (auto* family : registry.families) {
+			if (family->source.shaderType != static_cast<std::uint32_t>(a_shader.shaderType.underlying()) || !family->source.stagesOf)
+				continue;
+			std::vector<StageRequest> requests;
+			family->source.stagesOf(a_pixel, a_descriptor, requests);
+			for (const auto& request : requests) {
+				if (family->stages.insert(request).second)
+					StartupStages::Queue([family, request] { RequestStages(*family, request); });
 			}
 		}
-		// As CS's compile jobs, so neither the engine's shader load nor ShaderCompilationTask waits on a compile here.
-		for (const auto& [family, request] : now)
-			SIE::ShaderCache::Instance().RunCompileJob([family, request] { CompileStageRequest(*family, request); });
-	}
-
-	void StartStagePrecompile()
-	{
-		auto& registry = Stages();
-		std::vector<std::pair<EngineDrawPrograms::Impl*, StageRequest>> pending;
-		{
-			std::scoped_lock lock(registry.mutex);
-			if (registry.started || !RenderGraphRuntime::Get().ShaderCompiler())
-				return;
-			registry.started = true;
-			pending.swap(registry.pending);
-		}
-		if (!pending.empty())
-			logger::info("[DCLF] engine draw programs: {} stage builds kept from the engine's shader load start now", pending.size());
-		for (const auto& [family, request] : pending)
-			SIE::ShaderCache::Instance().RunCompileJob([family, request] { CompileStageRequest(*family, request); });
 	}
 }

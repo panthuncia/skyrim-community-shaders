@@ -89,7 +89,7 @@ namespace SceneRenderer::Family
 	class EngineDrawPrograms
 	{
 	public:
-		/** @brief Main thread, at install, before the engine loads its shaders. Registers the family for PrecompileStages. */
+		/** @brief Main thread, at install, before the engine loads its shaders. Registers the family for QueueStartupStages. */
 		EngineDrawPrograms(std::string a_family, ProgramSource a_source);
 		~EngineDrawPrograms();
 
@@ -125,11 +125,8 @@ namespace SceneRenderer::Family
 		std::unique_ptr<Impl> impl;
 	};
 
-	/** @brief CS's compile threads. Compiles every family's ORG stages for a descriptor. Requests before StartStagePrecompile wait for it. */
-	void PrecompileStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
-
-	/** @brief Main thread, once at setup, when the render graph has a compiler. */
-	void StartStagePrecompile();
+	/** @brief Any thread. Asks for every family's stages of a descriptor before the first world (StartupStages). */
+	void QueueStartupStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
 
 	/**
 	 * @brief Any thread, for a shader cache clear, which can change CS's shader defines. Every program is built again. A key keeps drawing

@@ -183,7 +183,7 @@ namespace RenderGraph::Frame
 		struct ProgramBuild
 		{
 			ErasedKey key;
-			std::shared_ptr<Programs::Detail::Slot> slot;
+			std::shared_ptr<org::services::ProgramSlot> slot;
 		};
 
 		/** @brief A key and the dependencies' serials it was given for. */
@@ -286,7 +286,7 @@ namespace RenderGraph::Frame
 				if (a_program.functions.equal(running.key.get(), a_key.get()))
 					return;
 			logger::info("[ORG] frame declaration: program {} is built for new values; the next revision starts once it is", a_program.name);
-			auto slot = Programs::Detail::Queue(a_program.name, [key = a_key, build = a_program.functions.build]() -> std::shared_ptr<const void> {
+			auto slot = Programs::Service().Queue(a_program.name, [key = a_key, build = a_program.functions.build]() -> std::shared_ptr<const void> {
 				ZoneScopedN("CS.Frame.Program.Build");
 				return build(key.get()); }, true);
 			a_program.building.push_back({ a_key, std::move(slot) });

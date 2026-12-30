@@ -21,6 +21,7 @@
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "ShaderCache.h"
+#include "ShaderTools/StartupStages.h"
 #include "Utils/HeldBytes.h"
 #include "Utils/SharedShaderStore.h"
 #include "Utils/Switches.h"
@@ -230,6 +231,8 @@ namespace SceneRenderer
 			StageKey key;
 			CompiledStage result;  // written once, before done
 			std::atomic<bool> done{ false };
+			std::atomic<bool> required{ false };  // the game can't be drawn without it
+			bool startup = false;                 // counted by StartupStages. Written before the stage is shared.
 			// Written before the stage is shared. 0 for an unpulled one.
 			std::uint32_t vertexAttributes = 0;
 			std::uint64_t sourcesGeneration = 0;
@@ -552,7 +555,7 @@ namespace SceneRenderer
 			request.includeDirectories = { kShaderDirectory };
 			// The window caster bit is CS's own, so the engine's defines come from the technique without it.
 			const bool windowCaster = utility && (a_descriptor & kShadowWindowCasterTechnique);
-			for (const auto& [name, value] : SIE::ShaderCache::GetCompileDefines(a_lighting, a_pixel ? SIE::ShaderClass::Pixel : SIE::ShaderClass::Vertex,
+			for (const auto& [name, value] : SIE::GetCompileDefines(a_lighting.shaderType.get(), a_pixel ? SIE::ShaderClass::Pixel : SIE::ShaderClass::Vertex,
 					 a_descriptor & (windowCaster ? ~kShadowWindowCasterTechnique : ~0u)))
 				request.defines.push_back({ Widen(name), Widen(value) });
 			if (windowCaster)
@@ -680,23 +683,55 @@ namespace SceneRenderer
 
 		std::atomic<std::uint32_t> stagesRequested{ 0 }, stagesFinished{ 0 };
 
-		void RequestStage(org::services::ShaderCompiler& a_compiler, const StagePtr& a_stage, org::services::ShaderCompileRequest a_request)
-		{
-			stagesRequested.fetch_add(1, std::memory_order_relaxed);
-			// The future is not kept, and with it the binary goes. The stage holds what is needed to read it again.
-			CompileStage(a_compiler, std::move(a_request), [a_stage](const org::services::ShaderArtifact& a_artifact) {
-				a_stage->result = CompiledStage(a_artifact);
-				a_stage->done.store(true, std::memory_order_release);
-				a_stage->done.notify_all();
-				stagesFinished.fetch_add(1, std::memory_order_release);
-				StageCompletions().Push(a_stage->key);
-				WakePipelineLane();
-			});
-		}
-
 		// StageKeyOf's first word: the descriptor, then these fields and the families' bits (ProgramFamilySlots.h, DrawFamilyLaneSlots.h).
 		constexpr std::uint32_t kStagePixelBit = 32, kStageDepthBit = 33, kStageUtilityBit = 34, kStagePulledBit = 35, kStageLiteralsShift = 40, kStageDepthTexBit = 48,
 								kStageDepthAlphaBit = 49, kStageLateDepthBit = 50, kStagePixelViewShift = 51, kStageFoliageShift = 57;
+
+		/** @brief For a message about a stage the startup compile asked for. */
+		std::string StageName(const StageKey& a_key)
+		{
+			const auto has = [&](std::uint32_t a_bit) { return ((a_key.base >> a_bit) & 1) != 0; };
+			const char* shader = has(kStageUtilityBit) ? "Utility" : "Lighting";
+			if (std::ranges::any_of(kProgramFamilySlots, [&](const auto& a_slot) { return (a_key.base & a_slot.stageKeyBit) != 0; }))
+				shader = "program family";
+			return fmt::format("{} {} {:08X}{}{}", shader, has(kStagePixelBit) ? "PS" : "VS", static_cast<std::uint32_t>(a_key.base), has(kStageDepthBit) ? " depth" : "",
+				has(kStagePulledBit) ? " pulled" : "");
+		}
+
+		/**
+		 * @brief Ends the game when a required stage failed, since that is a shader bug and nothing else draws what needs it. Called
+		 * after done is set and after required is set, so the later call sees both.
+		 */
+		void CheckRequired(const Stage& a_stage)
+		{
+			if (a_stage.required.load() && a_stage.done.load() && !a_stage.result)
+				RenderGraph::Fatal("DCLF shaders", fmt::format("the startup compile of {} failed: {}", StageName(a_stage.key), a_stage.result.diagnostics.substr(0, 1500)));
+		}
+
+		void RequestStage(org::services::ShaderCompiler& a_compiler, const StagePtr& a_stage, org::services::ShaderCompileRequest a_request)
+		{
+			stagesRequested.fetch_add(1, std::memory_order_relaxed);
+			if (a_stage->startup)
+				StartupStages::Begin();
+			// The future is not kept, and with it the binary goes. The stage holds what is needed to read it again.
+			CompileStage(a_compiler, std::move(a_request), [a_stage](const org::services::ShaderArtifact& a_artifact) {
+				a_stage->result = CompiledStage(a_artifact);
+				a_stage->done.store(true);
+				CheckRequired(*a_stage);
+				stagesFinished.fetch_add(1, std::memory_order_release);
+				StageCompletions().Push(a_stage->key);
+				WakePipelineLane();
+				if (!a_stage->startup)
+					return;
+				if (!a_stage->result) {
+					static std::atomic<std::uint32_t> logged{ 0 };
+					if (logged.fetch_add(1, std::memory_order_relaxed) < 8)
+						logger::warn("[DCLF] the startup compile of {} failed: {}", StageName(a_stage->key), a_stage->result.diagnostics.substr(0, 1500));
+				}
+				StartupStages::End();
+			});
+		}
+
 		// Up to a view set's index plus one.
 		constexpr std::uint64_t kStagePixelViewMask = std::bit_ceil(std::uint64_t{ Api::kMaxViewSets } + 1) - 1;
 
@@ -858,24 +893,14 @@ namespace SceneRenderer
 	{
 		std::mutex mutex;
 		std::mutex requestMutex;
-		bool started = false;
-		struct Pending
-		{
-			const RE::BSShader* shader;
-			bool pixel;
-			std::uint32_t descriptor;
-		};
-		std::vector<Pending> pending;
-		// For the derived stage batch. Null until the engine loaded it.
-		const RE::BSShader* derivedUtility = nullptr;
 		ankerl::unordered_dense::map<StageKey, StagePtr, StageKeyHash> stages;
 		// The compiler pointed at DCLF's build executor. A runtime restart replaces it.
 		org::services::ShaderCompiler* configured = nullptr;
 		ankerl::unordered_dense::map<StageKey, std::vector<StageWaiter>, StageKeyHash> waiting;
 		std::vector<StageWaiter> ready;
 
-		// a_created: this call made the request. Null without a compiler. Stages belong to one sources generation.
-		StagePtr Request(ShaderPrograms& owner, const RE::BSShader& shader, const ShaderStageSpec& spec, bool* a_created = nullptr)
+		// a_created: this call made the request. a_startup: StartupStages counts it then. Null without a compiler. Stages belong to one sources generation.
+		StagePtr Request(ShaderPrograms& owner, const RE::BSShader& shader, const ShaderStageSpec& spec, bool* a_created = nullptr, bool a_startup = false)
 		{
 			bool effectivePulled = false;
 			const StageKey key = StageKeyOf(shader, spec, effectivePulled);
@@ -905,6 +930,7 @@ namespace SceneRenderer
 			auto stage = std::make_shared<Stage>();
 			stage->key = key;
 			stage->sourcesGeneration = current->generation;
+			stage->startup = a_startup;
 			RequestStage(*compiler, stage, MakeStageRequest(resolved.source, shader, spec, resolved.pulled, resolved.kind, resolved.name, stage->vertexAttributes));
 			{
 				std::lock_guard lock(mutex);
@@ -971,7 +997,7 @@ namespace SceneRenderer
 	{
 		// As NoteFamilyShader last saw them (FamilyShader).
 		std::array<std::atomic<const RE::BSShader*>, Extensions::kProgramFamilies> precompileFamilyShaders{};
-		std::atomic<const RE::BSShader*> loadedLightingShader{ nullptr };
+		std::atomic<const RE::BSShader*> loadedLightingShader{ nullptr }, loadedUtilityShader{ nullptr };
 	}
 
 	const RE::BSShader* ShaderPrograms::FamilyShader(Api::ProgramFamily a_family)
@@ -987,8 +1013,7 @@ namespace SceneRenderer
 
 	bool ShaderPrograms::CanPrepareStages()
 	{
-		std::lock_guard lock(stages->mutex);
-		return stages->started && stages->derivedUtility;
+		return RenderGraphRuntime::Get().ShaderCompiler() && loadedUtilityShader.load(std::memory_order_acquire);
 	}
 
 	void ShaderPrograms::PrepareStages(const PipelineKey& a_key, Api::ProgramFamily a_family, const RE::BSShader& a_shader)
@@ -1010,197 +1035,56 @@ namespace SceneRenderer
 	{
 		if (a_shader.shaderType.get() == RE::BSShader::Type::Lighting)
 			loadedLightingShader.store(&a_shader, std::memory_order_release);
+		if (a_shader.shaderType.get() == RE::BSShader::Type::Utility)
+			loadedUtilityShader.store(&a_shader, std::memory_order_release);
 		if (const auto family = Extensions::FamilyOfShader(static_cast<std::uint8_t>(a_shader.shaderType.get())); family != Api::ProgramFamily::Count)
 			precompileFamilyShaders[static_cast<std::size_t>(family)].store(&a_shader, std::memory_order_release);
 	}
 
-	bool ShaderPrograms::Precompiles(const RE::BSShader& a_shader)
+	void ShaderPrograms::QueueStartupStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
 	{
 		const auto type = a_shader.shaderType.get();
-		if (type == RE::BSShader::Type::Lighting || type == RE::BSShader::Type::Utility)
-			return true;
+		const bool lighting = type == RE::BSShader::Type::Lighting, utility = type == RE::BSShader::Type::Utility;
 		const auto family = Extensions::FamilyOfShader(static_cast<std::uint8_t>(type));
-		return family != Api::ProgramFamily::Count && Extensions::FamilyRules(ProgramFamilySlotOf(family).keyBit).deferredRanges;
-	}
-
-	ShaderPrograms::Precompiled ShaderPrograms::Precompile(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
-	{
-		const auto type = a_shader.shaderType.get();
-		NoteFamilyShader(a_shader);
-		if (!Precompiles(a_shader))
-			return {};
-		{
-			std::lock_guard lock(stages->mutex);
-			if (!stages->started) {
-				stages->pending.push_back({ &a_shader, a_pixel, a_descriptor });
-				return {};
+		if (!lighting && !utility && (family == Api::ProgramFamily::Count || !Extensions::FamilyRules(ProgramFamilySlotOf(family).keyBit).deferredRanges))
+			return;
+		StartupStages::Queue([this, shader = &a_shader, lighting, utility, a_pixel, a_descriptor] {
+			DCLF_ZONE("CS.DCLF.Shaders.StartupStages");
+			// A pulled pixel stage, and a family's pulled vertex stage, take their key's runtime descriptors as literals, which are not known here.
+			// They compile on demand.
+			const auto request = [&](const ShaderStageSpec& a_stage) {
+				const auto stage = stages->Request(*this, *shader, a_stage, nullptr, true);
+				if (!stage || !(lighting || utility))
+					return;
+				stage->required.store(true);
+				CheckRequired(*stage);
+			};
+			request({ a_pixel, a_descriptor });
+			if (lighting && a_pixel)
+				request({ true, a_descriptor, true });
+			if (lighting && !a_pixel) {
+				request({ false, a_descriptor, false, true });
+				request({ false, a_descriptor, true, true });
 			}
-		}
-		if (type != RE::BSShader::Type::Lighting && type != RE::BSShader::Type::Utility) {
-			DCLF_ZONE("CS.DCLF.Shaders.PrecompileFamily");
-			// Not the pulled builds: they take their key's runtime descriptors as literals, which no precompile knows.
-			const auto stage = stages->Request(*this, a_shader, ShaderStageSpec{ a_pixel, a_descriptor });
-			// A deferred range family's stages are drawn only once a pipeline has both. The compile task is their startup progress, so it
-			// waits for them.
-			if (!stage)
-				return {};
-			stage->done.wait(false, std::memory_order_acquire);
-			const auto& artifact = stage->result;
-			if (!artifact)
-				logger::error("[DCLF] shader precompile {} {} {:08X} failed: {}", magic_enum::enum_name(type), a_pixel ? "PS" : "VS", a_descriptor, artifact.diagnostics.substr(0, 1500));
-			return { static_cast<bool>(artifact), artifact.fromCache };
-		}
-		DCLF_ZONE("CS.DCLF.Shaders.Precompile");
-
-		auto stage = stages->Request(*this, a_shader, ShaderStageSpec{ a_pixel, a_descriptor });
-		const bool lighting = type == RE::BSShader::Type::Lighting;
-		auto depth = a_pixel && lighting ? stages->Request(*this, a_shader, ShaderStageSpec{ true, a_descriptor, true }) : StagePtr{};
-		// The pulled pixel builds take their key's runtime descriptors as literals, which no precompile knows, so they compile on demand.
-		auto pulled = lighting && !a_pixel ? stages->Request(*this, a_shader, ShaderStageSpec{ false, a_descriptor, false, true }) : StagePtr{};
-		auto pulledDepthVertex = lighting && !a_pixel ? stages->Request(*this, a_shader, ShaderStageSpec{ false, a_descriptor, true, true }) : StagePtr{};
-		// The shadow views' merged pipelines draw with a technique's canonical form.
-		const std::uint32_t canonical = !lighting ? CanonicalShadowTechnique(a_descriptor) : a_descriptor;
-		auto merged = canonical != a_descriptor ? stages->Request(*this, a_shader, ShaderStageSpec{ a_pixel, canonical }) : StagePtr{};
-		Precompiled result{ .fromStore = true };
-		// Hold CS's bounded compilation worker until this is done. The compiles run on DCLF's pool, which never waits on these.
-		for (const auto* requested : { &stage, &depth, &pulled, &pulledDepthVertex, &merged }) {
-			if (!*requested)
-				continue;
-			(*requested)->done.wait(false, std::memory_order_acquire);
-			const auto& artifact = (*requested)->result;
-			if (!artifact) {
-				// A failed build is a shader bug, and nothing else draws what needs it.
-				RenderGraph::Fatal("DCLF shaders", fmt::format("ORG precompile {} {} {:08X} failed: {}", type == RE::BSShader::Type::Lighting ? "Lighting" : "Utility",
-													   a_pixel ? "PS" : "VS", a_descriptor, artifact.diagnostics.substr(0, 1500)));
-			}
-			result.fromStore &= artifact.fromCache;
-		}
-		return result;
-	}
-
-	void ShaderPrograms::StartPrecompile()
-	{
-		std::vector<StageCache::Pending> pending;
-		const RE::BSShader* derivedUtility = nullptr;
-		{
-			std::lock_guard lock(stages->mutex);
-			if (stages->started)
-				return;
-			stages->started = true;
-			pending.swap(stages->pending);
-			derivedUtility = stages->derivedUtility;
-		}
-		// First, so its compiles start before the per-descriptor tasks queue behind each other.
-		if (derivedUtility)
-			DetachDerivedStages(*derivedUtility);
-		auto remaining = std::make_shared<std::atomic<std::size_t>>(pending.size());
-		for (const auto request : pending)
-			SIE::ShaderCache::Instance().RunCompileJob([this, request, remaining] {
-				try {
-					Precompile(*request.shader, request.pixel, request.descriptor);
-				} catch (const std::exception& e) {
-					logger::warn("[DCLF] ORG shader precompile failed: {}", e.what());
-				}
-
-				// The last task saves the index and reports the batch's cost.
-				if (remaining->fetch_sub(1) == 1)
-					Util::FinishShaderStoreBatch("DCLF precompile");
-			});
-	}
-
-	void ShaderPrograms::QueuePrecompile(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
-	{
-		{
-			std::lock_guard lock(stages->mutex);
-			if (!stages->started) {
-				stages->pending.push_back({ &a_shader, a_pixel, a_descriptor });
-				return;
-			}
-		}
-		SIE::ShaderCache::Instance().RunCompileJob([this, shader = &a_shader, pixel = a_pixel, descriptor = a_descriptor] {
-			try {
-				Precompile(*shader, pixel, descriptor);
-			} catch (const std::exception& e) {
-				logger::warn("[DCLF] ORG shader precompile failed: {}", e.what());
-			}
+			// The shadow views' merged pipelines draw with a technique's canonical form.
+			if (utility)
+				if (const std::uint32_t canonical = CanonicalShadowTechnique(a_descriptor); canonical != a_descriptor)
+					request({ a_pixel, canonical });
 		});
 	}
 
-	void ShaderPrograms::PrecompileDerivedStages(const RE::BSShader& a_utility)
+	void ShaderPrograms::QueueDerivedStages(const RE::BSShader& a_utility)
 	{
-		{
-			std::lock_guard lock(stages->mutex);
-			stages->derivedUtility = &a_utility;
-			if (!stages->started)
-				return;
-		}
-		DetachDerivedStages(a_utility);
-	}
-
-	void ShaderPrograms::DetachDerivedStages(const RE::BSShader& a_utility)
-	{
-		SIE::ShaderCache::Instance().RunCompileJob([this, utility = &a_utility] {
-			try {
-				RunDerivedStages(*utility);
-			} catch (const std::exception& e) {
-				logger::warn("[DCLF] derived Utility stage batch failed: {}", e.what());
-			}
+		StartupStages::Queue([this, utility = &a_utility] {
+			DCLF_ZONE("CS.DCLF.Shaders.DerivedStages");
+			const auto derived = Draws::EnumerateDerivedUtilityTechniques();
+			logger::info("[DCLF] derived Utility stages: {} techniques ({} shadow from {} caster techniques in {} modes, {} occlusion, refraction)", derived.techniques.size(),
+				derived.shadow, derived.casterBases, Draws::kFirstOcclusionMode, derived.occlusion);
+			// Not required: the set is closed form, so it may hold a technique no caster draws with. What uses it is not drawn.
+			for (const std::uint32_t technique : derived.techniques)
+				for (const auto& stage : ShadowStages(technique))
+					(void)stages->Request(*this, *utility, stage, nullptr, true);
 		});
-	}
-
-	void ShaderPrograms::RunDerivedStages(const RE::BSShader& a_utility)
-	{
-		DCLF_ZONE("CS.DCLF.Shaders.PrecompileDerived");
-		const auto started = std::chrono::steady_clock::now();
-		const auto derived = Draws::EnumerateDerivedUtilityTechniques();
-		struct Requested
-		{
-			StagePtr stage;
-			bool created = false;
-			std::uint32_t technique = 0;
-			bool pixel = false;
-		};
-		std::vector<Requested> requested;
-		requested.reserve(derived.techniques.size() * 2);
-		std::uint32_t unavailable = 0;
-		// Every request first, so DCLF's pool compiles them side by side. Then wait, which holds this background worker.
-		for (const std::uint32_t technique : derived.techniques) {
-			for (const auto& spec : ShadowStages(technique)) {
-				bool created = false;
-				auto stage = stages->Request(*this, a_utility, spec, &created);
-				if (!stage) {
-					++unavailable;
-					continue;
-				}
-				requested.push_back({ std::move(stage), created, technique, spec.pixel });
-			}
-		}
-		std::uint32_t earlier = 0, fromStore = 0, compiled = 0, failed = 0;
-		for (const auto& entry : requested) {
-			entry.stage->done.wait(false, std::memory_order_acquire);
-			// Another precompile asked first, so its outcome is that request's.
-			if (!entry.created) {
-				++earlier;
-				continue;
-			}
-			const auto& artifact = entry.stage->result;
-			if (!artifact) {
-				// Not fatal: the set is closed form, so it may hold a technique no caster draws with. What uses it is not drawn.
-				if (++failed <= 8)
-					logger::warn("[DCLF] derived Utility stage {} {:08X} failed: {}", entry.pixel ? "PS" : "VS", entry.technique, artifact.diagnostics.substr(0, 1500));
-			} else if (artifact.fromCache) {
-				++fromStore;
-			} else {
-				++compiled;
-			}
-		}
-		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
-		logger::info(
-			"[DCLF] derived Utility stages: {} techniques ({} shadow from {} caster techniques in {} modes, {} occlusion, refraction); {} stages requested: "
-			"{} already in the store, {} compiled, {} failed, {} asked for earlier by another precompile, {} without a compiler; {:.0f} ms",
-			derived.techniques.size(), derived.shadow, derived.casterBases, Draws::kFirstOcclusionMode, derived.occlusion, requested.size() + unavailable, fromStore,
-			compiled, failed, earlier, unavailable, ms);
-		Util::FinishShaderStoreBatch("DCLF derived stages");
 	}
 
 	bool ShaderPrograms::FollowSources()

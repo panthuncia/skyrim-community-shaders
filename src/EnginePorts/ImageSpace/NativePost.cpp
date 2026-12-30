@@ -561,8 +561,8 @@ namespace RenderGraph::Engine::ImageSpace
 
 			/**
 			* @brief ImageSpaceEffectFullScreenBlur::Render and UpdateParams, AE 108563 and 108564. The upsample blends over the image below an
-			* amount of 1. CS draws in place, so the engine's copy of the input has no step. With fullBlurLegacy the blurs take the effect's flag and
-			* the upsample's row 0 x is 1.
+			* amount of 1. CS draws in place, so the engine's copy of the input has no step. The blurs take the effect's flag and the upsample's
+			* row 0 x is 1, as Skyrim 1.7 draws it; CS's blur shaders follow that version on every runtime.
 			*/
 			std::vector<NativeStep> FullBlurSteps(const ImageSpaceFrame& a_f, bool a_ldr)
 			{
@@ -574,15 +574,14 @@ namespace RenderGraph::Engine::ImageSpace
 				steps.push_back(Downsample(Step(scope, E::ISHDRDownSample4, Variant::Inner(Slot::kFullScreenBlur, 0, false), group), 0.0f));
 				if (const auto radius = FullBlurDrawnRadius(a_f); radius >= 1 && radius <= 7) {
 					const auto r = static_cast<std::uint32_t>(radius - 1);
-					const bool dynamic = a_f.fullBlurLegacy ? a_f.fullBlurDynamic : a_f.slotBlurDynamic[r];
-					steps.push_back(SlotBlurStep(a_f, Slot::kFullScreenBlur, a_ldr, r, amount, dynamic, true, 0));
-					steps.push_back(SlotBlurStep(a_f, Slot::kFullScreenBlur, a_ldr, r, amount, dynamic, false, 1));
+					steps.push_back(SlotBlurStep(a_f, Slot::kFullScreenBlur, a_ldr, r, amount, a_f.fullBlurDynamic, true, 0));
+					steps.push_back(SlotBlurStep(a_f, Slot::kFullScreenBlur, a_ldr, r, amount, a_f.fullBlurDynamic, false, 1));
 				}
 				{
 					const bool blended = amount < 1.0f;
 					auto up = Step(scope, E::ISHDRDownSample4, Variant::Inner(Slot::kFullScreenBlur, 1, blended), group);
 					const auto [w, h] = OutputExtent(up.key);
-					SetId(up.rows, 0, a_f.fullBlurLegacy ? 1.0f : 0.0f);
+					SetId(up.rows, 0, 1.0f);
 					SetId(up.rows, 1, 1.0f / w, 1.0f / h, (std::min)(amount, 1.0f), 0.0f);
 					SetTaps(up.rows, 2, false);
 					steps.push_back(std::move(up));
@@ -897,12 +896,8 @@ namespace RenderGraph::Engine::ImageSpace
 					a_in.slotBlurRadius[r] = Field<std::int32_t>(blur, 0x90);
 					a_in.slotBlurDynamic[r] = Field<bool>(blur, 0x88);
 				}
-			if (const auto full = EffectAt(Slot::kFullScreenBlur)) {
+			if (const auto full = EffectAt(Slot::kFullScreenBlur))
 				a_in.fullBlurDynamic = Field<bool>(full, 0x88);
-				// Legacy Graphics Compatibility's full-screen blur adapter adds an eleventh entry (its HasElevenSlots and the copy there).
-				const auto& object = *reinterpret_cast<const RE::ImageSpaceEffect*>(full);
-				a_in.fullBlurLegacy = object.effects.size() >= 11 && object.effectParams.size() >= 11 && object.effectTextures.size() >= 11 && object.effects[10];
-			}
 			a_in.getHitDynamic = EffectAt(Slot::kGetHit) && Field<bool>(EffectAt(Slot::kGetHit), 0x88);
 			a_in.getHitScale = *g.getHitScale;
 			a_in.getHitAmount = *g.getHitAmount;
