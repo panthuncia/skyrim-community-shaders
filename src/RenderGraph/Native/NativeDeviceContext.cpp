@@ -789,14 +789,7 @@ namespace RenderGraph::Engine::Native
 			return { a_range.baseMipLevel, a_range.levelCount, a_range.baseArrayLayer, a_range.layerCount, 0, planes };
 		}
 
-		/** @brief The memory Map hands out. A DYNAMIC image maps its upload side. */
-		NativeResource* CpuSide(NativeResource& a_record)
-		{
-			NativeResource* cpu = a_record.kind == NativeResource::Kind::Image ? a_record.upload.get() : &a_record;
-			return cpu && cpu->hostVisible ? cpu : nullptr;
-		}
-
-		/** @brief Staging, readback and image memory is mapped per call. */
+		/** @brief Staging and readback memory is mapped per call. */
 		bool MappedForLife(const NativeResource& a_record)
 		{
 			return a_record.kind == NativeResource::Kind::Buffer && a_record.hostVisible && !a_record.readback;
@@ -1107,66 +1100,56 @@ namespace RenderGraph::Engine::Native
 				Unknown("Map", a_resource);
 				return E_INVALIDARG;
 			}
-			NativeResource* cpu = CpuSide(*record);
-			if (!cpu) {
+			if (!record->hostVisible) {
 				if (FirstTime("Map without CPU access"))
 					logger::warn("[ORG native] Map on \"{}\", which has no CPU access (DEFAULT usage); refused as D3D11 does (logged once)", record->name);
 				return E_INVALIDARG;
 			}
-			if (cpu->kind == NativeResource::Kind::Staging && a_subresource >= cpu->layout.size())
+			if (record->kind == NativeResource::Kind::Staging && a_subresource >= record->layout.size())
 				return E_INVALIDARG;
 			if (a_type != D3D11_MAP_READ)
 				MarkWritten(*record);
 			// A read waits for the GPU's writes and a write for its reads. DYNAMIC buffers are not renamed.
 			if (a_type != D3D11_MAP_WRITE_NO_OVERWRITE) {
-				const uint64_t use = cpu->lastUse.load(std::memory_order_acquire);
+				const uint64_t use = record->lastUse.load(std::memory_order_acquire);
 				if (!g_device->immediate.Done(use)) {
 					if (a_flags & D3D11_MAP_FLAG_DO_NOT_WAIT)
 						return DXGI_ERROR_WAS_STILL_DRAWING;
 					if (!g_device->immediate.Wait(use))
 						return DXGI_ERROR_DEVICE_REMOVED;
 				}
-				if (const HRESULT graph = WaitGraphReaders(*cpu, (a_flags & D3D11_MAP_FLAG_DO_NOT_WAIT) != 0); FAILED(graph))
+				if (const HRESULT graph = WaitGraphReaders(*record, (a_flags & D3D11_MAP_FLAG_DO_NOT_WAIT) != 0); FAILED(graph))
 					return graph;
 			}
-			if (cpu->kind == NativeResource::Kind::Staging && a_type != D3D11_MAP_WRITE_NO_OVERWRITE)
-				UnpackStagingIfNewer(*cpu);
+			if (record->kind == NativeResource::Kind::Staging && a_type != D3D11_MAP_WRITE_NO_OVERWRITE)
+				UnpackStagingIfNewer(*record);
 			void* data = nullptr;
 			if (MappedForLife(*record))
 				data = MapForLife(*record);
 			else
-				cpu->resource->Map(&data);
+				record->resource->Map(&data);
 			if (!data) {
 				NoMemory("Map", *record);
 				return E_FAIL;
 			}
-			if (cpu->kind == NativeResource::Kind::Staging) {
-				const auto& entry = cpu->layout[a_subresource];
+			if (record->kind == NativeResource::Kind::Staging) {
+				const auto& entry = record->layout[a_subresource];
 				a_out->pData = static_cast<std::byte*>(data) + entry.offset;
 				a_out->RowPitch = entry.rowPitch;
 				a_out->DepthPitch = entry.depthPitch;
 			} else {
 				a_out->pData = data;
-				a_out->RowPitch = a_out->DepthPitch = static_cast<UINT>(cpu->size);
+				a_out->RowPitch = a_out->DepthPitch = static_cast<UINT>(record->size);
 			}
 			return S_OK;
 		}
 
-		void ContextUnmap(ID3D11Resource* a_resource, UINT a_subresource)
+		void ContextUnmap(ID3D11Resource* a_resource, UINT)
 		{
 			const auto record = Resolve(a_resource);
-			if (!record)
+			if (!record || !record->hostVisible || MappedForLife(*record))
 				return;
-			NativeResource* cpu = CpuSide(*record);
-			if (!cpu || MappedForLife(*record))
-				return;
-			cpu->resource->Unmap(0, cpu->readback ? 0 : cpu->size);
-			// A DYNAMIC texture's written subresource goes to the image now, in the context's order.
-			if (record->kind == NativeResource::Kind::Image && record->upload && a_subresource < record->shape.Subresources()) {
-				bool recorded = false, routed = false;
-				CopyRhi("unmap (dynamic upload) " + record->name, record, record->upload, false, a_subresource, 0, 0, 0, a_subresource, nullptr, recorded, &routed);
-				NoteRun("Unmap (dynamic upload)", *record, routed);
-			}
+			record->resource->Unmap(0, record->readback ? 0 : record->size);
 		}
 
 		void ContextUpdateSubresource(ID3D11Resource* a_resource, UINT a_subresource, const D3D11_BOX* a_box, const void* a_data, UINT a_rowPitch, UINT a_depthPitch)

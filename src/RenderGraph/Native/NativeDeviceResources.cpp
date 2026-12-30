@@ -84,8 +84,7 @@ namespace RenderGraph::Engine::Native
 		bool IsExemptRequest(const TextureRequest& a_request)
 		{
 			return (a_request.bindFlags & ~UINT(D3D11_BIND_SHADER_RESOURCE)) == 0 && (a_request.bindFlags & D3D11_BIND_SHADER_RESOURCE) &&
-			       a_request.usage != D3D11_USAGE_DYNAMIC && a_request.usage != D3D11_USAGE_STAGING && !a_request.cpuAccess && a_request.samples <= 1 &&
-			       a_request.data && a_request.data->pSysMem;
+			       !a_request.cpuAccess && a_request.samples <= 1 && a_request.data && a_request.data->pSysMem;
 		}
 
 		void LogHostMade(std::string_view a_why, std::string_view a_name)
@@ -449,8 +448,10 @@ namespace RenderGraph::Engine::Native
 
 		HRESULT NativeState::MakeTexture(const TextureRequest& a_request, std::shared_ptr<NativeResource>& a_out)
 		{
-			if (a_request.usage == D3D11_USAGE_STAGING)
-				return MakeStaging(a_request, false, a_out);
+			// The engine's DYNAMIC textures feed only passes that Community Shaders replaced: the volumetric lighting's 1D colours and the movies'
+			// tiles. The engine still maps them, so they get memory, but no image.
+			if (a_request.usage == D3D11_USAGE_STAGING || a_request.usage == D3D11_USAGE_DYNAMIC)
+				return MakeStaging(a_request, a_out);
 			if (a_request.samples > 1) {
 				LogOnce(loggedMultisample, a_request.name, "native multisampled textures are not built");
 				return E_NOTIMPL;
@@ -545,20 +546,8 @@ namespace RenderGraph::Engine::Native
 				LogOnce(loggedUpload, a_request.name, "its initial layout or contents could not be written");
 				return E_FAIL;
 			}
-			if (const HRESULT hr = MakeUploadSide(*record, a_request); FAILED(hr))
-				return hr;
 			a_out = std::move(record);
 			return S_OK;
-		}
-
-		HRESULT NativeState::MakeUploadSide(NativeResource& a_record, const TextureRequest& a_request)
-		{
-			if (a_request.usage != D3D11_USAGE_DYNAMIC)
-				return S_OK;
-			TextureRequest cpu = a_request;
-			cpu.data = nullptr;
-			cpu.name = a_request.name + " (upload)";
-			return MakeStaging(cpu, true, a_record.upload);
 		}
 
 		std::shared_ptr<NativeResource> NativeState::MakeGraphOwned(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format,
@@ -629,7 +618,7 @@ namespace RenderGraph::Engine::Native
 			}
 			record->ownership = NativeResource::Ownership::Tracked;
 			NoteOwnedImage(*record);
-			return SUCCEEDED(MakeUploadSide(*record, a_request)) ? record : nullptr;
+			return record;
 		}
 
 		bool NativeState::FillImage(NativeResource& a_record, const rhi::Resource& a_resource, const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format,
@@ -702,7 +691,7 @@ namespace RenderGraph::Engine::Native
 			return shape;
 		}
 
-		HRESULT NativeState::MakeStaging(const TextureRequest& a_request, bool a_upload, std::shared_ptr<NativeResource>& a_out)
+		HRESULT NativeState::MakeStaging(const TextureRequest& a_request, std::shared_ptr<NativeResource>& a_out)
 		{
 			const DXGI_FORMAT dxgiFormat = ResolveTypeless(a_request.format, a_request.bindFlags);
 			const rhi::Format format = rhi::helpers::ToRHI(dxgiFormat);
@@ -740,7 +729,7 @@ namespace RenderGraph::Engine::Native
 					offset = (offset + uint64_t(entry.stencilRowPitch) * shape.Height(mip) + 511) & ~uint64_t(511);
 				}
 			}
-			record->readback = !a_upload && (a_request.cpuAccess & D3D11_CPU_ACCESS_READ);
+			record->readback = (a_request.cpuAccess & D3D11_CPU_ACCESS_READ) != 0;
 			if (!MakeBufferResource(*record, (std::max)(offset, uint64_t(1)), record->readback ? rhi::HeapType::Readback : rhi::HeapType::Upload, false))
 				return E_OUTOFMEMORY;
 			if (a_request.data) {

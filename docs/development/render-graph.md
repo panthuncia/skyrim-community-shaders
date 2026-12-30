@@ -249,7 +249,7 @@ From the checks on, each part logs an `[ORG native] stage` line, so a start that
 
 The engine still makes textures, buffers and states through its device handle. The handle makes BasicRHI objects:
 
-- **Textures and buffers** are real GPU resources that the graph imports. `STAGING` and `DYNAMIC` ones have upload or readback memory. A texture the
+- **Textures and buffers** are real GPU resources that the graph imports. `STAGING` and `DYNAMIC` ones have CPU memory, and no pass reads such a texture. A texture the
   graph tracks gets its barriers from the graph.
 - **Views, states, shaders and layouts** only keep their description, which the ports read.
 - **The context** keeps binds and does copies, clears, `Map` and `UpdateSubresource`. `Map` waits for the GPU only if the GPU still

@@ -123,8 +123,8 @@ namespace RenderGraph::Engine::Native
 			enum class Kind : uint8_t
 			{
 				Buffer,
-				Image,    // DEFAULT, IMMUTABLE or DYNAMIC
-				Staging,  // a buffer laid out by subresource
+				Image,    // DEFAULT or IMMUTABLE
+				Staging,  // STAGING or DYNAMIC, a buffer laid out by subresource
 				Shell,    // no storage, read through its window
 			};
 			/** @brief Who keeps an image's state: the importing graph, ORG, or nobody (made with contents, only read, always in shader-read). */
@@ -157,8 +157,6 @@ namespace RenderGraph::Engine::Native
 			NativeImageInfo image{};
 			Shape shape;
 			std::vector<SubresourceLayout> layout;
-			// A DYNAMIC texture's CPU side. Map writes it and Unmap copies it into the image.
-			std::shared_ptr<NativeResource> upload;
 			// Map waits only for the last immediate work that used this resource.
 			std::atomic<uint64_t> lastUse{ 0 };
 			// A GPU copy wrote the depth-stencil planes since Map last rebuilt the CPU texels.
@@ -609,17 +607,14 @@ namespace RenderGraph::Engine::Native
 			std::shared_ptr<NativeResource> MakeGraphOwned(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format, rhi::Format a_viewFormat,
 				const rhi::FormatSupport& a_support, bool a_typelessDepth);
 
-			/** @brief A DYNAMIC texture's upload side. Nothing for the others. */
-			HRESULT MakeUploadSide(NativeResource& a_record, const TextureRequest& a_request);
-
 			/** @brief Fills the shape and the description that importers read. a_resting is the layout the image rests in. */
 			static bool FillImage(NativeResource& a_record, const rhi::Resource& a_resource, const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format,
 				const rhi::FormatSupport& a_support, VkImageLayout a_resting);
 
 			static Shape ShapeOf(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format);
 
-			/** @brief A STAGING texture or DYNAMIC upload side, as a buffer with 512-byte subresource offsets and 256-byte rows. */
-			HRESULT MakeStaging(const TextureRequest& a_request, bool a_upload, std::shared_ptr<NativeResource>& a_out);
+			/** @brief A STAGING or DYNAMIC texture, as a buffer with 512-byte subresource offsets and 256-byte rows. */
+			HRESULT MakeStaging(const TextureRequest& a_request, std::shared_ptr<NativeResource>& a_out);
 
 			static void WriteSubresource(std::byte* a_base, const SubresourceLayout& a_entry, const Shape& a_shape, uint32_t a_mip, const D3D11_SUBRESOURCE_DATA& a_data);
 
@@ -791,7 +786,7 @@ namespace RenderGraph::Engine::Native
 		/** @brief The record behind a streamed texture's current window, or null. */
 		std::shared_ptr<NativeResource> WindowOf(NativeResource& a_shell);
 		HRESULT ContextMap(ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out);
-		void ContextUnmap(ID3D11Resource* a_resource, UINT a_subresource);
+		void ContextUnmap(ID3D11Resource* a_resource, UINT);
 		void ContextUpdateSubresource(ID3D11Resource* a_resource, UINT a_subresource, const D3D11_BOX* a_box, const void* a_data, UINT a_rowPitch, UINT a_depthPitch);
 		void ContextCopySubresourceRegion(ID3D11Resource* a_destination, UINT a_destinationSub, UINT a_x, UINT a_y, UINT a_z, ID3D11Resource* a_source,
 			UINT a_sourceSub, const D3D11_BOX* a_box);
