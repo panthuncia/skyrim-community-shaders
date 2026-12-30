@@ -43,6 +43,8 @@ namespace SceneRenderer
 
 		/** @brief nullopt for a buffer that cannot be described, such as one the game can map. */
 		static std::optional<LeasedBuffer> Acquire(ID3D11Buffer* a_buffer, std::source_location a_where = std::source_location::current());
+		/** @brief The same without a lock, for the engine's draws on the frame's thread only. Its contents numbers are its own. */
+		static std::optional<LeasedBuffer> AcquireForDraw(ID3D11Buffer* a_buffer, std::source_location a_where = std::source_location::current());
 
 		struct MeshLease
 		{

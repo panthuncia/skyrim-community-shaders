@@ -45,7 +45,17 @@ namespace SceneRenderer
 			return { a_held->place, a_held->contents, std::move(a_held) };
 		}
 
-		/** @brief The buffers outside the geometry pool that are leased now. All leases on one share its import, and so its contents number. */
+		struct NoLock
+		{
+			void lock() {}
+			void unlock() {}
+		};
+
+		/**
+		 * @brief The buffers outside the geometry pool that are leased now. All leases on one share its import, and so its contents number. The
+		 * frame's draws have a set of their own, so that they take no lock.
+		 */
+		template <class Lock>
 		class ImportedBuffers
 		{
 		public:
@@ -75,51 +85,66 @@ namespace SceneRenderer
 			// Apart from the geometry pool's numbers.
 			static constexpr std::uint64_t kOutsidePool = 1ull << 63;
 
-			std::mutex lock;
+			Lock lock;
 			ankerl::unordered_dense::map<ID3D11Buffer*, std::weak_ptr<const Held>> held;
 			std::size_t pruneAt = 64;
 			std::uint64_t numbers = 0;
 		};
-		ImportedBuffers& Imported()
+		template <class Lock>
+		ImportedBuffers<Lock>& Imported()
 		{
-			static auto* imports = new ImportedBuffers();  // never destroyed: a lease may be taken while the process ends
+			static auto* imports = new ImportedBuffers<Lock>();  // never destroyed: a lease may be taken while the process ends
 			return *imports;
 		}
 	}
 
 	bool GpuResources::Enabled() { return RenderGraphRuntime::Get().IsActive(); }
 
-	std::optional<GpuResources::LeasedBuffer> GpuResources::Acquire(ID3D11Buffer* a_buffer, std::source_location a_where)
+	namespace
 	{
-		if (!a_buffer)
-			return std::nullopt;
-		if (auto direct = RenderGraph::Engine::Buffers::Resolve(a_buffer)) {
-			if (!direct->address)
+		template <class Lock>
+		std::optional<GpuResources::LeasedBuffer> AcquireWith(ID3D11Buffer* a_buffer, std::source_location a_where)
+		{
+			if (!a_buffer)
 				return std::nullopt;
+			if (auto direct = RenderGraph::Engine::Buffers::Resolve(a_buffer)) {
+				if (!direct->address)
+					return std::nullopt;
+				auto held = std::make_shared<Held>();
+				held->reference.copy_from(a_buffer);
+				held->contents = direct->contents;
+				held->range = std::move(direct->range);
+				held->place = { 0, 0, held->range->Size(), direct->address, direct->ref };
+				auto lease = LeaseOf(std::move(held));
+				lease.buffer.size = direct->size;
+				return lease;
+			}
+			// Not for the engine's buffers on the graph, which would report ring chunks as undeclared.
+			if (RenderGraph::UndeclaredAccess::On())
+				RenderGraph::UndeclaredAccess::NoteBuffer(a_buffer, "GpuResources::Acquire", a_where);
+			if (auto known = Imported<Lock>().Find(a_buffer))
+				return LeaseOf(std::move(known));
+
 			auto held = std::make_shared<Held>();
 			held->reference.copy_from(a_buffer);
-			held->contents = direct->contents;
-			held->range = std::move(direct->range);
-			held->place = { 0, 0, held->range->Size(), direct->address, direct->ref };
-			auto lease = LeaseOf(std::move(held));
-			lease.buffer.size = direct->size;
-			return lease;
+			NativeResourceInfo info{};
+			if (!::RenderGraph::Engine::Native::DescribeResource(a_buffer, info) || info.kind != NativeResourceKind::Buffer || !info.buffer.address)
+				return std::nullopt;
+			held->place = { info.buffer.buffer, info.buffer.offset, info.buffer.size, info.buffer.address };
+			if (auto* host = RenderGraphRuntime::Get().Host())
+				held->place.ref = RenderGraph::ImportBufferRef(org::host::Device(*host), held->place.vkBuffer, held->place.offset, held->place.size, held->place.address, held->refKeep);
+			return LeaseOf(Imported<Lock>().Add(std::move(held)));
 		}
-		// Not for the engine's buffers on the graph, which would report ring chunks as undeclared.
-		if (RenderGraph::UndeclaredAccess::On())
-			RenderGraph::UndeclaredAccess::NoteBuffer(a_buffer, "GpuResources::Acquire", a_where);
-		if (auto known = Imported().Find(a_buffer))
-			return LeaseOf(std::move(known));
+	}
 
-		auto held = std::make_shared<Held>();
-		held->reference.copy_from(a_buffer);
-		NativeResourceInfo info{};
-		if (!::RenderGraph::Engine::Native::DescribeResource(a_buffer, info) || info.kind != NativeResourceKind::Buffer || !info.buffer.address)
-			return std::nullopt;
-		held->place = { info.buffer.buffer, info.buffer.offset, info.buffer.size, info.buffer.address };
-		if (auto* host = RenderGraphRuntime::Get().Host())
-			held->place.ref = RenderGraph::ImportBufferRef(org::host::Device(*host), held->place.vkBuffer, held->place.offset, held->place.size, held->place.address, held->refKeep);
-		return LeaseOf(Imported().Add(std::move(held)));
+	std::optional<GpuResources::LeasedBuffer> GpuResources::Acquire(ID3D11Buffer* a_buffer, std::source_location a_where)
+	{
+		return AcquireWith<std::mutex>(a_buffer, a_where);
+	}
+
+	std::optional<GpuResources::LeasedBuffer> GpuResources::AcquireForDraw(ID3D11Buffer* a_buffer, std::source_location a_where)
+	{
+		return AcquireWith<NoLock>(a_buffer, a_where);
 	}
 
 	Util::Resolved<GpuResources::MeshLease> GpuResources::LeaseMesh(ID3D11Buffer* a_vertex, ID3D11Buffer* a_index)

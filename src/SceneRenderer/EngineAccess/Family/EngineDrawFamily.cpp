@@ -112,8 +112,8 @@ namespace SceneRenderer::Family
 				*a_detail = std::format("topology {}", a_topology);
 			return GeometryResult::Topology;
 		}
-		auto vertices = GpuResources::Acquire(a_shape->vertexBuffer);
-		auto indices = GpuResources::Acquire(a_shape->indexBuffer);
+		auto vertices = GpuResources::AcquireForDraw(a_shape->vertexBuffer);
+		auto indices = GpuResources::AcquireForDraw(a_shape->indexBuffer);
 		if (!vertices || !indices || !vertices->buffer.ref || !indices->buffer.ref) {
 			// A buffer without a ref imported but got no view ref pair: the shader-visible heap is full or the device has none.
 			const auto describe = [](const auto& a_lease) { return !a_lease ? "not imported" : a_lease->buffer.ref ? "ok" :
