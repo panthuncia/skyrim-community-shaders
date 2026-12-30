@@ -33,6 +33,7 @@
 
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstring>
 #include <format>
@@ -72,7 +73,7 @@ namespace DCLF::Features::Sky::SkyDraws
 		enum class Part : std::uint8_t
 		{
 			Main,        // every draw, on the GBuffer targets with the depth target
-			FaceSky,     // a face's draws that write no occlusion, with the face's depth target
+			FaceSky,     // a face's clear, then its draws that write no occlusion, with the face's depth target
 			FaceClouds,  // a face's cloud draws that write Cloud Shadows' layers, without a depth target (as Cloud Shadows binds them)
 			Sun,         // on kMAIN with its depth, reading the Z-prepass copy at t17
 			Glare,       // as Sun, with the depth test off
@@ -205,7 +206,9 @@ namespace DCLF::Features::Sky::SkyDraws
 
 			static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return a_frame.client->draws[a_frame.instance].Skips(a_recording.Run());
+				const auto& draws = a_frame.client->draws[a_frame.instance];
+				// A face is cleared also without a sky.
+				return a_frame.part == Part::FaceSky ? !draws.Find(a_recording.Run()) : draws.Skips(a_recording.Run());
 			}
 
 			static void Record(const Bindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
@@ -229,7 +232,8 @@ namespace DCLF::Features::Sky::SkyDraws
 				block.headers = run.headerIndices;
 				const std::uint32_t face = run.face < kFaces ? run.face : 0;
 
-				bool clearFirst = part == Part::FaceSky;
+				if (part == Part::FaceSky)
+					ClearFace(a_recording, a_bindings, run);
 				RasterProgram::PassRun passes(a_recording);
 				EffectBlock effectBlock{ .shared = block.shared };
 				const auto draw = [&](const RasterProgram& a_program, std::uint32_t a_index, std::span<const RasterProgram::Colour> a_colours,
@@ -242,14 +246,9 @@ namespace DCLF::Features::Sky::SkyDraws
 						effectBlock.bones = latched.effect.size() > kEffectBonesAt ? ShaderBindings::LatchOf(*storage.latch, latchRun, latched.effectOffset + kEffectBonesAt) : effectBlock.draw;
 						effectBlock.frame = ShaderBindings::LatchOf(*storage.latch, latchRun, latched.effectOffset + kEffectFrameAt);
 					}
-					const bool clears = std::exchange(clearFirst, false);
-					const RasterProgram::Depth depth{ .view = &a_bindings.depth, .readOnly = false, .load = clears ? rhi::LoadOp::Clear : rhi::LoadOp::Load, .clear = 1.0f, .clearStencil = clears };
-					std::array<RasterProgram::Colour, 3> colours{};
-					std::copy(a_colours.begin(), a_colours.end(), colours.begin());
-					if (clears && !colours.empty())
-						colours[0].load = rhi::LoadOp::Clear;
+					const RasterProgram::Depth depth{ .view = &a_bindings.depth, .readOnly = false };
 					auto desc = Family::DescOf(latched, storage, a_index);
-					desc.colours = { colours.data(), a_colours.size() };
+					desc.colours = a_colours;
 					desc.depth = part == Part::FaceClouds ? nullptr : &depth;
 					desc.constants = effect ? ShaderBindings::Data(effectBlock) : ShaderBindings::Data(block);
 					desc.debugName = effect ? "SkyEffect" : "Sky";
@@ -312,6 +311,37 @@ namespace DCLF::Features::Sky::SkyDraws
 			}
 
 		private:
+			static void ClearFace(org::PassRecordContext& a_recording, const Bindings& a_bindings, const Run& a_run)
+			{
+				const auto& colourView = a_bindings.faces[a_run.face];
+				rhi::ColorAttachment colour{};
+				colour.rtv = a_recording.View(colourView);
+				colour.resource = a_recording.Resolve(colourView).GetHandle();
+				colour.loadOp = rhi::LoadOp::Clear;
+				colour.storeOp = rhi::StoreOp::Store;
+				colour.clear.type = rhi::ClearValueType::Color;
+				std::ranges::copy(a_run.clear, colour.clear.rgba);
+				rhi::DepthAttachment depth{};
+				depth.dsv = a_recording.View(a_bindings.depth);
+				depth.resource = a_recording.Resolve(a_bindings.depth).GetHandle();
+				depth.depthLoad = depth.stencilLoad = rhi::LoadOp::Clear;
+				depth.depthStore = depth.stencilStore = rhi::StoreOp::Store;
+				depth.clear.type = rhi::ClearValueType::DepthStencil;
+				depth.clear.depthStencil.depth = 1.0f;
+				depth.clear.depthStencil.stencil = 0;
+				rhi::PassBeginInfo begin{};
+				begin.colors = { &colour, 1 };
+				begin.depth = &depth;
+				begin.x = a_run.rect[0];
+				begin.y = a_run.rect[1];
+				begin.width = a_run.rect[2];
+				begin.height = a_run.rect[3];
+				begin.debugName = "Sky face clear";
+				auto& commands = a_recording.Commands();
+				commands.BeginPass(begin);
+				commands.EndPass();
+			}
+
 			std::shared_ptr<Client> client;
 			Part part;
 			std::uint32_t instance = 0;
@@ -562,6 +592,10 @@ namespace DCLF::Features::Sky
 	{
 		Util::Fnv1a hash;
 		hash.Mix(face);
+		for (const auto v : rect)
+			hash.Mix(v);
+		for (const auto v : clear)
+			hash.Mix(std::bit_cast<std::uint32_t>(v));
 		hash.Mix(draws.size());
 		hash.Mix(sceneDepthIndex);
 		for (const auto index : headerIndices)

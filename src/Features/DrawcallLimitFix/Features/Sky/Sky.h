@@ -13,6 +13,7 @@
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
 #include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
+#include "Snapshot/ShadowCameras.h"
 
 #include <array>
 #include <cstddef>
@@ -104,6 +105,8 @@ namespace DCLF::Features::Sky
 	{
 		View view = View::Main;
 		std::uint32_t face = 0;
+		std::array<std::uint32_t, 4> rect{};  // View::Face only: the face's viewport, which is cleared before its draws
+		std::array<float, 4> clear{};         // to this colour
 		std::vector<Draw> draws;
 		std::uint32_t sceneDepthIndex = GpuTextures::kInvalid;  // t17 when not kSceneDepth: the published id's index
 		std::array<std::uint32_t, 4> headerIndices{};           // kHeaderRegisters: imports, published ids' indices or null views
@@ -119,23 +122,17 @@ namespace DCLF::Features::Sky
 
 	Api::Feature Feature();
 
-	/** @brief A water reflection face's camera, as the engine's face render sets it in its steady state. */
+	/** @brief A water reflection face, with the camera the engine's face render sets in its steady state. */
 	struct FaceView
 	{
 		std::uint32_t face = 0;
-		RE::NiTransform world;                 // the face camera's world transform
-		RE::NiFrustum frustum;                 // the cube camera's frustum
-		std::array<float, 16> view{}, proj{};  // SetCameraData's view and projection, row-major
-		std::array<float, 16> viewProj{};      // SetCameraData's view-projection, row-major (the shadow state's camera data)
-		RE::NiPoint3 eye;                      // the camera position, also the face's posAdjust
-		std::array<std::uint32_t, 4> rect{};   // the face's viewport
+		RE::NiTransform world;                // the face camera's. Its translation is the eye and the face's posAdjust
+		RE::NiFrustum frustum;                // the cube camera's
+		ShadowCameras::Camera camera;         // SetCameraData's matrices
+		std::array<std::uint32_t, 4> rect{};  // the face's viewport
+		std::array<float, 4> clear{};         // what a face without a sky shows
+		bool noSky = false;                   // bReflectSky is off
 	};
-
-	/**
-	 * @brief Render thread, before CS's reflection prepasses: computes a face's sky run. Null, with a_result and a_why, when the face cannot be
-	 * drawn now. A run without draws means the sky shows nothing there: don't submit it, and clear the face, which a run's first draw does otherwise.
-	 */
-	std::shared_ptr<Run> PrepareFace(const FaceView& a_view, Family::PassResult& a_result, std::string& a_why);
 
 	/** @brief What CS's reflection prepasses bound, read once a frame for all faces. */
 	struct FaceInputs
@@ -146,8 +143,12 @@ namespace DCLF::Features::Sky
 		Family::Owners owners;
 	};
 	FaceInputs ReadFaceInputs();
-	/** @brief At the SkyReflections anchor. False when the run could not be drawn (logged). */
-	bool SubmitFace(std::shared_ptr<Run> a_run, const FaceInputs& a_inputs);
+
+	/**
+	 * @brief Render thread, after CS's reflection prepasses: clears a face and draws its sky at the SkyReflections anchor. Where the sky shows
+	 * nothing, as in an interior, only the clear is left. A face not drawn, with a_why, keeps its last picture.
+	 */
+	Family::PassResult DrawFace(const FaceView& a_view, const FaceInputs& a_inputs, std::string& a_why);
 
 	/** @brief Game side: the sun's query geometry now, or null. */
 	RE::BSGeometry* SunQueryGeometryNow();

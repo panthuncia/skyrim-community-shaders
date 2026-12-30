@@ -509,18 +509,6 @@ void Deferred::WorldOpaqueEnd()
 		globals::features::drawcallLimitFix.DrawMembranes();
 }
 
-void Deferred::BeginReflectionFace(bool a_prepasses)
-{
-	if (a_prepasses)
-		ReflectionsPrepasses();
-	globals::state->permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::IsReflections);
-}
-
-void Deferred::EndReflectionFace()
-{
-	globals::state->permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::IsReflections);
-}
-
 void Deferred::Hooks::Main_RenderFirstPersonView::thunk(bool, bool)
 {
 	NativeHooks::Fired<Main_RenderFirstPersonView>();

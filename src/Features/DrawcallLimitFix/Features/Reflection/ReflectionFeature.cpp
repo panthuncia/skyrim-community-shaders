@@ -40,20 +40,6 @@ namespace DCLF::Features::Reflection
 				.pipelines = &LodPipelines };
 		}
 
-		/** @brief First of the early hooks, before Core's observers. */
-		void InstallHooks()
-		{
-			ReflectionFaces::Install();
-			ReflectionFaces::SetFaceOriented([](const ShadowCameras::Camera& a_camera, std::uint32_t a_face, bool a_drawn) {
-				FaceOriented(a_camera, a_face, a_drawn);
-			});
-			ReflectionFaces::SetRootStates([] {
-				auto& draws = IndirectDraws::Get();
-				const auto gaps = draws.ViewLodRootGaps(gView);
-				return ReflectionFaces::RootStates{ draws.ViewLodRootsOwned(gView), gaps.waiting, gaps.failed };
-			});
-		}
-
 		void Install(Api::InstallContext& a_context)
 		{
 			// The sky family draws the faces' sky.
@@ -68,6 +54,6 @@ namespace DCLF::Features::Reflection
 
 	Api::Feature Feature()
 	{
-		return { .name = "reflection", .install = &Install, .earlyHooks = &InstallHooks, .preflight = &ReflectionFaces::Preflight };
+		return { .name = "reflection", .install = &Install, .earlyHooks = &ReflectionFaces::Install, .preflight = &ReflectionFaces::Preflight };
 	}
 }

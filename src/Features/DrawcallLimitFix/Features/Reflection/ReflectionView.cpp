@@ -30,7 +30,7 @@ namespace DCLF::Features::Reflection
 		}
 	}
 
-	void FaceOriented(const ShadowCameras::Camera& a_camera, std::uint32_t a_face, bool a_drawn)
+	void FaceOriented(const ShadowCameras::Camera& a_camera, std::uint32_t a_face, std::uint32_t a_lodRoots, bool a_drawn)
 	{
 		auto& draws = IndirectDraws::Get();
 		const auto* state = draws.ViewState(gView);
@@ -46,7 +46,7 @@ namespace DCLF::Features::Reflection
 			logger::info("[DCLF] reflection faces' targets changed: colour {} -> {}, depth {} -> {}", static_cast<int>(state->targets.colour),
 				static_cast<int>(targets.colour), static_cast<int>(state->targets.depth), static_cast<int>(targets.depth));
 		draws.SetViewTargets(gView, targets);
-		reflection.lodRoots = ReflectionFaces::FaceLodRoots();
+		reflection.lodRoots = a_lodRoots;
 		// Drawing the LOD would put new land over the old sky.
 		if (!a_drawn)
 			return;

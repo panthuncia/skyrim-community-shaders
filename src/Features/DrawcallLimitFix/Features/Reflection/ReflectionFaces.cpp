@@ -4,20 +4,22 @@
 #include "RenderGraph/Native/WaterEffects.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/LoadHold.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Zones.h"
 
 #include "Deferred.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
+#include "State.h"
 
 #include <algorithm>
 #include <array>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace DCLF::Features::Reflection::ReflectionFaces
 {
@@ -30,13 +32,13 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 			inline constexpr std::array<Engine::Offset, 3> kAddRootCalls{ { { { 32160, 0x29d }, { 31373, 0x28e } }, { { 32160, 0x2b6 }, { 31373, 0x2ae } }, { { 32160, 0x2cf }, { 31373, 0x2ce } } } };
 		}
 
-		// Set at install, then render thread only.
-		FaceOriented faceOriented = nullptr;
-		RootStatesOf rootStates = nullptr;
 		// The running or last update's (AddLodRoot). Game thread.
 		std::uint32_t updateLodRoots = 0;
-		// Render thread.
-		std::uint32_t faceLodRoots = kReflectAll;
+
+		using ::RenderGraph::Engine::Native::WaterEffects::Face;
+
+		/** @brief The LOD roots a face needs DCLF to draw. */
+		constexpr std::uint32_t kNeededRoots = Api::ViewRootBit(Api::ViewRoot::LodLandAndObjects) | Api::ViewRootBit(Api::ViewRoot::LodTrees);
 
 		/**
 		 * @brief BSCubeMapCamera::SetFace's world rotations (AE 107563, SE 100722), by rows. The columns are the view direction, up and right in
@@ -51,15 +53,6 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 			{ 0.0f, 0.0f, -1.0f, 0.0f, 1.0f, 0.0f, -1.0f, 0.0f, 0.0f },
 		} };
 
-		/** @brief As TESWaterReflections::Update placed the cube camera. */
-		struct CubeView
-		{
-			RE::NiPoint3 translate;
-			float scale = 1.0f;
-			RE::NiFrustum frustum;
-			std::array<float, 4> port{};  // NiRect<float>: left, right, top, bottom
-		};
-
 		std::array<std::uint32_t, 2> CubeSize()
 		{
 			const auto shape = ::RenderGraph::Engine::Targets::AdoptedShape(::RenderGraph::Engine::Targets::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS));
@@ -67,23 +60,17 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 		}
 
 		/** @brief Uses the camera's local translate: its world transform follows only at the engine's SetFace. */
-		Sky::FaceView FaceViewOf(const CubeView& a_cube, std::uint32_t a_face, const std::array<std::uint32_t, 2>& a_size, ShadowCameras::Camera& a_camera)
+		Sky::FaceView FaceViewOf(const Face& a_face, const std::array<std::uint32_t, 2>& a_size)
 		{
-			Sky::FaceView view;
-			view.face = a_face;
-			const auto& rotation = kFaceRotations[a_face];
+			Sky::FaceView view{ .face = a_face.face, .frustum = a_face.frustum, .clear = a_face.clear, .noSky = a_face.noSky };
+			const auto& rotation = kFaceRotations[a_face.face];
 			for (std::uint32_t r = 0; r < 3; ++r)
 				for (std::uint32_t c = 0; c < 3; ++c)
 					view.world.rotate.entry[r][c] = rotation[r * 3 + c];
-			view.world.translate = a_cube.translate;
-			view.world.scale = a_cube.scale;
-			view.frustum = a_cube.frustum;
-			ShadowCameras::CameraMatrices(view.world, view.frustum, a_cube.port, a_camera);
-			view.view = a_camera.view;
-			view.proj = a_camera.proj;
-			view.viewProj = a_camera.viewProj;
-			view.eye = view.world.translate;
-			view.rect = ShadowCameras::Viewport(a_cube.port, a_size[0], a_size[1]);
+			view.world.translate = a_face.translate;
+			view.world.scale = a_face.scale;
+			ShadowCameras::CameraMatrices(view.world, view.frustum, a_face.port, view.camera);
+			view.rect = ShadowCameras::Viewport(a_face.port, a_size[0], a_size[1]);
 			return view;
 		}
 
@@ -110,14 +97,6 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		void ClearFace(std::uint32_t a_face, const std::array<float, 4>& a_colour)
-		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			auto* view = renderer ? REX::W32::AsReal(renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS].cubeSideRTV[a_face]) : nullptr;
-			if (view && globals::d3d::context)
-				globals::d3d::context->ClearRenderTargetView(::RenderGraph::Engine::Tripwire::Unwrap(view), a_colour.data());
-		}
-
 		Family::RefusalLog& Refusals()
 		{
 			static Family::RefusalLog log("[DCLF] reflection faces: a face is not drawn");
@@ -129,45 +108,6 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 			auto& report = FrameState().report;
 			++report.left;
 			report.leftWhy = std::move(a_why);
-		}
-
-		/**
-		 * @brief Draws a face's sky, then DCLF's LOD camera after CS's reflection prepasses (Deferred). A face without a sky is cleared to a_clear and
-		 * holds only its LOD: with a_noSky (bReflectSky off), and where the sky shows nothing, as in an interior. False, reported, when not drawn.
-		 */
-		bool DrawFace(const CubeView& a_camera, std::uint32_t a_face, const std::array<float, 4>& a_clear, bool a_noSky)
-		{
-			DCLF_ZONE("CS.DCLF.Reflection.NativeFaces");
-			ShadowCameras::Camera camera;
-			const auto view = FaceViewOf(a_camera, a_face, CubeSize(), camera);
-			std::shared_ptr<Sky::Run> run;
-			if (!a_noSky) {
-				std::string why;
-				Family::PassResult result;
-				run = Sky::PrepareFace(view, result, why);
-				if (!run) {
-					Refusals().Report(result, fmt::format("face {}", a_face), why);
-					NoteLeft(std::move(why));
-					return false;
-				}
-			}
-			const bool cleared = !run || run->draws.empty();
-			// A frame may hold several updates, but the prepasses' graph clients run only at the frame's first.
-			static std::uint32_t preparedFrame = UINT32_MAX;
-			static Sky::FaceInputs inputs;
-			const auto frame = Family::RenderFrame();
-			const bool first = std::exchange(preparedFrame, frame) != frame;
-			globals::deferred->BeginReflectionFace(first);
-			if (first)
-				inputs = Sky::ReadFaceInputs();
-			if (cleared)
-				ClearFace(a_face, a_clear);
-			else if (!Sky::SubmitFace(std::move(run), inputs))
-				++FrameState().report.submitsFailed;
-			faceOriented(camera, a_face, true);
-			globals::deferred->EndReflectionFace();
-			++FrameState().report.drawn;
-			return true;
 		}
 
 		bool SitesKnown() { return Address::kUpdateCall.Known() && std::ranges::all_of(Address::kAddRootCalls, &Engine::Offset::Known); }
@@ -200,10 +140,7 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 		logger::info("[DCLF] reflection hooks installed: the update and its LOD add-roots");
 	}
 
-	void SetFaceOriented(FaceOriented a_callback) { faceOriented = a_callback; }
-	void SetRootStates(RootStatesOf a_callback) { rootStates = a_callback; }
 	std::uint32_t UpdateLodRoots() { return updateLodRoots; }
-	std::uint32_t FaceLodRoots() { return faceLodRoots; }
 
 	std::array<float, 4> FaceClearColour()
 	{
@@ -227,39 +164,55 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 		reinterpret_cast<RE::BSTArray<RE::NiPointer<RE::NiAVObject>>*>(reinterpret_cast<std::byte*>(a_camera) + 0x188)->clear();
 	}
 
-	DrawnFaces DrawRecorded(std::span<const ::RenderGraph::Engine::Native::WaterEffects::Face> a_faces)
+	DrawnFaces DrawRecorded(std::span<const Face> a_faces)
 	{
+		DCLF_ZONE("CS.DCLF.Reflection.NativeFaces");
+		auto& draws = IndirectDraws::Get();
 		// DCLF cannot draw every LOD root before the load's first publications.
-		const auto [owned, waiting, failed] = rootStates();
+		const std::uint32_t owned = draws.ViewLodRootsOwned(gView);
+		const auto size = CubeSize();
 		DrawnFaces result;
+		std::vector<const Face*> ready;
 		for (const auto& face : a_faces) {
-			const CubeView view{ .translate = face.translate, .scale = face.scale, .frustum = face.frustum, .port = face.port };
-			faceLodRoots = face.lodRoots;
 			if (!face.plain && !face.noSky) {
 				constexpr auto* kWhy = "a face with silhouettes, which CS does not draw";
 				Refusals().Report(fmt::format("face {}", face.face), kWhy);
 				NoteLeft(kWhy);
 				result.refused |= 1u << face.face;
-				continue;
-			}
-			if (owned != (kLodRoots | kTreeRoot)) {
+			} else if (owned == kNeededRoots) {
+				ready.push_back(&face);
+			} else {
 				auto why = fmt::format("DCLF cannot draw its LOD roots yet (it can draw {:#x})", owned);
 				// The face keeps its last picture. A load's hold waits for it, unless what is missing cannot be built. Outside a hold it is an error,
 				// unless what is missing is still building.
-				const std::uint32_t missing = (kLodRoots | kTreeRoot) & ~owned;
-				if (missing & ~(LoadHold::Active() ? failed : waiting))
+				const auto gaps = draws.ViewLodRootGaps(gView);
+				if (kNeededRoots & ~owned & ~(LoadHold::Active() ? gaps.failed : gaps.waiting))
 					LoadHold::NoteUndrawable(LoadHold::View::Reflection, fmt::format("reflection face {}: {}", face.face, why));
 				NoteLeft(std::move(why));
 				// The view's coverage starts from the targets it learns here.
-				ShadowCameras::Camera camera;
-				(void)FaceViewOf(view, face.face, CubeSize(), camera);
-				faceOriented(camera, face.face, false);
+				FaceOriented(FaceViewOf(face, size).camera, face.face, face.lodRoots, false);
+			}
+		}
+		if (ready.empty())
+			return result;
+		globals::deferred->ReflectionsPrepasses();
+		constexpr auto kReflections = static_cast<std::uint32_t>(State::ExtraShaderDescriptors::IsReflections);
+		auto& descriptor = globals::state->permutationData.ExtraShaderDescriptor;
+		descriptor |= kReflections;
+		const auto inputs = Sky::ReadFaceInputs();
+		for (const auto* face : ready) {
+			const auto view = FaceViewOf(*face, size);
+			std::string why;
+			if (const auto drawn = Sky::DrawFace(view, inputs, why); drawn != Family::PassResult::Drawn) {
+				Refusals().Report(drawn, fmt::format("face {}", face->face), why);
+				NoteLeft(std::move(why));
 				continue;
 			}
-			if (DrawFace(view, face.face, face.clear, face.noSky))
-				result.drawn |= 1u << face.face;
+			FaceOriented(view.camera, face->face, face->lodRoots, true);
+			++FrameState().report.drawn;
+			result.drawn |= 1u << face->face;
 		}
+		descriptor &= ~kReflections;
 		return result;
 	}
-
 }

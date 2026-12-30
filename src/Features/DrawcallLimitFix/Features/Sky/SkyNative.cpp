@@ -321,7 +321,6 @@ namespace DCLF::Features::Sky::Native
 			SkyGlobals sky;
 			float skyScale = 0.0f, alphaRef = 0.0f;
 			Family::Viewport viewport;
-			std::uint32_t reflection = 0;
 			RE::NiFrustum frustum;           // for a soft effect's depth range
 			const FaceView* face = nullptr;  // for an effect's FrameBuffer rows
 
@@ -343,12 +342,11 @@ namespace DCLF::Features::Sky::Native
 			Frame(const FaceView& a_view, const BatchInputs& a_inputs, const SkyGlobals& a_sky) :
 				Frame(a_inputs, a_sky, a_view.frustum)
 			{
-				posAdjust = eye = a_view.eye;
-				viewProj = a_view.viewProj;
+				posAdjust = eye = a_view.world.translate;
+				viewProj = a_view.camera.viewProj;
 				face = &a_view;
 				viewport.rect = a_view.rect;
 				alphaRef = kFaceAlphaRef;
-				reflection = static_cast<std::uint32_t>(State::ExtraShaderDescriptors::IsReflections);
 			}
 
 		private:
@@ -612,7 +610,7 @@ namespace DCLF::Features::Sky::Native
 				}
 			}
 			c.alphaTestRef = a_modes.alphaTest ? a_frame.alphaRef : 0.0f;
-			c.extraShaderDescriptor = state->permutationData.ExtraShaderDescriptor | a_frame.reflection;
+			c.extraShaderDescriptor = state->permutationData.ExtraShaderDescriptor;
 			c.physSky = inputs.physSky;
 			a_draw.viewport = a_frame.viewport;
 			return PassResult::Drawn;
@@ -1183,7 +1181,7 @@ namespace DCLF::Features::Sky::Native
 								   ~(static_cast<std::uint32_t>(Extra::SourceAlphaBlend) | static_cast<std::uint32_t>(Extra::ProjectedTextureIsSRGB) |
 									   static_cast<std::uint32_t>(Extra::IsAurora))) |
 			                   (linearOn && effect.sourceAlpha ? static_cast<std::uint32_t>(Extra::SourceAlphaBlend) : 0u) |
-			                   (effect.aurora ? static_cast<std::uint32_t>(Extra::IsAurora) : 0u) | a_frame.reflection;
+			                   (effect.aurora ? static_cast<std::uint32_t>(Extra::IsAurora) : 0u);
 			c.descriptors[3] = globals::state->permutationData.ExtraFeatureDescriptor;
 			c.effectRadius = effect.radius;
 			c.baseTextureIsWorking = 0;
@@ -1211,8 +1209,8 @@ namespace DCLF::Features::Sky::Native
 
 			// FrameBuffer (b12).
 			float frame[Scenes::kFrameRows][4];
-			if (a_frame.face)
-				Scenes::Native::CameraFrameRows(a_frame.face->view, a_frame.face->proj, a_frame.face->viewProj, a_frame.face->eye, frame);
+			if (const auto* face = a_frame.face)
+				Scenes::Native::CameraFrameRows(face->camera.view, face->camera.proj, face->camera.viewProj, face->world.translate, frame);
 			else {
 				static_assert(sizeof(globals::FrameBuffer) == Scenes::kFrameBytes, "the per-frame block is 45 rows");
 				std::memcpy(frame, &Snapshot::FrameCamera::Main().data, Scenes::kFrameBytes);
@@ -1384,7 +1382,7 @@ namespace DCLF::Features::Sky::Native
 		if (!root || root->Empty())
 			return root != nullptr;
 		const Frame frame(a_view, a_inputs, *TicketGlobals());
-		DrawRoot(frame, *root, View::Face, Modes::FaceBatch(), Modes::FaceClouds(), Viewer::Of(a_view.world.rotate, a_view.eye), a_draws, a_owners, a_why);
+		DrawRoot(frame, *root, View::Face, Modes::FaceBatch(), Modes::FaceClouds(), Viewer::Of(a_view.world.rotate, a_view.world.translate), a_draws, a_owners, a_why);
 		return true;
 	}
 

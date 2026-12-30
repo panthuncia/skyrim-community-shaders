@@ -56,10 +56,6 @@ public:
 
 	void ReflectionsPrepasses();
 
-	/** @brief The reflection prepasses and the IsReflections bit. DCLF's faces read the prepasses once a frame, so a_prepasses is false after the first. */
-	void BeginReflectionFace(bool a_prepasses);
-	void EndReflectionFace();
-
 	/** @brief Runs early feature prepasses and keeps the sun shadow record after shadow map rendering. */
 	void EarlyPrepasses();
 

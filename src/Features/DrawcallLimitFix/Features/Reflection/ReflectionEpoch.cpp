@@ -71,7 +71,7 @@ namespace DCLF::Features::Reflection
 			return {};
 		const auto s = std::exchange(FrameState().report, {});
 		const auto last = [](const std::string& a_why) { return a_why.empty() ? std::string() : fmt::format(" (last: {})", a_why); };
-		return fmt::format("[DCLF] reflection faces: {} drawn, {} not drawn{}, {} sky submits failed{}; LOD left out of {} frames{}, {} epochs failed{}\n", s.drawn, s.left,
-			last(s.leftWhy), s.submitsFailed, s.submitsFailed ? " <- FAILED" : "", s.lodLeft, last(s.lodLeftWhy), s.epochsFailed, s.epochsFailed ? " <- EPOCH FAILED" : "");
+		return fmt::format("[DCLF] reflection faces: {} drawn, {} not drawn{}; LOD left out of {} frames{}, {} epochs failed{}\n", s.drawn, s.left,
+			last(s.leftWhy), s.lodLeft, last(s.lodLeftWhy), s.epochsFailed, s.epochsFailed ? " <- EPOCH FAILED" : "");
 	}
 }

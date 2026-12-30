@@ -206,39 +206,6 @@ namespace DCLF::Features::Sky
 		SkyDraws::Submit(std::move(run));
 	}
 
-	std::shared_ptr<Run> PrepareFace(const FaceView& a_view, Family::PassResult& a_result, std::string& a_why)
-	{
-		a_result = Family::PassResult::Failed;
-		DCLF_ZONE("CS.DCLF.Sky.PrepareFace");
-		if (!SkyDraws::Clients().CanTake(View::Face)) {
-			a_why = "the faces' client is not ready";
-			return nullptr;
-		}
-		const Native::BatchInputs inputs{ View::Face,
-			{ Family::TargetFormat(::RenderGraph::Engine::Targets::Cubemap(RE::RENDER_TARGET_CUBEMAP::kREFLECTIONS)), 0u, 0u },
-			Family::DepthFormat(RE::RENDER_TARGETS_DEPTHSTENCIL::kCUBEMAP_REFLECTIONS) };
-		if (!inputs.colourFormats[0] || !inputs.depthFormat) {
-			a_why = "the reflection cube or its depth has no format";
-			return nullptr;
-		}
-		auto run = std::make_shared<Run>();
-		run->view = View::Face;
-		run->face = a_view.face;
-		if (!Native::BuildFace(a_view, inputs, run->draws, run->owners, a_why)) {
-			SkyDraws::Clients().Keep(std::move(run->owners));
-			return nullptr;
-		}
-		// An empty run means a sky that shows nothing, so one whose draws still wait is not returned as empty. A face is cleared by its first draw
-		// that isn't a cloud layer's occlusion: without one, the clouds would blend over what it held before.
-		if (!a_why.empty() && std::ranges::all_of(run->draws, &Draw::occlusion)) {
-			a_result = Family::PassResult::LeftOut;
-			SkyDraws::Clients().Keep(std::move(run->owners));
-			return nullptr;
-		}
-		a_result = Family::PassResult::Drawn;
-		return run;
-	}
-
 	FaceInputs ReadFaceInputs()
 	{
 		DCLF_ZONE("CS.DCLF.Sky.ReadFaceInputs");
@@ -249,22 +216,54 @@ namespace DCLF::Features::Sky
 		return inputs;
 	}
 
-	bool SubmitFace(std::shared_ptr<Run> a_run, const FaceInputs& a_inputs)
+	Family::PassResult DrawFace(const FaceView& a_view, const FaceInputs& a_inputs, std::string& a_why)
 	{
-		DCLF_ZONE("CS.DCLF.Sky.SubmitFace");
-		if (!a_inputs.readable) {
-			SkyDraws::Clients().Keep(std::move(a_run->owners));
-			return false;
+		using Family::PassResult;
+		DCLF_ZONE("CS.DCLF.Sky.DrawFace");
+		if (!SkyDraws::Clients().CanTake(View::Face)) {
+			a_why = "the faces' client is not ready";
+			return PassResult::Failed;
 		}
-		a_run->headerIndices = a_inputs.headerIndices;
-		a_run->physSky = a_inputs.physSky;
-		a_run->owners.insert(a_run->owners.end(), a_inputs.owners.begin(), a_inputs.owners.end());
-		auto& cloudShadows = globals::features::cloudShadows;
-		for (auto& draw : a_run->draws) {
-			draw.constants.physSky = a_inputs.physSky;
+		auto run = std::make_shared<Run>();
+		run->view = View::Face;
+		run->face = a_view.face;
+		run->rect = a_view.rect;
+		const auto refuse = [&](PassResult a_result) {
+			SkyDraws::Clients().Keep(std::move(run->owners));
+			return a_result;
+		};
+		if (!a_view.noSky) {
+			const Native::BatchInputs inputs{ View::Face,
+				{ Family::TargetFormat(::RenderGraph::Engine::Targets::Cubemap(RE::RENDER_TARGET_CUBEMAP::kREFLECTIONS)), 0u, 0u },
+				Family::DepthFormat(RE::RENDER_TARGETS_DEPTHSTENCIL::kCUBEMAP_REFLECTIONS), a_inputs.physSky };
+			if (!inputs.colourFormats[0] || !inputs.depthFormat) {
+				a_why = "the reflection cube or its depth has no format";
+				return PassResult::Failed;
+			}
+			if (!Native::BuildFace(a_view, inputs, run->draws, run->owners, a_why))
+				return refuse(PassResult::Failed);
+			// A sky whose draws all wait would leave a cleared face, and one with only its clouds would show them on the clear colour.
+			if (!a_why.empty() && std::ranges::all_of(run->draws, &Draw::occlusion))
+				return refuse(PassResult::LeftOut);
+		}
+		if (run->draws.empty()) {
+			run->clear = a_view.clear;
+		} else {
+			if (!a_inputs.readable) {
+				a_why = "what the reflection prepasses bound cannot be read";
+				return refuse(PassResult::Failed);
+			}
+			run->headerIndices = a_inputs.headerIndices;
+			run->physSky = a_inputs.physSky;
+			run->owners.insert(run->owners.end(), a_inputs.owners.begin(), a_inputs.owners.end());
+		}
+		for (const auto& draw : run->draws)
 			if (draw.occlusion)
-				cloudShadows.NoteGraphCloudLayer(static_cast<int>(a_run->face), draw.layer);
+				globals::features::cloudShadows.NoteGraphCloudLayer(static_cast<int>(a_view.face), draw.layer);
+		if (!SkyDraws::Submit(std::move(run))) {
+			a_why = "its run was not submitted";
+			return PassResult::Failed;
 		}
-		return SkyDraws::Submit(std::move(a_run));
+		return PassResult::Drawn;
 	}
 }

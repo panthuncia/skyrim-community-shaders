@@ -29,7 +29,11 @@ namespace DCLF::Features::Reflection
 	bool Covered(const Api::ViewCoverage& a_coverage);
 	// Hidden by TESWaterReflections::Update around the cube faces.
 	void CullHiddenByUpdate(Api::CullHiddenNodes& a_nodes);
-	void FaceOriented(const ShadowCameras::Camera& a_camera, std::uint32_t a_face, bool a_drawn);
+	/**
+	 * @brief Render thread, for each face an update asks for. a_drawn: its sky was drawn or cleared, so its LOD is to follow. Without it the face
+	 * keeps its last picture. a_lodRoots: ReflectionFaces::LodRoots.
+	 */
+	void FaceOriented(const ShadowCameras::Camera& a_camera, std::uint32_t a_face, std::uint32_t a_lodRoots, bool a_drawn);
 
 	// Inside the depth commit.
 	void Execute(const Api::ViewPointContext& a_context);

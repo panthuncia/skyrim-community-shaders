@@ -38,8 +38,7 @@ namespace DCLF::Features::Reflection
 		// Since the last report.
 		struct ReportCounts
 		{
-			std::uint32_t drawn = 0, left = 0, submitsFailed = 0;
-			std::uint32_t lodLeft = 0, epochsFailed = 0;
+			std::uint32_t drawn = 0, left = 0, lodLeft = 0, epochsFailed = 0;
 			std::string leftWhy, lodLeftWhy;  // the last reasons a face or the faces' LOD was not drawn
 		} report;
 	};
