@@ -3,6 +3,7 @@
 
 #if !defined(CS_RELEASE_PROFILE)
 
+#	include "EnginePorts/Tripwire/ForeignDraws.h"
 #	include "EnginePorts/Tripwire/Tripwire.h"
 #	include "Globals.h"
 #	include "Testing/ForeignCall.h"
@@ -99,6 +100,9 @@ void CSMain()
 					g_state.skips += value > g_state.lastValue + 1;
 					g_state.repeats += value <= g_state.lastValue;
 				}
+				if (g_state.results < 3)
+					logger::info("[TEST] foreigncompute: result {} from copy {} is {}, read after {} dispatches, {}", g_state.results, slot, value, g_state.dispatches,
+						Tripwire::ForeignDraws::WaitsForPresent() ? "with lists waiting for a present" : "with no list waiting");
 				g_state.lastValue = value;
 				const auto lag = value <= g_state.dispatches ? g_state.dispatches + 1 - value : 1;  // dispatch number value ran in update value
 				++g_state.lags[std::min<std::uint64_t>(lag, 4) - 1];
@@ -130,6 +134,9 @@ void CSMain()
 			call("CopyResource", static_cast<ID3D11Resource*>(g_state.staging[slot]), static_cast<ID3D11Resource*>(g_state.counter));
 			g_state.pending[slot] = true;
 			++g_state.dispatches;
+			if (g_state.dispatches <= 3)
+				logger::info("[TEST] foreigncompute: dispatch {} recorded, {}", g_state.dispatches,
+					Tripwire::ForeignDraws::WaitsForPresent() ? "with lists waiting for a present" : "with no list waiting");
 		}
 	}
 
