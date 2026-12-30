@@ -129,7 +129,7 @@ namespace Simulation::Lane
 			const auto* vats = RE::VATS::GetSingleton();
 			const bool vatsMode = vats && *reinterpret_cast<const std::int32_t*>(reinterpret_cast<std::uintptr_t>(vats) + 0x20) == 4;
 			setFrameDelta(game, *g_complex != 0, vatsMode);
-			Physics::OnLaneStepTime();
+			Physics::KeepLaneStepTime();
 			Tail::g_laneGame = game;
 			Tail::g_laneReal = real;
 			// For the tail's reads, since main-only passes write their own deltas while it runs.

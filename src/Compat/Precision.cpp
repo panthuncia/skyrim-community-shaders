@@ -16,13 +16,11 @@ namespace Compat::Precision
 		{
 			static void thunk()
 			{
-				const bool held = Simulation::Physics::PluginBegin();
+				const Simulation::Physics::WorldHold world;
 				// A weapon trail fades by its material's alpha, stored here on each run of the fade.
 				SceneRenderer::Api::BeginRepeatedWriter();
 				func();
 				SceneRenderer::Api::EndRepeatedWriter();
-				if (held)
-					Simulation::Physics::PluginEnd();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};

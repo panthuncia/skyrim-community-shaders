@@ -99,7 +99,7 @@ namespace Simulation::Lane
 			/** @brief The player's main iteration. It never runs beside the tail's Havok step. */
 			static void RunPhase(RE::Main* a_main)
 			{
-				Physics::FrontBegin();
+				const Physics::WorldHold world;
 				{
 					const Trace::Scope traced(Trace::Part::Player, "Main::UpdatePlayer");
 					func(a_main);
@@ -109,7 +109,7 @@ namespace Simulation::Lane
 					const Trace::Scope traced(Trace::Part::Player, "player movement and animation");
 					PlayerMovementAndAnimation();
 				}
-				Physics::FrontEnd();
+				Physics::PlayerPhaseEnds();
 			}
 			static void thunk(RE::Main* a_main)
 			{

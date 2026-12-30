@@ -21,7 +21,6 @@ namespace Simulation::Physics
 		extern float* g_carry;
 		extern const std::uint32_t* g_maxSteps;
 		extern thread_local bool t_inStep;
-		extern std::atomic<DWORD> g_stepThread;
 
 		struct Entry
 		{
@@ -33,21 +32,10 @@ namespace Simulation::Physics
 		extern std::vector<Entry> g_set;
 		extern std::unordered_map<RE::bhkRigidBody*, std::uint32_t> g_setIndex;
 
-		struct StepTime
-		{
-			std::atomic<bool> valid{ false };
-			float frameDelta = 0.0f, stepSize = 0.0f;
-		};
-		extern StepTime g_time;
-
 		RE::hkpWorld* WorldOf(RE::bhkRigidBody* a_body);
 		bool Record(RE::bhkRigidBody* a_body, const float* a_position, const float* a_rotation);
-		void RestoreStepTime();
 
 		void AcquireStep() noexcept;
-		void EndStepHold() noexcept;
-
-		void AtTickFront();
-		void AtTickEnd();
+		void ReleaseStep() noexcept;
 	}
 }

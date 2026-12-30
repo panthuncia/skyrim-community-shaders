@@ -66,13 +66,8 @@ namespace Compat::ImprovedCamera
 		{
 			static void thunk(RE::IMenu* a_menu)
 			{
-				// The tail's step may start whenever the main thread leaves the world alone, so waiting for the running one is only enough without a tail.
-				const bool held = Simulation::Physics::PluginBegin();
-				if (!held)
-					Simulation::Physics::WaitStepEnd();
+				const Simulation::Physics::WorldHold world;
 				func(a_menu);
-				if (held)
-					Simulation::Physics::PluginEnd();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};

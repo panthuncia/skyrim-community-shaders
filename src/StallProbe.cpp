@@ -3,7 +3,6 @@
 #if !defined(CS_RELEASE_PROFILE)
 
 #	include "RenderGraph/Native/Native.h"
-#	include "Simulation/Lane/Physics.h"
 #	include "Snapshot/Publication.h"
 #	include "Testing/Testing.h"
 #	include "Utils/CameraAngles.h"
@@ -123,8 +122,8 @@ namespace StallProbe
 			LookHop hop = LookHop::kCount;
 			float yaw = 0.0f, value = 0.0f, value2 = 0.0f, camera = 0.0f, target = 0.0f, node = 0.0f;
 			std::uint64_t id = 0;
-			// The player's data.location, third-person root, its root bone and character controller, and the world camera.
-			RE::NiPoint3 location, root, bone, controller, cameraAt;
+			// The player's data.location, third-person root and its root bone, and the world camera.
+			RE::NiPoint3 location, root, bone, cameraAt;
 		};
 		// Each timed frame job adds a hop to the ten or so of an update, so a run of some minutes can fill it.
 		constexpr std::size_t kHops = 1 << 19;
@@ -370,13 +369,12 @@ namespace StallProbe
 			}
 			{
 				std::ofstream out(directory / "stall-hops.csv");
-				out << "ns,thread,hop,yaw,value,value2,camera,target,node,id,loc_x,loc_y,loc_z,root_x,root_y,root_z,bone_x,bone_y,bone_z,cc_x,"
-					   "cc_y,cc_z,cam_x,cam_y,cam_z\n";
+				out << "ns,thread,hop,yaw,value,value2,camera,target,node,id,loc_x,loc_y,loc_z,root_x,root_y,root_z,bone_x,bone_y,bone_z,cam_x,cam_y,cam_z\n";
 				const auto hops = std::min(s.hopCount.load(std::memory_order_acquire), kHops);
 				for (std::size_t i = 0; i < hops; ++i) {
 					const auto& h = s.hops[i];
 					out << h.ns << ',' << h.thread << ',' << kHopNames[static_cast<std::size_t>(h.hop)] << ',' << h.yaw << ',' << h.value << ',' << h.value2 << ',' << h.camera << ',' << h.target << ',' << h.node << ',' << h.id;
-					for (const auto* p : { &h.location, &h.root, &h.bone, &h.controller, &h.cameraAt })
+					for (const auto* p : { &h.location, &h.root, &h.bone, &h.cameraAt })
 						PointCells(out, *p);
 					out << '\n';
 				}
@@ -886,17 +884,6 @@ namespace StallProbe
 				hop.root = third->world.translate;
 			if (const auto* bone = s.bone.load(std::memory_order_acquire))
 				hop.bone = bone->world.translate;
-			// Not beside the lane tail's Havok step. The hold on that step is one bit, so only the main thread may take it; elsewhere the
-			// column keeps its last value.
-			if (const auto* controller = mainThread ? player->GetCharController() : nullptr; controller && Simulation::Physics::QuietBegin()) {
-				RE::hkVector4 position;
-				controller->GetPosition(position, false);
-				Simulation::Physics::QuietEnd();
-				const float scale = RE::bhkWorld::GetWorldScaleInverse();
-				const float* quad = reinterpret_cast<const float*>(&position.quad);  // m128_f32 is MSVC-only
-				hop.controller = { quad[0] * scale, quad[1] * scale, quad[2] * scale };
-			} else if (at > 0)
-				hop.controller = s.hops[at - 1].controller;
 		}
 		s.hops[at] = hop;
 	}

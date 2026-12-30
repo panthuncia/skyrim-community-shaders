@@ -14,6 +14,7 @@
 #include <atomic>
 #include <bit>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -46,27 +47,20 @@ namespace Simulation::Physics
 					--t_stepDepth;
 					return result;
 				}
+				// A warm start belongs to a load, whose thread the main thread may wait for, so it never waits for the main thread.
 				const bool warm = (a_flags & 1) != 0;
-				const bool tailStep = !warm && !::FrameAnchors::IsMainThread() && Lane::TailOutstanding();
-				if (tailStep)
+				const bool besideMain = !warm && !::FrameAnchors::IsMainThread();
+				if (besideMain)
 					AcquireStep();
 				t_inStep = true;
-				g_stepThread.store(::GetCurrentThreadId(), std::memory_order_release);
-				// The tail's step reads its time through the lane's caves, so the globals stay the main passes'.
-				if (tailStep)
-					g_time.valid.store(false, std::memory_order_relaxed);
-				else if (!warm)
-					RestoreStepTime();
 				ApplySet();
-				if (tailStep)
+				if (besideMain)
 					Lane::StepProperBegins();
 				const auto result = func(a_world, a_flags, a_c, a_d);
-				g_stepThread.store(0, std::memory_order_release);
-				::WakeByAddressAll(&g_stepThread);
 				t_inStep = false;
 				--t_stepDepth;
-				if (tailStep) {
-					EndStepHold();
+				if (besideMain) {
+					ReleaseStep();
 					Lane::StepProperEnds();
 				}
 				return result;
@@ -136,6 +130,9 @@ namespace Simulation::Physics
 
 	namespace
 	{
+		// The tick's Player3D reads the player's controller and bodies, and its equip queue adds bodies.
+		std::optional<WorldHold> g_tickHold;
+
 		constexpr int kMinCpus = 8;
 
 		int ProcessCpus()
@@ -171,12 +168,12 @@ namespace Simulation::Physics
 		if (!ok)
 			RenderGraph::Fatal("Havok split", "a Havok hook could not be installed");
 		// Before the lane's sync point, since the pass's kind is still this pass's there.
-		RenderGraph::Engine::MainTick::AddFirst("the Havok split's tick front", AtTickFront);
-		RenderGraph::Engine::MainTick::Add("the Havok split's tick end", AtTickEnd);
+		RenderGraph::Engine::MainTick::AddFirst("the Havok split's tick front", [] { g_tickHold.emplace(); });
+		RenderGraph::Engine::MainTick::Add("the Havok split's tick end", [] { g_tickHold.reset(); });
 		RenderGraph::Engine::MainTick::AddIdle("the Havok input set's release", [] { ReleaseApplied(); });
 		g_installed = true;
 		logger::info(
-			"[Physics] Havok split: keyframed drives and the lane step's time go through the input set; an overlapped lane step runs "
+			"[Physics] Havok split: keyframed drives go through the input set; an overlapped lane step runs "
 			"its Havok step in the tail, started after the next player phase");
 	}
 

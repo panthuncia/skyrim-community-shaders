@@ -218,12 +218,9 @@ namespace Simulation::Lane::detail::Tail
 				g_outstanding.store(true, std::memory_order_release);
 				g_preStep.store(1, std::memory_order_release);
 				g_preStep.notify_all();
-				Physics::StepWindowOpen();
-				{
-					const WriterScope scope;
-					func(a_data);
-				}
-				Physics::StepWindowClose();
+				Physics::WaitStepDue();
+				const WriterScope scope;
+				func(a_data);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
