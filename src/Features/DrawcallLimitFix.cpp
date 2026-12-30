@@ -13,7 +13,6 @@
 #include "DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
 #include "Features/DrawcallLimitFix/Features/FeatureList.h"
-#include "Features/DrawcallLimitFix/Features/HiddenNodes/HiddenNodes.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalShadowLights.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
@@ -202,7 +201,8 @@ void DrawcallLimitFix::DataLoaded()
 	}
 	SceneRenderer::SceneWriter::CheckIntegrity();
 	SceneRenderer::DeclaredTargets::InitShadows();
-	DCLF::Features::HiddenNodes::InstallHairVisibility();
+	if (installed)
+		SceneRenderer::Scene::InstallHairVisibility();
 }
 
 void DrawcallLimitFix::GameReset()

@@ -2,6 +2,7 @@
 // The show veto table is read lock-free from any thread. Flip runs on the game thread, in the game half.
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodEngine.h"
+#include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "Utils/AtomicStats.h"
@@ -967,6 +968,10 @@ namespace DCLF::Features::Lod::LodGates
 
 	void Install()
 	{
+		// A vetoed store does not run and sends no event. The open word keeps the common case to a single load.
+		SceneWriter::AddFilter(SWF_FILTER_SHOW, [](const SWF_EventHeader* a_event, void*) -> std::int32_t {
+			return openGates.load(std::memory_order_relaxed) != 0 && Vetoes(reinterpret_cast<const SWF_ShowFilterEvent*>(a_event)->object) ? 1 : 0;
+		});
 		for (const auto& site : kCallSites)
 			if (!BranchesTo(Base() + site.offset, site.opcode, Base() + site.target))
 				logger::info("[DCLF] LOD gates: the {} at {:#x} is hooked by {}; DCLF's thunk chains onto it", site.opcode == 0xE9 ? "jump" : "call", 0x140000000 + site.offset.Get(),
@@ -1000,11 +1005,6 @@ namespace DCLF::Features::Lod::LodGates
 	void NoteRegistered(Api::EngineChannelId a_channel)
 	{
 		gatesChannel = a_channel;
-	}
-
-	const std::atomic<std::uint32_t>& OpenGates()
-	{
-		return openGates;
 	}
 
 	bool Vetoes(const void* a_object)

@@ -221,7 +221,7 @@ between job threads.
 ### Hidden bits by event
 
 `kHidden` is bit 0 of `NiAVObject::flags`. Every engine instruction that can change it is patched with a call to a stub, which makes the store and reports a change
-(`Features/HiddenNodes/HiddenStores.cpp`). Each object lists the nodes above it, so an event on a node finds the objects under it.
+(`SceneRenderer/EngineAccess/Capture/SceneEvents.cpp`). Each object lists the nodes above it, so an event on a node finds the objects under it.
 
 - **Hides that belong to a render are not scene changes.** The engine hides the player around the reflection's faces, for example. These bits are captured with the
   frame (`FrameGlobals::cullHidden`).

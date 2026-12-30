@@ -11,7 +11,6 @@
 #include "Features/DrawcallLimitFix/Features/Foliage/Foliage.h"
 #include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
 #include "Features/DrawcallLimitFix/Features/Grass/Grass.h"
-#include "Features/DrawcallLimitFix/Features/HiddenNodes/HiddenNodes.h"
 #include "Features/DrawcallLimitFix/Features/Landscape/Landscape.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalLights.h"
 #include "Features/DrawcallLimitFix/Features/Lod/Lod.h"
@@ -115,7 +114,6 @@ namespace DCLF::Features
 			Grass::Feature(),
 			Foliage::Feature(),
 			GpuOcclusion::Feature(),
-			HiddenNodes::Feature(),
 			Decals::Feature(),
 			Landscape::Feature(),
 			Streaming::Feature(),

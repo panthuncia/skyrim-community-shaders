@@ -138,7 +138,7 @@ A hook on a **call** that `RenderPlayerView` makes still runs. CS calls the call
 on that call would find no call there, so CS detours the function it calls (SE 68163, AE 69510) instead. `Main::Update` is its only caller, so the
 time is the same. Prefer that to a call-site hook where a function has one caller. A plugin may also copy a function's first bytes into its own
 trampoline as they are, and a relative jump copied that way leads nowhere: CS's detour of the hair visibility function therefore goes in after every
-plugin has handled kDataLoaded (`HiddenStores.cpp`).
+plugin has handled kDataLoaded (`SceneRenderer/EngineAccess/Capture/HairVisibility.cpp`).
 
 ## Reporting writes through SWF
 
