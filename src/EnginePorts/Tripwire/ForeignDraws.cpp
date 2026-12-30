@@ -270,7 +270,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			// Under a ContextLock.
 			std::uint64_t order = 0;              // the last queued piece's
 			std::vector<ID3D11Resource*> mapped;  // open maps on the side immediate context, one entry each, only compared
-			bool listsRan = false;                // since the last NoteListWrites
 		};
 
 		State& GetState()
@@ -696,7 +695,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			if (a_piece.list) {
 				EngineMirrors::BeginUse(a_side, a_piece.mirrors);
 				a_side.immediate->ExecuteCommandList(a_piece.list.get(), FALSE);
-				GetState().listsRan = true;
 				EngineMirrors::EndUse(a_side, a_piece.mirrors);
 			}
 			for (auto* written : a_piece.writes)
@@ -1227,8 +1225,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 					*a_out = {};
 				return DXGI_ERROR_WAS_STILL_DRAWING;
 			}
-			if (!appends && std::exchange(GetState().listsRan, false))
-				side.NoteListWrites();
 			result = map(mayWait ? a_flags | D3D11_MAP_FLAG_DO_NOT_WAIT : a_flags);
 			if (mayWait && result == DXGI_ERROR_WAS_STILL_DRAWING)
 				written = side.Signal();

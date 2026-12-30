@@ -53,9 +53,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 		/** @brief Hands the GPU what the immediate context recorded. */
 		virtual void Submit() { immediate->Flush(); }
 
-		/** @brief Under a ContextLock, after lists ran and before a map that reads: the device then knows which resources they still write. */
-		virtual void NoteListWrites() {}
-
 		/** @brief Once, before Signal and Finished. False when the device has no fences. */
 		bool MakeFence()
 		{
