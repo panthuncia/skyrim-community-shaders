@@ -288,9 +288,7 @@ namespace
 	struct FxEffect
 	{
 		EffectBase* owner = nullptr;  // EffectManager's, whose values the commit updates
-		std::string name;
-		std::string reason;                            // why it cannot run on the graph, else empty
-		std::shared_ptr<const FxSource> source;        // null with a reason
+		std::shared_ptr<const FxSource> source;
 		std::shared_ptr<FxServices::Values> compiled;  // the effect's values as loaded; a reload makes new ones
 		std::int32_t screenSize = -1;
 		std::uint32_t screenSizeBytes = 0;
@@ -1390,7 +1388,7 @@ namespace
 
 struct FxRuntime::Impl
 {
-	// Made when an effect first runs after a reload. Null until then.
+	// Made when an effect first runs after a reload. Null until then, and for one with an Effect::graphError.
 	std::array<std::shared_ptr<const FxEffect>, kEffects> effects{};
 	org::OwnedDescriptorBinding linearSampler;
 	std::array<RF::DeclaredTexture2D, kTextureRows> textures;
@@ -1431,29 +1429,25 @@ struct FxRuntime::Impl
 		return make(converted);
 	}
 
-	/** @brief An effect the graph cannot run. Logs the reason. */
-	static std::shared_ptr<const FxEffect> SkippedEffect(Fx a_fx, std::string a_reason)
+	/** @brief Leaves out an effect that the graph cannot run, until it is loaded again. Logs the reason. */
+	static std::shared_ptr<const FxEffect> SkipEffect(Fx a_fx, std::string a_reason)
 	{
-		auto effect = std::make_shared<FxEffect>();
-		effect->name = EffectOf(a_fx).GetName();
-		effect->reason = std::move(a_reason);
-		LogSkipped(a_fx, effect->name, effect->reason);
-		return effect;
+		auto& owner = EffectOf(a_fx);
+		LogSkipped(a_fx, owner.GetName(), a_reason);
+		owner.graphError = std::move(a_reason);
+		return nullptr;
 	}
 
-	/** @brief Render thread. With no source (SkippedEffect) when the graph cannot run it. */
+	/** @brief Render thread. A compiled effect. Null (SkipEffect) when the graph cannot run it. */
 	static std::shared_ptr<const FxEffect> LoadEffect(Fx a_fx)
 	{
 		auto effect = std::make_shared<FxEffect>();
 		auto& e = *effect;
 		auto* owner = &EffectOf(a_fx);
 		e.owner = owner;
-		e.name = owner->GetName();
-		auto fail = [&](std::string a_reason) { return SkippedEffect(a_fx, std::move(a_reason)); };
-		if (!owner->IsCompiled() || !owner->desc || !owner->values)
-			return fail("it did not load");
+		auto fail = [&](std::string a_reason) { return SkipEffect(a_fx, std::move(a_reason)); };
 		auto source = std::make_shared<FxSource>();
-		source->name = e.name;
+		const auto& name = source->name = owner->GetName();
 		source->desc = owner->desc;
 		e.compiled = owner->values;
 		const auto& desc = *source->desc;
@@ -1478,7 +1472,7 @@ struct FxRuntime::Impl
 			const auto& slot = slots[i];
 			if (slot.kind == FxServices::ResourceSlot::Kind::Sampler) {
 				const FxServices::SamplerDesc parsed = slot.state >= 0 ? desc.states[slot.state].sampler : FxServices::SamplerDesc{};
-				e.samplers[i] = EffectSampler(SamplerOf(parsed), e.name, slot.name);
+				e.samplers[i] = EffectSampler(SamplerOf(parsed), name, slot.name);
 				if (!e.samplers[i])
 					return fail(fmt::format("sampler '{}' could not be created", slot.name));
 				continue;
@@ -1493,16 +1487,16 @@ struct FxRuntime::Impl
 				const auto image = owner->textureFiles.find(file);
 				if (image == owner->textureFiles.end())
 					continue;  // the file could not be read, so black
-				texture->second = FileTexture(*image->second, fmt::format("Effects11::{} {}", e.name, file));
+				texture->second = FileTexture(*image->second, fmt::format("Effects11::{} {}", name, file));
 				if (!texture->second)
-					logger::error("[EFFECTS11] {}: texture file '{}' is 1D or has a format the graph cannot make, so it reads as black", e.name, file);
+					logger::error("[EFFECTS11] {}: texture file '{}' is 1D or has a format the graph cannot make, so it reads as black", name, file);
 			}
 			if (!texture->second)
 				continue;
 			// A view of another dimension than the shader's reads anything on Vulkan. D3D11 read zero.
 			const auto& type = desc.variables[slot.variable].type.name;
 			if (FileKindOf(*texture->second) != NullKindOf(type)) {
-				logger::warn("[EFFECTS11] {}: texture file '{}' is not a {}, as '{}' declares it, so it reads as black", e.name, file, type, slot.name);
+				logger::warn("[EFFECTS11] {}: texture file '{}' is not a {}, as '{}' declares it, so it reads as black", name, file, type, slot.name);
 				continue;
 			}
 			e.files[i] = texture->second;
@@ -1514,12 +1508,12 @@ struct FxRuntime::Impl
 		for (std::uint32_t t = 0; t < desc.techniques.size(); ++t)
 			source->techniques.emplace(desc.techniques[t].name, t);
 		source->indexVariables = FxServices::IndexVariables(desc);
-		for (const auto& [name, links] : owner->techniques) {
-			auto& chain = source->chains[name];
+		for (const auto& [key, links] : owner->techniques) {
+			auto& chain = source->chains[key];
 			for (const auto& link : links)
 				chain.push_back({ link.name, link.renderTargetName });
 		}
-		logger::info("[ORG] Effects11: {} parsed and lowered ({} techniques, {} resources, {} value bytes)", e.name,
+		logger::info("[ORG] Effects11: {} parsed and lowered ({} techniques, {} resources, {} value bytes)", name,
 			desc.techniques.size(), slots.size(), lowered.valuesSize);
 		e.source = std::move(source);
 		return effect;
@@ -1759,7 +1753,7 @@ struct FxRuntime::Impl
 				std::string effectsList;
 				for (std::size_t i = 0; i < kEffects; ++i)
 					if (frame->effects[i])
-						effectsList += fmt::format("{}{}", effectsList.empty() ? "" : ", ", frame->effects[i]->name);
+						effectsList += fmt::format("{}{}", effectsList.empty() ? "" : ", ", frame->effects[i]->source->name);
 				const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
 				logger::info("[ORG] Effects11: FX chain built for the next revision: {} passes ({} from .fx: {}), {} programs, {} latch bytes, {}x{}, in {:.0f} ms{}",
 					frame->steps.size(), frame->fxPasses, effectsList, a_key.plan->raster.size() + a_key.plan->compute.size(),
@@ -1794,15 +1788,15 @@ struct FxRuntime::Impl
 			if (!Runs(fx))
 				continue;
 			auto& effect = effects[i];
-			if (!effect) {
+			if (!effect && EffectOf(fx).graphError.empty()) {
 				// A preset's file must not end the game: one that throws on the way in is skipped like one that doesn't lower.
 				try {
 					effect = LoadEffect(fx);
 				} catch (const std::exception& error) {
-					effect = SkippedEffect(fx, fmt::format("loading it failed, {}", error.what()));
+					effect = SkipEffect(fx, fmt::format("loading it failed, {}", error.what()));
 				}
 			}
-			if (!effect->source)
+			if (!effect)
 				continue;
 			now.loaded[i] = effect;
 			auto& shape = now.effects[i];
@@ -1991,8 +1985,8 @@ std::vector<std::pair<std::string, std::string>> FxRuntime::GraphSkips() const
 	if (!impl)
 		return skips;
 	for (std::size_t i = 0; i < kEffects; ++i)
-		if (const auto& effect = impl->effects[i]; effect && !effect->reason.empty() && Runs(static_cast<Fx>(i)))
-			skips.emplace_back(effect->name, effect->reason);
+		if (const auto& effect = EffectOf(static_cast<Fx>(i)); !effect.graphError.empty() && Runs(static_cast<Fx>(i)))
+			skips.emplace_back(effect.GetName(), effect.graphError);
 	// A plan made before a reload says nothing about the reloaded files.
 	if (const auto plan = RF::Revision::Adopted().Program(impl->programs); plan && plan->generation == impl->generation)
 		for (const auto& file : plan->skipped)

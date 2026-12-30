@@ -215,11 +215,8 @@ namespace
 		if (!effectManager.IsInitialized())
 			return {};
 		EffectErrors errors{ effectManager.GetFailedEffectCount(), effectManager.GetAllErrors() };
-		const auto own = errors.lines.size();
+		// Files that loaded, so none of them is among the effect manager's.
 		for (const auto& [file, reason] : FxRuntime::Get().GraphSkips()) {
-			// The effect manager reports its own errors for the others.
-			if (std::ranges::any_of(errors.lines | std::views::take(own), [&](const std::string& line) { return line.starts_with(file + ":"); }))
-				continue;
 			++errors.files;
 			errors.lines.push_back(fmt::format("{}: {}", file, reason));
 		}
