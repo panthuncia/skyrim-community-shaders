@@ -123,15 +123,12 @@ namespace SceneRenderer::Api
 		DrawFamilyProgram program;
 	};
 
-	/** @brief Core's fixed slot per program family, with key bits beside Lighting's. */
+	/** @brief Core's fixed slot per program family. Its key bits, beside Lighting's, are in kProgramFamilySlots. */
 	enum class ProgramFamily : std::uint8_t
 	{
-		// Key bit 17, spare bits 21-23, stage-key bit 37, program-id bit 63.
 		Effect,
-		// Key bit 18, spare bits 21-23, stage-key bit 39, program-id bit 62.
 		Water,
-		// Key bit 19, spare bits 21-23, stage-key bit 49, program-id bit 61. Drawn by the forward epoch.
-		ParticleShader,
+		ParticleShader,  // drawn by the forward epoch
 		Count,
 	};
 
