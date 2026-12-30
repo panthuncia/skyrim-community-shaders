@@ -7,7 +7,6 @@
 #include "CSEditor/EditorWindow.h"
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/Engine.h"
-#include "EnginePorts/Pipeline/EngineHooks.h"
 #include "EnginePorts/Targets/EngineTargets.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
@@ -828,8 +827,6 @@ namespace Hooks
 				stl::detour_vfunc<12, ID3D11Device_CreateVertexShader>(globals::d3d::device);
 				stl::detour_vfunc<15, ID3D11Device_CreatePixelShader>(globals::d3d::device);
 			}
-
-			RenderGraph::Engine::Pipeline::InstallDeviceHooks(globals::d3d::device);
 
 			if (RenderDoc::IsLoaded())
 				stl::detour_vfunc<3, ID3D11Device_CreateBuffer>(globals::d3d::device);
