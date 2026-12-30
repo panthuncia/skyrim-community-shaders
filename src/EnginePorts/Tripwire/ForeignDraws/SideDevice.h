@@ -74,6 +74,14 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 		/** @brief Any thread. */
 		std::uint64_t Finished() const { return fence->GetCompletedValue(); }
 
+		/** @brief Until Finished reaches a_signalled, which was submitted. A plugin's thread, without a ContextLock. */
+		void Wait(std::uint64_t a_signalled) const
+		{
+			const winrt::handle reached{ CreateEventW(nullptr, FALSE, FALSE, nullptr) };
+			if (reached && SUCCEEDED(fence->SetEventOnCompletion(a_signalled, reached.get())))
+				WaitForSingleObject(reached.get(), INFINITE);
+		}
+
 	private:
 		winrt::com_ptr<ID3D11DeviceContext4> signaller;
 		winrt::com_ptr<ID3D11Fence> fence;

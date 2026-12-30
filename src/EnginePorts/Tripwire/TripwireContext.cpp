@@ -62,7 +62,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 	}
 
-	// Another plugin's maps and queries go to the side device's immediate context, after what it recorded before them. An engine handle
+	// Another plugin's queries go to the side device's immediate context, after what it recorded before them. An engine handle
 	// among the objects drops the call.
 #define TW_FOREIGN_IMMEDIATE(Drop, Call, ...)                           \
 	if (auto* const twSide = ForeignDraws::NativeImmediate(twCaller)) { \
@@ -102,21 +102,16 @@ namespace RenderGraph::Engine::Tripwire
 		D3D11_MAPPED_SUBRESOURCE* a_out)
 	{
 		TW_SITE(Map);
-		const auto plugin = [&](HRESULT a_result) {
-			if (SUCCEEDED(a_result) && a_out)
-				Buffers::PluginGeometry::Mapped(a_resource, a_type, *a_out);
-			return a_result;
-		};
-		if (HRESULT twForeignResult = E_FAIL; ForeignDraws::Map(twCaller, a_resource, a_subresource, a_type, a_flags, a_out, twForeignResult))
-			return plugin(twForeignResult);
-		if (auto* const side = ForeignDraws::NativeImmediate(twCaller)) {
+		if (ForeignDraws::NativeImmediate(twCaller)) {
 			if (ForeignDraws::AnyHandle({ a_resource })) {
 				NoteDropped(twCaller, twSite.method);
 				Detail::Zero(a_out);
 				return E_INVALIDARG;
 			}
-			ForeignDraws::RunOpenList();
-			return plugin(side->Map(a_resource, a_subresource, a_type, a_flags, a_out));
+			const HRESULT result = ForeignDraws::Map(twCaller, a_resource, a_subresource, a_type, a_flags, a_out);
+			if (SUCCEEDED(result) && a_out)
+				Buffers::PluginGeometry::Mapped(a_resource, a_type, *a_out);
+			return result;
 		}
 		if (DropsUnbacked("Map", false, { a_resource })) {
 			Detail::Zero(a_out);
@@ -130,12 +125,14 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::Unmap(ID3D11Resource* a_resource, UINT a_subresource)
 	{
 		TW_SITE(Unmap);
-		if (a_resource && ForeignDraws::IsForeign(twCaller))
+		if (ForeignDraws::NativeImmediate(twCaller)) {
+			if (!a_resource)
+				return;
 			Buffers::PluginGeometry::Unmapping(a_resource);
-		if (ForeignDraws::Unmap(a_resource, a_subresource))
-			return;
-		const ForeignDraws::SideWrite twWrite(ForeignDraws::NativeImmediate(twCaller) ? a_resource : nullptr);
-		TW_FOREIGN_IMMEDIATE(return, Unmap(a_resource, a_subresource), a_resource);
+			if (ForeignDraws::AnyHandle({ a_resource }))
+				return NoteDropped(twCaller, twSite.method);
+			return ForeignDraws::Unmap(a_resource, a_subresource);
+		}
 		if (DropsUnbacked("Unmap", false, { a_resource }))
 			return;
 		if (Constants::UnmapPool(a_resource, a_subresource))

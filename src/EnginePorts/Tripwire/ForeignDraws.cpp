@@ -2,9 +2,9 @@
 
 #include "EnginePorts/Targets/EngineTargets.h"
 #include "EnginePorts/Tripwire/ForeignDraws/EngineMirrors.h"
-#include "EnginePorts/Tripwire/ForeignDraws/Readbacks.h"
 #include "EnginePorts/Tripwire/ForeignDraws/SideDevice.h"
 #include "EnginePorts/Tripwire/ForeignDraws/SideObjects.h"
+#include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "Globals.h"
 #include "RenderGraph/Async/Lanes.h"
@@ -215,10 +215,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			winrt::com_ptr<ID3D11CommandList> list;  // null when only the picture is left to show
 			std::vector<EngineMirrors::MirrorPtr> mirrors;
 			std::vector<ID3D11Resource*> writes;
-			std::vector<Readbacks::Write> readbacks;  // staging resources it copies into
-			std::shared_ptr<const Overlay> overlay;   // when clears or shows is set
-			bool clears = false;                      // its draws on the overlay are the picture's first
-			Ring* shows = nullptr;                    // the overlay holds a whole picture after it, which goes there
+			std::shared_ptr<const Overlay> overlay;  // when clears or shows is set
+			bool clears = false;                     // its draws on the overlay are the picture's first
+			Ring* shows = nullptr;                   // the overlay holds a whole picture after it, which goes there
 			std::size_t bytes = 0;
 			std::uint64_t order = 0;  // its place in all queues
 		};
@@ -250,7 +249,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			bool clears = false;    // the first of them is in the open list
 			bool setAside = false;  // before has a picture of this frame
 			std::size_t bytes = 0;
-			std::vector<Readbacks::Write> readbacks;
 			std::vector<EngineMirrors::MirrorPtr> mirrors;  // engine textures read since the boundary
 			std::vector<ID3D11Resource*> writes;            // what was written since the boundary (WatchSideTexture)
 
@@ -268,7 +266,10 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		{
 			std::mutex lock;
 			std::vector<std::shared_ptr<ThreadRecord>> threads;
-			std::uint64_t order = 0;  // the last queued piece's, under a ContextLock
+
+			// Under a ContextLock.
+			std::uint64_t order = 0;              // the last queued piece's
+			std::vector<ID3D11Resource*> mapped;  // open maps on the side immediate context, one entry each, only compared
 		};
 
 		State& GetState()
@@ -698,7 +699,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			}
 			for (auto* written : a_piece.writes)
 				NoteSideWrite(written);
-			Readbacks::Done(a_piece.readbacks);
 			if (a_piece.shows)
 				Publish(a_side, *a_piece.shows, *a_piece.overlay);
 		}
@@ -745,7 +745,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			if (std::exchange(a_record.work, false) && FAILED(a_record.context->FinishCommandList(TRUE, piece.list.put())))
 				piece.list = nullptr;
 			piece.bytes = std::exchange(a_record.bytes, 0);
-			piece.readbacks = std::exchange(a_record.readbacks, {});
 			piece.clears = std::exchange(a_record.clears, false);
 			piece.shows = a_shows;
 			if (a_shows)
@@ -774,7 +773,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			if (std::exchange(a_record.poisoned, false)) {
 				winrt::com_ptr<ID3D11CommandList> dropped;
 				(void)a_record.context->FinishCommandList(FALSE, dropped.put());
-				Readbacks::Done(std::exchange(a_record.readbacks, {}));
 				if (a_record.work) {
 					static std::once_flag s_logged;
 					std::call_once(s_logged, [&] {
@@ -995,11 +993,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		UseMirror(*record, mirror);
 		record->touched = record->work = true;
 		record->bytes += kCallBytes;
-		// A copy that waits for a present. Any other has run when the plugin maps the resource (Map).
-		if (record->mirrors.empty() && !record->queued.load(std::memory_order_acquire))
-			Readbacks::WrittenAtOnce(a_destination);
-		else if (auto write = Readbacks::Recorded(*side, a_destination); write.readback)
-			record->readbacks.push_back(std::move(write));
 		NoteListWriteOf(a_destination);
 		context = record->context.get();
 		recorded = true;
@@ -1007,10 +1000,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 	OrderedWork::~OrderedWork()
 	{
-		if (!context || recorded)
-			return;
-		NoteSideWrite(destination);
-		Readbacks::WrittenAtOnce(destination);
+		if (context && !recorded)
+			NoteSideWrite(destination);
 	}
 
 	void OrderedWork::Update(UINT a_subresource, const D3D11_BOX* a_box, const void* a_data, UINT a_rowPitch, UINT a_depthPitch) const
@@ -1177,49 +1168,106 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			StartState(*record);
 	}
 
-	bool Map(const void* a_caller, ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out,
-		HRESULT& a_result)
+	namespace
 	{
-		if (!IsForeign(a_caller))
-			return false;
-		if (a_type == D3D11_MAP_READ) {
-			RunOpenList();
-			return !IsHandle(a_resource) && Readbacks::Map(*Side(), JudgedCaller(a_caller), a_resource, a_subresource, a_type, a_flags, a_out, a_result);
+		/** @brief Under a ContextLock: whether a list that waits for the next present writes a_resource. */
+		bool QueuedWrite(ID3D11Resource* a_resource)
+		{
+			auto& state = GetState();
+			std::scoped_lock lock(state.lock);
+			return std::ranges::any_of(state.threads, [&](const auto& a_thread) {
+				return std::ranges::any_of(a_thread->queue, [&](const Piece& a_piece) { return std::ranges::find(a_piece.writes, a_resource) != a_piece.writes.end(); });
+			});
 		}
-		if ((a_type != D3D11_MAP_WRITE_DISCARD && a_type != D3D11_MAP_WRITE_NO_OVERWRITE) || !OwnDynamic(a_resource))
-			return false;
-		auto* record = Record();
-		if (!record)
-			return false;
-		a_result = record->context->Map(a_resource, a_subresource, a_type, a_flags, a_out);
-		// A deferred context takes a no-overwrite map only after a discard in the same list, which may have been cut since. The draws read only
-		// what the plugin appended, so new memory serves.
-		if (FAILED(a_result) && a_type == D3D11_MAP_WRITE_NO_OVERWRITE)
-			a_result = record->context->Map(a_resource, a_subresource, a_type = D3D11_MAP_WRITE_DISCARD, a_flags, a_out);
-		if (SUCCEEDED(a_result)) {
-			record->touched = record->work = true;
-			if (a_type == D3D11_MAP_WRITE_DISCARD)
-				record->bytes += MappedBytes(a_resource, a_out);
-			record->maps.emplace_back(a_resource, a_subresource);
+
+		/** @brief A discard or no-overwrite map of a dynamic resource, whose write the deferred context keeps in order. */
+		HRESULT MapInList(ThreadRecord& a_record, ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out)
+		{
+			HRESULT result = a_record.context->Map(a_resource, a_subresource, a_type, a_flags, a_out);
+			// A deferred context takes a no-overwrite map only after a discard in the same list, which may have been cut since. The draws read only
+			// what the plugin appended, so new memory serves.
+			if (FAILED(result) && a_type == D3D11_MAP_WRITE_NO_OVERWRITE)
+				result = a_record.context->Map(a_resource, a_subresource, a_type = D3D11_MAP_WRITE_DISCARD, a_flags, a_out);
+			if (SUCCEEDED(result)) {
+				a_record.touched = a_record.work = true;
+				if (a_type == D3D11_MAP_WRITE_DISCARD)
+					a_record.bytes += MappedBytes(a_resource, a_out);
+				a_record.maps.emplace_back(a_resource, a_subresource);
+			}
+			return result;
 		}
-		return true;
 	}
 
-	bool Unmap(ID3D11Resource* a_resource, UINT a_subresource)
+	HRESULT Map(const void* a_caller, ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out)
 	{
-		if (a_resource && !IsHandle(a_resource) && Enabled() && Readbacks::Unmap(*Side(), a_resource, a_subresource))
-			return true;
-		auto* record = t_record.get();
-		if (!record || record->maps.empty())
-			return false;
-		const auto open = std::ranges::find(record->maps, std::pair{ a_resource, a_subresource });
-		if (open == record->maps.end())
-			return false;
-		record->maps.erase(open);
-		record->context->Unmap(a_resource, a_subresource);
-		NoteListWriteOf(a_resource);
-		LimitOpen(*record);
-		return true;
+		const bool appends = a_type == D3D11_MAP_WRITE_DISCARD || a_type == D3D11_MAP_WRITE_NO_OVERWRITE;
+		if (appends && OwnDynamic(a_resource))
+			if (auto* const record = Record())
+				return MapInList(*record, a_resource, a_subresource, a_type, a_flags, a_out);
+
+		RunOpenList();
+		auto& side = *Side();
+		const auto map = [&](UINT a_with) {
+			const HRESULT result = side.immediate->Map(a_resource, a_subresource, a_type, a_with, a_out);
+			if (SUCCEEDED(result))
+				GetState().mapped.push_back(a_resource);
+			return result;
+		};
+		const bool mayWait = !appends && !(a_flags & D3D11_MAP_FLAG_DO_NOT_WAIT);
+		HRESULT result = S_OK;
+		bool early = false;
+		std::uint64_t written = 0;
+		{
+			const SideDevice::ContextLock context(side);
+			early = !appends && QueuedWrite(a_resource);
+			if (early && !mayWait) {
+				if (a_out)
+					*a_out = {};
+				return DXGI_ERROR_WAS_STILL_DRAWING;
+			}
+			result = map(mayWait ? a_flags | D3D11_MAP_FLAG_DO_NOT_WAIT : a_flags);
+			if (mayWait && result == DXGI_ERROR_WAS_STILL_DRAWING)
+				written = side.Signal();
+		}
+		// The present that runs the copy may itself wait for this thread, so the map can't wait for it.
+		if (early)
+			PluginGaps::Note(JudgedCaller(a_caller), "ID3D11DeviceContext", "Map",
+				"of a copy that runs at the next present, so it gets what the resource held before: zeros the first time, which makes a picture taken this way black. Mapping it a few frames later works, and DO_NOT_WAIT tells when");
+		if (result != DXGI_ERROR_WAS_STILL_DRAWING)
+			return result;
+		if (!mayWait) {
+			// A plugin that asks again and again needs the GPU to have the copy.
+			if (t_record)
+				SubmitRan(*t_record);
+			return result;
+		}
+		// Not under the context's lock, which the present takes.
+		side.Submit();
+		side.Wait(written);
+		const SideDevice::ContextLock context(side);
+		return map(a_flags);
+	}
+
+	void Unmap(ID3D11Resource* a_resource, UINT a_subresource)
+	{
+		if (auto* const record = t_record.get()) {
+			if (const auto open = std::ranges::find(record->maps, std::pair{ a_resource, a_subresource }); open != record->maps.end()) {
+				record->maps.erase(open);
+				record->context->Unmap(a_resource, a_subresource);
+				NoteListWriteOf(a_resource);
+				LimitOpen(*record);
+				return;
+			}
+		}
+		auto& side = *Side();
+		{
+			const SideDevice::ContextLock context(side);
+			side.immediate->Unmap(a_resource, a_subresource);
+			auto& mapped = GetState().mapped;
+			if (const auto open = std::ranges::find(mapped, a_resource); open != mapped.end())
+				mapped.erase(open);
+		}
+		NoteSideWrite(a_resource);
 	}
 
 	void BeginUiLayers()
@@ -1506,9 +1554,11 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			EngineMirrors::Refresh(mirrors);
 			const SideDevice::ContextLock context(a_side);
 			for (const auto& thread : a_threads) {
-				// A piece queued meanwhile may read a mirror that has no copy yet.
+				// A piece queued meanwhile may read a mirror that has no copy yet. One that writes what a plugin has mapped waits for the unmap.
 				auto& queue = thread->queue;
-				const auto end = std::ranges::find_if(queue, [&](const Piece& a_piece) { return a_piece.order > last; });
+				const auto end = std::ranges::find_if(queue, [&](const Piece& a_piece) {
+					return a_piece.order > last || std::ranges::find_first_of(a_piece.writes, GetState().mapped) != a_piece.writes.end();
+				});
 				std::for_each(queue.begin(), end, [&](const Piece& a_piece) { RunPiece(a_side, a_piece); });
 				queue.erase(queue.begin(), end);
 				thread->queued.store(static_cast<std::uint32_t>(queue.size()), std::memory_order_release);
@@ -1559,9 +1609,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				RunList(*thread);
 				SubmitRan(*thread);
 			}
-		bool ran = RunQueues(*side, threads);
+		const bool ran = RunQueues(*side, threads);
 		BeginFreshWatches();
-		ran |= Readbacks::Collect(*side);
 		if (ran)
 			side->Submit();
 

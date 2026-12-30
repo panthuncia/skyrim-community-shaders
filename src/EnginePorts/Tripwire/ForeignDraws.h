@@ -67,7 +67,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	/** @brief The deferred context whose binds answer a getter called from a_caller, or null when the engine's do. a_targets: it asks for the render targets. Any thread. */
 	ID3D11DeviceContext* Reader(const void* a_caller, bool a_targets);
 
-	/** @brief Before a plugin's map or query on the side immediate context: runs the thread's open list, so that what it recorded comes first. */
+	/** @brief Before a plugin's query on the side immediate context: runs the thread's open list, so that what it recorded comes first. */
 	void RunOpenList();
 
 	/** @brief Whether lists of the calling thread wait for a present, which copies the engine textures they read. */
@@ -122,14 +122,14 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	void ClearState(ID3D11DeviceContext* a_context);
 
 	/**
-	 * @brief True with a_result set for a discard or no-overwrite map of a plugin's own dynamic resource, which goes to the deferred context, and
-	 * for a read of a staging resource (Readbacks.h). False leaves the map to the engine's context handle.
+	 * @brief Another plugin's map of its own resource, after what its thread recorded. A discard or no-overwrite map of a dynamic resource goes to the
+	 * deferred context. Any other is of the side immediate context and waits for the GPU unless a_flags forbids it, but never for a present: before
+	 * a list that waits for one has run, it gets what the resource held, or DXGI_ERROR_WAS_STILL_DRAWING with DO_NOT_WAIT.
 	 */
-	bool Map(const void* a_caller, ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out,
-		HRESULT& a_result);
+	HRESULT Map(const void* a_caller, ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out);
 
-	/** @brief True for a map that Map took. */
-	bool Unmap(ID3D11Resource* a_resource, UINT a_subresource);
+	/** @brief Ends a map made by Map. */
+	void Unmap(ID3D11Resource* a_resource, UINT a_subresource);
 
 	/** @brief The calling thread's frame boundary: what it recorded since the last one runs, and its picture is shown. */
 	void EndThreadFrame();
@@ -178,18 +178,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 	/** @brief A plugin wrote a_resource on the side immediate context. Cheap when nothing is watched. */
 	void NoteSideWrite(ID3D11Resource* a_resource);
-
-	/** @brief NoteSideWrite at the end of the scope, after the call that writes. */
-	struct SideWrite
-	{
-		explicit SideWrite(ID3D11Resource* a_resource) noexcept :
-			resource(a_resource) {}
-		~SideWrite() { NoteSideWrite(resource); }
-		SideWrite(const SideWrite&) = delete;
-		SideWrite& operator=(const SideWrite&) = delete;
-
-		ID3D11Resource* resource;
-	};
 
 	/** @brief A plugin's write through a_view recorded in its thread's open list. */
 	void NoteListWrite(ID3D11View* a_view);

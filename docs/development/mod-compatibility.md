@@ -51,11 +51,11 @@ What a plugin sees:
   After a resize, a plugin's draws are missing until it draws its next frame.
   State getters answer with the plugin's own state.
 - **Reading the scene.** A plugin may read engine textures (depth, the main colour). It gets a copy, which only a present can make. So a list that reads
-  one, and what the thread records after it, runs at the next present and not when the frame ends. A CPU
-  read of one gives the last finished contents without a wait. A staging resource whose first copy has not run yet has none and reads zeros, so a
-  plugin that copies and maps once, such as a screenshot of its own, gets a black picture. It has to keep the staging resource and map it a few
-  frames later, or map it with `D3D11_MAP_FLAG_DO_NOT_WAIT` until that succeeds. The map can't wait instead: the copy runs at a present, which may
-  itself wait for the calling thread.
+  one, and what the thread records after it, runs at the next present and not when the frame ends. A CPU read of such a copy before that present gets
+  what the staging resource held before, which is zeros the first time, so a plugin that copies and maps once, such as a screenshot of its own, gets a
+  black picture. It has to map the resource a few frames later, or map it with `D3D11_MAP_FLAG_DO_NOT_WAIT` until that succeeds. The map can't wait
+  for the present, which may itself wait for the calling thread. It does wait for the GPU, on the calling thread. While a plugin has a resource
+  mapped, the lists that write it wait.
 - **Writing the scene does not work.** A plugin's copy, update or clear into an engine texture is dropped: outside the render graph it would run at
   the wrong point of the frame. An effect that writes its result into the engine's main target therefore does not show.
 - **Reading a draw back in the same frame does not work** when the engine makes the draw. It runs later. A plugin's own draws have run when it maps a
