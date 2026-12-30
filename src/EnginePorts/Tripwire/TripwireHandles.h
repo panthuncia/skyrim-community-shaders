@@ -24,7 +24,7 @@ namespace RenderGraph::Engine::Tripwire
 		inline const NativeServices& Services() { return *nativeServices.load(std::memory_order_acquire); }
 	}
 
-	/** @brief Immutable; Retarget swaps in a new one and retires the old. */
+	/** @brief Immutable; Retarget swaps in a new one. */
 	struct HandleState
 	{
 		std::shared_ptr<org::Resource> graph;
@@ -62,7 +62,7 @@ namespace RenderGraph::Engine::Tripwire
 		void SetName(std::string a_name);
 
 		/**
-		* @brief The wrapped object, which Retarget may swap. The old one is freed through ServiceRetired once the GPU finished the work submitted by
+		* @brief The wrapped object, which Retarget may swap. The old one is freed once the GPU finished the work submitted by
 		* then. That is a grace period and not a hold, enough for a reader that takes its reference in a few instructions. A thread suspended for
 		* several frames in between would read freed memory, so don't keep the raw pointer.
 		*/

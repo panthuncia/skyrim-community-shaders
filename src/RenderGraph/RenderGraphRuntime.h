@@ -139,7 +139,7 @@ public:
 	/** @brief Owner thread. Before the first present, builds every requested graph now; later it is a build point. */
 	bool BuildSetupGraphs(std::string_view a_caller);
 
-	/** @brief Render thread, before the present. Serves shader hot reload and frees finished releases. */
+	/** @brief Render thread, before the present. Serves shader hot reload. */
 	void ServiceFrameEnd();
 	/** @brief In Renderer::Begin's detour, before Frame::Driver::OnBegin: moves the frame clock on. Any thread that begins a frame. */
 	static void OnRendererBegin();

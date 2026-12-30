@@ -35,7 +35,6 @@ void RenderGraphRuntime::Impl::CheckUploadQueue()
 void RenderGraphRuntime::ServiceFrameEnd()
 {
 	ServicePipelineReload();
-	RenderGraph::Engine::Tripwire::ServiceRetired();
 	// Epoch failures go to their owners at Frame::Driver::OnBegin.
 }
 

@@ -2,8 +2,6 @@
 #include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "EnginePorts/Tripwire/TripwireInternal.h"
-#include "Snapshot/EngineReads.h"
-#include "Snapshot/Holders.h"
 
 #include <d3d11_4.h>
 #include <dxgi1_6.h>
@@ -353,36 +351,6 @@ namespace RenderGraph::Engine::Tripwire
 		};
 		thread_local std::array<CallerVerdict, 64> t_verdicts{};
 
-		struct Retired
-		{
-			std::mutex lock;
-			std::vector<std::shared_ptr<const void>> owners;
-		};
-		// Never destroyed, since an object's tag can die during static destruction.
-		Retired& GetRetired()
-		{
-			static auto* retired = new Retired;
-			return *retired;
-		}
-
-		[[maybe_unused]] const bool g_tripwireHolders = ::Snapshot::Holders::Register({ .name = "Tripwire.Retired", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Any, .count = [] {
-																						   auto& retired = GetRetired();
-																						   std::scoped_lock lock(retired.lock);
-																						   return ::Snapshot::Holders::Count{ .items = retired.owners.size() };
-																					   },
-			.holds = "a tripwire handle's ORG resource, released by its last D3D11 reference and waiting for ServiceRetired" });
-
-		/** @brief Queues the objects that aren't null for ServiceRetired. Any thread. */
-		void Retire(std::initializer_list<std::shared_ptr<const void>> a_objects)
-		{
-			auto& retired = GetRetired();
-			std::lock_guard guard(retired.lock);
-			for (const auto& object : a_objects) {
-				if (object)
-					retired.owners.push_back(object);
-			}
-		}
-
 		constexpr GUID kGraphTagGuid = { 0x6b4c2a7e, 0x3d51, 0x4f0b, { 0x9e, 0x27, 0x8a, 0x1c, 0x5d, 0x0f, 0x3b, 0x64 } };
 
 		class GraphTag final : public IUnknown
@@ -392,7 +360,13 @@ namespace RenderGraph::Engine::Tripwire
 				graph(std::move(a_graph)), owner(std::move(a_owner)), geometry(std::move(a_geometry)) {}
 			GraphTag(const GraphTag&) = delete;
 			GraphTag& operator=(const GraphTag&) = delete;
-			~GraphTag() { Retire({ std::move(graph), std::move(owner), std::move(geometry) }); }
+			~GraphTag()
+			{
+				auto& runtime = RenderGraphRuntime::Get();
+				runtime.ReleaseAtFrameEnd(std::move(graph));
+				runtime.ReleaseAtFrameEnd(std::move(owner));
+				runtime.ReleaseAtFrameEnd(std::move(geometry));
+			}
 
 			HRESULT STDMETHODCALLTYPE QueryInterface(REFIID a_riid, void** a_out) override
 			{
@@ -673,8 +647,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		if (auto* object = wrapped.load(std::memory_order_acquire))
 			object->Release();
-		if (const std::unique_ptr<const HandleState> current{ state.load(std::memory_order_acquire) })
-			Retire({ current->graph, current->owner, current->geometry });
+		RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::shared_ptr<const HandleState>(state.load(std::memory_order_acquire)));
 	}
 
 	void HandleCore::Init(Kind a_kind, Options&& a_options, IUnknown* a_wrap)
@@ -1216,10 +1189,10 @@ namespace RenderGraph::Engine::Tripwire
 			IUnknown* oldWrap = core->wrapped.exchange(next, std::memory_order_acq_rel);
 			core->unbacked.store(next == nullptr, std::memory_order_release);
 			// The GPU may still use the old ones.
+			auto& runtime = RenderGraphRuntime::Get();
 			if (oldWrap)
-				Retire({ std::shared_ptr<const void>(oldWrap, [](const void* a_object) { static_cast<IUnknown*>(const_cast<void*>(a_object))->Release(); }) });
-			if (oldState)
-				Retire({ std::shared_ptr<const HandleState>(oldState) });
+				runtime.ReleaseAtFrameEnd(std::shared_ptr<const void>(oldWrap, [](const void* a_object) { static_cast<IUnknown*>(const_cast<void*>(a_object))->Release(); }));
+			runtime.ReleaseAtFrameEnd(std::shared_ptr<const HandleState>(oldState));
 		}
 	}
 
@@ -1240,19 +1213,6 @@ namespace RenderGraph::Engine::Tripwire
 	void Retarget(ID3D11UnorderedAccessView* a_handle, Target<D3D11_UNORDERED_ACCESS_VIEW_DESC> a_target)
 	{
 		RetargetAs<UnorderedAccessViewHandle>(a_handle, std::move(a_target));
-	}
-
-	void ServiceRetired()
-	{
-		std::vector<std::shared_ptr<const void>> owners;
-		{
-			auto& retired = GetRetired();
-			std::lock_guard guard(retired.lock);
-			owners.swap(retired.owners);
-		}
-		auto& runtime = RenderGraphRuntime::Get();
-		for (auto& owner : owners)
-			runtime.ReleaseAfterGpu(std::move(owner));
 	}
 
 	void Report(std::string_view a_reason)

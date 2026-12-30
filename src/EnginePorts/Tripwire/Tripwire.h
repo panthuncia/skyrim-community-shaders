@@ -26,7 +26,7 @@ namespace org
  * IUnknown, GetDesc and debug names work. A handle can wrap another object and forwards every call to it. The native services
  * (NativeServices) answer the device, the context and the swap chain, and the context keeps binds and drops draws. Every other method logs
  * its call site once and fails harmlessly. Never pass a handle to the side device (ForeignDraws), which casts it to its own class and
- * crashes. The last Release frees the handle on any thread, but its ORG resource goes through ServiceRetired.
+ * crashes. The last Release frees the handle on any thread, but its ORG resource waits for the GPU (RenderGraphRuntime::ReleaseAtFrameEnd).
  * CS_ORG_TRIPWIRE_LOG=1 logs call site reports. Testing/HandleChecks.h tests the handles in a running game.
  */
 namespace RenderGraph::Engine::Tripwire
@@ -68,7 +68,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		/** @brief The debug name. SetPrivateData can change it later. */
 		std::string name;
-		/** @brief The ORG resource the handle stands for. All three go through ServiceRetired after the last Release or a Retarget. */
+		/** @brief The ORG resource the handle stands for. All three wait for the GPU after the last Release or a Retarget. */
 		std::shared_ptr<org::Resource> graph;
 		/** @brief Anything else the handle keeps alive. */
 		std::shared_ptr<const void> owner;
@@ -117,7 +117,7 @@ namespace RenderGraph::Engine::Tripwire
 	};
 
 	/**
-	 * @brief Points a_handle at another object, which gets one reference. What it stood for goes through ServiceRetired. Fatal for a handle that
+	 * @brief Points a_handle at another object, which gets one reference. What it stood for waits for the GPU. Fatal for a handle that
 	 * is not a resource or view handle, for a kind mismatch, and outside the frame's adoption point.
 	 * The engine's shadow state still holds the same pointer, so the caller marks its bindings dirty afterwards.
 	 */
@@ -218,9 +218,6 @@ namespace RenderGraph::Engine::Tripwire
 		using Real = std::remove_pointer_t<decltype(real)>;
 		return Unwrap(static_cast<std::conditional_t<std::is_const_v<T>, const Real, Real>*>(real));
 	}
-
-	/** @brief Hands what released handles stood for to the runtime, which keeps it until the GPU finished with it. Render thread. */
-	void ServiceRetired();
 
 	/** @brief Starts the periodic report when its switch is on. */
 	void Start();
