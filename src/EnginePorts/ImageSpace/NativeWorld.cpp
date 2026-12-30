@@ -377,7 +377,7 @@ namespace RenderGraph::Engine::ImageSpace
 			void ClearWaterHistory(RE::RENDER_TARGET a_target)
 			{
 				constexpr float kZero[4]{};
-				Native::Access::MustTake(Skeleton::ClearColour(a_target, kZero), "the water blend history's clear");
+				Skeleton::ClearColour(a_target, kZero);
 			}
 
 			/** @brief Takes the clear request (ImageSpaceManager +0x200, +0x0C). */

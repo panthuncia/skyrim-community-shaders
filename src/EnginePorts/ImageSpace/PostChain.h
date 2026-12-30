@@ -68,9 +68,6 @@ namespace RenderGraph::Engine::PostChain
 	/** @brief The refraction effect ran, so the next needs new normals. */
 	void ClearRefractionDrawn();
 
-	/** @brief Whether RunWorld is running. */
-	bool InChain();
-
 	/**
 	 * @brief The luminance chain's level count, as ImageSpaceEffectHDR::Render (100465 / 107183) loops: a quarter per level down to 1x1, or
 	 * to 2x2 with the option (513488 / 391336) and without its override (528106 / 415051).

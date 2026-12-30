@@ -97,8 +97,8 @@ namespace RenderGraph::Frame::Recipes::Table
 			.name = "shadows",
 			.commit = "Drawcall Limit Fix's shadow views",
 			.epochs = { Covered(Segment::ShadowView) } },
-		// The frame's start, the EarlyPrepass clients, then the main depth clear when DCLF's Z-prepass does not host it. The clear must
-		// reach the GPU before the Z-prepass draws, so this commits before it.
+		// The frame's start, the EarlyPrepass clients, then the main depth clear, which must reach the GPU before the Z-prepass draws, so this
+		// commits before it.
 		{ .id = StageId::PreDepth,
 			.owner = Owner::Cs,
 			.name = "pre-depth",
@@ -110,12 +110,12 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::SkyReflections, .clients = { "cs.sky.faces" }, .whole = true },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.start" } },
 				// The clears that DCLF's shadow view does not host, before the volumetric shadows read the maps.
-				{ .anchor = Anchor::EngineShadowClear, .clients = { "cs.engine.skeleton.shadow@pre-depth-shadows" } },
+				{ .anchor = Anchor::EngineShadowClear, .clients = { "cs.engine.skeleton.pre-depth-shadows" } },
 				{ .anchor = Anchor::EarlyPrepass,
 					.clients = { "cs.emat.height-bounds", "cs.emat.terrain-vt.ground", "cs.grass-collision", "cs.llf.local-shadows", "cs.physical-sky.luts", "cs.terrain-blending.terrain-depth-clear",
 						"cs.terrain-shadows", "cs.true-pbr.glints", "cs.volumetric-shadows" },
 					.whole = true },
-				{ .anchor = Anchor::EngineFrameClear, .clients = { "cs.engine.skeleton.frame@pre-depth" } },
+				{ .anchor = Anchor::EngineFrameClear, .clients = { "cs.engine.skeleton.pre-depth" } },
 				{ .point = true },
 			} },
 			.commit = "just before DCLF's Z-prepass, or Main::RenderDepth's end",
@@ -135,9 +135,9 @@ namespace RenderGraph::Frame::Recipes::Table
 			.steps = { {
 				{ .anchor = Anchor::EngineDepthCopy, .clients = { "cs.engine.skeleton.depth-copy" } },
 				{ .anchor = Anchor::DepthDone, .clients = { "cs.terrain-blending" }, .whole = true },
-				{ .anchor = Anchor::EngineDraws, .clients = { "cs.engine.skeleton.frame@engine-draws", "cs.shadow-mask.world" } },
+				{ .anchor = Anchor::EngineDraws, .clients = { "cs.engine.skeleton.engine-draws", "cs.shadow-mask.world" } },
 				{ .anchor = Anchor::Prepass,
-					.clients = { "cs.deferred.clears", "cs.emat.terrain-vt", "cs.engine.skeleton.frame@prepass", "cs.exp-height-fog", "cs.ibl", "cs.llf.light-culling", "cs.physical-sky",
+					.clients = { "cs.deferred.clears", "cs.emat.terrain-vt", "cs.engine.skeleton.prepass", "cs.exp-height-fog", "cs.ibl", "cs.llf.light-culling", "cs.physical-sky",
 						"cs.physical-sky.cloud-maps", "cs.physical-sky.clouds", "cs.screen-space-shadows", "cs.screen-space-shadows.local-contact",
 						"cs.skylighting", "cs.view-atmosphere" },
 					.whole = true },
@@ -161,11 +161,11 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::DeferredComposite, .clients = { "cs.deferred", "cs.physical-sky.composite" }, .whole = true },
 				{ .anchor = Anchor::PostComposite, .clients = { "cs.e11-rays", "cs.test.gpu-load" }, .whole = true },
 				// The world membranes come before the water mask (MenuScenesMembranes.cpp, RenderWorldMembranes).
-				{ .anchor = Anchor::EngineDraws, .clients = { "cs.engine.skeleton.frame@engine-draws", "cs.water.mask", "cs.menu-scenes.world-membrane" } },
+				{ .anchor = Anchor::EngineDraws, .clients = { "cs.engine.skeleton.engine-draws", "cs.water.mask", "cs.menu-scenes.world-membrane" } },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.world.scopes" } },
 				{ .anchor = Anchor::EngineCopy, .clients = { "cs.engine.skeleton.main-copy" } },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.water.surface" } },
-				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.skeleton.frame@image-space", "cs.engine.imagespace.world.water" } },
+				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.skeleton.image-space", "cs.engine.imagespace.world.water" } },
 				// The medium goes into kMAIN after the water is blended in (ViewAtmosphere::CompositeAfterWater).
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.view-atmosphere.composite" } },
 				// The holes and membranes of block-out hosts, right before DCLF's forward epoch draws the hosts (RenderWorldBlockOut).
@@ -188,7 +188,7 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.real-rain" } },
 				{ .anchor = Anchor::EngineCopy, .clients = { "cs.engine.skeleton.main-copy" } },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.water.surface" } },
-				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.skeleton.frame@image-space", "cs.engine.imagespace.world.water" } },
+				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.skeleton.image-space", "cs.engine.imagespace.world.water" } },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.view-atmosphere.composite" } },
 				// The post-resolve's last batch.
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.sky.glare" } },
@@ -215,7 +215,7 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::Upscale, .clients = { "cs.upscaling.evaluate", "cs.upscaling.display", "cs.engine.display-fill" }, .whole = true },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.post.hdr" } },
 				{ .anchor = Anchor::Tonemap, .clients = { "cs.effects11", "cs.pp" } },
-				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.post.final", "cs.engine.skeleton.frame@post-chain" } },
+				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.post.final", "cs.engine.skeleton.post-chain" } },
 				// The picture without the HUD, with the pre-exposure divided out, then frame generation's inputs pass, which reads it. The
 				// screenshot and FlickerScope (test runs only) take the clean scene here too.
 				{ .anchor = Anchor::FrameGeneration,
@@ -225,7 +225,7 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.blood-splatter" } },
 				// The book menu's page copies come before the displays that draw the pages' text over them.
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.frozen", "cs.engine.imagespace.book" } },
-				{ .anchor = Anchor::EngineFrameClear, .clients = { "cs.engine.skeleton.frame@menu-start", "cs.engine.skeleton.shadow@menu-start" } },
+				{ .anchor = Anchor::EngineFrameClear, .clients = { "cs.engine.skeleton.menu-start" } },
 				// The local map, before the displays that show it. Before the first of them, so it takes none of the displays' places in a frame
 				// with menu scenes.
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.local-map", "cs.menu-scenes.local-map-fog" } },
@@ -234,13 +234,13 @@ namespace RenderGraph::Frame::Recipes::Table
 				// displays as one with it.
 				{ .anchor = Anchor::Interface, .clients = { "cs.scaleform" }, .whole = true, .untilLater = true, .nextWhenFull = true, .firstInstance = 16, .instanceCount = 16 },
 				// The first menu 3D scene, which may be a loading screen's with shadows, TAA and HDR.
-				{ .anchor = Anchor::EngineFrameClear, .clients = { "cs.engine.skeleton.frame@menu-scene", "cs.engine.skeleton.shadow@menu-scene" } },
+				{ .anchor = Anchor::EngineFrameClear, .clients = { "cs.engine.skeleton.menu-scene" } },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.menu-shadow" } },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.menu-depth" } },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.shadow-mask.menu" } },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.menu-colour" }, .nextWhenFull = true, .firstInstance = 0, .instanceCount = 1 },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.menu" } },
-				{ .anchor = Anchor::EngineFrameClear, .clients = { "cs.engine.skeleton.frame@menu-after", "cs.engine.skeleton.shadow@menu-after" } },
+				{ .anchor = Anchor::EngineFrameClear, .clients = { "cs.engine.skeleton.menu-after" } },
 				{ .anchor = Anchor::Interface, .clients = { "cs.scaleform" }, .whole = true, .untilLater = true, .nextWhenFull = true, .firstInstance = 0, .instanceCount = 16 },
 				// A plugin may draw the game's one menu scene again between or after the movies, so further scenes and movies alternate here in
 				// call order (kMenuScenePlaces, MenuScenes.h).

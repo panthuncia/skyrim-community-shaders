@@ -356,8 +356,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 			// The render clears kLOCAL_MAP_SWAP to (0, 0, 0, 1): only the fog of war writes alpha. The land and objects' pass clears its depth.
 			constexpr float kClear[4]{ 0.0f, 0.0f, 0.0f, 1.0f };
-			if (!::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kLOCAL_MAP_SWAP, kClear))
-				::RenderGraph::Fatal("local map", "kLOCAL_MAP_SWAP's clear was not taken");
+			::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kLOCAL_MAP_SWAP, kClear);
 			const auto mapDraws = map->draws.size(), fogDraws = fog->draws.size();
 			SceneDraws::Hand(map);
 			if (a_request.fogOfWar)

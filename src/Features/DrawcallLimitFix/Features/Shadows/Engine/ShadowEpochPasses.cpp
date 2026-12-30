@@ -200,7 +200,7 @@ namespace SceneRenderer::Draws
 
 	/**
 	 * @brief Draws each view's culled sequences into its slice and viewport.
-	 * The shadow map slices are cleared before this pass (ClearSlice). The engine's occlusion mask target is cleared here.
+	 * The shadow map slices are cleared before this pass (ShadowMapsNative.cpp). The engine's occlusion mask target is cleared here.
 	 */
 	class ShadowViewPass final : public org::TypedRenderGraphPass<ShadowViewPass, ShadowPrepared, ShadowPassBindings>
 	{

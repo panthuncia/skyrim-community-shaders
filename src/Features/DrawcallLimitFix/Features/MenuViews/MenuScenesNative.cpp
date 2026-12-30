@@ -2562,13 +2562,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		const auto targets = ColourTargets(scheme);
 		// kMAIN's depth and stencil clear comes before the draws, as at the render's start.
 		// A later render's pass clears the depth itself, at its own place.
-		if (first && !::RenderGraph::Engine::Skeleton::ClearDepth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL))
-			::RenderGraph::Fatal("menu scenes", "kMAIN's depth clear at a native menu scene render was not taken");
+		if (first)
+			::RenderGraph::Engine::Skeleton::ClearDepth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL);
 		// Scheme 4 draws into kMAIN, which the render binds with a clear to black and zero alpha first (SetRenderTarget(0, kMAIN, clear)
 		// after the clear colour (0, 0, 0, 0)); kMAIN otherwise holds the last frame's image.
 		constexpr float kBlack[4]{ 0.0f, 0.0f, 0.0f, 0.0f };
-		if (scheme == 4 && !::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kMAIN, kBlack))
-			::RenderGraph::Fatal("menu scenes", "kMAIN's colour clear at a native menu scene render was not taken");
+		if (scheme == 4)
+			::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kMAIN, kBlack);
 		// The shadow maps, the depth pass the colour pass keeps, and the masks its Lighting draws read.
 		if (shadowMaps)
 			RenderShadowsAndDepth(*a_manager, *camera, root, in, passes);

@@ -116,11 +116,11 @@ namespace DCLF::Features::Sky::Native
 		{
 			float vParams = 0.0f;
 			std::array<float, 2 * kCloudLayers> cloudOffsets{};
-			std::array<float, 12> skyColours{};                  // the atmosphere's BlendColor
-			ID3D11ShaderResourceView* defaultView = nullptr;     // t0 of Stars without a base texture
-			ID3D11ShaderResourceView* whiteView = nullptr;       // t0 of the others without one
-			ID3D11ShaderResourceView* noiseView = nullptr;       // t2, the noise gradient
-			double gameTime = 0.0;                               // the ticket's snapshot's (FrameSnapshot::gameTime)
+			std::array<float, 12> skyColours{};               // the atmosphere's BlendColor
+			ID3D11ShaderResourceView* defaultView = nullptr;  // t0 of Stars without a base texture
+			ID3D11ShaderResourceView* whiteView = nullptr;    // t0 of the others without one
+			ID3D11ShaderResourceView* noiseView = nullptr;    // t2, the noise gradient
+			double gameTime = 0.0;                            // the ticket's snapshot's (FrameSnapshot::gameTime)
 
 			static SkyGlobals Take()
 			{

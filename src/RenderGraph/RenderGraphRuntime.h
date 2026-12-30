@@ -85,14 +85,8 @@ public:
 	/** @brief The ORG epoch a segment's passes declare (ExternalPassDesc::Epoch). */
 	static constexpr std::uint32_t EpochOf(Segment a_segment) { return static_cast<std::uint32_t>(a_segment); }
 
-	/** @brief Hooks into every epoch's submission. starting runs before any commit; commit runs first inside the epoch's commit. */
-	struct EpochHooks
-	{
-		void (*starting)(Segment) = nullptr;
-		void (*commit)(Segment) = nullptr;
-	};
-	/** @brief At setup, before the first epoch. */
-	void SetEpochHooks(EpochHooks a_hooks) { epochHooks = a_hooks; }
+	/** @brief At setup, before the first epoch. a_hook runs first inside every epoch's commit. */
+	void SetEpochCommitHook(void (*a_hook)(Segment)) { epochCommitHook = a_hook; }
 
 	/** @brief Safe to call repeatedly. A failure stops the game. */
 	void Initialize();
@@ -249,7 +243,7 @@ private:
 	void StartShaderCompiler();
 
 	std::unique_ptr<Impl> impl;
-	EpochHooks epochHooks;
+	void (*epochCommitHook)(Segment) = nullptr;
 	std::uint64_t pipelineGenerationPublished = 0;  // the newest generation the registry's Service published
 	std::uint64_t pipelineGenerationRaised = 0;     // the last ShaderGeneration written
 	double reloadProgressLoggedAt = 0.0;            // the running reload's age then
