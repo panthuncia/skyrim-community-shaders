@@ -4,6 +4,7 @@
 
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Scene/Coordinator/Internal.h"
+#include "SceneRenderer/Scene/Model/BoneRows.h"
 
 #include <ORGModuleServices/Buffers/RangeAllocator.h>
 
@@ -142,9 +143,8 @@ namespace SceneRenderer
 			return boneOffset[a_slot];
 		FreeBones(a_slot);
 		const std::uint32_t offset = org::buffers::AllocateRange(boneFree, boneTop, a_rows);
-		// FrameValues' palettes grow with the top. No block moves.
-		if (boneTop > boneCapacity)
-			boneCapacity = (boneTop + kBoneGrowRows - 1) / kBoneGrowRows * kBoneGrowRows;
+		// FrameValues' palettes follow the top. No block moves.
+		boneCapacity = BoneRows::Capacity(boneCapacity, boneTop);
 		boneOffset[a_slot] = offset;
 		boneRows[a_slot] = a_rows;
 		boneGeneration[a_slot] = ++ownerSerial;
@@ -153,8 +153,9 @@ namespace SceneRenderer
 
 	void LiveTables::ReturnBones(std::uint32_t a_offset, std::uint32_t a_rows)
 	{
-		// A block already free is a reset table's retirement after its clear, which changes nothing.
 		(void)org::buffers::ReturnRange(boneFree, boneTop, a_offset, a_rows);
+		// No version that is still held names a row past the top, so the tables may end there.
+		boneCapacity = BoneRows::Capacity(boneCapacity, boneTop);
 	}
 
 	void LiveTables::FreeBones(std::uint32_t a_slot)

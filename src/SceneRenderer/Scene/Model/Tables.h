@@ -338,10 +338,9 @@ namespace SceneRenderer
 			++objectsRetiring;
 		}
 		std::uint32_t CountLive() const { return static_cast<std::uint32_t>(objects.size() - objectFree.size() - objectsRetiring); }
-		static constexpr std::uint32_t kBoneGrowRows = 4096;  // growing moves no block
 		// Free rows below boneTop, first row -> rows, merged with their neighbours. Skins and particle systems share them.
 		std::map<std::uint32_t, std::uint32_t> boneFree;
-		/** @brief Lowers boneTop past a free top. */
+		/** @brief Lowers boneTop past a free top, and boneCapacity once that is far above it. */
 		void ReturnBones(std::uint32_t a_offset, std::uint32_t a_rows);
 		std::uint32_t boneTop = 0;  // past the last block in use
 		/** @brief Keeps a block of the same size. Returns the first row. */

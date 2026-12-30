@@ -219,6 +219,7 @@ namespace SceneRenderer
 		GrowTo(drawn.palettes, a_staged.paletteCount);
 		GrowTo(drawn.shading, a_staged.shadingCount);
 		ApplyRetired(a_staged);
+		ShrinkPalettes(a_staged.paletteCount);
 		NoteApplied(applying);
 		ApplyRows(applying);
 		ApplyBlocks(applying);
@@ -247,6 +248,21 @@ namespace SceneRenderer
 				EraseTurned(retired.first);
 			}
 		}
+	}
+
+	// The blocks past the end are gone, and so is what blends or holds them.
+	void FrameValues::Impl::ShrinkPalettes(std::size_t a_count)
+	{
+		const std::size_t held = drawn.palettes.Size();
+		if (a_count >= held)
+			return;
+		// Tracks and held blocks count block rows, of which each takes two here.
+		const auto first = static_cast<std::uint32_t>(a_count / 2), rows = static_cast<std::uint32_t>((held - a_count) / 2);
+		blockBlends.RemoveRange(first, rows);
+		EraseHeld(first, rows, false);
+		auto& out = drawn.palettes.Mutable();
+		out.resize(a_count);
+		out.shrink_to_fit();
 	}
 
 	// This ticket's sample times, and the time before each: a still value holds until then.
