@@ -8,7 +8,6 @@
 #include "DrawcallLimitFix/Diagnostics/Install.h"
 #include "DrawcallLimitFix/Diagnostics/PlayerParity.h"
 #include "DrawcallLimitFix/Diagnostics/Reports/FrameSummary.h"
-#include "DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
 #include "DrawcallLimitFix/Diagnostics/TestHarness.h"
 #include "DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
@@ -348,7 +347,6 @@ void DrawcallLimitFix::SetupResources()
 
 void DrawcallLimitFix::Reset()
 {
-	DCLF::Diagnostics::TelemetryFrame();
 	// At every Present, menus included: the coordinator's queues hold references to attached subtrees and must not grow while no world is drawn.
 	SceneRenderer::FrameDriver::Get().EndFrame();
 }

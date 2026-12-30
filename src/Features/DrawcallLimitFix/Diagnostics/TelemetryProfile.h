@@ -12,6 +12,4 @@ namespace DCLF::Diagnostics
 	 * <log directory>/dclf-telemetry. Present's thread.
 	 */
 	void TelemetryPhase(std::string_view a_label, const std::filesystem::path& a_directory = {});
-	/** @brief At each Present. */
-	void TelemetryFrame();
 }
