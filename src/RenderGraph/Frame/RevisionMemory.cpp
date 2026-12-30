@@ -34,11 +34,8 @@ namespace RenderGraph::Frame::Revision
 			a_coordinator.replaced.push_back({ a_old, std::string(a_name), ApproxBytes(*a_old), a_frame });
 		}
 
-		void ReleaseRetired(Coordinator& a_coordinator)
+		void ForgetReleased(Coordinator& a_coordinator)
 		{
-			const auto completed = Retirement::Clock()->Completed();
-			while (!a_coordinator.retiring.empty() && a_coordinator.retiring.front().first <= completed)
-				a_coordinator.retiring.pop_front();
 			if (a_coordinator.replaced.empty())
 				return;
 			// A later Begin does it when a VRAM dump reads the list now.

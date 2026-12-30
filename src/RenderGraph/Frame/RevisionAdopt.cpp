@@ -174,7 +174,7 @@ namespace RenderGraph::Frame::Revision
 			}
 			if (revision->recordings)
 				FrameAnchors::InstallRevisionSchedules(*revision->recordings, a_frame);
-			// The retiring revision below keeps the old versions until the GPU is past the frames that ran them.
+			// A frame in flight holds the recording it ran, and a recording its versions. ORG frees memory only behind the GPU.
 			if (const auto dropped = FrameAnchors::DropStaleVersionRecordings())
 				logger::info("[ORG] frame revision {}: dropped {} kept stage recordings of replaced versions", revision->serial, dropped);
 			if (a_fragment)
@@ -186,8 +186,6 @@ namespace RenderGraph::Frame::Revision
 				if (!a_fragment && state.source.left)
 					state.source.left(revision->serial);
 			}
-			if (a_coordinator.adopted)
-				a_coordinator.retiring.emplace_back(Retirement::SubmittedPoint(), std::move(a_coordinator.adopted));
 			for (std::size_t i = 0; i < revision->twins.size(); ++i)
 				if (const auto it = a_coordinator.extents.find(revision->twins[i]);
 					it != a_coordinator.extents.end() && it->second.extent == revision->to[i] && it->second.renew == revision->renews[i])
@@ -233,7 +231,6 @@ namespace RenderGraph::Frame::Revision
 					a_fragment ? "recorded with it" : revision->sourceMember ? "none (the source's epochs did not run)" :
 																			   "kept");
 			}
-			a_coordinator.adopted = std::move(revision);
 		}
 
 		/** @brief Notes what the revision waits for, and logs each a_for once. Frames keep the adopted revision meanwhile. Returns false. */

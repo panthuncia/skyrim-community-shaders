@@ -310,7 +310,7 @@ namespace FrameAnchors
 		auto& host = *state.host;
 		std::size_t dropped = 0;
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
-			// Only the cache's references go: a slot's schedule and a retiring revision hold their own.
+			// Only the cache's references go: a slot's schedule holds its own.
 			dropped += state.declaredRecordings[d].cache.EraseIf([&](const SegmentRecording& a_kept) {
 				if (a_kept.key.versionsSerial != 0)  // no lookup asks for a past revision's serial
 					return true;

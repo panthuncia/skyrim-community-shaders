@@ -3,7 +3,6 @@
 #include "RenderGraph/Frame/Revision.h"
 
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/DeclareLane.h"
@@ -43,7 +42,6 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <deque>
 #include <fmt/ranges.h>
 #include <map>
 #include <mutex>
@@ -268,11 +266,9 @@ namespace RenderGraph::Frame::Revision
 			std::shared_ptr<const org::services::VariableSnapshot> variables;
 			std::shared_ptr<const org::services::VariableSnapshot> startedVariables;
 			std::shared_ptr<PreparedRevision> preparing;
-			std::shared_ptr<PreparedRevision> adopted;
 			// A superseded revision's, for the next one.
 			std::vector<FrameAnchors::StageBuildNeed> carriedNeeds;
-			std::deque<std::pair<std::uint64_t, std::shared_ptr<PreparedRevision>>> retiring;
-			// The versions adoptions replaced, until their memory goes (ReleaseRetired). Only the render thread changes it, under the mutex, and
+			// The versions adoptions replaced, until their memory goes (ForgetReleased). Only the render thread changes it, under the mutex, and
 			// any other thread reads it under the mutex (HeldReplacedVersions).
 			std::mutex replacedMutex;
 			std::vector<ReplacedVersion> replaced;
@@ -328,7 +324,7 @@ namespace RenderGraph::Frame::Revision
 		// RevisionMemory.cpp
 
 		void WatchReplaced(Coordinator& a_coordinator, const std::shared_ptr<org::Resource>& a_old, std::string_view a_name, std::uint64_t a_frame);
-		void ReleaseRetired(Coordinator& a_coordinator);
+		void ForgetReleased(Coordinator& a_coordinator);
 
 		// RevisionAdopt.cpp
 
