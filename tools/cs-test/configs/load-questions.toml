@@ -16,7 +16,7 @@ world-ready+60   console coc WhiterunDragonsreach
 held-frame       menu Journal Menu=show
 +90              shot menu-held
 +10              menu Journal Menu=hide
-world-ready+60   menu Console=show
++60              menu Console=show
 +20              skse-console coc Whiterun
 loading-screen   menu Console=hide
 world-ready+60   menu Console=show
