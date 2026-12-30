@@ -41,7 +41,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		constexpr std::uint32_t kImageDXT5 = 12;
 		constexpr std::uint32_t kImageDepthStencil = 0x12E;  // InitDynamicTexture's depth-stencil format
 		// ImageTexUsage.
-		constexpr std::uint32_t kUsageMap = 0x20;
 		constexpr std::uint32_t kUsageRenderTarget = 0x40;
 		constexpr std::uint8_t kDynamicFill = 0x40;
 
@@ -400,10 +399,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			desc.ArraySize = 1;
 			desc.SampleDesc.Count = 1;
 			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-			if (a_usage & kUsageMap) {
-				desc.Usage = D3D11_USAGE_DYNAMIC;
-				desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-			}
 			if (a_usage & kUsageRenderTarget)
 				desc.BindFlags = depth ? D3D11_BIND_DEPTH_STENCIL : D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
 			const std::uint32_t bpp = BytesPerPixel(desc.Format);
