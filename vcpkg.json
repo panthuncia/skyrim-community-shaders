@@ -28,6 +28,7 @@
         "clib-util",
         "cppwinrt",
         "directx-headers",
+        "directx12-agility",
         "directxtex",
         "eastl",
         "efsw",
