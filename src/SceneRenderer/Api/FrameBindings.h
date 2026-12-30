@@ -7,8 +7,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace org::runtime
 {
@@ -35,16 +37,16 @@ namespace SceneRenderer::Api
 	inline constexpr std::size_t kFrameTextureGraphIds = 3;
 
 	/**
-	 * @brief A view every DCLF colour draw reads at a texture register. A register that a program reads and nobody registers is fatal.
+	 * @brief A texture every DCLF colour draw reads at a texture register. A register that a program reads and nobody registers is fatal.
 	 *
-	 * - view: render thread, per colour commit and per epoch of a view with its own frame constants. Null means the null texture.
-	 *   Not needed for a texture that graphId names.
 	 * - faces: the reflection faces read the texture too.
-	 * - graphResources: ids a producer ported to ORG publishes the texture under (dclf-architecture.md, "Frame graph textures"). A commit
-	 *   reads the graph resource when the view is that id's export, and imports the view otherwise.
+	 * - graphResources: ids a producer ported to ORG publishes the texture under (dclf-architecture.md, "Frame graph textures").
 	 * - facesGraphResources: ids the reflection faces read in place of the main view's texture. They read the first one published, and the
 	 *   null texture until one is. Empty: they read what the main view reads.
-	 * - graphId: render thread, per colour commit. Picks one of graphResources without matching a view, or returns empty for none.
+	 * - graphId: render thread, per colour commit and per epoch of a view with its own frame constants. Picks one of graphResources, or
+	 *   returns empty for none, which reads the null texture.
+	 * - imported: render thread, as often as graphId. The index of a texture from outside the graph, for when graphId's is not read. It adds what
+	 *   keeps the texture alive to a_owners. kInvalidIndex, which counts as a defect, for one that cannot be read.
 	 * - standingGraphId: what the main view reads when graphId is empty, left from an earlier frame. The faces don't read it.
 	 * - depth: the vertex stages and the Z-prepass read it too, by graphId. The producer writes it before the depth pass and not again
 	 *   before the colour pass, or the two place the same vertex differently.
@@ -54,12 +56,12 @@ namespace SceneRenderer::Api
 	{
 		std::string_view name;
 		std::uint32_t textureRegister = ~0u;
-		void* (*view)() = nullptr;
 		bool faces = false;
 		std::array<std::string_view, kFrameTextureGraphIds> graphResources{};
 		std::array<std::string_view, kFrameTextureGraphIds> facesGraphResources{};
 		std::string_view (*graphId)() = nullptr;
 		std::string_view (*standingGraphId)() = nullptr;
+		std::uint32_t (*imported)(std::vector<std::shared_ptr<const void>>& a_owners) = nullptr;
 		bool depth = false;
 		org::runtime::NullViewKind declared{};
 

@@ -5,6 +5,7 @@
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "RenderGraph/BufferRef.h"
+#include "SceneRenderer/Api/FrameBindings.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Payload/Uploads.h"
@@ -67,7 +68,9 @@ namespace SceneRenderer::Draws
 	std::span<const std::byte> SharedDataBlock();
 	std::span<const std::byte> FeatureDataBlock();
 
-	/** @brief Holds a frame texture's binding while the register names the same view, since the t16+ imports only live that long. */
-	std::uint32_t HoldFrameTexture(ID3D11ShaderResourceView*& a_heldView, DCLF::GpuTextures::Binding& a_held, ID3D11ShaderResourceView* a_view, std::uint32_t a_register,
-		std::vector<std::shared_ptr<const void>>& a_owners);
+	/**
+	 * @brief Render thread. What the main view's draws, or the reflection faces', read at a_register from t16 up: the registered a_texture's
+	 * graph resource or import, or a null view. a_texture may be null.
+	 */
+	std::uint32_t FrameTextureAt(const Api::FrameTexture* a_texture, std::uint32_t a_register, bool a_faces, std::vector<std::shared_ptr<const void>>& a_owners);
 }

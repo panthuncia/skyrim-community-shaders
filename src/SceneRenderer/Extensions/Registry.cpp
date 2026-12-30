@@ -593,7 +593,7 @@ namespace SceneRenderer::Extensions
 			{
 				const auto r = a_texture.textureRegister;
 				const bool graphIds = std::ranges::any_of(a_texture.graphResources, [](std::string_view a_id) { return !a_id.empty(); });
-				if (a_texture.name.empty() || (!a_texture.view && !a_texture.graphId && !a_texture.faces) || (a_texture.graphId && !graphIds) || (a_texture.standingGraphId && !a_texture.graphId) ||
+				if (a_texture.name.empty() || (!a_texture.graphId && !a_texture.faces) || (a_texture.graphId && !graphIds) || ((a_texture.standingGraphId || a_texture.imported) && !a_texture.graphId) ||
 					r < kPixelTextureSlots || r >= kTextureRegisters)
 					Refuse("{} registered an incomplete frame texture", feature);
 				RequireFreeRegister(lists, feature, fmt::format("frame texture {}", a_texture.name), r);
@@ -602,7 +602,6 @@ namespace SceneRenderer::Extensions
 				lists.frameTextureIndices[r] = static_cast<std::uint8_t>(lists.frameTextures.size());
 				lists.frameNullKinds[r] = a_texture.declared;
 				lists.frameTextures.push_back(a_texture);
-				lists.frameTextures.back().faces |= a_texture.view != nullptr;
 			}
 
 			void RegisterShadingField(const Api::ShadingFieldContribution& a_field) override

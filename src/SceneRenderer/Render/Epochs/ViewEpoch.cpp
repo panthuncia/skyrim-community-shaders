@@ -361,8 +361,8 @@ namespace SceneRenderer
 			return owners;
 		// The colour segment's record names these, and the forward epoch and first person read it. A view with its own frame constants does not.
 		if (a_mainTextures)
-			for (const auto& held : frameTextureBindings)
-				owners.Add(held.binding.owner);
+			for (const auto& owner : frameTextureOwners)
+				owners.Add(owner);
 		owners.Add(adoptedSnapshot);
 		return owners;
 	}

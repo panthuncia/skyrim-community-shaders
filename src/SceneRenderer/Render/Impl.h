@@ -80,13 +80,8 @@ namespace SceneRenderer
 		/** @brief Lays out every latch block. Call once per make, after every reserve. */
 		void RequireLatches(GrowthBuild& a_build);
 
-		// A t16+ input keeps its import only while its register still names that SRV.
-		struct FrameTextureBinding
-		{
-			ID3D11ShaderResourceView* view = nullptr;
-			DCLF::GpuTextures::Binding binding;
-		};
-		std::array<FrameTextureBinding, kTextureRegisters> frameTextureBindings{};
+		// Of the imported frame textures of the last colour commit, whose record the forward epoch and first person read too.
+		std::vector<std::shared_ptr<const void>> frameTextureOwners;
 		std::vector<std::shared_ptr<org::runtime::StagedUploadBatch>> commitStagedPool;
 		ResidentRegion mainRegion;
 		void PostFit();

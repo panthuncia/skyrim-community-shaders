@@ -47,7 +47,7 @@ namespace DCLF::Features::Water
 				return true;
 			}
 			const auto read = WaterDraws::Clients().Reader(a_view);
-			if (!Family::ResolveHeaders(Family::LitHeaders::kRegisters, Family::LitHeaders::kKinds, a_run.headerIndices, a_run.owners, read, Refusals(),
+			if (!Family::ResolveHeaders(Family::LitHeaders::kRegisters, Family::LitHeaders::kKinds, a_run.headerIndices, read, Refusals(),
 					std::format("a {} batch", NameOf(a_view))))
 				return false;
 			std::string why;

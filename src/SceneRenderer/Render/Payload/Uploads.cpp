@@ -27,7 +27,6 @@
 
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/TapErrors.h"
-#include "RenderGraph/PublishedResources.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
@@ -38,23 +37,6 @@
 
 namespace SceneRenderer
 {
-	namespace
-	{
-		/**
-		 * @brief Logs once per register a published graph texture that a colour commit reads through a D3D11 view. Nothing orders such an import
-		 * after the producer's graph writes, so the producer should list its id in graphResources.
-		 */
-		void NoteExportRead(std::uint32_t a_register, ID3D11ShaderResourceView* a_view)
-		{
-			static std::array<std::string, kTextureRegisters> s_logged;
-			auto id = PublishedResources::ExportedId(a_view);
-			if (id.empty() || s_logged[a_register] == id)
-				return;
-			logger::warn("[DCLF] t{} reads the D3D11 export of the published '{}': not ordered after its graph writes", a_register, id);
-			s_logged[a_register] = std::move(id);
-		}
-	}
-
 	static_assert(Draws::FrameConstantRowOffset(Extensions::kFrameConstantRowFirst) == Draws::kExtrasPixelFrameOffset + sizeof(ExtrasFrame::projectedGlobals),
 		"Core's first frame constant row is not right after the extras' pixel row");
 
@@ -183,8 +165,8 @@ namespace SceneRenderer
 			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::DrawInputs, ::RenderGraph::Frame::SegmentId::Count, a_what);
 		}
 
-		// Unresolved frame textures read zero, like an unbound view. a_held: each register's view and its import (ResolveFrameTextures).
-		void CountMissingFrameTextures(const MainCommit& a_commit, const std::array<std::uint32_t, kTextureRegisters>& a_frameTextures, const auto& a_held)
+		// Unresolved frame textures read zero, like an unbound view.
+		void CountMissingFrameTextures(const MainCommit& a_commit, const std::array<std::uint32_t, kTextureRegisters>& a_frameTextures)
 		{
 			std::uint32_t frameTexturesMissing = 0;
 			std::array<std::uint64_t, 2> missingRegisters{};
@@ -193,10 +175,7 @@ namespace SceneRenderer
 					continue;
 				++frameTexturesMissing;
 				missingRegisters[t / 64] |= 1ull << (t % 64);
-				// Described once per register.
-				static std::array<bool, kTextureRegisters> s_described{};
-				NoteDrawInputs(std::exchange(s_described[t], true) ? fmt::format("frame texture t{} is read but not resolved", t) :
-																	 fmt::format("frame texture t{} is read but not resolved: {}", t, Extensions::DescribeView(a_held[t].view)));
+				NoteDrawInputs(fmt::format("frame texture t{} is read but not resolved", t));
 			}
 			a_commit.stats.frameTexturesMissing = frameTexturesMissing;
 			a_commit.stats.frameTexturesMissingRegisters = missingRegisters;
@@ -391,42 +370,28 @@ namespace SceneRenderer
 		a_frameTextures.fill(kInvalidIndex);
 		const auto frameTextures = Extensions::RegisteredFrameTextures();
 		const auto frameTextureAt = Extensions::FrameTextureIndices();
-		std::array<ID3D11ShaderResourceView*, Extensions::kFrameTextureSlots> frameTextureViews{};
-		for (std::size_t i = 0; i < frameTextures.size() && !depthOnly; ++i)
-			frameTextureViews[i] = Extensions::MainViewOf(frameTextures[i]);
 		// The graph buffers the colour passes declare.
 		std::array<bool, kTextureRegisters> copied{};
 		for (const auto& frameBuffer : depthOnly ? decltype(epochResources->frameBuffers){} : epochResources->frameBuffers)
 			if (frameBuffer.textureRegister < kTextureRegisters)
 				copied[frameBuffer.textureRegister] = true;
 		DCLF_ZONE_NAMED(registersZone, "CS.DCLF.CMP.FT.Registers", true);
+		if (!depthOnly)
+			frameTextureOwners.clear();
 		for (std::uint32_t t = kPixelTextureSlots; t < kTextureRegisters && !depthOnly; ++t) {
-			auto& held = frameTextureBindings[t];
 			const auto at = frameTextureAt[t];
 			const auto* const texture = at != Extensions::kNoFrameTexture ? &frameTextures[at] : nullptr;
 			// A register nobody registers has no source.
 			if (((a_commit.payload.frameRegisters[t / 64] >> (t % 64)) & 1) && !Extensions::FrameRegisterProvided(t))
 				Extensions::UnprovidedFrameRegister("a main-view program", t);
-			auto* const view = texture ? frameTextureViews[at] : nullptr;
-			// Declared by the colour passes, so the published texture's descriptor serves and nothing is imported.
-			std::uint32_t graphIndex = 0;
-			if (copied[t]) {
-				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
-				continue;
-			}
-			if ((texture && Extensions::FrameTextureIndex(*texture, view, graphIndex)) ||
-				(t == kCharacterLightRegister && Extensions::AdaptedLuminanceTextureIndex(graphIndex))) {
-				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
-				a_frameTextures[t] = graphIndex;
-				continue;
-			}
-			if (view && view != held.view)
-				NoteExportRead(t, view);
-			a_frameTextures[t] = HoldFrameTexture(held.view, held.binding, view, t, a_commit.bindingOwners);
+			if (!copied[t])
+				a_frameTextures[t] = FrameTextureAt(texture, t, false, frameTextureOwners);
 		}
+		if (!depthOnly)
+			a_commit.bindingOwners.insert(a_commit.bindingOwners.end(), frameTextureOwners.begin(), frameTextureOwners.end());
 		for (const auto& texture : frameTextures) {
 			std::uint32_t graphIndex = 0;
-			if (depthOnly && texture.depth && texture.graphId && Extensions::FrameTextureIndex(texture, nullptr, graphIndex))
+			if (depthOnly && texture.depth && texture.graphId && Extensions::FrameTextureIndex(texture, graphIndex))
 				a_frameTextures[texture.textureRegister] = graphIndex;
 		}
 		ZoneNamedN(frameBuffersZone, "CS.DCLF.CMP.FT.FrameBuffers", true);
@@ -600,7 +565,7 @@ namespace SceneRenderer
 		// The prepass's programs read only what ResolveFrameTextures gives a depth commit.
 		if (!depthOnly) {
 			DCLF_ZONE("CS.DCLF.CMP.CountMissingFrameTextures");
-			CountMissingFrameTextures(commit, frameTextures, frameTextureBindings);
+			CountMissingFrameTextures(commit, frameTextures);
 		}
 		{
 			DCLF_ZONE("CS.DCLF.CMP.WriteFrameRecord");

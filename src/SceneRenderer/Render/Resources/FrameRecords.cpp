@@ -206,25 +206,19 @@ namespace SceneRenderer::Draws
 		return state ? std::as_bytes(std::span(state->lastFeatureData)) : std::span<const std::byte>();
 	}
 
-	std::uint32_t HoldFrameTexture(ID3D11ShaderResourceView*& a_heldView, DCLF::GpuTextures::Binding& a_held, ID3D11ShaderResourceView* a_view, std::uint32_t a_register,
-		std::vector<std::shared_ptr<const void>>& a_owners)
+	std::uint32_t FrameTextureAt(const Api::FrameTexture* a_texture, std::uint32_t a_register, bool a_faces, std::vector<std::shared_ptr<const void>>& a_owners)
 	{
-		if (!a_view) {
-			if (a_heldView) {
-				a_heldView = nullptr;
-				a_held = {};
-			}
-			return FrameNullIndex(a_register);  // GpuTextures keeps the null descriptors
-		}
-		// A superseded import holds its old storage and that storage's chunk.
-		if (a_heldView != a_view || !a_held.owner || a_held.index == DCLF::GpuTextures::kInvalid || DCLF::GpuTextures::Superseded(a_held.owner.get())) {
-			DCLF_ZONE("CS.DCLF.FrameRecords.HoldFrameTexture");
-			a_heldView = a_view;
-			if (!DCLF::GpuTextures::Get().ResolveBinding(a_view, DCLF::GpuTextures::Tag(DCLF::GpuTextures::Source::FrameSlot, a_register)).Take(a_held).Ready())
-				a_held = {};
-		}
-		if (a_held.owner)
-			a_owners.push_back(a_held.owner);
-		return a_held.index;
+		std::uint32_t index = 0;
+		// The faces read their own published ids, never the main view's texture.
+		if (a_texture && a_faces && a_texture->FacesOwnIds())
+			return Extensions::DeclaredTextureIndex(a_texture->facesGraphResources, index) ? index : FrameNullIndex(a_register);
+		if (a_register == kCharacterLightRegister && Extensions::AdaptedLuminanceTextureIndex(index))
+			return index;
+		// The faces' graphs do not declare another view's registration.
+		if (!a_texture || (a_faces && !a_texture->faces))
+			return FrameNullIndex(a_register);
+		if (Extensions::FrameTextureIndex(*a_texture, index, a_faces))
+			return index;
+		return a_texture->imported ? a_texture->imported(a_owners) : FrameNullIndex(a_register);
 	}
 }

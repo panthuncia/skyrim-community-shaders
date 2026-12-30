@@ -67,7 +67,7 @@ namespace DCLF::Features::Sky
 			DCLF_ZONE("CS.DCLF.Sky.ReadInputs");
 			const auto read = SkyDraws::Clients().Reader(a_view);
 			const auto batch = std::format("a {} batch", NameOf(a_view));
-			if (!Family::ResolveHeaders(kHeaderRegisters, kHeaderKinds, a_headerIndices, a_owners, read, Refusals(), batch))
+			if (!Family::ResolveHeaders(kHeaderRegisters, kHeaderKinds, a_headerIndices, read, Refusals(), batch))
 				return false;
 			if (const auto id = a_sceneDepthIndex ? SceneDepth::Id() : SceneDepth::kDepthCopyId; id != SceneDepth::kDepthCopyId)
 				if (std::string why; !read(id, *a_sceneDepthIndex, why)) {

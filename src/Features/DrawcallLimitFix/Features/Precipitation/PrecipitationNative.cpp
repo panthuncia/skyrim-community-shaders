@@ -255,13 +255,11 @@ namespace DCLF::Features::Precipitation
 		{
 			auto* view = a_frame.rain.enable ? globals::features::realRain.GetRaindropSRV() : nullptr;
 			const auto tag = GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(Family::LitHeaders::kRegisters.size()));
-			Family::Header header;
 			Util::Outcome failure;
-			if (!Family::ResolveHeaderView(view, Kind::Texture2D, tag, header, a_owners, &failure) || !header.publishedId.empty()) {
+			if (Family::SlotTexture(view, Kind::Texture2D, tag, a_frame.rain.raindropNormals, a_owners, &failure) != Family::SlotResult::Ok) {
 				NativeRefusals().Report(Family::ResultOf(failure), "the raindrop texture could not be imported", GpuTextures::DescribeFailure(view, RealRain::kRaindropTextureSlot, failure));
 				return false;
 			}
-			a_frame.rain.raindropNormals = header.index;
 			return true;
 		}
 
@@ -427,7 +425,7 @@ namespace DCLF::Features::Precipitation
 		auto run = std::make_shared<Run>();
 		const auto read = PrecipitationDraws::Clients().Reader();
 		const auto resolve = [&] {
-			if (!Family::ResolveHeaders(Family::LitHeaders::kRegisters, Family::LitHeaders::kKinds, run->headerIndices, run->owners, read, NativeRefusals(), "a run"))
+			if (!Family::ResolveHeaders(Family::LitHeaders::kRegisters, Family::LitHeaders::kKinds, run->headerIndices, read, NativeRefusals(), "a run"))
 				return false;
 			if (std::string why; !Integrations::PhysicalSky::ResolveLatchedHandles(frame.physSky, run->owners, read, why, false, true)) {
 				NativeRefusals().Report("a run's Physical Sky resources", why);

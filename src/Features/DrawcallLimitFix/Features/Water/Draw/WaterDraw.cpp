@@ -4,11 +4,14 @@
 #include "Snapshot/Publication.h"
 
 #include "EnginePorts/ImageSpace/ImageSpace.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/KeptBindings.h"
+#include "RenderGraph/PublishedResources.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 #include "State.h"
 
@@ -116,12 +119,33 @@ namespace DCLF::Features::Water::Indirect
 		bool MaskHostReady() { return WaterDraws::Clients().Registered(View::Mask); }
 		bool SurfaceHostReady() { return WaterDraws::Clients().Registered(View::Surface); }
 
+		constexpr std::string_view kFlowMapId = ::RenderGraph::Engine::ImageSpace::kFlowMapId;
+
 		/** @brief t8 of a Flowmap draw. */
-		void* FlowMapView()
+		ID3D11ShaderResourceView* FlowMapView()
 		{
 			const auto* block = Snapshot::CurrentBlock<Port::GameBlock>();
 			return block ? block->flowMapView : nullptr;
 		}
+
+		/** @brief The engine's own flow map, which a graph pass writes. */
+		std::string_view FlowMapId() { return PublishedResources::IsExportOf(FlowMapView(), kFlowMapId) ? kFlowMapId : std::string_view{}; }
+
+		/** @brief Any other, such as Unified Water's world flow map. */
+		std::uint32_t ImportFlowMap(std::vector<std::shared_ptr<const void>>& a_owners)
+		{
+			static auto& s_bindings = *new ::RenderGraph::KeptBindings;
+			auto* const view = FlowMapView();
+			if (!view)
+				return GpuTextures::Get().NullIndex();
+			const ::RenderGraph::KeptBindings::Kept* kept = nullptr;
+			if (!s_bindings.Resolve(view, GpuTextures::Tag(GpuTextures::Source::FrameSlot, kFlowMapRegister)).Take(kept).Ready())
+				return GpuTextures::kInvalid;
+			a_owners.push_back(kept->owner);
+			a_owners.push_back(kept->view);
+			return kept->index;
+		}
+
 		/** @brief CS's cubemap fix leaves t3 empty where the engine binds kREFLECTIONS: in an interior, outside the map menu. */
 		bool GlobalCubeUnbound()
 		{
@@ -181,8 +205,10 @@ namespace DCLF::Features::Water::Indirect
 			{ .name = "water depth", .textureRegister = kDepthRegister, .faces = true, .graphResources = { kDepthId }, .graphId = &DepthId });
 		a_context.RegisterFrameTexture({ .name = "water flow map",
 			.textureRegister = kFlowMapRegister,
-			.view = &FlowMapView,
-			.graphResources = { ::RenderGraph::Engine::ImageSpace::kFlowMapId } });
+			.faces = true,
+			.graphResources = { kFlowMapId },
+			.graphId = &FlowMapId,
+			.imported = &ImportFlowMap });
 		a_context.RegisterFrameTexture({ .name = "water SSR", .textureRegister = kSsrRegister, .faces = true, .graphResources = { kSsrId }, .graphId = &SsrId });
 		a_context.RegisterFrameTexture(
 			{ .name = "water SSR raw", .textureRegister = kSsrRawRegister, .faces = true, .graphResources = { kSsrRawId }, .graphId = &SsrRawId });

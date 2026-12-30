@@ -44,19 +44,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				// A model has no skylighting, so nothing takes the sky out of the reflections cubemap for it. Without a sky it reads the
 				// environment one, as Dynamic Cubemaps does where Skylighting is on.
 				const std::uint32_t from = declared == 30 && globals::features::skylighting.loaded && Snapshot::Core().noSky ? 31u : declared;
-				Family::Header header;
-				Util::Outcome failure;
-				std::string why;
-				if (!Family::ResolveHeader(from, kind, GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(i)), header, a_run.owners, &failure))
-					why = "it could not be imported";
-				else if (header.publishedId.empty())
-					indices[i] = header.index;
-				else if (const auto read = SceneDraws::Clients().ReadPublished(header.publishedId, indices[i], a_run.view); read != Family::InputResult::Graph)
-					why = std::format("'{}': {}", header.publishedId, Family::ReasonOf(read));
-				if (why.empty())
-					continue;
-				static Util::ReasonLog s_unread("[DCLF] menu scenes: a feature's texture reads as black", spdlog::level::warn);
-				s_unread.Report(std::format("t{}, {}", from, why));
+				const auto id = Family::HeaderId(from);
+				if (!id.empty()) {
+					const auto read = SceneDraws::Clients().ReadPublished(id, indices[i], a_run.view);
+					if (read == Family::InputResult::Graph)
+						continue;
+					static Util::ReasonLog s_unread("[DCLF] menu scenes: a feature's texture reads as black", spdlog::level::warn);
+					s_unread.Report(std::format("t{}, '{}': {}", from, id, Family::ReasonOf(read)));
+				}
 				indices[i] = GpuTextures::Get().NullIndex(kind);
 			}
 			a_run.featureTextures = indices;
