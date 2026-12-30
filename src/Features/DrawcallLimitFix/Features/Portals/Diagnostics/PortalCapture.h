@@ -2,7 +2,6 @@
 
 // The diagnostic capture's portals.txt. The next Build with a portal graph after the capture's request writes the dump, whatever
 // CS_DCLF_PORTAL_DUMP is set to, and the first full judge after it adds the roots. The lines stay here until the capture takes them.
-// The room placement ring (Diagnostics/RoomPlacementTrace.cpp) adds the player's cell's placements.
 // Any thread: a mutex guards each part.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -31,11 +30,6 @@ namespace DCLF::Features::Portals::CaptureDump
 	Taken Take(std::uint32_t a_capture);
 
 	void Cancel();
-
-	/** @brief The ring's placements in the cell a_cell (a form ID), oldest first, or a line that says why there are none. */
-	std::string PlacementText(std::uint32_t a_cell);
-
-	bool HasPlacements(std::uint32_t a_cell);
 
 	/** @brief Whether this Build's walk is the capture's dump, and for which capture. In Build. */
 	bool ClaimWalk(std::uint32_t& a_capture);

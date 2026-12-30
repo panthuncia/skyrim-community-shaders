@@ -43,7 +43,6 @@
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Settings/Toggles.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/FaceTint.h"
 #include "Utils/Switches.h"
 
@@ -290,25 +289,19 @@ namespace DCLF::CaptureSections
 			PoseCapture::Result result;
 		};
 
-		/** @brief portals.txt: one portal dump, at the window's first walk of a portal graph, and the room placements of the player's cell. */
+		/** @brief portals.txt: one portal dump, at the window's first walk of a portal graph. */
 		class PortalDump final : public Contributor
 		{
 		public:
 			void Begin(Context& a_context) override
 			{
-				cell->store(0, std::memory_order_relaxed);
 				waiting = true;
 				Features::Portals::CaptureDump::Request(a_context.Id());
 			}
-			void End(Context& a_context) override
+			void End(Context&) override
 			{
 				// A dump no walk took by now is not taken. One taken waits for its roots.
 				Features::Portals::CaptureDump::EndWindow();
-				a_context.RunOn(Capture::Thread::Game, "portals.txt", [cell = cell](Capture::Answer&) {
-					if (const auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))
-						if (const auto* parent = player->GetParentCell())
-							cell->store(parent->GetFormID(), std::memory_order_relaxed);
-				});
 			}
 			bool Poll(Context& a_context) override
 			{
@@ -327,16 +320,12 @@ namespace DCLF::CaptureSections
 			bool Armed() const override { return waiting; }
 			void Write(Writer& a_writer) override
 			{
-				const auto place = cell->load(std::memory_order_relaxed);
-				if (dump.text.empty() && !Features::Portals::CaptureDump::HasPlacements(place))
+				if (dump.text.empty())
 					return a_writer.Note("portals.txt", "skipped: " + dump.absent);
-				auto text = dump.text.empty() ? fmt::format("DCLF capture {}: no portal dump: {}.\n", a_writer.Id(), dump.absent) : std::exchange(dump.text, {});
-				text += "\n[room placements]\n" + Features::Portals::CaptureDump::PlacementText(place);
-				a_writer.Text("portals.txt", std::move(text));
+				a_writer.Text("portals.txt", std::exchange(dump.text, {}));
 			}
 
 		private:
-			const std::shared_ptr<std::atomic<std::uint32_t>> cell = std::make_shared<std::atomic<std::uint32_t>>(0);  // its form ID, zero without one
 			Features::Portals::CaptureDump::Taken dump;
 			bool waiting = false;  // the dump was asked for and not taken
 		};

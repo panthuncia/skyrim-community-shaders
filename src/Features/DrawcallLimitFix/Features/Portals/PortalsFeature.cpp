@@ -210,7 +210,6 @@ namespace DCLF::Features::Portals
 			a_context.RegisterOwnedRootsObserver({ .updateEntry = &RoomVisibility::SetLive });
 			RoomVisibility::Install();
 			GraphLists::Install();
-			InstallRoomPlacementTrace();
 		}
 	}
 

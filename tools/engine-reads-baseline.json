@@ -28,7 +28,6 @@
   "src/Features/DrawcallLimitFix/Features/Particles/MasterParticles.cpp": 1,
   "src/Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalDump.cpp": 4,
   "src/Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistoryWalk.cpp": 1,
-  "src/Features/DrawcallLimitFix/Features/Portals/Diagnostics/RoomPlacementTrace.cpp": 1,
   "src/Features/DrawcallLimitFix/Features/Portals/PortalViews.cpp": 3,
   "src/Features/DrawcallLimitFix/Features/Portals/PortalsFeature.cpp": 1,
   "src/Features/DrawcallLimitFix/Features/Shadows/Engine/ShadowMapsNative.cpp": 5,

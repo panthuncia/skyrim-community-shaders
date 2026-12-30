@@ -48,8 +48,7 @@ always takes one, into `portals.txt`. Each line starts with `[DCLF] portal dump 
 | `root ...`, `chain`, `the engine's cull from ...` | A sample of roots: the program and why, the nodes above it, and how the engine's list culls would reach it |
 | `every root: ...`                                 | With `=2` and in captures: a line per root, with its room and program                                      |
 
-`=2` also logs `[DCLF] room placement:` lines, one per reference that is placed in a room. The engine's own walk doesn't run while DCLF's is
-in, and the lines say so.
+The engine's own walk doesn't run while DCLF's is in, and the lines say so.
 
 ### Switches for one run
 
