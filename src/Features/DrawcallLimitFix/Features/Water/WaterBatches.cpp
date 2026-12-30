@@ -43,16 +43,7 @@ namespace DCLF::Features::Water
 			}
 
 			if (!HeadersRead(a_view)) {
-				for (std::size_t h = 0; h < Family::LitHeaders::kRegisters.size(); ++h) {
-					auto binding = GpuTextures::Get().NullOf(Family::LitHeaders::kKinds[h]);
-					if (binding.index == GpuTextures::kInvalid) {
-						Refusals().Report(std::format("a {} batch without a null view for t{}", NameOf(a_view), Family::LitHeaders::kRegisters[h]));
-						return false;
-					}
-					a_run.headerIndices[h] = binding.index;
-					if (binding.owner)
-						a_run.owners.push_back(std::move(binding.owner));
-				}
+				std::ranges::transform(Family::LitHeaders::kKinds, a_run.headerIndices.begin(), [](auto a_kind) { return GpuTextures::Get().NullIndex(a_kind); });
 				return true;
 			}
 			const auto read = WaterDraws::Clients().Reader(a_view);

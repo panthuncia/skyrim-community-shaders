@@ -174,9 +174,6 @@ namespace DCLF
 
 	struct GpuTextures::Impl
 	{
-		// Swapped whole, since preparation jobs read them too.
-		std::array<org::async::PublishedValue<const Binding>, 4> nullOf;
-
 		struct Entry;
 		struct Importer;
 		struct Work
@@ -395,6 +392,8 @@ namespace DCLF
 		std::shared_ptr<const EngineSamplers> Samplers();
 		// By NullViewKind. Never replaced.
 		std::array<org::async::PublishedValue<const org::OwnedDescriptorBinding>, static_cast<std::size_t>(org::runtime::NullViewKind::Count)> nullViews;
+		/** @brief Its owner is no import, so Superseded and KindOf must not be asked about it. Any thread. */
+		Binding Null(org::runtime::NullViewKind a_kind);
 
 		~Impl()
 		{
@@ -1249,7 +1248,7 @@ namespace DCLF
 		static constexpr std::pair<Source, const char*> kSources[] = { { Source::DeferredComposite, "deferred composite" },
 			{ Source::VolumetricClouds, "volumetric clouds" }, { Source::PhysicalSky, "physical sky" }, { Source::CloudMaps, "cloud maps" },
 			{ Source::Scaleform, "Scaleform" }, { Source::ImGui, "ImGui" },
-			{ Source::ShadowDiffuse, "shadow diffuse" }, { Source::FamilyNull, "family null view" }, { Source::FamilyHeader, "family header" },
+			{ Source::ShadowDiffuse, "shadow diffuse" }, { Source::FamilyHeader, "family header" },
 			{ Source::FrameSlot, "frame slot" }, { Source::Mask, "pipeline mask" }, { Source::Projected, "projected decal" },
 			{ Source::Feature, "material feature" }, { Source::Material, "material slot" } };
 		if (a_tag == ~0u)
@@ -1397,97 +1396,9 @@ namespace DCLF
 		}
 	}
 
-	ID3D11ShaderResourceView* GpuTextures::NullView(ViewKind a_kind)
-	{
-		if (a_kind == ViewKind::Buffer)
-			return nullptr;
-		// The null descriptor is a 2D view, so each other kind needs a texture.
-		struct NullViews
-		{
-			winrt::com_ptr<ID3D11ShaderResourceView> texture2D, texture2DArray, texture3D, cube;
-		};
-		static const NullViews nulls = [] {
-			NullViews out;
-			auto* device = globals::d3d::device;
-			if (!device)
-				return out;
-			const float zero[4 * 6]{};
-			std::array<D3D11_SUBRESOURCE_DATA, 6> data{};
-			for (auto& slice : data)
-				slice = { .pSysMem = zero, .SysMemPitch = 16, .SysMemSlicePitch = 16 };
-			const auto make2D = [&](std::uint32_t a_slices, std::uint32_t a_misc, const D3D11_SHADER_RESOURCE_VIEW_DESC* a_view, const char* a_name,
-									winrt::com_ptr<ID3D11ShaderResourceView>& a_out) {
-				const D3D11_TEXTURE2D_DESC desc{ .Width = 1,
-					.Height = 1,
-					.MipLevels = 1,
-					.ArraySize = a_slices,
-					.Format = DXGI_FORMAT_R32G32B32A32_FLOAT,
-					.SampleDesc = { .Count = 1 },
-					.Usage = D3D11_USAGE_DEFAULT,
-					.BindFlags = D3D11_BIND_SHADER_RESOURCE,
-					.MiscFlags = a_misc };
-				winrt::com_ptr<ID3D11Texture2D> texture;
-				if (FAILED(device->CreateTexture2D(&desc, data.data(), texture.put())) || FAILED(device->CreateShaderResourceView(texture.get(), a_view, a_out.put())))
-					return;
-				Util::SetResourceName(texture.get(), a_name);
-			};
-			make2D(1, 0, nullptr, "DCLF::GpuTextures::Null2D", out.texture2D);
-			D3D11_SHADER_RESOURCE_VIEW_DESC arrayView{ .Format = DXGI_FORMAT_R32G32B32A32_FLOAT, .ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY };
-			arrayView.Texture2DArray = { .MostDetailedMip = 0, .MipLevels = 1, .FirstArraySlice = 0, .ArraySize = 1 };
-			make2D(1, 0, &arrayView, "DCLF::GpuTextures::Null2DArray", out.texture2DArray);
-			make2D(6, D3D11_RESOURCE_MISC_TEXTURECUBE, nullptr, "DCLF::GpuTextures::NullCube", out.cube);
-			const D3D11_TEXTURE3D_DESC volume{ .Width = 1,
-				.Height = 1,
-				.Depth = 1,
-				.MipLevels = 1,
-				.Format = DXGI_FORMAT_R32G32B32A32_FLOAT,
-				.Usage = D3D11_USAGE_DEFAULT,
-				.BindFlags = D3D11_BIND_SHADER_RESOURCE };
-			winrt::com_ptr<ID3D11Texture3D> texture3D;
-			if (SUCCEEDED(device->CreateTexture3D(&volume, data.data(), texture3D.put())) &&
-				SUCCEEDED(device->CreateShaderResourceView(texture3D.get(), nullptr, out.texture3D.put())))
-				Util::SetResourceName(texture3D.get(), "DCLF::GpuTextures::Null3D");
-			if (!out.texture2D || !out.texture2DArray || !out.cube || !out.texture3D)
-				logger::error("[DCLF] textures: the null views by kind could not be made; a family's draw with an empty slot is refused");
-			return out;
-		}();
-		return a_kind == ViewKind::Cube           ? nulls.cube.get() :
-		       a_kind == ViewKind::Texture3D      ? nulls.texture3D.get() :
-		       a_kind == ViewKind::Texture2DArray ? nulls.texture2DArray.get() :
-		                                            nulls.texture2D.get();
-	}
-
-	GpuTextures::Binding GpuTextures::NullOf(ViewKind a_kind)
-	{
-		if (a_kind == ViewKind::Buffer)
-			return { .index = NullIndex(org::runtime::NullViewKind::StructuredBuffer) };
-		// Two threads that miss together both resolve, and either result is valid.
-		auto& cached = impl->nullOf[static_cast<std::size_t>(a_kind)];
-		if (const auto hit = cached.Read(); hit && !Superseded(hit->owner.get()))
-			return *hit;
-		auto* view = NullView(a_kind);
-		Impl::ImportContext context;
-		if (!view || !Impl::MakeContext(context))
-			return {};
-		impl->cleanup.store(context.cleanup, std::memory_order_release);
-		const auto registry = impl->RegistryOrMake(*context.cleanup);
-		std::shared_ptr<Impl::Entry> entry;
-		{
-			// Outside the registry, so nobody ever waits for a null view.
-			std::scoped_lock lock(registry->mutex);
-			entry = Impl::MakeEntry(registry, context, view);
-		}
-		if (Impl::ImportAndRegister(*impl->importer, *registry, context, *impl->counters, entry, Tag(Source::FamilyNull, static_cast<std::uint32_t>(a_kind))) != ImportFailure::None ||
-			entry->index == kInvalid)
-			return {};
-		Binding binding{ entry->index, entry };
-		cached.Publish(std::make_shared<const Binding>(binding));
-		return binding;
-	}
-
 	GpuTextures::Binding GpuTextures::OfKind(Binding a_import, ViewKind a_kind)
 	{
-		return !a_import.owner || KindOf(a_import.owner.get()) == a_kind ? std::move(a_import) : NullOf(a_kind);
+		return !a_import.owner || KindOf(a_import.owner.get()) == a_kind ? std::move(a_import) : Binding{ .index = NullIndex(a_kind) };
 	}
 
 	Util::Resolved<GpuTextures::Binding> GpuTextures::OrNull(Util::Resolved<Binding> a_resolved, ViewKind a_kind)
@@ -1495,8 +1406,9 @@ namespace DCLF
 		if (a_resolved.State().Waits())
 			return a_resolved;
 		Binding binding;
-		auto null = a_resolved.Take(binding).Ready() ? OfKind(std::move(binding), a_kind) : NullOf(a_kind);
-		return null ? Util::Resolved<Binding>::Ready(std::move(null)) : Util::Resolved<Binding>::Never("the null view of its kind could not be made");
+		if (a_resolved.Take(binding).Ready())
+			return Util::Resolved<Binding>::Ready(OfKind(std::move(binding), a_kind));
+		return Util::Resolved<Binding>::Ready({ .index = NullIndex(a_kind) });
 	}
 
 	std::string GpuTextures::DescribeFailure(ID3D11ShaderResourceView* a_view, std::uint32_t a_slot, const Util::Outcome& a_outcome)
@@ -1569,8 +1481,8 @@ namespace DCLF
 		impl->cleanup.store(context.cleanup, std::memory_order_release);
 		const auto registry = impl->RegistryOrMake(*context.cleanup);
 		FixedBindings fixed;
-		fixed.null = NullBinding();
-		fixed.nullCube = NullBinding(org::runtime::NullViewKind::TextureCube);
+		fixed.null = impl->Null(org::runtime::NullViewKind::Texture2D);
+		fixed.nullCube = impl->Null(org::runtime::NullViewKind::TextureCube);
 		if (const auto samplers = impl->Samplers())
 			fixed.samplers = *samplers;
 		auto same = [](const Binding& a_a, const Binding& a_b) { return a_a.index == a_b.index && a_a.owner == a_b.owner; };
@@ -1605,21 +1517,18 @@ namespace DCLF
 		return org::ExecutionResourceLease::Create(published->context.cleanup, std::move(a_owners)).Owner();
 	}
 
-	std::uint32_t GpuTextures::NullIndex(org::runtime::NullViewKind a_kind) { return NullBinding(a_kind).index; }
+	std::uint32_t GpuTextures::NullIndex(org::runtime::NullViewKind a_kind) { return impl->Null(a_kind).index; }
 
-	GpuTextures::Binding GpuTextures::NullBinding(org::runtime::NullViewKind a_kind)
+	GpuTextures::Binding GpuTextures::Impl::Null(org::runtime::NullViewKind a_kind)
 	{
-		static_assert(org::runtime::NullViewKind{} == org::runtime::NullViewKind::Texture2D, "the default kind is a Texture2D");
-		const auto binding = impl->nullViews[static_cast<std::size_t>(a_kind)].LoadOrPublish([&]() -> std::shared_ptr<const org::OwnedDescriptorBinding> {
+		const auto binding = nullViews[static_cast<std::size_t>(a_kind)].LoadOrPublish([&]() -> std::shared_ptr<const org::OwnedDescriptorBinding> {
 			std::shared_ptr<org::runtime::IDescriptorService> retained;
-			auto* service = Impl::ServiceNow(retained);
+			auto* service = ServiceNow(retained);
 			if (!service)
 				return nullptr;
 			auto made = service->Null(RenderGraphRuntime::Get().DeviceOwner(), a_kind);
-			if (!made) {
-				logger::warn("[DCLF] Null descriptors are unsupported (VK_EXT_robustness2 nullDescriptor)");
-				return nullptr;
-			}
+			if (!made)
+				RenderGraph::Fatal("textures", "null descriptors are unsupported (VK_EXT_robustness2 nullDescriptor)");
 			return std::make_shared<const org::OwnedDescriptorBinding>(std::move(made));
 		});
 		return binding ? Binding{ binding->Index(), binding->Owner() } : Binding{};

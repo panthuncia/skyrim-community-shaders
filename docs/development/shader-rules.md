@@ -293,7 +293,7 @@ skipped points at that family's indices.
 **Rule.** A buffer read that may have nothing to read takes a null buffer view, not a null texture view. Test a device ref with
 `DeviceRefIsNull` before loading through it.
 
-A null texture view has the dimension the shader declares: `GpuTextures::NullBinding(NullViewKind)`. D3D12 null views have a dimension, and
+A null texture view has the dimension the shader declares: `GpuTextures::NullIndex(NullViewKind)`. D3D12 null views have a dimension, and
 sampling one through another dimension is undefined.
 
 **Why.** A null texture descriptor read as a buffer does not return zero on every GPU. RDNA is one that does not

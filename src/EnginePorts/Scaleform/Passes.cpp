@@ -771,17 +771,11 @@ namespace RenderGraph::Engine::Scaleform::Passes
 						continue;
 					}
 					// Never readable: its draws read zero, as D3D11 reads a texture without a view.
-					auto null = ::DCLF::GpuTextures::Get().NullOf(::DCLF::GpuTextures::ViewKind::Texture2D);
-					if (!null) {
-						state.commitReason = "the zero Texture2D view could not be made";
-						return;
-					}
 					state.partialReason = "a texture that cannot be read (its draws read zero)";
 					::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::Refused, ::RenderGraph::Frame::SegmentId::Count,
 						fmt::format("a Scaleform texture reads zero: {}", ::DCLF::GpuTextures::DescribeFailure(view, 0, outcome)));
-					textures[i] = null.index;
+					textures[i] = ::DCLF::GpuTextures::Get().NullIndex();
 					reads[i] = nullptr;
-					frame->owners.push_back(std::move(null.owner));
 					continue;
 				}
 				if (tracing)

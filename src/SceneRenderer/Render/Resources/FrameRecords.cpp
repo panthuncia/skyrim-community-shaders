@@ -78,12 +78,9 @@ namespace SceneRenderer::Draws
 
 	void FillEmptyRegisters(std::span<std::uint32_t, kTextureRegisters> a_textures)
 	{
-		for (std::uint32_t t = 0; t < kTextureRegisters; ++t) {
+		for (std::uint32_t t = 0; t < kTextureRegisters; ++t)
 			if (a_textures[t] == kInvalidIndex)
 				a_textures[t] = FrameNullIndex(t);
-			if (a_textures[t] == kInvalidIndex)
-				a_textures[t] = 0;
-		}
 	}
 
 	DrawBindings FrameRecordOf(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews& a_blocks, std::uint32_t a_vsMask, std::uint32_t a_psMask, std::span<const std::uint32_t, kTextureRegisters> a_frameTextures,

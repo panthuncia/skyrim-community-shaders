@@ -216,7 +216,7 @@ namespace SceneRenderer::Family
 		// A ready binding is kept for the rest of the frame (GpuTextures::ResolveBinding), so a shared texture resolves once.
 		DCLF::GpuTextures::Binding binding;
 		if (!a_view) {
-			binding = textures.NullOf(a_kind);
+			binding.index = textures.NullIndex(a_kind);
 		} else {
 			auto resolved = a_window == SlotWindow::Current ? textures.ResolveFollowingWindow(a_view, a_tag) : textures.ResolveBinding(a_view, a_tag);
 			const auto outcome = resolved.Take(binding);
@@ -225,7 +225,7 @@ namespace SceneRenderer::Family
 			// The engine's own default cube map is a flat picture. A cube slot then gets the null descriptor, whose size is zero: the shader
 			// takes a real cube of one texel for a request of a dynamic cubemap.
 			if (a_kind == DCLF::GpuTextures::ViewKind::Cube && binding.owner && DCLF::GpuTextures::KindOf(binding.owner.get()) != a_kind)
-				binding = textures.NullBinding(org::runtime::NullViewKind::TextureCube);
+				binding = { .index = textures.NullIndex(a_kind) };
 			else
 				binding = textures.OfKind(std::move(binding), a_kind);
 		}
@@ -454,8 +454,8 @@ namespace SceneRenderer::Family
 	{
 		a_out = {};
 		if (!a_view) {
-			a_out.index = DCLF::GpuTextures::Get().NullOf(a_kind).index;
-			return a_out.index != DCLF::GpuTextures::kInvalid;
+			a_out.index = DCLF::GpuTextures::Get().NullIndex(a_kind);
+			return true;
 		}
 		a_out.publishedId = PublishedResources::ExportedId(a_view);
 		if (!a_out.publishedId.empty())

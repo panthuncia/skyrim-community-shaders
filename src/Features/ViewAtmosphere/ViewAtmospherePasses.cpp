@@ -2,7 +2,7 @@
 #include "Snapshot/FrameCamera.h"
 
 #include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Textures/NullTextures.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DynamicCubemaps.h"
 #include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
 #include "Features/ExponentialHeightFog.h"
@@ -132,7 +132,6 @@ struct ViewAtmospherePasses::Impl
 	RenderGraph::Frame::DeclaredClientOf<const CompositeKey> composite;
 	// Stands in for the clouds' transmittance while the composite reads no clouds.
 	RenderGraph::Frame::DeclaredTexture2D noCloud;
-	DCLF::NullTextures nulls{ ViewAtmospherePasses::kName };
 
 	RenderGraph::Frame::Observed<CompositeSeen> observed{ "ViewAtmosphere.Composite" };
 	std::optional<std::array<std::uint32_t, 2>> pendingGroups;  // for the commit of the same run
@@ -295,7 +294,7 @@ struct ViewAtmospherePasses::Impl
 	{
 		const auto fogVolume = [&](std::string_view a_id) { return a_key.inputs.fog ? Bind::Published(a_id) : Bind::Srv(*noFog); };
 		const auto& inputs = a_key.inputs;
-		const auto null = Bind::Handle(nulls(DCLF::NullTextures::Kind::Texture2D));
+		const auto null = Bind::Handle(DCLF::GpuTextures::Get().NullIndex());
 		const auto cloud = [&](std::string_view a_id) { return inputs.clouds ? Bind::Published(a_id) : null; };
 		RenderGraph::AnchorPasses::Builder builder(Anchor::EngineDraws, kCompositeClientId, 0, compositeLatch, gate);
 		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "dispatch",

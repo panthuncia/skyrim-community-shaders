@@ -10,16 +10,13 @@
 #include <string>
 #include <vector>
 
+#include <Render/Runtime/NullViews.h>
+
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "Utils/Resolved.h"
 
 struct ID3D11ShaderResourceView;
-
-namespace org::runtime
-{
-	enum class NullViewKind : std::uint32_t;
-}
 
 namespace DCLF
 {
@@ -99,7 +96,6 @@ namespace DCLF
 			Mask = 48,
 			FrameSlot = 64,     // + N
 			FamilyHeader = 96,  // + the header's index
-			FamilyNull = 120,   // + its ViewKind
 			ShadowDiffuse = 192,
 			ImGui = 256,
 			Scaleform = 257,
@@ -140,24 +136,18 @@ namespace DCLF
 		Util::Resolved<Binding> ResolveFollowingWindow(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag = ~0u,
 			std::source_location a_where = std::source_location::current());
 
-		/** @brief A zero-reading binding for an empty slot, or kInvalid if it could not be made. Any thread that resolves. */
-		Binding NullOf(ViewKind a_kind);
-
 		/**
-		 * @brief a_import, or a_kind's zero-reading view when the import is of another kind: some files are, and a shader's read of such a
+		 * @brief a_import, or a_kind's null view when the import is of another kind: some files are, and a shader's read of such a
 		 * descriptor is undefined, where D3D11 reads zero. a_import is ResolveBinding's or a reply's, whose owner is an import. Any thread that
 		 * resolves.
 		 */
 		Binding OfKind(Binding a_import, ViewKind a_kind);
 
 		/**
-		 * @brief a_resolved, or a_kind's zero-reading view for an empty slot, a texture of another kind or one that can never be read. What is still waited for stays so:
+		 * @brief a_resolved, or a_kind's null view for an empty slot, a texture of another kind or one that can never be read. What is still waited for stays so:
 		 * drawn as zero it would show, or bake, the wrong image.
 		 */
 		Util::Resolved<Binding> OrNull(Util::Resolved<Binding> a_resolved, ViewKind a_kind = ViewKind::Texture2D);
-
-		/** @brief The D3D11 view that NullOf imports, or null for a buffer or when it could not be made. Render thread. */
-		static ID3D11ShaderResourceView* NullView(ViewKind a_kind);
 
 		/** @brief Whether the texture is importing or streaming in. */
 		static bool OnItsWay(const Util::Outcome& a_outcome) { return a_outcome.Waits() && a_outcome.wake != Util::Wake::ContextPublished; }
@@ -180,11 +170,28 @@ namespace DCLF
 		std::shared_ptr<const void> Seal(std::vector<std::shared_ptr<const void>> a_owners) const;
 
 		/**
-		 * @brief A null view of the kind the shader declares, or kInvalid when unsupported. Sampling one through another dimension is undefined on
-		 * D3D12, and a null texture read as a buffer is not zero on every GPU, RDNA for one. Any thread.
+		 * @brief The heap index of a null view, which reads zero and has zero size, of the kind the shader declares. kInvalid before the graph is
+		 * up. It lives as long as the device, so it needs no owner. Sampling one through another dimension is undefined on D3D12, and a null
+		 * texture read as a buffer is not zero on every GPU, RDNA for one. Any thread.
 		 */
-		std::uint32_t NullIndex(org::runtime::NullViewKind a_kind = {});
-		Binding NullBinding(org::runtime::NullViewKind a_kind = {});
+		std::uint32_t NullIndex(org::runtime::NullViewKind a_kind = org::runtime::NullViewKind::Texture2D);
+		std::uint32_t NullIndex(ViewKind a_kind) { return NullIndex(NullKindOf(a_kind)); }
+		static constexpr org::runtime::NullViewKind NullKindOf(ViewKind a_kind)
+		{
+			using Null = org::runtime::NullViewKind;
+			switch (a_kind) {
+			case ViewKind::Cube:
+				return Null::TextureCube;
+			case ViewKind::Texture3D:
+				return Null::Texture3D;
+			case ViewKind::Texture2DArray:
+				return Null::Texture2DArray;
+			case ViewKind::Buffer:
+				return Null::StructuredBuffer;
+			default:
+				return Null::Texture2D;
+			}
+		}
 
 		/** @brief One of the engine's samplers. Invalid for modes that DCLF doesn't use, and before the engine made them. Any thread. */
 		Binding SamplerBinding(std::uint32_t a_addressMode, std::uint32_t a_filterMode);

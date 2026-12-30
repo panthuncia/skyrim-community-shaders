@@ -29,24 +29,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		static_assert(sizeof(LightingFeatureConstants::skinProfile) == sizeof(Skin::SkinData));
 		static_assert(sizeof(LightingFeatureConstants::materialObject) == sizeof(::TruePBR::HybridMaterial));
 
-		constexpr const char* kNoNullView = "no null view";
-
 		constexpr Kind FeatureTextureKind(std::uint32_t a_register)
 		{
 			return a_register == 30 || a_register == 31 || a_register == 78 || a_register == 79 ? Kind::Cube : Kind::Texture2D;
 		}
 
-		bool AddNull(Kind a_kind, Run& a_run, std::uint32_t& a_index)
-		{
-			auto null = GpuTextures::Get().NullOf(a_kind);
-			a_index = null.index;
-			if (null.owner)
-				a_run.owners.push_back(std::move(null.owner));
-			return a_index != GpuTextures::kInvalid;
-		}
-
 		/** @brief The run's index of each of kLightingFeatureRegisters. A texture that is absent, or holds nothing yet, is a null view. */
-		const char* ResolveFeatureTextures(Run& a_run)
+		void ResolveFeatureTextures(Run& a_run)
 		{
 			std::array<std::uint32_t, kLightingFeatureRegisters.size()> indices{};
 			for (std::size_t i = 0; i < indices.size(); ++i) {
@@ -68,11 +57,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					continue;
 				static Util::ReasonLog s_unread("[DCLF] menu scenes: a feature's texture reads as black", spdlog::level::warn);
 				s_unread.Report(std::format("t{}, {}", from, why));
-				if (!AddNull(kind, a_run, indices[i]))
-					return kNoNullView;
+				indices[i] = GpuTextures::Get().NullIndex(kind);
 			}
 			a_run.featureTextures = indices;
-			return nullptr;
 		}
 
 		/** @brief Advanced Skin's b7, textures and sampler, as its SetupGeometry hook binds them. */
@@ -120,8 +107,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	{
 		a_out = {};
 		if (!a_run.featureTextures)
-			if (const char* why = ResolveFeatureTextures(a_run))
-				return why;
+			ResolveFeatureTextures(a_run);
 		std::memcpy(a_out.cubemapTextures, a_run.featureTextures->data(), sizeof(a_out.cubemapTextures));
 		std::memcpy(a_out.materialTextures, a_run.featureTextures->data() + std::size(a_out.cubemapTextures), sizeof(a_out.materialTextures));
 

@@ -38,10 +38,10 @@ namespace SceneRenderer::Draws
 	void WriteRecordBuffers(DrawBindings& a_record, const PayloadVersions& a_parts, const FrameValueIndices& a_values, const NamedVersions& a_adopted,
 		const SceneBuffers& a_scene, std::uint32_t a_frame);
 
-	/** @brief The null descriptor of the dimension the draws declare a_register with, or kInvalidIndex. */
+	/** @brief The null descriptor of the dimension the draws declare a_register with. */
 	std::uint32_t FrameNullIndex(std::uint32_t a_register);
 
-	/** @brief Gives each register still kInvalidIndex its FrameNullIndex, or 0 when unsupported. */
+	/** @brief Gives each register still kInvalidIndex its FrameNullIndex. */
 	void FillEmptyRegisters(std::span<std::uint32_t, kTextureRegisters> a_textures);
 
 	DrawBindings FrameRecordOf(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews& a_blocks, std::uint32_t a_vsMask, std::uint32_t a_psMask, std::span<const std::uint32_t, kTextureRegisters> a_frameTextures,
