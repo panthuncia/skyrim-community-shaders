@@ -132,7 +132,8 @@ namespace RenderGraph::Engine::Native
 				Exempt,
 			};
 			Kind kind = Kind::Buffer;
-			Ownership ownership = Ownership::Host;
+			// Other threads act on Tracked through graphOwned, so graphOwned is set first and stays.
+			std::atomic<Ownership> ownership{ Ownership::Host };
 			// Before resource, so that the import below is destroyed first.
 			std::shared_ptr<org::PixelBuffer> graphOwned;
 			rhi::ResourcePtr resource;
@@ -754,14 +755,6 @@ namespace RenderGraph::Engine::Native
 		// Set once stage 3 made the device, never cleared.
 		extern NativeState* g_device;
 
-		/** @brief The records WrapGraphTexture made. FollowRelocations points those of moved textures at their new images. */
-		struct GraphTextureRecords
-		{
-			std::mutex lock;
-			std::vector<std::weak_ptr<NativeResource>> records;
-		};
-
-		GraphTextureRecords& GraphTextures();
 		bool FollowMovedImage(NativeResource& a_record, std::vector<std::pair<std::uint64_t, std::uint64_t>>* a_rekeys = nullptr);
 
 		HRESULT CreateTexture1D(const D3D11_TEXTURE1D_DESC& a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Texture1D** a_out);

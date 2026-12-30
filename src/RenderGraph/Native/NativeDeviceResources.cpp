@@ -1376,46 +1376,6 @@ namespace RenderGraph::Engine::Native
 				RenderGraphRuntime::Get().ReleaseAfterGpu(std::make_shared<rhi::ResourcePtr>(std::move(old)));
 			return true;
 		}
-
-		GraphTextureRecords& GraphTextures()
-		{
-			// Never destroyed: records can go during static destruction.
-			static auto* records = new GraphTextureRecords;
-			return *records;
-		}
-	}
-
-	namespace
-	{
-		/** @brief Follows the live WrapGraphTexture records of the moved textures, or all when a_moved is null. Render thread. */
-		void FollowGraphTextures(const std::unordered_set<std::uint64_t>* a_moved, std::vector<std::pair<std::uint64_t, std::uint64_t>>& a_rekeys)
-		{
-			std::vector<std::shared_ptr<NativeResource>> live;
-			{
-				auto& textures = GraphTextures();
-				std::lock_guard guard(textures.lock);
-				live.reserve(textures.records.size());
-				std::erase_if(textures.records, [&](const std::weak_ptr<NativeResource>& a_weak) {
-					auto record = a_weak.lock();
-					if (!record)
-						return true;
-					if (!a_moved || (record->graphOwned && a_moved->contains(record->graphOwned->GetGlobalResourceID())))
-						live.push_back(std::move(record));
-					return false;
-				});
-			}
-			std::size_t followed = 0;
-			for (const auto& record : live)
-				if (FollowMovedImage(*record, &a_rekeys))
-					++followed;
-			if (followed) {
-				static std::uint32_t logged = 0;
-				if (logged < 32) {
-					++logged;
-					logger::info("[ORG native] graph textures: {} engine target versions have new images (a frame placement or a move)", followed);
-				}
-			}
-		}
 	}
 
 	void FollowRelocations()
@@ -1434,14 +1394,12 @@ namespace RenderGraph::Engine::Native
 			if (!entry.replacementID)  // a replaced texture keeps its image
 				moved.insert(entry.resourceID);
 		std::vector<std::pair<std::uint64_t, std::uint64_t>> rekeys;
-		FollowGraphTextures(complete ? &moved : nullptr, rekeys);
 		std::vector<std::shared_ptr<NativeResource>> records;
 		{
 			auto& registry = GetRegistry();
 			std::lock_guard guard(registry.lock);
 			for (const void* live : registry.live) {
 				auto* record = static_cast<NativeResource*>(const_cast<void*>(live));
-				// Set to Tracked only after graphOwned holds its final value (MakeGraphOwned).
 				if (record->ownership != NativeResource::Ownership::Tracked)
 					continue;
 				const auto* texture = record->graphOwned.get();

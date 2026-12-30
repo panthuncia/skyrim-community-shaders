@@ -358,7 +358,7 @@ namespace RenderGraph::Engine::Native
 		a_out.dimension = static_cast<std::uint32_t>(record->dimension);
 		a_out.initialData = record->initialData;
 		a_out.written = record->written.load(std::memory_order_relaxed);
-		a_out.ownership = static_cast<std::uint8_t>(record->ownership);
+		a_out.ownership = static_cast<std::uint8_t>(record->ownership.load());
 		a_out.promoted = record->promoted.load(std::memory_order_relaxed);
 		a_out.graphOwned = record->graphOwned != nullptr;
 		if (record->kind == NativeResource::Kind::Image) {
@@ -514,7 +514,7 @@ namespace RenderGraph::Engine::Native
 	{
 		if (!g_device || !a_texture)
 			return nullptr;
-		// The texture may move. FollowGraphTextures points the record at the new image, which ORG leaves in Common.
+		// The texture may move. FollowRelocations points the record at the new image, which ORG leaves in Common.
 		const bool deferred = a_flags == WrapFlags::DeferInitialize;
 		const auto wrapped = DescribeWrapped(a_texture->GetAPIResource(), a_wrap, nullptr, a_name, true);
 		if (!wrapped)
@@ -527,7 +527,6 @@ namespace RenderGraph::Engine::Native
 			LogOnce(loggedImport, request.name, "the ORG texture's image could not be imported for the context");
 			return nullptr;
 		}
-		// graphOwned first: FollowRelocations reads them in that order.
 		record->graphOwned = a_texture;
 		record->ownership = NativeResource::Ownership::Tracked;
 		if (!deferred) {
@@ -537,11 +536,6 @@ namespace RenderGraph::Engine::Native
 				LogOnce(loggedInitialize, request.name, "the ORG texture's first layout could not be written");
 				return nullptr;
 			}
-		}
-		{
-			auto& textures = GraphTextures();
-			std::lock_guard guard(textures.lock);
-			textures.records.push_back(record);
 		}
 		a_info = { .kind = NativeResourceKind::Image, .image = record->image };
 		return WrapHandle(record, request);
