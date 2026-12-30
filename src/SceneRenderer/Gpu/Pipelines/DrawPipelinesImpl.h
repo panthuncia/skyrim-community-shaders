@@ -357,23 +357,6 @@ namespace SceneRenderer
 		bool instanceWord = false;
 		bool gpuDriven = false;
 		bool attempted = false;
-		struct Artifact
-		{
-			org::services::PipelinePayload payload;
-			std::string error;
-			explicit operator bool() const noexcept { return payload != nullptr; }
-		};
-		/** @brief Any thread. a_done runs on the thread that built it. */
-		template <class Finish>
-		static void RequestBuild(std::function<org::services::PipelinePayload()> a_build, Finish a_done)
-		{
-			buildsInFlight.fetch_add(1, std::memory_order_relaxed);
-			org::services::BuildPipeline(BuildSubmitter(), std::move(a_build), [a_done = std::move(a_done)](org::services::LiveBuild a_built) {
-				buildsFinished.fetch_add(1, std::memory_order_relaxed);
-				buildsInFlight.fetch_sub(1, std::memory_order_relaxed);
-				a_done(Artifact{ std::move(a_built.payload), std::move(a_built.error) });
-			});
-		}
 		/** @brief Play's unfinished builds, which the load hold waits for. Any thread. */
 		static inline std::atomic<std::uint32_t> buildsInFlight{ 0 };
 		static inline std::atomic<std::uint32_t> buildsFinished{ 0 };
@@ -435,13 +418,13 @@ namespace SceneRenderer
 		{
 			Key key;
 			std::string what;
-			Artifact artifact;
+			org::services::LiveBuild build;
 			std::shared_ptr<const Live> live;
 		};
 		struct WarmUpDone
 		{
 			PipelineLine line;
-			Artifact artifact;
+			org::services::LiveBuild build;
 		};
 		struct Completions
 		{
@@ -782,11 +765,11 @@ namespace SceneRenderer
 		/** @brief Ends the session, since nothing else draws what needs the program. */
 		[[noreturn]] static void FailProgram(const ProgramFailure& a_failure);
 		/** @brief Lists a built pipeline in the manifest, and takes a failed one's line out. */
-		static void NoteBuild(const Artifact& a_artifact, const PipelineLine& a_line)
+		static void NoteBuild(const org::services::LiveBuild& a_build, const PipelineLine& a_line)
 		{
 			if (a_line.tag.empty())
 				return;
-			if (a_artifact)
+			if (a_build.payload)
 				PipelineManifest().Record(a_line.tag, a_line.words);
 			else
 				PipelineManifest().Forget(a_line.tag, a_line.words);
@@ -845,10 +828,13 @@ namespace SceneRenderer
 			if (!a_spec.line.tag.empty() && lane.known.insert(a_spec.line).second)
 				logger::warn("[DCLF] on-demand pipeline build: {}", a_spec.what);
 			auto live = MakeLive(std::move(a_spec.id), *a_spec.shader, std::move(a_spec.programs), programs, a_spec.build);
-			RequestBuild([build = std::move(a_spec.build), programs = std::move(programs)] { return build(programs); },
-				[&a_done, key = a_key, what = std::move(a_spec.what), line = std::move(a_spec.line), live = std::move(live)](Artifact a_artifact) {
-					NoteBuild(a_artifact, line);
-					a_done.Push({ key, what, std::move(a_artifact), live });
+			buildsInFlight.fetch_add(1, std::memory_order_relaxed);
+			org::services::BuildPipeline(BuildSubmitter(), [build = std::move(a_spec.build), programs = std::move(programs)] { return build(programs); },
+				[&a_done, key = a_key, what = std::move(a_spec.what), line = std::move(a_spec.line), live = std::move(live)](org::services::LiveBuild a_built) {
+					buildsFinished.fetch_add(1, std::memory_order_relaxed);
+					buildsInFlight.fetch_sub(1, std::memory_order_relaxed);
+					NoteBuild(a_built, line);
+					a_done.Push({ key, what, std::move(a_built), live });
 					WakePipelineLane();
 				});
 		}
@@ -861,8 +847,8 @@ namespace SceneRenderer
 				// Released while building. One used again since builds twice, and the first build in is taken.
 				if (found == a_family.entries.end() || found->second.Built() || found->second.failed)
 					return;
-				if (!a_build.artifact)
-					return FailKey(a_family, a_build.key, a_build.what, a_build.artifact.error);
+				if (!a_build.build.payload)
+					return FailKey(a_family, a_build.key, a_build.what, a_build.build.error);
 				a_admit(a_build.key, found->second, a_build);
 				lane.dirty = true;
 				a_family.counters.NoteReady();

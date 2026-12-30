@@ -140,7 +140,7 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::AdmitOwn()
 	{
 		AdmitFinished(lane.own, completions->own, [&](const OwnKey&, OwnEntry& a_entry, const Done<OwnKey>& a_build) {
-			a_entry.built = a_build.artifact.payload;
+			a_entry.built = a_build.build.payload;
 			a_entry.slot = RegisterLive(a_build.live, a_entry.built);
 			++lane.versions.serial;
 		});

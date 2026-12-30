@@ -110,7 +110,7 @@ namespace SceneRenderer
 	{
 		auto& s = lane.shadow;
 		AdmitFinished(s, completions->shadow, [&](const ShadowPipelineKey& a_key, Entry& a_entry, const Done<ShadowPipelineKey>& a_build) {
-			const auto& payload = a_build.artifact.payload;
+			const auto& payload = a_build.build.payload;
 			if (s.freeIndices.empty()) {
 				s.freeIndices.push_back(static_cast<std::uint32_t>(s.setPipelines.size()));
 				s.setPipelines.emplace_back();

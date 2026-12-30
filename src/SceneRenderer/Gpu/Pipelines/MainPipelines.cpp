@@ -252,7 +252,7 @@ namespace SceneRenderer
 	{
 		auto& l = lane;
 		AdmitFinished(l, completions->main, [&](const PipelineKey& a_key, Entry& a_entry, const Done<PipelineKey>& a_build) {
-			const auto& payload = a_build.artifact.payload;
+			const auto& payload = a_build.build.payload;
 			const auto* built = static_cast<const Built*>(payload.get());
 			if (l.freeIndices.empty()) {
 				l.freeIndices.push_back(static_cast<std::uint32_t>(l.setPipelines.size()));

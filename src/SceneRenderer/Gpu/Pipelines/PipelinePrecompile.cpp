@@ -462,7 +462,7 @@ namespace SceneRenderer
 			},
 			[build = std::move(build.spec.build), programs = std::move(programs)] { return build(programs); },
 			[completions = completions, line = a_line](org::services::LiveBuild a_built) {
-				completions->warmUps.Push({ line, { std::move(a_built.payload), std::move(a_built.error) } });
+				completions->warmUps.Push({ line, std::move(a_built) });
 				WakePipelineLane();
 			});
 	}
@@ -495,10 +495,10 @@ namespace SceneRenderer
 		completions->warmUps.Drain([&](WarmUpDone&& a_done) {
 			const auto found = warmUp.builds.find(a_done.line);
 			awaited = awaited || found->second.awaited;
-			if (!a_done.artifact)
-				return FailWarmUp(a_done.line, a_done.artifact.error);
+			if (!a_done.build.payload)
+				return FailWarmUp(a_done.line, a_done.build.error);
 			// The caches have it now. The pipeline, which no GPU work ever saw, goes.
-			NoteBuild(a_done.artifact, a_done.line);
+			NoteBuild(a_done.build, a_done.line);
 			warmUp.built.fetch_add(1, std::memory_order_relaxed);
 			warmUp.builds.erase(found);
 		});
