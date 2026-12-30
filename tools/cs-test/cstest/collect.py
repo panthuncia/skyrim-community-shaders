@@ -128,6 +128,9 @@ SKSE_FILES = [
     (re.compile(r"^CommunityShaders-Hang-[\d-]+\.(txt|dmp)$"), "move"),
     # ORG's GPU memory ledger reports (device loss, GPU stall, a fatal finding).
     (re.compile(r"^GpuLedger-\d+\.json$"), "move"),
+    # NVIDIA Aftermath's crash dumps, and the debug information of the shaders they name.
+    (re.compile(r"^gpu-crash-[\d-]+\.nv-gpudmp$"), "move"),
+    (re.compile(r"^gpu-crash-[\d-]+-shader-[0-9a-f]+\.nvdbg$"), "move"),
     (re.compile(r"^CommunityShaders-GpuCounters\.csv$"), "copy"),
     (re.compile(r"^CommunityShaders-DCLF-Compat-.*\.txt$"), "copy"),
     (re.compile(r"^CommunityShaders-Switches\.json$"), "copy"),
