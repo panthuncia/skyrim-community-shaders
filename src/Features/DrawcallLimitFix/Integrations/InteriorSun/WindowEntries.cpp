@@ -144,7 +144,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		// Render thread.
 		bool entriesThisFrame = false;  // the last shadow commit wrote entries, which the colour commit binds
 		bool windowsSet = false;
-		std::uint32_t panesSeen = 0;
 		std::array<std::uint32_t, 3> drawnSeen{};  // panes drawn, panes, cascades
 		const char* skippedSeen = nullptr;         // a literal
 
@@ -316,10 +315,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			const bool made = Vars::Adopted(Vars::InteriorSunWindows());
 			casters.mapsPending = (panes != 0 && !made) || (openings.wanted && !openings.ready);
 			RenderGraph::TestSupport::GraphFrames::Note("cs.interior-sun.window-entries", resources->drawnFrame.load(std::memory_order_relaxed));
-			if (panes != panesSeen) {
-				panesSeen = panes;
-				logger::info("[DCLF] interior sun: {} window panes in the scene", panes);
-			}
 			if ((!panes && !openings.ready) || !made || !a_commit.shadowViews)
 				return;
 			auto data = std::make_shared<RunData>();
