@@ -1,12 +1,10 @@
 #pragma once
 
-// The last graph builds, skipped runs, size changes and long frames, always kept in rings, so that a capture (history/) reaches back to
+// The last graph builds, skipped runs, size changes, long frames and menus, always kept in rings, so that a capture (history/) reaches back to
 // before its button was pressed.
 
 #include <cstdint>
-#include <string>
 #include <string_view>
-#include <vector>
 
 namespace Diagnostics::History
 {
@@ -17,19 +15,12 @@ namespace Diagnostics::History
 		Skipped,    // an epoch or a scene pass that did not run
 		Size,       // a size, the upscaler, its quality or frame generation
 		LongFrame,  // a present that came late
+		Menu,       // a menu that opened or closed
 		Count
 	};
 
 	/** @brief Any thread, no lock. Long texts are cut off. */
 	void Note(Kind a_kind, std::string_view a_what, std::string_view a_detail);
-
-	struct Noted
-	{
-		std::int64_t at = 0;  // steady_clock, nanoseconds
-		std::string what, detail;
-	};
-	/** @brief Any thread. The kept events of a_kind noted at a_at or later, oldest first. */
-	std::vector<Noted> Since(Kind a_kind, std::int64_t a_at);
 
 	/** @brief The presenting thread, every Present. */
 	void OnPresent();

@@ -133,7 +133,6 @@ namespace RenderGraph::Engine::Scaleform
 	{
 	public:
 		std::uint64_t sequence = 0;  // one more per stream. Uploads are applied by it (UiResources)
-		std::int64_t begun = 0;      // when its first call was recorded (Util::ClockNs)
 		StreamHeader header;
 		std::vector<TextureInfo> textures;
 		std::vector<DisplayTargets> targets;

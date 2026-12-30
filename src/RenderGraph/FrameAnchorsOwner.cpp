@@ -2,7 +2,6 @@
 
 #include "RenderGraph/FrameAnchorsInternal.h"
 
-#include "Diagnostics/History/MenuTimes.h"
 
 #include <Render/LatchBlock.h>
 
@@ -59,7 +58,6 @@ namespace FrameAnchors
 		renderOwner.store(self, std::memory_order_release);
 		const auto changes = ownerChanges.fetch_add(1, std::memory_order_acq_rel) + 1;
 		RenderGraphRuntime::Get().MoveOwnerThread();
-		Diagnostics::History::MenuTimes::NoteRenderingMoved();
 		// An open stage's staging run moves with ownership.
 		auto& state = Anchors();
 		for (std::uint32_t d = 0; d < kDeclared; ++d)

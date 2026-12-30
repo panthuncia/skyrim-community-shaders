@@ -270,7 +270,7 @@ A test run writes the same files with a `memory-json` step, and developer mode h
 ## The capture's history folder
 
 Rings of a fixed size, always on (`src/Diagnostics/History/`), with times in seconds from the window's start: `events.tsv` (the last 1,024 of each kind: graph
-builds, size and upscaler changes, skipped epochs, long frames), `frames.csv` (the last 8,192 presents, with the render thread's wait and the kind of frame), `submissions.csv` and `memory.csv` (the whole session, [system memory](#system-memory)).
+builds, size and upscaler changes, skipped epochs, long frames, menus that opened or closed), `frames.csv` (the last 8,192 presents, with the render thread's wait and the kind of frame), `submissions.csv` and `memory.csv` (the whole session, [system memory](#system-memory)).
 
 ## After a crash, a hang or a lost device
 
