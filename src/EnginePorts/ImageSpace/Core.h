@@ -358,7 +358,6 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t frame = UINT32_MAX;
 		std::uint32_t scopeDepth = 0;
 		std::optional<EffectScope> current;
-		bool tapped = false;  // the anchor's run reached a part's commit
 		// The engine has made its manager, effects and blend states. Until then each Begin raises the shape.
 		bool shapeMade = false;
 		std::array<PostClient, 11> post{};

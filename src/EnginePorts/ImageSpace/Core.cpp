@@ -337,11 +337,10 @@ namespace RenderGraph::Engine::ImageSpace
 		void RunAnchor(std::size_t a_count)
 		{
 			auto& state = IS();
-			state.tapped = false;
 			state.flushing = true;
 			const auto result = FrameAnchors::Run(Anchor::ImageSpace);
 			state.flushing = false;
-			if (!result || !state.tapped) {
+			if (!result || !result.committed) {
 				static Util::ReasonLog s_lost("[ORG] ImageSpace: a batch the anchor could run did not draw", spdlog::level::err);
 				s_lost.Report(result ? "its graph did not hold the client" : "no stage took the anchor's run", fmt::format("{} draws missed this frame", a_count));
 				return;

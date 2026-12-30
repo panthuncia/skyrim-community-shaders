@@ -490,7 +490,6 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 				if (client->CountExecuted())
 					logger::info("[DCLF] menu scenes: the first {} run drawn by the graph", client->id);
 			};
-			a_desc.active = [client = a_client] { return client->pending; };
 			logger::info("[DCLF] menu scenes: the {} client is made", a_client->id);
 			return true;
 		}

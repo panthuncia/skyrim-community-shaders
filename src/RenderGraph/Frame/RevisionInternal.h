@@ -3,7 +3,6 @@
 #include "RenderGraph/Frame/Revision.h"
 
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/DeclareLane.h"
@@ -16,14 +15,12 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameClock.h"
 #include "RenderGraph/GraphResources.h"
-#include "RenderGraph/PipelineVersions.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/Logging.h"
 #include "Utils/Setting.h"
 
 #include <ORGModuleServices/Async/ArtifactResources.h>
-#include <ORGModuleServices/Async/LatestSlot.h>
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/ComposedVersions.h>
 #include <ORGModuleServices/GrowableBufferSet.h>
@@ -43,7 +40,6 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <deque>
 #include <fmt/ranges.h>
 #include <map>
 #include <mutex>
@@ -186,9 +182,7 @@ namespace RenderGraph::Frame::Revision
 			bool reshapeBuildsAsked = false;
 			std::vector<std::uint32_t> reshapeEpochs;
 			// The frame placement it adopts, or null. reshapeEpochs are then the epochs it changes, and twins the textures it moves.
-			// buildsAttached: every staged build attached, as one set with the layout.
 			std::shared_ptr<const org::FramePlacementVersion> layout;
-			bool buildsAttached = false;
 			// What Advance waited for last, and whether a long wait was logged.
 			std::string blocked;
 			bool stuckLogged = false;
@@ -219,15 +213,14 @@ namespace RenderGraph::Frame::Revision
 			std::array<std::uint64_t, 4> fragmentsDropped{};
 		};
 
+		/** @brief Render thread. */
 		struct SourceState
 		{
 			explicit SourceState(FragmentSource a_source) :
 				source(std::move(a_source)), watch(source.name + "'s fragment for a revision") {}
 
 			FragmentSource source;
-			// Its newest fragment (PublishFragment). A replaced one is released on the poster's thread.
-			org::async::LatestSlot<Fragment> posted;
-			// Render thread from here. Recorded against the revision in preparation.
+			// Recorded against the revision in preparation.
 			std::optional<Fragment> held;
 			// The last adopted revision with its epochs, whose versions a fragment adopted alone must name.
 			std::uint64_t adoptedVersions = 0;
@@ -268,11 +261,9 @@ namespace RenderGraph::Frame::Revision
 			std::shared_ptr<const org::services::VariableSnapshot> variables;
 			std::shared_ptr<const org::services::VariableSnapshot> startedVariables;
 			std::shared_ptr<PreparedRevision> preparing;
-			std::shared_ptr<PreparedRevision> adopted;
 			// A superseded revision's, for the next one.
 			std::vector<FrameAnchors::StageBuildNeed> carriedNeeds;
-			std::deque<std::pair<std::uint64_t, std::shared_ptr<PreparedRevision>>> retiring;
-			// The versions adoptions replaced, until their memory goes (ReleaseRetired). Only the render thread changes it, under the mutex, and
+			// The versions adoptions replaced, until their memory goes (ForgetReleased). Only the render thread changes it, under the mutex, and
 			// any other thread reads it under the mutex (HeldReplacedVersions).
 			std::mutex replacedMutex;
 			std::vector<ReplacedVersion> replaced;
@@ -307,15 +298,12 @@ namespace RenderGraph::Frame::Revision
 		std::string EpochText(std::uint32_t a_epoch);
 		void NoteSourceMember(const Coordinator& a_coordinator, PreparedRevision& a_revision);
 		RenderGraph::BuildManager& RequireBuilds(std::string_view a_what);
-		bool HandStale(const FragmentSource& a_source, std::optional<Fragment>& a_fragment);
-		std::optional<Fragment> TakePosted(Coordinator& a_coordinator, std::optional<Fragment> a_fragment);
+		void HoldForRevision(Coordinator& a_coordinator, std::optional<Fragment>& a_fragment);
 		std::vector<std::uint32_t> ReshapeClosure(const PreparedRevision& a_revision);
-		bool FragmentOnReshapeBuilds(const PreparedRevision& a_revision, const Fragment& a_fragment);
-		bool AttachLayoutBuilds(Coordinator& a_coordinator, PreparedRevision& a_revision, std::string& a_why);
+		void DropHeldOnOldBuild(Coordinator& a_coordinator, const PreparedRevision& a_revision);
 		bool AttachFragmentBuilds(Coordinator& a_coordinator, Fragment& a_fragment);
 		void InstallFragment(const Coordinator& a_coordinator, const Fragment& a_fragment);
 		void AdoptAlone(Coordinator& a_coordinator, std::optional<Fragment>& a_fragment);
-		bool FragmentPinned(const Fragment& a_fragment, std::uint64_t a_generation);
 		void DropHeldFragment(Coordinator& a_coordinator, std::string_view a_why);
 
 		// RevisionPrepare.cpp
@@ -328,7 +316,7 @@ namespace RenderGraph::Frame::Revision
 		// RevisionMemory.cpp
 
 		void WatchReplaced(Coordinator& a_coordinator, const std::shared_ptr<org::Resource>& a_old, std::string_view a_name, std::uint64_t a_frame);
-		void ReleaseRetired(Coordinator& a_coordinator);
+		void ForgetReleased(Coordinator& a_coordinator);
 
 		// RevisionAdopt.cpp
 

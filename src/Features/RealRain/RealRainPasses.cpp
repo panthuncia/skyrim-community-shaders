@@ -343,7 +343,6 @@ struct RealRainPasses::Impl
 			curtainHistory->Register(a_graph);
 			shellFields->Register(a_graph);
 		};
-		a_client.active = [this] { return pending.has_value(); };
 		a_client.commit = [this](const FrameAnchors::Point&) { Commit(); };
 		logger::info("[ORG] Real Rain: shells {}, curtains {} for the next revision (medium {}, fog {}, sky {}, clouds {}, zenith map {})", a_key.wanted.shells, a_key.wanted.curtains,
 			a_key.reads.medium, a_key.reads.fog, a_key.reads.sky, a_key.reads.clouds, a_key.reads.zenith);
@@ -460,7 +459,7 @@ void RealRainPasses::Draw(const Rain& a_rain)
 		run.drift = rain.BuildDriftTable();
 	impl->pending = run;
 	const auto* history = Frame::Revision::Adopted().Version(impl->curtainHistory);
-	const auto result = FrameAnchors::Run(Anchor::EngineDraws);
+	const auto result = FrameAnchors::Tap(kClientId);
 	impl->pending.reset();
 	if (!result) {
 		static Util::ReasonLog s_missed("[ORG] Real Rain: the shells and curtains did not run this frame");

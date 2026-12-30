@@ -14,10 +14,40 @@ namespace RenderGraph::Frame
  * @brief CS's world post chain, in place of ImageSpaceManager::RenderWorldPostProcess (SE 100430, AE 107148) with its
  * RenderPreTonemapComposites (99024 / 105675) and RenderEndOfFrameEffects (99023 / 105674). Render owner.
  */
-namespace RenderGraph::Frame::PostChain
+namespace RenderGraph::Engine::PostChain
 {
+	/** @brief Which of the world post chain's effects are on this frame (Read). */
+	struct PostFields
+	{
+		bool read = false;
+		bool ldr = false;        // usesLDR (+0x210): slots 3 to 7 run after the tonemap
+		std::uint8_t slots = 0;  // a bit per active end-of-frame slot 0 to 7
+		bool hdr = false;        // else a copy takes its place
+		bool effects11 = false;  // Effects11 owns the tonemap
+		std::uint8_t bloom = 0;  // 0 to 6
+		bool taa = false;
+		bool upscaler = false;  // DLSS, FSR or XeSS
+
+		friend bool operator==(const PostFields&, const PostFields&) = default;
+	};
+
+	/** @brief RenderWorld's image space scopes: SAO (SE 100520 / AE 107245), SSR (100428 / 107146) and the water blend. */
+	struct WorldFields
+	{
+		bool saoDraws = true;   // the camera depth's mips, the raw AO and its blurs
+		bool saoFocus = false;  // the depth of field's focus distance is dispatched on its own, without the SAO draws
+		bool saoTemporal = false;
+		std::uint8_t saoForm = 0;  // 0 SAO, 1 SAO and fog, 2 fog, 3 a copy
+		bool saoComposite = true;  // the composite and the copy it reads
+		bool ssr = false;
+		std::uint8_t ssrDownsample = 0;  // 0 none, 1 raster, 2 compute
+		bool ssrBlur = false;
+
+		friend bool operator==(const WorldFields&, const WorldFields&) = default;
+	};
+
 	/** @brief The copy of the world into kMENUBG behind a menu that freezes it. While it is due, a frozen frame draws the world again. */
-	OneShot& MenuBackground();
+	Frame::OneShot& MenuBackground();
 
 	void RunWorld(std::uint32_t a_target);
 
@@ -47,15 +77,15 @@ namespace RenderGraph::Frame::PostChain
 	 */
 	std::uint32_t LuminanceLevels();
 
-	/** @brief This frame's VL target is kIMAGESPACE_VOLUMETRIC_LIGHTING plus this. */
-	std::uint32_t VolumetricParity();
-
 	/**
 	 * @brief The engine's jitter sequence, computed by CS in place of the engine's (AE 77245 +0xE2): the next of State's eight table entries
 	 * (+0xC0 the index, +0xC4 and +0xE4 the tables), scaled to the screen, or zero without TAA. The engine's State stays unjittered.
 	 */
 	std::array<float, 2> UpdateJitter(RE::BSGraphics::State* a_state);
 
-	/** @brief Fills a_frame.post at Renderer::Begin: the chain as read now, or as the last frame that drew it had it. */
-	void OnBegin(Description& a_frame);
+	/** @brief At Renderer::Begin, before anything describes a_frame. */
+	void OnBegin(const Frame::Description& a_frame);
+
+	/** @brief The current frame's fields: as read at its Begin, or as the last frame that drew the chain had them. */
+	const PostFields& Current();
 }

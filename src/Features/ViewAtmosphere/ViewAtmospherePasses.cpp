@@ -318,7 +318,6 @@ struct ViewAtmospherePasses::Impl
 			gate->OpenDispatch(0, (*pendingGroups)[0], (*pendingGroups)[1]);
 			compositeLatch->WriteValue(RenderGraph::RunGate::Current(), 0, committedParameters);
 		};
-		a_client.active = [this] { return pendingGroups.has_value(); };
 		a_client.registerResources = [this](org::RenderGraph& a_graph) { noCloud->Register(a_graph); };
 		// Every registration commits the same run, so the older one composes until the revision with the new one is adopted.
 		logger::info("[ORG] Atmosphere and Fog: a post-water composite for the next revision (fog {}, IBL {}, cubemap {}, Physical Sky {}, clouds {})",
@@ -455,7 +454,7 @@ void ViewAtmospherePasses::CompositeAfterWater()
 	const auto width = static_cast<std::uint32_t>(std::clamp(desc.Width * scale.x, 1.f, float(desc.Width)));
 	const auto height = static_cast<std::uint32_t>(std::clamp(desc.Height * scale.y, 1.f, float(desc.Height)));
 	impl->pendingGroups = std::array{ (width + 7u) / 8u, (height + 7u) / 8u };
-	const auto result = FrameAnchors::Run(Anchor::EngineDraws);
+	const auto result = FrameAnchors::Tap(kCompositeClientId);
 	impl->pendingGroups.reset();
 	// The frame has no fog where this did not run.
 	if (!result) {

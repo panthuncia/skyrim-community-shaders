@@ -8,7 +8,7 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "GrassShared/GrassFrame.h"
 #include "GrassShared/GrassMeshLibrary.h"
-#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/TapErrors.h"
 
 #include <algorithm>
 #include <bit>

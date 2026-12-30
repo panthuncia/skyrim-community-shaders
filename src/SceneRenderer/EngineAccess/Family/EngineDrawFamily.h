@@ -283,8 +283,8 @@ namespace SceneRenderer::Family
 		static std::size_t Held();
 	};
 
-	/** @brief Runs a_anchor for a client whose latched draws are ready. Anything but a submitted run is a tap error, without a retry. */
-	bool RunClient(std::string_view a_family, std::string_view a_client, FrameAnchors::Anchor a_anchor, bool& a_pending);
+	/** @brief Taps a client whose latched draws are ready. Anything but a submitted run is a tap error, without a retry. */
+	bool RunClient(std::string_view a_family, std::string_view a_client);
 
 	/**
 	 * @brief Whether the graph draws a client's batch now: a revision registered it, an open stage holds it and its schedule has it on.

@@ -2,6 +2,7 @@
 
 #include "RenderGraph/Native/RenderThread.h"
 
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Targets/EngineTargets.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
@@ -10,7 +11,6 @@
 #include "Features/Upscaling/Streamline.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/EndWaitMover.h"
@@ -722,7 +722,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			static void thunk(RE::BSGraphics::State* a_state)
 			{
 				func(a_state);
-				Snapshot::FrameCamera::BeginRender(Frame::PostChain::UpdateJitter(a_state));
+				Snapshot::FrameCamera::BeginRender(Engine::PostChain::UpdateJitter(a_state));
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};

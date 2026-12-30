@@ -5,7 +5,7 @@
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/TapErrors.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"

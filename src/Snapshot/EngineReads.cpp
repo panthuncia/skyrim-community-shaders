@@ -2,7 +2,7 @@
 
 #include "Render/Runtime/LateRecordingThread.h"
 #include "RenderGraph/Frame/FrameDescription.h"
-#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/TapErrors.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "Testing/Testing.h"

@@ -7,6 +7,7 @@
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/Targets/TargetRef.h"
 #include "Features/DynamicCubemaps.h"
@@ -15,7 +16,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
@@ -66,7 +66,7 @@ namespace RenderGraph::Engine::ImageSpace
 		/**
 		* @brief Whether a scope step is on in a frame whose description read a_fields at Begin. For a build key, every variant picked late is on.
 		*/
-		bool WorldStepOn(const StepKey& a_key, const Frame::WorldFields& a_fields, std::uint16_t a_parity, bool a_buildKey)
+		bool WorldStepOn(const StepKey& a_key, const PostChain::WorldFields& a_fields, std::uint16_t a_parity, bool a_buildKey)
 		{
 			switch (a_key.scope) {
 			case WorldScope::Reflections:
@@ -117,7 +117,7 @@ namespace RenderGraph::Engine::ImageSpace
 		*/
 		void WorldScopeRows(const StepPart& a_part, std::array<std::uint64_t, 4>& a_rows)
 		{
-			const auto fields = Frame::PostChain::ReadWorld();
+			const auto fields = PostChain::ReadWorld();
 			const auto parity = static_cast<std::uint16_t>(FrameAnchors::DescribedParity());
 			const bool key = FrameAnchors::DescribingKey();
 			for (std::uint32_t entry = 0; entry < a_part.count; ++entry)
@@ -512,7 +512,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void NoteWorldBegin()
 	{
-		World().described = Frame::PostChain::ReadWorld();
+		World().described = PostChain::ReadWorld();
 	}
 
 	bool StageWorldKey(const StepKey& a_key, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups)
@@ -531,7 +531,7 @@ namespace RenderGraph::Engine::ImageSpace
 		if (!RowOn(segment, part.RowOf(entry))) {
 			// The description at Begin has it on, so the build was made for a key without it: lag. So is a step turned on after Begin (the first
 			// world frame sets the composite's state late). Else a mismatch.
-			if (a_key.scope == WorldScope::WaterBlend || WorldStepOn(a_key, world.described, parity, false) || WorldStepOn(a_key, Frame::PostChain::ReadWorld(), parity, false))
+			if (a_key.scope == WorldScope::WaterBlend || WorldStepOn(a_key, world.described, parity, false) || WorldStepOn(a_key, PostChain::ReadWorld(), parity, false))
 				Frame::Driver::NoteStepLag(segment, client.id, what());
 			else
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NotInDescription, segment,

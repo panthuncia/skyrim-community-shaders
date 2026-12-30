@@ -510,11 +510,9 @@ namespace SceneRenderer::Family
 		return true;
 	}
 
-	bool RunClient(std::string_view a_family, std::string_view a_client, FrameAnchors::Anchor a_anchor, bool& a_pending)
+	bool RunClient(std::string_view a_family, std::string_view a_client)
 	{
-		a_pending = true;
-		const auto result = FrameAnchors::Run(a_anchor);
-		a_pending = false;
+		const auto result = FrameAnchors::Tap(a_client);
 		if (result)
 			return true;
 		const char* why = "ran";

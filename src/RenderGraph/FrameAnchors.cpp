@@ -74,8 +74,8 @@ namespace FrameAnchors
 		/** @brief 0 while the stage has no graph. */
 		std::uint64_t BuiltSerial(const State& a_state, std::uint32_t a_declared)
 		{
-			const auto built = a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire);
-			return built ? built->serial : 0;
+			const auto built = a_state.attachedBuilds[a_declared].load(std::memory_order_acquire);
+			return built ? built->snapshot->serial : 0;
 		}
 
 		bool StagesBuiltSince(const State& a_state, StageMask a_stages, std::uint64_t a_serial)
@@ -147,23 +147,16 @@ namespace FrameAnchors
 				}
 				snapshot = SegmentSnapshot(*snapshot, declared);
 				// Stored when the graph is installed: at attach for a managed build, which may be dropped, or at once for the host's own.
-				declaredPasses = std::make_shared<std::vector<std::weak_ptr<org::RenderPass>>>();
-				key = Anchors().nextKeys[declared].load(std::memory_order_acquire);
-				const auto commit = [declared, built = snapshot, passes = declaredPasses, built_key = key] {
-					auto& anchors = Anchors();
-					anchors.declaredSnapshots[declared].store(built, std::memory_order_release);
-					anchors.declaredPasses[declared].store(passes, std::memory_order_release);
-					anchors.declaredKeys[declared].store(built_key, std::memory_order_release);
+				stageBuilt = std::make_shared<StageBuilt>(snapshot, Anchors().nextKeys[declared].load(std::memory_order_acquire));
+				const auto commit = [declared, built = stageBuilt] {
+					Anchors().attachedBuilds[declared].store(built, std::memory_order_release);
 				};
 				const auto onFailed = [declared, built = snapshot](const std::string& a_error) {
 					FailBuild(declared, *built, a_error);
 				};
 				// A staged build is recorded for frames before its attach.
-				(void)RenderGraph::Builds::DeferStaged([declared, built = snapshot, passes = declaredPasses, built_key = key] {
-					auto& anchors = Anchors();
-					anchors.stagedSnapshots[declared].store(built, std::memory_order_release);
-					anchors.stagedPasses[declared].store(passes, std::memory_order_release);
-					anchors.stagedKeys[declared].store(built_key, std::memory_order_release);
+				(void)RenderGraph::Builds::DeferStaged([declared, built = stageBuilt] {
+					Anchors().stagedBuilds[declared].store(built, std::memory_order_release);
 				});
 				if (!RenderGraph::Builds::Defer(commit, onFailed))
 					commit();
@@ -192,10 +185,10 @@ namespace FrameAnchors
 				const auto& clients = SegmentClients(*snapshot, a_declared);
 				const auto& info = declaredInfo[a_declared];
 				const auto note = [&](const std::shared_ptr<org::RenderPass>& a_pass) {
-					if (declaredPasses && a_pass)
-						declaredPasses->push_back(a_pass);
+					if (a_pass)
+						stageBuilt->passes.push_back(a_pass);
 				};
-				const BuildKey* const buildKey = key.get();
+				const BuildKey* const buildKey = stageBuilt->key.get();
 				const auto firstPass = a_out.size();
 				const auto segment = static_cast<::RenderGraph::Frame::SegmentId>(a_declared);
 				StepMask uploads = 0;  // the steps with a client that reads the shared constants
@@ -277,9 +270,8 @@ namespace FrameAnchors
 				logger::info("[ORG] frame segments: a build of the {} holds {} passes", info.names.label, a_out.size() - firstPass);
 			}
 
-			std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>> declaredPasses;
-			std::shared_ptr<const BuildKey> key;
 			std::shared_ptr<const Snapshot> snapshot;
+			std::shared_ptr<StageBuilt> stageBuilt;  // set with a stage's snapshot
 		};
 
 		bool TableNames(std::string_view a_id, Anchor a_anchor)
@@ -353,9 +345,6 @@ namespace FrameAnchors
 		{
 			return a_built == a_desc || (a_built && a_desc && a_built->generation != 0 && a_built->id == a_desc->id);
 		}
-
-		/** @brief Whether its last step is no anchor's hook. */
-		bool PointEnded(std::uint32_t a_declared) { return declaredInfo[a_declared].steps[declaredInfo[a_declared].stepCount - 1].point; }
 
 		std::uint32_t EpochOfDeclared(std::uint32_t a_declared) { return RenderGraphRuntime::EpochOf(declaredInfo[a_declared].segment); }
 

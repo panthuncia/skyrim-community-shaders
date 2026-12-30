@@ -13,9 +13,9 @@
 #include "SceneRenderer/Render/Passes/DeferredRanges.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 
-#include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/RecipeTable.h"
 #include "RenderGraph/Frame/Revision.h"
+#include "RenderGraph/Frame/TapErrors.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "Snapshot/FrameCamera.h"
 

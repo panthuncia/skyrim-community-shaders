@@ -30,8 +30,7 @@ namespace FrameAnchors
 			std::uint64_t staged = 0;                                       // the staged build the slots are recorded on, 0 for the attached one
 			std::uint64_t stagedSince = 0;                                  // the frame the revision first saw it
 			std::array<RenderGraph::Frame::SegmentFields, 2> stagedFields;  // by the slots' parity
-			std::shared_ptr<const Snapshot> stagedBuilt;
-			std::shared_ptr<const BuildKey> stagedKey;
+			std::shared_ptr<const StageBuilt> stagedBuilt;
 		};
 		RecordVersions versions;
 		std::vector<Member> members;
@@ -87,7 +86,7 @@ namespace FrameAnchors
 		if (!state.host)
 			return false;
 		for (std::uint32_t d = 0; d < kDeclared; ++d)
-			if (state.host->StagedGeneration(EpochOfDeclared(d)) && state.stagedSnapshots[d].load(std::memory_order_acquire))
+			if (state.host->StagedGeneration(EpochOfDeclared(d)) && state.stagedBuilds[d].load(std::memory_order_acquire))
 				return true;
 		return false;
 	}
@@ -122,7 +121,7 @@ namespace FrameAnchors
 		};
 		// Every staged build joins: its attached graph takes no new recording until the build is attached.
 		for (std::uint32_t d = 0; d < kDeclared; ++d)
-			if (host.StagedGeneration(EpochOfDeclared(d)) && state.stagedSnapshots[d].load(std::memory_order_acquire))
+			if (host.StagedGeneration(EpochOfDeclared(d)) && state.stagedBuilds[d].load(std::memory_order_acquire))
 				JoinRevision(a_revision, d);
 		// So does every stage a needed build lands in, staged yet or not.
 		for (const auto& need : a_revision.needs)
@@ -131,9 +130,9 @@ namespace FrameAnchors
 					JoinRevision(a_revision, d);
 		// The need a member still waits for: the build it installs must hold it.
 		const auto lacking = [&](const RevisionRecordings::Member& a_member) -> const StageBuildNeed* {
-			const auto built = a_member.staged ? a_member.stagedBuilt : state.declaredSnapshots[a_member.declared].load(std::memory_order_acquire);
+			const auto built = a_member.staged ? a_member.stagedBuilt : state.attachedBuilds[a_member.declared].load(std::memory_order_acquire);
 			for (const auto& need : a_revision.needs)
-				if ((need.segments >> a_member.declared & 1u) && !(built && built->serial >= need.serial))
+				if ((need.segments >> a_member.declared & 1u) && !(built && built->snapshot->serial >= need.serial))
 					return &need;
 			return nullptr;
 		};
@@ -142,7 +141,7 @@ namespace FrameAnchors
 			const auto& label = declaredInfo[declared].names.label;
 			auto& recordings = state.declaredRecordings[declared];
 			const std::uint64_t staged = host.StagedGeneration(EpochOfDeclared(declared));
-			auto stagedBuilt = staged ? state.stagedSnapshots[declared].load(std::memory_order_acquire) : nullptr;
+			auto stagedBuilt = staged ? state.stagedBuilds[declared].load(std::memory_order_acquire) : nullptr;
 			const std::uint64_t target = stagedBuilt ? staged : 0;
 			// A new staged build replaces what was recorded.
 			if (member.staged != target) {
@@ -150,16 +149,14 @@ namespace FrameAnchors
 				member.staged = target;
 				member.stagedSince = target ? a_frame : 0;
 				member.stagedBuilt = std::move(stagedBuilt);
-				member.stagedKey = target ? state.stagedKeys[declared].load(std::memory_order_acquire) : nullptr;
 				member.stagedFields = {};
 				if (target)
 					++progress.newBuilds;
 			}
 			if (member.staged) {
 				++progress.builds;
-				const auto passes = state.stagedPasses[declared].load(std::memory_order_acquire);
 				for (std::uint32_t parity = 0; parity < 2; ++parity)
-					member.stagedFields[parity] = DescribeDeclaredFrom(state, declared, true, member.stagedBuilt, passes, member.staged, member.stagedKey.get(), true, parity);
+					member.stagedFields[parity] = DescribeDeclaredFrom(state, declared, true, member.stagedBuilt.get(), member.staged, true, parity);
 			}
 			// Nothing is recorded on a build the member will not install: its passes were made for the clients' old keys, and a copy at the
 			// old size does not fit a smaller texture.
@@ -264,12 +261,12 @@ namespace FrameAnchors
 					auto recorded = slot.entry ? recordings.cache.RecordingOf(*slot.entry) : nullptr;
 					if (!recorded || !host.EpochRecordingCurrent(*recorded) || !(slot.fields == fields))
 						fail(declared, s, "lost its staged build's recording");
-					next[s] = { fields, std::move(recorded), member.stagedBuilt };
+					next[s] = { fields, std::move(recorded), member.stagedBuilt->snapshot };
 				}
 				// How many frames a new key's passes took to arrive.
 				std::string keyNote;
-				if (auto& use = state.keyUse[declared]; member.stagedKey && !member.stagedKey->all && member.stagedKey->serial >= use.requestedSerial &&
-														use.switchedSerial < use.requestedSerial) {
+				const auto& key = member.stagedBuilt->key;
+				if (auto& use = state.keyUse[declared]; key && !key->all && key->serial >= use.requestedSerial && use.switchedSerial < use.requestedSerial) {
 					keyNote = fmt::format("; its key was asked for at frame {}, {} frames before", use.requestedFrame, a_frame - use.requestedFrame);
 					use.switchedSerial = use.requestedSerial;
 				}
@@ -283,9 +280,7 @@ namespace FrameAnchors
 					return status.Ready() && status.recordings.front()->buildGeneration != member.staged;
 				});
 				Driver::NoteSwitch(segment, a_frame, 0, a_frame - member.stagedSince, what);
-				state.stagedSnapshots[declared].store(nullptr, std::memory_order_release);
-				state.stagedPasses[declared].store(nullptr, std::memory_order_release);
-				state.stagedKeys[declared].store(nullptr, std::memory_order_release);
+				state.stagedBuilds[declared].store(nullptr, std::memory_order_release);
 				continue;
 			}
 			for (std::uint32_t s = 0; s < RenderGraphRuntime::kGameFramesInFlight; ++s) {
@@ -310,7 +305,7 @@ namespace FrameAnchors
 		auto& host = *state.host;
 		std::size_t dropped = 0;
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
-			// Only the cache's references go: a slot's schedule and a retiring revision hold their own.
+			// Only the cache's references go: a slot's schedule holds its own.
 			dropped += state.declaredRecordings[d].cache.EraseIf([&](const SegmentRecording& a_kept) {
 				if (a_kept.key.versionsSerial != 0)  // no lookup asks for a past revision's serial
 					return true;

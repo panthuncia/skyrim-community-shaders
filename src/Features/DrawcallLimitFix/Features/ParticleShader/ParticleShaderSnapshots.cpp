@@ -3,7 +3,6 @@
 
 #include "Features/DrawcallLimitFix/Features/ParticleShader/ParticleShader.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "RenderGraph/Async/TripleSlots.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -11,6 +10,8 @@
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "Utils/AtomicStats.h"
+
+#include <ORGModuleServices/Async/TripleSlots.h>
 
 #include <algorithm>
 #include <cstring>
@@ -35,7 +36,7 @@ namespace DCLF::Features::ParticleShader
 	{
 	public:
 		std::array<Slot, 3> slots;
-		::RenderGraph::Frame::TripleSlots handover;  // a note is the snapshot's quads
+		org::async::TripleSlots handover;  // a note is the snapshot's quads
 		std::atomic<bool> writing{ false };
 		std::uint64_t written = 0;
 		// The reader tells the writer the block's quads. The other is the allocation the writer last asked a bigger block for.
@@ -222,7 +223,7 @@ namespace DCLF::Features::ParticleShader
 	const Snapshots::Slot* Snapshots::Take(Record& a_record, std::uint32_t a_blockQuads)
 	{
 		a_record.blockQuads.store(a_blockQuads, std::memory_order_relaxed);
-		if (a_record.handover.TakeIf([&](std::uint32_t a_quads) { return a_quads <= a_blockQuads; }) == ::RenderGraph::Frame::TripleSlots::Taken::Refused)
+		if (a_record.handover.TakeIf([&](std::uint32_t a_quads) { return a_quads <= a_blockQuads; }) == org::async::TripleSlots::Taken::Refused)
 			unfit.fetch_add(1, std::memory_order_relaxed);
 		// It can be from before the object got a smaller block.
 		const auto& slot = a_record.slots[a_record.handover.ReadSlot()];

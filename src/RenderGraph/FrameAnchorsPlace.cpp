@@ -28,8 +28,8 @@ namespace FrameAnchors
 					return true;
 				// The build with the stage's new key is not in place yet.
 				const auto& use = a_state.keyUse[d];
-				const auto builtKey = a_state.declaredKeys[d].load(std::memory_order_acquire);
-				if (use.requestedSerial && (!builtKey || builtKey->serial < use.requestedSerial))
+				const auto attached = a_state.attachedBuilds[d].load(std::memory_order_acquire);
+				if (use.requestedSerial && (!attached || !attached->key || attached->key->serial < use.requestedSerial))
 					return true;
 				// The frame's own description is still being recorded.
 				if (!(frame.Segment(static_cast<SegmentId>(d)) == a_state.frameWanted[d]))
@@ -54,8 +54,10 @@ namespace FrameAnchors
 		/** @brief Whether the stage's last build holds the client's registration. Under the lock. */
 		bool LastBuildHolds(const State& a_state, const Client& a_client, std::uint32_t a_declared)
 		{
-			const auto& last = a_state.frameBuilt[a_declared];
-			const auto built = last ? last : a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire);
+			auto built = a_state.frameBuilt[a_declared];
+			if (!built)
+				if (const auto attached = a_state.attachedBuilds[a_declared].load(std::memory_order_acquire))
+					built = attached->snapshot;
 			const auto* held = built ? built->ClientOf(*a_client.desc) : nullptr;
 			return held && SameClient(*held, a_client.desc);
 		}

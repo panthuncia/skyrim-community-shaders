@@ -178,7 +178,6 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 				if (client->CountExecuted())
 					logger::info("[DCLF] blood splatter: the first screen blood run drawn by the graph");
 			};
-			a_desc.active = [client = a_client] { return client->pending; };
 			logger::info("[DCLF] blood splatter: the {} client is made for the scene target {}", kClientId, a_target.Id());
 			return true;
 		}

@@ -83,9 +83,4 @@ namespace RenderGraph::PipelineVersions
 			}));
 		});
 	}
-
-	std::uint64_t BuildPin(org::GraphHost& a_host, std::uint32_t a_epoch, std::uint64_t a_build)
-	{
-		return Pins().BuildPin(a_host, a_epoch, a_build);
-	}
 }

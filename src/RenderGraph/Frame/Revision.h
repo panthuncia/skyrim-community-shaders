@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -51,7 +52,7 @@ namespace RenderGraph::Frame::Revision
 		// Render thread, inside the revision's adoption point. May be empty.
 		std::function<void()> adopt;
 		// Nonzero for a change that reaches every graph (a shader reload, PipelineVersions.h). Every fragment source is then a member of
-		// the revision, and a drawing source's fragment must be recorded on builds of this generation or newer.
+		// the revision, and poll says ready only once each epoch runs or has staged a build of it.
 		std::uint64_t pipelineGeneration = 0;
 	};
 
@@ -117,29 +118,28 @@ namespace RenderGraph::Frame::Revision
 		std::shared_ptr<const void> value;                // the source owns it: a drop hands it back
 		std::uint64_t serial = 0;                         // for the logs
 		std::uint64_t frameVersions = kAnyFrameVersions;  // the FragmentVersions serial its recordings named
-		// (epoch, build generation) of each recording. Each must be attached or staged at the adoption.
+		// (epoch, build generation) of each recording. Adopted with a revision, each must be the newest: the staged one, else the attached one.
 		std::vector<std::pair<std::uint32_t, std::uint64_t>> builds;
-		std::uint64_t stamp = 0;  // the source's, read before the fragment was made (FragmentSource::current)
 	};
 
 	enum class FragmentDrop
 	{
 		Stale,          // recorded against other frame versions
-		BuildReplaced,  // the build it was recorded on is gone or outdated
+		BuildReplaced,  // the build it was recorded on is gone, outdated or not the newest
 		Refused,        // ORG refused its staged builds
 		Superseded,     // a newer fragment, or its revision was superseded
 	};
 
-	enum class FragmentTake : std::uint8_t
+	/** @brief What a source gives a Begin. */
+	struct FragmentOffer
 	{
-		Newest,
-		Given,  // the one the source hands over
-		Skip,   // nothing; the source's steps wait for a later Begin
+		bool runs = false;  // else the source's steps wait for a later Begin
+		std::optional<Fragment> fragment;
 	};
 
 	/**
-	* @brief A client whose epochs are recorded off the render thread. Callbacks run on the render owner unless they say otherwise, and all
-	* but adopt and drop may be empty.
+	* @brief A client whose epochs are recorded off the render thread. It keeps its new fragments itself until a Begin asks. Callbacks run on
+	* the render owner, and all but atBegin, adopt and drop may be empty.
 	*/
 	struct FragmentSource
 	{
@@ -148,20 +148,16 @@ namespace RenderGraph::Frame::Revision
 		std::vector<std::uint32_t> segments;
 		// Each segment's label and inputs label, in the same order, for GPU traces and the census ("CS DCLF: Z-prepass", "CS DCLF: Z-prepass inputs").
 		std::vector<std::pair<std::string, std::string>> labels;
-		// The frame took a fragment from the post, adopted or not.
-		std::function<void(const std::shared_ptr<const void>& a_value)> taken;
+		// Once per Begin, after drawing. The fragment is taken then, adopted or not. A loading screen's thread does not run.
+		std::function<FragmentOffer()> atBegin;
+		// Before a revision uses the fragment held for it, which can outlive what it was made for. Takes one back that did, and says so.
+		std::function<bool(std::optional<Fragment>& a_held)> takeBack;
 		// Inside the adoption point, after its staged builds attached.
 		std::function<void(const std::shared_ptr<const void>& a_value)> adopt;
 		// Not adopted. The source releases it off the render thread and makes a new one. a_epochs: those refused, or those whose
 		// replacing builds are still to come (BuildReplaced); new fragments are dropped until these are staged.
 		std::function<void(const std::shared_ptr<const void>& a_value, FragmentDrop a_why, std::string_view a_text, std::span<const std::uint32_t> a_epochs)> drop;
-		// Once per Begin. a_given is a fragment that TakePostedFragment took earlier, or empty. A loading screen's thread skips. Without
-		// this callback: always Newest.
-		std::function<FragmentTake(std::optional<Fragment>& a_given)> take;
-		// Any thread: whether a fragment stamped a_stamp is still the source's to draw. One that is not goes to stale instead of being adopted.
-		std::function<bool(std::uint64_t a_stamp)> current;
-		std::function<void(Fragment&& a_fragment)> stale;
-		// Asked once at every Begin, also one that take skips: whether the source draws and its epochs ran since the Begin before. Only then
+		// Asked once at every Begin, also one the source does not run at: whether the source draws and its epochs ran since the Begin before. Only then
 		// does a revision wait for its fragment. Empty: always.
 		std::function<bool()> drawing;
 		// Inside the adoption point: revision a_revision was adopted without the source's fragment, since it was not drawing. Its adopted
@@ -192,18 +188,6 @@ namespace RenderGraph::Frame::Revision
 
 	/** @brief Render thread. */
 	FragmentVersions NextFragmentVersions();
-
-	/** @brief Any thread. Replaces a fragment posted and not yet taken. A post, a take and an adoption pass a stale one to FragmentSource::stale. */
-	void PublishFragment(Fragment a_fragment);
-
-	/** @brief Takes the newest posted fragment, for a source whose take callback hands it to a later Begin. One game-side taker. */
-	std::optional<Fragment> TakePostedFragment();
-
-	/** @brief Any thread. For the holder table's count. */
-	bool FragmentPosted();
-
-	/** @brief Any thread. Puts back a fragment that no Begin was handed. False when a newer one was posted meanwhile; it is then released. */
-	bool ReturnPostedFragment(Fragment a_fragment);
 
 	/** @brief Where adoption stands, for the test runner. */
 	struct AdoptionMark

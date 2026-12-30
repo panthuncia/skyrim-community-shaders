@@ -3,7 +3,7 @@
 #include "RenderGraph/Fatal.h"
 
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/TapErrors.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameStaging.h"
 #include "RenderGraph/RenderGraphRuntime.h"

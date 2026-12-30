@@ -3,8 +3,8 @@
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPersonView.h"
 #include "Utils/Zones.h"
 
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Native/RenderScene.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
@@ -168,7 +168,7 @@ namespace DCLF::Features::FirstPerson
 			break;
 		}
 		if (Direct::RefractionBegun())
-			::RenderGraph::Frame::PostChain::NoteRefractionDrawn();
+			::RenderGraph::Engine::PostChain::NoteRefractionDrawn();
 		++f.colourEpochs;
 	}
 

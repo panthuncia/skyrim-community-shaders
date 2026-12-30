@@ -208,7 +208,6 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 				if (client->CountExecuted())
 					logger::info("[DCLF] precipitation: the first precipitation run drawn by the graph");
 			};
-			a_desc.active = [client = a_client] { return client->pending; };
 			const auto late = a_client->inputs.Unregistered();
 			logger::info("[DCLF] precipitation: the {} client is made (published inputs it may read: {}{})", kClientId, a_client->inputs.Describe(),
 				late.empty() ? std::string() : std::format("; not published yet: {}", late));

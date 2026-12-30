@@ -84,6 +84,7 @@ namespace SceneRenderer
 		struct SceneSnapshot
 		{
 			std::uint64_t serial = 0;
+			std::uint64_t world = 0;  // the world it was made for (Snapshot::Holders::WorldStamp)
 			HeldPublication<"scene snapshot"> publication;
 			friend ::Snapshot::VersionHolds::Record* HoldsOf(const SceneSnapshot& a_snapshot) { return a_snapshot.publication ? HoldsOf(*a_snapshot.publication) : nullptr; }
 			HeldDraws<"scene snapshot (draws)"> draws;

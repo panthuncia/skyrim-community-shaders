@@ -120,6 +120,8 @@ except EnginePorts/ImageSpace/NativePost.cpp -> Features/PostProcessing.h
 except EnginePorts/ImageSpace/NativePost.cpp -> Features/ScreenshotFeature.h
 except EnginePorts/ImageSpace/NativePost.cpp -> Features/Upscaling.h
 except EnginePorts/ImageSpace/NativePost.cpp -> Features/VolumetricLighting/VolumetricLightingPasses.h
+except EnginePorts/ImageSpace/PostChain.cpp -> Features/PostProcessing.h
+except EnginePorts/ImageSpace/PostChain.cpp -> Features/Upscaling.h
 except EnginePorts/ImageSpace/Screenshots.cpp -> Features/ScreenshotFeature.h
 except EnginePorts/ImageSpace/StepSource.cpp -> Features/Upscaling.h
 except EnginePorts/ImageSpace/WorldSteps.cpp -> Features/DynamicCubemaps.h
@@ -132,9 +134,6 @@ except EnginePorts/TonemapAnchor.cpp -> Features/PostProcessing.h
 except EnginePorts/TonemapAnchor.cpp -> Features/PostProcessing/PostProcessingPasses.h
 except EnginePorts/Tripwire/ForeignDraws/EngineMirrors.cpp -> Features/TerrainBlending/TerrainBlendingPasses.h
 except EnginePorts/UiTargets.cpp -> Features/HDRDisplay/HDRDisplayPasses.h
-except RenderGraph/Frame/PostChain.cpp -> Features/PostProcessing.h
-except RenderGraph/Frame/PostChain.cpp -> Features/Upscaling.h
-except RenderGraph/Frame/PostChain.cpp -> Features/VolumetricLighting/VolumetricLightingPasses.h
 
 because The device, the render thread and the frame driver ask the upscaler for sizes and settings and use its presenter: need a presentation contract below the features.
 except RenderGraph/Frame/FrameDriver.cpp -> Features/Upscaling.h

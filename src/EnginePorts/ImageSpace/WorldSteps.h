@@ -2,9 +2,9 @@
 
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/Variables.h"
 
 #include <array>
@@ -43,7 +43,7 @@ namespace RenderGraph::Engine::ImageSpace
 		OwnedTarget focus;
 		std::array<OwnedTarget, 2> saoHistory;
 		// The scopes' state at this frame's Begin. Render owner.
-		Frame::WorldFields described{};
+		PostChain::WorldFields described{};
 	};
 
 	WorldSteps& World();

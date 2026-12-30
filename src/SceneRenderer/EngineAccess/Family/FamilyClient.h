@@ -36,8 +36,6 @@ namespace SceneRenderer::Family
 		org::async::PublishedValue<const Run> run;
 		// What run reads, for the commits of its submission. Null outside Client::Submit. Render thread.
 		std::shared_ptr<const Owners> owners;
-		// True while the client's anchor runs for its withheld batch. The registration's active reads it.
-		bool pending = false;
 		std::atomic<std::uint64_t> executed{ 0 };  // runs submitted with this client's passes
 
 		/** @brief Any thread. The run the next commit takes. */
@@ -112,7 +110,7 @@ namespace SceneRenderer::Family
 			++runs;
 			draws += a_run->draws.size();
 			client->run.Publish(std::move(a_run));
-			const bool ran = Family::RunClient(family, client->id, client->anchor, client->pending);
+			const bool ran = Family::RunClient(family, client->id);
 			client->owners.reset();
 			return ran;
 		}

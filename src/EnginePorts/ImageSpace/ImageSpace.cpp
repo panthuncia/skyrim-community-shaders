@@ -7,6 +7,7 @@
 #include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
@@ -16,7 +17,6 @@
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/WaterEffects.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -96,7 +96,7 @@ namespace RenderGraph::Engine::ImageSpace
 			OpenThrough();
 			const auto& frame = Frame::Driver::Current();
 			if (frame.kind == Frame::Kind::FrozenWorld && frame.capture)
-				Frame::PostChain::MenuBackground().Expect();
+				PostChain::MenuBackground().Expect();
 			if (std::exchange(chain.captureFrame, false))
 				OpenCapture();
 		}

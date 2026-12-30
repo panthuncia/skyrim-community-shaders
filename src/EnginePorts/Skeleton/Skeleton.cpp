@@ -5,6 +5,7 @@
 
 #include "EnginePorts/Skeleton/SkeletonSites.h"
 
+#include "EnginePorts/ImageSpace/PostChain.h"
 #include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
@@ -15,7 +16,6 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Observed.h"
-#include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Native/SceneClient.h"
@@ -478,8 +478,6 @@ namespace RenderGraph::Engine::Skeleton
 			std::shared_ptr<RunGate> gate;  // the kMAIN copy's
 			std::shared_ptr<RunGate> uiGate;
 			RF::DeclaredClientOf<CopyFacts> client, hostedClient, uiClient;
-			bool wanted = false;
-			bool tapped = false;  // the copy's run reached its commit
 			bool announced = false;
 			std::uint64_t dropped = 0;  // copies with no reader
 		};
@@ -756,7 +754,7 @@ namespace RenderGraph::Engine::Skeleton
 					return Host::ZPrepass;
 				return a_target.index == DepthTarget::kMAIN && a_flags == D3D11_CLEAR_STENCIL ? Host::EngineDraws : Host::Own;
 			}
-			if (InChainClears(a_target.index) && RF::PostChain::InChain())
+			if (InChainClears(a_target.index) && ::RenderGraph::Engine::PostChain::InChain())
 				return Host::PostChain;
 			switch (a_target.index) {
 			case ColourTarget::kSHADOW_MASK:
@@ -1346,8 +1344,6 @@ namespace RenderGraph::Engine::Skeleton
 					if (const auto& own = CopyOf(a_kind).gate)
 						own->OpenDispatch(0, 1);
 				};
-				client.active = [a_kind] { return CopyOf(a_kind).wanted; };
-				client.tapped = [a_kind](const FrameAnchors::Point&) { CopyOf(a_kind).tapped = true; };
 			} else {
 				// The stage runs it, so the step has no tap.
 				client.active = [] { return false; };
@@ -1450,14 +1446,11 @@ namespace RenderGraph::Engine::Skeleton
 				s_lag.Report(kCopyNames[index]);
 				return true;
 			}
-			copy.wanted = true;
-			copy.tapped = false;
 			auto& state = Skel();
 			state.flushing = true;
-			const auto result = FrameAnchors::Run(kCopyAnchors[index]);
+			const auto result = FrameAnchors::Tap(kCopyIds[index]);
 			state.flushing = false;
-			copy.wanted = false;
-			const bool done = result && copy.tapped;
+			const bool done = result && result.committed;
 			if (done && !std::exchange(copy.announced, true))
 				logger::info("[ORG] engine skeleton: {} runs on the graph ({} anchor)", kCopyNames[index], FrameAnchors::Name(kCopyAnchors[index]));
 			if (!done)
