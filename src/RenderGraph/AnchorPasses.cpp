@@ -319,6 +319,7 @@ namespace RenderGraph::AnchorPasses
 					.constants = words.Span(),
 					.debugName = draw.name.c_str(),
 					.stencilReference = draw.stencilReference };
+				desc.vertexCount = draw.vertexCount;
 				if (a_bindings.arguments) {
 					desc.indirectBuffer = a_recording.Resolve(*a_bindings.arguments).GetHandle();
 					desc.indirectBufferOffset = draw.argumentsOffset;
@@ -326,6 +327,8 @@ namespace RenderGraph::AnchorPasses
 					desc.indirect = &spec.gate->Latch();
 					desc.indirectOffset = spec.gate->Offset(*draw.gate);
 				}
+				if (draw.blendFactor)
+					a_recording.Commands().SetBlendFactor(draw.blendFactor->data());
 				draw.program->Draw(a_recording, desc);
 			}
 

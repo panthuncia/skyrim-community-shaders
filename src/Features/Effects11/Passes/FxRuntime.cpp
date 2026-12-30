@@ -38,15 +38,12 @@
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
 #include <Render/LatchBlock.h>
-#include <Render/PassBuilders.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
 #include <Resources/ExternalTextureResource.h>
 #include <rhi_helpers.h>
 
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <chrono>
 #include <functional>
 #include <map>
@@ -363,45 +360,7 @@ namespace
 	RasterProgram::Desc CopyDesc(rhi::Format a_format) { return CsRasterDesc("Effects11/CopyPS.hlsl", kCopyWords, a_format); }
 	std::string CopyKey(rhi::Format a_format) { return fmt::format("cs|copy|{}", static_cast<int>(a_format)); }
 
-	struct PushWord
-	{
-		enum class Kind : std::uint8_t
-		{
-			Literal,
-			Input,  // heap index of the pass's input number value
-			LatchHandle,
-			LatchOffset,  // the run's region offset plus value
-			Sampler,      // in a plan: its sampler number value. A frame's is a Literal
-		};
-		Kind kind = Kind::Literal;
-		std::uint32_t value = 0;
-	};
-
-	/** @brief Its own pass because it draws Effects11's six-vertex quad, and one texture may fill several slots as one declared use. */
-	struct DrawSpec
-	{
-		std::string name;
-		std::shared_ptr<const RasterProgram> program;
-		Res target;
-		std::uint32_t width = 0;
-		std::uint32_t height = 0;
-		std::vector<Res> inputs;
-		std::vector<PushWord> push;
-		std::uint32_t vertexCount = 3;
-		std::vector<org::OwnedDescriptorBinding> samplers;
-		std::optional<std::array<float, 4>> blendFactor;  // set before the draw when the blend reads it
-
-		std::uint32_t Input(const Res& a_resource)
-		{
-			const auto it = std::ranges::find(inputs, a_resource);
-			if (it != inputs.end())
-				return static_cast<std::uint32_t>(it - inputs.begin());
-			inputs.push_back(a_resource);
-			return static_cast<std::uint32_t>(inputs.size() - 1);
-		}
-	};
-
-	using Step = std::variant<std::shared_ptr<const DrawSpec>, AP::Draw, AP::Dispatch, AP::Copy>;
+	using Step = std::variant<AP::Draw, AP::Dispatch, AP::Copy>;
 
 	struct RegionWrite
 	{
@@ -437,89 +396,6 @@ namespace
 		// ImageSpace's adapted pair when the plan publishes the adaptation into it. Declared, so alive for the session.
 		std::array<const GraphResources::Resource*, 2> adapted{};
 		std::uint32_t fxPasses = 0;
-	};
-
-	struct DrawBindings
-	{
-		org::DeclaredViewToken target;
-		std::vector<org::DeclaredViewToken> inputs;
-	};
-
-	struct DrawFrame
-	{
-		std::shared_ptr<const DrawSpec> spec;
-		std::shared_ptr<const org::LatchBlock> latch;
-		std::uint32_t width = 0, height = 0;
-	};
-
-	class DrawPass final : public org::TypedRenderGraphPass<DrawPass, DrawFrame, DrawBindings>
-	{
-	public:
-		DrawPass(std::shared_ptr<const DrawSpec> a_spec, std::shared_ptr<const org::LatchBlock> a_latch) :
-			spec(std::move(a_spec)), latch(std::move(a_latch)) {}
-
-		DrawBindings Declare(org::PassBuilder& a_builder)
-		{
-			DrawBindings bindings{};
-			bindings.target = a_builder.RenderTarget(spec->target).View();
-			bindings.inputs.reserve(spec->inputs.size());
-			for (const auto& input : spec->inputs)
-				bindings.inputs.push_back(a_builder.ShaderResource(input).View());
-			return bindings;
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const
-		{
-			FrameAnchors::RevisionOf(a_out, spec.get(), spec->program.get(), latch.get());
-		}
-
-		// A chain can be recorded once more for versions that a newer plan made smaller.
-		DrawFrame Prepare(const DrawBindings&, const org::PassPrepareContext& a_context) const
-		{
-			const auto size = spec->target.PreparedSize(a_context);
-			return { spec, latch, (std::min)(spec->width, size.width), (std::min)(spec->height, size.height) };
-		}
-
-		static void Record(const DrawBindings& a_bindings, const DrawFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			const auto& draw = *a_frame.spec;
-			std::array<std::uint32_t, ShaderBindings::kMaxPushWords> words{};
-			// FxServices::LayoutPass refuses a pass that needs more.
-			const auto count = static_cast<std::uint32_t>(draw.push.size());
-			assert(count <= words.size());
-			const auto region = a_frame.latch->At(a_recording.Run());
-			for (std::uint32_t i = 0; i < count; ++i) {
-				const auto& word = draw.push[i];
-				switch (word.kind) {
-				case PushWord::Kind::Literal:
-					words[i] = word.value;
-					break;
-				case PushWord::Kind::Input:
-					words[i] = a_recording.Index(a_bindings.inputs[word.value]);
-					break;
-				case PushWord::Kind::LatchHandle:
-					words[i] = region.srvIndex;
-					break;
-				case PushWord::Kind::LatchOffset:
-					words[i] = static_cast<std::uint32_t>(region.offset) + word.value;
-					break;
-				case PushWord::Kind::Sampler:
-					break;
-				}
-			}
-			if (draw.blendFactor)
-				a_recording.Commands().SetBlendFactor(draw.blendFactor->data());
-			const RasterProgram::Colour colour{ .view = &a_bindings.target, .load = rhi::LoadOp::Load };
-			draw.program->Draw(a_recording, { .colours = { &colour, 1 },
-												.viewport = { .width = a_frame.width, .height = a_frame.height },
-												.constants = { words.data(), count },
-												.vertexCount = draw.vertexCount,
-												.debugName = draw.name.c_str() });
-		}
-
-	private:
-		std::shared_ptr<const DrawSpec> spec;
-		std::shared_ptr<const org::LatchBlock> latch;
 	};
 
 	// The parser's state enums are D3D11's, counted from 0.
@@ -852,55 +728,30 @@ namespace
 
 	constexpr std::uint32_t kDisplaySize = 0;  // as TextureSpec::size
 
-	struct PlanFxDraw
-	{
-		struct Sampler
-		{
-			Fx effect = Fx::Count;  // Count: the linear clamp sampler
-			std::uint32_t slot = 0;
-		};
-
-		std::string label;
-		std::string program;
-		PlanImage target;
-		std::uint32_t size = kDisplaySize;
-		std::vector<PlanImage> inputs;
-		std::vector<Sampler> samplers;
-		std::vector<PushWord> push;
-		std::optional<std::array<float, 4>> blendFactor;
-
-		std::uint32_t Input(const PlanImage& a_image)
-		{
-			inputs.push_back(a_image);
-			return static_cast<std::uint32_t>(inputs.size() - 1);
-		}
-		std::uint32_t AddSampler(Sampler a_sampler)
-		{
-			samplers.push_back(a_sampler);
-			return static_cast<std::uint32_t>(samplers.size() - 1);
-		}
-	};
-
-	/** @brief One entry of a CS draw's push block. */
+	/** @brief One entry of a draw's push block. */
 	struct PlanBind
 	{
 		enum class Kind : std::uint8_t
 		{
+			Unused,
 			Srv,
 			LinearSampler,
+			EffectSampler,  // image's effect and index name its resource slot
 			Latch,
 		};
-		Kind kind = Kind::Srv;
+		Kind kind = Kind::Unused;
 		PlanImage image;
 		std::uint32_t offset = 0;
 	};
 
-	/** @brief A fullscreen draw of CS's own, over the whole target of the version each preparation binds. */
+	/** @brief A fullscreen draw over the whole target of the version each preparation binds. */
 	struct PlanDraw
 	{
 		std::string program;
 		PlanImage target;
 		std::vector<PlanBind> bindings;
+		std::uint32_t vertexCount = 3;
+		std::optional<std::array<float, 4>> blendFactor;
 	};
 
 	struct PlanCopy
@@ -918,7 +769,7 @@ namespace
 	struct PlanStep
 	{
 		std::string name;
-		std::variant<PlanFxDraw, PlanDraw, PlanCopy, PlanCorrection> work;
+		std::variant<PlanDraw, PlanCopy, PlanCorrection> work;
 	};
 
 	/** @brief A .fx pass's program: lowered and compiled on the lane. */
@@ -964,9 +815,7 @@ namespace
 			const PlanImage image{ PlanImage::Kind::Row, Fx::Count, a_row };
 			const auto uses = [&](const auto& a_work) {
 				using Work = std::decay_t<decltype(a_work)>;
-				if constexpr (std::is_same_v<Work, PlanFxDraw>)
-					return a_work.target == image || std::ranges::contains(a_work.inputs, image);
-				else if constexpr (std::is_same_v<Work, PlanDraw>)
+				if constexpr (std::is_same_v<Work, PlanDraw>)
 					return a_work.target == image || std::ranges::contains(a_work.bindings, image, &PlanBind::image);
 				else if constexpr (std::is_same_v<Work, PlanCopy>)
 					return a_work.target == image || a_work.source == image;
@@ -1313,31 +1162,30 @@ namespace
 					Fail(a_fx, fmt::format("technique '{}' pass {}: {}", technique.name, p, layout.error));
 					return false;
 				}
-				PlanFxDraw draw;
-				draw.label = fmt::format("Effects11::{} {} pass {}", e.name, technique.name, p);
+				// FxLower.h's quad, not the triangle: a preset's vertex shader may compute with its corners.
+				PlanDraw draw{ .target = target, .vertexCount = FxServices::kQuadVertexCount };
 				draw.program = fmt::format("fx|{}|{}|{}|{}|{}{}", e.name, a_technique, p, static_cast<int>(format), state.Key(), indexKey);
 				Request(draw.program, [&] { return FxPassProgram{ a_fx, a_technique, p, format, state }; });
-				draw.target = target;
-				draw.size = spec.size;
 				if (state.ReadsFactor())
 					draw.blendFactor = state.blendFactor;
 				const std::uint32_t region = Region(e.lowered.valuesSize);
 				plan.writes.push_back({ .kind = RegionWrite::Kind::FxValues, .effect = a_fx, .offset = region, .size = spec.size });
-				draw.push.assign(layout.pushWords, PushWord{});
-				draw.push[0] = { PushWord::Kind::LatchHandle, 0 };
-				draw.push[1] = { PushWord::Kind::LatchOffset, region };
+				// The values' entry fills the block's two header words, and every other entry one.
+				draw.bindings.resize(layout.pushWords - FxServices::kPushHeaderWords + 1);
+				const auto entry = [&](std::uint32_t a_word) -> PlanBind& { return draw.bindings[a_word - FxServices::kPushHeaderWords + 1]; };
+				draw.bindings[0] = { PlanBind::Kind::Latch, {}, region };
 				if (layout.shared) {
-					draw.push[FxServices::kUnusedTextureWord] = { PushWord::Kind::Input, draw.Input(Black()) };
-					draw.push[FxServices::kUnusedSamplerWord] = { PushWord::Kind::Sampler, draw.AddSampler({}) };
+					entry(FxServices::kUnusedTextureWord) = { PlanBind::Kind::Srv, Black() };
+					entry(FxServices::kUnusedSamplerWord) = { PlanBind::Kind::LinearSampler };
 				}
 				for (std::size_t i = 0; i < e.lowered.resources.size(); ++i) {
 					const auto word = layout.words[i];
 					if (layout.shared && (word == FxServices::kUnusedTextureWord || word == FxServices::kUnusedSamplerWord))
 						continue;
 					if (e.lowered.resources[i].kind == FxServices::ResourceSlot::Kind::Sampler)
-						draw.push[word] = { PushWord::Kind::Sampler, draw.AddSampler({ a_fx, static_cast<std::uint32_t>(i) }) };
+						entry(word) = { PlanBind::Kind::EffectSampler, { PlanImage::Kind::None, a_fx, static_cast<std::uint32_t>(i) } };
 					else
-						draw.push[word] = { PushWord::Kind::Input, draw.Input(Resolve(a_fx, i, a_names, a_color, target)) };
+						entry(word) = { PlanBind::Kind::Srv, Resolve(a_fx, i, a_names, a_color, target) };
 				}
 				++plan.fxPasses;
 				AddStep(fmt::format("{}.{}.p{}", e.name, technique.name, p), std::move(draw));
@@ -1774,37 +1622,20 @@ struct FxRuntime::Impl
 			frame->stepNames.push_back(a_name);
 		};
 		for (const auto& step : plan.steps) {
-			if (const auto* fx = std::get_if<PlanFxDraw>(&step.work)) {
-				auto draw = std::make_shared<DrawSpec>();
-				draw->name = fx->label;
-				draw->program = plan.raster.at(fx->program);
-				draw->target = texture(fx->target);
-				draw->width = width(fx->size);
-				draw->height = height(fx->size);
-				draw->vertexCount = FxServices::kQuadVertexCount;
-				draw->blendFactor = fx->blendFactor;
-				draw->push = fx->push;
-				for (auto& word : draw->push) {
-					if (word.kind == PushWord::Kind::Input) {
-						const auto& image = fx->inputs[word.value];
-						if (image.kind == PlanImage::Kind::Null)
-							word = { PushWord::Kind::Literal, DCLF::GpuTextures::Get().NullIndex(static_cast<org::runtime::NullViewKind>(image.index)) };
-						else
-							word.value = draw->Input(texture(image));
-					} else if (word.kind == PushWord::Kind::Sampler) {
-						const auto& planned = fx->samplers[word.value];
-						const auto& sampler = planned.effect == Fx::Count ? linearSampler : a_key.observed.loaded[static_cast<std::size_t>(planned.effect)]->samplers[planned.slot];
-						draw->samplers.push_back(sampler);
-						word = { PushWord::Kind::Literal, sampler.Index() };
-					}
-				}
-				add(step.name, std::shared_ptr<const DrawSpec>(std::move(draw)));
-			} else if (const auto* quad = std::get_if<PlanDraw>(&step.work)) {
-				AP::Draw draw{ .name = step.name, .program = plan.raster.at(quad->program), .target = texture(quad->target) };
+			if (const auto* quad = std::get_if<PlanDraw>(&step.work)) {
+				AP::Draw draw{ .name = step.name, .program = plan.raster.at(quad->program), .target = texture(quad->target), .vertexCount = quad->vertexCount, .blendFactor = quad->blendFactor };
 				for (const auto& bind : quad->bindings)
 					switch (bind.kind) {
+					case PlanBind::Kind::Unused:
+						draw.bindings.push_back(AP::Bind::Unused());
+						break;
 					case PlanBind::Kind::Srv:
-						draw.bindings.push_back(AP::Bind::Srv(texture(bind.image)));
+						draw.bindings.push_back(bind.image.kind == PlanImage::Kind::Null ?
+													AP::Bind::Handle(DCLF::GpuTextures::Get().NullIndex(static_cast<org::runtime::NullViewKind>(bind.image.index))) :
+													AP::Bind::Srv(texture(bind.image)));
+						break;
+					case PlanBind::Kind::EffectSampler:
+						draw.bindings.push_back(AP::Bind::Handle(a_key.observed.loaded[static_cast<std::size_t>(bind.image.effect)]->samplers[bind.image.index].Index()));
 						break;
 					case PlanBind::Kind::LinearSampler:
 						draw.bindings.push_back(AP::Bind::Handle(linearSampler.Index()));
@@ -1840,15 +1671,9 @@ struct FxRuntime::Impl
 			const auto name = fmt::format("{:03}.{}", i, a_frame->stepNames[i]);
 			std::visit(
 				[&](const auto& a_step) {
-					using T = std::decay_t<decltype(a_step)>;
-					if constexpr (std::is_same_v<T, std::shared_ptr<const DrawSpec>>) {
-						builder.Add(name, FrameAnchors::PassKind::Render,
-							[a_step, latch]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<DrawPass>(a_step, latch); });
-					} else {
-						auto step = a_step;
-						step.name = name;
-						builder.Add(std::move(step));
-					}
+					auto step = a_step;
+					step.name = name;
+					builder.Add(std::move(step));
 				},
 				a_frame->steps[i]);
 		}

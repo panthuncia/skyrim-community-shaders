@@ -162,6 +162,9 @@ namespace RenderGraph::AnchorPasses
 		std::uint32_t argumentsOffset = 0;
 		// Read through the Bind::Table entry of bindings (see Dispatch::table).
 		std::vector<Bind> table;
+		// Another count than the fullscreen triangle's is for a draw with no gate and no arguments.
+		std::uint32_t vertexCount = 3;
+		std::optional<std::array<float, 4>> blendFactor;  // for a blend state that reads it
 	};
 
 	struct Dispatch
