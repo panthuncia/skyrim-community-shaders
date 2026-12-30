@@ -51,8 +51,6 @@ namespace SceneRenderer::Draws
 		// MainLayout's, drawn by the CPU pipeline.
 		std::uint32_t forwardCapacity = 0;
 		std::uint32_t refractionCapacity = 0;
-		// Bucket by bucket in draw order. A later epoch sharing this shape draws them.
-		std::array<std::vector<DeferredCall>, kDeferredRanges> deferred;
 		std::uint32_t sequenceDraws = 0, sequenceDecals = 0;
 		std::uint32_t width = 0, height = 0;     // the main pass viewport
 		float minDepth = 0.0f, maxDepth = 1.0f;  // the engine uses [0, 0.999998]
@@ -74,25 +72,24 @@ namespace SceneRenderer::Draws
 			rhi::PipelineHandle foliageIds{};
 			bool operator==(const ZCall&) const = default;
 		};
-		std::vector<ZCall> zCalls;
 		LatchedList latched;
 		MainLatchLayout latchLayout;
-		// BuildDraws' bucket tables. They are part of the shape, because a pipeline that starts to draw can change them alone and the
-		// latch's copies are written once per shape. A draw whose pipeline has no bucket is dropped.
-		std::shared_ptr<const ZBucketPlan> zPlan;
-		std::shared_ptr<const PlainBucketPlan> plainPlan;
+		// The bucket draws and BuildDraws' bucket tables. The tables are part of the shape, because a pipeline that starts to draw can change
+		// them alone and the latch's copies are written once per shape. A draw whose pipeline has no bucket is dropped.
+		std::shared_ptr<const ZBucketPlan> zPlan;          // empty in the colour segment
+		std::shared_ptr<const PlainBucketPlan> plainPlan;  // null in the depth segment
 
 		/** @brief A member added above must be added here (ShapeFields.h). */
 		auto Fields() const
 		{
 			using enum FieldUse;
-			const auto& [terrainCapacity_, forwardCapacity_, refractionCapacity_, deferred_, sequenceDraws_, sequenceDecals_, width_, height_, minDepth_,
-				maxDepth_, resourceHeap_, samplerHeap_, indirect_, families_, latch_, zCalls_, latched_, latchLayout_, zPlan_, plainPlan_] = *this;
+			const auto& [terrainCapacity_, forwardCapacity_, refractionCapacity_, sequenceDraws_, sequenceDecals_, width_, height_, minDepth_,
+				maxDepth_, resourceHeap_, samplerHeap_, indirect_, families_, latch_, latched_, latchLayout_, zPlan_, plainPlan_] = *this;
 			return std::make_tuple(FieldOf("latch", latch_), FieldOf("sequenceDraws", sequenceDraws_), FieldOf("sequenceDecals", sequenceDecals_),
 				FieldOf("terrainCapacity", terrainCapacity_), FieldOf("forwardCapacity", forwardCapacity_), FieldOf("refractionCapacity", refractionCapacity_),
 				FieldOf("width", width_), FieldOf("height", height_), FieldOf("minDepth", minDepth_), FieldOf("maxDepth", maxDepth_),
-				FieldOf("resourceHeap", resourceHeap_), FieldOf("samplerHeap", samplerHeap_), FieldOf("deferred", deferred_),
-				FieldOf("zCalls", zCalls_), FieldOf("latched", latched_), FieldOf("indirect", indirect_), FieldOf<Contents>("families", families_),
+				FieldOf("resourceHeap", resourceHeap_), FieldOf("samplerHeap", samplerHeap_),
+				FieldOf("latched", latched_), FieldOf("indirect", indirect_), FieldOf<Contents>("families", families_),
 				FieldOf<Contents>("zPlan", zPlan_), FieldOf<Contents>("plainPlan", plainPlan_), FieldOf<Implied>("latchLayout", latchLayout_));
 		}
 		/** @brief Whether a recording and latch tables made for o serve this frame. */
@@ -133,7 +130,6 @@ namespace SceneRenderer::Draws
 	};
 	constexpr std::uint32_t kDecalSortConstantWords = sizeof(DecalSortConstants) / 4;
 	constexpr std::uint32_t kDecalSortGroup = 64;  // must match DecalSortCS.hlsl
-	inline bool DeferredRangeDrawn(const PassFrame& a_frame, std::uint32_t a_range) { return a_range < kDeferredRanges && !a_frame.deferred[a_range].empty(); }
 
 	struct IndexPool;
 }

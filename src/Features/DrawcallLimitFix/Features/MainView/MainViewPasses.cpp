@@ -105,7 +105,7 @@ namespace SceneRenderer::Draws
 			// Near terrain twins draw with Terrain Blending's depth offset, as its depth hook does (OFFSET_DEPTH).
 			bool terrainNear = false;
 			const auto writesIds = [&](const PassFrame::ZCall& a_call) { return a_pass.prepared.ids && a_call.foliageIds.valid(); };
-			for (const auto& call : frame.zCalls) {
+			for (const auto& call : frame.zPlan->calls) {
 				if (writesIds(call))
 					continue;
 				drawCall(call, call.pipeline, call.terrainNear);
@@ -126,7 +126,7 @@ namespace SceneRenderer::Draws
 				idBegin.colors = { &ids, 1u };
 				idBegin.debugName = "DCLF IDs";
 				a_pass.BeginDraws(idBegin);
-				for (const auto& call : frame.zCalls)
+				for (const auto& call : frame.zPlan->calls)
 					if (writesIds(call))
 						drawCall(call, call.foliageIds, false);
 				a_pass.DrawFamilies(true, familyPass);
@@ -141,7 +141,7 @@ namespace SceneRenderer::Draws
 				terrainBegin.debugName = "DCLF terrain depth";
 				a_pass.BeginDraws(terrainBegin);
 				a_pass.BindPool();
-				for (const auto& call : frame.zCalls)
+				for (const auto& call : frame.zPlan->calls)
 					if (call.terrainNear)
 						drawCall(call, call.pipeline, false);
 				commands.EndPass();

@@ -329,50 +329,6 @@ namespace SceneRenderer
 			if (const std::size_t bytes = LatchedBytes(a_copies))
 				SceneBufferSet::Require(a_build, a_latch, static_cast<std::uint32_t>(bytes), 0);
 		}
-
-		MainShapeInputs MainShapeInputsOf(const MainLayout& a_layout, bool a_depthOnly)
-		{
-			MainShapeInputs in;
-			in.depthOnly = a_depthOnly;
-			in.sequenceDraws = a_layout.sequenceDraws;
-			in.sequenceDecals = a_layout.sequenceDecals;
-			in.terrainCapacity = a_layout.terrainCapacity;
-			in.forwardCapacity = a_layout.forwardCapacity;
-			in.refractionCapacity = a_layout.refractionCapacity;
-			return in;
-		}
-
-		std::shared_ptr<PassFrame> MakeMainShape(const MainShapeInputs& a_in)
-		{
-			auto frame = std::make_shared<PassFrame>();
-			frame->sequenceDraws = a_in.sequenceDraws;
-			frame->sequenceDecals = a_in.sequenceDecals;
-			// From slot capacities, not the tables: a later publication under the same revision may hold more draws than these. The depth segment
-			// uses plain bucketed draws instead.
-			if (!a_in.depthOnly) {
-				frame->plainPlan = a_in.plainPlan;
-				frame->terrainCapacity = a_in.terrainCapacity;
-				frame->forwardCapacity = a_in.forwardCapacity;
-				frame->refractionCapacity = a_in.refractionCapacity;
-				if (a_in.plainPlan)
-					frame->deferred = a_in.plainPlan->deferred;
-			}
-			frame->width = a_in.viewport.width;
-			frame->height = a_in.viewport.height;
-			frame->minDepth = a_in.viewport.minDepth;
-			frame->maxDepth = a_in.viewport.maxDepth;
-			frame->resourceHeap = a_in.resourceHeap;
-			frame->samplerHeap = a_in.samplerHeap;
-			frame->indirect = a_in.indirect;
-			frame->families = a_in.families;
-			frame->latch = a_in.latch;
-			frame->latchLayout = a_in.latchLayout;
-			frame->zCalls = a_in.zCalls;
-			frame->zPlan = a_in.zPlan;
-			frame->latched = a_in.latched;
-			return frame;
-		}
-
 	}
 
 	namespace
@@ -750,7 +706,6 @@ namespace SceneRenderer
 	{
 		const auto& inputs = producer.inputs;
 		const auto& handles = producer.latchHandles;
-		const rhi::DescriptorHeapHandle resourceHeap = inputs.resourceHeap, samplerHeap = inputs.samplerHeap;
 		std::array<std::shared_ptr<const FamilyPipelines>, Extensions::kDrawFamilies> families{};
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d)
 			if (a_make.familyOn[d])
@@ -761,22 +716,33 @@ namespace SceneRenderer
 			// No commit has captured this segment's viewport and frame blocks yet.
 			if (!inputs.mainKnown[shape] || !a_make.indirect.valid)
 				continue;
-			const bool depthOnly = shape == kDepthShape;
-			auto in = MainShapeInputsOf(a_layout, depthOnly);
-			in.latch = a_sealed.Latch(handles.main);
-			in.latchLayout = producer.latches.main;
-			in.viewport = inputs.viewport[shape];
-			in.resourceHeap = resourceHeap;
-			in.samplerHeap = samplerHeap;
-			in.indirect = a_make.indirect;
-			in.families = families;
-			in.zCalls = a_make.zPlans[shape].calls;
-			in.zPlan = std::make_shared<const ZBucketPlan>(std::move(a_make.zPlans[shape]));
-			in.plainPlan = a_make.plainPlan;
-			in.latched.copies = std::move(a_make.mainLatched[shape]);
-			if (!in.latched.copies.empty())
-				in.latched.latch = a_sealed.Latch(handles.mainLatched[shape]);
-			mainShape = MakeMainShape(in);
+			auto frame = std::make_shared<PassFrame>();
+			frame->sequenceDraws = a_layout.sequenceDraws;
+			frame->sequenceDecals = a_layout.sequenceDecals;
+			// From slot capacities, not the tables: a later publication under the same revision may hold more draws than these. The depth segment
+			// uses plain bucketed draws instead.
+			if (shape == kColourShape) {
+				frame->plainPlan = a_make.plainPlan;
+				frame->terrainCapacity = a_layout.terrainCapacity;
+				frame->forwardCapacity = a_layout.forwardCapacity;
+				frame->refractionCapacity = a_layout.refractionCapacity;
+			}
+			const auto& viewport = inputs.viewport[shape];
+			frame->width = viewport.width;
+			frame->height = viewport.height;
+			frame->minDepth = viewport.minDepth;
+			frame->maxDepth = viewport.maxDepth;
+			frame->resourceHeap = inputs.resourceHeap;
+			frame->samplerHeap = inputs.samplerHeap;
+			frame->indirect = a_make.indirect;
+			frame->families = families;
+			frame->latch = a_sealed.Latch(handles.main);
+			frame->latchLayout = producer.latches.main;
+			frame->zPlan = std::make_shared<const ZBucketPlan>(std::move(a_make.zPlans[shape]));
+			frame->latched.copies = std::move(a_make.mainLatched[shape]);
+			if (!frame->latched.copies.empty())
+				frame->latched.latch = a_sealed.Latch(handles.mainLatched[shape]);
+			mainShape = std::move(frame);
 		}
 	}
 
