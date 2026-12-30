@@ -12,8 +12,7 @@
 // LightingConstants.h, BindlessObject.
 struct DCLFObjectRecord
 {
-	// Light Limit Fix's room index, and the alpha test reference, which an engine draw takes from constant buffers (b3 and b11). Only read
-	// with DCLF_BINDLESS_DRAW.
+	// Light Limit Fix's room index, and the alpha test reference, which an engine draw takes from constant buffers (b3 and b11).
 	int RoomIndex;
 	uint DCLFRecordFlags;  // kDCLFRecord* bits, by the kind of draw
 	float AlphaTestRef;
@@ -37,7 +36,7 @@ struct DCLFShadingRow
 {
 	float4 MaterialData;
 	float4 EmitColor;  // emissive in xyz, the per-object w of SSRParams in w
-	// Advanced Skin's SkinPerGeometry (b7): the owning actor's wetness, zero for everything else. Only read with DCLF_BINDLESS_DRAW.
+	// Advanced Skin's SkinPerGeometry (b7): the owning actor's wetness, zero for everything else.
 	float4 SkinPerGeometry;
 	uint DCLFShadingWritten;  // the CPU's (which components the pass writes)
 	uint SkinMaterial;        // Advanced Skin's material table row (Skin.hlsli), 0 for the disabled profile

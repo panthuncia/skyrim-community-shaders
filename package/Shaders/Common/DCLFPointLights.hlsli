@@ -5,7 +5,7 @@
 // So DCLF latches the frame's point lights into one table at PS b3 (FrameRecords.cpp, Api::PointLight), and each draw picks as the
 // engine's light selection (AE 107784) does: the shadow lights in its shadow mask, then the plain lights whose sphere meets its bound,
 // at most seven, in the table's order. Requires Common/DCLFObjects.hlsli.
-#if defined(DCLF_BINDLESS_DRAW)
+#if defined(DCLF_BINDLESS)
 
 // The CPU's table size (GpuLayouts.h, kPointLightTableLights).
 #	if !defined(DCLF_POINT_LIGHT_TABLE_LIGHTS)
@@ -79,5 +79,5 @@ uint DCLFPointLightIndex(DCLFPointLightSelection a_selection, uint a_light)
 	return (word >> ((a_light & 3) * 8)) & 0xFFu;
 }
 
-#endif  // DCLF_BINDLESS_DRAW
+#endif  // DCLF_BINDLESS
 #endif  // __DCLF_POINT_LIGHTS_DEPENDENCY_HLSL__

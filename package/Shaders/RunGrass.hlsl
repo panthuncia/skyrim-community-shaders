@@ -12,7 +12,6 @@
 #define DCLF_PULLED_ROWS
 // A family's push data is its own (below), not DCLFObjects.hlsli's, which Light Limit Fix's header would include.
 #undef DCLF_BINDLESS
-#undef DCLF_BINDLESS_DRAW
 #if defined(RENDER_DEPTH)
 #	define DCLF_GRASS_IDS
 // Texture feedback would report fragments that end up hidden, because this stage tests depth after its alpha test.

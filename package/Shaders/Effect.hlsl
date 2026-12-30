@@ -1376,7 +1376,7 @@ PS_OUTPUT main(PS_INPUT input)
 		return psout;
 	}
 #		endif
-#	elif defined(DCLF_BINDLESS_DRAW)
+#	elif defined(DCLF_BINDLESS)
 	// This draw's depth pass runs this same shader, so the alpha test is here. The reference is 0 without one.
 	if (alpha - AlphaTestRefRS < 0) {
 		discard;

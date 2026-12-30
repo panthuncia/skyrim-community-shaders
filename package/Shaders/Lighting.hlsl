@@ -35,7 +35,7 @@ uint PixelDescriptor()
 #endif
 }
 
-#if defined(DCLF_BINDLESS_DRAW)
+#if defined(DCLF_BINDLESS)
 // The draw's shadow lights (LightLimitFix.hlsli's ShadowBitMaskOf), which BuildDrawsCS selects by the bound alone. The engine gives them only
 // to a pass that may have deferred shadows (AE 107784's flag, AE 106516). A pass without its static bits drops them here, or a blended
 // object would take each light unshadowed.
@@ -991,13 +991,8 @@ cbuffer DCLFFrameLighting : register(b13)
 	float3 DirLightColor : packoffset(c1);
 	row_major float3x4 DirectionalAmbient : packoffset(c2);
 	float4 AmbientSpecularTintAndFresnelPower : packoffset(c5);  // Fresnel power in z, color in xyz
-	// LodFadeFrame: what BSFadeNode::OnVisible's fade value and GetRenderPasses' fade read.
-	float4 DCLFLodFadeEye : packoffset(c6);          // the main camera's world position, its lodAdjust in w
-	float4 DCLFLodFadeThresholds : packoffset(c7);   // specular start and end, envmap start and end
-	float4 DCLFLodFadeMetric : packoffset(c8);       // metric scale, default scale, the override metric, 1 when overridden
-	float4 DCLFLodFadeDivisors[4] : packoffset(c9);  // per LOD type
-	float4 DCLFLodFadeState : packoffset(c13);       // x: 1 when the engine updates the metric at all (else the property's fades stand)
-	uint4 DCLFViewBits : packoffset(c14);            // x: the view's bits (FrameSlots.h, kViewBitsPixelFrameOffset); 0 for the main view
+	// c6 to c13 are PixelRowsCS's (DCLFLodFadeFrameData).
+	uint4 DCLFViewBits : packoffset(c14);  // x: the view's bits (FrameSlots.h, kViewBitsPixelFrameOffset); 0 for the main view
 	// ProjectedUVParams3 (LightingConstants.h, ExtrasFrame): the two tilings, 0, the projected-normals switch.
 	float4 DCLFExtrasProjectedGlobals : packoffset(c16);
 };
@@ -1016,6 +1011,7 @@ static float DCLFSSRSpecular;
 static float4 ProjectedUVParams;
 static float4 ProjectedUVParams2;
 static float4 ProjectedUVParams3;
+static float AlphaTestRefRS;  // DCLFPixelObjectStatics
 #		else
 static const DCLFPixelObjectRow DCLFPixelRow = DCLF_PIXEL_ROW;
 static float4 MaterialData = DCLFPixelMaterialData(DCLFPixelRow);
@@ -1024,21 +1020,13 @@ static float DCLFSSRSpecular = DCLFPixelRow.EmitColorSSR.w;
 static float4 ProjectedUVParams = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 4];
 static float4 ProjectedUVParams2 = DCLFExtras[DCLFObjects[DCLFObjectIndex].DCLFExtraOffset + 5];
 static float4 ProjectedUVParams3 = DCLFExtrasProjectedGlobals;
+static const float AlphaTestRefRS = DCLFPixelRow.AlphaTestRef;
 #		endif
 #		define DCLF_SSR_SPECULAR DCLFSSRSpecular
 #	else
 #		define DCLF_SSR_SPECULAR SSRParams.w
-#	endif  // DCLF_BINDLESS
-
-#	if defined(DCLF_BINDLESS_DRAW)
-#		if defined(DCLF_PULLED)
-static float AlphaTestRefRS;  // DCLFPixelObjectStatics
-#		else
-static const float AlphaTestRefRS = DCLFPixelRow.AlphaTestRef;
-#		endif
-#	else
 static float AlphaTestRefRS = LightingDraw.AlphaTestRefRS;
-#	endif  // DCLF_BINDLESS_DRAW
+#	endif  // DCLF_BINDLESS
 
 float GetSoftLightMultiplier(float angle)
 {
@@ -1312,7 +1300,7 @@ uint2 DCLFMeshHeightBounds()
 #		include "LightLimitFix/LightLimitFix.hlsli"
 #	endif
 
-#	if defined(DCLF_BINDLESS_DRAW) && !defined(LIGHT_LIMIT_FIX) && !defined(LOD) && !defined(DCLF_DEPTH_ONLY)
+#	if defined(DCLF_BINDLESS) && !defined(LIGHT_LIMIT_FIX) && !defined(LOD) && !defined(DCLF_DEPTH_ONLY)
 // The point lights come from the frame's table, not the pipeline's PerGeometry.
 #		define DCLF_POINT_LIGHTS
 #		include "Common/DCLFPointLights.hlsli"
@@ -1535,7 +1523,7 @@ WetnessEffects::WallRainState EvaluateWallRain(PS_INPUT input, float3 vertexNorm
 // DCLF's colour builds test EQUAL against its Z-prepass and write no depth. Without the attribute a stage that may write memory (texture
 // streaming's feedback) is tested after shading. A pipeline that writes depth and may drop fragments (DCLF_LATE_DEPTH) keeps the late test,
 // or a dropped fragment would write depth.
-#	if defined(DCLF_ORG) && !defined(DCLF_DEPTH_ONLY) && !defined(DCLF_LATE_DEPTH)
+#	if defined(DCLF_BINDLESS) && !defined(DCLF_DEPTH_ONLY) && !defined(DCLF_LATE_DEPTH)
 #		define DCLF_EARLY_DEPTH 1
 #	else
 #		define DCLF_EARLY_DEPTH 0

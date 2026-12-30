@@ -102,7 +102,6 @@ choose. All but the first are the scene renderer's (`src/SceneRenderer/Gpu/Pipel
 | ---------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `CS_ORG_BINDLESS`      | every graph program (`ProgramService.cpp`)                    | Resources come from handles in the push block. The engine draw families use these.       |
 | `DCLF_BINDLESS`        | every scene pipeline                                          | Per-object values come from the scene's rows, by the draw's object index.                |
-| `DCLF_BINDLESS_DRAW`   | with `DCLF_BINDLESS`                                          | Room index, alpha reference and such come from the object's record, not from b3 and b11. |
 | `DCLF_PULLED`          | plain indirect draws                                          | The vertex stage fetches the draw's words, indices and vertices itself.                  |
 | `DCLF_PULLED_ROWS`     | pulled Lighting and the feature families                      | The material and pipeline constants are read from the draw's rows.                       |
 | `DCLF_PULLED_VERTICES` | unpulled vertex stages (the CPU pipeline's pushed draws)      | The vertex stage fetches its vertices through the draw's push data.                      |
