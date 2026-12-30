@@ -1077,7 +1077,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, const StepInput& a_input)
 	{
-		auto& state = IS();
 		auto& chain = Chain();
 		const auto segment = Frame::SegmentId::Ui;
 		auto key = a_key;
@@ -1117,26 +1116,13 @@ namespace RenderGraph::Engine::ImageSpace
 				QueueThrough();
 		}
 		const auto what = [&] { return fmt::format("post step {} (variant {:#x}, {})", kEffects[a_effect].effectName, key.variant, ChainGroupName(a_group)); };
-		const auto find = chain.group.Find(key);
-		// Behind: such as new luminance levels.
-		if (!chain.group.Draws(find, segment, what, "in the world post chain"))
+		// The description at Begin has the group on, or the build was made for a key without it.
+		const auto find = chain.group.Take(key, segment, what, "in the world post chain", [&] { return ChainGroupsOn(PostChain::Current())[a_group]; });
+		if (!find)
 			return false;
-		const auto entry = find.at.entry;
-		const auto& part = find.Part();
-		auto& client = state.post[static_cast<std::size_t>(chain.group.PartOf(find.at.part))];
-		if (!RowOn(segment, part.RowOf(entry))) {
-			// The description at Begin has the group on, so the build was made for a key without it: lag. Else a mismatch.
-			if (ChainGroupsOn(PostChain::Current())[a_group])
-				Frame::Driver::NoteStepLag(segment, client.id, what());
-			else
-				Frame::Driver::NoteTapError(Frame::Driver::TapError::NotInDescription, segment,
-					fmt::format("{} is drawn, and the frame's description at Begin has its group off", what()));
-			return false;
-		}
-		if (!part.Made(entry)) {
-			Frame::Driver::NoteStepLag(segment, client.id, what());
-			return false;
-		}
+		const auto entry = find->at.entry;
+		const auto& part = find->Part();
+		auto& client = chain.group.ClientOf(*find);
 		// The save screenshot copies the final target, so a routed image has to go there first.
 		const bool saveShot = key.scope == WorldScope::Screenshot;
 		if (saveShot)
@@ -1156,24 +1142,18 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void TakeLensFlareStep(std::size_t a_effect, const StepInput& a_input)
 	{
-		auto& state = IS();
 		auto& chain = Chain();
 		const auto id = kEffects[a_effect].id;
 		constexpr auto segment = Frame::SegmentId::Ui;
 		const StepKey key{ WorldScope::LensFlare, id, id == Effects::ISLensFlareVisibility ? chain.lensVisibilityChannel : std::uint16_t{ 0 } };
 		const auto what = [&] { return fmt::format("lens flare step {}", kEffects[a_effect].effectName); };
-		const auto find = chain.group.Find(key);
-		// Behind: such as a new size.
-		if (!chain.group.Draws(find, segment, what, "in the world post chain"))
+		// The group is always on.
+		const auto find = chain.group.Take(key, segment, what, "in the world post chain", [] { return true; });
+		if (!find)
 			return;
-		const auto entry = find.at.entry;
-		const auto& part = find.Part();
-		auto& client = state.post[static_cast<std::size_t>(chain.group.PartOf(find.at.part))];
-		// The group is always on: a build without its row or pass lags.
-		if (!RowOn(segment, part.RowOf(entry)) || !part.Made(entry) || !part.SpecOf(entry)) {
-			Frame::Driver::NoteStepLag(segment, client.id, what());
-			return;
-		}
+		const auto entry = find->at.entry;
+		const auto& part = find->Part();
+		auto& client = chain.group.ClientOf(*find);
 		if (id == Effects::ISLensFlareVisibility)
 			StageStep(client, entry, part.SpecOf(entry), a_effect, a_input);
 		else

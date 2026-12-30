@@ -168,12 +168,6 @@ namespace RenderGraph::Engine::ImageSpace
 		return (rows[a_row / 64] >> (a_row % 64) & 1u) != 0;
 	}
 
-	Frame::SegmentId StageOf(std::string_view a_id, Frame::SegmentId a_fallback)
-	{
-		const auto place = FrameAnchors::Place(a_id);
-		return place.stage < static_cast<std::uint32_t>(Frame::SegmentId::Count) ? static_cast<Frame::SegmentId>(place.stage) : a_fallback;
-	}
-
 	FrameAnchors::ClientDesc PartClientDesc(std::size_t a_part, std::vector<FrameAnchors::PassDesc> a_passes)
 	{
 		const auto& client = IS().post[a_part];

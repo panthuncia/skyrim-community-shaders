@@ -297,7 +297,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void StageMenuKey(const StepKey& a_key, bool a_known, std::size_t a_effect, const StepInput& a_input)
 	{
-		auto& state = IS();
 		auto& menu = Menu();
 		if (a_known && a_key == FrozenKey()) {
 			// In a capture frame the post stage left the final image in the final target. Nothing to draw.
@@ -320,7 +319,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return;
 		}
 		const bool isTint = find.at.part == kTintPart;
-		auto& client = state.post[static_cast<std::size_t>(menu.group.PartOf(find.at.part))];
+		auto& client = menu.group.ClientOf(find);
 		if (!find.place.InStage()) {
 			Frame::Driver::NoteTapError(Frame::Driver::TapError::NotDeclared, isTint ? Frame::SegmentId::Count : Frame::SegmentId::Ui,
 				fmt::format("{} (variant {:#x}) of {} came while no open stage holds the client; it draws nothing", kEffects[a_effect].effectName, a_key.variant, client.id));

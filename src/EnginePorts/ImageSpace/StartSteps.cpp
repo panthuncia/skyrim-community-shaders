@@ -144,18 +144,14 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto id = a_key.effect;
 		const auto effect = NativePost::EffectIndex(id);
 		constexpr auto segment = Frame::SegmentId::PreDepth;
-		auto& client = IS().post[static_cast<std::size_t>(PostPart::Start)];
 		const auto what = [&] { return fmt::format("water step {} (variant {:#x})", kEffects[effect].effectName, a_key.variant); };
-		const auto find = group.Find(a_key);
-		if (!group.Draws(find, segment, what, "in the water effects"))
+		// Every row is on.
+		const auto find = group.Take(a_key, segment, what, "in the water effects", [] { return true; });
+		if (!find)
 			return StartOutcome::Waits;
-		const auto entry = find.at.entry;
-		const auto& part = find.Part();
-		// Every row is on, so a build without its row or pass lags.
-		if (!RowOn(segment, part.RowOf(entry)) || !part.Made(entry)) {
-			Frame::Driver::NoteStepLag(segment, client.id, what());
-			return StartOutcome::Waits;
-		}
+		const auto entry = find->at.entry;
+		const auto& part = find->Part();
+		auto& client = group.ClientOf(*find);
 		StageStep(client, entry, part.SpecOf(entry), effect, a_input);
 		auto& pending = client.batch.back();
 		if (id == E::ISWaterDisplacementWadingRipple || id == E::ISUnderwaterMask) {

@@ -519,29 +519,13 @@ namespace RenderGraph::Engine::ImageSpace
 		auto& world = World();
 		const auto parity = static_cast<std::uint16_t>(Frame::Driver::Current().parity);
 		const auto what = [&] { return fmt::format("world step {} (variant {:#x})", kEffects[a_effect].effectName, a_key.variant); };
-		const auto find = world.group.Find(a_key);
-		if (!world.group.Draws(find, Frame::SegmentId::Deferred, what, "in a RenderWorld scope"))
+		const auto find = world.group.Take(a_key, Frame::SegmentId::Deferred, what, "in a RenderWorld scope", [&] {
+			// A step turned on after Begin counts as described: the first world frame sets the composite's state late.
+			return a_key.scope == WorldScope::WaterBlend || WorldStepOn(a_key, world.described, parity, false) || WorldStepOn(a_key, PostChain::ReadWorld(), parity, false);
+		});
+		if (!find)
 			return false;
-		const auto entry = find.at.entry;
-		const auto& part = find.Part();
-		auto& client = IS().post[static_cast<std::size_t>(world.group.PartOf(find.at.part))];
-		// Under water the water blend is in the sun stage.
-		const auto segment = StageOf(client.id, Frame::SegmentId::Deferred);
-		if (!RowOn(segment, part.RowOf(entry))) {
-			// The description at Begin has it on, so the build was made for a key without it: lag. So is a step turned on after Begin (the first
-			// world frame sets the composite's state late). Else a mismatch.
-			if (a_key.scope == WorldScope::WaterBlend || WorldStepOn(a_key, world.described, parity, false) || WorldStepOn(a_key, PostChain::ReadWorld(), parity, false))
-				Frame::Driver::NoteStepLag(segment, client.id, what());
-			else
-				Frame::Driver::NoteTapError(Frame::Driver::TapError::NotInDescription, segment,
-					fmt::format("{} is drawn, and the scopes' state the frame's description read at Begin has it off", what()));
-			return false;
-		}
-		if (!part.Made(entry)) {
-			Frame::Driver::NoteStepLag(segment, client.id, what());
-			return false;
-		}
-		StageStep(client, entry, part.SpecOf(entry), a_effect, a_input);
+		StageStep(world.group.ClientOf(*find), find->at.entry, find->Part().SpecOf(find->at.entry), a_effect, a_input);
 		return true;
 	}
 }

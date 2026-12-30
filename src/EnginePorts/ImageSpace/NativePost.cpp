@@ -1068,7 +1068,7 @@ namespace RenderGraph::Engine::ImageSpace
 				RaiseShape("ImageSpace: the HDR effect's luminance chain changed");
 			const auto levels = HeldLevels();
 			if (levels == 0) {
-				Frame::Driver::NoteStepLag(Frame::SegmentId::Ui, IS().post[static_cast<std::size_t>(Chain().group.PartOf(1))].id, "the HDR effect");
+				Frame::Driver::NoteStepLag(Frame::SegmentId::Ui, Chain().group.Id(1), "the HDR effect");
 				return;
 			}
 			// The first HDR effect after the count moved resets, however often a snapshot renders and whatever frames without the effect came
@@ -1152,7 +1152,7 @@ namespace RenderGraph::Engine::ImageSpace
 		if (!Menu().group.Registered())
 			return true;
 		if (!held || !held->key.levels) {
-			Frame::Driver::NoteStepLag(Frame::SegmentId::Ui, IS().post[static_cast<std::size_t>(Menu().group.PartOf(0))].id, "a menu's HDR effect");
+			Frame::Driver::NoteStepLag(Frame::SegmentId::Ui, Menu().group.Id(0), "a menu's HDR effect");
 			return true;
 		}
 		EnterScope();
