@@ -4,15 +4,6 @@
 
 namespace SceneRenderer
 {
-	void DrawPipelines::RequestRefraction()
-	{
-		if (impl->refractionAsked)
-			return;
-		impl->refractionAsked = true;
-		impl->completions->refractionRequest.store(true, std::memory_order_release);
-		WakePipelineLane();
-	}
-
 	void DrawPipelines::SetRefractionInputs(RE::BSShader& a_utility, DXGI_FORMAT a_format, std::uint8_t a_writeMask)
 	{
 		auto& input = impl->renderInput;
@@ -24,11 +15,9 @@ namespace SceneRenderer
 		impl->PostInput(*this);
 	}
 
-	void DrawPipelines::RequestForward(const ForwardPipelineKey& a_key)
+	void DrawPipelines::PostUsedForwardKeys(Api::ViewSetId a_view, bool a_faces, std::vector<ForwardPipelineKey> a_keys)
 	{
-		if (!impl->forwardAsked.insert(a_key).second)
-			return;
-		impl->completions->forwardRequests.Push(a_key);
+		impl->usedForwardSlots[2 * std::size_t(a_view.index) + (a_faces ? 1 : 0)].Post(std::make_unique<std::vector<ForwardPipelineKey>>(std::move(a_keys)));
 		WakePipelineLane();
 	}
 
@@ -48,8 +37,6 @@ namespace SceneRenderer
 
 	void DrawPipelines::Impl::Lane::Refraction::Reset()
 	{
-		if (built)
-			retired.push_back(std::move(built));
 		built = {};
 		slot = {};
 		requested = false;
@@ -61,7 +48,7 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::TryRequestRefraction()
 	{
 		TryRequestRefraction(lane.refraction, false);
-		// It shares the triangles' inputs, program and startup verdict. The manifest doesn't list it: its Lighting keys ask.
+		// It shares the triangles' inputs and program. The manifest doesn't list it.
 		if (lane.refraction.built)
 			TryRequestRefraction(lane.refractionLines, true);
 	}
@@ -69,7 +56,7 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::TryRequestRefraction(Lane::Refraction& a_entry, bool a_lines)
 	{
 		auto& r = a_entry;
-		if (!r.asked || r.requested || r.built || r.failed)
+		if ((!r.used && (a_lines || !precompile.refraction)) || r.requested || r.built || r.failed)
 			return;
 		const auto* input = lane.input.get();
 		if (!input || !input->refractionUtility || input->refractionFormat == DXGI_FORMAT_UNKNOWN || input->targets.depth == DXGI_FORMAT_UNKNOWN || !input->frontCCW ||
@@ -78,7 +65,7 @@ namespace SceneRenderer
 		ProgramFailure programFailed;
 		const auto program = ShaderPrograms::Get().FindShadow(kRefractionTechnique, *input->refractionUtility, nullptr, &programFailed);
 		if (programFailed.failed) {
-			if (!a_lines && precompile.refractionStartupOnly)
+			if (!r.used)
 				return ForgetStartupRefraction(ProgramFailureReason(programFailed));
 			FailProgram(programFailed);
 		}
@@ -103,7 +90,7 @@ namespace SceneRenderer
 				completions->refraction.Push({ a_lines, generation, format, a_artifact, live });
 				WakePipelineLane();
 			});
-		if (!precompile.refraction && !a_lines)
+		if (!precompile.refraction && !a_lines && r.warmedFormat != format)
 			logger::warn("[DCLF] on-demand pipeline build: refraction, normals format {}, depth format {}, write mask {:X}", static_cast<int>(format),
 				static_cast<int>(depthFormat), writeMask);
 	}
@@ -113,6 +100,8 @@ namespace SceneRenderer
 		auto& f = lane.forward;
 		if (f.entries.contains(a_key))
 			return;  // requested, or failed for good
+		if (!f.used.contains(a_key) && !precompile.forward.keys.contains(a_key))
+			return;  // parked before its last user left
 		const auto family = ForwardFamilyOf(a_key.flags);
 		const bool familyKey = family != Api::DrawFamily::Count;
 		const auto d = static_cast<std::size_t>(family);
@@ -171,8 +160,8 @@ namespace SceneRenderer
 				WakePipelineLane();
 			},
 			std::move(background));
-		(StartupOnly(a_key) ? lane.dirtyUnasked : lane.dirty) = true;
-		if (!precompile.forward.keys.contains(a_key))
+		lane.dirty |= !StartupOnly(a_key);  // the catalog says that its program is in
+		if (!precompile.forward.keys.contains(a_key) && !f.warmed.contains(a_key))
 			logger::warn("[DCLF] on-demand pipeline build: {} runtime VS {:08X} PS {:08X}, colour {} colour 2 {} depth {}", DescribeKey(a_key), a_key.runtimeVertex,
 				a_key.runtimePixel, static_cast<int>(forwardTargets.colour), static_cast<int>(forwardTargets.colour2), static_cast<int>(forwardTargets.depth));
 	}

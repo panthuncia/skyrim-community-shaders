@@ -132,9 +132,9 @@ namespace SceneRenderer
 		}
 	}
 
-	void DrawPipelines::PostUsedKeys(std::unique_ptr<UsedPipelineKeys> a_keys)
+	void DrawPipelines::PostUsedKeys(std::vector<PipelineKey> a_keys)
 	{
-		impl->usedSlot.Post(std::move(a_keys));
+		impl->usedSlot.Post(std::make_unique<std::vector<PipelineKey>>(std::move(a_keys)));
 		WakePipelineLane();
 	}
 
@@ -156,12 +156,8 @@ namespace SceneRenderer
 		if (l.entries.contains(a_key))
 			return;  // requested, or failed for good
 		// A key parked before its last scene user left. The next scene use asks again.
-		if (!l.used.contains(a_key) && !precompile.main.keys.contains(a_key) && !l.warming.contains(a_key)) {
-			l.asked.erase(a_key);
+		if (!l.used.contains(a_key) && !precompile.main.keys.contains(a_key) && !l.warming.contains(a_key))
 			return;
-		}
-		if (RasterRefractionLines(a_key.rasterFlags))
-			l.refractionLines.asked = true;  // TryRequestRefraction runs later in this pass, and once the triangles' is built
 		const auto* input = l.input.get();
 		const auto family = KeyFamily(a_key.rasterFlags);
 		const bool member = family != Api::ProgramFamily::Count;
@@ -171,11 +167,9 @@ namespace SceneRenderer
 			l.blocked.push_back(a_key);
 			return;
 		}
-		const auto asked = l.asked.find(a_key);
-		const std::uint32_t slot = asked != l.asked.end() ? asked->second : ~0u;
 		if (member && Extensions::FamilyRules(a_key.rasterFlags).deferredRanges)
-			return TryRequestDeferred(a_key, slot);
-		// A build here is one the precompile missed, so it is logged with its key and slot. Not the startup step's keys, which build before play, nor
+			return TryRequestDeferred(a_key);
+		// A build here is one the precompile missed, so it is logged with its key. Not the startup step's keys, which build before play, nor
 		// one built before and released, which comes back from warm caches.
 		const bool startup = precompile.main.keys.contains(a_key);
 		const bool warmed = l.warmed.contains(a_key);
@@ -187,8 +181,8 @@ namespace SceneRenderer
 		if (onDemand && startup)
 			++precompile.stageCompiles;
 		else if (onDemand)
-			logger::warn("[DCLF] on-demand SPIR-V compile: Lighting {} that no precompile requested ({}), for pipeline slot {}: {}", ShaderPrograms::OnDemandStages(onDemand),
-				SIE::ShaderCache::Instance().IsCompiling() ? "Community Shaders' compile workers still busy" : "Community Shaders' compile workers idle", slot,
+			logger::warn("[DCLF] on-demand SPIR-V compile: Lighting {} that no precompile requested ({}), for {}", ShaderPrograms::OnDemandStages(onDemand),
+				SIE::ShaderCache::Instance().IsCompiling() ? "Community Shaders' compile workers still busy" : "Community Shaders' compile workers idle",
 				DescribeKey(a_key));
 		const auto manifestTag = MainManifestTag(a_key);
 		auto manifestIdentity = MainManifestIdentity(a_key, input->targets, *input->frontCCW);
@@ -257,13 +251,13 @@ namespace SceneRenderer
 		};
 		RequestBuild([build, program] { return build(*program); }, std::move(done), std::move(background));
 		if (!startup && !warmed)
-			LogOnDemandBuild(a_key, family, slot);
+			LogOnDemandBuild(a_key, family);
 	}
 
-	void DrawPipelines::Impl::LogOnDemandBuild(const PipelineKey& a_key, Api::ProgramFamily a_family, std::uint32_t a_slot) const
+	void DrawPipelines::Impl::LogOnDemandBuild(const PipelineKey& a_key, Api::ProgramFamily a_family) const
 	{
-		logger::warn("[DCLF] on-demand pipeline build: {} pipeline slot {}: {}",
-			a_family != Api::ProgramFamily::Count ? std::string_view(Extensions::ProgramFamilyOf(a_family).name) : std::string_view("Lighting"), a_slot, DescribeKey(a_key));
+		logger::warn("[DCLF] on-demand pipeline build: {}: {}",
+			a_family != Api::ProgramFamily::Count ? std::string_view(Extensions::ProgramFamilyOf(a_family).name) : std::string_view("Lighting"), DescribeKey(a_key));
 	}
 
 	void DrawPipelines::Impl::AdmitLane()
@@ -299,17 +293,9 @@ namespace SceneRenderer
 				NoteDropped("pipelines", "a pipeline failed to build", DescribeKey(key));
 				return;
 			}
-			l.warmed.insert(key);
 			l.warming.erase(key);
-			// No object in the scene uses it: the build warmed the driver's caches, and the pipeline, which no GPU work ever saw, goes. The
-			// catalog does not move.
-			if (!l.used.contains(key)) {
-				if (precompile.main.keys.erase(key))
-					precompile.built.fetch_add(1, std::memory_order_relaxed);
-				l.entries.erase(found);
-				l.asked.erase(key);
+			if (DropUnused(l, precompile.main, key))
 				return;
-			}
 			l.dirty = true;
 			const auto* built = static_cast<const Built*>(artifact.payload.get());
 			std::uint32_t index;
@@ -363,45 +349,87 @@ namespace SceneRenderer
 		});
 	}
 
+	template <class Key, class Hash, class E, class Release, class Request>
+	void DrawPipelines::Impl::TakeUsed(PipelineFamily<Key, Hash, E>& a_family, StartupKeys<Key, Hash>& a_startup, const std::vector<Key>& a_used, Release&& a_release, Request&& a_request)
+	{
+		ankerl::unordered_dense::set<Key, Hash> before(a_used.begin(), a_used.end());
+		std::swap(before, a_family.used);
+		for (const auto& key : before)
+			if (!a_family.used.contains(key))
+				a_release(key);
+		for (const auto& key : a_family.used) {
+			if (before.contains(key))
+				continue;
+			// The startup step may be building it, and the catalog may not say so yet.
+			Promote(a_startup, key);
+			if (a_family.entries.contains(key))
+				lane.dirty = true;
+			else
+				a_request(key);
+		}
+	}
+
 	void DrawPipelines::Impl::TakeUsedKeys()
 	{
-		auto used = usedSlot.Take();
+		const auto used = usedSlot.Take();
 		if (!used)
 			return;
 		auto& l = lane;
-		ankerl::unordered_dense::map<PipelineKey, std::uint32_t, PipelineKeyHash> next;
-		next.reserve(used->keys.size());
-		for (const auto& [key, slot] : used->keys)
-			next.try_emplace(key, slot);
-		std::vector<PipelineKey> left;
-		for (const auto& [key, slot] : l.used)
-			if (!next.contains(key))
-				left.push_back(key);
-		l.used = std::move(next);
-		for (const auto& key : left) {
-			l.usedSince.erase(key);
-			ReleaseMain(key);
+		TakeUsed(
+			l, precompile.main, *used,
+			[&](const PipelineKey& a_key) {
+				l.usedSince.erase(a_key);
+				ReleaseMain(a_key);
+			},
+			[&](const PipelineKey& a_key) { TryRequest(a_key); });
+		if (!precompile.pending.load(std::memory_order_relaxed)) {
+			const auto now = std::chrono::steady_clock::now();
+			for (const auto& key : l.used)
+				if (const auto entry = l.entries.find(key); entry == l.entries.end() || (entry->second.index == kNotReady && !entry->second.failed))
+					l.usedSince.try_emplace(key, now);
 		}
-		const auto now = std::chrono::steady_clock::now();
-		// Each key once while the scene uses it. A startup step's key is in already.
-		for (const auto& [key, slot] : l.used) {
-			const auto entry = l.entries.find(key);
-			if (precompile.pending.load(std::memory_order_relaxed) == false && (entry == l.entries.end() || (entry->second.index == kNotReady && !entry->second.failed)))
-				l.usedSince.try_emplace(key, now);
-			const bool first = l.asked.try_emplace(key, slot).second;
-			Promote(precompile.main, key);
-			if (first)
-				TryRequest(key);
-		}
+		// Line lists draw with a pipeline of their own, which is built after the triangles'.
+		const auto use = [&](Lane::Refraction& a_entry, bool a_used) {
+			if (std::exchange(a_entry.used, a_used) && !a_used && a_entry.built) {
+				a_entry.Reset();
+				++l.versions.serial;
+				l.dirty = true;
+			}
+		};
+		use(l.refraction, std::ranges::any_of(l.used, [](const PipelineKey& a_key) { return RasterRefraction(a_key.rasterFlags); }));
+		use(l.refractionLines, std::ranges::any_of(l.used, [](const PipelineKey& a_key) { return RasterRefractionLines(a_key.rasterFlags); }));
+	}
+
+	void DrawPipelines::Impl::TakeUsedShadowKeys()
+	{
+		if (const auto used = usedShadowSlot.Take())
+			TakeUsed(
+				lane.shadow, precompile.shadow, *used, [&](const ShadowPipelineKey& a_key) { ReleaseShadow(a_key); }, [&](const ShadowPipelineKey& a_key) { TryRequestShadow(a_key); });
+	}
+
+	void DrawPipelines::Impl::TakeUsedForwardKeys()
+	{
+		bool moved = false;
+		for (std::size_t i = 0; i < usedForwardSlots.size(); ++i)
+			if (auto used = usedForwardSlots[i].Take()) {
+				lane.usedForward[i] = std::move(*used);
+				moved = true;
+			}
+		if (!moved)
+			return;
+		std::vector<ForwardPipelineKey> all;
+		for (const auto& keys : lane.usedForward)
+			all.insert(all.end(), keys.begin(), keys.end());
+		TakeUsed(
+			lane.forward, precompile.forward, all, [&](const ForwardPipelineKey& a_key) { ReleaseForward(a_key); }, [&](const ForwardPipelineKey& a_key) { TryRequestForward(a_key); });
 	}
 
 	void DrawPipelines::Impl::TakeWarmRequests()
 	{
 		auto& l = lane;
 		completions->warmRequests.Drain([&](PipelineKey&& a_key) {
-			if (l.warmed.contains(a_key) || l.asked.contains(a_key))
+			if (l.warmed.contains(a_key) || l.warming.contains(a_key) || l.used.contains(a_key) || precompile.main.keys.contains(a_key))
 				return;
-			l.asked.try_emplace(a_key, ~0u);
 			l.warming.insert(a_key);
 			TryRequest(a_key);
 		});
@@ -410,7 +438,6 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::ReleaseMain(const PipelineKey& a_key)
 	{
 		auto& l = lane;
-		l.asked.erase(a_key);
 		const auto found = l.entries.find(a_key);
 		// A failed key keeps its verdict. One still building is dropped when its build comes in, a parked one when retried.
 		if (found == l.entries.end() || found->second.failed)
@@ -419,6 +446,35 @@ namespace SceneRenderer
 		l.entries.erase(found);
 		if (index != kNotReady)
 			ReleaseIndex(index);
+	}
+
+	void DrawPipelines::Impl::ReleaseShadow(const ShadowPipelineKey& a_key)
+	{
+		auto& s = lane.shadow;
+		const auto found = s.entries.find(a_key);
+		if (found == s.entries.end() || found->second.failed)
+			return;
+		const std::uint32_t index = found->second.index;
+		s.entries.erase(found);
+		if (index == kNotReady)
+			return;
+		s.setPipelines[index] = {};
+		s.setSlots[index] = {};
+		s.freeIndices.push_back(index);
+		++s.releases;
+		++s.versions.serial;
+		lane.dirty = true;
+	}
+
+	void DrawPipelines::Impl::ReleaseForward(const ForwardPipelineKey& a_key)
+	{
+		auto& f = lane.forward;
+		const auto found = f.entries.find(a_key);
+		if (found == f.entries.end() || found->second.failed)
+			return;
+		f.entries.erase(found);
+		++lane.versions.serial;
+		lane.dirty = true;
 	}
 
 	void DrawPipelines::Impl::ReleaseIndex(std::uint32_t a_index)
@@ -796,7 +852,7 @@ namespace SceneRenderer
 		return built;
 	}
 
-	void DrawPipelines::Impl::TryRequestDeferred(const PipelineKey& a_key, std::uint32_t a_slot)
+	void DrawPipelines::Impl::TryRequestDeferred(const PipelineKey& a_key)
 	{
 		auto& l = lane;
 		const auto* input = l.input.get();  // TryRequest checked it
@@ -914,7 +970,7 @@ namespace SceneRenderer
 			},
 			std::move(background));
 		if (!startup && !l.warmed.contains(a_key))
-			LogOnDemandBuild(a_key, family, a_slot);
+			LogOnDemandBuild(a_key, family);
 	}
 
 	std::shared_ptr<const DrawPipelines::Impl::DeferredPrograms> DrawPipelines::Impl::JoinDeferredPrograms(std::vector<std::shared_ptr<const ShaderPrograms::Program>> a_programs)
@@ -1027,8 +1083,10 @@ namespace SceneRenderer
 		const auto& pipelines = DrawPipelines::Get();
 		const auto& impl = *pipelines.impl;
 		IndirectState state;
-		if (!IndirectStateValid(a_catalog))
+		if (!IndirectStateValid(a_catalog)) {
+			state.version = a_catalog.setVersion;  // for the pipelines with no index
 			return state;
+		}
 		auto version = std::static_pointer_cast<const DrawPipelines::Impl::SetVersion>(a_catalog.setVersion);
 		state.zGroups = version->zGroupOf;
 		using Built = DrawPipelines::Impl::Built;
@@ -1098,7 +1156,8 @@ namespace SceneRenderer
 
 	bool IndirectStateValid(const PipelineCatalog& a_catalog)
 	{
-		return a_catalog.setVersion && DrawPipelines::Get().impl->layout;
+		const auto* version = static_cast<const DrawPipelines::Impl::SetVersion*>(a_catalog.setVersion.get());
+		return version && !version->pipelines.empty() && DrawPipelines::Get().impl->layout;
 	}
 
 	std::vector<std::uint32_t> ZGroupsOf(const PipelineCatalog& a_catalog)

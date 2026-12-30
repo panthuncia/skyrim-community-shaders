@@ -964,6 +964,8 @@ line lists. Its reasons are the values of `ShadowReject`. A fade does not count,
 #### Shadow draws
 
 - One indirect draw per pipeline and view.
+- As with every kind of pipeline, the lane holds a shadow pipeline only while the scene uses its key. The startup step's builds only fill the
+  caches. A caster joins once its pipelines are in, and a set version keeps a released pipeline until the last recording lets go.
 - Pipelines whose pixel stage can discard are kept apart from depth-only ones (`DefersDepth`) and drawn after them.
 - Each view draws with its own raster state: bias, slope and cull mode. In a sunlit interior, Interior Sun can draw casters double-sided.
 - The view's depth range is a value in its constants, so a change of it needs no new recording.

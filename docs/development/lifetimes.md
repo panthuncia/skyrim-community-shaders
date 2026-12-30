@@ -145,5 +145,3 @@ owners, or in a pointer without a name.
 ## Rows that are not bounded
 
 - `Hooks.ShaderBytecode`: a copy of every engine shader's bytecode, keyed by the shader's address. Filled only with shader dumping on.
-- The draw pipeline families' replaced payloads (`DrawPipelines` `retired`): kept for the process because
-  recordings bind pipelines by handle. They grow only when shaders are hot-reloaded.

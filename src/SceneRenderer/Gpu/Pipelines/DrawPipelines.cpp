@@ -275,7 +275,7 @@ namespace SceneRenderer
 		bool inputsChanged = false;
 		if (auto input = inputSlot.Take()) {
 			if (l.input && (l.input->refractionFormat != input->refractionFormat || l.input->refractionWriteMask != input->refractionWriteMask))
-				l.refraction.Reset(), l.refractionLines.Reset();
+				l.refraction.Reset(), l.refractionLines.Reset(), ++l.versions.serial;
 			l.input = std::shared_ptr<const FrameInput>(std::move(input));
 			inputsChanged = true;
 			l.dirty = true;  // the catalog names the shadow format and the forward targets
@@ -284,29 +284,9 @@ namespace SceneRenderer
 		TakeUsedKeys();
 		TakeWarmRequests();
 		TakeCodeRequests();
-		completions->shadowRequests.Drain([&](ShadowRequest&& a_request) {
-			precompile.shadow.startupOnly.erase(a_request.viewKey);
-			if (s.asked.try_emplace(a_request.viewKey, a_request).second) {
-				TryRequestShadow(a_request.viewKey);
-			} else {
-				Promote(precompile.shadow, a_request.viewKey);
-				l.announce |= l.unannounced && s.entries.contains(a_request.viewKey);
-			}
-		});
-		completions->forwardRequests.Drain([&](ForwardPipelineKey&& a_key) {
-			precompile.forward.startupOnly.erase(a_key);
-			if (f.asked.insert(a_key).second) {
-				TryRequestForward(a_key);
-			} else {
-				Promote(precompile.forward, a_key);
-				l.announce |= l.unannounced && f.entries.contains(a_key);
-			}
-		});
-		TakeFamilyRequests();
-		if (completions->refractionRequest.exchange(false, std::memory_order_acq_rel)) {
-			l.refraction.asked = true;
-			precompile.refractionStartupOnly = false;
-		}
+		TakeUsedShadowKeys();
+		TakeUsedForwardKeys();
+		TakeUsedFamilies();
 		// A shader reload began: keys parked on a program and failed keys are requested again.
 		if (ShaderPrograms::Get().FollowSources()) {
 			RetryAfterSourcesMoved();
@@ -350,23 +330,12 @@ namespace SceneRenderer
 		l.RetryRefused([&](const auto& a_key) { TryRequest(a_key); });
 		s.RetryRefused([&](const auto& a_key) { TryRequestShadow(a_key); });
 		UpdatePrecompile();
-		PublishMoved();
+		if (std::exchange(l.dirty, false)) {
+			PublishCatalog();
+			WakeScenePass(SceneWake::Catalog);
+		}
 		l.versions.FreeUnheld();
 		s.versions.FreeUnheld();
-	}
-
-	void DrawPipelines::Impl::PublishMoved()
-	{
-		auto& l = lane;
-		if (l.dirty || l.dirtyUnasked)
-			PublishCatalog();
-		if (l.dirty || l.announce) {
-			WakeScenePass(SceneWake::Catalog);
-			l.unannounced = false;
-		} else if (l.dirtyUnasked) {
-			l.unannounced = true;
-		}
-		l.dirty = l.dirtyUnasked = l.announce = false;
 	}
 
 	void DrawPipelines::Impl::RetryAfterSourcesMoved()
@@ -434,21 +403,20 @@ namespace SceneRenderer
 		}
 		if (shadow)
 			++s.versions.serial;
-		// Pipelines in no set. Replaced ones are kept for the process.
-		const auto adopt = [&](std::shared_ptr<org::services::LivePipelineSlot>& a_slot, org::services::PipelinePayload& a_built,
-							   std::vector<org::services::PipelinePayload>& a_retired) {
+		const auto adopt = [&](const std::shared_ptr<org::services::LivePipelineSlot>& a_slot, org::services::PipelinePayload& a_built) {
 			if (!swapped(a_slot, a_built))
 				return;
-			a_retired.push_back(std::move(a_built));
 			a_built = a_slot->Load();
 			++others;
 		};
 		for (auto& [key, entry] : l.forward.entries)
-			adopt(entry.slot, entry.built, l.forward.retired);
+			adopt(entry.slot, entry.built);
 		for (auto& t : l.families)
-			adopt(t.slot, t.built, t.retired);
+			adopt(t.slot, t.built);
 		for (auto* r : { &l.refraction, &l.refractionLines })
-			adopt(r->slot, r->built, r->retired);
+			adopt(r->slot, r->built);
+		if (others)
+			++l.versions.serial;
 		if (!main && !shadow && !others)
 			return;
 		l.dirty = true;
@@ -478,6 +446,16 @@ namespace SceneRenderer
 			version->pipelines = l.setPipelines;
 			version->zGroupOf = l.zGroupOf;
 			version->zGroupFirst = l.zGroupFirst;
+			const auto hold = [&](const org::services::PipelinePayload& a_built) {
+				if (a_built)
+					version->others.push_back(a_built);
+			};
+			for (const auto& [key, entry] : l.forward.entries)
+				hold(entry.built);
+			for (const auto& t : l.families)
+				hold(t.built);
+			hold(l.refraction.built);
+			hold(l.refractionLines.built);
 			return version;
 		});
 		auto& s = l.shadow;
@@ -497,9 +475,10 @@ namespace SceneRenderer
 			version->discards = s.discards;
 			version->handles.reserve(s.setPipelines.size());
 			for (const auto& payload : s.setPipelines)
-				version->handles.push_back(static_cast<const Built*>(payload.get())->pipelines[kColorVariant]->GetHandle());
+				version->handles.push_back(payload ? static_cast<const Built*>(payload.get())->pipelines[kColorVariant]->GetHandle() : rhi::PipelineHandle{});
 			return version;
 		});
+		catalog->shadowReleases = s.releases;
 		for (std::size_t d = 0; d < kDrawFamilyLanes; ++d)
 			catalog->families[d] = { l.families[d].built, l.families[d].failed };
 		const auto refractionEntry = [](const Lane::Refraction& a_from) {

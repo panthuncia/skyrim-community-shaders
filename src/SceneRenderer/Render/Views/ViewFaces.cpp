@@ -11,6 +11,7 @@ namespace SceneRenderer
 		if (!TraitsOf(a_view).trees)
 			return;
 		auto& state = impl->View(a_view);
+		std::vector<ForwardPipelineKey> used;
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
 			const auto family = static_cast<Api::DrawFamily>(d);
 			auto& faces = state.faces[d];
@@ -18,9 +19,8 @@ namespace SceneRenderer
 			bool building = false, failed = false;
 			// Grass has no faces and so no forward pipeline.
 			if (a_on && Extensions::DrawFamilyHasFaces(family)) {
-				auto& drawPipelines = DrawPipelines::Get();
 				const ForwardPipelineKey key{ 0, 0, DrawFamilyLaneSlotOf(family).forwardFlags };
-				drawPipelines.RequestForward(key);
+				used.push_back(key);
 				faces.pipeline = ForwardPipelineOf(a_catalog, key, state.targets);
 				const auto* entry = a_catalog ? a_catalog->FindForward(key) : nullptr;
 				failed = entry && entry->failed;
@@ -30,6 +30,10 @@ namespace SceneRenderer
 			faces.building.store(building, std::memory_order_release);
 			faces.failed.store(failed, std::memory_order_release);
 			faces.ready = faces.pipeline.valid();
+		}
+		if (used != state.faceKeys) {
+			state.faceKeys = used;
+			DrawPipelines::Get().PostUsedForwardKeys(a_view, true, std::move(used));
 		}
 	}
 

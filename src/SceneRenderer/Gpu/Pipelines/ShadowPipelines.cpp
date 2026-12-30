@@ -7,15 +7,6 @@
 
 namespace SceneRenderer
 {
-	namespace
-	{
-		std::string DescribeShadowCasters(const ShadowPipelineKey& a_casterKey, std::uint32_t a_occlusion)
-		{
-			return fmt::format("for the casters of key technique {:08X}, raster {:X}, vertex layout {:016X} ({})", a_casterKey.technique, a_casterKey.rasterFlags,
-				a_casterKey.vertexLayout, a_occlusion == ~0u ? std::string("the shadow views") : fmt::format("occlusion view {}", a_occlusion));
-		}
-	}
-
 	inline namespace DrawPipelinesDetail
 	{
 		// The draw's words name its material row; the view's push words and frame record give the rest.
@@ -52,9 +43,9 @@ namespace SceneRenderer
 		}
 	}
 
-	void DrawPipelines::RequestShadow(const ShadowPipelineKey& a_viewKey, const ShadowPipelineKey& a_casterKey, std::uint32_t a_occlusion)
+	void DrawPipelines::PostUsedShadowKeys(std::vector<ShadowPipelineKey> a_keys)
 	{
-		impl->completions->shadowRequests.Push({ a_viewKey, a_casterKey, a_occlusion });
+		impl->usedShadowSlot.Post(std::make_unique<std::vector<ShadowPipelineKey>>(std::move(a_keys)));
 		WakePipelineLane();
 	}
 
@@ -82,6 +73,8 @@ namespace SceneRenderer
 		auto& s = lane.shadow;
 		if (s.entries.contains(a_key))
 			return;  // requested, or failed for good
+		if (!s.used.contains(a_key) && !precompile.shadow.keys.contains(a_key))
+			return;  // parked before its last user left
 		// An inexpressible rasterizer state.
 		if (a_key.viewState == 0) {
 			s.FailForGood(a_key);
@@ -95,8 +88,6 @@ namespace SceneRenderer
 			s.blocked.push_back(a_key);
 			return;
 		}
-		const auto asked = s.asked.find(a_key);
-		const std::string casters = asked != s.asked.end() ? DescribeShadowCasters(asked->second.casterKey, asked->second.occlusion) : std::string("for no recorded caster");
 		// Built before play, so not logged as on demand.
 		const bool startup = precompile.shadow.keys.contains(a_key);
 		std::uint8_t onDemand = 0;
@@ -108,9 +99,8 @@ namespace SceneRenderer
 		if (onDemand && startup)
 			++precompile.stageCompiles;
 		else if (onDemand)
-			logger::warn("[DCLF] on-demand SPIR-V compile: Utility {} of technique {:08X} outside the derived stage batch, unexpected ({}), {}", ShaderPrograms::OnDemandStages(onDemand),
-				a_key.technique, SIE::ShaderCache::Instance().IsCompiling() ? "Community Shaders' compile workers still busy" : "Community Shaders' compile workers idle",
-				casters);
+			logger::warn("[DCLF] on-demand SPIR-V compile: Utility {} of technique {:08X} outside the derived stage batch, unexpected ({})", ShaderPrograms::OnDemandStages(onDemand),
+				a_key.technique, SIE::ShaderCache::Instance().IsCompiling() ? "Community Shaders' compile workers still busy" : "Community Shaders' compile workers idle");
 		auto manifestIdentity = ShadowManifestIdentity(a_key, rasterState);
 		if (programFailed.failed) {
 			if (StartupOnly(a_key))
@@ -144,8 +134,8 @@ namespace SceneRenderer
 				WakePipelineLane();
 			},
 			std::move(background));
-		if (!startup)
-			logger::warn("[DCLF] on-demand pipeline build: {}, format {}, {}", DescribeKey(a_key), static_cast<int>(rasterState.depthFormat), casters);
+		if (!startup && !s.warmed.contains(a_key))
+			logger::warn("[DCLF] on-demand pipeline build: {}, format {}", DescribeKey(a_key), static_cast<int>(rasterState.depthFormat));
 	}
 
 	void DrawPipelines::Impl::AdmitShadow()
@@ -158,10 +148,12 @@ namespace SceneRenderer
 			if (found == s.entries.end())
 				return;
 			auto& entry = found->second;
-			(StartupOnly(key) ? lane.dirtyUnasked : lane.dirty) = true;
+			if (entry.index != kNotReady)
+				return;  // released while building and used again, which builds twice
 			if (!artifact) {
 				if (StartupOnly(key))
 					return ForgetStartupKey(key, artifact.error);
+				lane.dirty = true;
 				entry.failed = true;
 				++s.failedEntries;
 				s.counters.NoteFailed();
@@ -170,12 +162,23 @@ namespace SceneRenderer
 				NoteDropped("pipelines", "a shadow pipeline failed to build", fmt::format("technique {:08X} layout {:016X}", key.technique, key.vertexLayout));
 				return;
 			}
+			if (DropUnused(s, precompile.shadow, key))
+				return;
 			const auto* built = static_cast<const Built*>(artifact.payload.get());
-			entry.index = static_cast<std::uint32_t>(s.setPipelines.size());
-			s.setPipelines.push_back(artifact.payload);
-			s.setSlots.push_back(RegisterLive(a_done.live, artifact.payload));
-			s.layouts.push_back(key.vertexLayout);
-			s.discards.push_back(built->discards ? 1 : 0);
+			if (s.freeIndices.empty()) {
+				s.freeIndices.push_back(static_cast<std::uint32_t>(s.setPipelines.size()));
+				s.setPipelines.emplace_back();
+				s.setSlots.emplace_back();
+				s.layouts.emplace_back();
+				s.discards.emplace_back();
+			}
+			entry.index = s.freeIndices.back();
+			s.freeIndices.pop_back();
+			s.setPipelines[entry.index] = artifact.payload;
+			s.setSlots[entry.index] = RegisterLive(a_done.live, artifact.payload);
+			s.layouts[entry.index] = key.vertexLayout;
+			s.discards[entry.index] = built->discards ? 1 : 0;
+			lane.dirty = true;
 			++s.versions.serial;
 			s.counters.NoteReady();
 		});

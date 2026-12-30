@@ -456,16 +456,15 @@ namespace SceneRenderer
 		return SIE::ShaderCache::Instance().backgroundCompilation.load() ? 0u : impl->precompile.left.load(std::memory_order_acquire);
 	}
 
-	template <class Key, class Hash, class Ask, class Request>
-	void DrawPipelines::Impl::AskStartup(StartupKeys<Key, Hash>& a_into, const std::vector<Key>& a_keys, Ask&& a_ask, Request&& a_request)
+	template <class Family, class Key, class Hash, class Request>
+	void DrawPipelines::Impl::AskStartup(const Family& a_family, StartupKeys<Key, Hash>& a_into, const std::vector<Key>& a_keys, Request&& a_request)
 	{
 		for (const auto& key : a_keys) {
-			if (!a_ask(key)) {
+			if (a_family.used.contains(key) || a_family.entries.contains(key)) {
 				precompile.deferred.fetch_add(1, std::memory_order_relaxed);
 				continue;
 			}
 			a_into.keys.insert(key);
-			a_into.startupOnly.insert(key);
 			a_request(key);
 		}
 	}
@@ -502,43 +501,29 @@ namespace SceneRenderer
 			if (!job->families[d])
 				continue;
 			p.listedFamilies[d] = true;
-			if (l.families[d].asked) {
+			if (l.families[d].used) {
 				p.deferred.fetch_add(1, std::memory_order_relaxed);
 				continue;
 			}
-			l.families[d].asked = true;
-			p.families[d] = p.familyStartupOnly[d] = true;
+			p.families[d] = true;
 		}
 		if (!mainReady) {
 			leave(job->main.size() + job->deferred.size() + job->forward.size(), "main, deferred range and forward");
 		} else {
-			AskStartup(
-				p.main, job->main, [&](const auto& a_key) { return l.asked.try_emplace(a_key, ~0u).second; }, [&](const auto& a_key) { TryRequest(a_key); });
-			for (const auto& key : job->deferred) {
-				if (!l.asked.try_emplace(key, ~0u).second) {
-					p.deferred.fetch_add(1, std::memory_order_relaxed);
-					continue;
-				}
-				p.main.keys.insert(key);
-				TryRequest(key);
-			}
+			AskStartup(l, p.main, job->main, [&](const auto& a_key) { TryRequest(a_key); });
+			AskStartup(l, p.main, job->deferred, [&](const auto& a_key) { TryRequest(a_key); });
 			// Forward keys check their view's targets and program source themselves.
-			AskStartup(
-				p.forward, job->forward, [&](const auto& a_key) { return l.forward.asked.insert(a_key).second; }, [&](const auto& a_key) { TryRequestForward(a_key); });
+			AskStartup(l.forward, p.forward, job->forward, [&](const auto& a_key) { TryRequestForward(a_key); });
 		}
 		// Requested by TryRequestRefraction, later in this pass.
 		if (job->refraction) {
-			if (l.refraction.asked) {
+			if (l.refraction.used)
 				p.deferred.fetch_add(1, std::memory_order_relaxed);
-			} else {
-				l.refraction.asked = true;
-				p.refraction = p.refractionStartupOnly = true;
-			}
+			else
+				p.refraction = true;
 		}
 		if (shadowReady)
-			AskStartup(
-				p.shadow, job->shadow, [&](const auto& a_key) { return l.shadow.asked.try_emplace(a_key, ShadowRequest{ a_key, a_key, ~0u }).second; },
-				[&](const auto& a_key) { TryRequestShadow(a_key); });
+			AskStartup(l.shadow, p.shadow, job->shadow, [&](const auto& a_key) { TryRequestShadow(a_key); });
 		else
 			leave(job->shadow.size(), "shadow");
 	}
@@ -648,9 +633,9 @@ namespace SceneRenderer
 		return !lane.used.contains(a_key) && !lane.warming.contains(a_key);
 	}
 
-	bool DrawPipelines::Impl::StartupOnly(const ShadowPipelineKey& a_key) const { return precompile.shadow.startupOnly.contains(a_key); }
+	bool DrawPipelines::Impl::StartupOnly(const ShadowPipelineKey& a_key) const { return !lane.shadow.used.contains(a_key); }
 
-	bool DrawPipelines::Impl::StartupOnly(const ForwardPipelineKey& a_key) const { return precompile.forward.startupOnly.contains(a_key); }
+	bool DrawPipelines::Impl::StartupOnly(const ForwardPipelineKey& a_key) const { return !lane.forward.used.contains(a_key); }
 
 	std::string_view DrawPipelines::Impl::ProgramFailureReason(const ProgramFailure& a_failure)
 	{
@@ -676,9 +661,7 @@ namespace SceneRenderer
 		void ForgetKey(Family& a_family, Startup& a_startup, Precompile& a_precompile, const Key& a_key)
 		{
 			a_family.entries.erase(a_key);
-			a_family.asked.erase(a_key);
 			a_startup.background.erase(a_key);
-			a_startup.startupOnly.erase(a_key);
 			if (a_startup.keys.erase(a_key))
 				a_precompile.failed.fetch_add(1, std::memory_order_relaxed);
 		}
@@ -729,8 +712,7 @@ namespace SceneRenderer
 	{
 		auto& p = precompile;
 		auto& t = lane.families[a_family];
-		t.asked = t.requested = t.failed = false;
-		p.familyStartupOnly[a_family] = false;
+		t.requested = t.failed = false;
 		if (std::exchange(p.families[a_family], false))
 			p.failed.fetch_add(1, std::memory_order_relaxed);
 		if (lane.input && lane.input->frontCCW)
@@ -743,8 +725,7 @@ namespace SceneRenderer
 	{
 		auto& p = precompile;
 		auto& r = lane.refraction;
-		r.asked = r.requested = r.failed = false;
-		p.refractionStartupOnly = false;
+		r.requested = r.failed = false;
 		if (std::exchange(p.refraction, false))
 			p.failed.fetch_add(1, std::memory_order_relaxed);
 		if (const auto* input = lane.input.get(); input && input->frontCCW)

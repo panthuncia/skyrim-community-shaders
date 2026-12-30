@@ -31,7 +31,7 @@ namespace SceneRenderer
 			if (auto* shader = static_cast<RE::BSShader*>(const_cast<void*>(Extensions::DrawFamilyOf(a_family).frame.programSource()))) {
 				auto& drawPipelines = DrawPipelines::Get();
 				drawPipelines.SetFamilyInputs(a_family, *shader);  // the lane only reads it
-				drawPipelines.RequestFamily(a_family);
+				drawPipelines.UseFamily(a_family, true);
 				build.program = true;
 			}
 			const auto* catalog = FrameCatalog();
@@ -55,8 +55,13 @@ namespace SceneRenderer::Api
 		if (owned) {
 			auto& published = scene->familyPipelines[static_cast<std::size_t>(family)];
 			const auto current = published.Load();
-			if (!current || *current != build->pipelines)
-				published.Publish(std::make_shared<const FamilyPipelines>(build->pipelines));
+			if (!current || *current != build->pipelines) {
+				// The handles, with the payload that keeps their pipelines.
+				auto held = std::make_shared<const std::pair<FamilyPipelines, std::shared_ptr<const void>>>(
+					build->pipelines, FrameCatalog()->families[static_cast<std::size_t>(family)].pipelines);
+				const auto* pipelines = &held->first;
+				published.Publish(std::shared_ptr<const FamilyPipelines>(std::move(held), pipelines));
+			}
 		}
 		// A failed build's objects are never drawn, so waiting would not help.
 		if (waits)
@@ -103,6 +108,8 @@ namespace SceneRenderer
 				// Asked before there is anything to draw: the engine attaches tree LOD and grass in game updates that an open loading menu stops.
 				if (exterior && !build.asked)
 					build = AskFamily(family);
+				if (!build.program)
+					DrawPipelines::Get().UseFamily(family, false);
 				expected = exterior && build.program;
 				if (expected) {
 					failed = build.failed;

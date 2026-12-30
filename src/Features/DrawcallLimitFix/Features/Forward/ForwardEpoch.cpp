@@ -31,7 +31,6 @@ namespace DCLF::Features::Forward
 		bool PrepareRefraction(const Draws::Resources* a_resources, const Draws::PassFrame& a_shape)
 		{
 			auto& pipelines = DrawPipelines::Get();
-			pipelines.RequestRefraction();
 			if (a_resources && a_resources->refractionNormals && CS_ENGINE_READ(Shaders, RecordTime, globals::game::utilityShader)) {
 				// The engine's write mask for write mode 2 with blending off (AE 106599). Refraction is outside the deferred pass.
 				static const std::uint8_t writeMask = [] {

@@ -3,13 +3,10 @@
 
 namespace SceneRenderer
 {
-	void DrawPipelines::RequestFamily(Api::DrawFamily a_family)
+	void DrawPipelines::UseFamily(Api::DrawFamily a_family, bool a_used)
 	{
-		const auto f = static_cast<std::size_t>(a_family);
-		if (impl->familyAsked[f].exchange(true, std::memory_order_acq_rel))
-			return;
-		impl->completions->familyRequest[f].store(true, std::memory_order_release);
-		WakePipelineLane();
+		if (impl->familyUsed[static_cast<std::size_t>(a_family)].exchange(a_used, std::memory_order_acq_rel) != a_used)
+			WakePipelineLane();
 	}
 
 	void DrawPipelines::SetFamilyInputs(Api::DrawFamily a_family, RE::BSShader& a_shader)
@@ -38,13 +35,19 @@ namespace SceneRenderer
 			TryRequestFamily(static_cast<Api::DrawFamily>(f));
 	}
 
-	void DrawPipelines::Impl::TakeFamilyRequests()
+	void DrawPipelines::Impl::TakeUsedFamilies()
 	{
-		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
-			if (completions->familyRequest[f].exchange(false, std::memory_order_acq_rel)) {
-				lane.families[f].asked = true;
-				precompile.familyStartupOnly[f] = false;
-			}
+		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f) {
+			auto& t = lane.families[f];
+			t.used = familyUsed[f].load(std::memory_order_acquire);
+			if (t.used || !t.built)
+				continue;
+			t.built = {};
+			t.slot = {};
+			t.requested = false;
+			++lane.versions.serial;
+			lane.dirty = true;
+		}
 	}
 
 	void DrawPipelines::Impl::RetryFamilyPrograms(const ShaderPrograms::Finished& a_finished)
@@ -61,7 +64,7 @@ namespace SceneRenderer
 	{
 		const auto f = static_cast<std::size_t>(a_family);
 		auto& t = lane.families[f];
-		if (!t.asked || t.requested || t.built || t.failed)
+		if ((!t.used && !precompile.families[f]) || t.requested || t.built || t.failed)
 			return;
 		const auto& family = Extensions::DrawFamilyOf(a_family);
 		// Missing inputs arrive later: DrainLane retries each pass.
@@ -81,7 +84,7 @@ namespace SceneRenderer
 		ProgramFailure programFailed;
 		const auto drawProgram = ShaderPrograms::Get().FindDrawFamily(a_family, *source, &programFailed);
 		if (programFailed.failed) {
-			if (precompile.familyStartupOnly[f])
+			if (!t.used)
 				return ForgetStartupFamily(f, ProgramFailureReason(programFailed));
 			FailProgram(programFailed);
 		}
@@ -90,7 +93,7 @@ namespace SceneRenderer
 		const auto state = EngineStateOf(*input->states, std::uint32_t(program.writeMode) << kRasterWriteModeShift, stateError);
 		if (!state.valid) {
 			const auto why = fmt::format("write mode {}'s state cannot be built: {}", program.writeMode, stateError);
-			if (precompile.familyStartupOnly[f])
+			if (!t.used)
 				return ForgetStartupFamily(f, why);
 			t.failed = true;
 			t.counters.NoteFailed();
@@ -130,17 +133,26 @@ namespace SceneRenderer
 			auto& t = lane.families[d];
 			const auto& family = Extensions::DrawFamilies()[d];
 			completions->family[d].Drain([&](FamilyDone&& a_done) {
-				lane.dirty = true;
 				if (!a_done.artifact) {
-					if (precompile.familyStartupOnly[d])
+					if (!t.used)
 						return ForgetStartupFamily(d, a_done.artifact.error);
+					lane.dirty = true;
 					t.failed = true;
 					t.counters.NoteFailed();
 					logger::warn("[DCLF] {}'s pipelines failed: {}; it {}", family.program.label, a_done.artifact.error, LeftOutPhrase(false));
 					NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.program.label);
 					return;
 				}
+				// As DropUnused.
+				if (!t.used) {
+					t.requested = false;
+					if (std::exchange(precompile.families[d], false))
+						precompile.built.fetch_add(1, std::memory_order_relaxed);
+					return;
+				}
 				t.built = a_done.artifact.payload;
+				++lane.versions.serial;
+				lane.dirty = true;
 				t.slot = RegisterLive(a_done.live, t.built);
 				t.counters.NoteReady();
 				logger::info("[DCLF] {} pipelines ready", family.program.label);
@@ -150,16 +162,27 @@ namespace SceneRenderer
 			auto& r = a_done.lines ? lane.refractionLines : lane.refraction;
 			if (a_done.generation != r.generation || !r.requested || r.built)
 				return;  // built for earlier inputs
+			if (a_done.artifact)
+				r.warmedFormat = a_done.format;
+			if (!r.used) {
+				r.requested = false;
+				if (a_done.lines)
+					return;
+				if (!a_done.artifact)
+					return ForgetStartupRefraction(a_done.artifact.error);
+				if (std::exchange(precompile.refraction, false))
+					precompile.built.fetch_add(1, std::memory_order_relaxed);
+				return;
+			}
 			lane.dirty = true;
 			if (!a_done.artifact) {
-				if (!a_done.lines && precompile.refractionStartupOnly)
-					return ForgetStartupRefraction(a_done.artifact.error);
 				r.failed = true;
 				logger::warn("[DCLF] the refraction pipeline{} failed: {}; its objects draw nothing", a_done.lines ? " of line lists" : "", a_done.artifact.error);
 				NoteDropped("pipelines", "the refraction pipeline cannot be built", "refraction");
 				return;
 			}
 			r.built = a_done.artifact.payload;
+			++lane.versions.serial;
 			r.slot = RegisterLive(a_done.live, r.built);
 			logger::info("[DCLF] refraction pipeline{} ready (Utility {:08X}, refraction normals format {})", a_done.lines ? " of line lists" : "", kRefractionTechnique,
 				static_cast<int>(a_done.format));
@@ -172,10 +195,12 @@ namespace SceneRenderer
 			if (found == f.entries.end())
 				return;
 			auto& entry = found->second;
-			(StartupOnly(a_done.key) ? lane.dirtyUnasked : lane.dirty) = true;
+			if (entry.built)
+				return;  // released while building and used again, which builds twice
 			if (!a_done.artifact) {
 				if (StartupOnly(a_done.key))
 					return ForgetStartupKey(a_done.key, a_done.artifact.error);
+				lane.dirty = true;
 				entry.failed = true;
 				f.counters.NoteFailed();
 				if (f.loggedFailures++ < kMaxLoggedFailures)
@@ -184,7 +209,11 @@ namespace SceneRenderer
 				NoteDropped("pipelines", "a forward pipeline cannot be built", fmt::format("VS {:08X} PS {:08X} flags {:X}", a_done.key.vertexDescriptor, a_done.key.pixelDescriptor, a_done.key.flags));
 				return;
 			}
+			if (DropUnused(f, precompile.forward, a_done.key))
+				return;
 			entry.built = a_done.artifact.payload;
+			++lane.versions.serial;
+			lane.dirty = true;
 			entry.slot = RegisterLive(a_done.live, entry.built);
 			f.counters.NoteReady();
 		});

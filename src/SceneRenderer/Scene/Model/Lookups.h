@@ -178,7 +178,6 @@ namespace SceneRenderer
 	/** @brief Unpublished, so unchanged resolutions are skipped. */
 	struct LookupsResolveState
 	{
-		ankerl::unordered_dense::set<ShadowPipelineKey, ShadowPipelineKeyHash> shadowRequested;
 		std::vector<std::uint64_t> shadowPipelinesResolvedFor;
 		// The catalog of that resolution when it held a failed key, else 0. A later one may hold the key built, after a shader reload.
 		std::uint64_t shadowFailedAtRevision = 0;
@@ -187,8 +186,9 @@ namespace SceneRenderer
 		std::uint64_t pipelineCatalogRevision = 0;
 		std::uint64_t pipelineInstance = 0;
 		std::vector<std::uint64_t> pipelineWitness;
-		// DrawPipelines::PostUsedKeys.
-		std::vector<std::pair<PipelineKey, std::uint32_t>> postedUsedKeys;
+		// DrawPipelines::PostUsedKeys and PostUsedShadowKeys.
+		std::vector<PipelineKey> postedUsedKeys;
+		ankerl::unordered_dense::set<ShadowPipelineKey, ShadowPipelineKeyHash> postedShadowKeys;
 		std::vector<std::uint64_t> shadowResolvedScratch;
 		std::array<std::vector<std::uint32_t>, 5> shadowModeStates;
 	};

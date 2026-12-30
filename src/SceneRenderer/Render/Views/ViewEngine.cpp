@@ -67,7 +67,6 @@ namespace SceneRenderer
 		std::span<const std::uint8_t> a_wanted, bool a_programs)
 	{
 		auto& state = impl->View(a_view);
-		auto& drawPipelines = DrawPipelines::Get();
 		const std::uint64_t leftOut = state.techniquesLeftOut.load(std::memory_order_relaxed);
 		// Nothing else feeds the answer.
 		const std::uint32_t generation = Scene::FrameView::Get().GetTablesGeneration();
@@ -77,15 +76,20 @@ namespace SceneRenderer
 											   last->used == a_tables.usedPipelineBits && std::ranges::equal(last->wanted, a_wanted))
 			return last->counts;
 		ViewPipelineCounts counts;
+		decltype(state.forwardKeys) used;
 		for (std::size_t p = 0; p < a_tables.pipelines.size(); ++p) {
 			ForwardPipelineKey key;
 			if ((!a_wanted.empty() && !a_wanted[p]) || !ViewForwardKey(a_view, a_tables, p, leftOut, key))
 				continue;
 			++counts.slots;
-			drawPipelines.RequestForward(key);
+			used.insert(key);
 			const auto* entry = a_programs && a_catalog ? a_catalog->FindForward(key) : nullptr;
 			counts.programs += entry && entry->program ? 1u : 0u;
 			counts.ready += ForwardPipelineOf(a_catalog, key, state.targets).valid() ? 1u : 0u;
+		}
+		if (used != state.forwardKeys) {
+			DrawPipelines::Get().PostUsedForwardKeys(a_view, false, used.values());
+			state.forwardKeys = std::move(used);
 		}
 		state.resolved = ViewEpochState::ResolvedPipelines{ generation, a_tables.pipelinesStamp, revision, leftOut, state.targets, a_programs, a_tables.usedPipelineBits,
 			std::vector<std::uint8_t>(a_wanted.begin(), a_wanted.end()), counts };
@@ -500,6 +504,16 @@ namespace SceneRenderer
 			return false;
 		const auto targets = impl->View(a_view).laneTargets.Read();
 		return targets && targets->colour != DXGI_FORMAT_UNKNOWN;
+	}
+
+	bool IndirectDraws::ForwardPipelineLost(const SceneTables& a_tables, const PipelineCatalog& a_last, const PipelineCatalog* a_catalog, std::size_t a_pipeline) const
+	{
+		return impl && std::ranges::any_of(ViewSlots(), [&](const auto& a_slot) {
+			const auto targets = impl->View(a_slot.view).laneTargets.Read();
+			ForwardPipelineKey key;
+			return targets && ViewForwardKey(a_slot.view, a_tables, a_pipeline, 0, key) && ForwardPipelineOf(&a_last, key, *targets).valid() &&
+			       !ForwardPipelineOf(a_catalog, key, *targets).valid();
+		});
 	}
 
 	bool IndirectDraws::ViewSlotReady(Api::ViewSetId a_view, const SceneTables& a_tables, const Lookups& a_lookups, const PipelineCatalog* a_catalog, std::uint32_t a_slot) const

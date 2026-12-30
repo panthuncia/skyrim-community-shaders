@@ -336,6 +336,9 @@ namespace SceneRenderer
 			IndirectDraws::ViewPipelineCounts counts;
 		};
 		std::optional<ResolvedPipelines> resolved;
+		// DrawPipelines::PostUsedForwardKeys, for the slots and the faces.
+		ankerl::unordered_dense::set<ForwardPipelineKey, ForwardPipelineKeyHash> forwardKeys;
+		std::vector<ForwardPipelineKey> faceKeys;
 		// Frame textures (t16 up) of its last commit. A binding is kept while its register names the same view.
 		std::array<std::uint32_t, kTextureRegisters> frameTextures{};
 		std::array<ID3D11ShaderResourceView*, kTextureRegisters> frameTextureViews{};
