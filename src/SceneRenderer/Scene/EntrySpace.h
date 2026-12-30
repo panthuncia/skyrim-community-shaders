@@ -41,7 +41,7 @@ namespace SceneRenderer
 		EntrySpace& operator=(const EntrySpace&) = delete;
 
 		std::uint32_t generation = 0;
-		// The entry nodes live while EngineReleases::Alive(publication). The snapshot holds none.
+		// The entry nodes live while this publication's retirement node is held. The snapshot holds none.
 		std::uint64_t publication = 0;
 		ankerl::unordered_dense::map<const RE::NiAVObject*, std::uint32_t> entries;  // to entry index
 		std::vector<const RE::NiAVObject*> entryNodes;                               // null for a free index

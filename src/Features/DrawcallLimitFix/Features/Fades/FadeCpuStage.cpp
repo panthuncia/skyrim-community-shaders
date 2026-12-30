@@ -444,7 +444,6 @@ namespace DCLF::Features::Fades
 			frame->lodFade = a_input.lodFade;
 			frame->decalFade = a_input.decalFade;
 			frame->tables = a_input.tables;
-			frame->publication = a_input.publication;
 			frame->retirement = a_input.retirement;
 			frame->candidates = a_input.candidates;
 			frame->storage = std::shared_ptr<const void>(a_storage, [](const void* a_owned) { GiveBackStorage(static_cast<FrameStorage*>(const_cast<void*>(a_owned))); });

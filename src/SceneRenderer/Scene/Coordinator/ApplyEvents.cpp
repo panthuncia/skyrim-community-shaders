@@ -436,14 +436,13 @@ namespace SceneRenderer::Scene
 			kClassification,                           // fade node
 			kClassification,                           // emissive
 			kClassification,                           // controllers
-			kNothing,                                  // alpha: read each frame from the published shading
 			kClassification | kBinding | kShadingRow,  // projected UV: for a material port, what it classifies by
 			kShadingRow,                               // land blend
 			kClassification | kBinding,                // shadow passes
 			kClassification | kBinding,                // effect data: the evaluation lists the shape (ListDependents), and a block-out texture moves its host to the forward draws
 		};
-		static_assert(SceneCapture::GeometryRecord::kRanges == 1u << 9 && SceneCapture::GeometryRecord::kFieldCount == 10 && SceneCapture::PropertyRecord::kEffectData == 1u << 12 &&
-					  SceneCapture::PropertyRecord::kFieldCount == 13);
+		static_assert(SceneCapture::GeometryRecord::kRanges == 1u << 9 && SceneCapture::GeometryRecord::kFieldCount == 10 && SceneCapture::PropertyRecord::kEffectData == 1u << 11 &&
+					  SceneCapture::PropertyRecord::kFieldCount == 12);
 	}
 
 	void Coordinator::FollowRecordChanges()
@@ -590,8 +589,8 @@ namespace SceneRenderer::Scene
 						fadingBefore = before->currentFade < 1.0f;
 						doorBefore = before->fadeDoor;
 					}
-			const auto* hidden = a_event.update.hiddenSite != ~0u ? std::get_if<SceneCapture::NodeRecord>(&a_event.update.record) : nullptr;
-			const CoordinatorHidden::BatchHidden hiddenEvent = hidden ? CoordinatorHidden::BatchHidden{ hidden->key, a_event.update.hiddenSite, (hidden->flags & 1u) != 0, a_event.update.sequence } : CoordinatorHidden::BatchHidden{};
+			const auto* hidden = a_event.update.hiddenEvent ? std::get_if<SceneCapture::NodeRecord>(&a_event.update.record) : nullptr;
+			const CoordinatorHidden::BatchHidden hiddenEvent = hidden ? CoordinatorHidden::BatchHidden{ hidden->key, (hidden->flags & 1u) != 0, a_event.update.sequence } : CoordinatorHidden::BatchHidden{};
 			// A skin update applies to every geometry on the skin. RaceMenu's overlays share their base's skin instance, so armour over a painted
 			// body hides the paint's partitions too.
 			if (auto* skinUpdate = std::get_if<SceneCapture::GeometryRecord>(&a_event.update.record); skinUpdate && !skinUpdate->key && skinUpdate->skin) {
@@ -731,7 +730,7 @@ namespace SceneRenderer::Scene
 				event.type = SceneTracker::EventType::Updated;
 				event.update = SceneCapture::Update{ Node::kHidden, std::move(bit) };
 				event.update.sequence = batch->sequence;
-				event.update.hiddenSite = HiddenSweep::Site();
+				event.update.hiddenEvent = true;
 				ApplyMirrorUpdate(mirror, event, mirrorMotionNodes, mirrorSkinGeometries, batchHidden, propertyChanged);
 			}
 			HiddenSweep::NoteShare(differ, batch->count);
@@ -861,7 +860,7 @@ namespace SceneRenderer::Scene
 			if (!record || pin == recordPins.end())
 				continue;
 			auto* geometry = static_cast<RE::BSGeometry*>(pin->second.get());  // lifetime-ok: the record's pin holds it
-			MeshReleaseWatch::NoteHolder(RE::NiPointer<RE::BSGeometry>(geometry), record->rendererData);
+			MeshReleaseWatch::NoteHolder(RE::NiPointer<RE::BSGeometry>(geometry), record->rendererData, nullptr);
 		}
 	}
 

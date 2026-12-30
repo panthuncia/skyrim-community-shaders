@@ -1,13 +1,7 @@
 #include "SkinPartitionWatch.h"
 
-#include "RenderGraph/FrameAnchors.h"
-#include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
-#include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/EngineAccess/SkinMesh.h"
-#include "Snapshot/Holders.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -31,43 +25,6 @@ namespace SceneRenderer::SkinPartitionWatch
 		// Every live copy, until its destructor. Under the lock.
 		ankerl::unordered_dense::set<const void*> live;
 		std::atomic<std::uint32_t> liveCount{ 0 };
-
-		/** @brief A geometry the sampling job named, held for the main thread's check, and the partition its plan holds. */
-		struct Holder
-		{
-			RE::NiPointer<RE::BSGeometry> geometry;  // holder: DCLF.SkinPartitionWatch.Holders
-			const void* planned = nullptr;
-		};
-		std::mutex holderLock;
-		std::vector<Holder> holders;
-		// Main thread only: the partition each geometry was last captured again with. Emptied when no copy is watched.
-		ankerl::unordered_dense::map<const void*, const void*> recaptured;
-		std::atomic<std::uint64_t> holdersCaptured{ 0 };
-
-		std::vector<Holder> TakeHolders()
-		{
-			std::vector<Holder> taken;
-			std::lock_guard lock(holderLock);
-			taken.swap(holders);
-			return taken;
-		}
-
-		// The last reference to a geometry goes back through the engine lane, as every other DCLF reference does.
-		void Release(std::vector<Holder>&& a_holders)
-		{
-			for (auto& holder : a_holders)
-				EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(holder.geometry)));
-		}
-
-		namespace H = ::Snapshot::Holders;
-		[[maybe_unused]] const bool g_holders = H::Register({ .name = "DCLF.SkinPartitionWatch.Holders",
-			.bound = H::Bound::World,
-			.side = H::Side::Any,
-			.count = [] { std::lock_guard lock(holderLock); return H::Count{ .items = holders.size() }; },
-			.holds = "a geometry whose skin partition the main thread's next check reads",
-			.end = &CheckHolders });
-		// A sampling job still under way at the world's end can name one more, and no frame checks it then.
-		[[maybe_unused]] const bool g_outOfWorldDrain = H::AddOutOfWorldDrain(H::Side::Game, &CheckHolders);
 
 		void Publish() { watchedCount.store(static_cast<std::uint32_t>(watched.size()), std::memory_order_relaxed); }
 
@@ -150,54 +107,6 @@ namespace SceneRenderer::SkinPartitionWatch
 			return false;
 		std::lock_guard lock(mutex);
 		return live.contains(a_partition);
-	}
-
-	void NoteHolder(const RE::BSGeometry* a_geometry, const void* a_planned)
-	{
-		if (!a_geometry || !a_planned)
-			return;
-		std::lock_guard lock(holderLock);
-		for (auto& holder : holders)
-			if (holder.geometry.get() == a_geometry) {
-				holder.planned = a_planned;
-				return;
-			}
-		// The caller's item holds the geometry, so taking a reference here is safe on any thread.
-		holders.push_back({ RE::NiPointer<RE::BSGeometry>(const_cast<RE::BSGeometry*>(a_geometry)), a_planned });
-	}
-
-	void CheckHolders()
-	{
-		if (!::FrameAnchors::IsMainThread())
-			return;
-		auto taken = TakeHolders();
-		if (!Any())
-			recaptured.clear();
-		if (taken.empty())
-			return;
-		// skee's stores and the engine's skin writers run on this thread, so these reads are a write point's.
-		const Engine::LiveReads::HookScope hook;
-		for (auto& holder : taken) {
-			auto* geometry = holder.geometry.get();
-			const auto* skin = geometry->GetGeometryRuntimeData().skinInstance.get();
-			const void* now = skin ? skin->skinPartition.get() : nullptr;
-			if (!now || now == holder.planned) {
-				recaptured.erase(geometry);
-				continue;
-			}
-			// Once per new partition: the plan takes the new one a few frames later, and the job names the geometry until then.
-			auto [it, inserted] = recaptured.try_emplace(geometry, now);
-			if (!inserted && it->second == now)
-				continue;
-			it->second = now;
-			using G = SceneCapture::GeometryRecord;
-			Scene::PushGeometryUpdate(geometry, G::kSkin | G::kRenderer);
-			// A RaceMenu slider drag makes one per shape per step, so log only the first few.
-			if (holdersCaptured.fetch_add(1, std::memory_order_relaxed) < 8)
-				logger::info("[DCLF] skin partition of {} replaced outside the engine's writers ({:p} -> {:p}): captured again",
-					geometry->name.c_str(), holder.planned, now);
-		}
-		Release(std::move(taken));
 	}
 
 	void Captured(const void* a_partition)

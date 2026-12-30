@@ -6,7 +6,6 @@
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindTables.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -78,7 +77,6 @@ namespace DCLF::Features::TreeWind
 		/** The main thread's tree manager and culls write these fields, and none runs at the ticket's start, so the held nodes are read here. */
 		void FrameStart(const Api::FrameRowSetFrameStart& a_start)
 		{
-			const Engine::LiveReads::HookScope hook;
 			FrameGlobals::Scope scope(a_start.globals);
 			for (const auto& seed : Scene::FrameView::Get().TakeComponentSeeds(ComponentId())) {
 				if (!seed.node)

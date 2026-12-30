@@ -80,7 +80,7 @@ namespace DCLF::Features::Fades
 		};
 		std::atomic<Stores*> ready{ nullptr };
 		// Since the last report. notWritten counts stores for roots DCLF does not own.
-		std::atomic<std::uint64_t> applied{ 0 }, stale{ 0 }, storeNs{ 0 }, notWritten{ 0 }, dropped{ 0 };
+		std::atomic<std::uint64_t> applied{ 0 }, stale{ 0 }, storeNs{ 0 }, notWritten{ 0 };
 		std::atomic<std::uint64_t> harvested{ 0 }, harvestedWithEvents{ 0 }, events{ 0 };
 		std::atomic<std::uint64_t> pendingBatches{ 0 }, readyStores{ 0 };
 
@@ -145,7 +145,7 @@ namespace DCLF::Features::Fades
 	struct WriteBackCensus
 	{
 		bool present = false;  // false if there is no scene
-		std::uint64_t applied = 0, stale = 0, notWritten = 0, dropped = 0, harvested = 0, harvestedWithEvents = 0, events = 0;
+		std::uint64_t applied = 0, stale = 0, notWritten = 0, harvested = 0, harvestedWithEvents = 0, events = 0;
 		std::uint64_t overflowed = 0, missed = 0, setsAdded = 0;
 		std::uint64_t pendingBatches = 0, readyStores = 0;
 		std::size_t appliedFrameSize = 0;

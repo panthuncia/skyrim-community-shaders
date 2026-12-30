@@ -23,7 +23,7 @@ namespace DCLF::Features::Lod::LodGates
 	// Flip and forced releases race by compare-exchange on the gate's state. DCLF adds no lock.
 
 	/** @brief Must run before any gate opens. */
-	void NoteRegistered(Api::EngineChannelId a_channel, std::uint32_t a_hiddenSite);
+	void NoteRegistered(Api::EngineChannelId a_channel);
 
 	void Install();
 	/** @brief Checks every hook site before anything is written. */

@@ -233,19 +233,6 @@ namespace SceneRenderer::Engine
 		return children.free_idx() > 3 ? children[3].get() : nullptr;
 	}
 
-	/** @brief An object root's visible cell nodes from child a_first. Children 0 and 1 are whole entries. */
-	template <class Visit>
-	void ForEachCell(const RE::NiAVObject* a_objectRoot, std::uint16_t a_first, Visit&& a_visit)
-	{
-		auto* root = a_objectRoot ? const_cast<RE::NiAVObject*>(a_objectRoot)->AsNode() : nullptr;
-		if (!root || IsHidden(root))
-			return;
-		const auto& cells = root->GetChildren();
-		for (std::uint16_t i = a_first; i < cells.free_idx(); ++i)
-			if (auto* cell = cells[i] ? cells[i]->AsNode() : nullptr; cell && !IsHidden(cell))
-				a_visit(*cell);
-	}
-
 	/** @brief The interior cell, else every grid cell, empty slots passed as null. */
 	template <class Visit>
 	void ForEachLoadedCell(const RE::TES& a_tes, Visit&& a_visit)
@@ -324,13 +311,5 @@ namespace SceneRenderer::Engine
 			return {};
 		const auto index = static_cast<std::uint16_t>(a_state.index);
 		return { children[index].get(), index, a_state.childRevID[index] == a_state.revID };
-	}
-
-	inline bool SwitchSelects(const RE::NiSwitchNode& a_switch, const RE::NiAVObject* a_child)
-	{
-		// NiSwitchNode::OnVisible (AE 70590) brings a newly selected child up to date in the cull, after this walk read its transforms, so it does
-		// not count as selected for that frame.
-		const auto selection = SelectionOf(a_switch, ReadSwitch(a_switch));
-		return selection.child && selection.child == a_child && selection.current;
 	}
 }

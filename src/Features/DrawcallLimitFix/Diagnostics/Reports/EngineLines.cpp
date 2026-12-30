@@ -25,17 +25,10 @@ namespace DCLF::Reports
 	std::string LifetimeLine()
 	{
 		const auto c = Engine::Lifetime::TakeCounts();
-		const bool check = Engine::Lifetime::CheckEnabled();
-		if (!check && !c.offChainFadeNodes && !c.unreadableSkins)
+		if (!c.offChainFadeNodes && !c.unreadableSkins)
 			return {};
-		const auto freed = [&](std::uint64_t a_freed) { return check ? fmt::format(" ({} named freed objects)", a_freed) : std::string(); };
-		// Refusing a freed object is normal for a frame or two after the engine releases a 3D. After 10 s DCLF is keeping the stale object.
-		const char* verdict = c.persistent                     ? " <- STALE ENGINE POINTERS KEPT (refused 10 s or more); first: " :
-		                      c.freedFadeNodes || c.freedSkins ? " <- freed objects refused, not read; first: " :
-		                                                         " <- OK";
 		return fmt::format(
-			"[DCLF] engine lifetimes (Engine::Lifetime{}): fade nodes refused off their geometry's chain {}{}; skins refused, not under their "
-			"actor's 3D {}{}{}{}",
-			check ? ", CS_DCLF_LIFETIME_CHECK" : "", c.offChainFadeNodes, freed(c.freedFadeNodes), c.unreadableSkins, freed(c.freedSkins), verdict, c.examples);
+			"[DCLF] engine lifetimes (Engine::Lifetime): fade nodes refused off their geometry's chain {}; skins refused, not under their actor's 3D {}",
+			c.offChainFadeNodes, c.unreadableSkins);
 	}
 }

@@ -96,9 +96,6 @@ namespace SceneRenderer::Api
 		bool (*vetoes)(const void* a_object) = nullptr;
 	};
 
-	/** @brief A feature's own engine writer whose hook pushes move events, counted under its name in the report. */
-	using MoveWriterId = RegistrationId<struct MoveWriterTag>;
-
 	/** @brief Who receives a move event. Placements is for keys only FrameValues knows, such as a BSOrderedNode. */
 	enum class MoveReach : std::uint8_t
 	{

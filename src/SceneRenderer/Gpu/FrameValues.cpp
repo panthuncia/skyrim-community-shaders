@@ -284,7 +284,6 @@ namespace SceneRenderer
 	void FrameValues::Impl::SampleRootViews(const std::vector<std::shared_ptr<const Plan>>& a_plans, const SetSnapshot& a_claims, std::vector<RootViewSample>& a_out)
 	{
 		// Nothing but the main thread writes the first-person skeleton, so it is read here, after its update and before Main::Draw moves it.
-		const Engine::LiveReads::HookScope hook;
 		std::vector<const void*> watched;
 		if (SkinPartitionWatch::Any())
 			SkinPartitionWatch::Collect(watched);
@@ -316,7 +315,7 @@ namespace SceneRenderer
 			sample.boneRows = a_item.boneRows;
 			sample.blockGeneration = a_item.blockGeneration;
 			if (a_item.skinPartition && std::ranges::find(watched, a_item.skinPartition) != watched.end())
-				SkinPartitionWatch::NoteHolder(&geometry, a_item.skinPartition);
+				MeshReleaseWatch::NoteHolder(a_item.geometry, nullptr, a_item.skinPartition);
 			const float* current = nullptr;
 			const float* previous = nullptr;
 			if (!SceneRenderer::SkinPalettes::Sample(geometry, a_item.boneRows, current, previous))
@@ -344,7 +343,6 @@ namespace SceneRenderer
 
 	void FrameValues::CaptureDeriveNodes(std::vector<ShadingItem>& a_shading)
 	{
-		const Engine::LiveReads::HookScope hook;
 		ankerl::unordered_dense::map<const void*, std::shared_ptr<const std::array<std::byte, kDeriveNodeBytes>>> copies;
 		for (auto& item : a_shading) {
 			auto* property = item.property.get();
@@ -376,8 +374,7 @@ namespace SceneRenderer
 		auto views = std::make_shared<RootViews>();
 		if (a_claims)
 			s.SampleRootViews(a_plans, *a_claims, views->samples);
-		// A main-thread write point: the skins the sampling jobs named are read here, and the meshes of the shapes the scene lane named.
-		SkinPartitionWatch::CheckHolders();
+		// A main-thread write point: the shapes the sampling jobs and the scene lane named are read here.
 		MeshReleaseWatch::CheckHolders();
 		MaterialWrites::ReadAfterSetters();
 		return views;

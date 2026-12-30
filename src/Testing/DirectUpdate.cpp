@@ -7,7 +7,6 @@
 
 #	include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #	include "SceneRenderer/EngineAccess/Lifetime.h"
-#	include "SceneRenderer/EngineAccess/LiveReads.h"
 #	include "SceneRenderer/Gpu/ScenePublish.h"
 #	include "SceneRenderer/Gpu/WriterPublish.h"
 #	include "Snapshot/Holders.h"
@@ -78,7 +77,6 @@ namespace Testing
 
 		Rows RowsNow(const RE::BSGeometry& a_geometry)
 		{
-			const SceneRenderer::Engine::LiveReads::HookScope reads;
 			Rows rows;
 			(void)SceneRenderer::WriterPublish::SamplePaletteRows(a_geometry, rows);
 			return rows;

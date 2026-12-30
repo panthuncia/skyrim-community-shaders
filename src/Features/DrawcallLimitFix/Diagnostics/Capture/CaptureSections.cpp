@@ -29,7 +29,6 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Frame/SizeHistory.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
 #include "SceneRenderer/Gpu/Pipelines/ProgramFamilySlots.h"
@@ -38,6 +37,7 @@
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -567,11 +567,11 @@ namespace DCLF::CaptureSections
 		void RegisterColumns()
 		{
 			using Capture::Row;
-			// The render-thread time is the last finished frame's. epochs_not_ready counts from the start of the report window.
+			// The render-thread time is that of DCLF's frame points in the last finished frame. epochs_not_ready counts from the start of the report window.
 			Capture::RegisterFrameColumns({ 10, { "dclf_render_thread_us", "scene_lag_frames", "epochs_not_ready" }, [](Row& a_row) {
 											   const bool on = Installed();
 											   const auto step = on ? Scene::FrameView::Get().SceneStep() : 0u, done = on ? IndirectDraws::Get().ScenePassDoneFrame() : 0u;
-											   a_row.Whole(on ? static_cast<std::uint32_t>(RenderThreadBudget::Get().LastFrame().totalUs) : 0u);
+											   a_row.Whole(on ? static_cast<std::uint32_t>(FrameDriver::Get().LastFrameUs()) : 0u);
 											   a_row.Whole(step > done ? step - done : 0u);
 											   a_row.Whole(on ? IndirectDraws::Get().GetStats().notReady : 0u);
 										   } });

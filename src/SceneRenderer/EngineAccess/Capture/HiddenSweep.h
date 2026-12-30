@@ -47,12 +47,11 @@ namespace SceneRenderer::HiddenSweep
 		std::span<const Sample> Samples() const { return { samples.data(), count }; }
 	};
 
-	/** @brief Main thread, at load, after the hidden stores' sites are known. a_site is the hidden events' site for what the sweep finds. */
-	void Install(std::uint32_t a_site);
+	/** @brief Main thread, at load. */
+	void Install();
 
 	// The scene lane's.
 
-	std::uint32_t Site();
 	/** @brief The oldest batch numbered below a_floor, or null. Every event numbered before it was taken by now. Give it back with Return. */
 	Batch* Take(std::uint64_t a_floor);
 	void Return(Batch* a_batch);

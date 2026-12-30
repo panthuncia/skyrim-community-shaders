@@ -129,7 +129,6 @@ bool RenderGraphRuntime::ExecuteEpoch(Segment a_segment, const std::function<voi
 	ZoneText(Impl::SegmentLabel(a_segment), std::strlen(Impl::SegmentLabel(a_segment)));
 	// Undeclared accesses made on this thread meanwhile name this epoch.
 	RenderGraph::UndeclaredAccess::EpochScope undeclaredScope(Impl::SegmentLabel(a_segment));
-	const auto start = std::chrono::steady_clock::now();
 	try {
 		// Only until the first present may an epoch build at its submission.
 		if (RenderGraph::Builds::Steady() && !impl->host->Graph(EpochOf(a_segment)) && !impl->host->EpochFailed(EpochOf(a_segment)))
@@ -145,19 +144,6 @@ bool RenderGraphRuntime::ExecuteEpoch(Segment a_segment, const std::function<voi
 		impl->host->SubmitEpoch(EpochOf(a_segment), beforePrepare, a_resourceOwner);
 		GpuTimingSource::OnEpochSubmitted(impl->host->LastHostFrame(), a_segment);
 		impl->submittedSegments |= std::uint64_t{ 1 } << static_cast<std::uint32_t>(a_segment);
-		const auto elapsed = std::chrono::steady_clock::now() - start;
-		{
-			const double totalUs = std::chrono::duration<double, std::micro>(elapsed).count();
-			const auto& t = impl->host->LastFrameTimings();
-			const double hostUs = t.buildUs + t.ticketWaitUs + t.releaseUs + t.beforePrepareUs + t.checkUs + t.uploadsUs + t.submitUs + t.postUs;
-			const double closeUs = (std::max)(0.0, totalUs - hostUs);
-			const double inputsUs = t.beforePrepareUs;
-			const double submitUs = t.ticketWaitUs + t.submitUs + closeUs;
-			epochTotals.inputsUs += inputsUs;
-			epochTotals.submitUs += submitUs;
-			epochTotals.overheadUs += (std::max)(0.0, totalUs - inputsUs - submitUs);
-			++epochTotals.epochs;
-		}
 		return true;
 	} catch (const org::EpochCopiesBusyError& e) {
 		// A revision-driven epoch ran more often since Present than it has published copies. A stage's caller makes it fatal, a DCLF site leaves its

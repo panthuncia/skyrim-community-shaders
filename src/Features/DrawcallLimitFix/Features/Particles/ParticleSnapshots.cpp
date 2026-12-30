@@ -41,8 +41,6 @@ namespace DCLF::Features::Particles
 		// SetupGeometry's IndexedTexCoord block holds 0x80 rows, zero past the data's offsets.
 		constexpr std::uint32_t kSubtextureRows = 0x80;
 
-		Api::MoveWriterId moveWriter;
-
 		// a_distances: kParticlesFadeDistances.
 		float DistanceFade(const float (&a_distances)[4], const float (&a_eye)[3], const float (&a_position)[3])
 		{
@@ -328,12 +326,11 @@ namespace DCLF::Features::Particles
 		return snapshots;
 	}
 
-	void ParticleSnapshots::Install(Api::InstallContext& a_context)
+	void ParticleSnapshots::Install()
 	{
 		static bool installed = false;
 		if (std::exchange(installed, true))
 			return;
-		moveWriter = a_context.ReserveMoveWriter("particle update");
 		const auto note = [](const char* a_class, const REL::VariantID& a_vtable) {
 			const auto* slots = reinterpret_cast<const std::uintptr_t*>(a_vtable.address());
 			if (slots[kUpdateDownwardSlot] != REL::Offset(kUpdateDownward).address())
@@ -376,7 +373,7 @@ namespace DCLF::Features::Particles
 				static const REL::Relocation<const RE::NiRTTI*> orderedRtti{ RE::BSOrderedNode::Ni_RTTI };
 				for (const auto* node = a_system.parent; node; node = node->parent)
 					if (node->GetRTTI() == orderedRtti.get()) {
-						Extensions::PushReservedMove(moveWriter, node, Api::MoveReach::Placements);
+						Extensions::PushReservedMove(node, Api::MoveReach::Placements);
 						break;
 					}
 			}

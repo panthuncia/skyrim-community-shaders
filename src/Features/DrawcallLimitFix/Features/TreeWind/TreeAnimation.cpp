@@ -281,6 +281,6 @@ namespace DCLF::Features::TreeWind
 		if (a_context.RegisterOwnedRootsObserver({ .changed = &RootsChanged, .updateEntry = &TreeAnimation::AtUpdateEntry }))
 			TreeAnimation::Install();
 		TreeList::Install();
-		TreeWalk::Install(a_context);
+		TreeWalk::Install();
 	}
 }

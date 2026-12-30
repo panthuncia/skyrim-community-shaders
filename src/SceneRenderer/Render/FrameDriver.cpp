@@ -22,7 +22,6 @@
 #include "SceneRenderer/EngineAccess/Capture/AlwaysRender.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
@@ -301,6 +300,7 @@ namespace SceneRenderer
 
 	void FrameDriver::SceneFrameStart()
 	{
+		const TimedPoint timed(frameUs);
 		// The posts below wake the coordinator once, at the scope's end.
 		ScenePassWakeBatch wakes;
 		// A frame on one thread, after its Begin.
@@ -365,6 +365,7 @@ namespace SceneRenderer
 
 	void FrameDriver::SceneRenderStart()
 	{
+		const TimedPoint timed(frameUs);
 		if (!expected)
 			::RenderGraph::Fatal("Drawcall Limit Fix", "a routed render's frame start without its ticket");
 		RenderTicket(std::exchange(expected, nullptr));
@@ -423,7 +424,6 @@ namespace SceneRenderer
 		{
 			DCLF_ZONE("CS.DCLF.BF.ViewBeginFrame");
 			const StallProbe::SlowScope slow("dclf: view begin frame", nullptr, kPartUs);
-			RenderThreadBudget::Part captures(RenderThreadBudget::Bucket::SceneCaptures);
 			view.BeginFrame();
 		}
 		t->globals = view.FrameGlobalsOfFrame();
@@ -438,7 +438,6 @@ namespace SceneRenderer
 			// render side adopted last stays.
 			DCLF_ZONE("CS.DCLF.BF.Adopt");
 			const StallProbe::SlowScope slow("dclf: hand over", nullptr, kPartUs);
-			RenderThreadBudget::Part exchange(RenderThreadBudget::Bucket::Exchange);
 			std::shared_ptr<const void> publication;
 			if (a_scene == TicketScene::Taken) {
 				t->scene = ScenePost::Take();
@@ -458,7 +457,6 @@ namespace SceneRenderer
 			const StallProbe::SlowScope slow("dclf: claims", nullptr, kPartUs);
 			// The first installation, and the first after a stop, waits for a render that covered DCLF's claims epochs since the last stop.
 			// Until then nothing of DCLF's scene draws.
-			RenderThreadBudget::Part exchange(RenderThreadBudget::Bucket::Exchange);
 			if (view.HasInstalled() && (!view.NotDrawingYet() || coveredLast.load(std::memory_order_acquire) == view.StopsApplied() + 1))
 				view.InstallClaims();
 			DCLF::Diagnostics::Notify(DCLF::Diagnostics::GateReleasesReport{ view.SceneStep() });
@@ -565,7 +563,6 @@ namespace SceneRenderer
 			DCLF_ZONE("CS.DCLF.BF.Coverage");
 			// While DCLF draws, an uncovered frame is a tap error: the adopted snapshot stays current until a Begin adopts a newer one with
 			// its builds.
-			RenderThreadBudget::Part exchange(RenderThreadBudget::Bucket::Exchange);
 			const bool covered = draws.DecideCoverage();
 			coveredLast.store(covered ? view.StopsAsked() + 1 : 0, std::memory_order_release);
 			if (!(covered && view.HasInstalled()) && !view.NotDrawingYet() && !t.loading && paired) {
@@ -617,6 +614,7 @@ namespace SceneRenderer
 
 	void FrameDriver::DepthCommitted()
 	{
+		const TimedPoint timed(frameUs);
 		// Late poses are parts a plugin hid after the shadow maps. Each upload starts on the plain rows, so every render of the ticket
 		// applies them, before the depth epoch.
 		if (ticket && ticket->latePosesConfirmed)
@@ -775,6 +773,9 @@ namespace SceneRenderer
 
 	void FrameDriver::EndFrame()
 	{
+		// This Present's own work counts to the next frame.
+		lastFrameUs = std::exchange(frameUs, 0.0);
+		const TimedPoint timed(frameUs);
 		// Only after a frame that draws no world, since a world frame still running may read the scene.
 		if (::Snapshot::Holders::EndsDue(::Snapshot::Holders::Scope::World, ::Snapshot::Holders::Side::Render)) {
 			const auto kind = RenderGraph::Frame::Driver::Current().kind;
@@ -809,6 +810,7 @@ namespace SceneRenderer
 
 	void FrameDriver::BeforeShadowMaps()
 	{
+		const TimedPoint timed(frameUs);
 		const auto start = std::chrono::steady_clock::now();
 		IndirectDraws::Get().NoteRevisionInputs();
 		IndirectDraws::Get().BeginShadowFrame();
@@ -819,6 +821,7 @@ namespace SceneRenderer
 
 	void FrameDriver::AfterShadowMaps()
 	{
+		const TimedPoint timed(frameUs);
 		const std::uint32_t wanted = std::exchange(occlusionWanted, 0u);
 		occlusionTaken = wanted;
 		occlusionDrawn = IndirectDraws::Get().ExecuteShadowFrame(wanted);
@@ -826,6 +829,7 @@ namespace SceneRenderer
 
 	void FrameDriver::EarlyPrepass()
 	{
+		const TimedPoint timed(frameUs);
 		// Reads none of the coordinator's state.
 		const auto start = std::chrono::steady_clock::now();
 		auto& view = Scene::FrameView::Get();
@@ -838,6 +842,7 @@ namespace SceneRenderer
 
 	void FrameDriver::Prepass()
 	{
+		const TimedPoint timed(frameUs);
 		Scene::FrameView::Get().RefreshFrameConstants();
 	}
 
@@ -889,6 +894,7 @@ namespace SceneRenderer
 
 	void FrameDriver::BeforeOpaquePass()
 	{
+		const TimedPoint timed(frameUs);
 		// The bindings for this frame's colour epoch. Its formats were fixed at setup (DeclaredTargets).
 		IndirectDraws::Get().CaptureMainPass();
 		// Read here because inside the deferred pass the blend table holds the deferred variants.
@@ -897,6 +903,7 @@ namespace SceneRenderer
 
 	void FrameDriver::AfterOpaquePass()
 	{
+		const TimedPoint timed(frameUs);
 		// This must come before Terrain Blending draws its held terrain. After it, a buried object would be missing from what the terrain
 		// blended onto, and the terrain's depth writes would fail DCLF's EQUAL test.
 		IndirectDraws::Get().ExecuteColour();

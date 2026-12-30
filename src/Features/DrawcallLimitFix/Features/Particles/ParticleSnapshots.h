@@ -16,11 +16,6 @@ namespace RE
 	class NiParticleSystem;
 }
 
-namespace SceneRenderer::Api
-{
-	class InstallContext;
-}
-
 namespace DCLF::Features::Particles
 {
 	/**
@@ -39,7 +34,7 @@ namespace DCLF::Features::Particles
 		static ParticleSnapshots& Strips();
 
 		/** @brief Render thread, at install. */
-		static void Install(Api::InstallContext& a_context);
+		static void Install();
 
 		// Four corner rows per particle, relative to the model bound's centre with the colour in w, then the subtexture rect.
 		static constexpr std::uint32_t kRowsPerParticle = 5;

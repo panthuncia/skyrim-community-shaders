@@ -187,7 +187,7 @@ namespace
 		if (a_fault != Fault::TestBeforeNumber)
 			number();
 		a_stop();
-		attach.moved = SceneRenderer::UseLoaded(a_world.stamps, keys, uses) != SceneRenderer::LoadedUse::Used;
+		attach.moved = !SceneRenderer::UseLoaded(a_world.stamps, keys, uses);
 		if (a_fault == Fault::TestBeforeNumber)
 			number();
 		a_stop();

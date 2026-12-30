@@ -14,7 +14,6 @@ namespace DCLF::Diagnostics
 			o.stats = ::Switches::On("CS_DCLF_STATS");
 			o.profile = ::Switches::On("CS_DCLF_PROFILE");
 			o.releaseGuard = ::Switches::On("CS_DCLF_RELEASE_GUARD");
-			o.lifetimeCheck = ::Switches::On("CS_DCLF_LIFETIME_CHECK");
 			return o;
 		}
 	}

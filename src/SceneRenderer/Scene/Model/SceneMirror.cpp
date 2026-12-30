@@ -367,8 +367,8 @@ namespace SceneRenderer
 			std::size_t depth = 0;
 			for (const void* at = root->parent; at && depth < 64; at = Node(at) ? Node(at)->parent : nullptr)
 				++depth;
-			firstEviction = fmt::format("{} held as a {} {} deep (captured frame {}, {} records under it), now {}", a_key, rtti && rtti->name ? rtti->name : "?", depth,
-				root->capturedFrame, records, a_what);
+			firstEviction = fmt::format("{} held as a {} {} deep (capture {}, {} records under it), now {}", a_key, rtti && rtti->name ? rtti->name : "?", depth,
+				root->sequence, records, a_what);
 		}
 		Detach(a_key, subtree, 0);
 	}
@@ -460,7 +460,7 @@ namespace SceneRenderer
 			kept.record = std::move(a_update.record);
 			kept.leaf = a_update.leaf;
 			kept.sequence = a_update.sequence;
-			kept.hiddenSite = a_update.hiddenSite;
+			kept.hiddenEvent = a_update.hiddenEvent;
 			kept.child = a_update.child;
 			kept.childSlot = a_update.childSlot;
 			const std::uint64_t sequence = kept.sequence;

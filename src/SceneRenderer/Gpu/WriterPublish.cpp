@@ -2,7 +2,6 @@
 #include "SceneRenderer/Observe/PoseEvents.h"
 
 #include "SceneRenderer/EngineAccess/Lifetime.h"
-#include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 
 #include "Compat/Compat.h"
@@ -318,7 +317,6 @@ namespace SceneRenderer::WriterPublish
 			{
 				if (!a_actor || !g_transform)
 					return;
-				const Engine::LiveReads::HookScope hook;
 				auto record = std::make_shared<ActorRecord>();
 				record->actor = a_actor;
 				record->formID = a_actor->GetFormID();
@@ -711,7 +709,6 @@ namespace SceneRenderer::WriterPublish
 			{
 				if (!a_key || !Actors::g_transform)
 					return;
-				const Engine::LiveReads::HookScope hook;
 				auto& batch = t_batch;
 				batch.clear();
 				const bool main = FrameAnchors::IsMainThread();
@@ -1121,7 +1118,6 @@ namespace SceneRenderer::WriterPublish
 
 	void VisitReadableSkins(const RE::TESObjectREFR& a_actor, const std::function<void(std::span<const RE::BSGeometry* const>)>& a_visit)
 	{
-		const Engine::LiveReads::HookScope hook;
 		thread_local std::vector<const RE::BSGeometry*> t_skins;
 		t_skins.clear();
 		std::shared_lock guard(indexLock);

@@ -6,7 +6,6 @@
 
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Fatal.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Observe/ReportEvents.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
@@ -487,15 +486,6 @@ namespace SceneRenderer::Scene
 						 return H::Count{ .items = live };
 					 },
 			.holds = "a material slot's texture views",
-			.end = endTables,
-			.endSide = H::Side::SceneLane,
-			.order = H::EndOrder::SceneTables });
-		H::Register({ .name = "DCLF.EngineReleases.Publications", .bound = H::Bound::World, .side = H::Side::Any, .count = [] {
-						 const auto pushed = EngineReleases::pushedThrough.load(std::memory_order_relaxed);
-						 const auto released = EngineReleases::releasedThrough.load(std::memory_order_relaxed);
-						 return H::Count{ .items = pushed > released ? pushed - released : 0 };
-					 },
-			.holds = "a publication whose retired batch reached the engine lane and is not released yet (a stamp gap, not an object count)",
 			.end = endTables,
 			.endSide = H::Side::SceneLane,
 			.order = H::EndOrder::SceneTables });

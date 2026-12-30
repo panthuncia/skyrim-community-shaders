@@ -48,7 +48,6 @@ namespace Testing
 			{ .name = "CS_DCLF_CULL", .key = "dclf.cull", .type = Enum, .defaultValue = "occlusion", .choices = "off|frustum|occlusion" },
 			{ .name = "CS_DCLF_FOLIAGE_CHECK", .key = "dclf.foliage_check", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_FOLIAGE_VISBUF", .key = "dclf.foliage_visbuf", .type = Bool, .defaultValue = "1" },
-			{ .name = "CS_DCLF_LIFETIME_CHECK", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_MIRROR_STRICT", .key = "dclf.mirror_strict", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_PARITY", .key = "dclf.parity", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_PIPELINE_PRECOMPILE", .key = "dclf.pipeline_precompile", .type = Bool, .defaultValue = "1" },

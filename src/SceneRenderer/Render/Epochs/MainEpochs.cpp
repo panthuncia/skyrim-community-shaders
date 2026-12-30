@@ -326,7 +326,6 @@ namespace SceneRenderer
 
 	void IndirectDraws::Impl::PackFrameBlocks(bool a_depthOnly, FrameBlocks& a_out)
 	{
-		RenderThreadBudget::Part budget(RenderThreadBudget::Bucket::Capture);
 		SupplyFixedBlocks(a_out);
 		// The post-resolve (SE 99939, AE 106584) runs the blended draw right after writing the per-frame block with flag 4 (AE 77258), which
 		// makes FrameParams.z 1. Lighting's forward stage needs it for fog and fade, and the deferred colour epoch does not notice.

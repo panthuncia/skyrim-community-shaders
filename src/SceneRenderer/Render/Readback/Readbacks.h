@@ -82,8 +82,7 @@ namespace SceneRenderer::Draws
 				bool set = false;
 				bool geometry = false;  // otherwise a root, whose verdict is kept
 			};
-			std::uint32_t frame = 0;        // the scene frame of the batch the writes follow
-			std::uint64_t publication = 0;  // its nodes are alive while EngineReleases::Alive(publication)
+			std::uint32_t frame = 0;  // the scene frame of the batch the writes follow
 			HeldTables<"visibility writes"> tables;
 			std::shared_ptr<const EntrySpace> candidates;
 			HeldRetirement<"visibility writes (retirement)"> retirement;  // keeps every named node alive until the write
@@ -103,9 +102,8 @@ namespace SceneRenderer::Draws
 			std::uint32_t frame = 0;
 			// The reset epoch its frame ran with, 0 for a CPU diff's batch. The verdicts start again at another one.
 			std::uint32_t resetEpoch = 0;
-			bool reset = false;    // a CPU diff that reported every verdict again
-			bool complete = true;  // every change fit, so no verdict arrives a frame late
-			std::uint64_t publication = 0;
+			bool reset = false;                                          // a CPU diff that reported every verdict again
+			bool complete = true;                                        // every change fit, so no verdict arrives a frame late
 			HeldRetirement<"visibility batch (retirement)"> retirement;  // keeps the slots the events name theirs until decoded
 			HeldTables<"visibility batch"> tables;
 			std::shared_ptr<const EntrySpace> candidates;
@@ -117,7 +115,6 @@ namespace SceneRenderer::Draws
 		{
 			std::uint32_t frame = 0;
 			std::uint32_t resetEpoch = 0;
-			std::uint64_t publication = 0;
 			HeldRetirement<"armed visibility region (retirement)"> retirement;
 			HeldTables<"armed visibility region"> tables;
 			std::shared_ptr<const EntrySpace> candidates;
@@ -171,7 +168,6 @@ namespace SceneRenderer::Draws
 		std::atomic<std::uint64_t> batches{ 0 }, stale{ 0 };                        // decoded batches, and events dropped as late
 		std::atomic<std::uint64_t> writeLists{ 0 }, fullWrites{ 0 }, writeNs{ 0 };  // writeNs: the main thread's time
 		std::atomic<std::uint64_t> writesSet{ 0 }, writesCleared{ 0 };
-		std::atomic<std::uint64_t> writesExpired{ 0 };  // should stay 0, since each list holds its node
 	};
 
 	/**

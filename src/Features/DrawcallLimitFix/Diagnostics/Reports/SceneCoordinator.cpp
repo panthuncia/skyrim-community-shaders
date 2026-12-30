@@ -77,15 +77,10 @@ namespace DCLF::Diagnostics
 	std::string SceneView::PlacementLine(Scene::Coordinator& s)
 	{
 		auto& p = s.placementStats;
-		std::string line, writers;
+		std::string line;
 		const auto add = [&line](const std::string& a_part) { line += (line.empty() ? "[DCLF] placement plan: " : "; ") + a_part; };
-		for (std::size_t i = 0; i < Scene::moveWriterCalls.size(); ++i)
-			if (const auto calls = Scene::moveWriterCalls[i].exchange(0, std::memory_order_relaxed))
-				writers += fmt::format("{}{} {}", writers.empty() ? "" : ", ", Scene::moveWriterNames[i], calls);
 		if (p.roots)
 			add(fmt::format("roots: {} listed ({} of still roots on a move event)", p.roots, p.stillRoots));
-		if (!writers.empty())
-			add("move writers' calls: " + writers);
 		if (p.fadeRootsUnmirrored)
 			add(fmt::format("{} fade roots listed with no mirror record yet (their seeds hold the node's values)", p.fadeRootsUnmirrored));
 		p = {};
@@ -241,12 +236,8 @@ namespace DCLF::Diagnostics
 				f.records, f.followed);
 			f = {};
 		}
-		if (const auto c = SceneCapture::TakeCounters(); c.attaches || c.outOfWorld || c.materialsFreed || c.materialsUncounted)
-			text += fmt::format(
-				"[DCLF] scene capture: {} attaches in the world captured ({} records, {:.1f} us in all; {} on the main thread, {:.1f} us), {} out of the "
-				"world left to their world attach; materials not read: {} freed{}, {} with count zero\n",
-				c.attaches, c.records, static_cast<double>(c.ns) / 1000.0, c.mainThread, static_cast<double>(c.mainThreadNs) / 1000.0, c.outOfWorld, c.materialsFreed,
-				c.materialsFreed ? " <- FREED MATERIAL" : "", c.materialsUncounted);
+		if (const auto c = SceneCapture::TakeMaterialsNotRead(); c.freed || c.uncounted)
+			text += fmt::format("[DCLF] scene capture: materials not read: {} freed{}, {} with count zero\n", c.freed, c.freed ? " <- FREED MATERIAL" : "", c.uncounted);
 		if (s.subtreesUnmirrored || s.geometriesUnmirrored || s.categoryChildrenMissing) {
 			text += fmt::format(
 				"[DCLF] unmirrored (the coordinator's): {} category walk subtrees with a record missing, {} tracked geometries with no "

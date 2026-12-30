@@ -101,7 +101,6 @@ namespace SceneRenderer::SceneCapture
 		const void* treeLodSwitch = nullptr;
 		// Held, since the object may be renamed or freed.
 		RE::BSFixedString name;
-		std::uint32_t capturedFrame = 0, updatedFrame = 0, thread = 0;
 
 		// Not compared: NextSequence at the capture's start, and in the mirror the newest number of a kHidden write after it.
 		std::uint64_t sequence = 0;
@@ -203,15 +202,14 @@ namespace SceneRenderer::SceneCapture
 			kFadeNode = 1u << 5,
 			kEmissive = 1u << 6,
 			kControllers = 1u << 7,
-			kAlphaValue = 1u << 8,  // 1 for anything but Lighting
-			kProjected = 1u << 9,
-			kLandBlend = 1u << 10,
-			kShadowPasses = 1u << 11,
-			kEffectData = 1u << 12,
-			kFieldCount = 13,
+			kProjected = 1u << 8,
+			kLandBlend = 1u << 9,
+			kShadowPasses = 1u << 10,
+			kEffectData = 1u << 11,
+			kFieldCount = 12,
 		};
 		static constexpr std::array<const char*, kFieldCount> kFieldNames{ "rtti", "flags", "material", "material alpha", "material other", "fade node",
-			"emissive", "controllers", "alpha", "projected UV", "land blend", "shadow passes", "effect data" };
+			"emissive", "controllers", "projected UV", "land blend", "shadow passes", "effect data" };
 
 		const void* key = nullptr;
 		const void* rtti = nullptr;
@@ -232,7 +230,6 @@ namespace SceneRenderer::SceneCapture
 		const void* fadeNode = nullptr;
 		const void* emissive = nullptr;
 		bool controllers = false;
-		float alpha = 1.0f;
 		std::array<float, 8> projected{};  // a Lighting property's projected UV, or a material port's own values
 		std::array<float, 4> landBlend{};
 		bool shadowPasses = false;
@@ -342,7 +339,7 @@ namespace SceneRenderer::SceneCapture
 		std::shared_ptr<const Records> leaf;
 		// Taken after the write and before the values were read, so a capture that started later has this update in it.
 		std::uint64_t sequence = 0;
-		std::uint32_t hiddenSite = ~0u;
+		bool hiddenEvent = false;  // a store to the hidden bit, by a hook or the sweep
 		// With kChildren, the child an attach put into childSlot. Null when the record has the whole list.
 		const void* child = nullptr;
 		std::uint32_t childSlot = 0;
@@ -475,13 +472,10 @@ namespace SceneRenderer::SceneCapture
 	/** @brief a_child in its slot of a_parent's list, and the fields that follow from the list. */
 	Update CaptureChildEdit(const RE::NiNode& a_parent, const RE::NiAVObject& a_child, std::uint64_t a_sequence);
 
-	struct Counters
+	/** @brief The captures since the last call that left out a material: a freed one (vtable outside every module), or one with a count of zero. */
+	struct MaterialsNotRead
 	{
-		std::uint64_t attaches = 0, records = 0, ns = 0, mainThread = 0, mainThreadNs = 0, outOfWorld = 0;
-		// Pinning captures of a material that was freed (vtable outside every module) or had a count of zero.
-		std::uint64_t materialsFreed = 0, materialsUncounted = 0;
+		std::uint64_t freed = 0, uncounted = 0;
 	};
-	Counters TakeCounters();
-	void NoteCapture(std::uint64_t a_records, std::uint64_t a_ns);
-	void SetMainThread(std::uint32_t a_thread);
+	MaterialsNotRead TakeMaterialsNotRead();
 }

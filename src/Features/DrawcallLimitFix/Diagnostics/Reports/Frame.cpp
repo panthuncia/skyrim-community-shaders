@@ -20,7 +20,6 @@
 #include "Features/DrawcallLimitFix/Features/TextureStreaming/TextureStreaming.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Gpu/BuildExecutor.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
@@ -43,7 +42,6 @@ namespace DCLF::Reports
 		EntryOwnershipLines(a_frame);
 		if (!Due(a_frame))
 			return;
-		LogLines(RenderThreadBudget::Get().Report());
 		LogLines(CpuPipelineLine());
 		const auto& draws = IndirectDraws::Get().GetStats();
 		if (draws.cullDrawn || draws.cullRejected || draws.cullOccluded) {

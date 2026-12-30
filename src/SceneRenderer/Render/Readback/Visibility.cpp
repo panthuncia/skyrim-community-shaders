@@ -648,7 +648,6 @@ namespace SceneRenderer
 			}
 			a_readback.fullWrites.fetch_add(full ? 1 : 0, std::memory_order_relaxed);
 			list->tables = a_newest.tables;
-			list->publication = a_newest.publication;
 			list->retirement = a_newest.retirement;
 			if (candidates)
 				list->candidates = a_newest.candidates;
@@ -730,7 +729,6 @@ namespace SceneRenderer
 				batch->frame = a_armed.frame;
 				batch->resetEpoch = a_armed.resetEpoch;
 				batch->tables = std::move(a_armed.tables);
-				batch->publication = a_armed.publication;
 				batch->retirement = std::move(a_armed.retirement);
 				batch->candidates = std::move(a_armed.candidates);
 				batch->complete = a_read.count <= a_read.capacity;
@@ -1180,7 +1178,6 @@ namespace SceneRenderer
 		armed.frame = Scene::FrameView::Get().SceneStep();
 		armed.resetEpoch = readback.resetEpoch;
 		armed.tables = Scene::FrameView::Get().AcceptedTables();
-		armed.publication = Scene::FrameView::Get().InstalledSequence();
 		armed.retirement = Scene::FrameView::Get().InstalledRetirement();
 		armed.candidates = Scene::FrameView::Get().GetEntryCandidates();
 		readback.armed.Arm(frameSlot, std::move(armed));
@@ -1259,20 +1256,8 @@ namespace SceneRenderer
 		for (auto* list = ordered; list;) {
 			// Sets only. The full write after the cut restores the clears.
 			const bool beforeCut = cut && list->frame < cut;
-			// Its nodes live while it holds its publication's retirement node. If the publication was released anyway (a defect), it writes nothing
-			// and asks for a full write.
-			const bool alive = EngineReleases::Alive(list->publication);
-			if (!alive) {
-				static std::uint32_t expiredLogged = 0;
-				if (expiredLogged++ < 6)
-					logger::info("[DCLF] readback writes of a released publication: list publication {} (frame {}), released through {}, handed over through {}, installed {} (frame {})",
-						list->publication, list->frame, EngineReleases::releasedThrough.load(), EngineReleases::pushedThrough.load(), Scene::FrameView::Get().InstalledSequence(),
-						Scene::FrameView::Get().SceneStep());
-				r.writesExpired.fetch_add(list->writes.size(), std::memory_order_relaxed);
-				r.refreshWanted.store(true, std::memory_order_release);
-			}
-			static const std::vector<Readback::Writes::Write> kNoWrites;
-			for (const auto& write : alive ? list->writes : kNoWrites) {
+			// Its nodes live while it holds its publication's retirement node.
+			for (const auto& write : list->writes) {
 				if (beforeCut && !write.set)
 					continue;
 				Store(r, write.node, write.set);

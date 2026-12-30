@@ -28,7 +28,6 @@
 
 #include <atomic>
 #include <bit>
-#include <chrono>
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
@@ -43,9 +42,7 @@ namespace SceneRenderer::SceneCapture
 		// Bits of +0x109 written every frame: 0x40 by the cull (AE 70270), 0x20 by strip particles and the cell update pass (AE 18894).
 		constexpr std::uint8_t kFade109FrameBits = 0x60;
 
-		std::atomic<std::uint64_t> attaches{ 0 }, records{ 0 }, ns{ 0 }, mainThreadCaptures{ 0 }, mainThreadNs{ 0 }, outOfWorld{ 0 };
 		std::atomic<std::uint64_t> materialsFreed{ 0 }, materialsUncounted{ 0 };
-		std::atomic<std::uint32_t> mainThread{ 0 };
 
 		bool NonFixedBody(const RE::NiAVObject& a_object)
 		{
@@ -211,8 +208,6 @@ namespace SceneRenderer::SceneCapture
 		auto& object = const_cast<RE::NiAVObject&>(a_object);
 		NodeRecord r;
 		r.key = &a_object;
-		r.capturedFrame = SceneClock::Step();
-		r.thread = ::GetCurrentThreadId();
 		r.parent = a_object.parent;
 		r.rtti = object.GetRTTI();
 		r.onVisible = (*reinterpret_cast<const std::uintptr_t* const*>(&a_object))[0x34];
@@ -418,7 +413,6 @@ namespace SceneRenderer::SceneCapture
 			r.effectData = effectData != nullptr;
 			// The property flag that adds no membrane pass (bit 17) adds no holes either.
 			r.blockOut = effectData && effectData->blockOutTexture && !(r.flags & (1ull << 17));
-			r.alpha = a_property.alpha;  // GetRenderPasses' update carries it
 			r.emissive = lighting->emissiveColor;
 			const auto& params = lighting->projectedUVParams;
 			const auto& colour = lighting->projectedUVColor;
@@ -627,11 +621,8 @@ namespace SceneRenderer::SceneCapture
 
 	std::unique_ptr<Records> CaptureAttached(const RE::NiAVObject& a_root, bool a_loaded)
 	{
-		if (!InWorld(&a_root)) {
-			outOfWorld.fetch_add(1, std::memory_order_relaxed);
+		if (!InWorld(&a_root))
 			return nullptr;
-		}
-		const auto start = std::chrono::steady_clock::now();
 		auto out = std::make_unique<Records>();
 		out->sequence = NextSequence();
 		out->pinning = true;
@@ -640,8 +631,6 @@ namespace SceneRenderer::SceneCapture
 		// A geometry's owner and the fade node its property names can be above the root, and the scene work takes their references here.
 		for (const auto* ancestor = a_root.parent; ancestor; ancestor = ancestor->parent)
 			out->pins.emplace_back(const_cast<RE::NiNode*>(ancestor));
-		NoteCapture(out->nodes.size() + out->geometries.size() + out->properties.size() + out->alphas.size(),
-			static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()));
 		return out;
 	}
 
@@ -664,17 +653,6 @@ namespace SceneRenderer::SceneCapture
 			std::get<NodeRecord>(update.record).children = CaptureNode(a_parent).children;
 		}
 		return update;
-	}
-
-	void NoteCapture(std::uint64_t a_records, std::uint64_t a_ns)
-	{
-		attaches.fetch_add(1, std::memory_order_relaxed);
-		records.fetch_add(a_records, std::memory_order_relaxed);
-		ns.fetch_add(a_ns, std::memory_order_relaxed);
-		if (::GetCurrentThreadId() == mainThread.load(std::memory_order_relaxed)) {
-			mainThreadCaptures.fetch_add(1, std::memory_order_relaxed);
-			mainThreadNs.fetch_add(a_ns, std::memory_order_relaxed);
-		}
 	}
 
 	namespace
@@ -720,22 +698,8 @@ namespace SceneRenderer::SceneCapture
 			::GetCurrentThreadId(), reading.name, static_cast<const void*>(a_object), line + 1 == kLines ? " (later ones are not logged)" : "");
 	}
 
-	void SetMainThread(std::uint32_t a_thread)
+	MaterialsNotRead TakeMaterialsNotRead()
 	{
-		mainThread.store(a_thread, std::memory_order_relaxed);
-	}
-
-	Counters TakeCounters()
-	{
-		Counters c;
-		c.attaches = attaches.exchange(0, std::memory_order_relaxed);
-		c.records = records.exchange(0, std::memory_order_relaxed);
-		c.ns = ns.exchange(0, std::memory_order_relaxed);
-		c.mainThread = mainThreadCaptures.exchange(0, std::memory_order_relaxed);
-		c.mainThreadNs = mainThreadNs.exchange(0, std::memory_order_relaxed);
-		c.outOfWorld = outOfWorld.exchange(0, std::memory_order_relaxed);
-		c.materialsFreed = materialsFreed.exchange(0, std::memory_order_relaxed);
-		c.materialsUncounted = materialsUncounted.exchange(0, std::memory_order_relaxed);
-		return c;
+		return { materialsFreed.exchange(0, std::memory_order_relaxed), materialsUncounted.exchange(0, std::memory_order_relaxed) };
 	}
 }
