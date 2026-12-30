@@ -5,7 +5,7 @@
 #include "Diagnostics/History/MenuTimes.h"
 #include "Diagnostics/Sections/FrameRecords.h"
 #include "Globals.h"
-#include "RenderGraph/CensusWindow.h"
+#include "RenderGraph/Frame/FrameDriver.h"
 #include "State.h"
 #include "Utils/Clocks.h"
 #include "Utils/FrameTiming.h"
@@ -35,7 +35,7 @@ namespace Diagnostics::History
 			std::int64_t at = 0;
 			std::uint64_t frame = 0;
 			float presentMs = 0.0f, waitMs = 0.0f;
-			std::uint64_t window = 0;  // RenderGraph::CensusWindow::Kind
+			std::uint64_t kind = 0;  // RenderGraph::Frame::Kind
 		};
 
 		constexpr auto kKinds = static_cast<std::size_t>(Kind::Count);
@@ -61,11 +61,7 @@ namespace Diagnostics::History
 			std::ranges::transform(a_from.substr(0, N - 1), a_to.begin(), [](char c) { return c == '\t' || c == '\n' || c == '\r' ? ' ' : c; });
 		}
 
-		const char* WindowName(std::uint64_t a_window)
-		{
-			constexpr std::array kWindows{ "world", "menu", "loading", "map" };
-			return a_window < kWindows.size() ? kWindows[a_window] : "";
-		}
+		const char* KindOf(const Frame& a_frame) { return ::RenderGraph::Frame::KindName(static_cast<::RenderGraph::Frame::Kind>(a_frame.kind)); }
 
 		/** @brief Seconds before the capture's window started, below 0, or after it. */
 		double Since(std::int64_t a_at, const Capture::Keys& a_start)
@@ -100,9 +96,9 @@ namespace Diagnostics::History
 		std::string Frames(const Capture::Keys& a_start)
 		{
 			std::uint64_t lost = 0;
-			std::string out = "seconds,render_frame,present_ms,render_wait_ms,window\n";
+			std::string out = "seconds,render_frame,present_ms,render_wait_ms,kind\n";
 			for (const auto& frame : Get().frames.Read(lost))
-				out += fmt::format("{:.4f},{},{:.3f},{:.3f},{}\n", Since(frame.at, a_start), frame.frame, frame.presentMs, frame.waitMs, WindowName(frame.window));
+				out += fmt::format("{:.4f},{},{:.3f},{:.3f},{}\n", Since(frame.at, a_start), frame.frame, frame.presentMs, frame.waitMs, KindOf(frame));
 			return out;
 		}
 
@@ -146,7 +142,7 @@ namespace Diagnostics::History
 		static double lastWait = 0.0;
 		const auto now = Util::ClockNs();
 		const double wait = FrameTiming::TotalWaitMs();
-		Frame frame{ .at = now, .frame = FrameNow(), .window = static_cast<std::uint64_t>(RenderGraph::CensusWindow::Current()) };
+		Frame frame{ .at = now, .frame = FrameNow(), .kind = static_cast<std::uint64_t>(::RenderGraph::Frame::Driver::Current().kind) };
 		if (last) {
 			frame.presentMs = static_cast<float>(static_cast<double>(now - last) * 1e-6);
 			frame.waitMs = static_cast<float>(wait - lastWait);
@@ -155,7 +151,7 @@ namespace Diagnostics::History
 		lastWait = wait;
 		Get().frames.Push(frame);
 		if (frame.presentMs >= kLongFrameMs)
-			Note(Kind::LongFrame, WindowName(frame.window), fmt::format("{:.1f} ms since the last present, {:.1f} ms of it the render thread waited", frame.presentMs, frame.waitMs));
+			Note(Kind::LongFrame, KindOf(frame), fmt::format("{:.1f} ms since the last present, {:.1f} ms of it the render thread waited", frame.presentMs, frame.waitMs));
 	}
 
 	void Register()
