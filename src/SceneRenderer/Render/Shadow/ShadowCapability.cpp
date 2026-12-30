@@ -40,7 +40,7 @@ namespace SceneRenderer
 			const auto add = [&](const D3D11_RASTERIZER_DESC& a_desc) {
 				if (const std::uint32_t id = pipelines.ShadowRasterStateId(a_desc, renderMode))
 					AddRasterState(states, id);
-				}
+			}
 			};
 			for (const auto& desc : engine)
 				add(desc);
