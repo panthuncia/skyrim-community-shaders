@@ -42,6 +42,7 @@ namespace SkinFiles
 				// A job of its own, since the count must rise after the read is marked done.
 				Lane().Post(&NoteFinishedLoad);
 			}
+			entry.asked = true;
 			Adopt(entry);
 			a_waiting |= entry.next.Pending();
 			return entry.shown;
@@ -50,13 +51,13 @@ namespace SkinFiles
 		/** @brief Every file is read again when it is next asked for. The old result stays until the new one is there. */
 		void Reload() { ++reloads; }
 
-		/** @brief Drops the results nobody holds. */
+		/** @brief Drops the results nobody holds and nobody asked for since the last Prune. One still being read stays. */
 		void Prune()
 		{
 			std::erase_if(entries, [](auto& a_item) {
 				auto& entry = a_item.second;
 				Adopt(entry);
-				return !entry.next.Pending() && entry.shown.use_count() == 1;
+				return !entry.next.Pending() && !std::exchange(entry.asked, false) && entry.shown.use_count() == 1;
 			});
 		}
 
@@ -66,6 +67,7 @@ namespace SkinFiles
 			Util::FileRead<T> next;         // the newest read, until it is shown
 			Pointer shown;                  // the newest finished read
 			std::uint64_t reloads = ~0ull;  // the cache's when the newest read was asked for
+			bool asked = false;             // since the last Prune
 		};
 
 		static void Adopt(Entry& a_entry)
