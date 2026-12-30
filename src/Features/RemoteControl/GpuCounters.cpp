@@ -8,8 +8,9 @@
 #	include "Features/RemoteControl/GpuCountersBackend.h"
 
 #	include "DxvkLoader.h"
-#	include "Features/RemoteControl/GpuCountersHost.h"
+#	include "Globals.h"
 #	include "RenderGraph/Backend.h"
+#	include "State.h"
 
 #	include <algorithm>
 #	include <array>
@@ -429,7 +430,7 @@ namespace GpuCounters
 			}
 
 			auto& result = capture.result;
-			result.endFrame = Host::FrameCount();
+			result.endFrame = globals::state->frameCount;
 			result.samples = capture.sample;
 			result.passesPerSample = capture.passesPerSample;
 			if (a_error.empty() && (result.droppedRanges || result.droppedTraceBytes))
@@ -471,7 +472,7 @@ namespace GpuCounters
 			auto& result = capture.result;
 			result.id = a_id;
 			result.ranges = capture.configuration.ranges;
-			result.startFrame = Host::FrameCount();
+			result.startFrame = globals::state->frameCount;
 			result.csvPath = CsvPath();
 
 			std::string chipName;
@@ -575,7 +576,7 @@ namespace GpuCounters
 	{
 		if (const auto csv = Switch("CSV"); !csv.empty())
 			return std::filesystem::path(csv);
-		return Host::LogDirectory() / "CommunityShaders-GpuCounters.csv";
+		return Util::PathHelpers::GetLogPath().parent_path() / "CommunityShaders-GpuCounters.csv";
 	}
 
 	bool Probe()
@@ -605,7 +606,7 @@ namespace GpuCounters
 		if (!backend) {
 			// Final: this device gets no other backend.
 			profiler.device.probed = true;
-			profiler.device.error = vendor == kVendorNvidia ? std::format("built without Nsight Perf ({})", Host::BuildHint()) :
+			profiler.device.error = vendor == kVendorNvidia ? std::string("built without Nsight Perf (configure with -DNVPERF_SUPPORT=ON -DNVPERF_SDK_ROOT=<sdk>)") :
 			                                                  std::format("no counter profiler for this GPU (vendor {:#06x})", vendor);
 			return;
 		}
