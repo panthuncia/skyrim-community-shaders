@@ -61,6 +61,8 @@ namespace RenderGraph::Engine::Textures
 		std::string name;
 		/** @brief A file's texture: the engine only reads it after this. ORG may then move it, so whoever keeps its image or index follows. */
 		bool writtenOnce = false;
+		/** @brief Contents in a format that can't be read as it is are converted (ReadableFormatOf) on the calling thread, a worker's or a loader's. */
+		bool convert = false;
 	};
 
 	/** @brief Each field carries one reference for the engine. */

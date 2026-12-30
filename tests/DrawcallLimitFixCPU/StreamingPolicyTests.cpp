@@ -2,6 +2,7 @@
 // land late, and a holder that pins.
 #include "Check.h"
 #include "EnginePorts/Textures/ImportRetry.h"
+#include "EnginePorts/Textures/ReadableFormat.h"
 #include "TextureStreaming/Policy.h"
 #include "TextureStreaming/UpgradeQueue.h"
 
@@ -213,10 +214,24 @@ namespace
 		CHECK(!FileStreams(2047, 2047, 11));
 		CHECK(!FileStreams(2048, 0, 12));
 	}
+
+	// What can't be read as it is becomes a format every device samples, and nothing is converted to another colour space.
+	void ConvertedFormatsKeepTheirColourSpace()
+	{
+		using RenderGraph::Engine::Textures::IsPackedFormat, RenderGraph::Engine::Textures::ReadableFormatOf;
+		CHECK(ReadableFormatOf(DXGI_FORMAT_B8G8R8X8_UNORM) == DXGI_FORMAT_R8G8B8A8_UNORM);
+		CHECK(ReadableFormatOf(DXGI_FORMAT_B8G8R8X8_UNORM_SRGB) == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+		CHECK(ReadableFormatOf(DXGI_FORMAT_B4G4R4A4_UNORM) == DXGI_FORMAT_R8G8B8A8_UNORM);
+		CHECK(IsPackedFormat(DXGI_FORMAT_R8G8_B8G8_UNORM) && ReadableFormatOf(DXGI_FORMAT_R8G8_B8G8_UNORM) == DXGI_FORMAT_R8G8B8A8_UNORM);
+		CHECK(IsPackedFormat(DXGI_FORMAT_G8R8_G8B8_UNORM) && ReadableFormatOf(DXGI_FORMAT_G8R8_G8B8_UNORM) == DXGI_FORMAT_R8G8B8A8_UNORM);
+		CHECK(!IsPackedFormat(DXGI_FORMAT_R8G8B8A8_UNORM));
+		CHECK(ReadableFormatOf(DXGI_FORMAT_R8G8B8A8_UINT) == DXGI_FORMAT_UNKNOWN && ReadableFormatOf(DXGI_FORMAT_NV12) == DXGI_FORMAT_UNKNOWN);
+	}
 }
 
 int main()
 {
+	ConvertedFormatsKeepTheirColourSpace();
 	OddFilesDoNotStream();
 	LackOfRoomIsNotGivenUp();
 	OnlyGivenUpImportsReadTheEmptyTexture();

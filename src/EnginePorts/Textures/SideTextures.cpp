@@ -7,6 +7,8 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "Utils/D3D.h"
 
+#include <DirectXTex.h>
+
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -82,6 +84,12 @@ namespace RenderGraph::Engine::SideTextures
 		/** @brief Keeps the texture's D3D11 handles too. Create copies the mapped bytes before it returns. Null when it cannot (logged by Create). */
 		std::shared_ptr<const Textures::Texture> Make(const ForeignDraws::SideTextureMapping& a_contents, const D3D11_SHADER_RESOURCE_VIEW_DESC& a_view)
 		{
+			// A view may have another size of texel only for a video format, which no material reads.
+			std::size_t ownRow = 0, viewRow = 0, slice = 0;
+			const auto width = a_contents.desc.Width, height = a_contents.desc.Height;
+			if (!DirectX::IsTypeless(a_contents.desc.Format) && (FAILED(DirectX::ComputePitch(a_contents.desc.Format, width, height, ownRow, slice)) ||
+																	FAILED(DirectX::ComputePitch(a_view.Format, width, height, viewRow, slice)) || ownRow != viewRow))
+				return nullptr;
 			Textures::CreateInfo info;
 			info.width = a_contents.desc.Width;
 			info.height = a_contents.desc.Height;
@@ -92,6 +100,7 @@ namespace RenderGraph::Engine::SideTextures
 			info.srv = a_view;
 			info.name = fmt::format("Plugin texture {}x{}", info.width, info.height);
 			info.writtenOnce = true;
+			info.convert = true;
 			struct Kept
 			{
 				Textures::Created created;

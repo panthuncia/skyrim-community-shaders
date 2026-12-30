@@ -238,7 +238,7 @@ What a plugin creates with the engine's device belongs to the side device, which
   `UpdateSubresource` follow by themselves. Buffers the GPU writes (unordered access, stream output) are not copied. Storing the buffer into a shape
   still has to be reported.
 - **Textures** in a material get a copy too (`SideTextures.h`), and the object joins the scene once it is there. The plugin's later writes are
-  followed. The copy takes as much video memory again. Texture arrays and multisampled textures are not copied.
+  followed. The copy takes as much video memory again, and is converted when the device can't read its format, such as BGRX on Vulkan. Texture arrays and multisampled textures are not copied.
 
 ## Input and motion
 

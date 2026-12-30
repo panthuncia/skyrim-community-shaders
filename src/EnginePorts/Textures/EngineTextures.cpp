@@ -1,4 +1,5 @@
 #include "EnginePorts/Textures/EngineTextures.h"
+#include "EnginePorts/Textures/ReadableFormat.h"
 #include "RenderGraph/Native/Native.h"
 #include "Snapshot/Holders.h"
 
@@ -120,7 +121,62 @@ namespace RenderGraph::Engine::Textures
 		}
 
 		std::atomic<bool> g_loggedUnsupported{ false }, g_loggedFormat{ false }, g_loggedImage{ false }, g_loggedView{ false },
-			g_loggedInactive{ false };
+			g_loggedInactive{ false }, g_loggedConversion{ false };
+
+		/** @brief Whether a render graph texture can have the format, with contents that shaders read as the engine does. */
+		bool ReadableAsIs(const rhi::Device& a_device, const CreateInfo& a_info)
+		{
+			const auto format = rhi::helpers::ToRHI(a_info.format);
+			rhi::FormatSupport support{};
+			std::string why;
+			return format != rhi::Format::Unknown && a_device.QueryFormatSupport(format, support) == rhi::Result::Ok && (support.usage & rhi::FU_ShaderResource) &&
+			       Native::CanWrapGraphTexture(a_info.format, a_info.bindFlags, why);
+		}
+
+		struct ConvertedContents
+		{
+			DirectX::ScratchImage image;
+			std::vector<D3D11_SUBRESOURCE_DATA> data;  // into image
+		};
+
+		/** @brief Every mip and slice of a_info's contents in a_format. */
+		HRESULT Convert(const CreateInfo& a_info, DXGI_FORMAT a_format, ConvertedContents& a_out)
+		{
+			const DirectX::TexMetadata meta{
+				.width = a_info.width,
+				.height = a_info.height,
+				.depth = a_info.Depth(),
+				.arraySize = a_info.Slices(),
+				.mipLevels = a_info.MipCount(),
+				.miscFlags = a_info.IsCube() ? static_cast<std::uint32_t>(DirectX::TEX_MISC_TEXTURECUBE) : 0u,
+				.miscFlags2 = 0,
+				.format = a_info.format,
+				.dimension = a_info.Is3D() ? DirectX::TEX_DIMENSION_TEXTURE3D : DirectX::TEX_DIMENSION_TEXTURE2D,
+			};
+			std::vector<DirectX::Image> images;
+			for (std::size_t slice = 0; slice < meta.arraySize; ++slice)
+				for (std::size_t mip = 0; mip < meta.mipLevels; ++mip) {
+					const auto& source = a_info.initialData[slice * meta.mipLevels + mip];
+					if (!source.pSysMem)
+						return E_INVALIDARG;
+					auto* pixels = static_cast<std::uint8_t*>(const_cast<void*>(source.pSysMem));
+					// A 3D texture's depth slices are images of their own.
+					for (std::size_t z = 0; z < (std::max)(meta.depth >> mip, std::size_t{ 1 }); ++z)
+						images.push_back({ (std::max)(meta.width >> mip, std::size_t{ 1 }), (std::max)(meta.height >> mip, std::size_t{ 1 }), meta.format, source.SysMemPitch,
+							source.SysMemSlicePitch, pixels + z * source.SysMemSlicePitch });
+				}
+			if (const HRESULT result = DirectX::Convert(images.data(), images.size(), meta, a_format, DirectX::TEX_FILTER_FORCE_NON_WIC, DirectX::TEX_THRESHOLD_DEFAULT, a_out.image);
+				FAILED(result))
+				return result;
+			for (std::size_t slice = 0; slice < meta.arraySize; ++slice)
+				for (std::size_t mip = 0; mip < meta.mipLevels; ++mip) {
+					const auto* image = a_out.image.GetImage(mip, slice, 0);
+					if (!image)
+						return E_UNEXPECTED;
+					a_out.data.push_back({ image->pixels, static_cast<UINT>(image->rowPitch), static_cast<UINT>(image->slicePitch) });
+				}
+			return S_OK;
+		}
 	}
 
 	bool Active() { return RenderGraphRuntime::Get().IsActive(); }
@@ -198,6 +254,23 @@ namespace RenderGraph::Engine::Textures
 		};
 		if (!Active() || !host)
 			return leave(g_loggedInactive, "the render graph cannot wrap images with their contents yet");
+		if (const auto readable = a_info.convert && a_info.initialData ? ReadableFormatOf(a_info.format) : DXGI_FORMAT_UNKNOWN;
+			readable != DXGI_FORMAT_UNKNOWN && !ReadableAsIs(org::host::Device(*host), a_info)) {
+			CreateInfo converted = a_info;
+			converted.convert = false;
+			converted.format = converted.srv.Format = readable;
+			// Checked first: the description may be a broken file's.
+			if (const char* why = Unsupported(converted))
+				return leave(g_loggedUnsupported, why);
+			ConvertedContents contents;
+			if (const HRESULT result = Convert(a_info, readable, contents); FAILED(result))
+				return leave(g_loggedConversion, std::format("its contents could not be converted from {} (error {:#x})", Util::FormatName(a_info.format), static_cast<std::uint32_t>(result)));
+			converted.initialData = contents.data.data();
+			static Util::ReasonLog s_converted("[ORG] engine textures: textures of this format are converted when they load, which is not an error", spdlog::level::info);
+			s_converted.Report(std::format("{} becomes {}", Util::FormatName(a_info.format), Util::FormatName(readable)),
+				std::format("first seen in {} ({}x{}, {} mips)", a_info.name, a_info.width, a_info.height, a_info.MipCount()));
+			return Create(converted, a_out);
+		}
 		if (const char* why = Unsupported(a_info))
 			return leave(g_loggedUnsupported, why);
 		const auto fail = [&](std::atomic<bool>& a_logged, std::string_view a_why) {
