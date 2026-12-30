@@ -118,8 +118,8 @@ namespace RenderGraph::Engine::Constants
 		};
 
 		/**
-		* @brief The engine's pool buffers. Each has two copies: a discard map takes the other one, so the last mapping stays readable until the
-		* map after next, as DCLF's mirror expects. Runs on whichever thread drives the immediate context, under Renderer::Lock.
+		* @brief The engine's pool buffers, each a block of memory that every map of it gives out. Runs on whichever thread drives the immediate
+		* context, under Renderer::Lock.
 		*/
 		class EnginePools
 		{
@@ -142,12 +142,10 @@ namespace RenderGraph::Engine::Constants
 							"the engine mapped a pool constant buffer before the pools exist, so the map reached the native context");
 					return false;
 				}
-				if (a_type == D3D11_MAP_WRITE_DISCARD)
-					pool->current ^= 1u;
-				else if (a_type != D3D11_MAP_WRITE_NO_OVERWRITE)
+				if (a_type != D3D11_MAP_WRITE_DISCARD && a_type != D3D11_MAP_WRITE_NO_OVERWRITE)
 					RenderGraph::Fatal("engine constants", fmt::format("the engine mapped a pool constant buffer with map type {}, which CS does not answer", static_cast<int>(a_type)));
 				pool->mapped = true;
-				a_out->pData = pool->copies[pool->current].get();
+				a_out->pData = pool->memory.get();
 				a_out->RowPitch = a_out->DepthPitch = pool->byteWidth;
 				return true;
 			}
@@ -169,9 +167,8 @@ namespace RenderGraph::Engine::Constants
 			{
 				const void* key = nullptr;
 				std::uint32_t byteWidth = 0;
-				std::uint32_t current = 0;
 				bool mapped = false;
-				std::array<std::unique_ptr<std::byte[]>, 2> copies;
+				std::unique_ptr<std::byte[]> memory;
 			};
 
 			/** @brief For before the index exists. */
@@ -211,8 +208,7 @@ namespace RenderGraph::Engine::Constants
 					Pool pool;
 					pool.key = buffer;
 					pool.byteWidth = desc.ByteWidth;
-					for (auto& copy : pool.copies)
-						copy = std::make_unique<std::byte[]>(desc.ByteWidth);
+					pool.memory = std::make_unique<std::byte[]>(desc.ByteWidth);
 					made.push_back(std::move(pool));
 				}
 				std::ranges::sort(made, {}, &Pool::key);
