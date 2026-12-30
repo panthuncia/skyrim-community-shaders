@@ -2,7 +2,7 @@
 
 #include "Internal.h"
 
-#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/TapErrors.h"
 
 namespace SceneRenderer::Scene
 {

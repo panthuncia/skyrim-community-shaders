@@ -26,7 +26,7 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
 #include "Features/DrawcallLimitFix/Native/RenderWorld.h"
-#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/TapErrors.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/WorldPass.h"

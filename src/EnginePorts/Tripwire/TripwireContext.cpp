@@ -3,7 +3,7 @@
 #include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "EnginePorts/Tripwire/TripwireInternal.h"
-#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/TapErrors.h"
 
 #include <algorithm>
 #include <atomic>

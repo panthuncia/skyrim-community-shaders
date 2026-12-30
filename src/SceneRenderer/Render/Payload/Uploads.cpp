@@ -26,7 +26,7 @@
 #include "Utils/Zones.h"
 
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/TapErrors.h"
 #include "RenderGraph/PublishedResources.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>

@@ -7,7 +7,7 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/TapErrors.h"
 #include "SceneRenderer/Render/Payload/KeptStores.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 
