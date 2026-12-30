@@ -109,7 +109,6 @@ namespace SceneRenderer
 	struct LightingFrameVertex
 	{
 		float highDetailRange[4]{};  // its centre absolute
-		float worldMapOverlay[4]{};
 	};
 	/** @brief The same for the pixel stage, at PS b13 after the features' rows. Mirrors DCLFFrameLighting. */
 	struct LightingFramePixel

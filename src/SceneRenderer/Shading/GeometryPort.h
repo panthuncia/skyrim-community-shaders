@@ -34,8 +34,7 @@ namespace SceneRenderer::GeometryPort
 		// PS SSRParams (16), xyz: the settings at AE 391427 and AE 391430, and the auxiliary-target switch AE 415095.
 		// The switch is 1 only inside the post-resolve-depth passes AE 106584 and AE 106588.
 		float ssrParams[3]{};
-		// VS WorldMapOverlayParameters (8) and PS WorldMapOverlayParametersPS (17) for WorldMap passes: AE 414639 and AE 414642.
-		float worldMapVS[4]{};
+		// PS WorldMapOverlayParametersPS (17) for WorldMap passes: AE 414642. The vertex stage takes the drawn eye, not WorldMapOverlayParameters.
 		float worldMapPS[4]{};
 	};
 

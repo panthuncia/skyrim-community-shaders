@@ -28,10 +28,8 @@ namespace SceneRenderer::GeometryPort
 		constexpr Engine::Offset kSsrX{ { 391427 }, { 513554 } };                // Setting values (ConfigureR)
 		constexpr Engine::Offset kSsrY{ { 391430 }, { 513556 } };
 		constexpr Engine::Offset kSsrAuxiliary{ { 415095 }, { 528149 } };
-		constexpr Engine::Offset kWorldMapVS{ { 414639 }, { 527677 } };
 		constexpr Engine::Offset kWorldMapPS{ { 414642 }, { 527680 } };
 
-		constexpr std::uint32_t kVSWorldMapOverlay = VSVariable("WorldMapOverlayParameters");
 		constexpr std::uint32_t kPSDirLightColor = PSVariable("DirLightColor");
 		constexpr std::uint32_t kPSDirectionalAmbient = PSVariable("DirectionalAmbient");
 		constexpr std::uint32_t kPSWorldMapOverlay = PSVariable("WorldMapOverlayParametersPS");
@@ -130,8 +128,7 @@ namespace SceneRenderer::GeometryPort
 		frame.ssrParams[1] = Global<const float>(kSsrY) + Global<const float>(kSsrX);
 		frame.ssrParams[2] = Global<const float>(kSsrAuxiliary);
 
-		// AE 77477: a float4 copy each.
-		std::memcpy(frame.worldMapVS, &Global<const float>(kWorldMapVS), sizeof(frame.worldMapVS));
+		// AE 77477: a float4 copy.
 		std::memcpy(frame.worldMapPS, &Global<const float>(kWorldMapPS), sizeof(frame.worldMapPS));
 		return frame;
 	}
@@ -142,7 +139,6 @@ namespace SceneRenderer::GeometryPort
 		a_out.ps.Reset();
 		if (!a_frame.sun)
 			return false;
-		const auto& vsLayout = LightingVSLayout();
 		const auto& psLayout = LightingPSLayout();
 		const std::uint32_t raw = RawTechniqueOf(a_passDescriptor);
 
@@ -157,10 +153,8 @@ namespace SceneRenderer::GeometryPort
 			std::fill_n(VariableAt(a_out.ps, psLayout, v), psLayout.size[v], 0.0f);
 
 		// AE 107300 + 0x1071.
-		if (raw & kWorldMap) {
-			std::memcpy(VariableAt(a_out.vs, vsLayout, kVSWorldMapOverlay), a_frame.worldMapVS, sizeof(a_frame.worldMapVS));
+		if (raw & kWorldMap)
 			std::memcpy(VariableAt(a_out.ps, psLayout, kPSWorldMapOverlay), a_frame.worldMapPS, sizeof(a_frame.worldMapPS));
-		}
 
 		// For every pass. w is the object's specular LOD fade.
 		float* ssr = VariableAt(a_out.ps, psLayout, kPSSSRParams);

@@ -199,7 +199,6 @@ static float4 TreeParams = LightingDraw.VSGeometry[8];
 static float2 WindTimers = LightingDraw.VSGeometry[9].xy;
 static row_major float3x4 TextureProj = float3x4(LightingDraw.VSGeometry[10], LightingDraw.VSGeometry[11], LightingDraw.VSGeometry[12]);
 static float IndexScale = LightingDraw.VSGeometry[13].x;
-static float4 WorldMapOverlayParameters = LightingDraw.VSGeometry[14];
 static row_major float3x3 ScreenProj = (float3x3)FrameBuffer::CameraView;
 static row_major float4x4 ViewProj = FrameBuffer::CameraViewProj;
 static float3 BonesPivot = FrameBuffer::CameraPosAdjust.xyz;
@@ -216,7 +215,6 @@ cbuffer DCLFFrameFog : register(b13)
 	row_major float4x4 DCLFExtrasProjection : packoffset(c4);
 	// LightingFrameVertex (LightingConstants.h).
 	float4 HighDetailRange : packoffset(c8);  // loaded cells center in xy, absolute, size in zw
-	float4 WorldMapOverlayParameters : packoffset(c9);
 };
 
 cbuffer PerMaterial : register(b1)
@@ -436,7 +434,9 @@ VS_OUTPUT DCLFShade(VS_INPUT input)
 	vsout.TexCoord0.xy = uv;
 
 #	if defined(WORLD_MAP)
-	vsout.InputPosition.xyz = WorldMapOverlayParameters.xyz + worldPosition.xyz;
+	// The overlay is anchored in the world, so the eye added here is the one worldPosition is relative to. The engine's
+	// WorldMapOverlayParameters holds the last update's eye, which the drawn camera moves away from between two updates.
+	vsout.InputPosition.xyz = BonesPivot + worldPosition.xyz;
 #	endif
 
 #	if defined(SKINNED)

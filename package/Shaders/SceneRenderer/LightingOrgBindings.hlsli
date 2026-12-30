@@ -52,7 +52,7 @@ struct LightingOrgDraw
 {
 	float4 VSTechnique[4];  // VS b0: HighDetailRange, FogParam, FogNearColor, FogFarColor
 	float4 VSMaterial[3];   // VS b1: LeftEyeCenter, RightEyeCenter, TexcoordOffset
-	float4 VSGeometry[15];  // VS b2: World, PreviousWorld, EyePosition, LandBlendParams, TreeParams, WindTimers, TextureProj, IndexScale, WorldMapOverlayParameters
+	float4 VSGeometry[15];  // VS b2: World, PreviousWorld, EyePosition, LandBlendParams, TreeParams, WindTimers, TextureProj, IndexScale, WorldMapOverlayParameters (not read)
 	float4 PSTechnique[3];  // PS b0: FogColor, ColourOutputClamp, VPOSOffset
 	float4 PSMaterial[18];  // PS b1
 	float4 PSGeometry[30];  // PS b2
