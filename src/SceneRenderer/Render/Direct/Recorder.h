@@ -143,7 +143,7 @@ namespace SceneRenderer::Direct
 		std::span<const FamilyDraw> families;
 	};
 
-	/** @brief One recording's state. */
+	/** @brief One recording's state. It adds its counts to the frame's when it goes. */
 	struct RecordContext
 	{
 		rhi::CommandList& list;
@@ -152,7 +152,7 @@ namespace SceneRenderer::Direct
 		Site site = Site::Depth;
 		bool depthPass = false;  // with view Decal, the decal depth pass
 		const RecordBindings& bindings;
-		FrameCounters* counters = nullptr;  // atomic, since parallel recordings share it. May be null
+		FrameCounters& counters;
 		// Batches draw their runs from this buffer, and direct draws use the pulled pipelines too. Null draws directly.
 		const IndirectBuffer* indirect = nullptr;
 		// First person's colour pass has only two targets, so its draws keep their view pipelines (VUID-vkCmdDrawIndexed-colorAttachmentCount-06179).
@@ -172,10 +172,11 @@ namespace SceneRenderer::Direct
 		std::uint32_t drawn = 0;
 		// sameBinds: binds of the pipeline already bound, for another bucket.
 		std::uint32_t binds = 0, sameBinds = 0, pushes = 0, indirects = 0;
-		std::uint32_t countedBinds = 0, countedSameBinds = 0, countedPushes = 0, countedIndirects = 0;
-		std::uint64_t indices = 0, countedIndices = 0;
+		std::uint64_t indices = 0;
 		// Whether the last pushed draw words are a run's. A direct draw replaces them.
 		bool runWordsPushed = false;
+
+		~RecordContext();
 	};
 
 	RecordPass PassOf(ViewType a_view, bool a_depthPass);

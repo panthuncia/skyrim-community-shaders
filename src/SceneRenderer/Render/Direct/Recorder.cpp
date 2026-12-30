@@ -286,28 +286,6 @@ namespace SceneRenderer::Direct
 
 		constexpr std::uint32_t kTerrainLanes = kLaneTerrainGroup1 | kLaneTerrainGroup2;
 
-		void CountDrawn(RecordContext& a_context, std::uint32_t a_drawn)
-		{
-			if (!a_context.counters)
-				return;
-			auto& counters = *a_context.counters;
-			if (a_drawn)
-				std::atomic_ref<std::uint32_t>(counters.drawn[static_cast<std::size_t>(a_context.view)]).fetch_add(a_drawn, std::memory_order_relaxed);
-			const auto flush = [](std::uint32_t& a_counter, std::uint32_t a_value, std::uint32_t& a_counted) {
-				if (a_value != a_counted)
-					std::atomic_ref<std::uint32_t>(a_counter).fetch_add(a_value - std::exchange(a_counted, a_value), std::memory_order_relaxed);
-			};
-			flush(counters.binds, a_context.binds, a_context.countedBinds);
-			flush(counters.sameBinds, a_context.sameBinds, a_context.countedSameBinds);
-			flush(counters.pushes, a_context.pushes, a_context.countedPushes);
-			flush(counters.indirects, a_context.indirects, a_context.countedIndirects);
-			if (a_context.indices != a_context.countedIndices) {
-				const std::uint64_t added = a_context.indices - std::exchange(a_context.countedIndices, a_context.indices);
-				std::atomic_ref<std::uint64_t>(counters.indices[static_cast<std::size_t>(a_context.site)]).fetch_add(added, std::memory_order_relaxed);
-				std::atomic_ref<std::uint64_t>(counters.viewIndices[static_cast<std::size_t>(a_context.view)]).fetch_add(added, std::memory_order_relaxed);
-			}
-		}
-
 		/** @brief A blended draw and its place in the engine's order. */
 		struct ForwardDraw
 		{
@@ -364,7 +342,7 @@ namespace SceneRenderer::Direct
 			const std::span<const IndirectRun> runs(a_batch.runs + a_batch.runStart[a_part], a_batch.runStart[a_part + 1] - a_batch.runStart[a_part]);
 			const org::services::IndirectRunSource source{ .signature = signature, .buffer = buffer.buffer, .stride = IndirectDrawStride(), .argumentsOffset = rows ? 0u : buffer.argumentsOffset };
 			org::services::IndirectRunState state{ .bound = a_context.boundPipeline, .wordsPushed = a_context.runWordsPushed, .binds = a_context.binds, .pushes = a_context.pushes, .indirects = a_context.indirects };
-			const std::uint32_t drawn = org::services::RecordIndirectRuns(a_context.list, runs, source, state, [&a_context](rhi::CommandList& a_list, const IndirectRun& a_run) {
+			a_context.drawn += org::services::RecordIndirectRuns(a_context.list, runs, source, state, [&a_context](rhi::CommandList& a_list, const IndirectRun& a_run) {
 				std::uint32_t words[kDirectDrawWords]{};
 				Split(words + kZDrawPushSequences, a_context.set.sequencesRef);
 				if (a_context.pass == RecordPass::Shadow)
@@ -384,12 +362,25 @@ namespace SceneRenderer::Direct
 				a_context.boundBucket = ~0u;
 				a_context.boundVertexLayout = runs.back().tag;
 			}
-			a_context.drawn += drawn;
-			CountDrawn(a_context, drawn);
 		}
 
 		// Reused, grown to the largest forward list.
 		thread_local std::vector<ForwardDraw> forwardDraws;
+	}
+
+	RecordContext::~RecordContext()
+	{
+		const auto add = []<class T>(T& a_counter, T a_value) {
+			if (a_value)  // parallel recordings share the counters
+				std::atomic_ref<T>(a_counter).fetch_add(a_value, std::memory_order_relaxed);
+		};
+		add(counters.drawn[static_cast<std::size_t>(view)], drawn);
+		add(counters.binds, binds);
+		add(counters.sameBinds, sameBinds);
+		add(counters.pushes, pushes);
+		add(counters.indirects, indirects);
+		add(counters.indices[static_cast<std::size_t>(site)], indices);
+		add(counters.viewIndices[static_cast<std::size_t>(view)], indices);
 	}
 
 	RecordPass PassOf(ViewType a_view, bool a_depthPass)
@@ -539,7 +530,6 @@ namespace SceneRenderer::Direct
 			RecordRuns(a_context, a_batch, 0);
 			return;
 		}
-		const std::uint32_t before = a_context.drawn;
 		const ViewBatch& batch = *a_batch.batch;
 		const bool skipTerrain = a_context.view == ViewType::Main && a_context.pass == RecordPass::Colour;
 		for (std::uint32_t k = 0; k < a_batch.count; ++k) {
@@ -547,7 +537,6 @@ namespace SceneRenderer::Direct
 			if (!skipTerrain || !(batch.flags[lane] & kTerrainLanes))
 				DrawLane(a_context, batch, lane, a_batch.objectWords[k], a_batch.drawMasks[k]);
 		}
-		CountDrawn(a_context, a_context.drawn - before);
 	}
 
 	void RecordTerrainGroup(RecordContext& a_context, std::uint32_t a_group, std::span<const CulledBatch* const> a_batches)
@@ -555,17 +544,15 @@ namespace SceneRenderer::Direct
 		const std::uint32_t flag = a_group == 1 ? kLaneTerrainGroup1 : kLaneTerrainGroup2;
 		for (const CulledBatch* culled : a_batches) {
 			if (culled->runs) {
-				RecordRuns(a_context, *culled, a_group);  // counts its own draws
+				RecordRuns(a_context, *culled, a_group);
 				continue;
 			}
-			const std::uint32_t before = a_context.drawn;
 			const ViewBatch& batch = *culled->batch;
 			for (std::uint32_t k = 0; k < culled->count; ++k) {
 				const std::uint32_t lane = culled->lanes[k];
 				if (batch.flags[lane] & flag)
 					DrawLane(a_context, batch, lane, culled->objectWords[k], culled->drawMasks[k]);
 			}
-			CountDrawn(a_context, a_context.drawn - before);
 		}
 	}
 
@@ -632,13 +619,9 @@ namespace SceneRenderer::Direct
 		template <class Draw>
 		void RecordForwardDraws(RecordContext& a_context, std::span<const Draw> a_draws)
 		{
-			std::uint32_t drawn = 0;
-			for (const Draw& draw : a_draws) {
+			for (const Draw& draw : a_draws)
 				if (BindBucket(a_context, draw.bucket))
-					drawn += DrawSequenceDirect(a_context, draw.sequence, draw.objectWord) ? 1u : 0u;
-			}
-			a_context.drawn += drawn;
-			CountDrawn(a_context, drawn);
+					a_context.drawn += DrawSequenceDirect(a_context, draw.sequence, draw.objectWord) ? 1u : 0u;
 		}
 	}
 
@@ -671,7 +654,6 @@ namespace SceneRenderer::Direct
 		const std::uint64_t from = set.decalGroupFirst[a_group], to = set.decalGroupFirst[a_group + 1];
 		if (from >= to)
 			return;
-		const std::uint32_t before = a_context.drawn;
 		for (const CulledBatch* culled : a_batches) {
 			const ViewBatch& batch = *culled->batch;
 			const std::uint64_t base = std::uint64_t(batch.index) * kBatchLanes;
@@ -683,7 +665,6 @@ namespace SceneRenderer::Direct
 					DrawLane(a_context, batch, lane, culled->objectWords[k], culled->drawMasks[k]);
 			}
 		}
-		CountDrawn(a_context, a_context.drawn - before);
 	}
 
 	void RecordFamilyDraws(RecordContext& a_context, std::span<const FamilyDraw> a_draws)
@@ -703,8 +684,6 @@ namespace SceneRenderer::Direct
 				list.SetIndexBuffer(rhi::IndexBufferView{ bindings.indexPool, 0, 0, rhi::Format::R16_UInt });
 		}
 		// So a site that drew only families still counts as drawing.
-		const auto drawn = static_cast<std::uint32_t>(a_draws.size());
-		a_context.drawn += drawn;
-		CountDrawn(a_context, drawn);
+		a_context.drawn += static_cast<std::uint32_t>(a_draws.size());
 	}
 }

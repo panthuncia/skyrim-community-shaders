@@ -334,13 +334,15 @@ namespace SceneRenderer::Direct
 		kCount
 	};
 
-	/** @brief One frame's counters for the report. */
+	/** @brief One frame's counters for the report. Pool jobs and recordings add to it at the same time (detail::Add). */
 	struct FrameCounters
 	{
 		std::array<std::uint32_t, kViewTypes> batches{}, drawn{};
+		std::array<std::uint32_t, static_cast<std::size_t>(Site::kCount)> siteRuns{}, siteEmpty{};  // siteEmpty: recorded sites that drew nothing
 		std::array<double, kViewTypes> cullUs{};
 		std::array<double, static_cast<std::size_t>(Site::kCount)> recordUs{};  // on the recording thread
 		std::uint32_t waits = 0;                                                // recordings waiting for a batch not yet published
+		std::uint32_t unsortedForward = 0;                                      // forward sorts whose upload job failed
 		// Slots whose pool range moved to another buffer this frame, so their draws are skipped.
 		std::uint32_t staleGeometry = 0;
 		std::uint32_t binds = 0, sameBinds = 0, pushes = 0;

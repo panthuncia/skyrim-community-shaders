@@ -157,9 +157,6 @@ namespace SceneRenderer::Direct::detail
 		std::atomic<std::uint32_t> outstanding{ 0 };
 		std::atomic<std::uint64_t> generation{ 0 };
 		FrameCounters counters;
-		std::array<std::uint32_t, kSites> siteRuns{}, siteEmpty{};
-		std::uint32_t waits = 0;
-		std::uint32_t unsortedForward = 0;  // without sort rows
 		// Written by cull jobs and read by the GPU until the frame retires, for a frame that ownsEpochs. A frame that needs more grows it, and
 		// its overflow draws directly.
 		std::shared_ptr<org::Buffer> drawBuffer;

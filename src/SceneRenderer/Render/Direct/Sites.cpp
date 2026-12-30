@@ -229,7 +229,7 @@ namespace SceneRenderer::Direct::detail
 		if (a_slot.forwardRows && a_slot.forwardRows->filled.load(std::memory_order_acquire))
 			a_bindings.sortRows = a_slot.forwardRows->rows;
 		else
-			Add(a_slot.unsortedForward, 1u);
+			Add(a_slot.counters.unsortedForward, 1u);
 	}
 
 	/** @brief Pool. Sorts a staged view's draws once its culls are done. */
@@ -354,7 +354,7 @@ namespace SceneRenderer::Direct::detail
 	{
 		if (const auto* batch = DrainView(a_view, a_index))
 			return *batch;
-		Add(a_run.slot->waits, 1u);
+		Add(a_run.slot->counters.waits, 1u);
 		ThreadSide::ReportRenderWait("a view's cull");
 		DCLF_ZONE("CS.DCLF.Cpu.AwaitBatch");
 		for (;;) {
@@ -410,7 +410,7 @@ namespace SceneRenderer::Direct::detail
 		std::vector<const CulledBatch*> batches;
 		batches.reserve(a_view.list->size());
 		a_list.BeginPass(a_begin);
-		RecordContext context{ a_list, *slot.set, a_view.type, a_run.site, a_view.depthPass, a_bindings, &slot.counters };
+		RecordContext context{ a_list, *slot.set, a_view.type, a_run.site, a_view.depthPass, a_bindings, slot.counters };
 		context.markRef = a_view.focusMark;
 		if (DrawsIndirect(a_run, a_view))
 			context.indirect = &slot.indirect;
@@ -467,7 +467,7 @@ namespace SceneRenderer::Direct::detail
 			decals = AwaitAll(a_run, *a_run.decal);
 		if (!decals.empty() && Extensions::MainRanges().anyDepthPrepass) {
 			a_list.BeginPass(SiteRendering("DCLF direct decal depth", {}, a_targets.depth, MainArea(a_run)).begin);
-			RecordContext context{ a_list, *slot.set, ViewType::Decal, Site::Colour, true, a_run.bindings, &slot.counters };
+			RecordContext context{ a_list, *slot.set, ViewType::Decal, Site::Colour, true, a_run.bindings, slot.counters };
 			if (BeginList(context))
 				for (const auto& range : ranges)
 					if (range.depthPrepass && range.slot < Draws::kDecalGroups)
@@ -482,8 +482,8 @@ namespace SceneRenderer::Direct::detail
 		if (ranges.empty() || (decals.empty() && main.empty()))
 			return;
 		a_list.BeginPass(SiteRendering("DCLF direct second pass", a_targets.colours, a_targets.depth, MainArea(a_run)).begin);
-		RecordContext decal{ a_list, *slot.set, ViewType::Decal, Site::Colour, false, a_run.bindings, &slot.counters };
-		RecordContext terrain{ a_list, *slot.set, ViewType::Main, Site::Colour, false, a_run.bindings, &slot.counters };
+		RecordContext decal{ a_list, *slot.set, ViewType::Decal, Site::Colour, false, a_run.bindings, slot.counters };
+		RecordContext terrain{ a_list, *slot.set, ViewType::Main, Site::Colour, false, a_run.bindings, slot.counters };
 		if (a_run.main && DrawsIndirect(a_run, *a_run.main))
 			terrain.indirect = &slot.indirect;
 		for (const auto& range : ranges) {
@@ -515,7 +515,7 @@ namespace SceneRenderer::Direct::detail
 		if (a_run.forward) {
 			AwaitStaged(*a_run.forward);
 			a_list.BeginPass(SiteRendering("DCLF direct forward", colours.first(Draws::kForwardTargets), a_targets.depth, MainArea(a_run)).begin);
-			RecordContext context{ a_list, *slot.set, ViewType::Forward, Site::Forward, false, a_run.bindings, &slot.counters };
+			RecordContext context{ a_list, *slot.set, ViewType::Forward, Site::Forward, false, a_run.bindings, slot.counters };
 			if (BeginList(context))
 				RecordStagedForward(context, a_run.forward->stagedDraws);
 			a_list.EndPass();
@@ -523,7 +523,7 @@ namespace SceneRenderer::Direct::detail
 		if (const auto& normals = colours[Draws::kForwardTargets]; a_run.refractionView && a_run.refraction && normals.resource.valid()) {
 			AwaitStaged(*a_run.refractionView);
 			BeginRefractionNormals(a_list, normals, a_targets.depth, MainArea(a_run), true, "DCLF direct refraction normals");
-			RecordContext context{ a_list, *slot.set, ViewType::Refraction, Site::Forward, false, a_run.refractionBindings, &slot.counters };
+			RecordContext context{ a_list, *slot.set, ViewType::Refraction, Site::Forward, false, a_run.refractionBindings, slot.counters };
 			if (BeginList(context))
 				RecordStagedForward(context, a_run.refractionView->stagedDraws);
 			a_list.EndPass();
@@ -602,9 +602,9 @@ namespace SceneRenderer::Direct::detail
 		auto& slot = *run->slot;
 		// A run drawn in two parts counts once, with the first.
 		if (a_part != SitePart::Forward || !slot.ownsEpochs) {
-			Add(slot.siteRuns[siteIndex], 1u);
+			Add(slot.counters.siteRuns[siteIndex], 1u);
 			if (drawnNow() == drawnBefore)
-				Add(slot.siteEmpty[siteIndex], 1u);
+				Add(slot.counters.siteEmpty[siteIndex], 1u);
 		}
 		Add(slot.counters.recordUs[siteIndex], MicrosecondsSince(start));
 	}
@@ -665,12 +665,12 @@ namespace SceneRenderer::Direct::detail
 		for (std::size_t site = 0; site < kSites; ++site) {
 			window.sum.recordUs[site] += c.recordUs[site];
 			window.sum.indices[site] += c.indices[site];
-			window.siteRuns[site] += a_slot.siteRuns[site];
-			window.siteEmpty[site] += a_slot.siteEmpty[site];
+			window.sum.siteRuns[site] += c.siteRuns[site];
+			window.sum.siteEmpty[site] += c.siteEmpty[site];
 		}
-		window.sum.waits += a_slot.waits;
+		window.sum.waits += c.waits;
 		window.sum.staleGeometry += c.staleGeometry;
-		window.unsortedForward += std::exchange(a_slot.unsortedForward, 0u);
+		window.sum.unsortedForward += c.unsortedForward;
 		window.sum.binds += c.binds;
 		window.sum.sameBinds += c.sameBinds;
 		window.sum.pushes += c.pushes;
@@ -695,9 +695,6 @@ namespace SceneRenderer::Direct::detail
 		a_slot.refractionBegun = false;
 		a_slot.waterRuns = {};
 		a_slot.counters = {};
-		a_slot.siteRuns = {};
-		a_slot.siteEmpty = {};
-		a_slot.waits = 0;
 		a_slot.retirePoint = 0;
 		a_slot.retireNoted = false;
 		a_slot.closed = false;
@@ -1287,7 +1284,7 @@ namespace SceneRenderer::Direct
 		if (std::ranges::any_of(batches, [](const CulledBatch* a_batch) { return a_batch->count != 0; })) {
 			const bool mask = a_run->site == Site::WaterMask;
 			RecordRangePass(a_list, SiteRendering(mask ? "DCLF direct water mask" : "DCLF direct water surface", a_colours, a_depth, MainArea(*a_run)), [&] {
-				RecordContext context{ a_list, *slot.set, ViewType::Water, a_run->site, mask, a_run->bindings, &slot.counters };
+				RecordContext context{ a_list, *slot.set, ViewType::Water, a_run->site, mask, a_run->bindings, slot.counters };
 				if (BeginList(context))
 					for (const auto* batch : batches)
 						if (batch->count)

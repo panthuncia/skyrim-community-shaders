@@ -195,7 +195,7 @@ namespace SceneRenderer::Direct::detail
 			auto& slot = *a_run.slot;
 			Barrier(a_list, kAttachments);
 			a_list.BeginPass(a_begin);
-			RecordContext context{ a_list, *slot.set, a_view.type, a_run.site, false, a_face.bindings, &slot.counters };
+			RecordContext context{ a_list, *slot.set, a_view.type, a_run.site, false, a_face.bindings, slot.counters };
 			if (BeginList(context))
 				for (const auto& draw : a_view.families)
 					if (drawn(draw) && draw.family < Extensions::kDrawFamilies)
@@ -283,7 +283,7 @@ namespace SceneRenderer::Direct::detail
 			BeginRefractionNormals(a_list, a_targets.colours[Draws::kForwardTargets], a_targets.depth, { .width = shape.width, .height = shape.height }, a_run.clearsRefraction,
 				"DCLF direct first-person refraction normals");
 			TakeSortRows(a_slot, a_run.refraction);
-			RecordContext context{ a_list, *a_slot.set, ViewType::Refraction, Site::FirstPerson, false, a_run.refraction, &a_slot.counters };
+			RecordContext context{ a_list, *a_slot.set, ViewType::Refraction, Site::FirstPerson, false, a_run.refraction, a_slot.counters };
 			if (BeginList(context))
 				RecordForward(context, a_batches);
 			a_list.EndPass();
@@ -314,11 +314,11 @@ namespace SceneRenderer::Direct::detail
 		if (forwardPart) {
 			// Farthest first.
 			TakeSortRows(slot, run->forward);
-			RecordContext context{ a_list, *slot.set, run->view->type, Site::FirstPerson, false, run->forward, &slot.counters };
+			RecordContext context{ a_list, *slot.set, run->view->type, Site::FirstPerson, false, run->forward, slot.counters };
 			if (BeginList(context))
 				RecordForward(context, batches);
 		} else {
-			RecordContext context{ a_list, *slot.set, run->view->type, Site::FirstPerson, false, run->colour, &slot.counters };
+			RecordContext context{ a_list, *slot.set, run->view->type, Site::FirstPerson, false, run->colour, slot.counters };
 			context.mainTargets = false;  // kMAIN and the motion vectors only
 			if (BeginList(context))
 				for (const auto* batch : batches)
