@@ -132,7 +132,7 @@ namespace SceneRenderer::Draws
 	{
 		MainInputs inputs;
 		std::shared_ptr<const MainBody> body = EmptyMainBody();  // never null
-		// Frame textures from t16 up, which only the commit can resolve.
+		// The frame textures the frame's colour pipelines read, which only the commit can resolve.
 		std::array<std::uint64_t, 2> frameRegisters{};
 		// With the eye folded in, for set parity's live bounds test.
 		std::array<float, 16> cullViewProj{};

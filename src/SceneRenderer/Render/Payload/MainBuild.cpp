@@ -124,7 +124,6 @@ namespace SceneRenderer::Draws
 				std::uint64_t key = 0, witness = 0;
 				std::uint32_t slot = 0, skip = kNoSkip;
 				bool ok = false;
-				std::array<std::uint64_t, 2> registers{};
 				const void* binding = nullptr;
 				const void* mask = nullptr;
 			};
@@ -203,7 +202,7 @@ namespace SceneRenderer::Draws
 
 			/** @brief Checks what a pair's rows give against what its pipeline reads. Any thread. */
 			void ResolvePair(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks, const MainRows::MaterialState& a_material, ResolvedBindings& resolved,
-				std::array<std::uint64_t, 2>& a_registers, PairWork& a_work) const;
+				PairWork& a_work) const;
 			void WritePipelineRow(std::uint32_t p, const PipelineBlocks& blocks);
 			/** @brief Bit 15 is ProjectedUV on a Lighting key but Membrane on an effect key, so the family names it. */
 			bool Projected(std::uint32_t p) const
@@ -238,7 +237,6 @@ namespace SceneRenderer::Draws
 			void RegionRelease(std::uint64_t a_key, std::uint32_t o);
 			/** @brief The material's pairs that were refused its row are resolved again. */
 			void RetryRefused(std::uint32_t a_material);
-			void SetPairRegisters(ResidentRegion::Pair& a_pair, const std::array<std::uint64_t, 2>& a_registers);
 			void SetPairOwners(ResidentRegion::Pair& a_pair, std::uint32_t m, std::uint32_t p, const void* a_binding, const void* a_mask);
 			void AcquireOwner(const void* a_owner, const std::shared_ptr<const void>& a_held);
 			void ReleaseOwner(const void* a_owner);
@@ -486,7 +484,7 @@ namespace SceneRenderer::Draws
 	}
 
 	void MainBuild::ResolvePair(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks, const MainRows::MaterialState& material, ResolvedBindings& resolved,
-		std::array<std::uint64_t, 2>& a_registers, PairWork& a_work) const
+		PairWork& a_work) const
 	{
 		if (m > kRowMaterialMask || p >= (1u << (32 - kRowPipelineShift)))
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("material slot {} or pipeline slot {} past an input's row fields", m, p));
@@ -503,7 +501,7 @@ namespace SceneRenderer::Draws
 			resolved.missingTexture = material.missingTexture;
 			return fail(Skip::Texture);
 		}
-		// The first register not given is the skip's sample. The commit is asked for the frame textures below it.
+		// The first register not given is the skip's sample.
 		const auto& classes = TextureClassesOf();
 		auto reads = [&](std::size_t j) {
 			const auto& usage = *blocks.usage[j];
@@ -521,16 +519,8 @@ namespace SceneRenderer::Draws
 				}
 			}
 			const std::array<std::uint64_t, 2> missing{ usage.textures[0] & ~given[0], usage.textures[1] & ~given[1] };
-			std::array<std::uint64_t, 2> below{ ~0ull, ~0ull };
 			if (missing[0] || missing[1]) {
-				const std::uint32_t t = missing[0] ? static_cast<std::uint32_t>(std::countr_zero(missing[0])) : 64 + static_cast<std::uint32_t>(std::countr_zero(missing[1]));
-				below = t < 64 ? std::array<std::uint64_t, 2>{ (1ull << t) - 1, 0 } : std::array<std::uint64_t, 2>{ ~0ull, t == 64 ? 0 : (1ull << (t - 64)) - 1 };
-				resolved.missingTexture = t;
-			}
-			if (!depthOnly)
-				for (std::size_t w = 0; w < 2; ++w)
-					a_registers[w] |= usage.textures[w] & classes.frame[w] & below[w];  // the commit resolves them into the frame record
-			if (missing[0] || missing[1]) {
+				resolved.missingTexture = missing[0] ? static_cast<std::uint32_t>(std::countr_zero(missing[0])) : 64 + static_cast<std::uint32_t>(std::countr_zero(missing[1]));
 				fail(Skip::Texture);
 				return false;
 			}
@@ -882,7 +872,6 @@ namespace SceneRenderer::Draws
 			if (pair.objects.empty()) {
 				if (!pair.ok && pair.skip != kNoSkip)
 					--r.skipCounts[pair.skip];
-				SetPairRegisters(pair, {});
 				ReleaseOwner(pair.bindingSeen);
 				ReleaseOwner(pair.maskSeen);
 				// The last one takes its place.
@@ -922,25 +911,6 @@ namespace SceneRenderer::Draws
 					waiting->second.witness = 0;
 					r.freshPairs.push_back(other);
 				}
-	}
-
-	void MainBuild::SetPairRegisters(ResidentRegion::Pair& a_pair, const std::array<std::uint64_t, 2>& a_registers)
-	{
-		auto& r = region;
-		for (std::size_t w = 0; w < 2; ++w) {
-			const std::uint64_t held = a_pair.frameRegisters[w], now = a_registers[w];
-			for (std::uint64_t gone = held & ~now; gone; gone &= gone - 1) {
-				const auto bit = static_cast<std::uint32_t>(std::countr_zero(gone));
-				if (--r.frameRegisterCounts[w * 64 + bit] == 0)
-					r.frameRegisters[w] &= ~(1ull << bit);
-			}
-			for (std::uint64_t added = now & ~held; added; added &= added - 1) {
-				const auto bit = static_cast<std::uint32_t>(std::countr_zero(added));
-				if (r.frameRegisterCounts[w * 64 + bit]++ == 0)
-					r.frameRegisters[w] |= 1ull << bit;
-			}
-		}
-		a_pair.frameRegisters = a_registers;
 	}
 
 	void MainBuild::AcquireOwner(const void* a_owner, const std::shared_ptr<const void>& a_held)
@@ -1233,10 +1203,10 @@ namespace SceneRenderer::Draws
 			}
 			if (!a_everyPair && witness == pair.witness && binding == pair.bindingSeen && mask == pair.maskSeen)
 				continue;
-			PairWork::Verdict verdict{ &pair, key, witness, pair.slot, kNoSkip, pipelineOk, {}, binding, mask };
+			PairWork::Verdict verdict{ &pair, key, witness, pair.slot, kNoSkip, pipelineOk, binding, mask };
 			if (pipelineOk) {
 				ResolvedBindings resolved;
-				ResolvePair(m, p, pipelineBlocks[p], rows.materials[m], resolved, verdict.registers, a_work);
+				ResolvePair(m, p, pipelineBlocks[p], rows.materials[m], resolved, a_work);
 				if (resolved.skipReason != kNoSkip) {
 					verdict.ok = false;
 					verdict.skip = resolved.skipReason;
@@ -1381,7 +1351,6 @@ namespace SceneRenderer::Draws
 				pair.skip = verdict.skip;
 				if (!verdict.ok && verdict.skip != kNoSkip)
 					++r.skipCounts[verdict.skip];
-				SetPairRegisters(pair, verdict.registers);
 				SetPairOwners(pair, m, p, verdict.binding, verdict.mask);
 				pair.witness = verdict.witness;
 				if (verdict.ok != pair.ok || (verdict.ok && verdict.slot != pair.slot)) {
@@ -1410,8 +1379,12 @@ namespace SceneRenderer::Draws
 			r.owners = std::move(owners);
 			++rows.pairStats.bundles;
 		}
-		out.frameRegisters[0] |= r.frameRegisters[0];
-		out.frameRegisters[1] |= r.frameRegisters[1];
+		// For the commit's check of the frame record.
+		const auto& classes = TextureClassesOf();
+		for (const auto& blocks : pipelineBlocks)
+			if (const auto* usage = colourBuilt ? blocks.usage[kAsyncColour] : nullptr)
+				for (std::size_t w = 0; w < 2; ++w)
+					out.frameRegisters[w] |= usage->textures[w] & classes.frame[w];
 		if (r.owners)
 			body.bindingOwners.push_back(r.owners);
 	}
