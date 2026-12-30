@@ -365,8 +365,6 @@ struct PhysicalSky final : public Feature
 	std::array<MoonPhotometry, 2> moonPhotometry;  // Masser, Secunda
 
 	constexpr static uint32_t kDiskPhaseLutSize = 2048;
-	std::array<float, 12> diskPhaseParameters = {};
-	bool diskPhaseValid = false;
 	/** @brief DiskPhaseLut.cs.hlsl's DiskPhaseConstants: finite-disc scattering, from the angular radii and the particle optics. */
 	std::array<float, 12> DiskPhaseParameters() const;
 	PhysicalSkyLut::AtmosphereLutCache atmosphereLutCache;

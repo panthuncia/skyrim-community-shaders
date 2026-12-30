@@ -1785,7 +1785,6 @@ void PhysicalSky::SetupResources()
 	REX::W32::AsReal(CS_ENGINE_READ(Renderer, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].texture)->GetDesc(&mainDesc);
 	PhysicalSkyPasses::MakeTextures(mainDesc);
 	atmosphereLutCache.Invalidate();
-	diskPhaseValid = false;
 	SetupVolumetricResources();
 
 	PhysicalSkyPasses::Get().Setup();

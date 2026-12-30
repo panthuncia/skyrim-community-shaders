@@ -195,6 +195,7 @@ has calls `FrameAnchors::Tap(id)`; that client needs no `active`. Both return wh
 | Whether the whole client takes part in a frame                                      | `declared`                                                                                     |
 | Which passes or shaders there are, when the user changes a setting                  | The client's key                                                                               |
 | Something that must happen once (a reset, a first fill, a capture)                  | A gate entry the commit opens while a `Frame::OneShot` is due                                  |
+| A lookup table or map made again when its settings change                           | A gate entry the commit opens while a `Frame::KeyedBake` is due for the key                    |
 
 - **A closed gate** gives zero groups or vertices, so the kept recording stays valid and does nothing (`src/RenderGraph/RunGate.h`).
 - **A `OneShot`** (`src/RenderGraph/Frame/OneShot.h`) completes when the stage is submitted. After a dropped frame it is still due, and it is due
