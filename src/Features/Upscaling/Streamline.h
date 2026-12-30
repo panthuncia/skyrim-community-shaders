@@ -83,8 +83,8 @@ public:
 	 */
 	static void FreeUnusedDLSS(bool a_running);
 
-	/** @brief Queues the frame's inputs for the frame generation that is loaded. a_hudless: the frame's hudless colour was copied. Render thread. */
-	void QueueFrameGenInputs(bool a_hudless);
+	/** @brief Queues the frame's inputs for the frame generation that is loaded. Render thread. */
+	void QueueFrameGenInputs();
 	/**
 	 * @brief Before a present into a frame generation swap chain: whether the frame's inputs were queued. DLSS-G needs tags at every
 	 * present, so it gets null ones otherwise. Render thread.

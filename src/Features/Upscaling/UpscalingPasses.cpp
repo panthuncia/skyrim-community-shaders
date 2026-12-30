@@ -56,9 +56,8 @@ namespace
 	using RenderGraph::AnchorPasses::Bind;
 
 	constexpr const char* kPassPrefix = "cs.upscaling";
-	constexpr const char* kHudlessClientId = "cs.upscaling.hudless";
-	// Frame generation's inputs, after the hudless copy in the same step.
-	constexpr const char* kFrameGenInputsClientId = "cs.upscaling.fg-inputs";
+	// The hudless colour, then frame generation's inputs, which take it.
+	constexpr const char* kFrameGenerationClientId = "cs.upscaling.frame-generation";
 	// On only while an SDK upscaler is the method, so the post stage's build leaves the pass out with TAA or no upscaler.
 	constexpr const char* kEvaluateClientId = "cs.upscaling.evaluate";
 	// The fill of the display pair from kMAIN and main depth, where the upscaler did not write it.
@@ -156,25 +155,17 @@ struct UpscalingPasses::Impl
 	FrameAnchors::Texture output;
 	// The hudless colour, in the back buffer's format. At the display size while frames are generated, one texel otherwise.
 	RenderGraph::Frame::DeclaredTexture2D hudless;
-	RenderGraph::Frame::DeclaredClient hudlessClient;
 	RenderGraph::Frame::DeclaredClient evaluateClient;
 	RenderGraph::Frame::DeclaredClient displayClient;
-	// Frame generation's inputs.
-	RenderGraph::Frame::DeclaredClient inputsClient;
+	RenderGraph::Frame::DeclaredClient generationClient;
 
 	// The engine targets the passes read, found once at setup: their slots never change in a session.
 	FrameAnchors::Texture main, depth, motion;
 	FrameAnchors::Texture taaMask, normals, normalsSwap;
 
 	// Render thread.
-	// The frame's SDK calls, which the clients' commits store for their runs. Run lets go of the evaluate.
-	std::shared_ptr<const SdkWork> evaluate;
-	std::shared_ptr<const SdkRuns> inputsRuns;
-	std::shared_ptr<const SdkWork> inputsWork;
-	bool inputsArmed = false;
-
-	// Set only around CopyHudless's tap, so the clean scene's tap of the same step does not copy the hudless.
-	bool hudlessArmed = false;
+	// The frame's SDK calls, which the clients' commits store for their runs. Set only until their anchor has run.
+	std::shared_ptr<const SdkWork> evaluate, generation;
 };
 
 namespace
@@ -462,31 +453,39 @@ namespace
 	}
 
 	/**
-	* @brief The hudless client for a_key: the copy of the back buffer, or with HDR the composite without the UI, in the
-	* encoding the back buffer gets.
+	* @brief Frame generation's client for a_key: the hudless colour, which is the copy of the back buffer, or with HDR the composite
+	* without the UI, in the encoding the back buffer gets. Then the inputs pass, which hands it to the SDK with the depth and the motion
+	* vectors.
 	*/
-	void MakeHudlessClient(Impl& a_impl, const HudlessKey& a_key, FrameAnchors::ClientDesc& a_client)
+	void MakeGenerationClient(Impl& a_impl, const HudlessKey& a_key, FrameAnchors::ClientDesc& a_client)
 	{
+		// The registration's own, as the evaluate's are.
+		const auto runs = std::make_shared<const SdkRuns>();
+		const auto hudless = SlotOf(a_impl.hudless);
+		const auto spec = std::make_shared<const SdkPassSpec>(SdkPassSpec{ .runs = runs, .images = { a_impl.depth, a_impl.motion, hudless }, .hudless = hudless });
 		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::FrameGeneration, kPassPrefix, kOrderBase, a_key.hdr ? a_impl.hudlessLatch : nullptr, a_impl.hudlessGate);
 		if (a_key.hdr)
-			builder.Add(HDRDisplayPasses::Get().CleanComposite("hudless-composite", SlotOf(a_impl.hudless), 0, 0));
+			builder.Add(HDRDisplayPasses::Get().CleanComposite("hudless-composite", hudless, 0, 0));
 		else
 			builder.Add(RenderGraph::AnchorPasses::Draw{ .name = "hudless-copy",
 				.program = a_impl.copyProgram.Get(),
 				.bindings = { Bind::Srv(a_key.source) },
-				.target = SlotOf(a_impl.hudless),
+				.target = hudless,
 				.viewport = { .width = a_key.display.width, .height = a_key.display.height },
 				.gate = 0 });
+		builder.Add("generation-inputs", FrameAnchors::PassKind::Compute, [spec]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<SdkPass>(spec); }, true);
 		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal("Upscaling");
 		a_client.registerResources = [&a_impl](org::RenderGraph& a_graph) { a_impl.hudless->Register(a_graph); };
-		a_client.active = [&a_impl] { return a_impl.hudlessArmed; };
-		a_client.commit = [&a_impl, hdr = a_key.hdr, display = a_key.display](const FrameAnchors::Point&) {
+		a_client.active = [&a_impl] { return a_impl.generation != nullptr; };
+		a_client.commit = [&a_impl, runs, hdr = a_key.hdr, display = a_key.display](const FrameAnchors::Point&) {
+			const auto run = RenderGraph::RunGate::Current();
+			runs->Store(run, a_impl.generation);
 			if (!hdr) {
 				a_impl.hudlessGate->OpenDraw(0);
 				return;
 			}
-			a_impl.hudlessLatch->WriteValue(RenderGraph::RunGate::Current(), 0, HDRDisplayPasses::CleanConstants());
+			a_impl.hudlessLatch->WriteValue(run, 0, HDRDisplayPasses::CleanConstants());
 			a_impl.hudlessGate->OpenDispatch(0, HDRDisplayPasses::Groups(display.width), HDRDisplayPasses::Groups(display.height), 1);
 		};
 		// The UI stage's frame generation step also takes the clean scene's tap in the same frame.
@@ -537,26 +536,6 @@ namespace
 			ExistsWhen(DependsOn(Vars::PresentationConfig()), [](const Inputs& a_in) { return GeneratesIn(a_in); }));
 	}
 
-	/** @brief Frame generation's inputs pass. */
-	void MakeFrameGenInputsClient(Impl& a_impl, FrameAnchors::ClientDesc& a_client)
-	{
-		const auto hudless = SlotOf(a_impl.hudless);
-		const auto spec = std::make_shared<const SdkPassSpec>(SdkPassSpec{ .runs = a_impl.inputsRuns,
-			.images = { a_impl.depth, a_impl.motion, hudless },
-			.hudless = hudless });
-		a_client.id = kFrameGenInputsClientId;
-		a_client.passes.push_back({ .name = kFrameGenInputsClientId,
-			.anchor = FrameAnchors::Anchor::FrameGeneration,
-			.order = kOrderBase + 1,
-			.kind = FrameAnchors::PassKind::Compute,
-			.make = [spec]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<SdkPass>(spec); },
-			.atExecution = true });
-		a_client.active = [&a_impl] { return a_impl.inputsArmed; };
-		a_client.commit = [&a_impl](const FrameAnchors::Point&) { a_impl.inputsRuns->Store(RenderGraph::RunGate::Current(), a_impl.inputsWork); };
-		// The third tap of the UI stage's frame generation step, after the clean scene's and the hudless copy's.
-		a_client.repeats = true;
-	}
-
 	void DeclareClients(Impl& a_impl)
 	{
 		using namespace RenderGraph::Frame;
@@ -581,8 +560,8 @@ namespace
 				MakeDisplayClient(a_impl, a_fill, a_client);
 				return true;
 			});
-		a_impl.hudlessClient = DeclareClient<HudlessKey>(
-			kHudlessClientId, DependsOn(Vars::DisplaySize(), Vars::HdrEnabled(), Vars::PresentationConfig()),
+		a_impl.generationClient = DeclareClient<HudlessKey>(
+			kFrameGenerationClientId, DependsOn(Vars::DisplaySize(), Vars::HdrEnabled(), Vars::PresentationConfig()),
 			[](const Inputs& a_in) -> std::optional<HudlessKey> {
 				auto source = HudlessSourceIn(a_in);
 				if (!GeneratesIn(a_in) || !source)
@@ -590,22 +569,9 @@ namespace
 				return HudlessKey{ a_in.Get(Vars::DisplaySize()), std::move(source), a_in.Get(Vars::HdrEnabled()) };
 			},
 			[&a_impl](const HudlessKey& a_key, FrameAnchors::ClientDesc& a_client) {
-				MakeHudlessClient(a_impl, a_key, a_client);
+				MakeGenerationClient(a_impl, a_key, a_client);
 				return true;
 			});
-		a_impl.inputsClient = DeclareClient<bool>(
-			kFrameGenInputsClientId, DependsOn(Vars::PresentationConfig()),
-			[](const Inputs& a_in) -> std::optional<bool> { return GeneratesIn(a_in) ? std::optional(true) : std::nullopt; },
-			[&a_impl](const bool&, FrameAnchors::ClientDesc& a_client) {
-				MakeFrameGenInputsClient(a_impl, a_client);
-				return true;
-			});
-	}
-
-	/** @brief Whether the UI stage's build holds a_client. A new registration runs only from then on. */
-	bool GenerationDraws(const char* a_client)
-	{
-		return GeneratesIn(RenderGraph::Frame::Revision::Adopted()) && FrameAnchors::Place(a_client, FrameAnchors::Anchor::FrameGeneration).draws;
 	}
 }
 
@@ -625,7 +591,6 @@ void UpscalingPasses::Setup()
 		impl->displayGate = RenderGraph::RunGate::Create("cs.upscaling.display.gate", kDisplayEntries);
 		impl->evaluateLatch = RenderGraph::MakeLatch("cs.upscaling.evaluate.latch", static_cast<std::uint32_t>(sizeof(EvaluateConstants)));
 		impl->evaluateGate = RenderGraph::RunGate::Create("cs.upscaling.evaluate.gate", kEvaluateEntries);
-		impl->inputsRuns = std::make_shared<const SdkRuns>();
 		const auto colour = [](auto a_target) { return FrameAnchors::EngineTexture(FrameAnchors::Colour(a_target)); };
 		impl->main = colour(RE::RENDER_TARGETS::kMAIN);
 		impl->depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN));
@@ -685,14 +650,12 @@ void UpscalingPasses::QueueEvaluate(std::string a_label, EvaluateRecord a_record
 
 bool UpscalingPasses::QueueFrameGenInputs(std::string a_label, EvaluateRecord a_record)
 {
-	// Without the pass the frame is presented without generation.
-	if (!IsActive() || !GenerationDraws(kFrameGenInputsClientId))
+	// Without the client in the stage's build the frame is presented without generation. A new registration draws only once it switched in.
+	if (!IsActive() || !GeneratesIn(RenderGraph::Frame::Revision::Adopted()) || !FrameAnchors::Place(kFrameGenerationClientId, FrameAnchors::Anchor::FrameGeneration).draws)
 		return false;
-	impl->inputsWork = std::make_shared<const SdkWork>(SdkWork{ std::move(a_label), std::move(a_record) });
-	impl->inputsArmed = true;
+	impl->generation = std::make_shared<const SdkWork>(SdkWork{ std::move(a_label), std::move(a_record) });
 	const bool ran = FrameAnchors::Run(FrameAnchors::Anchor::FrameGeneration);
-	impl->inputsArmed = false;
-	impl->inputsWork.reset();
+	impl->generation.reset();
 	return ran;
 }
 
@@ -717,14 +680,4 @@ bool UpscalingPasses::Run(Outcome a_outcome)
 	const auto frame = Snapshot::Render().frame;
 	g_outcomes[frame % g_outcomes.size()].store((frame + 1) << 8 | std::to_underlying(outcome), std::memory_order_relaxed);
 	return DisplayFillOf(RenderGraph::Frame::Revision::Adopted()) != DisplayFill::Copy;
-}
-
-bool UpscalingPasses::CopyHudless()
-{
-	if (!IsActive() || !GenerationDraws(kHudlessClientId))
-		return false;
-	impl->hudlessArmed = true;
-	const bool ran = FrameAnchors::Run(FrameAnchors::Anchor::FrameGeneration);
-	impl->hudlessArmed = false;
-	return ran;
 }

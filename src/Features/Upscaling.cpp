@@ -793,6 +793,35 @@ void Upscaling::Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)
 	Snapshot::FrameCamera::BeginRender(jitter);
 }
 
+void Upscaling::PrepareFrameGeneration()
+{
+	const auto& snapshot = Snapshot::Current();
+	// A snapshot before the first game update (id 0) is the startup's: no gameplay yet.
+	const bool gameplay = snapshot && snapshot->id != 0 && !snapshot->menus.paused && !snapshot->menus.main && !snapshot->menus.loading;
+	auto* streamline = Streamline::GetSingleton();
+	if (FrameGenerationMethod() == FrameGen::Method::kDLSSG) {
+		// The mode goes off for a resize of the swap chain, and stays off until it is done.
+		if (!RenderGraph::Engine::Native::Presentation::Get().Resizing()) {
+			// The dynamic setting falls back to DLSS-G's own choice of multiplier where the GPU has no dynamic mode.
+			const bool dynamic = settings.dlssgDynamic;
+			const bool supported = streamline->IsDLSSGDynamicSupported();
+			(void)streamline->SetDLSSGMode({ .on = true,
+				.sizes = Streamline::Sizes::Current(),
+				.numFrames = GetFixedDLSSGMultiplier() - 1u,
+				.autoMode = dynamic && !supported,
+				.dynamic = dynamic && supported,
+				.dynamicTargetFps = dynamic ? static_cast<float>(GetTargetFrameRate()) : 0.0f });
+		}
+	} else if (gameplay) {
+		streamline->UpdateFSRFrameGenPacing(RenderGraph::Engine::Native::FrameLimiter::HoldsRate());
+		streamline->CaptureFSRFrameGenState();
+	}
+	if (gameplay)
+		streamline->QueueFrameGenInputs();
+	else
+		Streamline::NoteFrameGenSkip("the game is paused, or the main menu or a loading screen is open");
+}
+
 void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 {
 	auto& upscaling = globals::features::upscaling;
@@ -837,7 +866,7 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 	if (!windowUsable)
 		Streamline::NoteFrameGenSkip("the game window is not the foreground window, or is minimized or being resized");
 	else if (upscaling.IsFrameGenerationActive())
-		upscaling.PrepareFrameGeneration(UpscalingPasses::Get().CopyHudless());
+		upscaling.PrepareFrameGeneration();
 
 	Util::SetTemporal(false);
 }

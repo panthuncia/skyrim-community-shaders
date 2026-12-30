@@ -239,8 +239,8 @@ private:
 	FrameGen::Method WantedFrameGeneration() const;
 	/** @brief Tells the swap chain's owner which frame generation and vsync it is to be made for. Render thread. */
 	void WantPresentation();
-	/** @brief Hands the frame's inputs to the frame generation that runs. a_hudless: the frame's hudless colour was copied. */
-	void PrepareFrameGeneration(bool a_hudless);
+	/** @brief Hands the frame's depth, motion vectors and hudless colour to the frame generation that runs. */
+	void PrepareFrameGeneration();
 
 	// Whether the last present carried interpolation inputs.
 	std::atomic<bool> presentHasInputs{ false };

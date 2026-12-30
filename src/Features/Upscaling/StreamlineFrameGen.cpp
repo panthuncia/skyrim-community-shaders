@@ -112,11 +112,11 @@ namespace
 	}
 
 	/**
-	 * @brief Queues the frame's inputs as the UI stage's pass, after the hudless copy (UpscalingPasses::QueueFrameGenInputs): the constants
+	 * @brief Queues the frame's inputs as the UI stage's pass (UpscalingPasses::QueueFrameGenInputs): the constants
 	 * now, then the tags on the pass's own command list when it records. The recording captures by value, so a replayed one records the
 	 * same again. Returns why the frame has none, or null.
 	 */
-	const char* QueueInputs(FrameGen::Method a_method, bool a_hudless)
+	const char* QueueInputs(FrameGen::Method a_method)
 	{
 		static uint32_t s_queuedFrame = UINT32_MAX;
 		const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
@@ -137,8 +137,6 @@ namespace
 			if (dlssg)
 				g_viewport0ConstantsFrame.store(frame, std::memory_order_release);
 		}
-		if (!a_hudless)
-			return "the frame has no hudless colour";
 		if (dlssg && !g_sl.dlssgCloneTagsPrimed.load(std::memory_order_acquire))
 			return "DLSS-G has not presented with its mode on yet";
 
@@ -158,7 +156,7 @@ namespace
 			return false;
 		};
 		if (!UpscalingPasses::Get().QueueFrameGenInputs(spec.label, std::move(record)))
-			return "the UI stage's schedule holds no inputs pass for this frame's textures yet";
+			return "the UI stage's schedule does not hold frame generation's passes yet";
 		s_queuedFrame = frame;
 		return nullptr;
 	}
@@ -176,9 +174,9 @@ namespace
 	}
 }
 
-void Streamline::QueueFrameGenInputs(bool a_hudless)
+void Streamline::QueueFrameGenInputs()
 {
-	g_sl.inputsSkipped = QueueInputs(g_loadedGenerator.load(std::memory_order_acquire), a_hudless);
+	g_sl.inputsSkipped = QueueInputs(g_loadedGenerator.load(std::memory_order_acquire));
 }
 
 bool Streamline::CheckFrameGenInputs()

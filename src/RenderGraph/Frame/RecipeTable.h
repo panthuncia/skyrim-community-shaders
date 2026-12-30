@@ -219,7 +219,7 @@ namespace RenderGraph::Frame::Recipes::Table
 				// The picture without the HUD, with the pre-exposure divided out, then frame generation's inputs pass, which reads it. The
 				// screenshot and FlickerScope (test runs only) take the clean scene here too.
 				{ .anchor = Anchor::FrameGeneration,
-					.clients = { "cs.upscaling.hudless", "cs.upscaling.fg-inputs", "cs.screenshot.clean", "cs.flickerscope.0", "cs.flickerscope.1", "cs.flickerscope.2",
+					.clients = { "cs.upscaling.frame-generation", "cs.screenshot.clean", "cs.flickerscope.0", "cs.flickerscope.1", "cs.flickerscope.2",
 						"cs.flickerscope.3" },
 					.whole = true },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.blood-splatter" } },
