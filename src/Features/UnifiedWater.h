@@ -81,7 +81,7 @@ struct UnifiedWater : OverlayFeature
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	/** @brief Hook that handles worldspace transitions to update water cache and flowmap state. */
+	/** @brief Hook that tracks whether an exterior worldspace is active. */
 	struct TES_SetWorldSpace
 	{
 		static void thunk(RE::TES* tes, RE::TESWorldSpace* worldSpace, bool isExterior);
@@ -145,6 +145,6 @@ private:
 	/** @brief Returns whether DataLoaded published validated water resources for hooks and shaders. */
 	bool IsWaterDataReady() const;
 	bool IsExteriorWorldspaceActive() const;
-	static bool LoadOrderChanged(uint64_t& hash);
-	static void PersistLoadOrderHash(uint64_t hash);
+	/** @brief Main thread. A hash of the load order and this plugin's version, which the caches on disk are kept under. */
+	static uint64_t CacheIdentity();
 };

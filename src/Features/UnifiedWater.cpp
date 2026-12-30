@@ -314,18 +314,15 @@ void UnifiedWater::DataLoaded()
 	}
 	auto loadedWaterMesh = RE::NiPointer(waterShape);
 	logger::debug("[Unified Water] Water mesh loaded");
-	uint64_t loadOrderHash = 0;
-	const bool loadOrderChanged = LoadOrderChanged(loadOrderHash);
-	auto loadedFlowmap = std::make_unique<Flowmap>(loadOrderHash);
-	if (loadOrderChanged)
-		logger::info("[Unified Water] Load order or plugin version changed, regenerating flowmap and caches");
+	const auto identity = CacheIdentity();
+	auto loadedFlowmap = std::make_unique<Flowmap>(identity);
 	const bool flowmapLoaded = loadedFlowmap->LoadOrGenerateFlowmap();
 	if (!flowmapLoaded || !loadedFlowmap->IsValid() || !gFlowMapSourceTex || !gFlowMapSize ||
 		!gDisplacementCellTexCoordOffset || !gDisplacementMeshPos) {
 		fail("Flowmap initialization failed");
 		return;
 	}
-	const bool cachesLoaded = loadOrderChanged ? waterCache.RegenerateCaches() : waterCache.LoadOrGenerateCaches();
+	const bool cachesLoaded = waterCache.Load(identity);
 	waterCache.ShrinkPluginCopies();
 	if (!cachesLoaded) {
 		fail("Water cache initialization failed");
@@ -340,8 +337,6 @@ void UnifiedWater::DataLoaded()
 	SetFlowmapTex();
 	failedLoadedMessage.clear();
 	waterDataReady.store(true, std::memory_order_release);
-	if (loadOrderChanged)
-		PersistLoadOrderHash(loadOrderHash);
 }
 
 void UnifiedWater::FormsUnloading()
@@ -352,137 +347,22 @@ void UnifiedWater::FormsUnloading()
 
 void UnifiedWater::FormsReloaded()
 {
-	if (!IsWaterDataReady())
-		return;
-	uint64_t loadOrderHash = 0;
-	// The files name water by form ID, so they only fit the load order they were built with.
-	const bool loadOrderChanged = LoadOrderChanged(loadOrderHash);
-	if (!(loadOrderChanged ? waterCache.RegenerateCaches() : waterCache.LoadOrGenerateCaches())) {
-		logger::error("[Unified Water] Water cache initialization failed after the game loaded its data again; distant water falls back to vanilla LOD");
-		return;
-	}
-	if (loadOrderChanged)
-		PersistLoadOrderHash(loadOrderHash);
+	if (IsWaterDataReady() && !waterCache.Load(CacheIdentity()))
+		logger::error("[Unified Water] Not every water cache could be built after the game loaded its data again; there distant water falls back to vanilla LOD");
 }
 
-namespace
+uint64_t UnifiedWater::CacheIdentity()
 {
-	// Permissive sharing so a lingering handle on UWLoadOrder.hash never blocks a
-	// later attempt with ERROR_SHARING_VIOLATION - reproduced directly: writes to
-	// Data/ root failed while the game was running. The retry only helps a
-	// transient locker (AV/indexer), not a persistent one.
-	constexpr int kShareRetries = 3;
-	constexpr DWORD kShareRetryDelayMs = 50;
-
-	bool ReadHashFile(const std::filesystem::path& path, uint64_t& outHash)
-	{
-		for (int attempt = 0; attempt < kShareRetries; ++attempt) {
-			winrt::file_handle handle{ CreateFileW(path.c_str(), GENERIC_READ,
-				FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-				OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) };
-			if (handle) {
-				DWORD bytesRead = 0;
-				const bool ok = ReadFile(handle.get(), &outHash, sizeof(outHash), &bytesRead, nullptr) &&
-				                bytesRead == sizeof(outHash);
-				if (!ok)
-					logger::warn("[Unified Water] '{}' exists but could not be fully read; treating as no persisted hash", path.string());
-				return ok;
-			}
-			const DWORD err = GetLastError();
-			if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND)
-				return false;
-			if ((err == ERROR_SHARING_VIOLATION || err == ERROR_LOCK_VIOLATION) && attempt + 1 < kShareRetries) {
-				Sleep(kShareRetryDelayMs);
-				continue;
-			}
-			logger::warn("[Unified Water] Failed to open '{}' for reading (error {})", path.string(), err);
-			return false;
-		}
-		return false;
-	}
-
-	bool WriteHashFile(const std::filesystem::path& path, uint64_t hash)
-	{
-		for (int attempt = 0; attempt < kShareRetries; ++attempt) {
-			winrt::file_handle handle{ CreateFileW(path.c_str(), GENERIC_WRITE,
-				FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-				CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr) };
-			if (handle) {
-				DWORD bytesWritten = 0;
-				const bool ok = WriteFile(handle.get(), &hash, sizeof(hash), &bytesWritten, nullptr) &&
-				                bytesWritten == sizeof(hash);
-				if (!ok)
-					logger::error("[Unified Water] Failed to persist load-order hash to '{}'; cache will regenerate again next launch", path.string());
-				return ok;
-			}
-			const DWORD err = GetLastError();
-			if ((err == ERROR_SHARING_VIOLATION || err == ERROR_LOCK_VIOLATION) && attempt + 1 < kShareRetries) {
-				Sleep(kShareRetryDelayMs);
-				continue;
-			}
-			logger::error("[Unified Water] Failed to open '{}' for writing (error {}); cache will regenerate again next launch", path.string(), err);
-			return false;
-		}
-		return false;
-	}
-}
-
-bool UnifiedWater::LoadOrderChanged(uint64_t& hash)
-{
+	Util::Fnv1a hash;
 	auto* dataHandler = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton());
-	if (!dataHandler)
-		return false;
-
-	hash = Util::Fnv1a::kOffset;
-
-	auto addBytes = [&](const unsigned char* p) {
-		for (; *p; ++p) {
-			hash ^= *p;
-			hash *= Util::Fnv1a::kPrime;
-		}
+	const auto add = [&](auto* mods, uint32_t count) {
+		for (uint32_t i = 0; mods && i < count; ++i)
+			if (mods[i])
+				hash.Bytes(mods[i]->fileName);
 	};
-
-	auto addToHash = [&](const RE::TESFile* file) {
-		if (!file)
-			return;
-		addBytes(reinterpret_cast<const unsigned char*>(file->fileName));
-	};
-
-	if (const auto mods = dataHandler->GetLoadedMods()) {
-		const uint32_t count = dataHandler->GetLoadedModCount();
-		for (uint32_t i = 0, n = count; i < n; ++i)
-			addToHash(mods[i]);
-	}
-
-	if (const auto lightMods = dataHandler->GetLoadedLightMods()) {
-		const uint32_t count = dataHandler->GetLoadedLightModCount();
-		for (uint32_t i = 0, n = count; i < n; ++i)
-			addToHash(lightMods[i]);
-	}
-
-	addBytes(reinterpret_cast<const unsigned char*>(Plugin::VERSION.string().c_str()));
-
-	// Data/ root is subject to a persistent external lock while the game runs (writes
-	// fail with ERROR_SHARING_VIOLATION for the whole session). Our plugin's own
-	// subfolder isn't - SettingsUser.json writes there every session without issue -
-	// so the hash lives there instead of directly under Data/.
-	const std::filesystem::path path = Util::PathHelpers::GetCommunityShaderPath() / "UWLoadOrder.hash";
-
-	uint64_t existingHash = 0;
-	ReadHashFile(path, existingHash);
-
-	const bool changed = hash != existingHash;
-	logger::debug("[Unified Water] Load order hash: computed={:#x} persisted={:#x} changed={}", hash, existingHash, changed);
-
-	return changed;
-}
-
-void UnifiedWater::PersistLoadOrderHash(uint64_t hash)
-{
-	const auto path = Util::PathHelpers::GetCommunityShaderPath() / "UWLoadOrder.hash";
-	std::error_code ec;
-	std::filesystem::create_directories(path.parent_path(), ec);
-	WriteHashFile(path, hash);
+	add(dataHandler->GetLoadedMods(), dataHandler->GetLoadedModCount());
+	add(dataHandler->GetLoadedLightMods(), dataHandler->GetLoadedLightModCount());
+	return hash.Bytes(Plugin::VERSION.string()).Value();
 }
 
 void UnifiedWater::SetFlowmapTex() const

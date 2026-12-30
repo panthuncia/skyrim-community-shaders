@@ -154,8 +154,9 @@ bool Flowmap::FindFlowmaps(std::vector<std::filesystem::path>& paths)
 void Flowmap::FindUnpackedFlowmaps(std::vector<std::filesystem::path>& paths)
 {
 	std::error_code ec;
-	if (const auto selection = Util::PathHelpers::GetCommunityShaderPath() / "UWFlowmap.json"; std::filesystem::exists(selection, ec))
-		paths.push_back(selection);
+	for (const auto* name : { "UWFlowmap.json", "UWLoadOrder.hash" })
+		if (const auto file = Util::PathHelpers::GetCommunityShaderPath() / name; std::filesystem::exists(file, ec))
+			paths.push_back(file);
 	std::filesystem::directory_iterator entry(Util::PathHelpers::GetDataPath() / "textures" / "water" / "flowmaps", ec);
 	for (const std::filesystem::directory_iterator end; !ec && entry != end; entry.increment(ec)) {
 		const auto name = Util::ToLower(entry->path().filename().string());

@@ -36,10 +36,9 @@ public:
 	/** @brief Any thread. The tiles of the LOD chunk that starts at cell x, y, or null if it has none. */
 	std::shared_ptr<const std::vector<Instruction>> GetInstructions(RE::TESWorldSpace* worldSpace, uint32_t lodLevel, int32_t x, int32_t y) const;
 
-	/** @brief Main thread. Loads the caches from disk, or builds them if there are none, and waits for them. */
-	bool LoadOrGenerateCaches();
-	/** @brief Main thread. Builds every worldspace's cache again and waits for them. */
-	bool RegenerateCaches();
+	/** @brief Main thread. Loads each worldspace's file, and first builds those that are missing or weren't made for identity: the files name water by
+	 * form ID, so they only fit the load order they were built with. False if one could not be built. */
+	bool Load(uint64_t identity);
 	/** @brief Any thread. The next start builds the caches again. */
 	static void RemoveFiles();
 
@@ -68,6 +67,14 @@ private:
 		int32_t height{};
 		MinMax bounds{};
 		int32_t dataCount{};
+	};
+
+	/** @brief Of a .wc file. A new label makes files of an older layout count as missing. */
+	struct CacheHeader
+	{
+		uint32_t label = Util::FCC("WTC2");
+		int32_t dataCount{};
+		uint64_t identity{};
 	};
 
 	struct Heights
@@ -112,9 +119,8 @@ private:
 	std::mutex pluginCopiesMutex;
 	ankerl::unordered_dense::set<RE::TESFile*> pluginCopies;
 
-	bool LoadCaches();
-	/** @brief Writes a file for each worldspace, in jobs, and waits for them. False if one failed. */
-	bool Build(const std::vector<RE::TESWorldSpace*>& worldSpaces);
+	/** @brief Writes a file for each worldspace, in jobs, and waits for them. */
+	void Build(const std::vector<RE::TESWorldSpace*>& worldSpaces, uint64_t identity);
 
 	using PluginCopies = ankerl::unordered_dense::set<RE::TESFile*>;
 	void BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCache);
@@ -127,9 +133,9 @@ private:
 	static void ReadWaterData(RE::TESFile* file, float& waterHeight, RE::FormID& formID);
 	static void ReadMinLandHeightData(RE::TESFile* file, float& minHeight);
 
-	template <class T>
-	static bool TryWriteCacheToFile(const std::string& name, const WorldSpaceHeader& header, const std::vector<T>& vec);
+	static std::string FileName(const RE::TESWorldSpace* worldSpace);
+	static void TryWriteCacheToFile(const std::string& name, const CacheHeader& header, const std::vector<Instruction>& vec);
 
-	template <class T>
-	static bool TryReadCacheFromFile(const std::string& name, WorldSpaceHeader& header, std::vector<T>& vec);
+	template <class Header, class T>
+	static bool TryReadCacheFromFile(const std::string& name, Header& header, std::vector<T>& vec);
 };
