@@ -6,7 +6,6 @@
 #if !defined(CS_RELEASE_PROFILE)
 
 #	include "EnginePorts/Buffers/GeometryHistory.h"
-#	include "EnginePorts/Textures/GpuTextures.h"
 #	include "Features/CameraLatencyFix/LateLook.h"
 #	include "RenderGraph/Native/PresentTrace.h"
 #	include "RenderGraph/RenderGraphRuntime.h"
@@ -1146,7 +1145,6 @@ namespace Testing
 				const auto path = Vram::WriteJson(logger::log_directory().value_or(std::filesystem::path{}));
 				logger::info("[TEST] VRAM attribution written to {}", path.string());
 				Vram::BlockTrim::LogCensus("vram-json");
-				logger::info("[TEST] superseded imports: {}", DCLF::GpuTextures::Get().DescribeSuperseded());
 				if (auto* geometry = RenderGraphRuntime::Get().GeometryPool()) {
 					const auto lines = geometry->MakeReport().Lines();
 					for (std::size_t i = 0; i < std::min<std::size_t>(lines.size(), 3); ++i)

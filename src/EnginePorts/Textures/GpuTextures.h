@@ -23,14 +23,6 @@ namespace org::runtime
 
 namespace DCLF
 {
-	/** @brief What the scene renderer adds: its gate for a streamed texture's base window, and its statistics switch. Set at static initialisation. */
-	struct GpuTextureSceneHooks
-	{
-		bool (*postGate)(std::uint64_t a_texture, std::uint64_t a_revision, std::function<void()> a_run) = nullptr;
-		std::string (*describeWindow)(std::uint64_t a_texture) = nullptr;
-		bool (*statistics)() = nullptr;
-	};
-
 	/**
 	 * @brief Shader-visible descriptors for the game's textures and samplers. Each D3D11 view is imported once, and every index comes with
 	 * ownership of its descriptor and view.
@@ -65,15 +57,6 @@ namespace DCLF
 			std::uint32_t requestsPending = 0;
 			std::uint64_t requestsAnswered = 0;
 		};
-		/** @brief For CS_DCLF_STATS, in ms since the last take. */
-		struct ImportTimes
-		{
-			float queuedMax = 0;
-			float answerMax = 0;
-			std::vector<std::string> slowest;  // of 20 ms or more
-		};
-		/** @brief Render thread, on report frames. */
-		ImportTimes TakeImportTimes();
 		struct Binding
 		{
 			std::uint32_t index = kInvalid;
@@ -139,10 +122,8 @@ namespace DCLF
 
 		static GpuTextures& Get();
 
-		static inline GpuTextureSceneHooks sceneHooks;
-
-		/** @brief Who asked for the superseded imports still alive, each holding old memory. */
-		std::string DescribeSuperseded() const;
+		/** @brief The scene renderer's: runs a_run once a streamed texture's window of a_revision is there. Set at static initialisation. */
+		static inline bool (*postGate)(std::uint64_t a_texture, std::uint64_t a_revision, std::function<void()> a_run) = nullptr;
 
 		/**
 		 * @brief Imports inline if needed. No view is Empty. A texture whose import or full window is on its way is Pending, one whose load is tried
@@ -238,7 +219,7 @@ namespace DCLF
 
 		Stats GetStats() const;
 
-		/** @brief For reports: the requests not answered yet by where they wait, and the oldest a_max. Any thread. */
+		/** @brief For reports: how many requests are not answered yet, and where the oldest a_max wait. Any thread. */
 		std::string DescribeWaiting(std::size_t a_max) const;
 
 		/** @brief For reports: the session's textures that the game loaded and we could not take over, also when there are none. Any thread. */

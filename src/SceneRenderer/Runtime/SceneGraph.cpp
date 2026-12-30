@@ -13,7 +13,6 @@
 
 #include <array>
 #include <atomic>
-#include <format>
 #include <span>
 
 namespace SceneRenderer::Runtime
@@ -103,16 +102,6 @@ namespace SceneRenderer::Runtime
 	bool SceneGraph::PostTextureGate(std::uint64_t a_texture, std::uint64_t a_revision, std::function<void()> a_run)
 	{
 		return textureGates->PostGate(*graph, a_texture, a_revision, std::move(a_run));
-	}
-
-	std::string SceneGraph::DescribeTextureWindow(std::uint64_t a_texture) const
-	{
-		const auto snapshot = graph->Snapshot(Graph::ArtifactKey{ kTextureWindow, a_texture, 0 });
-		const auto state = org::async::ReadinessName(snapshot.readiness);
-		std::string waits;
-		if (const auto& set = snapshot.gpuSubmissions; set && set->describe)
-			waits = std::format(", waits on {} (complete {})", set->describe(), set->isComplete ? set->isComplete() : false);
-		return std::format("window {} revision {} {}{}", a_texture, snapshot.revision, state, waits);
 	}
 
 	bool SceneGraph::PostGrowth(GrowthWork a_work)

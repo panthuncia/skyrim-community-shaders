@@ -108,12 +108,6 @@ namespace DCLF::Reports
 			draws.cpuMs, draws.epochs, draws.notReady, textures.cached, textures.registrySlots, textures.cleanupPending,
 			textures.samplers, textures.importedAsync,
 			textures.requestsAnswered, textures.requestsPending);
-		if (auto times = GpuTextures::Get().TakeImportTimes(); times.queuedMax > 0 || times.answerMax > 0) {
-			std::string slow;
-			for (const auto& text : times.slowest)
-				slow += (slow.empty() ? "; the slowest: " : "; ") + text;
-			logger::info("[DCLF] texture imports: a request queued at most {:.0f} ms, an answer took at most {:.0f} ms{}", times.queuedMax, times.answerMax, slow);
-		}
 		if (draws.frameTexturesMissing) {
 			std::string registers;
 			for (std::uint32_t t = 0; t < 128; ++t)

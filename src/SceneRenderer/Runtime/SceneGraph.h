@@ -64,8 +64,6 @@ namespace SceneRenderer::Runtime
 		void RetireTextureWindow(std::uint64_t a_texture);
 		/** @brief Runs a_run once the texture's window reaches a_revision and is GPU ready. False when shutting down, and then a_run never runs. */
 		bool PostTextureGate(std::uint64_t a_texture, std::uint64_t a_revision, std::function<void()> a_run);
-		/** @brief Any thread. For a report. */
-		std::string DescribeTextureWindow(std::uint64_t a_texture) const;
 
 	private:
 		SceneGraph();

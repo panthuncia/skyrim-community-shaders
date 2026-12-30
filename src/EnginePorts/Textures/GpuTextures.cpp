@@ -186,7 +186,6 @@ namespace DCLF
 			Replies* replies = nullptr;
 			std::uint64_t cookie = 0;
 			std::uint64_t serial = 0;  // its entry in Importer::waiting
-			std::chrono::steady_clock::time_point queued = std::chrono::steady_clock::now();
 		};
 		struct Registry
 		{
@@ -209,9 +208,6 @@ namespace DCLF
 			std::uint64_t nextSerial = 0;
 			// Imports of a graph texture's own image, by its ID, for FollowMovedTextures.
 			ankerl::unordered_dense::map<std::uint64_t, std::vector<std::weak_ptr<Entry>>> byTexture;
-			// Superseded imports of streamed windows, for DescribeSuperseded.
-			std::vector<std::weak_ptr<Entry>> oldWindows;
-			std::size_t oldWindowsPruneAt = 256;
 			// Superseded views, oldest first, covering [logEnd - log.size(), logEnd).
 			std::deque<ID3D11ShaderResourceView*> log;
 			std::uint64_t logEnd = 0;
@@ -259,7 +255,7 @@ namespace DCLF
 			// Keeps the memory the descriptor reads after a move, until the import's owners let go.
 			std::shared_ptr<const org::BackingVersion> graphMemory;
 		};
-		struct Entry : std::enable_shared_from_this<Entry>
+		struct Entry
 		{
 			RoomNote room;  // of a graph window's import, which has no backing
 			winrt::com_ptr<ID3D11ShaderResourceView> view;
@@ -304,21 +300,6 @@ namespace DCLF
 			// Textures, each counted once until it is taken over.
 			std::atomic<std::uint32_t> failedTextures{ 0 }, givenUpTextures{ 0 }, takenOverLater{ 0 };
 			std::atomic<std::uint64_t> importedAsync{ 0 };
-			// For CS_DCLF_STATS, under timesLock.
-			std::mutex timesLock;
-			float queuedMax = 0, answerMax = 0;
-			std::vector<std::pair<float, std::string>> slowest;
-		};
-		struct ImportSteps
-		{
-			float window = 0, describe = 0, wrap = 0, view = 0;
-		};
-		static thread_local ImportSteps t_importSteps;  // defined after Impl: Clang needs its member initializers complete
-		struct StepTimer
-		{
-			float& step;
-			std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-			~StepTimer() { step += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count(); }
 		};
 		// Retained from the graph, not the epoch, so imports can run outside any epoch.
 		struct ImportContext
@@ -359,11 +340,10 @@ namespace DCLF
 			};
 			struct Waiting
 			{
-				const ID3D11ShaderResourceView* view = nullptr;  // an identity, alive while the entry is
+				ID3D11ShaderResourceView* view = nullptr;  // alive while the entry is
 				std::uint32_t sourceTag = ~0u;
 				Stage stage = Stage::Queued;
 				std::chrono::steady_clock::time_point since;
-				std::string path;
 			};
 			std::mutex waitingLock;
 			std::map<std::uint64_t, Waiting> waiting;
@@ -555,13 +535,6 @@ namespace DCLF
 				return;
 			if (const auto found = a_registry.entries.find(a_entry.key); found != a_registry.entries.end() && found->second.serial == a_entry.serial)
 				a_registry.entries.erase(found);
-			if (a_entry.graphWindow) {
-				if (a_registry.oldWindows.size() >= a_registry.oldWindowsPruneAt) {
-					std::erase_if(a_registry.oldWindows, [](const auto& a_old) { return a_old.expired(); });
-					a_registry.oldWindowsPruneAt = std::max<std::size_t>(256, a_registry.oldWindows.size() * 2);
-				}
-				a_registry.oldWindows.push_back(a_entry.weak_from_this());
-			}
 			LogChanged(a_registry, a_entry.key);
 		}
 
@@ -949,12 +922,9 @@ namespace DCLF
 			}
 			winrt::com_ptr<ID3D11ShaderResourceView> window;
 			TextureStreaming::GraphWindow graph;
-			{
-				StepTimer timer{ t_importSteps.window };
-				if (!StreamedWindow(a_entry, window, graph)) {
-					a_entry.retry = ImportRetry::Contents;  // also for a file that counts as broken: its window may come much later
-					return FailImport(a_entry, ImportFailure::NotImage, "no part of its file could be loaded");
-				}
+			if (!StreamedWindow(a_entry, window, graph)) {
+				a_entry.retry = ImportRetry::Contents;  // also for a file that counts as broken: its window may come much later
+				return FailImport(a_entry, ImportFailure::NotImage, "no part of its file could be loaded");
 			}
 			if (graph.owner) {
 				a_entry.graphWindow = std::move(graph.owner);
@@ -974,7 +944,6 @@ namespace DCLF
 			std::shared_ptr<org::Resource> graphResource;
 			{
 				DCLF_ZONE("CS.DCLF.Texture.Import.DescribeResource");
-				StepTimer timer{ t_importSteps.describe };
 				if (!RenderGraph::Engine::Native::DescribeResource(view, info))
 					return FailImport(a_entry, ImportFailure::NotImage,
 						std::format("native could not describe its {}: {}", window ? "window" : "view", RenderGraph::Engine::Native::WhyNotDescribed(view)));
@@ -997,7 +966,6 @@ namespace DCLF
 					graphResource = std::move(entry->resource);
 			if (!graphResource) {
 				DCLF_ZONE("CS.DCLF.Texture.Import.WrapImage");
-				StepTimer timer{ t_importSteps.wrap };
 				a_entry.image = RenderGraph::ImportRawImage(a_context.device, image, importName.c_str());
 				if (!a_entry.image)
 					return FailImport(a_entry, ImportFailure::Import, std::format("BasicRHI could not import its image ({})", Describe(image)));
@@ -1020,7 +988,6 @@ namespace DCLF
 			                                                      backing->image.Get();
 			{
 				DCLF_ZONE("CS.DCLF.Texture.Import.CreateView");
-				StepTimer timer{ t_importSteps.view };
 				if (std::string error; !MakeDescriptor(a_entry, a_context, viewed, backing, srv, error))
 					return FailImport(a_entry, ImportFailure::View,
 						std::format("its descriptor could not be created: {}; {}", error, Describe(image)));
@@ -1212,34 +1179,6 @@ namespace DCLF
 		static void Answer(Importer& a_importer, Work& a_work, const Published& a_published)
 		{
 			DCLF_ZONE("CS.DCLF.Texture.Answer");
-			const auto started = std::chrono::steady_clock::now();
-			t_importSteps = {};
-			struct Timing
-			{
-				const Work& work;
-				const Published& published;
-				std::chrono::steady_clock::time_point started;
-				std::uint32_t sourceTag;
-				~Timing()
-				{
-					if (!GpuTextures::sceneHooks.statistics || !GpuTextures::sceneHooks.statistics())
-						return;
-					const auto ms = [](std::chrono::steady_clock::duration a_span) { return std::chrono::duration<float, std::milli>(a_span).count(); };
-					const float queued = ms(started - work.queued), answer = ms(std::chrono::steady_clock::now() - started);
-					auto& counters = *published.counters;
-					std::scoped_lock lock(counters.timesLock);
-					counters.queuedMax = (std::max)(counters.queuedMax, queued);
-					counters.answerMax = (std::max)(counters.answerMax, answer);
-					if (answer < 20.0f)
-						return;
-					const auto& s = t_importSteps;
-					counters.slowest.emplace_back(answer, std::format("{:.0f} ms (queued {:.0f} ms; window {:.0f}, describe {:.0f}, wrap {:.0f}, view {:.0f}; tag {})", answer, queued,
-															  s.window, s.describe, s.wrap, s.view, sourceTag));
-					std::ranges::sort(counters.slowest, std::greater{}, &std::pair<float, std::string>::first);
-					if (counters.slowest.size() > 6)
-						counters.slowest.resize(6);
-				}
-			} timing{ a_work, a_published, started, a_work.sourceTag };
 			a_importer.Enter(a_work.serial, Importer::Stage::Importing);
 			auto* key = a_work.view.get();
 			if (!key) {
@@ -1323,7 +1262,6 @@ namespace DCLF
 			importer->Notify();
 		}
 	};
-	thread_local GpuTextures::Impl::ImportSteps GpuTextures::Impl::t_importSteps;
 
 	GpuTextures::GpuTextures() :
 		impl(std::make_unique<Impl>())
@@ -1628,15 +1566,10 @@ namespace DCLF
 		const bool gate = streamed && !TextureStreaming::BaseReady(a_view);
 		const bool sideGate = !streamed && SideTextures::Waiting(a_view);
 		{
-			Impl::Importer::Waiting waiting{ a_view, a_sourceTag, gate || sideGate ? Impl::Importer::Stage::Gated : Impl::Importer::Stage::Queued, std::chrono::steady_clock::now(), {} };
-			std::uint32_t resident = 0, wanted = 0;
-			if (streamed)
-				TextureStreaming::Describe(a_view, waiting.path, resident, wanted);
-			else if (sideGate)
-				waiting.path = "another plugin's texture";
+			const Impl::Importer::Waiting waiting{ a_view, a_sourceTag, gate || sideGate ? Impl::Importer::Stage::Gated : Impl::Importer::Stage::Queued, std::chrono::steady_clock::now() };
 			std::scoped_lock lock(importer.waitingLock);
 			work.serial = ++importer.nextSerial;
-			importer.waiting.emplace(work.serial, std::move(waiting));
+			importer.waiting.emplace(work.serial, waiting);
 		}
 		if (!gate && !sideGate)
 			return impl->Queue(std::move(work));
@@ -1654,7 +1587,7 @@ namespace DCLF
 				importer->queue.Push(std::move(*gated));
 				importer->Run();
 			};
-			if (!sceneHooks.postGate || !sceneHooks.postGate(streamed, TextureStreaming::kBaseRevision, importHere))
+			if (!postGate || !postGate(streamed, TextureStreaming::kBaseRevision, importHere))
 				queue();
 		} else if (!SideTextures::WhenSettled(a_view, queue)) {
 			queue();
@@ -1858,97 +1791,25 @@ namespace DCLF
 
 	std::uint32_t GpuTextures::ImportedIndex(const void* a_owner) { return a_owner ? static_cast<const Impl::Entry*>(a_owner)->index : kInvalid; }
 
-	std::string GpuTextures::DescribeSuperseded() const
-	{
-		const auto registry = impl->registry.Load();
-		if (!registry)
-			return {};
-		std::map<std::uint32_t, std::uint32_t> counts;
-		std::uint32_t total = 0;
-		std::map<std::string, std::uint32_t> windows;
-		std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> shells;  // a few to name
-		{
-			std::scoped_lock lock(registry->mutex);
-			for (const auto& weak : registry->oldWindows)
-				if (const auto entry = weak.lock()) {
-					++windows[SourceName(entry->sourceTag)];
-					if (shells.size() < 8)
-						shells.push_back(entry->view);
-				}
-		}
-		std::string names;
-		for (const auto& shell : shells) {
-			std::string path;
-			std::uint32_t resident = 0, wanted = 0;
-			TextureStreaming::Describe(shell.get(), path, resident, wanted);
-			names += std::format("\n    {}: {}", path, TextureStreaming::DescribeState(shell.get()));
-		}
-		std::scoped_lock lock(registry->mutex);
-		for (const auto& [id, entries] : registry->byTexture) {
-			for (const auto& weak : entries) {
-				if (const auto entry = weak.lock(); entry && entry->superseded.load(std::memory_order_acquire)) {
-					++counts[entry->sourceTag];
-					++total;
-				}
-			}
-		}
-		std::string text = std::format("{} alive, by first requester's tag:", total);
-		for (const auto& [tag, count] : counts)
-			text += std::format(" {}={}", tag, count);
-		text += "; streamed windows replaced and still held:";
-		for (const auto& [name, count] : windows)
-			text += std::format(" {} first asked for by {},", count, name);
-		return text + names;
-	}
-
-	GpuTextures::ImportTimes GpuTextures::TakeImportTimes()
-	{
-		auto& counters = *impl->counters;
-		std::scoped_lock lock(counters.timesLock);
-		ImportTimes out;
-		out.queuedMax = std::exchange(counters.queuedMax, 0.0f);
-		out.answerMax = std::exchange(counters.answerMax, 0.0f);
-		for (auto& [ms, text] : std::exchange(counters.slowest, {}))
-			out.slowest.push_back(std::move(text));
-		return out;
-	}
-
 	std::string GpuTextures::DescribeWaiting(std::size_t a_max) const
 	{
-		auto& importer = *impl->importer;
 		static constexpr const char* kStages[] = { "waiting for its base window", "queued for the import lane", "being imported", "failed, to be tried again," };
 		const auto now = std::chrono::steady_clock::now();
-		std::array<std::size_t, std::size(kStages)> byStage{};
 		std::string listed;
 		std::size_t shown = 0;
+		auto& importer = *impl->importer;
 		std::scoped_lock lock(importer.waitingLock);
 		if (importer.waiting.empty())
 			return "none";
 		for (const auto& [serial, waiting] : importer.waiting) {
-			const auto stage = static_cast<std::size_t>(waiting.stage);
-			++byStage[stage];
-			if (shown++ >= a_max)
-				continue;
-			const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - waiting.since).count();
-			const std::string texture = waiting.path.empty() ? std::format("view {}", static_cast<const void*>(waiting.view)) : waiting.path;
-			std::string window;
-			if (const auto streamed = TextureStreaming::IdOf(waiting.view))
-				window = std::format("; base ready {}, {}", TextureStreaming::BaseReady(waiting.view), (GpuTextures::sceneHooks.describeWindow ? GpuTextures::sceneHooks.describeWindow(streamed) : std::string("no scene gate")));
-			listed += std::format("{}[{}] {} ({}) {} for {} ms{}", listed.empty() ? "" : "; ", serial, texture, SourceName(waiting.sourceTag), kStages[stage], ms, window);
+			if (shown++ == a_max)
+				break;
+			listed += std::format("; {} ({}) {} for {} ms", waiting.view ? Impl::Describe(waiting.view).name : std::string("no view"), SourceName(waiting.sourceTag),
+				kStages[static_cast<std::size_t>(waiting.stage)], std::chrono::duration_cast<std::chrono::milliseconds>(now - waiting.since).count());
+			if (const auto streamed = waiting.view ? TextureStreaming::DescribeState(waiting.view) : std::string(); !streamed.empty())
+				listed += std::format(", {}", streamed);
 		}
-		// Queued requests also wait behind the lane's own pool, and gated ones behind the streaming workers.
-		const auto lane = importer.lane->GetStats();
-		const auto scheduler = ::RenderGraph::Frame::SharedExecutor().GetStatistics();
-		const auto jobs = [&](org::async::TaskClass a_class) {
-			const auto row = static_cast<std::size_t>(a_class.domain);
-			return std::format("{} queued, {} running", row < scheduler.queued.size() ? scheduler.queued[row] : 0, row < scheduler.active.size() ? scheduler.active[row] : 0);
-		};
-		return std::format(
-			"{} requests ({} waiting for a base window, {} queued, {} being imported, {} failed and to be tried again); import lane: {}, context {}, epochs {} asked {} drained, "
-			"{} passes; preparation jobs: {}; streaming jobs: {}; oldest: {}",
-			importer.waiting.size(), byStage[0], byStage[1], byStage[2], byStage[3], lane.runnerActive ? "scheduled or running" : "idle",
-			importer.published.Load() ? "published" : "not published", lane.requestedEpoch, lane.drainedEpoch, lane.drainPasses,
-			jobs(::RenderGraph::Frame::Executor::Preparation), jobs(::RenderGraph::Frame::Executor::Streaming), listed);
+		return std::format("{}, the oldest first{}", importer.waiting.size(), listed);
 	}
 
 	std::string GpuTextures::DescribeFailures() const
