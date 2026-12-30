@@ -22,7 +22,14 @@ namespace
 		AnchorPasses::Builder& builder;
 		const CloudRegistrationKey& a_key = a_clientKey.observed;
 		const CloudInputs::Inputs& in = a_key.inputs;
-		const Bind null = Bind::Handle(impl.nulls->front());
+		// For what a pass does not have: they read zero.
+		const CloudNulls nulls = [] {
+			CloudNulls made{};
+			for (std::size_t i = 0; i < made.size(); ++i)
+				made[i] = DCLF::GpuTextures::Get().NullIndex(static_cast<org::runtime::NullViewKind>(i));
+			return made;
+		}();
+		const Bind null = Bind::Handle(nulls.front());
 
 		Bind srv(const FrameAnchors::Texture& a_texture) { return a_texture ? Bind::Srv(a_texture) : null; }
 		Bind srvArray(const FrameAnchors::Texture& a_texture) { return a_texture ? Bind::SrvArray(a_texture) : null; }
@@ -85,7 +92,7 @@ namespace
 
 		CloudTable BaseTable()
 		{
-			CloudTable base(*impl.nulls);
+			CloudTable base(nulls);
 			base.Set(Slot::TexTransmittance, Bind::Published(PhysicalSkyPasses::kTransmittanceLutId));
 			base.Set(Slot::TexAerialPerspective, Bind::Published(PhysicalSkyPasses::kApLutId));
 			// At the Prepass anchor only the Z-prepass's depth is complete, so water does not end the march.
@@ -108,8 +115,8 @@ namespace
 				base.Set(static_cast<Slot>(Slot::TexVoxelDistance0 + i), srvArray(in.voxelDistance[i]));
 			}
 			base.Set(Slot::TileableSampler, Bind::Handle(impl.tileable.Index()));
-			base.Set(Slot::SampTr, Bind::Handle(impl.samplerTr));
-			base.Set(Slot::SampSv, Bind::Handle(impl.samplerSv));
+			base.Set(Slot::SampTr, Bind::Handle(PhysicalSkyPasses::Get().SamplerOf(PhysicalSkyPasses::Sampler::Transmittance).Index()));
+			base.Set(Slot::SampSv, Bind::Handle(PhysicalSkyPasses::Get().SamplerOf(PhysicalSkyPasses::Sampler::SkyView).Index()));
 			return base;
 		}
 
@@ -397,11 +404,9 @@ namespace
 	};
 }
 
-bool VolumetricCloudsPasses::Impl::Make(const PhysicalSky& a_feature, const CloudClientKey& a_clientKey, const std::shared_ptr<Impl>& a_self,
+void VolumetricCloudsPasses::Impl::Make(const PhysicalSky& a_feature, const CloudClientKey& a_clientKey, const std::shared_ptr<Impl>& a_self,
 	FrameAnchors::ClientDesc& a_client)
 {
-	if (!MakeHandles())
-		return false;
 	AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kCloudsClientId, kCloudsOrder, latch, gate);
 	CloudPassBuilder passes{ *this, a_feature, a_clientKey, builder };
 
@@ -440,5 +445,4 @@ bool VolumetricCloudsPasses::Impl::Make(const PhysicalSky& a_feature, const Clou
 	logger::info("[ORG] Physical Sky clouds: a registration for the next revision ({}; {}x{}, shadow map {}, terrain heights {}, cloud layer {})", kCloudsClientId,
 		a_clientKey.screen[0], a_clientKey.screen[1], a_key.shadowMap ? "imported" : "none", a_key.terrain.empty() ? "none" : a_key.terrain,
 		a_key.cloudLayer.empty() ? "none" : a_key.cloudLayer);
-	return true;
 }

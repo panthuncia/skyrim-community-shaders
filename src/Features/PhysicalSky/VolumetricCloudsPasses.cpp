@@ -233,8 +233,9 @@ void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
 		},
 		[weak](const CloudClientKey& a_key, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const CloudClientKey> {
 			const auto state = weak.lock();
-			if (!state || !state->Make(globals::features::physicalSky, a_key, state, a_client))
+			if (!state)
 				return nullptr;
+			state->Make(globals::features::physicalSky, a_key, state, a_client);
 			return std::make_shared<const CloudClientKey>(a_key);
 		});
 	impl = next;

@@ -169,13 +169,9 @@ namespace DCLF::Integrations::PhysicalSky
 				return false;
 		const auto& graph = PhysicalSkyPasses::Get();
 		for (const auto [at, which] : { std::pair{ 0, PhysicalSkyPasses::Sampler::Transmittance }, std::pair{ 1, PhysicalSkyPasses::Sampler::SkyView } }) {
-			std::shared_ptr<const void> owner;
-			a_out.samplers[at] = graph.SamplerIndex(which, &owner);
-			if (a_out.samplers[at] == PhysicalSkyPasses::kNoSampler) {
-				a_why = "Physical Sky's samplers were not made";
-				return false;
-			}
-			a_owners.push_back(std::move(owner));
+			const auto& sampler = graph.SamplerOf(which);
+			a_out.samplers[at] = sampler.Index();
+			a_owners.push_back(sampler.Owner());
 		}
 		return true;
 	}

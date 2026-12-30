@@ -276,8 +276,6 @@ private:
 	inline static RE::BSVolumetricLightingRenderData* gVolumetricLighting = nullptr;
 	inline static RE::Setting* gSunAlphaTransTime = nullptr;
 	inline static RE::Setting* gWeatherFlashDirectional = nullptr;
-	// The fVolumetricLighting*:Display INI settings, resolved at DataLoaded and read live, as the console can change them.
-	inline static std::array<RE::Setting*, 9> gDefaultVolumetricLighting{};
 
 	RE::TESObjectCELL* currentCell = nullptr;
 	bool currentCellInterior = false;

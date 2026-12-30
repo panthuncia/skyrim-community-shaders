@@ -431,11 +431,6 @@ struct VolumetricCloudsPasses::Impl
 	std::unique_ptr<GraphResources::StructuredBuffer> candidates;
 	std::unique_ptr<GraphResources::StructuredBuffer> reflectionLower;  // the cube trace's low layer, read by the upper pass
 
-	// For what a pass does not have: they read zero.
-	std::optional<CloudNulls> nulls;
-	std::uint32_t samplerTr = PhysicalSkyPasses::kNoSampler, samplerSv = PhysicalSkyPasses::kNoSampler;
-	std::shared_ptr<const void> samplerTrOwner, samplerSvOwner;
-
 	// Clouds are drawn while the adopted revision holds a registration.
 	RenderGraph::Frame::DeclaredClientOf<const CloudClientKey> client;
 	RenderGraph::Frame::Observed<CloudSeen> observed{ "PhysicalSky.Clouds" };
@@ -544,25 +539,5 @@ struct VolumetricCloudsPasses::Impl
 		committedScreens.clear();
 	}
 
-	// False, logged, when a sampler is missing.
-	bool MakeHandles()
-	{
-		if (!nulls) {
-			CloudNulls made{};
-			for (std::size_t i = 0; i < made.size(); ++i)
-				made[i] = DCLF::GpuTextures::Get().NullIndex(static_cast<org::runtime::NullViewKind>(i));
-			nulls = made;
-		}
-		auto& sky = PhysicalSkyPasses::Get();
-		samplerTr = sky.SamplerIndex(PhysicalSkyPasses::Sampler::Transmittance, &samplerTrOwner);
-		samplerSv = sky.SamplerIndex(PhysicalSkyPasses::Sampler::SkyView, &samplerSvOwner);
-		if (samplerTr == PhysicalSkyPasses::kNoSampler || samplerSv == PhysicalSkyPasses::kNoSampler) {
-			logger::error("[ORG] Physical Sky clouds: the LUTs are not on the render graph (no samplers)");
-			return false;
-		}
-		return true;
-	}
-
-	// False, logged, when it cannot be made (fatal).
-	bool Make(const PhysicalSky& a_feature, const CloudClientKey& a_key, const std::shared_ptr<Impl>& a_self, FrameAnchors::ClientDesc& a_client);
+	void Make(const PhysicalSky& a_feature, const CloudClientKey& a_key, const std::shared_ptr<Impl>& a_self, FrameAnchors::ClientDesc& a_client);
 };

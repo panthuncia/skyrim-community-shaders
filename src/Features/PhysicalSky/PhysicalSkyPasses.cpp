@@ -502,14 +502,9 @@ void PhysicalSkyPasses::Setup()
 	next->DeclareClients(next);
 }
 
-std::uint32_t PhysicalSkyPasses::SamplerIndex(Sampler a_sampler, std::shared_ptr<const void>* a_owner) const
+const org::OwnedDescriptorBinding& PhysicalSkyPasses::SamplerOf(Sampler a_sampler) const
 {
-	const auto at = static_cast<std::size_t>(a_sampler);
-	if (!IsActive() || at >= impl->samplers.size() || !impl->samplers[at])
-		return kNoSampler;
-	if (a_owner)
-		*a_owner = impl->samplers[at].Owner();
-	return impl->samplers[at].Index();
+	return impl->samplers[static_cast<std::size_t>(a_sampler)];
 }
 
 void PhysicalSkyPasses::GenerateLuts(PhysicalSky& a_feature)
