@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <cstdint>
 #include <functional>
 
@@ -25,20 +24,6 @@ namespace Scheduling::EngineJobs
 
 	/** @brief For EngineTrace's rows. Any thread. */
 	const char* ListName(std::uint32_t a_list) noexcept;
-
-	/** @brief The function behind a stall probe's frame-job thunk; any other address as it is. Any thread. */
-	std::uintptr_t EngineFunction(std::uintptr_t a_function) noexcept;
-
-	inline constexpr std::size_t kMaxWatchedJobs = 64;
-
-	/**
-	 * @brief a_calls counts the calls the stall probe's thunk made, and OnUpdateEnd compares it with the jobs the hook saw run through it. a_name lives as
-	 * long as the process. Main thread, at an update's end.
-	 */
-	void WatchFrameJob(std::uintptr_t a_thunk, std::uintptr_t a_original, const std::atomic<std::uint64_t>* a_calls, const char* a_name);
-
-	/** @brief Main thread, at Main::Update's return. Fatal when a watched job's counts differ. */
-	void OnUpdateEnd();
 
 	/**
 	 * @brief The render-safe barrier: every entry before "Wait For Shadow Culling" in list 4's ("Main render scene") round has run. List 3 (movement,

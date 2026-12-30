@@ -152,7 +152,7 @@ namespace StallProbe
 			std::array<std::atomic<std::uint32_t>, kMaxSlots> siteThread{};
 			std::array<std::atomic<std::uint32_t>, kMaxSlots> siteCalls{};
 			std::array<bool, kMaxSlots> siteCounted{};
-			std::array<bool, kMaxSlots> siteJob{};  // a serving-thread frame job's slot
+			std::atomic<const std::unordered_map<std::uintptr_t, std::uint32_t>*> jobSlots{ nullptr };  // by a frame job's function. Never freed
 			std::array<const char*, kMaxSlots> siteNames{};
 			std::array<std::int64_t, kParts> partTicks{};  // game thread
 			std::string slow;                              // game thread: this update's SlowScope steps
@@ -541,11 +541,9 @@ namespace StallProbe
 	{
 		if (!On() || a_slot >= kMaxSlots)
 			return;
-		const std::string_view name = a_name;
 		g_state->siteNames[a_slot] = a_name;
 		g_state->siteCounted[a_slot] = a_counted;
-		g_state->siteJob[a_slot] = name.starts_with("job ");
-		if (name == kUpdatePlayerSite)
+		if (std::string_view(a_name) == kUpdatePlayerSite)
 			g_state->updatePlayerSlot = a_slot;
 	}
 
@@ -560,12 +558,27 @@ namespace StallProbe
 			s.update.updatePlayerStartNs = s.update.updatePlayerEndNs - ToNs(a_ticks);
 			s.update.pollNs = s.lastPollNs.load(std::memory_order_acquire);
 		}
-		// The player's positions as each frame job ends show which job moves the body.
-		if (s.siteJob[a_slot])
-			OnLookHop(LookHop::JobEnd, static_cast<float>(a_slot));
 		// The first call names the site's thread, so a sampler can be pointed at the serving thread.
 		if (!s.siteThread[a_slot].exchange(::GetCurrentThreadId(), std::memory_order_relaxed))
 			logger::info("[StallProbe] site {} first ran on thread {}", s.siteNames[a_slot], ::GetCurrentThreadId());
+	}
+
+	void SetJobSlots(std::unordered_map<std::uintptr_t, std::uint32_t> a_slots)
+	{
+		g_state->jobSlots.store(new std::unordered_map(std::move(a_slots)), std::memory_order_release);
+	}
+
+	void JobEnds(std::uintptr_t a_function, std::int64_t a_ticks) noexcept
+	{
+		const auto* slots = g_state->jobSlots.load(std::memory_order_acquire);
+		if (!slots)
+			return;
+		const auto slot = slots->find(a_function);
+		if (slot == slots->end())
+			return;
+		SiteTime(slot->second, a_ticks);
+		// The player's positions as each frame job ends show which job moves the body.
+		OnLookHop(LookHop::JobEnd, static_cast<float>(slot->second));
 	}
 
 	void UpdateEnd(std::int64_t a_end, std::int64_t a_ticks) noexcept
