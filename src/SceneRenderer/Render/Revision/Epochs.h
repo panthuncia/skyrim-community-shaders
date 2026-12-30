@@ -39,7 +39,6 @@ namespace SceneRenderer::Draws
 		LoadScreen,
 		NoShape,  // nothing of the epoch is in the scene
 		HostNotDrawn,
-		Dormant,  // no pass of the epoch is made in this install (EpochTraits::dormant)
 	};
 
 	constexpr const char* NotDrawnReasonName(NotDrawnReason a_state)
@@ -55,8 +54,6 @@ namespace SceneRenderer::Draws
 			return "no shape";
 		case NotDrawnReason::HostNotDrawn:
 			return "host not drawn";
-		case NotDrawnReason::Dormant:
-			return "dormant";
 		}
 		return "?";
 	}
@@ -78,8 +75,6 @@ namespace SceneRenderer::Draws
 		bool claims = false;
 		std::uint32_t hostedBy = kNoEpoch;
 		std::uint32_t hostsMask = 0;
-		// Every pass of the epoch says it is not made in this install (Api::PassDef::present). It gets no recording and is never submitted.
-		bool dormant = false;
 	};
 	static_assert(kMaxEpochs <= 32, "EpochTraits::hostsMask (and a host commit's drawn bits) hold an epoch a bit");
 	// Any thread, after InstallFeatures (EpochCount is zero before it).

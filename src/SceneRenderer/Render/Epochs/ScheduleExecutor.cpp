@@ -362,15 +362,6 @@ namespace SceneRenderer::Draws
 				}
 				resolved.passes.push_back({ found, hosted });
 			}
-			// Every pass is absent in this install, so there is nothing to record or submit.
-			const bool dormant = !resolved.passes.empty() && std::ranges::all_of(resolved.passes, [&](const ResolvedPass& a_pass) {
-				const auto present = state.passes[a_pass.pass].present;
-				return present && !present();
-			});
-			if (dormant) {
-				state.traits[row].dormant = true;
-				logger::info("[DCLF] schedule: the {} epoch is dormant (none of its passes is made in this install); it is never recorded or submitted", epoch.id);
-			}
 			state.epochs[shape].push_back(std::move(resolved));
 		}
 		CheckViewStages(state, a_schedule);

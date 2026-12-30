@@ -51,7 +51,7 @@ namespace SceneRenderer::Api
 	 * - cpuPipeline: also record the pass in the CPU-driven pipeline, on the graphics queue. False leaves the work to the CPU there.
 	 * - recordAtExecution: CPU-driven pipeline only, recorded late when the commit opens its site. gpuLate does the same in the GPU-driven
 	 *   graph, recorded by its epoch.
-	 * - present: asked once at the end of InstallFeatures. An epoch without a present pass is dormant (Draws::EpochTraits::dormant).
+	 * - present: asked at graph build. A pass that is not present is left out.
 	 */
 	struct PassDef
 	{

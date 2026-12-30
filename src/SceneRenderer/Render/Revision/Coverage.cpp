@@ -170,10 +170,10 @@ namespace SceneRenderer
 		auto& rv = impl->revisions;
 		auto* host = RenderGraphRuntime::Get().Host();
 		impl->DecideEpochCoverage(host);
-		// All claims epochs or none, except dormant ones, which draw nothing in this install.
+		// All claims epochs or none.
 		bool main = true;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs && main; ++e)
-			main = !EpochTraitsOf(e).claims || EpochTraitsOf(e).dormant || rv.covered[e];
+			main = !EpochTraitsOf(e).claims || rv.covered[e];
 		// A deferred range that a CS stage's pass draws has no epoch, so that pass must be in the frame's graphs.
 		main = main && Draws::GpuRangeHostsReady();
 		rv.uncoveredFrames += main ? 0 : 1;
@@ -308,12 +308,9 @@ namespace SceneRenderer
 		const bool loading = FrameGlobals::Current().loading;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
 			const auto& traits = EpochTraitsOf(e);
-			if (traits.dormant)
-				rv.covered[e] = false;
 			const bool shape = active && active->Fragment(R::kShapeSlot + e) != nullptr;
 			const bool hostNotDrawn = traits.hostedBy != kNoEpoch && rv.notDrawn[traits.hostedBy] != NotDrawnReason::None;
 			rv.notDrawn[e] = rv.covered[e]  ? NotDrawnReason::None :
-			                 traits.dormant ? NotDrawnReason::Dormant :
 			                 notDrawing     ? NotDrawnReason::NotDrawing :
 			                 loading        ? NotDrawnReason::LoadScreen :
 			                 !shape         ? NotDrawnReason::NoShape :
@@ -322,7 +319,7 @@ namespace SceneRenderer
 		}
 		bool ran = false;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
-			rv.uncovered[e] += rv.covered[e] || EpochTraitsOf(e).dormant ? 0 : 1;
+			rv.uncovered[e] += rv.covered[e] ? 0 : 1;
 			ran = ran || rv.covered[e];
 		}
 		// A frame revision with DCLF epochs waits for DCLF's scene only while they run.
