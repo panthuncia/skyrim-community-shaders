@@ -34,7 +34,7 @@ namespace DCLF
 
 		/** @brief kFadeRootFade and so on, by the node's class. Its vtable can't tell, since a plugin may have put its own OnVisible there. */
 		std::uint32_t PlanOf(const RE::NiAVObject& a_node);
-		/** @brief Leaves generation and object 0. */
+		/** @brief Leaves generation 0. */
 		FadeRootStatic StaticOf(const RE::NiAVObject& a_node);
 	}
 }

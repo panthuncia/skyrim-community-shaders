@@ -402,10 +402,10 @@ namespace SceneRenderer
 		float fadeAmount = 1.0f;       // NiAVObject +0x100
 		float nearDistance = 0.0f;     // +0x128
 		float farDistance = 0.0f;      // +0x12C
-		std::uint32_t object = ~0u;    // a member's object slot, set for a listed row
+		std::uint32_t pad = 0;         // the shaders' Object, where ~0 means no root. The generation says that
 		std::uint32_t bits = 0;        // kFadeRoot*, and +0x109 in bits 8-15
 		float lodScale = 1.0f;         // powf(e44, logf(+0xF0 / e40) * e54) with +0x109 bit 1
-		std::uint32_t generation = 0;  // new for every listing and input refresh, so the state row is seeded again
+		std::uint32_t generation = 0;  // new for every listing and reseed, so the state row is seeded again. 0: no root
 	};
 	static_assert(sizeof(FadeRootStatic) == 80);
 	/** @brief The node's world bound, sampled every frame, as BSFadeNode::OnVisible reads it. Valid only with the root row's generation. */
@@ -453,7 +453,6 @@ namespace SceneRenderer
 			return false;
 		// a_out may be a_root.
 		FadeRootStatic merged = a_seeds[at];
-		merged.object = a_root.object;
 		merged.generation = a_root.generation;
 		merged.fadeAmount = a_root.fadeAmount;
 		merged.bits = (a_seeds[at].bits & kFadeRootNodeBits) | (a_root.bits & kFadeRootCoordinatorBits);

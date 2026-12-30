@@ -31,43 +31,6 @@ namespace SceneRenderer::Scene
 {
 	namespace
 	{
-		/** @brief Member slots per root. Removal swaps with the last entry. */
-		struct RootMembers
-		{
-			std::vector<std::vector<std::uint32_t>> lists;
-			std::vector<std::uint32_t> position;
-			void Add(std::uint32_t a_key, std::uint32_t a_slot)
-			{
-				if (lists.size() <= a_key)
-					lists.resize(std::size_t(a_key) + 1);
-				if (position.size() <= a_slot)
-					position.resize(std::size_t(a_slot) + 1, ~0u);
-				position[a_slot] = static_cast<std::uint32_t>(lists[a_key].size());
-				lists[a_key].push_back(a_slot);
-			}
-			void Remove(std::uint32_t a_key, std::uint32_t a_slot)
-			{
-				auto& list = lists[a_key];
-				const std::uint32_t at = position[a_slot];
-				const std::uint32_t moved = list.back();
-				list[at] = moved;
-				position[moved] = at;
-				list.pop_back();
-				position[a_slot] = ~0u;
-			}
-			std::uint32_t First(std::uint32_t a_key) const { return a_key < lists.size() && !lists[a_key].empty() ? lists[a_key].front() : ~0u; }
-			void Clear()
-			{
-				lists.clear();
-				position.clear();
-			}
-			/** @brief Remove's precondition. */
-			bool Has(std::uint32_t a_key, std::uint32_t a_slot) const
-			{
-				return a_key < lists.size() && a_slot < position.size() && position[a_slot] < lists[a_key].size() && lists[a_key][position[a_slot]] == a_slot;
-			}
-		};
-
 		/** @brief What last changed a root's row, for the census. WriteBack is reported, never stored. */
 		enum class FadeRootWriter : std::uint8_t
 		{
@@ -86,7 +49,6 @@ namespace SceneRenderer::Scene
 
 		struct FadeRootState
 		{
-			RootMembers members;
 			// By root slot. Retirement keeps the nodes alive while a published version still names the root.
 			std::vector<RE::NiPointer<RE::NiAVObject>> owners;
 			// Each tree root's key in fadeRootSwitch, by root slot.
@@ -175,14 +137,7 @@ namespace SceneRenderer::Scene
 				return;
 			family.NoteWrite();
 			auto& state = a_context.State<FadeRootState>();
-			auto& members = state.members;
 			auto& current = family.objectRow[a_slot];
-			if (members.Has(current, a_slot))
-				members.Remove(current, a_slot);
-			if (current < roots.fadeRoots.size() && roots.fadeRoots[current].object == a_slot && roots.fadeRootRefs[current] > 1) {
-				roots.fadeRoots[current].object = members.First(current);
-				family.Mark(current);
-			}
 			if (current < roots.fadeRootRefs.size() && --roots.fadeRootRefs[current] == 0) {
 				const auto* node = static_cast<const RE::NiAVObject*>(roots.fadeRootNode[current]);
 				ForgetTreeSwitch(state, roots, current);
@@ -228,8 +183,7 @@ namespace SceneRenderer::Scene
 			a_live.family.Mark(a_root);
 		}
 
-		std::uint32_t ListNewRoot(const Api::CoordinatorComponentContext& a_context, const LiveRoots& a_live, const void* a_node, std::uint32_t a_slot,
-			RE::NiPointer<RE::NiAVObject>&& a_owner)
+		std::uint32_t ListNewRoot(const Api::CoordinatorComponentContext& a_context, const LiveRoots& a_live, const void* a_node, RE::NiPointer<RE::NiAVObject>&& a_owner)
 		{
 			auto& [family, roots] = a_live;
 			auto& state = a_context.State<FadeRootState>();
@@ -245,7 +199,6 @@ namespace SceneRenderer::Scene
 			}
 			// The node's real values come from the seed in the frame that first draws this generation.
 			auto row = FadeRootFromMirror(a_context, a_node);
-			row.object = a_slot;
 			roots.fadeRootNode[r] = a_node;
 			if (state.owners.size() <= r)
 				state.owners.resize(std::size_t(r) + 1);
@@ -291,9 +244,8 @@ namespace SceneRenderer::Scene
 				return;
 			auto [it, inserted] = roots.fadeRootIndex.try_emplace(node, 0u);
 			if (inserted)
-				it->second = ListNewRoot(a_context, live, node, a_slot, std::move(owner));
+				it->second = ListNewRoot(a_context, live, node, std::move(owner));
 			++roots.fadeRootRefs[it->second];
-			a_context.State<FadeRootState>().members.Add(it->second, a_slot);
 			family.objectRow[a_slot] = it->second;
 			MarkMapHidden(a_context, live, it->second, a_slot);
 		}
@@ -308,10 +260,8 @@ namespace SceneRenderer::Scene
 				return;
 			FollowTreeSwitch(a_context, live, a_node, it->second);
 			auto& row = roots.fadeRoots[it->second];
-			const std::uint32_t object = row.object;
 			const std::uint32_t kept = row.bits & (kFadeRootMapHidden | kFadeRootSeedOdd);
 			row = FadeRootFromMirror(a_context, a_node);
-			row.object = object;
 			row.bits |= kept;
 			RequestFadeSeed(a_context, roots, it->second, row);
 			family.Mark(it->second);
@@ -384,7 +334,6 @@ namespace SceneRenderer::Scene
 		{
 			auto& state = a_context.State<FadeRootState>();
 			a_context.HandBack(state.owners);
-			state.members.Clear();
 			state.treeSwitch.clear();
 		}
 
@@ -614,7 +563,7 @@ namespace SceneRenderer::Scene
 					{ "amountFade", FloatOrNull(true, Engine::At<float>(node, Field::kAmountFade)) } };
 				entry["mirrorFadeAmount"] = FloatOrNull(record != nullptr, record ? record->fadeAmount : 0.0f);
 				entry["row"] = { { "fadeAmount", FloatOrNull(true, row.fadeAmount) }, { "seedCurrentFade", FloatOrNull(true, row.initial.currentFade) },
-					{ "generation", row.generation }, { "object", row.object }, { "plan", PlanName(row.bits) }, { "bits", FadeBitNames(row.bits, kRootBitNames) } };
+					{ "generation", row.generation }, { "plan", PlanName(row.bits) }, { "bits", FadeBitNames(row.bits, kRootBitNames) } };
 				entry["lastWriter"] = writeBackLast ? FadeRootWriterName(FadeRootWriter::WriteBack) : FadeRootWriterName(sceneWriter);
 				entry["sceneWriter"] = FadeRootWriterName(sceneWriter);
 				entry["sceneWriteFrame"] = sceneFrame;
@@ -655,11 +604,9 @@ namespace SceneRenderer::Scene
 			const auto& state = a_context.State<FadeRootState>();
 			const auto list = Extensions::RootListOf(a_context.tables);
 			const auto owners = std::ranges::count_if(state.owners, [](const auto& a_owner) { return a_owner != nullptr; });
-			const auto memberLists = std::ranges::count_if(state.members.lists, [](const auto& a_members) { return !a_members.empty(); });
 			a_text += fmt::format("fade roots rows {}\n", list.rows.size());
 			a_text += fmt::format("fade roots listed {}\n", list.index ? list.index->size() : 0u);
 			a_text += fmt::format("fade roots owners {} (slots {})\n", owners, state.owners.size());
-			a_text += fmt::format("fade roots member lists {} (capacity {})\n", memberLists, state.members.lists.size());
 			a_text += fmt::format("fade roots writer tags {}\n", state.lastWriter.size());
 		}
 	}
