@@ -186,28 +186,10 @@ PhysicalLensImaging::GPUParameters PhysicalLens::OpticalParameters() const
 
 PhysicalLens::FocusInputs PhysicalLens::FocusInputsFor(const CinematicCamera::PhysicalCameraState& camera, bool reset)
 {
-	FocusInputs data{ camera.ScreenPointUV, camera.ManualDistanceM * .001f, camera.TransitionSpeed,
-		camera.Mode == CinematicCamera::FocusMode::ScreenPoint, reset };
-	// The focus targets come from the adopted snapshot (PostProcessing::Block), measured from the drawn camera.
-	const auto* focus = Snapshot::CurrentBlock<PostProcessing::Block>();
-	if (!focus)
-		return data;
-	if (camera.Mode == CinematicCamera::FocusMode::Target) {
-		const auto target = focus->cameraTarget.Drawn();
-		if (target.hasTarget) {
-			data.automatic = target.projected;
-			data.uv = target.focusCoord;
-			data.manualKM = target.distanceM * .001f;
-		}
-	}
-	if (focus->raceMenu) {
-		const auto player = focus->player.Drawn();
-		data.automatic = player.projected;
-		if (data.automatic)
-			data.uv = player.coord;
-		data.manualKM = Util::Units::GameUnitsToMeters(player.distance) * .001f;
-	}
-	return data;
+	// The focus points come from the adopted snapshot.
+	const auto* block = Snapshot::CurrentBlock<PostProcessing::Block>();
+	const auto focus = CinematicCamera::FocusResolver::Resolve(camera, block ? block->cameraTarget : std::nullopt, block ? block->player : std::nullopt);
+	return { focus.uv, focus.manualM * .001f, camera.TransitionSpeed, focus.automatic, reset };
 }
 
 std::pair<PhysicalLensImaging::GPUParameters, PhysicalLensImaging::CameraTableParameters> PhysicalLens::CameraMapping(float aspect) const

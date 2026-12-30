@@ -141,25 +141,13 @@ struct PostProcessing : Feature
 		CinematicCamera::PhysicalCameraState camera{};                                                      // valid while cameraValid
 		CinematicCamera::Controller::FovState cameraFov = CinematicCamera::Controller::FovState::Inactive;  // for the menu
 
-		/** @brief By the DoF console-selection preference: console pick, TDM lock, dialogue speaker. */
-		struct Target
-		{
-			bool found = false;      // a reference was selected this update
-			bool projected = false;  // it is on screen: focus at coord
-			float2 coord = { 0.5f, 0.5f };
-			float distance = 0.0f;  // game units from the camera
-			bool hasPoint = false;  // point is the reference's focus point
-			RE::NiPoint3 point{};
-			/** @brief Measured from the drawn camera (FocusResolver::DrawnFocus). Render owner. */
-			Target Drawn() const;
-			bool operator==(const Target&) const = default;
-		};
-		CinematicCamera::FocusResolver::TargetFocusResult cameraTarget{};  // the Cinematic Camera's Target mode (holds a lost target)
-		Target dofTarget{};                                                // DoF's own target focus, while it is on
-		bool consoleRefSet = false;                                        // console selection was allowed: consoleRef is current
-		uint consoleRef = 0;                                               // the console pick's form id, for the DoF settings readout
-		bool raceMenu = false;                                             // RaceMenu is open: focus on the player
-		Target player{};
+		// Focus points. The render side measures them from the drawn camera (FocusResolver::See).
+		// The targets go by the DoF console-selection preference: console pick, TDM lock, dialogue speaker.
+		std::optional<RE::NiPoint3> cameraTarget;  // the Cinematic Camera's Target mode (holds a lost target)
+		std::optional<RE::NiPoint3> dofTarget;     // DoF's own target focus, while it is on
+		std::optional<RE::NiPoint3> player;        // while RaceMenu is open: it wins over every other focus
+		bool consoleRefSet = false;                // console selection was allowed: consoleRef is current
+		uint consoleRef = 0;                       // the console pick's form id, for the DoF settings readout
 
 		bool operator==(const Block&) const = default;
 	};
