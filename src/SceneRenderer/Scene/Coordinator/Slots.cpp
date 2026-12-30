@@ -123,9 +123,8 @@ namespace SceneRenderer::Scene
 				// A dangling slot is a defect: fatal in development builds. Release counts it and repairs the record below.
 				const auto* geometry = tables.objectGeometry[o];
 				::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::SceneMismatch, ::RenderGraph::Frame::SegmentId::Count,
-					fmt::format("slot check: object {} '{}' {} (geometry {} written {}, pipeline {} used {}, material {} used {}, member {}, scene frame {})", o,
-						NameOf(geometry), what, object.geometryIndex,
-						object.geometryIndex < tables.geometryLastUsed.size() ? tables.geometryLastUsed[object.geometryIndex] : ~0u, object.pipelineIndex,
+					fmt::format("slot check: object {} '{}' {} (geometry {}, pipeline {} used {}, material {} used {}, member {}, scene frame {})", o,
+						NameOf(geometry), what, object.geometryIndex, object.pipelineIndex,
 						tables.PipelineUsed(object.pipelineIndex), object.materialIndex, tables.MaterialUsed(object.materialIndex),
 						IsResidentSlot(static_cast<std::uint32_t>(o)), sceneFrame));
 			}
@@ -154,7 +153,6 @@ namespace SceneRenderer::Scene
 		import = {};
 		// Nothing may read through the record once the leases are released.
 		tables.geometries[a_slot] = {};
-		tables.geometryLastUsed[a_slot] = Tables::kSlotFree;
 		tables.NoteGeometry(a_slot);
 	}
 
@@ -350,7 +348,6 @@ namespace SceneRenderer::Scene
 	{
 		ReleaseLayerSlot(a_entry);
 		const auto slot = std::exchange(a_entry.slot, kNoObjectSlot);
-		a_entry.objectStamp = 0;
 		shadowSetsDirty = true;
 		if (slot == kNoObjectSlot)
 			return;

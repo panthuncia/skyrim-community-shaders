@@ -346,7 +346,6 @@ namespace SceneRenderer
 		 */
 		static constexpr std::uint32_t kSlotFree = ~0u;  // also "no slot"
 		org::async::SlotTable geometrySlots, pipelineSlots, materialSlots;
-		std::vector<std::uint32_t> geometryLastUsed;  // the walk's last write (PassStamp)
 		std::vector<GeometryKey> geometrySlotKey;
 		// Its key is a layer's second index list, not a TriShape.
 		std::vector<std::uint8_t> geometryLayerKey;  // parallel to geometries
@@ -393,7 +392,6 @@ namespace SceneRenderer
 		{
 			a_column(geometries);
 			a_column(geometryImports);
-			a_column(geometryLastUsed, kSlotFree);
 			a_column(geometrySlotKey);
 			a_column(geometryLayerKey, std::uint8_t(0));
 		}

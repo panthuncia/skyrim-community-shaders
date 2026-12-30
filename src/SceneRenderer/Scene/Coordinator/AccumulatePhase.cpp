@@ -291,7 +291,7 @@ namespace SceneRenderer::Scene
 		timer.Add(BuildPart::LoopTail);
 		if (a_result.kind == JoinResult::Kind::Skip)
 			return;
-		const std::uint32_t objectId = layer ? trackedEntry->layerSlot : trackedEntry->objectId;
+		const std::uint32_t objectId = layer ? trackedEntry->layerSlot : trackedEntry->slot;
 		auto& object = tables.objects[objectId];
 		// Earlier joins in this loop may have re-keyed the cached derivation's slots.
 		auto& derived = layer ? trackedEntry->layerDerived : trackedEntry->derived;
@@ -614,9 +614,9 @@ namespace SceneRenderer::Scene
 			++residentStats.failed;
 			const auto entry = tracked.find(const_cast<RE::BSGeometry*>(geometry));
 			// No record, a verdict of this pass, or else the material or extras rows.
-			const auto cause = entry == tracked.end() || entry->second.objectStamp != objectStamp ? 0u :
-			                   entry->second.accumulateReasonPass == passSerial                   ? 1u :
-			                                                                                        2u;
+			const auto cause = entry == tracked.end() || entry->second.slot == kNoObjectSlot ? 0u :
+			                   entry->second.accumulateReasonPass == passSerial              ? 1u :
+			                                                                                   2u;
 			++residentStats.failedBy[cause];
 			if (entry != tracked.end() && entry->second.slot != kNoObjectSlot && IsResidentSlot(entry->second.slot))
 				DropResidentSlot(entry->second.slot, true, "join failed");
@@ -822,7 +822,7 @@ namespace SceneRenderer::Scene
 		const auto trackedIt = geometry ? tracked.find(geometry) : tracked.end();
 		const bool layer = tables.IsLayer(slot);
 		if (trackedIt == tracked.end() || (layer ? trackedIt->second.layerSlot : trackedIt->second.slot) != slot ||
-			trackedIt->second.objectStamp != objectStamp || trackedIt->second.candidateReason != Ineligible::None)
+			trackedIt->second.candidateReason != Ineligible::None)
 			return;
 		const auto& entry = trackedIt->second;
 		r.geometry = geometry;
@@ -858,7 +858,7 @@ namespace SceneRenderer::Scene
 		const bool layer = a_entry.layer;
 		auto& r = a_out;
 		r = JoinResult{};
-		const std::uint32_t objectId = layer ? entry.layerSlot : entry.objectId;
+		const std::uint32_t objectId = layer ? entry.layerSlot : entry.slot;
 		r.geometrySlot = tables.objects[objectId].geometryIndex;
 		r.leaf = mirror.Leaf(geometry);
 		const auto* propertyRecord = layer ? r.leaf.layer : r.leaf.property;

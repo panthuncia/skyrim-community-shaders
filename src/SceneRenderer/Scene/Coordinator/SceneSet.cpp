@@ -1011,7 +1011,6 @@ namespace SceneRenderer::Scene
 	void Coordinator::EndWorldTables()
 	{
 		ResetSlotTables();
-		InvalidateObjectIndices();
 		accumulatedPasses.clear();
 		ReleaseWorldTables();
 		DropLeftWorldPlans();
@@ -1237,7 +1236,6 @@ namespace SceneRenderer::Scene
 			a_column(a_left.geometrySlots, a_right.geometrySlots);
 			a_column(a_left.pipelineSlots, a_right.pipelineSlots);
 			a_column(a_left.materialSlots, a_right.materialSlots);
-			a_column(a_left.geometryLastUsed, a_right.geometryLastUsed);
 			a_column(a_left.objectFree, a_right.objectFree);
 			a_column(a_left.boneFree, a_right.boneFree);
 			a_column(a_left.slotGeneration, a_right.slotGeneration);

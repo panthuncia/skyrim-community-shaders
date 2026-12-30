@@ -263,7 +263,7 @@ namespace SceneRenderer::Scene
 					continue;
 				for (auto* geometry : *dependents) {
 					const auto it = tracked.find(geometry);
-					if (it == tracked.end() || it->second.slot == kNoObjectSlot || it->second.objectStamp != objectStamp)
+					if (it == tracked.end() || it->second.slot == kNoObjectSlot)
 						continue;
 					for (const std::uint32_t slot : { it->second.slot, it->second.layerSlot }) {
 						if (slot == kNoObjectSlot || slot >= tables.objects.size())

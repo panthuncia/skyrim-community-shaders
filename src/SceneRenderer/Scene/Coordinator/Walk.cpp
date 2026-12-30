@@ -53,7 +53,6 @@ namespace SceneRenderer::Scene
 		const auto& globals = FrameGlobals::Current();
 		if (globals.loading) {
 			ResetSlotTables();
-			InvalidateObjectIndices();
 			accumulatedPasses.clear();
 			stats.objects = 0;
 			stats.geometries = 0;
@@ -100,10 +99,8 @@ namespace SceneRenderer::Scene
 		sceneBuilt = true;
 	}
 
-	void Coordinator::BeginWalk(bool a_keepIndices)
+	void Coordinator::BeginWalk()
 	{
-		if (!a_keepIndices)
-			InvalidateObjectIndices();
 		++walkSerial;
 		ComponentsWalkBegun();
 		stats.ineligible.fill(0);
@@ -538,8 +535,6 @@ namespace SceneRenderer::Scene
 			a_tracked.identity);
 		ComponentsRewritten(objectId, true);
 		tables.drawnRanges[objectId] = drawnRanges;
-		a_tracked.objectStamp = objectStamp;
-		a_tracked.objectId = objectId;
 		if (a_bucket == Ineligible::None && !shadowOnly)
 			bindQueue.push_back(objectId);
 
@@ -807,10 +802,9 @@ namespace SceneRenderer::Scene
 				geometryIt = geometryIndex.emplace(slotKey, slot).first;
 			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MeshSlotWritten{ a_source.shape, ~0u, slot, tables.geometries[slot], tables.geometryImports[slot].vertexOwner });
 			a_timer.Add(BuildPart::Resolve);
-		} else if (tables.geometryLastUsed[geometryIt->second] != PassStamp()) {
+		} else {
 			a_timer.Add(BuildPart::DedupHit);
 		}
-		tables.geometryLastUsed[geometryIt->second] = PassStamp();
 		return geometryIt->second;
 	}
 
@@ -1397,7 +1391,7 @@ namespace SceneRenderer::Scene
 			shadowDirtySlots.clear();
 		}
 		shadowSetsDirty = full || shadowSetsDirty;
-		BeginWalk(!full);
+		BeginWalk();
 		PartTimer timer(stats.partMs);
 		if (full) {
 			ScheduleFullEvaluation();

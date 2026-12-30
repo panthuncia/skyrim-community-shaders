@@ -658,7 +658,6 @@ namespace SceneRenderer
 		void EvaluateTechniqueRow(std::uint32_t a_row);
 		std::uint32_t TechniqueRowFor(std::uint32_t a_passDescriptor);
 
-		void InvalidateObjectIndices() { ++objectStamp; }
 		std::uint32_t AcquireObjectSlot(Tracked& a_tracked, RE::BSGeometry* a_geometry);
 		void SweepObjectSlots();
 		void ReleaseObjectSlot(Tracked& a_entry, const char* a_why = "?");
@@ -775,7 +774,7 @@ namespace SceneRenderer
 		bool UnderMapNode(const Tracked& a_tracked) const;
 		bool WriteObjectExtras(std::uint32_t a_object);
 		void ClassifyObjects();
-		void BeginWalk(bool a_keepIndices = false);
+		void BeginWalk();
 
 		/** @brief Evaluates only entries whose inputs can have changed. */
 		void DeltaWalk();

@@ -20,7 +20,7 @@ namespace SceneRenderer::Scene
 	std::int32_t Coordinator::FindObject(const RE::BSGeometry* a_geometry) const
 	{
 		const auto it = tracked.find(const_cast<RE::BSGeometry*>(a_geometry));
-		return it == tracked.end() || it->second.objectStamp != objectStamp ? -1 : static_cast<std::int32_t>(it->second.objectId);
+		return it == tracked.end() || it->second.slot == kNoObjectSlot ? -1 : static_cast<std::int32_t>(it->second.slot);
 	}
 
 	const char* Coordinator::NameOf(const void* a_key) const

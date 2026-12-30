@@ -25,7 +25,7 @@ namespace SceneRenderer::Scene
 			bool operator==(const PlannedOwner&) const = default;
 		};
 		ankerl::unordered_dense::map<std::uint32_t, std::vector<PlannedOwner>> plannedSlots;
-		std::uint32_t plannedObjectSlots = 0, plannedBoneCapacity = 0, plannedObjectStamp = 0;
+		std::uint32_t plannedObjectSlots = 0, plannedBoneCapacity = 0;
 		LogCursor placementCursor;
 		// Keys that may differ from the planned set. A duplicate compares equal the second time.
 		std::vector<RE::BSGeometry*> placementMoversTouched;

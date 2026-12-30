@@ -1179,8 +1179,8 @@ namespace SceneRenderer::Scene
 				// The engine stores an actor's bits again and again, and the map hides every cell's nodes at once. Both write an entry again only for
 				// another verdict or mark.
 				const bool underMap = UnderMapNode(kept);
-				const bool recorded = kept.objectStamp == objectStamp && kept.objectId < tables.objects.size();
-				const bool marked = recorded ? (tables.objects[kept.objectId].flags & kObjectMapHidden) != 0 : underMap;
+				const bool recorded = kept.slot < tables.objects.size();
+				const bool marked = recorded ? (tables.objects[kept.slot].flags & kObjectMapHidden) != 0 : underMap;
 				if ((kept.owner.everyFrame || underMap) && marked == underMap && kept.candidateFrame) {
 					const auto reason = kept.candidateReason;
 					const bool frameVerdict = reason == Ineligible::None || reason == Ineligible::Switch || reason == Ineligible::Hidden || reason == Ineligible::Actor;

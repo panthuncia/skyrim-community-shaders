@@ -44,8 +44,6 @@ namespace SceneRenderer::Scene
 	struct CoordinatorSlots
 	{
 		SceneTables tables;
-		// Moving it invalidates every entry's object index.
-		std::uint32_t objectStamp = 1;
 		ankerl::unordered_dense::map<GeometryKey, std::uint32_t, GeometryKeyHash> geometryIndex;
 		ankerl::unordered_dense::map<PipelineKey, std::uint32_t, PipelineKeyHash> pipelineIndex;
 		ankerl::unordered_dense::map<std::pair<const RE::BSShaderMaterial*, std::uint32_t>, std::uint32_t> materialIndex;

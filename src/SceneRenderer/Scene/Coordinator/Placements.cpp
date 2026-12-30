@@ -86,7 +86,7 @@ namespace SceneRenderer::Scene
 	{
 		// An actor's skeleton moves with no controller or body on its chain, through Havok's behaviour graph.
 		return ((a_tracked.moverTraits & (kTraitMoves | kTraitRootMoves | kTraitSkin)) || ((a_tracked.moverTraits & kTraitOwnerClass) && a_tracked.owner.ownMotion)) &&
-		       a_tracked.geometry && a_tracked.slot != kNoObjectSlot && a_tracked.objectStamp == objectStamp && a_tracked.slot < tables.objects.size();
+		       a_tracked.geometry && a_tracked.slot < tables.objects.size();
 	}
 
 	void Coordinator::NoteMover(RE::BSGeometry* a_geometry, const Tracked& a_tracked)
@@ -134,7 +134,7 @@ namespace SceneRenderer::Scene
 			}
 		}
 		placementCursor.Advance(log);
-		if (objectStamp != plannedObjectStamp || viewRoots != plannedViewRoots)
+		if (viewRoots != plannedViewRoots)
 			placementDirty = true;
 	}
 
@@ -364,7 +364,6 @@ namespace SceneRenderer::Scene
 		if (touched)
 			DiffPlacementSet(plan, reset);
 		placementDirty = false;
-		plannedObjectStamp = objectStamp;
 		plannedViewRoots = viewRoots;
 		const bool changed = plan.reset || plan.movers.size() + plan.roots.size() != joinedBefore || !plan.moversLeft.empty() || !plan.rootsLeft.empty() ||
 		                     !plan.dependentsLeft.empty();
