@@ -85,7 +85,6 @@ namespace SceneRenderer::Scene
 		bool fullEvaluation = true;  // after a reset, a load or a live toggle
 		std::uint32_t walkSerial = 0;
 		std::uint64_t trackedLayout = 0;     // moves when an entry joins or leaves the tracked set
-		std::uint32_t validatedFrame = ~0u;  // the pass that ran the validation slice
 		std::vector<RE::BSGeometry*> pendingEvaluation;
 		std::uint64_t pluginFirstWrites = 0;  // PluginGeometry::FirstWrites at the last walk
 		std::array<std::uint32_t, static_cast<std::size_t>(Ineligible::Count)> buckets{};

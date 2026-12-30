@@ -58,21 +58,17 @@ namespace SceneRenderer::Scene
 		BatchUnwindGuard unwindGuard(batch);
 		batch->floor = SceneCapture::SequenceFloor();
 		batch->heldDetachRounds = SceneTracker::HeldDetachRounds();
-		auto* drained = ChangeOrder::Drain(
+		batch->head = ChangeOrder::Drain(
 			[&] {
 				DrainChannels(batch->channelKeys);
 				DrainPropertyEvents(batch->properties);
 				DrainNodeEvents(batch->nodes);
 			},
 			[&] { return tracker.Drain(); });
-		batch->Append(drained);
 		// A detach forces the next category capture, since it can take a category node before the signature sees its cell go.
-		for (const auto* event = drained; event; event = event->next) {
-			if (event->mirrorOnly)
-				continue;
-			if (event->type == SceneTracker::EventType::Detached && !event->unheldExit)
+		for (const auto* event = batch->head; event; event = event->next)
+			if (event->type == SceneTracker::EventType::Detached && !event->mirrorOnly && !event->unheldExit)
 				channels.categoryDetachSeen.store(true, std::memory_order_relaxed);
-		}
 		return batch;
 	}
 
@@ -173,47 +169,47 @@ namespace SceneRenderer::Scene
 			DCLF_ZONE("CS.DCLF.Scene.MaterialCaptures");
 			DrainMaterialCaptures();
 		}
-		auto batch = std::move(a_batch);
-		BatchUnwindGuard unwindGuard(batch);
+		BatchUnwindGuard unwindGuard(a_batch);
+		EventBatch& batch = *a_batch;
 
 		BatchIndex index;
-		ApplyMirrorEvents(*batch, index);
-
-		RefreshBatchCategories(index);
+		ApplyMirrorEvents(batch, index);
+		{
+			DCLF_ZONE("CS.DCLF.Scene.CategoryNodes");
+			RefreshCategoryNodes(index.sawDetach);
+		}
 		ApplyAttachDetach(index);
 
 		{
 			// Parity only. Never a live walk while a load screen is up.
 			DCLF_ZONE("CS.DCLF.Scene.Validate");
-			if (DCLF::Diagnostics::Observe().parity && !channels.loadingSeen.load(std::memory_order_acquire) &&
-				std::exchange(validatedFrame, PassStamp()) != PassStamp())
-				ValidateSlice(*batch);
+			if (DCLF::Diagnostics::Observe().parity && !channels.loadingSeen.load(std::memory_order_acquire))
+				ValidateSlice(batch);
 		}
 		DCLF_ZONE("CS.DCLF.Scene.StructuralEvents");
-		propertyChanged.insert(propertyChanged.end(), batch->properties.begin(), batch->properties.end());
-		for (auto& node : batch->nodes)
+		propertyChanged.insert(propertyChanged.end(), batch.properties.begin(), batch.properties.end());
+		for (auto& node : batch.nodes)
 			nodeChanged.push_back(std::move(node));
-		batch->nodes.clear();
-		ComponentsChannelKeys(*batch);
+		batch.nodes.clear();
+		ComponentsChannelKeys(batch);
 
 		stats.tracked = static_cast<std::uint32_t>(tracked.size());
 		stats.categoryNodes = static_cast<std::uint32_t>(categoryNodes.size());
 		HoldLeafProperties(index);
 		FollowRecordChanges();
 		PrewarmLoadTextures(index);
-		materialCaptureFloor = batch->floor;
-		LetGoUnnamedMaterials(batch->floor);
+		materialCaptureFloor = batch.floor;
+		LetGoUnnamedMaterials(batch.floor);
 		{
 			const auto letGo = mirror.TakeRecordsLetGo();
-			PinRecords(*batch, letGo);
+			PinRecords(batch, letGo);
 			CheckReleasedMeshes();
-			ListSwitchCatchUps(*batch, letGo, mirror.TakeSwitchesSelected());
+			ListSwitchCatchUps(batch, letGo, mirror.TakeSwitchesSelected());
 		}
-		// Its events hold detached subtrees a published table may still name, so it is retired through the chain.
-		if (batch->head) {
-			// The events hold no engine reference once theirs move to the batch, so their memory, a cell's teardown at once, goes on a worker.
+		// The events hold detached subtrees a published table may still name, so they are retired through the chain. They hold no engine reference
+		// once theirs move to it, so their memory, a cell's teardown at once, goes on a worker.
+		if (auto* const events = std::exchange(batch.head, nullptr)) {
 			auto& retiring = retirement.Open();
-			auto* const events = std::exchange(batch->head, nullptr);
 			for (auto* event = events; event; event = event->next) {
 				if (event->node)
 					retiring.references.emplace_back(std::move(event->node));
@@ -227,20 +223,11 @@ namespace SceneRenderer::Scene
 					event->captured->pins.clear();
 				}
 			}
-			if (events)
-				retiring.plain.push_back(std::shared_ptr<SceneTracker::Event>(events, [](SceneTracker::Event* a_events) { SceneTracker::FreeEvents(a_events); }));
-			batch->tail = nullptr;
-			retiring.owners.push_back(std::move(batch));
+			retiring.plain.push_back(std::shared_ptr<SceneTracker::Event>(events, [](SceneTracker::Event* a_events) { SceneTracker::FreeEvents(a_events); }));
 		}
 		// No reference is made from the pins after the apply. Let go rather than cleared, or every pass of a burst would clear the buckets again.
 		batchPins = {};
 		channels.categoryPinsReleased.store(categoryPinsGeneration, std::memory_order_release);
-	}
-
-	void Coordinator::RefreshBatchCategories(const BatchIndex& a_index)
-	{
-		DCLF_ZONE("CS.DCLF.Scene.CategoryNodes");
-		RefreshCategoryNodes(a_index.sawDetach);
 	}
 
 	void Coordinator::ApplyAttachDetach(const BatchIndex& a_index)

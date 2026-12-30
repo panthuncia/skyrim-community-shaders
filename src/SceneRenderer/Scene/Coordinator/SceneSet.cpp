@@ -150,12 +150,12 @@ namespace SceneRenderer::Scene
 			if (const auto owner = setMemberSlot.find(was); owner != setMemberSlot.end() && owner->second == a_slot) {
 				setMemberSlot.erase(owner);
 				setBuilding->phases.erase(was);
-				NoteSetPhases(was);
+				setPhaseLog.Push(was);
 			}
 		if (is) {
 			setMemberSlot.insert_or_assign(is, a_slot);
 			setBuilding->phases.insert_or_assign(is, a_phases);
-			NoteSetPhases(is);
+			setPhaseLog.Push(is);
 		}
 		setGeometry[a_slot] = is;
 		setSnapshotDirty = setSnapshotDirty || was || is;
@@ -228,7 +228,6 @@ namespace SceneRenderer::Scene
 		if (!setBuilding)
 			setBuilding = std::make_shared<SetSnapshot>();
 		const std::uint8_t drawn = static_cast<std::uint8_t>(setPhaseMask);
-		claimsFresh = false;
 		RefreshPending();
 		if (claimsPublished < claimsPool.size() && publicationClaims == claimsPool[claimsPublished].snapshot && !setSnapshotDirty && !setPendingChanged) {
 			const auto& last = claimsPool[claimsPublished];
@@ -260,7 +259,6 @@ namespace SceneRenderer::Scene
 		setPendingChanged = false;
 		publicationClaims = entry.snapshot;
 		claimsPublished = index;
-		claimsFresh = true;
 		setSnapshotDirty = false;
 		setPhaseLog.Trim(1u << 16);
 		return true;
@@ -727,11 +725,6 @@ namespace SceneRenderer::Scene
 		a_deltas.componentDeltas = std::exchange(componentDeltaRequests, {});
 	}
 
-	void Coordinator::DropReturnedPublications()
-	{
-		channels.retiredPublications.Drop();
-	}
-
 	void Coordinator::TakeFrameInputs()
 	{
 		DCLF_ZONE("CS.DCLF.Scene.TakeFrameInputs");
@@ -774,7 +767,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::RunSceneWork()
 	{
-		const auto workStart = std::chrono::steady_clock::now();
 		{
 			DCLF_ZONE("CS.DCLF.Scene.TakeSceneFit");
 			IndirectDraws::Get().TakeSceneFit();
@@ -783,7 +775,7 @@ namespace SceneRenderer::Scene
 		passWorld = ::Snapshot::Holders::WorldStamp();
 		{
 			DCLF_ZONE("CS.DCLF.Scene.DropReturnedPublications");
-			DropReturnedPublications();
+			channels.retiredPublications.Drop();
 		}
 		RecycleRetired();
 		RefreshIdleTables();
@@ -805,14 +797,12 @@ namespace SceneRenderer::Scene
 		}
 		{
 			auto batch = CollectEvents();
-			const bool applied = batch != nullptr;
 			{
 				DCLF_ZONE("CS.DCLF.Scene.ApplyEvents");
 				ApplyEvents(std::move(batch));
 			}
 			DCLF_ZONE("CS.DCLF.Scene.ApplyGateOutcomes");
-			if (applied)
-				ComponentsBatchApplied();
+			ComponentsBatchApplied();
 		}
 		// Out of the world no frame runs the walk that frees slots, and no publication takes the open batch. The first pass after the end resets
 		// the tables as at a load and closes the batch, which goes once the frame side let go of the earlier publications.
@@ -820,7 +810,7 @@ namespace SceneRenderer::Scene
 			::Snapshot::Holders::RunEnds(::Snapshot::Holders::Side::SceneLane);
 			// The frame side returns the publications it held and then wakes a pass. Each batch returns as the last publication that may name it
 			// goes. Its leases go now, since no epoch runs.
-			DropReturnedPublications();
+			channels.retiredPublications.Drop();
 			CloseLeftWorldRetirement();
 			retiredImports.clear();
 		}
@@ -864,8 +854,6 @@ namespace SceneRenderer::Scene
 			CloseLeftWorldRetirement();
 			// No publication is due here, so the events' wait for one is no delay to report.
 		}
-		[[maybe_unused]] const double workMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - workStart).count();
-		TracyPlot("CS.DCLF.SceneWorkMs", workMs);
 	}
 
 	void Coordinator::EndWorldTables()

@@ -333,7 +333,7 @@ namespace SceneRenderer
 		void ReleaseRootOwner(const RE::NiAVObject* a_root);
 		RE::NiPointer<RE::NiAVObject> OwnedRoot(const RE::NiAVObject* a_root);
 
-		void RefreshCategoryNodes(bool a_force = false);
+		void RefreshCategoryNodes(bool a_force);
 		void DropRemovedCategories(const CategoryCapture& a_capture, bool a_removedRoot);
 		void TrackAppearedCategories(const std::vector<RE::NiNode*>& a_added,
 			const std::vector<RE::NiAVObject*>& a_addedRoots);
@@ -435,7 +435,6 @@ namespace SceneRenderer
 		/** @brief Takes each engine queue only up to where it stood when the pass began. */
 		std::shared_ptr<EventBatch> CollectEvents();
 		void ApplyEvents(std::shared_ptr<EventBatch> a_batch);
-		void RefreshBatchCategories(const BatchIndex& a_index);
 		void ApplyAttachDetach(const BatchIndex& a_index);
 		void ApplyDetaches(const std::vector<RE::BSGeometry*>& a_detached);
 		void HoldLeafProperties(const BatchIndex& a_index);
@@ -759,7 +758,6 @@ namespace SceneRenderer
 			}
 			return kWaitOther;
 		}
-		void NoteSetPhases(const RE::BSGeometry* a_geometry) { setPhaseLog.Push(a_geometry); }
 		std::size_t TakeClaimsEntry();
 		/** @brief False when the last publication's claims stand. */
 		bool PublishClaims();
@@ -814,7 +812,6 @@ namespace SceneRenderer
 		/** @brief The deltas go onto the log first, so whoever adopts the publication finds its node. */
 		void PublishScene();
 		void TakeDeltas(PublicationDeltas& a_deltas);
-		void DropReturnedPublications();
 		/** @brief Once the world ends. The pooled tables' geometry imports hold leases. */
 		void ReleaseWorldTables();
 		void RetireIntoChain();

@@ -124,11 +124,10 @@ namespace SceneRenderer
 
 	using namespace Scene;
 
-	/** @brief A pass's events. Its tracker events hold attached subtrees, so it is released whole through the retire queue. */
+	/** @brief A pass's events. ApplyEvents moves the references they hold, attached subtrees among them, to the retirement chain. */
 	struct Scene::Coordinator::EventBatch
 	{
 		SceneTracker::Event* head = nullptr;  // and the game half's mirror-only captures
-		SceneTracker::Event* tail = nullptr;
 		std::vector<const void*> properties;
 		std::vector<RE::NiPointer<RE::NiAVObject>> nodes;
 		std::array<std::vector<const void*>, Extensions::kEngineChannelSlots> channelKeys;
@@ -141,15 +140,6 @@ namespace SceneRenderer
 		~EventBatch()
 		{
 			SceneTracker::FreeEvents(head);
-		}
-
-		void Append(SceneTracker::Event* a_events)
-		{
-			if (!a_events)
-				return;
-			(tail ? tail->next : head) = a_events;
-			for (tail = a_events; tail->next;)
-				tail = tail->next;
 		}
 	};
 
