@@ -1,7 +1,5 @@
 
-#include "Features/CloudShadows.h"
 #include "Features/PhysicalSky/VolumetricCloudsPassesInternal.h"
-#include "Features/TerrainShadows.h"
 #include "Globals.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
 #include "RenderGraph/PublishedResources.h"
@@ -219,7 +217,7 @@ void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
 	const auto& settings = a_feature.settings;
 	const std::weak_ptr<Impl> weak = next;
 	next->client = DeclareClient<CloudClientKey, const CloudClientKey>(
-		kCloudsClientId, DependsOn(Vars::RenderSize(), settings.enabled, settings.enableVolumetricClouds, Vars::MemoryDemands(), next->observed.Var()),
+		kCloudsClientId, DependsOn(Vars::RenderSize(), settings.enabled, settings.enableVolumetricClouds, Vars::MemoryDemands(), Vars::ShadowCascades(), next->observed.Var()),
 		[weak](const Inputs& a_in) -> std::optional<CloudClientKey> {
 			const auto state = weak.lock();
 			const auto& sky = globals::features::physicalSky.settings;
@@ -229,7 +227,7 @@ void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
 			const auto* seen = state->observed.Get(a_in);
 			if (!seen)
 				return std::nullopt;
-			return CloudClientKey{ seen->Resolved(), CloudScreenExtent(a_in) };
+			return CloudClientKey{ *seen, a_in.Get(Vars::ShadowCascades()).size.width != 0, CloudScreenExtent(a_in) };
 		},
 		[weak](const CloudClientKey& a_key, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const CloudClientKey> {
 			const auto state = weak.lock();
@@ -311,7 +309,7 @@ const CloudInputs::Inputs* VolumetricCloudsPasses::LatestInputs()
 {
 	const auto& state = Get().impl;
 	const auto* seen = state ? state->observed.Latest() : nullptr;
-	return seen ? &seen->key.inputs : nullptr;
+	return seen ? &seen->inputs : nullptr;
 }
 
 std::uint32_t VolumetricCloudsPasses::WrittenSlot()
@@ -345,27 +343,6 @@ bool VolumetricCloudsPasses::TakeLightningCandidates(std::array<float4, SkyLight
 
 namespace
 {
-	/** @brief Fills in what the key reads of the AP shadow's inputs, and returns the latch's light. */
-	PhysicalSkyPasses::ShadowLatch CloudObserveShadowInputs(VolumetricCloudsPasses::Impl& state, CloudRegistrationKey& key, CloudSeen& seen)
-	{
-		PhysicalSkyPasses::ShadowLatch light{};
-		if (!globals::state->isMapMenuOpen) {
-			const auto& shadow = Deferred::Sun();
-			light.light = shadow.light;
-			light.lightCount = shadow.lit ? 1u : 0u;
-			seen.shadowMap = shadow.map;
-			if (globals::features::terrainShadows.IsShadowMapReady())
-				key.terrain = TerrainShadowsPasses::kShadowHeightId;
-			if (globals::features::cloudShadows.loaded)
-				key.cloudLayer = CloudShadowsPasses::kTotalId;
-		} else if (const auto* last = state.observed.Latest()) {
-			seen.shadowMap = last->shadowMap;
-			key.terrain = last->key.terrain;
-			key.cloudLayer = last->key.cloudLayer;
-		}
-		return light;
-	}
-
 	/** @brief What Stage's steps share once the frame stages work. */
 	struct CloudFrameStager
 	{
@@ -664,16 +641,13 @@ void VolumetricCloudsPasses::Stage(PhysicalSky& a_feature, const Frame& a_frame)
 	auto& state = *impl;
 	state.pending.reset();
 	CloudRegistrationKey key;
-	CloudSeen seen;
 	// Without the frame's inputs the adopted registration goes on with its own.
 	const bool gathered = CloudInputs::Gather(f, key.inputs);
 
-	const PhysicalSkyPasses::ShadowLatch light = CloudObserveShadowInputs(state, key, seen);
 	if (gathered) {
 		key.mapSets = { f.localNdfManager.MapSet(), f.cloudStormManager.MapSet(), f.voxelCloudManager.MapSet() };
 		f.cloudPlacement.Keep(f.localNdfManager, f.cloudStormManager, f.voxelCloudManager, key.mapSets);
-		seen.key = std::move(key);
-		state.observed.Observe(seen);
+		state.observed.Observe(key);
 	}
 	// Until then the targets keep the neutral values they were born with.
 	if (!state.client.Adopted())
@@ -683,7 +657,9 @@ void VolumetricCloudsPasses::Stage(PhysicalSky& a_feature, const Frame& a_frame)
 	state.pendingFrame = RenderGraph::FrameClock::BeginFrame();
 	CloudFrameStager stager{ state, frame, f, a_frame };
 
-	stager.PutLatch(light);
+	// No light without a map or in the map menu, so the shader does not read another frame's.
+	const auto& sun = Deferred::Sun();
+	stager.PutLatch({ .light = sun.light, .lightCount = sun.map && !globals::state->isMapMenuOpen ? 1u : 0u });
 	stager.StageShadowVolume();
 	const bool ambient = stager.StageVoxelLightingAndSH();
 	stager.StageBounds();

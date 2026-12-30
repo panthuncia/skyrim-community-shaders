@@ -21,7 +21,6 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/KeyedBake.h"
-#include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameClock.h"
@@ -75,40 +74,13 @@ namespace
 	// After cs.deferred's composite (order 0).
 	constexpr std::int32_t kCompositeOrder = 10;
 
-	struct ShadowInputs
+	/** @brief The Prepass client's key. */
+	struct PrepassKey
 	{
-		FrameAnchors::Texture shadowMap;  // null when the frame drew no shadow mask
-		std::string terrain;              // Terrain Shadows' published heights, or empty
-		std::string cloud;                // Cloud Shadows' last published layer, or empty
-		bool clouds = false;              // the volumetric clouds' shadow volume and mean
-		bool transport = false;           // the reflection medium's cloud diffuse transport, with the clouds only
+		bool cascades = false;   // the engine made its cascade shadow map
+		bool transport = false;  // the reflection medium's cloud diffuse transport
 
-		bool operator==(const ShadowInputs&) const = default;
-	};
-
-	struct CompositeInputs
-	{
-		bool depth = false;   // with Dynamic Cubemaps only
-		bool clouds = false;  // the clouds' reprojected targets and lightning channels
-
-		bool operator==(const CompositeInputs&) const = default;
-	};
-
-	/** @brief What the last Prepass found for the AP shadow. The Prepass client's key resolves the shadow map. */
-	struct ShadowSeen
-	{
-		ShadowInputs inputs;     // without the shadow map
-		bool shadowMap = false;  // the sun's cascades are drawn
-
-		bool operator==(const ShadowSeen&) const = default;
-
-		ShadowInputs Resolved() const
-		{
-			auto resolved = inputs;
-			if (shadowMap)
-				resolved.shadowMap = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM));
-			return resolved;
-		}
+		bool operator==(const PrepassKey&) const = default;
 	};
 
 	using Lut = PhysicalSkyPasses::Lut;
@@ -198,10 +170,7 @@ struct PhysicalSkyPasses::Impl
 	std::shared_ptr<org::LatchBlock> prepassLatch;
 
 	RenderGraph::Frame::DeclaredClient lutClient;
-	RenderGraph::Frame::DeclaredClientOf<const ShadowInputs> prepassClient;
-	RenderGraph::Frame::DeclaredClient compositeClient;
-	RenderGraph::Frame::Observed<ShadowSeen> shadowObserved{ "PhysicalSky.ApShadow" };
-	RenderGraph::Frame::Observed<CompositeInputs> compositeObserved{ "PhysicalSky.Composite" };
+	RenderGraph::Frame::DeclaredClient prepassClient, compositeClient;
 
 	// Set at the feature's Prepass, taken by the next commit.
 	std::optional<ShadowLatch> shadow;
@@ -293,36 +262,36 @@ struct PhysicalSkyPasses::Impl
 		return true;
 	}
 
-	bool MakePrepass(const ShadowInputs& a_inputs, FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
+	bool MakePrepass(const PrepassKey& a_key, FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
 	{
 		const auto depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
-		if (!depth) {
-			logger::error("[ORG] Physical Sky: the depth copy cannot be imported for the AP shadow");
+		const auto shadowMap = a_key.cascades ? FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM)) : FrameAnchors::Texture{};
+		if (!depth || (a_key.cascades && !shadowMap)) {
+			logger::error("[ORG] Physical Sky: the depth copy or the cascade shadow map cannot be imported for the AP shadow");
 			return false;
 		}
 		const auto& output = *SkyTextures().apShadow;
 		using Null = org::runtime::NullViewKind;
 		const auto null = [](Null a_kind) { return Bind::Handle(DCLF::GpuTextures::Get().NullIndex(a_kind)); };
-		// ShadowAccum's resource list order.
-		const std::vector<Bind> bindings{ Bind::Shared(), Bind::Srv(depth), a_inputs.shadowMap ? Bind::SrvArray(a_inputs.shadowMap) : null(Null::Texture2DArray), Bind::Latch(0),
-			a_inputs.terrain.empty() ? null(Null::Texture2D) : Bind::Published(a_inputs.terrain),
-			a_inputs.cloud.empty() ? null(Null::TextureCube) : Bind::Published(a_inputs.cloud, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)),
-			a_inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kShadowVolumeId) : null(Null::Texture3D), Bind::Uav(output), Bind::Handle(samplers[0].Index()) };
+		// ShadowAccum's resource list order. The latch and the shared constants say which inputs hold this frame's shadows.
+		const std::vector<Bind> bindings{ Bind::Shared(), Bind::Srv(depth), shadowMap ? Bind::SrvArray(shadowMap) : null(Null::Texture2DArray), Bind::Latch(0),
+			globals::features::terrainShadows.loaded ? Bind::Published(TerrainShadowsPasses::kShadowHeightId) : null(Null::Texture2D),
+			globals::features::cloudShadows.loaded ? Bind::Published(CloudShadowsPasses::kTotalId, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)) : null(Null::TextureCube),
+			Bind::Published(VolumetricCloudsPasses::kShadowVolumeId), Bind::Uav(output), Bind::Handle(samplers[0].Index()) };
 		AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kPrepassClientId, kPrepassOrder, prepassLatch, prepassGate);
 		// Every version is born zero, which is no shadow.
 		builder.Add(AnchorPasses::Dispatch{ .name = "ap-shadow", .program = shadowFull.Get(), .bindings = bindings, .gate = kShadowFullEntry });
 		builder.Add(AnchorPasses::Dispatch{ .name = "ap-shadow.half", .program = shadowHalf.Get(), .bindings = bindings, .gate = kShadowHalfEntry });
 		// LutGen's list order. The cloud diffuse transport is the second row of ViewAtmosphere's reflection sky SH. It is cleared when
 		// the reflection medium stops, and zero reads as no transport.
-		const bool transport = a_inputs.transport && ViewAtmosphereReflection::Get().TransportPublished();
 		const auto& tailOutput = *SkyTextures().skyTail;
 		builder.Add(AnchorPasses::Dispatch{ .name = "sky-tail",
 			.program = skyTail.Get(),
 			.bindings = { Bind::Shared(), Bind::Published(PhysicalSkyPasses::kTransmittanceLutId), Bind::Published(PhysicalSkyPasses::kMultiscatterLutId),
 				Bind::Published(PhysicalSkyPasses::kDiskPhaseLutId), Bind::Uav(tailOutput), Bind::Handle(samplers[0].Index()), Bind::Handle(samplers[1].Index()),
-				Bind::Handle(samplers[2].Index()), a_inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kShadowVolumeId) : null(Null::Texture3D),
-				a_inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kCloudShadowMeanId) : null(Null::Texture2D),
-				transport ? Bind::Published(ViewAtmosphereReflection::kSkySHId) : null(Null::Texture2D) },
+				Bind::Handle(samplers[2].Index()), Bind::Published(VolumetricCloudsPasses::kShadowVolumeId),
+				Bind::Published(VolumetricCloudsPasses::kCloudShadowMeanId),
+				a_key.transport ? Bind::Published(ViewAtmosphereReflection::kSkySHId) : null(Null::Texture2D) },
 			.gate = kSkyTailEntry });
 		a_client.id = kPrepassClientId;
 		a_client.sharedConstants = builder.ReadsSharedConstants();
@@ -333,28 +302,24 @@ struct PhysicalSkyPasses::Impl
 		};
 		a_client.active = [state = a_self] { return state->shadow.has_value() || state->tail; };
 		a_client.commit = [state = a_self](const FrameAnchors::Point&) { state->CommitPrepass(); };
-		logger::info("[ORG] Physical Sky: an AP shadow for the next revision ({}; shadow map {}, terrain heights {}, cloud layer {}, clouds {})", kPrepassClientId,
-			a_inputs.shadowMap ? "imported" : "none", a_inputs.terrain.empty() ? "none" : a_inputs.terrain, a_inputs.cloud.empty() ? "none" : a_inputs.cloud,
-			a_inputs.clouds);
+		logger::info("[ORG] Physical Sky: an AP shadow for the next revision ({}; shadow map {}, cloud transport {})", kPrepassClientId, a_key.cascades, a_key.transport);
 		return true;
 	}
 
-	bool MakeComposite(const CompositeInputs& a_inputs, FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
+	bool MakeComposite(FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
 	{
 		const auto main = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMAIN));
-		const auto depth = a_inputs.depth ? FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY)) : FrameAnchors::Texture{};
-		if (!main || (a_inputs.depth && !depth)) {
+		const bool readsDepth = globals::features::dynamicCubemaps.loaded;
+		const auto depth = readsDepth ? FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY)) : FrameAnchors::Texture{};
+		if (!main || (readsDepth && !depth)) {
 			logger::error("[ORG] Physical Sky: kMAIN or the depth copy cannot be imported for the aerial perspective");
 			return false;
 		}
-		const auto null = Bind::Handle(DCLF::GpuTextures::Get().NullIndex());
-		const auto srvOr = [&](const FrameAnchors::Texture& a_texture) { return a_texture ? Bind::Srv(a_texture) : null; };
 		// ApplyAerialPerspectiveCS's resource list order. A null depth reads zero.
 		const auto bindings = [&](std::string_view a_tr, std::string_view a_lum) {
-			return std::vector<Bind>{ Bind::Shared(), Bind::Uav(main), srvOr(depth), Bind::Published(PhysicalSkyPasses::kApLutId),
-				Bind::Published(PhysicalSkyPasses::kApShadowId), a_inputs.clouds ? Bind::Published(a_tr) : null,
-				a_inputs.clouds ? Bind::Published(a_lum) : null,
-				a_inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kLightningChannelsId) : null, Bind::Handle(samplers[1].Index()) };
+			return std::vector<Bind>{ Bind::Shared(), Bind::Uav(main), depth ? Bind::Srv(depth) : Bind::Handle(DCLF::GpuTextures::Get().NullIndex()), Bind::Published(PhysicalSkyPasses::kApLutId),
+				Bind::Published(PhysicalSkyPasses::kApShadowId), Bind::Published(a_tr), Bind::Published(a_lum),
+				Bind::Published(VolumetricCloudsPasses::kLightningChannelsId), Bind::Handle(samplers[1].Index()) };
 		};
 		AnchorPasses::Builder builder(FrameAnchors::Anchor::DeferredComposite, kCompositeClientId, kCompositeOrder, {}, compositeGate);
 		builder.Add(AnchorPasses::Dispatch{ .name = "apply", .program = applyAp.Get(), .bindings = bindings(VolumetricCloudsPasses::kVolTrCurrentId, VolumetricCloudsPasses::kVolLumCurrentId), .gate = 0 });
@@ -365,8 +330,8 @@ struct PhysicalSkyPasses::Impl
 		a_client.passes = builder.TakeOrFatal("Physical Sky");
 		a_client.active = [state = a_self] { return state->compositeFrame == RenderGraph::FrameClock::BeginFrame(); };
 		a_client.commit = [state = a_self](const FrameAnchors::Point&) { state->CommitComposite(); };
-		logger::info("[ORG] Physical Sky: an aerial perspective after the graph composite for the next revision ({}; depth {}, clouds {})",
-			kCompositeClientId, a_inputs.depth ? "the depth copy" : "none (no Dynamic Cubemaps)", a_inputs.clouds ? "the graph's" : "none");
+		logger::info("[ORG] Physical Sky: an aerial perspective after the graph composite for the next revision ({}; depth {})", kCompositeClientId,
+			readsDepth ? "the depth copy" : "none (no Dynamic Cubemaps)");
 		return true;
 	}
 
@@ -383,46 +348,29 @@ struct PhysicalSkyPasses::Impl
 			},
 			// A new registration has not written the cached LUTs yet.
 			[](const bool&) { globals::features::physicalSky.atmosphereLutCache.Invalidate(); });
-		prepassClient = DeclareClient<ShadowInputs, const ShadowInputs>(
-			kPrepassClientId, DependsOn(settings.enabled, globals::features::viewAtmosphere.settings.enabled, shadowObserved.Var()),
-			[weak](const Inputs& a_in) -> std::optional<ShadowInputs> {
-				const auto state = weak.lock();
-				if (!state || !a_in.Get(globals::features::physicalSky.settings.enabled))
+		prepassClient = DeclareClient<PrepassKey>(
+			kPrepassClientId, DependsOn(settings.enabled, settings.enableVolumetricClouds, globals::features::viewAtmosphere.settings.enabled, Vars::ShadowCascades()),
+			[](const Inputs& a_in) -> std::optional<PrepassKey> {
+				const auto& sky = globals::features::physicalSky.settings;
+				if (!a_in.Get(sky.enabled))
 					return std::nullopt;
-				const auto* seen = state->shadowObserved.Get(a_in);
-				if (!seen)
-					return std::nullopt;
-				auto inputs = seen->Resolved();
 				// The medium clears its transport only at a reflection face, which can be long after it is switched off.
 				const auto& atmosphere = globals::features::viewAtmosphere;
-				inputs.transport = inputs.clouds && atmosphere.loaded && a_in.Get(atmosphere.settings.enabled) != 0;
-				return inputs;
+				return PrepassKey{ .cascades = a_in.Get(Vars::ShadowCascades()).size.width != 0,
+					.transport = a_in.Get(sky.enableVolumetricClouds) && atmosphere.loaded && a_in.Get(atmosphere.settings.enabled) };
 			},
-			[weak](const ShadowInputs& a_inputs, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const ShadowInputs> {
+			[weak](const PrepassKey& a_key, FrameAnchors::ClientDesc& a_client) {
 				const auto state = weak.lock();
-				if (!state || !state->MakePrepass(a_inputs, a_client, state))
-					return nullptr;
-				return std::make_shared<const ShadowInputs>(a_inputs);
+				return state && state->MakePrepass(a_key, a_client, state);
 			});
-		// The clouds' screen targets have one texel while the clouds are off.
-		compositeClient = DeclareClient<CompositeInputs>(
-			kCompositeClientId, DependsOn(settings.enabled, settings.enableVolumetricClouds, compositeObserved.Var()),
-			[weak](const Inputs& a_in) -> std::optional<CompositeInputs> {
-				const auto state = weak.lock();
-				const auto& sky = globals::features::physicalSky.settings;
-				if (!state || !a_in.Get(sky.enabled))
-					return std::nullopt;
-				const auto* seen = state->compositeObserved.Get(a_in);
-				if (!seen)
-					return std::nullopt;
-				auto inputs = *seen;
-				inputs.depth = globals::features::dynamicCubemaps.loaded;
-				inputs.clouds = inputs.clouds && a_in.Get(sky.enableVolumetricClouds);
-				return inputs;
+		compositeClient = DeclareClient<bool>(
+			kCompositeClientId, DependsOn(settings.enabled),
+			[](const Inputs& a_in) -> std::optional<bool> {
+				return a_in.Get(globals::features::physicalSky.settings.enabled) ? std::optional(true) : std::nullopt;
 			},
-			[weak](const CompositeInputs& a_inputs, FrameAnchors::ClientDesc& a_client) {
+			[weak](const bool&, FrameAnchors::ClientDesc& a_client) {
 				const auto state = weak.lock();
-				return state && state->MakeComposite(a_inputs, a_client, state);
+				return state && state->MakeComposite(a_client, state);
 			});
 	}
 };
@@ -523,26 +471,16 @@ void PhysicalSkyPasses::AccumShadow(const PhysicalSky& a_feature)
 		return;
 	auto& state = *impl;
 	state.shadow.reset();
-	ShadowSeen seen;
-	auto& inputs = seen.inputs;
 	ShadowLatch latch{};
 	if (!globals::state->isMapMenuOpen) {
 		const auto& shadow = Deferred::Sun();
 		latch.light = shadow.light;
-		latch.lightCount = shadow.lit ? 1u : 0u;
-		seen.shadowMap = shadow.map;
-		if (globals::features::terrainShadows.IsShadowMapReady())
-			inputs.terrain = TerrainShadowsPasses::kShadowHeightId;
-		if (globals::features::cloudShadows.loaded)
-			inputs.cloud = CloudShadowsPasses::kTotalId;
-		inputs.clouds = VolumetricCloudsPasses::OutputsWritten();
+		// No light without a map, so the shader does not read another frame's.
+		latch.lightCount = shadow.map ? 1u : 0u;
 	} else {
 		// The map menu has no shadows.
 		latch.clear = 1;
-		if (const auto* last = state.shadowObserved.Latest())
-			seen = *last;
 	}
-	state.shadowObserved.Observe(seen);
 
 	const bool half = a_feature.settings.halfResApShadow && !latch.clear;
 	// The dynamic-resolution region.
@@ -560,28 +498,13 @@ void PhysicalSkyPasses::AccumShadow(const PhysicalSky& a_feature)
 
 void PhysicalSkyPasses::GenerateSkyTail()
 {
-	if (!IsActive())
-		return;
-	auto& state = *impl;
-	// The tail shares the AP shadow's client and keeps its other inputs. While ViewAtmosphere's medium replaces the AP shadow,
-	// only the tail notes the clouds.
-	const auto* last = state.shadowObserved.Latest();
-	ShadowSeen seen = last ? *last : ShadowSeen{};
-	seen.inputs.clouds = VolumetricCloudsPasses::OutputsWritten();
-	state.shadowObserved.Observe(seen);
-	state.tail = true;
+	if (IsActive())
+		impl->tail = true;
 }
 
 void PhysicalSkyPasses::StageComposite()
 {
-	if (!IsActive())
-		return;
-	auto& state = *impl;
 	// ViewAtmosphere's medium replaces the aerial perspective, and this pass has no medium.
-	if (globals::features::viewAtmosphere.IsPrepared())
-		return;
-	CompositeInputs inputs;
-	inputs.clouds = VolumetricCloudsPasses::OutputsWritten();
-	state.compositeObserved.Observe(inputs);
-	state.compositeFrame = RenderGraph::FrameClock::BeginFrame();
+	if (IsActive() && !globals::features::viewAtmosphere.IsPrepared())
+		impl->compositeFrame = RenderGraph::FrameClock::BeginFrame();
 }

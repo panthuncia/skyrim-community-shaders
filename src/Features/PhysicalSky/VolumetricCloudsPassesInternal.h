@@ -253,33 +253,13 @@ namespace VolumetricCloudsPassesDetail
 
 	CloudTwins& Twins();
 
-	// What a registration is made from. A change registers the client again.
+	// What the last Stage found for the registration.
 	struct CloudRegistrationKey
 	{
 		CloudInputs::Inputs inputs;
-		FrameAnchors::Texture shadowMap;  // null when the frame has no directional shadow map
-		std::string terrain;              // Terrain Shadows' published heights, or empty
-		std::string cloudLayer;           // Cloud Shadows' cubemap of all clouds, or empty
 		CloudMapSets mapSets;  // the placements the maps are for (CloudPlacement)
 
 		bool operator==(const CloudRegistrationKey&) const = default;
-	};
-
-	// What the last Stage found. The client's key resolves the shadow map from it.
-	struct CloudSeen
-	{
-		CloudRegistrationKey key;  // shadowMap left empty
-		bool shadowMap = false;    // the sun's cascades are drawn
-
-		bool operator==(const CloudSeen&) const = default;
-
-		CloudRegistrationKey Resolved() const
-		{
-			auto resolved = key;
-			if (shadowMap)
-				resolved.shadowMap = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM));
-			return resolved;
-		}
 	};
 
 	// What the raw shadow volume was marched from. A change means it is for another place or direction.
@@ -309,6 +289,7 @@ namespace VolumetricCloudsPassesDetail
 	struct CloudClientKey
 	{
 		CloudRegistrationKey observed;
+		bool cascades = false;  // the engine made its cascade shadow map
 		std::array<std::uint32_t, 2> screen{};
 
 		bool operator==(const CloudClientKey&) const = default;
@@ -433,7 +414,7 @@ struct VolumetricCloudsPasses::Impl
 
 	// Clouds are drawn while the adopted revision holds a registration.
 	RenderGraph::Frame::DeclaredClientOf<const CloudClientKey> client;
-	RenderGraph::Frame::Observed<CloudSeen> observed{ "PhysicalSky.Clouds" };
+	RenderGraph::Frame::Observed<CloudRegistrationKey> observed{ "PhysicalSky.Clouds" };
 
 	// Staged by Stage, taken by the next commit.
 	struct Pending

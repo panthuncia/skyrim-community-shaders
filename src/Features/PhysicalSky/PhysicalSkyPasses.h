@@ -78,10 +78,10 @@ public:
 	/** @brief Queues the LUTs at EarlyPrepass. The disk phase LUT only when its constants changed. */
 	void GenerateLuts(PhysicalSky& a_feature);
 
-	/** @brief Stages the AP shadow at the feature's Prepass. A change of what it reads registers the client again. */
+	/** @brief Stages the AP shadow at the feature's Prepass. */
 	void AccumShadow(const PhysicalSky& a_feature);
 
-	/** @brief Stages the AP composite at the feature's Prepass, and notes what it reads as AccumShadow does. */
+	/** @brief Stages the AP composite at the feature's Prepass. */
 	void StageComposite();
 
 	/** @brief When ViewAtmosphere's composite asks for the sky tail. */

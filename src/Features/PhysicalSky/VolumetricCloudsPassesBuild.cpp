@@ -1,6 +1,9 @@
 #include <Resources/GloballyIndexedResource.h>
 
+#include "Features/CloudShadows.h"
 #include "Features/PhysicalSky/VolumetricCloudsPassesInternal.h"
+#include "Features/TerrainShadows.h"
+#include "Globals.h"
 
 namespace
 {
@@ -264,10 +267,17 @@ namespace
 			CloudTable view = main;
 			view.Set(Slot::TexShadowVolume, Bind::Srv(*f.texShadowVolume));
 			CloudTable apView = view;
-			apView.Set(Slot::TexDirectShadows, a_key.shadowMap ? Bind::SrvArray(a_key.shadowMap) : null);
-			apView.Set(Slot::ShadowHeightTexture, a_key.terrain.empty() ? null : Bind::Published(a_key.terrain));
-			apView.Set(Slot::CloudShadowsTexture,
-				a_key.cloudLayer.empty() ? null : Bind::Published(a_key.cloudLayer, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)));
+			// The latch's light count and the shared constants say which of them hold this frame's shadows.
+			if (a_clientKey.cascades) {
+				const auto shadowMap = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM));
+				if (!shadowMap)
+					RenderGraph::Fatal(VolumetricCloudsPasses::kName, "the engine's cascade shadow map could not be imported");
+				apView.Set(Slot::TexDirectShadows, Bind::SrvArray(shadowMap));
+			}
+			if (globals::features::terrainShadows.loaded)
+				apView.Set(Slot::ShadowHeightTexture, Bind::Published(TerrainShadowsPasses::kShadowHeightId));
+			if (globals::features::cloudShadows.loaded)
+				apView.Set(Slot::CloudShadowsTexture, Bind::Published(CloudShadowsPasses::kTotalId, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)));
 			const auto trace = std::initializer_list<std::pair<Slot, Bind>>{ { Slot::RWTexTr, Bind::Uav(*f.texVolLowTr) }, { Slot::RWTexLum, Bind::Uav(*f.texVolLowLum) },
 				{ Slot::RWTexAux, Bind::Uav(*f.texVolLowAux) }, { Slot::RWLightningMask, Bind::Uav(*f.texLightningTrace) }, { Slot::RWStormMotion, Bind::Uav(*f.texVolStormMotion) } };
 			dispatch("main.storm-tiles", CloudProgram::StormTiles, kStormTiles, view.With({ { Slot::RWStormTiles, Bind::Uav(*f.texStormTiles) } }), kStormRectOffset);
@@ -441,8 +451,6 @@ void VolumetricCloudsPasses::Impl::Make(const PhysicalSky& a_feature, const Clou
 	a_client.active = [state = a_self] { return state->Active(); };
 	a_client.commit = [state = a_self](const FrameAnchors::Point&) { state->Commit(); };
 	a_client.executed = [state = a_self](const FrameAnchors::Point&) { state->Executed(); };
-	const auto& a_key = a_clientKey.observed;
-	logger::info("[ORG] Physical Sky clouds: a registration for the next revision ({}; {}x{}, shadow map {}, terrain heights {}, cloud layer {})", kCloudsClientId,
-		a_clientKey.screen[0], a_clientKey.screen[1], a_key.shadowMap ? "imported" : "none", a_key.terrain.empty() ? "none" : a_key.terrain,
-		a_key.cloudLayer.empty() ? "none" : a_key.cloudLayer);
+	logger::info("[ORG] Physical Sky clouds: a registration for the next revision ({}; {}x{}, shadow map {})", kCloudsClientId, a_clientKey.screen[0],
+		a_clientKey.screen[1], a_clientKey.cascades);
 }
