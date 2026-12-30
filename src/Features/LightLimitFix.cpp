@@ -521,11 +521,8 @@ void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<Captured
 			}
 		}
 		if (bsLight->IsShadowLight()) {
-			auto* shadowLight = static_cast<RE::BSShadowLight*>(bsLight);
 			light.shadowLight = true;
-			light.frustum = shadowLight->GetIsFrustumLight();
-			light.maskIndex = GetShadowMaskIndex(shadowLight);
-			light.shadowMapRendered = IsShadowMapRendered(a_node, shadowLight);
+			light.frustum = static_cast<RE::BSShadowLight*>(bsLight)->GetIsFrustumLight();
 		}
 	};
 	for (auto& e : a_node->GetRuntimeData().activeLights)
@@ -754,24 +751,16 @@ void LightLimitFix::UpdateLights()
 		if (a_captured.shadowLight) {
 			auto* shadowLight = static_cast<RE::BSShadowLight*>(a_captured.light);
 			light.lightFlags.set(LightFlags::ShadowCaster);
-			uint32_t maskIndex = a_captured.maskIndex;
-			bool shadowMapRendered = a_captured.shadowMapRendered;
-			if (pickedSet) {
-				const auto* kept = pickedSet->Find(shadowLight);
-				maskIndex = kept ? kept->maskIndex : NO_SHADOW_MASK_INDEX;
-				shadowMapRendered = kept && kept->maskIndex < SHADOW_MASK_CHANNEL_COUNT;
-			}
-			if (!IsLocalShadowCacheActive()) {
-				AssignShadowMask(light, maskIndex);
-			} else if (const auto* caster = FindCachedLocalShadow(shadowLight)) {
+			if (const auto* caster = FindCachedLocalShadow(shadowLight)) {
 				light.localShadowIndex = static_cast<uint32_t>(caster->slice);
 				light.lightFlags.set(LightFlags::LocalShadow);
 				// Shadowless spots were dropped, so they fade in whole; other casters fade in their shadow instead.
 				if (a_captured.frustum)
 					light.fade *= GetLocalShadowFadeIn(*caster, localShadowFrame);
-			} else if (shadowMapRendered) {
-				// Lights without a cached slice (cache full or not yet copied) fall back to the engine shadow mask.
-				AssignShadowMask(light, maskIndex);
+			} else if (const auto* kept = pickedSet ? pickedSet->Find(shadowLight) : nullptr; kept && kept->maskIndex < SHADOW_MASK_CHANNEL_COUNT) {
+				// Lights without a cached slice (cache off, full or not yet copied) read their channel of the shadow mask.
+				light.shadowMaskIndex = kept->maskIndex;
+				light.lightFlags.set(LightFlags::Shadow);
 			}
 			// Shadowless spots would light their whole radius, so drop them; with the cache, other casters render unshadowed.
 			if (light.lightFlags.none(LightFlags::LocalShadow, LightFlags::Shadow) && (!IsLocalShadowCacheActive() || a_captured.frustum))
@@ -1116,33 +1105,11 @@ namespace
 	}
 }
 
-uint32_t LightLimitFix::GetShadowMaskIndex(RE::BSShadowLight* a_shadowLight)
-{
-	return a_shadowLight ? a_shadowLight->GetRuntimeData().maskIndex : NO_SHADOW_MASK_INDEX;
-}
-
 float LightLimitFix::GetLightLODDimmer(float a_distanceSquared) const
 {
 	if (a_distanceSquared < lightFadeStart || lightFadeEnd == 0.0f || lightFadeEnd <= lightFadeStart)
 		return 1.0f;
 	return a_distanceSquared <= lightFadeEnd ? 1.0f - (a_distanceSquared - lightFadeStart) / (lightFadeEnd - lightFadeStart) : 0.0f;
-}
-
-bool LightLimitFix::IsShadowMapRendered(RE::ShadowSceneNode* a_shadowSceneNode, RE::BSShadowLight* a_shadowLight)
-{
-	if (GetShadowMaskIndex(a_shadowLight) >= SHADOW_MASK_CHANNEL_COUNT)
-		return false;
-	// RemoveLight nulls a light's accumulator entries without resetting maskIndex, so a re-added light keeps a stale channel.
-	const auto& accumulated = a_shadowSceneNode->GetRuntimeData().shadowLightsAccum;
-	return std::find(accumulated.begin(), accumulated.end(), a_shadowLight) != accumulated.end();
-}
-
-void LightLimitFix::AssignShadowMask(LightData& a_light, uint32_t a_maskIndex)
-{
-	if (a_maskIndex < SHADOW_MASK_CHANNEL_COUNT) {
-		a_light.shadowMaskIndex = a_maskIndex;
-		a_light.lightFlags.set(LightFlags::Shadow);
-	}
 }
 
 LightLimitFix::LocalShadowCaster* LightLimitFix::FindLocalShadowCaster(RE::BSShadowLight* a_light)

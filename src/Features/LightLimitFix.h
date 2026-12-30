@@ -134,13 +134,11 @@ struct LightLimitFix : OverlayFeature
 		RE::NiPoint3 position{};
 		float lodDimmer = 0.0f;
 		float lightRadius = 0.0f;  // NiLight radius.x
-		uint32_t maskIndex = 0;    // GetShadowMaskIndex
 		bool global = false;       // IsGlobalLight: no rooms
 		bool shadowLight = false;
 		bool frustum = false;
-		bool shadowMapRendered = false;  // IsShadowMapRendered
-		bool lodFade = false;            // BSLight::lodFade: the light dims with its distance from the eye
-		bool affectWater = true;         // BSLight::affectWater: off, water skips the light
+		bool lodFade = false;     // BSLight::lodFade: the light dims with its distance from the eye
+		bool affectWater = true;  // BSLight::affectWater: off, water skips the light
 		// The clock of the position (Simulation::Publication::Clock): Lane from a scene record, Main for a light read live.
 		std::uint8_t clock = kNoClock;
 		std::uint8_t probe = 0;          // with the stall probe: 1 the player carries it, 2 the watched NPC does
@@ -498,12 +496,6 @@ struct LightLimitFix : OverlayFeature
 	LocalShadowCaster* FindLocalShadowCaster(RE::BSShadowLight* a_light);
 	/** @brief The light's caster when the cache has a map of it, which then replaces the shadow mask. Else nullptr. */
 	const LocalShadowCaster* FindCachedLocalShadow(RE::BSShadowLight* a_light);
-	/** @brief Flags a light as a shadow-mask light only when a_maskIndex is one of the four mask channels. */
-	static void AssignShadowMask(LightData& a_light, uint32_t a_maskIndex);
-	/** @brief Returns the shadow mask channel of a light, or NO_SHADOW_MASK_INDEX when it has none. */
-	static uint32_t GetShadowMaskIndex(RE::BSShadowLight* a_shadowLight);
-	/** @brief True when the engine rendered this light's shadow map this frame; maskIndex alone goes stale once a light is removed. */
-	static bool IsShadowMapRendered(RE::ShadowSceneNode* a_shadowSceneNode, RE::BSShadowLight* a_shadowLight);
 	/**
 	 * @brief Engine light LOD fade (fLightLODStartFade to its end distance) for a light.
 	 * @param a_distanceSquared Squared camera distance minus the light's squared radius, as the engine measures it.
