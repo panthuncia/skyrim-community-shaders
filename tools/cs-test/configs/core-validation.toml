@@ -69,18 +69,10 @@ VK_KHRONOS_VALIDATION_VALIDATE_SYNC = "0"
 VK_KHRONOS_VALIDATION_GPUAV_ENABLE = "0"
 VK_KHRONOS_VALIDATION_THREAD_SAFETY = "0"
 VK_KHRONOS_VALIDATION_DUPLICATE_MESSAGE_LIMIT = "400"
-
-[org]
-validation = true
-
-[dxvk]
-debug = "validation"
-
-[cs]
-hang_watchdog = 150
-
-[dclf]
-pipeline_precompile = false
+CS_ORG_NATIVE_VALIDATION = true
+DXVK_DEBUG = "validation"
+CS_HANG_WATCHDOG = 150
+CS_DCLF_PIPELINE_PRECOMPILE = false
 
 [expect]
 reach = "world-ready"

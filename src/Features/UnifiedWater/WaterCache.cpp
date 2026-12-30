@@ -547,7 +547,7 @@ void WaterCache::ShrinkPluginCopies()
 	}
 	if (copies.empty())
 		return;
-	GameThread::Write(GameWrite::kPluginCopyBuffers, [copies = std::move(copies)] {
+	GameThread::Write("Unified Water: the buffers of its plugin file copies", [copies = std::move(copies)] {
 		constexpr std::uint32_t kBufferBytes = 0x10000;  // the engine's own, for a file opened without a size
 		std::uint64_t freed = 0;
 		for (auto* copy : copies) {

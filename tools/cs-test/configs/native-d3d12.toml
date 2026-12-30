@@ -1,5 +1,5 @@
 # Native mode on BasicRHI's D3D12 backend. DXVK_DEBUG=hang (base) turns DRED on.
 extends = ["native-vulkan"]
 
-[org]
-backend = "d3d12"
+[env]
+CS_ORG_NATIVE_BACKEND = "d3d12"

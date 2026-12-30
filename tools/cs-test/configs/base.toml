@@ -22,15 +22,10 @@ survival_prompt = false          # no "Enable Survival Mode?" box: it pauses a n
 [expect]
 live_frames = 0              # the two-shot frozen-image check: off. N: shots N frames apart must differ
 
-[dxvk]
-debug = "hang"               # DXVK's hang markers (DRED on D3D12); on for every run, timing runs too
-
-[vk]
-loader_layers_disable = "*nsight*,*fossilize*,*RTSS*,*OBS_HOOK*"   # a stale Nsight implicit layer crashes Vulkan runs; Steam's fossilize layer crashes vkCreateDevice when DXVK enables its debug extensions (DXVK_DEBUG=hang with crash markers, the ISA dump); RTSS's and OBS's overlay layers can block vkCreateInstance while several lab games boot
-
-# Unset, the choice saved in the menu counts, and a run would start AMD's developer tool on its own.
 [env]
-CS_AMD_GPU_CAPTURE = "off"
+DXVK_DEBUG = "hang"          # DXVK's hang markers (DRED on D3D12); on for every run, timing runs too
+VK_LOADER_LAYERS_DISABLE = "*nsight*,*fossilize*,*RTSS*,*OBS_HOOK*"   # a stale Nsight implicit layer crashes Vulkan runs; Steam's fossilize layer crashes vkCreateDevice when DXVK enables its debug extensions (DXVK_DEBUG=hang with crash markers, the ISA dump); RTSS's and OBS's overlay layers can block vkCreateInstance while several lab games boot
+CS_AMD_GPU_CAPTURE = "off"   # unset, the choice saved in the menu counts, and a run would start AMD's developer tool on its own
 CS_FRAME_RATE_LOG = "1"
 
 # Over the user's saved settings, which the lab has: the performance overlay covers shots, and CS's first-start dialog also pauses the game.

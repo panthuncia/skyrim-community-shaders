@@ -4,7 +4,6 @@
 
 #include "Buffer.h"
 #include "RE/B/BSShadowDirectionalLight.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <array>
@@ -131,10 +130,8 @@ public:
 			stl::write_thunk_call<Main_RenderShadowMaps>(REL::RelocationID(35560, 36559).address() + Util::VersionedRelocation::Select(0x2EC, 0x2EC, 0x30A));
 
 			stl::write_thunk_call<Main_RenderWorld>(REL::RelocationID(35560, 36559).address() + Util::VersionedRelocation::Select(0x831, 0x841, 0x85E));
-			NativeHooks::Reached<Main_RenderShadowMaps, Main_RenderWorld>();
 
 			stl::write_thunk_call<Main_RenderFirstPersonView>(REL::RelocationID(35560, 36559).address() + Util::VersionedRelocation::Select(0x944, 0x954, 0x971));
-			NativeHooks::Reached<Main_RenderFirstPersonView>("first person");
 
 			PlanTargets();
 

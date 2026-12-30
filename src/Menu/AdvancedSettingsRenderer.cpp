@@ -340,7 +340,7 @@ static bool CanRunConsoleCommands()
 void AdvancedSettingsRenderer::RunTestConditions()
 {
 	// Console commands and the engine state they read belong to the game thread.
-	GameThread::Write(GameWrite::kTestConditions, [] {
+	GameThread::Queue("Run test conditions", [] {
 		if (!CanRunConsoleCommands())
 			return;
 		RE::Console::ExecuteCommand("player.setav speedmult 1000");
@@ -380,7 +380,7 @@ void AdvancedSettingsRenderer::ResetDevelopmentConditionsState()
 void AdvancedSettingsRenderer::RunDevelopmentConditions()
 {
 	// On the game thread, which also owns freezeTogglesApplied.
-	GameThread::Write(GameWrite::kDevelopmentConditions, [] {
+	GameThread::Queue("Run development conditions", [] {
 		auto player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton());
 		if (!player || !player->GetParentCell())
 			freezeTogglesApplied = false;

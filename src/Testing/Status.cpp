@@ -399,7 +399,7 @@ namespace Testing
 	void ReportUnsafeWrite(std::string_view a_where, std::string_view a_what)
 	{
 		if (Configured())
-			::RenderGraph::Fatal("game-thread queue", fmt::format("engine state was written from {} outside GameThread::Write: {}", a_where, a_what));
+			::RenderGraph::Fatal("game-thread queue", fmt::format("engine state was written from {} outside GameThread::Queue and Write: {}", a_where, a_what));
 	}
 
 	void ReportCrash(std::uint32_t a_code, const void* a_address)

@@ -10,7 +10,6 @@
 #include "State.h"
 #include "Util.h"
 #include "Utils/GameThread.h"
-#include "Utils/GameWrites.h"
 
 #include <string_view>
 
@@ -441,7 +440,7 @@ ScreenSpaceGI::SSGICB ScreenSpaceGI::BuildConstants(float2 a_frameDim, bool a_hi
 
 void ScreenSpaceGI::ApplyVanillaSSAO()
 {
-	GameThread::Write(GameWrite::kVanillaSSAO, [on = settings.EnableVanillaSSAO] {
+	GameThread::Write("Screen Space GI: the vanilla SSAO's toggle", [on = settings.EnableVanillaSSAO] {
 		// The toggle is on the ImageSpace manager's SAO blur shader.
 		auto* imageSpaceManager = CS_ENGINE_READ(ImageSpace, globals::game::imageSpaceManager);
 		if (auto* saoBlur = imageSpaceManager ? imageSpaceManager->GetRuntimeData().BSImagespaceShaderISSAOBlurH : nullptr)

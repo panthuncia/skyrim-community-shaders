@@ -131,9 +131,10 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 				  "This version of Community Shaders does not support Skyrim {game}. It supports Skyrim {supported}."),
 				.advice = T("ui.fatal.game_version_advice", "Change the game to one of these versions, or turn Community Shaders off in your mod manager.") });
 	}
-	// CommunityShaders.env, then the test configuration, before anything reads a switch.
+	// Before anything reads a switch. The first to set one wins.
 	Switches::ApplyEnvironmentFile();
 	Testing::LoadConfig();
+	Switches::ApplyIniFile();
 	Testing::InstallPageHeapReads();
 #ifdef CS_RELEASE_PROFILE
 	// Release builds turn crash diagnostics on, so a lost device names the GPU work that was running. For CS alone: a DXVK that is the

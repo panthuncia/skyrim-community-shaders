@@ -1,4 +1,4 @@
-"""Resolves a test configuration: extends, "a+b" composition, --set, the schema check, the flat JSON.
+"""Resolves a test configuration: extends, "a+b" composition, --set, the check of its names, the flat JSON.
 
 The result's contract part is what the game reads (docs/development/testing.md). The "harness" part is
 only for cs-test: the build to stage, the mods to turn off, the run's own limits.
@@ -11,8 +11,8 @@ from pathlib import Path
 
 from . import checks, extras
 from .paths import CONFIG_DIR
-from .schema import ConfigError, switch_text
 from .steps import MILESTONES, parse as parse_steps
+from .switches import ConfigError, Switches
 
 WAITS = ("settled", "shaders", "reload", "defines", "nvperf", "pass-capture", "capture-recording", "capture-done", "capture-cancelled", "vram-settled", "holders-released", "rayscene", "rayprobe", "elapsed")
 DEFAULT_TIMEOUTS = {"launch": 60, "compile": 600, "load": 120, "step_wait": 60}
@@ -61,7 +61,7 @@ GRAPH_FRAMES_FIELDS = ("min",)
 # SkyrimPrefs.ini and game_ini into its Skyrim.ini (harness part, not the contract).
 # first: a session before the run's own, in the same slot, for what a game finds of the one before it. It has first.env on top and
 # first.steps, and ends by itself or killed once its log holds first.kill_at_log. The run's checks are the second game's.
-RAW_TABLES = ("env", "dclf_ini", "saved_settings", "prefs_ini", "game_ini", "first")
+RAW_TABLES = ("env", "saved_settings", "prefs_ini", "game_ini", "first")
 FIRST = {"env": dict, "steps": list, "kill_at_log": str, "timeout_s": int}
 
 
@@ -130,24 +130,21 @@ def merge(into, layer):
     return into
 
 
-def apply_set(merged, assignment, schema):
-    """One --set k=v. A k with "*" sets every sweep key it matches."""
+def apply_set(merged, assignment, switches):
+    """One --set k=v: a table's key, a switch by its own name, or features.<ShortName>, whose "*" sets every feature it matches."""
     if "=" not in assignment:
         raise ConfigError(f"--set '{assignment}' is not key=value")
     key, text = assignment.split("=", 1)
     key = key.strip()
     value = parse_value(text.strip())
-    if "." not in key:
-        if key != "steps":
-            raise ConfigError(f"--set '{key}': name a table and key, such as dclf.cull or run.timeout_s")
+    if key == "steps":
         merged["steps"] = value
         return
-    table, name = key.split(".", 1)
-    if table in FIXED or table in RAW_TABLES:
-        merged.setdefault(table, {})[name] = value
-        return
-    for full in schema.expand(key):
-        table, name = full.split(".", 1)
+    table, _, name = key.partition(".")
+    names = [name]
+    if not name or table not in (*FIXED, *RAW_TABLES):
+        table, names = switches.expand(key)
+    for name in names:
         merged.setdefault(table, {})[name] = value
 
 
@@ -330,7 +327,7 @@ def check_steps(steps):
     return out
 
 
-def first_session(first, schema):
+def first_session(first, switches):
     """[first] checked and complete, or {} when the config has none."""
     if not first:
         return {}
@@ -339,75 +336,23 @@ def first_session(first, schema):
             raise ConfigError(f"unknown key 'first.{name}' (known: {', '.join(FIRST)})")
         if isinstance(value, bool) or not isinstance(value, FIRST[name]):
             raise ConfigError(f"first.{name} takes a {FIRST[name].__name__}, not {value!r}")
-    env = {}
-    for var, value in first.get("env", {}).items():
-        if not schema.env_allowed(var):
-            raise ConfigError(f"unknown switch [first.env] {var}")
-        env[var] = switch_text(value)
-    return {"env": env, "steps": check_steps(first.get("steps", [])), "kill_at_log": first.get("kill_at_log", ""),
+    return {"env": switches.env(first.get("env", {}), "first.env"), "steps": check_steps(first.get("steps", [])), "kill_at_log": first.get("kill_at_log", ""),
             "timeout_s": first.get("timeout_s", 180)}
 
 
-def flatten(merged, schema, name):
+def flatten(merged, switches, name):
     """The merged tables as the game's JSON (contract) and the harness's own part."""
-    known_tables = set(FIXED) | set(RAW_TABLES) | {"steps", "features"} | set(schema.tables())
     for table in merged:
-        if table not in known_tables:
-            raise ConfigError(f"unknown table [{table}]")
+        if table not in (*FIXED, *RAW_TABLES, "steps", "features"):
+            raise ConfigError(f"unknown table [{table}] (a switch goes in [env], by its own name)")
     check_fixed(merged)
 
-    env, origin = {}, {}
-    features_disabled, features_enabled, typed = [], [], []
-    for table in sorted(merged):
-        if table in FIXED or table in RAW_TABLES or table == "steps":
-            continue
-        section = merged[table]
-        if not isinstance(section, dict):
-            raise ConfigError(f"[{table}] must be a table")
-        for key, value in section.items():
-            full = f"{table}.{key}"
-            if schema.get(full) is None:
-                raise ConfigError(f"unknown key '{full}'{schema.suggest(full)}")
-            typed.append((full, value))
-
-    # Presets first, so explicit keys win over the lines they expand to.
-    for full, value in typed:
-        if schema.get(full).get("type") == "preset":
-            for var, text in schema.preset(full, value).items():
-                env[var] = text
-                origin[var] = full
-    for full, value in typed:
-        entry = schema.get(full)
-        if entry.get("type") == "preset":
-            continue
-        if full.startswith("features."):
-            if not isinstance(value, bool):
-                raise ConfigError(f"{full} takes true or false, not {value!r}")
-            # Set true, a feature loads even when the saved "Disable at Boot" settings disable it.
-            (features_enabled if value else features_disabled).append(full.split(".", 1)[1])
-            continue
-        if entry.get("use_instead"):
-            raise ConfigError(f"{full}: write {entry['use_instead']} instead")
-        var = entry["env"]
-        env[var] = schema.convert(full, value)
-        origin[var] = full
-
-    for var, value in merged.get("env", {}).items():
-        if not schema.env_allowed(var):
-            raise ConfigError(f"unknown switch [env] {var}: add it to src/Utils/SwitchTable.h and regenerate switches.json, or fix the name")
-        key = schema.by_env.get(var)
-        if key and schema.get(key).get("use_instead"):
-            raise ConfigError(f"[env] {var}: write {schema.get(key)['use_instead']} instead")
-        if var in origin:
-            raise ConfigError(f"{var} is set by {origin[var]} and by [env]: keep one")
-        env[var] = switch_text(value)
-        origin[var] = "env"
-
-    dclf_ini = {}
-    for var, value in merged.get("dclf_ini", {}).items():
-        if not schema.env_allowed(var):
-            raise ConfigError(f"unknown switch [dclf_ini] {var}")
-        dclf_ini[var] = switch_text(value)
+    features = merged.get("features", {})
+    for feature, value in features.items():
+        if feature not in switches.features:
+            raise ConfigError(f"unknown key 'features.{feature}': no feature has that short name")
+        if not isinstance(value, bool):
+            raise ConfigError(f"features.{feature} takes true or false, not {value!r}")
 
     game = merged.get("game", {})
     expect = merged.get("expect", {})
@@ -427,10 +372,10 @@ def flatten(merged, schema, name):
         "name": name,
         "run_id": "",
         "run_dir": "",
-        "env": dict(sorted(env.items())),
-        "features_disabled": sorted(set(features_disabled)),
-        "features_enabled": sorted(set(features_enabled)),
-        "dclf_ini": dclf_ini,
+        "env": dict(sorted(switches.env(merged.get("env", {}), "env").items())),
+        "features_disabled": sorted(name for name, on in features.items() if not on),
+        # These load even when the saved "Disable at Boot" settings disable them.
+        "features_enabled": sorted(name for name, on in features.items() if on),
         # save = "none": no save; the steps start the game themselves (a console coc at main-menu).
         "game": {"save": "" if game.get("save") == "none" else game.get("save", "autoload"), "cell": game.get("cell", "")},
         "timeouts": {**DEFAULT_TIMEOUTS, **merged.get("timeouts", {})},
@@ -475,20 +420,16 @@ def flatten(merged, schema, name):
         "shot_refs": list(expect.get("shot_refs", [])),
         "focus_windows": list(expect.get("focus_windows", [])),
         **{table: dict(expect.get(table, {})) for table in checks.limits()},
-        "first": first_session(merged.get("first", {}), schema),
-        "origin": dict(sorted(origin.items())),
+        "first": first_session(merged.get("first", {}), switches),
     }
     for extend in extras.HARNESS:
         extend(merged, contract, harness)
     return contract, harness
 
 
-def resolve(spec, sets=(), schema=None, config_dir=CONFIG_DIR, label=None):
+def resolve(spec, sets=(), switches=None, config_dir=CONFIG_DIR, label=None):
     """Resolves "a+b" plus --set assignments. Returns (contract, harness)."""
-    if schema is None:
-        from .schema import load_schema
-
-        schema = load_schema()
+    switches = switches or Switches.load()
     names = [n for n in spec.split("+") if n]
     if not names:
         raise ConfigError("no config named")
@@ -496,10 +437,10 @@ def resolve(spec, sets=(), schema=None, config_dir=CONFIG_DIR, label=None):
     for _, data in linearize(names, config_dir):
         merge(merged, data)
     for assignment in sets:
-        apply_set(merged, assignment, schema)
+        apply_set(merged, assignment, switches)
     if label is not None:
         merged.setdefault("run", {})["label"] = label
-    return flatten(merged, schema, "+".join(Path(n).stem for n in names))
+    return flatten(merged, switches, "+".join(Path(n).stem for n in names))
 
 
 def diff(base, other, prefix=""):
@@ -511,7 +452,7 @@ def diff(base, other, prefix=""):
             out.append((prefix, base, other))
         return out
     for key in keys:
-        if key in ("name", "run_id", "run_dir", "origin"):
+        if key in ("name", "run_id", "run_dir"):
             continue
         a, b = base.get(key), other.get(key)
         path = f"{prefix}.{key}" if prefix else key

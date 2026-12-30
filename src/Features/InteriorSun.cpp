@@ -6,7 +6,6 @@
 #include "Snapshot/Publication.h"
 #include "Util.h"
 #include "Utils/GameThread.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/Serialize.h"
 
 #define I18N_KEY_PREFIX "feature.interior_sun."
@@ -147,7 +146,6 @@ void InteriorSun::PostPostLoad()
 	// Hooks and patches in AIProcess::CalculateLightValue to force interior cells with directional lights to perform raycast checks
 	REL::safe_fill(REL::RelocationID(38900, 39946).address() + REL::Relocate(0x1E7, 0x1F1), REL::NOP, REL::Module::IsAE() ? 2 : 6);
 	stl::write_thunk_call<GetWorldSpace>(REL::RelocationID(38900, 39946).address() + REL::Relocate(0x1ED, 0x1F3));
-	NativeHooks::Reached<GetWorldSpace>("an interior cell");
 	REL::safe_fill(REL::RelocationID(38900, 39946).address() + REL::Relocate(0x2CA, 0x22B), REL::NOP, REL::Module::IsAE() ? 6 : 2);
 
 	gShadowDistance = reinterpret_cast<float*>(REL::RelocationID(528314, 415263).address());
@@ -195,7 +193,6 @@ bool InteriorSun::CellHasSun(const RE::TESObjectCELL* cell)
 
 RE::TESWorldSpace* InteriorSun::GetWorldSpace::thunk(RE::TES* tes)
 {
-	NativeHooks::Fired<GetWorldSpace>();
 	if (const auto cell = tes->interiorCell)
 		return CellHasSun(cell) ? enableInteriorSun : disableInteriorSun;
 	return func(tes);
@@ -218,7 +215,7 @@ void InteriorSun::UpdateInteriorShadowDistance(bool a_sunlitInterior)
 	const float distance = settings.InteriorShadowDistance.Adopted();
 	if (*gInteriorShadowDistance == distance && (!a_sunlitInterior || *gShadowDistance == distance))
 		return;
-	GameThread::Write(GameWrite::kInteriorShadowDistance, [this, distance] {
+	GameThread::Queue("Interior Sun's shadow distance", [this, distance] {
 		*gInteriorShadowDistance = distance;
 		// What the update that the write lands in shows, whose shadows the distance is for.
 		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, globals::game::smState);

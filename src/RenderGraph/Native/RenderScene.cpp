@@ -22,7 +22,6 @@
 #include "StallProbe.h"
 #include "Utils/EngineCalls.h"
 #include "Utils/Logging.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
 #include "Globals.h"
@@ -314,7 +313,6 @@ namespace RenderGraph::Engine::Native::Scene
 			// Where Main::Draw's SetupSunAndSky point ran it, also under a menu that pauses or freezes its background, so the queue does not grow.
 			WaterEffects::Render();
 			ZoneScopedN("CS.Native.RenderScene.Render");
-			NativeHooks::NoteWorldFrame();
 			g_rendering = &a_frame;
 			const SKSE::stl::scope_exit doneRendering([]() noexcept { g_rendering = nullptr; });
 			DCLF::Features::Shadows::Native::AdoptSet(a_frame.shadowLights);

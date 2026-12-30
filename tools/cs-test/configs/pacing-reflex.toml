@@ -2,7 +2,7 @@
 # own fps limit under, equal to and over the cap, then off again, 21 s each. A cycle in the present intervals that is not there with one
 # limiter alone means that two of them pace. Read it with
 #   python tools/cs-test/pacing.py <run folder> --sweep
-# The GPU load places the frame below, at or above the budget: --set env.CS_GPU_LOAD_MS=7, 10 or 13 for a GPU that needs about 7 ms for the
+# The GPU load places the frame below, at or above the budget: --set CS_GPU_LOAD_MS=7, 10 or 13 for a GPU that needs about 7 ms for the
 # scene. Compose it with a mode: native-vulkan+pacing-reflex.
 extends = ["base"]
 steps = """

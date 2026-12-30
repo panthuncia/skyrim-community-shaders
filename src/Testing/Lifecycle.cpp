@@ -6,7 +6,6 @@
 #include "Snapshot/EngineReads.h"
 #include "Testing/Internal.h"
 #include "Testing/Providers/Providers.h"
-#include "Testing/SwitchDump.h"
 
 #include "Features/DrawcallLimitFix.h"
 #include "Globals.h"
@@ -86,7 +85,6 @@ namespace Testing
 		auto& run = Run();
 		switch (a_type) {
 		case SKSE::MessagingInterface::kPostPostLoad:
-			DumpSwitchesIfAsked();
 			Providers::Register();
 			if (Configured()) {
 				// The commands' game work runs at the main tick through the game-thread queue. VR has no main tick.

@@ -554,7 +554,7 @@ public:
 	}
 	void RequestApply() override
 	{
-		GameThread::Write(GameWrite::kEditorApplyWidget, [this, edits = settings]() mutable { ApplyChanges(edits); });
+		GameThread::Write("CS Editor: apply a widget to its form", [this, edits = settings]() mutable { ApplyChanges(edits); });
 	}
 	bool HasUnsavedChanges() const override { return !(settings == originalSettings); }
 	UndoHistory::SnapshotPtr CaptureEdits() const override { return UndoHistory::Capture(settings); }

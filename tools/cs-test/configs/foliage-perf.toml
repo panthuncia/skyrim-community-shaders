@@ -1,5 +1,5 @@
 # What the foliage visibility path costs or saves at 4K: Riverwood's river, the forest beside it, the forest in a storm, and Whiterun, 600
-# frames each between "<place>" and "<place>-end" marks. Run it with the path and without (--set dclf.foliage_visbuf=false), in turns, on
+# frames each between "<place>" and "<place>-end" marks. Run it with the path and without (--set CS_DCLF_FOLIAGE_VISBUF=0), in turns, on
 # an optimized build, and read the [Perf] lines between the marks. Compose it: native-vulkan+foliage-perf, native-d3d12+foliage-perf.
 extends = ["base"]
 steps = """

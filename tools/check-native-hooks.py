@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """
-check-native-hooks.py — Every hook on the engine's rendering is declared as one that runs.
+check-native-hooks.py — Every hook on the engine's rendering is a known one that runs.
 
-CS drives the frame itself, so most of the engine's render functions are never entered and a hook on one installs without an
-error and never runs. A hook that does run is declared with NativeHooks::Reached (src/Utils/NativeHooks.h) beside the install, and
-a test run reports at exit each declared hook that never ran. This check fails on:
+CS drives the frame itself, so most of the engine's render functions, Main::RenderScene and what it calls among them, are never
+entered. A hook on one of those installs without an error and never runs: port its work and don't install it.
 
-  1. A hook on a shader, shader property's passes, image effect, accumulator, culling process, shadow light or cube camera vtable,
-     or inside or on one of RENDER_FUNCTIONS, that its file does not declare.
-  2. A declared hook whose thunk never calls NativeHooks::Fired, so it would always be reported as missed.
+This check fails on a hook that RUNS does not name, on a shader, shader property's passes, image effect, accumulator, culling
+process, shadow light or cube camera vtable, or inside or on one of RENDER_FUNCTIONS. It also fails on a name in RUNS that no such
+hook has. Add a hook to RUNS once a log line in its thunk has shown that it runs.
 
 It sees a hook only when the install statement itself names the vtable or the RelocationID, not one kept in a variable first.
 
@@ -70,9 +69,30 @@ RENDER_FUNCTIONS = {
     "101633": "BSLightingShader::GetPixelTechnique",
 }
 
+# The hooks on the engine's rendering that run, and when.
+RUNS = {
+    "AppendVirtual": "a cull by the engine or a plugin",
+    "BSLightingShaderProperty_SetupGeometry": "as an object's 3D loads",
+    "BSShaderRenderTargets_Create": "startup",
+    "BSShader_LoadShaders": "startup",
+    "CreateCubemapRenderTarget_Reflections": "startup",
+    "CreateDepthStencil_PrecipitationMask": "startup",
+    "CreateDepthStencil_Reflections": "startup",
+    "CreateDepthStencil_VolumetricLighting": "startup",
+    "CreateRenderTarget_Main": "startup",
+    "CreateRenderTarget_MotionVectors": "startup",
+    "CreateRenderTarget_Normals": "startup",
+    "CreateRenderTarget_NormalsSwap": "startup",
+    "CreateRenderTarget_RefractionNormals": "startup",
+    "CreateRenderTarget_SnowSwap": "startup",
+    "CreateRenderTarget_UnderwaterMask": "startup",
+    "Main_Precipitation_RenderOcclusion": "each world frame",
+    "Main_RenderFirstPersonView": "each world frame in first person",
+    "Main_RenderShadowMaps": "each world frame",
+    "Main_RenderWorld": "each world frame",
+}
+
 INSTALL_RE = re.compile(r"\bstl::(write_vfunc|write_thunk_call|write_thunk_jmp|detour_thunk)\s*<")
-DECLARE_RE = re.compile(r"\bNativeHooks::Reached\s*<")
-FIRED_RE = re.compile(r"\bNativeHooks::Fired\s*<")
 
 
 def strip_comments(text: str) -> str:
@@ -122,42 +142,27 @@ def draws(kind: str, args: list[str], call: str) -> bool:
 
 def main() -> int:
     failures = []
-    fired = set()
-    reached = []
-    hooks = 0
+    found = set()
     for name, text in sources(ROOT, "src", suffixes=(".cpp", ".h")):
-        if "stl::" not in text and "NativeHooks::" not in text:
+        if "stl::" not in text or name.startswith(EXCLUDED):
             continue
         text = strip_comments(text)
-        for match in FIRED_RE.finditer(text):
-            fired.update(short(a) for a in template_args(text, match.end())[0])
-        declared = set()
-        for match in DECLARE_RE.finditer(text):
-            line = text.count("\n", 0, match.start()) + 1
-            for arg in template_args(text, match.end())[0]:
-                declared.add(short(arg))
-                if name != "src/Utils/NativeHooks.h":
-                    reached.append((name, line, short(arg)))
-        if name.startswith(EXCLUDED):
-            continue
         for match in INSTALL_RE.finditer(text):
             args, end = template_args(text, match.end())
             if not draws(match.group(1), args, statement(text, end)):
                 continue
-            hooks += 1
             hook = short(args[-1] if match.group(1) == "write_vfunc" else args[0])
-            if hook not in declared:
+            found.add(hook)
+            if hook not in RUNS:
                 line = text.count("\n", 0, match.start()) + 1
-                failures.append(f"{name}:{line}: {hook} hooks the engine's rendering without NativeHooks::Reached beside the install")
-    for name, line, hook in reached:
-        if hook not in fired:
-            failures.append(f"{name}:{line}: {hook} is declared, but its thunk does not call NativeHooks::Fired")
+                failures.append(f"{name}:{line}: {hook} hooks the engine's rendering and is not in RUNS")
+    failures += [f"RUNS names {hook}, but no hook on the engine's rendering has that name" for hook in RUNS if hook not in found]
     for failure in failures:
         print(failure)
     if failures:
-        print(f"\n{len(failures)} problem(s). Native never enters most of these functions, and a hook on one never runs. See src/Utils/NativeHooks.h.")
+        print(f"\n{len(failures)} problem(s). CS never enters most of these functions, and a hook on one never runs. See tools/check-native-hooks.py.")
         return 1
-    print(f"{hooks} hooks on the engine's rendering are declared.")
+    print(f"{len(found)} hooks on the engine's rendering are known to run.")
     return 0
 
 

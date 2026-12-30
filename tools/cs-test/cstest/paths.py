@@ -10,12 +10,10 @@ TOOL_DIR = Path(__file__).resolve().parents[1]
 REPO_DIR = TOOL_DIR.parents[1]
 CONFIG_DIR = TOOL_DIR / "configs"
 DATA_DIR = TOOL_DIR / "data"
-SCHEMA_PATH = TOOL_DIR / "switches.json"  # the game's switch dump, copied by "cs_test.py schema"
 HELPER_BUILD = TOOL_DIR / "lab" / "plugin" / "build" / "Release" / "!CSTestLab.dll"
 
 TEST_FILE = "CommunityShaders-Test.json"
 STATUS_FILE = "CommunityShaders-Test.status.json"
-SWITCHES_FILE = "CommunityShaders-Switches.json"
 LOG_FILE = "CommunityShaders.log"
 DXVK_LOG_FILES = ("SkyrimSE_d3d11.log", "SkyrimSE_dxgi.log")
 

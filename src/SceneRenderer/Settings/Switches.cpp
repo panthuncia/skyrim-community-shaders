@@ -34,10 +34,10 @@ namespace SceneRenderer
 			a_text += a_part;
 		}
 
-		/** @brief The names in the switches file, and the CS_DCLF* ones in the environment, that no row of the table has. */
+		/** @brief The names in CommunityShaders-DCLF.ini, and the CS_DCLF* ones in the environment, that are no switch. */
 		std::string UnknownNames()
 		{
-			auto names = ::Switches::FileNames();
+			auto names = ::Switches::IniNames();
 			if (auto* block = GetEnvironmentStringsW()) {
 				for (const wchar_t* p = block; *p; p += std::wcslen(p) + 1) {
 					const std::wstring_view pair(p);
@@ -54,7 +54,7 @@ namespace SceneRenderer
 			}
 			std::string text;
 			for (const auto& name : names)
-				if (!SwitchRegistry::Find(name))
+				if (!SwitchRegistry::Known(name))
 					Append(text, ", ", name);
 			return text;
 		}

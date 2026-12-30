@@ -1,4 +1,4 @@
-"""sweep, compare, ref, status, restore, schema and check-schema."""
+"""sweep, compare, ref, status and restore."""
 
 import json
 import subprocess
@@ -8,41 +8,32 @@ from pathlib import Path
 
 from . import collect, holds, lab as lab_mod, locks, mo2, procs, shotref
 from .config import diff
-from . import schema as schema_mod
-from .paths import LOG_FILE, REPO_DIR, SCHEMA_PATH, SWITCHES_FILE
+from .paths import LOG_FILE, REPO_DIR
 from .runner import run
-from .schema import ConfigError, load_schema
+from .switches import ConfigError, Switches
 
 TOOLS = REPO_DIR / "tools" / "cs-test"
 
 
 # sweep
 
-def sweep_plan(schema, base, vary, mode):
+def sweep_plan(switches, base, vary, mode):
     """The runs a sweep makes: [(label suffix, the --set list)]. The first is the base run."""
     base_sets = [b.strip() for item in base for b in item.split(",") if b.strip()]
-    keys = []
-    for item in vary:
-        for pattern in (p.strip() for p in item.split(",") if p.strip()):
-            for key in schema.expand(pattern):
-                if key not in keys:
-                    keys.append(key)
-    if not keys:
-        raise ConfigError("--vary names no keys")
-    for key in keys:
-        if schema.get(key).get("type") != "bool":
-            raise ConfigError(f"--vary {key}: only true/false keys can be swept")
     value = "true" if mode == "on-one" else "false"
-    plan = [("base", base_sets)]
-    for key in keys:
-        plan.append((key.split(".", 1)[1].replace("_", "-"), base_sets + [f"{key}={value}"]))
-    return plan
+    plan = {"base": base_sets}
+    for key in (k.strip() for item in vary for k in item.split(",") if k.strip()):
+        table, names = switches.expand(key)
+        for name in names:
+            plan[name.replace("_", "-")] = base_sets + [f"{table}.{name}={value}"]
+    if len(plan) == 1:
+        raise ConfigError("--vary names no keys")
+    return list(plan.items())
 
 
 def sweep(paths, spec, base, vary, mode="on-one", sets=(), label=None, stage=None, dry_run=False, wait_lock=0, slots=None, log=print,
           hold_owner=None, use_hold=True):
-    schema = load_schema()
-    plan = sweep_plan(schema, base, vary, mode)
+    plan = sweep_plan(Switches.load(), base, vary, mode)
     log(f"Sweep of {spec}: {len(plan)} runs ({mode})")
     rows = []
     for suffix, sweep_sets in plan:
@@ -293,76 +284,3 @@ def roster(paths, args, log=print):
     for name, state, note in rows:
         log(f"{name.ljust(width)}  {state.ljust(8)}  {note}".rstrip())
     return 0
-
-
-# schema and check-schema
-
-def newest_dump(paths):
-    """The newest run folder's switch dump (a run collects it from its slot)."""
-    dumps = sorted(paths.runs.glob(f"*/{SWITCHES_FILE}"), key=lambda p: p.stat().st_mtime)
-    return dumps[-1] if dumps else None
-
-
-def _read_dump(paths, dump, log):
-    path = Path(dump) if dump else newest_dump(paths)
-    if path is None or not path.exists():
-        log(f"No {path or SWITCHES_FILE + ' in any run folder'}: make one with 'cs_test.py run list-switches --stage <name>' (DCLF on, for its features' switches)")
-        return None
-    log(f"Switch dump: {path}")
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def schema_differences(old, new):
-    """Lines naming what differs between two dumps: switches added or removed, fields changed, features."""
-    old, new = schema_mod.normalize(old), schema_mod.normalize(new)
-    lines = []
-    mine = {row["name"]: row for row in old["switches"]}
-    theirs = {row["name"]: row for row in new["switches"]}
-    for name in sorted(set(theirs) - set(mine)):
-        lines.append(f"added: {name} ({theirs[name]['family']}, {theirs[name]['kind']}){' key ' + theirs[name]['key'] if theirs[name]['key'] else ''}")
-    for name in sorted(set(mine) - set(theirs)):
-        lines.append(f"removed: {name}{' (key ' + mine[name]['key'] + ')' if mine[name]['key'] else ''}")
-    for name in sorted(set(mine) & set(theirs)):
-        for field in schema_mod.ROW_FIELDS[1:]:
-            if mine[name][field] != theirs[name][field]:
-                lines.append(f"{field} differs for {name}: {mine[name][field]!r} -> {theirs[name][field]!r}")
-    for feature in sorted(set(new["features"]) - set(old["features"])):
-        lines.append(f"feature added: {feature}")
-    for feature in sorted(set(old["features"]) - set(new["features"])):
-        lines.append(f"feature removed: {feature}")
-    if old["prefixes"] != new["prefixes"]:
-        lines.append(f"prefixes differ: {old['prefixes']} -> {new['prefixes']}")
-    return lines
-
-
-def write_schema(paths, dump=None, out=None, log=print):
-    """Copies the game's switch dump to switches.json. Returns False when the dump cannot be the schema."""
-    data = _read_dump(paths, dump, log)
-    if data is None:
-        return False
-    problems = schema_mod.check_dump(data)
-    for line in problems:
-        log(f"dump: {line}")
-    if problems:
-        return False
-    target = Path(out) if out else SCHEMA_PATH
-    if target.exists():
-        for line in schema_differences(json.loads(target.read_text(encoding="utf-8")), data):
-            log(line)
-    target.write_text(schema_mod.render(data), encoding="utf-8", newline="\n")
-    typed = sum(1 for row in data["switches"] if row.get("key"))
-    log(f"{len(data['switches'])} switches ({typed} typed keys) and {len(data['features'])} features -> {target}")
-    return True
-
-
-def check_schema(paths, dump=None, log=print):
-    """Compares switches.json with the game's switch dump. Returns the number of differences, or -1 without a dump."""
-    data = _read_dump(paths, dump, log)
-    if data is None:
-        return -1
-    lines = [f"dump: {line}" for line in schema_mod.check_dump(data)]
-    lines += schema_differences(json.loads(SCHEMA_PATH.read_text(encoding="utf-8")), data)
-    for line in lines:
-        log(line)
-    log(f"{len(lines)} differences ({len(data.get('switches', []))} switches in the dump); 'cs_test.py schema' copies the dump")
-    return len(lines)

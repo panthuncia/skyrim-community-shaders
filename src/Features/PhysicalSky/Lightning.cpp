@@ -57,12 +57,11 @@ namespace
 
 	void PlayThunder(RE::FormID a_descriptor, const RE::NiPoint3& a_position, float a_volume)
 	{
-		GameThread::ExpectWritable("Physical Sky's thunder");
 		auto& sounds = ThunderSounds();
 		std::erase_if(sounds, [](auto& a_sound) { return !a_sound.IsPlaying(); });
 		RE::BSSoundHandle sound;
 		if (auto* descriptor = RE::TESForm::LookupByID<RE::BGSSoundDescriptorForm>(a_descriptor))
-			if (auto* audio = RE::BSAudioManager::GetSingleton(); audio && audio->GetSoundHandle(sound, descriptor)) {
+			if (auto* audio = RE::BSAudioManager::GetSingleton(); audio && audio->GetSoundHandle(sound, descriptor)) {  // game-write: run by a queued write
 				sound.SetPosition(a_position);
 				sound.SetVolume(a_volume);
 				sound.Play();
@@ -72,7 +71,6 @@ namespace
 
 	void StopThunder()
 	{
-		GameThread::ExpectWritable("Physical Sky's thunder stop");
 		auto& sounds = ThunderSounds();
 		for (auto& sound : sounds)
 			if (sound.IsValid())
@@ -128,7 +126,7 @@ float SkyLightning::Random()
 void SkyLightning::Cancel()
 {
 	if (std::exchange(thunderPlayed, false))
-		GameThread::Write(GameWrite::kThunderStop, &StopThunder);
+		GameThread::Queue("Physical Sky's thunder stop", &StopThunder);
 	thunder.clear();
 	phase = Phase::Idle;
 	pendingPhase = Phase::Idle;
@@ -226,7 +224,7 @@ void SkyLightning::RequestGroundPick(float bottomZ)
 		.radius = pendingPositionRadius.w,
 		.bottomZ = bottomZ,
 		.randomState = pendingSeed };
-	GameThread::Write(GameWrite::kLightningGroundPick, [this, request] {
+	GameThread::Queue("Physical Sky's lightning ground pick", [this, request] {
 		groundPick.Publish(std::make_shared<const GroundPick>(PickGround(request)));
 	});
 }
@@ -234,7 +232,6 @@ void SkyLightning::RequestGroundPick(float bottomZ)
 SkyLightning::GroundPick SkyLightning::PickGround(const GroundPickRequest& a_request)
 {
 	ThreadSide::ExpectGame("Physical Sky's lightning ground pick");
-	GameThread::ExpectWritable("Physical Sky's lightning ground pick");
 	GroundPick result{ .generation = a_request.generation, .randomState = a_request.randomState };
 	auto* tes = RE::TES::GetSingleton();
 	if (!tes)
@@ -502,7 +499,7 @@ void SkyLightning::Update(PhysicalSky& physicalSky, const std::string& currentWo
 		RenderGraph::Frame::MemoryDemand::Want(RenderGraph::Frame::MemoryDemand::Use::Lightning);
 	for (auto& sound : thunder) {
 		if (!sound.played && time >= sound.time) {
-			GameThread::Write(GameWrite::kThunder, [descriptor = sound.descriptor, position = sound.position, volume = sound.volume] {
+			GameThread::Queue("Physical Sky's thunder", [descriptor = sound.descriptor, position = sound.position, volume = sound.volume] {
 				PlayThunder(descriptor, position, volume);
 			});
 			sound.played = true;

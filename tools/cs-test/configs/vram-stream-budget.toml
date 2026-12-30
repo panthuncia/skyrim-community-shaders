@@ -38,12 +38,8 @@ timeout_s = 420
 
 [env]
 CS_AB_PROBE = "1"
-
-[cs]
-vram_budget_mib = 5760
-
-[org]
-local_budget_mib = 5760
+CS_VRAM_BUDGET_MIB = 5760
+BASICRHI_LOCAL_BUDGET_MIB = 5760
 
 [expect]
 reach = "world-ready"

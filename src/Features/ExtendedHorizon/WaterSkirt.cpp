@@ -578,7 +578,7 @@ namespace
 			const bool mainMenu = event->menuName == RE::MainMenu::MENU_NAME;
 			if (map || mainMenu || event->menuName == RE::LoadingMenu::MENU_NAME) {
 				// The sink runs on the UI job's thread.
-				GameThread::Write(GameWrite::kExtendedHorizonMenus, [this, map, mainMenu, opening = event->opening] {
+				GameThread::Queue("Extended Horizon's menus", [this, map, mainMenu, opening = event->opening] {
 					// The map renders with its own camera and pauses sky updates. The root shows again once the fast-travel destination is checked.
 					(map ? mapOpen : mainMenu ? mainMenuOpen :
 												loading) = opening;
@@ -624,7 +624,7 @@ void ExtendedHorizon::Reset()
 	if (sent == next)
 		return;
 	sent = next;
-	GameThread::Write(GameWrite::kExtendedHorizonSettings, [this, next = std::move(next)]() mutable {
+	GameThread::Queue("Extended Horizon's settings", [this, next = std::move(next)]() mutable {
 		skirt.control = std::move(next);
 		skirt.allowedWorldspaces.Set(skirt.control.allowedWorldspaces);
 		OnSkyUpdate();

@@ -109,7 +109,7 @@ def game(fake, monkeypatch):
 
 def test_run_passed_in_a_slot(fake, game):
     before = fake.modlist.read_text()
-    result = runner.run(fake, "native-vulkan+quick", ["dclf.foliage_visbuf=false"], label="t", stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ["CS_DCLF_FOLIAGE_VISBUF=false"], label="t", stage="p35", log=lambda *_: None)
     assert result["outcome"] == "passed", result["reason"]
     # What the game saw while it ran.
     assert game.seen_test_file["env"]["CS_DCLF_FOLIAGE_VISBUF"] == "0"

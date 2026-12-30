@@ -172,7 +172,7 @@ void SkySync::RestoreDefaultSettings()
 
 void SkySync::PublishDisabledWorldspaces()
 {
-	GameThread::Write(GameWrite::kSkySyncWorldspaces, [this, list = settings.DisabledWorldspaces]() mutable {
+	GameThread::Queue("Sky Sync's disabled worldspaces", [this, list = settings.DisabledWorldspaces]() mutable {
 		disabledWorldspaces.Set(std::move(list));
 	});
 }
@@ -562,7 +562,7 @@ void SkySync::PublishWorkingLightColors(const std::optional<std::array<RE::NiCol
 	if (published ? a_colors == *published : !a_colors)
 		return;
 	workingLightColors.Publish(a_colors ? std::make_shared<const std::array<RE::NiColor, 3>>(*a_colors) : nullptr);
-	GameThread::Write(GameWrite::kSkySyncLightColors, [this] {
+	GameThread::Queue("Sky Sync: the light colours Physical Sky changed", [this] {
 		const auto* sky = CS_ENGINE_READ(Sky, globals::game::sky);
 		if (!active || !sky || !sky->sun)
 			return;

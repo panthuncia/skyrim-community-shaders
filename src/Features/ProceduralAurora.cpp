@@ -499,7 +499,7 @@ void ProceduralAurora::DrawDebugSection()
 
 void ProceduralAurora::PublishDisabledWorldspaces()
 {
-	GameThread::Write(GameWrite::kAuroraWorldspaces, [this, list = settings.DisabledWorldspaces]() mutable {
+	GameThread::Queue("Procedural Aurora's disabled worldspaces", [this, list = settings.DisabledWorldspaces]() mutable {
 		disabledWorldspaces.Set(std::move(list));
 	});
 }

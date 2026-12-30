@@ -16,7 +16,6 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/Native.h"
 #include "Utils/CodeAddress.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/Switches.h"
 
 #include <intrin.h>
@@ -54,7 +53,6 @@ namespace DCLF::Features::MenuViews
 		{
 			static DWORD thunk(RE::UI3DSceneManager* a_manager, int a_scheme, RE::NiCamera* a_camera, bool a_arg4)
 			{
-				NativeHooks::Fired<Menu3DRender>();
 				if (!RenderGraph::Engine::Scaleform::BeginMenuScene())
 					return 0;
 				if (!::FrameAnchors::IsRenderOwner()) {
@@ -81,7 +79,6 @@ namespace DCLF::Features::MenuViews
 			static void thunk(void* a_renderer)
 			{
 				const void* const caller = _ReturnAddress();
-				NativeHooks::Fired<LocalMapRender>();
 				// The render owner's call in DrawInterface runs while the game thread waits, so it may read the scene too.
 				const bool owner = ::FrameAnchors::IsRenderOwner();
 				if ((owner || ::FrameAnchors::IsMainThread()) && !(owner && RenderGraph::Engine::Scaleform::InMapPreDisplay())) {
@@ -109,8 +106,6 @@ namespace DCLF::Features::MenuViews
 			PluginMapScenes::Install();
 			stl::detour_thunk<Menu3DRender>(REL::RelocationID(51855, 52727));
 			stl::detour_thunk<LocalMapRender>(REL::RelocationID(16094, 16335));
-			NativeHooks::Reached<Menu3DRender>("a menu that shows a 3D object");
-			NativeHooks::Reached<LocalMapRender>("the local map");
 			if (!Menu3DRender::func.address() || !LocalMapRender::func.address())
 				::RenderGraph::Fatal("menu views", fmt::format("a menu scene detour did not attach (menu 3D {}, local map {}), and nothing else draws that scene",
 													   Menu3DRender::func.address() != 0, LocalMapRender::func.address() != 0));
