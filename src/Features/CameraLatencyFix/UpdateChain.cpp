@@ -1,5 +1,6 @@
 #include "Features/CameraLatencyFix/UpdateChain.h"
 
+#include "EnginePorts/CodeCheck.h"
 #include "Features/CameraLatencyFix/LateLook.h"
 #include "Simulation/Lane/Lane.h"
 
@@ -84,7 +85,7 @@ namespace CameraLatency::UpdateChain
 
 	bool SiteIsEngines()
 	{
-		return LookHooks::IsEngineBranch("the Poll controls job's tail jump", PollJumpSite(), 0xE9);
+		return RenderGraph::Engine::CodeCheck::IsEngineBranch("CameraLatencyFix", "the Poll controls job's tail jump", PollJumpSite(), 0xE9);
 	}
 
 	void Install()

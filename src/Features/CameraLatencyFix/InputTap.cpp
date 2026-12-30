@@ -1,5 +1,6 @@
 #include "Features/CameraLatencyFix/InputTap.h"
 
+#include "EnginePorts/CodeCheck.h"
 #include "Features/CameraLatencyFix.h"
 #include "Globals.h"
 #include "Input/CursorGate.h"
@@ -110,7 +111,7 @@ namespace CameraLatency::InputTap
 
 	bool SiteIsEngines()
 	{
-		return LookHooks::IsEngineBranch("the mouse poll's device read", MouseReadSite(), 0xE8);
+		return RenderGraph::Engine::CodeCheck::IsEngineBranch("CameraLatencyFix", "the mouse poll's device read", MouseReadSite(), 0xE8);
 	}
 
 	void Install()
