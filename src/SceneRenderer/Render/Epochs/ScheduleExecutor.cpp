@@ -525,15 +525,6 @@ namespace SceneRenderer::Draws
 		return false;
 	}
 
-	bool CpuPipelineSegmentRecords(RenderGraphRuntime::Segment a_segment)
-	{
-		const auto& state = State();
-		for (std::uint32_t e = 0; e < state.epochCount; ++e)
-			if (state.traits[e].segment == a_segment && CpuPipelineRecords(e))
-				return true;
-		return false;
-	}
-
 	std::vector<std::uint32_t> ExtensionEpochs(Api::EpochShape a_shape, Api::ViewSetId a_view)
 	{
 		const auto& state = State();

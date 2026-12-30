@@ -293,7 +293,6 @@ void RenderGraphRuntime::InstallHostCallbacks(std::unique_ptr<Impl>& state)
 	state->host->SetRetiredCallback([self = state.get()](std::uint64_t a_submissions) {
 		self->retiredSubmissions.store(a_submissions, std::memory_order_release);
 		self->AdvanceGpuCompleted();
-		// With CPU pipeline frames, a point retires only once its frames' signals did too.
 		RenderGraph::Frame::Retirement::NoteGraphSubmissionsRetired(a_submissions);
 	});
 	state->host->SetEpochFailedCallback([this](const org::EpochFailure& a_failure) {

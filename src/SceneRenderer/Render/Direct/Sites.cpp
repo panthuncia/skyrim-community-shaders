@@ -36,8 +36,6 @@
 #include <OpenRenderGraph/Host/GpuPoint.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <Render/RenderGraph/RenderGraph.h>
-#include <Render/Runtime/IDescriptorService.h>
-#include <Render/Runtime/ScopedActiveGraphServices.h>
 #include <Resources/Buffers/Buffer.h>
 #include <Tracy/Tracy.hpp>
 #include <rhi.h>
@@ -252,7 +250,6 @@ namespace SceneRenderer::Direct::detail
 		run.site = a_site;
 		run.slot = &a_slot;
 		run.device = S().device;
-		run.frameValue = S().signalled + 1;
 		return run;
 	}
 
@@ -789,7 +786,7 @@ namespace SceneRenderer::Direct::detail
 		const rhi::GlobalBarrier full = rhi::FullMemoryBarrier();
 		a_list.Barriers({ {}, {}, { &full, 1 } });
 		const std::size_t siteIndex = static_cast<std::size_t>(run->site);
-		const std::uint32_t statsSlot = run->slot->ownsEpochs ? SiteStats::Begin(run->device, a_list, siteIndex, run->frameValue) : ~0u;
+		const std::uint32_t statsSlot = run->slot->ownsEpochs ? SiteStats::Begin(run->device, a_list, siteIndex, run->slot) : ~0u;
 		switch (run->site) {
 		case Site::Shadow:
 			RecordShadowSite(a_list, *run);
@@ -827,8 +824,8 @@ namespace SceneRenderer::Direct::detail
 	namespace
 	{
 		/**
-		 * @brief A released slot's frame, destroyed on the pool because BasicRHI, ORG and DCLF deletions take locks. Its signal has completed,
-		 * so nothing reads it. Members are destroyed in reverse order, runs before their views.
+		 * @brief A released slot's frame, destroyed on the pool because BasicRHI, ORG and DCLF deletions take locks. It has retired, so
+		 * nothing reads it. Members are destroyed in reverse order, runs before their views.
 		 */
 		struct ReleasedFrame
 		{
@@ -858,8 +855,8 @@ namespace SceneRenderer::Direct::detail
 	void Release(FrameSlot& a_slot)
 	{
 		DCLF_ZONE("CS.DCLF.Cpu.Release");
-		if (const auto& timeline = S().timeline; timeline && *timeline)
-			SiteStats::Collect((*timeline)->GetCompletedValue());
+		if (a_slot.ownsEpochs)
+			SiteStats::Collect(&a_slot);
 		// Lets go of a late recording that still waits on the frame's views. No cull runs any more.
 		for (auto& view : a_slot.views)
 			view.drawable->Open();
@@ -914,7 +911,6 @@ namespace SceneRenderer::Direct::detail
 		a_slot.siteRuns = {};
 		a_slot.siteEmpty = {};
 		a_slot.waits = 0;
-		a_slot.signal = 0;
 		a_slot.retirePoint = 0;
 		a_slot.retireNoted = false;
 		a_slot.closed = false;
@@ -931,21 +927,6 @@ namespace SceneRenderer::Direct::detail
 			return false;
 		Release(a_slot);
 		return true;
-	}
-
-	/** @brief Render thread. Waits for the slot's last frame on the GPU. */
-	void AwaitSlot(const FrameSlot& a_slot)
-	{
-		auto& s = S();
-		if (!a_slot.signal || !s.timeline || !*s.timeline || (*s.timeline)->GetCompletedValue() >= a_slot.signal)
-			return;
-		DCLF_ZONE("CS.DCLF.Cpu.SlotWait");
-		const auto start = Clock::now();
-		// The slot's buffers are written again next.
-		if ((*s.timeline)->HostWait(a_slot.signal) != rhi::Result::Ok)
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the wait for a CPU pipeline frame on the GPU failed");
-		++s.window.slotWaits;
-		s.window.slotWaitMs += MicrosecondsSince(start) / 1000.0;
 	}
 
 	namespace
@@ -969,7 +950,7 @@ namespace SceneRenderer::Direct::detail
 		}
 
 		/** @brief Render thread. What the slot's frame drew retires with everything submitted so far. */
-		void CloseForwardSlot(FrameSlot& a_slot)
+		void CloseSlot(FrameSlot& a_slot)
 		{
 			a_slot.retirePoint = ::RenderGraph::Frame::Retirement::SubmittedPoint();
 			a_slot.retireNoted = true;
@@ -977,45 +958,27 @@ namespace SceneRenderer::Direct::detail
 				Draws::BindViewBatches(*a_slot.set, a_slot.retirePoint);
 		}
 
-		/** @brief Render thread. Releases the forward slots that are done, without waiting. */
-		void ReleaseForwardSlots()
+		/**
+		 * @brief Render thread. Releases the slots that are done, without waiting. A slot's point is taken after the frame's last submission,
+		 * and the clock passes it once the host has retired every submission up to it on every queue. A pass that records from the slot on
+		 * a worker does so before its epoch is submitted, so then no recording and no GPU work reads the slot. TryRelease checks the pool jobs.
+		 */
+		void ReleaseCompletedSlots()
 		{
-			auto& s = S();
 			const std::uint64_t completed = ::RenderGraph::Frame::Retirement::Clock()->Completed();
-			for (auto& slot : s.forwardSlots)
+			for (auto& slot : S().slots)
 				if (slot->used && slot->retireNoted && completed >= slot->retirePoint)
 					(void)TryRelease(*slot);
 		}
 
-		/** @brief Render thread. The spares' GPU work was done before they became spares. */
-		void ReleaseSpareSlots()
-		{
-			for (auto& slot : S().spareSlots)
-				if (slot->used)
-					(void)TryRelease(*slot);
-		}
-
-		/** @brief Render thread. Reused or new. */
-		std::unique_ptr<FrameSlot>& FreeSpareSlot()
-		{
-			auto& spares = S().spareSlots;
-			for (auto& slot : spares)
-				if (!slot->used)
-					return slot;
-			return spares.emplace_back(NewSlot());
-		}
-
 		/** @brief Render thread. Reused or new, never a wait. */
-		FrameSlot& TakeForwardSlot()
+		FrameSlot& TakeSlot()
 		{
-			auto& s = S();
-			for (auto& slot : s.forwardSlots)
+			auto& slots = S().slots;
+			for (auto& slot : slots)
 				if (!slot->used)
 					return *slot;
-			auto slot = NewSlot();
-			slot->ownsEpochs = false;
-			s.forwardSlots.push_back(std::move(slot));
-			return *s.forwardSlots.back();
+			return *slots.emplace_back(NewSlot());
 		}
 	}
 
@@ -1112,23 +1075,6 @@ namespace SceneRenderer::Direct::detail
 				s.rowsSignature ? s.rowsSignature->GetHandle() : rhi::CommandSignatureHandle{}, instanceWord ? 0u : IndirectDrawPrefix(), resource.GetHandle(), ref,
 				static_cast<std::byte*>(mapped), capacity, &a_slot.drawCursor };
 		}
-	}
-
-	bool EnsureDevice()
-	{
-		auto& s = S();
-		if (s.timeline)
-			return true;
-		auto* host = RenderGraphRuntime::Get().Host();
-		if (!host)
-			return false;
-		s.device = host->Device();
-		auto timeline = std::make_shared<rhi::TimelinePtr>();
-		if (s.device.CreateTimeline(*timeline, 0, "cs.dclf.cpu-frames") != rhi::Result::Ok || !*timeline)
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's frame timeline could not be made");
-		s.timeline = timeline;
-		::RenderGraph::Frame::Retirement::SetCpuFrameTimeline(std::move(timeline));
-		return true;
 	}
 }
 
@@ -1247,94 +1193,31 @@ namespace SceneRenderer::Direct
 			s.window.renderBusyUs += renderUs;
 			s.window.wallUs += wallUs;
 		}
-		{
-			DCLF_ZONE("CS.DCLF.Cpu.FrameStart.PollRetirement");
-			::RenderGraph::Frame::Retirement::Poll();
-		}
-		// Every frame, since one left behind during CPU frames would hold the tables and their retirement node.
-		{
-			DCLF_ZONE("CS.DCLF.Cpu.FrameStart.ForwardSlots");
-			if (s.current && !s.current->ownsEpochs) {
-				CloseForwardSlot(*s.current);
-				s.current = nullptr;
-			}
-			ReleaseForwardSlots();
-		}
+		// A frame that did not reach EndFrame.
+		if (auto* left = std::exchange(s.current, nullptr))
+			CloseSlot(*left);
+		ReleaseCompletedSlots();
 		auto* host = RenderGraphRuntime::Get().Host();
-		bool cpu = false;
-		{
-			DCLF_ZONE("CS.DCLF.Cpu.FrameStart.EnsureDevice");
-			cpu = CpuFrame() && host && EnsureDevice();
+		const bool cpu = host && CpuFrame();
+		s.wasCpu = cpu;
+		if (!cpu && (!host || !a_set || !a_set->forwardOnly))
+			a_set = nullptr;
+		if (cpu || a_set) {
+			s.device = host->Device();
+			auto& slot = TakeSlot();
+			slot.used = true;
+			slot.ownsEpochs = cpu;
+			slot.set = a_set;
+			slot.sceneFrame = Scene::FrameView::Get().SceneStep();
+			slot.colourGate.store(2, std::memory_order_relaxed);
+			if (cpu)
+				EnsureDrawBuffer(slot);
+			s.current = &slot;
 		}
-		if (!cpu) {
-			// After CPU frames, the retirement points and latch regions are the host's own again.
-			if (std::exchange(s.wasCpu, false))
-				::RenderGraph::Frame::Retirement::NoteCpuFrameOpened(s.signalled);
-			{
-				DCLF_ZONE("CS.DCLF.Cpu.FrameStart.ReleaseCompleted");
-				ReleaseCompletedSlots();
-			}
-			std::shared_ptr<const ViewBatchSet> forward;
-			if (host && EnsureDevice() && a_set && a_set->forwardOnly) {
-				forward = std::move(a_set);
-				auto& slot = TakeForwardSlot();
-				slot.used = true;
-				slot.set = forward;
-				slot.sceneFrame = Scene::FrameView::Get().SceneStep();
-				s.current = &slot;
-			}
-			{
-				DCLF_ZONE("CS.DCLF.Cpu.FrameStart.SetViewBatches");
-				FrameValues::Get().SetViewBatches(forward, forward ? NewForwardRows(*s.current) : nullptr);
-			}
-			{
-				DCLF_ZONE("CS.DCLF.Cpu.FrameStart.PublishViewBatches");
-				Draws::PublishViewBatches(forward.get());
-			}
-			{
-				DCLF_ZONE("CS.DCLF.Cpu.FrameStart.KickCpuFrameState");
-				KickCpuFrameState(std::move(forward), true);
-			}
-			return;
-		}
-		s.wasCpu = true;
-		// What this frame binds retires after its own signal. A frame whose signal was not queued leaves the value to the next.
-		::RenderGraph::Frame::Retirement::NoteCpuFrameOpened(s.signalled + 1);
-		// Reusing a slot waits for its last frame's signal.
-		const std::uint32_t slots = host->FramesInFlight();
-		while (s.slots.size() < slots)
-			s.slots.push_back(NewSlot());
-		ReleaseSpareSlots();
-		auto& oldest = s.slots[s.frames++ % slots];
-		AwaitSlot(*oldest);
-		// Culls no recording took may still run. They keep their slot, and this frame gets another.
-		if (oldest->used && !TryRelease(*oldest))
-			std::swap(oldest, FreeSpareSlot());
-		auto& slot = *oldest;
-		EnsureDrawBuffer(slot);
-		slot.used = true;
-		slot.set = a_set;
-		slot.sceneFrame = Scene::FrameView::Get().SceneStep();
-		slot.colourGate.store(2, std::memory_order_relaxed);
-		s.signalQueuedFor = nullptr;
-		s.current = &slot;
-		// Latch regions go in an external run, retired after this frame's signal.
-		(void)host->BeginExternalRun(s.timeline, s.signalled + 1);
 		// These must run in this order, before FrameValues::Kick.
-		FrameValues::Get().SetViewBatches(a_set, NewForwardRows(slot));
+		FrameValues::Get().SetViewBatches(a_set, s.current ? NewForwardRows(*s.current) : nullptr);
 		Draws::PublishViewBatches(a_set.get());
-		KickCpuFrameState(std::move(a_set));
-	}
-
-	void ReleaseCompletedSlots()
-	{
-		auto& s = S();
-		const std::uint64_t completed = s.timeline && *s.timeline ? (*s.timeline)->GetCompletedValue() : ~std::uint64_t{ 0 };
-		for (auto& slot : s.slots)
-			if (slot->used && slot.get() != s.current && slot->signal <= completed)
-				(void)TryRelease(*slot);
-		ReleaseSpareSlots();
-		ReleaseForwardSlots();
+		KickCpuFrameState(std::move(a_set), !cpu);
 	}
 
 	const ViewBatchSet* FrameBatches()
@@ -1343,106 +1226,37 @@ namespace SceneRenderer::Direct
 		return slot && slot->ownsEpochs ? slot->set.get() : nullptr;
 	}
 
-	void QueueFrameSignal()
-	{
-		auto& s = S();
-		auto* slot = s.current;
-		if (!slot || !slot->ownsEpochs || std::exchange(s.signalQueuedFor, slot) == slot)
-			return;
-		// Before Present, in a list of its own after the site epochs. Queued later it would ride the next frame's list, and a wait for it
-		// would also wait for that frame's work.
-		const std::uint64_t value = s.signalled + 1;
-		const rhi::TimelinePoint signal{ (*s.timeline)->GetHandle(), value };
-		if (!RenderGraphRuntime::Get().EmitCommands(nullptr, nullptr, nullptr, 0, &signal, 1, "DCLF CPU frame"))
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's frame signal could not be emitted");
-		s.signalled = value;
-		slot->signal = value;
-		::RenderGraph::Frame::Retirement::NoteCpuFrameSignalled(value);
-	}
-
 	void EndFrame()
 	{
 		DCLF_ZONE("CS.DCLF.Cpu.EndFrame");
 		auto& s = S();
-		QueueFrameSignal();
-		s.signalQueuedFor = nullptr;
-		auto* slot = std::exchange(s.current, nullptr);
-		if (!slot) {
-			// A frame without DCLF's work, such as the main menu's. The world's last slots would keep their scene until the next frame start,
-			// so the finished ones are let go here.
-			ReleaseCompletedSlots();
-			s.lastDrawn = {};
-			return;
-		}
-		if (!slot->ownsEpochs) {
-			CloseForwardSlot(*slot);
+		if (auto* slot = std::exchange(s.current, nullptr)) {
+			CloseSlot(*slot);
 			++s.window.frames;
 			return;
 		}
-		if (slot->set)
-			Draws::BindViewBatches(*slot->set, ::RenderGraph::Frame::Retirement::SubmittedPoint());
-		if (auto* host = RenderGraphRuntime::Get().Host())
-			host->EndExternalRun();
-		++s.window.frames;
-	}
-
-	namespace
-	{
-		/** @brief A CPU frame's site epoch, whose late pass records the run's draws on this thread. ORG holds a_owner until it retires. */
-		bool ExecuteInlineEpoch(RenderGraphRuntime::Segment a_segment, const std::function<void()>& a_body, std::shared_ptr<const void> a_owner)
-		{
-			auto& s = S();
-			bool executed = true;
-			if (Draws::CpuPipelineSegmentRecords(a_segment)) {
-				executed = RenderGraphRuntime::Get().ExecuteEpoch(a_segment, [&](org::RenderGraph&) {
-					a_body();
-					AdoptSiteRun(); }, std::move(a_owner));
-			} else {
-				// Nothing to submit and no late pass.
-				auto* graph = RenderGraphRuntime::Get().Host()->Graph();
-				org::runtime::ScopedActiveGraphServices services(graph->GetUploadService(), graph->GetDescriptorService());
-				a_body();
-				s.current->holds.push_back(std::move(a_owner));
-			}
-			// A submitted run's late pass may still read it.
-			if (auto* run = std::exchange(s.pending, nullptr); run && !executed)
-				std::atomic_ref<bool>(run->valid).store(false, std::memory_order_release);
-			return executed;
-		}
-
-		/** @brief a_submitted: whether ORG submitted the epoch, which a run emitted unexecuted is not. */
-		bool ExecuteEpochOnce(RenderGraphRuntime::Segment a_segment, const std::function<void()>& a_body, std::shared_ptr<const void> a_owner, bool& a_submitted)
-		{
-			auto& s = S();
-			a_submitted = false;
-			if (!CpuFrame() || !s.current || !s.current->ownsEpochs) {
-				a_submitted = RenderGraphRuntime::Get().ExecuteEpoch(a_segment, [&](org::RenderGraph&) {
-				a_body();
-				AdoptSiteRun(); }, std::move(a_owner));
-				return a_submitted;
-			}
-			s.pending = nullptr;
-			auto* host = RenderGraphRuntime::Get().Host();
-			if (!host || !host->Graph())
-				return false;
-			// The colour commit writes the main latch in its own external run, since the depth site's readers keep the depth commit's.
-			if (a_segment == RenderGraphRuntime::Segment::MainOpaque)
-				(void)host->BeginExternalRun(S().timeline, S().signalled + 1);
-			a_submitted = ExecuteInlineEpoch(a_segment, a_body, std::move(a_owner));
-			return a_submitted;
-		}
+		// A frame without DCLF's work, such as the main menu's. The world's last slots would keep their scene until the next frame start,
+		// so the finished ones are let go here.
+		ReleaseCompletedSlots();
+		s.lastDrawn = {};
 	}
 
 	bool ExecuteEpoch(RenderGraphRuntime::Segment a_segment, const std::function<void()>& a_body, std::shared_ptr<const void> a_owner)
 	{
+		auto& s = S();
 		auto& values = FrameValues::Get();
 		const bool scatterTakenBefore = values.ScatterTaken();
-		bool submitted = false;
-		const bool result = ExecuteEpochOnce(a_segment, a_body, std::move(a_owner), submitted);
+		s.pending = nullptr;
+		const bool submitted = RenderGraphRuntime::Get().ExecuteEpoch(a_segment, [&](org::RenderGraph&) {
+			a_body();
+			AdoptSiteRun(); }, std::move(a_owner));
+		// A submitted run's late pass may still read it.
+		if (auto* run = std::exchange(s.pending, nullptr); run && !submitted)
+			std::atomic_ref<bool>(run->valid).store(false, std::memory_order_release);
 		// An unsubmitted epoch never ran the scatter it took. A later epoch of the frame takes it.
 		if (!submitted && !scatterTakenBefore)
 			values.ReturnScatter();
-		return result;
+		return submitted;
 	}
 
 	namespace
@@ -1719,10 +1533,9 @@ namespace SceneRenderer::Direct
 		{
 			Snapshot::Holders::Count count;
 			const auto& s = S();
-			for (const auto* slots : { &s.slots, &s.spareSlots, &s.forwardSlots })
-				for (const auto& slot : *slots)
-					if (slot->used && slot->set)
-						count.oldest = count.items++ ? std::min<std::uint64_t>(count.oldest, slot->sceneFrame) : slot->sceneFrame;
+			for (const auto& slot : s.slots)
+				if (slot->used && slot->set)
+					count.oldest = count.items++ ? std::min<std::uint64_t>(count.oldest, slot->sceneFrame) : slot->sceneFrame;
 			return count;
 		}
 

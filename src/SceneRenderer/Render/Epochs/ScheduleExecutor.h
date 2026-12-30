@@ -59,6 +59,4 @@ namespace SceneRenderer::Draws
 	std::vector<std::uint32_t> ExtensionEpochs(Api::EpochShape a_shape, Api::ViewSetId a_view = {});
 	/** @brief Any thread, after InstallFeatures. Whether a_epoch has CPU pipeline passes, which its site then executes. */
 	bool CpuPipelineRecords(std::uint32_t a_epoch);
-	/** @brief Any thread, after InstallFeatures. */
-	bool CpuPipelineSegmentRecords(RenderGraphRuntime::Segment a_segment);
 }

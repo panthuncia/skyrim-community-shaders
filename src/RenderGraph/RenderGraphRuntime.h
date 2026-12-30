@@ -196,10 +196,6 @@ public:
 	/** @brief Fails for mappable buffers. Keep the D3D11 object referenced while using it. */
 	bool DescribeResource(IUnknown* a_object, NativeResourceInfo& a_info);
 
-	/** @brief Render thread. Submits commands outside the epochs, after those so far and between full barriers. Epoch work belongs in a pass. */
-	bool EmitCommands(void (*a_record)(void* a_user, rhi::CommandList& a_commands), void* a_user, const rhi::TimelinePoint* a_waits,
-		std::uint32_t a_waitCount, const rhi::TimelinePoint* a_signals, std::uint32_t a_signalCount, const char* a_label);
-
 	/** @brief Null without DXC in CS's runtime folder. */
 	org::services::ShaderCompiler* ShaderCompiler();
 

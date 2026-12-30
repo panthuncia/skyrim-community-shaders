@@ -92,8 +92,6 @@ struct DrawcallLimitFix : Feature
 	virtual bool IsAlwaysEnabled() const override { return true; }
 	virtual BootToggleLock GetBootToggleLock() const override;
 	virtual void Reset() override;
-	/** @brief The Present hook, before the present. */
-	void BeforePresent();
 	virtual void Prepass() override;
 	virtual void EarlyPrepass() override;
 	virtual void DrawSettings() override;

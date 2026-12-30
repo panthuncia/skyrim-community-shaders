@@ -16,7 +16,6 @@ namespace SceneRenderer::Direct::SiteStats
 		constexpr std::uint32_t kSlots = 4096;
 		constexpr std::size_t kSites = 5;
 		constexpr std::uint32_t kLogFrames = 300;
-		constexpr std::uint32_t kGiveUpFrames = 32;
 		constexpr std::array<const char*, kSites> kSiteNames{ "shadow", "depth", "colour", "forward", "first person" };
 		// Input vertices, input primitives, vertex shader invocations, fragment shader invocations.
 		constexpr std::size_t kValues = 4;
@@ -29,8 +28,7 @@ namespace SceneRenderer::Direct::SiteStats
 		{
 			std::uint32_t slot;
 			std::size_t site;
-			std::uint64_t frameValue;  // the CPU-frame timeline value that covers it
-			std::uint64_t frame;       // Collect's count when it began
+			const void* frame;
 		};
 
 		struct State
@@ -44,11 +42,9 @@ namespace SceneRenderer::Direct::SiteStats
 			std::mutex mutex;
 			std::uint32_t next = 0;
 			std::vector<Pending> pending;
-			std::uint64_t frame = 0;
 			std::uint32_t frames = 0;
 			std::array<std::array<double, kValues>, kSites> sums{};
 			std::array<std::uint32_t, kSites> queries{};
-			std::uint64_t dropped = 0;
 		};
 
 		State& S()
@@ -97,7 +93,7 @@ namespace SceneRenderer::Direct::SiteStats
 		return enabled;
 	}
 
-	std::uint32_t Begin(rhi::Device a_device, rhi::CommandList& a_list, std::size_t a_site, std::uint64_t a_frameValue)
+	std::uint32_t Begin(rhi::Device a_device, rhi::CommandList& a_list, std::size_t a_site, const void* a_frame)
 	{
 		if (!Enabled() || a_site >= kSites)
 			return ~0u;
@@ -109,7 +105,7 @@ namespace SceneRenderer::Direct::SiteStats
 		{
 			std::lock_guard lock(s.mutex);
 			slot = s.next++ % kSlots;
-			s.pending.push_back({ slot, a_site, a_frameValue, s.frame });
+			s.pending.push_back({ slot, a_site, a_frame });
 		}
 		a_list.ResetQueries(s.pool->GetHandle(), slot, 1);
 		a_list.BeginQuery(s.pool->GetHandle(), slot);
@@ -125,7 +121,7 @@ namespace SceneRenderer::Direct::SiteStats
 		a_list.ResolveQueryData(s.pool->GetHandle(), a_slot, 1, s.readback->GetHandle(), std::uint64_t(s.stride) * a_slot);
 	}
 
-	void Collect(std::uint64_t a_completed)
+	void Collect(const void* a_frame)
 	{
 		if (!Enabled())
 			return;
@@ -133,27 +129,13 @@ namespace SceneRenderer::Direct::SiteStats
 		if (!s.ready)
 			return;
 		std::lock_guard lock(s.mutex);
-		++s.frame;
-		std::vector<Pending> waiting;
 		void* mapped = nullptr;
-		bool mapFailed = false;
-		for (const auto& entry : s.pending) {
-			// Keep it until its frame is done, unless its signal was never queued.
-			if (entry.frameValue > a_completed || mapFailed) {
-				if (s.frame - entry.frame < kGiveUpFrames)
-					waiting.push_back(entry);
-				else
-					++s.dropped;
-				continue;
-			}
-			if (!mapped) {
-				s.readback->Map(&mapped, 0, std::uint64_t(s.stride) * kSlots);
-				if (!mapped) {
-					mapFailed = true;
-					waiting.push_back(entry);
-					continue;
-				}
-			}
+		s.readback->Map(&mapped, 0, std::uint64_t(s.stride) * kSlots);
+		std::erase_if(s.pending, [&](const Pending& entry) {
+			if (entry.frame != a_frame)
+				return false;
+			if (!mapped)
+				return true;
 			const auto* result = static_cast<const std::byte*>(mapped) + std::uint64_t(s.stride) * entry.slot;
 			for (std::size_t v = 0; v < kValues; ++v) {
 				if (s.offsets[v] == ~0u)
@@ -163,10 +145,10 @@ namespace SceneRenderer::Direct::SiteStats
 				s.sums[entry.site][v] += static_cast<double>(value);
 			}
 			++s.queries[entry.site];
-		}
+			return true;
+		});
 		if (mapped)
 			s.readback->Unmap(0, 0);
-		s.pending.swap(waiting);
 		if (++s.frames < kLogFrames)
 			return;
 		for (std::size_t site = 0; site < kSites; ++site) {
@@ -174,12 +156,11 @@ namespace SceneRenderer::Direct::SiteStats
 				continue;
 			const auto& v = s.sums[site];
 			const double f = s.frames;
-			logger::info("[DCLF] site stats {}: {:.2f} queries, IA vertices {:.0f}, IA prims {:.0f}, VS {:.0f}, PS {:.0f} (per frame, {} frames, {} dropped)",
-				kSiteNames[site], s.queries[site] / f, v[0] / f, v[1] / f, v[2] / f, v[3] / f, s.frames, s.dropped);
+			logger::info("[DCLF] site stats {}: {:.2f} queries, IA vertices {:.0f}, IA prims {:.0f}, VS {:.0f}, PS {:.0f} (per frame, {} frames)",
+				kSiteNames[site], s.queries[site] / f, v[0] / f, v[1] / f, v[2] / f, v[3] / f, s.frames);
 		}
 		s.sums = {};
 		s.queries = {};
 		s.frames = 0;
-		s.dropped = 0;
 	}
 }
