@@ -34,6 +34,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace SceneRenderer::LoadHold
 {
@@ -89,6 +90,39 @@ namespace SceneRenderer::LoadHold
 		};
 		org::async::PublishedValue<const Start> started;
 		Start newest;  // game side
+
+		// Game side: the menus that were open as the hold's load or camera cut began. Compared, never read, since a closed menu is freed.
+		std::vector<const RE::IMenu*> menusBefore;
+		// The hold that covers a menu which waits for the player, by its serial.
+		std::atomic<std::uint32_t> coversMenu{ 0 };
+
+		void NoteMenusBefore()
+		{
+			menusBefore.clear();
+			if (auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton()))
+				for (const auto& menu : ui->menuStack)
+					menusBefore.push_back(menu.get());
+		}
+
+		/**
+		 * @brief Main thread. Whether a menu that opened since the load waits for the player where only the hold hides it: below the kept loading menu,
+		 * or anywhere while the presents are held. The game does not go on until the player has answered it.
+		 */
+		bool CoversWaitingMenu(const Now& a_now)
+		{
+			using Flag = RE::UI_MENU_FLAGS;
+			auto* ui = CS_ENGINE_READ(UI, RE::UI::GetSingleton());
+			if (!ui)
+				return false;
+			return std::ranges::any_of(ui->menuStack, [&](const auto& a_menu) {
+				// The HUD, the fader, the console and the loading menu are always loaded, and none of them asks the player anything.
+				if (!a_menu || a_menu->menuFlags.any(Flag::kAlwaysOpen))
+					return false;
+				const bool hidden = !a_now.menu || a_menu->depthPriority.get() < RE::UI_DEPTH_PRIORITY::kLoadingMenu;
+				const bool waits = a_menu->menuFlags.any(Flag::kPausesGame, Flag::kUsesMenuContext) || a_menu->inputContext.get() == RE::IMenu::Context::kMenuMode;
+				return hidden && waits && !std::ranges::contains(menusBefore, a_menu.get());
+			});
+		}
 
 		// Noted by the frame's draws until the frame end takes them. heldViews is by View.
 		std::array<std::atomic<std::uint32_t>, 3> heldViews{};
@@ -211,6 +245,8 @@ namespace SceneRenderer::LoadHold
 		/** @brief Main thread. Ends a running hold, since the new load posts its own close. */
 		void OnLoadBegin()
 		{
+			// The engine has just closed the menus, so what is still open is on its way out.
+			NoteMenusBefore();
 			// The new load shows the Mist Menu again.
 			mistEndKept.store(MistEnd::None, std::memory_order_relaxed);
 			const Now none{ .serial = Current().serial + 1 };
@@ -401,6 +437,7 @@ namespace SceneRenderer::LoadHold
 		{
 			const auto now = Current().state;
 			if ((now == HoldState::Idle || now == HoldState::Releasing) && !Scene::FrameView::Get().NotDrawingYet() && Scene::FrameView::LoadPhaseIn(a_frame) == Scene::LoadPhase::None) {
+				NoteMenusBefore();
 				StartHold({ .since = std::chrono::steady_clock::now(), .loadEpoch = a_frame ? a_frame->loadEpoch : Snapshot::LoadEpoch(), .firstSequence = SceneCapture::NextSequence(), .reentry = a_why },
 					HoldState::Holding, false);
 				logger::info("[DCLF] load hold: started (a re-entry: {}): the presents held, the last frame stays on screen", a_why);
@@ -515,6 +552,8 @@ namespace SceneRenderer::LoadHold
 			Testing::Holds::Set("dclf:load-hold-world", true);
 			logger::info("[DCLF] load hold: the world's first frame under the kept loading menu, {:.0f} ms after the load's end", MillisecondsSince(newest.since));
 		}
+		if (const Now now = Current(); now.state == HoldState::Holding && CoversWaitingMenu(now))
+			coversMenu.store(now.serial, std::memory_order_release);
 	}
 
 	namespace
@@ -605,6 +644,11 @@ namespace SceneRenderer::LoadHold
 		// A snapshot from before the load does not show its menu yet.
 		if (now.menu && !MenuOpenInFrame() && Snapshot::Current() && Snapshot::Current()->loadEpoch == hold.begun.loadEpoch) {
 			Release(now, "the loading menu closed by itself", true);
+			return;
+		}
+		// The player cannot see the menu, and the hold may last for as long as shaders build.
+		if (coversMenu.load(std::memory_order_acquire) == now.serial) {
+			Release(now, "a menu under it waits for the player", true);
 			return;
 		}
 		// The world is in the set, so nothing is left to wait for.
