@@ -632,13 +632,6 @@ V HSMain(InputPatch<V, 3> p, uint i : SV_OutputControlPointID) { return p[i]; }
 			Expect(onOverlay.blend.get() == a_objects.blend.get(), "OMGetBlendState", "a blend set on the overlay reads back as another one");
 			Context("ClearState");
 			ExpectSame(initial, Save(), "after ClearState");
-
-			// The engine's binds are its own: CS's call reads them, not the plugin's.
-			Context("IASetPrimitiveTopology", D3D11_PRIMITIVE_TOPOLOGY_LINELIST_ADJ);
-			D3D11_PRIMITIVE_TOPOLOGY engine{};
-			Tripwire::EngineContext()->IAGetPrimitiveTopology(&engine);
-			Expect(engine != D3D11_PRIMITIVE_TOPOLOGY_LINELIST_ADJ, "IASetPrimitiveTopology", "a plugin's bind reached the engine's state");
-			Context("ClearState");
 		}
 
 		void CheckInterfaces()

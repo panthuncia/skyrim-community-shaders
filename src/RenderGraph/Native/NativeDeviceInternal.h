@@ -25,7 +25,6 @@
 #include "Globals.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BuildManager.h"
-#include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/DxgiFormats.h"
 #include "RenderGraph/ExternalWork.h"
 #include "RenderGraph/Fatal.h"
@@ -91,9 +90,6 @@ namespace RenderGraph::Engine::Native
 			uint64_t offset = 0;
 			uint32_t rowPitch = 0;
 			uint32_t depthPitch = 0;
-			// Depth-stencil staging keeps the GPU's separate planes at these offsets. The CPU sees D3D11's interleaved texels at offset.
-			uint64_t depthOffset = 0, stencilOffset = 0;
-			uint32_t depthRowPitch = 0, stencilRowPitch = 0;
 		};
 
 		/** @brief A texture's shape. Rows and row bytes count blocks for compressed formats. */
@@ -124,8 +120,8 @@ namespace RenderGraph::Engine::Native
 			enum class Kind : uint8_t
 			{
 				Buffer,
-				Image,    // DEFAULT, IMMUTABLE or DYNAMIC
-				Staging,  // a buffer laid out by subresource
+				Image,    // DEFAULT or IMMUTABLE
+				Staging,  // STAGING or DYNAMIC, a buffer laid out by subresource
 				Shell,    // no storage, read through its window
 			};
 			/** @brief Who keeps an image's state: the importing graph, ORG, or nobody (made with contents, only read, always in shader-read). */
@@ -136,7 +132,8 @@ namespace RenderGraph::Engine::Native
 				Exempt,
 			};
 			Kind kind = Kind::Buffer;
-			Ownership ownership = Ownership::Host;
+			// Other threads act on Tracked through graphOwned, so graphOwned is set first and stays.
+			std::atomic<Ownership> ownership{ Ownership::Host };
 			// Before resource, so that the import below is destroyed first.
 			std::shared_ptr<org::PixelBuffer> graphOwned;
 			rhi::ResourcePtr resource;
@@ -158,15 +155,8 @@ namespace RenderGraph::Engine::Native
 			NativeImageInfo image{};
 			Shape shape;
 			std::vector<SubresourceLayout> layout;
-			// A DYNAMIC texture's CPU side. Map writes it and Unmap copies it into the image.
-			std::shared_ptr<NativeResource> upload;
 			// Map waits only for the last immediate work that used this resource.
 			std::atomic<uint64_t> lastUse{ 0 };
-			// A GPU copy wrote the depth-stencil planes since Map last rebuilt the CPU texels.
-			std::atomic<bool> planesNewer{ false };
-			bool planeFloat = false;
-			// A UAV twin that GenerateMips builds the chain in, made on first use.
-			std::shared_ptr<NativeResource> mipScratch;
 			std::mutex windowLock;
 			winrt::com_ptr<ID3D11ShaderResourceView> window;
 			winrt::com_ptr<ID3D11ShaderResourceView> Window()
@@ -307,13 +297,6 @@ namespace RenderGraph::Engine::Native
 					if (used)
 						used->lastUse.store(value, std::memory_order_release);
 				return value;
-			}
-
-			/** @brief Work that records its own barriers and touches no graph-tracked image. */
-			uint64_t RunUntracked(const std::string& a_label, const std::function<void(rhi::CommandList&, const Descriptors&)>& a_record,
-				std::vector<std::shared_ptr<const void>> a_keep, std::span<NativeResource* const> a_used)
-			{
-				return Run(a_label, { .untracked = a_used, .used = a_used }, a_record, std::move(a_keep));
 			}
 
 			bool Done(uint64_t a_value) { return !a_value || timeline->GetCompletedValue() >= a_value; }
@@ -458,7 +441,6 @@ namespace RenderGraph::Engine::Native
 
 		void LogOnce(std::atomic<bool>& a_logged, std::string_view a_name, std::string_view a_why);
 		DXGI_FORMAT ResolveTypeless(DXGI_FORMAT a_format, UINT a_bindFlags);
-		uint32_t StencilTexelBytes(const Shape& a_shape);
 
 		struct TextureRequest : ::RenderGraph::TextureShape
 		{
@@ -506,8 +488,6 @@ namespace RenderGraph::Engine::Native
 			rhi::Queue graphics;
 			Immediate immediate;
 			Creations creations;
-			// GenerateMips' programs for 2D, and for arrays and cubes.
-			std::shared_ptr<const ComputeProgram> mips2D, mipsArray;
 			// Made with the device for the external client. RenderGraphRuntime::Initialize takes it.
 			std::shared_ptr<org::Runtime> graphRuntime;
 
@@ -621,17 +601,14 @@ namespace RenderGraph::Engine::Native
 			std::shared_ptr<NativeResource> MakeGraphOwned(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format, rhi::Format a_viewFormat,
 				const rhi::FormatSupport& a_support, bool a_typelessDepth);
 
-			/** @brief A DYNAMIC texture's upload side. Nothing for the others. */
-			HRESULT MakeUploadSide(NativeResource& a_record, const TextureRequest& a_request);
-
 			/** @brief Fills the shape and the description that importers read. a_resting is the layout the image rests in. */
 			static bool FillImage(NativeResource& a_record, const rhi::Resource& a_resource, const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format,
 				const rhi::FormatSupport& a_support, VkImageLayout a_resting);
 
 			static Shape ShapeOf(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format);
 
-			/** @brief A STAGING texture or DYNAMIC upload side, as a buffer with 512-byte subresource offsets and 256-byte rows. */
-			HRESULT MakeStaging(const TextureRequest& a_request, bool a_upload, std::shared_ptr<NativeResource>& a_out);
+			/** @brief A STAGING or DYNAMIC texture, as a buffer with 512-byte subresource offsets and 256-byte rows. */
+			HRESULT MakeStaging(const TextureRequest& a_request, std::shared_ptr<NativeResource>& a_out);
 
 			static void WriteSubresource(std::byte* a_base, const SubresourceLayout& a_entry, const Shape& a_shape, uint32_t a_mip, const D3D11_SUBRESOURCE_DATA& a_data);
 
@@ -647,14 +624,6 @@ namespace RenderGraph::Engine::Native
 			bool MakePlacedImage(NativeResource& a_record, const rhi::ResourceDesc& a_desc);
 
 			static bool DescribeBuffer(NativeResource& a_record, const rhi::Resource& a_buffer);
-
-			void LoadMipPrograms();
-
-			/** @brief GenerateMips' UAV scratch texture, resting in Common. Null when it cannot be made. */
-			std::shared_ptr<NativeResource> MakeMipScratch(const NativeResource& a_image, rhi::Format a_format);
-
-			/** @brief A device buffer for one copy. */
-			std::shared_ptr<NativeResource> MakeBounce(uint64_t a_size);
 
 			/** @brief An upload buffer for one operation. */
 			std::shared_ptr<NativeResource> MakeUpload(uint64_t a_size);
@@ -786,14 +755,6 @@ namespace RenderGraph::Engine::Native
 		// Set once stage 3 made the device, never cleared.
 		extern NativeState* g_device;
 
-		/** @brief The records WrapGraphTexture made. FollowRelocations points those of moved textures at their new images. */
-		struct GraphTextureRecords
-		{
-			std::mutex lock;
-			std::vector<std::weak_ptr<NativeResource>> records;
-		};
-
-		GraphTextureRecords& GraphTextures();
 		bool FollowMovedImage(NativeResource& a_record, std::vector<std::pair<std::uint64_t, std::uint64_t>>* a_rekeys = nullptr);
 
 		HRESULT CreateTexture1D(const D3D11_TEXTURE1D_DESC& a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Texture1D** a_out);
@@ -808,15 +769,10 @@ namespace RenderGraph::Engine::Native
 		/** @brief The record behind a streamed texture's current window, or null. */
 		std::shared_ptr<NativeResource> WindowOf(NativeResource& a_shell);
 		HRESULT ContextMap(ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out);
-		void ContextUnmap(ID3D11Resource* a_resource, UINT a_subresource);
+		void ContextUnmap(ID3D11Resource* a_resource, UINT);
 		void ContextUpdateSubresource(ID3D11Resource* a_resource, UINT a_subresource, const D3D11_BOX* a_box, const void* a_data, UINT a_rowPitch, UINT a_depthPitch);
-		void ContextCopySubresourceRegion(ID3D11Resource* a_destination, UINT a_destinationSub, UINT a_x, UINT a_y, UINT a_z, ID3D11Resource* a_source,
-			UINT a_sourceSub, const D3D11_BOX* a_box);
 		void ContextCopyResource(ID3D11Resource* a_destination, ID3D11Resource* a_source);
-		void ContextGenerateMips(ID3D11ShaderResourceView* a_view);
 		void ContextClearRenderTargetView(ID3D11RenderTargetView* a_view, const FLOAT a_color[4]);
-		void ContextClearUnorderedAccessViewUint(ID3D11UnorderedAccessView* a_view, const UINT a_values[4]);
-		void ContextClearUnorderedAccessViewFloat(ID3D11UnorderedAccessView* a_view, const FLOAT a_values[4]);
 		void ContextClearDepthStencilView(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil);
 		void ContextEnd(ID3D11Asynchronous*);
 		HRESULT ContextGetData(ID3D11Asynchronous* a_query, void* a_data, UINT a_size, UINT);

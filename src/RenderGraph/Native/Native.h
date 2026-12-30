@@ -106,9 +106,6 @@ namespace RenderGraph::Engine::Native
 	/** @brief Resizes the swap chain on the submission thread, after the presents queued so far. Render owner. Fatal on failure. */
 	void ResizeSwapChain(std::uint32_t a_width, std::uint32_t a_height);
 
-	/** @brief Loads GenerateMips' compute programs. Engine mip builds do nothing before this. */
-	void OnShaderCompilerReady();
-
 	/** @brief The Vulkan or D3D12 resource behind a buffer, texture or view the native device made. */
 	bool DescribeResource(const IUnknown* a_object, NativeResourceInfo& a_info);
 
@@ -129,7 +126,7 @@ namespace RenderGraph::Engine::Native
 	/** @brief An exempt texture as a read-only graph resource whose view has a_srvFormat (UNKNOWN: any). Null for other textures. Any thread. */
 	std::shared_ptr<org::ExternalTextureResource> ImmutableTextureOf(const IUnknown* a_texture, DXGI_FORMAT a_srvFormat);
 
-	/** @brief The graph resource of an exempt texture that the context wrote later. Null for any other. Any thread. */
+	/** @brief The graph resource of an exempt texture that the context wrote later. Null for any other, and until its first contents are in. Any thread. */
 	std::shared_ptr<org::ExternalTextureResource> PromotedTextureOf(const IUnknown* a_object);
 
 	/** @brief False for exempt textures, promoted or not. Any thread. */

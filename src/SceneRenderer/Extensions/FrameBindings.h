@@ -158,8 +158,7 @@ namespace SceneRenderer::Extensions
 
 	// Whether a feature registered a frame texture, frame graph buffers or frame data at a_register, or it is the character light's.
 	bool FrameRegisterProvided(std::uint32_t a_register);
-	// Render thread. Stops the game: a_reader reads a_register and nothing registers it. The message names what the D3D11 context holds
-	// there, which is the resource to register.
+	// Render thread. Stops the game: a_reader reads a_register and nothing registers it.
 	[[noreturn]] void UnprovidedFrameRegister(std::string_view a_reader, std::uint32_t a_register);
 	// A view's shape and its resource's debug name, for a message.
 	std::string DescribeView(ID3D11ShaderResourceView* a_view);

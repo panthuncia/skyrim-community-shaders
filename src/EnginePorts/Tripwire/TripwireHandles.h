@@ -586,7 +586,7 @@ namespace RenderGraph::Engine::Tripwire
 		winrt::com_ptr<ID3D11DeviceContext> immediate;
 	};
 
-	/** @brief It keeps the engine's binds and answers its getters, and drops draws and dispatches. */
+	/** @brief It drops the engine's binds, draws and dispatches. A plugin's go to the side device. */
 	class DeviceContextHandle final : public Handle<DeviceContextHandle, ID3D11DeviceContextTrips, Kind::DeviceContext>
 	{
 	public:
@@ -694,71 +694,6 @@ namespace RenderGraph::Engine::Tripwire
 		/** @brief The paired device without a reference, since it holds this context. Cleared by its destructor. */
 		std::atomic<ID3D11Device*> device{ nullptr };
 
-		/** @brief What the engine bound, for readers that ask the context. */
-		struct BoundState
-		{
-			struct Stage
-			{
-				std::array<winrt::com_ptr<ID3D11ShaderResourceView>, D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT> srvs;
-				std::array<winrt::com_ptr<ID3D11Buffer>, D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT> cbs;
-				std::array<winrt::com_ptr<ID3D11SamplerState>, D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT> samplers;
-			};
-			Stage vs, ps, cs;
-			winrt::com_ptr<ID3D11VertexShader> vsShader;
-			winrt::com_ptr<ID3D11PixelShader> psShader;
-			winrt::com_ptr<ID3D11ComputeShader> csShader;
-			winrt::com_ptr<ID3D11GeometryShader> gsShader;
-			winrt::com_ptr<ID3D11HullShader> hsShader;
-			winrt::com_ptr<ID3D11DomainShader> dsShader;
-			std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, D3D11_1_UAV_SLOT_COUNT> csUavs;
-			std::array<winrt::com_ptr<ID3D11RenderTargetView>, D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT> rtvs;
-			winrt::com_ptr<ID3D11DepthStencilView> dsv;
-			winrt::com_ptr<ID3D11BlendState> blend;
-			std::array<FLOAT, 4> blendFactor{ 1.0f, 1.0f, 1.0f, 1.0f };
-			UINT sampleMask = 0xffffffffu;
-			winrt::com_ptr<ID3D11DepthStencilState> depthStencil;
-			UINT stencilRef = 0;
-			winrt::com_ptr<ID3D11RasterizerState> rasterizer;
-			std::array<D3D11_VIEWPORT, D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> viewports{};
-			UINT viewportCount = 0;
-			std::array<D3D11_RECT, D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> scissors{};
-			UINT scissorCount = 0;
-			winrt::com_ptr<ID3D11InputLayout> inputLayout;
-			D3D11_PRIMITIVE_TOPOLOGY topology = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
-			std::array<winrt::com_ptr<ID3D11Buffer>, D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT> vertexBuffers;
-			std::array<UINT, D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT> strides{};
-			std::array<UINT, D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT> offsets{};
-			winrt::com_ptr<ID3D11Buffer> indexBuffer;
-			DXGI_FORMAT indexFormat = DXGI_FORMAT_UNKNOWN;
-			UINT indexOffset = 0;
-		};
-		struct Bindings : BoundState
-		{
-			std::mutex lock;
-		};
-		Bindings bindings;
-
-	private:
-		template <class T, std::size_t N>
-		void Store(std::array<winrt::com_ptr<T>, N>& a_slots, UINT a_start, UINT a_count, T* const* a_items)
-		{
-			std::lock_guard guard(bindings.lock);
-			for (UINT i = 0; i < a_count && a_start + i < N; ++i)
-				a_slots[a_start + i].copy_from(a_items ? a_items[i] : nullptr);
-		}
-
-		template <class T, std::size_t N>
-		void Load(const std::array<winrt::com_ptr<T>, N>& a_slots, UINT a_start, UINT a_count, T** a_out)
-		{
-			if (!a_out)
-				return;
-			std::lock_guard guard(bindings.lock);
-			for (UINT i = 0; i < a_count; ++i) {
-				a_out[i] = nullptr;
-				if (a_start + i < N && a_slots[a_start + i])
-					a_slots[a_start + i].copy_to(&a_out[i]);
-			}
-		}
 	};
 
 	/** @brief Goes to ORG's swap chain. Fullscreen calls succeed without changing anything. */

@@ -84,8 +84,7 @@ namespace RenderGraph::Engine::Native
 		bool IsExemptRequest(const TextureRequest& a_request)
 		{
 			return (a_request.bindFlags & ~UINT(D3D11_BIND_SHADER_RESOURCE)) == 0 && (a_request.bindFlags & D3D11_BIND_SHADER_RESOURCE) &&
-			       a_request.usage != D3D11_USAGE_DYNAMIC && a_request.usage != D3D11_USAGE_STAGING && !a_request.cpuAccess && a_request.samples <= 1 &&
-			       a_request.data && a_request.data->pSysMem;
+			       !a_request.cpuAccess && a_request.samples <= 1 && a_request.data && a_request.data->pSysMem;
 		}
 
 		void LogHostMade(std::string_view a_why, std::string_view a_name)
@@ -433,12 +432,6 @@ namespace RenderGraph::Engine::Native
 			return a_format;
 		}
 
-		/** @brief 4 for D24S8, 8 for D32S8X24, 0 without stencil. */
-		uint32_t StencilTexelBytes(const Shape& a_shape)
-		{
-			return (a_shape.aspects & VK_IMAGE_ASPECT_STENCIL_BIT) ? a_shape.blockBytes : 0u;
-		}
-
 		void NoteRequest(NativeResource& a_record, const TextureRequest& a_request)
 		{
 			a_record.bindFlags = a_request.bindFlags;
@@ -449,8 +442,10 @@ namespace RenderGraph::Engine::Native
 
 		HRESULT NativeState::MakeTexture(const TextureRequest& a_request, std::shared_ptr<NativeResource>& a_out)
 		{
-			if (a_request.usage == D3D11_USAGE_STAGING)
-				return MakeStaging(a_request, false, a_out);
+			// The engine's DYNAMIC textures feed only passes that Community Shaders replaced: the volumetric lighting's 1D colours and the movies'
+			// tiles. The engine still maps them, so they get memory, but no image.
+			if (a_request.usage == D3D11_USAGE_STAGING || a_request.usage == D3D11_USAGE_DYNAMIC)
+				return MakeStaging(a_request, a_out);
 			if (a_request.samples > 1) {
 				LogOnce(loggedMultisample, a_request.name, "native multisampled textures are not built");
 				return E_NOTIMPL;
@@ -545,20 +540,8 @@ namespace RenderGraph::Engine::Native
 				LogOnce(loggedUpload, a_request.name, "its initial layout or contents could not be written");
 				return E_FAIL;
 			}
-			if (const HRESULT hr = MakeUploadSide(*record, a_request); FAILED(hr))
-				return hr;
 			a_out = std::move(record);
 			return S_OK;
-		}
-
-		HRESULT NativeState::MakeUploadSide(NativeResource& a_record, const TextureRequest& a_request)
-		{
-			if (a_request.usage != D3D11_USAGE_DYNAMIC)
-				return S_OK;
-			TextureRequest cpu = a_request;
-			cpu.data = nullptr;
-			cpu.name = a_request.name + " (upload)";
-			return MakeStaging(cpu, true, a_record.upload);
 		}
 
 		std::shared_ptr<NativeResource> NativeState::MakeGraphOwned(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format,
@@ -629,7 +612,7 @@ namespace RenderGraph::Engine::Native
 			}
 			record->ownership = NativeResource::Ownership::Tracked;
 			NoteOwnedImage(*record);
-			return SUCCEEDED(MakeUploadSide(*record, a_request)) ? record : nullptr;
+			return record;
 		}
 
 		bool NativeState::FillImage(NativeResource& a_record, const rhi::Resource& a_resource, const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format,
@@ -702,7 +685,7 @@ namespace RenderGraph::Engine::Native
 			return shape;
 		}
 
-		HRESULT NativeState::MakeStaging(const TextureRequest& a_request, bool a_upload, std::shared_ptr<NativeResource>& a_out)
+		HRESULT NativeState::MakeStaging(const TextureRequest& a_request, std::shared_ptr<NativeResource>& a_out)
 		{
 			const DXGI_FORMAT dxgiFormat = ResolveTypeless(a_request.format, a_request.bindFlags);
 			const rhi::Format format = rhi::helpers::ToRHI(dxgiFormat);
@@ -728,19 +711,7 @@ namespace RenderGraph::Engine::Native
 					offset = (offset + uint64_t(entry.depthPitch) * shape.Depth(mip) + 511) & ~uint64_t(511);
 				}
 			}
-			// Depth-stencil staging keeps room for the GPU's two planes after the CPU's texels. Image copies go through them.
-			if (StencilTexelBytes(shape)) {
-				for (auto& entry : record->layout) {
-					const uint32_t mip = static_cast<uint32_t>(&entry - record->layout.data()) % mips;
-					entry.depthRowPitch = (shape.Width(mip) * 4u + 255u) & ~255u;
-					entry.depthOffset = offset;
-					offset = (offset + uint64_t(entry.depthRowPitch) * shape.Height(mip) + 511) & ~uint64_t(511);
-					entry.stencilRowPitch = (shape.Width(mip) + 255u) & ~255u;
-					entry.stencilOffset = offset;
-					offset = (offset + uint64_t(entry.stencilRowPitch) * shape.Height(mip) + 511) & ~uint64_t(511);
-				}
-			}
-			record->readback = !a_upload && (a_request.cpuAccess & D3D11_CPU_ACCESS_READ);
+			record->readback = (a_request.cpuAccess & D3D11_CPU_ACCESS_READ) != 0;
 			if (!MakeBufferResource(*record, (std::max)(offset, uint64_t(1)), record->readback ? rhi::HeapType::Readback : rhi::HeapType::Upload, false))
 				return E_OUTOFMEMORY;
 			if (a_request.data) {
@@ -875,15 +846,6 @@ namespace RenderGraph::Engine::Native
 			a_record.address = static_cast<VkDeviceAddress>(info.deviceAddress);
 			a_record.usage = static_cast<VkBufferUsageFlags>(info.usage);
 			return true;
-		}
-
-		std::shared_ptr<NativeResource> NativeState::MakeBounce(uint64_t a_size)
-		{
-			auto record = std::make_shared<NativeResource>();
-			record->name = "Native::Bounce";
-			if (!MakeBufferResource(*record, (std::max)(a_size, uint64_t(1)), rhi::HeapType::DeviceLocal, false))
-				return nullptr;
-			return record;
 		}
 
 		std::shared_ptr<NativeResource> NativeState::MakeUpload(uint64_t a_size)
@@ -1414,46 +1376,6 @@ namespace RenderGraph::Engine::Native
 				RenderGraphRuntime::Get().ReleaseAfterGpu(std::make_shared<rhi::ResourcePtr>(std::move(old)));
 			return true;
 		}
-
-		GraphTextureRecords& GraphTextures()
-		{
-			// Never destroyed: records can go during static destruction.
-			static auto* records = new GraphTextureRecords;
-			return *records;
-		}
-	}
-
-	namespace
-	{
-		/** @brief Follows the live WrapGraphTexture records of the moved textures, or all when a_moved is null. Render thread. */
-		void FollowGraphTextures(const std::unordered_set<std::uint64_t>* a_moved, std::vector<std::pair<std::uint64_t, std::uint64_t>>& a_rekeys)
-		{
-			std::vector<std::shared_ptr<NativeResource>> live;
-			{
-				auto& textures = GraphTextures();
-				std::lock_guard guard(textures.lock);
-				live.reserve(textures.records.size());
-				std::erase_if(textures.records, [&](const std::weak_ptr<NativeResource>& a_weak) {
-					auto record = a_weak.lock();
-					if (!record)
-						return true;
-					if (!a_moved || (record->graphOwned && a_moved->contains(record->graphOwned->GetGlobalResourceID())))
-						live.push_back(std::move(record));
-					return false;
-				});
-			}
-			std::size_t followed = 0;
-			for (const auto& record : live)
-				if (FollowMovedImage(*record, &a_rekeys))
-					++followed;
-			if (followed) {
-				static std::uint32_t logged = 0;
-				if (logged < 32) {
-					++logged;
-					logger::info("[ORG native] graph textures: {} engine target versions have new images (a frame placement or a move)", followed);
-				}
-			}
-		}
 	}
 
 	void FollowRelocations()
@@ -1472,14 +1394,12 @@ namespace RenderGraph::Engine::Native
 			if (!entry.replacementID)  // a replaced texture keeps its image
 				moved.insert(entry.resourceID);
 		std::vector<std::pair<std::uint64_t, std::uint64_t>> rekeys;
-		FollowGraphTextures(complete ? &moved : nullptr, rekeys);
 		std::vector<std::shared_ptr<NativeResource>> records;
 		{
 			auto& registry = GetRegistry();
 			std::lock_guard guard(registry.lock);
 			for (const void* live : registry.live) {
 				auto* record = static_cast<NativeResource*>(const_cast<void*>(live));
-				// Set to Tracked only after graphOwned holds its final value (MakeGraphOwned).
 				if (record->ownership != NativeResource::Ownership::Tracked)
 					continue;
 				const auto* texture = record->graphOwned.get();
