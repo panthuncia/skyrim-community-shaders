@@ -8,11 +8,6 @@
 #include <numbers>
 #include <optional>
 
-namespace Simulation::Publication
-{
-	enum class Clock : std::uint8_t;
-}
-
 struct GrassCollision : Feature
 {
 public:
@@ -65,8 +60,6 @@ public:
 		uint IndexStart = 0;
 		uint IndexEnd = 0;
 		float2 pad0 = { 0, 0 };
-
-		bool operator==(const BoundingBoxPacked&) const = default;
 	};
 	STATIC_ASSERT_ALIGNAS_16(BoundingBoxPacked);
 
@@ -74,32 +67,18 @@ public:
 
 	Settings settings;
 
-	/** @brief The colliders of the actors near the main camera, relative to eye. */
-	struct Block
+	/** @brief The bodies of the actors near the camera, relative to the drawn eye. */
+	struct Colliders
 	{
-		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::GrassCollision;
-		struct Source
-		{
-			RE::FormID formID = 0;
-			Simulation::Publication::Clock clock{};
-			bool operator==(const Source&) const = default;
-		};
-		std::vector<BoundingBoxPacked> boxes;
-		std::vector<float4> collisions;        // the shapes the boxes index: centre and radius
-		std::vector<Source> sources;           // by box
-		RE::NiPoint3 eye{};                    // the game camera at the capture
-
-		bool operator==(const Block&) const = default;
+		std::vector<BoundingBoxPacked> boxes;  // an actor's
+		std::vector<float4> spheres;           // the shapes the boxes index: centre and radius
 	};
 
-	/** @brief Game thread. */
-	static void Capture(Snapshot::Builder& a_builder);
+	/** @brief At this render's presentation time. Empty while the setting is off. Render owner. */
+	static const Colliders& DrawnColliders();
 
-	/** @brief The adopted snapshot's block, or an empty one. */
-	static const Block& FrameBlock();
-
-	/** @brief a_block with each actor's bodies at the render's presentation time, or a_block itself when nothing blends. Render owner. */
-	static const Block& PresentedBlock(const Block& a_block);
+	/** @brief Game thread, at each capture: lets go of the body lists that the actors' threads no longer use. */
+	static void PruneBodies(Snapshot::Builder& a_builder);
 
 	virtual void SetupResources() override;
 
@@ -112,7 +91,7 @@ public:
 	void DrawWindSettings();
 
 	/** @brief What changed since the last submitted update. */
-	PerFrame NextPerFrame(const RE::NiPoint3& a_eye, const Block& a_block);
+	PerFrame NextPerFrame(const RE::NiPoint3& a_eye, const Colliders& a_colliders);
 
 	/** @brief A dropped stage leaves its changes to the next. */
 	void NoteUpdated();

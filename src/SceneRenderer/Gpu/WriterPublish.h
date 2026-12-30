@@ -117,9 +117,8 @@ namespace SceneRenderer::WriterPublish
 		std::vector<ActorGeometry> geometries;  // by geometry address
 		std::vector<std::array<float, 4>> palette;
 		ActorVitals vitals;
-		// Grass Collision's body centres and radii. hasBodies is false when the sampler is off.
+		// Grass Collision's body centres and radii, empty when the sampler is off.
 		std::vector<std::array<float, 4>> bodies;
-		bool hasBodies = false;
 
 		const ActorGeometry* Find(const RE::BSGeometry* a_geometry) const;
 	};
@@ -151,8 +150,8 @@ namespace SceneRenderer::WriterPublish
 	/** @brief At plugin load, after Simulation::Publication::Install. */
 	void InstallActors();
 
-	/** @brief Grass Collision's sampler of body centres and radii, called on the actor's writer thread. False when it publishes none. */
-	using BodiesFn = bool (*)(RE::Actor& a_actor, std::vector<std::array<float, 4>>& a_out);
+	/** @brief Grass Collision's sampler of body centres and radii, called on the actor's writer thread. a_out is empty before. */
+	using BodiesFn = void (*)(RE::Actor& a_actor, std::vector<std::array<float, 4>>& a_out);
 	void SetBodiesSampler(BodiesFn a_sample);
 
 	/** @brief Advanced Skin's sampler, called where the record is made. Returns a_previous when nothing it reads changed. */

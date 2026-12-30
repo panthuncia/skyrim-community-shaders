@@ -425,7 +425,7 @@ namespace SceneRenderer::WriterPublish
 				Vitals(*a_actor, record->vitals);
 				if (const auto bodies = g_bodies.load(std::memory_order_acquire); bodies)
 					if (auto* actor = const_cast<RE::TESObjectREFR*>(a_actor)->As<RE::Actor>())
-						record->hasBodies = bodies(*actor, record->bodies);
+						bodies(*actor, record->bodies);
 				std::shared_ptr<const ActorRecord> published = std::move(record);
 				const bool main = FrameAnchors::IsMainThread() && !OfUnsealedStep(*published);
 				{

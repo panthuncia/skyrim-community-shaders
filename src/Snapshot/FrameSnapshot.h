@@ -126,7 +126,6 @@ namespace Snapshot
 		WetnessEffects,          // Features/WetnessEffects.h, WetnessEffects::Block
 		PrecipitationOcclusion,  // Snapshot/PrecipitationOcclusion.h, Snapshot::PrecipitationOcclusion::Block
 		// Post-processing, upscaling and the other non-DCLF features.
-		GrassCollision,  // Features/GrassCollision.h, GrassCollision::Block
 		UnifiedWater,    // Features/UnifiedWater.h, UnifiedWater::Block
 		PostProcessing,  // Features/PostProcessing.h, PostProcessing::Block
 		Effects11,       // Features/Effects11.h, Effects11::Block
