@@ -7,11 +7,11 @@ world-ready  pin SkyrimClear 13
 # Where CSLabCalm has the player.
 +1           moveto 32216 -16692 -4446 look 0 200
 +30          pov first
-# Flicker through a pov switch.
-+0           burst pov-first:60
+# Flicker after a switch of view. The camera glides through the head for half a second first, which a burst would count.
++60          burst pov-first:60
 +240         shot first-1
 +1           pov third
-+0           burst pov-third:60
++60          burst pov-third:60
 +120         shot third-1
 +1           pov first
 +240         shot first-2
