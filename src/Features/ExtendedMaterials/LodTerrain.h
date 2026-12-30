@@ -44,10 +44,8 @@ public:
 	/// Camera distance in cells from the window centre that moves the window.
 	static constexpr int32_t kRecentreCells = 4;  // With kCells, bounds EM_LOD_TERRAIN_SNAP_CELLS + EM_LOD_TERRAIN_SNAP_FADE_CELLS in ExtendedMaterialsLodTerrain.hlsli
 
-	/**
-	 * @brief Starts the reading lane. a_wake runs on it when a result is in.
-	 */
-	void SetupGraph(TerrainVTPasses::Writes& a_writes, TerrainVTPasses::Writes& a_constants, std::function<void()> a_wake);
+	/** @brief Starts the reading lane. a_wake runs on it when a result is in. */
+	LodTerrain(TerrainVTPasses::Writes& a_writes, TerrainVTPasses::Writes& a_constants, std::function<void()> a_wake);
 
 	/** @brief What the window follows. */
 	struct View
@@ -57,9 +55,6 @@ public:
 		float3 eye{};
 		bool heightBlending = false;
 	};
-
-	/** @brief The render thread's view now. a_world is the caller's count of worldspace changes. */
-	static View CurrentView(uint64_t a_world);
 
 	/** @brief Once a frame: moves the window with the camera, queues the cells it gains, uploads finished work. a_cells are the frame's TES grid. */
 	void Update(const View& a_view, const std::vector<LandCell>& a_cells);
@@ -191,7 +186,7 @@ private:
 	void WriteConstants();
 	static uint32_t Key(int32_t x, int32_t y) { return (static_cast<uint32_t>(x) & 0xFFFF) | (static_cast<uint32_t>(y) << 16); }
 
-	TerrainVTPasses::Writes *writes = nullptr, *constantWrites = nullptr;
+	TerrainVTPasses::Writes &writes, &constantWrites;
 	std::function<void()> wake;
 
 	// The owner's.

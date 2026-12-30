@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Features/ExtendedMaterials.h"
 #include "Features/ExtendedMaterials/LodTerrain.h"
 #include "Features/ExtendedMaterials/TerrainVT.h"
 #include "Features/ExtendedMaterials/TerrainVTBake.h"
@@ -22,7 +23,7 @@
 /**
  * @brief Decides which terrain virtual texture pages to bake, on a lane of the shared executor.
  *
- * The lane owns TerrainVT's residency, TerrainVTBake's record of the loaded land and LodTerrain's window. The render thread tells it what it
+ * The lane has TerrainVT's residency, TerrainVTBake's record of the loaded land and LodTerrain's window to itself. The render thread tells it what it
  * sees (BeginFrame, SeeLand) and takes one plan at a time. The plan stays until a commit takes it (TakeWork). Once that work is
  * submitted the pages it baked are reported (WorkDone), and the next plan follows the report. Nothing waits: until a page is there,
  * land shows a coarser page or blends its layers itself (Lighting.hlsl).
@@ -33,11 +34,8 @@
 class TerrainPages
 {
 public:
-	TerrainPages(TerrainVT& a_residency, TerrainVTBake& a_bake, LodTerrain& a_lod) :
-		residency(a_residency), bake(a_bake), lod(a_lod) {}
-
 	/** @brief At SetupResources, after TerrainVTPasses'. */
-	void Setup();
+	TerrainPages();
 
 	/** @brief A page of a plan. Its index in the plan is its scratch tile and land layer. */
 	struct PlannedPage
@@ -55,8 +53,8 @@ public:
 		std::vector<PlannedPage> pages;
 	};
 
-	/** @brief Render thread, at the frame's start, with the frame's land cells and seams. a_land: an exterior behind no loading screen. */
-	void BeginFrame(const std::vector<LandCell>& a_landCells, const std::shared_ptr<const LandscapeSeamsDrawn>& a_seams, std::uint64_t a_contentKey, bool a_land);
+	/** @brief Render thread, at the frame's start, with the frame's block, null without one. a_loading: behind the main menu or a loading screen. */
+	void BeginFrame(const ExtendedMaterials::Block* a_block, std::uint64_t a_contentKey, bool a_loading);
 
 	/** @brief Render thread: the pages whose loaded land this frame should draw, or null. Draw all of them or none (LandDrawn). */
 	const Plan* LandToDraw() const;
@@ -141,9 +139,6 @@ private:
 	void Report();
 	static std::string Describe(const TerrainVT::Counters& a_window);
 
-	TerrainVT& residency;
-	TerrainVTBake& bake;
-	LodTerrain& lod;
 	org::async::SerializedTaskPump* lane = nullptr;
 
 	// Render thread to lane. A scene is queued ahead of the report of the pages it drew.
@@ -177,6 +172,9 @@ private:
 
 	// The lane's.
 	TerrainVTPasses::Writes contentWrites, windowWrites, tableWrites;
+	TerrainVT residency{ tableWrites };
+	TerrainVTBake bake;
+	LodTerrain lod{ contentWrites, windowWrites, [this] { (void)lane->Notify(); } };
 	State state;
 	bool seen = false;
 	bool outstanding = false;  // the last plan's report has not come

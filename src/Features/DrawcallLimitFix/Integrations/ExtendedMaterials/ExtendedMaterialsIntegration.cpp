@@ -102,7 +102,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 				return;
 			const auto& feature = globals::features::extendedMaterials;
 			const auto* land = ::TerrainVTPasses::Get().LandTarget();
-			if (!feature.loaded || !land || !feature.TerrainVTActive())
+			if (!feature.TerrainVTActive())
 				return;
 			const ForwardTargets targets{ ::TerrainVTPasses::kLandFormat, DXGI_FORMAT_D32_FLOAT };
 			if (!(state->targets == targets)) {
@@ -120,7 +120,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 		{
 			auto& feature = globals::features::extendedMaterials;
 			auto& draws = IndirectDraws::Get();
-			if (!feature.terrainPages || !draws.ViewState(gView) || !feature.TerrainVTActive())
+			if (!draws.ViewState(gView) || !feature.TerrainVTActive())
 				return;
 			DCLF_ZONE("CS.DCLF.ExecuteTerrainBake");
 			auto& state = State();
@@ -205,7 +205,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 		bool KeepsOutOfGround(const Api::LightingJoinView& a_view)
 		{
 			using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
-			if (!::TerrainVTPasses::Get().LandTarget())
+			if (!globals::features::extendedMaterials.terrainPages)
 				return false;
 			return (a_view.PropertyFlags() & static_cast<std::uint64_t>(Flag::kNoTransparencyMultiSample)) != 0 || a_view.Fact(movableFact);
 		}

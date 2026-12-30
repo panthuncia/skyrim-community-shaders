@@ -76,12 +76,9 @@ public:
 		}
 	};
 
-	/**
-	 * @brief Makes the residency empty, for TerrainPages' lane, which owns it from then on. The page table's changes go to a_writes.
-	 */
-	void SetupGraph(TerrainVTPasses::Writes& a_writes, uint32_t a_tileRows);
-
-	bool Enabled() const { return enabled; }
+	/** @brief For TerrainPages' lane, which has it to itself. The page table's changes go to a_writes. It has no tiles before ResetTable. */
+	explicit TerrainVT(TerrainVTPasses::Writes& a_writes) :
+		writes(a_writes) {}
 
 	/**
 	 * @brief Pages to bake this frame, best Rank first, within the frame's bake budget. Their tiles are reserved. A page `bakeable`
@@ -104,7 +101,7 @@ public:
 	/** @brief True when `page` already shows from some tile, complete or not. */
 	bool Published(const Page& page);
 
-	/** @brief Sends the dirty page-table mips to the writes of SetupGraph. */
+	/** @brief Sends the dirty page-table mips to the writes. */
 	void UploadPageTable();
 
 	/**
@@ -182,9 +179,8 @@ private:
 	 */
 	int32_t AllocateTile(const Page& page);
 
-	bool enabled = false;
 	bool crowded = false;
-	TerrainVTPasses::Writes* writes = nullptr;
+	TerrainVTPasses::Writes& writes;
 
 	std::array<uint32_t, kTableSize * kTableSize * kMips> cpuTable{};
 	uint32_t dirtyMips = 0;

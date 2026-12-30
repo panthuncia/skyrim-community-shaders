@@ -170,7 +170,7 @@ void ExtendedMaterials::PostPostLoad()
 void ExtendedMaterials::Capture(Snapshot::Builder& a_builder)
 {
 	const auto& feature = globals::features::extendedMaterials;
-	if (!feature.loaded || !feature.terrainVT.Enabled())
+	if (!feature.terrainPages)
 		return;
 	Block block{};
 	if (const auto* worldSpace = LodTerrain::CurrentLandWorldSpace()) {
@@ -193,8 +193,7 @@ void ExtendedMaterials::SetupResources()
 		return;
 	}
 	TerrainVTPasses::Get().Setup();
-	terrainPages = std::make_shared<TerrainPages>(terrainVT, terrainVTBake, lodTerrain);
-	terrainPages->Setup();
+	terrainPages = std::make_shared<TerrainPages>();
 }
 
 uint64_t ExtendedMaterials::TerrainVTContentKey() const
@@ -226,10 +225,7 @@ void ExtendedMaterials::EarlyPrepass()
 	DCLF::HeightBounds::Get().SetWanted(settings.EnableParallax != 0, settings.EnableComplexMaterial != 0);
 	if (terrainPages) {
 		DCLF_ZONE("CS.TerrainVT.EarlyPrepass");
-		static const std::vector<LandCell> kNoCells;
-		const auto* block = Snapshot::CurrentBlock<Block>();
-		// No land to page in an interior or outside the world, nor behind a loading screen, where no land is drawn.
-		terrainPages->BeginFrame(block ? block->landCells : kNoCells, block ? block->seams : nullptr, TerrainVTContentKey(), block && block->landWorldSpace && !globals::state->IsMainOrLoadingMenuOpen());
+		terrainPages->BeginFrame(Snapshot::CurrentBlock<Block>(), TerrainVTContentKey(), globals::state->IsMainOrLoadingMenuOpen());
 	}
 	// Lighting.hlsl reads EM_TERRAIN_VT, so a gate change builds what is made from it again.
 	const bool vtActive = TerrainVTActive();

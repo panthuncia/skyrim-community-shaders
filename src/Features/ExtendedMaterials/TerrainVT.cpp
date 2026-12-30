@@ -28,18 +28,6 @@ uint32_t* TerrainVT::TableEntry(const Page& page)
 	return &cpuTable[page.mip * kTableEntries + (static_cast<uint32_t>(page.y) & (kTableSize - 1)) * kTableSize + (static_cast<uint32_t>(page.x) & (kTableSize - 1))];
 }
 
-void TerrainVT::SetupGraph(TerrainVTPasses::Writes& a_writes, uint32_t a_tileRows)
-{
-	writes = &a_writes;
-	tiles.assign(static_cast<size_t>(kTilesX) * a_tileRows, Tile{});
-	resident.clear();
-	pending.clear();
-	cpuTable.fill(0);
-	// The page table is born zero.
-	dirtyMips = 0;
-	enabled = true;
-}
-
 TerrainVT::Counters TerrainVT::CloseWindow()
 {
 	auto window = std::exchange(counters, {});
@@ -167,9 +155,6 @@ int32_t TerrainVT::AllocateTile(const Page& page)
 std::vector<TerrainVT::Page> TerrainVT::TakeBakes(const std::function<bool(const Page&)>& bakeable)
 {
 	std::vector<Page> bakes;
-	if (!enabled)
-		return bakes;
-
 	std::erase_if(pending, [&](const Page& page) {
 		const auto it = resident.find(Key(page.mip, page.x, page.y));
 		return it != resident.end() && tiles[it->second].ready;
@@ -223,7 +208,7 @@ std::vector<TerrainVT::Page> TerrainVT::TakeBakes(const std::function<bool(const
 
 void TerrainVT::FinishPage(const Page& page, bool complete)
 {
-	if (!enabled || page.tileX >= kTilesX || page.tileY >= kTilesY)
+	if (page.tileX >= kTilesX || page.tileY >= kTilesY)
 		return;
 	auto& tile = tiles[page.tileY * kTilesX + page.tileX];
 	// The tile was evicted or reassigned while the page baked.
@@ -245,8 +230,6 @@ bool TerrainVT::Published(const Page& page)
 
 void TerrainVT::InvalidateWorldRect(float minX, float minY, float maxX, float maxY)
 {
-	if (!enabled)
-		return;
 	for (uint32_t i = 0; i < tiles.size(); ++i) {
 		if (!tiles[i].used)
 			continue;
@@ -262,8 +245,6 @@ void TerrainVT::InvalidateWorldRect(float minX, float minY, float maxX, float ma
 
 void TerrainVT::InvalidateAll()
 {
-	if (!enabled)
-		return;
 	for (uint32_t i = 0; i < tiles.size(); ++i) {
 		counters.allEvicted += tiles[i].used;
 		Evict(i);
@@ -286,7 +267,7 @@ void TerrainVT::UploadPageTable()
 		if (!(dirtyMips & (1u << mip)))
 			continue;
 		// Each mip of the virtual texture is a slice of the table.
-		writes->WriteTexture(TerrainVTPasses::Target::PageTable, 0, mip, nullptr, &cpuTable[mip * kTableEntries], kTableSize * sizeof(uint32_t));
+		writes.WriteTexture(TerrainVTPasses::Target::PageTable, 0, mip, nullptr, &cpuTable[mip * kTableEntries], kTableSize * sizeof(uint32_t));
 	}
 	dirtyMips = 0;
 }

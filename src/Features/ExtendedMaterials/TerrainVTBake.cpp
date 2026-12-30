@@ -71,8 +71,6 @@ bool TerrainVTBake::QuadsCoverPage(const TerrainVT::Page& page) const
 std::vector<TerrainVT::Page> TerrainVTBake::TakeGraphPages(TerrainVT& terrainVT, const std::vector<LandCell>& landCells,
 	uint64_t contentKey)
 {
-	if (!terrainVT.Enabled())
-		return {};
 	TrackLoadedCells(terrainVT, landCells);
 	if (contentKey != bakedContentKey) {
 		bakedContentKey = contentKey;

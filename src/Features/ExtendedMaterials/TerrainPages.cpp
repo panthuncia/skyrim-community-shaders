@@ -4,6 +4,7 @@
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "Snapshot/Holders.h"
+#include "Utils/Game.h"
 #include "Utils/Zones.h"
 
 #include <algorithm>
@@ -32,7 +33,7 @@ namespace
 	TerrainPages* g_pages = nullptr;
 }
 
-void TerrainPages::Setup()
+TerrainPages::TerrainPages()
 {
 	auto& port = TerrainVTPasses::Get();
 	g_pages = this;
@@ -51,17 +52,18 @@ void TerrainPages::Setup()
 	tableWrites.Reserve(kTableStagingBytes, kTableStagingRegions);
 	lane = &RenderGraph::Frame::MakeLane({ .name = "ExtendedMaterials.TerrainPages" }, [this] { Run(); });
 	tileRows = port.TileRows();
-	residency.SetupGraph(tableWrites, tileRows);
-	lod.SetupGraph(contentWrites, windowWrites, [this] { (void)lane->Notify(); });
 	port.SetSources([] { return g_pages->TakeGround(); }, [] { g_pages->GroundDone(); }, [] { return g_pages->TakeWork(); }, [] { g_pages->WorkDone(); });
 }
 
-void TerrainPages::BeginFrame(const std::vector<LandCell>& a_landCells, const std::shared_ptr<const LandscapeSeamsDrawn>& a_seams, std::uint64_t a_contentKey, bool a_land)
+void TerrainPages::BeginFrame(const ExtendedMaterials::Block* a_block, std::uint64_t a_contentKey, bool a_loading)
 {
-	seams = a_seams;
+	seams = a_block ? a_block->seams : nullptr;
 	auto& port = TerrainVTPasses::Get();
 	landDrawn = false;
-	auto view = LodTerrain::CurrentView(world);
+	const auto eye = Util::GetEyePosition();
+	LodTerrain::View view{ a_block ? a_block->landWorldSpace : 0, world, float3(eye.x, eye.y, eye.z), globals::features::extendedMaterials.settings.EnableHeightBlending != 0 };
+	// No land to page in an interior or outside the world, nor behind a loading screen, where no land is drawn.
+	const bool land = view.worldSpace && !a_loading;
 	const auto wanted = testMode.load(std::memory_order_relaxed);
 	// A resize can bring a pool with more or fewer rows, whose tiles hold nothing yet: every page is wrong, as in a new worldspace.
 	const auto rows = port.TileRows();
@@ -86,15 +88,15 @@ void TerrainPages::BeginFrame(const std::vector<LandCell>& a_landCells, const st
 	}
 	if (!plan)
 		plan = plans.Take();
-	port.SetFeedback(a_land);
+	port.SetFeedback(land);
 	if (auto words = port.TakeFeedback(); !words.empty())
 		feedbacks.Post(std::make_unique<Feedback>(world, std::move(words)));
 	// Without land there is nothing to page, and the lane has cleared its state once it saw the change.
 	if (!worldSpace && !changed)
 		return;
 	// The world's frames under a kept loading screen wait for shaders and textures, for as long as those take.
-	const bool counts = a_land && !globals::features::drawcallLimitFix.LoadHeld();
-	states.Post(std::make_unique<State>(view, a_landCells, seams, a_contentKey * 31 + resets.load(std::memory_order_relaxed), tileRows, mode != TestMode::Direct, mode == TestMode::Broken, counts));
+	const bool counts = land && !globals::features::drawcallLimitFix.LoadHeld();
+	states.Post(std::make_unique<State>(view, a_block ? a_block->landCells : std::vector<LandCell>{}, seams, a_contentKey * 31 + resets.load(std::memory_order_relaxed), tileRows, mode != TestMode::Direct, mode == TestMode::Broken, counts));
 	(void)lane->Notify();
 }
 
