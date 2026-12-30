@@ -31,11 +31,7 @@ namespace Simulation::Lane::detail::Tail
 	void* g_stages = nullptr;                    // BSThreadStagesManager, from the reset call
 	bool g_resetSkipped = false;                 // main thread: this pass did not reset the stage events
 	float g_laneGame = 0.0f, g_laneReal = 0.0f;  // the overlapped step's time, for the join's work
-	std::uint32_t g_entryWindow = 0;             // main thread: the window from Main::Update's entry to the stage reset
-	std::uint32_t g_epilogueWindow = 0;          // main thread: the window from Main::Update's epilogue to its return
 
-	// Cell animations' writer span: 1 holds a count, 2 let it go for the step proper.
-	std::atomic<int> g_cellScope{ 0 };
 	std::uint32_t g_playerHandle = 0;
 	std::atomic<void (*)(void*)> g_afterRagdolls{ nullptr };
 	std::atomic<void*> g_afterRagdollsArg{ nullptr };
@@ -225,11 +221,7 @@ namespace Simulation::Lane::detail::Tail
 				Physics::StepWindowOpen();
 				{
 					const WriterScope scope;
-					g_cellScope.store(t_counted ? 1 : 0, std::memory_order_release);
 					func(a_data);
-					// The step proper ended inside the job, or no step ran. The span's count must be held again before it ends.
-					if (g_cellScope.exchange(0, std::memory_order_acq_rel) == 2)
-						ResumeCellWriter();
 				}
 				Physics::StepWindowClose();
 			}
@@ -425,7 +417,6 @@ namespace Simulation::Lane::detail::Tail
 			const auto end = std::max(g_lastWriterEndNs.load(std::memory_order_relaxed), release);
 			Util::AtomicMax(g_stats.longestNs, end - release);
 		}
-		CloseWindow();
 		g_outstanding.store(false, std::memory_order_release);
 		g_joins.fetch_add(1, std::memory_order_release);
 		g_step.store(false, std::memory_order_release);
@@ -529,10 +520,9 @@ namespace Simulation::Lane::detail::Tail
 				// Start list 5 now if list 4 has ended, not at the next tick or join.
 				if (g_step.load(std::memory_order_acquire))
 					RunHead();
-				g_entryWindow = OpenWindow(WindowSite::Entry);
+				OpenWindow(WindowSite::Entry);
 				func(a_main);
-				if (const auto id = std::exchange(g_epilogueWindow, 0u))
-					CloseWindow(id);
+				CloseWindow();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -560,7 +550,7 @@ namespace Simulation::Lane::detail::Tail
 			static void thunk(void* a_this)
 			{
 				func(a_this);
-				g_epilogueWindow = OpenWindow(WindowSite::Epilogue);
+				OpenWindow(WindowSite::Epilogue);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};

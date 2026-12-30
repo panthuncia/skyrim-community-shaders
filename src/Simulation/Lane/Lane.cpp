@@ -206,20 +206,15 @@ namespace Simulation::Lane
 
 	void StepProperBegins() noexcept
 	{
-		int held = 1;
-		if (!Tail::g_cellScope.compare_exchange_strong(held, 2, std::memory_order_acq_rel))
-			return;
 		// The step writes only Havok state, so the read window may open while it runs.
-		const auto s = Tail::g_gate.fetch_sub(1, std::memory_order_acq_rel) - 1;
-		if ((s & Tail::kOpen) && (s & Tail::kCountMask) == 0)
-			Tail::g_gate.notify_all();
+		if (Tail::t_holdsGate)
+			Tail::g_gate.unlock_shared();
 	}
 
 	void StepProperEnds() noexcept
 	{
-		int paused = 2;
-		if (Tail::g_cellScope.compare_exchange_strong(paused, 1, std::memory_order_acq_rel))
-			Tail::ResumeCellWriter();
+		if (Tail::t_holdsGate)
+			Tail::g_gate.lock_shared();
 	}
 
 	bool DeferAfterRagdolls(void (*a_call)(void*), void* a_arg) noexcept
@@ -254,7 +249,6 @@ namespace Simulation::Lane
 		tail["longestMs"] = Tail::g_stats.longestNs.load() / 1e6;
 		tail["readWindows"] = Tail::g_stats.windows.load();
 		tail["readWindowsWaited"] = Tail::g_stats.windowsWaited.load();
-		tail["writersInsideAWindow"] = Tail::g_stats.windowBreaches.load();
 		return j.dump(1);
 	}
 
@@ -263,9 +257,8 @@ namespace Simulation::Lane
 		const auto& s = Tail::g_stats;
 		const auto joins = s.joins.load();
 		return fmt::format(
-			"[Lane] {} passes, {} lane steps, {} main-only; {} overlapped steps, the longest tail {:.3f} ms; {} joins ({} waited), join wait {:.3f} ms mean; read windows {} ({} waited), "
-			"writers inside one {}",
+			"[Lane] {} passes, {} lane steps, {} main-only; {} overlapped steps, the longest tail {:.3f} ms; {} joins ({} waited), join wait {:.3f} ms mean; read windows {} ({} waited)",
 			g_totalPasses.load(), g_totalLane.load(), g_totalMainOnly.load(), s.steps.load(), s.longestNs.load() / 1e6, joins, s.joinsWaited.load(),
-			joins ? s.joinWaitNs.load() / 1e6 / joins : 0.0, s.windows.load(), s.windowsWaited.load(), s.windowBreaches.load());
+			joins ? s.joinWaitNs.load() / 1e6 / joins : 0.0, s.windows.load(), s.windowsWaited.load());
 	}
 }

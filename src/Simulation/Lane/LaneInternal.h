@@ -10,7 +10,9 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <shared_mutex>
 #include <string>
+#include <utility>
 
 namespace Simulation::Lane
 {
@@ -63,7 +65,6 @@ namespace Simulation::Lane
 			extern void* g_stages;
 			extern bool g_resetSkipped;
 			extern float g_laneGame, g_laneReal;
-			extern std::uint32_t g_entryWindow;
 
 			enum Job : std::uint32_t
 			{
@@ -79,17 +80,12 @@ namespace Simulation::Lane
 				kJobs
 			};
 
-			// Bit 31 is the open window, bits 16-30 its number, bits 0-15 the writers in flight. A close names the window it ends, so a copy group that
-			// ends on a worker does not close the main thread's next window.
-			constexpr std::uint32_t kOpen = 0x80000000u;
-			constexpr std::uint32_t kNumberMask = 0x7FFF0000u, kNumberOne = 0x00010000u, kCountMask = 0x0000FFFFu;
-			constexpr std::uint32_t kIdMask = kOpen | kNumberMask;
-			extern std::atomic<std::uint32_t> g_gate;
+			// Shared: a tail writer's span. Exclusive: an open read window, which only the main thread takes. The render side never takes it.
+			extern std::shared_mutex g_gate;
 			extern thread_local std::uint32_t t_writerDepth;
-			extern thread_local bool t_counted;
+			extern thread_local bool t_holdsGate;  // this thread's writer span holds its share
 			extern void (*g_afterWriter)();
 
-			extern std::atomic<int> g_cellScope;
 			extern std::uint32_t g_playerHandle;
 			extern std::atomic<void (*)(void*)> g_afterRagdolls;
 			extern std::atomic<void*> g_afterRagdollsArg;
@@ -100,8 +96,6 @@ namespace Simulation::Lane
 				std::atomic<std::uint64_t> steps{ 0 }, joins{ 0 }, joinsWaited{ 0 }, joinWaitNs{ 0 };
 				std::atomic<std::uint64_t> longestNs{ 0 };  // a tail's time after the lane pass released it
 				std::atomic<std::uint64_t> windows{ 0 }, windowsWaited{ 0 };
-				// Writers that entered while a window was open. Must stay 0.
-				std::atomic<std::uint64_t> windowBreaches{ 0 };
 			};
 			extern Stats g_stats;
 			extern std::atomic<std::uint64_t> g_releaseNs, g_lastWriterEndNs;
@@ -118,27 +112,16 @@ namespace Simulation::Lane
 				{
 					if (t_writerDepth++ != 0 || !g_outstanding.load(std::memory_order_acquire) || OnMainThread())
 						return;
-					for (auto s = g_gate.load(std::memory_order_acquire);;) {
-						if (s & kOpen) {
-							g_gate.wait(s, std::memory_order_acquire);
-							s = g_gate.load(std::memory_order_acquire);
-							continue;
-						}
-						if (g_gate.compare_exchange_weak(s, s + 1, std::memory_order_acq_rel, std::memory_order_acquire))
-							break;
-					}
-					t_counted = true;
+					g_gate.lock_shared();
+					t_holdsGate = true;
 				}
 				~WriterScope()
 				{
 					if (--t_writerDepth != 0)
 						return;
-					if (t_counted) {
-						t_counted = false;
+					if (std::exchange(t_holdsGate, false)) {
 						g_lastWriterEndNs.store(Util::SteadyNowNs(), std::memory_order_relaxed);
-						const auto s = g_gate.fetch_sub(1, std::memory_order_acq_rel) - 1;
-						if ((s & kOpen) && (s & kCountMask) == 0)
-							g_gate.notify_all();
+						g_gate.unlock_shared();
 					}
 					// Outside the span, so a reader of what the writer wrote does not hold the read window.
 					if (g_afterWriter)
@@ -156,9 +139,8 @@ namespace Simulation::Lane
 				Epilogue      // Main::Update's last call to its return, for IED's and SDS's actor 3D writes
 			};
 
-			std::uint32_t OpenWindow(WindowSite a_site);
-			void CloseWindow(std::uint32_t a_id = 0);
-			void ResumeCellWriter();
+			void OpenWindow(WindowSite a_site);
+			void CloseWindow();
 
 			enum Copy : std::uint32_t
 			{
@@ -203,8 +185,7 @@ namespace Simulation::Lane
 				static void thunk(void* a_stages)
 				{
 					// The plugins' work at the entry is done.
-					if (const auto id = std::exchange(g_entryWindow, 0u))
-						CloseWindow(id);
+					CloseWindow();
 					g_stages = a_stages;
 					g_resetSkipped = false;
 					if (g_outstanding.load(std::memory_order_acquire)) {
