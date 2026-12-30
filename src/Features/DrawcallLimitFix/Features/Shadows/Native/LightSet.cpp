@@ -243,25 +243,6 @@ namespace DCLF::Features::Shadows::Native
 			}
 		}
 
-		/** @brief CS_DCLF_STATS: how often a render's view meets a spot light the candidates' cap left out, or more lights than the masks hold. */
-		void CountPick(const LightSelection::Frame& a_selection, const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world, bool a_overflow,
-			bool a_unseen)
-		{
-			static const bool on = ::Switches::On("CS_DCLF_STATS");
-			if (!on)
-				return;
-			static std::uint32_t renders = 0, missed = 0, overflow = 0, unseen = 0;
-			const auto meets = [&](const auto& a_spot) { return DCLF::ShadowCameras::FrustaIntersect(a_frustum, a_world, a_spot.frustum, a_spot.world); };
-			missed += std::ranges::any_of(a_selection.missedSpots, meets) ? 1u : 0u;
-			overflow += a_overflow ? 1u : 0u;
-			unseen += a_unseen ? 1u : 0u;
-			if (++renders < 600)
-				return;
-			logger::info("[DCLF] shadow light pick: {} of {} renders drew a view that meets a spot light with no shadow map (left out of the candidates); {} saw more lights than the masks hold; {} kept a light the game camera did not see",
-				missed, renders, overflow, unseen);
-			renders = missed = overflow = unseen = 0;
-		}
-
 		/**
 		 * @brief Keeps the candidates the drawn camera sees: at most four lights with the sun, in the engine's order (activeShadowLights), or
 		 * those Light Limit Fix's caster rotation picks. The rest leave the set, the selection's board and the view list.
@@ -287,7 +268,6 @@ namespace DCLF::Features::Shadows::Native
 					seen.push_back(&light);
 			std::ranges::stable_sort(seen, {}, &ShadowLight::order);
 			const std::uint32_t room = LightSelection::kMaxLights - (sun ? 1u : 0u);
-			const bool overflow = seen.size() > room;
 			// The lights Light Limit Fix's rotation picks lead, best first, and only they draw.
 			std::size_t keep = room;
 			std::vector<const RE::BSShadowLight*> seenKeys, rotated;
@@ -313,13 +293,6 @@ namespace DCLF::Features::Shadows::Native
 				(i < keep ? inView : pastLimit).push_back(seen[i]->light);
 			if (seen.size() > keep)
 				seen.resize(keep);
-			if (a_drawn.valid) {
-				const bool unseen = std::ranges::any_of(seen, [&](const ShadowLight* a_light) {
-					const auto kept = std::ranges::find(selection->locals, a_light->light, &LightSelection::Selected::light);
-					return kept != selection->locals.end() && !kept->seen;
-				});
-				CountPick(*selection, a_drawn.frustum, world, overflow, unseen);
-			}
 			std::vector<std::pair<const RE::BSShadowLight*, std::uint32_t>> picked;
 			std::uint32_t usedChannels = sun && sun->maskIndex < 4 ? 1u << sun->maskIndex : 0u;
 			for (const auto* light : seen)

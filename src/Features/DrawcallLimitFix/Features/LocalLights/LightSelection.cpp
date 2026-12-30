@@ -6,15 +6,12 @@
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
 #include "Features/LightLimitFix/LocalShadowCandidates.h"
 
-#include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
-
-#include "Utils/Switches.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,238 +32,6 @@ namespace DCLF
 			const auto* graph = Global<const std::byte*>(Engine::Address::kWorldSceneGraph);
 			return graph ? At<const RE::NiCamera*>(graph, 0x128) : nullptr;
 		}
-
-		/** @brief The room's index in the graph's list, or -1. */
-		std::int32_t RoomIndexIn(const void* a_graph, const void* a_room)
-		{
-			const auto* rooms = At<const void* const*>(a_graph, PortalShapes::kGraphRooms);
-			const std::uint32_t count = rooms ? At<std::uint32_t>(a_graph, PortalShapes::kGraphRoomCount) : 0;
-			for (std::uint32_t i = 0; i < count; ++i)
-				if (rooms[i] == a_room)
-					return static_cast<std::int32_t>(i);
-			return -1;
-		}
-
-		std::string RoomSetText(std::vector<std::int32_t> a_indices)
-		{
-			std::ranges::sort(a_indices);
-			std::string out;
-			for (const auto index : a_indices)
-				out += fmt::format("{}{}", out.empty() ? "" : ",", index);
-			return out.empty() ? std::string("-") : out;
-		}
-
-		// BSMultiBoundRoom::QPointWithin, vfunc 0x3F.
-		using QPointWithinFn = bool (*)(const void*, const RE::NiPoint3*);
-
-		/** @brief When each light was first seen, and the graph then. */
-		struct LightRoomsProbe
-		{
-			struct Seen
-			{
-				std::uint32_t selection = 0;
-				std::uint32_t graphRooms = 0;
-				std::uint32_t engineRooms = 0;
-			};
-			std::unordered_map<const void*, Seen> seen;
-			std::uint32_t selections = 0;
-		};
-	}
-
-	void LightSelection::ProbeLightRooms()
-	{
-		// Logs at the 30th selection in a graph with rooms and every 300th: a strict or shadow light's rooms as the engine last placed it, which
-		// Light Limit Fix's room flags read, the rooms that hold its position, and DCLF's walk of a shadow light.
-		static const bool on = [] {
-			const auto value = ::Switches::Value("CS_DCLF_PORTAL_DUMP");
-			return !value.empty() && value != "0";
-		}();
-		if (!on)
-			return;
-		static LightRoomsProbe probe;
-		auto* node = SceneNode();
-		const void* graph = node ? At<const void*>(node, PortalShapes::kSceneNodeGraph) : nullptr;
-		const std::uint32_t graphRooms = graph ? At<std::uint32_t>(graph, PortalShapes::kGraphRoomCount) : 0;
-		if (!graphRooms) {
-			probe.seen.clear();
-			probe.selections = 0;
-			return;
-		}
-		++probe.selections;
-		auto& runtime = node->GetRuntimeData();
-		const auto first = [&](const RE::BSLight* a_light) {
-			if (const auto [it, added] = probe.seen.try_emplace(a_light); added)
-				it->second = { probe.selections, graphRooms, a_light->rooms.size() };
-		};
-		for (const auto& pointer : runtime.activeShadowLights)
-			if (pointer)
-				first(pointer.get());
-		for (const auto& pointer : runtime.activeLights)
-			if (pointer)
-				first(pointer.get());
-		if (probe.selections != 30 && probe.selections % 300 != 0)
-			return;
-		const auto* rooms = At<const void* const*>(graph, PortalShapes::kGraphRooms);
-		std::uint32_t lines = 0, differs = 0;
-		const auto describe = [&](const RE::BSLight* a_light, bool a_shadow) {
-			auto* niLight = a_light->light.get();
-			if (!niLight || (!a_shadow && !a_light->portalStrict))
-				return;
-			const auto at = niLight->world.translate;
-			std::vector<std::int32_t> engine, holding, walked;
-			for (const auto* room : a_light->rooms)
-				engine.push_back(RoomIndexIn(graph, room));
-			for (std::uint32_t i = 0; i < graphRooms; ++i)
-				if (rooms[i] && (*reinterpret_cast<QPointWithinFn const* const*>(rooms[i]))[0x3F](rooms[i], &at))
-					holding.push_back(static_cast<std::int32_t>(i));
-			std::string walk = "not a shadow light";
-			bool differ = false;
-			if (a_shadow) {
-				const auto* shadow = static_cast<const RE::BSShadowLight*>(a_light);  // lifetime-ok: one of the scene's activeShadowLights
-				const auto it = lightRooms.find(shadow);
-				if (it == lightRooms.end() || (it->second.walk != PortalViews::kLightWalked && it->second.walk != PortalViews::kLightBounds)) {
-					walk = it == lightRooms.end() ? std::string("never walked") : fmt::format("walk kind {}", it->second.walk);
-				} else {
-					for (const void* room : it->second.rooms)
-						walked.push_back(RoomIndexIn(graph, room));
-					auto sortedEngine = engine, sortedWalk = walked;
-					std::ranges::sort(sortedEngine);
-					std::ranges::sort(sortedWalk);
-					differ = sortedEngine != sortedWalk;
-					const auto verdict = roomVerdicts.find(shadow);
-					walk = fmt::format("DCLF walk {} unbound {} shares {}", RoomSetText(walked), it->second.visibleUnbound,
-						verdict == roomVerdicts.end() ? "?" : verdict->second ? "yes" :
-																				"no");
-				}
-				differ = differ || engine.empty();
-			} else if (!holding.empty() && std::ranges::none_of(holding, [&](std::int32_t a_room) { return std::ranges::find(engine, a_room) != engine.end(); })) {
-				differ = true;
-			}
-			differs += differ ? 1 : 0;
-			const auto seen = probe.seen[a_light];
-			const char* name = niLight->name.c_str();
-			const auto& data = niLight->GetLightRuntimeData();
-			logger::info(
-				"[DCLF] light rooms {}: {} {} '{}' at ({:.0f} {:.0f} {:.0f}) r {:.0f} strict {} fade {:.2f}: engine rooms {} portals {} graph {}; "
-				"holding {}; {}; first seen at selection {} with {} graph rooms, {} engine rooms{}",
-				probe.selections, a_shadow ? "shadow" : "plain", static_cast<const void*>(a_light), name ? name : "", at.x, at.y, at.z, data.radius.x, a_light->portalStrict,
-				data.fade, RoomSetText(engine), a_light->portals.size(), a_light->portalGraph == graph ? "this" : "other", RoomSetText(holding), walk,
-				seen.selection, seen.graphRooms, seen.engineRooms, differ ? " <- DIFFERS" : "");
-			++lines;
-		};
-		for (const auto& pointer : runtime.activeShadowLights)
-			if (pointer)
-				describe(pointer.get(), true);
-		for (const auto& pointer : runtime.activeLights)
-			if (pointer)
-				describe(pointer.get(), false);
-		logger::info("[DCLF] light rooms {}: {} lights, {} differ; graph {} rooms", probe.selections, lines, differs, graphRooms);
-	}
-
-	void LightSelection::NoteFirstSeen(const RE::BSTArray<RE::NiPointer<RE::BSShadowLight>>& a_lights)
-	{
-		// A light added before the graph had rooms is not placed in any, which this shows.
-		auto* node = SceneNode();
-		const void* graph = node ? At<const void*>(node, PortalShapes::kSceneNodeGraph) : nullptr;
-		if (graph != firstSeen.graph) {
-			firstSeen.graph = graph;
-			firstSeen.lights.clear();
-		}
-		if (!graph || firstSeen.lights.size() >= 512)
-			return;
-		const std::uint32_t graphRooms = At<std::uint32_t>(graph, PortalShapes::kGraphRoomCount);
-		for (const auto& pointer : a_lights) {
-			const auto* light = pointer.get();
-			if (!light || !firstSeen.lights.insert(light).second)
-				continue;
-			const auto* niLight = light->light.get();
-			const char* name = niLight ? niLight->name.c_str() : nullptr;
-			Features::Portals::History::NoteTimeline(Scene::FrameView::Get().SceneStep(),
-				fmt::format("shadow light {} '{}' strict {} first a candidate in graph {}: graph rooms {}, its engine rooms {} ({}), portals {}", fmt::ptr(light),
-					name ? name : "", light->portalStrict, graph, graphRooms, light->rooms.size(), RoomSetText(Features::Portals::History::EngineRooms(light)),
-					light->portals.size()));
-		}
-	}
-
-	void LightSelection::NoteHistory(const std::vector<Candidate>& a_candidates)
-	{
-		namespace History = Features::Portals::History;
-		auto* node = SceneNode();
-		const void* graph = node ? At<const void*>(node, PortalShapes::kSceneNodeGraph) : nullptr;
-		std::vector<History::LightRow> rows;
-		rows.reserve(a_candidates.size() + 1);
-		const auto base = [&](const RE::BSLight* a_light, const char* a_kind) {
-			History::LightRow row;
-			row.sceneFrame = frame.sceneFrame;
-			row.selection = frame.selections;
-			row.light = a_light;
-			row.kind = a_kind;
-			if (const auto* niLight = a_light->light.get()) {
-				row.name = niLight->name.c_str() ? niLight->name.c_str() : "";
-				const auto& at = niLight->world.translate;
-				row.position = { at.x, at.y, at.z };
-				const auto& data = const_cast<RE::NiLight*>(niLight)->GetLightRuntimeData();
-				row.radius = data.radius.x;
-				row.fade = data.fade;
-				row.holding = History::HoldingRooms(at);
-			}
-			row.strict = a_light->portalStrict;
-			row.thisGraph = graph && a_light->portalGraph == graph;
-			row.engine = History::EngineRooms(a_light);
-			row.portals = a_light->portals.size();
-			return row;
-		};
-		if (frame.sun) {
-			auto row = base(frame.sun, "directional (sun)");
-			row.verdict = "kept";
-			row.maskIndex = const_cast<RE::BSShadowLight*>(frame.sun)->GetRuntimeData().maskIndex;
-			rows.push_back(std::move(row));
-		}
-		for (const auto& candidate : a_candidates) {
-			auto* light = const_cast<RE::BSShadowLight*>(candidate.light);
-			auto row = base(light, light->GetIsParabolicLight() ? "point" : light->GetIsFrustumLight() ? "spot" :
-																		light->GetIsDirectionalLight() ? "directional" :
-																										 "?");
-			row.verdict = candidate.verdict;
-			// A light not walked this selection still has its last walk's entry.
-			if (candidate.walked) {
-				if (const auto it = lightRooms.find(light); it != lightRooms.end()) {
-					row.walk = it->second.walk;
-					row.walkUnbound = it->second.visibleUnbound;
-					for (const void* room : it->second.rooms)
-						row.walked.push_back(RoomIndexIn(graph, room));
-				}
-			}
-			if (candidate.kept) {
-				row.slot = candidate.slot;
-				row.maskIndex = light->GetRuntimeData().maskIndex;
-			}
-			rows.push_back(std::move(row));
-		}
-		History::NoteSelection(std::move(rows));
-		// The plain portal-strict lights, which Light Limit Fix gates by their engine rooms: a line when a light's rooms change.
-		if (!node)
-			return;
-		for (const auto& pointer : node->GetRuntimeData().activeLights) {
-			const auto* light = pointer.get();
-			if (!light || !light->portalStrict)
-				continue;
-			auto engine = History::EngineRooms(light);
-			if (!History::StrictLightChanged(light, engine))
-				continue;
-			const auto* niLight = light->light.get();
-			std::string line = fmt::format("plain {} '{}'", fmt::ptr(light), niLight && niLight->name.c_str() ? niLight->name.c_str() : "");
-			std::vector<std::int32_t> holding;
-			if (niLight) {
-				const auto& at = niLight->world.translate;
-				holding = History::HoldingRooms(at);
-				line += fmt::format(" at ({:.0f} {:.0f} {:.0f}) r {:.0f}", at.x, at.y, at.z, const_cast<RE::NiLight*>(niLight)->GetLightRuntimeData().radius.x);
-			}
-			const bool none = !holding.empty() && std::ranges::none_of(holding, [&](std::int32_t a_room) { return std::ranges::find(engine, a_room) != engine.end(); });
-			line += fmt::format(": engine rooms {}, portals {}, graph {}; holding {}{}", RoomSetText(engine), light->portals.size(),
-				light->portalGraph == graph ? "this" : "other", RoomSetText(holding), none ? " <- NOT-HOLDING" : "");
-			History::NoteStrictLight(light, frame.sceneFrame, std::move(engine), std::move(line));
-		}
 	}
 
 	LightSelection& LightSelection::Get()
@@ -286,9 +51,7 @@ namespace DCLF
 		auto& portals = PortalViews::Get();
 		auto& rooms = lightRooms[a_light];
 		portals.WalkLight(a_light, rooms);
-		const bool shares = portals.SharesRoom(rooms);
-		roomVerdicts[a_light] = shares;
-		return shares;
+		return portals.SharesRoom(rooms);
 	}
 
 	std::span<const void* const> LightSelection::StrictRooms(const RE::BSLight* a_light) const
@@ -312,10 +75,8 @@ namespace DCLF
 		ShadowViews::LightSlots().Invalidate();
 		const std::uint32_t sceneFrame = Scene::FrameView::Get().SceneStep();
 		std::vector<FrameLight> frameLights = frame.sceneFrame == sceneFrame ? std::move(frame.frameLights) : std::vector<FrameLight>{};
-		const std::uint32_t selections = frame.sceneFrame == sceneFrame ? frame.selections + 1 : 1;
 		frame = {};
 		frame.sceneFrame = sceneFrame;
-		frame.selections = selections;
 		frame.frameLights = std::move(frameLights);
 		auto* node = SceneNode();
 		const auto* camera = WorldCamera();
@@ -357,10 +118,8 @@ namespace DCLF
 			}
 		}
 		lastFocusHost = nullptr;
-		roomVerdicts.clear();
 		const bool history = Features::Portals::History::Active();
 		std::vector<Candidate> noted;
-		NoteFirstSeen(runtime.activeShadowLights);
 		struct Weighed
 		{
 			const RE::BSShadowLight* light = nullptr;
@@ -412,7 +171,6 @@ namespace DCLF
 				return a_left.rotation < a_right.rotation;
 			return a_left.seen != a_right.seen ? a_left.seen : a_left.offView < a_right.offView;
 		});
-		static const bool stats = ::Switches::On("CS_DCLF_STATS");
 		for (const auto& candidate : candidates) {
 			auto* shadowLight = const_cast<RE::BSShadowLight*>(candidate.light);
 			const bool underLimit = kept < LocalShadowCandidates::kMax;
@@ -425,18 +183,13 @@ namespace DCLF
 			if (underLimit && !shares)
 				frame.refused.push_back(candidate.light);
 			if (!shares) {
-				if (stats && kept >= LocalShadowCandidates::kMax && shadowLight->GetIsFrustumLight()) {
-					const auto& descriptors = shadowLight->GetRuntimeData().shadowmapDescriptors;
-					if (const auto* lightCamera = descriptors.empty() ? nullptr : descriptors[0].camera.get())
-						frame.missedSpots.push_back({ candidate.light, lightCamera->world, const_cast<RE::NiCamera*>(lightCamera)->GetRuntimeData2().viewFrustum });
-				}
 				Features::Shadows::Native::ReleaseLight(*shadowLight);
 				continue;
 			}
 			// The engine walks a kept light here (AE 106342), which leaves the walk's edge flags on the shapes.
 			PortalViews::Get().CommitLightWalk();
 			const auto& rooms = lightRooms.at(shadowLight);
-			frame.locals.push_back({ shadowLight, slot, mask, rooms.context, ~0u, rooms.walk, candidate.order, candidate.seen });
+			frame.locals.push_back({ shadowLight, slot, mask, rooms.context, ~0u, rooms.walk, candidate.order });
 			// Without a host yet, the first directional or spot light takes the role.
 			auto& hosts = focusFlags[shadowLight];
 			if (hosts || (!focusFound && (shadowLight->GetIsDirectionalLight() || shadowLight->GetIsFrustumLight()))) {
@@ -510,7 +263,6 @@ namespace DCLF
 		// The board holds spans into frame, valid until the next Select.
 		ShadowViews::LightSlots().Publish(frame.sceneFrame, frame.slots, frame.focusHosts, frame.focusCount);
 		TellKeptLights(frame);
-		ProbeLightRooms();
 		if (history) {
 			std::ranges::stable_sort(noted, {}, &Candidate::order);
 			NoteHistory(noted);

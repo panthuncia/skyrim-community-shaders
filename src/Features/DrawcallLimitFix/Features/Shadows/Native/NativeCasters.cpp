@@ -15,7 +15,6 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 
-#include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -178,12 +177,8 @@ namespace DCLF::Features::Shadows::Native
 		const auto lights = std::exchange(keptLocals, {});
 		using UpdateLight = void (*)(RE::ShadowSceneNode*, RE::BSLight*);
 		static REL::Relocation<UpdateLight> updateLight{ REL::RelocationID(99708, 106342) };
-		const bool history = Features::Portals::History::Active();
-		for (auto* light : lights) {
+		for (auto* light : lights)
 			updateLight(&a_node, light);
-			if (history)
-				Features::Portals::History::NotePlaced(light, Features::Portals::History::EngineRooms(light));
-		}
 	}
 
 	void SelectCasters()
