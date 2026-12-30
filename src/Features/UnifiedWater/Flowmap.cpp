@@ -2,7 +2,6 @@
 #include "FlowmapCacheSelection.h"
 #include "FlowmapLayout.h"
 
-#include "LoadWatchdog.h"
 #include "Utils/D3D.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
@@ -15,6 +14,12 @@ namespace
 {
 	// Generated atlases never extend past the cache's worldspace bound, so neither may a parsed offset.
 	constexpr auto kMaxCellRadius = WaterCache::kMaxWorldspaceCells / 2;
+
+	/** @brief Names the flowmap to load, and the load order and version it was made for. */
+	std::filesystem::path SelectionPath()
+	{
+		return Util::PathHelpers::GetCommunityShaderPath() / "UWFlowcells.json";
+	}
 }
 
 bool Flowmap::IsValid() const
@@ -56,11 +61,11 @@ bool Flowmap::RegenerateAndLoadFlowmap()
 	}
 
 	if (!PersistSelection(generatedPath)) {
-		logger::warn("[Unified Water] [Flowmap] Replacement loaded but selection could not be saved; retaining old caches");
+		logger::warn("[Unified Water] [Flowmap] The selection could not be saved, so the next start generates the flowmap again");
 		return true;
 	}
 
-	LoadWatchdog::SetStep("clearing old flowmaps", "file access to Data\\textures\\water\\flowmaps is blocked (mod manager virtual file system or antivirus)");
+	logger::info("[Unified Water] Step: Clearing old flowmaps. If the game hangs here: file access to Data\\textures\\water\\flowmaps is blocked (mod manager virtual file system or antivirus)");
 	std::vector<std::filesystem::path> cachedPaths;
 	FindUnpackedFlowmaps(cachedPaths);
 	if (FindFlowmaps(cachedPaths)) {
@@ -149,8 +154,9 @@ bool Flowmap::FindFlowmaps(std::vector<std::filesystem::path>& paths)
 void Flowmap::FindUnpackedFlowmaps(std::vector<std::filesystem::path>& paths)
 {
 	std::error_code ec;
-	if (const auto selection = Util::PathHelpers::GetCommunityShaderPath() / "UWFlowmap.json"; std::filesystem::exists(selection, ec))
-		paths.push_back(selection);
+	for (const auto* name : { "UWFlowmap.json", "UWLoadOrder.hash" })
+		if (const auto file = Util::PathHelpers::GetCommunityShaderPath() / name; std::filesystem::exists(file, ec))
+			paths.push_back(file);
 	std::filesystem::directory_iterator entry(Util::PathHelpers::GetDataPath() / "textures" / "water" / "flowmaps", ec);
 	for (const std::filesystem::directory_iterator end; !ec && entry != end; entry.increment(ec)) {
 		const auto name = Util::ToLower(entry->path().filename().string());
@@ -161,42 +167,33 @@ void Flowmap::FindUnpackedFlowmaps(std::vector<std::filesystem::path>& paths)
 
 bool Flowmap::PersistSelection(const std::filesystem::path& file) const
 {
-	return Util::FileHelpers::WriteJsonAtomically(
-		Util::PathHelpers::GetCommunityShaderPath() / "UWFlowcells.json",
-		WaterFlowmapCacheSelection::Create(cacheIdentity, file.filename().string()),
+	return Util::FileHelpers::WriteJsonAtomically(SelectionPath(), WaterFlowmapCacheSelection::Create(cacheIdentity, file.filename().string()),
 		2, "Unified Water flowmap selection");
+}
+
+void Flowmap::RemoveSelection()
+{
+	std::error_code ec;
+	std::filesystem::remove(SelectionPath(), ec);
+	if (ec)
+		logger::warn("[Unified Water] [Flowmap] Cannot remove the cache selection: {}", ec.message());
 }
 
 bool Flowmap::LoadFlowmap()
 {
-	const auto selectionPath = Util::PathHelpers::GetCommunityShaderPath() / "UWFlowcells.json";
 	std::error_code ec;
-	const bool hasSelection = std::filesystem::exists(selectionPath, ec);
-	if (ec) {
-		logger::warn("[Unified Water] [Flowmap] Cannot inspect cache selection: {}", ec.message());
+	if (!std::filesystem::exists(SelectionPath(), ec)) {
+		if (ec)
+			logger::warn("[Unified Water] [Flowmap] Cannot inspect cache selection: {}", ec.message());
 		return false;
 	}
-	if (hasSelection) {
-		const auto document = Util::FileHelpers::ReadJsonFile(selectionPath, "Unified Water flowmap selection", WaterFlowmapCacheSelection::MaxFileBytes);
-		const auto selected = document ? WaterFlowmapCacheSelection::Read(*document, cacheIdentity) : std::nullopt;
-		if (!selected) {
-			logger::warn("[Unified Water] [Flowmap] Cache selection is invalid or stale; regeneration required");
-			return false;
-		}
-		return LoadFlowmap(Util::PathHelpers::GetDataPath() / "textures" / "water" / "flowmaps" / *selected);
-	}
-	std::vector<std::filesystem::path> candidates;
-	if (!FindFlowmaps(candidates))
-		return false;
-	// Timestamps cannot establish which retained cache matches the current data.
-	if (candidates.size() != 1) {
-		logger::warn("[Unified Water] [Flowmap] Expected one cached flowmap, found {}; regeneration required", candidates.size());
+	const auto document = Util::FileHelpers::ReadJsonFile(SelectionPath(), "Unified Water flowmap selection", WaterFlowmapCacheSelection::MaxFileBytes);
+	const auto selected = document ? WaterFlowmapCacheSelection::Read(*document, cacheIdentity) : std::nullopt;
+	if (!selected) {
+		logger::info("[Unified Water] [Flowmap] The cache selection is invalid or of another load order or version");
 		return false;
 	}
-	if (!LoadFlowmap(candidates.front()))
-		return false;
-	PersistSelection(candidates.front());
-	return true;
+	return LoadFlowmap(Util::PathHelpers::GetDataPath() / "textures" / "water" / "flowmaps" / *selected);
 }
 
 bool Flowmap::LoadFlowmap(const std::filesystem::path& file)
@@ -218,12 +215,12 @@ bool Flowmap::LoadFlowmap(const std::filesystem::path& file)
 		return false;
 	}
 
-	LoadWatchdog::SetStep("checking the flowmap file", "file access to Data\\textures\\water\\flowmaps is blocked (mod manager virtual file system or antivirus)");
+	logger::info("[Unified Water] Step: Checking the flowmap file. If the game hangs here: file access to Data\\textures\\water\\flowmaps is blocked (mod manager virtual file system or antivirus)");
 	if (!IsCompleteDDS(file))
 		return false;
 
 	auto path = std::format(R"(textures\water\flowmaps\{})", file.filename().string());
-	LoadWatchdog::SetStep("loading the flowmap texture", "the game's texture loader is blocked or the flowmap file is unreadable");
+	logger::info("[Unified Water] Step: Loading the flowmap texture. If the game hangs here: the game's texture loader is blocked or the flowmap file is unreadable");
 	RE::NiPointer<RE::NiTexture> tex;
 	RE::BSShaderManager::GetTexture(path.c_str(), true, tex, false);
 	if (!tex || tex->GetRTTI() != globals::rtti::NiSourceTextureRTTI.get()) {
@@ -264,8 +261,6 @@ bool Flowmap::LoadFlowmap(const std::filesystem::path& file)
 	height = layout->height;
 	offsetX = layout->offsetX;
 	offsetY = layout->offsetY;
-	invWidth = 1.0f / static_cast<float>(width);
-	invHeight = 1.0f / static_cast<float>(height);
 
 	logger::debug("[Unified Water] [Flowmap] Flowmap loaded from {}", file.string());
 	return true;
@@ -385,7 +380,7 @@ bool Flowmap::GenerateFlowmap(std::filesystem::path& generatedPath)
 	auto cells = std::vector<Tile>();
 	cells.reserve(1024);
 
-	LoadWatchdog::SetStep("reading flow textures", "a plugin widens Tamriel's bounds (see the clamping warning), or a Textures\\Water\\skyrim.esm flow texture can't be read");
+	logger::info("[Unified Water] Step: Reading flow textures. If the game hangs here: a plugin widens Tamriel's bounds (see the clamping warning), or a Textures\\Water\\skyrim.esm flow texture can't be read");
 
 	{
 		for (auto y = worldMinY; y < worldMaxY; ++y) {
@@ -478,7 +473,7 @@ bool Flowmap::GenerateFlowmap(std::filesystem::path& generatedPath)
 	const auto filename = std::format(L"Tamriel-Flowcells.{}.{}.{}.{}.{:016X}.dds", width, height, offsetX, offsetY, generation);
 	const auto path = Util::PathHelpers::GetDataPath() / "textures" / "water" / "flowmaps" / filename;
 
-	LoadWatchdog::SetStep("saving the flowmap", "the file write is blocked (mod manager virtual file system or antivirus)");
+	logger::info("[Unified Water] Step: Saving the flowmap. If the game hangs here: the file write is blocked (mod manager virtual file system or antivirus)");
 	if (!Compose(cells, width, height, offsetX, offsetY, path))
 		return false;
 	generatedPath = path;

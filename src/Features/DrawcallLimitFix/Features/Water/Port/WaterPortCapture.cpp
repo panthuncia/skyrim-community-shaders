@@ -134,6 +134,8 @@ namespace DCLF::Features::Water::Port
 			auto* cell = player ? player->GetParentCell() : nullptr;
 			f.cubemapFixInterior = tes->interiorCell || (cell && cell->IsInteriorCell());
 		}
+		const auto uw = globals::features::unifiedWater.GetFlowRewrite();
+		f.unifiedWater = { uw.active, uw.width, uw.height, uw.offsetX, uw.offsetY };
 	}
 
 	namespace
@@ -141,8 +143,6 @@ namespace DCLF::Features::Water::Port
 		void ReadHooks(FrameInputs& f)
 		{
 			f.linearLighting = globals::features::linearLighting.IsLinearLightingActive();
-			const auto uw = globals::features::unifiedWater.GetFlowRewrite();
-			f.unifiedWater = { uw.active, uw.width, uw.height, uw.offsetX, uw.offsetY };
 			f.mapMenuOpen = globals::state && globals::state->isMapMenuOpen;
 		}
 	}

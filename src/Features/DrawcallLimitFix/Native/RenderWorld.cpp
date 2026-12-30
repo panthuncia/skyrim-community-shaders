@@ -6,7 +6,6 @@
 #include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
 #include "Features/DrawcallLimitFix/Features/Precipitation/Precipitation.h"
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
-#include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
 #include "Features/ViewAtmosphere.h"
 #include "RenderGraph/Native/EngineAccess.h"
@@ -32,14 +31,9 @@ namespace RenderGraph::Engine::Native
 			DCLF::Features::Sky::MainBatch();  // outside a depth shift window
 			const WorldPass::ShiftWindow window;
 			globals::deferred->WorldOpaqueEnd();
-			// The water mask block (SE +0x3C5, AE +0x3B4). The water blend tests that TAA's form is 1: without the reset, a frame without water
-			// would clear and blend the water histories for nothing.
-			const bool mask = DCLF::Features::Water::Indirect::MaskBatchWanted();
-			WorldPass::SetTaaForm(mask ? 1 : 0);
-			if (mask) {
-				Access::MustTake(Skeleton::ClearDepth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, D3D11_CLEAR_STENCIL), "the water mask's stencil clear");
-				DCLF::Features::Water::NativeMaskBatch();
-			}
+			// The water mask block (SE +0x3C5, AE +0x3B4).
+			Access::MustTake(Skeleton::ClearDepth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, D3D11_CLEAR_STENCIL), "the water mask's stencil clear");
+			DCLF::Features::Water::NativeMaskBatch();
 			ImageSpace::NativeReflections();
 		}
 

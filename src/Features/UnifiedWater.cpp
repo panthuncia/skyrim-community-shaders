@@ -1,24 +1,21 @@
 #include "UnifiedWater.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "Features/DrawcallLimitFix.h"
-#include "RenderGraph/Native/RenderThread.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 #include "Utils/FormReload.h"
 #include "Utils/Hash.h"
+#include "Utils/MenuState.h"
 
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "Menu/ThemeManager.h"
-#include "UnifiedWater/LoadWatchdog.h"
 #include "Util.h"
 #include "Utils/VersionedRelocation.h"
 
 #define I18N_KEY_PREFIX "feature.unified_water."
 
 #include "RE/B/BSAtomic.h"
-#include "RE/L/LoadingMenu.h"
-#include "RE/M/MapMenu.h"
 #include "RE/P/PlayerCharacter.h"
 #include "Utils/DebugSection.h"
 
@@ -212,30 +209,28 @@ void UnifiedWater::DrawDebugSection()
 	if (!section)
 		return;
 
-	if (Util::Button(T(TKEY("regenerate_flowmap"), "Regenerate Flowmap")) && IsWaterDataReady()) {
-		if (flowmap->RegenerateAndLoadFlowmap())
-			SetFlowmapTex();
-	}
+	const auto tooltip = [] {
+		if (auto _tt = Util::HoverTooltipWrapper())
+			ImGui::TextUnformatted(T(TKEY("regenerate_tooltip"), "Takes effect the next time the game starts."));
+	};
+	if (Util::Button(T(TKEY("regenerate_flowmap"), "Regenerate Flowmap")) && IsWaterDataReady())
+		Flowmap::RemoveSelection();
+	tooltip();
 
 	if (Util::Button(T(TKEY("regenerate_caches"), "Regenerate Caches")) && IsWaterDataReady()) {
-		// The loading screen draws this menu too while the game replaces its forms.
+		// The loading screen draws this menu too while the game replaces its forms and the caches are loaded again.
 		if (const Util::FormReload::Reading reading; reading)
-			waterCache->RegenerateCaches(false);
+			WaterCache::RemoveFiles();
 	}
+	tooltip();
 }
 
 void UnifiedWater::DrawOverlay()
 {
-	CacheBuildState build;
-	if (IsWaterDataReady()) {
-		build.running = waterCache->IsBuildRunning();
-		build.failed = waterCache->HasBuildFailed();
-		build.progress = waterCache->GetBuildProgressSnapshot();
-	} else {
-		std::scoped_lock lock(stagedCacheBuildMutex);
-		build = stagedCacheBuild;
-	}
-	if (!build.running && !build.failed)
+	const auto& progress = waterCache.GetProgress();
+	const uint32_t total = progress.total;
+	const uint32_t failed = progress.failed;
+	if (!total && !failed)
 		return;
 
 	const float scale = Util::GetUIScale();
@@ -250,14 +245,13 @@ void UnifiedWater::DrawOverlay()
 		}
 	}
 
-	const auto& snapshot = build.progress;
-
 	auto& themeSettings = Menu::GetSingleton()->GetTheme();
 
-	if (build.running) {
+	if (total) {
+		const uint32_t done = progress.done;
 		auto progressTitle = T(TKEY("generating_water_cache"), "Generating Water Cache:");
-		auto percent = snapshot.total ? static_cast<float>(snapshot.completed) / static_cast<float>(snapshot.total) : 0.0f;
-		auto progressOverlay = fmt::format("{}/{} ({:2.1f}%)", snapshot.completed, snapshot.total, 100 * percent);
+		auto percent = static_cast<float>(done) / static_cast<float>(total);
+		auto progressOverlay = fmt::format("{}/{} ({:2.1f}%)", done, total, 100 * percent);
 
 		ImGui::SetNextWindowPos(ImVec2(pos, pos + vOffset));
 		if (!ImGui::Begin("UWCacheCreationInfo", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
@@ -268,14 +262,14 @@ void UnifiedWater::DrawOverlay()
 		ImGui::ProgressBar(percent, ImVec2(0.0f, 0.0f), progressOverlay.c_str());
 
 		ImGui::End();
-	} else if (build.failed) {
+	} else {
 		ImGui::SetNextWindowPos(ImVec2(pos, pos + vOffset));
 		if (!ImGui::Begin("UWCacheCreationInfo", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
 			ImGui::End();
 			return;
 		}
 
-		ImGui::TextColored(themeSettings.StatusPalette.Error, T("feature.unified_water.error_water_cache_generation_failed_for_worldspaces_check", "ERROR: Water cache generation failed for %d WorldSpaces. Check installation and CommunityShaders.log"), snapshot.failed);
+		ImGui::TextColored(themeSettings.StatusPalette.Error, T("feature.unified_water.error_water_cache_generation_failed_for_worldspaces_check", "ERROR: Water cache generation failed for %d WorldSpaces. Check installation and CommunityShaders.log"), failed);
 
 		ImGui::End();
 	}
@@ -290,10 +284,6 @@ void UnifiedWater::DataLoaded()
 {
 	if (IsWaterDataReady())
 		return;
-	{
-		std::scoped_lock lock(stagedCacheBuildMutex);
-		stagedCacheBuild = {};
-	}
 	const SKSE::stl::scope_exit settleFlowmap([this]() noexcept { flowmapSettled = true; });
 
 	auto args = RE::BSModelDB::DBTraits::ArgsType();
@@ -324,33 +314,17 @@ void UnifiedWater::DataLoaded()
 	}
 	auto loadedWaterMesh = RE::NiPointer(waterShape);
 	logger::debug("[Unified Water] Water mesh loaded");
-	auto loadedWaterCache = std::make_unique<WaterCache>();
-	const LoadWatchdog watchdog;
-	uint64_t loadOrderHash = 0;
-	const bool loadOrderChanged = LoadOrderChanged(loadOrderHash);
-	auto loadedFlowmap = std::make_unique<Flowmap>(loadOrderHash);
-	if (loadOrderChanged)
-		logger::info("[Unified Water] Load order or plugin version changed, regenerating flowmap and caches");
-	const bool flowmapLoaded = loadOrderChanged ? loadedFlowmap->RegenerateAndLoadFlowmap() : loadedFlowmap->LoadOrGenerateFlowmap();
+	const auto identity = CacheIdentity();
+	auto loadedFlowmap = std::make_unique<Flowmap>(identity);
+	const bool flowmapLoaded = loadedFlowmap->LoadOrGenerateFlowmap();
 	if (!flowmapLoaded || !loadedFlowmap->IsValid() || !gFlowMapSourceTex || !gFlowMapSize ||
 		!gDisplacementCellTexCoordOffset || !gDisplacementMeshPos) {
 		fail("Flowmap initialization failed");
 		return;
 	}
-	const bool cachesStarted = loadOrderChanged ? loadedWaterCache->RegenerateCaches(true) : loadedWaterCache->LoadOrGenerateCaches();
-	const auto updateBuildProgress = [&] {
-		CacheBuildState build;
-		build.running = loadedWaterCache->IsBuildRunning();
-		build.failed = loadedWaterCache->HasBuildFailed();
-		build.progress = loadedWaterCache->GetBuildProgressSnapshot();
-		std::scoped_lock lock(stagedCacheBuildMutex);
-		stagedCacheBuild = build;
-		return build.running;
-	};
-	while (updateBuildProgress())
-		std::this_thread::sleep_for(100ms);
-	loadedWaterCache->ShrinkPluginCopies();
-	if (!cachesStarted || loadedWaterCache->HasBuildFailed()) {
+	const bool cachesLoaded = waterCache.Load(identity);
+	waterCache.ShrinkPluginCopies();
+	if (!cachesLoaded) {
 		fail("Water cache initialization failed");
 		return;
 	}
@@ -360,204 +334,35 @@ void UnifiedWater::DataLoaded()
 	}
 	waterMesh = std::move(loadedWaterMesh);
 	flowmap = loadedFlowmap.release();
-	waterCache = loadedWaterCache.release();
 	SetFlowmapTex();
 	failedLoadedMessage.clear();
 	waterDataReady.store(true, std::memory_order_release);
-	if (loadOrderChanged)
-		PersistLoadOrderHash(loadOrderHash);
-
-	if (!MenuOpenCloseEventHandler::Register()) {
-		logger::warn("[Unified Water] MenuOpenCloseEventHandler registration failed");
-	}
 }
 
 void UnifiedWater::FormsUnloading()
 {
 	if (IsWaterDataReady())
-		cachesIncomplete = waterCache->DropForms();
+		waterCache.DropForms();
 }
 
 void UnifiedWater::FormsReloaded()
 {
-	if (!IsWaterDataReady())
-		return;
-	const LoadWatchdog watchdog;
-	uint64_t loadOrderHash = 0;
-	// The files name water by form ID, so they only fit the load order they were built with.
-	const bool loadOrderChanged = LoadOrderChanged(loadOrderHash);
-	const bool started = loadOrderChanged || cachesIncomplete ? waterCache->RegenerateCaches(true) : waterCache->LoadOrGenerateCaches();
-	while (waterCache->IsBuildRunning())
-		std::this_thread::sleep_for(100ms);
-	cachesIncomplete = false;
-	if (!started || waterCache->HasBuildFailed()) {
-		logger::error("[Unified Water] Water cache initialization failed after the game loaded its data again; distant water falls back to vanilla LOD");
-		return;
-	}
-	if (loadOrderChanged)
-		PersistLoadOrderHash(loadOrderHash);
+	if (IsWaterDataReady() && !waterCache.Load(CacheIdentity()))
+		logger::error("[Unified Water] Not every water cache could be built after the game loaded its data again; there distant water falls back to vanilla LOD");
 }
 
-RE::BSEventNotifyControl UnifiedWater::MenuOpenCloseEventHandler::ProcessEvent(const RE::MenuOpenCloseEvent* event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*)
+uint64_t UnifiedWater::CacheIdentity()
 {
-	if (!event)
-		return RE::BSEventNotifyControl::kContinue;
-
-	auto& singleton = globals::features::unifiedWater;
-
-	// Runs on the UI pump's thread, so it only records the map menu; the capture sets the LOD root's cull flag. The world map renders
-	// exterior LOD even while the player is in an interior.
-	if (event->menuName == RE::MapMenu::MENU_NAME)
-		singleton.mapMenuOpen.store(event->opening, std::memory_order_release);
-
-	return RE::BSEventNotifyControl::kContinue;
-}
-
-bool UnifiedWater::MenuOpenCloseEventHandler::Register()
-{
-	static MenuOpenCloseEventHandler singleton;
-	static bool registered = false;
-
-	// DataLoaded can run more than once on some reload paths
-	if (registered)
-		return true;
-
-	const auto ui = CS_ENGINE_READ(UI, Other, globals::game::ui);
-	if (!ui) {
-		logger::error("[Unified Water] UI event source not found");
-		return false;
-	}
-
-	const auto source = ui->GetEventSource<RE::MenuOpenCloseEvent>();
-	if (!source) {
-		logger::error("[Unified Water] MenuOpenCloseEvent source not found");
-		return false;
-	}
-
-	source->AddEventSink(&singleton);
-	registered = true;
-	logger::info("[Unified Water] Registered MenuOpenCloseEventHandler");
-	return true;
-}
-
-namespace
-{
-	// Permissive sharing so a lingering handle on UWLoadOrder.hash never blocks a
-	// later attempt with ERROR_SHARING_VIOLATION - reproduced directly: writes to
-	// Data/ root failed while the game was running. The retry only helps a
-	// transient locker (AV/indexer), not a persistent one.
-	constexpr int kShareRetries = 3;
-	constexpr DWORD kShareRetryDelayMs = 50;
-
-	bool ReadHashFile(const std::filesystem::path& path, uint64_t& outHash)
-	{
-		for (int attempt = 0; attempt < kShareRetries; ++attempt) {
-			winrt::file_handle handle{ CreateFileW(path.c_str(), GENERIC_READ,
-				FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-				OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) };
-			if (handle) {
-				DWORD bytesRead = 0;
-				const bool ok = ReadFile(handle.get(), &outHash, sizeof(outHash), &bytesRead, nullptr) &&
-				                bytesRead == sizeof(outHash);
-				if (!ok)
-					logger::warn("[Unified Water] '{}' exists but could not be fully read; treating as no persisted hash", path.string());
-				return ok;
-			}
-			const DWORD err = GetLastError();
-			if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND)
-				return false;
-			if ((err == ERROR_SHARING_VIOLATION || err == ERROR_LOCK_VIOLATION) && attempt + 1 < kShareRetries) {
-				Sleep(kShareRetryDelayMs);
-				continue;
-			}
-			logger::warn("[Unified Water] Failed to open '{}' for reading (error {})", path.string(), err);
-			return false;
-		}
-		return false;
-	}
-
-	bool WriteHashFile(const std::filesystem::path& path, uint64_t hash)
-	{
-		for (int attempt = 0; attempt < kShareRetries; ++attempt) {
-			winrt::file_handle handle{ CreateFileW(path.c_str(), GENERIC_WRITE,
-				FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-				CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr) };
-			if (handle) {
-				DWORD bytesWritten = 0;
-				const bool ok = WriteFile(handle.get(), &hash, sizeof(hash), &bytesWritten, nullptr) &&
-				                bytesWritten == sizeof(hash);
-				if (!ok)
-					logger::error("[Unified Water] Failed to persist load-order hash to '{}'; cache will regenerate again next launch", path.string());
-				return ok;
-			}
-			const DWORD err = GetLastError();
-			if ((err == ERROR_SHARING_VIOLATION || err == ERROR_LOCK_VIOLATION) && attempt + 1 < kShareRetries) {
-				Sleep(kShareRetryDelayMs);
-				continue;
-			}
-			logger::error("[Unified Water] Failed to open '{}' for writing (error {}); cache will regenerate again next launch", path.string(), err);
-			return false;
-		}
-		return false;
-	}
-}
-
-bool UnifiedWater::LoadOrderChanged(uint64_t& hash)
-{
+	Util::Fnv1a hash;
 	auto* dataHandler = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton());
-	if (!dataHandler)
-		return false;
-
-	hash = Util::Fnv1a::kOffset;
-
-	auto addBytes = [&](const unsigned char* p) {
-		for (; *p; ++p) {
-			hash ^= *p;
-			hash *= Util::Fnv1a::kPrime;
-		}
+	const auto add = [&](auto* mods, uint32_t count) {
+		for (uint32_t i = 0; mods && i < count; ++i)
+			if (mods[i])
+				hash.Bytes(mods[i]->fileName);
 	};
-
-	auto addToHash = [&](const RE::TESFile* file) {
-		if (!file)
-			return;
-		addBytes(reinterpret_cast<const unsigned char*>(file->fileName));
-	};
-
-	if (const auto mods = dataHandler->GetLoadedMods()) {
-		const uint32_t count = dataHandler->GetLoadedModCount();
-		for (uint32_t i = 0, n = count; i < n; ++i)
-			addToHash(mods[i]);
-	}
-
-	if (const auto lightMods = dataHandler->GetLoadedLightMods()) {
-		const uint32_t count = dataHandler->GetLoadedLightModCount();
-		for (uint32_t i = 0, n = count; i < n; ++i)
-			addToHash(lightMods[i]);
-	}
-
-	addBytes(reinterpret_cast<const unsigned char*>(Plugin::VERSION.string().c_str()));
-
-	// Data/ root is subject to a persistent external lock while the game runs (writes
-	// fail with ERROR_SHARING_VIOLATION for the whole session). Our plugin's own
-	// subfolder isn't - SettingsUser.json writes there every session without issue -
-	// so the hash lives there instead of directly under Data/.
-	const std::filesystem::path path = Util::PathHelpers::GetCommunityShaderPath() / "UWLoadOrder.hash";
-
-	uint64_t existingHash = 0;
-	ReadHashFile(path, existingHash);
-
-	const bool changed = hash != existingHash;
-	logger::debug("[Unified Water] Load order hash: computed={:#x} persisted={:#x} changed={}", hash, existingHash, changed);
-
-	return changed;
-}
-
-void UnifiedWater::PersistLoadOrderHash(uint64_t hash)
-{
-	const auto path = Util::PathHelpers::GetCommunityShaderPath() / "UWLoadOrder.hash";
-	std::error_code ec;
-	std::filesystem::create_directories(path.parent_path(), ec);
-	WriteHashFile(path, hash);
+	add(dataHandler->GetLoadedMods(), dataHandler->GetLoadedModCount());
+	add(dataHandler->GetLoadedLightMods(), dataHandler->GetLoadedLightModCount());
+	return hash.Bytes(Plugin::VERSION.string()).Value();
 }
 
 void UnifiedWater::SetFlowmapTex() const
@@ -661,7 +466,7 @@ bool UnifiedWater::IsWaterDataReady() const
 
 UnifiedWater::FlowRewrite UnifiedWater::GetFlowRewrite() const
 {
-	if (!IsWaterDataReady() || !FrameExteriorActive())
+	if (!IsWaterDataReady() || !IsExteriorWorldspaceActive())
 		return {};
 	return { true, flowmap->GetWidth(), flowmap->GetHeight(), flowmap->GetOffsetX(), flowmap->GetOffsetY() };
 }
@@ -672,36 +477,15 @@ bool UnifiedWater::IsExteriorWorldspaceActive() const
 	return exteriorWorldspaceActive.load(std::memory_order_acquire) && !IsInteriorCellActive();
 }
 
-bool UnifiedWater::FrameExteriorActive()
-{
-	namespace RenderThread = RenderGraph::Engine::Native::RenderThread;
-	if (RenderThread::Running() && !RenderThread::OnRenderThread())
-		return globals::features::unifiedWater.IsExteriorWorldspaceActive();
-	const Block* block = Snapshot::CurrentBlock<Block>();
-	return block && block->exteriorActive;
-}
-
-void UnifiedWater::Capture(Snapshot::Builder& a_builder)
+void UnifiedWater::Capture(Snapshot::Builder&)
 {
 	const auto& singleton = globals::features::unifiedWater;
-	if (!singleton.loaded)
+	if (!singleton.IsWaterDataReady() || !singleton.gWaterLOD || !*singleton.gWaterLOD)
 		return;
-	// The cull flag is game state, so it is set here, once per update.
-	singleton.UpdateWaterLODCull();
-	a_builder.Set(Block{ .exteriorActive = singleton.IsExteriorWorldspaceActive() });
-}
-
-void UnifiedWater::UpdateWaterLODCull() const
-{
-	if (!IsWaterDataReady())
-		return;
-	// Only hide UW's generated LOD root, preserving child tile cull flags
-	if (gWaterLOD && *gWaterLOD) {
-		const bool cull = !IsExteriorWorldspaceActive() && !mapMenuOpen.load(std::memory_order_acquire);
-		if ((*gWaterLOD)->GetAppCulled() != cull) {
-			DrawcallLimitFix::WriteHidden(*gWaterLOD, cull);
-		}
-	}
+	// The world map shows the exterior's LOD even while the player is in an interior. The tiles below the root keep their own flags.
+	const bool cull = !singleton.IsExteriorWorldspaceActive() && !Util::MenuState::Open(Util::MenuState::Menu::Map);
+	if ((*singleton.gWaterLOD)->GetAppCulled() != cull)
+		DrawcallLimitFix::WriteHidden(*singleton.gWaterLOD, cull);
 }
 
 void UnifiedWater::TES_SetWorldSpace::thunk(RE::TES* tes, RE::TESWorldSpace* worldSpace, bool isExterior)
@@ -710,9 +494,6 @@ void UnifiedWater::TES_SetWorldSpace::thunk(RE::TES* tes, RE::TESWorldSpace* wor
 
 	auto& singleton = globals::features::unifiedWater;
 	singleton.exteriorWorldspaceActive.store(worldSpace && isExterior, std::memory_order_release);
-	if (singleton.IsWaterDataReady())
-		singleton.waterCache->SetCurrentWorldSpace(worldSpace);
-	singleton.UpdateWaterLODCull();
 }
 
 void UnifiedWater::TES_DestroySkyCell::thunk(RE::TES* tes)
@@ -721,9 +502,6 @@ void UnifiedWater::TES_DestroySkyCell::thunk(RE::TES* tes)
 
 	auto& singleton = globals::features::unifiedWater;
 	singleton.exteriorWorldspaceActive.store(false, std::memory_order_release);
-	if (singleton.IsWaterDataReady())
-		singleton.waterCache->SetCurrentWorldSpace(nullptr);
-	singleton.UpdateWaterLODCull();
 }
 
 void UnifiedWater::BGSTerrainNode_UpdateWaterMeshSubVisibility::thunk(const RE::BGSTerrainNode* node, RE::BSMultiBoundNode* waterParent)
@@ -788,10 +566,9 @@ void UnifiedWater::BGSTerrainChunk_Attach::thunk(RE::BGSTerrainChunk* block)
 	const auto& singleton = globals::features::unifiedWater;
 
 	std::vector<std::pair<RE::BSTriShape*, const WaterCache::Instruction*>> built;
-	bool attaching = false;
 	RE::NiPointer<RE::BSMultiBoundNode> water;
-	// Keeps the backing RuntimeCache alive for as long as `built` holds pointers into it.
-	WaterCache::InstructionResult instructionResult;
+	// Keeps what `built` points to alive.
+	std::shared_ptr<const std::vector<WaterCache::Instruction>> instructions;
 
 	if (singleton.IsWaterDataReady() && block && block->doneLoading && !block->attached && block->chunk && block->waterNode) {
 		// Keep terrain water alive while moving it out of its owning node
@@ -806,30 +583,11 @@ void UnifiedWater::BGSTerrainChunk_Attach::thunk(RE::BGSTerrainChunk* block)
 		const auto lodLevel = node->GetLODLevel();
 		const auto worldSpace = block->terrainNode->manager->worldSpace;
 
-		instructionResult = singleton.waterCache->GetInstructions(worldSpace, lodLevel, node->baseCellX, node->baseCellY);
-		const auto instructions = instructionResult.instructions;
+		instructions = singleton.waterCache.GetInstructions(worldSpace, lodLevel, node->baseCellX, node->baseCellY);
 		if (!instructions) {
-			logger::warn("[Unified Water] No instructions found for {} chunk at {}, {}", worldSpace->GetFormEditorID(), node->baseCellX, node->baseCellY);
-			// Reattach the saved node before falling back to vanilla
+			// Without tiles the chunk stays vanilla.
 			block->chunk->AttachChild(water.get(), true);
 			func(block);
-			singleton.UpdateWaterLODCull();
-			return;
-		}
-
-		bool hasInstruction = false;
-		for (const auto& instruction : *instructions) {
-			if (instruction.form.ptr) {
-				hasInstruction = true;
-				break;
-			}
-		}
-
-		if (!hasInstruction) {
-			// Empty instruction sets mean this block should stay vanilla
-			block->chunk->AttachChild(water.get(), true);
-			func(block);
-			singleton.UpdateWaterLODCull();
 			return;
 		}
 
@@ -843,10 +601,7 @@ void UnifiedWater::BGSTerrainChunk_Attach::thunk(RE::BGSTerrainChunk* block)
 			water->DetachChildAt(--count);
 		}
 
-		for (auto& instruction : *instructions) {
-			if (!instruction.form.ptr)
-				continue;
-
+		for (const auto& instruction : *instructions) {
 			RE::NiCloningProcess cloningProcess;
 
 			RE::BSTriShape* shape = singleton.waterMesh->CreateClone(cloningProcess)->AsTriShape();
@@ -861,21 +616,12 @@ void UnifiedWater::BGSTerrainChunk_Attach::thunk(RE::BGSTerrainChunk* block)
 
 			block->waterAttached = true;
 		}
-
-		if (built.empty()) {
-			// If every UW tile failed to build, keep the original water visible
-			block->chunk->AttachChild(water.get(), true);
-		} else {
-			attaching = true;
-		}
 	}
 
 	func(block);
 
-	if (!attaching || !block->waterAttached) {
-		singleton.UpdateWaterLODCull();
+	if (built.empty() || !block->waterAttached)
 		return;
-	}
 
 	// Reserve up front so AddWater can't reallocate waterObjects mid-loop and free a buffer other threads may be iterating.
 	{
@@ -918,7 +664,6 @@ void UnifiedWater::BGSTerrainChunk_Attach::thunk(RE::BGSTerrainChunk* block)
 
 	if (auto waterLOD = singleton.gWaterLOD; waterLOD && *waterLOD) {
 		(*waterLOD)->AttachChild(water.get(), true);
-		singleton.UpdateWaterLODCull();
 	} else if (block->chunk) {
 		// If the LOD root is unavailable, keep ownership on the chunk
 		block->chunk->AttachChild(water.get(), true);
@@ -968,7 +713,6 @@ void UnifiedWater::BGSTerrainChunk_Detach::thunk(RE::BGSTerrainChunk* block)
 		}
 
 		block->waterAttached = false;
-		globals::features::unifiedWater.UpdateWaterLODCull();
 	}
 }
 
@@ -977,7 +721,7 @@ void UnifiedWater::TESWaterSystem_UpdateDisplacementMeshPosition::thunk(RE::TESW
 	func(waterSystem);
 
 	const auto& singleton = globals::features::unifiedWater;
-	if (!singleton.IsWaterDataReady() || !FrameExteriorActive())
+	if (!singleton.IsWaterDataReady() || !singleton.IsExteriorWorldspaceActive())
 		return;
 
 	const float posX = singleton.gDisplacementMeshPos->x / 4096.0f;

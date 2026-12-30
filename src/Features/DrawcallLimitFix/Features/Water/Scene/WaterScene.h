@@ -1,6 +1,6 @@
 #pragma once
 
-// Water as DCLF scene objects: tracked under the water roots, classified by the water port and counted by a census. Plain water is
+// Water as DCLF scene objects: tracked under the water roots, classified by the water port and listed by a census. Plain water is
 // claimed, and the rest is the water batches' (WaterBatches.cpp). This folder registers it all with Core.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -39,10 +39,11 @@ namespace DCLF::Features::Water::WaterScene
 
 	// PropertyRecord::feature holds the water flags, and PropertyRecord::projected the plane and the cell and flow offsets.
 	inline constexpr std::uint32_t kFeatureFlagsMask = 0x00FFFFFFu;  // BSWaterShaderProperty +0x88, kUnderwater (bit 5) cleared
-	inline constexpr std::uint32_t kFeatureCaptured = 1u << 31;      // set by every water capture
 	// SetupMaterial takes the global cube when there is no static cube, or when the material's +0x17D byte picks it.
 	inline constexpr std::uint32_t kFeatureGlobalCube = 1u << 27;
 	inline constexpr std::uint32_t kRowGlobalCube = 1u << 31;
+	inline constexpr std::uint32_t kWaterFlagWading = 0x1;
+	inline constexpr std::uint32_t kWaterFlagLod = 0x2;  // vanilla LOD water, technique 9
 	/** @brief kUnderwater: GetRenderPasses copies the camera's state into it, so the record never keeps it. */
 	inline constexpr std::uint32_t kWaterFlagUnderwater = 0x20;
 	inline constexpr std::size_t kValuePlane = 0;    // 4 floats: the property's plane (+0xA0), normal and constant
@@ -61,9 +62,9 @@ namespace DCLF::Features::Water::WaterScene
 	{
 		std::int32_t cellX = 0, cellY = 0, flowX = 0, flowY = 0;  // as the property holds them
 		std::array<float, 4> plane{};
-		std::uint32_t waterFlags = 0;         // +0x88 without kUnderwater
-		std::uint32_t surfaceDescriptor = 0;  // the surface pass's raw descriptor as classified (Port::kNeutralPassFrame)
-		std::uint32_t generation = 0;         // the row's listing, also its tag in the record
+		std::uint32_t waterFlags = 0;  // +0x88 without kUnderwater
+		std::uint32_t unused = 0;      // Water.hlsl's row still names it
+		std::uint32_t generation = 0;  // the row's listing, also its tag in the record
 		std::uint32_t padding = 0;
 	};
 	static_assert(sizeof(WaterObjectRow) == 48);
@@ -120,45 +121,19 @@ namespace DCLF::Features::Water::WaterScene
 	};
 	Roots ListedRoots();
 
-	/** @brief What the port's derive decided for one shape. */
-	struct Classification
+	/** @brief Why DCLF does not claim a water shape. */
+	enum class Refusal : std::uint8_t
 	{
-		enum Attribute : std::uint32_t
-		{
-			kLodBit = 1u << 0,        // the property's LOD bit (vanilla LOD water, technique 9)
-			kWading = 1u << 1,        // water flag bit 0: the Wading descriptor bit
-			kHint13 = 1u << 2,        // the surface pass's accumulation hint is 13
-			kVertexColors = 1u << 3,  // the stencil pass is 6E or 70
-			kFlowmap = 1u << 4,
-			kSkinned = 1u << 5,
-		};
-		enum class Refusal : std::uint8_t
-		{
-			None,             // plain water, which DCLF claims
-			Wading,           // wading or hint 13, which the scene path does not draw
-			NoLightLimitFix,  // light passes without Light Limit Fix
-			Skinned,
-			NotCaptured,  // the property record has no water capture
-			Count
-		};
-		std::uint32_t attributes = 0;
-		Refusal refusal = Refusal::None;
-		std::uint32_t waterFlags = 0;
-		std::uint32_t surfaceDescriptor = 0;
-		std::uint32_t stencilPass = 0;
-		std::uint8_t surfaceHint = 0;
+		None,             // plain water, which DCLF claims
+		Wading,           // the scene path does not draw it
+		NoLightLimitFix,  // light passes without Light Limit Fix
+		Skinned,
+		Count
 	};
-	/** @brief Pure. Needs a property record with the water capture. */
-	Classification ClassifyLeaf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf);
+	/** @brief Pure. Needs a water property's record. */
+	Refusal RefusalOf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf);
 	/** @brief The water shapes Core tracks, as of the last walk. Fills a_out only when they changed since a_version, which it updates. */
 	void TrackedShapes(std::vector<const void*>& a_out, std::uint64_t& a_version);
-	/** @brief Any thread. Queues a_classification for the census. */
-	void NoteClassified(const void* a_geometry, const Classification& a_classification);
-	/** @brief Render thread. */
-	struct PoolSizes
-	{
-		std::uint32_t materialRows = 0, materialMembers = 0;
-		bool cameraUnderwater = false;
-	};
-	PoolSizes CurrentPoolSizes();
+	/** @brief Any thread. A water shape for the census to file at the walk's end. */
+	void NoteWater(const void* a_geometry);
 }

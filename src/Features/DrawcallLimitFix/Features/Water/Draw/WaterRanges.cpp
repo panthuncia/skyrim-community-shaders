@@ -9,7 +9,6 @@
 #include "Utils/Zones.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "RenderGraph/FrameAnchors.h"
 
 #include <cstdint>
 #include <string>
@@ -22,16 +21,9 @@ namespace DCLF::Features::Water::Indirect
 		a_context.RegisterReportLines({ .name = "water ranges", .point = Api::ReportPoint::AsyncWorkForward, .text = [](std::string& a_text) { a_text += Draws::TakeGpuRangeReport(); } });
 	}
 
-	bool MaskBatchWanted()
-	{
-		return FrameAnchors::IsRenderOwner();
-	}
-
 	void ReachBatch(View a_view, ClaimedWater& a_claimed, std::vector<std::shared_ptr<const void>>& a_owners)
 	{
 		a_claimed = {};
-		if (!FrameAnchors::IsRenderOwner())
-			return;
 		const std::uint32_t range = a_view == View::Mask ? 0u : 1u;
 		if (auto* run = Draws::TakeCpuRange(range, a_claimed.variant)) {
 			a_claimed.cpuRun = run;

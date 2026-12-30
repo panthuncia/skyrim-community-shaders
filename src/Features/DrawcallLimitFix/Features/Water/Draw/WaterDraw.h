@@ -52,7 +52,4 @@ namespace DCLF::Features::Water::Indirect
 
 	/** @brief Render thread, at the main pass's mask or water batch: takes the colour commit's draws of the view's range for the run's anchor pass. */
 	void ReachBatch(View a_view, ClaimedWater& a_claimed, std::vector<std::shared_ptr<const void>>& a_owners);
-
-	/** @brief Render thread. True when the water port registered the mask range. */
-	bool MaskBatchWanted();
 }

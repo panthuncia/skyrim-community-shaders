@@ -4844,6 +4844,7 @@
     "feature.unified_water.name": "Unified Water",
     "feature.unified_water.regenerate_caches": "Regenerate Caches",
     "feature.unified_water.regenerate_flowmap": "Regenerate Flowmap",
+    "feature.unified_water.regenerate_tooltip": "Takes effect the next time the game starts.",
     "feature.upscaling.description": "Advanced upscaling technologies for improved performance",
     "feature.upscaling.display_header": "Display",
     "feature.upscaling.dlss_model_preset": "DLSS Model Preset",
