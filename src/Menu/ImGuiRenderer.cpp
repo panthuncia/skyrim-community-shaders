@@ -57,7 +57,7 @@ namespace ImGuiRenderer
 			if (!view)
 				return {};
 			// The overlay of other plugins: a texture of the side device, not one of the engine's.
-			if (ImGuiBasicRHI::Binding overlay; RenderGraph::Engine::Tripwire::ForeignDraws::ResolveNativeOverlay(a_texture, overlay.index, overlay.owner))
+			if (ImGuiBasicRHI::Binding overlay{ .premultiplied = true }; RenderGraph::Engine::Tripwire::ForeignDraws::ResolveNativeOverlay(a_texture, overlay.index, overlay.owner))
 				return overlay;
 			// An icon's ORG copy is one of the backend's exempt textures, read through its own views.
 			if (auto icon = Util::IconLoader::GraphBinding(view); icon.texture)

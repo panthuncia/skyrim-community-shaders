@@ -23,7 +23,6 @@
 
 #include <DirectXTex.h>
 #include <d3d11_4.h>
-#include <d3dcompiler.h>
 
 #include <algorithm>
 #include <atomic>
@@ -132,19 +131,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			std::mutex lock;
 			winrt::com_ptr<ID3D11Texture2D> texture;
 			winrt::com_ptr<ID3D11RenderTargetView> rtv;
-			winrt::com_ptr<ID3D11ShaderResourceView> srv;
 			UINT width = 0, height = 0;
-		};
-
-		struct Composer
-		{
-			bool tried = false;
-			winrt::com_ptr<ID3D11VertexShader> vs;
-			winrt::com_ptr<ID3D11PixelShader> ps;
-			winrt::com_ptr<ID3D11DepthStencilState> depth;
-			winrt::com_ptr<ID3D11RasterizerState> raster;
-			winrt::com_ptr<ID3D11Buffer> constants;
-			winrt::com_ptr<ID3D11DeviceContext> context;  // the presenting thread's, for the copy's own list
 		};
 
 		struct State
@@ -152,7 +139,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			std::mutex lock;
 			std::vector<std::shared_ptr<ThreadRecord>> threads;
 			Overlay overlay;
-			Composer composer;
 		};
 
 		State& GetState()
@@ -566,9 +552,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, a_width, a_height, 1, 1, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
 			winrt::com_ptr<ID3D11Texture2D> texture;
 			winrt::com_ptr<ID3D11RenderTargetView> rtv;
-			winrt::com_ptr<ID3D11ShaderResourceView> srv;
-			if (FAILED(SideDeviceOrNull()->CreateTexture2D(&desc, nullptr, texture.put())) || FAILED(SideDeviceOrNull()->CreateRenderTargetView(texture.get(), nullptr, rtv.put())) ||
-				FAILED(SideDeviceOrNull()->CreateShaderResourceView(texture.get(), nullptr, srv.put()))) {
+			if (FAILED(SideDeviceOrNull()->CreateTexture2D(&desc, nullptr, texture.put())) || FAILED(SideDeviceOrNull()->CreateRenderTargetView(texture.get(), nullptr, rtv.put()))) {
 				logger::warn("[ORG] foreign draws: the {}x{} overlay target could not be made", a_width, a_height);
 				return false;
 			}
@@ -577,13 +561,11 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				return false;
 			Util::SetResourceName(texture.get(), "ForeignDraws::Overlay");
 			Util::SetResourceName(rtv.get(), "ForeignDraws::Overlay RTV");
-			Util::SetResourceName(srv.get(), "ForeignDraws::Overlay SRV");
 			// Plugins get the texture as the back buffer and the view as the bound target.
 			AdoptSideObject(texture.get());
 			AdoptSideObject(rtv.get());
 			a_overlay.texture = std::move(texture);
 			a_overlay.rtv = std::move(rtv);
-			a_overlay.srv = std::move(srv);
 			a_overlay.width = a_width;
 			a_overlay.height = a_height;
 			logger::info("[ORG] foreign draws: overlay target {}x{}", a_width, a_height);
@@ -873,55 +855,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			return bytes;
 		}
 
-		bool EnsureComposer(Composer& a_composer)
-		{
-			if (a_composer.tried)
-				return a_composer.ps != nullptr;
-			a_composer.tried = true;
-			// The overlay is premultiplied. A UI layer takes it as it is, but CS's ImGui pass blends with SRC_ALPHA / INV_SRC_ALPHA.
-			static constexpr std::string_view kSource = R"(
-Texture2D<float4> Overlay : register(t0);
-cbuffer Constants : register(b0) { uint StraightAlpha; };
-float4 VSMain(uint id : SV_VertexID) : SV_Position
-{
-	float2 uv = float2((id << 1) & 2, id & 2);
-	return float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
-}
-float4 PSMain(float4 pos : SV_Position) : SV_Target
-{
-	float4 c = Overlay.Load(int3(pos.xy, 0));
-	if (StraightAlpha == 0)
-		return c;
-	return float4(c.a > 0.0 ? saturate(c.rgb / c.a) : 0.0, c.a);
-}
-)";
-			winrt::com_ptr<ID3DBlob> vsBlob, psBlob, errors;
-			if (FAILED(D3DCompile(kSource.data(), kSource.size(), "ForeignDrawsComposite.hlsl", nullptr, nullptr, "VSMain", "vs_5_0", 0, 0, vsBlob.put(), errors.put())) ||
-				FAILED(D3DCompile(kSource.data(), kSource.size(), "ForeignDrawsComposite.hlsl", nullptr, nullptr, "PSMain", "ps_5_0", 0, 0, psBlob.put(), errors.put()))) {
-				logger::warn("[ORG] foreign draws: the composite shader did not compile ({}); other plugins' overlays are not shown",
-					errors ? std::string_view(static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize()) : std::string_view("no message"));
-				return false;
-			}
-			auto* device = SideDeviceOrNull();
-			const D3D11_DEPTH_STENCIL_DESC depth{ .DepthEnable = FALSE, .DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO, .DepthFunc = D3D11_COMPARISON_ALWAYS };
-			const D3D11_RASTERIZER_DESC raster{ .FillMode = D3D11_FILL_SOLID, .CullMode = D3D11_CULL_NONE, .DepthClipEnable = TRUE };
-			const CD3D11_BUFFER_DESC constants(16, D3D11_BIND_CONSTANT_BUFFER);
-			if (FAILED(device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, a_composer.vs.put())) ||
-				FAILED(device->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, a_composer.ps.put())) ||
-				FAILED(device->CreateDepthStencilState(&depth, a_composer.depth.put())) ||
-				FAILED(device->CreateRasterizerState(&raster, a_composer.raster.put())) || FAILED(device->CreateBuffer(&constants, nullptr, a_composer.constants.put())) ||
-				FAILED(device->CreateDeferredContext(0, a_composer.context.put()))) {
-				logger::warn("[ORG] foreign draws: the composite's objects could not be made; other plugins' overlays are not shown");
-				a_composer.ps = nullptr;
-				return false;
-			}
-			Util::SetResourceName(a_composer.vs.get(), "ForeignDraws::Composite VS");
-			Util::SetResourceName(a_composer.ps.get(), "ForeignDraws::Composite PS");
-			Util::SetResourceName(a_composer.depth.get(), "ForeignDraws::Composite Depth");
-			Util::SetResourceName(a_composer.raster.get(), "ForeignDraws::Composite Raster");
-			Util::SetResourceName(a_composer.constants.get(), "ForeignDraws::Composite Constants");
-			return true;
-		}
 	}
 
 	OuterCaller::OuterCaller(const void* a_caller) noexcept :
@@ -1539,7 +1472,6 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		struct NativeSlot
 		{
 			std::shared_ptr<SideDevice::RingTexture> backing;  // its descriptor keeps it alive until the GPU is done with it
-			winrt::com_ptr<ID3D11RenderTargetView> rtv;
 			org::OwnedDescriptorBinding binding;
 			winrt::com_ptr<ID3D11ShaderResourceView> srv;  // a UI layer's (UiLayerView)
 			std::uint64_t shownFrame = 0;                  // the last frame that reads it
@@ -1600,13 +1532,11 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			auto* side = Side();
 			const auto name = a_ring.layer < 0 ? fmt::format("ForeignDraws::NativeOverlay{}", a_index) : fmt::format("ForeignDraws::UiLayer{}.{}", a_ring.layer, a_index);
 			auto backing = side->MakeRingTexture(name.c_str(), a_width, a_height);
-			if (!backing || FAILED(side->device->CreateRenderTargetView(backing->texture.get(), nullptr, a_slot.rtv.put())) ||
-				(a_ring.layer >= 0 && FAILED(side->device->CreateShaderResourceView(backing->texture.get(), nullptr, a_slot.srv.put())))) {
+			if (!backing || (a_ring.layer >= 0 && FAILED(side->device->CreateShaderResourceView(backing->texture.get(), nullptr, a_slot.srv.put())))) {
 				logger::warn("[ORG] foreign draws: native texture {} ({}x{}) could not be made", name, a_width, a_height);
 				a_slot = {};
 				return false;
 			}
-			Util::SetResourceName(a_slot.rtv.get(), (name + " RTV").c_str());
 			if (a_slot.srv)
 				Util::SetResourceName(a_slot.srv.get(), (name + " SRV").c_str());
 			rhi::SrvDesc srv{};
@@ -1958,11 +1888,10 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 		/** @brief Under a_ring's lock: runs a_pieces into the cleared overlay and copies it into slot a_target. False when the ring failed; nothing ran. */
 		bool ComposeRing(NativeRing& a_ring, int a_target, PieceRunner& a_run, std::span<const Piece> a_pieces, std::vector<std::uint64_t>&& a_shown,
-			ID3D11RenderTargetView* a_overlayRtv, ID3D11ShaderResourceView* a_overlaySrv, UINT a_width, UINT a_height)
+			ID3D11RenderTargetView* a_overlayRtv, ID3D11Texture2D* a_overlay, UINT a_width, UINT a_height)
 		{
 			auto* side = Side();
 			auto* immediate = side->immediate.get();
-			auto& composer = GetState().composer;
 			winrt::com_ptr<ID3D11DeviceContext4> signaller;
 			if (!a_ring.fence) {
 				winrt::com_ptr<ID3D11Device5> device;
@@ -1987,32 +1916,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			immediate->ClearRenderTargetView(a_overlayRtv, kClear);
 			a_run(a_pieces);
 
-			const struct
-			{
-				std::uint32_t straightAlpha;
-				std::uint32_t padding[3];
-			} constants{ a_ring.layer < 0 ? 1u : 0u, {} };
-			auto* context = composer.context.get();
-			context->UpdateSubresource(composer.constants.get(), 0, nullptr, &constants, 0, 0);
 			side->BeginUse(*slot.backing);
-			ID3D11RenderTargetView* targets[] = { slot.rtv.get() };
-			context->OMSetRenderTargets(1, targets, nullptr);
-			const D3D11_VIEWPORT slotViewport{ 0.0f, 0.0f, static_cast<float>(a_width), static_cast<float>(a_height), 0.0f, 1.0f };
-			context->RSSetViewports(1, &slotViewport);
-			context->RSSetState(composer.raster.get());
-			context->OMSetBlendState(nullptr, nullptr, 0xffffffffu);
-			context->OMSetDepthStencilState(composer.depth.get(), 0);
-			context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-			context->VSSetShader(composer.vs.get(), nullptr, 0);
-			context->PSSetShader(composer.ps.get(), nullptr, 0);
-			ID3D11ShaderResourceView* views[] = { a_overlaySrv };
-			context->PSSetShaderResources(0, 1, views);
-			ID3D11Buffer* buffers[] = { composer.constants.get() };
-			context->PSSetConstantBuffers(0, 1, buffers);
-			context->Draw(3, 0);
-			winrt::com_ptr<ID3D11CommandList> copy;
-			if (SUCCEEDED(context->FinishCommandList(FALSE, copy.put())))
-				immediate->ExecuteCommandList(copy.get(), FALSE);
+			immediate->CopyResource(slot.backing->texture.get(), a_overlay);
 			side->EndUse(*slot.backing);
 			signaller->Signal(a_ring.fence.get(), ++a_ring.fenceValue);
 			a_ring.pending = a_target;
@@ -2104,20 +2009,20 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		if (!jobs.empty()) {
 			D3D11_VIEWPORT viewport{};
 			const auto overlayRtv = OverlayTarget(viewport);
-			winrt::com_ptr<ID3D11ShaderResourceView> overlaySrv;
+			winrt::com_ptr<ID3D11Texture2D> overlay;
 			{
 				std::lock_guard overlayGuard(state.overlay.lock);
-				overlaySrv = state.overlay.srv;
+				overlay = state.overlay.texture;
 			}
 			const UINT width = static_cast<UINT>(viewport.Width), height = static_cast<UINT>(viewport.Height);
-			const bool shows = overlayRtv && overlaySrv && EnsureComposer(state.composer);
+			const bool shows = overlayRtv && overlay;
 			for (auto& job : jobs) {
 				if (!shows) {
 					run(pieces(job.ring->layer, true));
 					continue;
 				}
 				const auto input = pieces(job.ring->layer, false);
-				if (!ComposeRing(*job.ring, job.target, run, input, std::move(job.shown), overlayRtv.get(), overlaySrv.get(), width, height))
+				if (!ComposeRing(*job.ring, job.target, run, input, std::move(job.shown), overlayRtv.get(), overlay.get(), width, height))
 					run(input);
 			}
 		}
