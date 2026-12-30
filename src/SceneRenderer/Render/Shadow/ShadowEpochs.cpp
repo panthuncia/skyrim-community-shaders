@@ -517,9 +517,7 @@ namespace SceneRenderer
 		if (tables.objects.empty() || tables.shadowTechnique.size() != tables.objects.size())
 			return notReady(ShadowNotReady::Tables);
 		auto resources = engine.shadow;
-		std::array<bool, kShadowModeCount> modeUsed{};
-		std::array<ModeRasterStates, kShadowModeCount> modeRasterStates{};
-		engine.NoteShadowViewModes(modeUsed, modeRasterStates);
+		const auto modeUsed = engine.FrameModes();
 		double occlusionMs = 0.0;
 		std::uint32_t mapsDrawn = 0;
 
@@ -625,36 +623,19 @@ namespace SceneRenderer
 		return mapsNotDrawn(mapsDrawn);
 	}
 
-	void ShadowEngine::NoteShadowViewModes(std::array<bool, kShadowModeCount>& a_modeUsed, std::array<ModeRasterStates, kShadowModeCount>& a_modeRasterStates)
+	std::array<bool, kShadowModeCount> ShadowEngine::FrameModes() const
 	{
-		auto& modeUsed = a_modeUsed;
-		// Inputs and pipelines cover every catalog state per mode, so a frame's views don't change the build. One missing from the catalog is
-		// a defect, and is added now.
+		std::array<bool, kShadowModeCount> modes{};
 		for (const auto& view : pendingViews) {
-			modeUsed[view.modeIndex] = true;
-			if (!readyModes[view.modeIndex]) {
-				readyModes[view.modeIndex] = true;
-				NoteCapability(shadowCatalogBuilt, fmt::format("a view of render mode {:#x}", view.renderMode));
-			}
-			if (AddRasterState(readyStates[view.modeIndex], view.rasterState))
-				NoteCapability(shadowCatalogBuilt, fmt::format("view {} (mode {:#x}) draws with rasterizer state {}, not in the catalog", view.viewId, view.renderMode, view.rasterState));
+			modes[view.modeIndex] = true;
+			// The shadow pipelines are built for the engine shadow map's format, fixed at setup.
+			if (view.dsvFormat != DXGI_FORMAT_UNKNOWN && pipelineShadowFormat != DXGI_FORMAT_UNKNOWN && view.dsvFormat != pipelineShadowFormat)
+				IndirectDraws::NoteInputChanged(fmt::format("a shadow view draws into depth format {}, not the shadow pipelines' declared {}", static_cast<int>(view.dsvFormat),
+					static_cast<int>(pipelineShadowFormat)));
 		}
-		// The occluders stay in the payload on frames that do not draw the map.
 		for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
-			if (Extensions::OcclusionOn(v) && readyModes[OcclusionModeOf(v)] && occlusion[v].dsvFormat != DXGI_FORMAT_UNKNOWN)
-				modeUsed[OcclusionModeOf(v)] = true;
-		for (std::uint32_t m = 0; m < kShadowModeCount; ++m)
-			if (modeUsed[m])
-				a_modeRasterStates[m] = readyStates[m];
-		const DXGI_FORMAT dsvFormat = pendingViews.empty() ? shadowTargetFormat : pendingViews.front().dsvFormat;
-		if (dsvFormat != shadowTargetFormat) {
-			shadowTargetFormat = dsvFormat;
-			NoteCapability(shadowCatalogBuilt, fmt::format("a view draws into format {}", static_cast<int>(dsvFormat)));
-		}
-		// The shadow pipelines are built for the engine shadow map's format, fixed at setup.
-		if (dsvFormat != DXGI_FORMAT_UNKNOWN && pipelineShadowFormat != DXGI_FORMAT_UNKNOWN && dsvFormat != pipelineShadowFormat)
-			IndirectDraws::NoteInputChanged(fmt::format("a shadow view draws into depth format {}, not the shadow pipelines' declared {}", static_cast<int>(dsvFormat),
-				static_cast<int>(pipelineShadowFormat)));
+			modes[OcclusionModeOf(v)] = Extensions::OcclusionOn(v) && occlusion[v].view.rasterState && occlusion[v].dsvFormat != DXGI_FORMAT_UNKNOWN;
+		return modes;
 	}
 
 	void ShadowEngine::NoteShadowEpochDrawn(const ShadowPayload& a_payload, const std::array<bool, kShadowModeCount>& a_modeUsed,

@@ -104,26 +104,13 @@ namespace SceneRenderer
 				viewFormats[v] = occlusion[v].dsvFormat;
 			return viewFormats;
 		}
-		// The modes DCLF draws and the states its pipelines cover. Render thread. Changes only on a toggle, a failure, an occlusion map's first
-		// capture, or a defect.
-		std::array<bool, kShadowModeCount> readyModes{};
+		// Render thread. The states a mode's views can draw with now, so the casters' pipelines are made for them. Empty for a mode without a
+		// placed view.
 		std::array<ModeRasterStates, kShadowModeCount> readyStates{};
 		std::atomic<std::uint8_t> shadowCapability{ 0 };
-		bool shadowCatalogBuilt = false;
 		DXGI_FORMAT shadowTargetFormat = DXGI_FORMAT_UNKNOWN;
 		// The shadow pipelines' depth format, from the engine's shadow map before DCLF draws, then fixed.
 		DXGI_FORMAT pipelineShadowFormat = DXGI_FORMAT_UNKNOWN;
-		/** @brief Fills the catalog with every solid-fill engine state a shadow view can use, plus the cascades' clones. */
-		void BuildShadowCatalog();
-		/** @brief The capability changed, so every caster is decided again. a_defect: a view the catalog did not foresee. */
-		void NoteCapability(bool a_defect, std::string a_cause);
-		// Since startup.
-		struct CapabilityStats
-		{
-			std::uint32_t changes = 0;
-			std::uint32_t defects = 0;
-			std::string lastCause;
-		} capabilityStats;
 		std::vector<std::shared_ptr<ShadowPayload>> shadowPayloadPool;  // snapshot builder only
 		std::shared_ptr<ShadowPayload> AcquireShadowPayload();
 		/** @brief Snapshot builder. An idle payload's stream views would keep a publication's tables. */
@@ -142,30 +129,28 @@ namespace SceneRenderer
 		/** @brief Every place the engine's shadow maps can put a view, built at setup. A view that matches none is a defect. */
 		std::vector<ShadowViewLayout> shadowPlacements;
 		bool BuildShadowPlacements();
-		std::vector<std::uint32_t> placementStates;  // by placement: its plain state, whatever twin it draws with
 		/**
-		 * @brief A plain state of a mode's placements and its twins: with window clipping (DrawPipelines::ShadowWindowClipTwin), without
-		 * culling (ShadowTwoSidedTwin), and with both. Every latch has map rows for them all.
+		 * @brief A placement's plain state and its twins: with window clipping (DrawPipelines::ShadowWindowClipTwin), without culling
+		 * (ShadowTwoSidedTwin), and with both. A twin is 0 without a feature that asks for it.
 		 */
-		struct CasterStateTwins
+		struct PlacementStates
 		{
-			std::uint32_t mode = 0, plain = 0;
-			std::uint32_t clip = 0, unculled = 0, clipUnculled = 0;  // 0 without a feature that asks for it
-			bool clips = false;                                      // a cascade draws with the state
-			bool others = false;                                     // a view that never clips does (a focus shadow's)
+			std::uint32_t plain = 0, clip = 0, unculled = 0, clipUnculled = 0;
 		};
-		std::vector<CasterStateTwins> casterTwins;
+		std::vector<PlacementStates> placementStates;                         // by placement
 		std::vector<std::pair<std::uint32_t, std::uint32_t>> twoSidedStates;  // each unculled twin and the state it is of
 		/** @brief The twins the shadow views draw their casters with. */
 		struct CasterStates
 		{
 			bool windowClip = false;     // the sun's views, at Interior Sun's windows
-			bool unculledReady = false;  // the unculled twins are in the catalog, so their pipelines are made
+			bool unculledReady = false;  // the unculled twins' pipelines are made
 			bool unculled = false;       // every view draws with its unculled twin
 			bool operator==(const CasterStates&) const = default;
 		} casterStates;
-		/** @brief Render thread, before the frame's views are captured. Puts the placements and the catalog on a_states' twins. True on a change. */
-		bool ApplyCasterStates(const CasterStates& a_states);
+		/** @brief Render thread, before the frame's views are captured. Puts the placements on a_states' twins. */
+		void ApplyCasterStates(const CasterStates& a_states);
+		/** @brief Gives the placements the states of casterStates, and readyStates what they can draw with. */
+		void TakeCasterStates();
 		// See IndirectDraws::SunWindowCastersWaiting. These cast no shadow until their pipelines are built.
 		std::uint32_t sunWindowWaits = 0;
 		bool sunWindowReadyLogged = false;
@@ -196,7 +181,8 @@ namespace SceneRenderer
 		/** @brief Whether the last shadow shapes hold these bounds. Capacities only grow, so remade shapes would then be the same. */
 		static bool ShadowShapesHold(const ImplProducer& a_producer, const ShadowBounds& a_bounds);
 		static ShadowCommitInputs PrepareShadowCommit();
-		void NoteShadowViewModes(std::array<bool, kShadowModeCount>& a_modeUsed, std::array<ModeRasterStates, kShadowModeCount>& a_modeRasterStates);
+		/** @brief The modes of the frame's views, and of every occlusion map, whose occluders stay in the payload on frames that do not draw it. */
+		std::array<bool, kShadowModeCount> FrameModes() const;
 		void NoteShadowEpochDrawn(const ShadowPayload& a_payload, const std::array<bool, kShadowModeCount>& a_modeUsed, std::uint32_t a_mapsDrawn, double a_occlusionMs, IndirectDraws::ShadowStats& a_stats);
 		/** @brief What the shadow views wait for. Each is logged once. */
 		enum class ShadowWait : std::uint32_t

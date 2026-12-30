@@ -249,8 +249,7 @@ namespace SceneRenderer
 		if (!rasterState || !ImportOcclusionTarget(a_view, texture, dsv))
 			return false;
 		const std::uint32_t mode = OcclusionModeOf(a_view);
-		readyModes[mode] = true;
-		AddRasterState(readyStates[mode], rasterState);
+		readyStates[mode] = { rasterState };
 		auto& view = occlusion[a_view].view;
 		view = {};
 		view.viewId = ~0u;
@@ -290,7 +289,7 @@ namespace SceneRenderer
 			return;
 		occlusionPlaced = true;
 		shadowHost.PostRevisionInputs();
-		NoteCapability(false, fmt::format("{} occlusion maps placed", placed));
+		logger::info("[DCLF] {} occlusion maps placed", placed);
 	}
 
 	void IndirectDraws::OcclusionView(std::uint32_t a_view, const RE::NiTransform& a_world, const RE::NiFrustum& a_frustum, const std::array<float, 4>& a_port)
