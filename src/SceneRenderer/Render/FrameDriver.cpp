@@ -410,7 +410,6 @@ namespace SceneRenderer
 		LoadHold::OnFrameStart();
 		LoadedCapture::Update();
 		AlwaysRender::Update();
-		DCLF::Diagnostics::Notify(DCLF::Diagnostics::FrameBegin{});
 		auto& scene = Scene::Coordinator::Get();
 		auto& view = Scene::FrameView::Get();
 		auto& draws = IndirectDraws::Get();
