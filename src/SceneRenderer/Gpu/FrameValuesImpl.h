@@ -229,6 +229,7 @@ namespace SceneRenderer
 			bool sent = false;  // an upload sent previous, so the value must go out again
 		};
 		std::unordered_map<std::uint64_t, HeldField> heldFields;
+		std::unordered_map<std::uint64_t, BindlessShading> heldRows;  // by slot, the rows this upload sends for them. The upload's staging copies them
 
 		std::unique_ptr<Registered[]> registered;
 		std::size_t registeredCount = 0;

@@ -239,6 +239,9 @@ namespace SceneRenderer
 	void FrameValues::Impl::QueueGathered(const Job& a_job, std::size_t a_buffer, Sent& a_sent, std::uint64_t a_contentEpoch)
 	{
 		for (const auto& range : gatherRanges) {
+			// The scatter copies whole blocks, so any other piece would write over its neighbour.
+			if ((range.dstOffset | range.size) % Api::kFrameRowAlignment)
+				throw std::runtime_error(fmt::format("buffer {} sends {} bytes at {}, which is not whole blocks of {}", a_buffer, range.size, range.dstOffset, Api::kFrameRowAlignment));
 			scatterPieces.push_back({ static_cast<std::uint32_t>(a_buffer), range.data, range.size, range.dstOffset });
 			a_sent.bytes += range.size;
 			bytes += range.size;
@@ -552,15 +555,20 @@ namespace SceneRenderer
 	void FrameValues::Impl::HoldFields(const Job& a_job, std::vector<org::StreamingUploadRange>& a_overrides)
 	{
 		const std::uint64_t shadingUnits = a_job.targets[static_cast<std::size_t>(FrameValueBuffer::Shading)].units;
+		// A field can be shorter than the block the scatter copies, so the whole row goes out with its held fields' earlier bytes in it.
+		heldRows.clear();
 		for (auto& [key, held] : heldFields) {
 			const std::uint64_t slot = key / Extensions::kShadingRowFields;
 			++fieldsHeld;
 			const auto& range = kShadingFieldRanges[key % Extensions::kShadingRowFields];
 			if (slot < drawn.shading.Size() && slot < shadingUnits) {
-				a_overrides.push_back({ held.previous.data(), range.bytes, static_cast<std::size_t>(slot) * sizeof(BindlessShading) + range.offset });
+				auto& row = heldRows.try_emplace(slot, drawn.shading.Get()[static_cast<std::size_t>(slot)]).first->second;
+				std::memcpy(reinterpret_cast<std::byte*>(&row) + range.offset, held.previous.data(), range.bytes);
 				held.sent = true;
 			}
 		}
+		for (const auto& [slot, row] : heldRows)
+			a_overrides.push_back({ &row, sizeof(row), static_cast<std::size_t>(slot) * sizeof(row) });
 		std::ranges::sort(a_overrides, {}, &org::StreamingUploadRange::dstOffset);
 	}
 
