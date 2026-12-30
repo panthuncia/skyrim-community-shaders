@@ -439,16 +439,14 @@ struct IDXGISwapChain_Present
 		// After the UI stage's submission, overlay included, so a screenshot copies the picture the present shows.
 		globals::features::screenshotFeature.ProcessCaptureRequest();
 		RenderGraphRuntime::Get().ServiceFrameEnd();
+		// What plugins' draws need of a present, also of one that is held. CS's ImGui frame draws their finished pictures.
+		RenderGraph::Engine::Tripwire::ForeignDraws::AtPresent();
 		HRESULT presented = S_OK;
 		if (DrawcallLimitFix::PresentsHeld() && !globals::features::upscaling.IsFrameGenerationActive()) {
 			// A load without a loading menu: the previous frame stays on screen until Drawcall Limit Fix draws the new objects.
 			// Not with frame generation, which presents itself.
 			RenderGraph::Engine::Native::Presentation::Get().Hold();
-			// Other plugins go on drawing into their own textures.
-			RenderGraph::Engine::Tripwire::ForeignDraws::RunHeldPresent();
 		} else {
-			// Other plugins' overlays, composed into a texture that CS's ImGui frame draws from the next frame on.
-			RenderGraph::Engine::Tripwire::ForeignDraws::ComposeNative();
 			presented = PresentNow(a_swapChain, a_syncInterval, a_flags);
 		}
 		// Driver memory waits for a present to be freed, also for one that is held. A present the render thread did not make (a menu's, a

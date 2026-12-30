@@ -39,32 +39,35 @@ Menus made with ImGui's D3D11 backend, crosshairs and letterbox bars work withou
 
 - On Vulkan it is DXVK on the renderer's own Vulkan device and queue (`ForeignDraws/SideDeviceVulkan.cpp`). On D3D12 it is Windows' D3D11On12 on its device
   and queue (`SideDeviceD3D12.cpp`). There is no second GPU device.
-- A plugin's draws go into a deferred context for each thread. They run at the present, into an overlay that CS's ImGui frame draws over the picture,
-  a frame or two late. What a thread drew stays on screen until its next frame boundary, so a menu does not blink when more frames are rendered
-  than game updates run.
+- A plugin's draws go into a deferred context for each thread. Its lists run once, on that thread, when its frame ends (its present, or the game update's
+  end on the main thread), so the plugin's thread pays for them. They draw on an overlay of the thread's own. A copy of it is the picture that CS's ImGui
+  frame draws over the scene, a frame or two late. It stays on screen until the thread's next frame ends, so a menu does not blink when more frames are
+  rendered than game updates run.
 - Draws in a menu's PostDisplay hook become a layer below the menus that are displayed after it, as in the engine.
 
 What a plugin sees:
 
 - **Render targets.** An engine render target that the plugin binds is replaced by the overlay. The swap chain's `GetBuffer` gives it the overlay too.
+  After a resize, a plugin's draws are missing until it draws its next frame.
   State getters answer with the plugin's own state.
-- **Reading the scene.** A plugin may read engine textures (depth, the main colour). It gets a copy, made at the present that runs its list. A CPU
-  read of one gives the last finished contents without a wait. A staging resource whose first copy has not run yet has none and reads zeros, so a
-  plugin that copies and maps once, such as a screenshot of its own, gets a black picture. It has to keep the staging resource and map it a few
-  frames later, or map it with `D3D11_MAP_FLAG_DO_NOT_WAIT` until that succeeds. The map can't wait instead: the copy runs at a present, which may
-  itself wait for the calling thread.
+- **Reading the scene.** A plugin may read engine textures (depth, the main colour). It gets a copy, which only a present can make. So a list that reads
+  one, and what the thread records after it, runs at the next present and not when the frame ends. A CPU read of such a copy before that present gets
+  what the staging resource held before, which is zeros the first time, so a plugin that copies and maps once, such as a screenshot of its own, gets a
+  black picture. It has to map the resource a few frames later, or map it with `D3D11_MAP_FLAG_DO_NOT_WAIT` until that succeeds. The map can't wait
+  for the present, which may itself wait for the calling thread. It does wait for the GPU, on the calling thread. While a plugin has a resource
+  mapped, the lists that write it wait.
 - **Writing the scene does not work.** A plugin's copy, update or clear into an engine texture is dropped: outside the render graph it would run at
   the wrong point of the frame. An effect that writes its result into the engine's main target therefore does not show.
-- **Reading a draw back in the same frame does not work** when the draw goes through the engine. It runs later in the frame.
+- **Reading a draw back in the same frame does not work** when the engine makes the draw. It runs later. A plugin's own draws have run when it maps a
+  copy of them, so a map without `D3D11_MAP_FLAG_DO_NOT_WAIT` waits for the GPU as on plain D3D11.
 - **Only blends that layer by alpha are exact.** The overlay is laid over the picture by its alpha, so a blend that adds or multiplies acts on the
   overlay and not on the scene.
-- **Queries around draws measure nothing.** An occlusion, statistics or timestamp query is answered at once, and the draws between its begin and end
-  run at the present, so an occlusion query finds no samples.
+- **Queries around draws that read an engine texture measure nothing.** The query is answered at once, and those draws run at the next present.
 - `CreateDeferredContext` fails on D3D12, because D3D11On12 crashes with such lists. It works on Vulkan
   for the plugin's own objects and the texture from the swap chain's `GetBuffer`. Engine objects are not translated there, and binding one crashes.
   The log names each plugin that makes such a context.
-- **Constant, vertex and index buffers keep their order.** An `UpdateSubresource` between two draws acts between them. An update of a texture runs
-  before all of the frame's draws on the overlay.
+- **Copies, updates and draws keep their order.** An `UpdateSubresource` or a copy between two draws of a thread acts between them. With nothing recorded
+  before it in the thread's frame, it runs at once.
 - The swap chain's frame statistics fail with `DXGI_ERROR_INVALID_CALL`.
 - The swap chain is always borderless, and `ResizeBuffers` to another size from a Present hook is refused.
 

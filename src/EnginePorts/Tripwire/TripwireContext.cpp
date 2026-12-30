@@ -34,16 +34,16 @@ namespace RenderGraph::Engine::Tripwire
 			PluginGaps::Note(a_caller, "ID3D11DeviceContext", a_method, "on an engine resource, dropped");
 		}
 
-		/** @brief A plugin's query runs at once and its draws at the present, so one that measures draws finds none. */
+		/** @brief A plugin's query runs at once, and measures the lists that run between its begin and its end. */
 		void NoteMeasured(const void* a_caller, ID3D11Asynchronous* a_query)
 		{
 			winrt::com_ptr<ID3D11Query> query;
-			if (!a_query || FAILED(a_query->QueryInterface(IID_PPV_ARGS(query.put()))))
+			if (!a_query || !ForeignDraws::WaitsForPresent() || FAILED(a_query->QueryInterface(IID_PPV_ARGS(query.put()))))
 				return;
 			D3D11_QUERY_DESC desc{};
 			query->GetDesc(&desc);
 			if (desc.Query != D3D11_QUERY_EVENT)
-				PluginGaps::Note(a_caller, "ID3D11DeviceContext", "End", "of a query around draws, which run later, so it measures nothing");
+				PluginGaps::Note(a_caller, "ID3D11DeviceContext", "End", "of a query around draws that read an engine texture, which run at the next present, so it measures nothing");
 		}
 
 		/** @brief A plugin's clear of its own view, into its thread's list. */
@@ -53,13 +53,16 @@ namespace RenderGraph::Engine::Tripwire
 		{
 			if (IsHandle(a_view))
 				return NoteDropped(a_site.caller, a_site.method);
-			ForeignDraws::NoteClear(a_view);
+			if constexpr (std::is_same_v<View, ID3D11RenderTargetView>)
+				a_view = ForeignDraws::ClearTarget(a_view);
+			if (!a_view)
+				return;
 			(a_foreign->*a_clear)(a_view, a_values);
 			ForeignDraws::NoteListWrite(a_view);
 		}
 	}
 
-	// Another plugin's maps and queries go to the side device's immediate context, after the compute it recorded before them. An engine handle
+	// Another plugin's queries go to the side device's immediate context, after what it recorded before them. An engine handle
 	// among the objects drops the call.
 #define TW_FOREIGN_IMMEDIATE(Drop, Call, ...)                           \
 	if (auto* const twSide = ForeignDraws::NativeImmediate(twCaller)) { \
@@ -67,7 +70,7 @@ namespace RenderGraph::Engine::Tripwire
 			NoteDropped(twCaller, twSite.method);                       \
 			Drop;                                                       \
 		}                                                               \
-		ForeignDraws::RunCompute();                                     \
+		ForeignDraws::RunOpenList();                                    \
 		return twSide->Call;                                            \
 	}
 
@@ -99,21 +102,16 @@ namespace RenderGraph::Engine::Tripwire
 		D3D11_MAPPED_SUBRESOURCE* a_out)
 	{
 		TW_SITE(Map);
-		const auto plugin = [&](HRESULT a_result) {
-			if (SUCCEEDED(a_result) && a_out)
-				Buffers::PluginGeometry::Mapped(a_resource, a_type, *a_out);
-			return a_result;
-		};
-		if (HRESULT twForeignResult = E_FAIL; ForeignDraws::Map(twCaller, a_resource, a_subresource, a_type, a_flags, a_out, twForeignResult))
-			return plugin(twForeignResult);
-		if (auto* const side = ForeignDraws::NativeImmediate(twCaller)) {
+		if (ForeignDraws::NativeImmediate(twCaller)) {
 			if (ForeignDraws::AnyHandle({ a_resource })) {
 				NoteDropped(twCaller, twSite.method);
 				Detail::Zero(a_out);
 				return E_INVALIDARG;
 			}
-			ForeignDraws::RunCompute();
-			return plugin(side->Map(a_resource, a_subresource, a_type, a_flags, a_out));
+			const HRESULT result = ForeignDraws::Map(twCaller, a_resource, a_subresource, a_type, a_flags, a_out);
+			if (SUCCEEDED(result) && a_out)
+				Buffers::PluginGeometry::Mapped(a_resource, a_type, *a_out);
+			return result;
 		}
 		if (DropsUnbacked("Map", false, { a_resource })) {
 			Detail::Zero(a_out);
@@ -127,12 +125,14 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::Unmap(ID3D11Resource* a_resource, UINT a_subresource)
 	{
 		TW_SITE(Unmap);
-		if (a_resource && ForeignDraws::IsForeign(twCaller))
+		if (ForeignDraws::NativeImmediate(twCaller)) {
+			if (!a_resource)
+				return;
 			Buffers::PluginGeometry::Unmapping(a_resource);
-		if (ForeignDraws::Unmap(a_resource, a_subresource))
-			return;
-		const ForeignDraws::SideWrite twWrite(ForeignDraws::NativeImmediate(twCaller) ? a_resource : nullptr);
-		TW_FOREIGN_IMMEDIATE(return, Unmap(a_resource, a_subresource), a_resource);
+			if (ForeignDraws::AnyHandle({ a_resource }))
+				return NoteDropped(twCaller, twSite.method);
+			return ForeignDraws::Unmap(a_resource, a_subresource);
+		}
 		if (DropsUnbacked("Unmap", false, { a_resource }))
 			return;
 		if (Constants::UnmapPool(a_resource, a_subresource))
@@ -233,7 +233,7 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::ClearRenderTargetView(ID3D11RenderTargetView* a_view, const FLOAT a_color[4])
 	{
 		TW_SITE(ClearRenderTargetView);
-		if (auto* const twForeign = ForeignDraws::For(twCaller, false))
+		if (auto* const twForeign = ForeignDraws::For(twCaller, ForeignDraws::Call::State))
 			return ForeignClear(twForeign, twSite, &ID3D11DeviceContext::ClearRenderTargetView, a_view, a_color);
 		if (DropsUnbacked("ClearRenderTargetView", true, { a_view }))
 			return;
@@ -245,7 +245,7 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::Name(ID3D11UnorderedAccessView* a_view, const Value a_values[4]) \
 	{                                                                                                           \
 		TW_SITE(Name);                                                                                          \
-		if (auto* const twForeign = ForeignDraws::For(twCaller, false))                                         \
+		if (auto* const twForeign = ForeignDraws::For(twCaller, ForeignDraws::Call::Work))                      \
 			return ForeignClear(twForeign, twSite, &ID3D11DeviceContext::Name, a_view, a_values);               \
 		core.Trip(twSite.slot, twSite.method, twCaller);                                                        \
 	}
@@ -257,10 +257,8 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::ClearDepthStencilView(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil)
 	{
 		TW_SITE(ClearDepthStencilView);
-		if (auto* const twForeign = ForeignDraws::For(twCaller, false)) {
+		if (auto* const twForeign = ForeignDraws::For(twCaller, ForeignDraws::Call::Work)) {
 			if (!IsHandle(a_view)) {
-				// Draws on either kind of target may test against it, so it doesn't cut the list.
-				ForeignDraws::NoteKept();
 				twForeign->ClearDepthStencilView(a_view, a_flags, a_depth, a_stencil);
 			} else {
 				NoteDropped(twCaller, "ClearDepthStencilView");
@@ -282,8 +280,10 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::End(ID3D11Asynchronous* a_query)
 	{
 		TW_SITE(End);
-		if (a_query && !IsHandle(a_query) && ForeignDraws::NativeImmediate(twCaller))
+		if (a_query && !IsHandle(a_query) && ForeignDraws::NativeImmediate(twCaller)) {
+			ForeignDraws::RunOpenList();
 			NoteMeasured(twCaller, a_query);
+		}
 		TW_FOREIGN_IMMEDIATE(return, End(a_query), a_query);
 		Detail::Services().end(a_query);
 	}
@@ -297,7 +297,7 @@ namespace RenderGraph::Engine::Tripwire
 
 	void STDMETHODCALLTYPE DeviceContextHandle::CSSetUnorderedAccessViews(UINT a_start, UINT a_count, ID3D11UnorderedAccessView* const* a_views, const UINT* a_initialCounts)
 	{
-		if (const void* const twBinder = Detail::ThroughPatches(_ReturnAddress()); auto* const twForeign = ForeignDraws::For(twBinder, false)) {
+		if (const void* const twBinder = Detail::ThroughPatches(_ReturnAddress()); auto* const twForeign = ForeignDraws::For(twBinder, ForeignDraws::Call::State)) {
 			for (UINT i = 0; a_views && i < a_count; ++i)
 				if (a_views[i] && !IsHandle(a_views[i]))
 					ForeignDraws::NoteListWrite(a_views[i]);
@@ -308,14 +308,13 @@ namespace RenderGraph::Engine::Tripwire
 
 	void STDMETHODCALLTYPE DeviceContextHandle::OMSetRenderTargets(UINT a_count, ID3D11RenderTargetView* const* a_views, ID3D11DepthStencilView* a_depth)
 	{
-		if (auto* const twForeign = ForeignDraws::For(Detail::ThroughPatches(_ReturnAddress()),
-				false))
+		if (auto* const twForeign = ForeignDraws::For(Detail::ThroughPatches(_ReturnAddress()), ForeignDraws::Call::State))
 			return ForeignDraws::SetRenderTargets(twForeign, a_count, a_views, a_depth);
 	}
 
 	void STDMETHODCALLTYPE DeviceContextHandle::OMSetBlendState(ID3D11BlendState* a_state, const FLOAT a_factor[4], UINT a_sampleMask)
 	{
-		if (const void* const twBinder = Detail::ThroughPatches(_ReturnAddress()); auto* const twForeign = ForeignDraws::For(twBinder, false)) {
+		if (const void* const twBinder = Detail::ThroughPatches(_ReturnAddress()); auto* const twForeign = ForeignDraws::For(twBinder, ForeignDraws::Call::State)) {
 			const ForeignDraws::Unwrapper twUnwrap(twBinder, "OMSetBlendState");
 			return ForeignDraws::SetBlendState(twForeign, twUnwrap.Object(a_state), a_factor, a_sampleMask);
 		}
@@ -332,8 +331,7 @@ namespace RenderGraph::Engine::Tripwire
 
 	void STDMETHODCALLTYPE DeviceContextHandle::ClearState()
 	{
-		if (auto* const twForeign = ForeignDraws::For(Detail::ThroughPatches(_ReturnAddress()),
-				false))
+		if (auto* const twForeign = ForeignDraws::For(Detail::ThroughPatches(_ReturnAddress()), ForeignDraws::Call::State))
 			return ForeignDraws::ClearState(twForeign);
 	}
 
@@ -348,9 +346,7 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::ExecuteCommandList(ID3D11CommandList* a_list, BOOL a_restore)
 	{
 		TW_SITE(ExecuteCommandList);
-		if (auto* const twForeign = ForeignDraws::For(twCaller, true)) {
-			// What the plugin's own list writes isn't known.
-			ForeignDraws::NoteKept();
+		if (auto* const twForeign = ForeignDraws::For(twCaller, ForeignDraws::Call::List)) {
 			twForeign->ExecuteCommandList(a_list, a_restore);
 			if (!a_restore)
 				ForeignDraws::NoteStateReset();
@@ -363,7 +359,7 @@ namespace RenderGraph::Engine::Tripwire
 		ID3D11DepthStencilView* a_depth, UINT a_uavStart, UINT a_uavCount, ID3D11UnorderedAccessView* const* a_uavs, const UINT* a_initialCounts)
 	{
 		TW_SITE(OMSetRenderTargetsAndUnorderedAccessViews);
-		if (auto* const twForeign = ForeignDraws::For(twCaller, false)) {
+		if (auto* const twForeign = ForeignDraws::For(twCaller, ForeignDraws::Call::State)) {
 			ForeignDraws::Unwrapper twUnwrap(twCaller, twSite.method);
 			// Then it comes with no array to read.
 			auto* const* const uavs = a_uavCount == D3D11_KEEP_UNORDERED_ACCESS_VIEWS ? nullptr : twUnwrap.Array(a_uavs, a_uavCount);
@@ -375,9 +371,7 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::SOSetTargets(UINT a_count, ID3D11Buffer* const* a_items, const UINT* a_offsets)
 	{
 		TW_SITE(SOSetTargets);
-		if (auto* const twForeign = ForeignDraws::For(twCaller, false)) {
-			ForeignDraws::NoteStreamOutput(a_items && std::any_of(a_items, a_items + (std::min)(a_count, static_cast<UINT>(D3D11_SO_BUFFER_SLOT_COUNT)),
-														  [](const ID3D11Buffer* a_buffer) { return a_buffer != nullptr; }));
+		if (auto* const twForeign = ForeignDraws::For(twCaller, ForeignDraws::Call::State)) {
 			ForeignDraws::Unwrapper twUnwrap(twCaller, twSite.method);
 			return twForeign->SOSetTargets(a_count, twUnwrap.Array(a_items, a_count), a_offsets);
 		}

@@ -56,7 +56,7 @@ namespace ImGuiRenderer
 			if (!view)
 				return {};
 			// The overlay of other plugins: a texture of the side device, not one of the engine's.
-			if (ImGuiBasicRHI::Binding overlay{ .premultiplied = true }; RenderGraph::Engine::Tripwire::ForeignDraws::ResolveNativeOverlay(a_texture, overlay.index, overlay.owner))
+			if (ImGuiBasicRHI::Binding overlay{ .premultiplied = true }; RenderGraph::Engine::Tripwire::ForeignDraws::ResolvePicture(view, overlay.index, overlay.owner))
 				return overlay;
 			const RenderGraph::KeptBindings::Kept* kept = nullptr;
 			if (!Renderer().bindings.Resolve(view, DCLF::GpuTextures::Tag(DCLF::GpuTextures::Source::ImGui)).Take(kept).Ready())

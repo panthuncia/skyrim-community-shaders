@@ -698,7 +698,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				auto* view = display.textures[i];
 				// Other plugins' draws: a texture both devices share, read by its own descriptor.
 				std::uint32_t layerIndex = 0;
-				if (std::shared_ptr<const void> layerOwner; Tripwire::ForeignDraws::ResolveNativeUiLayer(view, layerIndex, layerOwner)) {
+				if (std::shared_ptr<const void> layerOwner; Tripwire::ForeignDraws::ResolvePicture(view, layerIndex, layerOwner)) {
 					textures[i] = layerIndex;
 					frame->owners.push_back(std::move(layerOwner));
 					continue;
