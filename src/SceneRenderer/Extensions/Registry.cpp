@@ -106,9 +106,8 @@ namespace SceneRenderer::Extensions
 			std::array<Api::PaletteRowsContribution, Api::kPaletteRowsClasses> paletteRows{};
 			std::vector<Api::ShadingFieldContribution> shadingFields;
 			std::array<bool, kShadingRowFields> shadingFieldTaken{};
-			// Lighting is kind 0, and the features' ports follow in registration order.
+			// By kind.
 			std::array<Api::MaterialPortContribution, kMaterialKinds> materialPorts{};
-			std::size_t materialPortCount = 0;
 			std::array<Api::ProgramFamilyContribution, kProgramFamilies> programFamilies{};
 			// Sorted by row at the end.
 			std::vector<FrameConstantRowEntry> frameConstantRows;
@@ -681,14 +680,13 @@ namespace SceneRenderer::Extensions
 				entry = a_rows;
 			}
 
-			// Returns the port's material kind.
-			std::uint8_t RegisterMaterialPort(const Api::MaterialPortContribution& a_port) override
+			void RegisterMaterialPort(const Api::MaterialPortContribution& a_port) override
 			{
 				const auto spaceValid = [](const Api::MaterialStageSpace& a_stage) {
 					return a_stage.variables <= kMaxStageVariables && (a_stage.names.empty() || a_stage.names.size() == a_stage.variables) &&
 					       a_stage.places.size() == a_stage.names.size();
 				};
-				if (a_port.shaderType == RE::BSShader::Type::Lighting || a_port.shaderType >= RE::BSShader::Type::Total || a_port.name.empty() || !a_port.propertyRtti ||
+				if (!a_port.kind || a_port.kind >= kMaterialKinds || a_port.shaderType == RE::BSShader::Type::Lighting || a_port.shaderType >= RE::BSShader::Type::Total || a_port.name.empty() || !a_port.propertyRtti ||
 					!a_port.materialVtable || !a_port.capture || !a_port.derive || !a_port.evaluate || !a_port.shading || !spaceValid(a_port.vs) || !spaceValid(a_port.ps))
 					Refuse("{} registered an incomplete material port", feature);
 				// Each frame variable must name a variable of its stage and read only bytes its material has.
@@ -704,13 +702,10 @@ namespace SceneRenderer::Extensions
 					if (variable.variable >= (variable.pixel ? a_port.ps.variables : a_port.vs.variables) || variable.first >= variable.end ||
 						variable.end > a_port.materialBytes || !readable(variable.components) || !readable(variable.alternate))
 						Refuse("{}'s material port declares a frame variable outside its space or material", feature);
-				for (std::size_t kind = 1; kind < lists.materialPortCount; ++kind)
-					if (lists.materialPorts[kind].shaderType == a_port.shaderType)
-						Refuse("{}'s material port takes shader type {}, which another port has", feature, a_port.shaderType);
-				if (lists.materialPortCount >= kMaterialKinds)
-					Refuse("{}'s material port is one past kMaterialKinds: grow it first", feature);
-				lists.materialPorts[lists.materialPortCount] = a_port;
-				return static_cast<std::uint8_t>(lists.materialPortCount++);
+				for (const auto& port : lists.materialPorts)
+					if (!port.name.empty() && (port.kind == a_port.kind || port.shaderType == a_port.shaderType))
+						Refuse("{}'s material port takes kind {} and shader type {}, one of which {} has", feature, a_port.kind, a_port.shaderType, port.name);
+				lists.materialPorts[a_port.kind] = a_port;
 			}
 
 			void RegisterProgramFamily(const Api::ProgramFamilyContribution& a_family) override
@@ -995,7 +990,7 @@ namespace SceneRenderer::Extensions
 			Refuse("the features were installed twice");
 		// Core's passes register first, so a feature reusing a Core key fails its install.
 		Draws::RegisterCorePasses();
-		lists.materialPorts[lists.materialPortCount++] = CoreLightingPort();
+		lists.materialPorts[kMaterialKindLighting] = CoreLightingPort();
 		Context context(lists);
 		for (const auto& feature : a_features) {
 			context.feature = feature.name;
@@ -1019,7 +1014,7 @@ namespace SceneRenderer::Extensions
 		ResolveDrawFamilies(lists.drawFamilies);
 		ResolveMainRanges(lists.mainRanges);
 		ResolveSceneResourcesOrder();
-		ResolveMaterialPorts(lists.materialPorts, lists.materialPortCount);
+		ResolveMaterialPorts(lists.materialPorts);
 		ResolveMaterialContributors(lists.materialContributors);
 		ResolveProgramFamilies(lists.programFamilies);
 		ResolveDeferredRanges(lists.deferredRanges);

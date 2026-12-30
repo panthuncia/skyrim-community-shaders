@@ -1,9 +1,10 @@
 #pragma once
 
-// Core's side of material ports. Kind 0 is Core's Lighting, and features' ports take kinds from 1. Per-object paths read the table as
+// Core's side of material ports. Kind 0 is Core's Lighting, and each feature's port names its own. Per-object paths read the table as
 // data and never call a port per object per frame.
 
 #include "SceneRenderer/Api/ObjectContributors.h"
+#include "SceneRenderer/Extensions/Materials.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
@@ -81,40 +82,21 @@ namespace SceneRenderer::Api
 		Ineligible reason;
 	};
 
-	class MaterialPortEvaluation
+	class MaterialPortEvaluation : public MaterialRecordWriter
 	{
 	public:
-		const MaterialPort::MaterialSnapshot& snapshot;
+		MaterialPortEvaluation(const MaterialPort::MaterialSnapshot& a_snapshot, std::uint32_t a_passDescriptor, const MaterialPort::MaterialFrame& a_frame, MaterialRecord& a_out) :
+			MaterialRecordWriter(a_snapshot, &a_out), passDescriptor(a_passDescriptor), frame(a_frame) {}
+
 		std::uint32_t passDescriptor;
 		const MaterialPort::MaterialFrame& frame;
-		MaterialRecord& out;
 
-		// Snapshot reads. At returns zero past the snapshot's bytes.
 		std::uint8_t Port() const;
-		std::uint32_t Size() const;
-		template <class T>
-		T At(std::size_t a_offset) const
-		{
-			T value{};
-			Read(a_offset, &value, sizeof(T));
-			return value;
-		}
-		bool HasTexture(std::uint16_t a_offset) const { return At<const void*>(a_offset) != nullptr; }
-		ID3D11ShaderResourceView* View(std::uint16_t a_offset) const;
 		bool FrameSampled() const;
 		std::uint32_t TextureTransformBuffer() const;
-		// Record writes. Stage floats use StageLayout order.
 		void ResetRecord(std::uint8_t a_kind);
-		float* VSFloats();
-		float* PSFloats();
-		void SetFilterMode(std::uint32_t a_slot, std::uint32_t a_mode);
-		void BindTexture(std::uint32_t a_slot, ID3D11ShaderResourceView* a_view, std::uint32_t a_addressMode);
 		// The sampler of a register the draw reads a frame texture through, as the engine's SetupGeometry sets it.
 		void SetSamplerModes(std::uint32_t a_slot, std::uint32_t a_addressMode, std::uint32_t a_filterMode);
-
-	private:
-		// Leaves a_out as it is if the snapshot lacks the bytes.
-		void Read(std::size_t a_offset, void* a_out, std::size_t a_bytes) const;
 	};
 
 	class MaterialPortShading
@@ -179,7 +161,7 @@ namespace SceneRenderer::Extensions
 
 	// Kind 0: its constant space and rules, with no callbacks.
 	const Api::MaterialPortContribution& CoreLightingPort();
-	void ResolveMaterialPorts(std::span<const Api::MaterialPortContribution> a_byKind, std::size_t a_count);
+	void ResolveMaterialPorts(std::span<const Api::MaterialPortContribution> a_byKind);
 	const MaterialPortEntries& MaterialPorts();
 
 	// The port whose property has exactly a_rtti, or 0.

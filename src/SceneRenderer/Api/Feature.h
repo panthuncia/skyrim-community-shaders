@@ -88,7 +88,7 @@ namespace SceneRenderer::Api
 		virtual void RegisterVertexStream(const VertexStreamContribution& a_stream) = 0;
 		virtual void RegisterPaletteRows(const PaletteRowsContribution& a_rows) = 0;
 		/** @brief Returns the port's material kind. Lighting is kind 0, and ports count up from 1. */
-		virtual std::uint8_t RegisterMaterialPort(const MaterialPortContribution& a_port) = 0;
+		virtual void RegisterMaterialPort(const MaterialPortContribution& a_port) = 0;
 		/** @brief The family's shader type must belong to a material port. */
 		virtual void RegisterProgramFamily(const ProgramFamilyContribution& a_family) = 0;
 		virtual void RegisterFrameConstantRow(const FrameConstantRow& a_row) = 0;

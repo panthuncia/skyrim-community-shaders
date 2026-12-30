@@ -287,6 +287,7 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief Ports an engine shader other than Lighting.
 	 *
+	 * - kind: MaterialRecord::kind of its materials, below Extensions::kMaterialKinds. No two ports share one, and 0 is Lighting.
 	 * - textureFields: offsets of the NiSourceTexture fields in the material.
 	 * - vs, ps: at most 64 variables per stage.
 	 * - frameVariables: at most kMaxMaterialFrameVariables, in static storage.
@@ -298,6 +299,7 @@ namespace SceneRenderer::Api
 	 */
 	struct MaterialPortContribution
 	{
+		std::uint8_t kind = 0;
 		std::string_view name;
 		std::uint8_t shaderType = 0xFF;
 		const void* (*propertyRtti)() = nullptr;

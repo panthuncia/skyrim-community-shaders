@@ -21,7 +21,7 @@ namespace SceneRenderer
 
 namespace DCLF::Features::Water::WaterScene
 {
-	/** @brief The water port's material kind. Effects registers kind 1 before it, and RegisterPort checks this. */
+	/** @brief The water port's material kind. */
 	inline constexpr std::uint8_t kMaterialKindWater = 2;
 
 	/** @brief t58: a WaterMaterialRow per water material, named by the shading row's WaterMaterial. */

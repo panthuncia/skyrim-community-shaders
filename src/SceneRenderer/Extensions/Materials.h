@@ -94,13 +94,48 @@ namespace SceneRenderer::Api
 		std::span<std::uint32_t> words;
 	};
 
+	// A material's snapshot to read and its record to write.
+	class MaterialRecordWriter
+	{
+	public:
+		MaterialRecordWriter(const MaterialPort::MaterialSnapshot& a_snapshot, MaterialRecord* a_record) :
+			snapshot(a_snapshot), record(a_record) {}
+
+		const MaterialPort::MaterialSnapshot& snapshot;
+
+		// Snapshot reads. At returns zero past the snapshot's bytes.
+		std::uint32_t Size() const;
+		template <class T>
+		T At(std::size_t a_offset) const
+		{
+			T value{};
+			Read(a_offset, &value, sizeof(T));
+			return value;
+		}
+		bool HasTexture(std::uint16_t a_offset) const { return At<const void*>(a_offset) != nullptr; }
+		ID3D11ShaderResourceView* View(std::uint16_t a_offset) const;
+
+		// Record writes. Stage floats use StageLayout order.
+		void ResetRecord();
+		float* VSFloats();
+		float* PSFloats();
+		void SetFilterMode(std::uint32_t a_slot, std::uint32_t a_mode);
+		void BindTexture(std::uint32_t a_slot, ID3D11ShaderResourceView* a_view, std::uint32_t a_addressMode);
+
+	protected:
+		MaterialRecord* record;  // null for a contributor's takesPass and covers
+
+	private:
+		// Leaves a_out as it is if the snapshot lacks the bytes.
+		void Read(std::size_t a_offset, void* a_out, std::size_t a_bytes) const;
+	};
+
 	// What takesPass, covers and evaluate get. Only evaluate has a record to write.
-	class MaterialContributorEvaluation
+	class MaterialContributorEvaluation : public MaterialRecordWriter
 	{
 	public:
 		MaterialContributorEvaluation(const Extensions::MaterialContributorInputs& a_inputs, std::size_t a_contributor, MaterialRecord* a_out);
 
-		const MaterialPort::MaterialSnapshot& snapshot;
 		const MaterialPort::VanillaFrame& vanilla;
 
 		// As BSLightingShader+0x94 would hold it.
@@ -111,31 +146,15 @@ namespace SceneRenderer::Api
 		{
 			return static_cast<const T*>(HeldPointer());
 		}
-		// Snapshot reads. At returns zero past the snapshot's bytes.
 		std::uint32_t Feature() const;
-		std::uint32_t Size() const;
 		std::uint8_t MaterialClass() const { return inputs.materialClass; }
 		bool OwnClass() const;
-		template <class T>
-		T At(std::size_t a_offset) const
-		{
-			T value{};
-			Read(a_offset, &value, sizeof(T));
-			return value;
-		}
-		bool HasTexture(std::uint16_t a_offset) const { return At<const void*>(a_offset) != nullptr; }
-		ID3D11ShaderResourceView* View(std::uint16_t a_offset) const;
 		// The texture its `textures` callback gave for the register at a_local, or null. A key, never followed.
 		const void* OwnTexture(std::uint32_t a_local) const;
 		// OwnTexture's view, null while the texture loads.
 		ID3D11ShaderResourceView* OwnView(std::uint32_t a_local) const;
 
-		// Record writes, evaluate only. Stage floats use Lighting's StageLayout order. Feature textures go by local index, and extras are dropped.
-		void ResetRecord();
-		float* VSFloats();
-		float* PSFloats();
-		void SetFilterMode(std::uint32_t a_slot, std::uint32_t a_mode);
-		void BindTexture(std::uint32_t a_slot, ID3D11ShaderResourceView* a_view, std::uint32_t a_addressMode);
+		// Record writes, evaluate only. Feature textures go by local index, and extras are dropped.
 		// Takes the material's texture out of a slot, so a projected technique's own texture is read there.
 		void ClearTexture(std::uint32_t a_slot);
 		void FeatureTexture(std::uint32_t a_local, ID3D11ShaderResourceView* a_view);
@@ -147,12 +166,9 @@ namespace SceneRenderer::Api
 	private:
 		const Extensions::MaterialContributorInputs& inputs;
 		std::size_t contributor;  // resolved index
-		MaterialRecord* out;      // null for takesPass and covers
 
 		const void* HeldPointer() const;
 		std::uint16_t OwnOffset(std::uint32_t a_local) const;  // OwnTexture's byte offset in the snapshot, or 0
-															   // Leaves a_out as it is if the snapshot lacks the bytes.
-		void Read(std::size_t a_offset, void* a_out, std::size_t a_bytes) const;
 	};
 }
 

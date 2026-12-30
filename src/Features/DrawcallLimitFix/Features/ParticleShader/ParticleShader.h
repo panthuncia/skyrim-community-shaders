@@ -20,7 +20,7 @@ namespace DCLF::Features::ParticleShader
 	/** @brief BSParticleShaderGeometry's. */
 	inline constexpr std::uint8_t kGeometryType = 11;
 
-	/** @brief Kinds go out in registration order: Effects 1, Water 2, then this. */
+	/** @brief The port's material kind. */
 	inline constexpr std::uint8_t kMaterialKindParticleShader = 3;
 
 	// BSParticleShaderProperty fields.

@@ -3,7 +3,6 @@
 
 #include "Features/DrawcallLimitFix/Features/ParticleShader/ParticleShader.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
@@ -103,6 +102,7 @@ namespace DCLF::Features::ParticleShader
 	void RegisterPort(Api::InstallContext& a_context)
 	{
 		static const Api::MaterialPortContribution port{
+			.kind = kMaterialKindParticleShader,
 			.name = "particle-shader",
 			.shaderType = static_cast<std::uint8_t>(RE::BSShader::Type::Particle),
 			.propertyRtti = []() -> const void* { return REL::Relocation<const RE::NiRTTI*>{ RE::BSParticleShaderProperty::Ni_RTTI }.get(); },
@@ -115,7 +115,6 @@ namespace DCLF::Features::ParticleShader
 			.evaluate = &EvaluateParticleShader,
 			.shading = &SampleParticleShading,
 		};
-		if (a_context.RegisterMaterialPort(port) != kMaterialKindParticleShader)
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the particle shader port did not take material kind 3 (Effects' and Water's ports must register first)");
+		a_context.RegisterMaterialPort(port);
 	}
 }
