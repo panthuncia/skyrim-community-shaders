@@ -8,7 +8,7 @@
 #include "Util.h"
 
 #include "Effects11.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
+#include "EngineFixes/WaterReflectionCubemapFix.h"
 #include "Globals.h"
 #include "InteriorSun.h"
 #include "LightLimitFix/Common.h"
@@ -168,15 +168,10 @@ void LinearLighting::ApplyGameGamma()
 
 void LinearLighting::ClearShaderCache()
 {
-	if (!globals::d3d::context || !CS_ENGINE_READ(Renderer, Other, globals::game::renderer))
+	if (!globals::d3d::context)
 		return;
 	globals::state->RequestHistoryReset();
-	const float clear[4]{};
-	auto& reflections = CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS];
-	// The faces can be tripwire handles: the real context takes the objects they wrap.
-	for (auto* rtv : reflections.cubeSideRTV)
-		if (rtv)
-			globals::d3d::context->ClearRenderTargetView(RenderGraph::Engine::Tripwire::Unwrap(rtv), clear);
+	WaterReflectionCubemapFix::ClearCubemap();
 }
 
 std::vector<std::pair<std::string_view, std::string_view>> LinearLighting::GetCommonShaderDefines()
