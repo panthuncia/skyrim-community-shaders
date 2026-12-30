@@ -17,6 +17,8 @@
 #include <cstring>
 #include <filesystem>
 #include <optional>
+#include <string>
+#include <string_view>
 
 namespace RenderGraph::Engine::Native::FrameLimiter
 {
@@ -131,18 +133,30 @@ namespace RenderGraph::Engine::Native::FrameLimiter
 				return 0;
 			}
 
-			/** @brief Its on-screen display counts frames in the function the render thread would go past. */
-			bool HasDisplay()
+			/** @brief A key's value, from its INI file or the _custom one over it. */
+			std::wstring Setting(const wchar_t* a_section, const std::wstring& a_key)
 			{
-				bool enabled = false;
+				std::wstring found;
 				for (const auto* name : { L"SSEDisplayTweaks.ini", L"SSEDisplayTweaks_custom.ini" }) {
 					const auto file = std::filesystem::current_path() / "Data" / "SKSE" / "Plugins" / name;
 					wchar_t value[16]{};
-					::GetPrivateProfileStringW(L"OSD", L"Enable", L"", value, static_cast<DWORD>(std::size(value)), file.c_str());
+					::GetPrivateProfileStringW(a_section, a_key.c_str(), L"", value, static_cast<DWORD>(std::size(value)), file.c_str());
 					if (value[0])
-						enabled = !_wcsnicmp(value, L"true", 4) || value[0] == L'1';
+						found = value;
 				}
-				return enabled;
+				return found;
+			}
+
+			/** @brief What else its function does for the render thread's presents, empty for nothing: then the present may go past it. */
+			std::string_view OtherWork()
+			{
+				if (const auto display = Setting(L"OSD", L"Enable"); !_wcsicmp(display.c_str(), L"true") || display == L"1")
+					return "its on-screen display is on";
+				// Limits of their own for single menus, some of which the render thread draws.
+				for (const auto* menu : { L"", L"Map", L"Inventory", L"Journal", L"Custom", L"Main", L"Race", L"Perk", L"Book", L"Lockpick", L"Console", L"Tween", L"SleepWait" })
+					if (std::wcstod(Setting(L"Render", std::wstring(L"UIFramerateLimit") + menu).c_str(), nullptr) > 0.0)
+						return "it has a limit for menus";
+				return {};
 			}
 
 			void TakeOver()
@@ -152,8 +166,8 @@ namespace RenderGraph::Engine::Native::FrameLimiter
 				const auto module = ::GetModuleHandleW(L"SSEDisplayTweaks.dll");
 				if (!module)
 					return;
-				if (HasDisplay()) {
-					logger::info("[Pacing] SSE Display Tweaks' on-screen display is on, so its limiter stays where it is");
+				if (const auto other = OtherWork(); !other.empty()) {
+					logger::info("[Pacing] SSE Display Tweaks' limiter stays where it is: {}", other);
 					return;
 				}
 				const auto slot = FindSlot(module);
@@ -211,6 +225,14 @@ namespace RenderGraph::Engine::Native::FrameLimiter
 		return s_on;
 	}
 
+	bool ReflexPaces()
+	{
+		if (!Streamline::GetSingleton()->ReflexSleepsRender())
+			return false;
+		// With its low-latency mode off, Reflex still limits the frames that other threads present. After those it would hold one more here.
+		return !On() || globals::features::upscaling.PublishedPacing().reflex;
+	}
+
 	void SetLimit(double a_fps)
 	{
 		g_limit.store(a_fps, std::memory_order_release);
@@ -250,7 +272,7 @@ namespace RenderGraph::Engine::Native::FrameLimiter
 	bool FollowsGpu()
 	{
 		// Frame generation's layer shows frames at its own pace and needs the frames the engine's latency lets it have.
-		return On() && RenderThread::OnRenderThread() && !Streamline::GetSingleton()->ReflexSleepsRender() && !globals::features::upscaling.IsFrameGenerationActive();
+		return On() && RenderThread::OnRenderThread() && !ReflexPaces() && !globals::features::upscaling.IsFrameGenerationActive();
 	}
 
 	bool TookOver()

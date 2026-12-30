@@ -570,7 +570,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			const StallProbe::RenderScope probe(StallProbe::RenderPart::Reflex);
 			EndWait::Sleep();
 			// Read once: the game thread can turn Reflex on or off meanwhile, and then both would wait, or neither.
-			const bool reflex = Streamline::GetSingleton()->ReflexSleepsRender();
+			const bool reflex = FrameLimiter::ReflexPaces();
 			FrameLimiter::Pace(reflex);
 			// Reflex's wake time is absolute, so queued driver frees run first, in a budget under the sleeps it predicts.
 			const bool slice = FreeSlice::On() && reflex;

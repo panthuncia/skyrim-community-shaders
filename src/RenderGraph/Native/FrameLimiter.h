@@ -24,6 +24,9 @@ namespace RenderGraph::Engine::Native::FrameLimiter
 	/** @brief Any thread. */
 	bool On();
 
+	/** @brief Whether Reflex paces the render thread's next frame, and CS's limiter does not. Render thread. */
+	bool ReflexPaces();
+
 	/** @brief The limit in rendered frames a second, 0 for none. Any thread. */
 	void SetLimit(double a_fps);
 
