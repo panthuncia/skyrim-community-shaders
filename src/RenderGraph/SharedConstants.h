@@ -15,8 +15,8 @@ namespace org
 }
 
 /**
- * @brief CS's shared constant buffers for graph passes: the engine's FrameBuffer (PerFrame, b12) and CS's SharedData (b5), FeatureData
- * (b6) and Permutation (b4), in cbuffer packing. Each step of a stage writes the values into its own latch at its hook, and the stage's
+ * @brief CS's shared constant buffers for graph passes: the engine's FrameBuffer (PerFrame, b12) and CS's SharedData (b5) and
+ * FeatureData (b6), in cbuffer packing. Each step of a stage writes the values into its own latch at its hook, and the stage's
  * first pass copies them into that step's buffers, so a kept recording reads this frame's values. A client opts in with
  * ClientDesc::sharedConstants. Render thread, except Declare and Index.
  */
@@ -25,12 +25,12 @@ namespace SharedConstants
 	/** @brief In a SHARED entry's order. */
 	struct Handles
 	{
-		ShaderBindings::Handle frameBuffer = 0, sharedData = 0, featureData = 0, permutation = 0;
+		ShaderBindings::Handle frameBuffer = 0, sharedData = 0, featureData = 0;
 	};
 
 	struct Bindings
 	{
-		org::DeclaredViewToken frameBuffer, sharedData, featureData, permutation;
+		org::DeclaredViewToken frameBuffer, sharedData, featureData;
 	};
 
 	/** @brief Graph build, once Ready, in a pass whose host tag is its step's (TagOf). */

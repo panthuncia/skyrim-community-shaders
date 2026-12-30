@@ -49,7 +49,7 @@ namespace
 		Handle perFrame;
 		std::uint32_t skinRect;
 	};
-	static_assert(sizeof(ExtractionBlock) == 40, "matches the shader's push block (check-dual-target-shaders reports 40 bytes)");
+	static_assert(sizeof(ExtractionBlock) == 36, "matches the shader's push block (check-dual-target-shaders reports 36 bytes)");
 
 	// In SEPARABLE_SSS_RESOURCES order.
 	struct BlurBlock
@@ -59,7 +59,7 @@ namespace
 		Handle perFrame;
 		std::uint32_t skinRect;
 	};
-	static_assert(sizeof(BlurBlock) == 52, "matches the shader's push block (check-dual-target-shaders reports 52 bytes)");
+	static_assert(sizeof(BlurBlock) == 48, "matches the shader's push block (check-dual-target-shaders reports 48 bytes)");
 
 	// Each skin rect's group counts are in a gate entry of its own, open only while the frame has that many.
 	using LatchData = SubsurfaceScattering::BlurCB;

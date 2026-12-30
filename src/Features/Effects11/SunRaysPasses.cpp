@@ -90,7 +90,7 @@ namespace
 		SharedConstants::Handles shared;
 		Handle sampler, depth, shadowHeights, cloudShadows;
 	};
-	static_assert(sizeof(RaymarchBlock) == 32);
+	static_assert(sizeof(RaymarchBlock) == 28);
 
 	struct BlurBlock
 	{
@@ -106,7 +106,7 @@ namespace
 		ShaderBindings::Latch vl;
 		Handle depth;
 	};
-	static_assert(sizeof(ApplyBlock) == 36);
+	static_assert(sizeof(ApplyBlock) == 32);
 
 	struct SunRaysBlock
 	{
@@ -115,7 +115,7 @@ namespace
 		ShaderBindings::Latch data;
 		Handle depth, cloudShadows;
 	};
-	static_assert(sizeof(SunRaysBlock) == 40);
+	static_assert(sizeof(SunRaysBlock) == 36);
 
 	org::DeclaredViewToken Read(org::PassBuilder& a_builder, const std::string& a_id)
 	{

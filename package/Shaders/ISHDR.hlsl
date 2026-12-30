@@ -15,7 +15,6 @@ ISHDR_ORG_RESOURCES(ORG_RESOURCE)
 #include "Common/DummyVSTexCoord.hlsl"
 #include "Common/FrameBuffer.hlsli"
 #include "Common/Math.hlsli"
-#include "Common/Permutation.hlsli"
 #include "Common/PreExposure.hlsli"
 #include "Common/SharedData.hlsli"
 
@@ -133,7 +132,7 @@ PS_OUTPUT main(PS_INPUT input)
 	float3 inputColor = BlendTex.Sample(BlendSampler, uv).xyz;
 
 #		if defined(ENABLE_LL)
-	if (Permutation::RenderToUI || SharedData::linearLightingSettings.isMainOrLoadingMenu) {
+	if (SharedData::linearLightingSettings.isMainOrLoadingMenu) {
 		psout.Color = float4(inputColor, 1.0);
 		return psout;
 	}

@@ -59,7 +59,8 @@ namespace DCLF::Features::Grass
 	inline constexpr std::uint32_t kGrassLightingGroup = 64;
 	struct GrassLightingConstants
 	{
-		std::uint32_t frameBuffer = 0, sharedData = 0, featureData = 0, permutation = 0;  // OrgResources.hlsli's SHARED handles
+		std::uint32_t frameBuffer = 0, sharedData = 0, featureData = 0;  // OrgResources.hlsli's SHARED handles
+		std::uint32_t sharedPadding = 0;                                 // a cbuffer's uint2 does not cross 16 bytes
 		RenderGraph::BufferRef record, draw, draws;
 		std::uint32_t lightIndex = 0, padding = 0;
 	};

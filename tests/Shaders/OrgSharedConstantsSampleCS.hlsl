@@ -16,7 +16,6 @@ namespace SharedSample
 	ORG_RESOURCE(SRV, Texture2D<float4>, SharedDepth, 17)
 }
 
-#include "Common/Permutation.hlsli"
 #include "Common/SharedData.hlsli"
 
 SHARED_SAMPLE_RESOURCES(ORG_RESOURCE)
@@ -30,7 +29,5 @@ SHARED_SAMPLE_RESOURCES(ORG_RESOURCE)
 	colour += SharedSample::SharedDepth[id.xy];
 	if (SharedData::InInterior || SharedData::extendedMaterialSettings.EnableParallax)
 		colour *= 0.5;
-	if (Permutation::PixelShaderDescriptor & 1)
-		colour = 0;
 	Output[id.xy] = colour;
 }

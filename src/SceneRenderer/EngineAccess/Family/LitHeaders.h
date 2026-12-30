@@ -74,7 +74,7 @@ namespace SceneRenderer::Family::LitHeaders
 		ShaderBindings::Latch directionalShadow;                                            // t98
 		std::array<ShaderBindings::Handle, kRegisters.size() - kBeforeShadow> lateHeaders;  // t102, t103
 	};
-	static_assert(sizeof(Block) == 120, "the push block of Water.hlsl and Particle.hlsl is 120 bytes");
+	static_assert(sizeof(Block) == 116, "the push block of Water.hlsl and Particle.hlsl is 116 bytes");
 
 	/** @brief All but shared, for the draw whose DrawLatch is at a_offset of a_run's region. */
 	template <class Constants>

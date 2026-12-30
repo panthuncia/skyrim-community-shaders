@@ -72,13 +72,13 @@ namespace
 	};
 
 	// Push blocks in each shader's list order.
-	struct CaptureBlock  // 48 bytes
+	struct CaptureBlock  // 44 bytes
 	{
 		SharedConstants::Handles shared;
 		Handle dynamicCubemap, raw, position, lightingState, depth, color;
 		ShaderBindings::Latch updateData;
 	};
-	struct InferBlock  // 36 bytes
+	struct InferBlock  // 32 bytes
 	{
 		SharedConstants::Handles shared;
 		Handle envCapture, reflections, defaultCubemap, inferred, sampler;
@@ -86,7 +86,7 @@ namespace
 	struct IrradianceBlock  // 36 bytes, PUSH struct on a 16-byte boundary
 	{
 		SharedConstants::Handles shared;
-		Handle input, output, sampler, pad;
+		Handle input, output, sampler, pad[2];
 		float roughness;
 	};
 	struct EncodeBlock  // 32 bytes, PUSH struct on a 16-byte boundary
@@ -98,7 +98,7 @@ namespace
 	{
 		Handle source, destination;
 	};
-	static_assert(ShaderBindings::Words<CaptureBlock>() == 12 && ShaderBindings::Words<InferBlock>() == 9 &&
+	static_assert(ShaderBindings::Words<CaptureBlock>() == 11 && ShaderBindings::Words<InferBlock>() == 8 &&
 				  ShaderBindings::Words<IrradianceBlock>() == 9 && ShaderBindings::Words<EncodeBlock>() == 8 && ShaderBindings::Words<PublishBlock>() == 2);
 
 	/** @brief The capture constants, then the group counts of every indirect dispatch. */
@@ -270,7 +270,6 @@ namespace
 					push(shared.frameBuffer);
 					push(shared.sharedData);
 					push(shared.featureData);
-					push(shared.permutation);
 				}
 				for (const auto& word : dispatch.block) {
 					switch (word.kind) {
@@ -496,7 +495,7 @@ struct DynamicCubemapsPasses::Impl
 		plan->uses.push_back(std::move(output));
 		for (std::uint32_t mip = 1; mip < kMips; ++mip) {
 			const float roughness = static_cast<float>(mip) / static_cast<float>(kMips - 1);
-			const std::vector<Word> block{ View(0), View(mip), Literal(sampler.Index()), Literal(0), Literal(std::bit_cast<std::uint32_t>(roughness)) };
+			const std::vector<Word> block{ View(0), View(mip), Literal(sampler.Index()), Literal(0), Literal(0), Literal(std::bit_cast<std::uint32_t>(roughness)) };
 			plan->dispatches.push_back({ &programs->irradiance, block, GroupsOffset(offsetof(FrameLatch, irradiance), mip - 1), false });
 		}
 		return plan;

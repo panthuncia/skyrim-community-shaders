@@ -35,7 +35,7 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 			SharedConstants::Handles shared;
 			ShaderBindings::Handle draw;
 		};
-		static_assert(sizeof(ShadowMaskBlock) == 20, "Utility.hlsl's ORG push block is 20 bytes");
+		static_assert(sizeof(ShadowMaskBlock) == 16, "Utility.hlsl's ORG push block is 16 bytes");
 
 		/** @brief The published id of the main depth, whose stencil the focus masks read. The menu view draws after the upscale, where it is the display pair's. */
 		std::string MainDepthIdOf(View a_view)

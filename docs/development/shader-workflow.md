@@ -66,7 +66,7 @@ The shader body does not change. Each entry is `X(kind, type, name, register num
 | `EXTERN_LATCH` | its handle and offset; the header declares the `LATCH`                                                      |
 | `UNREAD`       | nothing in the push block: `OrgHandle_<name>` is a constant 0, for a header resource the shader never reads |
 | `UNREAD_LATCH` | as `UNREAD`, with `OrgOffset_<name>` also 0, for a header's `LATCH` the shader never reads                  |
-| `SHARED`       | four handles, in that order: `FrameBuffer`, `SharedData`, `FeatureData` and `Permutation`                   |
+| `SHARED`       | three handles, in that order: `FrameBuffer`, `SharedData` and `FeatureData`                                 |
 
 `SRV` and `UAV` cover `Texture2D`, `Texture3D`, `TextureCube` and their arrays, the `RW` textures, `(RW)StructuredBuffer`,
 `(RW)ByteAddressBuffer` and typed buffers. `SAMPLER` covers `SamplerState` and `SamplerComparisonState`. `CBUFFER`, `LATCH` and
@@ -177,14 +177,14 @@ resource missing from the list is a DXC error (`use of undeclared identifier 'Or
 game, so check the shader with the defines its program really gets: its own, plus every loaded feature's define
 (`State::GetCommonDefines`). With all of them, ShadowSampling also includes Volumetric Shadows (t18) and IBL (t76, t77).
 
-**The shared constant buffers.** `FrameBuffer` (b12), `SharedData` (b5), `FeatureData` (b6) and `Permutation` (b4) are
+**The shared constant buffers.** `FrameBuffer` (b12), `SharedData` (b5) and `FeatureData` (b6) are
 declared with the `ORG_SHARED_*` macros (`Common/NamespacedCBuffer.hlsli`). A graph shader that defines `ORG_SHARED_CONSTANTS` before including
 `Common/OrgResources.hlsli`, and puts `X(SHARED, ConstantBuffer, Shared, 0)` first in its list, reads them from the heap:
 each becomes a struct read as a `ConstantBuffer` through its handle, and aliases give the members back their names.
 Shader bodies read `SharedData::BufferDim` and the rest unchanged. A `bool` member is declared
 `ORG_SHARED_BOOL`: a `uint` in the struct, since DXC emits invalid SPIR-V for a `bool` read from a `ConstantBuffer<T>`.
 The C++ side is `src/RenderGraph/SharedConstants.h`: a frame anchor client sets `ClientDesc::sharedConstants`, its passes
-declare the buffers with `SharedConstants::Declare` and fill the four handles with `SharedConstants::Index`.
+declare the buffers with `SharedConstants::Declare` and fill the three handles with `SharedConstants::Index`.
 
 ```hlsl
 #define ORG_SHARED_CONSTANTS

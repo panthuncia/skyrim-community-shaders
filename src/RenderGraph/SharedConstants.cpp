@@ -30,12 +30,10 @@ namespace SharedConstants
 			kFrameBuffer,
 			kSharedData,
 			kFeatureData,
-			kPermutation,
 			kBlocks
 		};
 
-		constexpr std::array<const char*, kBlocks> kNames{ "cs.shared.frame-buffer", "cs.shared.shared-data", "cs.shared.feature-data",
-			"cs.shared.permutation" };
+		constexpr std::array<const char*, kBlocks> kNames{ "cs.shared.frame-buffer", "cs.shared.shared-data", "cs.shared.feature-data" };
 
 		constexpr std::uint32_t Align256(std::uint32_t a_bytes) { return (a_bytes + 255u) & ~255u; }
 
@@ -77,8 +75,6 @@ namespace SharedConstants
 			if (auto* state = globals::state) {
 				sources[kSharedData] = std::as_bytes(std::span(&state->lastSharedData, 1));
 				sources[kFeatureData] = state->lastFeatureData;
-				// No engine state flush refreshes the uploaded block in a frame CS drives.
-				sources[kPermutation] = std::as_bytes(std::span(&state->permutationData, 1));
 			}
 			return sources;
 		}
@@ -150,14 +146,12 @@ namespace SharedConstants
 			a_builder.ConstantBuffer(buffers[kFrameBuffer]).View(),
 			a_builder.ConstantBuffer(buffers[kSharedData]).View(),
 			a_builder.ConstantBuffer(buffers[kFeatureData]).View(),
-			a_builder.ConstantBuffer(buffers[kPermutation]).View(),
 		};
 	}
 
 	Handles Index(const org::RecordingContext& a_recording, const Bindings& a_bindings)
 	{
-		return { a_recording.Index(a_bindings.frameBuffer), a_recording.Index(a_bindings.sharedData), a_recording.Index(a_bindings.featureData),
-			a_recording.Index(a_bindings.permutation) };
+		return { a_recording.Index(a_bindings.frameBuffer), a_recording.Index(a_bindings.sharedData), a_recording.Index(a_bindings.featureData) };
 	}
 
 	void Make()
@@ -172,8 +166,7 @@ namespace SharedConstants
 		try {
 			auto buffers = std::make_shared<Buffers>();
 			buffers->bytes = { static_cast<std::uint32_t>(sizeof(globals::FrameBuffer)),
-				static_cast<std::uint32_t>(sizeof(::State::SharedDataCB)), cs->featureDataBytes,
-				static_cast<std::uint32_t>(sizeof(::State::PermutationCB)) };
+				static_cast<std::uint32_t>(sizeof(::State::SharedDataCB)), cs->featureDataBytes };
 			std::uint32_t regionBytes = 0;
 			for (std::uint32_t i = 0; i < kBlocks; ++i) {
 				buffers->offsets[i] = regionBytes;
@@ -198,8 +191,8 @@ namespace SharedConstants
 			for (std::uint32_t point = 0; point < kUploadPoints; ++point)
 				buffers->latches[point] = std::make_shared<org::LatchBlock>(point ? fmt::format("cs.shared.latch.{}", point) : std::string("cs.shared.latch"), regionBytes);
 			const auto& bytes = buffers->bytes;
-			logger::info("[ORG] Shared constants for graph passes: FrameBuffer {} B, SharedData {} B, FeatureData {} B, Permutation {} B", bytes[kFrameBuffer],
-				bytes[kSharedData], bytes[kFeatureData], bytes[kPermutation]);
+			logger::info("[ORG] Shared constants for graph passes: FrameBuffer {} B, SharedData {} B, FeatureData {} B", bytes[kFrameBuffer], bytes[kSharedData],
+				bytes[kFeatureData]);
 			Shared() = std::move(buffers);
 		} catch (const std::exception& e) {
 			RenderGraph::Fatal("shared constants", fmt::format("the buffers could not be made: {}", e.what()));
