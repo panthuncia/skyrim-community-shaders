@@ -3,80 +3,63 @@
 
 #include "Common/OrgResources.hlsli"
 
-// PhysicalGlare::GlareCB, which each shader lists as the LATCH entry Glare.
+// PhysicalGlare::GlareCB. Each shader lists it as the LATCH entry Glare, then copies its fields into statics of the same names with
+// GLARE_CB_FIELDS(ORG_GLOBAL_STATIC).
+#define GLARE_CB_FIELDS(M)          \
+	M(float, Threshold)             \
+	M(float, Intensity)             \
+	M(float, ScatterStrength)       \
+	M(uint, ApertureMode)           \
+	M(int, ApertureBlades)          \
+	M(float, ApertureRotation)      \
+	M(float, AdaptSpeed)            \
+	M(float, DeltaTime)             \
+	M(uint, FFTResolution)          \
+	M(float, PaddingRatio)          \
+	M(float, ScreenWidth)           \
+	M(float, ScreenHeight)          \
+	M(uint, Padding)                \
+	M(float, FresnelExponent)       \
+	M(float, ChromaticSpread)       \
+	M(float, ApertureSize)          \
+	M(float, PSFSharpness)          \
+	M(float, PSFNoiseFloor)         \
+	M(uint, EnableEyelashes)        \
+	M(float, EyelashCurvature)      \
+	M(uint, EyelashCount)           \
+	M(float, EyelashLength)         \
+	M(uint, ParticleCount)          \
+	M(float, ParticleSize)          \
+	M(uint, GratingCount)           \
+	M(float, GratingStrength)       \
+	M(float, TearFilmStrength)      \
+	M(float, TearFilmSpeed)         \
+	M(uint, TearFilmComplexity)     \
+	M(float, TearFilmTime)          \
+	M(uint, SutureBranches)         \
+	M(float, SutureStrength)        \
+	M(float, SutureWidth)           \
+	M(uint, StarburstCount)         \
+	M(float, StarburstStrength)     \
+	M(float, StarburstIrregularity) \
+	M(uint, DustCount)              \
+	M(float, DustSize)              \
+	M(uint, BladeRoughnessFreq)     \
+	M(float, BladeRoughnessAmp)     \
+	M(uint, ScratchCount)           \
+	M(float, ScratchOpacity)        \
+	M(float, ScratchLength)         \
+	M(float, ScratchWidth)          \
+	M(float, SphericalAberration)   \
+	M(uint, UseAP1)                 \
+	M(float, KernelScale)           \
+	M(float, _pad11)
+
 struct GlareConstants
 {
-	// Row 0: core controls
-	float Threshold;
-	float Intensity;
-	float ScatterStrength;
-	uint ApertureMode;
-
-	// Row 1: geometry and time
-	int ApertureBlades;
-	float ApertureRotation;
-	float AdaptSpeed;
-	float DeltaTime;
-
-	// Row 2: resolution and padding
-	uint FFTResolution;
-	float PaddingRatio;
-	float ScreenWidth;
-	float ScreenHeight;
-
-	// Row 3: optics
-	uint Padding;
-	float FresnelExponent;
-	float ChromaticSpread;
-	float ApertureSize;
-
-	// Row 4: PSF shaping and eyelash bending
-	float PSFSharpness;
-	float PSFNoiseFloor;
-	uint EnableEyelashes;
-	float EyelashCurvature;
-
-	// Row 5: eye mode, eyelashes and scatter particles
-	uint EyelashCount;
-	float EyelashLength;
-	uint ParticleCount;
-	float ParticleSize;
-
-	// Row 6: eye mode, gratings and tear film
-	uint GratingCount;
-	float GratingStrength;
-	float TearFilmStrength;
-	float TearFilmSpeed;
-
-	// Row 7: eye mode, tear film and sutures
-	uint TearFilmComplexity;
-	float TearFilmTime;
-	uint SutureBranches;
-	float SutureStrength;
-
-	// Row 8: eye mode, suture width and starburst
-	float SutureWidth;
-	uint StarburstCount;
-	float StarburstStrength;
-	float StarburstIrregularity;
-
-	// Row 9: lens mode, dust and blade roughness
-	uint DustCount;
-	float DustSize;
-	uint BladeRoughnessFreq;
-	float BladeRoughnessAmp;
-
-	// Row 10: lens mode, scratches
-	uint ScratchCount;
-	float ScratchOpacity;
-	float ScratchLength;
-	float ScratchWidth;
-
-	// Row 11: more optics
-	float SphericalAberration;
-	uint UseAP1;
-	float KernelScale;
-	float _pad11;
+	GLARE_CB_FIELDS(ORG_GLOBAL_MEMBER)
 };
+
+#define ORG_GLOBAL_LATCH Glare
 
 #endif  // __PHYSICAL_GLARE_DEPENDENCY_HLSL__
