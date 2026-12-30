@@ -61,11 +61,8 @@ public:
 	*/
 	using EvaluateRecord = std::function<bool(void* a_nativeList, std::span<const RenderGraph::Engine::Native::ExternalImageInfo> a_images)>;
 
-	/**
-	* @brief a_record runs once, in the evaluate pass's Record, on whichever thread records it.
-	* False when the port is not set up or the inputs cannot be imported.
-	*/
-	bool QueueEvaluate(std::string a_label, EvaluateRecord a_record);
+	/** @brief For the next Run. a_record runs once, in the evaluate pass's Record, on whichever thread records it. */
+	void QueueEvaluate(std::string a_label, EvaluateRecord a_record);
 
 	/**
 	* @brief Runs frame generation's inputs pass now, after the hudless copy. a_record runs once, in the pass's Record, on whichever

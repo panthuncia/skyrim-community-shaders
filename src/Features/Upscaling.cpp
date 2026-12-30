@@ -766,24 +766,11 @@ bool Upscaling::Upscale()
 	const uint qualityMode = FrameQualityMode();
 
 	state->BeginPerfEvent("Upscaling");
-	auto result = Streamline::EvaluationResult::kSkipped;
-	if (method == UpscaleMethod::kFSR)
-		result = streamline->EvaluateFSR(qualityMode, settings.sharpnessFSR);
-	else if (method == UpscaleMethod::kDLSS)
-		result = streamline->EvaluateDLSS(qualityMode, settings.presetDLSS);
-	else if (method == UpscaleMethod::kXeSS)
-		result = streamline->EvaluateXeSS(qualityMode);
-
-	const bool ready = result == Streamline::EvaluationResult::kReady;
-	if (!ready) {
-		// The frame shows kMAIN at the render size.
-		static std::atomic<std::uint32_t> s_logged{ 0 };
-		if (s_logged.fetch_add(1, std::memory_order_relaxed) < 64)
-			logger::warn("[Upscaling] render frame {}: the evaluate (method {}) was {}; kMAIN is not upscaled", Snapshot::Render().frame, static_cast<int>(method),
-				result == Streamline::EvaluationResult::kSkipped ? "skipped" : "not made");
-	}
+	const bool queued = method == UpscaleMethod::kFSR  ? streamline->EvaluateFSR(qualityMode, settings.sharpnessFSR) :
+	                    method == UpscaleMethod::kDLSS ? streamline->EvaluateDLSS(qualityMode, settings.presetDLSS) :
+	                                                     streamline->EvaluateXeSS(qualityMode);
 	state->EndPerfEvent();
-	return ready;
+	return queued;
 }
 
 float2 Upscaling::RenderJitterUv() const

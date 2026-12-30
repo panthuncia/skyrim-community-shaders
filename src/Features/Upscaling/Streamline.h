@@ -71,18 +71,10 @@ public:
 		bool operator==(const Sizes&) const = default;
 	};
 
-	/** @brief Outcome of one regular upscaler evaluation. */
-	enum class EvaluationResult : uint8_t
-	{
-		kReady,
-		kSkipped,
-		kFailed,
-	};
-
-	/** @brief a_preset is Upscaling::Settings::presetDLSS. */
-	[[nodiscard]] EvaluationResult EvaluateDLSS(uint32_t a_qualityMode, uint32_t a_preset);
-	[[nodiscard]] EvaluationResult EvaluateXeSS(uint32_t a_qualityMode);
-	[[nodiscard]] EvaluationResult EvaluateFSR(uint32_t a_qualityMode, float a_sharpness);
+	/** @brief Queues the frame's evaluate. False when it has none. a_preset is Upscaling::Settings::presetDLSS. Render thread. */
+	[[nodiscard]] bool EvaluateDLSS(uint32_t a_qualityMode, uint32_t a_preset);
+	[[nodiscard]] bool EvaluateXeSS(uint32_t a_qualityMode);
+	[[nodiscard]] bool EvaluateFSR(uint32_t a_qualityMode, float a_sharpness);
 
 	/** @brief Render thread. The frame drew the world without its upscaler, so the next evaluate starts the upscaler's history again. */
 	static void NoteWorldWithoutUpscaler();

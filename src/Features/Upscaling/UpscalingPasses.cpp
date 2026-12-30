@@ -369,7 +369,7 @@ namespace
 		const auto output = a_sharpen ? SlotOf(a_impl.sharpenSource) : a_impl.output;
 		const auto reactive = SlotOf(a_impl.reactiveMask);
 		const auto transparency = SlotOf(a_impl.transparencyMask);
-		// In the order cs_EvaluateAsPass tags them.
+		// In the order cs_Evaluate tags them.
 		const auto spec = std::make_shared<const SdkPassSpec>(SdkPassSpec{ .runs = runs,
 			.images = { a_impl.main, output, a_impl.depth, a_impl.motion, reactive, transparency },
 			.output = output });
@@ -698,15 +698,12 @@ void UpscalingPasses::Setup()
 
 bool UpscalingPasses::EvaluateScheduled() const
 {
-	return !IsActive() || FrameAnchors::Place(kEvaluateClientId, FrameAnchors::Anchor::Upscale).draws;
+	return FrameAnchors::Place(kEvaluateClientId, FrameAnchors::Anchor::Upscale).draws;
 }
 
-bool UpscalingPasses::QueueEvaluate(std::string a_label, EvaluateRecord a_record)
+void UpscalingPasses::QueueEvaluate(std::string a_label, EvaluateRecord a_record)
 {
-	if (!IsActive())
-		return false;
 	impl->evaluate = std::make_shared<const SdkWork>(SdkWork{ std::move(a_label), std::move(a_record) });
-	return true;
 }
 
 bool UpscalingPasses::QueueFrameGenInputs(std::string a_label, EvaluateRecord a_record)
