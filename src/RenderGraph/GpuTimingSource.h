@@ -11,7 +11,7 @@
 
 /**
  * @brief The render graph's GPU times, from its own timestamp queries: one collector, which gives each present's epochs to the profiler,
- * a diagnostic capture, a timestamp trace and the event timers' log once all of them completed.
+ * a diagnostic capture and the event timers' log once all of them completed.
  *
  * Kept recordings carry timestamps only while one of them wants pass times (RenderGraphRuntime::NoteFrameBegin) or with
  * CS_ORG_RECORDING_TIMESTAMPS. Everything runs on the render owner's thread unless a function says otherwise.
@@ -86,21 +86,5 @@ namespace GpuTimingSource
 
 	/** @brief The epochs handed on since the last call, in submission order. */
 	std::vector<CapturedEpoch> TakeCapturedEpochs();
-	/** @} */
-
-	/** @name A timestamp trace's (GpuCountersTrace.h)
-	 * @{ */
-
-	/** @brief False without an active render graph. */
-	bool StartTrace();
-	/** @brief Drops the frames not taken. */
-	void StopTrace();
-	bool Tracing();
-
-	/** @brief Whether the kept recordings record timestamps. */
-	bool TraceReady();
-
-	/** @brief The complete frames submitted since StartTrace and handed on since the last call, in order. a_dropped counts the incomplete ones. */
-	std::vector<Frame> TakeTraceFrames(std::uint32_t& a_dropped);
 	/** @} */
 }

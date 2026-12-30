@@ -5,7 +5,6 @@
 
 #	include "Features/RemoteControl/GpuCountersBackend.h"
 
-#	include "RenderGraph/BuildManager.h"
 #	include "RenderGraph/Native/NativeInterop.h"
 #	include "RenderGraph/Native/Native.h"
 
@@ -23,8 +22,8 @@
  * QueueControl::Boundaries the profiler calls the queue only at its frame boundaries, under the queue's lock (RunOnGraphicsQueue).
  *
  * - Each frame is one profiler pass, with its boundary just before Present.
- * - Arming and disarming rebuild the graph: recordings kept across frames are recorded again with their ranges, and none carries a
- *   session's ranges into the next.
+ * - Arming and disarming rebuild every epoch's graph: recordings kept across frames are recorded again with their ranges, and none
+ *   carries a session's ranges into the next. Arming waits for the rebuild of the last disarming.
  * - The first pass begins once every command buffer that can execute in it was recorded while armed.
  * - A capture of several samples arms the profiler again for each.
  * - The profiler measures one nesting level, and names the chip at the first capture. It decodes at the last pass's boundary, so a
@@ -50,9 +49,8 @@ namespace GpuCounters::detail
 		thread_local std::uint64_t t_passRangeBits = 0;
 		thread_local std::uint32_t t_passRangeDepth = 0;
 
-		// Frames to wait after arming for recordings with ranges.
+		// Frames to wait for the graph's rebuild, and after arming for recordings with ranges.
 		constexpr std::uint64_t kArmTimeoutFrames = 600;
-		constexpr std::uint64_t kNoPass = ~std::uint64_t(0);
 
 		MetricRequest FromCapture(const gpu_capture::MetricRequest& a_metric)
 		{
@@ -144,7 +142,7 @@ namespace GpuCounters::detail
 					return false;
 				// The front end writes the CSV.
 				nvperf::SetCsvPath({});
-				armed = false;
+				phaseFrame = frame;
 				return true;
 			}
 
@@ -162,7 +160,7 @@ namespace GpuCounters::detail
 					}
 					return;
 				}
-				if (a_capture && armed && frame >= firstPassFrame) {
+				if (a_capture && armed && dueFrame && frame >= dueFrame) {
 					FrameBoundary();
 					if (!a_capture->passesPerSample || a_capture->passesSubmitted < a_capture->passesPerSample)
 						++a_capture->passesSubmitted;
@@ -181,40 +179,41 @@ namespace GpuCounters::detail
 					Collect(a_capture, *result);
 					if (++a_capture.sample >= a_capture.configuration.samples)
 						return Finished({});
-					// The next sample arms once every command buffer with this one's ranges has executed: one that executes in the next
-					// session crashes the profiler.
-					nextArmFrame = frame + lead;
 				}
-				if (!armed && frame < nextArmFrame)
-					return Step{ .state = CaptureState::Waiting };
 				if (!armed) {
+					if (!dueFrame) {
+						if (rebuild.Done(*host))
+							dueFrame = frame + lead;
+						else if (frame - phaseFrame > kArmTimeoutFrames)
+							return Finished(std::format("the graph did not drop the last sample's ranges within {} frames", kArmTimeoutFrames));
+					}
+					if (!dueFrame || frame < dueFrame)
+						return Step{ .state = CaptureState::Waiting };
 					std::string error;
 					if (!nvperf::ArmCapture(a_capture.sample, error))
 						return Finished(error);
 					armed = true;
 					g_recording.store(true, std::memory_order_release);
 					// Recordings kept across frames have no ranges yet.
-					RenderGraph::Builds::Ask({ .all = true }, "NvPerf profiling");
-					// The first pass waits for the rebuild and for a recorded range, then for the host's frame slots, so that every list recorded
-					// before has executed. Epochs record asynchronously: a fixed wait could measure a frame without ranges, and the profiler gives
-					// up after 8 frames.
-					armGeneration = host->BuildGeneration();
-					armFrame = frame;
-					firstPassFrame = kNoPass;
+					AskRebuild();
 					a_capture.passesSubmitted = 0;
 				}
-				if (firstPassFrame == kNoPass) {
-					if ((frame - armFrame) % 120 == 60)
-						// No graph is built on a loading screen or the main menu.
-						logger::info("[NvPerf] waiting for the graph's recordings with ranges: build generation {} (armed at {}), rebuild {}, {} ranges recorded",
-							host->BuildGeneration(), armGeneration, host->RebuildRequested() ? "requested" : "not requested", nvperf::RangesRecordedSinceArm());
-					if (host->BuildGeneration() > armGeneration && nvperf::RangesRecordedSinceArm() > 0)
-						firstPassFrame = frame + lead;
-					else if (frame - armFrame > kArmTimeoutFrames)
+				// The first pass waits until every epoch was recorded again and a range was recorded, then for the host's frame slots, so that
+				// every list recorded before has executed. Epochs record asynchronously: a fixed wait could measure a frame without ranges, and
+				// the profiler gives up after 8 frames.
+				if (!dueFrame) {
+					const bool rebuilt = rebuild.Done(*host);
+					if (rebuilt && nvperf::RangesRecordedSinceArm() > 0)
+						dueFrame = frame + lead;
+					else if (frame - phaseFrame > kArmTimeoutFrames)
 						return Finished(std::format("no selected range was recorded within {} frames of arming (graph {}rebuilt); check the range names",
-							kArmTimeoutFrames, host->BuildGeneration() > armGeneration ? "" : "not "));
+							kArmTimeoutFrames, rebuilt ? "" : "not "));
+					else if ((frame - phaseFrame) % 120 == 60)
+						// No graph is built on a loading screen or the main menu.
+						logger::info("[NvPerf] waiting for the graph's recordings with ranges: {}rebuilt, {} ranges recorded", rebuilt ? "" : "not ",
+							nvperf::RangesRecordedSinceArm());
 				}
-				if (frame < firstPassFrame)
+				if (!dueFrame || frame < dueFrame)
 					return Step{ .state = CaptureState::Waiting };
 				// For the status only: the profiler sizes the sample at its first pass.
 				if (a_capture.sample == 0)
@@ -266,8 +265,15 @@ namespace GpuCounters::detail
 			{
 				armed = false;
 				g_recording.store(false, std::memory_order_release);
-				// Kept recordings hold this session's ranges, which must not execute in a later one.
-				RenderGraph::Builds::Ask({ .all = true }, "NvPerf profiling");
+				// Kept recordings hold this session's ranges. One that executes in a later session crashes the profiler, so arming waits for this.
+				AskRebuild();
+			}
+
+			void AskRebuild()
+			{
+				rebuild.Ask(*host, "NvPerf profiling");
+				phaseFrame = frame;
+				dueFrame = 0;
 			}
 
 			// The first sample also names the metrics and the chip.
@@ -300,10 +306,11 @@ namespace GpuCounters::detail
 
 			// Render thread.
 			std::uint64_t frame = 0;
-			std::uint64_t firstPassFrame = 0;
-			std::uint64_t armFrame = 0;
-			std::uint64_t armGeneration = 0;  // the host's BuildGeneration at arming
-			std::uint64_t nextArmFrame = 0;
+			WholeRebuild rebuild;
+			std::uint64_t phaseFrame = 0;  // the last AskRebuild, or the capture's start
+			// When every command buffer recorded before the last rebuild has executed: a sample may arm, or the armed one's first pass begins.
+			// 0 while the rebuild is not done.
+			std::uint64_t dueFrame = 0;
 			bool armed = false;
 			bool draining = false;  // a capture ended while the profiler was still armed
 		};

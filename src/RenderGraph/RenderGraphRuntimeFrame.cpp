@@ -119,8 +119,8 @@ namespace
 	}
 
 	/**
-	 * @brief Has the kept recordings time their passes while the profiler, a diagnostic capture or a timestamp trace reads them, and goes back to
-	 * the startup mode once all have been idle a while. A switch only records again. CS_ORG_RECORDING_TIMESTAMPS keeps the profiler from switching.
+	 * @brief Has the kept recordings time their passes while the profiler or a diagnostic capture reads them, and goes back to
+	 * the startup mode once both have been idle a while. A switch only records again. CS_ORG_RECORDING_TIMESTAMPS keeps the profiler from switching.
 	 */
 	template <class State>
 	void FollowProfilerTimestamps(State& a_state)
@@ -129,8 +129,7 @@ namespace
 			return;
 		const bool capture = GpuTimingSource::Capturing();
 		const bool profiler = !a_state.timestampModeForced && globals::profiler && globals::profiler->IsActive();
-		const bool trace = GpuTimingSource::Tracing();
-		const bool wanted = capture || trace || profiler;
+		const bool wanted = capture || profiler;
 		if (!wanted && !a_state.profilerTimestamps)
 			return;
 		constexpr std::uint32_t kIdleFrames = 300;
@@ -139,16 +138,15 @@ namespace
 			if (!a_state.profilerTimestamps) {
 				a_state.profilerTimestamps = true;
 				SetTimestampMode(a_state, org::RecordingTimestampMode::Passes);
-				logger::info("[ORG] {}: the kept recordings record a timestamp per pass", capture ? "a diagnostic capture times epochs" :
-																						  trace   ? "a timestamp trace collects them" :
-																									"the profiler is in use");
+				logger::info("[ORG] {}: the kept recordings record a timestamp per pass",
+					capture ? "a diagnostic capture times epochs" : "the profiler is in use");
 			}
 			return;
 		}
 		if (++a_state.profilerIdleFrames > kIdleFrames) {
 			a_state.profilerTimestamps = false;
 			SetTimestampMode(a_state, a_state.startupTimestampMode);
-			logger::info("[ORG] the profiler, the diagnostic capture and the traces are idle: the kept recordings' timestamps go back to the startup mode");
+			logger::info("[ORG] the profiler and the diagnostic capture are idle: the kept recordings' timestamps go back to the startup mode");
 		}
 	}
 }

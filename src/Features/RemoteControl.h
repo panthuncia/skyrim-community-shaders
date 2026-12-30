@@ -1,7 +1,5 @@
 #pragma once
 
-#include "Utils/FileLane.h"
-
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -18,7 +16,7 @@ namespace GpuCounters
  *
  * Exposes shader tools (feature, inspect, shadercache, capture, nvperf, settings) to AI assistants
  * through the external devbench host (see src/Features/RemoteControl/DevBenchBridge.cpp), accessible
- * via MCP and REST. Also hosts the Nsight Perf capture controls (Features/RemoteControl/NvPerf).
+ * via MCP and REST. Also hosts the Nsight Perf capture controls (Features/RemoteControl/GpuCounters).
  */
 class RemoteControl
 {
@@ -39,7 +37,7 @@ public:
 	/** @brief True when this build was compiled with the devbench bridge. */
 	static bool IsDevBenchBridgeBuilt();
 
-	/** @brief Renders the devbench tab: host status, bound port and the registered tools. */
+	/** @brief Renders the devbench tab: host status and the last request. */
 	void DrawDevBenchPanel();
 
 	/** @brief Renders the Nsight Perf tab: GPU support, the capture's metrics and ranges, recent captures and the viewed result. */
@@ -63,8 +61,6 @@ public:
 	RemoteControl& operator=(RemoteControl&&) = delete;
 
 private:
-	void DrawNvPerfTraces(bool a_counters);
-
 	// The Nsight Perf section's inputs. UI state only: nothing here is saved.
 	struct NvPerfPanel
 	{
@@ -83,14 +79,6 @@ private:
 		};
 		std::vector<RecentCapture> recent;  // newest first
 		std::uint64_t viewedCaptureId = 0;  // 0: the newest
-		// Traces (GpuCountersTrace.h).
-		std::string traceTemplate = "dclf-passes";
-		std::string traceLabel;
-		std::string traceBaseline;              // a saved report's label, empty: none
-		std::vector<std::string> savedReports;  // newest first, as of the last time the baseline list opened
-		Util::FileRead<std::vector<std::string>> savedReportsRead;
-		std::string traceError;
-		int traceRows = 40;
 	} nvperfPanel;
 
 	static constexpr std::size_t kMaxRecentNvPerfCaptures = 8;

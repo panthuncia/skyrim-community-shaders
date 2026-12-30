@@ -14,7 +14,6 @@
 #include "EngineZones.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/GraphicsAPI.h"
-#include "Features/RemoteControl/GpuCountersTrace.h"
 #include "Features/RenderDoc.h"
 #include "Features/Upscaling.h"
 #include "GameExit.h"
@@ -315,7 +314,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 			AdvancedSettingsRenderer::ResetDevelopmentConditionsState();
 			if (errors.empty())
 				Feature::ForEachLoadedFeature("GameLoaded", [](Feature* feature) { feature->GameLoaded(); });
-			GpuCounters::Trace::OnGameLoaded();
 			break;
 		}
 	}

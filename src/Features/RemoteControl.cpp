@@ -4,22 +4,20 @@
 // The plugin's Model Context Protocol tools register into the external devbench host (the
 // devbench SKSE plugin, https://github.com/alandtse/devbench) via DevBenchBridge
 // (src/Features/RemoteControl/DevBenchBridge.cpp), exposed over both MCP and REST. This feature is a read-only
-// panel: it reports whether devbench is present, what was registered, and the port
-// devbench bound, so users can confirm the integration without leaving the game. It also
-// hosts the GPU counter capture controls (Features/RemoteControl/GpuCounters), which the devbench
-// tool communityshaders.nvperf drives too.
+// panel: it reports whether devbench is present and which tool was called last, so users
+// can confirm the integration without leaving the game. It also hosts the GPU counter capture
+// controls (Features/RemoteControl/GpuCounters), which the devbench tool communityshaders.nvperf
+// drives too.
 
 #include "Features/RemoteControl.h"
 
 #include "Features/RemoteControl/DevBenchBridge.h"
 #include "Features/RemoteControl/GpuCounters.h"
-#include "Features/RemoteControl/GpuCountersHost.h"
-#include "Features/RemoteControl/GpuCountersTrace.h"
-#include "Features/RemoteControl/TraceStatistics.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "Menu/AdvancedSettingsRenderer.h"
+#include "Utils/FileLane.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
 #include "Utils/UI.h"
@@ -132,14 +130,6 @@ bool RemoteControl::IsDevBenchBridgeBuilt()
 #endif
 }
 
-/**
- * @brief Renders the devbench integration status panel and tool list.
- *
- * Displays connection status, host build number, bound port, and the set of devbench-exposed tools
- * (feature management, engine inspection, shader cache control, capture, and settings). Shows a
- * warning if the devbench host is not detected or if the build was compiled without the devbench
- * bridge.
- */
 int RemoteControl::GetDevBenchPort()
 {
 	// devbench may bind after the panel first opens, so runtime.json is read again on a coarse interval. QPC, not std::chrono.
@@ -175,21 +165,6 @@ void RemoteControl::DrawDevBenchPanel()
 	auto* dvb = DevBenchAPI::GetDevBenchInterface001();
 	if (dvb) {
 		ImGui::TextColored(theme.SuccessColor, T("feature.remote_control.devbench.host_present", "devbench host present (build %u)"), dvb->GetBuildNumber());
-
-		const int port = GetDevBenchPort();
-		if (port > 0) {
-			const std::string endpoint = std::format("http://127.0.0.1:{}", port);
-			ImGui::AlignTextToFramePadding();
-			ImGui::Text(T("feature.remote_control.devbench.rest_endpoint", "REST endpoint: %s"), endpoint.c_str());
-			ImGui::SameLine();
-			if (Util::Button(T("feature.remote_control.devbench.copy_endpoint", "Copy")))
-				ImGui::SetClipboardText(endpoint.c_str());
-			ImGui::TextDisabled("%s", T("feature.remote_control.devbench.mcp_hint", "MCP clients connect through devbench's own bridge executable, which forwards to this endpoint."));
-		} else {
-			ImGui::TextDisabled(
-				T("feature.remote_control.devbench.port_unknown", "Port unknown — devbench writes it to %s once it binds."),
-				kRuntimeJsonPath);
-		}
 		if (const auto request = DevBenchBridge::GetLastRequest())
 			ImGui::Text(T("feature.remote_control.devbench.last_request", "Last request: %s, %s"), request->tool.c_str(), Util::FormatTimeAgo(request->time).c_str());
 		else
@@ -204,17 +179,6 @@ void RemoteControl::DrawDevBenchPanel()
 	if (Util::Button(T("menu.advanced.development_conditions", "Development Conditions")))
 		AdvancedSettingsRenderer::RunDevelopmentConditions();
 	Util::AddTooltip(AdvancedSettingsRenderer::GetDevelopmentConditionsTooltip());
-
-	ImGui::Separator();
-	ImGui::TextUnformatted(T("feature.remote_control.devbench.tools_header", "Main tools exposed through devbench:"));
-	ImGui::BulletText("%s", T("feature.remote_control.devbench.tool_feature", "communityshaders.feature — list / get / set / reset / toggle features"));
-	ImGui::BulletText("%s", T("feature.remote_control.devbench.tool_inspect", "communityshaders.inspect — engine state and shader-cache status"));
-	ImGui::BulletText("%s", T("feature.remote_control.devbench.tool_shadercache", "communityshaders.shadercache — clear / delete the compiled cache"));
-	ImGui::BulletText("%s", T("feature.remote_control.devbench.tool_capture", "communityshaders.capture — RenderDoc / screenshot capture"));
-	ImGui::BulletText("%s", T("feature.remote_control.nvperf.tool_bullet", "communityshaders.nvperf — Nsight Perf GPU counters per render pass"));
-	ImGui::BulletText("%s", T("feature.remote_control.devbench.tool_settings", "communityshaders.settings — save / load / reset the global config"));
-	ImGui::TextDisabled("%s",
-		T("feature.remote_control.devbench.console_note", "Note: the console tool is provided by devbench itself, not this plugin."));
 #else
 	ImGui::TextColored(theme.Warning, "%s",
 		T("feature.remote_control.devbench.bridge_disabled",
@@ -333,22 +297,16 @@ void RemoteControl::DrawNvPerfPanel()
 	GpuCounters::Probe();
 	const auto device = GpuCounters::GetDeviceInfo();
 	if (!device.built) {
-		ImGui::TextColored(theme.Warning, T(TKEY("not_built"), "This build was compiled without Nsight Perf: %s."), GpuCounters::Host::BuildHint());
+		ImGui::TextColored(theme.Warning, "%s", T(TKEY("not_in_release"), "GPU counters are not in Release builds."));
 		return;
 	}
 	if (!device.gpuSupported) {
 		ImGui::TextColored(theme.Warning, T(TKEY("unavailable"), "GPU counters are unavailable: %s"), device.error.c_str());
 		ImGui::TextDisabled(T(TKEY("library_path"), "Library: %s"), Util::PathHelpers::ToUtf8(device.libraryPath).c_str());
-		DrawNvPerfTraces(false);
 		return;
 	}
 	ImGui::TextColored(theme.SuccessColor, T(TKEY("device"), "%s (chip %s)"), device.deviceName.c_str(), device.chipName.c_str());
 	ImGui::TextDisabled(T(TKEY("backend"), "Backend: %s"), device.backend.c_str());
-
-	DrawNvPerfTraces(true);
-	if (!ImGui::TreeNode(T(TKEY("manual"), "Single capture")))
-		return;
-	const SKSE::stl::scope_exit treePop([]() noexcept { ImGui::TreePop(); });
 
 	const auto defaults = GpuCounters::DefaultMetrics();
 	if (panel.defaultMetricEnabled.size() != defaults.size())
@@ -458,247 +416,6 @@ void RemoteControl::DrawNvPerfPanel()
 	ImGui::SameLine();
 	if (ImGui::SmallButton(T(TKEY("copy_path"), "Copy path")))
 		ImGui::SetClipboardText(Util::PathHelpers::ToUtf8(result->csvPath).c_str());
-}
-
-/**
- * @brief The trace controls (GpuCountersTrace.h): a template, a label and an optional baseline report; the running trace's
- * progress; the latest report's groups, rows and warnings. Without a_counters only the traces that need no profiler are offered.
- */
-void RemoteControl::DrawNvPerfTraces(bool a_counters)
-{
-	const auto& theme = Menu::GetSingleton()->GetTheme().StatusPalette;
-	auto& panel = nvperfPanel;
-	if (!ImGui::TreeNodeEx(T(TKEY("traces"), "Traces"), ImGuiTreeNodeFlags_DefaultOpen))
-		return;
-	const SKSE::stl::scope_exit treePop([]() noexcept { ImGui::TreePop(); });
-
-	auto templates = GpuCounters::Trace::Templates();
-	if (!a_counters)
-		std::erase_if(templates, [](const auto& t) { return t.timingSource != GpuCounters::Trace::TimingSource::Timestamps; });
-	const GpuCounters::Trace::Template* selected = nullptr;
-	for (const auto& t : templates)
-		if (t.name == panel.traceTemplate)
-			selected = &t;
-	if (!selected && !templates.empty()) {
-		selected = &templates.front();
-		panel.traceTemplate = selected->name;
-	}
-	if (ImGui::BeginCombo(T(TKEY("trace_template"), "Template"), panel.traceTemplate.c_str())) {
-		for (const auto& t : templates) {
-			const std::string label = t.source.empty() ? t.name : std::format("{} ({})", t.name, t.source.filename().string());
-			if (Util::Selectable(label.c_str(), t.name == panel.traceTemplate))
-				panel.traceTemplate = t.name;
-			if (!t.description.empty())
-				if (auto _tt = Util::HoverTooltipWrapper())
-					ImGui::TextUnformatted(t.description.c_str());
-		}
-		ImGui::EndCombo();
-	}
-	ImGui::SameLine();
-	if (ImGui::SmallButton(T(TKEY("trace_reload"), "Reload")))
-		panel.traceError = GpuCounters::Trace::ReloadTemplates();
-	if (auto _tt = Util::HoverTooltipWrapper())
-		ImGui::Text(T(TKEY("trace_reload_tooltip"), "Reads the *.json templates in %s again."), GpuCounters::Trace::TemplateDirectory().string().c_str());
-	if (selected) {
-		ImGui::TextWrapped("%s", selected->description.c_str());
-		if (selected->timingSource == GpuCounters::Trace::TimingSource::Timestamps) {
-			ImGui::TextDisabled(T(TKEY("trace_shape_timestamps"), "Pass timestamps: every frame a sample after %u settling frames, %u-%u samples, +/-%.1f%% at %.0f%% confidence, %zu range filters"),
-				selected->settlingFrames, selected->minSamples, selected->maxSamples, 100.0 * selected->relativeHalfWidth, 100.0 * selected->confidence,
-				selected->ranges.size());
-		} else {
-			const std::size_t captures = selected->metricGroups.size() * selected->repeats;
-			ImGui::TextDisabled(T(TKEY("trace_shape"), "%zu captures (%zu metric groups x %u repeats), %u samples each, %zu range filters"), captures,
-				selected->metricGroups.size(), selected->repeats, selected->samples, selected->ranges.size());
-			if (selected->maxRepeats > selected->repeats)
-				ImGui::TextDisabled(T(TKEY("trace_shape_convergence"), "More rounds, up to %u, until every row's time is within +/-%.1f%% at %.0f%% confidence"),
-					selected->maxRepeats, 100.0 * selected->relativeHalfWidth, 100.0 * selected->confidence);
-		}
-	}
-	ImGui::InputTextWithHint(T(TKEY("trace_label"), "Label"), panel.traceTemplate.c_str(), &panel.traceLabel);
-	if (auto _tt = Util::HoverTooltipWrapper())
-		ImGui::Text(T(TKEY("trace_label_tooltip"), "The report's name in %s (e.g. dclf-on, dclf-off)."), GpuCounters::Trace::ReportDirectory().string().c_str());
-	if (auto reports = panel.savedReportsRead.Take())
-		panel.savedReports = std::move(*reports);
-	const char* none = T(TKEY("trace_no_baseline"), "(none)");
-	if (ImGui::BeginCombo(T(TKEY("trace_baseline"), "Compare with"), panel.traceBaseline.empty() ? none : panel.traceBaseline.c_str())) {
-		if (ImGui::IsWindowAppearing())
-			panel.savedReportsRead.Start(Util::MenuFiles(), GpuCounters::Trace::SavedReports);
-		if (Util::Selectable(none, panel.traceBaseline.empty()))
-			panel.traceBaseline.clear();
-		for (const auto& label : panel.savedReports)
-			if (Util::Selectable(label.c_str(), label == panel.traceBaseline))
-				panel.traceBaseline = label;
-		ImGui::EndCombo();
-	}
-
-	const auto status = GpuCounters::Trace::GetStatus();
-	if (status.state == GpuCounters::Trace::State::Running) {
-		if (Util::Button(T(TKEY("trace_cancel"), "Cancel trace")))
-			GpuCounters::Trace::Cancel();
-		ImGui::SameLine();
-		if (status.captures)
-			ImGui::TextColored(theme.InfoColor, T(TKEY("trace_running"), "Trace '%s': capture %u of %u (%s)"), status.label.c_str(), status.capture, status.captures,
-				status.phase.c_str());
-		else
-			ImGui::TextColored(theme.InfoColor, T(TKEY("trace_running_timestamps"), "Trace '%s': %s"), status.label.c_str(), status.phase.c_str());
-		// Convergence, as of the trace's last check: samples, rows and groups converged, the one furthest from its target.
-		if (status.convergence) {
-			const float progress = status.series ? static_cast<float>(status.converged) / static_cast<float>(status.series) : 0.0f;
-			const std::string overlay = std::format("{} / {}", status.converged, status.series);
-			ImGui::ProgressBar(progress, ImVec2(ImGui::GetFontSize() * 10.0f, 0.0f), overlay.c_str());
-			ImGui::SameLine();
-			if (status.maxSamples)
-				ImGui::Text(T(TKEY("trace_convergence_samples"), "%u samples (%u-%u)"), status.samples, status.minSamples, status.maxSamples);
-			else
-				ImGui::Text(T(TKEY("trace_convergence_samples_min"), "%u samples (at least %u)"), status.samples, status.minSamples);
-			if (!status.worst.empty())
-				ImGui::TextDisabled(T(TKEY("trace_convergence_worst"), "Furthest: %s at +/-%.1f%% (target %.1f%%)"), status.worst.c_str(),
-					100.0 * status.worstRelativeHalfWidth, 100.0 * status.targetRelativeHalfWidth);
-		}
-	} else if (Util::Button(T(TKEY("trace_run"), "Run trace"))) {
-		panel.traceError.clear();
-		GpuCounters::Trace::Start(panel.traceTemplate, panel.traceLabel, panel.traceBaseline, panel.traceError);
-	}
-	if (!panel.traceError.empty())
-		ImGui::TextColored(theme.Error, "%s", panel.traceError.c_str());
-
-	const auto report = GpuCounters::Trace::Latest();
-	if (!report)
-		return;
-	ImGui::Separator();
-	if (report->success && report->timingSource == GpuCounters::Trace::TimingSource::Timestamps)
-		ImGui::TextColored(theme.SuccessColor, T(TKEY("trace_result_timestamps"), "Trace '%s' (%s, timestamps): %u frames, total %.1f us"), report->label.c_str(),
-			report->templateName.c_str(), report->samples, report->totalUs);
-	else if (report->success)
-		ImGui::TextColored(theme.SuccessColor, T(TKEY("trace_result"), "Trace '%s' (%s): %u captures, %u samples, total %.1f us"), report->label.c_str(),
-			report->templateName.c_str(), report->captures, report->samples, report->totalUs);
-	else
-		ImGui::TextColored(theme.Error, T(TKEY("trace_failed"), "Trace '%s' failed: %s"), report->label.c_str(), report->error.c_str());
-	if (report->success && report->confidence > 0.0) {
-		if (report->converged)
-			ImGui::TextColored(theme.SuccessColor, T(TKEY("trace_converged"), "Converged: every mean within +/-%.1f%% at %.0f%% confidence"),
-				100.0 * report->relativeHalfWidth, 100.0 * report->confidence);
-		else
-			ImGui::TextColored(theme.Warning, T(TKEY("trace_not_converged"), "Not converged to +/-%.1f%% at %.0f%% confidence (see the conv column)"),
-				100.0 * report->relativeHalfWidth, 100.0 * report->confidence);
-	}
-	for (const auto& warning : report->warnings)
-		ImGui::TextColored(theme.Warning, "%s", warning.c_str());
-	const auto* baseline = report->baseline.get();
-	// A delta's colour: worse or better only when the means differ by more than their intervals combined.
-	const auto deltaColor = [&](double a_delta, const GpuCounters::Trace::SeriesStats& a_stats, const GpuCounters::Trace::SeriesStats* a_base) {
-		const bool significant = a_base && GpuCounters::Trace::Statistics::Significant(a_stats.meanUs, a_stats.ciUs, a_base->meanUs, a_base->ciUs);
-		if (!significant && a_base && std::isfinite(a_stats.ciUs))
-			return ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
-		return a_delta > 0.0 ? theme.Warning : theme.SuccessColor;
-	};
-	const auto ciText = [](const GpuCounters::Trace::SeriesStats& a_stats) { return std::isfinite(a_stats.ciUs) ? std::format("{:.2f}", a_stats.ciUs) : std::string("-"); };
-	if (baseline)
-		ImGui::TextDisabled(T(TKEY("trace_compared"), "Compared with '%s': total %.1f us (%+.1f)"), baseline->label.c_str(), baseline->totalUs,
-			report->totalUs - baseline->totalUs);
-
-	const ImGuiTableFlags flags = ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable;
-	const float groupsHeight = std::min(ImGui::GetTextLineHeightWithSpacing() * (static_cast<float>(report->groups.size()) + 2.0f), 260.0f);
-	if (!report->groups.empty() && ImGui::BeginTable("##NvPerfTraceGroups", baseline ? 6 : 4, flags, ImVec2(0.0f, groupsHeight))) {
-		ImGui::TableSetupColumn(T(TKEY("trace_group"), "Group"), ImGuiTableColumnFlags_WidthFixed, 200.0f);
-		ImGui::TableSetupColumn(T(TKEY("trace_time"), "GPU time (us)"), ImGuiTableColumnFlags_WidthFixed);
-		ImGui::TableSetupColumn(T(TKEY("trace_ci"), "+/- (us)"), ImGuiTableColumnFlags_WidthFixed);
-		ImGui::TableSetupColumn(T(TKEY("trace_converged_column"), "Conv"), ImGuiTableColumnFlags_WidthFixed);
-		if (baseline) {
-			ImGui::TableSetupColumn(T(TKEY("trace_baseline_time"), "Baseline (us)"), ImGuiTableColumnFlags_WidthFixed);
-			ImGui::TableSetupColumn(T(TKEY("trace_delta"), "Delta (us)"), ImGuiTableColumnFlags_WidthFixed);
-		}
-		ImGui::TableHeadersRow();
-		for (const auto& group : report->groups) {
-			ImGui::TableNextRow();
-			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(group.name.c_str());
-			ImGui::TableNextColumn();
-			ImGui::Text("%.1f", group.timeUs);
-			ImGui::TableNextColumn();
-			ImGui::TextDisabled("%s", ciText(group.stats).c_str());
-			if (auto _tt = Util::HoverTooltipWrapper())
-				ImGui::Text(T(TKEY("trace_stats_tooltip"), "mean %.2f us, median %.2f, p05-p95 %.2f-%.2f, n_eff %.0f, %u MAD flags"), group.stats.meanUs, group.stats.medianUs,
-					group.stats.p05Us, group.stats.p95Us, group.stats.effectiveSamples, group.stats.madOutliers);
-			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(group.stats.converged ? T(TKEY("trace_yes"), "yes") : T(TKEY("trace_no"), "no"));
-			if (baseline) {
-				const auto found = std::ranges::find_if(baseline->groups, [&](const auto& g) { return g.name == group.name; });
-				const double base = found == baseline->groups.end() ? 0.0 : found->timeUs;
-				ImGui::TableNextColumn();
-				ImGui::Text("%.1f", base);
-				ImGui::TableNextColumn();
-				ImGui::TextColored(deltaColor(group.timeUs - base, group.stats, found == baseline->groups.end() ? nullptr : &found->stats), "%+.1f", group.timeUs - base);
-			}
-		}
-		ImGui::EndTable();
-	}
-
-	ImGui::SliderInt(T(TKEY("trace_rows"), "Rows shown"), &panel.traceRows, 5, 400);
-	const int fixedColumns = baseline ? 9 : 8;
-	const int columns = fixedColumns + static_cast<int>(report->metricLabels.size());
-	const auto shown = std::min<std::size_t>(report->rows.size(), static_cast<std::size_t>(panel.traceRows));
-	const float rowsHeight = std::min(ImGui::GetTextLineHeightWithSpacing() * (static_cast<float>(shown) + 2.0f), 420.0f);
-	if (ImGui::BeginTable("##NvPerfTraceRows", columns, flags, ImVec2(0.0f, rowsHeight))) {
-		ImGui::TableSetupScrollFreeze(1, 1);
-		ImGui::TableSetupColumn(T(TKEY("column_range"), "Range"), ImGuiTableColumnFlags_WidthFixed, 280.0f);
-		ImGui::TableSetupColumn(T(TKEY("trace_group"), "Group"), ImGuiTableColumnFlags_WidthFixed, 110.0f);
-		ImGui::TableSetupColumn(T(TKEY("trace_time"), "GPU time (us)"), ImGuiTableColumnFlags_WidthFixed);
-		ImGui::TableSetupColumn(T(TKEY("trace_ci"), "+/- (us)"), ImGuiTableColumnFlags_WidthFixed);
-		ImGui::TableSetupColumn(T(TKEY("trace_percentiles"), "p05-p95"), ImGuiTableColumnFlags_WidthFixed);
-		ImGui::TableSetupColumn(T(TKEY("trace_spread"), "Min-max"), ImGuiTableColumnFlags_WidthFixed);
-		ImGui::TableSetupColumn(T(TKEY("trace_effective"), "n_eff"), ImGuiTableColumnFlags_WidthFixed);
-		ImGui::TableSetupColumn(T(TKEY("trace_converged_column"), "Conv"), ImGuiTableColumnFlags_WidthFixed);
-		if (baseline)
-			ImGui::TableSetupColumn(T(TKEY("trace_delta"), "Delta (us)"), ImGuiTableColumnFlags_WidthFixed);
-		for (const auto& label : report->metricLabels)
-			ImGui::TableSetupColumn(label.c_str(), ImGuiTableColumnFlags_WidthFixed);
-		ImGui::TableHeadersRow();
-		for (std::size_t i = 0; i < shown; ++i) {
-			const auto& row = report->rows[i];
-			ImGui::TableNextRow();
-			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(row.name.c_str());
-			if (auto _tt = Util::HoverTooltipWrapper())
-				ImGui::Text(T(TKEY("trace_row_tooltip_stats"), "%s%s%s: %.3g per frame, in %u samples; mean %.2f us, median %.2f, %u MAD flags"), row.name.c_str(),
-					row.queue.empty() ? "" : ", queue ", row.queue.c_str(), row.occurrencesPerFrame, row.samples, row.stats.meanUs, row.stats.medianUs, row.stats.madOutliers);
-			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(row.group.c_str());
-			ImGui::TableNextColumn();
-			ImGui::Text("%.1f", row.timeUs);
-			ImGui::TableNextColumn();
-			ImGui::TextDisabled("%s", ciText(row.stats).c_str());
-			ImGui::TableNextColumn();
-			ImGui::TextDisabled("%.1f-%.1f", row.stats.p05Us, row.stats.p95Us);
-			ImGui::TableNextColumn();
-			ImGui::TextDisabled("%.1f-%.1f", row.timeMinUs, row.timeMaxUs);
-			ImGui::TableNextColumn();
-			ImGui::TextDisabled("%.0f", row.stats.effectiveSamples);
-			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(row.stats.converged ? T(TKEY("trace_yes"), "yes") : T(TKEY("trace_no"), "no"));
-			if (baseline) {
-				const auto found = std::ranges::find_if(baseline->rows, [&](const auto& r) { return r.name == row.name; });
-				const double base = found == baseline->rows.end() ? 0.0 : found->timeUs;
-				ImGui::TableNextColumn();
-				ImGui::TextColored(deltaColor(row.timeUs - base, row.stats, found == baseline->rows.end() ? nullptr : &found->stats), "%+.1f", row.timeUs - base);
-			}
-			for (const auto& label : report->metricLabels) {
-				ImGui::TableNextColumn();
-				const auto found = row.metrics.find(label);
-				if (found == row.metrics.end() || std::isnan(found->second))
-					ImGui::TextDisabled("-");
-				else
-					ImGui::Text("%.4g", found->second);
-			}
-		}
-		ImGui::EndTable();
-	}
-	if (!report->textPath.empty()) {
-		ImGui::TextDisabled(T(TKEY("trace_report_path"), "Report: %s"), Util::PathHelpers::ToUtf8(report->textPath).c_str());
-		ImGui::SameLine();
-	}
-	if (ImGui::SmallButton(T(TKEY("trace_copy_report"), "Copy report")))
-		ImGui::SetClipboardText(GpuCounters::Trace::FormatReport(*report).c_str());
 }
 
 #undef I18N_KEY_PREFIX
