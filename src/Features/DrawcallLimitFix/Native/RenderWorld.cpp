@@ -24,8 +24,6 @@ namespace RenderGraph::Engine::Native
 {
 	namespace
 	{
-		using Access::Global;
-
 		/** @brief The pre-resolve (SE 99938, AE 106583) for the main accumulator with render flags a_flags. */
 		void PreResolve(std::uint32_t a_flags)
 		{
@@ -49,7 +47,7 @@ namespace RenderGraph::Engine::Native
 		}
 
 		/** @brief The post-resolve (SE 99939, AE 106584) for the main accumulator with render flags a_flags. */
-		void PostResolve(RE::BSShaderAccumulator* a_accumulator, std::uint32_t a_flags, bool a_firstPerson)
+		void PostResolve(std::uint32_t a_flags, bool a_firstPerson)
 		{
 			const WorldPass::ShiftWindow window;
 			// Under water, the blended draw comes before the water.
@@ -63,7 +61,7 @@ namespace RenderGraph::Engine::Native
 			Access::MustTake(Skeleton::CopyMain(), "the post-resolve's copy of kMAIN");
 			const bool blend = WorldPass::WaterBlendRuns(a_flags);
 			WorldPass::SetRawWater(blend);
-			DCLF::Features::Water::NativeSurfaceBatch(a_accumulator);
+			DCLF::Features::Water::NativeSurfaceBatch(Scene::Current().wadingBatch);
 			if (blend)
 				ImageSpace::NativeWaterBlend();
 			globals::features::viewAtmosphere.CompositeAfterWater();
@@ -87,13 +85,12 @@ namespace RenderGraph::Engine::Native
 		ZoneScopedN("CS.Native.RenderWorld");
 		globals::state->BeginPerfEvent("World");
 		const WorldPass::RenderWorldScope worldPass;
-		auto* const accumulator = Global<RE::BSShaderAccumulator*>(528064, 415009);
 		// Not written: the render mode (411475, 7 for the world), read only by the engine's RenderSSAO and effect shader setup, which
 		// do not run, and the reflections' camera (415299), which Main::RenderScene already set to this camera.
 		// Sun::UpdateOcclusionQueries is not called: the game side takes the sun query's answer in its capture (Sky's SunQuery.cpp).
 		PreResolve((a_firstPerson ? 0x10u : 0u) | 0x41u);
 		ImageSpace::RenderWorldImageSpace();
-		PostResolve(accumulator, (Scene::Current().postResolveFlag ? 1u : 0u) | 0x40u, Scene::Current().firstPerson);
+		PostResolve((Scene::Current().postResolveFlag ? 1u : 0u) | 0x40u, Scene::Current().firstPerson);
 		// The shadow state the resolve functions leave is not written, since no engine code after reads it (the post chain sets every target).
 		// ClearItemsList and RenderFirstPersonView_End are not called: nothing registers into the main accumulator, so its lists are empty.
 		// Sun::SubmitOcclusionQuery(1, ...), tagged with the snapshot it is drawn for.
