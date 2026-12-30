@@ -22,13 +22,11 @@
 #include "SceneRenderer/Api/ObjectContributors.h"
 #include "SceneRenderer/Api/Passes.h"
 #include "SceneRenderer/Api/Payload.h"
-#include "SceneRenderer/Api/PrimaryView.h"
 #include "SceneRenderer/Api/Reports.h"
 #include "SceneRenderer/Api/RootStates.h"
 #include "SceneRenderer/Api/SceneResources.h"
 #include "SceneRenderer/Api/Settings.h"
 #include "SceneRenderer/Api/ShadingFields.h"
-#include "SceneRenderer/Api/ShadowEpochs.h"
 #include "SceneRenderer/Api/ShadowViews.h"
 #include "SceneRenderer/Api/SunVolume.h"
 #include "SceneRenderer/Api/TableFamilies.h"
@@ -112,8 +110,6 @@ namespace SceneRenderer::Api
 		virtual void RegisterMainCullInput(const MainCullInputContribution& a_input) = 0;
 		virtual void RegisterCullBinding(const CullBinding& a_binding) = 0;
 		virtual void RegisterDepthPyramid(const DepthPyramidContribution& a_pyramid) = 0;
-		virtual void RegisterPrimaryView(const PrimaryViewContribution& a_view) = 0;
-		virtual void RegisterShadowEpochs(const ShadowEpochsContribution& a_epochs) = 0;
 		/** @brief The states' table family must be registered first. */
 		virtual void RegisterRootStates(const RootStatesContribution& a_states) = 0;
 		virtual void RegisterMaterialContributor(const MaterialContributor& a_contributor) = 0;

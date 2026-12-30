@@ -19,7 +19,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/Extensions/ShadowEpochs.h"
 #include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
@@ -310,8 +309,7 @@ namespace DCLF::Features::Shadows::Native
 		auto& views = ShadowViews::Get();
 		views.AdoptList(*set->boards.views);
 		views.SetViewCapacity(IndirectDraws::Get().ShadowViewCapacity());
-		if (const auto* epochs = Extensions::ShadowEpochs())
-			epochs->beforeViewCoverage();
+		IndirectDraws::Get().DecideShadowCoverage();
 		views.CoverAdopted();
 	}
 

@@ -93,9 +93,8 @@ contract's header documents its thread and lifetime.
 | `DrawFamilies.h`                                                   | an instanced draw family (tree LOD, grass), or the shader programs of a material port                                          |
 | `MainRanges.h`, `DeferredRanges.h`                                 | an ordered range after the opaque draws (decals), or objects that a CS stage draws later (water)                               |
 | `Views.h`, `ViewCommon.h`                                          | a view of the scene ([below](#the-view-contract))                                                                              |
-| `ShadowViews.h`, `ShadowEpochs.h`, `SunVolume.h`, `LightVolumes.h` | shadow views and light volumes ([below](#the-shadow-view-contract))                                                            |
+| `ShadowViews.h`, `SunVolume.h`, `LightVolumes.h`                   | shadow views and light volumes ([below](#the-shadow-view-contract))                                                            |
 | `CullInputs.h`, `DepthPyramid.h`, `RootStates.h`                   | the inputs of the main cull: portal programs, the depth pyramid, fade states. One producer each                                |
-| `PrimaryView.h`                                                    | the handlers at the main pass's points                                                                                         |
 | `LatePoses.h`                                                      | a scene graph whose parts a plugin hides between the shadow maps and the later views                                           |
 | `Settings.h`, `Reports.h`                                          | switches, and lines in the periodic report                                                                                     |
 

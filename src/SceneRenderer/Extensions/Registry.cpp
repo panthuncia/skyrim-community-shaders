@@ -18,12 +18,10 @@
 #include "SceneRenderer/Extensions/NodeCaptures.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/PaletteRows.h"
-#include "SceneRenderer/Extensions/PrimaryView.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/Refuse.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/ShadingFields.h"
-#include "SceneRenderer/Extensions/ShadowEpochs.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/SunVolume.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
@@ -106,10 +104,6 @@ namespace SceneRenderer::Extensions
 			Api::MainCullInputContribution mainCullInput{};
 			std::array<Api::CullBinding, kCullBindingSlots> cullBindings{};
 			Api::DepthPyramidContribution depthPyramid{};
-			Api::PrimaryViewContribution primaryView{};
-			std::string primaryViewFeature;
-			Api::ShadowEpochsContribution shadowEpochs{};
-			std::string shadowEpochsFeature;
 			Api::RootStatesContribution rootStates{};
 			// By palette rows class minus 1.
 			std::array<Api::PaletteRowsContribution, Api::kPaletteRowsClasses> paletteRows{};
@@ -843,26 +837,6 @@ namespace SceneRenderer::Extensions
 				lists.depthPyramid = a_pyramid;
 			}
 
-			void RegisterPrimaryView(const Api::PrimaryViewContribution& a_view) override
-			{
-				if (!a_view.beforeOpaque || !a_view.afterOpaque)
-					Refuse("{} registered an incomplete primary view", feature);
-				if (lists.primaryView.beforeOpaque)
-					Refuse("{} contributes a primary view, which {} has", feature, lists.primaryViewFeature);
-				lists.primaryView = a_view;
-				lists.primaryViewFeature = std::string(feature);
-			}
-
-			void RegisterShadowEpochs(const Api::ShadowEpochsContribution& a_epochs) override
-			{
-				if (!a_epochs.beforeViewCoverage || !a_epochs.beforeShadowMaps || !a_epochs.afterShadowMaps || !a_epochs.occlusionReady)
-					Refuse("{} registered incomplete shadow epochs", feature);
-				if (lists.shadowEpochs.afterShadowMaps)
-					Refuse("{} contributes the shadow epochs, which {} has", feature, lists.shadowEpochsFeature);
-				lists.shadowEpochs = a_epochs;
-				lists.shadowEpochsFeature = std::string(feature);
-			}
-
 			void RegisterRootStates(const Api::RootStatesContribution& a_states) override
 			{
 				// Its table family must be registered first, because its objects' references are the roots Core reads.
@@ -1151,8 +1125,6 @@ namespace SceneRenderer::Extensions
 	const Api::VertexStreamContribution* VertexStream() { return OrNull(Registered().vertexStream, Registered().vertexStream.entryClass != Api::EntryClass::Count); }
 	const Api::MainCullInputContribution* MainCullInput() { return OrNull(Registered().mainCullInput, !Registered().mainCullInput.name.empty()); }
 	const Api::DepthPyramidContribution* DepthPyramidOf() { return OrNull(Registered().depthPyramid, Registered().depthPyramid.setup); }
-	const Api::PrimaryViewContribution* PrimaryView() { return OrNull(Registered().primaryView, Registered().primaryView.beforeOpaque); }
-	const Api::ShadowEpochsContribution* ShadowEpochs() { return OrNull(Registered().shadowEpochs, Registered().shadowEpochs.afterShadowMaps); }
 	const Api::RootStatesContribution* RootStates() { return OrNull(Registered().rootStates, !Registered().rootStates.name.empty()); }
 	const Api::CullBinding* CullBindingOf(Api::CullBindingSlot a_slot)
 	{
