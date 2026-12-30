@@ -37,6 +37,7 @@
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
 #include <Render/BindingTable.h>
+#include <Render/DescriptorHeap.h>
 #include <Render/RenderGraph/RenderGraph.h>
 #include <Render/Runtime/DescriptorServiceAccess.h>
 #include <Render/Runtime/IDescriptorService.h>
@@ -214,7 +215,7 @@ namespace DCLF
 			// Superseded views, oldest first, covering [logEnd - log.size(), logEnd).
 			std::deque<ID3D11ShaderResourceView*> log;
 			std::uint64_t logEnd = 0;
-			// The views whose import had no room, oldest first. Each import let go of gives one another try.
+			// The views whose import had no room, oldest first. Each import let go of and each freed descriptor slot gives one another try.
 			std::deque<ID3D11ShaderResourceView*> noRoom;
 			std::atomic<std::uint64_t> letGo{ 0 };  // imports let go of so far
 			std::weak_ptr<Importer> importer;
@@ -241,11 +242,7 @@ namespace DCLF
 				{
 					std::scoped_lock lock(owner->mutex);
 					owner->letGo.fetch_add(1, std::memory_order_relaxed);
-					while (waiters.empty() && !owner->noRoom.empty()) {
-						auto* key = owner->noRoom.front();
-						owner->noRoom.pop_front();
-						waiters = Reopen(*owner, key);
-					}
+					waiters = ReopenForRoom(*owner);
 				}
 				if (const auto to = owner->importer.lock())
 					Requeue(*to, std::move(waiters));
@@ -349,6 +346,7 @@ namespace DCLF
 			// Requests from before a context was published. Only the drain touches them.
 			std::vector<Work> parked;
 			org::async::PublishedValue<const Published> published;
+			std::atomic<std::uint32_t> slotsFreed{ 0 };  // descriptor slots that an import waited for and the next drain tries again with
 			std::atomic<std::uint32_t> requestsPending{ 0 };
 			std::atomic<std::uint64_t> requestsAnswered{ 0 };
 			// Requests not answered yet, for DescribeWaiting. An entry goes before its request lets go of the view.
@@ -394,7 +392,7 @@ namespace DCLF
 			Ready,
 			Pending,
 			Failed,        // and tried again when its texture loads or its file is given up (NoteViewChanged)
-			FailedNoRoom,  // and tried again when another import lets go (RoomNote)
+			FailedNoRoom,  // and tried again when another import lets go (RoomNote) or a descriptor slot is freed (WakeOnFreedSlot)
 			GivenUp
 		};
 		// Any thread that resolves imports inline, so these two are swapped atomically.
@@ -591,6 +589,35 @@ namespace DCLF
 			a_registry.entries.erase(found);
 			LogChanged(a_registry, a_key);
 			return waiters;
+		}
+
+		/** @brief Reopens the views without room, oldest first, up to one that somebody waits for. Returns its requests, for Requeue. Under the registry lock. */
+		static std::vector<Work> ReopenForRoom(Registry& a_registry)
+		{
+			std::vector<Work> waiters;
+			while (waiters.empty() && !a_registry.noRoom.empty()) {
+				auto* key = a_registry.noRoom.front();
+				a_registry.noRoom.pop_front();
+				waiters = Reopen(a_registry, key);
+			}
+			return waiters;
+		}
+
+		/**
+		 * @brief After an import found the descriptor heap full: the next slot that anything frees gives a view without room another try. The heap
+		 * calls from any thread, under any lock, so the lane does it. Outside the registry lock.
+		 */
+		static void WakeOnFreedSlot(const Registry& a_registry, org::runtime::IDescriptorService& a_service)
+		{
+			const auto wake = [weak = a_registry.importer] {
+				if (const auto to = weak.lock()) {
+					to->slotsFreed.fetch_add(1, std::memory_order_release);
+					to->Notify();
+				}
+			};
+			// Freed since the import failed.
+			if (!a_service.WakeWhenSlotFreed(wake))
+				wake();
 		}
 
 		/** @brief Outside the registry lock. */
@@ -1140,11 +1167,13 @@ namespace DCLF
 			const std::shared_ptr<Entry>& a_entry, std::uint32_t a_sourceTag)
 		{
 			const auto letGo = a_registry.letGo.load(std::memory_order_acquire);
+			bool heapFull = false, waitsForRoom = false;
 			ImportFailure failure = ImportFailure::Import;
 			try {
 				failure = Import(*a_entry, a_context, a_sourceTag);
 			} catch (const std::exception& e) {
 				// A full descriptor heap, or no memory. Both come back as other imports go.
+				heapFull = dynamic_cast<const org::DescriptorHeapFull*>(&e) != nullptr;
 				a_entry->retry = ImportRetry::Room;
 				failure = FailImport(*a_entry, ImportFailure::Import, std::format("importing it failed: {}", e.what()));
 			}
@@ -1171,8 +1200,10 @@ namespace DCLF
 						const bool room = a_entry->retry == ImportRetry::Room;
 						if (room ? a_registry.letGo.load(std::memory_order_relaxed) != letGo : a_entry->retry == ImportRetry::Contents && HasWindow(a_entry->key))
 							waiters = Reopen(a_registry, a_entry->key);
-						else if (room)
+						else if (room) {
 							a_registry.noRoom.push_back(a_entry->key);
+							waitsForRoom = true;
+						}
 					}
 				} else {
 					WithToken(a_entry->key, [&](FailedToken& a_token) { log = !std::exchange(a_token.takenOver, true); });
@@ -1192,6 +1223,8 @@ namespace DCLF
 				logger::info("[DCLF] the game's texture '{}' ({}), which had failed, is taken over after all", texture.name, texture.shape);
 			}
 			Requeue(a_importer, std::move(waiters));
+			if (heapFull && waitsForRoom)
+				WakeOnFreedSlot(a_registry, *a_context.service);
 			return failure;
 		}
 
@@ -1286,6 +1319,15 @@ namespace DCLF
 					Answer(a_importer, work, *published);
 				a_importer.parked.clear();
 			}
+			if (const auto registry = published ? published->registry : nullptr)
+				for (auto freed = a_importer.slotsFreed.exchange(0, std::memory_order_acq_rel); freed; --freed) {
+					std::vector<Work> waiters;
+					{
+						std::scoped_lock lock(registry->mutex);
+						waiters = ReopenForRoom(*registry);
+					}
+					Requeue(a_importer, std::move(waiters));
+				}
 			a_importer.queue.Drain([&](Work&& a_work) {
 				if (published)
 					Answer(a_importer, a_work, *published);

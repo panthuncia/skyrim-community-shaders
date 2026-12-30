@@ -11,7 +11,7 @@ namespace DCLF
 	{
 		Never,
 		Contents,  // its file, or another plugin's next write
-		Room       // a descriptor or memory that another import lets go of
+		Room       // a descriptor that anything frees, or memory that another import lets go of
 	};
 
 	/**
