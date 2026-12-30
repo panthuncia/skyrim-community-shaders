@@ -117,6 +117,8 @@ namespace RenderGraph::Engine::ImageSpace
 			RaiseShape("ImageSpace at Begin: the engine made an effect");
 		} else if (TaaWaterNow() != RaisedShape().taaWater) {
 			RaiseShape("ImageSpace at Begin: TAA's water form changed");
+		} else if (LdrSlotsNow() != RaisedShape().ldrSlots) {
+			RaiseShape("ImageSpace at Begin: the blurs moved to the other side of the tonemap");
 		} else if (SaoWanted() != RaisedShape().sao) {
 			RaiseShape("ImageSpace at Begin: the SAO was switched");
 		}

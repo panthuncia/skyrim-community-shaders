@@ -53,6 +53,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t levels = 0, effects = 0, states = 0;
 		// The steps whose histories the revision makes at full size (TemporalOf).
 		bool taa = false, taaWater = false;
+		bool ldrSlots = false;  // slots 3 to 7 draw after the tonemap, else before it
 		// The world has the display's size and no SDK upscaler writes the display colour, so refraction reads kMAIN.
 		bool refractionDirect = false;
 		// PostProcessingPasses::PostsScene: the tonemap has the steps that read PostedScene.

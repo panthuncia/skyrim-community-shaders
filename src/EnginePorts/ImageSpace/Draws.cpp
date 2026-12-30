@@ -38,6 +38,7 @@ namespace RenderGraph::Engine::ImageSpace
 			shape.luminanceLevels = PostChain::LuminanceLevels();
 			shape.saoLevels = EngineSaoLevels();
 			shape.taaWater = TaaWaterNow();
+			shape.ldrSlots = LdrSlotsNow();
 			shape.sao = SaoWanted();
 			WaterShapeNow(shape);
 			for (const auto blend : kShapeBlends) {
@@ -80,6 +81,12 @@ namespace RenderGraph::Engine::ImageSpace
 		return inputs && inputs->read ? inputs->taaWater : RaisedShape().taaWater;
 	}
 
+	bool LdrSlotsNow()
+	{
+		const auto* inputs = SnapshotInputs();
+		return inputs && inputs->read ? inputs->usesLdr : RaisedShape().ldrSlots;
+	}
+
 	bool SaoWanted()
 	{
 		// Without world settings, as on a loading screen, the last raised value stays.
@@ -94,9 +101,9 @@ namespace RenderGraph::Engine::ImageSpace
 			return;
 		logger::info(
 			"[ORG] ImageSpace: the engine's shape changed ({}): luminance {}, SAO {}, displacement {}, flow copies {}, effects {}, states {}, "
-			"TAA water {}, SAO on {}",
+			"TAA water {}, blurs after the tonemap {}, SAO on {}",
 			a_writer, shape.luminanceLevels, shape.saoLevels, shape.displacementSize, shape.flowCopySize, shape.effects, shape.states,
-			shape.taaWater, shape.sao);
+			shape.taaWater, shape.ldrSlots, shape.sao);
 		// So the composites' programs build before their first revision.
 		WantMenuPrograms(shape);
 	}

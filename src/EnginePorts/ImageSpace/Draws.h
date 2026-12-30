@@ -29,6 +29,9 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief bTAAWater, which the console can change at any time. */
 	bool TaaWaterNow();
 
+	/** @brief Whether the blurs draw after the tonemap (usesLDR), which only a console command changes. */
+	bool LdrSlotsNow();
+
 	/** @brief How many of kEffects the engine has made. It makes some late, and each one makes a pass possible. */
 	std::uint32_t MadeEffects();
 

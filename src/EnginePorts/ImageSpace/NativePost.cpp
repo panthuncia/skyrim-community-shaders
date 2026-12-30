@@ -332,11 +332,12 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				EofRoute route;
 				const auto active = [&](std::uint32_t a_slot) { return (a_f.slots >> a_slot & 1u) != 0; };
+				const bool ldr = PostChain::Current().ldr;
 				std::int32_t source = a_source, spare = a_spare;
 				for (std::uint32_t slot = 0; slot < Slot::kCount; ++slot) {
 					if (!active(slot))
 						continue;
-					if (a_f.usesLdr && Slot::AfterTonemap(slot)) {
+					if (ldr && Slot::AfterTonemap(slot)) {
 						route.ldr.push_back(slot);
 						continue;
 					}

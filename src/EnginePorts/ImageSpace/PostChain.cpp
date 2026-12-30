@@ -9,6 +9,7 @@
 #include "Globals.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/OneShot.h"
+#include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/Native/Native.h"
@@ -108,7 +109,8 @@ namespace RenderGraph::Engine::PostChain
 		if (!in || !in->read)
 			return fields;
 		fields.read = true;
-		fields.ldr = in->usesLdr;
+		// The adopted revision's, whose build has the slots on that side.
+		fields.ldr = Frame::Vars::Adopted(Frame::Vars::EngineImageSpace()).ldrSlots;
 		fields.slots = in->eof ? static_cast<std::uint8_t>(in->gameSlots | (RefractionDrawn() ? 2u : 0u)) : std::uint8_t(0);
 		if (globals::features::postProcessing.SkipsVanillaDoF())
 			fields.slots &= static_cast<std::uint8_t>(~kDepthOfFieldSlot);

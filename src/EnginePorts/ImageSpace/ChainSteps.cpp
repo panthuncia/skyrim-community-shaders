@@ -122,7 +122,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return std::nullopt;
 			const auto temporal = TemporalOf(a_values);
 			return ChainKey{ a_values.Get(Frame::Vars::DisplaySize()), Frame::Vars::WorldSize(a_values), Engine::UiTargets::With(a_values.Get(Frame::Vars::HdrEnabled())).hdr,
-				shape->luminanceLevels, shape->effects, shape->states, temporal.taa, temporal.taaWater,
+				shape->luminanceLevels, shape->effects, shape->states, temporal.taa, temporal.taaWater, shape->ldrSlots,
 				Engine::Targets::DisplayFill::WorldAtDisplaySize(a_values) && a_values.Get(Frame::Vars::UpscaleMethod()) <= Frame::Vars::Upscaler::TAA,
 				PostProcessingPasses::PostsScene(a_values) };
 		}
@@ -335,10 +335,8 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 				Single(Slot::kFxaa, false, E::ISFXAA, "fxaa", kLinear);
 				SlotCopy(Slot::kFxaa, false, "fxaa");
-				Dof(false);
-				Radial(false);
-				FullBlur(false);
-				GetHit(false);
+				if (!key.ldrSlots)
+					AddBlurs(false);
 			}
 
 			/** @brief Part 1. */
@@ -441,10 +439,8 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief Part 2 (usesLDR). */
 			void AddPostTonemapSlots()
 			{
-				Dof(true);
-				Radial(true);
-				FullBlur(true);
-				GetHit(true);
+				if (key.ldrSlots)
+					AddBlurs(true);
 			}
 
 			/** @brief Last in part 2, where the image is final. */
@@ -508,6 +504,15 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				CopyBack(SlotPart(a_ldr), SlotGroup(a_slot, a_ldr), a_ldr, fmt::format("{}.copyback", a_name));
 			}
+			/** @brief Slots 3 to 7. */
+			void AddBlurs(bool a_ldr)
+			{
+				Dof(a_ldr);
+				Radial(a_ldr);
+				FullBlur(a_ldr);
+				GetHit(a_ldr);
+			}
+
 			// The masked composites (under water) read the underwater mask at t4. The raster blur has no CS pass.
 			void Dof(bool a_ldr)
 			{
