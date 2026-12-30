@@ -12,6 +12,7 @@
 #	include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #	include "SceneRenderer/Observe/Hooks.h"
 #	include "SceneRenderer/Observe/MirrorEvents.h"
+#	include "SceneRenderer/Observe/Observation.h"
 #	include "SceneRenderer/Scene/Model/SceneMirror.h"
 #	include "Utils/FileSystem.h"
 #	include "Utils/Format.h"
@@ -105,7 +106,7 @@ namespace DCLF::Diagnostics::PlayerParity
 
 	void TakeRequest()
 	{
-		const bool want = requested.load(std::memory_order_relaxed);
+		const bool want = requested.load(std::memory_order_relaxed) || Observe().parity;
 		if (want == active.On())
 			return;
 		if (want)

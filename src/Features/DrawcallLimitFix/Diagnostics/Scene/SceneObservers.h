@@ -3,7 +3,6 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 
-#include <array>
 #include <cstdint>
 #include <string>
 
@@ -25,20 +24,5 @@ namespace DCLF::Diagnostics
 		       a_type == 1 ? SceneMirror::Fields<SceneCapture::GeometryRecord>(a_fields) :
 		       a_type == 2 ? SceneMirror::Fields<SceneCapture::PropertyRecord>(a_fields) :
 		                     SceneMirror::Fields<SceneCapture::AlphaRecord>(a_fields);
-	}
-
-	using MirrorCounts = std::array<std::array<std::uint64_t, SceneMirror::kMaxFields>, SceneMirror::kTypes>;
-
-	/** @brief a_label and the counts by record type and field that are not zero. */
-	inline std::string MirrorFieldCounts(const char* a_label, const MirrorCounts& a_counts)
-	{
-		std::string out;
-		for (std::size_t type = 0; type < SceneMirror::kTypes; ++type)
-			for (std::uint32_t f = 0; f < SceneMirror::kMaxFields; ++f)
-				if (a_counts[type][f]) {
-					const auto name = MirrorFieldNames(type, 1u << f);
-					out += fmt::format("{}{} {} {}", out.empty() ? "" : ", ", SceneMirror::kTypeNames[type], name.empty() ? "?" : name, a_counts[type][f]);
-				}
-		return fmt::format("{} {}", a_label, out.empty() ? "0" : out);
 	}
 }

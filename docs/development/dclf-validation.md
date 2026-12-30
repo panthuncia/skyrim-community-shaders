@@ -51,7 +51,7 @@ It only reports: a fault it finds stays in the picture, in every build.
 | --------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Set parity (`SetParity.cpp`)            | The set of objects with what the GPU drew, read back some frames later                            | `<- SET PARITY`: drawn by nobody, drawn outside the set, or in only one of depth and colour. `<- CLAIMS`: claims and members differ. `<- WRONG CULLS`: the GPU's frustum rejected an object that its own query has in view on the CPU. `<- LOST PLACE`: a placed object's row is empty again |
 | Kept stores (`KeptChecks.cpp`)          | Records, draws, bounds and shadow builds that are kept, with ones computed again. Every 60 frames | `<- DIFFER`; `<- UNSAMPLED`: an object whose shading row nobody wrote                                                                                                                                                                                                                        |
-| Mirror parity (`SceneMirrorParity.cpp`) | A slice of the engine's live objects with the scene mirror, every frame                           | `<- MIRROR`: a change that no hook reported                                                                                                                                                                                                                                                  |
+| Mirror parity (`SceneMirrorParity.cpp`) | A slice of the engine's live objects with the scene mirror, every frame                           | `<- MIRROR`: a change that no hook reported. The `<- OFFENDER` lines name it                                                                                                                                                                                                                                                  |
 
 Reading a log:
 
@@ -66,9 +66,10 @@ next one.
 
 ### The compatibility monitor
 
-For players: "Watch for changes other plugins make" in the menu, or `CS_DCLF_PLAYER_PARITY=1`. It runs mirror parity's check and lists each reference
-or shared material that changed with no hook seeing it (`Diagnostics/PlayerParity.cpp`). Each new one logs a line that ends in `<- OFFENDER`. A
-diagnostic capture has the report as `compat.txt`. Turning the monitor on starts a new list.
+For players: "Watch for changes other plugins make" in the menu, or `CS_DCLF_PLAYER_PARITY=1`. `CS_DCLF_PARITY` turns it on too.
+It runs mirror parity's check and lists each reference or shared material that changed with no hook seeing it
+(`Diagnostics/PlayerParity.cpp`). Each new one logs a line that ends in `<- OFFENDER`. A diagnostic capture has the report as
+`compat.txt`. Turning the monitor on starts a new list.
 
 The CMake option `CS_DCLF_DIAGNOSTICS` builds the monitor, mirror parity and the capture's `motion/` folder. The Release preset turns it off.
 

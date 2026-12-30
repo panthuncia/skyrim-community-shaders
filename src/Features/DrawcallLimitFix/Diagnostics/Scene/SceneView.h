@@ -14,7 +14,6 @@ namespace DCLF::Diagnostics
 		static const auto& mirror(const Scene::Coordinator& s) { return s.mirror; }
 		static const auto& stats(const Scene::Coordinator& s) { return s.stats; }
 		static std::uint32_t sceneFrame(const Scene::Coordinator& s) { return s.sceneFrame; }
-		static const auto& mirrorGeometries(const SceneMirror& m) { return m.geometries; }
 
 		/** @brief Logs the coordinator's lines. Coordinator thread. */
 		static void Report(Scene::Coordinator& s, std::uint32_t a_sceneFrame);
