@@ -15,7 +15,6 @@
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/LatePoses/LatePoseOverrides.h"
-#include "SceneRenderer/Runtime/OnceGate.h"
 #include "Utils/Zones.h"
 #include <Render/PassBuilders.h>
 #include <Resources/Buffers/VersionedBuffer.h>
@@ -66,6 +65,7 @@
 #include "Utils/Clocks.h"
 #include "Utils/Switches.h"
 #include <ORGModuleServices/Async/LatestSlot.h>
+#include <ORGModuleServices/Async/OnceGate.h>
 #include <ORGModuleServices/ElasticCapacity.h>
 #include <ORGModuleServices/GrowthPolicy.h>
 #include <OpenRenderGraph/Host/GpuPoint.h>
@@ -822,12 +822,12 @@ namespace SceneRenderer
 			std::shared_ptr<const Direct::ViewBatchSet> viewBatches;
 			std::shared_ptr<Direct::ForwardRows> forwardRows;  // let go of once filled
 			std::shared_ptr<const LatePoses::FramePlan> latePlan;
-			std::shared_ptr<OnceGate> changesReady;  // null while nobody asks for the changes
+			std::shared_ptr<org::async::OnceGate> changesReady;  // null while nobody asks for the changes
 		};
 		// Written by the upload jobs. The render thread may read it from the gate's opening to its next Kick.
 		DrawnChanges drawnChanges;
 		bool changesWanted = false;              // render thread
-		std::shared_ptr<OnceGate> changesReady;  // the last kick's
+		std::shared_ptr<org::async::OnceGate> changesReady;  // the last kick's
 		void FollowChanges(const Job& a_job);
 		// The late copies' rows and the ranges they overrode in the last send, which the next build marks changed.
 		LatePoses::Rows lateRows;

@@ -633,7 +633,7 @@ namespace SceneRenderer
 		job.viewBatches = viewBatches;
 		job.forwardRows = std::exchange(forwardRows, nullptr);
 		job.lastScattered = lastScattered;
-		job.changesReady = s.changesReady = s.changesWanted ? std::make_shared<OnceGate>() : nullptr;
+		job.changesReady = s.changesReady = s.changesWanted ? std::make_shared<org::async::OnceGate>() : nullptr;
 		s.targets.assign(kFrameValueBuffers + s.registeredCount, {});
 		IndirectDraws::Get().AdoptedFrameValues(s.targets);
 		job.targets = s.targets;
