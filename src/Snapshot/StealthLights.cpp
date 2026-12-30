@@ -5,10 +5,8 @@
 #include "Snapshot/Retire.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cstddef>
 #include <cstring>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -22,21 +20,10 @@ namespace Snapshot::StealthLights
 		// The player branch's mask has one bit per shadow light.
 		constexpr std::uint32_t kMaskBits = 32;
 
-		bool installed = false;
-
-		/** @brief NPC calls come from AI job threads, so each counter is atomic. */
-		struct Stats
-		{
-			std::atomic<std::uint64_t> playerCalls{ 0 }, npcCalls{ 0 }, npcNoGeometry{ 0 }, pending{ 0 };
-			std::atomic<float> lastPlayer{ 0.0f };
-		};
-		Stats stats;
-
 		/** @brief The lights ProcessQueuedLights (SE 99701, AE 106335) would leave in a ShadowSceneNode. */
 		struct Membership
 		{
 			std::vector<RE::NiPointer<RE::BSLight>> active, shadow;
-			bool pending = false;  // the queues were not empty
 		};
 
 		/**
@@ -55,7 +42,6 @@ namespace Snapshot::StealthLights
 			for (const auto& light : data.activeShadowLights)
 				if (light)
 					a_out.shadow.emplace_back(light.get());
-			a_out.pending = !data.lightQueueAdd.empty() || !data.lightQueueRemove.empty();
 			for (const auto& added : data.lightQueueAdd) {
 				if (!added)
 					continue;
@@ -164,10 +150,6 @@ namespace Snapshot::StealthLights
 					*a_ambient = (sun.ambient.red + sun.ambient.green + sun.ambient.blue) * kThird;
 					*a_sun = (sun.diffuse.red + sun.diffuse.green + sun.diffuse.blue) * sun.fade * kThird;
 				}
-				stats.playerCalls.fetch_add(1, std::memory_order_relaxed);
-				if (m.pending)
-					stats.pending.fetch_add(1, std::memory_order_relaxed);
-				stats.lastPlayer.store(sum, std::memory_order_relaxed);
 				return sum;
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -214,11 +196,8 @@ namespace Snapshot::StealthLights
 				auto* actor = std::exchange(t_actor, nullptr);
 				auto* process = actor ? actor->GetMiddleHighProcess() : nullptr;
 				auto* geometry = process ? SkinGeometry(actor, process->lightingProperty.get()) : nullptr;
-				stats.npcCalls.fetch_add(1, std::memory_order_relaxed);
-				if (!node || !geometry) {
-					stats.npcNoGeometry.fetch_add(1, std::memory_order_relaxed);
+				if (!node || !geometry)
 					return 0.0f;
-				}
 				MembershipScope scope;
 				BuildMembership(node, scope.m);
 				float sum = 0.0f;
@@ -252,20 +231,6 @@ namespace Snapshot::StealthLights
 		stl::write_thunk_call<SkipEngineMaskPick>(maskPick);
 		stl::write_thunk_call<PlayerSum>(player);
 		stl::write_thunk_call<NpcSum>(npc);
-		installed = true;
 		logger::info("[Snapshot] stealth light level: the player's and NPCs' light sums use CS's light membership");
-	}
-
-	std::string TakeStatsLine()
-	{
-		if (!installed)
-			return {};
-		const auto take = [](std::atomic<std::uint64_t>& a_counter) { return a_counter.exchange(0, std::memory_order_relaxed); };
-		const auto playerCalls = take(stats.playerCalls);
-		const auto pending = take(stats.pending);
-		const auto npcCalls = take(stats.npcCalls);
-		const auto npcNoGeometry = take(stats.npcNoGeometry);
-		return fmt::format("stealth light level {} player sums ({} with queued lights counted early, last {:.4f}), {} NPC sums ({} without skin geometry)",
-			playerCalls, pending, stats.lastPlayer.exchange(0.0f, std::memory_order_relaxed), npcCalls, npcNoGeometry);
 	}
 }

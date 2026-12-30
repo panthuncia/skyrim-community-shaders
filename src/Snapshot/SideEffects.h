@@ -29,9 +29,6 @@ namespace Snapshot::SideEffects
 	/** @brief Main thread, first of the frame-job wait's callbacks. */
 	void AtFrameJobsJoined();
 
-	/** @brief Game thread, after the render half ran a_renders times. */
-	void AtSeal(std::uint32_t a_renders);
-
 	/** @brief Main thread, once per update. Stages 5 to 9 start. */
 	void ReleaseWriters();
 

@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -38,24 +37,13 @@ namespace Snapshot
 			Render,  // on the render side, at its frame start
 		};
 
-		/** @brief a_kind names the object's type for the stall probe. */
-		void PushKind(Lane a_lane, std::shared_ptr<const void> a_object, std::uint64_t a_afterFrame, const std::type_info& a_kind);
-
 		std::uint64_t NewestFrame();
 
 		/** @brief Any thread. Lets a_object go once the GPU finished render frame a_afterFrame (0: none). */
-		template <class T>
-		void Push(Lane a_lane, std::shared_ptr<T> a_object, std::uint64_t a_afterFrame)
-		{
-			PushKind(a_lane, std::move(a_object), a_afterFrame, typeid(T));
-		}
+		void Push(Lane a_lane, std::shared_ptr<const void> a_object, std::uint64_t a_afterFrame);
 
 		/** @brief Any thread. Push, for the newest render frame begun. */
-		template <class T>
-		void AfterThisFrame(Lane a_lane, std::shared_ptr<T> a_object)
-		{
-			PushKind(a_lane, std::move(a_object), NewestFrame(), typeid(T));
-		}
+		inline void AfterThisFrame(Lane a_lane, std::shared_ptr<const void> a_object) { Push(a_lane, std::move(a_object), NewestFrame()); }
 
 		/**
 		 * @brief AfterThisFrame on the engine lane, for small objects pushed by the thousand each second: up to 64 share an entry, since the drain costs
@@ -94,7 +82,8 @@ namespace Snapshot
 		/** @brief Render side, at adoption. */
 		void DrainRender();
 
-		std::string TakeStatsLine();
+		/** @brief Main thread. What waits in the main thread's lanes. */
+		std::string StatsLine();
 	}
 
 	/**

@@ -24,7 +24,6 @@ namespace Util::MenuState
 
 		std::array<std::atomic<bool>, kCount> g_open{};
 		std::atomic<bool> g_watched{ false };
-		std::atomic<std::uint64_t> g_unwatchedReads{ 0 };
 
 		struct Sink final : RE::BSTEventSink<RE::MenuOpenCloseEvent>
 		{
@@ -64,13 +63,6 @@ namespace Util::MenuState
 
 	bool Open(Menu a_menu) noexcept
 	{
-		if (!g_watched.load(std::memory_order_acquire))
-			g_unwatchedReads.fetch_add(1, std::memory_order_relaxed);
 		return g_open[static_cast<std::size_t>(a_menu)].load(std::memory_order_acquire);
-	}
-
-	std::uint64_t UnwatchedReads() noexcept
-	{
-		return g_unwatchedReads.load(std::memory_order_relaxed);
 	}
 }

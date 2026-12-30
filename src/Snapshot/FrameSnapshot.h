@@ -223,15 +223,10 @@ namespace Snapshot
 			if (previous)
 				if (const auto* before = previous->Block<Block>(); before && *before == a_block) {
 					snapshot.blocks[index] = previous->blocks[index];
-					++shared;
 					return;
 				}
 			snapshot.blocks[index] = std::make_shared<const Block>(std::forward<T>(a_block));
-			++made;
 		}
-
-		std::uint32_t shared = 0;
-		std::uint32_t made = 0;
 
 	private:
 		FrameSnapshot& snapshot;
