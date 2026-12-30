@@ -190,7 +190,6 @@ namespace Snapshot
 		std::array<std::shared_ptr<const void>, kBlocks> blocks{};
 		// Private so that render-side code cannot place things by the wrong eye: a render frame draws from FrameCamera::View(). Snapshot/GameCamera.h reads
 		// it.
-		CameraView mainCamera{};
 		CameraSample camera{};
 		CameraSample previousCamera{};  // of the previous game update, invalid if the game did not run in it
 	};
@@ -212,7 +211,7 @@ namespace Snapshot
 		 * @brief For captures that cull, select or sample around the player. Render frames draw from a different eye, so a capture's output must stay
 		 * absolute; the render side makes it relative to FrameCamera::DrawnEye().
 		 */
-		const CameraView& GameCamera() const { return snapshot.mainCamera; }
+		const CameraView& GameCamera() const { return snapshot.camera.view; }
 
 		/** @brief Shares the previous snapshot's block when equal. */
 		template <class T>

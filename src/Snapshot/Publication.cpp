@@ -262,16 +262,16 @@ namespace Snapshot
 		void CaptureCameraSample(FrameSnapshot& a_snapshot, const FrameSnapshot* a_previous)
 		{
 			auto& sample = GameCameraAccess::SampleForCapture(a_snapshot);
-			const auto& main = GameCameraAccess::Main(a_snapshot);
-			sample.valid = main.valid;
+			if (const auto* worldCamera = RE::Main::WorldRootCamera())
+				FrameCamera::Capture(*worldCamera, sample.view);
+			sample.valid = sample.view.valid;
 			sample.id = a_snapshot.id;
 			sample.timeNs = Util::ClockNs();
-			sample.view = main;
 			// A paused update's camera stands elsewhere than the running game's, so it is not blended with.
 			const CameraSample* before = a_previous && a_previous->gameRan ? &GameCameraAccess::Sample(*a_previous) : nullptr;
 			GameCameraAccess::PreviousSampleForCapture(a_snapshot) = before && before->valid && before->id != a_snapshot.id ? *before : CameraSample{};
 			auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::PlayerCamera::GetSingleton());
-			if (!main.valid || !camera || !camera->currentState)
+			if (!sample.valid || !camera || !camera->currentState)
 				return;
 			if (camera->IsCurrentState(RE::CameraState::kFirstPerson, RE::CameraState::kFirstPerson)) {
 				sample.mode = CameraMode::FirstPerson;
@@ -332,9 +332,6 @@ namespace Snapshot
 			// Main::SetupSunAndSky's game half sets the camera's FOV and moves the sky with it, so it runs before the camera is taken.
 			if (a_snapshot.kind == FrameKind::World)
 				RenderGraph::Engine::Native::WaterEffects::SetupSunAndSky();
-			auto& main = GameCameraAccess::MainForCapture(a_snapshot);
-			if (const auto* camera = RE::Main::WorldRootCamera())
-				FrameCamera::Capture(*camera, main);
 			CaptureCameraSample(a_snapshot, a_previous);
 			a_snapshot.motionInterp = PresentationClock::LatchCapture();
 
@@ -346,6 +343,7 @@ namespace Snapshot
 			events.breaksHistory = loadStarted || loadEnded;
 			if (!a_previous)
 				return;
+			const auto& main = GameCameraAccess::Main(a_snapshot);
 			const auto& before = GameCameraAccess::Main(*a_previous);
 			// The world map's camera flies farther than kCutDistance a frame, but it is one moving view. Opening and closing the map still count.
 			const bool mapStaysOpen = menus.map && a_previous->menus.map;

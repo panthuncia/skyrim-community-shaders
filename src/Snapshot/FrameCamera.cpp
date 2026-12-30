@@ -80,6 +80,13 @@ namespace Snapshot::FrameCamera
 			static RenderCamera camera;
 			return camera;
 		}
+
+		void SetMatrices(const DCLF::ShadowCameras::Camera& a_matrices, CameraView& a_view)
+		{
+			a_view.view = a_matrices.view;
+			a_view.proj = a_matrices.proj;
+			a_view.viewProj = a_matrices.viewProj;
+		}
 	}
 
 	void Capture(const RE::NiCamera& a_camera, CameraView& a_view)
@@ -93,9 +100,22 @@ namespace Snapshot::FrameCamera
 		a_view.port = camera.GetRuntimeData2().port;
 		DCLF::ShadowCameras::Camera matrices;
 		DCLF::ShadowCameras::CameraMatrices(a_camera, matrices);
-		a_view.view = matrices.view;
-		a_view.proj = matrices.proj;
-		a_view.viewProj = matrices.viewProj;
+		SetMatrices(matrices, a_view);
+	}
+
+	void Derive(CameraView& a_view)
+	{
+		RE::NiTransform world;
+		world.rotate = a_view.rotation;
+		world.translate = a_view.position;
+		world.scale = 1.0f;
+		std::array<float, 4> port;
+		static_assert(sizeof(port) == sizeof(a_view.port));
+		std::memcpy(port.data(), &a_view.port, sizeof(port));
+		DCLF::ShadowCameras::Camera matrices;
+		DCLF::ShadowCameras::CameraMatrices(world, a_view.frustum, port, matrices);
+		SetMatrices(matrices, a_view);
+		UpdateWorldToCam(a_view);
 	}
 
 	std::array<float, 16> Inverse(const std::array<float, 16>& a_m)
@@ -229,9 +249,9 @@ namespace Snapshot::FrameCamera
 		/**
 		 * @brief Places a_view, the newest snapshot's camera, at the main clock's presentation time. Its rotation is turned back by the game-driven turn it
 		 * holds beyond that, so the look input's part stays the newest's. A locked state blends the rotation itself. a_blendedHeading includes the look
-		 * input's part. a_pivot is set only when the camera orbits a blended one.
+		 * input's part. a_pivot is set only when the camera orbits a blended one. True if it changed the pose: the caller then derives the matrices.
 		 */
-		void Place(RenderCamera& a_render, const FrameSnapshot& a_snapshot, CameraView& a_view, std::optional<RE::NiPoint3>& a_pivot, float& a_blendedHeading,
+		bool Place(RenderCamera& a_render, const FrameSnapshot& a_snapshot, CameraView& a_view, std::optional<RE::NiPoint3>& a_pivot, float& a_blendedHeading,
 			RE::NiPoint3& a_firstPersonOffset)
 		{
 			a_blendedHeading = Util::CameraAngles::Heading(a_view.rotation.entry);
@@ -242,7 +262,7 @@ namespace Snapshot::FrameCamera
 				a_render.poseEpoch = frame.epoch;
 			}
 			if (!frame.active)
-				return;
+				return false;
 			// The previous sample's game-driven turn is the newest's less its step, when both are in one run.
 			const auto* look = a_snapshot.Block<CameraLatency::LateLook::LookCamera>();
 			const auto& now = GameCameraAccess::Sample(a_snapshot);
@@ -266,13 +286,13 @@ namespace Snapshot::FrameCamera
 				add(before, previousRun, previousTurn);
 			add(now, run, turn);
 			if (poses.Count() < 2 || poses.Newest().id != now.id)
-				return;
+				return false;
 			Pose blended;
 			float alpha = 1.0f;
 			const bool atNewest = poses.Evaluate(frame.present[static_cast<std::size_t>(PresentationClock::Clock::Main)], true, blended, &alpha);
 			PresentationClock::NoteCameraAlpha(alpha);
 			if (atNewest)
-				return;
+				return false;
 			a_blendedHeading = blended.heading;
 			if (now.mode != CameraMode::Locked && run != 0 && blended.turnRun == run) {
 				std::array<double, 2> behind{};
@@ -292,19 +312,7 @@ namespace Snapshot::FrameCamera
 			} else if (now.mode == CameraMode::Locked) {
 				a_view.rotation = blended.rotation;
 			}
-			RE::NiTransform world;
-			world.rotate = a_view.rotation;
-			world.translate = a_view.position;
-			world.scale = 1.0f;
-			std::array<float, 4> port;
-			static_assert(sizeof(port) == sizeof(a_view.port));
-			std::memcpy(port.data(), &a_view.port, sizeof(port));
-			DCLF::ShadowCameras::Camera matrices;
-			DCLF::ShadowCameras::CameraMatrices(world, a_view.frustum, port, matrices);
-			a_view.view = matrices.view;
-			a_view.proj = matrices.proj;
-			a_view.viewProj = matrices.viewProj;
-			UpdateWorldToCam(a_view);
+			return true;
 		}
 
 		/** @brief Once a render frame, so every reader of View() sees one camera. */
@@ -326,10 +334,10 @@ namespace Snapshot::FrameCamera
 			float blendedHeading = 0.0f;
 			const auto& sample = GameCameraAccess::Sample(*snapshot);
 			RE::NiPoint3 firstPersonOffset = sample.firstPersonEye - sample.view.position;
-			Place(a_render, *snapshot, a_drawn, pivot, blendedHeading, firstPersonOffset);
-			CameraView turned;
-			if (CameraLatency::LateLook::Correct(*snapshot, historyBreak, a_drawn, turned, pivot ? &*pivot : nullptr))
-				a_drawn = turned;
+			const bool placed = Place(a_render, *snapshot, a_drawn, pivot, blendedHeading, firstPersonOffset);
+			const bool turned = CameraLatency::LateLook::Correct(*snapshot, historyBreak, a_drawn, pivot ? &*pivot : nullptr);
+			if (placed || turned)
+				Derive(a_drawn);
 			if (g_pinRequested.load(std::memory_order_relaxed)) {
 				if (!a_render.pinned) {
 					a_render.pin = a_drawn;

@@ -10,14 +10,13 @@ namespace Snapshot
 {
 	struct GameCameraAccess
 	{
-		static const CameraView& Main(const FrameSnapshot& a_snapshot) { return a_snapshot.mainCamera; }
+		static const CameraView& Main(const FrameSnapshot& a_snapshot) { return a_snapshot.camera.view; }
 
 		static const CameraSample& Sample(const FrameSnapshot& a_snapshot) { return a_snapshot.camera; }
 
 		/** @brief Invalid for the first game update. */
 		static const CameraSample& PreviousSample(const FrameSnapshot& a_snapshot) { return a_snapshot.previousCamera; }
 
-		static CameraView& MainForCapture(FrameSnapshot& a_snapshot) { return a_snapshot.mainCamera; }
 		static CameraSample& SampleForCapture(FrameSnapshot& a_snapshot) { return a_snapshot.camera; }
 		static CameraSample& PreviousSampleForCapture(FrameSnapshot& a_snapshot) { return a_snapshot.previousCamera; }
 

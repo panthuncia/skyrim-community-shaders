@@ -139,12 +139,11 @@ namespace CameraLatency::LateLook
 	RE::NiMatrix3 Turn(const RE::NiMatrix3& a_rotation, float a_yaw, float a_elevation);
 
 	/**
-	* @brief Turns a_view, the snapshot's main camera as the presentation blend placed it. Third person orbits a_pivot when given (the
-	* blended pivot, which goes with a_view's position), else the block's. False, with a_out untouched, when there is nothing to correct.
-	* Render owner, once a render frame.
+	* @brief Turns the pose of a_view, the snapshot's main camera as the presentation blend placed it. Third person orbits a_pivot when given
+	* (the blended pivot, which goes with a_view's position), else the block's. The caller derives the matrices. False, with a_view untouched,
+	* when there is nothing to correct. Render owner, once a render frame.
 	*/
-	bool Correct(const Snapshot::FrameSnapshot& a_snapshot, bool a_historyBreak, const Snapshot::CameraView& a_view, Snapshot::CameraView& a_out,
-		const RE::NiPoint3* a_pivot = nullptr);
+	bool Correct(const Snapshot::FrameSnapshot& a_snapshot, bool a_historyBreak, Snapshot::CameraView& a_view, const RE::NiPoint3* a_pivot = nullptr);
 
 	struct LateLookStats
 	{
