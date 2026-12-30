@@ -183,7 +183,7 @@ namespace RenderGraph::Frame::Vars
 	/** @brief Named ...Var, since the struct has the plain name. Upscaling writes it from its settings. */
 	constexpr Var<UpscalerOptions> UpscalerOptionsVar() { return Detail::TableVar<UpscalerOptions>("UpscalerOptions"); }
 	constexpr Var<ImageSpaceShape> EngineImageSpace() { return Detail::TableVar<ImageSpaceShape>("EngineImageSpace"); }
-	/** @brief A revision that changes it is adopted only once the swap chain has it (FrameGen::PresentationRevision). */
+	/** @brief A revision that changes it is adopted only once the swap chain has it (Native::Presentation). */
 	constexpr Var<FrameGen::PresentationConfig> PresentationConfig() { return Detail::TableVar<FrameGen::PresentationConfig>("PresentationConfig"); }
 	/** @brief The frame driver's engine sampler writes it at each Begin. */
 	constexpr Var<bool> Interior() { return Detail::TableVar<bool>("Interior"); }

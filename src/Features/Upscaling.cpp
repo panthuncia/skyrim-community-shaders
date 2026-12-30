@@ -13,12 +13,10 @@
 #include "RenderGraph/Native/FrameLimiter.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/NativeInterop.h"
+#include "RenderGraph/Native/Presentation.h"
 #include "ScreenshotFeature.h"
 #include "State.h"
 #include "Testing/Providers/Providers.h"
-#include "Upscaling/FrameGenController.h"
-#include "Upscaling/NativePresenter.h"
-#include "Upscaling/PresentationRevision.h"
 #include "Upscaling/Streamline.h"
 #include "Upscaling/UpscalingPasses.h"
 #include "Utils/Game.h"
@@ -304,7 +302,7 @@ void Upscaling::DrawSettings()
 			int idx = GetEffectiveReflex() ? (settings.reflexLowLatencyBoost ? 2 : 1) : 0;
 			DrawStepper(T(TKEY("nv_reflex"), "NVIDIA Reflex Low Latency"), &idx, reflexStates, /*disabled=*/true);
 			ImGui::SameLine();
-			ImGui::TextDisabled("%s", GetFrameGenMethod() == FrameGenMethod::kDLSSG ?
+			ImGui::TextDisabled("%s", FrameGenerationMethod() == FrameGen::Method::kDLSSG ?
 										  T(TKEY("reflex_forced_dlssg"), "(forced on by DLSS-G)") :
 										  T(TKEY("reflex_forced_fsrfg"), "(forced off by FSR frame gen)"));
 		} else {
@@ -459,12 +457,29 @@ std::string Upscaling::DescribeState() const
 	return j.dump(1);
 }
 
+std::string Upscaling::DescribeFrameGeneration() const
+{
+	const auto* streamline = Streamline::GetSingleton();
+	json j;
+	j["setting"] = settings.frameGeneration;
+	j["wanted"] = FrameGen::Name(WantedFrameGeneration());
+	j["thisFrame"] = FrameGen::Name(FrameGenerationMethod());
+	j["presentHasInputs"] = presentHasInputs.load(std::memory_order_acquire);
+	const char* const skipped = Streamline::FrameGenSkip();
+	j["noInputsBecause"] = skipped ? skipped : "";
+	j["windowUnusable"] = IsWindowUnusable();
+	j["supported"] = { { "resolved", streamline->IsFeatureSupportResolved() }, { "dlssg", streamline->IsDLSSGSupported() },
+		{ "fsrfg", streamline->IsFSRFGSupported() } };
+	j["presentation"] = RenderGraph::Engine::Native::Presentation::Get().DescribeConfig();
+	return j.dump(1);
+}
+
 void Upscaling::PostPostLoad()
 {
 	Diagnostics::Capture::RegisterSnapshot("upscaling.json", Diagnostics::Capture::Thread::Render, Diagnostics::Capture::Moment::StartAndEnd,
 		[](std::string_view) { return globals::features::upscaling.DescribeState(); });
 	Diagnostics::Capture::RegisterSnapshot("frame-generation.json", Diagnostics::Capture::Thread::Render, Diagnostics::Capture::Moment::StartAndEnd,
-		[](std::string_view) { return FrameGen::Controller::GetSingleton()->DescribeState(); });
+		[](std::string_view) { return globals::features::upscaling.DescribeFrameGeneration(); });
 
 	// Calculates render resolution and temporal jitter.
 	stl::write_thunk_call<Main_UpdateJitter>(Util::VersionedRelocation::RendererBeginJitterCall());
@@ -535,16 +550,28 @@ uint Upscaling::FrameQualityMode() const
 	return RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::UpscalerOptionsVar()).qualityMode;
 }
 
-bool Upscaling::IsFrameGenerationActive() const
+FrameGen::Method Upscaling::FrameGenerationMethod() const
 {
-	return IsFrameGenerationSelected() && FrameGen::NativePresenter::Get().Surface().ready;
+	return RenderGraph::Engine::Native::Presentation::Get().FrameMethod();
 }
 
-bool Upscaling::IsFrameGenerationSelected() const
+FrameGen::Method Upscaling::WantedFrameGeneration() const
 {
-	// GetFrameGenMethod takes the one the GPU supports, whichever is chosen.
 	const auto* sl = Streamline::GetSingleton();
-	return loaded && settings.frameGeneration && FrameGen::NativePresenter::Get().Available() && (sl->IsDLSSGSupported() || sl->IsFSRFGSupported());
+	if (!loaded || !settings.frameGeneration || !(sl->IsDLSSGSupported() || sl->IsFSRFGSupported()))
+		return FrameGen::Method::kNone;
+	// GetFrameGenMethod takes the one the GPU supports, whichever is chosen.
+	return GetFrameGenMethod() == FrameGenMethod::kDLSSG ? FrameGen::Method::kDLSSG : FrameGen::Method::kFSR;
+}
+
+void Upscaling::WantPresentation()
+{
+	// Without Streamline's answer the method cannot be known yet.
+	if (!loaded || !Streamline::GetSingleton()->IsFeatureSupportResolved())
+		return;
+	const auto method = WantedFrameGeneration();
+	// DLSS-G's own vsync limit applies for the method wanted and not the one that runs now.
+	RenderGraph::Engine::Native::Presentation::Get().Want(method, settings.vsync && !IsVsyncForcedOff(method == FrameGen::Method::kDLSSG));
 }
 
 void Upscaling::BeginRenderFrame()
@@ -604,7 +631,11 @@ void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 	const auto upscaleMethod = FrameUpscaleMethod();
 	const uint qualityMode = FrameQualityMode();
 
-	FrameGen::Controller::GetSingleton()->Reconcile();
+	if (Util::DisplaySize().x > 0.0f && !IsWindowUnusable()) {
+		WantPresentation();
+		if (FrameGenerationMethod() == FrameGen::Method::kDLSSG)
+			Streamline::GetSingleton()->EnsureDLSSGOptions();
+	}
 	Streamline::FreeUnusedDLSS(upscaleMethod == UpscaleMethod::kDLSS);
 
 	auto state = globals::state;
@@ -653,7 +684,10 @@ void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 
 void Upscaling::PostSetupResources()
 {
-	FrameGen::Controller::GetSingleton()->RequestStartupPresentation();
+	// The window's state does not matter here: during setup it is not in the foreground yet.
+	// An overlay that hooks the window's swap chain can miss the second of two replacements close together and keep the window, and
+	// then no swap chain can be made for it. So startup asks for everything it knows at once.
+	WantPresentation();
 }
 
 void Upscaling::SetupResources()
@@ -662,8 +696,7 @@ void Upscaling::SetupResources()
 
 	NativeVulkanDeviceInfo vulkan{};
 	const bool onVulkan = RenderGraph::Engine::Native::DescribeVulkanDevice(vulkan);
-	Streamline::GetSingleton()->SetNativeDevice(onVulkan ? static_cast<void*>(vulkan.instance) : nullptr,
-		onVulkan ? reinterpret_cast<void*>(vulkan.getInstanceProcAddr) : nullptr, onVulkan ? static_cast<void*>(vulkan.physicalDevice) : nullptr,
+	Streamline::GetSingleton()->SetNativeDevice(onVulkan ? static_cast<void*>(vulkan.physicalDevice) : nullptr, vulkan.mutableDescriptors,
 		RenderGraph::Engine::Native::AdapterLuid());
 	hardwareKnown = true;
 	ApplyHardwareDefaults();
@@ -760,6 +793,35 @@ void Upscaling::Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)
 	Snapshot::FrameCamera::BeginRender(jitter);
 }
 
+void Upscaling::PrepareFrameGeneration()
+{
+	const auto& snapshot = Snapshot::Current();
+	// A snapshot before the first game update (id 0) is the startup's: no gameplay yet.
+	const bool gameplay = snapshot && snapshot->id != 0 && !snapshot->menus.paused && !snapshot->menus.main && !snapshot->menus.loading;
+	auto* streamline = Streamline::GetSingleton();
+	if (FrameGenerationMethod() == FrameGen::Method::kDLSSG) {
+		// The mode goes off for a resize of the swap chain, and stays off until it is done.
+		if (!RenderGraph::Engine::Native::Presentation::Get().Resizing()) {
+			// The dynamic setting falls back to DLSS-G's own choice of multiplier where the GPU has no dynamic mode.
+			const bool dynamic = settings.dlssgDynamic;
+			const bool supported = streamline->IsDLSSGDynamicSupported();
+			(void)streamline->SetDLSSGMode({ .on = true,
+				.sizes = Streamline::Sizes::Current(),
+				.numFrames = GetFixedDLSSGMultiplier() - 1u,
+				.autoMode = dynamic && !supported,
+				.dynamic = dynamic && supported,
+				.dynamicTargetFps = dynamic ? static_cast<float>(GetTargetFrameRate()) : 0.0f });
+		}
+	} else if (gameplay) {
+		streamline->UpdateFSRFrameGenPacing(RenderGraph::Engine::Native::FrameLimiter::HoldsRate());
+		streamline->CaptureFSRFrameGenState();
+	}
+	if (gameplay)
+		streamline->QueueFrameGenInputs();
+	else
+		Streamline::NoteFrameGenSkip("the game is paused, or the main menu or a loading screen is open");
+}
+
 void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 {
 	auto& upscaling = globals::features::upscaling;
@@ -801,14 +863,10 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 	globals::features::screenshotFeature.SnapshotCleanSceneOnGraph();
 	FlickerScope::OnSceneReady();
 
-	if (windowUsable && upscaling.IsFrameGenerationActive()) {
-		const auto fgMethod = upscaling.GetFrameGenMethod();
-		if (fgMethod != FrameGenMethod::kFSR || FrameGen::Controller::GetSingleton()->IsFSRPresenterReady())
-			upscaling.PrepareFrameGeneration(UpscalingPasses::Get().CopyHudless());
-		else
-			Streamline::NoteFrameGenSkip("the presenter is not ready");
-	} else if (!windowUsable)
+	if (!windowUsable)
 		Streamline::NoteFrameGenSkip("the game window is not the foreground window, or is minimized or being resized");
+	else if (upscaling.IsFrameGenerationActive())
+		upscaling.PrepareFrameGeneration();
 
 	Util::SetTemporal(false);
 }

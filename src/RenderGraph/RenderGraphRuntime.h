@@ -158,9 +158,6 @@ public:
 	/** @brief Blocks until every epoch handed to the submission thread is on its queue. Call before own queue work that must follow them. */
 	void DrainSubmissions(const char* a_why, bool a_anyThread = false);
 
-	/** @brief Whether the render owner's present is queued on the submission thread, so that it needs no drain. */
-	bool QueuesPresent() const { return QueuesSubmissions(); }
-
 	/** @brief Whether the caller owns rendering, so its queue work can follow the epochs queued on the submission thread. */
 	bool QueuesSubmissions() const;
 

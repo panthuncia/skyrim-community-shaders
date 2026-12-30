@@ -4,7 +4,6 @@
 
 #include <DirectXMath.h>
 #include <dxgi.h>
-#include <functional>
 #include <mutex>
 #include <optional>
 
@@ -91,40 +90,6 @@ public:
 	/** @brief Composes scene and UI on the render graph, into the back buffer. */
 	void ApplyHDR();
 
-	/**
-	 * @brief Installs the hook at the bottom of the swap chain's Present chain.
-	 * @param swapChain The DXGI swap chain to hook.
-	 * @param originalPresent Present before other plugins patched its vtable slot.
-	 */
-	static void InstallSwapChainPresentHooks(IDXGISwapChain* swapChain, std::uintptr_t originalPresent);
-
-	/** @brief Calls the hooks other plugins set before CS's, then the swap chain's own Present. */
-	static HRESULT WINAPI PresentBelowHooks(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags);
-	/**
-	 * @brief Handles the swap chain Present call, drawing ImGui overlay and running HDR compositing.
-	 * @param swapChain The DXGI swap chain.
-	 * @param syncInterval VSync interval.
-	 * @param flags Present flags.
-	 * @param presentChain The original Present call chain to invoke.
-	 * @param frameEnd Ends the frame (the UI stage's commit), then calls the present it is given. With HDR on it runs after ApplyHDR, so the
-	 * composite is a step of the UI stage.
-	 * @return The HRESULT from the final Present call.
-	 */
-	HRESULT HandleSwapChainPresent(
-		IDXGISwapChain* swapChain,
-		UINT syncInterval,
-		UINT flags,
-		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& presentChain,
-		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT, const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>&)>& frameEnd);
-
-	/** @brief Returns true while the Present bottom hook is suppressed during deferred compositing. */
-	bool IsPresentSuppressed() const { return presentSuppressed; }
-	/**
-	 * @brief Sets whether the Present bottom hook should be suppressed.
-	 * @param value True to suppress, false to allow.
-	 */
-	void SetPresentSuppressed(bool value) { presentSuppressed = value; }
-
 	XM_ALIGNED_STRUCT(16)
 	HDRDataCB
 	{
@@ -181,5 +146,4 @@ private:
 	bool showHDRWarningPopup = false;
 	// HDR at the first PreCreateRenderTargets, which gave the main target its format for the session.
 	std::optional<bool> startedWithHdr;
-	bool presentSuppressed = false;
 };

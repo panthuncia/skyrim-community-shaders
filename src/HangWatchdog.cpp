@@ -10,7 +10,7 @@
 #include "Diagnostics/History/MemoryHistory.h"
 #include "Diagnostics/MainThreadStacks.h"
 #include "Globals.h"
-#include "RenderGraph/Native/Native.h"
+#include "RenderGraph/Native/Presentation.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "ShaderCache.h"
 #include "Testing/Testing.h"
@@ -182,7 +182,7 @@ namespace HangWatchdog
 			if (before.empty())
 				return;
 			logger::warn("[HANG] presents stopped {} s ago; D3D12 queues: {}", kProbeMs / 1000, before);
-			logger::warn("[HANG] presentation: {}", RenderGraph::Engine::Native::DescribePresentation());
+			logger::warn("[HANG] presentation: {}", RenderGraph::Engine::Native::Presentation::Get().Describe());
 		}
 
 		/** @brief Logs the main thread's stack once a stop, and the stop's end. The watchdog's thread. */
