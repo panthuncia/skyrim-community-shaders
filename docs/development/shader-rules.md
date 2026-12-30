@@ -75,8 +75,8 @@ pixel stages (below). A finding means the code is risky for the driver's compile
 - `tools/validate-shaders.py` and `tools/check-dual-target-shaders.py` run it on every shader they compile when it is built, and say so
   when it is not. CI builds it. `tools/shader-check/CMakeLists.txt` has the build commands.
 - The variants a game run compiled are in the shader store. `shader-check --store <Data/ShaderCacheORG/v3>` checks them all.
-- To allow a line, write the reason on it or on the line above: `// shader-check: allow equality-guard: <reason>`, or
-  `// shader-check: allow nonuniform-store: <reason>`.
+- There is no way to allow a line: rewrite the guard or the store.
+- It reads optimized modules only, as the scripts and the game build them.
 - It reads only SPIR-V, so a store filled on D3D12 has nothing to check. The rule holds on D3D12 too.
 
 Rewrite any guard of the rule's shape you find when you edit a shader, also where the tool says nothing. To confirm a suspected case, run on an RDNA2 card with

@@ -34,11 +34,11 @@ def compile_case(dxc, source, stage, name, folder):
 
 
 def reported(tool, module):
-    result = subprocess.run([str(tool), "--related", str(module)], capture_output=True, text=True)
+    result = subprocess.run([str(tool), str(module)], capture_output=True, text=True)
     lines = [line for line in result.stdout.splitlines()[:-1]]
     if result.returncode == 2:
         return "not checked", lines
-    for level in ("error", "warning", "allowed", "related"):
+    for level in ("error", "warning"):
         if any(re.search(rf": {level} (equality-guard|nonuniform-store) ", line) for line in lines):
             # The exit code is what a caller sees.
             return (level if (result.returncode == 1) == (level == "error") else f"{level} with exit code {result.returncode}"), lines
