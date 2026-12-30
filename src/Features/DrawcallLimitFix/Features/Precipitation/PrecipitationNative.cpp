@@ -1,5 +1,5 @@
-// The game half takes the sky's precipitation geometries into the frame ticket (TicketPart::Precipitation). The render half computes each
-// layer's constants as the engine's GetRenderPasses (AE 107044), SetupTechnique (AE 108346) and SetupGeometry (AE 108347) do for the
+// The game half takes the sky's precipitation geometries into the frame ticket (TicketPart::Precipitation). The render half computes a
+// fall's constants as the engine's GetRenderPasses (AE 107044), SetupTechnique (AE 108346) and SetupGeometry (AE 108347) do for the
 // ENVCUBE techniques, and draws at the main pass's blended draw point, after the forward epoch, where the engine's grouped alphas draw it.
 
 #include "EnginePorts/Textures/GpuTextures.h"
@@ -48,18 +48,12 @@ namespace DCLF::Features::Precipitation
 
 		namespace Address
 		{
-			// SetupGeometry's ColorScale (BSShaderManager::State VParams).
-			inline constexpr Engine::Offset kVParams{ { 390973 }, { 513233 } };
 			inline constexpr Engine::Offset kParticleShader{ { 415316 }, { 528370 } };
 		}
 
 		// BSParticleShaderProperty's source texture (NiSourceTexture*).
 		constexpr std::size_t kSourceTexture = 0x140;
 		constexpr std::uint64_t kZBufferTest = 1ull << 31, kZBufferWrite = 1ull << 32;
-		// A cube emitter has this many instance offsets, one per pass.
-		constexpr std::uint32_t kMaxLayers = 10;
-		// A constant in SetupGeometry (0x44000000).
-		constexpr float kOcclusionMapSize = 512.0f;
 		// Under water (the shader state 391008 is 2) SetupGeometry draws the precipitation only where the stencil is 0xFF.
 		constexpr std::uint32_t kUnderwaterStencilMode = 0x27, kUnderwaterStencilRef = 0xFF;
 		constexpr std::int32_t kUnderwaterCamera = 2;
@@ -67,11 +61,8 @@ namespace DCLF::Features::Precipitation
 		constexpr std::uint32_t kWriteMode = 1, kBlendExtra = 1, kDepthBias = 0;
 		// SetupGeometry: blend mode 2 (additive), no cull, alpha test with reference 0.
 		constexpr std::uint32_t kBlendMode = 2, kCull = 0;
-		// SetupGeometry's sampler modes (address, filter). The shader reads t0, t2 (with Load) and t3.
-		constexpr std::array<std::array<std::uint32_t, 2>, kMaterialSlots> kSamplers{ { { 0, 2 }, { 0, 0 }, { 0, 0 }, { 0, 0 } } };
-
-		// Particle.hlsl's VS PerGeometry rows (ENVCUBE).
-		constexpr std::uint32_t kRowViewProj = 0, kRowOcclusion = 8, kRowVars0 = 12, kRowVars1 = 13, kRowVars2 = 14, kRowVelocity = 20;
+		// SetupGeometry's sampler modes (address, filter). The occlusion map is read with Load.
+		constexpr std::array<std::array<std::uint32_t, 2>, kMaterialSlots> kSamplers{ { { 0, 2 }, { 0, 0 }, { 0, 0 } } };
 
 		struct Fall
 		{
@@ -93,8 +84,7 @@ namespace DCLF::Features::Precipitation
 		struct Captured
 		{
 			std::vector<Fall> falls;
-			std::array<float, 2> scaleAdjust{};  // SetupTechnique's VS b0 x and y
-			float vParams = 0.0f;
+			std::array<float, 2> scaleAdjust{};    // SetupTechnique's VS b0 x and y
 			const RE::BSShader* shader = nullptr;  // the programs take their defines from its type
 		};
 
@@ -184,7 +174,6 @@ namespace DCLF::Features::Precipitation
 				return nullptr;
 			CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
 			out->scaleAdjust = Engine::ParticleScaleAdjust();
-			out->vParams = Engine::Global<float>(Address::kVParams);
 			out->shader = Engine::Global<const RE::BSShader*>(Address::kParticleShader);
 			static bool logged = false;
 			if (!std::exchange(logged, true)) {
@@ -208,7 +197,7 @@ namespace DCLF::Features::Precipitation
 			std::array<std::byte, Family::LitHeaders::kStrictLightBytes> strictLights{};
 			Deferred::DirectionalShadowLightData directionalShadow{};
 			Integrations::PhysicalSky::LatchedHandles physSky;
-			RainConstants rain{};  // but its index count
+			RainConstants rain{};
 			double behind = 0.0;   // game seconds the drawn frame is behind the ticket
 		};
 
@@ -265,37 +254,35 @@ namespace DCLF::Features::Precipitation
 			return true;
 		}
 
-		void ComputeRows(const Fall& a_fall, std::uint32_t a_layer, const std::array<float, 2>& a_scaleAdjust, float a_vParams, const Frame& a_frame, DrawConstants& a_out)
+		void FillConstants(const Fall& a_fall, const Captured& a_captured, const Frame& a_frame, DrawConstants& a_out)
 		{
-			a_out.vsTechnique[0][0] = a_scaleAdjust[0];
-			a_out.vsTechnique[0][1] = a_scaleAdjust[1];
-			a_out.vsTechnique[0][2] = 1.0f;
-			a_out.vsTechnique[0][3] = 1.0f;
-			// The view-projection has no world, since the cube is camera-relative. The rows not set here are zero.
-			auto& g = a_out.vsGeometry;
-			std::memcpy(&g[kRowViewProj][0], a_frame.viewProj, sizeof(a_frame.viewProj));
-			std::memcpy(&g[kRowOcclusion][0], a_frame.occlusion.data(), sizeof(a_frame.occlusion));
-			const auto& offset = a_fall.instanceOffsets[a_layer];
-			g[kRowVars0][0] = (a_fall.compositeOffset.x - a_fall.cameraOffset.x) + offset.x;
-			g[kRowVars0][1] = (a_fall.compositeOffset.y - a_fall.cameraOffset.y) + offset.y;
-			g[kRowVars0][2] = (a_fall.compositeOffset.z - a_fall.cameraOffset.z) + offset.z;
-			g[kRowVars0][3] = a_fall.rotation;
-			g[kRowVars1][0] = a_fall.cameraOffset.x;
-			g[kRowVars1][1] = a_fall.cameraOffset.y;
-			g[kRowVars1][2] = a_fall.cameraOffset.z;
-			// The density past the layers below, at most 1.
-			g[kRowVars1][3] = (std::min)((std::max)(a_fall.density - static_cast<float>(a_layer), 0.0f), 1.0f);
-			g[kRowVars2][0] = a_fall.cubeSize;
-			if (a_fall.technique == kRainTechnique) {
-				g[kRowVelocity][0] = a_fall.frameVelocity.x;
-				g[kRowVelocity][1] = a_fall.frameVelocity.y;
-				g[kRowVelocity][2] = a_fall.frameVelocity.z;
+			const auto copy = [](const RE::NiPoint3& a_point, float* a_to) {
+				a_to[0] = a_point.x;
+				a_to[1] = a_point.y;
+				a_to[2] = a_point.z;
+			};
+			for (std::uint32_t layer = 0; layer < a_fall.layers; ++layer) {
+				copy((a_fall.compositeOffset - a_fall.cameraOffset) + a_fall.instanceOffsets[layer], a_out.layers[layer]);
+				// The density past the layers below, at most 1.
+				a_out.layers[layer][3] = std::clamp(a_fall.density - static_cast<float>(layer), 0.0f, 1.0f);
 			}
-			// PS b2: ColorScale and TextureSize.
-			a_out.psGeometry[0][0] = a_vParams;
-			a_out.psGeometry[1][0] = kOcclusionMapSize;
-			a_out.psGeometry[1][1] = a_frame.inverseWidth;
-			a_out.psGeometry[1][2] = a_frame.inverseHeight;
+			std::ranges::copy(a_frame.viewProj, a_out.viewProj);
+			std::ranges::copy(a_frame.occlusion, a_out.occlusion);
+			copy(a_fall.cameraOffset, a_out.cameraOffset);
+			a_out.cubeSize = a_fall.cubeSize;
+			copy(a_fall.frameVelocity, a_out.velocity);
+			a_out.rotation = a_fall.rotation;
+			a_out.scaleAdjust = a_captured.scaleAdjust;
+			a_out.inverseTargetSize[0] = a_frame.inverseWidth;
+			a_out.inverseTargetSize[1] = a_frame.inverseHeight;
+			const auto& permutation = globals::state->permutationData;
+			a_out.descriptors[0] = a_fall.technique;
+			a_out.descriptors[1] = 0;
+			a_out.descriptors[2] = permutation.ExtraShaderDescriptor & ~static_cast<std::uint32_t>(State::ExtraShaderDescriptors::SourceAlphaBlend);
+			a_out.descriptors[3] = permutation.ExtraFeatureDescriptor;
+			a_out.physSky = a_frame.physSky;
+			if (a_fall.technique == kRainTechnique)
+				a_out.rain = a_frame.rain;
 		}
 
 		/** @brief kMAIN's, as SetupGeometry's TextureSize takes the bound colour target's. */
@@ -343,12 +330,11 @@ namespace DCLF::Features::Precipitation
 			return nullptr;
 		}
 
-		/** @brief a_copies: how many times the draw repeats the volume, for Real Rain's drop density. */
-		Family::PassResult BuildDraw(const Fall& a_fall, std::uint32_t a_layer, std::uint32_t a_copies, const Captured& a_captured, const Frame& a_frame, Draw& a_draw,
+		/** @brief One draw repeats the volume for every layer. a_copies: the first layer's volumes, for Real Rain's drop density. */
+		Family::PassResult BuildDraw(const Fall& a_fall, std::uint32_t a_copies, const Captured& a_captured, const Frame& a_frame, Draw& a_draw,
 			Family::Owners& a_owners, std::string& a_why)
 		{
 			using enum Family::PassResult;
-			const bool rain = a_fall.technique == kRainTechnique;
 			const std::uint32_t stencilMode = a_frame.underwater ? kUnderwaterStencilMode : 0u;
 			if (!Family::DescribeStates(a_draw.key, Pipeline::EngineBlendState(kBlendMode, 0, kWriteMode, kBlendExtra), Pipeline::EngineDepthStencilState(a_fall.depthMode, stencilMode),
 					Pipeline::EngineRasterState(0, kCull, kDepthBias, 0))) {
@@ -356,7 +342,7 @@ namespace DCLF::Features::Precipitation
 				return Failed;
 			}
 			// Refractive drops cover what is behind them, where the engine's rain adds to it.
-			if (rain && a_frame.rain.enable)
+			if (a_fall.technique == kRainTechnique && a_frame.rain.enable)
 				Family::SetAlphaOver(a_draw.key, D3D11_BLEND_ONE);
 			a_draw.stencilRef = a_frame.underwater ? kUnderwaterStencilRef : 0u;
 			std::ranges::copy(a_frame.colourFormats, a_draw.key.colourFormats.begin());
@@ -365,18 +351,9 @@ namespace DCLF::Features::Precipitation
 			a_draw.key.defineStage = Family::DefineStage::Pixel;
 
 			auto& c = a_draw.latch.constants;
-			ComputeRows(a_fall, a_layer, a_captured.scaleAdjust, a_captured.vParams, a_frame, c);
+			FillConstants(a_fall, a_captured, a_frame, c);
 			std::memcpy(a_draw.latch.strictLights, a_frame.strictLights.data(), a_frame.strictLights.size());
 			std::memcpy(a_draw.latch.directionalShadow, &a_frame.directionalShadow, Family::LitHeaders::kDirectionalShadowBytes);
-			const auto& permutation = globals::state->permutationData;
-			c.descriptors[0] = a_fall.technique;
-			c.descriptors[1] = 0;
-			c.descriptors[2] = permutation.ExtraShaderDescriptor & ~static_cast<std::uint32_t>(State::ExtraShaderDescriptors::SourceAlphaBlend);
-			c.descriptors[3] = permutation.ExtraFeatureDescriptor;
-			c.physSky = a_frame.physSky;
-			if (rain)
-				c.rain = a_frame.rain;
-
 			if (!a_captured.shader) {
 				a_why = "no particle shader";
 				return Failed;
@@ -390,14 +367,13 @@ namespace DCLF::Features::Precipitation
 
 			if (Family::LatchTriangles(a_fall.shape, a_fall.triangles, Family::kEveryAttribute, a_draw, c, a_owners, a_why) != Family::GeometryResult::Ok)
 				return Failed;
-			if (rain)
-				c.rain.copyIndexCount = a_draw.indexCount;
-			a_draw.indexCount *= a_copies;
+			c.volumeIndexCount = a_draw.indexCount;
+			c.volumeCopies = a_copies;
+			a_draw.indexCount *= a_copies + a_fall.layers - 1;
 
-			// t1 is not read.
-			const std::array<ID3D11ShaderResourceView*, kMaterialSlots> views{ a_fall.source.get(), nullptr, a_frame.occlusionMap, a_frame.underwaterMask };
+			const std::array<ID3D11ShaderResourceView*, kMaterialSlots> views{ a_fall.source.get(), a_frame.occlusionMap, a_frame.underwaterMask };
 			for (std::uint32_t t = 0; t < kMaterialSlots; ++t)
-				if (const auto bound = Family::BindSlot(SlotRead(t) ? views[t] : nullptr, Kind::Texture2D, t, kSamplers[t][0], kSamplers[t][1], PrecipitationDraws::Clients().Reader(), c,
+				if (const auto bound = Family::BindSlot(views[t], Kind::Texture2D, t, kSamplers[t][0], kSamplers[t][1], PrecipitationDraws::Clients().Reader(), c,
 						a_owners, a_why);
 					bound != Drawn)
 					return bound;
@@ -450,17 +426,15 @@ namespace DCLF::Features::Precipitation
 			PlaceFall(fall, frame);
 			if (auto& wind = globals::features::wind; wind.DriftsPrecipitation())
 				wind.DriftPrecipitation(fall.technique == kRainTechnique, fall.windVelocity, fall.cubeSize, fall.compositeOffset, fall.frameVelocity);
-			for (std::uint32_t layer = 0; layer < fall.layers; ++layer) {
-				const std::uint32_t copies = &taken == densest && layer == 0 && frame.rain.enable ? globals::features::realRain.GetDropCopies() : 1u;
-				Draw draw{};
-				std::string why;
-				if (const auto built = BuildDraw(fall, layer, copies, *captured, frame, draw, run->owners, why); built != Family::PassResult::Drawn) {
-					NativeRefusals().Report(built, std::format("technique {}", fall.technique), why);
-					continue;
-				}
-				run->draws.push_back(std::move(draw));
-				rainDrawn |= &taken == densest;
+			const std::uint32_t copies = &taken == densest && frame.rain.enable ? globals::features::realRain.GetDropCopies() : 1u;
+			Draw draw{};
+			std::string why;
+			if (const auto built = BuildDraw(fall, copies, *captured, frame, draw, run->owners, why); built != Family::PassResult::Drawn) {
+				NativeRefusals().Report(built, std::format("technique {}", fall.technique), why);
+				continue;
 			}
+			run->draws.push_back(std::move(draw));
+			rainDrawn |= &taken == densest;
 		}
 		if (run->draws.empty()) {
 			PrecipitationDraws::Clients().Keep(std::move(run->owners));

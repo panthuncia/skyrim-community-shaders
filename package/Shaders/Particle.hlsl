@@ -24,7 +24,7 @@
 #	include "Common/OrgResources.hlsli"
 #	include "Common/PhysicalSkyOrgHandles.hlsli"
 
-// The engine's constant buffers. Matrices are rows, because Load<T> does not keep row_major. 720 bytes.
+// One draw is a whole rain or snow. Matrices are rows, because Load<T> does not keep row_major. 640 bytes.
 // What the vertex stage needs of the shared constants belongs here: a stage that pulls its vertices and also reads a static ConstantBuffer
 // fails validation in DXC 1.9's SPIR-V. ParticleOrgRain (128 bytes, zero for snow) is Real Rain's part of that.
 struct ParticleOrgRain
@@ -42,23 +42,33 @@ struct ParticleOrgRain
 	float RainRate;
 	float Storminess;
 	uint Enable;
-	uint CopyIndexCount;   // the volume's index count: the draw repeats it once per copy
 	uint RaindropNormals;  // heap index
 	float EyeHeight;       // the drawn camera's world height
-	uint RainPadding;
+	uint2 RainPadding;
 };
+
+static const uint kMaxLayers = 10;  // Mirrors kMaxLayers
 
 struct ParticleOrgDraw
 {
-	float4 VSTechnique[1];  // VS b0: ScaleAdjust
-	float4 VSGeometry[23];  // VS b2: WorldViewProj, WorldView, PrecipitationOcclusionWorldViewProj, fVars0-4, Color1-3, Velocity, Acceleration, Wind
-	float4 PSGeometry[2];   // PS b2: ColorScale, TextureSize
-	uint4 Descriptors;      // vertex, pixel, extra and extra feature descriptors
+	// First, for ParticleLayerAt. A layer draws the volume again at an offset (xyz) with its share of the density (w).
+	float4 Layers[kMaxLayers];
+	float4 ViewProj[4];
+	float4 Occlusion[4];
+	float3 CameraOffset;  // the volume's centre from the eye
+	float CubeSize;
+	float3 Velocity;  // the rain's streak
+	float Rotation;   // a snowflake's
+	float2 ScaleAdjust;
+	float2 InverseTargetSize;
+	uint4 Descriptors;  // vertex, pixel, extra and extra feature descriptors
 	uint VertexStride;
 	uint FirstIndex;
 	uint2 VertexLayout;  // an ENVCUBE draw's VertexDesc
-	uint4 Textures;      // t0-t3 heap indices
-	uint4 Samplers;      // s0-s3 sampler heap indices
+	uint3 Textures;      // heap indices: source, occlusion map, underwater mask
+	uint VolumeIndexCount;
+	uint3 Samplers;     // sampler heap indices
+	uint VolumeCopies;  // of the first layer: 1, and Real Rain's drop copies
 	uint2 VertexAddress;
 	uint2 IndexAddress;
 	PhysSkyOrgHandles PhysSky;
@@ -186,22 +196,12 @@ struct VS_OUTPUT
 
 #ifdef VSHADER
 #	if defined(PARTICLE_ORG)
-static float2 ScaleAdjust = ParticleDraw.VSTechnique[0].xy;
-static float4x4 WorldViewProj = float4x4(ParticleDraw.VSGeometry[0], ParticleDraw.VSGeometry[1], ParticleDraw.VSGeometry[2], ParticleDraw.VSGeometry[3]);
-static float4x4 PrecipitationOcclusionWorldViewProj =
-	float4x4(ParticleDraw.VSGeometry[8], ParticleDraw.VSGeometry[9], ParticleDraw.VSGeometry[10], ParticleDraw.VSGeometry[11]);
-#		define PARTICLE_ORG_ROW(N) ParticleDraw.VSGeometry[(N) + 12]
-static float4 fVars0 = PARTICLE_ORG_ROW(0);
-static float4 fVars1 = PARTICLE_ORG_ROW(1);
-static float4 fVars2 = PARTICLE_ORG_ROW(2);
-static float4 fVars3 = PARTICLE_ORG_ROW(3);
-static float4 fVars4 = PARTICLE_ORG_ROW(4);
-static float4 Color1 = PARTICLE_ORG_ROW(5);
-static float4 Color2 = PARTICLE_ORG_ROW(6);
-static float4 Color3 = PARTICLE_ORG_ROW(7);
-static float4 Velocity = PARTICLE_ORG_ROW(8);
-static float4 Acceleration = PARTICLE_ORG_ROW(9);
-static float4 Wind = PARTICLE_ORG_ROW(10);
+static float4x4 WorldViewProj = float4x4(ParticleDraw.ViewProj[0], ParticleDraw.ViewProj[1], ParticleDraw.ViewProj[2], ParticleDraw.ViewProj[3]);
+static float4x4 PrecipitationOcclusionWorldViewProj = float4x4(ParticleDraw.Occlusion[0], ParticleDraw.Occlusion[1], ParticleDraw.Occlusion[2], ParticleDraw.Occlusion[3]);
+
+static float4 Layer;  // the vertex's, of ParticleOrgDraw::Layers
+// By a vertex's own index, which would make the compiler load the whole array through ParticleDraw.
+float4 ParticleLayerAt(uint a_layer) { return OrgLatch_ParticleDraw.Load<float4>(OrgOffset_ParticleDraw + a_layer * sizeof(float4)); }
 #	else
 // The geometry's palette block (ParticleShaderRows.cpp): rows 0-10 fVars0-Wind, row 11 ScaleAdjust.xy, the pixel stage's ColorScale and the
 // quad count (asuint w), then the quads' vertices.
@@ -283,25 +283,27 @@ VS_OUTPUT ParticleVertex(VS_INPUT input)
 #		if defined(RAIN)
 	float2 positionOffset = input.TexCoord1.xy;
 #		else
-	float2x2 rotationMatrix = GetRotationMatrix(fVars0.w);
-	float2 positionOffset = mul(rotationMatrix, input.TexCoord1.xy) * ScaleAdjust + mul(rotationMatrix, input.TexCoord1.zw);
+	float2x2 rotationMatrix = GetRotationMatrix(ParticleDraw.Rotation);
+	float2 positionOffset = mul(rotationMatrix, input.TexCoord1.xy) * ParticleDraw.ScaleAdjust + mul(rotationMatrix, input.TexCoord1.zw);
 #		endif
 
+	const float cubeSize = ParticleDraw.CubeSize;
+	const float3 cameraOffset = ParticleDraw.CameraOffset;
 	float3 dropOffset = 0.0;
 #		if defined(RAIN) && defined(REAL_RAIN)
 	// Each copy of the rain volume adds drops the engine leaves out, shifted by a fixed random offset per instance
 	if (RAIN_SETTINGS.Enable && IsDropCopy)
-		dropOffset = ((Random::pcg3d(uint3(input.InstanceID + 1, 0x5241u, 0x494Eu)) >> 8) / 16777216.0) * fVars2.x;
+		dropOffset = ((Random::pcg3d(uint3(input.InstanceID + 1, 0x5241u, 0x494Eu)) >> 8) / 16777216.0) * cubeSize;
 	const Raindrop::Variant variant = Raindrop::GetVariant(input.Position.xyz + dropOffset);
 	// Each drop falls at its own terminal velocity, so this replaces the engine's vertical offset. The volume is placed at the camera plus its
-	// forward offset (fVars1). Both come off here, so a drop keeps its height in the world as the camera moves or tilts.
+	// forward offset. Both come off here, so a drop keeps its height in the world as the camera moves or tilts.
 	if (RAIN_SETTINGS.Enable) {
-		dropOffset.z += variant.speedScale * RAIN_SETTINGS.FallPhase - RainEyeHeight() - fVars1.z - fVars0.z;
+		dropOffset.z += variant.speedScale * RAIN_SETTINGS.FallPhase - RainEyeHeight() - cameraOffset.z - Layer.z;
 		// Wind drift beyond the engine's, plus gust push
 		dropOffset.xy += RAIN_SETTINGS.GustPush.xy;
 	}
 #		endif
-	float3 normalizedPosition = (fVars0.xyz + dropOffset + input.Position.xyz) / fVars2.xxx;
+	float3 normalizedPosition = (Layer.xyz + dropOffset + input.Position.xyz) / cubeSize.xxx;
 	bool plainWrap = false;
 #		if defined(RAIN) && defined(REAL_RAIN)
 	// Plain wrap: the fall phase runs negative, and the engine's mirrored wrap would put those drops under the ground
@@ -314,7 +316,7 @@ VS_OUTPUT ParticleVertex(VS_INPUT input)
 		                                                                 -frac(abs(normalizedPosition));
 
 	float4 msPosition;
-	msPosition.xyz = normalizedPosition * fVars2.xxx + (-(fVars2.x * 0.5).xxx + fVars1.xyz);
+	msPosition.xyz = normalizedPosition * cubeSize.xxx + (-(cubeSize * 0.5).xxx + cameraOffset);
 	msPosition.w = 1;
 
 #		if defined(RAIN) && defined(REAL_RAIN)
@@ -327,7 +329,7 @@ VS_OUTPUT ParticleVertex(VS_INPUT input)
 		const float2 relativeDrift = dropVelocity.xy + RAIN_SETTINGS.GustPush.zw - Raindrop::CameraStreakShare * RAIN_SETTINGS.CameraVelocity.xy;
 		const float3 velocity = float3(relativeDrift, dropVelocity.z * variant.speedScale);
 		float3 motion = dropVelocity.w > 0.0 ? velocity * Raindrop::ShutterTime * RAIN_SETTINGS.MotionStretch :
-		                                       Velocity.xyz * abs(input.TexCoord1.y) * RAIN_SETTINGS.MotionStretch;
+		                                       ParticleDraw.Velocity * abs(input.TexCoord1.y) * RAIN_SETTINGS.MotionStretch;
 		// The streak trails behind the drop
 		float4 center = msPosition - float4(motion * 0.5, 0);
 		float4 leading = mul(WorldViewProj, center + float4(motion * 0.5, 0));
@@ -366,7 +368,7 @@ VS_OUTPUT ParticleVertex(VS_INPUT input)
 	{
 		float4 viewPosition = mul(WorldViewProj, msPosition);
 #		if defined(RAIN)
-		float4 adjustedMsPosition = msPosition - float4(Velocity.xyz, 0);
+		float4 adjustedMsPosition = msPosition - float4(ParticleDraw.Velocity, 0);
 		float positionBlendParam = 0.5 * (1 + input.TexCoord1.y);
 		float4 adjustedViewPosition = mul(WorldViewProj, adjustedMsPosition);
 		float4 finalViewPosition = lerp(adjustedViewPosition, viewPosition, positionBlendParam);
@@ -377,7 +379,7 @@ VS_OUTPUT ParticleVertex(VS_INPUT input)
 		vsout.Position.zw = finalViewPosition.zw;
 	}
 	vsout.Color.xyz = 1.0.xxx;
-	vsout.Color.w = fVars1.w;
+	vsout.Color.w = Layer.w;
 
 	vsout.TexCoord0.xy = input.TexCoord0.xy;
 
@@ -492,16 +494,16 @@ VS_INPUT ParticlePullVertex(uint a_vertexID)
 
 VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
+	// The draw repeats the volume: the first layer's copies, then one volume per further layer.
+	const uint volume = a_vertexID / ParticleDraw.VolumeIndexCount;
+	const bool firstLayer = volume < ParticleDraw.VolumeCopies;
+	Layer = ParticleLayerAt(firstLayer ? 0 : volume - ParticleDraw.VolumeCopies + 1);
+	VS_INPUT input = ParticlePullVertex(a_vertexID - volume * ParticleDraw.VolumeIndexCount);
 #		if defined(RAIN) && defined(REAL_RAIN)
-	const uint volume = max(ParticleDraw.Rain.CopyIndexCount, 1u);
-	const uint copy = a_vertexID / volume;
-	VS_INPUT input = ParticlePullVertex(a_vertexID - copy * volume);
-	IsDropCopy = copy;
-	input.InstanceID = max(copy, 1u) - 1u;
-	return ParticleVertex(input);
-#		else
-	return ParticleVertex(ParticlePullVertex(a_vertexID));
+	IsDropCopy = firstLayer ? volume : 0;
+	input.InstanceID = max(IsDropCopy, 1u) - 1u;
 #		endif
+	return ParticleVertex(input);
 }
 #	else
 /** Three rows a vertex: POSITION, NORMAL, TEXCOORD0.xyz with TEXCOORD1 as R8G8B8A8_SINT in w. Past the snapshot's quads w is 0: no triangle. */
@@ -569,22 +571,16 @@ struct PS_OUTPUT
 
 #	if defined(PARTICLE_ORG)
 static SamplerState SampSourceTexture = SamplerDescriptorHeap[ParticleDraw.Samplers.x];
-#		if defined(GRAYSCALE_TO_COLOR) || defined(GRAYSCALE_TO_ALPHA)
-static SamplerState SampGrayscaleTexture = SamplerDescriptorHeap[ParticleDraw.Samplers.y];
-#		endif
-static SamplerState SampUnderwaterMask = SamplerDescriptorHeap[ParticleDraw.Samplers.w];
+static SamplerState SampUnderwaterMask = SamplerDescriptorHeap[ParticleDraw.Samplers.z];
 
 static Texture2D<float4> TexSourceTexture = ResourceDescriptorHeap[ParticleDraw.Textures.x];
-#		if defined(GRAYSCALE_TO_COLOR) || defined(GRAYSCALE_TO_ALPHA)
-static Texture2D<float4> TexGrayscaleTexture = ResourceDescriptorHeap[ParticleDraw.Textures.y];
-#		endif
-static Texture2D<float4> TexPrecipitationOcclusionTexture = ResourceDescriptorHeap[ParticleDraw.Textures.z];
-static Texture2D<float4> TexUnderwaterMask = ResourceDescriptorHeap[ParticleDraw.Textures.w];
+static Texture2D<float4> TexPrecipitationOcclusionTexture = ResourceDescriptorHeap[ParticleDraw.Textures.y];
+static Texture2D<float4> TexUnderwaterMask = ResourceDescriptorHeap[ParticleDraw.Textures.z];
 #		if defined(RAIN) && defined(REAL_RAIN)
 static Texture2D<float4> TexRaindropNormals = ResourceDescriptorHeap[ParticleDraw.Rain.RaindropNormals];
 #		endif
 
-static float3 TextureSize = ParticleDraw.PSGeometry[1].xyz;
+static const float kOcclusionMapSize = 512.0;  // Mirrors kOcclusionMapSize
 #	else
 SamplerState SampSourceTexture : register(s0);
 #		if defined(GRAYSCALE_TO_COLOR) || defined(GRAYSCALE_TO_ALPHA)
@@ -752,9 +748,9 @@ PS_OUTPUT main(PS_INPUT input)
 	PS_OUTPUT psout;
 
 #	if defined(ENVCUBE)
-	float2 precipitationOcclusionUV = (input.PrecipitationOcclusionTexCoord.xy * 0.5 + 0.5) * TextureSize.x;
+	float2 precipitationOcclusionUV = (input.PrecipitationOcclusionTexCoord.xy * 0.5 + 0.5) * kOcclusionMapSize;
 	float precipitationOcclusion = -input.PrecipitationOcclusionTexCoord.z + TexPrecipitationOcclusionTexture.Load(float3(precipitationOcclusionUV, 0)).x;
-	float2 underwaterMaskUv = TextureSize.yz * input.Position.xy;
+	float2 underwaterMaskUv = ParticleDraw.InverseTargetSize * input.Position.xy;
 	float underwaterMask = TexUnderwaterMask.Sample(SampUnderwaterMask, underwaterMaskUv).x;
 	if (precipitationOcclusion - underwaterMask < 0) {
 		discard;
