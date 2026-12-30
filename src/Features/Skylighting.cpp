@@ -163,8 +163,6 @@ void Skylighting::Prepass()
 
 	if (UpdatesThisFrame())
 		SkylightingPasses::Get().Update(*this);
-	else
-		SkylightingPasses::Get().ClearFirstMap();
 	probeVolumesStand = true;
 }
 

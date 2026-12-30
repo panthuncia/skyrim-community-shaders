@@ -20,10 +20,6 @@
 
 #include <OpenRenderGraph/Host/HostOptions.h>
 #include <Render/LatchBlock.h>
-#include <Render/PassBuilders.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
-#include <Resources/ExternalTextureResource.h>
-#include <rhi_helpers.h>
 
 #include <array>
 #include <cmath>
@@ -71,6 +67,13 @@ namespace
 		return shadows;
 	}
 
+	/** @brief What one run does. */
+	struct ProbeRun
+	{
+		bool zenith = false;             // the frame's map is the zenith capture, which is copied before the update
+		std::optional<Shadows> shadows;  // on a frame that updates the probes
+	};
+
 	// In list order.
 	struct UpdateProbesBlock
 	{
@@ -79,59 +82,6 @@ namespace
 		ShaderBindings::Handle volumes[kVolumes];
 		ShaderBindings::Handle comparisonSampler;
 		ShaderBindings::Handle shadows;
-	};
-
-	struct ClearBindings
-	{
-		org::DeclaredViewToken depth;
-	};
-
-	struct ClearFrame
-	{
-		std::uint32_t width = 0, height = 0;
-		rhi::Format format = rhi::Format::Unknown;
-	};
-
-	/**
-	* @brief Clears the map to 1.0 in every run, after the update read it, so DCLF's next shadow epoch draws into an empty map.
-	*/
-	class OcclusionClearPass final : public org::TypedRenderGraphPass<OcclusionClearPass, ClearFrame, ClearBindings>
-	{
-	public:
-		OcclusionClearPass(const GraphResources::Texture2D& a_map, rhi::Format a_format) :
-			map(RenderGraph::AnchorPasses::TextureOf(a_map)), frame{ a_map.Desc().Width, a_map.Desc().Height, a_format } {}
-
-		ClearBindings Declare(org::PassBuilder& a_builder) { return { a_builder.DepthReadWrite(map).View() }; }
-
-		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, map.Key()); }
-
-		ClearFrame Prepare(const ClearBindings&, const org::PassPrepareContext&) const { return frame; }
-
-		static void Record(const ClearBindings& a_bindings, const ClearFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			rhi::DepthAttachment attachment{};
-			attachment.dsv = a_recording.View(a_bindings.depth);
-			attachment.resource = a_recording.Resolve(a_bindings.depth).GetHandle();
-			attachment.depthLoad = rhi::LoadOp::Clear;
-			attachment.depthStore = rhi::StoreOp::Store;
-			attachment.stencilLoad = rhi::LoadOp::Load;
-			attachment.stencilStore = rhi::StoreOp::Store;
-			attachment.clear.type = rhi::ClearValueType::DepthStencil;
-			attachment.clear.format = a_frame.format;
-			attachment.clear.depthStencil = { 1.0f, 0 };
-			rhi::PassBeginInfo begin{};
-			begin.depth = &attachment;
-			begin.width = a_frame.width;
-			begin.height = a_frame.height;
-			begin.debugName = "Skylighting::OcclusionClear";
-			auto& commands = a_recording.Commands();
-			commands.BeginPass(begin);
-			commands.EndPass();
-		}
-
-	private:
-		FrameAnchors::Texture map;
-		ClearFrame frame;
 	};
 }
 
@@ -145,21 +95,10 @@ struct SkylightingPasses::Impl
 	std::shared_ptr<RenderGraph::RunGate> gate;
 	// The sky occlusion map, and the zenith capture copied from it on zenith frames.
 	std::unique_ptr<GraphResources::Texture2D> occlusion, zenith;
-	rhi::Format clearFormat = rhi::Format::Unknown;  // the occlusion map's depth format
 	RenderGraph::Frame::DeclaredClient client;
 
-	std::optional<Shadows> pending;  // on a frame that updates
-	// A run that clears the map is due.
-	bool clearOcclusion = false;
-	// This frame's map is the zenith capture, so the next run copies it before the update.
-	bool copyZenith = false;
-	// A run with the clear executed, so the map holds no unwritten memory and the update may read it.
-	bool mapCleared = false;
-	/** @brief What the last commit opened, until its stage is submitted. */
-	struct Opened
-	{
-		bool zenith = false, clear = false, update = false;
-	} opened;
+	std::optional<ProbeRun> pending;  // the next run's
+	std::optional<ProbeRun> opened;   // the last commit's, until its stage is submitted
 
 	/** @brief Fields are empty until the engine made its shadow maps. */
 	Imports ImportsNow() const
@@ -172,7 +111,7 @@ struct SkylightingPasses::Impl
 	bool MakeClient(const Imports& a_imports, FrameAnchors::ClientDesc& a_client)
 	{
 		namespace AnchorPasses = RenderGraph::AnchorPasses;
-		// The zenith copy, then the update at -1, before IBL. The clear at 0 touches nothing IBL uses.
+		// The zenith copy, then the update at -1, before IBL.
 		AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kClientId, -2, latch, gate);
 		auto zenithCopy = AnchorPasses::CopyOf("copy-zenith", *occlusion, *zenith, occlusion->Desc().Width, occlusion->Desc().Height);
 		zenithCopy.gate = kZenithEntry;
@@ -186,37 +125,31 @@ struct SkylightingPasses::Impl
 		probeBindings.push_back(Bind::Handle(sampler.Index()));
 		probeBindings.push_back(Bind::Constants(0));
 		builder.Add(AnchorPasses::Dispatch{ .name = "update-probes", .program = program.Get(), .bindings = std::move(probeBindings), .gate = kUpdateEntry });
-		builder.Add("clear-occlusion", FrameAnchors::PassKind::Render, [this]() -> std::shared_ptr<org::RenderPass> {
-			return std::make_shared<OcclusionClearPass>(*occlusion, clearFormat);
-		});
 		a_client.id = kClientId;
 		a_client.passes = builder.TakeOrFatal("Skylighting");
 		a_client.sharedConstants = true;
 		a_client.registerResources = [this](org::RenderGraph& a_graph) {
 			for (const auto& volume : volumes)
 				volume->Register(a_graph);
+			occlusion->Register(a_graph);
 		};
-		a_client.active = [this] { return pending.has_value() || clearOcclusion || copyZenith; };
+		a_client.active = [this] { return pending.has_value(); };
 		a_client.commit = [this](const FrameAnchors::Point&) {
-			// The map holds the zenith capture this frame only. A clear stays due until it is submitted.
-			opened = { .zenith = std::exchange(copyZenith, false), .clear = clearOcclusion, .update = pending.has_value() };
-			if (opened.zenith)
-				gate->OpenDraw(kZenithEntry);
-			if (!pending)
+			opened = std::exchange(pending, std::nullopt);
+			if (!opened)
 				return;
-			latch->WriteValue(RenderGraph::RunGate::Current(), 0, *pending);
-			gate->OpenDispatch(kUpdateEntry, groups[0], groups[1], groups[2]);
-			pending.reset();
+			if (opened->zenith)
+				gate->OpenDraw(kZenithEntry);
+			if (opened->shadows) {
+				latch->WriteValue(RenderGraph::RunGate::Current(), 0, *opened->shadows);
+				gate->OpenDispatch(kUpdateEntry, groups[0], groups[1], groups[2]);
+			}
 		};
 		a_client.executed = [this](const FrameAnchors::Point&) {
-			const auto done = std::exchange(opened, {});
-			if (done.clear) {
-				clearOcclusion = false;
-				mapCleared = true;
-			}
-			if (done.zenith)
+			const auto done = std::exchange(opened, std::nullopt);
+			if (done && done->zenith)
 				globals::features::skylighting.NoteZenithCopied();
-			if (done.update)
+			if (done && done->shadows)
 				globals::features::skylighting.NoteProbesUpdated();
 		};
 		logger::info("[ORG] Skylighting: a client for the next revision (occlusion {}, shadow cascades {}, ESRAM shadows {})", a_imports.occlusion.Id(),
@@ -240,7 +173,7 @@ void SkylightingPasses::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2
 	next->sampler = ShaderBindings::CreateSampler({ .compareEnable = true, .compareOp = rhi::CompareOp::LessEqual, .reduction = rhi::ReductionMode::Comparison });
 	next->latch = RenderGraph::MakeLatch("cs.skylighting.latch", static_cast<std::uint32_t>(sizeof(Shadows)));
 	next->gate = RenderGraph::RunGate::Create("cs.skylighting.gate", kGateEntries);
-	// Drawn by DCLF's shadow epoch, which names its targets by their D3D11 texture and depth view.
+	// Cleared and drawn by DCLF's shadow epoch, which names its targets by their D3D11 texture and depth view.
 	D3D11_TEXTURE2D_DESC mapDesc = a_map;
 	mapDesc.MipLevels = 1;
 	mapDesc.ArraySize = 1;
@@ -256,7 +189,6 @@ void SkylightingPasses::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2
 	next->occlusion->DSV()->GetDesc(&dsvDesc);
 	if (dsvDesc.Format != a_dsvFormat)
 		Fatal(fmt::format("the sky occlusion map's depth view is in format {}, the target's is {}", static_cast<int>(dsvDesc.Format), static_cast<int>(a_dsvFormat)));
-	next->clearFormat = rhi::helpers::ToRHI(a_dsvFormat);
 	// The reset state every version of the volumes is born in: unit SH (fully unoccluded), no accumulated frames, all 32 history bits
 	// lit so a reset does not fade in, full visibility, unknown coverage.
 	namespace RF = RenderGraph::Frame;
@@ -297,7 +229,6 @@ void SkylightingPasses::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2
 			PublishedResources::Publish(*next->volumes[i]);
 	}
 
-	PublishedResources::Publish(*next->occlusion);
 	PublishedResources::Publish(*next->zenith);
 	// The engine makes its shadow maps once a session and raises ShadowCascades then.
 	auto* made = next.get();
@@ -324,9 +255,8 @@ bool SkylightingPasses::VolumesExist() const
 
 bool SkylightingPasses::ZenithReady() const
 {
-	// The map holds unwritten memory until a run with the clear has executed. From then on the copy is in the frame's graph too: an
-	// adopted client stays in it.
-	return IsActive() && impl->mapCleared;
+	// The client's key: the adopted revision has the client, so the zenith copy is in the frame's graph.
+	return IsActive() && RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::ShadowCascades()).size.width != 0;
 }
 
 const GraphResources::Texture2D* SkylightingPasses::OcclusionMap() const
@@ -338,19 +268,13 @@ void SkylightingPasses::Update(const Skylighting& a_feature)
 {
 	if (!IsActive())
 		return;
-	// Until a run with the clear has executed, the map holds unwritten memory, so the update waits. Outside, the volumes come with a later
-	// revision than the frame that left the interior.
-	if (a_feature.sunMaskDrawn && impl->mapCleared && VolumesExist())
-		impl->pending = MakeShadows(a_feature);
-	// ZenithReady held when this frame's capture was taken, so the map holds it.
-	impl->copyZenith = a_feature.zenithFrame;
-	impl->clearOcclusion = true;
-}
-
-void SkylightingPasses::ClearFirstMap()
-{
-	if (IsActive() && !impl->mapCleared)
-		impl->clearOcclusion = true;
+	ProbeRun run{ .zenith = a_feature.zenithFrame };
+	// Outside, the volumes come with a later revision than the frame that left the interior.
+	if (a_feature.sunMaskDrawn && VolumesExist())
+		run.shadows = MakeShadows(a_feature);
+	impl->pending.reset();
+	if (run.zenith || run.shadows)
+		impl->pending = run;
 }
 
 void SkylightingPasses::QueueReset(Skylighting& a_feature)

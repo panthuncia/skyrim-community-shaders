@@ -136,7 +136,7 @@ public:
 	// This frame's capture is the zenith one: due (BeginOcclusionFrame), and taken (PlaceSkyOcclusionMap).
 	bool zenithDue = false;
 	bool zenithFrame = false;
-	// DCLF drew the sky map this frame (occlusionFrame). A map it did not draw is empty, which would count as open sky.
+	// DCLF drew the sky map this frame (occlusionFrame). A map it did not draw holds an earlier frame's.
 	bool skyMapDrawn = false;
 
 	// The render frame BeginOcclusionFrame last ran for, and the sky direction it chose.
