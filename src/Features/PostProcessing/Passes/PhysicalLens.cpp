@@ -7,6 +7,7 @@
 #include "Features/PostProcessing/PhysicalLens.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Frame/KeyedBake.h"
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/TemporalHistory.h"
 #include "RenderGraph/Frame/Variables.h"
@@ -510,10 +511,6 @@ namespace PostChain
 				}
 
 				const bool configured = lens.PrepareOptics(aspect, camera, focusM);
-				pendingMapping.reset();
-				pendingWave.reset();
-				pendingGhostWave.reset();
-				pendingPlan.reset();
 				// The build's parts, not the live settings: they switch in with the revision that adopts the build.
 				const bool mapped = configured && r.parts.imageEffects;
 				if (mapped != lastMapped || configured != lastConfigured)
@@ -525,12 +522,12 @@ namespace PostChain
 				bool imaging = false;
 				if (mapped) {
 					const auto [optics, table] = lens.CameraMapping(aspect);
-					if (!madeMapping || std::memcmp(&optics, &madeMapping->imaging, sizeof(optics)) || std::memcmp(&table, &madeMapping->table, sizeof(table))) {
+					if (mappingBake.Due(BytesOf(optics, table))) {
 						constants->WriteValue(run, kImagingOffset, optics);
 						constants->WriteValue(run, kTableOffset, table);
 						imaging = true;
 						a_commit.Open(r.mappingGate, table.width, table.height, 3);
-						pendingMapping = Mapping{ optics, table };
+						mappingBake.Take();
 					}
 				}
 
@@ -565,7 +562,7 @@ namespace PostChain
 
 				if (wave) {
 					const auto inputs = lens.DiffractionFor(rs.width, rs.height, r.parts.imageEffects);
-					if (!madeWave || !PhysicalLens::DiffractionCacheEqual(inputs, *madeWave)) {
+					if (waveBake.Due(BytesOf(PhysicalLens::DiffractionCacheKey(inputs.sampling)), inputs.optics.blades, inputs.optics.rotation, inputs.optics.bladeCurvature)) {
 						if (!imaging) {
 							constants->WriteValue(run, kImagingOffset, inputs.optics);
 							constants->WriteValue(run, kTableOffset, inputs.table);
@@ -573,7 +570,7 @@ namespace PostChain
 						}
 						for (const auto& [entry, groups] : r.cacheEntries)
 							a_commit.Open(entry, groups[0], groups[1], groups[2]);
-						pendingWave = inputs;
+						waveBake.Take();
 					}
 					composite = inputs.sampling;
 					a_commit.Open(r.waveOneEntry, 1);
@@ -590,21 +587,20 @@ namespace PostChain
 				if (drawGhosts) {
 					if (lens.settings.GhostDiffraction > 0.f) {
 						const auto ghostWave = lens.GhostWaveFor();
-						if (!madeGhostWave || ghostWave.aperture != madeGhostWave->aperture || ghostWave.surface != madeGhostWave->surface) {
+						if (ghostWaveBake.Due(ghostWave.aperture, ghostWave.surface)) {
 							a_commit.Write(r.ghostWaveLatch, GhostWaveLatch{ ghostWave.aperture, ghostWave.surface });
 							a_commit.Open(r.ghostMaterialEntry, PhysicalLensGhostWave::Size / 8, PhysicalLensGhostWave::Size / 8);
 							a_commit.Open(r.ghostFieldEntry, PhysicalLensGhostWave::Size / 8, PhysicalLensGhostWave::Size / 8, 3);
 							a_commit.Open(r.ghostTransformEntry, PhysicalLensGhostWave::Size, 3);
 							const auto groups = org::services::PlanGenerateMipsGroups(PhysicalLensGhostWave::Size, PhysicalLensGhostWave::Size, kAtlasMips, 1);
 							std::copy_n(groups.begin(), (std::min)(groups.size(), mips.size()), mips.begin());
-							pendingGhostWave = ghostWave;
+							ghostWaveBake.Take();
 						}
 					}
 					// Cache only selected paths' plans. A new model or sensor starts the table over.
-					const PlanKey key{ GhostModel(), sensorWidth, sensorHeight };
-					if (!madePlan || madePlan->model != key.model || madePlan->sensorWidth != key.sensorWidth || madePlan->sensorHeight != key.sensorHeight) {
+					if (planBake.Due(GhostModel(), sensorWidth, sensorHeight)) {
 						a_commit.Open(r.planClearEntry, (kPlanCount + 63) / 64);
-						pendingPlan = key;
+						planBake.Take();
 					}
 					a_commit.Open(r.jobsEntry, static_cast<uint32_t>(lens.settings.MaxSources));
 					a_commit.Open(r.ghostEntry, 1);
@@ -624,27 +620,7 @@ namespace PostChain
 			{
 				readback->Executed();
 				ranOwnFocus = pendingOwnFocus;
-				if (pendingMapping)
-					madeMapping = std::exchange(pendingMapping, std::nullopt);
-				if (pendingWave)
-					madeWave = std::exchange(pendingWave, std::nullopt);
-				if (pendingGhostWave)
-					madeGhostWave = std::exchange(pendingGhostWave, std::nullopt);
-				if (pendingPlan)
-					madePlan = std::exchange(pendingPlan, std::nullopt);
 			}
-
-			struct Mapping
-			{
-				PhysicalLensImaging::GPUParameters imaging;
-				PhysicalLensImaging::CameraTableParameters table;
-			};
-
-			struct PlanKey
-			{
-				std::shared_ptr<const void> model;  // the current ghost paths' snapshot, held so that another cannot take its address
-				float sensorWidth = 0, sensorHeight = 0;
-			};
 
 			/** @brief The flare constants the adopted ghost paths were built for. Null until paths are adopted. */
 			std::shared_ptr<const void> GhostModel() const { return paths->Current()->owner; }
@@ -1009,15 +985,16 @@ namespace PostChain
 			bool ranOwnFocus = false, pendingOwnFocus = false;
 			std::uint32_t firstFocusStamp = 0;                               // the stamp of the last reset's run
 			RenderGraph::Frame::TemporalHistory focusHistory, ghostHistory;  // the resolved focus and the traced beams
-			std::shared_ptr<const void> beamModel;                           // the paths snapshot the beams last traced, held as PlanKey::model
+			std::shared_ptr<const void> beamModel;                           // the paths snapshot the beams last traced, held so that another cannot take its address
 			float resolvedFocusM = 10.f;
 			bool lastMapped = false, lastConfigured = true;  // for the log line when either changes
 
-			// What each cache was made from, and what this frame asked for until Executed. The caches are shared by every build.
-			std::optional<Mapping> madeMapping, pendingMapping;
-			std::optional<PhysicalLens::DiffractionInputs> madeWave, pendingWave;
-			std::optional<PhysicalLensGhostWave::Parameters> madeGhostWave, pendingGhostWave;
-			std::optional<PlanKey> madePlan, pendingPlan;
+			// The caches, shared by every build.
+			RenderGraph::Frame::KeyedBake<std::array<std::byte, kImagingBytes + kTableBytes>> mappingBake{ "the lens mapping" };
+			RenderGraph::Frame::KeyedBake<std::array<std::byte, sizeof(PhysicalLensImaging::DiffractionParameters)>, unsigned, float, float> waveBake{ "the lens starburst" };
+			RenderGraph::Frame::KeyedBake<std::array<float, 4>, std::array<float, 4>> ghostWaveBake{ "the lens ghost diffraction" };
+			// By the ghost paths' snapshot, held so that another cannot take its address, and the sensor.
+			RenderGraph::Frame::KeyedBake<std::shared_ptr<const void>, float, float> planBake{ "the lens ghost plans" };
 		};
 	}
 

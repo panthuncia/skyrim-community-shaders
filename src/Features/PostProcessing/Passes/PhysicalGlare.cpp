@@ -1,9 +1,9 @@
 
 #include "Features/PostProcessing/PostEffect.h"
 
-#include "Features/LinearLighting.h"
 #include "Features/PostProcessing/PhysicalGlare.h"
 #include "Globals.h"
+#include "RenderGraph/Frame/KeyedBake.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <array>
 #include <format>
-#include <optional>
 
 namespace PostChain
 {
@@ -73,16 +72,9 @@ namespace PostChain
 			return *globals::features::postProcessing.GetPipelineFeature<PhysicalGlare>(PostProcessing::FeaturePipelineIndex::PhysicalGlare);
 		}
 
-		/** @brief What every build shares: the declared aperture and PSF spectrum, and what the PSF in them was made from. */
-		struct Persistent
-		{
-			RenderGraph::Frame::DeclaredTexture2D apertureBase;
-			std::array<RenderGraph::Frame::DeclaredTexture2D, 3> psfSpectrum;
-			PhysicalGlare::PSFParams made{};
-			bool madeValid = false;
-		};
+		using GlareBake = RenderGraph::Frame::KeyedBake<std::array<std::byte, sizeof(PhysicalGlare::GlareCB)>>;
 
-		/** @brief One build's latch regions, gate entries and sizes, and what its frames asked for until Executed. */
+		/** @brief One build's latch regions, gate entries, sizes and bakes. */
 		class PhysicalGlareRun final : public Run
 		{
 		public:
@@ -95,8 +87,14 @@ namespace PostChain
 				float width = 0.f, height = 0.f;
 			};
 
-			PhysicalGlareRun(Persistent& a_persistent, const Regions& a_regions) :
-				persistent(a_persistent), regions(a_regions) {}
+			PhysicalGlareRun(const Regions& a_regions, const RenderGraph::Frame::DeclaredTexture2D& a_aperture,
+				std::span<const RenderGraph::Frame::DeclaredTexture2D> a_psf) :
+				regions(a_regions)
+			{
+				apertureBake.Output(a_aperture);
+				for (const auto& texture : a_psf)
+					psfBake.Output(texture);
+			}
 
 			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
 			{
@@ -106,65 +104,39 @@ namespace PostChain
 				// The tear film's clock runs while it animates.
 				if (TearFilmAnimated(effective))
 					glare.tearFilmTimeAccum += deltaTime;
-				const bool useAP1 = globals::features::linearLighting.IsACEScgActive();
-
-				pending.reset();
-
-				// A version no bake wrote holds only its birth, so make the PSF again. A new build may have new programs, so its
-				// first bake is an explicit per-build remake (bakedThisBuild).
-				const auto& adopted = RenderGraph::Frame::Revision::Adopted();
-				if (!bakedThisBuild || !adopted.Written(persistent.apertureBase) || !adopted.Written(persistent.psfSpectrum[0]))
-					persistent.madeValid = false;
-				apertureVersion = adopted.Version(persistent.apertureBase);
-				for (std::size_t i = 0; i < psfVersions.size(); ++i)
-					psfVersions[i] = adopted.Version(persistent.psfSpectrum[i]);
-
 				const uint fftSize = regions.fftSize;
-				const bool remakeAperture = !persistent.madeValid || PhysicalGlare::NeedsApertureRegeneration(persistent.made, effective, fftSize);
-				const bool remakePsf = remakeAperture || PhysicalGlare::NeedsPSFRegeneration(persistent.made, effective, fftSize, useAP1);
-				if (remakePsf)
-					pending = PhysicalGlare::CapturePSFParams(effective, fftSize, useAP1);
-
 				const auto data = glare.BuildConstants(effective, deltaTime, fftSize, regions.width, regions.height);
 				a_commit.Write(regions.constants, data);
 				// The static aperture leaves out the tear film, which has its own pass.
 				auto apertureData = data;
 				apertureData.TearFilmStrength = 0.f;
 				a_commit.Write(regions.apertureConstants, apertureData);
-				if (remakeAperture)
+
+				// The bakes read all but the scene passes' own constants. While the tear film animates, its time makes the PSF again every frame.
+				auto psfKey = data;
+				psfKey.Threshold = psfKey.Intensity = psfKey.AdaptSpeed = psfKey.DeltaTime = psfKey.PaddingRatio = 0.f;
+				auto apertureKey = psfKey;
+				apertureKey.TearFilmStrength = apertureKey.TearFilmTime = 0.f;
+				const bool aperture = apertureBake.Due(BytesOf(apertureKey));
+				if (aperture) {
 					a_commit.Open(regions.apertureGate, regions.groups, regions.groups);
-				if (remakePsf) {
+					apertureBake.Take();
+				}
+				if (psfBake.Due(BytesOf(psfKey)) || aperture) {
 					a_commit.Open(regions.psfGate, regions.groups, regions.groups);
 					a_commit.Open(regions.psfFftGate, fftSize);
+					psfBake.Take();
 				}
 			}
 
-			void Executed() override
-			{
-				if (!pending)
-					return;
-				persistent.made = *pending;
-				persistent.madeValid = true;
-				pending.reset();
-				bakedThisBuild = true;
-				// A PSF bake writes the aperture and every spectrum texture.
-				RenderGraph::Frame::NoteWritten(persistent.apertureBase, apertureVersion);
-				for (std::size_t i = 0; i < psfVersions.size(); ++i)
-					RenderGraph::Frame::NoteWritten(persistent.psfSpectrum[i], psfVersions[i]);
-			}
-
 		private:
-			Persistent& persistent;
 			Regions regions;
-			std::optional<PhysicalGlare::PSFParams> pending;
-			bool bakedThisBuild = false;            // a bake of this build was submitted
-			const void* apertureVersion = nullptr;  // the versions the last commit's bake writes
-			std::array<const void*, 3> psfVersions{};
+			GlareBake apertureBake{ "the glare aperture" }, psfBake{ "the glare PSF" };
 		};
 
 		/**
-		* @brief The aperture and PSF spectrum are persistent and remade only when their settings change, through gated passes. A request repeats
-		* until a frame with it reached the GPU with this build. The glare is a published side output for Composite.
+		* @brief The aperture and PSF spectrum are persistent and remade through gated passes when their settings change, and by each build. The
+		* glare is a published side output for Composite.
 		*/
 		class PhysicalGlareEffect final : public Effect
 		{
@@ -183,9 +155,9 @@ namespace PostChain
 				};
 				const auto dependencies = DependsOn(glare.settings.FFTResolution);
 				const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::Persistent };
-				persistent.apertureBase = DeclareTexture2D("PostProcessing::PhysicalGlare::ApertureBase", dependencies, desc, options, ExistsWhen(glare.enabled));
+				apertureBase = DeclareTexture2D("PostProcessing::PhysicalGlare::ApertureBase", dependencies, desc, options, ExistsWhen(glare.enabled));
 				for (int channel = 0; channel < 3; ++channel)
-					persistent.psfSpectrum[channel] =
+					psfSpectrum[channel] =
 						DeclareTexture2D(std::format("PostProcessing::PhysicalGlare::PSF_FFT_{}", kChannels[channel]), dependencies, desc, options, ExistsWhen(glare.enabled));
 			}
 
@@ -216,8 +188,6 @@ namespace PostChain
 				const bool tearFilm = TearFilm(a_inputs);
 				const auto& shape = a_builder.GetShape();
 
-				const auto& apertureBase = persistent.apertureBase;
-				const auto& psfSpectrum = persistent.psfSpectrum;
 				a_builder.Register(*apertureBase);
 				for (const auto& texture : psfSpectrum)
 					a_builder.Register(*texture);
@@ -306,7 +276,7 @@ namespace PostChain
 					.bindings = { Bind::Shared(), Bind::Srv(a_builder.Current()), Bind::Srv(packed), Bind::Uav(output), glareLatch },
 					.groups = { (shape.width + 7) >> 3, (shape.height + 7) >> 3, 1 } });
 				a_builder.Publish(Published::kGlare, output);
-				return std::make_shared<PhysicalGlareRun>(persistent, regions);
+				return std::make_shared<PhysicalGlareRun>(regions, apertureBase, psfSpectrum);
 			}
 
 		private:
@@ -344,7 +314,9 @@ namespace PostChain
 				return programs;
 			}
 
-			Persistent persistent;
+			// Declared once, for every build.
+			RenderGraph::Frame::DeclaredTexture2D apertureBase;
+			std::array<RenderGraph::Frame::DeclaredTexture2D, 3> psfSpectrum;
 		};
 	}
 

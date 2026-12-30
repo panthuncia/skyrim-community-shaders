@@ -20,7 +20,9 @@
 #include <Render/RunRef.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -405,6 +407,16 @@ namespace PostChain
 		const RenderGraph::RunGate& gate;
 		float2 displaySize;
 	};
+
+	/** @brief The values' bytes, for a RenderGraph::Frame::KeyedBake whose key is a whole constant block. */
+	template <class... T>
+	std::array<std::byte, (sizeof(T) + ...)> BytesOf(const T&... a_values)
+	{
+		std::array<std::byte, (sizeof(T) + ...)> bytes;
+		std::size_t at = 0;
+		((std::memcpy(bytes.data() + at, &a_values, sizeof(T)), at += sizeof(T)), ...);
+		return bytes;
+	}
 
 	/**
 	* @brief A small copy from the GPU to the CPU that a kept recording can replay (org::RunReadback). Make one per effect and keep it

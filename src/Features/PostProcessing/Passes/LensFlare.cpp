@@ -3,6 +3,7 @@
 
 #include "Features/PostProcessing/LensFlare.h"
 #include "Globals.h"
+#include "RenderGraph/Frame/KeyedBake.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
@@ -39,17 +40,6 @@ namespace PostChain
 
 		constexpr std::uint32_t Tiles(std::uint32_t a_size) { return (a_size + 7) >> 3; }
 
-		/** @brief What a kernel spectrum was baked from. */
-		struct KernelKey
-		{
-			float kernelScale = 0.f;
-			float apertureSize = 0.f;
-			float apertureRotation = 0.f;
-			int apertureBlades = 0;
-
-			bool operator==(const KernelKey&) const = default;
-		};
-
 		/** @brief The pipeline's instance now, since PostProcessing::SetupResources makes new ones. */
 		LensFlare& Live() { return *globals::features::postProcessing.GetPipelineFeature<LensFlare>(PostProcessing::FeaturePipelineIndex::LensFlare); }
 
@@ -68,16 +58,12 @@ namespace PostChain
 			std::uint32_t blurPasses = 0;  // Fast path: Kawase down and up pairs
 		};
 
-		/** @brief One kernel group of one build: its latch copy, its bake gates, and what its spectrum holds. */
+		/** @brief One kernel group of one build: its latch copy and the bake of its spectrum. */
 		struct Kernel
 		{
-			const RenderGraph::Frame::DeclaredTexture2D* spectrum = nullptr;  // the effect's, for the session
-			KernelKey key;
-			bool baked = false;             // the spectrum holds key's kernel
-			bool pending = false;           // this frame's commit bakes it, until Executed
-			const void* version = nullptr;  // the spectrum version this frame's commit bakes
 			LatchRegion<CB> constants;
 			GateEntry prepareGate, fftGate;
+			std::unique_ptr<RenderGraph::Frame::KeyedBake<float, float, float, int>> bake;  // by scale, aperture size, rotation and blades
 		};
 
 		/** @brief The constants for a dispatch that reads and writes these sizes. */
@@ -114,7 +100,6 @@ namespace PostChain
 				// The halo is in the first group only.
 				const auto groups = flare.KernelGroups(data.ActiveGhostMask);
 				const std::uint32_t n = shape.fftSize;
-				const auto& adopted = RenderGraph::Frame::Revision::Adopted();
 				for (std::size_t i = 0; i < kernels.size(); ++i) {
 					auto& kernel = kernels[i];
 					CB group = Sized(data, halfWidth, halfHeight, n, n);
@@ -130,37 +115,18 @@ namespace PostChain
 						group.HaloStrength = 0.f;
 					a_commit.Write(kernel.constants, group);
 
-					// A new version of the spectrum holds only its birth until a bake of it was submitted.
-					if (!adopted.Written(*kernel.spectrum))
-						kernel.baked = false;
-					kernel.version = adopted.Version(*kernel.spectrum);
-					const KernelKey key{ group.KernelScale, group.ApertureSize, group.ApertureRotation, group.ApertureBlades };
-					if (key != kernel.key) {
-						kernel.key = key;
-						kernel.baked = false;
-					}
-					kernel.pending = !kernel.baked;
-					if (kernel.pending) {
+					if (kernel.bake->Due(group.KernelScale, group.ApertureSize, group.ApertureRotation, group.ApertureBlades)) {
 						a_commit.Open(kernel.prepareGate, Tiles(n), Tiles(n));
 						a_commit.Open(kernel.fftGate, n);
+						kernel.bake->Take();
 					}
-				}
-			}
-
-			void Executed() override
-			{
-				for (auto& kernel : kernels) {
-					if (kernel.pending)
-						RenderGraph::Frame::NoteWritten(*kernel.spectrum, kernel.version);
-					kernel.baked = kernel.baked || kernel.pending;
-					kernel.pending = false;
 				}
 			}
 		};
 
 		/**
 		* @brief Every pass has its own latch copy of LensFlareCB, since the sizes and masks differ between them. The kernel spectra are
-		* persistent, and Commit keeps opening their gated bake until a baking frame reached the GPU with this build.
+		* persistent, and each build bakes them again.
 		*/
 		class LensFlareEffect final : public Effect
 		{
@@ -377,8 +343,9 @@ namespace PostChain
 				kernels.resize(a_run.shape.groups);
 				for (std::size_t i = 0; i < kernels.size(); ++i) {
 					auto& kernel = kernels[i];
-					kernel.spectrum = &spectra[i];
-					a_builder.Register(**kernel.spectrum);
+					a_builder.Register(*spectra[i]);
+					kernel.bake = std::make_unique<RenderGraph::Frame::KeyedBake<float, float, float, int>>(std::format("lens flare kernel {}", i));
+					kernel.bake->Output(spectra[i]);
 					kernel.constants = a_builder.Latch<CB>();
 					kernel.prepareGate = a_builder.Gate();
 					kernel.fftGate = a_builder.Gate();
@@ -394,7 +361,7 @@ namespace PostChain
 
 				for (std::size_t i = 0; i < kernels.size(); ++i) {
 					const auto& kernel = kernels[i];
-					const auto& spectrum = **kernel.spectrum;
+					const auto& spectrum = *spectra[i];
 					const auto step = [i](const char* a_name) { return std::format("group{}-{}", i, a_name); };
 					// Group counts are zero except on the frames the kernel is baked.
 					a_builder.Dispatch({ .name = step("bokeh"), .program = a_programs.prepare, .bindings = FFTBindings(kernel.constants, none, none, none, Bind::Uav(fftA), none), .gate = kernel.prepareGate });

@@ -217,18 +217,13 @@ PhysicalLens::DiffractionInputs PhysicalLens::DiffractionFor(unsigned width, uns
 	return inputs;
 }
 
-bool PhysicalLens::DiffractionCacheEqual(const DiffractionInputs& a_left, const DiffractionInputs& a_right)
+PhysicalLensImaging::DiffractionParameters PhysicalLens::DiffractionCacheKey(PhysicalLensImaging::DiffractionParameters a_sampling)
 {
 	// Source gain and unused legacy surface fields do not change the real-pupil FFT.
-	const auto key = [](PhysicalLensImaging::DiffractionParameters a_sampling) {
-		a_sampling.starburst[1] = 0;
-		a_sampling.surface[0] = a_sampling.surface[2] = 0;
-		a_sampling.enabled = 0;
-		return a_sampling;
-	};
-	const auto left = key(a_left.sampling), right = key(a_right.sampling);
-	return a_left.optics.blades == a_right.optics.blades && a_left.optics.rotation == a_right.optics.rotation &&
-	       a_left.optics.bladeCurvature == a_right.optics.bladeCurvature && !std::memcmp(&left, &right, sizeof(left));
+	a_sampling.starburst[1] = 0;
+	a_sampling.surface[0] = a_sampling.surface[2] = 0;
+	a_sampling.enabled = 0;
+	return a_sampling;
 }
 
 PhysicalLensGhostWave::Parameters PhysicalLens::GhostWaveFor() const
