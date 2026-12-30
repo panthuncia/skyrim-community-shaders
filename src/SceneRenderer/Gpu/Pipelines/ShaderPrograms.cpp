@@ -544,13 +544,14 @@ namespace SceneRenderer
 			const bool unkeyed = colourPixel && a_pulled && effectStage && RenderGraphRuntime::VendorId() == kNvidia;
 			addDefine(unkeyed, L"DCLF_UNKEYED_DRAWS");
 			addDefine(!spirv && !unkeyed, L"DEVICE_REF_ASSUME_UNIFORM");
-			// AMD's and Intel's Vulkan drivers loop over the distinct indices of every non-uniform read. These pixel stages shade one draw of a wave at
-			// a time (Lighting.hlsl only with this define), so their refs and texture indices are marked uniform there (DCLF_ROW_INDEX).
+			// AMD's drivers, and Intel's Vulkan driver, loop over the distinct indices of every non-uniform read. These pixel stages shade one draw of a
+			// wave at a time (Lighting.hlsl only with this define), so their refs and texture indices are marked uniform there (DCLF_ROW_INDEX).
 			constexpr std::uint32_t kAmd = 0x1002, kIntel = 0x8086;
-			const std::uint32_t vulkanVendor = spirv ? RenderGraphRuntime::VendorId() : 0;
+			const std::uint32_t vendor = RenderGraphRuntime::VendorId();
+			const std::uint32_t vulkanVendor = spirv ? vendor : 0;
 			// The foliage's: a group's pixels are of one pipeline row and one material row (FoliageListsCS.hlsl).
 			const bool keyed = a_stage.foliage == FoliageStage::Light ||
-			                   (colourPixel && a_pulled && (vulkanVendor == kAmd || vulkanVendor == kIntel) && (stageFile == "Lighting.hlsl" || effectStage));
+			                   (colourPixel && a_pulled && (vendor == kAmd || vulkanVendor == kIntel) && (stageFile == "Lighting.hlsl" || effectStage));
 			addDefine(keyed, L"DCLF_KEYED_DRAWS");
 			addDefine(keyed && spirv, L"DEVICE_REF_ASSUME_UNIFORM");
 			// An AMD vertex wave holds one draw's vertices, and a pulled draw has one instance, which the compiler can't tell. Other vendors may mix draws.

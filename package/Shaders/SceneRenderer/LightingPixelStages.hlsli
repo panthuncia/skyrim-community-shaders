@@ -49,7 +49,7 @@ void main(DCLF_DEPTH_ALPHA_VS_OUTPUT input)
 #else
 // A wave can hold quads of several draws, so each lane reads the rows of its own instance and the descriptor indices are non-uniform
 // (DCLF_ROW_INDEX). A quad's four lanes are one draw's, so their derivatives hold.
-// DCLF_KEYED_DRAWS shades one draw of the wave at a time, with uniform rows and indices: AMD's and Intel's Vulkan drivers wrap every
+// DCLF_KEYED_DRAWS shades one draw of the wave at a time, with uniform rows and indices: AMD's drivers and Intel's Vulkan driver wrap every
 // non-uniform read in a loop over the wave's distinct indices, hundreds of them in a terrain stage. Each pass takes at least one lane, so
 // 64 passes are enough for any wave, and the bound keeps a miscompiled exit from losing the device.
 #	if defined(DCLF_TERRAIN_BAKE)
