@@ -15,8 +15,6 @@
  */
 struct DeveloperTools : Feature
 {
-	static DeveloperTools* GetSingleton();
-
 	/** @brief Nexus Mods page of the devbench SKSE plugin. */
 	static constexpr const char* kDevBenchNexusUrl = "https://www.nexusmods.com/skyrimspecialedition/mods/181326";
 
@@ -51,6 +49,8 @@ private:
 		Count
 	};
 
+	/** @brief Whether this build has the tool. Only those get a card and a search entry. */
+	static bool IsBuilt(Tool a_tool);
 	/** @brief Opens the devbench Nexus Mods page in the default browser. */
 	static void OpenDevBenchNexusPage();
 
