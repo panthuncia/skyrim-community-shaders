@@ -72,7 +72,7 @@ card, and look for objects that are culled in view. `CS_DCLF_PORTAL_UNIFORM_SCAN
 **Check.** `shader-check` (`tools/shader-check`) finds the known failing form in SPIR-V, and stores through a non-uniform descriptor in
 pixel stages (below). A finding means the code is risky for the driver's compiler. It does not prove a wrong result.
 
-- `tools/validate-shaders.py` and `tools/check-dual-target-shaders.py` run it on every shader they compile when it is built, and say so
+- `tools/validate-shaders.py` runs it on every shader it compiles when it is built, and says so
   when it is not. CI builds it. `tools/shader-check/CMakeLists.txt` has the build commands.
 - The variants a game run compiled are in the shader store. `shader-check --store <Data/ShaderCacheORG/v3>` checks them all.
 - There is no way to allow a line: rewrite the guard or the store.

@@ -322,7 +322,7 @@ jobs:
             - name: Prepare shaders
               if: steps.check-hlsl.outputs.skip != 'true'
               uses: ./.github/actions/prepare-shaders
-            # Finds SPIR-V that a GPU driver compiles wrongly. The two shader steps below use it when it is built. Its packages come
+            # Finds SPIR-V that a GPU driver compiles wrongly. The shader step below uses it when it is built. Its packages come
             # from the vcpkg folder of the step above.
             - name: Build and test shader-check
               if: steps.check-hlsl.outputs.skip != 'true'
@@ -353,13 +353,6 @@ jobs:
               run: |
                   set -o pipefail
                   python tools/validate-shaders.py --shader-dir build/ALL/aio/Shaders | tee build/shader-validation.log
-
-            # The binding macros' samples (Common/OrgResources.hlsli) and the push block's size. prepare-shaders made the
-            # package/Shaders/ORGModuleServices copy the shaders include.
-            - name: Check dual-target shaders
-              if: steps.check-hlsl.outputs.skip != 'true'
-              shell: bash
-              run: python tools/check-dual-target-shaders.py
 
             - name: Upload shader validation logs
               if: failure() && steps.check-hlsl.outputs.skip != 'true'

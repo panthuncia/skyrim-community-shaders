@@ -209,7 +209,7 @@ The rules are in [shader-rules.md](./shader-rules.md). Read its short list befor
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Everything that needs no build  | `pre-commit run --all-files`: include layers, hooks on the engine, engine addresses, holders and lifetimes, reads and writes of game state, translations, formatting |
 | It compiles                     | `./BuildDevFast.bat`                                                                                                                                                 |
-| Shaders build for both backends | `python tools/check-dual-target-shaders.py <file>`                                                                                                                   |
+| Shaders build for both backends | `python tools/validate-shaders.py <file>`                                                                                                                            |
 | All variants of a shader build  | `python tools/validate-shaders.py --from-source --filter <file>`                                                                                                     |
 | Constants C++ and shaders share | `python tools/check-shader-constants.py` (`--verbose` lists the pairs): scalars with a `Mirrors` comment. It doesn't read struct layouts, vectors or arrays |
 | Shaders of separate downloads   | `python tools/check-separate-shaders.py`                                                                                                                             |

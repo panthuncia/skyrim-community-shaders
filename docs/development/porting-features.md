@@ -60,7 +60,7 @@ by comparing.
 Replace the `register(...)` declarations with one resource list; the body stays. Then check that it builds for every backend:
 
 ```bash
-python tools/check-dual-target-shaders.py "features/My Feature/Shaders/MyFeature/MyCS.hlsl"
+python tools/validate-shaders.py "features/My Feature/Shaders/MyFeature/MyCS.hlsl"
 ```
 
 - **The push block holds 32 words**, one per resource. Per-frame values go in a latch.

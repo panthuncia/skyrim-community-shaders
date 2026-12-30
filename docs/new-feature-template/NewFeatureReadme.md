@@ -48,7 +48,7 @@ A step holds at most `kMaxNames` clients. The compiler reports it when a step is
 ## 3. Build and run it
 
 1. `./BuildDevFast.bat`
-2. `python tools/check-dual-target-shaders.py "features/New Feature/Shaders/NewFeature/SaturationCS.hlsl"`
+2. `python tools/validate-shaders.py "features/New Feature/Shaders/NewFeature/SaturationCS.hlsl"`
 3. Install the build and start the game on Vulkan, the default ([debugging.md](../development/debugging.md) says how to choose a mode).
 
 Set Saturation to 0 and the world turns grey. Now you have a working starting point.

@@ -17,16 +17,15 @@ import tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from importlib import import_module  # noqa: E402
+from dxc import find_dxc, spirv_flags  # noqa: E402
 
-dual_target = import_module("check-dual-target-shaders")
 CASE = re.compile(r"^#(?:el)?if defined\((\w+)\)\s*// (\w+)(?:, (\w+))?")
 
 
 def compile_case(dxc, source, stage, name, folder):
     out = folder / f"{name}.spv"
     # The game's flags. The guard cases bind their own buffers, so the driver oracle can run them.
-    command = [str(dxc), "-E", "main", "-T", f"{stage}_6_6", "-HV", "2021", "-Zi", *dual_target.spirv_flags(), "-D", name, "-Fo", str(out), str(source)]
+    command = [str(dxc), "-E", "main", "-T", f"{stage}_6_6", "-HV", "2021", "-Zi", *spirv_flags(), "-D", name, "-Fo", str(out), str(source)]
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode != 0:
         sys.exit(f"{name} does not compile:\n{result.stderr}")
@@ -60,7 +59,7 @@ def main():
     parser.add_argument("--gpu", default="Radeon")
     parser.add_argument("--reference", default="NVIDIA")
     args = parser.parse_args()
-    dxc = dual_target.find_dxc(args.dxc)
+    dxc = find_dxc(args.dxc)
 
     failed = 0
     with tempfile.TemporaryDirectory() as temporary:

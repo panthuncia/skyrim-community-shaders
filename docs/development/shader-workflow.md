@@ -16,7 +16,7 @@ python tools/verify-shader-refactor.py package/Shaders/Foo.hlsl
 python tools/validate-shaders.py --from-source --filter DiffuseIBLCS
 
 # Build a shader to SPIR-V and DXIL, and check its push block (see "Dual-target shaders")
-python tools/check-dual-target-shaders.py features/IBL/Shaders/IBL/DiffuseIBLCS.hlsl
+python tools/validate-shaders.py features/IBL/Shaders/IBL/DiffuseIBLCS.hlsl
 ```
 
 ## Verifying refactors
@@ -92,7 +92,7 @@ boundary. Put `PUSH` entries last.
   latched block that a hot shader reads many times, through the latch region's own constant view (below).
 - **The limit.** The whole push block is at most 32 words (128 bytes), Vulkan's guaranteed push-constant size. D3D12's root
   signature holds 64 words. Handles take one word each, so a pass with 12 resources has 20 words left for `PUSH` data.
-  `ShaderBindings::Words<Block>()` fails to compile above the limit, and `tools/check-dual-target-shaders.py` checks the
+  `ShaderBindings::Words<Block>()` fails to compile above the limit, and `tools/validate-shaders.py <file>` checks the
   shader side.
 
 **Which build a scene shader is.** `Water.hlsl`, `Effect.hlsl`, `Particle.hlsl` and `Utility.hlsl` hold several `main` functions. These defines
@@ -222,11 +222,11 @@ A `LATCH` entry is a `ShaderBindings::Latch` member (two words) in list order. A
 after the handles. Raster passes give `ShaderBindings::Data(block)` as
 `RasterProgram::DrawDesc::constants`.
 
-**Validating.** `tools/check-dual-target-shaders.py` (see Quick Reference) builds SPIR-V and DXIL with `CS_ORG_BINDLESS`, runs `spirv-val`
-and checks the push block's size. Without arguments it checks `tests/Shaders/OrgResourcesSampleCS.hlsl`, which uses every kind and resource type,
-`tests/Shaders/OrgSharedConstantsSampleCS.hlsl` (the shared constant buffers and an `EXTERN` entry), and `DiffuseIBLCS`.
-`-D NAME[=VALUE]` adds a define to every build, for a shader's permutations (the composite:
-`-D INTERIOR -D SSGI`). It includes `package/Shaders` and every `features/*/Shaders`, as `Data/Shaders` merges
+**Validating.** `tools/validate-shaders.py <file>` (see Quick Reference) builds one shader to SPIR-V and DXIL with `CS_ORG_BINDLESS` and
+checks the push block's size. `-D NAME[=VALUE]` adds a define, for a shader's permutations (the composite:
+`-D INTERIOR -D SSGI`). The `features` set also builds `tests/Shaders/OrgResourcesSampleCS.hlsl`, which uses every kind and resource type,
+`tests/Shaders/OrgSharedConstantsSampleCS.hlsl` (the shared constant buffers and an `EXTERN` entry), and the feature template's shader.
+For a file it includes `package/Shaders` and every `features/*/Shaders`, as `Data/Shaders` merges
 them. It finds `dxc.exe` in the Vulkan SDK (`VULKAN_SDK` or `C:\VulkanSDK\*`).
 
 ## Overview

@@ -66,7 +66,7 @@ namespace
 		Handle scene, ui, output;
 		ShaderBindings::Latch perFrame;
 	};
-	static_assert(sizeof(OutputBlock) == 32, "matches the shader's push block (check-dual-target-shaders reports 32 bytes)");
+	static_assert(sizeof(OutputBlock) == 32, "matches the shader's push block (validate-shaders.py reports 32 bytes)");
 	static_assert(sizeof(HDRDisplay::HDRDataCB) == 32, "the shader's HDROutputConstants, in 16-byte rows");
 
 	struct ClearBlock
