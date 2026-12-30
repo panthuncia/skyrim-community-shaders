@@ -12,37 +12,6 @@ namespace Util
 	namespace
 	{
 		std::atomic<org::services::ShaderStore*> g_openedStore{ nullptr };
-
-		/**
-		 * @brief Deletes the stores this build once kept in Data/ShaderCache, where everything else belongs to builds without the render graph.
-		 * This can be thousands of files; a later start finishes what an exit interrupted.
-		 */
-		void RemoveOldCacheFiles()
-		{
-			const bool posted = RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "old shader cache cleanup", [] {
-				std::error_code ec;
-				uint64_t removed = 0, bytes = 0;
-				for (const auto name : { L"v2", L"v3" }) {
-					const std::filesystem::directory_entry entry(std::filesystem::path(L"Data/ShaderCache") / name, ec);
-					if (!entry.is_directory(ec))
-						continue;
-					std::error_code sizeError;
-					for (std::filesystem::recursive_directory_iterator it(entry.path(), sizeError), end; !sizeError && it != end; it.increment(sizeError)) {
-						std::error_code fileError;
-						if (it->is_regular_file(fileError))
-							bytes += it->file_size(fileError);
-					}
-					std::error_code removeError;
-					removed += std::filesystem::remove_all(entry.path(), removeError);
-					if (removeError)
-						logger::warn("Could not delete old shader cache entry {}: {}", WStringToString(entry.path().wstring()), removeError.message());
-				}
-				if (removed)
-					logger::info("Deleted {} files ({} MB) of the old shader cache", removed, bytes >> 20);
-			});
-			if (!posted)
-				logger::warn("The scheduler refused the old shader cache's cleanup; the next start does it");
-		}
 	}
 
 	std::shared_ptr<org::services::ShaderStore> SharedShaderStore()
@@ -75,7 +44,6 @@ namespace Util
 				logger::info("Shipped shader stores: {} variants, {} artifacts", info.shippedVariants, info.shippedArtifacts);
 				if (info.overCapBytes)
 					logger::warn("Shader store is {} MB over its size limit, because recent starts used all of it. Raise the limit in Advanced settings if you switch between builds or feature sets.", info.overCapBytes >> 20);
-				RemoveOldCacheFiles();
 			}
 			g_openedStore = created.get();
 			return created;
