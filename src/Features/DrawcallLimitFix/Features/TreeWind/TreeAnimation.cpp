@@ -9,10 +9,10 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
+#include "Snapshot/Retire.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -160,7 +160,7 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 			// It may be dead, so it is matched by key alone.
 			for (const auto* root : a_left)
 				if (const auto it = ownedTrees.find(root); it != ownedTrees.end()) {
-					EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(it->second)));
+					Snapshot::Retire::Release(RE::NiPointer<RE::NiRefObject>(std::move(it->second)));
 					ownedTrees.erase(it);
 				}
 			// Alive because the installed tables hold it.

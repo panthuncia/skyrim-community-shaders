@@ -231,11 +231,6 @@ namespace SceneRenderer
 			}
 			float value[Blend::kRowBlendWidth];
 			RowValue(a_blending, track, at, value);
-			if (firstPerson) {
-				float local[12];
-				Blend::ToCamera(a_blending.place, value, local);
-				Snapshot::MotionTrace::OnFirstPerson(Snapshot::MotionTrace::FirstPersonKind::Member, slot, { local[3], local[7], local[11] });
-			}
 			if (Blend::PutRow(value, out[slot].world))
 				drawn.rows.Mark(slot);
 			// A first-person member stays: the drawn camera places it every render. A turned body leaves only once the turn ends.
@@ -359,8 +354,6 @@ namespace SceneRenderer
 	// Once per upload. The previous value is what the last upload drew.
 	void FrameValues::Impl::BlendDrawn(const Job& a_job)
 	{
-		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Rows, rowBlends.Size());
-		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Palettes, blockBlends.Size());
 		// Also with nothing to blend: a track that starts later has no sample from before the reset.
 		const bool reset = a_job.present.epoch != std::exchange(blendEpoch, a_job.present.epoch);
 		if (rowBlends.Empty() && blockBlends.Empty() && turnBlends.empty())

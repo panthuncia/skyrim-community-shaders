@@ -96,7 +96,7 @@ std::shared_ptr<const GrassMeshLibrary::Lods> GrassMeshLibrary::Load(RegisteredM
 
 	// On the main thread, since the last reference to a model runs the engine's destructors.
 	std::shared_ptr<Lods> lods(new Lods, [](Lods* a_lods) {
-		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Engine, std::shared_ptr<Lods>(a_lods));
+		Snapshot::Retire::PushOwner(std::shared_ptr<Lods>(a_lods));
 	});
 	mesh.lods = lods;
 	if (!loader)

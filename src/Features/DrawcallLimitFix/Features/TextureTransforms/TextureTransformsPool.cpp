@@ -213,10 +213,8 @@ namespace DCLF::Features::TextureTransforms
 				input->list = installed;
 			}
 			// The render's presentation clocks begin at the frame camera's take.
-			if (Snapshot::PresentationClock::Available()) {
-				(void)Snapshot::FrameCamera::View();
-				input->present = Snapshot::PresentationClock::Current();
-			}
+			(void)Snapshot::FrameCamera::View();
+			input->present = Snapshot::PresentationClock::Current();
 			return { std::shared_ptr<const void>(std::move(input)) };
 		}
 
@@ -243,8 +241,8 @@ namespace DCLF::Features::TextureTransforms
 			return { r[first].get(), r[first + 1].get(), Snapshot::PairAlpha(a_present, times[first], times[first + 1]) };
 		}
 
-		/** @brief a_from and a_to into the kept rows, blended at a_alpha, and marks the rows that changed. Returns how many values lerped. */
-		std::uint64_t BlendRows(const MaterialFrameRow* a_from, const MaterialFrameRow* a_to, float a_alpha, std::size_t a_slots, std::uint64_t& a_changed)
+		/** @brief a_from and a_to into the kept rows, blended at a_alpha, and marks the rows that changed. */
+		void BlendRows(const MaterialFrameRow* a_from, const MaterialFrameRow* a_to, float a_alpha, std::size_t a_slots, std::uint64_t& a_changed)
 		{
 			constexpr std::size_t kRowValues = std::tuple_size_v<MaterialFrameRow>;
 			static_assert(64 % kRowValues == 0);
@@ -255,7 +253,7 @@ namespace DCLF::Features::TextureTransforms
 				built.wraps[at] = built.wraps[at + 1] = ~0u;
 			}
 			// A scroll's loop back by whole units is no jump: it lerps by the step left over.
-			const std::uint32_t jumped = ::SceneRenderer::Blend::Active().transforms({ .a = a_from->front().data(), .b = a_to->front().data(), .wraps = built.wraps.data(), .alpha = a_alpha, .jump = kTransformJump, .entries = static_cast<std::uint32_t>(values), .values = built.rows.Mutable().front().front().data(), .changed = built.changed.data() });
+			::SceneRenderer::Blend::Active().transforms({ .a = a_from->front().data(), .b = a_to->front().data(), .wraps = built.wraps.data(), .alpha = a_alpha, .jump = kTransformJump, .entries = static_cast<std::uint32_t>(values), .values = built.rows.Mutable().front().front().data(), .changed = built.changed.data() });
 			for (std::size_t w = 0; w < built.changed.size(); ++w)
 				for (std::uint64_t left = built.changed[w]; left;) {
 					const std::size_t row = std::size_t(std::countr_zero(left)) / kRowValues;
@@ -263,7 +261,6 @@ namespace DCLF::Features::TextureTransforms
 					++a_changed;
 					left &= ~(((std::uint64_t{ 1 } << kRowValues) - 1) << (row * kRowValues));
 				}
-			return values - jumped;
 		}
 
 		/** @brief Reads no engine memory. */
@@ -278,7 +275,7 @@ namespace DCLF::Features::TextureTransforms
 				built.rows.Mutable().resize(count, MaterialFrameRow{});
 				built.rows.MarkRange(kept, count - kept);
 			}
-			std::uint64_t changed = 0, lerped = 0, unread = 0;
+			std::uint64_t changed = 0, unread = 0;
 			if (count) {
 				// The newest read is the ring's, so the pair and the newest are of one publish.
 				const auto ring = input->present.active ? publishedReads.Load() : nullptr;
@@ -288,7 +285,7 @@ namespace DCLF::Features::TextureTransforms
 				if (pair.from ? ofList(pair.from) && ofList(pair.to) : ofList(newest.get())) {
 					const auto& from = pair.from ? *pair.from : *newest;
 					const auto& to = pair.from ? *pair.to : *newest;
-					lerped = BlendRows(from.rows.data(), to.rows.data(), pair.alpha, count, changed);
+					BlendRows(from.rows.data(), to.rows.data(), pair.alpha, count, changed);
 				} else {
 					// A slot missing from one of the pair draws the newest. One that no frame start read yet draws what its record had.
 					built.from.resize(count);
@@ -301,13 +298,10 @@ namespace DCLF::Features::TextureTransforms
 						built.to[s] = paired ? pair.to->rows[s] : built.from[s];
 						unread += !found;
 					}
-					lerped = BlendRows(built.from.data(), built.to.data(), pair.alpha, count, changed);
+					BlendRows(built.from.data(), built.to.data(), pair.alpha, count, changed);
 				}
-				if (!pair.from)
-					lerped = 0;
 			}
 			CountPoolLine(count, changed, unread);
-			Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::TextureTransforms, lerped);
 		}
 	}
 

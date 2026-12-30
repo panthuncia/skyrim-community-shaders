@@ -36,7 +36,7 @@ namespace GameThread
 	/** @brief How many writes ExpectWritable caught so far. */
 	std::uint64_t UnsafeWrites() noexcept;
 
-	/** @brief Marks the ImGui frame on this thread: writes queue, and the live-read detector counts engine reads as the UI's. Nests. */
+	/** @brief Marks the ImGui frame on this thread: writes queue, and engine reads are not checked (Snapshot/EngineReads.h). Nests. */
 	class UiFrameScope
 	{
 	public:

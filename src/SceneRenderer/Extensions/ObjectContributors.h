@@ -195,7 +195,7 @@ namespace SceneRenderer::Extensions
 	};
 	const LightingJoinRules& RegisteredLightingJoinRules();
 
-	// Runs in a copy group member. A null reference, or one whose forms were freed, gives each fact's none value.
+	// On the capturing thread. A null reference, or one whose forms were freed, gives each fact's none value.
 	std::uint32_t ReferenceFactsOf(const RE::TESObjectREFR* a_reference);
 	inline std::uint32_t ReferenceFactsNone() { return RegisteredLightingJoinRules().factsNone; }
 	inline std::span<const std::string> GeometryExtraNames()

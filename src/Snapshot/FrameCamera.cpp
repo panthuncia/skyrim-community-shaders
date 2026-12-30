@@ -2,7 +2,6 @@
 
 #include "Snapshot/CoreFrame.h"
 #include "Snapshot/GameCamera.h"
-#include "Snapshot/MotionTrace.h"
 #include "Snapshot/PresentationClock.h"
 #include "Snapshot/Presented.h"
 #include "Snapshot/Publication.h"
@@ -16,7 +15,6 @@
 #include "Snapshot/ShadowCameras.h"
 #include "Utils/CameraAngles.h"
 
-#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -81,6 +79,13 @@ namespace Snapshot::FrameCamera
 			static RenderCamera camera;
 			return camera;
 		}
+
+		void SetMatrices(const DCLF::ShadowCameras::Camera& a_matrices, CameraView& a_view)
+		{
+			a_view.view = a_matrices.view;
+			a_view.proj = a_matrices.proj;
+			a_view.viewProj = a_matrices.viewProj;
+		}
 	}
 
 	void Capture(const RE::NiCamera& a_camera, CameraView& a_view)
@@ -94,9 +99,22 @@ namespace Snapshot::FrameCamera
 		a_view.port = camera.GetRuntimeData2().port;
 		DCLF::ShadowCameras::Camera matrices;
 		DCLF::ShadowCameras::CameraMatrices(a_camera, matrices);
-		a_view.view = matrices.view;
-		a_view.proj = matrices.proj;
-		a_view.viewProj = matrices.viewProj;
+		SetMatrices(matrices, a_view);
+	}
+
+	void Derive(CameraView& a_view)
+	{
+		RE::NiTransform world;
+		world.rotate = a_view.rotation;
+		world.translate = a_view.position;
+		world.scale = 1.0f;
+		std::array<float, 4> port;
+		static_assert(sizeof(port) == sizeof(a_view.port));
+		std::memcpy(port.data(), &a_view.port, sizeof(port));
+		DCLF::ShadowCameras::Camera matrices;
+		DCLF::ShadowCameras::CameraMatrices(world, a_view.frustum, port, matrices);
+		SetMatrices(matrices, a_view);
+		UpdateWorldToCam(a_view);
 	}
 
 	std::array<float, 16> Inverse(const std::array<float, 16>& a_m)
@@ -181,77 +199,16 @@ namespace Snapshot::FrameCamera
 				r[0][2] * a_d.x + r[1][2] * a_d.y + r[2][2] * a_d.z };
 		}
 
-		/** @brief w, x, y, z. */
-		std::array<float, 4> Quaternion(const RE::NiMatrix3& a_r)
-		{
-			const auto& m = a_r.entry;
-			std::array<float, 4> q{};
-			const float trace = m[0][0] + m[1][1] + m[2][2];
-			if (trace > 0.0f) {
-				const float s = std::sqrt(trace + 1.0f) * 2.0f;
-				q = { 0.25f * s, (m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s };
-			} else if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) {
-				const float s = std::sqrt(1.0f + m[0][0] - m[1][1] - m[2][2]) * 2.0f;
-				q = { (m[2][1] - m[1][2]) / s, 0.25f * s, (m[0][1] + m[1][0]) / s, (m[0][2] + m[2][0]) / s };
-			} else if (m[1][1] > m[2][2]) {
-				const float s = std::sqrt(1.0f + m[1][1] - m[0][0] - m[2][2]) * 2.0f;
-				q = { (m[0][2] - m[2][0]) / s, (m[0][1] + m[1][0]) / s, 0.25f * s, (m[1][2] + m[2][1]) / s };
-			} else {
-				const float s = std::sqrt(1.0f + m[2][2] - m[0][0] - m[1][1]) * 2.0f;
-				q = { (m[1][0] - m[0][1]) / s, (m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, 0.25f * s };
-			}
-			return q;
-		}
-
-		RE::NiMatrix3 FromQuaternion(const std::array<float, 4>& a_q)
-		{
-			const auto [w, x, y, z] = a_q;
-			RE::NiMatrix3 m;
-			m.entry[0][0] = 1.0f - 2.0f * (y * y + z * z);
-			m.entry[0][1] = 2.0f * (x * y - z * w);
-			m.entry[0][2] = 2.0f * (x * z + y * w);
-			m.entry[1][0] = 2.0f * (x * y + z * w);
-			m.entry[1][1] = 1.0f - 2.0f * (x * x + z * z);
-			m.entry[1][2] = 2.0f * (y * z - x * w);
-			m.entry[2][0] = 2.0f * (x * z - y * w);
-			m.entry[2][1] = 2.0f * (y * z + x * w);
-			m.entry[2][2] = 1.0f - 2.0f * (x * x + y * y);
-			return m;
-		}
-
-		RE::NiMatrix3 Slerp(const RE::NiMatrix3& a_a, const RE::NiMatrix3& a_b, float a_t)
-		{
-			auto a = Quaternion(a_a), b = Quaternion(a_b);
-			float dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
-			if (dot < 0.0f) {
-				for (auto& v : b)
-					v = -v;
-				dot = -dot;
-			}
-			std::array<float, 4> q;
-			if (dot > 0.9995f) {
-				for (std::uint32_t i = 0; i < 4; ++i)
-					q[i] = a[i] + (b[i] - a[i]) * a_t;
-			} else {
-				const float theta = std::acos(std::clamp(dot, -1.0f, 1.0f));
-				const float s = std::sin(theta);
-				const float wa = std::sin((1.0f - a_t) * theta) / s, wb = std::sin(a_t * theta) / s;
-				for (std::uint32_t i = 0; i < 4; ++i)
-					q[i] = a[i] * wa + b[i] * wb;
-			}
-			const float length = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-			for (auto& v : q)
-				v /= length;
-			return FromQuaternion(q);
-		}
-
 		void PoseTraits::Lerp(const Pose& a_a, const Pose& a_b, float a_t, Pose& a_out)
 		{
 			a_out.id = a_b.id;
 			a_out.mode = a_b.mode;
 			a_out.shot = a_b.shot;
 			a_out.position = FrameCamera::Lerp(a_a.position, a_b.position, a_t);
-			a_out.rotation = a_b.mode == CameraMode::Locked ? Slerp(a_a.rotation, a_b.rotation, a_t) : a_b.rotation;
+			if (a_b.mode == CameraMode::Locked)
+				Util::CameraAngles::Blend(a_a.rotation.entry, a_b.rotation.entry, a_t, a_out.rotation.entry);
+			else
+				a_out.rotation = a_b.rotation;
 			a_out.hasPivot = a_a.hasPivot && a_b.hasPivot;
 			a_out.pivot = FrameCamera::Lerp(a_a.pivot, a_b.pivot, a_t);
 			a_out.offset = FrameCamera::Lerp(a_a.offset, a_b.offset, a_t);
@@ -291,9 +248,9 @@ namespace Snapshot::FrameCamera
 		/**
 		 * @brief Places a_view, the newest snapshot's camera, at the main clock's presentation time. Its rotation is turned back by the game-driven turn it
 		 * holds beyond that, so the look input's part stays the newest's. A locked state blends the rotation itself. a_blendedHeading includes the look
-		 * input's part. a_pivot is set only when the camera orbits a blended one.
+		 * input's part. a_pivot is set only when the camera orbits a blended one. True if it changed the pose: the caller then derives the matrices.
 		 */
-		void Place(RenderCamera& a_render, const FrameSnapshot& a_snapshot, CameraView& a_view, std::optional<RE::NiPoint3>& a_pivot, float& a_blendedHeading,
+		bool Place(RenderCamera& a_render, const FrameSnapshot& a_snapshot, CameraView& a_view, std::optional<RE::NiPoint3>& a_pivot, float& a_blendedHeading,
 			RE::NiPoint3& a_firstPersonOffset)
 		{
 			a_blendedHeading = Util::CameraAngles::Heading(a_view.rotation.entry);
@@ -304,7 +261,7 @@ namespace Snapshot::FrameCamera
 				a_render.poseEpoch = frame.epoch;
 			}
 			if (!frame.active)
-				return;
+				return false;
 			// The previous sample's game-driven turn is the newest's less its step, when both are in one run.
 			const auto* look = a_snapshot.Block<CameraLatency::LateLook::LookCamera>();
 			const auto& now = GameCameraAccess::Sample(a_snapshot);
@@ -324,17 +281,17 @@ namespace Snapshot::FrameCamera
 				if (a_sample.valid && (!poses.Count() || a_sample.id > poses.Newest().id))
 					poses.Push(PresentationClock::MainTime(a_sample), PoseOf(a_sample, a_run, a_turn));
 			};
-			if (!a_snapshot.events.BreaksHistory())
+			if (!a_snapshot.events.breaksHistory)
 				add(before, previousRun, previousTurn);
 			add(now, run, turn);
 			if (poses.Count() < 2 || poses.Newest().id != now.id)
-				return;
+				return false;
 			Pose blended;
 			float alpha = 1.0f;
 			const bool atNewest = poses.Evaluate(frame.present[static_cast<std::size_t>(PresentationClock::Clock::Main)], true, blended, &alpha);
 			PresentationClock::NoteCameraAlpha(alpha);
 			if (atNewest)
-				return;
+				return false;
 			a_blendedHeading = blended.heading;
 			if (now.mode != CameraMode::Locked && run != 0 && blended.turnRun == run) {
 				std::array<double, 2> behind{};
@@ -354,19 +311,7 @@ namespace Snapshot::FrameCamera
 			} else if (now.mode == CameraMode::Locked) {
 				a_view.rotation = blended.rotation;
 			}
-			RE::NiTransform world;
-			world.rotate = a_view.rotation;
-			world.translate = a_view.position;
-			world.scale = 1.0f;
-			std::array<float, 4> port;
-			static_assert(sizeof(port) == sizeof(a_view.port));
-			std::memcpy(port.data(), &a_view.port, sizeof(port));
-			DCLF::ShadowCameras::Camera matrices;
-			DCLF::ShadowCameras::CameraMatrices(world, a_view.frustum, port, matrices);
-			a_view.view = matrices.view;
-			a_view.proj = matrices.proj;
-			a_view.viewProj = matrices.viewProj;
-			UpdateWorldToCam(a_view);
+			return true;
 		}
 
 		/** @brief Once a render frame, so every reader of View() sees one camera. */
@@ -388,10 +333,10 @@ namespace Snapshot::FrameCamera
 			float blendedHeading = 0.0f;
 			const auto& sample = GameCameraAccess::Sample(*snapshot);
 			RE::NiPoint3 firstPersonOffset = sample.firstPersonEye - sample.view.position;
-			Place(a_render, *snapshot, a_drawn, pivot, blendedHeading, firstPersonOffset);
-			CameraView turned;
-			if (CameraLatency::LateLook::Correct(*snapshot, historyBreak, a_drawn, turned, pivot ? &*pivot : nullptr))
-				a_drawn = turned;
+			const bool placed = Place(a_render, *snapshot, a_drawn, pivot, blendedHeading, firstPersonOffset);
+			const bool turned = CameraLatency::LateLook::Correct(*snapshot, historyBreak, a_drawn, pivot ? &*pivot : nullptr);
+			if (placed || turned)
+				Derive(a_drawn);
 			if (g_pinRequested.load(std::memory_order_relaxed)) {
 				if (!a_render.pinned) {
 					a_render.pin = a_drawn;
@@ -405,7 +350,7 @@ namespace Snapshot::FrameCamera
 				a_render.firstPersonEye = a_drawn.position + firstPersonOffset;
 			}
 			SideEffects::PostDrawnView(*snapshot, a_drawn);
-			MotionTrace::OnRender(*snapshot, historyBreak, a_drawn.position);
+			PresentationClock::RecordRender(*snapshot, historyBreak, a_drawn.position);
 			// The body turns by the difference about the pivot the camera orbits (BodyTurn).
 			if (const auto* look = snapshot->Block<CameraLatency::LateLook::LookCamera>();
 				!a_render.pinned && look && look->follows && look->thirdPerson && !look->freeRotation && !look->mounted && !historyBreak &&

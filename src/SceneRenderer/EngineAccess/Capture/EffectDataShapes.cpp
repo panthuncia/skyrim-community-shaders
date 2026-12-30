@@ -2,8 +2,8 @@
 
 #include "SceneRenderer/EngineAccess/Capture/PushStack.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "Snapshot/Holders.h"
+#include "Snapshot/Retire.h"
 
 #include <ORGModuleServices/Async/PublishedValue.h>
 
@@ -42,7 +42,7 @@ namespace SceneRenderer::EffectDataShapes
 				const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(a_asked.property.get());
 				if (lighting && lighting->effectData)
 					Scene::PushPropertyUpdate(lighting, SceneCapture::PropertyRecord::kEffectData);
-				EngineReleases::Release(RE::NiPointer<RE::NiRefObject>(std::move(a_asked.property)));
+				Snapshot::Retire::Release(RE::NiPointer<RE::NiRefObject>(std::move(a_asked.property)));
 			});
 		}
 	}
@@ -53,7 +53,7 @@ namespace SceneRenderer::EffectDataShapes
 		references.reserve(shapes.size());
 		for (auto& shape : shapes)
 			references.emplace_back(std::move(shape));
-		EngineReleases::PushReferences(std::move(references));
+		Snapshot::Retire::ReleaseAll(std::move(references));
 	}
 
 	void NoteAsked(RE::BSShaderProperty& a_property)

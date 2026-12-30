@@ -410,7 +410,7 @@ namespace SceneRenderer::Scene
 			materialOwners.resize(tables.materials.size());
 			// The capture holds a count, so the material is alive.
 			if (materialOwners[slot])
-				EngineReleases::GatherOwner(std::make_shared<MaterialReference>(std::move(materialOwners[slot])));
+				Snapshot::Retire::PushOwner(std::make_shared<MaterialReference>(std::move(materialOwners[slot])));
 			materialOwners[slot].reset(const_cast<RE::BSShaderMaterial*>(material));
 			tables.materials[slot] = record;
 			PinMaterialViews(slot, *held->second.held, FrameGlobals::Current().material);

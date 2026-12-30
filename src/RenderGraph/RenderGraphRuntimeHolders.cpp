@@ -64,7 +64,7 @@ bool RenderGraphRuntime::RegisterHolders()
 					 const std::scoped_lock held(impl->frameEndLock);
 					 return H::Count{ .items = impl->frameEndReleases.size() };
 				 },
-		.holds = "placed native memory and what tripwire handles stood for, released at the frame's end behind the frame's work" });
+		.holds = "placed native memory, what tripwire handles stood for and render-side state (UI streams, upload textures), released at the frame's end behind the frame's work" });
 
 	H::Register({ .name = "ORG.Deletions", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] {
 					 auto* impl = Get().impl.get();

@@ -34,8 +34,6 @@ namespace Snapshot
 
 	bool PresentationTrack::Begin(std::uint64_t a_id)
 	{
-		if (!PresentationClock::Available())
-			return false;
 		// The frame camera's take starts the render's presentation clocks.
 		(void)FrameCamera::View();
 		frame = PresentationClock::Current();

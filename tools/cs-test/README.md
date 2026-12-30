@@ -318,7 +318,7 @@ agents at work; one listed as finished takes no hold. Both are files in `<root>\
 "Passed" means only that nothing checked was wrong. Look at the shots.
 
 `result.json` also has `cpu_load` (seconds other processes saturated the CPUs, named in the summary from five on), `gpu_ledger` (GPU
-memory findings, in builds with `CS_GPU_LEDGER`), `detectors` (live engine reads a frame) and `shader_cache`.
+memory findings, in builds with `CS_GPU_LEDGER`), `detectors` (misplaced engine reads) and `shader_cache`.
 
 ## Tests
 

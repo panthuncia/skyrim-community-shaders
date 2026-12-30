@@ -201,10 +201,11 @@ namespace Util
 	{
 		float cameraNear = 0.0f, cameraFar = 0.0f;
 		if (Snapshot::EngineReads::InCapture()) {
-			// The high actor culler's frustum (+0x30 in it), which Main::SetupSunAndSky copies from the world camera.
-			static const auto culler = REL::RelocationID(517032, 403540).address();
-			cameraNear = CS_ENGINE_READ(Camera, CapturePoint, *reinterpret_cast<const float*>(culler + 0x40));
-			cameraFar = *reinterpret_cast<const float*>(culler + 0x44);
+			if (auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::Main::WorldRootCamera())) {
+				const auto& frustum = camera->GetRuntimeData2().viewFrustum;
+				cameraNear = frustum.fNear;
+				cameraFar = frustum.fFar;
+			}
 		} else {
 			const auto& core = Snapshot::Core();
 			cameraNear = core.cameraNear;

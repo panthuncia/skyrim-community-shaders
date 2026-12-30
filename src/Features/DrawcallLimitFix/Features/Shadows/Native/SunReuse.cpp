@@ -196,8 +196,7 @@ namespace DCLF::Features::Shadows::Native
 		for (std::uint32_t i = 0; i < state.maps.size(); ++i)
 			if (std::exchange(state.maps[i].drawing, false))
 				state.maps[i].valid = DrewLast(i);
-		using enum Snapshot::Event;
-		const bool jumped = state.snapshot != snapshot->id && (snapshot->events.Has(LoadStarted) || snapshot->events.Has(FirstAfterLoad) || snapshot->events.Has(Teleport));
+		const bool jumped = state.snapshot != snapshot->id && snapshot->events.breaksHistory;
 		state.snapshot = snapshot->id;
 		if (jumped || state.light != a_light || state.resolution != inputs.resolution)
 			ForgetSunMaps();

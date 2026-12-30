@@ -10,9 +10,9 @@
  *
  * Every holder registers one row at start-up. Rows are counted on request only, each at its own side's safe point, so a count never races the holder.
  *
- * Load and World are scopes with epochs. A row bound to the world names the function that lets go of its holds. End runs the Game side's, and the other
- * sides run theirs at their next safe point (RunEnds). Then the settle check counts the World rows until all read zero, and logs what is left at its
- * deadline.
+ * The world is DCLF's: its first ticket to its LeaveWorld. A row bound to it names the function that lets go of its holds. EndWorld runs the Game side's,
+ * and the other sides run theirs at their next safe point (RunEnds). Then the settle check counts the World rows until all read zero, and logs what is
+ * left at its deadline.
  */
 namespace Snapshot::Holders
 {
@@ -27,7 +27,7 @@ namespace Snapshot::Holders
 	enum class Side : std::uint8_t
 	{
 		Game,       // the game's main thread, at the engine lane's drain
-		Render,     // the render side, at the render lane's drain
+		Render,     // the render side, when it takes a snapshot
 		SceneLane,  // DCLF's scene pass
 		Any,        // any thread: the count reads atomics or takes the holder's own lock
 	};
@@ -39,13 +39,13 @@ namespace Snapshot::Holders
 	{
 		std::uint64_t items = 0;
 		std::uint64_t bytes = 0;
-		std::uint64_t oldest = 0;  // the scope epoch or render frame of its oldest item
+		std::uint64_t oldest = 0;  // the world epoch or render frame of its oldest item
 	};
 
 	/** @brief The one place that orders a world's end: each side runs its rows' ends in this order, each function once. */
 	enum class EndOrder : std::uint8_t
 	{
-		// Game side, in End(World), before the render side can see the end.
+		// Game side, in EndWorld, before the render side can see the end.
 		GameTickets,          // the game ticket and the recent tickets, which keep the world's scenes and frames
 		FrameViewGame,        // the frame view's game half
 		OwnedTrees,           // the trees taken off the tree manager's animation list
@@ -91,7 +91,7 @@ namespace Snapshot::Holders
 	/** @brief Start-up only. Returns true, so a static initializer can register. */
 	bool Register(const Row& a_row);
 
-	/** @brief a_side's safe point (the engine lane's drain, the render lane's, the scene pass). */
+	/** @brief a_side's safe point (the engine lane's drain, the render side's adoption, the scene pass). */
 	void Service(Side a_side);
 
 	/**
@@ -128,44 +128,37 @@ namespace Snapshot::Holders
 	const char* Name(Bound a_bound);
 	const char* Name(Side a_side);
 
-	enum class Scope : std::uint8_t
-	{
-		Load,   // a loading screen, whose epochs only count
-		World,  // DCLF's world: its first ticket to its LeaveWorld
-	};
-
-	/** @brief Odd while the scope is open: each Begin and each End raises it. The epoch reads below are for any thread. */
-	std::uint64_t Epoch(Scope a_scope);
-
-	bool Open(Scope a_scope);
-
-	/** @brief A World that is open stays as it is. A Load that is open starts a new load. */
-	void Begin(Scope a_scope);
-
-	/** @brief Whether the scope was open once and is closed now. */
-	bool Left(Scope a_scope);
-
 	/**
-	 * @brief The stamp of a value handed between threads, read before the value is built. A value whose stamp is not Current goes to the slot's stale path.
-	 * A post publishes, then checks; the end raises the epoch, then takes. One of the two sees the other, so no ended world's value stays posted.
+	 * @brief The world's epoch: odd while a world is open, and raised at each begin and end. It is the stamp of a value handed between threads, read before
+	 * the value is built. A value whose stamp is not Current goes to the slot's stale path. A post publishes, then checks; the end raises the epoch, then
+	 * takes. One of the two sees the other, so no ended world's value stays posted. This and the reads below are for any thread.
 	 */
 	std::uint64_t WorldStamp();
+
+	bool WorldOpen();
+
+	/** @brief Whether a world was open once and none is now. */
+	bool WorldLeft();
+
+	/** @brief A world that is open stays as it is. */
+	void BeginWorld();
+
 	/** @brief Also true when no world was ever open. */
 	bool Current(std::uint64_t a_stamp);
 
-	/** @brief Main thread. Runs the Game side's ends and starts the settle check. False when the scope is closed already. */
-	bool End(Scope a_scope);
+	/** @brief Main thread. Runs the Game side's ends and starts the settle check. False when no world is open. */
+	bool EndWorld();
 
 	/** @brief a_side's safe point: runs the side's ends once for the newest end, after the Game side's. Returns whether it ran them. */
-	bool RunEnds(Scope a_scope, Side a_side);
+	bool RunEnds(Side a_side);
 
-	bool EndsDue(Scope a_scope, Side a_side);
+	bool EndsDue(Side a_side);
 
 	/** @brief The newest epoch a_side has run its ends for. */
-	std::uint64_t Ended(Scope a_scope, Side a_side);
+	std::uint64_t Ended(Side a_side);
 
-	/** @brief Whether the settle check after the scope's newest end has finished, at zero or at its deadline. */
-	bool Settled(Scope a_scope);
+	/** @brief Whether the settle check after the newest end has finished, at zero or at its deadline. */
+	bool Settled();
 
 	/** @brief CS_HOLDERS_STRESS: the frames a world's end holds back what it lets go of, so the late orders happen in every run. 0 when unset. */
 	std::uint64_t StressFrames();

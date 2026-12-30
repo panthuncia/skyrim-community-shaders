@@ -5,11 +5,10 @@
 
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
-#include "Snapshot/CopyGroup.h"
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Gpu/TexcoordWrites.h"
+#include "Snapshot/Retire.h"
 
 namespace SceneRenderer::MaterialPort
 {
@@ -42,7 +41,6 @@ namespace SceneRenderer::MaterialPort
 
 	bool Capture(const RE::BSShaderMaterial& a_material, MaterialSnapshot& a_out, TextureOwners* a_owners)
 	{
-		Snapshot::CopyGroup::Touch("MaterialPort::Capture");
 		a_out.key = &a_material;
 		a_out.vtable = *reinterpret_cast<const void* const*>(&a_material);
 		a_out.materialClass = Extensions::MaterialClassOf(a_out.vtable);
@@ -271,7 +269,7 @@ namespace SceneRenderer::MaterialPort
 		if (Extensions::PortSnapshotsProperty(Extensions::PortOfVtable(*reinterpret_cast<const void* const*>(a_referenced)))) {
 			RE::NiPointer<RE::NiRefObject> property(reinterpret_cast<RE::NiRefObject*>(a_referenced));  // lifetime-ok: the count taken on it holds it
 			property->DecRefCount();
-			EngineReleases::Push(std::move(property));
+			Snapshot::Retire::Release(std::move(property));
 			return;
 		}
 		ReleaseMaterial(a_referenced);

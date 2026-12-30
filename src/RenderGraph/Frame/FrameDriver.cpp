@@ -238,8 +238,7 @@ namespace RenderGraph::Frame::Driver
 		Snapshot::Adopt();
 		Engine::Native::RenderThread::OnAdopted();
 		// The engine's own resize never runs.
-		if (std::uint32_t width = 0, height = 0; Snapshot::WindowResizeToApply(width, height))
-			Engine::Native::RenderThread::ApplyWindowResize(width, height);
+		Engine::Native::RenderThread::ApplyWindowResize();
 		const auto& adopted = *Snapshot::Current();
 		globals::state->AdoptMenus(adopted.menus);
 		// Background jobs may take every worker while no world frame renders, and while Drawcall Limit Fix holds a load for its queued builds.

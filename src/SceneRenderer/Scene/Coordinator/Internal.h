@@ -7,7 +7,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
@@ -29,7 +28,7 @@
 #include "SceneRenderer/Observe/SceneEvents.h"
 #include "Utils/Zones.h"
 #include "RenderGraph/Async/EventQueue.h"
-#include "Snapshot/CopyGroup.h"
+#include "Snapshot/Retire.h"
 #include "State.h"
 #include "Utils/Hash.h"
 #include <bit>
@@ -164,7 +163,7 @@ namespace SceneRenderer
 		~BatchUnwindGuard()
 		{
 			if (batch && std::uncaught_exceptions() > exceptions)
-				EngineReleases::PushOwner(std::move(batch));
+				Snapshot::Retire::PushOwner(std::move(batch));
 		}
 		BatchUnwindGuard(const BatchUnwindGuard&) = delete;
 		BatchUnwindGuard& operator=(const BatchUnwindGuard&) = delete;
@@ -188,14 +187,11 @@ namespace SceneRenderer
 				return;
 			globalsScope.emplace(a_store.passGlobals);
 			marked = std::exchange(sceneWorkThread, true);
-			engineMarked = std::exchange(Snapshot::CopyGroup::sceneWork, true);
 		}
 		~ShardScope()
 		{
-			if (worker) {
-				Snapshot::CopyGroup::sceneWork = engineMarked;
+			if (worker)
 				sceneWorkThread = marked;
-			}
 		}
 		ShardScope(const ShardScope&) = delete;
 		ShardScope& operator=(const ShardScope&) = delete;
@@ -205,6 +201,5 @@ namespace SceneRenderer
 		std::optional<FrameGlobals::Scope> globalsScope;
 		bool worker = false;
 		bool marked = false;
-		bool engineMarked = false;
 	};
 }

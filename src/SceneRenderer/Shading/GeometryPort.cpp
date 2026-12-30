@@ -5,7 +5,6 @@
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "Snapshot/CopyGroup.h"
 
 #include "Features/LinearLighting.h"
 #include "Globals.h"
@@ -84,7 +83,6 @@ namespace SceneRenderer::GeometryPort
 
 	PipelineFrame SamplePipelineFrame(const RE::BSLight* a_sun, const float* a_hdr, Units a_units)
 	{
-		Snapshot::CopyGroup::Touch("SamplePipelineFrame");
 		CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
 		PipelineFrame frame;
 		const RE::BSLight* sun = a_sun;

@@ -12,9 +12,9 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "Snapshot/Holders.h"
+#include "Snapshot/Retire.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/VersionedRelocation.h"
 
@@ -291,7 +291,7 @@ namespace DCLF::Features::Lod::Covers
 			a_cover.held.clear();
 			a_cover.holds = false;
 			if (!references.empty())
-				SceneRenderer::EngineReleases::PushReferences(std::move(references));
+				Snapshot::Retire::ReleaseAll(std::move(references));
 		}
 
 		// Cell coordinates fit 16 bits, as in RE::CellID.

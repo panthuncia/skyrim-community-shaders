@@ -59,12 +59,8 @@ namespace Snapshot
 		bool loading = false;
 		bool map = false;
 		bool stats = false;
-		bool console = false;
 		bool freezesBackground = false;  // MenuManager's test, as Main::DrawFrame asks it
 		bool paused = false;
-		std::uint32_t open = 0;  // menus on the stack
-
-		bool operator==(const MenuStates&) const = default;
 	};
 
 	struct CameraView
@@ -194,7 +190,6 @@ namespace Snapshot
 		std::array<std::shared_ptr<const void>, kBlocks> blocks{};
 		// Private so that render-side code cannot place things by the wrong eye: a render frame draws from FrameCamera::View(). Snapshot/GameCamera.h reads
 		// it.
-		CameraView mainCamera{};
 		CameraSample camera{};
 		CameraSample previousCamera{};  // of the previous game update, invalid if the game did not run in it
 	};
@@ -216,7 +211,7 @@ namespace Snapshot
 		 * @brief For captures that cull, select or sample around the player. Render frames draw from a different eye, so a capture's output must stay
 		 * absolute; the render side makes it relative to FrameCamera::DrawnEye().
 		 */
-		const CameraView& GameCamera() const { return snapshot.mainCamera; }
+		const CameraView& GameCamera() const { return snapshot.camera.view; }
 
 		/** @brief Shares the previous snapshot's block when equal. */
 		template <class T>
@@ -228,15 +223,10 @@ namespace Snapshot
 			if (previous)
 				if (const auto* before = previous->Block<Block>(); before && *before == a_block) {
 					snapshot.blocks[index] = previous->blocks[index];
-					++shared;
 					return;
 				}
 			snapshot.blocks[index] = std::make_shared<const Block>(std::forward<T>(a_block));
-			++made;
 		}
-
-		std::uint32_t shared = 0;
-		std::uint32_t made = 0;
 
 	private:
 		FrameSnapshot& snapshot;

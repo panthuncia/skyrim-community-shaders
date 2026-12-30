@@ -5231,7 +5231,6 @@
     "menu.advanced.log_level_warn_tooltip": "Problems Community Shaders worked around, plus errors.",
     "menu.advanced.memory_dump": "Dump System Memory Owners",
     "menu.advanced.memory_dump_tooltip": "Writes who holds the game's system memory next to the Community Shaders log: allocators, modules, mapped files and video memory. With the switch CS_MEMORY_PROFILE=1 also whose code allocated it.",
-    "menu.advanced.motion_debug_held": "Blending: rows %llu, palette blocks %llu, lights %llu, grass bodies %llu, texture transforms %llu",
     "menu.advanced.motion_debug_input_hint": "The mouse and gamepad source is in Camera Latency Fix's Debug section.",
     "menu.advanced.motion_debug_lane_clock": "NPC and physics clock: period %.2f ms, delay %.2f ms, margin %.2f ms, alpha %.2f; %llu samples, %llu anchors, %llu late renders",
     "menu.advanced.motion_debug_main_clock": "Player and camera clock: period %.2f ms, delay %.2f ms, margin %.2f ms, alpha %.2f; %llu samples, %llu anchors, %llu late renders",

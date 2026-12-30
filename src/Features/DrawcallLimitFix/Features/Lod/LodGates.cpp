@@ -96,8 +96,8 @@ namespace DCLF::Features::Lod::LodGates
 			{ kRootsHiddenReturn, 0xE9, kRootsHiddenTail },
 			{ kFullRebuild, 0xE8, kFullRebuildCallee },
 		} };
-		constexpr std::array<Offset, 15> kFunctions{ { kLodDrain, kRetire, kDeactivate, kMapHideAll, kMapEnter, kMapExit, kTerrainCacheFlush,
-			kObjectCacheFlush, kDetachObject, kDetachTerrain, kReleaseObject, kReleaseTerrain, Engine::Address::kTlsIndex,
+		constexpr std::array<Offset, 14> kFunctions{ { kLodDrain, kRetire, kDeactivate, kMapHideAll, kMapEnter, kMapExit, kTerrainCacheFlush,
+			kObjectCacheFlush, kDetachObject, kDetachTerrain, kReleaseObject, kReleaseTerrain,
 			kObjectCache, kTerrainCache } };
 
 		std::uintptr_t Base()

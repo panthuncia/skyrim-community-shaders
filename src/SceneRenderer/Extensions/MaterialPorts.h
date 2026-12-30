@@ -107,7 +107,7 @@ namespace SceneRenderer::Api
 		bool member;
 		BindlessShading& out;
 		const EmissiveUnits& units;                     // of the stored emissive colour
-		const LightingShadingInputs* inputs = nullptr;  // ScenePublish::SceneTable::ShadingOf. Null for a live read, in a copy group member.
+		const LightingShadingInputs* inputs = nullptr;  // ScenePublish::SceneTable::ShadingOf. Null for a live read.
 	};
 }
 

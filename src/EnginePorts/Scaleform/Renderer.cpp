@@ -20,8 +20,8 @@
 #include "RenderGraph/Frame/MemoryDemand.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/RenderThread.h"
+#include "RenderGraph/RenderGraphRuntime.h"
 #include "Snapshot/Publication.h"
-#include "Snapshot/Retire.h"
 #include "Snapshot/UiCommandStream.h"
 #include "State.h"
 #include "Utils/Clocks.h"
@@ -199,7 +199,7 @@ namespace RenderGraph::Engine::Scaleform
 				ClearDisplay();
 			}
 			// The GPU may still read the views the stream before holds.
-			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::exchange(a_replay.stream, a_stream));
+			RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::exchange(a_replay.stream, a_stream));
 			g_streamsReplayed.fetch_add(1, std::memory_order_relaxed);
 			Diagnostics::History::MenuTimes::NoteUiDrawn(a_stream->begun);
 			a_replay.cursor = 0;
@@ -885,25 +885,18 @@ namespace RenderGraph::Engine::Scaleform
 		using BookPreDisplay = OffscreenPreDisplay<Frame::MemoryDemand::Use::Book>;
 		using MapPreDisplay = OffscreenPreDisplay<Frame::MemoryDemand::Use::LocalMap>;
 
-		/** @brief Marks the thread's allocations as the UI's, as DrawInterface does: the context id in the executable's TLS block. */
+		/** @brief Marks the thread's allocations as the UI's, as DrawInterface does. */
 		class UiMemoryContext
 		{
 		public:
-			UiMemoryContext()
-			{
-				constexpr std::uint32_t kUiContext = 0x46;
-				constexpr std::size_t kContextInTls = 0x768;
-				static const REL::Relocation<std::uint32_t*> tlsIndex{ RELOCATION_ID(528600, 415542) };
-				auto* const* tls = reinterpret_cast<std::byte* const*>(__readgsqword(0x58));  // the thread's TLS blocks, one a module
-				context = reinterpret_cast<std::uint32_t*>(tls[*tlsIndex.get()] + kContextInTls);
-				saved = std::exchange(*context, kUiContext);
-			}
-			~UiMemoryContext() { *context = saved; }
+			UiMemoryContext() :
+				saved(std::exchange(RE::GetStaticTLSData()->taskFlag, 0x46))
+			{}
+			~UiMemoryContext() { RE::GetStaticTLSData()->taskFlag = saved; }
 			UiMemoryContext(const UiMemoryContext&) = delete;
 			UiMemoryContext& operator=(const UiMemoryContext&) = delete;
 
 		private:
-			std::uint32_t* context;
 			std::uint32_t saved;
 		};
 
@@ -1069,7 +1062,7 @@ namespace RenderGraph::Engine::Scaleform
 				const auto repeat = holder ? holder->Get() : nullptr;
 				if (repeat) {
 					recorder.repeat = repeat;
-					Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::exchange(replay.stream, nullptr));
+					RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::exchange(replay.stream, nullptr));
 				}
 				{
 					const UiModeScope mode(UiMode::PerDisplay);
@@ -1096,7 +1089,7 @@ namespace RenderGraph::Engine::Scaleform
 				if (finished && holder)
 					holder->Set(std::exchange(finished, nullptr));
 				// A stream no snapshot took still went to the GPU through its replay.
-				Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::move(finished));
+				RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::move(finished));
 			}
 
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -1312,7 +1305,7 @@ namespace RenderGraph::Engine::Scaleform
 			return;
 		auto& replay = Replayer();
 		// So that a repeated render's replay starts from the header again.
-		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::exchange(replay.stream, nullptr));
+		RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::exchange(replay.stream, nullptr));
 		replay.target = a_target;
 		RunReplay(stream);
 	}

@@ -16,7 +16,6 @@
 #include "SceneRenderer/Scene/Model/SceneSet.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "Snapshot/FrameCamera.h"
-#include "Snapshot/MotionTrace.h"
 #include "Snapshot/ShadowCameras.h"
 
 namespace DCLF::Features::FirstPerson
@@ -48,10 +47,6 @@ namespace DCLF::Features::FirstPerson
 				// FrameValues falls back to the drawn camera's position too.
 				RE::NiPoint3 eye = drawn.position;
 				Snapshot::FrameCamera::FirstPersonEye(eye);
-				if constexpr (Snapshot::MotionTrace::kBuilt) {
-					const RE::NiPoint3 local = drawn.rotation.Transpose() * (eye - drawn.position);
-					Snapshot::MotionTrace::OnFirstPerson(Snapshot::MotionTrace::FirstPersonKind::View, 0, { local.x, local.y, local.z });
-				}
 				eyeWorld = { eye.x, eye.y, eye.z };
 			}
 			ShadowCameras::CameraMatrices(world, taken.frustum, taken.port, view);

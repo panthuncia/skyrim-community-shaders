@@ -678,6 +678,12 @@ namespace RenderGraph::Engine::Native::RenderThread
 			sceneClient.ticketSuperseded(old->prepared.sceneTicket, fresh ? fresh->prepared.sceneTicket : nullptr);
 	}
 
+	namespace
+	{
+		// The newest client size that ApplyWindowResize has not taken: the width in the low word, 0 for none.
+		std::atomic<std::uint64_t> g_windowSize{ 0 };
+	}
+
 	void NoteWindowResize(RE::BSGraphics::Renderer* a_renderer)
 	{
 		RECT client{};
@@ -693,13 +699,17 @@ namespace RenderGraph::Engine::Native::RenderThread
 			bool flag;
 		};
 		Global<ScreenSize>(524970, 411451) = { width, height, 0x1C, false };
-		Snapshot::NoteWindowResize(width, height);
+		g_windowSize.store(std::uint64_t(width) | (std::uint64_t(height) << 32), std::memory_order_release);
 	}
 
-	void ApplyWindowResize(std::uint32_t a_width, std::uint32_t a_height)
+	void ApplyWindowResize()
 	{
-		if (Targets::Resize(a_width, a_height))
-			ResizeSwapChain(a_width, a_height);
+		const auto size = g_windowSize.exchange(0, std::memory_order_acquire);
+		if (!size)
+			return;
+		const auto width = static_cast<std::uint32_t>(size), height = static_cast<std::uint32_t>(size >> 32);
+		if (Targets::Resize(width, height))
+			ResizeSwapChain(width, height);
 	}
 
 	void OnAdopted()

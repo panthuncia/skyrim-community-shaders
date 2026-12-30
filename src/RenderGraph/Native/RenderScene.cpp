@@ -18,7 +18,6 @@
 #include "RenderGraph/Native/WaterEffects.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "Snapshot/EngineReads.h"
-#include "Snapshot/MotionTrace.h"
 #include "Snapshot/Publication.h"
 #include "StallProbe.h"
 #include "Utils/EngineCalls.h"
@@ -172,7 +171,7 @@ namespace RenderGraph::Engine::Native::Scene
 		}
 
 		/** @brief The first-person camera (415007) as the shift placed it, with Main::DrawWorld's eye (415027, world space). */
-		Prepared::FirstPersonCamera TakeFirstPersonCamera(const RE::NiCamera& a_world, std::uint64_t a_snapshotId)
+		Prepared::FirstPersonCamera TakeFirstPersonCamera()
 		{
 			Prepared::FirstPersonCamera taken;
 			auto* camera = Global<RE::NiCamera*>(528062, 415007);
@@ -184,11 +183,6 @@ namespace RenderGraph::Engine::Native::Scene
 			taken.frustum = data.viewFrustum;
 			std::memcpy(taken.port.data(), &data.port, sizeof(taken.port));  // NiRect<float>'s members are protected
 			taken.eye = Global<const std::array<float, 3>>(528082, 415027);
-			if constexpr (Snapshot::MotionTrace::kBuilt) {
-				const RE::NiPoint3 eye{ taken.eye[0], taken.eye[1], taken.eye[2] };
-				const RE::NiPoint3 offset = a_world.world.rotate.Transpose() * (eye - a_world.world.translate);
-				Snapshot::MotionTrace::OnFirstPerson(Snapshot::MotionTrace::FirstPersonKind::Eye, a_snapshotId, { offset.x, offset.y, offset.z });
-			}
 			return taken;
 		}
 
@@ -248,7 +242,7 @@ namespace RenderGraph::Engine::Native::Scene
 			}
 			if (p.firstPerson) {
 				ShiftFirstPerson(a_player, false);
-				p.firstPersonCamera = TakeFirstPersonCamera(*a_camera, a_snapshot.id);
+				p.firstPersonCamera = TakeFirstPersonCamera();
 				// RenderDepth's first-person cull: its hidden bits are taken on the game thread.
 				p.firstPersonNode = firstPersonRoot->AsNode() != nullptr;
 				if (p.firstPersonNode)
@@ -321,7 +315,6 @@ namespace RenderGraph::Engine::Native::Scene
 			WaterEffects::Render();
 			ZoneScopedN("CS.Native.RenderScene.Render");
 			NativeHooks::NoteWorldFrame();
-			const Snapshot::EngineReads::RenderHalfScope half(Snapshot::EngineReads::Half::Record);
 			g_rendering = &a_frame;
 			const SKSE::stl::scope_exit doneRendering([]() noexcept { g_rendering = nullptr; });
 			DCLF::Features::Shadows::Native::AdoptSet(a_frame.shadowLights);

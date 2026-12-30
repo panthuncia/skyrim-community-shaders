@@ -13,11 +13,8 @@ namespace
 	std::shared_ptr<const TerrainHelper::ExtendedSlots> MakeSlots(TerrainHelper::ExtendedSlots&& a_slots)
 	{
 		return { new TerrainHelper::ExtendedSlots(std::move(a_slots)), [](TerrainHelper::ExtendedSlots* a_block) {
-					for (auto& texture : a_block->parallax) {
-						RE::NiPointer<RE::NiRefObject> reference(std::move(texture));
-						if (reference && !Snapshot::Retire::ReleaseUnlessLast(reference))
-							Snapshot::Retire::Gather(std::move(reference));
-					}
+					for (auto& texture : a_block->parallax)
+						Snapshot::Retire::Release(std::move(texture));
 					delete a_block;
 				} };
 	}

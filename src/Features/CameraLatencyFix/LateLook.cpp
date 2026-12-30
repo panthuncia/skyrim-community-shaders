@@ -12,7 +12,6 @@
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/GameCamera.h"
 #include "Snapshot/Publication.h"
-#include "Snapshot/ShadowCameras.h"
 #include "Utils/CameraAngles.h"
 #include "Utils/Clocks.h"
 #include "Utils/ThreadSide.h"
@@ -20,7 +19,6 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <cstring>
 #include <mutex>
 #include <numbers>
 #include <optional>
@@ -838,8 +836,7 @@ namespace CameraLatency::LateLook
 		return TurnMatrix(a_rotation, a_yaw, a_elevation) * a_rotation;
 	}
 
-	bool Correct(const Snapshot::FrameSnapshot& a_snapshot, bool a_historyBreak, const Snapshot::CameraView& a_view, Snapshot::CameraView& a_out,
-		const RE::NiPoint3* a_pivot)
+	bool Correct(const Snapshot::FrameSnapshot& a_snapshot, bool a_historyBreak, Snapshot::CameraView& a_view, const RE::NiPoint3* a_pivot)
 	{
 		auto& render = Render();
 		const auto* block = a_snapshot.Block<LookCamera>();
@@ -904,25 +901,11 @@ namespace CameraLatency::LateLook
 		if (r[0][2] * r[0][2] + r[1][2] * r[1][2] + r[2][2] * r[2][2] < 1e-12f)
 			return leave(Outcome::Degenerate, render.stats.degenerate);
 		const auto turn = TurnMatrix(a_view.rotation, yaw, elevation);
-		a_out = a_view;
-		a_out.rotation = turn * a_view.rotation;
+		a_view.rotation = turn * a_view.rotation;
 		if (block->orbit) {
 			const RE::NiPoint3 pivot = a_pivot ? *a_pivot : RE::NiPoint3{ block->pivot[0], block->pivot[1], block->pivot[2] };
-			a_out.position = pivot + turn * (a_view.position - pivot);
+			a_view.position = pivot + turn * (a_view.position - pivot);
 		}
-		RE::NiTransform world;
-		world.rotate = a_out.rotation;
-		world.translate = a_out.position;
-		world.scale = 1.0f;
-		std::array<float, 4> port;
-		static_assert(sizeof(port) == sizeof(a_view.port));
-		std::memcpy(port.data(), &a_view.port, sizeof(port));
-		DCLF::ShadowCameras::Camera matrices;
-		DCLF::ShadowCameras::CameraMatrices(world, a_view.frustum, port, matrices);
-		a_out.view = matrices.view;
-		a_out.proj = matrices.proj;
-		a_out.viewProj = matrices.viewProj;
-		::Snapshot::FrameCamera::UpdateWorldToCam(a_out);
 
 		const double degrees = std::sqrt(yaw * yaw + elevation * elevation) * kDegrees;
 		{

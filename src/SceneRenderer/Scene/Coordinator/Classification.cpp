@@ -4,12 +4,12 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Views.h"
+#include "Snapshot/Retire.h"
 #include "Utils/Zones.h"
 #include <cassert>
 
@@ -67,7 +67,6 @@ namespace SceneRenderer::Scene
 
 	RE::NiNode* Coordinator::FindCategoryNodeLive(RE::NiAVObject* a_object) const
 	{
-		Snapshot::CopyGroup::Touch("Coordinator::FindCategoryNodeLive");
 		if (ViewRoot(a_object))
 			return static_cast<RE::NiNode*>(a_object);
 		const RE::NiAVObject* top = a_object;
@@ -89,7 +88,7 @@ namespace SceneRenderer::Scene
 		if (auto taken = channels.categoryPosted.Take()) {
 			// Out of the world this may hold the last references to the world's cell nodes. The engine lane lets go of them on the main thread.
 			if (LeftWorld() && categoryTaken)
-				SceneRenderer::EngineReleases::PushOwner(std::move(categoryTaken));
+				Snapshot::Retire::PushOwner(std::move(categoryTaken));
 			categoryTaken = std::move(*taken);
 		}
 	}

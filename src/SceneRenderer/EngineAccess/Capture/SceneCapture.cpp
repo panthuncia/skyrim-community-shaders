@@ -21,7 +21,6 @@
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
-#include "Snapshot/CopyGroup.h"
 #include "Utils/D3D.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
@@ -172,7 +171,6 @@ namespace SceneRenderer::SceneCapture
 
 	NodeRecord CaptureNodeFields(const RE::NiAVObject& a_object, std::uint32_t a_fields)
 	{
-		Snapshot::CopyGroup::Touch("SceneCapture::CaptureNodeFields");
 		using F = NodeRecord::Field;
 		auto& object = const_cast<RE::NiAVObject&>(a_object);
 		NodeRecord r;
@@ -204,7 +202,6 @@ namespace SceneRenderer::SceneCapture
 
 	NodeRecord CaptureNode(const RE::NiAVObject& a_object)
 	{
-		Snapshot::CopyGroup::Touch("SceneCapture::CaptureNode");
 		auto& object = const_cast<RE::NiAVObject&>(a_object);
 		NodeRecord r;
 		r.key = &a_object;
@@ -269,7 +266,6 @@ namespace SceneRenderer::SceneCapture
 
 	GeometryRecord CaptureGeometry(const RE::BSGeometry& a_geometry, bool a_copy)
 	{
-		Snapshot::CopyGroup::Touch("SceneCapture::CaptureGeometry");
 		auto& geometry = const_cast<RE::BSGeometry&>(a_geometry);
 		const auto& data = a_geometry.GetGeometryRuntimeData();
 		GeometryRecord r;
@@ -391,7 +387,6 @@ namespace SceneRenderer::SceneCapture
 
 	PropertyRecord CaptureProperty(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material, bool a_readMaterial)
 	{
-		Snapshot::CopyGroup::Touch("SceneCapture::CaptureProperty");
 		auto& property = const_cast<RE::BSShaderProperty&>(a_property);
 		PropertyRecord r;
 		r.key = &a_property;
@@ -463,7 +458,6 @@ namespace SceneRenderer::SceneCapture
 
 	AlphaRecord CaptureAlpha(const RE::NiAlphaProperty& a_alpha)
 	{
-		Snapshot::CopyGroup::Touch("SceneCapture::CaptureAlpha");
 		AlphaRecord r;
 		r.key = &a_alpha;
 		r.flags = a_alpha.alphaFlags;
@@ -555,7 +549,6 @@ namespace SceneRenderer::SceneCapture
 
 	LiveLeaf::LiveLeaf(const RE::BSGeometry& a_geometry)
 	{
-		Snapshot::CopyGroup::Touch("SceneCapture::LiveLeaf");
 		CaptureLeaf(a_geometry, records);
 		const auto& g = records.geometries.back();
 		const RE::NiAVObject* parent = a_geometry.parent;
@@ -603,7 +596,6 @@ namespace SceneRenderer::SceneCapture
 
 	bool InWorld(const RE::NiAVObject* a_object)
 	{
-		Snapshot::CopyGroup::Touch("SceneCapture::InWorld");
 		const auto* root = WorldRoot();
 		const RE::NiAVObject* top = nullptr;
 		for (std::uint32_t depth = 0; root && a_object && depth <= kMaxDepth; ++depth, a_object = a_object->parent) {

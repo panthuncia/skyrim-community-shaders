@@ -7,8 +7,8 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "Snapshot/Holders.h"
+#include "Snapshot/Retire.h"
 #include "Utils/CodeAddress.h"
 
 #include <ankerl/unordered_dense.h>
@@ -74,7 +74,7 @@ namespace SceneRenderer::MeshReleaseWatch
 		// The last reference to a geometry goes back through the engine lane, as every other DCLF reference does.
 		void Release(Holder&& a_holder)
 		{
-			EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(a_holder.geometry)));
+			Snapshot::Retire::Release(RE::NiPointer<RE::NiRefObject>(std::move(a_holder.geometry)));
 		}
 
 		namespace H = ::Snapshot::Holders;

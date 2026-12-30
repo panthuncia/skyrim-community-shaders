@@ -5,7 +5,6 @@
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "Simulation/Step.h"
-#include "Snapshot/CopyGroup.h"
 #include "Snapshot/EngineReads.h"
 
 namespace SceneRenderer::MaterialPort
@@ -407,7 +406,6 @@ namespace SceneRenderer::MaterialPort
 
 	VanillaFrame SampleVanillaFrame()
 	{
-		Snapshot::CopyGroup::Touch("SampleVanillaFrame");
 		CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
 		VanillaFrame frame;
 		auto raw = [](std::uintptr_t a_offset) { return reinterpret_cast<const std::byte*>(REL::Offset(a_offset).address()); };

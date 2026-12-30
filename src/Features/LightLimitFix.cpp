@@ -667,7 +667,6 @@ namespace
 			}
 			track.EndFeed();
 		}
-		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Lights, track.Size());
 		return track.Enabled();
 	}
 

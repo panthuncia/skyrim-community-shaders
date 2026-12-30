@@ -56,21 +56,19 @@ namespace
 		ankerl::unordered_dense::map<std::uint32_t, ActorBodies> actors;
 		std::uint32_t reads = 0;
 		// Released on the retire queue's engine lane, since the last reference to a node may run engine destructors.
-		std::vector<RE::NiPointer<RE::NiAVObject>> released;
+		std::vector<RE::NiPointer<RE::NiRefObject>> released;
 	};
 
 	void Release(BodyCache& a_cache, std::vector<CachedBody>& a_bodies)
 	{
 		for (auto& body : a_bodies)
-			a_cache.released.push_back(std::move(body.node));
+			a_cache.released.emplace_back(std::move(body.node));
 		a_bodies.clear();
 	}
 
 	void RetireReleased(BodyCache& a_cache)
 	{
-		using Nodes = std::vector<RE::NiPointer<RE::NiAVObject>>;
-		if (!a_cache.released.empty())
-			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Engine, std::make_shared<Nodes>(std::exchange(a_cache.released, {})));
+		Snapshot::Retire::ReleaseAll(std::exchange(a_cache.released, {}));
 	}
 
 	/** @brief What Util::GetShapeBound reads, without the centre. False where it returns false. */
@@ -523,7 +521,6 @@ const GrassCollision::Colliders& GrassCollision::DrawnColliders()
 	const auto& snapshot = Snapshot::Current();
 	if (!snapshot || !globals::features::grassCollision.settings.EnableGrassCollision.Adopted()) {
 		nearby = {};
-		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Grass, 0);
 		return drawn;
 	}
 	const RE::NiPoint3 eye = Snapshot::FrameCamera::DrawnEye();
@@ -540,7 +537,6 @@ const GrassCollision::Colliders& GrassCollision::DrawnColliders()
 			track.Feed(actors[i].formID, actors[i].clock, times[static_cast<std::size_t>(actors[i].clock)], Floats(spheresOf(bodies, drawn.boxes[i])), 4);
 		track.EndFeed();
 	}
-	Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Grass, track.Size());
 	for (std::size_t i = 0; i < actors.size(); ++i) {
 		auto& box = drawn.boxes[i];
 		const auto spheres = spheresOf(drawn.spheres, box);

@@ -11,6 +11,7 @@
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Snapshot/Holders.h"
+#include "Snapshot/Publication.h"
 
 #include <ORGModuleServices/Async/SerializedTaskPump.h>
 
@@ -65,7 +66,7 @@ namespace SceneRenderer
 		// switch still wakes.
 		const bool renderToggle = a_source == SceneWake::Hidden || a_source == SceneWake::Leaf || a_source == SceneWake::PropertyUpdate ||
 		                          a_source == SceneWake::AlphaUpdate || a_source == SceneWake::PropertyEvent;
-		if (renderToggle && Snapshot::CopyGroup::Active())
+		if (renderToggle && Snapshot::GameHalfRuns())
 			return;
 		const std::uint32_t bit = 1u << static_cast<std::uint32_t>(a_source);
 		if (wakeBatchDepth) {
@@ -116,7 +117,7 @@ namespace SceneRenderer::Scene
 	bool Coordinator::LeftWorld()
 	{
 		namespace H = ::Snapshot::Holders;
-		return H::Left(H::Scope::World) && !H::EndsDue(H::Scope::World, H::Side::Game);
+		return H::WorldLeft() && !H::EndsDue(H::Side::Game);
 	}
 
 	void Coordinator::RetiredReturned()
@@ -175,8 +176,6 @@ namespace SceneRenderer::Scene
 		const auto start = std::chrono::steady_clock::now();
 		// On the lane no engine memory may be read without a lease.
 		sceneWorkThread = true;
-		const bool marked = Snapshot::CopyGroup::sceneWork;
-		Snapshot::CopyGroup::sceneWork = true;
 		// Inputs posted after this belong to the next pass, and their post wakes it.
 		TakeFrameInputs();
 		try {
@@ -188,7 +187,6 @@ namespace SceneRenderer::Scene
 		} catch (const std::exception& e) {
 			::RenderGraph::Fatal("DCLF scene pass", fmt::format("it threw: {}", e.what()));
 		}
-		Snapshot::CopyGroup::sceneWork = marked;
 		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 		if (!pumpStats.passes++)
 			pumpStats.firstFrame = sceneFrame;

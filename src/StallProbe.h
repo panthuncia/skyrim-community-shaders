@@ -220,8 +220,6 @@ namespace StallProbe
 		JobEnd,       // a timed frame job ended, on its thread (its slot as the value)
 		PlayerMoved,  // the Non render-safe AI job updated the player's third-person 3D (AE 40522): the drawn body moves here
 		Stage,        // a render stage event 5-9 was set (its number as the value): 6 after the world view, 7 after the first-person view
-		GroupIn,      // the update's copy group started: its members may read the engine from here (the snapshot as the id)
-		GroupOut,     // the copy group's last member ended and its completion ran (the snapshot as the id)
 		kCount
 	};
 
@@ -231,13 +229,9 @@ namespace StallProbe
 	/** @brief Records one hop with the yaws and positions of the player and the world camera now. a_id is the hop's snapshot, or 0. Any thread. */
 	void OnLookHop(LookHop a_hop, float a_value, float a_value2 = 0.0f, std::uint64_t a_id = 0) noexcept;
 
-	/** @brief The copy group's parts: what the time from its start to the seal is made of. */
-	enum class GroupPart : std::uint8_t
+	/** @brief The parts of a ticket's frame values sampling: its kick on the main thread and its job. */
+	enum class SamplingPart : std::uint8_t
 	{
-		Start,             // the update's group opened and started (value: its members then, value2: its id)
-		Seal,              // the update's game-side end sealed it
-		End,               // its completion: begin to end is the release of the engine (value2: its members)
-		Member,            // a Submit member's job, name set (value: dispatch to start, us)
 		Kick,              // FrameValues::KickSample on the main thread
 		SampleJob,         // the sampling job from its dispatch to its end (value: dispatch to start, us)
 		SampleBegin,       // the sampled builds and MarkDue
@@ -253,8 +247,8 @@ namespace StallProbe
 		kCount
 	};
 
-	/** @brief Records one part for stall-group.csv: steady_clock ns, the snapshot, and its thread's CPU cycles in it (-1 for none). Any thread. */
-	void OnGroupPart(GroupPart a_part, std::int64_t a_beginNs, std::int64_t a_endNs, std::uint64_t a_id, std::uint32_t a_value = 0, std::uint32_t a_value2 = 0,
+	/** @brief Records one part for stall-sampling.csv: steady_clock ns, the snapshot, and its thread's CPU cycles in it (-1 for none). Any thread. */
+	void OnSamplingPart(SamplingPart a_part, std::int64_t a_beginNs, std::int64_t a_endNs, std::uint64_t a_id, std::uint32_t a_value = 0, std::uint32_t a_value2 = 0,
 		const char* a_name = nullptr, std::int64_t a_cycles = -1) noexcept;
 
 	/** @brief The steps of a frame values upload job, in their order. */
@@ -305,13 +299,13 @@ namespace StallProbe
 	void OnQueuedPresentWait(std::int64_t a_ns) noexcept;
 
 	/** @brief Times one part on this thread, unless a_id is 0. */
-	class GroupPartScope
+	class SamplingPartScope
 	{
 	public:
-		GroupPartScope(GroupPart a_part, std::uint64_t a_id) noexcept;
-		~GroupPartScope();
-		GroupPartScope(const GroupPartScope&) = delete;
-		GroupPartScope& operator=(const GroupPartScope&) = delete;
+		SamplingPartScope(SamplingPart a_part, std::uint64_t a_id) noexcept;
+		~SamplingPartScope();
+		SamplingPartScope(const SamplingPartScope&) = delete;
+		SamplingPartScope& operator=(const SamplingPartScope&) = delete;
 		void Values(std::uint32_t a_value, std::uint32_t a_value2 = 0) noexcept
 		{
 			value = a_value;
@@ -319,7 +313,7 @@ namespace StallProbe
 		}
 
 	private:
-		GroupPart part;
+		SamplingPart part;
 		std::uint64_t id;
 		std::int64_t begin = 0, cycles = 0;
 		std::uint32_t value = 0, value2 = 0;
@@ -365,8 +359,8 @@ namespace StallProbe
 	inline void OnLookStep(std::int32_t, std::int32_t) noexcept {}
 	inline void InstallLookHops() {}
 	inline void OnLookHop(LookHop, float, float, std::uint64_t) noexcept {}
-	inline void OnGroupPart(GroupPart, std::int64_t, std::int64_t, std::uint64_t, std::uint32_t, std::uint32_t, const char*, std::int64_t) noexcept {}
-	inline GroupPartScope::GroupPartScope(GroupPart a_part, std::uint64_t) noexcept : part(a_part), id(0) {}
-	inline GroupPartScope::~GroupPartScope() = default;
+	inline void OnSamplingPart(SamplingPart, std::int64_t, std::int64_t, std::uint64_t, std::uint32_t, std::uint32_t, const char*, std::int64_t) noexcept {}
+	inline SamplingPartScope::SamplingPartScope(SamplingPart a_part, std::uint64_t) noexcept : part(a_part), id(0) {}
+	inline SamplingPartScope::~SamplingPartScope() = default;
 }
 #endif

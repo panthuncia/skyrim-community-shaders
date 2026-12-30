@@ -55,24 +55,17 @@ namespace Simulation::Lane::detail::Tail
 		class AsJobThread
 		{
 		public:
-			AsJobThread()
-			{
-				if (auto* tls = Snapshot::SideEffects::EngineTls()) {
-					set = reinterpret_cast<std::uint32_t*>(tls + 0x880);
-					saved = std::exchange(*set, 0u);
-				}
-			}
-			~AsJobThread()
-			{
-				if (set)
-					*set = saved;
-			}
+			AsJobThread() :
+				set(*reinterpret_cast<std::uint32_t*>(reinterpret_cast<std::byte*>(RE::GetStaticTLSData()) + 0x880)),
+				saved(std::exchange(set, 0u))
+			{}
+			~AsJobThread() { set = saved; }
 			AsJobThread(const AsJobThread&) = delete;
 			AsJobThread& operator=(const AsJobThread&) = delete;
 
 		private:
-			std::uint32_t* set = nullptr;
-			std::uint32_t saved = 0;
+			std::uint32_t& set;
+			std::uint32_t saved;
 		};
 
 		class LaneTimeScope
@@ -114,7 +107,7 @@ namespace Simulation::Lane::detail::Tail
 		 * @brief A job of lists 4-7 that does not run beside the main thread. Host threads.
 		 *
 		 * Post process, IO and (on AE 1.7.104) Garbage set and put back the calling thread's render-unsafe bit (TLS +0x688). On the main thread that never
-		 * races a clear, since only that thread clears it (SideEffects::AfterGroup).
+		 * races a clear, since only that thread clears it (SideEffects::ReleaseWriters).
 		 */
 		template <Job J>
 		struct JobStub

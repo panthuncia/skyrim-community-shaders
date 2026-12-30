@@ -7,7 +7,6 @@
 #include "Utils/Zones.h"
 
 #include "RenderGraph/Async/Lanes.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/Views.h"
@@ -821,7 +820,7 @@ namespace SceneRenderer::Scene
 		// Out of the world no frame runs the walk that frees slots, and no publication takes the open batch. The first pass after the end resets
 		// the tables as at a load and closes the batch, which goes once the frame side let go of the earlier publications.
 		if (LeftWorld()) {
-			::Snapshot::Holders::RunEnds(::Snapshot::Holders::Scope::World, ::Snapshot::Holders::Side::SceneLane);
+			::Snapshot::Holders::RunEnds(::Snapshot::Holders::Side::SceneLane);
 			// The frame side returns the publications it held and then wakes a pass. Each batch returns as the last publication that may name it
 			// goes. Its leases go now, since no epoch runs.
 			DropReturnedPublications();
@@ -1022,7 +1021,9 @@ namespace SceneRenderer::Scene
 			}
 			for (auto& owner : a_batch.imports)
 				retiredImports.push_back(std::move(owner));
-			EngineReleases::PushRetired(std::move(a_batch.references), std::move(a_batch.owners), std::move(a_batch.plain));
+			for (auto& owner : a_batch.owners)
+				Snapshot::Retire::PushOwner(std::move(owner));
+			Snapshot::Retire::ReleaseAll(std::move(a_batch.references), std::move(a_batch.plain));
 		});
 		// Past the last slot alive or retiring nothing names a pipeline slot. Every GPU table sized from the columns is cut with them.
 		if (const auto top = tables.pipelineSlots.TrimTop(); top < tables.pipelines.size()) {

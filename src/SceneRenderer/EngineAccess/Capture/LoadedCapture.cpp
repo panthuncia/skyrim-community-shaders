@@ -6,11 +6,11 @@
 #include "SceneRenderer/EngineAccess/Capture/LoadedKeys.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedTable.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
+#include "Snapshot/Retire.h"
 #include "Testing/Testing.h"
 #include "Utils/AtomicStats.h"
 
@@ -43,8 +43,7 @@ namespace SceneRenderer::LoadedCapture
 			Entry& operator=(const Entry&) = delete;
 			~Entry()
 			{
-				if (!records.pins.empty())
-					Snapshot::Retire::ReleaseOnWorker(std::move(records.pins));
+				Snapshot::Retire::ReleaseAll(std::move(records.pins));
 				for (auto& held : materials)
 					if (held)
 						MaterialPort::ReleaseTaken(std::exchange(held->reference, nullptr));
@@ -66,7 +65,7 @@ namespace SceneRenderer::LoadedCapture
 		/** @brief Any thread. Dropping an entry can run the engine's destructors, so the engine lane does it. */
 		void LetGo(std::unique_ptr<Entry>&& a_entry)
 		{
-			EngineReleases::PushOwner(std::shared_ptr<Entry>(std::move(a_entry)));
+			Snapshot::Retire::PushOwner(std::shared_ptr<Entry>(std::move(a_entry)));
 		}
 
 		void Release(std::vector<std::unique_ptr<Entry>>&& a_entries)

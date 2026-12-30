@@ -10,7 +10,7 @@ rules apply to every holder, and what the checks below read.
 | Bound     | Lives                                          | Let go by                                |
 | --------- | ---------------------------------------------- | ---------------------------------------- |
 | `Frame`   | until a render frame's GPU work is done        | the release lanes                        |
-| `World`   | from the first world frame to the world's end  | the row's end, at `End(World)`           |
+| `World`   | from the first world frame to the world's end  | the row's end, at `EndWorld`             |
 | `Record`  | as long as the scene mirror records the object | the mirror's let-go of that record       |
 | `Process` | caches, pools, persistent targets              | never ended, so the row states its limit |
 
@@ -28,9 +28,9 @@ point, which answers census requests, runs the side's out-of-world drains, and l
 
 | Side        | Thread                 | Ends run                                                                      | Counts run                                                     |
 | ----------- | ---------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `Game`      | the game's main thread | in `End(World)`, from `FrameDriver::LeaveWorld`                               | at the engine lane's drain                                     |
-| `Render`    | the render thread      | `FrameDriver::EndFrame`, at the first frame that draws no world after the end | at the render lane's drain                                     |
-| `SceneLane` | the coordinator strand | at its first pass after the end (`End` wakes it)                              | at each pass; a request wakes it                               |
+| `Game`      | the game's main thread | in `EndWorld`, from `FrameDriver::LeaveWorld`                                 | at the engine lane's drain                                     |
+| `Render`    | the render thread      | `FrameDriver::EndFrame`, at the first frame that draws no world after the end | when it takes a snapshot, each frame                           |
+| `SceneLane` | the coordinator strand | at its first pass after the end (`EndWorld` wakes it)                         | at each pass; a request wakes it                               |
 | `Any`       | none                   | ends run on the Game side                                                     | from any thread: the count takes its own lock or reads atomics |
 
 Ends run in the order of `Holders::EndOrder`; reading that enum gives the whole world-end sequence. Rows that one
@@ -41,10 +41,10 @@ holds, the end queues the release behind that job, and the row keeps counting th
 
 1. Every holder is a row. A stored `NiPointer` or `BSTSmartPointer` member or static ends its line with
    `// holder: <row name>`; `tools/check-holders.py` (pre-commit) fails on a new unannotated one.
-2. A hold is let go only through a release lane. Engine references go through `SceneRenderer::EngineReleases`
-   (`PushOwner`, `PushReferences`), from any thread: the last release of an engine object runs on the main thread.
-   `EngineReleases` is the scene renderer's way into `Snapshot::Retire`'s engine lane, so both names mean one queue.
-3. A scope's end comes from `Holders` only. Ask `Holders::Open(Scope::World)`, `Left`, or compare a stamp
+2. A hold is let go only through a release lane. Engine references go through `Snapshot::Retire`
+   (`Release`, `ReleaseAll`, `PushOwner`), from any thread: the last release of an engine object runs on the main thread.
+   An owner of something the GPU reads that is no Tripwire handle, such as a geometry import, goes on the frame lane.
+3. A world's end comes from `Holders` only. Ask `Holders::WorldOpen()`, `WorldLeft()`, or compare a stamp
    (`WorldStamp()` / `Current(stamp)`). Keep no "world ended" flag of your own.
 4. A `World` row has an end. After the end, and whatever it queued, has run, the row counts zero.
 5. A value handed between threads that belongs to a world carries the world stamp it was made in. The reader drops
@@ -76,9 +76,8 @@ To test it, run `ForceReset` in the console during play.
 
 | Lane                                                                 | What goes through it                                | Drained                                                          |
 | -------------------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------- |
-| Engine (`EngineReleases`, `Snapshot::Retire` engine lane)            | engine references, and owners that hold them        | main thread, once the GPU finished the frame they were pushed in |
-| Frame (`Snapshot::Retire` frame lane)                                | a frame's holders: tickets, publications, fragments | main thread, before the engine lane                              |
-| Render (`Snapshot::Retire` render lane)                              | render-side state                                   | render thread, at its frame start                                |
+| Engine (`Snapshot::Retire` engine lane)                              | last engine references, and owners that hold them   | main thread, after the frame jobs                                |
+| Frame (`Snapshot::Retire` frame lane)                                | a frame's holders: tickets, publications, fragments | main thread, once the GPU finished the frame they were pushed in |
 | GPU, CS side (`RenderGraphRuntime` releases)                         | ORG resources CS frames named                       | render thread each frame                                         |
 | GPU, ORG side (`DeletionManager`, descriptor heap deferred releases) | anything ORG allocated                              | once every queue passed the batch's frontier                     |
 
@@ -105,7 +104,7 @@ To test it, run `ForceReset` in the console during play.
       `Count::oldest` (any unit: only "is it still the same entry" is read). `who` may name what keeps that entry.
 
 3. Annotate the member: `RE::NiPointer<RE::NiAVObject> held;  // holder: Feature.Thing`.
-4. Engine references the row lets go of go to `EngineReleases`, not out of scope on the thread that happens to
+4. Engine references the row lets go of go to `Snapshot::Retire`, not out of scope on the thread that happens to
    run the end.
 5. Load a save, go to the main menu and wait. The log must say `[HOLDERS] world <n> released in <n> frames`. A line
    `[HOLDERS] held past world end: <row> ...` names a row that kept something. Do it again with `CS_HOLDERS_STRESS` set.
@@ -116,7 +115,7 @@ A submodule exposes statistics getters only; its rows are adapters in CS (`Rende
 
 These run in every build. Each line below is an error.
 
-- **Settle check.** After `End(World)`, once all three sides ran their ends, the table is counted every 30
+- **Settle check.** After `EndWorld`, once all three sides ran their ends, the table is counted every 30
   main-thread ticks. When every `World` row reads zero: `[HOLDERS] world <n> released in <n> frames`. After 600 render
   frames, one error per row still holding: `[HOLDERS] held past world end: <row> ...`.
 - **Record check.** At the same count, the scene lane compares the mirror's geometry records with the record pins

@@ -5,8 +5,8 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "Scheduling/EngineJobs.h"
-#include "Snapshot/CopyGroup.h"
 
 #include <array>
 #include <cstring>
@@ -37,7 +37,7 @@ namespace SceneRenderer
 		if (!a_object)
 			return;
 		// Skyrim's job lists run on the scheduler's workers too; their releases are the engine's own.
-		if (Snapshot::CopyGroup::sceneWork || (::RenderGraph::Frame::OnExecutorThread() && !Scheduling::EngineJobs::InJob()))
+		if (Scene::Coordinator::sceneWorkThread || (::RenderGraph::Frame::OnExecutorThread() && !Scheduling::EngineJobs::InJob()))
 			Note(a_object);
 		// The scalar deleting destructor, vtable slot 0, called with 1 to delete.
 		using Destroy = void (*)(void*, std::uint32_t);
@@ -46,7 +46,7 @@ namespace SceneRenderer
 
 	void ReleaseGuard::Note(void* a_object)
 	{
-		(Snapshot::CopyGroup::sceneWork || ::RenderGraph::Frame::OnExecutorThread(::RenderGraph::Frame::Executor::Scene) ? laneReleases : poolReleases).fetch_add(1, std::memory_order_relaxed);
+		(Scene::Coordinator::sceneWorkThread || ::RenderGraph::Frame::OnExecutorThread(::RenderGraph::Frame::Executor::Scene) ? laneReleases : poolReleases).fetch_add(1, std::memory_order_relaxed);
 		// The object is whole until its destructor runs. A class name lives as long as the module.
 		const char* name = nullptr;
 		try {

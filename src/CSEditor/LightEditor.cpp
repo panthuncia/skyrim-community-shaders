@@ -60,11 +60,8 @@ namespace
 		~SceneLights()
 		{
 			// This may drop the last reference on the menu's thread, but a light's destructor belongs on the game thread.
-			for (auto& entry : lights) {
-				RE::NiPointer<RE::NiRefObject> reference(std::move(entry.light));
-				if (!Snapshot::Retire::ReleaseUnlessLast(reference))
-					Snapshot::Retire::Gather(std::move(reference));
-			}
+			for (auto& entry : lights)
+				Snapshot::Retire::Release(std::move(entry.light));
 		}
 	};
 

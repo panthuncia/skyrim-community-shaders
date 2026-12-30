@@ -184,7 +184,7 @@ namespace SceneRenderer
 	EmissiveUnits EmissiveUnitsOf(const Extensions::MaterialContributorSamples& a_samples);
 
 	/**
-	 * @brief A Lighting property's shading as SetupGeometry writes it for a_pass, without wetness. Any thread in a copy group member.
+	 * @brief A Lighting property's shading as SetupGeometry writes it for a_pass, without wetness. Any thread that holds the property.
 	 * @param a_geometry the property's, which keeps the fade node the derives get alive. Null gives them none.
 	 * @param a_member leaves the fades, which are DCLF's then, out of alpha.
 	 * @param a_engineUnits keeps the engine's emissive colour.

@@ -127,22 +127,21 @@ namespace StallProbe
 		};
 		// Each timed frame job adds a hop to the ten or so of an update, so a run of some minutes can fill it.
 		constexpr std::size_t kHops = 1 << 19;
-		// The copy group's parts: about twenty an update, so about three minutes at 300 updates a second.
-		constexpr std::size_t kGroupParts = 1 << 20;
-		struct GroupPartRecord
+		// About fifteen an update, so some minutes at 300 updates a second.
+		constexpr std::size_t kSamplingParts = 1 << 20;
+		struct SamplingPartRecord
 		{
 			std::int64_t beginNs = 0, endNs = 0, cycles = -1;
 			std::uint64_t id = 0;
 			const char* name = nullptr;
 			std::uint32_t thread = 0, value = 0, value2 = 0;
-			GroupPart part = GroupPart::kCount;
+			SamplingPart part = SamplingPart::kCount;
 		};
-		constexpr const char* kGroupPartNames[static_cast<std::size_t>(GroupPart::kCount)] = { "start", "seal", "end", "member", "kick",
-			"sample_job", "sample_begin", "sample_list", "sample_root_views", "sample_items", "sample_items_work", "sample_roots",
+		constexpr const char* kSamplingPartNames[static_cast<std::size_t>(SamplingPart::kCount)] = { "kick", "sample_job", "sample_begin", "sample_list", "sample_root_views", "sample_items", "sample_items_work", "sample_roots",
 			"sample_mark", "sample_shading", "sample_registered", "kick_step" };
 		constexpr const char* kHopNames[static_cast<std::size_t>(LookHop::kCount)] = { "poll", "agent_in", "agent_out", "delta_in",
 			"delta_out", "player_in", "player_out", "camera_state", "capture", "camera_out", "sample_in", "sample_out", "draw_in", "draw_out",
-			"update_end", "job_end", "player_moved", "stage", "group_in", "group_out" };
+			"update_end", "job_end", "player_moved", "stage" };
 		constexpr const char* kUpdatePlayerSite = "Main::UpdatePlayer (in Main::Update)";
 
 		struct State
@@ -177,8 +176,8 @@ namespace StallProbe
 			std::vector<std::tuple<std::int64_t, std::int32_t, std::int32_t>> looks;  // under lookMutex: the look steps' poll times and counts (x, y)
 			std::unique_ptr<Hop[]> hops = std::make_unique<Hop[]>(kHops);
 			std::atomic<std::size_t> hopCount{ 0 };
-			std::unique_ptr<GroupPartRecord[]> groupParts = std::make_unique<GroupPartRecord[]>(kGroupParts);
-			std::atomic<std::size_t> groupPartCount{ 0 };
+			std::unique_ptr<SamplingPartRecord[]> samplingParts = std::make_unique<SamplingPartRecord[]>(kSamplingParts);
+			std::atomic<std::size_t> samplingPartCount{ 0 };
 			// The cycle counter against the steady clock at the start, so the report can turn thread cycles into time.
 			std::int64_t startNs = 0;
 			std::uint64_t startTsc = 0;
@@ -380,13 +379,13 @@ namespace StallProbe
 				}
 			}
 			{
-				std::ofstream out(directory / "stall-group.csv");
+				std::ofstream out(directory / "stall-sampling.csv");
 				out << "begin_ns,end_ns,cpu_ns,thread,part,id,value,value2,name\n";
-				const auto parts = std::min(s.groupPartCount.load(std::memory_order_acquire), kGroupParts);
+				const auto parts = std::min(s.samplingPartCount.load(std::memory_order_acquire), kSamplingParts);
 				for (std::size_t i = 0; i < parts; ++i) {
-					const auto& r = s.groupParts[i];
+					const auto& r = s.samplingParts[i];
 					out << r.beginNs << ',' << r.endNs << ',' << (r.cycles < 0 ? -1 : static_cast<std::int64_t>(static_cast<double>(r.cycles) * nsPerCycle)) << ','
-					    << r.thread << ',' << kGroupPartNames[static_cast<std::size_t>(r.part)] << ',' << r.id << ',' << r.value << ',' << r.value2 << ",\""
+					    << r.thread << ',' << kSamplingPartNames[static_cast<std::size_t>(r.part)] << ',' << r.id << ',' << r.value << ',' << r.value2 << ",\""
 					    << (r.name ? r.name : "") << "\"\n";
 				}
 			}
@@ -807,22 +806,22 @@ namespace StallProbe
 		g_state->looks.push_back({ Util::ClockNs(), a_counts, a_countsY });
 	}
 
-	void OnGroupPart(GroupPart a_part, std::int64_t a_beginNs, std::int64_t a_endNs, std::uint64_t a_id, std::uint32_t a_value, std::uint32_t a_value2,
+	void OnSamplingPart(SamplingPart a_part, std::int64_t a_beginNs, std::int64_t a_endNs, std::uint64_t a_id, std::uint32_t a_value, std::uint32_t a_value2,
 		const char* a_name, std::int64_t a_cycles) noexcept
 	{
 		if (!On())
 			return;
 		auto& s = *g_state;
-		const auto at = s.groupPartCount.fetch_add(1, std::memory_order_relaxed);
-		if (at >= kGroupParts) {
-			if (at == kGroupParts)
-				LogFull("the copy group's table");
+		const auto at = s.samplingPartCount.fetch_add(1, std::memory_order_relaxed);
+		if (at >= kSamplingParts) {
+			if (at == kSamplingParts)
+				LogFull("the sampling parts' table");
 			return;
 		}
-		s.groupParts[at] = { a_beginNs, a_endNs, a_cycles, a_id, a_name, ::GetCurrentThreadId(), a_value, a_value2, a_part };
+		s.samplingParts[at] = { a_beginNs, a_endNs, a_cycles, a_id, a_name, ::GetCurrentThreadId(), a_value, a_value2, a_part };
 	}
 
-	GroupPartScope::GroupPartScope(GroupPart a_part, std::uint64_t a_id) noexcept :
+	SamplingPartScope::SamplingPartScope(SamplingPart a_part, std::uint64_t a_id) noexcept :
 		part(a_part), id(On() ? a_id : 0)
 	{
 		if (id) {
@@ -831,10 +830,10 @@ namespace StallProbe
 		}
 	}
 
-	GroupPartScope::~GroupPartScope()
+	SamplingPartScope::~SamplingPartScope()
 	{
 		if (id)
-			OnGroupPart(part, begin, Util::ClockNs(), id, value, value2, nullptr, Util::ThreadCycles() - cycles);
+			OnSamplingPart(part, begin, Util::ClockNs(), id, value, value2, nullptr, Util::ThreadCycles() - cycles);
 	}
 
 	void OnLookHop(LookHop a_hop, float a_value, float a_value2, std::uint64_t a_id) noexcept

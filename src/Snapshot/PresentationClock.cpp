@@ -5,10 +5,11 @@
 #include "Snapshot/GameCamera.h"
 #include "Snapshot/Presented.h"
 
+#include "Diagnostics/Capture/Rows.h"
 #include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/Native.h"
 #include "Simulation/Step.h"
-#include "Testing/Testing.h"
+#include "Utils/Clocks.h"
 #include "Utils/Switches.h"
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include <chrono>
 #include <cmath>
 #include <optional>
+#include <utility>
 
 namespace Snapshot::PresentationClock
 {
@@ -26,7 +28,7 @@ namespace Snapshot::PresentationClock
 			return std::chrono::duration<double>(a_time.time_since_epoch()).count();
 		}
 
-		/** @brief Render owner, except the atomics. */
+		/** @brief Render owner. */
 		struct State
 		{
 			std::array<Source, kClocks> sources{};
@@ -36,13 +38,8 @@ namespace Snapshot::PresentationClock
 			float cameraAlpha = 1.0f;
 			// Each adopted snapshot's game seconds and its previous snapshot's, by capture time on the main clock.
 			Presented<double, ClockTraits, 4> gameClock;
-			std::uint64_t gameClockId = 0;  // the newest snapshot id fed to it
-			std::atomic<std::uint64_t> resets{ 0 };
-			std::array<std::atomic<double>, kClocks> periodMs{}, marginMs{}, delayMs{};
-			std::array<std::atomic<std::uint64_t>, kClocks> samples{}, anchors{}, lateRenders{};
-			std::array<std::atomic<float>, kClocks> alpha{};
-			std::atomic<bool> active{ false };
-			std::atomic<int> lastEnabled{ -1 };  // the adopted value the log last named
+			std::uint64_t gameClockId = 0;      // the newest snapshot id fed to it
+			std::optional<bool> loggedEnabled;  // the adopted value the log last named
 		};
 
 		State& Get()
@@ -51,17 +48,14 @@ namespace Snapshot::PresentationClock
 			return state;
 		}
 
-		struct Settings
-		{
-			std::atomic<bool> setting{ true };
-			std::array<std::atomic<std::uint64_t>, static_cast<std::size_t>(Held::Count)> held{};
-		};
+		std::atomic<bool> g_setting{ true };
 
-		Settings& GetSettings()
-		{
-			static Settings settings;
-			return settings;
-		}
+		::Diagnostics::Capture::Rows renderRows{ "motion/renders.csv",
+			"ms,snapshot,history_break,active,interval_ms,"
+			"main_shown_rate,main_alpha,main_ahead_ms,main_period_ms,main_margin_ms,main_delay_ms,"
+			"lane_shown_rate,lane_alpha,lane_ahead_ms,lane_period_ms,lane_margin_ms,lane_delay_ms,camera_alpha,game_time_s,eye_x,eye_y,eye_z",
+			"  A row per render frame. shown_rate is how fast a clock's motion ran on screen, 1 when even. A rate that leaves 1 while the updates\n"
+			"  are even comes from the presentation clock." };
 
 		std::optional<bool> Override()
 		{
@@ -74,21 +68,6 @@ namespace Snapshot::PresentationClock
 		}
 
 		bool OneClock() { return Simulation::Running() == Simulation::Variant::EngineUpdate; }
-
-		void Publish(State& a_state)
-		{
-			for (std::size_t c = 0; c < kClocks; ++c) {
-				const auto& s = a_state.sources[c];
-				a_state.periodMs[c].store(s.period * 1000.0, std::memory_order_relaxed);
-				a_state.marginMs[c].store(s.margin * 1000.0, std::memory_order_relaxed);
-				a_state.delayMs[c].store(s.delay * 1000.0, std::memory_order_relaxed);
-				a_state.samples[c].store(s.samples, std::memory_order_relaxed);
-				a_state.anchors[c].store(s.anchors, std::memory_order_relaxed);
-				a_state.lateRenders[c].store(s.lateRenders, std::memory_order_relaxed);
-				a_state.alpha[c].store(a_state.frame.NewestAlpha(static_cast<Clock>(c)), std::memory_order_relaxed);
-			}
-			a_state.active.store(a_state.frame.active, std::memory_order_relaxed);
-		}
 	}
 
 	bool Available()
@@ -97,26 +76,15 @@ namespace Snapshot::PresentationClock
 		return !RenderGraph::Mode::Lockstep();
 	}
 
-	bool Setting() { return GetSettings().setting.load(std::memory_order_relaxed); }
+	bool Setting() { return g_setting.load(std::memory_order_relaxed); }
 
-	void SetSetting(bool a_on) { GetSettings().setting.store(a_on, std::memory_order_relaxed); }
+	void SetSetting(bool a_on) { g_setting.store(a_on, std::memory_order_relaxed); }
 
 	bool Overridden() { return Override().has_value(); }
 
 	bool Effective() { return Override().value_or(Setting()); }
 
 	bool LatchCapture() { return Available() && Effective(); }
-
-	void NoteHeld(Held a_kind, std::uint64_t a_count)
-	{
-		if (a_kind < Held::Count)
-			GetSettings().held[static_cast<std::size_t>(a_kind)].store(a_count, std::memory_order_relaxed);
-	}
-
-	std::uint64_t HeldCount(Held a_kind)
-	{
-		return a_kind < Held::Count ? GetSettings().held[static_cast<std::size_t>(a_kind)].load(std::memory_order_relaxed) : 0;
-	}
 
 	float Frame::Alpha(Clock a_clock, double a_from, double a_to) const
 	{
@@ -131,10 +99,6 @@ namespace Snapshot::PresentationClock
 
 	void BeginRender(const FrameSnapshot& a_snapshot, bool a_historyBreak)
 	{
-		[[maybe_unused]] static const bool registered = [] {
-			::Testing::RegisterExitReport([] { logger::info("{}", StatsLine()); });
-			return true;
-		}();
 		auto& state = Get();
 		auto& frame = state.frame;
 		auto& main = state.sources[static_cast<std::size_t>(Clock::Main)];
@@ -142,7 +106,7 @@ namespace Snapshot::PresentationClock
 		state.cameraAlpha = 1.0f;
 		const bool enabled = a_snapshot.motionInterp;
 		frame.enabled = enabled;
-		if (state.lastEnabled.exchange(enabled ? 1 : 0, std::memory_order_relaxed) != (enabled ? 1 : 0))
+		if (std::exchange(state.loggedEnabled, enabled) != enabled)
 			logger::info("[PresClock] presentation interpolation {} ({})", enabled ? "on" : "off",
 				!Available() ? "off, lockstep" : Overridden() ? "CS_MOTION_INTERP" :
 																"the Motion Interpolation setting");
@@ -152,7 +116,6 @@ namespace Snapshot::PresentationClock
 			if (!state.inactive) {
 				state.inactive = true;
 				++frame.epoch;
-				state.resets.fetch_add(1, std::memory_order_relaxed);
 			}
 			main.Reset();
 			lane.Reset();
@@ -169,7 +132,6 @@ namespace Snapshot::PresentationClock
 					lane.Feed(LaneTime(*a_snapshot.sim), Seconds(a_snapshot.published), 1);
 				}
 			}
-			Publish(state);
 			return;
 		}
 		state.inactive = false;
@@ -197,7 +159,6 @@ namespace Snapshot::PresentationClock
 				++source.lateRenders;
 		}
 		// The previous snapshot's game seconds are this one's less its step.
-
 		auto& clock = state.gameClock;
 		if (const auto& previous = GameCameraAccess::PreviousSample(a_snapshot); previous.valid && previous.timeNs && previous.id > state.gameClockId)
 			clock.Push(MainTime(previous), a_snapshot.gameTime - a_snapshot.gameDelta);
@@ -210,10 +171,42 @@ namespace Snapshot::PresentationClock
 		clock.Evaluate(frame.present[static_cast<std::size_t>(Clock::Main)], frame.active, gameTime);
 		frame.snapshot = a_snapshot.id;
 		frame.gameTime = (std::max)(gameTime, (std::min)(before, a_snapshot.gameTime));
-		Publish(state);
 	}
 
 	const Frame& Current() { return Get().frame; }
+
+	void RecordRender(const FrameSnapshot& a_snapshot, bool a_historyBreak, const RE::NiPoint3& a_eye)
+	{
+		using ::Diagnostics::Capture::Rows;
+		if (!Rows::Active())
+			return;
+		// The row before, for the interval and the rates.
+		static struct
+		{
+			std::uint32_t window = 0;
+			std::uint64_t epoch = 0;
+			double ms = 0.0;
+			std::array<double, kClocks> shown{};
+		} last;
+		const auto& frame = Current();
+		const double ms = Rows::Ms(Util::ClockNs());
+		const double interval = last.window == Rows::Window() ? ms - last.ms : 0.0;
+		std::string row = fmt::format("{:.3f},{},{:d},{:d},{:.3f}", ms, a_snapshot.id, a_historyBreak, frame.active, interval);
+		for (std::size_t c = 0; c < kClocks; ++c) {
+			// The presentation time, held between the clock's last two samples.
+			const double shown = frame.active ? std::clamp(frame.present[c], frame.previous[c], frame.newest[c]) : frame.newest[c];
+			const double rate = interval > 0.0 && last.epoch == frame.epoch ? (shown - last.shown[c]) / (interval * 1e-3) : 1.0;
+			const auto stats = GetStats(static_cast<Clock>(c));
+			row += fmt::format(",{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f}", rate, stats.alpha, frame.active ? (frame.present[c] - frame.newest[c]) * 1000.0 : 0.0,
+				stats.periodMs, stats.marginMs, stats.delayMs);
+			last.shown[c] = shown;
+		}
+		row += fmt::format(",{:.3f},{:.6f},{:.3f},{:.3f},{:.3f}", CameraAlpha(), frame.gameTime, a_eye.x, a_eye.y, a_eye.z);
+		renderRows.Add(std::move(row));
+		last.window = Rows::Window();
+		last.epoch = frame.epoch;
+		last.ms = ms;
+	}
 
 	double GameTime(const FrameSnapshot& a_snapshot)
 	{
@@ -237,32 +230,15 @@ namespace Snapshot::PresentationClock
 	Stats GetStats(Clock a_clock)
 	{
 		const auto& state = Get();
-		const auto c = static_cast<std::size_t>(a_clock);
-		const auto load = [c](const auto& a_values) { return a_values[c].load(std::memory_order_relaxed); };
+		const auto& source = state.sources[static_cast<std::size_t>(a_clock)];
 		return {
-			.periodMs = load(state.periodMs),
-			.marginMs = load(state.marginMs),
-			.delayMs = load(state.delayMs),
-			.alpha = load(state.alpha),
-			.samples = load(state.samples),
-			.anchors = load(state.anchors),
-			.lateRenders = load(state.lateRenders),
+			.periodMs = source.period * 1000.0,
+			.marginMs = source.margin * 1000.0,
+			.delayMs = source.delay * 1000.0,
+			.alpha = state.frame.NewestAlpha(a_clock),
+			.samples = source.samples,
+			.anchors = source.anchors,
+			.lateRenders = source.lateRenders,
 		};
-	}
-
-	std::uint64_t Resets() { return Get().resets.load(std::memory_order_relaxed); }
-
-	bool Active() { return Get().active.load(std::memory_order_relaxed); }
-
-	std::string StatsLine()
-	{
-		std::string out = fmt::format("[PresClock] {}; {} resets", Available() && Effective() ? "on" : "off", Resets());
-		constexpr std::array<const char*, kClocks> kNames{ "main", "lane" };
-		for (std::size_t c = 0; c < kClocks; ++c) {
-			const auto s = GetStats(static_cast<Clock>(c));
-			out += fmt::format("; {}: period {:.2f} ms, margin {:.2f} ms, delay {:.2f} ms, {} samples, {} anchors, {} late renders", kNames[c], s.periodMs, s.marginMs,
-				s.delayMs, s.samples, s.anchors, s.lateRenders);
-		}
-		return out;
 	}
 }

@@ -6,7 +6,7 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/Native.h"
-#include "Snapshot/Retire.h"
+#include "RenderGraph/RenderGraphRuntime.h"
 #include "Testing/Testing.h"
 #include "Utils/D3D.h"
 #include "Utils/Logging.h"
@@ -884,7 +884,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		}
 		std::uint64_t applied = g_appliedSequence.load(std::memory_order_relaxed);
 		while (applied < a_sequence && !g_appliedSequence.compare_exchange_weak(applied, a_sequence, std::memory_order_relaxed)) {}
-		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::move(textures));
+		RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::move(textures));
 		return ready.size();
 	}
 

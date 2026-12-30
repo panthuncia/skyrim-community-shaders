@@ -9,7 +9,6 @@
 #include "SceneRenderer/EngineAccess/Capture/EffectDataShapes.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
-#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
@@ -33,6 +32,7 @@
 #include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/Render/Dropped.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/Retire.h"
 #include "State.h"
 #include "Utils/Logging.h"
 
@@ -287,7 +287,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const auto* firstPerson = player ? player->Get3D(true) : nullptr;
 			CS_ENGINE_READ_MARK(Scene, CapturePoint);
 			const std::shared_ptr<MembraneCapture> out(new MembraneCapture, [](MembraneCapture* a_capture) {
-				SceneRenderer::EngineReleases::PushOwner(std::shared_ptr<MembraneCapture>(a_capture));
+				Snapshot::Retire::PushOwner(std::shared_ptr<MembraneCapture>(a_capture));
 			});
 			out->shapes = list->shapes.size();
 			for (const auto& shape : list->shapes) {

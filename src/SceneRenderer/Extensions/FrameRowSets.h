@@ -83,9 +83,6 @@ namespace SceneRenderer::Api
 		{
 			return static_cast<const T*>(input ? input->get() : nullptr);
 		}
-		// Whether this producer's kick is still the newest. Only then may a copy group member read engine pointers its publication holds,
-		// which is released no earlier than the next frame's start.
-		bool Newest() const { return kickedSeq && kickedSeq->load(std::memory_order_acquire) == seq; }
 		// Sample. Opens a_rows' build at the job's floor. Changes are forgotten when no backing holds content.
 		template <class Row>
 		void BeginBuild(KeptWholeArray<Row>& a_rows) const
@@ -103,7 +100,6 @@ namespace SceneRenderer::Api
 
 		// Set by FrameValues.
 		std::optional<std::uint64_t> oldestContentEpoch;
-		const std::atomic<std::uint64_t>* kickedSeq = nullptr;
 		SendRowsFn send = nullptr;
 		void* owner = nullptr;
 		std::size_t pool = 0;

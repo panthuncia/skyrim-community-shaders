@@ -152,7 +152,6 @@ namespace SceneRenderer::Engine
 		inline constexpr Offset kFocusShadows{ { 390932 }, { 513201 } };            // byte: the focus shadows setting
 		inline constexpr Offset kShadowLightCount{ { 415036 }, { 528091 } };        // std::uint32_t: gLastFrameEnabledShadowCasterLightsCount2
 		inline constexpr Offset kShadowInsideMask{ { 415038 }, { 528093 } };        // std::uint32_t: the shadow lights whose sphere holds the camera
-		inline constexpr Offset kTlsIndex{ { 415542 }, { 528600 } };                // std::uint32_t: the executable's TLS index
 		inline constexpr Offset kLightingShader{ { 415094 }, { 528150 } };          // BSLightingShader*: the instance its constructor writes
 		inline constexpr Offset kImageSpaceManager{ { 414660 }, { 527731 } };       // ImageSpaceManager*; the HDR multiplier at +0xe0
 		inline constexpr Offset kHighDetailRange{ { 390958 }, { 513218 } };         // float[4]: the loaded grid's centre and half extents (AE 105650)
@@ -183,25 +182,19 @@ namespace SceneRenderer::Engine
 		return { 1.0f / scale, height ? (static_cast<float>(width) / static_cast<float>(height)) / scale : 0.0f };
 	}
 
-	/** @brief The thread's allocation context id (+0x768 in its TLS block), set as the engine does so its memory accounting takes these as its own. */
+	/** @brief The thread's allocation context id, set as the engine does so its memory accounting takes these as its own. */
 	class ScopedMemoryContext
 	{
 	public:
-		explicit ScopedMemoryContext(std::uint32_t a_context)
-		{
-			constexpr std::size_t kContextSlot = 0x768;
-			const auto* blocks = reinterpret_cast<const std::uintptr_t*>(__readgsqword(0x58));
-			slot = reinterpret_cast<std::uint32_t*>(blocks[Global<std::uint32_t>(Address::kTlsIndex)] + kContextSlot);
-			saved = *slot;
-			*slot = a_context;
-		}
-		~ScopedMemoryContext() { *slot = saved; }
+		explicit ScopedMemoryContext(std::uint32_t a_context) :
+			saved(std::exchange(RE::GetStaticTLSData()->taskFlag, a_context))
+		{}
+		~ScopedMemoryContext() { RE::GetStaticTLSData()->taskFlag = saved; }
 		ScopedMemoryContext(const ScopedMemoryContext&) = delete;
 		ScopedMemoryContext& operator=(const ScopedMemoryContext&) = delete;
 
 	private:
-		std::uint32_t* slot = nullptr;
-		std::uint32_t saved = 0;
+		std::uint32_t saved;
 	};
 
 	constexpr std::size_t kObjectFlags = 0xF4;

@@ -2249,7 +2249,7 @@ namespace Testing
 				return true;
 			});
 			// Every World-bound holder let go after the newest world end, or its deadline logged what held on.
-			RegisterWait("holders-released", [] { return Snapshot::Holders::Settled(Snapshot::Holders::Scope::World); });
+			RegisterWait("holders-released", [] { return Snapshot::Holders::Settled(); });
 			RegisterWait("capture-recording", [] { return Diagnostics::Capture::CurrentPhase() == Diagnostics::Capture::Phase::Recording; });
 			RegisterWait("capture-done", &Testing::CaptureTest::Done);
 			RegisterWait("capture-cancelled", &Testing::CaptureTest::CancelSettled);

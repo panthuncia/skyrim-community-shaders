@@ -414,7 +414,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 
 		std::atomic<std::size_t> g_heldQuads{ 0 };
 
-		/** @brief A reference any thread may let go of: it goes through the engine release lane. Game thread. */
+		/** @brief A reference any thread may let go of: the last one goes to the engine lane. Game thread. */
 		std::shared_ptr<RE::NiAVObject> HoldQuad(const RE::NiPointer<RE::NiAVObject>& a_quad)
 		{
 			g_heldQuads.fetch_add(1, std::memory_order_relaxed);
@@ -422,7 +422,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			return { a_quad.get(), [](RE::NiAVObject* a_held) {
 						RE::NiPointer<RE::NiRefObject> reference(a_held);
 						a_held->DecRefCount();
-						Snapshot::Retire::Gather(std::move(reference));
+						Snapshot::Retire::Release(std::move(reference));
 						g_heldQuads.fetch_sub(1, std::memory_order_relaxed);
 					} };
 		}

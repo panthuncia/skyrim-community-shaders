@@ -1,5 +1,6 @@
 #include "Rows.h"
 
+#include <chrono>
 #include <map>
 #include <memory>
 #include <utility>
@@ -39,6 +40,7 @@ namespace Diagnostics::Capture
 		void Begin(Context& a_context) override
 		{
 			Clear();
+			Rows::began.store(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), std::memory_order_relaxed);
 			Rows::window.store(a_context.Id(), std::memory_order_relaxed);
 			Rows::recording.store(true, std::memory_order_release);
 		}
