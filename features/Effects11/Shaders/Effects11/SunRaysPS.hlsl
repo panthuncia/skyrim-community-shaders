@@ -9,8 +9,6 @@
 struct SunRaysData
 {
 	float2 LightUV;
-	float2 UVScale;
-	float2 UVMax;
 	float BlurFactor;
 	uint StepCount;
 	float3 LightDirection;
@@ -20,7 +18,7 @@ struct SunRaysData
 	float MaskExponent;
 	uint WeightedSteps;
 	uint UseNoise;
-	float InvScreenWidth;
+	uint Pad;
 };
 
 #define SUN_RAYS_RESOURCES(X)                      \
@@ -53,7 +51,7 @@ static const float SkyDepth = 0.999997;
 
 float SampleRays(float2 uv)
 {
-	return RaysTexture.SampleLevel(LinearSampler, min(saturate(uv) * Rays.UVScale, Rays.UVMax), 0);
+	return RaysTexture.SampleLevel(LinearSampler, saturate(uv), 0);
 }
 
 float RadialBlur(float2 uv, float2 target, float noise)
@@ -113,7 +111,7 @@ float4 main(VS_OUTPUT_POST input) : SV_Target0
 {
 	float2 uv = input.txcoord0;
 	float3 direction = normalize(float3(Rays.LightUV - uv, 0.035));
-	float2 target = uv + direction.xy * (Rays.InvScreenWidth * float(Rays.StepCount) * 6.0);
+	float2 target = uv + direction.xy * (SharedData::BufferDim.z * float(Rays.StepCount) * 6.0);
 	float rays = RadialBlur(uv, target, GetNoise(input.pos.xy));
 	return float4(rays * ColorManagement::SRGBToWorking(Rays.RaysColor), 1.0);
 }

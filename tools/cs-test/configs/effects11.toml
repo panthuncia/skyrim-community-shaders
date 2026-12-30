@@ -47,7 +47,7 @@ no_log = ["frame tap error", "fatal: Effects11:", "the FX chain could not be bui
 	"is not among the plan's programs", "which this driver no longer has"]
 
 # The rays and the chain run on the graph. A tonemap after this frame's stage, such as a menu scene's, draws no chain. A toggle
-# may log "draws no rays (the client lags behind a revision)" or "draws no chain this frame". "Effects11 failed on the render
+# may log "draws no chain this frame". "Effects11 failed on the render
 # graph" must not appear.
 [expect.graph_frames]
 min = { "cs.effects11" = 60, "cs.e11-rays" = 60 }

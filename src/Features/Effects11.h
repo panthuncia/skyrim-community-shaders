@@ -295,8 +295,6 @@ public:
 	struct SunRaysData
 	{
 		float2 lightUV;
-		float2 uvScale;
-		float2 uvMax;
 		float blurFactor;
 		uint32_t stepCount;
 		float3 lightDirection;
@@ -306,9 +304,9 @@ public:
 		float maskExponent;
 		uint32_t weightedSteps;
 		uint32_t useNoise;
-		float invScreenWidth;
+		uint32_t pad;
 	};
-	static_assert(sizeof(SunRaysData) == 80);
+	static_assert(sizeof(SunRaysData) == 64);
 
 	/** @brief The mask, three blurs and the composite, in order. */
 	static constexpr std::uint32_t kSunRaysPasses = 5;
@@ -318,8 +316,8 @@ public:
 	bool DrawsVolumetricRays() const;
 
 	/**
-	 * @brief The constants of the ENB [RAYS] screen-space shafts from the sun, or from a moon at night, without the sizes. Nothing when the
-	 * frame has none. Render thread.
+	 * @brief The constants of the ENB [RAYS] screen-space shafts from the sun, or from a moon at night. Nothing when the frame has none.
+	 * Render thread.
 	 */
 	std::optional<SunRaysConstants> SunRays();
 
