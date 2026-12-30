@@ -5,7 +5,6 @@
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
 
 #include "Features/PhysicalSky/CloudInputs.h"
-#include "Features/PhysicalSky/CloudMaps.h"
 #include "RenderGraph/FrameClock.h"
 
 #include "Buffer.h"
@@ -20,7 +19,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
-#include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
@@ -414,7 +412,6 @@ struct VolumetricCloudsPasses::Impl
 		std::vector<std::pair<std::uint32_t, std::array<std::uint32_t, 3>>> dispatches;
 		bool boundary = false;
 		bool query = false;
-		bool middleBounds = false, heightBounds = false;
 		// Commit marches every other run, or when the key changed or the history restarted.
 		std::optional<std::pair<std::uint32_t, std::array<std::uint32_t, 3>>> shadowMarch;
 		ShadowVolumeKey shadowKey;
@@ -435,14 +432,9 @@ struct VolumetricCloudsPasses::Impl
 	// The screen targets' versions the last commit read, in Twins().screens' order. Executed marks them written.
 	std::vector<const void*> committedScreens;
 	std::optional<std::uint32_t> queryStamp;  // of the last lightning query
-	std::uint64_t middleCommits = 0;          // the middle weather map's commits when the bounds were last asked for
-	std::uint64_t ndfCommits = 0;             // the same for the NDF maps and the noise LUTs
-	RenderGraph::Frame::OneShot middleBoundsShot{ "the middle cloud bounds" };
-	RenderGraph::Frame::OneShot heightBoundsShot{ "the cloud height bounds" };
-	std::shared_ptr<const CloudClientKey> boundsRegistration;  // whose maps the bounds were last asked for
-	VoxelLightingMaps voxelLightingMaps;                       // what the last PlanLighting saw bound
-	ShadowVolumeKey shadowKey;                                 // what the raw shadow volume was last marched from
-	float3 shadowIncrement{};                                  // and its step, from which the resample takes its sub-voxel offsets
+	VoxelLightingMaps voxelLightingMaps;      // what the last PlanLighting saw bound
+	ShadowVolumeKey shadowKey;                // what the raw shadow volume was last marched from
+	float3 shadowIncrement{};                 // and its step, from which the resample takes its sub-voxel offsets
 	bool shadowMarchedLastRun = false;
 
 	void Open(Pending& a_pending, std::uint32_t a_entry, std::uint32_t a_x, std::uint32_t a_y = 1, std::uint32_t a_z = 1)
@@ -499,10 +491,6 @@ struct VolumetricCloudsPasses::Impl
 			gate->OpenDraw(kBoundary, PhysicalSky::kCloudBoundaryCells * PhysicalSky::kCloudBoundaryCells * 6u, 2);
 		if (frame.query)
 			queryStamp = stamp.value;
-		if (frame.middleBounds)
-			middleBoundsShot.Take();
-		if (frame.heightBounds)
-			heightBoundsShot.Take();
 		for (const auto& mark : frame.marks)
 			mark();
 		pending.reset();

@@ -2159,18 +2159,15 @@ void PhysicalSky::Prepass()
 				settings.marchStepScale, globals::features::viewAtmosphere.IsPrepared(), settings.planetRadius, cbData.zBottom);
 			if (cloudWeatherChanged) {
 				// A continuous weather blend changes values every frame. Keep the
-				// accumulated image and transport solution, but refresh weather bounds.
-				cloudHeightBoundsDirty = true;
+				// accumulated image and transport solution.
 				cloudCrossSectionDirty = true;
 			}
-			if (ndfManager.UpdateNdf(settings.cloudMap, ndfTexManager)) {
-				cloudHeightBoundsDirty = true;
+			if (ndfManager.UpdateNdf(settings.cloudMap, ndfTexManager))
 				cloudCrossSectionDirty = true;
-			}
 			if (settings.cloudLayer.cirrus.enabled)
 				cirrusMapManager.Update(settings.cloudLayer.cirrus, ndfTexManager, ndfManager);
-			if (settings.cloudLayer.middle.enabled && midCloudMapManager.Update(settings.cloudLayer.middle, ndfTexManager, ndfManager))
-				middleBoundsDirty = true;
+			if (settings.cloudLayer.middle.enabled)
+				midCloudMapManager.Update(settings.cloudLayer.middle, ndfTexManager, ndfManager);
 
 			// Resource/layer switches and reference-frame changes still invalidate
 			// history. Map regeneration and continuous appearance changes do not.

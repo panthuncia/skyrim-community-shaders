@@ -494,20 +494,8 @@ namespace
 
 		void StageBounds()
 		{
-			// The bounds do not describe a newly adopted registration's maps yet.
-			if (const auto registration = state.client.Adopted(); registration != state.boundsRegistration) {
-				state.boundsRegistration = registration;
-				f.middleBoundsDirty = f.cloudHeightBoundsDirty = true;
-			}
-			// The middle weather map can be made frames after the manager's update, so its bounds follow each committed update.
-			if (const auto middleCommits = CloudMaps::Get().Committed(CloudMaps::Owner::Middle); middleCommits != state.middleCommits) {
-				state.middleCommits = middleCommits;
-				f.middleBoundsDirty = true;
-			}
-			if (std::exchange(f.middleBoundsDirty, false))
-				state.middleBoundsShot.Request();
-			if (c.middleLayer.z > 0.f && state.middleBoundsShot.Due()) {
-				frame.middleBounds = true;
+			// Each run makes the bounds again from the maps it reads, so they can't be older than the maps.
+			if (c.middleLayer.z > 0.f) {
 				state.Open(frame, kMiddleBounds, PhysicalSky::kMiddleBoundsSize, PhysicalSky::kMiddleBoundsSize);
 				for (std::uint32_t mip = 1; mip < PhysicalSky::kMiddleBoundsLevels; ++mip) {
 					const auto groups = ((PhysicalSky::kMiddleBoundsSize >> mip) + 7u) / 8u;
@@ -516,18 +504,8 @@ namespace
 			}
 			if (c.middleLayer.z > 0.f || a_frame.renderCirrus)
 				state.Open(frame, kUpperSunDepth, 32, 32);
-			// The same for the NDF maps and the noise LUTs, which the height bounds read.
-			if (const auto& maps = CloudMaps::Get(); maps.Committed(CloudMaps::Owner::Ndf) + maps.Committed(CloudMaps::Owner::Noise) != state.ndfCommits) {
-				state.ndfCommits = maps.Committed(CloudMaps::Owner::Ndf) + maps.Committed(CloudMaps::Owner::Noise);
-				f.cloudHeightBoundsDirty = true;
-			}
-			if (std::exchange(f.cloudHeightBoundsDirty, false) || !f.volMainHistoryValid)
-				state.heightBoundsShot.Request();
-			if (state.heightBoundsShot.Due()) {
-				frame.heightBounds = true;
-				state.Open(frame, kHeightBounds, 16, 16);
-				state.Open(frame, kHeightBoundsReduce, 1);
-			}
+			state.Open(frame, kHeightBounds, 16, 16);
+			state.Open(frame, kHeightBoundsReduce, 1);
 		}
 
 		void StageAmbientTransport(bool ambient)

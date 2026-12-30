@@ -130,7 +130,6 @@ struct CloudMaps::Impl
 	{
 		StepList steps;
 		std::vector<std::optional<StepValues>> waiting;  // by step
-		std::uint64_t committed = 0;
 
 		bool Waits() const
 		{
@@ -173,7 +172,6 @@ struct CloudMaps::Impl
 					if (input.Writes())
 						s_written.insert(input.texture.map);
 			}
-			++manager.committed;
 		}
 	}
 };
@@ -413,11 +411,6 @@ void CloudMaps::Submit(Owner a_owner, std::vector<Step> a_steps)
 		manager.steps = std::move(steps);
 		s_changed = true;
 	}
-}
-
-std::uint64_t CloudMaps::Committed(Owner a_owner) const
-{
-	return impl ? impl->managers[static_cast<std::size_t>(a_owner)].committed : 0;
 }
 
 bool CloudMaps::Idle(Owner a_owner) const

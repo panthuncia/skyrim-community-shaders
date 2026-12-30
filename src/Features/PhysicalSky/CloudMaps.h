@@ -140,9 +140,6 @@ public:
 	/** @brief At the feature's Prepass, after the managers updated. */
 	void EndFrame();
 
-	/** @brief How often a manager's due steps ran. A reader of its maps reads them again when this changes. */
-	std::uint64_t Committed(Owner a_owner) const;
-
 	/** @brief Whether no step of a manager waits to run, so its maps hold what it asked for. */
 	bool Idle(Owner a_owner) const;
 

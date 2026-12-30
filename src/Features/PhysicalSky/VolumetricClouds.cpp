@@ -459,7 +459,6 @@ void PhysicalSky::SetupVolumetricResources()
 		desc.Format = DXGI_FORMAT_R32G32_FLOAT;
 		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 		texMiddleBounds = VolumetricCloudsPasses::MakeTexture2D(desc, "PhysicalSky::MiddleCloudBounds");
-		middleBoundsDirty = true;
 	}
 
 	const auto createCube = [](uint32_t size, DXGI_FORMAT format, const char* name, std::string_view id = {}) {

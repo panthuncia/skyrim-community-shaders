@@ -498,7 +498,6 @@ struct PhysicalSky final : public Feature
 	static_assert(sizeof(CloudAmbientVolumeCB) == 32);
 	uint32_t volFrameIndex = 0;
 	bool volMainHistoryValid = false;
-	bool cloudHeightBoundsDirty = true;
 	bool cloudWeatherChanged = false;
 	bool volHistoryUnifiedMedium = false;
 	float2 volHistoryFrameDim = {};
@@ -545,7 +544,6 @@ struct PhysicalSky final : public Feature
 	static constexpr uint32_t kMiddleBoundsSize = 32, kMiddleBoundsLevels = 6;
 	const GraphResources::Texture2D* texMiddleBounds = nullptr;
 	const GraphResources::Texture2D* texUpperTiles = nullptr;
-	bool middleBoundsDirty = true;
 	// Volumetric cloud methods
 	void SetupVolumetricResources();
 	bool rendersWhenEnabled = false;        ///< BeginRender's checks but the toggle
