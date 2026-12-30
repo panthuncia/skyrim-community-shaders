@@ -403,7 +403,7 @@ namespace DCLF::Features::Streaming
 					continue;
 				++views;
 				const void* owner = entry.bindingBlock ? entry.bindingBlock->textures[t].get() : nullptr;
-				if (!entry.resolved || !owner) {
+				if (!entry.resolved || !owner || GpuTextures::ImportedIndex(owner) == GpuTextures::kInvalid) {
 					++unresolved;
 					continue;
 				}
@@ -419,7 +419,7 @@ namespace DCLF::Features::Streaming
 					samples.push_back(std::format("{} slot {} tex {} resident {} wanted {} {}", path, slot, t, resident, wanted, superseded ? "superseded" : "MISSED"));
 			}
 		}
-		logger::info("[TextureStreaming] materials' views of shells: {}: {} draw the current window, {} a window a swap replaced and not re-resolved yet, {} a replaced window with no swap seen, {} unresolved",
+		logger::info("[TextureStreaming] materials' views of shells: {}: {} draw the current window, {} a window a swap replaced and not re-resolved yet, {} a replaced window with no swap seen, {} unresolved or given up",
 			views, current, supersededWaiting, missed, unresolved);
 		for (const auto& sample : samples)
 			logger::info("[TextureStreaming]   stale: {}", sample);

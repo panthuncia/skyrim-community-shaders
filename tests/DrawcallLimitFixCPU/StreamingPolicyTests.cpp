@@ -1,6 +1,7 @@
 // The texture streaming policy's pure functions (src/TextureStreaming/Policy.h) over a small controller: ticks, window builds that
 // land late, and a holder that pins.
 #include "Check.h"
+#include "EnginePorts/Textures/ImportRetry.h"
 #include "TextureStreaming/Policy.h"
 #include "TextureStreaming/UpgradeQueue.h"
 
@@ -181,11 +182,31 @@ namespace
 		CHECK(file.BrokenWait() == wait);
 		CHECK(file.End() && !file.GaveUp());
 	}
+
+	// An object waits for a texture that is tried again, and is drawn with the empty texture once it is given up.
+	void OnlyGivenUpImportsReadTheEmptyTexture()
+	{
+		using DCLF::FailedImportAnswer;
+		using DCLF::ImportRetry;
+		using Util::Answer;
+		FailedLoads file;
+		const auto answer = [&](ImportRetry a_retry) { return FailedImportAnswer(a_retry, !file.GaveUp()); };
+		for (std::uint32_t i = 1; i <= kMaxLoadTries; ++i) {
+			CHECK(answer(ImportRetry::Contents) == Answer::Failed);
+			file.Add(LoadFailure::File);
+		}
+		CHECK(answer(ImportRetry::Contents) == Answer::Never);
+		// A lack of room passes whatever the file does, and a refusal for good never does.
+		CHECK(answer(ImportRetry::Room) == Answer::Failed && answer(ImportRetry::Never) == Answer::Never);
+		file.End();
+		CHECK(answer(ImportRetry::Contents) == Answer::Failed && answer(ImportRetry::Never) == Answer::Never);
+	}
 }
 
 int main()
 {
 	LackOfRoomIsNotGivenUp();
+	OnlyGivenUpImportsReadTheEmptyTexture();
 	UpgradesFollowEachOther();
 	GrassFloorIsModest();
 	BaseKeepsBothSidesPresent();

@@ -257,7 +257,7 @@ namespace DCLF::Diagnostics
 					if (entry.textureIndex[t] == Lookups::kNone) {
 						++nothing;
 						name(fmt::format("t{} binds nothing{}", t, file()));
-					} else if (entry.textureIndex[t] == lookups.nullTexture) {
+					} else if (entry.textureIndex[t] == lookups.nullTexture || GpuTextures::ImportedIndex(owner) == GpuTextures::kInvalid) {
 						++nullBound;
 						name(fmt::format("t{} binds the null texture{}", t, file()));
 					} else if (GpuTextures::ImportedIndex(owner) != entry.textureIndex[t]) {

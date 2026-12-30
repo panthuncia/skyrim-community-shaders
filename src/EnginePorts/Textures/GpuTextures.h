@@ -45,7 +45,8 @@ namespace DCLF
 	public:
 		static constexpr std::uint32_t kInvalid = ~0u;
 
-		enum class Reject : std::uint32_t
+		/** @brief Where taking over a texture that the game loaded went wrong. */
+		enum class ImportFailure : std::uint32_t
 		{
 			None,
 			NotImage,
@@ -59,9 +60,7 @@ namespace DCLF
 			std::uint32_t cached = 0;
 			std::uint32_t registrySlots = 0;
 			std::uint64_t cleanupPending = 0;
-			std::array<std::uint32_t, static_cast<std::size_t>(Reject::Count)> rejected{};
 			std::uint32_t samplers = 0;
-			std::uint32_t unsupportedLayouts = 0;
 			std::uint64_t importedAsync = 0;
 			std::uint32_t requestsPending = 0;
 			std::uint64_t requestsAnswered = 0;
@@ -82,12 +81,17 @@ namespace DCLF
 			bool pending = false;
 			explicit operator bool() const { return index != kInvalid; }
 		};
-		/** @brief Never pending. A rejected view gets kInvalid with no owner. */
+		/**
+		 * @brief Ready, or Never for a texture whose import failed and is given up: then the binding is the empty texture of the view's kind (kInvalid
+		 * for a kind no material reads), and its owner is superseded once the texture loads after all. An import that failed and is tried again is
+		 * not answered until then.
+		 */
 		struct Reply
 		{
 			ID3D11ShaderResourceView* view = nullptr;  // an identity
 			std::uint64_t cookie = 0;
 			Binding binding;
+			Util::Answer answer = Util::Answer::Ready;
 		};
 		using Replies = RenderGraph::Frame::EventQueue<Reply, 1024>;
 		static constexpr std::uint32_t kEngineSamplerCount = 4 * 5;  // the engine's (address mode, filter mode) table
@@ -142,7 +146,7 @@ namespace DCLF
 
 		/**
 		 * @brief Imports inline if needed. No view is Empty. A texture whose import or full window is on its way is Pending, one whose load is tried
-		 * again Failed, and a rejected one Never. For a register that must read something, see OrNull.
+		 * again Failed, and one that is given up Never. For a register that must read something, see OrNull.
 		 */
 		Util::Resolved<Binding> ResolveBinding(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag = ~0u,
 			std::source_location a_where = std::source_location::current());
@@ -201,14 +205,15 @@ namespace DCLF
 		Binding ShadowAlphaSamplerBinding();
 
 		/**
-		 * @brief Views superseded since a_cursor, which it advances, and rejected ones whose texture loaded after all. False when the log no longer
+		 * @brief Views superseded since a_cursor, which it advances, and failed ones that can be imported again. False when the log no longer
 		 * reaches a_cursor, so every binding should be resolved again. Any thread.
 		 */
 		bool RelocatedViews(std::uint64_t& a_cursor, std::vector<ID3D11ShaderResourceView*>& a_out) const;
 
 		/**
 		 * @brief The view names another image now: a streamed texture got a new window, or a resize gave an engine target a new version. Its import
-		 * is superseded, and a rejection for want of a window forgotten. a_view is an identity, never dereferenced. Any thread.
+		 * is superseded, and a failure that may have passed forgotten. Also called when a file is given up, so that who waits for it is told.
+		 * a_view is an identity, never dereferenced. Any thread.
 		 */
 		void NoteViewChanged(const ID3D11ShaderResourceView* a_view);
 
@@ -228,6 +233,9 @@ namespace DCLF
 
 		/** @brief For reports: the requests not answered yet by where they wait, and the oldest a_max. Any thread. */
 		std::string DescribeWaiting(std::size_t a_max) const;
+
+		/** @brief For reports: the session's textures that the game loaded and we could not take over, also when there are none. Any thread. */
+		std::string DescribeFailures() const;
 
 		~GpuTextures();
 

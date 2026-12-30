@@ -193,10 +193,10 @@ namespace DCLF::Diagnostics
 			});
 			const auto& bs = mb.stats;
 			text += fmt::format(
-				"[DCLF] material bindings (the scene work's): {} views requested, {} answered ({} rejected, {} stale, {} superseded by a move), {} "
+				"[DCLF] material bindings (the scene work's): {} views requested, {} answered ({} given up, {} stale, {} superseded by a move), {} "
 				"served from the answers kept ({} kept); {} entries resolved, {} retired, {} resolved again for a moved view, {} changes versioned into "
 				"the scene lane's lookups; pending now: {} views requested and not answered, {} used slots waiting, {} holding their previous view\n",
-				bs.requested, bs.answered, bs.rejected, bs.stale, bs.superseded, bs.cached, mb.cache.size(), bs.resolved, bs.retired, bs.followed, bs.versioned,
+				bs.requested, bs.answered, bs.givenUp, bs.stale, bs.superseded, bs.cached, mb.cache.size(), bs.resolved, bs.retired, bs.followed, bs.versioned,
 				mb.inFlight.size(), waiting, holding);
 			mb.stats = {};
 		}
@@ -214,8 +214,8 @@ namespace DCLF::Diagnostics
 			const auto& ss = sb.stats;
 			std::string byKind;
 			for (std::uint32_t kind = 0; kind < SharedBindings::kKinds; ++kind)
-				byKind += fmt::format("; {}: {} views requested, {} answered ({} rejected), {} served from the answers kept, {} in flight now", SharedBindings::kKindNames[kind],
-					ss.requested[kind], ss.answered[kind], ss.rejected[kind], ss.cached[kind], waitingByKind[kind]);
+				byKind += fmt::format("; {}: {} views requested, {} answered ({} given up), {} served from the answers kept, {} in flight now", SharedBindings::kKindNames[kind],
+					ss.requested[kind], ss.answered[kind], ss.givenUp[kind], ss.cached[kind], waitingByKind[kind]);
 			text += fmt::format(
 				"[DCLF] shared bindings (the scene work's): fixed (null, samplers) {} ({} taken); projected: {} captures taken, {} textures "
 				"pending; masks: {} used waiting, {} passes holding the previous view, {} rows naming a view the frame does not hold{}; shadow "

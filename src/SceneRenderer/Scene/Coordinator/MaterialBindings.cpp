@@ -20,7 +20,8 @@ namespace SceneRenderer::Scene
 		if (mb.held.size() < tables.materials.size())
 			mb.held.resize(tables.materials.size(), 0);
 		const auto relocated = TakeRelocated(mb.relocationCursor);
-		// A rejection is written too. An owner's last release runs on the cleanup queue, never on this thread.
+		// A texture that is given up is written too: its binding is the empty texture. An owner's last release runs on the cleanup queue, never on
+		// this thread.
 		std::vector<std::uint32_t> waiting;
 		mb.replies.Drain([&](DCLF::GpuTextures::Reply&& a_reply) {
 			if (a_reply.cookie != mb.cookie) {
@@ -39,13 +40,13 @@ namespace SceneRenderer::Scene
 				++mb.stats.superseded;
 				return;
 			}
+			if (a_reply.answer == Util::Answer::Never)
+				++mb.stats.givenUp;
 			if (a_reply.binding.owner) {
 				auto& cached = mb.cache[a_reply.view];
 				cached.owner = a_reply.binding.owner;
 				cached.index = a_reply.binding.index;
 				SweepExpired(mb.cache, mb.cacheSweep, [](const auto& a_cached) { return a_cached.owner.expired(); });
-			} else {
-				++mb.stats.rejected;
 			}
 			mb.arrived[a_reply.view] = std::move(a_reply.binding);
 		});
@@ -177,7 +178,7 @@ namespace SceneRenderer::Scene
 				continue;
 			auto moves = [&](auto* a_view) { return a_view && views.contains(a_view); };
 			bool names = std::ranges::any_of(entry.views, moves) || std::ranges::any_of(entry.featureViews, moves);
-			// A null view's owner is the null descriptor, not an import. A view with no owner was rejected, and may be importable now.
+			// A null view's owner is the null descriptor, not an import. A view with no owner is still asked for.
 			if (!complete) {
 				const Lookups::MaterialOwners none;
 				const auto& block = entry.bindingBlock ? *entry.bindingBlock : none;
@@ -283,8 +284,8 @@ namespace SceneRenderer::Scene
 			return nullptr;
 		const std::uint32_t t = a_material.heightSlot - 1u;
 		auto* view = a_entry.views[t];
-		// A null view's owner is the null descriptor, not an import.
-		if (!view || a_entry.textureIndex[t] == Lookups::kNone)
+		// A null view's owner is the null descriptor, not an import. The empty texture in place of one that is given up has no bounds.
+		if (!view || a_entry.textureIndex[t] == Lookups::kNone || a_entry.textureIndex[t] == lookups.nullTexture)
 			return nullptr;
 		static const std::shared_ptr<const void> kNoOwner;
 		const auto& owner = ((a_texturesMoved >> t) & 1) ? a_next.textures[t] : (a_held ? a_held->textures[t] : kNoOwner);

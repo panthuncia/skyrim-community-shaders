@@ -33,7 +33,7 @@ namespace SceneRenderer
 		{
 			std::uint64_t requested = 0;  // views asked of the import lane
 			std::uint64_t answered = 0;
-			std::uint64_t rejected = 0;
+			std::uint64_t givenUp = 0;  // answers that the texture could not be taken over
 			std::uint64_t stale = 0;   // answers to a request made before a reset
 			std::uint64_t cached = 0;  // views served from the cache
 			std::uint64_t resolved = 0;
@@ -62,7 +62,7 @@ namespace SceneRenderer
 		std::size_t sealedSweep = 0;
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, Cached> cache;
 		std::size_t cacheSweep = 0;
-		// Rejections included.
+		// Given up textures included.
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, DCLF::GpuTextures::Binding> arrived;
 		// The used slots at the last pass. A slot set since then is resolved.
 		std::vector<std::uint64_t> usedSeen;

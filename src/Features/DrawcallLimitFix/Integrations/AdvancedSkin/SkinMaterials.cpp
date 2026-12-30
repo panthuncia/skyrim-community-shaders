@@ -293,7 +293,7 @@ namespace DCLF::Integrations::AdvancedSkin
 					return;
 				it->second.asked = false;
 				// Skin validated the DDS when it loaded it, so a failed import is a bug. The skin still draws, without this texture.
-				if (!a_reply.binding.owner) {
+				if (a_reply.answer == Util::Answer::Never) {
 					it->second.failed = true;
 					logger::error("[DCLF] Advanced Skin's texture {} could not be imported for DCLF's draws; its skin draws without it",
 						static_cast<const void*>(a_reply.view));

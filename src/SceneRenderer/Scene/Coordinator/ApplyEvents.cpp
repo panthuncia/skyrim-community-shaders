@@ -502,20 +502,17 @@ namespace SceneRenderer::Scene
 		w.replies.Drain([&](DCLF::GpuTextures::Reply&& a_reply) {
 			if (a_reply.cookie != w.cookie)
 				return;
-			if (a_reply.binding.owner) {
+			if (a_reply.binding.owner)
 				w.held.push_back(std::move(a_reply.binding.owner));
-				++w.imported;
-			} else {
-				++w.rejected;
-			}
+			++(a_reply.answer == Util::Answer::Never ? w.givenUp : w.imported);
 		});
 		if (!channels.loadingSeen.load(std::memory_order_acquire)) {
 			if ((!w.held.empty() || !w.asked.empty()) && !LoadHold::Active() && !LoadHold::MenuHeld()) {
-				logger::info("[DCLF] load prewarm: {} diffuse textures asked for during the load, {} imported, {} rejected; let go after the hold",
-					w.requested, w.imported, w.rejected);
+				logger::info("[DCLF] load prewarm: {} diffuse textures asked for during the load, {} imported, {} given up; let go after the hold",
+					w.requested, w.imported, w.givenUp);
 				w.held.clear();
 				w.asked.clear();
-				w.requested = w.imported = w.rejected = 0;
+				w.requested = w.imported = w.givenUp = 0;
 				++w.cookie;
 			}
 			return;

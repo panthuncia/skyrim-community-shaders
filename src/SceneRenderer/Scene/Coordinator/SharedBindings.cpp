@@ -31,7 +31,7 @@ namespace SceneRenderer::Scene
 			for (const auto& answer : sb.arrived)
 				ResolveShadowTextureBinding(answer.first);
 		TakeFixedBindings();
-		FollowRelocatedSharedTextures(relocated);
+		FollowRelocatedSharedTextures();
 		if (auto capture = channels.projectedPosted.Load(); capture != sb.projectedSeen) {
 			sb.projectedSeen = std::move(capture);
 			++sb.stats.projectedCaptures;
@@ -50,24 +50,15 @@ namespace SceneRenderer::Scene
 		TracyPlot("CS.DCLF.ShadowTextureOwners", static_cast<std::int64_t>(sb.shadowTextures.size() - sb.shadowPending));
 	}
 
-	void Coordinator::FollowRelocatedSharedTextures(const RelocatedTextures& a_relocated)
+	void Coordinator::FollowRelocatedSharedTextures()
 	{
 		auto& sb = sharedBindings;
-		// A superseded import holds its old storage while held here. Each asks for the new import and draws with the old one until answered.
+		// A superseded import holds its old storage while held here. Each asks for the new import and draws with the old one until answered. The owner
+		// of a texture that was given up is superseded once the texture loads after all.
 		std::vector<ID3D11ShaderResourceView*> moved;
 		for (const auto& [view, owner] : lookups.shadowTextureOwners)
 			if (DCLF::GpuTextures::Superseded(owner.get()))
 				moved.push_back(view);
-		// A rejected view has no owner to say so. The log names it once its texture loads after all.
-		auto reopened = [&](ID3D11ShaderResourceView* a_view) { return !a_relocated.complete || std::ranges::find(a_relocated.views, a_view) != a_relocated.views.end(); };
-		if (!a_relocated.complete || !a_relocated.views.empty()) {
-			for (const auto& [view, entry] : sb.shadowTextures)
-				if (!entry.pending && !lookups.shadowTextureOwners.contains(view) && reopened(view))
-					moved.push_back(view);
-			// This pass's answer to it may be the rejection.
-			for (auto it = sb.arrived.begin(); it != sb.arrived.end();)
-				it = !it->second.owner && reopened(it->first) ? sb.arrived.erase(it) : std::next(it);
-		}
 		for (auto* view : moved) {
 			const auto it = sb.shadowTextures.find(view);
 			if (it == sb.shadowTextures.end() || it->second.pending)
@@ -78,9 +69,7 @@ namespace SceneRenderer::Scene
 		}
 		std::uint32_t projected = 0;
 		for (std::uint32_t i = 0; i < lookups.projectedTextures.size(); ++i) {
-			const auto* owner = lookups.projectedOwners[i].get();
-			auto* view = sb.projectedSeen ? sb.projectedSeen->views[i].get() : nullptr;
-			if (owner ? DCLF::GpuTextures::Superseded(owner) : view && reopened(view))
+			if (DCLF::GpuTextures::Superseded(lookups.projectedOwners[i].get()))
 				projected |= 1u << i;
 		}
 		if (projected)
@@ -105,8 +94,8 @@ namespace SceneRenderer::Scene
 			for (std::uint32_t kind = 0; kind < SharedBindings::kKinds; ++kind) {
 				if ((kinds >> kind) & 1) {
 					++sb.stats.answered[kind];
-					if (!a_reply.binding.owner)
-						++sb.stats.rejected[kind];
+					if (a_reply.answer == Util::Answer::Never)
+						++sb.stats.givenUp[kind];
 				}
 			}
 			answeredKinds |= kinds;
@@ -249,7 +238,7 @@ namespace SceneRenderer::Scene
 	DCLF::GpuTextures::Binding Coordinator::SharedViewBinding(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, SharedBindings::Kind a_kind)
 	{
 		auto& sb = sharedBindings;
-		if (const auto it = sb.arrived.find(a_view); it != sb.arrived.end())
+		if (const auto it = sb.arrived.find(a_view); it != sb.arrived.end() && !DCLF::GpuTextures::Superseded(it->second.owner.get()))
 			return it->second;
 		// A caster's diffuse is its material's t0. A live owner holds the view, so its address still names the same view.
 		auto known = [&](auto& a_cache, DCLF::GpuTextures::Binding& a_out) {
@@ -379,7 +368,7 @@ namespace SceneRenderer::Scene
 		auto binding = SharedViewBinding(a_view, kShadowSourceTag, SharedBindings::kShadow);
 		if (binding.pending)
 			return;  // not in the lookups' table until answered, so its casters wait
-		// A rejection is an answer too: FollowRelocatedSharedTextures asks again if the texture loads after all.
+		// A texture that is given up is an answer too: FollowRelocatedSharedTextures asks again if it loads after all.
 		it->second.pending = false;
 		--sb.shadowPending;
 		auto [slot, inserted] = lookups.shadowTextures.try_emplace(a_view, binding.index);
