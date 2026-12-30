@@ -11,11 +11,7 @@ public:
 	virtual inline std::string GetName() override { return "Grass Optimizations"; }
 	virtual std::string GetDisplayName() override { return T("feature.grass_optimizations.name", "Grass Optimizations"); }
 	virtual inline std::string GetShortName() override { return "GrassOptimizations"; }
-	virtual inline std::string_view GetShaderDefineName() override { return "GRASS_OPTIMIZATIONS"; }
 	virtual std::string_view GetCategory() const override { return FeatureCategories::kGrass; }
-
-	/** @brief Returns true only for the Grass shader type. */
-	bool HasShaderDefine(RE::BSShader::Type shaderType) override;
 
 	/** @brief Returns a description and list of key features for the UI summary. */
 	virtual std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override

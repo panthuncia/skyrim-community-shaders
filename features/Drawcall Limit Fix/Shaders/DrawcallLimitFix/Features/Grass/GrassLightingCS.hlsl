@@ -57,8 +57,6 @@ ORG_RESOURCE(UNREAD, Texture3D<float4>, ViewAtmosphereTransmittance, 126)
 ORG_RESOURCE(UNREAD, StructuredBuffer<uint>, ViewAtmosphereData, 127)
 ORG_RESOURCE(UNREAD_LATCH, DirectionalShadowLightData, DirectionalShadowLight, 98)
 
-DeviceRef GrassTable(uint a_offset) { return DeviceLoad(uint2, DeviceRefAdd(DrawRef, a_offset), 8); }
-
 // The bucket's own sampler, as in the resolve.
 static uint GrassSamplerIndex = 0;
 SamplerState GrassSampler()
@@ -68,7 +66,7 @@ SamplerState GrassSampler()
 }
 SamplerState GrassWrapSampler()
 {
-	SamplerState s = SamplerDescriptorHeap[DeviceLoad(uint, DeviceRefAdd(DrawRef, kRowWrapSampler), 4)];
+	SamplerState s = SamplerDescriptorHeap[DeviceLoad(DrawRow, DrawRef).wrapSampler];
 	return s;
 }
 #define LinearSampler GrassSampler()
@@ -96,24 +94,24 @@ SamplerState GrassWrapSampler()
 float2 Halfs(uint a_word) { return float2(f16tof32(a_word & 0xFFFFu), f16tof32(a_word >> 16)); }
 
 [numthreads(64, 1, 1)] void main(uint3 a_thread : SV_DispatchThreadID) {
-	const uint2 counts = DeviceLoad(uint2, DeviceRefAdd(DrawsRef, kPhaseOneInstances), 4);  // phase two's count follows
-	if (a_thread.x >= min(counts.x + counts.y, kLitInstances))
+	const DrawsHeader draws = DeviceLoad(DrawsHeader, DrawsRef);
+	if (a_thread.x >= min(draws.phaseOneInstances + draws.phaseTwoInstances, kLitInstances))
 		return;
 	RWByteAddressBuffer light = ResourceDescriptorHeap[LightIndex];
 	const uint index = light.Load(a_thread.x * 4);
 
-	const DeviceRef shape = DeviceRefAdd(GrassTable(kRowShapes), kShapeRowBytes * DeviceLoad(uint, DeviceRefAdd(GrassTable(kRowOwners), 4 * index), 4));
-	const uint4 origin = DeviceLoad(uint4, shape, 4);  // w: the bucket
-	const uint flags = DeviceLoad(uint, DeviceRefAdd(GrassTable(kRowFrame), kFrameBytes * index + 4), 4) >> 16;
-	const DeviceRef bucket = DeviceRefAdd(GrassTable(kRowBuckets), kBucketRowBytes * origin.w);
-	const DeviceRef instance = DeviceRefAdd(GrassTable(kRowInstances), kInstanceBytes * index);
+	const DrawRow draw = DeviceLoad(DrawRow, DrawRef);
+	const ShapeRow shape = DeviceLoad(ShapeRow, DeviceRefAdd(draw.shapes, sizeof(ShapeRow) * DeviceLoad(uint, DeviceRefAdd(draw.owners, 4 * index))));
+	const uint flags = DeviceLoad(InstanceFrame, DeviceRefAdd(draw.frame, sizeof(InstanceFrame) * index)).fadeFlags >> 16;
+	const DeviceRef bucket = DeviceRefAdd(draw.buckets, sizeof(BucketEntry) * shape.bucket);
+	const DeviceRef instance = DeviceRefAdd(draw.instances, kInstanceBytes * index);
 	const uint4 low = DeviceLoad(uint4, instance, 16);
 	const uint4 high = DeviceLoad(uint4, DeviceRefAdd(instance, 16), 16);
-	GrassSamplerIndex = DeviceLoad(uint, DeviceRefAdd(bucket, kBucketColourSampler), 4);
+	GrassSamplerIndex = DeviceLoad(BucketRow, bucket).colourSampler;
 
 	const float canopyHeight = asfloat(DeviceLoad(uint, DeviceRefAdd(bucket, kBucketCanopyHeight + 4 * (flags & kFrameTierMask)), 4));
 	const float3 up = float3(Halfs(low.w).x, Halfs(high.y));
-	const float3 base = (asfloat(origin.xyz) - FrameBuffer::CameraPosAdjust.xyz) + float3(Halfs(low.x), Halfs(low.y).x);
+	const float3 base = (shape.origin - FrameBuffer::CameraPosAdjust.xyz) + float3(Halfs(low.x), Halfs(low.y).x);
 	const float3 canopy = GrassInstance::GetCanopyMiddle(base, up, canopyHeight, Halfs(high.z).y);
 
 	float shadowVisibility = 1.0;
@@ -122,7 +120,9 @@ float2 Halfs(uint a_word) { return float2(f16tof32(a_word & 0xFFFFu), f16tof32(a
 #if defined(SKYLIGHTING)
 	skylighting = GrassInstance::SampleSkylighting(canopy, normalize(up), shadowVisibility, (flags & kFrameSimpleShading) != 0);
 #endif
-	const uint at = kLitInstances * 4 + a_thread.x * kInstanceLightBytes;
-	light.Store4(at, asuint(float4(sun, shadowVisibility)));
-	light.Store4(at + 16, asuint(skylighting));
+	InstanceLight result;
+	result.sunAttenuation = sun;
+	result.sunVisibility = shadowVisibility;
+	result.skylighting = skylighting;
+	light.Store<InstanceLight>(kLitInstances * 4 + a_thread.x * sizeof(InstanceLight), result);
 }

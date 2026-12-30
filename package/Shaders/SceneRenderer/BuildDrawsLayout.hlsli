@@ -2,37 +2,12 @@
 #define DCLF_BUILD_DRAWS_LAYOUT_HLSLI
 
 // What the scene's culling shares between C++ and the shaders: its inputs, its per-frame values, its counters and its flags. GpuLayouts.h
-// includes this file inside SceneRenderer::Draws, so each is declared once. A shader loads a struct with Load<T>.
-// Every member must be aligned to its own size, up to 16 bytes, so that no compiler moves one.
+// includes this file inside SceneRenderer::Draws, so each is declared once (SharedLayout.hlsli).
 
 #ifdef __cplusplus
 using uint = std::uint32_t;
-#	define SHARED_UINT2(name) std::array<std::uint32_t, 2> name
-#	define SHARED_FLOAT2(name) float name[2]
-#	define SHARED_FLOAT3(name) float name[3]
-#	define SHARED_FLOAT4(name) float name[4]
-#	define SHARED_FLOAT4_ARRAY(name, count) float name[count][4]
-#	define SHARED_MATRIX(name) float name[16]
-#	define SHARED_BUFFER(name) RenderGraph::BufferRef name
-#	define SHARED_ADDRESS(name) std::uint64_t name
-#	define SHARED_DEFAULT(value) = value
-#	define SHARED_DEFAULTS(...) = { __VA_ARGS__ }
-// One word under a name per use.
-#	define SHARED_ALIASES(a, b) union { a; b; }
-#	define SHARED_ALIASES3(a, b, c) union { a; b; c; }
 #else
-#	define SHARED_UINT2(name) uint2 name
-#	define SHARED_FLOAT2(name) float2 name
-#	define SHARED_FLOAT3(name) float3 name
-#	define SHARED_FLOAT4(name) float4 name
-#	define SHARED_FLOAT4_ARRAY(name, count) float4 name[count]
-#	define SHARED_MATRIX(name) float4 name[4]
-#	define SHARED_BUFFER(name) uint2 name
-#	define SHARED_ADDRESS(name) uint2 name
-#	define SHARED_DEFAULT(value)
-#	define SHARED_DEFAULTS(...)
-#	define SHARED_ALIASES(a, b) a
-#	define SHARED_ALIASES3(a, b, c) a
+#	include "SceneRenderer/SharedLayout.hlsli"
 #	define faceCount rootProgramsIndex
 #	define faceBucketStride memberQueriesIndex
 #	define foliageNumbersIndex memberQueriesIndex
@@ -341,20 +316,5 @@ static const uint kCountFoliageDifferenceWord = 28;
 static const uint kCountFoliageLargestWord = 36;
 // One bad ID: its two words, then the draws numbered and the vertices of the draw it names.
 static const uint kCountFoliageBadIdWord = 44;
-
-#ifdef __cplusplus
-#	undef SHARED_UINT2
-#	undef SHARED_FLOAT2
-#	undef SHARED_FLOAT3
-#	undef SHARED_FLOAT4
-#	undef SHARED_FLOAT4_ARRAY
-#	undef SHARED_MATRIX
-#	undef SHARED_BUFFER
-#	undef SHARED_ADDRESS
-#	undef SHARED_DEFAULT
-#	undef SHARED_DEFAULTS
-#	undef SHARED_ALIASES
-#	undef SHARED_ALIASES3
-#endif
 
 #endif  // DCLF_BUILD_DRAWS_LAYOUT_HLSLI

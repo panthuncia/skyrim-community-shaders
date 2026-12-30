@@ -116,7 +116,8 @@ def read_cpp(path):
         for name, text in declarators(match[1] or match[2]):
             constants.append(Constant(f"{scope}::{name}" if scope else name, text, path, line_of(code, match.start())))
 
-    for match in SHADER_INCLUDE.finditer(source):
+    # A shader file's own includes are for the shader compiler: its C++ includer has their contents already.
+    for match in SHADER_INCLUDE.finditer(source) if path.suffix != ".hlsli" else ():
         # By line, since stripped code has its lines but not its columns.
         line = line_of(source, match.start())
         scope = scope_at(sum(len(text) + 1 for text in code.split("\n")[: line - 1]))

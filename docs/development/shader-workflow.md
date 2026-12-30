@@ -124,7 +124,7 @@ and keep `LATCH` for small blocks, indexed tables and data over 64 KB:
 - A single number that both sides need, such as an offset, a flag or a size, gets a comment on the shader's line that names
   the C++ side: `// Mirrors kName` or `// Mirrors offsetof(Struct, field)`. `tools/check-shader-constants.py` compares the two. It reads scalars only.
 - Many values and structs that both sides need go in one file that both include, as `package/Shaders/SceneRenderer/BuildDrawsLayout.hlsli`
-  does for the scene's culling. Place each member at a multiple of its size, up to 16 bytes, so that no compiler moves it.
+  does for the scene's culling and `GrassLayout.hlsli` for grass, with the member types of `SharedLayout.hlsli`. Place each member at a multiple of its size, up to 16 bytes, so that no compiler moves it.
 
 The latch owns the views: one per offset, made on first use and released with the memory after the GPU has finished with it.
 `features/Screen Space GI/Shaders/ScreenSpaceGI/Constants.hlsli` is an example.

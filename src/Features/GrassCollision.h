@@ -102,7 +102,7 @@ public:
 	void AdvanceStormTime(float a_step);
 
 	// Gust envelope samples for the gust front, over +/- this many seconds around now (GrassWind.hlsli, GustSample).
-	static constexpr uint32_t kGustTableSize = GrassShared::WindConstants::kGustSamples;
+	static constexpr uint32_t kGustTableSize = GrassShared::kGustSamples;
 	static constexpr float kGustTableHalfWindow = 8.0f;
 	// The shader hard-codes these two numbers in its table lookup (GrassWind.hlsli); change both together.
 	static_assert(kGustTableSize == 64 && kGustTableHalfWindow == 8.0f, "the gust lookup in GrassWind.hlsli must match");

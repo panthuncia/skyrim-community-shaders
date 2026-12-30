@@ -82,9 +82,9 @@ namespace DCLF::Features::Grass
 			"grass's descriptors are not the engine's (RenderDepth, TruePbr; the colour program without AlphaTest)");
 
 		// DCLFGrassPush in RunGrass.hlsl (b190).
-		void Push(rhi::CommandList& a_commands, RenderGraph::BufferRef a_draw, std::uint32_t a_phase)
+		void Push(rhi::CommandList& a_commands, RenderGraph::BufferRef a_draw)
 		{
-			std::uint32_t words[kDrawPushWords]{ a_draw.viewSlot, a_draw.byteOffset, a_phase };
+			std::uint32_t words[kDrawPushWords]{ a_draw.viewSlot, a_draw.byteOffset };
 			a_commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, 0, kDrawPushWords, words);
 		}
 
@@ -140,7 +140,7 @@ namespace DCLF::Features::Grass
 			commands.SetIndexBuffer(rhi::IndexBufferView{ a_record.indices, 0, 0, rhi::Format::R16_UInt });
 			const bool phaseTwo = a_record.pass == Api::DrawFamilyPass::DepthPhaseTwo;
 			commands.BindPipeline(pipelines.depth);
-			Push(commands, a_record.row, phaseTwo ? 2u : 1u);
+			Push(commands, a_record.row);
 			commands.ExecuteIndirect(pipelines.drawSignature, a_record.arguments, (phaseTwo ? kPhaseTwoArgs : kPhaseOneArgs) + pipelines.argumentsOffset, a_record.arguments,
 				phaseTwo ? offsetof(DrawsHeader, phaseTwoDraws) : offsetof(DrawsHeader, phaseOneDraws), kMaxDrawSlots);
 		}

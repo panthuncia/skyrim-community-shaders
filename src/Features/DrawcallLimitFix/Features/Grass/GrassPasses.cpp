@@ -115,13 +115,13 @@ namespace SceneRenderer::Draws
 			org::services::DispatchPassDesc<Constants> desc;
 			desc.declare = [tables = a_tables](org::PassBuilder& a_builder, auto& a_views) {
 				a_views.Bind(&Constants::meshesIndex, a_builder.ShaderResource(*tables->meshes).View());
+				a_views.Bind(&Constants::drawIndex, a_builder.ShaderResource(tables->draw).View());
 				a_views.Bind(&Constants::arenaIndex, a_builder.UnorderedAccess(*tables->indexArena).View());
 			};
 			desc.prepare = [tables = std::move(a_tables)](const org::PassPrepareContext& a_preparation) {
 				org::services::Dispatch<Constants> dispatch;
 				dispatch.kernel = tables->copyIndices;
-				dispatch.constants.meshSlots = static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, tables->meshes));
-				dispatch.Groups(::RenderGraph::LinearGroups(dispatch.constants.meshSlots));
+				dispatch.Groups(::RenderGraph::LinearGroups(static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, tables->meshes))));
 				return dispatch;
 			};
 			return org::services::MakeDispatchPass(std::move(desc));
@@ -298,7 +298,7 @@ namespace SceneRenderer::Draws
 			for (std::uint32_t program = 0; program < 2; ++program) {
 				commands.BindPipeline(program ? a_prepared.pipelines->colour2 : a_prepared.pipelines->colour);
 				// DCLFGrassPush in RunGrass.hlsl.
-				const std::uint32_t words[kDrawPushWords]{ a_prepared.row.viewSlot, a_prepared.row.byteOffset, 0u, program, a_recording.Index(a_bindings.ids),
+				const std::uint32_t words[kDrawPushWords]{ a_prepared.row.viewSlot, a_prepared.row.byteOffset, program, 0u, a_recording.Index(a_bindings.ids),
 					a_recording.Index(a_bindings.depth), draws.viewSlot, draws.byteOffset,
 					std::bit_cast<std::uint32_t>(1.0f / static_cast<float>(frame.width)), std::bit_cast<std::uint32_t>(1.0f / static_cast<float>(frame.height)),
 					std::bit_cast<std::uint32_t>(frame.minDepth), std::bit_cast<std::uint32_t>(frame.maxDepth), a_prepared.pipelines->frontCCW };
