@@ -1,5 +1,6 @@
 #include "RenderGraph/Frame/Variables.h"
 
+#include "Diagnostics/History/History.h"
 #include "Render/Runtime/LateRecordingThread.h"
 #include "RenderGraph/Frame/SizeHistory.h"
 #include "RenderGraph/Frame/VariablesLane.h"
@@ -91,10 +92,12 @@ namespace RenderGraph::Frame::Vars
 		const auto name = Store().Name(a_index);
 		if (a_index == DisplaySize().index) {
 			const auto size = Store().Get(DisplaySize());
-			SizeHistory::NoteSize(true, { size.width, size.height });
+			SizeHistory::NoteDisplay({ size.width, size.height });
 		}
-		if (SizeHistory::Tracks(name))
-			SizeHistory::Note(name, std::string(a_change), a_writer);
+		// What changes the size of the picture, for the diagnostic capture.
+		static constexpr std::array<std::string_view, 5> kPicture{ "DisplaySize", "RenderSize", "UpscaleMethod", "UpscalerOptions", "PresentationConfig" };
+		if (std::ranges::contains(kPicture, name))
+			Diagnostics::History::Note(Diagnostics::History::Kind::Size, name, fmt::format("{} ({})", a_change, a_writer));
 		auto& variables = FrameVariableState();
 		std::uint64_t session = 0;
 		{
@@ -140,7 +143,7 @@ namespace RenderGraph::Frame::Vars
 			static Extent2D s_render{};
 			if (const auto render = values->Get(RenderSize()); render != s_render) {
 				const auto change = std::format("{} -> {}", std::exchange(s_render, render), render);
-				SizeHistory::NoteSize(false, { render.width, render.height });
+				SizeHistory::NoteRender({ render.width, render.height });
 				Detail::NoteWrite(RenderSize().index, change, "derived from UpscalerOptions");
 			}
 			return values;

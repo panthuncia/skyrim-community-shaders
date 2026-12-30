@@ -37,7 +37,7 @@ GOOD = {
     "manifest": {"seconds": 1.0, "frames": 60, "sections": {"frame/": "ok", "amd": "skipped: off"}},
     "frame": {"formatVersion": 1, "backend": "vulkan", "renderFrame": 100, "counts": {"submissions": 2, "lists": 2, "passes": 3, "commands": 5, "opaque": 0},
         "dropped": {"unloggedLists": 0, "cutRecordings": 0, "epochsWithoutValues": []}},
-    "sizes": {"render": [1280, 720], "display": [1920, 1080], "renderSizes": [[1129, 635], [1280, 720]], "changes": [], "dropped": 0},
+    "sizes": {"render": [1280, 720], "display": [1920, 1080], "renderSizes": [[1129, 635], [1280, 720]], "displaySizes": [[1920, 1080]]},
     "submissions": [{"kind": "ticket", "sequence": 1, "thread": 1, "us": 0, "epoch": 7, "name": "deferred", "run": {}, "hostFrame": 5, "schedule": "schedule/7.json"},
         submit(2, 11, 40), submit(3, 12, 41), {"kind": "present", "sequence": 4, "thread": 1, "us": 9}],
     "recordings": [

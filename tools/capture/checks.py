@@ -36,14 +36,8 @@ def current_sizes(frame):
 
 
 def earlier_sizes(frame):
-    """The session's other sizes: every render size, and the display sizes its changes name."""
-    sizes = [tuple(size) for size in frame.sizes.get("renderSizes", [])]
-    for change in frame.sizes.get("changes", []):
-        if change["variable"] == "DisplaySize":
-            for text in change["change"].split(" -> "):
-                width, _, height = text.partition("x")
-                if width.isdigit() and height.isdigit():
-                    sizes.append((int(width), int(height)))
+    """The session's other render and display sizes."""
+    sizes = [tuple(size) for key in ("renderSizes", "displaySizes") for size in frame.sizes.get(key, [])]
     now = current_sizes(frame)
     return [size for size in dict.fromkeys(sizes) if size not in now and size[0] and size[1]]
 

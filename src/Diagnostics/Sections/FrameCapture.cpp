@@ -18,16 +18,17 @@ namespace Diagnostics::Sections
 		{
 			const auto history = RenderGraph::Frame::SizeHistory::Take();
 			const auto size = [](const RenderGraph::Frame::SizeHistory::Size& a_size) { return json::array({ a_size.width, a_size.height }); };
+			const auto list = [&](const std::vector<RenderGraph::Frame::SizeHistory::Size>& a_sizes) {
+				auto out = json::array();
+				for (const auto& each : a_sizes)
+					out.push_back(size(each));
+				return out;
+			};
 			json j;
 			j["render"] = size(history.render);
 			j["display"] = size(history.display);
-			j["renderSizes"] = json::array();
-			for (const auto& each : history.renderSizes)
-				j["renderSizes"].push_back(size(each));
-			j["changes"] = json::array();
-			for (const auto& change : history.changes)
-				j["changes"].push_back({ { "frame", change.frame }, { "variable", change.variable }, { "change", change.change }, { "writer", change.writer } });
-			j["dropped"] = history.dropped;
+			j["renderSizes"] = list(history.renderSizes);
+			j["displaySizes"] = list(history.displaySizes);
 			return Capture::JsonText(j);
 		}
 
