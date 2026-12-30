@@ -354,13 +354,12 @@ namespace SceneRenderer::Api
 		bool ports = false;  // also for the properties a material port draws, such as the Effect shader's
 	};
 
-	/** @brief A per-object flag a feature's Lighting hook sets, carried as an object flag and a record flag. applies runs per join. One registration. */
-	struct LightingObjectFlag
-	{
-		std::uint32_t objectFlag = 0;
-		std::uint32_t recordFlag = 0;
-		bool (*applies)(const LightingJoinView& a_view) = nullptr;
-	};
+	// What one integration's Lighting hook decides per object. Integrations/SubsurfaceScattering defines both.
+
+	/** @brief Per join. The object flags its hook sets. */
+	std::uint32_t LightingObjectFlagsOf(const LightingJoinView& a_view);
+	/** @brief The record flags that go with a_objectFlags. */
+	std::uint32_t LightingRecordFlagsOf(std::uint32_t a_objectFlags);
 
 	/**
 	 * @brief A bit of SceneTables::featureBits, the second per-object word, set by a Lighting join rule. applies runs per join.
@@ -380,26 +379,33 @@ namespace SceneRenderer::Api
 		bool ports = false;  // also asked of objects a material port draws, whose view holds only the property bits with ports
 	};
 
-	/** @brief The 3 spare bits of a Lighting key. permutation maps their value to bits of the permutation's extraFeatureDescriptor. */
-	struct LightingKeyBits
-	{
-		std::uint32_t (*keyBits)(const LightingJoinView& a_view) = nullptr;
-		std::uint32_t (*permutation)(std::uint32_t a_keyBits) = nullptr;
-	};
+	// The spare bits of a Lighting key. Integrations/ExtendedTranslucency defines both.
+
+	/** @brief Per join. At most Extensions::kLightingKeySpareBits bits. */
+	std::uint32_t LightingKeyBitsOf(const LightingJoinView& a_view);
+	/** @brief Per new pipeline key. The bits of the permutation's extraFeatureDescriptor for a_keyBits. */
+	std::uint32_t LightingKeyPermutation(std::uint32_t a_keyBits);
+
+	/** @brief Per join. The unused w of a ProjectedUV object's colour row (ProjectedUVParams2). Pure. Integrations/TruePBR defines it. */
+	float ProjectedValueOf(const LightingJoinView& a_view);
 
 	/**
-	 * @brief What a feature's Lighting hooks change in the pass descriptor, as TruePBR's do. One registration.
+	 * @brief What TruePBR's Lighting hooks change in the pass descriptor.
 	 *
 	 * - pixelKeep: pixel split bits to keep.
 	 * - pixelMoveFrom, pixelMoveTo: replaces one bit in the pixel descriptor, for a flag whose pixel bit means something else in a pass.
 	 * - rawWhen, rawSet, rawFlip: a raw technique with any rawWhen bit gains rawSet, then flips rawFlip.
-	 * - derivePass: pure. The pass descriptor as the feature's GetRenderPasses hook would leave it.
 	 */
 	struct LightingPassRules
 	{
 		std::uint32_t pixelKeep = 0;
 		std::uint32_t pixelMoveFrom = 0, pixelMoveTo = 0;
 		std::uint32_t rawWhen = 0, rawSet = 0, rawFlip = 0;
-		std::uint32_t (*derivePass)(std::uint32_t a_pass, const LightingJoinView& a_view) = nullptr;
 	};
+
+	// Integrations/TruePBR defines both.
+
+	const LightingPassRules& LightingPassRule();
+	/** @brief Per derive. Pure. The pass descriptor as TruePBR's GetRenderPasses hook would leave it. */
+	std::uint32_t DeriveLightingPass(std::uint32_t a_pass, const LightingJoinView& a_view);
 }

@@ -789,14 +789,6 @@ namespace SceneRenderer::Extensions
 				return { rules.geometryExtraCount++ };
 			}
 
-			void RegisterProjectedValue(float (*a_value)(const Api::LightingJoinView& a_view)) override
-			{
-				auto& value = lists.lightingJoinRules.projectedValue;
-				if (!a_value || value)
-					Refuse("{} registered a second projected value, or none", feature);
-				value = a_value;
-			}
-
 			void RegisterPropertyBits(const Api::PropertyBits& a_bits) override
 			{
 				auto& rules = lists.lightingJoinRules;
@@ -808,14 +800,6 @@ namespace SceneRenderer::Extensions
 					Refuse("{}'s property bits {} are one past kPropertyBitsSlots: grow it first", feature, a_bits.name);
 				rules.propertyBits[rules.propertyBitsCount++] = a_bits;
 				rules.propertyBitsTaken = static_cast<std::uint16_t>(rules.propertyBitsTaken | a_bits.bits);
-			}
-
-			void RegisterLightingObjectFlag(const Api::LightingObjectFlag& a_flag) override
-			{
-				auto& flag = lists.lightingJoinRules.objectFlag;
-				if (!std::has_single_bit(a_flag.objectFlag) || !std::has_single_bit(a_flag.recordFlag) || !a_flag.applies || flag.applies)
-					Refuse("{} registered an incomplete Lighting object flag, or a second one", feature);
-				flag = a_flag;
 			}
 
 			void RegisterFeatureObjectBit(const Api::FeatureObjectBit& a_bit) override
@@ -841,25 +825,6 @@ namespace SceneRenderer::Extensions
 					rules.emissiveScale = a_bit.emissiveScale;
 					rules.emissiveScaleBit = a_bit.bit;
 				}
-			}
-
-			void RegisterLightingKeyBits(const Api::LightingKeyBits& a_bits) override
-			{
-				auto& keyBits = lists.lightingJoinRules.keyBits;
-				if (!a_bits.keyBits || !a_bits.permutation || keyBits.keyBits)
-					Refuse("{} registered incomplete Lighting key bits, or a second claim to them", feature);
-				keyBits = a_bits;
-			}
-
-			void RegisterLightingPassRules(const Api::LightingPassRules& a_rules) override
-			{
-				auto& rules = lists.lightingJoinRules.passRules;
-				const bool moves = a_rules.pixelMoveFrom || a_rules.pixelMoveTo;
-				if (!a_rules.derivePass || rules.derivePass || (a_rules.pixelKeep & ~kLightingPixelSplitBits) ||
-					(moves && (!std::has_single_bit(a_rules.pixelMoveFrom) || !std::has_single_bit(a_rules.pixelMoveTo))) ||
-					((a_rules.rawSet || a_rules.rawFlip) && !a_rules.rawWhen))
-					Refuse("{} registered incomplete Lighting pass rules, or a second set", feature);
-				rules = a_rules;
 			}
 
 			void DeclarePerDrawBuffer(const Api::PerDrawBuffer& a_buffer) override

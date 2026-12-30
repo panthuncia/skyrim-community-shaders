@@ -246,8 +246,7 @@ namespace SceneRenderer
 	 *
 	 * bit   Lighting key            Effect or particle key   refraction key (kRasterRefraction)
 	 * 20    kRasterHairNormalFlow   kRasterSourceAlphaBlend  kRasterRefractionLines
-	 * 21-23 Api::LightingKeyBits'   the family's own         none
-	 *       claimant
+	 * 21-23 Api::LightingKeyBitsOf  the family's own         none
 	 * 30    kRasterWireframe        kRasterWireframe         kRasterRefractionFalloff
 	 * 31    kRasterLines            kRasterLines             kRasterRefractionClamp
 	 *

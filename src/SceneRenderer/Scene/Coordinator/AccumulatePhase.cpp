@@ -365,7 +365,7 @@ namespace SceneRenderer::Scene
 		if (!rules.rawPermutation && (descriptors.decalGroup == 2 || descriptors.forward) && alphaBlending &&
 			static_cast<RE::NiAlphaProperty::AlphaFunction>((alpha->flags >> 5) & 0xF) == RE::NiAlphaProperty::AlphaFunction::kOne)  // GetDestBlendMode
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::AdditiveLighting);
-		permutation.extraFeatureDescriptor = rules.rawPermutation || RasterRefraction(key.rasterFlags) ? 0u : Extensions::LightingKeyPermutation(RasterLightingSpare(key.rasterFlags));
+		permutation.extraFeatureDescriptor = rules.rawPermutation || RasterRefraction(key.rasterFlags) ? 0u : Api::LightingKeyPermutation(RasterLightingSpare(key.rasterFlags));
 		// One key bit with two meanings: only ENABLE_LL's Effect and particle shaders read the first, only Lighting's hair the second.
 		if ((key.rasterFlags & kRasterSourceAlphaBlend) && !RasterRefraction(key.rasterFlags))
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>((key.rasterFlags & (kRasterEffect | kRasterParticleShader)) ?
@@ -834,7 +834,7 @@ namespace SceneRenderer::Scene
 			rasterFlags |= ShapeRasterFlags(descriptors, r.leaf.Type());
 		// A refraction key never draws its Lighting pipeline.
 		if (!descriptors.port && !descriptors.refraction)
-			rasterFlags |= Extensions::LightingKeyBitsOf(view) << kRasterLightingSpareShift;
+			rasterFlags |= Api::LightingKeyBitsOf(view) << kRasterLightingSpareShift;
 		const auto& family = Extensions::FamilyRulesOfKind(descriptors.port);
 		rasterFlags |= family.keyBit;
 		if (descriptors.port && family.keyBit)
@@ -860,7 +860,7 @@ namespace SceneRenderer::Scene
 		                (descriptors.terrainGroup << kObjectTerrainGroupShift) |
 		                (descriptors.forward ? kObjectForward : 0u) |
 		                (!descriptors.port && (a_property.flags & Api::LandscapeLightFlags()) ? kObjectLandscapeLights : 0u) |
-		                (!descriptors.port ? Extensions::LightingObjectFlagsOf(view) : 0u);  // Integrations/SubsurfaceScattering's kObjectBeastRace
+		                (!descriptors.port ? Api::LightingObjectFlagsOf(view) : 0u);  // Integrations/SubsurfaceScattering's kObjectBeastRace
 		r.featureBits = Extensions::FeatureObjectBitsOf(view, descriptors.port != 0);
 	}
 

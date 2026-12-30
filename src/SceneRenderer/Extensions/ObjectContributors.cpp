@@ -67,12 +67,6 @@ namespace SceneRenderer::Extensions
 		return bits;
 	}
 
-	std::uint32_t LightingObjectFlagsOf(const Api::LightingJoinView& a_view)
-	{
-		const auto& flag = RegisteredLightingJoinRules().objectFlag;
-		return flag.applies && flag.applies(a_view) ? flag.objectFlag : 0u;
-	}
-
 	SunCasterRules& SunCasters()
 	{
 		static SunCasterRules rules;
@@ -92,23 +86,5 @@ namespace SceneRenderer::Extensions
 	{
 		const auto& rules = RegisteredLightingJoinRules();
 		return rules.emissiveScale ? EmissiveScale{ rules.emissiveScaleBit, rules.emissiveScale(a_interior) } : EmissiveScale{};
-	}
-
-	std::uint32_t LightingKeyBitsOf(const Api::LightingJoinView& a_view)
-	{
-		const auto& claim = RegisteredLightingJoinRules().keyBits;
-		return claim.keyBits ? claim.keyBits(a_view) & ((1u << kLightingKeySpareBits) - 1) : 0;
-	}
-
-	std::uint32_t LightingKeyPermutation(std::uint32_t a_keyBits)
-	{
-		const auto& claim = RegisteredLightingJoinRules().keyBits;
-		return claim.permutation ? claim.permutation(a_keyBits) : 0;
-	}
-
-	std::uint32_t DeriveLightingPass(std::uint32_t a_pass, const Api::LightingJoinView& a_view)
-	{
-		const auto derive = LightingPassRule().derivePass;
-		return derive ? derive(a_pass, a_view) : a_pass;
 	}
 }

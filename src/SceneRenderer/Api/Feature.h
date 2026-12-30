@@ -96,13 +96,8 @@ namespace SceneRenderer::Api
 		virtual ReferenceFactId RegisterReferenceFact(const ReferenceFact& a_fact) = 0;
 		/** @brief Declares an integer extra data whose value the geometry record keeps, read with LightingJoinView::Extra. */
 		virtual GeometryExtraId DeclareGeometryExtra(std::string_view a_extraName) = 0;
-		/** @brief What fills the unused w of a ProjectedUV object's colour row (ProjectedUVParams2). One registration only. Pure. */
-		virtual void RegisterProjectedValue(float (*a_value)(const LightingJoinView& a_view)) = 0;
 		virtual void RegisterPropertyBits(const PropertyBits& a_bits) = 0;
-		virtual void RegisterLightingObjectFlag(const LightingObjectFlag& a_flag) = 0;
 		virtual void RegisterFeatureObjectBit(const FeatureObjectBit& a_bit) = 0;
-		virtual void RegisterLightingKeyBits(const LightingKeyBits& a_bits) = 0;
-		virtual void RegisterLightingPassRules(const LightingPassRules& a_rules) = 0;
 		virtual void DeclarePerDrawBuffer(const PerDrawBuffer& a_buffer) = 0;
 
 	protected:

@@ -57,9 +57,6 @@ namespace DCLF::Integrations::TruePBR
 		}
 
 		void Send(Api::FrameRowSetProducer& a_producer) { a_producer.Send(producedRows); }
-
-		// Lighting.hlsl reads it only in a hybrid pass, whose objects have an index.
-		float ProjectedValue(const Api::LightingJoinView& a_view) { return static_cast<float>((std::max)(MaterialObjectOf(a_view), std::int64_t{ 0 })); }
 	}
 
 	std::int64_t MaterialObjectOf(const Api::LightingJoinView& a_view)
@@ -71,7 +68,6 @@ namespace DCLF::Integrations::TruePBR
 	void InstallMaterialObjects(Api::InstallContext& a_context)
 	{
 		materialObjectExtra = a_context.DeclareGeometryExtra(::TruePBR::kMaterialObjectKey);
-		a_context.RegisterProjectedValue(&ProjectedValue);
 		materialObjects = a_context.RegisterFrameRowSet({ .name = "pbr-material-objects",
 			.stride = sizeof(Row),
 			.kick = &Kick,
@@ -81,4 +77,10 @@ namespace DCLF::Integrations::TruePBR
 			.postRows = [] { return RowCount(globals::features::truePBR.hybridMaterials.load().get()); },
 			.textureRegister = 28 });
 	}
+}
+
+// The material object's index. Lighting.hlsl reads it only in a hybrid pass, whose objects have one.
+float SceneRenderer::Api::ProjectedValueOf(const LightingJoinView& a_view)
+{
+	return static_cast<float>((std::max)(DCLF::Integrations::TruePBR::MaterialObjectOf(a_view), std::int64_t{ 0 }));
 }

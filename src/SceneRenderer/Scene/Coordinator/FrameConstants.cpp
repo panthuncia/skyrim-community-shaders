@@ -324,7 +324,7 @@ namespace SceneRenderer::Scene
 			if (!(object.flags & kObjectLandBlend))
 				rows[kExtraRowLandBlend * 4] = projection;
 			// The engine's w is a constant the shaders never read, so a feature's value takes its place.
-			rows[(kExtraRowProjectedParams + 1) * 4 + 3] = Extensions::ProjectedValueOf({ *property, leaf, leaf.node ? leaf.node->facts : Extensions::ReferenceFactsNone(), property->contributorBits });
+			rows[(kExtraRowProjectedParams + 1) * 4 + 3] = Api::ProjectedValueOf({ *property, leaf, leaf.node ? leaf.node->facts : Extensions::ReferenceFactsNone(), property->contributorBits });
 		}
 		float* held = &tables.extraRows[std::size_t(tables.extraOffset[a_object]) * 4];
 		if (std::memcmp(held, rows.data(), sizeof(rows)) == 0)

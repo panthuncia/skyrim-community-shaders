@@ -129,7 +129,7 @@ Two features on one register stop the game at the install. A register the scene'
 | --------------------------------------------- | ----------------------------------------------------------------------------- |
 | The material                                  | `RegisterMaterialContributor`                                                 |
 | The mesh's extra data                         | `DeclareGeometryExtra`, read in the join rules with `LightingJoinView::Extra` |
-| A flag that picks a shader branch             | `RegisterLightingKeyBits`; the key has few spare bits                         |
+| A flag that picks a shader branch             | The Lighting key's spare bits: `Api::LightingKeyBitsOf`, which has few left   |
 | Something that changes per object during play | `RegisterShadingField`                                                        |
 
 It must be known when the object joins the scene. If something sets it later, report the write

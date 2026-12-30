@@ -439,9 +439,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			a_out.pass = derived.derivedPass;
 			a_out.rawPixel = derived.rawPixel;
 			const Api::LightingJoinView join{ *record, leaf.view, leaf.view.node->facts, record->contributorBits };
-			a_out.extraFeature = Extensions::LightingKeyPermutation(Extensions::LightingKeyBitsOf(join));
+			a_out.extraFeature = Api::LightingKeyPermutation(Api::LightingKeyBitsOf(join));
 			if (a_out.pass & ::TruePBR::PassPbrMato)
-				a_out.materialObject = static_cast<std::uint32_t>(Extensions::ProjectedValueOf(join));
+				a_out.materialObject = static_cast<std::uint32_t>(Api::ProjectedValueOf(join));
 			if (a_out.pass & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::ProjectedUV)) {
 				auto& projected = a_out.projected.emplace();
 				projected.rows[kExtraRowLandBlend * 4] = WriteProjectedRows(leaf.view, *record, (a_out.pass >> 24) & 0x3f, projected.rows);

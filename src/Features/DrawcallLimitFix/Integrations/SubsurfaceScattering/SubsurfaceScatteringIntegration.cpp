@@ -169,7 +169,6 @@ namespace DCLF::Integrations::SubsurfaceScattering
 		{
 			globals::features::subsurfaceScattering.skinRects = &FrameSkinRects;
 			beastFact = a_context.RegisterReferenceFact({ .name = "beast race", .none = true, .sample = &BeastOf });
-			a_context.RegisterLightingObjectFlag({ .objectFlag = kObjectBeastRace, .recordFlag = kRecordBeastRace, .applies = &BeastRaceFace });
 			a_context.RegisterFeatureObjectBit({ .bit = kFeatureFixedBound, .applies = &FixedBound });
 			a_context.RegisterCommitHook({ .name = "subsurface scattering skin", .commit = &Commit });
 		}
@@ -178,5 +177,20 @@ namespace DCLF::Integrations::SubsurfaceScattering
 	Api::Feature Integration()
 	{
 		return { .name = "subsurface scattering", .install = &Install, .status = [] { return FeatureStatus(globals::features::subsurfaceScattering); } };
+	}
+}
+
+namespace SceneRenderer::Api
+{
+	std::uint32_t LightingObjectFlagsOf(const LightingJoinView& a_view)
+	{
+		using namespace DCLF::Integrations::SubsurfaceScattering;
+		return BeastRaceFace(a_view) ? kObjectBeastRace : 0u;
+	}
+
+	std::uint32_t LightingRecordFlagsOf(std::uint32_t a_objectFlags)
+	{
+		using namespace DCLF::Integrations::SubsurfaceScattering;
+		return a_objectFlags & kObjectBeastRace ? kRecordBeastRace : 0u;
 	}
 }
