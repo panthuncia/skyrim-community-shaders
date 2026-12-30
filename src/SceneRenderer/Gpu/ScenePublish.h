@@ -221,7 +221,7 @@ namespace SceneRenderer::ScenePublish
 	void NoteMissing(ReadKind a_kind) noexcept;
 
 	// The Note and Publish calls below read the values on the writer's thread, right after the write.
-	/** @brief A fade node's current fade, LOD type or kIgnoreFade may have changed. */
+	/** @brief A fade node's current fade, LOD type or kIgnoreFade may have changed with no update pushed: NoteUpdate publishes an update's. */
 	void NoteFade(const void* a_fadeNode);
 
 	/** @brief At SceneTracker::PushUpdate. Reads what the update's fields name. */

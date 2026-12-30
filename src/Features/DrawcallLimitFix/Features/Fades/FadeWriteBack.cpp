@@ -11,7 +11,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/RootStates.h"
-#include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
@@ -89,8 +88,6 @@ namespace DCLF::Features::Fades
 				fields |= SceneCapture::NodeRecord::kFadeLevel;
 			}
 			SceneTracker::Get().PushWritten(store.node, [&] { return SceneCapture::Update{ fields, SceneCapture::CaptureNodeFields(*static_cast<const RE::NiAVObject*>(store.node), fields) }; });
-			// The simulation publication takes the fade and sort of the node's geometries again.
-			ScenePublish::NoteFade(store.node);
 			++applied;
 		}
 		writeBack.applied.fetch_add(applied, std::memory_order_relaxed);

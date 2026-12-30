@@ -74,10 +74,8 @@ namespace SceneRenderer::Scene
 			}
 			const float before = FloatOf(a_scratch[0]);
 			const auto door = static_cast<std::uint8_t>(a_scratch[1]);
-			if (CurrentFade(fade) != before || fade->GetRuntimeData().unk154 != door || FadeFlags(fade) != a_scratch[2]) {
+			if (CurrentFade(fade) != before || fade->GetRuntimeData().unk154 != door || FadeFlags(fade) != a_scratch[2])
 				PushNodeUpdate(fade, SceneCapture::NodeRecord::kFadeCurrent | SceneCapture::NodeRecord::kFadeDoor);
-				ScenePublish::NoteFade(fade);
-			}
 		}
 
 		/** @brief AE 105487, the only writer of the fade node's LOD level (+0x152 & 0xF). */
@@ -87,10 +85,8 @@ namespace SceneRenderer::Scene
 			const std::uint8_t level = fade->GetRuntimeData().unk152 & 0xF;
 			if (IsPre(a_event))
 				a_scratch[0] = level;
-			else if (level != a_scratch[0]) {
+			else if (level != a_scratch[0])
 				PushNodeUpdate(fade, SceneCapture::NodeRecord::kFadeLevel);
-				ScenePublish::NoteFade(fade);
-			}
 		}
 
 		// Sky::SetColor (AE 26238) writes a weather-blend colour in place, and external emittance may point at it.
@@ -397,10 +393,8 @@ namespace SceneRenderer::Scene
 		void PushReferenceFadeType(RE::TESObjectREFR* a_reference)
 		{
 			auto* root = a_reference ? a_reference->Get3D() : nullptr;
-			if (auto* fade = root ? root->AsFadeNode() : nullptr) {
+			if (auto* fade = root ? root->AsFadeNode() : nullptr)
 				PushNodeUpdate(fade, SceneCapture::NodeRecord::kFadeType);
-				ScenePublish::NoteFade(fade);
-			}
 		}
 		// Papyrus Disable, and Enable (AE 56492), which resets a LOD type of 9 inline on the VM thread, as Disable set it.
 		void OnReferenceFade(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
@@ -446,7 +440,6 @@ namespace SceneRenderer::Scene
 		void OnFadeSetLodType(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			PushNodeUpdate(Arg<RE::BSFadeNode*>(a_event, 0), SceneCapture::NodeRecord::kFadeType);
-			ScenePublish::NoteFade(Arg<RE::BSFadeNode*>(a_event, 0));
 		}
 
 		// BSLightingShaderProperty::GetRenderPasses (slot 0x2A).
@@ -644,10 +637,8 @@ namespace SceneRenderer::Scene
 			if ((fields & SWF_FIELD_SWITCH_INDEX) && netimmerse_cast<RE::NiSwitchNode*>(node))
 				PushSwitchIndex(node);
 			if (fields & SWF_FIELD_FADE)
-				if (auto* fade = node->AsFadeNode()) {
+				if (auto* fade = node->AsFadeNode())
 					PushNodeUpdate(fade, SceneCapture::NodeRecord::kFadeCurrent | SceneCapture::NodeRecord::kFadeDoor);
-					ScenePublish::NoteFade(fade);
-				}
 			// Rewritten in place, such as a reorder: read again as after the engine closes their gaps.
 			if (fields & SWF_FIELD_CHILDREN)
 				if (auto* parent = node->AsNode()) {
@@ -776,7 +767,6 @@ namespace SceneRenderer::Scene
 				return SceneCapture::Update{ SceneCapture::NodeRecord::kFadeCurrent, std::move(record) };
 			});
 		}
-		ScenePublish::NoteFade(event.node);
 	}
 
 	void OnSwitchIndex(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
