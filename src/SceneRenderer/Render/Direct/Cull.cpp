@@ -1,20 +1,16 @@
 // The CPU-driven pipeline's cull: BuildDrawsCS.hlsl's per-input decisions over a ViewBatch's lanes. A change to one is a change to both.
 
 #include "SceneRenderer/Render/Direct/Cull.h"
-#include "SceneRenderer/Render/FrameDriver.h"
-#include "Snapshot/Holders.h"
 #include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
 #include "SceneRenderer/Render/Direct/CullSimd.h"
-#include "SceneRenderer/Render/Readback/Readbacks.h"
+#include "SceneRenderer/Render/Direct/StampTable.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 
-#include <ORGModuleServices/Async/PublishedValue.h>
 #include <Tracy/Tracy.hpp>
 
 #include <emmintrin.h>
@@ -25,8 +21,6 @@
 #include <cmath>
 #include <cstring>
 #include <new>
-
-#include <Render/Runtime/PushStack.h>
 
 namespace SceneRenderer::Direct
 {
@@ -50,117 +44,6 @@ namespace SceneRenderer::Direct
 		{
 			return a_type == ViewType::Sun || a_type == ViewType::Spot || a_type == ViewType::Point || a_type == ViewType::SkyOccluder ||
 			       a_type == ViewType::PrecipOccluder;
-		}
-
-		// Per object slot, the frame it was last in the main camera's frustum. Chunks are made on first write and never moved or freed while
-		// DCLF runs.
-
-		class StampTable
-		{
-		public:
-			static constexpr std::uint32_t kChunkShift = 16;
-			static constexpr std::uint32_t kChunk = 1u << kChunkShift;
-			static constexpr std::uint32_t kChunks = (kObjectIndexMask + 1) >> kChunkShift;
-
-			~StampTable()
-			{
-				for (auto& chunk : chunks)
-					delete[] chunk.load(std::memory_order_acquire);
-			}
-			std::uint32_t Load(std::uint32_t a_object) const
-			{
-				const auto* chunk = chunks[(a_object & kObjectIndexMask) >> kChunkShift].load(std::memory_order_acquire);
-				return chunk ? chunk[a_object & (kChunk - 1)].load(std::memory_order_relaxed) : 0u;
-			}
-			void Store(std::uint32_t a_object, std::uint32_t a_word)
-			{
-				Chunk(a_object)[a_object & (kChunk - 1)].store(a_word, std::memory_order_relaxed);
-			}
-
-		private:
-			std::atomic<std::uint32_t>* Chunk(std::uint32_t a_object)
-			{
-				auto& slot = chunks[(a_object & kObjectIndexMask) >> kChunkShift];
-				if (auto* chunk = slot.load(std::memory_order_acquire))
-					return chunk;
-				auto* made = new std::atomic<std::uint32_t>[kChunk]();
-				std::atomic<std::uint32_t>* expected = nullptr;
-				if (slot.compare_exchange_strong(expected, made, std::memory_order_acq_rel, std::memory_order_acquire))
-					return made;
-				delete[] made;
-				return expected;
-			}
-			std::array<std::atomic<std::atomic<std::uint32_t>*>, kChunks> chunks{};
-		};
-		StampTable stamps;
-
-
-		struct Arm
-		{
-			std::shared_ptr<const ViewBatchSet> set;
-			std::uint32_t frame = 0;
-			std::uint64_t lastRender = 0;  // FrameView::RenderSerial of the last armed render
-			bool armed = false, everArmed = false, observer = false;
-		};
-		Arm arm;  // render thread
-		// The frame the reported verdicts start again from, with kResetAsked, until a diff has done it. A frame may end without a diff.
-		constexpr std::uint64_t kResetAsked = 1ull << 32;
-		std::atomic<std::uint64_t> visibilityResetFrame{ 0 };
-		// MainStampBefore's last two distinct stamps. Render owner.
-		std::uint32_t lastMainStamp = kNoPreviousStamp, mainStampBefore = kNoPreviousStamp;
-		std::atomic<std::uint32_t> cpuStatesFrame{ ~0u };
-		struct RowStash
-		{
-			std::uint64_t seq = 0;
-			const BindlessPlacement* rows = nullptr;
-			std::size_t count = 0;
-		};
-		RowStash rowStash;  // one producer at a time
-
-		org::async::PublishedValue<const CullFrame> latest;
-
-		struct Waiter
-		{
-			std::uint32_t frame = 0;
-			std::function<void(const std::shared_ptr<const CullFrame>&)> then;
-			Waiter* next = nullptr;
-		};
-		org::runtime::IntrusiveStack<Waiter, &Waiter::next, org::runtime::QueueTeardown::Leak> waiters;
-
-		void PushWaiter(Waiter* a_waiter) { waiters.Push(a_waiter); }
-		bool Reached(std::uint32_t a_published, std::uint32_t a_wanted) { return static_cast<std::int32_t>(a_published - a_wanted) >= 0; }
-
-		/** @brief Runs every waiter the newest frame satisfies, each once, and puts the rest back. */
-		void RunReady()
-		{
-			for (;;) {
-				const auto current = LatestCullFrame();
-				if (!current)
-					return;
-				Waiter* later = nullptr;
-				for (Waiter* w = waiters.TakeAll(std::memory_order_acq_rel); w;) {
-					Waiter* following = w->next;
-					if (Reached(current->sceneFrame, w->frame)) {
-						w->then(current);
-						delete w;
-					} else {
-						w->next = later;
-						later = w;
-					}
-					w = following;
-				}
-				if (!later)
-					return;
-				for (Waiter* w = later; w;) {
-					Waiter* following = w->next;
-					PushWaiter(w);
-					w = following;
-				}
-				// A frame may have been published while the waiters were out.
-				const auto now = LatestCullFrame();
-				if (!now || now->sceneFrame == current->sceneFrame)
-					return;
-			}
 		}
 
 		/** @brief A bound is outside where dot(n, c) - d < -r. */
@@ -322,7 +205,7 @@ namespace SceneRenderer::Direct
 				fadeHidden = (rootWord & kRootDrawn) == 0;
 			const auto& eye = a_frame.fadeEye;
 			if (!serviced && (a_flags & kLaneFadeTest) && a_fadeDistance != 0.0f && eye[3] != 0.0f && a_object < a_frame.fadeNode.size()) {
-				const std::uint32_t previous = stamps.Load(a_object);
+				const std::uint32_t previous = frustumStamps.Load(a_object);
 				const bool wasInView = (previous & kStampMask) == a_frame.previousStamp;
 				const bool wasHidden = wasInView && (previous & kStampFadeHidden);
 				const auto& node = a_frame.fadeNode[a_object];
@@ -330,7 +213,7 @@ namespace SceneRenderer::Direct
 				const float distance = std::sqrt(dx * dx + dy * dy + dz * dz) * (a_fadeDistance > 0.0f ? eye[3] : 1.0f);
 				fadeHidden = distance > std::abs(a_fadeDistance) && (!wasInView || wasHidden);
 			}
-			stamps.Store(a_object, a_frame.stamp | (fadeHidden ? kStampFadeHidden : 0u));
+			frustumStamps.Store(a_object, a_frame.stamp | (fadeHidden ? kStampFadeHidden : 0u));
 			return fadeHidden;
 		}
 
@@ -506,193 +389,6 @@ namespace SceneRenderer::Direct
 		}
 	}
 
-
-	void KickCpuFrameState(std::shared_ptr<const ViewBatchSet> a_set, bool a_observer)
-	{
-		arm.set = std::move(a_set);
-		arm.frame = Scene::FrameView::Get().SceneStep();
-		arm.armed = arm.set != nullptr;
-		arm.observer = a_observer;
-	}
-
-	std::uint32_t MainStampBefore(std::uint32_t a_stamp)
-	{
-		a_stamp &= kStampMask;
-		if (a_stamp != lastMainStamp)
-			mainStampBefore = std::exchange(lastMainStamp, a_stamp);
-		return mainStampBefore;
-	}
-
-	CpuFrameArm TakeCpuFrameArm()
-	{
-		const std::uint32_t frame = Scene::FrameView::Get().SceneStep();
-		if (!arm.armed || arm.frame != frame) {
-			arm.armed = false;
-			arm.set.reset();
-			return {};
-		}
-		arm.armed = false;
-		// The GPU's states stay bound in an observer's frame, and the next CPU frame restarts visibility.
-		if (arm.observer)
-			return { std::move(arm.set), frame, true };
-		// Visibility restarts unless the last armed render was the one before.
-		const std::uint64_t render = Scene::FrameView::Get().RenderSerial();
-		if (!arm.everArmed || arm.lastRender + 1 != render)
-			visibilityResetFrame.store(kResetAsked | frame, std::memory_order_release);
-		CpuFrameArm taken{ std::move(arm.set), frame };
-		arm.everArmed = true;
-		arm.lastRender = render;
-		cpuStatesFrame.store(frame, std::memory_order_release);
-		return taken;
-	}
-
-	void RestartCpuVisibility()
-	{
-		arm.everArmed = false;
-	}
-
-	namespace
-	{
-		std::atomic<StrictGatesSource> strictGatesSource{ nullptr };
-	}
-
-	void SetStrictGatesSource(StrictGatesSource a_source)
-	{
-		strictGatesSource.store(a_source, std::memory_order_release);
-	}
-
-	std::shared_ptr<const StrictGates> FrameStrictGates(const Draws::SceneBuffers& a_scene, std::uint32_t a_frame)
-	{
-		const auto source = strictGatesSource.load(std::memory_order_acquire);
-		if (!source)
-			return nullptr;
-		auto gates = std::make_shared<const StrictGates>(source(a_scene, a_frame));
-		return gates->rejects ? gates : nullptr;
-	}
-
-	bool CpuRootStatesFor(std::uint32_t a_sceneFrame)
-	{
-		return cpuStatesFrame.load(std::memory_order_acquire) == a_sceneFrame;
-	}
-
-	void OnFrameValuesSampled(std::uint64_t a_seq, std::span<const BindlessPlacement> a_rows)
-	{
-		rowStash = { a_seq, a_rows.data(), a_rows.size() };
-	}
-
-	namespace
-	{
-		/** @brief The newest set whose live spheres are written, by serial, and the frame values they come from. */
-		struct LiveSpheres
-		{
-			std::uint64_t set = 0, seq = 0;
-		};
-		org::async::PublishedValue<const LiveSpheres> liveSpheres;
-	}
-
-	void NoteLiveSpheres(const ViewBatchSet& a_set, std::uint64_t a_seq)
-	{
-		liveSpheres.Publish(std::make_shared<const LiveSpheres>(LiveSpheres{ a_set.serial, a_seq }));
-	}
-
-	std::uint64_t LiveSpheresSeq(const ViewBatchSet& a_set)
-	{
-		const auto live = liveSpheres.Load();
-		return live && live->set == a_set.serial ? live->seq : 0u;
-	}
-
-	std::span<const BindlessPlacement> SampledRows(std::uint64_t a_seq)
-	{
-		if (rowStash.seq != a_seq || !rowStash.rows)
-			return {};
-		return { rowStash.rows, rowStash.count };
-	}
-
-	void PublishCullFrame(std::shared_ptr<CullFrame> a_frame)
-	{
-		// The main camera's lists still to cull, plus one dropped after the waiters run.
-		std::uint32_t batches = 1;
-		if (a_frame->set)
-			for (const ViewType type : { ViewType::Main, ViewType::Decal, ViewType::Forward, ViewType::Refraction })
-				batches += static_cast<std::uint32_t>(a_frame->set->List(type).size());
-		// Two sites cull the water list, but only the mask's stamps.
-		if (a_frame->set && a_frame->waterSites)
-			batches += static_cast<std::uint32_t>(a_frame->set->List(ViewType::Water).size());
-		a_frame->pendingStamps.store(batches, std::memory_order_relaxed);
-		latest.Publish(a_frame);
-		RunReady();
-		if (a_frame->pendingStamps.fetch_sub(1, std::memory_order_acq_rel) == 1 && a_frame->reportsVisibility)
-			DiffVisibility(*a_frame);
-	}
-
-	namespace
-	{
-		CullPromise offered;              // render thread
-		std::uint32_t promisedFrame = 0;  // render thread, of the last promise taken
-		bool everPromised = false;
-	}
-
-	void OfferCullFrame(std::uint32_t a_sceneFrame, std::shared_ptr<const ViewBatchSet> a_set)
-	{
-		offered = { a_sceneFrame, std::move(a_set) };
-	}
-
-	CullPromise TakeCullPromise()
-	{
-		if (offered.set) {
-			promisedFrame = offered.sceneFrame;
-			everPromised = true;
-		}
-		return std::exchange(offered, {});
-	}
-
-	bool CullFramePromised(std::uint32_t a_sceneFrame)
-	{
-		return everPromised && promisedFrame == a_sceneFrame;
-	}
-
-	void SettleCullFrame(const CullPromise& a_promise)
-	{
-		if (!a_promise.set)
-			return;
-		const auto newest = LatestCullFrame();
-		if (newest && newest->sceneFrame == a_promise.sceneFrame && newest->set == a_promise.set)
-			return;
-		auto plain = PlainCullFrame(a_promise.set);
-		plain->sceneFrame = a_promise.sceneFrame;
-		plain->stamp = a_promise.sceneFrame & kStampMask;
-		if (newest)
-			plain->previousStamp = newest->stamp;
-		PublishCullFrame(std::move(plain));
-	}
-
-	std::shared_ptr<CullFrame> PlainCullFrame(std::shared_ptr<const ViewBatchSet> a_set)
-	{
-		auto plain = std::make_shared<CullFrame>();
-		plain->frameValuesSeq = LiveSpheresSeq(*a_set);
-		plain->spheresUnknown = plain->frameValuesSeq == 0;
-		plain->set = std::move(a_set);
-		plain->reportsVisibility = false;
-		return plain;
-	}
-
-	void DropCullFrame()
-	{
-		latest.Publish(nullptr);
-	}
-
-	void AfterCullFrame(std::uint32_t a_sceneFrame, std::function<void(const std::shared_ptr<const CullFrame>&)> a_then)
-	{
-		PushWaiter(new Waiter{ a_sceneFrame, std::move(a_then) });
-		RunReady();
-	}
-
-	std::shared_ptr<const CullFrame> LatestCullFrame()
-	{
-		return latest.Load();
-	}
-
-
 	namespace Simd
 	{
 		Level Supported()
@@ -711,7 +407,6 @@ namespace SceneRenderer::Direct
 			return level;
 		}
 	}
-
 
 	namespace
 	{
@@ -835,84 +530,6 @@ namespace SceneRenderer::Direct
 		return out;
 	}
 
-
-	namespace
-	{
-		/** @brief One diff runs at a time. A frame that finds one running is skipped, and the next reports its changes. */
-		struct VisibilityDiff
-		{
-			std::atomic<bool> running{ false };
-			std::vector<std::uint32_t> objectReported;                   // kReportedValid | the bits last reported
-			std::vector<std::pair<std::uint32_t, std::uint32_t>> roots;  // the generation and the bits last reported
-		};
-		VisibilityDiff visibilityDiff;
-		constexpr std::uint32_t kReportedValid = 1u << 31;
-
-		void DiffRoots(const CullFrame& a_frame, VisibilityDiff& a_diff, std::vector<Draws::VisibilityEvent>& a_events)
-		{
-			const std::size_t roots = std::min(a_frame.rootWords.size(), a_frame.rootGenerations.size());
-			if (a_diff.roots.size() < roots)
-				a_diff.roots.resize(roots, { 0u, 0u });
-			for (std::uint32_t r = 0; r < roots; ++r) {
-				const std::uint32_t generation = a_frame.rootGenerations[r];
-				const std::uint32_t word = a_frame.rootWords[r];
-				if (!(word & kRootListed) || generation == 0)
-					continue;
-				const std::uint32_t bits = (word & kRootUpdated) ? (Draws::kVisibilityBitVerdict | ((word & kRootInView) ? Draws::kVisibilityBitVisible : 0u)) : 0u;
-				auto& last = a_diff.roots[r];
-				const std::uint32_t lastBits = last.first == generation ? last.second : 0u;
-				if (lastBits != bits)
-					a_events.push_back({ r, generation, Draws::kVisibilityKindRoot, bits });
-				last = { generation, bits };
-			}
-		}
-
-		void DiffObjects(const CullFrame& a_frame, std::size_t a_objects, VisibilityDiff& a_diff, std::vector<Draws::VisibilityEvent>& a_events)
-		{
-			if (a_diff.objectReported.size() < a_objects)
-				a_diff.objectReported.resize(a_objects, 0u);
-			const std::uint32_t stamp = a_frame.stamp & kStampMask;
-			for (std::uint32_t o = 0; o < a_objects; ++o) {
-				const std::uint32_t word = stamps.Load(o);
-				const bool stamped = (word & kStampMask) == stamp;
-				const std::uint32_t bits = stamped ? ((word & kStampFadeHidden) ? Draws::kVisibilityBitFadeHidden : Draws::kVisibilityBitVisible) : 0u;
-				auto& last = a_diff.objectReported[o];
-				const std::uint32_t lastBits = (last & kReportedValid) ? (last & ~kReportedValid) : 0u;
-				if (lastBits != bits)
-					a_events.push_back({ o, 0u, Draws::kVisibilityKindObject, bits });
-				last = kReportedValid | bits;
-			}
-		}
-	}
-
-	void DiffVisibility(const CullFrame& a_frame)
-	{
-		DCLF_ZONE("CS.DCLF.Cpu.DiffVisibility");
-		auto& diff = visibilityDiff;
-		if (bool idle = false; !diff.running.compare_exchange_strong(idle, true, std::memory_order_acq_rel))
-			return;
-		auto* batch = new Draws::VisibilityReadback::Batch();
-		batch->frame = a_frame.sceneFrame;
-		// A frame from before the reset leaves it to a later one.
-		std::uint64_t reset = visibilityResetFrame.load(std::memory_order_acquire);
-		batch->reset = reset && static_cast<std::int32_t>(a_frame.sceneFrame - static_cast<std::uint32_t>(reset)) >= 0;
-		if (batch->reset)
-			visibilityResetFrame.compare_exchange_strong(reset, 0, std::memory_order_acq_rel);
-		batch->tables = a_frame.tables;
-		batch->retirement = a_frame.retirement;
-		batch->candidates = a_frame.candidates;
-		if (batch->reset) {
-			diff.objectReported.clear();
-			diff.roots.clear();
-		}
-		DiffRoots(a_frame, diff, batch->events);
-		DiffObjects(a_frame, a_frame.tables ? a_frame.tables->objects.size() : 0u, diff, batch->events);
-		// Posted before the next diff can run, so the lane gets the diffs in the order they were made.
-		Draws::PostCpuVisibility(batch);
-		diff.running.store(false, std::memory_order_release);
-	}
-
-
 	namespace
 	{
 		/**
@@ -984,10 +601,5 @@ namespace SceneRenderer::Direct
 			view.sunEntryCount = static_cast<std::uint32_t>(a_sunEntry.size());
 		}
 		return view;
-	}
-
-	namespace
-	{
-		[[maybe_unused]] const bool g_cullFrameHolders = Snapshot::Holders::Register({ .name = "DCLF.Direct.LatestCullFrame", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Render, .count = [] { return Snapshot::Holders::Count{ .items = LatestCullFrame() ? 1u : 0u }; }, .holds = "the newest cull frame: its draws and tables", .end = &SceneRenderer::FrameDriver::EndCullFrame, .endSide = Snapshot::Holders::Side::Render, .order = Snapshot::Holders::EndOrder::CullFrame });
 	}
 }
