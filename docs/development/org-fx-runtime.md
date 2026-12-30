@@ -52,7 +52,7 @@ plan, its textures and its programs in together. A value moved in the menu does 
 technique on or off does.
 
 **The passes.** The plan is one client, `cs.effects11`. Each frame its commit copies the variables' values into a latch, so the recorded passes stay
-valid.
+valid. The commit also writes what follows the display's size, so a resize keeps the plan.
 
 **Textures.** Those a preset may read before anything wrote them, or from the last frame, are kept and start black. The rest share memory with other
 passes. A texture exists only while the plan uses it, so one that comes back starts black again, except the single-texel ones, which keep their
