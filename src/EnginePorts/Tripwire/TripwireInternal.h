@@ -41,4 +41,4 @@ namespace RenderGraph::Engine::Tripwire
 // The start of a handle's method: who called it.
 #define TW_SITE(Name)                                                                   \
 	void* const twCaller = const_cast<void*>(Detail::ThroughPatches(_ReturnAddress())); \
-	[[maybe_unused]] const Detail::CallSite twSite{ static_cast<std::uint16_t>(Slot::Name), #Name, twCaller }
+	[[maybe_unused]] const Detail::CallSite twSite { static_cast<std::uint16_t>(Slot::Name), #Name, twCaller }

@@ -3,7 +3,6 @@
 #include <d3d11.h>
 #include <dxgi.h>
 
-#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
