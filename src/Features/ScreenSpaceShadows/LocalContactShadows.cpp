@@ -23,7 +23,6 @@
 
 #include <Render/LatchBlock.h>
 
-#include <algorithm>
 #include <optional>
 #include <utility>
 
@@ -50,28 +49,15 @@ namespace
 
 	using RenderGraph::Frame::Inputs;
 
-	D3D11_TEXTURE2D_DESC StorageDesc(std::uint32_t a_width, std::uint32_t a_height)
-	{
-		return { .Width = a_width,
-			.Height = a_height,
-			.MipLevels = 1,
-			.ArraySize = 1,
-			.Format = DXGI_FORMAT_R16G16_FLOAT,
-			.SampleDesc = { .Count = 1 },
-			.Usage = D3D11_USAGE_DEFAULT,
-			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
-	}
-
-	/** @brief Occlusion and view depth at 1/a_divisor of the render size, rounded up at each halving. */
-	RenderGraph::Frame::SizedDesc2D SizeAt(std::uint32_t a_divisor)
-	{
-		using namespace RenderGraph::Frame;
-		return { DependsOn(Vars::RenderSize()), [a_divisor](const Inputs& a_in) {
-					const auto render = a_in.Get(Vars::RenderSize());
-					const auto divided = [&](std::uint32_t a_size) { return std::max((a_size + a_divisor - 1) / a_divisor, 1u); };
-					return StorageDesc(divided(render.width), divided(render.height));
-				} };
-	}
+	/** @brief Occlusion and view depth. Its size is the declaration's. */
+	constexpr D3D11_TEXTURE2D_DESC kStorage{ .Width = 1,
+		.Height = 1,
+		.MipLevels = 1,
+		.ArraySize = 1,
+		.Format = DXGI_FORMAT_R16G16_FLOAT,
+		.SampleDesc = { .Count = 1 },
+		.Usage = D3D11_USAGE_DEFAULT,
+		.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
 
 	bool Traced(const Inputs& a_in)
 	{
@@ -175,9 +161,9 @@ void LocalContactShadows::Setup()
 	fixed->blur = queue(L"BLUR");
 
 	// Written whole every frame, but published, and only a texture that never shares memory can be.
-	fixed->result = DeclareTexture2D(std::string(kTextureId), SizeAt(2),
+	fixed->result = DeclareTexture2D(std::string(kTextureId), RenderSized(kStorage, 2),
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::None }, ExistsWhen(DependsOn(enable), &Traced));
-	fixed->traced = DeclareTexture2D("ScreenSpaceShadows::LocalContactTrace", SizeAt(4), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient },
+	fixed->traced = DeclareTexture2D("ScreenSpaceShadows::LocalContactTrace", RenderSized(kStorage, 4), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient },
 		ExistsWhen(DependsOn(enable), &Traced));
 	fixed->latch = RenderGraph::MakeLatch("cs.screen-space-shadows.local-contact.latch", static_cast<std::uint32_t>(sizeof(ScreenSpaceShadows::LocalContactCB)));
 	fixed->gate = RenderGraph::RunGate::Create("cs.screen-space-shadows.local-contact.dispatches", kEntries);
