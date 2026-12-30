@@ -1,67 +1,16 @@
 #include "Snapshot/StealthLights.h"
 
 #include "EnginePorts/CodeCheck.h"
-#include "RenderGraph/Fatal.h"
-#include "Snapshot/Retire.h"
 
-#include <algorithm>
-#include <cstddef>
-#include <cstring>
+#include <cstdint>
 #include <utility>
-#include <vector>
 
 namespace Snapshot::StealthLights
 {
 	namespace
 	{
-		constexpr float kThird = 1.0f / 3.0f;
 		// The attach walk skips a light whose NiLight fade is at or below this (AE 187053: 0.05).
 		constexpr float kAttachMinFade = 0.05f;
-		// The player branch's mask has one bit per shadow light.
-		constexpr std::uint32_t kMaskBits = 32;
-
-		/** @brief The lights ProcessQueuedLights (SE 99701, AE 106335) would leave in a ShadowSceneNode. */
-		struct Membership
-		{
-			std::vector<RE::NiPointer<RE::BSLight>> active, shadow;
-		};
-
-		/**
-		 * @brief Queued adds join their list and queued removes leave it, then lights whose NiLight is gone or held only by the light drop out of the
-		 * active list.
-		 */
-		void BuildMembership(RE::ShadowSceneNode* a_node, Membership& a_out)
-		{
-			auto& data = a_node->GetRuntimeData();
-			a_out.active.clear();
-			a_out.shadow.clear();
-			RE::BSSpinLockGuard guard(data.lightQueueLock);
-			for (const auto& light : data.activeLights)
-				if (light)
-					a_out.active.emplace_back(light.get());
-			for (const auto& light : data.activeShadowLights)
-				if (light)
-					a_out.shadow.emplace_back(light.get());
-			for (const auto& added : data.lightQueueAdd) {
-				if (!added)
-					continue;
-				auto& list = added->IsShadowLight() ? a_out.shadow : a_out.active;
-				if (std::ranges::none_of(list, [&](const auto& a_light) { return a_light->light.get() == added->light.get(); }))
-					list.emplace_back(added.get());
-			}
-			for (const auto& removed : data.lightQueueRemove) {
-				if (!removed)
-					continue;
-				auto& list = removed->IsShadowLight() ? a_out.shadow : a_out.active;
-				if (const auto it = std::ranges::find(list, removed.get(), [](const auto& a_light) { return a_light.get(); }); it != list.end())
-					list.erase(it);
-			}
-			if (!data.disableLightUpdate)
-				std::erase_if(a_out.active, [](const RE::NiPointer<RE::BSLight>& a_light) {
-					const auto* niLight = a_light->light.get();
-					return !niLight || niLight->GetRefCount() == 1;
-				});
-		}
 
 		/** @brief BSLight's luminance at a point (SE 101303, AE 108292); 0 for the excluded NiLight. */
 		float Luminance(RE::BSLight* a_light, const RE::NiPoint3* a_point, RE::NiLight* a_exclude)
@@ -71,33 +20,7 @@ namespace Snapshot::StealthLights
 			return func(a_light, a_point, a_exclude);
 		}
 
-		/** @brief Whether a shadow light reaches the point unblocked (SE 41661, AE 42744: a pick from the light). */
-		bool LightReaches(RE::BSLight* a_light, RE::Actor* a_actor, const RE::NiPoint3* a_point)
-		{
-			using func_t = bool (*)(void*, RE::BSLight*, RE::Actor*, const RE::NiPoint3*);
-			static REL::Relocation<func_t> func{ REL::RelocationID(41661, 42744) };
-			static REL::Relocation<void**> context{ REL::RelocationID(518074, 404596) };
-			return func(*context, a_light, a_actor, a_point);
-		}
-
-		thread_local Membership t_membership;
 		thread_local RE::Actor* t_actor = nullptr;
-
-		/**
-		 * @brief The main thread may have removed a light meanwhile, and an AI job must not run its destructor, so last references go to the engine lane.
-		 */
-		struct MembershipScope
-		{
-			Membership& m = t_membership;
-			~MembershipScope()
-			{
-				for (auto* lights : { &m.active, &m.shadow }) {
-					for (auto& light : *lights)
-						Retire::Release(std::move(light));
-					lights->clear();
-				}
-			}
-		};
 
 		/** @brief CalculateLightValue's LOS location call (SE 38900, AE 39946), the one place the actor is in hand before the NPC sum. */
 		struct LosLocation
@@ -106,51 +29,6 @@ namespace Snapshot::StealthLights
 			{
 				t_actor = a_actor;
 				return func(a_actor, a_out, a_location);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		struct SkipEngineMaskPick
-		{
-			static bool thunk(void*, RE::BSLight*, RE::Actor*, const RE::NiPoint3*) { return true; }
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		/**
-		 * @brief ShadowSceneNode::GetLuminanceAtPoint (SE 99725, AE 106362) over CS's membership: active lights, the shadow lights that reach the player,
-		 * then the sun's ambient and diffuse terms.
-		 */
-		struct PlayerSum
-		{
-			static float thunk(RE::ShadowSceneNode* a_node, const RE::NiPoint3* a_point, std::int32_t* a_count, float* a_ambient, float* a_sun,
-				RE::NiLight* a_exclude, [[maybe_unused]] std::uint32_t a_engineMask)
-			{
-				MembershipScope scope;
-				auto& m = scope.m;
-				BuildMembership(a_node, m);
-				auto* player = RE::PlayerCharacter::GetSingleton();
-				std::uint32_t reaches = ~0u;
-				for (std::uint32_t i = 0; i < m.shadow.size() && i < kMaskBits; ++i)
-					if (!LightReaches(m.shadow[i].get(), player, a_point))
-						reaches &= ~(1u << i);
-				float sum = 0.0f;
-				for (const auto& light : m.active) {
-					sum += Luminance(light.get(), a_point, a_exclude);
-					*a_count += sum > 0.0f ? 1 : 0;
-				}
-				for (std::uint32_t i = 0; i < m.shadow.size() && i < kMaskBits; ++i) {
-					if (!((reaches >> i) & 1))
-						continue;
-					sum += Luminance(m.shadow[i].get(), a_point, a_exclude);
-					*a_count += sum > 0.0f ? 1 : 0;
-				}
-				*a_ambient = *a_sun = 0.0f;
-				if (const auto* sunLight = a_node->GetRuntimeData().sunLight; sunLight && sunLight->light) {
-					const auto& sun = sunLight->light->GetLightRuntimeData();
-					*a_ambient = (sun.ambient.red + sun.ambient.green + sun.ambient.blue) * kThird;
-					*a_sun = (sun.diffuse.red + sun.diffuse.green + sun.diffuse.blue) * sun.fade * kThird;
-				}
-				return sum;
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -198,39 +76,28 @@ namespace Snapshot::StealthLights
 				auto* geometry = process ? SkinGeometry(actor, process->lightingProperty.get()) : nullptr;
 				if (!node || !geometry)
 					return 0.0f;
-				MembershipScope scope;
-				BuildMembership(node, scope.m);
+				auto& data = node->GetRuntimeData();
 				float sum = 0.0f;
-				for (const auto& light : scope.m.active)
-					if (Reaches(light.get(), geometry->worldBound))
+				RE::BSSpinLockGuard guard(data.lightQueueLock);
+				for (const auto& light : data.activeLights)
+					if (light && Reaches(light.get(), geometry->worldBound))
 						sum += Luminance(light.get(), a_point, a_exclude);
 				return sum;
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-
-		/** @brief A call CS's thunk replaces, whether the engine's a_target or another plugin's hook (logged once). */
-		void RequireReplacedCall(const char* a_what, std::uintptr_t a_site, std::uintptr_t a_target)
-		{
-			RenderGraph::Engine::CodeCheck::RequireSkippingCall("stealth lights", a_what, a_site, a_target, "while CS draws the game", "does not run there");
-		}
 	}
 
 	void InstallHooks()
 	{
 		const auto calculate = REL::RelocationID(38900, 39946).address();
 		const auto los = calculate + 0x123;
-		const auto maskPick = calculate + REL::Relocate(0x161, 0x16B);
-		const auto player = calculate + REL::Relocate(0x1C9, 0x1D3);
 		const auto npc = calculate + REL::Relocate(0x247, 0x25C);
 		RenderGraph::Engine::CodeCheck::RequireChainedCall("stealth lights", "CalculateLightValue's LOS location call", los, REL::RelocationID(36755, 37771).address());
-		RequireReplacedCall("CalculateLightValue's shadow light pick", maskPick, REL::RelocationID(41661, 42744).address());
-		RequireReplacedCall("CalculateLightValue's player light sum", player, REL::RelocationID(99725, 106362).address());
-		RequireReplacedCall("CalculateLightValue's NPC light sum", npc, REL::RelocationID(100989, 107776).address());
+		RenderGraph::Engine::CodeCheck::RequireSkippingCall("stealth lights", "CalculateLightValue's NPC light sum", npc, REL::RelocationID(100989, 107776).address(),
+			"while CS draws the game", "does not run there");
 		stl::write_thunk_call<LosLocation>(los);
-		stl::write_thunk_call<SkipEngineMaskPick>(maskPick);
-		stl::write_thunk_call<PlayerSum>(player);
 		stl::write_thunk_call<NpcSum>(npc);
-		logger::info("[Snapshot] stealth light level: the player's and NPCs' light sums use CS's light membership");
+		logger::info("[Snapshot] stealth light level: NPCs' light sums walk the world's active lights");
 	}
 }

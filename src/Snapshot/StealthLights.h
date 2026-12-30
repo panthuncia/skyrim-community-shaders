@@ -1,9 +1,9 @@
 #pragma once
 
 /**
- * @brief The stealth light level's lights, on the game thread. AIProcess::CalculateLightValue (SE 38900, AE 39946) sums light lists that the engine's
- * render half maintains, so CS rebuilds them at the call: for the player the world ShadowSceneNode's active lists with the add and remove queues applied,
- * for an NPC the lights whose radius reaches its skin.
+ * @brief The stealth light level of NPCs, on the game thread and its jobs. AIProcess::CalculateLightValue (SE 38900, AE 39946) sums the light list of the
+ * NPC's skin, which the engine fills only for geometry its own render half accumulated. So CS sums the world's active lights whose radius reaches the skin.
+ * The player's sum is the engine's own: it walks the world ShadowSceneNode's lists, which ProcessQueuedLights keeps current in each world update.
  */
 namespace Snapshot::StealthLights
 {
