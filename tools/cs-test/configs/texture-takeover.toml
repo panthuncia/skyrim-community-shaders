@@ -54,6 +54,10 @@ world-ready  pin SkyrimClear 13
 +1           plugin-texture view=textures/cstest/streamed.dds
 +90          plugin-texture check=streamed
 +1           shot view-streamed
+# A streamed texture only has a view of all its mips, so a plugin that asks for some gets that.
++1           plugin-texture view=textures/cstest/streamed.dds,2
++90          plugin-texture check=streamed
++1           shot view-streamed-mips
 # From the second mip on: the first is magenta.
 +1           plugin-texture view=textures/cstest/mips.dds,1
 +90          plugin-texture check=whole
@@ -72,6 +76,6 @@ timeout_s = 300
 
 [expect]
 reach = "world-ready"
-shots = ["made-plain", "made-bgrx", "made-bgra4", "made-rgbg", "made-grgb", "made-array", "made-array-again", "made-after-no-memory", "file-array", "file-rgbg", "file-grgb", "view-streamed", "view-mips", "file-oddsides"]
+shots = ["made-plain", "made-bgrx", "made-bgra4", "made-rgbg", "made-grgb", "made-array", "made-array-again", "made-after-no-memory", "file-array", "file-rgbg", "file-grgb", "view-streamed", "view-streamed-mips", "view-mips", "file-oddsides"]
 log = ["could not be copied for lack of memory"]
 no_log = ["[DCLF] FAILURE", "plugin-texture: there is no texture", "could not be had", "on 0 hair shapes"]
