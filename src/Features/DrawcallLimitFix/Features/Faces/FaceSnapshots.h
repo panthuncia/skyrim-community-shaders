@@ -25,7 +25,7 @@ namespace DCLF::Features::Faces
 	 * the morph stage does not run while a load's hold pauses the game, and never queues some heads.
 	 *
 	 * A record holds the dynamic shapes directly under one node (its head). It is triple-buffered, so neither side waits and all shapes of a
-	 * head come from one morph run. A retired one is freed only after a later morph stage completes, because no job outlives a stage join.
+	 * head come from one morph run. A writer finds it in the newest published map, which keeps it for as long as the writer reads.
 	 */
 	class FaceSnapshots
 	{
@@ -36,7 +36,7 @@ namespace DCLF::Features::Faces
 
 		/** @brief Main thread only. */
 		void Install();
-		/** @brief Both hooks or neither: the stage join frees retired snapshots' engine references. */
+		/** @brief Both hooks or neither: each takes shapes the other does not. */
 		static void Preflight();
 
 		/** @brief After another plugin reported that it rewrote a_shape's positions outside the head's morph job. Any thread. */
@@ -71,7 +71,7 @@ namespace DCLF::Features::Faces
 		void TakeReleased(std::vector<RE::NiRefObject*>& a_out);
 		/** @brief Like Shape but registers nothing. */
 		ShapeView View(const RE::BSGeometry* a_shape, const RE::NiNode* a_head);
-		/** @brief When the head's last face shape leaves the scene. */
+		/** @brief When the head's last face shape leaves the scene. The next walk frees the record. */
 		void Release(const RE::NiNode* a_head);
 		~FaceSnapshots();
 
