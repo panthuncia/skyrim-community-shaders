@@ -20,6 +20,7 @@
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/EngineReads.h"
+#include "Utils/EngineCalls.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -120,10 +121,11 @@ namespace DCLF::Features::Shadows::Native
 			static const auto target = [] {
 				const std::uintptr_t offset = REL::Module::IsAE() ? 0x15A : 0x4B;
 				const auto site = REL::RelocationID(100414, 107132).address() + offset;
-				if (*reinterpret_cast<const std::uint8_t*>(site) != 0xE8)
+				const auto called = Util::EngineCallTarget(site);
+				if (!called)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("no call at {} +0x{:X}, where the shadow selection calls through",
 																   REL::Module::IsAE() ? 107132 : 100414, offset));
-				return reinterpret_cast<void (*)(RE::ShadowSceneNode*, void*)>(site + 5 + *reinterpret_cast<const std::int32_t*>(site + 1));
+				return reinterpret_cast<void (*)(RE::ShadowSceneNode*, void*)>(called);
 			}();
 			target(SceneNode(), SceneRenderer::Engine::Global<void**>(SceneRenderer::Engine::Address::kListProcesses)[0]);
 		}

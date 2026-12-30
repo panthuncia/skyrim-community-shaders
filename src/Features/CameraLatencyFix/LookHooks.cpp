@@ -17,14 +17,6 @@ namespace CameraLatency::LookHooks
 		// The most branches into other modules listed for one function.
 		constexpr std::size_t kMaxBranchesListed = 8;
 
-		/** @brief A vtable's entries are code; the next vtable's RTTI pointer is not. */
-		bool IsCode(std::uintptr_t a_address)
-		{
-			MEMORY_BASIC_INFORMATION info{};
-			return a_address && VirtualQuery(reinterpret_cast<LPCVOID>(a_address), &info, sizeof(info)) && info.State == MEM_COMMIT &&
-			       (info.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
-		}
-
 		std::string Where(std::uintptr_t a_address)
 		{
 			const auto to = CC::FollowJumps(a_address);
@@ -54,7 +46,7 @@ namespace CameraLatency::LookHooks
 				if (op != 0xE8 && op != 0xE9)
 					continue;
 				const auto target = CC::BranchTarget(at);
-				if (CC::InGameCode(target) || !IsCode(target))
+				if (CC::InGameCode(target) || !CC::IsExecutable(target))
 					continue;
 				const auto module = CC::ModuleAt(CC::FollowJumps(target));
 				if (!module || reinterpret_cast<std::uintptr_t>(module) == REL::Module::get().base())
@@ -84,10 +76,8 @@ namespace CameraLatency::LookHooks
 
 	bool IsEngineBranch(std::string_view a_name, std::uintptr_t a_site, std::uint8_t a_opcode)
 	{
-		const auto found = *reinterpret_cast<const std::uint8_t*>(a_site);
-		if (found != a_opcode) {
-			logger::warn("[CameraLatencyFix] {} at {:#x} is not the engine's code (byte {:#04x}, not {:#04x}): another plugin patched it", a_name,
-				CC::Offset(a_site), found, a_opcode);
+		if (const auto problem = CC::BranchProblem(a_site, a_opcode); !problem.empty()) {
+			logger::warn("[CameraLatencyFix] {} {}", a_name, problem);
 			return false;
 		}
 		const auto target = CC::BranchTarget(a_site);
@@ -163,7 +153,8 @@ namespace CameraLatency::LookHooks
 				continue;
 			for (std::size_t i = 0; i < table.cap; ++i) {
 				const auto entry = reinterpret_cast<const std::uintptr_t*>(vtable)[i];
-				if (!IsCode(entry))
+				// A vtable's entries are code; the next vtable's RTTI pointer is not.
+				if (!CC::IsExecutable(entry))
 					break;
 				if (!CC::InGameCode(entry)) {
 					// CS's own slots are listed above.
