@@ -364,7 +364,7 @@ namespace TextureStreaming
 				a_texture.failure = std::move(a_why);
 				NoteStep(a_texture, BuildStep::Failed, a_top);
 			}
-			// Opens the gate: the objects read zero rather than wait. The tick asks for it again.
+			// Opens the gate: who asks now is told that the load failed. The tick asks for it again.
 			a_texture.baseReady.store(true, std::memory_order_release);
 		}
 
@@ -519,13 +519,35 @@ namespace TextureStreaming
 			}
 		}
 
+		/**
+		 * @brief Runs a_build under the texture's build lock. If that gives up a file nothing was loaded of, the listener hears it after the lock,
+		 * since no window will come to tell who waits.
+		 */
+		template <class Step>
+		void UnderBuildLock(Texture& a_texture, Step&& a_build)
+		{
+			const ID3D11ShaderResourceView* shell = nullptr;
+			{
+				std::scoped_lock build(a_texture.buildMutex);
+				const bool hadGivenUp = a_texture.GaveUp();
+				a_build();
+				if (hadGivenUp || !a_texture.GaveUp() || a_texture.residentTop.load(std::memory_order_acquire) != Policy::kNoWindow)
+					return;
+				std::scoped_lock state(a_texture.stateMutex);
+				shell = a_texture.shell;
+			}
+			if (shell)
+				NotifyWindow(shell);
+		}
+
 		void Build(Texture& a_texture, std::uint32_t a_top)
 		{
-			std::scoped_lock build(a_texture.buildMutex);
-			WindowRead read;
-			FailOnThrow(a_texture, read, [&] {
-				if (ReadWindow(a_texture, a_top, read))
-					CreateOnD3D11(a_texture, read);
+			UnderBuildLock(a_texture, [&] {
+				WindowRead read;
+				FailOnThrow(a_texture, read, [&] {
+					if (ReadWindow(a_texture, a_top, read))
+						CreateOnD3D11(a_texture, read);
+				});
 			});
 		}
 
@@ -573,12 +595,13 @@ namespace TextureStreaming
 				Build(*a_texture, a_top);
 				return nullptr;
 			}
-			std::scoped_lock build(a_texture->buildMutex);
-			WindowRead read;
 			std::shared_ptr<PendingWindow> pending;
-			FailOnThrow(*a_texture, read, [&] {
-				if (ReadWindow(*a_texture, a_top, read))
-					pending = QueueWindow(a_texture, read);
+			UnderBuildLock(*a_texture, [&] {
+				WindowRead read;
+				FailOnThrow(*a_texture, read, [&] {
+					if (ReadWindow(*a_texture, a_top, read))
+						pending = QueueWindow(a_texture, read);
+				});
 			});
 			return pending;
 		}

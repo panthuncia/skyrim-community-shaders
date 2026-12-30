@@ -217,7 +217,7 @@ namespace RenderGraph::Engine::ImageSpace
 				auto resolved = textures.ResolveBinding(target < 0 ? view : nullptr, kImageSpaceTag);
 				if (resolved.State().answer == Util::Answer::Never) {
 					static Util::ReasonLog s_unread("[ORG] ImageSpace: a loaded-texture step reads the null texture", spdlog::level::warn);
-					s_unread.Report("a texture was rejected", ::DCLF::GpuTextures::DescribeFailure(view, slot, resolved.State()));
+					s_unread.Report("a texture could not be taken over", ::DCLF::GpuTextures::DescribeFailure(view, slot, resolved.State()));
 				}
 				::DCLF::GpuTextures::Binding binding;
 				const auto outcome = textures.OrNull(std::move(resolved)).Take(binding);

@@ -82,6 +82,7 @@ namespace DCLF::Reports
 		if (draws.rowTableConflicts)
 			logger::warn("[DCLF] main rows: {} (material, pipeline) pairs met a pipeline whose constant tables differ from their material row's; those draws {}",
 				draws.rowTableConflicts, LeftOutPhrase(true));
+		logger::info("[DCLF] {}", GpuTextures::Get().DescribeFailures());
 		auto& timing = FrameDriver::Get().ReportCounters().timing;
 		if (!FullStatistics()) {
 			timing = {};
@@ -142,10 +143,10 @@ namespace DCLF::Reports
 		if (!missing.empty())
 			skipped += " (missing" + missing + ")";
 		const auto& textures = GpuTextures::Get().GetStats();
-		logger::info("[DCLF] indirect draws (last frame): {} candidates built from {} material rows, skipped:{}; {:.1f} MB written by the build (the delta: the payload parts' versions), {:.3f} ms CPU; {} epochs, {} not ready; textures {} live in {} registry slots, {} cleanup pending, rejected {}/{}/{}, {} samplers; imports: {} made off the render thread; requests (the scene work's): {} answered, {} not answered yet",
+		logger::info("[DCLF] indirect draws (last frame): {} candidates built from {} material rows, skipped:{}; {:.1f} MB written by the build (the delta: the payload parts' versions), {:.3f} ms CPU; {} epochs, {} not ready; textures {} live in {} registry slots, {} cleanup pending, {} samplers; imports: {} made off the render thread; requests (the scene work's): {} answered, {} not answered yet",
 			draws.drawn, draws.records, skipped, draws.uploadBytes / 1048576.0,
 			draws.cpuMs, draws.epochs, draws.notReady, textures.cached, textures.registrySlots, textures.cleanupPending,
-			textures.rejected[1], textures.rejected[2], textures.rejected[3], textures.samplers, textures.importedAsync,
+			textures.samplers, textures.importedAsync,
 			textures.requestsAnswered, textures.requestsPending);
 		if (auto times = GpuTextures::Get().TakeImportTimes(); times.queuedMax > 0 || times.answerMax > 0) {
 			std::string slow;

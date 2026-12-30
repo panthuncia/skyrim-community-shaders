@@ -27,7 +27,7 @@ namespace SceneRenderer::Scene
 			ankerl::unordered_dense::set<const void*> asked;
 			std::vector<std::shared_ptr<const void>> held;
 			std::uint64_t cookie = 1;
-			std::uint64_t requested = 0, imported = 0, rejected = 0;
+			std::uint64_t requested = 0, imported = 0, givenUp = 0;
 		};
 		LoadPrewarm loadPrewarm;
 	};

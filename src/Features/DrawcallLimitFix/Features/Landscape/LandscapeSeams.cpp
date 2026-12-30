@@ -156,7 +156,8 @@ namespace DCLF::Features::Landscape
 				if (it == state.views.end())
 					return;
 				it->second.asked = false;
-				it->second.refused = !a_reply.binding.owner;
+				// Superseded: it loaded meanwhile, and the capture asks again.
+				it->second.refused = a_reply.answer == Util::Answer::Never && !GpuTextures::Superseded(a_reply.binding.owner.get());
 				if (it->second.refused)
 					return;
 				a_answered.push_back(a_reply.view);

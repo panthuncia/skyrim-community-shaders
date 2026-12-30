@@ -41,7 +41,19 @@ pins their texture at full size: tree LOD, landscape seams, frame textures.
 (`TextureStreaming::FileTexel`), and the grass row carries it.
 
 **A window that failed to load** leaves what was there. The worker asks again, for a missing base after about a second and for an upgrade after ten,
-until 8 tries in a row have failed (`TextureStreaming::TriesAgain`). Meanwhile a texture without a base reads zero.
+until 8 tries in a row have failed (`TextureStreaming::TriesAgain`). A file that is given up is still tried now and then.
+
+**A texture the game loaded but we could not take over** is a failure, never a normal state. `GpuTextures` logs each one with its path, its reason and
+`FAILURE`, once when it fails and once when it is given up, and says when a later try works. The regular report and a diagnostic capture hold the
+session's totals. What happens to its objects depends on whether the import can still work (`FailedImportAnswer`):
+
+- **It is tried again:** the request stays unanswered, so the objects stay out of the scene. This holds for a file that is still tried, and for an
+  import that found no descriptor or memory, which is tried again when another import lets go of its own.
+- **It is given up:** a broken file, a format or view we can't read, another plugin's texture that can't be copied. The slot reads the empty texture
+  (zero, flat or cube), as the engine reads a file it can't load, and the objects are drawn. The slot still owns the failed import. When the file
+  loads after all, that import is superseded, and the slot asks again as for a new window.
+
+A file that doesn't exist is no failure here: the engine puts its default texture in the material.
 
 ## What decides the size
 

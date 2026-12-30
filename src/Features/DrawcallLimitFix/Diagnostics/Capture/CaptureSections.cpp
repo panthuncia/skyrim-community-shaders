@@ -7,6 +7,7 @@
 #include "Diagnostics/Sections/Anchor.h"
 #include "Diagnostics/Sections/IntelPanel.h"
 #include "Diagnostics/Sections/Sections.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/CullHistory.h"
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshCapture.h"
@@ -159,6 +160,7 @@ namespace DCLF::CaptureSections
 			std::string text = fmt::format("DCLF capture {} snapshot, frame {}\n", a_label, Scene::FrameView::Get().SceneStep());
 			const auto section = [&](std::string_view a_name, const std::vector<std::string>& a_lines) { text += fmt::format("\n[{}]\n", a_name) + JoinLines(a_lines); };
 			section("integrations", Integrations::StatusLines());
+			section("textures", { GpuTextures::Get().DescribeFailures() });
 			if (!Installed())
 				return text + "\nDCLF is not installed: no frame state.\n";
 			section("this frame", Reports::FrameSummary());

@@ -764,7 +764,7 @@ namespace SceneRenderer
 		void RetireMaterialBinding(std::uint32_t a_slot);
 		void ResetMaterialBindings();
 		void UpdateSharedBindings();
-		void FollowRelocatedSharedTextures(const RelocatedTextures& a_relocated);
+		void FollowRelocatedSharedTextures();
 		std::uint32_t DrainSharedReplies();
 		/** @brief The null and sampler bindings. Both binding updates call it after their answers. */
 		void TakeFixedBindings();

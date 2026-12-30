@@ -132,7 +132,10 @@ namespace TextureStreaming
 	/** @brief Once, on the main thread at plugin load. */
 	void SetScheduler(Scheduler a_scheduler);
 
-	/** @brief A shell's window changed, or came after a failed load. a_shell is an identity. On the building thread, outside every lock here. */
+	/**
+	 * @brief A shell's window changed or came after a failed load, or a shell without one was given up (TriesAgain). a_shell is an identity. On the
+	 * building thread, outside every lock here.
+	 */
 	void SetWindowListener(std::function<void(const ID3D11ShaderResourceView* a_shell)> a_listener);
 
 	/** @brief What is on screen is the last to lose detail when VRAM is short. */

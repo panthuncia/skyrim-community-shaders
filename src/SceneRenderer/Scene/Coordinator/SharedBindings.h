@@ -47,10 +47,10 @@ namespace SceneRenderer
 		struct Mask
 		{
 			bool wanted = false;   // the technique binds one
-			bool settled = false;  // answered, or binds none. A rejected engine target is not retried
+			bool settled = false;  // answered, or binds none. An engine target that is given up is not asked for again
 			bool listed = false;   // on `dirty`
 		};
-		/** @brief An answer stands until the view's import is superseded or a rejected texture loads after all. */
+		/** @brief An answer stands until the view's import is superseded, also that of a given up texture which loads after all. */
 		struct ShadowTexture
 		{
 			bool pending = true;
@@ -59,7 +59,7 @@ namespace SceneRenderer
 		{
 			std::array<std::uint64_t, kKinds> requested{};  // by the first kind that asked
 			std::array<std::uint64_t, kKinds> answered{};   // drained, by every kind that waited on the view
-			std::array<std::uint64_t, kKinds> rejected{};
+			std::array<std::uint64_t, kKinds> givenUp{};
 			std::array<std::uint64_t, kKinds> cached{};  // served from a kept answer
 			std::uint64_t stale = 0;                     // answers to a request made before a reset
 			std::uint64_t shadowAdded = 0, shadowRemoved = 0;
@@ -95,7 +95,7 @@ namespace SceneRenderer
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, std::uint32_t> inFlight;
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, Cached> cache;
 		std::size_t cacheSweep = 0;
-		// Rejections included.
+		// Given up textures included.
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, DCLF::GpuTextures::Binding> arrived;
 		std::uint64_t cookie = 1;                                      // of the requests since the last reset
 		DCLF::GpuTextures::Replies replies{ &WakeSceneTextureReply };  // an answer wakes the scene pump
