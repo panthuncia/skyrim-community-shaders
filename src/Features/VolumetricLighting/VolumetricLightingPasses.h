@@ -9,10 +9,9 @@
 #include <string_view>
 
 /**
-* @brief The engine's volumetric lighting (VL), which CS runs in its place, also with the feature off: CS captures the game data,
-* computes the generate's constants (RenderNative) and runs the passes at the VolumetricLighting anchor (ApplyNative). The density
-* volume and the client follow the settings and the inputs of the last VL render through the frame revisions. Render thread
-* throughout.
+* @brief The engine's volumetric lighting (VL), which CS runs in its place, also with the feature off: CS captures the game data and
+* runs the passes at the VolumetricLighting anchor. The density volume follows the settings through the frame revisions. Render
+* thread throughout.
 */
 class VolumetricLightingPasses : public RenderGraph::Port<VolumetricLightingPasses>
 {
@@ -28,8 +27,7 @@ public:
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::VolumetricLightingRender;
-		bool enabled = false;  // gVolumetricLightingEnabled: Main::Draw renders VL and RenderPostProcess applies it
-		bool active = false;   // the VL render's test: the apply and the blur are on this update
+		bool renders = false;  // VL is on, and so are its apply and blur on this update
 		// The VL descriptor's first twelve floats, which are the weather's render data as last copied.
 		std::array<float, 12> descriptor{};
 		std::array<float, 3> sunDirection{};  // the sun shadow light's direction, normalised (zero when too short)
@@ -46,23 +44,17 @@ public:
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Whether this frame has VL (RenderPostProcess's test). */
-	static bool NativeActive();
-
 	/** @brief The VL colour (SE 100300, AE 107017), in Linear Lighting's working space while it is on. */
 	static std::array<float, 3> NativeColour();
 
-	/** @brief After ApplyNative: whether the targets hold a result, this frame's or, when its run was skipped, the last one. */
-	static bool NativeDrawn();
+	struct Result
+	{
+		bool drawn = false;        // the targets hold a result: this frame's or, when its run was skipped, the last one
+		std::uint32_t parity = 0;  // which target the composite reads
+	};
 
-	/** @brief After ApplyNative: which VL target the composite reads (0 or 1). */
-	static std::uint32_t NativeParity();
-
-	/** @brief This frame's constants and output target. Where Main::Draw rendered VL, before RenderPostProcess's reads. */
-	void RenderNative();
-
-	/** @brief The frame's run, in RenderPostProcess's order. */
-	void ApplyNative();
+	/** @brief The frame's run, before the composite. Called every world frame: one with VL off forgets the last result. */
+	Result Run();
 
 	~VolumetricLightingPasses();
 

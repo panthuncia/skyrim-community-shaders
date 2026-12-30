@@ -102,11 +102,11 @@ namespace RenderGraph::Engine::ImageSpace
 		struct ImageSpaceFrame : GameInputs
 		{
 			bool readB = false;
-			bool volumetric = false;          // B: VL is on and its effect is active
+			bool volumetric = false;          // VL's targets hold a result to composite
 			std::array<float, 3> vlColour{};  // B
 			// B.
 			std::uint8_t slots = 0;               // the game's, and refraction, which turns on mid-frame
-			std::uint32_t vlParity = 0;           // VL Render bumps the counter during the frame
+			std::uint32_t vlParity = 0;           // which of them
 			float cameraNear = 0, cameraFar = 0;  // the world camera, current at the end of frame
 			std::array<float, 2> jitter{};        // CS's (PostChain::UpdateJitter)
 			float dofNear = 0, dofFar = 0;        // the depth of field's camera (+0x14C, +0x150)

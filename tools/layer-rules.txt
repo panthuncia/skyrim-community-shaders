@@ -112,7 +112,6 @@ except EnginePorts/ImageSpace/Core.cpp -> Features/HDRDisplay.h
 except EnginePorts/ImageSpace/Core.cpp -> Features/IBL/IBLPasses.h
 except EnginePorts/ImageSpace/Core.cpp -> Features/PhysicalSky/PhysicalSkyPasses.h
 except EnginePorts/ImageSpace/ImageSpace.cpp -> Features/ViewAtmosphere.h
-except EnginePorts/ImageSpace/ImageSpace.cpp -> Features/VolumetricLighting/VolumetricLightingPasses.h
 except EnginePorts/ImageSpace/NativePost.cpp -> Features/HDRDisplay.h
 except EnginePorts/ImageSpace/NativePost.cpp -> Features/PostProcessing.h
 except EnginePorts/ImageSpace/NativePost.cpp -> Features/ScreenshotFeature.h
