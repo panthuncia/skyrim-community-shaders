@@ -552,7 +552,8 @@ namespace SceneRenderer::LoadHold
 			Testing::Holds::Set("dclf:load-hold-world", true);
 			logger::info("[DCLF] load hold: the world's first frame under the kept loading menu, {:.0f} ms after the load's end", MillisecondsSince(newest.since));
 		}
-		if (const Now now = Current(); now.state == HoldState::Holding && CoversWaitingMenu(now))
+		// A re-entry settles while a menu is open, so the tutorial box that opens over the map does not end the map's hold.
+		if (const Now now = Current(); now.state == HoldState::Holding && !newest.reentry && CoversWaitingMenu(now))
 			coversMenu.store(now.serial, std::memory_order_release);
 	}
 

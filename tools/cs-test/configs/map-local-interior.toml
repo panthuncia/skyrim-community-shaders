@@ -23,3 +23,5 @@ timeout_s = 420
 [expect]
 reach = "world-ready"
 shots = ["localmap", "localmap-again"]
+# The tutorial box must not end the map's hold: the background behind the map would be drawn too early.
+no_log = ["a menu under it waits for the player"]
