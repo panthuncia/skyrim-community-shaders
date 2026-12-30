@@ -156,7 +156,6 @@ namespace SceneRenderer::Scene
 				}
 				setSnapshotDirty = owns || setSnapshotDirty;
 			}
-			++setStats.leftAfterCommit;
 			QueueSet(a_slot);
 			if (a_slot < tables.objects.size())
 				MarkSetApply(a_slot);
@@ -293,9 +292,10 @@ namespace SceneRenderer::Scene
 			return d;
 		}
 		auto waiting = [&](WaitReason a_why) {
+			if (!d.wait)
+				d.why = a_why;
 			d.wait = true;
-			if (d.whyCount < d.whys.size())
-				d.whys[d.whyCount++] = a_why;
+			d.cause |= WaitCauseOf(a_why);
 		};
 		// Shadow and occlusion phases draw from the record alone.
 		if (phases & kSetMain) {
@@ -338,11 +338,8 @@ namespace SceneRenderer::Scene
 				phases &= ~phase;
 			}
 		}
-		if (phases == participation) {
+		if (phases == participation)
 			d.phases = phases;
-			return d;
-		}
-		d.partial = phases != 0;
 		return d;
 	}
 
@@ -364,7 +361,6 @@ namespace SceneRenderer::Scene
 		const std::uint32_t drawn = a_commit.drawn;
 		const bool everything = drawn != setPhaseMask || !setCursor.Continues(tables.changeLog, tablesGeneration) || setPhases.size() > objects;
 		if (everything) {
-			++setStats.resyncs;
 			// A load that never finishes can resync hundreds of times a scene frame.
 			constexpr std::uint32_t kLinesPerWindow = 8;
 			constexpr std::uint32_t kWindowFrames = 600;
@@ -392,7 +388,6 @@ namespace SceneRenderer::Scene
 			setCursor.Restart(tablesGeneration);
 			setPhases.assign(objects, 0);
 			setGeometry.assign(objects, nullptr);
-			setLackingNext.assign(objects, 0);
 			setMemberSlot.clear();
 			for (std::uint32_t slot = 0; slot < objects; ++slot)
 				MarkSetApply(slot);
@@ -408,7 +403,6 @@ namespace SceneRenderer::Scene
 		} else {
 			setPhases.resize(objects, 0);
 			setGeometry.resize(objects, nullptr);
-			setLackingNext.resize(objects, 0);
 			constexpr std::uint32_t kSetCauses = kChangeBindings | kChangeMembership | kChangeGeometry | kChangeShadow | kChangeSkin;
 			for (const auto& change : setCursor.Unread(tables.changeLog))
 				if (change.causes & kSetCauses)
@@ -433,12 +427,9 @@ namespace SceneRenderer::Scene
 			moved |= kWaitOther;
 		}
 		if (moved) {
-			++setStats.readinessEvents;
 			for (const std::uint32_t slot : setWaiting)
-				if (slot < setWaitCause.size() && (setWaitCause[slot] & (moved | kWaitOther))) {
+				if (slot < setWaitCause.size() && (setWaitCause[slot] & (moved | kWaitOther)))
 					QueueSet(slot);
-					++setStats.waitingRequeued;
-				}
 			for (const auto& [slot, staged] : stagedBindings)
 				bindRetry.push_back(slot);
 		}
@@ -448,10 +439,8 @@ namespace SceneRenderer::Scene
 			const std::size_t objects = std::min(setPhasesNext.size(), tables.objects.size());
 			for (std::uint32_t slot = 0; slot < objects; ++slot) {
 				const std::uint8_t phases = setPhasesNext[slot];
-				if (((phases & kSetMain) && !draws.FitsScene(tables, slot, false)) || ((phases & ~kSetMain) && !draws.FitsScene(tables, slot, true))) {
+				if (((phases & kSetMain) && !draws.FitsScene(tables, slot, false)) || ((phases & ~kSetMain) && !draws.FitsScene(tables, slot, true)))
 					QueueSet(slot);
-					++setStats.fitRequeued;
-				}
 			}
 		}
 	}
@@ -470,24 +459,14 @@ namespace SceneRenderer::Scene
 		}
 	}
 
-	std::uint8_t Coordinator::CommitDecideSlot(std::uint32_t a_slot, const SetCommit& a_commit, bool& a_wait, bool* a_partial)
+	std::uint8_t Coordinator::CommitDecideSlot(std::uint32_t a_slot, const SetCommit& a_commit, bool& a_wait)
 	{
-		if (a_slot < setWaitCause.size())
-			setWaitCause[a_slot] = 0;
 		const SlotDecision decision = DecideSlot(a_slot, a_commit.live, a_commit.drawn);
 		a_wait = decision.wait;
-		if (a_partial && decision.partial)
-			*a_partial = true;
-		for (std::uint8_t w = 0; w < decision.whyCount; ++w) {
-			const WaitReason reason = decision.whys[w];
-			const auto why = static_cast<std::uint8_t>(reason);
-			if (!setWaitCause[a_slot])
-				setWaitWhy[a_slot] = why;
-			setWaitCause[a_slot] |= WaitCauseOf(reason);
-			++setStats.waitingBy[why];
-			if (setStats.firstWaiting.empty())
-				if (const auto* geometry = tables.objectGeometry[a_slot])
-					setStats.firstWaiting = fmt::format("'{}' (slot {}, {})", NameOf(geometry), a_slot, kSetWaits[why].name);
+		if (a_slot < setWaitCause.size()) {
+			setWaitCause[a_slot] = decision.cause;
+			if (decision.wait)
+				setWaitWhy[a_slot] = static_cast<std::uint8_t>(decision.why);
 		}
 		return decision.phases;
 	}
@@ -495,16 +474,8 @@ namespace SceneRenderer::Scene
 	void Coordinator::CommitApplySlot(std::uint32_t a_slot, std::uint8_t a_phases, bool a_wait, SetCommit& a_commit)
 	{
 		auto& setPhases = setPhasesNext;
-		const bool live = a_commit.live;
-		const std::uint32_t drawn = a_commit.drawn;
 		if (setApplyMark[a_slot])
 			MarkSetApply(a_slot);
-		const std::uint8_t lacking =
-			live ? static_cast<std::uint8_t>(SetParticipation(a_slot, drawn) & ~a_phases & Extensions::ResolvedViewBits().lackingMask) : 0;
-		if (lacking != setLackingNext[a_slot]) {
-			setLackingNext[a_slot] = lacking;
-			MarkSetApply(a_slot);
-		}
 		if (a_wait != (setWaitingMark[a_slot] != 0)) {
 			setWaitingMark[a_slot] = a_wait ? 1 : 0;
 			a_commit.waitingMoved = true;
@@ -513,24 +484,10 @@ namespace SceneRenderer::Scene
 		}
 		if (a_wait || a_commit.waitingMoved)
 			setPendingDirty = true;
-		const std::uint8_t before = setPhases[a_slot];
-		if (before == a_phases)
+		if (setPhases[a_slot] == a_phases)
 			return;
 		setPhases[a_slot] = a_phases;
 		MarkSetApply(a_slot);
-		if (!before || !a_phases)
-			++(a_phases ? setStats.joined : setStats.left);
-		if (before && !a_phases) {
-			const std::uint8_t participation = live ? SetParticipation(a_slot, drawn) : std::uint8_t{ 0 };
-			const LeaveCause cause = !live                                                   ? LeaveCause::NotBuilt :
-			                         !participation                                          ? LeaveCause::NoPhase :
-			                         ((participation & kSetMain) && !IsResidentSlot(a_slot)) ? LeaveCause::NotBound :
-			                         (a_slot < setWaitCause.size() && setWaitCause[a_slot])  ? LeaveCause::Waiting :
-			                                                                                   LeaveCause::Other;
-			++setStats.leftBy[static_cast<std::size_t>(cause)];
-			if (cause == LeaveCause::Waiting && a_slot < setWaitWhy.size())
-				++setStats.leftWaiting[(std::min<std::size_t>)(setWaitWhy[a_slot], setStats.leftWaiting.size() - 1)];
-		}
 		if (tables.IsLayer(a_slot))
 			return;
 		if (const auto* old = setGeometry[a_slot]; old && !a_phases) {
@@ -563,19 +520,12 @@ namespace SceneRenderer::Scene
 			// A layer drawn without its base, or a base without its layer, looks wrong.
 			const std::uint32_t partner = tables.IsLayer(slot) ? tables.layerBase[slot] : slot < tables.layerOf.size() ? tables.layerOf[slot] :
 			                                                                                                             kNoObjectSlot;
-			bool wait = false, partial = false;
-			std::uint8_t phases = CommitDecideSlot(slot, a_commit, wait, &partial);
-			if (setPartialMark.size() < objects)
-				setPartialMark.resize(objects, 0);
-			if ((setPartialMark[slot] != 0) != partial) {
-				setPartialMark[slot] = partial ? 1 : 0;
-				setPartialCount += partial ? 1u : std::uint32_t(-1);
-			}
+			bool wait = false;
+			std::uint8_t phases = CommitDecideSlot(slot, a_commit, wait);
 			if (partner != kNoObjectSlot && partner < objects) {
 				bool partnerWait = false;
 				std::uint8_t partnerPhases = CommitDecideSlot(partner, a_commit, partnerWait);
 				if (!(phases & kSetMain) != !(partnerPhases & kSetMain)) {
-					++setStats.waitingBy[static_cast<std::size_t>(WaitReason::LayerPartner)];
 					for (const std::uint32_t held : { slot, partner }) {
 						if (!setWaitCause[held])
 							setWaitWhy[held] = static_cast<std::uint8_t>(WaitReason::LayerPartner);
@@ -611,7 +561,6 @@ namespace SceneRenderer::Scene
 	void Coordinator::CommitSet()
 	{
 		DCLF_ZONE("CS.DCLF.Scene.CommitSet");
-		++setStats.commits;
 		SetCommit commit;
 		const std::size_t objects = tables.objects.size();
 		commit.objects = objects;
@@ -621,7 +570,6 @@ namespace SceneRenderer::Scene
 		commit.drawn = drawn;
 		setQueueMark.resize(objects, 0);
 		setWaitingMark.resize(objects, 0);
-		setLackingNext.resize(objects, 0);
 		setApplyMark.resize(objects, 0);
 		setWaitCause.resize(objects, 0);
 		setWaitWhy.resize(objects, 0);
@@ -645,7 +593,6 @@ namespace SceneRenderer::Scene
 		CommitQueuedSlots(commit);
 		if (gatesLive)
 			CommitComponentsSettle(commit);
-		setStats.evaluated += setQueue.size();
 		for (const std::uint32_t slot : setQueue)
 			if (slot < objects)
 				setQueueMark[slot] = 0;
@@ -655,9 +602,6 @@ namespace SceneRenderer::Scene
 			std::sort(setWaiting.begin(), setWaiting.end());
 			setWaiting.erase(std::unique(setWaiting.begin(), setWaiting.end()), setWaiting.end());
 		}
-		setStats.members += setMemberSlot.size();
-		setStats.partial += setPartialCount;
-		setStats.waiting += setWaiting.size();
 
 		setCommitCursor.Restart(tablesGeneration);
 		setCommitCursor.Advance(tables.changeLog);
@@ -669,17 +613,7 @@ namespace SceneRenderer::Scene
 		const std::size_t objects = tables.objects.size();
 		tables.setPhases.resize(objects, 0);
 		auto& applied = tables.setPhases;
-		const auto countLacking = [&](std::uint8_t a_was, std::uint8_t a_is) {
-			for (std::uint32_t v = 0; v < 3; ++v) {
-				const std::uint8_t bit = Extensions::ResolvedViewBits().lackingPhases[v];
-				setLackingCount[v] += ((a_is & bit) ? 1u : 0u) - ((a_was & bit) ? 1u : 0u);
-			}
-		};
-		for (std::size_t slot = objects; slot < setLacking.size(); ++slot)
-			countLacking(setLacking[slot], 0);
-		setLacking.resize(objects, 0);
 		setPhasesNext.resize(objects, 0);
-		setLackingNext.resize(objects, 0);
 		setPhasesApplied.resize(objects, 0);
 		setGeometryApplied.resize(objects, nullptr);
 		auto& joined = publicationJoined;
@@ -691,17 +625,12 @@ namespace SceneRenderer::Scene
 			// A slot freed or holding another geometry since the commit takes nothing.
 			const bool same = !(tables.objects[slot].flags & kObjectFree) && tables.objectGeometry[slot] == geometry;
 			const std::uint8_t phases = same ? setPhasesNext[slot] : std::uint8_t{ 0 };
-			const std::uint8_t lacking = same ? setLackingNext[slot] : std::uint8_t{ 0 };
 			const auto* wasClaimed = (setPhasesApplied[slot] & kSetMain) ? setGeometryApplied[slot] : nullptr;
 			setPhasesApplied[slot] = phases;
 			setGeometryApplied[slot] = phases && !tables.IsLayer(slot) ? geometry : nullptr;
 			const auto* claimed = (phases & kSetMain) ? setGeometryApplied[slot] : nullptr;
 			if (claimed && wasClaimed != claimed)
 				joined.push_back(claimed);
-			if (lacking != setLacking[slot]) {
-				countLacking(setLacking[slot], lacking);
-				setLacking[slot] = lacking;
-			}
 			if (applied[slot] == phases)
 				continue;
 			// The main builds' GPU input. The shadow builds read the phases.
@@ -829,7 +758,6 @@ namespace SceneRenderer::Scene
 		publication->tables = publishedTables;
 		publication->retirementHold = publishedRetirement;
 		publication->claims = publicationClaims ? publicationClaims : std::make_shared<const SetSnapshot>();
-		publication->lackingCount = setLackingCount;
 		// Read by a load's hold.
 		publication->built = sceneBuilt;
 		for (const std::uint32_t slot : setWaiting)

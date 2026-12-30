@@ -104,16 +104,6 @@ namespace SceneRenderer::Scene
 			InvalidateObjectIndices();
 		++walkSerial;
 		ComponentsWalkBegun();
-		stats.ineligible.fill(0);
-		stats.unstableCauses.fill(0);
-		stats.techniqueRejects.fill(0);
-		stats.notTriShapeByType.fill(0);
-		stats.materialsEvaluated = 0;
-		stats.derivedHits = 0;
-		stats.skinned = stats.boneRows = 0;
-		stats.projectedUV = stats.landBlend = 0;
-		stats.shadowCasters = 0;
-		stats.shadowRejects = {};
 	}
 
 	namespace
@@ -141,20 +131,17 @@ namespace SceneRenderer::Scene
 		}
 	}
 
-	void Coordinator::EvaluateWrite(RE::BSGeometry* geometry, const Tracked& a_tracked, EvalCounters& a_counters, EvalResult& a_out) const
+	void Coordinator::EvaluateWrite(RE::BSGeometry* geometry, const Tracked& a_tracked, EvalResult& a_out) const
 	{
 		// Pure, any thread under a ShardScope. Anything that touches a slot is MergeWrite's.
-		auto& c = a_counters;
 		auto& d = a_out.delta;
 		const auto& entry = a_tracked;
 		// Without a record yet it is written when its capture lands.
 		const auto leaf = mirror.Leaf(geometry);
 		a_out.leaf = leaf;
 		if (!leaf) {
-			++c.leafMissing;
 			a_out.write = EvalResult::Write::NoLeaf;
 			a_out.reason = Ineligible::NoRendererData;
-			++c.ineligible[static_cast<std::size_t>(a_out.reason)];
 			return;
 		}
 
@@ -174,9 +161,9 @@ namespace SceneRenderer::Scene
 		// A classification stands until an event writes the entry again.
 		const bool cached = !classifiedEveryFrame && entry.candidateFrame != 0;
 		if (cached) {
-			if (!FinishVerdict(entry, leaf, entry.candidateReason, c, a_out))
+			if (!FinishVerdict(entry, leaf, entry.candidateReason, a_out))
 				return;
-		} else if (!EvaluateStaticVerdict(entry, leaf, c, a_out)) {
+		} else if (!EvaluateStaticVerdict(entry, leaf, a_out)) {
 			return;
 		}
 
@@ -184,19 +171,12 @@ namespace SceneRenderer::Scene
 		a_out.entryTaken = entryTaken;
 		EvaluateRecordInputs(geometry, leaf, a_out);
 		a_out.mapHidden = UnderMapNode(entry);
-		const bool rootAdmitted = RootAdmitted(entry, leaf.Type());
-		if (rootAdmitted && a_out.reason == Ineligible::None)
-			++c.rootAdmitted;
-		EvaluateShadowInputs(leaf, rootAdmitted, a_out);
+		EvaluateShadowInputs(leaf, RootAdmitted(entry, leaf.Type()), a_out);
 	}
 
-	bool Coordinator::FinishVerdict(const Tracked& entry, const SceneCapture::LeafView& leaf, Ineligible reason, EvalCounters& a_counters, EvalResult& a_out) const
+	bool Coordinator::FinishVerdict(const Tracked& entry, const SceneCapture::LeafView& leaf, Ineligible reason, EvalResult& a_out) const
 	{
-		auto& c = a_counters;
-		++c.ineligible[static_cast<std::size_t>(reason)];
 		a_out.reason = reason;
-		if (reason == Ineligible::NotTriShape)
-			++c.notTriShapeByType[leaf.geometry->type & 15];
 		a_out.focusOnly = HiddenFocusCaster(entry, reason, leaf);
 		// A caster only the shadow epochs draw (kObjectShadowOnly).
 		a_out.shadowOnly = reason != Ineligible::None && !RootAdmitted(entry, leaf.Type()) &&
@@ -208,20 +188,16 @@ namespace SceneRenderer::Scene
 		return true;
 	}
 
-	bool Coordinator::EvaluateStaticVerdict(const Tracked& entry, const SceneCapture::LeafView& leaf,
-		EvalCounters& a_counters, EvalResult& a_out) const
+	bool Coordinator::EvaluateStaticVerdict(const Tracked& entry, const SceneCapture::LeafView& leaf, EvalResult& a_out) const
 	{
 		auto& d = a_out.delta;
-		LightingDescriptors descriptors;
-		Ineligible reason = Eligibility::Static(leaf, &descriptors, nullptr, RootAdmitted(entry, leaf.Type()));
+		Ineligible reason = Eligibility::Static(leaf, nullptr, nullptr, RootAdmitted(entry, leaf.Type()));
 		if (reason == Ineligible::None)
 			reason = ClassifyFrame(entry);
 		d.candidateSet = true;
 		d.candidateFrame = PassStamp();
 		d.candidateReason = reason;
-		if (reason == Ineligible::Technique)
-			++a_counters.techniqueRejects[descriptors.rejectedTechnique & 63];
-		return FinishVerdict(entry, leaf, reason, a_counters, a_out);
+		return FinishVerdict(entry, leaf, reason, a_out);
 	}
 
 	namespace
@@ -332,8 +308,6 @@ namespace SceneRenderer::Scene
 		}
 		// A rewritten member keeps its binding if it stays eligible in the same slot.
 		const bool wasMember = a_tracked.slot != kNoObjectSlot && IsResidentSlot(a_tracked.slot);
-		if (wasMember)
-			++residentStats.rewritten;
 		if (d.entryClassSet) {
 			a_tracked.entryClassResolved = true;
 			a_tracked.entryClass = d.entryClass;
@@ -409,8 +383,6 @@ namespace SceneRenderer::Scene
 		assert(!r.lodChain || shapeRanges);
 		const std::uint32_t geometrySlot = r.lodChain ? ResolveEntryRangeSlots(g, *shapeRanges) : ResolveGeometrySlot(g);
 		if (geometrySlot == Tables::kSlotFree) {
-			--stats.ineligible[static_cast<std::size_t>(r.reason)];
-			++stats.ineligible[static_cast<std::size_t>(Ineligible::UnstableBuffer)];
 			a_bucket = Ineligible::UnstableBuffer;
 			NoteUnstable(geometry, g);
 		}
@@ -450,7 +422,6 @@ namespace SceneRenderer::Scene
 			}
 			cause = it->second;
 		}
-		++stats.unstableCauses[cause];
 		constexpr std::uint32_t kMaxLogged = 16;
 		if (unstableLogged >= kMaxLogged)
 			return;
@@ -487,8 +458,6 @@ namespace SceneRenderer::Scene
 		if (r.boneRows) {
 			objectBoneRows = r.boneRows;
 			object.flags |= kObjectPaletteBlock;
-			++stats.skinned;
-			stats.boneRows += r.boneRows;
 		}
 		if (r.particleRows) {
 			objectBoneRows = r.particleRows;
@@ -504,8 +473,6 @@ namespace SceneRenderer::Scene
 		// Every shadow view renders before the accumulate phase.
 		const auto* shadowProperty = leaf.property;
 		const auto shadowReject = static_cast<ShadowReject>(r.shadowReject);
-		static_assert(static_cast<std::size_t>(ShadowReject::Count) <= std::tuple_size_v<decltype(stats.shadowRejects)>);
-		++stats.shadowRejects[static_cast<std::size_t>(shadowReject)];
 		if (r.shadowDiffuse && tables.shadowTextureSeen.insert(r.shadowDiffuse).second)
 			tables.shadowTextureSet.push_back(r.shadowDiffuse);
 		auto useKey = [&](std::vector<ShadowPipelineKey>& a_used, std::uint32_t a_technique) {
@@ -516,7 +483,6 @@ namespace SceneRenderer::Scene
 				a_used.push_back(key);
 		};
 		if (shadowReject == ShadowReject::None) {
-			++stats.shadowCasters;
 			tables.shadowTechnique[objectId] = r.shadowTechnique;
 			useKey(tables.shadowKeysUsed, r.shadowTechnique);
 		} else {
@@ -761,8 +727,6 @@ namespace SceneRenderer::Scene
 									   !tables.geometryImports[geometryIt->second].vertexOwner || !tables.geometryImports[geometryIt->second].indexOwner ||
 									   tables.geometries[geometryIt->second].vertexBuffer != a_source.vertexBuffer ||
 									   tables.geometries[geometryIt->second].indexBuffer != a_source.indexBuffer);
-		if (staleGeometry)
-			++stats.geometriesRefreshed;
 		if (newGeometry || staleGeometry) {
 			// The graph reads the buffers in place, so the leases keep them there while the slot lives.
 			auto vertexLease = gpu.Acquire(a_source.vertexBuffer);
@@ -925,12 +889,7 @@ namespace SceneRenderer::Scene
 		// A skin, dismember or rigid-body change reclassifies the entry instead.
 		const std::uint32_t slot = a_tracked.slot;
 		const std::uint32_t rows = a_result.skinRows;
-		if (!(tables.objects[slot].flags & kObjectPaletteBlock) || rows != tables.boneRows[slot])
-			return false;
-		++stats.lightSkins;
-		++stats.skinned;
-		stats.boneRows += rows;
-		return true;
+		return (tables.objects[slot].flags & kObjectPaletteBlock) && rows == tables.boneRows[slot];
 	}
 
 	bool Coordinator::RootMoves(const RE::NiAVObject* a_root, const bool* a_now)
@@ -1053,17 +1012,14 @@ namespace SceneRenderer::Scene
 	bool Coordinator::OwnRoot(const RE::NiAVObject* a_root)
 	{
 		// An unheld root is never owned. The engine frees it when its count drops, and an owner would keep it alive for good.
-		if (const auto unheld = alwaysRenderRoots.find(a_root); unheld != alwaysRenderRoots.end() && !unheld->second.root) {
-			++referenceStats.refused;
+		if (const auto unheld = alwaysRenderRoots.find(a_root); unheld != alwaysRenderRoots.end() && !unheld->second.root)
 			return false;
-		}
 		auto& owner = rootOwners[a_root];
 		if (owner)
 			return true;
 		// Never a reference from a key alone.
 		if ((owner = Pinned(a_root)))
 			return true;
-		++referenceStats.refused;
 		rootOwners.erase(a_root);
 		return false;
 	}
@@ -1084,7 +1040,7 @@ namespace SceneRenderer::Scene
 			return nullptr;
 		if (const auto it = rootOwners.find(a_root); it != rootOwners.end())
 			return it->second;
-		if (unownedRoots++ == 0)
+		if (!std::exchange(unownedRootLogged, true))
 			logger::error("[DCLF] a root no dependents list names was handed out (its reference would be made from a key); left out");
 		return nullptr;
 	}
@@ -1105,16 +1061,11 @@ namespace SceneRenderer::Scene
 	void Coordinator::ScheduleRoot(const RE::NiAVObject* a_root, bool a_whole)
 	{
 		const auto* dependents = rootDependents.Find(a_root);
-		auto& d = placementDeltaStats;
 		if (!a_whole) {
 			// Read the root's motion again, and reclassify the dependents only if the verdict changed.
-			++d.dirtyRoots;
-			d.rootDependentsListed += dependents ? dependents->size() : 0;
 			const auto motion = rootMotion.find(a_root);
-			if (motion == rootMotion.end() || RootMovesNow(a_root) == motion->second) {
+			if (motion == rootMotion.end() || RootMovesNow(a_root) == motion->second)
 				return;
-			}
-			++d.dirtyRootsWhole;
 		}
 		rootMotion.erase(a_root);
 		if (movingRoots.erase(a_root))
@@ -1122,10 +1073,8 @@ namespace SceneRenderer::Scene
 		if (!dependents)
 			return;
 		for (auto* geometry : *dependents)
-			if (const auto entry = tracked.find(geometry); entry != tracked.end() && PlacementMatters(entry->second)) {
+			if (const auto entry = tracked.find(geometry); entry != tracked.end() && PlacementMatters(entry->second))
 				Reclassify(entry->first, entry->second);
-				d.rootDependentsScheduled += a_whole ? 0u : 1u;
-			}
 	}
 
 	void Coordinator::MoveBucket(Tracked& a_tracked, Ineligible a_bucket)
@@ -1191,7 +1140,7 @@ namespace SceneRenderer::Scene
 		return PerFrameFrom(traits, a_result.mayRecord);
 	}
 
-	void Coordinator::EvaluateEntry(std::size_t a_index, bool a_light, EvalCounters& a_counters, EvalResult& a_out) const
+	void Coordinator::EvaluateEntry(std::size_t a_index, bool a_light, RootMotion& a_rootMotion, EvalResult& a_out) const
 	{
 		RE::BSGeometry* geometry = order[a_index].geometry;
 		const Tracked& entry = *order[a_index].tracked;
@@ -1214,11 +1163,11 @@ namespace SceneRenderer::Scene
 				return;
 			}
 		}
-		EvaluateWrite(geometry, entry, a_counters, r);
-		EvaluateClassified(geometry, entry, a_counters, r);
+		EvaluateWrite(geometry, entry, r);
+		EvaluateClassified(geometry, entry, a_rootMotion, r);
 	}
 
-	void Coordinator::EvaluateClassified(RE::BSGeometry* geometry, const Tracked& a_tracked, EvalCounters& a_counters, EvalResult& a_out) const
+	void Coordinator::EvaluateClassified(RE::BSGeometry* geometry, const Tracked& a_tracked, RootMotion& a_rootMotion, EvalResult& a_out) const
 	{
 		const auto& entry = a_tracked;
 		const auto& d = a_out.delta;
@@ -1237,7 +1186,7 @@ namespace SceneRenderer::Scene
 			if (a_out.mayRecord && !(a_out.traits & kTraitEntryClass) && !owner.ownMotion) {
 				a_out.rootCandidate = entry.entryRoot;
 				if (a_out.rootCandidate) {
-					const auto [motion, inserted] = a_counters.rootMotion.try_emplace(a_out.rootCandidate, false);
+					const auto [motion, inserted] = a_rootMotion.try_emplace(a_out.rootCandidate, false);
 					if (inserted)
 						motion->second = RootMovesNow(a_out.rootCandidate);
 					a_out.rootMovesNow = motion->second;
@@ -1305,60 +1254,18 @@ namespace SceneRenderer::Scene
 	bool Coordinator::MergeLight(RE::BSGeometry* geometry, Tracked& entry, EvalResult& r)
 	{
 		if (!r.lightSkin || KeepSkin(entry, r)) {
-			for (std::uint32_t bit = 0; bit < stats.lightByTrait.size(); ++bit)
-				stats.lightByTrait[bit] += (entry.lightTraits >> bit) & 1u;
-			const bool recorded = r.lightRecorded;
-			if (recorded && entry.owner.published)
+			if (r.lightRecorded && entry.owner.published)
 				tables.classMembers[static_cast<std::size_t>(entry.owner.ownerClass)].objects.push_back(entry.slot);
-			// An actor's skeleton moves with no controller or body on its chain, through Havok's behaviour graph.
-			if (recorded && ((entry.lightTraits & (kTraitMoves | kTraitRootMoves | kTraitSkin)) || ((entry.lightTraits & kTraitOwnerClass) && entry.owner.ownMotion))) {
-				++stats.lightPlaced;
-				++delta.moved;
-			} else {
-				++delta.kept;
-			}
 			entry.movedWalk = walkSerial;  // not written in full: a later round may still write it
 			return true;
 		}
 		// The slot's flags or palette rows disagree.
-		++fanoutStats.lightMissed;
 		r.light = false;
-		EvalCounters counters;
-		{
-			ShardScope scope(*this, false, &counters.mirror);
-			EvaluateWrite(geometry, entry, counters, r);
-			EvaluateClassified(geometry, entry, counters, r);
-		}
-		MergeCounters(counters);
+		RootMotion motion;
+		ShardScope scope(*this, false);
+		EvaluateWrite(geometry, entry, r);
+		EvaluateClassified(geometry, entry, motion, r);
 		return false;
-	}
-
-	namespace
-	{
-		template <class T, std::size_t N>
-		void AddCounts(std::array<T, N>& a_to, const std::array<T, N>& a_from)
-		{
-			for (std::size_t i = 0; i < N; ++i)
-				a_to[i] += a_from[i];
-		}
-	}
-
-	void Coordinator::MergeCounters(EvalCounters& a_counters)
-	{
-		// In chunk order, so the first-named strings are deterministic.
-		auto& c = a_counters;
-		AddCounts(stats.ineligible, c.ineligible);
-		AddCounts(stats.techniqueRejects, c.techniqueRejects);
-		AddCounts(stats.notTriShapeByType, c.notTriShapeByType);
-		stats.rootAdmitted += c.rootAdmitted;
-		leafStats.missing += c.leafMissing;
-		MergeMirrorReads(c.mirror);
-	}
-
-	void Coordinator::MergeMirrorReads(MirrorReadStats& a_counts)
-	{
-		AddCounts(mirrorReads.reads, a_counts.reads);
-		AddCounts(mirrorReads.unmirrored, a_counts.unmirrored);
 	}
 
 	void Coordinator::EvaluateRound(std::size_t a_first)
@@ -1368,19 +1275,10 @@ namespace SceneRenderer::Scene
 		const std::size_t count = order.size() - a_first;
 		const bool light = a_first == 0;
 		const bool parallel = UsePool(count);
-		auto& f = fanoutStats;
-		++f.rounds;
-		f.entries += count;
 		ShardScope passScope(*this, false);
-		// Counters are per chunk so they do not depend on which thread ran it.
 		const std::size_t chunks = (count + kFanoutGrain - 1) / kFanoutGrain;
 		evalResults.clear();
 		evalResults.resize(count);
-		evalCounters.clear();
-		evalCounters.resize(chunks);
-		f.parallelRounds += parallel ? 1 : 0;
-		f.parallelEntries += parallel ? count : 0;
-		f.chunks += chunks;
 		// Witnesses that nothing writes the mirror or the tracked set while evaluations read them.
 		[[maybe_unused]] const std::uint64_t mirrorWrites = mirror.Writes();
 		[[maybe_unused]] const std::uint64_t layout = trackedLayout;
@@ -1391,17 +1289,15 @@ namespace SceneRenderer::Scene
 		{
 			DCLF_ZONE("CS.DCLF.Scene.EvaluateFanout");
 			for (std::size_t begin = 0; begin < count; begin += kFanoutGrain) {
-				auto& counters = evalCounters[begin / kFanoutGrain];
-				ShardScope scope(*this, false, &counters.mirror);
+				RootMotion motion;
+				ShardScope scope(*this, false);
 				for (std::size_t i = begin; i < std::min(count, begin + kFanoutGrain); ++i)
-					EvaluateEntry(a_first + i, light, counters, evalResults[i]);
+					EvaluateEntry(a_first + i, light, motion, evalResults[i]);
 			}
 		}
 		assert(mirror.Writes() == mirrorWrites && trackedLayout == layout);
 		{
 			DCLF_ZONE("CS.DCLF.Scene.EvaluateMerge");
-			for (auto& counters : evalCounters)
-				MergeCounters(counters);
 			for (std::size_t i = 0; i < count; ++i)
 				MergeEntry(a_first + i, evalResults[i]);
 		}
@@ -1442,13 +1338,13 @@ namespace SceneRenderer::Scene
 			}
 		};
 		auto shards = std::make_shared<Shards>(chunks);
-		shards->run = [this, a_first, light, count, results = evalResults.data(), counters = evalCounters.data()](std::size_t a_chunk) {
+		shards->run = [this, a_first, light, count, results = evalResults.data()](std::size_t a_chunk) {
 			const std::size_t begin = a_chunk * kFanoutGrain;
 			const std::size_t end = std::min(count, begin + kFanoutGrain);
-			auto& chunkCounters = counters[a_chunk];
-			ShardScope scope(*this, true, &chunkCounters.mirror);
+			RootMotion motion;
+			ShardScope scope(*this, true);
 			for (std::size_t i = begin; i < end; ++i)
-				EvaluateEntry(a_first + i, light, chunkCounters, results[i]);
+				EvaluateEntry(a_first + i, light, motion, results[i]);
 		};
 		const std::size_t helpers = std::min<std::size_t>(chunks - 1, ::RenderGraph::Frame::SharedExecutor().Workers());
 		for (std::size_t h = 0; h < helpers; ++h)
@@ -1465,7 +1361,6 @@ namespace SceneRenderer::Scene
 			// After a chunk threw, claimed chunks still finish and nothing more is merged.
 			if (shards->failed.load(std::memory_order_acquire))
 				continue;
-			MergeCounters(evalCounters[k]);
 			const std::size_t end = std::min(count, (k + 1) * kFanoutGrain);
 			for (std::size_t i = k * kFanoutGrain; i < end; ++i)
 				MergeEntry(a_first + i, evalResults[i]);
@@ -1477,14 +1372,12 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::DeltaWalk()
 	{
-		++delta.walks;
 		TracyCZoneN(scheduleZone, "CS.DCLF.Scene.Schedule", true);
 		const bool full = fullEvaluation;
 		// A second pass of the same frame takes only what its events schedule.
 		perFrameWalked = full || perFrameFrame != sceneFrame;
-		if (perFrameWalked) {
+		if (perFrameWalked)
 			perFrameFrame = sceneFrame;
-		}
 		// The light path takes only the actors an event names.
 		std::array<std::vector<std::uint32_t>, Extensions::kPublishedEntryClasses> keptMembers;
 		for (std::size_t c = 0; c < keptMembers.size(); ++c)
@@ -1542,9 +1435,6 @@ namespace SceneRenderer::Scene
 			ComponentsWalkEnded();
 		}
 		stats.ineligible = buckets;
-		delta.evaluated += order.size();
-		delta.evaluatedMax = std::max(delta.evaluatedMax, static_cast<std::uint32_t>(order.size()));
-		delta.live += tables.liveObjects;
 	}
 
 	void Coordinator::ScheduleFullEvaluation()
@@ -1552,7 +1442,6 @@ namespace SceneRenderer::Scene
 		// After a reset, a load or a live toggle nothing kept can be trusted.
 		fullEvaluation = false;
 		ComponentsScheduling(true);
-		++delta.full;
 		perFrameSet.clear();
 		pendingEvaluation.clear();
 		propertyChanged.clear();
@@ -1581,21 +1470,9 @@ namespace SceneRenderer::Scene
 	void Coordinator::SchedulePerFrameEntries()
 	{
 		order.clear();
-		std::size_t counted = 0;
-		auto count = [&](std::uint64_t& a_into) {
-			a_into += order.size() - counted;
-			counted = order.size();
-		};
 		const bool addressesHold = perFrameLayout == trackedLayout;
-		if (perFrameWalked)
-			stats.perFrameRelookups += addressesHold ? 0 : 1;
 		// A per-frame entry is taken when an event names it, or always while move events are not gating.
-		auto& gate = moverGateStats;
 		const bool gating = moveGating;
-		if (perFrameWalked) {
-			++gate.perFrameWalks;
-			gate.ungatedWalks += gating ? 0u : 1u;
-		}
 		for (std::size_t i = 0; perFrameWalked && i < perFrameSet.size();) {
 			auto& item = perFrameSet[i];
 			if (!addressesHold) {
@@ -1611,35 +1488,23 @@ namespace SceneRenderer::Scene
 				continue;
 			}
 			if (gating && !MoverDue(*entry, item.geometry)) {
-				++gate.skipped;
 				++i;
 				continue;
 			}
-			gate.due += gating ? 1u : 0u;
 			Schedule(item.geometry, *entry, false);
 			++i;
 		}
 		if (perFrameWalked)
 			perFrameLayout = trackedLayout;
-		count(delta.perFrame);
 	}
 
 	void Coordinator::ScheduleEventEntries()
 	{
-		std::size_t counted = order.size();
-		auto count = [&](std::uint64_t& a_into) {
-			a_into += order.size() - counted;
-			counted = order.size();
-		};
-		auto& gate = moverGateStats;
 		for (auto* geometry : pendingEvaluation)
 			if (const auto it = tracked.find(geometry); it != tracked.end())
 				Schedule(it->first, it->second);
 		pendingEvaluation.clear();
 		ComponentsScheduling(false);
-		count(delta.pending);
-		delta.propertyEvents += propertyChanged.size();
-		delta.nodeEvents += nodeChanged.size();
 		for (const void* key : propertyChanged) {
 			const auto* dependents = propertyDependents.Find(key);
 			if (!dependents)
@@ -1649,9 +1514,6 @@ namespace SceneRenderer::Scene
 					Reclassify(it->first, it->second);
 		}
 		propertyChanged.clear();
-		count(delta.property);
-		gate.mirrorNodes += mirrorMotionNodes.size();
-		gate.mirrorGeometries += mirrorSkinGeometries.size();
 		for (const void* node : mirrorMotionNodes)
 			ApplyMotionUpdate(node);
 		mirrorMotionNodes.clear();
@@ -1664,12 +1526,10 @@ namespace SceneRenderer::Scene
 		for (auto& node : nodeChanged)
 			ApplyNodeEvent(node.get());
 		HandBack(nodeChanged);
-		count(delta.node);
 		SortUnique(dirtyRoots);
 		for (const auto* root : dirtyRoots)
 			ScheduleRoot(root, false);
 		dirtyRoots.clear();
-		count(delta.roots);
 	}
 
 	void Coordinator::RestoreKeptMembers(std::array<std::vector<std::uint32_t>, Extensions::kPublishedEntryClasses>& keptMembers)
@@ -1709,14 +1569,8 @@ namespace SceneRenderer::Scene
 		for (auto& members : tables.classMembers)
 			std::sort(members.objects.begin(), members.objects.end());
 		tables.liveObjects = tables.CountLive();
-		if (shadowSetsDirty) {
+		if (shadowSetsDirty)
 			RefreshShadowSets();
-			keptShadowCasters = stats.shadowCasters;
-			keptShadowRejects = stats.shadowRejects;
-		} else {
-			stats.shadowCasters = keptShadowCasters;
-			stats.shadowRejects = keptShadowRejects;
-		}
 	}
 
 	void Coordinator::ScheduleStaleGeometry()
@@ -1725,10 +1579,6 @@ namespace SceneRenderer::Scene
 		freedGeometry.clear();
 		if (!staleGeometrySlots.empty()) {
 			SortUnique(staleGeometrySlots);
-			auto& d = placementDeltaStats;
-			++d.scans;
-			d.staleSlots += staleGeometrySlots.size();
-			d.scanObjects += tables.objects.size();
 			const auto staleObject = [&](std::uint32_t s) {
 				if (s >= tables.objects.size())
 					return false;
@@ -1746,13 +1596,10 @@ namespace SceneRenderer::Scene
 			};
 			std::vector<std::uint32_t> candidates, hits;
 			ObjectsUnder(staleGeometrySlots, true, candidates);
-			d.scanChecked += candidates.size();
 			for (const std::uint32_t s : candidates)
 				if (staleObject(s))
 					hits.push_back(s);
 			for (const std::uint32_t s : hits) {
-				++delta.geometryDirty;
-				++d.scanScheduled;
 				if (const auto it = tracked.find(tables.objectGeometry[s]); it != tracked.end()) {
 					Schedule(it->first, it->second);
 				} else {
@@ -1778,9 +1625,7 @@ namespace SceneRenderer::Scene
 					movedSlots.push_back(g);
 		}
 		auto& retired = retirement.Open().imports;
-		FollowMovedSlots(gpu, movedSlots, tables.geometries, tables.geometryImports, [&](auto&& a_owner) { retired.push_back(std::move(a_owner)); }, [&](std::uint32_t a_slot) {
-				tables.NoteGeometryMoved(a_slot);
-				++stats.geometriesRelocated; });
+		FollowMovedSlots(gpu, movedSlots, tables.geometries, tables.geometryImports, [&](auto&& a_owner) { retired.push_back(std::move(a_owner)); }, [&](std::uint32_t a_slot) { tables.NoteGeometryMoved(a_slot); });
 	}
 
 	void Coordinator::ScheduleRefreshedGeometry()
@@ -1794,21 +1639,14 @@ namespace SceneRenderer::Scene
 			return !(object.flags & kObjectFree) && tables.objectSeen[s] != walkSerial &&
 			       std::binary_search(refreshedGeometry.begin(), refreshedGeometry.end(), object.geometryIndex);
 		};
-		auto& d = placementDeltaStats;
 		std::vector<std::uint32_t> candidates, hits;
 		ObjectsUnder(refreshedGeometry, false, candidates);
-		++d.scans;
-		d.staleSlots += refreshedGeometry.size();
-		d.scanObjects += tables.objects.size();
-		d.scanChecked += candidates.size();
 		for (const std::uint32_t s : candidates)
 			if (refreshedObject(s))
 				hits.push_back(s);
 		for (const std::uint32_t s : hits)
 			if (const auto it = tracked.find(tables.objectGeometry[s]); it != tracked.end())
 				Schedule(it->first, it->second);
-		delta.geometryDirty += order.size() - third;
-		d.scanScheduled += order.size() - third;
 		EvaluateRound(third);
 		refreshedGeometry.clear();
 	}

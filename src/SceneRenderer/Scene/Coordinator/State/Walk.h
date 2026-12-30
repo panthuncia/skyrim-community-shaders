@@ -1,6 +1,6 @@
 #pragma once
 
-// The frame state both halves read, the per-frame set, and the evaluation rounds' results and counters.
+// The frame state both halves read, the per-frame set, and the evaluation rounds' results.
 
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
@@ -36,17 +36,8 @@ namespace SceneRenderer::Scene
 		};
 		static constexpr std::size_t kFanoutGrain = 64;
 		static constexpr std::size_t kFanoutMinEntries = 128;
-		/** @brief Merged in chunk order, so first-named strings match the serial walk. */
-		struct EvalCounters
-		{
-			std::array<std::uint32_t, static_cast<std::size_t>(Ineligible::Count)> ineligible{};
-			std::array<std::uint32_t, 64> techniqueRejects{};
-			std::array<std::uint32_t, 16> notTriShapeByType{};  // by the geometry's type byte (+0x150)
-			std::uint32_t rootAdmitted = 0;
-			std::uint64_t leafMissing = 0;
-			CoordinatorMirror::MirrorReadStats mirror;
-			ankerl::unordered_dense::map<const RE::NiAVObject*, bool> rootMotion;  // RootMovesNow's answers
-		};
+		/** @brief RootMovesNow's answers within one chunk of an evaluation round. */
+		using RootMotion = ankerl::unordered_dense::map<const RE::NiAVObject*, bool>;
 		struct TrackedDelta
 		{
 			bool entryClassSet = false;
@@ -105,15 +96,6 @@ namespace SceneRenderer::Scene
 		PassSnapshot passSnapshot;
 		std::shared_ptr<const FrameGlobals> passGlobals;
 		std::vector<EvalResult> evalResults;
-		std::vector<EvalCounters> evalCounters;
-		struct FanoutStats
-		{
-			std::uint64_t rounds = 0, parallelRounds = 0, entries = 0, parallelEntries = 0, chunks = 0;
-			std::uint64_t joinRounds = 0, joinParallelRounds = 0, joinEntries = 0;
-			std::uint64_t lightMissed = 0;  // rewritten in full at the merge
-			std::uint64_t subtreeRounds = 0, subtreeParallelRounds = 0, subtreeRoots = 0, subtreeParallelRoots = 0, subtreeGeometries = 0;
-			double subtreePrepareMs = 0.0, subtreeMergeMs = 0.0;
-		} fanoutStats;
 		bool fullEvaluation = true;  // after a reset, a load or a live toggle
 		std::uint32_t walkSerial = 0;
 		/** @brief Its addresses are trusted only while trackedLayout equals perFrameLayout. */
@@ -128,14 +110,5 @@ namespace SceneRenderer::Scene
 		std::uint32_t validatedFrame = ~0u;  // the pass that ran the validation slice
 		std::vector<RE::BSGeometry*> pendingEvaluation;
 		std::array<std::uint32_t, static_cast<std::size_t>(Ineligible::Count)> buckets{};
-		struct DeltaStats
-		{
-			std::uint32_t walks = 0, full = 0;
-			std::uint64_t evaluated = 0, perFrame = 0, pending = 0, property = 0, node = 0, roots = 0, geometryDirty = 0, restored = 0, moved = 0, kept = 0;
-			std::uint64_t propertyEvents = 0, nodeEvents = 0;
-			std::uint64_t switchChanges = 0, switchCatchUps = 0, switchReclassified = 0;
-			std::uint64_t live = 0;
-			std::uint32_t evaluatedMax = 0;
-		} delta;
 	};
 }

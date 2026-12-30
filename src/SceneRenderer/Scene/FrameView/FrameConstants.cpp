@@ -80,8 +80,6 @@ namespace SceneRenderer::Scene
 			++geometryStats.lightingVersions;
 		}
 		++geometryStats.frames;
-
-		++shadingFrames;
 	}
 
 	FrameView::ProjectedTextures FrameView::ProjectedTextures::Of(const RE::BSGraphics::State* a_state)

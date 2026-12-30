@@ -193,6 +193,5 @@ namespace SceneRenderer
 		std::vector<std::pair<PipelineKey, std::uint32_t>> postedUsedKeys;
 		std::vector<std::uint64_t> shadowResolvedScratch;
 		std::array<std::vector<std::uint32_t>, 5> shadowModeStates;
-		std::uint64_t calls = 0, pipelinesChecked = 0, pipelinesResolved = 0, pipelineSweeps = 0, shadowSkipped = 0, shadowResolved = 0;
 	};
 }

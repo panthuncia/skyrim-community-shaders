@@ -72,7 +72,6 @@ namespace SceneRenderer::Scene
 		std::vector<JoinResult> joinResults;
 		// Bound by the joins and kept as residents.
 		std::vector<std::uint32_t> bindQueue;
-		std::vector<std::uint8_t> materialMember;  // per slot: a resident was bound to it (diagnostic)
 		std::uint32_t membershipWitness = ~0u;     // MembershipWitness at the residents' binding
 		std::vector<std::uint32_t> bindRetry;      // waited for a material, bound by the next joins
 	};

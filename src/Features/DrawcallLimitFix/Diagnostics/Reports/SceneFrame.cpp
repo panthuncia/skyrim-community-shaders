@@ -19,15 +19,6 @@ namespace DCLF::Diagnostics
 				static_cast<double>(g.lightingVersions) / g.frames);
 			g = {};
 		}
-		if (f.shadingFrames) {
-			auto& ss = Scene::Coordinator::Get().shadingStats;
-			const double frames = static_cast<double>(std::exchange(f.shadingFrames, 0));
-			text += fmt::format(
-				"[DCLF] shading (sampled at the frame's start for the slots its events name): {:.1f} LOD fade events, {:.1f} emittance events, {:.1f} "
-				"named a frame\n",
-				static_cast<double>(ss.lodFadeEvents) / frames, static_cast<double>(ss.emittanceEvents) / frames, static_cast<double>(ss.resampled) / frames);
-			ss = {};
-		}
 		Extensions::ReportTextAt(Api::ReportPoint::SceneFrame, text);
 		return text;
 	}

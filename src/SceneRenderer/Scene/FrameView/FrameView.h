@@ -253,20 +253,6 @@ namespace SceneRenderer::Scene
 			const auto& phases = View().setPhases;
 			return a_object >= 0 && static_cast<std::size_t>(a_object) < phases.size() ? phases[a_object] : std::uint8_t{ 0 };
 		}
-		/** @brief The objects an occlusion map DCLF draws leaves out, which nothing else draws. */
-		std::uint32_t SetLacking(std::uint8_t a_phase) const
-		{
-			const auto& lacking = Extensions::ResolvedViewBits().lackingPhases;
-			const auto* publication = InstalledPublication();
-			if (!publication || !a_phase)
-				return 0;
-			const auto& counts = publication->lackingCount;
-			if (a_phase == lacking[0])
-				return counts[0];
-			if (a_phase == lacking[1])
-				return counts[1];
-			return (a_phase & lacking[2]) == a_phase ? counts[2] : 0u;
-		}
 		/** @brief Game thread, in the game half. */
 		void PostOwnedRoots(const std::vector<const void*>& a_roots)
 		{
@@ -407,6 +393,5 @@ namespace SceneRenderer::Scene
 			std::uint64_t frames = 0, full = 0, samples = 0, changed = 0, lightingVersions = 0;
 		} geometryStats;
 		std::atomic<std::uint64_t> pipelinesPosted{ 0 };  // taken by the coordinator's report
-		std::uint64_t shadingFrames = 0;
 	};
 }

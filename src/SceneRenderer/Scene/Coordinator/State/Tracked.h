@@ -79,7 +79,6 @@ namespace SceneRenderer::Scene
 			Extensions::OwnerClassRule owner;
 			bool ownerResolved = false;
 			Ineligible accumulateReason = Ineligible::None;
-			std::uint64_t accumulateReasonPass = 0;  // a join failed for a verdict of this pass
 			// Valid while objectStamp is the coordinator's.
 			std::uint32_t objectStamp = 0;
 			std::uint32_t objectId = 0;

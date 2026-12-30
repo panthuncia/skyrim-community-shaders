@@ -255,12 +255,6 @@ namespace SceneRenderer::Scene
 			if (AcquireFadeNode(it->second, a_node, "a listing"))
 				return it->second.fadeNodeRef;
 		}
-		++referenceStats.fadeRootsUnowned;
 		return nullptr;
-	}
-
-	void NoteFadeRootUnmirrored()
-	{
-		Coordinator::Get().NoteFadeRootUnmirrored();
 	}
 }

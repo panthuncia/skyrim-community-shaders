@@ -22,7 +22,7 @@ namespace SceneRenderer::Eligibility
 			return a_geometry.skinRtti == dismemberSkinInstance.get();
 		}
 
-		/** @brief The verdict of a Lighting property. a_out, when given, gets the descriptors, or of a refusal only the technique refused. */
+		/** @brief The verdict of a Lighting property. a_out, when given, gets the descriptors unless it is refused. */
 		Ineligible DeriveInto(LightingDescriptors* a_out, const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf,
 			const AccumulatedPass* a_accumulated, bool a_layer)
 		{
@@ -30,8 +30,6 @@ namespace SceneRenderer::Eligibility
 			const Ineligible reason = DeriveLightingDescriptors(a_property, a_leaf, a_accumulated, descriptors, a_layer);
 			if (a_out && reason == Ineligible::None)
 				*a_out = descriptors;
-			else if (a_out)
-				a_out->rejectedTechnique = descriptors.rejectedTechnique;
 			return reason;
 		}
 

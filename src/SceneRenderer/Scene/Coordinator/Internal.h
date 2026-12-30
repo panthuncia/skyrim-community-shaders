@@ -196,11 +196,10 @@ namespace SceneRenderer
 	 */
 	struct Scene::Coordinator::ShardScope
 	{
-		ShardScope(const Coordinator& a_store, bool a_worker, MirrorReadStats* a_mirror = nullptr) :
+		ShardScope(const Coordinator& a_store, bool a_worker) :
 			toggles(&a_store.passSnapshot.toggles),
 			inputs(&a_store.passSnapshot.inputs),
-			worker(a_worker),
-			sink(std::exchange(mirrorReadSink, a_mirror ? a_mirror : mirrorReadSink))
+			worker(a_worker)
 		{
 			if (!worker)
 				return;
@@ -214,7 +213,6 @@ namespace SceneRenderer
 				Snapshot::CopyGroup::sceneWork = engineMarked;
 				sceneWorkThread = marked;
 			}
-			mirrorReadSink = sink;
 		}
 		ShardScope(const ShardScope&) = delete;
 		ShardScope& operator=(const ShardScope&) = delete;
@@ -226,6 +224,5 @@ namespace SceneRenderer
 		bool worker = false;
 		bool marked = false;
 		bool engineMarked = false;
-		MirrorReadStats* sink = nullptr;
 	};
 }

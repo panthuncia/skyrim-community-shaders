@@ -25,14 +25,6 @@ namespace SceneRenderer
 		}
 	}
 
-	const char* ShadowRejectName(ShadowReject a_reason)
-	{
-		constexpr const char* kNames[] = { "eligible", "not-lighting", "faded", "refraction", "alpha-blended", "decal-no-zwrite", "no-cast-shadows", "decal-point-light", "layer", "lod", "lines" };
-		static_assert(std::size(kNames) == static_cast<std::size_t>(ShadowReject::Count));
-		const auto index = static_cast<std::size_t>(a_reason);
-		return index < std::size(kNames) ? kNames[index] : "?";
-	}
-
 	std::uint32_t UtilityShaderDecl(std::uint64_t a_flags)
 	{
 		// The engine's function reads only the property's flags too, and is never 0.

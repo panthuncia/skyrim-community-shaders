@@ -88,7 +88,6 @@ namespace SceneRenderer::Scene
 		materialViewPins.clear();
 		bindQueue.clear();
 		membershipWitness = ~0u;
-		materialMember.clear();
 		// The next shadow index rebuild must publish additions even if an SRV address recurs.
 		shadowTextureMembers.clear();
 		shadowKeyMembers.clear();
@@ -271,13 +270,7 @@ namespace SceneRenderer::Scene
 			tables.SetPipelineUsed(a_slot, false);
 			tables.Retire(Tables::kRetiredPipelineLookup, a_slot);
 		});
-		freed += tables.materialSlots.DrainUnreferenced([&](std::uint32_t a_slot) {
-			ClearMaterialSlot(a_slot);
-			++stats.materialCacheEvicted;
-			if (a_slot < materialMember.size() && std::exchange(materialMember[a_slot], 0))
-				++stats.materialEvictedMember;
-		});
-		stats.slotsSwept += freed;
+		freed += tables.materialSlots.DrainUnreferenced([&](std::uint32_t a_slot) { ClearMaterialSlot(a_slot); });
 		if (freed)
 			slotsFreedThisFrame = true;
 	}
@@ -337,10 +330,8 @@ namespace SceneRenderer::Scene
 	{
 		shadowSetsDirty = true;
 		shadowDirtySlots.push_back(a_slot);
-		if (IsResidentSlot(a_slot)) {
+		if (IsResidentSlot(a_slot))
 			DropResidentSlot(a_slot, false);
-			++residentStats.released;
-		}
 		ComponentsSlotReleased(a_slot);
 		tables.ResetObject(a_slot);
 		tables.RetireObject(a_slot);

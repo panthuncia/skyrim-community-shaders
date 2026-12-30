@@ -16,9 +16,6 @@ namespace SceneRenderer::Extensions
 		// The view bits each set phase bit takes part in, including Core's main and caster phases.
 		std::array<std::uint32_t, 8> viewBitsOfPhaseBit{};
 		std::array<std::uint32_t, 256> viewBitsOfPhases{};
-		// The phases FrameView's lacking counts use, in order: sky map, precipitation map, LodTechniques views. A map nobody takes is 0.
-		std::array<std::uint8_t, 3> lackingPhases{};
-		std::uint8_t lackingMask = 0;
 	};
 
 	namespace Detail

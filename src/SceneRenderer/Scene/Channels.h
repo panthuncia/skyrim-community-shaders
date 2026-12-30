@@ -101,14 +101,6 @@ namespace SceneRenderer::Scene
 		const void* missing = nullptr;
 	};
 
-	struct AccumulateInputCounters
-	{
-		std::atomic<std::uint64_t> ancestorMapsPosted{ 0 }, ancestorMapsTaken{ 0 };
-		std::atomic<std::uint64_t> ancestorValuesMoved{ 0 };  // by a taken map
-		std::atomic<std::uint64_t> ancestorFound{ 0 }, ancestorNoKey{ 0 }, ancestorNotMapped{ 0 };
-		std::atomic<std::uint64_t> pipelineBlocksMade{ 0 }, pipelineBlocksWaited{ 0 };
-	};
-
 	struct Channels
 	{
 		static Channels& Get()
@@ -140,8 +132,5 @@ namespace SceneRenderer::Scene
 		// The newest capture whose pins the coordinator is done with.
 		std::atomic<std::uint64_t> categoryPinsReleased{ 0 };
 		std::atomic<bool> categoryDetachSeen{ false };  // the next frame start must capture the categories
-
-		AccumulateInputCounters accumulateInputs;
-		std::atomic<std::uint64_t> catchUps{ 0 }, catchUpNs{ 0 };
 	};
 }

@@ -36,13 +36,5 @@ namespace SceneRenderer::Scene
 		ankerl::unordered_dense::set<ID3D11ShaderResourceView*> shadowEmittedSeen;
 		std::vector<ShadowPipelineKey> shadowEmittedKeys;
 		std::array<std::vector<ShadowPipelineKey>, kOcclusionViews> shadowEmittedOcclusionKeys;
-		struct ShadowSetStats
-		{
-			std::uint64_t rebuilds = 0;                // after an invalidation
-			std::uint64_t journaled = 0, applied = 0;  // slots the journal named, and of them those that moved
-		};
-		ShadowSetStats shadowSetStats;
-		std::uint32_t keptShadowCasters = 0;
-		std::array<std::uint32_t, 16> keptShadowRejects{};
 	};
 }

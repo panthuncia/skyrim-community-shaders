@@ -103,7 +103,6 @@ namespace SceneRenderer
 		// holders are bounded by the frames in flight.
 		HeldRetirement<"scene publication (retirement)"> retirementHold;
 		std::shared_ptr<const SetSnapshot> claims;
-		std::array<std::uint32_t, 3> lackingCount{};
 		// By the first reason of the wait, for a load's hold.
 		std::array<std::uint32_t, kSetWaitReasons> waiting{};
 		bool built = false;

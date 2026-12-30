@@ -11,7 +11,6 @@
 #include "SceneRenderer/Shading/EngineShaders.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 
-#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
@@ -19,12 +18,7 @@
 
 namespace SceneRenderer::Scene
 {
-	namespace
-	{
-		constexpr std::uint64_t kSignatureReportPasses = 600;
-	}
-
-	bool Coordinator::PrepareMaterials(std::string_view a_zone, std::size_t a_count, const std::function<void(std::size_t, std::size_t)>& a_body)
+	void Coordinator::PrepareMaterials(std::string_view a_zone, std::size_t a_count, const std::function<void(std::size_t, std::size_t)>& a_body)
 	{
 		// Pure chunks over frozen inputs. The lane applies their results after, in order.
 		const bool pool = UsePool(a_count);
@@ -34,11 +28,10 @@ namespace SceneRenderer::Scene
 		};
 		if (pool) {
 			::RenderGraph::Frame::SharedExecutor().ParallelFor(a_zone, a_count, kFanoutGrain, [&](std::size_t a_begin, std::size_t a_end) { chunk(a_begin, a_end, true); });
-			return true;
+			return;
 		}
 		for (std::size_t begin = 0; begin < a_count; begin += kFanoutGrain)
 			chunk(begin, std::min(a_count, begin + kFanoutGrain), false);
-		return false;
 	}
 
 	void Coordinator::EvaluateMaterial(const MaterialPort::MaterialSnapshot& a_snapshot, std::uint32_t a_pass, const MaterialPort::MaterialFrame& a_sources,
@@ -69,40 +62,13 @@ namespace SceneRenderer::Scene
 	void Coordinator::RefreshMaterialRecords()
 	{
 		DCLF_ZONE("CS.DCLF.Scene.MaterialRecords");
-		++materialRecordStats.passes;
-		stats.materialWrites = stats.materialsRewritten = stats.materialsHeld = stats.frameMaterialSamples = 0;
 		RewriteCapturedMaterials();
 		RefreshMaterialSignatures();
-		// Once per report window, since the coordinator's clock may skip frame numbers.
-		auto& r = materialRecordStats;
-		auto& s = materialSnapshotStats;
-		const std::uint32_t window = sceneFrame / DCLF::Reports::Interval();
-		if (window != materialReportWindow && DCLF::Diagnostics::Observe().stats) {
-			materialReportWindow = window;
-			logger::info(
-				"[DCLF] material captures: {} deduplicated ({} transforms only), {} relisted; evaluations pooled {} in {} rounds, joins' {} prepared "
-				"{} inline; transform captures left to the frame values {}; applications pooled {}",
-				s.deduped, s.transformsOnly, s.relisted, r.evaluationsPooled, r.poolRounds, r.joinPrepared, r.joinInline, r.transformsWatched, r.appliedPooled);
-			auto& mw = materialBindings.work;
-			auto& sw = sharedBindings.work;
-			auto& lr = lookupsResolve;
-			logger::info(
-				"[DCLF] material bindings: owner blocks sealed {} shared {}, waiters deduplicated {}; masks resolved {} of {} checked, {} sweeps; "
-				"pipeline lookups resolved {} of {} witnessed, {} sweeps; shadow lookups resolved {} skipped {}",
-				mw.sealed, mw.sealShared, mw.waitersDeduped, sw.masksResolved, sw.masksChecked, sw.maskSweeps, lr.pipelinesResolved, lr.pipelinesChecked,
-				lr.pipelineSweeps, lr.shadowResolved, lr.shadowSkipped);
-			s.deduped = s.transformsOnly = s.relisted = 0;
-			r.evaluationsPooled = r.poolRounds = r.joinPrepared = r.joinInline = r.appliedPooled = 0;
-			mw = {};
-			sw.masksChecked = sw.masksResolved = sw.maskSweeps = 0;
-			lr.pipelinesChecked = lr.pipelinesResolved = lr.pipelineSweeps = lr.shadowResolved = lr.shadowSkipped = 0;
-		}
 	}
 
 	void Coordinator::RewriteCapturedMaterials()
 	{
 		// The pool evaluates each slot read-only, and the lane stores the changed ones in slot order.
-		auto& r = materialRecordStats;
 		// A texture captured before the engine stored its renderer texture has a view now, which each held capture naming it takes.
 		MaterialWrites::textureLoads.Drain([&](MaterialWrites::TextureLoaded&& a_loaded) {
 			// A failed load has no view: the null one the captures hold is the texture's.
@@ -145,14 +111,11 @@ namespace SceneRenderer::Scene
 				materialRewritesPending.push_back(material);
 		}
 		std::vector<const RE::BSShaderMaterial*> materials = std::exchange(materialsCaptured, {});
-		const std::size_t captured = materials.size();
 		materials.insert(materials.end(), materialRewritesPending.begin(), materialRewritesPending.end());
 		materialRewritesPending.clear();
 		if (materials.empty())
 			return;
 		SortUnique(materials);
-		r.captured += captured;
-		stats.materialWrites = static_cast<std::uint32_t>(captured);
 		auto& items = materialRewriteItems;
 		items.clear();
 		auto gather = [&](const RE::BSShaderMaterial* a_material) {
@@ -176,13 +139,10 @@ namespace SceneRenderer::Scene
 		auto& results = materialRewriteResults;
 		results.resize(items.size());
 		// A slot belongs to one material, so no other chunk writes the record a result reads.
-		if (PrepareMaterials("CS.DCLF.Scene.MaterialRewritesShards", items.size(), [&](std::size_t a_begin, std::size_t a_end) {
-				for (std::size_t i = a_begin; i < a_end; ++i)
-					EvaluateMaterial(*items[i].snapshot, tables.materialSlotKey[items[i].slot].second, sources, items[i].slot, results[i]);
-			})) {
-			r.evaluationsPooled += items.size();
-			++r.poolRounds;
-		}
+		PrepareMaterials("CS.DCLF.Scene.MaterialRewritesShards", items.size(), [&](std::size_t a_begin, std::size_t a_end) {
+			for (std::size_t i = a_begin; i < a_end; ++i)
+				EvaluateMaterial(*items[i].snapshot, tables.materialSlotKey[items[i].slot].second, sources, items[i].slot, results[i]);
+		});
 		using Outcome = MaterialEvaluation::Outcome;
 		const RE::BSShaderMaterial* retried = nullptr;  // a material's items are contiguous: retried once
 		for (std::size_t i = 0; i < items.size(); ++i) {
@@ -193,8 +153,6 @@ namespace SceneRenderer::Scene
 				if (retried != item.material) {
 					retried = item.material;
 					materialRewritesPending.push_back(item.material);
-					++r.retried;
-					++stats.materialsHeld;
 				}
 				continue;
 			}
@@ -209,8 +167,6 @@ namespace SceneRenderer::Scene
 			PinMaterialViews(item.slot, *materialSnapshots.find(item.material)->second.held, sources);
 			tables.materialVersion[item.slot] = ++materialVersions;
 			tables.NoteMaterial(item.slot);
-			++r.rewritten;
-			++stats.materialsRewritten;
 		}
 	}
 
@@ -218,14 +174,10 @@ namespace SceneRenderer::Scene
 	{
 		// One evaluation of a signature's probe serves its records. While the frame witness stands only new signatures and failed probes need one.
 		DCLF_ZONE("CS.DCLF.Scene.MaterialSignatures");
-		auto& r = materialRecordStats;
 		const auto& sources = FrameGlobals::Current().material;
-		auto& w = signatureWitness;
-		const bool moved = !w.applied || !(*w.applied == sources.components);
+		const bool moved = !signatureWitness || !(*signatureWitness == sources.components);
 		if (moved)
-			w.applied = sources.components;
-		++w.passes;
-		w.moved += moved ? 1 : 0;
+			signatureWitness = sources.components;
 		auto keyed = [&](std::uint32_t a_slot, std::uint32_t a_signature) {
 			return a_slot < tables.materials.size() && tables.materialSlots.Alive(a_slot) && tables.materialSlotKey[a_slot].first &&
 			       MaterialSources::Signature(tables.materialSlotKey[a_slot].second) == a_signature;
@@ -233,11 +185,8 @@ namespace SceneRenderer::Scene
 		for (auto& [signature, entry] : materialSignatures) {
 			if (!entry.probeValid)
 				continue;
-			const bool held = !moved && entry.appliedValid && !entry.probeFailed;
-			if (held) {
-				++w.held;
+			if (!moved && entry.appliedValid && !entry.probeFailed)
 				continue;
-			}
 			MaterialRecord live;
 			if (!MaterialPort::Evaluate(entry.probe, entry.probePass, sources, live)) {
 				// Tried again next pass. Its slots keep components of an older witness.
@@ -246,8 +195,6 @@ namespace SceneRenderer::Scene
 				continue;
 			}
 			entry.probeFailed = false;
-			++r.samples;
-			++stats.frameMaterialSamples;
 			if (entry.appliedValid) {
 				MaterialRecord probe = entry.applied;
 				bool floatsChanged = false;
@@ -258,7 +205,6 @@ namespace SceneRenderer::Scene
 			entry.applied = live;
 			MaterialSources::StripFrameViews(entry.applied, entry.probePass);
 			entry.appliedValid = true;
-			++r.applications;
 			auto& slots = entry.slots;
 			for (std::size_t i = 0; i < slots.size();) {
 				const std::uint32_t slot = slots[i];
@@ -274,15 +220,14 @@ namespace SceneRenderer::Scene
 			// A slot is on one signature's list once, so chunks write disjoint slots.
 			auto& items = materialApplyItems;
 			items.resize(slots.size());
-			if (PrepareMaterials("CS.DCLF.Scene.MaterialSignaturesShards", slots.size(), [&](std::size_t a_begin, std::size_t a_end) {
-					for (std::size_t i = a_begin; i < a_end; ++i) {
-						const std::uint32_t slot = slots[i];
-						bool floatsChanged = false;
-						const bool recordChanged = MaterialSources::ApplyFrameComponents(live, tables.materials[slot], tables.materialSlotKey[slot].second, &floatsChanged);
-						items[i] = { slot, static_cast<std::uint8_t>((recordChanged ? 1u : 0u) | (floatsChanged ? 2u : 0u)) };
-					}
-				}))
-				r.appliedPooled += slots.size();
+			PrepareMaterials("CS.DCLF.Scene.MaterialSignaturesShards", slots.size(), [&](std::size_t a_begin, std::size_t a_end) {
+				for (std::size_t i = a_begin; i < a_end; ++i) {
+					const std::uint32_t slot = slots[i];
+					bool floatsChanged = false;
+					const bool recordChanged = MaterialSources::ApplyFrameComponents(live, tables.materials[slot], tables.materialSlotKey[slot].second, &floatsChanged);
+					items[i] = { slot, static_cast<std::uint8_t>((recordChanged ? 1u : 0u) | (floatsChanged ? 2u : 0u)) };
+				}
+			});
 			for (const auto& item : items) {
 				if (item.changed & 1)
 					tables.materialVersion[item.slot] = ++materialVersions;
@@ -291,11 +236,6 @@ namespace SceneRenderer::Scene
 				if (item.changed)
 					tables.NoteMaterial(item.slot);
 			}
-			r.slotsApplied += slots.size();
-		}
-		if (w.passes >= kSignatureReportPasses && DCLF::Diagnostics::Observe().stats) {
-			logger::info("[DCLF] material signature witness: moved on {} of {} passes, {} signature evaluations held", w.moved, w.passes, w.held);
-			w.passes = w.moved = w.held = 0;
 		}
 	}
 
@@ -445,7 +385,6 @@ namespace SceneRenderer::Scene
 				}
 				if ((tables.objects[slot].flags & (kObjectProjectedUV | kObjectLandBlend)) && WriteObjectExtras(slot))
 					tables.NoteChange(slot, kChangeExtras);
-				++shadingStats.resampled;
 				if (a_slots)
 					a_slots->push_back(slot);
 			}
@@ -456,9 +395,7 @@ namespace SceneRenderer::Scene
 		// Dependents are sampled at the next frame start, so a value that changes during this frame is drawn a frame after the engine would show it.
 		lodFadeChanged.clear();
 		DrainLodFadeEvents(lodFadeChanged);
-		const std::size_t lodFades = lodFadeChanged.size();
 		DrainEmittanceEvents(lodFadeChanged);
-		shadingStats.emittanceEvents += lodFadeChanged.size() - lodFades;
 		MaterialWrites::DrainShadingChanges(lodFadeChanged);
 		const auto emissive = Extensions::CurrentEmissiveScale(frameInterior);
 		const bool rescaled = emissive.scale != std::exchange(shadingEmissive, emissive).scale;
@@ -472,18 +409,14 @@ namespace SceneRenderer::Scene
 				if ((tables.objects[o].flags & (kObjectProjectedUV | kObjectLandBlend)) && WriteObjectExtras(o))
 					tables.NoteChange(o, kChangeExtras);
 			}
-			shadingStats.resampled += tables.objects.size();
 			return;
 		}
 		// No event names a change of the scale or the units themselves.
 		if (rescaled || converted)
 			for (std::uint32_t o = 0; o < tables.objects.size() && o < tables.objectGeometry.size(); ++o)
-				if (converted || (tables.featureBits[o] & shadingEmissive.bit)) {
+				if (converted || (tables.featureBits[o] & shadingEmissive.bit))
 					NameShading(o, IsResidentSlot(o));
-					++shadingStats.resampled;
-				}
 		SortUnique(lodFadeChanged);
-		shadingStats.lodFadeEvents += lodFadeChanged.size();
 		NameShadingKeys(lodFadeChanged, a_slots);
 	}
 
@@ -557,7 +490,6 @@ namespace SceneRenderer::Scene
 		w.byte12 = vanilla.techniqueByte12;
 		w.byte7 = vanilla.techniqueByte7;
 		w.valid = true;
-		++constantsPostStats.techniqueInputsMoved;
 		for (std::uint32_t r = 0; r < tables.techniqueConstants.size(); ++r)
 			EvaluateTechniqueRow(r);
 	}
@@ -570,7 +502,6 @@ namespace SceneRenderer::Scene
 		const auto& inputs = FrameGlobals::Current().technique;
 		TechniqueConstants now;
 		EvaluateTechnique(row.passDescriptor, inputs, now);
-		++constantsPostStats.techniquesEvaluated;
 		// The row keeps the fog it was made with, so the time of day versions no row.
 		if (row.valid)
 			KeepTechniqueFog(row.value, now);
@@ -585,7 +516,6 @@ namespace SceneRenderer::Scene
 			row.bindingVersion = tables.NextVersion();
 		row.valid = true;
 		tables.NoteConstantsWrite();
-		++constantsPostStats.techniquesWritten;
 	}
 
 	void Coordinator::ApplyConstantsPosts()
@@ -598,10 +528,8 @@ namespace SceneRenderer::Scene
 			const auto& post = *a_post;
 			const std::uint32_t p = post.slot;
 			if (post.generation != tablesGeneration || p >= tables.pipelines.size() || p >= tables.pipelineConstants.size() || !(tables.pipelines[p] == post.key) ||
-				tables.pipelineBindingVersion[p] != post.binding) {
-				++constantsPostStats.stale;
+				tables.pipelineBindingVersion[p] != post.binding)
 				return;
-			}
 			auto& row = tables.pipelineConstants[p];
 			row.constants = post.constants;
 			row.key = post.key;
@@ -609,7 +537,6 @@ namespace SceneRenderer::Scene
 			row.version = tables.NextVersion();
 			row.valid = true;
 			wrote = true;
-			++constantsPostStats.pipelinesApplied;
 		});
 		if (wrote)
 			tables.NoteConstantsWrite();

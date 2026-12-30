@@ -485,15 +485,11 @@ namespace SceneRenderer::Scene
 		DCLF_ZONE("CS.DCLF.Ingest.SwitchCatchUps");
 		// Makes the write of NiSwitchNode::OnVisible, so it reads the held switch's state as a hook does.
 		const Engine::LiveReads::HookScope hook;
-		const auto start = std::chrono::steady_clock::now();
-		std::uint64_t caughtUp = 0;
 		for (const auto& node : a_request) {
 			auto* switchNode = node ? node->AsSwitchNode() : nullptr;
 			if (!switchNode)
 				continue;
-			if (CatchUpSwitch(*switchNode))
-				++caughtUp;
-			else {
+			if (!CatchUpSwitch(*switchNode)) {
 				// The engine's own update may have made the child current first, as for a harvested plant, and raises no event. So this does what the
 				// event's handler does: the child stays out of the scene until its placements are published and the mirror has the switch.
 				if (const auto selection = Engine::SelectionOf(*switchNode, Engine::ReadSwitch(*switchNode)); selection.child && selection.current) {
@@ -503,9 +499,6 @@ namespace SceneRenderer::Scene
 				PushSwitch(switchNode);
 			}
 		}
-		channels.catchUps.fetch_add(caughtUp, std::memory_order_relaxed);
-		channels.catchUpNs.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
-			std::memory_order_relaxed);
 	}
 
 	bool FrameView::CatchUpSwitch(RE::NiSwitchNode& a_switch)
@@ -625,7 +618,6 @@ namespace SceneRenderer::Scene
 		input->generation = generation;
 		channels.ancestorMapPosted.Post(std::move(input));
 		ancestorMapPostedGeneration = generation;
-		channels.accumulateInputs.ancestorMapsPosted.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	void FrameView::CaptureLightingShader()

@@ -52,7 +52,6 @@ namespace SceneRenderer::Scene
 		ankerl::unordered_dense::map<const RE::BSShaderMaterial*, std::vector<std::uint32_t>> materialDependents;
 		std::uint32_t tablesGeneration = 0;
 		std::uint32_t materialVersions = 0;
-		std::array<std::uint64_t, kChangeCauseCount> reportedChangeCounts{};
 		std::vector<std::uint32_t> refreshedGeometry;  // re-resolved in place this walk
 		// Counted from the logs. Objects that draw a stale geometry slot are rewritten.
 		struct SlotReferences

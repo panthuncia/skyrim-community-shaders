@@ -12,14 +12,12 @@ namespace DCLF::Features::OcclusionMaps
 		{
 			// The shadow counters are reset right after this point (Reports::Stats).
 			const auto& shadow = IndirectDraws::Get().GetShadowStats();
-			const auto frames = FrameDriver::Get().TakeOcclusionFrames();
+			const auto empty = FrameDriver::Get().TakeOcclusionEmpty();
 			for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
-				if (shadow.occlusionDrawn[v] || shadow.occlusionNotReady[v] || frames.empty[v])
+				if (shadow.occlusionDrawn[v] || shadow.occlusionNotReady[v] || empty[v])
 					logger::info(
-						"[DCLF] {} occlusion: DCLF drew {} maps in the shadow epoch, {} taken it could not draw, {} left "
-						"empty; {} frames drawn while occluders were still joining (left out until members; {} now)",
-						Extensions::OcclusionMapOf(v).report, shadow.occlusionDrawn[v], shadow.occlusionNotReady[v],
-						frames.empty[v], frames.joining[v], frames.lacking[v]);
+						"[DCLF] {} occlusion: DCLF drew {} maps in the shadow epoch, {} taken it could not draw, {} left empty",
+						Extensions::OcclusionMapOf(v).report, shadow.occlusionDrawn[v], shadow.occlusionNotReady[v], empty[v]);
 			if (shadow.occlusionEpochs)
 				logger::info("[DCLF] occlusion maps: in {} shadow epochs, render thread {:.3f} ms per epoch (their latches)", shadow.occlusionEpochs,
 					shadow.occlusionMs / shadow.occlusionEpochs);

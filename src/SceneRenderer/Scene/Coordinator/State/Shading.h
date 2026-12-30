@@ -10,10 +10,6 @@ namespace SceneRenderer::Scene
 		bool shadingNamedAll = false;               // NameShadingEvents named every slot once
 		Extensions::EmissiveScale shadingEmissive;  // also scales the emissive colours of slots with its bit
 		EmissiveUnits shadingUnits;                 // of every named slot's emissive colour
-		struct ShadingStats
-		{
-			std::uint64_t resampled = 0, lodFadeEvents = 0, emittanceEvents = 0;
-		} shadingStats;
 		std::vector<const void*> lodFadeChanged;
 	};
 }
