@@ -143,17 +143,16 @@ namespace SceneRenderer::Direct
 		std::span<const FamilyDraw> families;
 	};
 
-	/** @brief One recording's state. */
+	/** @brief One recording's state. It adds its counts to the frame's when it goes. */
 	struct RecordContext
 	{
 		rhi::CommandList& list;
 		const ViewBatchSet& set;
 		ViewType view = ViewType::Main;
-		std::uint32_t viewIndex = 0;
 		Site site = Site::Depth;
 		bool depthPass = false;  // with view Decal, the decal depth pass
 		const RecordBindings& bindings;
-		FrameCounters* counters = nullptr;  // atomic, since parallel recordings share it. May be null
+		FrameCounters& counters;
 		// Batches draw their runs from this buffer, and direct draws use the pulled pipelines too. Null draws directly.
 		const IndirectBuffer* indirect = nullptr;
 		// First person's colour pass has only two targets, so its draws keep their view pipelines (VUID-vkCmdDrawIndexed-colorAttachmentCount-06179).
@@ -173,10 +172,11 @@ namespace SceneRenderer::Direct
 		std::uint32_t drawn = 0;
 		// sameBinds: binds of the pipeline already bound, for another bucket.
 		std::uint32_t binds = 0, sameBinds = 0, pushes = 0, indirects = 0;
-		std::uint32_t countedBinds = 0, countedSameBinds = 0, countedPushes = 0, countedIndirects = 0;
-		std::uint64_t indices = 0, countedIndices = 0;
+		std::uint64_t indices = 0;
 		// Whether the last pushed draw words are a run's. A direct draw replaces them.
 		bool runWordsPushed = false;
+
+		~RecordContext();
 	};
 
 	RecordPass PassOf(ViewType a_view, bool a_depthPass);
@@ -196,24 +196,22 @@ namespace SceneRenderer::Direct
 	/** @brief A terrain group's colour draws in the second pass. */
 	void RecordTerrainGroup(RecordContext& a_context, std::uint32_t a_group, std::span<const CulledBatch* const> a_batches);
 
-	/**
-	 * @brief The batches' forward lanes in the engine's blended order, merged across batches. The block-out hosts (kLaneBlockOutHost)
-	 * come first and the engine's grouped alphas (kLaneForwardLast) last. Within a kind: farther first, then a
-	 * plain draw before a group's at equal depth, then by group, ordinal, object and first index. First person's opaque lanes are left
-	 * out: the main set's pipelines would shade them for the G-buffer, over their own colour.
-	 */
-	void RecordForward(RecordContext& a_context, std::span<const CulledBatch* const> a_batches);
-
-	/** @brief A forward draw in RecordForward's order. */
+	/** @brief A blended draw in SortForward's order. */
 	struct StagedForwardDraw
 	{
 		std::uint32_t bucket = 0, sequence = 0, objectWord = 0;
 	};
 
-	/** @brief Any thread. RecordForward's draws in order, for RecordStagedForward. a_bindings' sort rows, view-projection and pool firsts must be final. */
-	void StageForward(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::span<const CulledBatch* const> a_batches, std::vector<StagedForwardDraw>& a_out);
+	/**
+	 * @brief Any thread. The batches' lanes whose flags in a_laneBits equal a_lanes, in the engine's blended order, merged across batches. The
+	 * block-out hosts (kLaneBlockOutHost) come first and the engine's grouped alphas (kLaneForwardLast) last. Within a kind: farther first,
+	 * then a plain draw before a group's at equal depth, then by group, ordinal, object and first index. a_bindings' sort rows,
+	 * view-projection and pool firsts must be final.
+	 */
+	std::vector<StagedForwardDraw> SortForward(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::span<const CulledBatch* const> a_batches,
+		std::uint32_t a_laneBits, std::uint32_t a_lanes);
 
-	void RecordStagedForward(RecordContext& a_context, std::span<const StagedForwardDraw> a_draws);
+	void RecordForward(RecordContext& a_context, std::span<const StagedForwardDraw> a_draws);
 
 	/** @brief One decal group's draws, in the decal list's order. */
 	void RecordDecalGroup(RecordContext& a_context, std::uint32_t a_group, std::span<const CulledBatch* const> a_batches);

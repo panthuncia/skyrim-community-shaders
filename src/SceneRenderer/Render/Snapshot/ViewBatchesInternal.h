@@ -201,7 +201,7 @@ namespace SceneRenderer::Draws::detail
 	 */
 	struct RowBases
 	{
-		std::uint64_t pipelineRows = 0, materialRows = 0, shadowRows = 0;
+		std::uint64_t pipelineRows = 0, materialRows = 0;
 		RenderGraph::BufferRef pipelineRowsRef, materialRowsRef, shadowRowsRef;  // the direct draws' bases
 		const std::vector<ShadowPipelineKey>* slotKeys = nullptr;
 
@@ -250,7 +250,6 @@ namespace SceneRenderer::Draws::detail
 		RowBases rows;
 		rows.pipelineRows = RowBases::AddressOf(*a_in.payload, PayloadPart::PipelineRows);
 		rows.materialRows = RowBases::AddressOf(*a_in.payload, PayloadPart::MaterialRows);
-		rows.shadowRows = RowBases::AddressOf(*a_in.payload, PayloadPart::ShadowRows);
 		rows.pipelineRowsRef = RowBases::RefOf(*a_in.payload, PayloadPart::PipelineRows);
 		rows.materialRowsRef = RowBases::RefOf(*a_in.payload, PayloadPart::MaterialRows);
 		rows.shadowRowsRef = RowBases::RefOf(*a_in.payload, PayloadPart::ShadowRows);
@@ -264,11 +263,9 @@ namespace SceneRenderer::Draws::detail
 		auto set = std::make_shared<Direct::ViewBatchSet>();
 		set->keep = a_in.keep;
 		set->indexContents = Direct::IndexContentsOf(a_in.tables->geometries);  // the tables the payloads were built from
-		static Direct::IndexContentsSerials s_contentsSerials;
-		set->geometrySerial = s_contentsSerials.Of(set->indexContents);
+		set->geometrySerial = Direct::IndexContentsSerial(set->indexContents);
 		set->pipelineRowsBase = a_rows.pipelineRows;
 		set->materialRowsBase = a_rows.materialRows;
-		set->shadowRowsBase = a_rows.shadowRows;
 		set->pipelineRowsRef = a_rows.pipelineRowsRef;
 		set->materialRowsRef = a_rows.materialRowsRef;
 		set->shadowRowsRef = a_rows.shadowRowsRef;
@@ -484,7 +481,7 @@ namespace SceneRenderer::Draws::detail
 	};
 
 	/** @brief The bytes a lane takes in its batch. Must match LayOut's columns. */
-	constexpr std::size_t kLaneWords = 19;  // object, sequence, pipelineBucket, flags, fadeRoot, fadeDistance, ranges, 4 spheres, 8 live
+	constexpr std::size_t kLaneWords = 15;  // object, sequence, pipelineBucket, flags, fadeRoot, fadeDistance, ranges, 8 live spheres
 	constexpr std::size_t kLaneHalves = 1;  // sequenceCount
 	constexpr std::size_t kLaneBytes = kLaneWords * 4 + kLaneHalves * 2;
 
@@ -504,10 +501,6 @@ namespace SceneRenderer::Draws::detail
 		a_batch.fadeRoot = column();
 		a_batch.fadeDistance = floats();
 		a_batch.ranges = column();
-		a_batch.cx = floats();
-		a_batch.cy = floats();
-		a_batch.cz = floats();
-		a_batch.r = floats();
 		for (auto& live : a_batch.liveSpheres) {
 			live.cx = floats();
 			live.cy = floats();
@@ -547,20 +540,13 @@ namespace SceneRenderer::Draws::detail
 				batch.sequence[l] = lane.sequence;
 				batch.sequenceCount[l] = lane.sequenceCount;
 				batch.pipelineBucket[l] = lane.bucketKey;
+				batch.flags[l] = lane.flags;
 				batch.fadeRoot[l] = lane.fadeRoot;
 				batch.fadeDistance[l] = lane.fadeDistance;
 				batch.ranges[l] = lane.ranges;
 				std::array<float, 4> sphere{ 0.0f, 0.0f, 0.0f, -1.0f };
-				std::uint32_t flags = lane.flags;
-				if (!SnapshotSphere(a_tables, a_spheres, lane.object, sphere)) {
-					flags |= Direct::kLaneMover;
+				if (!SnapshotSphere(a_tables, a_spheres, lane.object, sphere))
 					a_movers.push_back({ static_cast<std::uint16_t>(a_view), batch.index, static_cast<std::uint16_t>(l) });
-				}
-				batch.flags[l] = flags;
-				batch.cx[l] = sphere[0];
-				batch.cy[l] = sphere[1];
-				batch.cz[l] = sphere[2];
-				batch.r[l] = sphere[3];
 				for (const auto& live : batch.liveSpheres) {
 					live.cx[l] = sphere[0];
 					live.cy[l] = sphere[1];

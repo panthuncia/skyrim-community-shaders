@@ -13,7 +13,6 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <span>
 #include <vector>
 
@@ -93,7 +92,6 @@ namespace SceneRenderer::Direct
 		kLaneFadeTest = 1u << 0,    // the fade distance test (kObjectFadeTest)
 		kLaneHeightTest = 1u << 1,  // the tree height test (kObjectHeightTest)
 		kLaneSunTest = 1u << 2,     // sun-miss bit computed per draw (kObjectSunTest)
-		kLaneMover = 1u << 3,       // its sphere is resampled per frame (the live column)
 		kLaneForward = 1u << 4,
 		kLaneLandscapeLights = 1u << 7,
 		// Terrain Blending's groups. In depth they draw with the rest, in colour by their own range after the decals.
@@ -129,7 +127,7 @@ namespace SceneRenderer::Direct
 	{
 		std::uint32_t count = 0;
 		std::uint32_t index = 0;  // in its list
-		// Per lane:
+		// Per lane, all set:
 		std::uint32_t* object = nullptr;  // bits 0-25 of the object word
 		std::uint32_t* sequence = nullptr;
 		std::uint16_t* sequenceCount = nullptr;   // its drawn ranges' sequences, consecutive from sequence
@@ -139,9 +137,7 @@ namespace SceneRenderer::Direct
 		float* fadeDistance = nullptr;
 		// DrawInput::ranges. The cull picks a LOD skin's sequences (kLodSequences). Other lanes draw all of theirs.
 		std::uint32_t* ranges = nullptr;
-		// Snapshot spheres, for static lanes.
-		float *cx = nullptr, *cy = nullptr, *cz = nullptr, *r = nullptr;
-		// Live spheres per frame parity, written for movers by FrameValues' producer.
+		// Spheres per frame parity. A static lane has the snapshot's in both, and FrameValues' producer writes a mover's every frame.
 		struct Spheres
 		{
 			float *cx = nullptr, *cy = nullptr, *cz = nullptr, *r = nullptr;
@@ -199,7 +195,7 @@ namespace SceneRenderer::Direct
 		RenderGraph::BufferRef sequencesRef;
 		std::uint32_t sequenceCount = 0;
 		// Rows in the sequences are offsets from these bases (kDirectFlagRelativeRows), pushed once per list.
-		std::uint64_t pipelineRowsBase = 0, materialRowsBase = 0, shadowRowsBase = 0;
+		std::uint64_t pipelineRowsBase = 0, materialRowsBase = 0;
 		RenderGraph::BufferRef pipelineRowsRef, materialRowsRef, shadowRowsRef;
 		// The first persistentSequences are in persistentArgs, the rest in sequenceArgs. Read through Args.
 		std::shared_ptr<const ArgsChunks> persistentArgs;
@@ -221,7 +217,7 @@ namespace SceneRenderer::Direct
 		std::vector<std::uint32_t> decalGroupFirst;
 		// Per geometry slot, the index buffer its sequences were resolved against (IndexContentsOf).
 		std::vector<std::uint64_t> indexContents;
-		std::uint64_t geometrySerial = 0;      // the same for sets with the same indexContents (IndexContentsSerials)
+		std::uint64_t geometrySerial = 0;      // the same for sets with the same indexContents (IndexContentsSerial)
 		std::vector<LaneRef> moverLanes;       // the lanes FrameValues writes the live spheres of
 		std::shared_ptr<std::byte[]> storage;  // recycled block, returned when the set goes
 		// Bound to the retirement point of every frame that draws the set, so its backing is not reused while read.
@@ -234,17 +230,8 @@ namespace SceneRenderer::Direct
 		const std::vector<ViewBatch>& List(ViewType a_view) const { return lists[static_cast<std::size_t>(a_view)]; }
 	};
 
-	/** @brief Gives sets with the same indexContents the same serial, so the render thread can keep what it derived. Not for the render thread. */
-	class IndexContentsSerials
-	{
-	public:
-		std::uint64_t Of(const std::vector<std::uint64_t>& a_contents);
-
-	private:
-		std::mutex lock;
-		std::vector<std::uint64_t> last;
-		std::uint64_t serial = 0;
-	};
+	/** @brief The same serial for the same contents as the last call's, so the render thread can keep what it derived. Not for the render thread. */
+	std::uint64_t IndexContentsSerial(const std::vector<std::uint64_t>& a_contents);
 
 	/** @brief The live sphere column of a frame. */
 	inline std::size_t LiveParity(std::uint64_t a_frameValuesSeq) { return static_cast<std::size_t>(a_frameValuesSeq & 1u); }
@@ -304,20 +291,21 @@ namespace SceneRenderer::Direct
 
 	using IndirectRun = org::services::IndirectRun;  // ORGModuleServices/Passes/IndirectRuns.h
 
+	/** @brief A draw mask's low half when every sequence of the lane is drawn. */
+	inline constexpr std::uint32_t kDrawAllSequences = 0xFFFFu;
+
 	/** @brief A batch's culled draws for one view, in the culling job's arena until the frame slot retires. */
 	struct CulledBatch
 	{
 		const ViewBatch* batch = nullptr;
-		std::uint32_t view = 0;
 		std::uint32_t count = 0;
 		const std::uint16_t* lanes = nullptr;
 		const std::uint32_t* objectWords = nullptr;  // index, local shadow mask, cross-fade copy, sun miss
-		// Per kept lane: bits 0-15 the sequences drawn, bits 16-31 those drawn as the LOD cross-fade copy. Null draws every sequence.
+		// Per kept lane: bits 0-15 the sequences drawn, bits 16-31 those drawn as the LOD cross-fade copy.
 		const std::uint32_t* drawMasks = nullptr;
 		// The indirect runs by part: 0 the pass's draws, 1 and 2 main colour's terrain groups. Null draws the lanes directly.
 		const IndirectRun* runs = nullptr;
 		std::array<std::uint32_t, 4> runStart{};
-		bool hasRuns = false;
 	};
 
 	/** @brief Cull jobs push and the site's late pass drains. */
@@ -336,13 +324,15 @@ namespace SceneRenderer::Direct
 		kCount
 	};
 
-	/** @brief One frame's counters for the report. */
+	/** @brief One frame's counters for the report. Pool jobs and recordings add to it at the same time (detail::Add). */
 	struct FrameCounters
 	{
 		std::array<std::uint32_t, kViewTypes> batches{}, drawn{};
+		std::array<std::uint32_t, static_cast<std::size_t>(Site::kCount)> siteRuns{}, siteEmpty{};  // siteEmpty: recorded sites that drew nothing
 		std::array<double, kViewTypes> cullUs{};
 		std::array<double, static_cast<std::size_t>(Site::kCount)> recordUs{};  // on the recording thread
 		std::uint32_t waits = 0;                                                // recordings waiting for a batch not yet published
+		std::uint32_t unsortedForward = 0;                                      // forward sorts whose upload job failed
 		// Slots whose pool range moved to another buffer this frame, so their draws are skipped.
 		std::uint32_t staleGeometry = 0;
 		std::uint32_t binds = 0, sameBinds = 0, pushes = 0;

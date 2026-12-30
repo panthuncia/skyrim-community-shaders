@@ -114,8 +114,6 @@ namespace SceneRenderer::Direct
 		std::shared_ptr<const EntryRoots> entryRoots;
 		// False on an observer's frame, where the GPU's events report visibility.
 		bool reportsVisibility = true;
-		// The colour commit opens water sites when the set has water lanes. Not on an observer's frame.
-		bool waterSites = false;
 		std::shared_ptr<const void> storage;  // owns every span above
 		// Main camera batches still to cull, plus one for the publication. The last to finish diffs the verdicts.
 		mutable std::atomic<std::uint32_t> pendingStamps{ 0 };
@@ -179,7 +177,7 @@ namespace SceneRenderer::Direct
 	std::shared_ptr<const CullFrame> LatestCullFrame();
 
 	/** @brief Any pool thread. Culls a_batch into a_arena with the live spheres of a_parity. */
-	const CulledBatch& CullBatch(const ViewBatch& a_batch, std::uint32_t a_parity, const CullView& a_view, const CullFrame& a_frame, CullArena& a_arena);
+	CulledBatch& CullBatch(const ViewBatch& a_batch, std::uint32_t a_parity, const CullView& a_view, const CullFrame& a_frame, CullArena& a_arena);
 	/** @brief Any pool thread, once after each CullBatch. True for the frame's last batch to stamp, whose thread then calls DiffVisibility. */
 	bool LastStamps(const CullView& a_view, const CullFrame& a_frame);
 	/** @brief Any thread. The first diff of a_sceneFrame or a later one reports every verdict again. A frame may end without a diff. */
@@ -187,7 +185,8 @@ namespace SceneRenderer::Direct
 	/** @brief Posts what changed in the frame's verdicts (kAccumulated). Reads every object, so a cull job calls it after handing on its draws. */
 	void DiffVisibility(const CullFrame& a_frame);
 
-	const CulledBatch& ColourObjectWords(const CulledBatch& a_depth, const CullView& a_colour, const CullFrame& a_frame, CullArena& a_arena);
+	/** @brief A copy of a depth batch without its runs, with the object words of the colour view. */
+	CulledBatch& ColourObjectWords(const CulledBatch& a_depth, const CullView& a_colour, const CullFrame& a_frame, CullArena& a_arena);
 
 	// Views from the latches the GPU path writes at the same point.
 

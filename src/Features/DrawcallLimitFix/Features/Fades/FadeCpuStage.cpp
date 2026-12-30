@@ -428,7 +428,6 @@ namespace DCLF::Features::Fades
 				frame->programs = s.portals->words;
 			// Portal tests only decide visibility stamps, and an observer's culls stamp nothing.
 			frame->reportsVisibility = !a_input.observer;
-			frame->waterSites = !a_input.observer;
 			if (!a_input.observer)
 				frame->portalTestBatch = &::DCLF::Portals::PortalTestCpuBatch;
 			frame->fadeEye = a_input.fadeEye;

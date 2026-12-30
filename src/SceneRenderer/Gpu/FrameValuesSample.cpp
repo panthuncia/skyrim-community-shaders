@@ -398,7 +398,7 @@ namespace SceneRenderer
 			for (const auto& batch : set->List(a_type))
 				for (std::uint32_t lane = 0; lane < batch.count; ++lane)
 					if (const std::uint32_t object = batch.object[lane];
-						object < a_out.size() && (!a_forwardLanes || !batch.flags || (batch.flags[lane] & Direct::kLaneForward)))
+						object < a_out.size() && (!a_forwardLanes || (batch.flags[lane] & Direct::kLaneForward)))
 						target->rows[object] = Direct::ForwardSortRowOf(a_out[object]);
 		};
 		store(Direct::ViewType::Forward, false);

@@ -71,7 +71,7 @@ namespace SceneRenderer::Direct::detail
 		std::uint32_t received = 0;
 		// Null uses the run's bindings.
 		const RecordBindings* bindings = nullptr;
-		// The forward and refraction views, which the view's last cull sorts on the pool (StageForward). Null for others.
+		// The forward and refraction views, which the view's last cull sorts on the pool (StageView). Null for others.
 		RecordBindings* stageBindings = nullptr;
 		std::atomic<std::uint32_t> cullJobs{ 0 };
 		std::atomic<bool> staged{ false };
@@ -96,14 +96,13 @@ namespace SceneRenderer::Direct::detail
 		SiteView *main = nullptr, *decal = nullptr, *forward = nullptr, *refractionView = nullptr;
 		bool refraction = false;
 		SiteView* water = nullptr;  // the water mask's or surface's list
-		// False once its epoch was not submitted.
-		bool valid = true;
-		// Per-file state for this run.
-		std::shared_ptr<void> shadowState, viewState, familyState;
-		// Opens when its late pass would not wait for any view (SitePass::WhenRecordable). Armed by AdoptSiteRun. With marksOnly the run
-		// records only its focus marks.
+		// False once its epoch was not submitted. A worker may read it while it records the run.
+		std::atomic<bool> valid{ true };
+		// What the site's file keeps for the run: ShadowState, HostedRun or FirstPersonRun.
+		std::shared_ptr<void> state;
+		// Opens when its late pass would not wait for any view (SitePass::WhenRecordable). AdoptSiteRun sets what it expects. With marksOnly
+		// the run records only its focus marks.
 		std::shared_ptr<RecordLatch> recordable = std::make_shared<RecordLatch>();
-		bool recordableArmed = false;
 		// The late passes (SitePart) that have not taken the run yet.
 		std::atomic<std::uint32_t> passesLeft{ 1 };
 		bool marksOnly = false;
@@ -115,51 +114,56 @@ namespace SceneRenderer::Direct::detail
 		SiteRun* run = nullptr;
 	};
 
-	/** @brief Everything a frame's sites made, kept until the frame's submissions have retired. */
-	struct FrameSlot
+	/**
+	 * @brief What a slot holds of one frame. A released slot starts from an empty one, and the old one is destroyed on the pool. Members go in
+	 * reverse order, so runs go before their views.
+	 */
+	struct SlotFrame
 	{
 		bool used = false;
 		bool ownsEpochs = false;        // a CPU frame's. A GPU-driven frame's holds only its forward family and focus marks.
 		std::uint64_t retirePoint = 0;  // on the retirement clock, taken at the frame's end
 		bool retireNoted = false;
-		bool closed = false;            // its GPU work is done: its continuations do nothing
+		bool closed = false;  // its GPU work is done: its continuations do nothing
+		std::uint32_t sceneFrame = 0;
+		bool poolFirstsTaken = false;
+		bool depthRan = false;
+		// A run of this frame clears and draws the refraction normals, so later ones draw over them.
+		bool refractionBegun = false;
+		std::shared_ptr<void> viewState, familyState;  // ViewSites.cpp's and Families.cpp's
+		// The main list's depth batches, for colour's object words, and what dispatches colour's culls once they are in (colourGate).
+		std::function<void()> colourDispatch;
+		std::unique_ptr<std::atomic<const CulledBatch*>[]> mainDepth;
+		std::size_t mainDepthCount = 0;
+		std::shared_ptr<const ViewBatchSet> set;
+		std::vector<std::shared_ptr<const void>> holds;
+		std::deque<SiteView> views;
+		std::deque<SiteRun> runs;
+		SiteRun* forwardRun = nullptr;
+		// The water mask's and surface's runs, opened by the colour commit.
+		std::array<SiteRun*, 2> waterRuns{};
+		FrameCounters counters;
+	};
+
+	/** @brief Everything a frame's sites made, kept until the frame's submissions have retired, and the memory the slot's next frame uses again. */
+	struct FrameSlot : SlotFrame
+	{
 		std::vector<CullArena> arenas;  // per pool worker
 		std::vector<std::unique_ptr<CulledQueue>> queues;  // reused, because an EventQueue's ring is never freed
 		std::size_t queuesUsed = 0;
-		std::deque<SiteView> views;
-		std::deque<SiteRun> runs;
-		std::vector<std::shared_ptr<const void>> holds;
-		std::shared_ptr<const ViewBatchSet> set;
-		std::uint32_t sceneFrame = 0;
 		// The pool's first indices after the frame's first drawing commit.
 		std::vector<std::uint32_t> poolFirsts;
-		bool poolFirstsTaken = false;
 		// What poolFirsts was taken from. The same geometry and pool serial give the same firsts, so a steady scene keeps them.
 		std::uint64_t poolFirstsGeometry = 0;
 		std::uint64_t poolFirstsSerial = 0;
 		std::uint32_t poolFirstsStale = 0;
 		std::shared_ptr<ForwardRows> forwardRows;
-		// The main list's depth batches, for colour's object words, and the gate that dispatches colour culls.
-		std::unique_ptr<std::atomic<const CulledBatch*>[]> mainDepth;
-		std::size_t mainDepthCount = 0;
 		std::atomic<std::uint32_t> mainDepthPending{ 0 };
 		std::atomic<int> colourGate{ 0 };
-		std::function<void()> colourDispatch;
-		bool depthRan = false;
-		SiteRun* forwardRun = nullptr;
-		// A run of this frame clears and draws the refraction normals, so later ones draw over them.
-		bool refractionBegun = false;
-		// The water mask's and surface's runs, opened by the colour commit.
-		std::array<SiteRun*, 2> waterRuns{};
-		std::shared_ptr<void> shadowState, viewState, familyState;
 		// Pool work still running for this slot's frame. The slot is released only once none is left, and a continuation that starts after
 		// the slot moved on does nothing.
 		std::atomic<std::uint32_t> outstanding{ 0 };
 		std::atomic<std::uint64_t> generation{ 0 };
-		FrameCounters counters;
-		std::array<std::uint32_t, kSites> siteRuns{}, siteEmpty{};
-		std::uint32_t waits = 0;
-		std::uint32_t unsortedForward = 0;  // without sort rows
 		// Written by cull jobs and read by the GPU until the frame retires, for a frame that ownsEpochs. A frame that needs more grows it, and
 		// its overflow draws directly.
 		std::shared_ptr<org::Buffer> drawBuffer;

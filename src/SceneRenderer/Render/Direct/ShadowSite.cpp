@@ -63,7 +63,7 @@ namespace SceneRenderer::Direct::detail
 
 	void RecordShadowSite(rhi::CommandList& a_list, SiteRun& a_run, const SiteTargets& a_targets)
 	{
-		const auto* state = static_cast<const ShadowState*>(a_run.shadowState.get());
+		const auto* state = static_cast<const ShadowState*>(a_run.state.get());
 		if (!state)
 			return;
 		for (const auto& pass : state->passes) {
@@ -101,7 +101,7 @@ namespace SceneRenderer::Direct
 		state->sunEntry.assign(a_inputs.sunEntry.begin(), a_inputs.sunEntry.end());
 		if (resources.scene)
 			state->strict = FrameStrictGates(*resources.scene, slot->sceneFrame);
-		run.shadowState = state;
+		run.state = state;
 		RecordBindings common{};
 		common.resourceHeap = shape.resourceHeap;
 		common.samplerHeap = shape.samplerHeap;
@@ -159,8 +159,7 @@ namespace SceneRenderer::Direct
 				push[kShadowPushFeatureData + 1] = 0;
 			}
 			bindings.shadowMapRow = mapRow;
-			CullView cull = occlusion ? CullViewOfLatch(latched.type, latched.slot, latched.latch) :
-			                            ShadowCullView(latched.type, latched.slot, latched.latch, state->sunEntry);
+			CullView cull = ShadowCullView(latched.type, latched.slot, latched.latch, state->sunEntry);
 			cull.strict = state->strict.get();
 			auto& site = NewView(*slot, run, latched.type, cull, false);
 			site.bindings = &bindings;

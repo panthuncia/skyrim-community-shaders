@@ -45,22 +45,24 @@
 #include <chrono>
 #include <cstdlib>
 #include <deque>
+#include <mutex>
 #include <string_view>
 #include <thread>
 #include <vector>
 
 namespace SceneRenderer::Direct
 {
-	std::uint64_t IndexContentsSerials::Of(const std::vector<std::uint64_t>& a_contents)
+	std::uint64_t IndexContentsSerial(const std::vector<std::uint64_t>& a_contents)
 	{
-		// Unique across instances, so two builders never share a serial for different contents.
-		static std::atomic<std::uint64_t> s_serials{ 0 };
-		std::scoped_lock held(lock);
-		if (!serial || a_contents != last) {
-			last = a_contents;
-			serial = s_serials.fetch_add(1, std::memory_order_relaxed) + 1;
+		static std::mutex s_lock;
+		static std::vector<std::uint64_t> s_last;
+		static std::uint64_t s_serial = 0;
+		std::scoped_lock held(s_lock);
+		if (!s_serial || a_contents != s_last) {
+			s_last = a_contents;
+			++s_serial;
 		}
-		return serial;
+		return s_serial;
 	}
 }
 
@@ -182,23 +184,6 @@ namespace SceneRenderer::Direct::detail
 
 	void ArriveColour(FrameSlot& a_slot);
 
-	/** @brief A culled batch for the queue, with its indirect draws written if its view has them. */
-	CulledBatch* FinishCulled(FrameSlot& a_slot, SiteRun& a_run, SiteView& a_view, CullArena& a_arena, const CulledBatch& a_culled,
-		const RecordBindings& a_bindings)
-	{
-		auto* out = a_arena.Make<CulledBatch>(1);
-		*out = a_culled;
-		out->hasRuns = false;
-		// A focus mark view's runs bind the mark pipelines, as BeginList does for its direct draws.
-		const RecordPass pass = a_view.focusMark ? RecordPass::FocusMark : PassOf(a_view.type, a_view.depthPass);
-		if (DrawsIndirect(a_run, a_view))
-			if (const auto indices = WriteIndirectDraws(*out, *a_slot.set, a_view.type, pass, a_bindings, a_slot.indirect, a_arena)) {
-				std::atomic_ref<std::uint64_t>(a_slot.counters.indices[static_cast<std::size_t>(a_run.site)]).fetch_add(indices, std::memory_order_relaxed);
-				std::atomic_ref<std::uint64_t>(a_slot.counters.viewIndices[static_cast<std::size_t>(a_view.type)]).fetch_add(indices, std::memory_order_relaxed);
-			}
-		return out;
-	}
-
 	/** @brief Returns whether the caller is to report the frame's visibility (DiffVisibility) once the draws are handed on. */
 	bool CullJob(FrameSlot& a_slot, SiteRun& a_run, SiteView& a_view, const CullFrame& a_frame, std::size_t a_batch)
 	{
@@ -212,7 +197,7 @@ namespace SceneRenderer::Direct::detail
 		const bool depthMain = a_run.site == Site::Depth && a_view.type == ViewType::Main && !a_view.focusMark;
 		const auto& bindings = a_view.bindings ? *a_view.bindings : a_run.bindings;
 		bool lastStamps = false;
-		const CulledBatch* culled = nullptr;
+		CulledBatch* culled = nullptr;
 		if (a_view.colourWords) {
 			const CulledBatch* depth = a_batch < a_slot.mainDepthCount ? a_slot.mainDepth[a_batch].load(std::memory_order_acquire) : nullptr;
 			if (!depth) {
@@ -224,10 +209,16 @@ namespace SceneRenderer::Direct::detail
 			culled = &CullBatch(batch, parity, a_view.view, a_frame, arena);
 			lastStamps = LastStamps(a_view.view, a_frame);
 		}
-		auto* out = FinishCulled(a_slot, a_run, a_view, arena, *culled, bindings);
+		if (DrawsIndirect(a_run, a_view)) {
+			// A focus mark view's runs bind the mark pipelines, as BeginList does for its direct draws.
+			const RecordPass pass = a_view.focusMark ? RecordPass::FocusMark : PassOf(a_view.type, a_view.depthPass);
+			const std::uint64_t indices = WriteIndirectDraws(*culled, *a_slot.set, a_view.type, pass, bindings, a_slot.indirect, arena);
+			Add(a_slot.counters.indices[static_cast<std::size_t>(a_run.site)], indices);
+			Add(a_slot.counters.viewIndices[static_cast<std::size_t>(a_view.type)], indices);
+		}
 		if (depthMain && a_batch < a_slot.mainDepthCount)
-			a_slot.mainDepth[a_batch].store(out, std::memory_order_release);
-		a_view.queue->Push(out);
+			a_slot.mainDepth[a_batch].store(culled, std::memory_order_release);
+		a_view.queue->Push(culled);
 		Add(a_slot.counters.cullUs[static_cast<std::size_t>(a_view.type)], MicrosecondsSince(start));
 		if (depthMain && a_slot.mainDepthPending.fetch_sub(1, std::memory_order_acq_rel) == 1)
 			ArriveColour(a_slot);
@@ -240,7 +231,7 @@ namespace SceneRenderer::Direct::detail
 		if (a_slot.forwardRows && a_slot.forwardRows->filled.load(std::memory_order_acquire))
 			a_bindings.sortRows = a_slot.forwardRows->rows;
 		else
-			Add(a_slot.unsortedForward, 1u);
+			Add(a_slot.counters.unsortedForward, 1u);
 	}
 
 	/** @brief Pool. Sorts a staged view's draws once its culls are done. */
@@ -249,7 +240,7 @@ namespace SceneRenderer::Direct::detail
 		DCLF_ZONE("CS.DCLF.Cpu.ForwardSort");
 		const auto batches = AwaitAll(a_run, a_view);
 		TakeSortRows(a_slot, *a_view.stageBindings);
-		StageForward(*a_slot.set, *a_view.stageBindings, batches, a_view.stagedDraws);
+		a_view.stagedDraws = SortForward(*a_slot.set, *a_view.stageBindings, batches, 0u, 0u);
 		a_view.staged.store(true, std::memory_order_release);
 		a_view.drawable->Arrive();
 	}
@@ -365,7 +356,7 @@ namespace SceneRenderer::Direct::detail
 	{
 		if (const auto* batch = DrainView(a_view, a_index))
 			return *batch;
-		Add(a_run.slot->waits, 1u);
+		Add(a_run.slot->counters.waits, 1u);
 		ThreadSide::ReportRenderWait("a view's cull");
 		DCLF_ZONE("CS.DCLF.Cpu.AwaitBatch");
 		for (;;) {
@@ -421,7 +412,7 @@ namespace SceneRenderer::Direct::detail
 		std::vector<const CulledBatch*> batches;
 		batches.reserve(a_view.list->size());
 		a_list.BeginPass(a_begin);
-		RecordContext context{ a_list, *slot.set, a_view.type, a_view.view.viewIndex, a_run.site, a_view.depthPass, a_bindings, &slot.counters };
+		RecordContext context{ a_list, *slot.set, a_view.type, a_run.site, a_view.depthPass, a_bindings, slot.counters };
 		context.markRef = a_view.focusMark;
 		if (DrawsIndirect(a_run, a_view))
 			context.indirect = &slot.indirect;
@@ -478,7 +469,7 @@ namespace SceneRenderer::Direct::detail
 			decals = AwaitAll(a_run, *a_run.decal);
 		if (!decals.empty() && Extensions::MainRanges().anyDepthPrepass) {
 			a_list.BeginPass(SiteRendering("DCLF direct decal depth", {}, a_targets.depth, MainArea(a_run)).begin);
-			RecordContext context{ a_list, *slot.set, ViewType::Decal, 0, Site::Colour, true, a_run.bindings, &slot.counters };
+			RecordContext context{ a_list, *slot.set, ViewType::Decal, Site::Colour, true, a_run.bindings, slot.counters };
 			if (BeginList(context))
 				for (const auto& range : ranges)
 					if (range.depthPrepass && range.slot < Draws::kDecalGroups)
@@ -493,8 +484,8 @@ namespace SceneRenderer::Direct::detail
 		if (ranges.empty() || (decals.empty() && main.empty()))
 			return;
 		a_list.BeginPass(SiteRendering("DCLF direct second pass", a_targets.colours, a_targets.depth, MainArea(a_run)).begin);
-		RecordContext decal{ a_list, *slot.set, ViewType::Decal, 0, Site::Colour, false, a_run.bindings, &slot.counters };
-		RecordContext terrain{ a_list, *slot.set, ViewType::Main, 0, Site::Colour, false, a_run.bindings, &slot.counters };
+		RecordContext decal{ a_list, *slot.set, ViewType::Decal, Site::Colour, false, a_run.bindings, slot.counters };
+		RecordContext terrain{ a_list, *slot.set, ViewType::Main, Site::Colour, false, a_run.bindings, slot.counters };
 		if (a_run.main && DrawsIndirect(a_run, *a_run.main))
 			terrain.indirect = &slot.indirect;
 		for (const auto& range : ranges) {
@@ -526,17 +517,17 @@ namespace SceneRenderer::Direct::detail
 		if (a_run.forward) {
 			AwaitStaged(*a_run.forward);
 			a_list.BeginPass(SiteRendering("DCLF direct forward", colours.first(Draws::kForwardTargets), a_targets.depth, MainArea(a_run)).begin);
-			RecordContext context{ a_list, *slot.set, ViewType::Forward, 0, Site::Forward, false, a_run.bindings, &slot.counters };
+			RecordContext context{ a_list, *slot.set, ViewType::Forward, Site::Forward, false, a_run.bindings, slot.counters };
 			if (BeginList(context))
-				RecordStagedForward(context, a_run.forward->stagedDraws);
+				RecordForward(context, a_run.forward->stagedDraws);
 			a_list.EndPass();
 		}
 		if (const auto& normals = colours[Draws::kForwardTargets]; a_run.refractionView && a_run.refraction && normals.resource.valid()) {
 			AwaitStaged(*a_run.refractionView);
 			BeginRefractionNormals(a_list, normals, a_targets.depth, MainArea(a_run), true, "DCLF direct refraction normals");
-			RecordContext context{ a_list, *slot.set, ViewType::Refraction, 0, Site::Forward, false, a_run.refractionBindings, &slot.counters };
+			RecordContext context{ a_list, *slot.set, ViewType::Refraction, Site::Forward, false, a_run.refractionBindings, slot.counters };
 			if (BeginList(context))
-				RecordStagedForward(context, a_run.refractionView->stagedDraws);
+				RecordForward(context, a_run.refractionView->stagedDraws);
 			a_list.EndPass();
 		}
 	}
@@ -571,8 +562,7 @@ namespace SceneRenderer::Direct::detail
 	void RecordExecutingSite(Site a_site, rhi::CommandList& a_list, const org::RunRef& a_run, const SiteTargets& a_targets, SitePart a_part)
 	{
 		auto* run = TakeSiteRun(a_site, a_run);
-		// valid is shared with the render thread when a worker records the run.
-		if (!run || !std::atomic_ref<bool>(run->valid).load(std::memory_order_acquire))
+		if (!run || !run->valid)
 			return;
 		const auto start = Clock::now();
 		const auto drawnNow = [&] {
@@ -613,9 +603,9 @@ namespace SceneRenderer::Direct::detail
 		auto& slot = *run->slot;
 		// A run drawn in two parts counts once, with the first.
 		if (a_part != SitePart::Forward || !slot.ownsEpochs) {
-			Add(slot.siteRuns[siteIndex], 1u);
+			Add(slot.counters.siteRuns[siteIndex], 1u);
 			if (drawnNow() == drawnBefore)
-				Add(slot.siteEmpty[siteIndex], 1u);
+				Add(slot.counters.siteEmpty[siteIndex], 1u);
 		}
 		Add(slot.counters.recordUs[siteIndex], MicrosecondsSince(start));
 	}
@@ -623,25 +613,13 @@ namespace SceneRenderer::Direct::detail
 	namespace
 	{
 		/**
-		 * @brief A released slot's frame, destroyed on the pool because BasicRHI, ORG and DCLF deletions take locks. It has retired, so
-		 * nothing reads it. Members are destroyed in reverse order, runs before their views.
+		 * @brief Render thread. Destroys a retired frame on the pool, because BasicRHI, ORG and DCLF deletions take locks. Here only if the pool
+		 * refuses it at shutdown.
 		 */
-		struct ReleasedFrame
-		{
-			std::shared_ptr<void> familyState, viewState, shadowState;
-			std::function<void()> colourDispatch;
-			std::unique_ptr<std::atomic<const CulledBatch*>[]> mainDepth;
-			std::shared_ptr<const ViewBatchSet> set;
-			std::vector<std::shared_ptr<const void>> holds;
-			std::deque<SiteView> views;
-			std::deque<SiteRun> runs;
-		};
-
-		/** @brief Render thread. Destroys a_frame here only if the pool refuses it at shutdown. */
-		void ReleaseLater(std::unique_ptr<ReleasedFrame> a_frame)
+		void ReleaseLater(std::unique_ptr<SlotFrame> a_frame)
 		{
 			// Shared because a task must be copyable. The body destroys the frame, so no task copy left here does it on this thread.
-			auto frame = std::make_shared<std::unique_ptr<ReleasedFrame>>(std::move(a_frame));
+			auto frame = std::make_shared<std::unique_ptr<SlotFrame>>(std::move(a_frame));
 			(void)::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu,
 				"dclf cpu frame release", [frame](const auto&) {
 					DCLF_ZONE("CS.DCLF.Cpu.ReleaseFrame");
@@ -676,12 +654,12 @@ namespace SceneRenderer::Direct::detail
 		for (std::size_t site = 0; site < kSites; ++site) {
 			window.sum.recordUs[site] += c.recordUs[site];
 			window.sum.indices[site] += c.indices[site];
-			window.siteRuns[site] += a_slot.siteRuns[site];
-			window.siteEmpty[site] += a_slot.siteEmpty[site];
+			window.sum.siteRuns[site] += c.siteRuns[site];
+			window.sum.siteEmpty[site] += c.siteEmpty[site];
 		}
-		window.sum.waits += a_slot.waits;
+		window.sum.waits += c.waits;
 		window.sum.staleGeometry += c.staleGeometry;
-		window.unsortedForward += std::exchange(a_slot.unsortedForward, 0u);
+		window.sum.unsortedForward += c.unsortedForward;
 		window.sum.binds += c.binds;
 		window.sum.sameBinds += c.sameBinds;
 		window.sum.pushes += c.pushes;
@@ -689,31 +667,7 @@ namespace SceneRenderer::Direct::detail
 		for (auto& arena : a_slot.arenas)
 			arena.Reset();
 		a_slot.queuesUsed = 0;
-		auto released = std::make_unique<ReleasedFrame>();
-		std::swap(released->runs, a_slot.runs);
-		std::swap(released->views, a_slot.views);
-		std::swap(released->holds, a_slot.holds);
-		released->set = std::move(a_slot.set);
-		released->mainDepth = std::move(a_slot.mainDepth);
-		released->colourDispatch = std::exchange(a_slot.colourDispatch, nullptr);
-		released->shadowState = std::move(a_slot.shadowState);
-		released->viewState = std::move(a_slot.viewState);
-		released->familyState = std::move(a_slot.familyState);
-		ReleaseLater(std::move(released));
-		a_slot.poolFirstsTaken = false;
-		a_slot.mainDepthCount = 0;
-		a_slot.depthRan = false;
-		a_slot.forwardRun = nullptr;
-		a_slot.refractionBegun = false;
-		a_slot.waterRuns = {};
-		a_slot.counters = {};
-		a_slot.siteRuns = {};
-		a_slot.siteEmpty = {};
-		a_slot.waits = 0;
-		a_slot.retirePoint = 0;
-		a_slot.retireNoted = false;
-		a_slot.closed = false;
-		a_slot.used = false;
+		ReleaseLater(std::make_unique<SlotFrame>(std::exchange(static_cast<SlotFrame&>(a_slot), SlotFrame{})));
 	}
 
 	/** @brief Render thread, once a slot's GPU work is done. False while its pool jobs still run, and then it is asked again. */
@@ -803,6 +757,16 @@ namespace SceneRenderer::Direct::detail
 	{
 		constexpr std::uint32_t kMinimumIndirectDraws = 1u << 15;
 
+		/** @brief Render thread. A signature of draws at a draw record's stride. A null layout suits arguments that write no root constants. */
+		void MakeDrawSignature(std::span<const rhi::IndirectArg> a_args, rhi::PipelineLayoutHandle a_layout, rhi::CommandSignaturePtr& a_out)
+		{
+			rhi::CommandSignatureDesc desc{};
+			desc.args = { a_args.data(), static_cast<std::uint32_t>(a_args.size()) };
+			desc.byteStride = IndirectDrawStride();
+			if (S().device.CreateCommandSignature(desc, a_layout, a_out) != rhi::Result::Ok || !a_out)
+				::RenderGraph::Fatal("Drawcall Limit Fix", "a signature of the CPU pipeline's indirect draws could not be made");
+		}
+
 		/** @brief Render thread, once. A root constant argument names its root signature, so each layout the recorders bind needs its own. */
 		void EnsureLayoutSignatures(const DirectDrawLayouts& a_layouts)
 		{
@@ -813,15 +777,11 @@ namespace SceneRenderer::Direct::detail
 			args[0].kind = rhi::IndirectArgKind::Constant;
 			args[0].u.rootConstants = { 0, kDrawPushInstance, 1 };
 			args[1].kind = rhi::IndirectArgKind::DrawIndexed;
-			rhi::CommandSignatureDesc desc{};
-			desc.args = { args, 2 };
-			desc.byteStride = IndirectDrawStride();
 			const std::array<rhi::PipelineLayoutHandle, 2> bound{ a_layouts.main, a_layouts.shadow };
 			for (std::size_t i = 0; i < bound.size(); ++i) {
 				auto& entry = s.layoutSignatures[i];
 				entry.layout = bound[i];
-				if (s.device.CreateCommandSignature(desc, bound[i], entry.signature) != rhi::Result::Ok || !entry.signature)
-					::RenderGraph::Fatal("Drawcall Limit Fix", "a D3D12 indirect draws' signature could not be made");
+				MakeDrawSignature(args, bound[i], entry.signature);
 			}
 		}
 
@@ -837,20 +797,10 @@ namespace SceneRenderer::Direct::detail
 			if (!s.indirectSignature) {
 				rhi::IndirectArg draw{};
 				draw.kind = rhi::IndirectArgKind::DrawIndexed;
-				rhi::CommandSignatureDesc desc{};
-				desc.args = { &draw, 1 };
-				desc.byteStride = IndirectDrawStride();
-				if (s.device.CreateCommandSignature(desc, {}, s.indirectSignature) != rhi::Result::Ok || !s.indirectSignature)
-					::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's indirect draws' signature could not be made");
+				MakeDrawSignature({ &draw, 1 }, {}, s.indirectSignature);
 			}
-			if (::RenderGraph::Backend::BoundDrawRows() && !s.rowsSignature) {
-				const auto args = BoundRowsDrawArguments();
-				rhi::CommandSignatureDesc desc{};
-				desc.args = { args.data(), static_cast<std::uint32_t>(args.size()) };
-				desc.byteStride = IndirectDrawStride();
-				if (s.device.CreateCommandSignature(desc, layouts.main, s.rowsSignature) != rhi::Result::Ok || !s.rowsSignature)
-					::RenderGraph::Fatal("Drawcall Limit Fix", "the signature of the indirect draws that bind their rows could not be made");
-			}
+			if (::RenderGraph::Backend::BoundDrawRows() && !s.rowsSignature)
+				MakeDrawSignature(BoundRowsDrawArguments(), layouts.main, s.rowsSignature);
 			// D3D12 below Shader Model 6.8 writes the instance word through a per-layout signature.
 			const bool instanceWord = ::RenderGraph::Backend::D3D12InstanceWord();
 			if (instanceWord)
@@ -886,18 +836,15 @@ namespace SceneRenderer::Direct
 		/** @brief Render thread, when the commit adopts the run. Its recordable latch now counts the views its recording waits for. */
 		void ArmRecordable(SiteRun& a_run)
 		{
-			if (std::exchange(a_run.recordableArmed, true))
-				return;
-			if (std::atomic_ref<bool>(a_run.valid).load(std::memory_order_acquire))
-				for (auto* view : a_run.views) {
-					if (a_run.marksOnly && !view->focusMark)
-						continue;
-					// Culled for its stamps alone when nothing refracts this frame.
-					if (view == a_run.refractionView && !a_run.refraction)
-						continue;
-					a_run.recordable->Expect(1);
-					view->drawable->Then([latch = a_run.recordable] { latch->Arrive(); });
-				}
+			for (auto* view : a_run.views) {
+				if (a_run.marksOnly && !view->focusMark)
+					continue;
+				// Culled for its stamps alone when nothing refracts this frame.
+				if (view == a_run.refractionView && !a_run.refraction)
+					continue;
+				a_run.recordable->Expect(1);
+				view->drawable->Then([latch = a_run.recordable] { latch->Arrive(); });
+			}
 			a_run.recordable->Arrive();
 		}
 	}
@@ -1038,7 +985,7 @@ namespace SceneRenderer::Direct
 			AdoptSiteRun(); }, std::move(a_owner));
 		// A submitted run's late pass may still read it.
 		if (auto* run = std::exchange(s.pending, nullptr); run && !submitted)
-			std::atomic_ref<bool>(run->valid).store(false, std::memory_order_release);
+			run->valid = false;
 		// An unsubmitted epoch never ran the scatter it took. A later epoch of the frame takes it.
 		if (!submitted && !scatterTakenBefore)
 			values.ReturnScatter();
@@ -1275,7 +1222,7 @@ namespace SceneRenderer::Direct
 		if (!slot || !slot->ownsEpochs || a_range >= slot->waterRuns.size())
 			return nullptr;
 		auto* run = std::exchange(slot->waterRuns[a_range], nullptr);
-		if (!run || !run->valid)
+		if (!run)
 			return nullptr;
 		run->bindings.alternatePrograms = a_alternate;
 		return run;
@@ -1283,15 +1230,12 @@ namespace SceneRenderer::Direct
 
 	void WhenWaterRunRecordable(const detail::SiteRun& a_run, std::function<void()> a_ready)
 	{
-		if (a_run.water)
-			a_run.water->drawable->Then(std::move(a_ready));
-		else
-			a_ready();
+		a_run.water->drawable->Then(std::move(a_ready));
 	}
 
 	void RecordWaterDraws(detail::SiteRun* a_run, rhi::CommandList& a_list, std::span<const Attachment> a_colours, const Attachment& a_depth)
 	{
-		if (!a_run || !a_run->valid || !a_run->water || a_colours.empty())
+		if (!a_run || a_colours.empty())
 			return;
 		const auto start = Clock::now();
 		auto& slot = *a_run->slot;
@@ -1299,7 +1243,7 @@ namespace SceneRenderer::Direct
 		if (std::ranges::any_of(batches, [](const CulledBatch* a_batch) { return a_batch->count != 0; })) {
 			const bool mask = a_run->site == Site::WaterMask;
 			RecordRangePass(a_list, SiteRendering(mask ? "DCLF direct water mask" : "DCLF direct water surface", a_colours, a_depth, MainArea(*a_run)), [&] {
-				RecordContext context{ a_list, *slot.set, ViewType::Water, 0, a_run->site, mask, a_run->bindings, &slot.counters };
+				RecordContext context{ a_list, *slot.set, ViewType::Water, a_run->site, mask, a_run->bindings, slot.counters };
 				if (BeginList(context))
 					for (const auto* batch : batches)
 						if (batch->count)
