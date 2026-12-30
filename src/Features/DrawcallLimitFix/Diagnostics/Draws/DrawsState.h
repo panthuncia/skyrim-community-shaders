@@ -2,7 +2,6 @@
 
 // DrawsState: the draw observers' state between hook points. Render thread unless noted.
 
-#include "ColourCopies.h"
 #include "DrawsView.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Observe/ParityCounter.h"

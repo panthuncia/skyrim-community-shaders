@@ -10,27 +10,92 @@
 #include "Features/DrawcallLimitFix/Features/Portals/Portals.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Observers.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/Revision/Shapes.h"
 #include "SceneRenderer/Render/Shadow/ShadowBuild.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
+#include <Render/PassBuilders.h>
+#include <Render/RunReadback.h>
+#include <Render/RunRef.h>
+#include <RenderPasses/RunReadbackPass.h>
+
+#include <atomic>
+#include <cstddef>
+#include <cstring>
+#include <deque>
+#include <optional>
 
 namespace DCLF::Diagnostics
 {
 	namespace
 	{
+		constexpr std::size_t kCopiedBuffers = 3;
+
 		/** @brief The visibility words, the frustum stamps, then the cull's queries. */
-		ColourCopies& SetParityCopies()
+		std::array<Draws::Versioned, kCopiedBuffers> CopiedBuffers(const Draws::Resources& a_resources)
 		{
-			// Never destroyed: graphs and recordings hold its readbacks.
-			static auto* copies = new ColourCopies("cs.dclf.set-parity-copy", [](const Draws::Resources& a_resources) {
-				return std::vector<ColourCopies::Source>{ { a_resources.visibility, nullptr }, { a_resources.frustum, nullptr },
-					{ Extensions::CullBindingBuffer(Api::CullBindingSlot::MemberQueries, *a_resources.scene), nullptr } };
-			});
-			return *copies;
+			return { a_resources.visibility, a_resources.frustum, Extensions::CullBindingBuffer(Api::CullBindingSlot::MemberQueries, *a_resources.scene) };
+		}
+
+		/**
+		 * @brief The readback for one set of buffer sizes. The buffers grow without a graph build, so the snapshot builder makes a set for
+		 * each size a revision names before that revision is recorded. The recording and the commit find it by those sizes.
+		 */
+		struct CopySet
+		{
+			std::array<std::uint64_t, kCopiedBuffers> sizes{}, offsets{};  // bytes, and where each starts in a region
+			// A region per colour run. It starts with the run's stamp.
+			std::shared_ptr<org::RunReadback> readback;
+			const CopySet* next = nullptr;
+		};
+		// Only the snapshot builder adds, and nothing is removed, so any thread can walk it. Graphs and recordings hold the readbacks.
+		std::atomic<const CopySet*> copySets{ nullptr };
+
+		/** @brief All zero when a_versions lacks one of the buffers. */
+		std::array<std::uint64_t, kCopiedBuffers> CopySizesOf(const Draws::Resources& a_resources, const Draws::NamedVersions& a_versions)
+		{
+			std::array<std::uint64_t, kCopiedBuffers> sizes{};
+			const auto buffers = CopiedBuffers(a_resources);
+			for (std::size_t b = 0; b < buffers.size(); ++b) {
+				const auto version = buffers[b] ? a_versions.Find(*buffers[b]) : nullptr;
+				if (!version || !version->buffer)
+					return {};
+				sizes[b] = version->buffer->GetSize();
+			}
+			return sizes;
+		}
+
+		const CopySet* FindCopySet(const std::array<std::uint64_t, kCopiedBuffers>& a_sizes)
+		{
+			const auto* set = copySets.load(std::memory_order_acquire);
+			while (set && set->sizes != a_sizes)
+				set = set->next;
+			return set;
+		}
+
+		/** @brief A colour run's copy. Its words are the epoch's of `stamp`. */
+		struct CopyTicket
+		{
+			const CopySet* set = nullptr;
+			std::uint32_t lease = 0, region = 0, stamp = 0;
+		};
+
+		/** @brief The copy the committed run will make. Empty when it makes none: nothing on the GPU culls or builds draws in a CPU frame. */
+		std::optional<CopyTicket> CopyTicketOf(const org::RunRef& a_run, std::uint32_t a_stamp)
+		{
+			const auto& impl = DrawsView::Get();
+			if (Draws::CpuFrame() || !impl.resources)
+				return std::nullopt;
+			const auto* set = FindCopySet(CopySizesOf(*impl.resources, impl.Adopted()));
+			const std::uint32_t region = set ? set->readback->RegionOf(a_run) : org::RunReadback::kNoRegion;
+			if (region == org::RunReadback::kNoRegion)
+				return std::nullopt;
+			return CopyTicket{ set, a_run.lease, region, a_stamp };
 		}
 
 		/** @brief BuildDrawsCS's Culled on the CPU: every corner of the bound's box is outside one plane. */
@@ -61,7 +126,7 @@ namespace DCLF::Diagnostics
 		/** @brief The CPU's side of a frame, kept until the frame's copy is read. */
 		struct SetParityFrame
 		{
-			std::optional<ColourCopies::Ticket> ticket;  // the copy still out
+			std::optional<CopyTicket> ticket;  // the copy still out
 			// The GPU's visibility words, by object. Empty when the CPU drew the frame, or when its copy was lost.
 			std::vector<std::uint32_t> words;
 			std::uint32_t frame = 0;                // the scene step, which the GPU's words carry
@@ -108,8 +173,8 @@ namespace DCLF::Diagnostics
 		/** @brief Render thread. */
 		struct SetParityState
 		{
-			std::deque<SetParityFrame> frames;           // one per frame in flight
-			std::optional<ColourCopies::Ticket> ticket;  // the committed epoch's copy
+			std::deque<SetParityFrame> frames;  // one per frame in flight
+			std::optional<CopyTicket> ticket;   // the committed epoch's copy
 			// The last depth epoch's culling camera with the eye folded in, since set parity projects absolute bounds, and whether it culled.
 			std::array<float, 16> depthViewProj{};
 			bool depthCulled = false;
@@ -156,9 +221,59 @@ namespace DCLF::Diagnostics
 		}
 	}
 
-	void GrowSetParityCopies(const MainVersionsSealed& a_sealed) { SetParityCopies().Grow(a_sealed.resources, a_sealed.sealed); }
+	void GrowSetParityCopies(const MainVersionsSealed& a_sealed)
+	{
+		const auto sizes = CopySizesOf(a_sealed.resources, a_sealed.sealed);
+		auto* host = RenderGraphRuntime::Get().Host();
+		if (!sizes[0] || !host || FindCopySet(sizes))
+			return;
+		// Aligned, so a region's rows can be read in place.
+		constexpr std::uint64_t kAlign = 16;
+		auto set = std::make_unique<CopySet>();
+		set->sizes = sizes;
+		std::uint64_t bytes = kAlign;  // the stamp
+		for (std::size_t b = 0; b < sizes.size(); ++b) {
+			set->offsets[b] = bytes;
+			bytes += (sizes[b] + kAlign - 1) / kAlign * kAlign;
+		}
+		// The colour epoch is submitted from published copies, one per frame in flight, and each keeps its region.
+		set->readback = org::RunReadback::CreateRegions("cs.dclf.set-parity-copy", static_cast<std::uint32_t>(bytes), std::max(org::host::FramesInFlight(*host), 1u),
+			::RenderGraph::FatalHandler("Drawcall Limit Fix"));
+		if (!set->readback)
+			return;
+		set->next = copySets.load(std::memory_order_relaxed);
+		copySets.store(set.release(), std::memory_order_release);
+	}
 
-	void AppendSetParityPass(const MainGraphPasses& a_passes) { SetParityCopies().AppendPass(a_passes.resources, a_passes.epoch, a_passes.out); }
+	void AppendSetParityPass(const MainGraphPasses& a_passes)
+	{
+		org::RunReadbackPassDesc desc;
+		for (const auto& buffer : CopiedBuffers(*a_passes.resources)) {
+			if (!buffer)
+				return;
+			desc.sources.push_back([buffer](org::PassBuilder& a_builder) { return a_builder.CopySource(*buffer); });
+		}
+		// The graphics queue, after the draws. On the copy queue it would add a wait between queues.
+		desc.queue = org::QueueKind::Graphics;
+		desc.copies = [resources = a_passes.resources](const org::PassPrepareContext& a_preparation) {
+			org::RunReadbackCopies copies;
+			const auto* versions = a_preparation.preparationData ? a_preparation.preparationData->Get<Draws::NamedVersions>() : nullptr;
+			const auto frame = Draws::CurrentFrame(a_preparation, RenderGraphRuntime::Segment::MainOpaque);
+			const auto* set = versions && frame && frame->latch ? FindCopySet(CopySizesOf(*resources, *versions)) : nullptr;
+			if (!set)
+				return copies;
+			copies.readback = set->readback;
+			copies.latch = frame->latch;
+			// The colour shape's culling latch is at its region's start.
+			copies.copies.push_back({ org::RunReadbackCopy::kLatch, offsetof(Draws::BuildDrawsLatch, visibilityStamp), 0, sizeof(std::uint32_t) });
+			for (std::uint32_t b = 0; b < kCopiedBuffers; ++b)
+				copies.copies.push_back({ b, 0, set->offsets[b], set->sizes[b] });
+			return copies;
+		};
+		a_passes.out.push_back(org::ExternalPassDesc::Copy("cs.dclf.set-parity-copy", org::MakeRunReadbackPass(std::move(desc)))
+				.PreferQueue(org::QueueKind::Graphics)
+				.Epoch(a_passes.epoch));
+	}
 
 	void ReadSetParityCopies(const CullLatchWritten& a_written)
 	{
@@ -175,15 +290,24 @@ namespace DCLF::Diagnostics
 		for (auto& waiting : state.frames) {
 			if (!waiting.ticket || waiting.ticket->lease != run.lease)
 				continue;
-			if (!ColourCopies::Read(*waiting.ticket, [&](std::span<const std::span<const std::uint32_t>> a_words) {
-					waiting.words.assign(a_words[0].begin(), a_words[0].end());
-					waiting.frustumWords.assign(a_words[1].begin(), a_words[1].end());
-					waiting.queries.assign(a_words[2].begin(), a_words[2].end());
-				}))
+			// The ticket's run is done, and the committed one is not submitted yet. Another stamp means the run did not make this copy.
+			const auto& set = *waiting.ticket->set;
+			set.readback->ReadRegion(waiting.ticket->region, [&](const std::byte* a_bytes) {
+				std::uint32_t stamp = 0;
+				std::memcpy(&stamp, a_bytes, sizeof(stamp));
+				if (stamp != waiting.ticket->stamp)
+					return;
+				std::array<std::vector<std::uint32_t>*, kCopiedBuffers> into{ &waiting.words, &waiting.frustumWords, &waiting.queries };
+				for (std::size_t b = 0; b < into.size(); ++b) {
+					const auto* words = reinterpret_cast<const std::uint32_t*>(a_bytes + set.offsets[b]);
+					into[b]->assign(words, words + set.sizes[b] / sizeof(std::uint32_t));
+				}
+			});
+			if (waiting.words.empty())
 				++state.counts.skipped;
 			waiting.ticket.reset();
 		}
-		state.ticket = SetParityCopies().TicketOf(run, a_written);
+		state.ticket = CopyTicketOf(run, a_written.latch.visibilityStamp);
 	}
 
 	void CheckSetParity(const MainEpochDone& a_epoch)
