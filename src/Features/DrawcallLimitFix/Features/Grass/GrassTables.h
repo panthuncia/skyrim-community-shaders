@@ -12,7 +12,6 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/GraphResources.h"
 #include <ORGModuleServices/GrowableBufferTypes.h>
-#include <Render/RunReadback.h>
 #include <Resources/Buffers/Buffer.h>
 
 #include <array>
@@ -70,19 +69,10 @@ namespace DCLF::Features::Grass
 	inline constexpr const char* kGrassIndicesShader = "DrawcallLimitFix/Features/Grass/GrassIndicesCS.hlsl";
 	struct GrassIndicesConstants
 	{
-		std::uint32_t meshesIndex = 0, arenaIndex = 0, meshSlots = 0, drawsIndex = 0;
+		std::uint32_t meshesIndex = 0, arenaIndex = 0, meshSlots = 0, padding = 0;
 	};
 	inline constexpr std::uint32_t kGrassIndicesConstantWords = sizeof(GrassIndicesConstants) / 4;
 	static_assert(kGrassIndicesConstantWords == 4);
-
-	/** @brief Read back on the graph host's thread, only under CS_DCLF_STATS, which also gives the shaders GRASS_STATS. */
-	struct GrassCounts
-	{
-		std::shared_ptr<org::RunReadback> readback;  // one draws header per stable run
-		std::vector<std::uint8_t> filled;            // by region: its copy holds a frame's counts
-		std::atomic<std::uint64_t> frames{ 0 }, live{ 0 }, beyond{ 0 }, outside{ 0 }, thinned{ 0 }, faded{ 0 }, tested{ 0 }, phaseOne{ 0 }, retests{ 0 }, phaseTwo{ 0 }, copies{ 0 };
-		std::atomic<std::uint64_t> phaseOneDraws{ 0 }, phaseTwoDraws{ 0 }, colourDraws{ 0 }, pbrDraws{ 0 };
-	};
 
 	/** @brief Render thread, except for the handles. */
 	struct GrassTables
@@ -97,7 +87,6 @@ namespace DCLF::Features::Grass
 		org::OwnedDescriptorBinding wrapSampler;
 		std::shared_ptr<const ComputeProgram> cull, args, copyIndices, lighting;
 		std::atomic<bool> ready{ false };
-		std::shared_ptr<GrassCounts> counts;
 		// Stepped once per render (timeFrame), so a second depth commit in it sends the same pair.
 		float timeBase = 0.0f, prevTimeBase = 0.0f;
 		std::uint32_t timeFrame = ~0u;

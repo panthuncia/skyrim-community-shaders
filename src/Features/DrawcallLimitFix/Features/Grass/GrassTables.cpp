@@ -14,13 +14,11 @@
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
 #include "SceneRenderer/Observe/LeaseEvents.h"
-#include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Render/Payload/Uploads.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
-#include "SceneRenderer/Render/Readback/Readbacks.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
@@ -429,18 +427,10 @@ namespace DCLF::Features::Grass
 													  ComputeProgram::Desc desc{ .source = kGrassCullShader, .constantWords = kGrassCullConstantWords };
 													  if (globals::features::grassCollision.loaded)
 														  desc.defines.emplace_back(L"GRASS_WIND", L"");
-													  if (Diagnostics::Observe().stats)
-														  desc.defines.emplace_back(L"GRASS_STATS", L"");
 													  return desc;
 												  } };
 		const SetupPrograms::Compute kArgsProgram{ "DCLF grass arguments", [] { return ComputeProgram::Desc{ .source = kGrassArgsShader, .constantWords = kGrassArgsConstantWords }; } };
-		const SetupPrograms::Compute kIndicesProgram{ "DCLF grass indices",
-			[] {
-				ComputeProgram::Desc desc{ .source = kGrassIndicesShader, .constantWords = kGrassIndicesConstantWords };
-				if (Diagnostics::Observe().stats)
-					desc.defines.emplace_back(L"GRASS_STATS", L"");
-				return desc;
-			} };
+		const SetupPrograms::Compute kIndicesProgram{ "DCLF grass indices", [] { return ComputeProgram::Desc{ .source = kGrassIndicesShader, .constantWords = kGrassIndicesConstantWords }; } };
 
 		const SetupPrograms::Compute kLightingProgram{ "DCLF grass lighting", [] {
 														  ComputeProgram::Desc desc{ .source = kGrassLightingShader, .constantWords = kGrassLightingConstantWords };
@@ -491,13 +481,6 @@ namespace DCLF::Features::Grass
 				addressed = addressed && static_cast<bool>(refOf(*(*table)->Get()));
 			if (!addressed)
 				::RenderGraph::Fatal("Drawcall Limit Fix", "grass's tables have no buffer view ref");
-			if (Diagnostics::Observe().stats && RenderGraphRuntime::Get().Host()) {
-				auto counts = std::make_shared<GrassCounts>();
-				counts->readback = org::RunReadback::CreateRegions("cs.dclf.grass-counts-readback", sizeof(DrawsHeader), Draws::kReadbackRanges,
-					RenderGraph::FatalHandler("Drawcall Limit Fix"));
-				counts->filled.assign(counts->readback->Regions(), 0u);
-				tables->counts = std::move(counts);
-			}
 			a_setup.Plain(tables->draw);
 			a_setup.Plain(tables->draws);
 			a_setup.Plain(tables->light);

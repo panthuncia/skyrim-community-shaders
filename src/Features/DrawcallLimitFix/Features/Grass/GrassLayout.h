@@ -245,9 +245,9 @@ namespace DCLF::GrassInstances
 	{
 		std::uint32_t phaseOneDraws = 0, phaseTwoDraws = 0, colourDraws[2]{};
 		std::uint32_t retests = 0;
-		std::uint32_t tested = 0;   // instances that reached the occlusion test in phase 1
+		std::uint32_t tested = 0;  // unused
 		std::uint32_t phaseOneInstances = 0, phaseTwoInstances = 0;
-		std::uint32_t stats[8]{};  // kStat*
+		std::uint32_t stats[8]{};  // unused
 	};
 	static_assert(sizeof(DrawsHeader) == 64 && offsetof(DrawsHeader, phaseOneDraws) == 0 && offsetof(DrawsHeader, phaseTwoDraws) == 4 && offsetof(DrawsHeader, colourDraws) == 8 &&
 				  offsetof(DrawsHeader, retests) == 16 && offsetof(DrawsHeader, tested) == 20 && offsetof(DrawsHeader, phaseOneInstances) == 24 && offsetof(DrawsHeader, phaseTwoInstances) == 28 &&
