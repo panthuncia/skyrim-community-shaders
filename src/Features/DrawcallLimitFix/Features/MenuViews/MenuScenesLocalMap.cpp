@@ -258,8 +258,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The local map's pass: LOD with normal texture coordinates, +1 with vertex colours. The engine's local map passes carry
 		// no Reflections or Cubemap bit, whatever the property's flags 0x40 and 0x4000.
 		const std::uint32_t descriptor = 0x4802u + (((object.vertexDescLow >> 0x16) & 0x3Cu) ? 1u : 0u);
-		a_out.vertex = a_out.pixel = descriptor;
-		globals::state->ModifyShaderLookup(*shader, a_out.vertex, a_out.pixel);
+		std::uint32_t pixel = descriptor;
+		a_out.vertex = descriptor;
+		globals::state->ModifyShaderLookup(*shader, a_out.vertex, pixel);
 		const auto rows = Port::Assemble(Port::EvaluateTechnique(descriptor, a_frame), Port::EvaluateMaterial(a_facts.material, a_frame), Port::EvaluateObject(object, descriptor, a_frame),
 			Port::EvaluateGeometry(object, a_frame));
 		auto& c = a_out.constants;
@@ -270,25 +271,16 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		PutRows(rows.psMaterial, c.psMaterial);
 		PutRows(rows.psGeometry, c.psGeometry);
 		// The local map's water draws find TextureProj (PS b2 c0-c3) zero; LOD's pixel stage reads none of it.
-		for (std::uint32_t r = 0; r < 4; ++r)
-			for (std::uint32_t i = 0; i < 4; ++i)
-				c.psGeometry[r][i] = 0.0f;
+		std::memset(c.psGeometry, 0, 4 * sizeof(c.psGeometry[0]));
 		// CS's permutation block, as its BeginTechnique hook sets it for the engine's draws.
 		const auto& permutation = globals::state->permutationData;
 		c.descriptors[0] = descriptor;
-		c.descriptors[1] = Util::ShaderDescriptor::UploadedPixelDescriptor(descriptor, a_out.pixel, State::GetRuntimePixelBits(*shader));
+		c.descriptors[1] = Util::ShaderDescriptor::UploadedPixelDescriptor(descriptor, pixel, State::GetRuntimePixelBits(*shader));
 		c.descriptors[2] = Port::ExtraShaderDescriptor(permutation.ExtraShaderDescriptor, a_frame);
 		c.descriptors[3] = permutation.ExtraFeatureDescriptor;
 		// The states: SetupGeometry's water stencil test (mode 30, reference 1) and depth test without write; the batch leaves no blend,
 		// colour writes (mode 1) and no culling.
-		a_out.state.blend = 0;
-		a_out.state.write = 1;
-		a_out.state.depth = 1;
-		a_out.state.cull = 0;
-		a_out.state.stencil = 30;
-		a_out.state.stencilRef = 1;
-		// The local map's descriptor carries no Reflections bit, so t3 stays null.
-		a_out.normals = { a_facts.normals, 3, 3 };
+		a_out.state = { .blend = 0, .write = 1, .depth = 1, .cull = 0, .stencil = 30, .stencilRef = 1 };
 		return true;
 	}
 }

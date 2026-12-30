@@ -2084,10 +2084,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		auto& c = r.constants;
 		if (const NotDrawn why = AddShape(DrawnShape{ .copied = &a_shape }, a_run, draw, c, a_detail))
 			return why;
-		// LOD's pixel stage reads t4 (and t3 with Reflections, which the local map's passes never carry); every other slot is null.
+		// LOD's pixel stage reads the normal map in t4 (and t3 with Reflections, which the local map's passes never carry); every other slot
+		// is null.
 		for (std::uint32_t t = 0; t < Water::kMaterialSlots; ++t) {
-			const auto slot = t == 4 ? r.normals : WaterResult::Slot{};
-			if (const NotDrawn why = AddTexture(slot.view, slot.address, slot.filter, t, a_run, c, a_detail, Water::MaterialKind(t)))
+			const bool normals = t == 4;
+			const std::uint32_t mode = normals ? 3u : 0u;
+			if (const NotDrawn why = AddTexture(normals ? a_facts.normals : nullptr, mode, mode, t, a_run, c, a_detail, Water::MaterialKind(t)))
 				return why;
 		}
 		bool building = false;

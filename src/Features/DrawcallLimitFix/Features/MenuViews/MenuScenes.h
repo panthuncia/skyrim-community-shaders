@@ -556,18 +556,12 @@ namespace DCLF::Features::MenuViews::Scenes
 		/** @brief Reads a_geometry's water facts. False, with why, when it is no water shape. A capture point. */
 		bool WaterFactsOf(const RE::BSGeometry& a_geometry, WaterFacts& a_out, std::string& a_why);
 
-		/** @brief A local map water draw: the latch rows, descriptors, states and the normal map LOD reads. */
+		/** @brief A local map water draw: the latch rows, the program's descriptor and the states. */
 		struct WaterResult
 		{
 			Water::DrawConstants constants{};
-			std::uint32_t vertex = 0, pixel = 0;
+			std::uint32_t vertex = 0;  // the vertex descriptor
 			DrawState state;
-			struct Slot
-			{
-				ID3D11ShaderResourceView* view = nullptr;
-				std::uint32_t address = 0, filter = 0;
-			};
-			Slot normals;  // t4
 		};
 		/** @brief The engine's water shader object (GetRenderPasses' pass shader). Null before the engine makes it. */
 		RE::BSShader* WaterShader();
