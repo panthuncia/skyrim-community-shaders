@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <format>
 
 namespace PostChain
 {
@@ -51,18 +50,6 @@ namespace PostChain
 			ExternalVersions versions{};
 			ForEachActiveLut(a_grading, [&](std::size_t a_slot, const auto& a_lut) { versions[a_slot] = a_lut.resourceVersion; });
 			return versions;
-		}
-
-		std::shared_ptr<GraphResources::Texture3D> MakeExternalLut(const ColorGrading::LutVolume& a_volume, std::uint64_t a_version)
-		{
-			CD3D11_TEXTURE3D_DESC desc(a_volume.format, a_volume.width, a_volume.height, a_volume.depth, 1);
-			auto twin = std::make_shared<GraphResources::Texture3D>(desc, std::format("PostProcessing::ColorGrading::ExternalLUT{}", a_version),
-				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
-			std::vector<GraphResources::SubresourceData> slices(a_volume.depth);
-			for (std::uint32_t z = 0; z < a_volume.depth; ++z)
-				slices[z] = { a_volume.bytes.data() + static_cast<std::size_t>(z) * a_volume.slicePitch, a_volume.rowPitch, a_volume.slicePitch };
-			twin->Upload(slices);
-			return twin;
 		}
 
 		/** @brief The built-in grading at full weight, so a build that never ran with the active LUTs never samples a slot it left empty. */
@@ -200,7 +187,10 @@ namespace PostChain
 			void Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed) override
 			{
 				auto& grading = static_cast<ColorGrading&>(a_feature);
-				UpdateExternalLuts(grading);
+				grading.ResolveActiveExternalLuts();
+				bound = {};
+				ForEachActiveLut(grading, [&](std::size_t a_slot, const auto& a_lut) { bound[a_slot] = a_lut.texture; });
+				boundVersions = ActiveExternalVersions(grading);
 				std::ranges::copy(boundVersions, std::back_inserter(a_observed));
 				// The curve preview's passes exist only while the menu shows it.
 				a_observed.push_back(grading.curvePreviewFrame >= static_cast<std::int64_t>(globals::state->frameCount) - 1 ? 1u : 0u);
@@ -277,25 +267,6 @@ namespace PostChain
 			}
 
 		private:
-			/** @brief Makes the active external LUTs graph textures, one per resource version. */
-			void UpdateExternalLuts(ColorGrading& a_grading)
-			{
-				a_grading.ResolveActiveExternalLuts();
-				bound = {};
-				boundVersions = ActiveExternalVersions(a_grading);
-				std::unordered_map<std::uint64_t, std::shared_ptr<GraphResources::Texture3D>> kept;
-				ForEachActiveLut(a_grading, [&](std::size_t a_slot, const auto& a_lut) {
-					auto& twin = kept[a_lut.resourceVersion];
-					if (!twin) {
-						const auto found = externalLuts.find(a_lut.resourceVersion);
-						twin = found != externalLuts.end() ? found->second : MakeExternalLut(*a_lut.volume, a_lut.resourceVersion);
-					}
-					bound[a_slot] = twin;
-				});
-				// A build's run holds the textures it binds, so the effect keeps only the active ones.
-				externalLuts = std::move(kept);
-			}
-
 			struct GradingPrograms
 			{
 				std::shared_ptr<const ComputeProgram> bake;
@@ -313,10 +284,9 @@ namespace PostChain
 			}
 
 			RenderGraph::Frame::DeclaredTexture3D lut;
-			std::shared_ptr<GraphResources::Texture2D> ramp;                                             // the curve preview's input: the same data for the session
-			std::shared_ptr<RunReadback> curve;                                                          // kept across builds
-			std::unordered_map<std::uint64_t, std::shared_ptr<GraphResources::Texture3D>> externalLuts;  // by resource version, from Update
-			ExternalTwins bound;                                                                         // in shader slot order, from Update
+			std::shared_ptr<GraphResources::Texture2D> ramp;  // the curve preview's input: the same data for the session
+			std::shared_ptr<RunReadback> curve;               // kept across builds
+			ExternalTwins bound;                              // in shader slot order, from Update
 			ExternalVersions boundVersions{};
 		};
 	}

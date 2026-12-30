@@ -10,6 +10,11 @@
 #include <unordered_map>
 #include <vector>
 
+namespace GraphResources
+{
+	class Texture3D;
+}
+
 struct ColorGrading : public PostProcessFeature
 {
 	virtual inline std::string GetType() const override { return "Color Grading and Tone Mapping"; }
@@ -53,25 +58,13 @@ struct ColorGrading : public PostProcessFeature
 		float strength = 1.0f;
 	};
 
-	/** @brief A loaded LUT's mip 0 texels, which the pass makes a graph 3D texture from. */
-	struct LutVolume
-	{
-		DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
-		uint32_t width = 0;
-		uint32_t height = 0;
-		uint32_t depth = 0;
-		uint32_t rowPitch = 0;
-		uint32_t slicePitch = 0;
-		std::vector<uint8_t> bytes;  // depth slices of slicePitch bytes each
-	};
-
-	/** @brief One check of a LUT file and, when it is new, its decode, on a lane. */
+	/** @brief What one check of a LUT file found, and its texels when it is new. */
 	struct LutLoad;
 
 	/** @brief One LUT path's last complete load. */
 	struct CachedLutTexture
 	{
-		std::shared_ptr<const LutVolume> volume;  // null when the file is missing or unusable
+		std::shared_ptr<GraphResources::Texture3D> texture;  // null when the file is missing or unusable
 		uint32_t width = 0;
 		uint32_t height = 0;
 		uint32_t depth = 0;
@@ -81,7 +74,7 @@ struct ColorGrading : public PostProcessFeature
 		std::filesystem::path resolvedPath;
 		std::filesystem::file_time_type lastWriteTime{};
 		uint64_t resourceVersion = 0;
-		std::shared_ptr<const LutLoad> pending;  // the load on the lane, if any. The members above stay until it is done
+		Util::FileRead<LutLoad> pending;  // the members above stay until it is done
 		// What the last load was asked for.
 		uint64_t requestedCheck = 0;
 		std::string requestedPackId;
@@ -99,7 +92,7 @@ struct ColorGrading : public PostProcessFeature
 		int logMode = 0;
 		bool supportsHDR = false;
 		uint64_t resourceVersion = 0;
-		std::shared_ptr<const LutVolume> volume;
+		std::shared_ptr<GraphResources::Texture3D> texture;
 	};
 
 	struct ResolvedFinishingLutSlot
@@ -109,7 +102,7 @@ struct ColorGrading : public PostProcessFeature
 		uint32_t depth = 0;
 		float effectiveWeight = 0.0f;
 		uint64_t resourceVersion = 0;
-		std::shared_ptr<const LutVolume> volume;
+		std::shared_ptr<GraphResources::Texture3D> texture;
 	};
 
 	struct alignas(16) DisplayTransformLutSlotCB
@@ -298,7 +291,7 @@ struct ColorGrading : public PostProcessFeature
 	std::array<float, CurveSamples> curveB = {};
 	int64_t curvePreviewFrame = -2;  // the last frame the menu drew the open preview
 	std::unordered_map<std::string, CachedLutTexture> lutCache;
-	// Shared by every instance: the graph's copies are kept by version, and PostProcessing::SetupResources makes new instances.
+	// Shared by every instance: a build names its LUTs by version, and PostProcessing::SetupResources makes new instances.
 	static inline uint64_t nextLutResourceVersion = 1;
 	// Raised by a rescan, a picked file and a whole load of the settings. Every used LUT's file is then checked again.
 	std::atomic<uint64_t> lutCheck{ 1 };
@@ -318,10 +311,10 @@ struct ColorGrading : public PostProcessFeature
 
 	/**
 	* @brief Render thread. The LUT's last complete load, starting another when its file may have changed. Never waits: a new LUT has no
-	* volume until its load is done. Null for an empty path.
+	* texture until its load is done. Null for an empty path.
 	 */
 	const CachedLutTexture* EnsureLutLoaded(const std::string& relativePath);
-	static void AdoptLutLoad(CachedLutTexture& entry);
+	static void AdoptLutLoad(CachedLutTexture& entry, LutLoad load);
 	void RefreshDiscoveredLuts();
 	void ResolveActiveExternalLuts();
 	void DrawDisplayTransformLutSection();
