@@ -5,17 +5,16 @@
 // them: the buckets into kMAIN and the motion vectors against kPOST_ZPREPASS_COPY, then the forward range back to front.
 
 #include "SceneRenderer/Render/Direct/ViewSites.h"
+#include "RenderGraph/Backend.h"
+#include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Validation/Memcheck.h"
 #include "SceneRenderer/Render/Direct/SiteFrame.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
 #include "Utils/Zones.h"
 
-#include <OpenRenderGraph/DeviceMemory.h>
-#include <Resources/ExternalTextureResource.h>
-#include <Resources/PixelBuffer.h>
+#include <Resources/Buffers/Buffer.h>
 #include <rhi.h>
 
 #include <Tracy/Tracy.hpp>
@@ -24,6 +23,8 @@
 #include <deque>
 #include <initializer_list>
 #include <memory>
+#include <source_location>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -59,18 +60,14 @@ namespace SceneRenderer::Direct::detail
 			a_list.Barriers(batch);
 		}
 
-		/** @brief A hosted view's own targets. The frame slot that replaced old ones keeps them alive. */
-		struct ViewTargets
+		// kMAIN and the motion vectors.
+		constexpr std::uint32_t kFirstPersonTargets = 2;
+
+		/** @brief A view set's own viewport, which starts at the near plane. */
+		Area ViewArea(const Draws::ViewFrame& a_shape)
 		{
-			std::shared_ptr<org::GloballyIndexedResource> target;  // held because the views are of it
-			rhi::ResourcePtr depth;                                // of the faces
-			rhi::DescriptorHeapPtr rtvHeap, dsvHeap;
-			std::array<rhi::DescriptorSlot, Draws::kMaxViewFaces> colours{};
-			rhi::DescriptorSlot dsv{};
-			rhi::ResourceHandle targetResource{}, depthResource{};
-			rhi::Format depthFormat = rhi::Format::Unknown;
-			std::uint32_t faces = 0, width = 0, height = 0;
-		};
+			return { .width = a_shape.width, .height = a_shape.height, .maxDepth = a_shape.depthRange };
+		}
 
 		struct HostedFace
 		{
@@ -80,7 +77,7 @@ namespace SceneRenderer::Direct::detail
 			SiteView* site = nullptr;
 		};
 
-		/** @brief A hosted view of a frame. Its pipelines, targets and face views are set once attached. */
+		/** @brief A hosted view of a frame. Its pipelines and face views are set once attached. */
 		struct HostedView
 		{
 			ViewType type = ViewType::ViewSetFirst;
@@ -91,8 +88,7 @@ namespace SceneRenderer::Direct::detail
 			std::shared_ptr<const void> keep;
 			std::deque<HostedFace> faces;  // never moved, since a SiteView names its bindings by address
 			std::shared_ptr<const IndirectState> pipelines;
-			std::shared_ptr<const ViewTargets> targets;
-			std::shared_ptr<const TargetViews> main;
+			bool refractionTarget = false;  // the main resources have the refraction normals
 			bool valid = false;
 		};
 
@@ -148,99 +144,14 @@ namespace SceneRenderer::Direct::detail
 		}
 
 		/** @brief Render thread. */
-		std::shared_ptr<const ViewTargets> FaceTargets(FrameSlot& a_slot, ViewType a_type, const Draws::ViewResources& a_view)
-		{
-			static std::array<std::shared_ptr<const ViewTargets>, Api::kMaxViewSets> sets;
-			auto& current = sets[SetOfViewType(a_type).index];
-			const rhi::Format depthFormat = a_view.depth ? a_view.depth->GetFormat() : rhi::Format::Unknown;
-			// A placement can give the same resource a new image.
-			if (current && current->target == a_view.target.Current() && current->width == a_view.width && current->height == a_view.height &&
-				current->depthFormat == depthFormat && SameImage(current->target->GetAPIResource().GetHandle(), current->targetResource))
-				return current;
-			if (current)
-				a_slot.holds.push_back(std::move(current));
-			auto& device = S().device;
-			auto targets = std::make_shared<ViewTargets>();
-			targets->target = a_view.target.Current();
-			targets->depthFormat = depthFormat;
-			targets->width = a_view.width;
-			targets->height = a_view.height;
-			targets->faces = std::min(a_view.traits ? a_view.traits->faces : 0u, Draws::kMaxViewFaces);
-			bool ok = targets->target && depthFormat != rhi::Format::Unknown && targets->width && targets->height && targets->faces &&
-			          device.CreateDescriptorHeap({ rhi::DescriptorHeapType::RTV, targets->faces, false, "cs.dclf.direct.reflection.rtv" }, targets->rtvHeap) == rhi::Result::Ok &&
-			          device.CreateDescriptorHeap({ rhi::DescriptorHeapType::DSV, 1, false, "cs.dclf.direct.reflection.dsv" }, targets->dsvHeap) == rhi::Result::Ok;
-			if (ok)
-				targets->targetResource = targets->target->GetAPIResource().GetHandle();
-			for (std::uint32_t f = 0; ok && f < targets->faces; ++f) {
-				targets->colours[f] = rhi::DescriptorSlot(targets->rtvHeap->GetHandle(), f);
-				rhi::RtvDesc desc{};
-				desc.dimension = rhi::RtvDim::Texture2DArray;
-				desc.range.baseLayer = f;
-				desc.range.layerCount = 1;
-				ok = device.CreateRenderTargetView(targets->colours[f], targets->targetResource, desc) == rhi::Result::Ok;
-			}
-			if (ok) {
-				rhi::ClearValue clear{};
-				clear.type = rhi::ClearValueType::DepthStencil;
-				clear.format = depthFormat;
-				clear.depthStencil = { 1.0f, 0 };
-				rhi::ResourceDesc desc{};
-				desc.contentLifetime = rhi::ContentLifetime::Transient;
-				desc.type = rhi::ResourceType::Texture2D;
-				desc.resourceFlags = rhi::RF_AllowDepthStencil;
-				desc.debugName = "cs.dclf.direct.reflection.depth";
-				desc.texture.format = depthFormat;
-				desc.texture.width = targets->width;
-				desc.texture.height = targets->height;
-				desc.texture.optimizedClear = &clear;
-				ok = org::memory::CreateCommittedResource(device, desc, targets->depth) == rhi::Result::Ok && targets->depth;
-			}
-			if (ok) {
-				targets->depthResource = targets->depth->GetHandle();
-				// The graph doesn't know this depth: only core.z.direct records the faces, and each face discards it first.
-				RenderGraph::Memcheck::DeclareOwner(targets->depthResource, "cs.dclf.z.direct");
-				targets->dsv = rhi::DescriptorSlot(targets->dsvHeap->GetHandle(), 0);
-				ok = device.CreateDepthStencilView(targets->dsv, targets->depthResource, rhi::DsvDesc{}) == rhi::Result::Ok;
-			}
-			if (!ok)
-				::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's targets of the reflection's faces could not be made");
-			current = std::move(targets);
-			return current;
-		}
-
-		/** @brief Render thread. First person's colour depth target, kPOST_ZPREPASS_COPY. */
-		std::shared_ptr<const ViewTargets> FirstPersonTargets(FrameSlot& a_slot, const Draws::ViewResources& a_view)
-		{
-			static std::shared_ptr<const ViewTargets> current;
-			if (current && current->target == a_view.target.Current() && SameImage(current->target->GetAPIResource().GetHandle(), current->depthResource))
-				return current;
-			if (current)
-				a_slot.holds.push_back(std::move(current));
-			auto& device = S().device;
-			auto targets = std::make_shared<ViewTargets>();
-			targets->target = a_view.target.Current();
-			bool ok = targets->target && device.CreateDescriptorHeap({ rhi::DescriptorHeapType::DSV, 1, false, "cs.dclf.direct.first-person.dsv" }, targets->dsvHeap) == rhi::Result::Ok;
-			if (ok) {
-				targets->depthResource = targets->target->GetAPIResource().GetHandle();
-				targets->dsv = rhi::DescriptorSlot(targets->dsvHeap->GetHandle(), 0);
-				ok = device.CreateDepthStencilView(targets->dsv, targets->depthResource, rhi::DsvDesc{}) == rhi::Result::Ok;
-			}
-			if (!ok)
-				::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's view of first person's depth target could not be made");
-			current = std::move(targets);
-			return current;
-		}
-
-		/** @brief Render thread. */
 		void PrepareHostedView(FrameSlot& a_slot, SiteRun& a_depth, HostedView& a_view)
 		{
 			const auto& shape = *a_view.shape;
 			const bool faces = !a_view.depthPass;
 			a_view.pipelines = ViewPipelines(shape, a_slot.set->buckets[static_cast<std::size_t>(a_view.type)]);
-			a_view.targets = faces ? FaceTargets(a_slot, a_view.type, *a_view.resources) : FirstPersonTargets(a_slot, *a_view.resources);
-			a_view.main = a_depth.targets;
+			a_view.refractionTarget = static_cast<bool>(a_depth.resources->refractionNormals);
 			a_view.valid = a_depth.valid && shape.indirect.valid && shape.width && shape.height &&
-			               (faces || a_view.main->count >= 2);
+			               (faces || a_depth.resources->targetCount >= kFirstPersonTargets);
 			for (auto& face : a_view.faces) {
 				auto& b = face.bindings;
 				b = a_depth.bindings;
@@ -293,64 +204,36 @@ namespace SceneRenderer::Direct::detail
 			a_list.EndPass();
 		}
 
-		void RecordFaces(rhi::CommandList& a_list, SiteRun& a_run, HostedView& a_view)
+		void RecordFaces(rhi::CommandList& a_list, SiteRun& a_run, HostedView& a_view, const SiteTargets& a_targets)
 		{
-			const auto& shape = *a_view.shape;
-			const auto& targets = *a_view.targets;
+			const auto targets = std::ranges::find(a_targets.faces, a_view.type, &FaceTargets<Attachment>::type);
+			if (targets == a_targets.faces.end())
+				::RenderGraph::Fatal("Drawcall Limit Fix", "the depth site has a hosted view whose faces its pass does not declare");
 			for (auto& face : a_view.faces) {
-				if (face.face >= targets.faces || !face.site)
+				if (face.face >= targets->colours.size() || !face.site)
 					continue;
 				// Every face clears the shared depth, so the previous face's writes must finish first.
-				rhi::TextureBarrier depthBarrier{};
-				depthBarrier.texture = targets.depthResource;
-				depthBarrier.beforeSync = RS::All;
-				depthBarrier.afterSync = RS::DepthStencil;
-				depthBarrier.beforeAccess = RA::DepthReadWrite;
-				depthBarrier.afterAccess = RA::DepthReadWrite;
-				depthBarrier.beforeLayout = rhi::ResourceLayout::Undefined;
-				depthBarrier.afterLayout = rhi::ResourceLayout::DepthReadWrite;
-				depthBarrier.discard = true;
-				a_list.Barriers(rhi::BarrierBatch{ { &depthBarrier, 1 }, {}, {} });
-				const rhi::ColorAttachment colour{ .rtv = targets.colours[face.face], .resource = targets.targetResource };
-				rhi::DepthAttachment depth{};
-				depth.dsv = targets.dsv;
-				depth.depthLoad = rhi::LoadOp::Clear;
-				depth.depthStore = rhi::StoreOp::Store;
-				depth.clear.type = rhi::ClearValueType::DepthStencil;
-				depth.clear.format = targets.depthFormat;
-				depth.clear.depthStencil = { 1.0f, 0 };
-				rhi::PassBeginInfo begin{};
-				begin.colors = { &colour, 1 };
-				begin.depth = &depth;
-				begin.width = shape.width;
-				begin.height = shape.height;
-				begin.minDepth = 0.0f;
-				begin.maxDepth = shape.depthRange;
-				begin.debugName = "DCLF direct view face";
-				RecordViewPass(a_list, a_run, *face.site, begin, face.bindings);
-				depth.depthLoad = rhi::LoadOp::Load;
-				begin.debugName = "DCLF direct view face trees";
-				RecordFaceFamilies(a_list, a_run, a_view, face, begin);
+				Barrier(a_list, kAttachments);
+				SiteRendering pass("DCLF direct view face", { &targets->colours[face.face], 1 }, targets->depth, ViewArea(*a_view.shape));
+				pass.ClearDepth();
+				// The faces have no use for stencil.
+				pass.depth.stencilLoad = rhi::LoadOp::DontCare;
+				pass.depth.stencilStore = rhi::StoreOp::DontCare;
+				RecordViewPass(a_list, a_run, *face.site, pass.begin, face.bindings);
+				pass.depth.depthLoad = rhi::LoadOp::Load;
+				pass.begin.debugName = "DCLF direct view face trees";
+				RecordFaceFamilies(a_list, a_run, a_view, face, pass.begin);
 			}
 		}
 
-		void RecordFirstPersonDepth(rhi::CommandList& a_list, SiteRun& a_run, HostedView& a_view)
+		void RecordFirstPersonDepth(rhi::CommandList& a_list, SiteRun& a_run, HostedView& a_view, const SiteTargets& a_targets)
 		{
 			if (a_view.faces.empty() || !a_view.faces.front().site)
 				return;
 			auto& face = a_view.faces.front();
-			const auto& shape = *a_view.shape;
 			Barrier(a_list, kAttachments);
-			// The main depth this recording binds (UseSiteImages).
-			rhi::DepthAttachment depth{ .dsv = a_run.targets->depth, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store };
-			rhi::PassBeginInfo begin{};
-			begin.depth = &depth;
-			begin.width = shape.width;
-			begin.height = shape.height;
-			begin.minDepth = 0.0f;
-			begin.maxDepth = shape.depthRange;
-			begin.debugName = "DCLF direct first-person depth";
-			RecordViewPass(a_list, a_run, *face.site, begin, face.bindings);
+			const SiteRendering pass("DCLF direct first-person depth", {}, a_targets.depth, ViewArea(*a_view.shape));
+			RecordViewPass(a_list, a_run, *face.site, pass.begin, face.bindings);
 		}
 	}
 
@@ -374,7 +257,7 @@ namespace SceneRenderer::Direct::detail
 		a_depth.viewState = std::move(run);
 	}
 
-	void RecordHostedDepthViews(rhi::CommandList& a_list, SiteRun& a_run)
+	void RecordHostedDepthViews(rhi::CommandList& a_list, SiteRun& a_run, const SiteTargets& a_targets)
 	{
 		const auto* run = static_cast<const HostedRun*>(a_run.viewState.get());
 		if (!run)
@@ -383,25 +266,22 @@ namespace SceneRenderer::Direct::detail
 			if (!view->valid)
 				continue;
 			if (!view->depthPass)
-				RecordFaces(a_list, a_run, *view);
+				RecordFaces(a_list, a_run, *view, a_targets);
 			else
-				RecordFirstPersonDepth(a_list, a_run, *view);
+				RecordFirstPersonDepth(a_list, a_run, *view, a_targets);
 		}
 	}
 
 	namespace
 	{
 		/** @brief Over the world's normals or, where it drew none, over cleared ones. */
-		void RecordFirstPersonRefraction(rhi::CommandList& a_list, FrameSlot& a_slot, FirstPersonRun& a_run, const SiteImages& a_images, rhi::DescriptorSlot a_depth,
+		void RecordFirstPersonRefraction(rhi::CommandList& a_list, FrameSlot& a_slot, FirstPersonRun& a_run, const SiteTargets& a_targets,
 			std::span<const CulledBatch* const> a_batches)
 		{
-			const auto& main = *a_run.view->main;
 			const auto& shape = *a_run.view->shape;
-			// The pass declares the normals after the forward targets.
-			const SiteImages::Image target = a_images.colours.size() > Draws::kForwardTargets ? a_images.colours[Draws::kForwardTargets] :
-			                                                                                    SiteImages::Image{ main.refraction, main.refractionResource };
 			// The engine is back at the world's depth range before these draws.
-			BeginRefractionNormals(a_list, target, a_depth, shape.width, shape.height, 0.0f, 1.0f, a_run.clearsRefraction, "DCLF direct first-person refraction normals");
+			BeginRefractionNormals(a_list, a_targets.colours[Draws::kForwardTargets], a_targets.depth, { .width = shape.width, .height = shape.height }, a_run.clearsRefraction,
+				"DCLF direct first-person refraction normals");
 			TakeSortRows(a_slot, a_run.refraction);
 			RecordContext context{ a_list, *a_slot.set, ViewType::Refraction, 0, Site::FirstPerson, false, a_run.refraction, &a_slot.counters };
 			if (BeginList(context))
@@ -410,7 +290,7 @@ namespace SceneRenderer::Direct::detail
 		}
 	}
 
-	void RecordFirstPersonSite(rhi::CommandList& a_list, SiteRun& a_run, const SiteImages& a_images, SitePart a_part)
+	void RecordFirstPersonSite(rhi::CommandList& a_list, SiteRun& a_run, const SiteTargets& a_targets, SitePart a_part)
 	{
 		auto* run = static_cast<FirstPersonRun*>(a_run.viewState.get());
 		if (!run || !run->view || !run->view->valid)
@@ -418,7 +298,6 @@ namespace SceneRenderer::Direct::detail
 		auto& slot = *a_run.slot;
 		const auto& view = *run->view;
 		const auto& shape = *view.shape;
-		const auto& main = *view.main;
 		const bool forwardPart = a_part == SitePart::Forward;
 		// In a GPU-driven frame the lanes are the forward part, so the graph's lists say nothing of it.
 		const bool noForward = forwardPart && slot.ownsEpochs && !shape.forward;
@@ -426,31 +305,12 @@ namespace SceneRenderer::Direct::detail
 			return;
 		// The depth site's recording already drained these.
 		const auto batches = AwaitAll(a_run, *view.faces.front().site);
-		// The two parts may record on different threads, so each resolves its attachments here.
-		const std::uint32_t count = forwardPart ? Draws::kForwardTargets : 2u;
-		std::array<rhi::ColorAttachment, Draws::kColorTargets> colours{};
-		for (std::uint32_t i = 0; i < count; ++i) {
-			if (i < a_images.colours.size())
-				colours[i] = { .rtv = a_images.colours[i].view, .resource = a_images.colours[i].resource };
-			else if (forwardPart && i == 1)
-				colours[i] = { .rtv = main.mask, .resource = main.maskResource };
-			else
-				colours[i] = { .rtv = main.colours[i], .resource = main.colourResources[i] };
-		}
-		const auto depthView = !a_images.depths.empty() ? a_images.depths.front().view : view.targets->dsv;
 		if (noForward)
-			return RecordFirstPersonRefraction(a_list, slot, *run, a_images, depthView, batches);
-		rhi::DepthAttachment depth{ .dsv = depthView, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store };
-		rhi::PassBeginInfo begin{};
-		begin.colors = { colours.data(), count };
-		begin.depth = &depth;
-		begin.width = shape.width;
-		begin.height = shape.height;
-		begin.minDepth = 0.0f;
-		begin.maxDepth = shape.depthRange;
-		begin.debugName = forwardPart ? "DCLF direct first-person forward" : "DCLF direct first person";
+			return RecordFirstPersonRefraction(a_list, slot, *run, a_targets, batches);
+		// The forward part's colours end with the refraction normals.
+		const auto colours = std::span<const Attachment>(a_targets.colours).first(forwardPart ? Draws::kForwardTargets : kFirstPersonTargets);
 		Barrier(a_list, kAttachments);
-		a_list.BeginPass(begin);
+		a_list.BeginPass(SiteRendering(forwardPart ? "DCLF direct first-person forward" : "DCLF direct first person", colours, a_targets.depth, ViewArea(shape)).begin);
 		if (forwardPart) {
 			// Farthest first.
 			TakeSortRows(slot, run->forward);
@@ -467,7 +327,7 @@ namespace SceneRenderer::Direct::detail
 		}
 		a_list.EndPass();
 		if (forwardPart && run->drawsRefraction)
-			RecordFirstPersonRefraction(a_list, slot, *run, a_images, depth.dsv, batches);
+			RecordFirstPersonRefraction(a_list, slot, *run, a_targets, batches);
 	}
 }
 
@@ -522,7 +382,7 @@ namespace SceneRenderer::Direct
 		state->refraction = face.refraction;
 		state->refraction.main = &view->shape->indirect;
 		state->refraction.viewProj = face.view.viewProj;
-		state->drawsRefraction = view->main->refractionResource.valid() && state->refraction.main->refraction.valid() &&
+		state->drawsRefraction = view->refractionTarget && state->refraction.main->refraction.valid() &&
 		                         std::ranges::any_of(slot->set->List(view->type), [](const ViewBatch& a_batch) {
 									 return a_batch.flags && std::any_of(a_batch.flags, a_batch.flags + a_batch.count, [](std::uint32_t a_flags) { return (a_flags & kLaneRefraction) != 0; });
 								 });

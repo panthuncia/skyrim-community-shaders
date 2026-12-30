@@ -1047,7 +1047,7 @@ the legacy binding model, `auto` uses the CPU in exteriors too. Without counted 
 - **Culling.** Pool jobs cull the batches with AVX-512, AVX2 or SSE kernels (`CullSimd.h`). Each kernel's file is built for its instruction set alone. All give
   the same verdicts, bit for bit, so none uses fused multiply-add.
 - **Sites** (`Sites.cpp`) replace the draw epochs at the same points of the frame: shadow, depth, colour, forward, first person, water mask and water. A late pass of
-  each site's epoch records its draws, on the render thread or a recording worker.
+  each site's epoch records its draws, on the render thread or a recording worker. It draws into the targets it declares, through the graph's views of them.
 - **Recording.** The cull jobs write the draws into a buffer, and the late pass records one indirect draw per run of a pipeline. Decals, forward and
   refraction are recorded one by one, as one ordered stream.
 - **Stale geometry.** A list can name a geometry slot that was given away since. Such a draw is left out (`ViewBatchSet::indexContents`).

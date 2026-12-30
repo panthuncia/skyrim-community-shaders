@@ -120,7 +120,7 @@ namespace SceneRenderer::Draws
 		return range;
 	}
 
-	void RecordGpuRange(const GpuRange& a_range, rhi::CommandList& a_list, std::span<const Direct::WaterTarget> a_colours, const Direct::WaterTarget& a_depth)
+	void RecordGpuRange(const GpuRange& a_range, rhi::CommandList& a_list, std::span<const Direct::Attachment> a_colours, const Direct::Attachment& a_depth)
 	{
 		if (!a_range.frame || a_colours.empty() || a_colours.size() > kTargets)
 			return;
