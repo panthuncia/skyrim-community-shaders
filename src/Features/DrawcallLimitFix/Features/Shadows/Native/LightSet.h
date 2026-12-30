@@ -73,7 +73,7 @@ namespace DCLF::Features::Shadows::Native
 		std::vector<MapValues> descriptors;  // shadowmapDescriptors, in order
 		// focusShadowmapDescriptors, one per focus target, while the light draws focus shadows.
 		std::vector<MapValues> focus;
-		const char* missing = nullptr;  // what the light lacks for its maps, or null
+		const char* missing = nullptr;                                            // what the light lacks for its maps, or null
 		std::vector<SceneRenderer::ShadowView> views;                             // one per RenderShadowmap call of the light's Render, in its order
 		std::optional<RenderGraph::Engine::ImageSpace::LensFlareData> lensFlare;  // set when the light has a lens flare and lens flares are on
 		std::uint32_t portalContext = 0;                                          // the place in the selection's strictContexts + 1, or 0 without a portal-strict walk
@@ -121,7 +121,6 @@ namespace DCLF::Features::Shadows::Native
 		std::uint32_t freeSlices = 0;                          // kSHADOWMAPS's slices free for the local lights, a bit each
 		std::uint32_t focusTargetCount = 0;
 		std::array<const RE::NiAVObject*, 4> focusTargets{};  // keys, by focus descriptor
-		std::vector<const RE::BSShadowLight*> dropped;        // an adopted set: the candidates it does not draw
 
 		const ShadowLight* Find(const RE::BSShadowLight* a_light) const;
 	};
@@ -162,4 +161,11 @@ namespace DCLF::Features::Shadows::Native
 
 	/** @brief The adopted set, or null before the first world frame. Render side. */
 	const LightSet* RenderSet();
+
+	/**
+	 * @brief Whether this frame's submitted shadow epoch draws the first map of a_light, a local light of the adopted set. That map is its
+	 * descriptors[0]: the focus views come after a light's own. Until then the map's slice holds no depth of the light. Render side, after
+	 * the shadow maps.
+	 */
+	bool DrewLocalMap(const ShadowLight& a_light);
 }

@@ -18,6 +18,7 @@
 
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "State.h"
 
@@ -366,9 +367,7 @@ namespace DCLF::Features::Shadows::Native
 				if (notes)
 					AddPickNote(light, !left, left ? left : &light == sun ? "the sun" :
 																			tested);
-				if (left)
-					a_set.dropped.push_back(light.light);
-				else
+				if (!left)
 					lights.push_back(std::move(light));
 			}
 			a_set.lights = std::move(lights);
@@ -445,6 +444,13 @@ namespace DCLF::Features::Shadows::Native
 	const LightSet* RenderSet()
 	{
 		return adopted.get();
+	}
+
+	bool DrewLocalMap(const ShadowLight& a_light)
+	{
+		const auto& draws = SceneRenderer::IndirectDraws::Get();
+		return a_light.kind != LightKind::Directional && !a_light.views.empty() && draws.DrawsShadowViews() &&
+		       draws.DrewShadowSlice(a_light.views.front().target, a_light.views.front().slice);
 	}
 }
 

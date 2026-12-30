@@ -1,22 +1,15 @@
-#include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
-#include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/ParticleLightSprites.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
-#include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 
 #include "Features/LightLimitFix.h"
 #include "Features/LightLimitFix/LightCulling.h"
 #include "Features/LightLimitFix/LocalShadowsPasses.h"
 
 #include <Render/Runtime/NullViews.h>
-#include <array>
-#include <cstdint>
-#include <span>
 
 namespace DCLF::Integrations::LightLimitFix
 {
@@ -52,24 +45,6 @@ namespace DCLF::Integrations::LightLimitFix
 			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow maps", .textureRegister = 103, .graphResources = { LocalShadowsPasses::kCacheId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kCacheId>, .declared = org::runtime::NullViewKind::Texture2DArray });
 			ParticleSprites::Install(a_context);
 			a_context.DeclarePerDrawBuffer({ .name = "StrictLightData", .stage = Api::ShaderStage::Pixel, .constantRegister = 3 });
-		}
-	}
-
-	void DrawnLocalShadowViews(std::vector<LocalShadowView>& a_out, std::vector<const RE::BSShadowLight*>& a_dropped)
-	{
-		a_out.clear();
-		a_dropped.clear();
-		const auto* set = Features::Shadows::Native::RenderSet();
-		const auto& draws = IndirectDraws::Get();
-		if (!set || !draws.DrawsShadowViews())
-			return;
-		a_dropped = set->dropped;
-		for (const auto& light : set->lights) {
-			if (light.kind == Features::Shadows::Native::LightKind::Directional || light.views.empty())
-				continue;
-			const auto& view = light.views.front();
-			if (draws.DrewShadowSlice(view.target, view.slice))
-				a_out.push_back({ light.light, static_cast<std::uint32_t>(view.target), view.slice });
 		}
 	}
 

@@ -31,12 +31,10 @@
 #include "Simulation/Step.h"
 #include "State.h"
 #include "Utils/DebugSection.h"
-#include "Utils/Logging.h"
 
 #include <bit>
 #include <numbers>
 
-#include "DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
 #include "SceneRenderer/Api/LightRecords.h"
 #include "Simulation/Publication.h"
 
@@ -1046,62 +1044,33 @@ void LightLimitFix::AddParticleLightsToBuffer(eastl::vector<LightData>& a_lights
 
 namespace
 {
-	struct LocalShadowRenderInfo
-	{
-		uint32_t engineSlice = UINT32_MAX;
-		uint32_t maskIndex = LightLimitFix::NO_SHADOW_MASK_INDEX;
-		int32_t renderTarget = -1;
-		float biasScale = 0.0f;
-		DirectX::XMFLOAT4X4 lightTransform{};
-		bool parabolic = false;
-		bool frustum = false;
-		uint32_t maps = 0;         // shadowMapCount
-		float spotFalloff = 0.0f;  // a frustum light's falloff
-		// The radius the maps were drawn with. A paraboloid map stores distance / radius, so the cached lookup must divide by this
-		// one: the light's radius flickers every frame, and the shadow bias is far smaller than a frame's change.
-		float radius = 0.0f;
-	};
-
-	/** @brief A light's first map and what its lookup needs, from the casters' light set. False without maps. */
-	bool ReadLocalShadowRenderInfo(const DCLF::Features::Shadows::Native::ShadowLight& a_light, LocalShadowRenderInfo& a_info)
+	/**
+	 * @brief How to look a_light's first map up. Its projection takes world positions. The radius is the one the maps were drawn with: a
+	 * paraboloid map stores distance / radius, and a flickering light's radius changes every frame by far more than the shadow bias.
+	 */
+	LightLimitFix::LocalShadowData LookupOf(const DCLF::Features::Shadows::Native::ShadowLight& a_light, float a_biasScale)
 	{
 		using DCLF::Features::Shadows::Native::LightKind;
-		if (a_light.descriptors.empty())
-			return false;
-		const auto& descriptor = a_light.descriptors[0];
-		a_info.engineSlice = descriptor.slice;
-		a_info.renderTarget = descriptor.target;
-		a_info.maskIndex = a_light.maskIndex;
-		a_info.biasScale = a_light.biasScale;
-		static_assert(sizeof(a_info.lightTransform) == sizeof(descriptor.lightTransform));
-		std::memcpy(&a_info.lightTransform, descriptor.lightTransform.data(), sizeof(a_info.lightTransform));
-		a_info.parabolic = a_light.kind == LightKind::Parabolic;
-		a_info.frustum = a_light.kind == LightKind::Frustum;
-		a_info.maps = a_light.maps;
-		a_info.spotFalloff = a_light.spotFalloff;
-		// Read with the maps' draws (PrepareLightMaps), not with the snapshot's caster inputs.
-		a_info.radius = a_light.hasNiLight ? a_light.radius : 0.0f;
-		return true;
+		const auto& transform = a_light.descriptors[0].lightTransform;
+		LightLimitFix::LocalShadowData data{};
+		static_assert(sizeof(data.ShadowProj) == sizeof(transform));
+		std::memcpy(&data.ShadowProj, transform.data(), sizeof(transform));
+		const uint32_t type = a_light.kind != LightKind::Parabolic ? LightLimitFix::LOCAL_SHADOW_TYPE_SPOT :
+		                      a_light.maps == 2                    ? LightLimitFix::LOCAL_SHADOW_TYPE_OMNI :
+		                                                             LightLimitFix::LOCAL_SHADOW_TYPE_HEMISPHERE;
+		const bool falloff = a_light.kind == LightKind::Frustum && std::isfinite(a_light.spotFalloff) && a_light.spotFalloff > 0.0f;
+		data.Params = float4{ static_cast<float>(type), a_light.hasNiLight ? a_light.radius : 0.0f, a_light.biasScale * LightLimitFix::LOCAL_SHADOW_DEPTH_BIAS * a_biasScale, 1.0f };
+		data.Params2 = float4{ falloff ? a_light.spotFalloff : LightLimitFix::LOCAL_SHADOW_DEFAULT_SPOT_FALLOFF, 0.0f, 0.0f, 0.0f };
+		return data;
 	}
 
-	/** @brief The lookup's shadow type (LOCAL_SHADOW_TYPE_*), and a spot light's falloff. */
-	std::pair<uint32_t, float> ShadowTypeOf(const LocalShadowRenderInfo& a_info)
+	/** @brief Makes a lookup's projection take positions relative to a_eye. */
+	void PlaceAt(const float4& a_eye, LightLimitFix::LocalShadowData& a_data)
 	{
-		float spotFalloff = LightLimitFix::LOCAL_SHADOW_DEFAULT_SPOT_FALLOFF;
-		if (a_info.parabolic)
-			return { a_info.maps == 2 ? LightLimitFix::LOCAL_SHADOW_TYPE_OMNI : LightLimitFix::LOCAL_SHADOW_TYPE_HEMISPHERE, spotFalloff };
-		if (a_info.frustum && std::isfinite(a_info.spotFalloff) && a_info.spotFalloff > 0.0f)
-			spotFalloff = a_info.spotFalloff;
-		return { LightLimitFix::LOCAL_SHADOW_TYPE_SPOT, spotFalloff };
-	}
-
-	/** @brief A light transform, which takes world positions, made to take positions relative to a_eye. */
-	float4x4 RelativeTo(const float4& a_eye, const DirectX::XMFLOAT4X4& a_transform)
-	{
-		float4x4 out(a_transform);
+		const float4x4 absolute = a_data.ShadowProj;
 		for (int column = 0; column < 4; column++)
-			out.m[3][column] = static_cast<float>(static_cast<double>(a_eye.x) * a_transform.m[0][column] + static_cast<double>(a_eye.y) * a_transform.m[1][column] + static_cast<double>(a_eye.z) * a_transform.m[2][column] + static_cast<double>(a_transform.m[3][column]));
-		return out;
+			a_data.ShadowProj.m[3][column] = static_cast<float>(static_cast<double>(a_eye.x) * absolute.m[0][column] + static_cast<double>(a_eye.y) * absolute.m[1][column] + static_cast<double>(a_eye.z) * absolute.m[2][column] + static_cast<double>(absolute.m[3][column]));
+		a_data.Origin = float4{ a_eye.x, a_eye.y, a_eye.z, 0.0f };
 	}
 }
 
@@ -1303,9 +1272,6 @@ bool LightLimitFix::ScoreLocalShadowCasters(eastl::vector<uint32_t>& a_order)
 		                   (caster.position.GetSquaredDistance(caster.renderedPosition) > moveThreshold * moveThreshold ||
 							   caster.radius * axisDelta > moveThreshold);
 
-		if (frame < caster.rejectUntilFrame && !(moved && caster.rejectStreak <= 1))
-			continue;
-
 		if (!everRendered) {
 			caster.score = (onScreen ? LOCAL_SHADOW_NEWCOMER_SCORE : 0.0f) + importance;
 			newcomers.push_back(i);
@@ -1403,7 +1369,6 @@ bool LightLimitFix::PickDCLFLocalShadowLights(std::span<const RE::BSShadowLight*
 	std::span<const RE::BSShadowLight* const> a_refused, uint32_t a_room, std::vector<const RE::BSShadowLight*>& a_out)
 {
 	a_out.clear();
-	localShadowAllowed.clear();
 	if (!TrackLocalShadowCasters())
 		return false;
 	localShadowTrackedForPick = true;
@@ -1425,12 +1390,9 @@ bool LightLimitFix::PickDCLFLocalShadowLights(std::span<const RE::BSShadowLight*
 		const RE::BSShadowLight* light = localShadowCasters[a_index].light;
 		return std::ranges::find(a_candidates, light) == a_candidates.end() || std::ranges::find(a_required, light) != a_required.end();
 	});
-	localShadowDrawBudget = a_room;
 	const size_t allowedCount = PickLocalShadowCasters(order, a_room - a_out.size());
 	for (size_t i = 0; i < allowedCount; i++)
 		a_out.push_back(localShadowCasters[order[i]].light);
-	for (const auto* light : a_out)
-		localShadowAllowed.push_back(const_cast<RE::BSShadowLight*>(light));
 	return true;
 }
 
@@ -1526,7 +1488,7 @@ bool LightLimitFix::IsLocalShadowSliceReclaimable(const LocalShadowCaster* a_own
 		return true;
 	if (a_frame - a_owner->lastRenderedFrame < LOCAL_SHADOW_EVICT_AGE)
 		return false;
-	return !IsLocalShadowCasterInView(*a_owner, a_frame) || a_owner->hidden || a_owner->radius <= 0.0f || a_frame < a_owner->rejectUntilFrame;
+	return !IsLocalShadowCasterInView(*a_owner, a_frame) || a_owner->hidden || a_owner->radius <= 0.0f;
 }
 
 int32_t LightLimitFix::AcquireLocalShadowSlice(RE::BSShadowLight* a_light, uint32_t a_frame)
@@ -1580,16 +1542,9 @@ int32_t LightLimitFix::AcquireLocalShadowSlice(RE::BSShadowLight* a_light, uint3
 
 namespace
 {
-	Diagnostics::Capture::Rows localShadowRows{ "lights/local-shadows.csv",
-		"render_frame,cache_frame,inputs_snapshot,light,type,outcome,claims,target,engine_slice,cache_slice,map_radius,lookup_radius,tracked_radius,depth_bias,"
-		"lookup_error,tracked_error,flags",
-		"  Light Limit Fix's local shadow cache per frame: every light it looked at, whether it copied the light's map and why not, the engine and\n"
-		"  cache slices, and the radii a lookup depends on. A paraboloid map stores distance / radius, so a lookup must divide by the radius the\n"
-		"  map was drawn with (map_radius); lookup_radius is what the cache's data holds, tracked_radius the caster tracking's. The errors are the\n"
-		"  depth error at the light's radius, in units of the lookup's bias. inputs_snapshot: the snapshot id of the tracking's inputs, 0 when read\n"
-		"  live. flags: LOOKUP-DIFFERS the lookup's radius is not the map's by more than the bias (shadows that flicker with the light's radius:\n"
-		"  whole surfaces dark past a sphere, or shadows gone); SLICE-SHARED more than one caster named the engine slice, and none was copied. The\n"
-		"  tracked radius of a flickering light differs from the map's with nothing wrong." };
+	Diagnostics::Capture::Rows localShadowRows{ "lights/local-shadows.csv", "render_frame,light,type,outcome,engine_slice,cache_slice,map_radius,depth_bias",
+		"  Light Limit Fix's local shadow cache: per frame, every local light whose shadow map was drawn, and whether the map was copied or the\n"
+		"  cache had no slot. map_radius is the radius the map was drawn with, which its lookup divides by." };
 }
 
 void LightLimitFix::CopyLocalShadowMaps()
@@ -1604,128 +1559,37 @@ void LightLimitFix::CopyLocalShadowMaps()
 	FollowLocalShadowGraph();
 	if (!localShadowShape)
 		return;
-	// At most one per engine slice: a slice two casters claim is not copied.
 	std::array<LocalShadowsPasses::Copy, LocalShadowsPasses::kMaxCopies> copies{};
-	size_t copyCount = 0;
 
 	const uint32_t frame = localShadowFrame;
 	const uint32_t scale = localShadowShape.engineResolution / localShadowShape.resolution;
 	assert(std::has_single_bit(scale));
 
-	static Util::OnceFlag loggedMapping;
+	const std::uint64_t renderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0;
 
-	const uint32_t engineSliceCount = std::min(ENGINE_SHADOW_MAP_SLICES, localShadowShape.engineSlices);
-
-	const float biasTexelScale = static_cast<float>(scale);
-
-	// For a capture: what became of every light looked at.
-	const bool recording = localShadowRows.Active();
-	const auto& prepared = RenderGraph::Engine::Native::Scene::Current();
-	const std::uint64_t inputs = recording && prepared.valid && prepared.pointLights && prepared.pointLights->casterInputs ? prepared.pointLights->id : 0;
-	const std::uint64_t renderFrame = recording && globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0;
-	const auto note = [&](const RE::BSShadowLight* a_light, const LocalShadowCaster* a_caster, const LocalShadowRenderInfo* a_info, const char* a_outcome,
-						  uint32_t a_claims) {
-		if (!recording)
-			return;
-		const bool copied = a_caster && a_caster->lastRenderedFrame != 0;
-		const float mapRadius = a_info ? a_info->radius : 0.0f;
-		// What a lookup reads for the light, from its last copy.
-		const float lookupRadius = copied ? a_caster->shadowParams.y : 0.0f;
-		const float trackedRadius = a_caster ? a_caster->radius : 0.0f;
-		const float bias = copied ? a_caster->shadowParams.z : a_info ? a_info->biasScale * LOCAL_SHADOW_DEPTH_BIAS * biasTexelScale :
-		                                                                0.0f;
-		// The depth error at the light's radius when a lookup divides by a_radius instead of the map's, in bias units. Past 1 a smaller
-		// radius shadows the surface itself and a larger one loses the shadow.
-		const auto error = [&](float a_radius) { return mapRadius <= 0.0f || a_radius <= 0.0f || bias <= 0.0f ? 0.0f : std::abs(mapRadius / a_radius - 1.0f) / bias; };
-		const char* type = !a_info ? "" : !a_info->parabolic ? "spot" :
-		                              a_info->maps == 2      ? "omni" :
-		                                                       "hemisphere";
-		localShadowRows.Add(fmt::format("{},{},{},{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.6f},{:.2f},{:.2f},{}{}", renderFrame, frame, inputs, fmt::ptr(a_light), type,
-			a_outcome, a_claims, a_info ? a_info->renderTarget : -1, a_info ? std::to_string(a_info->engineSlice) : std::string(), a_caster ? a_caster->slice : -1, mapRadius,
-			lookupRadius, trackedRadius, bias, error(lookupRadius), error(trackedRadius), error(lookupRadius) > 1.0f ? "LOOKUP-DIFFERS " : "",
-			a_claims > 1 ? "SLICE-SHARED" : ""));
-	};
-
-	struct PendingLocalShadowCopy
-	{
-		RE::BSShadowLight* light;
-		LocalShadowCaster* caster;
-		LocalShadowRenderInfo info;
-	};
-	static eastl::vector<PendingLocalShadowCopy> pending;
-	pending.clear();
-	uint32_t sliceClaims[ENGINE_SHADOW_MAP_SLICES] = {};
-
-	for (const auto& entry : localShadowDrawnViews) {
-		auto* light = entry.light;
-		auto* caster = FindLocalShadowCaster(light);
-		if (!caster) {
-			note(light, nullptr, nullptr, "not a tracked caster", 0);
+	for (const auto& light : lightSet->lights) {
+		if (!DCLF::Features::Shadows::Native::DrewLocalMap(light))
 			continue;
-		}
-		if (caster->lastRenderedFrame == frame) {
-			note(light, caster, nullptr, "copied already this frame", 0);
+		auto* key = const_cast<RE::BSShadowLight*>(light.light);
+		auto* caster = FindLocalShadowCaster(key);
+		// A light the scene node no longer lists has no caster to cache.
+		if (!caster)
 			continue;
+		caster->lastEligibleFrame = frame;
+		const auto lookup = LookupOf(light, static_cast<float>(scale));
+		if (caster->slice < 0)
+			caster->slice = AcquireLocalShadowSlice(key, frame);
+		const bool copied = caster->slice >= 0;
+		if (localShadowRows.Active()) {
+			static constexpr std::array kTypes{ "spot", "hemisphere", "omni" };
+			localShadowRows.Add(fmt::format("{},{},{},{},{},{},{:.2f},{:.6f}", renderFrame, fmt::ptr(key), kTypes[static_cast<size_t>(lookup.Params.x)],
+				copied ? "copied" : "no cache slot", light.descriptors[0].slice, caster->slice, lookup.Params.y, lookup.Params.z));
 		}
-
-		LocalShadowRenderInfo info{};
-		const auto* captured = lightSet->Find(light);
-		if (!captured || !ReadLocalShadowRenderInfo(*captured, info)) {
-			note(light, caster, nullptr, captured ? "no maps in the light set" : "not in the light set", 0);
+		if (!copied)
 			continue;
-		}
-		info.renderTarget = static_cast<int32_t>(entry.target);
-		info.engineSlice = entry.slice;
-
-		if (info.renderTarget != static_cast<int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS)) {
-			note(light, caster, &info, "not drawn into kSHADOWMAPS", 0);
-			continue;
-		}
-
-		if (info.engineSlice >= engineSliceCount) {
-			static Util::FrameThrottle missingSliceLog{ LOCAL_SHADOW_LOG_INTERVAL_FRAMES };
-			if (missingSliceLog.Ready(frame))
-				logger::debug("[LLF] Shadow caster without a usable engine slice (shadowmapIndex {}, maskIndex {}, renderTarget {})", info.engineSlice, info.maskIndex, info.renderTarget);
-			note(light, caster, &info, "no usable engine slice", 0);
-			continue;
-		}
-		if (loggedMapping.First())
-			logger::info("[LLF] Local shadow slice mapping: shadowmapIndex {}, maskIndex {}, renderTarget {}, parabolic {}, shadowMapCount {}", info.engineSlice, info.maskIndex, info.renderTarget, info.parabolic, info.maps);
-
-		sliceClaims[info.engineSlice]++;
-		pending.push_back({ light, caster, info });
-	}
-
-	for (auto& entry : pending) {
-		auto* light = entry.light;
-		auto* caster = entry.caster;
-		const auto& info = entry.info;
-		const uint32_t engineSlice = info.engineSlice;
-
-		if (sliceClaims[engineSlice] > 1) {
-			static Util::FrameThrottle collisionLog{ LOCAL_SHADOW_LOG_INTERVAL_FRAMES };
-			if (collisionLog.Ready(frame))
-				logger::debug("[LLF] Engine shadow slice {} claimed by {} casters this frame; skipping the copy", engineSlice, sliceClaims[engineSlice]);
-			note(light, caster, &info, "engine slice shared", sliceClaims[engineSlice]);
-			continue;
-		}
-
-		if (caster->slice < 0) {
-			caster->slice = AcquireLocalShadowSlice(light, frame);
-			if (caster->slice < 0) {
-				caster->slotDeniedFrame = frame;
-				note(light, caster, &info, "no cache slot", sliceClaims[engineSlice]);
-				continue;
-			}
-		}
-		copies[copyCount++] = { engineSlice, static_cast<uint32_t>(caster->slice) };
-
-		DirectX::XMMATRIX projection = DirectX::XMLoadFloat4x4(&info.lightTransform);
-		DirectX::XMStoreFloat4x4(&caster->shadowProj, projection);
-
-		const auto [type, spotFalloff] = ShadowTypeOf(info);
-		caster->shadowParams = float4{ static_cast<float>(type), info.radius, info.biasScale * LOCAL_SHADOW_DEPTH_BIAS * biasTexelScale, 1.0f };
-		caster->shadowParams2 = float4{ spotFalloff, 0.0f, 0.0f, 0.0f };
+		// The pick gave each light an engine slice of its own.
+		copies[localShadowStatRendered++] = { light.descriptors[0].slice, static_cast<uint32_t>(caster->slice) };
+		caster->lookup = lookup;
 		if (caster->lastRenderedFrame != 0)
 			caster->intervalEma += LOCAL_SHADOW_INTERVAL_EMA_WEIGHT * (std::min(static_cast<float>(localShadowStep - caster->lastRenderedStep), LOCAL_SHADOW_INTERVAL_EMA_MAX) - caster->intervalEma);
 		else
@@ -1734,20 +1598,6 @@ void LightLimitFix::CopyLocalShadowMaps()
 		caster->lastRenderedStep = localShadowStep;
 		caster->renderedPosition = caster->position;
 		caster->renderedRotation = caster->rotation;
-		caster->rejectStreak = 0;
-		localShadowStatRendered++;
-		note(light, caster, &info, "copied", sliceClaims[engineSlice]);
-	}
-
-	if (localShadowStatRendered < localShadowDrawBudget) {
-		for (auto* allowed : localShadowAllowed) {
-			auto* caster = FindLocalShadowCaster(allowed);
-			// A view that is only late, after a graph rebuild for one, says nothing about its light.
-			if (!caster || caster->viewDecidedFrame != frame || caster->lastRenderedFrame == frame || caster->slotDeniedFrame == frame)
-				continue;
-			caster->rejectStreak = std::min(caster->rejectStreak + 1, LOCAL_SHADOW_REJECT_MAX_STREAK);
-			caster->rejectUntilFrame = frame + std::min(LOCAL_SHADOW_REJECT_BASE_FRAMES << caster->rejectStreak, LOCAL_SHADOW_REJECT_MAX_FRAMES);
-		}
 	}
 
 	const auto& eye = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
@@ -1756,22 +1606,19 @@ void LightLimitFix::CopyLocalShadowMaps()
 	for (auto& caster : localShadowCasters) {
 		if (caster.slice < 0 || caster.lastRenderedFrame == 0 || static_cast<uint32_t>(caster.slice) >= localShadowShape.slots)
 			continue;
-		LocalShadowData data{};
-		data.ShadowProj = RelativeTo(eye, caster.shadowProj);
-		data.Params = caster.shadowParams;
-		if (static_cast<uint32_t>(caster.shadowParams.x) != LOCAL_SHADOW_TYPE_SPOT)
+		LocalShadowData data = caster.lookup;
+		PlaceAt(eye, data);
+		if (static_cast<uint32_t>(data.Params.x) != LOCAL_SHADOW_TYPE_SPOT)
 			data.Params.w = GetLocalShadowFadeIn(caster, frame);
-		data.Params2 = caster.shadowParams2;
 		if (caster.dynamic) {
 			const float expectedInterval = std::max(caster.intervalEma, static_cast<float>(localShadowStep - caster.lastRenderedStep) + 1.0f);
 			data.Params2.y = std::min((expectedInterval - 1.0f) * (caster.actorSpeed + LOCAL_SHADOW_ANIMATION_SPEED * localShadowStepSeconds), LOCAL_SHADOW_MAX_SLACK);
 		}
-		data.Origin = float4{ eye.x, eye.y, eye.z, 0.0f };
 		localShadowFrameData[caster.slice] = data;
 		localShadowStatCached++;
 	}
 
-	LocalShadowsPasses::Get().SetFrame({ copies.data(), copyCount }, std::as_bytes(std::span(localShadowFrameData.data(), localShadowFrameData.size())));
+	LocalShadowsPasses::Get().SetFrame({ copies.data(), localShadowStatRendered }, std::as_bytes(std::span(localShadowFrameData.data(), localShadowFrameData.size())));
 }
 
 std::array<LightLimitFix::LocalShadowData, LightLimitFix::SHADOW_MASK_CHANNEL_COUNT> LightLimitFix::DrawnShadowLights()
@@ -1783,21 +1630,14 @@ std::array<LightLimitFix::LocalShadowData, LightLimitFix::SHADOW_MASK_CHANNEL_CO
 	const auto engine = RenderGraph::Frame::Revision::Adopted().Get(RenderGraph::Frame::Vars::EngineShadowMap());
 	const float texel = 1.0f / static_cast<float>(std::max(engine.size.width, 1u));
 	const auto& eye = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
-	// Only drawn views: another light's slice holds no depth of its own.
-	static std::vector<DCLF::Integrations::LightLimitFix::LocalShadowView> views;
-	static std::vector<const RE::BSShadowLight*> dropped;
-	DCLF::Integrations::LightLimitFix::DrawnLocalShadowViews(views, dropped);
-	for (const auto& view : views) {
-		LocalShadowRenderInfo info{};
-		const auto* light = lightSet->Find(view.light);
-		if (!light || !ReadLocalShadowRenderInfo(*light, info) || info.maskIndex >= shadows.size())
+	for (const auto& light : lightSet->lights) {
+		if (light.maskIndex >= shadows.size() || !DCLF::Features::Shadows::Native::DrewLocalMap(light))
 			continue;
-		const auto [type, spotFalloff] = ShadowTypeOf(info);
-		auto& data = shadows[info.maskIndex];
-		data.ShadowProj = RelativeTo(eye, info.lightTransform);
-		data.Params = float4{ static_cast<float>(type), info.radius, info.biasScale * LOCAL_SHADOW_DEPTH_BIAS, 1.0f };
-		data.Params2 = float4{ spotFalloff, 0.0f, static_cast<float>(view.slice), texel };
-		data.Origin = float4{ eye.x, eye.y, eye.z, 0.0f };
+		auto& data = shadows[light.maskIndex];
+		data = LookupOf(light, 1.0f);
+		data.Params2.z = static_cast<float>(light.descriptors[0].slice);
+		data.Params2.w = texel;
+		PlaceAt(eye, data);
 	}
 	return shadows;
 }
@@ -1808,46 +1648,15 @@ void LightLimitFix::EarlyPrepass()
 		return;
 
 	ZoneScoped;
-	FollowDCLFShadowViews();
+	// Without a pick this frame, the cache's frame starts here.
+	if (!std::exchange(localShadowTrackedForPick, false) && TrackLocalShadowCasters()) {
+		// A light whose sphere is on screen counts as in range.
+		for (auto& caster : localShadowCasters)
+			if (caster.lastOnScreenFrame == localShadowFrame)
+				caster.lastEligibleFrame = localShadowFrame;
+	}
 	CopyLocalShadowMaps();
 	PublishLocalShadowRotation();
-}
-
-void LightLimitFix::FollowDCLFShadowViews()
-{
-	localShadowDrawnViews.clear();
-	const bool picked = std::exchange(localShadowTrackedForPick, false);
-	if (!picked)
-		localShadowAllowed.clear();
-	if (!picked && !TrackLocalShadowCasters())
-		return;
-	if (!IsLocalShadowCacheActive())
-		return;
-	namespace Integration = DCLF::Integrations::LightLimitFix;
-	static std::vector<Integration::LocalShadowView> views;
-	static std::vector<const RE::BSShadowLight*> dropped;
-	Integration::DrawnLocalShadowViews(views, dropped);
-	const uint32_t frame = localShadowFrame;
-	for (const auto* light : dropped) {
-		if (auto* caster = FindLocalShadowCaster(const_cast<RE::BSShadowLight*>(light)))
-			caster->viewDecidedFrame = frame;
-	}
-	for (const auto& view : views) {
-		auto* light = const_cast<RE::BSShadowLight*>(view.light);
-		auto* caster = FindLocalShadowCaster(light);
-		// A light the scene node no longer lists has no caster to cache.
-		if (!caster)
-			continue;
-		caster->lastEligibleFrame = frame;
-		caster->viewDecidedFrame = frame;
-		localShadowDrawnViews.push_back({ light, view.target, view.slice });
-	}
-	if (picked)
-		return;
-	// A light whose sphere is on screen counts as in range.
-	for (auto& caster : localShadowCasters)
-		if (caster.lastOnScreenFrame == frame)
-			caster.lastEligibleFrame = frame;
 }
 
 #undef I18N_KEY_PREFIX

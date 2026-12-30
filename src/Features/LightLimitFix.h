@@ -175,12 +175,9 @@ struct LightLimitFix : OverlayFeature
 	std::shared_ptr<const LightLimitFixLights> CaptureLights(const Snapshot::FrameSnapshot& a_snapshot);
 
 	static constexpr uint32_t SHADOW_MASK_CHANNEL_COUNT = 4;
-	static constexpr uint32_t NO_SHADOW_MASK_INDEX = 255;
-	static constexpr uint32_t ENGINE_SHADOW_MAP_SLICES = 8;
 	static constexpr uint32_t MIN_LOCAL_SHADOW_SLOTS = 4;
 	static constexpr uint32_t MAX_LOCAL_SHADOW_SLOTS = 64;
 	static constexpr uint32_t LOCAL_SHADOW_EVICT_AGE = 120;
-	static constexpr uint32_t LOCAL_SHADOW_REJECT_MAX_FRAMES = 120;
 	static constexpr uint32_t LOCAL_SHADOW_CAMERA_HOLD_FRAMES = 60;
 	/** @brief Frames a caster stays on screen after its light sphere leaves the view frustum. */
 	static constexpr uint32_t LOCAL_SHADOW_SCREEN_HOLD_FRAMES = 30;
@@ -223,10 +220,7 @@ struct LightLimitFix : OverlayFeature
 	static constexpr float LOCAL_SHADOW_ACTOR_STICKY_BONUS = 0.5f;
 	static constexpr float LOCAL_SHADOW_INTERVAL_EMA_WEIGHT = 0.3f;
 	static constexpr float LOCAL_SHADOW_INTERVAL_EMA_MAX = 60.0f;
-	static constexpr uint32_t LOCAL_SHADOW_REJECT_BASE_FRAMES = 15;
-	static constexpr uint32_t LOCAL_SHADOW_REJECT_MAX_STREAK = 4;
 	static constexpr float LOCAL_SHADOW_MAX_FRAME_TIME = 0.1f;
-	static constexpr uint32_t LOCAL_SHADOW_LOG_INTERVAL_FRAMES = 600;
 
 	struct alignas(16) LocalShadowData
 	{
@@ -249,12 +243,6 @@ struct LightLimitFix : OverlayFeature
 		uint32_t lastOnScreenFrame = 0;
 		/** @brief First render into the current slice, which starts the light's fade-in. */
 		uint32_t shadowReadyFrame = 0;
-		/** @brief Frame the engine rendered this caster but no cache slice was available, which is not an engine rejection. */
-		uint32_t slotDeniedFrame = 0;
-		/** @brief Frame the light's shadow view was drawn, or left out for want of a slice. A view that is only late sets nothing. */
-		uint32_t viewDecidedFrame = 0;
-		uint32_t rejectUntilFrame = 0;
-		uint32_t rejectStreak = 0;
 		/** @brief Frame Drawcall Limit Fix's game half refused the light. */
 		uint32_t refusedFrame = 0;
 		/** @brief First frame of the light's current run on screen without a cached map, 0 outside one. */
@@ -273,9 +261,7 @@ struct LightLimitFix : OverlayFeature
 		float intervalEma = 1.0f;       // the snapshots from one copy to the next, averaged
 		bool hidden = false;
 		bool dynamic = false;
-		float4x4 shadowProj{};
-		float4 shadowParams{};
-		float4 shadowParams2{};
+		LocalShadowData lookup{};  // of the cached map, with an absolute projection
 	};
 
 	void AddParticleLightsToBuffer(eastl::vector<LightData>& a_lightsData);
@@ -377,7 +363,6 @@ struct LightLimitFix : OverlayFeature
 
 	eastl::vector<LocalShadowCaster> localShadowCasters;
 	ankerl::unordered_dense::map<RE::BSShadowLight*, uint32_t> localShadowCasterLookup;
-	eastl::vector<RE::BSShadowLight*> localShadowAllowed;
 	eastl::vector<RE::BSShadowLight*> localShadowSliceOwner;
 	/** @brief An actor in the newest snapshot, and how far it moved to it. */
 	struct LocalShadowActorStep
@@ -394,19 +379,10 @@ struct LightLimitFix : OverlayFeature
 	uint32_t localShadowStep = 0;               // counts those steps: a copy's age in the unit the actors' speeds are in
 	/** @brief Whether local shadows were on at start-up, the only time their cache can be set up. */
 	bool localShadowsAtStartup = false;
-	/** @brief A local light's first view this frame, with the depth target and slice it was drawn into. */
-	struct LocalShadowDrawnView
-	{
-		RE::BSShadowLight* light = nullptr;
-		uint32_t target = 0;
-		uint32_t slice = 0;
-	};
-	eastl::vector<LocalShadowDrawnView> localShadowDrawnViews;
 	/** @brief The render pick has tracked this frame's casters already. */
 	bool localShadowTrackedForPick = false;
 	org::async::PublishedValue<const std::vector<const RE::BSShadowLight*>> localShadowRotation;
 	uint32_t localShadowFrame = 0;
-	uint32_t localShadowDrawBudget = SHADOW_MASK_CHANNEL_COUNT - 1;  // the lights the render pick may draw this frame
 	RE::NiPoint3 localShadowCameraPosition{};
 
 	LocalShadowsPasses::Shape localShadowShape;  // the adopted cache's (FollowLocalShadowGraph)
@@ -474,15 +450,13 @@ struct LightLimitFix : OverlayFeature
 	 * False when there is no cache this frame.
 	 */
 	bool TrackLocalShadowCasters();
-	/** @brief Takes the local lights' views drawn this frame. Starts the cache's frame when the render pick did not. */
-	void FollowDCLFShadowViews();
 	/** @brief Movement amplitude of a light whose LIGH flickers or pulses, 0 otherwise. Slow flicker never moves the light, and the sign of the LIGH value is ignored. */
 	static float GetFlickerAmplitude(RE::NiLight* a_niLight);
 	/** @brief The parent node a flickering light jitters around, which its shadow renders from. False, with a_position kept, for any other light. */
 	static bool GetShadowRestPosition(RE::NiLight& a_niLight, RE::NiPoint3& a_position);
 	/** @brief Factor from a light's current brightness to its average over the last seconds, which evens out flicker. Call once per capture and light. */
 	float GetFlickerRestScale(const RE::NiLight* a_niLight, float a_fade);
-	/** @brief Picks the shadow map slices this frame copies into the cache and stages them with the projection data. */
+	/** @brief Stages the copies of the local shadow maps this frame drew into the cache, and every slot's lookup data. */
 	void CopyLocalShadowMaps();
 	/**
 	 * @brief Takes the adopted revision's cache shape. A new shape holds none of the old slices, so it forgets every slice
