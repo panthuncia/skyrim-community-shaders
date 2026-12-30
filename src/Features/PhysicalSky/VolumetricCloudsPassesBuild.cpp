@@ -245,7 +245,6 @@ namespace
 		{
 			// One group finds the candidates.
 			dispatch("lightning.query", CloudProgram::LightningQuery, kLightningQuery, main.With({ { Slot::LightningCandidates, Bind::Uav(*impl.candidates) } }));
-			impl.readback->Bind(impl.latch, kStampOffset);
 			std::string why;
 			if (auto pass = impl.readback->BufferPass(0, impl.candidates->Graph(), why))
 				builder.Add("lightning.readback", FrameAnchors::PassKind::Copy, std::move(pass));

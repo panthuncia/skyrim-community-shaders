@@ -352,6 +352,12 @@ namespace PostChain
 		/** @brief make is called at each graph build. The pass has no gate, so its Prepare decides whether it has work. */
 		void Add(std::string_view a_name, FrameAnchors::PassKind a_kind, std::function<std::shared_ptr<org::RenderPass>()> a_make);
 
+		/** @brief A pass that copies the first bytes of buffer a_source into part a_part. */
+		void AddReadback(std::string_view a_name, const org::RunReadback& a_readback, std::uint32_t a_part, std::shared_ptr<org::Resource> a_source);
+		/** @brief The same for mip 0 of a small 2D texture. Rows are 256 bytes apart. */
+		void AddReadback(std::string_view a_name, const org::RunReadback& a_readback, std::uint32_t a_part, std::shared_ptr<org::Resource> a_source,
+			std::uint32_t a_width, std::uint32_t a_height);
+
 		/** @brief The reason is logged and the build fails, which is fatal. */
 		void Fail(std::string_view a_reason);
 
@@ -406,40 +412,8 @@ namespace PostChain
 		float2 displaySize;
 	};
 
-	/**
-	* @brief A small copy from the GPU to the CPU that a kept recording can replay (org::RunReadback). Make one per effect and keep it
-	* across builds. Render thread, except the passes' recording.
-	*/
-	class RunReadback
-	{
-	public:
-		/** @brief One part per copy, a_parts[i] bytes each. Its errors are fatal (RenderGraph::FatalHandler). */
-		static std::shared_ptr<RunReadback> Create(std::string_view a_name, std::vector<std::uint32_t> a_parts);
-
-		/** @brief At every build, before AddBuffer and AddTexture. Returns the build's stamp region, for its Run's Commit. */
-		LatchRegion<org::RunReadback::Stamp> BuildStamp(Builder& a_builder);
-		/** @brief A pass that copies the first bytes of buffer a_source into part a_part. */
-		void AddBuffer(Builder& a_builder, std::string_view a_name, std::uint32_t a_part, std::shared_ptr<org::Resource> a_source);
-		/** @brief A pass that copies mip 0 of a small 2D texture into part a_part. Rows are 256 bytes apart. */
-		void AddTexture(Builder& a_builder, std::string_view a_name, std::uint32_t a_part, std::shared_ptr<org::Resource> a_source,
-			std::uint32_t a_width, std::uint32_t a_height);
-
-		/**
-		* @brief In the Run's Commit, before Take. a_stamp is the region BuildStamp gave the build being committed.
-		* @return This run's stamp. Stamps grow by one each commit.
-		*/
-		std::uint32_t Commit(const CommitContext& a_commit, const LatchRegion<org::RunReadback::Stamp>& a_stamp);
-		/** @brief In the effect's Executed: the run last committed was submitted. */
-		void Executed();
-		/** @brief The newest copy of part a_part read since the last Take, and its run's stamp. Empty when none arrived. */
-		std::vector<std::byte> Take(std::uint32_t a_part, std::uint32_t* a_stamp = nullptr);
-
-		explicit RunReadback(std::shared_ptr<org::RunReadback> a_readback) :
-			readback(std::move(a_readback)) {}
-
-	private:
-		std::shared_ptr<org::RunReadback> readback;
-	};
+	/** @brief A readback of an effect, kept across its builds, with one part per copy. Its errors are fatal. */
+	std::shared_ptr<org::RunReadback> MakeReadback(std::string_view a_name, std::vector<std::uint32_t> a_parts);
 
 	/**
 	* @brief What one build's commits use: its latch regions, gate entries and what it was built for. A frame that still runs an older

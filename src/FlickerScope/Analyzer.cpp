@@ -94,10 +94,7 @@ namespace FlickerScope::Graph
 	constexpr std::uint32_t kFrameOffset = 0;
 	constexpr std::uint32_t kCameraOffset = sizeof(FrameConstants);
 	constexpr std::uint32_t kCropOffset = kCameraOffset + sizeof(CameraConstants);
-	// The readbacks' stamps, copied with the data.
-	constexpr std::uint32_t kStampOffset = kCropOffset + sizeof(CropConstants);
-	constexpr std::uint32_t kCropStampOffset = kStampOffset + sizeof(org::RunReadback::Stamp);
-	constexpr std::uint32_t kLatchBytes = kCropStampOffset + sizeof(org::RunReadback::Stamp);
+	constexpr std::uint32_t kLatchBytes = kCropOffset + sizeof(CropConstants);
 	static_assert(sizeof(FrameConstants) % 16 == 0);
 
 	// The shaders' resource lists, in order.
@@ -546,8 +543,6 @@ namespace FlickerScope::Graph
 		const std::uint32_t stamp = gpu.readback->Commit(org::host::CurrentRun(*host));
 		if (stamp == 0)
 			++inst.unstamped;
-		// Every run commits, but only a run that crops writes the stamp. So the harvest of a run without crops finds no match and copies
-		// nothing.
 		{
 			std::uint32_t cropStamp = 0;
 			const auto bytes = gpu.cropReadback->Take(0, &cropStamp);
@@ -570,7 +565,6 @@ namespace FlickerScope::Graph
 			while (inst.cropStamps.size() > 16)
 				inst.cropStamps.erase(inst.cropStamps.begin());
 		}
-		const std::uint32_t cropStamp = gpu.cropReadback->Commit(org::host::CurrentRun(*host));
 
 		const std::uint64_t serial = inst.frames++;
 		const std::uint32_t present = globals::state->frameCount;
@@ -610,6 +604,8 @@ namespace FlickerScope::Graph
 		const auto& l = gpu.layout;
 		CropConstants cropConstants{};
 		auto requests = TakeRequests(inst, serial, cropConstants);
+		// Every run commits, which reads an earlier run's crops. Without crops of its own the run needs no stamp.
+		const std::uint32_t cropStamp = gpu.cropReadback->Commit(org::host::CurrentRun(*host), !requests.empty());
 		FrameConstants frame{
 			.size = { l.analysisWidth, l.analysisHeight, l.cellsX, l.cellsY },
 			.ring = { newest, gpu.slots, l.maxHold, static_cast<std::uint32_t>(inst.desc.motion) },
@@ -625,10 +621,7 @@ namespace FlickerScope::Graph
 		}
 		const auto run = RenderGraph::RunGate::Current();
 		gpu.latch->WriteValue(run, kFrameOffset, frame);
-		gpu.latch->WriteValue(run, kStampOffset, org::RunReadback::Stamp{ .value = stamp });
-		const bool crops = !requests.empty() && cropStamp != 0;
-		gpu.latch->WriteValue(run, kCropStampOffset, org::RunReadback::Stamp{ .value = crops ? cropStamp : 0u });
-		if (crops) {
+		if (cropStamp != 0) {
 			gpu.latch->WriteValue(run, kCropOffset, cropConstants);
 			gpu.gate->OpenDispatch(kCropEntry, kTileW / 8, (kTileH + 7) / 8, static_cast<std::uint32_t>(requests.size()) * kCropRoles);
 			inst.cropRequests += requests.size();
@@ -693,11 +686,9 @@ namespace FlickerScope::Graph
 		if (!gpu->readback)
 			RenderGraph::Fatal("FlickerScope", std::format("{}: its readback could not be made", inst.desc.name));
 		gpu->latch = RenderGraph::MakeLatch(name("Latch"), kLatchBytes);
-		gpu->readback->Bind(gpu->latch, kStampOffset);
 		gpu->cropReadback = org::RunReadback::Create(name("CropReadback"), { kCropWords * 4 }, RenderGraph::FatalHandler("FlickerScope"));
 		if (!gpu->cropReadback)
 			RenderGraph::Fatal("FlickerScope", std::format("{}: its crop readback could not be made", inst.desc.name));
-		gpu->cropReadback->Bind(gpu->latch, kCropStampOffset);
 		gpu->gate = RenderGraph::RunGate::Create(name("Gate"), kEntries);
 		gpu->linear = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 

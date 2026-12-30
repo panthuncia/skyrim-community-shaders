@@ -333,51 +333,29 @@ namespace PostChain
 
 	Image ImageOf(const GraphResources::Resource& a_twin, DXGI_FORMAT a_format) { return Image{ RenderGraph::AnchorPasses::TextureOf(a_twin), a_format }; }
 
-	std::shared_ptr<RunReadback> RunReadback::Create(std::string_view a_name, std::vector<std::uint32_t> a_parts)
+	std::shared_ptr<org::RunReadback> MakeReadback(std::string_view a_name, std::vector<std::uint32_t> a_parts)
 	{
-		return std::make_shared<RunReadback>(org::RunReadback::Create(a_name, std::move(a_parts), RenderGraph::FatalHandler(PostProcessingPasses::kName)));
+		return org::RunReadback::Create(a_name, std::move(a_parts), RenderGraph::FatalHandler(PostProcessingPasses::kName));
 	}
 
-	LatchRegion<org::RunReadback::Stamp> RunReadback::BuildStamp(Builder& a_builder)
-	{
-		const auto region = a_builder.Latch<org::RunReadback::Stamp>();
-		readback->Bind(a_builder.LatchBlock(), region.offset);
-		return region;
-	}
-
-	void RunReadback::AddBuffer(Builder& a_builder, std::string_view a_name, std::uint32_t a_part, std::shared_ptr<org::Resource> a_source)
+	void Builder::AddReadback(std::string_view a_name, const org::RunReadback& a_readback, std::uint32_t a_part, std::shared_ptr<org::Resource> a_source)
 	{
 		std::string why;
-		auto make = readback->BufferPass(a_part, std::move(a_source), why);
-		if (!make) {
-			a_builder.Fail(std::format("{}: {}", a_name, why));
-			return;
-		}
-		a_builder.Add(a_name, FrameAnchors::PassKind::Copy, std::move(make));
+		if (auto make = a_readback.BufferPass(a_part, std::move(a_source), why))
+			Add(a_name, FrameAnchors::PassKind::Copy, std::move(make));
+		else
+			Fail(std::format("{}: {}", a_name, why));
 	}
 
-	void RunReadback::AddTexture(Builder& a_builder, std::string_view a_name, std::uint32_t a_part, std::shared_ptr<org::Resource> a_source,
+	void Builder::AddReadback(std::string_view a_name, const org::RunReadback& a_readback, std::uint32_t a_part, std::shared_ptr<org::Resource> a_source,
 		std::uint32_t a_width, std::uint32_t a_height)
 	{
 		std::string why;
-		auto make = readback->TexturePass(a_part, std::move(a_source), a_width, a_height, why);
-		if (!make) {
-			a_builder.Fail(std::format("{}: {}", a_name, why));
-			return;
-		}
-		a_builder.Add(a_name, FrameAnchors::PassKind::Copy, std::move(make));
+		if (auto make = a_readback.TexturePass(a_part, std::move(a_source), a_width, a_height, why))
+			Add(a_name, FrameAnchors::PassKind::Copy, std::move(make));
+		else
+			Fail(std::format("{}: {}", a_name, why));
 	}
-
-	std::uint32_t RunReadback::Commit(const CommitContext& a_commit, const LatchRegion<org::RunReadback::Stamp>& a_stamp)
-	{
-		const auto value = readback->Commit(a_commit.Run());
-		a_commit.Write(a_stamp, org::RunReadback::Stamp{ .value = value });
-		return value;
-	}
-
-	void RunReadback::Executed() { readback->Executed(); }
-
-	std::vector<std::byte> RunReadback::Take(std::uint32_t a_part, std::uint32_t* a_stamp) { return readback->Take(a_part, a_stamp); }
 
 	FrameAnchors::Texture SceneMain()
 	{
