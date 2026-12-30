@@ -50,7 +50,7 @@ namespace Testing::Providers
 				const auto& snapshot = Snapshot::Current();
 				const bool paused = snapshot && snapshot->menus.paused;
 				const auto describe = [&] {
-					return std::format("presented x{}, setting {}x, fg {}, active {}, unusable {}, csMenu {}, paused {}, loaded {}", Streamline::GetSingleton()->GetFrameGenerationMultiplier(), a_upscaling.settings.dlssgDynamic ? 0u : a_upscaling.settings.frameGenMultiplier.Get(), a_upscaling.settings.frameGeneration.Get(), a_upscaling.IsFrameGenerationActive(), Upscaling::IsWindowUnusable(), globals::menu && globals::menu->ShouldSwallowInput(), paused, Streamline::GetSingleton()->IsDLSSGLoaded());
+					return std::format("presented x{}, setting {}x, fg {}, active {}, unusable {}, csMenu {}, paused {}, loaded {}", Streamline::GetSingleton()->GetFrameGenerationMultiplier(), a_upscaling.settings.dlssgDynamic ? 0u : a_upscaling.settings.frameGenMultiplier, a_upscaling.settings.frameGeneration, a_upscaling.IsFrameGenerationActive(), Upscaling::IsWindowUnusable(), globals::menu && globals::menu->ShouldSwallowInput(), paused, Streamline::GetSingleton()->IsDLSSGLoaded());
 				};
 				if (lastTick) {
 					const auto frame = static_cast<uint32_t>(now - lastTick);

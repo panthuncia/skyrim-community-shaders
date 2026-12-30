@@ -13,7 +13,6 @@
 #include "RenderGraph/Native/FrameLimiter.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/NativeInterop.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "ScreenshotFeature.h"
 #include "State.h"
 #include "Testing/Providers/Providers.h"
@@ -66,23 +65,11 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 Upscaling::Upscaling()
 {
-	settings.upscaleMethod.Bind(CS::SettingRegistry::Declare("Upscaling.upscaleMethod"));
-	settings.upscaleMethodNoDLSS.Bind(CS::SettingRegistry::Declare("Upscaling.upscaleMethodNoDLSS"));
-	settings.qualityMode.Bind(CS::SettingRegistry::Declare("Upscaling.qualityMode"));
 	settings.sharpnessEnabledDLSS.Bind(CS::SettingRegistry::Declare("Upscaling.sharpnessEnabledDLSS"));
-	settings.frameGeneration.Bind(CS::SettingRegistry::Declare("Upscaling.frameGeneration"));
-	settings.frameGenMethod.Bind(CS::SettingRegistry::Declare("Upscaling.frameGenMethod"));
-	settings.frameGenMultiplier.Bind(CS::SettingRegistry::Declare("Upscaling.frameGenMultiplier"));
 }
 
 namespace
 {
-	/** @brief Whether the frame takes its upscaling values from the adopted frame revision: the render graph runs revisions. */
-	bool FollowsRevisions()
-	{
-		return RenderGraphRuntime::Get().IsActive();
-	}
-
 	/** @brief Whether a_method is one of the vendors' upscalers. The other methods draw at the display's size. */
 	bool IsSdkMethod(Upscaling::UpscaleMethod a_method)
 	{
@@ -370,12 +357,12 @@ void Upscaling::LoadSettings(json& o_json)
 		const bool ran = (forced != o_json.end() && forced->is_number_integer() && forced->get<int>() != 0) || GetRefreshRate(GetDesktopWindow()) >= 120.0;
 		settings.frameGeneration = saved->get<int>() != 0 && ran;
 		logger::info("[Upscaling] Frame generation is {}, from the saved setting frameGenerationMode = {} of an earlier version{}",
-			settings.frameGeneration.Get() ? "on" : "off", saved->get<int>(), ran ? "" : ", which did not generate frames on this display");
+			settings.frameGeneration ? "on" : "off", saved->get<int>(), ran ? "" : ", which did not generate frames on this display");
 	}
 
 	constexpr auto lastMethod = static_cast<uint>(UpscaleMethod::kXeSS);
 	if (settings.upscaleMethod > lastMethod) {
-		logger::warn("[Upscaling] Loaded upscaleMethod {} out of range, using the default", settings.upscaleMethod.Get());
+		logger::warn("[Upscaling] Loaded upscaleMethod {} out of range, using the default", settings.upscaleMethod);
 		settings.upscaleMethod = static_cast<uint>(UpscaleMethod::kFSR);
 	}
 	if (settings.upscaleMethodNoDLSS > lastMethod ||
@@ -386,7 +373,7 @@ void Upscaling::LoadSettings(json& o_json)
 		settings.frameGenMethod = static_cast<uint>(FrameGenMethod::kDLSSG);
 
 	if (settings.qualityMode > 4) {
-		logger::warn("[Upscaling] Loaded qualityMode {} out of range, clamping to 4 (Ultra Performance)", settings.qualityMode.Get());
+		logger::warn("[Upscaling] Loaded qualityMode {} out of range, clamping to 4 (Ultra Performance)", settings.qualityMode);
 		settings.qualityMode = 4;
 	}
 	const auto unit = [](float a_value) { return std::isfinite(a_value) ? std::clamp(a_value, 0.0f, 1.0f) : 0.0f; };
@@ -450,7 +437,7 @@ std::string Upscaling::DescribeState() const
 	const auto render = Util::RenderSize();
 	json j;
 	// Chosen in the menu, what the hardware leaves of it, and what the frame runs.
-	j["methodSetting"] = name(settings.upscaleMethod.Get());
+	j["methodSetting"] = name(settings.upscaleMethod);
 	j["methodResolved"] = name(GetUpscaleMethod());
 	j["methodThisFrame"] = name(FrameUpscaleMethod());
 	j["qualityThisFrame"] = FrameQualityMode();
@@ -493,9 +480,9 @@ void Upscaling::PostPostLoad()
 Upscaling::UpscaleMethod Upscaling::GetUpscaleMethod() const
 {
 	auto* streamline = Streamline::GetSingleton();
-	auto method = static_cast<UpscaleMethod>(settings.upscaleMethod.Get());
+	auto method = static_cast<UpscaleMethod>(settings.upscaleMethod);
 	if (method == UpscaleMethod::kDLSS && !streamline->IsDLSSSupported()) {
-		method = static_cast<UpscaleMethod>(settings.upscaleMethodNoDLSS.Get());
+		method = static_cast<UpscaleMethod>(settings.upscaleMethodNoDLSS);
 		if (method == UpscaleMethod::kDLSS)
 			method = UpscaleMethod::kFSR;
 	}
@@ -537,8 +524,6 @@ Upscaling::FrameGenMethod Upscaling::GetFrameGenMethod() const
 
 Upscaling::UpscaleMethod Upscaling::FrameUpscaleMethod() const
 {
-	if (!FollowsRevisions())
-		return GetUpscaleMethod();
 	static_assert(static_cast<std::uint32_t>(UpscaleMethod::kXeSS) == static_cast<std::uint32_t>(RenderGraph::Frame::Vars::Upscaler::XeSS));
 	// None before the first adoption, so the first frames upscale nothing rather than evaluate into a texture not yet made.
 	return static_cast<UpscaleMethod>(RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::UpscaleMethod()));
@@ -546,8 +531,6 @@ Upscaling::UpscaleMethod Upscaling::FrameUpscaleMethod() const
 
 uint Upscaling::FrameQualityMode() const
 {
-	if (!FollowsRevisions())
-		return settings.qualityMode.Get();
 	// The quality the adopted render size was derived from (Vars::RenderSize).
 	return RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::UpscalerOptionsVar()).qualityMode;
 }
@@ -634,10 +617,8 @@ void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 	const bool displayKnown = screenWidth > 0 && screenHeight > 0;
 	if (displayKnown && IsSdkMethod(upscaleMethod)) {
 		namespace Vars = RenderGraph::Frame::Vars;
-		// The adopted render size, which sized the textures this frame binds. Before revisions run it is derived the same way.
-		const auto derived = FollowsRevisions() ? Vars::Adopted(Vars::RenderSize()) :
-		                                          Vars::RenderSizeFor({ static_cast<std::uint32_t>(screenWidth), static_cast<std::uint32_t>(screenHeight) },
-													  { static_cast<Vars::Upscaler>(upscaleMethod), qualityMode });
+		// The adopted render size, which sized the textures this frame binds.
+		const auto derived = Vars::Adopted(Vars::RenderSize());
 		auto renderWidth = static_cast<int>((std::max)(derived.width, 1u));
 		auto renderHeight = static_cast<int>((std::max)(derived.height, 1u));
 
@@ -666,24 +647,8 @@ void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 	// The jitter stays render-side (the frame camera): game-side picking and culling see an unjittered projection.
 
 	// Only a changed value is an event. These are the options the settings choose now, which the next revision carries.
-	{
-		namespace Vars = RenderGraph::Frame::Vars;
-		constexpr std::string_view writer = "Upscaling::ConfigureUpscaling";
-		const auto method = static_cast<Vars::Upscaler>(GetUpscaleMethod());
-		const bool hdr = globals::features::hdrDisplay.loaded && globals::features::hdrDisplay.IsHDREnabledForFrame();
-		Vars::Set(Vars::UpscalerOptionsVar(), { method, settings.qualityMode.Get(), { static_cast<std::uint32_t>(screenWidth), static_cast<std::uint32_t>(screenHeight) }, hdr }, writer);
-	}
-
-	static float s_loggedScale = -1.0f;
-	static int s_loggedMethod = -1;
-	if (std::abs(resolutionScale.x - s_loggedScale) > 0.001f || (int)upscaleMethod != s_loggedMethod) {
-		s_loggedScale = resolutionScale.x;
-		s_loggedMethod = (int)upscaleMethod;
-		logger::debug("[Upscaling] active method={} scale={:.3f} render={}x{} display={}x{}",
-			(int)upscaleMethod, resolutionScale.x,
-			(int)(screenSize.x * resolutionScale.x), (int)(screenSize.y * resolutionScale.y),
-			(int)screenSize.x, (int)screenSize.y);
-	}
+	RenderGraph::Frame::Vars::Set(RenderGraph::Frame::Vars::UpscalerOptionsVar(), { static_cast<RenderGraph::Frame::Vars::Upscaler>(GetUpscaleMethod()), settings.qualityMode },
+		"Upscaling::ConfigureUpscaling");
 }
 
 void Upscaling::PostSetupResources()

@@ -68,13 +68,11 @@ namespace RenderGraph::Frame::Vars
 		friend bool operator==(const CubemapShape&, const CubemapShape&) = default;
 	};
 
-	/** @brief What an upscaler SDK context is made for. */
+	/** @brief What the render size is derived from, besides the display's. */
 	struct UpscalerOptions
 	{
 		Upscaler method = Upscaler::None;
 		std::uint32_t qualityMode = 0;
-		Extent2D output{};
-		bool hdr = false;
 		friend bool operator==(const UpscalerOptions&, const UpscalerOptions&) = default;
 	};
 
@@ -352,7 +350,7 @@ namespace RenderGraph::Frame::Vars
 
 	inline std::string Describe(const UpscalerOptions& a_value)
 	{
-		return std::format("{} quality {} output {}{}", Describe(a_value.method), a_value.qualityMode, Describe(a_value.output), a_value.hdr ? " HDR" : "");
+		return std::format("{} quality {}", Describe(a_value.method), a_value.qualityMode);
 	}
 
 	inline std::string Describe(const HeightMapIdentity& a_value)

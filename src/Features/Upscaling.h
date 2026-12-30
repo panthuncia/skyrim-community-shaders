@@ -64,12 +64,12 @@ public:
 
 	struct Settings
 	{
-		// The method, the quality and frame generation choose textures, clients and the render size: frame revision events.
-		CS::Setting<uint> upscaleMethod = (uint)UpscaleMethod::kFSR;
-		CS::Setting<uint> upscaleMethodNoDLSS = (uint)UpscaleMethod::kFSR;
-		CS::Setting<uint> qualityMode = 1;
+		// The method and the quality reach the frames through Vars::UpscalerOptionsVar, frame generation through Vars::PresentationConfig.
+		uint upscaleMethod = (uint)UpscaleMethod::kFSR;
+		uint upscaleMethodNoDLSS = (uint)UpscaleMethod::kFSR;
+		uint qualityMode = 1;
 		float sharpnessFSR = 0.0f;
-		// RCAS after DLSS adds a pass and a display-size texture.
+		// RCAS after DLSS adds a pass and a display-size texture, so it is a frame revision event of its own.
 		CS::Setting<bool> sharpnessEnabledDLSS = false;
 		float sharpnessDLSS = 0.0f;
 		// The DLSS model: 0 the default for the GPU and the quality mode, then presets J, K, L and M.
@@ -81,9 +81,9 @@ public:
 		// A cap of any rate through Reflex's limiter, beside frameRateLimitDivisor's fractions of the refresh rate.
 		bool reflexUseFPSLimit = false;
 		float reflexFPSLimit = 60.0f;
-		CS::Setting<bool> frameGeneration = false;
-		CS::Setting<uint> frameGenMethod = (uint)FrameGenMethod::kDLSSG;
-		CS::Setting<uint> frameGenMultiplier = 2;
+		bool frameGeneration = false;
+		uint frameGenMethod = (uint)FrameGenMethod::kDLSSG;
+		uint frameGenMultiplier = 2;
 		bool dlssgDynamic = false;
 		bool hardwareDefaultsApplied = false;
 

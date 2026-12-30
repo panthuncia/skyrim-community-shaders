@@ -126,7 +126,7 @@ double Upscaling::GetFrameRateSettingLimit() const
 
 uint32_t Upscaling::GetFixedDLSSGMultiplier() const
 {
-	uint32_t multiplier = std::clamp(settings.frameGenMultiplier.Get(), 2u, 6u);
+	uint32_t multiplier = std::clamp(settings.frameGenMultiplier, 2u, 6u);
 	const uint32_t maxFrames = Streamline::GetSingleton()->GetDLSSGMaxFramesToGenerate();
 	if (maxFrames > 0u)
 		multiplier = std::min(multiplier, maxFrames + 1u);
