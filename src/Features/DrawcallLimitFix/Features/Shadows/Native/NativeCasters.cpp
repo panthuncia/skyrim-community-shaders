@@ -15,11 +15,9 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 
-#include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -179,12 +177,8 @@ namespace DCLF::Features::Shadows::Native
 		const auto lights = std::exchange(keptLocals, {});
 		using UpdateLight = void (*)(RE::ShadowSceneNode*, RE::BSLight*);
 		static REL::Relocation<UpdateLight> updateLight{ REL::RelocationID(99708, 106342) };
-		const bool history = Features::Portals::History::Active();
-		for (auto* light : lights) {
+		for (auto* light : lights)
 			updateLight(&a_node, light);
-			if (history)
-				Features::Portals::History::NotePlaced(light, Features::Portals::History::EngineRooms(light));
-		}
 	}
 
 	void SelectCasters()
@@ -213,31 +207,6 @@ namespace DCLF::Features::Shadows::Native
 		PlaceKeptLights(*node);
 		node->GetRuntimeData().firstPersonShadowMask = InsideMask();
 		KeptLights() = keptThisFrame;
-	}
-
-	namespace
-	{
-		/** @brief Tells ShadowEvents where the local lights' casters are. */
-		void PostVolumes(const Local::LightFrame& a_lights)
-		{
-			// Larger than any distance in a world, with a square that is still a float.
-			constexpr float kUnbounded = 1e18f;
-			std::vector<ShadowEvents::Volume> volumes;
-			if (a_lights.sceneFrame == Scene::FrameView::Get().SceneStep())
-				for (const auto& light : a_lights.lights)
-					if (const auto view = std::ranges::find(light.views, true, &ShadowCameras::Camera::valid); view != light.views.end()) {
-						auto& volume = volumes.emplace_back();
-						volume.light = light.light;
-						if (view->parabolic) {
-							volume.sphere = view->parabolicSphere;
-						} else {
-							volume.sphere = { view->eye[0], view->eye[1], view->eye[2], kUnbounded };
-							volume.planes = view->cull.plane;
-							volume.planeMask = view->cull.mask;
-						}
-					}
-			ShadowEvents::PostVolumes(std::move(volumes));
-		}
 	}
 
 	void CaptureSet()
@@ -294,8 +263,6 @@ namespace DCLF::Features::Shadows::Native
 		set->boards.sun = std::make_shared<const Sun::SunFrame>(Sun::SunBoard());
 		set->boards.lights = std::make_shared<const Local::LightFrame>(Local::LightsBoard());
 		set->boards.focus = std::make_shared<const Local::FocusFrame>(Local::FocusBoard());
-		if (ShadowEvents::On())
-			PostVolumes(*set->boards.lights);
 		MadeSet(std::move(set));
 	}
 

@@ -35,7 +35,6 @@ namespace SceneRenderer
 namespace SceneRenderer::Draws::detail
 {
 	class SceneLists;
-	class ShadowCasters;
 }
 
 namespace SceneRenderer::Draws
@@ -91,7 +90,6 @@ namespace SceneRenderer::Draws
 		bool failed = false;  // Ready returns true with no set until the payload changes
 		std::unique_ptr<detail::SceneLists> lists;
 		std::uint64_t listSets = 0;
-		std::unique_ptr<detail::ShadowCasters> casters;  // with ShadowEvents only
 	};
 
 	/** @brief Render thread. Keeps a_set's sequences from reuse until a_point. Call wherever the installed payload is bound. */

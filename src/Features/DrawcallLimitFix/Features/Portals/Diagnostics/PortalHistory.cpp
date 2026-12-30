@@ -108,18 +108,6 @@ namespace DCLF::Features::Portals::History
 			return a_rooms.empty() ? "-" : fmt::format("{}", fmt::join(a_rooms, ";"));
 		}
 
-		std::vector<std::int32_t> Sorted(std::vector<std::int32_t> a_rooms)
-		{
-			std::ranges::sort(a_rooms);
-			a_rooms.erase(std::unique(a_rooms.begin(), a_rooms.end()), a_rooms.end());
-			return a_rooms;
-		}
-
-		bool Shares(const std::vector<std::int32_t>& a_a, const std::vector<std::int32_t>& a_b)
-		{
-			return std::ranges::any_of(a_a, [&](std::int32_t a_room) { return std::ranges::find(a_b, a_room) != a_b.end(); });
-		}
-
 		float Degrees(const std::array<float, 3>& a_a, const std::array<float, 3>& a_b)
 		{
 			const float dot = a_a[0] * a_b[0] + a_a[1] * a_b[1] + a_a[2] * a_b[2];
@@ -426,27 +414,15 @@ namespace DCLF::Features::Portals::History
 		std::string LightsCsv(const Recording& a_r)
 		{
 			std::string out =
-				"scene_frame,selection,light,name,kind,strict,this_graph,x,y,z,radius,fade,verdict,walk,walk_unbound,dclf_walk_rooms,engine_rooms,placed_rooms,"
-				"holding_rooms,engine_portals,slot,mask,flags\n";
+				"scene_frame,light,name,kind,strict,this_graph,x,y,z,radius,fade,verdict,walk,walk_unbound,dclf_walk_rooms,engine_rooms,"
+				"holding_rooms,engine_portals,slot,mask\n";
 			auto it = std::back_inserter(out);
 			for (const auto& l : a_r.lights) {
-				std::string flags;
-				const bool walked = l.walk == PortalViews::kLightWalked || l.walk == PortalViews::kLightBounds;
-				const auto engine = Sorted(l.engine), walk = Sorted(l.walked);
-				const auto finalRooms = l.placedSet ? Sorted(l.placed) : engine;
-				if (walked && engine != walk)
-					flags += " ENGINE-DIFFERS";
-				if (walked && std::string_view(l.verdict).starts_with("kept") && finalRooms != walk)
-					flags += " STALE";
-				if (l.placedSet && walked && finalRooms != walk)
-					flags += " PLACE-DIFFERS";
-				if (!l.holding.empty() && !Shares(l.holding, finalRooms))
-					flags += " NOT-HOLDING";
-				fmt::format_to(it, "{},{},{},{},{},{},{},{:.0f},{:.0f},{:.0f},{:.0f},{:.2f},{},{},{},{},{},{},{},{},{},{},{}\n", l.sceneFrame, l.selection, l.light,
+				fmt::format_to(it, "{},{},{},{},{},{},{:.0f},{:.0f},{:.0f},{:.0f},{:.2f},{},{},{},{},{},{},{},{},{}\n", l.sceneFrame, l.light,
 					Util::CsvField(l.name), l.kind, l.strict ? 1 : 0, l.thisGraph ? 1 : 0, l.position[0], l.position[1], l.position[2], l.radius, l.fade, l.verdict,
-					WalkName(l.walk), l.walkUnbound ? 1 : 0, RoomList(l.walked), RoomList(l.engine), l.placedSet ? RoomList(l.placed) : std::string("not placed"),
+					WalkName(l.walk), l.walkUnbound ? 1 : 0, RoomList(l.walked), RoomList(l.engine),
 					RoomList(l.holding), l.portals, std::string_view(l.verdict).starts_with("kept") ? std::to_string(l.slot) : std::string(),
-					l.maskIndex == 0xFF ? std::string() : std::to_string(l.maskIndex), flags.empty() ? std::string() : flags.substr(1));
+					l.maskIndex == 0xFF ? std::string() : std::to_string(l.maskIndex));
 			}
 			if (a_r.lightsDropped)
 				fmt::format_to(it, "# {} more rows left out\n", a_r.lightsDropped);
@@ -485,8 +461,6 @@ namespace DCLF::Features::Portals::History
 					std::string flags;
 					if (lookup > 1.0f)
 						flags += "LOOKUP-DIFFERS ";
-					if (tracked > 1.0f)
-						flags += "TRACKED-DIFFERS ";
 					if (row.claims > 1)
 						flags += "SLICE-SHARED ";
 					if (!flags.empty())
@@ -549,13 +523,11 @@ namespace DCLF::Features::Portals::History
 			"                  reason, and the totals per room.\n"
 			"graph.txt         the graph's rooms (bound, multibound, cull mode, portals, occluders, lights, children outside the bound),\n"
 			"                  portals with their rooms and shared nodes, DCLF's indexes against the graph's lists, bound changes in the\n"
-			"                  window, and the session's timeline (when the graph, its rooms and portals, and each shadow light came).\n"
+			"                  window, and the session's timeline (when the graph, its rooms and portals came).\n"
 			"lights.csv        every shadow light candidate of every selection (game half): verdict and why, DCLF's walk, the\n"
-			"                  engine's rooms before and after CS placed it again, the rooms holding it, slot and mask index. flags:\n"
-			"                  ENGINE-DIFFERS the engine's rooms at the selection are not the walk's; STALE a kept light keeps rooms that\n"
-			"                  are not the walk's after the frame's placement; PLACE-DIFFERS the placement's are not the walk's; NOT-HOLDING\n"
-			"                  no engine room holds the light. A strict light's walk uses the largest radius it has had, the engine the radius\n"
-			"                  of the moment, so a flickering light can differ with nothing wrong.\n"
+			"                  engine's rooms before CS places a kept light again, the rooms holding it, slot and mask index. A strict\n"
+			"                  light's walk uses the largest radius it has had, the engine the radius of the moment, so a flickering light's\n"
+			"                  rooms can differ with nothing wrong. The sun is in no room.\n"
 			"strict-lights.txt every portal-strict light (Light Limit Fix's strict flag) when its engine rooms change, with the holding rooms.\n"
 			"shadow-picks.csv  the render side's shadow lights per render frame: candidates, which were picked and why, mask and slices, and\n"
 			"                  whether DCLF drew their maps.\n"
@@ -565,8 +537,8 @@ namespace DCLF::Features::Portals::History
 			"                  the cache's data holds, tracked_radius the caster tracking's. The errors are the depth error at the light's\n"
 			"                  radius, in units of the lookup's bias. flags: LOOKUP-DIFFERS the lookup's radius is not the map's by more\n"
 			"                  than the bias (shadows that flicker with the light's radius: whole surfaces dark past a sphere, or shadows\n"
-			"                  gone); TRACKED-DIFFERS the tracking's radius is not the map's, so its inputs and the light set come from\n"
-			"                  different moments; SLICE-SHARED more than one caster named the engine slice, and none was copied.\n";
+			"                  gone); SLICE-SHARED more than one caster named the engine slice, and none was copied. The tracked radius\n"
+			"                  of a flickering light differs from the map's with nothing wrong.\n";
 	}
 
 	void Begin(std::uint32_t a_capture)
@@ -729,23 +701,6 @@ namespace DCLF::Features::Portals::History
 		WithRecording([&](Recording& a_r) {
 			for (auto& row : a_rows)
 				AddCapped(a_r.lights, kMaxLightRows, a_r.lightsDropped, std::move(row));
-		});
-	}
-
-	void NotePlaced(const void* a_light, std::vector<std::int32_t> a_rooms)
-	{
-		WithRecording([&](Recording& a_r) {
-			// The newest selection's row for the light.
-			if (a_r.lights.empty())
-				return;
-			const auto selection = a_r.lights.back().selection;
-			const auto frame = a_r.lights.back().sceneFrame;
-			for (auto it = a_r.lights.rbegin(); it != a_r.lights.rend() && it->selection == selection && it->sceneFrame == frame; ++it)
-				if (it->light == a_light) {
-					it->placed = std::move(a_rooms);
-					it->placedSet = true;
-					return;
-				}
 		});
 	}
 

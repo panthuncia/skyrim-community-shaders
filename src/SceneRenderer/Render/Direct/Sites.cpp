@@ -364,14 +364,6 @@ namespace SceneRenderer::Direct::detail
 		return a_view.arrived[a_index];
 	}
 
-	/** @brief Any recording thread. Drains the view and returns whether every batch has arrived. */
-	bool DrainedAll(SiteView& a_view)
-	{
-		std::scoped_lock lock(a_view.consume);
-		DrainLocked(a_view);
-		return a_view.received == a_view.list->size();
-	}
-
 	/**
 	 * @brief Waits for batch a_index. A worker gets a recording only once its culls are in, so there this returns at once. A recording the
 	 * render thread makes itself has no such gate. Waiting there breaks the rule that it waits for no job, so it is counted and logged.

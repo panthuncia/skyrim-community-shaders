@@ -70,7 +70,6 @@ namespace SceneRenderer
 		renderPalettes.reset();
 		renderShading.reset();
 		drawnChanges.rows = nullptr;
-		drawnChanges.paletteRows = nullptr;
 		const std::uint64_t copiedBefore = probedAt ? CopiedBytes(drawn.rows, drawn.palettes, drawn.shading) : 0;
 		const std::uint64_t runsBefore = runs.load(std::memory_order_relaxed), bytesBefore = bytes.load(std::memory_order_relaxed);
 		// The last upload's sends are in the versions only if an epoch took its scatter. Otherwise they are sent again.

@@ -4,16 +4,12 @@
 #include "Features/DrawcallLimitFix/Features/Actors/Actors.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunReuse.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
-#include "SceneRenderer/Gpu/SceneTreeQueries.h"
-#include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
-#include "SceneRenderer/Render/IndirectDraws.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Publication.h"
@@ -247,25 +243,6 @@ namespace DCLF::Features::Shadows::Native
 			}
 		}
 
-		/** @brief CS_DCLF_STATS: how often a render's view meets a spot light the candidates' cap left out, or more lights than the masks hold. */
-		void CountPick(const LightSelection::Frame& a_selection, const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world, bool a_overflow,
-			bool a_unseen)
-		{
-			static const bool on = ::Switches::On("CS_DCLF_STATS");
-			if (!on)
-				return;
-			static std::uint32_t renders = 0, missed = 0, overflow = 0, unseen = 0;
-			const auto meets = [&](const auto& a_spot) { return DCLF::ShadowCameras::FrustaIntersect(a_frustum, a_world, a_spot.frustum, a_spot.world); };
-			missed += std::ranges::any_of(a_selection.missedSpots, meets) ? 1u : 0u;
-			overflow += a_overflow ? 1u : 0u;
-			unseen += a_unseen ? 1u : 0u;
-			if (++renders < 600)
-				return;
-			logger::info("[DCLF] shadow light pick: {} of {} renders drew a view that meets a spot light with no shadow map (left out of the candidates); {} saw more lights than the masks hold; {} kept a light the game camera did not see",
-				missed, renders, overflow, unseen);
-			renders = missed = overflow = unseen = 0;
-		}
-
 		/**
 		 * @brief Keeps the candidates the drawn camera sees: at most four lights with the sun, in the engine's order (activeShadowLights), or
 		 * those Light Limit Fix's caster rotation picks. The rest leave the set, the selection's board and the view list.
@@ -291,7 +268,6 @@ namespace DCLF::Features::Shadows::Native
 					seen.push_back(&light);
 			std::ranges::stable_sort(seen, {}, &ShadowLight::order);
 			const std::uint32_t room = LightSelection::kMaxLights - (sun ? 1u : 0u);
-			const bool overflow = seen.size() > room;
 			// The lights Light Limit Fix's rotation picks lead, best first, and only they draw.
 			std::size_t keep = room;
 			std::vector<const RE::BSShadowLight*> seenKeys, rotated;
@@ -317,13 +293,6 @@ namespace DCLF::Features::Shadows::Native
 				(i < keep ? inView : pastLimit).push_back(seen[i]->light);
 			if (seen.size() > keep)
 				seen.resize(keep);
-			if (a_drawn.valid) {
-				const bool unseen = std::ranges::any_of(seen, [&](const ShadowLight* a_light) {
-					const auto kept = std::ranges::find(selection->locals, a_light->light, &LightSelection::Selected::light);
-					return kept != selection->locals.end() && !kept->seen;
-				});
-				CountPick(*selection, a_drawn.frustum, world, overflow, unseen);
-			}
 			std::vector<std::pair<const RE::BSShadowLight*, std::uint32_t>> picked;
 			std::uint32_t usedChannels = sun && sun->maskIndex < 4 ? 1u << sun->maskIndex : 0u;
 			for (const auto* light : seen)
@@ -423,65 +392,6 @@ namespace DCLF::Features::Shadows::Native
 			a_set.boards.selection = std::move(frame);
 		}
 
-		/** @brief Has ShadowEvents decide which of the picked local lights' maps could be kept. */
-		void JudgeMaps(const LightSet& a_set)
-		{
-			using enum ::Snapshot::Event;
-			if (!a_set.boards.lights)
-				return;
-			const auto hash = [](std::uint64_t a_seed, const void* a_data, std::size_t a_bytes) {
-				return ankerl::unordered_dense::detail::wyhash::mix(a_seed ^ 0x9E3779B97F4A7C15ull, ankerl::unordered_dense::detail::wyhash::hash(a_data, a_bytes));
-			};
-			std::vector<ShadowEvents::LightNow> lights;
-			for (const auto& light : a_set.lights) {
-				if (light.light == a_set.sun.light || light.descriptors.empty())
-					continue;
-				const auto entry = std::ranges::find(a_set.boards.lights->lights, light.light, &Local::LightFrame::Light::light);
-				if (entry == a_set.boards.lights->lights.end())
-					continue;
-				auto& now = lights.emplace_back();
-				now.light = light.light;
-				now.target = static_cast<std::uint32_t>(light.descriptors[0].target);
-				now.slice = light.descriptors[0].slice;
-				now.at = light.position;
-				now.radius = entry->sphere[3];
-				std::uint32_t context = 0;
-				for (const auto& view : entry->views) {
-					if (!view.valid)
-						continue;
-					now.point = view.parabolic;
-					context = view.portalContext ? view.portalContext : context;
-					// A frustum's depth row follows the radius, and a paraboloid's is part of its rotation.
-					auto matrix = view.viewProj;
-					std::array<float, 5> range{ now.radius };
-					if (!view.parabolic) {
-						std::copy_n(matrix.begin() + 8, 4, range.begin() + 1);
-						std::fill_n(matrix.begin() + 8, 4, 0.0f);
-					}
-					now.camera = hash(now.camera, matrix.data(), sizeof(matrix));
-					now.camera = hash(now.camera, view.eye.data(), sizeof(view.eye));
-					now.camera = hash(now.camera, view.port.data(), sizeof(view.port));
-					now.range = hash(now.range, range.data(), sizeof(range));
-				}
-				if (context) {
-					const std::array<std::uint64_t, 2> gates{ SceneRenderer::ScenePublish::GatesVersion(), context };
-					now.gates = hash(1, gates.data(), sizeof(gates)) | 1u;
-				}
-			}
-			// The last render's local lights whose views were all drawn.
-			std::vector<const void*> drawnLast, missed;
-			for (const auto& view : ShadowViews::Rendered().All())
-				if (view.kind != ShadowViews::Kind::Directional && !view.focus)
-					(view.drawn ? drawnLast : missed).push_back(view.light);
-			std::erase_if(drawnLast, [&](const void* a_light) { return std::ranges::find(missed, a_light) != missed.end(); });
-			static std::uint64_t last = 0;
-			const auto& snapshot = ::Snapshot::Current();
-			bool jumped = !snapshot;
-			if (snapshot && std::exchange(last, snapshot->id) != snapshot->id)
-				jumped = snapshot->events.Has(LoadStarted) || snapshot->events.Has(FirstAfterLoad) || snapshot->events.Has(Teleport);
-			ShadowEvents::Judge(lights, drawnLast, jumped);
-		}
-
 		/** @brief The sun refits' counts under CS_DCLF_STATS. Render thread. */
 		struct RefitStats
 		{
@@ -567,8 +477,6 @@ namespace DCLF::Features::Shadows::Native
 				ForgetSunMaps();
 			}
 			PickLights(*set, drawn);
-			if (ShadowEvents::On())
-				JudgeMaps(*set);
 			return set;
 		}
 	}

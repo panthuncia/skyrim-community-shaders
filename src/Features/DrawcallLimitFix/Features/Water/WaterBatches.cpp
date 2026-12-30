@@ -139,11 +139,10 @@ namespace DCLF::Features::Water
 		BatchPoint({ View::Mask, 0x5c00006d, 0x5c000070 }, true);
 	}
 
-	void NativeSurfaceBatch(RE::BSShaderAccumulator* a_accumulator)
+	void NativeSurfaceBatch(bool a_wading)
 	{
 		// Geometry group 10 first when it is a batch, not a pass list (SE 99939 +0x146, AE 106584 +0x143): it holds the wading surface.
-		const auto* batchRenderer = a_accumulator->GetRuntimeData().batchRenderer;
-		if (const auto* group = batchRenderer ? batchRenderer->geometryGroups[10] : nullptr; group && !(group->flags & 1))
+		if (a_wading)
 			BatchPoint({ View::Surface, 1, 0x5c006074, 10 }, false);
 		// The post-resolve's RenderBatches of the water techniques (SE 99939 +0x164, AE 106584 +0x161).
 		BatchPoint({ View::Surface, 0x5c000071, 0x5c006071 }, true);

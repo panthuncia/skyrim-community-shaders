@@ -149,7 +149,7 @@ namespace DCLF::Features::Portals::History
 	/** @brief One candidate of one selection. Room lists are graph room indices; -1 a room not in the graph's list. */
 	struct LightRow
 	{
-		std::uint32_t sceneFrame = 0, selection = 0;
+		std::uint32_t sceneFrame = 0;
 		const void* light = nullptr;  // a key
 		std::string name;
 		const char* kind = "";
@@ -159,15 +159,12 @@ namespace DCLF::Features::Portals::History
 		const char* verdict = "";  // "kept", "not visible", "no room shared", "past the limit", "kept as a candidate (seen)" and the like
 		std::uint32_t walk = 0;    // PortalViews::LightWalk
 		bool walkUnbound = false;
-		std::vector<std::int32_t> walked, engine, placed, holding;
+		std::vector<std::int32_t> walked, engine, holding;
 		std::uint32_t portals = 0;  // the engine's portal list (+0xF0)
-		bool placedSet = false;     // CS placed it again after the selection
 		std::uint32_t slot = 0, maskIndex = 0xFF;
 	};
 	/** @brief The candidates of one selection. Game half, as the functions below. */
 	void NoteSelection(std::vector<LightRow> a_rows);
-	/** @brief CS placed a kept light again: its engine rooms after that, for the newest selection's row. */
-	void NotePlaced(const void* a_light, std::vector<std::int32_t> a_rooms);
 
 	/** @brief Whether a_engine differs from the light's last noted rooms, or the light is new to the window. */
 	bool StrictLightChanged(const void* a_light, const std::vector<std::int32_t>& a_engine);

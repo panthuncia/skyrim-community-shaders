@@ -318,7 +318,7 @@ namespace SceneRenderer
 					if (a_direct)
 						a_direct->push_back({ view.modeIndex == kParabolicShadowMode ? Direct::ViewType::Point : view.sunView ? Direct::ViewType::Sun :
 																																Direct::ViewType::Spot,
-							slot, index, latch, &view });
+							slot, index, latch });
 				}
 				for (std::size_t index = 0; index < layouts.size(); ++index)
 					if (!slotDrawn[index])
@@ -599,7 +599,7 @@ namespace SceneRenderer
 				impl->SubmitRevisionRecording(epoch, *revision.recordings, Draws::ShadowVariantToSubmit(commit, latchRun, revision.shape.shadow->shapes, active));
 			}
 			if (cpuFrame)
-				Direct::ShadowCommitted({ revisionShape, resources, &adopted, directViews, in.sunEntryProcesses, &payload.materialRows });
+				Direct::ShadowCommitted({ revisionShape, resources, &adopted, directViews, in.sunEntryProcesses });
 			owners.Seal(impl->scene.get());
 			{
 				DCLF_ZONE("CS.DCLF.ShadowInputs.Log");
