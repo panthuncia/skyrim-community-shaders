@@ -153,11 +153,7 @@ namespace DCLF
 		}
 		for (const auto& candidate : a_candidates) {
 			auto* shadowLight = const_cast<RE::BSShadowLight*>(candidate.light);
-			const auto [light, rooms] = LightColumns(*shadowLight,
-				shadowLight->GetIsParabolicLight() ? "point" : shadowLight->GetIsFrustumLight() ? "spot" :
-														   shadowLight->GetIsDirectionalLight() ? "directional" :
-																								  "?",
-				graph);
+			const auto [light, rooms] = LightColumns(*shadowLight, shadowLight->GetIsParabolicLight() ? "point" : "spot", graph);
 			std::uint32_t walk = 0;
 			bool unbound = false;
 			RoomIndices walked;

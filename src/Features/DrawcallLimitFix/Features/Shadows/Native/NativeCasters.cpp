@@ -93,7 +93,7 @@ namespace DCLF::Features::Shadows::Native
 			auto& data = sun->GetRuntimeData();
 			data.drawFocusShadows = a_focusOn;
 			UpdateSunCamera(*sun, a_world, HoldsCascades());
-			Sun::RecordViews(sun, a_world);
+			Sun::RecordViews(*sun, a_world);
 			if (a_focusOn) {
 				UpdateFocusCameras(*sun, a_world);
 				Local::RecordFocusViews(sun);
@@ -133,13 +133,6 @@ namespace DCLF::Features::Shadows::Native
 
 	bool UpdateLightCamera(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera, bool* a_inView)
 	{
-		if (a_light.GetIsDirectionalLight()) {
-			UpdateSunCamera(static_cast<RE::BSShadowDirectionalLight&>(a_light), a_worldCamera, HoldsCascades());
-			Sun::RecordViews(&a_light, a_worldCamera);
-			if (a_inView)
-				*a_inView = true;
-			return true;
-		}
 		if (a_light.GetIsParabolicLight())
 			return UpdateParabolicCamera(static_cast<RE::BSShadowParabolicLight&>(a_light), a_worldCamera, a_inView);
 		if (a_light.GetIsFrustumLight())

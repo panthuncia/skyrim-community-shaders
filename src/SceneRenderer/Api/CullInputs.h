@@ -17,8 +17,7 @@ namespace SceneRenderer::Api
 	 *
 	 * - RootStates: the published states a frame's cull reads. May alternate by frame.
 	 * - RootStepStates: the root state step's own rows for this frame, read by the visibility events.
-	 * - LightContexts: the frame's portal context atlas for the camera and the strict lights.
-	 * - StrictGates: each strict-light gate's verdict per atlas context. ObjectGates has each object's gate.
+	 * - StrictGates: each gate's verdict per portal-strict light, and the lights' portal programs. ObjectGates has each object's gate.
 	 */
 	enum class CullBindingSlot : std::uint8_t
 	{
@@ -32,7 +31,6 @@ namespace SceneRenderer::Api
 		RootFrame,
 		MemberQueries,
 		MemberResults,
-		LightContexts,
 		StrictGates,
 		ObjectGates,
 		Count

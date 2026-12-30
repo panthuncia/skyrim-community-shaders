@@ -176,8 +176,8 @@ struct BuildDrawsLatch
 	SHARED_FLOAT4(terrainNear);
 	// The depth segment's main-camera portal programs, 0 for none.
 	uint portalProgramsIndex;
-	// Strict-light gating. strictContext is the light's atlas entry + 1, or 0.
-	uint lightContextsIndex;
+	// Strict-light gating. strictContext is the light's place in the gate words + 1, or 0.
+	uint unusedGates;
 	uint strictGatesIndex;
 	uint strictContext;
 	// Each shadow key slot's vertex layout, copied into the sequence so one bucket can draw every layout.

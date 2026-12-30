@@ -8,10 +8,6 @@
 #include <memory>
 #include <vector>
 
-namespace RE
-{
-	class BSShaderProperty;
-}
 namespace Snapshot
 {
 	struct FrameSnapshot;
@@ -41,32 +37,15 @@ namespace DCLF
 		std::vector<Light> lights;
 	};
 
-	/**
-	 * @brief The frame's local spot and point shadow lights, as the main pass's light selection (AE 107784) sees them.
-	 * An object takes a light when that light's cull kept it, except landscape objects skip lights whose +0x61 is clear.
-	 * Light Limit Fix's ShadowBitMask is the OR of the taken lights' maskIndex bits.
-	 */
+	/** @brief What the draws read of the frame's lights. */
 	struct LocalShadowLights
 	{
-		struct Light
-		{
-			std::uint32_t maskBit = 0;  // 1 << maskIndex
-			bool affectsLand = false;   // +0x61
-			float center[3]{};
-			float radius = 0.0f;
-			// Per shadowmap descriptor. Inside is dot(normal, p) - constant >= 0.
-			struct Volume
-			{
-				std::array<std::array<float, 4>, 6> planes{};
-				std::uint32_t mask = 0;
-			};
-			std::vector<Volume> volumes;
-			// Atlas entry + 1 for a portal-strict point light, whose receivers must pass its strict gates. 0 means not gated.
-			std::uint32_t portalContext = 0;
-		};
-		std::vector<Light> lights;
-
-		static LocalShadowLights Sample();
+		/**
+		 * @brief Appends the cull volumes of the frame's local spot and point shadow lights, one per shadowmap descriptor, as the main pass's
+		 * light selection (AE 107784) sees them. An object takes a light when that light's cull kept it, except landscape objects skip lights
+		 * whose +0x61 is clear. Light Limit Fix's ShadowBitMask is the OR of the taken lights' maskIndex bits.
+		 */
+		static void SampleVolumes(std::vector<Draws::GpuShadowVolume>& a_out);
 
 		/** @brief The update's plain lights. Game thread, after the queued lights and the shadow casters. A null a_snapshot gives no sample times, so nothing blends. */
 		static std::shared_ptr<const PlainLights> CapturePlainLights(const ::Snapshot::FrameSnapshot* a_snapshot);

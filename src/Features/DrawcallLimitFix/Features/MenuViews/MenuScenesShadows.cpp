@@ -15,7 +15,6 @@
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "Snapshot/EngineReads.h"
-#include "Utils/Logging.h"
 
 #include <format>
 #include <memory>
@@ -165,13 +164,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					ShadowCameras::FrustumPlanes(camera->GetRuntimeData2().viewFrustum, camera->world, planes);
 					Casters(
 						a_root, [&](const RE::NiBound& a_bound) {
-							for (std::uint32_t p = 0; p < 6; ++p) {
-								const auto& plane = planes.plane[p];
-								if ((planes.mask & (1u << p)) &&
-									plane[0] * a_bound.center.x + plane[1] * a_bound.center.y + plane[2] * a_bound.center.z - plane[3] < -a_bound.radius)
-									return false;
-							}
-							return true;
+							return ShadowCameras::SphereInside({ a_bound.center.x, a_bound.center.y, a_bound.center.z }, a_bound.radius, planes);
 						},
 						casters);
 				}
@@ -199,14 +192,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				auto* light = pointer.get();
 				if (!light)
 					continue;
-				// CS has no cascades for a menu scene. A mod's model can hold such a light. Its draws take it as a plain point light, without
-				// a shadow (SelectLights).
-				if (light->GetIsDirectionalLight()) {
-					static Util::ReasonLog s_directional("[DCLF] menu scenes: a light casts no shadow", spdlog::level::warn);
-					(void)s_directional.Report("a directional shadow light in a loading screen's model");
-					Shadows::Native::ReturnShadowmaps(*light);
-					continue;
-				}
 				if (kept < kMaxShadowSlices && Shadows::Native::UpdateLightCamera(*light, a_camera)) {
 					Keep(*node, light, count);
 					light->GetRuntimeData().maskIndex = kept;

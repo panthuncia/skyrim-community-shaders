@@ -1,9 +1,9 @@
 #include "Check.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBytecode.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalContextAtlas.h"
+#include "Features/DrawcallLimitFix/Features/Portals/StrictGateWords.h"
 
+#include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <functional>
 #include <limits>
 #include <random>
@@ -147,78 +147,26 @@ namespace
 		CHECK(Run<Set>(accept, {}, c, 1) && Run<Set>(accept, {}, c, 0, true));
 	}
 
-	void Atlas()
+	void GateWords()
 	{
 		using namespace DCLF::Portals;
-		auto camera = std::make_shared<Context>();
-		camera->frame = 17;
-		camera->generation = 0x123456789abcdef0ull;
-		camera->roomsGeneration = 0x9876543210123456ull;
-		camera->programs.resize(DCLF::kPortalHeaderBytes / 4 + 8);
-		camera->programs[DCLF::kPortalSetBytes / 4] = 1;
-		auto light = std::make_shared<Context>(*camera);
-		light->kind = Context::Kind::PointLight;
-		light->strict = true;
-		light->bothSides = false;
-		light->walkSphere = { 1, 2, 3, 4 };
-		const std::array<ContextHold, 2> contexts{ camera, light };
-		const auto atlas = EncodeContexts(contexts, 0x12345678abcdef01ull);
-		CHECK(ValidateContexts(atlas, 17) == 0x12345678abcdef01ull);
-		using Words = std::vector<std::uint32_t>;
-		const auto malformed = [](const Words& a_words, std::uint32_t a_frame = 17) {
-			return Rejects([&] { (void)ValidateContexts(a_words, a_frame); });
-		};
-		const auto broken = [&](auto&& a_break) {
-			auto words = atlas;
-			a_break(words);
-			return malformed(words);
-		};
-		CHECK(malformed(atlas, 18));
-		CHECK(broken([](Words& w) { w[2] = w[3] = 0; }));
-		CHECK(broken([](Words& w) { w[1]++; }));
-		CHECK(broken([](Words& w) { w[4 + 6] += 4; }));
-		CHECK(broken([](Words& w) { w[20 + 7] = 0; }));
-		CHECK(broken([](Words& w) { w.pop_back(); }));
-		CHECK(broken([](Words& w) { w.push_back(0); }));
-		CHECK(broken([](Words& w) { w[20]++; }));
-		CHECK(broken([](Words& w) { w[w[4 + 6] / 4 + DCLF::kPortalSetBytes / 4 + 1] = UINT32_MAX; }));
-		CHECK(malformed({ 0, 0, 0 }));
-		CHECK(ValidateContexts(EncodeContexts({}, 7), 17) == 7);
-		auto newer = EncodeContexts(contexts, 0x12345678abcdef02ull);
-		CHECK(ValidateContexts(newer, 17) != ValidateContexts(atlas, 17));
-		auto noGraph = std::make_shared<Context>();
-		noGraph->frame = 17;
-		noGraph->programs.resize(DCLF::kPortalHeaderBytes / 4);
-		CHECK(ValidateContexts(EncodeContexts(std::array<ContextHold, 1>{ noGraph }, 9), 17) == 9);
-
-		CHECK(atlas[0] == 2 && atlas[1] == 2);
-		const auto entryAt = [&](std::size_t a_word) {
-			ContextEntry entry;
-			std::memcpy(&entry, &atlas[a_word], sizeof(entry));
-			return entry;
-		};
-		const auto first = entryAt(4), second = entryAt(20);
-		CHECK(first.frame == 17 && first.firstBucket == 0 && first.programsBase == 16 + 2 * 64);
-		CHECK(first.generationLo == 0x9abcdef0 && first.generationHi == 0x12345678);
-		CHECK(first.roomsGenerationLo == 0x10123456 && first.roomsGenerationHi == 0x98765432);
-		CHECK(second.firstBucket == 1 && second.flags == (kContextPoint | kContextStrict));
-		CHECK(second.walkSphere == light->walkSphere);
-		CHECK(second.programsBase == first.programsBase + camera->programs.size() * 4);
-		CHECK(std::equal(light->programs.begin(), light->programs.end(), atlas.begin() + second.programsBase / 4));
-		camera->programs[0] = 123;  // Published atlas owns its words independently of future snapshots.
-		CHECK(atlas[first.programsBase / 4] == 0);
-		CHECK(EncodeContexts({}).size() == 4);
-		CHECK(Rejects([] { (void)EncodeContexts(std::array<ContextHold, 1>{ nullptr }); }));
-		auto incomplete = std::make_shared<Context>();
-		incomplete->programs.resize(DCLF::kPortalHeaderBytes / 4);
-		incomplete->programs[DCLF::kPortalSetBytes / 4] = 1;
-		CHECK(Rejects([&] { (void)EncodeContexts(std::array<ContextHold, 1>{ incomplete }); }));
+		auto first = std::make_shared<Context>(), second = std::make_shared<Context>();
+		first->programs = { 1, 2, 3 };
+		second->programs = { 4, 5 };
+		const std::array<ContextHold, 2> contexts{ first, second };
+		const auto words = EncodeStrictGates(3, contexts, [&](std::uint32_t a_gate, const Context& a_context) { return 10 * a_gate + (&a_context == second.get() ? 1 : 0); });
+		CHECK(words == std::vector<std::uint32_t>{ 3, 2, 40, 52, 0, 1, 10, 11, 20, 21, 1, 2, 3, 4, 5 });
+		for (std::uint32_t gate = 0; gate < 3; ++gate)
+			for (std::uint32_t c = 0; c < 2; ++c)
+				CHECK(words[GateVerdictWord(2, gate, c)] == 10 * gate + c);
+		for (std::uint32_t c = 0; c < 2; ++c)
+			CHECK(std::equal(contexts[c]->programs.begin(), contexts[c]->programs.end(), words.begin() + words[GateProgramsWord(c)] / 4));
 	}
 }
 
 int main()
 {
-	Atlas();
+	GateWords();
 	Differential();
 	Boundaries();
 	Validation();

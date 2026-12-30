@@ -255,7 +255,6 @@ namespace SceneRenderer
 				const std::uint32_t statesIndex = CullBindingIndex(Api::CullBindingSlot::RootStates, scene, frameNumber, adopted);
 				const auto roots = Extensions::RootListOf(Scene::FrameView::Get().GetTables());
 				// Casters of a portal-strict light must pass its gates. Index 0 gates nothing.
-				const std::uint32_t contextsIndex = CullBindingIndex(Api::CullBindingSlot::LightContexts, scene, frameNumber, adopted);
 				const std::uint32_t gatesIndex = CullBindingIndex(Api::CullBindingSlot::StrictGates, scene, frameNumber, adopted);
 				const float minTexels = shadowMinTexels.load(std::memory_order_relaxed);
 				for (const auto& view : a_commit.pending) {
@@ -295,8 +294,7 @@ namespace SceneRenderer
 						std::memcpy(latch.cullPlanes[1], view.parabolicPlane.data(), sizeof(latch.cullPlanes[1]));
 					}
 					latch.fadeStatesIndex = statesIndex;
-					if (view.portalContext && contextsIndex && gatesIndex) {
-						latch.lightContextsIndex = contextsIndex;
+					if (view.portalContext && gatesIndex) {
 						latch.strictGatesIndex = gatesIndex;
 						latch.strictContext = view.portalContext;
 					}

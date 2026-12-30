@@ -27,17 +27,8 @@ namespace DCLF::Portals
 	/** @brief One walk's programs, immutable once published. Its identity travels with room membership, queries and verdicts. */
 	struct Context
 	{
-		enum class Kind : std::uint32_t
-		{
-			Camera,
-			PointLight
-		};
-		Kind kind = Kind::Camera;
 		std::uint32_t frame = 0;
 		std::uint64_t generation = 0, roomsGeneration = 0;
-		// Not the accumulation process's, which AE 108602 sets per shadow map descriptor.
-		std::array<float, 4> walkSphere{}, walkPlane{};
-		bool strict = false, bothSides = true;
 		std::vector<std::uint32_t> programs;
 		// Room to graph room index, null without a graph.
 		std::shared_ptr<const RoomIndex> rooms;

@@ -47,18 +47,16 @@ namespace DCLF::Portals
 	void ChainOf(const void* a_object, GateChain& a_out);
 
 	/**
-	 * @brief The verdicts publication: an 8-word header, then each gate's verdict per context of the atlas.
-	 * Gate 0 is the empty chain, open everywhere, used by objects past the column and gates past the count.
+	 * @brief The verdict that rejects every object. Gate 0 is the empty chain, open everywhere, used by objects past the column and gates past
+	 * the count.
 	 */
-	inline constexpr std::uint32_t kGateHeaderWords = 8;
 	inline constexpr std::uint32_t kGateClosed = 0xFFFFFFFEu;
 	/**
 	 * @brief What a strict light's cull does under a chain: kGateClosed, the room program whose compound frustum tests the object, or
-	 * kPortalNoProgram for open. Camera contexts are open.
+	 * kPortalNoProgram for open.
 	 */
 	std::uint32_t GateWord(std::span<const GateLink> a_chain, const Context& a_context);
 
-	/** @brief The gates a strict light's CPU cull reads, held by a_hold meanwhile. */
-	Direct::StrictGates StrictGatesOf(std::span<const std::uint32_t> a_gates, std::span<const std::uint32_t> a_atlas, std::span<const std::uint32_t> a_objectGates,
-		std::shared_ptr<const void> a_hold);
+	/** @brief The gates a strict light's CPU cull reads, held by a_hold meanwhile. a_gates holds EncodeStrictGates' words. */
+	Direct::StrictGates StrictGatesOf(std::span<const std::uint32_t> a_gates, std::span<const std::uint32_t> a_objectGates, std::shared_ptr<const void> a_hold);
 }

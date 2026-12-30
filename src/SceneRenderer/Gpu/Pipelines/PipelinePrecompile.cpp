@@ -432,14 +432,13 @@ namespace SceneRenderer
 		return hash;
 	}
 
-	DrawPipelines::PrecompileProgress DrawPipelines::GetPrecompileProgress() const
+	Api::PrecompileProgress DrawPipelines::GetPrecompileProgress() const
 	{
 		const auto& p = impl->precompile;
-		PrecompileProgress progress;
+		Api::PrecompileProgress progress;
 		progress.pending = p.pending.load(std::memory_order_acquire);
 		progress.total = p.total.load(std::memory_order_relaxed);
-		progress.failed = p.failed.load(std::memory_order_relaxed);
-		progress.finished = p.built.load(std::memory_order_relaxed) + progress.failed + p.deferred.load(std::memory_order_relaxed);
+		progress.finished = p.built.load(std::memory_order_relaxed) + p.failed.load(std::memory_order_relaxed) + p.deferred.load(std::memory_order_relaxed);
 		// The base first: a count taken after it is never below it.
 		const auto base = p.stageBase.load(std::memory_order_acquire);
 		if (base != Impl::Precompile::kNoStageBase && !p.ended.load(std::memory_order_acquire) && !progress.finished) {

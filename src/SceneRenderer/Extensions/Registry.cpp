@@ -478,9 +478,7 @@ namespace SceneRenderer::Extensions
 
 			void RegisterShadowSource(const Api::ShadowSourceContribution& a_source) override
 			{
-				// Local light sources hear about each kept light.
-				const bool local = a_source.source == Api::ShadowSource::Spot || a_source.source == Api::ShadowSource::Point;
-				if (a_source.source >= Api::ShadowSource::Count || !a_source.camera || (local && !a_source.lightKept))
+				if (a_source.source >= Api::ShadowSource::Count || !a_source.camera)
 					Refuse("{} registered an incomplete shadow source contribution", feature);
 				auto& entry = lists.shadowSources[static_cast<std::size_t>(a_source.source)];
 				if (entry.source != Api::ShadowSource::Count)

@@ -487,8 +487,7 @@ void Deferred::WorldStart()
 	if (globals::state->inWorld) {
 		// Here is where the first opaque objects start rendering
 		StartDeferred();
-		if (globals::features::drawcallLimitFix.loaded)
-			globals::features::drawcallLimitFix.BeforeOpaquePass();
+		globals::features::drawcallLimitFix.BeforeOpaquePass();
 	}
 }
 
@@ -496,8 +495,7 @@ void Deferred::WorldOpaqueEnd()
 {
 	if (globals::state->inWorld) {
 		// DCLF draws its objects where the engine would have, before anything that blends onto or tests against them.
-		if (globals::features::drawcallLimitFix.loaded)
-			globals::features::drawcallLimitFix.AfterOpaquePass();
+		globals::features::drawcallLimitFix.AfterOpaquePass();
 
 		auto& terrainBlending = globals::features::terrainBlending;
 		if (terrainBlending.loaded && (terrainBlending.FrameEnabled() || terrainBlending.useTerrainVT))
@@ -507,7 +505,7 @@ void Deferred::WorldOpaqueEnd()
 	EndDeferred();
 
 	// The main pass's membrane group (AE 106587) follows the blended decals.
-	if (globals::state->inWorld && globals::features::drawcallLimitFix.loaded)
+	if (globals::state->inWorld)
 		globals::features::drawcallLimitFix.DrawMembranes();
 }
 

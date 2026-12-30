@@ -63,7 +63,7 @@ namespace DCLF::Features::Shadows::Sun
 	SunFrame& SunBoard();
 
 	/** @brief Records the sun's views and the fit's values, after Native::UpdateSunCamera fitted them to a_view. Game half. */
-	void RecordViews(const void* a_light, const RE::NiCamera& a_view);
+	void RecordViews(RE::BSShadowDirectionalLight& a_sun, const RE::NiCamera& a_view);
 
 	void SunCamera(Api::ShadowSourceCamera& a_camera);
 }

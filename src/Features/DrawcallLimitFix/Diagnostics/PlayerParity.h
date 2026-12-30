@@ -51,7 +51,7 @@ namespace DCLF::Diagnostics::PlayerParity
 		std::uint32_t sessionFrame = 0;
 	};
 
-	/** @brief Subscribes the monitor's own observer and seeds the request from CS_DCLF_PLAYER_PARITY. PostPostLoad. */
+	/** @brief Subscribes the monitor's own observer. PostPostLoad. */
 	void Install();
 
 	/** @brief From the next frame with a probe point. */

@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "RenderGraph/BufferRef.h"
+#include "SceneRenderer/Api/PipelineProgress.h"
 #include "SceneRenderer/Api/Views.h"
 #include "SceneRenderer/Gpu/Pipelines/FramePush.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
@@ -427,17 +428,6 @@ namespace SceneRenderer
 		/** @brief Any thread. */
 		Stats GetStats() const;
 
-		struct PrecompileProgress
-		{
-			bool pending = false;
-			std::uint32_t total = 0;
-			std::uint32_t finished = 0;  // built, failed or left for play
-			std::uint32_t failed = 0;
-			// Stages are being read or compiled, and no pipeline has finished yet.
-			bool preparing = false;
-			std::uint32_t stages = 0;
-			std::uint32_t stagesFinished = 0;
-		};
 		/**
 		 * @brief Any thread, when a batch of CS's startup compile ends. Requests the shader stages of the listed pipelines on a background
 		 * job, so StartPrecompile finds them ready. The startup compile cannot ask for all of them: a pulled pixel stage depends on its
@@ -447,7 +437,7 @@ namespace SceneRenderer
 		/** @brief Main thread, at kDataLoaded. Queues the listed keys (PipelineKeySource.h) as background builds. Off with CS_DCLF_PIPELINE_PRECOMPILE=0. */
 		void StartPrecompile();
 		/** @brief Any thread. */
-		PrecompileProgress GetPrecompileProgress() const;
+		Api::PrecompileProgress GetPrecompileProgress() const;
 		/** @brief Any thread. The unfinished startup keys, which a load waits for. 0 after the skip key. */
 		std::uint32_t PrecompileKeysHoldingLoads() const;
 

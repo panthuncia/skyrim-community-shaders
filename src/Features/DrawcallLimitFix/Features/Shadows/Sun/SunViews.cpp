@@ -1,7 +1,6 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
-#include "Snapshot/EngineReads.h"
 
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/SunVolume.h"
@@ -10,8 +9,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
-
-#include "State.h"
 
 namespace DCLF::Features::Shadows::Sun
 {
@@ -60,20 +57,13 @@ namespace DCLF::Features::Shadows::Sun
 		}
 	}
 
-	void RecordViews(const void* a_light, const RE::NiCamera& a_view)
+	void RecordViews(RE::BSShadowDirectionalLight& a_sun, const RE::NiCamera& a_view)
 	{
-		const auto* state = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
-		auto* node = state ? state->shadowSceneNode[0] : nullptr;
-		const auto* sun = node ? node->GetRuntimeData().sunShadowDirLight : nullptr;
-		// The caster list holds a second directional light whose descriptors are never drawn.
-		if (!sun || a_light != sun)
-			return;
-		auto& light = *const_cast<RE::BSShadowDirectionalLight*>(sun);
 		SunFrame& next = SunBoard();
 		next.sceneFrame = Scene::FrameView::Get().SceneStep();
 		next.valid = false;
 		next.cascades = {};
-		const auto& descriptors = light.GetRuntimeData().shadowmapDescriptors;
+		const auto& descriptors = a_sun.GetRuntimeData().shadowmapDescriptors;
 		next.count = std::min<std::uint32_t>(descriptors.size(), SunFrame::kMaxCascades);
 		for (std::uint32_t d = 0; d < next.count; ++d) {
 			const auto& descriptor = descriptors[d];
@@ -89,14 +79,14 @@ namespace DCLF::Features::Shadows::Sun
 			ShadowCameras::CullPlanes(process, *camera, cascade.cull);
 			cascade.valid = true;
 		}
-		auto& runtime = light.GetShadowDirectionalLightRuntimeData();
+		auto& runtime = a_sun.GetShadowDirectionalLightRuntimeData();
 		next.fullFrusta.clear();
 		if (const auto* camera = runtime.fullFrustumCamera.get())
 			for (const auto& process : runtime.fullFrustumCullingProcessArray)
 				if (process)
 					ShadowCameras::CullPlanes(process.get(), *camera, next.fullFrusta.emplace_back());
 		next.fit.valid = false;
-		RecordFit(light, a_view, next.fit);
+		RecordFit(a_sun, a_view, next.fit);
 		next.valid = true;
 	}
 

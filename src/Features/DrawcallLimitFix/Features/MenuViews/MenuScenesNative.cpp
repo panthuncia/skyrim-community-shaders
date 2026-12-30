@@ -247,8 +247,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	 * @brief The scene node's shadow lights' dimmers as MistMenu's shadow render leaves them (scheme 4 with iLoadingMenuShadowLightFlags set,
 	 * AE 52729): for each active shadow light in order, until four were visible, the camera update (vtable +0x80, AE 108625) sets
 	 * it to 1 when the light's bound sphere is in the camera's frustum and, for a light that fades by distance, (d^2 - r^2) times the
-	 * camera's LOD adjust is below the shadow fade distance (SE 528316, AE 415264); else to 0. A directional light is not listed: its
-	 * draws take it as a plain light (SelectLights), which keeps its own dimmer.
+	 * camera's LOD adjust is below the shadow fade distance (SE 528316, AE 415264); else to 0.
 	 */
 	std::vector<std::pair<const RE::BSLight*, float>> ShadowLightDimmers(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera)
 	{
@@ -262,7 +261,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		ShadowCameras::FrustumPlanes(camera.viewFrustum, a_camera.world, planes);
 		std::uint32_t visible = 0;
 		for (const auto& light : a_manager.GetRuntimeData().shadowSceneNode->GetRuntimeData().activeShadowLights) {
-			if (!light || !light->light || light->GetIsDirectionalLight() || visible >= kMaxShadowSlices)
+			if (!light || !light->light || visible >= kMaxShadowSlices)
 				continue;
 			const auto* niLight = light->light.get();
 			const float radius = niLight->GetLightRuntimeData().radius.x;
@@ -375,14 +374,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (a_in.localMap)
 				return;
 			for (const auto& light : data.activeShadowLights)
-				if (light && light->light && !light->GetIsDirectionalLight() && lights(*light)) {
+				if (light && light->light && lights(*light)) {
 					push(light.get());
 					++a_out.shadow;
 				}
-			// RenderShadowsAndDepth gives a directional light no mask channel, so it is no shadow light of the draw. Those come first.
-			for (const auto& light : data.activeShadowLights)
-				if (light && light->light && light->GetIsDirectionalLight() && lights(*light))
-					push(light.get());
 			for (const auto& light : data.activeLights)
 				if (light && light->light && lights(*light))
 					push(light.get());

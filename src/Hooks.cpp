@@ -409,8 +409,7 @@ struct IDXGISwapChain_Present
 			queueFrameEnd();
 			// The frame's epochs must reach the queue before the present. The render owner's present is itself queued on the submission
 			// thread, after them. A loading screen's thread that presents without owning rendering drains: it copies what they draw.
-			const bool holdsPresent = globals::features::drawcallLimitFix.loaded && DrawcallLimitFix::PresentsHeld() &&
-			                          !globals::features::upscaling.IsFrameGenerationActive();
+			const bool holdsPresent = DrawcallLimitFix::PresentsHeld() && !globals::features::upscaling.IsFrameGenerationActive();
 			const bool queuedPresent = !holdsPresent && RenderGraphRuntime::Get().QueuesPresent();
 			if (!queuedPresent)
 				RenderGraphRuntime::Get().DrainSubmissions("the present", true);
