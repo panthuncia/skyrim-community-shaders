@@ -220,8 +220,7 @@ public:
 	static constexpr std::uint32_t kVolumetricRaysBit = 1u;
 	static constexpr std::uint32_t kSunRaysBit = 2u;
 	static constexpr std::uint32_t kMoonRaysBit = 4u;
-	CS::Setting<std::uint32_t> raysToggles = 0;        // the bits above; 0 while UseEffect is off
-	CS::Setting<std::uint32_t> shaderCacheClears = 0;  // each builds the rays' programs again
+	CS::Setting<std::uint32_t> raysToggles = 0;  // the bits above; 0 while UseEffect is off
 
 	/** @brief Sets raysToggles after a setting changed. Any thread, with SettingManager's lock released. */
 	void NoteSettingsWrite();
@@ -292,7 +291,6 @@ public:
 	void SetupPreset();
 	virtual void SetupResources() override;
 	virtual void Reset() override;
-	virtual void ClearShaderCache() override;
 
 	/** @brief Switches between Effects 11 and the pipeline that ran before it; bound to the Effects 11 toggle hotkey. */
 	void ToggleEnabled();

@@ -24,9 +24,6 @@ public:
 	/** @brief At Effects11's SetupResources. */
 	void Setup();
 
-	/** @brief At Effects11's ClearShaderCache, before it counts the clear: the build that starts takes CS's common defines as they are now. */
-	void ResolveDefines();
-
 	static constexpr std::uint32_t kSunRaysPasses = 5;
 
 	void VolumetricRays();

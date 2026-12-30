@@ -14,9 +14,8 @@
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
-#include "RenderGraph/ProgramBuild.h"
+#include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RasterProgram.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
@@ -26,12 +25,10 @@
 #include "Utils/Game.h"
 #include "Utils/Logging.h"
 
-#include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
 #include <rhi_helpers.h>
 
 #include <cstddef>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -111,23 +108,11 @@ namespace
 	};
 	static_assert(sizeof(SunRaysBlock) == 36);
 
-	struct RaysPrograms
-	{
-		std::shared_ptr<const RasterProgram> raymarch, apply, sunMask, sunBlur, sunComposite;
-		std::shared_ptr<const ComputeProgram> blurH, blurV;
-		rhi::Format mainFormat = rhi::Format::Unknown;
-	};
-
-	struct ProgramKey
-	{
-		rhi::Format format = rhi::Format::Unknown;
-		std::uint32_t clears = 0;
-
-		bool operator==(const ProgramKey&) const = default;
-	};
-
+	/** @brief Made at setup and kept. */
 	struct Fixed
 	{
+		RenderGraph::Programs::Fixed<RasterProgram> raymarch, apply, sunMask, sunBlur, sunComposite;
+		RenderGraph::Programs::Fixed<ComputeProgram> blurH, blurV;
 		std::shared_ptr<org::LatchBlock> latch;
 		std::shared_ptr<RenderGraph::RunGate> gate;
 		org::OwnedDescriptorBinding linearSampler;
@@ -140,7 +125,6 @@ namespace
 	{
 		FrameAnchors::Texture main;
 		std::string depth, shadowHeights, cloudShadows;  // published textures' ids, empty for none
-		std::shared_ptr<const RaysPrograms> programs;
 		bool volumetric = false;  // the volumetric rays' passes are in the client
 		bool sun = false;         // the sun rays' passes are
 
@@ -152,44 +136,6 @@ namespace
 		Shape shape;
 		std::shared_ptr<const Fixed> fixed;
 	};
-
-	using DefineList = std::vector<std::pair<std::wstring, std::wstring>>;
-
-	DefineList Defines(const std::vector<std::string>& a_names)
-	{
-		std::vector<std::pair<std::string, std::string>> defines;
-		for (const auto& name : a_names)
-			defines.emplace_back(name, "");
-		return AP::Defines(defines);
-	}
-
-	/** @brief The programs' descriptions. Their defines are resolved ahead, since CS's common defines read State, which the programs lane must not. */
-	struct ProgramDescs
-	{
-		RasterProgram::Desc raymarch, apply, sunMask, sunBlur, sunComposite;
-		ComputeProgram::Desc blurH, blurV;
-	};
-
-	RasterProgram::Desc RasterDesc(const char* a_source, const std::vector<std::string>& a_defines, std::vector<RasterProgram::Target> a_targets, std::uint32_t a_words)
-	{
-		RasterProgram::Desc desc{};
-		desc.pixelSource = std::string(kShaderDir) + a_source;
-		desc.constantWords = a_words;
-		desc.defines = Defines(a_defines);
-		desc.targets = std::move(a_targets);
-		desc.vertexStageDefines = RenderGraph::ProgramBuild::WithCommonDefines(desc.defines, L"vs_6_6");
-		desc.pixelStageDefines = RenderGraph::ProgramBuild::WithCommonDefines(desc.defines, L"ps_6_6");
-		desc.commonDefines = false;
-		return desc;
-	}
-
-	ComputeProgram::Desc ComputeDesc(const char* a_source, const std::vector<std::string>& a_defines, std::uint32_t a_words)
-	{
-		ComputeProgram::Desc desc{ .source = std::string(kShaderDir) + a_source, .constantWords = a_words, .defines = Defines(a_defines) };
-		desc.defines = RenderGraph::ProgramBuild::WithCommonDefines(desc.defines, L"cs_6_6");
-		desc.commonDefines = false;
-		return desc;
-	}
 
 	/** @brief Colour added, the target's alpha kept. */
 	rhi::BlendAttachment AdditiveBlend()
@@ -206,74 +152,44 @@ namespace
 		return blend;
 	}
 
-	ProgramDescs ResolveDescs()
+	/** @brief kMAIN's RTV format, fixed for the session. */
+	rhi::Format MainFormat()
 	{
-		std::vector<std::string> raymarchDefines;
-		if (globals::features::cloudShadows.loaded)
-			raymarchDefines.emplace_back("CLOUD_SHADOWS");
-		if (globals::features::terrainShadows.loaded)
-			raymarchDefines.emplace_back("TERRAIN_SHADOWS");
-		std::vector<std::string> maskDefines{ "MASK" };
-		if (globals::features::cloudShadows.loaded)
-			maskDefines.emplace_back("CLOUD_SHADOWS");
-		const RasterProgram::Target half{ .format = rhi::Format::R16_Float };
-		const RasterProgram::Target halfDepth{ .format = rhi::Format::R32_Float };
-		// The additive targets' format is set at each build.
-		const RasterProgram::Target additive{ .blend = AdditiveBlend() };
-		ProgramDescs descs;
-		descs.raymarch = RasterDesc("RaymarchVolumetricRaysPS.hlsl", raymarchDefines, { half, halfDepth }, ShaderBindings::Words<RaymarchBlock>());
-		descs.apply = RasterDesc("ApplyVolumetricRaysPS.hlsl", {}, { additive }, ShaderBindings::Words<ApplyBlock>());
-		descs.blurH = ComputeDesc("BlurVolumetricRaysCS.hlsl", { "HORIZONTAL" }, ShaderBindings::Words<BlurBlock>());
-		descs.blurV = ComputeDesc("BlurVolumetricRaysCS.hlsl", {}, ShaderBindings::Words<BlurBlock>());
-		descs.sunMask = RasterDesc("SunRaysPS.hlsl", maskDefines, { half }, ShaderBindings::Words<SunRaysBlock>());
-		descs.sunBlur = RasterDesc("SunRaysPS.hlsl", { "BLUR" }, { half }, ShaderBindings::Words<SunRaysBlock>());
-		descs.sunComposite = RasterDesc("SunRaysPS.hlsl", { "COMPOSITE" }, { additive }, ShaderBindings::Words<SunRaysBlock>());
-		return descs;
+		namespace Targets = RenderGraph::Engine::Targets;
+		const auto format = rhi::helpers::ToRHI(Targets::ViewFormat(Targets::Colour(static_cast<std::uint32_t>(RE::RENDER_TARGETS::kMAIN), Targets::View::Rtv)));
+		return format != rhi::Format::Unknown ? format : rhi::Format::R16G16B16A16_Float;
 	}
 
-	/** @brief The descriptions the next build takes: the render thread sets them, the programs lane reads them. */
-	class DescsSlot
+	/** @brief A reload builds them again with CS's common defines of then. */
+	void QueuePrograms(Fixed& a_fixed)
 	{
-	public:
-		void Set(ProgramDescs a_descs)
-		{
-			auto descs = std::make_shared<const ProgramDescs>(std::move(a_descs));
-			std::scoped_lock lock(mutex);
-			current = std::move(descs);
+		using Defines = std::vector<std::pair<std::wstring, std::wstring>>;
+		const auto draw = [](const char* a_source, Defines a_defines, std::vector<RasterProgram::Target> a_targets, std::uint32_t a_words) {
+			return RenderGraph::Programs::Queue("Effects11",
+				RasterProgram::Desc{ .pixelSource = std::string(kShaderDir) + a_source, .constantWords = a_words, .defines = std::move(a_defines), .targets = std::move(a_targets) });
+		};
+		const auto blur = [](Defines a_defines) {
+			return RenderGraph::Programs::Queue("Effects11",
+				ComputeProgram::Desc{ .source = std::string(kShaderDir) + "BlurVolumetricRaysCS.hlsl", .constantWords = ShaderBindings::Words<BlurBlock>(), .defines = std::move(a_defines) });
+		};
+		Defines raymarch, mask{ { L"MASK", L"" } };
+		if (globals::features::cloudShadows.loaded) {
+			raymarch.emplace_back(L"CLOUD_SHADOWS", L"");
+			mask.emplace_back(L"CLOUD_SHADOWS", L"");
 		}
-
-		std::shared_ptr<const ProgramDescs> Get() const
-		{
-			std::scoped_lock lock(mutex);
-			return current;
-		}
-
-	private:
-		mutable std::mutex mutex;
-		std::shared_ptr<const ProgramDescs> current;
-	};
-
-	/** @brief Null, logged, when one fails. */
-	std::shared_ptr<const RaysPrograms> BuildPrograms(rhi::Device a_device, const ProgramDescs& a_descs, const ProgramKey& a_key)
-	{
-		auto programs = std::make_shared<RaysPrograms>();
-		programs->mainFormat = a_key.format;
-		auto apply = a_descs.apply;
-		auto composite = a_descs.sunComposite;
-		apply.targets[0].format = programs->mainFormat;
-		composite.targets[0].format = programs->mainFormat;
-		programs->raymarch = RasterProgram::Load(a_device, a_descs.raymarch);
-		programs->apply = RasterProgram::Load(a_device, apply);
-		programs->blurH = ComputeProgram::Load(a_device, a_descs.blurH);
-		programs->blurV = ComputeProgram::Load(a_device, a_descs.blurV);
-		programs->sunMask = RasterProgram::Load(a_device, a_descs.sunMask);
-		programs->sunBlur = RasterProgram::Load(a_device, a_descs.sunBlur);
-		programs->sunComposite = RasterProgram::Load(a_device, composite);
-		if (!programs->raymarch || !programs->apply || !programs->blurH || !programs->blurV || !programs->sunMask || !programs->sunBlur || !programs->sunComposite) {
-			logger::error("[ORG] Effects11 rays: a program could not be built for kMAIN format {}", static_cast<std::uint32_t>(a_key.format));
-			return nullptr;
-		}
-		return programs;
+		if (globals::features::terrainShadows.loaded)
+			raymarch.emplace_back(L"TERRAIN_SHADOWS", L"");
+		const RasterProgram::Target half{ .format = rhi::Format::R16_Float }, halfDepth{ .format = rhi::Format::R32_Float };
+		const RasterProgram::Target additive{ .format = MainFormat(), .blend = AdditiveBlend() };
+		constexpr const char* kSunShader = "SunRaysPS.hlsl";
+		constexpr auto kSunWords = ShaderBindings::Words<SunRaysBlock>();
+		a_fixed.raymarch = draw("RaymarchVolumetricRaysPS.hlsl", std::move(raymarch), { half, halfDepth }, ShaderBindings::Words<RaymarchBlock>());
+		a_fixed.blurH = blur({ { L"HORIZONTAL", L"" } });
+		a_fixed.blurV = blur({});
+		a_fixed.apply = draw("ApplyVolumetricRaysPS.hlsl", {}, { additive }, ShaderBindings::Words<ApplyBlock>());
+		a_fixed.sunMask = draw(kSunShader, std::move(mask), { half }, kSunWords);
+		a_fixed.sunBlur = draw(kSunShader, { { L"BLUR", L"" } }, { half }, kSunWords);
+		a_fixed.sunComposite = draw(kSunShader, { { L"COMPOSITE", L"" } }, { additive }, kSunWords);
 	}
 
 	/** @brief What the last frame that wanted rays found. Not frame variables: the client's key reads it from the revision. */
@@ -283,21 +199,11 @@ namespace
 
 		bool operator==(const RaysSeen&) const = default;
 	};
-
-	/** @brief kMAIN's RTV format, fixed for the session. */
-	rhi::Format MainFormat()
-	{
-		namespace Targets = RenderGraph::Engine::Targets;
-		const auto format = rhi::helpers::ToRHI(Targets::ViewFormat(Targets::Colour(static_cast<std::uint32_t>(RE::RENDER_TARGETS::kMAIN), Targets::View::Rtv)));
-		return format != rhi::Format::Unknown ? format : rhi::Format::R16G16B16A16_Float;
-	}
 }
 
 struct SunRaysPasses::Impl
 {
 	std::shared_ptr<Fixed> fixed;
-	RF::DeclaredProgram<RaysPrograms> programs;
-	std::shared_ptr<DescsSlot> descs;
 	RF::DeclaredClientOf<const RaysState> client;
 	// Made before the client, whose key reads it.
 	RF::Observed<RaysSeen> observed{ "Effects11.Rays.Sources" };
@@ -347,7 +253,6 @@ struct SunRaysPasses::Impl
 		state->fixed = fixed;
 		const std::shared_ptr<const RaysState> shared = state;
 		const auto& f = *fixed;
-		const auto& p = *a_shape.programs;
 		const auto sampler = Bind::Handle(f.linearSampler.Index());
 		const auto depth = Bind::Published(a_shape.depth);
 		const auto published = [](const std::string& a_id) { return a_id.empty() ? Bind::Unused() : Bind::Published(a_id); };
@@ -358,22 +263,22 @@ struct SunRaysPasses::Impl
 		// The half-size draws write every texel, so they load nothing. The last draw of each effect adds to kMAIN.
 		if (a_shape.volumetric) {
 			builder.Add(AP::Draw{ .name = "volumetric.raymarch",
-				.program = p.raymarch,
+				.program = f.raymarch.Get(),
 				.bindings = { Bind::Shared(), sampler, depth, published(a_shape.shadowHeights), clouds },
 				.target = AP::TextureOf(*f.vlScattering),
 				.extraTargets = { AP::TextureOf(*f.vlDepth) },
 				.load = rhi::LoadOp::DontCare,
 				.gate = kVolumetricDraws });
 			builder.Add(AP::Dispatch{ .name = "volumetric.blur-h",
-				.program = p.blurH,
+				.program = f.blurH.Get(),
 				.bindings = { Bind::Srv(*f.vlScattering), Bind::Srv(*f.vlDepth), Bind::Uav(*f.vlBlur), vl },
 				.gate = kBlurH });
 			builder.Add(AP::Dispatch{ .name = "volumetric.blur-v",
-				.program = p.blurV,
+				.program = f.blurV.Get(),
 				.bindings = { Bind::Srv(*f.vlBlur), Bind::Srv(*f.vlDepth), Bind::Uav(*f.vlScattering), vl },
 				.gate = kBlurV });
 			builder.Add(AP::Draw{ .name = "volumetric.apply",
-				.program = p.apply,
+				.program = f.apply.Get(),
 				.bindings = { Bind::Shared(), Bind::Srv(*f.vlScattering), Bind::Srv(*f.vlDepth), vl, depth },
 				.target = a_shape.main,
 				.gate = kVolumetricDraws });
@@ -388,11 +293,11 @@ struct SunRaysPasses::Impl
 			};
 			const auto a = AP::TextureOf(*f.sunA), b = AP::TextureOf(*f.sunB);
 			const std::array<Step, kSunRaysPasses> steps{ {
-				{ "sun.mask", p.sunMask, Bind::Unused(), a },
-				{ "sun.blur-1", p.sunBlur, Bind::Srv(a), b },
-				{ "sun.blur-2", p.sunBlur, Bind::Srv(b), a },
-				{ "sun.blur-3", p.sunBlur, Bind::Srv(a), b },
-				{ "sun.composite", p.sunComposite, Bind::Srv(b), a_shape.main },
+				{ "sun.mask", f.sunMask.Get(), Bind::Unused(), a },
+				{ "sun.blur-1", f.sunBlur.Get(), Bind::Srv(a), b },
+				{ "sun.blur-2", f.sunBlur.Get(), Bind::Srv(b), a },
+				{ "sun.blur-3", f.sunBlur.Get(), Bind::Srv(a), b },
+				{ "sun.composite", f.sunComposite.Get(), Bind::Srv(b), a_shape.main },
 			} };
 			for (std::uint32_t i = 0; i < kSunRaysPasses; ++i) {
 				const bool mask = i == 0, composite = i == kSunRaysPasses - 1;
@@ -421,9 +326,8 @@ struct SunRaysPasses::Impl
 			if (frameState)
 				Commit(frameState);
 		};
-		logger::info("[ORG] Effects11 rays: client for the next revision (volumetric {}, sun {}, kMAIN format {}, terrain shadows {}, cloud shadows {})",
-			a_shape.volumetric ? "on" : "off", a_shape.sun ? "on" : "off", static_cast<std::uint32_t>(p.mainFormat),
-			a_shape.shadowHeights.empty() ? "off" : "on", a_shape.cloudShadows.empty() ? "off" : "on");
+		logger::info("[ORG] Effects11 rays: client for the next revision (volumetric {}, sun {}, terrain shadows {}, cloud shadows {})",
+			a_shape.volumetric ? "on" : "off", a_shape.sun ? "on" : "off", a_shape.shadowHeights.empty() ? "off" : "on", a_shape.cloudShadows.empty() ? "off" : "on");
 		return shared;
 	}
 
@@ -442,9 +346,6 @@ struct SunRaysPasses::Impl
 		// kMAIN's slot is stable for the session.
 		shape.main = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMAIN));
 		if (!shape.main)
-			return std::nullopt;
-		shape.programs = programs.For(a_in);
-		if (!shape.programs)
 			return std::nullopt;
 		shape.depth = seen->depth;
 		shape.shadowHeights = seen->shadowHeights;
@@ -476,8 +377,7 @@ SunRaysPasses::~SunRaysPasses() = default;
 
 void SunRaysPasses::Setup()
 {
-	auto* host = BeginSetup();
-	if (!host)
+	if (!BeginSetup())
 		return;
 	auto& effects11 = globals::features::effects11;
 	auto state = std::make_unique<Impl>();
@@ -514,24 +414,13 @@ void SunRaysPasses::Setup()
 		}
 	}
 
-	// kMAIN's format is fixed for the session, so only a shader cache clear builds the programs again.
-	state->descs = std::make_shared<DescsSlot>();
-	state->descs->Set(ResolveDescs());
-	state->programs = RF::DeclareProgram("Effects11::Rays", RF::DependsOn(effects11.shaderCacheClears), [](const RF::Inputs& a_in) { return ProgramKey{ MainFormat(), a_in.Get(globals::features::effects11.shaderCacheClears) }; }, [device = org::host::Device(*host), descs = state->descs](const ProgramKey& a_key) { return BuildPrograms(device, *descs->Get(), a_key); });
-	if (!state->programs)
-		Fatal("the programs could not be built");
+	QueuePrograms(*fixed);
 	state->fixed = fixed;
 
 	auto* self = state.get();
-	state->client = RF::DeclareClient<Shape, const RaysState>(kClientId, RF::DependsOn(effects11.raysToggles, effects11.shaderCacheClears, state->observed.Var()), [self](const RF::Inputs& a_in) { return self->KeyFor(a_in); }, [self](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const RaysState> { return self->MakeClient(a_shape, a_client); });
+	state->client = RF::DeclareClient<Shape, const RaysState>(kClientId, RF::DependsOn(effects11.raysToggles, state->observed.Var()), [self](const RF::Inputs& a_in) { return self->KeyFor(a_in); }, [self](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const RaysState> { return self->MakeClient(a_shape, a_client); });
 	impl = std::move(state);
-	logger::info("[ORG] Effects11 rays run on the render graph; their textures, programs and client follow the frame revisions");
-}
-
-void SunRaysPasses::ResolveDefines()
-{
-	if (impl)
-		impl->descs->Set(ResolveDescs());
+	logger::info("[ORG] Effects11 rays run on the render graph; their textures and client follow the frame revisions");
 }
 
 void SunRaysPasses::PrepareFrame()

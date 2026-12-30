@@ -2128,7 +2128,7 @@ namespace Testing
 				if (!effects11.loaded)
 					return Refuse(a_error, "Effects11 is not loaded");
 				if (a_arg == "clear-shader-cache") {
-					effects11.ClearShaderCache();
+					globals::shaderCache->RequestClear();
 					logger::info("[TEST] e11 clear-shader-cache");
 					return true;
 				}

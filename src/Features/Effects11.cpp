@@ -35,7 +35,6 @@
 Effects11::Effects11()
 {
 	raysToggles.Bind(CS::SettingRegistry::Declare("Effects11.raysToggles"));
-	shaderCacheClears.Bind(CS::SettingRegistry::Declare("Effects11.shaderCacheClears"));
 }
 
 void Effects11::NoteSettingsWrite()
@@ -549,13 +548,6 @@ void Effects11::SyncPresetActive(bool a_reloadShaders)
 	// CheckCommonData only clears this when a hook calls it, which may not happen outside the world.
 	if (!presetActive)
 		enableEffect = false;
-}
-
-void Effects11::ClearShaderCache()
-{
-	// The count makes the next revision build the rays' programs again off the render thread, with the defines resolved here.
-	SunRaysPasses::Get().ResolveDefines();
-	shaderCacheClears = shaderCacheClears.Get() + 1u;
 }
 
 float3 Curve(float3 color, float power)
