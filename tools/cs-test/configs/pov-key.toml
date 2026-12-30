@@ -1,0 +1,24 @@
+# The view key pressed inside a burst, so the frames of the switch are in it. A frame with the camera of one view and the body of the other
+# shows as a spike. "pov-command" is the same through the test command. Compose it: native-vulkan+pov-key.
+extends = ["base"]
+steps = """
+world-ready  pin SkyrimClear 13
++1           console tai
++1           console tcai
++1           moveto 32216 -16692 -4446 look 0 200
++200         burst pov-key:240
++150         key F
++300         shot after-key
++1           pov third
++200         burst pov-command:240
++150         pov first
++300         shot after-command
++30          exit
+"""
+
+[run]
+timeout_s = 240
+
+[expect]
+reach = "world-ready"
+shots = ["after-key", "after-command"]

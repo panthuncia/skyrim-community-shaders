@@ -12,6 +12,8 @@ world-ready  console tgm
 +1           menu Sleep/Wait Menu=hide
 +60          menu InventoryMenu=show
 +60          key Right
++30          key Right
++30          key Down 
 +150         shot filters-inventory
 # The capture's ui files hold the draws of the menu that is open.
 +1           capture 1
