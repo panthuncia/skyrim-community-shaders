@@ -307,12 +307,9 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::HoldProperties(Tracked& a_entry, const HeldKeys& a_keys)
 	{
-		auto hold = [&](RE::NiPointer<RE::BSShaderProperty>& a_held, const void* a_key, RE::NiRefObject* a_pin, std::uint32_t a_slot) {
+		auto hold = [&](RE::NiPointer<RE::BSShaderProperty>& a_held, const void* a_key, RE::NiRefObject* a_pin) {
 			if (a_held.get() == a_key)
 				return;
-			// The components' recount reads the slot's property.
-			if (a_slot != kNoObjectSlot)
-				NoteResidentTouched(a_slot);
 			auto next = FromPin<RE::BSShaderProperty>(a_pin);
 			if (a_key && !next) {
 				++defects.propertiesUnpinned;
@@ -322,8 +319,8 @@ namespace SceneRenderer::Scene
 			HandBack(std::move(a_held));
 			a_held = std::move(next);
 		};
-		hold(a_entry.property, a_keys.property, a_keys.propertyPin, a_entry.slot);
-		hold(a_entry.layerProperty, a_keys.layer, a_keys.layerPin, a_entry.layerSlot);
+		hold(a_entry.property, a_keys.property, a_keys.propertyPin);
+		hold(a_entry.layerProperty, a_keys.layer, a_keys.layerPin);
 		const void* fadeNode = a_keys.fadeNode;
 		if (a_entry.fadeNodeRef.get() != fadeNode) {
 			HandBack(std::move(a_entry.fadeNodeRef));

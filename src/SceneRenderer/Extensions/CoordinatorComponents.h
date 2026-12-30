@@ -48,8 +48,6 @@ namespace SceneRenderer::Api
 		// A reference to a_node held by a_slot's entry, for a newly listed owner. Null when the entry holds a different node: the render
 		// thread is then asked, and the component is called again as resident.
 		RE::NiPointer<RE::NiAVObject> HoldFadeNode(std::uint32_t a_slot, const void* a_node) const;
-		// Recounts a_slot at the next KeepResidentsAlive, because its keys may have changed.
-		void NoteTouched(std::uint32_t a_slot) const;
 		// Releases an engine reference through the retirement chain and the retire queue, on the main thread.
 		void HandBack(RE::NiPointer<RE::NiAVObject>&& a_reference) const;
 		void HandBack(std::vector<RE::NiPointer<RE::NiAVObject>>& a_references) const;
@@ -69,8 +67,6 @@ namespace SceneRenderer::Api
 		void RetireRange(std::uint32_t a_first, std::uint32_t a_count) const;
 		// For the next frame's start to hand to this component.
 		void RequestSeed(FadeSeedItem&& a_seed) const;
-		// Whether KeepResidentsAlive counted a_slot, meaning a resident with a pipeline.
-		bool Counted(std::uint32_t a_slot) const;
 		// As this pass's events left it. No engine memory.
 		const SceneMirror& Mirror() const;
 		MirroredNode MirroredNodeOf(const void* a_key) const;
@@ -139,16 +135,6 @@ namespace SceneRenderer::Api
 	{
 	public:
 		bool written;  // the slot's scene half was rewritten
-	};
-
-	// With rebuild, every resident is counted from nothing. Otherwise the touched slots, sorted and unique, are all uncounted first and
-	// then counted as they are now.
-	class ResidentRecount
-	{
-	public:
-		bool rebuild;
-		std::span<const std::uint32_t> touched;    // without rebuild
-		std::span<const std::uint32_t> residents;  // with rebuild, in residents' order
 	};
 
 	class WalkScheduling

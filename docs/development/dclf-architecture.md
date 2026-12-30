@@ -806,9 +806,9 @@ depth draws in the forward sort instead.
 ### Particles
 
 Effect-shaded particle systems are drawn in the forward sort (`Features/Particles`). A thunk after a system's update copies its particles into a triple-buffered
-record, without a lock, a wait or an engine reference. FrameValues' producer expands the newest record into the frame's palettes, five rows a particle, faced to
-the frame's camera with the engine's sort and fade. This stays on the CPU because the quads are sorted for blending, and aligned ones take their axes from the
-particle before.
+record, without a lock, a wait or an engine reference (`KeyedSnapshots.h`). FrameValues' producer hands each render a copy of the newest record, and the render's
+upload expands it into the palettes, five rows a particle, faced to the camera it draws with, with the engine's sort and fade. This stays on the CPU because the
+quads are sorted for blending, and aligned ones take their axes from the particle before.
 
 - **Strip systems** (`StripRows.cpp`) do the same with a ribbon's points, which do not face the camera.
 - **Master systems** (`MasterParticles.cpp`: torches, mist, blood sprays) hang under no parent. The particle manager lists them and removes one whose

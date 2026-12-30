@@ -8,14 +8,9 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 
-#include <cstdint>
-#include <string>
-
 namespace DCLF::Features::Particles
 {
 	Api::Feature Feature();
-
-	void RegisterReport(Api::InstallContext& a_context);
 
 	void RegisterRows(Api::InstallContext& a_context);
 	void RegisterStripRows(Api::InstallContext& a_context);

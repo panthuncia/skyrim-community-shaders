@@ -7,8 +7,6 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "Snapshot/EngineReads.h"
 
-#include <string>
-
 namespace DCLF::Features::ParticleShader
 {
 	namespace
@@ -21,23 +19,13 @@ namespace DCLF::Features::ParticleShader
 			return CS_ENGINE_READ(Scene, CapturePoint, Engine::Global<RE::NiNode*>(kParticleShaderRoot));
 		}
 
-		void Lines(std::string& a_text)
-		{
-			const auto s = Snapshots::Get().TakeCounters();
-			a_text += fmt::format(
-				"[DCLF] particle shader snapshots: {} thunk calls, {} captures ({} contended), {} followed, peak {} quads; {} taken, {} without a "
-				"snapshot, {} too big for their block, {} block growths asked, {} property recaptures, {} leaf recaptures; {} tables published, {} records pruned\n",
-				s.thunks, s.captures, s.contended, s.followed, s.peakQuads, s.taken, s.withoutSnapshot, s.unfit, s.grown, s.recaptured, s.leafRecaptured, s.published, s.pruned);
-		}
-
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterCategoryRoots({ .root = &EffectParticleRoot });
 			RegisterPort(a_context);
 			RegisterPrograms(a_context);
-			Snapshots::Get().Install(a_context);
+			Snapshots::Install();
 			RegisterRows(a_context);
-			a_context.RegisterReportLines({ .name = "particle shader", .point = Api::ReportPoint::AsyncWork, .text = &Lines });
 			logger::info("[DCLF] particle shader: on: the shader effects' particle root is tracked");
 		}
 	}

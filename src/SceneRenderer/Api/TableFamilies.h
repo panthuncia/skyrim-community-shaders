@@ -14,7 +14,8 @@ namespace SceneRenderer::Api
 
 	/**
 	 * @brief A table family. The coordinator's live tables and every publication each hold one, copied only when it changed.
-	 * Freed rows return to the free list once no publication names them. Callbacks run on the scene lane, never per object.
+	 * A row retired as LiveTables::kRetiredFamilyRow comes to recycle once no publication names it. A family that retires none leaves it null.
+	 * Callbacks run on the scene lane, never per object.
 	 * assignRow copies one marked row, so a publication of a journaled family replays only the marked ones.
 	 */
 	struct TableFamily

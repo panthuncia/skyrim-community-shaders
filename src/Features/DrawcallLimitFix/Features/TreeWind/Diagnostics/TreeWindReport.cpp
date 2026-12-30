@@ -1,6 +1,5 @@
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeAnimation.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWind.h"
-#include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindTables.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <string>
@@ -21,17 +20,9 @@ namespace DCLF::Features::TreeWind
 				s.noMultiBound);
 		}
 
-		/** @brief The trees TreeWindCS clocks, and the members drawing the nodeless entry (no clock, no sway). */
-		std::string TreeTableLine()
-		{
-			const auto c = LastTableCounts();
-			return fmt::format("[DCLF] tree table: {} trees clocked, {} members under one, {} nodeless members", c.trees, c.members, c.nodeless);
-		}
-
 		void Lines(std::uint32_t)
 		{
 			logger::info("{}", TreeAnimationLine());
-			logger::info("{}", TreeTableLine());
 			logger::info("{}", LodWindLine());
 		}
 	}

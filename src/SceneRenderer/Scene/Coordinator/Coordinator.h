@@ -691,8 +691,6 @@ namespace SceneRenderer
 		void ForEachComponent(Hooks Component::* a_group, Hook Hooks::* a_hook, const Args&... a_args);
 		/** @brief Before the entries under the switch are scheduled. */
 		void ComponentsSwitched(const void* a_switch);
-		/** @brief a_rebuild counts every resident again. Otherwise a_touched, sorted and unique. */
-		void ComponentsRecount(bool a_rebuild, std::span<const std::uint32_t> a_touched);
 		/** @brief Before the tables are cleared. */
 		void ComponentsReset();
 		void ComponentsAccumulated(std::uint32_t a_slot, std::uint64_t a_chain);

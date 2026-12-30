@@ -326,7 +326,7 @@ namespace SceneRenderer::Extensions
 
 			Api::TableFamilyId RegisterTableFamily(const Api::TableFamily& a_family) override
 			{
-				if (a_family.name.empty() || !a_family.make || !a_family.assign || !a_family.clear || !a_family.recycle)
+				if (a_family.name.empty() || !a_family.make || !a_family.assign || !a_family.clear)
 					Refuse("{} registered an incomplete table family", feature);
 				if (lists.tableFamilies.size() >= kTableFamilySlots)
 					Refuse("{}'s table family {} is one past kTableFamilySlots: grow it first", feature, a_family.name);

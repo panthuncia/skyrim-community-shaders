@@ -59,8 +59,7 @@ namespace DCLF::Features::RayScene
 		bool ClockStands(const std::vector<std::uint32_t>& a_still, const DeformJob& a_job)
 		{
 			// The entry is the tree's slot plus one.
-			const std::size_t row = 2 * (std::size_t(a_job.tree) - 1);
-			return a_job.tree && row + 1 < a_still.size() && (a_still[row] == a_job.generation || a_still[row + 1] == a_job.generation);
+			return a_job.tree && a_job.tree <= a_still.size() && a_still[a_job.tree - 1] == a_job.generation;
 		}
 
 		/** @brief The nearest a_body can be to the eye. 0 while it is not known. */

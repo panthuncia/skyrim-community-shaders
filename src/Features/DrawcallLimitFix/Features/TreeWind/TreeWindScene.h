@@ -27,7 +27,7 @@ namespace DCLF::Features::TreeWind
 	/** @brief The trees' GPU state. Render thread, made whole at setup. */
 	struct TreeWindScene
 	{
-		Draws::Versioned trees, treeClocks;
+		Draws::Versioned treeClocks;
 		std::shared_ptr<org::Buffer> treeFrameBuffer;  // TreeWindFrameRow
 		// One wind buffer per render parity (FrameView::RenderSerial): the Z-prepass writes this render's, and the draws read the other.
 		std::array<Draws::Versioned, 2> treeWindRows;
@@ -48,9 +48,6 @@ namespace DCLF::Features::TreeWind
 		// TreeWindCS takes each clock from it.
 		org::services::NamedEntry clocksStepped, clocksCarry;
 		std::uint64_t clocksCarryRender = ~0ull;
-		org::services::FilledContents<> treesFilled;  // the tree rows' content epoch (SceneTables::treesContentEpoch)
-		/** @brief ~0 when a_sealed's version holds none. */
-		std::uint64_t TreesContentEpoch(const Draws::NamedVersions& a_sealed) const { return treesFilled.Since(a_sealed.Of(trees)).value_or(~0ull); }
 		std::uint32_t treeCount = 0;
 		std::uint32_t treeFrame = 0;  // the scene frame of treeInputs
 		TreeWindFrame treeInputs{};
@@ -89,7 +86,7 @@ namespace DCLF::Features::TreeWind
 		std::array<float, 3> eye{};                            // that the rows' fades are measured from
 		float fadeStart = 0.0f;                                // up to there a tree sways in full
 	};
-	/** @brief By seed row (2 * tree + odd): the listing of a tree whose clock nothing advances, else 0. A listing never changes from one to the other. */
+	/** @brief By tree slot: the listing of a tree whose clock nothing advances, else 0. A listing never changes from one to the other. */
 	std::shared_ptr<const std::vector<std::uint32_t>> StillListings();
 	/** @brief Render thread, in a commit after the scene's. */
 	Wind WindOf(const Api::CommitContext& a_commit);

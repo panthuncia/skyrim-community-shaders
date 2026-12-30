@@ -1929,7 +1929,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		const char* AddParticles(const Inputs& a_in, const RE::NiParticleSystem& a_system, Run& a_run, Draw& a_draw, EffectSceneConstants& a_constants,
 			std::vector<std::byte>& a_block)
 		{
-			using Snapshots = Particles::ParticleSnapshots;
+			namespace Snapshots = Particles::ParticleSnapshots;
 			a_draw.indexCount = 0;
 			const bool isStrips = a_system.GetType().get() == RE::BSGeometry::Type::kStripParticles;
 			const auto strips = isStrips ? Snapshots::StripsNow(a_system) : std::vector<float>{};
@@ -1970,9 +1970,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			camera.eye[1] = a_in.eye.y;
 			camera.eye[2] = a_in.eye.z;
 			camera.valid = true;
-			Snapshots::Expanded expanded;
-			Snapshots::ExpandNow(a_system, camera, count, reinterpret_cast<float*>(a_block.data() + kRowsAt), expanded);
-			a_draw.indexCount = expanded.particles * 6;
+			a_draw.indexCount = Snapshots::ExpandNow(a_system, camera, count, reinterpret_cast<float*>(a_block.data() + kRowsAt)) * 6;
 			return nullptr;
 		}
 

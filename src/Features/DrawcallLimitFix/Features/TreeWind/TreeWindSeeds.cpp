@@ -1,4 +1,4 @@
-// A frame row set of the listed trees' nodes as the frame's start had them, two rows per tree slot. TreeWindCS reads it through the depth
+// A frame row set of the listed trees' nodes as the frame's start had them, one row per tree slot. TreeWindCS reads it through the depth
 // commit's frame row.
 
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWind.h"
@@ -84,7 +84,6 @@ namespace DCLF::Features::TreeWind
 				TreeStatic row;
 				TreeStaticOfNode(seed.node.get(), row);
 				row.generation = seed.generation;
-				row.seedOdd = seed.row & 1u;
 				unsent.emplace_back(seed.row, row);
 				seedRows = std::max(seedRows, seed.row + 1);
 			}
@@ -136,9 +135,8 @@ namespace DCLF::Features::TreeWind
 
 	void RegisterSeeds(Api::InstallContext& a_context)
 	{
-		// A seed's row is 2 * tree + odd.
 		pool = a_context.RegisterFrameRowSet({ .name = "tree-seeds", .stride = sizeof(TreeStatic), .frameStart = &FrameStart, .kick = &Kick, .sample = &Sample, .send = &Send, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t {
-												  return 2ull * Extensions::TableFamilyRows(a_requirements.tables.families, TreeFamilyId());
+												  return Extensions::TableFamilyRows(a_requirements.tables.families, TreeFamilyId());
 											  } });
 	}
 
