@@ -309,10 +309,12 @@ namespace DCLF::Features::MenuViews::Scenes
 	struct Run
 	{
 		View view = View::LocalMap;
+		std::array<std::int32_t, kMaxColours> targets{ -1, -1, -1 };  // the colour targets its draws write, -1 for none
 		std::vector<Draw> draws;
 		std::vector<std::byte> latch;                                                                // every draw's constants and palettes, written into the client's storage at the run's commit
 		Family::Owners owners;                                                                       // the textures' imports and the buffers' leases
 		std::optional<std::array<std::uint32_t, kLightingFeatureRegisters.size()>> featureTextures;  // kLightingFeatureRegisters' indices, once a draw asked
+		std::uint32_t frameRows = ~0u;                                                               // its inputs' FrameBuffer rows in the latch, ~0u until a draw needs them
 
 		/** @brief The offset the next Append gives. */
 		std::size_t NextOffset() const { return (latch.size() + 15) & ~std::size_t{ 15 }; }
@@ -343,7 +345,7 @@ namespace DCLF::Features::MenuViews::Scenes
 			MaterialPort::MaterialFrame material;
 			Snapshot::CameraView camera;
 			bool shadowMaps = false;    // the render renders shadow maps (scheme 4 with a depth pass): shadow lights add their descriptor bits
-			bool closestPoint = false;  // the colour accumulator sorts by closest point (SortsByClosestPoint), which moves the blended groups' bias mode
+			bool closestPoint = false;  // the colour accumulator sorts by closest point (NiAlphaAccumulator::sortByClosestPoint), which moves the blended groups' bias mode
 			// The local map's draws (SampleLocalMapInputs), lit in the engine's own units: the sun as the only light, and the land
 			// without its glint and seam bits.
 			bool localMap = false;
@@ -603,8 +605,6 @@ namespace DCLF::Features::MenuViews::Scenes
 		 * sorted far to near.
 		 */
 		void SceneGeometry(RE::NiAVObject* a_root, const RE::NiCamera& a_camera, bool a_closestPoint, std::vector<ScenePass>& a_out);
-		/** @brief Whether the menu's colour accumulator sorts its blended list by each bound's closest point. */
-		bool SortsByClosestPoint(const RE::UI3DSceneManager& a_manager);
 
 		/** @brief What a Utility draw of a menu model is drawn for: the depth pass with the menu camera, or a shadow light's map. */
 		struct UtilityView
@@ -687,8 +687,8 @@ namespace DCLF::Features::MenuViews::Scenes
 		NotDrawn AddUtility(const UtilityView& a_view, const RE::BSGeometry& a_geometry, Run& a_run, std::string& a_detail);
 		/** @brief AddUtility from a copy: a_result, which ComputeUtility gave for a view of the same camera, and its shape. Reads no geometry. */
 		NotDrawn AddUtility(const UtilityView& a_view, const UtilityResult& a_result, const ShapeFacts& a_shape, Run& a_run, std::string& a_detail);
-		/** @brief Appends a land draw of the local map from its copied facts. a_frame is the run's FrameBuffer rows' offset, ~0u for none yet. */
-		NotDrawn AddLand(const Inputs& a_in, const LightingFacts& a_facts, const ShapeFacts& a_shape, Run& a_run, std::uint32_t& a_frame, std::string& a_detail);
+		/** @brief Appends a land draw of the local map from its copied facts. */
+		NotDrawn AddLand(const Inputs& a_in, const LightingFacts& a_facts, const ShapeFacts& a_shape, Run& a_run, std::string& a_detail);
 		/** @brief Appends a water draw of the local map (ComputeWater) from its copied facts, with the local map camera's FrameBuffer rows. */
 		NotDrawn AddWater(const Water::Port::FrameInputs& a_frame, const WaterFacts& a_facts, const ShapeFacts& a_shape, const UtilityView& a_view, Run& a_run,
 			std::string& a_detail);
@@ -800,16 +800,14 @@ namespace DCLF::Features::MenuViews::Scenes
 		 * fade (0 for a menu model). a_copied: the facts are the game half's copy, which
 		 * the draw reads instead of the geometry's values.
 		 */
-		NotDrawn AddMembrane(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, bool a_closestPoint, const std::array<std::int32_t, kMaxColours>& a_targets,
-			Run& a_run, std::uint32_t& a_frame, std::string& a_detail);
+		NotDrawn AddMembrane(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, Run& a_run, std::string& a_detail);
 
 		/**
 		 * @brief The holes a membrane's block-out texture cuts into its host, as the Utility pass GetRenderPasses adds for them (accumulation
 		 * hint 14, technique 0x102082): depth only, a little nearer than the host, wherever the texture's green reaches the data's
 		 * reference. What is drawn into the holes afterwards is the membrane, which takes the same bias. The host fails its depth test there.
 		 */
-		NotDrawn AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
-			std::uint32_t& a_frame, std::string& a_detail);
+		NotDrawn AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, Run& a_run, std::string& a_detail);
 
 		/**
 		 * @brief The main pass's membrane group (AE 106587, after the opaque pass and the deferred composite, before the

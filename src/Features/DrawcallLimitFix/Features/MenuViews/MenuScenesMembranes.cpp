@@ -352,10 +352,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		std::shared_ptr<Run> ComputeRun(View a_view, const Inputs& a_in, std::span<const MembraneCopy* const> a_geometries,
 			const std::array<std::int32_t, kMaxColours>& a_targets)
 		{
-			constexpr bool kClosestPoint = false;
 			auto run = std::make_shared<Run>();
 			run->view = a_view;
-			std::uint32_t frame = ~0u;
+			run->targets = a_targets;
 			// The world's membranes draw before both passes that fog kMAIN. Those with holes draw after them and keep their own fog.
 			// First person's draw after them too, at the arms.
 			const std::uint32_t fog = a_view == View::WorldMembrane       ? EffectObjectRows::kNoVanilla | EffectObjectRows::kNoMedium :
@@ -370,8 +369,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			std::string detail;
 			const auto add = [&](const MembraneFacts& a_facts, bool a_holes) {
 				detail.clear();
-				if (const NotDrawn why = a_holes ? AddHoles(a_in, a_facts, true, a_targets, *run, frame, detail) :
-				                                   AddMembrane(a_in, a_facts, true, kClosestPoint, a_targets, *run, frame, detail))
+				if (const NotDrawn why = a_holes ? AddHoles(a_in, a_facts, true, *run, detail) :
+				                                   AddMembrane(a_in, a_facts, true, *run, detail))
 					RefuseMembrane(*a_facts.geometry, why, detail);
 			};
 			for (const auto* copy : a_geometries) {

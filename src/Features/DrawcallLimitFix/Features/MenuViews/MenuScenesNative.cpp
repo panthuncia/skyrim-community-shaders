@@ -241,7 +241,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		                           nullptr;
 		auto in = SampleSceneInputs(a_manager.GetRuntimeData().shadowSceneNode, a_camera, override ? &override->hdr.sunlightScale : nullptr);
 		in.shadowMaps = a_shadowMaps;
-		in.closestPoint = SortsByClosestPoint(a_manager);
+		// NiAlphaAccumulator::sortByClosestPoint (+0x51) of the colour pass's accumulator.
+		const auto* accumulator = a_manager.unk10.get();
+		in.closestPoint = accumulator && reinterpret_cast<const std::uint8_t*>(accumulator)[0x51] != 0;
 		return in;
 	}
 
@@ -1314,31 +1316,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return state;
 		}
 
-		/**
-		 * @brief The colour targets of a menu scene's colour pass, as UI::Render and UI3DSceneManager::Render bind them. No motion vectors
-		 * outside scheme 4: schemes 3 and 6 never take TAA, and CS turns the engine's TAA off around UI::Render (Hooks.cpp), so no TAA mask
-		 * fill follows.
-		 */
-		std::array<std::int32_t, kMaxColours> ColourTargets(std::int32_t a_scheme)
-		{
-			if (a_scheme == 4)
-				return { kMainTarget, kMotionVectorTarget, kNormalTaaMaskSwapTarget };
-			return { kFramebufferTarget, -1, -1 };
-		}
-
 		/** @brief Maps a_targets into a_view's client's imports. Null when mapped. */
-		const char* MapColours(View a_view, const std::array<std::int32_t, kMaxColours>& a_targets, std::uint32_t a_outputs, Draw& a_draw)
+		const char* MapColours(View a_view, const std::array<std::int32_t, kMaxColours>& a_targets, Draw& a_draw)
 		{
 			const auto imports = TargetsOf(a_view);
 			a_draw.colourCount = 0;
-			// After the upscale kMAIN stands for the display-sized DisplayColour, and the motion vectors and normals are at the
-			// render size: those outputs are left unbound. Nothing reads them there, as TAA is off around the UI.
-			const bool worldOutputsOff = !DrawsInWorld(a_view);
-			for (std::uint32_t i = 0; i < (std::min)(a_outputs, kMaxColours); ++i) {
-				if (a_targets[i] < 0)
-					break;
-				if (worldOutputsOff && (a_targets[i] == kMotionVectorTarget || a_targets[i] == kNormalTaaMaskSwapTarget))
-					break;
+			for (std::uint32_t i = 0; i < kMaxColours && a_targets[i] >= 0; ++i) {
 				// The interface's target follows HDR.
 				const bool hdrUi = a_targets[i] == kFramebufferTarget && ::RenderGraph::Engine::UiTargets::DrawsIntoHdrUi();
 				a_draw.intoHdrUi = a_draw.intoHdrUi || hdrUi;
@@ -1536,18 +1519,18 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/** @brief The frame rows a draw reads (b12), appended once per run. */
-		std::uint32_t FrameOffset(const Inputs& a_in, Run& a_run, std::uint32_t& a_cached)
+		std::uint32_t FrameOffset(const Inputs& a_in, Run& a_run)
 		{
-			if (a_cached != ~0u)
-				return a_cached;
+			if (a_run.frameRows != ~0u)
+				return a_run.frameRows;
 			float rows[kFrameRows][4]{};
 			// A world view's draws read the block of the pass they lie on: its jitter and previous camera.
 			if (DrawsInWorld(a_run.view))
 				std::memcpy(rows, a_in.frameBlock.data(), kFrameBytes);
 			else
 				FrameRows(a_in, rows);
-			a_cached = a_run.Append(std::as_bytes(std::span<const float[4]>(rows, kFrameRows)));
-			return a_cached;
+			a_run.frameRows = a_run.Append(std::as_bytes(std::span<const float[4]>(rows, kFrameRows)));
+			return a_run.frameRows;
 		}
 
 		/** @brief A skinned draw's palettes, appended to the run's latch. */
@@ -1607,8 +1590,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/** @brief The Lighting draw a_facts make, with a_shape's buffers. */
-		NotDrawn DrawLighting(const Inputs& a_in, const LightingFacts& a_facts, const DrawnShape& a_shape, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
-			std::uint32_t& a_frame, std::string& a_detail)
+		NotDrawn DrawLighting(const Inputs& a_in, const LightingFacts& a_facts, const DrawnShape& a_shape, Run& a_run, std::string& a_detail)
 		{
 			LightingResult r;
 			if (!ComputeLighting(a_in, a_facts, r, a_detail))
@@ -1622,7 +1604,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// the vanilla build's output would show untonemapped.
 			if (a_run.view == View::MenuColour)
 				draw.key.variant = kLightingLinearVariant;
-			if (const char* why = MapColours(a_run.view, a_targets, kMaxColours, draw))
+			if (const char* why = MapColours(a_run.view, a_run.targets, draw))
 				return why;
 			const auto& state = a_facts.state;
 			if (const char* why = DescribeStates(draw, state))
@@ -1661,7 +1643,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				if (const char* why = AddBones(*a_shape.live, a_run, draw, a_detail))
 					return why;
 			}
-			draw.frameOffset = FrameOffset(a_in, a_run, a_frame);
+			draw.frameOffset = FrameOffset(a_in, a_run);
 			LightingFeatureConstants features{};
 			const bool hasFeatures = a_run.view == View::MenuColour;
 			if (hasFeatures) {
@@ -1675,20 +1657,19 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// One struct to the shader. The first part's size is a multiple of the latch's alignment, so the second follows it directly.
 			if (hasFeatures)
 				a_run.Append(std::as_bytes(std::span<const LightingFeatureConstants, 1>(&features, 1)));
-			draw.viewport = MenuViewport(a_targets[0], state);
+			draw.viewport = MenuViewport(a_run.targets[0], state);
 			a_run.draws.push_back(std::move(draw));
 			return nullptr;
 		}
 
 		/** @brief A menu model's Lighting draw, read from its geometry now. */
-		NotDrawn AddLighting(const Inputs& a_in, const RE::BSGeometry& a_geometry, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
-			std::uint32_t& a_frame, std::string& a_detail)
+		NotDrawn AddLighting(const Inputs& a_in, const RE::BSGeometry& a_geometry, Run& a_run, std::string& a_detail)
 		{
 			LightingFacts facts;
 			if (!LightingFactsOf(a_in, a_geometry, facts, a_detail))
 				return facts.emptyOverlay ? nullptr : "its Lighting constants could not be computed";
 			auto& state = facts.state;
-			state = StateOf(a_geometry, *a_geometry.GetGeometryRuntimeData().shaderProperty.get(), false, a_targets[0]);
+			state = StateOf(a_geometry, *a_geometry.GetGeometryRuntimeData().shaderProperty.get(), false, a_run.targets[0]);
 			const auto group = DecalGroup(a_geometry);
 			if (group == 2)
 				state.depthBias = DecalDepthBiasMode(1, a_in.closestPoint);
@@ -1699,12 +1680,11 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				state.depth = 1;
 				state.depthBias = a_in.closestPoint ? 11u : 10u;
 			}
-			return DrawLighting(a_in, facts, { .live = &a_geometry }, a_targets, a_run, a_frame, a_detail);
+			return DrawLighting(a_in, facts, { .live = &a_geometry }, a_run, a_detail);
 		}
 
 		/** @brief The draw of a multi-index shape's layer (accumulation hint 12), in the opaque decals' state and without the alpha property (AE 106586). */
-		NotDrawn AddLayer(const Inputs& a_in, const RE::BSGeometry& a_geometry, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
-			std::uint32_t& a_frame, std::string& a_detail)
+		NotDrawn AddLayer(const Inputs& a_in, const RE::BSGeometry& a_geometry, Run& a_run, std::string& a_detail)
 		{
 			LightingFacts facts;
 			if (!LightingFactsOf(a_in, a_geometry, facts, a_detail, true))
@@ -1713,8 +1693,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			state = {};
 			state.depthBias = DecalDepthBiasMode(3, a_in.closestPoint);
 			state.cull = LayerPropertyOf(a_geometry)->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kTwoSided) ? 0u : 1u;
-			state.write = a_targets[0] == kFramebufferTarget ? 12u : 1u;
-			return DrawLighting(a_in, facts, { .live = &a_geometry, .layer = true }, a_targets, a_run, a_frame, a_detail);
+			state.write = a_run.targets[0] == kFramebufferTarget ? 12u : 1u;
+			return DrawLighting(a_in, facts, { .live = &a_geometry, .layer = true }, a_run, a_detail);
 		}
 
 		/**
@@ -1773,14 +1753,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/** @brief An Effect draw (an Effect property's pass or a Lighting property's membrane) from its computed constants and states. */
-		NotDrawn AddEffect(const Inputs& a_in, const RE::BSGeometry& a_geometry, const EffectResult& a_result, const DrawState& a_state,
-			const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run, std::uint32_t& a_frame, std::string& a_detail, const MembraneFacts* a_facts = nullptr)
+		NotDrawn AddEffect(const Inputs& a_in, const RE::BSGeometry& a_geometry, const EffectResult& a_result, const DrawState& a_state, Run& a_run,
+			std::string& a_detail, const MembraneFacts* a_facts = nullptr)
 		{
 			Draw draw{};
 			draw.shader = Shader::Effect;
 			draw.key.descriptor = a_result.pixel | (a_result.vertex & Effects::EffectFlag::Skinned);
 			draw.key.defineStage = Family::DefineStage::Pixel;
-			if (const char* why = MapColours(a_run.view, a_targets, kMaxColours, draw))
+			if (const char* why = MapColours(a_run.view, a_run.targets, draw))
 				return why;
 			if (const char* why = DescribeStates(draw, a_state))
 				return why;
@@ -1841,7 +1821,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					return kHidden;
 				}
 			}
-			draw.frameOffset = FrameOffset(a_in, a_run, a_frame);
+			draw.frameOffset = FrameOffset(a_in, a_run);
 			if (particles) {
 				// The constants, then the quads' block (AddParticles), one latch region.
 				std::memcpy(quads.data(), &c, sizeof(c));
@@ -1854,29 +1834,27 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				draw.viewport = a_in.viewport;
 				draw.viewport.depthRange[1] -= Family::DepthBiasViewportOffset(a_state.depthBias);
 			} else
-				draw.viewport = MenuViewport(a_targets[0], a_state);
+				draw.viewport = MenuViewport(a_run.targets[0], a_state);
 			a_run.draws.push_back(std::move(draw));
 			return nullptr;
 		}
 	}
 
-	NotDrawn AddMembrane(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, bool a_closestPoint, const std::array<std::int32_t, kMaxColours>& a_targets,
-		Run& a_run, std::uint32_t& a_frame, std::string& a_detail)
+	NotDrawn AddMembrane(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, Run& a_run, std::string& a_detail)
 	{
 		EffectResult result;
 		if (!ComputeMembrane(a_in, a_facts, result, a_detail))
 			return "its membrane constants could not be computed";
 		DrawState state;
-		if (!MembraneStateOf(a_facts, a_closestPoint, state))
+		if (!MembraneStateOf(a_facts, a_in.closestPoint, state))
 			return "a membrane without effect data";
 		// A world view draws after the deferred composite, where nothing reads the stencil its membranes would write.
 		if (DrawsInWorld(a_run.view))
 			state.stencil = 0;
-		return AddEffect(a_in, *a_facts.geometry, result, state, a_targets, a_run, a_frame, a_detail, a_copied ? &a_facts : nullptr);
+		return AddEffect(a_in, *a_facts.geometry, result, state, a_run, a_detail, a_copied ? &a_facts : nullptr);
 	}
 
-	NotDrawn AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
-		std::uint32_t& a_frame, std::string& a_detail)
+	NotDrawn AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, Run& a_run, std::string& a_detail)
 	{
 		EffectResult result;
 		if (!ComputeMembrane(a_in, a_facts, result, a_detail, true))
@@ -1891,7 +1869,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		state.alphaRef = static_cast<float>(static_cast<std::uint8_t>(a_facts.data->alphaTestRef)) / 255.0f;
 		if (DrawsInWorld(a_run.view))
 			state.stencil = 0;
-		return AddEffect(a_in, *a_facts.geometry, result, state, a_targets, a_run, a_frame, a_detail, a_copied ? &a_facts : nullptr);
+		return AddEffect(a_in, *a_facts.geometry, result, state, a_run, a_detail, a_copied ? &a_facts : nullptr);
 	}
 
 	namespace
@@ -1920,14 +1898,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			draw.shader = Shader::Utility;
 			draw.key.descriptor = r.vertex;
 			draw.key.defineStage = Family::DefineStage::Vertex;
-			// The local map's Utility draws write kLOCAL_MAP_SWAP; the depth pass and the shadow maps write depth only.
-			if (a_view.view == View::LocalMap || a_view.view == View::LocalMapFog) {
-				if (const char* why = MapColours(a_view.view, { kLocalMapSwapTarget, -1, -1 }, 1, draw))
-					return why;
-			} else
-				draw.key.depthFormat = SceneDraws::DepthFormat(a_view.view);
-			if (!draw.key.depthFormat)
-				return "no depth import";
+			if (const char* why = MapColours(a_view.view, a_run.targets, draw))
+				return why;
 			draw.depthSlice = a_view.slice;
 			if (const char* why = DescribeStates(draw, r.state))
 				return why;
@@ -1992,9 +1964,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		return state;
 	}
 
-	NotDrawn AddLand(const Inputs& a_in, const LightingFacts& a_facts, const ShapeFacts& a_shape, Run& a_run, std::uint32_t& a_frame, std::string& a_detail)
+	NotDrawn AddLand(const Inputs& a_in, const LightingFacts& a_facts, const ShapeFacts& a_shape, Run& a_run, std::string& a_detail)
 	{
-		return DrawLighting(a_in, a_facts, { .copied = &a_shape }, { kLocalMapSwapTarget, -1, -1 }, a_run, a_frame, a_detail);
+		return DrawLighting(a_in, a_facts, { .copied = &a_shape }, a_run, a_detail);
 	}
 
 	Family::Viewport MenuViewport(std::int32_t a_target, const DrawState& a_state)
@@ -2117,13 +2089,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 	}
 
-	bool SortsByClosestPoint(const RE::UI3DSceneManager& a_manager)
-	{
-		// NiAlphaAccumulator::sortByClosestPoint (+0x51) of the colour pass's accumulator.
-		const auto* accumulator = a_manager.unk10.get();
-		return accumulator && reinterpret_cast<const std::uint8_t*>(accumulator)[0x51] != 0;
-	}
-
 	NotDrawn AddWater(const Water::Port::FrameInputs& a_frame, const WaterFacts& a_facts, const ShapeFacts& a_shape, const UtilityView& a_view, Run& a_run, std::string& a_detail)
 	{
 		WaterResult r;
@@ -2135,7 +2100,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// family's rule).
 		draw.key.descriptor = r.vertex;
 		draw.key.defineStage = Family::DefineStage::Vertex;
-		if (const char* why = MapColours(a_run.view, { kLocalMapSwapTarget, -1, -1 }, 1, draw))
+		if (const char* why = MapColours(a_run.view, a_run.targets, draw))
 			return why;
 		if (const char* why = DescribeStates(draw, r.state))
 			return why;
@@ -2155,8 +2120,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		const auto frame = std::as_bytes(std::span<const float[4]>(a_view.frame, kFrameRows));
 		draw.frameOffset = a_run.Append(frame);
 		draw.latchOffset = a_run.Append(std::as_bytes(std::span<const Water::DrawConstants, 1>(&c, 1)));
-		draw.stencilRef = r.state.stencilRef;
-		draw.viewport = MenuViewport(kLocalMapSwapTarget, r.state);
+		draw.viewport = MenuViewport(a_run.targets[0], r.state);
 		a_run.draws.push_back(std::move(draw));
 		return nullptr;
 	}
@@ -2194,7 +2158,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			draw.key.descriptor = a_descriptor;
 			draw.key.defineStage = a_stage;
 			draw.key.variant = a_variant;
-			if (MapColours(a_view, { kLocalMapSwapTarget, -1, -1 }, 1, draw) || DescribeStates(draw, a_state))
+			if (MapColours(a_view, { kLocalMapSwapTarget, -1, -1 }, draw) || DescribeStates(draw, a_state))
 				return;
 			if (a_shader == Shader::Utility)
 				SceneDraws::UtilityPrograms().Get(draw.key);
@@ -2306,11 +2270,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// Scheme 4 with its depth pass renders the shadow lights' maps (RenderShadowsAndDepth); otherwise they are plain lights of their passes.
 		const bool shadowMaps = scheme == 4 && a_keepDepth;
 		const auto in = SampleInputs(*a_manager, *camera, shadowMaps);
-		const bool closestPoint = SortsByClosestPoint(*a_manager);
 		std::vector<ScenePass> passes;
-		SceneGeometry(root, *camera, closestPoint, passes);
+		SceneGeometry(root, *camera, in.closestPoint, passes);
 
-		const auto targets = ColourTargets(scheme);
 		// kMAIN's depth and stencil clear comes before the draws, as at the render's start.
 		// A later render's pass clears the depth itself, at its own place.
 		if (first)
@@ -2327,7 +2289,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			DimShadowLights(*a_manager, *camera);
 		auto run = std::make_shared<Run>();
 		run->view = View::MenuColour;
-		std::uint32_t frame = ~0u;
+		// The engine binds motion vectors and a TAA mask beside kMAIN. After the upscale kMAIN is display-sized and those two are not, and
+		// nothing reads them there, as TAA is off around the UI.
+		run->targets[0] = scheme == 4 ? kMainTarget : kFramebufferTarget;
 		for (const auto& [geometry, kind] : passes) {
 			const auto* property = geometry->GetGeometryRuntimeData().shaderProperty.get();
 			if (!property)
@@ -2335,19 +2299,19 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			std::string detail;
 			NotDrawn why = nullptr;
 			if (kind == ScenePass::Kind::Holes)
-				why = AddHoles(in, FactsOf(*geometry), false, targets, *run, frame, detail);
+				why = AddHoles(in, FactsOf(*geometry), false, *run, detail);
 			else if (kind == ScenePass::Kind::Membrane)
-				why = AddMembrane(in, FactsOf(*geometry), false, closestPoint, targets, *run, frame, detail);
+				why = AddMembrane(in, FactsOf(*geometry), false, *run, detail);
 			else if (kind == ScenePass::Kind::Layer)
-				why = AddLayer(in, *geometry, targets, *run, frame, detail);
+				why = AddLayer(in, *geometry, *run, detail);
 			else if (netimmerse_cast<const RE::BSLightingShaderProperty*>(property))
-				why = AddLighting(in, *geometry, targets, *run, frame, detail);
+				why = AddLighting(in, *geometry, *run, detail);
 			else if (netimmerse_cast<const RE::BSEffectShaderProperty*>(property)) {
 				EffectResult result;
-				auto state = StateOf(*geometry, *property, true, targets[0]);
-				EffectDecalState(DecalGroup(*geometry), closestPoint, state);
+				auto state = StateOf(*geometry, *property, true, run->targets[0]);
+				EffectDecalState(DecalGroup(*geometry), in.closestPoint, state);
 				why = ComputeEffect(in, *geometry, result, detail) ?
-				          AddEffect(in, *geometry, result, state, targets, *run, frame, detail) :
+				          AddEffect(in, *geometry, result, state, *run, detail) :
 				          "its Effect constants could not be computed";
 			} else
 				why = "a shader the native menu scene has no program for";

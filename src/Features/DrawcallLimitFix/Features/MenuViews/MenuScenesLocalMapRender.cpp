@@ -253,14 +253,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			explicit LocalMapDraws(const LocalMapRequest& a_request) :
 				request(a_request), water(SampleLocalMapWater(a_request.in, a_request.water)), mapView(ViewFor(View::LocalMap)), fogView(ViewFor(View::LocalMapFog)) {}
 
-			/** @brief Appends a_entry's draw to a_run, whose land rows are at a_frame. Null when added, else why not. */
-			NotDrawn Add(const LocalMapRequest::Entry& a_entry, Run& a_run, std::uint32_t& a_frame, std::string& a_detail) const
+			/** @brief Appends a_entry's draw to a_run. Null when added, else why not. */
+			NotDrawn Add(const LocalMapRequest::Entry& a_entry, Run& a_run, std::string& a_detail) const
 			{
 				switch (a_entry.batch) {
 				case MapBatch::Land:
 					{
 						const auto& land = request.lands[a_entry.at];
-						return AddLand(request.in, land.facts, land.shape, a_run, a_frame, a_detail);
+						return AddLand(request.in, land.facts, land.shape, a_run, a_detail);
 					}
 				case MapBatch::Water:
 					{
@@ -296,11 +296,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			UtilityView mapView, fogView;
 		};
 
-		std::shared_ptr<Run> MapRun(View a_view)
+		/** @brief An empty run of a_batch's view. */
+		Run MapRun(MapBatch a_batch)
 		{
-			auto run = std::make_shared<Run>();
-			run->view = a_view;
-			return run;
+			return { .view = a_batch == MapBatch::Fog ? View::LocalMapFog : View::LocalMap, .targets = { kLocalMapSwapTarget, -1, -1 } };
 		}
 
 		struct MapDrawingState
@@ -332,13 +331,11 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			auto& state = MapDrawing();
 			QueueLocalMapPrograms();
 			const LocalMapDraws draws(a_request);
-			const auto map = MapRun(View::LocalMap), fog = MapRun(View::LocalMapFog);
-			std::uint32_t mapFrame = ~0u, fogFrame = ~0u;
+			const auto map = std::make_shared<Run>(MapRun(MapBatch::Object)), fog = std::make_shared<Run>(MapRun(MapBatch::Fog));
 			for (std::uint32_t i = 0; i < a_request.order.size(); ++i) {
 				const auto& entry = a_request.order[i];
-				const bool ofFog = entry.batch == MapBatch::Fog;
 				std::string detail;
-				const NotDrawn why = draws.Add(entry, ofFog ? *fog : *map, ofFog ? fogFrame : mapFrame, detail);
+				const NotDrawn why = draws.Add(entry, entry.batch == MapBatch::Fog ? *fog : *map, detail);
 				if (!why)
 					continue;
 				if (a_blockedBy && why.Waits()) {
@@ -412,10 +409,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// The entry the last try stopped at, alone: until it can be drawn, the rest need not be tried.
 			if (state.blockedBy != ~0u && !state.repeated) {
 				const auto& entry = request->order[state.blockedBy];
-				Run probe{ .view = entry.batch == MapBatch::Fog ? View::LocalMapFog : View::LocalMap };
-				std::uint32_t frame = ~0u;
+				Run probe = MapRun(entry.batch);
 				std::string detail;
-				const NotDrawn why = LocalMapDraws(*request).Add(entry, probe, frame, detail);
+				const NotDrawn why = LocalMapDraws(*request).Add(entry, probe, detail);
 				if (why.Waits())
 					return;
 			}
