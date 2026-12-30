@@ -15,7 +15,7 @@
 #include "Utils/D3D.h"
 #include "Utils/PrivateData.h"
 
-#include "EnginePorts/Pipeline/StateConversion.h"
+#include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Textures/EngineTextures.h"
 #include "EnginePorts/Textures/SideTextures.h"
 #include "EnginePorts/Textures/SlotView.h"
@@ -69,7 +69,6 @@ namespace DCLF
 		// Indexed by the shadow state's PSTextureAddressMode and PSTextureFilterMode. The engine's table is [6][5], and DCLF uses the first four rows.
 		constexpr std::uint32_t kAddressModes = 4;
 		constexpr std::uint32_t kFilterModes = 5;
-		const REL::RelocationID kSamplerTable{ 524751, 411366 };
 		static_assert(kAddressModes * kFilterModes == GpuTextures::kEngineSamplerCount);
 		// Alpha-tested foliage fills most of a shadow map, so each anisotropic sample costs there. Two keep nearly the coverage of the engine's full
 		// anisotropy. Trilinear blurs the mask and darkens shadows under trees.
@@ -390,19 +389,10 @@ namespace DCLF
 				return made;
 			});
 		}
-		std::array<std::uint32_t, kSamplerCount> samplers{};
-		std::array<org::OwnedDescriptorBinding, kSamplerCount> samplerBindings{};
-		std::array<bool, kSamplerCount> samplerFailed{};
-		struct BiasedSamplerSet
-		{
-			std::array<std::uint32_t, kEngineSamplerCount> indices{};
-			std::array<org::OwnedDescriptorBinding, kEngineSamplerCount> bindings{};
-		};
-		std::map<float, BiasedSamplerSet> biasedSamplers;
-		/** @brief False while the engine has none. */
-		static bool EngineSamplerDesc(std::size_t a_tableKey, D3D11_SAMPLER_DESC& a_out);
-		/** @brief Made once, with the anisotropy of the engine's state at a_tableKey capped. */
-		std::uint32_t SamplerAt(std::size_t a_key, std::size_t a_tableKey, UINT a_maxAnisotropy, Stats& a_stats);
+		// All made at the first use after the engine's. Never replaced.
+		org::async::PublishedValue<const EngineSamplers> samplers;
+		/** @brief Null before the engine and the graph are up. Any thread. */
+		std::shared_ptr<const EngineSamplers> Samplers();
 		// By NullViewKind. Never replaced.
 		std::array<org::async::PublishedValue<const org::OwnedDescriptorBinding>, static_cast<std::size_t>(org::runtime::NullViewKind::Count)> nullViews;
 
@@ -1578,14 +1568,11 @@ namespace DCLF
 			TextureFeedback::Ensure();
 		impl->cleanup.store(context.cleanup, std::memory_order_release);
 		const auto registry = impl->RegistryOrMake(*context.cleanup);
-		// Reads the engine's sampler table, so this is the render thread's. Scene work takes the samplers from Fixed.
 		FixedBindings fixed;
 		fixed.null = NullBinding();
 		fixed.nullCube = NullBinding(org::runtime::NullViewKind::TextureCube);
-		for (std::uint32_t address = 0; address < kAddressModes; ++address)
-			for (std::uint32_t filter = 0; filter < kFilterModes; ++filter)
-				fixed.samplers[address * kFilterModes + filter] = SamplerBinding(address, filter);
-		fixed.samplers[kShadowAlphaSampler] = ShadowAlphaSamplerBinding();
+		if (const auto samplers = impl->Samplers())
+			fixed.samplers = *samplers;
 		auto same = [](const Binding& a_a, const Binding& a_b) { return a_a.index == a_b.index && a_a.owner == a_b.owner; };
 		auto& importer = *impl->importer;
 		const auto current = importer.published.Load();
@@ -1638,81 +1625,37 @@ namespace DCLF
 		return binding ? Binding{ binding->Index(), binding->Owner() } : Binding{};
 	}
 
-	bool GpuTextures::Impl::EngineSamplerDesc(std::size_t a_tableKey, D3D11_SAMPLER_DESC& a_out)
+	std::shared_ptr<const GpuTextures::EngineSamplers> GpuTextures::Impl::Samplers()
 	{
-		auto* state = reinterpret_cast<ID3D11SamplerState* const*>(kSamplerTable.address())[a_tableKey];
-		if (!state)
-			return false;
-		state->GetDesc(&a_out);
-		return true;
-	}
-
-	std::uint32_t GpuTextures::Impl::SamplerAt(std::size_t a_key, std::size_t a_tableKey, UINT a_maxAnisotropy, Stats& a_stats)
-	{
-		auto& index = samplers[a_key];
-		if (index != kInvalid)
-			return index;
-		std::shared_ptr<org::runtime::IDescriptorService> retained;
-		auto* service = ServiceNow(retained);
-		D3D11_SAMPLER_DESC desc{};
-		if (!service || !EngineSamplerDesc(a_tableKey, desc))
-			return kInvalid;
-		// Not retried, since the engine's table is fixed.
-		if (samplerFailed[a_key])
-			return kInvalid;
-		desc.MaxAnisotropy = (std::min)(desc.MaxAnisotropy, a_maxAnisotropy);
-		try {
-			samplerBindings[a_key] = service->SharedSampler(RenderGraphRuntime::Get().DeviceOwner(), RenderGraph::Engine::Pipeline::SamplerFromD3D11(desc));
-			if (!samplerBindings[a_key])
-				throw std::runtime_error("owned sampler creation failed");
-			index = samplerBindings[a_key].Index();
-		} catch (const std::exception& e) {
-			samplerFailed[a_key] = true;
-			logger::error("[DCLF] Sampler {} (engine address mode {}, filter mode {}) could not be created; draws that sample with it are skipped: {}", a_key,
-				a_tableKey / kFilterModes, a_tableKey % kFilterModes, e.what());
-			return kInvalid;
-		}
-		++a_stats.samplers;
-		return index;
-	}
-
-	std::uint32_t GpuTextures::Sampler(std::uint32_t a_addressMode, std::uint32_t a_filterMode)
-	{
-		if (a_addressMode >= kAddressModes || a_filterMode >= kFilterModes)
-			return kInvalid;
-		const std::size_t key = a_addressMode * kFilterModes + a_filterMode;
-		return impl->SamplerAt(key, key, D3D11_MAX_MAXANISOTROPY, stats);
+		namespace Pipeline = RenderGraph::Engine::Pipeline;
+		return samplers.LoadOrPublish([]() -> std::shared_ptr<const EngineSamplers> {
+			std::shared_ptr<org::runtime::IDescriptorService> retained;
+			if (!ServiceNow(retained) || !Pipeline::EngineSamplerState(0, 0))
+				return nullptr;
+			const auto make = [](std::uint32_t a_addressMode, std::uint32_t a_filterMode, UINT a_maxAnisotropy) {
+				auto* state = Pipeline::EngineSamplerState(a_addressMode, a_filterMode);
+				if (!state)
+					return Binding{};
+				D3D11_SAMPLER_DESC desc{};
+				state->GetDesc(&desc);
+				desc.MaxAnisotropy = (std::min)(desc.MaxAnisotropy, a_maxAnisotropy);
+				const auto sampler = ShaderBindings::CreateSamplerFromD3D11(desc);
+				return Binding{ sampler.Index(), sampler.Owner() };
+			};
+			auto made = std::make_shared<EngineSamplers>();
+			for (std::uint32_t address = 0; address < kAddressModes; ++address)
+				for (std::uint32_t filter = 0; filter < kFilterModes; ++filter)
+					(*made)[address * kFilterModes + filter] = make(address, filter, D3D11_MAX_MAXANISOTROPY);
+			(*made)[kShadowAlphaSampler] = make(static_cast<std::uint32_t>(RE::BSGraphics::TextureAddressMode::kWrapSWrapT),
+				static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kAnisotropic), kShadowAlphaAnisotropy);
+			return made;
+		});
 	}
 
 	GpuTextures::Binding GpuTextures::SamplerBinding(std::uint32_t a_addressMode, std::uint32_t a_filterMode)
 	{
-		const auto index = Sampler(a_addressMode, a_filterMode);
-		return { index, index == kInvalid ? std::shared_ptr<const void>{} : impl->samplerBindings[a_addressMode * kFilterModes + a_filterMode].Owner() };
-	}
-
-	const std::array<std::uint32_t, GpuTextures::kEngineSamplerCount>& GpuTextures::BiasedSamplers(float a_bias)
-	{
-		const auto [entry, made] = impl->biasedSamplers.try_emplace(a_bias);
-		auto& set = entry->second;
-		if (made)
-			set.indices.fill(kInvalid);
-		for (std::size_t key = 0; key < kEngineSamplerCount; ++key) {
-			D3D11_SAMPLER_DESC desc{};
-			if (set.indices[key] != kInvalid || !Impl::EngineSamplerDesc(key, desc))
-				continue;
-			desc.MipLODBias += a_bias;
-			set.bindings[key] = ShaderBindings::CreateSamplerFromD3D11(desc);
-			set.indices[key] = set.bindings[key].Index();
-		}
-		return set.indices;
-	}
-
-	GpuTextures::Binding GpuTextures::ShadowAlphaSamplerBinding()
-	{
-		constexpr std::size_t kWrapAnisotropic = static_cast<std::size_t>(RE::BSGraphics::TextureAddressMode::kWrapSWrapT) * kFilterModes +
-		                                         static_cast<std::size_t>(RE::BSGraphics::TextureFilterMode::kAnisotropic);
-		const auto index = impl->SamplerAt(kShadowAlphaSampler, kWrapAnisotropic, kShadowAlphaAnisotropy, stats);
-		return { index, index == kInvalid ? std::shared_ptr<const void>{} : impl->samplerBindings[kShadowAlphaSampler].Owner() };
+		const auto samplers = a_addressMode < kAddressModes && a_filterMode < kFilterModes ? impl->Samplers() : nullptr;
+		return samplers ? (*samplers)[a_addressMode * kFilterModes + a_filterMode] : Binding{};
 	}
 
 	bool GpuTextures::RelocatedViews(std::uint64_t& a_cursor, std::vector<ID3D11ShaderResourceView*>& a_out) const
@@ -1798,7 +1741,7 @@ namespace DCLF
 
 	GpuTextures::Stats GpuTextures::GetStats() const
 	{
-		auto result = stats;
+		Stats result;
 		const auto& counters = *impl->counters;
 		result.importedAsync = counters.importedAsync.load(std::memory_order_relaxed);
 		result.requestsPending = impl->importer->requestsPending.load(std::memory_order_relaxed);

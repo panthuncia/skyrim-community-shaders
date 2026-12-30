@@ -52,7 +52,6 @@ namespace DCLF
 			std::uint32_t cached = 0;
 			std::uint32_t registrySlots = 0;
 			std::uint64_t cleanupPending = 0;
-			std::uint32_t samplers = 0;
 			std::uint64_t importedAsync = 0;
 			std::uint32_t requestsPending = 0;
 			std::uint64_t requestsAnswered = 0;
@@ -81,12 +80,14 @@ namespace DCLF
 		/** @brief The anisotropic wrap sampler at a low anisotropy, for the alpha test of shadow casters. */
 		static constexpr std::uint32_t kShadowAlphaSampler = kEngineSamplerCount;
 		static constexpr std::uint32_t kSamplerCount = kEngineSamplerCount + 1;
-		/** @brief Bindings that never change once made. The engine's samplers are at address * 5 + filter. */
+		/** @brief The engine's are at address * 5 + filter. */
+		using EngineSamplers = std::array<Binding, kSamplerCount>;
+		/** @brief Bindings that never change once made. */
 		struct FixedBindings
 		{
 			Binding null;      // of a Texture2D
 			Binding nullCube;  // of a TextureCube
-			std::array<Binding, kSamplerCount> samplers{};
+			EngineSamplers samplers{};
 		};
 
 		/** @brief Who first asked for a view, for diagnostics. */
@@ -185,12 +186,8 @@ namespace DCLF
 		std::uint32_t NullIndex(org::runtime::NullViewKind a_kind = {});
 		Binding NullBinding(org::runtime::NullViewKind a_kind = {});
 
-		/** @brief kInvalid if unknown. */
-		std::uint32_t Sampler(std::uint32_t a_addressMode, std::uint32_t a_filterMode);
+		/** @brief One of the engine's samplers. Invalid for modes that DCLF doesn't use, and before the engine made them. Any thread. */
 		Binding SamplerBinding(std::uint32_t a_addressMode, std::uint32_t a_filterMode);
-		/** @brief The engine's samplers with a_bias added to their mip bias. Kept for good, so ask for few biases. Render thread. */
-		const std::array<std::uint32_t, kEngineSamplerCount>& BiasedSamplers(float a_bias);
-		Binding ShadowAlphaSamplerBinding();
 
 		/**
 		 * @brief Views superseded since a_cursor, which it advances, and failed ones that can be imported again. False when the log no longer
@@ -233,6 +230,5 @@ namespace DCLF
 
 		struct Impl;
 		std::unique_ptr<Impl> impl;
-		Stats stats;
 	};
 }
