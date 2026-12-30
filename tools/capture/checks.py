@@ -95,29 +95,6 @@ def old_blocks(frame):
     return found
 
 
-def timelines(frame):
-    """
-    What does not add up in the frame's timeline points: (timeline, text).
-
-    A submission's value may stand for several batches, so values are left out. They only rise. A wait for a value that no submission
-    of the frame reaches, on a timeline the frame signals, waits for something the log did not see.
-    """
-    signals, names, problems = {}, {}, []
-    for event in frame.events:
-        for point in event.get("signals", []):
-            names[point["timeline"]] = point.get("name") or f"timeline {point['timeline']}"
-            signals.setdefault(point["timeline"], []).append(point["value"])
-    for timeline, values in signals.items():
-        if any(b <= a for a, b in zip(values, values[1:])):
-            problems.append((names[timeline], "its signals do not rise"))
-    for event in frame.events:
-        for point in event.get("waits", []):
-            values = signals.get(point["timeline"])
-            if values and point["value"] > max(values):
-                problems.append((names[point["timeline"]], f"event {event['sequence']} waits for {point['value']}, and the last signal is {max(values)}"))
-    return problems
-
-
 # NaN as the processor makes it.
 QUIET = (0x7FC00000, 0xFFC00000)
 
@@ -321,15 +298,9 @@ def frame_summary(frame, findings, notes, about):
     if dropped["epochsWithoutValues"]:
         notes.append((f"{len(dropped['epochsWithoutValues'])} stages have no host-written values, so their indirect counts are not known: epochs "
                       f"{', '.join(map(str, dropped['epochsWithoutValues']))}", []))
-    late = [f"list {r['id']}" for r in frame.recordings.values() if not r["fromStart"]]
-    if late:
-        notes.append(("Lists that had commands before their log began:", grouped(late)))
     unknown = [event for event in frame.events if event["kind"] == "backend" and not event.get("what")]
-    problems = timelines(frame)
     if unknown:
-        problems.append((f"{len(unknown)} submissions", "they went to a queue past the API, so nothing is known of them"))
-    if problems:
-        findings.append(("The submissions are not complete:", [f"  {name}: {text}" for name, text in problems]))
+        findings.append((f"{len(unknown)} submissions went to a queue past the API, so nothing is known of them.", []))
     opaque = [f"{event.get('what') or 'unnamed'}, outside every list" for event in frame.events if event["kind"] == "opaque"]
     opaque += [f"{what}, in {run.name or run.epoch}" for run in frame.runs for what in shape(frame, run).opaque]
     if opaque:
@@ -349,10 +320,7 @@ def frame_summary(frame, findings, notes, about):
     fractions = [(old, size, d) for old in earlier for size in current_sizes(frame) if (d := fits(size, Extent("area", *old))) > 1]
     if fractions:
         notes.append(("Earlier sizes that cannot be told from a fraction of the frame's:", [f"  {o[0]}x{o[1]} is 1/{d} of {s[0]}x{s[1]}" for o, s, d in fractions]))
-    if earlier:
-        about.append(f"earlier sizes of the session: {', '.join(f'{w}x{h}' for w, h in earlier)}")
-    else:
-        notes.append(("The session had no other size, so a pass that keeps one could not show.", []))
+    about.append(f"earlier sizes of the session: {', '.join(f'{w}x{h}' for w, h in earlier) or 'none, so a pass that keeps one could not show'}")
 
     now = [list(size) for size in current_sizes(frame)]
     stale = []

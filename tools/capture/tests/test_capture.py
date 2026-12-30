@@ -170,23 +170,11 @@ def test_stale_recording_is_a_note(made):
     assert not found and "cs.light: recorded in frame 90 at 1129x635" in text
 
 
-def test_wait_for_what_nothing_signals(made):
-    point = {"timeline": "1:1", "name": "graphics", "value": 41}
-    assert not findings(made(lambda d: d["submissions"][2]["waits"].append(point), "met"))[0]
-    found, text = findings(made(lambda d: d["submissions"][2]["waits"].append({**point, "value": 43}), "unmet"))
-    assert found and "graphics: event 3 waits for 43, and the last signal is 41" in text
-
-
-def test_signals_that_do_not_rise(made):
-    found, text = findings(made(lambda d: d["submissions"][2]["signals"][0].__setitem__("value", 39)))
-    assert found and "its signals do not rise" in text
-
-
 def test_submission_past_the_api(made):
     own = {"kind": "backend", "sequence": 5, "thread": 1, "us": 9, "queue": "graphics", "what": "present relay"}
     assert not findings(made(lambda d: d["submissions"].append(own), "own"))[0]
     found, text = findings(made(lambda d: d["submissions"].append({**own, "what": ""}), "unknown"))
-    assert found and "1 submissions: they went to a queue past the API" in text
+    assert found and "1 submissions went to a queue past the API" in text
 
 
 def test_nan(made):
