@@ -179,12 +179,14 @@ target_link_libraries(${PROJECT_NAME} PRIVATE TBB::tbb)
 # CS's executor (src/RenderGraph/Async/Lanes.h): the frame's lanes, graph and program builds, and DCLF's jobs run on it. The scheduler
 # under it is SSETaskSchedulingFramework's (extern/SSETaskSchedulingFramework), shared with every plugin that uses the framework and with
 # Skyrim's job lists. CS's copy is one candidate in its provider election (Scheduling::TaskFramework). It is built on OMS's
-# TbbScheduler, from the target that FrameExecutor defines.
-include(${CMAKE_CURRENT_LIST_DIR}/FrameExecutor.cmake)
+# TbbScheduler, which ORGModuleServices defines above.
 include(
     ${CMAKE_SOURCE_DIR}/extern/SSETaskSchedulingFramework/cmake/TSFEmbed.cmake
 )
-target_link_libraries(${PROJECT_NAME} PRIVATE FrameExecutor tsf::embedded)
+target_link_libraries(
+    ${PROJECT_NAME}
+    PRIVATE ORGModuleServices::AsyncScheduler tsf::embedded
+)
 if(CS_ORG_D3D12)
     # d3d12.h and the DXGI headers of the DirectX-Headers package come with BasicRHI (Microsoft::DirectX-Headers).
     target_compile_definitions(${PROJECT_NAME} PRIVATE CS_ORG_HAS_D3D12=1)
@@ -230,17 +232,16 @@ target_link_libraries(
     ${PROJECT_NAME}
     PRIVATE ORGModuleServices::AsyncPrimitives
 )
-# DCLF's CPU publication graph.
-include(${CMAKE_CURRENT_LIST_DIR}/DclfSceneGraph.cmake)
-target_link_libraries(${PROJECT_NAME} PRIVATE DclfSceneGraph)
+# DCLF's CPU publication graph (src/SceneRenderer/Runtime/SceneGraph.h).
+include("${CS_ORG_ROOT}/ORGModuleServices/cmake/AsyncStateGraph.cmake")
+target_link_libraries(
+    ${PROJECT_NAME}
+    PRIVATE ORGModuleServices::AsyncStateGraph
+)
 # The engine's scene writer hooks are SceneWriterFramework's (extern/SceneWriterFramework), shared with every plugin that
 # embeds it or installs its standalone DLL. CS's copy is one candidate in its provider election (DCLF::SceneWriter).
 include(${CMAKE_SOURCE_DIR}/extern/SceneWriterFramework/cmake/SWFEmbed.cmake)
 target_link_libraries(${PROJECT_NAME} PRIVATE swf::embedded)
-# The plugin's source glob also finds SceneGraph.cpp, which only DclfSceneGraph compiles, without the game's PCH.
-get_target_property(_cs_dclf_plugin_sources ${PROJECT_NAME} SOURCES)
-list(FILTER _cs_dclf_plugin_sources EXCLUDE REGEX "/SceneGraph\.cpp$")
-set_property(TARGET ${PROJECT_NAME} PROPERTY SOURCES ${_cs_dclf_plugin_sources})
 # The CPU cull's frustum kernels and CPU detection: ORGModuleServices' sphere cull. Its kernels get the plugin's floating-point and
 # optimisation options, so they build as they did inside the plugin.
 include("${CS_ORG_ROOT}/ORGModuleServices/cmake/SphereCull.cmake")
