@@ -251,7 +251,7 @@ void SettingManager::SetStoredValue(uint32_t id, uint32_t weatherID, const Store
 		allSettings[id].currentValue = stored.value;
 		return;
 	}
-	const auto* entry = WeatherManager::GetSingleton().FindWeatherEntry(weatherID);
+	const auto entry = WeatherManager::GetSingleton().FindWeatherEntry(weatherID);
 	if (!entry)
 		return;
 	for (uint32_t linkedID : entry->weatherIDs) {
@@ -431,7 +431,7 @@ void SettingManager::SetValueInternal(uint32_t id, const T& value)
 
 		// Update all weather IDs sharing the same file
 		auto& weatherManager = WeatherManager::GetSingleton();
-		auto* entry = weatherManager.FindWeatherEntry(targetWeatherID);
+		const auto entry = weatherManager.FindWeatherEntry(targetWeatherID);
 		if (!entry) {
 			setting.currentValue = value;
 			return;

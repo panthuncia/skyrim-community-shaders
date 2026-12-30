@@ -645,8 +645,9 @@ namespace
 
 		// The effect manager's weather ids are the render side's.
 		const auto& frame = Effects11::GameSideBlock();
+		const auto& weatherManager = WeatherManager::GetSingleton();
 		if (!SettingManager::GetSingleton().IsWeatherSystemEnabled() ||
-			WeatherManager::GetSingleton().ShareWeatherEntry(frame.currentWeather, frame.previousWeather))
+			weatherManager.FindWeatherEntry(frame.currentWeather) == weatherManager.FindWeatherEntry(frame.previousWeather))
 			return std::nullopt;
 
 		GradedTransition result{ pct };
