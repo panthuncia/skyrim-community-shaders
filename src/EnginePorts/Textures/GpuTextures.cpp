@@ -3,7 +3,6 @@
 #include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Backend.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
@@ -967,86 +966,45 @@ namespace DCLF
 			D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
 			view->GetDesc(&viewDesc);
 			rhi::SrvDesc srv{};
-			winrt::com_ptr<ID3D11Resource> bufferResource;
-			const bool structured = viewDesc.ViewDimension == D3D11_SRV_DIMENSION_BUFFER && viewDesc.Format == DXGI_FORMAT_UNKNOWN;
-			if (structured) {
-				view->GetResource(bufferResource.put());
-				auto buffer = bufferResource.try_as<ID3D11Buffer>();
-				D3D11_BUFFER_DESC desc{};
-				if (!buffer)
-					RenderGraph::Fatal("Texture import", std::format("a structured buffer view has no buffer. Asked for by {}", SourceName(a_sourceTag)));
-				buffer->GetDesc(&desc);
-				if (!desc.StructureByteStride || desc.StructureByteStride % 4)
-					return FailImport(a_entry, ImportFailure::View, "its structure size is not a multiple of 4 bytes");
-				// Vulkan reads structured and raw views alike. The range is in words, so the buffer's own offset need not be a multiple of the stride.
-				srv.dimension = rhi::SrvDim::Buffer;
-				srv.buffer.kind = rhi::BufferViewKind::Raw;
-				srv.buffer.firstElement = std::uint64_t(viewDesc.Buffer.FirstElement) * desc.StructureByteStride / 4;
-				srv.buffer.numElements = viewDesc.Buffer.NumElements * (desc.StructureByteStride / 4);
-			} else if (!DescribeView(viewDesc, srv)) {
+			if (!DescribeView(viewDesc, srv))
 				return FailImport(a_entry, ImportFailure::View,
 					std::format("its view's format {} or dimension {} is not supported", static_cast<int>(viewDesc.Format), static_cast<int>(viewDesc.ViewDimension)));
-			}
 
 			NativeResourceInfo info{};
 			std::shared_ptr<org::Resource> graphResource;
 			{
 				DCLF_ZONE("CS.DCLF.Texture.Import.DescribeResource");
 				StepTimer timer{ t_importSteps.describe };
-				// WhyNotDescribed and DescribeResource take an image's view but the buffer itself.
-				IUnknown* object = structured ? static_cast<IUnknown*>(bufferResource.get()) : view;
-				if (!RenderGraph::Engine::Native::DescribeResource(object, info))
+				if (!RenderGraph::Engine::Native::DescribeResource(view, info))
 					return FailImport(a_entry, ImportFailure::NotImage,
-						std::format("native could not describe its {}: {}", window ? "window" : "view", RenderGraph::Engine::Native::WhyNotDescribed(object)));
-				if (info.kind != (structured ? NativeResourceKind::Buffer : NativeResourceKind::Image))
-					return FailImport(a_entry, ImportFailure::NotImage, std::format("its view is {} but its GPU resource is kind {}", structured ? "a buffer's" : "an image's", static_cast<int>(info.kind)));
+						std::format("native could not describe its {}: {}", window ? "window" : "view", RenderGraph::Engine::Native::WhyNotDescribed(view)));
+				if (info.kind != NativeResourceKind::Image)
+					return FailImport(a_entry, ImportFailure::NotImage, std::format("its view is an image's but its GPU resource is kind {}", static_cast<int>(info.kind)));
 			}
-			if (structured && ::RenderGraph::Backend::IsD3D12()) {
-				const auto& buffer = info.buffer;
-				if (buffer.offset % 4)
-					return FailImport(a_entry, ImportFailure::Import, "its buffer offset is not a multiple of 4");
-				a_entry.image = RenderGraph::ImportD3D12Resource(a_context.device, reinterpret_cast<void*>(buffer.buffer), "DCLF imported structured buffer");
+			const auto& image = info.image;
+			// The descriptor names the layout the image rests in. The graph never moves these images.
+			if (!RenderGraph::HomeLayoutOf(image.layout))
+				RenderGraph::Fatal("Texture import", std::format("the image of '{}' rests in Vulkan layout {}, and native keeps its images in GENERAL or SHADER_READ_ONLY",
+														 Describe(a_entry.view.get()).name, static_cast<int>(image.layout)));
+
+			// Aftermath reports Vulkan object names at a fault.
+			const auto importName = std::format("DCLF texture image {:#x} SRV {:#x}",
+				reinterpret_cast<std::uintptr_t>(image.image), reinterpret_cast<std::uintptr_t>(view));
+			// A raw import of a GENERAL image names GENERAL, but the graph reads it in a read-only layout, so the graph's own image is viewed.
+			if (image.layout == VK_IMAGE_LAYOUT_GENERAL)
+				if (auto entry = RenderGraph::ImageRegistry::Find(reinterpret_cast<std::uint64_t>(image.image));
+					entry && entry->resource && !entry->resource->CommonLayoutOnly())
+					graphResource = std::move(entry->resource);
+			if (!graphResource) {
+				DCLF_ZONE("CS.DCLF.Texture.Import.WrapImage");
+				StepTimer timer{ t_importSteps.wrap };
+				a_entry.image = RenderGraph::ImportRawImage(a_context.device, image, importName.c_str());
 				if (!a_entry.image)
-					return FailImport(a_entry, ImportFailure::Import, "its D3D12 buffer could not be imported");
-				srv.buffer.firstElement += buffer.offset / 4;
-			} else if (structured) {
-				const auto& buffer = info.buffer;
-				if (buffer.offset % 4 || !(buffer.usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT))
-					return FailImport(a_entry, ImportFailure::Import, "its buffer has a bad offset or no device address");
-				rhi::vulkan::ImportedBufferDesc import{};
-				import.buffer = reinterpret_cast<VkBuffer>(buffer.buffer);
-				import.size = buffer.offset + buffer.size;
-				import.usage = buffer.usage;
-				import.debugName = "DCLF imported structured buffer";
-				if (rhi::vulkan::import_buffer(a_context.device, import, a_entry.image) != rhi::Result::Ok || !a_entry.image)
-					return FailImport(a_entry, ImportFailure::Import, "its Vulkan buffer could not be imported");
-				srv.buffer.firstElement += buffer.offset / 4;
-			} else {
-				const auto& image = info.image;
-				// The descriptor names the layout the image rests in. The graph never moves these images.
-				if (!RenderGraph::HomeLayoutOf(image.layout))
-					RenderGraph::Fatal("Texture import", std::format("the image of '{}' rests in Vulkan layout {}, and native keeps its images in GENERAL or SHADER_READ_ONLY",
-															 Describe(a_entry.view.get()).name, static_cast<int>(image.layout)));
-
-				// Aftermath reports Vulkan object names at a fault.
-				const auto importName = std::format("DCLF texture image {:#x} SRV {:#x}",
-					reinterpret_cast<std::uintptr_t>(image.image), reinterpret_cast<std::uintptr_t>(view));
-				// A raw import of a GENERAL image names GENERAL, but the graph reads it in a read-only layout, so the graph's own image is viewed.
-				if (image.layout == VK_IMAGE_LAYOUT_GENERAL)
-					if (auto entry = RenderGraph::ImageRegistry::Find(reinterpret_cast<std::uint64_t>(image.image));
-						entry && entry->resource && !entry->resource->CommonLayoutOnly())
-						graphResource = std::move(entry->resource);
-				if (!graphResource) {
-					DCLF_ZONE("CS.DCLF.Texture.Import.WrapImage");
-					StepTimer timer{ t_importSteps.wrap };
-					a_entry.image = RenderGraph::ImportRawImage(a_context.device, image, importName.c_str());
-					if (!a_entry.image)
-						return FailImport(a_entry, ImportFailure::Import, std::format("BasicRHI could not import its image ({})", Describe(image)));
-				}
-
-				if (!ViewMappingOf(a_context.device, srv.formatOverride, image.components, image.viewFormat, srv.componentMapping))
-					return FailImport(a_entry, ImportFailure::View, std::format("BasicRHI and the D3D11 device store its format differently ({})", Describe(image)));
+					return FailImport(a_entry, ImportFailure::Import, std::format("BasicRHI could not import its image ({})", Describe(image)));
 			}
+
+			if (!ViewMappingOf(a_context.device, srv.formatOverride, image.components, image.viewFormat, srv.componentMapping))
+				return FailImport(a_entry, ImportFailure::View, std::format("BasicRHI and the D3D11 device store its format differently ({})", Describe(image)));
 			auto backing = a_context.cleanup->Make<ImportedBacking>();
 			backing->view.copy_from(view);
 			backing->image = std::move(a_entry.image);
@@ -1065,7 +1023,7 @@ namespace DCLF
 				StepTimer timer{ t_importSteps.view };
 				if (std::string error; !MakeDescriptor(a_entry, a_context, viewed, backing, srv, error))
 					return FailImport(a_entry, ImportFailure::View,
-						std::format("its descriptor could not be created: {}; {}", error, structured ? std::string("a structured buffer") : Describe(info.image)));
+						std::format("its descriptor could not be created: {}; {}", error, Describe(image)));
 			}
 			a_entry.index = a_entry.binding.Index();
 			NoteImported(a_sourceTag);
