@@ -8,8 +8,9 @@
 #include "Effects11/SettingManager.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Globals.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "Utils/D3D.h"
+
+#include <bit>
 
 #define I18N_KEY_PREFIX "feature.cloud_shadows."
 
@@ -69,73 +70,19 @@ CloudShadows::GpuSettings CloudShadows::GetCommonBufferData()
 	return data;
 }
 
-void CloudShadows::ClearLayerFace(int a_layer, int a_face, FrameAnchors::Anchor a_anchor)
+void CloudShadows::NoteFaceClouds(std::uint32_t a_face, std::uint32_t a_layers)
 {
-	const CloudShadowsPasses::LayerOp op{ static_cast<std::uint8_t>(a_layer), CloudShadowsPasses::kClearOp, static_cast<std::uint8_t>(a_face) };
-	CloudShadowsPasses::Get().QueueLayerOp(a_anchor, op);
-}
-
-void CloudShadows::CopyLayerFace(int a_to, int a_from, int a_face, FrameAnchors::Anchor a_anchor)
-{
-	const CloudShadowsPasses::LayerOp op{ static_cast<std::uint8_t>(a_to), static_cast<std::uint8_t>(a_from), static_cast<std::uint8_t>(a_face) };
-	CloudShadowsPasses::Get().QueueLayerOp(a_anchor, op);
-}
-
-void CloudShadows::CheckResourcesSide(int side)
-{
-	if (!frame_checker[side].IsNewFrame())
-		return;
-
-	drawnSides |= 1u << side;
-
-	ClearLayerFace(0, side, FrameAnchors::Anchor::SkyReflections);
-	renderedLayersMask[side] = 0;
-	occlusionChanged = true;
-}
-
-void CloudShadows::PropagateToCompletion(int side)
-{
-	uint32_t mask = renderedLayersMask[side];
-	unsigned long highBit;
-	int fromLayer = _BitScanReverse(&highBit, mask) ? static_cast<int>(highBit) : 0;
-
-	uint32_t newLayers = mask & ~globalRenderedMask;
-	if (newLayers) {
-		unsigned long bit;
-		uint32_t remaining = newLayers;
-		while (_BitScanForward(&bit, remaining)) {
-			int newLayer = static_cast<int>(bit);
-			for (int otherSide = 0; otherSide < 6; otherSide++) {
-				if (otherSide == side)
-					continue;
-				if (renderedLayersMask[otherSide] & (1u << newLayer))
-					continue;
-				uint32_t belowMask = renderedLayersMask[otherSide] & ((1u << newLayer) - 1);
-				unsigned long nearestBit;
-				int srcLayer = _BitScanReverse(&nearestBit, belowMask) ? static_cast<int>(nearestBit) : 0;
-				CopyLayerFace(newLayer, srcLayer, otherSide, FrameAnchors::Anchor::EarlyPrepass);
-				renderedLayersMask[otherSide] |= (1u << newLayer);
-			}
-			remaining &= ~(1u << bit);
-		}
-		globalRenderedMask |= mask;
-	}
-
-	if (fromLayer < kMaxCloudLayers - 1)
-		CopyLayerFace(kMaxCloudLayers - 1, fromLayer, side, FrameAnchors::Anchor::EarlyPrepass);
-	occlusionChanged = true;
-}
-
-void CloudShadows::NoteGraphCloudLayer(int side, int layer)
-{
-	if (side < 0 || side >= 6 || layer < 0 || layer >= kMaxCloudLayers)
-		return;
-	// The graph draws the face's earlier layers again. The clears run before its draws.
-	CheckResourcesSide(side);
-	ClearLayerFace(layer, side, FrameAnchors::Anchor::SkyReflections);
-	renderedLayersMask[side] |= (1u << layer);
+	faceLayers[a_face] = a_layers;
 	captureWindow.Record(CaptureFrame());
 	occlusionChanged = true;
+}
+
+int CloudShadows::SelfShadowLayer(int a_layer) const
+{
+	std::uint32_t held = 0xFFFFFFFFu >> (kMaxCloudLayers - 1 - a_layer);
+	for (const auto layers : faceLayers)
+		held &= layers;
+	return std::bit_width(held) - 1;
 }
 
 void CloudShadows::Capture(Snapshot::Builder& a_builder)
@@ -187,12 +134,9 @@ void CloudShadows::ReflectionsPrepass()
 
 		// No cloud layer draws, so nothing would overwrite the last weather's occlusion
 		if (frame->layerCount == 0) {
-			if (!std::exchange(occlusionClearedWithoutClouds, true))
-				cloudlessClear.Request();
-			if (cloudlessClear.Due()) {
-				for (int face = 0; face < 6; ++face)
-					ClearLayerFace(kMaxCloudLayers - 1, face, FrameAnchors::Anchor::ReflectionsPrepass);
-				CloudShadowsPasses::Get().TakeWithLayerOps(cloudlessClear);
+			if (!std::exchange(occlusionClearedWithoutClouds, true)) {
+				CloudShadowsPasses::Get().QueueClear();
+				faceLayers.fill(0);
 				occlusionChanged = true;
 			}
 		} else {
@@ -220,16 +164,6 @@ uint32_t CloudShadows::CaptureFrame()
 void CloudShadows::PostPostLoad()
 {
 	Snapshot::RegisterCapture(&CloudShadows::Capture);
-}
-
-void CloudShadows::EarlyPrepass()
-{
-	// The faces' own stage would run these before the first face's clouds are drawn.
-	for (int side = 0; side < 6; ++side)
-		if (drawnSides & (1u << side))
-			PropagateToCompletion(side);
-	drawnSides = 0;
-	globalRenderedMask = 0;
 }
 
 void CloudShadows::SetupResources()

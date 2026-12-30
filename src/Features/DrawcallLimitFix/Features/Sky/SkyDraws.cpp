@@ -278,35 +278,43 @@ namespace DCLF::Features::Sky::SkyDraws
 					return;
 				}
 
-				for (std::uint32_t i = 0; i < run.draws.size(); ++i) {
+				const auto count = static_cast<std::uint32_t>(run.draws.size());
+				if (part == Part::FaceClouds) {
+					// The clouds up to a_last, into one layer. Only a_last also draws the face, so the face too gets its clouds in order.
+					const auto fill = [&](const org::DeclaredViewToken& a_layer, std::uint32_t a_last) {
+						std::array colours{ RasterProgram::Colour{ .view = &a_bindings.faces[face] }, RasterProgram::Colour{ .view = &a_layer, .load = rhi::LoadOp::Clear } };
+						for (std::uint32_t i = 0; i < count && i <= a_last; ++i) {
+							const auto& latched = run.draws[i];
+							if (latched.occlusion && draw(*static_cast<const RasterProgram*>((i == a_last ? latched.program : latched.occlusionProgram).get()), i, colours))
+								colours[1].load = rhi::LoadOp::Load;
+						}
+					};
+					std::int32_t filled = -1;
+					for (std::uint32_t i = 0; i < count; ++i) {
+						if (!run.draws[i].occlusion)
+							continue;
+						filled = run.draws[i].layer;
+						fill(a_bindings.layers[filled][face], i);
+					}
+					// The last layer holds every cloud.
+					constexpr auto kLastLayer = static_cast<std::int32_t>(kCloudLayers) - 1;
+					if (filled != kLastLayer)
+						fill(a_bindings.layers[kLastLayer][face], count);
+					return;
+				}
+				for (std::uint32_t i = 0; i < count; ++i) {
 					const auto& latched = run.draws[i];
 					if (!InPart(part, latched) || !latched.program)
 						continue;
 					const auto& program = *static_cast<const RasterProgram*>(latched.program.get());
 					std::array<RasterProgram::Colour, 3> colours{};
-					std::uint32_t count = 0;
+					std::uint32_t targets = 0;
 					if (part == Part::Main) {
 						for (const auto& token : a_bindings.colours)
-							colours[count++] = { .view = &token };
+							colours[targets++] = { .view = &token };
 					} else
-						colours[count++] = { .view = part == Part::Glare ? &a_bindings.colours[0] : &a_bindings.faces[face] };
-					if (part != Part::FaceClouds) {
-						draw(program, i, { colours.data(), count });
-						continue;
-					}
-					// The occlusion also goes into each later layer, with the face target masked, so a layer holds every earlier one's.
-					colours[count++] = { .view = &a_bindings.layers[latched.layer][face] };
-					draw(program, i, { colours.data(), count });
-					if (!latched.occlusionProgram)
-						continue;
-					const auto& occlusionProgram = *static_cast<const RasterProgram*>(latched.occlusionProgram.get());
-					for (std::uint32_t j = i + 1; j < run.draws.size(); ++j) {
-						const auto& later = run.draws[j];
-						if (!later.occlusion || later.layer <= latched.layer)
-							continue;
-						colours[1] = { .view = &a_bindings.layers[later.layer][face] };
-						draw(occlusionProgram, i, { colours.data(), count });
-					}
+						colours[targets++] = { .view = part == Part::Glare ? &a_bindings.colours[0] : &a_bindings.faces[face] };
+					draw(program, i, { colours.data(), targets });
 				}
 			}
 

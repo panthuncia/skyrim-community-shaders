@@ -82,7 +82,7 @@ namespace DCLF::Features::Sky
 	{
 		Family::ProgramKey key;
 		std::shared_ptr<const void> program;  // the RasterProgram
-		// A face cloud draw writing Cloud Shadows' layer. Its occlusion is also drawn into the face's later layers with occlusionProgram.
+		// A face's cloud draw. Its occlusion goes into Cloud Shadows' cubemaps of its layer and each later one, there with occlusionProgram.
 		bool occlusion = false;
 		std::int32_t layer = -1;
 		std::shared_ptr<const void> occlusionProgram;

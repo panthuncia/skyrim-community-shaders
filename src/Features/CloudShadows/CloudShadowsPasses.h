@@ -7,23 +7,15 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace FrameAnchors
 {
 	class Texture;
-	enum class Anchor : std::uint32_t;
-}
-
-namespace RenderGraph::Frame
-{
-	class OneShot;
 }
 
 /**
- * @brief Each cloud layer drawn into a reflection face also writes its occlusion into one of 32 layer cubemaps. A changed last layer is
- * copied into the occlusion cubemap that every reader samples.
- * Clears and copies of layer faces are queued, and run at the next anchor as a gather pass, then a scatter pass.
+ * @brief The sky's face draws also write their occlusion into 32 layer cubemaps: a layer holds the clouds up to it, and the last layer all of
+ * them. A changed last layer is copied into the occlusion cubemap that every reader samples.
  * Any failure or refusal is fatal. Render thread.
  */
 class CloudShadowsPasses : public RenderGraph::Port<CloudShadowsPasses>
@@ -42,36 +34,19 @@ public:
 	/** @brief Makes cubemaps of the reflection cubemap's shape, which live as long as the game. */
 	void Setup(const D3D11_TEXTURE2D_DESC& a_reflections);
 
+	/** @brief Empties the last layer in the next ReflectionsPrepass run, before its copy. */
+	void QueueClear();
+
 	/** @brief Copies the last layer in the next ReflectionsPrepass run. */
 	void QueueOcclusionCopy();
-
-	/** @brief Clears the face of dst when src == kClearOp, else copies the same face from src. */
-	struct LayerOp
-	{
-		std::uint8_t dst = 0;
-		std::uint8_t src = 0;
-		std::uint8_t face = 0;
-	};
-	static constexpr std::uint8_t kClearOp = 0xFF;
-
-	/** @brief The queue holds one anchor's operations at a time. */
-	void QueueLayerOp(FrameAnchors::Anchor a_anchor, LayerOp a_op);
-
-	/** @brief a_shot lives as long as the game. */
-	void TakeWithLayerOps(RenderGraph::Frame::OneShot& a_shot);
 
 	~CloudShadowsPasses();
 
 	struct Impl;
 
-	struct LayerOps;
-
 private:
 	friend class RenderGraph::Port<CloudShadowsPasses>;
 	CloudShadowsPasses();
 
-	void SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer);
-
 	std::shared_ptr<Impl> impl;
-	std::shared_ptr<LayerOps> layerOps;
 };

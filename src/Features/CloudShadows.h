@@ -2,7 +2,6 @@
 
 #include "CloudCaptureWindow.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
-#include "RenderGraph/Frame/OneShot.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Utils/Game.h"
 
@@ -62,20 +61,13 @@ public:
 
 	virtual inline bool HasShaderDefine(RE::BSShader::Type) override { return true; }
 
-	/**
-	 * @brief Drawcall Limit Fix's sky family latched a face's cloud draw of a_layer, which the render graph draws into that layer's face
-	 * after the batch: records the layer as drawn and queues the clear of its face for the graph's draws.
-	 * @param side Cubemap face index (0-5).
-	 * @param layer Cloud layer (0 to kMaxCloudLayers - 1).
-	 */
-	void NoteGraphCloudLayer(int side, int layer);
+	/** @brief A reflection face's clouds are submitted. a_layers has a bit for each layer they drew. Render thread. */
+	void NoteFaceClouds(std::uint32_t a_face, std::uint32_t a_layers);
 
-	uint32_t renderedLayersMask[6] = {};
-	uint32_t globalRenderedMask = 0;
-	/** @brief A bit per face drawn since the last EarlyPrepass, whose layers are not propagated yet. */
-	uint32_t drawnSides = 0;
+	/** @brief The highest layer up to a_layer that every face holds, or -1 while a layer waits for its first full cube. Render thread. */
+	int SelfShadowLayer(int a_layer) const;
+
 	bool occlusionClearedWithoutClouds = false;
-	RenderGraph::Frame::OneShot cloudlessClear{ "the cloud occlusion's clear without clouds" };
 
 	/** @brief Faces the reflections camera captures per frame and frames per full cube. */
 	static constexpr uint32_t kCaptureFacesPerFrame = 2;
@@ -91,14 +83,9 @@ public:
 
 private:
 	Util::FrameChecker frameChecker;
-	Util::FrameChecker frame_checker[6];
+	std::array<uint32_t, 6> faceLayers{};  // a bit for each layer the face's last clouds drew
 	uint32_t captureFrame = 0;
 	uint64_t captureFrameRender = UINT64_MAX;
-
-	/** @brief In the next run of a_anchor. */
-	void ClearLayerFace(int a_layer, int a_face, FrameAnchors::Anchor a_anchor);
-	/** @brief In the next run of a_anchor. */
-	void CopyLayerFace(int a_to, int a_from, int a_face, FrameAnchors::Anchor a_anchor);
 
 public:
 	virtual void SetupResources() override;
@@ -112,14 +99,6 @@ public:
 
 	GpuSettings GetCommonBufferData();
 
-	/**
-	 * @brief Clears the cloud occlusion render target for a given cubemap face if not yet cleared this frame.
-	 * @param side Cubemap face index (0-5).
-	 */
-	void CheckResourcesSide(int side);
-	/** @brief Copies a drawn face's layers to the faces without them, and its top layer to the last layer. */
-	void PropagateToCompletion(int side);
-
 	int FindCloudLayer(const void* a_geometry);
 	/**
 	 * @brief The cloud layer a sky draw belongs to, or -1. A reflection face's draw of it also draws into the layer's occlusion, and
@@ -130,7 +109,6 @@ public:
 	int CloudLayerOfDraw(std::uint32_t a_skyObjectType, const void* a_geometry);
 
 	virtual void ReflectionsPrepass() override;
-	virtual void EarlyPrepass() override;
 
 	virtual void PostPostLoad() override;
 };

@@ -595,16 +595,16 @@ namespace DCLF::Features::Sky::Native
 			std::copy(slots->samplers.begin(), slots->samplers.end(), c.samplers);
 			if (std::exchange(slots->build, a_frame.build) != a_frame.build)
 				a_owners.insert(a_owners.end(), slots->owners.begin(), slots->owners.end());
-			// t26: a main pass cloud layer reads its own layer's occlusion, anything else the occlusion cubemap.
+			// t26: a main pass cloud layer reads the clouds up to its layer, anything else the occlusion cubemap.
 			c.textures[3] = kSelfShadowFromOcclusion;
 			if (selfShadow) {
-				const auto layer = cloud.layer;
-				const auto id = CloudShadowsPasses::PublishedLayerId(layer);
-				if (id.empty()) {
-					a_why = "a cloud layer with no occlusion texture";
-					return PassResult::Failed;
-				}
-				if (SkyDraws::Clients().ReadPublished(id, c.textures[3], View::Main) != Family::InputResult::Graph) {
+				const auto layer = cloudShadows.SelfShadowLayer(cloud.layer);
+				if (layer < 0) {
+					// No shadow until the faces hold clouds.
+					auto none = GpuTextures::Get().NullOf(GpuTextures::ViewKind::Cube);
+					c.textures[3] = none.index;
+					a_owners.push_back(std::move(none.owner));
+				} else if (const auto id = CloudShadowsPasses::PublishedLayerId(layer); SkyDraws::Clients().ReadPublished(id, c.textures[3], View::Main) != Family::InputResult::Graph) {
 					a_why = std::format("a cloud layer whose occlusion '{}' its client cannot read", id);
 					return PassResult::Failed;
 				}

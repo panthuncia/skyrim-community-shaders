@@ -257,13 +257,16 @@ namespace DCLF::Features::Sky
 			run->physSky = a_inputs.physSky;
 			run->owners.insert(run->owners.end(), a_inputs.owners.begin(), a_inputs.owners.end());
 		}
+		std::uint32_t cloudLayers = 0;
 		for (const auto& draw : run->draws)
 			if (draw.occlusion)
-				globals::features::cloudShadows.NoteGraphCloudLayer(static_cast<int>(a_view.face), draw.layer);
+				cloudLayers |= 1u << draw.layer;
 		if (!SkyDraws::Submit(std::move(run))) {
 			a_why = "its run was not submitted";
 			return PassResult::Failed;
 		}
+		if (cloudLayers)
+			globals::features::cloudShadows.NoteFaceClouds(a_view.face, cloudLayers);
 		return PassResult::Drawn;
 	}
 }
