@@ -126,7 +126,6 @@ except EnginePorts/ImageSpace/StepSource.cpp -> Features/Upscaling.h
 except EnginePorts/ImageSpace/WorldSteps.cpp -> Features/DynamicCubemaps.h
 except EnginePorts/Scaleform/Passes.cpp -> Features/HDRDisplay/HDRDisplayPasses.h
 except EnginePorts/Scaleform/Renderer.cpp -> Features/Upscaling.h
-except EnginePorts/Skeleton/Skeleton.cpp -> Features/Upscaling.h
 except EnginePorts/TonemapAnchor.cpp -> Features/Effects11.h
 except EnginePorts/TonemapAnchor.cpp -> Features/Effects11/Passes/FxRuntime.h
 except EnginePorts/TonemapAnchor.cpp -> Features/PostProcessing.h

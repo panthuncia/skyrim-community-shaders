@@ -22,6 +22,9 @@ namespace RenderGraph::Engine::Targets::DisplayFill
 		return Frame::Vars::WorldSize(a_values) == a_values.Get(Frame::Vars::DisplaySize());
 	}
 
+	/** @brief Without Upscaling: declares the client that takes both copies. Once, at setup. */
+	void Declare();
+
 	/** @brief The scene's depth for the post passes after the upscale: the main depth itself, or DisplayDepth when the world is smaller. */
 	FrameAnchors::Texture SceneDepth(bool a_worldAtDisplaySize);
 

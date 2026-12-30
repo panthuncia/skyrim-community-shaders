@@ -6,7 +6,6 @@
 #include "EnginePorts/Skeleton/SkeletonSites.h"
 
 #include "EnginePorts/ImageSpace/PostChain.h"
-#include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
@@ -34,7 +33,6 @@
 #include <Resources/VersionedTexture.h>
 #include <rhi_helpers.h>
 
-#include "Features/Upscaling.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -113,7 +111,6 @@ namespace RenderGraph::Engine::Skeleton
 		};
 		constexpr std::size_t kCopies = static_cast<std::size_t>(CopyKind::Count);
 		constexpr std::array<Anchor, kCopies> kCopyAnchors{ Anchor::EngineDepthCopy, Anchor::EngineCopy };
-		constexpr const char* kDisplayFillId = "cs.engine.skeleton.display-fill";
 		constexpr std::array<const char*, kCopies> kCopyIds{ "cs.engine.skeleton.depth-copy", "cs.engine.skeleton.main-copy" };
 		constexpr std::array<const char*, kCopies> kCopySteps{ "post-zprepass", "main" };
 		constexpr std::array<const char*, kCopies> kCopyNames{ "the depth copy (kMAIN into kPOST_ZPREPASS_COPY)", "the kMAIN copy (kMAIN into kMAIN Copy)" };
@@ -489,7 +486,6 @@ namespace RenderGraph::Engine::Skeleton
 			bool flushing = false;
 			std::array<GroupState, kGroups> groups;
 			std::array<CopyState, kCopies> copies;
-			RF::DeclaredClient displayFill;             // without Upscaling
 			std::map<Target, std::string> noClearPass;  // the reason, by view
 			std::uint64_t shadowMapsFrame = 0;          // the last frame whose Main::RenderShadowMaps returned
 		};
@@ -1550,22 +1546,6 @@ namespace RenderGraph::Engine::Skeleton
 				});
 		}
 
-		/**
-		* @brief Without Upscaling: kMAIN and the main depth copied into the display pair, which everything after the upscale reads. Upscaling's
-		* display client fills the pair itself, since the upscaler may write it.
-		*/
-		RF::DeclaredClient DeclareDisplayFill()
-		{
-			return RF::DeclareClient<RF::Vars::Extent2D>(
-				kDisplayFillId, RF::DependsOn(RF::Vars::DisplaySize()),
-				[](const RF::Inputs& a_in) -> std::optional<RF::Vars::Extent2D> { return a_in.Get(RF::Vars::DisplaySize()); },
-				[](const RF::Vars::Extent2D&, FrameAnchors::ClientDesc& a_client) {
-					Targets::DisplayFill::Add(a_client, kDisplayFillId, 0, true);
-					a_client.commit = [](const FrameAnchors::Point&) { Targets::DisplayFill::Commit(); };
-					return true;
-				});
-		}
-
 		/** @brief a_engineSite: from a patched engine call. False when the caller calls the context. */
 		bool TakeColour(ID3D11RenderTargetView* a_view, const FLOAT a_colour[4], bool a_engineSite)
 		{
@@ -1711,8 +1691,6 @@ namespace RenderGraph::Engine::Skeleton
 			}
 			copy.uiClient = DeclareCopy(kind, CopyAt::Ui);
 		}
-		if (!globals::features::upscaling.loaded)
-			state.displayFill = DeclareDisplayFill();
 		state.setUp = true;
 		RenderGraphRuntime::Get().SetEpochHooks({ .starting = &EpochStarting, .commit = &EpochCommit });
 		logger::info("[ORG] engine skeleton: on; the engine's clears and its main depth copy are declared and register with the first revision");

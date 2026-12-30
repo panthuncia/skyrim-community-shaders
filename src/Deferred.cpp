@@ -21,6 +21,7 @@
 #include "DeferredClears.h"
 #include "DeferredComposite.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
+#include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargets.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
@@ -81,6 +82,9 @@ void Deferred::SetupResources()
 {
 	DeferredComposite::Get().Setup();
 	DeferredClears::Get().Setup();
+	// Upscaling's display client fills the display pair itself, since the upscaler may write it.
+	if (!globals::features::upscaling.loaded)
+		RenderGraph::Engine::Targets::DisplayFill::Declare();
 }
 
 void Deferred::PlanTargets()
@@ -138,8 +142,6 @@ void Deferred::PrepassPasses()
 void Deferred::StartDeferred()
 {
 	sceneDepthFinal = false;
-	if (!globals::state->inWorld)
-		return;
 	globals::state->UpdateSharedData(true);
 
 	const auto forward = RenderGraph::Engine::Native::WorldPass::ForwardTargets();
@@ -217,9 +219,6 @@ void Deferred::DeferredPasses()
 
 void Deferred::EndDeferred()
 {
-	if (!deferredPass)
-		return;
-
 	DeferredPasses();  // Perform deferred passes and composite forward buffers
 
 	deferredPass = false;
@@ -484,29 +483,23 @@ void Deferred::Hooks::Main_RenderWorld::thunk(bool)
 
 void Deferred::WorldStart()
 {
-	if (globals::state->inWorld) {
-		// Here is where the first opaque objects start rendering
-		StartDeferred();
-		globals::features::drawcallLimitFix.BeforeOpaquePass();
-	}
+	StartDeferred();
+	globals::features::drawcallLimitFix.BeforeOpaquePass();
 }
 
 void Deferred::WorldOpaqueEnd()
 {
-	if (globals::state->inWorld) {
-		// DCLF draws its objects where the engine would have, before anything that blends onto or tests against them.
-		globals::features::drawcallLimitFix.AfterOpaquePass();
+	// DCLF draws its objects where the engine would have, before anything that blends onto or tests against them.
+	globals::features::drawcallLimitFix.AfterOpaquePass();
 
-		auto& terrainBlending = globals::features::terrainBlending;
-		if (terrainBlending.loaded && (terrainBlending.FrameEnabled() || terrainBlending.useTerrainVT))
-			terrainBlending.RestoreDepthTable();
-	}
+	auto& terrainBlending = globals::features::terrainBlending;
+	if (terrainBlending.loaded && (terrainBlending.FrameEnabled() || terrainBlending.useTerrainVT))
+		terrainBlending.RestoreDepthTable();
 
 	EndDeferred();
 
 	// The main pass's membrane group (AE 106587) follows the blended decals.
-	if (globals::state->inWorld)
-		globals::features::drawcallLimitFix.DrawMembranes();
+	globals::features::drawcallLimitFix.DrawMembranes();
 }
 
 void Deferred::Hooks::Main_RenderFirstPersonView::thunk(bool, bool)
