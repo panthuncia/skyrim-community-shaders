@@ -33,6 +33,7 @@ namespace Testing
 		ID3D11RenderTargetView* g_target = nullptr;
 		ID3D11ShaderResourceView* g_view = nullptr;
 		bool g_made = false;                       // g_view is on a texture made here, not on a file's
+		bool g_unsupported = false;                // the plugins' device lacks the format asked for last
 		std::atomic<std::uint32_t> g_writes{ 0 };  // "every": writes left, one per game update
 
 		/** @brief The device's or the context's method, called as another plugin. */
@@ -139,8 +140,11 @@ namespace Testing
 		}
 
 		/** @brief a_view also makes a plugin's view of the file's texture, from a_firstMip on. */
-		bool Load(const std::string& a_path, bool a_view, UINT a_firstMip)
+		bool Load(std::string a_path, bool a_view, UINT a_firstMip)
 		{
+			// The engine's loader takes a path with other slashes for a missing texture.
+			std::ranges::replace(a_path, '/', '\\');
+			g_unsupported = false;
 			RE::NiPointer<RE::NiTexture> texture;
 			if (RE::BSResourceNiBinaryStream(a_path).good())
 				RE::BSShaderManager::GetTexture(a_path.c_str(), true, texture, false);
@@ -219,6 +223,10 @@ namespace Testing
 		{
 			if (!RenderGraph::Engine::Native::Active())
 				return true;
+			if (g_unsupported) {
+				logger::info("[TEST] plugin-texture: the plugins' device has no such format, so there is nothing to check");
+				return true;
+			}
 			if (!g_view)
 				return Refuse(a_error, "there is no texture");
 			using DCLF::GpuTextures;
@@ -276,6 +284,12 @@ namespace Testing
 			if (digits.size() != 6 || digits.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
 				return Refuse(a_error, "'{}' is not <rrggbb>[,<kind>], again=<rrggbb>, every=<n>, no-memory=<n>, file=<path>, view=<path>[,<first mip>] or check[=streamed|whole]", a_arg);
 			AddTask([again, variant, rgb = static_cast<std::uint32_t>(std::strtoul(digits.c_str(), nullptr, 16))] {
+				UINT support = 0;
+				g_unsupported = !again && variant && (FAILED(Call(Device(), Tripwire::Kind::Device, "CheckFormatSupport", &ID3D11Device::CheckFormatSupport, variant->format, &support)) || !(support & D3D11_FORMAT_SUPPORT_TEXTURE2D));
+				if (g_unsupported) {
+					logger::info("[TEST] plugin-texture: the plugins' device has no {}", variant->name);
+					return;
+				}
 				if (again ? !g_view : !(variant ? Make(*variant) : (g_made && g_view && !g_variant) || Make())) {
 					logger::error("[TEST] plugin-texture: there is no texture");
 					return;
