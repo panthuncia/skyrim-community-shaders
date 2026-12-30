@@ -17,8 +17,6 @@
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
 #include "Features/Skylighting.h"
 #include "Features/Skylighting/SkylightingPasses.h"
-#include "Features/TerrainBlending.h"
-#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Features/TerrainShadows.h"
 #include "Features/TerrainShadows/TerrainShadowsPasses.h"
 #include "Features/ViewAtmosphere/ViewAtmosphereReflection.h"
@@ -34,6 +32,7 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
+#include "SceneDepth.h"
 #include "State.h"
 #include "Utils/Game.h"
 
@@ -260,8 +259,7 @@ void ViewAtmosphereVolume::Setup(const AtlasDeclaration& a_atlas)
 
 RenderGraph::Frame::Dependencies ViewAtmosphereVolume::Dependencies() const
 {
-	return RenderGraph::Frame::DependsOn(impl->observed.Var(), globals::features::ibl.settings.EnableIBL, globals::features::terrainBlending.settings.Enabled,
-		TerrainBlendingPasses::PagesVar());
+	return SceneDepth::PrepassDependencies(RenderGraph::Frame::DependsOn(impl->observed.Var(), globals::features::ibl.settings.EnableIBL));
 }
 
 ViewAtmosphereVolume::Inputs ViewAtmosphereVolume::KeyAt(const RenderGraph::Frame::Inputs& a_in) const
@@ -283,9 +281,7 @@ ViewAtmosphereVolume::Inputs ViewAtmosphereVolume::KeyAt(const RenderGraph::Fram
 	inputs.ibl = ibl.loaded && a_in.Get(ibl.settings.EnableIBL) != 0;
 	inputs.probes = globals::features::skylighting.loaded;
 	inputs.environment = globals::features::dynamicCubemaps.loaded;
-	inputs.depth = ScreenSpaceShadowsDetail::DepthFor(a_in);
-	if (!inputs.depth)
-		Impl::Fatal("the z-prepass copy has no slot");
+	inputs.depth = SceneDepth::PrepassBind(a_in);
 	return inputs;
 }
 
@@ -341,7 +337,7 @@ void ViewAtmosphereVolume::AddPasses(const Inputs& a_inputs, RenderGraph::Anchor
 	const auto integrateProgram = impl->integrate.Get();
 	a_builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "farthest-depth",
 		.program = impl->pyramidBase.Get(),
-		.bindings = { a_inputs.depth.resource ? Bind::Srv(a_inputs.depth.resource) : Bind::Published(a_inputs.depth.published), Bind::Uav(pyramid, 0),
+		.bindings = { a_inputs.depth, Bind::Uav(pyramid, 0),
 			Bind::Latch(static_cast<std::uint32_t>(offsetof(LatchData, pyramidBase))) },
 		.gate = kPyramidBase });
 	std::vector<Bind> mips{ Bind::Srv(pyramid, 0) };

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Features/ScreenSpaceShadows/PrepassDepth.h"
 #include "Features/ViewAtmosphere.h"
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/FrameAnchors.h"
 
@@ -22,11 +22,6 @@ namespace RenderGraph
 	class RunGate;
 }
 
-namespace RenderGraph::AnchorPasses
-{
-	class Builder;
-}
-
 /**
  * @brief The shared atmosphere and fog volume, whose passes ViewAtmospherePasses' medium client adds while it is on. Per grid, the inject
  * pass writes the source volume from the history, then the integrate pass writes the medium. A pyramid of the farthest depth comes first,
@@ -42,7 +37,7 @@ public:
 	{
 		FrameAnchors::Texture shadowMap;
 		FrameAnchors::Texture engineShadows;
-		ScreenSpaceShadowsDetail::DepthSource depth;  // the farthest-depth pyramid's source
+		RenderGraph::AnchorPasses::Bind depth;  // the farthest-depth pyramid's source
 		std::string terrain;        // Terrain Shadows' heights, by published id
 		std::string cloudLayer;     // Cloud Shadows' cubemap of all clouds, by published id
 		bool clouds = false;        // Physical Sky's cloud shadow volume and mean
