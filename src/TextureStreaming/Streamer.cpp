@@ -67,41 +67,8 @@ namespace TextureStreaming
 		// After a change of worldspace, what is not wanted goes at once for about 8 s. It only decides how early unwanted detail goes.
 		constexpr std::uint32_t kWorldChangeTicks = 32;
 
-		std::uint32_t SwitchNumber(std::string_view a_name, std::uint32_t a_default)
-		{
-			const auto text = ::Switches::Value(a_name);
-			std::uint32_t value = a_default;
-			if (!text.empty())
-				std::from_chars(text.data(), text.data() + text.size(), value);
-			return value;
-		}
-
-		// A switch that is set wins over the menu's value.
-		Settings WithSwitches(Settings a_settings)
-		{
-			const auto flag = [](std::string_view a_name, bool a_value) {
-				const auto text = ::Switches::Value(a_name);
-				return text.empty() ? a_value : text != "0";
-			};
-			a_settings.distance = flag("CS_DCLF_TEX_DISTANCE", a_settings.distance);
-			a_settings.feedback = flag("CS_DCLF_TEX_FEEDBACK", a_settings.feedback);
-			if (const auto text = ::Switches::Value("CS_DCLF_TEX_STREAM_DISTANCE_SCALE"); !text.empty())
-				std::from_chars(text.data(), text.data() + text.size(), a_settings.distanceScale);
-			a_settings.baseSize = SwitchNumber("CS_DCLF_TEX_STREAM_BASE", a_settings.baseSize);
-			a_settings.rateMB = SwitchNumber("CS_DCLF_TEX_STREAM_RATE_MB", a_settings.rateMB);
-			a_settings.budgetMB = SwitchNumber("CS_DCLF_TEX_STREAM_BUDGET_MB", a_settings.budgetMB);
-			if (const auto text = ::Switches::Value("CS_DCLF_TEX_STREAM_VISIBLE_OFFSET"); !text.empty())
-				std::from_chars(text.data(), text.data() + text.size(), a_settings.visibleOffset);
-			a_settings.visibleOffset = std::clamp(a_settings.visibleOffset, 0.0f, Policy::kMaxVisibleOffset);
-			return a_settings;
-		}
-
 		std::mutex g_settingsMutex;
-		Settings& CurrentSettings()
-		{
-			static Settings settings = WithSwitches({});
-			return settings;
-		}
+		Settings g_settings;
 
 		// The base window's largest side.
 		std::uint32_t BaseSize()
@@ -196,7 +163,6 @@ namespace TextureStreaming
 
 		UpgradeQueue g_upgradeQueue{ kMaxUpgradesInFlight };
 
-		std::atomic<int> g_forceTop{ -1 };
 		std::atomic<bool> g_ticking{ false };
 		std::atomic<bool> g_noRoom{ false };  // the last build could not make its window
 
@@ -1129,11 +1095,10 @@ namespace TextureStreaming
 			const auto hasWindow = [](const Texture& a_texture) {
 				return a_texture.residentTop.load(std::memory_order_acquire) != Policy::kNoWindow && !a_texture.GaveUp();
 			};
-			const int force = g_forceTop.load(std::memory_order_relaxed);
 			std::uint64_t allowance = std::numeric_limits<std::uint64_t>::max();
 			const bool bounded = MeasureAllowance(a_controller, allowance);
 			auto& pullback = a_controller.pullback;
-			if (force >= 0 || !bounded) {
+			if (!bounded) {
 				pullback = {};
 			} else {
 				Policy::StepPullback(pullback, allowance, GetSettings().visibleOffset, [&](float a_distance, float a_visible) {
@@ -1190,9 +1155,7 @@ namespace TextureStreaming
 					continue;
 				}
 				const auto resident = t.residentTop.load(std::memory_order_acquire);
-				std::uint32_t wanted = WantedTop(t, pullback.distance, pullback.visible);
-				if (force >= 0 && !t.pinned.load(std::memory_order_relaxed))
-					wanted = LimitTop(t, static_cast<std::uint32_t>(force));
+				const std::uint32_t wanted = WantedTop(t, pullback.distance, pullback.visible);
 				t.wantedTop.store(wanted, std::memory_order_relaxed);
 				wantedBytes += t.bytesFrom[wanted];
 				// A pinned texture's upgrade loads whatever the allowance says, like a visible one's, or its holder would wait forever.
@@ -1221,8 +1184,6 @@ namespace TextureStreaming
 					t.pendingTicks = 0;
 				}
 				auto action = Policy::Decide(resident, wanted, t.pace);
-				if (force >= 0 && wanted != resident)
-					action = wanted < resident ? Policy::Action::Upgrade : Policy::Action::Downgrade;
 				if (releaseAtOnce && wanted > resident)
 					action = Policy::Action::Downgrade;
 				if (action == Policy::Action::Upgrade)
@@ -1301,7 +1262,7 @@ namespace TextureStreaming
 					break;
 				if (noRoom && chosen.size() == kUpgradesWithoutRoom)
 					break;
-				if ((!candidate.visible || force >= 0) && (candidate.bytes > allowance || committed > allowance - candidate.bytes))
+				if (!candidate.visible && (candidate.bytes > allowance || committed > allowance - candidate.bytes))
 					continue;
 				uploadLeft -= std::min(uploadLeft, candidate.bytes);
 				committed += candidate.bytes;
@@ -1407,15 +1368,15 @@ namespace TextureStreaming
 
 	void SetSettings(const Settings& a_settings)
 	{
-		const auto settings = WithSwitches(a_settings);
 		std::scoped_lock lock(g_settingsMutex);
-		CurrentSettings() = settings;
+		g_settings = a_settings;
+		g_settings.visibleOffset = std::clamp(g_settings.visibleOffset, 0.0f, Policy::kMaxVisibleOffset);
 	}
 
 	Settings GetSettings()
 	{
 		std::scoped_lock lock(g_settingsMutex);
-		return CurrentSettings();
+		return g_settings;
 	}
 
 	RE::BSGraphics::Texture* LoadShell(ID3D11Device* a_device, RE::NiBinaryStream* a_stream, void* a_header, const std::string& a_name, bool a_plain)
@@ -1583,7 +1544,12 @@ namespace TextureStreaming
 		// For tests: a slow disk.
 		void TestDelay()
 		{
-			static const std::uint32_t delay = SwitchNumber("CS_DCLF_TEX_STREAM_DELAY_MS", 0);
+			static const std::uint32_t delay = [] {
+				const auto text = ::Switches::Value("CS_DCLF_TEX_STREAM_DELAY_MS");
+				std::uint32_t value = 0;
+				std::from_chars(text.data(), text.data() + text.size(), value);
+				return value;
+			}();
 			if (delay)
 				std::this_thread::sleep_for(std::chrono::milliseconds(delay));
 		}
@@ -1692,8 +1658,6 @@ namespace TextureStreaming
 		g_dumps.push_back({ std::move(a_path), std::move(a_done), a_report });
 		return true;
 	}
-
-	void ForceTop(int a_top) { g_forceTop.store(a_top, std::memory_order_relaxed); }
 
 	std::uint64_t BaseWindowsBuilt() { return g_baseBuilds.load(std::memory_order_relaxed); }
 

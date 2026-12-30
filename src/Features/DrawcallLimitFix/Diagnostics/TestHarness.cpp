@@ -68,8 +68,8 @@ namespace DCLF
 			TextureStreaming::SetSettings(settings);
 		}
 
-		// Texture streaming commands. tex-stats, tex-force=<top or -1>, tex-distance and tex-feedback=<0|1>, tex-budget=<MiB, 0 for driver>,
-		// tex-offset=<mips> and tex-dump=<name> to texture-<name>.tsv.
+		// Texture streaming commands. tex-stats, tex-budget=<MiB, 0 for none>, tex-offset=<mips> and tex-dump=<name> to
+		// texture-<name>.tsv.
 		bool RunTextureStreamingCommand(const std::string& a_command)
 		{
 			if (a_command == "dclf:tex-stats") {
@@ -88,10 +88,6 @@ namespace DCLF
 				logger::info("[TextureStreaming] render graph windows: {} made, {} of them installed by a lane, the others in {} frames", stats.graphWindows, stats.graphWindowsOnLane, stats.graphInstallFrames);
 				return true;
 			}
-			if (const auto* top = ArgumentOf(a_command, "dclf:tex-force=")) {
-				TextureStreaming::ForceTop(std::atoi(top));
-				return true;
-			}
 			if (a_command == "dclf:tex-dump" || a_command.starts_with("dclf:tex-dump=")) {
 				const auto name = a_command.size() > 14 ? a_command.substr(14) : std::string("dump");
 				if (const auto directory = SKSE::log::log_directory())
@@ -105,11 +101,6 @@ namespace DCLF
 			}
 			if (const auto* megabytes = ArgumentOf(a_command, "dclf:tex-budget=")) {
 				EditStreaming([&](auto& a_settings) { a_settings.budgetMB = static_cast<std::uint32_t>(std::atoi(megabytes)); });
-				return true;
-			}
-			const bool distance = a_command.starts_with("dclf:tex-distance=");
-			if (distance || a_command.starts_with("dclf:tex-feedback=")) {
-				EditStreaming([&](auto& a_settings) { (distance ? a_settings.distance : a_settings.feedback) = a_command.back() != '0'; });
 				return true;
 			}
 			return false;

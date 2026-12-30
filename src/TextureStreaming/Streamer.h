@@ -25,7 +25,6 @@ namespace TextureStreaming
 	/** @brief Whether new loads become shells, which needs a renderer to schedule their windows. */
 	bool Active();
 
-	/** @brief A CS_DCLF_TEX_* switch that is set wins over its value here. */
 	struct Settings
 	{
 		bool distance = true;          // estimates from distance
@@ -40,7 +39,7 @@ namespace TextureStreaming
 	/** @brief Applies from the worker's next tick. Any thread. */
 	void SetSettings(const Settings& a_settings);
 
-	/** @brief With the switches applied. Any thread. */
+	/** @brief Any thread. */
 	Settings GetSettings();
 
 	/** @brief The DDS loader's hook asks for a file as a shell. Null leaves it to the engine. a_plain: none of the loader's extra arguments. Loader threads. */
@@ -191,9 +190,6 @@ namespace TextureStreaming
 	 * @param a_report A literal: the memory report (Report.h) goes to the log too, as written for this. Or null.
 	 */
 	bool RequestDump(std::filesystem::path a_path, std::function<void(std::size_t a_textures)> a_done = {}, const char* a_report = nullptr);
-
-	/** @brief For tests: every window at this top, or negative for the policy's choice. */
-	void ForceTop(int a_top);
 
 	struct Stats
 	{
