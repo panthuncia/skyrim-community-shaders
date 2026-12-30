@@ -451,9 +451,7 @@ void GrassCollision::Capture(Snapshot::Builder& a_builder)
 		PrunePublished(loaded);
 	}
 	// A record without bodies was published before Grass Collision was on, so it waits for the actor's next publish.
-	using SceneRenderer::WriterPublish::ActorReader;
 	using SceneRenderer::WriterPublish::ActorRecord;
-	using SceneRenderer::WriterPublish::ReaderCheck;
 	struct Candidate
 	{
 		const ActorRecord* record;  // the snapshot being built holds it
@@ -462,7 +460,6 @@ void GrassCollision::Capture(Snapshot::Builder& a_builder)
 	eastl::vector<Candidate> actorCandidates{};
 	if (const auto* records = SceneRenderer::WriterPublish::ReadActors(a_builder.Built().sim.get()))
 		records->ForEach([&](const void*, const ActorRecord& a_record) {
-			SceneRenderer::WriterPublish::NoteReader(ActorReader::GrassBodies, a_record.hasBodies ? ReaderCheck::FromRecord : ReaderCheck::NoRecord);
 			if (!a_record.hasBodies)
 				return;
 			RE::NiPoint3 position = a_record.vitals.position;

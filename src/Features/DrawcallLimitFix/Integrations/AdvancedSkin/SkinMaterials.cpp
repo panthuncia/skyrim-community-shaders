@@ -450,7 +450,6 @@ namespace DCLF::Integrations::AdvancedSkin
 			// An actor's slot is keyed and resolved from its surface record. A slot keyed now has none until its actor's next publish.
 			const auto step = Simulation::Publication::Newest();
 			const auto* records = WriterPublish::ReadActors(step.get());
-			std::uint64_t fromRecord = 0, noRecord = 0;
 			for (const auto o : state.members) {
 				auto& slot = state.slots[o];
 				auto* mesh = o < geometry.size() ? geometry[o] : nullptr;
@@ -459,7 +458,6 @@ namespace DCLF::Integrations::AdvancedSkin
 				if (records && mesh && active) {
 					const auto* published = records->Find(mesh);
 					recorded = published ? static_cast<const Skin::SurfaceInputs*>(published->surface.get()) : nullptr;
-					++(recorded ? fromRecord : noRecord);
 				}
 				const auto key = recorded ? KeyOf(mesh, *recorded) : KeyOf(mesh, active);
 				const bool refresh = state.captures - slot.resolvedAt >= kSkinRefreshCaptures;
@@ -484,8 +482,6 @@ namespace DCLF::Integrations::AdvancedSkin
 				std::memcpy(value, &row, sizeof(row));
 				a_capture.Put(o, value, row ? state.table[row].owners : nullptr);
 			}
-			WriterPublish::NoteReader(WriterPublish::ActorReader::SkinSurfaces, WriterPublish::ReaderCheck::FromRecord, fromRecord);
-			WriterPublish::NoteReader(WriterPublish::ActorReader::SkinSurfaces, WriterPublish::ReaderCheck::NoRecord, noRecord);
 			EvictMaterialViews(state);
 		}
 

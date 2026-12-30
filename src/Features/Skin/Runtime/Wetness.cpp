@@ -88,8 +88,6 @@ void Skin::CaptureWetness(Snapshot::Builder& a_builder)
 	if (readNpcs)
 		wetnessNpcCapture = capture;
 
-	using SceneRenderer::WriterPublish::ActorReader;
-	using SceneRenderer::WriterPublish::ReaderCheck;
 	const auto* records = SceneRenderer::WriterPublish::ReadActors(a_builder.Built().sim.get());
 
 	WetnessBlock block;
@@ -164,7 +162,6 @@ void Skin::CaptureWetness(Snapshot::Builder& a_builder)
 	if (records) {
 		const RE::TESObjectREFR* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
 		if (const auto* record = records->Record(player)) {
-			SceneRenderer::WriterPublish::NoteReader(ActorReader::Wetness, ReaderCheck::FromRecord);
 			auto vitals = record->vitals;
 			// The player's position is the main thread's own state (its movement runs after its 3D update).
 			vitals.position = player->GetPosition();
@@ -179,7 +176,6 @@ void Skin::CaptureWetness(Snapshot::Builder& a_builder)
 			records->ForEach([&](const void* a_actor, const SceneRenderer::WriterPublish::ActorRecord& a_record) {
 				if (a_record.formID == kPlayer)
 					return;
-				SceneRenderer::WriterPublish::NoteReader(ActorReader::Wetness, ReaderCheck::FromRecord);
 				apply(static_cast<const RE::TESObjectREFR*>(a_actor), a_record.formID, a_record.vitals);
 			});
 		wetnessNpcEntries.assign(block.actors.begin() + static_cast<std::ptrdiff_t>(first), block.actors.end());

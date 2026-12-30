@@ -165,25 +165,6 @@ namespace SceneRenderer::WriterPublish
 	using SurfaceFn = std::shared_ptr<const void> (*)(RE::BSGeometry& a_geometry, const std::shared_ptr<const void>& a_previous);
 	void SetSurfaceSampler(SurfaceFn a_sample);
 
-	/** @brief The actor readers outside FrameValues, for their counters. */
-	enum class ActorReader : std::uint8_t
-	{
-		GrassBodies,
-		Wetness,
-		SkinSurfaces,  // Advanced Skin's resolve inputs
-		SkinOwners,    // Advanced Skin's owner revalidation
-		kCount
-	};
-
-	enum class ReaderCheck : std::uint8_t
-	{
-		NoRecord,
-		FromRecord,
-		kCount
-	};
-
-	/** @brief Any thread. */
-	void NoteReader(ActorReader a_reader, ReaderCheck a_check, std::uint64_t a_count = 1);
 	const ActorTable* ReadActors(const Simulation::Publication::Step* a_step);
 
 	/** @brief In a write hook, with a_geometry in the world. The palette from the bones as they are now. False, with a_out empty, when one is missing. */

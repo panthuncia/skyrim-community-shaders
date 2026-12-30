@@ -99,12 +99,6 @@ namespace SceneRenderer::WriterPublish
 				return it != shard.actors.end() ? it->second : nullptr;
 			}
 
-			constexpr std::size_t kReaders = static_cast<std::size_t>(ActorReader::kCount);
-			constexpr std::size_t kChecks = static_cast<std::size_t>(ReaderCheck::kCount);
-			constexpr std::array<const char*, kReaders> kReaderNames{ "grass-bodies", "wetness", "skin-surfaces", "skin-owners" };
-			constexpr std::array<const char*, kChecks> kCheckNames{ "no record", "from records" };
-			std::array<std::array<std::atomic<std::uint64_t>, kChecks>, kReaders> readerCounts{};
-
 			// Inside one of the actor family's own writers, whose root updates publish at the writer's end.
 			thread_local std::uint32_t t_inWriter = 0;
 			/** @brief Runs the engine's writer inside t_inWriter. A plugin may catch a fault of the engine's above it. */
@@ -643,16 +637,6 @@ namespace SceneRenderer::WriterPublish
 				ScenePublish::PublishPhysicsSkins();
 			}
 
-			std::string Stats()
-			{
-				std::string out;
-				for (std::size_t r = 0; r < kReaders; ++r)
-					for (std::size_t k = 0; k < kChecks; ++k)
-						if (const auto n = readerCounts[r][k].load(std::memory_order_relaxed))
-							out += fmt::format("{}{} {} {}", out.empty() ? "" : ", ", kReaderNames[r], kCheckNames[k], n);
-				return out.empty() ? "no reads outside the frame values" : out;
-			}
-
 			// Actors whose body ran inside the tail writer's span on this thread. They publish at its end (Lane::SetAfterWriter), so the main thread's
 			// read window does not wait for them.
 			thread_local std::vector<RE::NiPointer<RE::TESObjectREFR>> t_afterWriter;
@@ -1074,7 +1058,7 @@ namespace SceneRenderer::WriterPublish
 
 	void InstallActors()
 	{
-		Simulation::Publication::RegisterFamily(ActorTable::kFamily, { .take = &Actors::Take, .beforeSeal = &Actors::BeforeSeal, .stats = &Actors::Stats });
+		Simulation::Publication::RegisterFamily(ActorTable::kFamily, { .take = &Actors::Take, .beforeSeal = &Actors::BeforeSeal });
 		stl::detour_thunk<Actors::ActorBody>(REL::RelocationID(40367, 41381));
 		Simulation::Lane::SetAfterWriter(&Actors::PublishAfterWriter);
 		Simulation::Publication::SetBeforeCapture(&Actors::PublishPhysicsActors);
@@ -1137,12 +1121,6 @@ namespace SceneRenderer::WriterPublish
 	void SetBodiesSampler(BodiesFn a_sample) { Actors::g_bodies.store(a_sample, std::memory_order_release); }
 
 	void SetSurfaceSampler(SurfaceFn a_sample) { Actors::g_surface.store(a_sample, std::memory_order_release); }
-
-	void NoteReader(ActorReader a_reader, ReaderCheck a_check, std::uint64_t a_count)
-	{
-		if (a_count)
-			Actors::readerCounts[static_cast<std::size_t>(a_reader)][static_cast<std::size_t>(a_check)].fetch_add(a_count, std::memory_order_relaxed);
-	}
 
 	void InstallObjects()
 	{
