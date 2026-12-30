@@ -79,7 +79,6 @@ namespace SwitchRegistry
 		{ .name = "CS_DCLF_RAY_SCENE_TEST_SHIFT_ANCHOR", .kind = Kind::Test, .description = "1: the ray scene's instances are placed one anchor cell off, so its agreement check must fail" },
 		{ .name = "CS_DCLF_RAY_SCENE_TEST_SKIP_ALPHA", .kind = Kind::Test, .description = "1: rays take the ray scene's cutouts as solid, so its agreement check must fail" },
 		{ .name = "CS_DCLF_RAY_SCENE_TEST_SKIP_FADES", .kind = Kind::Test, .description = "1: objects that faded out stay in the ray scene, so its agreement check must fail where there are some" },
-		{ .name = "CS_DCLF_RAY_SCENE_TEST_SMOKE_FLIP", .kind = Kind::Test, .description = "1: the ray scene's smoke check gets its empty instance in the wrong place, so it must fail" },
 		{ .name = "CS_DCLF_RAY_SCENE_TEST_SOLID_SURFACES", .kind = Kind::Test, .description = "1: every ray finds blended surfaces, effects, water and the like, so the ray scene's checks must fail" },
 		{ .name = "CS_DCLF_RAY_SCENE_VERIFY", .kind = Kind::Diagnostic, .description = "1: with CS_DCLF_RAY_SCENE, make the ray scene's checks and test commands" },
 		{ .name = "CS_DCLF_RELEASE_GUARD", .kind = Kind::Diagnostic, .description = "1: the engine objects' last releases on DCLF's threads (the scene lane, the pool) counted and named by class (NiRefObject::DeleteThis patched)" },

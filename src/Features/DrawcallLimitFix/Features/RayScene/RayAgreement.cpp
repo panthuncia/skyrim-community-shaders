@@ -501,7 +501,7 @@ namespace DCLF::Features::RayScene
 		const auto kind = std::ranges::find(AgreementCheck::kKindNames, name);
 		AgreementCheck::Ask made{ .kind = static_cast<Kind>(kind - AgreementCheck::kKindNames.begin()) };
 		if (kind == AgreementCheck::kKindNames.end()) {
-			a_error = fmt::format("'{}' is not a ray scene check: smoke, static[:<least match %>], movers[:<least match %>], walk[:<least match %>], skins[:<least match %>[:<frames>]], sway[:<least match %>[:<frames>]], land[:<least match %>], poses[:<most posed for nothing %>[:<frames>]], tree-lod[:<least match %>], budget[:<least near match %>], blended, effects, water, shadow-only, first-person or grass[:<least share of the picture in %>]", a_arg);
+			a_error = fmt::format("'{}' is not a ray scene check: static[:<least match %>], movers[:<least match %>], walk[:<least match %>], skins[:<least match %>[:<frames>]], sway[:<least match %>[:<frames>]], land[:<least match %>], poses[:<most posed for nothing %>[:<frames>]], tree-lod[:<least match %>], budget[:<least near match %>], blended, effects, water, shadow-only, first-person or grass[:<least share of the picture in %>]", a_arg);
 			return false;
 		}
 		if (colon != std::string::npos) {

@@ -1,14 +1,12 @@
-# The ray scene's checks on the device (CS_DCLF_RAY_SCENE=1, CS_DCLF_RAY_SCENE_VERIFY=1): the smoke check builds a small
-# acceleration structure and traces it, the census counts the scene's triangles, and the pass and memory lists are written with the
+# The ray scene's checks on the device (CS_DCLF_RAY_SCENE=1, CS_DCLF_RAY_SCENE_VERIFY=1): rays through the save's
+# picture find what the raster drew, the census counts the scene's triangles, and the pass and memory lists are written with the
 # feature on, to compare with a run without this config's. The GPU memory ledger checks every submission. Read the "[RayScene]" lines.
 # Compose it: native-vulkan+ray-scene, native-d3d12+ray-scene.
 extends = ["base"]
 steps = """
 world-ready+60  profiler on
-+1              call rayscene.verify=smoke
++1              call rayscene.verify=static:80
 +1              [wait=rayscene] call rayscene.census
-# A second smoke check, on graphs that have run before.
-+1              [wait=rayscene] call rayscene.verify=smoke
 +120            [wait=rayscene] profiler dump
 +1              holders-json
 +1              vram-json
@@ -27,5 +25,5 @@ ORG_GPU_LEDGER = "2"
 [expect]
 reach = "world-ready"
 shots = ["start"]
-log = ["[RayScene] VERIFY PASS smoke", "[RayScene] census:", "[TEST] profiler pass 'DrawcallLimitFix::Z-prepass / cs.dclf.ray-scene.smoke-trace"]
+log = ["[RayScene] VERIFY PASS static", "[RayScene] census:", "[TEST] profiler pass 'DrawcallLimitFix::Z-prepass / cs.dclf.ray-scene.top"]
 no_log = ["[RayScene] VERIFY FAIL", "[GPULEDGER] ending the process"]
