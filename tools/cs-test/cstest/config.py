@@ -61,7 +61,7 @@ GRAPH_FRAMES_FIELDS = ("min",)
 # SkyrimPrefs.ini and game_ini into its Skyrim.ini (harness part, not the contract).
 # first: a session before the run's own, in the same slot, for what a game finds of the one before it. It has first.env on top and
 # first.steps, and ends by itself or killed once its log holds first.kill_at_log. The run's checks are the second game's.
-RAW_TABLES = ("env", "dclf_ini", "saved_settings", "prefs_ini", "game_ini", "first")
+RAW_TABLES = ("env", "saved_settings", "prefs_ini", "game_ini", "first")
 FIRST = {"env": dict, "steps": list, "kill_at_log": str, "timeout_s": int}
 
 
@@ -376,7 +376,6 @@ def flatten(merged, switches, name):
         "features_disabled": sorted(name for name, on in features.items() if not on),
         # These load even when the saved "Disable at Boot" settings disable them.
         "features_enabled": sorted(name for name, on in features.items() if on),
-        "dclf_ini": switches.env(merged.get("dclf_ini", {}), "dclf_ini"),
         # save = "none": no save; the steps start the game themselves (a console coc at main-menu).
         "game": {"save": "" if game.get("save") == "none" else game.get("save", "autoload"), "cell": game.get("cell", "")},
         "timeouts": {**DEFAULT_TIMEOUTS, **merged.get("timeouts", {})},

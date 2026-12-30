@@ -80,7 +80,6 @@ The harness writes this file. All keys are present; empty means none.
     "env": { "CS_ORG_NATIVE_BACKEND": "vulkan", "CS_DCLF_CULL": "frustum", "DXVK_DEBUG": "hang" },
     "features_disabled": ["Upscaling"],
     "features_enabled": [],
-    "dclf_ini": {},
     "game": { "save": "autoload", "cell": "" },
     "timeouts": { "launch": 60, "compile": 600, "load": 120, "step_wait": 60 },
     "steps": [
@@ -93,7 +92,6 @@ The harness writes this file. All keys are present; empty means none.
 
 - **`env`** is applied before anything reads a switch, right after `CommunityShaders.env`. A variable already in the real environment wins, and that is logged. Every name is checked against the game's switch registry. An unknown name sets the outcome `config-error`.
 - **`features_disabled`** joins `CS_DISABLE_FEATURES`. **`features_enabled`** joins `CS_ENABLE_FEATURES`: those features load at boot for this run even when the saved "Disable at Boot" settings disable them, and the settings are not changed. Either list turns the startup precompile off when a named feature has shader defines (its cache is cold); shaders then compile on demand.
-- **`dclf_ini`** values are served by `Switches::SetFileValue` as though they were in `CommunityShaders-DCLF.ini`.
 - **`steps[].wait`** (optional) holds the step until a condition is true: `"settled"`, `"shaders"`, `"reload"`, `"signal:<n>"`. **`steps[].wait_s`** overrides `timeouts.step_wait`. A wait that times out fails the run.
 - **`steps[].await = "adopted"`** (optional) holds the step until the frame revision that holds the previous step's writes is adopted. Two Presents after the previous step ran, the game reads the change serial of the newest frame variables a Begin took (`Revision::Mark().takenVariables`). The step runs once the last adopted revision carried variables at least that new. `frames` counts first, and `wait` after it. A timeout (`wait_s`, else `timeouts.step_wait`) fails the run. The log line is `[TEST] step N: await 'adopted' held at frame F: variables V adopted by revision R`. A build-only change (`org:rebuild`) changes no variable, so it holds at once: use `wait = "settled"` there.
 - **`game.save`**, when it names a save, is loaded from the main menu once the shaders are ready; a missing file fails the run ("save '<name>' not found"). **`game.cell`** is a coc once that save's world is ready. Both count as step boundaries, so a step at `world-ready` waits for the world after them. Load milestones count only after `main-menu`: the startup loading screen is not a load. `pipelines-ready` comes once DCLF's startup pipeline step has built its keys and the pipeline cache saved them. The step runs behind the main menu, and the first load holds its world until it ends, so on a cold AMD driver `pipelines-ready` can come during that load. `boot` exits there, so a warm-up warms the pipeline cache too.

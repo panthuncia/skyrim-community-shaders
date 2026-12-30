@@ -124,36 +124,24 @@ namespace Testing
 		std::vector<std::string> errors;
 
 		std::size_t applied = 0;
-		// a_set gives false for a name the environment has set already. a_in and a_note say in the log where the switch was written.
-		const auto applyTable = [&](const char* a_key, const char* a_in, const char* a_note, const auto& a_set) {
-			const auto table = a_document.find(a_key);
-			if (table == a_document.end())
-				return;
-			if (!table->is_object()) {
-				errors.push_back(fmt::format("'{}' is not a table", a_key));
-				return;
-			}
-			for (const auto& [name, value] : table->items()) {
+		const auto env = a_document.value("env", json::object());
+		if (!env.is_object())
+			errors.push_back("'env' is not a table");
+		else
+			for (const auto& [name, value] : env.items()) {
 				if (!SwitchRegistry::Known(name)) {
 					run.unknown.push_back(name);
-					logger::error("[TEST] config: unknown switch {}{}; not applied", name, a_in);
+					logger::error("[TEST] config: unknown switch {}; not applied", name);
 					continue;
 				}
 				const auto text = SwitchText(value);
-				if (!a_set(name, text)) {
+				if (!Switches::SetUnlessInEnvironment(name, text)) {
 					logger::info("[TEST] config: {} is already set by the environment; the config's '{}' is ignored", name, text);
 					continue;
 				}
-				logger::info("[TEST] config: {}={}{}", name, text, a_note);
+				logger::info("[TEST] config: {}={}", name, text);
 				++applied;
 			}
-		};
-		applyTable("env", "", "", [](const std::string& a_name, const std::string& a_text) { return Switches::SetUnlessInEnvironment(a_name, a_text); });
-		// Served as though CommunityShaders-DCLF.ini set it.
-		applyTable("dclf_ini", " in dclf_ini", " (dclf_ini)", [](const std::string& a_name, const std::string& a_text) {
-			Switches::SetFileValue(a_name, a_text);
-			return true;
-		});
 
 		// The features turned off and on join CS_DISABLE_FEATURES and CS_ENABLE_FEATURES, which State reads at its first feature check.
 		const auto joinFeatures = [&](const char* a_key, const char* a_switch) {
