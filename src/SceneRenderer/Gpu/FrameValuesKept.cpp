@@ -107,7 +107,7 @@ namespace SceneRenderer
 			auto& kept = it->second;
 			const bool listedAgain = std::exchange(kept.listedAt, writtenJobs) == writtenJobs;
 			// Written again with another slot, layer, root or palette, the entry takes the newest item, which the list holds first.
-			if (!added && (listedAgain || Plan::Key::Of(kept.item) == Plan::Key::Of(item)))
+			if (!added && (listedAgain || kept.item.AsKey() == item.AsKey()))
 				continue;
 			ReleaseItem(kept.item);
 			kept.item = item;

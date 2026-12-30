@@ -405,12 +405,12 @@ namespace SceneRenderer
 			if (a_root && plannedRoots.contains(a_root))
 				placementDependentsTouched.emplace_back(a_root, a_geometry);
 		}
+		/** @brief One of its slots changed or is about to be freed: the next plan compares its keys. */
+		void TouchPlaced(RE::BSGeometry* a_geometry);
 		/** @brief Drops a stale member. */
 		std::optional<PlannedKey> PlannedMoverNow(RE::BSGeometry* a_geometry);
 		bool PlannedRootNow(const RE::NiAVObject* a_root);
 		std::optional<PlannedKey> PlannedDependentNow(const RE::NiAVObject* a_root, const void* a_geometry) const;
-		void AddPlannedSlots(const PlannedKey& a_key, const PlannedOwner& a_owner);
-		void RemovePlannedSlots(const PlannedKey& a_key, const PlannedOwner& a_owner);
 		void DiffPlacementSet(PlacementPlan& a_plan, bool a_reset);
 		void ApplyMotionUpdate(const void* a_node);
 		/** @brief Movers are listed in every plan and sampled every frame. */

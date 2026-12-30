@@ -716,11 +716,9 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::TakeDeltas(PublicationDeltas& a_deltas)
 	{
-		for (auto& held : placementPlansHeld)
-			a_deltas.plans.push_back(std::move(held));
-		placementPlansHeld.clear();
-		if (placementPlanReady)
-			a_deltas.plans.push_back(std::exchange(placementPlanReady, nullptr));
+		for (auto& plan : placementPlansReady)
+			a_deltas.plans.push_back(std::move(plan));
+		placementPlansReady.clear();
 		a_deltas.shading = std::exchange(shadingNamed, {});
 		a_deltas.componentSeeds = std::exchange(componentSeedRequests, {});
 		a_deltas.retiredImports = std::exchange(retiredImports, {});
@@ -898,12 +896,11 @@ namespace SceneRenderer::Scene
 	void Coordinator::DropLeftWorldPlans()
 	{
 		// No publication takes the plans now, and their items hold the world's geometries and roots. The next world's first plan is a reset.
-		for (auto* plan : { &placementPlan, &placementPlanReady })
-			if (*plan)
-				retirement.Open().owners.push_back(std::move(*plan));
-		for (auto& held : placementPlansHeld)
-			retirement.Open().owners.push_back(std::move(held));
-		placementPlansHeld.clear();
+		if (placementPlan)
+			retirement.Open().owners.push_back(std::exchange(placementPlan, nullptr));
+		for (auto& plan : placementPlansReady)
+			retirement.Open().owners.push_back(std::move(plan));
+		placementPlansReady.clear();
 		placementDirty = true;
 	}
 

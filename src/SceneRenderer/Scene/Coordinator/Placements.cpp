@@ -63,20 +63,10 @@ namespace SceneRenderer::Scene
 
 	Coordinator::PlacementPlan::Item Coordinator::PlanItemOf(RE::BSGeometry* a_geometry, Tracked& a_tracked)
 	{
-		const PlannedKey key = PlacedKeyOf(a_geometry, a_tracked);
 		PlacementPlan::Item item;
+		static_cast<PlannedKey&>(item) = PlacedKeyOf(a_geometry, a_tracked);
 		item.geometry = a_tracked.geometry;
 		item.listedRoot = OwnedRoot(a_tracked.entryRoot);
-		item.slot = key.slot;
-		item.layerSlot = key.layerSlot;
-		item.firstPerson = key.firstPerson;
-		item.boneOffset = key.boneOffset;
-		item.boneRows = key.boneRows;
-		item.itemClass = key.itemClass;
-		item.skinPartition = key.skinPartition;
-		item.slotGeneration = key.slotGeneration;
-		item.layerGeneration = key.layerGeneration;
-		item.blockGeneration = key.blockGeneration;
 		return item;
 	}
 
@@ -108,24 +98,27 @@ namespace SceneRenderer::Scene
 		movedKeys.clear();
 	}
 
+	void Coordinator::TouchPlaced(RE::BSGeometry* a_geometry)
+	{
+		if (!a_geometry)
+			return;
+		if (plannedMovers.contains(a_geometry))
+			placementMoversTouched.push_back(a_geometry);
+		if (const auto it = tracked.find(a_geometry); it != tracked.end())
+			TouchPlacedDependent(it->second.listedRoot, a_geometry);
+	}
+
 	void Coordinator::SyncPlacementSet()
 	{
-		// A planned slot's change may change the key of an item naming it. A log this reader cannot continue makes the set anew.
+		// A slot's change may change the key of its planned object. A log this reader cannot continue makes the set anew.
 		auto& log = tables.changeLog;
 		if (!placementCursor.Continues(log, tablesGeneration)) {
 			placementCursor.Restart(tablesGeneration);
 			placementDirty = true;
 		} else if (!placementDirty) {
 			for (const auto& change : placementCursor.Unread(log)) {
-				const auto it = plannedSlots.find(change.slot);
-				if (it == plannedSlots.end())
-					continue;
-				for (const auto& owner : it->second) {
-					if (owner.root)
-						placementDependentsTouched.emplace_back(owner.root, owner.geometry);
-					else
-						placementMoversTouched.push_back(static_cast<RE::BSGeometry*>(const_cast<void*>(owner.geometry)));
-				}
+				if (change.slot < tables.objectGeometry.size())
+					TouchPlaced(tables.objectGeometry[change.slot]);
 			}
 		}
 		placementCursor.Advance(log);
@@ -167,33 +160,6 @@ namespace SceneRenderer::Scene
 		return key;
 	}
 
-	void Coordinator::AddPlannedSlots(const PlannedKey& a_key, const PlannedOwner& a_owner)
-	{
-		for (const std::uint32_t slot : { a_key.slot, a_key.layerSlot }) {
-			if (slot == kNoObjectSlot)
-				continue;
-			auto& owners = plannedSlots[slot];
-			if (std::find_if(owners.begin(), owners.end(), [&](const auto& candidate) { return candidate == a_owner; }) == owners.end())
-				owners.push_back(a_owner);
-		}
-	}
-
-	void Coordinator::RemovePlannedSlots(const PlannedKey& a_key, const PlannedOwner& a_owner)
-	{
-		for (const std::uint32_t slot : { a_key.slot, a_key.layerSlot }) {
-			const auto it = slot != kNoObjectSlot ? plannedSlots.find(slot) : plannedSlots.end();
-			if (it == plannedSlots.end())
-				continue;
-			auto& owners = it->second;
-			if (const auto at = std::find_if(owners.begin(), owners.end(), [&](const auto& candidate) { return candidate == a_owner; }); at != owners.end()) {
-				*at = owners.back();
-				owners.pop_back();
-			}
-			if (owners.empty())
-				plannedSlots.erase(it);
-		}
-	}
-
 	void Coordinator::DiffPlacementSet(PlacementPlan& a_plan, bool a_reset)
 	{
 		if (a_reset) {
@@ -201,7 +167,6 @@ namespace SceneRenderer::Scene
 			a_plan.reset = true;
 			plannedMovers.clear();
 			plannedRoots.clear();
-			plannedSlots.clear();
 			placementMoversTouched.assign(moverSet.begin(), moverSet.end());
 			placementRootsTouched.clear();
 			for (const auto& [root, moving] : movingRoots)
@@ -214,22 +179,16 @@ namespace SceneRenderer::Scene
 		for (auto* geometry : placementMoversTouched) {
 			const auto now = PlannedMoverNow(geometry);
 			const auto planned = plannedMovers.find(geometry);
-			const PlannedOwner owner{ geometry, nullptr };
 			if (!now) {
 				if (planned != plannedMovers.end()) {
 					a_plan.moversLeft.push_back(geometry);
-					RemovePlannedSlots(planned->second, owner);
 					plannedMovers.erase(planned);
 				}
 				continue;
 			}
-			if (planned != plannedMovers.end()) {
-				if (planned->second == *now)
-					continue;
-				RemovePlannedSlots(planned->second, owner);
-			}
+			if (planned != plannedMovers.end() && planned->second == *now)
+				continue;
 			a_plan.movers.push_back(PlanItemOf(geometry, tracked.find(geometry)->second));
-			AddPlannedSlots(*now, owner);
 			plannedMovers.insert_or_assign(geometry, *now);
 		}
 		ankerl::unordered_dense::map<const RE::NiAVObject*, std::size_t> rootAt;
@@ -241,11 +200,8 @@ namespace SceneRenderer::Scene
 		};
 		auto dependentItem = [&](const PlannedKey& a_key) {
 			PlacementPlan::Item item;
+			static_cast<PlannedKey&>(item) = a_key;
 			item.geometry = tracked.find(static_cast<RE::BSGeometry*>(const_cast<void*>(a_key.object)))->second.geometry;
-			item.slot = a_key.slot;
-			item.layerSlot = a_key.layerSlot;
-			item.slotGeneration = a_key.slotGeneration;
-			item.layerGeneration = a_key.layerGeneration;
 			return item;
 		};
 		for (const auto* root : placementRootsTouched) {
@@ -253,8 +209,6 @@ namespace SceneRenderer::Scene
 			const auto planned = plannedRoots.find(root);
 			if (!listed) {
 				if (planned != plannedRoots.end()) {
-					for (const auto& [geometry, key] : planned->second)
-						RemovePlannedSlots(key, { geometry, root });
 					plannedRoots.erase(planned);
 					a_plan.rootsLeft.push_back(root);
 				}
@@ -268,7 +222,6 @@ namespace SceneRenderer::Scene
 				if (const auto key = PlannedDependentNow(root, geometry)) {
 					entry.dependents.push_back(dependentItem(*key));
 					dependents.insert_or_assign(geometry, *key);
-					AddPlannedSlots(*key, { geometry, root });
 				}
 		}
 		for (const auto& [root, geometry] : placementDependentsTouched) {
@@ -278,23 +231,17 @@ namespace SceneRenderer::Scene
 			auto& dependents = planned->second;
 			const auto now = PlannedDependentNow(root, geometry);
 			const auto was = dependents.find(geometry);
-			const PlannedOwner owner{ geometry, root };
 			if (!now) {
 				if (was != dependents.end()) {
-					RemovePlannedSlots(was->second, owner);
 					dependents.erase(was);
 					a_plan.dependentsLeft.emplace_back(root, geometry);
 				}
 				continue;
 			}
-			if (was != dependents.end()) {
-				if (was->second == *now)
-					continue;
-				RemovePlannedSlots(was->second, owner);
-			}
+			if (was != dependents.end() && was->second == *now)
+				continue;
 			rootEntry(root).dependents.push_back(dependentItem(*now));
 			dependents.insert_or_assign(geometry, *now);
-			AddPlannedSlots(*now, owner);
 		}
 		placementMoversTouched.clear();
 		placementRootsTouched.clear();
@@ -354,8 +301,6 @@ namespace SceneRenderer::Scene
 		plan.slots = objectSlots;
 		plan.boneCapacity = boneCapacity;
 		// A plan no publication took yet is kept for the next one. Each plan is a delta, so none may be replaced.
-		if (placementPlanReady)
-			placementPlansHeld.push_back(std::move(placementPlanReady));
-		placementPlanReady = std::move(placementPlan);
+		placementPlansReady.push_back(std::exchange(placementPlan, nullptr));
 	}
 }

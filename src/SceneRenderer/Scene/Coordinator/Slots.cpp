@@ -321,6 +321,8 @@ namespace SceneRenderer::Scene
 		if (IsResidentSlot(a_slot))
 			DropResidentSlot(a_slot, false);
 		ComponentsSlotReleased(a_slot);
+		// A freed slot no longer names its geometry.
+		TouchPlaced(tables.objectGeometry[a_slot]);
 		tables.ResetObject(a_slot);
 		tables.RetireObject(a_slot);
 	}
