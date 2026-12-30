@@ -10,7 +10,6 @@
 #include "TruePBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
-#include "TruePBR/GlintsNoise.h"
 
 namespace DCLF::Integrations::TruePBR
 {
@@ -64,7 +63,7 @@ namespace DCLF::Integrations::TruePBR
 
 		std::string_view GlintsNoiseId()
 		{
-			return globals::features::truePBR.loaded && GlintsNoise::Get().Filled() ? GlintsNoise::kNoiseId : std::string_view{};
+			return globals::features::truePBR.loaded ? ::TruePBR::kGlintsNoiseId : std::string_view{};
 		}
 
 		void Install(Api::InstallContext& a_context)
@@ -78,7 +77,7 @@ namespace DCLF::Integrations::TruePBR
 				.takesPass = &PBRTakesPass,
 				.evaluate = &EvaluatePBR });
 			a_context.RegisterPropertyBits({ .name = "true pbr", .bits = kGlints | kPbrObject | kPbrLandscape, .capture = &CaptureMaterial });
-			a_context.RegisterFrameTexture({ .name = "true pbr glints noise", .textureRegister = 20, .graphResources = { GlintsNoise::kNoiseId }, .facesGraphResources = { GlintsNoise::kNoiseId }, .graphId = &GlintsNoiseId });
+			a_context.RegisterFrameTexture({ .name = "true pbr glints noise", .textureRegister = 20, .graphResources = { ::TruePBR::kGlintsNoiseId }, .facesGraphResources = { ::TruePBR::kGlintsNoiseId }, .graphId = &GlintsNoiseId });
 			InstallMaterialObjects(a_context);
 		}
 	}

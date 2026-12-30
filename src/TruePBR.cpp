@@ -7,9 +7,9 @@
 
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
-#include "TruePBR/GlintsNoise.h"
 
 #include "I18n/I18n.h"
+#include "RenderGraph/FileTexture.h"
 #include "ShaderCache.h"
 #include "State.h"
 #include "Util.h"
@@ -454,12 +454,7 @@ void TruePBR::SetupResources()
 
 void TruePBR::PostSetupResources()
 {
-	GlintsNoise::Get().Setup();
-}
-
-void TruePBR::ClearShaderCache()
-{
-	GlintsNoise::Get().ClearShaderCache();
+	glintsNoise = RenderGraph::PublishFileTexture("Data\\Shaders\\Common\\Glints\\noise.dds", kGlintsNoiseId);
 }
 
 void TruePBR::SetupTextureSetData()

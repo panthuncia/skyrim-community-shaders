@@ -55,16 +55,4 @@ namespace RenderGraph
 
 		void Dispatch(org::RecordingContext& a_recording, const ComputeProgram& a_program, std::span<const std::uint32_t> a_constants, std::uint32_t a_entry) const;
 	};
-
-	class FirstRun : public org::FirstRun
-	{
-	public:
-		using org::FirstRun::Open;
-
-		/** @brief In the commit: opens a_entry while the work is pending. A copy or clear takes one group. Render thread. */
-		void Open(const RunGate& a_gate, std::uint32_t a_entry, std::uint32_t a_x = 1, std::uint32_t a_y = 1, std::uint32_t a_z = 1)
-		{
-			Open(a_gate, Pending() ? RunGate::Current() : org::RunRef{}, a_entry, a_x, a_y, a_z);
-		}
-	};
 }
