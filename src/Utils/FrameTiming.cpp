@@ -52,7 +52,6 @@ namespace FrameTiming
 		{
 			Stamps presents;
 			Stamps updates;
-			double waitMs = 0.0;
 			double totalWaitMs = 0.0;
 
 			std::array<std::atomic<HANDLE>, kThreads> handles{};
@@ -122,18 +121,12 @@ namespace FrameTiming
 
 	void AddWaitMs(double a_ms)
 	{
-		Get().waitMs += a_ms;
 		Get().totalWaitMs += a_ms;
 	}
 
 	double TotalWaitMs()
 	{
 		return Get().totalWaitMs;
-	}
-
-	double TakeWaitMs()
-	{
-		return std::exchange(Get().waitMs, 0.0);
 	}
 
 	void OnMainPass(bool a_laneStep)

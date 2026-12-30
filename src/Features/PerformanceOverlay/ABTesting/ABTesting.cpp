@@ -119,7 +119,7 @@ void ABTestingManager::Update()
 	globals::profiler->KeepActive();
 	// The frame's own time. The overlay shows a mean over its update interval, which would hide outliers and mix the variants.
 	results.Add(usingTest ? results.b : results.a,
-		{ .frameMs = globals::features::performanceOverlay.state.frameTimeMs, .passesMs = globals::profiler->GetTotalTimeMs() });
+		{ .frameMs = globals::features::performanceOverlay.metrics.frameMs, .passesMs = globals::profiler->GetTotalTimeMs() });
 }
 
 void ABTestingManager::Summarise()

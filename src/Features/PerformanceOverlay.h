@@ -2,54 +2,12 @@
 
 #include "Menu.h"
 #include "OverlayFeature.h"
-#include "Utils/PerfUtils.h"
+#include "PerformanceOverlay/Metrics.h"
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <string>
 #include <string_view>
-#include <unordered_map>
-#include <variant>
-
-template <typename T>
-class CircularBuffer
-{
-	std::vector<T> data = {};
-	size_t headIdx = 0;
-
-public:
-	CircularBuffer(size_t size)
-	{
-		size = std::max((size_t)1, size);
-		data.resize(size);
-	}
-	CircularBuffer() :
-		CircularBuffer(1) {}
-
-	void Resize(size_t newSize)
-	{
-		if (data.size() == newSize)
-			return;
-		data.resize(newSize);
-		if (headIdx >= newSize)
-			headIdx = 0;
-	}
-
-	void Push(const T& val)
-	{
-		data[headIdx++] = val;
-		if (headIdx >= data.size())
-			headIdx = 0;
-	}
-
-	/** @brief Empties the buffer without changing its size: every slot back to T{}. */
-	void Clear()
-	{
-		std::fill(data.begin(), data.end(), T{});
-		headIdx = 0;
-	}
-
-	std::span<const T> GetData() const { return { data }; }
-	size_t GetHeadIdx() const { return headIdx; }
-};
+#include <vector>
 
 /**
  * @brief Visual layout of the performance overlay window. Every style reads the same metrics; only the presentation differs.
@@ -93,7 +51,6 @@ struct PerformanceOverlay : OverlayFeature
 
 	/** @brief Once per present, drawn or not: a metric that stops while hidden would report that time as one long frame. */
 	void UpdateMetrics();
-	virtual void DataLoaded() override;
 	// Settings persistence and defaults
 	void SaveSettings(json& j) override;
 	void LoadSettings(json& j) override;
@@ -115,135 +72,14 @@ struct PerformanceOverlay : OverlayFeature
 	void DrawMinimalStyle();
 	/** @brief The style the settings select, clamped to a valid value. */
 	PerfOverlayStyle GetStyle() const;
-	/** @brief Present interval, each thread's CPU time, main passes against rendered frames. */
-	void DrawFrameTiming(float a_width);
-	/** @brief Each main-loop pass's interval, with the update rate's average and 1% low. */
-	void DrawUpdateGraph(float a_width);
-	/** @brief The input thread's mouse events a second at each rendered frame (native only). */
-	void DrawInputGraph(float a_width);
 
-	// ============================================================================
-	// PERFORMANCE OVERLAY STATE MANAGEMENT
-	// ============================================================================
-
-	struct State
-	{
-		// Frame time history buffers
-		CircularBuffer<float> frameTimeHistory;
-		CircularBuffer<float> postFGFrameTimeHistory;
-		// Game update intervals (ms, one a main-loop pass) and input events a second (one a rendered frame)
-		CircularBuffer<float> updateTimeHistory;
-		CircularBuffer<float> inputRateHistory;
-
-		// State flags
-		bool isFrameGenerationActive = false;
-
-		// Performance counters
-		int64_t frequency = 0;
-		int64_t lastFrameCounter = 0;
-		int64_t currentFrameCounter = 0;
-
-		// Current frame metrics
-		float frameTimeMs = 0.0f;
-		float fps = 0.0f;
-		float postFGFrameTimeMs = 0.0f;
-		float postFGFps = 0.0f;
-
-		// Smoothed metrics
-		float smoothFps = 0.0f;
-		float smoothFrameTimeMs = 0.0f;
-		uint64_t lastPresentedFrames = 0;
-		/// Seconds the FSR-FG presented-frame counter has not advanced. A swapchain recreate stops it for good.
-		float presentedStalledSeconds = 0.0f;
-		float postFGSmoothFps = 0.0f;
-		float postFGSmoothFrameTimeMs = 0.0f;
-
-		// Over the history the graphs draw. The 1% low shows uneven frames, which an average hides.
-		float avgFps = 0.0f;
-		float low1PctFps = 0.0f;
-		float postFGAvgFps = 0.0f;
-		float postFGLow1PctFps = 0.0f;
-		float windowMinFrameTimeMs = 0.0f;  // over the history
-		float windowMaxFrameTimeMs = 0.0f;
-		float postFGWindowMinFrameTimeMs = 0.0f;
-		float postFGWindowMaxFrameTimeMs = 0.0f;
-
-		// Update timing using QueryPerformanceCounter
-		float updateTimer = 0.0f;
-		LARGE_INTEGER overlayTimingFrequency = { 0 };
-		LARGE_INTEGER lastUpdateTime = { 0 };
-
-		float smoothedMaxFrameTime = 50.0f;
-		// The graphs' tops: up at once, down slowly.
-		float updateGraphMax = 50.0f;
-		float inputGraphMax = 1000.0f;
-
-		// Over the update graph's history.
-		float avgUpdates = 0.0f;
-		float low1PctUpdates = 0.0f;
-
-		// The input thread's counts at the last rendered frame. Mouse events are Raw Input reports or DirectInput reads.
-		std::uint64_t lastMouseEvents = 0;
-		std::uint64_t lastPadPolls = 0;
-		bool inputSeen = false;
-
-		/// The readouts' window (UpdateInterval): its presents, and each counter at its start.
-		struct Window
-		{
-			double presentMs = 0.0;
-			std::uint32_t presents = 0;
-			float maxPresentMs = 0.0f;
-			double postFGMs = 0.0;  // the time with frame generation on, and the frames it presented
-			double postFGPresents = 0.0;
-			std::uint32_t renders = 0;  // UpdateMetrics calls
-			double waitMs = 0.0;        // the presenting thread blocked on the GPU or the display
-			double renderCpuMs = 0.0;
-			double mainCpuMs = 0.0;
-			double submitCpuMs = 0.0;
-			std::uint64_t passes = 0;
-			std::uint64_t laneSteps = 0;
-			std::uint64_t snapshot = 0;
-			std::uint64_t mouseEvents = 0;
-			std::uint64_t padPolls = 0;
-			bool started = false;
-		};
-		Window window;
-
-		/// What the frame timing rows show, from the last whole window. CPU times are per frame or pass, busy is a share of the wall clock.
-		struct Readout
-		{
-			float presentMs = 0.0f;     // mean interval
-			float maxPresentMs = 0.0f;  // longest interval
-			float presentsPerS = 0.0f;
-			float rendersPerS = 0.0f;
-			float renderCpuMs = 0.0f;
-			float renderBusy = 0.0f;
-			float waitMs = 0.0f;       // for the GPU or the display, a frame
-			float submitCpuMs = 0.0f;  // native only
-			float submitBusy = 0.0f;
-			float mainCpuMs = 0.0f;
-			float mainBusy = 0.0f;
-			float mainPassesPerS = 0.0f;  // game updates
-			float laneStepsPerS = 0.0f;   // simulation lane
-			float mousePerS = 0.0f;
-			float padPerS = 0.0f;        // while a pad is connected
-			bool rendersOnMain = false;  // the main thread renders and presents
-		};
-		Readout readout;
-	};
-	State state;
+	OverlayMetrics metrics;
 
 	// ============================================================================
 	// SETTINGS STRUCTURE
 	// ============================================================================
 	struct Settings
 	{
-		// Performance threshold constants
-		static constexpr float kSmoothingFactor = 0.15f;                  // Smoothing factor: 0.1f = slow, 0.3f = fast.
-		static constexpr float kGraphMinSpread = 2.0f;                    // ms - Minimum graph spread
-		static constexpr float kGraphMaxRangeMs = 100.0f;                 // ms - The frame time graph's highest top
-		static constexpr float kUpdateGraphMaxRangeMs = 250.0f;           // ms - The update graph's highest top: a long update shows whole
-		static constexpr float kInputGraphMinRange = 125.0f;              // events/s - The input graph's lowest top
 		static constexpr float kMaxUpdateInterval = 2.0f;                 // seconds - Maximum update interval
 		static constexpr float kDefaultWindowPadding = 10.0f;             // pixels - Default window padding
 		static constexpr float kClassicBaseWidth = 320.0f;                // pixels - Classic content width for FPS, graphs and VRAM

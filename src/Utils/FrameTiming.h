@@ -33,9 +33,6 @@ namespace FrameTiming
 	/** @brief The render thread's wait for the GPU or the display (frame pacing, a blocking present), in ms. Render thread. */
 	void AddWaitMs(double a_ms);
 
-	/** @brief The waits added since the last call, in ms. Render thread. */
-	double TakeWaitMs();
-
 	/** @brief Every wait added so far, in ms. Render thread. */
 	double TotalWaitMs();
 
