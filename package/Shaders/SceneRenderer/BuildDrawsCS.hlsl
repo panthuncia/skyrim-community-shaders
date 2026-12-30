@@ -7,6 +7,7 @@
 #include "DrawcallLimitFix/PortalPrograms.hlsli"
 #include "DrawcallLimitFix/PortalQueries.hlsli"
 #include "ORGModuleServices/HzbTest.hlsli"
+#include "ORGModuleServices/RetestList.hlsli"
 #include "ORGModuleServices/ViewCull.hlsli"
 #include "SceneRenderer/BuildDrawsLatch.hlsli"
 #include "SceneRenderer/FadeRoots.hlsli"
@@ -740,25 +741,6 @@ static const uint kStampOnlyViews = kViewDecal | kViewForward | kViewRefraction 
 	queries[objectIndex] = query;
 }
 
-// A wave at a time, growing phase 2's dispatch by whole groups of 64.
-void AppendRetest(uint a_input, RWByteAddressBuffer a_count)
-{
-	const uint entries = WaveActiveCountBits(true);
-	uint base = 0;
-	if (WaveIsFirstLane()) {
-		a_count.InterlockedAdd(kCountRetestsWord * 4, entries, base);
-		const uint groups = (base + entries + 63) / 64 - (base + 63) / 64;
-		if (groups != 0) {
-			RWByteAddressBuffer dispatch = ResourceDescriptorHeap[Push.retestDispatchIndex];
-			uint previous;
-			dispatch.InterlockedAdd(0, groups, previous);
-		}
-	}
-	base = WaveReadLaneFirst(base);
-	RWByteAddressBuffer retests = ResourceDescriptorHeap[Push.retestsIndex];
-	retests.Store((base + WavePrefixCountBits(true)) * 4, a_input);
-}
-
 // The checks before an input's culling. False drops it. a_objectWord gains the sun miss and local shadow bits.
 bool InputKept(DrawInput a_input, uint a_drawKey, uint a_phase, inout uint a_objectWord)
 {
@@ -912,7 +894,7 @@ void BuildInput(uint draw, DrawInput a_input)
 	if (phase == kPhaseColour && verdict != kVisibilityVisible)
 		return;
 
-	bool cullRejected = false, frustumRejected = false, occlusionRejected = false;
+	bool frustumRejected = false, occlusionRejected = false;
 	if (phase != kPhaseColour && CullMode() != 0) {
 		count.InterlockedAdd(kCountTestedWord * 4, 1, scratch);
 		const float4 bound = ObjectRow(objectIndex, kObjectBoundRow);  // world centre, radius
@@ -929,7 +911,6 @@ void BuildInput(uint draw, DrawInput a_input)
 			occlusionRejected = true;
 			count.InterlockedAdd(kCountOccludedWord * 4, 1, scratch);
 		}
-		cullRejected = frustumRejected || occlusionRejected;
 	}
 	// Frustum only, since occlusion does not stop the engine's OnVisible.
 	bool fadeHidden = false;
@@ -940,17 +921,22 @@ void BuildInput(uint draw, DrawInput a_input)
 		const float3 root = ObjectRow(objectIndex, kObjectFadeNodeRow).xyz;
 		fadeHidden = fadeHidden || root.z - Latch.treeHeight.x > Latch.treeHeight.y;
 	}
-	cullRejected = cullRejected || fadeHidden;
+	// Phase 2 looks at it again. An object the list has no room for is drawn.
+	if (phase == kPhaseOne && occlusionRejected && !fadeHidden && Push.retestsIndex != 0) {
+		RWByteAddressBuffer retests = ResourceDescriptorHeap[Push.retestsIndex];
+		RWByteAddressBuffer retestDispatch = ResourceDescriptorHeap[Push.retestDispatchIndex];
+		uint retestBytes;
+		retests.GetDimensions(retestBytes);
+		occlusionRejected = RetestAppend(count, kCountRetestsWord * 4, retests, retestBytes / 4, retestDispatch, draw);
+	}
 
-	const bool draws = !cullRejected && drawable;
+	const bool draws = !frustumRejected && !occlusionRejected && !fadeHidden && drawable;
 
 	// Phase 1 writes every candidate, so nothing stale reaches the colour segment.
 	if (phase == kPhaseOne || phase == kPhaseTwo) {
 		const uint decided = (frustumRejected || fadeHidden) ? kVisibilityRejectedFinal :
 		                                                       (occlusionRejected ? (phase == kPhaseOne ? kVisibilityOccludedRetest : kVisibilityRejectedFinal) : kVisibilityVisible);
 		visibility.Store(objectIndex * 4, (Latch.visibilityStamp << kVisibilityStampShift) | decided | (draws ? kVisibilityDepthDrawn : 0));
-		if (phase == kPhaseOne && decided == kVisibilityOccludedRetest && Push.retestsIndex != 0)
-			AppendRetest(draw, count);
 	}
 	if (phase == kPhaseColour && draws) {
 		if (publishedThisFrame)
@@ -1113,6 +1099,12 @@ void BuildInput(uint draw, DrawInput a_input)
 	}
 }
 
+// Whether the views being built draw this input. Only its mask is read, since most inputs of a view end here.
+bool ViewsTake(ByteAddressBuffer a_inputs, uint a_draw)
+{
+	return (a_inputs.Load<DrawInput>(a_draw * sizeof(DrawInput)).view.mask & Latch.viewBits) >= min(Latch.viewBits, 1u);
+}
+
 [numthreads(64, 1, 1)] void main(uint3 dispatchID : SV_DispatchThreadID) {
 	LoadLatch();
 	FoliageRecordsIndex = Push.foliageRecordsIndex;
@@ -1120,28 +1112,29 @@ void BuildInput(uint draw, DrawInput a_input)
 	uint draw = dispatchID.x;
 	if (CullPhase() == kPhaseTwo && Push.retestsIndex != 0) {
 		RWByteAddressBuffer retestCount = ResourceDescriptorHeap[CountIndex];
-		if (draw >= retestCount.Load(kCountRetestsWord * 4))
-			return;
 		ByteAddressBuffer retests = ResourceDescriptorHeap[Push.retestsIndex];
+		uint retestBytes;
+		retests.GetDimensions(retestBytes);
+		if (draw >= min(retestCount.Load(kCountRetestsWord * 4), retestBytes / 4))
+			return;
 		draw = retests.Load(draw * 4);
 	}
 	if (draw >= Latch.drawCount)
 		return;
 
 	ByteAddressBuffer inputs = ResourceDescriptorHeap[Latch.inputsIndex];
-	const DrawInput input = inputs.Load<DrawInput>(draw * sizeof(DrawInput));
-	// As in PreparePortalQueries.
-	if ((input.view.mask & Latch.viewBits) < min(Latch.viewBits, 1u)) {
-		if (Push.frustumIndex != 0 && CullPhase() == kPhaseOne && (input.view.mask & kStampOnlyViews) != 0 && (CullMode() == 0 || !MainFrustumRejected(input.objectIndex)))
+	if (ViewsTake(inputs, draw)) {
+		BuildInput(draw, inputs.Load<DrawInput>(draw * sizeof(DrawInput)));
+	} else if (Push.frustumIndex != 0 && CullPhase() == kPhaseOne) {
+		const DrawInput input = inputs.Load<DrawInput>(draw * sizeof(DrawInput));
+		if ((input.view.mask & kStampOnlyViews) != 0 && (CullMode() == 0 || !MainFrustumRejected(input.objectIndex)))
 			StampFrustum(input);
-		return;
 	}
-	BuildInput(draw, input);
 }
 
 	// A thread per input reads it once and tests it against each face's latch in turn, appending to that face's buckets. The latches follow
 	// each other from Push.latchOffset, and the bucket counts are face-major in one buffer. Face 0's latch holds the dispatch for every face;
-	// a face not drawn has a Latch.drawCount of 0.
+	// a face not drawn has a drawCount of 0.
 	[numthreads(64, 1, 1)] void ViewFaces(uint3 dispatchID : SV_DispatchThreadID)
 {
 	LoadLatch();
@@ -1188,10 +1181,8 @@ void LoadShadowView(ShadowBuildView a_view)
 	if (draw >= Latch.drawCount)
 		return;
 	ByteAddressBuffer inputs = ResourceDescriptorHeap[Latch.inputsIndex];
-	const DrawInput input = inputs.Load<DrawInput>(draw * sizeof(DrawInput));
-	if ((input.view.mask & Latch.viewBits) < min(Latch.viewBits, 1u))
-		return;
-	BuildInput(draw, input);
+	if (ViewsTake(inputs, draw))
+		BuildInput(draw, inputs.Load<DrawInput>(draw * sizeof(DrawInput)));
 }
 
 	// Before the shadow epoch's culling. Each caster gets consecutive rows, one per draw per view family it has a key in. An object past the
