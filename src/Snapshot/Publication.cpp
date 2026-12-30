@@ -290,7 +290,8 @@ namespace Snapshot
 			if (const auto* anchor = third->thirdPersonCameraObj) {
 				const auto target = camera->cameraTarget.get();
 				sample.pivot = GameCameraAccess::OrbitPivot(*anchor, target.get());
-				sample.hasPivot = true;
+				// Farther off, the camera does not stand around it.
+				sample.hasPivot = sample.view.position.GetSquaredDistance(sample.pivot) < 3000.0f * 3000.0f;
 			}
 		}
 

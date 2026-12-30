@@ -91,12 +91,18 @@ namespace Snapshot
 		CameraView view{};
 		CameraMode mode = CameraMode::Locked;
 		std::uint32_t shot = 0;  // the killcam's camera shot (a form id), or 0. A new shot is a cut, however near it stands
-		bool hasPivot = false;   // third person (GameCameraAccess::OrbitPivot)
+		bool hasPivot = false;   // third person: the eye turns around the pivot (GameCameraAccess::OrbitPivot)
 		RE::NiPoint3 pivot{};
 		// FirstPersonState::firstPersonCameraObj's world position, where the first-person view is drawn from. While running it trails the world camera by
 		// about one update's step.
 		bool hasFirstPersonEye = false;
 		RE::NiPoint3 firstPersonEye{};
+		// Set by Camera Latency Fix while the camera follows look input. gameTurn is the look's heading and elevation (radians) less every turn CS made by
+		// look input. What changes in it from sample to sample is the game's own turning: a scripted angle, a mod turning the character, a camera shake.
+		bool followsLook = false;
+		bool freeRotation = false;  // third person: look input turns the camera, not its target
+		bool mounted = false;       // look input turns the player's mount
+		std::array<double, 2> gameTurn{};
 	};
 
 	/**
@@ -212,6 +218,9 @@ namespace Snapshot
 		 * absolute; the render side makes it relative to FrameCamera::DrawnEye().
 		 */
 		const CameraView& GameCamera() const { return snapshot.camera.view; }
+
+		/** @brief For Camera Latency Fix's capture, which adds its part. */
+		CameraSample& GameSample() { return snapshot.camera; }
 
 		/** @brief Shares the previous snapshot's block when equal. */
 		template <class T>

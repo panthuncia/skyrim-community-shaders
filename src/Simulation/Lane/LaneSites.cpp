@@ -6,7 +6,6 @@
 
 #include "EnginePorts/CodeCheck.h"
 #include "EnginePorts/MainTick.h"
-#include "Features/CameraLatencyFix/UpdateChain.h"
 #include "RenderGraph/Fatal.h"
 #include "Scheduling/EngineTrace.h"
 #include "Testing/ChainHookTest.h"
@@ -83,11 +82,8 @@ namespace Simulation::Lane
 
 	namespace
 	{
-		/** @brief For a pass without a Poll controls job. Camera Latency Fix's early poll replaces it. */
 		void PollInput()
 		{
-			if (CameraLatency::UpdateChain::Installed())
-				return;
 			static const auto poll = Fn<void (*)(RE::BSInputDeviceManager*, float)>(REL::RelocationID(67315, 68617));
 			if (auto* manager = RE::BSInputDeviceManager::GetSingleton())
 				poll(manager, *g_realDelta);
@@ -100,10 +96,12 @@ namespace Simulation::Lane
 			static void RunPhase(RE::Main* a_main)
 			{
 				const Physics::WorldHold world;
+				// First, so that the player, Camera Latency Fix's look and the free camera all move by it in this pass.
+				if (MainPollsInput())
+					PollInput();
 				{
 					const Trace::Scope traced(Trace::Part::Player, "Main::UpdatePlayer");
 					func(a_main);
-					CameraLatency::UpdateChain::PollIfPlayerDidNot(*g_realDelta);
 				}
 				{
 					const Trace::Scope traced(Trace::Part::Player, "player movement and animation");
@@ -122,7 +120,6 @@ namespace Simulation::Lane
 				}
 				if (g_pass.lane)
 					return;  // ClearLists ran it before the frame jobs
-				PollInput();
 				RunPhase(a_main);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -139,8 +136,6 @@ namespace Simulation::Lane
 				Tail::JoinAndReset(Tail::JoinReason::LanePass);
 				// Nothing runs beside the main thread until the frame jobs start. Running the idle callbacks here saves the tick a wait for this pass's tail.
 				RenderGraph::Engine::MainTick::RunIdle();
-				if (g_overlapPass)
-					PollInput();
 				// With the main pass's delta, before any frame job reads it.
 				UpdatePlayer::RunPhase(g_pass.main);
 				EnterLaneTime();

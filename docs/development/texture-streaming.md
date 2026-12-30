@@ -102,7 +102,7 @@ can only lower it.
 
 | Reads the same target                       | What it gives back above it                                  |
 | ------------------------------------------- | ------------------------------------------------------------ |
-| Cell unloading (`Features/VRAMBudget`)      | The oldest cells the engine keeps. Nothing on screen changes |
+| Cell unloading (`Features/VRAMBudget`)      | Far cells the engine keeps. Nothing on screen changes        |
 | Texture streaming                           | Detail                                                       |
 | `Vram/BlockTrim`                            | The allocator's empty blocks                                 |
 | The graph's texture mover (`CS_ORG_DEFRAG`) | Free space inside shared blocks                              |

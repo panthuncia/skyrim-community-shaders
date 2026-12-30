@@ -110,6 +110,20 @@ namespace RenderGraph::Engine::CodeCheck
 		return fmt::format("at {:#x} is not the engine's code (byte {:#04x}, not {:#04x}); {}", Offset(a_site), found, a_opcode, PatcherOf(a_site));
 	}
 
+	/** @brief Whether a_site is still a_opcode (0xE8 call, 0xE9 jump) into the game's code. Otherwise logs who patched it. For a port that then stays out. */
+	inline bool IsEngineBranch(std::string_view a_port, std::string_view a_what, std::uintptr_t a_site, std::uint8_t a_opcode)
+	{
+		if (const auto problem = BranchProblem(a_site, a_opcode); !problem.empty()) {
+			logger::warn("[{}] {} {}", a_port, a_what, problem);
+			return false;
+		}
+		const auto target = BranchTarget(a_site);
+		if (InGameCode(target))
+			return true;
+		logger::warn("[{}] {} at {:#x} is hooked by {}", a_port, a_what, Offset(a_site), ModuleName(target));
+		return false;
+	}
+
 	/** @brief Why the code at a_site is not a_bytes, or empty. */
 	inline std::string BytesProblem(std::uintptr_t a_site, std::span<const std::uint8_t> a_bytes)
 	{

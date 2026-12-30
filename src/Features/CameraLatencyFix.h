@@ -32,9 +32,7 @@ struct CameraLatencyFix : Feature
 	virtual BootToggleLock GetBootToggleLock() const override;
 
 	virtual void DrawSettings() override;
-	virtual bool HasDebugSection() const override { return true; }
-	virtual void DrawDebugSection() override;
-	/** @brief The two parts' switches, for the Developer page. */
+	/** @brief Late look's switch, for the Developer page. */
 	void DrawDeveloperOptions();
 
 	virtual void PostPostLoad() override;
@@ -49,7 +47,9 @@ struct CameraLatencyFix : Feature
 		CS::Setting<bool> RawInput = true;               // off: the input thread reads the DirectInput mouse at 1 kHz
 	} settings;
 
-	// Developer Mode only. They are no part of Settings, so no settings file, preset or scene rule can turn them off.
-	CS::Setting<bool> earlyPoll = true;
+	// Developer Mode only. It is no part of Settings, so no settings file, preset or scene rule can turn it off.
 	CS::Setting<bool> lateLook = true;
+
+	/** @brief The input tap, the early poll and late look are in. They go in together at load, or not at all. Any thread. */
+	bool installed = false;
 };

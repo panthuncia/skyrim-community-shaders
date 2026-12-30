@@ -4,9 +4,6 @@
 #include "Features/CameraLatencyFix/LateLook.h"
 #include "Features/CameraLatencyFix/UpdateChain.h"
 #include "I18n/I18n.h"
-#include "Input/CursorGate.h"
-#include "Input/InputThread.h"
-#include "Utils/DebugSection.h"
 #include "Utils/UI.h"
 
 #include <imgui.h>
@@ -20,7 +17,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 CameraLatencyFix::CameraLatencyFix()
 {
-	earlyPoll.Bind(CS::SettingRegistry::Declare("CameraLatencyFix.EarlyPoll"));
 	lateLook.Bind(CS::SettingRegistry::Declare("CameraLatencyFix.LateLook"));
 	CS_BIND_SETTINGS("CameraLatencyFix", settings, UnlockThirdPersonYaw, RawInput);
 }
@@ -34,13 +30,6 @@ Feature::BootToggleLock CameraLatencyFix::GetBootToggleLock() const
 
 void CameraLatencyFix::DrawDeveloperOptions()
 {
-	Util::Checkbox(T(TKEY("early_poll"), "Early Input Poll"), earlyPoll);
-	if (auto _tt = Util::HoverTooltipWrapper()) {
-		ImGui::Text("%s", T(TKEY("early_poll_tooltip"),
-							  "Reads mouse, keyboard and gamepad at the start of each game update instead of near its end, so the update that follows "
-							  "a move already uses it. Saves one game update of look and control latency. Always on while Late Look is on."));
-	}
-
 	Util::Checkbox(T(TKEY("late_look"), "Late Look"), lateLook);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("late_look_tooltip"),
@@ -53,7 +42,7 @@ void CameraLatencyFix::DrawDeveloperOptions()
 
 void CameraLatencyFix::DrawSettings()
 {
-	if (!CameraLatency::InputTap::Installed())
+	if (!installed)
 		Util::Text::WrappedWarning("%s", T(TKEY("not_installed"),
 											 "Another mod changed the game's input code, so this fix is not running and the settings below do nothing. "
 											 "CommunityShaders.log has the details."));
@@ -81,55 +70,19 @@ void CameraLatencyFix::DrawSettings()
 	}
 }
 
-void CameraLatencyFix::DrawDebugSection()
-{
-	Util::DebugSection section;
-	if (!section)
-		return;
-	const auto chain = CameraLatency::UpdateChain::GetStats();
-	ImGui::Text(T(TKEY("debug_early_poll"), "Early polls: %llu, Poll controls jobs skipped: %llu, polled: %llu"), chain.earlyPolls, chain.jobSkips, chain.jobPolls);
-	const auto input = Input::Thread::Read();
-	const char* source = T(TKEY("debug_input_source_none"), "not running");
-	if (input.source == Input::Thread::Source::RawInput)
-		source = T(TKEY("debug_input_source_raw"), "Raw Input");
-	else if (input.source == Input::Thread::Source::DirectInput && input.bySetting)
-		source = T(TKEY("debug_input_source_dinput_setting"), "DirectInput (setting)");
-	else if (input.source == Input::Thread::Source::DirectInput)
-		source = T(TKEY("debug_input_source_dinput"), "DirectInput (fallback)");
-	ImGui::Text(T(TKEY("debug_input_source"), "Mouse source: %s"), source);
-	ImGui::Text(T(TKEY("debug_input_thread"), "Raw Input reports: %llu, registration lost: %llu, DirectInput reads: %llu"), input.reports, input.registrationLost,
-		input.fallbackReads);
-	ImGui::Text(T(TKEY("debug_input_pad"), "Gamepad: %s, polls: %llu"),
-		input.padConnected ? T(TKEY("debug_input_pad_connected"), "connected") : T(TKEY("debug_input_pad_none"), "none"), input.padPolls);
-	ImGui::Text(T(TKEY("debug_input_clip"), "Cursor confined: %s"),
-		Input::CursorGate::Confined() ? T(TKEY("debug_input_clip_yes"), "yes") : T(TKEY("debug_input_clip_no"), "no"));
-	const auto tap = CameraLatency::InputTap::GetStats();
-	ImGui::Text(T(TKEY("debug_tap"), "Mouse reads: game %llu, render %llu; polls with a gamepad gain: %llu"), tap.gameReads, tap.renderReads, tap.padPolls);
-	const auto look = CameraLatency::LateLook::GetStats();
-	ImGui::Text(T(TKEY("debug_applied"), "Game updates turned by Community Shaders: %llu, left to the game: %llu"), look.applied, look.leftToGame);
-	ImGui::Text(T(TKEY("debug_corrected"), "Renders: %llu, corrected: %llu, reset at cuts: %llu"), look.renders, look.corrected, look.historyResets);
-	ImGui::Text(T(TKEY("debug_correction"), "Correction: mean %.2f deg, max %.2f deg"), look.meanCorrectionDeg, look.maxCorrectionDeg);
-	ImGui::Text(T(TKEY("debug_lag"), "Game camera behind: mean %.2f deg, max %.2f deg"), look.meanLagDeg, look.maxLagDeg);
-	using Lock = CameraLatency::LateLook::LookLock;
-	ImGui::Text(T(TKEY("debug_locked"), "Not corrected: off %llu, not world %llu, menu %llu, camera %llu, input %llu"), look.LockedBy(Lock::Off),
-		look.LockedBy(Lock::NotWorld), look.LockedBy(Lock::Menu), look.LockedBy(Lock::Camera), look.LockedBy(Lock::Input));
-	ImGui::Text(T(TKEY("debug_yaw_unlocked"), "Third-person yaw unlocked: %s (True Directional Movement: %s)"),
-		CameraLatency::LateLook::YawUnlocked() ? T(TKEY("debug_yes"), "yes") : T(TKEY("debug_no"), "no"),
-		CameraLatency::LateLook::TrueDirectionalMovementLoaded() ? T(TKEY("debug_tdm_loaded"), "loaded") : T(TKEY("debug_tdm_not_loaded"), "not loaded"));
-}
-
 void CameraLatencyFix::PostPostLoad()
 {
-	// Each part needs the other, since late look applies the tap's counts at the early poll. So neither goes in when another plugin holds a site.
+	// Each part needs the others, since late look applies the tap's counts at the early poll. So none goes in when another plugin holds a site.
 	const bool poll = CameraLatency::UpdateChain::SiteIsEngines();
 	const bool tap = CameraLatency::InputTap::SiteIsEngines();
-	if (poll && tap) {
-		CameraLatency::UpdateChain::Install();
-		CameraLatency::InputTap::Install();
-	} else {
+	if (!poll || !tap) {
 		logger::warn("[CameraLatencyFix] the early poll and late look are not installed: the game reads its input itself");
+		return;
 	}
+	CameraLatency::UpdateChain::Install();
+	CameraLatency::InputTap::Install();
 	CameraLatency::LateLook::Install();
+	installed = true;
 }
 
 void CameraLatencyFix::SaveSettings(json& o_json)

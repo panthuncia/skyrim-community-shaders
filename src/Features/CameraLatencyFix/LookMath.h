@@ -17,6 +17,8 @@ namespace CameraLatency::LookMath
 	struct Angles
 	{
 		float yaw = 0.0f, elevation = 0.0f;
+
+		bool operator==(const Angles&) const = default;
 	};
 
 	/** @brief a_angle within half a turn. */
@@ -66,7 +68,10 @@ namespace CameraLatency::LookMath
 		return turn;
 	}
 
-	/** @brief The world-space turn by a_elevation about a_rotation's right axis (third column), then by a_yaw about world up. */
+	/**
+	* @brief The world-space turn by a_elevation about a_rotation's right axis (third column), then by a_yaw about world up. Two such turns one
+	* after the other are one turn by the sums, since a yaw turns the right axis with it.
+	*/
 	inline void TurnMatrix(const float (&a_rotation)[3][3], float a_yaw, float a_elevation, float (&a_out)[3][3])
 	{
 		float x = a_rotation[0][2], y = a_rotation[1][2], z = a_rotation[2][2];
