@@ -85,17 +85,16 @@ namespace TextureStreaming::GraphWindows
 
 		struct Staged
 		{
-			std::function<bool(const std::shared_ptr<Window>&, bool)> install;
+			std::function<void(const std::shared_ptr<Window>&)> install;
 			std::shared_ptr<Completion> completion;
 			std::shared_ptr<Window> window;
-			bool first = false;  // the lane may install it
 		};
 
 		struct State
 		{
 			std::mutex mutex;
 			std::vector<std::shared_ptr<Staged>> staged;  // the workers'
-			std::atomic<std::uint32_t> firstStaged{ 0 };  // those of them with first set; written under the lock
+			std::atomic<std::size_t> stagedCount{ 0 };    // their number, written under the lock
 			std::vector<Retired> retired;                 // any thread's
 			std::vector<std::weak_ptr<Window>> live;      // every window made; expired ones pruned when it doubles
 			std::size_t livePruneAt = 1024;
@@ -279,45 +278,30 @@ namespace TextureStreaming::GraphWindows
 		}
 
 		/** @brief Takes the staged windows whose mips are in: a window is read by its index on any queue. */
-		std::vector<std::shared_ptr<Staged>> TakeReady(bool a_firstOnly)
+		std::vector<std::shared_ptr<Staged>> TakeReady()
 		{
 			auto& state = S();
 			std::scoped_lock lock(state.mutex);
-			const auto ready = std::ranges::stable_partition(state.staged, [&](const auto& a_item) {
-				return (a_firstOnly && !a_item->first) || !RenderGraph::Engine::Native::ContentsReady(a_item->window->d3d11.get());
-			});
+			const auto ready = std::ranges::stable_partition(state.staged, [](const auto& a_item) { return !RenderGraph::Engine::Native::ContentsReady(a_item->window->d3d11.get()); });
 			std::vector<std::shared_ptr<Staged>> taken(std::make_move_iterator(ready.begin()), std::make_move_iterator(ready.end()));
 			state.staged.erase(ready.begin(), ready.end());
-			state.firstStaged.fetch_sub(static_cast<std::uint32_t>(std::ranges::count_if(taken, [](const auto& a_item) { return a_item->first; })), std::memory_order_relaxed);
+			state.stagedCount.store(state.staged.size(), std::memory_order_relaxed);
 			return taken;
 		}
 
-		void Shown(const Staged& a_item)
-		{
-			a_item.window->Seal();
-			a_item.completion->Finish();
-		}
-
-		/** @brief The lane's pass: nothing draws a texture before its first window, so that one needs no Present to be shown at. */
-		void InstallFirst()
-		{
-			auto& state = S();
-			for (auto& item : TakeReady(true)) {
-				if (item->install(item->window, true)) {
-					Shown(*item);
-					continue;
-				}
-				item->first = false;
-				std::scoped_lock lock(state.mutex);
-				state.staged.push_back(std::move(item));
-			}
-		}
-
-		org::async::SerializedTaskPump& FirstLane()
+		/** @brief Any thread. Has the lane install the windows whose mips are in. */
+		void WakeInstalls()
 		{
 			// Not Preparation, whose queue is longer than a frame while a cell loads.
-			static auto& lane = RenderGraph::Frame::MakeLane({ "DCLF first windows", RenderGraph::Frame::Executor::Coordinator, org::async::TaskDispatch::Cpu }, InstallFirst);
-			return lane;
+			static auto& lane = RenderGraph::Frame::MakeLane({ "texture window installs", RenderGraph::Frame::Executor::Coordinator, org::async::TaskDispatch::Cpu }, [] {
+				for (const auto& item : TakeReady()) {
+					item->install(item->window);
+					item->window->Seal();
+					item->completion->Finish();
+				}
+			});
+			if (S().stagedCount.load(std::memory_order_relaxed))
+				(void)lane.Notify();
 		}
 
 		void ServiceRetired()
@@ -387,16 +371,10 @@ namespace TextureStreaming::GraphWindows
 		if (!TextureStreaming::Enabled() || !FrameAnchors::IsRenderOwner())
 			return;
 		ServiceRetired();
-		// An upload runs on the graph's queue, so the submissions after it retire once its mips are in. With none after it, the next FrameTick
-		// installs the window.
-		RenderGraph::Frame::Retirement::SetRetiredWake([] {
-			if (S().firstStaged.load(std::memory_order_relaxed))
-				(void)FirstLane().Notify();
-		});
-		for (const auto& item : TakeReady(false)) {
-			(void)item->install(item->window, false);
-			Shown(*item);
-		}
+		// An upload runs on the graph's queue, so the submissions after it retire once its mips are in. This wakes the lane for those that none
+		// followed.
+		RenderGraph::Frame::Retirement::SetRetiredWake(&WakeInstalls);
+		WakeInstalls();
 	}
 
 	ID3D11ShaderResourceView* ViewOf(const Window& a_window) { return a_window.view.get(); }
@@ -453,14 +431,13 @@ namespace TextureStreaming::GraphWindows
 			return nullptr;
 		}
 		item->install = std::move(a_upload.install);
-		item->first = a_upload.first;
 		item->completion = std::make_shared<Completion>();
 		auto completion = item->completion;
 		{
 			auto& state = S();
 			std::scoped_lock lock(state.mutex);
-			state.firstStaged.fetch_add(item->first ? 1 : 0, std::memory_order_relaxed);
 			state.staged.push_back(std::move(item));
+			state.stagedCount.store(state.staged.size(), std::memory_order_relaxed);
 		}
 		return completion;
 	}
