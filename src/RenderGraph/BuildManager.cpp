@@ -71,7 +71,6 @@ namespace RenderGraph
 			if (!Frame::Recipes::Traced(a_epoch))
 				return;
 			if (auto trace = Frame::Recipes::TraceEpochGraph(a_graph, a_epoch)) {
-				Frame::Recipes::Accept(a_epoch, trace);
 				(void)org::services::DeferToAttach([host, a_epoch, trace = std::move(trace)]() mutable {
 					Frame::Recipes::NoteTrace(a_epoch, host->BuildGeneration(a_epoch), std::move(trace));
 				});

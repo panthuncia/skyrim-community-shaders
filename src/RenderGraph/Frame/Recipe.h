@@ -65,9 +65,6 @@ namespace RenderGraph::Frame::Recipes
 	/** @brief Whether the check reads this epoch's schedule. Any thread, after init. */
 	bool Traced(std::uint32_t a_epoch);
 
-	/** @brief On the build thread: checks a new build before it attaches, once every epoch has a build. A bad read order stops development builds. */
-	void Accept(std::uint32_t a_epoch, const std::shared_ptr<const org::ScheduleTrace>& a_trace);
-
 	/** @brief The build manager calls it at attach. Any thread. */
 	void NoteTrace(std::uint32_t a_epoch, std::uint64_t a_generation, std::shared_ptr<const org::ScheduleTrace> a_trace);
 
