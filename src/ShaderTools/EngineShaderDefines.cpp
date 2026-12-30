@@ -524,7 +524,7 @@ namespace SIE
 			if (globals::features::treeWind.loaded && globals::features::treeWind.HasShaderDefine(RE::BSShader::Type::Utility)) {
 				defines[lastIndex++] = { globals::features::treeWind.GetShaderDefineName().data(), nullptr };
 			}
-			if (globals::features::interiorSun.loaded && InteriorSunWindows::Wanted()) {
+			if (globals::features::interiorSun.loaded) {
 				defines[lastIndex++] = { "INTERIOR_SUN_WINDOWS", nullptr };
 			}
 

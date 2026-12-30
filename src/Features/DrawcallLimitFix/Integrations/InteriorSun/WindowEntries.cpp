@@ -1,6 +1,7 @@
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/InteriorSun.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/Openings.h"
+#include "Features/DrawcallLimitFix/Integrations/InteriorSun/PulledShape.h"
 
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
@@ -18,7 +19,6 @@
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/InteriorSun.h"
 #include "Features/InteriorSunWindows.h"
 #include "Globals.h"
@@ -69,20 +69,11 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		struct PaneBlock
 		{
 			RenderGraph::BufferRef viewFrame;
-			std::uint32_t placements = 0;
-			std::uint32_t objectIndex = 0;
-			RenderGraph::BufferRef vertexAddress;
-			RenderGraph::BufferRef indexAddress;
-			std::uint32_t vertexLayout[2]{};
-			std::uint32_t vertexStride = 0;
-			std::uint32_t firstIndex = 0;
-			std::uint32_t mask = 0;
-			std::uint32_t sampler = 0;
-			float alphaReference = 0.5f;
 			std::uint32_t transmitOnly = 0;
-			std::array<float, 4> uvTransform{ 1.0f, 1.0f, 0.0f, 0.0f };
+			std::uint32_t padding = 0;
+			PulledShape shape;  // its texture is the mask
 		};
-		static_assert(sizeof(PaneBlock) == 20 * 4, "WindowEntriesOrg.hlsl's WindowPane is 20 words");
+		static_assert(sizeof(PaneBlock) == 21 * 4, "WindowEntriesOrg.hlsl's WindowPane is 21 words");
 
 		/** @brief Must match WindowEntryInit in WindowEntriesOrg.hlsl. */
 		struct InitBlock
@@ -144,12 +135,15 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		// Render thread.
 		bool entriesThisFrame = false;  // the last shadow commit wrote entries, which the colour commit binds
 		bool windowsSet = false;
-		std::uint32_t panesSeen = 0;
+		ShapeList paneShapes;
 		std::array<std::uint32_t, 3> drawnSeen{};  // panes drawn, panes, cascades
 		const char* skippedSeen = nullptr;         // a literal
 
 		/** @brief How many entry maps are used: one per slice of the engine's cascade maps, which are two without the distant one. */
 		std::uint32_t MapsOf(const RenderGraph::Frame::Vars::ShadowMapShape& a_shape) { return std::min(a_shape.slices, kCascades); }
+
+		// While Settings::WindowShadows is off the passes draw and hold nothing.
+		bool Loaded() { return globals::features::interiorSun.loaded; }
 
 		bool Active()
 		{
@@ -197,52 +191,25 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		}
 
 		/** @brief Null when made, else why the pane cannot draw. */
-		const char* MakePane(const SceneTables& a_tables, std::uint32_t a_object, std::uint32_t a_placements, Pane& a_out, std::vector<std::shared_ptr<const void>>& a_owners)
+		const char* MakePane(const SceneTables& a_tables, const Shape& a_shape, std::uint32_t a_placements, Pane& a_out, std::vector<std::shared_ptr<const void>>& a_owners)
 		{
-			const auto& object = a_tables.objects[a_object];
-			if (object.flags & (kObjectNoBindings | kObjectPaletteBlock) || object.geometryIndex >= a_tables.geometries.size() ||
-				object.materialIndex >= a_tables.materials.size())
-				return "its object has no bindings, geometry or material";
-			const auto& geometry = a_tables.geometries[object.geometryIndex];
-			const auto& material = a_tables.materials[object.materialIndex];
-			auto* diffuse = material.textures[0];
-			if (!geometry.vertexRef || !geometry.indexRef || !geometry.indexCount)
-				return "its geometry has no buffers";
+			auto* diffuse = a_tables.materials[a_shape.materialIndex].textures[0];
 			if (!diffuse)
 				return "its material has no diffuse";
 			const auto* rule = InteriorSunWindows::PaneTextureOf(diffuse);
-			auto* mask = rule ? rule->mask : diffuse;
-			auto& textures = GpuTextures::Get();
+			auto& pulled = a_out.block.shape;
+			pulled = PullOf(a_tables, a_shape, a_placements);
 			// A mask still loading gives no binding, and the window is taken up again.
-			GpuTextures::Binding maskBinding;
-			if (!textures.ResolveBinding(mask).Take(maskBinding).Ready())
-				return "its mask has no descriptor";
-			maskBinding = textures.OfKind(std::move(maskBinding), GpuTextures::ViewKind::Texture2D);
-			// A lighting material leaves its diffuse filter to the technique, which sets anisotropic.
-			auto samplerBinding = textures.SamplerBinding(material.addressModes[0], static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kAnisotropic));
-			if (!maskBinding || !samplerBinding)
-				return maskBinding ? "its sampler has no descriptor" : "its mask has no descriptor";
-			a_owners.push_back(std::move(maskBinding.owner));
-			a_owners.push_back(std::move(samplerBinding.owner));
-			auto& block = a_out.block;
-			block.placements = a_placements;
-			block.objectIndex = a_object;
-			block.vertexAddress = geometry.vertexRef;
-			block.indexAddress = geometry.indexRef;
-			block.vertexLayout[0] = static_cast<std::uint32_t>(geometry.vertexDesc);
-			block.vertexLayout[1] = static_cast<std::uint32_t>(geometry.vertexDesc >> 32);
-			block.vertexStride = geometry.vertexStride;
-			block.firstIndex = geometry.firstIndex;
-			block.mask = maskBinding.index;
-			block.sampler = samplerBinding.index;
+			if (BindTexture(a_tables, a_shape, rule ? rule->mask : diffuse, pulled, a_owners) != Bound::Made)
+				return "its mask or sampler has no descriptor";
 			// The engine's alpha test reference where the pane has one, else half way.
-			block.alphaReference = (object.flags & kObjectAlphaTest) ? static_cast<float>((object.flags >> kObjectAlphaThresholdShift) & 0xFFu) / 255.0f : 0.5f;
-			block.transmitOnly = rule ? (rule->transmitOnly ? 1u : 0u) : 0u;
+			pulled.alphaReference = a_shape.AlphaTested() ? a_shape.AlphaThreshold() : 0.5f;
+			a_out.block.transmitOnly = rule && rule->transmitOnly ? 1u : 0u;
 			std::array<float, 4> texcoord;
-			if (const char* why = TexcoordsOf(a_tables.materialSlotKey[object.materialIndex].first, texcoord))
+			if (const char* why = TexcoordsOf(a_tables.materialSlotKey[a_shape.materialIndex].first, texcoord))
 				return why;
-			block.uvTransform = { texcoord[2], texcoord[3], texcoord[0], texcoord[1] };
-			a_out.indexCount = geometry.indexCount;
+			pulled.SetTexcoords(texcoord);
+			a_out.indexCount = a_tables.geometries[a_shape.geometryIndex].indexCount;
 			return nullptr;
 		}
 
@@ -294,9 +261,11 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			}
 			const auto& tables = a_commit.tables;
 			const bool active = Active();
-			std::uint32_t panes = 0;
 			if (active && InteriorSunWindows::HasRules())
-				panes = static_cast<std::uint32_t>(std::ranges::count_if(tables.featureBits, [](std::uint32_t a_bits) { return (a_bits & kFeaturePane) != 0; }));
+				paneShapes.Update(tables, kFeaturePane);
+			else
+				paneShapes = {};
+			const std::uint32_t panes = paneShapes.Marked();
 			std::array<float, 3> sunDirection{};
 			const bool hasSun = active && SunDirection(a_commit, sunDirection);
 			Openings::Frame openings;
@@ -313,10 +282,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			const bool made = Vars::Adopted(Vars::InteriorSunWindows());
 			casters.mapsPending = (panes != 0 && !made) || (openings.wanted && !openings.ready);
 			RenderGraph::TestSupport::GraphFrames::Note("cs.interior-sun.window-entries", resources->drawnFrame.load(std::memory_order_relaxed));
-			if (panes != panesSeen) {
-				panesSeen = panes;
-				logger::info("[DCLF] interior sun: {} window panes in the scene", panes);
-			}
 			if ((!panes && !openings.ready) || !made || !a_commit.shadowViews)
 				return;
 			auto data = std::make_shared<RunData>();
@@ -341,13 +306,12 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			data->height = EntrySize(shape.size.height, data->step);
 			data->frame = a_commit.frame;
 			const std::uint32_t placements = FrameValues::Get().PlacementsIndex();
-			data->panes.reserve(panes);
-			const char* skipped = nullptr;
-			for (std::uint32_t o = 0; o < tables.featureBits.size(); ++o) {
-				if (!(tables.featureBits[o] & kFeaturePane))
-					continue;
+			const std::span<const Shape> shapes = paneShapes.Get() ? std::span<const Shape>(*paneShapes.Get()) : std::span<const Shape>{};
+			data->panes.reserve(shapes.size());
+			const char* skipped = shapes.size() < panes ? "its object has no bindings, material or geometry buffers" : nullptr;
+			for (const auto& shape : shapes) {
 				Pane pane;
-				if (const char* why = MakePane(tables, o, placements, pane, a_commit.executionOwners))
+				if (const char* why = MakePane(tables, shape, placements, pane, a_commit.executionOwners))
 					skipped = why;
 				else
 					data->panes.push_back(pane);
@@ -667,7 +631,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		}
 
 		namespace H = ::Snapshot::Holders;
-		[[maybe_unused]] const bool g_entryHolders = H::Register({ .name = "InteriorSun.WindowEntries", .bound = H::Bound::World, .side = H::Side::Render, .count = [] { return H::Count{ .items = windowsSet ? kCascades : 0u }; }, .holds = "the sun cascades' window entry maps (R16_UNORM, at most the cascade's size each)", .end = [] { SetWindows(false); auto& casters = Extensions::SunCasters(); casters.windowClip = casters.mapsPending = false; }, .endSide = H::Side::Render });
+		[[maybe_unused]] const bool g_entryHolders = H::Register({ .name = "InteriorSun.WindowEntries", .bound = H::Bound::World, .side = H::Side::Render, .count = [] { return H::Count{ .items = windowsSet ? kCascades : 0u }; }, .holds = "the sun cascades' window entry maps (R16_UNORM, at most the cascade's size each)", .end = [] { SetWindows(false); paneShapes = {}; auto& casters = Extensions::SunCasters(); casters.windowClip = casters.mapsPending = false; }, .endSide = H::Side::Render });
 	}
 
 	void Setup()
@@ -731,10 +695,10 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 
 	void RegisterPasses(Api::InstallContext& a_context)
 	{
-		Openings::RegisterPasses(a_context, &InteriorSunWindows::Wanted);
-		a_context.RegisterPass({ .key = "interior-sun.window-entries", .passName = "cs.dclf.shadow.window-entries", .kind = Api::PassKind::Render, .make = &MakeEntries, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &InteriorSunWindows::Wanted });
-		a_context.RegisterPass({ .key = "interior-sun.window-depth", .passName = "cs.dclf.shadow.window-depth", .kind = Api::PassKind::Render, .make = &MakeDepth, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &InteriorSunWindows::Wanted });
-		a_context.RegisterPass({ .key = "interior-sun.window-close", .passName = "cs.dclf.shadow.window-close", .kind = Api::PassKind::Render, .make = &MakeClose, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &InteriorSunWindows::Wanted });
+		Openings::RegisterPasses(a_context, &Loaded);
+		a_context.RegisterPass({ .key = "interior-sun.window-entries", .passName = "cs.dclf.shadow.window-entries", .kind = Api::PassKind::Render, .make = &MakeEntries, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &Loaded });
+		a_context.RegisterPass({ .key = "interior-sun.window-depth", .passName = "cs.dclf.shadow.window-depth", .kind = Api::PassKind::Render, .make = &MakeDepth, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &Loaded });
+		a_context.RegisterPass({ .key = "interior-sun.window-close", .passName = "cs.dclf.shadow.window-close", .kind = Api::PassKind::Render, .make = &MakeClose, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &Loaded });
 	}
 
 	void Install(Api::InstallContext& a_context)

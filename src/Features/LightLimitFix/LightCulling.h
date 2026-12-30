@@ -29,14 +29,12 @@ public:
 		uint32_t lightCount = 0;
 		float lightsNear = 0.0f;
 		float lightsFar = 0.0f;
-		std::array<float, 16> cameraProjInverse{};  // row-major, as in FrameBuffer
-		std::array<float, 16> cameraView{};         // row-major, as in FrameBuffer
 	};
 
 	/** @brief a_clusterCapacity is the grid used while the render size is still zero. */
 	void Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint32_t a_maxLights, uint32_t a_lightStride, uint32_t a_maxLightsPerCluster);
 
-	/** @brief Render thread, before the Prepass anchor runs: copies the frame's lights and camera for its commit. */
+	/** @brief Render thread, before the Prepass anchor runs: copies the frame's lights for its commit. */
 	void SetFrame(const FrameInputs& a_inputs);
 
 	/** @brief Render thread. The cluster grid the frame's buffers hold, 64 pixels of the render size a cluster. Zeros when inactive. */

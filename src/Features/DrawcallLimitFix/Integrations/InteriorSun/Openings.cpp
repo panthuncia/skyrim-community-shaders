@@ -1,5 +1,6 @@
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/Openings.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/InteriorSun.h"
+#include "Features/DrawcallLimitFix/Integrations/InteriorSun/PulledShape.h"
 
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/PassContext.h"
@@ -13,7 +14,6 @@
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/InteriorSun.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Frame/Variables.h"
@@ -77,17 +77,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		struct ShapeBlock
 		{
 			float toClip[3][4]{};
-			RenderGraph::BufferRef vertexAddress;
-			RenderGraph::BufferRef indexAddress;
-			std::uint32_t vertexLayout[2]{};
-			std::uint32_t vertexStride = 0;
-			std::uint32_t firstIndex = 0;
-			std::uint32_t placements = 0;
-			std::uint32_t objectIndex = 0;
-			std::uint32_t diffuse = 0;
-			std::uint32_t sampler = 0;
-			std::array<float, 4> uvTransform{ 1.0f, 1.0f, 0.0f, 0.0f };
-			float alphaThreshold = -1.0f;
+			PulledShape shape;  // its texture is the diffuse
 		};
 		static_assert(sizeof(ShapeBlock) == 29 * 4, "OpeningsOrg.hlsl's ShellShape is 29 words");
 
@@ -135,20 +125,9 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		constexpr std::array<const wchar_t*, static_cast<std::size_t>(Kernel::Count)> kKernelEntries{ L"LoadShell", L"ResetPasses", L"ReduceDepth", L"FindRims", L"RefineRims", L"SeedRegions",
 			L"JoinRegions", L"MeasureRims", L"ClassifyOpenings", L"FindWideCenters", L"ExtendOpeningRims", L"StoreOpenings" };
 
-		struct Shape
-		{
-			std::uint32_t slot = 0;
-			std::uint32_t geometryIndex = 0;
-			std::uint32_t materialIndex = 0;
-			std::uint32_t flags = 0;
-			const RE::BSGeometry* geometry = nullptr;  // a key
-			bool operator==(const Shape&) const = default;
-		};
-		using Shell = std::vector<Shape>;
-
 		struct PlacedShell
 		{
-			std::shared_ptr<const Shell> shell;
+			std::shared_ptr<const Shapes> shell;
 			std::uint64_t content = 0;  // of its shapes and their transforms, whatever their order
 			std::vector<std::array<float, 4>> bounds;
 		};
@@ -156,8 +135,8 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		/** @brief Reads the shell's placements where the frame values finish. Its calls come one at a time, in order. */
 		struct Follower
 		{
-			std::shared_ptr<const Shell> shell;  // the last one posted
-			std::uint64_t upload = 0;            // whose rows it was posted with
+			std::shared_ptr<const Shapes> shell;  // the last one posted
+			std::uint64_t upload = 0;             // whose rows it was posted with
 			org::async::LatestSlot<PlacedShell> placed;
 		};
 
@@ -228,8 +207,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		struct State
 		{
 			std::uint32_t cell = 0;
-			std::array<std::uint64_t, 3> listed{};  // the tables' logs as the shell was last listed
-			std::shared_ptr<const Shell> shell;
+			ShapeList shell;
 			std::shared_ptr<Follower> follower = std::make_shared<Follower>();
 			PlacedShell placed;
 			std::array<Result, kAxes> results{};
@@ -248,32 +226,6 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		void SetKept(bool a_on) { SetVariable(Vars::InteriorSunOpenings(), keptSet, a_on); }
 		void SetWork(bool a_on) { SetVariable(Vars::InteriorSunOpeningsWork(), workSet, a_on); }
 
-		void ListShell(const SceneTables& a_tables)
-		{
-			const std::array<std::uint64_t, 3> now{ a_tables.changeLog.End(), a_tables.geometryLog.End(), a_tables.materialLog.End() };
-			if (state.shell && now == state.listed)
-				return;
-			state.listed = now;
-			auto shell = std::make_shared<Shell>();
-			if (state.shell)
-				shell->reserve(state.shell->size() + 16);
-			for (std::uint32_t o = 0; o < a_tables.featureBits.size(); ++o) {
-				if (!(a_tables.featureBits[o] & kFeatureShell))
-					continue;
-				const auto& object = a_tables.objects[o];
-				if (object.flags & (kObjectNoBindings | kObjectPaletteBlock) || object.geometryIndex >= a_tables.geometries.size() ||
-					object.materialIndex >= a_tables.materials.size())
-					continue;
-				const auto& geometry = a_tables.geometries[object.geometryIndex];
-				if (!geometry.vertexRef || !geometry.indexRef || !geometry.indexCount)
-					continue;
-				constexpr std::uint32_t kLook = kObjectAlphaTest | kObjectTwoSided | (0xFFu << kObjectAlphaThresholdShift);
-				shell->push_back({ o, object.geometryIndex, object.materialIndex, object.flags & kLook, a_tables.objectGeometry[o] });
-			}
-			if (!state.shell || *shell != *state.shell)
-				state.shell = std::move(shell);
-		}
-
 		std::uint64_t Mix(std::uint64_t a_hash, std::uint64_t a_word)
 		{
 			a_hash = (a_hash ^ a_word) * 0x9E3779B97F4A7C15ull;
@@ -281,7 +233,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		}
 
 		/** @brief Where the frame's rows are final. Posts a_shell when it is new or one of its shapes moved. */
-		void ReadPlacements(const DrawnChanges& a_changes, const std::shared_ptr<const Shell>& a_shell, Follower& a_follower)
+		void ReadPlacements(const DrawnChanges& a_changes, const std::shared_ptr<const Shapes>& a_shell, Follower& a_follower)
 		{
 			if (!a_changes.Upload())
 				return;
@@ -346,7 +298,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		}
 
 		/** @brief The shell's draws into a_grid. False while a cutout's diffuse or texcoords are on their way. */
-		bool MakeShapes(const Api::CommitContext& a_commit, const Shell& a_shell, const Grid& a_grid, bool a_doubleSided, std::vector<ShellDraw>& a_out)
+		bool MakeShapes(const Api::CommitContext& a_commit, const Shapes& a_shell, const Grid& a_grid, bool a_doubleSided, std::vector<ShellDraw>& a_out)
 		{
 			const auto& tables = a_commit.tables;
 			const auto& g = a_grid;
@@ -360,44 +312,28 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			base.toClip[0][3] = -1.0f - g.origin[0] * x;
 			base.toClip[1][3] = 1.0f - g.origin[1] * y;
 			base.toClip[2][3] = -g.origin[2] * z;
-			base.placements = FrameValues::Get().PlacementsIndex();
-			auto& textures = GpuTextures::Get();
+			const std::uint32_t placements = FrameValues::Get().PlacementsIndex();
 			std::vector<std::shared_ptr<const void>> owners;
 			a_out.reserve(a_shell.size());
 			for (const auto& shape : a_shell) {
 				const auto& geometry = tables.geometries[shape.geometryIndex];
 				const auto& material = tables.materials[shape.materialIndex];
 				ShellDraw draw{ .block = base, .indexCount = geometry.indexCount, .twoSided = a_doubleSided || (shape.flags & kObjectTwoSided) != 0 };
-				auto& block = draw.block;
-				block.vertexAddress = geometry.vertexRef;
-				block.indexAddress = geometry.indexRef;
-				block.vertexLayout[0] = static_cast<std::uint32_t>(geometry.vertexDesc);
-				block.vertexLayout[1] = static_cast<std::uint32_t>(geometry.vertexDesc >> 32);
-				block.vertexStride = geometry.vertexStride;
-				block.firstIndex = geometry.firstIndex;
-				block.objectIndex = shape.slot;
-				if (auto* diffuse = (shape.flags & kObjectAlphaTest) ? material.textures[0] : nullptr) {
-					GpuTextures::Binding texture;
-					const auto resolved = textures.ResolveBinding(diffuse).Take(texture);
-					if (resolved.Waits())
+				auto& pulled = draw.block.shape;
+				pulled = PullOf(tables, shape, placements);
+				if (auto* diffuse = shape.AlphaTested() ? material.textures[0] : nullptr) {
+					const auto bound = BindTexture(tables, shape, diffuse, pulled, owners);
+					if (bound == Bound::Waits)
 						return false;
-					texture = textures.OfKind(std::move(texture), GpuTextures::ViewKind::Texture2D);
-					auto sampler = textures.SamplerBinding(material.addressModes[0], static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kAnisotropic));
 					// A diffuse that never binds cuts nothing out, as one the material lacks.
-					if (!resolved.Ready() || !texture || !sampler) {
-						a_out.push_back(draw);
-						continue;
+					if (bound == Bound::Made) {
+						std::array<float, 4> texcoord{ 0.0f, 0.0f, 1.0f, 1.0f };
+						if (TexcoordWrites::Records().TryAt(tables.materialSlotKey[shape.materialIndex].first, 0, FrameGlobals::Current().material.vanilla.textureFlips, texcoord) ==
+							TexcoordRecords::Tried::Busy)
+							return false;
+						pulled.SetTexcoords(texcoord);
+						pulled.alphaReference = shape.AlphaThreshold();
 					}
-					std::array<float, 4> texcoord{ 0.0f, 0.0f, 1.0f, 1.0f };
-					if (TexcoordWrites::Records().TryAt(tables.materialSlotKey[shape.materialIndex].first, 0, FrameGlobals::Current().material.vanilla.textureFlips, texcoord) ==
-						TexcoordRecords::Tried::Busy)
-						return false;
-					block.diffuse = texture.index;
-					block.sampler = sampler.index;
-					block.uvTransform = { texcoord[2], texcoord[3], texcoord[0], texcoord[1] };
-					block.alphaThreshold = static_cast<float>((shape.flags >> kObjectAlphaThresholdShift) & 0xFFu) / 255.0f;
-					owners.push_back(std::move(texture.owner));
-					owners.push_back(std::move(sampler.owner));
 				}
 				a_out.push_back(draw);
 			}
@@ -653,7 +589,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		}
 
 		namespace H = ::Snapshot::Holders;
-		[[maybe_unused]] const bool g_openingHolders = H::Register({ .name = "InteriorSun.Openings", .bound = H::Bound::World, .side = H::Side::Render, .count = [] { return H::Count{ .items = state.shell ? static_cast<std::uint32_t>(state.shell->size()) : 0u }; }, .holds = "the cell's static shell by table slot, and the openings found in it (6.2 MB)", .end = [] { Release(); }, .endSide = H::Side::Render });
+		[[maybe_unused]] const bool g_openingHolders = H::Register({ .name = "InteriorSun.Openings", .bound = H::Bound::World, .side = H::Side::Render, .count = [] { return H::Count{ .items = state.shell.Get() ? static_cast<std::uint32_t>(state.shell.Get()->size()) : 0u }; }, .holds = "the cell's static shell by table slot, and the openings found in it (6.2 MB)", .end = [] { Release(); }, .endSide = H::Side::Render });
 	}
 
 	void Setup()
@@ -709,12 +645,12 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			state = {};
 			state.cell = block->cell;
 		}
-		ListShell(a_commit.tables);
-		if (state.shell->empty())
+		state.shell.Update(a_commit.tables, kFeatureShell);
+		if (state.shell.Get()->empty())
 			return frame;
 		frame.wanted = true;
 		SetKept(true);
-		FrameValues::Get().AfterValues([shell = state.shell, follower = state.follower](const DrawnChanges& a_changes) { ReadPlacements(a_changes, shell, *follower); });
+		FrameValues::Get().AfterValues([shell = state.shell.Get(), follower = state.follower](const DrawnChanges& a_changes) { ReadPlacements(a_changes, shell, *follower); });
 		state.follower->placed.TakeInto(state.placed);
 		if (!Vars::Adopted(Vars::InteriorSunOpenings()) || !a_direction)
 			return frame;
@@ -728,7 +664,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		const Limits limits{ block->minimumOpeningWidth, block->maximumOpeningWidth, block->minimumDepthDrop, block->minimumRimCoverage, block->traceOpeningRims };
 		const std::uint64_t content = Mix(state.placed.content, block->unculledCasters);
 		// Only a shell whose placements were read with these slots can be drawn.
-		const bool placed = state.placed.shell == state.shell && !state.placed.bounds.empty();
+		const bool placed = state.placed.shell == state.shell.Get() && !state.placed.bounds.empty();
 		bool due = false, started = false;
 		for (std::uint32_t axis = 0; axis < kAxes; ++axis) {
 			auto& result = state.results[axis];
@@ -744,7 +680,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 					Grid grid;
 					auto run = std::make_shared<RunData>();
 					auto* host = RenderGraphRuntime::Get().Host();
-					if (host && FitGrid(ray, limits.minimumWidth, state.placed.bounds, grid) && MakeShapes(a_commit, *state.shell, grid, block->unculledCasters, run->shapes)) {
+					if (host && FitGrid(ray, limits.minimumWidth, state.placed.bounds, grid) && MakeShapes(a_commit, *state.shell.Get(), grid, block->unculledCasters, run->shapes)) {
 						run->steps = MakeSteps(grid, limits, axis);
 						run->width = grid.width;
 						run->height = grid.height;
@@ -773,7 +709,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 
 	void Release()
 	{
-		if (state.shell || state.cell)
+		if (state.shell.Get() || state.cell)
 			state = {};
 		SetKept(false);
 		SetWork(false);

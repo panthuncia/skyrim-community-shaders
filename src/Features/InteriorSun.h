@@ -35,10 +35,10 @@ public:
 	/** @brief Takes whether the render's cell has the sun from its snapshot. */
 	virtual void BeginRender() override;
 	/** @brief Utility takes the define from the shader cache. */
-	std::string_view GetShaderDefineName() override { return InteriorSunWindows::Wanted() ? "INTERIOR_SUN_WINDOWS" : ""; }
+	std::string_view GetShaderDefineName() override { return loaded ? "INTERIOR_SUN_WINDOWS" : ""; }
 	bool HasShaderDefine(RE::BSShader::Type a_type) override
 	{
-		return InteriorSunWindows::Wanted() && (a_type == RE::BSShader::Type::Lighting || a_type == RE::BSShader::Type::ImageSpace);
+		return loaded && (a_type == RE::BSShader::Type::Lighting || a_type == RE::BSShader::Type::ImageSpace);
 	}
 	/** @brief Declares Drawcall Limit Fix's window entry maps on the render graph. */
 	void SetupResources() override;

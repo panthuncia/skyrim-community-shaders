@@ -261,8 +261,6 @@ namespace
 	}
 }
 
-static_assert(LocalShadowsPasses::kMaxCopies == LightLimitFix::ENGINE_SHADOW_MAP_SLICES);
-
 struct LocalShadowsPasses::Impl
 {
 	std::shared_ptr<LocalShadowShared> shared;

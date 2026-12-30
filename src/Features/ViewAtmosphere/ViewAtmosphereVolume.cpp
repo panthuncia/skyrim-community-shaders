@@ -405,7 +405,7 @@ void ViewAtmosphereVolume::Observe()
 	seen.shadowMap = Deferred::Sun().map;
 	auto& lights = globals::features::lightLimitFix;
 	if (lights.loaded) {
-		seen.localShadows = lights.IsLocalShadowCacheActive() && lights.LocalShadowsOnGraph();
+		seen.localShadows = lights.IsLocalShadowCacheActive();
 		seen.engineShadows = ExponentialHeightFog::HasEngineLocalShadowMaps();
 	}
 	if (globals::features::terrainShadows.IsShadowMapReady())
@@ -459,7 +459,7 @@ ViewAtmosphere::Parameters ViewAtmosphereVolume::Stage()
 		.ibl = useFog && ibl.loaded && ibl.settings.EnableIBL && !ibl.IsDisabledForCurrentScene(),
 		.probes = globals::features::skylighting.loaded,
 		.localLights = localLights,
-		.localShadows = localLights && lights.IsLocalShadowCacheActive() && lights.LocalShadowsOnGraph(),
+		.localShadows = localLights && lights.IsLocalShadowCacheActive(),
 		.engineShadows = engineShadows,
 		.terrain = globals::features::terrainShadows.IsShadowMapReady(),
 		.cloudLayer = globals::features::cloudShadows.loaded,

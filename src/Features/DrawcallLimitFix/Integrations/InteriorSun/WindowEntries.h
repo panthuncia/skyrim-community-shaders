@@ -14,8 +14,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 	/** @brief Render thread. Whether this frame's shadow commit drew the entry maps. */
 	bool DrewThisFrame();
 
-	/** @brief In every install, since the schedule names the passes. None is made while the window shadows are off (PassDef::present). */
+	/** @brief In every install, since the schedule names the passes. None is made without Interior Sun (PassDef::present). */
 	void RegisterPasses(Api::InstallContext& a_context);
-	/** @brief Only while the window shadows are on. */
+	/** @brief Only with Interior Sun. */
 	void Install(Api::InstallContext& a_context);
 }

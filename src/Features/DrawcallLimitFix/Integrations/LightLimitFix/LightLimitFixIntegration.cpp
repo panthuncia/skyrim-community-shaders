@@ -1,23 +1,15 @@
-#include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
-#include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LightLimitFix.h"
-#include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/ParticleLightSprites.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
-#include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 
 #include "Features/LightLimitFix.h"
 #include "Features/LightLimitFix/LightCulling.h"
 #include "Features/LightLimitFix/LocalShadowsPasses.h"
 
 #include <Render/Runtime/NullViews.h>
-#include <array>
-#include <cstdint>
-#include <span>
 
 namespace DCLF::Integrations::LightLimitFix
 {
@@ -38,7 +30,7 @@ namespace DCLF::Integrations::LightLimitFix
 		std::string_view LocalShadowsId()
 		{
 			const auto& lightFix = globals::features::lightLimitFix;
-			return lightFix.loaded && lightFix.LocalShadowsOnGraph() ? Id : std::string_view{};
+			return lightFix.loaded && lightFix.IsLocalShadowCacheActive() ? Id : std::string_view{};
 		}
 
 		void Install(Api::InstallContext& a_context)
@@ -54,44 +46,6 @@ namespace DCLF::Integrations::LightLimitFix
 			ParticleSprites::Install(a_context);
 			a_context.DeclarePerDrawBuffer({ .name = "StrictLightData", .stage = Api::ShaderStage::Pixel, .constantRegister = 3 });
 		}
-	}
-
-	void DrawnLocalShadowViews(std::vector<LocalShadowView>& a_out, std::vector<const RE::BSShadowLight*>& a_dropped)
-	{
-		a_out.clear();
-		a_dropped.clear();
-		const auto* set = Features::Shadows::Native::RenderSet();
-		const auto& draws = IndirectDraws::Get();
-		if (!set || !draws.DrawsShadowViews())
-			return;
-		a_dropped = set->dropped;
-		for (const auto& light : set->lights) {
-			if (light.kind == Features::Shadows::Native::LightKind::Directional || light.views.empty())
-				continue;
-			const auto& view = light.views.front();
-			if (draws.DrewShadowSlice(view.target, view.slice))
-				a_out.push_back({ light.light, static_cast<std::uint32_t>(view.target), view.slice });
-		}
-	}
-
-	bool PickRotatedShadowLights(std::span<const RE::BSShadowLight* const> a_candidates, std::span<const RE::BSShadowLight* const> a_required,
-		std::span<const RE::BSShadowLight* const> a_refused, std::uint32_t a_room, std::vector<const RE::BSShadowLight*>& a_out)
-	{
-		a_out.clear();
-		auto& lightFix = globals::features::lightLimitFix;
-		return lightFix.loaded && lightFix.PickDCLFLocalShadowLights(a_candidates, a_required, a_refused, a_room, a_out);
-	}
-
-	std::shared_ptr<const std::vector<const RE::BSShadowLight*>> ShadowLightRotation()
-	{
-		const auto& lightFix = globals::features::lightLimitFix;
-		return lightFix.loaded ? lightFix.LocalShadowRotation() : nullptr;
-	}
-
-	bool LitFromCache(const RE::BSShadowLight* a_light)
-	{
-		auto& lightFix = globals::features::lightLimitFix;
-		return lightFix.loaded && lightFix.LitFromLocalShadowCache(a_light);
 	}
 
 	Api::Feature Integration()

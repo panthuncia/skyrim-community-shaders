@@ -8,7 +8,8 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunReuse.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
-#include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
+#include "Features/LightLimitFix.h"
+#include "Globals.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/FrameSnapshot.h"
@@ -17,6 +18,7 @@
 
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "State.h"
 
@@ -316,7 +318,7 @@ namespace DCLF::Features::Shadows::Native
 						hosts.push_back(pick.light->light);
 				}
 				// The lights Light Limit Fix's rotation picks lead, best first, and only they draw.
-				if (Integrations::LightLimitFix::PickRotatedShadowLights(keys, hosts, a_set.selection->refused, room, rotated)) {
+				if (globals::features::lightLimitFix.PickDCLFLocalShadowLights(keys, hosts, a_set.selection->refused, room, rotated)) {
 					std::ranges::stable_sort(seen, {}, [&](const Pick& a_pick) { return std::ranges::find(rotated, a_pick.light->light) - rotated.begin(); });
 					keep = (std::min)(rotated.size(), seen.size());
 					past = "left out by the rotation";
@@ -365,9 +367,7 @@ namespace DCLF::Features::Shadows::Native
 				if (notes)
 					AddPickNote(light, !left, left ? left : &light == sun ? "the sun" :
 																			tested);
-				if (left)
-					a_set.dropped.push_back(light.light);
-				else
+				if (!left)
 					lights.push_back(std::move(light));
 			}
 			a_set.lights = std::move(lights);
@@ -444,6 +444,13 @@ namespace DCLF::Features::Shadows::Native
 	const LightSet* RenderSet()
 	{
 		return adopted.get();
+	}
+
+	bool DrewLocalMap(const ShadowLight& a_light)
+	{
+		const auto& draws = SceneRenderer::IndirectDraws::Get();
+		return a_light.kind != LightKind::Directional && !a_light.views.empty() && draws.DrawsShadowViews() &&
+		       draws.DrewShadowSlice(a_light.views.front().target, a_light.views.front().slice);
 	}
 }
 

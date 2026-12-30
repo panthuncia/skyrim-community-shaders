@@ -6,7 +6,7 @@
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
-#include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
+#include "Features/LightLimitFix.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Zones.h"
 
@@ -467,7 +467,7 @@ namespace DCLF::Features::ShadowMask::Native
 	 */
 	static bool MaskUnread(const Light& a_light)
 	{
-		if (a_light.kind == LightKind::Directional || !Integrations::LightLimitFix::LitFromCache(a_light.light))
+		if (a_light.kind == LightKind::Directional || !globals::features::lightLimitFix.LitFromLocalShadowCache(a_light.light))
 			return false;
 		const auto& globals = SceneRenderer::FrameGlobals::Current();
 		return a_light.maskIndex != 0 || (globals.interior && globals.noSunShadowDir && !globals.sunlitInterior);

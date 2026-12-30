@@ -8,7 +8,7 @@
 #include <memory>
 #include <vector>
 
-/** @brief The lights of glow sprites, handed to Light Limit Fix by whoever draws the sprites. */
+/** @brief The lights of glow sprites, which Drawcall Limit Fix's integration finds and Light Limit Fix adds to its own. */
 namespace LLFSprites
 {
 	/**
@@ -24,7 +24,7 @@ namespace LLFSprites
 		bool operator==(const VertexTint&) const = default;
 	};
 
-	/** @brief How a sprite under billboards turns to the camera. Only the source knows the rows' layout. */
+	/** @brief How a sprite under billboards turns to the camera. Only Turned knows the rows' layout. */
 	using Turn = std::shared_ptr<const std::vector<std::array<float, 4>>>;
 
 	/** @brief One sprite's values, as its writers left them. */
@@ -50,17 +50,9 @@ namespace LLFSprites
 		std::vector<Light> lights;
 	};
 
-	struct Source
-	{
-		/** @brief Any thread, never waits: the newest complete block, or null before the first. */
-		std::shared_ptr<const Block> (*newest)() = nullptr;
-		/**
-		 * @brief A sprite's world position and radius (w) once a_turn turned it to a camera, with its outermost billboard at a_place.
-		 * Render thread.
-		 */
-		std::array<float, 4> (*turned)(const Turn& a_turn, const std::array<float, 3>& a_place, const RE::NiMatrix3& a_rotation, const RE::NiPoint3& a_eye) = nullptr;
-	};
+	/** @brief Any thread, never waits: the newest complete block, or null before the first. */
+	std::shared_ptr<const Block> Newest();
 
-	/** @brief At install. The source lives for the session. */
-	void SetSource(const Source& a_source);
+	/** @brief A sprite's world position and radius (w) once a_turn turned it to a camera, with its outermost billboard at a_place. Render thread. */
+	std::array<float, 4> Turned(const Turn& a_turn, const std::array<float, 3>& a_place, const RE::NiMatrix3& a_rotation, const RE::NiPoint3& a_eye);
 }

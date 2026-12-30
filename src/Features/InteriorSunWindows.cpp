@@ -311,11 +311,6 @@ namespace
 
 namespace InteriorSunWindows
 {
-	bool Wanted()
-	{
-		return globals::features::interiorSun.loaded;
-	}
-
 	void InstallHooks()
 	{
 		stl::write_vfunc<0x27, BSLightingShaderProperty_SetupGeometry>(RE::VTABLE_BSLightingShaderProperty[0]);
