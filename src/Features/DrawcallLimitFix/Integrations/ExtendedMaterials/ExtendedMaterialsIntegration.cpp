@@ -181,18 +181,6 @@ namespace DCLF::Integrations::ExtendedMaterials
 				a_text += pages->Describe() + "\n";
 		}
 
-		template <const std::string_view& Id>
-		std::string_view VirtualTextureId()
-		{
-			return ::TerrainVTPasses::Get().LandTarget() ? Id : std::string_view{};
-		}
-
-		template <const std::string_view& Id>
-		void RegisterTexture(Api::InstallContext& a_context, std::string_view a_name, std::uint32_t a_register, org::runtime::NullViewKind a_declared, bool a_depth = false)
-		{
-			a_context.RegisterFrameTexture({ .name = a_name, .textureRegister = a_register, .faces = true, .graphResources = { Id }, .facesGraphResources = { Id }, .graphId = &VirtualTextureId<Id>, .depth = a_depth, .declared = a_declared });
-		}
-
 		// On the capturing thread. As TerrainBlending's hook tells what draws over the ground without fading into it.
 		bool MovesOverGround(const RE::TESObjectREFR& a_reference)
 		{
@@ -217,13 +205,15 @@ namespace DCLF::Integrations::ExtendedMaterials
 			a_context.RegisterViewWork({ .view = gView, .point = Api::ViewPoint::DepthSubmitted, .run = &Execute });
 			a_context.RegisterReportLines({ .name = "terrain pages", .text = &Lines });
 
+			using NullKind = org::runtime::NullViewKind;
+			using Passes = ::TerrainVTPasses;
+			a_context.RegisterFrameTexture({ .name = "terrain virtual texture page table", .textureRegister = 23, .faces = true, .graphResources = { Passes::kPageTableId }, .declared = NullKind::Texture2DArray });
+			a_context.RegisterFrameTexture({ .name = "terrain virtual texture pool", .textureRegister = 32, .faces = true, .graphResources = { Passes::kPoolId }, .declared = NullKind::Texture2DArray });
+			a_context.RegisterFrameTexture({ .name = "terrain virtual texture albedo", .textureRegister = 57, .faces = true, .graphResources = { Passes::kAlbedoId } });
+			a_context.RegisterFrameTexture({ .name = "terrain virtual texture height", .textureRegister = 68, .faces = true, .graphResources = { Passes::kHeightId } });
 			// LOD land's vertex stage takes the land's heights from the LOD terrain data, in the depth pass too.
-			RegisterTexture<::TerrainVTPasses::kPageTableId>(a_context, "terrain virtual texture page table", 23, org::runtime::NullViewKind::Texture2DArray);
-			RegisterTexture<::TerrainVTPasses::kLodDataId>(a_context, "LOD terrain data", 27, org::runtime::NullViewKind::Texture2D, true);
-			RegisterTexture<::TerrainVTPasses::kPoolId>(a_context, "terrain virtual texture pool", 32, org::runtime::NullViewKind::Texture2DArray);
-			RegisterTexture<::TerrainVTPasses::kAlbedoId>(a_context, "terrain virtual texture albedo", 57, org::runtime::NullViewKind::Texture2D);
-			RegisterTexture<::TerrainVTPasses::kHeightId>(a_context, "terrain virtual texture height", 68, org::runtime::NullViewKind::Texture2D);
-			RegisterTexture<::TerrainVTPasses::kLodConstantsId>(a_context, "LOD terrain constants", 33, org::runtime::NullViewKind::StructuredBuffer, true);
+			a_context.RegisterFrameTexture({ .name = "LOD terrain data", .textureRegister = 27, .faces = true, .graphResources = { Passes::kLodDataId }, .depth = true });
+			a_context.RegisterFrameTexture({ .name = "LOD terrain constants", .textureRegister = 33, .faces = true, .graphResources = { Passes::kLodConstantsId }, .depth = true, .declared = NullKind::StructuredBuffer });
 
 			movableFact = a_context.RegisterReferenceFact({ .name = "moves over the ground", .none = false, .sample = &MovesOverGround });
 			a_context.RegisterFeatureObjectBit({ .bit = kFeatureNoGroundBlend, .applies = &KeepsOutOfGround, .recordFlag = kRecordNoGroundBlend });

@@ -361,7 +361,7 @@ namespace SceneRenderer
 			a_commit.bindingOwners.insert(a_commit.bindingOwners.end(), frameTextureOwners.begin(), frameTextureOwners.end());
 		for (const auto& texture : frameTextures) {
 			std::uint32_t graphIndex = 0;
-			if (depthOnly && texture.depth && texture.graphId && Extensions::FrameTextureIndex(texture, graphIndex))
+			if (depthOnly && texture.depth && Extensions::FrameTextureIndex(texture, graphIndex))
 				a_frameTextures[texture.textureRegister] = graphIndex;
 		}
 		ZoneNamedN(frameBuffersZone, "CS.DCLF.CMP.FT.FrameBuffers", true);
