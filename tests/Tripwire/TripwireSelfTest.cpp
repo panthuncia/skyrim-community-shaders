@@ -277,7 +277,7 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 				context->Draw(3, 0);
 				return true;
 			});
-			// A getter answers the kept binds, none yet: the array is zeroed for the count passed in, then the count.
+			// No bind is kept: a getter zeroes the array for the count passed in, then the count.
 			{
 				const auto before = Detail::Calls(Kind::DeviceContext, "RSGetViewports");
 				D3D11_VIEWPORT viewports[2];
@@ -286,15 +286,6 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 				context->RSGetViewports(&count, viewports);
 				a_check(count == 0 && viewports[0].Width == 0.0f && viewports[1].Width == 0.0f, "ID3D11DeviceContext::RSGetViewports answers no viewport");
 				a_check(Detail::Calls(Kind::DeviceContext, "RSGetViewports") == before, "a context getter is no tripwire");
-				const D3D11_VIEWPORT set{ 0.0f, 0.0f, 64.0f, 32.0f, 0.0f, 1.0f };
-				context->RSSetViewports(1, &set);
-				count = 2;
-				context->RSGetViewports(&count, viewports);
-				a_check(count == 1 && viewports[0].Width == 64.0f && viewports[1].Width == 0.0f, "a context keeps the viewport it was given");
-				context->ClearState();
-				count = 2;
-				context->RSGetViewports(&count, viewports);
-				a_check(count == 0, "ClearState drops the kept binds");
 			}
 			CheckTrip(a_check, Kind::DeviceContext, "GetData", [&] {
 				std::uint32_t data = 0xCDCDCDCD;
@@ -454,13 +445,11 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 			auto context = CreateDeviceContext({ .name = "SelfTest::BindContext" });
 			const auto bindBefore = Detail::Calls(Kind::DeviceContext, "PSSetShaderResources");
 			context->PSSetShaderResources(0, 2, views);
-			a_check(Detail::Calls(Kind::DeviceContext, "PSSetShaderResources") == bindBefore, "a context keeps a bind and records nothing");
+			a_check(Detail::Calls(Kind::DeviceContext, "PSSetShaderResources") == bindBefore, "a context drops a bind and records nothing");
 			{
-				ID3D11ShaderResourceView* read[2] = { nullptr, reinterpret_cast<ID3D11ShaderResourceView*>(1) };
+				ID3D11ShaderResourceView* read[2] = { reinterpret_cast<ID3D11ShaderResourceView*>(1), reinterpret_cast<ID3D11ShaderResourceView*>(1) };
 				context->PSGetShaderResources(0, 2, read);
-				a_check(read[0] == outerSrv.get() && read[1] == nullptr, "a context answers the views it was given, handles as they were");
-				if (read[0])
-					read[0]->Release();
+				a_check(!read[0] && !read[1], "a context answers no view, since it keeps no binds");
 			}
 			const auto drawBefore = Detail::Calls(Kind::DeviceContext, "Draw");
 			context->Draw(3, 0);

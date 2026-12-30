@@ -35,9 +35,9 @@ namespace Snapshot::EngineReads
 		std::array<std::atomic<std::uint64_t>, kKinds> g_frames{};
 
 		constexpr std::array<const char*, static_cast<std::size_t>(Object::Count)> kObjectNames{ "Sky", "TES", "Player", "Camera", "ShadowState", "GraphicsState",
-			"Renderer", "ShaderManagerState", "Accumulator", "Shaders", "Timer", "Calendar", "Ini", "UI", "ImageSpace", "Water", "Data", "BoundState",
+			"Renderer", "ShaderManagerState", "Accumulator", "Shaders", "Timer", "Calendar", "Ini", "UI", "ImageSpace", "Water", "Data",
 			"ShadowLights", "Scene" };
-		constexpr std::array<const char*, static_cast<std::size_t>(Category::Count)> kCategoryNames{ "capture-point", "record-time", "bound-state", "other" };
+		constexpr std::array<const char*, static_cast<std::size_t>(Category::Count)> kCategoryNames{ "capture-point", "record-time", "other" };
 
 		const char* NameOf(Object a_object) { return kObjectNames[static_cast<std::size_t>(a_object)]; }
 		const char* NameOf(Category a_category) { return kCategoryNames[static_cast<std::size_t>(a_category)]; }
@@ -72,7 +72,7 @@ namespace Snapshot::EngineReads
 		constexpr bool RenderOwned(Object a_object)
 		{
 			return a_object == Object::Renderer || a_object == Object::GraphicsState || a_object == Object::ShadowState || a_object == Object::Shaders ||
-			       a_object == Object::BoundState || a_object == Object::Accumulator;
+			       a_object == Object::Accumulator;
 		}
 
 #ifndef CS_RELEASE_PROFILE
@@ -143,7 +143,7 @@ namespace Snapshot::EngineReads
 		if (RenderThread::OnRenderThread() || org::runtime::OnLateRecordingWorker())
 			return !RenderOwned(object);
 		// A frame the game thread draws itself, such as a menu's 3D scene, makes that thread the render owner.
-		return ::FrameAnchors::IsMainThread() && !::FrameAnchors::IsRenderOwner() && (category == Category::RecordTime || category == Category::BoundState);
+		return ::FrameAnchors::IsMainThread() && !::FrameAnchors::IsRenderOwner() && category == Category::RecordTime;
 	}
 
 	std::uint64_t Site::Live() const noexcept

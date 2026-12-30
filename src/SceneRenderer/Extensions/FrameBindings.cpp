@@ -630,10 +630,6 @@ namespace SceneRenderer::Extensions
 
 	void UnprovidedFrameRegister(std::string_view a_reader, std::uint32_t a_register)
 	{
-		CS_ENGINE_READ_MARK(BoundState, BoundState);
-		winrt::com_ptr<ID3D11ShaderResourceView> view;
-		globals::d3d::context->PSGetShaderResources(a_register, 1, view.put());
-		::RenderGraph::Fatal("DCLF frame textures", fmt::format("{} reads t{}, which no feature registers (Api/FrameBindings.h). The context holds {} there", a_reader,
-														a_register, DescribeView(view.get())));
+		::RenderGraph::Fatal("DCLF frame textures", fmt::format("{} reads t{}, which no feature registers (Api/FrameBindings.h)", a_reader, a_register));
 	}
 }

@@ -33,7 +33,6 @@ namespace Snapshot::EngineReads
 		ImageSpace,          // ImageSpaceManager
 		Water,               // TESWaterSystem
 		Data,                // TESDataHandler, ProcessLists, the grass manager and other game data
-		BoundState,          // GPU state the engine bound to the D3D11 context
 		ShadowLights,        // ShadowSceneNode's shadow lights: their NiLights, descriptors, cameras and the selection's results
 		Scene,               // a walk of the scene graph: nodes, geometry, properties and materials (counted once per walk)
 		Count
@@ -43,7 +42,6 @@ namespace Snapshot::EngineReads
 	{
 		CapturePoint,  // in a hook that captures game state, scattered across the engine's render sequence
 		RecordTime,    // while CS records its frame (commits, passes, feature draw code)
-		BoundState,    // what the engine bound to the D3D11 context
 		Other,         // setup, settings UI, load-time work, game-thread work outside the frame's recording
 		Count
 	};
