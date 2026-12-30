@@ -100,7 +100,6 @@ namespace DCLF
 	private:
 		LightSelection() = default;
 		bool SharesRoomWithCamera(const RE::BSShadowLight* a_light);
-		static void TellKeptLights(const Frame& a_frame);
 		/** @brief A shadow light the selection weighed, for the capture's portal history. The verdict says why it was kept or not. */
 		struct Candidate
 		{

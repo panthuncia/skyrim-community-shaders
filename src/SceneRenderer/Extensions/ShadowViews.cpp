@@ -56,7 +56,7 @@ namespace SceneRenderer::Extensions
 				FillRegistered(set.maps[v], a_maps[v]);
 		for (std::size_t s = 0; s < a_sources.size(); ++s) {
 			if (a_sources[s].source < Api::ShadowSource::Count)
-				set.sources[s] = { true, a_sources[s].camera, a_sources[s].lightKept, a_sources[s].frameStart, a_sources[s].focusTargets };
+				set.sources[s] = { true, a_sources[s].camera, a_sources[s].frameStart, a_sources[s].focusTargets };
 		}
 		DeriveShadowOrders(set);
 		Detail::resolvedShadowViews = std::move(set);

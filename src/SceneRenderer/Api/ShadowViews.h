@@ -15,7 +15,6 @@ namespace SceneRenderer::Api
 	class OcclusionTargetImport;
 	class OccluderLeaf;
 	class OcclusionCamera;
-	class ShadowLightKept;
 	class ShadowSourceCamera;
 	class ShadowFocusTargets;
 
@@ -72,14 +71,12 @@ namespace SceneRenderer::Api
 	 * @brief A shadow source. The feature computes the cameras, with the math in SceneRenderer/Render/Shadow/ShadowCameras.h.
 	 *
 	 * - camera: render thread, per view. Leaves the camera null when the source has none this frame.
-	 * - lightKept: Spot and Point only. Called once per kept light at the end of light selection.
 	 * - focusTargets: Focus only, render thread. In the engine's order: target i is the one the shadow mask reads as stencil i + 1.
 	 */
 	struct ShadowSourceContribution
 	{
 		ShadowSource source = ShadowSource::Count;
 		void (*camera)(ShadowSourceCamera& a_camera) = nullptr;
-		void (*lightKept)(const ShadowLightKept& a_light) = nullptr;
 		void (*frameStart)(std::uint32_t a_frame) = nullptr;
 		void (*focusTargets)(ShadowFocusTargets& a_targets) = nullptr;
 	};

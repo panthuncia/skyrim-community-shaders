@@ -1,6 +1,7 @@
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalContextAtlas.h"
+#include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
@@ -8,7 +9,6 @@
 
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -262,23 +262,10 @@ namespace DCLF
 		frame.valid = true;
 		// The board holds spans into frame, valid until the next Select.
 		ShadowViews::LightSlots().Publish(frame.sceneFrame, frame.slots, frame.focusHosts, frame.focusCount);
-		TellKeptLights(frame);
+		Features::Shadows::Local::RecordLightViews(frame);
 		if (history) {
 			std::ranges::stable_sort(noted, {}, &Candidate::order);
 			NoteHistory(noted);
-		}
-	}
-
-	void LightSelection::TellKeptLights(const Frame& a_frame)
-	{
-		const auto& spot = Extensions::ShadowSourceOf(Api::ShadowSource::Spot);
-		const auto& point = Extensions::ShadowSourceOf(Api::ShadowSource::Point);
-		for (const auto& selected : a_frame.locals) {
-			auto* light = const_cast<RE::BSShadowLight*>(selected.light);
-			const auto* source = light->GetIsFrustumLight() ? &spot : light->GetIsParabolicLight() ? &point :
-			                                                                                         nullptr;
-			if (source && source->lightKept)
-				source->lightKept({ selected.light, a_frame.sceneFrame });
 		}
 	}
 }

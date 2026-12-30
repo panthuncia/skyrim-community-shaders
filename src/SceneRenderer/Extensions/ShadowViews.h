@@ -75,13 +75,6 @@ namespace SceneRenderer::Api
 		std::array<float, 4> port{};  // NiRect<float>: left, right, top, bottom
 	};
 
-	class ShadowLightKept
-	{
-	public:
-		const RE::BSShadowLight* light = nullptr;
-		std::uint32_t sceneFrame = 0;  // of the selection
-	};
-
 	// A view's light, descriptor and scene frame. The source answers with DCLF's camera, or null, and for a focus view the target's node.
 	class ShadowSourceCamera
 	{
@@ -130,7 +123,6 @@ namespace SceneRenderer::Extensions
 	{
 		bool registered = false;
 		void (*camera)(Api::ShadowSourceCamera&) = nullptr;
-		void (*lightKept)(const Api::ShadowLightKept&) = nullptr;
 		void (*frameStart)(std::uint32_t) = nullptr;
 		void (*focusTargets)(Api::ShadowFocusTargets&) = nullptr;  // Focus only
 	};
