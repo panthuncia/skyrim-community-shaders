@@ -5,7 +5,6 @@
 #include "SceneRenderer/EngineAccess/Family/DrawPass.h"
 
 #include "Deferred.h"
-#include "EnginePorts/Queries/OcclusionQueries.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -13,9 +12,9 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameStaging.h"
+#include "RenderGraph/GraphResources.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -28,11 +27,14 @@
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
 #include <Render/PassBuilders.h>
+#include <Render/RunReadback.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/ExternalTextureResource.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstring>
 #include <format>
@@ -72,8 +74,8 @@ namespace DCLF::Features::Sky::SkyDraws
 		enum class Part : std::uint8_t
 		{
 			Main,        // every draw, on the GBuffer targets with the depth target
-			FaceSky,     // a face's draws that write no occlusion, with the face's depth target
-			FaceClouds,  // a face's cloud draws that write Cloud Shadows' layers, without a depth target (as Cloud Shadows binds them)
+			FaceSky,     // a face's clear, then its draws that write no occlusion, with the face's depth target
+			FaceClouds,  // a face's cloud draws that write Cloud Shadows' cubemaps, without a depth target (as Cloud Shadows binds them)
 			Sun,         // on kMAIN with its depth, reading the Z-prepass copy at t17
 			Glare,       // as Sun, with the depth test off
 		};
@@ -83,7 +85,20 @@ namespace DCLF::Features::Sky::SkyDraws
 			return a_part == Part::Main || a_part == Part::Glare || (a_part == Part::FaceClouds) == a_draw.occlusion;
 		}
 
-		namespace Queries = ::RenderGraph::Engine::OcclusionQueries;
+		/** @brief The sun's occlusion query: a query for each run, whose count the run resolves and reads back. */
+		struct SunQuery
+		{
+			// Indexed by the run's lease. As many as the readback has regions, which refuses a lease past them.
+			static constexpr std::uint32_t kQueries = 256;
+			rhi::QueryPoolPtr pool;
+			std::unique_ptr<::RenderGraph::GraphResources::StructuredBuffer> count;  // the run's count, 64 bits
+			std::shared_ptr<org::RunReadback> readback;
+			std::shared_ptr<org::LatchBlock> stamp;
+			// The render thread writes both. The game thread reads them.
+			std::atomic<std::uint32_t> last{ 0 };  // the last query committed, which is its readback stamp
+			std::atomic<SunAnswer> answer{};
+			static_assert(std::atomic<SunAnswer>::is_always_lock_free);
+		};
 
 		struct Client : Family::ClientState<Run>
 		{
@@ -91,10 +106,9 @@ namespace DCLF::Features::Sky::SkyDraws
 			bool cloudShadows = false;  // Cloud Shadows' published occlusion is read (t25)
 			std::array<FrameAnchors::Texture, 3> colours;
 			FrameAnchors::Texture cubemap, depth, sceneDepth;
-			std::shared_ptr<Queries::QueryRing> queries;
-			// The ring's readback count, observed at setup and when a commit adds a chunk. The client's key reads it.
-			std::unique_ptr<::RenderGraph::Frame::Observed<std::size_t>> readbacks;
-			std::array<FrameAnchors::Texture, kCloudLayers> layers;
+			std::shared_ptr<SunQuery> sun;                           // View::Sun only
+			FrameAnchors::Texture clouds;                            // Cloud Shadows' cubemap of all clouds, for the faces
+			std::array<FrameAnchors::Texture, kCloudLayers> layers;  // and of the clouds up to each layer, null without Physical Sky
 			std::uint32_t null2D = GpuTextures::kInvalid, nullCube = GpuTextures::kInvalid;
 			Family::Owners nullOwners;
 			// Kept per run, since a pass may record after the render thread published the next one.
@@ -106,11 +120,11 @@ namespace DCLF::Features::Sky::SkyDraws
 		{
 			SharedConstants::Bindings shared;
 			std::array<org::DeclaredViewToken, 3> colours{};
-			std::array<org::DeclaredViewToken, kFaces> faces{};
+			std::array<org::DeclaredViewToken, kFaces> faces{}, clouds{};
 			std::array<std::array<org::DeclaredViewToken, kFaces>, kCloudLayers> layers{};
 			org::DeclaredViewToken depth{}, sceneDepth{}, cloudShadows{};
 			bool hasCloudShadows = false;
-			std::size_t queryReadbacks = 0;  // the sun's part: the query ring's readbacks declared (QueryRing::Resolve)
+			org::ResourceBindingToken count;  // the sun's part: what its query counted
 		};
 
 		struct Frame
@@ -138,10 +152,7 @@ namespace DCLF::Features::Sky::SkyDraws
 					bindings.colours[0] = a_builder.RenderTarget(c.colours[0]).View();
 					bindings.depth = a_builder.DepthReadWrite(c.depth).View();
 					bindings.sceneDepth = a_builder.ShaderResource(c.sceneDepth).View();
-					for (const auto& readback : c.queries->Readbacks()) {
-						a_builder.CopyDestination(readback);
-						++bindings.queryReadbacks;
-					}
+					bindings.count = a_builder.CopyDestination(c.sun->count->Graph());
 					return bindings;
 				}
 				if (part == Part::Main) {
@@ -154,9 +165,12 @@ namespace DCLF::Features::Sky::SkyDraws
 						bindings.faces[f] = a_builder.RenderTarget(c.cubemap, org::RtvView{ UINT32_MAX, 0, f }).View();
 				}
 				if (part == Part::FaceClouds) {
-					for (std::uint32_t l = 0; l < kCloudLayers; ++l)
-						for (std::uint32_t f = 0; f < kFaces; ++f)
-							bindings.layers[l][f] = a_builder.RenderTarget(c.layers[l], org::RtvView{ UINT32_MAX, 0, f }).View();
+					for (std::uint32_t f = 0; f < kFaces; ++f) {
+						const org::RtvView view{ UINT32_MAX, 0, f };
+						bindings.clouds[f] = a_builder.RenderTarget(c.clouds, view).View();
+						for (std::uint32_t l = 0; l < kCloudLayers && c.layers[l]; ++l)
+							bindings.layers[l][f] = a_builder.RenderTarget(c.layers[l], view).View();
+					}
 					// Read, not tested, as Cloud Shadows binds it.
 					bindings.sceneDepth = a_builder.ShaderResource(c.depth).View();
 				} else {
@@ -183,16 +197,11 @@ namespace DCLF::Features::Sky::SkyDraws
 				return { client, part, instance };
 			}
 
-			// The commands depend on the run's structure (Run::Hash), the gates' answer and its storage. The sun's queries are indexed by the run's
-			// lease, which a stable run keeps. A run whose range Resolve leaves unresolved gets a key that never repeats, because only a
-			// recording marks it unresolved.
+			// The commands depend on the run's structure (Run::Hash), the gates' answer and its storage. The sun's query is indexed by the run's
+			// lease, which a stable run keeps.
 			static constexpr bool kRecordKeyedBySkip = true;
-			static std::uint64_t RecordKeyAtExecution(const Bindings& a_bindings, const Frame& a_frame, const org::PassRecordContext& a_recording)
+			static std::uint64_t RecordKeyAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				if (a_frame.part == Part::Sun && !a_frame.client->queries->Resolves(a_recording.Run(), a_bindings.queryReadbacks)) {
-					static std::atomic<std::uint64_t> unique{ 0 };
-					return ~0ull - unique.fetch_add(1, std::memory_order_relaxed);
-				}
 				const auto committed = a_frame.client->draws[a_frame.instance].Find(a_recording.Run());
 				if (!committed)
 					return 0;
@@ -205,7 +214,9 @@ namespace DCLF::Features::Sky::SkyDraws
 
 			static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return a_frame.client->draws[a_frame.instance].Skips(a_recording.Run());
+				const auto& draws = a_frame.client->draws[a_frame.instance];
+				// A face is cleared also without a sky.
+				return a_frame.part == Part::FaceSky ? !draws.Find(a_recording.Run()) : draws.Skips(a_recording.Run());
 			}
 
 			static void Record(const Bindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
@@ -229,7 +240,8 @@ namespace DCLF::Features::Sky::SkyDraws
 				block.headers = run.headerIndices;
 				const std::uint32_t face = run.face < kFaces ? run.face : 0;
 
-				bool clearFirst = part == Part::FaceSky;
+				if (part == Part::FaceSky)
+					ClearFace(a_recording, a_bindings, run);
 				RasterProgram::PassRun passes(a_recording);
 				EffectBlock effectBlock{ .shared = block.shared };
 				const auto draw = [&](const RasterProgram& a_program, std::uint32_t a_index, std::span<const RasterProgram::Colour> a_colours,
@@ -242,14 +254,9 @@ namespace DCLF::Features::Sky::SkyDraws
 						effectBlock.bones = latched.effect.size() > kEffectBonesAt ? ShaderBindings::LatchOf(*storage.latch, latchRun, latched.effectOffset + kEffectBonesAt) : effectBlock.draw;
 						effectBlock.frame = ShaderBindings::LatchOf(*storage.latch, latchRun, latched.effectOffset + kEffectFrameAt);
 					}
-					const bool clears = std::exchange(clearFirst, false);
-					const RasterProgram::Depth depth{ .view = &a_bindings.depth, .readOnly = false, .load = clears ? rhi::LoadOp::Clear : rhi::LoadOp::Load, .clear = 1.0f, .clearStencil = clears };
-					std::array<RasterProgram::Colour, 3> colours{};
-					std::copy(a_colours.begin(), a_colours.end(), colours.begin());
-					if (clears && !colours.empty())
-						colours[0].load = rhi::LoadOp::Clear;
+					const RasterProgram::Depth depth{ .view = &a_bindings.depth, .readOnly = false };
 					auto desc = Family::DescOf(latched, storage, a_index);
-					desc.colours = { colours.data(), a_colours.size() };
+					desc.colours = a_colours;
 					desc.depth = part == Part::FaceClouds ? nullptr : &depth;
 					desc.constants = effect ? ShaderBindings::Data(effectBlock) : ShaderBindings::Data(block);
 					desc.debugName = effect ? "SkyEffect" : "Sky";
@@ -263,55 +270,87 @@ namespace DCLF::Features::Sky::SkyDraws
 					block.sharedDepth = block.depth;
 					block.cloudShadows = c.nullCube;
 					block.headers = { c.null2D, c.null2D, c.nullCube, c.nullCube };
-					const auto& queries = *c.queries;
+					const auto pool = c.sun->pool->GetHandle();
+					const std::uint32_t query = latchRun.lease;
 					auto& commands = a_recording.Commands();
-					queries.Reset(commands, latchRun);
-					std::uint32_t begun = 0;
+					commands.ResetQueries(pool, query, 1);
 					const RasterProgram::Colour colour{ .view = &a_bindings.colours[0] };
-					for (std::uint32_t i = 0; i < run.draws.size() && i < queries.PerRun(); ++i) {
-						const auto& latched = run.draws[i];
-						if (latched.program &&
-							draw(*static_cast<const RasterProgram*>(latched.program.get()), i, { &colour, 1 }, queries.Pool(latchRun), queries.Index(latchRun, i)))
-							begun |= 1u << i;
-					}
+					const auto& program = run.draws.front().program;
+					const bool counted = program && draw(*static_cast<const RasterProgram*>(program.get()), 0, { &colour, 1 }, pool, query);
 					passes.End();
-					queries.Resolve(commands, latchRun, begun, a_bindings.queryReadbacks);
+					// The resolve waits for a query that never began.
+					if (!counted) {
+						commands.BeginQuery(pool, query);
+						commands.EndQuery(pool, query);
+					}
+					commands.ResolveQueryData(pool, query, 1, a_recording.Resolve(a_bindings.count).GetHandle(), 0);
 					return;
 				}
 
-				for (std::uint32_t i = 0; i < run.draws.size(); ++i) {
+				const auto count = static_cast<std::uint32_t>(run.draws.size());
+				if (part == Part::FaceClouds) {
+					// The clouds before a_end, into one cubemap.
+					const auto fill = [&](const org::DeclaredViewToken& a_target, std::uint32_t a_end, auto a_program) {
+						std::array colours{ RasterProgram::Colour{ .view = &a_bindings.faces[face] }, RasterProgram::Colour{ .view = &a_target, .load = rhi::LoadOp::Clear } };
+						for (std::uint32_t i = 0; i < a_end; ++i)
+							if (run.draws[i].occlusion && draw(*static_cast<const RasterProgram*>((run.draws[i].*a_program).get()), i, colours))
+								colours[1].load = rhi::LoadOp::Load;
+					};
+					fill(a_bindings.clouds[face], count, &Draw::program);
+					// The layers' programs mask the face, which has its clouds now.
+					for (std::uint32_t i = 0; i < count; ++i)
+						if (const auto& cloud = run.draws[i]; cloud.occlusion && cloud.occlusionProgram)
+							fill(a_bindings.layers[cloud.layer][face], i + 1, &Draw::occlusionProgram);
+					return;
+				}
+				for (std::uint32_t i = 0; i < count; ++i) {
 					const auto& latched = run.draws[i];
 					if (!InPart(part, latched) || !latched.program)
 						continue;
 					const auto& program = *static_cast<const RasterProgram*>(latched.program.get());
 					std::array<RasterProgram::Colour, 3> colours{};
-					std::uint32_t count = 0;
+					std::uint32_t targets = 0;
 					if (part == Part::Main) {
 						for (const auto& token : a_bindings.colours)
-							colours[count++] = { .view = &token };
+							colours[targets++] = { .view = &token };
 					} else
-						colours[count++] = { .view = part == Part::Glare ? &a_bindings.colours[0] : &a_bindings.faces[face] };
-					if (part != Part::FaceClouds) {
-						draw(program, i, { colours.data(), count });
-						continue;
-					}
-					// The occlusion also goes into each later layer, with the face target masked, so a layer holds every earlier one's.
-					colours[count++] = { .view = &a_bindings.layers[latched.layer][face] };
-					draw(program, i, { colours.data(), count });
-					if (!latched.occlusionProgram)
-						continue;
-					const auto& occlusionProgram = *static_cast<const RasterProgram*>(latched.occlusionProgram.get());
-					for (std::uint32_t j = i + 1; j < run.draws.size(); ++j) {
-						const auto& later = run.draws[j];
-						if (!later.occlusion || later.layer <= latched.layer)
-							continue;
-						colours[1] = { .view = &a_bindings.layers[later.layer][face] };
-						draw(occlusionProgram, i, { colours.data(), count });
-					}
+						colours[targets++] = { .view = part == Part::Glare ? &a_bindings.colours[0] : &a_bindings.faces[face] };
+					draw(program, i, { colours.data(), targets });
 				}
 			}
 
 		private:
+			static void ClearFace(org::PassRecordContext& a_recording, const Bindings& a_bindings, const Run& a_run)
+			{
+				const auto& colourView = a_bindings.faces[a_run.face];
+				rhi::ColorAttachment colour{};
+				colour.rtv = a_recording.View(colourView);
+				colour.resource = a_recording.Resolve(colourView).GetHandle();
+				colour.loadOp = rhi::LoadOp::Clear;
+				colour.storeOp = rhi::StoreOp::Store;
+				colour.clear.type = rhi::ClearValueType::Color;
+				std::ranges::copy(a_run.clear, colour.clear.rgba);
+				rhi::DepthAttachment depth{};
+				depth.dsv = a_recording.View(a_bindings.depth);
+				depth.resource = a_recording.Resolve(a_bindings.depth).GetHandle();
+				depth.depthLoad = depth.stencilLoad = rhi::LoadOp::Clear;
+				depth.depthStore = depth.stencilStore = rhi::StoreOp::Store;
+				depth.clear.type = rhi::ClearValueType::DepthStencil;
+				depth.clear.depthStencil.depth = 1.0f;
+				depth.clear.depthStencil.stencil = 0;
+				rhi::PassBeginInfo begin{};
+				begin.colors = { &colour, 1 };
+				begin.depth = &depth;
+				begin.x = a_run.rect[0];
+				begin.y = a_run.rect[1];
+				begin.width = a_run.rect[2];
+				begin.height = a_run.rect[3];
+				begin.debugName = "Sky face clear";
+				auto& commands = a_recording.Commands();
+				commands.BeginPass(begin);
+				commands.EndPass();
+			}
+
 			std::shared_ptr<Client> client;
 			Part part;
 			std::uint32_t instance = 0;
@@ -347,6 +386,7 @@ namespace DCLF::Features::Sky::SkyDraws
 																	.languageVersion = L"2018",
 																	.constantWords = ShaderBindings::Words<EffectBlock>(),
 																	.shaderType = static_cast<std::uint32_t>(RE::BSShader::Type::Effect) } };
+			std::shared_ptr<SunQuery> sun;  // the sun client's, made at setup
 		};
 
 		/** @brief Every published id a view's draws can read. Exporting an id not listed here is refused and logged once. */
@@ -366,6 +406,30 @@ namespace DCLF::Features::Sky::SkyDraws
 		{
 			static DrawsState state;
 			return state;
+		}
+
+		std::shared_ptr<SunQuery> MakeSunQuery(const std::string& a_name)
+		{
+			auto sun = std::make_shared<SunQuery>();
+			rhi::QueryPoolDesc desc{};
+			desc.type = rhi::QueryType::Occlusion;
+			desc.count = SunQuery::kQueries;
+			auto* host = RenderGraphRuntime::Get().Host();
+			if (!host || org::host::Device(*host).CreateQueryPool(desc, sun->pool) != rhi::Result::Ok || !sun->pool)
+				::RenderGraph::Fatal("sky", "the sun's occlusion queries cannot be made");
+			sun->pool->SetName((a_name + ".queries").c_str());
+			constexpr std::uint32_t kBytes = sizeof(std::uint64_t);
+			namespace GraphResources = ::RenderGraph::GraphResources;
+			sun->count = std::make_unique<GraphResources::StructuredBuffer>(
+				D3D11_BUFFER_DESC{ .ByteWidth = kBytes,
+					.Usage = D3D11_USAGE_DEFAULT,
+					.BindFlags = D3D11_BIND_SHADER_RESOURCE,
+					.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED,
+					.StructureByteStride = kBytes },
+				1, a_name + ".count", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
+			sun->readback = org::RunReadback::Create(a_name + ".readback", { kBytes }, ::RenderGraph::FatalHandler("sky"));
+			sun->stamp = ::RenderGraph::MakeLatch(a_name + ".stamp", static_cast<std::uint32_t>(sizeof(org::RunReadback::Stamp)));
+			return sun;
 		}
 
 		std::shared_ptr<Client> MakeClient(View a_view)
@@ -400,11 +464,7 @@ namespace DCLF::Features::Sky::SkyDraws
 				client->segment = ::RenderGraph::Frame::SegmentId::Sun;
 				client->anchor = FrameAnchors::Anchor::EngineQueries;
 				client->colours[0] = colour(RE::RENDER_TARGETS::kMAIN, "kMAIN");
-				client->queries = Queries::QueryRing::Create(client->id + ".queries", 1);
-				if (!client->queries)
-					::RenderGraph::Fatal("sky", "the sun's query ring cannot be made");
-				client->readbacks = std::make_unique<::RenderGraph::Frame::Observed<std::size_t>>(client->id + ".readbacks");
-				client->readbacks->Observe(client->queries->Readbacks().size());
+				client->sun = GetState().sun = MakeSunQuery(client->id);
 				break;
 			default:
 				client->id = "cs.sky.glare";
@@ -432,7 +492,9 @@ namespace DCLF::Features::Sky::SkyDraws
 			client->cloudShadows = globals::features::cloudShadows.loaded;
 			if (!client->cloudShadows)
 				return client;
-			for (std::uint32_t l = 0; l < kCloudLayers; ++l) {
+			if (a_view == View::Face)
+				client->clouds = needed(CloudShadowsPasses::Get().ImportTotal(), "Cloud Shadows' cubemap");
+			for (std::uint32_t l = 0; l < kCloudLayers && CloudShadowsPasses::HasLayers(); ++l) {
 				if (a_view == View::Main)
 					client->inputs.Add(CloudShadowsPasses::PublishedLayerId(static_cast<int>(l)));
 				else if (a_view == View::Face)
@@ -440,13 +502,6 @@ namespace DCLF::Features::Sky::SkyDraws
 			}
 			return client;
 		}
-
-		/** @brief The number of query readbacks the sun's pass declares, 0 for the other views. */
-		struct ClientKey
-		{
-			std::size_t readbacks = 0;
-			bool operator==(const ClientKey&) const = default;
-		};
 
 		bool MakeDesc(const std::shared_ptr<Client>& a_client, FrameAnchors::ClientDesc& a_desc)
 		{
@@ -472,6 +527,20 @@ namespace DCLF::Features::Sky::SkyDraws
 			};
 			if (a_client->view == View::Sun) {
 				addPass("occlusion", Part::Sun, 0);
+				const auto& sun = a_client->sun;
+				sun->readback->Bind(sun->stamp, 0);
+				std::string why;
+				auto copy = sun->readback->BufferPass(0, sun->count->Graph(), why);
+				if (!copy)
+					::RenderGraph::Fatal("sky", std::format("the sun's count cannot be read back: {}", why));
+				a_desc.passes.push_back({ .name = a_client->id + ".readback",
+					.anchor = a_client->anchor,
+					.order = 1,
+					.kind = FrameAnchors::PassKind::Copy,
+					.make = std::move(copy) });
+				a_desc.registerResources = [sun](org::RenderGraph& a_graph) { sun->count->Register(a_graph); };
+				// The host lets PollSun read this run when its GPU work is done.
+				a_desc.executed = [sun](const FrameAnchors::Point&) { sun->readback->Executed(RenderGraphRuntime::Get().Host()); };
 			} else if (a_client->view == View::Glare) {
 				addPass("draws", Part::Glare, 0);
 			} else if (a_client->view == View::Main) {
@@ -497,12 +566,12 @@ namespace DCLF::Features::Sky::SkyDraws
 					if (draw.program)
 						storage->gate->OpenDraw(latchRun, i, draw.indexCount, 1);
 				}
-				// A new readback chunk changes the key, so the next revision registers the client again with it.
-				if (client->queries && client->queries->Commit(latchRun, std::span<const std::int32_t>(&run->query, 1)))
-					client->readbacks->Observe(client->queries->Readbacks().size());
+				if (client->sun) {
+					const org::RunReadback::Stamp stamp{ .value = client->sun->readback->Commit(latchRun) };
+					client->sun->stamp->WriteValue(latchRun, 0, stamp);
+					client->sun->last.store(stamp.value, std::memory_order_relaxed);
+				}
 			};
-			if (a_client->queries)
-				a_desc.executed = [queries = a_client->queries](const FrameAnchors::Point&) { queries->Executed(); };
 			if (a_client->instances > 1) {
 				a_desc.maxInstances = a_client->instances;
 				// The engine decides late how many faces it draws. Unused instances stay closed.
@@ -524,20 +593,44 @@ namespace DCLF::Features::Sky::SkyDraws
 		namespace RF = ::RenderGraph::Frame;
 		for (const auto view : { View::Main, View::Face, View::Sun, View::Glare }) {
 			const auto client = MakeClient(view);
-			// Only a query readback chunk made later changes the key.
-			state.clients.Declare<ClientKey>(
-				view, client, client->readbacks ? RF::DependsOn(client->readbacks->Var()) : RF::DependsOn(),
-				[client](const RF::Inputs& a_in) -> std::optional<ClientKey> {
-					const auto* readbacks = client->readbacks ? client->readbacks->Get(a_in) : nullptr;
-					return ClientKey{ readbacks ? *readbacks : 0 };
-				},
-				[client](const ClientKey&, FrameAnchors::ClientDesc& a_desc) { return MakeDesc(client, a_desc); });
+			state.clients.Declare<Family::NoKey>(
+				view, client, RF::DependsOn(), [](const RF::Inputs&) -> std::optional<Family::NoKey> { return Family::NoKey{}; },
+				[client](const Family::NoKey&, FrameAnchors::ClientDesc& a_desc) { return MakeDesc(client, a_desc); });
 		}
 	}
 
 	Family::Client<Run, View>& Clients() { return GetState().clients; }
 	Family::EngineDrawPrograms& Programs() { return GetState().programs; }
 	Family::EngineDrawPrograms& Effects() { return GetState().effects; }
+
+	void PollSun()
+	{
+		auto* host = RenderGraphRuntime::Get().Host();
+		const auto& sun = GetState().sun;
+		if (!host || !sun)
+			return;
+		sun->readback->Poll(*host);
+		SunAnswer answer;
+		const auto bytes = sun->readback->Take(0, &answer.query);
+		std::uint64_t samples = 0;
+		if (bytes.size() < sizeof(samples))
+			return;
+		std::memcpy(&samples, bytes.data(), sizeof(samples));
+		answer.samples = static_cast<std::uint32_t>((std::min)(samples, std::uint64_t{ UINT32_MAX }));
+		sun->answer.store(answer, std::memory_order_release);
+	}
+
+	SunAnswer LastSunAnswer()
+	{
+		const auto& sun = GetState().sun;
+		return sun ? sun->answer.load(std::memory_order_acquire) : SunAnswer{};
+	}
+
+	std::uint32_t LastSunQuery()
+	{
+		const auto& sun = GetState().sun;
+		return sun ? sun->last.load(std::memory_order_relaxed) : 0;
+	}
 
 	bool Submit(std::shared_ptr<Run> a_run)
 	{
@@ -562,6 +655,10 @@ namespace DCLF::Features::Sky
 	{
 		Util::Fnv1a hash;
 		hash.Mix(face);
+		for (const auto v : rect)
+			hash.Mix(v);
+		for (const auto v : clear)
+			hash.Mix(std::bit_cast<std::uint32_t>(v));
 		hash.Mix(draws.size());
 		hash.Mix(sceneDepthIndex);
 		for (const auto index : headerIndices)

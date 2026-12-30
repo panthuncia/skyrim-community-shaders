@@ -205,7 +205,6 @@ struct PhysicalSkyPasses::Impl
 	RenderGraph::Frame::DeclaredClientOf<const CompositeInputs> compositeClient;
 	RenderGraph::Frame::Observed<ShadowSeen> shadowObserved{ "PhysicalSky.ApShadow" };
 	RenderGraph::Frame::Observed<CompositeInputs> compositeObserved{ "PhysicalSky.Composite" };
-	std::string inputNote;  // logged when it changes
 
 	// Set at the feature's Prepass, taken by the next commit.
 	std::optional<ShadowLatch> shadow;
@@ -542,14 +541,6 @@ void PhysicalSkyPasses::AccumShadow(const PhysicalSky& a_feature)
 		return;
 	auto& state = *impl;
 	state.shadow.reset();
-	const auto note = [&](const std::string& a_missing) {
-		if (state.inputNote != a_missing) {
-			if (!a_missing.empty())
-				logger::warn("[ORG] Physical Sky: the AP shadow reads no {}: it is not on the render graph", a_missing);
-			state.inputNote = a_missing;
-		}
-	};
-
 	ShadowSeen seen;
 	auto& inputs = seen.inputs;
 	ShadowLatch latch{};
@@ -558,15 +549,10 @@ void PhysicalSkyPasses::AccumShadow(const PhysicalSky& a_feature)
 		latch.light = shadow.light;
 		latch.lightCount = shadow.lit ? 1u : 0u;
 		seen.shadowMap = shadow.map;
-		std::string missing;
 		if (globals::features::terrainShadows.IsShadowMapReady())
 			inputs.terrain = TerrainShadowsPasses::kShadowHeightId;
-		if (globals::features::cloudShadows.loaded) {
-			inputs.cloud = CloudShadowsPasses::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
-			if (inputs.cloud.empty())
-				missing = "Cloud Shadows layer";
-		}
-		note(missing);
+		if (globals::features::cloudShadows.loaded)
+			inputs.cloud = CloudShadowsPasses::kTotalId;
 		inputs.clouds = VolumetricCloudsPasses::OutputsWritten();
 	} else {
 		// The map menu has no shadows.

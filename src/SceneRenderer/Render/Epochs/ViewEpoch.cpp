@@ -237,7 +237,7 @@ namespace SceneRenderer
 			latch.Write(a_run, layout.ShadowVolumeOffset() + kSunRegionHeader, std::as_bytes(std::span(viewShadowVolumes)));
 	}
 
-	std::uint32_t IndirectDraws::Impl::CommitView(const ViewFrame& a_shape, std::span<const ViewFace> a_faces, std::uint32_t a_inputs, const ViewFamilyRows* a_rows)
+	void IndirectDraws::Impl::CommitView(const ViewFrame& a_shape, std::span<const ViewFace> a_faces, std::uint32_t a_inputs, const ViewFamilyRows* a_rows)
 	{
 		const auto& traits = TraitsOf(a_shape.kind);
 		const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
@@ -259,7 +259,6 @@ namespace SceneRenderer
 		auto& state = View(a_shape.kind);
 		auto* own = state.resources.get();
 		std::vector<std::uint32_t> table;
-		std::uint32_t drawn = 0;
 		if (TakesShadowVolumes(traits))
 			LatchViewShadowVolumes(a_shape, latchRun);
 		// One scan for every face, with face 0's dispatch. A face not drawn tests nothing.
@@ -315,7 +314,6 @@ namespace SceneRenderer
 				latchBlock.Write(latchRun, layout.FaceOffset(f) + place.rowInFace, written.faceRow);
 				latchBlock.Write(latchRun, layout.FaceOffset(f) + place.headerInFace, written.faceHeader);
 			}
-			drawn += face.drawn ? 1u : 0u;
 		}
 		TracyCZoneEnd(facesZone);
 		ZoneNamedN(recordZone, "CS.DCLF.View.FrameRecord", true);
@@ -353,13 +351,7 @@ namespace SceneRenderer
 			LatchFrameRows(frame, own->frameConstants, traits.viewBits);
 			(void)frame.Finish();
 			revisions.latchedMisses += frame.Misses();
-			// For the view's report.
-			state.nullTextures = {};
-			for (std::uint32_t t = kPixelTextureSlots; t < kTextureRegisters; ++t)
-				if (record.textures[t] == FrameNullIndex(t))
-					state.nullTextures[t / 64] |= 1ull << (t % 64);
 		}
-		return drawn;
 	}
 
 	ExecutionOwners IndirectDraws::Impl::EpochOwners(bool a_mainTextures)

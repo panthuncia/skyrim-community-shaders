@@ -367,7 +367,7 @@ namespace
 			if (globals::features::terrainShadows.IsShadowMapReady())
 				key.terrain = TerrainShadowsPasses::kShadowHeightId;
 			if (globals::features::cloudShadows.loaded)
-				key.cloudLayer = CloudShadowsPasses::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
+				key.cloudLayer = CloudShadowsPasses::kTotalId;
 		} else if (const auto* last = state.observed.Latest()) {
 			seen.shadowMap = last->shadowMap;
 			key.terrain = last->key.terrain;

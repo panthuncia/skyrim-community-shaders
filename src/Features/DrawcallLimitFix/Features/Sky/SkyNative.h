@@ -55,8 +55,8 @@ namespace DCLF::Features::Sky::Native
 
 	/** @brief Reads the engine. */
 	PassObject TakePass(const RE::BSGeometry* a_geometry, const RE::BSShaderProperty* a_property, const RE::BSShader* a_shader);
-	/** @brief Render thread: the sun the frame's ticket took, if it is a_geometry, else null. */
-	const PassObject* TicketSunPass(const Snapshot::EngineRef& a_geometry);
+	/** @brief Render thread: the sun the frame's ticket took, turned to the main camera, or null without one. */
+	const PassObject* TicketSunPass();
 
 	using PassResult = Family::PassResult;
 
@@ -72,7 +72,7 @@ namespace DCLF::Features::Sky::Native
 	/** @brief Render thread: the sun's occlusion draw (raw technique 0), as the engine's sun query draw (AE 106604) makes it. */
 	PassResult BuildSun(const PassObject& a_object, const BatchInputs& a_inputs, Draw& a_draw, Family::Owners& a_owners, std::string& a_why);
 
-	/** @brief As BuildMain, with a face's camera and the passes the engine's cull for that face would register. */
+	/** @brief As BuildMain, with a face's camera. */
 	bool BuildFace(const FaceView& a_view, const BatchInputs& a_inputs, std::vector<Draw>& a_draws, Family::Owners& a_owners, std::string& a_why);
 
 	/** @brief Render thread: whether the frame's ticket holds the sun glare (its node was not hidden at the capture). */

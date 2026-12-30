@@ -275,11 +275,10 @@ namespace SceneRenderer
 		float ViewDepthRange(Api::ViewSetId a_view) const;
 		struct ViewPipelineCounts
 		{
-			std::uint32_t slots = 0, ready = 0, programs = 0;
+			std::uint32_t slots = 0, ready = 0;
 		};
 		/** @brief Posts and counts the view's forward pipelines for the wanted slots, all when a_wanted is empty. */
-		ViewPipelineCounts ResolveViewPipelines(Api::ViewSetId a_view, const SceneTables& a_tables, const PipelineCatalog* a_catalog, std::span<const std::uint8_t> a_wanted,
-			bool a_programs = false);
+		ViewPipelineCounts ResolveViewPipelines(Api::ViewSetId a_view, const SceneTables& a_tables, const PipelineCatalog* a_catalog, std::span<const std::uint8_t> a_wanted);
 		/** @brief Resolves the per-face pipelines of a trees view's draw families. Once a frame, after DecideDrawFamilies. */
 		void ResolveViewFaces(Api::ViewSetId a_view, bool a_on, const PipelineCatalog* a_catalog);
 		void DecideViewFaces(Api::ViewSetId a_view);
@@ -332,10 +331,9 @@ namespace SceneRenderer
 		};
 		/**
 		 * @brief Commits a_faces into the view's epoch and submits its recording. A hosted epoch can only be committed inside its host's
-		 * commit and returns NoRevision elsewhere. a_nullTextures has a bit per frame texture register (t16 up) left null.
+		 * commit and returns NoRevision elsewhere.
 		 */
-		ViewSubmit SubmitViewEpoch(Api::ViewSetId a_view, std::uint32_t a_epoch, const ViewListed& a_listed, std::span<const Draws::ViewFace> a_faces,
-			std::uint32_t* a_drawn = nullptr, std::array<std::uint64_t, 2>* a_nullTextures = nullptr);
+		ViewSubmit SubmitViewEpoch(Api::ViewSetId a_view, std::uint32_t a_epoch, const ViewListed& a_listed, std::span<const Draws::ViewFace> a_faces);
 		/** @brief An object a view's epoch draws from the frame's inputs. */
 		struct ViewDraw
 		{

@@ -124,6 +124,7 @@ dclf_test(ClockSourceTests ClockSourceTests.cpp)
 dclf_test(SeqlockTests SeqlockTests.cpp)
 dclf_test(UpscalerMemoryTests UpscalerMemoryTests.cpp)
 dclf_test(CloudCaptureWindowTests CloudCaptureWindowTests.cpp)
+dclf_test(SkyModesTests SkyModesTests.cpp)
 if(WIN32)
     # Which files an Effects11 preset may name.
     dclf_test(PresetPathTests PresetPathTests.cpp)

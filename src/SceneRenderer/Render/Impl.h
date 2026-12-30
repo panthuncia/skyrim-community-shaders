@@ -163,15 +163,14 @@ namespace SceneRenderer
 		ViewFamilyRows ViewFaceRows(ViewKind a_kind, const ViewFrame& a_shape, std::vector<std::shared_ptr<const void>>& a_owners);
 		/** @brief Writes the frame's local shadow volumes into the latch of a view that takes them (TakesShadowVolumes). */
 		void LatchViewShadowVolumes(const ViewFrame& a_shape, const org::RunRef& a_run);
-		/** @brief Render thread. Writes a view's faces and family rows into the shape's latch. Returns the faces drawn. */
-		std::uint32_t CommitView(const ViewFrame& a_shape, std::span<const ViewFace> a_faces, std::uint32_t a_inputs, const ViewFamilyRows* a_rows);
+		/** @brief Render thread. Writes a view's faces and family rows into the shape's latch. */
+		void CommitView(const ViewFrame& a_shape, std::span<const ViewFace> a_faces, std::uint32_t a_inputs, const ViewFamilyRows* a_rows);
 		// CPU mode. Posts a hosted epoch's committed view for the depth site to draw.
 		void PostHostedView(ViewKind a_view, std::uint32_t a_epoch, std::span<const ViewFace> a_faces);
 		IndirectDraws::ViewSubmit SubmitDirectViewEpoch(ViewKind a_view, std::uint32_t a_epoch, RenderGraphRuntime::Segment a_segment,
 			std::span<const ViewFace> a_faces);
 		/** @brief Commits a hosted view epoch. Returns NoRevision outside its host's commit or when uncovered. */
-		IndirectDraws::ViewSubmit CommitHostedView(ViewKind a_view, std::uint32_t a_epoch, const IndirectDraws::ViewListed& a_listed, std::span<const ViewFace> a_faces,
-			std::uint32_t* a_drawn, std::array<std::uint64_t, 2>* a_nullTextures);
+		IndirectDraws::ViewSubmit CommitHostedView(ViewKind a_view, std::uint32_t a_epoch, const IndirectDraws::ViewListed& a_listed, std::span<const ViewFace> a_faces);
 		/** @brief Render thread. This frame's colour commit, or null when the frame has none. */
 		const MainPayload* CommittedColour() const;
 		/** @brief What an epoch must keep alive until it retires. False without a cleanup lane. */

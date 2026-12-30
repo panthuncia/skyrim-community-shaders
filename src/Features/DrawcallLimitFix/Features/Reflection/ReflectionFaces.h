@@ -1,13 +1,10 @@
 #pragma once
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "SceneRenderer/Api/Views.h"
-#include "Snapshot/ShadowCameras.h"
 
 #include <array>
 #include <cstdint>
 #include <span>
-#include <string>
 
 namespace RE
 {
@@ -31,10 +28,6 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 	/** @brief Before any hook is written. */
 	void Preflight();
 
-	/** @brief a_drawn: the face's sky was drawn or cleared, so its LOD is to follow. Without it the face keeps its last picture. Render thread. */
-	using FaceOriented = void (*)(const ShadowCameras::Camera& a_camera, std::uint32_t a_face, bool a_drawn);
-	void SetFaceOriented(FaceOriented a_callback);
-
 	/** @brief For a reflection CS owns, which no hooked call runs. */
 	void UpdateReflection(RE::TESWaterReflections* a_reflection);
 
@@ -48,8 +41,6 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 	};
 	/** @brief The running or last update's. Game thread. */
 	std::uint32_t UpdateLodRoots();
-	/** @brief The face being drawn's (kReflectAll before the first). Render thread. */
-	std::uint32_t FaceLodRoots();
 
 	/** @brief The sky's lower colour times the inverse frame buffer range, alpha 0, as TESWaterReflections::Update clears. */
 	std::array<float, 4> FaceClearColour();
@@ -66,21 +57,4 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 
 	/** @brief Draws each face with its sky and LOD, or with its LOD on the clear colour while bReflectSky is off. Render thread. */
 	DrawnFaces DrawRecorded(std::span<const ::RenderGraph::Engine::Native::WaterEffects::Face> a_faces);
-
-	/** @brief Since the last call. */
-	std::string TakeReport();
-
-	/** @brief Values match Api::ViewRootBit. */
-	enum RootBits : std::uint32_t
-	{
-		kLodRoots = Api::ViewRootBit(Api::ViewRoot::LodLandAndObjects),
-		kTreeRoot = Api::ViewRootBit(Api::ViewRoot::LodTrees),
-	};
-	/** @brief RootBits: those DCLF can draw now, those that only wait for pipelines, and those whose pipelines failed. */
-	struct RootStates
-	{
-		std::uint32_t owned = 0, waiting = 0, failed = 0;
-	};
-	using RootStatesOf = RootStates (*)();
-	void SetRootStates(RootStatesOf a_callback);
 }

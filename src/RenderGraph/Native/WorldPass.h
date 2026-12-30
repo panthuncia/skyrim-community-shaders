@@ -29,7 +29,6 @@ namespace RenderGraph::Engine::Native::WorldPass
 		std::array<std::int32_t, 3> colours{ -1, -1, -1 };  // RE::RENDER_TARGET, -1 for none
 		std::int32_t depth = 0;                             // RE::RENDER_TARGETS_DEPTHSTENCIL
 		std::uint32_t depthMode = 0;
-		bool alphaTest = false;
 		float alphaRef = 128.0f / 255.0f;  // set by the pre-resolve before the sky techniques
 		bool shifted = false;              // inside a depth shift window
 	};

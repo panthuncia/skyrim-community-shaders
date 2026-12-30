@@ -44,7 +44,7 @@ public:
 		FrameAnchors::Texture engineShadows;
 		ScreenSpaceShadowsDetail::DepthSource depth;  // the farthest-depth pyramid's source
 		std::string terrain;        // Terrain Shadows' heights, by published id
-		std::string cloudLayer;     // Cloud Shadows' last layer, by published id
+		std::string cloudLayer;     // Cloud Shadows' cubemap of all clouds, by published id
 		bool clouds = false;        // Physical Sky's cloud shadow volume and mean
 		bool localShadows = false;  // Light Limit Fix's data and cache
 		bool lights = false;

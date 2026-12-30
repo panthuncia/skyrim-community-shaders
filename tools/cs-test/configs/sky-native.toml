@@ -1,5 +1,5 @@
 # The native sky's parity checks: Riverwood in cloudy weather at 13:00 (the river with its reflection faces, then
-# the sky), the sky on a clear night in Whiterun, away from water (night reflection faces hit a known fatal: their cloud group reaches D3D11), then Dragonsreach.
+# the sky), the sky on a clear night in Whiterun, away from water, then Dragonsreach.
 extends = ["native-vulkan"]
 steps = """
 # God mode and AI off (NPCs wander), so the shots compare with references.

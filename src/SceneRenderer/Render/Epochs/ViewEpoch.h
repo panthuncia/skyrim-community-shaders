@@ -330,7 +330,6 @@ namespace SceneRenderer
 			std::uint32_t tablesGeneration = 0;
 			std::uint64_t pipelinesStamp = 0, catalogRevision = 0, leftOut = 0;
 			ForwardTargets targets;
-			bool programs = false;
 			std::vector<std::uint64_t> used;
 			std::vector<std::uint8_t> wanted;
 			IndirectDraws::ViewPipelineCounts counts;
@@ -343,6 +342,5 @@ namespace SceneRenderer
 		std::array<std::uint32_t, kTextureRegisters> frameTextures{};
 		std::array<ID3D11ShaderResourceView*, kTextureRegisters> frameTextureViews{};
 		std::array<DCLF::GpuTextures::Binding, kTextureRegisters> frameTextureBindings{};
-		std::array<std::uint64_t, 2> nullTextures{};
 	};
 }

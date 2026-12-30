@@ -86,7 +86,7 @@ namespace
 		bool ibl = false;        // its environment SH
 		bool probes = false;     // Skylighting's
 		bool terrain = false;    // Terrain Shadows' heights
-		std::string cloudLayer;  // Cloud Shadows' last layer
+		std::string cloudLayer;  // Cloud Shadows' cubemap of all clouds
 
 		bool operator==(const ReflectionInputs&) const = default;
 	};
@@ -159,7 +159,7 @@ struct ViewAtmosphereReflection::Impl
 		inputs.probes = globals::features::skylighting.loaded;
 		inputs.terrain = globals::features::terrainShadows.IsShadowMapReady();
 		if (globals::features::cloudShadows.loaded)
-			inputs.cloudLayer = CloudShadowsPasses::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
+			inputs.cloudLayer = CloudShadowsPasses::kTotalId;
 		return inputs;
 	}
 

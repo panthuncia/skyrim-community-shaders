@@ -412,7 +412,7 @@ void ViewAtmosphereVolume::Observe()
 	if (globals::features::terrainShadows.IsShadowMapReady())
 		seen.terrain = TerrainShadowsPasses::kShadowHeightId;
 	if (globals::features::cloudShadows.loaded)
-		seen.cloudLayer = CloudShadowsPasses::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
+		seen.cloudLayer = CloudShadowsPasses::kTotalId;
 	seen.clouds = VolumetricCloudsPasses::OutputsWritten();
 	impl->observed.Observe(seen);
 }

@@ -10,7 +10,6 @@
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
 namespace DCLF::Features::Reflection
@@ -31,7 +30,7 @@ namespace DCLF::Features::Reflection
 		}
 	}
 
-	void FaceOriented(const ShadowCameras::Camera& a_camera, std::uint32_t a_face, bool a_drawn)
+	void FaceOriented(const ShadowCameras::Camera& a_camera, std::uint32_t a_face, std::uint32_t a_lodRoots, bool a_drawn)
 	{
 		auto& draws = IndirectDraws::Get();
 		const auto* state = draws.ViewState(gView);
@@ -47,13 +46,10 @@ namespace DCLF::Features::Reflection
 			logger::info("[DCLF] reflection faces' targets changed: colour {} -> {}, depth {} -> {}", static_cast<int>(state->targets.colour),
 				static_cast<int>(targets.colour), static_cast<int>(state->targets.depth), static_cast<int>(targets.depth));
 		draws.SetViewTargets(gView, targets);
-		reflection.lodRoots = ReflectionFaces::FaceLodRoots();
+		reflection.lodRoots = a_lodRoots;
 		// Drawing the LOD would put new land over the old sky.
 		if (!a_drawn)
 			return;
-		++reflection.facesCaptured;
-		if (reflection.executedFrame == Scene::FrameView::Get().SceneStep())
-			++reflection.lateFaces;
 		auto& face = reflection.faces[a_face];
 		face = {};
 		// No jitter and no previous camera, as the engine uploads it for a face.
@@ -99,13 +95,9 @@ namespace DCLF::Features::Reflection
 			loggedRoots = roots;
 			logger::info("[DCLF] reflection faces draw LOD roots {:#x} (land 1, objects 2, trees 4)", roots);
 		}
-		IndirectDraws::ViewPipelineCounts pipelines;
 		if (on)
-			pipelines = draws.ResolveViewPipelines(gView, *a_context.tables, a_context.catalog, {}, true);
+			(void)draws.ResolveViewPipelines(gView, *a_context.tables, a_context.catalog, {});
 		draws.ResolveViewFaces(gView, on, a_context.catalog);
-		reflection.lodSlots = pipelines.slots;
-		reflection.programsReady = pipelines.programs;
-		reflection.pipelinesReady = pipelines.ready;
 		// Not at the first face: that is drawn only in a view whose target its graph has, and it can come in play, with no load to hold it back, when
 		// the game started in an interior.
 		if (on && draws.SetUpView(gView))
