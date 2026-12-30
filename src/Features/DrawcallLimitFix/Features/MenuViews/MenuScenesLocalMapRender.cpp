@@ -91,7 +91,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			std::vector<Refusal> refusals;
 			std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> views;  // holds the views the facts name
 			std::string names{ "?", 2 };                                  // each ends with a zero
-			std::size_t visible = 0;
 
 			const char* NameAt(std::uint32_t a_at) const { return names.c_str() + a_at; }
 
@@ -210,7 +209,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// The land and objects batch, then its water (the post-resolve group after them, FinishAccumulatingPostResolveDepth).
 			thread_local std::vector<RE::BSGeometry*> visible;
 			LocalMapVisible(scene.roots, camera, visible);
-			out->visible = visible.size();
 			out->order.reserve(visible.size());
 			out->objects.reserve(visible.size());
 			const auto mapView = MapView(View::LocalMap, out->in);
@@ -308,7 +306,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		struct MapDrawingState
 		{
-			std::uint64_t renders = 0, leftOut = 0;
+			std::uint64_t leftOut = 0;
 			// A plugin's map. The render thread keeps the newest one until it can draw all of it.
 			std::uint64_t newest = 0;  // the newest request taken from a ticket
 			std::shared_ptr<const LocalMapRequest> waiting;
@@ -358,15 +356,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			constexpr float kClear[4]{ 0.0f, 0.0f, 0.0f, 1.0f };
 			if (!::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kLOCAL_MAP_SWAP, kClear))
 				::RenderGraph::Fatal("local map", "kLOCAL_MAP_SWAP's clear was not taken");
-			const auto mapDraws = map->draws.size(), fogDraws = fog->draws.size();
 			SceneDraws::Hand(map);
 			if (a_request.fogOfWar)
 				SceneDraws::Hand(fog);
 			// ISLocalMap from kLOCAL_MAP_SWAP into kLOCAL_MAP, with the request's form.
 			if (!::RenderGraph::Engine::ImageSpace::LocalMapEffect(a_request.form))
 				::RenderGraph::Fatal("local map", "ISLocalMap could not be staged");
-			if (state.renders++ == 0)
-				logger::info("[DCLF] local map: the first native render: {} visible, {} land and object draws, {} fog of war draws", a_request.visible, mapDraws, fogDraws);
 			return true;
 		}
 
@@ -432,8 +427,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// Once nothing waits, maps are drawn whole again.
 			state.repeated = state.repeated && state.blockedBy != ~0u;
 			state.waiting = nullptr;
-			if (g_mapsDrawn.fetch_add(1, std::memory_order_relaxed) == 0)
-				logger::info("[DCLF] local map: a plugin's first map drawn: {} visible, {} draws copied", request->visible, request->order.size());
+			g_mapsDrawn.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
 

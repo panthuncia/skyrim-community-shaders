@@ -2150,8 +2150,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		struct NativeState
 		{
-			std::array<bool, 8> schemesLogged{};  // a scheme's first render with passes is logged
-			std::array<std::uint64_t, 8> schemeRenders{};
 			std::uint64_t leftOut = 0;          // draws left out of a render that a later one can take (NotDrawn::LeftOut)
 			std::uint64_t placesFrame = ~0ull;  // the frame placesUsed counts
 			std::uint32_t placesUsed = 0;       // the menu scene places this frame's renders took (kMenuScenePlaces)
@@ -2492,7 +2490,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		if (a_scheme == 0 || scheme != a_scheme || !uiShowing(RE::UI::GetSingleton()))
 			return 0;
 		auto& native = GetNative();
-		if (scheme < 0 || scheme >= static_cast<std::int32_t>(native.schemeRenders.size()))
+		if (scheme < 0 || scheme >= static_cast<std::int32_t>(RE::INTERFACE_LIGHT_SCHEME::kTotal))
 			return 0;
 		auto* root = a_manager->GetMenuObjects()[scheme].get();
 		if (!root)
@@ -2575,7 +2573,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		auto run = std::make_shared<Run>();
 		run->view = View::MenuColour;
 		std::uint32_t frame = ~0u;
-		std::string leftOut;  // the last draw left out of this render, for the log
 		for (const auto& [geometry, kind] : passes) {
 			const auto* property = geometry->GetGeometryRuntimeData().shaderProperty.get();
 			if (!property)
@@ -2601,27 +2598,16 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				why = "a shader the native menu scene has no program for";
 			// A draw whose program still builds or whose texture streams in is left out until a later render can take it, as the engine
 			// draw families do.
-			if (why) {
-				leftOut = std::format("{}: {} ({})", geometry->name.c_str() ? geometry->name.c_str() : "?", why.Text(), detail);
+			if (why)
 				Refuse("menu scenes", std::format("scheme {} {}", scheme, magic_enum::enum_name(static_cast<RE::INTERFACE_LIGHT_SCHEME>(scheme))), *geometry, why, detail, native.leftOut);
-			}
 		}
-		const auto draws = run->draws.size();
 		// A render with nothing to draw takes no place from one that has.
-		const bool taken = (draws || scheme == 4) && SceneDraws::Hand(std::move(run));
-		if (taken)
+		if ((!run->draws.empty() || scheme == 4) && SceneDraws::Hand(std::move(run)))
 			++native.placesUsed;
 		// A light scheme with an ImageSpace override (manager +0xB0) runs the HDR effect from kMAIN into the back buffer, as the engine's
 		// RenderEndOfFrameEffects(1, 0) here does. Without one, and with the engine's TAA off (as CS keeps it while menus draw), nothing follows.
 		if (hdr && !::RenderGraph::Engine::ImageSpace::MenuSceneHdr(kMainTarget, kFramebufferTarget, *hdr))
 			::RenderGraph::Fatal("menu scenes", std::format("scheme {}: the menu scene's HDR effect could not be staged", scheme));
-		auto& count = native.schemeRenders[scheme];
-		++count;
-		if (draws && !std::exchange(native.schemesLogged[scheme], true))
-			logger::info("[DCLF] menu scenes: the first native render of scheme {} with draws (keep depth {}, render {}): {} passes, {} colour draws{}", scheme, a_keepDepth,
-				count, passes.size(), draws, taken ? "" : " (its client cannot take them; nothing drawn)");
-		if (count == 300 && !native.schemesLogged[scheme])
-			logger::warn("[DCLF] menu scenes: scheme {} drew nothing in 300 renders ({} passes; last left out: {})", scheme, passes.size(), leftOut.empty() ? "none" : leftOut);
 		return 0;
 	}
 }

@@ -48,57 +48,15 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 {
 	namespace
 	{
-		/** @brief A view's membrane refusals, each reason logged once, and the first render with draws. */
-		struct MembraneLog
+		/** @brief Logs a membrane CS cannot draw, each reason once. One that a later frame can draw is not logged. */
+		void RefuseMembrane(const RE::BSGeometry& a_geometry, NotDrawn a_why, const std::string& a_detail)
 		{
-			const char* what;  // whose membranes, for the log
-			Util::ReasonLog refused;
-			Util::ReasonLog skipped;
-			bool leftOutLogged = false;
-			bool drawnLogged = false;
-
-			explicit MembraneLog(const char* a_what) :
-				what(a_what), refused(std::format("[DCLF] {} membranes: one is not drawn", a_what), spdlog::level::warn),
-				skipped(std::format("[DCLF] {} membranes: a frame draws none", a_what)) {}
-
-			/** @brief Logs a_why once: a reason a frame draws none, with the frame's effect count. */
-			void Skipped(const char* a_why, std::size_t a_shapes)
-			{
-				skipped.Report(a_why, std::format("{} shapes with effect data", a_shapes));
-			}
-
-			/** @brief Logs a membrane left out for a reason not logged before. */
-			void Refuse(const RE::BSGeometry& a_geometry, NotDrawn a_why, const std::string& a_detail)
-			{
-				const char* name = a_geometry.name.c_str() ? a_geometry.name.c_str() : "?";
-				if (a_why.LeftOut()) {
-					if (!std::exchange(leftOutLogged, true))
-						logger::info("[DCLF] {} membranes: {} is left out of this frame: {} ({})", what, name, a_why.Text(), a_detail);
-					return;
-				}
-				NoteDropped("membranes", a_why.Text(), name);
-				refused.Report(a_why.Text(), std::format("{} ({})", name, a_detail));
-			}
-
-			/** @brief Logs the first frame with draws: a_draws of a_found membranes, which a_taken says were handed on. */
-			void Drawn(std::size_t a_found, std::size_t a_draws, bool a_taken)
-			{
-				if (a_draws && !std::exchange(drawnLogged, true))
-					logger::info("[DCLF] {} membranes: the first render with membranes: {} draws of {} geometries{}", what, a_draws, a_found,
-						a_taken ? "" : " (its client cannot take them; nothing drawn)");
-			}
-		};
-
-		MembraneLog& WorldLog()
-		{
-			static MembraneLog log("world");
-			return log;
-		}
-
-		MembraneLog& FirstPersonLog()
-		{
-			static MembraneLog log("first-person");
-			return log;
+			if (a_why.LeftOut())
+				return;
+			const char* name = a_geometry.name.c_str() ? a_geometry.name.c_str() : "?";
+			NoteDropped("membranes", a_why.Text(), name);
+			static Util::ReasonLog s_refused("[DCLF] A membrane is not drawn", spdlog::level::warn);
+			s_refused.Report(a_why.Text(), std::format("{} ({})", name, a_detail));
 		}
 
 		/**
@@ -170,7 +128,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		struct MembraneCapture
 		{
 			std::vector<MembraneCopy> world, firstPerson;  // first person's are those under its skeleton, which its view draws
-			std::size_t shapes = 0;                        // the listed shapes, shown or not
 		};
 
 		/** @brief The facts a copied membrane gives: pointers into a_copy. Its place is its scene object's (PlaceOf). */
@@ -289,7 +246,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const std::shared_ptr<MembraneCapture> out(new MembraneCapture, [](MembraneCapture* a_capture) {
 				SceneRenderer::EngineReleases::PushOwner(std::shared_ptr<MembraneCapture>(a_capture));
 			});
-			out->shapes = list->shapes.size();
 			for (const auto& shape : list->shapes) {
 				const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(shape->GetGeometryRuntimeData().shaderProperty.get());
 				if (!lighting || !lighting->effectData) {
@@ -394,7 +350,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		 * accumulator don't sort by closest point (their +0x51 is 0).
 		 */
 		std::shared_ptr<Run> ComputeRun(View a_view, const Inputs& a_in, std::span<const MembraneCopy* const> a_geometries,
-			const std::array<std::int32_t, kMaxColours>& a_targets, MembraneLog& a_log)
+			const std::array<std::int32_t, kMaxColours>& a_targets)
 		{
 			constexpr bool kClosestPoint = false;
 			auto run = std::make_shared<Run>();
@@ -416,12 +372,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				detail.clear();
 				if (const NotDrawn why = a_holes ? AddHoles(a_in, a_facts, true, a_targets, *run, frame, detail) :
 				                                   AddMembrane(a_in, a_facts, true, kClosestPoint, a_targets, *run, frame, detail))
-					a_log.Refuse(*a_facts.geometry, why, detail);
+					RefuseMembrane(*a_facts.geometry, why, detail);
 			};
 			for (const auto* copy : a_geometries) {
 				Placed placed{ .facts = FactsOf(*copy) };
 				if (const NotDrawn why = PlaceOf(*copy, placed.facts, placed.object, *run)) {
-					a_log.Refuse(*placed.facts.geometry, why, {});
+					RefuseMembrane(*placed.facts.geometry, why, {});
 					continue;
 				}
 				placed.object.fog = fog;
@@ -462,18 +418,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			for (const auto& copy : captured->world)
 				if (chosen(copy) && !Family::Outside(copy.worldBound, planes))
 					geometries.push_back(&copy);
-			auto& log = WorldLog();
 			if (geometries.empty())
-				return log.Skipped("no geometry with a membrane pass in view", captured->shapes);
+				return;
 			// The world pass's forward targets: kMAIN, the motion vectors and this frame's normals target.
-			const auto run = ComputeRun(a_view, in, geometries, { kMainTarget, kMotionVectorTarget, ::RenderGraph::Engine::Native::WorldPass::NormalsTarget() }, log);
-			const auto draws = run->draws.size();
-			bool taken = false;
-			if (draws)
-				taken = SceneDraws::Hand(run);
+			const auto run = ComputeRun(a_view, in, geometries, { kMainTarget, kMotionVectorTarget, ::RenderGraph::Engine::Native::WorldPass::NormalsTarget() });
+			if (!run->draws.empty())
+				SceneDraws::Hand(run);
 			else
 				SceneDraws::Clients().Keep(std::move(run->owners));
-			log.Drawn(geometries.size(), draws, taken);
 		}
 	}
 
@@ -499,15 +451,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		for (const auto& copy : captured->firstPerson)
 			if (claims && (claims->PhasesOf(copy.geometry.get()) & FirstPerson::kSetFirstPerson))
 				geometries.push_back(&copy);
-		auto& log = FirstPersonLog();
 		if (geometries.empty())
-			return log.Skipped("first person draws none of the parts with a membrane pass", captured->shapes);
-		auto run = ComputeRun(View::FirstPersonMembrane, SampleFirstPersonInputs(), geometries, { kMainTarget, kMotionVectorTarget, -1 }, log);
-		const auto draws = run->draws.size();
-		if (draws)
+			return;
+		auto run = ComputeRun(View::FirstPersonMembrane, SampleFirstPersonInputs(), geometries, { kMainTarget, kMotionVectorTarget, -1 });
+		if (!run->draws.empty())
 			SceneDraws::StageFirstPerson(std::move(run), *a_context.owners);
 		else
 			SceneDraws::Clients().Keep(std::move(run->owners));
-		log.Drawn(geometries.size(), draws, draws != 0);
 	}
 }

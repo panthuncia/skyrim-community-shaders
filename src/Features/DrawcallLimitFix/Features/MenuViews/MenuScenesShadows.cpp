@@ -76,7 +76,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		struct ShadowState
 		{
 			std::uint64_t leftOut = 0;
-			std::uint64_t renders = 0;
 		};
 
 		ShadowState& GetShadowState()
@@ -233,7 +232,5 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		// The menu masks (AE 52728) from the kept lights, the depth pass's depth and the menu camera.
 		ShadowMask::DrawMenuMasks(a_in.eye);
-		if (GetShadowState().renders++ == 0)
-			logger::info("[DCLF] menu scenes: the first native loading model render with its shadow maps and depth pass");
 	}
 }
