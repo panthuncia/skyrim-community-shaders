@@ -327,7 +327,6 @@ void DrawcallLimitFix::PostPostLoad()
 	DCLF::Diagnostics::Install();
 	SceneRenderer::MaterialWrites::Install();
 	// Built now, so the render thread's first frame does not pay for it.
-	(void)SceneRenderer::MaterialSources::FramePSFloats();
 	(void)SceneRenderer::MaterialSources::FrameVSFloats();
 	SceneRenderer::EntryOwnership::Get().Install();
 	// Registered before DCLF's threads start and read-only after.

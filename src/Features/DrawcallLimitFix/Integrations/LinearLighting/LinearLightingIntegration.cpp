@@ -70,7 +70,6 @@ namespace DCLF::Integrations::LinearLighting
 				.stage = Api::MaterialStage::After,
 				.order = 0,
 				.witnessWords = 1,
-				.signatureBits = Bit(LightingFlag::Specular) | Bit(LightingFlag::TruePbr),
 				.sample = &Sample,
 				.covers = &Covers,
 				.evaluate = &Evaluate });

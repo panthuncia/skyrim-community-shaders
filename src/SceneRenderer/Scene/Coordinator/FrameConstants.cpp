@@ -19,11 +19,6 @@
 
 namespace SceneRenderer::Scene
 {
-	namespace
-	{
-		constexpr std::uint64_t kSignatureReportPasses = 600;
-	}
-
 	bool Coordinator::PrepareMaterials(std::string_view a_zone, std::size_t a_count, const std::function<void(std::size_t, std::size_t)>& a_body)
 	{
 		// Pure chunks over frozen inputs. The lane applies their results after, in order.
@@ -59,9 +54,9 @@ namespace SceneRenderer::Scene
 		MaterialSources::StripFrameViews(a_out.record, a_pass);
 		if (a_slot == kNoMaterialSlot)
 			return;
-		// A rewrite keeps the slot's frame parts.
+		// The frame values own the texture transform, so a rewrite keeps the slot's.
 		const auto& held = tables.materials[a_slot];
-		MaterialSources::CopyFrameComponents(held, a_out.record, a_pass);
+		MaterialSources::KeepFrameVariables(held, a_out.record);
 		MaterialSources::KeepUnreadFloats(held, a_out.record);
 		a_out.same = a_out.record == held;
 	}
@@ -70,9 +65,8 @@ namespace SceneRenderer::Scene
 	{
 		DCLF_ZONE("CS.DCLF.Scene.MaterialRecords");
 		++materialRecordStats.passes;
-		stats.materialWrites = stats.materialsRewritten = stats.materialsHeld = stats.frameMaterialSamples = 0;
+		stats.materialWrites = stats.materialsRewritten = stats.materialsHeld = 0;
 		RewriteCapturedMaterials();
-		RefreshMaterialSignatures();
 		// Once per report window, since the coordinator's clock may skip frame numbers.
 		auto& r = materialRecordStats;
 		auto& s = materialSnapshotStats;
@@ -81,8 +75,8 @@ namespace SceneRenderer::Scene
 			materialReportWindow = window;
 			logger::info(
 				"[DCLF] material captures: {} deduplicated ({} transforms only), {} relisted; evaluations pooled {} in {} rounds, joins' {} prepared "
-				"{} inline; transform captures left to the frame values {}; applications pooled {}",
-				s.deduped, s.transformsOnly, s.relisted, r.evaluationsPooled, r.poolRounds, r.joinPrepared, r.joinInline, r.transformsWatched, r.appliedPooled);
+				"{} inline; transform captures left to the frame values {}",
+				s.deduped, s.transformsOnly, s.relisted, r.evaluationsPooled, r.poolRounds, r.joinPrepared, r.joinInline, r.transformsWatched);
 			auto& mw = materialBindings.work;
 			auto& lr = lookupsResolve;
 			logger::info(
@@ -91,7 +85,7 @@ namespace SceneRenderer::Scene
 				mw.sealed, mw.sealShared, mw.waitersDeduped, lr.pipelinesResolved, lr.pipelinesChecked,
 				lr.pipelineSweeps, lr.shadowResolved, lr.shadowSkipped);
 			s.deduped = s.transformsOnly = s.relisted = 0;
-			r.evaluationsPooled = r.poolRounds = r.joinPrepared = r.joinInline = r.appliedPooled = 0;
+			r.evaluationsPooled = r.poolRounds = r.joinPrepared = r.joinInline = 0;
 			mw = {};
 			lr.pipelinesChecked = lr.pipelinesResolved = lr.pipelineSweeps = lr.shadowResolved = lr.shadowSkipped = 0;
 		}
@@ -134,11 +128,10 @@ namespace SceneRenderer::Scene
 		});
 		if (diffuseLoaded)
 			FollowRecordChanges();
-		// The signatures refresh only what every record of a signature shares. What a contributor makes of the material's own values, such as
-		// Linear Lighting's specular colour, needs the material's evaluation.
+		// The shader object, the globals and the contributors' frame inputs may be in any record, so a change evaluates every one again.
 		const auto& sources = FrameGlobals::Current().material;
-		if (const auto witness = Extensions::WitnessOf(sources.contributors); sources.vanilla.sampled && contributorWitness != witness) {
-			contributorWitness = witness;
+		if (sources.vanilla.sampled && materialsMadeFor != sources.components) {
+			materialsMadeFor = sources.components;
 			for (const auto& [material, slots] : materialDependents)
 				materialRewritesPending.push_back(material);
 		}
@@ -200,7 +193,6 @@ namespace SceneRenderer::Scene
 				++r.uncovered;
 				continue;
 			}
-			NoteMaterialRecord(item.slot, *item.snapshot);
 			if (result.same)
 				continue;
 			tables.materials[item.slot] = std::move(result.record);
@@ -210,137 +202,6 @@ namespace SceneRenderer::Scene
 			++r.rewritten;
 			++stats.materialsRewritten;
 		}
-	}
-
-	void Coordinator::RefreshMaterialSignatures()
-	{
-		// One evaluation of a signature's probe serves its records. While the frame witness stands only new signatures and failed probes need one.
-		DCLF_ZONE("CS.DCLF.Scene.MaterialSignatures");
-		auto& r = materialRecordStats;
-		const auto& sources = FrameGlobals::Current().material;
-		auto& w = signatureWitness;
-		const bool moved = !w.applied || !(*w.applied == sources.components);
-		if (moved)
-			w.applied = sources.components;
-		++w.passes;
-		w.moved += moved ? 1 : 0;
-		auto keyed = [&](std::uint32_t a_slot, std::uint32_t a_signature) {
-			return a_slot < tables.materials.size() && tables.materialSlots.Alive(a_slot) && tables.materialSlotKey[a_slot].first &&
-			       MaterialSources::Signature(tables.materialSlotKey[a_slot].second) == a_signature;
-		};
-		for (auto& [signature, entry] : materialSignatures) {
-			if (!entry.probeValid)
-				continue;
-			const bool held = !moved && entry.appliedValid && !entry.probeFailed;
-			if (held) {
-				++w.held;
-				continue;
-			}
-			MaterialRecord live;
-			if (!MaterialPort::Evaluate(entry.probe, entry.probePass, sources, live)) {
-				// Tried again next pass. Its slots keep components of an older witness.
-				entry.probeFailed = true;
-				entry.appliedValid = false;
-				continue;
-			}
-			entry.probeFailed = false;
-			++r.samples;
-			++stats.frameMaterialSamples;
-			if (entry.appliedValid) {
-				MaterialRecord probe = entry.applied;
-				bool floatsChanged = false;
-				if (!MaterialSources::ApplyFrameComponents(live, probe, entry.probePass, &floatsChanged) && !floatsChanged)
-					continue;
-			}
-			// Kept as records hold it, without the frame's t11 view.
-			entry.applied = live;
-			MaterialSources::StripFrameViews(entry.applied, entry.probePass);
-			entry.appliedValid = true;
-			++r.applications;
-			auto& slots = entry.slots;
-			for (std::size_t i = 0; i < slots.size();) {
-				const std::uint32_t slot = slots[i];
-				if (!keyed(slot, signature)) {
-					if (slot < materialSignatureListed.size() && materialSignatureListed[slot] == signature + 1)
-						materialSignatureListed[slot] = 0;
-					slots[i] = slots.back();
-					slots.pop_back();
-					continue;
-				}
-				++i;
-			}
-			// A slot is on one signature's list once, so chunks write disjoint slots.
-			auto& items = materialApplyItems;
-			items.resize(slots.size());
-			if (PrepareMaterials("CS.DCLF.Scene.MaterialSignaturesShards", slots.size(), [&](std::size_t a_begin, std::size_t a_end) {
-					for (std::size_t i = a_begin; i < a_end; ++i) {
-						const std::uint32_t slot = slots[i];
-						bool floatsChanged = false;
-						const bool recordChanged = MaterialSources::ApplyFrameComponents(live, tables.materials[slot], tables.materialSlotKey[slot].second, &floatsChanged);
-						items[i] = { slot, static_cast<std::uint8_t>((recordChanged ? 1u : 0u) | (floatsChanged ? 2u : 0u)) };
-					}
-				}))
-				r.appliedPooled += slots.size();
-			for (const auto& item : items) {
-				if (item.changed & 1)
-					tables.materialVersion[item.slot] = ++materialVersions;
-				if (item.changed & 2)
-					tables.materialFrameVersion[item.slot] = ++materialVersions;
-				if (item.changed)
-					tables.NoteMaterial(item.slot);
-			}
-			r.slotsApplied += slots.size();
-		}
-		if (w.passes >= kSignatureReportPasses && DCLF::Diagnostics::Observe().stats) {
-			logger::info("[DCLF] material signature witness: moved on {} of {} passes, {} signature evaluations held", w.moved, w.passes, w.held);
-			w.passes = w.moved = w.held = 0;
-		}
-	}
-
-	void Coordinator::NoteMaterialRecord(std::uint32_t a_slot, const MaterialPort::MaterialSnapshot& a_snapshot)
-	{
-		// Texture transforms are not in the record. The frame values patch the rows.
-		if (a_slot >= tables.materialSlotKey.size())
-			return;
-		const auto [material, pass] = tables.materialSlotKey[a_slot];
-		if (!material)
-			return;
-		// A port's record without signature components, such as the Effect port's.
-		if (a_slot < tables.materials.size() && !Extensions::PortRules(tables.materials[a_slot].kind).signatureComponents)
-			return;
-		const std::uint32_t signature = MaterialSources::Signature(pass);
-		auto& entry = materialSignatures[signature];
-		if (materialSignatureListed.size() <= a_slot)
-			materialSignatureListed.resize(std::size_t(a_slot) + 1, 0);
-		if (materialSignatureListed[a_slot] != signature + 1) {
-			// A list is walked only when its signature applies, so a slot cycling between two would gather duplicates.
-			if (const std::uint32_t was = materialSignatureListed[a_slot]; was != 0)
-				if (const auto old = materialSignatures.find(was - 1); old != materialSignatures.end()) {
-					auto& slots = old->second.slots;
-					if (const auto at = std::find(slots.begin(), slots.end(), a_slot); at != slots.end()) {
-						*at = slots.back();
-						slots.pop_back();
-					}
-				}
-			materialSignatureListed[a_slot] = signature + 1;
-			entry.slots.push_back(a_slot);
-		}
-		if (!entry.probeValid || entry.probeFailed) {
-			entry.probe = a_snapshot;
-			entry.probePass = pass;
-			entry.probeValid = true;
-			entry.probeFailed = false;
-		}
-	}
-
-	void Coordinator::ResetMaterialRecords()
-	{
-		for (auto& item : materialSignatures) {
-			item.second.slots.clear();
-			item.second.appliedValid = false;
-		}
-		materialSignatureListed.clear();
-		materialRewritesPending.clear();
 	}
 
 	void Coordinator::ListMaterialDependent(const RE::BSShaderMaterial* a_material, std::uint32_t a_slot)

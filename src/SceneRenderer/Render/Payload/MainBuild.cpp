@@ -112,7 +112,7 @@ namespace SceneRenderer::Draws
 		{
 			bool deferred = false;                                          // a pool chunk's: MergeWork marks its rows
 			std::vector<std::pair<std::uint32_t, std::uint64_t>> rowMarks;  // (material, its parts written), whether or not its bytes moved
-			std::array<std::uint64_t, 8> keyMoved{};
+			std::array<std::uint64_t, 7> keyMoved{};
 			std::uint64_t materialsWritten = 0, materialRowsWritten = 0;
 			std::uint32_t missingVertexConstants = 0, missingPixelConstants = 0;
 			std::uint32_t rowTableConflicts = 0, conflictMaterial = 0, conflictPipeline = 0;
@@ -207,9 +207,9 @@ namespace SceneRenderer::Draws
 			{
 				return (tables.pipelines[p].passDescriptor & Extensions::FamilyRules(tables.pipelines[p].rasterFlags).projectedPassBit) != 0;
 			}
-			std::array<std::uint32_t, 8> MaterialRowKey(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks) const;
+			std::array<std::uint32_t, 7> MaterialRowKey(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks) const;
 			/** @brief Any thread. */
-			void PackMaterialRow(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks, const std::array<std::uint32_t, 8>& a_key, MainRows::MaterialState& a_state,
+			void PackMaterialRow(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks, const std::array<std::uint32_t, 7>& a_key, MainRows::MaterialState& a_state,
 				MaterialRow& a_row) const;
 			void PackMaterialBlocks(std::uint32_t p, const MaterialRecord& a_material, const PipelineBlocks& blocks, MainRows::MaterialState& a_state, MaterialRow& a_row) const;
 			void PackMaterialTextures(std::uint32_t m, bool a_projected, std::uint32_t a_noiseSlot, const Lookups::Material* a_lookup, const MaterialRecord& a_material, MainRows::MaterialState& a_state,
@@ -559,11 +559,11 @@ namespace SceneRenderer::Draws
 		resolved.recordIndex = RowsOf(p, m);
 	}
 
-	std::array<std::uint32_t, 8> MainBuild::MaterialRowKey(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks) const
+	std::array<std::uint32_t, 7> MainBuild::MaterialRowKey(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks) const
 	{
 		// The technique's bindings give the filter modes a material leaves unwritten.
 		const Lookups::Material* lookup = m < lookups.materials.size() ? &lookups.materials[m] : nullptr;
-		return { m < tables.materialVersion.size() ? tables.materialVersion[m] : 0u, m < tables.materialFrameVersion.size() ? tables.materialFrameVersion[m] : 0u,
+		return { m < tables.materialVersion.size() ? tables.materialVersion[m] : 0u,
 			lookup ? lookup->version : ~0u, lookups.sharedVersion, tables.TechniqueOf(p).bindingVersion, Projected(p) ? 1u : 0u, static_cast<std::uint32_t>(blocks.tables),
 			static_cast<std::uint32_t>(blocks.tables >> 32) };
 	}
@@ -730,11 +730,11 @@ namespace SceneRenderer::Draws
 		}
 	}
 
-	void MainBuild::PackMaterialRow(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks, const std::array<std::uint32_t, 8>& a_key, MainRows::MaterialState& state,
+	void MainBuild::PackMaterialRow(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks, const std::array<std::uint32_t, 7>& a_key, MainRows::MaterialState& state,
 		MaterialRow& row) const
 	{
 		const Lookups::Material* lookup = m < lookups.materials.size() ? &lookups.materials[m] : nullptr;
-		const bool projected = a_key[5] != 0;
+		const bool projected = a_key[4] != 0;
 		const auto& material = tables.materials[m];
 		state = {};
 		PackMaterialBlocks(p, material, blocks, state, row);

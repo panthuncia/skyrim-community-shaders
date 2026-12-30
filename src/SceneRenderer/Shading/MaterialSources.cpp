@@ -16,35 +16,8 @@ namespace SceneRenderer::MaterialSources
 {
 	namespace
 	{
-		// Pass descriptor flags that decide which frame-sourced groups SetupMaterial writes.
-		constexpr std::uint32_t kSnow = 1u << 21;
-		constexpr std::uint32_t kCharacterLight = 1u << 22;
-
-		// PS PerMaterial variables whose values come from the shader object or engine globals. Without IBLParams: no Lighting stage reads it, and its
-		// colour drifts almost every frame, which would re-version every record.
-		struct FrameVariable
-		{
-			std::uint32_t variable;
-			std::uint32_t components;  // bit c is component c
-		};
-		constexpr std::array<FrameVariable, 4> kFrameVariables{ {
-			{ 34, 0xF },  // SnowRimLightParameters (Snow): AE 391650, AE 391653, AE 391656, AE 391659
-			{ 35, 0xF },  // CharacterLightParams (CharacterLight): AE 391001.., or smState (TruePBR)
-			{ 24, 0x4 },  // LODTexParams.z (MTLand, LODLand): AE 390936
-			{ 31, 0xC },  // LandscapeTexture5to6IsSnow.zw (MTLand with Snow): AE 391641, 1 / AE 391662
-		} };
+		constexpr std::uint32_t kCharacterLight = 1u << 22;  // a pass descriptor bit
 		constexpr std::uint32_t kCharacterLightSlot = 11;
-
-		std::vector<std::uint32_t> BuildPSPositions()
-		{
-			const auto& layout = LightingPSLayout();
-			std::vector<std::uint32_t> out;
-			for (const auto& v : kFrameVariables)
-				for (std::uint32_t c = 0; c < layout.size[v.variable] && c < 4; ++c)
-					if ((v.components >> c) & 1)
-						out.push_back(layout.offset[v.variable] + c);
-			return out;
-		}
 
 		std::vector<std::uint32_t> BuildVSPositions()
 		{
@@ -55,28 +28,12 @@ namespace SceneRenderer::MaterialSources
 			return out;
 		}
 
-		// TexcoordOffset, the rules' frame VS variable.
-		const std::vector<std::uint32_t>& PortVSPositions(std::uint8_t a_kind)
+		void CopyFloats(const std::vector<std::uint32_t>& a_positions, const ConstantBlock& a_from, ConstantBlock& a_to)
 		{
-			return Extensions::MaterialSpaceOf(a_kind).frameVSFloats;
+			for (const auto position : a_positions)
+				if (a_to.Written(position) && a_from.Written(position))
+					a_to.floats[position] = a_from.floats[position];
 		}
-	}
-
-	std::uint32_t Signature(std::uint32_t a_passDescriptor)
-	{
-		std::uint32_t signature = a_passDescriptor & (kSnow | kCharacterLight | Extensions::MaterialSignatureBits());
-		const std::uint32_t technique = (a_passDescriptor >> 24) & 0x3f;
-		if (technique == 8 || technique == 0x13)
-			signature |= 1u << 24;  // MTLand, MTLandLODBlend: LODTexParams.z, the snow flags
-		else if (technique == 9 || technique == 0x12)
-			signature |= 2u << 24;  // LODLand, LODLandNoise: LODTexParams.z
-		return signature;
-	}
-
-	const std::vector<std::uint32_t>& FramePSFloats()
-	{
-		static const std::vector<std::uint32_t> positions = BuildPSPositions();
-		return positions;
 	}
 
 	const std::vector<std::uint32_t>& FrameVSFloats()
@@ -85,61 +42,21 @@ namespace SceneRenderer::MaterialSources
 		return positions;
 	}
 
-	void CopyFrameComponents(const MaterialRecord& a_from, MaterialRecord& a_to, std::uint32_t a_passDescriptor)
+	void KeepFrameVariables(const MaterialRecord& a_from, MaterialRecord& a_to)
 	{
-		if (a_to.kind != kMaterialKindLighting || a_from.kind != kMaterialKindLighting) {
-			// TexcoordOffset and, while a feature patches them, its declared frame variables. The pass descriptor bits are not Lighting's.
-			if (a_to.kind == a_from.kind) {
-				const auto copy = [](const std::vector<std::uint32_t>& a_positions, const ConstantBlock& a_source, ConstantBlock& a_target) {
-					for (const auto position : a_positions)
-						if (a_target.Written(position) && a_source.Written(position))
-							a_target.floats[position] = a_source.floats[position];
-				};
-				const auto& space = Extensions::MaterialSpaceOf(a_to.kind);
-				copy(PortVSPositions(a_to.kind), a_from.vs, a_to.vs);
-				if (Extensions::FrameVSVariablePatched()) {
-					copy(space.declaredVSFloats, a_from.vs, a_to.vs);
-					copy(space.declaredPSFloats, a_from.ps, a_to.ps);
-				}
-			}
+		if (a_to.kind != a_from.kind)
+			return;
+		if (a_to.kind == kMaterialKindLighting) {
+			CopyFloats(FrameVSFloats(), a_from.vs, a_to.vs);
 			return;
 		}
-		for (const auto position : FramePSFloats())
-			if (a_to.ps.Written(position) && a_from.ps.Written(position))
-				a_to.ps.floats[position] = a_from.ps.floats[position];
-		for (const auto position : FrameVSFloats())
-			if (a_to.vs.Written(position) && a_from.vs.Written(position))
-				a_to.vs.floats[position] = a_from.vs.floats[position];
-		// SetupMaterial binds t11 only while the character light has a render target, whose index at AE 391303 is -1 while a cell loads.
-		if (a_passDescriptor & kCharacterLight) {
-			a_to.textures[kCharacterLightSlot] = a_from.textures[kCharacterLightSlot];
-			a_to.addressModes[kCharacterLightSlot] = a_from.addressModes[kCharacterLightSlot];
-			a_to.filterModes[kCharacterLightSlot] = a_from.filterModes[kCharacterLightSlot];
-			a_to.textureWritten = (a_to.textureWritten & ~(1u << kCharacterLightSlot)) | (a_from.textureWritten & (1u << kCharacterLightSlot));
+		// TexcoordOffset and, while a feature patches them, the port's declared frame variables.
+		const auto& space = Extensions::MaterialSpaceOf(a_to.kind);
+		CopyFloats(space.frameVSFloats, a_from.vs, a_to.vs);
+		if (Extensions::FrameVSVariablePatched()) {
+			CopyFloats(space.declaredVSFloats, a_from.vs, a_to.vs);
+			CopyFloats(space.declaredPSFloats, a_from.ps, a_to.ps);
 		}
-	}
-
-	bool ApplyFrameComponents(const MaterialRecord& a_live, MaterialRecord& a_record, std::uint32_t a_passDescriptor, bool* a_floatsChanged)
-	{
-		if (!Extensions::PortRules(a_live.kind).signatureComponents || !Extensions::PortRules(a_record.kind).signatureComponents)
-			return false;
-		for (const auto position : FramePSFloats())
-			if (a_record.ps.Written(position) && a_live.ps.Written(position)) {
-				if (a_floatsChanged && std::bit_cast<std::uint32_t>(a_record.ps.floats[position]) != std::bit_cast<std::uint32_t>(a_live.ps.floats[position]))
-					*a_floatsChanged = true;
-				a_record.ps.floats[position] = a_live.ps.floats[position];
-			}
-		if (!(a_passDescriptor & kCharacterLight) || !((a_live.textureWritten >> kCharacterLightSlot) & 1))
-			return false;
-		// The record holds no view, so the render target alternating every frame changes no record.
-		const bool changed = a_record.textures[kCharacterLightSlot] != nullptr || a_record.addressModes[kCharacterLightSlot] != a_live.addressModes[kCharacterLightSlot] ||
-		                     a_record.filterModes[kCharacterLightSlot] != a_live.filterModes[kCharacterLightSlot] ||
-		                     !((a_record.textureWritten >> kCharacterLightSlot) & 1);
-		a_record.textures[kCharacterLightSlot] = nullptr;
-		a_record.addressModes[kCharacterLightSlot] = a_live.addressModes[kCharacterLightSlot];
-		a_record.filterModes[kCharacterLightSlot] = a_live.filterModes[kCharacterLightSlot];
-		a_record.textureWritten |= 1u << kCharacterLightSlot;
-		return changed;
 	}
 
 	void StripFrameViews(MaterialRecord& a_record, std::uint32_t a_passDescriptor)

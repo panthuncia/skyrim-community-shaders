@@ -14,7 +14,7 @@
 namespace SceneRenderer::MaterialPort
 {
 	/**
-	 * @brief Everything the frame components read. Frames with equal witnesses give every signature the same components. The values that
+	 * @brief Everything a record reads from the frame. Frames with equal witnesses make equal records. The values that
 	 * alternate every frame, the transform buffer and the character light's target, are left out on purpose.
 	 */
 	struct FrameComponentsWitness

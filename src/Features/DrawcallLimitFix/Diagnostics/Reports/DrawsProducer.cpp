@@ -184,10 +184,10 @@ namespace SceneRenderer
 		if (auto& rows = mainRows; rows.builds) {
 			text += fmt::format(
 				"[DCLF] main rows: {} builds; a build: {:.1f} material and {:.1f} pipeline rows written; {} material and {} pipeline rows held, "
-				"{} resyncs; material rows written again by what moved: record {}, frame values {}, lookup {}, shared {}, "
+				"{} resyncs; material rows written again by what moved: record {}, lookup {}, shared {}, "
 				"technique bindings {}, projected {}, constant tables {}\n",
 				rows.builds, double(rows.materialsWritten) / rows.builds, double(rows.pipelinesWritten) / rows.builds, rows.material.Size(), rows.pipeline.Size(), rows.resyncs,
-				rows.keyMoved[0], rows.keyMoved[1], rows.keyMoved[2], rows.keyMoved[3], rows.keyMoved[4], rows.keyMoved[5], rows.keyMoved[6] + rows.keyMoved[7]);
+				rows.keyMoved[0], rows.keyMoved[1], rows.keyMoved[2], rows.keyMoved[3], rows.keyMoved[4], rows.keyMoved[5] + rows.keyMoved[6]);
 			rows.builds = rows.materialsWritten = rows.pipelinesWritten = rows.resyncs = 0;
 			rows.keyMoved = {};
 			// KeptArray copies only the chunks a held view shares.

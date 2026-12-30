@@ -81,7 +81,6 @@ namespace DCLF::Integrations::TruePBR
 				.stage = Api::MaterialStage::Replace,
 				.order = 0,
 				.textureRegisters = kTextureRegisters,
-				.signatureBits = Bit(LightingFlag::TruePbr),
 				.materialClass = { .owns = &OwnClass, .bytes = &PBRMaterialBytes, .textureFields = &PBRTextureFields, .vanillaAsBase = true },
 				.sample = &SampleFrame,
 				.takesPass = &PBRTakesPass,

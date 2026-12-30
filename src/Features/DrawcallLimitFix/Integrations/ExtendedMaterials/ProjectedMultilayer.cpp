@@ -43,7 +43,6 @@ namespace DCLF::Integrations::ExtendedMaterials
 		a_context.RegisterMaterialContributor({ .name = "projected multilayer",
 			.stage = Api::MaterialStage::After,
 			.order = 1,
-			.signatureBits = kProjectedUV,
 			.sample = &Sample,
 			.covers = &Covers,
 			.evaluate = &Evaluate });

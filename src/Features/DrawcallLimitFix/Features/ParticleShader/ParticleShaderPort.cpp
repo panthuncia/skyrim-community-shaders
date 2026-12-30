@@ -115,7 +115,7 @@ namespace DCLF::Features::ParticleShader
 			.materialVtable = []() -> const void* { return reinterpret_cast<const void*>(RE::VTABLE_BSParticleShaderProperty[0].address()); },
 			.materialBytes = kPropertyBytes,
 			.textureFields = kTextureFields,
-			.rules = { .techniqueRows = false, .rawPermutation = true, .signatureComponents = false, .particleGeometry = true, .propertySnapshot = true },
+			.rules = { .techniqueRows = false, .rawPermutation = true, .particleGeometry = true, .propertySnapshot = true },
 			.capture = &CaptureParticleShader,
 			.derive = &DeriveParticleShader,
 			.evaluate = &EvaluateParticleShader,

@@ -1283,7 +1283,6 @@ namespace SceneRenderer::Scene
 			a_left.extraRows.swap(a_right.extraRows);
 			a_left.materials.swap(a_right.materials);
 			a_left.materialVersion.swap(a_right.materialVersion);
-			a_left.materialFrameVersion.swap(a_right.materialFrameVersion);
 			std::swap(a_left.changeLog, a_right.changeLog);
 			std::swap(a_left.geometryLog, a_right.geometryLog);
 			std::swap(a_left.materialLog, a_right.materialLog);
@@ -1413,7 +1412,6 @@ namespace SceneRenderer::Scene
 			const std::size_t materialCount = a_tables.materials.size();
 			a_snapshot.materials.resize(materialCount);
 			a_snapshot.materialVersion.resize(materialCount, 0);
-			a_snapshot.materialFrameVersion.resize(materialCount, 0);
 			a_slots.clear();
 			a_marks.assign(materialCount, 0);
 			const auto noted = a_tables.materialLog.From(a_plan.materialPosition);
@@ -1475,16 +1473,13 @@ namespace SceneRenderer::Scene
 				a_pace.replayMaterials += materialSlots.size();
 			} else {
 				const auto& recordVersions = snapshot.materialVersion;
-				const auto& recordFrameVersions = snapshot.materialFrameVersion;
 				for (std::size_t slot = 0; slot < materialCount; ++slot) {
-					if (a_versionsKnown && slot < recordVersions.size() && recordVersions[slot] == tables.materialVersion[slot] && slot < recordFrameVersions.size() &&
-						recordFrameVersions[slot] == tables.materialFrameVersion[slot])
+					if (a_versionsKnown && slot < recordVersions.size() && recordVersions[slot] == tables.materialVersion[slot])
 						continue;
 					snapshot.materials[slot] = tables.materials[slot];
 					++a_publication.materialsReplayed;
 				}
 				snapshot.materialVersion = tables.materialVersion;
-				snapshot.materialFrameVersion = tables.materialFrameVersion;
 			}
 			a_publication.materialSlots += materialCount;
 		}
@@ -1592,7 +1587,6 @@ namespace SceneRenderer::Scene
 			copyRuns(snapshot.materials, tables.materials, range, all, jobCounts);
 			JobCounts versions;
 			copyRuns(snapshot.materialVersion, tables.materialVersion, range, all, versions);
-			copyRuns(snapshot.materialFrameVersion, tables.materialFrameVersion, range, all, versions);
 		};
 		auto run = [&](std::size_t a_begin, std::size_t a_end) {
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.Shards");
@@ -1675,8 +1669,6 @@ namespace SceneRenderer::Scene
 					s.materials[slot] = p.materials[slot];
 					if (slot < p.materialVersion.size())
 						s.materialVersion[slot] = p.materialVersion[slot];
-					if (slot < p.materialFrameVersion.size())
-						s.materialFrameVersion[slot] = p.materialFrameVersion[slot];
 				}
 				s.materialLog = p.materialLog;
 			}

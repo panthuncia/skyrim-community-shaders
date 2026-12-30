@@ -65,10 +65,8 @@ namespace SceneRenderer
 		std::vector<GeometryImport> geometryImports;  // parallel to geometries
 		std::vector<PipelineKey> pipelines;
 		std::vector<MaterialRecord> materials;
-		// New whenever the record is evaluated again, but not when only its frame floats change. Compared instead of the 2.3 KB record.
+		// New whenever the record is evaluated again with another result. Compared instead of the 2.3 KB record.
 		std::vector<std::uint32_t> materialVersion;
-		// New when only the record's frame floats are written.
-		std::vector<std::uint32_t> materialFrameVersion;
 		// MainBuild's kept bindings key on it. New when a pipeline's PerGeometry floats, or what its pairs read of it, change.
 		std::vector<std::uint32_t> pipelineBindingVersion;  // parallel to pipelines
 		// Moved by every write of the pipeline family, so the publication copies it only then.
@@ -413,7 +411,6 @@ namespace SceneRenderer
 		{
 			a_column(materials);
 			a_column(materialVersion);
-			a_column(materialFrameVersion);
 			a_column(materialSlotKey);
 		}
 

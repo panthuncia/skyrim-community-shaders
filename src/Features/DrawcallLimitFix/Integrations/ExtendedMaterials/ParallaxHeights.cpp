@@ -67,7 +67,6 @@ namespace DCLF::Integrations::ExtendedMaterials
 		a_context.RegisterMaterialContributor({ .name = "parallax heights",
 			.stage = Api::MaterialStage::After,
 			.order = 2,
-			.signatureBits = kTruePbr,
 			.sample = &Sample,
 			.covers = &Covers,
 			.evaluate = &Evaluate });

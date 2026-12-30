@@ -511,7 +511,6 @@ namespace SceneRenderer::Scene
 			tables.materialSlotKey[slot] = std::pair{ material, descriptors.pass };
 			materialIt = materialIndex.emplace(std::pair{ material, descriptors.pass }, slot).first;
 			ListMaterialDependent(material, slot);
-			NoteMaterialRecord(slot, held->second.held->snapshot);
 			++materialRecordStats.transformsWatched;
 			a_timer.Add(BuildPart::MaterialEval);
 		}

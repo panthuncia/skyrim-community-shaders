@@ -51,7 +51,6 @@ namespace SceneRenderer::Api
 	 * @brief A material contributor. Core orders them by stage, then order, then registration.
 	 *
 	 * - textureRegisters: strictly ascending PS registers in static storage.
-	 * - signatureBits: pass descriptor bits that takesPass, covers or evaluate branch on.
 	 * - textures: the textures the feature keeps beside a vanilla Lighting material, one per texture register, and their owner, which the
 	 *   capture holds. Any thread the material is alive on. The feature calls NoteMaterialWritten when it changes them.
 	 * - sample: the game half. Must be cheap and must not write to the engine.
@@ -65,7 +64,6 @@ namespace SceneRenderer::Api
 		std::uint8_t order = 0;
 		std::span<const std::uint32_t> textureRegisters;
 		std::uint32_t witnessWords = 0;
-		std::uint32_t signatureBits = 0;
 		MaterialClass materialClass;
 		std::shared_ptr<const void> (*textures)(const RE::BSShaderMaterial& a_material, std::span<const void*> a_out) = nullptr;
 		void (*sample)(MaterialContributorFrame& a_frame) = nullptr;

@@ -152,9 +152,9 @@ namespace DCLF::Diagnostics
 			const double n = static_cast<double>(r.passes);
 			text += fmt::format(
 				"[DCLF] material records (the scene work's, from captures and the frame's sources): {:.1f} captures applied, {:.2f} records "
-				"rewritten, {} rewrites waiting on a later frame's sources, {} uncovered; {:.1f} signature samples, {:.2f} applications to "
-				"{:.1f} slots; {:.1f} watched transforms a pass{}\n",
-				r.captured / n, r.rewritten / n, r.retried, r.uncovered, r.samples / n, r.applications / n, r.slotsApplied / n, r.transformsWatched / n,
+				"rewritten, {} rewrites waiting on a later frame's sources, {} uncovered; "
+				"{:.1f} watched transforms a pass{}\n",
+				r.captured / n, r.rewritten / n, r.retried, r.uncovered, r.transformsWatched / n,
 				r.uncovered ? " <- MATERIAL PORT" : "");
 			r = {};
 		}
@@ -396,9 +396,8 @@ namespace DCLF::Diagnostics
 			if (!techniques.empty())
 				logger::info("[DCLF] left native by technique: {}", techniques);
 		}
-		logger::info("[DCLF] materials (the last pass): {} evaluated; the scene work's last pass: {} captured ({} records rewritten, {} materials held for another evaluation), {} signature samples; slots {} alive (+{} retired on last reference, {} of them a member's)",
+		logger::info("[DCLF] materials (the last pass): {} evaluated; the scene work's last pass: {} captured ({} records rewritten, {} materials held for another evaluation); slots {} alive (+{} retired on last reference, {} of them a member's)",
 			stats.materialsEvaluated, stats.materialWrites, stats.materialsRewritten, stats.materialsHeld,
-			stats.frameMaterialSamples,
 			stats.materialCacheEntries, stats.materialCacheEvicted, stats.materialEvictedMember);
 		logger::info("[DCLF] tracked {} under {} category nodes: {} objects, {} geometries, {} pipelines, {} materials; left native:{}; events +{} -{} ({} geometries moved), validation drops {}{}{}",
 			stats.tracked, stats.categoryNodes, stats.objects, stats.geometries, stats.pipelines, stats.materials, ineligibleText,

@@ -78,7 +78,7 @@ namespace SceneRenderer::Scene
 		pipelineIndex.clear();
 		materialIndex.clear();
 		materialDependents.clear();
-		ResetMaterialRecords();
+		materialRewritesPending.clear();
 		// Released on the main thread, since the last reference deletes the engine's material and the pump runs this on a loading pass.
 		for (auto& owner : materialOwners)
 			ReleaseMaterial(std::move(owner));

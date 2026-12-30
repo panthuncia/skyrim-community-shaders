@@ -46,7 +46,6 @@ namespace SceneRenderer::Extensions
 			entry.firstWord = words;
 			words += entry.witnessWords;
 			entry.classIndex = entry.materialClass.owns ? static_cast<std::uint8_t>(c + 1) : kNoMaterialClass;
-			table.signatureBits |= entry.signatureBits;
 			table.classes = table.classes || entry.classIndex != kNoMaterialClass;
 		}
 		table.count = count;

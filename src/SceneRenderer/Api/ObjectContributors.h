@@ -316,7 +316,6 @@ namespace SceneRenderer::Api
 		std::uint32_t materialAlpha = ~0u;
 		bool techniqueRows = true;          // false: keys read technique row 0
 		bool rawPermutation = false;        // permutation is the raw VS and PS bits with no feature bits
-		bool signatureComponents = true;    // false: no signature-sourced components
 		bool emissiveAlwaysListed = false;  // emissive colour is listed whatever the property flags
 		bool particleGeometry = false;      // particle geometry leaves with this property belong to this port
 		// The port's "material" is the property itself: Core keys and holds the property (materialVtable is the property's vtable), takes no

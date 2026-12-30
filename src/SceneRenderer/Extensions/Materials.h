@@ -62,15 +62,6 @@ namespace SceneRenderer::Extensions
 		}
 	};
 
-	// What the contributors make of a record depends on this alone.
-	struct MaterialContributorWitness
-	{
-		std::uint32_t active = 0;
-		std::array<std::uint32_t, kMaterialContributorWitnessWords> words{};
-		bool operator==(const MaterialContributorWitness&) const = default;
-	};
-	inline MaterialContributorWitness WitnessOf(const MaterialContributorSamples& a_samples) { return { a_samples.ActiveBits(), a_samples.words }; }
-
 	struct MaterialContributorInputs
 	{
 		const MaterialPort::MaterialSnapshot& snapshot;
@@ -185,7 +176,6 @@ namespace SceneRenderer::Extensions
 			return registers;
 		}();
 		std::uint32_t featureTextures = 0;
-		std::uint32_t signatureBits = 0;
 		std::uint32_t witnessWords = 0;
 		bool classes = false;
 	};
@@ -213,8 +203,6 @@ namespace SceneRenderer::Extensions
 				return static_cast<int>(slot);
 		return -1;
 	}
-	// Pass bits the contributors branch on, ORed into the material signature.
-	inline std::uint32_t MaterialSignatureBits() { return MaterialContributors().signatureBits; }
 
 	// Material capture. Any thread the material is alive on.
 	std::uint8_t MaterialClassOf(const void* a_vtable);

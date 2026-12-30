@@ -63,42 +63,15 @@ namespace SceneRenderer::Scene
 		std::vector<JoinMaterialItem> joinMaterialItems;
 		std::vector<MaterialEvaluation> joinMaterialResults;
 		ankerl::unordered_dense::map<std::pair<const RE::BSShaderMaterial*, std::uint32_t>, std::uint32_t> joinMaterialPrepared;
-		// Written in place by chunks over disjoint slots, then versioned in order.
-		struct MaterialApplyItem
-		{
-			std::uint32_t slot = 0;
-			std::uint8_t changed = 0;  // bit 0: the record (its textures), bit 1: frame floats
-		};
-		std::vector<MaterialApplyItem> materialApplyItems;
 		// Kept for a retry when an Advanced Skin key is not set up yet.
 		std::vector<const RE::BSShaderMaterial*> materialsCaptured;
 		std::vector<const RE::BSShaderMaterial*> materialRewritesPending;
-		// A contributor may write any part of a record, so a change evaluates every one again.
-		std::optional<Extensions::MaterialContributorWitness> contributorWitness;
-		struct MaterialSignature
-		{
-			std::vector<std::uint32_t> slots;      // dropped as the list is walked
-			MaterialPort::MaterialSnapshot probe;  // a capture of one of its materials, as pure data
-			std::uint32_t probePass = 0;
-			bool probeValid = false;
-			bool probeFailed = false;  // an Advanced Skin key was not set up: the next slot noted replaces it
-			MaterialRecord applied;    // the frame components last written
-			bool appliedValid = false;
-		};
-		ankerl::unordered_dense::map<std::uint32_t, MaterialSignature> materialSignatures;
-		/** @brief What every applied signature was last evaluated against. */
-		struct SignatureWitness
-		{
-			std::optional<MaterialPort::FrameComponentsWitness> applied;
-			std::uint64_t passes = 0, moved = 0, held = 0;
-		} signatureWitness;
-		std::vector<std::uint32_t> materialSignatureListed;  // per slot: its signature + 1, 0 when unlisted
+		// The frame inputs the records were made with.
+		std::optional<MaterialPort::FrameComponentsWitness> materialsMadeFor;
 		struct MaterialRecordStats
 		{
-			std::uint64_t passes = 0, captured = 0, rewritten = 0, retried = 0, uncovered = 0, samples = 0, applications = 0, slotsApplied = 0,
-						  transformsWatched = 0;
-			std::uint64_t evaluationsPooled = 0, poolRounds = 0, joinPrepared = 0, joinInline = 0,
-						  appliedPooled = 0;
+			std::uint64_t passes = 0, captured = 0, rewritten = 0, retried = 0, uncovered = 0, transformsWatched = 0;
+			std::uint64_t evaluationsPooled = 0, poolRounds = 0, joinPrepared = 0, joinInline = 0;
 		} materialRecordStats;
 		std::uint32_t materialReportWindow = ~0u;  // sceneFrame / Reports::Interval() when the material lines were last printed
 		// Joined materials without a capture, each counted once as a miss until one arrives.

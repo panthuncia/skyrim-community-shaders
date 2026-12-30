@@ -44,7 +44,7 @@ namespace SceneRenderer::Draws
 		};
 		struct MaterialState
 		{
-			std::array<std::uint32_t, 8> key{};
+			std::array<std::uint32_t, 7> key{};
 			bool written = false;
 			bool texturesOk = false;  // every texture the material sets resolved
 			std::uint32_t missingTexture = 0;
@@ -128,7 +128,7 @@ namespace SceneRenderer::Draws
 		// Counters since the last report.
 		std::uint64_t builds = 0, materialsWritten = 0, pipelinesWritten = 0, resyncs = 0;
 		// By which key part moved. The constant tables take two words.
-		std::array<std::uint64_t, 8> keyMoved{};
+		std::array<std::uint64_t, 7> keyMoved{};
 		// Per pipeline slot, so a build rehashes only changed lookup entries.
 		struct TablesHashOf
 		{

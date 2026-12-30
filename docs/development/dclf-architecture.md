@@ -570,8 +570,8 @@ Where each input comes from:
 
 - the material's own fields: captured when they are written ([Material writes](#material-writes));
 - the texture transform: the frame's, patched on the GPU ([Texture transforms and frame variables](#texture-transforms-and-frame-variables));
-- the shader object and globals (snow rim light, character light, LOD parameters): one evaluation per signature (`MaterialSources::Signature`),
-  written only when the values move;
+- the shader object, the globals (snow rim light, character light, LOD parameters) and the contributors' frame inputs: sampled each frame. When
+  one of them moves (`FrameComponentsWitness`), every record is evaluated again, and only records that differ get a new version;
 - textures a feature binds in its material setup (TruePBR's t80-t91, Advanced Skin's t71 and t74): feature textures of the material record
   (`Extensions::FeatureTextureRegister`). A register that is not listed falls through to the frame's record, where it is empty.
 

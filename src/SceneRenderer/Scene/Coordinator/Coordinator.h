@@ -194,7 +194,6 @@ namespace SceneRenderer
 			std::uint32_t materialWrites = 0;
 			std::uint32_t materialsRewritten = 0;
 			std::uint32_t materialsHeld = 0;
-			std::uint32_t frameMaterialSamples = 0;
 		};
 
 		void ResetTimes()
@@ -703,15 +702,12 @@ namespace SceneRenderer
 		/** @brief From the frame's sources, with no engine read. The frame values patch TexcoordOffset, which the record lacks. */
 		void RefreshMaterialRecords();
 		void RewriteCapturedMaterials();
-		void RefreshMaterialSignatures();
-		void NoteMaterialRecord(std::uint32_t a_slot, const MaterialPort::MaterialSnapshot& a_snapshot);
-		/** @brief Pure. A rewrite keeps the slot's frame parts, and `same` reports an unchanged record. */
+		/** @brief Pure. A rewrite keeps the slot's texture transform, and `same` reports an unchanged record. */
 		void EvaluateMaterial(const MaterialPort::MaterialSnapshot& a_snapshot, std::uint32_t a_pass, const MaterialPort::MaterialFrame& a_sources, std::uint32_t a_slot,
 			MaterialEvaluation& a_out) const;
 		/** @brief a_body must be pure. True when the pool ran. */
 		bool PrepareMaterials(std::string_view a_zone, std::size_t a_count, const std::function<void(std::size_t, std::size_t)>& a_body);
 		void PrepareJoinMaterials(std::size_t a_count);
-		void ResetMaterialRecords();
 
 		void UpdateMaterialBindings();
 		void ResolveMaterialBinding(std::uint32_t a_slot, bool a_force = false);
