@@ -747,8 +747,7 @@ namespace TextureStreaming
 			const std::uint64_t resident = g_residentBytes.load(std::memory_order_relaxed);
 			const std::uint64_t total = used + a_controller.outsideBytes + overflow + slack;
 			std::uint64_t other = (total > resident ? total - resident : 0) + std::min(windowSlack, resident / kWindowSlackShare);
-			// These make room without the windows' help.
-			other -= std::min(other, Vram::Target().Releasing());
+			// What waits to be freed makes room without the windows' help.
 			other -= std::min(other, Vram::Target().PendingFrees());
 			// A rise counts within a second or so. A fall takes tens, so that a load's spike passes.
 			if (!a_controller.measured)

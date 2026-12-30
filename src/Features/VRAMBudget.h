@@ -23,7 +23,7 @@ struct VRAMBudget : Feature
 	virtual std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override
 	{
 		return { T("feature.vram_budget.description", "Keeps VRAM use under a share of the GPU's budget: above it, unloads the oldest cells the game keeps cached, and Texture Streaming gives up detail."),
-			{ T("feature.vram_budget.key_feature_1", "Unloads cached cells a few at a time, oldest first, until VRAM use is back under the threshold, waiting longer after each step that frees little"),
+			{ T("feature.vram_budget.key_feature_1", "Unloads cached cells a few at a time, oldest first, until VRAM use is back under the threshold"),
 				T("feature.vram_budget.key_feature_2", "Never touches the cells around the player, the ones ahead of a moving player, or the current interior"),
 				T("feature.vram_budget.key_feature_3", "In interiors, also unloads the invisible distant land once the exterior cells are gone") } };
 	}
@@ -50,15 +50,14 @@ struct VRAMBudget : Feature
 	Settings settings;
 
 private:
-	/** @brief One controller cycle: samples VRAM use and takes the next step if it is over. */
+	/** @brief Samples VRAM use, and takes the next step if it is over. */
 	void Tick();
 
-	/** @brief Unloads up to a_cells cells, or takes the step that has to come first, and returns the cells unloaded. o_what stays empty when
-	 * nothing is left. */
-	std::uint32_t Unload(RE::TES* a_tes, std::uint32_t a_cells, std::string& o_what);
+	/** @brief Unloads some cells, or takes the step that has to come first, and returns the cells unloaded. o_what stays empty when nothing is left. */
+	std::uint32_t Unload(RE::TES* a_tes, std::string& o_what);
 
-	/** @brief The cells that are safe to unload now, oldest first. */
-	std::vector<RE::TESObjectCELL*> PickVictims(RE::TES* a_tes, size_t a_max) const;
+	/** @brief The cells that are safe to unload now, oldest first, at most a step's worth. */
+	std::vector<RE::TESObjectCELL*> PickVictims(RE::TES* a_tes) const;
 
 	/** @brief Updates usage and budget; false when the driver gives none. */
 	bool Sample();
@@ -104,33 +103,14 @@ private:
 	bool unloadsBeforeLoads = false;
 
 	std::int64_t nextTick = 0;
-	enum class Phase
-	{
-		kIdle,
-		kReleasing,  // a step was taken: waiting for the render graph and the engine to let go, then purging again
-		kSettling    // purged: waiting to measure the step's response
-	};
-	Phase phase = Phase::kIdle;
-	std::int64_t phaseEnd = 0;
-	double stepUsageMiB = 0.0;
-	double stepAimMiB = 0.0;     // what the step was to free: the usage over the target, or its cells' share of it
-	RE::FormID stepSpace = 0;    // the interior the step was taken in; 0 outside
-	std::int64_t hold = 0;       // the wait after the last step that did not pay; 0 after one that did
-	std::int64_t holdUntil = 0;
-	std::uint32_t stepCells = 0;
-	bool stepLearns = true;                          // false for a step whose drop is not per cell (pcb, the distant land)
-	double mibPerCell = 64.0;
-	RE::TESObjectCELL* terrainUnloadedIn = nullptr;  // the interior whose stay already unloaded the distant land
+	std::int64_t purgeAt = 0;                // when to purge again what the render graph still held at the last step; 0 without one
+	RE::TESObjectCELL* emptiedIn = nullptr;  // the interior whose stay already ran pcb or unloaded the distant land
 
 	// Read by the menu.
 	std::atomic<std::uint64_t> usage = 0;
 	std::atomic<std::uint64_t> budget = 0;
 	std::atomic<std::uint32_t> cellsUnloaded = 0;
-	std::atomic<std::uint32_t> steps = 0;
-	std::atomic<std::uint32_t> holds = 0;                // steps that did not pay
 	std::atomic<std::uint32_t> cellsReturned = 0;        // unloaded cells loaded again within kWatch
 	std::atomic<std::uint32_t> cellsReturnedByGrid = 0;  // of those, the ones first seen already in the grid
-	std::atomic<float> lastStepMs = 0.0f;
-	std::atomic<float> mibPerCellShown = 64.0f;
-	std::atomic<bool> exhausted = false;  // over budget with nothing left to unload
+	std::atomic<bool> exhausted = false;                 // over budget with nothing left to unload
 };
