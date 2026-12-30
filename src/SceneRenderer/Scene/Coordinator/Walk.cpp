@@ -1163,9 +1163,8 @@ namespace SceneRenderer::Scene
 			const Api::EntryClass entryClass = d.entryClassSet ? d.entryClass : entry.entryClass;
 			const auto& owner = d.ownerSet ? d.owner : entry.owner;
 			a_out.traits = MoverTraitsOf(PerFrameEntryClass(entryClass), owner.everyFrame, entry.categoryNode, *geometry);
-			// A hidden part the focus shadow draws (HiddenFocusCaster) is written like any other shadow-only caster, so its palette follows its motion.
-			a_out.mayRecord = reason == Ineligible::None || Eligibility::ShadowOnlyCaster(reason, a_out.leaf) ||
-			                  HiddenFocusCaster(entry, reason, a_out.leaf);
+			// A hidden part the focus shadow draws is written like any other shadow-only caster, so its palette follows its motion.
+			a_out.mayRecord = reason == Ineligible::None || Eligibility::ShadowOnlyCaster(reason, a_out.leaf) || a_out.focusOnly;
 			if (a_out.mayRecord && !(a_out.traits & kTraitEntryClass) && !owner.ownMotion) {
 				a_out.rootCandidate = entry.entryRoot;
 				if (a_out.rootCandidate) {
