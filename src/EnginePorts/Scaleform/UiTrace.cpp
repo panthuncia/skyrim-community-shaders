@@ -193,7 +193,7 @@ A missing element or a white box
 		}
 		const auto& s = a_command.state;
 		g_recording.pending.push_back(RowStart() + fmt::format("draw,{},{},{},{},{},{},{},{},{},{},", s.vertexKind, s.pixelKind, s.blend, magic_enum::enum_name(s.stencil),
-																	 a_command.stencilRef, s.filter, s.lines, a_command.vertexCount, TextureName(a_command.textures[0]), TextureName(a_command.textures[1])));
+													   a_command.stencilRef, s.filter, s.lines, a_command.vertexCount, TextureName(a_command.textures[0]), TextureName(a_command.textures[1])));
 	}
 
 	void LeftOut(const char* a_reason)

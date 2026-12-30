@@ -11,7 +11,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	/** @brief What a cull does at the nodes it visits, beyond skipping hidden subtrees and following a switch node's active child. */
 	struct SceneWalk
 	{
-		const RE::NiCamera* billboards = nullptr;         // billboards turn to this camera. Null: they stay as they are
+		const RE::NiCamera* billboards = nullptr;          // billboards turn to this camera. Null: they stay as they are
 		std::vector<const RE::NiNode*>* groups = nullptr;  // takes each BSOrderedNode, whose index is its geometry's group
 	};
 
