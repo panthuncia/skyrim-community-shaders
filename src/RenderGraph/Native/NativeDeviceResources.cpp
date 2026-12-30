@@ -1079,7 +1079,13 @@ namespace RenderGraph::Engine::Native
 				},
 				{ zero.source });
 			NoteZeroed(zero);
-			return value != 0;
+			if (!value || OnD3D12() || !a_record.OnlyShadersRead())
+				return value != 0;
+			// No commands: the client's barrier moves the image to where its raw views expect it.
+			const ::RenderGraph::ExternalWork::Access rest{ &texture, {},
+				{ rhi::ResourceAccessType::ShaderResource, rhi::ResourceLayout::ShaderResource, rhi::ResourceSyncState::All } };
+			return immediate.Run("initial zeros " + a_request.name + " (to shader-read)", { .accesses = { &rest, 1 }, .used = used, .bindHeaps = false },
+					   [](rhi::CommandList&, const Immediate::Descriptors&) {}, {}) != 0;
 		}
 
 		bool NativeState::PrepareZero(const NativeResource& a_record, rhi::ResourceHandle a_texture, ZeroWork& a_out)
