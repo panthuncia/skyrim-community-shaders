@@ -70,6 +70,8 @@ namespace RenderGraph::Engine::Textures
 	{
 		winrt::com_ptr<ID3D11Resource> texture;
 		winrt::com_ptr<ID3D11ShaderResourceView> view;
+		/** @brief Create failed for lack of memory, so the same call may work later. */
+		bool noMemory = false;
 	};
 
 	/** @brief Any thread, never waits. False (logged once per reason) when it cannot; the caller then makes the texture as the engine would. */

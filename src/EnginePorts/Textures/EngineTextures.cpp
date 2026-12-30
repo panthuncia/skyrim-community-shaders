@@ -263,8 +263,10 @@ namespace RenderGraph::Engine::Textures
 			if (const char* why = Unsupported(converted))
 				return leave(g_loggedUnsupported, why);
 			ConvertedContents contents;
-			if (const HRESULT result = Convert(a_info, readable, contents); FAILED(result))
+			if (const HRESULT result = Convert(a_info, readable, contents); FAILED(result)) {
+				a_out.noMemory = result == E_OUTOFMEMORY;
 				return leave(g_loggedConversion, std::format("its contents could not be converted from {} (error {:#x})", Util::FormatName(a_info.format), static_cast<std::uint32_t>(result)));
+			}
 			converted.initialData = contents.data.data();
 			static Util::ReasonLog s_converted("[ORG] engine textures: textures of this format are converted when they load, which is not an error", spdlog::level::info);
 			s_converted.Report(std::format("{} becomes {}", Util::FormatName(a_info.format), Util::FormatName(readable)),
@@ -305,6 +307,7 @@ namespace RenderGraph::Engine::Textures
 			why = RenderGraph::WithMemory(a_info.name, RenderGraph::MemoryNeed::CanDoWithout, [&] { return MakeNative(a_info, format, wrap, info, *record, texture); });
 		} catch (const org::OutOfMemory& e) {
 			why = e.what();
+			a_out.noMemory = true;
 		}
 		if (!why.empty())
 			return fail(g_loggedImage, why);

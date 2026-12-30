@@ -33,6 +33,7 @@ namespace RenderGraph::Engine::SideTextures
 			std::shared_ptr<const Textures::Texture> current;
 			bool settled = false;
 			std::vector<std::function<void()>> waiters;
+			bool loggedNoMemory = false;  // the lane's
 
 			~SideCopy() { ForeignDraws::UnwatchSideTexture(watch); }
 		};
@@ -81,8 +82,11 @@ namespace RenderGraph::Engine::SideTextures
 			}
 		};
 
-		/** @brief Keeps the texture's D3D11 handles too. Create copies the mapped bytes before it returns. Null when it cannot (logged by Create). */
-		std::shared_ptr<const Textures::Texture> Make(const ForeignDraws::SideTextureMapping& a_contents, const D3D11_SHADER_RESOURCE_VIEW_DESC& a_view)
+		/**
+		 * @brief Keeps the texture's D3D11 handles too. Create copies the mapped bytes before it returns. Null when it cannot (logged by Create),
+		 * with a_noMemory for a lack of memory, which passes.
+		 */
+		std::shared_ptr<const Textures::Texture> Make(const ForeignDraws::SideTextureMapping& a_contents, const D3D11_SHADER_RESOURCE_VIEW_DESC& a_view, bool& a_noMemory)
 		{
 			// A view may have another size of texel only for a video format, which no material reads.
 			std::size_t ownRow = 0, viewRow = 0, slice = 0;
@@ -107,17 +111,26 @@ namespace RenderGraph::Engine::SideTextures
 				std::shared_ptr<const Textures::Texture> texture;
 			};
 			auto kept = std::make_shared<Kept>();
-			if (!Textures::Create(info, kept->created))
+			if (!Textures::Create(info, kept->created)) {
+				a_noMemory = kept->created.noMemory;
 				return nullptr;
+			}
 			kept->texture = Textures::Find(kept->created.view.get());
 			auto* const texture = kept->texture.get();
 			return texture ? std::shared_ptr<const Textures::Texture>(std::move(kept), texture) : nullptr;
 		}
 
-		/** @brief The lane. Null contents could not be read. Then answers who waited for the first copy. */
-		void Update(SideCopy& a_copy, const ForeignDraws::SideTextureMapping* a_contents)
+		/** @brief The lane. Null contents can never be read. Then answers who waited for the first copy. False to be called again with the same contents. */
+		bool Update(SideCopy& a_copy, const ForeignDraws::SideTextureMapping* a_contents)
 		{
-			auto made = a_contents ? Make(*a_contents, a_copy.desc) : nullptr;
+			bool noMemory = false;
+			auto made = a_contents ? Make(*a_contents, a_copy.desc, noMemory) : nullptr;
+			if (noMemory) {
+				if (!std::exchange(a_copy.loggedNoMemory, true))
+					logger::warn("[ORG] side textures: another plugin's texture ({}x{}, {} mips, {}) could not be copied for lack of memory; it is tried again until there is some",
+						a_copy.texture.Width, a_copy.texture.Height, a_copy.texture.MipLevels, Util::FormatName(a_copy.desc.Format));
+				return false;
+			}
 			const bool copied = made != nullptr;
 			bool first = false;
 			std::vector<std::function<void()>> waiters;
@@ -138,6 +151,7 @@ namespace RenderGraph::Engine::SideTextures
 				DCLF::GpuTextures::Get().NoteViewChanged(a_copy.view);
 			for (auto& run : waiters)
 				run();
+			return true;
 		}
 
 		std::shared_ptr<SideCopy> Tagged(ID3D11ShaderResourceView* a_view)
@@ -174,10 +188,12 @@ namespace RenderGraph::Engine::SideTextures
 			texture->GetDesc(&copy->texture);
 			copy->watch = ForeignDraws::WatchSideTexture(texture.get(), [weak = std::weak_ptr(copy)](std::shared_ptr<ForeignDraws::SideTextureMapping> a_contents) {
 				(void)Lane().Post([weak, contents = std::move(a_contents)] {
-					if (const auto held = weak.lock())
-						Update(*held, contents.get());
-					if (contents)
-						contents->read.store(true, std::memory_order_release);
+					const auto held = weak.lock();
+					const bool done = !held || Update(*held, contents.get());
+					if (!contents)
+						return;
+					contents->again = !done;
+					contents->read.store(true, std::memory_order_release);
 				});
 			});
 			if (!copy->watch)

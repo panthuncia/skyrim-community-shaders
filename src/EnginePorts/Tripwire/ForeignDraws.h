@@ -161,6 +161,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	{
 		D3D11_TEXTURE2D_DESC desc{};
 		std::vector<D3D11_SUBRESOURCE_DATA> levels;  // pointers into the mapping, valid until read is set
+		bool again = false;                          // the reader sets it before read, for the same contents again: it had no memory for them
 		std::atomic<bool> read{ false };             // the reader's last act: a later present unmaps
 
 		std::size_t Bytes() const
@@ -177,7 +178,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 	/**
 	 * @brief Follows a side texture that a plugin may keep writing. The callback gets its contents once the lists recorded so far ran, and again
-	 * after later writes, each time once the reader is done with the last. Writes past the engine's handles are not seen. Never waits for
+	 * after later writes, each time once the reader is done with the last. Contents that can't be read for lack of memory come at a later
+	 * present; null means they never can. Writes past the engine's handles are not seen. Never waits for
 	 * the GPU. Returns a token for UnwatchSideTexture, 0 for a texture DescribeSideTexture refuses. Any thread.
 	 */
 	std::uint64_t WatchSideTexture(ID3D11Texture2D* a_texture, SideMappedCallback a_onMapped);
