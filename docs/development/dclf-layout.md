@@ -20,7 +20,7 @@ src/SceneRenderer/
   EngineAccess/   everything that touches the engine's memory layout
     Capture/        the hooks on the engine's writers, and what they record
     Family/         support for the engine's own draw families
-  Settings/       switches and toggles
+  Settings/       switches, the pipeline setting and the cull mode
   Scene/          the scene, without the GPU
     Coordinator/    tracked entries, slots, the scene pass, the DCLF set
     FrameView/      the render thread's view of the scene

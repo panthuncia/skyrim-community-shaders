@@ -42,8 +42,6 @@ namespace SceneRenderer::Scene
 		std::shared_ptr<const FrameGlobals> globals;
 		std::uint32_t frame = 0;
 		std::uint32_t membershipWitness = 0;
-		ToggleSet toggles{};
-		std::uint32_t togglesGeneration = 0;
 		std::uint32_t verdictsGeneration = 0;
 	};
 

@@ -61,7 +61,7 @@ namespace SceneRenderer::Scene
 			return;
 		}
 		// For the whole pass, since the render thread may switch them while it runs.
-		passSnapshot.inputs = Extensions::SampleClassifyInputs();
+		passClassifyInputs = Extensions::SampleClassifyInputs();
 		ShardScope passScope(*this, false);
 		PartTimer timer(stats.partMs);
 		{

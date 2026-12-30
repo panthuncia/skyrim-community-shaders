@@ -18,8 +18,6 @@ namespace DCLF::Diagnostics
 		auto& state = DrawsState::Get();
 		const auto& shape = a_setup.shape;
 		const auto& capture = a_setup.capture;
-		if (!std::exchange(state.cullingSetupLogged, true))
-			logger::info("[DCLF] culling setup: mode {}", std::to_underlying(shape.cullMode));
 		// Both epochs must rasterise identically for the colour EQUAL depth test. A frame whose colour shape has another depth range than
 		// its Z-prepass draws no opaque colour, so the target's clear shows where DCLF's objects are.
 		if (a_setup.depthOnly) {

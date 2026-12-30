@@ -94,7 +94,7 @@ before the game starts. Read a run folder in this order:
 | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A wrong picture that stays                               | A `shot` step in two modes, then `python tools/cs-test/shotdiff.py a.png b.png diff.png`. Stop time and AI first, as `quick` does                                                                                                                                           |
 | A wrong intermediate result                              | `shot normals@normal`, or a `burst` with `@<target>`. The targets are listed under [Bursts and flicker](../../tools/cs-test/README.md#bursts-and-flicker)                                                                                                                   |
-| A feature is suspected                                   | `feature` and `dclf:<toggle>` steps with a shot after each, or `cs_test.py sweep` for one run per feature                                                                                                                                                                   |
+| A feature is suspected                                   | `feature` steps with a shot after each,                    or `cs_test.py sweep` for one run per feature                                                                                                                                                                   |
 | Something flashes for a frame or two                     | [Flicker](#flicker)                                                                                                                                                                                                                                                         |
 | Something is missing or wrongly placed in DCLF's drawing | `--set dclf.parity=true` and a `capture` step                                                                                                                                                                                                                               |
 | Wrong order, barriers or waits in the graph              | The `graph-trace` step                                                                                                                                                                                                                                                      |
@@ -111,8 +111,7 @@ renderer's (DCLF's) `dclf:<name>`, from `Diagnostics/TestHarness.cpp`:
 
 | Command                                                                | What it does                                                                                                                                    |
 | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dclf:<toggle name>=0\|1`                                              | A live toggle, for example `dclf:plain snow sparkle`.                                                                                           |
-| `dclf:cull=`, `dclf:pipeline=auto\|gpu\|cpu`, `dclf:cpu-batch=<lanes>` | The values of `CS_DCLF_CULL`, `CS_DCLF_PIPELINE` and `CS_DCLF_CPU_BATCH` in a running game, from the next build point                           |
+| `dclf:pipeline=auto\|gpu\|cpu`, `dclf:cpu-batch=<lanes>`             | The values of `CS_DCLF_PIPELINE` and `CS_DCLF_CPU_BATCH` in a running game, from the next build point                                          |
 | `dclf:compat=0\|1`, `dclf:compat-report`, `dclf:foreign-write=<n>`     | The compatibility monitor, its report beside the log (`CommunityShaders-DCLF-Compat-<time>.txt`), and offenders to check it with                |
 | `dclf:tex-stats`, `dclf:tex-dump=<name>`                               | Texture streaming's totals in the log; every texture's state to `texture-<name>.tsv`                                                            |
 | `dclf:tex-distance=0\|1`, `dclf:tex-feedback=0\|1`                     | The demand's two sources                                                                                                                        |
@@ -129,8 +128,8 @@ to swap files or call DevBench races the frames.
 Steps that help:
 
 - A step's `wait` holds it until a condition holds: `reload` (the last `org:reload-shaders` finished and its rebuilt
-  pipelines swapped in; one takes ~20 s), `settled` (the frames draw under the requested toggles on the pipeline they
-  choose; at once with the feature off), `nvperf` (the last NvPerf capture done), `signal:<name>` (a remote client's
+  pipelines swapped in; one takes ~20 s), `settled` (the frames draw with the requested
+  pipeline; at once with the feature off), `nvperf` (the last NvPerf capture done), `signal:<name>` (a remote client's
   `signal=<name>`) and `shaders` (Community Shaders' compile queue is empty: a run that compiles on demand, as
   `CS_DISABLE_FEATURES` makes one, has every shader in view built).
 - `capture[=<seconds>]` takes a [diagnostic capture](./diagnostic-capture.md) at the next Present (no Explorer window, nothing on the clipboard).

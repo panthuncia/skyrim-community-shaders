@@ -127,7 +127,7 @@ The harness writes this file. All keys are present; empty means none.
 - **`setting`** also takes `<ShortName>={<key>: <value>, ...}`: several top-level settings written at once and applied once, as a preset button writes them.
 - **`call`** (`<owner>.<name>[=<arg>]`) runs a feature's test command, registered with `Testing::RegisterFeatureCommand(owner, name, command)`. An unknown one fails the step and names the owner's commands.
 - **The render graph's** (`src/RenderGraph/Testing/GraphCommands.h`, owner `org`, not in Release builds): `org:<name>` or `call org.<name>`. `rebuild`, `refresh[=<graph id>]`, `reload-shaders[=all|<file>]`, `gpu-window`, `nvperf`, `ts-dump` and the build switches (`pass-queries`, `heap-dedupe`, `list-heaps`, `list-barriers`, `rhi-globals`, `queue-boundary`). Builds are asked at the next adoption point, never inside a frame.
-- **DCLF's** are `dclf:<name>` (`dclf:cull` with arg `frustum`, `dclf:plain snow sparkle` with arg `0` for a toggle). They exist only when DCLF installs.
+- **DCLF's** are `dclf:<name>` (`dclf:pipeline` with arg `cpu`). They exist only when DCLF installs.
 - **The commands for other plugins' stores** (`plain-hidden`, `direct-update` and others) are in [devtools.md](./devtools.md#commands-for-other-plugins-stores).
 - **Waits:** `shaders`, `signal:<n>`, `vram-settled` (use and the streamed windows have stayed put for 7 s, and what is on screen has the windows it asks for) and `holders-released` (the settle check after the last world end finished: every World-bound holder let go, or 600 render frames passed and `[HOLDERS] held past world end` was logged, which fails every run) always; `reload` and `nvperf` with the render graph's commands; `settled` only when DCLF installs. An unknown wait fails the step.
 - **Graph frames:** each render graph client's graph frames are counted (`src/RenderGraph/Testing/GraphFrames.h`): the frames its work committed in a stage. The exit logs `[ORG] graph frames at exit` and writes them to the status file's `report.graph_frames`, which `expect.graph_frames` checks.
@@ -220,7 +220,7 @@ With `CS_TEST_LIST_SWITCHES=1` the game writes every switch it knows and exits; 
             "choices": ["off", "frustum", "occlusion"],
             "kind": "feature",
             "family": "dclf",
-            "description": "off|frustum|occlusion (default): GPU culling, the live toggle's seed"
+            "description": "off|frustum|occlusion (default): GPU culling"
         }
     ]
 }

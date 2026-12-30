@@ -109,10 +109,10 @@ def game(fake, monkeypatch):
 
 def test_run_passed_in_a_slot(fake, game):
     before = fake.modlist.read_text()
-    result = runner.run(fake, "native-vulkan+quick", ["dclf.plain_snow_sparkle=false"], label="t", stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ["dclf.foliage_visbuf=false"], label="t", stage="p35", log=lambda *_: None)
     assert result["outcome"] == "passed", result["reason"]
     # What the game saw while it ran.
-    assert game.seen_test_file["env"]["CS_DCLF_PLAIN_SNOW_SPARKLE"] == "0"
+    assert game.seen_test_file["env"]["CS_DCLF_FOLIAGE_VISBUF"] == "0"
     assert game.seen_test_file["env"]["CS_UPSCALE_UNFOCUSED"] == "1"  # a lab run is a background run
     assert game.seen_test_file["env"]["CS_WINDOW_BACKGROUND"] == "1"
     assert game.seen_test_file["expect"]["live_frames"] == 0  # the frozen-image check is off by default

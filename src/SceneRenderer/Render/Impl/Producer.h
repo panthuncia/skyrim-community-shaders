@@ -27,8 +27,6 @@ namespace SceneRenderer
 		struct RevisionProducer
 		{
 			RevisionInputs inputs;
-			// Of the publication being made, not the frame's at the time the inputs were posted.
-			ToggleSet toggles{};
 			std::uint32_t frame = 0;
 			RevisionLatchLayouts latches;
 			RevisionLatchHandles latchHandles;

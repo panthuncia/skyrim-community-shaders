@@ -7,7 +7,7 @@
 
 namespace SceneRenderer
 {
-	struct ToggleSet;
+	enum class Pipeline : std::uint8_t;
 }
 
 namespace SceneRenderer::Draws
@@ -17,8 +17,7 @@ namespace SceneRenderer::Draws
 
 	struct GraphConditions
 	{
-		bool interior = false;         // no grass and no tree LOD
-		bool twoPassOcclusion = true;  // cull mode 2, which needs the HZB and depth phase 2
+		bool interior = false;  // no grass and no tree LOD
 		// DCLF epochs keep only their CPU-pipeline passes, and the direct sites do the draws. The GPU-driven graph also draws the forward
 		// families, first person's included, on the CPU pipeline's forward sites.
 		bool cpuPipeline = false;
@@ -40,8 +39,8 @@ namespace SceneRenderer::Draws
 	/** @brief Any thread. */
 	GpuPipelineSupport GpuPipelineSupported();
 
-	/** @brief Any thread. Whether a_set draws a cell of a_interior CPU-driven on this device. */
-	bool CpuPipelineForCell(const ToggleSet& a_set, bool a_interior);
+	/** @brief Any thread. Whether a_pipeline draws a cell of a_interior CPU-driven on this device. */
+	bool CpuPipelineForCell(Pipeline a_pipeline, bool a_interior);
 
 	/**
 	 * @brief The thread at the adoption point, after the scene step. A change requests a rebuild of DCLF's epochs. Frames keep the attached

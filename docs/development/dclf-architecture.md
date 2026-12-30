@@ -507,10 +507,10 @@ The colour pass draws exactly the set the prepass decided, with the depth test E
 
 The engine's game code still reads results of its renderer: whether an object was in view, how far it faded, whether a room is visible. DCLF computes these and writes them back.
 
-### Toggles
+### The pipeline setting
 
-The menu's options for DCLF (`SceneRenderer/Settings/Toggles.h`) take effect with a publication. The scene pass works under the new set, and frames keep the set of the publication they have installed. So
-nothing disappears during a change.
+The menu's choice of pipeline (`PipelineSetting` in `SceneRenderer/Settings/Toggles.h`) is a setting that a frame revision adopts. The graph conditions made there follow it, and frames keep their graphs until a
+scene recorded on the new ones is adopted. So nothing disappears during a change. Culling is not a setting: `CS_DCLF_CULL` holds for the session.
 
 ### The entries DCLF has whole
 

@@ -633,8 +633,6 @@ namespace SceneRenderer::Scene
 		setWaitCause.resize(objects, 0);
 		setWaitWhy.resize(objects, 0);
 		setCommitFrame = sceneFrame;
-		setCommitToggles = sceneInputs.togglesGeneration;
-		setCommitToggleSet = sceneInputs.toggles;
 		setGeometryNext.resize(objects, nullptr);
 		if (!setBuilding)
 			setBuilding = std::make_shared<SetSnapshot>();
@@ -732,8 +730,6 @@ namespace SceneRenderer::Scene
 			claimCheckCursor.Advance(tables.changeLog);
 		}
 		publicationCommitFrame = setCommitFrame;
-		publicationCommitToggles = setCommitToggles;
-		publicationCommitToggleSet = setCommitToggleSet;
 	}
 
 	std::uint8_t Coordinator::VetoedPhases(std::uint32_t a_slot, std::uint8_t a_phases, bool a_wait, std::uint32_t a_drawn, bool a_live)
@@ -836,8 +832,6 @@ namespace SceneRenderer::Scene
 		publication->commitFrame = publicationCommitFrame;
 		publication->passFrame = sceneFrame;
 		publication->mapHidesWorld = verdictMapHides;
-		publication->togglesGeneration = publicationCommitToggles;
-		publication->toggles = publicationCommitToggleSet;
 		publication->tablesGeneration = tablesGeneration;
 		publication->tables = publishedTables;
 		publication->retirementHold = publishedRetirement;
@@ -909,12 +903,7 @@ namespace SceneRenderer::Scene
 	void Coordinator::TakeFrameInputs()
 	{
 		DCLF_ZONE("CS.DCLF.Scene.TakeFrameInputs");
-		const bool taken = channels.frameInputs.TakeInto(sceneInputs);
-		// Never the live toggles, which the render thread may apply mid-pass.
-		if (!sceneInputs.frame)
-			sceneInputs.toggles = Toggles::Get().Active();
-		passSnapshot.toggles = sceneInputs.toggles;
-		if (!taken)
+		if (!channels.frameInputs.TakeInto(sceneInputs))
 			return;
 		passTookFrameInputs = true;
 		sceneFrame = sceneInputs.frame;

@@ -96,8 +96,6 @@ namespace SceneRenderer
 		// Of its pass's frame inputs, set even when the pass committed nothing. A load's hold reads it.
 		std::uint32_t passFrame = 0;
 		bool mapHidesWorld = false;
-		std::uint32_t togglesGeneration = 0;  // of the commit
-		ToggleSet toggles{};
 		std::uint32_t tablesGeneration = 0;
 		HeldTables<"scene publication (tables)"> tables;
 		// Slots and imports retired after this node are freed once no older publication lives. Only the frame's path holds it, so its
@@ -266,21 +264,20 @@ namespace SceneRenderer
 		Needed<std::uint64_t> pipelines;
 		Needed<std::uint64_t> materials;
 		Needed<std::uint64_t> entryCandidates;
-		Needed<std::uint64_t> commitToggles;
 		Needed<std::uint64_t> streamRows;
 		Needed<Lookups::Key> lookups;
 		Needed<const void*> catalog;
 		bool operator==(const PublishKey&) const = default;
 
 		static constexpr std::array kNames{ "tables generation", "change log", "geometry log", "material log", "extras log", "version counter", "constants stamp",
-			"family stamps", "objects", "geometries", "pipelines", "materials", "entry candidates", "commit toggles", "stream rows", "lookups", "catalog" };
+			"family stamps", "objects", "geometries", "pipelines", "materials", "entry candidates", "stream rows", "lookups", "catalog" };
 		/** @brief In kNames' order. */
 		std::array<bool, kNames.size()> Moved(const PublishKey& a_before) const
 		{
 			// Names every member, so a new one doesn't compile until it is here and in kNames.
 			const auto members = [](const PublishKey& a_key) {
-				const auto& [m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, m16] = a_key;
-				return std::tie(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, m16);
+				const auto& [m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15] = a_key;
+				return std::tie(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15);
 			};
 			const auto now = members(*this), before = members(a_before);
 			static_assert(std::tuple_size_v<decltype(members(a_before))> == kNames.size());

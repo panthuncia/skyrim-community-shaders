@@ -54,7 +54,6 @@ namespace SceneRenderer::Draws
 		// Bucket by bucket in draw order. A later epoch sharing this shape draws them.
 		std::array<std::vector<DeferredCall>, kDeferredRanges> deferred;
 		std::uint32_t sequenceDraws = 0, sequenceDecals = 0;
-		CullMode cullMode = CullMode::Off;
 		std::uint32_t width = 0, height = 0;     // the main pass viewport
 		float minDepth = 0.0f, maxDepth = 1.0f;  // the engine uses [0, 0.999998]
 		rhi::DescriptorHeapHandle resourceHeap{};
@@ -87,11 +86,11 @@ namespace SceneRenderer::Draws
 		auto Fields() const
 		{
 			using enum FieldUse;
-			const auto& [terrainCapacity_, forwardCapacity_, refractionCapacity_, deferred_, sequenceDraws_, sequenceDecals_, cullMode_, width_, height_, minDepth_,
+			const auto& [terrainCapacity_, forwardCapacity_, refractionCapacity_, deferred_, sequenceDraws_, sequenceDecals_, width_, height_, minDepth_,
 				maxDepth_, resourceHeap_, samplerHeap_, indirect_, families_, latch_, zCalls_, latched_, latchLayout_, zPlan_, plainPlan_] = *this;
 			return std::make_tuple(FieldOf("latch", latch_), FieldOf("sequenceDraws", sequenceDraws_), FieldOf("sequenceDecals", sequenceDecals_),
 				FieldOf("terrainCapacity", terrainCapacity_), FieldOf("forwardCapacity", forwardCapacity_), FieldOf("refractionCapacity", refractionCapacity_),
-				FieldOf("cullMode", cullMode_), FieldOf("width", width_), FieldOf("height", height_), FieldOf("minDepth", minDepth_), FieldOf("maxDepth", maxDepth_),
+				FieldOf("width", width_), FieldOf("height", height_), FieldOf("minDepth", minDepth_), FieldOf("maxDepth", maxDepth_),
 				FieldOf("resourceHeap", resourceHeap_), FieldOf("samplerHeap", samplerHeap_), FieldOf("deferred", deferred_),
 				FieldOf("zCalls", zCalls_), FieldOf("latched", latched_), FieldOf("indirect", indirect_), FieldOf<Contents>("families", families_),
 				FieldOf<Contents>("zPlan", zPlan_), FieldOf<Contents>("plainPlan", plainPlan_), FieldOf<Implied>("latchLayout", latchLayout_));

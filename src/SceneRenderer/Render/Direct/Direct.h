@@ -2,7 +2,7 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// The CPU-driven pipeline, the default in interiors (Toggles::Pipeline::Auto). Each snapshot makes per-view lists as SoA batches, which
+// The CPU-driven pipeline, the default in interiors (Pipeline::Auto). Each snapshot makes per-view lists as SoA batches, which
 // are culled on the CPU every frame and drawn with direct draws. The GPU-driven graph sends its forward family through it too. This
 // header is the contract between the batches, the cull, the recorder and the sites.
 

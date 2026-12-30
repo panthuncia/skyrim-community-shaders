@@ -51,7 +51,6 @@ namespace SceneRenderer
 			// The pipeline choice, which seeds the live toggle, and the CPU-driven one's batches. See dclf-architecture.md, "The CPU-driven pipeline".
 			{ CpuPipeline, "CS_DCLF_PIPELINE", N },
 			{ CpuBatch, "CS_DCLF_CPU_BATCH", N },
-			{ PlainSnowSparkle, "CS_DCLF_PLAIN_SNOW_SPARKLE", Reduced::UnlessOne },
 			{ FoliageVisbuf, "CS_DCLF_FOLIAGE_VISBUF", Reduced::Zero },
 			// Parity checks: a live path against a from-scratch reference, logging each mismatch.
 			{ Parity, "CS_DCLF_PARITY", N },

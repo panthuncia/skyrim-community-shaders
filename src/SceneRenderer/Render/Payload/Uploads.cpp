@@ -317,7 +317,7 @@ namespace SceneRenderer
 			a_latch.dispatch[1] = 1;
 			a_latch.dispatch[2] = 1;
 			a_latch.drawCount = a_cull.inputCount;
-			a_latch.cullFlags = std::to_underlying(shape.cullMode);
+			a_latch.cullFlags = std::to_underlying(ConfiguredCull());
 			// Depth culls every candidate. Colour draws the members and writes every decal slot.
 			a_latch.viewBits = depthOnly ? kDepthViewBits : kColourViewBits;
 			a_latch.visibilityStamp = frameNumber & kFrustumStampMask;  // BuildDrawsCS keeps flags in the top bits

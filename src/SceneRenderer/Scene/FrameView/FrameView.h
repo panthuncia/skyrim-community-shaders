@@ -93,7 +93,6 @@ namespace SceneRenderer::Scene
 			std::uint32_t tablesGeneration = 0;
 			std::shared_ptr<const EntrySpace> entryCandidates;
 			std::shared_ptr<const SetSnapshot> claims;
-			ToggleSet toggles{};
 			bool notDrawing = true;   // as the game half left it
 			std::uint64_t stops = 0;  // the render side's stops the game half had applied
 		};

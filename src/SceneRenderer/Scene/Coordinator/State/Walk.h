@@ -99,13 +99,8 @@ namespace SceneRenderer::Scene
 			const void* moveKey = nullptr;
 			const void* moveKeyOuter = nullptr;
 		};
-		/** @brief What a pass's evaluations read in place of the live toggles and classify inputs. */
-		struct PassSnapshot
-		{
-			ToggleSet toggles;
-			Extensions::ClassifyInputSet inputs;
-		};
-		PassSnapshot passSnapshot;
+		/** @brief What a pass's evaluations read in place of the live ones. */
+		Extensions::ClassifyInputSet passClassifyInputs;
 		std::shared_ptr<const FrameGlobals> passGlobals;
 		std::vector<EvalResult> evalResults;
 		std::vector<EvalCounters> evalCounters;
