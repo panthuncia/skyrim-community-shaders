@@ -172,14 +172,10 @@ namespace SceneRenderer
 			return fail("the Z-prepass's draw signature");
 		if (::RenderGraph::Backend::BoundDrawRows() && !create(BoundRowsDrawArguments(), sizeof(DrawSequence), zLayoutHandle, boundRowsDrawSignature))
 			return fail("the colour draws' signature");
-		// Every slot's, because this may run before InstallFeatures resolves them.
 		rhi::IndirectArg familyDraw{};
 		familyDraw.kind = rhi::IndirectArgKind::Draw;
-		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
-			if (!create({ &familyDraw, 1 }, 4 * sizeof(std::uint32_t), zLayoutHandle, familySignatures[f])) {
-				const auto label = Extensions::DrawFamilies()[f].program.label;
-				logger::warn("[DCLF] Could not create {}'s draw signature; it {}", label.empty() ? std::string_view("a draw family") : label, LeftOutPhrase(false));
-			}
+		if (!create({ &familyDraw, 1 }, 4 * sizeof(std::uint32_t), zLayoutHandle, familyDrawSignature))
+			logger::warn("[DCLF] Could not create the draw families' draw signature; the families that draw with it {}", LeftOutPhrase(true));
 		// The first instance word, then the indexed draw. Without the instance word signature the draw starts past the word.
 		if (!create(indexedDraw, 6 * sizeof(std::uint32_t), zLayoutHandle, familyInstanceWordIndexedSignature))
 			logger::warn("[DCLF] Could not create the draw families' indexed first instance word signature; the families that draw with it {}", LeftOutPhrase(true));

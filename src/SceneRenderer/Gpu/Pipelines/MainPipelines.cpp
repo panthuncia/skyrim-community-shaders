@@ -624,7 +624,9 @@ namespace SceneRenderer
 		}
 		if (pushed)
 			colour.Create(a_device, built->pipelines[kColorVariant], fmt::format("{} color", keyName));
-		const std::string_view kind = forward ? "forward" : terrainGroup ? "terrain" : decalGroup ? "decal" : "main";
+		const std::string_view kind = forward ? "forward" : terrainGroup ? "terrain" :
+		                                                decalGroup       ? "decal" :
+		                                                                   "main";
 		BuildPulledColour(a_device, a_zLayout, a_program[StageRole::Vertex], a_program[StageRole::Pixel], colour, fmt::format("Lighting {} {} pulled color", kind, keyName),
 			built->pulledColour);
 

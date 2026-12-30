@@ -310,15 +310,15 @@ namespace SceneRenderer
 		rhi::CommandSignaturePtr zDrawSignature;
 		// With bound rows, the draw's rows and then its arguments. Else null, and zDrawSignature serves.
 		rhi::CommandSignaturePtr boundRowsDrawSignature;
-		std::array<rhi::CommandSignaturePtr, kDrawFamilyLanes> familySignatures;
+		// The draw families' plain draws.
+		rhi::CommandSignaturePtr familyDrawSignature;
 		// An instance word, then DrawIndexedInstanced's arguments. Only D3D12 below Shader Model 6.8 reads the word.
 		rhi::CommandSignaturePtr familyInstanceWordIndexedSignature;
 		/** @brief Null if it could not be made. Valid after InstallFeatures. */
 		const rhi::CommandSignaturePtr& FamilySignature(Api::DrawFamily a_family) const
 		{
-			if (Extensions::DrawFamilyOf(a_family).program.signature == Api::DrawFamilySignature::InstanceWordDrawIndexedInstanced)
-				return familyInstanceWordIndexedSignature;
-			return familySignatures[static_cast<std::size_t>(a_family)];
+			const bool indexed = Extensions::DrawFamilyOf(a_family).program.signature == Api::DrawFamilySignature::InstanceWordDrawIndexedInstanced;
+			return indexed ? familyInstanceWordIndexedSignature : familyDrawSignature;
 		}
 		struct FamilyBuilt
 		{
@@ -867,14 +867,15 @@ namespace SceneRenderer
 				logger::warn("[DCLF] on-demand pipeline build: {}", a_spec.what);
 			auto live = MakeLive(std::move(a_spec.id), *a_spec.shader, std::move(a_spec.programs), programs, a_spec.build);
 			buildsInFlight.fetch_add(1, std::memory_order_relaxed);
-			org::services::BuildPipeline(BuildSubmitter(), [build = std::move(a_spec.build), programs = std::move(programs)] { return build(programs); },
-				[&a_done, key = a_key, what = std::move(a_spec.what), line = std::move(a_spec.line), live = std::move(live)](org::services::LiveBuild a_built) {
-					buildsFinished.fetch_add(1, std::memory_order_relaxed);
-					buildsInFlight.fetch_sub(1, std::memory_order_relaxed);
-					NoteBuild(a_built, line);
-					a_done.Push({ key, what, std::move(a_built), live });
-					WakePipelineLane();
-				});
+			auto done = [&a_done, key = a_key, what = std::move(a_spec.what), line = std::move(a_spec.line), live = std::move(live)](org::services::LiveBuild a_built) {
+				buildsFinished.fetch_add(1, std::memory_order_relaxed);
+				buildsInFlight.fetch_sub(1, std::memory_order_relaxed);
+				NoteBuild(a_built, line);
+				a_done.Push({ key, what, std::move(a_built), live });
+				WakePipelineLane();
+			};
+			org::services::BuildPipeline(
+				BuildSubmitter(), [build = std::move(a_spec.build), programs = std::move(programs)] { return build(programs); }, std::move(done));
 		}
 		/** @brief Takes the finished builds of a family. a_admit(key, entry, pipeline) gives a pipeline its place. */
 		template <class Family, class Queue, class Admit>

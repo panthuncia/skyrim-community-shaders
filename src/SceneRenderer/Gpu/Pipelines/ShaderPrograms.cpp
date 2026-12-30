@@ -664,7 +664,7 @@ namespace SceneRenderer
 		{
 			const bool utility = a_file.kind == SourceKind::Utility, drawFamily = a_file.kind == SourceKind::DrawFamily;
 			const bool pulled = a_stage.pulled || utility || drawFamily;
-			const std::uint64_t familyBit = drawFamily ? DrawFamilyLaneSlotOf(static_cast<Api::DrawFamily>(a_file.family)).stageKeyBit :
+			const std::uint64_t familyBit = drawFamily                               ? DrawFamilyLaneSlotOf(static_cast<Api::DrawFamily>(a_file.family)).stageKeyBit :
 			                                a_file.kind == SourceKind::ProgramFamily ? ProgramFamilySlotOf(static_cast<Api::ProgramFamily>(a_file.family)).stageKeyBit :
 			                                                                           0ull;
 			const std::uint8_t literals = pulled ? a_stage.literals : std::uint8_t(0);
