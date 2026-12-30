@@ -481,12 +481,6 @@ namespace DCLF::Features::Shadows::Engine
 			return std::make_shared<Draws::ShadowViewPass>(a_context.Shadow(), a_context.Build().shadowSlots);
 		}
 
-		// Only while CS_DCLF_STATS runs.
-		std::shared_ptr<org::RenderPass> CullCounters(const Api::PassContext& a_context)
-		{
-			return Diagnostics::Observe().stats ? Draws::MakeShadowCullCounterPass(a_context.Shadow()) : nullptr;
-		}
-
 		using PassKind = Api::PassKind;
 		using PassQueue = Api::PassQueue;
 
@@ -496,7 +490,6 @@ namespace DCLF::Features::Shadows::Engine
 			{ .key = "shadows.caster-rows", .passName = "cs.dclf.shadow.caster-rows", .make = &CasterRows },
 			{ .key = "shadows.build-draws", .passName = "cs.dclf.shadow.build-draws", .make = &BuildDraws },
 			{ .key = "shadows.view", .passName = "cs.dclf.shadow.view", .kind = PassKind::Render, .make = &ViewDraws },
-			{ .key = "shadows.cull-counters", .passName = "cs.dclf.shadow.cull-counters", .kind = PassKind::Copy, .make = &CullCounters },
 		};
 	}
 

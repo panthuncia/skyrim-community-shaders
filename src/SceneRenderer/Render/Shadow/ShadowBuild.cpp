@@ -472,7 +472,6 @@ namespace SceneRenderer::Draws
 				}
 				mode.faces.resize(keptFaces);
 				out.deferredPipelines += static_cast<std::uint32_t>(mode.waiting.size());
-				out.skippedPipeline += static_cast<std::uint32_t>(mode.waiting.size());
 				for (const std::uint32_t o : mode.waiting)
 					out.setWaiting += o < mode.waitingMark.size() && mode.waitingMark[o] ? 1 : 0;
 			}
@@ -667,7 +666,6 @@ namespace SceneRenderer::Draws
 					const auto slotIt = a_lookups.shadowSlots.find(key);
 					if (slotIt == a_lookups.shadowSlots.end()) {
 						++a_out.deferredPipelines;
-						++a_out.skippedPipeline;
 						continue;
 					}
 					// Every view of the mode must be able to draw it, or none does.
@@ -684,7 +682,6 @@ namespace SceneRenderer::Draws
 							NoteDropped("shadows", "no shadow pipeline exists for its technique, layout and state",
 								fmt::format("technique {:X}, layout {:X}", technique, key.vertexLayout));
 						a_out.deferredPipelines += deferred ? 1 : 0;
-						++a_out.skippedPipeline;
 						continue;
 					}
 					// Needs this walk's positions.

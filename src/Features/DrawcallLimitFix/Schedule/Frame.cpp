@@ -131,7 +131,6 @@ namespace DCLF::Schedule
 			"interior-sun.window-entries",
 			"interior-sun.window-depth",
 			"shadows.view",
-			"shadows.cull-counters",
 			"core.shadow-direct",
 			// Closes the detected openings behind which no caster drew.
 			"interior-sun.window-close",

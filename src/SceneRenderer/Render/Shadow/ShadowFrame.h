@@ -177,12 +177,6 @@ namespace SceneRenderer::Draws
 		// Declared by the latched-copies pass.
 		std::atomic<std::shared_ptr<const std::vector<const void*>>> latchedTargets;
 		rhi::CommandSignaturePtr dispatchSignature;
-		// This frame's engine views, for the culling report.
-		struct ViewLabel
-		{
-			std::uint32_t viewId = 0, renderMode = 0, slot = 0;
-		};
-		std::vector<ViewLabel> labels;
 	};
 
 	/** @brief The variant a pass is being prepared for, or null. */

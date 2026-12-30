@@ -19,15 +19,15 @@ namespace SceneRenderer::Draws
 	namespace
 	{
 		// Weak, so the graph's pass alone keeps a readback and its host buffers alive.
-		std::array<std::atomic<std::weak_ptr<CounterReadback>>, static_cast<std::size_t>(CullCounterView::kCount)> counterReadbacks;
+		std::atomic<std::weak_ptr<CounterReadback>> counterReadback;
 	}
 
-	std::shared_ptr<CounterReadback> CullCounterReadback(CullCounterView a_view)
+	std::shared_ptr<CounterReadback> CullCounterReadback()
 	{
-		return counterReadbacks[static_cast<std::size_t>(a_view)].load(std::memory_order_acquire).lock();
+		return counterReadback.load(std::memory_order_acquire).lock();
 	}
 
-	std::shared_ptr<org::RenderPass> MakeCounterReadbackPass(CullCounterView a_view, std::vector<std::shared_ptr<org::Buffer>> a_counts,
+	std::shared_ptr<org::RenderPass> MakeCounterReadbackPass(std::vector<std::shared_ptr<org::Buffer>> a_counts,
 		std::function<CounterSource(const org::PassPrepareContext&)> a_source)
 	{
 		const auto sources = static_cast<std::uint32_t>(a_counts.size());
@@ -50,23 +50,7 @@ namespace SceneRenderer::Draws
 			}
 			return copies;
 		};
-		desc.declared = [a_view, readback] { counterReadbacks[static_cast<std::size_t>(a_view)].store(readback, std::memory_order_release); };
+		desc.declared = [readback] { counterReadback.store(readback, std::memory_order_release); };
 		return org::MakeRunReadbackPass(std::move(desc));
-	}
-
-	std::shared_ptr<org::RenderPass> MakeShadowCullCounterPass(std::shared_ptr<ShadowResources> a_resources)
-	{
-		// Each drawn view's latch is at its slot within the region.
-		return MakeCounterReadbackPass(CullCounterView::kShadow, a_resources->count, [](const org::PassPrepareContext& a_preparation) {
-			CounterSource out;
-			const auto* shapes = RevisionShapesOf(a_preparation);
-			const auto frame = shapes ? shapes->shadow : nullptr;
-			if (!frame)
-				return out;
-			out.latch = frame->latch;
-			for (const auto& view : frame->views)
-				out.copies.push_back({ view.slot, view.slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)) });
-			return out;
-		});
 	}
 }

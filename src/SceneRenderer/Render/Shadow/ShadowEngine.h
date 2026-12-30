@@ -73,8 +73,6 @@ namespace SceneRenderer
 
 		std::shared_ptr<ShadowResources> shadow;
 		bool shadowSetupFailed = false;
-		std::uint32_t shadowCullEpochs = 0;
-		void ReadShadowCullCounters(std::uint32_t a_frame, const org::RunRef& a_run, IndirectDraws::ShadowStats& a_stats);
 		std::vector<PendingView> pendingViews;
 		// Bits by index into the shape's views, placements first (slot - kFirstShadowViewSlot). The revisions record a variant for each recent
 		// set, and an epoch uses the narrowest that covers it. Held views count too, so a cascade that skips frames does not change the sets.
@@ -197,8 +195,7 @@ namespace SceneRenderer
 		ShadowInputs PrepareShadowInputs(const ShadowResources& a_resources, const std::array<bool, kShadowModeCount>& a_modeUsed,
 			const std::array<ModeRasterStates, kShadowModeCount>& a_modeRasterStates) const;
 		void NoteShadowViewModes(std::array<bool, kShadowModeCount>& a_modeUsed, std::array<ModeRasterStates, kShadowModeCount>& a_modeRasterStates);
-		void NoteShadowEpochDrawn(const ShadowPayload& a_payload, const std::array<bool, kShadowModeCount>& a_modeUsed, std::uint32_t a_frame, const org::RunRef& a_run,
-			std::uint32_t a_mapsDrawn, double a_occlusionMs, IndirectDraws::ShadowStats& a_stats);
+		void NoteShadowEpochDrawn(const ShadowPayload& a_payload, const std::array<bool, kShadowModeCount>& a_modeUsed, std::uint32_t a_mapsDrawn, double a_occlusionMs, IndirectDraws::ShadowStats& a_stats);
 		/** @brief What the shadow views wait for. Each is logged once. */
 		enum class ShadowWait : std::uint32_t
 		{

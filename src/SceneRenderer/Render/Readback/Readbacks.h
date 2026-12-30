@@ -11,7 +11,6 @@
 #include "SceneRenderer/Scene/Model/HeldVersion.h"
 #include <Render/RunReadback.h>
 
-#include <OpenRenderGraph/Host/GpuPoint.h>
 #include <Render/LatchBlock.h>
 #include <Render/Runtime/PushStack.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
@@ -230,8 +229,6 @@ namespace SceneRenderer::Draws
 		{
 			bool armed = false;
 			std::uint32_t range = 0, source = 0, stamp = 0;
-			std::uint32_t view = 0, mode = 0;  // a shadow view's labels, for the report
-			org::GpuPoint done;                // the execution's end, for when the range is not read in its next commit
 		} armed;
 		std::uint64_t harvested = 0, missed = 0;  // render thread
 
@@ -263,18 +260,9 @@ namespace SceneRenderer::Draws
 		std::vector<Copy> copies;
 	};
 
-	enum class CullCounterView : std::uint8_t
-	{
-		kColour,
-		kShadow,
-		kCount,
-	};
-	/** @brief The readback the view's graph pass last declared, or null. */
-	std::shared_ptr<CounterReadback> CullCounterReadback(CullCounterView a_view);
-	/** @brief Copies a_counts' words and their latches' stamps into a new CounterReadback, published for a_view. */
-	std::shared_ptr<org::RenderPass> MakeCounterReadbackPass(CullCounterView a_view, std::vector<std::shared_ptr<org::Buffer>> a_counts,
+	/** @brief The readback the colour segment's counter pass last declared, or null. */
+	std::shared_ptr<CounterReadback> CullCounterReadback();
+	/** @brief Copies a_counts' words and their latches' stamps into a new CounterReadback, which CullCounterReadback then gives. */
+	std::shared_ptr<org::RenderPass> MakeCounterReadbackPass(std::vector<std::shared_ptr<org::Buffer>> a_counts,
 		std::function<CounterSource(const org::PassPrepareContext&)> a_source);
-	struct ShadowResources;
-	/** @brief For every drawn view, by view slot. */
-	std::shared_ptr<org::RenderPass> MakeShadowCullCounterPass(std::shared_ptr<ShadowResources> a_resources);
 }

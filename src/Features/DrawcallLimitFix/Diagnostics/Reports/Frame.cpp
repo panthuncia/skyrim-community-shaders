@@ -179,18 +179,11 @@ namespace DCLF::Reports
 			for (std::size_t r = 0; r < shadow.notReadyReasons.size(); ++r)
 				if (shadow.notReadyReasons[r])
 					notReadyReasons += fmt::format(" {}={}", kShadowNotReadyNames[r], shadow.notReadyReasons[r]);
-			logger::info("[DCLF] shadow views: {} captured, {} drawn in {} epochs ({} slots kept with no work, {} epochs recording only those in use), {} not ready ({}); last mode {} inputs ({} without a pipeline, {} without a texture), {} records; CPU {:.3f} ms per frame ({:.3f} capturing, {:.3f} preparing, {:.3f} inputs, {:.3f} blocks, {:.3f} graph)",
-				shadow.views, shadow.viewsDrawn, shadow.epochs, shadow.retainedViews, shadow.narrowedEpochs, shadow.notReady, notReadyReasons.empty() ? "-" : notReadyReasons.c_str() + 1, shadow.inputs, shadow.skippedPipeline,
-				shadow.skippedTexture, shadow.records, (shadow.cpuMs + shadow.captureMs) / frames, shadow.captureMs / frames, shadow.prepareMs / frames, shadow.inputsMs / frames, shadow.blocksMs / frames,
-				shadow.executeMs / frames);
+			logger::info("[DCLF] shadow views: {} captured, {} drawn in {} epochs, {} not ready ({}); last mode {} inputs ({} without a pipeline, {} without a texture), {} records; CPU {:.3f} ms per frame ({:.3f} capturing)",
+				shadow.views, shadow.viewsDrawn, shadow.epochs, shadow.notReady, notReadyReasons.empty() ? "-" : notReadyReasons.c_str() + 1, shadow.inputs, shadow.deferredPipelines,
+				shadow.skippedTexture, shadow.records, (shadow.cpuMs + shadow.captureMs) / frames, shadow.captureMs / frames);
 			if (shadow.views)
 				LogLines(IndirectDraws::Get().ShadowCapabilityReport());
-			if (shadow.cullTested || shadow.cullCasters)
-				logger::info(
-					"[DCLF] shadow culling (view {} mode {:#x}, sampled): {} of the caster class, {} outside the sun's entry, {} small, {} under a fading root, "
-					"{} below the size threshold ({} texels); {} tested, {} drawn, {} rejected by the frustum, {} lost for want of a caster row",
-					shadow.cullSampledView, shadow.cullSampledMode, shadow.cullCasters, shadow.cullSunEntryOut, shadow.cullMinRadius, shadow.cullRootFading,
-					shadow.cullBelowTexels, Draws::shadowMinTexels.load(std::memory_order_relaxed), shadow.cullTested, shadow.cullDrawn, shadow.cullRejected, shadow.cullRowsLost);
 			logger::info("[DCLF] shadow views by the set: the set's casters {} / {} / {} (plain / clamped / paraboloid, last epoch); {} members a shadow build could not draw{}{}; {} face regions uploaded",
 				shadow.casters[0], shadow.casters[1], shadow.casters[2], shadow.setWaiting, shadow.setWaiting ? " <- SET SHADOW" : "",
 				shadow.setWaitingFirst.empty() ? "" : " (first: " + shadow.setWaitingFirst + ")", shadow.faceUploads);

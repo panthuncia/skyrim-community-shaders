@@ -194,7 +194,7 @@ namespace DCLF::Diagnostics
 		if (!resources->count)
 			return;
 		// The colour shape's culling latch is at its slot region's start.
-		auto pass = Draws::MakeCounterReadbackPass(Draws::CullCounterView::kColour, { resources->count }, [](const org::PassPrepareContext& a_preparation) {
+		auto pass = Draws::MakeCounterReadbackPass({ resources->count }, [](const org::PassPrepareContext& a_preparation) {
 			Draws::CounterSource out;
 			if (const auto frame = Draws::CurrentFrame(a_preparation, RenderGraphRuntime::Segment::MainOpaque); frame && frame->latch) {
 				out.latch = frame->latch;
@@ -221,7 +221,7 @@ namespace DCLF::Diagnostics
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host)
 			return;
-		const auto readback = Draws::CullCounterReadback(Draws::CullCounterView::kColour);
+		const auto readback = Draws::CullCounterReadback();
 		counters.colourSlot = readback ? readback->RangeOf(org::host::CurrentRun(*host)) : org::RunReadback::kNoRegion;
 		counters.colourStamp = a_written.latch.visibilityStamp;
 		counters.colourNoted = true;
@@ -246,7 +246,7 @@ namespace DCLF::Diagnostics
 		const auto& impl = DrawsView::Get();
 		auto& counters = State();
 		const bool noted = std::exchange(counters.colourNoted, false);
-		const auto readback = Draws::CullCounterReadback(Draws::CullCounterView::kColour);
+		const auto readback = Draws::CullCounterReadback();
 		if (auto& sample = counters.sample) {
 			if (!sample->read) {
 				// Waits for its slot's next colour commit. Dropped when a graph build replaced its readback.
@@ -323,7 +323,7 @@ namespace DCLF::Diagnostics
 		const auto rows = compare ? FrameValues::Get().SharedRowsIfDone() : org::async::KeptElements<BindlessPlacement>{};
 		if (compare && !rows)
 			return;
-		readback->armed = { true, counters.colourSlot, 0, counters.colourStamp, 0, 0, {} };
+		readback->armed = { true, counters.colourSlot, 0, counters.colourStamp };
 		auto& sample = counters.sample.emplace();
 		sample.on = readback;
 		if (!compare)
