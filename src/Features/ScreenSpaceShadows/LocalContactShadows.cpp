@@ -50,18 +50,6 @@ namespace
 
 	using RenderGraph::Frame::Inputs;
 
-	D3D11_TEXTURE2D_DESC StorageDesc(std::uint32_t a_width, std::uint32_t a_height)
-	{
-		return { .Width = a_width,
-			.Height = a_height,
-			.MipLevels = 1,
-			.ArraySize = 1,
-			.Format = DXGI_FORMAT_R16G16_FLOAT,
-			.SampleDesc = { .Count = 1 },
-			.Usage = D3D11_USAGE_DEFAULT,
-			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
-	}
-
 	/** @brief Occlusion and view depth at 1/a_divisor of the render size, rounded up at each halving. */
 	RenderGraph::Frame::SizedDesc2D SizeAt(std::uint32_t a_divisor)
 	{
@@ -69,7 +57,8 @@ namespace
 		return { DependsOn(Vars::RenderSize()), [a_divisor](const Inputs& a_in) {
 					const auto render = a_in.Get(Vars::RenderSize());
 					const auto divided = [&](std::uint32_t a_size) { return std::max((a_size + a_divisor - 1) / a_divisor, 1u); };
-					return StorageDesc(divided(render.width), divided(render.height));
+					return CD3D11_TEXTURE2D_DESC(DXGI_FORMAT_R16G16_FLOAT, divided(render.width), divided(render.height), 1, 1,
+						D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 				} };
 	}
 

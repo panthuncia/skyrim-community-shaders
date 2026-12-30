@@ -140,7 +140,7 @@ struct ScreenSpaceShadowsPasses::Impl
 ScreenSpaceShadowsPasses::ScreenSpaceShadowsPasses() = default;
 ScreenSpaceShadowsPasses::~ScreenSpaceShadowsPasses() = default;
 
-void ScreenSpaceShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
+void ScreenSpaceShadowsPasses::Setup()
 try {
 	if (!BeginSetup())
 		return;
@@ -150,8 +150,10 @@ try {
 	auto fixed = std::make_shared<Fixed>();
 	// Point, border white, since beyond the screen is far depth with no shadow.
 	fixed->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::PointBorderWhite);
+	// Visibility for front faces, and the reversed depth offset's for back faces, which transmission reads.
 	// Published, so never aliased. Readers Load it by pixel, and Bend's dispatches write only inside the render size.
-	fixed->output = DeclareTexture2D(std::string(kShadowTextureId), RenderSized(a_desc),
+	fixed->output = DeclareTexture2D(std::string(kShadowTextureId),
+		RenderSized(CD3D11_TEXTURE2D_DESC(DXGI_FORMAT_R8G8_UNORM, 1, 1, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS)),
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 	fixed->latch = RenderGraph::MakeLatch("cs.screen-space-shadows.latch", static_cast<std::uint32_t>(sizeof(RaymarchLatchData)));
 	fixed->gate = RenderGraph::RunGate::Create("cs.screen-space-shadows.dispatches", kMaxDispatches + 1);
@@ -183,10 +185,9 @@ try {
 	PublishedResources::Publish(*fixed->output);
 	impl = std::move(made);
 	logger::info(
-		"[ORG] Screen Space Shadows runs on the render graph ({}x{}, {} samples, depth from {}); its texture, program and client follow "
+		"[ORG] Screen Space Shadows runs on the render graph ({} samples, depth from {}); its texture, program and client follow "
 		"the frame revisions",
-		a_desc.Width, a_desc.Height, SampleCountFor(Inputs(nullptr)),
-		DepthLabel(DepthFor(Inputs(nullptr))));
+		SampleCountFor(Inputs(nullptr)), DepthLabel(DepthFor(Inputs(nullptr))));
 } catch (const std::exception& e) {
 	Fatal(std::format("its setup threw ({})", e.what()));
 }
