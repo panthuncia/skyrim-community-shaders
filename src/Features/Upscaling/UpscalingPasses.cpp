@@ -368,62 +368,51 @@ namespace
 	* @brief The evaluate's registration, first at the Upscale anchor: the masks, then the evaluate. With a_sharpen the evaluate writes a
 	* texture of its own, and the sharpening pass writes the display colour from it.
 	*/
-	bool MakeEvaluateClient(const std::shared_ptr<Impl>& a_impl, bool a_sharpen, FrameAnchors::ClientDesc& a_evaluate)
+	void MakeEvaluateClient(Impl& a_impl, bool a_sharpen, FrameAnchors::ClientDesc& a_evaluate)
 	{
-		auto& impl = *a_impl;
-		const std::weak_ptr<Impl> weak = a_impl;
 		// The registration's own, so an evaluate stored for a run that never recorded goes with it, and with that the upscaler's memory.
 		const auto runs = std::make_shared<const SdkRuns>();
-		const auto output = a_sharpen ? SlotOf(impl.sharpenSource) : impl.output;
-		const auto reactive = SlotOf(impl.reactiveMask);
-		const auto transparency = SlotOf(impl.transparencyMask);
+		const auto output = a_sharpen ? SlotOf(a_impl.sharpenSource) : a_impl.output;
+		const auto reactive = SlotOf(a_impl.reactiveMask);
+		const auto transparency = SlotOf(a_impl.transparencyMask);
 		// In the order cs_EvaluateAsPass tags them.
 		const auto spec = std::make_shared<const SdkPassSpec>(SdkPassSpec{ .runs = runs,
-			.images = { impl.main, output, impl.depth, impl.motion, reactive, transparency },
+			.images = { a_impl.main, output, a_impl.depth, a_impl.motion, reactive, transparency },
 			.output = output });
-		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::Upscale, kPassPrefix, kEvaluateOrder, impl.evaluateLatch, impl.evaluateGate);
+		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::Upscale, kPassPrefix, kEvaluateOrder, a_impl.evaluateLatch, a_impl.evaluateGate);
 		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "encode-masks",
-			.program = impl.encodeProgram.Get(),
-			.bindings = { Bind::Srv(impl.taaMask), Bind::Srv(impl.normals), Bind::Srv(impl.normalsSwap), Bind::Uav(reactive), Bind::Uav(transparency),
+			.program = a_impl.encodeProgram.Get(),
+			.bindings = { Bind::Srv(a_impl.taaMask), Bind::Srv(a_impl.normals), Bind::Srv(a_impl.normalsSwap), Bind::Uav(reactive), Bind::Uav(transparency),
 				Bind::Latch(0) },
 			.gate = kEncodeEntry });
 		builder.Add("evaluate", FrameAnchors::PassKind::Compute, [spec]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<SdkPass>(spec); }, true);
 		if (a_sharpen)
 			builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "sharpen",
-				.program = impl.sharpenProgram.Get(),
-				.bindings = { Bind::Srv(output), Bind::Uav(impl.output), Bind::Latch(0) },
+				.program = a_impl.sharpenProgram.Get(),
+				.bindings = { Bind::Srv(output), Bind::Uav(a_impl.output), Bind::Latch(0) },
 				.gate = kSharpenEntry });
 		a_evaluate.passes = builder.TakeOrFatal("Upscaling");
-		a_evaluate.registerResources = [weak](org::RenderGraph& a_graph) {
-			if (const auto impl = weak.lock()) {
-				impl->reactiveMask->Register(a_graph);
-				impl->transparencyMask->Register(a_graph);
-				impl->sharpenSource->Register(a_graph);
-			}
+		a_evaluate.registerResources = [&a_impl](org::RenderGraph& a_graph) {
+			a_impl.reactiveMask->Register(a_graph);
+			a_impl.transparencyMask->Register(a_graph);
+			a_impl.sharpenSource->Register(a_graph);
 		};
 		a_evaluate.declared = [] { return RenderGraph::Engine::PostChain::Current().upscaler; };
-		a_evaluate.active = [weak] {
-			const auto current = weak.lock();
-			return current && (current->queued & kEvaluate) != 0;
-		};
-		a_evaluate.commit = [weak, runs, a_sharpen](const FrameAnchors::Point&) {
-			const auto impl = weak.lock();
-			if (!impl)
-				return;
+		a_evaluate.active = [&a_impl] { return (a_impl.queued & kEvaluate) != 0; };
+		a_evaluate.commit = [&a_impl, runs, a_sharpen](const FrameAnchors::Point&) {
 			const auto run = RenderGraph::RunGate::Current();
-			runs->Store(run, impl->evaluate);
-			impl->evaluateLatch->WriteValue(run, 0,
+			runs->Store(run, a_impl.evaluate);
+			a_impl.evaluateLatch->WriteValue(run, 0,
 				EvaluateConstants{ .normalsSwap = RenderGraph::Engine::ImageSpace::EngineNormalsParity(),
 					.sharpness = SharpenStrength(globals::features::upscaling.settings.sharpnessDLSS) });
 			const auto& adopted = RenderGraph::Frame::Revision::Adopted();
 			const auto render = adopted.Get(Vars::RenderSize());
-			impl->evaluateGate->OpenDispatch(kEncodeEntry, Util::DivideRoundUp(render.width, kGroupSize), Util::DivideRoundUp(render.height, kGroupSize));
+			a_impl.evaluateGate->OpenDispatch(kEncodeEntry, Util::DivideRoundUp(render.width, kGroupSize), Util::DivideRoundUp(render.height, kGroupSize));
 			if (a_sharpen) {
 				const auto display = adopted.Get(Vars::DisplaySize());
-				impl->evaluateGate->OpenDispatch(kSharpenEntry, Util::DivideRoundUp(display.width, kGroupSize), Util::DivideRoundUp(display.height, kGroupSize));
+				a_impl.evaluateGate->OpenDispatch(kSharpenEntry, Util::DivideRoundUp(display.width, kGroupSize), Util::DivideRoundUp(display.height, kGroupSize));
 			}
 		};
-		return true;
 	}
 
 	/**
@@ -452,28 +441,27 @@ namespace
 	}
 
 	/** @brief kMAIN and main depth into DisplayColour and DisplayDepth, wherever the evaluate did not write them. */
-	bool MakeDisplayClient(const std::shared_ptr<Impl>& a_impl, DisplayFill a_fill, FrameAnchors::ClientDesc& a_client)
+	void MakeDisplayClient(Impl& a_impl, DisplayFill a_fill, FrameAnchors::ClientDesc& a_client)
 	{
-		auto& impl = *a_impl;
 		if (a_fill == DisplayFill::Copy) {
 			Targets::DisplayFill::Add(a_client, kDisplayClientId, kOrderBase + 10, true);
 			a_client.commit = [](const FrameAnchors::Point&) { Targets::DisplayFill::Commit(); };
-			return true;
+			return;
 		}
 		const bool copyDepth = a_fill == DisplayFill::CopyMain;
-		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::Upscale, kDisplayClientId, kOrderBase + 10, impl.latch, impl.displayGate);
+		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::Upscale, kDisplayClientId, kOrderBase + 10, a_impl.latch, a_impl.displayGate);
 		if (copyDepth) {
-			builder.Add(RenderGraph::AnchorPasses::Copy{ .name = "colour", .source = impl.main, .target = impl.output, .gate = kDisplayColourEntry });
+			builder.Add(RenderGraph::AnchorPasses::Copy{ .name = "colour", .source = a_impl.main, .target = a_impl.output, .gate = kDisplayColourEntry });
 		} else {
 			builder.Add(RenderGraph::AnchorPasses::Draw{ .name = "colour",
-				.program = impl.sampledCopyProgram.Get(),
-				.bindings = { Bind::Srv(impl.main), Bind::Handle(impl.linearSampler.Index()) },
-				.target = impl.output,
+				.program = a_impl.sampledCopyProgram.Get(),
+				.bindings = { Bind::Srv(a_impl.main), Bind::Handle(a_impl.linearSampler.Index()) },
+				.target = a_impl.output,
 				.gate = kDisplayColourEntry });
 			// The draw writes every depth texel. The stencil is cleared, since the display depth holds nothing from an earlier frame.
 			builder.Add(RenderGraph::AnchorPasses::Draw{ .name = "depth",
-				.program = impl.depthOnlyProgram.Get(),
-				.bindings = { Bind::Shared(), Bind::Srv(impl.depth), Bind::Handle(impl.linearSampler.Index()), Bind::Latch(0) },
+				.program = a_impl.depthOnlyProgram.Get(),
+				.bindings = { Bind::Shared(), Bind::Srv(a_impl.depth), Bind::Handle(a_impl.linearSampler.Index()), Bind::Latch(0) },
 				.gate = kDisplayDepthEntry,
 				.depth = Targets::DisplayDepth(),
 				.depthReadOnly = false,
@@ -485,66 +473,49 @@ namespace
 			a_client.passes.push_back(std::move(pass));
 		if (copyDepth)
 			Targets::DisplayFill::Add(a_client, kDisplayClientId, kOrderBase + 11, false);
-		const std::weak_ptr<Impl> weak = a_impl;
-		a_client.commit = [weak, copyDepth](const FrameAnchors::Point&) {
-			const auto impl = weak.lock();
-			if (!impl)
-				return;
-			impl->latch->WriteValue(RenderGraph::RunGate::Current(), 0, Upscaling::JitterCB{ .jitter = globals::features::upscaling.jitter, .pad0 = {} });
+		a_client.commit = [&a_impl, copyDepth](const FrameAnchors::Point&) {
+			a_impl.latch->WriteValue(RenderGraph::RunGate::Current(), 0, Upscaling::JitterCB{ .jitter = globals::features::upscaling.jitter, .pad0 = {} });
 			// The evaluate wrote DisplayColour itself.
-			if (!Upscales(*impl))
-				impl->displayGate->OpenDraw(kDisplayColourEntry);
+			if (!Upscales(a_impl))
+				a_impl.displayGate->OpenDraw(kDisplayColourEntry);
 			if (copyDepth)
 				Targets::DisplayFill::Commit();
 			else
-				impl->displayGate->OpenDraw(kDisplayDepthEntry);
+				a_impl.displayGate->OpenDraw(kDisplayDepthEntry);
 		};
-		return true;
 	}
 
 	/**
 	* @brief The hudless client for a_key: the copy into the key's format's texture, or with HDR the composite without the UI, in the
 	* encoding the back buffer gets.
 	*/
-	bool MakeHudlessClient(const std::shared_ptr<Impl>& a_impl, const HudlessKey& a_key, FrameAnchors::ClientDesc& a_client)
+	void MakeHudlessClient(Impl& a_impl, const HudlessKey& a_key, FrameAnchors::ClientDesc& a_client)
 	{
-		auto& impl = *a_impl;
 		const auto index = a_key.format;
-		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::FrameGeneration, kPassPrefix, kOrderBase, a_key.hdr ? impl.hudlessLatch : nullptr, impl.hudlessGate);
+		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::FrameGeneration, kPassPrefix, kOrderBase, a_key.hdr ? a_impl.hudlessLatch : nullptr, a_impl.hudlessGate);
 		if (a_key.hdr)
-			builder.Add(HDRDisplayPasses::Get().CleanComposite("hudless-composite", SlotOf(impl.hudless[index]), 0, 0));
+			builder.Add(HDRDisplayPasses::Get().CleanComposite("hudless-composite", SlotOf(a_impl.hudless[index]), 0, 0));
 		else
 			builder.Add(RenderGraph::AnchorPasses::Draw{ .name = "hudless-copy",
-				.program = impl.copyPrograms[index].Get(),
+				.program = a_impl.copyPrograms[index].Get(),
 				.bindings = { Bind::Srv(a_key.source) },
-				.target = SlotOf(impl.hudless[index]),
+				.target = SlotOf(a_impl.hudless[index]),
 				.viewport = { .width = a_key.display.width, .height = a_key.display.height },
 				.gate = 0 });
 		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal("Upscaling");
-		const std::weak_ptr<Impl> weak = a_impl;
-		a_client.registerResources = [weak, index](org::RenderGraph& a_graph) {
-			if (const auto impl = weak.lock())
-				impl->hudless[index]->Register(a_graph);
-		};
-		a_client.active = [weak] {
-			const auto impl = weak.lock();
-			return impl && impl->hudlessArmed;
-		};
-		a_client.commit = [weak, hdr = a_key.hdr, display = a_key.display](const FrameAnchors::Point&) {
-			const auto impl = weak.lock();
-			if (!impl)
-				return;
+		a_client.registerResources = [&a_impl, index](org::RenderGraph& a_graph) { a_impl.hudless[index]->Register(a_graph); };
+		a_client.active = [&a_impl] { return a_impl.hudlessArmed; };
+		a_client.commit = [&a_impl, hdr = a_key.hdr, display = a_key.display](const FrameAnchors::Point&) {
 			if (!hdr) {
-				impl->hudlessGate->OpenDraw(0);
+				a_impl.hudlessGate->OpenDraw(0);
 				return;
 			}
-			impl->hudlessLatch->WriteValue(RenderGraph::RunGate::Current(), 0, HDRDisplayPasses::CleanConstants());
-			impl->hudlessGate->OpenDispatch(0, HDRDisplayPasses::Groups(display.width), HDRDisplayPasses::Groups(display.height), 1);
+			a_impl.hudlessLatch->WriteValue(RenderGraph::RunGate::Current(), 0, HDRDisplayPasses::CleanConstants());
+			a_impl.hudlessGate->OpenDispatch(0, HDRDisplayPasses::Groups(display.width), HDRDisplayPasses::Groups(display.height), 1);
 		};
 		// The UI stage's frame generation step also takes the clean scene's tap in the same frame.
 		a_client.repeats = true;
-		return true;
 	}
 
 	/** @brief The textures, declared on the variables they follow. Persistent, since the SDKs' images are legacy interop uses. */
@@ -595,10 +566,10 @@ namespace
 	}
 
 	/** @brief Frame generation's inputs pass for a hudless texture, made when a revision starts. */
-	void MakeFrameGenInputsClient(const std::shared_ptr<Impl>& a_impl, const FrameAnchors::Texture& a_hudless, FrameAnchors::ClientDesc& a_client)
+	void MakeFrameGenInputsClient(Impl& a_impl, const FrameAnchors::Texture& a_hudless, FrameAnchors::ClientDesc& a_client)
 	{
-		const auto spec = std::make_shared<const SdkPassSpec>(SdkPassSpec{ .runs = a_impl->inputsRuns,
-			.images = { a_impl->depth, a_impl->motion, a_hudless },
+		const auto spec = std::make_shared<const SdkPassSpec>(SdkPassSpec{ .runs = a_impl.inputsRuns,
+			.images = { a_impl.depth, a_impl.motion, a_hudless },
 			.hudless = a_hudless });
 		a_client.id = kFrameGenInputsClientId;
 		a_client.passes.push_back({ .name = kFrameGenInputsClientId,
@@ -607,46 +578,37 @@ namespace
 			.kind = FrameAnchors::PassKind::Compute,
 			.make = [spec]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<SdkPass>(spec); },
 			.atExecution = true });
-		const std::weak_ptr<Impl> weak = a_impl;
-		a_client.active = [weak] {
-			const auto impl = weak.lock();
-			return impl && impl->inputsArmed;
-		};
-		a_client.commit = [weak](const FrameAnchors::Point&) {
-			if (const auto impl = weak.lock())
-				impl->inputsRuns->Store(RenderGraph::RunGate::Current(), impl->inputsWork);
-		};
+		a_client.active = [&a_impl] { return a_impl.inputsArmed; };
+		a_client.commit = [&a_impl](const FrameAnchors::Point&) { a_impl.inputsRuns->Store(RenderGraph::RunGate::Current(), a_impl.inputsWork); };
 		// The third tap of the UI stage's frame generation step, after the clean scene's and the hudless copy's.
 		a_client.repeats = true;
 	}
 
-	void DeclareClients(const std::shared_ptr<Impl>& a_impl)
+	void DeclareClients(Impl& a_impl)
 	{
 		using namespace RenderGraph::Frame;
 		const auto& settings = globals::features::upscaling.settings;
-		const std::weak_ptr<Impl> weak = a_impl;
-		a_impl->evaluateClient = DeclareClient<bool>(
+		a_impl.evaluateClient = DeclareClient<bool>(
 			kEvaluateClientId, DependsOn(Vars::UpscaleMethod(), settings.sharpnessEnabledDLSS),
-			[weak](const Inputs& a_in) -> std::optional<bool> {
-				const auto impl = weak.lock();
+			[](const Inputs& a_in) -> std::optional<bool> {
 				// Only the SDK upscalers evaluate. The evaluate's images are legacy interop uses, which would keep TAA's display colour out
 				// of the frame placement if the pass were in its build.
-				if (!impl || !SdkMethod(a_in.Get(Vars::UpscaleMethod())))
+				if (!SdkMethod(a_in.Get(Vars::UpscaleMethod())))
 					return std::nullopt;
 				return SharpensIn(a_in);
 			},
-			[weak](const bool& a_sharpen, FrameAnchors::ClientDesc& a_client) {
-				const auto impl = weak.lock();
-				return impl && MakeEvaluateClient(impl, a_sharpen, a_client);
+			[&a_impl](const bool& a_sharpen, FrameAnchors::ClientDesc& a_client) {
+				MakeEvaluateClient(a_impl, a_sharpen, a_client);
+				return true;
 			});
-		a_impl->displayClient = DeclareClient<DisplayFill>(
+		a_impl.displayClient = DeclareClient<DisplayFill>(
 			kDisplayClientId, DependsOn(Vars::DisplaySize(), Vars::RenderSize(), Vars::UpscaleMethod()),
 			[](const Inputs& a_in) -> std::optional<DisplayFill> { return DisplayFillOf(a_in); },
-			[weak](const DisplayFill& a_fill, FrameAnchors::ClientDesc& a_client) {
-				const auto impl = weak.lock();
-				return impl && MakeDisplayClient(impl, a_fill, a_client);
+			[&a_impl](const DisplayFill& a_fill, FrameAnchors::ClientDesc& a_client) {
+				MakeDisplayClient(a_impl, a_fill, a_client);
+				return true;
 			});
-		a_impl->hudlessClient = DeclareClient<HudlessKey>(
+		a_impl.hudlessClient = DeclareClient<HudlessKey>(
 			kHudlessClientId, DependsOn(Vars::DisplaySize(), Vars::HdrEnabled(), Vars::PresenterFormat(), settings.frameGeneration),
 			[](const Inputs& a_in) -> std::optional<HudlessKey> {
 				const auto index = HudlessIndexIn(a_in);
@@ -655,24 +617,20 @@ namespace
 					return std::nullopt;
 				return HudlessKey{ *index, a_in.Get(Vars::DisplaySize()), std::move(source), a_in.Get(Vars::HdrEnabled()) };
 			},
-			[weak](const HudlessKey& a_key, FrameAnchors::ClientDesc& a_client) {
-				const auto impl = weak.lock();
-				return impl && MakeHudlessClient(impl, a_key, a_client);
+			[&a_impl](const HudlessKey& a_key, FrameAnchors::ClientDesc& a_client) {
+				MakeHudlessClient(a_impl, a_key, a_client);
+				return true;
 			});
-		a_impl->inputsClient = DeclareClient<FrameAnchors::Texture, const FrameAnchors::Texture>(
+		a_impl.inputsClient = DeclareClient<FrameAnchors::Texture, const FrameAnchors::Texture>(
 			kFrameGenInputsClientId, DependsOn(Vars::HdrEnabled(), Vars::PresenterFormat(), settings.frameGeneration),
-			[weak](const Inputs& a_in) -> std::optional<FrameAnchors::Texture> {
-				const auto impl = weak.lock();
+			[&a_impl](const Inputs& a_in) -> std::optional<FrameAnchors::Texture> {
 				const auto index = HudlessIndexIn(a_in);
-				if (!impl || !index)
+				if (!index)
 					return std::nullopt;
-				return SlotOf(impl->hudless[*index]);
+				return SlotOf(a_impl.hudless[*index]);
 			},
-			[weak](const FrameAnchors::Texture& a_hudless, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const FrameAnchors::Texture> {
-				const auto impl = weak.lock();
-				if (!impl)
-					return nullptr;
-				MakeFrameGenInputsClient(impl, a_hudless, a_client);
+			[&a_impl](const FrameAnchors::Texture& a_hudless, FrameAnchors::ClientDesc& a_client) {
+				MakeFrameGenInputsClient(a_impl, a_hudless, a_client);
 				return std::make_shared<const FrameAnchors::Texture>(a_hudless);
 			});
 	}
@@ -691,54 +649,53 @@ UpscalingPasses::~UpscalingPasses() = default;
 
 void UpscalingPasses::Setup()
 {
-	impl.reset();
-	SetupHost();
+	if (!BeginSetup())
+		return;
 	try {
-		auto next = std::make_shared<Impl>();
-		next->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-		next->latch = RenderGraph::MakeLatch("cs.upscaling.jitter", static_cast<std::uint32_t>(sizeof(Upscaling::JitterCB)));
-		next->hudlessGate = RenderGraph::RunGate::Create("cs.upscaling.hudless.gate");
-		next->hudlessLatch = RenderGraph::MakeLatch("cs.upscaling.hudless.latch", static_cast<std::uint32_t>(sizeof(HDRDisplay::HDRDataCB)));
-		next->displayGate = RenderGraph::RunGate::Create("cs.upscaling.display.gate", kDisplayEntries);
-		next->evaluateLatch = RenderGraph::MakeLatch("cs.upscaling.evaluate.latch", static_cast<std::uint32_t>(sizeof(EvaluateConstants)));
-		next->evaluateGate = RenderGraph::RunGate::Create("cs.upscaling.evaluate.gate", kEvaluateEntries);
-		next->inputsRuns = std::make_shared<const SdkRuns>();
+		impl = std::make_unique<Impl>();
+		impl->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
+		impl->latch = RenderGraph::MakeLatch("cs.upscaling.jitter", static_cast<std::uint32_t>(sizeof(Upscaling::JitterCB)));
+		impl->hudlessGate = RenderGraph::RunGate::Create("cs.upscaling.hudless.gate");
+		impl->hudlessLatch = RenderGraph::MakeLatch("cs.upscaling.hudless.latch", static_cast<std::uint32_t>(sizeof(HDRDisplay::HDRDataCB)));
+		impl->displayGate = RenderGraph::RunGate::Create("cs.upscaling.display.gate", kDisplayEntries);
+		impl->evaluateLatch = RenderGraph::MakeLatch("cs.upscaling.evaluate.latch", static_cast<std::uint32_t>(sizeof(EvaluateConstants)));
+		impl->evaluateGate = RenderGraph::RunGate::Create("cs.upscaling.evaluate.gate", kEvaluateEntries);
+		impl->inputsRuns = std::make_shared<const SdkRuns>();
 		const auto colour = [](auto a_target) { return FrameAnchors::EngineTexture(FrameAnchors::Colour(a_target)); };
-		next->main = colour(RE::RENDER_TARGETS::kMAIN);
-		next->depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN));
-		next->motion = colour(RE::RENDER_TARGETS::kMOTION_VECTOR);
-		next->taaMask = colour(RE::RENDER_TARGETS::kTEMPORAL_AA_MASK);
-		next->normals = colour(RE::RENDER_TARGETS::kNORMAL_TAAMASK_SSRMASK);
-		next->normalsSwap = colour(RE::RENDER_TARGETS::kNORMAL_TAAMASK_SSRMASK_SWAP);
-		if (!next->main || !next->depth || !next->motion || !next->taaMask || !next->normals || !next->normalsSwap)
+		impl->main = colour(RE::RENDER_TARGETS::kMAIN);
+		impl->depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN));
+		impl->motion = colour(RE::RENDER_TARGETS::kMOTION_VECTOR);
+		impl->taaMask = colour(RE::RENDER_TARGETS::kTEMPORAL_AA_MASK);
+		impl->normals = colour(RE::RENDER_TARGETS::kNORMAL_TAAMASK_SSRMASK);
+		impl->normalsSwap = colour(RE::RENDER_TARGETS::kNORMAL_TAAMASK_SSRMASK_SWAP);
+		if (!impl->main || !impl->depth || !impl->motion || !impl->taaMask || !impl->normals || !impl->normalsSwap)
 			Fatal("its engine targets could not be imported");
 
 		// Built on the programs queue while the game loads. The first revision start after this waits for them.
 		using RenderGraph::Programs::Queue;
 		const auto formatOf = [](Targets::TargetRef a_target) { return rhi::helpers::ToRHI(Targets::ViewFormat(a_target)); };
-		next->sampledCopyProgram = Queue("Upscaling display colour",
+		impl->sampledCopyProgram = Queue("Upscaling display colour",
 			RasterProgram::Desc{ .pixelSource = kCopyShader,
 				.constantWords = ShaderBindings::Words<SampledCopyBlock>(),
 				.defines = { { L"SAMPLED_COPY", L"" } },
 				.targets = { { .format = formatOf(Targets::Colour(RE::RENDER_TARGETS::kMAIN, Targets::View::Rtv)) } } });
-		next->depthOnlyProgram = Queue("Upscaling display depth",
+		impl->depthOnlyProgram = Queue("Upscaling display depth",
 			RasterProgram::Desc{ .pixelSource = kDepthShader,
 				.constantWords = ShaderBindings::Words<DepthOnlyBlock>(),
 				.depthFormat = formatOf(Targets::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, Targets::View::Dsv)),
 				.depth = { .depthEnable = true, .depthWrite = true, .depthFunc = rhi::CompareOp::Always } });
-		next->encodeProgram = Queue("Upscaling masks",
+		impl->encodeProgram = Queue("Upscaling masks",
 			ComputeProgram::Desc{ .source = kEncodeShader, .constantWords = ShaderBindings::Words<EncodeBlock>(), .commonDefines = false });
-		next->sharpenProgram = Queue("Upscaling sharpening",
+		impl->sharpenProgram = Queue("Upscaling sharpening",
 			ComputeProgram::Desc{ .source = kSharpenShader, .constantWords = ShaderBindings::Words<SharpenBlock>(), .commonDefines = false });
 		for (std::size_t i = 0; i < kHudlessFormats.size(); ++i)
-			next->copyPrograms[i] = Queue("Upscaling copy", RasterProgram::Desc{ .pixelSource = kCopyShader,
+			impl->copyPrograms[i] = Queue("Upscaling copy", RasterProgram::Desc{ .pixelSource = kCopyShader,
 																.constantWords = ShaderBindings::Words<CopyBlock>(),
 																.targets = { { .format = rhi::helpers::ToRHI(kHudlessFormats[i]) } } });
-		if (!next->linearSampler)
+		if (!impl->linearSampler)
 			Fatal("its sampler could not be made");
-		DeclareTextures(*next);
-		DeclareClients(next);
-		impl = std::move(next);
+		DeclareTextures(*impl);
+		DeclareClients(*impl);
 		logger::info("[ORG] Upscaling's own passes run on the render graph; the upscaler's evaluate is the post stage's pass");
 	} catch (const std::exception& e) {
 		Fatal(fmt::format("its setup threw ({})", e.what()));

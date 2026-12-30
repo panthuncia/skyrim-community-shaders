@@ -95,9 +95,9 @@ public:
 		kTraceSdkMethod = 1u << 1,
 		kTraceSuspended = 1u << 2,
 		kTraceEvaluateScheduled = 1u << 3,
-		kTracePerformed = 1u << 4,          // PerformUpscaling ran
-		kTraceEvaluateReady = 1u << 5,      // the evaluate was queued (EvaluationResult::kReady)
-		kTraceRunUpscale = 1u << 6,         // RunUpscale found work queued
+		kTracePerformed = 1u << 4,      // PerformUpscaling ran
+		kTraceEvaluateReady = 1u << 5,  // the evaluate was queued (EvaluationResult::kReady)
+		kTraceRunUpscale = 1u << 6,     // RunUpscale found work queued
 	};
 
 	static void Trace(std::uint32_t a_bits);
@@ -119,5 +119,5 @@ private:
 	friend class RenderGraph::Port<UpscalingPasses>;
 	UpscalingPasses();
 
-	std::shared_ptr<Impl> impl;
+	std::unique_ptr<Impl> impl;
 };
