@@ -42,8 +42,6 @@ namespace DCLF::Integrations::TerrainHelper
 			a_frame.SetActive(helper.loaded && helper.enabled);
 		}
 
-		bool Covers(const Api::MaterialContributorEvaluation&) { return true; }
-
 		// A layer whose texture set names no height map has none, or the engine's default normal map. One still loading has no view yet:
 		// its load captures the material again.
 		Api::MaterialOutcome Evaluate(Api::MaterialContributorEvaluation& a_evaluation)
@@ -69,7 +67,6 @@ namespace DCLF::Integrations::TerrainHelper
 				.textureRegisters = kTextureRegisters,
 				.textures = &CaptureTextures,
 				.sample = &Sample,
-				.covers = &Covers,
 				.evaluate = &Evaluate });
 		}
 	}

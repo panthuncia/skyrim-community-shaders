@@ -217,8 +217,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 
 			movableFact = a_context.RegisterReferenceFact({ .name = "moves over the ground", .none = false, .sample = &MovesOverGround });
 			a_context.RegisterFeatureObjectBit({ .bit = kFeatureNoGroundBlend, .applies = &KeepsOutOfGround, .recordFlag = kRecordNoGroundBlend });
-			InstallProjectedMultilayer(a_context);
-			InstallParallaxHeights(a_context);
+			InstallParallaxMaterials(a_context);
 		}
 	}
 

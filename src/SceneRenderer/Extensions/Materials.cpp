@@ -124,19 +124,6 @@ namespace SceneRenderer::Extensions
 		return Api::MaterialOutcome::HandBack;
 	}
 
-	bool MaterialRetryable(const MaterialContributorInputs& a_inputs)
-	{
-		const auto contributors = MaterialContributorList();
-		for (std::size_t c = 0; c < contributors.size(); ++c) {
-			const auto& entry = contributors[c];
-			if (entry.stage != Api::MaterialStage::After || !a_inputs.samples.contributors[c].active)
-				continue;
-			if (!entry.covers(Api::MaterialContributorEvaluation{ a_inputs, c, nullptr }))
-				return true;
-		}
-		return false;
-	}
-
 	void EvaluateAfter(const MaterialContributorInputs& a_inputs, MaterialRecord& a_out)
 	{
 		// An inactive one would only put nulls into entries the reset already cleared.

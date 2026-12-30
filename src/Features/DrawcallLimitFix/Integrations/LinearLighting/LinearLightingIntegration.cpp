@@ -45,8 +45,6 @@ namespace DCLF::Integrations::LinearLighting
 			a_frame.Word(0, space->acescg ? 1u : 0u);
 		}
 
-		bool Covers(const Api::MaterialContributorEvaluation&) { return true; }
-
 		// As LightingMaterialUpload: SpecularColor's rgb is the specular colour in the working space times its scale, for Specular passes that
 		// are not True PBR. w stays SetupMaterial's.
 		Api::MaterialOutcome Evaluate(Api::MaterialContributorEvaluation& a_evaluation)
@@ -71,7 +69,6 @@ namespace DCLF::Integrations::LinearLighting
 				.order = 0,
 				.witnessWords = 1,
 				.sample = &Sample,
-				.covers = &Covers,
 				.evaluate = &Evaluate });
 		}
 	}

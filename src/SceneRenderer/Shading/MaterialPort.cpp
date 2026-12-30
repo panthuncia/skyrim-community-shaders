@@ -359,13 +359,12 @@ namespace SceneRenderer::MaterialPort
 		// Its material belongs to its shader, which no Community Shaders hook touches.
 		if (a_snapshot.port)
 			return Extensions::EvaluatePort(a_snapshot.port, a_snapshot, a_passDescriptor, a_frame, a_out);
-		// After contributors around the Replace around vanilla. A Replace hands back passes it does not draw. An After contributor whose input is not
-		// ready makes the material uncovered for now.
+		// After contributors around the Replace around vanilla. A Replace hands back passes it does not draw.
 		const Extensions::MaterialContributorInputs inputs{ a_snapshot, a_snapshot.materialClass, a_passDescriptor, a_frame.vanilla, a_frame.contributors };
 		const auto outcome = Extensions::EvaluateReplace(inputs, a_out);
 		const bool covered = outcome == Api::MaterialOutcome::Made ||
 		                     (outcome == Api::MaterialOutcome::HandBack && EvaluateVanilla(a_snapshot, a_passDescriptor, a_frame.vanilla, a_out));
-		if (!covered || Extensions::MaterialRetryable(inputs))
+		if (!covered)
 			return false;
 		Extensions::EvaluateAfter(inputs, a_out);
 		return true;

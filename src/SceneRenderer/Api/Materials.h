@@ -54,8 +54,8 @@ namespace SceneRenderer::Api
 	 * - textures: the textures the feature keeps beside a vanilla Lighting material, one per texture register, and their owner, which the
 	 *   capture holds. Any thread the material is alive on. The feature calls NoteMaterialWritten when it changes them.
 	 * - sample: the game half. Must be cheap and must not write to the engine.
-	 * - takesPass (Replace only), covers (After only), evaluate: pure, any thread. When covers returns false an input is not ready, so the
-	 *   material is retried with a later frame.
+	 * - takesPass (Replace only), evaluate: pure, any thread. An After contributor's outcome is ignored. A texture that is still loading has
+	 *   no view, and its load captures the material again.
 	 */
 	struct MaterialContributor
 	{
@@ -68,7 +68,6 @@ namespace SceneRenderer::Api
 		std::shared_ptr<const void> (*textures)(const RE::BSShaderMaterial& a_material, std::span<const void*> a_out) = nullptr;
 		void (*sample)(MaterialContributorFrame& a_frame) = nullptr;
 		bool (*takesPass)(const MaterialContributorEvaluation& a_evaluation) = nullptr;
-		bool (*covers)(const MaterialContributorEvaluation& a_evaluation) = nullptr;
 		MaterialOutcome (*evaluate)(MaterialContributorEvaluation& a_evaluation) = nullptr;
 	};
 }

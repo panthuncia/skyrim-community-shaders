@@ -391,13 +391,8 @@ namespace SceneRenderer::Scene
 				EvaluateMaterial(held->second.held->snapshot, descriptors.pass, FrameGlobals::Current().material, kNoMaterialSlot, here.emplace());
 				evaluation = &*here;
 			}
-			if (evaluation->outcome != MaterialEvaluation::Outcome::Made) {
-				// An input the frame lacks yet is retried later. Else the port does not cover the class.
+			if (!evaluation->made) {
 				derived.valid = false;
-				if (evaluation->outcome == MaterialEvaluation::Outcome::Retry) {
-					bindRetry.push_back(objectId);
-					return Placement::Waits("an input of its material");
-				}
 				++defects.materialsUncovered;
 				auto& waiting = materialUncoveredJoins[material];
 				if (std::find(waiting.begin(), waiting.end(), objectId) == waiting.end())

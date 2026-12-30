@@ -18,6 +18,5 @@ namespace DCLF::Integrations::ExtendedMaterials
 	/** @brief Its record's bit, which Lighting.hlsl reads. A refraction draw's record has another meaning for it. */
 	inline constexpr std::uint32_t kRecordNoGroundBlend = 1u << 4;
 
-	void InstallProjectedMultilayer(Api::InstallContext& a_context);
-	void InstallParallaxHeights(Api::InstallContext& a_context);
+	void InstallParallaxMaterials(Api::InstallContext& a_context);
 }

@@ -25,14 +25,8 @@ namespace SceneRenderer::Scene
 		ChangeOrder::LateValues<MaterialWrites::TextureLoaded> textureLoaded;  // kept while an older capture may still come
 		struct MaterialEvaluation
 		{
-			enum class Outcome : std::uint8_t
-			{
-				Made,
-				Retry,      // an input the frame lacks yet, such as Advanced Skin's textures
-				Uncovered,  // a class the port does not cover
-			};
 			MaterialRecord record;
-			Outcome outcome = Outcome::Made;
+			bool made = false;  // false: a class the port does not cover
 			bool same = false;  // equal to the slot's record
 		};
 		static constexpr std::uint32_t kNoMaterialSlot = ~0u;
@@ -54,7 +48,6 @@ namespace SceneRenderer::Scene
 		std::vector<JoinMaterialItem> joinMaterialItems;
 		std::vector<MaterialEvaluation> joinMaterialResults;
 		ankerl::unordered_dense::map<std::pair<const RE::BSShaderMaterial*, std::uint32_t>, std::uint32_t> joinMaterialPrepared;
-		// Kept for a retry when an Advanced Skin key is not set up yet.
 		std::vector<const RE::BSShaderMaterial*> materialsCaptured;
 		std::vector<const RE::BSShaderMaterial*> materialRewritesPending;
 		// The frame inputs the records were made with.

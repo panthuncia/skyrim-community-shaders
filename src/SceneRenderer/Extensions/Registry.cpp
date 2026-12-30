@@ -178,9 +178,7 @@ namespace SceneRenderer::Extensions
 		// Its registers must ascend, within t16-t127.
 		bool MaterialContributorComplete(const Api::MaterialContributor& a_contributor)
 		{
-			const bool stageValid = a_contributor.stage == Api::MaterialStage::Replace ? a_contributor.takesPass && !a_contributor.covers :
-			                        a_contributor.stage == Api::MaterialStage::After   ? a_contributor.covers && !a_contributor.takesPass :
-			                                                                             false;
+			const bool stageValid = (a_contributor.stage == Api::MaterialStage::Replace) == (a_contributor.takesPass != nullptr);
 			const auto& materialClass = a_contributor.materialClass;
 			const int classCallbacks = (materialClass.owns ? 1 : 0) + (materialClass.bytes ? 1 : 0) + (materialClass.textureFields ? 1 : 0);
 			const auto registers = a_contributor.textureRegisters;

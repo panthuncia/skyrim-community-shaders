@@ -123,14 +123,14 @@ namespace SceneRenderer::Api
 		void BindTexture(std::uint32_t a_slot, ID3D11ShaderResourceView* a_view, std::uint32_t a_addressMode);
 
 	protected:
-		MaterialRecord* record;  // null for a contributor's takesPass and covers
+		MaterialRecord* record;  // null for a contributor's takesPass
 
 	private:
 		// Leaves a_out as it is if the snapshot lacks the bytes.
 		void Read(std::size_t a_offset, void* a_out, std::size_t a_bytes) const;
 	};
 
-	// What takesPass, covers and evaluate get. Only evaluate has a record to write.
+	// What takesPass and evaluate get. Only evaluate has a record to write.
 	class MaterialContributorEvaluation : public MaterialRecordWriter
 	{
 	public:
@@ -231,10 +231,8 @@ namespace SceneRenderer::Extensions
 
 	// SetupMaterial's chain, on the scene lane or the join pool:
 	//   o = EvaluateReplace(in, out); covered = o == Made || (o == HandBack && vanilla's evaluation);
-	//   if (!covered || MaterialRetryable(in)) uncovered; else EvaluateAfter(in, out).
+	//   if (!covered) uncovered; else EvaluateAfter(in, out).
 	// The first active Replace contributor that takes the pass evaluates it. HandBack when none does.
 	Api::MaterialOutcome EvaluateReplace(const MaterialContributorInputs& a_inputs, MaterialRecord& a_out);
-	// Whether an active After contributor is not ready yet, so the material must be evaluated again later.
-	bool MaterialRetryable(const MaterialContributorInputs& a_inputs);
 	void EvaluateAfter(const MaterialContributorInputs& a_inputs, MaterialRecord& a_out);
 }

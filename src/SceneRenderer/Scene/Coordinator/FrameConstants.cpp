@@ -37,17 +37,11 @@ namespace SceneRenderer::Scene
 	void Coordinator::EvaluateMaterial(const MaterialPort::MaterialSnapshot& a_snapshot, std::uint32_t a_pass, const MaterialPort::MaterialFrame& a_sources,
 		std::uint32_t a_slot, MaterialEvaluation& a_out) const
 	{
-		using Outcome = MaterialEvaluation::Outcome;
 		a_out.record = MaterialRecord{};
 		a_out.same = false;
-		if (!MaterialPort::Evaluate(a_snapshot, a_pass, a_sources, a_out.record)) {
-			// An Advanced Skin key not set up yet is retried with a later pass, for example. Else the port does not cover the class.
-			a_out.outcome = Extensions::MaterialRetryable({ a_snapshot, a_snapshot.materialClass, a_pass, a_sources.vanilla, a_sources.contributors }) ?
-			                    Outcome::Retry :
-			                    Outcome::Uncovered;
+		a_out.made = MaterialPort::Evaluate(a_snapshot, a_pass, a_sources, a_out.record);
+		if (!a_out.made)
 			return;
-		}
-		a_out.outcome = Outcome::Made;
 		// The character light's t11 view is the frame's, never the record's.
 		MaterialSources::StripFrameViews(a_out.record, a_pass);
 		if (a_slot == kNoMaterialSlot)
@@ -140,20 +134,10 @@ namespace SceneRenderer::Scene
 			for (std::size_t i = a_begin; i < a_end; ++i)
 				EvaluateMaterial(*items[i].snapshot, tables.materialSlotKey[items[i].slot].second, sources, items[i].slot, results[i]);
 		});
-		using Outcome = MaterialEvaluation::Outcome;
-		const RE::BSShaderMaterial* retried = nullptr;  // a material's items are contiguous: retried once
 		for (std::size_t i = 0; i < items.size(); ++i) {
 			const auto& item = items[i];
 			auto& result = results[i];
-			if (result.outcome == Outcome::Retry) {
-				// The slot keeps its record meanwhile.
-				if (retried != item.material) {
-					retried = item.material;
-					materialRewritesPending.push_back(item.material);
-				}
-				continue;
-			}
-			if (result.outcome == Outcome::Uncovered) {
+			if (!result.made) {
 				++defects.materialsUncovered;
 				continue;
 			}
