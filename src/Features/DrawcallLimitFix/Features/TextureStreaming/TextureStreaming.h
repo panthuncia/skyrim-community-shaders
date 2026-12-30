@@ -6,9 +6,17 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 
+namespace TextureStreaming
+{
+	class DemandSink;
+}
+
 namespace DCLF::Features::Streaming
 {
 	Api::Feature Feature();
+
+	/** @brief The finest footprint of each material's objects, measured by the shaders, else estimated. The streaming worker's thread. */
+	bool Demand(::TextureStreaming::DemandSink& a_sink);
 
 	/** @brief A test's: logs how many material views draw their shell's current window, and samples of those that do not. */
 	void ReportBindings();
