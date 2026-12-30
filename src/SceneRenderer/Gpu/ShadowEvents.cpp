@@ -2,7 +2,6 @@
 
 #include "SceneRenderer/Gpu/ShadowEvents.h"
 
-#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
@@ -13,6 +12,8 @@
 #include <ankerl/unordered_dense.h>
 #include <xmmintrin.h>
 
+#include <ORGModuleServices/Async/JoiningSlot.h>
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -86,9 +87,9 @@ namespace SceneRenderer::ShadowEvents
 			a_newer.all = a_newer.all || a_older.all;
 		}
 
-		::RenderGraph::Frame::LatestSlot<CasterNews, ::RenderGraph::Frame::Joined<&JoinNews>> newsSlot;
-		::RenderGraph::Frame::LatestSlot<std::vector<Volume>, ::RenderGraph::Frame::WholeValue> volumeSlot;
-		::RenderGraph::Frame::LatestSlot<Published, ::RenderGraph::Frame::WholeValue> publishedSlot;
+		org::async::JoiningSlot<CasterNews, &JoinNews> newsSlot;
+		org::async::LatestSlot<std::vector<Volume>> volumeSlot;
+		org::async::LatestSlot<Published> publishedSlot;
 
 		// The jobs' own cost, for the report.
 		struct Cost

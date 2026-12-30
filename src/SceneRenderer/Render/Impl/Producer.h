@@ -48,11 +48,11 @@ namespace SceneRenderer
 		/** @brief Brings the draw bound up to date with the tables' change log. */
 		void UpdateDrawBound(const SceneTables& a_tables, std::uint32_t a_generation);
 		/** @brief Posted by the render thread, taken at each make's start. */
-		::RenderGraph::Frame::LatestSlot<RevisionInputs, ::RenderGraph::Frame::WholeValue> revisionInputsSlot;
+		org::async::LatestSlot<RevisionInputs> revisionInputsSlot;
 		RevisionInputs postedInputs;        // the render thread's
 		std::uint64_t postedVolatiles = 0;  // the render thread's: VolatileInputs at its last post
 		/** @brief Served at the build point, before its build. */
-		::RenderGraph::Frame::LatestSlot<ShadowSlotsRequest, ::RenderGraph::Frame::WholeValue> shadowSlotsSlot;
+		org::async::LatestSlot<ShadowSlotsRequest> shadowSlotsSlot;
 		/**
 		 * @brief The scene revisions. A recording needs exactly its shape and versions, so an unchanged epoch keeps the last recording and any
 		 * other is recorded on ORG's host thread.

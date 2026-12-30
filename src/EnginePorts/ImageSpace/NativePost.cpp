@@ -1171,7 +1171,6 @@ namespace RenderGraph::Engine::ImageSpace
 			if (globals::features::upscaling.loaded)
 				Upscaling::AroundEndOfFrame(endOfFrame);
 			else {
-				FrameAnchors::Run(FrameAnchors::Anchor::PostProcessing);
 				endOfFrame();
 				globals::features::screenshotFeature.SnapshotCleanSceneOnGraph();
 			}

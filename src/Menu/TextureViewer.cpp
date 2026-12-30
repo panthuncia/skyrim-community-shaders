@@ -213,7 +213,6 @@ namespace TextureViewer
 			}
 			a_client.id = kClientId;
 			a_client.passes = builder.TakeOrFatal("TextureViewer");
-			a_client.gates = { made->gate };
 			a_client.active = [] { return !s_state->requests.empty(); };
 			a_client.commit = [](const FrameAnchors::Point&) { Commit(); };
 			return made;

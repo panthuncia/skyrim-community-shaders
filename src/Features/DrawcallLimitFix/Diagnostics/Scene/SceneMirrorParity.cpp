@@ -8,6 +8,8 @@
 #	include "SceneRenderer/EngineAccess/SceneClock.h"
 #	include "Utils/Zones.h"
 
+#	include <ORGModuleServices/Async/LatestSlot.h>
+
 #	include "Features/DrawcallLimitFix/Diagnostics/PlayerParity.h"
 #	include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneView.h"
 #	include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -54,7 +56,7 @@ namespace DCLF::Diagnostics
 			SceneMirror::FieldMap eventFields;
 			// To the game half, one slice at a time, and back.
 			RenderGraph::Frame::EventQueue<std::shared_ptr<MirrorProbeRequest>, 16> probeRequests;
-			::RenderGraph::Frame::LatestSlot<MirrorProbe, ::RenderGraph::Frame::WholeValue> probePosted;
+			org::async::LatestSlot<MirrorProbe> probePosted;
 			std::atomic<bool> probeAsked{ false };
 			struct Pending
 			{

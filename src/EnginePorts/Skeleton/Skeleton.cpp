@@ -958,11 +958,9 @@ namespace RenderGraph::Engine::Skeleton
 			}
 		}
 
-		bool PlacesOn() { return FrameAnchors::NamedByStage(PlaceClientId(IndexOf(Group::Frame), 0)); }
-
 		void SplitPlaces(GroupBuild& a_build, std::size_t a_group)
 		{
-			if (!PlacesOn() || !a_build.entries)
+			if (!a_build.entries)
 				return;
 			a_build.placeGate = RunGate::Create(fmt::format("{}.places", kGroupIds[a_group]), a_build.entries * static_cast<std::uint32_t>(kPlaces));
 			a_build.placeColours = std::make_shared<const ClearColours>(a_build.entries * static_cast<std::uint32_t>(kPlaces));
@@ -1218,7 +1216,7 @@ namespace RenderGraph::Engine::Skeleton
 			a_pending.target = a_target;
 			// Bink frames and the session's first frame clear the main depth outside every stage, and every other frame kind clears it before
 			// its first read. A movie's first tick clears it before its Begin, still in the frame before the movie.
-			if (a_target.kind == Kind::Depth && a_target.index == DepthTarget::kMAIN && PlacesOn() &&
+			if (a_target.kind == Kind::Depth && a_target.index == DepthTarget::kMAIN &&
 				(BinkFrame() || RenderGraph::Frame::Driver::Current().frame == 0)) {
 				if (state.dropped++ == 0)
 					logger::info("[ORG] engine skeleton: a Bink frame's (or frame 0's) clear of the main depth is dropped (no reader before the next kind's own clear)");
@@ -1347,8 +1345,6 @@ namespace RenderGraph::Engine::Skeleton
 			FrameAnchors::ClientDesc client{};
 			client.id = id;
 			client.passes = builder.TakeOrFatal("engine copies");
-			if (gate)
-				client.gates = { gate };
 			if (a_at == CopyAt::Own) {
 				client.commit = [a_kind](const FrameAnchors::Point&) {
 					if (const auto& own = CopyOf(a_kind).gate)
@@ -1359,7 +1355,6 @@ namespace RenderGraph::Engine::Skeleton
 			} else {
 				// The stage runs it, so the step has no tap.
 				client.active = [] { return false; };
-				client.segmentOnly = true;
 			}
 			return client;
 		}
@@ -1531,8 +1526,6 @@ namespace RenderGraph::Engine::Skeleton
 							.make = [spec] { return std::static_pointer_cast<org::RenderPass>(std::make_shared<ClearPass>(spec)); },
 							.atExecution = true });
 					a_client.active = [] { return false; };
-					a_client.segmentOnly = true;
-					a_client.gates = { build.*a_gate };
 					return a_key.build;
 				});
 		}

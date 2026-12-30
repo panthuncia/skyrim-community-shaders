@@ -153,7 +153,6 @@ namespace
 			resources.gate->OpenDispatch(kCullEntry, Util::DivideRoundUp(grid[0], kCullGroupX), Util::DivideRoundUp(grid[1], kCullGroupY),
 				Util::DivideRoundUp(grid[2], kCullGroupZ));
 		};
-		a_client.gates = { a_resources->gate };
 	}
 
 	D3D11_BUFFER_DESC ClusterBufferDesc(uint32_t a_elements, uint32_t a_stride, bool a_unorderedAccess)

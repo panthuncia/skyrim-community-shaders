@@ -337,7 +337,6 @@ struct RealRainPasses::Impl
 		a_client.id = kClientId;
 		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal(kName);
-		a_client.gates = { gate };
 		a_client.registerResources = [this](org::RenderGraph& a_graph) {
 			skyTable->Register(a_graph);
 			curtains->Register(a_graph);

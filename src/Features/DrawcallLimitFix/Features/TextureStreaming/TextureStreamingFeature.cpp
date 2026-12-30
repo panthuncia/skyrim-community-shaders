@@ -6,7 +6,6 @@
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/Textures/TextureFeedback.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/Pipelines/ProgramFamilySlots.h"
@@ -24,6 +23,7 @@
 #include "TextureStreaming/Policy.h"
 #include "TextureStreaming/Streamer.h"
 
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -52,7 +52,7 @@ namespace DCLF::Features::Streaming
 			CameraView world;
 			bool worldHidden = false;
 		};
-		::RenderGraph::Frame::LatestSlot<Cameras, ::RenderGraph::Frame::WholeValue> cameraSlot;
+		org::async::LatestSlot<Cameras> cameraSlot;
 
 		// CS_DCLF_STATS, in ms: base windows ([0]) and the others apart.
 		struct WindowTimes

@@ -113,7 +113,6 @@ namespace RenderGraph::Engine::ImageSpace
 			desc.rows = [rows = std::shared_ptr<const StepTable<1>>(table)](std::array<std::uint64_t, 4>& a_rows) { AllRows(rows->parts[0], a_rows); };
 			// Each water update and flow copy taps its own instances.
 			desc.repeats = true;
-			desc.segmentOnly = true;
 			if (!desc.passes.empty())
 				a_build.descs[0] = std::move(desc);
 			logger::info(

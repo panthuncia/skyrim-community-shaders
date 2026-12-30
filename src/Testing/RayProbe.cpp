@@ -145,7 +145,6 @@ namespace Testing::RayProbe
 			builder.Add("readback", FrameAnchors::PassKind::Copy, std::move(copy));
 			a_client.id = kClientId;
 			a_client.passes = builder.TakeOrFatal(kName);
-			a_client.gates = { g.gate };
 			a_client.registerResources = [](org::RenderGraph& a_graph) { g.results->Register(a_graph); };
 			a_client.active = &Active;
 			a_client.commit = [](const FrameAnchors::Point&) { Commit(); };

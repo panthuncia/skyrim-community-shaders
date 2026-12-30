@@ -286,7 +286,6 @@ struct PhysicalSkyPasses::Impl
 		a_client.id = kLutsClientId;
 		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal("Physical Sky");
-		a_client.gates = { gate };
 		a_client.registerResources = [](org::RenderGraph& a_graph) {
 			for (std::size_t i = 0; i < kLutCount; ++i)
 				TwinOf(static_cast<Lut>(i))->Register(a_graph);
@@ -332,7 +331,6 @@ struct PhysicalSkyPasses::Impl
 		a_client.id = kPrepassClientId;
 		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal("Physical Sky");
-		a_client.gates = { prepassGate };
 		a_client.registerResources = [](org::RenderGraph& a_graph) {
 			SkyTextures().apShadow->Register(a_graph);
 			SkyTextures().skyTail->Register(a_graph);
@@ -369,7 +367,6 @@ struct PhysicalSkyPasses::Impl
 		a_client.id = kCompositeClientId;
 		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal("Physical Sky");
-		a_client.gates = { compositeGate };
 		a_client.active = [state = a_self] { return state->compositeFrame == RenderGraph::FrameClock::BeginFrame(); };
 		a_client.commit = [state = a_self](const FrameAnchors::Point&) { state->CommitComposite(); };
 		logger::info("[ORG] Physical Sky: an aerial perspective after the graph composite for the next revision ({}; main target {}, depth {}, clouds {})",

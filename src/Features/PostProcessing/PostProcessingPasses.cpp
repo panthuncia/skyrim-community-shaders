@@ -878,7 +878,6 @@ struct PostProcessingPasses::Impl
 		a_client.id = PostChain::kClientId;
 		a_client.passes = next->descs;
 		a_client.sharedConstants = next->passes->ReadsSharedConstants();
-		a_client.gates = { next->gate };
 		a_client.registerResources = [next](org::RenderGraph& a_graph) {
 			for (const auto& image : next->images)
 				image->Register(a_graph);

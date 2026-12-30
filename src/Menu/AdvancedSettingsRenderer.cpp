@@ -2,6 +2,7 @@
 #include "CSEditor/Browser/BrowserWidgets.h"
 #include "Snapshot/EngineReads.h"
 
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <algorithm>
 #include <atomic>
 #include <format>
@@ -37,7 +38,6 @@
 #include "Vram/VramLedger.h"
 
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "RenderGraph/MemoryWindow.h"
 
 namespace
@@ -80,7 +80,7 @@ namespace
 	{
 		// Measuring walks the whole store, so it runs on the blocking lane every few seconds.
 		static SIE::ShaderCache::ShaderStoreUsage usage;
-		static RenderGraph::Frame::LatestSlot<SIE::ShaderCache::ShaderStoreUsage, RenderGraph::Frame::WholeValue> measured;
+		static org::async::LatestSlot<SIE::ShaderCache::ShaderStoreUsage> measured;
 		static std::atomic<bool> measuring{ false };
 		static double lastRefresh = -kStoreUsageRefreshSeconds;
 		const double now = ImGui::GetTime();

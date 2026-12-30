@@ -19,7 +19,6 @@
 #include "Testing/Testing.h"
 
 #include "EnginePorts/MainTick.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameClock.h"
 #include "RenderGraph/Mode.h"
@@ -41,6 +40,7 @@
 #include "Utils/Switches.h"
 #include "Utils/VersionedRelocation.h"
 
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <algorithm>
 #include <atomic>
 #include <charconv>
@@ -136,9 +136,9 @@ namespace Snapshot
 		Stats counters;
 
 		// The producer takes back what was not adopted before it posts the next, so the two sides only exchange the pointer.
-		RenderGraph::Frame::LatestSlot<std::shared_ptr<const FrameSnapshot>, RenderGraph::Frame::WholeValue>& Slot()
+		org::async::LatestSlot<std::shared_ptr<const FrameSnapshot>>& Slot()
 		{
-			static auto* slot = new RenderGraph::Frame::LatestSlot<std::shared_ptr<const FrameSnapshot>, RenderGraph::Frame::WholeValue>;
+			static auto* slot = new org::async::LatestSlot<std::shared_ptr<const FrameSnapshot>>;
 			return *slot;
 		}
 

@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
 #include "SceneRenderer/Extensions/Views.h"
@@ -22,6 +21,7 @@
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Shading/GeometryPort.h"
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <ORGModuleServices/Async/PublicationLog.h>
 #include <ORGModuleServices/Async/PublishedValue.h>
 #include <ORGModuleServices/RetirementChain.h>
@@ -118,13 +118,13 @@ namespace SceneRenderer::Scene
 		}
 
 		// Frame -> coordinator.
-		::RenderGraph::Frame::LatestSlot<FrameInputs, ::RenderGraph::Frame::WholeValue> frameInputs;
-		::RenderGraph::Frame::LatestSlot<std::shared_ptr<const CategoryCapture>, ::RenderGraph::Frame::WholeValue> categoryPosted;
-		::RenderGraph::Frame::LatestSlot<AncestorMapInput, ::RenderGraph::Frame::WholeValue> ancestorMapPosted;
+		org::async::LatestSlot<FrameInputs> frameInputs;
+		org::async::LatestSlot<std::shared_ptr<const CategoryCapture>> categoryPosted;
+		org::async::LatestSlot<AncestorMapInput> ancestorMapPosted;
 		// The game half's. The scene lane peeks at it and compares.
 		org::async::PublishedValue<const SharedBindings::ProjectedCapture> projectedPosted;
 		// Whole, latest wins.
-		::RenderGraph::Frame::LatestSlot<std::vector<const void*>, ::RenderGraph::Frame::WholeValue> ownedRootsPosted;
+		org::async::LatestSlot<std::vector<const void*>> ownedRootsPosted;
 		RenderGraph::Frame::EventQueue<std::unique_ptr<PipelineConstantsPost>, 256> pipelineConstantsPosted;
 		// The passes run no live check then.
 		std::atomic<bool> loadingSeen{ false };

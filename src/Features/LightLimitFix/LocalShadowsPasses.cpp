@@ -258,7 +258,6 @@ namespace
 			}
 			a_shared->latch->Write(run, kDataOffset, a_shared->slotData);
 		};
-		a_client.gates = { a_shared->gate };
 	}
 }
 

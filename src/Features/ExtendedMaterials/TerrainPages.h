@@ -6,8 +6,8 @@
 #include "Features/ExtendedMaterials/TerrainVTPasses.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Async/LatestSlot.h"
 
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -129,15 +129,15 @@ private:
 	org::async::SerializedTaskPump* lane = nullptr;
 
 	// Render thread to lane. A scene is queued ahead of the report of the pages it drew.
-	RenderGraph::Frame::LatestSlot<State, RenderGraph::Frame::WholeValue> states;
-	RenderGraph::Frame::LatestSlot<Feedback, RenderGraph::Frame::WholeValue> feedbacks;
+	org::async::LatestSlot<State> states;
+	org::async::LatestSlot<Feedback> feedbacks;
 	RenderGraph::Frame::EventQueue<Event, 64> events;
 	std::atomic<std::uint32_t> resets{ 0 };
 	std::atomic<bool> reread{ false };
 	std::atomic<TestMode> testMode{ TestMode::Pages };
 	// Lane to render thread.
-	RenderGraph::Frame::LatestSlot<Plan, RenderGraph::Frame::WholeValue> plans;
-	RenderGraph::Frame::LatestSlot<TerrainVT::Counters, RenderGraph::Frame::WholeValue> windows;
+	org::async::LatestSlot<Plan> plans;
+	org::async::LatestSlot<TerrainVT::Counters> windows;
 	std::atomic<bool> crowded{ false };
 
 	// Render thread.

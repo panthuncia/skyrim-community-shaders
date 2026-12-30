@@ -1,4 +1,4 @@
-// The replaced versions are watched until nothing holds them. One still held long after is logged.
+// The replaced versions are listed until nothing holds them, for the VRAM dump and the holder table.
 #include "RenderGraph/Frame/RevisionInternal.h"
 
 namespace RenderGraph::Frame::Revision
@@ -30,60 +30,32 @@ namespace RenderGraph::Frame::Revision
 		{
 			if (!a_old)
 				return;
+			const std::lock_guard lock(a_coordinator.replacedMutex);
 			a_coordinator.replaced.push_back({ a_old, std::string(a_name), ApproxBytes(*a_old), a_frame });
 		}
 
-		void ReleaseRetired(Coordinator& a_coordinator, std::uint64_t a_frame)
+		void ReleaseRetired(Coordinator& a_coordinator)
 		{
 			const auto completed = Retirement::Clock()->Completed();
 			while (!a_coordinator.retiring.empty() && a_coordinator.retiring.front().first <= completed)
 				a_coordinator.retiring.pop_front();
-			// A later Begin does it when a caller is posting contents now.
-			if (const std::unique_lock lock(a_coordinator.bufferMutex, std::try_to_lock); lock.owns_lock())
-				std::erase_if(a_coordinator.adoptedPayloads, [](const auto& a_entry) { return a_entry.second.buffer.expired(); });
-			// Past this a version is held by more than its retiring revision, the recordings that bound it and the frames that ran it.
-			constexpr std::uint64_t kHeldFrames = 600;
-			std::uint64_t bytes = 0;
-			const auto released = std::erase_if(a_coordinator.replaced, [&](const ReplacedVersion& a_version) {
-				const bool gone = a_version.resource.expired();
-				if (gone)
-					bytes += a_version.bytes;
-				return gone;
-			});
-			std::uint64_t heldBytes = 0;
-			for (auto& version : a_coordinator.replaced) {
-				heldBytes += version.bytes;
-				if (version.reported || a_frame < version.replaced + kHeldFrames)
-					continue;
-				version.reported = true;
-				logger::warn("[ORG] versions: {} ({:.1f} MB) is still held {} frames after an adoption replaced it ({} references)", version.name,
-					static_cast<double>(version.bytes) / (1024.0 * 1024.0), a_frame - version.replaced, version.resource.use_count());
-			}
-			// The VRAM dump's copy.
-			constexpr std::uint64_t kPublishFrames = 30;
-			if (a_frame >= a_coordinator.heldPublished + kPublishFrames || (released && a_coordinator.replaced.empty())) {
-				std::vector<HeldVersion> published;
-				published.reserve(a_coordinator.replaced.size());
-				for (const auto& version : a_coordinator.replaced)
-					published.push_back({ version.name, version.bytes, a_frame - version.replaced, version.resource.use_count() });
-				const std::lock_guard lock(a_coordinator.heldMutex);
-				a_coordinator.held = std::move(published);
-				a_coordinator.heldPublished = a_frame;
-			}
-			if (!released)
+			if (a_coordinator.replaced.empty())
 				return;
-			a_coordinator.replacedReleased += released;
-			a_coordinator.replacedReleasedBytes += bytes;
-			logger::info("[ORG] versions released: {} ({:.1f} MB) at frame {}; {} replaced versions still held ({:.1f} MB); {} released this session ({:.1f} MB)",
-				released, static_cast<double>(bytes) / (1024.0 * 1024.0), a_frame, a_coordinator.replaced.size(), static_cast<double>(heldBytes) / (1024.0 * 1024.0),
-				a_coordinator.replacedReleased, static_cast<double>(a_coordinator.replacedReleasedBytes) / (1024.0 * 1024.0));
+			// A later Begin does it when a VRAM dump reads the list now.
+			if (const std::unique_lock lock(a_coordinator.replacedMutex, std::try_to_lock); lock.owns_lock())
+				std::erase_if(a_coordinator.replaced, [](const ReplacedVersion& a_version) { return a_version.resource.expired(); });
 		}
 	}
 
 	std::vector<HeldVersion> HeldReplacedVersions()
 	{
 		auto& coordinator = detail::GetCoordinator();
-		const std::lock_guard lock(coordinator.heldMutex);
-		return coordinator.held;
+		const auto frame = FrameClock::BeginFrame();
+		std::vector<HeldVersion> held;
+		const std::lock_guard lock(coordinator.replacedMutex);
+		for (const auto& version : coordinator.replaced)
+			if (const auto references = version.resource.use_count())
+				held.push_back({ version.name, version.bytes, frame > version.replaced ? frame - version.replaced : 0, references });
+		return held;
 	}
 }

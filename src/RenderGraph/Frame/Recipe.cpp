@@ -7,7 +7,6 @@
 
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/RecipeTable.h"
-#include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/FrameClock.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -269,8 +268,7 @@ namespace RenderGraph::Frame::Recipes
 		std::vector<PositionedEpoch> out;
 		// HDR output and frame generation keep their own tickets, outside the frame arena.
 		ForCheckedEpochs([&](std::uint32_t a_stage, const Table::Epoch& a_epoch) {
-			if (!FrameAnchors::IsUnusedSegment(static_cast<std::uint32_t>(a_epoch.segment)))
-				out.push_back({ RenderGraphRuntime::EpochOf(a_epoch.segment), Table::kStageTable[a_stage].id, Table::kStageTable[a_stage].owner });
+			out.push_back({ RenderGraphRuntime::EpochOf(a_epoch.segment), Table::kStageTable[a_stage].id, Table::kStageTable[a_stage].owner });
 		});
 		return out;
 	}
@@ -298,7 +296,7 @@ namespace RenderGraph::Frame::Recipes
 	{
 		bool traced = false;
 		ForCheckedEpochs([&](std::uint32_t, const Table::Epoch& a_entry) {
-			traced = traced || (RenderGraphRuntime::EpochOf(a_entry.segment) == a_epoch && !FrameAnchors::IsUnusedSegment(static_cast<std::uint32_t>(a_entry.segment)));
+			traced = traced || RenderGraphRuntime::EpochOf(a_entry.segment) == a_epoch;
 		});
 		return traced;
 	}
@@ -363,8 +361,6 @@ namespace RenderGraph::Frame::Recipes
 		bool whole = true;     // every stage has a graph
 		std::uint32_t traced = 0;
 		ForCheckedEpochs([&](std::uint32_t, const Table::Epoch& a_entry) {
-			if (FrameAnchors::IsUnusedSegment(static_cast<std::uint32_t>(a_entry.segment)))
-				return;
 			const auto epoch = RenderGraphRuntime::EpochOf(a_entry.segment);
 			auto* graph = a_host.Graph(epoch);
 			if (!graph) {

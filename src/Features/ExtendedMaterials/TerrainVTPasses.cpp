@@ -410,7 +410,6 @@ namespace
 		a_client.id = kBakeClientId;
 		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal(TerrainVTPasses::kName);
-		a_client.gates = { a_impl.bakeGate };
 		a_client.registerResources = [impl](org::RenderGraph& a_graph) {
 			for (const auto* twin : { impl->poolAlbedo.Get(), impl->pool.Get(), impl->poolHeight.Get(), impl->pageTable.get(), impl->lodData.get(), impl->palette.get(), impl->blocks.get(),
 					 impl->smallBlocks.get(), impl->land.get() })
@@ -483,7 +482,6 @@ namespace
 		a_client.id = kFeedbackClientId;
 		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal(TerrainVTPasses::kName);
-		a_client.gates = { a_impl.feedbackGate };
 		const Impl* impl = &a_impl;
 		a_client.registerResources = [impl](org::RenderGraph& a_graph) {
 			impl->requests->Register(a_graph);

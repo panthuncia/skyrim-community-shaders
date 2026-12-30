@@ -4,7 +4,6 @@
 // entry, when no job runs. The sun's cascades come from the render side, refit to its drawn cameras (PostDrawnSun).
 
 #include "Features/DrawcallLimitFix/Features/Actors/Actors.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "Snapshot/EngineReads.h"
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
@@ -14,6 +13,7 @@
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/ShadowCameras.h"
 
+#include <ORGModuleServices/Async/JoiningSlot.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -52,7 +52,7 @@ namespace DCLF::Features::Actors
 		/** @brief The render thread posts, the main thread takes. */
 		auto& Drawn()
 		{
-			static ::RenderGraph::Frame::LatestSlot<DrawnSuns, ::RenderGraph::Frame::Joined<&JoinSuns>> drawn;
+			static org::async::JoiningSlot<DrawnSuns, &JoinSuns> drawn;
 			return drawn;
 		}
 

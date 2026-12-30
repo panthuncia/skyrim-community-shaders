@@ -53,7 +53,6 @@ namespace RenderGraph::Engine::Targets::DisplayFill
 		builder.Add(AnchorPasses::Copy{ .name = "depth", .source = depth, .target = DisplayDepth(), .skipGate = kNoDepth, .mayNotWrite = true });
 		for (auto& pass : builder.TakeOrFatal("engine targets"))
 			a_client.passes.push_back(std::move(pass));
-		a_client.gates.push_back(fill.gate);
 		fill.client = a_id;
 	}
 

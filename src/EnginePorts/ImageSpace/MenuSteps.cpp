@@ -180,7 +180,6 @@ namespace RenderGraph::Engine::ImageSpace
 				auto& desc = a_build.descs[part].emplace(PartClientDesc(static_cast<std::size_t>(kMenuParts[part]), std::move(partPasses[part])));
 				// Each engine call of a frame is its own tap.
 				desc.repeats = true;
-				desc.segmentOnly = true;
 			}
 			if (!a_build.descs[kFrozenPart] && !a_build.key.hdr)
 				logger::info("[ORG] ImageSpace: the frozen composite has no pass; a menu over a frozen world draws no frozen frame");

@@ -437,7 +437,6 @@ void CloudMaps::Setup(const PhysicalSky& a_feature)
 
 		a_client.id = kClientId;
 		a_client.passes = builder.TakeOrFatal(kName);
-		a_client.gates = { registration->gate };
 		a_client.registerResources = [resources = std::move(resources)](org::RenderGraph& a_graph) {
 			for (const auto& resource : resources)
 				resource->Register(a_graph);

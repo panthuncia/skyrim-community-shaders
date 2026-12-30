@@ -64,7 +64,6 @@ namespace
 
 		a_client.id = kClientId;
 		a_client.passes = builder.TakeOrFatal(GlintsNoise::kName);
-		a_client.gates = { a_impl->gate };
 		a_client.registerResources = [a_impl](org::RenderGraph& a_graph) { a_impl->noise->Register(a_graph); };
 		const auto fill = std::make_shared<RenderGraph::FirstRun>();
 		a_client.active = [fill] { return fill->Pending(); };

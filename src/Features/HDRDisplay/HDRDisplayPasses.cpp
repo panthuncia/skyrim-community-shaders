@@ -142,7 +142,6 @@ namespace
 		builder.Add(Dispatch{ .name = "ui-clear", .program = clearProgram, .bindings = { Bind::Uav(ui) }, .gate = kUiClearEntry });
 		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal("HDR Display");
-		a_client.gates = { a_state.gate };
 		logger::info("[ORG] HDR Display: the composite is registered for the next revision ({}x{}, back buffer copy {})", a_key.display.width,
 			a_key.display.height, a_key.backBuffer ? "on the graph" : "not on the graph");
 		return std::make_shared<const Inputs>(Inputs{ static_cast<bool>(a_key.backBuffer), HDRDisplayPasses::Groups(a_key.display.width),

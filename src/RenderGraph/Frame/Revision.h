@@ -46,7 +46,7 @@ namespace RenderGraph::Frame::Revision
 	struct InputWait
 	{
 		std::string what;  // for the logs, as "the swap chain replacement (request 3)"
-		// Render thread, at each Begin until it is not Pending. Failed is fatal.
+		// Render thread, at each Begin until it is not Pending. Failed is fatal. Empty: ready.
 		std::function<InputState(std::string& a_why)> poll;
 		// Render thread, inside the revision's adoption point. May be empty.
 		std::function<void()> adopt;
@@ -55,7 +55,7 @@ namespace RenderGraph::Frame::Revision
 		std::uint64_t pipelineGeneration = 0;
 	};
 
-	/** @brief Render thread. Starts the work a change of the variable needs. An answer without a poll means that it needs none. */
+	/** @brief Render thread. Starts the work a change of the variable needs. An answer without poll and adopt means that it needs none. */
 	using InputProducer = std::function<InputWait(const org::services::VariableSnapshot& a_values, std::uint64_t a_revision)>;
 
 	/**
@@ -80,8 +80,8 @@ namespace RenderGraph::Frame::Revision
 	void OnVersionsAdopted(std::function<void()> a_listener);
 
 	/**
-	* @brief Any thread. a_bytes become a_buffer's next version, uploaded from the revision lane. a_payload is what it was made for
-	* (AdoptedPayload). The latest wins, and a cancelled upload is fatal.
+	* @brief Any thread. a_bytes become a_buffer's next version, uploaded off the render thread. a_payload is what it was made for,
+	* kept as the version's owner (org::ResourceVersion::owner). The latest wins, and a cancelled upload is fatal.
 	*/
 	void PublishBuffer(const std::shared_ptr<org::VersionedBuffer>& a_buffer, std::uint32_t a_elements, std::vector<std::byte> a_bytes,
 		std::shared_ptr<const void> a_payload);
@@ -92,9 +92,6 @@ namespace RenderGraph::Frame::Revision
 	*/
 	void PublishTexture(const std::shared_ptr<org::VersionedTexture>& a_texture, std::shared_ptr<org::GloballyIndexedResource> a_image,
 		std::shared_ptr<const void> a_owner);
-
-	/** @brief Any thread. The payload of a_buffer's adopted version, or null. */
-	std::shared_ptr<const void> AdoptedPayload(const org::VersionedBuffer& a_buffer);
 
 	/** @brief A fragment's frameVersions when it has no recordings, so any revision can run it. */
 	inline constexpr std::uint64_t kAnyFrameVersions = UINT64_MAX;
@@ -164,10 +161,11 @@ namespace RenderGraph::Frame::Revision
 		// Any thread: whether a fragment stamped a_stamp is still the source's to draw. One that is not goes to stale instead of being adopted.
 		std::function<bool(std::uint64_t a_stamp)> current;
 		std::function<void(Fragment&& a_fragment)> stale;
-		// Whether the source draws and its epochs ran in the last frame. Only then does a revision wait for its fragment. Empty: always.
+		// Asked once at every Begin, also one that take skips: whether the source draws and its epochs ran since the Begin before. Only then
+		// does a revision wait for its fragment. Empty: always.
 		std::function<bool()> drawing;
 		// Inside the adoption point: revision a_revision was adopted without the source's fragment, since it was not drawing. Its adopted
-		// fragment binds the old versions now, so it stops drawing until the next one.
+		// fragment binds the old versions now, so it stops drawing until the next one. A loading screen's thread may run it.
 		std::function<void(std::uint64_t a_revision)> left;
 		// At each Begin, after the adoption point's revision work.
 		std::function<void()> afterAdoption;
@@ -195,7 +193,7 @@ namespace RenderGraph::Frame::Revision
 	/** @brief Render thread. */
 	FragmentVersions NextFragmentVersions();
 
-	/** @brief Any thread. Replaces a fragment posted and not yet taken. A post and a take pass a stale one to FragmentSource::stale. */
+	/** @brief Any thread. Replaces a fragment posted and not yet taken. A post, a take and an adoption pass a stale one to FragmentSource::stale. */
 	void PublishFragment(Fragment a_fragment);
 
 	/** @brief Takes the newest posted fragment, for a source whose take callback hands it to a later Begin. One game-side taker. */
@@ -231,6 +229,6 @@ namespace RenderGraph::Frame::Revision
 		long references = 0;           // the count tells one missed holder from several
 	};
 
-	/** @brief The replaced versions still held, updated about twice a second. They normally go within a few frames. Any thread. */
+	/** @brief The replaced versions still held, for the VRAM dump. They normally go within a few frames. Any thread. */
 	std::vector<HeldVersion> HeldReplacedVersions();
 }

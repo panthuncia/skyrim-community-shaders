@@ -204,7 +204,6 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 				client->draws.Commit(client->id, latchRun, client->Current(), [](const Draw& a_draw) -> const DrawLatch& { return a_draw.latch; });
 			};
 			a_desc.repeats = true;
-			a_desc.segmentOnly = true;
 			a_desc.executed = [client = a_client](const FrameAnchors::Point&) {
 				if (client->CountExecuted())
 					logger::info("[DCLF] precipitation: the first precipitation run drawn by the graph");

@@ -81,7 +81,7 @@ namespace FrameAnchors
 		bool StagesBuiltSince(const State& a_state, StageMask a_stages, std::uint64_t a_serial)
 		{
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				if ((a_stages >> d & 1u) && a_state.declaredEpochs[d] && BuiltSerial(a_state, d) < a_serial)
+				if ((a_stages >> d & 1u) && BuiltSerial(a_state, d) < a_serial)
 					return false;
 			return true;
 		}
@@ -240,16 +240,14 @@ namespace FrameAnchors
 							return instanced && instance >= data->fields.instances[bit];
 						});
 						// It reads its run's gate answers when it records.
-						const bool live = pass.atExecution && pass.queue == PassQueue::Default && a_graph.PassEpochRecordsAtExecution();
+						const bool live = pass.atExecution && a_graph.PassEpochRecordsAtExecution();
 						if (!live)
 							note(made);
 						std::string name = instanced ? fmt::format("{}.i{}", pass.name, instance) : pass.name;
 						auto desc = pass.kind == PassKind::Compute ? org::ExternalPassDesc::Compute(std::move(name), std::move(made)) :
 						            pass.kind == PassKind::Copy    ? org::ExternalPassDesc::Copy(std::move(name), std::move(made)) :
 						                                             org::ExternalPassDesc::Render(std::move(name), std::move(made));
-						if (pass.queue == PassQueue::Compute)
-							desc.PreferQueue(org::QueueKind::Compute);
-						else if (pass.kind != PassKind::Render)
+						if (pass.kind != PassKind::Render)
 							desc.PreferQueue(org::QueueKind::Graphics);
 						if (live)
 							desc.RecordAtExecution();
@@ -421,16 +419,16 @@ namespace FrameAnchors
 		std::uint32_t DeclaredOfEpoch(std::uint32_t a_epoch)
 		{
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				if (Anchors().declaredEpochs[d] && a_epoch == EpochOfDeclared(d))
+				if (a_epoch == EpochOfDeclared(d))
 					return d;
 			return kDeclared;
 		}
 
 		/** @brief kDeclared for an anchor that stages share. */
-		std::uint32_t DeclaredOfAnchor(const State& a_state, std::uint32_t a_index)
+		std::uint32_t DeclaredOfAnchor(std::uint32_t a_index)
 		{
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				if (a_state.declaredEpochs[d] && (Table::WholeAnchors(d) >> a_index & 1u))
+				if (Table::WholeAnchors(d) >> a_index & 1u)
 					return d;
 			return kDeclared;
 		}
@@ -491,7 +489,7 @@ namespace FrameAnchors
 				return;
 			std::vector<std::uint32_t> epochs;
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				if ((a_stages >> d & 1u) && a_state.declaredEpochs[d])
+				if (a_stages >> d & 1u)
 					epochs.push_back(EpochOfDeclared(d));
 			if (!epochs.empty())
 				RenderGraph::Builds::Ask({ .epochs = std::move(epochs), .structural = a_structural }, fmt::format("frame anchors: {}", a_reason));
@@ -555,16 +553,6 @@ namespace FrameAnchors
 			if (a_segment == static_cast<std::uint32_t>(declared.segment))
 				return &declared.names;
 		return nullptr;
-	}
-
-	bool IsUnusedSegment(std::uint32_t a_segment)
-	{
-		for (std::uint32_t d = 0; d < kDeclared; ++d)
-			if (a_segment == static_cast<std::uint32_t>(declaredInfo[d].segment)) {
-				const auto& state = Anchors();
-				return !state.frozen || !state.declaredEpochs[d];
-			}
-		return false;
 	}
 
 	bool Register(ClientDesc a_client, const std::source_location& a_where)
@@ -696,11 +684,8 @@ namespace FrameAnchors
 
 	void AddToFrame(std::vector<std::uint32_t>& a_epochs)
 	{
-		auto& state = Anchors();
-		state.frozen = true;
 		// Each stage's epoch goes before the first one that runs after it in the frame.
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
-			state.declaredEpochs[d] = true;
 			const auto segment = static_cast<std::uint32_t>(declaredInfo[d].segment);
 			const std::uint32_t epoch = RenderGraphRuntime::EpochOf(declaredInfo[d].segment);
 			if (std::ranges::find(a_epochs, epoch) != a_epochs.end())
@@ -720,7 +705,7 @@ namespace FrameAnchors
 		});
 		std::string anchors;
 		for (std::uint32_t i = 0; i < kAnchors; ++i) {
-			const auto d = DeclaredOfAnchor(state, i);
+			const auto d = DeclaredOfAnchor(i);
 			anchors += fmt::format("{}{} ({})", anchors.empty() ? "" : ", ", kAnchorNames[i],
 				d < kDeclared ? fmt::format("the {}, epoch {}", declaredInfo[d].names.label, EpochOfDeclared(d)) : std::string("shared by stages"));
 		}

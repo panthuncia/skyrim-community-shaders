@@ -226,7 +226,6 @@ namespace
 			if (!std::exchange(*sealed, true))
 				::RenderGraph::Relocation::Seal(heightmap->texture->Graph());
 		};
-		a_client.gates = { gate };
 		logger::info("[ORG] Terrain Shadows: {}x{} heightmap #{} (format {}) made its client, up to {} stripes a refresh", heightmap->width, heightmap->height,
 			heightmap->id, heightmap->format, maxDispatches);
 	}

@@ -30,18 +30,6 @@ namespace RenderGraph::Frame::Revision
 			a_coordinator.source->source.drop(a_fragment.value, a_why, a_text, a_epochs);
 		}
 
-		/** @brief Hands a_fragment to the source's stale path when its stamp is no longer the source's. Returns whether it did. */
-		bool HandStale(const FragmentSource& a_source, std::optional<Fragment>& a_fragment)
-		{
-			if (!a_fragment || !a_source.current || a_source.current(a_fragment->stamp))
-				return false;
-			auto stale = std::move(*a_fragment);
-			a_fragment.reset();
-			if (a_source.stale)
-				a_source.stale(std::move(stale));
-			return true;
-		}
-
 		/**
 		* @brief Whether every build the fragment was recorded on is attached or staged. a_staged gets the staged ones, which attach with it. An
 		* outdated staged build (GraphHost::StagedOutdated) goes to a_outdated, and its replacement is still to come.
@@ -122,6 +110,18 @@ namespace RenderGraph::Frame::Revision
 			return *manager;
 		}
 
+		/** @brief Hands a_fragment to the source's stale path when its stamp is no longer the source's. Returns whether it did. */
+		bool HandStale(const FragmentSource& a_source, std::optional<Fragment>& a_fragment)
+		{
+			if (!a_fragment || !a_source.current || a_source.current(a_fragment->stamp))
+				return false;
+			auto stale = std::move(*a_fragment);
+			a_fragment.reset();
+			if (a_source.stale)
+				a_source.stale(std::move(stale));
+			return true;
+		}
+
 		/** @brief Holds a fragment recorded against the revision in preparation for its adoption. Any other is returned, to be adopted alone
 		*  or dropped. */
 		std::optional<Fragment> TakePosted(Coordinator& a_coordinator, std::optional<Fragment> a_fragment)
@@ -197,7 +197,6 @@ namespace RenderGraph::Frame::Revision
 					return false;
 				add(staged);
 			}
-			const Boundary::Caller caller("revision");
 			a_why = RequireBuilds("a frame placement's staged builds").AttachStaged(epochs);
 			a_revision.buildsAttached = a_why.empty();
 			return a_revision.buildsAttached;
@@ -215,7 +214,6 @@ namespace RenderGraph::Frame::Revision
 			}
 			if (staged.empty())
 				return true;
-			const Boundary::Caller caller("fragment source");
 			// The source stops the game then. Nothing of the revision was adopted yet.
 			if (const auto refused = RequireBuilds("a fragment's staged builds").AttachStaged(staged); !refused.empty()) {
 				DropFragment(a_coordinator, std::move(a_fragment), FragmentDrop::Refused, refused, staged);
@@ -227,7 +225,6 @@ namespace RenderGraph::Frame::Revision
 		/** @brief Its builds are attached. Inside the adoption point. */
 		void InstallFragment(const Coordinator& a_coordinator, const Fragment& a_fragment)
 		{
-			const Boundary::Caller caller("fragment source");
 			a_coordinator.source->source.adopt(a_fragment.value);
 		}
 

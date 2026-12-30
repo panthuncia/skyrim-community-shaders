@@ -329,7 +329,6 @@ namespace RenderGraph::Engine::ImageSpace
 			else
 				desc.rows = [rows](std::array<std::uint64_t, 4>& a_rows) { WorldScopeRows(rows->parts[0], a_rows); };
 			desc.repeats = true;
-			desc.segmentOnly = FrameAnchors::NamedByStage(client.id);
 			if (!desc.passes.empty())
 				a_build.descs[p] = std::move(desc);
 		}

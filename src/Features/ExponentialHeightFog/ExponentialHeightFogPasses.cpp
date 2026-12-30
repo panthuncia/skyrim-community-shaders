@@ -622,7 +622,6 @@ struct ExponentialHeightFogPasses::Impl
 		a_client.executed = [this](const FrameAnchors::Point&) { Executed(); };
 		a_client.active = [this] { return pending.has_value(); };
 		a_client.sharedConstants = true;
-		a_client.gates = { fixed->gate };
 		shape = registered;
 		const auto nearSize = volumes[0].Size();
 		const auto farSize = volumes[1].Size();

@@ -235,8 +235,6 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.sky.glare" } },
 				{ .anchor = Anchor::VolumetricLighting, .clients = { "cs.volumetric-lighting" }, .whole = true },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.post.composites" } },
-				// No client yet: for effects on the HDR scene before the upscaler. Post Processing runs at the tonemap.
-				{ .anchor = Anchor::PostProcessing, .whole = true },
 				{ .anchor = Anchor::Upscale, .clients = { "cs.upscaling.evaluate", "cs.upscaling.display", "cs.engine.skeleton.display-fill" }, .whole = true },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.post.hdr" } },
 				{ .anchor = Anchor::Tonemap, .clients = { "cs.effects11", "cs.pp" } },

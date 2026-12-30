@@ -254,7 +254,6 @@ namespace RenderGraph::Engine::ImageSpace
 		desc.id = client.id;
 		desc.passes = std::move(a_passes);
 		desc.sharedConstants = true;
-		desc.gates = { client.gate };
 		desc.active = [a_part] { return !IS().post[a_part].batch.empty(); };
 		desc.commit = [a_part](const FrameAnchors::Point&) {
 			auto& current = IS().post[a_part];

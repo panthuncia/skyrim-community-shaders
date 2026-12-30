@@ -628,7 +628,6 @@ struct VolumetricLightingPasses::Impl
 		a_client.active = [this] { return run.has_value(); };
 		a_client.executed = [this](const FrameAnchors::Point&) { Executed(); };
 		a_client.sharedConstants = true;
-		a_client.gates = { fixed->gate };
 		logger::info("{}: a client for the next revision (Terrain Shadows {}, Cloud Shadows {}, cloud shadow volume {}, volume {}x{}x{})", kLogPrefix,
 			inputs.shadowHeights.empty() ? "off" : "by its published id", inputs.cloudShadows.empty() ? "off" : "by its published id",
 			inputs.clouds ? "by its published id" : "null", size.width, size.height, size.depth);

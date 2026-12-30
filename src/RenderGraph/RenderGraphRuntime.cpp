@@ -310,14 +310,13 @@ void RenderGraphRuntime::InstallHostCallbacks(std::unique_ptr<Impl>& state)
 void RenderGraphRuntime::ConfigureAsyncEpochs(std::unique_ptr<Impl>& state)
 {
 	try {
-		if (const auto segments = FrameAnchors::SegmentEpochs(); !segments.empty()) {
-			// Each stage submission writes its staging run whole (FrameAnchors' commit), so the host skips its clear.
-			state->host->SetStagedEpochs(segments);
-			// Each stage has a range of its own in the frame arena, so alias plans repeat every frame. In a shared arena another epoch would
-			// take the memory between frames, and every admission would plan again.
-			RenderGraph::Frame::Transients::Install(*state->host);
-			logger::info("[ORG] frame segments: epochs {} are revision-driven and open", fmt::format("{}", fmt::join(segments, ",")));
-		}
+		const auto segments = FrameAnchors::SegmentEpochs();
+		// Each stage submission writes its staging run whole (FrameAnchors' commit), so the host skips its clear.
+		state->host->SetStagedEpochs(segments);
+		// Each stage has a range of its own in the frame arena, so alias plans repeat every frame. In a shared arena another epoch would
+		// take the memory between frames, and every admission would plan again.
+		RenderGraph::Frame::Transients::Install(*state->host);
+		logger::info("[ORG] frame segments: epochs {} are revision-driven and open", fmt::format("{}", fmt::join(segments, ",")));
 		state->host->SetInlineAtExecution(true);
 		logger::info(
 			"[ORG] every epoch submits directly, and passes recorded at execution are recorded "

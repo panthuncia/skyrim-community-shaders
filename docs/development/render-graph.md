@@ -96,8 +96,8 @@ counts nobody read yet.
 
 - **Order.** In an anchor, passes run by order key, lowest first. The key only matters between passes that don't depend on each other. Leave gaps of 100.
 - **Idle.** An anchor whose clients are all inactive submits nothing.
-- **A client that left** still has passes in graphs built before it left. The anchors close its run gates at each run until those graphs are replaced,
-  so its passes do nothing.
+- **A client that left** still has passes in graphs built before it left. Its commit is not called, and a run's gates start closed, so its passes
+  do nothing until those graphs are replaced.
 - **DCLF has a schedule of its own** (`src/Features/DrawcallLimitFix/Schedule/Frame.cpp`), because its passes follow scene revisions.
 
 ### Rebuilds during play

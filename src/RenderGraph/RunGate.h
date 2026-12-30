@@ -21,8 +21,8 @@ using ComputeProgram = org::services::ComputeProgram;
 namespace RenderGraph
 {
 	/**
-	 * @brief org::RunGate with the host's current run and ComputeProgram dispatches. The frame anchors close every gate of a client at the
-	 * start of each run, so work only happens through entries its commit opened. Open and Close write the run's lease, so they belong inside
+	 * @brief org::RunGate with the host's current run and ComputeProgram dispatches. A run starts with every entry closed, so
+	 * work only happens through entries its commit opened. Open and Close write the run's lease, so they belong inside
 	 * a commit, or in a stage's staging window from OpenInputs to its commit. Record helpers run on the recording thread.
 	 */
 	class RunGate : public org::RunGate

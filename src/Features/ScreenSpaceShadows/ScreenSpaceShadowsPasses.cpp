@@ -135,7 +135,6 @@ namespace
 				.steps = kMaxDispatches });
 		a_client.passes = builder.TakeOrFatal(ScreenSpaceShadowsPasses::kName);
 		a_client.registerResources = [a_fixed](org::RenderGraph& a_graph) { a_fixed->output->Register(a_graph); };
-		a_client.gates = { a_fixed->gate };
 		const bool raymarch = static_cast<bool>(a_shape.program);
 		a_client.commit = [a_fixed, raymarch](const FrameAnchors::Point&) {
 			a_fixed->gate->OpenDispatch(kClearEntry, 1);

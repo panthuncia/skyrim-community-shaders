@@ -16,7 +16,7 @@ namespace RenderGraph::Frame::Revision
 
 		Coordinator& GetCoordinator()
 		{
-			// Never destroyed: the lane may still finish a preparation during process teardown.
+			// Never destroyed: a worker may still finish a preparation during process teardown.
 			static auto* coordinator = new Coordinator;
 			return *coordinator;
 		}
@@ -70,15 +70,14 @@ namespace RenderGraph::Frame::Revision
 		const auto values = Vars::Lane::Take();
 		if (!values)
 			return;
-		const auto frame = FrameClock::BeginFrame();
 		Declarations::JoinProgramsAtSetup(*values);
 		const auto needs = Declarations::Evaluate(
 			*values,
 			[](GraphResources::Resource& a_twin, const std::array<unsigned int, 3>& a_extent, bool a_renew) {
 				OnExtent(a_twin, Extent{ a_extent[0], a_extent[1], a_extent[2] }, a_renew);
 			},
-			[&coordinator, frame](GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero) {
-				OnBufferElements(coordinator, a_buffer, a_elements, a_zero, frame);
+			[&coordinator](GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero) {
+				OnBufferElements(coordinator, a_buffer, a_elements, a_zero);
 			});
 		const auto adopted = Declarations::AdoptAtSetup();
 		logger::info("[ORG] frame revision: the declarations are evaluated at {}: {} client changes go into the setup build, {} clients adopted",
@@ -100,20 +99,19 @@ namespace RenderGraph::Frame::Revision
 		ZoneScopedN("CS.Frame.Revision.Adopt");
 		// The frame clock moved before this Begin.
 		const std::uint64_t frame = FrameClock::BeginFrame();
-		ReleaseRetired(coordinator, frame);
+		ReleaseRetired(coordinator);
 		auto previous = std::exchange(coordinator.variables, Vars::Lane::Take());  // the same snapshot while no variable changed
 		if (coordinator.variables)
 			coordinator.markTakenVariables.store(coordinator.variables->Serial(), std::memory_order_release);
-		if (coordinator.variables != previous) {
-			if (previous == coordinator.startedVariables)
-				coordinator.variablesFirstChange = frame;  // no revision carries this change yet
-			NoteNewInput(coordinator);                     // drops asked again before it are not starvation
-		}
+		if (coordinator.variables != previous)
+			NoteNewInput(coordinator);  // drops asked again before it are not starvation
 		// A fragment recorded against the revision in preparation is held for its adoption. A source that skips this Begin keeps its fragment.
 		std::optional<Fragment> taken;
 		bool skipped = !coordinator.source;
 		if (coordinator.source) {
 			auto& state = *coordinator.source;
+			// Also at a Begin the source skips, so a load that follows a world frame does not leave a revision waiting for a fragment.
+			state.drawing = !state.source.drawing || state.source.drawing();
 			const auto take = state.source.take ? state.source.take(taken) : FragmentTake::Newest;
 			skipped = take == FragmentTake::Skip;
 			if (!skipped) {
@@ -122,13 +120,12 @@ namespace RenderGraph::Frame::Revision
 						taken = std::move(*posted);
 				}
 				taken = TakePosted(coordinator, std::move(taken));
-				state.drawing = !state.source.drawing || state.source.drawing();  // a revision with its epochs waits for a fragment only while they run
 			}
 		}
 		if (coordinator.preparing && coordinator.preparing->done.load(std::memory_order_acquire))
 			Advance(coordinator, frame);
 		ReportStuck(coordinator, frame);
-		// A revision of builds alone needs no lane, so it can finish in the Begin that starts it.
+		// A revision of builds alone makes no versions, so it can finish in the Begin that starts it.
 		const bool idle = !coordinator.preparing;
 		StartPreparation(coordinator, frame);
 		if (idle && coordinator.preparing && coordinator.preparing->done.load(std::memory_order_acquire))
@@ -140,14 +137,6 @@ namespace RenderGraph::Frame::Revision
 				coordinator.source->source.afterAdoption();
 		}
 		Declarations::NoteBegin();
-	}
-
-	std::shared_ptr<const void> AdoptedPayload(const org::VersionedBuffer& a_buffer)
-	{
-		auto& coordinator = GetCoordinator();
-		const std::lock_guard lock(coordinator.bufferMutex);
-		const auto it = coordinator.adoptedPayloads.find(a_buffer.Key());
-		return it != coordinator.adoptedPayloads.end() && !it->second.buffer.expired() ? it->second.payload : nullptr;
 	}
 
 	AdoptionMark Mark()
@@ -169,11 +158,11 @@ namespace RenderGraph::Frame::Revision
 		const auto& s = coordinator.session;
 		logger::info(
 			"[ORG] frame revision: prepared {}, adopted {}, superseded {}, members per revision (max {}), recordings per revision (max {}), builds "
-			"per revision (max {}, {} in all), buffers {}, frames from first input to adoption (p50/p95/max) {}; recordings asked again {}; session: "
-			"prepared {}, adopted {}, superseded {}, members (max {}), recordings (max {}), builds (max {}, {} in all), buffers {}, input to "
+			"per revision (max {}, {} in all), buffers {}, frames from start to adoption (p50/p95/max) {}; recordings asked again {}; session: "
+			"prepared {}, adopted {}, superseded {}, members (max {}), recordings (max {}), builds (max {}, {} in all), buffers {}, start to "
 			"adoption {}, asked again {}; with variable changes {} (session {})",
-			w.prepared, w.adopted, w.superseded, w.maxMembers, w.maxRecordings, w.maxBuilds, w.builds, w.buffers, Percentiles(w.inputFrames), w.askedAgain,
-			s.prepared, s.adopted, s.superseded, s.maxMembers, s.maxRecordings, s.maxBuilds, s.builds, s.buffers, Percentiles(s.inputFrames),
+			w.prepared, w.adopted, w.superseded, w.maxMembers, w.maxRecordings, w.maxBuilds, w.builds, w.buffers, Percentiles(w.frames), w.askedAgain,
+			s.prepared, s.adopted, s.superseded, s.maxMembers, s.maxRecordings, s.maxBuilds, s.builds, s.buffers, Percentiles(s.frames),
 			s.askedAgain, w.variableRevisions, s.variableRevisions);
 		logger::info(
 			"[ORG] frame revision fragments: adopted alone {}, with a revision {}; dropped as stale {}, on a replaced build {}, refused {}, "

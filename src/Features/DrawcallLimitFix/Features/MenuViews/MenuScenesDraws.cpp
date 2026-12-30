@@ -491,8 +491,6 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 					logger::info("[DCLF] menu scenes: the first {} run drawn by the graph", client->id);
 			};
 			a_desc.active = [client = a_client] { return client->pending; };
-			// Its stage's passes only (SegmentOf). A batch while no open stage holds the client is a mismatch.
-			a_desc.segmentOnly = true;
 			logger::info("[DCLF] menu scenes: the {} client is made", a_client->id);
 			return true;
 		}

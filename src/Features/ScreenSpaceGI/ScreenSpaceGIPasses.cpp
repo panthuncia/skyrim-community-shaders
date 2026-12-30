@@ -516,7 +516,6 @@ struct ScreenSpaceGIPasses::Impl
 		a_client.id = kClientId;
 		a_client.passes = builder.TakeOrFatal("Screen Space GI");
 		a_client.sharedConstants = builder.ReadsSharedConstants();
-		a_client.gates = { fixed->gate };
 		a_client.registerResources = Registrar(state);
 		a_client.commit = [this, state](const FrameAnchors::Point&) { Commit(*state); };
 		a_client.executed = [this](const FrameAnchors::Point&) {

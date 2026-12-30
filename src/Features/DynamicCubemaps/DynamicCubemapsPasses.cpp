@@ -700,7 +700,6 @@ void DynamicCubemapsPasses::Impl::MakeClient(const Imports& a_imports, FrameAnch
 	a_client.id = kClientId;
 	a_client.passes = builder.TakeOrFatal(kName);
 	a_client.sharedConstants = true;
-	a_client.gates = { copyGate };
 	a_client.registerResources = [this](org::RenderGraph& a_graph) { Register(a_graph); };
 	a_client.commit = [this](const FrameAnchors::Point&) { Commit(); };
 	a_client.executed = [this](const FrameAnchors::Point&) {

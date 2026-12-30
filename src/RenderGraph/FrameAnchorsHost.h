@@ -22,14 +22,11 @@ namespace FrameAnchors
 	/** @brief At Renderer::Begin, each segment takes its slot's schedule. One with no schedule on the attached build is absent, with graph 0. */
 	void BeginFrame(RenderGraph::Frame::Description& a_frame);
 
-	/** @brief Empty before Initialize. */
+	/** @brief The CS stages' epochs. */
 	std::vector<std::uint32_t> SegmentEpochs();
 
 	/** @brief Stages whose commit point this is commit first. Render owner. */
 	void BeforeGpuWork(const char* a_why, std::uint32_t a_segment = UINT32_MAX);
-
-	/** @brief Whether a segment is a CS stage's that is not in the frame. */
-	bool IsUnusedSegment(std::uint32_t a_segment);
 
 	struct SegmentNames
 	{
@@ -46,7 +43,7 @@ namespace FrameAnchors
 	/** @brief Before the first frame, asks for the UI stage's recording for every slot. */
 	void PrimeStages(std::string_view a_caller);
 
-	/** @brief Inserts the CS stages' epochs at their place in the frame. The first call fixes the stages for the session. */
+	/** @brief Inserts the CS stages' epochs at their place in the frame. */
 	void AddToFrame(std::vector<std::uint32_t>& a_epochs);
 
 	/** @brief Adds the anchors' extension, before any graph is built. */

@@ -659,7 +659,6 @@ struct SunRaysPasses::Impl
 				Commit(frameState);
 		};
 		a_client.sharedConstants = true;
-		a_client.gates = { f.gate };
 		const auto& sizes = a_shape.sizes;
 		logger::info(
 			"[ORG] Effects11 rays: client for the next revision (volumetric {}, sun {}, half-res {}x{}, kMAIN format {}, terrain shadows {}, cloud "

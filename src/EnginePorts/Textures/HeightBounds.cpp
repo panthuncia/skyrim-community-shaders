@@ -320,7 +320,6 @@ namespace DCLF
 			.kind = FrameAnchors::PassKind::Compute,
 			.make = [resource = scratch->Graph(), frame]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<Pass>(resource, frame); },
 			.atExecution = true });
-		a_client.gates = { gate };
 		a_client.registerResources = [this](org::RenderGraph& a_graph) { scratch->Register(a_graph); };
 		a_client.active = [this] { return Pending(); };
 		a_client.commit = [this](const FrameAnchors::Point&) { Commit(); };

@@ -21,7 +21,7 @@ namespace FrameAnchors
 			const auto& frame = Driver::Current();
 			bool held = false;
 			for (std::uint32_t d = 0; d < kDeclared; ++d) {
-				if (!a_state.declaredEpochs[d] || !ClientHolds(a_client, d))
+				if (!ClientHolds(a_client, d))
 					continue;
 				held = true;
 				if (a_state.host->StagedGeneration(EpochOfDeclared(d)) != 0 || !WindowOpen(a_state, d) || !a_state.frameRecording[d])
@@ -102,7 +102,7 @@ namespace FrameAnchors
 			return { .stage = a_segment, .reason = Reason::None };
 		const auto& frame = Driver::Current();
 		const auto& fields = frame.Segment(static_cast<SegmentId>(a_segment));
-		if (state.declaredEpochs[a_segment] && fields.declared && !fields.graph && state.endedFrame[a_segment] != frame.frame)
+		if (fields.declared && !fields.graph && state.endedFrame[a_segment] != frame.frame)
 			return { .stage = a_segment, .reason = Reason::Absent };
 		return {};
 	}
@@ -131,7 +131,7 @@ namespace FrameAnchors
 			// Any open stage that holds the client, preferably with it in the built graph.
 			std::uint32_t found = kDeclared;
 			for (std::uint32_t d = 0; d < kDeclared; ++d) {
-				if (!state.declaredEpochs[d] || !ClientHolds(*client, d) || !WindowOpen(state, d))
+				if (!ClientHolds(*client, d) || !WindowOpen(state, d))
 					continue;
 				// Not at world steps that are closed now.
 				if (const auto closed = ClosedSteps(state, d); closed && !(client->steps[d] & ~closed))
@@ -152,7 +152,7 @@ namespace FrameAnchors
 		if (index >= kAnchors)
 			return place;
 		// A stage holds the anchor wholly.
-		if (const auto declared = DeclaredOfAnchor(state, index); declared < kDeclared) {
+		if (const auto declared = DeclaredOfAnchor(index); declared < kDeclared) {
 			const auto& fields = frame.Segment(static_cast<SegmentId>(declared));
 			if (!fields.declared)
 				return place;
@@ -182,7 +182,7 @@ namespace FrameAnchors
 		bool steps = false, ended = true;
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
 			const auto& fields = frame.Segment(static_cast<SegmentId>(d));
-			if (!state.declaredEpochs[d] || !fields.declared || !(client->steps[d] & StepsAtAnchor(d, a_anchor)))
+			if (!fields.declared || !(client->steps[d] & StepsAtAnchor(d, a_anchor)))
 				continue;
 			bool stageEnded = state.endedFrame[d] == frame.frame;
 			// Closed world steps, as above.

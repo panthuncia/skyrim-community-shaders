@@ -24,7 +24,6 @@
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
 
-#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Gpu/Blend/Reference.h"
 #include "SceneRenderer/Gpu/Blend/Tracks.h"
 #include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
@@ -66,6 +65,7 @@
 #include "Snapshot/CopyGroup.h"
 #include "Utils/Clocks.h"
 #include "Utils/Switches.h"
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <ORGModuleServices/ElasticCapacity.h>
 #include <ORGModuleServices/GrowthPolicy.h>
 #include <OpenRenderGraph/Host/GpuPoint.h>
@@ -650,7 +650,7 @@ namespace SceneRenderer
 		{
 			std::atomic<bool> wanted{ false };
 			std::atomic<void (*)()> answered{ nullptr };  // set before wanted
-			::RenderGraph::Frame::LatestSlot<Direct::SnapshotSpheres, ::RenderGraph::Frame::WholeValue> slot;
+			org::async::LatestSlot<Direct::SnapshotSpheres> slot;
 		};
 		std::array<SphereRequest, static_cast<std::size_t>(SphereReader::Count)> sphereRequests;
 
