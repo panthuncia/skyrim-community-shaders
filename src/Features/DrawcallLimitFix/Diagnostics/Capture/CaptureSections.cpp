@@ -13,7 +13,6 @@
 #include "Features/DrawcallLimitFix/Diagnostics/PlayerParity.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Reports/FrameSummary.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/FrameAudit.h"
-#include "Features/DrawcallLimitFix/Diagnostics/Screen/ScreenCapture.h"
 #include "Features/DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterShapes.h"
@@ -24,7 +23,6 @@
 #include "Globals.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Frame/SizeHistory.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
@@ -205,37 +203,6 @@ namespace DCLF::CaptureSections
 						a_answer.File("end/left-out.tsv", coordinator.LeftOutText());
 				});
 			}
-		};
-
-		class ScreenBuffers final : public Contributor
-		{
-		public:
-			void Begin(Context& a_context) override
-			{
-				anchor = ::Diagnostics::Anchor::Last();
-				if (anchor)
-					history = ::RenderGraph::Frame::SizeHistory::Take();
-				else
-					a_context.Note("screen/", "skipped: no anchor frame was taken");
-			}
-			void Cancel() override { anchor.reset(); }
-			void Write(Writer& a_writer) override
-			{
-				const auto taken = std::exchange(anchor, nullptr);
-				if (!taken)
-					return;
-				for (const auto& [name, bytes] : Screen::Files(*taken, std::move(history))) {
-					const bool picture = name.ends_with(".png") || name.ends_with(".jpg");
-					picture ? a_writer.Binary("screen/" + name, bytes) : a_writer.Text("screen/" + name, bytes);
-					// Its first line is the number of findings.
-					if (name == "summary.txt")
-						a_writer.Note("screen/findings", "ok: " + bytes.substr(0, bytes.find('\n')));
-				}
-			}
-
-		private:
-			std::shared_ptr<const ::Diagnostics::Anchor::Result> anchor;
-			::RenderGraph::Frame::SizeHistory::History history;
 		};
 
 		class Meshes final : public Contributor
@@ -459,7 +426,7 @@ namespace DCLF::CaptureSections
 		PoseCapture::Install();
 		RegisterColumns();
 
-		// The surface pictures of screen/ are read against the poses of the anchor frame.
+		// The anchor frame's pictures are read against its poses.
 		Capture::Register({ .name = "poses/poses.bin", .stage = Stage::AsPlayed }, std::make_unique<Poses>());
 		// It reaches back before the capture's start.
 		Capture::RegisterRing({ .name = "cull/" }, [](const Capture::Keys& a_start, const Capture::Keys& a_end) {
@@ -470,7 +437,6 @@ namespace DCLF::CaptureSections
 
 		// The mesh check adds the object picture to the anchor frame, which frame/contents takes before these begin.
 		Diagnostics::MeshCapture::Install(&Installed);
-		Capture::Register({ .name = "screen/", .stage = Stage::Contents, .order = Capture::kOrderScreen }, std::make_unique<ScreenBuffers>());
 		Capture::Register({ .name = "mesh/", .stage = Stage::Contents, .perturbs = Perturbs::Yes, .deadline = 60s, .order = Capture::kOrderMesh }, std::make_unique<Meshes>());
 
 		Capture::Register({ .name = "reports", .order = Capture::kOrderReports }, std::make_unique<ReportWindow>());

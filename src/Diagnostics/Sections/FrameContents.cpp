@@ -276,6 +276,14 @@ namespace Diagnostics::Sections
 				.viewProjection = rows(camera.GetCameraViewProj()) };
 		}
 
+		std::string Cameras(const std::vector<Anchor::CameraNote>& a_cameras)
+		{
+			nlohmann::json cameras = nlohmann::json::array();
+			for (const auto& camera : a_cameras)
+				cameras.push_back({ { "frame", camera.frame }, { "ns", camera.ns }, { "eye", camera.eye }, { "view", camera.view }, { "viewProjection", camera.viewProjection } });
+			return Capture::JsonText({ { "cameras", std::move(cameras) } });
+		}
+
 		class AnchorFrame final : public Capture::Contributor
 		{
 		public:
@@ -409,6 +417,7 @@ namespace Diagnostics::Sections
 				a_writer.Manifest("anchorRenderFrame", taken->anchorFrame);
 				if (taken->frame) {
 					WriteFiles(a_writer, taken->frame->files, "frame/b/", "frame/b/files");
+					a_writer.Text("frame/b/cameras.json", Cameras(taken->cameras), "frame/b/files");
 					a_writer.Note("frame/b/", FrameNote(*taken->frame));
 				} else
 					a_writer.Note("frame/b/", fmt::format("failed: {}", taken->noFrame.empty() ? "nothing was taken" : taken->noFrame));

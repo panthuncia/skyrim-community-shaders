@@ -1,4 +1,4 @@
-// frames.csv, a row for each Present of the window, and the GPU's times of every pass: gpu-passes.csv and gpu-summary.txt.
+// frames.csv, a row for each Present of the window, and gpu-passes.csv, the GPU's times of every pass.
 
 #include "SectionsInternal.h"
 
@@ -16,9 +16,6 @@
 #include <array>
 #include <iterator>
 #include <map>
-#include <numeric>
-#include <ranges>
-#include <unordered_map>
 
 namespace Diagnostics::Sections
 {
@@ -237,125 +234,11 @@ namespace Diagnostics::Sections
 		using Segment = RenderGraphRuntime::Segment;
 		using PassKind = GpuTimingSource::CapturedPass::Kind;
 
-		// The scene renderer's epochs, with the names frames.csv's columns use.
-		constexpr std::pair<Segment, const char*> kSegments[] = { { Segment::ZPrepass, "z_prepass" },
-			{ Segment::MainOpaque, "main_opaque" }, { Segment::ShadowView, "shadow_view" },
-			{ Segment::Forward, "forward" }, { Segment::FirstPerson, "first_person" }, { Segment::TerrainBake, "terrain_bake" } };
-		constexpr std::size_t kSegmentCount = std::size(kSegments);
-		// frames.csv's main opaque passes and sub-ranges with a column: the largest over the window.
-		constexpr std::size_t kTopPasses = 8;
-		constexpr std::size_t kTopSubRanges = 8;
-
 		const char* KindName(PassKind a_kind)
 		{
 			constexpr std::array kNames{ "pass", "sub", "barrier", "other-queue" };
 			static_assert(kNames.size() == static_cast<std::size_t>(PassKind::OtherQueue) + 1);
 			return kNames[static_cast<std::size_t>(a_kind)];
-		}
-
-		std::string ColumnName(std::string_view a_name)
-		{
-			std::string out;
-			for (const char c : a_name)
-				out.push_back(std::isalnum(static_cast<unsigned char>(c)) ? static_cast<char>(std::tolower(static_cast<unsigned char>(c))) : '_');
-			return out;
-		}
-
-		/** @brief A render frame's GPU times. */
-		struct FrameGpu
-		{
-			std::array<double, kSegmentCount> spans{};
-			double allSpans = 0.0;        // every epoch's span, the CS stages' too
-			double mainOpaqueBusy = 0.0;  // the main opaque passes' exclusive times
-			std::array<double, kTopPasses> topPasses{};
-			std::array<double, kTopSubRanges> subRanges{};
-		};
-
-		struct GpuTables
-		{
-			std::vector<std::string> topPasses, subRanges;
-			std::unordered_map<std::uint64_t, FrameGpu> byFrame;
-		};
-
-		std::vector<std::string> Largest(const std::unordered_map<std::string, double>& a_totals, std::size_t a_count)
-		{
-			std::vector<std::pair<std::string, double>> sorted(a_totals.begin(), a_totals.end());
-			std::ranges::sort(sorted, [](const auto& a, const auto& b) { return a.second > b.second; });
-			std::vector<std::string> names;
-			for (std::size_t i = 0; i < sorted.size() && i < a_count; ++i)
-				names.push_back(sorted[i].first);
-			return names;
-		}
-
-		GpuTables BuildGpuTables(const GpuTimes& a_times)
-		{
-			GpuTables tables;
-			std::unordered_map<std::string, double> passTotals, subTotals;
-			for (const auto& epoch : a_times.epochs)
-				if (epoch.segment == Segment::MainOpaque)
-					for (const auto& pass : epoch.passes) {
-						if (pass.kind == PassKind::Pass)
-							passTotals[pass.name] += pass.exclusiveMs;
-						else if (pass.kind == PassKind::Sub)
-							subTotals[pass.name] += pass.inclusiveMs;
-					}
-			tables.topPasses = Largest(passTotals, kTopPasses);
-			tables.subRanges = Largest(subTotals, kTopSubRanges);
-			for (const auto& epoch : a_times.epochs) {
-				auto& frame = tables.byFrame[epoch.renderFrame];
-				frame.allSpans += epoch.spanMs;
-				for (std::size_t i = 0; i < kSegmentCount; ++i)
-					if (kSegments[i].first == epoch.segment)
-						frame.spans[i] += epoch.spanMs;
-				if (epoch.segment != Segment::MainOpaque)
-					continue;
-				for (const auto& pass : epoch.passes) {
-					if (pass.kind == PassKind::Pass) {
-						frame.mainOpaqueBusy += pass.exclusiveMs;
-						for (std::size_t i = 0; i < tables.topPasses.size(); ++i)
-							if (tables.topPasses[i] == pass.name)
-								frame.topPasses[i] += pass.exclusiveMs;
-					} else if (pass.kind == PassKind::Sub) {
-						for (std::size_t i = 0; i < tables.subRanges.size(); ++i)
-							if (tables.subRanges[i] == pass.name)
-								frame.subRanges[i] += pass.inclusiveMs;
-					}
-				}
-			}
-			return tables;
-		}
-
-		/** @brief The GPU's columns are the epochs submitted under the row's render frame, empty where none was timed. */
-		std::string FramesCsv(const Capture::FrameTable& a_table, const GpuTimes& a_times)
-		{
-			const auto gpu = BuildGpuTables(a_times);
-			std::string names = ",gpu_all_epochs_ms";
-			for (const auto& [segment, name] : kSegments)
-				names += fmt::format(",gpu_{}_ms", name);
-			names += ",gpu_main_opaque_busy_ms";
-			for (const auto& name : gpu.topPasses)
-				names += ",gpu_mo_" + ColumnName(name) + "_ms";
-			for (const auto& name : gpu.subRanges)
-				names += ",gpu_mo_sub_" + ColumnName(name) + "_ms";
-			const auto renderFrame = a_table.Column("render_frame").value();
-			return a_table.Csv(names, [&](std::string& a_out, std::size_t a_row) {
-				auto inserter = std::back_inserter(a_out);
-				const auto frame = static_cast<std::uint64_t>(a_table.Value(a_row, renderFrame));
-				const auto found = gpu.byFrame.find(frame);
-				if (found == gpu.byFrame.end()) {
-					a_out.append(2 + kSegmentCount + gpu.topPasses.size() + gpu.subRanges.size(), ',');
-					return;
-				}
-				const auto& g = found->second;
-				fmt::format_to(inserter, ",{:.4f}", g.allSpans);
-				for (const double span : g.spans)
-					fmt::format_to(inserter, ",{:.4f}", span);
-				fmt::format_to(inserter, ",{:.4f}", g.mainOpaqueBusy);
-				for (std::size_t i = 0; i < gpu.topPasses.size(); ++i)
-					fmt::format_to(inserter, ",{:.4f}", g.topPasses[i]);
-				for (std::size_t i = 0; i < gpu.subRanges.size(); ++i)
-					fmt::format_to(inserter, ",{:.4f}", g.subRanges[i]);
-			});
 		}
 
 		/** @brief A row for each timed range. Those under a microsecond, passes with nothing to do, are left out. */
@@ -374,112 +257,6 @@ namespace Diagnostics::Sections
 						fmt::format_to(inserter, "{},{},{},{},{},{:.4f},{:.4f},{:.4f}\n", epoch.renderFrame, segment, ordinal, KindName(pass.kind),
 							Util::CsvField(pass.name), pass.inclusiveMs, pass.kind == PassKind::Pass ? pass.exclusiveMs : pass.inclusiveMs, pass.beginMs);
 			}
-			return out;
-		}
-
-		/** @brief Sorts a_values. */
-		double Percentile(std::vector<double>& a_values, std::size_t a_percent)
-		{
-			if (a_values.empty())
-				return 0.0;
-			std::ranges::sort(a_values);
-			return a_values[(std::min)(a_values.size() - 1, a_values.size() * a_percent / 100)];
-		}
-
-		std::string FrameTimeSummary(const Capture::FrameTable& a_table)
-		{
-			const auto rows = a_table.Rows();
-			if (!rows)
-				return "No frame was presented in the window.\n\n";
-			const auto column = [&](std::string_view a_name) {
-				std::vector<double> values(rows);
-				for (std::size_t row = 0; row < rows; ++row)
-					values[row] = a_table.Value(row, a_table.Column(a_name).value());
-				return values;
-			};
-			const auto sum = [&](std::string_view a_name) {
-				const auto values = column(a_name);
-				return std::accumulate(values.begin(), values.end(), 0.0);
-			};
-			auto presents = column("present_ms");
-			const double present = sum("present_ms"), n = double(rows);
-			std::string out = fmt::format(
-				"Frame time over {} frames: mean {:.3f} ms ({:.1f} fps), p50 {:.3f}, p95 {:.3f} ms.\n"
-				"The render thread waited {:.3f} ms per frame for the GPU or the display; near zero means the CPU set the frame rate.\n"
-				"CPU time per frame: main thread {:.3f} ms, render thread {:.3f} ms, submission thread {:.3f} ms (zero without one; in lockstep the main\n"
-				"thread is the render thread, and both then show the same time).\n",
-				rows, present / n, present > 0.0 ? 1000.0 * n / present : 0.0, Percentile(presents, 50), Percentile(presents, 95), sum("render_wait_ms") / n,
-				sum("main_thread_cpu_ms") / n, sum("render_thread_cpu_ms") / n, sum("submit_thread_cpu_ms") / n);
-			const double clocked = double(std::ranges::count_if(column("gpu_clock_mhz"), [](double a_value) { return a_value > 0.0; }));
-			if (clocked == 0.0)
-				return out + "GPU: the driver reports no clocks.\n\n";
-			const double power = sum("gpu_power_percent");
-			return out + fmt::format("GPU: {:.0f} MHz, memory {:.0f} MHz, power {}, {:.0f} C.\n\n", sum("gpu_clock_mhz") / clocked, sum("gpu_memory_clock_mhz") / clocked,
-							 power > 0.0 ? fmt::format("{:.1f}% of its limit", power / clocked) : std::string("not reported"), sum("gpu_temperature_c") / clocked);
-		}
-
-		std::string GpuSummary(const GpuTimes& a_times, std::uint64_t a_start, std::uint64_t a_end)
-		{
-			const std::uint64_t frames = a_end >= a_start ? a_end - a_start + 1 : 1;
-			std::string out = fmt::format(
-				"Capture GPU summary: render frames {} to {} ({} frames), {} timed epochs{}.\n"
-				"Times are ms from the render graph's timestamps. Per frame: the total over the window divided by its {} frames. A span runs from an\n"
-				"epoch's first pass's begin to its last pass's end on the graphics queue; exclusive time starts at the previous pass's end, so\n"
-				"overlapping passes are not counted twice. Sub-ranges are parts of a pass (inside its time); barriers are batches around passes.\n"
-				"The timestamps cost GPU time themselves, most of it between passes: each command list resets and copies its own, and on cards other\n"
-				"than AMD's each range waits for its work. Compare modes by frame times from outside the capture.\n",
-				a_start, a_end, frames, a_times.epochs.size(),
-				a_times.epochsDropped ? fmt::format(" ({} more dropped past the capture's capacity)", a_times.epochsDropped) : std::string(), frames);
-			struct PassTotal
-			{
-				double inclusive = 0.0, exclusive = 0.0;
-				std::uint64_t count = 0;
-			};
-			struct SegmentTotal
-			{
-				std::uint64_t epochs = 0;
-				double span = 0.0;
-				std::unordered_map<std::uint64_t, double> frameSpans;
-				std::map<std::pair<PassKind, std::string>, PassTotal> passes;
-			};
-			std::map<Segment, SegmentTotal> segments;
-			for (const auto& epoch : a_times.epochs) {
-				auto& segment = segments[epoch.segment];
-				++segment.epochs;
-				segment.span += epoch.spanMs;
-				segment.frameSpans[epoch.renderFrame] += epoch.spanMs;
-				for (const auto& pass : epoch.passes) {
-					auto& total = segment.passes[{ pass.kind, pass.name }];
-					total.inclusive += pass.inclusiveMs;
-					total.exclusive += pass.kind == PassKind::Pass ? pass.exclusiveMs : pass.inclusiveMs;
-					++total.count;
-				}
-			}
-			std::vector<std::pair<Segment, const SegmentTotal*>> order;
-			for (const auto& [segment, total] : segments)
-				order.emplace_back(segment, &total);
-			std::ranges::sort(order, [](const auto& a, const auto& b) { return a.second->span > b.second->span; });
-			const double perFrame = 1.0 / double(frames);
-			for (const auto& [segment, total] : order) {
-				auto spans = total->frameSpans | std::views::values | std::ranges::to<std::vector>();
-				out += fmt::format("\n{}: {:.3f} ms span per frame, {:.2f} epochs per frame; in the {} frames it ran: p50 {:.3f}, p95 {:.3f}, max {:.3f} ms\n",
-					RenderGraphRuntime::SegmentName(segment), total->span * perFrame, double(total->epochs) * perFrame, spans.size(), Percentile(spans, 50),
-					Percentile(spans, 95), Percentile(spans, 100));
-				std::vector<std::pair<std::pair<PassKind, std::string>, PassTotal>> passes(total->passes.begin(), total->passes.end());
-				std::ranges::sort(passes, [](const auto& a, const auto& b) { return a.second.exclusive > b.second.exclusive; });
-				double busy = 0.0;
-				for (const auto& [key, pass] : passes)
-					if (key.first == PassKind::Pass)
-						busy += pass.exclusive;
-				out += fmt::format("  in passes (exclusive): {:.3f} ms per frame\n", busy * perFrame);
-				for (const auto& [key, pass] : passes) {
-					if (pass.exclusive * perFrame < 0.001)
-						continue;
-					out += fmt::format("  {:<11} {:8.3f} excl {:8.3f} incl  {}\n", KindName(key.first), pass.exclusive * perFrame, pass.inclusive * perFrame, key.second);
-				}
-			}
-			if (segments.empty())
-				out += "\nNo timed epoch completed in the window.\n";
 			return out;
 		}
 
@@ -509,20 +286,17 @@ namespace Diagnostics::Sections
 			}
 			void Write(Capture::Writer& a_writer) override
 			{
-				const auto start = a_writer.Start().renderFrame, end = a_writer.End().renderFrame;
 				a_writer.Manifest("frames", table.Rows());
 				a_writer.Manifest("framesDropped", table.Dropped());
 				for (const auto& [column, rows] : table.Failed())
 					a_writer.Note("frames.csv/" + column, fmt::format("failed in {} frames: its columns are empty there", rows));
 				a_writer.Manifest("gpuEpochs", g_times.epochs.size());
 				a_writer.Manifest("gpuEpochsDropped", g_times.epochsDropped);
-				a_writer.Text("frames.csv", FramesCsv(table, g_times));
+				a_writer.Text("frames.csv", table.Csv());
 				if (g_times.timed)
 					a_writer.Text("gpu-passes.csv", GpuPassesCsv(g_times));
 				else
 					a_writer.Note("gpu-passes.csv", "skipped: no GPU timings in this capture");
-				a_writer.Text("gpu-summary.txt",
-					FrameTimeSummary(table) + (g_times.timed ? GpuSummary(g_times, start, end) : std::string("No GPU timings in this capture.\n")));
 				g_times = {};
 			}
 
