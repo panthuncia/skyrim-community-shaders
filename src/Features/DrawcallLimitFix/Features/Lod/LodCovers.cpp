@@ -161,7 +161,7 @@ namespace DCLF::Features::Lod::Covers
 			update(a_node);
 			segmentUpdates.fetch_add(1, std::memory_order_relaxed);
 			// The segment writes themselves wake nothing.
-			Extensions::WakeChannel(coverChannel);
+			Extensions::WakeComponents();
 		}
 
 		/** @brief Whether the reference is one that object LOD stands for: the flag is on it or on its base, or its base is a tree. */

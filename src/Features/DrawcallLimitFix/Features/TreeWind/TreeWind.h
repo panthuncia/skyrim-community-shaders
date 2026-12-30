@@ -67,9 +67,6 @@ namespace DCLF::Features::TreeWind
 	inline constexpr std::uint32_t kShadingBlockWord = 16;
 	inline constexpr std::uint32_t kBlockTreeParams = 0;
 	inline constexpr std::uint32_t kBlockWindTimers = 4;
-	inline constexpr std::uint32_t kBlockWords = 6;
-	inline constexpr std::uint32_t kTreeParamsVariable = 4;
-	inline constexpr std::uint32_t kWindTimersVariable = 5;
 
 	inline constexpr std::uint32_t kWindRegister = kTextureRegisters - 4;
 

@@ -1,6 +1,6 @@
 // The view epochs on the render thread. Their passes are in ViewEpochRecord.cpp, and their captures belong to the view features.
 
-#include "SceneRenderer/Extensions/LightVolumes.h"
+#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/Gpu/NamedRefs.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
@@ -48,8 +48,7 @@ namespace SceneRenderer
 			// Without Deferred, since view sets draw forward. The set's rule decides whether and with what it draws the slot.
 			const auto& entry = Extensions::ViewEntryOf(a_kind);
 			Api::ViewSetPipeline pipeline{ pipelineKey.vertexDescriptor, pipelineKey.pixelDescriptor & ~kLightingPixelDeferred };
-			if (entry.pipelines &&
-				!entry.pipelines({ pipelineKey.vertexDescriptor, pipelineKey.pixelDescriptor, pipelineKey.rasterFlags, pipelineKey.passDescriptor }, pipeline))
+			if (entry.pipelines && !entry.pipelines(pipelineKey, pipeline))
 				return false;
 			a_key = ForwardPipelineKey{ pipeline.vertexDescriptor, pipeline.pixelDescriptor, entry.keys.keyFlags | raster, pipelineKey.runtimeVertex,
 				pipelineKey.runtimePixel };
@@ -150,7 +149,7 @@ namespace SceneRenderer
 				const auto& in = a_in.faces[d];
 				if (!in.pipeline.valid())
 					continue;
-				const auto& faces = Extensions::DrawFamilies()[d].contribution.faces;
+				const auto& faces = Extensions::DrawFamilies()[d].faces;
 				frame->faces[d].pipeline = in.pipeline;
 				frame->faces[d].signature = in.signature;
 				frame->faces[d].groups = static_cast<std::uint32_t>((std::uint64_t(in.units) * faces.unitWords + faces.cullGroup - 1) / faces.cullGroup);
@@ -183,9 +182,10 @@ namespace SceneRenderer
 				fromLatch.copies.push_back({ a_resources.blocks.get(), face, kViewBlockBytes, std::uint64_t(f) * kViewBlockBytes });
 				for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d)
 					if (frame->faces[d].pipeline.valid() && a_resources.faceRows[d][f] && a_resources.faceLists[d][f]) {
-						const auto& entry = Extensions::DrawFamilies()[d];
-						fromLatch.copies.push_back({ a_resources.faceRows[d][f].get(), face + entry.faceLayout.rowInFace, entry.contribution.faces.rowBytes, 0 });
-						fromLatch.copies.push_back({ a_resources.faceLists[d][f]->Key(), face + entry.faceLayout.headerInFace, entry.contribution.faces.headerBytes, 0 });
+						const auto& faces = Extensions::DrawFamilies()[d].faces;
+						const auto& place = Extensions::DrawFamilyFacePlace(d);
+						fromLatch.copies.push_back({ a_resources.faceRows[d][f].get(), face + place.rowInFace, faces.rowBytes, 0 });
+						fromLatch.copies.push_back({ a_resources.faceLists[d][f]->Key(), face + place.headerInFace, faces.headerBytes, 0 });
 					}
 			}
 			if (!a_in.frameCopies.empty()) {
@@ -226,8 +226,7 @@ namespace SceneRenderer
 		const auto& label = TraitsOf(a_shape.kind).labels.latches;
 		// The frame's shadow maps are drawn before the main depth, so these are the volumes the colour commit samples later.
 		viewShadowVolumes.clear();
-		Api::LightVolumeSink sink(viewShadowVolumes);
-		Extensions::SampleLightVolumes(sink);
+		Api::SampleLightVolumes(viewShadowVolumes);
 		if (viewShadowVolumes.size() > layout.shadowVolumes) {
 			if (hostedCommit.host != kNoEpoch)
 				++revisions.latchClamped[hostedCommit.host];
@@ -306,17 +305,18 @@ namespace SceneRenderer
 			for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
 				if (!a_shape.faces[d].pipeline.valid())
 					continue;
-				const auto& entry = Extensions::DrawFamilies()[d];
+				const auto& faces = Extensions::DrawFamilies()[d].faces;
+				const auto& place = Extensions::DrawFamilyFacePlace(d);
 				auto& written = state.faces[d];
 				// Without rows the face reads zeros. A copy's region keeps what its last run wrote, which names another frame's rows.
-				written.faceRow.assign(entry.contribution.faces.rowBytes, std::byte{});
-				written.faceHeader.assign(entry.contribution.faces.headerBytes, std::byte{});
+				written.faceRow.assign(faces.rowBytes, std::byte{});
+				written.faceHeader.assign(faces.headerBytes, std::byte{});
 				if (a_rows && own && !(*a_rows)[d].empty()) {
 					Api::DrawFamilyFaceWrite write{ (*a_rows)[d], RefOf(Adopted().Of(own->faceLists[d][f])), face.drawn, written.faceRow, written.faceHeader };
-					entry.contribution.faces.face(write);
+					faces.face(write);
 				}
-				LatchWrite(latchBlock, labels.trees, latchRun, layout.FaceOffset(f) + entry.faceLayout.rowInFace, written.faceRow);
-				LatchWrite(latchBlock, labels.trees, latchRun, layout.FaceOffset(f) + entry.faceLayout.headerInFace, written.faceHeader);
+				LatchWrite(latchBlock, labels.trees, latchRun, layout.FaceOffset(f) + place.rowInFace, written.faceRow);
+				LatchWrite(latchBlock, labels.trees, latchRun, layout.FaceOffset(f) + place.headerInFace, written.faceHeader);
 			}
 			drawn += face.drawn ? 1u : 0u;
 		}

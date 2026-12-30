@@ -1583,6 +1583,21 @@ namespace DCLF
 		}
 	}
 
+	void PortalViews::JudgeRoots(const RootPrograms& a_roots)
+	{
+		const std::size_t count = a_roots.Count();
+		thread_local std::vector<const void*> nodes;
+		thread_local std::vector<std::uint32_t> programs;
+		nodes.resize(count);
+		programs.resize(count);
+		for (std::size_t i = 0; i < count; ++i)
+			nodes[i] = a_roots.Root(i);
+		ProgramsOf(nodes, programs);
+		for (std::size_t i = 0; i < count; ++i)
+			a_roots.programs[a_roots.asked[i]] = programs[i];
+		DumpJudgedRoots(a_roots);
+	}
+
 	std::uint32_t PortalViews::ProgramOfRoom(const void* a_room) const
 	{
 		const auto* context = FrameContext();

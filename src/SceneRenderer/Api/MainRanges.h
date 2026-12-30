@@ -55,17 +55,11 @@ namespace SceneRenderer::Api
 		std::uint64_t propertyFlags = 0;
 	};
 
-	/**
-	 * @brief Draws Appended0's near objects a second time in the depth segment, into the feature's own depth target. One registration.
-	 *
-	 * - nearTest: render thread, per depth commit. Writes eye xyz and distance w. False means no test this frame.
-	 * - graph: render thread. The target, with the main depth's description. Empty when the feature is not loaded.
-	 */
-	struct NearTwinContribution
-	{
-		std::string_view name;
-		std::string_view resource;
-		bool (*nearTest)(float (&a_eyeDistance)[4]) = nullptr;
-		FrameAnchors::Texture (*graph)() = nullptr;
-	};
+	// The near twin draws Appended0's near objects a second time in the depth segment, into the feature's own depth target.
+	// Integrations/TerrainBlending defines both.
+
+	/** @brief Render thread, per depth commit. Writes eye xyz and distance w. False means no test this frame. */
+	bool NearTwinTest(float (&a_eyeDistance)[4]);
+	/** @brief Render thread. The target, with the main depth's description. Empty when the feature is not loaded. */
+	FrameAnchors::Texture NearTwinDepth();
 }

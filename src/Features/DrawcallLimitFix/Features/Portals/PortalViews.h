@@ -26,16 +26,20 @@ namespace RE
 	class NiNode;
 }
 
-namespace SceneRenderer
-{
-	namespace Api
-	{
-		class RootProgramsJudge;
-	}
-}
-
 namespace DCLF
 {
+	/** @brief The fade roots a depth commit asks the programs of. */
+	struct RootPrograms
+	{
+		std::size_t Count() const { return asked.size(); }
+		const void* Root(std::size_t a_index) const { return nodes[roots[asked[a_index]]]; }
+
+		std::span<const void* const> nodes;    // by root slot
+		std::span<const std::uint32_t> roots;  // in Core's order
+		std::span<const std::uint32_t> asked;  // per question, its place in roots
+		std::span<std::uint32_t> programs;     // per place in roots, the answers
+	};
+
 	/**
 	 * @brief The engine's portal and occluder walk for the main camera (AE 13408, Traverse AE 106378), with DCLF's own copy of the shape scratch.
 	 * One compound-frustum program per visible room, one for unbound space, and one per portal shared node after the rooms' (BuildShared).
@@ -123,6 +127,8 @@ namespace DCLF
 		 * FrameContext's. The chains come from one version of the scene family's records.
 		 */
 		void ProgramsOf(std::span<const void* const> a_nodes, std::span<std::uint32_t> a_out) const;
+		/** @brief ProgramsOf for the asked roots, in one batch. Render thread. */
+		void JudgeRoots(const RootPrograms& a_roots);
 		/** @brief 1 + the room's index in FrameContext's graph, else kPortalNoProgram. */
 		std::uint32_t ProgramOfRoom(const void* a_room) const;
 		/** @brief Changes whenever ProgramsOf's or Portals::ChainOf's answers may have. Read it before them, so that they are never older than it. */
@@ -131,7 +137,7 @@ namespace DCLF
 		 * @brief After a dump, the first full judge writes a sample of the roots: their chains, programs, and how the engine's culls would reach
 		 * them (Diagnostics/PortalDump.cpp). The judge's thread.
 		 */
-		void DumpJudgedRoots(const Api::RootProgramsJudge& a_roots);
+		void DumpJudgedRoots(const RootPrograms& a_roots);
 
 		/** @brief What Main::IsRoomVisible (AE 36618) answers from for the main view. Immutable once published. */
 		struct VisibleSet

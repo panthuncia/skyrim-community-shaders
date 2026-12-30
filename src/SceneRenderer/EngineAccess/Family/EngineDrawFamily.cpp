@@ -274,10 +274,6 @@ namespace SceneRenderer::Family
 			if (std::ranges::find(a_registers, texture.textureRegister) != a_registers.end())
 				for (const auto id : texture.graphResources)
 					add(id);
-		for (const auto& buffers : Extensions::RegisteredFrameGraphBuffers())
-			for (std::uint32_t i = 0; i < buffers.count; ++i)
-				if (std::ranges::find(a_registers, buffers.firstRegister + i) != a_registers.end())
-					add(buffers.resources[i]);
 		return ids;
 	}
 
@@ -364,27 +360,25 @@ namespace SceneRenderer::Family
 		AddAlias(EngineTargetId(a_target), display.Id());
 	}
 
-	Extensions::DeclaredReads PublishedInputs::Declare(org::RenderPassBuilder& a_builder)
+	void PublishedInputs::Declare(org::RenderPassBuilder& a_builder)
 	{
-		Extensions::DeclaredReads reads;
 		const auto known = declared.Load();
 		std::vector<std::string_view> added;
 		for (const auto& id : ids) {
 			// A feature that is not loaded publishes none, and declaring an id no graph registers fails the build.
 			if (!PublishedResources::IsRegistered(id))
 				continue;
-			Extensions::DeclarePublishedRead(a_builder, id, reads);
+			Extensions::DeclarePublishedRead(a_builder, id);
 			if (!known || !known->contains(id))
 				added.push_back(id);
 		}
 		if (added.empty())
-			return reads;
+			return;
 		auto next = known ? std::make_shared<PublishedIds>(*known) : std::make_shared<PublishedIds>();
 		for (const auto id : added)
 			next->emplace(id);
 		declared.Publish(std::move(next));
 		declaredSerial.fetch_add(1, std::memory_order_release);
-		return reads;
 	}
 
 	InputResult PublishedInputs::Resolve(std::string_view a_id, std::uint32_t& a_index) const
@@ -462,18 +456,6 @@ namespace SceneRenderer::Family
 			if (a_view)
 				*a_view = view;
 			return ResolveHeaderView(view, a_kind, a_tag, a_out, a_owners, a_failure);
-		}
-		const auto registered = Extensions::RegisteredFrameGraphBuffers();
-		for (std::size_t b = 0; b < registered.size(); ++b) {
-			const auto& buffers = registered[b];
-			if (a_register < buffers.firstRegister || a_register - buffers.firstRegister >= buffers.count)
-				continue;
-			// Null while the producer is off the graph, as in the colour commits.
-			std::array<std::uint32_t, Extensions::kFrameGraphBufferRegisters> indices;
-			if (!Extensions::FrameGraphBufferIndices(b, indices))
-				return ResolveHeaderView(nullptr, a_kind, a_tag, a_out, a_owners, a_failure);
-			a_out.publishedId = buffers.resources[a_register - buffers.firstRegister];
-			return true;
 		}
 		Extensions::UnprovidedFrameRegister("a header", a_register);
 	}

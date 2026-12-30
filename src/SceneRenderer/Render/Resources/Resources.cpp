@@ -13,7 +13,8 @@
 #include "SceneRenderer/Extensions/LatePoses.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
-#include "SceneRenderer/Extensions/VertexStreams.h"
+#include "SceneRenderer/Api/LatePoses.h"
+#include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Render/Readback/CountReadback.h"
@@ -297,14 +298,11 @@ namespace SceneRenderer::Draws
 			a_state.shadowMask = FrameAnchors::ShareImage(REX::W32::AsReal(mask.texture), info.image, maskDesc, "DCLF shadow mask");
 		}
 
-		/** @brief The main HZB. Without its producer, culling stays frustum-only with no phase 2 passes. */
-		void SetUpHzb(Resources& a_state, rhi::Device a_device)
+		/** @brief The main HZB. */
+		void SetUpHzb(Resources& a_state)
 		{
-			a_state.hzbState = Extensions::SetUpDepthPyramid(a_device, a_state.width, a_state.height);
-			const auto* producer = Extensions::DepthPyramidOf();
-			if (!producer)
-				return;
-			a_state.hzbPyramid = MakeDepthPyramid(producer->resource, org::services::PlanHzbLayout(a_state.width, a_state.height));
+			a_state.hzbState = Api::SetUpDepthPyramid();
+			a_state.hzbPyramid = MakeDepthPyramid(Extensions::kDepthPyramid, org::services::PlanHzbLayout(a_state.width, a_state.height));
 			if (!a_state.hzbPyramid)
 				return;
 			const auto& layout = a_state.hzbPyramid->layout;
@@ -351,13 +349,7 @@ namespace SceneRenderer
 		D3D11_TEXTURE2D_DESC target{};
 		a_capture.targets[0]->GetDesc(&target);
 		const auto& targets = DrawPipelines::Get().Targets();
-		std::uint32_t graphBuffers = 0;
-		for (std::size_t b = 0; b < Extensions::RegisteredFrameGraphBuffers().size(); ++b) {
-			std::array<std::uint32_t, Extensions::kFrameGraphBufferRegisters> indices;
-			if (Extensions::FrameGraphBufferIndices(b, indices))
-				graphBuffers |= 1u << b;
-		}
-		const bool sameShape = resources && targets == formats && resources->graphBuffers == graphBuffers;
+		const bool sameShape = resources && targets == formats;
 		if (sameShape && target.Width == width && target.Height == height)
 			return true;
 		// Resources for the new display size are on their way (FollowDisplaySize). The frame runs these until it adopts a scene made for them.
@@ -372,8 +364,6 @@ namespace SceneRenderer
 				what += "the target formats, ";
 			if (target.Width != width || target.Height != height)
 				what += fmt::format("the size {}x{} -> {}x{}, ", width, height, target.Width, target.Height);
-			if (resources->graphBuffers != graphBuffers)
-				what += fmt::format("the frame graph buffers with indices {:#x} -> {:#x}, ", resources->graphBuffers, graphBuffers);
 			IndirectDraws::NoteInputChanged(fmt::format("the main-pass graph resources would be made again after DCLF drew; changed: {}", what.substr(0, what.size() - 2)));
 			return false;
 		}
@@ -397,9 +387,8 @@ namespace SceneRenderer
 		ImportShadowMask(*state);
 		state->shadow = shadowEngine->shadow;
 
-		SetUpHzb(*state, device);
+		SetUpHzb(*state);
 
-		state->graphBuffers = graphBuffers;
 		state->frameBuffers = FrameBuffersOf();
 		for (auto& frameBuffer : state->frameBuffers) {
 			frameBuffer.copy = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Persistent, frameBuffer.elements, frameBuffer.stride, false);
@@ -453,13 +442,12 @@ namespace SceneRenderer
 			job->width = display.width;
 			job->height = display.height;
 			sizing = job;
-			const auto device = host->Device();
-			auto task = [job, device] {
+			auto task = [job] {
 				auto next = std::make_shared<Resources>();
 				next->width = job->width;
 				next->height = job->height;
-				SetUpHzb(*next, device);
-				job->failed = Extensions::DepthPyramidOf() && !next->hzbPyramid;
+				SetUpHzb(*next);
+				job->failed = !next->hzbPyramid;
 				job->made = std::move(next);
 				job->done.store(true, std::memory_order_release);
 			};
@@ -568,9 +556,8 @@ namespace SceneRenderer
 		if (!a_state.nativeDepth)
 			return NotReady(11, "the main-pass depth could not be imported");
 		// Terrain Blending's terrain depth, declared so its clear and the blend are ordered with these draws.
-		if (const auto& nearTwin = Extensions::NearTwin(); nearTwin.graph)
-			if (auto owned = nearTwin.graph())
-				a_state.terrainDepth = std::move(owned);
+		if (auto owned = Api::NearTwinDepth())
+			a_state.terrainDepth = std::move(owned);
 		return true;
 	}
 
@@ -667,7 +654,7 @@ namespace SceneRenderer
 		buffers->foliage = MakeFoliageBuffers(objects);
 		// The vertex stream comes first, since the sealed set owns its address and capacity.
 		buffers->sceneResources = Extensions::SetUpSceneResources(a_device);
-		buffers->vertexStream = Extensions::SelectVertexStream(buffers->sceneResources);
+		buffers->vertexStream = Api::VertexStreamOf(*buffers);
 		// The visibility readback reads the root states' rows.
 		if (Extensions::CullBindingBuffer(Api::CullBindingSlot::RootRows, *buffers)) {
 			const std::uint32_t roots = kInitialVisibilityRoots;
@@ -699,7 +686,7 @@ namespace SceneRenderer
 			fv[std::size_t(FrameValueBuffer::Placements)] = make(objects, sizeof(BindlessPlacement), "cs.dclf.frame-values.placements");
 			fv[std::size_t(FrameValueBuffer::Palettes)] = make(paletteRows, sizeof(FrameValues::PaletteRow), "cs.dclf.frame-values.palettes");
 			fv[std::size_t(FrameValueBuffer::Shading)] = make(objects, sizeof(BindlessShading), "cs.dclf.frame-values.shading");
-			if (!Extensions::LatePoses().empty()) {
+			if (Api::UsesLatePoses()) {
 				fv[std::size_t(FrameValueBuffer::PlacementsLate)] = make(objects, sizeof(BindlessPlacement), "cs.dclf.frame-values.placements.late");
 				fv[std::size_t(FrameValueBuffer::PalettesLate)] = make(paletteRows, sizeof(FrameValues::PaletteRow), "cs.dclf.frame-values.palettes.late");
 			}
@@ -858,18 +845,18 @@ namespace SceneRenderer
 			if (!Extensions::DrawFamilyHasFaces(family))
 				continue;
 			const auto& entry = Extensions::DrawFamilyOf(family);
-			const auto& faces = entry.contribution.faces;
+			const auto& faces = entry.faces;
 			const std::uint32_t headerWords = faces.headerBytes / 4;
 			for (std::uint32_t f = 0; f < traits.faces; ++f) {
-				state->faceRows[d][f] = CreateWords(faces.rowBytes / 4, false, name(fmt::format("{}{}", entry.rowName, f)).c_str());
+				state->faceRows[d][f] = CreateWords(faces.rowBytes / 4, false, name(fmt::format("{}{}", faces.rowName, f)).c_str());
 				state->faceRowsRef[d][f] = RenderGraph::DeclaredRefOf(device, *state->faceRows[d][f]);
 				if (!state->faceRowsRef[d][f])
-					return fail(fmt::format("{} rows have no buffer view ref", entry.label).c_str());
+					return fail(fmt::format("{} rows have no buffer view ref", entry.program.label).c_str());
 				if (faces.lists && FamilySetUp(*scene, family)) {
 					Api::DrawFamilyLists lists{ *scene };
 					faces.lists(lists);
 					const std::uint32_t words = headerWords + lists.current * faces.unitWords;
-					state->faceLists[d][f] = MakeVersioned(CreateWords(words, true, name(fmt::format("{}{}", entry.listName, f)).c_str()),
+					state->faceLists[d][f] = MakeVersioned(CreateWords(words, true, name(fmt::format("{}{}", faces.listName, f)).c_str()),
 						{ .extent = { faces.headerBytes, faces.unitWords * 4, 4 } });
 				}
 			}

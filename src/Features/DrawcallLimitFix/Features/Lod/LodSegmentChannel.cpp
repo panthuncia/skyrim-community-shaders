@@ -70,8 +70,6 @@ namespace DCLF::Features::Lod
 	void RegisterSegmentChannel(Api::InstallContext& a_context)
 	{
 		segmentChannel = a_context.RegisterEngineChannel({ .name = "object LOD segments",
-			.kind = Api::ChannelKind::Keys,
-			.apply = Api::ChannelApply::AfterSwitches,
 			.namesKeys = true,
 			.drain = &DrainSegmentEvents });
 		const auto component = a_context.RegisterCoordinatorComponent({ .name = "object LOD segments",

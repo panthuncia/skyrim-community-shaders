@@ -130,17 +130,17 @@ namespace SceneRenderer
 			buffers.Require(a_build, s.framePools[i], std::max<std::uint64_t>(pools[i].require(requirements), 1));
 		}
 		if (s.visibilityRootReported)
-			buffers.Require(a_build, s.visibilityRootReported, Extensions::TableFamilyRows(a_tables.families, Extensions::RootStatesFamily()));
+			buffers.Require(a_build, s.visibilityRootReported, Extensions::TableFamilyRows(a_tables.families, Api::RootStatesFamily()));
 		// The most a frame wanted, since dropped roots append again.
 		if (s.visibilityEvents && s.visibilityReadback)
 			buffers.Require(a_build, s.visibilityEvents, s.visibilityReadback->list->Wanted());
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
 			const auto family = static_cast<Api::DrawFamily>(d);
 			const auto& entry = Extensions::DrawFamilyOf(family);
-			if (!entry.contribution.faces.lists || !FamilySetUp(s, family))
+			if (!entry.faces.lists || !FamilySetUp(s, family))
 				continue;
-			Api::DrawFamilyLists lists{ s, Extensions::SceneResourceInputsOf(inputs.resourceInputs, entry.contribution.resources) };
-			entry.contribution.faces.lists(lists);
+			Api::DrawFamilyLists lists{ s, Extensions::SceneResourceInputsOf(inputs.resourceInputs, entry.resources) };
+			entry.faces.lists(lists);
 			UnitGroup faces;
 			for (const auto& view : inputs.views)
 				if (view.resources)

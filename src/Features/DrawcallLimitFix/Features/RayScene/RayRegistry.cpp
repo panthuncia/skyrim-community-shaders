@@ -342,7 +342,7 @@ namespace DCLF::Features::RayScene
 				const std::size_t slots = a_tables.objects.size();
 				const bool every = !changes.Continues(a_tables.changeLog, a_generation) || !geometryChanges.Continues(a_tables.geometryLog, a_generation) || rows.size() > slots;
 				Resize(slots);
-				const auto* roots = a_tables.families.Find(Extensions::RootStatesFamily());
+				const auto* roots = a_tables.families.Find(Api::RootStatesFamily());
 				const auto objectRoots = roots ? std::span<const std::uint32_t>(roots->objectRow) : std::span<const std::uint32_t>();
 				if (every) {
 					for (std::uint32_t slot = 0; slot < slots; ++slot)

@@ -29,15 +29,6 @@ namespace RE
 
 namespace SceneRenderer::Api
 {
-	// block comes zero-filled. Read the fade node from fadeNode, never from property.fadeNode, which can name a freed node.
-	class ShadingDerivation
-	{
-	public:
-		const RE::BSShaderProperty& property;
-		const RE::BSFadeNode* fadeNode;  // the property's while it is alive (Lifetime::FadeNodeOf), or null
-		std::span<float, kShadingBlockWords> block;
-	};
-
 	// What a Lighting join rule reads of an object. Built per join and per derive.
 	class LightingJoinView
 	{
@@ -94,10 +85,6 @@ namespace SceneRenderer::Extensions
 		const auto& techniques = RegisteredTechniques();
 		return a_technique < techniques.size() ? techniques[a_technique].extras : Api::ObjectExtras::None;
 	}
-
-	// The contribution of exactly the class a_rtti, or null.
-	const Api::GeometryRootContribution* GeometryRootOf(const void* a_rtti);
-	bool GeometryRootsRegistered();
 
 	inline constexpr std::uint32_t kGeometryTypeSlots = 16;
 	using GeometryTypeContributions = std::array<Api::GeometryTypeContribution, kGeometryTypeSlots>;
@@ -171,21 +158,6 @@ namespace SceneRenderer::Extensions
 	// The family whose geometry claim takes a_facts, or empty.
 	std::string_view ClaimedBy(const Api::GeometryClaimFacts& a_facts);
 
-	// Runs every shading contribution matching a_flags, a_property's shader flags, in registration order. a_fadeNode is the property's
-	// live fade node (Lifetime::FadeNodeOf), or null.
-	void DeriveShading(const RE::BSShaderProperty& a_property, std::uint64_t a_flags, const RE::BSFadeNode* a_fadeNode,
-		std::span<float, Api::kShadingBlockWords> a_block);
-	// Whether a contribution matches a_flags. Its derive reads the property's fade node.
-	bool DerivesShading(std::uint64_t a_flags);
-	// From the shading contribution that claims the feature block. Empty when none does.
-	struct ShadingBlock
-	{
-		std::uint32_t objectFlags = 0;
-		std::uint32_t blockWords = 0;
-		std::span<const Api::ShadingVariable> variables;
-		std::uint64_t vsMask = 0;
-	};
-	const ShadingBlock& ShadingBlockRule();
 	// Game thread, in the game half. a_out comes zeroed.
 	void CaptureFrameGlobals(std::array<float, kFrameGlobalsFloats>& a_out);
 
@@ -211,19 +183,15 @@ namespace SceneRenderer::Extensions
 		std::uint32_t factsNone = 0;                                                  // each fact's none value in its bits
 		std::array<std::string, SceneCapture::kGeometryExtraSlots> geometryExtras{};  // by GeometryExtraId::index
 		std::uint32_t geometryExtraCount = 0;
-		float (*projectedValue)(const Api::LightingJoinView& a_view) = nullptr;  // null means 0
 		std::array<Api::PropertyBits, kPropertyBitsSlots> propertyBits{};
 		std::uint32_t propertyBitsCount = 0;
 		std::uint16_t propertyBitsTaken = 0;
-		Api::LightingObjectFlag objectFlag{};
 		std::array<Api::FeatureObjectBit, kFeatureObjectBitSlots> featureBits{};
 		std::uint32_t featureBitCount = 0;
 		std::uint32_t featureBitsTaken = 0;
 		std::uint32_t sunCasterExclusions = 0;  // the feature bits that exclude sun casters
 		std::uint32_t emissiveScaleBit = 0;     // the feature bit with an emissiveScale, or 0
 		decltype(Api::FeatureObjectBit::emissiveScale) emissiveScale = nullptr;
-		Api::LightingKeyBits keyBits{};
-		Api::LightingPassRules passRules{};
 	};
 	const LightingJoinRules& RegisteredLightingJoinRules();
 
@@ -235,16 +203,9 @@ namespace SceneRenderer::Extensions
 		const auto& rules = RegisteredLightingJoinRules();
 		return { rules.geometryExtras.data(), rules.geometryExtraCount };
 	}
-	// For a_view's ProjectedUV colour row. 0 without a registration.
-	inline float ProjectedValueOf(const Api::LightingJoinView& a_view)
-	{
-		const auto value = RegisteredLightingJoinRules().projectedValue;
-		return value ? value(a_view) : 0.0f;
-	}
 	// a_material is the property's, held by the caller, or null when there is none to read.
 	std::uint16_t CapturePropertyBits(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material, bool a_port);
 	// Per join.
-	std::uint32_t LightingObjectFlagsOf(const Api::LightingJoinView& a_view);
 	std::uint32_t FeatureObjectBitsOf(const Api::LightingJoinView& a_view, bool a_port);
 	// The record flags paired with a_featureBits (Api::FeatureObjectBit::recordFlag).
 	inline std::uint32_t FeatureRecordFlagsOf(std::uint32_t a_featureBits)
@@ -316,27 +277,15 @@ namespace SceneRenderer::Extensions
 	SunCasterRules& SunCasters();
 	// The feature bits a sun view can drop its casters by. Any thread.
 	inline std::uint32_t SunCasterExclusionBits() { return RegisteredLightingJoinRules().sunCasterExclusions; }
-	inline std::uint32_t LightingRecordFlagsOf(std::uint32_t a_objectFlags)
-	{
-		const auto& flag = RegisteredLightingJoinRules().objectFlag;
-		return (a_objectFlags & flag.objectFlag) ? flag.recordFlag : 0u;
-	}
-	// Per join. The Lighting key's spare bits for a_view, or 0 without a claimant.
-	std::uint32_t LightingKeyBitsOf(const Api::LightingJoinView& a_view);
-	// Per new pipeline key. The extraFeatureDescriptor for a_keyBits, or 0 without a claimant.
-	std::uint32_t LightingKeyPermutation(std::uint32_t a_keyBits);
-	inline const Api::LightingPassRules& LightingPassRule() { return RegisteredLightingJoinRules().passRules; }
 	// The pixel split bits PixelDescriptorFromPass clears.
-	inline std::uint32_t LightingPixelDropped() { return kLightingPixelSplitBits & ~LightingPassRule().pixelKeep; }
+	inline std::uint32_t LightingPixelDropped() { return kLightingPixelSplitBits & ~Api::LightingPassRule().pixelKeep; }
 	inline std::uint32_t LightingRawTechnique(std::uint32_t a_raw)
 	{
-		const auto& rule = LightingPassRule();
+		const auto& rule = Api::LightingPassRule();
 		if (a_raw & rule.rawWhen) {
 			a_raw |= rule.rawSet;
 			a_raw ^= rule.rawFlip;
 		}
 		return a_raw;
 	}
-	// Per derive.
-	std::uint32_t DeriveLightingPass(std::uint32_t a_pass, const Api::LightingJoinView& a_view);
 }

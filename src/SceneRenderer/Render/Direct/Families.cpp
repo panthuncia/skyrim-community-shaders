@@ -30,7 +30,7 @@ namespace SceneRenderer::Direct::detail
 			auto frame = std::make_shared<FamilyFrame>();
 			for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f) {
 				const auto family = static_cast<Api::DrawFamily>(f);
-				const auto resolve = Extensions::DrawFamilies()[f].contribution.main.direct;
+				const auto resolve = Extensions::DrawFamilies()[f].main.direct;
 				if (!resolve || !draws.DrawFamilyOwned(family) || !Draws::FamilySetUp(scene, family))
 					continue;
 				auto pipelines = Draws::FamilyPipelinesOf(scene, family);

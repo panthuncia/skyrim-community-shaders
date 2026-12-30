@@ -7,7 +7,7 @@
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/SunVolume.h"
-#include "SceneRenderer/Extensions/VertexStreams.h"
+#include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Direct/ShadowSite.h"
@@ -214,7 +214,7 @@ namespace SceneRenderer
 				const auto& adopted = a_commit.adopted;
 				auto& uploads = a_commit.uploads;
 				auto& scene = *a_commit.resources.scene;
-				shadowStats.faceUploads += Extensions::UploadVertexStream(adopted, payload.streamRows, scene, uploads);
+				shadowStats.faceUploads += Api::UploadVertexStream(adopted, payload.streamRows, scene, uploads);
 				Extensions::SunCasters().BeginCommit();
 				Extensions::RunCommitHooks({ Api::CommitKind::Shadow, adopted, Scene::FrameView::Get().GetTables(), Scene::FrameView::Get().SceneStep(), scene, uploads, nullptr,
 					a_frameOwners, &a_commit.pending });
@@ -676,7 +676,7 @@ namespace SceneRenderer
 		DCLF_ZONE("CS.DCLF.PrepareShadowCommit");
 		ShadowCommitInputs in;
 		Api::SunEntryPlanesSink entryPlanes(in.sunEntryProcesses);
-		(void)Extensions::SampleSunEntryPlanes(entryPlanes, Scene::FrameView::Get().SceneStep());
+		(void)Api::SampleSunEntryPlanes(entryPlanes, Scene::FrameView::Get().SceneStep());
 		if (auto* csState = globals::state) {
 			const auto* shared = reinterpret_cast<const std::byte*>(&csState->lastSharedData);
 			in.sharedData.assign(shared, shared + sizeof(State::SharedDataCB));

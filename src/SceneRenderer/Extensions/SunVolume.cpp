@@ -25,18 +25,3 @@ namespace SceneRenderer::Api
 		process.mask = a_planes.mask;
 	}
 }
-
-namespace SceneRenderer::Extensions
-{
-	void SampleSunCascades(Api::SunCascadeSink& a_sink)
-	{
-		if (const auto cascades = SunVolume().cascades)
-			cascades(a_sink);
-	}
-
-	bool SampleSunEntryPlanes(Api::SunEntryPlanesSink& a_sink, std::uint32_t a_frame)
-	{
-		const auto entryPlanes = SunVolume().entryPlanes;
-		return entryPlanes && entryPlanes(a_sink, a_frame);
-	}
-}

@@ -16,7 +16,7 @@ namespace SceneRenderer
 		std::uint32_t owned = 0;
 		const auto& facesOwned = impl->View(a_view).facesOwned;
 		for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f) {
-			const auto root = Extensions::DrawFamilies()[f].contribution.faces.root;
+			const auto root = Extensions::DrawFamilies()[f].faces.root;
 			owned |= ((facesOwned[f] || (impl->FamilyState(f) & Impl::kFamilyEmpty)) && root < Api::ViewRoot::Count) ? Api::ViewRootBit(root) : 0u;
 		}
 		const auto& views = Extensions::Views();
@@ -34,7 +34,7 @@ namespace SceneRenderer
 			return gaps;
 		const auto& state = impl->View(a_view);
 		for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f) {
-			const auto& faces = Extensions::DrawFamilies()[f].contribution.faces;
+			const auto& faces = Extensions::DrawFamilies()[f].faces;
 			const auto root = faces.root;
 			if (root >= Api::ViewRoot::Count || state.facesOwned[f])
 				continue;

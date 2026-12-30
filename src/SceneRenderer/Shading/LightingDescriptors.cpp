@@ -59,7 +59,7 @@ namespace SceneRenderer
 		// Bits 3-8 go except what the pass rules keep. TruePBR keeps bits 3-5, so only the shadow light count is dropped.
 		std::uint32_t PixelDescriptorFromPass(std::uint32_t d)
 		{
-			const auto& rules = Extensions::LightingPassRule();
+			const auto& rules = Api::LightingPassRule();
 			std::uint32_t p = d & ~(Extensions::LightingPixelDropped() | rules.pixelMoveFrom);
 			if (d & rules.pixelMoveFrom)
 				p |= rules.pixelMoveTo;
@@ -417,7 +417,7 @@ namespace SceneRenderer
 
 			// GetRenderPasses hooks, such as TruePBR swapping Specular for TruePbr.
 			const Api::LightingJoinView view{ a_property, a_leaf, a_leaf.node ? a_leaf.node->facts : Extensions::ReferenceFactsNone(), a_property.contributorBits };
-			a_out.derivedPass = Extensions::DeriveLightingPass(d, view);
+			a_out.derivedPass = Api::DeriveLightingPass(d, view);
 			return Ineligible::None;
 		}
 	}

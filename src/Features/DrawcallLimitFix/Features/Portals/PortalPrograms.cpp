@@ -66,35 +66,15 @@ namespace DCLF::Features::Portals
 			return Extensions::SceneResourcesOf<ProgramsScene>(a_scene, sceneId);
 		}
 
-		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
+		std::shared_ptr<void> Setup(Api::SceneResourcesSetup& a_setup)
 		{
 			auto scene = std::make_shared<ProgramsScene>();
 			scene->members = CreateBatch(a_setup, "cs.dclf.member-portal");
 			auto pool = org::services::BackingPool::Create(PooledBackings::PerFrameHooks(), ::RenderGraph::Frame::Retirement::Clock(),
 				{ .name = kProgramsName, .maxPerClass = 0, .spareFree = PooledBackings::PerFrameSpares() });
 			scene->programs = { std::move(pool), a_setup.StructuredBuffer(1, 4, kStandInName), "cs.dclf.portal-programs.encoding" };
+			a_setup.PerObject({ scene->members->queries, scene->members->results });
 			return scene;
-		}
-
-		void RegisterGraph(const Api::SceneResourcesGraph& a_graph)
-		{
-			RegisterBatch(a_graph.graph, *a_graph.State<ProgramsScene>().members);
-		}
-
-		void Require(const Api::SceneResourcesRequirements& a_requirements)
-		{
-			const auto& batch = *a_requirements.State<ProgramsScene>().members;
-			Draws::UnitGroup{}.Add(batch.queries).Add(batch.results).Require(a_requirements.build, a_requirements.objectRows);
-		}
-
-		void Fit(Api::SceneResourcesFit& a_fit)
-		{
-			// A set sealed before the batch was required names none of it, so no object fits.
-			const auto& b = *a_fit.State<ProgramsScene>().members;
-			std::uint64_t units = ~0ull;
-			for (const auto* buffer : { &b.queries, &b.results })
-				units = std::min(units, Draws::NamedUnits(a_fit.sealed, *buffer));
-			a_fit.fit.objects = std::min(a_fit.fit.objects, static_cast<std::uint32_t>(std::min<std::uint64_t>(units, UINT32_MAX)));
 		}
 
 		template <Api::CullBindingSlot Slot>
@@ -191,7 +171,7 @@ namespace DCLF::Features::Portals
 
 	void RegisterPrograms(Api::InstallContext& a_context)
 	{
-		sceneId = a_context.RegisterSceneResources({ .name = "portal-programs", .setup = &Setup, .registerGraph = &RegisterGraph, .require = &Require, .fit = &Fit });
+		sceneId = a_context.RegisterSceneResources({ .name = "portal-programs", .setup = &Setup });
 		a_context.RegisterCullBinding({ .slot = Api::CullBindingSlot::MemberQueries, .name = "member-portal-queries", .select = &SelectMembers<Api::CullBindingSlot::MemberQueries> });
 		a_context.RegisterCullBinding({ .slot = Api::CullBindingSlot::MemberResults, .name = "member-portal-results", .select = &SelectMembers<Api::CullBindingSlot::MemberResults> });
 		a_context.RegisterPass({ .key = "portals.member-evaluate", .passName = "cs.dclf.z.member-portal-evaluate", .make = &MemberBatch, .setup = &BatchSetup });

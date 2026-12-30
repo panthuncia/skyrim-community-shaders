@@ -18,7 +18,6 @@ namespace SceneRenderer::Draws
 }
 namespace org
 {
-	class RenderGraph;
 	class RenderPass;
 }
 namespace DCLF::Features::Portals
@@ -31,8 +30,6 @@ namespace DCLF::Features::Portals
 		std::shared_ptr<const ComputeProgram> program;
 	};
 	std::shared_ptr<Batch> CreateBatch(const Api::SceneResourcesSetup& a_setup, std::string a_name);
-	/** @brief Registers the buffers under the names they were created with. */
-	void RegisterBatch(org::RenderGraph& a_graph, const Batch& a_batch);
 	/** @brief The pass that tests each query against its own program. */
 	std::shared_ptr<org::RenderPass> MakeBatchPass(std::shared_ptr<Draws::Resources> a_resources, std::shared_ptr<const Batch> a_batch,
 		RenderGraphRuntime::Segment a_segment);

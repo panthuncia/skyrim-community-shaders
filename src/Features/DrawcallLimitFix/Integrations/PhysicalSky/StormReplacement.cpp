@@ -149,10 +149,7 @@ namespace DCLF::Integrations::PhysicalSky::StormReplacement
 
 	void Register(Api::InstallContext& a_context)
 	{
-		channel = a_context.RegisterEngineChannel({ .name = "storm replacement",
-			.kind = Api::ChannelKind::Keys,
-			.apply = Api::ChannelApply::AfterSwitches,
-			.drain = &Drain });
+		channel = a_context.RegisterEngineChannel({ .name = "storm replacement", .drain = &Drain });
 		a_context.RegisterCoordinatorComponent({ .name = "storm replacement",
 			.make = &MakeState,
 			.residency = { .resident = &Judge, .left = &Left },

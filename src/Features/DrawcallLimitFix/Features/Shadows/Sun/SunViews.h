@@ -10,8 +10,6 @@
 namespace SceneRenderer::Api
 {
 	class ShadowSourceCamera;
-	class SunCascadeSink;
-	class SunEntryPlanesSink;
 }
 
 namespace DCLF::Features::Shadows::Sun
@@ -68,7 +66,4 @@ namespace DCLF::Features::Shadows::Sun
 	void RecordViews(const void* a_light, const RE::NiCamera& a_view);
 
 	void SunCamera(Api::ShadowSourceCamera& a_camera);
-	void SampleSunCascades(Api::SunCascadeSink& a_sink);
-	/** @brief The full-frustum planes of a_frame or the one before. */
-	bool SampleSunEntryPlanes(Api::SunEntryPlanesSink& a_sink, std::uint32_t a_frame);
 }

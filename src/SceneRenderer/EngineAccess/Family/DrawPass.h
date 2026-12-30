@@ -65,7 +65,6 @@ namespace SceneRenderer::Family
 	struct DrawPassBindings
 	{
 		::SharedConstants::Bindings shared;
-		Extensions::DeclaredReads inputs;
 		std::vector<org::DeclaredViewToken> colours;
 		std::optional<org::DeclaredViewToken> depth;
 	};
@@ -98,7 +97,7 @@ namespace SceneRenderer::Family
 				bindings.colours.push_back(a_builder.RenderTarget(colour).View());
 			if (targets.depth)
 				bindings.depth = a_builder.DepthReadWrite(targets.depth).View();
-			bindings.inputs = client->inputs.Declare(a_builder);
+			client->inputs.Declare(a_builder);
 			if (client->declareMore)
 				client->declareMore(a_builder);
 			return bindings;
@@ -107,9 +106,8 @@ namespace SceneRenderer::Family
 		// The pass reads its run at execution, so a kept recording stays current.
 		void Revision(std::vector<std::uint64_t>&) const {}
 
-		Frame Prepare(const DrawPassBindings& a_bindings, const org::PassPrepareContext& a_preparation) const
+		Frame Prepare(const DrawPassBindings&, const org::PassPrepareContext&) const
 		{
-			Extensions::CheckDeclaredReads(a_bindings.inputs, a_preparation, client->id);
 			return client;
 		}
 

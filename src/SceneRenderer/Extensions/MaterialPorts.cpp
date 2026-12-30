@@ -54,10 +54,10 @@ namespace SceneRenderer::Extensions
 		}
 	}
 
-	void ResolveMaterialPorts(std::span<const Api::MaterialPortContribution> a_byKind, std::size_t a_count)
+	void ResolveMaterialPorts(std::span<const Api::MaterialPortContribution> a_byKind)
 	{
 		auto& table = PortTable();
-		for (std::size_t kind = 0; kind < a_count && kind < table.size(); ++kind) {
+		for (std::size_t kind = 0; kind < a_byKind.size() && kind < table.size(); ++kind) {
 			const auto& port = a_byKind[kind];
 			auto& entry = table[kind];
 			entry.name = port.name;
@@ -165,45 +165,18 @@ namespace SceneRenderer::Extensions
 namespace SceneRenderer::Api
 {
 	std::uint8_t MaterialPortEvaluation::Port() const { return snapshot.port; }
-	std::uint32_t MaterialPortEvaluation::Size() const { return snapshot.size; }
-	ID3D11ShaderResourceView* MaterialPortEvaluation::View(std::uint16_t a_offset) const { return snapshot.View(a_offset); }
 	bool MaterialPortEvaluation::FrameSampled() const { return frame.vanilla.sampled; }
 	std::uint32_t MaterialPortEvaluation::TextureTransformBuffer() const { return frame.vanilla.textureTransformBuffer; }
 
-	void MaterialPortEvaluation::Read(std::size_t a_offset, void* a_out, std::size_t a_bytes) const
-	{
-		if (a_offset + a_bytes <= snapshot.size)
-			std::memcpy(a_out, snapshot.bytes.data() + a_offset, a_bytes);
-	}
-
 	void MaterialPortEvaluation::ResetRecord(std::uint8_t a_kind)
 	{
-		out.vs.Reset();
-		out.ps.Reset();
-		out.textures.fill(nullptr);
-		out.addressModes.fill(0);
-		out.filterModes.fill(kUnwrittenFilterMode);
-		out.textureWritten = 0;
-		out.featureTextures.fill(nullptr);
-		out.featureFlags = 0;
-		out.heightSlot = out.heightChannel = 0;
-		out.kind = a_kind;
+		MaterialRecordWriter::ResetRecord();
+		record->kind = a_kind;
 	}
-
-	float* MaterialPortEvaluation::VSFloats() { return out.vs.floats.data(); }
-	float* MaterialPortEvaluation::PSFloats() { return out.ps.floats.data(); }
-	void MaterialPortEvaluation::SetFilterMode(std::uint32_t a_slot, std::uint32_t a_mode) { out.filterModes[a_slot] = a_mode; }
 
 	void MaterialPortEvaluation::SetSamplerModes(std::uint32_t a_slot, std::uint32_t a_addressMode, std::uint32_t a_filterMode)
 	{
-		out.addressModes[a_slot] = a_addressMode;
-		out.filterModes[a_slot] = a_filterMode;
-	}
-
-	void MaterialPortEvaluation::BindTexture(std::uint32_t a_slot, ID3D11ShaderResourceView* a_view, std::uint32_t a_addressMode)
-	{
-		out.textures[a_slot] = a_view;
-		out.addressModes[a_slot] = a_addressMode;
-		out.textureWritten |= 1u << a_slot;
+		record->addressModes[a_slot] = a_addressMode;
+		record->filterModes[a_slot] = a_filterMode;
 	}
 }

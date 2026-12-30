@@ -1,19 +1,17 @@
 // The stores become mirror updates on the storing thread, when the bit changes.
 
 #include "Features/DrawcallLimitFix/Features/HiddenNodes/HiddenNodes.h"
+#include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/Capture/HiddenSweep.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
-#include "SceneRenderer/Extensions/Registry.h"
 
 namespace DCLF::Features::HiddenNodes
 {
 	namespace
 	{
-		// Set before any event arrives.
-		const Api::ShowVeto* showVeto = nullptr;
 		// InstallStores ran, so the hair detour goes in once the data has loaded.
 		bool storesInstalled = false;
 
@@ -61,17 +59,16 @@ namespace DCLF::Features::HiddenNodes
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		// A vetoed store does not run and sends no event. The open word keeps the common case to a single load.
+		// The LOD gates' veto. A vetoed store does not run and sends no event. The open word keeps the common case to a single load.
 		std::int32_t VetoShow(const SWF_EventHeader* a_event, void*)
 		{
 			const auto& event = *reinterpret_cast<const SWF_ShowFilterEvent*>(a_event);
-			return showVeto->open->load(std::memory_order_relaxed) != 0 && showVeto->vetoes(event.object) ? 1 : 0;
+			return Lod::LodGates::OpenGates().load(std::memory_order_relaxed) != 0 && Lod::LodGates::Vetoes(event.object) ? 1 : 0;
 		}
 
 		/** @brief Subscribes to SWF's hidden stores and registers the show filter. Main thread, at PostPostLoad. */
 		void InstallStores()
 		{
-			showVeto = &Extensions::RegisteredShowVeto();
 			HiddenSweep::Install();
 			SceneWriter::AddFilter(SWF_FILTER_SHOW, &VetoShow);
 			SceneWriter::Follow(SWF_EVENT_HIDDEN, &OnHidden);

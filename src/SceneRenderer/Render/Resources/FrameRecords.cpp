@@ -6,7 +6,7 @@
 #include "Utils/Zones.h"
 
 #include "SceneRenderer/Extensions/Commits.h"
-#include "SceneRenderer/Extensions/LightVolumes.h"
+#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
@@ -40,7 +40,7 @@ namespace SceneRenderer::Draws
 		{
 			static GpuPointLightTable table{};
 			static std::array<Api::PointLight, kPointLightTableLights> lights{};
-			const std::uint32_t count = Extensions::SamplePointLights(lights.data(), kPointLightTableLights);
+			const std::uint32_t count = Api::SamplePointLights(lights.data(), kPointLightTableLights);
 			const auto shadowChannel = [](const Api::PointLight& a_light) { return a_light.shadowMaskIndex < 4 ? a_light.shadowMaskIndex + 1 : 0u; };
 			std::stable_partition(lights.begin(), lights.begin() + count, [&](const Api::PointLight& a_light) { return shadowChannel(a_light) != 0; });
 			table = {};
@@ -132,7 +132,7 @@ namespace SceneRenderer::Draws
 		static const std::array<std::uint32_t, kZeroBlockBytes / 4> zeroLight{};
 		// The zero block, and Light Limit Fix's StrictLightData at PS b3.
 		a_uploads(a_target, zeroLight.data(), sizeof(zeroLight), std::uint64_t(kFrameSlotSharedLight) * kFrameSlotBytes);
-		if (!Extensions::PointLightsActive())
+		if (!Api::PointLightsActive())
 			a_uploads(a_target, zeroLight.data(), sizeof(zeroLight), kSharedLightBlockOffset);
 		a_zeroed = true;
 	}
@@ -163,7 +163,7 @@ namespace SceneRenderer::Draws
 				row.sample(value);
 			a_latched(a_target, value, sizeof(value), FrameConstantRowOffset(row.row));
 		}
-		if (Extensions::PointLightsActive()) {
+		if (Api::PointLightsActive()) {
 			const auto& table = SamplePointLightTable();
 			a_latched(a_target, &table, sizeof(table), kSharedLightBlockOffset);
 		}
@@ -180,7 +180,7 @@ namespace SceneRenderer::Draws
 		a_add(a_context, sizeof(ExtrasFrame::projectedGlobals), kExtrasPixelFrameOffset);
 		for (const auto& row : Extensions::RegisteredFrameConstantRows())
 			a_add(a_context, sizeof(float[4]), FrameConstantRowOffset(row.row));
-		if (Extensions::PointLightsActive())
+		if (Api::PointLightsActive())
 			a_add(a_context, sizeof(GpuPointLightTable), kSharedLightBlockOffset);
 	}
 

@@ -40,6 +40,7 @@ namespace SceneRenderer::Api
 	 * - sample: in that job, on DCLF's pool. Jobs run one at a time in kick order, so state only they touch needs no lock. The game-side job
 	 *   is a copy group member (Snapshot/CopyGroup.h) and may read the engine. The perRender one never may.
 	 * - send: in each render's upload job. Hands the rows to FrameRowSetProducer::Send.
+	 * - textureRegister: every DCLF draw reads the rows there, as a frame binding does. ~0u is none.
 	 * A throw from sample or send fails the frame's values, and the frame draws what its versions already held.
 	 */
 	struct FrameRowSet
@@ -58,6 +59,7 @@ namespace SceneRenderer::Api
 		void (*send)(FrameRowSetProducer& a_producer) = nullptr;
 		std::uint64_t (*require)(const FrameRowSetRequirements& a_requirements) = nullptr;
 		std::uint32_t (*postRows)() = nullptr;
+		std::uint32_t textureRegister = ~0u;
 	};
 
 	struct PaletteGeometrySource;

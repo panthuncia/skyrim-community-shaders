@@ -210,11 +210,11 @@ namespace SceneRenderer
 	/** @brief In a write hook, on the writer's thread. */
 	LightingShadingInputs ReadShadingInputs(const RE::BSShaderProperty& a_property);
 
-	/** @brief SampleShading from recorded inputs. Reads no engine memory: a_property is only a key for the derives. */
-	void SampleShadingFrom(const LightingShadingInputs& a_inputs, const RE::BSShaderProperty& a_property, const RE::BSFadeNode* a_fadeNode,
+	/** @brief SampleShading from recorded inputs. Reads no engine memory but a_fadeNode, which Api::DeriveShading reads. */
+	void SampleShadingFrom(const LightingShadingInputs& a_inputs, const RE::BSFadeNode* a_fadeNode,
 		std::uint32_t a_pass, bool a_member, BindlessShading& a_out, const EmissiveUnits& a_units);
 
-	// Bit 0 is a Lighting object flag's (Extensions::LightingRecordFlagsOf).
+	// Bit 0 is a Lighting object flag's (Api::LightingRecordFlagsOf).
 	inline constexpr std::uint32_t kRecordAlphaBlended = 1u << 1;
 	// Refraction's RENDER_NORMAL variants, which are not the pipeline's.
 	inline constexpr std::uint32_t kRecordRefraction = 1u << 2;
@@ -253,7 +253,7 @@ namespace SceneRenderer
 	/** @brief With the fade root slot + 1 in bits 9-31. */
 	inline std::uint32_t RecordFlagsOf(std::uint32_t a_objectFlags, std::uint32_t a_fadeRoot)
 	{
-		return Extensions::LightingRecordFlagsOf(a_objectFlags) | ((a_objectFlags & kObjectAlphaBlended) ? kRecordAlphaBlended : 0u) |
+		return Api::LightingRecordFlagsOf(a_objectFlags) | ((a_objectFlags & kObjectAlphaBlended) ? kRecordAlphaBlended : 0u) |
 		       (a_fadeRoot < (1u << (32 - kRecordFadeRootShift)) - 1 ? (a_fadeRoot + 1) << kRecordFadeRootShift : 0u);
 	}
 

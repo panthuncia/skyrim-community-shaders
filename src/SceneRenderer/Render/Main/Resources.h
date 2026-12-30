@@ -128,8 +128,6 @@ namespace SceneRenderer::Draws
 		// Phase 2's dispatch arguments, reset by the depth commit.
 		std::shared_ptr<org::Buffer> retestDispatch;
 		std::shared_ptr<const ComputeProgram> forwardSort;
-		// A bit per register whose frame buffer is registered on the graph, such as LightLimitFix's t35-t37. Read instead of the captured ones.
-		std::uint32_t graphBuffers = 0;
 		// Views drawing this frame's depth commit, such as the reflection faces, need the same frame and adopted set.
 		struct Committed
 		{

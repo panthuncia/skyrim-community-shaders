@@ -273,15 +273,12 @@ namespace SceneRenderer::Scene
 
 	const void* Coordinator::AncestorKeyOf(const void* a_object) const
 	{
-		// The nearest node of the contribution's classes, as Light Limit Fix's GetParentRoomNode finds it.
-		const auto* value = Extensions::AncestorValue();
-		if (!value)
-			return nullptr;
+		// The nearest key node, as Light Limit Fix's GetParentRoomNode finds it.
 		for (const void* key = a_object; key;) {
 			const auto* record = mirror.Node(key);
 			if (!record)
 				return nullptr;
-			if (value->IsKey(record->rtti))
+			if (Api::IsAncestorKey(record->rtti))
 				return key;
 			key = record->parent;
 		}
@@ -421,7 +418,7 @@ namespace SceneRenderer::Scene
 		// The engine moved the object to another room. The joins write it only when they evaluate the object again.
 		if (entry.ancestorKey != a_prep.ancestorKey) {
 			entry.ancestorKey = a_prep.ancestorKey;
-			if (Extensions::AncestorValueOn())
+			if (Api::AncestorValueOn())
 				RefreshAncestorValue(entry);
 			else
 				entry.ancestorMapGeneration = 0;

@@ -5,7 +5,6 @@
 #include "Features/DrawcallLimitFix/Features/Effects/Effects.h"
 #include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Shading/MaterialPortFrame.h"
 
@@ -145,9 +144,8 @@ namespace DCLF::Features::Effects
 
 	void RegisterPort(Api::InstallContext& a_context)
 	{
-		// The first port registered gets kind 1.
-		static_assert(kMaterialKindEffect == 1);
 		static const Api::MaterialPortContribution port{
+			.kind = kMaterialKindEffect,
 			.name = "effect",
 			.shaderType = static_cast<std::uint8_t>(RE::BSShader::Type::Effect),
 			.propertyRtti = []() -> const void* { return REL::Relocation<const RE::NiRTTI*>{ RE::BSEffectShaderProperty::Ni_RTTI }.get(); },
@@ -167,7 +165,6 @@ namespace DCLF::Features::Effects
 			.emissiveOf = &EffectEmissive,
 			.colourOf = &EffectLightColour,
 		};
-		if (a_context.RegisterMaterialPort(port) != kMaterialKindEffect)
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the Effect port did not take material kind 1 (a feature before Effects registered a port)");
+		a_context.RegisterMaterialPort(port);
 	}
 }

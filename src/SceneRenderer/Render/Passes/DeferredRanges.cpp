@@ -33,16 +33,15 @@ namespace SceneRenderer::Draws
 	namespace
 	{
 		/** @brief Render thread, inside the range's trigger. */
-		std::uint32_t VariantNow(const Extensions::DeferredRangeEntry& a_entry)
+		std::uint32_t VariantNow(const Api::DeferredRangeContribution& a_range)
 		{
-			const auto& range = a_entry.contribution;
-			return range.variant ? std::min(range.variant(), range.variants - 1) : 0u;
+			return a_range.variant ? std::min(a_range.variant(), a_range.variants - 1) : 0u;
 		}
 
 		/** @brief Render thread, inside the range's trigger. */
-		bool AlternateNow(const Extensions::DeferredRangeEntry& a_entry)
+		bool AlternateNow(const Api::DeferredRangeContribution& a_range)
 		{
-			return a_entry.contribution.alternate && a_entry.contribution.alternate();
+			return a_range.alternate && a_range.alternate();
 		}
 	}
 
@@ -88,8 +87,6 @@ namespace SceneRenderer::Draws
 		if (a_range >= kDeferredRanges || CpuFrame())
 			return nullptr;
 		const auto& entry = Extensions::DeferredRanges()[a_range];
-		if (!entry.taken)
-			return nullptr;
 		auto& stats = gpuRangeStats[a_range];
 		++stats.reached;
 		auto commit = IndirectDraws::Get().TakeColourCommit(a_range);
@@ -111,7 +108,7 @@ namespace SceneRenderer::Draws
 		HeldFrameWords(range->framePushWords, resources.frameBlocks.get(), range->frameTextures);
 		range->range = a_range;
 		range->alternate = AlternateNow(entry);
-		range->name = entry.colourRange.c_str();
+		range->name = entry.timing.data();
 		range->frame = std::move(commit.shape);
 		a_variant = VariantNow(entry);
 		a_owners = std::move(commit.owners);
@@ -155,7 +152,7 @@ namespace SceneRenderer::Draws
 	{
 		for (std::uint32_t r = 0; r < kDeferredRanges; ++r) {
 			const auto& entry = Extensions::DeferredRanges()[r];
-			if (!entry.taken || !entry.contribution.hostReady || entry.contribution.hostReady())
+			if (!entry.hostReady || entry.hostReady())
 				continue;
 			++gpuRangeStats[r].unready;
 			static std::array<std::atomic<bool>, kDeferredRanges> logged{};
@@ -171,8 +168,6 @@ namespace SceneRenderer::Draws
 		std::string text;
 		for (std::uint32_t r = 0; r < kDeferredRanges; ++r) {
 			const auto& entry = Extensions::DeferredRanges()[r];
-			if (!entry.taken)
-				continue;
 			auto& f = gpuRangeStats[r];
 			const auto recorded = f.recorded.exchange(0, std::memory_order_relaxed);
 			using Missing = ColourCommit::Missing;
@@ -195,8 +190,6 @@ namespace SceneRenderer::Draws
 		if (a_range >= kDeferredRanges || !CpuFrame())
 			return nullptr;
 		const auto& entry = Extensions::DeferredRanges()[a_range];
-		if (!entry.taken)
-			return nullptr;
 		a_variant = VariantNow(entry);
 		return Direct::TakeWaterRun(a_range, AlternateNow(entry));
 	}

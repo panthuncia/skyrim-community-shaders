@@ -28,7 +28,7 @@ namespace SceneRenderer
 			FamilyBuild build;
 			build.asked = true;
 			const auto f = static_cast<std::size_t>(a_family);
-			if (auto* shader = static_cast<RE::BSShader*>(const_cast<void*>(Extensions::DrawFamilyOf(a_family).contribution.frame.programSource()))) {
+			if (auto* shader = static_cast<RE::BSShader*>(const_cast<void*>(Extensions::DrawFamilyOf(a_family).frame.programSource()))) {
 				auto& drawPipelines = DrawPipelines::Get();
 				drawPipelines.SetFamilyInputs(a_family, *shader);  // the lane only reads it
 				drawPipelines.RequestFamily(a_family);
@@ -93,16 +93,14 @@ namespace SceneRenderer
 		const bool exterior = !Util::IsInterior() && !(update && update->engine.interior);
 		for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f) {
 			const auto& entry = Extensions::DrawFamilies()[f];
-			if (!entry.taken)
-				continue;
 			const auto family = static_cast<Api::DrawFamily>(f);
 			// Without claims no family is drawn.
 			bool owned = false, waits = false, empty = false, expected = false, building = false, failed = false;
 			FamilyBuild build;
 			// The CPU pipeline draws a family only through its main.direct.
 			if (scene && Draws::FamilySetUp(*scene, family) && !Scene::FrameView::Get().NotDrawingYet() &&
-				(!Draws::CpuFrame() || entry.contribution.main.direct)) {
-				owned = entry.contribution.frame.decide({ a_frame, scene, family, &build, &waits, &empty });
+				(!Draws::CpuFrame() || entry.main.direct)) {
+				owned = entry.frame.decide({ a_frame, scene, family, &build, &waits, &empty });
 				// Asked before there is anything to draw: the engine attaches tree LOD and grass in game updates that an open loading menu stops.
 				if (exterior && !build.asked)
 					build = AskFamily(family);
@@ -116,8 +114,6 @@ namespace SceneRenderer
 																 (!owned && empty ? Impl::kFamilyEmpty : 0) | (expected ? Impl::kFamilyExpected : 0) |
 																 (building ? Impl::kFamilyBuilding : 0) | (failed ? Impl::kFamilyFailed : 0)),
 				std::memory_order_release);
-			if (entry.contribution.frame.owned)
-				entry.contribution.frame.owned(owned);
 		}
 	}
 

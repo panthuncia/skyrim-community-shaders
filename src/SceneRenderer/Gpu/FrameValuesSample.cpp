@@ -1247,9 +1247,9 @@ namespace SceneRenderer
 				if (const std::uint8_t port = Extensions::PortOfRtti(property.GetRTTI()))
 					Extensions::SamplePortShading(port, property, item.pass, item.member, row, item.emissive, &inputs);
 				else {
-					// A shading contribution's derive reads the copy of the fade node the main thread took (CaptureDeriveNodes).
+					// The derive reads the copy of the fade node the main thread took (CaptureDeriveNodes).
 					const auto* fadeNode = item.fadeNodeCopy ? reinterpret_cast<const RE::BSFadeNode*>(item.fadeNodeCopy->data()) : nullptr;  // lifetime-ok: a CS-owned copy
-					SampleShadingFrom(inputs, property, fadeNode, item.pass, item.member, row, item.emissive);
+					SampleShadingFrom(inputs, fadeNode, item.pass, item.member, row, item.emissive);
 				}
 				// The shading fields come only from the captures below, not from SampleShading.
 				if (std::memcmp(&row, &out[item.slot], sizeof(row)) != 0) {

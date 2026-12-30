@@ -172,15 +172,4 @@ namespace RenderGraph::Relocation
 	{
 		return org::relocation::Service::Get().Journal().InPlaceHead();
 	}
-
-	bool MovedSince(std::uint64_t a_from, std::uint64_t a_resourceID)
-	{
-		const auto& journal = org::relocation::Service::Get().Journal();
-		if (!journal.MovedInPlace(a_from))
-			return false;
-		std::vector<org::relocation::JournalEntry> entries;
-		if (!journal.Read(a_from, entries))
-			return true;
-		return std::ranges::any_of(entries, [&](const auto& a_entry) { return a_entry.resourceID == a_resourceID && !a_entry.replacementID; });
-	}
 }

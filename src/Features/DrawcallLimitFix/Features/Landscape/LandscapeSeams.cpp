@@ -467,19 +467,12 @@ namespace DCLF::Features::Landscape
 		}
 
 		void SendQuads(Api::FrameRowSetProducer& a_producer) { a_producer.Send(producedQuads); }
-
-		void SelectQuadTable(Api::FrameBindingSelect& a_select)
-		{
-			if (a_select.renderThread)
-				a_select.index = FrameValues::Get().RowSetIndex(quadPool);
-		}
 	}
 
 	void InstallSeams(Api::InstallContext& a_context)
 	{
 		quadPool = a_context.RegisterFrameRowSet(
-			{ .name = "landscape-seam-quads", .stride = sizeof(WordPair), .kick = &KickQuads, .sample = &SampleQuads, .send = &SendQuads, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; }, .postRows = [] { return quadPairs.load(std::memory_order_acquire); } });
-		a_context.RegisterFrameBinding({ .name = "landscape seam quads SRV", .textureRegister = kSeamQuadsRegister, .select = &SelectQuadTable });
+			{ .name = "landscape-seam-quads", .stride = sizeof(WordPair), .kick = &KickQuads, .sample = &SampleQuads, .send = &SendQuads, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; }, .postRows = [] { return quadPairs.load(std::memory_order_acquire); }, .textureRegister = kSeamQuadsRegister });
 		a_context.RegisterShadingField(
 			{ .name = "landscape seams", .field = Api::ShadingRowField::LandscapeSeams, .capture = &CaptureSeams, .rowsOf = quadPool, .rowWord = static_cast<std::uint32_t>(kDataSlot) });
 	}

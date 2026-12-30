@@ -27,12 +27,12 @@ namespace SceneRenderer::Scene
 	{
 		using ChannelKeys = std::array<std::vector<const void*>, Extensions::kEngineChannelSlots>;
 
-		// A SceneStack channel has no queue, since its events are on the scene's stack.
+		// A channel without a drain has its events on the scene's stack.
 		void DrainChannels(ChannelKeys& a_keys)
 		{
 			const auto engineChannels = Extensions::RegisteredEngineChannels();
 			for (std::size_t k = 0; k < engineChannels.size(); ++k)
-				if (engineChannels[k].kind != Api::ChannelKind::SceneStack) {
+				if (engineChannels[k].drain) {
 					Api::KeySink sink(&a_keys[k]);
 					engineChannels[k].drain(sink);
 				}
@@ -195,12 +195,11 @@ namespace SceneRenderer::Scene
 				ValidateSlice(*batch);
 		}
 		DCLF_ZONE("CS.DCLF.Scene.StructuralEvents");
-		ComponentsChannelKeys(Api::ChannelApply::BeforeStructural, batch.get());
 		propertyChanged.insert(propertyChanged.end(), batch->properties.begin(), batch->properties.end());
 		for (auto& node : batch->nodes)
 			nodeChanged.push_back(std::move(node));
 		batch->nodes.clear();
-		ComponentsChannelKeys(Api::ChannelApply::AfterSwitches, batch.get());
+		ComponentsChannelKeys(*batch);
 
 		stats.tracked = static_cast<std::uint32_t>(tracked.size());
 		stats.categoryNodes = static_cast<std::uint32_t>(categoryNodes.size());

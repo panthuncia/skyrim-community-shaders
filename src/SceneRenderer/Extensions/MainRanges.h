@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace SceneRenderer::Extensions
@@ -40,6 +41,6 @@ namespace SceneRenderer::Extensions
 	// In registration order. The first whose flags match takes the object.
 	std::span<const HeldGroupEntry> HeldGroups();
 
-	// A null graph means none.
-	const Api::NearTwinContribution& NearTwin();
+	// The near twin target's graph name.
+	inline constexpr std::string_view kNearTwinDepth = "cs.dclf.terrain-blending-depth";
 }

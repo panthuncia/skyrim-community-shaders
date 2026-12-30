@@ -4,39 +4,6 @@
 
 namespace SceneRenderer::Extensions
 {
-	void DeriveShading(const RE::BSShaderProperty& a_property, std::uint64_t a_flags, const RE::BSFadeNode* a_fadeNode,
-		std::span<float, Api::kShadingBlockWords> a_block)
-	{
-		for (const auto& contribution : RegisteredShadingContributions())
-			if (a_flags & contribution.propertyFlags)
-				contribution.derive({ a_property, a_fadeNode, a_block });
-	}
-
-	bool DerivesShading(std::uint64_t a_flags)
-	{
-		for (const auto& contribution : RegisteredShadingContributions())
-			if (a_flags & contribution.propertyFlags)
-				return true;
-		return false;
-	}
-
-	const ShadingBlock& ShadingBlockRule()
-	{
-		static const ShadingBlock rule = [] {
-			ShadingBlock block;
-			for (const auto& contribution : RegisteredShadingContributions())
-				if (contribution.blockWords) {
-					block.objectFlags = contribution.objectFlags;
-					block.blockWords = contribution.blockWords;
-					block.variables = contribution.vsVariables;
-					for (const auto& variable : contribution.vsVariables)
-						block.vsMask |= 1ull << variable.variable;
-				}
-			return block;
-		}();
-		return rule;
-	}
-
 	void CaptureFrameGlobals(std::array<float, kFrameGlobalsFloats>& a_out)
 	{
 		for (const auto& contribution : RegisteredFrameGlobals())
@@ -67,12 +34,6 @@ namespace SceneRenderer::Extensions
 		return bits;
 	}
 
-	std::uint32_t LightingObjectFlagsOf(const Api::LightingJoinView& a_view)
-	{
-		const auto& flag = RegisteredLightingJoinRules().objectFlag;
-		return flag.applies && flag.applies(a_view) ? flag.objectFlag : 0u;
-	}
-
 	SunCasterRules& SunCasters()
 	{
 		static SunCasterRules rules;
@@ -92,23 +53,5 @@ namespace SceneRenderer::Extensions
 	{
 		const auto& rules = RegisteredLightingJoinRules();
 		return rules.emissiveScale ? EmissiveScale{ rules.emissiveScaleBit, rules.emissiveScale(a_interior) } : EmissiveScale{};
-	}
-
-	std::uint32_t LightingKeyBitsOf(const Api::LightingJoinView& a_view)
-	{
-		const auto& claim = RegisteredLightingJoinRules().keyBits;
-		return claim.keyBits ? claim.keyBits(a_view) & ((1u << kLightingKeySpareBits) - 1) : 0;
-	}
-
-	std::uint32_t LightingKeyPermutation(std::uint32_t a_keyBits)
-	{
-		const auto& claim = RegisteredLightingJoinRules().keyBits;
-		return claim.permutation ? claim.permutation(a_keyBits) : 0;
-	}
-
-	std::uint32_t DeriveLightingPass(std::uint32_t a_pass, const Api::LightingJoinView& a_view)
-	{
-		const auto derive = LightingPassRule().derivePass;
-		return derive ? derive(a_pass, a_view) : a_pass;
 	}
 }

@@ -227,8 +227,7 @@ namespace SceneRenderer
 				source = SceneWake::SwitchEvent;
 			break;
 		case EventType::Stacked:
-			if (a_event->stackedWakes)
-				source = SceneWake::Channel;
+			source = SceneWake::Channel;
 			break;
 		}
 		if (source != SceneWake::Count)
@@ -454,15 +453,13 @@ namespace SceneRenderer
 		Push(event);
 	}
 
-	void SceneTracker::PushStacked(std::uint32_t a_channel, std::uint64_t a_token, std::span<RE::NiAVObject* const> a_pinned, std::span<RE::NiAVObject* const> a_named,
-		bool a_wakes)
+	void SceneTracker::PushStacked(std::uint32_t a_channel, std::uint64_t a_token, std::span<RE::NiAVObject* const> a_pinned, std::span<RE::NiAVObject* const> a_named)
 	{
 		if (!a_token)
 			return;
 		auto* event = new Event{};
 		event->type = EventType::Stacked;
 		event->stackedChannel = a_channel;
-		event->stackedWakes = a_wakes;
 		event->stackedToken = a_token;
 		// Pinned while the pusher holds them, and released through the retire queue on the main thread. Named roots are keys only.
 		event->stackedPinned.reserve(a_pinned.size());

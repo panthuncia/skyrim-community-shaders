@@ -71,7 +71,6 @@ namespace DCLF::Features::Water::WaterDraws
 		struct Bindings
 		{
 			SharedConstants::Bindings shared;
-			Extensions::DeclaredReads inputs;  // the published inputs (Client::inputs)
 			std::array<org::DeclaredViewToken, 3> colours{};
 			std::array<bool, 3> hasColours{};
 			org::DeclaredViewToken depth{};
@@ -103,15 +102,14 @@ namespace DCLF::Features::Water::WaterDraws
 					bindings.hasColours[i] = true;
 				}
 				bindings.depth = a_builder.DepthReadWrite(c.depth).View();
-				bindings.inputs = client->inputs.Declare(a_builder);
+				client->inputs.Declare(a_builder);
 				return bindings;
 			}
 
 			void Revision(std::vector<std::uint64_t>&) const {}
 
-			Frame Prepare(const Bindings& a_bindings, const org::PassPrepareContext& a_preparation) const
+			Frame Prepare(const Bindings&, const org::PassPrepareContext&) const
 			{
-				Extensions::CheckDeclaredReads(a_bindings.inputs, a_preparation, client->id);
 				return { client };
 			}
 
@@ -179,12 +177,10 @@ namespace DCLF::Features::Water::WaterDraws
 			static void RecordClaimed(const Bindings& a_bindings, const Client& a_client, const ClaimedDraws& a_claimed, org::PassRecordContext& a_recording)
 			{
 				const auto& entry = Extensions::DeferredRanges()[a_claimed.range];
-				if (!entry.taken || !entry.contribution.target)
-					return;
 				std::array<Direct::Attachment, Api::kDeferredRangeTargets> colours{};
 				std::uint32_t count = 0;
 				for (std::uint32_t i = 0; i < Api::kDeferredRangeTargets; ++i) {
-					const auto target = entry.contribution.target(a_claimed.water.variant, i);
+					const auto target = entry.target(a_claimed.water.variant, i);
 					if (!target)
 						break;
 					std::size_t k = 0;

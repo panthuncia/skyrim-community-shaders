@@ -402,17 +402,18 @@ namespace SceneRenderer::Scene
 			registered[a_component].retirement.recycled({ tables, ComponentState(a_component), *this, a_component }, a_first, a_count);
 	}
 
-	void Coordinator::ComponentsChannelKeys(Api::ChannelApply a_apply, const EventBatch* a_batch)
+	void Coordinator::ComponentsChannelKeys(const EventBatch& a_batch)
 	{
 		const auto engineChannels = Extensions::RegisteredEngineChannels();
-		for (std::uint32_t k = 0; k < engineChannels.size(); ++k) {
-			if (engineChannels[k].apply != a_apply)
-				continue;
-			std::span<const void* const> channelKeys;
-			if (a_batch)
-				channelKeys = a_batch->channelKeys[k];
-			ForEachComponent(&ComponentEntry::events, &Api::CoordinatorComponent::Events::keys, Api::EngineChannelId{ k }, channelKeys);
-		}
+		for (std::uint32_t k = 0; k < engineChannels.size(); ++k)
+			if (engineChannels[k].drain)
+				ForEachComponent(&ComponentEntry::events, &Api::CoordinatorComponent::Events::keys, Api::EngineChannelId{ k },
+					std::span<const void* const>(a_batch.channelKeys[k]));
+	}
+
+	void Coordinator::ComponentsBatchApplied()
+	{
+		ForEachComponent(&ComponentEntry::events, &Api::CoordinatorComponent::Events::applied);
 	}
 
 	void Coordinator::SetEntryVeto(const void* a_entry, std::uint8_t a_veto)

@@ -120,7 +120,7 @@ namespace DCLF::Features::Fades
 				a_scene.fadeRootsFilled.Filled(roots, current);
 			}
 			a_scene.fadeRootCount = a_scene.FadeRootsContentEpoch(a_sealed) == current ? static_cast<std::uint32_t>(list.rows.size()) : 0u;
-			Extensions::TableFamilySent(Extensions::RootStatesFamily(), a_scene.FadeRootsContentEpoch(a_sealed));
+			Extensions::TableFamilySent(Api::RootStatesFamily(), a_scene.FadeRootsContentEpoch(a_sealed));
 		}
 
 		void UploadFadeFrame(const Draws::NamedVersions& a_sealed, FadeScene& a_scene, Draws::CommitUploads& a_uploads)
@@ -133,11 +133,8 @@ namespace DCLF::Features::Fades
 			a_uploads(a_scene.fadeFrameBuffer, &a_scene.fadeFrame, sizeof(FadeFrame), 0);
 		}
 
-		// Without a main cull input nothing reads them.
 		void UploadFadeRootPrograms(const Draws::NamedVersions& a_adopted, Draws::CommitUploads& a_uploads, FadeScene& a_buffers)
 		{
-			if (!Extensions::MainCullInput())
-				return;
 			auto programs = JudgedRootPrograms(Scene::FrameView::Get().GetTables());
 			const auto& version = a_adopted.Of(a_buffers.fadeRootPrograms);
 			auto& sent = a_buffers.fadeRootProgramsSent;

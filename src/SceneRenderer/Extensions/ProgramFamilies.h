@@ -6,14 +6,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <string>
 
 namespace SceneRenderer::Extensions
 {
 	inline constexpr std::size_t kProgramFamilies = static_cast<std::size_t>(Api::ProgramFamily::Count);
 
-	// What Core reads of a key's family per object per frame, as data. The extra entry at kProgramFamilies, which untaken families use
-	// too, describes a plain Lighting key.
+	// What Core reads of a key's family per object per frame, as data. The extra entry at kProgramFamilies describes a plain Lighting
+	// key.
 	struct ProgramFamilyRules
 	{
 		std::uint32_t keyBit = 0;  // 0 for a Lighting key
@@ -29,20 +28,13 @@ namespace SceneRenderer::Extensions
 	};
 	using ProgramFamilyRulesTable = std::array<ProgramFamilyRules, kProgramFamilies + 1>;
 
-	struct ProgramFamilyEntry
-	{
-		bool taken = false;
-		Api::ProgramFamilyContribution contribution;
-		std::string name, keyName, sourcePath;
-		std::uint8_t kind = 0;
-	};
-	using ProgramFamilySet = std::array<ProgramFamilyEntry, kProgramFamilies>;
+	using ProgramFamilySet = std::array<Api::ProgramFamilyContribution, kProgramFamilies>;
 
-	// After the material ports. Fatal if a family's shader type has no material port.
-	void ResolveProgramFamilies(const std::array<Api::ProgramFamilyContribution, kProgramFamilies>& a_registered);
+	// After the material ports. Fatal if a family is missing, or its shader type has no material port.
+	void ResolveProgramFamilies(const ProgramFamilySet& a_registered);
 	const ProgramFamilySet& ProgramFamilies();
-	inline const ProgramFamilyEntry& ProgramFamilyOf(Api::ProgramFamily a_family) { return ProgramFamilies()[static_cast<std::size_t>(a_family)]; }
-	// The taken family whose programs use a_shaderType, or Count.
+	inline const Api::ProgramFamilyContribution& ProgramFamilyOf(Api::ProgramFamily a_family) { return ProgramFamilies()[static_cast<std::size_t>(a_family)]; }
+	// The family whose programs use a_shaderType, or Count.
 	Api::ProgramFamily FamilyOfShader(std::uint8_t a_shaderType);
 
 	const ProgramFamilyRulesTable& FamilyRulesTable();

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -8,6 +7,11 @@
 #include <vector>
 
 #include "SceneRenderer/Api/RegistrationId.h"
+
+namespace RE
+{
+	class NiAVObject;
+}
 
 namespace SceneRenderer::Api
 {
@@ -28,72 +32,33 @@ namespace SceneRenderer::Api
 		void (*afterWrites)() = nullptr;
 	};
 
-	enum class ChannelKind : std::uint8_t
-	{
-		// Pushed from any thread after the engine write. The drain never dereferences them.
-		Keys,
-		// On the scene's own event stack, ordered with the attaches and detaches around them. No drain.
-		SceneStack,
-	};
-
-	/**
-	 * @brief Where in a scene pass a channel's keys are applied. They are all drained at the pass's start, so a writer that also pushes a
-	 * mirror update pushes the update before the key.
-	 *
-	 * - BeforeStructural: after Core's fade snaps and amounts, before property and node events.
-	 * - AfterSwitches: after the switch events, before the leaf holds.
-	 * - AfterBatch: SceneStack only, with no keys: the component applies what it took itself.
-	 */
-	enum class ChannelApply : std::uint8_t
-	{
-		BeforeStructural,
-		AfterSwitches,
-		AfterBatch,
-	};
-
-	enum class WakeSource : std::uint8_t
-	{
-		None,
-		Pass,
-	};
-
 	using EngineChannelId = RegistrationId<struct EngineChannelTag>;
 
 	/**
-	 * @brief A feature's own key queue, fed by its hooks and drained by every scene pass into the components' keys hooks.
+	 * @brief A feature's engine events for the components, in one of two kinds.
+	 *
+	 * - With a drain, a key queue of its own, fed by its hooks after the engine write. Every scene pass drains it at its start, so a writer that
+	 *   also pushes a mirror update pushes the update before the key. The keys reach the components' keys hooks after the batch's attaches and
+	 *   detaches, channel by channel in registration order.
+	 * - Without one, its events go on the scene's own stack (PushStacked), ordered with the attaches and detaches around them. Each wakes a pass.
 	 *
 	 * - namesKeys: the writers' events carry no value of their own, so the mirror parity counts these keys as named.
-	 * - drain: scene lane, the only consumer. Moves every key pushed so far into a_sink, oldest first.
-	 * - push: optional, any thread, lock-free. Lets another feature's hooks push into this channel.
+	 * - drain: scene lane, the only consumer. Moves every key pushed so far into a_sink, oldest first, and never dereferences one.
 	 */
 	struct EngineChannel
 	{
 		std::string_view name;
-		ChannelKind kind = ChannelKind::Keys;
-		ChannelApply apply = ChannelApply::AfterSwitches;
-		WakeSource wake = WakeSource::None;
 		bool namesKeys = false;
 		std::size_t (*drain)(KeySink& a_sink) = nullptr;
-		void (*push)(const void* a_key) = nullptr;
 	};
 
-	/** @brief A SceneStack event. Pinned roots stay alive while the batch holds its pins. Never dereference the named ones. */
+	/** @brief An event on the scene's stack. Pinned roots stay alive while the batch holds its pins. Never dereference the named ones. */
 	struct Stacked
 	{
 		std::uint64_t token = 0;
 		std::span<const void* const> pinned, named;
 		std::uint64_t stampNs = 0;
 		std::uint32_t stampFrame = 0;
-	};
-
-	/**
-	 * @brief Lets a feature skip engine show stores. The stubs test `open` and call `vetoes` only while it is non-zero.
-	 * A vetoed store raises no hidden event.
-	 */
-	struct ShowVeto
-	{
-		const std::atomic<std::uint32_t>* open = nullptr;
-		bool (*vetoes)(const void* a_object) = nullptr;
 	};
 
 	/** @brief Who receives a move event. Placements is for keys only FrameValues knows, such as a BSOrderedNode. */
@@ -103,16 +68,10 @@ namespace SceneRenderer::Api
 		Placements,
 	};
 
-	/**
-	 * @brief A node class whose OnVisible visits its own ordered list instead of its children, such as a BGSDecalNode's decals.
-	 * capture runs once per captured node, in a copy group member or under the engine call that holds the node.
-	 */
-	struct NodeCaptureContribution
-	{
-		std::string_view name;
-		const void* (*rtti)() = nullptr;
-		void (*capture)(const void* a_node, std::vector<const void*>& a_out) = nullptr;
-	};
+	// A node class whose OnVisible visits its own ordered list instead of its children: a BGSDecalNode's decals. Features/Decals defines both.
+	bool HasOrderedList(const void* a_rtti);
+	/** @brief Appends the list, once per captured node, in a copy group member or under the engine call that holds the node. */
+	void CaptureOrderedList(const RE::NiAVObject& a_node, std::vector<const void*>& a_out);
 
 	/** @brief Node record fields a feature's hook may push. FadeAmount is the fade node's float at +0x100. */
 	inline constexpr std::uint32_t kNodeFieldCaptured = 1u << 21;

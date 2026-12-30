@@ -33,6 +33,6 @@ namespace DCLF::Features::Lod::Gates
 			rs.flipToReleaseFrames.push_back(a_context.frame >= flip.flipFrame ? a_context.frame - flip.flipFrame : 0u);
 		}
 		// The coordinator must pick up the outcomes the flips posted.
-		Extensions::WakeChannel(channel);
+		Extensions::WakeComponents();
 	}
 }

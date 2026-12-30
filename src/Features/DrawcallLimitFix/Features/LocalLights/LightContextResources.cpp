@@ -93,7 +93,7 @@ namespace DCLF::Features::LocalLights
 			std::shared_ptr<const org::BufferVersion> atlas, gates;
 		};
 
-		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
+		std::shared_ptr<void> Setup(Api::SceneResourcesSetup& a_setup)
 		{
 			auto scene = std::make_shared<Scene>();
 			auto pool = org::services::BackingPool::Create(PooledBackings::PerFrameHooks(), ::RenderGraph::Frame::Retirement::Clock(),
@@ -106,25 +106,8 @@ namespace DCLF::Features::LocalLights
 			scene->gateWords = { std::move(pool), std::move(gatesStandIn), "cs.dclf.light-contexts.gates" };
 			scene->objectGates = Draws::MakeVersioned(a_setup.StructuredBuffer(4096u, sizeof(std::uint32_t), kObjectGatesName), { .extent = { 0, 4, 4 } });
 			scene->gates.Reset();
+			a_setup.PerObject({ scene->objectGates });
 			return scene;
-		}
-
-		void RegisterGraph(const Api::SceneResourcesGraph& a_graph)
-		{
-			const auto& scene = a_graph.State<Scene>();
-			Draws::Register(a_graph.graph, org::ResourceIdentifier(kObjectGatesName), scene.objectGates);
-		}
-
-		void Require(const Api::SceneResourcesRequirements& a_requirements)
-		{
-			Draws::UnitGroup{}.Add(a_requirements.State<Scene>().objectGates).Require(a_requirements.build, a_requirements.objectRows);
-		}
-
-		void Fit(Api::SceneResourcesFit& a_fit)
-		{
-			// A set sealed before any revision required the column names none of it, and then no object fits.
-			const auto units = Draws::NamedUnits(a_fit.sealed, a_fit.State<Scene>().objectGates);
-			a_fit.fit.objects = std::min(a_fit.fit.objects, static_cast<std::uint32_t>(std::min<std::uint64_t>(units, UINT32_MAX)));
 		}
 
 		// An object takes its fade root's gate, or its own chain's without a root. The chains are the scene family's records, so this reads no engine memory.
@@ -314,7 +297,7 @@ namespace DCLF::Features::LocalLights
 	void RegisterLightContexts(Api::InstallContext& a_context)
 	{
 		Direct::SetStrictGatesSource(&FrameStrictGatesOf);
-		sceneId = a_context.RegisterSceneResources({ .name = "point-light contexts", .setup = &Setup, .registerGraph = &RegisterGraph, .require = &Require, .fit = &Fit });
+		sceneId = a_context.RegisterSceneResources({ .name = "point-light contexts", .setup = &Setup });
 		a_context.RegisterCommitHook({ .name = "point-light contexts", .commit = &Commit });
 		a_context.RegisterCullBinding({ .slot = Api::CullBindingSlot::LightContexts, .name = "cs.dclf.light-contexts", .select = &SelectContexts<false> });
 		a_context.RegisterCullBinding({ .slot = Api::CullBindingSlot::StrictGates, .name = "cs.dclf.strict-gates", .select = &SelectContexts<true> });

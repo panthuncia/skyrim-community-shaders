@@ -192,9 +192,8 @@ namespace SceneRenderer
 		familyDraw.kind = rhi::IndirectArgKind::Draw;
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
 			if (!create({ &familyDraw, 1 }, 4 * sizeof(std::uint32_t), zLayoutHandle, familySignatures[f])) {
-				const auto& family = Extensions::DrawFamilies()[f];
-				logger::warn("[DCLF] Could not create {}'s draw signature; it {}", family.taken ? std::string_view(family.label) : std::string_view("a draw family"),
-					LeftOutPhrase(false));
+				const auto label = Extensions::DrawFamilies()[f].program.label;
+				logger::warn("[DCLF] Could not create {}'s draw signature; it {}", label.empty() ? std::string_view("a draw family") : label, LeftOutPhrase(false));
 			}
 		// The first instance word, then the indexed draw. Without the instance word signature the draw starts past the word.
 		if (!create(indexedDraw, 6 * sizeof(std::uint32_t), zLayoutHandle, familyInstanceWordIndexedSignature))
@@ -284,7 +283,7 @@ namespace SceneRenderer
 			const auto& family = Extensions::DrawFamilies()[f];
 			const auto& familyCounters = impl->lane.families[f].counters;
 			auto& out = result.drawFamilies[f];
-			out.label = family.taken ? family.label.c_str() : nullptr;
+			out.label = family.program.label.data();
 			out.requested = familyCounters.requested.load(std::memory_order_relaxed);
 			out.ready = familyCounters.ready.load(std::memory_order_relaxed);
 			out.failed = familyCounters.failed.load(std::memory_order_relaxed);
@@ -581,8 +580,7 @@ namespace SceneRenderer
 			changed = true;
 		}
 		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f) {
-			const auto& family = Extensions::ProgramFamilies()[f];
-			if (const void* source = family.taken ? family.contribution.programSource() : nullptr; source != input.familySource[f]) {
+			if (const void* source = Extensions::ProgramFamilies()[f].programSource(); source != input.familySource[f]) {
 				input.familySource[f] = source;
 				changed = true;
 			}
@@ -677,12 +675,12 @@ namespace SceneRenderer
 		for (std::size_t r = 0; r < Extensions::kDeferredRanges; ++r) {
 			const auto& entry = Extensions::DeferredRanges()[r];
 			auto& rangeTargets = renderInput.deferredTargets[r];
-			if (!entry.taken || rangeTargets.read)
+			if (rangeTargets.read)
 				continue;
 			DeferredTargets read{};
 			bool formats = true;
 			for (std::uint32_t i = 0; i < Api::kDeferredRangeTargets && formats; ++i) {
-				const auto target = entry.contribution.target(0, i);
+				const auto target = entry.target(0, i);
 				if (!target)
 					break;
 				read.formats[i] = target.Format();
@@ -693,9 +691,9 @@ namespace SceneRenderer
 				continue;
 			// The other target sets draw with set 0's pipelines. One that does not match leaves the range's keys undrawn.
 			bool sameSets = true;
-			for (std::uint32_t v = 1; v < entry.contribution.variants && sameSets; ++v)
+			for (std::uint32_t v = 1; v < entry.variants && sameSets; ++v)
 				for (std::uint32_t i = 0; i < Api::kDeferredRangeTargets && sameSets; ++i) {
-					const auto target = entry.contribution.target(v, i);
+					const auto target = entry.target(v, i);
 					const auto format = target ? target.Format() : rhi::Format::Unknown;
 					sameSets = i < read.count ? format == read.formats[i] : !target;
 				}

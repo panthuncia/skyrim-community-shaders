@@ -199,7 +199,7 @@ namespace SceneRenderer::Direct::detail
 			if (BeginList(context))
 				for (const auto& draw : a_view.families)
 					if (drawn(draw) && draw.family < Extensions::kDrawFamilies)
-						if (const auto& faces = Extensions::DrawFamilies()[draw.family].contribution.faces; faces.record)
+						if (const auto& faces = Extensions::DrawFamilies()[draw.family].faces; faces.record)
 							faces.record({ a_list, Api::DrawFamilyPass::Face, kNothing, draw.row, draw.list, draw.pipeline, draw.signature });
 			a_list.EndPass();
 		}

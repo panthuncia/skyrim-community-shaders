@@ -5,6 +5,8 @@
 #include "DrawsState.h"
 #include "DrawsView.h"
 #include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
+#include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
+#include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Portals.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Observers.h"
@@ -215,16 +217,15 @@ namespace DCLF::Diagnostics
 						std::uint32_t cpuProgram = ~0u;
 						std::string cpuWhy;
 						if (!fadeHidden) {
-							const auto* input = Extensions::MainCullInput();
 							if (query && !placed) {
 								cpuWhy = "not placed yet";
 							} else if (query && (query[5] & kQueryCornerTested)) {
 								cpuVerdict = CornersOutside(snapshot.cullViewProj, asked) ? 0 : 1;
 								cpuWhy = "corner test";
-							} else if (query && input && input->test && !snapshot.programWords.empty()) {
+							} else if (query && !snapshot.programWords.empty()) {
 								const float centre[3]{ asked[0], asked[1], asked[2] };
 								cpuProgram = query[4];
-								cpuVerdict = input->test(snapshot.programWords, cpuProgram, centre, asked[3], query[5], cpuWhy);
+								cpuVerdict = PortalViews::Visible(snapshot.programWords, cpuProgram, centre, asked[3], query[5], cpuWhy);
 							}
 							if (cpuVerdict == 0)
 								++counts.programCulled;
@@ -250,12 +251,11 @@ namespace DCLF::Diagnostics
 								fadeNode ? fadeNode->GetRuntimeData().currentFade : -1.0f,
 								StateName(snapshot.colourState, o));
 							if (!fadeHidden && cpuVerdict != -2) {
-								const auto* input = Extensions::MainCullInput();
 								logger::info("[DCLF] set parity, frame {}:   the CPU's program verdict: {} (program {}{}){}", snapshot.frame,
 									cpuVerdict == 1 ? "in view" : cpuVerdict == 0 ? "culled" :
 																					"no program",
 									cpuProgram == ~0u ? -1 : static_cast<std::int64_t>(cpuProgram),
-									input && cpuProgram == input->noProgram ? ", none" : "", cpuWhy.empty() ? "" : "; " + cpuWhy);
+									cpuProgram == kPortalNoProgram ? ", none" : "", cpuWhy.empty() ? "" : "; " + cpuWhy);
 							}
 							// The fade stage tests the root against its node's sampled bound.
 							if (fadeHidden && root < roots.Size()) {
@@ -457,11 +457,9 @@ namespace DCLF::Diagnostics
 		// The engine's frustum verdict per member, using the same corner test as BuildDrawsCS's Culled.
 		if (a_depth.culled) {
 			snapshot.inView.assign(objects, 0);
-			if (const auto* cull = Extensions::MainCullInput(); cull && cull->programWords) {
-				const auto words = cull->programWords();
-				snapshot.programWords.assign(words.begin(), words.end());
-				::DCLF::Portals::UseDrawnPrograms(snapshot.programWords);
-			}
+			const auto words = PortalViews::Get().FramePrograms();
+			snapshot.programWords.assign(words.begin(), words.end());
+			::DCLF::Portals::UseDrawnPrograms(snapshot.programWords);
 			snapshot.bound.assign(objects, {});
 			for (std::size_t o = 0; o < objects; ++o) {
 				const auto* geometry = snapshot.geometry[o];

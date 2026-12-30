@@ -53,10 +53,7 @@ namespace SceneRenderer::Extensions
 	std::span<const Api::ReportLines> RegisteredReportLines();
 	std::span<const Api::OwnedRootsObserver> RegisteredOwnedRootsObservers();
 	std::span<const Api::EngineChannel> RegisteredEngineChannels();
-	// At a fixed address, which the stubs load. The defaults never open and never veto.
-	const Api::ShowVeto& RegisteredShowVeto();
 	std::span<const Api::TableFamily> RegisteredTableFamilies();
 	std::span<const Api::CoordinatorComponent> RegisteredCoordinatorComponents();
-	std::span<const Api::ShadingContribution> RegisteredShadingContributions();
 	std::span<const FrameGlobalsEntry> RegisteredFrameGlobals();
 }

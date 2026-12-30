@@ -70,7 +70,6 @@ namespace SceneRenderer
 			std::uint32_t stampFrame = 0;
 			// A Stacked event's. The pinned roots are held in `pins`, the named roots are keys the pusher holds.
 			std::uint32_t stackedChannel = ~0u;
-			bool stackedWakes = false;
 			std::uint64_t stackedToken = 0;
 			std::vector<const void*> stackedPinned, stackedNamed;
 		};
@@ -110,8 +109,7 @@ namespace SceneRenderer
 		 */
 		void PushCaptured(Event* a_event, const RE::NiAVObject* a_root = nullptr);
 		/** @brief Applied after the attaches the thread pushed before. */
-		void PushStacked(std::uint32_t a_channel, std::uint64_t a_token, std::span<RE::NiAVObject* const> a_pinned, std::span<RE::NiAVObject* const> a_named,
-			bool a_wakes);
+		void PushStacked(std::uint32_t a_channel, std::uint64_t a_token, std::span<RE::NiAVObject* const> a_pinned, std::span<RE::NiAVObject* const> a_named);
 
 		/** @brief A hidden store, a detach or an attach under the watched subtree. The node is an identity, never dereferenced. */
 		struct SubtreeEvent

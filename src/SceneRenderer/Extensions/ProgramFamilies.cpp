@@ -26,32 +26,22 @@ namespace SceneRenderer::Extensions
 		ResolvedFamilies& FamilyTable() { return familyTable; }
 	}
 
-	void ResolveProgramFamilies(const std::array<Api::ProgramFamilyContribution, kProgramFamilies>& a_registered)
+	void ResolveProgramFamilies(const ProgramFamilySet& a_registered)
 	{
 		auto& table = FamilyTable();
 		const auto& ports = MaterialPorts();
-		// A Lighting key's rules, which untaken families have too.
-		auto& lighting = table.rules[kProgramFamilies];
-		lighting.projectedPassBit = ports[0].rules.projectedPassBit;
-		for (std::size_t f = 0; f < kProgramFamilies; ++f)
-			table.rules[f] = lighting;
+		table.families = a_registered;
+		table.rules[kProgramFamilies].projectedPassBit = ports[0].rules.projectedPassBit;
 		for (std::size_t f = 0; f < kProgramFamilies; ++f) {
 			const auto& registered = a_registered[f];
 			if (registered.family == Api::ProgramFamily::Count)
-				continue;
+				Refuse("no feature registered program family {}", f);
 			std::uint8_t kind = 0;
 			for (std::uint8_t k = 1; k < kMaterialKinds; ++k)
 				if (ports[k].shaderType == registered.shaderType)
 					kind = k;
 			if (!kind)
 				Refuse("program family {} takes shader type {}, which no material port has", registered.name, registered.shaderType);
-			auto& entry = table.families[f];
-			entry.taken = true;
-			entry.name = registered.name;
-			entry.keyName = registered.keyName;
-			entry.sourcePath = registered.sourcePath;
-			entry.kind = kind;
-			entry.contribution = registered;
 			const auto& slot = kProgramFamilySlots[f];
 			auto& rules = table.rules[f];
 			rules.keyBit = slot.keyBit;
@@ -74,7 +64,7 @@ namespace SceneRenderer::Extensions
 	{
 		const auto& families = FamilyTable().families;
 		for (std::size_t f = 0; f < kProgramFamilies; ++f)
-			if (families[f].taken && families[f].contribution.shaderType == a_shaderType)
+			if (families[f].shaderType == a_shaderType)
 				return static_cast<Api::ProgramFamily>(f);
 		return Api::ProgramFamily::Count;
 	}

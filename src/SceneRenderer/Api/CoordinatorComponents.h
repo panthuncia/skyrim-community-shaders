@@ -155,7 +155,9 @@ namespace SceneRenderer::Api
 		/**
 		 * @brief Engine channel events.
 		 *
-		 * - keys: every pass, possibly with none. Never dereference a key unless the coordinator tracks it.
+		 * - keys: a channel with a drain, every pass, possibly with none. Never dereference a key unless the coordinator tracks it.
+		 * - stacked: an event of a channel without a drain, in its place among the attaches and detaches.
+		 * - applied: every pass, after its whole batch.
 		 * - detached, underMark: only for the component that made the mark, which is already erased when detached runs.
 		 * - admitted: every owned fade root, latest wins. Forces a publication.
 		 */
@@ -163,6 +165,7 @@ namespace SceneRenderer::Api
 		{
 			void (*keys)(const CoordinatorComponentContext& a_context, EngineChannelId a_channel, std::span<const void* const> a_keys) = nullptr;
 			void (*stacked)(const CoordinatorComponentContext& a_context, EngineChannelId a_channel, const Stacked& a_event) = nullptr;
+			void (*applied)(const CoordinatorComponentContext& a_context) = nullptr;
 			void (*detached)(const CoordinatorComponentContext& a_context, const void* a_key, const Mark& a_mark) = nullptr;
 			void (*underMark)(const CoordinatorComponentContext& a_context, const void* a_geometry, const Mark& a_mark) = nullptr;
 			void (*switched)(const CoordinatorComponentContext& a_context, const void* a_switch) = nullptr;

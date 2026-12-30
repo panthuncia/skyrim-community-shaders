@@ -346,7 +346,7 @@ namespace SceneRenderer
 		ankerl::unordered_dense::map<const void*, std::shared_ptr<const std::array<std::byte, kDeriveNodeBytes>>> copies;
 		for (auto& item : a_shading) {
 			auto* property = item.property.get();
-			if (!property || !item.geometry || Extensions::PortOfRtti(property->GetRTTI()) || !Extensions::DerivesShading(property->flags.underlying()))
+			if (!property || !item.geometry || Extensions::PortOfRtti(property->GetRTTI()) || !Api::DerivesShading(property->flags.underlying()))
 				continue;
 			const auto* fadeNode = Engine::Lifetime::FadeNodeOf(*item.geometry, property);
 			if (!fadeNode || fadeNode == Engine::EmptyFadeNode())

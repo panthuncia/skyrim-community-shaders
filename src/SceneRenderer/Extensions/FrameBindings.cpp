@@ -15,7 +15,6 @@
 #include "Utils/D3D.h"
 
 #include <Render/PassBuilders.h>
-#include <Render/PreparedPass.h>
 #include <Resources/VersionedResource.h>
 
 #include <ankerl/unordered_dense.h>
@@ -36,7 +35,10 @@ namespace SceneRenderer::Extensions
 		for (std::size_t i = 0; i < bindings.size(); ++i) {
 			Api::FrameBindingSelect select{ a_scene, a_frame, a_renderThread };
 			select.adopted = &a_sealed;
-			bindings[i].select(select);
+			if (bindings[i].select)
+				bindings[i].select(select);
+			else if (a_renderThread)
+				select.index = FrameValues::Get().RowSetIndex(bindings[i].rowSet);
 			a_out[i] = select.buffer && *select.buffer     ? a_sealed.Of(**select.buffer).srvIndex :
 			           a_renderThread && select.index != 0 ? select.index :
 			                                                 kNoFrameBinding;
@@ -49,16 +51,6 @@ namespace SceneRenderer::Extensions
 		for (std::size_t i = 0; i < bindings.size(); ++i)
 			if (a_values[i] != kNoFrameBinding && bindings[i].textureRegister < a_textures.size())
 				a_textures[bindings[i].textureRegister] = a_values[i];
-	}
-
-	bool FrameGraphBufferIndices(std::size_t a_buffers, std::span<std::uint32_t, kFrameGraphBufferRegisters> a_out)
-	{
-		const auto registered = RegisteredFrameGraphBuffers();
-		if (a_buffers >= registered.size())
-			return false;
-		const auto& buffers = registered[a_buffers];
-		// Only checks that the indices exist. The colour passes that read them declare their ids.
-		return buffers.indices(a_out.first(buffers.count));
 	}
 
 	bool FrameBindingRegister(std::uint32_t a_register)
@@ -255,20 +247,6 @@ namespace SceneRenderer::Extensions
 			static GraphAnswers s_answers;
 			return s_answers;
 		}
-
-		std::string GraphTextureWho(GraphTextureReader a_reader, std::uint32_t a_register, std::string_view a_name)
-		{
-			switch (a_reader) {
-			case GraphTextureReader::Colour:
-				return fmt::format("frame texture {} (t{})", a_name, a_register);
-			case GraphTextureReader::Depth:
-				return fmt::format("the depth pass's frame texture {} (t{})", a_name, a_register);
-			case GraphTextureReader::Faces:
-				return fmt::format("the faces' frame texture {} (t{})", a_name, a_register);
-			default:
-				return std::string(a_name);
-			}
-		}
 	}
 
 	std::span<const std::string_view> ColourGraphTextureIds()
@@ -301,81 +279,13 @@ namespace SceneRenderer::Extensions
 		return s_ids;
 	}
 
-	struct DeclaredReads::Entry
-	{
-		// The index the check compares with, and Relocation::InPlaceHead when it was taken.
-		struct Latch
-		{
-			std::atomic<std::uint32_t> index{ UINT32_MAX };  // UINT32_MAX: nothing to compare
-			std::atomic<std::uint64_t> journalAt{ 0 };
-		};
-
-		std::string id;
-		org::DeclaredViewToken view;
-		std::uint64_t resourceID = 0;  // the published resource the index is of, which journal entries name
-		std::unique_ptr<Latch> latched = std::make_unique<Latch>();
-		std::unique_ptr<std::atomic<bool>> reported = std::make_unique<std::atomic<bool>>(false);
-	};
-
-	void DeclarePublishedRead(org::RenderPassBuilder& a_builder, std::string_view a_id, DeclaredReads& a_out)
+	void DeclarePublishedRead(org::RenderPassBuilder& a_builder, std::string_view a_id)
 	{
 		const org::SrvView view{ .variant = PublishedResources::ShaderResourceVariant(a_id) };
-		DeclaredReads::Entry entry{ .id = std::string(a_id), .view = a_builder.ShaderResource(org::ResourceIdentifier(a_id), view).View() };
-		// A versioned slot's index follows its versions, so the build's index is no reference for it. ORG checks its readers'
-		// version currency instead. The head is read before the index, so a move between the two counts as after the latch.
-		entry.latched->journalAt.store(RenderGraph::Relocation::InPlaceHead(), std::memory_order_relaxed);
-		std::uint32_t latched = UINT32_MAX;
-		if (PublishedResources::IsVersioned(a_id) || !PublishedResources::ShaderResourceIndex(a_id, latched))
-			latched = UINT32_MAX;
-		entry.latched->index.store(latched, std::memory_order_relaxed);
-		entry.resourceID = PublishedResources::ResourceIdOf(a_id);
-		if (!a_out.entries)
-			a_out.entries = std::make_shared<std::vector<DeclaredReads::Entry>>();
-		a_out.entries->push_back(std::move(entry));
+		(void)a_builder.ShaderResource(org::ResourceIdentifier(a_id), view);
 	}
 
-	void CheckDeclaredReads(const DeclaredReads& a_reads, const org::FramePreparationContext& a_preparation, std::string_view a_site)
-	{
-		if (!a_reads.entries)
-			return;
-		for (const auto& entry : *a_reads.entries) {
-			const std::uint32_t latched = entry.latched->index.load(std::memory_order_acquire);
-			if (latched == UINT32_MAX || entry.reported->load(std::memory_order_relaxed))
-				continue;
-			std::uint32_t declared = UINT32_MAX;
-			try {
-				declared = a_preparation.Resolve(entry.view).index;
-			} catch (const std::exception& e) {
-				if (!entry.reported->exchange(true, std::memory_order_relaxed))
-					logger::warn("[ORG] declared view mismatch: {} reads '{}' (latched descriptor {}), and its declared view does not resolve: {}", a_site,
-						entry.id, latched, e.what());
-				continue;
-			}
-			if (declared == latched)
-				continue;
-			// A relocation gave the resource a new index. The commit reads the live one, so only the latch is old. The head was read
-			// first, so a move after it is checked next time.
-			const auto head = RenderGraph::Relocation::InPlaceHead();
-			const auto journalAt = entry.latched->journalAt.load(std::memory_order_acquire);
-			if (entry.resourceID && RenderGraph::Relocation::MovedSince(journalAt, entry.resourceID)) {
-				entry.latched->index.store(declared, std::memory_order_release);
-				entry.latched->journalAt.store(head, std::memory_order_release);
-				continue;
-			}
-			if (!entry.reported->exchange(true, std::memory_order_relaxed))
-				logger::warn("[ORG] declared view mismatch: {} reads '{}' through descriptor {}, its declared view is descriptor {}", a_site, entry.id,
-					latched, declared);
-		}
-	}
-
-	DeclaredReads DeclareGraphTextures(org::RenderPassBuilder& a_builder, std::span<const std::string_view> a_ids)
-	{
-		DeclaredReads reads;
-		DeclareGraphTextures(a_builder, a_ids, reads);
-		return reads;
-	}
-
-	void DeclareGraphTextures(org::RenderPassBuilder& a_builder, std::span<const std::string_view> a_ids, DeclaredReads& a_out)
+	void DeclareGraphTextures(org::RenderPassBuilder& a_builder, std::span<const std::string_view> a_ids)
 	{
 		const auto& declared = DeclaredNow();
 		std::vector<std::string_view> added;
@@ -383,7 +293,7 @@ namespace SceneRenderer::Extensions
 			// A feature that is not loaded publishes none, and declaring an id no graph registers fails the build.
 			if (!PublishedResources::IsRegistered(id))
 				continue;
-			DeclarePublishedRead(a_builder, id, a_out);
+			DeclarePublishedRead(a_builder, id);
 			if (!declared || !declared->Has(id))
 				added.push_back(id);
 		}
@@ -399,90 +309,30 @@ namespace SceneRenderer::Extensions
 		s_declaredGeneration.fetch_add(1, std::memory_order_acq_rel);
 	}
 
-	namespace
-	{
-		// The last two reads logged per reader and register, so each new read is logged once. Two, because some engine targets
-		// alternate every frame (the HDR downsample chain), which would log and flush a line per frame. Render thread only.
-		class ReadLog
-		{
-		public:
-			bool Note(GraphTextureReader a_reader, std::uint32_t a_register, std::string_view a_read)
-			{
-				auto& slot = slots[static_cast<std::size_t>(a_reader)][a_register < kTextureRegisters ? a_register : 0];
-				for (std::uint8_t i = 0; i < slot.count; ++i)
-					if (slot.reads[i] == a_read) {
-						slot.next = static_cast<std::uint8_t>(i ^ 1u);
-						return false;
-					}
-				slot.reads[slot.next] = a_read;
-				slot.count = std::max<std::uint8_t>(slot.count, static_cast<std::uint8_t>(slot.next + 1));
-				slot.next ^= 1u;
-				return true;
-			}
-
-		private:
-			struct Slot
-			{
-				std::array<std::string_view, 2> reads{};
-				std::uint8_t count = 0;
-				std::uint8_t next = 0;  // the entry a new read replaces, the one read longer ago
-			};
-			std::array<std::array<Slot, kTextureRegisters>, static_cast<std::size_t>(GraphTextureReader::Count)> slots{};
-		};
-	}
-
-	bool DeclaredTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, std::string_view a_name, std::span<const std::string_view> a_ids,
-		std::uint32_t& a_index)
+	bool DeclaredTextureIndex(std::span<const std::string_view> a_ids, std::uint32_t& a_index)
 	{
 		// Only an id a graph build declared, so the graph orders the read after its writes.
 		const auto& declared = DeclaredNow();
-		std::string_view read;
 		for (const auto id : a_ids) {
 			if (id.empty())
 				continue;
 			if (const auto index = Answers().DeclaredIndex(id, declared.get())) {
 				a_index = *index;
-				read = id;
-				break;
+				return true;
 			}
 		}
-		static ReadLog s_log;
-		if (s_log.Note(a_reader, a_register, read)) {
-			const auto who = GraphTextureWho(a_reader, a_register, a_name);
-			if (read.empty())
-				logger::info("[DCLF] {} reads the null texture until its own graph resource is declared", who);
-			else
-				logger::info("[DCLF] {} reads its own graph resource '{}' (descriptor {})", who, read, a_index);
-		}
-		return !read.empty();
+		return false;
 	}
 
-	namespace
-	{
-		// Returns whether a graph resource is read.
-		bool NoteGraphTextureRead(GraphTextureReader a_reader, std::uint32_t a_register, std::string_view a_name, std::string_view a_read, std::uint32_t a_index)
-		{
-			static ReadLog s_log;
-			if (s_log.Note(a_reader, a_register, a_read)) {
-				const auto who = GraphTextureWho(a_reader, a_register, a_name);
-				if (a_read.empty())
-					logger::info("[DCLF] {} reads the engine's view", who);
-				else
-					logger::info("[DCLF] {} reads the graph resource '{}' (descriptor {})", who, a_read, a_index);
-			}
-			return !a_read.empty();
-		}
-	}
-
-	bool GraphTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, std::string_view a_name, const ID3D11ShaderResourceView* a_view,
-		std::span<const std::string_view> a_ids, std::uint32_t& a_index)
+	bool GraphTextureIndex(const ID3D11ShaderResourceView* a_view, std::span<const std::string_view> a_ids, std::uint32_t& a_index)
 	{
 		if (!a_view)
 			return false;
 		const auto answer = Answers().ExportIndex(a_view, a_ids, DeclaredNow().get());
-		if (!answer.read.empty())
-			a_index = answer.index;
-		return NoteGraphTextureRead(a_reader, a_register, a_name, answer.read, a_index);
+		if (answer.read.empty())
+			return false;
+		a_index = answer.index;
+		return true;
 	}
 
 	bool PublishedIndex(std::string_view a_id, std::uint32_t& a_index)
@@ -491,16 +341,6 @@ namespace SceneRenderer::Extensions
 		if (index)
 			a_index = *index;
 		return index.has_value();
-	}
-
-	bool PublishedIndices(std::span<const std::string_view> a_ids, std::span<std::uint32_t> a_out)
-	{
-		if (a_ids.size() > a_out.size())
-			return false;
-		for (std::size_t i = 0; i < a_ids.size(); ++i)
-			if (!PublishedIndex(a_ids[i], a_out[i]))
-				return false;
-		return true;
 	}
 
 	ID3D11ShaderResourceView* MainViewOf(const Api::FrameTexture& a_texture)
@@ -514,22 +354,14 @@ namespace SceneRenderer::Extensions
 		return id.empty() && a_texture.standingGraphId ? a_texture.standingGraphId() : id;
 	}
 
-	bool FrameTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, const Api::FrameTexture& a_texture, const ID3D11ShaderResourceView* a_view,
-		std::uint32_t& a_index)
+	bool FrameTextureIndex(const Api::FrameTexture& a_texture, const ID3D11ShaderResourceView* a_view, std::uint32_t& a_index, bool a_faces)
 	{
 		if (!a_texture.graphId)
-			return GraphTextureIndex(a_reader, a_register, a_texture.name, a_view, a_texture.graphResources, a_index);
-		// Only an id the registration lists: that string is static, so the log may keep it.
-		const std::string_view asked = a_reader == GraphTextureReader::Faces ? a_texture.graphId() : MainGraphIdOf(a_texture);
+			return GraphTextureIndex(a_view, a_texture.graphResources, a_index);
+		// Only an id the registration lists: that string is static, so the answers may keep it.
+		const std::string_view asked = a_faces ? a_texture.graphId() : MainGraphIdOf(a_texture);
 		const auto listed = asked.empty() ? a_texture.graphResources.end() : std::ranges::find(a_texture.graphResources, asked);
-		std::string_view read;
-		if (listed != a_texture.graphResources.end()) {
-			if (const auto index = Answers().DeclaredIndex(*listed, DeclaredNow().get())) {
-				a_index = *index;
-				read = *listed;
-			}
-		}
-		return NoteGraphTextureRead(a_reader, a_register, a_texture.name, read, a_index);
+		return listed != a_texture.graphResources.end() && DeclaredTextureIndex(std::span(&*listed, 1), a_index);
 	}
 
 	namespace
@@ -551,7 +383,7 @@ namespace SceneRenderer::Extensions
 		return RenderGraph::Engine::ImageSpace::AdaptedLuminanceIds();
 	}
 
-	bool AdaptedLuminanceTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, std::uint32_t& a_index)
+	bool AdaptedLuminanceTextureIndex(std::uint32_t& a_index)
 	{
 		// The passes that read it run before the HDR effect writes the pair's other one, so the frame's first answer holds for the
 		// rest of it, even after the effect was staged. Render thread only.
@@ -571,9 +403,6 @@ namespace SceneRenderer::Extensions
 		if (!index)
 			return false;
 		a_index = *index;
-		static std::array<bool, static_cast<std::size_t>(GraphTextureReader::Count)> s_logged{};
-		if (!std::exchange(s_logged[static_cast<std::size_t>(a_reader)], true))
-			logger::info("[DCLF] {} reads the adapted luminance '{}'", GraphTextureWho(a_reader, a_register, "character light"), id);
 		return true;
 	}
 
@@ -583,8 +412,7 @@ namespace SceneRenderer::Extensions
 		return s_ids;
 	}
 
-	bool EngineTargetTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, std::string_view a_name, ID3D11ShaderResourceView* a_view,
-		std::span<const std::string_view> a_ids, std::uint32_t& a_index)
+	bool EngineTargetTextureIndex(ID3D11ShaderResourceView* a_view, std::span<const std::string_view> a_ids, std::uint32_t& a_index)
 	{
 		if (!a_view)
 			return false;
@@ -592,15 +420,12 @@ namespace SceneRenderer::Extensions
 		auto* view = RenderGraph::Engine::Tripwire::Unwrap(a_view);
 		if (!view)
 			view = a_view;
-		return GraphTextureIndex(a_reader, a_register, a_name, view, a_ids, a_index);
+		return GraphTextureIndex(view, a_ids, a_index);
 	}
 
 	bool FrameRegisterProvided(std::uint32_t a_register)
 	{
 		return a_register == kCharacterLightRegister || FrameTextureIndices()[a_register] != kNoFrameTexture ||
-		       std::ranges::any_of(RegisteredFrameGraphBuffers(), [&](const auto& a_buffers) {
-				   return a_register >= a_buffers.firstRegister && a_register - a_buffers.firstRegister < a_buffers.count;
-			   }) ||
 		       std::ranges::any_of(RegisteredFrameData(), [&](const auto& a_data) { return a_data.textureRegister == a_register; });
 	}
 

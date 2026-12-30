@@ -59,7 +59,7 @@ namespace DCLF::Features::TreeLod
 
 		const SetupPrograms::Compute kCullProgram{ "DCLF tree LOD cull", [] { return ComputeProgram::Desc{ .source = kTreeLodCullShader, .constantWords = kTreeLodCullConstantWords }; } };
 
-		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
+		std::shared_ptr<void> Setup(Api::SceneResourcesSetup& a_setup)
 		{
 			auto tables = std::make_shared<TreeLodTables>();
 			tables->cull = kCullProgram.Get();
@@ -87,17 +87,11 @@ namespace DCLF::Features::TreeLod
 				counts->filled.assign(counts->readback->Regions(), 0u);
 				tables->counts = std::move(counts);
 			}
+			a_setup.Plain(tables->draw);
+			// Only the draw row and list header. The next-frame state's rows are read by the compute queue.
+			a_setup.Latched(tables->draw, sizeof(DrawRow));
+			a_setup.Latched(tables->visible, sizeof(VisibleHeader));
 			return tables;
-		}
-
-		void RegisterGraph(const Api::SceneResourcesGraph& a_graph)
-		{
-			const auto& tables = a_graph.State<TreeLodTables>();
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-lod-shapes"), tables.shapes);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-lod-instances"), tables.instances);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-lod-meshes"), tables.meshes);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-lod-draw"), tables.draw);
-			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-lod-visible"), tables.visible);
 		}
 
 		void Require(const Api::SceneResourcesRequirements& a_requirements)
@@ -112,14 +106,6 @@ namespace DCLF::Features::TreeLod
 			const auto& mirror = RenderMirror();
 			a_words[kShapeSlotsInput] = mirror.ShapeSlots();
 			a_words[kMeshSlotsInput] = mirror.MeshSlots();
-		}
-
-		// Only the draw row and list header. The next-frame state's rows are read by the compute queue.
-		void Latched(Api::SceneResourcesLatch& a_latch)
-		{
-			const auto& tables = a_latch.State<TreeLodTables>();
-			a_latch.Latch(tables.draw, sizeof(DrawRow));
-			a_latch.Latch(tables.visible, sizeof(VisibleHeader));
 		}
 
 		/** @brief Uploads the mirror's changes into the versions a_sealed names. Retired mesh leases go to the execution. */
@@ -278,7 +264,7 @@ namespace DCLF::Features::TreeLod
 
 	void RegisterTables(Api::InstallContext& a_context)
 	{
-		tablesId = a_context.RegisterSceneResources({ .name = "tree-lod", .setup = &Setup, .registerGraph = &RegisterGraph, .require = &Require, .postInputs = &PostInputs, .inputWords = kInputWords, .latched = &Latched });
+		tablesId = a_context.RegisterSceneResources({ .name = "tree-lod", .setup = &Setup, .require = &Require, .postInputs = &PostInputs, .inputWords = kInputWords });
 		a_context.RegisterCommitHook({ .name = "tree-lod", .commit = &Commit });
 		RegisterTicketPart(TicketPart::TreeLodAtlas, &TakeAtlas);
 	}

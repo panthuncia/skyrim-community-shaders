@@ -1,5 +1,5 @@
-// Switches Core's depth pyramids on and rebuilds the main view's from the main depth, with OMS's HZB pass. Core's two-phase occlusion test
-// reads them (Api/DepthPyramid.h). Without this feature culling is frustum-only.
+// Rebuilds the main view's depth pyramid from the main depth, with OMS's HZB pass. Core's two-phase occlusion test reads it
+// (Api/DepthPyramid.h).
 
 #include "Features/DrawcallLimitFix/Features/FeatureList.h"
 #include "SceneRenderer/Extensions/DepthPyramid.h"
@@ -34,11 +34,6 @@ namespace DCLF::Features::GpuOcclusion
 		const SetupPrograms::Compute kHzbProgram{ "DCLF HZB",
 			[] { return ComputeProgram::Desc{ .source = org::services::kHzbShader, .constantWords = org::services::kHzbConstantWords }; } };
 
-		std::shared_ptr<const void> Setup(const Api::DepthPyramidSetup&)
-		{
-			return kHzbProgram.Get();
-		}
-
 		// The first-person depth comes later, which only means fewer occluders.
 		std::shared_ptr<org::RenderPass> MakePass(const Api::PassContext& a_context)
 		{
@@ -68,7 +63,6 @@ namespace DCLF::Features::GpuOcclusion
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterDepthPyramid({ .resource = "cs.dclf.hzb", .scratchResource = "cs.dclf.hzb-counter", .setup = &Setup });
 			a_context.RegisterPass({ .key = "gpu-occlusion.hzb", .passName = "cs.dclf.hzb", .make = &MakePass });
 		}
 	}
@@ -77,4 +71,9 @@ namespace DCLF::Features::GpuOcclusion
 	{
 		return { "gpu-occlusion", &Install };
 	}
+}
+
+std::shared_ptr<const void> SceneRenderer::Api::SetUpDepthPyramid()
+{
+	return DCLF::Features::GpuOcclusion::kHzbProgram.Get();
 }

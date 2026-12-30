@@ -15,6 +15,8 @@
 
 namespace RE
 {
+	class BSFadeNode;
+	class BSGeometry;
 	class BSShaderProperty;
 	class NiNode;
 	class TESObjectREFR;
@@ -22,7 +24,6 @@ namespace RE
 
 namespace SceneRenderer::Api
 {
-	class ShadingDerivation;
 	class LightingJoinView;
 	class MaterialPortCapture;
 	class MaterialPortDerivation;
@@ -132,15 +133,13 @@ namespace SceneRenderer::Api
 		void (*gather)(UnheldRootSink& a_sink) = nullptr;
 	};
 
-	/**
-	 * @brief A geometry class that draws a parentless node of its own, such as a mesh particle system's node of meshes. The node joins,
-	 * leaves and hides with the geometry, which must keep the same node while it is in the world. The feature reports the node's moves.
-	 */
-	struct GeometryRootContribution
-	{
-		const void* (*rtti)() = nullptr;
-		RE::NiNode* (*rootOf)(const RE::BSGeometry& a_geometry) = nullptr;
-	};
+	// A geometry class that draws a parentless node of its own: a mesh particle system's node of meshes. The node joins, leaves and hides with
+	// the geometry, which must keep the same node while it is in the world. Features/Particles defines both and reports the node's moves.
+
+	/** @brief The class, as records and GetRTTI have it. */
+	const void* GeometryRootClass();
+	/** @brief The node a_geometry, which must be of that class, draws. May be null. */
+	RE::NiNode* GeometryRootOf(const RE::BSGeometry& a_geometry);
 
 	/**
 	 * @brief An engine geometry that no Lighting or Effect entry draws. propertyRtti is null without a property. rootName is its category
@@ -177,28 +176,16 @@ namespace SceneRenderer::Api
 	/** @brief Size of the feature block in the shading row and object record, as in DCLFObjects.hlsli. */
 	inline constexpr std::uint32_t kShadingBlockWords = 8;
 
-	struct ShadingVariable
-	{
-		std::uint32_t variable = 0;
-		std::uint8_t firstWord = 0, floats = 0;
-	};
+	// The per-object values that BSLightingShader::SetupGeometry derives for a tree: its parameters and wind timers. Features/TreeWind defines
+	// both.
 
+	/** @brief Whether an object with these property flags has them. */
+	bool DerivesShading(std::uint64_t a_propertyFlags);
 	/**
-	 * @brief Per-object values SetupGeometry derives for the feature's property, such as tree parameters and wind timers.
-	 *
-	 * - derive: writes the zero-filled block, once per sampled property with the flags.
-	 * - objectFlags, blockWords, vsVariables: one contribution owns the feature block. Objects with any of objectFlags draw vsVariables
-	 *   (static storage) from it instead of the pipeline template.
+	 * @brief Writes them to the zero-filled block, once per sampled property. a_fadeNode is the property's while it is alive
+	 * (Lifetime::FadeNodeOf), a copy of it, or null.
 	 */
-	struct ShadingContribution
-	{
-		std::string_view name;
-		std::uint64_t propertyFlags = 0;  // BSShaderProperty::EShaderPropertyFlag bits
-		void (*derive)(const ShadingDerivation& a_derivation) = nullptr;
-		std::uint32_t objectFlags = 0;
-		std::uint32_t blockWords = 0;
-		std::span<const ShadingVariable> vsVariables;
-	};
+	void DeriveShading(const RE::BSFadeNode* a_fadeNode, std::span<float, kShadingBlockWords> a_block);
 
 	struct FrameGlobalsSlot
 	{
@@ -287,6 +274,7 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief Ports an engine shader other than Lighting.
 	 *
+	 * - kind: MaterialRecord::kind of its materials, below Extensions::kMaterialKinds. No two ports share one, and 0 is Lighting.
 	 * - textureFields: offsets of the NiSourceTexture fields in the material.
 	 * - vs, ps: at most 64 variables per stage.
 	 * - frameVariables: at most kMaxMaterialFrameVariables, in static storage.
@@ -298,6 +286,7 @@ namespace SceneRenderer::Api
 	 */
 	struct MaterialPortContribution
 	{
+		std::uint8_t kind = 0;
 		std::string_view name;
 		std::uint8_t shaderType = 0xFF;
 		const void* (*propertyRtti)() = nullptr;
@@ -352,13 +341,12 @@ namespace SceneRenderer::Api
 		bool ports = false;  // also for the properties a material port draws, such as the Effect shader's
 	};
 
-	/** @brief A per-object flag a feature's Lighting hook sets, carried as an object flag and a record flag. applies runs per join. One registration. */
-	struct LightingObjectFlag
-	{
-		std::uint32_t objectFlag = 0;
-		std::uint32_t recordFlag = 0;
-		bool (*applies)(const LightingJoinView& a_view) = nullptr;
-	};
+	// What one integration's Lighting hook decides per object. Integrations/SubsurfaceScattering defines both.
+
+	/** @brief Per join. The object flags its hook sets. */
+	std::uint32_t LightingObjectFlagsOf(const LightingJoinView& a_view);
+	/** @brief The record flags that go with a_objectFlags. */
+	std::uint32_t LightingRecordFlagsOf(std::uint32_t a_objectFlags);
 
 	/**
 	 * @brief A bit of SceneTables::featureBits, the second per-object word, set by a Lighting join rule. applies runs per join.
@@ -378,26 +366,33 @@ namespace SceneRenderer::Api
 		bool ports = false;  // also asked of objects a material port draws, whose view holds only the property bits with ports
 	};
 
-	/** @brief The 3 spare bits of a Lighting key. permutation maps their value to bits of the permutation's extraFeatureDescriptor. */
-	struct LightingKeyBits
-	{
-		std::uint32_t (*keyBits)(const LightingJoinView& a_view) = nullptr;
-		std::uint32_t (*permutation)(std::uint32_t a_keyBits) = nullptr;
-	};
+	// The spare bits of a Lighting key. Integrations/ExtendedTranslucency defines both.
+
+	/** @brief Per join. At most Extensions::kLightingKeySpareBits bits. */
+	std::uint32_t LightingKeyBitsOf(const LightingJoinView& a_view);
+	/** @brief Per new pipeline key. The bits of the permutation's extraFeatureDescriptor for a_keyBits. */
+	std::uint32_t LightingKeyPermutation(std::uint32_t a_keyBits);
+
+	/** @brief Per join. The unused w of a ProjectedUV object's colour row (ProjectedUVParams2). Pure. Integrations/TruePBR defines it. */
+	float ProjectedValueOf(const LightingJoinView& a_view);
 
 	/**
-	 * @brief What a feature's Lighting hooks change in the pass descriptor, as TruePBR's do. One registration.
+	 * @brief What TruePBR's Lighting hooks change in the pass descriptor.
 	 *
 	 * - pixelKeep: pixel split bits to keep.
 	 * - pixelMoveFrom, pixelMoveTo: replaces one bit in the pixel descriptor, for a flag whose pixel bit means something else in a pass.
 	 * - rawWhen, rawSet, rawFlip: a raw technique with any rawWhen bit gains rawSet, then flips rawFlip.
-	 * - derivePass: pure. The pass descriptor as the feature's GetRenderPasses hook would leave it.
 	 */
 	struct LightingPassRules
 	{
 		std::uint32_t pixelKeep = 0;
 		std::uint32_t pixelMoveFrom = 0, pixelMoveTo = 0;
 		std::uint32_t rawWhen = 0, rawSet = 0, rawFlip = 0;
-		std::uint32_t (*derivePass)(std::uint32_t a_pass, const LightingJoinView& a_view) = nullptr;
 	};
+
+	// Integrations/TruePBR defines both.
+
+	const LightingPassRules& LightingPassRule();
+	/** @brief Per derive. Pure. The pass descriptor as TruePBR's GetRenderPasses hook would leave it. */
+	std::uint32_t DeriveLightingPass(std::uint32_t a_pass, const LightingJoinView& a_view);
 }

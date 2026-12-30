@@ -2,6 +2,7 @@
 
 #include "Features/DrawcallLimitFix/Features/Actors/Actors.h"
 
+#include "Features/DrawcallLimitFix/Features/Fades/Fades.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
@@ -16,8 +17,6 @@ namespace DCLF::Features::Actors
 {
 	namespace
 	{
-		Api::EngineChannelId fadeAmounts;
-
 		// Actor::SetAlpha (vfunc 0xE1, AE 38722) writes fadeAmount (+0x100) on the 3D root and the first-person root.
 		// PRE saves both roots in scratch[0..1] and their fadeAmount in scratch[2..3].
 		void OnSetAlpha(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
@@ -37,7 +36,7 @@ namespace DCLF::Features::Actors
 				float before;
 				std::memcpy(&before, &a_scratch[2 + i], sizeof(before));
 				if (root && Engine::At<float>(root, 0x100) != before && (i == 0 || a_scratch[1] != a_scratch[0]))
-					Extensions::PushChannelKey(fadeAmounts, root);
+					Fades::PushFadeAmount(root);
 			}
 		}
 
@@ -63,11 +62,6 @@ namespace DCLF::Features::Actors
 					Extensions::PushReservedMove(reference.get(), Api::MoveReach::WithPlacements);
 			}
 		}
-	}
-
-	void NeedFadeAmounts(Api::InstallContext& a_context)
-	{
-		fadeAmounts = a_context.NeedEngineChannel("fade amounts");
 	}
 
 	void InstallEngineEvents()

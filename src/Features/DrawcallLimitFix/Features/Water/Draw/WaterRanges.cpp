@@ -4,7 +4,6 @@
 
 #include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
-#include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Passes/DeferredRanges.h"
 #include "Utils/Zones.h"
@@ -25,7 +24,7 @@ namespace DCLF::Features::Water::Indirect
 
 	bool MaskBatchWanted()
 	{
-		return FrameAnchors::IsRenderOwner() && Extensions::DeferredRanges()[0].taken;
+		return FrameAnchors::IsRenderOwner();
 	}
 
 	void ReachBatch(View a_view, ClaimedWater& a_claimed, std::vector<std::shared_ptr<const void>>& a_owners)

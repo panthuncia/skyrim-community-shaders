@@ -145,7 +145,7 @@ namespace SceneRenderer
 		std::uint32_t witness = Util::Fnv1a32::kOffset;
 		const auto mix = [&](std::uint32_t a_value) { witness = (witness ^ a_value) * Util::Fnv1a32::kPrime; };
 		mix(a_g.noSunShadowDir | (a_g.accumulator && a_g.accumulatorDeferredShadow ? 2u : 0u) | (a_g.screenDoorFades ? 4u : 0u) | (a_g.sunlitInterior ? 8u : 0u));
-		Extensions::RootStatesGlobalsKey(a_g, witness);
+		Api::MixRootGlobals(a_g, witness);
 		return witness;
 	}
 }

@@ -435,16 +435,10 @@ namespace SceneRenderer
 		}
 		ReadSource(kSourcePath, first, source, &pulledSource, pulledOptions);
 		ReadSource(kUtilitySourcePath, first, utilitySource);
-		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f) {
-			const auto& family = Extensions::DrawFamilies()[f];
-			if (family.taken)
-				ReadSource(family.sourcePath, first, drawFamilySources[f]);
-		}
-		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f) {
-			const auto& family = Extensions::ProgramFamilies()[f];
-			if (family.taken)
-				ReadSource(family.sourcePath, first, familySources[f], &familyPulledSources[f], pulledOptions);
-		}
+		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
+			ReadSource(Extensions::DrawFamilies()[f].program.sourcePath, first, drawFamilySources[f]);
+		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f)
+			ReadSource(Extensions::ProgramFamilies()[f].sourcePath, first, familySources[f], &familyPulledSources[f], pulledOptions);
 		logger::info("[DCLF] SPIR-V builds of {}: {} shader files seen (sources generation {})", kSourcePath, dependencies.size(), generation);
 		if (ShaderDebug())
 			SnapshotSources(dependencies);
@@ -461,9 +455,9 @@ namespace SceneRenderer
 			case SourceKind::Utility:
 				return "Utility";
 			case SourceKind::DrawFamily:
-				return Extensions::DrawFamilyOf(Extensions::DrawFamilyOfShader(type)).name.c_str();
+				return Extensions::DrawFamilyOf(Extensions::DrawFamilyOfShader(type)).program.name.data();
 			case SourceKind::ProgramFamily:
-				return Extensions::ProgramFamilyOf(Extensions::FamilyOfShader(type)).name.c_str();
+				return Extensions::ProgramFamilyOf(Extensions::FamilyOfShader(type)).name.data();
 			}
 			return "";
 		}
@@ -798,7 +792,7 @@ namespace SceneRenderer
 		std::array<ShaderStageSpec, 6> DrawFamilyStages(Api::DrawFamily a_family)
 		{
 			// With one colour program the second pair repeats the first, and KeepColourPrograms empties it.
-			const auto& program = Extensions::DrawFamilyOf(a_family).contribution.program;
+			const auto& program = Extensions::DrawFamilyOf(a_family).program;
 			const auto& descriptors = program.descriptors;
 			const std::uint32_t colour2 = program.colours == 2 ? descriptors.colour2 : descriptors.colour;
 			return { ShaderStageSpec{ false, descriptors.colour }, ShaderStageSpec{ true, descriptors.colour }, ShaderStageSpec{ false, descriptors.depth },
@@ -806,7 +800,7 @@ namespace SceneRenderer
 		}
 		void KeepColourPrograms(Api::DrawFamily a_family, ShaderPrograms::DrawProgram& a_program)
 		{
-			if (Extensions::DrawFamilyOf(a_family).contribution.program.colours == 2)
+			if (Extensions::DrawFamilyOf(a_family).program.colours == 2)
 				return;
 			a_program.vertex2 = {};
 			a_program.pixel2 = {};
@@ -822,7 +816,7 @@ namespace SceneRenderer
 		std::array<ShaderStageSpec, 2> DrawFamilyForwardStages(Api::DrawFamily a_family)
 		{
 			// Writes depth (BuildForward), so the pixel stage keeps the late depth test.
-			const std::uint32_t forward = Extensions::DrawFamilyOf(a_family).contribution.program.descriptors.forward;
+			const std::uint32_t forward = Extensions::DrawFamilyOf(a_family).program.descriptors.forward;
 			return { ShaderStageSpec{ false, forward }, ShaderStageSpec{ true, forward, false, false, 0, 0, 0, false, true } };
 		}
 	}
@@ -867,9 +861,9 @@ namespace SceneRenderer
 		if (a_shader.shaderType.get() == RE::BSShader::Type::Utility)
 			return kUtilitySourcePath;
 		if (const auto drawFamily = Extensions::DrawFamilyOfShader(static_cast<std::uint8_t>(a_shader.shaderType.get())); drawFamily != Api::DrawFamily::Count)
-			return Extensions::DrawFamilyOf(drawFamily).sourcePath;
+			return std::string(Extensions::DrawFamilyOf(drawFamily).program.sourcePath);
 		if (const auto family = Extensions::FamilyOfShader(static_cast<std::uint8_t>(a_shader.shaderType.get())); family != Api::ProgramFamily::Count)
-			return Extensions::ProgramFamilyOf(family).sourcePath;
+			return std::string(Extensions::ProgramFamilyOf(family).sourcePath);
 		return kSourcePath;
 	}
 
@@ -883,9 +877,9 @@ namespace SceneRenderer
 		if (utility)
 			out = { utilitySource, kUtilitySourcePath, SourceKind::Utility, out.pulled };
 		else if (drawFamily != Api::DrawFamily::Count)
-			out = { drawFamilySources[static_cast<std::size_t>(drawFamily)], Extensions::DrawFamilyOf(drawFamily).sourcePath.c_str(), SourceKind::DrawFamily, out.pulled };
+			out = { drawFamilySources[static_cast<std::size_t>(drawFamily)], Extensions::DrawFamilyOf(drawFamily).program.sourcePath.data(), SourceKind::DrawFamily, out.pulled };
 		else if (family != Api::ProgramFamily::Count)
-			out = { (out.pulled ? familyPulledSources : familySources)[static_cast<std::size_t>(family)], Extensions::ProgramFamilyOf(family).sourcePath.c_str(),
+			out = { (out.pulled ? familyPulledSources : familySources)[static_cast<std::size_t>(family)], Extensions::ProgramFamilyOf(family).sourcePath.data(),
 				SourceKind::ProgramFamily, out.pulled };
 		else if (out.pulled)
 			out.source = pulledSource;
@@ -1345,7 +1339,7 @@ namespace SceneRenderer
 	{
 		const auto user = static_cast<StageUser>(a_user);
 		const auto f = DrawFamilyIndexOf(user);
-		const auto& family = Extensions::DrawFamilies()[f];
+		const auto& family = Extensions::DrawFamilies()[f].program;
 		if (IsDrawFamilyForward(user)) {
 			FinishEntry(*drawFamilyForwardEntries[f], nullptr, laneStats.failed, [&](std::size_t a_stage) {
 				return fmt::format("SPIR-V build of the forward {} {} failed", family.name, a_stage ? "PS" : "VS");

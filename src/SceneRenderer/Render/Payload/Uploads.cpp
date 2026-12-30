@@ -1,13 +1,13 @@
 // The main epochs' commit on the render thread.
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/Commits.h"
-#include "SceneRenderer/Extensions/LightVolumes.h"
+#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/SunVolume.h"
-#include "SceneRenderer/Extensions/VertexStreams.h"
+#include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
@@ -358,10 +358,9 @@ namespace SceneRenderer
 			LatchMapHide(a_latch);
 			if (depthOnly) {
 				// Captured at frame start (Features/Fades).
-				Extensions::RootStatesLatchGlobals(a_latch.fadeEye, a_latch.treeHeight);
+				Api::LatchRootGlobals(a_latch.fadeEye, a_latch.treeHeight);
 				// For terrain twin buckets. Zero without a test.
-				if (const auto nearTest = Extensions::NearTwin().nearTest)
-					nearTest(a_latch.terrainNear);
+				(void)Api::NearTwinTest(a_latch.terrainNear);
 				DCLF::Diagnostics::Notify(DCLF::Diagnostics::CullLatchWritten{ a_latch, true });
 			}
 			// Both segments read LOD skin levels from them.
@@ -376,7 +375,7 @@ namespace SceneRenderer
 			// Needed every frame, whether or not the entry exclusion ran.
 			sunCascades.clear();
 			Api::SunCascadeSink cascadeSink(sunCascades);
-			Extensions::SampleSunCascades(cascadeSink);
+			Api::SampleSunCascades(cascadeSink);
 			// Without cascades sun-lit passes draw unshadowed, which is only right in interiors.
 			const auto& snapshot = Snapshot::Current();
 			sunTestEmpty += sunCascades.empty() && !(snapshot && snapshot->interior) ? 1 : 0;
@@ -386,8 +385,7 @@ namespace SceneRenderer
 				sunTestEmpty = 0;
 			}
 			shadowVolumes.clear();
-			Api::LightVolumeSink sink(shadowVolumes);
-			Extensions::SampleLightVolumes(sink);
+			Api::SampleLightVolumes(shadowVolumes);
 		}
 		if (sunCascades.size() > a_shape.latchLayout.cascades || shadowVolumes.size() > a_shape.latchLayout.shadowVolumes) {
 			++revisions.latchClamped[a_revisionEpoch];
@@ -407,13 +405,6 @@ namespace SceneRenderer
 		std::array<ID3D11ShaderResourceView*, Extensions::kFrameTextureSlots> frameTextureViews{};
 		for (std::size_t i = 0; i < frameTextures.size() && !depthOnly; ++i)
 			frameTextureViews[i] = Extensions::MainViewOf(frameTextures[i]);
-		const auto graphBuffers = Extensions::RegisteredFrameGraphBuffers();
-		std::array<bool, kTextureRegisters> onGraph{};
-		for (std::size_t b = 0; b < graphBuffers.size() && !depthOnly; ++b)
-			if ((epochResources->graphBuffers >> b) & 1)
-				for (std::uint32_t r = 0; r < graphBuffers[b].count; ++r)
-					if (graphBuffers[b].firstRegister + r < kTextureRegisters)
-						onGraph[graphBuffers[b].firstRegister + r] = true;
 		// The graph buffers the colour passes declare.
 		std::array<bool, kTextureRegisters> copied{};
 		for (const auto& frameBuffer : depthOnly ? decltype(epochResources->frameBuffers){} : epochResources->frameBuffers)
@@ -430,12 +421,12 @@ namespace SceneRenderer
 			auto* const view = texture ? frameTextureViews[at] : nullptr;
 			// Declared by the colour passes, so the published texture's descriptor serves and nothing is imported.
 			std::uint32_t graphIndex = 0;
-			if (onGraph[t] || copied[t]) {
+			if (copied[t]) {
 				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
 				continue;
 			}
-			if ((texture && Extensions::FrameTextureIndex(Extensions::GraphTextureReader::Colour, t, *texture, view, graphIndex)) ||
-				(t == kCharacterLightRegister && Extensions::AdaptedLuminanceTextureIndex(Extensions::GraphTextureReader::Colour, t, graphIndex))) {
+			if ((texture && Extensions::FrameTextureIndex(*texture, view, graphIndex)) ||
+				(t == kCharacterLightRegister && Extensions::AdaptedLuminanceTextureIndex(graphIndex))) {
 				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
 				a_frameTextures[t] = graphIndex;
 				continue;
@@ -446,23 +437,8 @@ namespace SceneRenderer
 		}
 		for (const auto& texture : frameTextures) {
 			std::uint32_t graphIndex = 0;
-			if (depthOnly && texture.depth && texture.graphId && Extensions::FrameTextureIndex(Extensions::GraphTextureReader::Depth, texture.textureRegister, texture, nullptr, graphIndex))
+			if (depthOnly && texture.depth && texture.graphId && Extensions::FrameTextureIndex(texture, nullptr, graphIndex))
 				a_frameTextures[texture.textureRegister] = graphIndex;
-		}
-		ZoneNamedN(graphBuffersZone, "CS.DCLF.CMP.FT.GraphBuffers", true);
-		// Declared by the colour passes, so the reads are ordered.
-		for (std::size_t b = 0; b < graphBuffers.size() && !depthOnly; ++b) {
-			if (!((epochResources->graphBuffers >> b) & 1))
-				continue;
-			const bool indexed = graphBuffers[b].indices(std::span(a_frameTextures).subspan(graphBuffers[b].firstRegister, graphBuffers[b].count));
-			// The producer left the graph since the epoch was built. Its registers read null until the next setup.
-			for (std::uint32_t r = 0; !indexed && r < graphBuffers[b].count; ++r) {
-				const std::uint32_t t = graphBuffers[b].firstRegister + r;
-				if (t >= kTextureRegisters)
-					continue;
-				auto& held = frameTextureBindings[t];
-				a_frameTextures[t] = HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
-			}
 		}
 		ZoneNamedN(frameBuffersZone, "CS.DCLF.CMP.FT.FrameBuffers", true);
 		for (const auto& frameBuffer : depthOnly ? decltype(epochResources->frameBuffers){} : epochResources->frameBuffers) {
@@ -477,7 +453,7 @@ namespace SceneRenderer
 		const auto& adopted = a_commit.adopted;
 		const auto& epochResources = a_commit.resources;
 		const bool depthOnly = a_commit.depthOnly;
-		Extensions::UploadVertexStream(adopted, a_commit.payload.body->streamRows, *epochResources->scene, a_commit.uploads);
+		Api::UploadVertexStream(adopted, a_commit.payload.body->streamRows, *epochResources->scene, a_commit.uploads);
 		Extensions::RunCommitHooks({ depthOnly ? Api::CommitKind::Depth : Api::CommitKind::Colour, adopted, Scene::FrameView::Get().GetTables(),
 			Scene::FrameView::Get().SceneStep(), *epochResources->scene, a_commit.uploads, &a_commit.latched, a_commit.bindingOwners, nullptr, a_commit.parts[Draws::PayloadPart::MaterialRows].ref, a_commit.payload.body,
 			a_commit.payload.body->streamRows });

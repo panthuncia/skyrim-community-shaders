@@ -29,7 +29,7 @@ namespace DCLF::Features::Water::Indirect
 		constexpr bool HasColours(std::uint64_t a_vertexLayout) { return ((static_cast<std::uint32_t>(a_vertexLayout) >> 0x16) & 0x3C) != 0; }
 
 		/** @brief The Stencil technique, with Vc when the geometry has colours. */
-		Api::DeferredKey MaskProgramKey(const Api::DeferredKey& a_key)
+		Api::ProgramKey MaskProgramKey(const Api::ProgramKey& a_key)
 		{
 			auto key = a_key;
 			key.vertexDescriptor = key.pixelDescriptor = Port::RawDescriptor(HasColours(a_key.vertexLayout) ? Port::kMaskColorsPass : Port::kMaskPass);
@@ -37,28 +37,28 @@ namespace DCLF::Features::Water::Indirect
 		}
 
 		/** @brief The stencil is off, for which the engine's reference is 0xFF. */
-		bool DrawsMask(const Api::DeferredKey&, std::uint8_t& a_stencilRef)
+		bool DrawsMask(const Api::ProgramKey&, std::uint8_t& a_stencilRef)
 		{
 			a_stencilRef = 0xFF;
 			return true;
 		}
 
 		/** @brief A key the surface cannot draw fails its build in SurfaceState and draws nothing. */
-		bool DrawsSurface(const Api::DeferredKey&, std::uint8_t& a_stencilRef)
+		bool DrawsSurface(const Api::ProgramKey&, std::uint8_t& a_stencilRef)
 		{
 			a_stencilRef = WaterScene::kSurfaceStencilRef;
 			return true;
 		}
 
 		/** @brief Writes only the normals mask and the motion vectors, with the stencil off, as the engine draws water without a water-type bit. */
-		bool MaskState(const Api::DeferredKey&, Api::DeferredRangeState& a_state)
+		bool MaskState(const Api::ProgramKey&, Api::DeferredRangeState& a_state)
 		{
 			a_state = { .writeMode = kMaskWriteMode, .depthMode = kMaskDepthMode, .stencilMode = 0, .stencilWriteMask = 0, .twoSided = true };
 			return true;
 		}
 
 		/** @brief The plain techniques (0, LOD and simple, without Wading), also under water. Tests bit 0 (mode 30, ref 1) whatever the water type. */
-		bool SurfaceState(const Api::DeferredKey& a_key, Api::DeferredRangeState& a_state)
+		bool SurfaceState(const Api::ProgramKey& a_key, Api::DeferredRangeState& a_state)
 		{
 			const std::uint32_t technique = Port::TechniqueOf(a_key.vertexDescriptor);
 			if (technique != 0 && technique != Port::kTechniqueLod && technique != Port::kTechniqueSimple)
@@ -70,7 +70,7 @@ namespace DCLF::Features::Water::Indirect
 		}
 
 		/** @brief Technique 8 of the same shape. */
-		Api::DeferredKey UnderwaterProgramKey(const Api::DeferredKey& a_key)
+		Api::ProgramKey UnderwaterProgramKey(const Api::ProgramKey& a_key)
 		{
 			auto key = a_key;
 			key.vertexDescriptor = Port::UnderwaterDescriptor(a_key.vertexDescriptor);
@@ -152,6 +152,7 @@ namespace DCLF::Features::Water::Indirect
 		});
 		a_context.RegisterDeferredRange({ .slot = Api::DeferredRangeSlot::Range0,
 			.name = "water-mask",
+			.timing = "cs.dclf.deferred.water-mask",
 			.family = Api::ProgramFamily::Water,
 			.draws = &DrawsMask,
 			.target = &MaskTarget,
@@ -162,6 +163,7 @@ namespace DCLF::Features::Water::Indirect
 			.hostReady = &MaskHostReady });
 		a_context.RegisterDeferredRange({ .slot = Api::DeferredRangeSlot::Range1,
 			.name = "water-surface",
+			.timing = "cs.dclf.deferred.water-surface",
 			.family = Api::ProgramFamily::Water,
 			.draws = &DrawsSurface,
 			.target = &SurfaceTarget,

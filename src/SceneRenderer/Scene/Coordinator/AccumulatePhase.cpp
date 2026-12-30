@@ -5,7 +5,7 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
-#include "SceneRenderer/Extensions/LightVolumes.h"
+#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
@@ -30,12 +30,6 @@ namespace SceneRenderer::Scene
 		{
 			static const auto& techniques = Extensions::RegisteredTechniques();
 			return Extensions::TechniqueObjectFlags(techniques, a_technique);
-		}
-
-		std::uint64_t LandscapeLightFlags()
-		{
-			static const std::uint64_t flags = Extensions::LightVolumes().landscapeFlags;
-			return flags;
 		}
 	}
 
@@ -77,7 +71,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::RefreshAncestorValue(Tracked& a_entry)
 	{
-		std::int32_t value = Extensions::AncestorValue()->none;
+		std::int32_t value = Api::kNoAncestorValue;
 		if (ancestorMap && a_entry.ancestorKey)
 			if (const auto found = ancestorMap->find(a_entry.ancestorKey); found != ancestorMap->end())
 				value = found->second;
@@ -97,7 +91,7 @@ namespace SceneRenderer::Scene
 		if (auto posted = channels.ancestorMapPosted.Take()) {
 			ancestorMap = posted->map;
 			ancestorMapGeneration = posted->generation;
-			if (Extensions::AncestorValueOn())
+			if (Api::AncestorValueOn())
 				RefreshAncestorValues();
 		}
 	}
@@ -175,7 +169,7 @@ namespace SceneRenderer::Scene
 
 		TracyCZoneEnd(captureZone);
 
-		const bool ancestorValueOn = Extensions::AncestorValueOn();
+		const bool ancestorValueOn = Api::AncestorValueOn();
 		JoinFrame frame{ frameInterior, DecalBiasWitness(), ancestorValueOn };
 
 		// Every other record keeps its binding, or has none and is only a culling candidate.
@@ -371,7 +365,7 @@ namespace SceneRenderer::Scene
 		if (!rules.rawPermutation && (descriptors.decalGroup == 2 || descriptors.forward) && alphaBlending &&
 			static_cast<RE::NiAlphaProperty::AlphaFunction>((alpha->flags >> 5) & 0xF) == RE::NiAlphaProperty::AlphaFunction::kOne)  // GetDestBlendMode
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::AdditiveLighting);
-		permutation.extraFeatureDescriptor = rules.rawPermutation || RasterRefraction(key.rasterFlags) ? 0u : Extensions::LightingKeyPermutation(RasterLightingSpare(key.rasterFlags));
+		permutation.extraFeatureDescriptor = rules.rawPermutation || RasterRefraction(key.rasterFlags) ? 0u : Api::LightingKeyPermutation(RasterLightingSpare(key.rasterFlags));
 		// One key bit with two meanings: only ENABLE_LL's Effect and particle shaders read the first, only Lighting's hair the second.
 		if ((key.rasterFlags & kRasterSourceAlphaBlend) && !RasterRefraction(key.rasterFlags))
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>((key.rasterFlags & (kRasterEffect | kRasterParticleShader)) ?
@@ -741,10 +735,9 @@ namespace SceneRenderer::Scene
 		}
 		r.pass = membership.pass;
 		if (const auto* fadeNode = r.leaf.fadeNode) {
-			Api::RootTestOutput test;
-			Extensions::RootStatesTest(*fadeNode, FrameGlobals::Current(), test);
+			const auto test = Api::TestRoot(*fadeNode);
 			r.pass.fadeDistance = test.distance;
-			r.pass.heightTest = (test.objectFlags & kObjectHeightTest) != 0;
+			r.pass.heightTest = test.height;
 		}
 		r.kind = JoinPre::Kind::Pass;
 	}
@@ -792,9 +785,9 @@ namespace SceneRenderer::Scene
 		r.kind = JoinResult::Kind::Joined;
 		if (r.classified)
 			KeyJoin(layer, *propertyRecord, frameInterior, r);
-		if (Extensions::AncestorValueOn() && entry.ancestorMapGeneration != ancestorMapGeneration) {
+		if (Api::AncestorValueOn() && entry.ancestorMapGeneration != ancestorMapGeneration) {
 			r.ancestorSet = true;
-			r.ancestorValue = Extensions::AncestorValue()->none;
+			r.ancestorValue = Api::kNoAncestorValue;
 			if (ancestorMap && entry.ancestorKey)
 				if (const auto it = ancestorMap->find(entry.ancestorKey); it != ancestorMap->end())
 					r.ancestorValue = it->second;
@@ -841,7 +834,7 @@ namespace SceneRenderer::Scene
 			rasterFlags |= ShapeRasterFlags(descriptors, r.leaf.Type());
 		// A refraction key never draws its Lighting pipeline.
 		if (!descriptors.port && !descriptors.refraction)
-			rasterFlags |= Extensions::LightingKeyBitsOf(view) << kRasterLightingSpareShift;
+			rasterFlags |= Api::LightingKeyBitsOf(view) << kRasterLightingSpareShift;
 		const auto& family = Extensions::FamilyRulesOfKind(descriptors.port);
 		rasterFlags |= family.keyBit;
 		if (descriptors.port && family.keyBit)
@@ -851,8 +844,8 @@ namespace SceneRenderer::Scene
 		if (!descriptors.port && !descriptors.refraction && Util::ShaderDescriptor::HasHairNormalFlow(a_property.flags))
 			rasterFlags |= kRasterHairNormalFlow;
 		// The runtime descriptors are the permutation block's, as MakeJoinPipeline writes it.
-		r.key = PipelineKey{ descriptors.vertex, descriptors.pixel, rasterFlags, descriptors.pass,
-			VertexLayoutOf(tables.geometries[r.geometrySlot].vertexDesc), descriptors.rawVertex, descriptors.rawPixel & ~descriptors.pixel };
+		r.key = PipelineKey{ { descriptors.vertex, descriptors.pixel, rasterFlags, descriptors.pass, VertexLayoutOf(tables.geometries[r.geometrySlot].vertexDesc) },
+			descriptors.rawVertex, descriptors.rawPixel & ~descriptors.pixel };
 		// In an interior, external emittance needs an emittance source on the object's reference.
 		const bool suppress = a_interior && (a_property.flags & static_cast<std::uint64_t>(PropertyFlag::kExternalEmittance)) && !r.leaf.node->emittance;
 		r.staticFlags = (alphaTest ? kObjectAlphaTest : 0u) | (twoSided ? kObjectTwoSided : 0u) |
@@ -866,8 +859,8 @@ namespace SceneRenderer::Scene
 		                (descriptors.decalGroup ? kObjectDecal | (descriptors.decalGroup << kObjectDecalGroupShift) : 0u) |
 		                (descriptors.terrainGroup << kObjectTerrainGroupShift) |
 		                (descriptors.forward ? kObjectForward : 0u) |
-		                (!descriptors.port && (a_property.flags & LandscapeLightFlags()) ? kObjectLandscapeLights : 0u) |
-		                (!descriptors.port ? Extensions::LightingObjectFlagsOf(view) : 0u);  // Integrations/SubsurfaceScattering's kObjectBeastRace
+		                (!descriptors.port && (a_property.flags & Api::LandscapeLightFlags()) ? kObjectLandscapeLights : 0u) |
+		                (!descriptors.port ? Api::LightingObjectFlagsOf(view) : 0u);  // Integrations/SubsurfaceScattering's kObjectBeastRace
 		r.featureBits = Extensions::FeatureObjectBitsOf(view, descriptors.port != 0);
 	}
 

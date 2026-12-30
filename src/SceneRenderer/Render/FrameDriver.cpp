@@ -578,7 +578,7 @@ namespace SceneRenderer
 		}
 		{
 			DCLF_ZONE("CS.DCLF.BF.RootStatesKick");
-			Extensions::RootStatesKick();
+			Api::KickRootWriteBack();
 		}
 		{
 			DCLF_ZONE("CS.DCLF.BF.KickVisibilityReadback");

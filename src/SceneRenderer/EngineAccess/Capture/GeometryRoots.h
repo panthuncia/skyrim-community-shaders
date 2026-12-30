@@ -1,6 +1,6 @@
 #pragma once
 
-// Parentless nodes that a geometry draws, such as the node of a mesh particle system's meshes (GeometryRootContribution).
+// Parentless nodes that a geometry draws, such as the node of a mesh particle system's meshes (Api::GeometryRootOf).
 //
 // No child edit names such a node: its geometry's subtree joins and leaves the world, and the node with it. So the tracker's hooks ask
 // here at those edits, and the node joins and leaves as an attached parentless root. It counts as hidden while its geometry is, or anything

@@ -3,33 +3,26 @@
 // DCLF's extension API: a feature is a name and an install function that registers extension points. Most Community Shaders features
 // need none of it (docs/new-feature-template). Use it to add a kind of object, a view or a per-object value to the scene.
 
-#include "SceneRenderer/Api/AncestorValues.h"
 #include "SceneRenderer/Api/ClassifyInputs.h"
 #include "SceneRenderer/Api/Commits.h"
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Api/CullInputs.h"
 #include "SceneRenderer/Api/DeferredRanges.h"
-#include "SceneRenderer/Api/DepthPyramid.h"
 #include "SceneRenderer/Api/DrawFamilies.h"
 #include "SceneRenderer/Api/EngineEvents.h"
 #include "SceneRenderer/Api/Epochs.h"
 #include "SceneRenderer/Api/FrameBindings.h"
 #include "SceneRenderer/Api/FrameValues.h"
-#include "SceneRenderer/Api/LatePoses.h"
-#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/Api/MainRanges.h"
 #include "SceneRenderer/Api/Materials.h"
 #include "SceneRenderer/Api/ObjectContributors.h"
 #include "SceneRenderer/Api/Passes.h"
 #include "SceneRenderer/Api/Payload.h"
 #include "SceneRenderer/Api/Reports.h"
-#include "SceneRenderer/Api/RootStates.h"
 #include "SceneRenderer/Api/SceneResources.h"
 #include "SceneRenderer/Api/ShadingFields.h"
 #include "SceneRenderer/Api/ShadowViews.h"
-#include "SceneRenderer/Api/SunVolume.h"
 #include "SceneRenderer/Api/TableFamilies.h"
-#include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Api/Views.h"
 
 #include <string>
@@ -56,19 +49,13 @@ namespace SceneRenderer::Api
 		/** @brief Returns false, and never calls the observer, when the entry ownership failed to install. */
 		virtual bool RegisterOwnedRootsObserver(const OwnedRootsObserver& a_observer) = 0;
 		virtual EngineChannelId RegisterEngineChannel(const EngineChannel& a_channel) = 0;
-		/** @brief Looks up a channel by name, from any feature. Pushes are dropped until every install has run. */
-		virtual EngineChannelId NeedEngineChannel(std::string_view a_name) = 0;
-		virtual void RegisterShowVeto(const ShowVeto& a_veto) = 0;
-		virtual void RegisterNodeCapture(const NodeCaptureContribution& a_capture) = 0;
 		virtual TableFamilyId RegisterTableFamily(const TableFamily& a_family) = 0;
 		virtual CoordinatorComponentId RegisterCoordinatorComponent(const CoordinatorComponent& a_component) = 0;
 		virtual void RegisterTechnique(const TechniqueContribution& a_technique) = 0;
 		virtual void RegisterGeometryType(const GeometryTypeContribution& a_type) = 0;
 		virtual CategoryRootId RegisterCategoryRoots(const CategoryRootsContribution& a_roots) = 0;
 		virtual void RegisterUnheldRoots(const UnheldRootsContribution& a_roots) = 0;
-		virtual void RegisterGeometryRoot(const GeometryRootContribution& a_root) = 0;
 		virtual void RegisterGeometryClaim(const GeometryClaimContribution& a_claim) = 0;
-		virtual void RegisterShading(const ShadingContribution& a_shading) = 0;
 		/** @brief All registrations share Extensions::kFrameGlobalsFloats floats. */
 		virtual FrameGlobalsSlot RegisterFrameGlobals(const FrameGlobalsContribution& a_globals) = 0;
 		virtual ViewSetId RegisterView(const ViewContribution& a_view) = 0;
@@ -82,41 +69,24 @@ namespace SceneRenderer::Api
 		virtual void RegisterMainRange(const MainRangeContribution& a_range) = 0;
 		/** @brief Also registers the group's main range. The slot must be an appended one. */
 		virtual void RegisterHeldGroup(const HeldGroupContribution& a_group) = 0;
-		virtual void RegisterNearTwin(const NearTwinContribution& a_twin) = 0;
 		virtual void RegisterDeferredRange(const DeferredRangeContribution& a_range) = 0;
-		/** @brief The stream's scene resources must be registered first. */
-		virtual void RegisterVertexStream(const VertexStreamContribution& a_stream) = 0;
 		virtual void RegisterPaletteRows(const PaletteRowsContribution& a_rows) = 0;
 		/** @brief Returns the port's material kind. Lighting is kind 0, and ports count up from 1. */
-		virtual std::uint8_t RegisterMaterialPort(const MaterialPortContribution& a_port) = 0;
+		virtual void RegisterMaterialPort(const MaterialPortContribution& a_port) = 0;
 		/** @brief The family's shader type must belong to a material port. */
 		virtual void RegisterProgramFamily(const ProgramFamilyContribution& a_family) = 0;
 		virtual void RegisterFrameConstantRow(const FrameConstantRow& a_row) = 0;
 		/** @brief Frame textures, graph buffers and frame data take free registers from t16 to t127. */
 		virtual void RegisterFrameTexture(const FrameTexture& a_texture) = 0;
-		virtual void RegisterFrameGraphBuffers(const FrameGraphBuffers& a_buffers) = 0;
 		virtual void RegisterFrameData(const FrameData& a_data) = 0;
-		virtual void RegisterLightVolumes(const LightVolumesContribution& a_volumes) = 0;
-		virtual void RegisterSunVolume(const SunVolumeContribution& a_volume) = 0;
-		virtual void RegisterAncestorValue(const AncestorValueContribution& a_value) = 0;
-		virtual void RegisterLatePose(const LatePoseContribution& a_pose) = 0;
 		virtual void RegisterShadingField(const ShadingFieldContribution& a_field) = 0;
-		virtual void RegisterMainCullInput(const MainCullInputContribution& a_input) = 0;
 		virtual void RegisterCullBinding(const CullBinding& a_binding) = 0;
-		virtual void RegisterDepthPyramid(const DepthPyramidContribution& a_pyramid) = 0;
-		/** @brief The states' table family must be registered first. */
-		virtual void RegisterRootStates(const RootStatesContribution& a_states) = 0;
 		virtual void RegisterMaterialContributor(const MaterialContributor& a_contributor) = 0;
 		virtual ReferenceFactId RegisterReferenceFact(const ReferenceFact& a_fact) = 0;
 		/** @brief Declares an integer extra data whose value the geometry record keeps, read with LightingJoinView::Extra. */
 		virtual GeometryExtraId DeclareGeometryExtra(std::string_view a_extraName) = 0;
-		/** @brief What fills the unused w of a ProjectedUV object's colour row (ProjectedUVParams2). One registration only. Pure. */
-		virtual void RegisterProjectedValue(float (*a_value)(const LightingJoinView& a_view)) = 0;
 		virtual void RegisterPropertyBits(const PropertyBits& a_bits) = 0;
-		virtual void RegisterLightingObjectFlag(const LightingObjectFlag& a_flag) = 0;
 		virtual void RegisterFeatureObjectBit(const FeatureObjectBit& a_bit) = 0;
-		virtual void RegisterLightingKeyBits(const LightingKeyBits& a_bits) = 0;
-		virtual void RegisterLightingPassRules(const LightingPassRules& a_rules) = 0;
 		virtual void DeclarePerDrawBuffer(const PerDrawBuffer& a_buffer) = 0;
 
 	protected:

@@ -17,13 +17,6 @@ namespace DCLF::Features::Decals
 		{
 			Extensions::PushNodeUpdate(SceneWriter::Arg<RE::NiAVObject*>(a_event, 0), Api::kNodeFieldCaptured);
 		}
-
-		// Array order. OnVisible culls these last to first instead of the node's children.
-		void CaptureDecals(const void* a_node, std::vector<const void*>& a_out)
-		{
-			for (const auto& decal : static_cast<const RE::BGSDecalNode*>(a_node)->GetRuntimeData().decals)
-				a_out.push_back(decal ? decal->Get3D() : nullptr);
-		}
 	}
 
 	const void* DecalNodeRtti()
@@ -36,9 +29,16 @@ namespace DCLF::Features::Decals
 	{
 		SceneWriter::FollowCall(SWF_HOOK_DECAL_ARRAY_EDIT, &OnDecalArrayEdit, SWF_PHASE_POST);
 	}
+}
 
-	void RegisterDecalCapture(Api::InstallContext& a_context)
+namespace SceneRenderer::Api
+{
+	bool HasOrderedList(const void* a_rtti) { return a_rtti == DCLF::Features::Decals::DecalNodeRtti(); }
+
+	// Array order. OnVisible culls these last to first.
+	void CaptureOrderedList(const RE::NiAVObject& a_node, std::vector<const void*>& a_out)
 	{
-		a_context.RegisterNodeCapture({ .name = "decal node", .rtti = &DecalNodeRtti, .capture = &CaptureDecals });
+		for (const auto& decal : static_cast<const RE::BGSDecalNode&>(a_node).GetRuntimeData().decals)
+			a_out.push_back(decal ? decal->Get3D() : nullptr);
 	}
 }

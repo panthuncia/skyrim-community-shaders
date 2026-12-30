@@ -65,7 +65,7 @@ namespace DCLF::Features::Effects
 	inline constexpr std::array<std::uint8_t, kEffectVSVariables> kEffectVSPlaces{ 0, 12, 0, 48, 0, 4, 8, 8, 4, 0, 56, 0, 52, 24 };
 	inline constexpr std::array<std::uint8_t, kEffectPSVariables> kEffectPSPlaces{ 32, 36, 40, 44, 0, 4, 8, 12, 16, 20, 24, 28, 4, 0, 6, 0, 4, 8, 0 };
 
-	/** @brief The first port registered, after Core's Lighting at 0. */
+	/** @brief The Effect port's material kind. */
 	inline constexpr std::uint8_t kMaterialKindEffect = 1;
 
 	// GetRenderPasses' descriptor build (AE 106881), named as ShaderCache.h's EffectShaderFlags.

@@ -38,33 +38,38 @@ namespace DCLF::Integrations::ExtendedTranslucency
 			return material == Model::Disabled ? Model::DescriptorDisabled : material;
 		}
 
-		// The model XOR DescriptorDisabled, or 0. The shader reads every descriptor from 5 up as disabled, so those models need no value
-		// and the ones below kFirstKeyValue stay free.
-		std::uint32_t KeyBits(const Api::LightingJoinView& a_view)
-		{
-			const auto bits = globals::features::extendedTranslucency.loaded ? (Model::DescriptorDisabled ^ TranslucencyModelOf(a_view)) & 7u : 0u;
-			return bits >= kFirstKeyValue ? bits : 0u;
-		}
-
-		// As the shader's ExtraFeatureDescriptor holds the model.
-		std::uint32_t Permutation(std::uint32_t a_keyBits)
-		{
-			return globals::features::extendedTranslucency.loaded ?
-			           (a_keyBits >= kFirstKeyValue ? Model::DescriptorDisabled ^ a_keyBits : Model::DescriptorDisabled) << ::ExtendedTranslucency::ExtraFeatureDescriptorShift :
-			           0u;
-		}
-
 		void Install(Api::InstallContext& a_context)
 		{
 			materialExtra = a_context.DeclareGeometryExtra("AnisotropicAlphaMaterial");
 			// "Skinned Mesh Only". A key keeps the answer of its join, so a change has to make every object join again.
 			a_context.RegisterClassifyInput({ .input = Api::ClassifyInput::SkinnedTranslucency, .sample = [] { return globals::features::extendedTranslucency.settings.SkinnedOnly; } });
-			a_context.RegisterLightingKeyBits({ .keyBits = &KeyBits, .permutation = &Permutation });
 		}
 	}
 
 	Api::Feature Integration()
 	{
 		return { .name = "extended translucency", .install = &Install, .status = [] { return FeatureStatus(globals::features::extendedTranslucency); } };
+	}
+}
+
+namespace SceneRenderer::Api
+{
+	// The model XOR DescriptorDisabled, or 0. The shader reads every descriptor from 5 up as disabled, so those models need no value
+	// and the ones below kFirstKeyValue stay free.
+	std::uint32_t LightingKeyBitsOf(const LightingJoinView& a_view)
+	{
+		using namespace DCLF::Integrations::ExtendedTranslucency;
+		static_assert(Extensions::kLightingKeySpareBits == 3);
+		const auto bits = globals::features::extendedTranslucency.loaded ? (Model::DescriptorDisabled ^ TranslucencyModelOf(a_view)) & 7u : 0u;
+		return bits >= kFirstKeyValue ? bits : 0u;
+	}
+
+	// As the shader's ExtraFeatureDescriptor holds the model.
+	std::uint32_t LightingKeyPermutation(std::uint32_t a_keyBits)
+	{
+		using namespace DCLF::Integrations::ExtendedTranslucency;
+		return globals::features::extendedTranslucency.loaded ?
+		           (a_keyBits >= kFirstKeyValue ? Model::DescriptorDisabled ^ a_keyBits : Model::DescriptorDisabled) << ::ExtendedTranslucency::ExtraFeatureDescriptorShift :
+		           0u;
 	}
 }

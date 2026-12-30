@@ -5,8 +5,6 @@
 #include <array>
 #include <cstdint>
 #include <span>
-#include <string>
-#include <string_view>
 #include <vector>
 
 namespace RE
@@ -46,20 +44,13 @@ namespace SceneRenderer::Extensions
 {
 	// Grow it before registering more.
 	inline constexpr std::uint32_t kEngineChannelSlots = 6;
-	// Marks a channel id as a need resolved by name. The low bits are the need's slot.
-	inline constexpr std::uint32_t kEngineChannelNeedBit = 1u << 31;
-	inline constexpr std::uint32_t kEngineChannelNeedSlots = 2;
-	// Main thread, at the end of InstallFeatures. Unbound needs drop their pushes.
-	void BindEngineChannelNeeds(std::span<const std::string> a_needs);
-	// Any thread, lock-free, after the store it reports. Dropped before needs are bound, for an unbound need, or for a channel without push.
-	void PushChannelKey(Api::EngineChannelId a_channel, const void* a_key);
 
 	// Pushes from the features' engine hooks. Any thread, after InstallFeatures, after the store they report and in order with the
 	// thread's earlier pushes.
 	// a_pinned stay pinned until the batch is released. Ignored for token 0 or once the tracker has stopped.
 	void PushStacked(Api::EngineChannelId a_channel, std::uint64_t a_token, std::span<RE::NiAVObject* const> a_pinned, std::span<RE::NiAVObject* const> a_named);
-	// Only if the channel's wake is Pass.
-	void WakeChannel(Api::EngineChannelId a_channel);
+	// Wakes a scene pass, for what a component takes itself.
+	void WakeComponents();
 	// A store to a_object's kHidden bit.
 	void PushReservedHidden(const RE::NiAVObject* a_object);
 	// A store to a ranged geometry's segments.

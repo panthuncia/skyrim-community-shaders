@@ -8,7 +8,6 @@
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Api/MaterialWrites.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
@@ -325,6 +324,7 @@ namespace DCLF::Features::Water::WaterScene
 		const auto& vs = VsSpace();
 		const auto& ps = PsSpace();
 		static const Api::MaterialPortContribution port{
+			.kind = kMaterialKindWater,
 			.name = "water",
 			.shaderType = static_cast<std::uint8_t>(RE::BSShader::Type::Water),
 			.propertyRtti = []() -> const void* { return REL::Relocation<const RE::NiRTTI*>{ RE::BSWaterShaderProperty::Ni_RTTI }.get(); },
@@ -341,8 +341,7 @@ namespace DCLF::Features::Water::WaterScene
 			.variants = &WaterVariants,
 			.variantNames = kVariantNames,
 		};
-		if (a_context.RegisterMaterialPort(port) != kMaterialKindWater)
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the water port did not take material kind 2 (Effects' port must register first, and no other before it)");
+		a_context.RegisterMaterialPort(port);
 		SceneWriter::FollowCall(SWF_HOOK_WATER_NORMALS_UPDATE, &OnWaterNormalsUpdate);
 		SceneWriter::FollowCall(SWF_HOOK_WATER_ADD, &OnWaterAdd, SWF_PHASE_POST);
 		SceneWriter::FollowCall(SWF_HOOK_WATER_FLOWMAP, &OnWaterFlowmap, SWF_PHASE_POST);

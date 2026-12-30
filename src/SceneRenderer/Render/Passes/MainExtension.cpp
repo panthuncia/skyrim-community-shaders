@@ -55,14 +55,13 @@ namespace SceneRenderer::Draws
 				Register(a_graph, org::ResourceIdentifier(fmt::format("cs.dclf.native-target{}", i)), resources->native[i]);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.native-depth"), resources->nativeDepth);
 			if (resources->terrainDepth)
-				Register(a_graph, org::ResourceIdentifier(Extensions::NearTwin().resource), resources->terrainDepth);
+				Register(a_graph, org::ResourceIdentifier(Extensions::kNearTwinDepth), resources->terrainDepth);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.taa-mask"), resources->taaMask);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.refraction-normals"), resources->refractionNormals);
 			if (resources->hzb) {
-				const auto& pyramid = *Extensions::DepthPyramidOf();
-				Register(a_graph, org::ResourceIdentifier(pyramid.resource), resources->hzb);
+				Register(a_graph, org::ResourceIdentifier(Extensions::kDepthPyramid), resources->hzb);
 				if (resources->hzbScratch)
-					Register(a_graph, org::ResourceIdentifier(pyramid.scratchResource), resources->hzbScratch);
+					Register(a_graph, org::ResourceIdentifier(Extensions::kDepthPyramidCounter), resources->hzbScratch);
 			}
 		};
 		return MakeEpochExtension(std::move(a_build), Api::EpochShape::Main, {}, std::move(registers));
