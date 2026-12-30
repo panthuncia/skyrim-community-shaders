@@ -79,9 +79,7 @@ namespace SceneRenderer
 			// Since the last report. variants counts submissions of a recording other than the first.
 			std::array<std::uint64_t, kMaxEpochs> unrevised{}, latchClamped{}, submitted{}, variants{};
 			std::uint64_t occlusionSubmitted = 0;
-			// Whether the selected revision has recordings for the graph as built now, and why not.
-			std::array<bool, kMaxEpochs> covered{};
-			std::array<NotDrawnReason, kMaxEpochs> notDrawn{};
+			std::array<EpochVerdict, kMaxEpochs> verdicts{};  // DecideEpochCoverage's
 			/** @brief What an epoch's recordings are for, besides the versions and builds, whose change empties the caches. */
 			struct RecordingInputs
 			{

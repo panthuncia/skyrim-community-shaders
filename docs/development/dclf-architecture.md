@@ -88,7 +88,8 @@ on to the next.
 
 ### The schedule
 
-An **epoch** is a part of the frame that is submitted at once. Epochs, their passes and their order are one table, `Schedule/Frame.cpp`:
+An **epoch** is a part of the frame that is submitted at once. Epochs and their passes are one table, `Schedule/Frame.cpp`. Their order is the recipe table's
+(`src/RenderGraph/Frame/RecipeTable.h`):
 
 | Epoch                    | Submitted              | What it does                                                                                                                                              |
 | ------------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |

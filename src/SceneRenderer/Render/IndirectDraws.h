@@ -68,20 +68,11 @@ namespace SceneRenderer
 		enum class DrawFamily : std::uint8_t;
 	}
 
-	/** @brief Counters for a shared epoch: one that uses another epoch's shape and is submitted by its owner. */
-	struct SharedEpochStats
+	/** @brief The forward epoch's counters. */
+	struct ForwardStats
 	{
-		std::uint64_t reached = 0, epochs = 0, noSharedPayload = 0, noRecording = 0, empty = 0, failed = 0;
+		std::uint64_t reached = 0, epochs = 0, noColour = 0, noRecording = 0, empty = 0, failed = 0;
 		std::uint32_t submittedFrame = ~0u;
-	};
-	/** @brief The owner's hooks for submitting a shared epoch. prepare runs on the render thread right before the execution. */
-	struct SharedEpochSubmit
-	{
-		bool (*prepare)(const Draws::Resources* a_resources, const Draws::PassFrame* a_shape) = nullptr;
-		// True when the shape gives the epoch nothing to draw. The epoch is then skipped, boundary included.
-		bool (*empty)(const Draws::PassFrame& a_shape) = nullptr;
-		// The epoch holds the CPU pipeline's forward site, so the frame's forward run is handed to it (Direct::ForwardReached).
-		bool forwardSite = false;
 	};
 	/** @brief This frame's colour commit, as a pass outside DCLF's epochs reads it (IndirectDraws::TakeColourCommit). */
 	struct ColourCommit
@@ -101,11 +92,6 @@ namespace SceneRenderer
 		std::shared_ptr<const void> owners;
 		Missing missing = Missing::NoCommit;
 		explicit operator bool() const { return missing == Missing::None; }
-	};
-	struct SharedEpochResult
-	{
-		bool submitted = false;
-		bool optional = false;
 	};
 
 	/**
@@ -168,16 +154,18 @@ namespace SceneRenderer
 		/** @brief Runs the colour epoch. Called at the end of the main pass's opaque batches. */
 		void ExecuteColour();
 
-		/** @brief Submits a shared epoch at its owner's hook, at most once a frame, after this frame's commit of the epoch it shares with. */
-		SharedEpochResult SubmitSharedEpoch(std::uint32_t a_epoch, const SharedEpochSubmit& a_submit);
+		/**
+		 * @brief Submits the forward epoch, at most once a frame, after this frame's colour commit. a_refraction runs right before it and says
+		 * whether its recording draws the refraction normals. Returns whether they were drawn.
+		 */
+		bool SubmitForward(bool (*a_refraction)(const Draws::Resources* a_resources, const Draws::PassFrame& a_shape));
 		/**
 		 * @brief Render thread, after this frame's colour epoch. What a pass outside DCLF's epochs needs to draw deferred range a_range of the
 		 * colour commit. Empty in a CPU-driven frame, and when the shape has no bucket of the range.
 		 */
 		ColourCommit TakeColourCommit(std::uint32_t a_range);
-		/** @brief Returns and resets a shared epoch's counters since the last report. */
-		SharedEpochStats TakeSharedEpochStats(std::uint32_t a_epoch);
-		std::string SharedEpochReport();
+		/** @brief Returns and resets the forward epoch's counters since the last report. */
+		ForwardStats TakeForwardStats();
 
 		/** @brief Render thread, frame start. Posts the frame-only inputs that the scene lane's lookups need. */
 		void PostLookupInputs();
@@ -225,8 +213,6 @@ namespace SceneRenderer
 		void AdoptedFrameValues(std::span<FrameValueTarget> a_out) const;
 		/** @brief Any thread. The publication a posted scene fragment's value carries. */
 		static std::shared_ptr<const void> PublicationOf(const std::shared_ptr<const void>& a_scene);
-		/** @brief Any thread. The serial of a posted scene fragment's value, 0 for none. */
-		static std::uint64_t SerialOf(const std::shared_ptr<const void>& a_scene);
 		/** @brief Any thread. The world a posted scene fragment's value was made for (Snapshot::Holders::WorldStamp). */
 		static std::uint64_t WorldOf(const std::shared_ptr<const void>& a_scene);
 		/** @brief Render thread, at Present. Ties the frame's pooled versions to its retirement point so they are not reused early. */
@@ -403,7 +389,7 @@ namespace SceneRenderer
 		void BuildPoint();
 		/**
 		 * @brief Whether the adopted snapshot covers the main epochs. False is a tap error, unless DCLF does not draw yet or a load screen is
-		 * up. Each other uncovered epoch gets a NotDrawnReason; one the recipe has DCLF cover without a reason is a tap error too.
+		 * up. Every epoch gets an EpochVerdict; a defect of one the recipe has DCLF cover is a tap error too.
 		 */
 		bool DecideCoverage();
 		/** @brief The coverage inputs and verdicts, for a defect report. */

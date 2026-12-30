@@ -400,8 +400,7 @@ namespace DCLF::Features::MainView
 	{
 		bool DepthShape(const Api::PassContext& a_context)
 		{
-			const std::uint32_t row = Draws::EpochById(a_context.epochId);
-			return row != Draws::kNoEpoch && Draws::EpochTraitsOf(row).index == static_cast<std::uint32_t>(Api::MainShape::Depth);
+			return Draws::EpochTraitsOf(a_context.row).index == static_cast<std::uint32_t>(Api::MainShape::Depth);
 		}
 
 		std::shared_ptr<org::RenderPass> MainDraws(const Api::PassContext& a_context)

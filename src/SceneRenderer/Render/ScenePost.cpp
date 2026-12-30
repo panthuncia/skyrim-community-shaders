@@ -18,7 +18,8 @@ namespace SceneRenderer::ScenePost
 		{
 			// A replaced scene is released on the poster's thread.
 			org::async::LatestSlot<Fragment> posted;
-			// The newest serial a Begin took, and what became of the scenes that retired tickets gave back.
+			// The newest serial taken, by a render's Begin or a world's end on another thread. Then what became of the scenes that retired
+			// tickets gave back.
 			std::atomic<std::uint64_t> taken{ 0 }, returned{ 0 }, released{ 0 };
 		};
 
@@ -101,7 +102,7 @@ namespace SceneRenderer::ScenePost
 	{
 		auto& state = Get();
 		bool returned = false;
-		if (a_scene.serial > state.taken.load(std::memory_order_acquire)) {
+		if (a_scene.serial > NewestTaken()) {
 			auto scene = std::make_unique<Fragment>(std::move(a_scene));
 			Fragment* empty = nullptr;
 			returned = state.posted.slot.compare_exchange_strong(empty, scene.get(), std::memory_order_acq_rel);
@@ -114,8 +115,13 @@ namespace SceneRenderer::ScenePost
 	void NoteTaken(std::uint64_t a_serial)
 	{
 		auto& taken = Get().taken;
-		for (std::uint64_t seen = taken.load(std::memory_order_acquire); a_serial > seen && !taken.compare_exchange_weak(seen, a_serial, std::memory_order_acq_rel);) {
+		for (std::uint64_t seen = taken.load(std::memory_order_acquire); a_serial > seen && !taken.compare_exchange_weak(seen, a_serial, std::memory_order_seq_cst);) {
 		}
+	}
+
+	std::uint64_t NewestTaken()
+	{
+		return Get().taken.load(std::memory_order_seq_cst);
 	}
 
 	bool Posted()

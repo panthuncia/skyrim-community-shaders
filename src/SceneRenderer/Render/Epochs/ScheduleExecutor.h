@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -25,7 +26,7 @@ namespace SceneRenderer::Draws
 	/** @brief Main thread, before the features install. */
 	void RegisterCorePasses();
 	/** @brief Main thread, once at the end of InstallFeatures. Fails the install on any inconsistency, naming the key or epoch at fault. */
-	void ResolveSchedule(const Api::FrameSchedule& a_schedule);
+	void ResolveSchedule(std::span<const Api::EpochDef> a_schedule);
 
 	/** @brief Render thread, after every table. Runs each pass's setup in registration order. Null where a pass has none. */
 	std::vector<std::shared_ptr<const void>> SetUpPassStates(rhi::Device a_device, const SceneBuffers& a_scene);

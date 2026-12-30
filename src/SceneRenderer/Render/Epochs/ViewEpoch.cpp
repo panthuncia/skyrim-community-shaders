@@ -365,7 +365,7 @@ namespace SceneRenderer
 		return drawn;
 	}
 
-	ExecutionOwners IndirectDraws::Impl::EpochOwners(std::span<const MainPayload* const> a_payloads)
+	ExecutionOwners IndirectDraws::Impl::EpochOwners(std::span<const MainPayload* const> a_payloads, bool a_mainTextures)
 	{
 		auto owners = ExecutionOwners::Make();
 		if (!owners)
@@ -373,9 +373,10 @@ namespace SceneRenderer
 		for (const auto* payload : a_payloads)
 			if (payload)
 				owners.AddPayload(*payload);
-		// The colour segment's record names these, and the shared epochs and first person read it.
-		for (const auto& held : frameTextureBindings)
-			owners.Add(held.binding.owner);
+		// The colour segment's record names these, and the forward epoch and first person read it. A view with its own frame constants does not.
+		if (a_mainTextures)
+			for (const auto& held : frameTextureBindings)
+				owners.Add(held.binding.owner);
 		owners.Add(adoptedSnapshot);
 		return owners;
 	}

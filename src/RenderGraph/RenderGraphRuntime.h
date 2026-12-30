@@ -59,15 +59,12 @@ public:
 	enum class Segment : std::uint32_t
 	{
 		// The scene renderer's slots. Features/DrawcallLimitFix/Schedule/Frame.cpp lists the passes of each.
-		ZPrepass,          // the main view's depth, after the shadow maps and the depth clear. The first-person depth goes in after it
-		MainOpaque,        // the opaque world's G-buffer, after the Prepass clients and the sky
-		ShadowView,        // every shadow view's casters, before the main depth
-		SkyOcclusion,      // Skylighting's occlusion map
-		Reflection,        // the water reflection's faces
-		Forward,           // the blended objects, over the lit world and the water
-		FirstPersonDepth,  // the first-person view's depth
-		FirstPerson,       // the first-person view's colour, after the sun query
-		TerrainBake,       // land for Extended Materials' terrain virtual texture, after the main depth, in frames that bake pages
+		ZPrepass,     // the main view's depth, after the shadow maps and the depth clear. The first-person depth goes in after it
+		MainOpaque,   // the opaque world's G-buffer, after the Prepass clients and the sky
+		ShadowView,   // every shadow view's casters, before the main depth
+		Forward,      // the blended objects, over the lit world and the water
+		FirstPerson,  // the first-person view's colour, after the sun query
+		TerrainBake,  // land for Extended Materials' terrain virtual texture, after the main depth, in frames that bake pages
 		// The CS stages' epochs, one per RenderGraph::Frame::SegmentId in that order.
 		Declared,
 		Count = Declared + RenderGraph::Frame::kSegments
@@ -96,9 +93,6 @@ public:
 	};
 	/** @brief At setup, before the first epoch. */
 	void SetEpochHooks(EpochHooks a_hooks) { epochHooks = a_hooks; }
-
-	/** @brief The scene renderer's epochs as Segment values, in frame order. Once before Initialize, which stops the game without it. */
-	static void ConfigureFrame(std::vector<std::uint32_t> a_epochOrder);
 
 	/** @brief Safe to call repeatedly. A failure stops the game. */
 	void Initialize();
@@ -247,5 +241,4 @@ private:
 	std::uint64_t pipelineGenerationRaised = 0;     // the last ShaderGeneration written
 	double reloadProgressLoggedAt = 0.0;            // the running reload's age then
 	std::uint64_t definesRevisionSeen = 0;          // State's, at the last ServicePipelineReload
-	std::vector<std::uint32_t> epochOrder;          // ConfigureFrame's; empty before
 };

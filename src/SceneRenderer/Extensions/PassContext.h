@@ -56,7 +56,7 @@ namespace SceneRenderer::Api
 	class PassContext
 	{
 	public:
-		std::string_view epochId;
+		std::uint32_t row = 0;  // the epoch's, in the schedule
 		RenderGraphRuntime::Segment segment{};
 		std::uint32_t epoch = 0;                                          // RenderGraphRuntime::EpochOf(segment)
 		const std::shared_ptr<Draws::Resources>* main = nullptr;          // Main shape, or a View shape's main resources

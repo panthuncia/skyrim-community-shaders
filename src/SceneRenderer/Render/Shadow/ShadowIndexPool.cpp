@@ -160,7 +160,7 @@ namespace SceneRenderer
 		const std::uint64_t held = buffers.Units(a_build, p.indices), need = Draws::PoolSlack(b.total);
 		const bool due = b.turnover.Due(TableSizes::kIndexPool, held, need, b.total, std::exchange(b.arrived, 0));
 		// Behind a loading screen the old cells are gone and the new ones still come in.
-		const bool shrink = due && !Scene::FrameView::IsLoadingScreenUp() && PooledBackings::RoomFor(TableSizes::kIndexPool.Fresh(need) * sizeof(std::uint16_t));
+		const bool shrink = due && Scene::FrameView::LoadPhaseNow() != Scene::LoadPhase::Loading && PooledBackings::RoomFor(TableSizes::kIndexPool.Fresh(need) * sizeof(std::uint16_t));
 		buffers.Require(a_build, p.indices, TableSizes::Ask(held, need, shrink));
 		buffers.RequireNewer(a_build, p.indices, p.fragmentedAt.load(std::memory_order_relaxed));
 		UnitGroup{}.Add(p.firsts).Add(p.copies).Require(a_build, std::max(count, 1u));

@@ -177,7 +177,8 @@ namespace SceneRenderer::LoadHold
 
 		bool MenuOpenInFrame()
 		{
-			return Scene::FrameView::LoadingMenuIn(Snapshot::Current().get());
+			const auto& frame = Snapshot::Current();
+			return frame && frame->menus.loading;
 		}
 
 		/**
@@ -399,7 +400,7 @@ namespace SceneRenderer::LoadHold
 		void StartReentry(const char* a_why, const Snapshot::FrameSnapshot* a_frame)
 		{
 			const auto now = Current().state;
-			if ((now == HoldState::Idle || now == HoldState::Releasing) && !Scene::FrameView::Get().NotDrawingYet() && !Scene::FrameView::LoadShownIn(a_frame)) {
+			if ((now == HoldState::Idle || now == HoldState::Releasing) && !Scene::FrameView::Get().NotDrawingYet() && Scene::FrameView::LoadPhaseIn(a_frame) == Scene::LoadPhase::None) {
 				StartHold({ .since = std::chrono::steady_clock::now(), .loadEpoch = a_frame ? a_frame->loadEpoch : Snapshot::LoadEpoch(), .firstSequence = SceneCapture::NextSequence(), .reentry = a_why },
 					HoldState::Holding, false);
 				logger::info("[DCLF] load hold: started (a re-entry: {}): the presents held, the last frame stays on screen", a_why);
@@ -472,7 +473,7 @@ namespace SceneRenderer::LoadHold
 		}
 		// Nothing is drawn yet.
 		auto& view = Scene::FrameView::Get();
-		if (view.NotDrawingYet() || Scene::FrameView::LoadShownIn(Snapshot::Current().get()))
+		if (view.NotDrawingYet() || Scene::FrameView::LoadPhaseIn(Snapshot::Current().get()) != Scene::LoadPhase::None)
 			return;
 		::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::Uncovered, ::RenderGraph::Frame::SegmentId::Count,
 			fmt::format("DCLF: frame {}: {}", view.SceneStep(), a_why));

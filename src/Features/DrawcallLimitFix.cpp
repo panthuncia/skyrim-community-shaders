@@ -328,9 +328,8 @@ void DrawcallLimitFix::PostPostLoad()
 	SceneRenderer::EntryOwnership::Get().Install();
 	// Registered before DCLF's threads start and read-only after.
 	SceneRenderer::Extensions::InstallFeatures(DCLF::Features::List(), DCLF::Integrations::List(), DCLF::Schedule::Frame());
-	// Both before the render graph initializes, which turns the scene's segments into lane-only build epochs.
+	// Before the render graph initializes, which turns the scene's segments into lane-only build epochs.
 	SceneRenderer::RegisterSceneSource();
-	RenderGraphRuntime::ConfigureFrame(SceneRenderer::Extensions::ScheduledEpochOrder());
 	// Starts DCLF's threads and state graph.
 	(void)SceneRenderer::Runtime::SceneGraph::Shared();
 	Hooks::Install();
@@ -468,9 +467,8 @@ void DrawcallLimitFix::RenderPrecipitationAtShadowMaps()
 
 void DrawcallLimitFix::Hooks::Main_Precipitation_RenderOcclusion::thunk()
 {
+	// The shadow epoch drew the mask.
 	NativeHooks::Fired<Main_Precipitation_RenderOcclusion>();
-	if (EngineMask())
-		(void)globals::features::drawcallLimitFix.OcclusionDrawn(kPrecipitationOcclusion);
 }
 
 void DrawcallLimitFix::Prepass()

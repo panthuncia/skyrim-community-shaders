@@ -122,8 +122,6 @@ void RenderGraphRuntime::Initialize()
 		return org::capture::Stamp{ globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0, render.width, render.height, display.width, display.height };
 	});
 
-	if (epochOrder.empty())
-		CouldNotStart("Drawcall Limit Fix did not configure the frame's epochs");
 	auto state = std::make_unique<Impl>();
 	DescribeDevice(state);
 	MakeGraphHost(state);
@@ -213,9 +211,7 @@ void RenderGraphRuntime::MakeGraphHost(std::unique_ptr<Impl>& state)
 		desc.scopedFrameWait = true;
 		// The build manager rebuilds these off the render thread.
 		desc.reportStaleAliasPlacements = true;
-		// DCLF's schedule, then the CS stages.
-		FrameAnchors::AddToFrame(epochOrder);
-		desc.epochOrder = epochOrder;
+		desc.epochOrder = FrameAnchors::EpochOrder();
 		logger::info("[ORG] epoch order: {}", fmt::format("{}", fmt::join(desc.epochOrder, ",")));
 		state->graphRuntime = RenderGraph::Engine::Native::TakeGraphRuntime();
 		if (!state->graphRuntime)
@@ -315,6 +311,7 @@ void RenderGraphRuntime::ConfigureAsyncEpochs(std::unique_ptr<Impl>& state)
 		logger::info("[ORG] late batches are recorded on {} late recording worker(s){}", workers,
 			strict ? "; a batch recorded elsewhere is fatal (CS_ORG_LATE_RECORD_STRICT)" : "");
 		// Every epoch is revision-driven: it submits its revision's recording and needs no live ticket.
+		const auto epochOrder = FrameAnchors::EpochOrder();
 		state->host->SetAsyncEpochs(epochOrder, epochOrder);
 		logger::info("[ORG] Async epochs: each epoch is prepared and recorded ahead on the graph host's thread; the render thread submits (the fragment sources' from their fragments)");
 	} catch (const std::exception& e) {
@@ -413,9 +410,4 @@ org::RangePool* RenderGraphRuntime::GeometryPool()
 RenderGraph::BuildManager* RenderGraphRuntime::Builds()
 {
 	return impl ? impl->builds.get() : nullptr;
-}
-
-void RenderGraphRuntime::ConfigureFrame(std::vector<std::uint32_t> a_epochOrder)
-{
-	Get().epochOrder = std::move(a_epochOrder);
 }

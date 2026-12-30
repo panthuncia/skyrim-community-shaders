@@ -9,6 +9,10 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
+#include <algorithm>
+#include <span>
+#include <string_view>
+
 namespace DCLF::Schedule
 {
 	namespace
@@ -140,7 +144,7 @@ namespace DCLF::Schedule
 			"view.faces",
 		};
 
-		// In revision slot order, where an epoch's index is its row. The frame runs them in kFrameOrder.
+		// In revision slot order, where an epoch's index is its row. The frame runs them in the recipe table's order (RecipeTable.h).
 		// The main epochs decide the frame's claims, and the forward epoch too while its class is on, because only it draws its members.
 		constexpr Api::EpochDef kEpochs[] = {
 			{ .id = "main.depth", .label = "Z-prepass", .segment = SegmentOf(Segment::ZPrepass), .shape = Api::EpochShape::Main, .shapeIndex = MainOf(Api::MainShape::Depth), .claims = true, .passes = kMainDepth },
@@ -157,20 +161,73 @@ namespace DCLF::Schedule
 			{ .id = "terrain-vt", .label = "terrain bake", .segment = SegmentOf(Segment::TerrainBake), .shape = Api::EpochShape::View, .viewSet = "terrain-vt", .passes = kTerrainBake },
 		};
 
-		// The order of a frame and of the host's async ticket loop. Hosted epochs are not in it.
-		constexpr std::string_view kFrameOrder[] = {
-			"shadow",       // after the shadow maps' views are set up
-			"main.depth",   // the depth pass
-			"terrain-vt",   // with the depth pass's work for views
-			"main.colour",  // after the main pass's opaque batches
-			"forward",      // the main pass's blended draw point
-			"fp.colour",    // the first-person view
-		};
+		constexpr std::size_t RowOf(std::string_view a_id)
+		{
+			std::size_t row = 0;
+			while (row < std::size(kEpochs) && kEpochs[row].id != a_id)
+				++row;
+			return row;
+		}
+
+		constexpr bool SameShape(const Api::EpochDef& a_one, const Api::EpochDef& a_other)
+		{
+			return a_one.shape == a_other.shape && a_one.shapeIndex == a_other.shapeIndex && a_one.viewSet == a_other.viewSet;
+		}
+
+		/** @brief Whether an epoch records a_shape itself. */
+		constexpr bool Records(Api::EpochShape a_shape, std::uint32_t a_index)
+		{
+			return std::ranges::any_of(kEpochs, [&](const auto& a_epoch) { return a_epoch.shape == a_shape && a_epoch.shapeIndex == a_index && a_epoch.sharesWith.empty(); });
+		}
+
+		/** @brief What the epochs promise each other. The install checks the names of passes and view sets, which only features know. */
+		constexpr bool Valid()
+		{
+			std::uint32_t submitted = 0;
+			for (std::size_t row = 0; row < std::size(kEpochs); ++row) {
+				const auto& epoch = kEpochs[row];
+				const bool view = epoch.shape == Api::EpochShape::View, hosted = !epoch.hostedBy.empty(), shares = !epoch.sharesWith.empty();
+				if (epoch.id.empty() || RowOf(epoch.id) != row || epoch.segment >= SegmentOf(Segment::Declared) || view == epoch.viewSet.empty() ||
+					epoch.shapeIndex > (epoch.shape == Api::EpochShape::Main ? MainOf(Api::MainShape::Colour) : 0))
+					return false;
+				submitted += hosted ? 0 : 1;
+				// A host is an earlier main epoch that records its own shape, and lists the hosted epoch's passes.
+				if (hosted) {
+					const auto host = RowOf(epoch.hostedBy);
+					if (host >= row || kEpochs[host].shape != Api::EpochShape::Main || !kEpochs[host].sharesWith.empty() || kEpochs[host].segment != epoch.segment ||
+						!view || shares || !epoch.passes.empty())
+						return false;
+				}
+				// A shape is recorded by an earlier epoch than those that share it.
+				if (shares) {
+					const auto source = RowOf(epoch.sharesWith);
+					if (source >= row || !SameShape(kEpochs[source], epoch) || !kEpochs[source].sharesWith.empty())
+						return false;
+				}
+				for (const auto& earlier : std::span(kEpochs).first(row)) {
+					if (!hosted && earlier.hostedBy.empty() && earlier.segment == epoch.segment)
+						return false;
+					// One epoch records a shape, and at most one shares a view's.
+					if (SameShape(earlier, epoch) && !earlier.sharesWith.empty() == shares && (view || !shares))
+						return false;
+				}
+				// An epoch that builds a view set's draws copies the set's latched values first, or its draws read empty lists.
+				if (view && !hosted && !shares && (epoch.passes.empty() || epoch.passes.front() != "view.latched-copies"))
+					return false;
+				for (const auto key : epoch.passes)
+					if (const auto at = key.find(Api::kHostedKey); at != std::string_view::npos)
+						if (const auto guest = RowOf(key.substr(0, at)); guest == std::size(kEpochs) || kEpochs[guest].hostedBy != epoch.id)
+							return false;
+			}
+			// With no segment used twice, this means every segment of the scene renderer has its epoch.
+			return submitted == SegmentOf(Segment::Declared) && Records(Api::EpochShape::Main, MainOf(Api::MainShape::Depth)) &&
+			       Records(Api::EpochShape::Main, MainOf(Api::MainShape::Colour)) && Records(Api::EpochShape::Shadow, 0);
+		}
+		static_assert(Valid(), "the epochs are inconsistent (Valid)");
 	}
 
-	const Api::FrameSchedule& Frame()
+	std::span<const Api::EpochDef> Frame()
 	{
-		static constexpr Api::FrameSchedule kFrame{ kEpochs, kFrameOrder };
-		return kFrame;
+		return kEpochs;
 	}
 }

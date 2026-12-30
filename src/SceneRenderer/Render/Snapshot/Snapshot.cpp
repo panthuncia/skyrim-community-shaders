@@ -717,27 +717,10 @@ namespace SceneRenderer
 		return snapshot ? snapshot->publication : nullptr;
 	}
 
-	std::uint64_t IndirectDraws::SerialOf(const std::shared_ptr<const void>& a_scene)
-	{
-		const auto* snapshot = static_cast<const Impl::SceneSnapshot*>(a_scene.get());
-		return snapshot ? snapshot->serial : 0;
-	}
-
 	std::uint64_t IndirectDraws::WorldOf(const std::shared_ptr<const void>& a_scene)
 	{
 		const auto* snapshot = static_cast<const Impl::SceneSnapshot*>(a_scene.get());
 		return snapshot ? snapshot->world : 0;
-	}
-
-	namespace
-	{
-		/** @brief A render's take and the world end's pass-over run on different threads. A late lower serial would close the gate for good. */
-		void RaiseTo(std::atomic<std::uint64_t>& a_value, std::uint64_t a_to)
-		{
-			for (std::uint64_t seen = a_value.load(std::memory_order_acquire);
-				a_to > seen && !a_value.compare_exchange_weak(seen, a_to, std::memory_order_seq_cst);) {
-			}
-		}
 	}
 
 	void IndirectDraws::SceneTaken(const std::shared_ptr<const void>& a_scene)
@@ -751,7 +734,7 @@ namespace SceneRenderer
 		if (!snapshot || !snapshot->serial)
 			return;
 		// The builder may make the next one. Its own wake, since an adoption may come later or not at all (a held or dropped fragment).
-		RaiseTo(s.snapshotTaken, snapshot->serial);
+		ScenePost::NoteTaken(snapshot->serial);
 		if (s.publicationGated.load(std::memory_order_seq_cst))
 			WakeSnapshotBuilder();
 	}
@@ -761,7 +744,7 @@ namespace SceneRenderer
 		const auto* snapshot = static_cast<const Impl::SceneSnapshot*>(a_scene.get());
 		if (!impl || !snapshot || !snapshot->serial)
 			return;
-		RaiseTo(impl->snapshotTaken, snapshot->serial);
+		ScenePost::NoteTaken(snapshot->serial);
 		WakeSnapshotBuilder();
 	}
 
@@ -905,25 +888,6 @@ namespace SceneRenderer
 				staleSceneVersions);
 	}
 
-	bool IndirectDraws::Impl::AdoptedCurrent() const
-	{
-		const auto& adopted = adoptedSnapshot;
-		if (!adopted || !adopted->revision || !adopted->drawsComplete || !adopted->payload)
-			return false;
-		// The main resources change only before DCLF first draws.
-		for (const std::size_t j : { kAsyncZPrepass, kAsyncColour })
-			if (!adopted->draws || !adopted->draws->payloads[j] || adopted->draws->payloads[j]->inputs.addresses.identity != resources.get())
-				return false;
-		// The scene's staged builds attached with it.
-		if (auto* host = RenderGraphRuntime::Get().Host())
-			for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(RenderGraphRuntime::Segment::Count); ++segment) {
-				const auto kind = static_cast<RenderGraphRuntime::Segment>(segment);
-				if (SceneRenderer::IsDclfSegment(kind) && adopted->epochBuilds[segment] != host->BuildGeneration(RenderGraphRuntime::EpochOf(kind)))
-					return false;
-			}
-		return true;
-	}
-
 	void IndirectDraws::AfterSceneStep()
 	{
 		if (!impl)
@@ -978,7 +942,7 @@ namespace SceneRenderer
 			return "none";
 		const auto& s = *impl;
 		return fmt::format("{} (scene {} posted, {} taken, scene pass done for frame {}, publication {} taken)", s.builderWaitsFor.load(std::memory_order_relaxed),
-			s.snapshotPosted.load(std::memory_order_relaxed), s.snapshotTaken.load(std::memory_order_acquire),
+			s.snapshotPosted.load(std::memory_order_relaxed), ScenePost::NewestTaken(),
 			s.scenePassDoneFrame.load(std::memory_order_acquire), s.snapshotWorkTaken.load(std::memory_order_acquire));
 	}
 

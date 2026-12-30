@@ -144,10 +144,7 @@ namespace SceneRenderer
 			{ "CS DCLF: Z-prepass", "CS DCLF: Z-prepass inputs" },
 			{ "CS DCLF: main opaque", "CS DCLF: main opaque inputs" },
 			{ "CS DCLF: shadow view", "CS DCLF: shadow view inputs" },
-			{ "CS DCLF: Skylighting occlusion", "CS DCLF: Skylighting occlusion inputs" },
-			{ "CS DCLF: reflection faces", "CS DCLF: reflection faces inputs" },
 			{ "CS DCLF: forward", "CS DCLF: forward inputs" },
-			{ "CS DCLF: first-person depth", "CS DCLF: first-person depth inputs" },
 			{ "CS DCLF: first person", "CS DCLF: first-person inputs" },
 			{ "CS DCLF: terrain bake", "CS DCLF: terrain bake inputs" },
 		};
@@ -274,10 +271,8 @@ namespace SceneRenderer
 				return {};
 			offer.fragment = ScenePost::Take();
 		}
-		if (offer.fragment) {
+		if (offer.fragment)
 			IndirectDraws::Get().SceneTaken(offer.fragment->value);
-			ScenePost::NoteTaken(IndirectDraws::SerialOf(offer.fragment->value));
-		}
 		return offer;
 	}
 
@@ -304,7 +299,7 @@ namespace SceneRenderer
 		// The posts below wake the coordinator once, at the scope's end.
 		ScenePassWakeBatch wakes;
 		// A frame on one thread, after its Begin.
-		MakeTicket(Snapshot::LastGameId(), TicketScene::Adopted);
+		MakeTicket(TicketScene::Adopted);
 		EndWorldBefore(*gameTicket);
 		RenderTicket(gameTicket);
 		// The rest of the game half reads the update's globals, not the render side's adopted ones.
@@ -316,7 +311,7 @@ namespace SceneRenderer
 	{
 		const StallProbe::SlowScope slow("dclf: game start", nullptr, kPartUs);
 		ScenePassWakeBatch wakes;
-		MakeTicket(Snapshot::LastGameId(), TicketScene::Taken);
+		MakeTicket(TicketScene::Taken);
 		FrameGlobals::BeginGameHalf(gameTicket->globals);
 	}
 
@@ -382,13 +377,13 @@ namespace SceneRenderer
 		ticket = std::move(a_ticket);
 	}
 
-	void FrameDriver::MakeTicket(std::uint64_t a_snapshot, TicketScene a_scene)
+	void FrameDriver::MakeTicket(TicketScene a_scene)
 	{
 		::Snapshot::Holders::Begin(::Snapshot::Holders::Scope::World);
 		auto previous = std::move(gameTicket);
 		{
 			const StallProbe::SlowScope slow("dclf: ticket", nullptr, kPartUs);
-			gameTicket = GameFrameStart(a_snapshot, a_scene);
+			gameTicket = GameFrameStart(a_scene);
 		}
 		ticketsMade.fetch_add(1, std::memory_order_relaxed);
 		if (!previous)
@@ -401,11 +396,10 @@ namespace SceneRenderer
 		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::move(previous));
 	}
 
-	std::shared_ptr<const FrameTicket> FrameDriver::GameFrameStart(std::uint64_t a_snapshot, TicketScene a_scene)
+	std::shared_ptr<const FrameTicket> FrameDriver::GameFrameStart(TicketScene a_scene)
 	{
 		const Snapshot::EngineReads::CaptureScope capture;
 		auto t = std::make_shared<FrameTicket>();
-		t->snapshot = a_snapshot;
 		t->world = ::Snapshot::Holders::WorldStamp();
 		// Start a load's hold before anything checks whether a load screen is up.
 		LoadHold::OnFrameStart();
@@ -431,7 +425,6 @@ namespace SceneRenderer
 		const FrameGlobals::Scope globals(t->globals);
 		if (std::exchange(cutSeen, false))
 			draws.NoteCameraCut(t->sceneStep);
-		t->loading = Scene::FrameView::IsLoadingScreenUp();
 		t->utilityShader = CS_ENGINE_READ(Shaders, CapturePoint, globals::game::utilityShader) != nullptr;
 		{
 			// A routed update runs before its render's Begin, so it takes the newest posted fragment for it. Without one the publication the
@@ -467,7 +460,7 @@ namespace SceneRenderer
 		// Switch catch-ups write engine memory, so they go before the culls.
 		{
 			const StallProbe::SlowScope slow("dclf: frame requests", nullptr, kPartUs);
-			if (!view.NoteLoadingScreen(t->loading))
+			if (!view.NoteLoadingScreen(t->globals->loading))
 				view.ServeFrameRequests();
 		}
 		TracyCZoneN(bfFamilies, "CS.DCLF.BF.SourcesAndFamilies", true);
@@ -539,7 +532,7 @@ namespace SceneRenderer
 		const bool paired = AdoptedSequence() == t.publication;
 		if (!paired)
 			ticketsUnpaired.fetch_add(1, std::memory_order_relaxed);
-		occlusionWanted = occlusionDrawn = occlusionTaken = occlusionAsked = 0;
+		occlusionWanted = occlusionDrawn = 0;
 		// Usually ran at Renderer::Begin already. No build may attach later than this.
 		if (s_buildPointFrame != RenderGraph::Frame::Driver::Current().frame)
 			IndirectDraws::Get().BuildPoint();
@@ -565,7 +558,7 @@ namespace SceneRenderer
 			// its builds.
 			const bool covered = draws.DecideCoverage();
 			coveredLast.store(covered ? view.StopsAsked() + 1 : 0, std::memory_order_release);
-			if (!(covered && view.HasInstalled()) && !view.NotDrawingYet() && !t.loading && paired) {
+			if (!(covered && view.HasInstalled()) && !view.NotDrawingYet() && !t.globals->loading && paired) {
 				// A timeline that reads UINT64_MAX ("GPU completion timeline failed") also means a removed device.
 				if (::RenderGraph::Engine::Native::DeviceLoss::Seen()) {
 					Testing::ReportDeviceLost("the device was lost at DCLF's frame start", 0, "", "");
@@ -665,9 +658,7 @@ namespace SceneRenderer
 
 	void FrameDriver::PassOver(RenderGraph::Frame::Revision::Fragment&& a_fragment)
 	{
-		const std::uint64_t serial = IndirectDraws::SerialOf(a_fragment.value);
 		IndirectDraws::Get().ScenePassedOver(a_fragment.value);
-		ScenePost::NoteTaken(serial);
 		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::make_shared<RenderGraph::Frame::Revision::Fragment>(std::move(a_fragment)));
 	}
 
@@ -798,7 +789,7 @@ namespace SceneRenderer
 			DCLF::Diagnostics::Notify(DCLF::Diagnostics::RenderThreadReport{ frame });
 		// On the render thread each ticket's game half notes it, since it owns the scene pass's load state.
 		if (!RenderGraph::Engine::Native::RenderThread::OnRenderThread())
-			Scene::FrameView::Get().NoteLoadingScreen(Scene::FrameView::LoadingScreenInFrame());
+			Scene::FrameView::Get().NoteLoadingScreen(Scene::FrameView::LoadPhaseIn(Snapshot::Current().get()) == Scene::LoadPhase::Loading);
 		TracyCZoneEnd(efReports);
 		counters.timing.eventsMs += MillisecondsSince(start);
 	}
@@ -823,8 +814,10 @@ namespace SceneRenderer
 	{
 		const TimedPoint timed(frameUs);
 		const std::uint32_t wanted = std::exchange(occlusionWanted, 0u);
-		occlusionTaken = wanted;
 		occlusionDrawn = IndirectDraws::Get().ExecuteShadowFrame(wanted);
+		for (std::uint32_t map = 0; map < Extensions::kOcclusionMaps; ++map)
+			if ((wanted & ~occlusionDrawn) >> map & 1u)
+				LoadHold::NoteUndrawable(LoadHold::View::Occlusion, fmt::format("occlusion map {} was taken for the shadow epoch, which did not draw it", map));
 	}
 
 	void FrameDriver::EarlyPrepass()
@@ -850,7 +843,6 @@ namespace SceneRenderer
 	{
 		if (a_map >= Extensions::kOcclusionMaps || !Extensions::OcclusionOn(a_map))
 			return false;
-		occlusionAsked |= 1u << a_map;
 		const std::uint8_t phase = Extensions::OcclusionMapOf(a_map).phase;
 		const auto set = Scene::FrameView::Get().FrameClaims();
 		std::string_view missing;
@@ -865,20 +857,9 @@ namespace SceneRenderer
 		return ready;
 	}
 
-	bool FrameDriver::OcclusionDrawn(std::uint32_t a_map)
+	bool FrameDriver::OcclusionDrawn(std::uint32_t a_map) const
 	{
-		if (a_map >= Extensions::kOcclusionMaps || !Extensions::OcclusionOn(a_map))
-			return false;
-		const std::uint32_t bit = 1u << a_map;
-		if (occlusionDrawn & bit)
-			return true;
-		++occlusionEmpty[a_map];
-		// OcclusionReady already named what a map it did not take lacks.
-		const bool taken = occlusionTaken & bit;
-		if (taken || !(occlusionAsked & bit))
-			LoadHold::NoteUndrawable(LoadHold::View::Occlusion,
-				fmt::format("occlusion map {} was {}", a_map, taken ? "taken for the shadow epoch, which did not draw it" : "not set up at the shadow maps"));
-		return false;
+		return occlusionDrawn >> a_map & 1u;
 	}
 
 	void FrameDriver::BeforeOpaquePass()

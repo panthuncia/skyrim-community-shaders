@@ -46,8 +46,8 @@ namespace FrameAnchors
 	/** @brief Before the first frame, asks for the UI stage's recording for every slot. */
 	void PrimeStages(std::string_view a_caller);
 
-	/** @brief Inserts the CS stages' epochs at their place in the frame. */
-	void AddToFrame(std::vector<std::uint32_t>& a_epochs);
+	/** @brief Every epoch of the recipe table, in frame order. */
+	std::vector<std::uint32_t> EpochOrder();
 
 	/** @brief Adds the anchors' extension, before any graph is built. */
 	void Attach(org::GraphHost& a_host);

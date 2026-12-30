@@ -8,6 +8,7 @@
 #include "SceneRenderer/Render/Payload/MainPayload.h"
 #include "SceneRenderer/Render/Payload/PayloadVersions.h"
 #include "SceneRenderer/Render/Revision/Revision.h"
+#include "SceneRenderer/Render/ScenePost.h"
 #include "SceneRenderer/Render/Shadow/ShadowBuild.h"
 #include "SceneRenderer/Render/Shadow/ShadowFrame.h"
 #include "SceneRenderer/Render/Shadow/ShadowPayload.h"
@@ -108,8 +109,6 @@ namespace SceneRenderer
 		std::atomic<bool> publicationDeferred{ false };
 		/** @brief Builder. Publications up to a_sequence were taken. */
 		void NoteWorkTaken(std::uint64_t a_sequence);
-		// The newest snapshot a Begin took.
-		std::atomic<std::uint64_t> snapshotTaken{ 0 };
 		std::atomic<std::uint32_t> scenePassDoneFrame{ 0 };  // the last finished scene pass's frame
 		// Set when the builder waits on the gate, so a Begin that takes a snapshot wakes it only then. Both sides use seq_cst, so one always
 		// sees the other and no wake is missed.
@@ -119,7 +118,7 @@ namespace SceneRenderer
 		std::atomic<std::uint64_t> snapshotPosted{ 0 };
 		/** @brief Closed until a Begin took the last snapshot, so the builder is never more than one ahead. A held publication starts no build
 		 * meanwhile. */
-		bool PublicationGateClosed() const { return snapshotTaken.load(std::memory_order_seq_cst) < snapshotBuilder.serial; }
+		bool PublicationGateClosed() const { return ScenePost::NewestTaken() < snapshotBuilder.serial; }
 		::Snapshot::VersionHolds::Held<SceneSnapshot, "the adopted snapshot"> adoptedSnapshot;
 		PayloadVersions framePayload;
 		bool framePayloadMade = false;

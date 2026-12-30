@@ -21,7 +21,7 @@ namespace SceneRenderer::Api
 		Colour,
 	};
 
-	/** @brief An epoch and its pass keys in order. Its index in FrameSchedule::epochs is its index in the scene revisions. */
+	/** @brief An epoch and its pass keys in order. Its index in the schedule is its index in the scene revisions. */
 	struct EpochDef
 	{
 		std::string_view id;        // "main.depth", ...
@@ -40,11 +40,4 @@ namespace SceneRenderer::Api
 		std::span<const std::string_view> passes;
 	};
 	inline constexpr char kHostedKey = '/';
-
-	/** @brief frameOrder names every epoch once, except the hosted ones. The host's async ticket loop runs the same order. */
-	struct FrameSchedule
-	{
-		std::span<const EpochDef> epochs;
-		std::span<const std::string_view> frameOrder;
-	};
 }

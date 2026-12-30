@@ -96,7 +96,7 @@ namespace RenderGraph::Frame::Recipes::Table
 			.owner = Owner::Fragment,
 			.name = "shadows",
 			.commit = "Drawcall Limit Fix's shadow views",
-			.epochs = { Covered(Segment::ShadowView), Covered(Segment::SkyOcclusion) } },
+			.epochs = { Covered(Segment::ShadowView) } },
 		// The frame's start, the EarlyPrepass clients, then the main depth clear when DCLF's Z-prepass does not host it. The clear must
 		// reach the GPU before the Z-prepass draws, so this commits before it.
 		{ .id = StageId::PreDepth,
@@ -125,7 +125,7 @@ namespace RenderGraph::Frame::Recipes::Table
 			.name = "depth",
 			.commit = "Main::RenderDepth",
 			// The terrain bake runs only in frames with pages over loaded land. A page it did not draw is asked for again.
-			.epochs = { Covered(Segment::ZPrepass), Covered(Segment::FirstPersonDepth), Covered(Segment::Reflection), Own(Segment::TerrainBake) } },
+			.epochs = { Covered(Segment::ZPrepass), Own(Segment::TerrainBake) } },
 		// The sky batch does not run every frame, so this ends at a point before DCLF's main opaque epoch or a later stage.
 		{ .id = StageId::PreMain,
 			.owner = Owner::Cs,

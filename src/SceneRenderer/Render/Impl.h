@@ -92,8 +92,8 @@ namespace SceneRenderer
 		void PostFit();
 		/** @brief Render thread. Brings aheadInputs up to date in place, so a frame that changes nothing allocates nothing. */
 		void UpdateAheadInputs();
-		/** @brief Render thread. Whether the adopted snapshot has a revision, complete draws, a ready payload and recordings of every attached build. */
-		bool AdoptedCurrent() const;
+		/** @brief Render thread. Why no epoch can draw the adopted scene, or null when it can be drawn. */
+		const char* SceneRefusal() const;
 		/** @brief Render thread, at a scene's install. Warns once per recording that binds a version the frame does not read. */
 		void CheckSceneVersions(const SceneSnapshot& a_snapshot);
 
@@ -172,8 +172,10 @@ namespace SceneRenderer
 		/** @brief Commits a hosted view epoch. Returns NoRevision outside its host's commit or when uncovered. */
 		IndirectDraws::ViewSubmit CommitHostedView(ViewKind a_view, std::uint32_t a_epoch, const IndirectDraws::ViewListed& a_listed, std::span<const ViewFace> a_faces,
 			std::uint32_t* a_drawn, std::array<std::uint64_t, 2>* a_nullTextures);
+		/** @brief Render thread. This frame's colour commit, or null when the frame has none. */
+		const MainPayload* CommittedColour() const;
 		/** @brief What an epoch drawing a_payloads must keep alive until it retires. False without a cleanup lane. */
-		ExecutionOwners EpochOwners(std::span<const MainPayload* const> a_payloads);
+		ExecutionOwners EpochOwners(std::span<const MainPayload* const> a_payloads, bool a_mainTextures = true);
 		/** @brief Render thread. Makes the tables of the scene on the first call. */
 		void EnsureSceneBuffers(rhi::Device a_device);
 		std::shared_ptr<SceneBuffers> ShadowSceneBuffers(rhi::Device a_device) override
@@ -285,9 +287,9 @@ namespace SceneRenderer
 		Recordings TakeRecordings();
 		/** @brief The selected revision's shape and recordings, empty when coverage let a frame through without them. */
 		EpochRevision RevisionOf(std::uint32_t a_epoch);
-		/** @brief Whether the selected revision covers a_epoch and its graph still runs. True without revisions. */
+		/** @brief Whether this frame draws a_epoch. */
 		bool EpochCovered(std::uint32_t a_epoch) const;
-		void DecideEpochCoverage(org::GraphHost* a_host);
+		void DecideEpochCoverage();
 		void DecideViewCoverage(ViewKind a_kind, bool a_main, std::uint32_t a_frame);
 		void SubmitRevisionRecording(std::uint32_t a_epoch, const RevisionRecordings& a_recordings, std::size_t a_index);
 		std::string RevisionReport();

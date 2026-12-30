@@ -1,7 +1,7 @@
 #pragma once
 
 // DCLF's blended objects, sorted back to front and drawn at the main pass's blended draw point, and refraction geometry, drawn into the
-// refraction normals (dclf-architecture.md, "The forward epoch"). Core owns the forward ranges, the sort, and the shared epoch's submission.
+// refraction normals (dclf-architecture.md, "The forward epoch"). Core owns the forward ranges, the sort, and the epoch's submission.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"

@@ -300,8 +300,6 @@ void Skylighting::RenderOcclusion()
 	if (!block || !block->precipitation || Util::IsInterior())
 		return;
 	BeginOcclusionFrame();
-	if (block->object)
-		(void)dclf.OcclusionDrawn(DrawcallLimitFix::kPrecipitationOcclusion);
 	skyMapDrawn = dclf.OcclusionDrawn(DrawcallLimitFix::kSkyOcclusion);
 	if (!skyMapDrawn)
 		PlaceSkyOcclusionMap();

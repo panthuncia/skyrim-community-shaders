@@ -19,8 +19,6 @@ namespace DCLF::Integrations::ImprovedCamera
 		// Game thread. The player's third-person root while the camera is in first person.
 		const void* Root()
 		{
-			if (!PluginLoaded())
-				return nullptr;
 			// Which body the player sees, not where the camera is: a player's state.
 			const auto* camera = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCamera::GetSingleton());
 			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
@@ -36,7 +34,9 @@ namespace DCLF::Integrations::ImprovedCamera
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterLatePose({ .name = "improved camera first person", .root = &Root });
+			// A registered late pose doubles the placement and palette buffers.
+			if (PluginLoaded())
+				a_context.RegisterLatePose({ .name = "improved camera first person", .root = &Root });
 		}
 	}
 

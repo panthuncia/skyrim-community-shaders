@@ -101,9 +101,6 @@ namespace SceneRenderer
 		/** @brief Render thread: the time in DCLF's frame points from the last Present but one to the last, in microseconds. */
 		double LastFrameUs() const { return lastFrameUs; }
 
-		/** @brief Render thread. Returns and resets the frames without a drawn map, by occlusion view. */
-		std::array<std::uint32_t, 2> TakeOcclusionEmpty() { return std::exchange(occlusionEmpty, {}); }
-
 		/** @brief Main::Draw's early point (SetupSunAndSky) when the main thread draws the world, for a menu's frozen background. Runs both halves. */
 		void SceneFrameStart();
 		/**
@@ -172,7 +169,7 @@ namespace SceneRenderer
 		/** @brief At the shadow maps, whether the shadow epoch draws the map. If not, a load's hold waits for it, or else it is a tap error. */
 		bool OcclusionReady(std::uint32_t a_map);
 		/** @brief At the engine's occlusion point, whether the shadow epoch drew the map. */
-		bool OcclusionDrawn(std::uint32_t a_map);
+		bool OcclusionDrawn(std::uint32_t a_map) const;
 		void BeforeOpaquePass();
 		void AfterOpaquePass();
 
@@ -198,9 +195,9 @@ namespace SceneRenderer
 			Taken,    // the newest posted one, taken by the game half before the render's Begin (routed updates)
 		};
 		/** @brief Makes the next ticket and retires the last one. */
-		void MakeTicket(std::uint64_t a_snapshot, TicketScene a_scene);
+		void MakeTicket(TicketScene a_scene);
 		/** @brief The game half: everything the frame start reads or writes of the engine, once per game update. */
-		std::shared_ptr<const FrameTicket> GameFrameStart(std::uint64_t a_snapshot, TicketScene a_scene);
+		std::shared_ptr<const FrameTicket> GameFrameStart(TicketScene a_scene);
 		/** @brief Render owner, before a_ticket's render: runs the ends of a world that no frame without a world followed. */
 		static void EndWorldBefore(const FrameTicket& a_ticket);
 		void RenderTicket(std::shared_ptr<const FrameTicket> a_ticket);
@@ -211,10 +208,7 @@ namespace SceneRenderer
 
 		Counters counters;
 		double frameUs = 0.0, lastFrameUs = 0.0;
-		std::array<std::uint32_t, 2> occlusionEmpty{};
-		std::uint32_t occlusionAsked = 0;   // the maps OcclusionReady was asked for, this frame
-		std::uint32_t occlusionWanted = 0;  // until AfterShadowMaps
-		std::uint32_t occlusionTaken = 0;   // the maps AfterShadowMaps asked the shadow epoch for, this frame
+		std::uint32_t occlusionWanted = 0;  // the maps the shadow epoch must draw, until AfterShadowMaps
 		std::uint32_t occlusionDrawn = 0;
 		std::shared_ptr<const FrameTicket> gameTicket;  // game side
 		bool cutSeen = false;                           // game side: since the last ticket the camera moved further than the visibility readback follows
