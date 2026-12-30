@@ -868,7 +868,6 @@ namespace SceneRenderer
 				org::services::GrowthPolicy::Headroom(0)))
 			return fail(ShadowWait::Addresses, "no device address for the shadow view blocks");
 		const std::uint32_t objects = kInitialObjects;
-		state->visibility = MakeVersioned(CreateWords(objects, true, "cs.dclf.shadow.visibility"), { .extent = { 0, 4, 4 } });
 		state->casterRows = MakeVersioned(CreateWords(64u * sizeof(DrawSequence) / 4, true, "cs.dclf.shadow.caster-rows"),
 			{ .extent = { 0, sizeof(DrawSequence), 4 }, .policy = org::services::GrowthPolicy::Headroom(25, 64) });
 		state->casterFirsts = MakeVersioned(CreateWords(objects, true, "cs.dclf.shadow.caster-firsts"), { .extent = { 0, 4, 4 } });

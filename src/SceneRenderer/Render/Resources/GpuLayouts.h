@@ -317,7 +317,7 @@ namespace SceneRenderer::Draws
 		// Row strides, for the slots packed as RowsOf does.
 		std::uint32_t materialRowStride;
 		std::uint32_t phaseBits;        // the culling phase in bits 4-7 (CullFlags' phase field)
-		std::uint32_t visibilityIndex;  // RWByteAddressBuffer: one uint per object in the tables
+		std::uint32_t visibilityIndex;  // RWByteAddressBuffer: one uint per object in the tables. The single phase does not use it
 		std::uint32_t latchOffset;      // set at record time
 		std::uint32_t frustumIndex;     // per object, the last frame it was in the frustum (depth phase 1 only)
 		std::uint32_t hzbIndex;         // 0 when there is no HZB to test against

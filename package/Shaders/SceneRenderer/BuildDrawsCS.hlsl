@@ -1234,7 +1234,10 @@ void BuildInput(uint draw, DrawInputWords a_words)
 	}
 
 	// Depth and colour must draw the same set: under EQUAL, colour without depth is invisible and depth without colour is a hole.
-	const uint published = visibility.Load(objectIndex * 4);
+	// A single phase publishes no verdict, and a shadow view binds no buffer for one.
+	uint published = 0;
+	[branch] if (phase != kPhaseSingle)
+		published = visibility.Load(objectIndex * 4);
 	const bool publishedThisFrame = (published >> kVisibilityStampShift) == VisibilityStamp;
 	const uint verdict = publishedThisFrame ? (published & kVisibilityVerdictMask) : kVisibilityVisible;
 	if (phase == kPhaseTwo && !(publishedThisFrame && verdict == kVisibilityOccludedRetest))

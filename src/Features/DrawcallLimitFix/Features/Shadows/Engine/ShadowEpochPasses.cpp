@@ -117,7 +117,7 @@ namespace SceneRenderer::Draws
 	{
 		std::vector<org::DeclaredViewToken> drawArgs, count, bucketCounts;  // per view slot
 		org::DeclaredViewToken casterRows, casterFirsts;
-		org::DeclaredViewToken visibility, poolFirsts;
+		org::DeclaredViewToken poolFirsts;
 		org::DeclaredViewToken fadeRoots;
 		org::DeclaredViewToken objectGates;  // the cull binding ObjectGates: a portal-strict light's casters' gates
 	};
@@ -157,7 +157,6 @@ namespace SceneRenderer::Draws
 				bindings.count.push_back(a_builder.UnorderedAccess(slots->count[s]).View());
 				bindings.bucketCounts.push_back(a_builder.UnorderedAccess(*slots->bucketCounts[s]).View());
 			}
-			bindings.visibility = a_builder.UnorderedAccess(*resources->visibility).View();
 			bindings.poolFirsts = a_builder.ShaderResource(*resources->pool->firsts).View();
 			// Casters under owned roots follow FadeStateCS's state, occluders their roots' OnVisible. The states are last frame's.
 			if (const auto& roots = Extensions::CullBindingBuffer(Api::CullBindingSlot::RootRows, *resources->scene))
@@ -221,8 +220,6 @@ namespace SceneRenderer::Draws
 			constants.latchIndex = at.srvIndex;
 			constants.latchOffset = static_cast<std::uint32_t>(region);
 			constants.poolFirstsIndex = a_recording.Index(a_bindings.poolFirsts);
-			// Every view writes the visibility words, though nothing reads them here.
-			constants.visibilityIndex = a_recording.Index(a_bindings.visibility);
 			constants.fadeRootsIndex = a_prepared.fadeRoots ? a_recording.Index(a_bindings.fadeRoots) : 0u;
 			constants.objectGatesIndex = a_bindings.objectGates.layout ? a_recording.Index(a_bindings.objectGates) : 0u;
 			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kBuildDrawsConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));

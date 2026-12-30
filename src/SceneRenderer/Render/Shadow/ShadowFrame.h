@@ -146,7 +146,6 @@ namespace SceneRenderer::Draws
 	{
 		std::shared_ptr<org::Buffer> constants;
 		bool zerosStaged = false;  // render thread
-		Versioned visibility;
 		std::shared_ptr<SceneBuffers> scene;
 		// One row per caster, drawn range and view family, laid out like the DrawSequence fields the vertex stage reads. Each frame's culling
 		// writes the rows it draws.
