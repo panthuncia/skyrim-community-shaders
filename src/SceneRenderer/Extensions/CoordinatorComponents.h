@@ -3,7 +3,6 @@
 // What a component's hooks receive: the live tables, their own state and a few coordinator services, never the coordinator itself.
 
 #include "SceneRenderer/Api/CoordinatorComponents.h"
-#include "SceneRenderer/Api/EntryRanges.h"
 #include "SceneRenderer/Api/MainRanges.h"
 
 #include <ankerl/unordered_dense.h>
@@ -90,16 +89,6 @@ namespace SceneRenderer::Api
 		void NoteRangeOrdinalChanged(std::uint32_t a_slot) const;
 		// Never 0, for a check run once per pass.
 		std::uint32_t PassStamp() const;
-
-		// Drawn index ranges kept per tracked entry, such as object LOD's sub-index shapes. Erased with the entry.
-		using EntryRangesMap = ankerl::unordered_dense::map<const RE::BSGeometry*, std::vector<EntryRange>>;
-		const EntryRangesMap& EntryRanges() const;
-		// Null when none are kept. Only a tracked entry with ranges is known alive.
-		const std::vector<EntryRange>* EntryRangesOf(const void* a_entry) const;
-		// From the mirror's record of a_entry, or null.
-		const std::vector<EntryRange>* MirroredRanges(const void* a_entry) const;
-		// a_rewrite rewrites a_entry's range slot chain this walk.
-		void SetEntryRanges(const void* a_entry, std::vector<EntryRange>&& a_ranges, bool a_rewrite) const;
 
 		// Marks on scene roots, written only while the mirror's events are applied, before the adds.
 		// a_ownHide makes the mirror count the subtree's hide as the component's. Returns the mark it displaced.

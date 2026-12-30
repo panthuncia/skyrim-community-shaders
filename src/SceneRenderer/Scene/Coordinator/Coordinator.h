@@ -192,12 +192,6 @@ namespace SceneRenderer
 		void RunSceneWork();
 		/** @brief For a log line. Reads the mirror, not the object. */
 		const char* NameOf(const void* a_key) const;
-		/** @brief Null unless the geometry draws ranges, such as object LOD's visible segments. */
-		const std::vector<Api::EntryRange>* EntryRangesOf(const RE::BSGeometry* a_shape) const
-		{
-			const auto it = entryRanges.find(a_shape);
-			return it != entryRanges.end() ? &it->second : nullptr;
-		}
 
 		using TrackSource = CoordinatorTracked::TrackSource;
 
@@ -610,7 +604,7 @@ namespace SceneRenderer
 		/** @brief False when rejected with no record. */
 		bool FinishVerdict(const Tracked& a_tracked, const SceneCapture::LeafView& a_leaf, Ineligible a_reason, EvalResult& a_out) const;
 		bool EvaluateStaticVerdict(const Tracked& a_tracked, const SceneCapture::LeafView& a_leaf, EvalResult& a_out) const;
-		void EvaluateRecordInputs(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf, EvalResult& a_out) const;
+		void EvaluateRecordInputs(const SceneCapture::LeafView& a_leaf, EvalResult& a_out) const;
 		void EvaluateShadowInputs(const SceneCapture::LeafView& a_leaf, bool a_rootAdmitted, EvalResult& a_out) const;
 		void EvaluateClassified(RE::BSGeometry* a_geometry, const Tracked& a_tracked, RootMotion& a_rootMotion, EvalResult& a_out) const;
 		/** @brief Tracked::moverTraits for a classified entry. */
@@ -625,8 +619,7 @@ namespace SceneRenderer
 		/** @brief Whether no family's geometry claim takes its shader property. */
 		bool UnclaimedShader(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf) const;
 		/** @brief Tables::kSlotFree when the buffers are unstable and the entry was rebucketed. */
-		std::uint32_t ResolveWriteGeometry(RE::BSGeometry* a_geometry, const SceneCapture::GeometryRecord& a_record, const EvalResult& a_result,
-			Ineligible& a_bucket);
+		std::uint32_t ResolveWriteGeometry(const SceneCapture::GeometryRecord& a_record, const EvalResult& a_result, Ineligible& a_bucket);
 		ObjectRecord RecordOfWrite(const SceneCapture::LeafView& a_leaf, const EvalResult& a_result, std::uint32_t a_geometrySlot,
 			std::uint32_t& a_boneRows);
 		void MergeShadowColumns(std::uint32_t a_slot, const EvalResult& a_result, ObjectRecord& a_object);

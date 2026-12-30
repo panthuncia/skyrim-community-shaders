@@ -182,7 +182,7 @@ namespace SceneRenderer::Scene
 
 		a_out.write = EvalResult::Write::Record;
 		a_out.entryTaken = entryTaken;
-		EvaluateRecordInputs(geometry, leaf, a_out);
+		EvaluateRecordInputs(leaf, a_out);
 		a_out.mapHidden = UnderMapNode(entry);
 		EvaluateShadowInputs(leaf, RootAdmitted(entry, leaf.Type()), a_out);
 	}
@@ -237,11 +237,11 @@ namespace SceneRenderer::Scene
 		}
 	}
 
-	void Coordinator::EvaluateRecordInputs(RE::BSGeometry* geometry, const SceneCapture::LeafView& leaf, EvalResult& a_out) const
+	void Coordinator::EvaluateRecordInputs(const SceneCapture::LeafView& leaf, EvalResult& a_out) const
 	{
 		const auto& g = *leaf.geometry;
-		// Such as object LOD's, resolved again at each ranges event. A skin's partitions are drawn whole, whatever the shape's type.
-		const auto* shapeRanges = Extensions::GeometryTypeRanged(g.type) && !g.mesh ? EntryRangesOf(geometry) : nullptr;
+		// Such as object LOD's segments. A skin's partitions are drawn whole, whatever the shape's type.
+		const auto* shapeRanges = Extensions::GeometryTypeRanged(g.type) && !g.mesh ? &g.ranges : nullptr;
 		const bool lodChain = shapeRanges && !shapeRanges->empty() && !Api::EntryRangesWhole(g.triangleCount, *shapeRanges);
 		if (shapeRanges && shapeRanges->empty())
 			a_out.drawnRanges = static_cast<std::uint16_t>(kRangeChain);
@@ -359,7 +359,7 @@ namespace SceneRenderer::Scene
 			setPendingDirty = true;
 		if (resolution == Resolution::Refused)
 			return LeaveOut(geometry, "its component has no vertex positions for it, or no room", shadowOnly);
-		const std::uint32_t geometrySlot = ResolveWriteGeometry(geometry, g, r, a_bucket);
+		const std::uint32_t geometrySlot = ResolveWriteGeometry(g, r, a_bucket);
 		if (geometrySlot == Tables::kSlotFree)
 			return Refuse(geometry, a_bucket, shadowOnly, UnstableCause(g));
 
@@ -388,13 +388,9 @@ namespace SceneRenderer::Scene
 		return Placement::Drawn();
 	}
 
-	std::uint32_t Coordinator::ResolveWriteGeometry(RE::BSGeometry* geometry, const SceneCapture::GeometryRecord& g, const EvalResult& r,
-		Ineligible& a_bucket)
+	std::uint32_t Coordinator::ResolveWriteGeometry(const SceneCapture::GeometryRecord& g, const EvalResult& r, Ineligible& a_bucket)
 	{
-		// entryRanges is written only by events, never during the walk.
-		const auto* shapeRanges = r.lodChain ? EntryRangesOf(geometry) : nullptr;
-		assert(!r.lodChain || shapeRanges);
-		const std::uint32_t geometrySlot = r.lodChain ? ResolveEntryRangeSlots(g, *shapeRanges) : ResolveGeometrySlot(g);
+		const std::uint32_t geometrySlot = r.lodChain ? ResolveEntryRangeSlots(g, g.ranges) : ResolveGeometrySlot(g);
 		if (geometrySlot == Tables::kSlotFree)
 			a_bucket = Ineligible::UnstableBuffer;
 		return geometrySlot;

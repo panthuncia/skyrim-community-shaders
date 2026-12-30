@@ -13,6 +13,7 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Registry.h"
+#include "SceneRenderer/Observe/ReportEvents.h"
 #include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
@@ -323,7 +324,7 @@ namespace SceneRenderer::Scene
 			kClassification,             // layer
 			kClassification | kBinding,  // extra
 			kShadingRow,                 // multi-index parameters
-			kNothing,                    // segments: object LOD's component has an event of its own for them
+			kClassification,             // segments: the drawn ranges of object LOD
 		};
 		constexpr std::array<std::uint8_t, SceneCapture::PropertyRecord::kFieldCount> kPropertyFieldDependents{
 			kClassification | kBinding,                // rtti, with the port
@@ -372,8 +373,10 @@ namespace SceneRenderer::Scene
 			if (type == RecordType::Geometry) {
 				const std::uint8_t dependents = dependentsOf(kGeometryFieldDependents, fields);
 				follow(static_cast<RE::BSGeometry*>(const_cast<void*>(key)), dependents);  // lifetime-ok: a key
-				const auto* geometry = (dependents & kShadingRow) ? mirror.Geometry(key) : nullptr;
-				if (geometry && geometry->property)
+				const auto* geometry = mirror.Geometry(key);
+				if (geometry && (fields & SceneCapture::GeometryRecord::kRanges))
+					DCLF::Diagnostics::Notify(DCLF::Diagnostics::EntryRangesChanged{ key, geometry->ranges });
+				if (geometry && geometry->property && (dependents & kShadingRow))
 					MaterialWrites::NoteShading(static_cast<const RE::BSShaderProperty*>(geometry->property));  // lifetime-ok: a key
 				continue;
 			}
@@ -555,7 +558,7 @@ namespace SceneRenderer::Scene
 		ApplyHiddenSamples(a_batch.floor);
 		assert(nextPrep == mirrorPreps.size());
 		mirrorPreps.clear();
-		DCLF::Diagnostics::Notify(DCLF::Diagnostics::MirrorEventsApplied{ *this, std::span(a_batch.channelKeys).first(Extensions::RegisteredEngineChannels().size()) });
+		DCLF::Diagnostics::Notify(DCLF::Diagnostics::MirrorEventsApplied{ *this });
 	}
 
 	void Coordinator::DetachFromMirror(const void* a_root, std::uint64_t a_sequence)

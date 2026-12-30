@@ -305,7 +305,7 @@ namespace SceneRenderer
 			if (nodes.erase(node))
 				recordsLetGo.push_back(node);
 		detachedGeometries.insert(detachedGeometries.end(), a_subtree.geometries.begin(), a_subtree.geometries.end());
-		DCLF::Diagnostics::Notify(DCLF::Diagnostics::MirrorDetached{ a_subtree.geometries, a_subtree.nodes });
+		DCLF::Diagnostics::Notify(DCLF::Diagnostics::MirrorDetached{ a_subtree.geometries });
 	}
 
 	void SceneMirror::NoteDropped(const NodeRecord& a_before, const NodeRecord& a_after, std::uint64_t a_sequence)
