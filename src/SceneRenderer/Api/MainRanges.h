@@ -49,7 +49,7 @@ namespace SceneRenderer::Api
 	 */
 	struct HeldGroupContribution
 	{
-		ClassifyInputId heldWhile;
+		ClassifyInput heldWhile = ClassifyInput::Count;
 		MainRangeSlot slot = MainRangeSlot::Count;
 		std::string_view name;
 		std::uint8_t order = 0;

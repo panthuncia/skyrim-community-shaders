@@ -82,8 +82,6 @@ namespace DCLF::Features::Water::WaterScene
 			return space;
 		}
 
-		Api::ClassifyInputId lightLimitFix;  // install
-
 		/** @brief Nothing of the camera, no fog, unit water lighting. */
 		const Port::FrameInputs& NeutralFrame()
 		{
@@ -137,7 +135,7 @@ namespace DCLF::Features::Water::WaterScene
 				c.refusal = Skinned;
 			else if (c.attributes & (Classification::kWading | Classification::kHint13))
 				c.refusal = Wading;
-			else if (!Extensions::ClassifyInputOn(lightLimitFix))
+			else if (!Extensions::ClassifyInputOn(Api::ClassifyInput::LightLimitFix))
 				c.refusal = NoLightLimitFix;
 			return c;
 		}
@@ -326,7 +324,6 @@ namespace DCLF::Features::Water::WaterScene
 
 	void RegisterPort(Api::InstallContext& a_context)
 	{
-		lightLimitFix = a_context.NeedClassifyInput("light limit fix");
 		const auto& vs = VsSpace();
 		const auto& ps = PsSpace();
 		static const Api::MaterialPortContribution port{

@@ -41,7 +41,7 @@ namespace SceneRenderer::Extensions
 		std::uint32_t recordWord = 0;
 		std::int32_t none = -1;
 		std::array<const void*, 2> ancestorRtti{};  // the key classes. A null entry is unused.
-		Api::ClassifyInputId whileOn;
+		Api::ClassifyInput whileOn = Api::ClassifyInput::Count;
 		decltype(Api::AncestorValueContribution::generation) generation = nullptr;
 		decltype(Api::AncestorValueContribution::fill) fill = nullptr;
 

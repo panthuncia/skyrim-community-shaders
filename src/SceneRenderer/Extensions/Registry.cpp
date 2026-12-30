@@ -99,8 +99,7 @@ namespace SceneRenderer::Extensions
 			std::vector<HeldGroupEntry> heldGroups;
 			Api::NearTwinContribution nearTwin{};
 			std::array<Api::DeferredRangeContribution, kDeferredRanges> deferredRanges{};
-			std::vector<Api::ClassifyInputContribution> classifyInputs;
-			std::vector<std::string> classifyInputNeeds;
+			ClassifyInputSamplers classifyInputs{};
 			std::vector<FrameGraphBuffersEntry> frameGraphBuffers;
 			std::vector<Api::FrameData> frameData;
 			Api::LightVolumesContribution lightVolumes{};
@@ -314,22 +313,14 @@ namespace SceneRenderer::Extensions
 				return SceneRenderer::RegisterSwitch(a_switch, feature);
 			}
 
-			Api::ClassifyInputId RegisterClassifyInput(const Api::ClassifyInputContribution& a_input) override
+			void RegisterClassifyInput(const Api::ClassifyInputContribution& a_input) override
 			{
-				if (a_input.name.empty() || !a_input.sample)
+				if (a_input.input >= Api::ClassifyInput::Count || !a_input.sample)
 					Refuse("{} registered an incomplete classify input", feature);
-				if (lists.classifyInputs.size() >= kClassifyInputSlots)
-					Refuse("{}'s classify input {} is one past kClassifyInputSlots: grow it first", feature, a_input.name);
-				for (const auto& input : lists.classifyInputs)
-					if (input.name == a_input.name)
-						Refuse("{}'s classify input {} has a name another input has", feature, a_input.name);
-				lists.classifyInputs.push_back(a_input);
-				return { static_cast<std::uint32_t>(lists.classifyInputs.size() - 1) };
-			}
-
-			Api::ClassifyInputId NeedClassifyInput(std::string_view a_name) override
-			{
-				return { kClassifyInputNeedBit | NeedSlot(lists.classifyInputNeeds, a_name, "classify input", kClassifyInputNeedSlots, "kClassifyInputNeedSlots") };
+				auto& sample = lists.classifyInputs[static_cast<std::size_t>(a_input.input)];
+				if (sample)
+					Refuse("{} registered classify input {}, which another registration has", feature, fmt::underlying(a_input.input));
+				sample = a_input.sample;
 			}
 
 			void RegisterFrameGraphBuffers(const Api::FrameGraphBuffers& a_buffers) override
@@ -391,9 +382,8 @@ namespace SceneRenderer::Extensions
 
 			void RegisterAncestorValue(const Api::AncestorValueContribution& a_value) override
 			{
-				// Its input must be registered first, so an integration registers its own input before this.
 				if (a_value.name.empty() || (!a_value.ancestorRtti[0] && !a_value.ancestorRtti[1]) || !a_value.generation || !a_value.fill ||
-					a_value.whileOn.index >= lists.classifyInputs.size())
+					a_value.whileOn >= Api::ClassifyInput::Count)
 					Refuse("{} registered an incomplete ancestor value", feature);
 				if (!lists.ancestorValue.name.empty())
 					Refuse("{} contributes ancestor value {}, which {} has", feature, a_value.name, lists.ancestorValue.name);
@@ -712,7 +702,7 @@ namespace SceneRenderer::Extensions
 			void RegisterHeldGroup(const Api::HeldGroupContribution& a_group) override
 			{
 				if (a_group.slot < Api::MainRangeSlot::Appended0 || a_group.slot >= Api::MainRangeSlot::Count || a_group.name.empty() || !a_group.propertyFlags ||
-					a_group.heldWhile.index >= lists.classifyInputs.size())
+					a_group.heldWhile >= Api::ClassifyInput::Count)
 					Refuse("{} registered an incomplete held group", feature);
 				AddMainRange(lists, feature, { .slot = a_group.slot, .name = a_group.name, .order = a_group.order });
 				const auto group = static_cast<std::uint32_t>(a_group.slot) - static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + 1;
@@ -1134,8 +1124,7 @@ namespace SceneRenderer::Extensions
 				integration.install(context);
 		}
 		NoteFeatureSwitchesRegistered();
-		// Classify inputs needed by name may come from a later feature or an integration.
-		BindClassifyInputNeeds(lists.classifyInputNeeds);
+		// A channel needed by name may come from a later feature.
 		BindEngineChannelNeeds(lists.engineChannelNeeds);
 		ResolveAncestorValue(lists.ancestorValue);
 		ResolveViews(lists.views, lists.viewWork, lists.viewRoots, lists.cullHiddenSources);
@@ -1196,7 +1185,7 @@ namespace SceneRenderer::Extensions
 	}
 	std::span<const Api::ShadingContribution> RegisteredShadingContributions() { return Registered().shadingContributions; }
 	std::span<const FrameGlobalsEntry> RegisteredFrameGlobals() { return Registered().frameGlobals; }
-	std::span<const Api::ClassifyInputContribution> RegisteredClassifyInputs() { return Registered().classifyInputs; }
+	const ClassifyInputSamplers& RegisteredClassifyInputs() { return Registered().classifyInputs; }
 	std::span<const HeldGroupEntry> HeldGroups() { return Registered().heldGroups; }
 	const Api::NearTwinContribution& NearTwin() { return Registered().nearTwin; }
 	const Api::LightVolumesContribution& LightVolumes() { return Registered().lightVolumes; }

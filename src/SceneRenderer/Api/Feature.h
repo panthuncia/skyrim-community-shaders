@@ -55,9 +55,7 @@ namespace SceneRenderer::Api
 		virtual void RegisterCommitHook(const CommitHook& a_hook) = 0;
 		virtual void RegisterFrameBinding(const FrameBinding& a_binding) = 0;
 		virtual SwitchId RegisterSwitch(const FeatureSwitch& a_switch) = 0;
-		virtual ClassifyInputId RegisterClassifyInput(const ClassifyInputContribution& a_input) = 0;
-		/** @brief Looks up a classify input by name, from any feature. It reads false until every install has run. */
-		virtual ClassifyInputId NeedClassifyInput(std::string_view a_name) = 0;
+		virtual void RegisterClassifyInput(const ClassifyInputContribution& a_input) = 0;
 		virtual void RegisterReportLines(const ReportLines& a_lines) = 0;
 		/** @brief Returns false, and never calls the observer, when the entry ownership failed to install. */
 		virtual bool RegisterOwnedRootsObserver(const OwnedRootsObserver& a_observer) = 0;

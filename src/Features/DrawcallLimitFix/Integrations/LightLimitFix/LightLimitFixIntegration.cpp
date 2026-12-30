@@ -66,9 +66,8 @@ namespace DCLF::Integrations::LightLimitFix
 
 		void Install(Api::InstallContext& a_context)
 		{
-			// While loaded, its clusters light the effects and its rooms key the room index.
-			const auto loaded = a_context.RegisterClassifyInput({ .name = "light limit fix", .sample = &Loaded });
-			a_context.RegisterAncestorValue({ .name = "Light Limit Fix's room index", .recordWord = kRoomRecordWord, .none = -1, .ancestorRtti = { &RoomRtti, &PortalRtti }, .whileOn = loaded, .generation = &RoomMapGeneration, .fill = &RoomMap });
+			a_context.RegisterClassifyInput({ .input = Api::ClassifyInput::LightLimitFix, .sample = &Loaded });
+			a_context.RegisterAncestorValue({ .name = "Light Limit Fix's room index", .recordWord = kRoomRecordWord, .none = -1, .ancestorRtti = { &RoomRtti, &PortalRtti }, .whileOn = Api::ClassifyInput::LightLimitFix, .generation = &RoomMapGeneration, .fill = &RoomMap });
 			a_context.RegisterFrameGraphBuffers({ .name = "light limit fix", .firstRegister = 35, .resources = { LightCulling::kLightsId, LightCulling::kLightIndexListId, LightCulling::kLightGridId }, .indices = &GraphBufferIndices });
 			// EarlyPrepass updates the local shadow cache after the reflection's faces, which read null.
 			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow data", .textureRegister = 102, .graphResources = { LocalShadowsPasses::kDataId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kDataId>, .declared = org::runtime::NullViewKind::StructuredBuffer });

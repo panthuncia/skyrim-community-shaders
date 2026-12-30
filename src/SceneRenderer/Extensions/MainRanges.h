@@ -33,7 +33,7 @@ namespace SceneRenderer::Extensions
 
 	struct HeldGroupEntry
 	{
-		Api::ClassifyInputId heldWhile;
+		Api::ClassifyInput heldWhile = Api::ClassifyInput::Count;
 		std::uint32_t group = 0;  // its slot's terrain group bits: 1 for Appended0, 2 for Appended1
 		std::uint64_t propertyFlags = 0;
 	};
