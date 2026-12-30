@@ -464,8 +464,8 @@ namespace SceneRenderer
 	}
 
 	/**
-	 * @brief A row at fade 1 with neither flag is a node no fade update has reached, and reads as faded out. Must match BuildDrawsCS.hlsl's
-	 * SeedState.
+	 * @brief A row at fade 1 with neither flag is a node no fade update has reached, and reads as faded out. Must match FadeRows.hlsli's
+	 * FadeUnseededState.
 	 */
 	inline FadeNodeState UnseededFadeState(const FadeRootStatic& a_root)
 	{

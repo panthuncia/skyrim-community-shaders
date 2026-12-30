@@ -51,13 +51,8 @@ bool MergeSeed(uint a_slot, inout FadeRootStatic a_root)
 	if (seedsIndex == 0)
 		return false;
 	StructuredBuffer<FadeRootStatic> seeds = ResourceDescriptorHeap[seedsIndex];
-	uint count, stride;
-	seeds.GetDimensions(count, stride);
-	const uint at = FadeSeedRow(a_slot, a_root.Bits);
-	if (at >= count)
-		return false;
-	FadeRootStatic seed = seeds[at];
-	if (seed.Generation != a_root.Generation)
+	FadeRootStatic seed;
+	if (!FadeSeedOf(seeds, a_slot, a_root, seed))
 		return false;
 	seed.Object = a_root.Object;
 	seed.FadeAmount = a_root.FadeAmount;

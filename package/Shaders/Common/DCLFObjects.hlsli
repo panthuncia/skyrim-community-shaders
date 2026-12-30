@@ -521,14 +521,10 @@ float DCLFAlphaFadeFrom(StructuredBuffer<DCLFObjectRecord> a_objects, Structured
 		return 1;
 	FadeNodeState state = a_states[root - 1];
 	if (state.Generation != row.Generation) {
-		state = row.Initial;
-		uint seeds, stride;
-		a_seeds.GetDimensions(seeds, stride);
-		const uint at = FadeSeedRow(root - 1, row.Bits);
-		if (at < seeds && a_seeds[at].Generation == row.Generation)
-			state = a_seeds[at].Initial;
-		else if (FadeUnreached(state.CurrentFade, state.Flags))
-			state.CurrentFade = 0;
+		state = FadeUnseededState(row);
+		FadeRootStatic seed;
+		if (FadeSeedOf(a_seeds, root - 1, row, seed))
+			state = seed.Initial;
 	}
 	return a_copy ? state.Blend : state.CurrentFade;
 }

@@ -33,24 +33,7 @@ static uint FoliageNumbersIndex;
 // Its values. cullFlags has the pass's phase, and bucketTableOffset the phase's table.
 static BuildDrawsLatch Latch;
 
-// A root's state until FadeStateCS first updates its generation (FadeRows.hlsli). DCLFAlphaFadeFrom (DCLFObjects.hlsli) and
-// VisibilityEventsCS's TrackFade take it the same way.
-FadeNodeState SeedState(uint a_root, FadeRootStatic a_row)
-{
-	if (Latch.fadeSeedsIndex != 0) {
-		StructuredBuffer<FadeRootStatic> seeds = ResourceDescriptorHeap[Latch.fadeSeedsIndex];
-		uint count, stride;
-		seeds.GetDimensions(count, stride);
-		const uint at = FadeSeedRow(a_root, a_row.Bits);
-		if (at < count && seeds[at].Generation == a_row.Generation)
-			return seeds[at].Initial;
-	}
-	FadeNodeState state = a_row.Initial;
-	if (FadeUnreached(state.CurrentFade, state.Flags))
-		state.CurrentFade = 0.0;
-	return state;
-}
-
+// As DCLFAlphaFadeFrom (DCLFObjects.hlsli) finds it.
 FadeNodeState RootState(uint a_root, FadeRootStatic a_row)
 {
 	if (Latch.fadeStatesIndex != 0) {
@@ -59,7 +42,13 @@ FadeNodeState RootState(uint a_root, FadeRootStatic a_row)
 		if (state.Generation == a_row.Generation)
 			return state;
 	}
-	return SeedState(a_root, a_row);
+	if (Latch.fadeSeedsIndex != 0) {
+		StructuredBuffer<FadeRootStatic> seeds = ResourceDescriptorHeap[Latch.fadeSeedsIndex];
+		FadeRootStatic seed;
+		if (FadeSeedOf(seeds, a_root, a_row, seed))
+			return seed.Initial;
+	}
+	return FadeUnseededState(a_row);
 }
 
 // Whether a fade root decides on its members' draws, and whether it drops them: FadeStateCS's verdict, else its seed's. Without either, a
