@@ -179,7 +179,7 @@ namespace RenderGraph::Frame::Recipes::Table
 					.whole = true },
 				// Physical Sky's aerial perspective comes right after the composite, which is built without it (PhysicalSkyPasses).
 				{ .anchor = Anchor::DeferredComposite, .clients = { "cs.deferred", "cs.physical-sky.composite" }, .whole = true },
-				{ .anchor = Anchor::PostComposite, .clients = { "cs.e11-rays" }, .whole = true },
+				{ .anchor = Anchor::PostComposite, .clients = { "cs.e11-rays", "cs.test.gpu-load" }, .whole = true },
 				// The world membranes come before the water mask (MenuScenesMembranes.cpp, RenderWorldMembranes).
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.engine.skeleton.frame@engine-draws", "cs.water.mask", "cs.menu-scenes.world-membrane" } },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.world.scopes" } },

@@ -34,6 +34,7 @@
 #include "Input/CursorGate.h"
 #include "Menu.h"
 #include "Menu/HardwareCursor.h"
+#include "RenderGraph/Native/FrameLimiter.h"
 #include "RenderGraph/Native/FreeSlice.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/PluginPresents.h"
@@ -323,6 +324,7 @@ struct IDXGISwapChain_Present
 		}
 		// A Present on the main thread is in Main::Update's render half, with the frame's jobs beside it: game writes post.
 		const GameThread::BesideJobsScope besideJobs;
+		RenderGraph::Engine::Native::FrameLimiter::NotePresentArguments(SyncInterval, Flags);
 		PluginPresents::NoteEntry(SyncInterval, Flags, _ReturnAddress());
 		const HRESULT retval = RenderFrameEnd(This, SyncInterval, Flags);
 		PluginPresents::NoteResult(retval);
@@ -724,7 +726,12 @@ struct BSInputDeviceManager_PollInputDevices
 			const double renderedFpsLimit = ExternalLimits::Tighter(pacing.renderedLimit, externalFpsLimit);
 			// Reflex limits the frame rate even with its low-latency mode off (sl_reflex.h). It sleeps before simulation; a limiter
 			// that waits after the present paces nothing, and a second one beside it causes spikes.
-			const uint32_t reflexLimitUs = renderedFpsLimit > 0.0 ?
+			// On the render thread CS's limiter paces whenever Reflex is off.
+			const bool limiter = RenderGraph::Engine::Native::FrameLimiter::On() && RenderGraph::Engine::Native::RenderThread::Running();
+			const bool reflexHolds = !limiter || (wantReflex && Streamline::GetSingleton()->IsReflexSupported());
+			if (limiter)
+				RenderGraph::Engine::Native::FrameLimiter::SetLimit(ExternalLimits::Tighter(pacing.renderedLimit, externalFpsLimit));
+			const uint32_t reflexLimitUs = reflexHolds && renderedFpsLimit > 0.0 ?
 			                                   static_cast<uint32_t>(std::lround(1000000.0 / renderedFpsLimit)) :
 			                                   0u;
 			Streamline::GetSingleton()->UpdateReflex(wantReflex, wantReflex && upscaling.settings.reflexBoost, upscaling.settings.reflexUseMarkersToOptimize,

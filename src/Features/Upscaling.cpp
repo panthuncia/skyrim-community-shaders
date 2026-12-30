@@ -10,6 +10,7 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
+#include "RenderGraph/Native/FrameLimiter.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -62,7 +63,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	dlssgDynamic,
 	hardwareDefaultsApplied,
 	vsync,
-	frameRateLimitDivisor);
+	frameRateLimitDivisor,
+	limitBelowRefresh);
 
 Upscaling::Upscaling()
 {
@@ -143,6 +145,8 @@ void Upscaling::DrawSettings()
 			DrawToggleStepper(T(TKEY("vsync"), "Vertical Synchronisation"), &settings.vsync);
 		}
 
+		// Reflex holds the limit, or CS's limiter on native's render thread.
+		const bool limited = reflexAvailable || (RenderGraph::Engine::Native::Active() && RenderGraph::Engine::Native::FrameLimiter::On());
 		const int refresh = GetMonitorRefreshRate();
 		const std::vector<int> divisorOptions = FrameRateDivisorOptions(refresh);
 
@@ -159,13 +163,17 @@ void Upscaling::DrawSettings()
 		const auto effective = std::ranges::find(divisorOptions, ResolveFrameRateDivisor(settings.frameRateLimitDivisor, refresh));
 		int sel = static_cast<int>(effective - divisorOptions.begin());
 		// Only an edit is stored: a slower display may not offer the saved divisor, and shows another in its place.
-		if (DrawStepper(T(TKEY("frame_rate"), "Frame Rate"), &sel, fpsLabels, /*disabled=*/!reflexAvailable))
+		if (DrawStepper(T(TKEY("frame_rate"), "Frame Rate"), &sel, fpsLabels, /*disabled=*/!limited))
 			settings.frameRateLimitDivisor = divisorOptions[sel];
-		// Reflex does the limiting.
-		if (!reflexAvailable) {
+		if (!limited) {
 			ImGui::SameLine();
 			ImGui::TextDisabled("%s", T(TKEY("frame_rate_needs_reflex"), "(needs NVIDIA Reflex)"));
 		}
+		DrawToggleStepper(T(TKEY("limit_below_refresh"), "Limit Below Refresh Rate"), &settings.limitBelowRefresh, /*disabled=*/!limited);
+		if (auto _tt = Util::HoverTooltipWrapper())
+			ImGui::TextUnformatted(I18n::GetSingleton()->Format(TKEY("limit_below_refresh_tooltip"), { { "fps", std::format("{:.0f}", BelowRefresh(refresh)) } },
+														   "For displays with a variable refresh rate (G-Sync, FreeSync): keeps the frame rate at {fps} FPS, a little under the display's refresh rate, so that no frame has to wait for the display.")
+					.c_str());
 	}
 
 	ImGui::SeparatorText(T(TKEY("upscaling_header"), "Upscaling"));

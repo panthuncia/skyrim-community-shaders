@@ -1,0 +1,53 @@
+# How evenly frames are presented near the GPU's limit: a 60 fps cap from SSE Display Tweaks and a GPU load (CS_GPU_LOAD_MS) stepped
+# across the frame's budget, 10 s each, a still camera. present-trace.csv in the run's folder has every present; read it with
+#   python tools/cs-test/pacing.py <run folder> --sweep
+# The loads are for a GPU that needs about 7 ms for the scene; the "[TEST] GPU load" lines say what each took. Compose it with a mode:
+# native-vulkan+pacing. Other caps: --set game.frame_limit=120, or game.uncapped=true.
+extends = ["base"]
+steps = """
+world-ready  console tai
++1           console set timescale to 0
++30          menu Tutorial Menu=hide
++1           call gpuload.ms=5
++1           [wait=elapsed wait_s=8] call gpuload.ms=7
++90          mark load-7
++1           [wait=elapsed wait_s=10] mark load-7-end
++1           call gpuload.ms=8
++90          mark load-8
++1           [wait=elapsed wait_s=10] mark load-8-end
++1           call gpuload.ms=9
++90          mark load-9
++1           [wait=elapsed wait_s=10] mark load-9-end
++1           call gpuload.ms=10
++90          mark load-10
++1           [wait=elapsed wait_s=10] mark load-10-end
++1           call gpuload.ms=11
++90          mark load-11
++1           [wait=elapsed wait_s=10] mark load-11-end
++1           call gpuload.ms=13
++90          mark load-13
++1           [wait=elapsed wait_s=10] mark load-13-end
++1           exit
+"""
+
+[run]
+timing = true
+exclusive = true
+timeout_s = 300
+
+[env]
+CS_PRESENT_TRACE = "1"
+CS_GPU_LOAD_MS = "0"
+
+[game]
+frame_limit = 60
+
+[saved_settings.Upscaling]
+upscaleMethod = 1
+reflexEnabled = false
+frameGeneration = false
+frameRateLimitDivisor = 0
+vsync = false
+
+[expect]
+reach = "world-ready"

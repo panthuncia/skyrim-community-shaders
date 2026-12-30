@@ -169,13 +169,12 @@ bool Streamline::ReflexSleepsRender() const
 	return initialized && featureReflex && g_sl.reflexSleeps.load(std::memory_order_acquire);
 }
 
-void Streamline::ReflexSleepRender()
+void Streamline::ReflexSleepRender(bool a_sleeps)
 {
 	if (!initialized)
 		return;
-	const bool sleeps = ReflexSleepsRender();
 	const bool markers = g_sl.slPCLSetMarker && g_sl.latencyMarkersNeeded.load(std::memory_order_acquire) && RenderThreadSimulationMarkers();
-	if (!sleeps && !markers)
+	if (!a_sleeps && !markers)
 		return;
 	// The render frame about to start: the next id, or the newest update's simulation id when that is ahead (the frame that renders
 	// it takes it, BeginRenderFrame).
@@ -184,7 +183,7 @@ void Streamline::ReflexSleepRender()
 	if (!token)
 		return;
 	g_sl.sleptRenderFrameId.store(id, std::memory_order_release);
-	if (sleeps)
+	if (a_sleeps)
 		SleepReflex(*token);
 	if (markers)
 		g_sl.slPCLSetMarker(sl::PCLMarker::eSimulationStart, *token);

@@ -2,6 +2,7 @@
 #include "Compat/Compat.h"
 
 #include "Features/Upscaling/Streamline.h"
+#include "RenderGraph/Native/FrameLimiter.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Clocks.h"
@@ -64,11 +65,11 @@ namespace ExternalLimits
 				// Display Tweaks turns bLockFramerate off itself and limits in its Present replacement.
 				limits.rendered = DisplayTweaksLimit();
 				limits.displayTweaks = true;
-				logger::info("[Pacing] SSE Display Tweaks' FramerateLimit: {:.1f} fps; Reflex takes it as a limit where the main thread renders", limits.rendered);
+				logger::info("[Pacing] SSE Display Tweaks' FramerateLimit: {:.1f} fps", limits.rendered);
 			} else if (auto* lock = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("bLockFramerate:Display")); lock && lock->GetBool()) {
 				limits.rendered = kEngineLockFps;
 				limits.lock = lock;
-				logger::info("[Pacing] bLockFramerate is on: {:.1f} fps; Reflex takes it as a limit where it paces", limits.rendered);
+				logger::info("[Pacing] bLockFramerate is on: {:.1f} fps", limits.rendered);
 			}
 			return limits;
 		}
@@ -94,9 +95,9 @@ namespace ExternalLimits
 			g_csHoldsLock.store(false, std::memory_order_release);
 			logger::info("[Pacing] Reflex holds the engine lock's {:.1f} fps from here on", s_limits.rendered);
 		}
-		// Native's render thread moves Display Tweaks' wait ahead of the frame itself. A second limiter at the same rate would drift
-		// against it.
-		if (s_limits.displayTweaks && RenderGraph::Engine::Native::RenderThread::Running())
+		// Unless CS's limiter took it over, Display Tweaks goes on waiting inside the render thread's Renderer::End. A second limiter at the
+		// same rate would drift against it.
+		if (s_limits.displayTweaks && RenderGraph::Engine::Native::RenderThread::Running() && !RenderGraph::Engine::Native::FrameLimiter::TookOver())
 			return 0.0;
 		return s_limits.rendered;
 	}
@@ -105,7 +106,9 @@ namespace ExternalLimits
 	{
 		using clock = std::chrono::steady_clock;
 		static clock::time_point s_next{};
-		if (!g_csHoldsLock.load(std::memory_order_acquire)) {
+		namespace Native = RenderGraph::Engine::Native;
+		const bool limiterHolds = Native::FrameLimiter::On() && Native::RenderThread::OnRenderThread();
+		if (limiterHolds || !g_csHoldsLock.load(std::memory_order_acquire)) {
 			s_next = {};
 			return {};
 		}

@@ -51,6 +51,7 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneDepth.h"
 #include "ShaderCache.h"
+#include "Testing/GpuLoad.h"
 #include "Testing/RayProbe.h"
 #include "TruePBR.h"
 #include "Utils/FileSystem.h"
@@ -246,6 +247,7 @@ void State::Setup()
 	Feature::ForEachLoadedFeature("PostSetupResources", [](Feature* feature) { feature->PostSetupResources(); });
 	featuresSetUp = true;
 	Testing::RayProbe::Setup();
+	Testing::GpuLoad::Setup();
 	RenderGraph::Engine::PostSetup();
 	PostProcessingMode::ApplyPending();
 	tonemapOwner.reset();

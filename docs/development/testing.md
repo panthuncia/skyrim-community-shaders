@@ -42,6 +42,7 @@ autoload_mod = "Start On Save"   # the MO2 mod that loads a save at the main men
 cell = ""                     # if set, a coc to this cell once the save is loaded
 mods_off = ["Skyrim Engine Telemetry"]
 uncapped = false              # true: SSE Display Tweaks' frame limit off for the run, which then runs exclusive (timing runs)
+frame_limit = 60              # that limit in fps for the run instead, with v-sync off
 
 [features]                    # short names; false disables the feature at boot, true loads it even when the saved settings disable it
 Upscaling = false

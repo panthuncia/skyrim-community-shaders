@@ -93,6 +93,8 @@ public:
 		bool vsync = false;
 		// Zero disables the cap; positive values divide the monitor refresh rate.
 		int frameRateLimitDivisor = 0;
+		// A cap a little under the refresh rate (BelowRefresh), for displays with a variable refresh rate.
+		bool limitBelowRefresh = false;
 	};
 
 	Settings settings;
@@ -210,6 +212,9 @@ public:
 	/** @brief The cap on shown frames, generated ones included: the tighter of the Frame Rate setting and the Reflex cap
 	 * (reflexUseFPSLimit). Zero when uncapped. */
 	[[nodiscard]] double GetTargetFrameRate() const;
+	/** @brief The cap limitBelowRefresh sets: 116 at 120 Hz, 138 at 144 Hz, 224 at 240 Hz. A frame that comes earlier than the display can
+	 * refresh again waits for it or tears, and the margin keeps uneven frames from doing that. */
+	[[nodiscard]] static double BelowRefresh(double a_refresh) { return a_refresh - a_refresh * a_refresh / 3600.0; }
 	/** @brief The Frame Rate setting's cap alone, or the refresh rate under vertical sync. Zero when uncapped. */
 	[[nodiscard]] double GetFrameRateSettingLimit() const;
 	/** @brief Returns the rendered-frame cap after accounting for fixed frame generation. */

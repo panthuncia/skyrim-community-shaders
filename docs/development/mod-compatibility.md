@@ -93,8 +93,9 @@ update (`src/RenderGraph/Native/PluginPresents.h`):
   an actor's 10-bit count wraps at 1,024, after which the engine destroys an actor that is in use.
 - All of these hooks run after CS published the update's snapshot, so a slow one doesn't make the drawn world older. What a hook changes in the game
   is seen by the next update's capture.
-- A frame-rate limiter inside `Renderer::End` (SSE Display Tweaks) would hold a frame that is already recorded, so what it shows gets old. CS measures
-  that wait and sleeps before the next frame instead (`EndWaitMover.h`). `CS_NATIVE_MOVE_END_WAIT=0` turns that off.
+- A frame-rate limiter inside `Renderer::End` would hold a frame that is already recorded, so what it shows gets old. CS's own limiter takes SSE Display
+  Tweaks' limit over and waits before the frame, or gives the limit to Reflex while that is on (`FrameLimiter.h`). `CS_FRAME_LIMITER=0` turns that off. The
+  wait of a limiter CS does not know is measured, and CS sleeps that long before the next frame instead (`EndWaitMover.h`, `CS_NATIVE_MOVE_END_WAIT=0`).
 
 `CS_NATIVE_PRESENT_HOOKS=0` runs the Present hooks on the render thread.
 

@@ -1,0 +1,56 @@
+# What changes the swap chain while the limiter runs: v-sync on and off (the number of images follows it), a minimized window, one that lost the
+# focus, and resizes. The "[Pacing]" lines say which limiter paces and how many images there are; present-trace.csv has every present:
+#   python tools/cs-test/pacing.py <run folder> --sweep
+# The restored window takes the focus, so a background run (CS_TEST_BACKGROUND=1) fails its focus check at that step and still measures.
+# Compose it with a mode: native-vulkan+pacing-window.
+extends = ["base"]
+steps = """
+world-ready  console tai
++1           console set timescale to 0
++30          menu Tutorial Menu=hide
++1           [wait=elapsed wait_s=6] mark start
++1           [wait=elapsed wait_s=5] mark start-end
++1           setting Upscaling.vsync=true
++60          mark vsync
++1           [wait=elapsed wait_s=6] mark vsync-end
++1           setting Upscaling.vsync=false
++60          mark no-vsync
++1           [wait=elapsed wait_s=5] mark no-vsync-end
++1           window minimize:3000
++1           [wait=elapsed wait_s=6] mark restored
++1           [wait=elapsed wait_s=5] mark restored-end
++1           window inactive:3000
++1           [wait=elapsed wait_s=6] mark active
++1           [wait=elapsed wait_s=5] mark active-end
++1           window 1280x720
++90          mark small
++1           [wait=elapsed wait_s=5] mark small-end
++1           window 1920x1080
++90          mark large
++1           [wait=elapsed wait_s=5] mark large-end
++60          shot end
++10          exit
+"""
+
+[run]
+timing = true
+exclusive = true
+timeout_s = 300
+
+[env]
+CS_PRESENT_TRACE = "1"
+CS_GPU_LOAD_MS = "5"
+
+[game]
+frame_limit = 60
+
+[saved_settings.Upscaling]
+upscaleMethod = 1
+reflexEnabled = false
+frameGeneration = false
+frameRateLimitDivisor = 0
+vsync = false
+
+[expect]
+reach = "world-ready"
+shots = ["end"]

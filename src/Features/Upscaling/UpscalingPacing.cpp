@@ -77,7 +77,8 @@ double Upscaling::GetTargetFrameRate() const
 	if (!loaded)
 		return 0.0;
 	const bool capped = settings.reflexUseFPSLimit && Streamline::GetSingleton()->IsReflexSupported();
-	return ExternalLimits::Tighter(GetFrameRateSettingLimit(), capped ? static_cast<double>(settings.reflexFPSLimit) : 0.0);
+	const double below = settings.limitBelowRefresh ? BelowRefresh(GetMonitorRefreshRate()) : 0.0;
+	return ExternalLimits::Tighter(ExternalLimits::Tighter(GetFrameRateSettingLimit(), below), capped ? static_cast<double>(settings.reflexFPSLimit) : 0.0);
 }
 
 bool Upscaling::IsVsyncForcedOff(bool a_dlssg)
@@ -99,7 +100,10 @@ double Upscaling::GetFrameRateSettingLimit() const
 	// instead of blocking on vblank, so without this cap nothing throttles the render thread and it
 	// renders frames that are never shown.
 	//
-	// Without it, unlocked means unlocked, for every frame-generation method. A DLSS-G cap lands on the
+	// Without frame generation the display does hold the rate, but by blocking: finished frames then wait in line for it, a refresh of
+	// input delay each. A limit at the refresh rate keeps the line empty.
+	//
+	// Without vertical sync, unlocked means unlocked, for every frame-generation method. A DLSS-G cap lands on the
 	// presented cadence (GetRenderedFrameRateLimit), so capping at the refresh rate would halve
 	// the rendered rate with 2x generation, and raise input latency.
 	const int refresh = GetMonitorRefreshRate();
