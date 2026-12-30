@@ -12,6 +12,7 @@
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/DrawnChanges.h"
+#include "SceneRenderer/Gpu/FrameValueStaging.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/LatePoses/LatePoseOverrides.h"
@@ -109,13 +110,6 @@ namespace SceneRenderer
 			ReleaseLater(a_item.listedRoot);
 		}
 
-		/** @brief Device-local where possible: the scatter reads video memory about three times faster, and the job writes both equally fast. */
-		constexpr auto kStagingMemory = org::FrameArena::OversizeMemory::Arena;
-		/** @brief A larger staging area goes to host memory. */
-		constexpr std::uint64_t kVideoStagingBytes = 4 * FrameValuesScatter::kStagingPartBytes;
-
-		using StagingParts = std::vector<const org::FrameArena::Region*>;
-
 		struct ShadingFieldRange
 		{
 			std::size_t offset = 0, bytes = 0;
@@ -180,10 +174,19 @@ namespace SceneRenderer
 		std::atomic<std::shared_ptr<const FrameValueBuffers>> setBuffers;
 		std::shared_ptr<org::LatchBlock> scatterLatch;
 		std::once_flag scatterLatchMade;
-		// Render thread. The first scatter commit after Kick takes the header.
+		// Render thread. The first scatter commit after Kick takes the staging.
 		FrameValueTargets targets;
 		std::uint32_t IndexOf(FrameValueBuffer a_buffer) const { return targets[static_cast<std::size_t>(a_buffer)].srvIndex; }
-		RenderGraph::Staging scatterHeader;
+		/** @brief Where an upload is staged: its frame slot's slice of the adopted version. */
+		struct StagingSlice
+		{
+			std::shared_ptr<const FrameValueStaging> memory;
+			std::uint32_t slice = 0;
+			explicit operator bool() const { return memory != nullptr; }
+		};
+		StagingSlice staging;
+		// The frame that last took each slice.
+		std::array<std::uint64_t, FrameValueStaging::kSlices> sliceFrames{};
 		bool scatterTaken = false;
 		// Chain. What each version holds: confirmed once its scatter ran, else pending. A frame no epoch scattered is sent again.
 		struct Filled
@@ -730,30 +733,7 @@ namespace SceneRenderer
 		std::atomic<std::uint64_t> settledSample{ 0 };
 		void NoteSampleDone(std::uint64_t a_seq) { sampledSeq.store(a_seq, std::memory_order_release); }
 
-		// The scatter's staging. Each upload has its own region, sized for the recent ones, and borrows an overflow region that holds any upload
-		// when one is free. Otherwise its own region is made that large. The GPU keeps an overflow region busy, hence a slot per frame in flight.
-		static constexpr std::size_t kOverflowSlots = 4;
-		struct OverflowSlot
-		{
-			RenderGraph::Staging region;
-			StagingParts parts;
-			FrameValuesScatter::Layout layout;
-			std::uint64_t lentTo = 0, busyUntil = 0;
-			// Chain: the upload that wrote it last.
-			std::atomic<std::uint64_t> usedBy{ 0 };
-		};
-		std::array<OverflowSlot, kOverflowSlots> overflowSlots;
-		// Render thread: the kicks in the current window of upload needs.
-		std::uint32_t needWindowKicks = 0;
-		// The step whose successor's chunks were last asked for ahead.
-		std::uint64_t prewarmedStep = 0;
-		// The own staging's step (StagingStep), and the kicks in a row that needed a lower one.
-		std::uint64_t stagingStep = 0;
-		std::uint32_t lowerStepKicks = 0;
-		std::uint64_t needDataLast = 0, needEntriesLast = 0;
-		// Chain: this window's peak.
-		std::atomic<std::uint64_t> needData{ 0 }, needEntries{ 0 };
-		std::atomic<std::uint64_t> overflowSize{ 0 };  // for the report
+		std::atomic<std::uint64_t> sliceBytes{ 0 };  // of the last upload, for the report
 
 		/** @brief A first-person member, sampled in the game half before Main::Draw moves the skeleton into its root's space. */
 		struct RootViewSample
@@ -803,11 +783,7 @@ namespace SceneRenderer
 			// and the turn of the player's body (FrameCamera::PlayerBodyTurn).
 			Snapshot::FrameCamera::BodyTurn bodyTurn;
 			FrameValueTargets targets;
-			// Its own staging, and the overflow staging Kick lent it or null. Each points at its first region.
-			RenderGraph::Staging header, overflow;
-			StagingParts headerParts, overflowParts;
-			FrameValuesScatter::Layout layout, overflowLayout;
-			std::size_t overflowSlot = 0;
+			StagingSlice staging;  // empty when no version is adopted
 			bool lastScattered = false;
 			// The CullFrame the render thread told its sites this job publishes.
 			Direct::CullPromise cullPromise;
@@ -1026,8 +1002,6 @@ namespace SceneRenderer
 		void Upload(const Job& a_job);
 		/** @brief Every buffer's pieces for the scatter, in send order. */
 		void GatherAll(const Job& a_job);
-		// Chain. The runs did not fit the table Kick sized, so the upload sends every version whole.
-		bool sendWhole = false;
 		/** @brief Lets go the held fields whose pool rows this upload's versions hold. Before FollowChanges, which reports the rows it marks. */
 		void ReleaseFields(const Job& a_job);
 		/** @brief Overrides the held fields whose rows the job's versions lack. Drawn builds open. */
@@ -1042,24 +1016,10 @@ namespace SceneRenderer
 		/** @brief Queues gatherRanges as a buffer's scatter pieces. */
 		void QueueGathered(const Job& a_job, std::size_t a_buffer, Sent& a_sent, std::uint64_t a_contentEpoch);
 		std::uint64_t gathered = 0;  // chain: buffers, by bit
-		/** @brief Copies the pieces into the staging and makes the sends pending. False, writing nothing, when they do not fit. */
-		bool WriteScatter(const Job& a_job);
-		/** @brief The most an upload can need: table entries, and bytes of rows with their padding. */
-		struct ScatterBound
-		{
-			std::uint64_t entries = 0, dataBytes = 0;
-		};
-		static ScatterBound FullBound(const FrameValueTargets& a_targets);
-		/** @brief a_at is 16-byte aligned. */
-		static FrameValuesScatter::Layout LayoutAt(std::uint64_t a_at, std::uint64_t a_entries, std::uint64_t a_dataBytes);
-		/**
-		 * @brief Staging of a_bytes for a_layout, in regions of kStagingPartBytes. The first holds the header and table and may be larger for them.
-		 * a_layout.dataBytes becomes the rows that fit whatever the chunks' sizes, since a chunk never spans two regions.
-		 */
-		static RenderGraph::Staging AcquireParts(std::string_view a_area, FrameValuesScatter::Layout& a_layout, std::uint64_t a_bytes,
-			org::FrameArena::OversizeMemory a_memory, StagingParts& a_parts);
-		/** @brief Render thread, at Kick. Together with a lent overflow region it holds any upload. */
-		void ReserveStaging(Job& a_job);
+		/** @brief Copies the pieces into the staging and makes the sends pending. Throws when they outgrow it, which the bound rules out. */
+		void WriteScatter(const Job& a_job);
+		/** @brief What each buffer sends, for WriteScatter's error. */
+		std::string DescribePieces(const Job& a_job) const;
 		/** @brief The oldest content a version holds, by array. nullopt keeps nothing. */
 		std::array<std::optional<std::uint64_t>, kBuiltInPools> DrawnFloors(const Job& a_job, bool a_lateCounted) const;
 		/** @brief The journal keeps only this build's changes, which staging reads. */

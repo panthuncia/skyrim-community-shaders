@@ -20,7 +20,11 @@ namespace
 		std::size_t dstOffset = 0;
 	};
 	using Bytes = std::vector<std::byte>;
-	constexpr std::size_t kArray = 8192, kGap = 64;
+	constexpr std::size_t kArray = 8192, kGap = 64, kPiece = 48, kEntry = 32;
+	static_assert(kGap >= 2 * kEntry);
+
+	/** @brief A run's staging: an entry for each piece, and its rows padded to 16 bytes. */
+	std::uint64_t ScatterBytes(std::size_t a_bytes) { return (a_bytes + kPiece - 1) / kPiece * kEntry + (a_bytes + 15) / 16 * 16; }
 
 	/** @brief Sorted ranges of whole rows that do not touch, over a_rows. */
 	std::vector<Range> SomeRanges(std::mt19937& a_random, const Bytes& a_rows, std::size_t a_step)
@@ -78,11 +82,30 @@ namespace
 			auto expected = rows;
 			for (const auto& patch : patches)
 				std::copy_n(patched.begin() + static_cast<std::ptrdiff_t>(patch.dstOffset), patch.size, expected.begin() + static_cast<std::ptrdiff_t>(patch.dstOffset));
+			std::uint64_t staged = 0;
+			for (const auto& run : runs)
+				staged += ScatterBytes(run.size);
+			Require(staged <= ScatterRuns::MostBytes(kArray, kPiece, kEntry), "no upload passes the most a version takes");
 			std::vector<int> writes;
-			const auto sent = Sent(runs, patches, 48, version, writes);
+			const auto sent = Sent(runs, patches, kPiece, version, writes);
 			Require(sent == expected, "the version holds the rows with the patches over them");
 			for (const int count : writes)
 				Require(count <= 1, "no byte is sent twice");
+		}
+	}
+
+	/** @brief The two ends: the whole version in one run, and the most runs there can be. */
+	void Bound()
+	{
+		for (const std::size_t version : { 8, 40, 48, 4096, 16384, 100'000 }) {
+			const auto most = ScatterRuns::MostBytes(version, kPiece, kEntry);
+			Require(ScatterBytes(version) <= most, "a whole version fits");
+			for (const std::size_t row : { 8, 16, 24, 160 }) {
+				std::uint64_t staged = 0;
+				for (std::size_t at = 0; at + row <= version; at += row + kGap + 8)
+					staged += ScatterBytes(row);
+				Require(staged <= most, "single rows as close as runs can be fit");
+			}
 		}
 	}
 }
@@ -90,4 +113,5 @@ namespace
 int main()
 {
 	Uploads();
+	Bound();
 }

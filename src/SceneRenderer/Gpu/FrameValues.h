@@ -236,15 +236,14 @@ namespace SceneRenderer
 			T turnRows{ 0 }, turnComputed{ 0 }, turnUs{ 0 }, turnMaxUs{ 0 };
 			// The class blocks expanded per render. Skipped: copy and camera unchanged. Repeats: the render applied no new ticket.
 			T heldExpanded{ 0 }, heldExpandedRows{ 0 }, heldSkipped{ 0 }, heldRepeats{ 0 }, heldUs{ 0 };
-			// The scatter's staging: bytes reserved in the own regions, uploads sent whole because the runs outgrew the table, and uploads whose own
-			// region held the bound because the overflow was busy.
-			T stagingReserved{ 0 }, stagingWriteUs{ 0 }, wholeResends{ 0 }, overflowUploads{ 0 }, fullReservations{ 0 };
+			// The scatter's staging: the bytes the uploads used, and the most one did.
+			T stagingUsed{ 0 }, stagingMost{ 0 }, stagingWriteUs{ 0 };
 		};
 		struct Counters : Counts<std::uint64_t>
 		{
 			// Sampling jobs that had to wait for their table.
 			ValuesChain::Waits tableWaits;
-			std::uint64_t overflowBytes = 0;
+			std::uint64_t stagingSlice = 0;  // the bytes one upload may use
 		};
 		Counters TakeCounters();
 		/** @brief Since the last take. */

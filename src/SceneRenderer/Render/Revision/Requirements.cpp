@@ -4,7 +4,9 @@
 #include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
+#include "SceneRenderer/Gpu/FrameValueStaging.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
+#include "SceneRenderer/Gpu/FrameValuesScatter.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Readback/FoliageDemand.h"
@@ -129,6 +131,17 @@ namespace SceneRenderer
 				i < inputs.poolRows.size() ? inputs.poolRows[i] : 0u };
 			buffers.Require(a_build, s.framePools[i], std::max<std::uint64_t>(pools[i].require(requirements), 1));
 		}
+		// After every row buffer. An upload may send each of them whole, as large as this seal's growth makes it.
+		std::uint64_t staging = FrameValuesScatter::TableAt(s.frameValues.size() + s.framePools.size());
+		const auto stage = [&](const Versioned& a_buffer, std::size_t a_at) {
+			if (a_buffer && FrameValues::Scattered(a_at))
+				staging += FrameValuesScatter::MostBytes(buffers.BytesAfter(a_build, a_buffer));
+		};
+		for (std::size_t i = 0; i < s.frameValues.size(); ++i)
+			stage(s.frameValues[i], i);
+		for (std::size_t i = 0; i < s.framePools.size(); ++i)
+			stage(s.framePools[i], s.frameValues.size() + i);
+		buffers.Require(a_build, s.frameStaging, (staging + FrameValueStaging::kUnitBytes - 1) / FrameValueStaging::kUnitBytes);
 		if (s.visibilityRootReported)
 			buffers.Require(a_build, s.visibilityRootReported, Extensions::TableFamilyRows(a_tables.families, Api::RootStatesFamily()));
 		// The most a frame wanted, since dropped roots append again.

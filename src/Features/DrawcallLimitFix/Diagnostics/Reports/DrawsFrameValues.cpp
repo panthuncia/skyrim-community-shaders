@@ -20,13 +20,9 @@ namespace DCLF::Reports
 			"{:.1f} runs ({:.1f} KB) sent; {:.0f} us sampling, {:.0f} us sending, at most {} us",
 			c.frames, c.sampled / n, c.settled / n, c.seeded / n, c.rowsChanged / n, c.skins / n, c.paletteRowsChanged / n, c.shadingSampled / n, c.shadingChanged / n,
 			c.wetnessChanged / n, c.runs / n, c.bytes / n / 1024.0, c.sampleUs / n, c.uploadUs / n, c.maxTotalUs);
-		// What Kick reserved for each upload, and the job's time writing the rows into it.
-		line += fmt::format("; staging: {:.1f} MB reserved and {:.0f} us writing a frame", c.stagingReserved / n / (1024.0 * 1024.0),
+		constexpr double kMb = 1024.0 * 1024.0;
+		line += fmt::format("; staging: {:.2f} MB a frame, at most {:.2f} of {:.2f} MB, {:.0f} us writing", c.stagingUsed / n / kMb, c.stagingMost / kMb, c.stagingSlice / kMb,
 			c.stagingWriteUs / n);
-		line += fmt::format(", overflow {:.1f} MB ({} uploads wrote there, {} reserved the bound themselves)", c.overflowBytes / (1024.0 * 1024.0), c.overflowUploads,
-			c.fullReservations);
-		if (c.wholeResends)
-			line += fmt::format(", {} uploads sent whole (their runs outgrew the table)", c.wholeResends);
 		if (c.unplannedSkins)
 			line += fmt::format("; {:.1f} skin palettes a frame taken while the plan held an older skin", c.unplannedSkins / n);
 		if (c.waitingSkins)

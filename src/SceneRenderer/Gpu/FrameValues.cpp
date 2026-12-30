@@ -577,8 +577,8 @@ namespace SceneRenderer
 		TracyCZoneN(kBind, "CS.DCLF.FV.K.BindAndRetire", true);
 		s.RetireFieldOwners();
 		// Tells the next upload what the versions hold.
-		const bool lastScattered = s.scatterHeader && s.scatterTaken;
-		s.scatterHeader.reset();
+		const bool lastScattered = s.staging && s.scatterTaken;
+		s.staging = {};
 		s.scatterTaken = false;
 		s.late.active = false;
 		TracyCZoneEnd(kBind);
@@ -632,12 +632,17 @@ namespace SceneRenderer
 		job.lastScattered = lastScattered;
 		job.changesReady = s.changesReady = s.changesWanted ? std::make_shared<org::async::OnceGate>() : nullptr;
 		s.targets.assign(kFrameValueBuffers + s.registeredCount, {});
-		IndirectDraws::Get().AdoptedFrameValues(s.targets);
+		if (auto memory = IndirectDraws::Get().AdoptedFrameValues(s.targets)) {
+			using ::RenderGraph::FrameClock;
+			const std::uint64_t frame = FrameClock::BeginFrame();
+			const std::uint32_t slice = FrameClock::SlotOf(frame);
+			// The frame that last took the slice is done on the GPU: the pace step waited for it (WaitFrameSlot). Its job is done too, since
+			// the uploads run in order.
+			if (const auto last = std::exchange(s.sliceFrames[slice], frame); last && FrameClock::GpuCompleted() < last)
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame {} takes the staging of frame {}, which the GPU still reads (it finished {})", frame, last, FrameClock::GpuCompleted()));
+			s.staging = job.staging = { std::move(memory), slice };
+		}
 		job.targets = s.targets;
-		// Made here, because the scatter's batch is submitted waiting for the job's signal, and the GPU can read memory made after a submission only
-		// in later ones (FrameArena). The header has the targets now and the chunk count once the job wrote the rows.
-		s.ReserveStaging(job);
-		s.scatterHeader = job.header;
 		TracyCZoneEnd(kJob);
 		TracyCZoneN(kReg, "CS.DCLF.FV.K.KickRegistered", true);
 		s.KickRegistered(job, a_globals.get(), true);
@@ -719,15 +724,14 @@ namespace SceneRenderer
 		ThreadSide::ExpectRender("the frame values' scatter latch");
 		auto& s = *impl;
 		const auto latch = ScatterLatch();
-		if (!s.kicked || !s.scatterHeader || s.scatterTaken) {
-			// The block is cleared before each submission, so this zero only makes the skip explicit. A header named here after its chunk took other
-			// staging would be read as targets.
+		if (!s.kicked || !s.staging || s.scatterTaken) {
+			// The block is cleared before each submission, so this zero only makes the skip explicit.
 			constexpr std::uint32_t kNone[2]{};
 			latch->Write(a_run, 0, std::as_bytes(std::span(kNone)));
 			return;
 		}
-		const std::uint32_t words[2]{ s.scatterHeader->srvIndex, static_cast<std::uint32_t>(s.scatterHeader->offset) };
-		latch->Write(a_run, 0, std::as_bytes(std::span(words)), s.scatterHeader);
+		const std::uint32_t words[2]{ s.staging.memory->SrvIndex(), s.staging.memory->Offset(s.staging.slice) };
+		latch->Write(a_run, 0, std::as_bytes(std::span(words)), s.staging.memory);
 		s.scatterTaken = true;
 	}
 
@@ -845,7 +849,7 @@ namespace SceneRenderer
 		for (std::size_t i = 0; i < sizeof(Live) / sizeof(std::uint64_t); ++i)
 			to[i] = from[i].exchange(0);
 		c.tableWaits = s.chain.TakeTableWaits();
-		c.overflowBytes = s.overflowSize.load(std::memory_order_relaxed);
+		c.stagingSlice = s.sliceBytes.load(std::memory_order_relaxed);
 		return c;
 	}
 

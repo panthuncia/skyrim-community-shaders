@@ -80,6 +80,7 @@ namespace SceneRenderer
 			std::shared_ptr<const ScenePayload> payload;
 			std::shared_ptr<const SceneRevision> revision;
 			std::shared_ptr<const NamedVersions> versions;  // the revision's
+			std::shared_ptr<const FrameValueStaging> frameStaging;  // the version of it they name
 			// The main payload was built for the main resources. Otherwise its frames have no claims.
 			bool drawsComplete = false;
 			// The build each segment's recordings are of: its staged one if any when the inputs were posted, else its attached one.
@@ -181,6 +182,8 @@ namespace SceneRenderer
 			bool payloadFailed = false;
 			// Made once the payload is published, and posted once their sequences are GPU ready.
 			std::shared_ptr<Draws::ViewBatchBuilder> viewBatches;
+			// The last posted snapshot's, kept while the sets name the same version.
+			std::shared_ptr<const FrameValueStaging> frameStaging;
 			std::uint64_t serial = 0, lastPublication = 0;
 			std::uint64_t stamp = 0;  // the work's world, which the posted scene carries
 			std::chrono::steady_clock::time_point sealedAt{};

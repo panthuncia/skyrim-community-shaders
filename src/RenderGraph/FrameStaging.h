@@ -19,13 +19,7 @@ namespace RenderGraph
 	 * Acquire it before submitting any batch that reads it: a submitted batch cannot read memory made later. Fatal when it cannot be made.
 	 * Any thread.
 	 */
-	Staging AcquireStaging(std::string_view a_area, std::uint64_t a_bytes,
-		org::FrameArena::OversizeMemory a_memory = org::FrameArena::OversizeMemory::Arena);
-
-	/** @brief Makes empty staging chunks on a background worker until a_count are there, so AcquireStaging needs no driver allocation. False
-	*  when nothing was posted. Any thread. */
-	bool PrewarmStaging(std::string_view a_area, std::uint64_t a_bytes, std::uint32_t a_count,
-		org::FrameArena::OversizeMemory a_memory = org::FrameArena::OversizeMemory::Arena);
+	Staging AcquireStaging(std::string_view a_area, std::uint64_t a_bytes);
 
 	/** @brief Every live RunSlots, so a stage's commit can move its staging run's values onto the run it submits. */
 	using RunSlotsRegistry = org::RunSlotsRegistry;

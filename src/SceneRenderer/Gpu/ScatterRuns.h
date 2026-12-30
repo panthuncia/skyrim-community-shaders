@@ -4,12 +4,23 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <span>
 #include <vector>
 
 namespace SceneRenderer::ScatterRuns
 {
+	/**
+	 * @brief The most bytes a buffer of a_bytes takes in the staging, whatever is sent of it: its rows, and a table entry for each piece of at
+	 * most a_piece bytes. Its runs don't overlap and lie at least two entries apart, so the rows between two runs, which are not sent, make
+	 * up for one run's entry and its padding. That leaves an entry and a padding for the last run, and an entry for every whole piece.
+	 */
+	constexpr std::uint64_t MostBytes(std::uint64_t a_bytes, std::uint64_t a_piece, std::uint64_t a_entry)
+	{
+		return a_bytes + (a_bytes / a_piece + 2) * a_entry;
+	}
+
 	/**
 	 * @brief Adds the places of a_patches to a_runs, so every patched byte is sent once, as part of a run. Ranges at most a_gap bytes apart
 	 * become one, since the rows between them are current in a_rows, the array's first byte. Both are sorted and disjoint, and so are the
