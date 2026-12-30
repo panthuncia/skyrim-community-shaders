@@ -1,0 +1,20 @@
+# Another plugin's compute work read back on the CPU, as a GPU physics plugin does it: the "foreigncompute" command makes it from
+# code outside CS and the game (Testing/ForeignCompute.h). Each update dispatches a shader that adds one to a counter, copies the
+# counter and reads the copies that have arrived. The check fails when a dispatch ran twice or not at all, or when the copies fall behind.
+# Compose it with a mode: native-vulkan+compat-foreigncompute, native-d3d12+compat-foreigncompute.
+extends = ["base"]
+steps = """
+world-ready  console tai
++1           console tcai
++30          menu Tutorial Menu=hide
++30          foreigncompute 100000
++600         foreigncompute check
++10          exit
+"""
+
+[run]
+timeout_s = 300
+
+[expect]
+reach = "world-ready"
+no_log = ["[TEST] foreigncompute: the"]

@@ -63,7 +63,7 @@ Each file's first lines say what it covers and what a failure looks like. Put a 
 | Water, sky and light  | `river`, `water-pitch`, `underwater`, `sky-native`, `clouds`, `storm-replacement`, `rain`, `llf-local-shadows`, `interior-sun-windows`, `emat-terrain-vt`          |
 | Threads and streaming | `lane-tour`, `lane-combat`, `switchin-stress`, `vram-stream-budget`                                                                                                |
 | Settings              | `feature-toggles`, `feature-toggles-post`, `effects11`, `effects11-arrays`, `shader-reload`                                                                        |
-| Other plugins         | `compat-imgui2` (needs the mods it names), `compat-foreigndepth`, `compat-presenthook`                                                                             |
+| Other plugins         | `compat-imgui2` (needs the mods it names), `compat-foreigndepth`, `compat-foreignapi`, `compat-foreigncompute`, `compat-presenthook`                               |
 | Ray scene             | `ray-scene`, `ray-scene-whiterun`, `ray-scene-dragonsreach`, `ray-scene-surfaces`, `ray-scene-poses`, `ray-scene-lod`; `ray-scene-drop` over one of them must fail |
 | Field capture         | `capture-engine`, `capture-cancel`                                                                                                                                 |
 | Flicker hunting       | `flicker-watch` (a person plays), `flickerscope-cellfly` (a flight)                                                                                                |
