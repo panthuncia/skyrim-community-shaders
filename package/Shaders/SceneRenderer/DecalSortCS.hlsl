@@ -13,8 +13,8 @@ cbuffer DecalSortConstants : register(b0)
 	uint CountOffset;     // the count word's byte offset in CountIndex
 }
 
-static const uint kInstanceCountOffset = 120;  // Mirrors offsetof(DrawSequence, instanceCount)
-static const uint kFirstInstanceOffset = 132;  // Mirrors offsetof(DrawSequence, firstInstance)
+static const uint kInstanceCountOffset = 96;   // Mirrors offsetof(DrawSequence, instanceCount)
+static const uint kFirstInstanceOffset = 108;  // Mirrors offsetof(DrawSequence, firstInstance)
 static const uint kTile = 64;                  // Mirrors kDecalSortGroup
 
 groupshared uint sharedOrdinal[kTile];

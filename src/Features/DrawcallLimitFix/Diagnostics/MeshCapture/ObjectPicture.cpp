@@ -48,7 +48,7 @@ namespace DCLF::Diagnostics::ObjectPicture
 		constexpr std::uint32_t kConstantWords = sizeof(PictureConstants) / 4;
 		constexpr std::uint32_t kNoDraws = ~0u, kGroup = 64;
 		constexpr std::uint32_t kArgumentWords = 6, kArgumentBytes = kArgumentWords * 4;
-		static_assert(kSequenceDrawOffset == 116 && sizeof(DrawSequence) == 136, "ObjectPictureCS.hlsl's kSequenceArguments and kSequenceBytes");
+		static_assert(kSequenceDrawOffset == 92 && sizeof(DrawSequence) == 112, "ObjectPictureCS.hlsl's kSequenceArguments and kSequenceBytes");
 		// The plain draws' push word that no vertex stage reads: ObjectPicturePS.hlsl's DrawIndex.
 		constexpr std::uint32_t kPicturePushDraw = 17;
 		static_assert(kPicturePushDraw < kDrawPushInstance);

@@ -19,7 +19,7 @@
 #else
 #	define DCLF_GRASS_RESOLVE
 #endif
-// DrawPipelines.h, kDrawPushBinding: the draw row's ref, the pass's phase and the colour program (0 base, 1 TruePBR). Nothing reads the
+// DrawLayout.h, kDrawPushBinding: the draw row's ref, the pass's phase and the colour program (0 base, 1 TruePBR). Nothing reads the
 // phase, since a phase-two draw's firstInstance already starts past phase one's instances.
 cbuffer DCLFGrassPush : register(b190)
 {

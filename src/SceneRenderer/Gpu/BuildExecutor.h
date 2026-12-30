@@ -10,8 +10,6 @@ namespace SceneRenderer
 	using org::async::kBuildKinds;
 	using BuildPumpStats = org::async::BuildPumpStats;
 	using ForegroundBuildProgress = org::async::ForegroundBuildProgress;
-	/** @brief Queued as BuildKind::Background until play asks for it (Promote). */
-	using BackgroundBuild = org::async::BackgroundBuild;
 
 	/**
 	 * @brief The executor of shader compiles and pipeline builds, a queue without bound. At most BuildWidth() run on the preparation pool,
@@ -20,9 +18,6 @@ namespace SceneRenderer
 	 * quarter. The startup step's builds are background ones, since a cold driver cache queues over a thousand.
 	 */
 	std::function<bool(std::function<void()>)> BuildSubmitter(BuildKind a_kind = BuildKind::Pipeline);
-
-	/** @brief Queues as BuildKind::Background, or as BuildKind::Pipeline once a_handle was promoted. */
-	std::function<bool(std::function<void()>)> BackgroundSubmitter(std::shared_ptr<BackgroundBuild> a_handle);
 
 	/** @brief CS_DCLF_STATS: since the last call, by BuildKind, in ms. */
 	BuildPumpStats TakeBuildPumpStats();

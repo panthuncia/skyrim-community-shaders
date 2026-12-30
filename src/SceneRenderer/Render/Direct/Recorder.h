@@ -1,7 +1,7 @@
 #pragma once
 
 // The CPU-driven pipeline's recorder: direct indexed draws from CulledBatches, binding a pipeline only when the lane's bucket changes.
-// Colour and depth lists push the sequence's 24 words to the key's own pipeline, others push its address and object word to a pulled one.
+// Colour and depth lists push the sequence's push words to the key's own pipeline, others push its address and object word to a pulled one.
 // It reads only immutable inputs, so any thread may record its own list.
 
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"

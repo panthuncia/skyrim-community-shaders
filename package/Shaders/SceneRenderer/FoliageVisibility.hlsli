@@ -14,12 +14,12 @@ uint FoliageIdWord(uint a_number, uint a_vertex) { return kFoliageIdBit | (a_num
 uint FoliageNumberOf(uint a_id) { return (a_id >> 16) & (kFoliageNumbers - 1); }
 
 // A DrawSequence, so that the stages read it as any plain draw's. These replace its draw arguments.
-static const uint kFoliageRecordStride = 136;    // Mirrors sizeof(DrawSequence)
-static const uint kFoliageRecordObject = 116;    // Mirrors offsetof(DrawSequence, indexCount). The object's index, by which the colour segment knows the record as this frame's
-static const uint kFoliageRecordPose = 120;      // Mirrors offsetof(DrawSequence, instanceCount). The first group of its posed vertices
-static const uint kFoliageRecordVertices = 124;  // Mirrors offsetof(DrawSequence, firstIndex). The vertices of its buffer
-static const uint kFoliageRecordPoser = 128;     // Mirrors offsetof(DrawSequence, vertexOffset). The number of the draw that poses them. An object's draws of one buffer share them
-static const uint kFoliageRecordBucket = 132;    // Mirrors offsetof(DrawSequence, firstInstance). Its main bucket plus one, 0 until the colour segment has filled the record in
+static const uint kFoliageRecordStride = 112;    // Mirrors sizeof(DrawSequence)
+static const uint kFoliageRecordObject = 92;     // Mirrors offsetof(DrawSequence, indexCount). The object's index, by which the colour segment knows the record as this frame's
+static const uint kFoliageRecordPose = 96;       // Mirrors offsetof(DrawSequence, instanceCount). The first group of its posed vertices
+static const uint kFoliageRecordVertices = 100;  // Mirrors offsetof(DrawSequence, firstIndex). The vertices of its buffer
+static const uint kFoliageRecordPoser = 104;     // Mirrors offsetof(DrawSequence, vertexOffset). The number of the draw that poses them. An object's draws of one buffer share them
+static const uint kFoliageRecordBucket = 108;    // Mirrors offsetof(DrawSequence, firstInstance). Its main bucket plus one, 0 until the colour segment has filled the record in
 static const uint kFoliageNoObject = 0xFFFFFFFFu;
 
 static const uint kFoliagePoseGroup = 64;      // Mirrors FoliageLayout::kPoseGroupVertices

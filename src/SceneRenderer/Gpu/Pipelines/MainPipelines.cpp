@@ -80,14 +80,12 @@ namespace SceneRenderer
 			auto fromRow = [](rhi::LayoutBindingRange a_range) { return RangeFrom(a_range, 0, kDrawPushPipelineRow); };
 			auto rowBlockWord = [](std::uint32_t a_register, bool a_pixel) {
 				switch (a_register) {
-				case 0:
-					return a_pixel ? kDrawPushTechniquePS : kDrawPushPipelineRow;
 				case 1:
 					return a_pixel ? kDrawPushMaterialPS : kDrawPushMaterialRow;
-				case 2:
-					return a_pixel ? kDrawPushGeometryPS : kDrawPushGeometryVS;
-				default:
+				case 4:
 					return kDrawPushPermutation;
+				default:
+					return kDrawPushPipelineRow;
 				}
 			};
 			std::vector<rhi::LayoutBindingRange> mainRanges;
@@ -165,161 +163,111 @@ namespace SceneRenderer
 		WakePipelineLane();
 	}
 
-	void DrawPipelines::Impl::TryRequest(const PipelineKey& a_key)
+	bool DrawPipelines::Impl::MainInputsIn(const FrameInput& a_input, const PipelineKey& a_key) const
 	{
-		auto& l = lane;
-		if (l.entries.contains(a_key))
-			return;  // requested, or failed for good
-		// A key parked before its last scene user left. The next scene use asks again.
-		if (!l.used.contains(a_key) && !precompile.main.keys.contains(a_key) && !l.warming.contains(a_key))
-			return;
-		const auto* input = l.input.get();
+		if (!a_input.lighting || !a_input.states || !a_input.frontCCW || a_input.targets.colorCount == 0 || a_input.targets.depth == DXGI_FORMAT_UNKNOWN || !layout || !zLayout)
+			return false;
+		const auto family = KeyFamily(a_key.rasterFlags);
+		if (family == Api::ProgramFamily::Count)
+			return true;
+		if (!a_input.familySource[static_cast<std::size_t>(family)])
+			return false;
+		if (!Extensions::FamilyRules(a_key.rasterFlags).deferredRanges)
+			return true;
+		const auto ranges = Extensions::DeferredDrawsOf(a_key).ranges;
+		for (std::uint32_t r = 0; r < Api::kDeferredRanges; ++r)
+			if (((ranges >> r) & 1u) && !a_input.deferredTargets[r].read)
+				return false;
+		return true;
+	}
+
+	DrawPipelines::Impl::PipelineSpec DrawPipelines::Impl::MainSpec(const FrameInput& a_input, const PipelineKey& a_key) const
+	{
 		const auto family = KeyFamily(a_key.rasterFlags);
 		const bool member = family != Api::ProgramFamily::Count;
-		const auto f = static_cast<std::size_t>(family);
-		if (!input || !input->lighting || (member && !input->familySource[f]) || input->targets.colorCount == 0 || input->targets.depth == DXGI_FORMAT_UNKNOWN ||
-			!input->frontCCW || !input->states || !layout || !zLayout) {
-			l.blocked.push_back(a_key);
-			return;
+		const auto keyName = member ? std::string_view(Extensions::ProgramFamilyOf(family).keyName) : std::string_view("lighting");
+		PipelineSpec spec;
+		spec.id = fmt::format("dclf.{}.{:08X}.{:08X}.{:08X}.{:X}.{:016X}", keyName, a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.passDescriptor, a_key.rasterFlags,
+			a_key.vertexLayout);
+		spec.what = fmt::format("{}: {}", member ? std::string_view(Extensions::ProgramFamilyOf(family).name) : std::string_view("Lighting"), DescribeKey(a_key));
+		spec.shader = member ? static_cast<const RE::BSShader*>(a_input.familySource[static_cast<std::size_t>(family)]) : a_input.lighting;
+		spec.programs = { ProgramId::Of(a_key) };
+		if (member && Extensions::FamilyRules(a_key.rasterFlags).deferredRanges) {
+			AddDeferred(a_input, a_key, spec);
+			return spec;
 		}
-		if (member && Extensions::FamilyRules(a_key.rasterFlags).deferredRanges)
-			return TryRequestDeferred(a_key);
-		// A build here is one the precompile missed, so it is logged with its key. Not the startup step's keys, which build before play, nor
-		// one built before and released, which comes back from warm caches.
-		const bool startup = precompile.main.keys.contains(a_key);
-		const bool warmed = l.warmed.contains(a_key);
-		ProgramFailure programFailed;
-		const auto* shader = member ? static_cast<const RE::BSShader*>(input->familySource[f]) : input->lighting;
-		const auto programId = ProgramId::Of(a_key);
-		const auto program = ShaderPrograms::Get().Find(programId, *shader, &programFailed);
-		const auto manifestTag = MainManifestTag(a_key);
-		auto manifestIdentity = MainManifestIdentity(a_key, input->targets, *input->frontCCW);
-		const auto fail = [&] {
-			l.FailForGood(a_key);
-			l.dirty = true;
-			if (member)
-				l.programFamilyCounters[f].NoteFailed();
-			PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
-		};
-		if (programFailed.failed) {
-			if (StartupOnly(a_key))
-				return ForgetStartupKey(a_key, ProgramFailureReason(programFailed));
-			FailProgram(programFailed);
-		}
-		if (!program) {
-			l.programWaiters[programId].push_back(a_key);
-			return;
-		}
-		if (l.Full()) {
-			l.blocked.push_back(a_key);
-			return;
-		}
+		spec.line = { MainManifestTag(a_key), MainManifestIdentity(a_key, a_input.targets, *a_input.frontCCW) };
 		bool blendOnly = false;
 		const std::uint32_t stateBits = EngineStateBitsOf(a_key, blendOnly);
 		std::string stateError;
-		auto state = EngineStateOf(*input->states, stateBits, stateError);
+		auto state = EngineStateOf(*a_input.states, stateBits, stateError);
 		if (!state.valid) {
-			const auto why = fmt::format("the engine's state {:05X} cannot be built: {}", stateBits, stateError);
-			if (StartupOnly(a_key))
-				return ForgetStartupKey(a_key, why);
-			l.counters.NoteFailed();
-			if (l.loggedFailures++ < kMaxLoggedFailures)
-				logger::warn("[DCLF] pipeline {}: its objects {}: {}", DescribeKey(a_key), LeftOutPhrase(true), why);
-			NoteDropped("pipelines", "a pipeline's engine state cannot be built", DescribeKey(a_key));
-			return fail();
+			spec.error = fmt::format("the engine's state {:05X} cannot be built: {}", stateBits, stateError);
+			return spec;
 		}
 		if (blendOnly)
 			state = EngineState{ .blend = state.blend, .blendOnly = true };
-		const auto& inputTargets = input->targets;
-		const std::string id = fmt::format("dclf.{}.{:08X}.{:08X}.{:08X}.{:X}.{:016X}", member ? std::string_view(Extensions::ProgramFamilyOf(family).keyName) : std::string_view("lighting"),
-			a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.passDescriptor, a_key.rasterFlags, a_key.vertexLayout);
-		const auto build = [device = device, layout = layout->GetHandle(), zLayout = zLayout->GetHandle(), key = a_key, formats = inputTargets, state,
-							   frontCCW = *input->frontCCW](const ProgramList& a_programs) {
+		spec.build = [device = device, layout = layout->GetHandle(), zLayout = zLayout->GetHandle(), key = a_key, formats = a_input.targets, state,
+						 frontCCW = *a_input.frontCCW](const ProgramList& a_programs) {
 			const auto own = a_programs.front()->ForBuild();
 			return Build(device, layout, zLayout, key, own, formats, state, frontCCW);
 		};
-		const ProgramList programs{ program };
-		auto live = MakeLive(id, *shader, { programId }, programs, build);
-		l.entries.try_emplace(a_key);
-		// A built key is listed in the pipeline manifest for the next startup, and a failed one dropped. The startup step's build queues behind play's
-		// until play asks for its key.
-		std::shared_ptr<BackgroundBuild> background;
-		if (startup && !precompile.main.playAsked.contains(a_key))
-			background = precompile.main.Background(a_key);
-		auto done = [completions = completions, key = a_key, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity)](Artifact a_artifact) {
-			NoteBuild(a_artifact, manifestTag, manifestIdentity);
-			completions->main.Push({ key, a_artifact, live });
-			WakePipelineLane();
-		};
-		RequestBuild([build, programs] { return build(programs); }, std::move(done), std::move(background));
-		if (!startup && !warmed)
-			LogOnDemandBuild(a_key, family);
+		return spec;
 	}
 
-	void DrawPipelines::Impl::LogOnDemandBuild(const PipelineKey& a_key, Api::ProgramFamily a_family) const
+	std::optional<ProgramId> DrawPipelines::Impl::FindPrograms(const PipelineSpec& a_spec, ProgramList& a_programs, ProgramFailure& a_failure)
 	{
-		logger::warn("[DCLF] on-demand pipeline build: {}: {}",
-			a_family != Api::ProgramFamily::Count ? std::string_view(Extensions::ProgramFamilyOf(a_family).name) : std::string_view("Lighting"), DescribeKey(a_key));
+		// Every program is asked for at once, so none waits for another's compile.
+		std::optional<ProgramId> missing;
+		for (const auto& id : a_spec.programs) {
+			a_programs.push_back(ShaderPrograms::Get().Find(id, *a_spec.shader, &a_failure));
+			if (a_failure.failed)
+				return std::nullopt;
+			if (!a_programs.back() && !missing)
+				missing = id;
+		}
+		return missing;
+	}
+
+	DrawPipelines::Impl::Counters* DrawPipelines::Impl::KindCounters(const PipelineKey& a_key)
+	{
+		const auto family = KeyFamily(a_key.rasterFlags);
+		return family != Api::ProgramFamily::Count ? &lane.programFamilyCounters[static_cast<std::size_t>(family)] : nullptr;
+	}
+
+	void DrawPipelines::Impl::TryRequest(const PipelineKey& a_key)
+	{
+		auto& l = lane;
+		// A parked key may have lost its last scene user. The next use asks again.
+		if (l.entries.contains(a_key) || !l.used.contains(a_key))
+			return;
+		if (!l.input || !MainInputsIn(*l.input, a_key)) {
+			l.blocked.push_back(a_key);
+			return;
+		}
+		Request(l, a_key, MainSpec(*l.input, a_key), completions->main);
 	}
 
 	void DrawPipelines::Impl::AdmitLane()
 	{
 		auto& l = lane;
-		completions->main.Drain([&](MainDone&& a_done) {
-			const auto& key = a_done.key;
-			const auto& artifact = a_done.artifact;
-			const auto found = l.entries.find(key);
-			if (found == l.entries.end())
-				return;
-			auto& entry = found->second;
-			// A key released while building and asked for again builds twice. The first build in is the one admitted.
-			if (entry.index != kNotReady)
-				return;
-			if (!artifact) {
-				if (StartupOnly(key))
-					return ForgetStartupKey(key, artifact.error);
-				l.dirty = true;
-				entry.failed = true;
-				++l.failedEntries;
-				l.usedSince.erase(key);
-				l.counters.NoteFailed();
-				const auto family = KeyFamily(key.rasterFlags);
-				const bool member = family != Api::ProgramFamily::Count;
-				if (member)
-					l.programFamilyCounters[static_cast<std::size_t>(family)].NoteFailed();
-				auto& logged = member ? l.familyLoggedFailures[static_cast<std::size_t>(family)] : l.loggedFailures;
-				if (logged++ < kMaxLoggedFailures)
-					logger::warn("[DCLF] Indirect pipeline {} VS {:08X} PS {:08X} layout {:016X} failed: {}",
-						member ? std::string_view(Extensions::ProgramFamilyOf(family).name) : std::string_view("Lighting"), key.vertexDescriptor, key.pixelDescriptor,
-						key.vertexLayout, artifact.error);
-				NoteDropped("pipelines", "a pipeline failed to build", DescribeKey(key));
-				return;
+		AdmitFinished(l, completions->main, [&](const PipelineKey& a_key, Entry& a_entry, const Done<PipelineKey>& a_build) {
+			const auto& payload = a_build.artifact.payload;
+			const auto* built = static_cast<const Built*>(payload.get());
+			if (l.freeIndices.empty()) {
+				l.freeIndices.push_back(static_cast<std::uint32_t>(l.setPipelines.size()));
+				l.setPipelines.emplace_back();
+				l.setSlots.emplace_back();
+				l.reflections.emplace_back();
 			}
-			l.warming.erase(key);
-			if (DropUnused(l, precompile.main, key))
-				return;
-			l.dirty = true;
-			const auto* built = static_cast<const Built*>(artifact.payload.get());
-			std::uint32_t index;
-			if (!l.freeIndices.empty()) {
-				index = l.freeIndices.back();
-				l.freeIndices.pop_back();
-				l.setPipelines[index] = artifact.payload;
-				l.setSlots[index] = RegisterLive(a_done.live, artifact.payload);
-				l.reflections[index] = built->reflection;
-			} else {
-				index = static_cast<std::uint32_t>(l.setPipelines.size());
-				l.setPipelines.push_back(artifact.payload);
-				l.setSlots.push_back(RegisterLive(a_done.live, artifact.payload));
-				l.reflections.push_back(built->reflection);
-			}
-			entry.index = index;
-			IndexMainBuilt(index, *built);
+			a_entry.index = l.freeIndices.back();
+			l.freeIndices.pop_back();
+			l.setPipelines[a_entry.index] = payload;
+			l.setSlots[a_entry.index] = RegisterLive(a_build.live, payload);
+			l.reflections[a_entry.index] = built->reflection;
+			IndexMainBuilt(a_entry.index, *built);
 			++l.versions.serial;
-			l.counters.NoteReady();
-			if (const auto family = KeyFamily(key.rasterFlags); family != Api::ProgramFamily::Count)
-				l.programFamilyCounters[static_cast<std::size_t>(family)].NoteReady();
-			if (const auto since = l.usedSince.find(key); since != l.usedSince.end()) {
+			if (const auto since = l.usedSince.find(a_key); since != l.usedSince.end()) {
 				const auto micros = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - since->second).count());
 				l.usedSince.erase(since);
 				l.waits.fetch_add(1, std::memory_order_relaxed);
@@ -331,23 +279,16 @@ namespace SceneRenderer
 	}
 
 	template <class Key, class Hash, class E, class Release, class Request>
-	void DrawPipelines::Impl::TakeUsed(PipelineFamily<Key, Hash, E>& a_family, StartupKeys<Key, Hash>& a_startup, const std::vector<Key>& a_used, Release&& a_release, Request&& a_request)
+	void DrawPipelines::Impl::TakeUsed(PipelineFamily<Key, Hash, E>& a_family, const std::vector<Key>& a_used, Release&& a_release, Request&& a_request)
 	{
 		ankerl::unordered_dense::set<Key, Hash> before(a_used.begin(), a_used.end());
 		std::swap(before, a_family.used);
 		for (const auto& key : before)
 			if (!a_family.used.contains(key))
 				a_release(key);
-		for (const auto& key : a_family.used) {
-			if (before.contains(key))
-				continue;
-			// The startup step may be building it, and the catalog may not say so yet.
-			Promote(a_startup, key);
-			if (a_family.entries.contains(key))
-				lane.dirty = true;
-			else
+		for (const auto& key : a_family.used)
+			if (!before.contains(key))
 				a_request(key);
-		}
 	}
 
 	void DrawPipelines::Impl::TakeUsedKeys()
@@ -357,62 +298,65 @@ namespace SceneRenderer
 			return;
 		auto& l = lane;
 		TakeUsed(
-			l, precompile.main, *used,
+			l, *used,
 			[&](const PipelineKey& a_key) {
 				l.usedSince.erase(a_key);
 				ReleaseMain(a_key);
 			},
 			[&](const PipelineKey& a_key) { TryRequest(a_key); });
-		if (!precompile.pending.load(std::memory_order_relaxed)) {
+		if (!warmUp.pending.load(std::memory_order_relaxed)) {
 			const auto now = std::chrono::steady_clock::now();
 			for (const auto& key : l.used)
 				if (const auto entry = l.entries.find(key); entry == l.entries.end() || (entry->second.index == kNotReady && !entry->second.failed))
 					l.usedSince.try_emplace(key, now);
 		}
-		// Line lists draw with a pipeline of their own, which is built after the triangles'.
-		const auto use = [&](Lane::Refraction& a_entry, bool a_used) {
-			if (std::exchange(a_entry.used, a_used) && !a_used && a_entry.built) {
-				a_entry.Reset();
-				++l.versions.serial;
-				l.dirty = true;
-			}
-		};
-		use(l.refraction, std::ranges::any_of(l.used, [](const PipelineKey& a_key) { return RasterRefraction(a_key.rasterFlags); }));
-		use(l.refractionLines, std::ranges::any_of(l.used, [](const PipelineKey& a_key) { return RasterRefractionLines(a_key.rasterFlags); }));
+		l.refractionUsed = std::ranges::any_of(l.used, [](const PipelineKey& a_key) { return RasterRefraction(a_key.rasterFlags); });
+		l.refractionLinesUsed = std::ranges::any_of(l.used, [](const PipelineKey& a_key) { return RasterRefractionLines(a_key.rasterFlags); });
 	}
 
 	void DrawPipelines::Impl::TakeUsedShadowKeys()
 	{
 		if (const auto used = usedShadowSlot.Take())
 			TakeUsed(
-				lane.shadow, precompile.shadow, *used, [&](const ShadowPipelineKey& a_key) { ReleaseShadow(a_key); }, [&](const ShadowPipelineKey& a_key) { TryRequestShadow(a_key); });
+				lane.shadow, *used, [&](const ShadowPipelineKey& a_key) { ReleaseShadow(a_key); }, [&](const ShadowPipelineKey& a_key) { TryRequestShadow(a_key); });
 	}
 
-	void DrawPipelines::Impl::TakeUsedForwardKeys()
+	void DrawPipelines::Impl::TakeUsedOwnKeys()
 	{
-		bool moved = false;
+		auto& l = lane;
 		for (std::size_t i = 0; i < usedForwardSlots.size(); ++i)
-			if (auto used = usedForwardSlots[i].Take()) {
-				lane.usedForward[i] = std::move(*used);
-				moved = true;
-			}
-		if (!moved)
+			if (auto used = usedForwardSlots[i].Take())
+				l.usedForward[i] = std::move(*used);
+		std::vector<OwnKey> used;
+		for (const auto& keys : l.usedForward)
+			for (const auto& key : keys)
+				used.push_back({ .kind = OwnKey::Kind::Forward, .forward = key });
+		for (std::uint32_t f = 0; f < kDrawFamilyLanes; ++f)
+			if (familyUsed[f].load(std::memory_order_acquire))
+				used.push_back({ .kind = OwnKey::Kind::DrawFamily, .which = f });
+		// A key has the target's format, so its first use waits for the refraction's inputs.
+		if (const auto* input = l.input.get(); input && input->refractionUtility && input->refractionFormat != DXGI_FORMAT_UNKNOWN) {
+			const auto use = [&](std::uint32_t a_lines) {
+				used.push_back({ .kind = OwnKey::Kind::Refraction, .which = a_lines, .format = input->refractionFormat, .writeMask = input->refractionWriteMask });
+			};
+			if (l.refractionUsed)
+				use(0);
+			if (l.refractionLinesUsed)
+				use(1);
+		}
+		if (used == l.own.lastUsed)
 			return;
-		std::vector<ForwardPipelineKey> all;
-		for (const auto& keys : lane.usedForward)
-			all.insert(all.end(), keys.begin(), keys.end());
+		l.dirty = true;  // the catalog has the used ones
 		TakeUsed(
-			lane.forward, precompile.forward, all, [&](const ForwardPipelineKey& a_key) { ReleaseForward(a_key); }, [&](const ForwardPipelineKey& a_key) { TryRequestForward(a_key); });
+			l.own, used, [&](const OwnKey& a_key) { ReleaseOwn(a_key); }, [&](const OwnKey& a_key) { TryRequestOwn(a_key); });
+		l.own.lastUsed = std::move(used);
 	}
 
 	void DrawPipelines::Impl::TakeWarmRequests()
 	{
-		auto& l = lane;
 		completions->warmRequests.Drain([&](PipelineKey&& a_key) {
-			if (l.warmed.contains(a_key) || l.warming.contains(a_key) || l.used.contains(a_key) || precompile.main.keys.contains(a_key))
-				return;
-			l.warming.insert(a_key);
-			TryRequest(a_key);
+			if (const auto& input = lane.input; input && MainInputsIn(*input, a_key))
+				(void)AddWarmUp(MainSpec(*input, a_key));
 		});
 	}
 
@@ -420,7 +364,7 @@ namespace SceneRenderer
 	{
 		auto& l = lane;
 		const auto found = l.entries.find(a_key);
-		// A failed key keeps its verdict. One still building is dropped when its build comes in, a parked one when retried.
+		// A failed key keeps its verdict. The build of one still building is dropped when it comes in, a parked key when it is retried.
 		if (found == l.entries.end() || found->second.failed)
 			return;
 		const std::uint32_t index = found->second.index;
@@ -447,15 +391,14 @@ namespace SceneRenderer
 		lane.dirty = true;
 	}
 
-	void DrawPipelines::Impl::ReleaseForward(const ForwardPipelineKey& a_key)
+	void DrawPipelines::Impl::ReleaseOwn(const OwnKey& a_key)
 	{
-		auto& f = lane.forward;
-		const auto found = f.entries.find(a_key);
-		if (found == f.entries.end() || found->second.failed)
+		auto& own = lane.own;
+		const auto found = own.entries.find(a_key);
+		if (found == own.entries.end() || found->second.failed)
 			return;
-		f.entries.erase(found);
+		own.entries.erase(found);
 		++lane.versions.serial;
-		lane.dirty = true;
 	}
 
 	void DrawPipelines::Impl::ReleaseIndex(std::uint32_t a_index)
@@ -538,7 +481,7 @@ namespace SceneRenderer
 		rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderProgram& a_program, TargetFormats a_targets,
 		EngineState a_state, bool a_frontCCW)
 	{
-		// BuildDeferred builds these (TryRequestDeferred).
+		// BuildDeferred builds these.
 		if (Extensions::FamilyRules(a_key.rasterFlags).deferredRanges)
 			throw std::runtime_error(fmt::format("{} key: a deferred range key reached the forward and decal build", a_keyName));
 		const auto &vertex = a_program[StageRole::PushedVertex].Reflection(), &pixel = a_program[StageRole::PushedPixel].Reflection();
@@ -831,125 +774,60 @@ namespace SceneRenderer
 		return built;
 	}
 
-	void DrawPipelines::Impl::TryRequestDeferred(const PipelineKey& a_key)
+	void DrawPipelines::Impl::AddDeferred(const FrameInput& a_input, const PipelineKey& a_key, PipelineSpec& a_spec) const
 	{
-		auto& l = lane;
-		const auto* input = l.input.get();  // TryRequest checked it
 		const auto family = KeyFamily(a_key.rasterFlags);
-		const auto f = static_cast<std::size_t>(family);
-		const auto& familyEntry = Extensions::ProgramFamilyOf(family);
-		const auto* shader = static_cast<const RE::BSShader*>(input->familySource[f]);
-		// The manifest lists the key and the winding, and the build reads the session's range states and targets.
-		const auto manifestTag = DeferredManifestTag(a_key);
-		auto manifestIdentity = DeferredManifestIdentity(a_key, *input->frontCCW);
-		ProgramFailure programFailed;
-		auto fail = [&](std::string_view a_why) {
-			if (StartupOnly(a_key))
-				return ForgetStartupKey(a_key, a_why);
-			if (programFailed.failed)
-				FailProgram(programFailed);
-			// Until a shader reload asks again.
-			PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
-			l.FailForGood(a_key);
-			l.dirty = true;
-			l.programFamilyCounters[f].NoteFailed();
-			if (l.loggedFailures++ < kMaxLoggedFailures)
-				logger::warn("[DCLF] {} pipeline {}: its objects {}: {}", familyEntry.name, DescribeKey(a_key), LeftOutPhrase(true), a_why);
-			NoteDropped("pipelines", "a program family's pipeline cannot be built", fmt::format("{} pipeline {}", familyEntry.name, DescribeKey(a_key)));
-		};
-		const auto ownId = ProgramId::Of(a_key);
-		const auto own = ShaderPrograms::Get().Find(ownId, *shader, &programFailed);
-		if (programFailed.failed)
-			return fail(ProgramFailureReason(programFailed));
-		if (!own) {
-			l.programWaiters[ownId].push_back(a_key);
+		// The line has the key and the winding, and the build reads the session's range states and targets.
+		a_spec.line = { DeferredManifestTag(a_key), DeferredManifestIdentity(a_key, *a_input.frontCCW) };
+		const auto draws = Extensions::DeferredDrawsOf(a_key);
+		if (!draws.ranges) {
+			a_spec.error = "no deferred range draws it";
 			return;
 		}
-		const auto draws = Extensions::DeferredDrawsOf(a_key);
-		if (!draws.ranges)
-			return fail("no deferred range draws it");
 		std::array<DeferredRangeBuild, Api::kDeferredRanges> ranges{};
-		std::vector<ProgramId> programIds{ ownId };
-		ProgramList programs{ own };
 		for (std::uint32_t r = 0; r < Api::kDeferredRanges; ++r) {
 			if (!((draws.ranges >> r) & 1u))
 				continue;
 			const auto& entry = Extensions::DeferredRanges()[r];
 			auto& range = ranges[r];
 			range.drawn = true;
-			// Another technique's program, such as the water mask's Stencil for a surface key, or the surface's while the camera is under water. False when
-			// the key fails or waits for it.
-			const auto programOf = [&](Api::ProgramKey (*a_programKey)(const Api::ProgramKey&), std::uint32_t& a_out) {
+			// Another technique's program, such as the water mask's Stencil for a surface key, or the surface's while the camera is under water.
+			const auto programOf = [&](Api::ProgramKey (*a_programKey)(const Api::ProgramKey&)) -> std::uint32_t {
 				if (!a_programKey)
-					return true;
+					return 0;
 				const auto wanted = a_programKey(a_key);
-				auto other = ownId;
+				auto other = a_spec.programs.front();
 				other.descriptors.vertex = wanted.vertexDescriptor;
 				other.descriptors.pixel = wanted.pixelDescriptor;
-				if (other == ownId)
-					return true;
-				const auto program = ShaderPrograms::Get().Find(other, *shader, &programFailed);
-				if (programFailed.failed) {
-					fail(fmt::format("range {}'s program (VS {:08X} PS {:08X}) failed", entry.name, wanted.vertexDescriptor, wanted.pixelDescriptor));
-					return false;
-				}
-				if (!program) {
-					l.programWaiters[other].push_back(a_key);
-					return false;
-				}
-				a_out = static_cast<std::uint32_t>(programs.size());
-				programs.push_back(program);
-				programIds.push_back(other);
-				return true;
+				if (other == a_spec.programs.front())
+					return 0;
+				a_spec.programs.push_back(other);
+				return static_cast<std::uint32_t>(a_spec.programs.size() - 1);
 			};
-			if (!programOf(entry.programKey, range.program) || !programOf(entry.alternateKey, range.alternate))
-				return;
+			range.program = programOf(entry.programKey);
+			range.alternate = programOf(entry.alternateKey);
 			Api::DeferredRangeState wanted{};
-			if (!entry.state(a_key, wanted))
-				return fail(fmt::format("range {} has no state for it", entry.name));
-			range.twoSided = wanted.twoSided;
-			std::string stateError;
-			range.state = DeferredStateOf(*input->states, wanted, stateError);
-			if (!range.state.valid)
-				return fail(fmt::format("the engine's state for range {} (blend [{}][{}][{}][{}], depth {}, stencil {}) cannot be built: {}", entry.name, wanted.blendMode,
-					wanted.alphaToCoverage, wanted.writeMode, wanted.blendExtra, wanted.depthMode, wanted.stencilMode, stateError));
-			range.targets = input->deferredTargets[r];
-			if (!range.targets.read) {
-				l.blocked.push_back(a_key);
+			if (!entry.state(a_key, wanted)) {
+				a_spec.error = fmt::format("range {} has no state for it", entry.name);
 				return;
 			}
+			range.twoSided = wanted.twoSided;
+			std::string stateError;
+			range.state = DeferredStateOf(*a_input.states, wanted, stateError);
+			if (!range.state.valid) {
+				a_spec.error = fmt::format("the engine's state for range {} (blend [{}][{}][{}][{}], depth {}, stencil {}) cannot be built: {}", entry.name, wanted.blendMode,
+					wanted.alphaToCoverage, wanted.writeMode, wanted.blendExtra, wanted.depthMode, wanted.stencilMode, stateError);
+				return;
+			}
+			range.targets = a_input.deferredTargets[r];
 		}
-		if (l.Full()) {
-			l.blocked.push_back(a_key);
-			return;
-		}
-		const std::string_view keyName = familyEntry.keyName;
-		const std::string id = fmt::format("dclf.{}.{:08X}.{:08X}.{:08X}.{:X}.{:016X}", keyName, a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.passDescriptor,
-			a_key.rasterFlags, a_key.vertexLayout);
-		const auto build = [device = device, zLayout = zLayout->GetHandle(), key = a_key, ranges, depth = input->targets.depth, frontCCW = *input->frontCCW, family,
-							   keyName](const ProgramList& a_programs) {
+		a_spec.build = [device = device, zLayout = zLayout->GetHandle(), key = a_key, ranges, depth = a_input.targets.depth, frontCCW = *a_input.frontCCW,
+						   family](const ProgramList& a_programs) {
 			ProgramList own;
 			for (const auto& program : a_programs)
 				own.push_back(std::make_shared<const ShaderProgram>(program->ForBuild()));
-			return BuildDeferred(ProgramFamilySlotOf(family), keyName, device, zLayout, key, own, ranges, depth, frontCCW);
+			return BuildDeferred(ProgramFamilySlotOf(family), Extensions::ProgramFamilyOf(family).keyName, device, zLayout, key, own, ranges, depth, frontCCW);
 		};
-		auto live = MakeLive(id, *shader, std::move(programIds), programs, build);
-		l.entries.try_emplace(a_key);
-		// As in TryRequest.
-		const bool startup = precompile.main.keys.contains(a_key);
-		std::shared_ptr<BackgroundBuild> background;
-		if (startup && !precompile.main.playAsked.contains(a_key))
-			background = precompile.main.Background(a_key);
-		RequestBuild([build, programs = std::move(programs)] { return build(programs); },
-			[completions = completions, key = a_key, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity)](
-				Artifact a_artifact) {
-				NoteBuild(a_artifact, manifestTag, manifestIdentity);
-				completions->main.Push({ key, a_artifact, live });
-				WakePipelineLane();
-			},
-			std::move(background));
-		if (!startup && !l.warmed.contains(a_key))
-			LogOnDemandBuild(a_key, family);
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildDeferred(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,

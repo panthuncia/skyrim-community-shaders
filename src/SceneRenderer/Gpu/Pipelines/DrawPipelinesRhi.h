@@ -157,7 +157,7 @@ namespace SceneRenderer
 	/** @brief Render thread. Null handles before setup. */
 	DirectDrawLayouts GetDirectDrawLayouts();
 
-	/** @brief Null while it waits or after it failed. Forward builds are kept for the process, so a handle stays valid. */
+	/** @brief Null while it waits or after it failed. The catalog's set version keeps the pipeline (IndirectState::version). */
 	rhi::PipelineHandle ForwardPipelineOf(const PipelineCatalog* a_catalog, const ForwardPipelineKey& a_key, const ForwardTargets& a_targets);
 
 	inline constexpr DXGI_FORMAT kFamilyIdFormat = DXGI_FORMAT_R32G32_UINT;

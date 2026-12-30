@@ -85,7 +85,7 @@
     "src/SceneRenderer/EngineAccess/Capture/SceneTracker.cpp": 8,
     "src/SceneRenderer/EngineAccess/EngineAccess.h": 1,
     "src/SceneRenderer/Gpu/FrameValues.cpp": 1,
-    "src/SceneRenderer/Gpu/Pipelines/MainPipelines.cpp": 2,
+    "src/SceneRenderer/Gpu/Pipelines/MainPipelines.cpp": 1,
     "src/SceneRenderer/Gpu/Pipelines/PipelinePrecompile.cpp": 1,
     "src/SceneRenderer/Gpu/ScenePublish.cpp": 5,
     "src/SceneRenderer/Gpu/WriterPublish.cpp": 1,

@@ -538,7 +538,7 @@ namespace SceneRenderer
 	struct DrawSequence
 	{
 		std::uint32_t pipelineIndex;  // a template's pipeline table index. BuildDraws writes 0
-		// The next 24 words are one Constant argument, the per-draw push data, in the order of DCLFObjects.hlsli's DCLFPushData.
+		// The next 18 words are one Constant argument, the per-draw push data, in the order of DCLFObjects.hlsli's DCLFPushData.
 		std::uint64_t pipelineRowAddress;
 		std::uint64_t materialRowAddress;
 		std::uint32_t objectIndex;
@@ -549,9 +549,6 @@ namespace SceneRenderer
 		std::uint32_t streamBufferSize;          // no draw reads it
 		std::uint32_t streamStride;
 		std::uint32_t blockPad;            // 0. BasicRHI aligns pushed addresses to 8 bytes
-		std::uint64_t psTechniqueAddress;  // PS b0: pipeline row + kPipelineRowTechniquePS
-		std::uint64_t vsGeometryAddress;   // VS b2: pipeline row + kPipelineRowGeometryVS
-		std::uint64_t psGeometryAddress;   // PS b2: pipeline row + kPipelineRowGeometryPS
 		std::uint64_t permutationAddress;  // b4, both stages: pipeline row + kPipelineRowPermutation
 		std::uint64_t psMaterialAddress;   // PS b1: material row + kMaterialRowPS
 		std::uint64_t indexBufferAddress;  // GeometryBuffers::indexAddress
@@ -564,19 +561,16 @@ namespace SceneRenderer
 		std::uint32_t firstInstance;
 	};
 #pragma pack(pop)
-	static_assert(sizeof(DrawSequence) == 136);
+	static_assert(sizeof(DrawSequence) == 112);
 	static_assert(offsetof(DrawSequence, pipelineRowAddress) == 4);
 	static_assert(offsetof(DrawSequence, materialRowAddress) == 12);
 	static_assert(offsetof(DrawSequence, objectIndex) == 20);
 	static_assert(offsetof(DrawSequence, vertexBufferRef) == 24);
 	static_assert(offsetof(DrawSequence, streamBufferRef) == 40);
 	static_assert(offsetof(DrawSequence, blockPad) == 56);
-	static_assert(offsetof(DrawSequence, psTechniqueAddress) == 60);
-	static_assert(offsetof(DrawSequence, vsGeometryAddress) == 68);
-	static_assert(offsetof(DrawSequence, psGeometryAddress) == 76);
-	static_assert(offsetof(DrawSequence, permutationAddress) == 84);
-	static_assert(offsetof(DrawSequence, psMaterialAddress) == 92);
-	static_assert(offsetof(DrawSequence, indexBufferAddress) == 100);
-	static_assert(offsetof(DrawSequence, indexCount) == 116 && offsetof(DrawSequence, firstIndex) == 124);
-	static_assert(offsetof(DrawSequence, instanceCount) == 120 && offsetof(DrawSequence, vertexOffset) == 128 && offsetof(DrawSequence, firstInstance) == 132);
+	static_assert(offsetof(DrawSequence, permutationAddress) == 60);
+	static_assert(offsetof(DrawSequence, psMaterialAddress) == 68);
+	static_assert(offsetof(DrawSequence, indexBufferAddress) == 76);
+	static_assert(offsetof(DrawSequence, indexCount) == 92 && offsetof(DrawSequence, firstIndex) == 100);
+	static_assert(offsetof(DrawSequence, instanceCount) == 96 && offsetof(DrawSequence, vertexOffset) == 104 && offsetof(DrawSequence, firstInstance) == 108);
 }

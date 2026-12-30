@@ -247,14 +247,14 @@ namespace SceneRenderer
 		Stats result;
 		result.main = l.counters.Read();
 		result.shadow = l.shadow.counters.Read();
-		result.forward = l.forward.counters.Read();
+		result.forward = l.own.forwardCounters.Read();
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
-			result.drawFamilies[f] = l.families[f].counters.Read();
+			result.drawFamilies[f] = l.own.familyCounters[f].Read();
 		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f)
 			result.families[f] = l.programFamilyCounters[f].Read();
 		result.resident = l.resident.load(std::memory_order_relaxed);
 		result.buildsInFlight = Impl::buildsInFlight.load(std::memory_order_relaxed);
-		result.playBuildsFinished = Impl::playBuildsFinished.load(std::memory_order_relaxed);
+		result.playBuildsFinished = Impl::buildsFinished.load(std::memory_order_relaxed);
 		result.waits = l.waits.load(std::memory_order_relaxed);
 		result.waitLongestMs = static_cast<double>(l.longestWaitMicros.load(std::memory_order_relaxed)) / 1000.0;
 		return result;
@@ -311,37 +311,29 @@ namespace SceneRenderer
 		DCLF_ZONE("CS.DCLF.PipelineLane");
 		auto& l = lane;
 		auto& s = l.shadow;
-		auto& f = l.forward;
-		// Only the refraction's inputs may change. The rest are set once.
-		bool inputsChanged = false;
+		auto& own = l.own;
+		bool inputsChanged = TakeFinishedWarmUps();
 		if (auto input = inputSlot.Take()) {
-			if (l.input && (l.input->refractionFormat != input->refractionFormat || l.input->refractionWriteMask != input->refractionWriteMask))
-				l.refraction.Reset(), l.refractionLines.Reset(), ++l.versions.serial;
 			l.input = std::shared_ptr<const FrameInput>(std::move(input));
 			inputsChanged = true;
 			l.dirty = true;  // the catalog names the shadow format and the forward targets
 		}
 		inputsChanged = TakeDrawFamilySources() || inputsChanged;
-		TakeUsedKeys();
-		TakeWarmRequests();
-		TakeUsedShadowKeys();
-		TakeUsedForwardKeys();
-		TakeUsedFamilies();
 		// A shader reload began: keys parked on a program and failed keys are requested again.
 		if (ShaderPrograms::Get().FollowSources()) {
 			RetryAfterSourcesMoved();
 			inputsChanged = true;
 		}
+		TakeUsedKeys();
+		TakeUsedShadowKeys();
+		TakeUsedOwnKeys();
+		TakeWarmUpJob();
+		TakeWarmRequests();
 		if (inputsChanged) {
 			l.RetryBlocked([&](const auto& a_key) { TryRequest(a_key); });
 			s.RetryBlocked([&](const auto& a_key) { TryRequestShadow(a_key); });
-			f.RetryBlocked([&](const auto& a_key) { TryRequestForward(a_key); });
+			own.RetryBlocked([&](const auto& a_key) { TryRequestOwn(a_key); });
 		}
-		// Before the program loop, so a cached program builds in this pass.
-		TakePrecompileJob();
-		// Tried every pass. Cheap once requested, built or failed.
-		TryRequestFamilies();
-		TryRequestRefraction();
 		// Loop until none, since a program whose stages are there already is finished when it is asked for.
 		auto& finished = l.finishedPrograms;
 		for (;;) {
@@ -352,20 +344,24 @@ namespace SceneRenderer
 			for (const auto& program : finished) {
 				l.RetryProgram(program, [&](const auto& a_key) { TryRequest(a_key); });
 				s.RetryProgram(program, [&](const auto& a_key) { TryRequestShadow(a_key); });
-				f.RetryProgram(program, [&](const auto& a_key) { TryRequestForward(a_key); });
+				own.RetryProgram(program, [&](const auto& a_key) { TryRequestOwn(a_key); });
+				if (const auto waiting = warmUp.programWaiters.find(program); waiting != warmUp.programWaiters.end()) {
+					const auto lines = std::move(waiting->second);
+					warmUp.programWaiters.erase(waiting);
+					for (const auto& line : lines)
+						StartWarmUp(line);
+				}
 			}
-			// These keep no list of waiting keys.
-			TryRequestFamilies();
-			TryRequestRefraction();
 		}
 		// Before this pass's admissions publish the sets.
 		AdoptLivePipelines();
 		AdmitLane();
 		AdmitShadow();
-		AdmitFamiliesAndForward();
+		AdmitOwn();
 		l.RetryRefused([&](const auto& a_key) { TryRequest(a_key); });
 		s.RetryRefused([&](const auto& a_key) { TryRequestShadow(a_key); });
-		UpdatePrecompile();
+		own.RetryRefused([&](const auto& a_key) { TryRequestOwn(a_key); });
+		UpdateWarmUp();
 		if (std::exchange(l.dirty, false)) {
 			PublishCatalog();
 			WakeScenePass(SceneWake::Catalog);
@@ -393,16 +389,11 @@ namespace SceneRenderer
 			a_family.blocked.insert(a_family.blocked.end(), failed.begin(), failed.end());
 			return retried + failed.size();
 		};
-		const std::size_t main = unpark(l), shadow = unpark(l.shadow), forward = unpark(l.forward);
-		for (auto& t : l.families)
-			if (t.failed && !t.built)
-				t.failed = t.requested = false;
-		for (auto* r : { &l.refraction, &l.refractionLines })
-			if (r->failed && !r->built)
-				r->failed = r->requested = false;
-		if (main || shadow || forward)
-			logger::info("[DCLF] pipeline lane: the shader sources moved; {} main, {} shadow and {} forward keys waiting on a program or failed are requested again",
-				main, shadow, forward);
+		const std::size_t main = unpark(l), shadow = unpark(l.shadow), own = unpark(l.own);
+		l.usedSince.clear();
+		RestartWarmUps();
+		if (main || shadow || own)
+			logger::info("[DCLF] pipeline lane: the shader sources moved; {} main, {} shadow and {} other keys waiting on a program or failed are requested again", main, shadow, own);
 		l.dirty = true;
 	}
 
@@ -439,18 +430,12 @@ namespace SceneRenderer
 		}
 		if (shadow)
 			++s.versions.serial;
-		const auto adopt = [&](const std::shared_ptr<org::services::LivePipelineSlot>& a_slot, org::services::PipelinePayload& a_built) {
-			if (!swapped(a_slot, a_built))
-				return;
-			a_built = a_slot->Load();
+		for (auto& [key, entry] : l.own.entries) {
+			if (!swapped(entry.slot, entry.built))
+				continue;
+			entry.built = entry.slot->Load();
 			++others;
-		};
-		for (auto& [key, entry] : l.forward.entries)
-			adopt(entry.slot, entry.built);
-		for (auto& t : l.families)
-			adopt(t.slot, t.built);
-		for (auto* r : { &l.refraction, &l.refractionLines })
-			adopt(r->slot, r->built);
+		}
 		if (others)
 			++l.versions.serial;
 		if (!main && !shadow && !others)
@@ -482,16 +467,9 @@ namespace SceneRenderer
 			version->pipelines = l.setPipelines;
 			version->zGroupOf = l.zGroupOf;
 			version->zGroupFirst = l.zGroupFirst;
-			const auto hold = [&](const org::services::PipelinePayload& a_built) {
-				if (a_built)
-					version->others.push_back(a_built);
-			};
-			for (const auto& [key, entry] : l.forward.entries)
-				hold(entry.built);
-			for (const auto& t : l.families)
-				hold(t.built);
-			hold(l.refraction.built);
-			hold(l.refractionLines.built);
+			for (const auto& [key, entry] : l.own.entries)
+				if (entry.built)
+					version->others.push_back(entry.built);
 			return version;
 		});
 		auto& s = l.shadow;
@@ -515,23 +493,25 @@ namespace SceneRenderer
 			return version;
 		});
 		catalog->shadowReleases = s.releases;
-		for (std::size_t d = 0; d < kDrawFamilyLanes; ++d)
-			catalog->families[d] = { l.families[d].built, l.families[d].failed };
-		const auto refractionEntry = [](const Lane::Refraction& a_from) {
-			return PipelineCatalog::RefractionEntry{ a_from.built, a_from.built ? a_from.format : DXGI_FORMAT_UNKNOWN, a_from.failed };
-		};
-		catalog->refraction = refractionEntry(l.refraction);
-		catalog->refractionLines = refractionEntry(l.refractionLines);
-		catalog->refractionLines.failed |= l.refraction.failed;  // the lines' build waits for the triangles'
-		const auto& f = l.forward;
-		catalog->forwardEntries.reserve(f.entries.size());
-		for (const auto& [key, entry] : f.entries) {
-			PipelineCatalog::ForwardEntry out;
-			out.pipeline = entry.built;
-			out.program = entry.requested;
-			out.failed = entry.failed;
-			catalog->forwardEntries.emplace(key, out);
+		for (const auto& [key, entry] : l.own.entries) {
+			if (!l.own.used.contains(key))
+				continue;  // a failed one's verdict is kept
+			switch (key.kind) {
+			case OwnKey::Kind::Forward:
+				catalog->forwardEntries.emplace(key.forward, PipelineCatalog::ForwardEntry{ entry.built, entry.failed });
+				break;
+			case OwnKey::Kind::DrawFamily:
+				catalog->families[key.which] = { entry.built, entry.failed };
+				break;
+			case OwnKey::Kind::Refraction:
+				(key.which ? catalog->refractionLines : catalog->refraction) = { entry.built, entry.built ? key.format : DXGI_FORMAT_UNKNOWN, entry.failed };
+				break;
+			}
 		}
+		// A recording draws the line lists only with the triangles' pipeline.
+		if (!catalog->refraction.pipeline)
+			catalog->refractionLines.pipeline = {};
+		catalog->refractionLines.failed |= catalog->refraction.failed;
 		catalog->viewTargets = l.input ? l.input->viewTargets : decltype(catalog->viewTargets){};
 		catalogSlot.Post(std::move(catalog));
 	}

@@ -84,7 +84,7 @@ namespace SceneRenderer
 			++counts.slots;
 			used.insert(key);
 			const auto* entry = a_programs && a_catalog ? a_catalog->FindForward(key) : nullptr;
-			counts.programs += entry && entry->program ? 1u : 0u;
+			counts.programs += entry ? 1u : 0u;
 			counts.ready += ForwardPipelineOf(a_catalog, key, state.targets).valid() ? 1u : 0u;
 		}
 		if (used != state.forwardKeys) {

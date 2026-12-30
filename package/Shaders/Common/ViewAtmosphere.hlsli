@@ -21,7 +21,7 @@ namespace ViewAtmosphere
 		row_major float4x4 clipToWorld;
 	};
 // An ORG pass reads the medium only if it lists the handles (VIEW_ATMOSPHERE_ORG_HANDLES). In any other, Enabled() is false and the reads
-// compile away. DCLF's draws take it from their frame textures, as DCLF's own buffers hold t125-t127 (DrawPipelines.h).
+// compile away. DCLF's draws take it from their frame textures, as DCLF's own buffers hold t125-t127 (DrawLayout.h).
 #if defined(CS_ORG_BINDLESS) && defined(ORG_HEADER_RESOURCES) && defined(VIEW_ATMOSPHERE_ORG_HANDLES)
 	static Texture3D<float4> Luminance = ResourceDescriptorHeap[OrgHandle_ViewAtmosphereLuminance];
 	static Texture3D<float4> Transmittance = ResourceDescriptorHeap[OrgHandle_ViewAtmosphereTransmittance];
