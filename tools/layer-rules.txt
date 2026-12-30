@@ -80,7 +80,6 @@ except EnginePorts/ImageSpace/LensFlares.cpp -> Features/DrawcallLimitFix/Featur
 
 because CS features read the scene renderer's published actor records: needs an Api/ records contract split out of WriterPublish.h, as Api/LightRecords.h is for the lights.
 except Features/GrassCollision.cpp -> SceneRenderer/Gpu/WriterPublish.h
-except Features/Skin/Runtime/Renderer.cpp -> SceneRenderer/Gpu/WriterPublish.h
 except Features/Skin/Runtime/Wetness.cpp -> SceneRenderer/Gpu/WriterPublish.h
 
 because The lens flare sprites stage their quads through DCLF's engine draw family: needs the geometry latch below the scene renderer.
