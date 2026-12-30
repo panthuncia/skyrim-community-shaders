@@ -543,8 +543,6 @@ namespace DCLF::Features::Sky::Native
 		out.blendValue = Engine::At<float>(a_property, kBlendValue);
 		out.cloudLayer = Engine::At<std::uint16_t>(a_property, kCloudLayer);
 		out.twoSided = (Engine::At<std::uint64_t>(a_property, 0x38) & 0x1000000000ull) != 0;
-		const auto* alpha = Engine::At<const std::byte*>(a_geometry, 0x120);
-		out.alphaTest = alpha && ((Engine::At<std::uint16_t>(alpha, 0x30) >> 9) & 1u);
 		const void* base = Engine::At<const void*>(a_property, kBaseTexture);
 		const void* blend = Engine::At<const void*>(a_property, kBlendTexture);
 		// A layer only the new weather has holds the null texture as its base and fades in with its second one. The property's own flag for
@@ -1136,14 +1134,14 @@ namespace DCLF::Features::Sky::Native
 			a_owners.reserve(a_owners.size() + 8 * count);
 			const bool face = a_view == View::Face;
 			const auto drawList = [&](const std::vector<RootPass>& a_passes, bool a_clouds) {
-				Place place;
+				bool firstTechnique = true;
 				std::int32_t lastLayer = -1;
 				for (std::size_t i = 0; i < a_passes.size(); ++i) {
 					const auto& pass = a_passes[i];
-					if (i)
-						place.Next(a_passes[i - 1].technique, pass.technique);
+					firstTechnique = firstTechnique && pass.technique == a_passes.front().technique;
 					const auto& object = Turned(a_root, pass, a_camera, turned);
-					const auto modes = ModesOf(pass.technique, face, a_clouds ? object.twoSided : pass.SubTwoSided(), a_clouds ? object.alphaTest : pass.SubAlphaTest(), place);
+					// The clouds' list has no sub-groups, and their shaders do not test alpha.
+					const auto modes = ModesOf(pass.technique, face, a_clouds ? object.twoSided : pass.SubTwoSided(), !a_clouds && pass.SubAlphaTest(), firstTechnique);
 					std::string why;
 					const auto result = BuildPass(a_frame, object, pass.technique, modes, a_clouds ? &lastLayer : nullptr, a_draws.emplace_back(), a_owners, why);
 					Take(result, a_draws, a_view, pass.technique, std::move(why), a_why);

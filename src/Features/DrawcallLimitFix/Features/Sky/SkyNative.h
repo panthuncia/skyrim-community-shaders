@@ -41,7 +41,6 @@ namespace DCLF::Features::Sky::Native
 		float blendValue = 0.0f;
 		std::uint16_t cloudLayer = 0;
 		bool fadeSecond = false;
-		bool alphaTest = false;  // the geometry's alpha property tests
 		bool twoSided = false;
 		bool hasBase = false, hasBlend = false;
 		// Held: a ticket's pass is drawn after the game half took it, and a weather change can release the property's texture by then.
