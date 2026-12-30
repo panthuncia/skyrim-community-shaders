@@ -83,11 +83,10 @@ namespace SceneRenderer
 		return spec;
 	}
 
-	void DrawPipelines::Impl::TryRequestShadow(const ShadowPipelineKey& a_key)
+	void DrawPipelines::Impl::TryRequest(const ShadowPipelineKey& a_key)
 	{
 		auto& s = lane.shadow;
-		// A parked key may have lost its last user.
-		if (s.entries.contains(a_key) || !s.used.contains(a_key))
+		if (!s.Wants(a_key))
 			return;
 		// An inexpressible rasterizer state, which ShadowRasterStateId logged.
 		if (a_key.viewState == 0) {
@@ -98,8 +97,7 @@ namespace SceneRenderer
 		}
 		// The rasterizer state reaches the lane with the inputs, after the render thread registers it.
 		const auto* input = lane.input.get();
-		if (!input || !input->utility || input->shadowFormat == DXGI_FORMAT_UNKNOWN || !input->shadowStates || a_key.viewState > input->shadowStates->size() ||
-			!shadowLayout || !shadowDrawSignature || !shadowViewDrawSignature) {
+		if (!input || !input->utility || input->shadowFormat == DXGI_FORMAT_UNKNOWN || !input->shadowStates || a_key.viewState > input->shadowStates->size()) {
 			s.blocked.push_back(a_key);
 			return;
 		}

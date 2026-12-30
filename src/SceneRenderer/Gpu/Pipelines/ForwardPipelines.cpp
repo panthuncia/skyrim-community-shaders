@@ -93,15 +93,14 @@ namespace SceneRenderer
 		}
 	}
 
-	void DrawPipelines::Impl::TryRequestOwn(const OwnKey& a_key)
+	void DrawPipelines::Impl::TryRequest(const OwnKey& a_key)
 	{
 		auto& own = lane.own;
-		// A parked key may have lost its last user.
-		if (own.entries.contains(a_key) || !own.used.contains(a_key))
+		if (!own.Wants(a_key))
 			return;
 		auto spec = [&]() -> std::optional<PipelineSpec> {
 			const auto* input = lane.input.get();
-			if (!input || !input->frontCCW || !zLayout || !shadowLayout)
+			if (!input || !input->frontCCW)
 				return std::nullopt;
 			const bool mainTargets = input->targets.colorCount != 0 && input->targets.depth != DXGI_FORMAT_UNKNOWN;
 			switch (a_key.kind) {

@@ -165,7 +165,7 @@ namespace SceneRenderer
 
 	bool DrawPipelines::Impl::MainInputsIn(const FrameInput& a_input, const PipelineKey& a_key) const
 	{
-		if (!a_input.lighting || !a_input.states || !a_input.frontCCW || a_input.targets.colorCount == 0 || a_input.targets.depth == DXGI_FORMAT_UNKNOWN || !layout || !zLayout)
+		if (!a_input.lighting || !a_input.states || !a_input.frontCCW || a_input.targets.colorCount == 0 || a_input.targets.depth == DXGI_FORMAT_UNKNOWN)
 			return false;
 		const auto family = KeyFamily(a_key.rasterFlags);
 		if (family == Api::ProgramFamily::Count)
@@ -238,8 +238,7 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::TryRequest(const PipelineKey& a_key)
 	{
 		auto& l = lane;
-		// A parked key may have lost its last scene user. The next use asks again.
-		if (l.entries.contains(a_key) || !l.used.contains(a_key))
+		if (!l.Wants(a_key))
 			return;
 		if (!l.input || !MainInputsIn(*l.input, a_key)) {
 			l.blocked.push_back(a_key);
@@ -266,8 +265,8 @@ namespace SceneRenderer
 		l.resident.store(static_cast<std::uint32_t>(l.set.pipelines.size() - l.set.freeIndices.size()), std::memory_order_relaxed);
 	}
 
-	template <class Key, class Hash, class E, class Release, class Request>
-	void DrawPipelines::Impl::TakeUsed(PipelineFamily<Key, Hash, E>& a_family, const std::vector<Key>& a_used, Release&& a_release, Request&& a_request)
+	template <class Key, class Hash, class E, class Release>
+	void DrawPipelines::Impl::TakeUsed(PipelineFamily<Key, Hash, E>& a_family, const std::vector<Key>& a_used, Release&& a_release)
 	{
 		ankerl::unordered_dense::set<Key, Hash> before(a_used.begin(), a_used.end());
 		std::swap(before, a_family.used);
@@ -285,7 +284,7 @@ namespace SceneRenderer
 		}
 		for (const auto& key : a_family.used)
 			if (!before.contains(key))
-				a_request(key);
+				TryRequest(key);
 	}
 
 	void DrawPipelines::Impl::TakeUsedKeys()
@@ -294,7 +293,7 @@ namespace SceneRenderer
 		if (!used)
 			return;
 		auto& l = lane;
-		TakeUsed(l, *used, [&](const Entry& a_entry) { ReleaseIndex(a_entry.setIndex); }, [&](const PipelineKey& a_key) { TryRequest(a_key); });
+		TakeUsed(l, *used, [&](const Entry& a_entry) { ReleaseIndex(a_entry.setIndex); });
 		std::erase_if(l.usedSince, [&](const auto& a_since) { return !l.used.contains(a_since.first); });
 		if (!warmUp.pending.load(std::memory_order_relaxed)) {
 			const auto now = std::chrono::steady_clock::now();
@@ -309,16 +308,13 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::TakeUsedShadowKeys()
 	{
 		if (const auto used = usedShadowSlot.Take())
-			TakeUsed(
-				lane.shadow, *used,
-				[&](const Entry& a_entry) {
-					auto& s = lane.shadow;
-					s.set.Remove(a_entry.setIndex);
-					++s.releases;
-					++s.versions.serial;
-					lane.dirty = true;
-				},
-				[&](const ShadowPipelineKey& a_key) { TryRequestShadow(a_key); });
+			TakeUsed(lane.shadow, *used, [&](const Entry& a_entry) {
+				auto& s = lane.shadow;
+				s.set.Remove(a_entry.setIndex);
+				++s.releases;
+				++s.versions.serial;
+				lane.dirty = true;
+			});
 	}
 
 	void DrawPipelines::Impl::TakeUsedOwnKeys()
@@ -347,8 +343,7 @@ namespace SceneRenderer
 		if (used == l.own.lastUsed)
 			return;
 		l.dirty = true;  // the catalog has the used ones
-		TakeUsed(
-			l.own, used, [&](const OwnEntry&) { ++l.versions.serial; }, [&](const OwnKey& a_key) { TryRequestOwn(a_key); });
+		TakeUsed(l.own, used, [&](const OwnEntry&) { ++l.versions.serial; });
 		l.own.lastUsed = std::move(used);
 	}
 

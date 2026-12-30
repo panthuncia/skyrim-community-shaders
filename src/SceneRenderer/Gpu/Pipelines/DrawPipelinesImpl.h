@@ -653,6 +653,8 @@ namespace SceneRenderer
 			Counters counters;
 			bool refusedFull = false;  // Full turned a key away, which waits in blocked
 
+			/** @brief Whether the scene uses a key that has no entry. A parked key may have lost its last user, and the next use asks again. */
+			bool Wants(const Key& a_key) const { return used.contains(a_key) && !entries.contains(a_key); }
 			bool HasRoom() const { return entries.size() - failedEntries < kMaxPipelines; }
 			/** @brief At capacity, counting queued builds: no further pipeline is made, which is a frame error. */
 			bool Full()
@@ -919,8 +921,16 @@ namespace SceneRenderer
 		Counters* KindCounters(const OwnKey& a_key);
 		/** @brief Each asks for a key the scene uses, unless it has an entry. */
 		void TryRequest(const PipelineKey& a_key);
-		void TryRequestShadow(const ShadowPipelineKey& a_key);
-		void TryRequestOwn(const OwnKey& a_key);
+		void TryRequest(const ShadowPipelineKey& a_key);
+		void TryRequest(const OwnKey& a_key);
+		/** @brief Calls a_visit(family) for the main, shadow and other pipelines. */
+		template <class Visit>
+		void ForEachFamily(Visit&& a_visit)
+		{
+			a_visit(lane);
+			a_visit(lane.shadow);
+			a_visit(lane.own);
+		}
 		/** @brief Requests every parked or failed key again. */
 		void RetryAfterSourcesMoved();
 		/** @brief Takes the payloads a reload swapped in, of every kind, and publishes the changed sets and the catalog. */
@@ -929,8 +939,8 @@ namespace SceneRenderer
 		void ReindexMainSet();
 		void AdmitLane();
 		/** @brief Requests the keys the scene newly uses and drops the entries of those it no longer uses. a_release(entry) is for a built one. */
-		template <class Key, class Hash, class E, class Release, class Request>
-		void TakeUsed(PipelineFamily<Key, Hash, E>& a_family, const std::vector<Key>& a_used, Release&& a_release, Request&& a_request);
+		template <class Key, class Hash, class E, class Release>
+		void TakeUsed(PipelineFamily<Key, Hash, E>& a_family, const std::vector<Key>& a_used, Release&& a_release);
 		void TakeUsedKeys();
 		void TakeUsedShadowKeys();
 		void TakeUsedOwnKeys();

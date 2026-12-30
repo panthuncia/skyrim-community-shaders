@@ -309,8 +309,7 @@ namespace SceneRenderer
 	{
 		DCLF_ZONE("CS.DCLF.PipelineLane");
 		auto& l = lane;
-		auto& s = l.shadow;
-		auto& own = l.own;
+		const auto request = [&](const auto& a_key) { TryRequest(a_key); };
 		bool inputsChanged = TakeFinishedWarmUps();
 		if (auto input = inputSlot.Take()) {
 			l.input = std::shared_ptr<const FrameInput>(std::move(input));
@@ -328,11 +327,8 @@ namespace SceneRenderer
 		TakeUsedOwnKeys();
 		TakeWarmUpJob();
 		TakeWarmRequests();
-		if (inputsChanged) {
-			l.RetryBlocked([&](const auto& a_key) { TryRequest(a_key); });
-			s.RetryBlocked([&](const auto& a_key) { TryRequestShadow(a_key); });
-			own.RetryBlocked([&](const auto& a_key) { TryRequestOwn(a_key); });
-		}
+		if (inputsChanged)
+			ForEachFamily([&](auto& a_family) { a_family.RetryBlocked(request); });
 		// Loop until none, since a program whose stages are there already is finished when it is asked for.
 		auto& finished = l.finishedPrograms;
 		for (;;) {
@@ -341,9 +337,7 @@ namespace SceneRenderer
 			if (finished.empty())
 				break;
 			for (const auto& program : finished) {
-				l.RetryProgram(program, [&](const auto& a_key) { TryRequest(a_key); });
-				s.RetryProgram(program, [&](const auto& a_key) { TryRequestShadow(a_key); });
-				own.RetryProgram(program, [&](const auto& a_key) { TryRequestOwn(a_key); });
+				ForEachFamily([&](auto& a_family) { a_family.RetryProgram(program, request); });
 				if (const auto waiting = warmUp.programWaiters.find(program); waiting != warmUp.programWaiters.end()) {
 					const auto lines = std::move(waiting->second);
 					warmUp.programWaiters.erase(waiting);
@@ -357,16 +351,14 @@ namespace SceneRenderer
 		AdmitLane();
 		AdmitShadow();
 		AdmitOwn();
-		l.RetryRefused([&](const auto& a_key) { TryRequest(a_key); });
-		s.RetryRefused([&](const auto& a_key) { TryRequestShadow(a_key); });
-		own.RetryRefused([&](const auto& a_key) { TryRequestOwn(a_key); });
+		ForEachFamily([&](auto& a_family) { a_family.RetryRefused(request); });
 		UpdateWarmUp();
 		if (std::exchange(l.dirty, false)) {
 			PublishCatalog();
 			WakeScenePass(SceneWake::Catalog);
 		}
 		l.versions.FreeUnheld();
-		s.versions.FreeUnheld();
+		l.shadow.versions.FreeUnheld();
 	}
 
 	void DrawPipelines::Impl::RetryAfterSourcesMoved()
