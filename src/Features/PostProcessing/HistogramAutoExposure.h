@@ -59,8 +59,6 @@ struct HistogramAutoExposure : public PostProcessFeature
 	virtual void SaveSettings(json&) override;
 
 	virtual void DrawSettings() override;
-	virtual bool HasDebugSection() const override { return true; }
-	virtual void DrawDebugSection() override;
 	void DrawCameraExposureReadout();
 
 	// From the pass's readbacks.
