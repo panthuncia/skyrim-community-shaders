@@ -4,12 +4,10 @@
 
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
-#include "EnginePorts/ImageSpace/Draws.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "EnginePorts/ImageSpace/LensFlareData.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
-#include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
@@ -298,28 +296,6 @@ namespace RenderGraph::Engine::ImageSpace
 					c.pixel[12] = a_in.intensity;
 					return c;
 				}
-
-				/** @brief Stages one step from NativeSteps' rows and sprite. */
-				void Stage(std::size_t a_effect, const RE::BSImagespaceShader* a_shader)
-				{
-					auto& state = IS();
-					// The batch stays open, so the frame's sprites run in one pass.
-					EnterScope(true);
-					if (state.scopeDepth == 0)
-						return;
-					const auto previous = state.current;
-					state.current = EffectScope{ .effect = a_effect, .covered = true };
-					NativeSteps::Get().rowsAt = {};
-					{
-						const ArmedStep armed(a_shader);
-						if (Chain().group.Registered())
-							TakeLensFlareStep(a_effect);
-						else
-							NoPassDraw(a_shader, false, "the post chain's steps are not registered");
-					}
-					state.current = previous;
-					LeaveScope();
-				}
 			}
 		}
 	}
@@ -369,25 +345,21 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto* block = snapshot ? snapshot->Block<Block>() : nullptr;
 			// The drawn camera, not the snapshot's: the flares sit on the image the world was drawn with.
 			const auto* camera = snapshot ? &Snapshot::FrameCamera::View() : nullptr;
-			if (block && block->lensFlares.on && camera && camera->valid) {
+			// RunComposites notes the missing steps.
+			if (Usable() && Chain().group.Registered() && block && block->lensFlares.on && camera && camera->valid) {
 				const auto& in = block->lensFlares;
 				if (Gather(s, in, *camera, Snapshot::Render().frame, lights) != 0) {
-					const auto [width, height] = OutputExtent({ WorldScope::LensFlare, Effects::ISLensFlare, 0 });
+					const auto [width, height] = OutputExtent({ WorldScope::LensFlare, Effects::ISLensFlare });
 					const auto* visibility = ManagerShader(Effects::ISLensFlareVisibility);
 					const auto* sprites = ManagerShader(Effects::ISLensFlare);
-					const auto visibilityEffect = EffectIndexOf(Effects::ISLensFlareVisibility);
-					const auto spriteEffect = EffectIndexOf(Effects::ISLensFlare);
 					// The sprites' quad.
 					const auto* quad = *REL::Relocation<const RE::BSGeometry**>{ REL::RelocationID(527927, 414874) }.get();
-					if (!visibility || !sprites || visibilityEffect < 0 || spriteEffect < 0 || !quad)
+					if (!visibility || !sprites || !quad)
 						RenderGraph::Fatal("lens flares", "the ImageSpace manager has no lens flare effects or sprite quad");
-					auto& native = NativeSteps::Get();
-					native.sprite = {};
-					if (const char* why = NativeSteps::BuildRowsFrom(*visibility, s.slots[0].data(), kSlots, native.rows))
+					StepInput visible;
+					std::vector<StepInput> drawn;
+					if (const char* why = NativeSteps::BuildRowsFrom(*visibility, s.slots[0].data(), kSlots, visible.rows))
 						RenderGraph::Fatal("lens flares", std::format("the visibility pass's rows: {}", why));
-					Chain().lensVisibilityChannel = static_cast<std::uint16_t>(s.rotation);
-					Stage(static_cast<std::size_t>(visibilityEffect), visibility);
-					Chain().lensVisibilityChannel = 0;
 					const auto flare = [&](const Light* a_light) {
 						const auto& data = a_light ? a_light->lensFlare : in.sun;
 						Placement place;
@@ -403,19 +375,19 @@ namespace RenderGraph::Engine::ImageSpace
 						for (const auto& sprite : data->sprites) {
 							const bool sun = in.sun && data->form == in.sun->form;
 							const auto c = SpriteRows(in, place, sprite.values, sun, history->seen, history->slot, s.rotation, width, height);
-							if (const char* why = NativeSteps::BuildRowsFrom(*sprites, c.pixel.data(), static_cast<std::uint32_t>(c.pixel.size() / 4), native.rows))
+							auto& input = drawn.emplace_back();
+							if (const char* why = NativeSteps::BuildRowsFrom(*sprites, c.pixel.data(), static_cast<std::uint32_t>(c.pixel.size() / 4), input.rows))
 								RenderGraph::Fatal("lens flares", std::format("a sprite's pixel rows: {}", why));
 							if (const char* why = NativeSteps::BuildSpriteFrom(*sprites, { width, height }, c.vertex.data(), static_cast<std::uint32_t>(c.vertex.size() / 4), quad, sprite.view.get(),
-									native.sprite))
+									input.sprite))
 								RenderGraph::Fatal("lens flares", std::format("a sprite: {}", why));
-							Stage(static_cast<std::size_t>(spriteEffect), sprites);
 						}
 					};
 					flare(nullptr);
 					for (const auto& light : lights)
 						if (light.lensFlare)
 							flare(&light);
-					native.sprite = {};
+					StageLensFlares(s.rotation, visible, drawn);
 					s.rotation = (s.rotation + 1) & 3;
 				}
 			}

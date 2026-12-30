@@ -4,7 +4,6 @@
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/PostChain.h"
-#include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/Textures/GpuTextures.h"
@@ -56,13 +55,13 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief First in the UI stage. */
 		constexpr StepKey FrozenKey()
 		{
-			return { WorldScope::MenuCopy, Effects::ISCopy, Variant::InOut(RE::RENDER_TARGET::kMENUBG, RE::RENDER_TARGET::kFRAMEBUFFER) };
+			return { WorldScope::MenuCopy, Effects::ISCopy, { .in = RE::RENDER_TARGET::kMENUBG, .out = RE::RENDER_TARGET::kFRAMEBUFFER } };
 		}
 
 		/** @brief A step of both the pre-depth stage and the UI stage. */
 		constexpr StepKey TintKey()
 		{
-			return { WorldScope::MenuCopy, Effects::ISAlphaBlend, 0 };
+			return { WorldScope::MenuCopy, Effects::ISAlphaBlend };
 		}
 
 		/** @brief BookMenu::PreDisplay (AE 51052) draws up to four pages, into kBOOK_TEXT_0 + page. */
@@ -70,7 +69,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		constexpr StepKey BookKey(std::uint32_t a_page)
 		{
-			return { WorldScope::MenuCopy, Effects::ISCopy, Variant::InOut(kLoadedSource, RE::RENDER_TARGET::kBOOK_TEXT_0 + static_cast<std::int32_t>(a_page)) };
+			return { WorldScope::MenuCopy, Effects::ISCopy, { .in = kLoadedSource, .out = RE::RENDER_TARGET::kBOOK_TEXT_0 + static_cast<std::int32_t>(a_page) } };
 		}
 
 		/** @brief In the engine's order. Empty before the engine made kMAIN. a_hdr as MenuKey::hdr. */
@@ -114,7 +113,7 @@ namespace RenderGraph::Engine::ImageSpace
 			// The copy hides the whole scene. kMAIN's alpha does not say that: a loading screen's model is drawn over a clear to alpha 0.
 			StepDesc copy{ .name = "copy.main", .output = interfaceTarget, .permutation = permutation };
 			copy.inputs[0] = display;
-			add({ WorldScope::MenuCopy, E::ISCopy, Variant::InOut(T::kMAIN, kFinal) }, std::move(copy));
+			add({ WorldScope::MenuCopy, E::ISCopy, { .in = kSource, .out = kFinal } }, std::move(copy));
 			if (!a_hdr) {
 				// Alpha write mode 1 (SE 100412).
 				StepDesc d{ .name = "copy.frozen", .output = interfaceTarget, .blend = PackBlend(0, 0, 1, 0) };
@@ -126,7 +125,7 @@ namespace RenderGraph::Engine::ImageSpace
 			if (targets[T::kLOCAL_MAP].texture && targets[T::kLOCAL_MAP_SWAP].texture) {
 				StepDesc d{ .name = "localmap", .output = engine(T::kLOCAL_MAP) };
 				d.inputs[0] = engine(T::kLOCAL_MAP_SWAP);
-				add({ WorldScope::MenuCopy, E::ISLocalMap, Variant::InOut(T::kLOCAL_MAP_SWAP, T::kLOCAL_MAP) }, std::move(d));
+				add({ WorldScope::MenuCopy, E::ISLocalMap, { .in = T::kLOCAL_MAP_SWAP, .out = T::kLOCAL_MAP } }, std::move(d));
 			}
 
 			// BookMenu::PreDisplay's RenderEffect texture form (effect 0x22). Point sampling and clamp are the call's ImageSpaceTexture defaults.
@@ -159,7 +158,7 @@ namespace RenderGraph::Engine::ImageSpace
 			std::array<std::vector<FrameAnchors::PassDesc>, kMenuParts.size()> partPasses;
 			for (const auto& step : MenuStepList(a_build.key.levels, a_build.key.hdr)) {
 				// The menu client's steps take its next entry. The others have the entry their part says.
-				const bool book = step.key.scope == WorldScope::MenuCopy && step.key.effect == Effects::ISCopy && Variant::InOf(step.key.variant) == kLoadedSource;
+				const bool book = step.key.scope == WorldScope::MenuCopy && step.key.effect == Effects::ISCopy && step.key.variant.in == kLoadedSource;
 				const auto p = static_cast<std::uint8_t>(step.key == FrozenKey() ? kFrozenPart : step.key == TintKey()              ? kTintPart :
 																							 book                                   ? kBookPart :
 																							 step.key.effect == Effects::ISLocalMap ? kLocalMapPart :
@@ -196,25 +195,19 @@ namespace RenderGraph::Engine::ImageSpace
 		};
 
 		/**
-		* @brief The loaded textures of a_slots, held with the run. An unset slot, one with an engine target (logged once, since the graph has no
-		* declared read of it) and one that can never be read get the null texture.
+		* @brief The loaded textures of a_slots, held with the run. An unset slot and one that can never be read get the null texture.
 		* @return False while a texture is still loading. These steps' results are kept (a baked face, a page of a book), so the caller asks again.
 		*/
-		bool ResolveLoadedSources(std::uint32_t a_slots, LoadedSources& a_out)
+		bool ResolveLoadedSources(std::uint32_t a_slots, const std::array<ID3D11ShaderResourceView*, kMaxSlots>& a_views, LoadedSources& a_out)
 		{
 			auto owners = std::make_shared<std::vector<std::shared_ptr<const void>>>();
 			a_out.sources = {};
-			std::string targets;
 			for (std::uint32_t slot = 0; slot < kMaxSlots; ++slot) {
 				if (!(a_slots & (1u << slot)))
 					continue;
-				ID3D11ShaderResourceView* view = nullptr;
-				std::int32_t target = -1;
-				StepSource::SlotSource(slot, target, view);
-				if (target >= 0)
-					targets += fmt::format("{}t{} {}", targets.empty() ? "" : ", ", slot, NameForLog(target));
+				auto* view = a_views[slot];
 				auto& textures = ::DCLF::GpuTextures::Get();
-				auto resolved = textures.ResolveBinding(target < 0 ? view : nullptr, kImageSpaceTag);
+				auto resolved = textures.ResolveBinding(view, kImageSpaceTag);
 				if (resolved.State().answer == Util::Answer::Never) {
 					static Util::ReasonLog s_unread("[ORG] ImageSpace: a loaded-texture step reads the null texture", spdlog::level::warn);
 					s_unread.Report("a texture could not be taken over", ::DCLF::GpuTextures::DescribeFailure(view, slot, resolved.State()));
@@ -226,10 +219,6 @@ namespace RenderGraph::Engine::ImageSpace
 				a_out.sources[slot] = binding.index;
 				if (binding.owner)
 					owners->push_back(std::move(binding.owner));
-			}
-			if (!targets.empty()) {
-				static Util::ReasonLog s_targets("[ORG] ImageSpace: a loaded-texture step");
-				s_targets.Report("slots that hold engine targets read the null texture", targets);
 			}
 			a_out.owners = std::move(owners);
 			return true;
@@ -263,39 +252,21 @@ namespace RenderGraph::Engine::ImageSpace
 			a_shape.luminanceLevels);
 	}
 
-	bool MenuStepNow(std::size_t a_effect)
+	void StageMenuCopy(std::int32_t a_source, std::int32_t a_destination, ID3D11ShaderResourceView* a_view)
 	{
-		const auto& menu = Menu();
-		const auto id = kEffects[a_effect].id;
-		return IS().on && (!menu.calls.empty() || id == Effects::ISAlphaBlend);
+		const std::array<ID3D11ShaderResourceView*, kMaxSlots> sources{ a_view };
+		StageMenuKey({ WorldScope::MenuCopy, Effects::ISCopy, { .in = a_source, .out = a_destination } }, { .sources = &sources });
 	}
 
-	void TakeMenuStep(std::size_t a_effect)
+	void StageMenuKey(const StepKey& a_key, const StepInput& a_input)
 	{
-		using E = Effects;
 		auto& menu = Menu();
 		// A menu can draw before the first revision, such as the first loading screen.
 		if (!menu.group.Registered())
 			return;
-		const auto id = kEffects[a_effect].id;
-		StepKey key{};
-		bool known = false;
-		if (id == E::ISAlphaBlend) {
-			key = TintKey();
-			known = true;
-		} else if (!menu.calls.empty() && menu.calls.back().effect == static_cast<std::uint32_t>(RE::ImageSpaceManager::GetCurrentIndex(id))) {
-			const auto& call = menu.calls.back();
-			key = { WorldScope::MenuCopy, id, Variant::InOut(call.source, call.destination) };
-			known = call.source >= 0 && call.destination >= 0;
-		}
-		StageMenuKey(key, known, a_effect);
-	}
-
-	void StageMenuKey(const StepKey& a_key, bool a_known, std::size_t a_effect)
-	{
-		auto& state = IS();
-		auto& menu = Menu();
-		if (a_known && a_key == FrozenKey()) {
+		const auto effect = NativePost::EffectIndex(a_key.effect);
+		const auto name = kEffects[effect].effectName;
+		if (a_key == FrozenKey()) {
 			// In a capture frame the post stage left the final image in the final target. Nothing to draw.
 			const auto& frame = Frame::Driver::Current();
 			if (frame.kind == Frame::Kind::FrozenWorld && frame.capture)
@@ -304,37 +275,37 @@ namespace RenderGraph::Engine::ImageSpace
 			if (Engine::UiTargets::DrawsIntoHdrUi())
 				return;
 		}
-		const auto find = a_known ? menu.group.Find(a_key, Anchor::ImageSpace) : StepFind<MenuBuild>{ .found = menu.group.AheadOfNewest() ? StepFound::Behind : StepFound::NoPass };
+		const auto find = menu.group.Find(a_key, Anchor::ImageSpace);
 		// New sizes whose revision is not adopted yet.
 		if (find.found == StepFound::Behind)
 			return;
 		if (find.found == StepFound::NoPass) {
-			const auto& call = menu.calls.empty() ? MenuSteps::EffectCall{} : menu.calls.back();
-			const auto where = fmt::format(" (RenderEffect {} from rt{} into rt{})", call.effect, call.source, call.destination);
 			Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::Count,
-				fmt::format("{} (variant {:#x}){} outside the world chain has no CS pass; it draws nothing", kEffects[a_effect].effectName, a_key.variant, where));
+				fmt::format("{}{} of a menu has no CS pass; it draws nothing", name, VariantText(a_key.variant)));
 			return;
 		}
 		const bool isTint = find.at.part == kTintPart;
-		auto& client = state.post[static_cast<std::size_t>(menu.group.PartOf(find.at.part))];
+		auto& client = menu.group.ClientOf(find);
 		if (!find.place.InStage()) {
 			Frame::Driver::NoteTapError(Frame::Driver::TapError::NotDeclared, isTint ? Frame::SegmentId::Count : Frame::SegmentId::Ui,
-				fmt::format("{} (variant {:#x}) of {} came while no open stage holds the client; it draws nothing", kEffects[a_effect].effectName, a_key.variant, client.id));
+				fmt::format("{}{} of {} came while no open stage holds the client; it draws nothing", name, VariantText(a_key.variant), client.id));
 			return;
 		}
 		const auto entry = find.at.entry;
 		if (find.found == StepFound::NotHeld || !find.Part().Made(entry)) {
 			// Nothing is drawn until the schedule holds the build.
 			if (menu.lagged++ == 0)
-				logger::info("[ORG] ImageSpace: {} waits for the build with the menu composites; it draws nothing until then (counted)", kEffects[a_effect].effectName);
+				logger::info("[ORG] ImageSpace: {} waits for the build with the menu composites; it draws nothing until then (counted)", name);
 			return;
 		}
 		const auto* spec = find.Part().SpecOf(entry);
 		const auto latched = spec ? LatchedSlots(spec->key.effect, spec->permutation) : 0u;
+		if (latched && !a_input.sources)
+			RenderGraph::Fatal(name, "a step that reads loaded textures was staged without them");
 		LoadedSources loaded;
-		if (latched && !ResolveLoadedSources(latched, loaded))
+		if (latched && !ResolveLoadedSources(latched, *a_input.sources, loaded))
 			return;
-		StageStep(client, entry, spec, a_effect, {});
+		StageStep(client, entry, spec, effect, a_input);
 		if (latched) {
 			client.batch.back().sources = loaded.sources;
 			client.batch.back().source = std::move(loaded.owners);

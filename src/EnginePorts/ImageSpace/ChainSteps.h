@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <span>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -52,6 +53,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t levels = 0, effects = 0, states = 0;
 		// The steps whose histories the revision makes at full size (TemporalOf).
 		bool taa = false, taaWater = false;
+		bool ldrSlots = false;  // slots 3 to 7 draw after the tonemap, else before it
 		// The world has the display's size and no SDK upscaler writes the display colour, so refraction reads kMAIN.
 		bool refractionDirect = false;
 		// PostProcessingPasses::PostsScene: the tonemap has the steps that read PostedScene.
@@ -90,11 +92,6 @@ namespace RenderGraph::Engine::ImageSpace
 		bool inEndOfFrame = false, inHdr = false;
 		bool captureFrame = false;
 		bool scratchWritten = false, scratchRead = false;  // by the routed tonemap; by a routed TAA or depth of field
-		// The frame's sprites so far and the vertices each draws (StageLensFlareSprite).
-		std::uint64_t lensFrame = UINT64_MAX;
-		std::uint32_t lensSprites = 0, lensVerticesPerSprite = 0;
-		// The kLENSFLAREVIS channel the visibility pass writes (LensFlares.cpp).
-		std::uint16_t lensVisibilityChannel = 0;
 	};
 
 	ChainSteps& Chain();
@@ -146,11 +143,11 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/**
 	* @brief The key of an HDR effect step: the downsample, luminance level a_level of a_levels or its light adaptation, a bloom bright pass or blur,
-	* a tonemap. The last level, the bright passes and the tonemap carry a_parity. a_last overrides a_level + 1 == a_levels. The world chain keys the
-	* tonemap by its parity, a menu scene the downsample and tonemap by its targets. Empty for any other effect.
+	* a tonemap. The last level, the bright passes and the tonemap carry a_parity. The world chain keys the tonemap by its
+	* parity, a menu scene the downsample and tonemap by its targets. Empty for any other effect.
 	*/
 	std::optional<HdrStep> HdrStepOf(const HdrPlace& a_place, Effects::ImageSpaceEffectEnum a_effect, std::uint32_t a_parity, std::uint32_t a_level = 0,
-		std::uint32_t a_levels = 0, std::optional<bool> a_last = std::nullopt);
+		std::uint32_t a_levels = 0);
 
 	/** @brief The HDR effect's steps after its downsample, in the engine's order. a_add(step, desc) takes each, keyed for a_place. */
 	template <class Add>
@@ -200,10 +197,13 @@ namespace RenderGraph::Engine::ImageSpace
 	* @brief Stages a chain step in the build the frame runs. The tonemap, TAA and the depth of field take their routed form when the held build has
 	* it. Returns whether the pass was queued: a step that lags draws nothing this frame.
 	*/
-	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups);
+	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, const StepInput& a_input);
 
-	/** @brief The visibility pass stages like any step. Each sprite stages a record for the one sprite pass. */
-	void TakeLensFlareStep(std::size_t a_effect);
+	/**
+	* @brief Stages the visibility pass, which writes kLENSFLAREVIS's channel a_channel, and one pass that draws a_sprites from a record for each.
+	* A sprite that cannot be drawn is left out.
+	*/
+	void StageLensFlares(std::uint32_t a_channel, const StepInput& a_visibility, std::span<const StepInput> a_sprites);
 
 	/** @brief For radius index a_radiusIndex (0 to 6). Render owner. */
 	Effects::ImageSpaceEffectEnum SlotBlurOf(std::uint32_t a_radiusIndex);
@@ -238,6 +238,6 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief Nulls when CS does not own the pair. Render owner. */
 	std::array<const GraphResources::Resource*, 2> AdaptedPairOf();
 
-	/** @brief Latches the armed sprite's shape (BuildShape or BuildSpriteFrom). Returns why it cannot, or empty. a_owners is Family::Owners. */
-	std::string LatchShape(::SceneRenderer::Family::Geometry& a_geometry, std::vector<std::shared_ptr<const void>>& a_owners);
+	/** @brief Latches a_sprite's shape. Returns why it cannot, or empty. a_owners is Family::Owners. */
+	std::string LatchShape(const NativeSteps::Sprite& a_sprite, ::SceneRenderer::Family::Geometry& a_geometry, std::vector<std::shared_ptr<const void>>& a_owners);
 }

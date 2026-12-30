@@ -1,9 +1,9 @@
 #pragma once
 
-// A step is one engine ImageSpace effect draw as a CS pass. CS computes its rows and stages them for the pass (StepSource.h). A StepGroup holds the
+// A step is one engine ImageSpace effect draw as a CS pass. CS computes its rows and stages them for the pass (StepInput). A StepGroup holds the
 // clients and builds of one kind of steps.
-// The state here and Chain(), World(), Menu(), Start(), NativeSteps::Get() and NativePost::R() are the render owner's: the game thread hands over its
-// values in the snapshot's ImageSpace block. So is IS(), but for what Setup, MakeFlowMap and PublishFlowMap set on the main thread. A StepGroup's
+// The state here and Chain(), World(), Menu(), Start() and NativePost::R() are the render owner's: the game thread hands over its
+// values in the snapshot's ImageSpace block. So is IS(), but for what Setup sets on the main thread. A StepGroup's
 // builds are made on the render thread.
 
 #include "EnginePorts/ImageSpace/Core.h"
@@ -176,9 +176,6 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief In the frame's schedule. Render owner. */
 	bool RowOn(Frame::SegmentId a_segment, std::uint32_t a_row);
 
-	/** @brief The open stage that holds client a_id, or a_fallback. Render owner. */
-	Frame::SegmentId StageOf(std::string_view a_id, Frame::SegmentId a_fallback);
-
 	/** @brief A hook's draw against the build the frame runs. */
 	enum class StepFound : std::uint8_t
 	{
@@ -255,8 +252,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 		const char* Id(std::size_t a_part) const { return IS().post[static_cast<std::size_t>(parts[a_part])].id; }
 
-		PostPart PartOf(std::size_t a_part) const { return parts[a_part]; }
-
 		bool Registered() const
 		{
 			return std::ranges::any_of(clients, [](const Frame::DeclaredClientOf<Build>& a_client) { return a_client.Registered(); });
@@ -327,23 +322,40 @@ namespace RenderGraph::Engine::ImageSpace
 			return spec ? OutputExtentOf(*spec) : Extent{ 1.0f, 1.0f };
 		}
 
-		/** @brief Whether a_find has a pass to draw. Otherwise notes lag or a tap error in a_segment. a_what names the draw, a_where its place. */
-		template <class What>
-		bool Draws(const StepFind<Build>& a_find, Frame::SegmentId a_segment, const What& a_what, std::string_view a_where) const
+		PostClient& ClientOf(const StepFind<Build>& a_find) const { return IS().post[static_cast<std::size_t>(parts[a_find.at.part])]; }
+
+		/**
+		* @brief Render owner. The step's pass when it can run now. Otherwise empty, and why is noted in its client's stage (a_stage while no stage
+		* holds the client). a_what names the step and a_where its place. a_described says whether the frame's description at Begin has the step
+		* on: a build with its row off is then lag, else a mismatch.
+		*/
+		template <class What, class Described>
+		std::optional<StepFind<Build>> Take(const StepKey& a_key, Frame::SegmentId a_stage, const What& a_what, std::string_view a_where, const Described& a_described) const
 		{
-			switch (a_find.found) {
+			auto find = Find(a_key);
+			const auto* id = Id(find.at.part);
+			switch (find.found) {
 			case StepFound::Behind:
-				return false;
+				return std::nullopt;
 			case StepFound::NoPass:
-				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, a_segment, fmt::format("{} {} has no CS pass; it draws nothing", a_what(), a_where));
-				return false;
+				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, a_stage, fmt::format("{} {} has no CS pass; it draws nothing", a_what(), a_where));
+				return std::nullopt;
 			case StepFound::NotHeld:
-				Frame::Driver::NoteStepLag(a_segment, Id(a_find.at.part), a_what());
-				return false;
+				Frame::Driver::NoteStepLag(a_stage, id, a_what());
+				return std::nullopt;
 			case StepFound::Draw:
 				break;
 			}
-			return true;
+			const auto stage = find.place.stage < static_cast<std::uint32_t>(Frame::SegmentId::Count) ? static_cast<Frame::SegmentId>(find.place.stage) : a_stage;
+			const bool on = RowOn(stage, find.Part().RowOf(find.at.entry));
+			if (on && find.Part().Made(find.at.entry))
+				return find;
+			if (on || a_described())
+				Frame::Driver::NoteStepLag(stage, id, a_what());
+			else
+				Frame::Driver::NoteTapError(Frame::Driver::TapError::NotInDescription, stage,
+					fmt::format("{} is drawn, and the frame's description at Begin has it off", a_what()));
+			return std::nullopt;
 		}
 
 	private:
@@ -449,6 +461,6 @@ namespace RenderGraph::Engine::ImageSpace
 	*/
 	FrameAnchors::ClientDesc PartClientDesc(std::size_t a_part, std::vector<FrameAnchors::PassDesc> a_passes);
 
-	/** @brief Stages the armed step's constants. a_spec is the entry's spec in the build the frame runs, or null for a copy. */
-	void StageStep(PostClient& a_client, std::uint32_t a_entry, const Spec* a_spec, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups);
+	/** @brief Stages a step's constants. a_spec is the entry's spec in the build the frame runs, or null for a copy. Missing constants are fatal. */
+	void StageStep(PostClient& a_client, std::uint32_t a_entry, const Spec* a_spec, std::size_t a_effect, const StepInput& a_input);
 }

@@ -1006,6 +1006,15 @@ namespace Util
 		ID3D11ShaderResourceView** out_srv,
 		ImVec2& out_size);
 
+	/** @brief LoadTextureFromFile for a decoded image: RGBA8 rows with straight alpha. `name` is for debuggers. */
+	bool LoadTextureFromPixels(ID3D11Device* device,
+		const char* name,
+		std::vector<uint8_t> pixels,
+		int width,
+		int height,
+		ID3D11ShaderResourceView** out_srv,
+		ImVec2& out_size);
+
 	/** @brief Loads a DDS file into a shader resource view; same ownership rules as LoadTextureFromFile. */
 	bool LoadDDSTextureFromFile(ID3D11Device* device,
 		const char* filename,

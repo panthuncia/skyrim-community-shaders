@@ -12,6 +12,8 @@
 #include <mutex>
 #include <optional>
 
+#include <DirectXTex.h>
+
 namespace HardwareCursor
 {
 	namespace
@@ -62,52 +64,20 @@ namespace HardwareCursor
 			return message;
 		}
 
-		/** @brief As BGRA with straight alpha. Colours are weighted by alpha, so clear pixels leave no fringe. */
-		std::vector<std::uint8_t> Scale(const Image& a_image, int a_width, int a_height)
+		/**
+		* @brief As BGRA with straight alpha. Resized premultiplied, so clear pixels leave no fringe. Without WIC, which needs COM on the
+		* calling thread.
+		*/
+		bool Scale(const Image& a_image, int a_width, int a_height, DirectX::ScratchImage& a_out)
 		{
-			constexpr int kSamples = 4;  // a side, in each pixel, so shrinking averages
-			const bool same = a_width == a_image.width && a_height == a_image.height;
-			std::vector<std::uint8_t> out(static_cast<std::size_t>(a_width) * a_height * 4);
-			const auto texel = [&](int a_x, int a_y) {
-				a_x = std::clamp(a_x, 0, a_image.width - 1);
-				a_y = std::clamp(a_y, 0, a_image.height - 1);
-				return &a_image.pixels[(static_cast<std::size_t>(a_y) * a_image.width + a_x) * 4];
-			};
-			for (int y = 0; y < a_height; ++y) {
-				for (int x = 0; x < a_width; ++x) {
-					auto* pixel = &out[(static_cast<std::size_t>(y) * a_width + x) * 4];
-					if (same) {
-						const auto* source = texel(x, y);
-						pixel[0] = source[2];
-						pixel[1] = source[1];
-						pixel[2] = source[0];
-						pixel[3] = source[3];
-						continue;
-					}
-					float sum[4]{};
-					for (int sample = 0; sample < kSamples * kSamples; ++sample) {
-						const float u = (x + (sample % kSamples + 0.5f) / kSamples) * a_image.width / a_width - 0.5f;
-						const float v = (y + (sample / kSamples + 0.5f) / kSamples) * a_image.height / a_height - 0.5f;
-						const int left = static_cast<int>(std::floor(u)), top = static_cast<int>(std::floor(v));
-						for (int corner = 0; corner < 4; ++corner) {
-							const int dx = corner & 1, dy = corner >> 1;
-							const float weight = (dx ? u - left : 1.0f - (u - left)) * (dy ? v - top : 1.0f - (v - top));
-							const auto* source = texel(left + dx, top + dy);
-							const float alpha = weight * source[3];
-							for (int channel = 0; channel < 3; ++channel)
-								sum[channel] += alpha * source[channel];
-							sum[3] += alpha;
-						}
-					}
-					if (sum[3] > 0.0f) {
-						pixel[0] = static_cast<std::uint8_t>(std::clamp(sum[2] / sum[3] + 0.5f, 0.0f, 255.0f));
-						pixel[1] = static_cast<std::uint8_t>(std::clamp(sum[1] / sum[3] + 0.5f, 0.0f, 255.0f));
-						pixel[2] = static_cast<std::uint8_t>(std::clamp(sum[0] / sum[3] + 0.5f, 0.0f, 255.0f));
-						pixel[3] = static_cast<std::uint8_t>(std::clamp(sum[3] / (kSamples * kSamples) + 0.5f, 0.0f, 255.0f));
-					}
-				}
-			}
-			return out;
+			const std::size_t row = static_cast<std::size_t>(a_image.width) * 4;
+			const DirectX::Image source{ static_cast<std::size_t>(a_image.width), static_cast<std::size_t>(a_image.height), DXGI_FORMAT_R8G8B8A8_UNORM, row,
+				row * a_image.height, const_cast<std::uint8_t*>(a_image.pixels.data()) };
+			DirectX::ScratchImage premultiplied, resized, straight;
+			return SUCCEEDED(DirectX::PremultiplyAlpha(source, DirectX::TEX_PMALPHA_DEFAULT, premultiplied)) &&
+			       SUCCEEDED(DirectX::Resize(*premultiplied.GetImage(0, 0, 0), a_width, a_height, DirectX::TEX_FILTER_TRIANGLE | DirectX::TEX_FILTER_FORCE_NON_WIC, resized)) &&
+			       SUCCEEDED(DirectX::PremultiplyAlpha(*resized.GetImage(0, 0, 0), DirectX::TEX_PMALPHA_REVERSE, straight)) &&
+			       SUCCEEDED(DirectX::Convert(*straight.GetImage(0, 0, 0), DXGI_FORMAT_B8G8R8A8_UNORM, DirectX::TEX_FILTER_FORCE_NON_WIC, DirectX::TEX_THRESHOLD_DEFAULT, a_out));
 		}
 
 		HCURSOR Build(const Image& a_image, float a_scale)
@@ -118,7 +88,8 @@ namespace HardwareCursor
 			const float scale = std::min(a_scale, static_cast<float>(kMaxSize) / std::max(a_image.width, a_image.height));
 			const int width = std::max(1, static_cast<int>(std::lround(a_image.width * scale)));
 			const int height = std::max(1, static_cast<int>(std::lround(a_image.height * scale)));
-			const auto pixels = Scale(a_image, width, height);
+			DirectX::ScratchImage scaled;
+			const bool resized = Scale(a_image, width, height, scaled);
 
 			BITMAPINFO info{};
 			info.bmiHeader.biSize = sizeof(info.bmiHeader);
@@ -133,8 +104,8 @@ namespace HardwareCursor
 			const std::vector<std::uint8_t> maskBits(static_cast<std::size_t>((width + 15) / 16 * 2) * height);
 			const HBITMAP mask = CreateBitmap(width, height, 1, 1, maskBits.data());
 			HCURSOR cursor = nullptr;
-			if (color && mask) {
-				std::memcpy(bits, pixels.data(), pixels.size());
+			if (resized && color && mask) {
+				std::memcpy(bits, scaled.GetPixels(), static_cast<std::size_t>(width) * height * 4);
 				ICONINFO icon{};
 				icon.fIcon = FALSE;
 				icon.xHotspot = static_cast<DWORD>(std::clamp(static_cast<int>(std::lround(a_image.hotspot.x * scale)), 0, width - 1));

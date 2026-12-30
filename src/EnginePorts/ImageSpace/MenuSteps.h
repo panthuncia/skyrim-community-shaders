@@ -41,13 +41,6 @@ namespace RenderGraph::Engine::ImageSpace
 	struct MenuSteps
 	{
 		StepGroup<MenuBuild> group;
-		// Innermost last.
-		struct EffectCall
-		{
-			std::uint32_t effect = 0;
-			std::int32_t source = -1, destination = -1;
-		};
-		std::vector<EffectCall> calls;
 		std::uint64_t lagged = 0;  // draws withheld before the first build
 	};
 
@@ -58,6 +51,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/** @brief The source in a book page copy's key: a loaded texture. No engine target has this index. */
 	inline constexpr std::int32_t kLoadedSource = 0x7e;
+	static_assert(RE::RENDER_TARGET::kTOTAL <= kLoadedSource);
 
 	/**
 	* @brief Render thread, at each Begin. Wants the composites' programs once the engine has made their effects and blend states, which is after
@@ -65,29 +59,9 @@ namespace RenderGraph::Engine::ImageSpace
 	*/
 	void WantMenuPrograms(const Frame::Vars::ImageSpaceShape& a_shape);
 
-	bool MenuStepNow(std::size_t a_effect);
+	/** @brief RenderEffect with ISCopy, from an engine target or the loaded texture a_view (a_source is kLoadedSource). */
+	void StageMenuCopy(std::int32_t a_source, std::int32_t a_destination, ID3D11ShaderResourceView* a_view);
 
-	/**
-	* @brief Stages the step of an engine draw, matched by effect and a variant from the call's arguments and the luminance parity. A draw with no
-	* pass is a mismatch, or lag before the stage's first build.
-	*/
-	void TakeMenuStep(std::size_t a_effect);
-
-	void StageMenuKey(const StepKey& a_key, bool a_known, std::size_t a_effect);
-
-	/** @brief RenderEffect's arguments. */
-	struct MenuEffectCall
-	{
-		MenuEffectCall(std::uint32_t a_effect, std::int32_t a_source, std::int32_t a_destination) : active(IS().on && FrameAnchors::IsRenderOwner())
-		{
-			if (active)
-				Menu().calls.push_back({ a_effect, a_source, a_destination });
-		}
-		~MenuEffectCall()
-		{
-			if (active && !Menu().calls.empty())
-				Menu().calls.pop_back();
-		}
-		bool active = false;
-	};
+	/** @brief Stages a menu's step. A step without a pass is a mismatch, or lag before the stage's first build. */
+	void StageMenuKey(const StepKey& a_key, const StepInput& a_input);
 }

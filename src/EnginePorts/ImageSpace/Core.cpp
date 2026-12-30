@@ -2,10 +2,10 @@
 
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
+#include "EnginePorts/ImageSpace/FlowMap.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
-#include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Pipeline/StateConversion.h"
@@ -14,8 +14,6 @@
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "EnginePorts/UiTargets.h"
-#include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
-#include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
 #include "Features/HDRDisplay.h"
 #include "Features/IBL/IBLPasses.h"
 #include "Features/PhysicalSky/PhysicalSkyPasses.h"
@@ -27,7 +25,6 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/ProgramSet.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
@@ -62,7 +59,7 @@ namespace RenderGraph::Engine::ImageSpace
 {
 	namespace
 	{
-		constexpr std::uint32_t kFeatureWords = 7;
+		constexpr std::uint32_t kFeatureWords = 2;
 
 		/** @brief This source lists Physical Sky's transmittance LUT after its samplers in every form. */
 		bool ListsSkyTransmittance(const EffectInfo& a_effect)
@@ -100,19 +97,6 @@ namespace RenderGraph::Engine::ImageSpace
 				&data.defaultTextureGrey, &data.defaultTextureNormalMap };
 			auto* texture = a_index < textures.size() ? textures[a_index]->get() : nullptr;
 			return texture ? texture->rendererTexture : nullptr;
-		}
-
-		/** @brief The water's flow map (SE 527694 / AE 414616, the NiSourceTexture "FlowMap"). Null before it is made. */
-		RE::NiSourceTexture*& FlowMapSlot()
-		{
-			static REL::Relocation<RE::NiSourceTexture**> slot{ REL::RelocationID(527694, 414616) };
-			return *slot.get();
-		}
-
-		FrameAnchors::Texture FlowMapImport()
-		{
-			auto* map = FlowMap();
-			return map ? FrameAnchors::ImportTexture(kFlowMapId, { .texture = FlowMapTexture(), .srv = REX::W32::AsReal(map->resourceView), .uav = REX::W32::AsReal(map->UAV) }) : nullptr;
 		}
 
 		/** @brief The engine's sampler table: 6 address modes by 5 filter modes. */
@@ -238,23 +222,12 @@ namespace RenderGraph::Engine::ImageSpace
 			return wide;
 		}
 
-		/** @brief Each header the effect includes reads its feature's published output, which orders the pass after that feature. */
+		/** @brief IBL's header reads its published outputs, which order the pass after IBL. */
 		void FeatureBinds(std::size_t a_effect, std::vector<AnchorPasses::Bind>& a_out)
 		{
-			const auto has = [defines = LiveDefinesOf(a_effect)](std::string_view a_name) { return Defined(defines, a_name); };
-			const bool fog = has("EXP_HEIGHT_FOG") && has("APPLY_FOG");
-			// CS binds nothing at s9 here, so D3D11 reads its default linear clamp sampler.
-			a_out.push_back(fog ? AnchorPasses::Bind::Handle(ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp).Index()) : AnchorPasses::Bind::Unused());
-			const auto read = [&](bool a_included, std::string_view a_id) {
-				a_out.push_back(a_included ? AnchorPasses::Bind::Published(a_id) : AnchorPasses::Bind::Unused());
-			};
-			read(has("IBL"), IBLPasses::kEnvId);
-			read(has("IBL"), IBLPasses::kSkyId);
-			read(fog, ExponentialHeightFogPasses::kNearIntegratedId);
-			read(fog, ExponentialHeightFogPasses::kFarIntegratedId);
-			read(fog && has("DYNAMIC_CUBEMAPS"), DynamicCubemapsPasses::kEnvBC6HId);
-			// The fog header takes the directional light's inscattering from it.
-			read(fog && has("PHYSICAL_SKY"), PhysicalSkyPasses::kTransmittanceLutId);
+			const bool ibl = Defined(LiveDefinesOf(a_effect), "IBL");
+			for (const std::string_view id : { IBLPasses::kEnvId, IBLPasses::kSkyId })
+				a_out.push_back(ibl ? AnchorPasses::Bind::Published(id) : AnchorPasses::Bind::Unused());
 		}
 
 		/** @brief Only a form that draws the rays with Physical Sky reads the LUT. */
@@ -409,26 +382,6 @@ namespace RenderGraph::Engine::ImageSpace
 		return kEffects[a_effect].own || ShaderOf(a_effect);
 	}
 
-	std::int32_t EffectOf(const RE::BSImagespaceShader* a_shader)
-	{
-		auto& state = IS();
-		// A miss rescans, since the manager makes some effects after the first lookups.
-		if (const auto it = state.effectOf.find(a_shader); it != state.effectOf.end()) {
-			if (ShaderOf(static_cast<std::size_t>(it->second)) == a_shader)
-				return it->second;
-			state.effectOf.erase(it);
-		}
-		for (std::size_t i = 0; i < kEffects.size(); ++i)
-			if (!kEffects[i].own && ShaderOf(i) == a_shader) {
-				state.effectOf.emplace(a_shader, static_cast<std::int32_t>(i));
-				// Its pass needs a build with the new effect.
-				if (state.on)
-					RaiseShape("ImageSpace: the engine made an effect");
-				return static_cast<std::int32_t>(i);
-			}
-		return -1;
-	}
-
 	std::int32_t InputOfView(ID3D11ShaderResourceView* a_view)
 	{
 		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
@@ -458,75 +411,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return -1;
 		const auto index = static_cast<std::int32_t>(target->index);
 		return target->mip != 0 && target->mip <= kMaxMip ? WithMip(index, target->mip) : index;
-	}
-
-	RE::BSGraphics::Texture* FlowMap()
-	{
-		auto* texture = FlowMapSlot();
-		return texture ? texture->rendererTexture : nullptr;
-	}
-
-	ID3D11Texture2D* FlowCopyTexture()
-	{
-		const auto* map = FlowMap();
-		return map && map->UAV ? FlowMapTexture() : nullptr;
-	}
-
-	void MakeFlowMap()
-	{
-		if (FlowMapSlot())
-			return;
-		static REL::Relocation<const std::int32_t*> sizeSetting{ REL::RelocationID(501245, 359676) };
-		const auto cells = *sizeSetting;
-		if (cells <= 0 || cells > 64) {
-			RenderGraph::Fatal("ImageSpace", fmt::format("the flow map's size setting is {}", cells));
-		}
-		const auto size = static_cast<std::uint32_t>(cells) << 6;
-		using CreateTexture2D = RE::BSGraphics::Texture*(RE::BSGraphics::Renderer*, std::uint32_t, std::uint32_t, const void*, D3D11_USAGE, DXGI_FORMAT, bool);
-		using CreateUav = void(RE::BSGraphics::Renderer*, RE::BSGraphics::Texture*, DXGI_FORMAT, std::uint32_t);  // the last one is the mip
-		using MakeSourceTexture = RE::NiSourceTexture*(const RE::BSFixedString*);
-		static REL::Relocation<CreateTexture2D*> createTexture{ REL::RelocationID(75511, 77303) };
-		static REL::Relocation<CreateUav*> createUav{ REL::RelocationID(75533, 77330) };
-		static REL::Relocation<MakeSourceTexture*> makeSourceTexture{ REL::RelocationID(69335, 70717) };
-		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-		if (!renderer)
-			RenderGraph::Fatal("ImageSpace", "the engine's renderer is not there at setup, so the flow map cannot be made");
-		const std::vector<std::uint8_t> zeros(static_cast<std::size_t>(size) * size * 4, 0);
-		auto* texture = createTexture(renderer, size, size, zeros.data(), D3D11_USAGE_DEFAULT, DXGI_FORMAT_R8G8B8A8_UNORM, true);
-		if (!texture)
-			RenderGraph::Fatal("ImageSpace", "the flow map could not be made");
-		createUav(renderer, texture, DXGI_FORMAT_R8G8B8A8_UNORM, 0);
-		const RE::BSFixedString name{ "FlowMap" };
-		auto* source = makeSourceTexture(&name);
-		if (!source)
-			RenderGraph::Fatal("ImageSpace", "the flow map's source texture could not be made");
-		source->IncRefCount();
-		source->rendererTexture = texture;
-		FlowMapSlot() = source;
-		// The graph's import names this texture for the whole session, even after Unified Water's takes the slot.
-		source->IncRefCount();
-		IS().setupFlowMap = source;
-		logger::info("[ORG] ImageSpace: made the water's flow map ({0}x{0}) for the flow copies' pass", size);
-	}
-
-	bool IsSetupFlowMap(const RE::NiSourceTexture* a_source)
-	{
-		return a_source && a_source == IS().setupFlowMap;
-	}
-
-	ID3D11Texture2D* FlowMapTexture()
-	{
-		auto* map = FlowMap();
-		return map && map->texture ? static_cast<ID3D11Texture2D*>(REX::W32::AsReal(map->texture)) : nullptr;
-	}
-
-	void PublishFlowMap()
-	{
-		auto* map = FlowMap();
-		const auto import = FlowMapImport();
-		if (!map || !import || !PublishedResources::PublishImport(kFlowMapId, import, Tripwire::Unwrap(map->resourceView)))
-			RenderGraph::Fatal("ImageSpace", "the flow map could not be published");
-		IS().publishedFlowMap = FlowMapTexture();
 	}
 
 	FrameAnchors::Texture ImportOf(std::int32_t a_name)

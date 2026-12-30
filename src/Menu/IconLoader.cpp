@@ -107,19 +107,24 @@ namespace Util
 
 	bool LoadTextureFromFile(ID3D11Device* device, const char* filename, ID3D11ShaderResourceView** out_srv, ImVec2& out_size)
 	{
-		int image_width = 0;
-		int image_height = 0;
-		unsigned char* image_data = stbi_load(filename, &image_width, &image_height, nullptr, 4);
-		if (image_data == nullptr) {
+		int width = 0;
+		int height = 0;
+		unsigned char* data = stbi_load(filename, &width, &height, nullptr, 4);
+		if (data == nullptr) {
 			return false;
 		}
+		std::vector<uint8_t> pixels(data, data + static_cast<size_t>(width) * height * 4);
+		stbi_image_free(data);
+		return LoadTextureFromPixels(device, filename, std::move(pixels), width, height, out_srv, out_size);
+	}
 
+	bool LoadTextureFromPixels(ID3D11Device* device, const char* name, std::vector<uint8_t> pixels, int width, int height, ID3D11ShaderResourceView** out_srv, ImVec2& out_size)
+	{
 		// The whole mip chain is built here, alpha-correct, because ImGui's sampler never leaves level 0 on its own
 		std::vector<std::vector<uint8_t>> levels;
 		std::vector<std::pair<int, int>> dims;
-		levels.emplace_back(image_data, image_data + static_cast<size_t>(image_width) * image_height * 4);
-		dims.emplace_back(image_width, image_height);
-		stbi_image_free(image_data);
+		levels.push_back(std::move(pixels));
+		dims.emplace_back(width, height);
 		while (dims.back().first > 1 || dims.back().second > 1) {
 			int nextW = 0;
 			int nextH = 0;
@@ -135,8 +140,8 @@ namespace Util
 		}
 
 		D3D11_TEXTURE2D_DESC desc = {};
-		desc.Width = image_width;
-		desc.Height = image_height;
+		desc.Width = width;
+		desc.Height = height;
 		desc.MipLevels = static_cast<UINT>(levels.size());
 		desc.ArraySize = 1;
 		desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -150,7 +155,7 @@ namespace Util
 		if (!pTexture) {
 			return false;
 		}
-		Util::SetResourceName(pTexture, "IconLoader::%s", filename);
+		Util::SetResourceName(pTexture, "IconLoader::%s", name);
 
 		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
 		srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -163,7 +168,7 @@ namespace Util
 			pTexture->Release();
 			return false;
 		}
-		Util::SetResourceName(*out_srv, "IconLoader::%s SRV", filename);
+		Util::SetResourceName(*out_srv, "IconLoader::%s SRV", name);
 
 		// One view per level, so a draw can start from the level nearest its size (see IconLoader::ViewForSize)
 		std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> levelViews(levels.size());
@@ -173,7 +178,7 @@ namespace Util
 			levelDesc.Texture2D.MostDetailedMip = static_cast<UINT>(i);
 			device->CreateShaderResourceView(pTexture, &levelDesc, levelViews[i].put());
 		}
-		const auto holder = PrivateData<IconMipViews>::Make(std::move(levelViews), image_width, image_height);
+		const auto holder = PrivateData<IconMipViews>::Make(std::move(levelViews), width, height);
 		auto& mips = holder->value;
 		for (std::uint32_t i = 0; i < mips.views.size(); i++) {
 			const IconLevelTag tag{ &mips, i };
@@ -185,7 +190,7 @@ namespace Util
 
 		pTexture->Release();
 
-		out_size = ImVec2(static_cast<float>(image_width), static_cast<float>(image_height));
+		out_size = ImVec2(static_cast<float>(width), static_cast<float>(height));
 		return true;
 	}
 }

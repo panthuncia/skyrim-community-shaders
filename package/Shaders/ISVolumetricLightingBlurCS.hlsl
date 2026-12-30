@@ -1,4 +1,4 @@
-// Dispatched by Features/VolumetricLighting/VolumetricLightingPasses.
+// Dispatched by Features/VolumetricLighting/VolumetricLightingPasses: across with HORIZONTAL, down without. WINDOW is VolumetricLighting::BlurWindow.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 
@@ -17,13 +17,12 @@ static int2 screenSizeMin1 = VLData.screenSizeMin1;
 
 #include "Common/SharedData.hlsli"
 
-#ifndef TG_DIM
-#	define TG_DIM 256
-#endif
+#define TG_DIM 256
 
-// Set by VolumetricLighting::BlurWindow. A DLL that doesn't set it sizes its dispatch for 12.
-#ifndef WINDOW
-#	define WINDOW 12
+#ifdef HORIZONTAL
+#	define TG_SIZE TG_DIM, 1, 1
+#else
+#	define TG_SIZE 1, TG_DIM, 1
 #endif
 
 // The input carries ISApplyVolumetricLighting's 8x8 Bayer dither. Taps at even offsets all see
@@ -44,11 +43,18 @@ static const float DepthRejectEnd = 0.3;
 groupshared float vl[TG_DIM];
 groupshared float depth[TG_DIM];
 
-[numthreads(TG_DIM, 1, 1)] void main(uint3 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID) {
+[numthreads(TG_SIZE)] void main(uint3 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID) {
+#ifdef HORIZONTAL
 	int idx = groupThreadId.x;
 	int base = idx - WINDOW;
 	int x = groupId.x * (TG_DIM - WINDOW * 2) + base;
 	int y = groupId.y;
+#else
+	int idx = groupThreadId.y;
+	int base = idx - WINDOW;
+	int x = groupId.x;
+	int y = groupId.y * (TG_DIM - WINDOW * 2) + base;
+#endif
 
 	// screenSize bounds the dynamic resolution render area; clamp to it so the halo lanes
 	// replicate the edge instead of reading stale pixels from outside it.

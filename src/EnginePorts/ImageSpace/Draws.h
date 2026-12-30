@@ -29,6 +29,12 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief bTAAWater, which the console can change at any time. */
 	bool TaaWaterNow();
 
+	/** @brief Whether the blurs draw after the tonemap (usesLDR), which only a console command changes. */
+	bool LdrSlotsNow();
+
+	/** @brief How many of kEffects the engine has made. It makes some late, and each one makes a pass possible. */
+	std::uint32_t MadeEffects();
+
 	/** @brief The game's setting. Frames draw SAO once a revision with it is adopted (SaoDraws). */
 	bool SaoWanted();
 
@@ -40,30 +46,8 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief Reports an ImageSpace draw with no CS pass: fatal in development builds, logged once in release. */
 	void NoPassDraw(const RE::BSImagespaceShader* a_shader, bool a_compute, std::string_view a_why);
 
-	std::string_view Ineligible(const void* a_geometry, bool a_geometryEffect);
-
-	/** @brief The batch runs when the outermost scope ends, or with a_keepOpen at the next flush. */
-	void EnterScope(bool a_keepOpen = false);
+	/** @brief The batch runs when the outermost scope ends. */
+	void EnterScope();
 
 	void LeaveScope();
-
-	/** @brief Runs a_call with a_shader's effect as the current one. a_ineligible says why it can have no step. */
-	template <class Call>
-	void WithEffect(const RE::BSImagespaceShader* a_shader, std::string_view a_ineligible, Call&& a_call)
-	{
-		auto& state = IS();
-		const auto index = EffectOf(a_shader);
-		EffectScope scope{ .effect = index >= 0 ? static_cast<std::size_t>(index) : 0 };
-		if (index >= 0 && !kEffects[scope.effect].compute) {
-			scope.covered = true;
-			scope.refusal = a_ineligible;
-		}
-		const auto previous = state.current;
-		state.current = scope;
-		a_call();
-		state.current = previous;
-	}
-
-	/** @brief The current effect's Render as a CS step, its rows from the param. An effect with no step is an error and draws nothing. */
-	void RenderStep(const RE::BSImagespaceShader* a_shader, const void* a_param);
 }

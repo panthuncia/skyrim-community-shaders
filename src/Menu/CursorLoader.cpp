@@ -129,11 +129,12 @@ namespace Util::CursorLoader
 					}
 
 					const auto slot = static_cast<size_t>(cursor);
-					if (!Util::LoadTextureFromFile(globals::d3d::device, path.string().c_str(), read.textures[slot].put(), read.sizes[slot])) {
+					auto image = LoadImage(path, ImVec2(settings.HotspotX, settings.HotspotY));
+					if (image.pixels.empty() || !Util::LoadTextureFromPixels(globals::d3d::device, path.string().c_str(), image.pixels, image.width, image.height, read.textures[slot].put(), read.sizes[slot])) {
 						++read.failedCount;
 						return;
 					}
-					read.images[slot] = LoadImage(path, ImVec2(settings.HotspotX, settings.HotspotY));
+					read.images[slot] = std::move(image);
 					++read.loadedCount;
 				});
 			} catch (const std::exception& e) {
@@ -199,16 +200,6 @@ namespace Util::CursorLoader
 			cursor.Release();
 		}
 		HardwareCursor::SetImages({});
-	}
-
-	void Load(Menu& menu)
-	{
-		auto& theme = menu.GetSettings().Theme;
-		if (!theme.UseCustomCursor || !globals::d3d::device) {
-			return;
-		}
-		MigrateLegacyCursorSettings(theme);
-		InstallCursors(ReadCursorFiles(menu.GetSettings().SelectedThemePreset, theme.Cursor.Types), theme.Cursor.Types);
 	}
 
 	void UpdateReload(Menu& menu, bool& pending)

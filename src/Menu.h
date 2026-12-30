@@ -168,6 +168,8 @@ public:
 
 	/** @brief Draws the in-game performance/debug overlay */
 	void DrawOverlay();
+	/** @brief The start of the ImGui frame, on the render thread. Gives ImGui the input that the poll and the window proc queued. */
+	void ProcessInputEventQueue();
 	/** @brief Draws the detached weather details editor window */
 	void DrawWeatherDetailsWindow();
 
@@ -646,7 +648,6 @@ private:
 	void DispatchShortcuts();
 
 	void addToEventQueue(KeyEvent e);
-	void ProcessInputEventQueue();
 	bool IsCapturingHotkeyInput() const;
 	winrt::com_ptr<IDXGIAdapter3> dxgiAdapter3;
 };

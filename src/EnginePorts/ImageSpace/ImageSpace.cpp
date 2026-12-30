@@ -2,13 +2,13 @@
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
+#include "EnginePorts/ImageSpace/FlowMap.h"
 #include "EnginePorts/ImageSpace/Hooks.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/PostChain.h"
-#include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/TonemapAnchor.h"
@@ -66,8 +66,7 @@ namespace RenderGraph::Engine::ImageSpace
 		logger::info("[ORG] ImageSpace: on; every covered effect; every ImageSpace draw is a CS step's pass");
 		// Unified Water puts its own flow map in the slot at DataLoaded, but it can fail to get one, and publishing ends with the first graph build.
 		// So this map is always made: with the slot empty the engine would make one that no graph knows.
-		MakeFlowMap();
-		PublishFlowMap();
+		SetupFlowMap();
 		RaiseShape("ImageSpace::Setup, the flow map");
 		// So the build is ready for the main menu.
 		DeclareSteps();
@@ -104,7 +103,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void OnFrameBegin()
 	{
-		NativePost::RenderScreenshots();
 		if (!Usable())
 			return;
 		NoteWorldBegin();
@@ -115,8 +113,12 @@ namespace RenderGraph::Engine::ImageSpace
 			RaiseShape("ImageSpace at Begin, until the engine has made its ImageSpace");
 			const auto shape = RaisedShape();
 			state.shapeMade = shape.effects > 0 && shape.states == kShapeBlends.size();
+		} else if (MadeEffects() != RaisedShape().effects) {
+			RaiseShape("ImageSpace at Begin: the engine made an effect");
 		} else if (TaaWaterNow() != RaisedShape().taaWater) {
 			RaiseShape("ImageSpace at Begin: TAA's water form changed");
+		} else if (LdrSlotsNow() != RaisedShape().ldrSlots) {
+			RaiseShape("ImageSpace at Begin: the blurs moved to the other side of the tonemap");
 		} else if (SaoWanted() != RaisedShape().sao) {
 			RaiseShape("ImageSpace at Begin: the SAO was switched");
 		}
@@ -233,12 +235,12 @@ namespace RenderGraph::Engine::ImageSpace
 
 	bool WorldCompositeDraws(const WorldSettings& a_world)
 	{
-		// ISSAOComposite.hlsl's terms, without which it only copies. The snow term is off. SSR is added only where the normals target's z is 0 and
+		// ISSAOComposite.hlsl's terms, without which it only copies. SSR is added only where the normals target's z is 0 and
 		// its w is not, which no pixel has: the deferred composite writes both as 0, and the water's mask, drawn after it, has w 0.
 		if (SaoDraws(a_world))
 			return true;
 		// Atmosphere and Fog's composite after the water takes the fog over (SharedData::PostWaterComposite).
-		return a_world.saoFog && a_world.portalFog && (a_world.sparkleOnly || !globals::features::viewAtmosphere.CompositeEnabled());
+		return a_world.saoFog && a_world.portalFog && !globals::features::viewAtmosphere.CompositeEnabled();
 	}
 
 	bool SceneInMain()
@@ -261,18 +263,10 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		if (!Usable())
 			return false;
-		const auto effect = EffectIndexOf(Effects::ISAlphaBlend);
-		if (effect < 0)
-			return false;
 		auto& state = IS();
 		const auto before = state.taken;
 		EnterScope();
-		StepSource::SetRows(a_rows);
-		{
-			const ArmedStep armed(nullptr);
-			NativeSteps::Get().masks = &a_masks;
-			TakeMenuStep(static_cast<std::size_t>(effect));
-		}
+		StageMenuKey({ WorldScope::MenuCopy, Effects::ISAlphaBlend }, { .rows = a_rows, .sources = &a_masks });
 		LeaveScope();
 		return state.taken != before;
 	}

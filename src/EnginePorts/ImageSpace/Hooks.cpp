@@ -19,6 +19,7 @@
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
@@ -40,8 +41,19 @@ namespace RenderGraph::Engine::ImageSpace
 {
 	namespace
 	{
+		/**
+		* @brief The render targets that Render leaves in the shadow state: the effect's first texture (ImageSpaceEffect +0x48 -> ImageSpaceTexture
+		* +0x8), and nothing else bound. The Scaleform displays and the end-of-frame copies read them later.
+		*/
+		void KeepRenderTargets(const RE::ImageSpaceEffect& a_effect)
+		{
+			const auto* const* textures = *reinterpret_cast<RE::ImageSpaceTexture* const* const*>(reinterpret_cast<const std::byte*>(&a_effect) + 0x48);
+			if (textures && textures[0])
+				NativePost::KeepTargets(static_cast<std::int32_t>(textures[0]->renderTarget));
+		}
+
 		/** @brief False, with an error, off the render owner, before CS's setup or after the graph's end. */
-		bool CanTake(const RE::BSImagespaceShader* a_effect)
+		bool CanTake(std::string_view a_effect)
 		{
 			if (Usable())
 				return true;
@@ -50,25 +62,33 @@ namespace RenderGraph::Engine::ImageSpace
 			                   IS().flushing                  ? "while the steps run" :
 			                                                    "with the render graph off";
 			Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::Count,
-				fmt::format("the engine draws {} {}; nothing is drawn", a_effect ? typeid(*a_effect).name() : "no effect", when));
+				fmt::format("the engine draws {} {}; nothing is drawn", a_effect, when));
 			return false;
 		}
 
-		/** @brief BSImagespaceShader::Render (100950 / 107732). */
+		bool CanTake(const RE::BSImagespaceShader* a_shader)
+		{
+			return CanTake(a_shader && a_shader->name ? a_shader->name : "an unnamed ImageSpace shader");
+		}
+
+		/**
+		* @brief BSImagespaceShader::Render (100950 / 107732). The engine's own call comes from RenderEffect, which CS replaces, and from functions
+		* CS replaces too.
+		*/
 		struct ShaderRender
 		{
-			static void thunk(void* a_effect, void* a_quad, void* a_param)
+			static void thunk(void* a_effect, void*, void*)
 			{
 				// The ImageSpaceEffect base sits at +0x90 of a BSImagespaceShader in SE and AE.
 				const auto* effect = static_cast<const RE::ImageSpaceEffect*>(a_effect);
 				const auto* shader = static_cast<const RE::BSImagespaceShader*>(effect);
 				if (!CanTake(shader))
 					return;
-				const bool covered = EffectOf(shader) >= 0;
-				EnterScope();
-				WithEffect(shader, covered ? Ineligible(a_quad, kEffects[static_cast<std::size_t>(EffectOf(shader))].geometry) : std::string_view{},
-					[&] { RenderStep(shader, a_param); });
-				LeaveScope();
+				KeepRenderTargets(*effect);
+				for (std::size_t i = 0; i < kEffects.size(); ++i)
+					if (kEffects[i].rastersNothing && ShaderOf(i) == shader)
+						return;
+				NoPassDraw(shader, false, "a draw outside every CS step");
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -100,17 +120,45 @@ namespace RenderGraph::Engine::ImageSpace
 
 		std::atomic<bool (*)(const void*)> g_foreignLocalMap{ nullptr };
 
+		/**
+		* @brief A RenderEffect call. The engine's body only puts the call's textures in the effect and calls its Render. Only a plugin's call comes
+		* here with another effect than ISCopy. a_view is the texture form's.
+		*/
+		void TakeEffectCall(std::uint32_t a_index, std::int32_t a_source, std::int32_t a_destination, ID3D11ShaderResourceView* a_view = nullptr)
+		{
+			const auto info = std::ranges::find_if(kEffects, [&](const EffectInfo& a_info) { return !a_info.own && RE::ImageSpaceManager::GetCurrentIndex(a_info.id) == a_index; });
+			const bool known = info != kEffects.end();
+			const auto name = known ? std::string(info->effectName) : fmt::format("ImageSpace effect {}", a_index);
+			if (!CanTake(name))
+				return;
+			NativePost::KeepTargets(a_destination);
+			if (known && info->rastersNothing)
+				return;
+			if (known && info->id == Effects::ISCopy) {
+				EnterScope();
+				StageMenuCopy(a_source, a_destination, a_view);
+				LeaveScope();
+				return;
+			}
+			if (known && info->id == Effects::ISLocalMap && a_source == RE::RENDER_TARGET::kLOCAL_MAP_SWAP && a_destination == RE::RENDER_TARGET::kLOCAL_MAP) {
+				const auto map = Frame::Vars::Adopted(Frame::Vars::EngineTargetShapes()).colours[RE::RENDER_TARGET::kLOCAL_MAP];
+				LocalMapEffect({ .texel = { 1.0f / static_cast<float>((std::max)(map.width, 1u)), 1.0f / static_cast<float>((std::max)(map.height, 1u)) }, .look = MapMenuLook() });
+				return;
+			}
+			Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::Count,
+				fmt::format("RenderEffect of {} from rt{} into rt{} has no CS pass; it draws nothing", name, a_source, a_destination));
+		}
+
 		/** @brief ImageSpaceManager::RenderEffect (99025 / 105676). */
 		struct RenderEffect
 		{
-			static void thunk(void* a_manager, std::uint32_t a_effect, std::uint64_t a_source, std::uint64_t a_destination, std::uint64_t a_param)
+			static void thunk(void*, std::uint32_t a_effect, std::uint64_t a_source, std::uint64_t a_destination, void*)
 			{
 				if (const auto take = g_foreignLocalMap.load(std::memory_order_acquire);
 					take && a_effect == RE::ImageSpaceManager::GetCurrentIndex(Effects::ISLocalMap) && take(_ReturnAddress()))
 					return;
 				Scaleform::NoteOtherUiWork("an ImageSpace effect");
-				const MenuEffectCall call(a_effect, static_cast<std::int32_t>(a_source), static_cast<std::int32_t>(a_destination));
-				func(a_manager, a_effect, a_source, a_destination, a_param);
+				TakeEffectCall(a_effect, static_cast<std::int32_t>(a_source), static_cast<std::int32_t>(a_destination));
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -118,35 +166,13 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief RenderEffect's texture form (99029 / 105680). BookMenu::PreDisplay copies the page texture into each kBOOK_TEXT target with it. */
 		struct RenderTextureEffect
 		{
-			static void thunk(void* a_manager, std::uint32_t a_effect, void* a_texture, std::uint64_t a_destination, std::uint64_t a_param)
+			static void thunk(void*, std::uint32_t a_effect, const RE::NiTexture* a_texture, std::uint64_t a_destination, void*)
 			{
 				Scaleform::NoteOtherUiWork("an ImageSpace texture effect");
-				const MenuEffectCall call(a_effect, kLoadedSource, static_cast<std::int32_t>(a_destination));
-				func(a_manager, a_effect, a_texture, a_destination, a_param);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		/** @brief DrawTriShape (75477 / 77263). An engine draw runs the batch first. */
-		struct DrawTriShape
-		{
-			static void thunk(void* a_renderer, void* a_shape, std::uint32_t a_start, std::uint32_t a_triangles)
-			{
-				if (const auto& state = IS(); state.on && !state.flushing && FrameAnchors::IsRenderOwner())
-					Flush();
-				func(a_renderer, a_shape, a_start, a_triangles);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		/** @brief DispatchCSShader (75532 / 77329). An engine dispatch runs the batch first. */
-		struct DispatchCSShader
-		{
-			static void thunk(void* a_renderer, void* a_shader, std::uint32_t a_x, std::uint32_t a_y, std::uint32_t a_z)
-			{
-				if (const auto& state = IS(); state.on && !state.flushing && FrameAnchors::IsRenderOwner())
-					Flush();
-				func(a_renderer, a_shader, a_x, a_y, a_z);
+				// The renderer's texture (NiSourceTexture +0x48), whose view is at +0x10.
+				const auto* renderer = a_texture ? *reinterpret_cast<const std::byte* const*>(reinterpret_cast<const std::byte*>(a_texture) + 0x48) : nullptr;
+				auto* view = renderer ? Tripwire::Unwrap(*reinterpret_cast<ID3D11ShaderResourceView* const*>(renderer + 0x10)) : nullptr;
+				TakeEffectCall(a_effect, kLoadedSource, static_cast<std::int32_t>(a_destination), view);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -156,7 +182,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			REL::RelocationID id;
 			const char* what;
-			std::uintptr_t (*original)();  // what CS's hook calls on to, null when it doesn't
+			std::uintptr_t (*original)();  // where the engine's code went on before CS's hook, or null when nothing else hooks it
 			std::array<std::uint8_t, 16> code{};
 
 			std::uintptr_t Address() const { return id.address(); }
@@ -299,9 +325,8 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		/**
-		* @brief Puts CS's hook back where an engine call has to reach it: over other hooks on the entries, and in the copy effect's Render, which
-		* the engine's menu copies use. The engine's own bodies draw through D3D11, which has no device here, so a hook that calls them draws
-		* nothing.
+		* @brief Puts CS's hook back over other hooks on the entries, where an engine call has to reach it. The engine's own bodies draw through
+		* D3D11, which has no device here, so a hook that calls them draws nothing.
 		*/
 		void RestoreHooks()
 		{
@@ -314,17 +339,8 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 				// The detour's trampoline lies in no module. It starts with a jump only when another hook was there first.
 				if (const auto original = entry.original ? entry.original() : 0; original && CodeCheck::FollowJumps(original) != original && IsOtherPlugins(original))
-					logger::warn("[ORG] image effects: {} had hooked {} before Community Shaders, whose hook calls on through it; what that hook leaves out is missing",
+					logger::warn("[ORG] image effects: {} had hooked {} before Community Shaders, which draws its own version, so that hook does not run",
 						CodeCheck::ModuleName(original), entry.what);
-			}
-			const RE::ImageSpaceEffect* effect = ManagerShader(Effects::ISCopy);
-			if (!effect)
-				return;
-			const auto slot = *reinterpret_cast<const std::uintptr_t*>(effect) + sizeof(std::uintptr_t);
-			if (const auto found = *reinterpret_cast<const std::uintptr_t*>(slot); IsOtherPlugins(found)) {
-				logger::warn("[ORG] image effects: {} replaced the copy effect's Render; the game's is put back, so that hook no longer runs", CodeCheck::ModuleName(found));
-				const auto render = REL::RelocationID(100950, 107732).address();
-				REL::safe_write(slot, &render, sizeof(render));
 			}
 		}
 	}
@@ -352,18 +368,15 @@ namespace RenderGraph::Engine::ImageSpace
 		stl::detour_thunk<ShaderRender>(REL::RelocationID(100950, 107732));
 		stl::detour_thunk<ExplicitRender>(REL::RelocationID(100951, 107733));
 		stl::detour_thunk<DispatchComputeShader>(REL::RelocationID(100952, 107734));
-		stl::detour_thunk<DrawTriShape>(REL::RelocationID(75477, 77263));
-		stl::detour_thunk<DispatchCSShader>(REL::RelocationID(75532, 77329));
 		stl::detour_thunk<RenderEffect>(REL::RelocationID(99025, 105676));
 		stl::detour_thunk<RenderTextureEffect>(REL::RelocationID(99029, 105680));
-		if (!ShaderRender::func.address() || !ExplicitRender::func.address() || !DispatchComputeShader::func.address() || !DrawTriShape::func.address() ||
-			!DispatchCSShader::func.address() || !RenderEffect::func.address() || !RenderTextureEffect::func.address())
+		if (!ShaderRender::func.address() || !ExplicitRender::func.address() || !DispatchComputeShader::func.address() || !RenderEffect::func.address() || !RenderTextureEffect::func.address())
 			RenderGraph::Fatal("ImageSpace", "a hook could not be installed");
 		SaveHookedEntries();
 		MainTick::Add("the ImageSpace shader check", &ReplacedShadersTick);
 		logger::info(
-			"[ORG] ImageSpace: hooks installed (BSImagespaceShader::Render and its explicit-target form, DispatchComputeShader, DrawTriShape, "
-			"DispatchCSShader, RenderEffect and its texture form)");
+			"[ORG] ImageSpace: hooks installed (BSImagespaceShader::Render and its explicit-target form, DispatchComputeShader, "
+			"RenderEffect and its texture form)");
 	}
 
 	Compat::LocalMapLook ReadLocalMapLook()

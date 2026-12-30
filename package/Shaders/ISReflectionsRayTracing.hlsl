@@ -75,11 +75,6 @@ bool IsSkippedSample(float depth, float2 sampleUV)
 #	endif
 }
 
-float2 ConvertRaySamplePrevious(float2 raySample)
-{
-	return FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(raySample);
-}
-
 float4 GetReflectionColor(
 	float3 projReflectionDirection,
 	float3 projPosition,
@@ -170,7 +165,7 @@ float4 GetReflectionColor(
 
 				// Check that the reprojected data is within the frame
 				if (!FrameBuffer::IsOutsideFrame(reprojectedRaySample.xy))
-					alpha = float4(AlphaTex.SampleLevel(AlphaSampler, ConvertRaySamplePrevious(reprojectedRaySample.xy), 0).xyz, 1.0);
+					alpha = float4(AlphaTex.SampleLevel(AlphaSampler, ConvertRaySample(reprojectedRaySample.xy), 0).xyz, 1.0);
 
 				float3 reflectionColor = color + SSRParams.z * PreExposure::History(alpha.xyz) * alpha.w;
 				return float4(reflectionColor, fadeFactor);
@@ -217,11 +212,6 @@ PS_OUTPUT main(PS_INPUT input)
 	float3 viewDirection = normalize(viewPosition);
 
 	float3 reflectionDirection = reflect(viewDirection, viewNormal);
-	float viewAttenuation = saturate(dot(viewDirection, reflectionDirection));
-	[branch] if (viewAttenuation < 0)
-	{
-		return psout;
-	}
 
 	float4 clipReflectionDirection = mul(FrameBuffer::CameraProj, float4(reflectionDirection, 0.0));
 	float3 ndcPosition = float3(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), depth);

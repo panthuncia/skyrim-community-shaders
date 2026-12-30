@@ -27,7 +27,6 @@ struct PS_OUTPUT
 
 #if defined(PSHADER)
 static float4 Flags = OrgEngineRow(PerGeometryAt, 0);
-static float4 TimingData = OrgEngineRow(PerGeometryAt, 1);
 static float4 Param = OrgEngineRow(PerGeometryAt, 2);      ///< .x=bloom intensity, .y=tonemap white point, .z=use HejlBurgessDawson
 static float4 Cinematic = OrgEngineRow(PerGeometryAt, 3);  ///< .x=saturation, .z=contrast, .w=intensity
 static float4 Tint = OrgEngineRow(PerGeometryAt, 4);       ///< .xyz=tint color, .w=tint amount
@@ -111,7 +110,7 @@ PS_OUTPUT main(PS_INPUT input)
 
 #		if defined(RGB2LUM)
 		imageColor = Color::RGBToLuminance(imageColor);
-#		elif (defined(LUM) || defined(LUMCLAMP)) && !defined(DOWNADAPT)
+#		elif defined(LUM) && !defined(DOWNADAPT)
 		imageColor = imageColor.x;
 #		endif
 		downsampledColor += imageColor * blurOffset.z;

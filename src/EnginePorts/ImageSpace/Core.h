@@ -26,7 +26,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -104,14 +103,14 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		Effects::ImageSpaceEffectEnum id;  // index in ImageSpaceManager::effects
 		std::string_view effectName;
-		const char* source;         // under Data/Shaders
+		const char* source = "";    // under Data/Shaders. Empty with rastersNothing.
 		std::uint32_t slots;        // SRV count in the source's ORG resource list
 		std::uint32_t reads;        // bit per texture slot the shader reads with these defines
 		std::uint32_t samplers;     // read slots below this count have a sampler
 		std::uint32_t cubes = 0;    // bit per slot CS binds the reflection cubemap to itself
 		bool compute = false;       // UAVs from u0, constants at CS b0
 		std::uint32_t targets = 1;  // render targets, or a dispatch's UAVs
-		// SAO composite only: adds s9 and the feature resources that CS's headers read.
+		// SAO composite only: adds IBL's outputs.
 		bool features = false;
 		// Draws its own geometry, which the vertex stage pulls by device address from the latch.
 		bool geometry = false;
@@ -131,8 +130,6 @@ namespace RenderGraph::Engine::ImageSpace
 		{ .id = Effects::ISHDRDownSample4, .effectName = "ISHDRDownSample4", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
 		{ .id = Effects::ISHDRDownSample16Lum, .effectName = "ISHDRDownSample16Lum", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
 		{ .id = Effects::ISHDRDownSample4RGB2Lum, .effectName = "ISHDRDownSample4RGB2Lum", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
-		{ .id = Effects::ISHDRDownSample4LumClamp, .effectName = "ISHDRDownSample4LumClamp", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
-		{ .id = Effects::ISHDRDownSample16LumClamp, .effectName = "ISHDRDownSample16LumClamp", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
 		{ .id = Effects::ISHDRDownSample4LightAdapt, .effectName = "ISHDRDownSample4LightAdapt", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b011, .samplers = 3 },
 		{ .id = Effects::ISHDRDownSample16LightAdapt, .effectName = "ISHDRDownSample16LightAdapt", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b011, .samplers = 3 },
 		{ .id = Effects::ISBrightPassBlur3, .effectName = "ISBrightPassBlur3", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b11, .samplers = 2 },
@@ -161,9 +158,6 @@ namespace RenderGraph::Engine::ImageSpace
 		{ .id = Effects::ISHDRTonemapBlendCinematic, .effectName = "ISHDRTonemapBlendCinematic", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b111, .samplers = 3 },
 		{ .id = Effects::ISHDRTonemapBlendCinematicFade, .effectName = "ISHDRTonemapBlendCinematicFade", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b111, .samplers = 3 },
 		{ .id = Effects::ISCopy, .effectName = "ISCopy", .source = "ISCopy.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
-		{ .id = Effects::ISCopyDynamicFetchDisabled, .effectName = "ISCopyDynamicFetchDisabled", .source = "ISCopy.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
-		{ .id = Effects::ISCopyCustomViewport, .effectName = "ISCopyCustomViewport", .source = "ISCopy.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
-		{ .id = Effects::ISCopyGrayScale, .effectName = "ISCopyGrayScale", .source = "ISCopy.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		// t0 image, t1 its blurred copy.
 		{ .id = Effects::ISDoubleVision, .effectName = "ISDoubleVision", .source = "ISDoubleVision.hlsl", .slots = 2, .reads = 0b11, .samplers = 2 },
 		// Water displacement simulation. The ripple makers draw one quad per ripple.
@@ -171,7 +165,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{ .id = Effects::ISWaterDisplacementTexOffset, .effectName = "ISWaterDisplacementTexOffset", .source = "ISWaterDisplacement.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		{ .id = Effects::ISWaterWadingHeightmap, .effectName = "ISWaterWadingHeightmap", .source = "ISWaterDisplacement.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		{ .id = Effects::ISWaterDisplacementWadingRipple, .effectName = "ISWaterDisplacementWadingRipple", .source = "ISWaterDisplacement.hlsl", .slots = 0, .reads = 0, .samplers = 0, .geometry = true },
-		{ .id = Effects::ISCompositeVolumetricLighting, .effectName = "ISCompositeVolumetricLighting", .source = "ISCompositeLensFlareVolumetricLighting.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
+		{ .id = Effects::ISCompositeVolumetricLighting, .effectName = "ISCompositeVolumetricLighting", .source = "ISCompositeLensFlareVolumetricLighting.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		// Lens flares (SE 100274, in RenderWorldPostProcess). The visibility pass reads depth and writes a texel per light into
 		// kLENSFLAREVIS. Each sprite draws the engine's sprite quad: t0 is its loaded texture, read by heap index, t1 the visibility.
 		{ .id = Effects::ISLensFlareVisibility, .effectName = "ISLensFlareVisibility", .source = "LensFlare.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
@@ -184,13 +178,12 @@ namespace RenderGraph::Engine::ImageSpace
 		{ .id = Effects::ISSAORawAONoTemporal, .effectName = "ISSAORawAONoTemporal", .source = "ISSAORawAO.hlsl", .slots = 4, .reads = 0b0011, .samplers = 4 },
 		{ .id = Effects::ISSAOBlurH, .effectName = "ISSAOBlurH", .source = "ISSAOBlur.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		{ .id = Effects::ISSAOBlurV, .effectName = "ISSAOBlurV", .source = "ISSAOBlur.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
-		// t0 source, t1 kSAO, t2 depth, t3 SSR mask, t6 reflections. t4 and t5 are not read.
-		// CS's IBL and fog headers also read their features' outputs.
-		{ .id = Effects::ISSAOCompositeSAO, .effectName = "ISSAOCompositeSAO", .source = "ISSAOComposite.hlsl", .slots = 7, .reads = 0b1001111, .samplers = 7, .features = true },
-		{ .id = Effects::ISSAOCompositeFog, .effectName = "ISSAOCompositeFog", .source = "ISSAOComposite.hlsl", .slots = 7, .reads = 0b1001101, .samplers = 7, .features = true },
-		{ .id = Effects::ISSAOCompositeSAOFog, .effectName = "ISSAOCompositeSAOFog", .source = "ISSAOComposite.hlsl", .slots = 7, .reads = 0b1001111, .samplers = 7, .features = true },
+		// t0 source, t1 kSAO, t2 depth, t3 SSR mask, t4 reflections. CS's IBL header also reads IBL's outputs.
+		{ .id = Effects::ISSAOCompositeSAO, .effectName = "ISSAOCompositeSAO", .source = "ISSAOComposite.hlsl", .slots = 5, .reads = 0b11111, .samplers = 5, .features = true },
+		{ .id = Effects::ISSAOCompositeFog, .effectName = "ISSAOCompositeFog", .source = "ISSAOComposite.hlsl", .slots = 5, .reads = 0b11101, .samplers = 5, .features = true },
+		{ .id = Effects::ISSAOCompositeSAOFog, .effectName = "ISSAOCompositeSAOFog", .source = "ISSAOComposite.hlsl", .slots = 5, .reads = 0b11111, .samplers = 5, .features = true },
 		// SSR: mask downsample, ray march (t4 is the cubemap CS binds), then the compute blur.
-		{ .id = Effects::ISDownsampleIgnoreBrightest, .effectName = "ISDownsampleIgnoreBrightest", .source = "ISDownsample.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
+		{ .id = Effects::ISDownsampleIgnoreBrightest, .effectName = "ISDownsampleIgnoreBrightest", .source = "ISDownsample.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		{ .id = Effects::ISReflectionsRayTracing, .effectName = "ISReflectionsRayTracing", .source = "ISReflectionsRayTracing.hlsl", .slots = 5, .reads = 0b11111, .samplers = 4, .cubes = 0b10000 },
 		{ .id = Effects::ISReflectionBlurHCS, .effectName = "ISReflectionBlurHCS", .source = "ISBlurCS.hlsl", .slots = 2, .reads = 0b01, .samplers = 2, .compute = true },
 		{ .id = Effects::ISReflectionBlurVCS, .effectName = "ISReflectionBlurVCS", .source = "ISBlurCS.hlsl", .slots = 2, .reads = 0b01, .samplers = 2, .compute = true },
@@ -226,9 +219,9 @@ namespace RenderGraph::Engine::ImageSpace
 		{ .id = Effects::ISLocalMap, .effectName = "ISLocalMap", .source = "ISLocalMap.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		// Sixteen loaded tint masks, read by heap index from the latch.
 		{ .id = Effects::ISAlphaBlend, .effectName = "ISAlphaBlend", .source = "ISAlphaBlend.hlsl", .slots = 16, .reads = 0xFFFF, .samplers = 16, .latched = 0xFFFF },
-		{ .id = Effects::ISMap, .effectName = "ISMap", .source = "ISMap.hlsl", .slots = 0, .reads = 0, .samplers = 0, .rastersNothing = true },
-		{ .id = Effects::ISNoiseScrollAndBlend, .effectName = "ISNoiseScrollAndBlend", .source = "ISNoise.hlsl", .slots = 0, .reads = 0, .samplers = 0, .rastersNothing = true },
-		{ .id = Effects::ISNoiseNormalmap, .effectName = "ISNoiseNormalmap", .source = "ISNoise.hlsl", .slots = 0, .reads = 0, .samplers = 0, .rastersNothing = true },
+		{ .id = Effects::ISMap, .effectName = "ISMap", .slots = 0, .reads = 0, .samplers = 0, .rastersNothing = true },
+		{ .id = Effects::ISNoiseScrollAndBlend, .effectName = "ISNoiseScrollAndBlend", .slots = 0, .reads = 0, .samplers = 0, .rastersNothing = true },
+		{ .id = Effects::ISNoiseNormalmap, .effectName = "ISNoiseNormalmap", .slots = 0, .reads = 0, .samplers = 0, .rastersNothing = true },
 	});
 
 	/** @brief For a dispatch. */
@@ -327,13 +320,6 @@ namespace RenderGraph::Engine::ImageSpace
 		Frame::OneShot* shot = nullptr;
 	};
 
-	struct EffectScope
-	{
-		std::size_t effect = 0;
-		bool covered = false;
-		std::string_view refusal{};  // a literal: why a covered effect's call cannot be a step
-	};
-
 	/** @brief One client of a CS stage. Its passes' specs are in each build's step table. */
 	struct PostClient
 	{
@@ -347,17 +333,12 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		bool on = false;  // set by Setup, whose failures are fatal
 		bool flushing = false;
-		std::unordered_map<const void*, std::int32_t> effectOf;
 		// Sources that latched draws read by heap index, held until the run's lease index runs again.
 		RunSlots<std::vector<std::shared_ptr<const void>>> heldSources;
 		// Kept for a build that finds the engine's table entry empty.
 		std::map<std::uint32_t, D3D11_BLEND_DESC> blendDescs;
-		const ID3D11Texture2D* publishedFlowMap = nullptr;
-		const RE::NiSourceTexture* setupFlowMap = nullptr;  // MakeFlowMap's, with a reference of its own
-		bool keepOpen = false;                              // the outermost scope leaves its batch for the next flush
 		std::uint32_t frame = UINT32_MAX;
 		std::uint32_t scopeDepth = 0;
-		std::optional<EffectScope> current;
 		// The engine has made its manager, effects and blend states. Until then each Begin raises the shape.
 		bool shapeMade = false;
 		std::array<PostClient, 11> post{};
@@ -376,30 +357,11 @@ namespace RenderGraph::Engine::ImageSpace
 
 	bool EffectReady(std::size_t a_effect);
 
-	/** @brief Render owner. The kEffects index of an engine shader object, or -1. */
-	std::int32_t EffectOf(const RE::BSImagespaceShader* a_shader);
-
 	/** @brief The name of the engine target or default texture an SRV reads, or -1. */
 	std::int32_t InputOfView(ID3D11ShaderResourceView* a_view);
 
 	/** @brief As InputOfView, for the log. */
 	std::int32_t TargetOfUav(const ID3D11UnorderedAccessView* a_view);
-
-	RE::BSGraphics::Texture* FlowMap();
-
-	/** @brief Null for Unified Water's map, which has no UAV and gets no copies. */
-	ID3D11Texture2D* FlowCopyTexture();
-
-	/**
-	* @brief Main thread, at Setup. Makes the water flow map as the engine does at the first cell with flowing water (SE 31234), so the flow copies'
-	* pass can name it. The engine makes one only while the slot is empty.
-	*/
-	void MakeFlowMap();
-
-	ID3D11Texture2D* FlowMapTexture();
-
-	/** @brief Main thread. The water draws read the map by this id. */
-	void PublishFlowMap();
 
 	/** @brief The import of a target name. Any mip gives the whole texture. */
 	FrameAnchors::Texture ImportOf(std::int32_t a_name);

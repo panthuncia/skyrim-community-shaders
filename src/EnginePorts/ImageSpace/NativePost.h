@@ -20,7 +20,6 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -63,7 +62,6 @@ namespace RenderGraph::Engine::ImageSpace
 			const float* menuTimer = At<float>(513482, 391327);           // fConstHDRAdaptTimerForMenu
 			const float* bloomBoost = At<float>(513474, 391315);          // fGlobalBloomThresholdBoost
 			const float* bloomBoostMap = At<float>(513476, 391318);
-			const bool* stopAt2 = At<bool>(513488, 391336);  // the luminance chain stops at 2x2
 			const bool* worldMap = At<bool>(528107, 415052);
 			const bool* adaptOff = At<bool>(528106, 415051);  // no adaptation, and the chain goes to 1x1
 			bool* adaptReset = At<bool>(528108, 415053);      // Sky::Update sets it, the HDR effect clears it
@@ -152,8 +150,6 @@ namespace RenderGraph::Engine::ImageSpace
 			// StepBlurCamera's last camera.
 			std::array<float, 3> blurRotation{}, blurPosition{};
 			bool blurMoved = false;
-			// The flag get hit last gave the blur it shares with the full-screen blur. Until then the engine's holds.
-			std::optional<bool> hitBlurDynamic;
 		};
 		/** @brief The save screenshot's copy, numbered as the snapshot's count. Render owner, but the capture reads Completed on the game thread. */
 		Frame::OneShot& SaveShot();
@@ -196,7 +192,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		std::size_t EffectIndex(Effects::ImageSpaceEffectEnum a_effect);
 
-		NativeStep Step(WorldScope a_scope, Effects::ImageSpaceEffectEnum a_effect, std::uint16_t a_variant, std::uint8_t a_group);
+		NativeStep Step(WorldScope a_scope, Effects::ImageSpaceEffectEnum a_effect, const StepVariant& a_variant, std::uint8_t a_group);
 
 		/**
 		* @brief The size of input a_slot, or the output, in the build the frame runs. Take the sizes in a step's constants only from here: the world
@@ -243,12 +239,9 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/**
 		* @brief Game thread, in a snapshot's capture. Takes PrintScreen's request (MenuControls' screenshot handler +0x10) before Main::DrawFrame
-		* does, the files asked for since the last capture, and the save screenshot handshake.
+		* does, and does the save screenshot handshake.
 		*/
 		void CaptureScreenshots(Block& a_block);
-
-		/** @brief Render owner, at each Begin. The snapshot's new files go to the Screenshot feature. */
-		void RenderScreenshots();
 
 		/** @brief The engine globals the reflections, RenderSSAO and the water blend read. */
 		struct WorldGlobals
@@ -270,23 +263,13 @@ namespace RenderGraph::Engine::ImageSpace
 			const bool* saoContrastOn = At<bool>(528124, 415069);
 			const bool* saoFog = At<bool>(528125, 415070);  // ToggleFog; the composite fogs with the portal graph's fog
 			const bool* saoTemporal = At<bool>(513569, 391450);
-			// The snow sparkles, and two reflection settings of the composite's last row.
-			const bool* sparkleToggle = At<bool>(513589, 391479);
-			const bool* sparkleOnly = At<bool>(513591, 391482);
-			std::array<const float*, 6> sparkle{ At<float>(513593, 391485), At<float>(513595, 391488), At<float>(513597, 391491), At<float>(513599, 391494),
-				At<float>(513601, 391497), At<float>(513603, 391500) };
-			const bool* sparkleNoAo = At<bool>(513605, 391503);
-			const float* sparkleMaxDistance = At<float>(513607, 391506);
-			const bool* sparkleNoise = At<bool>(513609, 391509);  // bUsePrecomputedNoise
-			const float* sparkleShadow = At<float>(513611, 391512);
-			const std::int32_t* sparkleColourMode = At<std::int32_t>(513613, 391515);
-			std::array<const float*, 3> sparkleColour{ At<float>(513615, 391518), At<float>(513617, 391521), At<float>(513619, 391524) };
+			// Two reflection settings of the composite's last row.
 			const float* ssrCompositeA = At<float>(513552, 391424);
 			const float* ssrCompositeB = At<float>(513566, 391445);
 			const std::int32_t* portalIndex = At<std::int32_t>(513241, 390982);
 			// The portal graph's fog property, or null.
 			std::uintptr_t (*portalFog)(std::int32_t) = reinterpret_cast<std::uintptr_t (*)(std::int32_t)>(REL::RelocationID(98984, 105637).address());
-			// BSShaderManager::State. Its first word is shadowSceneNode[0], whose sunShadowDirLight (+0x210) and sunLight (+0x200) the rows read.
+			// BSShaderManager::State. Its first word is shadowSceneNode[0], whose sunLight (+0x200) the lens flares read.
 			const std::uintptr_t* shaderState = At<std::uintptr_t>(513211, 390951);
 		};
 

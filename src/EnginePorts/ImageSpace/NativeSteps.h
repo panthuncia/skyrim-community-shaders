@@ -12,43 +12,19 @@
 
 namespace RenderGraph::Engine::ImageSpace
 {
-	/** @brief A step's rows and sources. The engine's Render does not run. */
+	/** @brief Builds a step's rows and quad. The engine's Render does not run. */
 	namespace NativeSteps
 	{
-		/** @brief What a step reads of PerFrame (FrameBuffer, c0-c44). */
-		inline constexpr std::uint32_t kFrameBytes = static_cast<std::uint32_t>(sizeof(globals::FrameBuffer));
-
 		using Rows = StepRows;
 
-		struct State
+		/** @brief A draw of one of the engine's quads. */
+		struct Sprite
 		{
-			ID3D11ShaderResourceView* flowSource = nullptr;                           // a flow copy's source
-			const std::array<ID3D11ShaderResourceView*, kMaxSlots>* masks = nullptr;  // a face tint bake's mask views (StageFaceTint)
-			Rows rows;
-			const RE::BSImagespaceShader* shader = nullptr;  // the step's shader, while armed
-			struct Sprite
-			{
-				Rows vertex;
-				const void* shape = nullptr;  // BSGraphics::TriShape
-				std::uint32_t triangles = 0;
-				ID3D11ShaderResourceView* view = nullptr;  // a loaded texture, unwrapped
-			} sprite;
-			// The rows where the ripples' draw already uploaded them. Empty to upload rows.
-			Constants::Location rowsAt;
-			// Uploaded last, reused while they do not change.
-			std::array<std::byte, kFrameBytes> frame{};
-			Constants::Location frameAt;
-			std::uint64_t frameAtFrame = ~0ull;
+			Rows vertex;
+			const void* shape = nullptr;  // BSGraphics::TriShape
+			std::uint32_t triangles = 0;
+			ID3D11ShaderResourceView* view = nullptr;  // a loaded texture, unwrapped
 		};
-
-		State& Get();
-
-		/**
-		* @brief An input from the effect's texture list, as the generic SetupGeometry binds it (texture a_slot + 1, AE 107486): an engine target in
-		* a_target, else a loaded texture (unwrapped) in a_view. False for a depth texture, which the list names by its own index. A loaded texture
-		* is checked first: RenderEffect's texture form (99029 / 105680) leaves that index at 0.
-		*/
-		bool SlotTexture(const RE::BSImagespaceShader& a_shader, std::uint32_t a_slot, std::int32_t& a_target, ID3D11ShaderResourceView*& a_view);
 
 		/** @brief Its table places the param's rows. */
 		const RE::BSGraphics::PixelShader* PixelShaderOf(const RE::BSImagespaceShader& a_shader);
@@ -68,12 +44,23 @@ namespace RenderGraph::Engine::ImageSpace
 		* a_view is slot 0's raw view.
 		*/
 		const char* BuildSpriteFrom(const RE::BSImagespaceShader& a_shader, const std::pair<float, float>& a_output, const float* a_constants, std::uint32_t a_rows,
-			const void* a_geometry, ID3D11ShaderResourceView* a_view, State::Sprite& a_out);
+			const void* a_geometry, ID3D11ShaderResourceView* a_view, Sprite& a_out);
 
 		/** @brief The TriShape's renderer data and its whole index range. */
-		const char* BuildShape(const void* a_geometry, State::Sprite& a_out);
+		const char* BuildShape(const void* a_geometry, Sprite& a_out);
 
 		/** @brief CS's FrameBuffer, uploaded again only when it changed. */
 		Constants::Location FrameLocation();
 	}
+
+	/** @brief What a step's caller hands over with it. */
+	struct StepInput
+	{
+		StepRows rows;
+		Constants::Location rowsAt;                                                 // rows that are uploaded already, used instead of rows
+		NativeSteps::Sprite sprite;                                                 // for a step that draws a quad of the engine's
+		std::array<std::uint32_t, 3> groups{};                                      // a compute step's
+		const std::array<ID3D11ShaderResourceView*, kMaxSlots>* sources = nullptr;  // by slot, for a step that reads loaded textures
+		ID3D11ShaderResourceView* flowSource = nullptr;                             // a flow copy's source
+	};
 }

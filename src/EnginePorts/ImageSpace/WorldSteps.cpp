@@ -64,7 +64,7 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		/**
-		* @brief Whether a scope step is on in a frame whose description read a_fields at Begin. For a build key, every variant picked late is on.
+		* @brief Whether a scope step is on in a frame whose description read a_fields at Begin. For a build key, every step whose choice is made late is on.
 		*/
 		bool WorldStepOn(const StepKey& a_key, const PostChain::WorldFields& a_fields, std::uint16_t a_parity, bool a_buildKey)
 		{
@@ -76,9 +76,9 @@ namespace RenderGraph::Engine::ImageSpace
 				case Effects::ISDownsampleIgnoreBrightest:
 					return a_fields.ssrDownsample == 1;
 				case Effects::ISReflectionsRayTracing:
-					// The mask variant reads the downsampled mask, the parity variants the normals of that parity. Divider 4 is a parity variant: the
+					// The masked step reads the downsampled mask, the others the normals of their parity. Divider 4 takes one of the others: the
 					// engine's compute downsample there writes a mask its ray march does not read (AE 107146), so CS leaves it out.
-					return (a_key.variant == Variant::kRayMarchMask) == (a_fields.ssrDownsample == 1);
+					return a_key.variant.masked == (a_fields.ssrDownsample == 1);
 				case Effects::ISReflectionBlurHCS:
 				case Effects::ISReflectionBlurVCS:
 					return a_fields.ssrBlur;
@@ -94,17 +94,17 @@ namespace RenderGraph::Engine::ImageSpace
 				if ((a_key.effect == Effects::ISSAORawAO && !a_fields.saoTemporal) || (a_key.effect == Effects::ISSAORawAONoTemporal && a_fields.saoTemporal))
 					return false;
 				if (a_key.effect == Effects::ISSAORawAO || a_key.effect == Effects::ISSAORawAONoTemporal || a_key.effect == Effects::ISSAOBlurH)
-					return a_buildKey || Variant::SaoHistory(a_key.variant) == a_parity;
+					return a_buildKey || a_key.variant.parity == a_parity;
 				return true;
 			case WorldScope::Snow:
 				return a_buildKey || a_fields.saoComposite;
 			case WorldScope::SsaoComposite:
 				{
 					// A build keeps the form with fog for the first frame that needs it.
-					const auto form = Variant::SaoCompositeForm(a_key.variant);
-					const std::uint16_t fogged = a_fields.saoForm < 2 ? 1 : 2;
+					const auto form = a_key.variant.form;
+					const std::uint32_t fogged = a_fields.saoForm < 2 ? 1 : 2;
 					const bool drawn = a_fields.saoComposite && form == a_fields.saoForm;
-					return (drawn || (a_buildKey && form == fogged)) && Variant::SaoCompositeBlurred(a_key.variant) == a_fields.ssrBlur;
+					return (drawn || (a_buildKey && form == fogged)) && a_key.variant.blurred == a_fields.ssrBlur;
 				}
 			default:
 				return true;
@@ -137,9 +137,9 @@ namespace RenderGraph::Engine::ImageSpace
 				for (std::uint16_t p = 0; p < 2; ++p) {
 					StepDesc d{ .name = fmt::format("ssr.downsample.n{}", p), .output = Owned(world.ssrMask), .area = StepArea::Render };
 					d.Read(0, Normals(p), { 4, 1 });
-					Add(WorldScope::Reflections, E::ISDownsampleIgnoreBrightest, Variant::Parity(p), std::move(d));
+					Add(WorldScope::Reflections, E::ISDownsampleIgnoreBrightest, { .normals = p }, std::move(d));
 				}
-				for (std::uint16_t v = 0; v < 3; ++v) {
+				for (std::uint32_t v = 0; v < 3; ++v) {
 					StepDesc d{ .name = v == 2 ? std::string("ssr.raymarch.mask") : fmt::format("ssr.raymarch.n{}", v), .output = Engine(T::kSSR_RAW), .area = StepArea::Render };
 					d.inputs[0] = v == 2 ? Owned(world.ssrMask) : Normals(v);
 					d.inputs[1] = Engine(T::kMAIN);
@@ -149,14 +149,14 @@ namespace RenderGraph::Engine::ImageSpace
 					d.inputs[4] = reflections;
 					d.samplers[1] = { 0, 1 };
 					d.permutation = key.ssr ? kSsrPermutation : 0u;
-					Add(WorldScope::Reflections, E::ISReflectionsRayTracing, v == 2 ? Variant::kRayMarchMask : Variant::Parity(v), std::move(d));
+					Add(WorldScope::Reflections, E::ISReflectionsRayTracing, { .normals = v == 2 ? 0u : v, .masked = v == 2 }, std::move(d));
 				}
 				StepDesc h{ .name = "ssr.blur.h", .output = Engine(T::kSSR_BLURRED0) };
 				h.inputs[0] = Engine(T::kSSR_RAW);
-				Add(WorldScope::Reflections, E::ISReflectionBlurHCS, 0, std::move(h));
+				Add(WorldScope::Reflections, E::ISReflectionBlurHCS, {}, std::move(h));
 				StepDesc v{ .name = "ssr.blur.v", .output = Engine(T::kSSR) };
 				v.inputs[0] = Engine(T::kSSR_BLURRED0);
-				Add(WorldScope::Reflections, E::ISReflectionBlurVCS, 0, std::move(v));
+				Add(WorldScope::Reflections, E::ISReflectionBlurVCS, {}, std::move(v));
 			}
 
 			void AddSao()
@@ -165,20 +165,20 @@ namespace RenderGraph::Engine::ImageSpace
 				// linear after, as in RenderSSAO.
 				StepDesc camera{ .name = "sao.cameraz", .output = Engine(T::kSAO_CAMERAZ, 0), .area = StepArea::Render };
 				camera.inputs[0] = depthCopy;
-				Add(WorldScope::Ssao, E::ISSAOCameraZ, 0, std::move(camera));
+				Add(WorldScope::Ssao, E::ISSAOCameraZ, {}, std::move(camera));
 				for (std::uint32_t level = 1; level < Targets::kNativeCameraZLevels; ++level)
 					for (const bool contrast : { false, true }) {
 						if (contrast && level != build.contrastLevel)
 							continue;
 						StepDesc d{ .name = fmt::format("sao.minify{}{}", contrast ? ".contrast" : "", level), .output = Engine(T::kSAO_CAMERAZ, level) };
 						d.Read(0, Engine(T::kSAO_CAMERAZ, level - 1), { 0, static_cast<std::uint8_t>(level > 4 ? 1 : 0) });
-						Add(WorldScope::Ssao, contrast ? E::ISMinifyContrast : E::ISMinify, static_cast<std::uint16_t>(level), std::move(d));
+						Add(WorldScope::Ssao, contrast ? E::ISMinifyContrast : E::ISMinify, { .index = level }, std::move(d));
 					}
 				// The depth of field's focus distance (WorldSteps::focus), with or without SAO.
 				if (key.focus) {
 					StepDesc d{ .name = "sao.focus", .output = Owned(world.focus) };
 					d.inputs[0] = depthCopy;
-					Add(WorldScope::Ssao, kFocusDepthEffect, 0, std::move(d));
+					Add(WorldScope::Ssao, kFocusDepthEffect, {}, std::move(d));
 				}
 				// Without SAO its textures are one texel.
 				if (!key.sao)
@@ -195,23 +195,23 @@ namespace RenderGraph::Engine::ImageSpace
 							d.Read(3, Engine(T::kMOTION_VECTOR), { 0, 1 });
 							d.samplers[0] = { 0, 2 };
 							d.samplers[1] = { 0, 1 };
-							Add(WorldScope::Ssao, temporal ? E::ISSAORawAO : E::ISSAORawAONoTemporal, Variant::SaoRawAo(p, h), std::move(d));
+							Add(WorldScope::Ssao, temporal ? E::ISSAORawAO : E::ISSAORawAONoTemporal, { .parity = h, .normals = p }, std::move(d));
 						}
 				for (std::uint16_t h = 0; h < 2; ++h) {
 					StepDesc d{ .name = fmt::format("sao.blur.h{}", h), .output = Owned(world.saoTemp), .area = StepArea::Render };
 					d.Read(0, Owned(world.saoHistory[h]), { 0, 3 });
-					Add(WorldScope::Ssao, E::ISSAOBlurH, Variant::SaoBlurH(h), std::move(d));
+					Add(WorldScope::Ssao, E::ISSAOBlurH, { .parity = h }, std::move(d));
 				}
 				StepDesc blur{ .name = "sao.blur.v", .output = Owned(world.sao), .area = StepArea::Render };
 				blur.Read(0, Owned(world.saoTemp), { 0, 3 });
-				Add(WorldScope::Ssao, E::ISSAOBlurV, 0, std::move(blur));
+				Add(WorldScope::Ssao, E::ISSAOBlurV, {}, std::move(blur));
 			}
 
 			void AddSnow()
 			{
 				StepDesc d{ .name = "snow.copy", .output = Engine(T::kSNOW_SWAP) };
 				d.inputs[0] = Engine(T::kMAIN);
-				Add(WorldScope::Snow, E::ISCopySubRegionCS, 0, std::move(d));
+				Add(WorldScope::Snow, E::ISCopySubRegionCS, {}, std::move(d));
 			}
 
 			void AddComposite()
@@ -219,7 +219,7 @@ namespace RenderGraph::Engine::ImageSpace
 				// Form 3, with neither SAO nor fog, would copy kMAIN to itself, so it has no pass.
 				constexpr std::array<E::ImageSpaceEffectEnum, 3> kComposite{ E::ISSAOCompositeSAO, E::ISSAOCompositeSAOFog, E::ISSAOCompositeFog };
 				for (std::uint16_t form = key.sao ? 0 : 2; form < 3; ++form)
-					for (std::uint16_t blur = 0; blur < 2; ++blur)
+					for (const bool blur : { false, true })
 						for (std::uint16_t p = 0; p < 2; ++p) {
 							StepDesc d{ .name = fmt::format("sao.composite{}{}.n{}", form, blur ? ".blurred" : "", p), .output = Engine(T::kMAIN), .area = StepArea::Render };
 							d.inputs[0] = Engine(T::kSNOW_SWAP);
@@ -227,9 +227,8 @@ namespace RenderGraph::Engine::ImageSpace
 								d.inputs[1] = Owned(world.sao);
 							d.inputs[2] = depthCopy;
 							d.inputs[3] = Normals(p);
-							// t4 and t5, the engine's kSNOW_SPECALPHA and kSHADOW_MASK, stay empty: the shader does not read them.
-							d.Read(6, Engine(blur ? T::kSSR : T::kSSR_RAW), { 0, 1 });
-							Add(WorldScope::SsaoComposite, kComposite[form], Variant::SaoComposite(form, blur != 0, p), std::move(d));
+							d.Read(4, Engine(blur ? T::kSSR : T::kSSR_RAW), { 0, 1 });
+							Add(WorldScope::SsaoComposite, kComposite[form], { .normals = p, .form = form, .blurred = blur }, std::move(d));
 						}
 			}
 
@@ -247,7 +246,7 @@ namespace RenderGraph::Engine::ImageSpace
 						d.inputs[2] = Engine(T::kMOTION_VECTOR);
 						d.inputs[3] = mainDepth;
 						d.inputs[4] = Normals(n);
-						Add(WorldScope::WaterBlend, E::ISWaterBlend, Variant::WaterBlend(h, n), std::move(d));
+						Add(WorldScope::WaterBlend, E::ISWaterBlend, { .parity = h, .normals = n }, std::move(d));
 					}
 			}
 
@@ -266,7 +265,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 			static StepTexture Owned(const OwnedTarget& a_target) { return StepTexture::Owned(a_target); }
 
-			void Add(WorldScope a_scope, E::ImageSpaceEffectEnum a_effect, std::uint16_t a_variant, StepDesc a_desc)
+			void Add(WorldScope a_scope, E::ImageSpaceEffectEnum a_effect, const StepVariant& a_variant, StepDesc a_desc)
 			{
 				a_desc.effect = a_effect;
 				steps.push_back({ { a_scope, a_effect, a_variant }, std::move(a_desc) });
@@ -504,34 +503,18 @@ namespace RenderGraph::Engine::ImageSpace
 		World().described = PostChain::ReadWorld();
 	}
 
-	bool StageWorldKey(const StepKey& a_key, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups)
+	bool StageWorldKey(const StepKey& a_key, std::size_t a_effect, const StepInput& a_input)
 	{
 		auto& world = World();
 		const auto parity = static_cast<std::uint16_t>(Frame::Driver::Current().parity);
-		const auto what = [&] { return fmt::format("world step {} (variant {:#x})", kEffects[a_effect].effectName, a_key.variant); };
-		const auto find = world.group.Find(a_key);
-		if (!world.group.Draws(find, Frame::SegmentId::Deferred, what, "in a RenderWorld scope"))
+		const auto what = [&] { return fmt::format("world step {}{}", kEffects[a_effect].effectName, VariantText(a_key.variant)); };
+		const auto find = world.group.Take(a_key, Frame::SegmentId::Deferred, what, "in a RenderWorld scope", [&] {
+			// A step turned on after Begin counts as described: the first world frame sets the composite's state late.
+			return a_key.scope == WorldScope::WaterBlend || WorldStepOn(a_key, world.described, parity, false) || WorldStepOn(a_key, PostChain::ReadWorld(), parity, false);
+		});
+		if (!find)
 			return false;
-		const auto entry = find.at.entry;
-		const auto& part = find.Part();
-		auto& client = IS().post[static_cast<std::size_t>(world.group.PartOf(find.at.part))];
-		// Under water the water blend is in the sun stage.
-		const auto segment = StageOf(client.id, Frame::SegmentId::Deferred);
-		if (!RowOn(segment, part.RowOf(entry))) {
-			// The description at Begin has it on, so the build was made for a key without it: lag. So is a step turned on after Begin (the first
-			// world frame sets the composite's state late). Else a mismatch.
-			if (a_key.scope == WorldScope::WaterBlend || WorldStepOn(a_key, world.described, parity, false) || WorldStepOn(a_key, PostChain::ReadWorld(), parity, false))
-				Frame::Driver::NoteStepLag(segment, client.id, what());
-			else
-				Frame::Driver::NoteTapError(Frame::Driver::TapError::NotInDescription, segment,
-					fmt::format("{} is drawn, and the scopes' state the frame's description read at Begin has it off", what()));
-			return false;
-		}
-		if (!part.Made(entry)) {
-			Frame::Driver::NoteStepLag(segment, client.id, what());
-			return false;
-		}
-		StageStep(client, entry, part.SpecOf(entry), a_effect, a_groups);
+		StageStep(world.group.ClientOf(*find), find->at.entry, find->Part().SpecOf(find->at.entry), a_effect, a_input);
 		return true;
 	}
 }

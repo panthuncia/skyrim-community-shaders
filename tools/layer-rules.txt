@@ -107,8 +107,6 @@ except EnginePorts/Engine.cpp -> Features/VolumetricLighting/VolumetricLightingP
 except EnginePorts/ImageSpace/ChainSteps.cpp -> Features/PostProcessing.h
 except EnginePorts/ImageSpace/ChainSteps.cpp -> Features/PostProcessing/PostProcessingPasses.h
 except EnginePorts/ImageSpace/ChainSteps.cpp -> Features/Upscaling.h
-except EnginePorts/ImageSpace/Core.cpp -> Features/DynamicCubemaps/DynamicCubemapsPasses.h
-except EnginePorts/ImageSpace/Core.cpp -> Features/ExponentialHeightFog/ExponentialHeightFogPasses.h
 except EnginePorts/ImageSpace/Core.cpp -> Features/HDRDisplay.h
 except EnginePorts/ImageSpace/Core.cpp -> Features/IBL/IBLPasses.h
 except EnginePorts/ImageSpace/Core.cpp -> Features/PhysicalSky/PhysicalSkyPasses.h
@@ -122,7 +120,7 @@ except EnginePorts/ImageSpace/NativePost.cpp -> Features/VolumetricLighting/Volu
 except EnginePorts/ImageSpace/PostChain.cpp -> Features/PostProcessing.h
 except EnginePorts/ImageSpace/PostChain.cpp -> Features/Upscaling.h
 except EnginePorts/ImageSpace/Screenshots.cpp -> Features/ScreenshotFeature.h
-except EnginePorts/ImageSpace/StepSource.cpp -> Features/Upscaling.h
+except EnginePorts/ImageSpace/Steps.cpp -> Features/Upscaling.h
 except EnginePorts/ImageSpace/WorldSteps.cpp -> Features/DynamicCubemaps.h
 except EnginePorts/Scaleform/Passes.cpp -> Features/HDRDisplay/HDRDisplayPasses.h
 except EnginePorts/Scaleform/Renderer.cpp -> Features/Upscaling.h
