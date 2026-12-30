@@ -242,10 +242,11 @@ public:
 		bool hasSky = false;
 		std::uint32_t skyMode = 0;  // RE::Sky::Mode
 		bool skyHidden = false;     // kHideSky
-		float weatherPct = 0.0f;
 		float gameHour = 12.0f;
-		std::uint32_t currentWeather = 0;  // local form ids after Location Weather
-		std::uint32_t previousWeather = 0;
+		// The weathers are local form ids after Location Weather. Before the first capture, an interior by day.
+		SettingManager::Factors factors{ .timeOfDay2 = { 0.0f, 0.0f, 1.0f, 0.0f } };
+		float interiorFactor = 1.0f;  // 0 or 1
+		float nightDayFactor = 1.0f;  // 0 at the preset's night time, 1 at its day time
 		float3 horizonColor{ 0, 0, 0 };
 
 		bool hasSun = false;
@@ -338,7 +339,7 @@ public:
 	 * @brief The blend factors for SettingManager::ScopedFactors in the Sky::Update hooks, which run while the render thread renders:
 	 * those of the snapshot the game side last built. Null anywhere else.
 	 */
-	const SettingManager::Factors* GameFactors();
+	const SettingManager::Factors* GameFactors() const;
 	void OverridePointLightColor(float3& a_color);
 
 	struct DirectionalAmbientColors
@@ -388,10 +389,6 @@ private:
 
 	uint tonemapReplacedFrame = UINT32_MAX;  ///< frameCount when the effect chain last wrote the tonemap output
 	std::array<bool, static_cast<size_t>(E11Handoff::Feature::Count)> handedOff{};
-
-	/** @brief GameFactors' result and the id of the snapshot it was made from. Game side. */
-	std::uint64_t gameFactorsSnapshot = 0;
-	SettingManager::Factors gameFactors;
 
 	/** @brief Point light settings, resolved once per frame in CheckCommonData since OverridePointLightColor runs per light. */
 	struct PointLightingParams

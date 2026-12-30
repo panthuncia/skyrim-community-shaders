@@ -443,7 +443,7 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 		block.hasSky = true;
 		block.skyMode = sky->mode.underlying();
 		block.skyHidden = sky->flags.any(RE::Sky::Flags::kHideSky);
-		block.weatherPct = sky->currentWeatherPct;
+		block.factors.weatherBlend = sky->currentWeatherPct;
 		block.gameHour = sky->currentGameHour;
 		const auto& horizon = sky->skyColor[(uint)RE::TESWeather::ColorTypes::kHorizon];
 		block.horizonColor = float3{ horizon.red, horizon.green, horizon.blue };
@@ -454,8 +454,8 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 			heldLastWeather = sky->lastWeather->formID;
 		auto& weatherManager = WeatherManager::GetSingleton();
 		constexpr auto localMask = WeatherManager::LocalFormIDMask;
-		block.currentWeather = weatherManager.GetEffectiveWeatherID(sky->currentWeather ? sky->currentWeather->formID & localMask : 0);
-		block.previousWeather = weatherManager.GetEffectiveWeatherID(heldLastWeather & localMask);
+		block.factors.currentWeatherID = weatherManager.GetEffectiveWeatherID(sky->currentWeather ? sky->currentWeather->formID & localMask : 0);
+		block.factors.lastWeatherID = weatherManager.GetEffectiveWeatherID(heldLastWeather & localMask);
 
 		const auto& skySync = globals::features::skySync;
 		if (auto* sun = sky->sun) {
@@ -491,6 +491,7 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 			block.moonDirection = toFloat3(skySync.GetCelestialDirection(sky, caster));
 		}
 	}
+	EffectManager::GetSingleton().CaptureTimeOfDay(block, Util::IsInterior());
 	// The sky's update graded these, on this thread.
 	const auto& self = globals::features::effects11;
 	block.scatteringSunColor = self.scatteringSunColor;
@@ -648,7 +649,7 @@ namespace
 		// The effect manager's weather ids are the render side's.
 		const auto& frame = Effects11::GameSideBlock();
 		if (!SettingManager::GetSingleton().IsWeatherSystemEnabled() ||
-			WeatherManager::GetSingleton().ShareWeatherEntry(frame.currentWeather, frame.previousWeather))
+			WeatherManager::GetSingleton().ShareWeatherEntry(frame.factors.currentWeatherID, frame.factors.lastWeatherID))
 			return std::nullopt;
 
 		GradedTransition result{ pct };
@@ -999,9 +1000,7 @@ void Effects11::CheckCommonData()
 
 		effectManager.UpdateCommonData();
 
-		const auto& commonData = effectManager.GetCommonData();
-		settingManager.SetTimeOfDayData(commonData.timeOfDay1, commonData.timeOfDay2);
-		settingManager.SetWeatherBlendFactors(effectManager.currentWeatherID, effectManager.previousWeatherID, commonData.weather[2]);
+		settingManager.SetFactors(FrameBlock().factors);
 
 		pointLighting.curve = settingManager.GetInterpolatedTimeOfDayValue("PointLightingCurve", "ENVIRONMENT");
 		pointLighting.desaturation = settingManager.GetInterpolatedTimeOfDayValue("PointLightingDesaturation", "ENVIRONMENT");
@@ -1080,27 +1079,9 @@ void Effects11::BlendGradedAmbient(RE::Sky* a_sky, DirectionalAmbientColors& a_g
 	}
 }
 
-const SettingManager::Factors* Effects11::GameFactors()
+const SettingManager::Factors* Effects11::GameFactors() const
 {
-	if (!IsActive() || !ThreadSide::GameSideOfRunningSplit())
-		return nullptr;
-	const auto& building = Snapshot::Building();
-	if (!building)
-		return nullptr;
-	if (building->id != gameFactorsSnapshot) {
-		gameFactorsSnapshot = building->id;
-		const auto& frame = GameSideBlock();
-		const auto* core = building->Block<Snapshot::CoreFrame>();
-		// The render side's UpdateCommonData makes the same from the snapshot it renders.
-		EffectManager::CommonVariableData data{};
-		EffectManager::GetSingleton().TimeOfDayInto(frame, core ? core->noSky : true, data);
-		std::copy(std::begin(data.timeOfDay1), std::end(data.timeOfDay1), gameFactors.timeOfDay1.begin());
-		std::copy(std::begin(data.timeOfDay2), std::end(data.timeOfDay2), gameFactors.timeOfDay2.begin());
-		gameFactors.currentWeatherID = frame.currentWeather;
-		gameFactors.lastWeatherID = frame.previousWeather;
-		gameFactors.weatherBlend = frame.weatherPct;
-	}
-	return &gameFactors;
+	return IsActive() && ThreadSide::GameSideOfRunningSplit() && Snapshot::Building() ? &GameSideBlock().factors : nullptr;
 }
 
 void Effects11::OnSkyUpdateColors(RE::Sky* a_sky)

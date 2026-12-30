@@ -418,11 +418,11 @@ void EffectManager::UpdateCommonData()
 	{
 		if (frame.hasSky) {
 			auto& weatherManager = WeatherManager::GetSingleton();
-			currentWeatherID = frame.currentWeather;
-			previousWeatherID = frame.previousWeather;
+			currentWeatherID = frame.factors.currentWeatherID;
+			previousWeatherID = frame.factors.lastWeatherID;
 			commonData.weather[0] = static_cast<float>(currentWeatherID);
 			commonData.weather[1] = static_cast<float>(previousWeatherID);
-			commonData.weather[2] = frame.weatherPct;
+			commonData.weather[2] = frame.factors.weatherBlend;
 			commonData.weather[3] = frame.gameHour;
 
 			commonData.enbWeather[0] = static_cast<float>(weatherManager.GetWeatherIndex(currentWeatherID));
@@ -432,21 +432,24 @@ void EffectManager::UpdateCommonData()
 		}
 	}
 
-	TimeOfDayInto(frame, Util::IsInterior(), commonData);
+	std::ranges::copy(frame.factors.timeOfDay1, commonData.timeOfDay1);
+	std::ranges::copy(frame.factors.timeOfDay2, commonData.timeOfDay2);
+	commonData.eInteriorFactor = frame.interiorFactor;
+	commonData.eNightDayFactor = frame.nightDayFactor;
 
 	commonData.fieldOfView = frame.worldFOV;
 
 	UpdateCursorData();
 }
 
-void EffectManager::TimeOfDayInto(const Effects11::Block& frame, bool interior, CommonVariableData& commonData) const
+void EffectManager::CaptureTimeOfDay(Effects11::Block& a_block, bool a_interior) const
 {
 	// Update time of day
 	{
 		auto& settingManager = SettingManager::GetSingleton();
 
 		// Clamp current time to valid range
-		float currentTime = frame.hasSky ? std::clamp(frame.gameHour, 0.0f, 24.0f) : 12.0f;
+		float currentTime = a_block.hasSky ? std::clamp(a_block.gameHour, 0.0f, 24.0f) : 12.0f;
 
 		// Load time of day settings using cached IDs
 		const float nightTime = settingManager.GetValue<float>(ids.nightTime);
@@ -456,12 +459,12 @@ void EffectManager::TimeOfDayInto(const Effects11::Block& frame, bool interior, 
 		const float sunsetTime = settingManager.GetValue<float>(ids.sunsetTime);
 		const float duskDuration = settingManager.GetValue<float>(ids.duskDuration);
 
-		commonData.eInteriorFactor = interior;
+		a_block.interiorFactor = a_interior;
 
 		// Initialize and set factors
 		float factors[static_cast<int>(TimeOfDayFactorIndex::Count)] = { 0.0f };
 
-		if (!commonData.eInteriorFactor) {
+		if (!a_block.interiorFactor) {
 			// Calculate transition points
 			const float dawnStart = sunriseTime - dawnDuration;
 			const float dawnMid = sunriseTime - (dawnDuration * 0.5f);
@@ -538,12 +541,12 @@ void EffectManager::TimeOfDayInto(const Effects11::Block& frame, bool interior, 
 			factors[static_cast<int>(TimeOfDayFactorIndex::Day)] = powDay;
 
 			// Assign to output arrays
-			commonData.timeOfDay1[static_cast<int>(TimeOfDay1Index::Dawn)] = factors[static_cast<int>(TimeOfDayFactorIndex::Dawn)];
-			commonData.timeOfDay1[static_cast<int>(TimeOfDay1Index::Sunrise)] = factors[static_cast<int>(TimeOfDayFactorIndex::Sunrise)];
-			commonData.timeOfDay1[static_cast<int>(TimeOfDay1Index::Day)] = factors[static_cast<int>(TimeOfDayFactorIndex::Day)];
-			commonData.timeOfDay1[static_cast<int>(TimeOfDay1Index::Sunset)] = factors[static_cast<int>(TimeOfDayFactorIndex::Sunset)];
-			commonData.timeOfDay2[static_cast<int>(TimeOfDay2Index::Dusk)] = factors[static_cast<int>(TimeOfDayFactorIndex::Dusk)];
-			commonData.timeOfDay2[static_cast<int>(TimeOfDay2Index::Night)] = factors[static_cast<int>(TimeOfDayFactorIndex::Night)];
+			a_block.factors.timeOfDay1[static_cast<int>(TimeOfDay1Index::Dawn)] = factors[static_cast<int>(TimeOfDayFactorIndex::Dawn)];
+			a_block.factors.timeOfDay1[static_cast<int>(TimeOfDay1Index::Sunrise)] = factors[static_cast<int>(TimeOfDayFactorIndex::Sunrise)];
+			a_block.factors.timeOfDay1[static_cast<int>(TimeOfDay1Index::Day)] = factors[static_cast<int>(TimeOfDayFactorIndex::Day)];
+			a_block.factors.timeOfDay1[static_cast<int>(TimeOfDay1Index::Sunset)] = factors[static_cast<int>(TimeOfDayFactorIndex::Sunset)];
+			a_block.factors.timeOfDay2[static_cast<int>(TimeOfDay2Index::Dusk)] = factors[static_cast<int>(TimeOfDayFactorIndex::Dusk)];
+			a_block.factors.timeOfDay2[static_cast<int>(TimeOfDay2Index::Night)] = factors[static_cast<int>(TimeOfDayFactorIndex::Night)];
 		}
 
 		// Calculate distance to night time (handling 24h wraparound)
@@ -561,13 +564,13 @@ void EffectManager::TimeOfDayInto(const Effects11::Block& frame, bool interior, 
 		// Night/day factor: 0.0 = pure night, 1.0 = pure day
 		// Based on relative proximity to day vs night times
 		if (distToNight + distToDay > 0.0f) {
-			commonData.eNightDayFactor = distToNight / (distToNight + distToDay);
+			a_block.nightDayFactor = distToNight / (distToNight + distToDay);
 		} else {
-			commonData.eNightDayFactor = 0.5f;  // Fallback if both distances are 0
+			a_block.nightDayFactor = 0.5f;  // Fallback if both distances are 0
 		}
 
-		commonData.timeOfDay2[static_cast<int>(TimeOfDay2Index::InteriorDay)] = commonData.eInteriorFactor * commonData.eNightDayFactor;
-		commonData.timeOfDay2[static_cast<int>(TimeOfDay2Index::InteriorNight)] = commonData.eInteriorFactor * (1.0f - commonData.eNightDayFactor);
+		a_block.factors.timeOfDay2[static_cast<int>(TimeOfDay2Index::InteriorDay)] = a_block.interiorFactor * a_block.nightDayFactor;
+		a_block.factors.timeOfDay2[static_cast<int>(TimeOfDay2Index::InteriorNight)] = a_block.interiorFactor * (1.0f - a_block.nightDayFactor);
 	}
 }
 
