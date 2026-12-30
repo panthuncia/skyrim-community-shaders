@@ -14,8 +14,7 @@ struct UpscalingPollPacing
 	float renderedLimit = 0.0f;  // Upscaling::GetRenderedFrameRateLimit
 	// Shown frames per rendered one where the limit is on the shown frames (DLSS-G), for a limit in rendered frames. Else 1.
 	std::uint16_t externalLimitFactor = 1;
-	bool reflex = false;        // Upscaling::GetEffectiveReflex
-	bool displayHolds = false;  // vertical sync already holds the present to renderedLimit
+	bool reflex = false;  // Upscaling::GetEffectiveReflex
 };
 
 /** @brief Provides temporal upscaling and frame generation. */

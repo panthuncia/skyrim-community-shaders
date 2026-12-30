@@ -46,11 +46,9 @@ void Upscaling::PublishPacing()
 	}
 
 	const bool dlssg = IsFrameGenerationActive() && GetFrameGenMethod() == FrameGenMethod::kDLSSG;
-	const double limit = GetRenderedFrameRateLimit();
-	pollPacing.store({ .renderedLimit = static_cast<float>(limit),
+	pollPacing.store({ .renderedLimit = static_cast<float>(GetRenderedFrameRateLimit()),
 						 .externalLimitFactor = static_cast<std::uint16_t>(dlssg ? GetFrameGenerationFactor() : 1u),
-						 .reflex = GetEffectiveReflex(),
-						 .displayHolds = EffectiveVsync() && !IsFrameGenerationActive() && limit >= static_cast<double>(GetMonitorRefreshRate()) },
+						 .reflex = GetEffectiveReflex() },
 		std::memory_order_release);
 }
 
@@ -102,7 +100,10 @@ double Upscaling::GetFrameRateSettingLimit() const
 	// instead of blocking on vblank, so without this cap nothing throttles the render thread and it
 	// renders frames that are never shown.
 	//
-	// Without it, unlocked means unlocked, for every frame-generation method. A DLSS-G cap lands on the
+	// Without frame generation the display does hold the rate, but by blocking: finished frames then wait in line for it, a refresh of
+	// input delay each. A limit at the refresh rate keeps the line empty.
+	//
+	// Without vertical sync, unlocked means unlocked, for every frame-generation method. A DLSS-G cap lands on the
 	// presented cadence (GetRenderedFrameRateLimit), so capping at the refresh rate would halve
 	// the rendered rate with 2x generation, and raise input latency.
 	const int refresh = GetMonitorRefreshRate();
