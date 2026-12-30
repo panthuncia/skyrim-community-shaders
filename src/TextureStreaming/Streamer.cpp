@@ -64,7 +64,6 @@ namespace TextureStreaming
 		// From this share of its budget on, the driver's use may be clamped to it.
 		constexpr double kClampedShare = 0.995;
 		constexpr std::uint64_t kWindowSlackShare = 8;  // see MeasureAllowance
-		constexpr std::size_t kMaxReleasesPerTick = 16;
 		// After a change of worldspace, what is not wanted goes at once for about 8 s. It only decides how early unwanted detail goes.
 		constexpr std::uint32_t kWorldChangeTicks = 32;
 
@@ -1050,7 +1049,7 @@ namespace TextureStreaming
 					judged = source(sink);
 			}
 			// Without a whole scene, as in a load and its hold, what the next place uses may not be wanted yet. Over the target, windows go anyway
-			// (committed > allowance below).
+			// (the releases below).
 			const bool releaseAtOnce = judged && a_controller.worldChangeTicks;
 
 			const auto hasWindow = [](const Texture& a_texture) {
@@ -1085,6 +1084,7 @@ namespace TextureStreaming
 				std::uint64_t bytes;  // what an upgrade adds or a release frees
 				bool visible;         // what is on screen decides its size
 				bool onScreen;        // coarser than what is on screen wants
+				bool due;             // a release that has done its wait
 			};
 			std::uint64_t committed = g_residentBytes.load(std::memory_order_relaxed);  // with what is on its way
 			std::vector<Candidate> upgrades;
@@ -1136,6 +1136,7 @@ namespace TextureStreaming
 							if (late)
 								g_upgradeQueue.Forget(t.id);
 						} else {
+							committed -= std::min(committed, t.bytesFrom[resident] - t.bytesFrom[t.pendingTop]);
 							releasesInFlight += late ? 0u : 1u;
 						}
 						continue;
@@ -1144,13 +1145,11 @@ namespace TextureStreaming
 					t.pendingTop = Policy::kNoWindow;
 					t.pendingTicks = 0;
 				}
-				auto action = Policy::Decide(resident, wanted, t.pace);
-				if (releaseAtOnce && wanted > resident)
-					action = Policy::Action::Downgrade;
+				const auto action = Policy::Decide(resident, wanted, t.pace);
 				if (action == Policy::Action::Upgrade)
-					upgrades.push_back({ &t, wanted, resident - wanted, t.bytesFrom[wanted] - t.bytesFrom[resident], visible, visible || VisibleTop(t, pullback.visible) < resident });
-				else if (action == Policy::Action::Downgrade)
-					downgrades.push_back({ &t, wanted, 0, t.bytesFrom[resident] - t.bytesFrom[wanted], visible, false });
+					upgrades.push_back({ &t, wanted, resident - wanted, t.bytesFrom[wanted] - t.bytesFrom[resident], visible, visible || VisibleTop(t, pullback.visible) < resident, true });
+				else if (wanted > resident)
+					downgrades.push_back({ &t, wanted, 0, t.bytesFrom[resident] - t.bytesFrom[wanted], visible, false, releaseAtOnce || action == Policy::Action::Downgrade });
 			}
 			if (noRoom && failedBases.size() > kBaseTriesWithoutRoom) {
 				// Those that wait longest, so that each has its turn.
@@ -1173,37 +1172,23 @@ namespace TextureStreaming
 				a_candidate.texture->pendingTicks = 0;
 				PostBuild(*a_candidate.texture, a_candidate.texture->nextRevision.fetch_add(1, std::memory_order_relaxed), a_candidate.top);
 			};
-			// What does not fit has done its wait, so the next tick takes it.
+			// The largest first. Over the allowance none waits, until the use fits.
 			std::sort(downgrades.begin(), downgrades.end(), [](const Candidate& a_a, const Candidate& a_b) { return a_a.bytes > a_b.bytes; });
 			for (auto& candidate : downgrades) {
+				if (!candidate.due && committed <= allowance)
+					continue;
 				if (releasesInFlight >= kMaxDowngradesInFlight) {
-					candidate.texture->pace.downgradeTicks = Policy::kDowngradeTicks;
+					// It has done its wait, so the next tick takes it.
+					if (candidate.due)
+						candidate.texture->pace.downgradeTicks = Policy::kDowngradeTicks;
 					continue;
 				}
 				++releasesInFlight;
 				++stats.downgrades;
+				committed -= std::min(committed, candidate.bytes);
 				if (releaseAtOnce && a_controller.releasedAtOnce.insert_or_assign(candidate.texture->id, candidate.top).second)
 					a_controller.bytesAtOnce += candidate.bytes;
 				post(candidate);
-			}
-			if (committed > allowance) {
-				// Downgrades no longer wait, and the largest surplus goes first, but only down to what the controller wants of each texture.
-				std::vector<Candidate> surplus;
-				for (auto& texture : textures) {
-					auto& t = *texture;
-					const auto resident = t.residentTop.load(std::memory_order_acquire);
-					if (!hasWindow(t) || t.pendingTop != Policy::kNoWindow || t.wantedTop.load(std::memory_order_relaxed) <= resident)
-						continue;
-					surplus.push_back({ &t, t.wantedTop.load(std::memory_order_relaxed), 0, t.bytesFrom[resident] - t.bytesFrom[t.wantedTop.load(std::memory_order_relaxed)], false, false });
-				}
-				std::sort(surplus.begin(), surplus.end(), [](const Candidate& a_a, const Candidate& a_b) { return a_a.bytes > a_b.bytes; });
-				std::uint64_t over = committed - allowance;
-				for (std::size_t i = 0; i < std::min(surplus.size(), kMaxReleasesPerTick) && over; ++i) {
-					++stats.pressureDowngrades;
-					post(surplus[i]);
-					committed -= surplus[i].bytes;
-					over -= std::min(over, surplus[i].bytes);
-				}
 			}
 			// What is on screen first, then the furthest short. A texture on screen can get its size from a nearer object out of view that shares it.
 			// What is on screen loads whatever the allowance says, since the controller already stepped it down as far as the setting lets it. Another

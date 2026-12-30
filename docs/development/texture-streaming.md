@@ -88,7 +88,7 @@ and particle shaders report nothing and stay on the estimate.
 - An upgrade waits one tick, or none when 3 or more mips are missing. The rate setting limits how much is started per second. What is on screen comes
   first. The workers have at most 8 upgrades at a time, so that a new object's base window doesn't queue behind them, and start the next one as
   each is built.
-- A downgrade needs 2 mips of slack for about 5 s.
+- A downgrade needs 2 mips of slack for about 5 s. Over the allowance, the largest go without that until the rest fits.
 - For about 8 s after the player goes to another worldspace, or between interior and exterior, what nothing wants goes at once.
 - The base window's largest side is 128 by default and always above 32: Lighting takes a texture of 32 or less for "no texture".
 

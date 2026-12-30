@@ -29,7 +29,7 @@ LISTS = {"settled", "tight"}
 NEEDS = {"settled": {"max_over", "max_spilled", "max_visible"}, "still": {"still_windows"}}
 
 WINDOWS = re.compile(r"\[TextureStreaming\] (?P<textures>\d+) textures .*?, (?P<resident>\d+) MiB resident, .*?; (?P<built>\d+) windows built "
-                     r"\((?P<upgrades>\d+) upgrades, (?P<downgrades>\d+) downgrades, (?P<pressure>\d+) under pressure asked\), (?P<failed>\d+) failed,")
+                     r"\((?P<upgrades>\d+) upgrades, (?P<downgrades>\d+) downgrades asked\), (?P<failed>\d+) failed,")
 TARGET = re.compile(r"\[TextureStreaming\] target (?P<target>\d+) of budget (?P<budget>\d+) MiB .*?: (?P<used>\d+) used, (?P<spilled>\d+) of it in system "
                     r"memory, .*?, (?P<allowed>\d+) allowed for windows, (?P<wanted>\d+) wanted, (?P<on_screen>\d+) of that on screen; pulled back "
                     r"(?P<distance>[\d.]+) mips by distance, (?P<visible>[\d.]+) on screen")
@@ -106,7 +106,7 @@ def evaluate(expect, found, dumps):
     for first, last in expect.get("still", []):
         before, after = found[first - 1], found[last - 1]
         up = after["upgrades"] - before["upgrades"]
-        down = after["downgrades"] + after["pressure"] - before["downgrades"] - before["pressure"]
+        down = after["downgrades"] - before["downgrades"]
         if min(up, down) > expect["still_windows"]:
             failures.append(f"streaming: {up} upgrades and {down} downgrades at rest between samples {first} and {last}, more than {expect['still_windows']} of each")
     for first, last in expect.get("returns", []):

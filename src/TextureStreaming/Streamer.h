@@ -206,7 +206,7 @@ namespace TextureStreaming
 		std::uint64_t wantedBytes = 0;
 		std::uint64_t visibleBytes = 0;  // of the wanted bytes, for what is on screen
 		std::uint64_t behind = 0;        // textures on screen with a coarser window than wanted
-		std::uint64_t downgrades = 0, pressureDowngrades = 0;
+		std::uint64_t downgrades = 0;
 		float distancePullback = 0.0f;  // in mips
 		float visiblePullback = 0.0f;
 		// All zero until it has measured.

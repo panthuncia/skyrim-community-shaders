@@ -74,8 +74,8 @@ namespace DCLF
 		{
 			if (a_command == "dclf:tex-stats") {
 				const auto stats = TextureStreaming::GetStats();
-				logger::info("[TextureStreaming] {} textures ({} with windows, {} pinned), {} MiB resident, {} MiB wanted, of {} MiB; {} windows built ({} upgrades, {} downgrades, {} under pressure asked), {} failed, {} left to the engine ({} of them failed)",
-					stats.textures, stats.withWindow, stats.pinned, stats.residentBytes >> 20, stats.wantedBytes >> 20, stats.fullBytes >> 20, stats.windowsBuilt, stats.upgrades, stats.downgrades, stats.pressureDowngrades,
+				logger::info("[TextureStreaming] {} textures ({} with windows, {} pinned), {} MiB resident, {} MiB wanted, of {} MiB; {} windows built ({} upgrades, {} downgrades asked), {} failed, {} left to the engine ({} of them failed)",
+					stats.textures, stats.withWindow, stats.pinned, stats.residentBytes >> 20, stats.wantedBytes >> 20, stats.fullBytes >> 20, stats.windowsBuilt, stats.upgrades, stats.downgrades,
 					stats.loadFailures, stats.passedThrough, stats.engineFailures);
 				logger::info("[TextureStreaming] target {} of budget {} MiB (card {}, driver {}): {} used, {} of it in system memory, {} not windows ({} outside ORG's allocator), {} allowed for windows, {} wanted, {} of that on screen; pulled back {:.2f} mips by distance, {:.2f} on screen; {} textures on screen coarser than asked for",
 					stats.targetBytes >> 20, stats.budgetBytes >> 20, stats.cardBytes >> 20, stats.driverBudgetBytes >> 20, stats.usedBytes >> 20, stats.overflowBytes >> 20, stats.otherBytes >> 20, stats.outsideBytes >> 20, stats.allowanceBytes >> 20, stats.wantedBytes >> 20, stats.visibleBytes >> 20, stats.distancePullback, stats.visiblePullback, stats.behind);
