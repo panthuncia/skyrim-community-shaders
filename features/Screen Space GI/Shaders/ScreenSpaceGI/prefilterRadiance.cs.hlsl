@@ -41,8 +41,6 @@ float3 RadianceMIPFilter(float3 radiance0, float3 radiance1, float3 radiance2, f
 
 groupshared float3 g_scratchRadiance[8][8];
 [numthreads(8, 8, 1)] void main(uint2 dispatchThreadID : SV_DispatchThreadID, uint2 groupThreadID : SV_GroupThreadID) {
-	const float2 frameScale = SsgiFrame.FrameDim * SsgiFrame.RcpTexDim;
-
 	// MIP 0
 	const uint2 baseCoord = dispatchThreadID;
 	const uint2 pixCoord = baseCoord * 2;
@@ -61,19 +59,14 @@ groupshared float3 g_scratchRadiance[8][8];
 	float3 radiance2 = float3(rad0.x, rad1.x, rad2.x);
 	float3 radiance3 = float3(rad0.y, rad1.y, rad2.y);
 
-	if (InsideInternalMip(pixCoord + uint2(0, 0), 0))
-		outRadiance0[pixCoord + uint2(0, 0)] = radiance0;
-	if (InsideInternalMip(pixCoord + uint2(1, 0), 0))
-		outRadiance0[pixCoord + uint2(1, 0)] = radiance1;
-	if (InsideInternalMip(pixCoord + uint2(0, 1), 0))
-		outRadiance0[pixCoord + uint2(0, 1)] = radiance2;
-	if (InsideInternalMip(pixCoord + uint2(1, 1), 0))
-		outRadiance0[pixCoord + uint2(1, 1)] = radiance3;
+	outRadiance0[pixCoord + uint2(0, 0)] = radiance0;
+	outRadiance0[pixCoord + uint2(1, 0)] = radiance1;
+	outRadiance0[pixCoord + uint2(0, 1)] = radiance2;
+	outRadiance0[pixCoord + uint2(1, 1)] = radiance3;
 
 	// MIP 1
 	float3 rm1 = RadianceMIPFilter(radiance0, radiance1, radiance2, radiance3);
-	if (InsideInternalMip(baseCoord, 1))
-		outRadiance1[baseCoord] = rm1;
+	outRadiance1[baseCoord] = rm1;
 	g_scratchRadiance[groupThreadID.x][groupThreadID.y] = rm1;
 
 	GroupMemoryBarrierWithGroupSync();
@@ -87,8 +80,7 @@ groupshared float3 g_scratchRadiance[8][8];
 		float3 inBR = g_scratchRadiance[groupThreadID.x + 1][groupThreadID.y + 1];
 
 		float3 rm2 = RadianceMIPFilter(inTL, inTR, inBL, inBR);
-		if (InsideInternalMip(baseCoord / 2, 2))
-			outRadiance2[baseCoord / 2] = rm2;
+		outRadiance2[baseCoord / 2] = rm2;
 		g_scratchRadiance[groupThreadID.x][groupThreadID.y] = rm2;
 	}
 
@@ -103,8 +95,7 @@ groupshared float3 g_scratchRadiance[8][8];
 		float3 inBR = g_scratchRadiance[groupThreadID.x + 2][groupThreadID.y + 2];
 
 		float3 rm3 = RadianceMIPFilter(inTL, inTR, inBL, inBR);
-		if (InsideInternalMip(baseCoord / 4, 3))
-			outRadiance3[baseCoord / 4] = rm3;
+		outRadiance3[baseCoord / 4] = rm3;
 		g_scratchRadiance[groupThreadID.x][groupThreadID.y] = rm3;
 	}
 
@@ -119,7 +110,6 @@ groupshared float3 g_scratchRadiance[8][8];
 		float3 inBR = g_scratchRadiance[groupThreadID.x + 4][groupThreadID.y + 4];
 
 		float3 rm4 = RadianceMIPFilter(inTL, inTR, inBL, inBR);
-		if (InsideInternalMip(baseCoord / 8, 4))
-			outRadiance4[baseCoord / 8] = rm4;
+		outRadiance4[baseCoord / 8] = rm4;
 	}
 }

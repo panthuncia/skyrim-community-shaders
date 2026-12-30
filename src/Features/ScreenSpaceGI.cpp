@@ -416,10 +416,11 @@ void ScreenSpaceGI::ClearShaderCache()
 	queuedResetHistory = true;
 }
 
-ScreenSpaceGI::SSGICB ScreenSpaceGI::BuildConstants(float2 a_texDim, float2 a_frameDim, bool a_historyValid)
+ScreenSpaceGI::SSGICB ScreenSpaceGI::BuildConstants(float2 a_frameDim, bool a_historyValid)
 {
-	float2 res = a_texDim;
-	float2 dynres = a_frameDim;
+	// The textures hold exactly the frame.
+	const float2 res = a_frameDim;
+	const float2 dynres = a_frameDim;
 
 	SSGICB data;
 	{

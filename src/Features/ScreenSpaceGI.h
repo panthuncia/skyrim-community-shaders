@@ -120,10 +120,10 @@ public:
 	};
 
 	/**
-	 * @brief This frame's constants for textures of a_texDim, once per frame: it also keeps the camera for the next frame's
-	 * reprojection. a_frameDim is the render size. a_historyValid: the last frame's result fits this one.
+	 * @brief This frame's constants for a render of a_frameDim, once per frame: it also keeps the camera for the next frame's
+	 * reprojection. a_historyValid: the last frame's result fits this one.
 	 */
-	SSGICB BuildConstants(float2 a_texDim, float2 a_frameDim, bool a_historyValid);
+	SSGICB BuildConstants(float2 a_frameDim, bool a_historyValid);
 	float4x4 prevInvView = {};
 };
 
