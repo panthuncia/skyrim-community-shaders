@@ -3,6 +3,7 @@
 #include "Features/DrawcallLimitFix/Features/Fades/FadeNodeFields.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
+#include "Features/DrawcallLimitFix/Features/Fades/Fades.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Fatal.h"
@@ -61,7 +62,6 @@ namespace DCLF::Features::Fades
 				return;
 			storedFadeEvents.Push(node);
 			ChangeOrder::Push([&] { Extensions::PushNodeUpdate(node, Scene::kFadeStatics | Scene::kFadeState | Api::kNodeFieldFadeAmount); }, [&] { fadeSnapEvents.Push(node); });
-			Extensions::WakeChannel(Scene::FadeSnapsChannelId());
 		}
 
 		// The attach writes the fade statics before the snap, so this update carries them too.
@@ -79,22 +79,11 @@ namespace DCLF::Features::Fades
 			}
 		}
 
-		void PushFadeAmount(const void* a_key)
-		{
-			auto* root = static_cast<RE::NiAVObject*>(const_cast<void*>(a_key));
-			ChangeOrder::Push(
-				[&] {
-					if (root->AsFadeNode())
-						Extensions::PushNodeUpdate(root, Api::kNodeFieldFadeAmount | SceneCapture::NodeRecord::kFadeType);
-				},
-				[&] { fadeAmountEvents.Push(a_key); });
-		}
-
 		/**
 		 * @brief A LOD type stored on a placed node. A disable with a fade sets type 9, which is past any fade distance, and the engine removes the
 		 * 3D once currentFade reaches 0.
 		 */
-		void NoteFadeType(const RE::NiAVObject* a_node)
+		void NoteFadeType(RE::NiAVObject* a_node)
 		{
 			if (a_node)
 				PushFadeAmount(a_node);
@@ -112,6 +101,16 @@ namespace DCLF::Features::Fades
 			if (auto* reference = SceneWriter::Arg<RE::TESObjectREFR*>(a_event, a_argument))
 				NoteFadeType(reference->Get3D());
 		}
+	}
+
+	void PushFadeAmount(RE::NiAVObject* a_root)
+	{
+		ChangeOrder::Push(
+			[&] {
+				if (a_root->AsFadeNode())
+					Extensions::PushNodeUpdate(a_root, Api::kNodeFieldFadeAmount | SceneCapture::NodeRecord::kFadeType);
+			},
+			[&] { fadeAmountEvents.Push(a_root); });
 	}
 
 	bool FadeStoredSince(const void* a_node, std::uint32_t a_generation)
@@ -159,8 +158,6 @@ namespace DCLF::Features::Fades
 			if (!node)
 				continue;
 			PushFadeAmount(node);
-			// The store may be the only change of the frame.
-			Extensions::WakeChannel(Scene::FadeAmountsChannelId());
 		}
 	}
 
@@ -168,14 +165,9 @@ namespace DCLF::Features::Fades
 	{
 		// Snaps apply before amounts.
 		a_snaps = a_context.RegisterEngineChannel({ .name = "fade snaps",
-			.kind = Api::ChannelKind::Keys,
-			.apply = Api::ChannelApply::BeforeStructural,
 			.drain = [](Api::KeySink& a_sink) -> std::size_t { return fadeSnapEvents.Drain(a_sink); } });
 		a_amounts = a_context.RegisterEngineChannel({ .name = "fade amounts",
-			.kind = Api::ChannelKind::Keys,
-			.apply = Api::ChannelApply::BeforeStructural,
-			.drain = [](Api::KeySink& a_sink) -> std::size_t { return fadeAmountEvents.Drain(a_sink); },
-			.push = &PushFadeAmount });
+			.drain = [](Api::KeySink& a_sink) -> std::size_t { return fadeAmountEvents.Drain(a_sink); } });
 	}
 
 	void InstallEarlyHooks()

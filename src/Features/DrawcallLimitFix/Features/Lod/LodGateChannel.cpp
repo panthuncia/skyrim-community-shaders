@@ -8,16 +8,13 @@ namespace DCLF::Features::Lod::Gates
 	{
 		LodGates::Install();
 		// A stack channel keeps gate events in order with the incoming blocks' attaches.
-		channel = a_context.RegisterEngineChannel({ .name = "LOD gates",
-			.kind = Api::ChannelKind::SceneStack,
-			.apply = Api::ChannelApply::AfterBatch,
-			.wake = Api::WakeSource::Pass });
+		channel = a_context.RegisterEngineChannel({ .name = "LOD gates" });
 		LodGates::NoteRegistered(channel);
 		// No adoption guard is needed. A forced release reaches the scene as ordinary hidden and tracker events and wakes a pass.
 		component = a_context.RegisterCoordinatorComponent({ .name = "LOD gates",
 			.make = &MakeState,
 			.retirement = { .forgot = &Forgot },
-			.events = { .keys = &ApplyOutcomes, .stacked = &ApplyGateEvent, .detached = &RootDetached, .underMark = &UnderMark },
+			.events = { .stacked = &ApplyGateEvent, .applied = &ApplyOutcomes, .detached = &RootDetached, .underMark = &UnderMark },
 			.commit = { .settle = &Settle, .take = &Take },
 			.adoption = { .adopt = &Adopt } });
 		a_context.RegisterReportLines({ .name = "LOD gates",

@@ -9,36 +9,9 @@ namespace SceneRenderer::Extensions
 	{
 		// Written on the main thread by the early hooks, before InstallFeatures reads them.
 		bool entryOwnershipInstalled = false;
-		// Per need slot, its channel's index, or ~0u when unbound. Written at the end of InstallFeatures.
-		std::array<std::uint32_t, kEngineChannelNeedSlots> boundChannelNeeds = [] {
-			std::array<std::uint32_t, kEngineChannelNeedSlots> bound;
-			bound.fill(~0u);
-			return bound;
-		}();
 	}
 
 	static_assert(Api::kNodeFieldFadeAmount == SceneCapture::NodeRecord::kFadeAmount, "the Api's node fields are the capture's");
-
-	void BindEngineChannelNeeds(std::span<const std::string> a_needs)
-	{
-		const auto channels = RegisteredEngineChannels();
-		for (std::size_t n = 0; n < a_needs.size() && n < kEngineChannelNeedSlots; ++n)
-			for (std::uint32_t c = 0; c < channels.size(); ++c)
-				if (channels[c].name == a_needs[n])
-					boundChannelNeeds[n] = c;
-	}
-
-	void PushChannelKey(Api::EngineChannelId a_channel, const void* a_key)
-	{
-		std::uint32_t index = a_channel.index;
-		if (index != ~0u && (index & kEngineChannelNeedBit)) {
-			const std::uint32_t need = index & ~kEngineChannelNeedBit;
-			index = need < kEngineChannelNeedSlots ? boundChannelNeeds[need] : ~0u;
-		}
-		const auto channels = RegisteredEngineChannels();
-		if (index < channels.size() && channels[index].push)
-			channels[index].push(a_key);
-	}
 
 	void NoteEntryOwnershipInstalled() { entryOwnershipInstalled = true; }
 	bool EntryOwnershipInstalled() { return entryOwnershipInstalled; }

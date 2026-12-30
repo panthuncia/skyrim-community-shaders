@@ -279,10 +279,8 @@ namespace DCLF::Features::Lod::Gates
 		LodGates::DrainOutcomes(a_context.State<GateState>().gateOutcomesHeld);
 	}
 
-	void ApplyOutcomes(const Api::CoordinatorComponentContext& a_context, Api::EngineChannelId a_channel, std::span<const void* const>)
+	void ApplyOutcomes(const Api::CoordinatorComponentContext& a_context)
 	{
-		if (a_channel != channel)
-			return;
 		auto& state = a_context.State<GateState>();
 		for (const auto& outcome : state.gateOutcomesHeld) {
 			// A kept notice can arrive before or after its gate's flip outcome.

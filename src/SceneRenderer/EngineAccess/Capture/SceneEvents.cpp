@@ -796,16 +796,12 @@ namespace SceneRenderer::Extensions
 
 	void PushStacked(Api::EngineChannelId a_channel, std::uint64_t a_token, std::span<RE::NiAVObject* const> a_pinned, std::span<RE::NiAVObject* const> a_named)
 	{
-		const auto channels = RegisteredEngineChannels();
-		const bool wakes = a_channel.index < channels.size() && channels[a_channel.index].wake == Api::WakeSource::Pass;
-		SceneTracker::Get().PushStacked(a_channel.index, a_token, a_pinned, a_named, wakes);
+		SceneTracker::Get().PushStacked(a_channel.index, a_token, a_pinned, a_named);
 	}
 
-	void WakeChannel(Api::EngineChannelId a_channel)
+	void WakeComponents()
 	{
-		const auto channels = RegisteredEngineChannels();
-		if (a_channel.index < channels.size() && channels[a_channel.index].wake == Api::WakeSource::Pass)
-			WakeScenePass(SceneWake::Channel);
+		WakeScenePass(SceneWake::Channel);
 	}
 
 	void PushReservedHidden(const RE::NiAVObject* a_object)

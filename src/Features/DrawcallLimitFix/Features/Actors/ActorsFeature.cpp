@@ -13,7 +13,6 @@ namespace DCLF::Features::Actors
 
 		void Install(Api::InstallContext& a_context)
 		{
-			NeedFadeAmounts(a_context);
 			// Face part positions come from Features/Faces.
 			for (const auto technique : { Technique::FacegenRGBTint, Technique::Facegen, Technique::Hair, Technique::Eye })
 				a_context.RegisterTechnique({ .technique = static_cast<std::uint32_t>(technique) });

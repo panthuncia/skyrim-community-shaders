@@ -829,7 +829,7 @@ namespace SceneRenderer::Scene
 			}
 			DCLF_ZONE("CS.DCLF.Scene.ApplyGateOutcomes");
 			if (applied)
-				ComponentsChannelKeys(Api::ChannelApply::AfterBatch, nullptr);
+				ComponentsBatchApplied();
 		}
 		// Out of the world no frame runs the walk that frees slots, and no publication takes the open batch. The first pass after the end resets
 		// the tables as at a load and closes the batch, which goes once the frame side let go of the earlier publications.

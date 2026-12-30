@@ -87,10 +87,8 @@ namespace DCLF::Features::Lod::Covers
 		}
 
 		/** @brief After each batch. A detach is only known to the mirror until the batches after it, so none is skipped. */
-		void ResolveCovers(const CoverContext& a_context, Api::EngineChannelId a_channel, std::span<const void* const>)
+		void ResolveCovers(const CoverContext& a_context)
 		{
-			if (a_channel != coverChannel)
-				return;
 			auto& state = a_context.State<CoverState>();
 			for (auto& [token, cover] : state.waiting)
 				ResolveRoots(a_context, state, cover);
@@ -144,13 +142,10 @@ namespace DCLF::Features::Lod::Covers
 
 	void Register(Api::InstallContext& a_context)
 	{
-		coverChannel = a_context.RegisterEngineChannel({ .name = "LOD covers",
-			.kind = Api::ChannelKind::SceneStack,
-			.apply = Api::ChannelApply::AfterBatch,
-			.wake = Api::WakeSource::Pass });
+		coverChannel = a_context.RegisterEngineChannel({ .name = "LOD covers" });
 		const auto component = a_context.RegisterCoordinatorComponent({ .name = "LOD covers",
 			.make = &MakeCoverState,
-			.events = { .keys = &ResolveCovers, .stacked = &ApplyCover },
+			.events = { .stacked = &ApplyCover, .applied = &ResolveCovers },
 			.commit = { .settle = &SettleCovers },
 			.adoption = { .adopt = &AdoptCovers } });
 		a_context.RegisterReportLines({ .name = "LOD covers",

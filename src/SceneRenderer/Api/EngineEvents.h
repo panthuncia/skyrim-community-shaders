@@ -32,56 +32,27 @@ namespace SceneRenderer::Api
 		void (*afterWrites)() = nullptr;
 	};
 
-	enum class ChannelKind : std::uint8_t
-	{
-		// Pushed from any thread after the engine write. The drain never dereferences them.
-		Keys,
-		// On the scene's own event stack, ordered with the attaches and detaches around them. No drain.
-		SceneStack,
-	};
-
-	/**
-	 * @brief Where in a scene pass a channel's keys are applied. They are all drained at the pass's start, so a writer that also pushes a
-	 * mirror update pushes the update before the key.
-	 *
-	 * - BeforeStructural: after Core's fade snaps and amounts, before property and node events.
-	 * - AfterSwitches: after the switch events, before the leaf holds.
-	 * - AfterBatch: SceneStack only, with no keys: the component applies what it took itself.
-	 */
-	enum class ChannelApply : std::uint8_t
-	{
-		BeforeStructural,
-		AfterSwitches,
-		AfterBatch,
-	};
-
-	enum class WakeSource : std::uint8_t
-	{
-		None,
-		Pass,
-	};
-
 	using EngineChannelId = RegistrationId<struct EngineChannelTag>;
 
 	/**
-	 * @brief A feature's own key queue, fed by its hooks and drained by every scene pass into the components' keys hooks.
+	 * @brief A feature's engine events for the components, in one of two kinds.
+	 *
+	 * - With a drain, a key queue of its own, fed by its hooks after the engine write. Every scene pass drains it at its start, so a writer that
+	 *   also pushes a mirror update pushes the update before the key. The keys reach the components' keys hooks after the batch's attaches and
+	 *   detaches, channel by channel in registration order.
+	 * - Without one, its events go on the scene's own stack (PushStacked), ordered with the attaches and detaches around them. Each wakes a pass.
 	 *
 	 * - namesKeys: the writers' events carry no value of their own, so the mirror parity counts these keys as named.
-	 * - drain: scene lane, the only consumer. Moves every key pushed so far into a_sink, oldest first.
-	 * - push: optional, any thread, lock-free. Lets another feature's hooks push into this channel.
+	 * - drain: scene lane, the only consumer. Moves every key pushed so far into a_sink, oldest first, and never dereferences one.
 	 */
 	struct EngineChannel
 	{
 		std::string_view name;
-		ChannelKind kind = ChannelKind::Keys;
-		ChannelApply apply = ChannelApply::AfterSwitches;
-		WakeSource wake = WakeSource::None;
 		bool namesKeys = false;
 		std::size_t (*drain)(KeySink& a_sink) = nullptr;
-		void (*push)(const void* a_key) = nullptr;
 	};
 
-	/** @brief A SceneStack event. Pinned roots stay alive while the batch holds its pins. Never dereference the named ones. */
+	/** @brief An event on the scene's stack. Pinned roots stay alive while the batch holds its pins. Never dereference the named ones. */
 	struct Stacked
 	{
 		std::uint64_t token = 0;
@@ -98,7 +69,6 @@ namespace SceneRenderer::Api
 	};
 
 	// A node class whose OnVisible visits its own ordered list instead of its children: a BGSDecalNode's decals. Features/Decals defines both.
-
 	bool HasOrderedList(const void* a_rtti);
 	/** @brief Appends the list, once per captured node, in a copy group member or under the engine call that holds the node. */
 	void CaptureOrderedList(const RE::NiAVObject& a_node, std::vector<const void*>& a_out);

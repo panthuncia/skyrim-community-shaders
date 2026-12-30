@@ -15,8 +15,6 @@ namespace DCLF::Features::Actors
 {
 	Api::Feature Feature();
 	void InstallEngineEvents();
-	// At install, before the early hooks fire.
-	void NeedFadeAmounts(Api::InstallContext& a_context);
 	void RegisterActorRate(Api::InstallContext& a_context);
 	/** @brief A render's sun board (Native::RefitSun). The next update's animation stamp counts an actor in its cascades as in a shadow view. Render thread. */
 	void PostDrawnSun(const Shadows::Sun::SunFrame& a_board);

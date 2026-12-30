@@ -48,7 +48,6 @@ namespace SceneRenderer::Extensions
 			std::vector<Api::ReportLines> reportLines;
 			std::vector<Api::OwnedRootsObserver> ownedRootsObservers;
 			std::vector<Api::EngineChannel> engineChannels;
-			std::vector<std::string> engineChannelNeeds;
 			std::vector<Api::TableFamily> tableFamilies;
 			std::vector<Api::CoordinatorComponent> coordinatorComponents;
 			TechniqueEntries techniques{};
@@ -315,20 +314,14 @@ namespace SceneRenderer::Extensions
 
 			Api::EngineChannelId RegisterEngineChannel(const Api::EngineChannel& a_channel) override
 			{
-				// A SceneStack channel's events live on the scene's stack, so there is no queue to drain.
-				if (a_channel.name.empty() || (a_channel.kind != Api::ChannelKind::SceneStack && !a_channel.drain))
-					Refuse("{} registered an incomplete engine channel", feature);
+				if (a_channel.name.empty())
+					Refuse("{} registered an engine channel without a name", feature);
 				if (std::ranges::find(lists.engineChannels, a_channel.name, &Api::EngineChannel::name) != lists.engineChannels.end())
 					Refuse("{}'s engine channel {} has a name another channel has", feature, a_channel.name);
 				if (lists.engineChannels.size() >= kEngineChannelSlots)
 					Refuse("{}'s engine channel {} is one past kEngineChannelSlots: grow it first", feature, a_channel.name);
 				lists.engineChannels.push_back(a_channel);
 				return { static_cast<std::uint32_t>(lists.engineChannels.size() - 1) };
-			}
-
-			Api::EngineChannelId NeedEngineChannel(std::string_view a_name) override
-			{
-				return { kEngineChannelNeedBit | NeedSlot(lists.engineChannelNeeds, a_name, "engine channel", kEngineChannelNeedSlots, "kEngineChannelNeedSlots") };
 			}
 
 			Api::TableFamilyId RegisterTableFamily(const Api::TableFamily& a_family) override
@@ -762,21 +755,6 @@ namespace SceneRenderer::Extensions
 			std::string_view feature;
 
 		private:
-			// The slot of a_name in a_needs. A name needed twice has one slot.
-			std::uint32_t NeedSlot(std::vector<std::string>& a_needs, std::string_view a_name, std::string_view a_what, std::size_t a_slots, std::string_view a_limit)
-			{
-				if (a_name.empty())
-					Refuse("{} needs an unnamed {}", feature, a_what);
-				const auto at = std::ranges::find(a_needs, a_name);
-				const auto slot = static_cast<std::uint32_t>(at - a_needs.begin());
-				if (at == a_needs.end()) {
-					if (slot >= a_slots)
-						Refuse("{}'s need of {} {} is one past {}: grow it first", feature, a_what, a_name, a_limit);
-					a_needs.emplace_back(a_name);
-				}
-				return slot;
-			}
-
 			Lists& lists;
 		};
 	}
@@ -820,8 +798,6 @@ namespace SceneRenderer::Extensions
 			if (integration.install)
 				integration.install(context);
 		}
-		// A channel needed by name may come from a later feature.
-		BindEngineChannelNeeds(lists.engineChannelNeeds);
 		ResolveViews(lists.views, lists.viewWork, lists.viewRoots, lists.cullHiddenSources);
 		ResolveShadowViews(lists.occlusionMaps, lists.shadowSources);
 		ResolveViewBits();

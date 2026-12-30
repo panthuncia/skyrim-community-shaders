@@ -49,8 +49,6 @@ namespace SceneRenderer::Api
 		/** @brief Returns false, and never calls the observer, when the entry ownership failed to install. */
 		virtual bool RegisterOwnedRootsObserver(const OwnedRootsObserver& a_observer) = 0;
 		virtual EngineChannelId RegisterEngineChannel(const EngineChannel& a_channel) = 0;
-		/** @brief Looks up a channel by name, from any feature. Pushes are dropped until every install has run. */
-		virtual EngineChannelId NeedEngineChannel(std::string_view a_name) = 0;
 		virtual TableFamilyId RegisterTableFamily(const TableFamily& a_family) = 0;
 		virtual CoordinatorComponentId RegisterCoordinatorComponent(const CoordinatorComponent& a_component) = 0;
 		virtual void RegisterTechnique(const TechniqueContribution& a_technique) = 0;

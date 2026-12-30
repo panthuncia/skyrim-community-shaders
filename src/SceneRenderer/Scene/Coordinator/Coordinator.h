@@ -723,8 +723,8 @@ namespace SceneRenderer
 		void ComponentsListed(RE::BSGeometry& a_geometry, const Tracked& a_tracked, Api::EntryClass a_class);
 		Api::CoordinatorComponent::Resolution ComponentsResolve(Api::EntryWrite& a_write, Api::EntryClass a_class);
 		void ComponentsStreamed(std::uint32_t a_slot, Api::EntryWrite& a_write, Api::EntryClass a_class);
-		/** @brief No keys without a batch. */
-		void ComponentsChannelKeys(Api::ChannelApply a_apply, const EventBatch* a_batch);
+		void ComponentsChannelKeys(const EventBatch& a_batch);
+		void ComponentsBatchApplied();
 		/** @brief Api::kVetoHold, kVetoObserve or 0. */
 		void SetEntryVeto(const void* a_entry, std::uint8_t a_veto);
 		Api::ObservedState ObservedSlotOf(std::uint32_t a_slot) const;

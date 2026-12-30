@@ -110,7 +110,7 @@ namespace DCLF::Features::Lod::Gates
 	void Settle(const Api::CoordinatorComponentContext& a_context, bool a_live);
 	/** @brief Runs before the pass's events are collected. */
 	void Take(const Api::CoordinatorComponentContext& a_context);
-	void ApplyOutcomes(const Api::CoordinatorComponentContext& a_context, Api::EngineChannelId a_channel, std::span<const void* const> a_keys);
+	void ApplyOutcomes(const Api::CoordinatorComponentContext& a_context);
 	void Forgot(const Api::CoordinatorComponentContext& a_context, const void* a_entry);
 
 	/**

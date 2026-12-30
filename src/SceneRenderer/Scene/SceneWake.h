@@ -24,7 +24,7 @@ namespace SceneRenderer
 		Catalog,    // a new pipeline catalog
 		LoadDrain,  // a Present or frame start under a load screen
 		Capture,    // the game half's captures for the pass
-		Channel,    // an engine channel's wake (Extensions::WakeChannel)
+		Channel,    // a feature's stacked event, or Extensions::WakeComponents
 		Holders,    // a holder census wants the scene lane's counts
 		PublicationTaken,  // the snapshot builder took the publication that held changes back
 		Count

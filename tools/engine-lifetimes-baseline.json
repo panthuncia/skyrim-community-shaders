@@ -62,7 +62,6 @@
     "src/Features/DrawcallLimitFix/Features/Effects/EffectWrites.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Faces/FaceShapes.cpp": 2,
     "src/Features/DrawcallLimitFix/Features/Faces/FaceSnapshots.cpp": 2,
-    "src/Features/DrawcallLimitFix/Features/Fades/FadeEvents.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Fades/FadeRootBounds.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/Fades/FadeRoots.cpp": 4,
     "src/Features/DrawcallLimitFix/Features/Fades/FadeWriteBack.cpp": 1,

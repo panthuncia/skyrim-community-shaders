@@ -306,7 +306,7 @@ namespace DCLF::Features::Lod::LodGates
 				return;
 			outcomes.Push({ a_token, false, { a_nodes[0], a_nodes[1] } });
 			counters.kept.fetch_add(1, std::memory_order_relaxed);
-			Extensions::WakeChannel(gatesChannel);
+			Extensions::WakeComponents();
 		}
 
 		struct Opened
@@ -548,7 +548,7 @@ namespace DCLF::Features::Lod::LodGates
 			counters.superseded.fetch_add(1, std::memory_order_relaxed);
 			NoteForced(a_gate);
 			Recycle(a_side, &a_gate);
-			Extensions::WakeChannel(gatesChannel);
+			Extensions::WakeComponents();
 		}
 
 		// A later swap stole this block again, so the earlier gate's copy only drops its reference.
@@ -621,7 +621,7 @@ namespace DCLF::Features::Lod::LodGates
 			counters.flushes[static_cast<std::size_t>(a_reason)].fetch_add(1, std::memory_order_relaxed);
 			Publish(side);
 			if (!forced.empty())
-				Extensions::WakeChannel(gatesChannel);
+				Extensions::WakeComponents();
 		}
 
 		// Hides a block before its attach, unless it is already attached, since a shown block must not go dark.
