@@ -106,8 +106,6 @@ namespace SceneRenderer::Family
 		 */
 		void Prebuild();
 
-		std::size_t Built() const;
-
 		/** @brief Asked of the program service, and those of them whose build is done. */
 		struct Counts
 		{

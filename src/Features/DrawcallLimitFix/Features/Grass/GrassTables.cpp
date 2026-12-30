@@ -3,7 +3,6 @@
 #include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/Textures/TextureFeedback.h"
-#include "Features/DrawcallLimitFix/Features/Grass/Diagnostics/GrassEvents.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassMirror.h"
 #include "Features/GrassCollision.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -14,7 +13,6 @@
 #include "SceneRenderer/Gpu/NamedRefs.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
-#include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/LeaseEvents.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Dropped.h"
@@ -245,8 +243,9 @@ namespace DCLF::Features::Grass
 		template <class Row>
 		bool Bind(OwnedRow<Row>& a_row, DescriptorIndex Row::* a_field, ID3D11ShaderResourceView* a_view)
 		{
+			auto& textures = GpuTextures::Get();
 			GpuTextures::Binding binding;
-			return GpuTextures::Get().ResolveBinding(a_view, 0).Take(binding).Ready() && a_row.Bind(a_field, std::move(binding));
+			return textures.ResolveBinding(a_view, 0).Take(binding).Ready() && a_row.Bind(a_field, textures.OfKind(std::move(binding), GpuTextures::ViewKind::Texture2D));
 		}
 
 		constexpr Util::Outcome kBound{ .answer = Util::Answer::Ready };
@@ -256,9 +255,10 @@ namespace DCLF::Features::Grass
 		{
 			if (!a_view)
 				return { .why = "one of its textures was not loaded" };
+			auto& textures = GpuTextures::Get();
 			GpuTextures::Binding binding;
-			const Util::Outcome outcome = GpuTextures::Get().ResolveFollowingWindow(a_view, 0).Take(binding);
-			if (outcome.Ready() && !a_row.Bind(a_field, std::move(binding)))
+			const Util::Outcome outcome = textures.ResolveFollowingWindow(a_view, 0).Take(binding);
+			if (outcome.Ready() && !a_row.Bind(a_field, textures.OfKind(std::move(binding), GpuTextures::ViewKind::Texture2D)))
 				return { .why = "one of its textures has no descriptor" };
 			return outcome;
 		}
@@ -809,10 +809,12 @@ namespace DCLF::Features::Grass
 			const bool owned = IndirectDraws::Get().DrawFamilyOwned(Api::DrawFamily::Grass);
 			UploadGrass(a_commit.adopted, mirror, *tables, *a_commit.latched, a_commit.executionOwners, owned, a_commit.frame);
 			// Nothing else draws grass, so this leaves a visible hole.
-			if (owned && mirror.InstanceSlots() && !tables->ready.load(std::memory_order_acquire))
-				Diagnostics::Notify(GrassMissed{ a_commit.frame, mirror.InstanceSlots(), a_commit.adopted.Of(*tables->instances).units, mirror.BucketSlots(),
-					a_commit.adopted.Of(*tables->buckets).units, mirror.ShapeSlots(), a_commit.adopted.Of(*tables->shapes).units, mirror.MeshSlots(),
-					a_commit.adopted.Of(*tables->meshes).units });
+			if (owned && mirror.InstanceSlots() && !tables->ready.load(std::memory_order_acquire) && tables->missedCommits++ < 8)
+				logger::warn(
+					"[DCLF] grass: frame {}: the depth commit could not draw (tables {} of {} instance slots, {} of {} bucket "
+					"slots, {} of {} shape slots, {} of {} mesh slots)",
+					a_commit.frame, mirror.InstanceSlots(), a_commit.adopted.Of(*tables->instances).units, mirror.BucketSlots(), a_commit.adopted.Of(*tables->buckets).units,
+					mirror.ShapeSlots(), a_commit.adopted.Of(*tables->shapes).units, mirror.MeshSlots(), a_commit.adopted.Of(*tables->meshes).units);
 		}
 	}
 

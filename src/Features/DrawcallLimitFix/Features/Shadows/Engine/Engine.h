@@ -1,6 +1,6 @@
 #pragma once
 
-// The shadow epoch, which draws the shadow views and the occlusion maps: its passes, its frame points, and the hook on the engine's
+// The shadow epoch, which draws the shadow views and the occlusion maps: its passes, and the hook on the engine's
 // shadow light selection. This namespace hides SceneRenderer::Engine, so sources here name the engine access in full.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -23,8 +23,6 @@ namespace DCLF::Features::Shadows::Engine
 	Api::Feature Feature();
 
 	void RegisterPasses(Api::InstallContext& a_context);
-
-	void RegisterShadowEpochs(Api::InstallContext& a_context);
 
 	void InstallCasterHooks();
 	/**

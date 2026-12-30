@@ -83,7 +83,6 @@ namespace SceneRenderer::Draws
 
 	private:
 		const void* payload = nullptr;  // the set's, or the pending one's
-		std::uint32_t lanes = 0;
 		bool forwardOnly = false;
 		std::shared_ptr<Direct::ViewBatchSet> set, building;
 		std::shared_ptr<Pending> pending;
@@ -94,11 +93,6 @@ namespace SceneRenderer::Draws
 		std::uint64_t listSets = 0;
 		std::unique_ptr<detail::ShadowCasters> casters;  // with ShadowEvents only
 	};
-
-	/** @brief Any thread. Lanes per batch for the next sets. More lanes coalesce more draws. */
-	std::uint32_t BatchLanes();
-	/** @brief Any thread. Rounded up to a multiple of 8 within [8, 65528]. The next snapshot remakes its set. */
-	void SetBatchLanes(std::uint32_t a_lanes);
 
 	/** @brief Render thread. Keeps a_set's sequences from reuse until a_point. Call wherever the installed payload is bound. */
 	void BindViewBatches(const Direct::ViewBatchSet& a_set, std::uint64_t a_point);

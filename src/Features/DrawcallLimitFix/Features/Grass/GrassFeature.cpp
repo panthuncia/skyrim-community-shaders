@@ -13,7 +13,6 @@ namespace DCLF::Features::Grass
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::Grass });
 			a_context.RegisterGeometryClaim({ .family = "grass", .claims = &ClaimsGeometry });
 			RegisterTables(a_context);
 			RegisterPasses(a_context);

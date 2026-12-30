@@ -28,7 +28,7 @@ namespace SceneRenderer::Scene
 			bool leafWaiting = false;
 			std::uint64_t identity = 0;
 			std::uint64_t groupIdentity = 0;
-			const RE::TESObjectREFR* ownerReference = nullptr;  // its owner class's, for lookup only
+			const RE::TESObjectREFR* ownerReference = nullptr;  // the actor that owns it, for lookup only
 			const void* ancestorKey = nullptr;                  // AncestorKeyOf, refreshed on structural attachment
 			std::uint64_t ancestorMapGeneration = 0;
 			std::int32_t ancestorValue = -1;
@@ -76,7 +76,7 @@ namespace SceneRenderer::Scene
 			RE::NiPointer<RE::NiAVObject> fadeNodeRef;
 			std::uint8_t veto = 0;
 			// Separate from entryClass, since a face shape is both.
-			Extensions::OwnerClassRule owner;
+			bool actorOwned = false;
 			bool ownerResolved = false;
 			Ineligible accumulateReason = Ineligible::None;
 			std::uint64_t accumulateReasonPass = 0;  // a join failed for a verdict of this pass

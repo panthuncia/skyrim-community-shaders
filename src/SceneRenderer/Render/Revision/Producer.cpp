@@ -334,7 +334,7 @@ namespace SceneRenderer
 				SceneBufferSet::Require(a_build, a_latch, static_cast<std::uint32_t>(bytes), 0);
 		}
 
-		MainShapeInputs MainShapeInputsOf(const MainLayout& a_layout, bool a_depthOnly, CullMode a_cullMode)
+		MainShapeInputs MainShapeInputsOf(const MainLayout& a_layout, bool a_depthOnly)
 		{
 			MainShapeInputs in;
 			in.depthOnly = a_depthOnly;
@@ -343,7 +343,6 @@ namespace SceneRenderer
 			in.terrainCapacity = a_layout.terrainCapacity;
 			in.forwardCapacity = a_layout.forwardCapacity;
 			in.refractionCapacity = a_layout.refractionCapacity;
-			in.cullMode = a_cullMode;
 			return in;
 		}
 
@@ -370,7 +369,6 @@ namespace SceneRenderer
 			frame->samplerHeap = a_in.samplerHeap;
 			frame->indirect = a_in.indirect;
 			frame->families = a_in.families;
-			frame->cullMode = a_in.cullMode;
 			frame->latch = a_in.latch;
 			frame->latchLayout = a_in.latchLayout;
 			frame->zCalls = a_in.zCalls;
@@ -468,7 +466,7 @@ namespace SceneRenderer
 			note(a_last.tables != a_next.tables, Reuse::kMovedTables);
 			note(!same(a_last.catalog, a_next.catalog), Reuse::kMovedCatalog);
 			note(a_last.tablesGeneration != a_next.tablesGeneration, Reuse::kMovedGeneration);
-			note(a_last.inputs != a_next.inputs || a_last.toggles != a_next.toggles, Reuse::kMovedInputs);
+			note(a_last.inputs != a_next.inputs, Reuse::kMovedInputs);
 			note(a_last.lookups != a_next.lookups, Reuse::kMovedLookups);
 			note(a_last.shadowRows != a_next.shadowRows, Reuse::kMovedShadowRows);
 			note(a_last.volatiles != a_next.volatiles, Reuse::kMovedVolatiles);
@@ -485,7 +483,7 @@ namespace SceneRenderer
 			const auto& inputs = producer.inputs;
 			a_producer.UpdateDrawBound(tables, a_publication.tablesGeneration);
 			a_key = { TablesWitness(tables, producer.drawBound), a_publication.catalog, a_publication.tablesGeneration, inputs.generation,
-				a_publication.toggles, LookupsWitness(a_lookups, tables), ShadowRowsWitness(a_lookups, inputs.shadowPlacements, producer.occlusionLayouts),
+				LookupsWitness(a_lookups, tables), ShadowRowsWitness(a_lookups, inputs.shadowPlacements, producer.occlusionLayouts),
 				VolatileInputs(inputs) };
 			return a_reuse.valid ? MovedRequirements(a_reuse.key, a_key) : ~0u;
 		}
@@ -582,8 +580,6 @@ namespace SceneRenderer
 		auto& reuse = revisionReuse;
 		reuse.reusedNow = false;
 		revisionInputsSlot.TakeInto(producer.inputs);
-		// The frames that install the publication draw under its toggles.
-		producer.toggles = a_publication.toggles;
 		producer.frame = a_frame;
 		auto& buffers = SceneBufferSet::Get();
 		buffers.SetUploads(producer.inputs.uploads);
@@ -751,7 +747,7 @@ namespace SceneRenderer
 				ViewForwardSlotsOf(tables, viewOn[v] && producer.inputs.cpuPipeline, viewForwardSlots);
 			for (std::size_t d = 0; traits.trees && d < Extensions::kDrawFamilies; ++d) {
 				const auto family = static_cast<Api::DrawFamily>(d);
-				viewRevisionFaces[d] = viewOn[v] && Extensions::DrawFamilyHasFaces(family) && Extensions::DrawFamilyOn(family) ?
+				viewRevisionFaces[d] = viewOn[v] && Extensions::DrawFamilyHasFaces(family) ?
 				                           ForwardPipelineOf(a_make.catalog, ForwardPipelineKey{ 0, 0, DrawFamilyLaneSlotOf(family).forwardFlags }, view.targets) :
 				                           rhi::PipelineHandle{};
 			}
@@ -805,7 +801,7 @@ namespace SceneRenderer
 			if (!inputs.mainKnown[shape] || !a_make.indirect.valid)
 				continue;
 			const bool depthOnly = shape == kDepthShape;
-			auto in = MainShapeInputsOf(a_layout, depthOnly, producer.toggles.cullMode);
+			auto in = MainShapeInputsOf(a_layout, depthOnly);
 			in.latch = a_sealed.Latch(handles.main);
 			in.latchLayout = producer.latches.main;
 			in.viewport = inputs.viewport[shape];
@@ -913,7 +909,6 @@ namespace SceneRenderer
 		mix(inputs.resourceHeap.generation);
 		mix(inputs.samplerHeap.index);
 		mix(inputs.samplerHeap.generation);
-		mix(std::to_underlying(producer.toggles.cullMode));
 		group = kKeyLookups;
 		mix(a_make.lookupsWitness);
 		mix(ShadowRowsWitness(lookups, inputs.shadowPlacements, producer.occlusionLayouts));

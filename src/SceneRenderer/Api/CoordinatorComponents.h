@@ -141,14 +141,12 @@ namespace SceneRenderer::Api
 		/**
 		 * @brief Writes of the entry class this component follows.
 		 *
-		 * - takes: whether the class's objects are DCLF's. The hooks run either way.
 		 * - resolve: fills the entry's second vertex stream. Return Waiting only when a later event is certain, or the entry waits for good.
 		 * - streamed: points the slot at that stream.
 		 */
 		struct EntryClassHooks
 		{
 			EntryClass follows = EntryClass::None;
-			bool takes = false;
 			void (*listed)(const CoordinatorComponentContext& a_context, const EntryWrite& a_write) = nullptr;
 			Resolution (*resolve)(const CoordinatorComponentContext& a_context, EntryWrite& a_write) = nullptr;
 			void (*streamed)(const CoordinatorComponentContext& a_context, std::uint32_t a_slot, EntryWrite& a_write) = nullptr;

@@ -43,13 +43,6 @@ namespace DCLF::Diagnostics
 		std::uint32_t sceneFrame;
 	};
 
-	/** @brief The colour commits whose sun test ran without the sun's cascades since the last report. */
-	struct ColourSunTestReport
-	{
-		std::uint32_t empty;
-		std::uint32_t frames;  // the commits the report covers
-	};
-
 	/** @brief A shape's entry ranges changed, for the mesh history. */
 	struct EntryRangesChanged
 	{

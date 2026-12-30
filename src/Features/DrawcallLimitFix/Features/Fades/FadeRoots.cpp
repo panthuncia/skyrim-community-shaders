@@ -199,7 +199,7 @@ namespace SceneRenderer::Scene
 				if (current < state.owners.size())
 					a_context.HandBack(std::move(state.owners[current]));
 				roots.fadeRoots[current] = FadeRootStatic{};
-				a_context.tables.Retire(SceneTables::kRetiredFamilyRow, current, FadeRootFamilyId().index);
+				a_context.tables.Retire(LiveTables::kRetiredFamilyRow, current, FadeRootFamilyId().index);
 				family.Mark(current);
 			}
 			current = kNoFadeRoot;

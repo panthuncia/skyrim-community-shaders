@@ -42,8 +42,7 @@ namespace DCLF::Features::Water::WaterScene
 
 	void Install(Api::InstallContext& a_context)
 	{
-		a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::Water, .categoryRoots = &GatherRoots });
-		// Must register after the object class.
+		a_context.RegisterCategoryRoots({ .gather = &GatherRoots });
 		RegisterPort(a_context);
 		RegisterCensus(a_context);
 		RegisterRows(a_context);

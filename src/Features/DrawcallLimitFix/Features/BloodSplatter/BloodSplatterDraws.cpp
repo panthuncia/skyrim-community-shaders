@@ -174,10 +174,6 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 				const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
 				client->draws.Commit(client->id, latchRun, client->Current(), [](const Draw& a_draw) -> const DrawConstants& { return a_draw.constants; });
 			};
-			a_desc.executed = [client = a_client](const FrameAnchors::Point&) {
-				if (client->CountExecuted())
-					logger::info("[DCLF] blood splatter: the first screen blood run drawn by the graph");
-			};
 			logger::info("[DCLF] blood splatter: the {} client is made for the scene target {}", kClientId, a_target.Id());
 			return true;
 		}
@@ -228,12 +224,5 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 	bool Submit(std::shared_ptr<Run> a_run)
 	{
 		return GetState().clients.Submit(0, std::move(a_run));
-	}
-
-	std::string Status()
-	{
-		const auto& state = GetState();
-		return fmt::format("{} runs ({} drawn), {} draws, {} programs", state.clients.Runs(), state.clients.Executed(), state.clients.Draws(),
-			state.programs.Built());
 	}
 }

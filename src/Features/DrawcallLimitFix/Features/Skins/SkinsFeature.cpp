@@ -7,8 +7,6 @@ namespace DCLF::Features::Skins
 	{
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::Skinned });
-			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::SkinPartitions });
 			RegisterReport(a_context);
 		}
 	}

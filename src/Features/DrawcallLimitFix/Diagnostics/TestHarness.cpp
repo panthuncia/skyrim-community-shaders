@@ -118,7 +118,7 @@ namespace DCLF
 		}
 
 		/** @brief Runs one "dclf:<name>=<arg>" line. Returns false with a_error set for an unknown name. A bad argument is logged and ignored. */
-		bool RunDclfCommand(const std::string& command, SceneRenderer::ToggleSet& a_toggles, std::string& a_error)
+		bool RunDclfCommand(const std::string& command, std::string& a_error)
 		{
 			// Timing runs find their phases in the Tracy capture by this zone.
 			DCLF_ZONE("CS.DCLF.TestCommand");
@@ -285,55 +285,32 @@ namespace DCLF
 				SceneRenderer::Draws::shadowMinTexels.store(std::strtof(texels, nullptr), std::memory_order_relaxed);
 				return true;
 			}
-			// "dclf:cull=off|frustum|occlusion" sets GPU culling's live mode.
-			if (const auto* mode = ArgumentOf(command, "dclf:cull=")) {
-				const std::string_view value = mode;
-				a_toggles.cullMode = value == "occlusion" ? SceneRenderer::CullMode::Occlusion : value == "frustum" ? SceneRenderer::CullMode::Frustum :
-				                                                                                                      SceneRenderer::CullMode::Off;
-				return true;
-			}
 			// "dclf:pipeline=auto|gpu|cpu" applies with the revision that carries it.
 			if (const auto* name = ArgumentOf(command, "dclf:pipeline=")) {
 				if (const auto pipeline = SceneRenderer::PipelineOf(name))
-					a_toggles.pipeline = *pipeline;
+					SceneRenderer::PipelineSetting() = *pipeline;
 				else
 					a_error = fmt::format("{}: not a pipeline (auto, gpu, cpu)", command);
 				return true;
 			}
-			// "dclf:cpu-batch=<lanes>" applies from the next snapshot.
-			if (const auto* lanes = ArgumentOf(command, "dclf:cpu-batch=")) {
-				SceneRenderer::Draws::SetBatchLanes(CountOf(lanes));
-				return true;
-			}
 			if (RunTextureStreamingCommand(command))
 				return true;
-			// "dclf:<toggle name>=<0|1>" sets a live toggle as the menu does.
-			const auto equals = command.find('=');
-			const auto name = command.substr(5, equals == std::string::npos ? std::string::npos : equals - 5);
-			if (name != SceneRenderer::kPlainSnowSparkleName) {
-				a_error = fmt::format("no DCLF command or toggle named '{}'", name);
-				return false;
-			}
-			a_toggles.plainSnowSparkle = equals != std::string::npos && command.substr(equals + 1) != "0";
-			return true;
+			a_error = fmt::format("no DCLF command named '{}'", command);
+			return false;
 		}
 	}
 
 	void RegisterTestCommands()
 	{
 		Testing::RegisterCommandPrefix("dclf:", [](const std::string& a_name, const std::string& a_arg, std::string& a_error) {
-			// Committing an unchanged set is no event, so commands that are no toggle do nothing here.
-			auto toggles = SceneRenderer::Toggles::Get().Requested();
-			const bool ran = RunDclfCommand(a_arg.empty() ? a_name : a_name + "=" + a_arg, toggles, a_error);
-			SceneRenderer::Toggles::Get().Commit(toggles, "cs-test");
-			return ran;
+			return RunDclfCommand(a_arg.empty() ? a_name : a_name + "=" + a_arg, a_error);
 		});
-		// Until frames draw under the requested toggles.
+		// Until frames draw with the requested pipeline.
 		Testing::RegisterWait("settled", [] {
 			if (globals::state->IsFeatureDisabled("DrawcallLimitFix"))
 				return true;
-			const auto& requested = SceneRenderer::Toggles::Get().Requested();
-			return SceneRenderer::Toggles::Get().Frame() == requested &&
+			const auto requested = SceneRenderer::PipelineSetting().Get();
+			return SceneRenderer::PipelineSetting().Adopted() == requested &&
 			       SceneRenderer::Draws::CpuFrame() == SceneRenderer::Draws::CpuPipelineForCell(requested, SceneRenderer::Draws::AttachedGraphConditions().interior);
 		});
 		Testing::RegisterExitReport([] {

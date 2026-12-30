@@ -162,7 +162,14 @@ namespace DCLF
 		Binding NullOf(ViewKind a_kind);
 
 		/**
-		 * @brief a_resolved, or a_kind's zero-reading view for an empty slot or a texture that can never be read. What is still waited for stays so:
+		 * @brief a_import, or a_kind's zero-reading view when the import is of another kind: some files are, and a shader's read of such a
+		 * descriptor is undefined, where D3D11 reads zero. a_import is ResolveBinding's or a reply's, whose owner is an import. Any thread that
+		 * resolves.
+		 */
+		Binding OfKind(Binding a_import, ViewKind a_kind);
+
+		/**
+		 * @brief a_resolved, or a_kind's zero-reading view for an empty slot, a texture of another kind or one that can never be read. What is still waited for stays so:
 		 * drawn as zero it would show, or bake, the wrong image.
 		 */
 		Util::Resolved<Binding> OrNull(Util::Resolved<Binding> a_resolved, ViewKind a_kind = ViewKind::Texture2D);

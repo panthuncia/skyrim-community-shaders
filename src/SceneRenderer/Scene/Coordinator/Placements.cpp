@@ -85,8 +85,8 @@ namespace SceneRenderer::Scene
 	bool Coordinator::IsPlacedMover(const Tracked& a_tracked) const
 	{
 		// An actor's skeleton moves with no controller or body on its chain, through Havok's behaviour graph.
-		return ((a_tracked.moverTraits & (kTraitMoves | kTraitRootMoves | kTraitSkin)) || ((a_tracked.moverTraits & kTraitOwnerClass) && a_tracked.owner.ownMotion)) &&
-		       a_tracked.geometry && a_tracked.slot < tables.objects.size();
+		return (a_tracked.moverTraits & (kTraitMoves | kTraitRootMoves | kTraitSkin | kTraitActor)) && a_tracked.geometry &&
+		       a_tracked.slot < tables.objects.size();
 	}
 
 	void Coordinator::NoteMover(RE::BSGeometry* a_geometry, const Tracked& a_tracked)

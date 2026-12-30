@@ -253,7 +253,6 @@ namespace SceneRenderer
 				std::weak_ptr<const PipelineCatalog> catalog;
 				std::uint32_t tablesGeneration = 0;
 				std::uint64_t inputs = 0;      // RevisionInputs::generation
-				ToggleSet toggles{};           // the publication's
 				std::uint64_t lookups = 0;     // RevisionMake::lookupsWitness
 				std::uint64_t shadowRows = 0;  // ShadowRowsWitness
 				std::uint64_t volatiles = 0;   // other inputs, such as the event lists' asks

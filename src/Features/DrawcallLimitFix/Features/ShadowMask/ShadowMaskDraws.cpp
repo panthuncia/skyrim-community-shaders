@@ -241,10 +241,6 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 				const org::RunRef latchRun = org::host::CurrentRun(*host);
 				client->draws.Commit(client->id, latchRun, run, [](const Draw& a_draw) -> const DrawConstants& { return a_draw.constants; });
 			};
-			a_desc.executed = [client = a_client](const FrameAnchors::Point&) {
-				if (client->CountExecuted())
-					logger::info("[DCLF] shadow mask: the first {} run drawn by the graph", client->id);
-			};
 			const auto late = a_client->inputs.Unregistered();
 			logger::info("[DCLF] shadow mask: the {} client is made for {} (published inputs it may read: {}{})", a_client->id, a_target.Id(),
 				a_client->inputs.Describe(), late.empty() ? std::string() : std::format("; not published yet: {}", late));
@@ -319,11 +315,5 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 	{
 		const auto view = static_cast<std::size_t>(a_run->view);
 		GetState().clients.Submit(view, std::move(a_run));
-	}
-
-	std::string Status()
-	{
-		const auto& state = GetState();
-		return fmt::format("{} runs ({} drawn), {} draws, {} programs", state.clients.Runs(), state.clients.Executed(), state.clients.Draws(), state.programs.Built());
 	}
 }

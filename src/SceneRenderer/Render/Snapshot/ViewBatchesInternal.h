@@ -272,10 +272,9 @@ namespace SceneRenderer::Draws::detail
 	}
 
 	/** @brief A new set of a_in, with what holds for every list. */
-	inline std::shared_ptr<Direct::ViewBatchSet> NewSet(const ViewBatchInputs& a_in, const RowBases& a_rows, std::uint32_t a_lanes)
+	inline std::shared_ptr<Direct::ViewBatchSet> NewSet(const ViewBatchInputs& a_in, const RowBases& a_rows)
 	{
 		auto set = std::make_shared<Direct::ViewBatchSet>();
-		set->lanes = a_lanes;
 		set->keep = a_in.keep;
 		set->indexContents = Direct::IndexContentsOf(a_in.tables->geometries);  // the tables the payloads were built from
 		static Direct::IndexContentsSerials s_contentsSerials;

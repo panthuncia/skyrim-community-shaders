@@ -13,12 +13,10 @@
 #include "SceneRenderer/Render/Direct/Direct.h"
 #include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Runtime/SceneGraph.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "State.h"
 #include "TextureStreaming/Policy.h"
 #include "TextureStreaming/Streamer.h"
@@ -311,22 +309,13 @@ namespace DCLF::Features::Streaming
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterPass({ .key = "texture-streaming.feedback-readback", .passName = "cs.dclf.texture-feedback-readback", .kind = Api::PassKind::Copy, .make = &MakeFeedbackReadback, .cpuPipeline = true });
-			const auto master = a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM", .kind = Api::SwitchKind::Feature, .reduced = Api::SwitchReduced::Zero, .description = "0: the game's textures stay whole, not shells with streamed mip windows; read at the first texture load" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_BASE", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "the base window's largest side (default 128)" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_BUDGET_MB", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "a limit on memory use under the video memory target, in MiB, that streaming keeps to (default: none)" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_RATE_MB", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "upgrades started per second, in MiB (default 256)" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_VISIBLE_OFFSET", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "over the budget, how many mips what is on screen may step down (default 1; 0 loads what it asks for)" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_DELAY_MS", .kind = Api::SwitchKind::Test, .reduced = Api::SwitchReduced::Never, .description = "a delay before each background window build, to see late windows" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_DISTANCE_SCALE", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "the distance estimate's sharpness: above 1 finer mips (default 1)" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_DISTANCE", .kind = Api::SwitchKind::Feature, .reduced = Api::SwitchReduced::Never, .description = "0: no distance estimate (over the menu's setting)" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_FEEDBACK", .kind = Api::SwitchKind::Feature, .reduced = Api::SwitchReduced::Never, .description = "0: no shader feedback (over the menu's setting)" });
-			if (!TextureStreaming::Enabled() || !master)
+			if (!TextureStreaming::Enabled())
 				return;
 			a_context.RegisterCommitHook({ .name = "texture-streaming", .commit = &Commit });
 
 			TextureStreaming::SetScheduler({ [](TextureStreaming::TextureId a_id, std::uint64_t a_revision, std::uint32_t a_top) {
 												const auto posted = std::chrono::steady_clock::now();
-												SceneScheduler::Graph().PostTextureWindow(a_id, a_revision, [a_id, a_top, posted] {
+												SceneRenderer::Runtime::SceneGraph::Shared().PostTextureWindow(a_id, a_revision, [a_id, a_top, posted] {
 													const auto started = std::chrono::steady_clock::now();
 													const auto pending = TextureStreaming::BuildWindowAsync(a_id, a_top);
 													if (Diagnostics::Observe().stats) {
@@ -347,7 +336,7 @@ namespace DCLF::Features::Streaming
 													return Readiness(pending);
 												});
 											},
-				[](TextureStreaming::TextureId a_id) { SceneScheduler::Graph().RetireTextureWindow(a_id); } });
+				[](TextureStreaming::TextureId a_id) { SceneRenderer::Runtime::SceneGraph::Shared().RetireTextureWindow(a_id); } });
 			TextureStreaming::SetWindowListener([](const ID3D11ShaderResourceView* a_shell) { GpuTextures::Get().NoteViewChanged(a_shell); });
 			TextureStreaming::SetDemandSource(&Demand, [] { FrameValues::Get().RequestSpheres(FrameValues::SphereReader::Streaming, &TextureStreaming::DemandReady); });
 		}

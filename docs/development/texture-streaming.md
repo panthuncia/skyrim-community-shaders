@@ -20,6 +20,7 @@ The hook is on the engine's DDS loader. It reads the header through a stream of 
 stay whole and the engine's:
 
 - anything but a block-compressed 2D texture with mips that is larger than the base window;
+- files whose sides are not a multiple of 4, or that name more mips than their size has;
 - textures under `interface`, `sky`, `water`, `effects` and `cubemaps`;
 - streams with no name, which can't be opened again.
 
@@ -48,7 +49,7 @@ until 8 tries in a row have failed (`TextureStreaming::TriesAgain`). A file that
 session's totals. What happens to its objects depends on whether the import can still work (`FailedImportAnswer`):
 
 - **It is tried again:** the request stays unanswered, so the objects stay out of the scene. This holds for a file that is still tried, and for an
-  import that found no descriptor or memory, which is tried again when another import lets go of its own.
+  import that found no descriptor or memory. It is tried again when another import lets go of its own, or when anything frees a descriptor slot.
 - **It is given up:** a broken file, a format or view we can't read, another plugin's texture that can't be copied. The slot reads the empty texture
   (zero, flat or cube), as the engine reads a file it can't load, and the objects are drawn. The slot still owns the failed import. When the file
   loads after all, that import is superseded, and the slot asks again as for a new window.

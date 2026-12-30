@@ -11,7 +11,6 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
-#include "SceneRenderer/Settings/Switches.h"
 
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 
@@ -79,7 +78,7 @@ namespace DCLF
 		// Logs at the 30th selection in a graph with rooms and every 300th: a strict or shadow light's rooms as the engine last placed it, which
 		// Light Limit Fix's room flags read, the rooms that hold its position, and DCLF's walk of a shadow light.
 		static const bool on = [] {
-			const auto& value = RegisteredSwitchValue("CS_DCLF_PORTAL_DUMP");
+			const auto value = ::Switches::Value("CS_DCLF_PORTAL_DUMP");
 			return !value.empty() && value != "0";
 		}();
 		if (!on)

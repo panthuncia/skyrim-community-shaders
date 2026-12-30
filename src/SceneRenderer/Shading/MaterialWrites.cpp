@@ -102,8 +102,8 @@ namespace SceneRenderer::MaterialWrites
 		};
 
 		// BSLightingShaderPropertyFloatController::Update (AE 108364, vtable slot 0x27). Type 0xb writes the emissive multiplier, types above 0x13
-		// the texture-transform buffers, every other type a material field. While a feature patches the frame VS variable, a write that moved
-		// only the transforms captures nothing, but the kept shadow build, whose rows read the transform themselves, still hears of it.
+		// the texture-transform buffers, every other type a material field. A write that moved only the transforms captures nothing, since they are patched
+		// into every row each frame, but the kept shadow build, whose rows read the transform themselves, still hears of it.
 		void OnFloatController(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			auto* controller = SceneWriter::Arg<RE::NiTimeController*>(a_event, 0);
@@ -148,9 +148,6 @@ namespace SceneRenderer::MaterialWrites
 					const bool moved = property->material != material ||
 					                   std::memcmp(&a_scratch[2], material->texCoordOffset, sizeof(material->texCoordOffset)) != 0 ||
 					                   std::memcmp(&a_scratch[4], material->texCoordScale, sizeof(material->texCoordScale)) != 0;
-					// Unless a feature patches the frame's variable, the transforms belong to the records.
-					if (moved && property->material == material && !Extensions::FrameVSVariablePatched())
-						NoteWritten(material);
 					if (moved)
 						PushTransformMove(material);
 					break;
@@ -481,11 +478,11 @@ namespace SceneRenderer::MaterialWrites
 		// The writer does not run out of the world, and an effect of an object that stays loaded is followed on after it.
 		[[maybe_unused]] const bool g_followedDrain = Snapshot::Holders::AddOutOfWorldDrain(Snapshot::Holders::Side::Game, [] { Repeated().followed.DropUnused(&OnlyFollowed, &ReleaseEffect); });
 
-		/** @brief Whether an effect port that is on captures a_property's material. */
+		/** @brief Whether an effect port captures a_property's material. */
 		bool EffectWithMaterial(const RE::BSShaderProperty& a_property)
 		{
 			auto& property = const_cast<RE::BSShaderProperty&>(a_property);
-			return netimmerse_cast<RE::BSEffectShaderProperty*>(&property) && Extensions::PortOn(Extensions::PortOfRtti(property.GetRTTI()));
+			return netimmerse_cast<RE::BSEffectShaderProperty*>(&property) && Extensions::PortOfRtti(property.GetRTTI()) != 0;
 		}
 
 		ValuesSeen Seen(const RE::BSShaderProperty& a_property)

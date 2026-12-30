@@ -161,6 +161,5 @@ namespace DCLF::Features::Water
 		void Keep(Family::Owners&& a_owners);
 		/** @brief False means the draws were not drawn, and that is logged. */
 		bool Submit(std::shared_ptr<Run> a_run);
-		std::string Status();
 	}
 }

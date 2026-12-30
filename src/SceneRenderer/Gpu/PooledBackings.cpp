@@ -3,7 +3,7 @@
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Render/Resources/TableSizes.h"
-#include "SceneRenderer/Settings/Switches.h"
+#include "Utils/Switches.h"
 #include "Vram/Target.h"
 
 #include <ORGModuleServices/BackingPool.h>
@@ -70,7 +70,7 @@ namespace SceneRenderer::PooledBackings
 	const org::services::ShrinkPolicy& Shrink()
 	{
 		static const org::services::ShrinkPolicy policy = [] {
-			const auto& value = SwitchValue(Switch::Shrink);
+			const auto value = ::Switches::Value("CS_DCLF_SHRINK");
 			if (value == "off" || value == "0")
 				return org::services::BackingShrinkPolicy(org::services::BackingShrink::Never);
 			if (value == "eager")

@@ -21,11 +21,17 @@ namespace SceneRenderer::Api
 		void (*commit)(const CommitContext& a_commit) = nullptr;
 	};
 
-	/** @brief A float4 in Core's feature rows of PS b13, from c17 up to Extensions::kFrameConstantRowsEnd, sampled in each main commit. */
+	/**
+	 * @brief A float4 in Core's feature rows of PS b13, from c17 up to Extensions::kFrameConstantRowsEnd. One of the two callbacks fills it:
+	 *
+	 * - sample: render thread, in each main commit.
+	 * - capture: game side, with the frame's globals. For values of the engine. a_out is zeroed.
+	 */
 	struct FrameConstantRow
 	{
 		std::string_view name;
 		std::uint32_t row = ~0u;
-		void (*sample)(float (&a_out)[4]) = nullptr;
+		void (*sample)(float* a_out) = nullptr;
+		void (*capture)(float* a_out) = nullptr;
 	};
 }

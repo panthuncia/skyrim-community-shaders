@@ -1,0 +1,77 @@
+# Textures in formats and shapes that game files rarely have, on the player's hair: a plugin's own (the "plugin-texture" command), files
+# the game loads (data/texture-takeover, written by data/make_texture_takeover.py), and a plugin's views of files. "check" fails the run
+# when materials can't read one. No shot may show magenta: it is in the slices, cubes and mips that nothing may read. The hair tints
+# the colours. A material has no cube on its hair slot, so the cubes have a check and no shot.
+# On D3D12 file-oddsides may fail to load, as it does in the game's D3D11 renderer: that API takes no such sides.
+# Compose it: native-vulkan+texture-takeover, native-d3d12+texture-takeover.
+extends = ["base"]
+steps = """
+world-ready  pin SkyrimClear 13
++1           moveto 32216 -16692 -4446 look 0 200
++30          console player.unequipall
++30          pov third
++60          plugin-texture 20e020
++90          plugin-texture check
++1           shot made-plain
++1           plugin-texture e08020,bgrx
++90          plugin-texture check
++1           shot made-bgrx
++1           plugin-texture 2060e0,bgra4
++90          plugin-texture check
++1           shot made-bgra4
++1           plugin-texture e0e020,rgbg
++90          plugin-texture check
++1           shot made-rgbg
++1           plugin-texture 20e0e0,grgb
++90          plugin-texture check
++1           shot made-grgb
+# Its view starts at the second of three slices, which is then written again.
++1           plugin-texture 20e020,array
++90          plugin-texture check
++1           shot made-array
++1           plugin-texture again=e08020
++90          shot made-array-again
++1           plugin-texture 20e020,cube
++90          plugin-texture check
++1           plugin-texture 20e020,cubearray
++90          plugin-texture check
+# The first copies find no memory, and nothing writes the texture again.
++1           plugin-texture no-memory=10
++1           plugin-texture 2060e0,bgrx
++120         plugin-texture check
++1           shot made-after-no-memory
++1           plugin-texture file=textures/cstest/array.dds
++90          plugin-texture check=whole
++1           shot file-array
++1           plugin-texture file=textures/cstest/cubearray.dds
++90          plugin-texture check=whole
++1           plugin-texture file=textures/cstest/rgbg.dds
++90          plugin-texture check=whole
++1           shot file-rgbg
++1           plugin-texture file=textures/cstest/grgb.dds
++90          plugin-texture check=whole
++1           shot file-grgb
++1           plugin-texture view=textures/cstest/streamed.dds
++90          plugin-texture check=streamed
++1           shot view-streamed
+# From the second mip on: the first is magenta.
++1           plugin-texture view=textures/cstest/mips.dds,1
++90          plugin-texture check=whole
++1           shot view-mips
++1           plugin-texture file=textures/cstest/oddsides.dds
++90          plugin-texture check=whole
++1           shot file-oddsides
++10          exit
+"""
+
+[game]
+data_files = ["texture-takeover"]
+
+[run]
+timeout_s = 300
+
+[expect]
+reach = "world-ready"
+shots = ["made-plain", "made-bgrx", "made-bgra4", "made-rgbg", "made-grgb", "made-array", "made-array-again", "made-after-no-memory", "file-array", "file-rgbg", "file-grgb", "view-streamed", "view-mips", "file-oddsides"]
+log = ["could not be copied for lack of memory"]
+no_log = ["[DCLF] FAILURE", "plugin-texture: there is no texture", "could not be had", "on 0 hair shapes"]

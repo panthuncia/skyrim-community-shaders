@@ -27,6 +27,7 @@
 
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/GrowableBufferTypes.h>
+#include <ORGModuleServices/PublishedWords.h>
 
 #include <algorithm>
 #include <bit>
@@ -46,16 +47,14 @@ namespace DCLF::Features::Portals
 		struct Publication
 		{
 			std::vector<std::uint32_t> words;
-			std::shared_ptr<const org::BufferVersion> version;
-			std::uint32_t descriptor = 0;
+			org::services::PublishedWords::Publication published;
 		};
 
 		/** @brief Render thread. The buffer is late-bound, so a reader on the compute queue waits for the upload that fills each version. */
 		struct ProgramsScene
 		{
 			std::shared_ptr<Batch> members;
-			std::shared_ptr<org::services::BackingPool> pool;
-			std::shared_ptr<org::VersionedBuffer> programs;
+			org::services::PublishedWords programs;
 			std::shared_ptr<const Publication> current;
 			std::uint32_t frame = ~0u;  // the scene frame current was published for
 		};
@@ -71,9 +70,9 @@ namespace DCLF::Features::Portals
 		{
 			auto scene = std::make_shared<ProgramsScene>();
 			scene->members = CreateBatch(a_setup, "cs.dclf.member-portal");
-			scene->pool = org::services::BackingPool::Create(PooledBackings::PerFrameHooks(), ::RenderGraph::Frame::Retirement::Clock(),
+			auto pool = org::services::BackingPool::Create(PooledBackings::PerFrameHooks(), ::RenderGraph::Frame::Retirement::Clock(),
 				{ .name = kProgramsName, .maxPerClass = 0, .spareFree = PooledBackings::PerFrameSpares() });
-			scene->programs = org::VersionedBuffer::CreateLateBound(a_setup.StructuredBuffer(1, 4, kStandInName));
+			scene->programs = { std::move(pool), a_setup.StructuredBuffer(1, 4, kStandInName), "cs.dclf.portal-programs.encoding" };
 			return scene;
 		}
 
@@ -151,19 +150,7 @@ namespace DCLF::Features::Portals
 				return a_scene.current;
 			auto publication = std::make_shared<Publication>();
 			publication->words.assign(encoded.begin(), encoded.end());
-			org::services::BackingPool::AcquireInfo acquired;
-			auto lease = std::make_shared<org::services::BackingLease>(a_scene.pool->Acquire(
-				{ .capacityClass = std::bit_ceil(std::max<std::uint64_t>(64, encoded.size())), .stride = 4, .name = "cs.dclf.portal-programs.encoding" },
-				org::services::BackingPool::kAnyEpoch, &acquired));
-			if (!*lease)
-				throw std::runtime_error("allocation failed: " + acquired.error);
-			publication->descriptor = (*lease)->srvIndex;
-			if (!publication->descriptor)
-				throw std::runtime_error("missing GPU descriptor");
-			a_uploads((*lease)->buffer, encoded.data(), encoded.size() * sizeof(std::uint32_t), 0);
-			// The version holds the lease, so the backing lives as long as the publication.
-			auto buffer = (*lease)->buffer;
-			publication->version = a_scene.programs->PublishLate(std::move(buffer), std::move(lease));
+			publication->published = a_scene.programs.Publish(a_uploads, encoded);
 			return publication;
 		}
 
@@ -196,9 +183,9 @@ namespace DCLF::Features::Portals
 			const auto* scene = SceneOf(a_select.scene);
 			if (!scene)
 				return;
-			a_select.Published(scene->programs);
+			a_select.Published(scene->programs.Versions());
 			if (scene->current && scene->frame == a_select.frame)
-				a_select.Index(scene->current->descriptor);
+				a_select.Index(scene->current->published.srv);
 		}
 	}
 

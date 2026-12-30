@@ -8,6 +8,7 @@
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Extensions/Registry.h"
+#include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
 #include <algorithm>
@@ -156,7 +157,10 @@ namespace SceneRenderer::Draws
 		// In ascending order, as FrameRowWrites lays them out.
 		for (const auto& row : Extensions::RegisteredFrameConstantRows()) {
 			float value[4]{};
-			row.sample(value);
+			if (row.capture)
+				std::memcpy(value, &FrameGlobals::Current().features[row.first], sizeof(value));
+			else
+				row.sample(value);
 			a_latched(a_target, value, sizeof(value), FrameConstantRowOffset(row.row));
 		}
 		if (Extensions::PointLightsActive()) {

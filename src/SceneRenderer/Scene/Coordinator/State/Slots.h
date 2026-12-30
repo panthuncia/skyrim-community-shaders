@@ -43,7 +43,7 @@ namespace SceneRenderer::Scene
 
 	struct CoordinatorSlots
 	{
-		SceneTables tables;
+		LiveTables tables;
 		ankerl::unordered_dense::map<GeometryKey, std::uint32_t, GeometryKeyHash> geometryIndex;
 		ankerl::unordered_dense::map<PipelineKey, std::uint32_t, PipelineKeyHash> pipelineIndex;
 		ankerl::unordered_dense::map<std::pair<const RE::BSShaderMaterial*, std::uint32_t>, std::uint32_t> materialIndex;
@@ -73,7 +73,7 @@ namespace SceneRenderer::Scene
 		ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint32_t>> headObjects;
 		std::vector<std::uint32_t> objectHead, objectHeadAt;  // per object: its head, or kNoNextRange, and its index under it
 		ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint32_t>> linkedFrom;
-		// CheckObjectSlots runs only then: only a freed slot can leave a bound object pointing at a dead one.
+		// CheckObjectSlots runs then: only a freed slot can leave a bound object pointing at a dead one.
 		bool slotsFreedThisFrame = true;
 		struct GeometrySource
 		{

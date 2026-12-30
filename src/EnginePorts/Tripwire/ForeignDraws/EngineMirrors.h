@@ -42,6 +42,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 	/** @brief The mirror with this side-device texture, or null. Cheap when there are none. */
 	MirrorPtr OfTexture(const ID3D11Resource* a_sideTexture);
 
+	/** @brief The engine texture whose mirror a side-device view is on, or null. Any thread. */
+	winrt::com_ptr<ID3D11Texture2D> EngineTextureOf(const ID3D11ShaderResourceView* a_sideView);
+
 	/** @brief A plugin's list uses a_mirror, so an engine texture made on demand needs its memory. Any thread. */
 	void Want(const MirrorPtr& a_mirror);
 

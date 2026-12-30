@@ -10,6 +10,5 @@ namespace DCLF::Reports
 	std::string FrameValuesLine();
 	/** @brief Bytes a frame through the render thread, by where. */
 	std::string FrameDataLine();
-	void ColourSunTestLine(std::uint32_t a_empty, std::uint32_t a_frames);
 	std::string CpuPipelineLine();
 }

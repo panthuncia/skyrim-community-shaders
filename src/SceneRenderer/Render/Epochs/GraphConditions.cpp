@@ -56,11 +56,11 @@ namespace SceneRenderer::Draws
 		return support;
 	}
 
-	bool CpuPipelineForCell(const ToggleSet& a_set, bool a_interior)
+	bool CpuPipelineForCell(Pipeline a_pipeline, bool a_interior)
 	{
 		const auto support = GpuPipelineSupported();
-		if (support == GpuPipelineSupport::None || a_set.pipeline != Pipeline::Auto)
-			return support == GpuPipelineSupport::None || a_set.pipeline == Pipeline::Cpu;
+		if (support == GpuPipelineSupport::None || a_pipeline != Pipeline::Auto)
+			return support == GpuPipelineSupport::None || a_pipeline == Pipeline::Cpu;
 		return a_interior || support == GpuPipelineSupport::Poor;
 	}
 
@@ -84,15 +84,13 @@ namespace SceneRenderer::Draws
 		}
 		GraphConditions next;
 		next.interior = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::Interior());
-		const auto toggles = Toggles::Get().Active();
-		next.twoPassOcclusion = toggles.cullMode == CullMode::Occlusion;
 		// Frames keep the old graphs until a Begin adopts a scene recorded on the new ones, with these conditions.
-		next.cpuPipeline = CpuPipelineForCell(toggles, next.interior);
+		next.cpuPipeline = CpuPipelineForCell(PipelineSetting().Adopted(), next.interior);
 		next.objectPicture = !next.cpuPipeline && DCLF::Diagnostics::objectPicture.wanted && DCLF::Diagnostics::objectPicture.wanted();
 		if (next == requested)
 			return;
 		logger::info("[DCLF] graph conditions: {} cell, {}, {} pipeline{}; the graph is rebuilt", next.interior ? "interior" : "exterior",
-			next.twoPassOcclusion ? "two-pass occlusion" : "no occlusion pass (portal and frustum culling)", next.cpuPipeline ? "CPU" : "GPU", next.objectPicture ? ", with a capture's object picture" : "");
+			ConfiguredCull() == CullMode::Occlusion ? "two-pass occlusion" : "no occlusion pass (portal and frustum culling)", next.cpuPipeline ? "CPU" : "GPU", next.objectPicture ? ", with a capture's object picture" : "");
 		requested = next;
 		// Only DCLF's epochs. A hosted segment has no graph of its own.
 		RenderGraph::Builds::Wanted rebuild;
@@ -119,6 +117,6 @@ namespace SceneRenderer::Draws
 
 	bool OcclusionTested(const GraphConditions& a_conditions, const Resources& a_resources, const PassFrame& a_frame)
 	{
-		return a_resources.hzb && a_conditions.twoPassOcclusion && !a_conditions.cpuPipeline && a_frame.cullMode == CullMode::Occlusion && a_frame.width && a_frame.height;
+		return a_resources.hzb && ConfiguredCull() == CullMode::Occlusion && !a_conditions.cpuPipeline && a_frame.width && a_frame.height;
 	}
 }

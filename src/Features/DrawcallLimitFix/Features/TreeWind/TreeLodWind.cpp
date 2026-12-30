@@ -268,7 +268,7 @@ namespace DCLF::Features::TreeWind
 				return;
 			columns.retiring[first] = it->second.rows;
 			columns.shapes.erase(it);
-			a_context.tables.Retire(SceneTables::kRetiredFamilyRow, first, lodFamily.index);
+			a_context.tables.Retire(LiveTables::kRetiredFamilyRow, first, lodFamily.index);
 			a_context.tables.families.Mutable(lodFamily).NoteWrite();
 		}
 
@@ -555,7 +555,7 @@ namespace DCLF::Features::TreeWind
 	std::shared_ptr<const Api::GeometryCopy> CopyLodShape(const void* a_geometry)
 	{
 		const std::uint32_t mode = captureMode.load(std::memory_order_acquire);
-		if (!a_geometry || !(mode & kModeSways) || !Extensions::ObjectClassOn(Api::ObjectClass::LodObjects))
+		if (!a_geometry || !(mode & kModeSways))
 			return nullptr;
 		const auto& geometry = *static_cast<const RE::BSGeometry*>(a_geometry);  // lifetime-ok: in a_geometry's capture
 		const auto& data = geometry.GetGeometryRuntimeData();

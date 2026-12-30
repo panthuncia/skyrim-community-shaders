@@ -6,8 +6,8 @@
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "ShaderCache.h"
+#include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
 #include <ORGModuleServices/Buffers/RangeAllocator.h>
@@ -23,7 +23,12 @@ namespace DCLF::Features::RayScene
 	{
 		constexpr std::uint8_t kFreeSlot = 0xFF;
 
-		Api::SwitchId keepRangesSwitch;  // install
+		/** @brief CS_DCLF_RAY_SCENE_TEST_KEEP_RANGES. */
+		bool KeepsRanges()
+		{
+			static const bool keeps = ::Switches::On("CS_DCLF_RAY_SCENE_TEST_KEEP_RANGES");
+			return keeps;
+		}
 
 		/** @brief a_slot's partitions of the same vertex buffer share the positions. */
 		Skin SkinOf(const SceneTables& a_tables, std::uint32_t a_slot)
@@ -127,7 +132,7 @@ namespace DCLF::Features::RayScene
 			std::optional<std::uint32_t> Acquire(const SceneTables& a_tables, std::uint32_t a_slot, bool a_own = false)
 			{
 				const auto key = a_own ? OwnKeyOf(a_tables, a_slot, ranges) : KeyOf(a_tables, a_slot, ranges);
-				if (!a_own && SwitchEnabled(keepRangesSwitch))
+				if (!a_own && KeepsRanges())
 					if (const std::uint32_t held = rows[a_slot].geometry & kRowGeometryMask; held && geometries[held - 1]->key.SameBuffers(key)) {
 						rangeChanges += geometries[held - 1]->key != key ? 1 : 0;
 						++users[held - 1];
@@ -415,7 +420,6 @@ namespace DCLF::Features::RayScene
 
 	void RegisterRegistry(Api::InstallContext& a_context, void (*a_install)(std::shared_ptr<const void> a_scene))
 	{
-		RegistryState::keepRangesSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_TEST_KEEP_RANGES", .kind = Api::SwitchKind::Test, .description = "1: the ray scene keeps the parts of an object LOD shape it had first, so its walk check must fail" });
 		if (!Wanted())
 			return;
 		a_context.RegisterPayloadProduct({ .name = "ray-scene", .build = &RegistryState::Build, .install = a_install });

@@ -11,7 +11,6 @@
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Render/FrameDriver.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "Testing/Testing.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/VersionedRelocation.h"
@@ -222,8 +221,6 @@ namespace DCLF::Features::Portals
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterSwitch({ .name = "CS_DCLF_PORTAL_UNIFORM_SCAN", .kind = Api::SwitchKind::Diagnostic, .description = "Evaluate portal batches with the diagnostic uniform instruction scan" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_PORTAL_DUMP", .kind = Api::SwitchKind::Diagnostic, .description = "1: log the main camera's portal walk every 300 walks: start rooms, portals, occluders, programs; 2: also one line per root with its room, and one line per room placement of a reference in an interior with rooms. A diagnostic capture writes one dump with every root to its portals.txt whatever this is set to" });
 			a_context.RegisterMainCullInput({ .name = "portals",
 				.noProgram = kPortalNoProgram,
 				.programsVersion = [] { return PortalViews::Get().ProgramsVersion(); },

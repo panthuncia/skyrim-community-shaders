@@ -36,9 +36,9 @@ namespace DCLF::Reports
 		}
 		const std::string calls = fmt::format("a frame's calls: {:.0f} draws, {:.0f} indirect draws, {:.0f} pushes, {:.0f} pipeline binds ({:.0f} of the pipeline bound); CPU a frame: render thread {:.0f} us ({:.0f}%)", [&] { double d = 0; for (auto v : w.sum.drawn) d += v; return d / n; }(), w.sum.indirects / n, w.sum.pushes / n, w.sum.binds / n, w.sum.sameBinds / n, w.renderBusyUs / n, w.wallUs > 0.0 ? 100.0 * w.renderBusyUs / w.wallUs : 0.0);
 		return fmt::format(
-			"[DCLF] [CPU] {} frames, batches of {} lanes (the setting); a frame's cull (pool) by view: {}; record by site: {}; {}; "
+			"[DCLF] [CPU] {} frames, batches of {} lanes; a frame's cull (pool) by view: {}; record by site: {}; {}; "
 			"{} recording waits for a batch, {:.1f} geometry slots a frame changed since their set (not drawn){}",
-			w.frames, Draws::BatchLanes(), views.empty() ? "none" : views,
+			w.frames, Direct::kBatchLanes, views.empty() ? "none" : views,
 			sites.empty() ? "none" : sites, calls, w.sum.waits,
 			w.sum.staleGeometry / n,
 			(w.forwardSkipped ? fmt::format(", {} forward epochs without a cull frame <- FORWARD SKIPPED", w.forwardSkipped) : std::string()) +

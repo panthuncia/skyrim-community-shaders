@@ -61,7 +61,6 @@ namespace SceneRenderer::Extensions
 			auto& entry = table[kind];
 			entry.name = port.name;
 			entry.shaderType = port.shaderType;
-			entry.objectClass = port.objectClass;
 			entry.rtti = port.propertyRtti ? port.propertyRtti() : nullptr;
 			entry.vtable = port.materialVtable ? port.materialVtable() : nullptr;
 			entry.materialBytes = port.materialBytes;

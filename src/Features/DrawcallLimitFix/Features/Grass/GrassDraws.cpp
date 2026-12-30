@@ -149,7 +149,6 @@ namespace DCLF::Features::Grass
 	void RegisterFamily(Api::InstallContext& a_context)
 	{
 		a_context.RegisterDrawFamily({ .family = Api::DrawFamily::Grass,
-			.objectClass = Api::ObjectClass::Grass,
 			.resources = TablesId(),
 			.frame = { .serve = &Serve, .decide = &Decide, .programSource = &ProgramSource },
 			.main = { .declare = &MainDeclare, .revision = &MainRevision, .record = &MainRecord, .direct = &MainDirect, .target = &MainTarget },

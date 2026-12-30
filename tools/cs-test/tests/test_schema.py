@@ -9,7 +9,6 @@ from cstest.schema import ConfigError, Schema, check_dump, from_dump, load_schem
 
 DUMP = {
     "version": 2,
-    "dclf_complete": True,
     "prefixes": ["DXVK_"],
     "features": ["Skylighting", "Upscaling"],
     "switches": [
@@ -38,7 +37,6 @@ def test_the_dump_is_the_schema():
 
 @pytest.mark.parametrize("change, problem", [
     ({"version": 1}, "version"),
-    ({"dclf_complete": False}, "DCLF"),
     ({"features": []}, "no features"),
 ])
 def test_a_dump_that_cannot_be_the_schema(change, problem):
@@ -68,9 +66,9 @@ def test_schema_copies_a_dump_and_check_schema_compares(fake, tmp_path):
     changed["switches"].append({"name": "CS_NEW", "key": "", "type": "string", "kind": "other", "family": "cs"})
     lines.clear()
     assert commands.schema_differences(DUMP, changed) == ["added: CS_NEW (cs, other)", "default differs for CS_ORG_NATIVE_LOCKSTEP: '0' -> '1'"]
-    dump.write_text(json.dumps({**DUMP, "dclf_complete": False}), encoding="utf-8")
+    dump.write_text(json.dumps({**DUMP, "version": 1}), encoding="utf-8")
     assert not commands.write_schema(fake, out=out, log=lines.append)
-    assert any("DCLF" in line for line in lines)
+    assert any("version" in line for line in lines)
 
 
 def test_the_checked_in_schema_is_a_whole_dump():

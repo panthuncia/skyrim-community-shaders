@@ -9,7 +9,7 @@
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Observe/SoleHolds.h"
 #include "SceneRenderer/Observe/Spread.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Scene/Coordinator/Internal.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 
@@ -95,20 +95,12 @@ namespace DCLF::Diagnostics
 	std::string SceneView::MirrorLines(SceneMirror& m)
 	{
 		std::string text = fmt::format(
-			"[DCLF] scene mirror: {} nodes, {} geometries, {} properties, {} alphas; {} captures applied, {} detaches, {} updates ({} to objects it holds "
-			"no record of)\n",
-			m.nodes.size(), m.geometries.size(), m.properties.size(), m.alphas.size(), std::exchange(m.applied, 0), std::exchange(m.detached, 0), std::exchange(m.updates, 0),
-			std::exchange(m.updatesUnheld, 0));
-		if (m.lightEvictions)
-			text += fmt::format("[DCLF] scene mirror evictions: {} lights and cameras named by an attach out of the world (detached by no hook)\n", std::exchange(m.lightEvictions, 0));
+			"[DCLF] scene mirror: {} nodes, {} geometries, {} properties, {} alphas; {} updates to objects it holds no record of, {} older than their "
+			"record's capture\n",
+			m.nodes.size(), m.geometries.size(), m.properties.size(), m.alphas.size(), std::exchange(m.updatesUnheld, 0), std::exchange(m.stale, 0));
 		if (m.evictions)
-			text += fmt::format("[DCLF] scene mirror evictions: {} records named by an attach out of the world ({} records with them: left the world by no detach a hook saw) <- MIRROR EVICTED; first: {}\n",
-				std::exchange(m.evictions, 0), std::exchange(m.evictedRecords, 0), std::exchange(m.firstEviction, {}));
-		text += fmt::format(
-			"[DCLF] scene mirror order: {} updates replayed after a capture numbered before them, {} skipped as older than their record's capture, {} "
-			"records a capture left to a newer one\n",
-			std::exchange(m.replayed, 0), std::exchange(m.stale, 0), std::exchange(m.superseded, 0));
-		text += fmt::format("[DCLF] scene mirror, {}\n", MirrorFieldCounts("updated fields:", std::exchange(m.updated, {})));
+			text += fmt::format("[DCLF] scene mirror evictions: {} records named by an attach out of the world (they left it by no detach a hook saw) <- MIRROR EVICTED; first: {}\n",
+				std::exchange(m.evictions, 0), std::exchange(m.firstEviction, {}));
 		text += TakeMirrorParityLines();
 		return text;
 	}
@@ -399,9 +391,9 @@ namespace DCLF::Diagnostics
 		logger::info("[DCLF] materials (the last pass): {} evaluated; the scene work's last pass: {} captured ({} records rewritten, {} materials held for another evaluation); slots {} alive (+{} retired on last reference, {} of them a member's)",
 			stats.materialsEvaluated, stats.materialWrites, stats.materialsRewritten, stats.materialsHeld,
 			stats.materialCacheEntries, stats.materialCacheEvicted, stats.materialEvictedMember);
-		logger::info("[DCLF] tracked {} under {} category nodes: {} objects, {} geometries, {} pipelines, {} materials; left native:{}; events +{} -{} ({} geometries moved), validation drops {}{}{}",
+		logger::info("[DCLF] tracked {} under {} category nodes: {} objects, {} geometries, {} pipelines, {} materials; left native:{}; events +{} -{} ({} geometries moved), missed detaches {}{}{}",
 			stats.tracked, stats.categoryNodes, stats.objects, stats.geometries, stats.pipelines, stats.materials, ineligibleText,
-			stats.attachedEvents, stats.detachedEvents, stats.detachMoves, stats.validationDrops, stats.validationDrops ? " <- DETACH" : "", partText);
+			stats.attachedEvents, stats.detachedEvents, stats.detachMoves, stats.missedDetaches, stats.missedDetaches ? " <- DETACH" : "", partText);
 		{
 			// What only the coordinator's references keep alive.
 			SoleHolds geometries, properties, sources, fadeNodes, takenPins, takenNodes, renderRoots;
@@ -424,12 +416,6 @@ namespace DCLF::Diagnostics
 				properties.Text("properties"), sources.Text("source nodes"), fadeNodes.Text("fade nodes"), takenPins.Text("pins"), takenNodes.Text("category nodes"),
 				renderRoots.Text("portal roots"));
 		}
-		const auto posted = Scene::FrameView::Get().pipelinesPosted.exchange(0, std::memory_order_relaxed);
-		if (const auto posts = s.TakeConstantsPostStats(); posted || posts.techniquesEvaluated || posts.stale)
-			logger::info(
-				"[DCLF] frame evaluations published: {} pipeline blocks posted, {} applied, {} dropped; technique rows (the coordinator's): "
-				"{} evaluated, {} written, the inputs moved {} times; material records: the scene work's, none posted",
-				posted, posts.pipelinesApplied, posts.stale, posts.techniquesEvaluated, posts.techniquesWritten, posts.techniqueInputsMoved);
 		if (const auto publication = s.TakeTablesPublication(); publication.published) {
 			logger::info("[DCLF] tables published: {} snapshots ({} written again, {} made, pool {}, {} free ones let go of), {:.3f} ms each on the coordinator (max {:.3f}), one per pass that changed something; lookups with them: {} copied ({} chunks written again since, {:.3f} ms a copy, max {:.3f}), {} the last copy shared again (unchanged)",
 				publication.published, publication.reused, publication.made, publication.pool, publication.trimmed, publication.ms / publication.published, publication.maxMs,

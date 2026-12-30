@@ -39,26 +39,23 @@ namespace DCLF::Features::Forward
 		// Whether this recording draws the refraction normals.
 		bool PrepareRefraction(const Draws::Resources* a_resources, const Draws::PassFrame* a_shape)
 		{
+			auto& pipelines = DrawPipelines::Get();
+			pipelines.RequestRefraction();
+			if (a_resources && a_resources->refractionNormals && CS_ENGINE_READ(Shaders, RecordTime, globals::game::utilityShader)) {
+				// The engine's write mask for write mode 2 with blending off (AE 106599). Refraction is outside the deferred pass.
+				static const std::uint8_t writeMask = [] {
+					D3D11_BLEND_DESC desc{};
+					::RenderGraph::Engine::Pipeline::EngineBlendState(0, 0, 2, 0)->GetDesc(&desc);
+					return static_cast<std::uint8_t>(desc.RenderTarget[0].RenderTargetWriteMask & 0xF);
+				}();
+				pipelines.SetRefractionInputs(*CS_ENGINE_READ(Shaders, RecordTime, globals::game::utilityShader), a_resources->refractionFormat, writeMask);
+			}
 			bool drawn = false;
-			if (Extensions::ObjectClassOn(Api::ObjectClass::Refraction)) {
-				const auto* resources = a_resources;
-				auto& pipelines = DrawPipelines::Get();
-				pipelines.RequestRefraction();
-				if (resources && resources->refractionNormals && CS_ENGINE_READ(Shaders, RecordTime, globals::game::utilityShader)) {
-					// The engine's write mask for write mode 2 with blending off (AE 106599). Refraction is outside the deferred pass.
-					static const std::uint8_t writeMask = [] {
-						D3D11_BLEND_DESC desc{};
-						::RenderGraph::Engine::Pipeline::EngineBlendState(0, 0, 2, 0)->GetDesc(&desc);
-						return static_cast<std::uint8_t>(desc.RenderTarget[0].RenderTargetWriteMask & 0xF);
-					}();
-					pipelines.SetRefractionInputs(*CS_ENGINE_READ(Shaders, RecordTime, globals::game::utilityShader), resources->refractionFormat, writeMask);
-				}
-				if (a_shape && a_shape->refractionCapacity) {
-					drawn = resources && resources->refractionNormals && resources->pool && a_shape->indirect.refraction.valid() &&
-					        a_shape->indirect.refractionFormat == resources->refractionFormat;
-					if (!drawn)
-						++refraction.notReady;
-				}
+			if (a_shape && a_shape->refractionCapacity) {
+				drawn = a_resources && a_resources->refractionNormals && a_resources->pool && a_shape->indirect.refraction.valid() &&
+				        a_shape->indirect.refractionFormat == a_resources->refractionFormat;
+				if (!drawn)
+					++refraction.notReady;
 			}
 			return drawn;
 		}
@@ -72,12 +69,11 @@ namespace DCLF::Features::Forward
 				f.reached, f.epochs, f.noSharedPayload, f.noRecording,
 				f.noRecording ? " <- NO FORWARD RECORDING" : "", f.empty, f.failed,
 				f.failed ? " <- EPOCH FAILED" : "");
-			if (refraction.drawn || refraction.notReady || Extensions::ObjectClassOn(Api::ObjectClass::Refraction))
-				a_text += fmt::format(
-					"[DCLF] refraction: {} forward epochs drew the refraction normals, {} with refraction slots could not "
-					"(no refraction pipeline yet, or no refraction normals){}\n",
-					refraction.drawn, refraction.notReady,
-					refraction.notReady && !refraction.drawn ? " <- NO REFRACTION DRAW" : "");
+			a_text += fmt::format(
+				"[DCLF] refraction: {} forward epochs drew the refraction normals, {} with refraction slots could not "
+				"(no refraction pipeline yet, or no refraction normals){}\n",
+				refraction.drawn, refraction.notReady,
+				refraction.notReady && !refraction.drawn ? " <- NO REFRACTION DRAW" : "");
 			refraction.drawn = refraction.notReady = 0;
 		}
 	}
@@ -86,7 +82,7 @@ namespace DCLF::Features::Forward
 	{
 		DCLF_ZONE("CS.DCLF.ExecuteForward");
 		const std::uint32_t epoch = ForwardEpoch();
-		if (!Extensions::ObjectClassOn(Api::ObjectClass::Forward) || epoch == Draws::kNoEpoch)
+		if (epoch == Draws::kNoEpoch)
 			return false;
 		const auto result = IndirectDraws::Get().SubmitSharedEpoch(epoch, { .prepare = &PrepareRefraction,
 																			  .empty = [](const Draws::PassFrame& a_shape) { return !a_shape.forwardCapacity && !a_shape.refractionCapacity; },

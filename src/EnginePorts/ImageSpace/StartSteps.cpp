@@ -233,7 +233,8 @@ namespace RenderGraph::Engine::ImageSpace
 			// BGSAutoWater loads these and never writes them, so the graph needs no declaration.
 			auto* view = NativeSteps::Get().flowSource;
 			::DCLF::GpuTextures::Binding binding;
-			if (const auto outcome = ::DCLF::GpuTextures::Get().ResolveBinding(view, kImageSpaceTag).Take(binding); !outcome.Ready()) {
+			auto& textures = ::DCLF::GpuTextures::Get();
+			if (const auto outcome = textures.ResolveBinding(view, kImageSpaceTag).Take(binding); !outcome.Ready()) {
 				client.batch.pop_back();
 				if (outcome.Waits()) {
 					// Its pass goes to the next copy, whose texture may be there.
@@ -245,6 +246,7 @@ namespace RenderGraph::Engine::ImageSpace
 					fmt::format("a flow copy's source texture has no heap index: {}", ::DCLF::GpuTextures::DescribeFailure(view, 0, outcome)));
 				return;
 			}
+			binding = textures.OfKind(std::move(binding), ::DCLF::GpuTextures::ViewKind::Texture2D);
 			pending.at.source = binding.index;
 			pending.source = std::move(binding.owner);
 		}

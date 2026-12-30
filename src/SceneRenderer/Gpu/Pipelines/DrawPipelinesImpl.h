@@ -40,7 +40,6 @@
 
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
 #include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Observe/Policy.h"
 
 namespace SceneRenderer
 {

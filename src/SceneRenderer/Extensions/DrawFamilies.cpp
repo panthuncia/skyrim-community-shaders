@@ -66,12 +66,6 @@ namespace SceneRenderer::Extensions
 
 	std::uint32_t DrawFamilyFaceBytes() { return FaceBytes(); }
 
-	bool DrawFamilyOn(Api::DrawFamily a_family)
-	{
-		const auto& entry = DrawFamilyOf(a_family);
-		return entry.taken && ObjectClassOn(entry.contribution.objectClass);
-	}
-
 	void ServeDrawFamilies(std::uint32_t a_frame)
 	{
 		const Api::DrawFamilyFrame frame{ a_frame };

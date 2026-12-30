@@ -27,22 +27,6 @@ namespace DCLF::Diagnostics
 		bool depthOnly;
 	};
 
-	/** @brief The depth commit's fade updates had differing inputs. The first one stands for all. */
-	struct FadeInputsVaried
-	{
-		std::uint32_t frame;
-	};
-
-	/** @brief Sent every commit. */
-	struct MainCullingSetup
-	{
-		const Draws::PassFrame& shape;
-		const Draws::Capture& capture;
-		bool depthOnly;
-		std::uint32_t frame, liveObjects;
-		const std::array<float, 16>& viewProj;
-	};
-
 	/** @brief Render thread. */
 	struct IndexPoolUpdated
 	{

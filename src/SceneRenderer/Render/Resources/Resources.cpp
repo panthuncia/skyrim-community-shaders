@@ -383,10 +383,7 @@ namespace SceneRenderer
 		// First, so a setup retried each frame until they import does not make the rest again.
 		if (!ImportMainTargets(*state, a_capture, target, targets))
 			return false;
-		if (!EnsureSceneBuffers(device)) {
-			logger::error("[DCLF] The face positions buffer has no device address");
-			return false;
-		}
+		EnsureSceneBuffers(device);
 		state->scene = scene;
 		if (!CreateMainBuffers(*state, device))
 			return false;
@@ -667,10 +664,10 @@ namespace SceneRenderer
 		DCLF::Diagnostics::Notify(DCLF::Diagnostics::StoreUpdated<DrawBoundStore>{ s, a_tables, producer.frame });
 	}
 
-	bool IndirectDraws::Impl::EnsureSceneBuffers(rhi::Device a_device)
+	void IndirectDraws::Impl::EnsureSceneBuffers(rhi::Device a_device)
 	{
 		if (scene)
-			return true;
+			return;
 		auto buffers = std::make_shared<SceneBuffers>();
 		using org::services::GrowableContents;
 		const std::uint32_t objects = kInitialObjects;
@@ -679,8 +676,6 @@ namespace SceneRenderer
 		// The vertex stream comes first, since the sealed set owns its address and capacity.
 		buffers->sceneResources = Extensions::SetUpSceneResources(a_device);
 		buffers->vertexStream = Extensions::SelectVertexStream(buffers->sceneResources);
-		if (Extensions::VertexStream() && !buffers->vertexStream)
-			return false;
 		// The visibility readback reads the root states' rows.
 		if (Extensions::CullBindingBuffer(Api::CullBindingSlot::RootRows, *buffers)) {
 			const std::uint32_t roots = kInitialVisibilityRoots;
@@ -726,7 +721,6 @@ namespace SceneRenderer
 		// After every table, since a pass may take its feature's scene resources.
 		buffers->passStates = Draws::SetUpPassStates(a_device, *buffers);
 		scene = std::move(buffers);
-		return true;
 	}
 
 	void IndirectDraws::Impl::ReserveMainLatch(std::uint32_t a_cascades, std::uint32_t a_shadowVolumes, std::uint32_t a_buckets, std::uint32_t a_plainMapWords)
@@ -789,10 +783,7 @@ namespace SceneRenderer
 		state->constants = FrameDeviceBuffer(kShadowConstantBytes, "cs.dclf.shadow.constants");
 		// Known before any graph declares the pass.
 		state->latchedTargets.store(std::make_shared<const std::vector<const void*>>(1, state->constants.get()), std::memory_order_release);
-		auto scene = shadowHost.ShadowSceneBuffers(device);
-		if (!scene)
-			return fail(ShadowWait::Addresses, "no device address for the face positions");
-		state->scene = std::move(scene);
+		state->scene = shadowHost.ShadowSceneBuffers(device);
 		const auto firstLayout = InitialShadowLatchLayout();
 		AddShadowViewSlots(*state, firstLayout.viewSlots, 64u, 64u);
 		constexpr auto viewBlockStride = static_cast<std::uint32_t>(kShadowViewSlotBytes);

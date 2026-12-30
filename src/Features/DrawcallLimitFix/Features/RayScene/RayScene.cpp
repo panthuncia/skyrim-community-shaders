@@ -2,12 +2,11 @@
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayStructures.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayVerify.h"
-#include "SceneRenderer/Settings/Switches.h"
+#include "Utils/Switches.h"
 
 #include <rhi.h>
 #include <rhi_feature_info.h>
 
-#include <charconv>
 #include <optional>
 #include <string>
 
@@ -15,8 +14,6 @@ namespace DCLF::Features::RayScene
 {
 	namespace
 	{
-		Api::SwitchId wantedSwitch, verifySwitch, budgetSwitch, posedSwitch;  // install
-
 		/** @brief Empty when it can have one. */
 		std::string WhyUnavailable(rhi::Device a_device)
 		{
@@ -37,10 +34,6 @@ namespace DCLF::Features::RayScene
 
 		void Install(Api::InstallContext& a_context)
 		{
-			wantedSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE", .kind = Api::SwitchKind::Feature, .description = "1: keep a ray tracing acceleration structure of the scene (native Vulkan and native D3D12)" });
-			budgetSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_BUDGET_MB", .kind = Api::SwitchKind::Other, .description = "the most video memory the acceleration structures may take, in MiB (default 2048)" });
-			posedSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_POSED_TRIANGLES", .kind = Api::SwitchKind::Other, .description = "the most triangles of deformed objects the ray scene poses in a frame; the rest wait, those that look small first (default 4000000)" });
-			verifySwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_VERIFY", .kind = Api::SwitchKind::Diagnostic, .description = "1: with CS_DCLF_RAY_SCENE, make the ray scene's checks and test commands" });
 			if (Wanted()) {
 				a_context.RegisterFeatureObjectBit({ .bit = kFeatureFading, .applies = &FadesOnly });
 				a_context.RegisterFeatureObjectBit({ .bit = kFeatureObjectLod, .applies = &IsObjectLodShape });
@@ -57,26 +50,29 @@ namespace DCLF::Features::RayScene
 		}
 	}
 
-	bool Wanted() { return SwitchEnabled(wantedSwitch); }
-	bool Verifying() { return Wanted() && SwitchEnabled(verifySwitch); }
-
-	namespace
+	bool Wanted()
 	{
-		std::uint64_t NumberOf(Api::SwitchId a_switch, std::uint64_t a_default)
-		{
-			const auto& value = SwitchValue(a_switch);
-			std::uint64_t given = 0;
-			const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), given);
-			return !value.empty() && error == std::errc{} && end == value.data() + value.size() ? given : a_default;
-		}
+		static const bool wanted = ::Switches::On("CS_DCLF_RAY_SCENE");
+		return wanted;
+	}
+
+	bool Verifying()
+	{
+		static const bool verifying = Wanted() && ::Switches::On("CS_DCLF_RAY_SCENE_VERIFY");
+		return verifying;
 	}
 
 	std::uint64_t BudgetBytes()
 	{
-		return NumberOf(budgetSwitch, 2048) << 20;
+		static const std::uint64_t bytes = ::Switches::Number("CS_DCLF_RAY_SCENE_BUDGET_MB", 2048) << 20;
+		return bytes;
 	}
 
-	std::uint32_t MostPosedTriangles() { return static_cast<std::uint32_t>(std::min<std::uint64_t>(NumberOf(posedSwitch, kBodyTriangles), kBodyTriangles)); }
+	std::uint32_t MostPosedTriangles()
+	{
+		static const auto most = static_cast<std::uint32_t>(std::min<std::uint64_t>(::Switches::Number("CS_DCLF_RAY_SCENE_POSED_TRIANGLES", kBodyTriangles), kBodyTriangles));
+		return most;
+	}
 
 	bool Available(rhi::Device a_device)
 	{

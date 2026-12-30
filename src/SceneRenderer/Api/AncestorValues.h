@@ -24,7 +24,7 @@ namespace SceneRenderer::Api
 		std::uint32_t recordWord = 0;
 		std::int32_t none = -1;
 		std::array<const void* (*)(), 2> ancestorRtti{};
-		ClassifyInputId whileOn;
+		ClassifyInput whileOn = ClassifyInput::Count;
 		std::uint64_t (*generation)() = nullptr;
 		void (*fill)(AncestorMapSink& a_map) = nullptr;
 	};

@@ -345,11 +345,10 @@ namespace SceneRenderer::MaterialPort
 			case 0xe:  // MultiIndexSparkle: SparkleParams = +0xa0..+0xac
 				// The engine reads these on any class. A plain material under kMultiIndexSnow | kProjectedUV, such as vanilla glaciers and ice, ends at 0xa0,
 				// so the engine reads the next heap object and the sparkle is almost always off by accident. DCLF uses the Snow class's constructor
-				// default (1, 1, 1, 1; SE 100118), or zeros with the toggle off.
+				// default (1, 1, 1, 1; SE 100118).
 				if (p.c.size < 0xb0) {
-					const float sparkle = a_frame.plainSnowSparkle ? 1.0f : 0.0f;
 					for (std::uint32_t i = 0; i < 4; ++i)
-						p.PSFloat(kPSSparkleParams, i, sparkle);
+						p.PSFloat(kPSSparkleParams, i, 1.0f);
 					break;
 				}
 				p.PSCopies(kPSSparkleParams, 4, 0xa0);
@@ -450,7 +449,6 @@ namespace SceneRenderer::MaterialPort
 
 		frame.techniqueByte12 = readByte(kTechniqueByte12);
 		frame.techniqueByte7 = readByte(kTechniqueByte7);
-		frame.plainSnowSparkle = ActiveToggles().plainSnowSparkle;
 		readBytes(&frame.textureTransformBuffer, kTextureTransformBuffer, sizeof(std::uint32_t));
 		frame.textureFlips = Simulation::TextureFlips();
 		frame.lodTexParamsZ = readByte(kLodTexParamsZ);

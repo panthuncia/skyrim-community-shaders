@@ -1,17 +1,12 @@
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLod.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
-#include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Snapshot/EngineReads.h"
-
-#include <cstring>
 
 namespace DCLF::Features::TreeLod
 {
 	namespace
 	{
-		Api::FrameGlobalsSlot sunAmbientSlot;  // install
-
 		/**
 		 * @brief AmbientColor as BSDistantTreeShader::SetupTechnique (AE 107551) writes it: the ambient colour of the sun's NiLight, which
 		 * is the fog's original colour on tree LOD in reflections. DCLF's frame start, game side.
@@ -29,17 +24,9 @@ namespace DCLF::Features::TreeLod
 			a_out[2] = ambient.blue;
 		}
 
-		void SampleSunAmbient(float (&a_out)[4])
-		{
-			if (sunAmbientSlot)
-				std::memcpy(a_out, &FrameGlobals::Current().features[sunAmbientSlot.first], sizeof(a_out));
-		}
-
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::TreeLod });
-			sunAmbientSlot = a_context.RegisterFrameGlobals({ .name = "tree LOD sun ambient", .floats = 4, .capture = &CaptureSunAmbient });
-			a_context.RegisterFrameConstantRow({ "tree LOD sun ambient", kSunAmbientFrameRow, &SampleSunAmbient });
+			a_context.RegisterFrameConstantRow({ .name = "tree LOD sun ambient", .row = kSunAmbientFrameRow, .capture = &CaptureSunAmbient });
 			RegisterTables(a_context);
 			RegisterPasses(a_context);
 			RegisterFacesCull(a_context);

@@ -99,8 +99,8 @@ namespace DCLF::Integrations::InteriorSun
 		void Install(Api::InstallContext& a_context)
 		{
 			if (globals::features::interiorSun.loaded) {
-				Extensions::SetCasterCullingRule(&CullCasters);
-				Extensions::SetSunlitInteriorRule(&SunlitInterior);
+				Extensions::SunCasters().culling = &CullCasters;
+				Extensions::SunCasters().sunlitInterior = &SunlitInterior;
 			}
 			WindowEntries::RegisterPasses(a_context);
 			if (!InteriorSunWindows::Wanted())

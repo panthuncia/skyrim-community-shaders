@@ -2,6 +2,8 @@
 // land late, and a holder that pins.
 #include "Check.h"
 #include "EnginePorts/Textures/ImportRetry.h"
+#include "EnginePorts/Textures/ReadableFormat.h"
+#include "EnginePorts/Textures/SlotView.h"
 #include "TextureStreaming/Policy.h"
 #include "TextureStreaming/UpgradeQueue.h"
 
@@ -201,10 +203,59 @@ namespace
 		file.End();
 		CHECK(answer(ImportRetry::Contents) == Answer::Failed && answer(ImportRetry::Never) == Answer::Never);
 	}
+
+	// A window's description is the file's own, so a file with an odd size or too many mips is loaded whole.
+	void OddFilesDoNotStream()
+	{
+		CHECK(FileStreams(2048, 1024, 12));
+		CHECK(FileStreams(2048, 1024, 3));
+		CHECK(!FileStreams(2048, 1024, 13));
+		CHECK(!FileStreams(2050, 1024, 12));
+		CHECK(!FileStreams(2048, 1022, 12));
+		CHECK(!FileStreams(2047, 2047, 11));
+		CHECK(!FileStreams(2048, 0, 12));
+	}
+
+	// What can't be read as it is becomes a format every device samples, and nothing is converted to another colour space.
+	void ConvertedFormatsKeepTheirColourSpace()
+	{
+		using RenderGraph::Engine::Textures::IsPackedFormat, RenderGraph::Engine::Textures::ReadableFormatOf;
+		CHECK(ReadableFormatOf(DXGI_FORMAT_B8G8R8X8_UNORM) == DXGI_FORMAT_R8G8B8A8_UNORM);
+		CHECK(ReadableFormatOf(DXGI_FORMAT_B8G8R8X8_UNORM_SRGB) == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+		CHECK(ReadableFormatOf(DXGI_FORMAT_B4G4R4A4_UNORM) == DXGI_FORMAT_R8G8B8A8_UNORM);
+		CHECK(IsPackedFormat(DXGI_FORMAT_R8G8_B8G8_UNORM) && ReadableFormatOf(DXGI_FORMAT_R8G8_B8G8_UNORM) == DXGI_FORMAT_R8G8B8A8_UNORM);
+		CHECK(IsPackedFormat(DXGI_FORMAT_G8R8_G8B8_UNORM) && ReadableFormatOf(DXGI_FORMAT_G8R8_G8B8_UNORM) == DXGI_FORMAT_R8G8B8A8_UNORM);
+		CHECK(!IsPackedFormat(DXGI_FORMAT_R8G8B8A8_UNORM));
+		CHECK(ReadableFormatOf(DXGI_FORMAT_R8G8B8A8_UINT) == DXGI_FORMAT_UNKNOWN && ReadableFormatOf(DXGI_FORMAT_NV12) == DXGI_FORMAT_UNKNOWN);
+	}
+
+	// A game slot reads one slice of an array and one cube of a cube array, through the view's own format and mips.
+	void SlotsReadOneSliceOrCube()
+	{
+		using RenderGraph::Engine::Textures::SlotViewOf;
+		D3D11_SHADER_RESOURCE_VIEW_DESC view{};
+		view.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+		view.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
+		view.Texture2DArray = { .MostDetailedMip = 1, .MipLevels = 3, .FirstArraySlice = 2, .ArraySize = 4 };
+		auto slot = SlotViewOf(view);
+		CHECK(slot && slot->firstSlice == 2 && slot->slices == 1 && slot->desc.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2D);
+		CHECK(slot && slot->desc.Format == view.Format && slot->desc.Texture2D.MostDetailedMip == 1 && slot->desc.Texture2D.MipLevels == 3);
+		view.ViewDimension = D3D11_SRV_DIMENSION_TEXTURECUBEARRAY;
+		view.TextureCubeArray = { .MostDetailedMip = 0, .MipLevels = 5, .First2DArrayFace = 6, .NumCubes = 2 };
+		slot = SlotViewOf(view);
+		CHECK(slot && slot->firstSlice == 6 && slot->slices == 6 && slot->desc.ViewDimension == D3D11_SRV_DIMENSION_TEXTURECUBE && slot->desc.TextureCube.MipLevels == 5);
+		view.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE3D;
+		CHECK(!SlotViewOf(view));
+		view.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DMS;
+		CHECK(!SlotViewOf(view));
+	}
 }
 
 int main()
 {
+	SlotsReadOneSliceOrCube();
+	ConvertedFormatsKeepTheirColourSpace();
+	OddFilesDoNotStream();
 	LackOfRoomIsNotGivenUp();
 	OnlyGivenUpImportsReadTheEmptyTexture();
 	UpgradesFollowEachOther();

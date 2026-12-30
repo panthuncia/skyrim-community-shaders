@@ -137,7 +137,6 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 			bool dirty = false;  // the list changed since it was last published
 		};
 
-		Api::ClassifyInputId hidesInput;  // install
 		org::async::PublishedValue<const std::vector<Sprite>> published;
 		org::async::PublishedValue<const Block> newest;
 		// For the report line.
@@ -250,7 +249,7 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 		void SpriteJoinsDone(const Api::CoordinatorComponentContext& a_context)
 		{
 			auto& state = a_context.State<SpriteState>();
-			if (const bool hides = Extensions::ClassifyInputOn(hidesInput); hides != state.hides) {
+			if (const bool hides = Extensions::ClassifyInputOn(Api::ClassifyInput::ParticleSpritesHidden); hides != state.hides) {
 				state.hides = hides;
 				for (auto& [slot, listed] : state.bySlot) {
 					if (listed.cull && hides)
@@ -374,8 +373,8 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 	void Install(Api::InstallContext& a_context)
 	{
 		// A change drops the classification caches, so a pass runs and SpriteJoinsDone sees it.
-		hidesInput = a_context.RegisterClassifyInput({ .name = "particle light sprites hidden", .sample = &HidesSprites });
-		a_context.RegisterGeometryType({ .geometryType = kTriShapeType, .ported = true, .copy = &CopyTint });
+		a_context.RegisterClassifyInput({ .input = Api::ClassifyInput::ParticleSpritesHidden, .sample = &HidesSprites });
+		a_context.RegisterGeometryType({ .geometryType = kTriShapeType, .copy = &CopyTint });
 		a_context.RegisterCoordinatorComponent({ .name = "particle light sprites",
 			.make = &MakeSpriteState,
 			.residency = { .resident = &SpriteResident, .left = &SpriteLeft },

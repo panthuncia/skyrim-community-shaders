@@ -116,9 +116,6 @@ namespace Testing
 				text += (text.empty() ? "" : ", ") + item;
 			return text;
 		}
-
-		// The names that could not be checked at load (DCLF's feature switches), with what they were checked as.
-		std::vector<std::string> uncheckedAtLoad;
 	}
 
 	void ApplySwitches(const json& a_document)
@@ -137,14 +134,11 @@ namespace Testing
 				return;
 			}
 			for (const auto& [name, value] : table->items()) {
-				const auto known = SwitchRegistry::Check(name);
-				if (known == SwitchRegistry::Known::No) {
+				if (!SwitchRegistry::Known(name)) {
 					run.unknown.push_back(name);
 					logger::error("[TEST] config: unknown switch {}{}; not applied", name, a_in);
 					continue;
 				}
-				if (known == SwitchRegistry::Known::Unchecked)
-					uncheckedAtLoad.push_back(name);
 				const auto text = SwitchText(value);
 				if (!a_set(name, text)) {
 					logger::info("[TEST] config: {} is already set by the environment; the config's '{}' is ignored", name, text);
@@ -188,42 +182,14 @@ namespace Testing
 		run.applied = applied;
 		run.config.featuresDisabled = featuresOff;
 		run.config.featuresEnabled = featuresOn;
-		run.unchecked = uncheckedAtLoad;
 		for (const auto& error : errors)
 			logger::error("[TEST] config: {}", error);
-		logger::info("[TEST] config '{}' applied: {} switches, {} features off, {} on{}{}", run.config.name, applied, featuresOff.size(), featuresOn.size(),
-			run.unknown.empty() ? "" : fmt::format(", {} unknown ({})", run.unknown.size(), Join(run.unknown)),
-			uncheckedAtLoad.empty() ? "" : fmt::format(", {} checked once DCLF installs ({})", uncheckedAtLoad.size(), Join(uncheckedAtLoad)));
+		logger::info("[TEST] config '{}' applied: {} switches, {} features off, {} on{}", run.config.name, applied, featuresOff.size(), featuresOn.size(),
+			run.unknown.empty() ? "" : fmt::format(", {} unknown ({})", run.unknown.size(), Join(run.unknown)));
 		if (!run.unknown.empty())
 			errors.push_back(fmt::format("unknown names: {}", Join(run.unknown)));
 		if (!errors.empty())
 			NoteConfigError(Join(errors));
-	}
-
-	void RecheckSwitches()
-	{
-		auto& run = Run();
-		std::vector<std::string> unknown, unchecked;
-		for (const auto& name : uncheckedAtLoad) {
-			const auto known = SwitchRegistry::Check(name);
-			if (known == SwitchRegistry::Known::No)
-				unknown.push_back(name);
-			else if (known == SwitchRegistry::Known::Unchecked)
-				unchecked.push_back(name);
-		}
-		{
-			std::scoped_lock lock(run.mutex);
-			run.unchecked = unchecked;
-			for (const auto& name : unknown)
-				run.unknown.push_back(name);
-		}
-		if (!unchecked.empty())
-			logger::warn("[TEST] config: DCLF did not install, so these were not checked: {}", Join(unchecked));
-		if (!unknown.empty()) {
-			logger::error("[TEST] config: unknown switches: {}", Join(unknown));
-			NoteConfigError(fmt::format("unknown names: {}", Join(unknown)));
-		}
-		uncheckedAtLoad.clear();
 	}
 
 	void LoadConfig()

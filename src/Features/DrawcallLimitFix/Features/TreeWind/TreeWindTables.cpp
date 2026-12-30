@@ -107,7 +107,7 @@ namespace DCLF::Features::TreeWind
 				trees.treeNode[current] = nullptr;
 				if (current < owners.size())
 					a_context.HandBack(std::move(owners[current]));
-				tables.Retire(SceneTables::kRetiredFamilyRow, current, treeFamily.index);
+				tables.Retire(LiveTables::kRetiredFamilyRow, current, treeFamily.index);
 			}
 			if (current != kNoTree)
 				a_context.NoteTouched(a_slot);

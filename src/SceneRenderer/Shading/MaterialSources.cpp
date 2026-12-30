@@ -50,13 +50,11 @@ namespace SceneRenderer::MaterialSources
 			CopyFloats(FrameVSFloats(), a_from.vs, a_to.vs);
 			return;
 		}
-		// TexcoordOffset and, while a feature patches them, the port's declared frame variables.
+		// TexcoordOffset and the port's declared frame variables.
 		const auto& space = Extensions::MaterialSpaceOf(a_to.kind);
 		CopyFloats(space.frameVSFloats, a_from.vs, a_to.vs);
-		if (Extensions::FrameVSVariablePatched()) {
-			CopyFloats(space.declaredVSFloats, a_from.vs, a_to.vs);
-			CopyFloats(space.declaredPSFloats, a_from.ps, a_to.ps);
-		}
+		CopyFloats(space.declaredVSFloats, a_from.vs, a_to.vs);
+		CopyFloats(space.declaredPSFloats, a_from.ps, a_to.ps);
 	}
 
 	void StripFrameViews(MaterialRecord& a_record, std::uint32_t a_passDescriptor)

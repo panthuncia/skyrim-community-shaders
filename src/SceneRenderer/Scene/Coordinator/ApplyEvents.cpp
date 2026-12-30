@@ -10,11 +10,11 @@
 #include "Utils/SoleOwner.h"
 #include "Utils/Zones.h"
 
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Render/LoadHold.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 
@@ -144,13 +144,10 @@ namespace SceneRenderer::Scene
 			// RaceMenu stores an overlay's alpha straight into its material, and gives the same material another texture set. The attach that names
 			// the material can still be to come, so the mirror keeps the values for it.
 			mirror.WriteMaterial(material, RecordValuesOf(*a_held));
-			// A capture whose frame-owned bytes alone moved is only counted while a feature patches them every frame. Unpatched, those bytes belong
-			// to the record, so it is rewritten.
+			// A capture whose frame-owned bytes alone moved is only counted: the texture transforms' pool patches them every frame.
 			auto change = MaterialPort::SnapshotChange::Fields;
 			if (entry.held)
 				change = MaterialPort::SnapshotChangeOf(entry.held->snapshot, a_held->snapshot);
-			if (change == MaterialPort::SnapshotChange::Transforms && !Extensions::FrameVSVariablePatched())
-				change = MaterialPort::SnapshotChange::Fields;
 			if (DCLF::Reports::FullStatistics() && entry.held && change == MaterialPort::SnapshotChange::Fields && entry.held->snapshot.size == a_held->snapshot.size) {
 				++s.fieldsMoved;
 				if (!s.fieldsMovedVtable)
@@ -243,7 +240,7 @@ namespace SceneRenderer::Scene
 		{
 			// Parity only. Never a live walk while a load screen is up.
 			DCLF_SCENE_PART(Validate, "CS.DCLF.Scene.Validate");
-			if (Policy::ValidateTrackedSlice() && !channels.loadingSeen.load(std::memory_order_acquire) &&
+			if (DCLF::Diagnostics::Observe().parity && !channels.loadingSeen.load(std::memory_order_acquire) &&
 				std::exchange(validatedFrame, PassStamp()) != PassStamp())
 				ValidateSlice(*batch);
 		}
@@ -940,7 +937,7 @@ namespace SceneRenderer::Scene
 		if (!record)
 			return;
 		// An actor's entries are placed every frame and its sun entry is never tested.
-		if (Extensions::OwnerClassOf(*record).ownMotion)
+		if (Extensions::ActorOwned(*record))
 			return;
 		++MirrorReads().reads[static_cast<std::size_t>(MirrorRead::NodeEvent)];
 		auto placedEveryFrame = [](const Tracked& a_tracked) {
@@ -973,7 +970,7 @@ namespace SceneRenderer::Scene
 		bool unmirrored = false;
 		if (!record || !MirrorCategoryNode(a_node, reason, unmirrored))
 			return;
-		if (Extensions::OwnerClassOf(*record).ownMotion)
+		if (Extensions::ActorOwned(*record))
 			return;
 		for (const void* key = a_node; key;) {
 			const auto* at = mirror.Node(key);
@@ -992,7 +989,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::ValidateSlice(const EventBatch& a_batch)
 	{
-		// Missed-detach net. A slice per frame keeps the cost flat.
+		// Reports missed detaches. A slice per frame keeps the cost flat.
 		if (tracked.empty())
 			return;
 		std::vector<RE::BSGeometry*> stale;
@@ -1007,7 +1004,7 @@ namespace SceneRenderer::Scene
 		ankerl::unordered_dense::set<const RE::BSGeometry*> waiting;
 		for (const auto& entry : std::exchange(validationSuspects, {})) {
 			const auto it = tracked.find(entry.geometry);
-			if (it == tracked.end() || FindCategoryNodeLive(entry.geometry, nullptr) == it->second.categoryNode)
+			if (it == tracked.end() || FindCategoryNodeLive(entry.geometry) == it->second.categoryNode)
 				continue;
 			const auto* record = mirror.Node(entry.geometry);
 			if ((record ? record->sequence : 0) != entry.captured) {
@@ -1024,15 +1021,8 @@ namespace SceneRenderer::Scene
 		for (std::size_t i = 0; i < count; ++i) {
 			validationCursor = (validationCursor + 1) % size;
 			auto it = tracked.begin() + static_cast<std::ptrdiff_t>(validationCursor);
-			Ineligible reason = Ineligible::None;
-			if (FindCategoryNodeLive(it->first, &reason) != it->second.categoryNode) {
-				if (!waiting.contains(it->first))
-					suspect(it->first);
-			} else if (it->second.parentReason != reason) {
-				it->second.parentReason = reason;
-				it->second.candidateFrame = 0;
-				pendingEvaluation.push_back(it->first);
-			}
+			if (FindCategoryNodeLive(it->first) != it->second.categoryNode && !waiting.contains(it->first))
+				suspect(it->first);
 		}
 		// What the engine shows now, so the log names the engine change that had no event. A node is named only while it is a category node.
 		const auto describe = [&](RE::BSGeometry* a_geometry) {
@@ -1047,18 +1037,17 @@ namespace SceneRenderer::Scene
 			const auto* owner = a_geometry->GetUserData();
 			for (const RE::NiAVObject* at = a_geometry; at && !owner; at = at->parent)
 				owner = at->GetUserData();
-			const auto* live = FindCategoryNodeLive(a_geometry, nullptr);
+			const auto* live = FindCategoryNodeLive(a_geometry);
 			return fmt::format("'{}' {} of {:08X} '{}': tracked under {}{}, now under {} '{}'; chain{}{}", nameOf(a_geometry), fmt::ptr(a_geometry),
 				owner ? owner->GetFormID() : 0u, owner && owner->GetBaseObject() && owner->GetBaseObject()->GetName() ? owner->GetBaseObject()->GetName() : "",
 				fmt::ptr(was), was && categoryNodes.contains(was) ? fmt::format(" '{}' (still a category node)", nameOf(was)) : std::string(" (no longer a category node)"),
 				fmt::ptr(live), nameOf(live), chain, top && !top->parent ? " (top has no parent)" : "");
 		};
-		// A missed detach is a defect: fatal in development builds. Elsewhere it is counted and the entry dropped.
+		// A missed detach is a defect: fatal in development builds. Elsewhere it is counted.
 		for (auto* geometry : stale) {
 			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::SceneMismatch, ::RenderGraph::Frame::SegmentId::Count,
 				fmt::format("tracked-set check: geometry {} is tracked under a category node it no longer has (a missed detach)", describe(geometry)));
-			EraseTracked(geometry, "missed detach");
-			++stats.validationDrops;
+			++stats.missedDetaches;
 		}
 	}
 
@@ -1181,9 +1170,9 @@ namespace SceneRenderer::Scene
 				const bool underMap = UnderMapNode(kept);
 				const bool recorded = kept.slot < tables.objects.size();
 				const bool marked = recorded ? (tables.objects[kept.slot].flags & kObjectMapHidden) != 0 : underMap;
-				if ((kept.owner.everyFrame || underMap) && marked == underMap && kept.candidateFrame) {
+				if ((kept.actorOwned || underMap) && marked == underMap && kept.candidateFrame) {
 					const auto reason = kept.candidateReason;
-					const bool frameVerdict = reason == Ineligible::None || reason == Ineligible::Switch || reason == Ineligible::Hidden || reason == Ineligible::Actor;
+					const bool frameVerdict = reason == Ineligible::None || reason == Ineligible::Switch || reason == Ineligible::Hidden;
 					stats.verdictsChecked += frameVerdict ? 1u : 0u;
 					if (!frameVerdict || ClassifyFrame(kept) == reason)
 						continue;

@@ -233,17 +233,12 @@ namespace SceneRenderer::Family
 			const auto outcome = resolved.Take(binding);
 			if (a_failure)
 				*a_failure = outcome;
-			// Some files are of another kind than their slot, and so is the engine's own default cube map, a flat picture. A shader's read of
-			// such a descriptor is undefined, so it reads zero, as in D3D11. A cube gets the null descriptor, whose size is zero: the
-			// shader takes a real cube of one texel for a request of a dynamic cubemap.
-			if (binding.owner) {
-				using enum DCLF::GpuTextures::ViewKind;
-				const auto kind = DCLF::GpuTextures::KindOf(binding.owner.get());
-				if (kind != a_kind && a_kind == Cube)
-					binding = textures.NullBinding(org::runtime::NullViewKind::TextureCube);
-				else if (kind != a_kind && (kind == Cube || kind == Texture3D))
-					binding = textures.NullOf(a_kind);
-			}
+			// The engine's own default cube map is a flat picture. A cube slot then gets the null descriptor, whose size is zero: the shader
+			// takes a real cube of one texel for a request of a dynamic cubemap.
+			if (a_kind == DCLF::GpuTextures::ViewKind::Cube && binding.owner && DCLF::GpuTextures::KindOf(binding.owner.get()) != a_kind)
+				binding = textures.NullBinding(org::runtime::NullViewKind::TextureCube);
+			else
+				binding = textures.OfKind(std::move(binding), a_kind);
 		}
 		if (binding.index == DCLF::GpuTextures::kInvalid)
 			return SlotResult::Failed;
@@ -504,10 +499,11 @@ namespace SceneRenderer::Family
 			*a_failure = outcome;
 		if (!outcome.Ready())
 			return false;
+		binding = DCLF::GpuTextures::Get().OfKind(std::move(binding), a_kind);
 		a_out.index = binding.index;
 		if (binding.owner)
 			a_owners.push_back(std::move(binding.owner));
-		return true;
+		return a_out.index != DCLF::GpuTextures::kInvalid;
 	}
 
 	bool RunClient(std::string_view a_family, std::string_view a_client)

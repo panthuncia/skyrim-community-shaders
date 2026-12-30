@@ -1,6 +1,5 @@
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
 #include "EnginePorts/Textures/GpuTextures.h"
-#include "Features/DrawcallLimitFix/Features/TreeLod/Diagnostics/TreeLodEvents.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLod.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
 #include "Features/TreeWind.h"
@@ -8,7 +7,6 @@
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Gpu/NamedRefs.h"
-#include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/LeaseEvents.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/FrameDriver.h"
@@ -236,8 +234,9 @@ namespace DCLF::Features::TreeLod
 			const bool owned = IndirectDraws::Get().DrawFamilyOwned(Api::DrawFamily::TreeInstances);
 			UploadTreeLod(a_commit.adopted, mirror, *tables, *a_commit.latched, a_commit.executionOwners, owned);
 			// Nothing else draws tree LOD, so a commit that cannot leaves a hole.
-			if (owned && !tables->ready.load(std::memory_order_acquire))
-				Diagnostics::Notify(TreeLodMissed{ a_commit.frame, mirror.ShapeSlots(), a_commit.adopted.Of(tables->shapes).units });
+			if (owned && !tables->ready.load(std::memory_order_acquire) && tables->missedCommits++ < 8)
+				logger::warn("[DCLF] tree LOD: frame {}: the depth commit could not draw it (tables {} of {} shape slots)", a_commit.frame, mirror.ShapeSlots(),
+					a_commit.adopted.Of(tables->shapes).units);
 		}
 	}
 
@@ -267,7 +266,8 @@ namespace DCLF::Features::TreeLod
 			return false;
 		auto& textures = GpuTextures::Get();
 		GpuTextures::Binding atlas;
-		return textures.ResolveBinding(view, 0).Take(atlas).Ready() && a_row.Bind(&DrawRow::textureIndex, std::move(atlas)) &&
+		return textures.ResolveBinding(view, 0).Take(atlas).Ready() &&
+		       a_row.Bind(&DrawRow::textureIndex, textures.OfKind(std::move(atlas), GpuTextures::ViewKind::Texture2D)) &&
 		       a_row.Bind(&DrawRow::samplerIndex, textures.SamplerBinding(0, 2));
 	}
 

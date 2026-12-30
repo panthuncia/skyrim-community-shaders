@@ -94,7 +94,7 @@ before the game starts. Read a run folder in this order:
 | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A wrong picture that stays                               | A `shot` step in two modes, then `python tools/cs-test/shotdiff.py a.png b.png diff.png`. Stop time and AI first, as `quick` does                                                                                                                                           |
 | A wrong intermediate result                              | `shot normals@normal`, or a `burst` with `@<target>`. The targets are listed under [Bursts and flicker](../../tools/cs-test/README.md#bursts-and-flicker)                                                                                                                   |
-| A feature is suspected                                   | `feature` and `dclf:<toggle>` steps with a shot after each, or `cs_test.py sweep` for one run per feature                                                                                                                                                                   |
+| A feature is suspected                                   | `feature` steps with a shot after each,                    or `cs_test.py sweep` for one run per feature                                                                                                                                                                   |
 | Something flashes for a frame or two                     | [Flicker](#flicker)                                                                                                                                                                                                                                                         |
 | Something is missing or wrongly placed in DCLF's drawing | `--set dclf.parity=true` and a `capture` step                                                                                                                                                                                                                               |
 | Wrong order, barriers or waits in the graph              | The `graph-trace` step                                                                                                                                                                                                                                                      |
@@ -111,8 +111,7 @@ renderer's (DCLF's) `dclf:<name>`, from `Diagnostics/TestHarness.cpp`:
 
 | Command                                                                | What it does                                                                                                                                    |
 | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dclf:<toggle name>=0\|1`                                              | A live toggle, for example `dclf:plain snow sparkle`.                                                                                           |
-| `dclf:cull=`, `dclf:pipeline=auto\|gpu\|cpu`, `dclf:cpu-batch=<lanes>` | The values of `CS_DCLF_CULL`, `CS_DCLF_PIPELINE` and `CS_DCLF_CPU_BATCH` in a running game, from the next build point                           |
+| `dclf:pipeline=auto\|gpu\|cpu`                                         | The value of `CS_DCLF_PIPELINE` in a running game, from the next build point                                                                    |
 | `dclf:compat=0\|1`, `dclf:compat-report`, `dclf:foreign-write=<n>`     | The compatibility monitor, its report beside the log (`CommunityShaders-DCLF-Compat-<time>.txt`), and offenders to check it with                |
 | `dclf:tex-stats`, `dclf:tex-dump=<name>`                               | Texture streaming's totals in the log; every texture's state to `texture-<name>.tsv`                                                            |
 | `dclf:tex-distance=0\|1`, `dclf:tex-feedback=0\|1`                     | The demand's two sources                                                                                                                        |
@@ -129,8 +128,8 @@ to swap files or call DevBench races the frames.
 Steps that help:
 
 - A step's `wait` holds it until a condition holds: `reload` (the last `org:reload-shaders` finished and its rebuilt
-  pipelines swapped in; one takes ~20 s), `settled` (the frames draw under the requested toggles on the pipeline they
-  choose; at once with the feature off), `nvperf` (the last NvPerf capture done), `signal:<name>` (a remote client's
+  pipelines swapped in; one takes ~20 s), `settled` (the frames draw with the requested
+  pipeline; at once with the feature off), `nvperf` (the last NvPerf capture done), `signal:<name>` (a remote client's
   `signal=<name>`) and `shaders` (Community Shaders' compile queue is empty: a run that compiles on demand, as
   `CS_DISABLE_FEATURES` makes one, has every shader in view built).
 - `capture[=<seconds>]` takes a [diagnostic capture](./diagnostic-capture.md) at the next Present (no Explorer window, nothing on the clipboard).
@@ -156,10 +155,15 @@ These make the stores [mod-compatibility.md](./mod-compatibility.md) describes, 
 | `plain-hidden <player\|player-first>,<object\|body>,<hide\|show>`, `plain-hidden static,<hide\|show>` | A hidden bit written with no hook told                                                                                                                     |
 | `direct-update near\|<hex form id>\|restore`                                                          | Moves a still skin's bones and calls `UpdateDownwardPass` as a plugin does: PASS when it is seen                                                           |
 | `ck-markers show,<radius>[,plain]`                                                                    | Shows Creation Kit markers, plainly or through SWF                                                                                                         |
-| `plugin-texture <rrggbb>`, `again=<rrggbb>`, `every=<n>`, `check`                                     | A texture made with `CreateTexture2D` on the player's hair, and drawn again                                                                                |
+| `plugin-texture <rrggbb>[,<kind>]`, `again=<rrggbb>`, `every=<n>`, `check`                            | A texture made with `CreateTexture2D` on the player's hair, and drawn again. More below                                                                    |
 | `tint <static\|npc\|weapon>,<asked\|setter\|reported>[,clear]`                                        | Changes an effect property's data in each way (`effect-data` config)                                                                                       |
 | `presentshot <name>`                                                                                  | Saves the next present as `shots/<name>.png`                                                                                                               |
 | `dikey <scan code>[,up]`                                                                              | Presses a key through the device poll's input dispatch, which plugin overlays read; `key` does not reach them                                              |
+
+`plugin-texture` also makes other kinds: `bgrx`, `bgra4`, `rgbg`, `grgb`, `array`, `cube` and `cubearray`. `file=<path>` puts a file the
+game loads on the hair, and `view=<path>[,<first mip>]` a plugin's view of its texture. `check` fails the run when materials can't read
+the texture as the kind it is, `check=streamed` and `check=whole` also when it is not, or is, streamed. `no-memory=<n>` lets the next
+copies of plugins' textures find no memory. The `texture-takeover` config uses all of them.
 
 `wait = "signal:direct-update"` holds the next step until the result is known. The bones stay moved until `direct-update restore`.
 

@@ -11,7 +11,7 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/Settings/Switches.h"
+#include "Utils/Switches.h"
 
 #include <algorithm>
 #include <array>
@@ -271,7 +271,7 @@ namespace DCLF::Features::Portals
 	void InstallRoomPlacementTrace()
 	{
 		using namespace RoomPlacementTrace;
-		logging = RegisteredSwitchValue("CS_DCLF_PORTAL_DUMP") == "2";
+		logging = ::Switches::Equals("CS_DCLF_PORTAL_DUMP", "2");
 		// The hook is an optional family of its own.
 		if (!SceneWriter::Has(SWF_CAP_CELL_PLACEMENT_CALLS)) {
 			ringOff = "SceneWriterFramework did not install cell-placement-calls (another plugin patched it first; see the [SWF] log lines)";

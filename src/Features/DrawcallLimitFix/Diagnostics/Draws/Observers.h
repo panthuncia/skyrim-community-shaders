@@ -15,8 +15,6 @@ namespace DCLF::Diagnostics
 {
 	struct MainEpochDone;
 	struct CullLatchWritten;
-	struct FadeInputsVaried;
-	struct MainCullingSetup;
 	struct ExtrasSending;
 	struct ExtrasSent;
 	template <class Store>
@@ -32,9 +30,6 @@ namespace DCLF::Diagnostics
 	// Culling counters, every run.
 	void NoteCullLatch(const CullLatchWritten& a_written);
 	void ReadCullCounters(const MainEpochDone& a_epoch);
-	// Commit warnings and setup log, every run.
-	void LogFadeInputsVaried(const FadeInputsVaried& a_varied);
-	void LogCullingSetup(const MainCullingSetup& a_setup);
 	// Every build but a release profile (LeaseCheck.cpp).
 	void CheckGeometryLeases(const GeometryPosted& a_posted);
 	void CheckMeshLease(const MeshRowSent& a_sent);

@@ -611,15 +611,6 @@ namespace SceneRenderer::Family
 		std::erase(registry.families, impl.get());
 	}
 
-	std::size_t EngineDrawPrograms::Built() const
-	{
-		std::scoped_lock lock(impl->mutex);
-		return static_cast<std::size_t>(std::ranges::count_if(impl->entries, [](const auto& a_entry) {
-			const auto& build = a_entry.second;
-			return build.slot && build.slot->done.load(std::memory_order_acquire) && build.slot->program && !build.Failed();
-		}));
-	}
-
 	EngineDrawPrograms::Counts EngineDrawPrograms::ProgramCounts()
 	{
 		Counts counts;

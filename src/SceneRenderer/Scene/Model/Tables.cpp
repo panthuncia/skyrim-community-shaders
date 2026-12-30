@@ -11,23 +11,20 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		/** @brief Runs a_column(vector, value of a free slot...) for the vectors parallel to objects, but slotGeneration, setPhases and rangeOrdinal. */
+		/** @brief Runs a_column(vector, value of a free slot...) for the published vectors parallel to objects, but setPhases and rangeOrdinal. */
 		template <class F>
 		void ForEachObjectColumn(SceneTables& a_tables, F&& a_column)
 		{
 			a_column(a_tables.objects, FreeObjectRecord());
 			a_column(a_tables.objectGeometry);
 			a_column(a_tables.objectIdentity);
-			a_column(a_tables.objectGroup);
 			a_column(a_tables.ancestorValue);
 			a_column(a_tables.drawnRanges);
 			a_column(a_tables.draws);
 			a_column(a_tables.boneOffset);
 			a_column(a_tables.boneRows);
-			a_column(a_tables.boneGeneration);
 			a_column(a_tables.extraOffset, kNoExtraRows);
 			a_column(a_tables.shadowTechnique);
-			a_column(a_tables.shadowReject);
 			for (auto& column : a_tables.occlusionTechnique)
 				a_column(column);
 			a_column(a_tables.listedRoot);
@@ -38,10 +35,19 @@ namespace SceneRenderer
 			a_column(a_tables.streamRow, kNoStreamRow);
 			a_column(a_tables.shadowDiffuse);
 			a_column(a_tables.shadowMaterial);
-			a_column(a_tables.objectSeen);
 			a_column(a_tables.sceneFlags, FreeObjectRecord().flags);
 			a_column(a_tables.layerBase, kNoObjectSlot);
 			a_column(a_tables.layerOf, kNoObjectSlot);
+		}
+
+		/** @brief The same for the coordinator's own, but slotGeneration. */
+		template <class F>
+		void ForEachLiveObjectColumn(LiveTables& a_tables, F&& a_column)
+		{
+			a_column(a_tables.objectGroup);
+			a_column(a_tables.boneGeneration);
+			a_column(a_tables.shadowReject);
+			a_column(a_tables.objectSeen);
 		}
 	}
 
@@ -53,12 +59,18 @@ namespace SceneRenderer
 		if (a_count > std::size_t(kObjectIndexMask) + 1)
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} object slots do not fit a draw's object word ({} at most)", a_count, kObjectIndexMask + 1u));
 		ForEachObjectColumn(*this, [&]<class T>(std::vector<T>& a_column, const std::type_identity_t<T>& a_free = {}) { a_column.resize(a_count, a_free); });
+	}
+
+	void LiveTables::GrowObjects(std::size_t a_count)
+	{
+		SceneTables::GrowObjects(a_count);
+		ForEachLiveObjectColumn(*this, [&](auto& a_column) { a_column.resize(objects.size()); });
 		// A new slot's first occupant has a generation of its own.
-		while (slotGeneration.size() < a_count)
+		while (slotGeneration.size() < objects.size())
 			slotGeneration.push_back(++ownerSerial);
 	}
 
-	SceneTables::Columns SceneTables::ColumnsOf(std::uint32_t a_slot) const
+	LiveTables::Columns LiveTables::ColumnsOf(std::uint32_t a_slot) const
 	{
 		Columns columns;
 		if (a_slot >= objects.size())
@@ -91,7 +103,7 @@ namespace SceneRenderer
 		return columns;
 	}
 
-	std::uint32_t SceneTables::CausesBetween(const Columns& a, const Columns& b)
+	std::uint32_t LiveTables::CausesBetween(const Columns& a, const Columns& b)
 	{
 		auto same = [](const auto& a_left, const auto& a_right) { return std::memcmp(&a_left, &a_right, sizeof(a_left)) == 0; };
 		std::uint32_t causes = 0;
@@ -125,7 +137,7 @@ namespace SceneRenderer
 		return causes;
 	}
 
-	std::uint32_t SceneTables::PlaceBones(std::uint32_t a_slot, std::uint32_t a_rows)
+	std::uint32_t LiveTables::PlaceBones(std::uint32_t a_slot, std::uint32_t a_rows)
 	{
 		if (a_rows && boneRows[a_slot] == a_rows)
 			return boneOffset[a_slot];
@@ -140,13 +152,13 @@ namespace SceneRenderer
 		return offset;
 	}
 
-	void SceneTables::ReturnBones(std::uint32_t a_offset, std::uint32_t a_rows)
+	void LiveTables::ReturnBones(std::uint32_t a_offset, std::uint32_t a_rows)
 	{
 		// A block already free is a reset table's retirement after its clear, which changes nothing.
 		(void)org::buffers::ReturnRange(boneFree, boneTop, a_offset, a_rows);
 	}
 
-	void SceneTables::FreeBones(std::uint32_t a_slot)
+	void LiveTables::FreeBones(std::uint32_t a_slot)
 	{
 		if (a_slot >= boneRows.size())
 			return;
@@ -159,14 +171,14 @@ namespace SceneRenderer
 		boneGeneration[a_slot] = 0;
 	}
 
-	void SceneTables::BorrowBones(std::uint32_t a_slot, std::uint32_t a_owner)
+	void LiveTables::BorrowBones(std::uint32_t a_slot, std::uint32_t a_owner)
 	{
 		FreeBones(a_slot);
 		boneOffset[a_slot] = boneOffset[a_owner];
 		boneRows[a_slot] = boneRows[a_owner];
 	}
 
-	void SceneTables::ResetObject(std::uint32_t a_slot)
+	void LiveTables::ResetObject(std::uint32_t a_slot)
 	{
 		SetClassMembers(a_slot, Api::EntryClass::None, 0, 0);
 		const auto before = ColumnsOf(a_slot);
@@ -192,11 +204,13 @@ namespace SceneRenderer
 		}
 		if (layerBase[a_slot] != kNoObjectSlot || layerOf[a_slot] != kNoObjectSlot)
 			NotePublished(a_slot);
-		ForEachObjectColumn(*this, [&]<class T>(std::vector<T>& a_column, const std::type_identity_t<T>& a_free = {}) { a_column[a_slot] = a_free; });
+		const auto free = [&]<class T>(std::vector<T>& a_column, const std::type_identity_t<T>& a_free = {}) { a_column[a_slot] = a_free; };
+		ForEachObjectColumn(*this, free);
+		ForEachLiveObjectColumn(*this, free);
 		NoteWrite(a_slot, before);
 	}
 
-	void SceneTables::WriteObject(std::uint32_t a_slot, ObjectRecord a_object, bool a_kept)
+	void LiveTables::WriteObject(std::uint32_t a_slot, ObjectRecord a_object, bool a_kept)
 	{
 		if (a_kept) {
 			const auto& kept = objects[a_slot];
@@ -213,7 +227,7 @@ namespace SceneRenderer
 		objects[a_slot] = a_object;
 	}
 
-	void SceneTables::SetStreamRow(std::uint32_t a_slot, Api::VertexStreamRow a_row)
+	void LiveTables::SetStreamRow(std::uint32_t a_slot, Api::VertexStreamRow a_row)
 	{
 		a_row.object = a_slot;
 		auto& index = streamRow[a_slot];
@@ -231,7 +245,7 @@ namespace SceneRenderer
 		streamRows[index] = std::move(a_row);
 	}
 
-	void SceneTables::ClearStreamRow(std::uint32_t a_slot)
+	void LiveTables::ClearStreamRow(std::uint32_t a_slot)
 	{
 		auto& index = streamRow[a_slot];
 		if (index == kNoStreamRow)
@@ -243,7 +257,7 @@ namespace SceneRenderer
 		index = kNoStreamRow;
 	}
 
-	void SceneTables::Clear()
+	void LiveTables::Clear()
 	{
 		// Every owner goes with the slots. The released lists and ownerSerial outlive the clear.
 		for (std::uint32_t slot = 0; slot < objects.size(); ++slot) {
@@ -255,6 +269,7 @@ namespace SceneRenderer
 		ClearClassMembers();
 		auto clear = [](auto& a_column, auto&&...) { a_column.clear(); };
 		ForEachObjectColumn(*this, clear);
+		ForEachLiveObjectColumn(*this, clear);
 		GeometryColumns(clear);
 		PipelineColumns(clear);
 		MaterialColumns(clear);

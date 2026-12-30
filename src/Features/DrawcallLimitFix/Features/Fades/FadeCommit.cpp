@@ -12,8 +12,6 @@
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
-#include "SceneRenderer/Observe/DrawEvents.h"
-#include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Render/Payload/Uploads.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
@@ -71,8 +69,6 @@ namespace DCLF::Features::Fades
 			Draws::SendWordRuns(stamped, [&](std::uint32_t a_first, std::uint32_t a_count) {
 				a_uploads(a_buffers.fadeAnimated, animatedWords.data() + a_first, std::size_t(a_count) * sizeof(std::uint32_t), std::uint64_t(a_first) * sizeof(std::uint32_t));
 			});
-			if (anim.varied)
-				Diagnostics::Notify(Diagnostics::FadeInputsVaried{ Scene::FrameView::Get().SceneStep() });
 		}
 
 		/**

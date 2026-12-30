@@ -4,6 +4,7 @@
 
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Backend.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
 #include "Utils/Zones.h"
@@ -17,7 +18,9 @@
 #include "EnginePorts/Pipeline/StateConversion.h"
 #include "EnginePorts/Textures/EngineTextures.h"
 #include "EnginePorts/Textures/SideTextures.h"
+#include "EnginePorts/Textures/SlotView.h"
 #include "EnginePorts/Textures/TextureFeedback.h"
+#include "EnginePorts/Tripwire/ForeignDraws/EngineMirrors.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -35,6 +38,7 @@
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
 #include <Render/BindingTable.h>
+#include <Render/DescriptorHeap.h>
 #include <Render/RenderGraph/RenderGraph.h>
 #include <Render/Runtime/DescriptorServiceAccess.h>
 #include <Render/Runtime/IDescriptorService.h>
@@ -212,7 +216,7 @@ namespace DCLF
 			// Superseded views, oldest first, covering [logEnd - log.size(), logEnd).
 			std::deque<ID3D11ShaderResourceView*> log;
 			std::uint64_t logEnd = 0;
-			// The views whose import had no room, oldest first. Each import let go of gives one another try.
+			// The views whose import had no room, oldest first. Each import let go of and each freed descriptor slot gives one another try.
 			std::deque<ID3D11ShaderResourceView*> noRoom;
 			std::atomic<std::uint64_t> letGo{ 0 };  // imports let go of so far
 			std::weak_ptr<Importer> importer;
@@ -239,11 +243,7 @@ namespace DCLF
 				{
 					std::scoped_lock lock(owner->mutex);
 					owner->letGo.fetch_add(1, std::memory_order_relaxed);
-					while (waiters.empty() && !owner->noRoom.empty()) {
-						auto* key = owner->noRoom.front();
-						owner->noRoom.pop_front();
-						waiters = Reopen(*owner, key);
-					}
+					waiters = ReopenForRoom(*owner);
 				}
 				if (const auto to = owner->importer.lock())
 					Requeue(*to, std::move(waiters));
@@ -347,6 +347,7 @@ namespace DCLF
 			// Requests from before a context was published. Only the drain touches them.
 			std::vector<Work> parked;
 			org::async::PublishedValue<const Published> published;
+			std::atomic<std::uint32_t> slotsFreed{ 0 };  // descriptor slots that an import waited for and the next drain tries again with
 			std::atomic<std::uint32_t> requestsPending{ 0 };
 			std::atomic<std::uint64_t> requestsAnswered{ 0 };
 			// Requests not answered yet, for DescribeWaiting. An entry goes before its request lets go of the view.
@@ -392,7 +393,7 @@ namespace DCLF
 			Ready,
 			Pending,
 			Failed,        // and tried again when its texture loads or its file is given up (NoteViewChanged)
-			FailedNoRoom,  // and tried again when another import lets go (RoomNote)
+			FailedNoRoom,  // and tried again when another import lets go (RoomNote) or a descriptor slot is freed (WakeOnFreedSlot)
 			GivenUp
 		};
 		// Any thread that resolves imports inline, so these two are swapped atomically.
@@ -591,6 +592,35 @@ namespace DCLF
 			return waiters;
 		}
 
+		/** @brief Reopens the views without room, oldest first, up to one that somebody waits for. Returns its requests, for Requeue. Under the registry lock. */
+		static std::vector<Work> ReopenForRoom(Registry& a_registry)
+		{
+			std::vector<Work> waiters;
+			while (waiters.empty() && !a_registry.noRoom.empty()) {
+				auto* key = a_registry.noRoom.front();
+				a_registry.noRoom.pop_front();
+				waiters = Reopen(a_registry, key);
+			}
+			return waiters;
+		}
+
+		/**
+		 * @brief After an import found the descriptor heap full: the next slot that anything frees gives a view without room another try. The heap
+		 * calls from any thread, under any lock, so the lane does it. Outside the registry lock.
+		 */
+		static void WakeOnFreedSlot(const Registry& a_registry, org::runtime::IDescriptorService& a_service)
+		{
+			const auto wake = [weak = a_registry.importer] {
+				if (const auto to = weak.lock()) {
+					to->slotsFreed.fetch_add(1, std::memory_order_release);
+					to->Notify();
+				}
+			};
+			// Freed since the import failed.
+			if (!a_service.WakeWhenSlotFreed(wake))
+				wake();
+		}
+
 		/** @brief Outside the registry lock. */
 		static void Requeue(Importer& a_importer, std::vector<Work> a_waiters)
 		{
@@ -783,17 +813,39 @@ namespace DCLF
 				static_cast<std::uint32_t>(a_image.flags), static_cast<int>(a_image.layout));
 		}
 
-		/** @brief The descriptor service does not return the error, so the same view is tried again in a spare slot. */
-		static std::string DescriptorError(const ImportContext& a_context, const rhi::Resource& a_image, const rhi::SrvDesc& a_srv)
+		/**
+		 * @brief Makes the entry's descriptor of a_image, which a_backing keeps. The descriptor service does not return an error, so after a failure
+		 * the same view is made in a spare slot. When that works the service is asked once more. False when there is still none, with why in
+		 * a_error: then only a lack of memory, or an error that did not repeat, is worth another try later (Entry::retry).
+		 */
+		static bool MakeDescriptor(Entry& a_entry, const ImportContext& a_context, const rhi::Resource& a_image, const std::shared_ptr<ImportedBacking>& a_backing,
+			const rhi::SrvDesc& a_srv, std::string& a_error)
+		{
+			const auto make = [&] {
+				a_entry.binding = a_context.service->CreateOwnedShaderResourceView(a_context.deviceOwner, a_image, a_backing, a_srv);
+				return static_cast<bool>(a_entry.binding);
+			};
+			if (make())
+				return true;
+			const auto result = TryDescriptor(a_context, a_image, a_srv, a_error);
+			if (result == rhi::Result::Ok && make())
+				return true;
+			if (result == rhi::Result::Ok || result == rhi::Result::OutOfMemory)
+				a_entry.retry = ImportRetry::Room;
+			return false;
+		}
+
+		static rhi::Result TryDescriptor(const ImportContext& a_context, const rhi::Resource& a_image, const rhi::SrvDesc& a_srv, std::string& a_error)
 		{
 			const auto slot = a_context.service->AllocateDescriptorSlot(rhi::DescriptorHeapType::CbvSrvUav, true);
 			auto device = a_context.device;
 			const auto result = device.CreateShaderResourceView(slot, a_image.GetHandle(), a_srv);
 			a_context.service->RetireDescriptorSlot(slot);
-			return std::format("{}; the view: format {}, dimension {}, from mip {}, {} mips, swizzle {:#x}",
-				result == rhi::Result::Ok ? std::string("a second try succeeded") : std::format("error {} ({})", magic_enum::enum_name(result), static_cast<std::uint32_t>(result)),
+			a_error = std::format("{}; the view: format {}, dimension {}, from mip {}, {} mips, swizzle {:#x}",
+				result == rhi::Result::Ok ? std::string("it worked in another slot") : std::format("error {} ({})", magic_enum::enum_name(result), static_cast<std::uint32_t>(result)),
 				static_cast<int>(a_srv.formatOverride), magic_enum::enum_name(a_srv.dimension), a_srv.dimension == rhi::SrvDim::Texture2D ? a_srv.tex2D.mostDetailedMip : 0,
 				a_srv.dimension == rhi::SrvDim::Texture2D ? a_srv.tex2D.mipLevels : 0, static_cast<std::uint32_t>(a_srv.componentMapping));
+			return result;
 		}
 
 		/** @brief Records why, with the streaming and video memory state now: a failure can last, and its draw may be reported much later. */
@@ -830,13 +882,11 @@ namespace DCLF
 		}
 
 		static ImportFailure ImportEngineTexture(Entry& a_entry, std::shared_ptr<const RenderGraph::Engine::Textures::Texture> a_texture,
-			const ImportContext& a_context, std::uint32_t a_sourceTag)
+			const D3D11_SHADER_RESOURCE_VIEW_DESC& a_view, const ImportContext& a_context, std::uint32_t a_sourceTag)
 		{
-			D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
-			a_entry.view->GetDesc(&viewDesc);
 			rhi::SrvDesc srv{};
-			if (!DescribeView(viewDesc, srv) || !a_texture->graph)
-				return FailImport(a_entry, ImportFailure::View, "this kind of view is not supported, or its render graph texture is gone");
+			if (!DescribeView(a_view, srv))
+				return FailImport(a_entry, ImportFailure::View, "this kind of view is not supported");
 			const VkComponentMapping components{ static_cast<VkComponentSwizzle>(a_texture->components[0]), static_cast<VkComponentSwizzle>(a_texture->components[1]),
 				static_cast<VkComponentSwizzle>(a_texture->components[2]), static_cast<VkComponentSwizzle>(a_texture->components[3]) };
 			if (!ViewMappingOf(a_context.device, srv.formatOverride, components, VK_FORMAT_UNDEFINED, srv.componentMapping))
@@ -853,21 +903,41 @@ namespace DCLF
 			a_entry.backing = backing;
 			{
 				DCLF_ZONE("CS.DCLF.Texture.Import.CreateView");
-				a_entry.binding = a_context.service->CreateOwnedShaderResourceView(a_context.deviceOwner, image, backing, srv);
+				if (std::string error; !MakeDescriptor(a_entry, a_context, image, backing, srv, error))
+					return FailImport(a_entry, ImportFailure::View, std::format("the descriptor of its render graph texture could not be created: {}", error));
 			}
-			if (!a_entry.binding)
-				return FailImport(a_entry, ImportFailure::View, std::format("the descriptor of its render graph texture could not be created: {}", DescriptorError(a_context, image, srv)));
 			a_entry.index = a_entry.binding.Index();
 			NoteImported(a_sourceTag);
 			return ImportFailure::None;
 		}
 
+		/** @brief A view that another plugin made on a_source, a texture of the game. The plugin's view is on a mirror, so the game's own is read. */
+		static ImportFailure ImportPluginView(Entry& a_entry, ID3D11Texture2D& a_source, const ImportContext& a_context, std::uint32_t a_sourceTag)
+		{
+			D3D11_SHADER_RESOURCE_VIEW_DESC view{};
+			a_entry.view->GetDesc(&view);
+			const auto slot = RenderGraph::Engine::Textures::SlotViewOf(view);
+			// A 2D or cube view can't start at a later slice.
+			if (!slot || slot->firstSlice)
+				return FailImport(a_entry, ImportFailure::View, "another plugin made this view of a game texture, and it shows a slice that no 2D or cube view can start at");
+			auto texture = RenderGraph::Engine::Textures::Find(a_source);
+			if (!texture)
+				return FailImport(a_entry, ImportFailure::NotImage,
+					"another plugin made this view of a texture the game draws into, whose reads the render graph would have to know in advance");
+			return ImportEngineTexture(a_entry, std::move(texture), slot->desc, a_context, a_sourceTag);
+		}
+
 		// The entry is the caller's until Settle.
-		static ImportFailure Import(Entry& a_entry, const ImportContext& a_context, [[maybe_unused]] std::uint32_t a_sourceTag)
+		static ImportFailure Import(Entry& a_entry, const ImportContext& a_context, std::uint32_t a_sourceTag)
 		{
 			a_entry.sourceTag = a_sourceTag;
-			if (auto engine = RenderGraph::Engine::Textures::Find(a_entry.view.get()))
-				return ImportEngineTexture(a_entry, std::move(engine), a_context, a_sourceTag);
+			if (auto engine = RenderGraph::Engine::Textures::Find(a_entry.view.get())) {
+				D3D11_SHADER_RESOURCE_VIEW_DESC view{};
+				a_entry.view->GetDesc(&view);
+				return ImportEngineTexture(a_entry, std::move(engine), view, a_context, a_sourceTag);
+			}
+			if (const auto source = RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors::EngineTextureOf(a_entry.view.get()))
+				return ImportPluginView(a_entry, *source, a_context, a_sourceTag);
 			if (SideTextures::Follow(a_entry.view.get())) {
 				auto copy = SideTextures::Current(a_entry.view.get());
 				if (!copy) {
@@ -875,7 +945,8 @@ namespace DCLF
 					return FailImport(a_entry, ImportFailure::NotImage, "another plugin made it, and it could not be copied; the plugin's next write to it tries again");
 				}
 				a_entry.window = copy.get();
-				return ImportEngineTexture(a_entry, std::move(copy), a_context, a_sourceTag);
+				const auto view = copy->srv;
+				return ImportEngineTexture(a_entry, std::move(copy), view, a_context, a_sourceTag);
 			}
 			winrt::com_ptr<ID3D11ShaderResourceView> window;
 			TextureStreaming::GraphWindow graph;
@@ -903,7 +974,7 @@ namespace DCLF
 				auto buffer = bufferResource.try_as<ID3D11Buffer>();
 				D3D11_BUFFER_DESC desc{};
 				if (!buffer)
-					return FailImport(a_entry, ImportFailure::View, "it is a structured view without a buffer");
+					RenderGraph::Fatal("Texture import", std::format("a structured buffer view has no buffer. Asked for by {}", SourceName(a_sourceTag)));
 				buffer->GetDesc(&desc);
 				if (!desc.StructureByteStride || desc.StructureByteStride % 4)
 					return FailImport(a_entry, ImportFailure::View, "its structure size is not a multiple of 4 bytes");
@@ -954,7 +1025,8 @@ namespace DCLF
 				const auto& image = info.image;
 				// The descriptor names the layout the image rests in. The graph never moves these images.
 				if (!RenderGraph::HomeLayoutOf(image.layout))
-					return FailImport(a_entry, ImportFailure::Import, std::format("its image is in Vulkan layout {}, which BasicRHI cannot import", static_cast<int>(image.layout)));
+					RenderGraph::Fatal("Texture import", std::format("the image of '{}' rests in Vulkan layout {}, and native keeps its images in GENERAL or SHADER_READ_ONLY",
+															 Describe(a_entry.view.get()).name, static_cast<int>(image.layout)));
 
 				// Aftermath reports Vulkan object names at a fault.
 				const auto importName = std::format("DCLF texture image {:#x} SRV {:#x}",
@@ -991,10 +1063,10 @@ namespace DCLF
 			{
 				DCLF_ZONE("CS.DCLF.Texture.Import.CreateView");
 				StepTimer timer{ t_importSteps.view };
-				a_entry.binding = a_context.service->CreateOwnedShaderResourceView(a_context.deviceOwner, viewed, backing, srv);
+				if (std::string error; !MakeDescriptor(a_entry, a_context, viewed, backing, srv, error))
+					return FailImport(a_entry, ImportFailure::View,
+						std::format("its descriptor could not be created: {}; {}", error, structured ? std::string("a structured buffer") : Describe(info.image)));
 			}
-			if (!a_entry.binding)
-				return FailImport(a_entry, ImportFailure::View, std::format("its descriptor could not be created: {}; {}", DescriptorError(a_context, viewed, srv), structured ? std::string("a structured buffer") : Describe(info.image)));
 			a_entry.index = a_entry.binding.Index();
 			NoteImported(a_sourceTag);
 			return ImportFailure::None;
@@ -1067,6 +1139,10 @@ namespace DCLF
 		{
 			D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
 			a_view.GetDesc(&desc);
+			// Another plugin's: its import reads one slice or cube.
+			if (RenderGraph::Engine::Native::Active() && !RenderGraph::Engine::Tripwire::IsHandle(&a_view))
+				if (const auto slot = RenderGraph::Engine::Textures::SlotViewOf(desc))
+					desc = slot->desc;
 			switch (desc.ViewDimension) {
 			case D3D11_SRV_DIMENSION_TEXTURECUBE:
 				return ViewKind::Cube;
@@ -1114,11 +1190,13 @@ namespace DCLF
 			const std::shared_ptr<Entry>& a_entry, std::uint32_t a_sourceTag)
 		{
 			const auto letGo = a_registry.letGo.load(std::memory_order_acquire);
+			bool heapFull = false, waitsForRoom = false;
 			ImportFailure failure = ImportFailure::Import;
 			try {
 				failure = Import(*a_entry, a_context, a_sourceTag);
 			} catch (const std::exception& e) {
 				// A full descriptor heap, or no memory. Both come back as other imports go.
+				heapFull = dynamic_cast<const org::DescriptorHeapFull*>(&e) != nullptr;
 				a_entry->retry = ImportRetry::Room;
 				failure = FailImport(*a_entry, ImportFailure::Import, std::format("importing it failed: {}", e.what()));
 			}
@@ -1145,8 +1223,10 @@ namespace DCLF
 						const bool room = a_entry->retry == ImportRetry::Room;
 						if (room ? a_registry.letGo.load(std::memory_order_relaxed) != letGo : a_entry->retry == ImportRetry::Contents && HasWindow(a_entry->key))
 							waiters = Reopen(a_registry, a_entry->key);
-						else if (room)
+						else if (room) {
 							a_registry.noRoom.push_back(a_entry->key);
+							waitsForRoom = true;
+						}
 					}
 				} else {
 					WithToken(a_entry->key, [&](FailedToken& a_token) { log = !std::exchange(a_token.takenOver, true); });
@@ -1166,6 +1246,8 @@ namespace DCLF
 				logger::info("[DCLF] the game's texture '{}' ({}), which had failed, is taken over after all", texture.name, texture.shape);
 			}
 			Requeue(a_importer, std::move(waiters));
+			if (heapFull && waitsForRoom)
+				WakeOnFreedSlot(a_registry, *a_context.service);
 			return failure;
 		}
 
@@ -1260,6 +1342,15 @@ namespace DCLF
 					Answer(a_importer, work, *published);
 				a_importer.parked.clear();
 			}
+			if (const auto registry = published ? published->registry : nullptr)
+				for (auto freed = a_importer.slotsFreed.exchange(0, std::memory_order_acq_rel); freed; --freed) {
+					std::vector<Work> waiters;
+					{
+						std::scoped_lock lock(registry->mutex);
+						waiters = ReopenForRoom(*registry);
+					}
+					Requeue(a_importer, std::move(waiters));
+				}
 			a_importer.queue.Drain([&](Work&& a_work) {
 				if (published)
 					Answer(a_importer, a_work, *published);
@@ -1534,11 +1625,17 @@ namespace DCLF
 		return binding;
 	}
 
+	GpuTextures::Binding GpuTextures::OfKind(Binding a_import, ViewKind a_kind)
+	{
+		return !a_import.owner || KindOf(a_import.owner.get()) == a_kind ? std::move(a_import) : NullOf(a_kind);
+	}
+
 	Util::Resolved<GpuTextures::Binding> GpuTextures::OrNull(Util::Resolved<Binding> a_resolved, ViewKind a_kind)
 	{
-		if (a_resolved.State().Ready() || a_resolved.State().Waits())
+		if (a_resolved.State().Waits())
 			return a_resolved;
-		auto null = NullOf(a_kind);
+		Binding binding;
+		auto null = a_resolved.Take(binding).Ready() ? OfKind(std::move(binding), a_kind) : NullOf(a_kind);
 		return null ? Util::Resolved<Binding>::Ready(std::move(null)) : Util::Resolved<Binding>::Never("the null view of its kind could not be made");
 	}
 

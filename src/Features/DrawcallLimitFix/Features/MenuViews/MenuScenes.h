@@ -898,6 +898,5 @@ namespace DCLF::Features::MenuViews::Scenes
 		void StageFirstPerson(std::shared_ptr<Run> a_run, std::vector<std::shared_ptr<const void>>& a_owners);
 		/** @brief Inside the first-person colour epoch's commit: writes the staged run's latch and opens its draws, or draws nothing without one. */
 		void CommitFirstPerson(const Api::ViewPointContext& a_context);
-		std::string Status();
 	}
 }

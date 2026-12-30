@@ -4,8 +4,8 @@
 #include "Internal.h"
 #include "Utils/Zones.h"
 
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
 
 namespace SceneRenderer::Scene
 {
@@ -131,7 +131,6 @@ namespace SceneRenderer::Scene
 		}
 		if (!entriesDirty.empty()) {
 			SortUnique(entriesDirty);
-			const bool switchNodes = Extensions::ParentAdmits(Api::EngineParent::Switch, Api::ParentLeaves::SelectedLeaves);
 			std::vector<std::pair<bool, std::uint64_t>> verdicts;
 			DirtyVerdicts(entriesDirty.size(), verdicts, [this] { return ShardScope(*this, true); }, [&](std::size_t a_index) {
 				bool candidate = false;
@@ -141,7 +140,7 @@ namespace SceneRenderer::Scene
 					candidate = true;
 					for (auto* geometry : *dependents) {
 						const auto entry = tracked.find(geometry);
-						if (entry == tracked.end() || !Eligibility::Candidate(VerdictOf(entry->second), switchNodes, [&] { return mirror.Leaf(geometry); })) {
+						if (entry == tracked.end() || !Eligibility::Candidate(VerdictOf(entry->second), [&] { return mirror.Leaf(geometry); })) {
 							candidate = false;
 							break;
 						}

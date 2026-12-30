@@ -16,7 +16,7 @@ namespace org
 /**
 * @brief The undeclared-access check of development builds. A raw bindless index or buffer ref bypasses the declarations, so the graph
 * neither transitions the resource nor orders it after its writers; one of a resource the graph should track stops the game where mismatches do, and warns elsewhere. Immutable
-* resources, host feedback buffers and views noted inside a DeclaredViewScope pass. Any thread.
+* resources, textures that only shaders read, host feedback buffers and views noted inside a DeclaredViewScope pass. Any thread.
 */
 namespace RenderGraph::UndeclaredAccess
 {

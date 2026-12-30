@@ -85,10 +85,9 @@ namespace SceneRenderer::Extensions
 	inline constexpr std::size_t kPublishedEntryClasses = static_cast<std::size_t>(Api::EntryClass::Count);
 	inline constexpr std::size_t kShadingRowFields = static_cast<std::size_t>(Api::ShadingRowField::Count);
 
-	void ResolvePublishedEntryClasses();
 	std::span<const Api::ShadingFieldContribution> ShadingFields();
-	// The entry classes registered as published.
-	std::span<const Api::EntryClass> PublishedEntryClasses();
+	// The entry classes whose members are listed each frame, for the shading fields that name one.
+	inline constexpr std::array kListedEntryClasses{ Api::EntryClass::ActorOwned };
 	// Render thread. Forwards one publication's membership changes to every field of a_class, and notes slots that left.
 	void ForwardClassMembers(Api::EntryClass a_class, std::span<const Api::ClassMemberChange> a_changes);
 	// Render thread, at the frame's start. A slot that left its class is zeroed before the capture. FrameValues alone writes the values.

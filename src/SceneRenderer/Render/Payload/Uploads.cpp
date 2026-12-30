@@ -10,7 +10,6 @@
 #include "SceneRenderer/Extensions/VertexStreams.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
-#include "SceneRenderer/Observe/ReportEvents.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/Direct/Direct.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
@@ -272,6 +271,25 @@ namespace SceneRenderer
 			std::array<float, 16> viewProj{};
 		};
 
+		/**
+		 * @brief Colour's EQUAL test needs both epochs to rasterise identically. A colour epoch with another depth range than its Z-prepass draws no
+		 * opaque colour, so the target's clear shows where DCLF's objects are.
+		 */
+		void CheckDepthRange(const PassFrame& a_shape, bool a_depthOnly, std::uint32_t a_frame)
+		{
+			static std::uint64_t prepassFrame = ~0ull;
+			static std::array<float, 2> prepass{};
+			static std::uint32_t differs = 0;
+			const std::array range{ a_shape.minDepth, a_shape.maxDepth };
+			if (a_depthOnly) {
+				prepassFrame = a_frame;
+				prepass = range;
+			} else if (prepassFrame == a_frame && prepass != range && differs++ < 8) {
+				logger::warn("[DCLF] frame {}: the colour epoch's depth range [{}, {}] is not the Z-prepass's [{}, {}]; its EQUAL test draws nothing", a_frame, range[0], range[1],
+					prepass[0], prepass[1]);
+			}
+		}
+
 		void CountMainDraws(const MainCommit& a_commit, MainCullInputs& a_cull)
 		{
 			const auto& payload = a_commit.payload;
@@ -289,8 +307,7 @@ namespace SceneRenderer
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} decals past the sequence buffer's {} per group", decalCount[group], shape.sequenceDecals));
 			// The culling must use the draws' ViewProj, unjittered.
 			std::memcpy(a_cull.viewProj.data(), &Snapshot::FrameCamera::Main().data.CameraViewProjUnjittered, sizeof(float) * 16);
-			// Colour's EQUAL test needs both epochs to rasterise identically, so their viewport and ViewProj are logged.
-			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainCullingSetup{ shape, a_commit.capture, depthOnly, a_commit.frameNumber, a_commit.tables.liveObjects, a_cull.viewProj });
+			CheckDepthRange(shape, depthOnly, a_commit.frameNumber);
 			a_commit.stats.drawn = drawCount;
 			++a_commit.stats.commitEpochs;
 		}
@@ -317,7 +334,7 @@ namespace SceneRenderer
 			a_latch.dispatch[1] = 1;
 			a_latch.dispatch[2] = 1;
 			a_latch.drawCount = a_cull.inputCount;
-			a_latch.cullFlags = std::to_underlying(shape.cullMode);
+			a_latch.cullFlags = std::to_underlying(ConfiguredCull());
 			// Depth culls every candidate. Colour draws the members and writes every decal slot.
 			a_latch.viewBits = depthOnly ? kDepthViewBits : kColourViewBits;
 			a_latch.visibilityStamp = frameNumber & kFrustumStampMask;  // BuildDrawsCS keeps flags in the top bits
@@ -364,8 +381,10 @@ namespace SceneRenderer
 			const auto& snapshot = Snapshot::Current();
 			sunTestEmpty += sunCascades.empty() && !(snapshot && snapshot->interior) ? 1 : 0;
 			const std::uint32_t sunTestFrames = sunTestWindow.count + 1;
-			if (sunTestWindow.Tick())
-				DCLF::Diagnostics::Notify(DCLF::Diagnostics::ColourSunTestReport{ std::exchange(sunTestEmpty, 0), sunTestFrames });
+			if (sunTestWindow.Tick()) {
+				logger::info("[DCLF] colour sun test: {} of {} frames without the sun's cascades{}", sunTestEmpty, sunTestFrames, sunTestEmpty ? " <- NO CASCADES" : " <- OK");
+				sunTestEmpty = 0;
+			}
 			shadowVolumes.clear();
 			Api::LightVolumeSink sink(shadowVolumes);
 			Extensions::SampleLightVolumes(sink);

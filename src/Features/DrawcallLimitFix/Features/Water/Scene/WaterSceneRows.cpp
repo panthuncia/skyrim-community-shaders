@@ -111,9 +111,8 @@ namespace DCLF::Features::Water::WaterScene
 			auto& family = tables.families.Mutable(rowFamily);
 			auto& current = family.objectRow[a_slot];
 			family.NoteWrite();
-			tables.Retire(SceneTables::kRetiredFamilyRow, current, rowFamily.index);
+			tables.Retire(LiveTables::kRetiredFamilyRow, current, rowFamily.index);
 			current = Extensions::kNoFamilyRow;
-			a_context.NoteTouched(a_slot);
 		}
 
 		/** @brief Takes or updates a water object's row, and gives back anything else's. */
@@ -159,7 +158,6 @@ namespace DCLF::Features::Water::WaterScene
 			family.rowTag[at] = row.generation;
 			current = at;
 			family.NoteWrite();
-			a_context.NoteTouched(a_slot);
 		}
 
 		// Setup and the commits run on the render thread, the requirement on the snapshot builder.

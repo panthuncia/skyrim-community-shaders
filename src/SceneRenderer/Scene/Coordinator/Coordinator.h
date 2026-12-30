@@ -47,7 +47,6 @@
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
-#include "SceneRenderer/Scene/Model/FrameTables.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Scene/Model/Eligibility.h"
@@ -142,7 +141,7 @@ namespace SceneRenderer
 		friend class Api::CoordinatorComponentContext;
 
 	public:
-		using Tables = SceneTables;
+		using Tables = LiveTables;
 
 		struct Stats
 		{
@@ -154,8 +153,8 @@ namespace SceneRenderer
 			std::uint32_t categoryNodes = 0;
 			std::uint64_t attachedEvents = 0;
 			std::uint64_t detachedEvents = 0;
-			std::uint64_t detachMoves = 0;  // attached again in the same batch, so kept
-			std::uint64_t validationDrops = 0;
+			std::uint64_t detachMoves = 0;     // attached again in the same batch, so kept
+			std::uint64_t missedDetaches = 0;  // that CS_DCLF_PARITY found
 			std::array<std::uint32_t, static_cast<std::size_t>(Ineligible::Count)> ineligible{};
 			std::array<std::uint32_t, 16> notTriShapeByType{};
 			// Screen-door fade bindings, summed until TakeFadingDrawn.
@@ -259,12 +258,6 @@ namespace SceneRenderer
 		AccumulateInputStats TakeAccumulateInputStats();
 
 		using ScenePublication = SceneRenderer::ScenePublication;
-		struct ConstantsPostStats
-		{
-			std::uint64_t pipelinesApplied = 0, stale = 0;
-			std::uint64_t techniquesEvaluated = 0, techniquesWritten = 0, techniqueInputsMoved = 0;
-		};
-		ConstantsPostStats TakeConstantsPostStats() { return std::exchange(constantsPostStats, ConstantsPostStats{}); }
 		struct TablesPublication
 		{
 			std::uint64_t published = 0, reused = 0, made = 0;
@@ -294,7 +287,7 @@ namespace SceneRenderer
 			if (!held.empty())
 				heldText += fmt::format(" (oldest at {})", std::get<2>(held.front()));
 			for (std::size_t i = 0; i < held.size() && i < 3; ++i)
-				if (const auto* holds = static_cast<const Tables*>(std::get<2>(held[i]))->holds)
+				if (const auto* holds = static_cast<const SceneTables*>(std::get<2>(held[i]))->holds)
 					heldText += fmt::format("; {} held by: {}", std::get<0>(held[i]), ::Snapshot::VersionHolds::Describe(*holds));
 			return fmt::format(
 				"{} retired, {} recycled in {} batches, {} dropped by a clear; {} object slots retiring; pipeline slots {} of {} alive "
@@ -378,7 +371,6 @@ namespace SceneRenderer
 		struct BatchIndex;
 		struct ShardScope;
 
-		ConstantsPostStats constantsPostStats;
 		TablesPublication tablesPublication;
 		ResidentStats residentStats;
 		SetStats setStats;
@@ -531,7 +523,7 @@ namespace SceneRenderer
 		/** @brief From the mirror's chain, as a key only. */
 		RE::NiNode* FindCategoryNode(RE::NiAVObject* a_object, Ineligible* a_parentReason, bool* a_unmirrored = nullptr) const;
 		/** @brief The object must be alive. */
-		RE::NiNode* FindCategoryNodeLive(RE::NiAVObject* a_object, Ineligible* a_parentReason) const;
+		RE::NiNode* FindCategoryNodeLive(RE::NiAVObject* a_object) const;
 		Api::ViewSetId ViewRootOf(const void* a_node) const
 		{
 			for (std::size_t v = 0; v < viewRoots.size(); ++v)
@@ -650,9 +642,9 @@ namespace SceneRenderer
 		void RefreshAncestorValues();
 		/** @brief For an actor that changes rooms: no join writes its resident slots again. */
 		void RefreshAncestorValue(Tracked& a_entry);
-		void MakeNewPipelineConstants();
+		/** @brief Makes the block of each used pipeline without one, and every block again when an input they read moved. */
+		void RefreshPipelineConstants();
 		void TakeFrameInputs();
-		void ApplyConstantsPosts();
 		void RefreshTechniqueRows();
 		void EvaluateTechniqueRow(std::uint32_t a_row);
 		std::uint32_t TechniqueRowFor(std::uint32_t a_passDescriptor);
@@ -756,8 +748,7 @@ namespace SceneRenderer
 		std::int32_t NearestFadeNodeBsx(const SceneCapture::LeafView& a_leaf) const;
 		Ineligible ClassifyFrame(const Tracked& a_tracked) const;
 		/**
-		 * @brief Whether the object is taken without its property flags, for hanging under its type's class root
-		 * (Api::GeometryTypeContribution::rootClass). The engine's shadow and occlusion culls never reach that root, so it never casts.
+		 * @brief Whether the object hangs under its type's category root (Api::GeometryTypeContribution::categoryRoot). The engine's shadow and occlusion culls never reach that root, so it never casts.
 		 */
 		bool RootAdmitted(const Tracked& a_tracked, std::uint8_t a_type) const;
 		/** @brief Focus shadows register the target's whole subtree, so a hidden actor part still casts there and nowhere else. */
@@ -783,7 +774,7 @@ namespace SceneRenderer
 		/** @brief Releases the slot without a_member or a layer. */
 		void WriteLayer(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf, Tracked& a_tracked, std::uint32_t a_base, bool a_member, bool a_keepMember,
 			PartTimer& a_timer);
-		std::uint32_t MoverTraitsOf(bool a_entryClassTrait, bool a_ownerClassTrait, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const;
+		std::uint32_t MoverTraitsOf(bool a_entryClassTrait, bool a_actorOwned, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const;
 		void Schedule(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		void Reclassify(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		void MoveBucket(Tracked& a_tracked, Ineligible a_bucket);
@@ -1010,7 +1001,7 @@ namespace SceneRenderer
 		Api::ViewSetId ViewRootOfSlot(std::uint32_t a_slot) const;
 
 		void PublishTables();
-		void ReplayTableColumns(Tables& a_snapshot, bool a_replay);
+		void ReplayTableColumns(SceneTables& a_snapshot, bool a_replay);
 		// A kept publication may still name them, so they go through the retirement chain.
 		template <class T>
 		void HandBack(RE::NiPointer<T>&& a_reference)

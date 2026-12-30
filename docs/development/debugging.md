@@ -58,7 +58,7 @@ The "Graphics API" settings choose the mode for the next start. The switches ove
 - Two starts of one build differ too (eye adaptation, wind, NPCs). Check that a difference repeats before you call it a defect.
 - Look at an intermediate target instead of the frame: the Texture Viewer, or a capture's pictures of what each pass wrote
   (`tools/capture/capture.py contents <zip> <pass> --pictures <dir>`).
-- Switch features off one at a time in the menu, and DCLF's parts with its toggles.
+- Switch features off one at a time in the menu, and DCLF's parts with its switches.
 - Iterating on a shader needs no restart: [hot reload](./dclf-hot-reload.md). To show that a refactored shader is unchanged, see
   [shader-workflow.md](./shader-workflow.md#verifying-refactors).
 - On AMD's RDNA2 cards, read the rule on `||` guards in `AGENTS.md` first: that compiler fault looks like bad data.

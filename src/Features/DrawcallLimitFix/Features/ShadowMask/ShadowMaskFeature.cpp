@@ -20,6 +20,6 @@ namespace DCLF::Features::ShadowMask
 
 	Api::Feature Feature()
 	{
-		return { .name = "shadow mask", .install = &Install, .preflight = &PreflightHooks, .status = &ShadowMaskDraws::Status };
+		return { .name = "shadow mask", .install = &Install, .preflight = &PreflightHooks };
 	}
 }

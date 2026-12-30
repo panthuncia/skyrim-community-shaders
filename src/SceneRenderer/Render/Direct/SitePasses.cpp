@@ -253,7 +253,7 @@ namespace SceneRenderer::Direct
 				a_builder.ShaderResource(*a_shadow.viewBlocks.buffer, noViews);
 			if (a_shadow.pool && a_shadow.pool->indices)
 				(void)a_builder.IndexBuffer(*a_shadow.pool->indices);
-			(void)Extensions::DeclareGraphTextures(a_builder, Extensions::SunCasterClipIds());
+			(void)Extensions::DeclareGraphTextures(a_builder, Extensions::SunCasters().clipIds);
 		}
 
 		// shadow: every shadow view and occlusion map.

@@ -25,7 +25,7 @@ namespace SceneRenderer::Scene
 		enum MoverTrait : std::uint32_t
 		{
 			kTraitEntryClass = 1u << 0,  // a per-frame entry class's, such as a face shape
-			kTraitOwnerClass = 1u << 1,  // a per-frame owner class's, such as an actor (EntryClassContribution::everyFrame)
+			kTraitActor = 1u << 1,       // an actor's (Extensions::ActorOwned)
 			kTraitSkin = 1u << 2,
 			kTraitMoves = 1u << 3,      // a controller or non-fixed rigid body on its chain, or a geometry type contribution's mover
 			kTraitRootMoves = 1u << 4,  // RootMoves
@@ -49,7 +49,7 @@ namespace SceneRenderer::Scene
 			bool entryClassSet = false;
 			Api::EntryClass entryClass = Api::EntryClass::None;
 			bool ownerSet = false;
-			Extensions::OwnerClassRule owner;
+			bool actorOwned = false;
 			bool candidateSet = false;  // classified, or its frame verdict changed
 			std::uint32_t candidateFrame = 0;
 			Ineligible candidateReason = Ineligible::None;
@@ -88,13 +88,8 @@ namespace SceneRenderer::Scene
 			bool rootMovesNow = false;
 			const void* moveKey = nullptr;
 		};
-		/** @brief What a pass's evaluations read in place of the live toggles and classify inputs. */
-		struct PassSnapshot
-		{
-			ToggleSet toggles;
-			Extensions::ClassifyInputSet inputs;
-		};
-		PassSnapshot passSnapshot;
+		/** @brief What a pass's evaluations read in place of the live ones. */
+		Extensions::ClassifyInputSet passClassifyInputs;
 		std::shared_ptr<const FrameGlobals> passGlobals;
 		std::vector<EvalResult> evalResults;
 		std::vector<EvalCounters> evalCounters;

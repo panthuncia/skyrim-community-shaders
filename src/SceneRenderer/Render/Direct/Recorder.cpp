@@ -714,7 +714,7 @@ namespace SceneRenderer::Direct
 			if (!culled || !culled->batch)
 				continue;
 			const ViewBatch& batch = *culled->batch;
-			const std::uint64_t base = std::uint64_t(batch.index) * set.lanes;
+			const std::uint64_t base = std::uint64_t(batch.index) * kBatchLanes;
 			if (base >= to || base + batch.count <= from)
 				continue;
 			for (std::uint32_t k = 0; k < culled->count; ++k) {

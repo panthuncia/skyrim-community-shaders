@@ -23,6 +23,7 @@
 
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/GrowableBufferTypes.h>
+#include <ORGModuleServices/PublishedWords.h>
 #include <algorithm>
 #include <bit>
 #include <map>
@@ -80,8 +81,7 @@ namespace DCLF::Features::LocalLights
 
 		struct Scene
 		{
-			std::shared_ptr<org::services::BackingPool> pool;
-			std::shared_ptr<org::VersionedBuffer> atlasVersions, gateVersions;
+			org::services::PublishedWords atlas, gateWords;  // of one pool. Shaders read both as ByteAddressBuffers.
 			std::shared_ptr<const LightContextPublication> current;
 			Draws::Versioned objectGates;                       // By object slot.
 			org::services::FilledContents<> objectGatesFilled;  // Which version holds which column key.
@@ -96,14 +96,14 @@ namespace DCLF::Features::LocalLights
 		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
 		{
 			auto scene = std::make_shared<Scene>();
-			scene->pool = org::services::BackingPool::Create(PooledBackings::PerFrameHooks(), ::RenderGraph::Frame::Retirement::Clock(),
+			auto pool = org::services::BackingPool::Create(PooledBackings::PerFrameHooks(), ::RenderGraph::Frame::Retirement::Clock(),
 				{ .name = "cs.dclf.light-contexts", .maxPerClass = 0, .spareFree = PooledBackings::PerFrameSpares() });
 			auto atlasStandIn = a_setup.StructuredBuffer(1, 4, kAtlasStandInName);
 			auto gatesStandIn = a_setup.StructuredBuffer(1, 4, kGatesStandInName);
 			if (!atlasStandIn || !gatesStandIn)
 				return nullptr;
-			scene->atlasVersions = org::VersionedBuffer::CreateLateBound(std::move(atlasStandIn));
-			scene->gateVersions = org::VersionedBuffer::CreateLateBound(std::move(gatesStandIn));
+			scene->atlas = { pool, std::move(atlasStandIn), "cs.dclf.light-contexts.atlas" };
+			scene->gateWords = { std::move(pool), std::move(gatesStandIn), "cs.dclf.light-contexts.gates" };
 			scene->objectGates = Draws::MakeVersioned(a_setup.StructuredBuffer(4096u, sizeof(std::uint32_t), kObjectGatesName), { .extent = { 0, 4, 4 } });
 			scene->gates.Reset();
 			return scene;
@@ -232,25 +232,6 @@ namespace DCLF::Features::LocalLights
 			return words;
 		}
 
-		// Shaders read this structured buffer as a ByteAddressBuffer.
-		std::shared_ptr<const org::BufferVersion> Upload(Scene& a_scene, const Api::CommitContext& a_commit, const std::vector<std::uint32_t>& a_words, const char* a_name,
-			org::VersionedBuffer& a_buffer, std::uint32_t& a_descriptor)
-		{
-			const auto capacity = std::bit_ceil(std::max<std::uint64_t>(64, a_words.size()));
-			org::services::BackingPool::AcquireInfo acquired;
-			auto lease = std::make_shared<org::services::BackingLease>(
-				a_scene.pool->Acquire({ .capacityClass = capacity, .stride = 4, .name = a_name }, org::services::BackingPool::kAnyEpoch, &acquired));
-			if (!*lease)
-				throw std::runtime_error("allocation failed: " + acquired.error);
-			if (!(*lease)->srvIndex)
-				throw std::runtime_error("missing GPU descriptor");
-			a_descriptor = (*lease)->srvIndex;
-			a_commit.uploads((*lease)->buffer, a_words.data(), a_words.size() * sizeof(std::uint32_t), 0);
-			// Copied first, because the lease moves into the version.
-			auto buffer = (*lease)->buffer;
-			return a_buffer.PublishLate(std::move(buffer), std::move(lease));
-		}
-
 		void Commit(const Api::CommitContext& a_commit)
 		{
 			auto* scene = Extensions::SceneResourcesOf<Scene>(a_commit.scene, sceneId);
@@ -273,7 +254,9 @@ namespace DCLF::Features::LocalLights
 					publication->generation = DCLF::Portals::ValidateContexts(words, selection->sceneFrame);
 					publication->words = words;
 					auto backings = std::make_shared<PublicationBackings>();
-					backings->atlas = Upload(*scene, a_commit, words, "cs.dclf.light-contexts.atlas", *scene->atlasVersions, publication->descriptor);
+					auto atlas = scene->atlas.Publish(a_commit.uploads, words);
+					publication->descriptor = atlas.srv;
+					backings->atlas = std::move(atlas.version);
 					// The column must come first, because it interns the chains the verdicts cover.
 					if (std::any_of(selection->frameLights.begin(), selection->frameLights.end(), [](const auto& a_entry) { return a_entry.portalContext && a_entry.portalContext->strict; })) {
 						// Only here: the frame's later commits still use this publication's gate ids.
@@ -281,8 +264,11 @@ namespace DCLF::Features::LocalLights
 							scene->gates.Reset();
 						UploadColumn(*scene, a_commit);
 						publication->gateWords = EncodeVerdicts(scene->gates, *selection);
-						if (!publication->gateWords.empty())
-							backings->gates = Upload(*scene, a_commit, publication->gateWords, "cs.dclf.light-contexts.gates", *scene->gateVersions, publication->gatesDescriptor);
+						if (!publication->gateWords.empty()) {
+							auto gates = scene->gateWords.Publish(a_commit.uploads, publication->gateWords);
+							publication->gatesDescriptor = gates.srv;
+							backings->gates = std::move(gates.version);
+						}
 					}
 					publication->owner = std::move(backings);
 					scene->current = std::move(publication);
@@ -301,7 +287,7 @@ namespace DCLF::Features::LocalLights
 		void SelectContexts(Api::CullBindingSelect& a_select)
 		{
 			if (auto* scene = Extensions::SceneResourcesOf<Scene>(a_select.scene, sceneId))
-				a_select.Published(Gates ? scene->gateVersions : scene->atlasVersions);
+				a_select.Published((Gates ? scene->gateWords : scene->atlas).Versions());
 			if (const auto publication = CurrentLightContexts(a_select.scene, a_select.frame))
 				a_select.Index(Gates ? publication->gatesDescriptor : publication->descriptor);
 		}

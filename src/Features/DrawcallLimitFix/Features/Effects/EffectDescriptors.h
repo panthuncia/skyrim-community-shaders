@@ -35,17 +35,14 @@ namespace DCLF::Features::Effects
 
 	enum EffectVariantBit : std::uint32_t
 	{
-		kEffectVariantShape = 1u << 0,    // a geometry type without a vertex and index buffer of its own
-		kEffectVariantSkinned = 1u << 1,  // a skin while the Skinned class is off
-		kEffectVariantDecal = 1u << 2,    // kDecal / kDynamicDecal that registers no pass
+		kEffectVariantShape = 1u << 0,  // a geometry type without a vertex and index buffer of its own
+		kEffectVariantDecal = 1u << 1,  // kDynamicDecal that registers no pass
 		// See ParticleRejectionOf.
-		kEffectVariantParticle = 1u << 3,
-		kEffectVariantParticleClass = 1u << 4,
-		kEffectVariantParticleData = 1u << 5,
-		kEffectVariantCount = 6
+		kEffectVariantParticleClass = 1u << 2,
+		kEffectVariantParticleData = 1u << 3,
+		kEffectVariantCount = 4
 	};
-	constexpr std::array<std::string_view, kEffectVariantCount> kEffectVariantNames{ "shape", "skinned", "decal",
-		"particle: not ported", "particle: class", "particle: no data" };
+	constexpr std::array<std::string_view, kEffectVariantCount> kEffectVariantNames{ "shape", "decal", "particle: class", "particle: no data" };
 	std::uint32_t EffectVariantsOf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf);
 	/** @brief Needs the property's kSkinned, a skinned vertex description (AE 106881) and a skin instance. */
 	bool EffectSkinned(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf);

@@ -22,8 +22,8 @@
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
+#include "Utils/Switches.h"
 
 #include "Buffer.h"
 #include "RenderGraph/Fatal.h"
@@ -43,7 +43,6 @@
 
 #include <algorithm>
 #include <cfloat>
-#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -63,9 +62,8 @@ namespace DCLF::Features::RayScene
 		constexpr float kMeasureStep = 1024.0f;
 		constexpr auto kBottomFlags = static_cast<rhi::RayTracingAccelerationStructureBuildFlags>(rhi::RTASBuild_AllowCompaction | rhi::RTASBuild_PreferFastTrace);
 
-		Api::SceneResourcesId resourcesId;                                                                                                                                                                       // install
-		Api::SwitchId dropSwitch, shiftAnchorSwitch, skipAlphaSwitch, lateMoversSwitch, skipFadesSwitch, lateSkinsSwitch, otherWindSwitch, highLandSwitch, solidSurfacesSwitch, keepPosesSwitch, poseAllSwitch;  // install
-		constexpr std::uint32_t kTestSkipAlpha = 1u << 0, kTestLateMovers = 1u << 1, kTestSkipFades = 1u << 2, kTestSolidSurfaces = 1u << 3, kMapHides = 1u << 4;                                                // as RayInstancesCS.hlsl has them
+		Api::SceneResourcesId resourcesId;  // install
+		constexpr std::uint32_t kTestSkipAlpha = 1u << 0, kTestLateMovers = 1u << 1, kTestSkipFades = 1u << 2, kTestSolidSurfaces = 1u << 3, kMapHides = 1u << 4;  // as RayInstancesCS.hlsl has them
 
 		enum class State : std::uint8_t
 		{
@@ -270,12 +268,24 @@ namespace DCLF::Features::RayScene
 
 		bool Completed(std::uint32_t a_stamp) { return g.completed->load(std::memory_order_acquire) >= a_stamp; }
 
-		std::uint32_t DropEvery()
+		/** @brief The CS_DCLF_RAY_SCENE_TEST_* switches. Each breaks something, so that a check of the ray scene must fail. */
+		struct TestSwitches
 		{
-			const auto& value = SwitchValue(dropSwitch);
-			std::uint32_t every = 0;
-			std::from_chars(value.data(), value.data() + value.size(), every);
-			return every;
+			std::uint32_t dropEvery = static_cast<std::uint32_t>(::Switches::Number("CS_DCLF_RAY_SCENE_TEST_DROP_EVERY"));
+			bool shiftAnchor = ::Switches::On("CS_DCLF_RAY_SCENE_TEST_SHIFT_ANCHOR");
+			bool lateSkins = ::Switches::On("CS_DCLF_RAY_SCENE_TEST_LATE_SKINS");
+			bool otherWind = ::Switches::On("CS_DCLF_RAY_SCENE_TEST_OTHER_WIND");
+			bool highLand = ::Switches::On("CS_DCLF_RAY_SCENE_TEST_HIGH_LAND");
+			bool keepPoses = ::Switches::On("CS_DCLF_RAY_SCENE_TEST_KEEP_POSES");
+			bool poseAll = ::Switches::On("CS_DCLF_RAY_SCENE_TEST_POSE_ALL");
+			std::uint32_t flags = (::Switches::On("CS_DCLF_RAY_SCENE_TEST_SKIP_ALPHA") ? kTestSkipAlpha : 0) | (::Switches::On("CS_DCLF_RAY_SCENE_TEST_LATE_MOVERS") ? kTestLateMovers : 0) |
+			                      (::Switches::On("CS_DCLF_RAY_SCENE_TEST_SKIP_FADES") ? kTestSkipFades : 0) | (::Switches::On("CS_DCLF_RAY_SCENE_TEST_SOLID_SURFACES") ? kTestSolidSurfaces : 0);
+		};
+
+		const TestSwitches& Tests()
+		{
+			static const TestSwitches tests;
+			return tests;
 		}
 
 		std::uint64_t BuildPageBytes() { return std::clamp<std::uint64_t>(BudgetBytes() / 4, 8ull << 20, 32ull << 20); }
@@ -721,7 +731,7 @@ namespace DCLF::Features::RayScene
 			Batch batch;
 			std::vector<std::uint64_t> addresses;
 			std::vector<std::uint32_t> rangeStarts;
-			const std::uint32_t dropEvery = DropEvery();
+			const std::uint32_t dropEvery = Tests().dropEvery;
 			const auto write = [&](std::uint32_t a_index, std::uint64_t a_address) {
 				a_run.addressIndices.push_back(a_index);
 				addresses.push_back(dropEvery && a_index % dropEvery == 0 ? 0 : a_address);
@@ -1050,7 +1060,7 @@ namespace DCLF::Features::RayScene
 			run->placementsIndex = FrameValues::Get().PlacementsIndex();
 			run->anchor = { std::floor(eye.x / kAnchorCell) * kAnchorCell, std::floor(eye.y / kAnchorCell) * kAnchorCell, std::floor(eye.z / kAnchorCell) * kAnchorCell };
 			run->instanceAnchor = run->anchor;
-			if (SwitchEnabled(shiftAnchorSwitch))
+			if (Tests().shiftAnchor)
 				run->instanceAnchor[0] += kAnchorCell;
 			run->top = g.top->structure->GetHandle();
 			run->topIndex = g.top->view.Index();
@@ -1062,8 +1072,7 @@ namespace DCLF::Features::RayScene
 			const auto animated = Draws::PassAnimatedRows();
 			run->animatedRows = animated.ref;
 			run->animatedCount = animated.ref ? animated.count : 0;
-			run->testFlags = (SwitchEnabled(skipAlphaSwitch) ? kTestSkipAlpha : 0) | (SwitchEnabled(lateMoversSwitch) ? kTestLateMovers : 0) | (SwitchEnabled(skipFadesSwitch) ? kTestSkipFades : 0) |
-			                 (SwitchEnabled(solidSurfacesSwitch) ? kTestSolidSurfaces : 0) | (SceneRenderer::Scene::FrameView::Get().MapHidesWorld() ? kMapHides : 0);
+			run->testFlags = Tests().flags | (SceneRenderer::Scene::FrameView::Get().MapHidesWorld() ? kMapHides : 0);
 			// As the depth pass culls: by what the last frame decided for the roots it had in view (RayInstancesCS.hlsl).
 			if (Draws::RootRowsCurrent(a_commit.scene)) {
 				run->fadeRootsIndex = Draws::CullBindingIndex(Api::CullBindingSlot::RootRows, a_commit.scene, a_commit.frame, a_commit.adopted);
@@ -1079,7 +1088,7 @@ namespace DCLF::Features::RayScene
 			// The distances are to the objects' bounds, and as old as the last measurement.
 			if (World::Release release{ .stamp = g.stamp }; world.bodies.LetRest(*world.scene, wind.rows ? wind.reach + kMeasureStep : 0.0f, release.structures, release.positions, world.addressWrites))
 				world.releases.push_back(std::move(release));
-			world.bodies.Plan({ .device = resources->device, .resources = *resources, .commit = a_commit, .scene = *world.scene, .completed = g.completed->load(std::memory_order_acquire), .latePalettes = SwitchEnabled(lateSkinsSwitch), .dropEvery = DropEvery(), .eye = { eye.x, eye.y, eye.z }, .wind = wind, .otherWind = SwitchEnabled(otherWindSwitch), .poseAll = SwitchEnabled(poseAllSwitch), .keepPoses = SwitchEnabled(keepPosesSwitch), .lowered = SwitchEnabled(highLandSwitch) ? std::array<float, 4>{} : FrameGlobals::Current().technique.highDetailRange }, run, world.addressWrites);
+			world.bodies.Plan({ .device = resources->device, .resources = *resources, .commit = a_commit, .scene = *world.scene, .completed = g.completed->load(std::memory_order_acquire), .latePalettes = Tests().lateSkins, .dropEvery = Tests().dropEvery, .eye = { eye.x, eye.y, eye.z }, .wind = wind, .otherWind = Tests().otherWind, .poseAll = Tests().poseAll, .keepPoses = Tests().keepPoses, .lowered = Tests().highLand ? std::array<float, 4>{} : FrameGlobals::Current().technique.highDetailRange }, run, world.addressWrites);
 			FollowPoseCheck(*resources, g.completed->load(std::memory_order_acquire));
 			PreparePoseCheck(*resources, run);
 			if (run->poses)
@@ -1369,17 +1378,6 @@ namespace DCLF::Features::RayScene
 
 	void RegisterStructures(Api::InstallContext& a_context)
 	{
-		StructureSet::dropSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_TEST_DROP_EVERY", .kind = Api::SwitchKind::Test, .description = "N: the ray scene leaves out every Nth geometry's structure, so its agreement check must fail" });
-		StructureSet::shiftAnchorSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_TEST_SHIFT_ANCHOR", .kind = Api::SwitchKind::Test, .description = "1: the ray scene's instances are placed one anchor cell off, so its agreement check must fail" });
-		StructureSet::skipAlphaSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_TEST_SKIP_ALPHA", .kind = Api::SwitchKind::Test, .description = "1: rays take the ray scene's cutouts as solid, so its agreement check must fail" });
-		StructureSet::lateMoversSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_TEST_LATE_MOVERS", .kind = Api::SwitchKind::Test, .description = "1: the ray scene has moving objects where they were a frame ago, so its movers check must fail" });
-		StructureSet::skipFadesSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_TEST_SKIP_FADES", .kind = Api::SwitchKind::Test, .description = "1: objects that faded out stay in the ray scene, so its agreement check must fail where there are some" });
-		StructureSet::lateSkinsSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_TEST_LATE_SKINS", .kind = Api::SwitchKind::Test, .description = "1: the ray scene has skinned objects in the pose they had a frame ago, so its skins check must fail" });
-		StructureSet::otherWindSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_TEST_OTHER_WIND", .kind = Api::SwitchKind::Test, .description = "1: the ray scene has trees where the wind has them at another moment, so its sway check must fail" });
-		StructureSet::highLandSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_TEST_HIGH_LAND", .kind = Api::SwitchKind::Test, .description = "1: the ray scene does not lower LOD land around the loaded cells, so its land check must fail" });
-		StructureSet::solidSurfacesSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_TEST_SOLID_SURFACES", .kind = Api::SwitchKind::Test, .description = "1: every ray finds blended surfaces, effects, water and the like, so the ray scene's checks must fail" });
-		StructureSet::keepPosesSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_TEST_KEEP_POSES", .kind = Api::SwitchKind::Test, .description = "1: the ray scene never poses a deformed object again once it has a pose, so its poses check must fail" });
-		StructureSet::poseAllSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_TEST_POSE_ALL", .kind = Api::SwitchKind::Test, .description = "1: the ray scene poses every deformed object in every run, moved or not, so its poses check must fail" });
 		RegisterRegistry(a_context, &StructureSet::InstallScene);
 		if (!Wanted())
 			return;

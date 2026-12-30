@@ -158,7 +158,10 @@ namespace RenderGraph::UndeclaredAccess
 			// A streaming window is filled before its shell shows it.
 			if (facts.streamed && !facts.written)
 				return Outcome::Exempt;
-			if (facts.initialData && !facts.written && ShapeExempt(facts.bindFlags, facts.dimension))
+			// The context moves a texture that only shaders read back to shader-read after each write, ahead of the frame's own work. Geometry
+			// has no such rule.
+			const bool settled = facts.dimension != D3D11_RESOURCE_DIMENSION_BUFFER || (facts.initialData && !facts.written);
+			if (settled && ShapeExempt(facts.bindFlags, facts.dimension))
 				return Outcome::Exempt;
 			a_out.detail = fmt::format("bind {:#x}, usage {}, dimension {}, {}{}", facts.bindFlags, facts.usage, facts.dimension,
 				facts.initialData ? "made with data" : "made without data", facts.written ? ", written since" : "");

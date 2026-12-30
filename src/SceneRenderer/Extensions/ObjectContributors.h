@@ -9,12 +9,15 @@
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace RE
 {
@@ -97,15 +100,6 @@ namespace SceneRenderer::Extensions
 	bool GeometryRootsRegistered();
 
 	inline constexpr std::uint32_t kGeometryTypeSlots = 16;
-	using GeometryTypesPorted = std::array<bool, kGeometryTypeSlots>;
-	const GeometryTypesPorted& RegisteredGeometryTypes();
-
-	inline bool GeometryTypeOn(std::uint8_t a_type)
-	{
-		const auto& types = RegisteredGeometryTypes();
-		return a_type < types.size() && types[a_type];
-	}
-
 	using GeometryTypeContributions = std::array<Api::GeometryTypeContribution, kGeometryTypeSlots>;
 	const GeometryTypeContributions& RegisteredGeometryTypeContributions();
 
@@ -119,8 +113,7 @@ namespace SceneRenderer::Extensions
 
 	inline bool GeometryTypeMoves(std::uint8_t a_type)
 	{
-		const auto& type = GeometryTypeContributionOf(a_type);
-		return type.moves && type.ported;
+		return GeometryTypeContributionOf(a_type).moves;
 	}
 
 	// Null when a_type's objects draw whole.
@@ -137,8 +130,7 @@ namespace SceneRenderer::Extensions
 	// For a_type's skinless objects.
 	inline Api::FrameValueItemClass GeometryItemClassOn(std::uint8_t a_type)
 	{
-		const auto& type = GeometryTypeContributionOf(a_type);
-		return type.ported ? type.itemClass : Api::FrameValueItemClass::None;
+		return GeometryTypeContributionOf(a_type).itemClass;
 	}
 
 	// The item class the coordinator plans a record as, which the frame values parity tests too. Only a skinless geometry with a palette
@@ -163,54 +155,17 @@ namespace SceneRenderer::Extensions
 		return RegisteredEntryClassRules()[a_class < Api::EntryClass::Count ? static_cast<std::size_t>(a_class) : 0];
 	}
 
-	// Tracked entries hold a copy, resolved once.
-	struct OwnerClassRule
+	/**
+	 * @brief Whether a mirrored node's reference is an actor. Equipment is shown, hidden and swapped with no event, and a skeleton moves with
+	 * nothing on its chain to say so, so an actor's entries are checked and placed every frame.
+	 */
+	inline bool ActorOwned(const SceneCapture::NodeRecord& a_record)
 	{
-		Api::EntryClass ownerClass = Api::EntryClass::None;
-		bool everyFrame = false;
-		bool ownMotion = false;
-		bool published = false;
-	};
-	// By RE::FormType.
-	using OwnerClasses = std::array<OwnerClassRule, 256>;
-	const OwnerClasses& RegisteredOwnerClasses();
-
-	inline const OwnerClassRule& OwnerClassOfForm(std::uint8_t a_formType)
-	{
-		return RegisteredOwnerClasses()[a_formType];
+		return a_record.userData && a_record.formType == static_cast<std::uint8_t>(RE::FormType::ActorCharacter);
 	}
 
-	// Of a mirrored node's reference.
-	inline const OwnerClassRule& OwnerClassOf(const SceneCapture::NodeRecord& a_record)
-	{
-		static constexpr OwnerClassRule kNone{};
-		return a_record.userData ? OwnerClassOfForm(a_record.formType) : kNone;
-	}
-
-	// The timing report's label for owner class entries. "owned" while none is registered.
-
-	using ParentsTaken = std::array<std::array<bool, static_cast<std::size_t>(Api::ParentLeaves::Count)>, static_cast<std::size_t>(Api::EngineParent::Count)>;
-	const ParentsTaken& RegisteredParents();
-
-	// Whether a_leaves under a_parent are DCLF's.
-	inline bool ParentAdmits(Api::EngineParent a_parent, Api::ParentLeaves a_leaves)
-	{
-		return RegisteredParents()[static_cast<std::size_t>(a_parent)][static_cast<std::size_t>(a_leaves)];
-	}
-
-	using ObjectClassesTaken = std::array<bool, static_cast<std::size_t>(Api::ObjectClass::Count)>;
-	const ObjectClassesTaken& RegisteredObjectClasses();
-
-	inline bool ObjectClassOn(Api::ObjectClass a_class)
-	{
-		return RegisteredObjectClasses()[static_cast<std::size_t>(a_class)];
-	}
-
-	using CategoryRoots = std::array<RE::NiNode* (*)(), static_cast<std::size_t>(Api::ObjectClass::Count)>;
-	const CategoryRoots& RegisteredCategoryRoots();
-	using CategoryRootGathers = std::array<void (*)(Api::CategoryRootSink&), static_cast<std::size_t>(Api::ObjectClass::Count)>;
-	// A null entry means the class lists no roots this way.
-	const CategoryRootGathers& RegisteredCategoryRootGathers();
+	// By CategoryRootId.
+	std::span<const Api::CategoryRootsContribution> RegisteredCategoryRoots();
 	// A null gather means none.
 	const Api::UnheldRootsContribution& RegisteredUnheldRoots();
 	// The family whose geometry claim takes a_facts, or empty.
@@ -239,9 +194,7 @@ namespace SceneRenderer::Extensions
 	// Grow these before registering more. Facts share the node record's 32 bits, and property bits the property record's 16.
 	inline constexpr std::size_t kReferenceFactSlots = 4;
 	inline constexpr std::size_t kPropertyBitsSlots = 4;
-	inline constexpr std::size_t kLightingObjectFlagSlots = 2;
 	inline constexpr std::size_t kFeatureObjectBitSlots = 9;
-	inline constexpr std::size_t kLightingPassDeriveSlots = 2;
 	// Pass descriptor bits 3-8, the light counts, which the engine's GetPixelTechnique drops.
 	inline constexpr std::uint32_t kLightingPixelSplitBits = 0x1f8u;
 	inline constexpr std::uint32_t kLightingKeySpareBits = 3;
@@ -249,13 +202,6 @@ namespace SceneRenderer::Extensions
 	struct ReferenceFactEntry : Api::ReferenceFact
 	{
 		std::uint32_t first = 0;  // its first bit
-	};
-	// The pass rules' masks, ORed across registrations.
-	struct LightingPassMasks
-	{
-		std::uint32_t pixelKeep = 0;
-		std::uint32_t pixelMoveFrom = 0, pixelMoveTo = 0;
-		std::uint32_t rawWhen = 0, rawSet = 0, rawFlip = 0;
 	};
 	struct LightingJoinRules
 	{
@@ -269,8 +215,7 @@ namespace SceneRenderer::Extensions
 		std::array<Api::PropertyBits, kPropertyBitsSlots> propertyBits{};
 		std::uint32_t propertyBitsCount = 0;
 		std::uint16_t propertyBitsTaken = 0;
-		std::array<Api::LightingObjectFlag, kLightingObjectFlagSlots> objectFlags{};
-		std::uint32_t objectFlagCount = 0;
+		Api::LightingObjectFlag objectFlag{};
 		std::array<Api::FeatureObjectBit, kFeatureObjectBitSlots> featureBits{};
 		std::uint32_t featureBitCount = 0;
 		std::uint32_t featureBitsTaken = 0;
@@ -278,9 +223,7 @@ namespace SceneRenderer::Extensions
 		std::uint32_t emissiveScaleBit = 0;     // the feature bit with an emissiveScale, or 0
 		decltype(Api::FeatureObjectBit::emissiveScale) emissiveScale = nullptr;
 		Api::LightingKeyBits keyBits{};
-		LightingPassMasks passMasks{};
-		std::array<decltype(Api::LightingPassRules::derivePass), kLightingPassDeriveSlots> derives{};
-		std::uint32_t deriveCount = 0;
+		Api::LightingPassRules passRules{};
 	};
 	const LightingJoinRules& RegisteredLightingJoinRules();
 
@@ -321,20 +264,6 @@ namespace SceneRenderer::Extensions
 		float Of(std::uint32_t a_featureBits) const { return (a_featureBits & bit) ? scale : 1.0f; }
 	};
 	EmissiveScale CurrentEmissiveScale(bool a_interior);
-	// The rest of the sun and caster state is the render thread's unless noted.
-	// In a shadow commit's hooks: the feature bits this frame's sun views drop casters by. Each shadow commit starts with none.
-	void ExcludeSunCasters(std::uint32_t a_bits);
-	// For BuildDrawsLatch::viewExcludedFeatureBits.
-	std::uint32_t FrameSunCasterExclusions();
-	// At a shadow commit's start. Clears the frame's caster exclusions and clip textures.
-	void ResetFrameSunCasterExclusions();
-	// While on, the sun cascades draw their casters with window-clip pipelines: a view's clip texture discards what lies sunward of a window
-	// pane (Interior Sun). Taken at the next frame's shadow capture.
-	void SetSunWindowClip(bool a_on);
-	bool SunWindowClip();
-	// In a shadow commit's hooks: the clip textures the sun needs this cell are not made yet. The load hold waits on it.
-	void SetSunWindowMapsPending(bool a_pending);
-	bool SunWindowMapsPending();
 	// How the shadow views (the sun's and the local lights', not the occlusion maps) cull their casters' back faces this frame.
 	struct CasterCulling
 	{
@@ -343,16 +272,6 @@ namespace SceneRenderer::Extensions
 		// Casters draw without culling, except those with kShadowKeepsCulling. Only with `ready`.
 		bool unculled = false;
 	};
-	// At install. a_rule is asked once a frame, before the shadow views are captured.
-	void SetCasterCullingRule(CasterCulling (*a_rule)());
-	// Any thread, after install.
-	bool HasCasterCullingRule();
-	// The engine's culling without a rule.
-	CasterCulling FrameCasterCulling();
-	// At install. Whether the sun lights the interior the frame shows. Asked once a frame on the game thread, while the globals are captured.
-	void SetSunlitInteriorRule(bool (*a_rule)());
-	// Game thread. False without a rule.
-	bool SunlitInterior();
 	// What a view block carries when its view has no clip texture this frame.
 	inline constexpr std::uint32_t kNoCasterClipTexture = ~0u;
 	struct CasterClipTexture
@@ -360,30 +279,53 @@ namespace SceneRenderer::Extensions
 		std::uint32_t index = kNoCasterClipTexture;  // in the heap
 		float scale = 1.0f;                          // texels per pixel of the view
 	};
-	// In a shadow commit's hooks, for the view in shadow slot a_slot.
-	void SetSunCasterClipTexture(std::uint32_t a_slot, CasterClipTexture a_texture);
-	// kNoCasterClipTexture when none was set for a_slot this frame.
-	CasterClipTexture SunCasterClipTexture(std::uint32_t a_slot);
-	// At install. The published ids of the caster clip textures. The shadow draws declare reads of them in every graph, so the graph orders
-	// their writes first.
-	void SetSunCasterClipIds(std::span<const std::string_view> a_ids);
-	// Any thread, after install.
-	std::span<const std::string_view> SunCasterClipIds();
+	// What Interior Sun changes in how the shadow views draw their casters.
+	struct SunCasterRules
+	{
+		// Written at install, for any thread after it.
+
+		// Asked once a frame, before the shadow views are captured. Null keeps the engine's culling.
+		CasterCulling (*culling)() = nullptr;
+		// Whether the sun lights the interior the frame shows. Asked once a frame on the game thread, while the globals are captured.
+		bool (*sunlitInterior)() = nullptr;
+		// The published ids of the clip textures. The shadow draws declare reads of them in every graph, so the graph orders their writes first.
+		std::span<const std::string_view> clipIds;
+
+		// The render thread's, written in a shadow commit's hooks.
+
+		// The sun cascades draw their casters with window-clip pipelines: a view's clip texture discards what lies sunward of a window pane.
+		// Taken at the next frame's shadow capture.
+		bool windowClip = false;
+		// The clip textures the sun needs this cell are not made yet. The load hold waits on it.
+		bool mapsPending = false;
+		// The rest is one commit's: each starts with none.
+		std::uint32_t excludedCasters = 0;  // the feature bits the sun views drop casters by, for BuildDrawsLatch::viewExcludedFeatureBits
+		std::vector<std::pair<std::uint32_t, CasterClipTexture>> clipTextures;  // by shadow slot
+
+		void BeginCommit()
+		{
+			excludedCasters = 0;
+			clipTextures.clear();
+		}
+		CasterClipTexture ClipOf(std::uint32_t a_slot) const
+		{
+			const auto found = std::ranges::find(clipTextures, a_slot, &std::pair<std::uint32_t, CasterClipTexture>::first);
+			return found != clipTextures.end() ? found->second : CasterClipTexture{};
+		}
+	};
+	SunCasterRules& SunCasters();
 	// The feature bits a sun view can drop its casters by. Any thread.
 	inline std::uint32_t SunCasterExclusionBits() { return RegisteredLightingJoinRules().sunCasterExclusions; }
 	inline std::uint32_t LightingRecordFlagsOf(std::uint32_t a_objectFlags)
 	{
-		const auto& rules = RegisteredLightingJoinRules();
-		std::uint32_t flags = 0;
-		for (std::uint32_t i = 0; i < rules.objectFlagCount; ++i)
-			flags |= (a_objectFlags & rules.objectFlags[i].objectFlag) ? rules.objectFlags[i].recordFlag : 0u;
-		return flags;
+		const auto& flag = RegisteredLightingJoinRules().objectFlag;
+		return (a_objectFlags & flag.objectFlag) ? flag.recordFlag : 0u;
 	}
 	// Per join. The Lighting key's spare bits for a_view, or 0 without a claimant.
 	std::uint32_t LightingKeyBitsOf(const Api::LightingJoinView& a_view);
 	// Per new pipeline key. The extraFeatureDescriptor for a_keyBits, or 0 without a claimant.
 	std::uint32_t LightingKeyPermutation(std::uint32_t a_keyBits);
-	inline const LightingPassMasks& LightingPassRule() { return RegisteredLightingJoinRules().passMasks; }
+	inline const Api::LightingPassRules& LightingPassRule() { return RegisteredLightingJoinRules().passRules; }
 	// The pixel split bits PixelDescriptorFromPass clears.
 	inline std::uint32_t LightingPixelDropped() { return kLightingPixelSplitBits & ~LightingPassRule().pixelKeep; }
 	inline std::uint32_t LightingRawTechnique(std::uint32_t a_raw)
@@ -395,6 +337,6 @@ namespace SceneRenderer::Extensions
 		}
 		return a_raw;
 	}
-	// Per derive. a_pass after every derivePass, in registration order.
+	// Per derive.
 	std::uint32_t DeriveLightingPass(std::uint32_t a_pass, const Api::LightingJoinView& a_view);
 }

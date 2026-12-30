@@ -32,7 +32,7 @@ namespace DCLF::Features::ParticleShader
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::ParticleShader, .categoryRoot = &EffectParticleRoot });
+			a_context.RegisterCategoryRoots({ .root = &EffectParticleRoot });
 			RegisterPort(a_context);
 			RegisterPrograms(a_context);
 			Snapshots::Get().Install(a_context);

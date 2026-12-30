@@ -86,11 +86,9 @@ namespace Testing
 		auto& run = Run();
 		switch (a_type) {
 		case SKSE::MessagingInterface::kPostPostLoad:
-			// Every feature's PostPostLoad ran: DCLF's feature switches are registered if it installed.
 			DumpSwitchesIfAsked();
 			Providers::Register();
 			if (Configured()) {
-				RecheckSwitches();
 				// The commands' game work runs at the main tick through the game-thread queue. VR has no main tick.
 				if (REL::Module::IsVR())
 					Finish("failed", "VR has no main-thread tick for the test commands", 0u);

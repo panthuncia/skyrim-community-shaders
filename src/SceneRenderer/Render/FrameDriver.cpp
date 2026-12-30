@@ -27,10 +27,8 @@
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
-#include "SceneRenderer/Extensions/PrimaryView.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/ShadingFields.h"
-#include "SceneRenderer/Extensions/ShadowEpochs.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/FrameData.h"
@@ -412,7 +410,6 @@ namespace SceneRenderer
 		LoadHold::OnFrameStart();
 		LoadedCapture::Update();
 		AlwaysRender::Update();
-		DCLF::Diagnostics::Notify(DCLF::Diagnostics::FrameBegin{});
 		auto& scene = Scene::Coordinator::Get();
 		auto& view = Scene::FrameView::Get();
 		auto& draws = IndirectDraws::Get();
@@ -557,10 +554,6 @@ namespace SceneRenderer
 			draws.NoteCameraCut(view.SceneStep());
 		view.AdoptInstalledFrame(t.installed);
 		FrameGlobals::Adopt(t.globals);
-		{
-			DCLF_ZONE("CS.DCLF.BF.SyncFrameTables");
-			view.SyncFrameTables();
-		}
 		draws.PostLookupInputs();
 		{
 			DCLF_ZONE("CS.DCLF.BF.ServeDrawFamilies");
@@ -818,8 +811,7 @@ namespace SceneRenderer
 	{
 		const auto start = std::chrono::steady_clock::now();
 		IndirectDraws::Get().NoteRevisionInputs();
-		if (const auto* epochs = Extensions::ShadowEpochs())
-			epochs->beforeShadowMaps();
+		IndirectDraws::Get().BeginShadowFrame();
 		const double ms = MillisecondsSince(start);
 		counters.timing.sceneMs += ms;
 		counters.timing.sceneMaxMs = std::max(counters.timing.sceneMaxMs, ms);
@@ -829,8 +821,7 @@ namespace SceneRenderer
 	{
 		const std::uint32_t wanted = std::exchange(occlusionWanted, 0u);
 		occlusionTaken = wanted;
-		const auto* epochs = Extensions::ShadowEpochs();
-		occlusionDrawn = epochs ? epochs->afterShadowMaps(wanted) : 0u;
+		occlusionDrawn = IndirectDraws::Get().ExecuteShadowFrame(wanted);
 	}
 
 	void FrameDriver::EarlyPrepass()
@@ -860,10 +851,10 @@ namespace SceneRenderer
 		const auto set = view.FrameClaims();
 		std::string_view missing;
 		bool ready = false;
-		if (const auto* epochs = Extensions::ShadowEpochs(); !set || !(set->drawn & phase))
+		if (!set || !(set->drawn & phase))
 			missing = "the frame's set does not draw its occluders";
-		else if (epochs)
-			ready = epochs->occlusionReady(a_map, missing);
+		else
+			ready = IndirectDraws::Get().OcclusionReady(a_map, missing);
 		if (!missing.empty())
 			LoadHold::NoteUndrawable(LoadHold::View::Occlusion, fmt::format("occlusion map {} cannot be drawn: {}", a_map, missing));
 		// Occluders still joining the map's phase are left out until they join.
@@ -898,14 +889,17 @@ namespace SceneRenderer
 
 	void FrameDriver::BeforeOpaquePass()
 	{
-		if (const auto* view = Extensions::PrimaryView())
-			view->beforeOpaque();
+		// The bindings for this frame's colour epoch. Its formats were fixed at setup (DeclaredTargets).
+		IndirectDraws::Get().CaptureMainPass();
+		// Read here because inside the deferred pass the blend table holds the deferred variants.
+		DrawPipelines::Get().CaptureEngineStates();
 	}
 
 	void FrameDriver::AfterOpaquePass()
 	{
-		if (const auto* view = Extensions::PrimaryView())
-			view->afterOpaque();
+		// This must come before Terrain Blending draws its held terrain. After it, a buried object would be missing from what the terrain
+		// blended onto, and the terrain's depth writes would fail DCLF's EQUAL test.
+		IndirectDraws::Get().ExecuteColour();
 	}
 
 	bool FrameDriver::RegisterHolders()

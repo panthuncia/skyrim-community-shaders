@@ -2,6 +2,7 @@
 
 #include "EnginePorts/Buffers/PluginGeometry.h"
 #include "Internal.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/BufferRefs.h"
 #include "SceneRenderer/EngineAccess/Capture/EffectDataShapes.h"
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
@@ -10,7 +11,6 @@
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/PaletteRows.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/Model/LodEnds.h"
 #include "Utils/Zones.h"
 
@@ -61,7 +61,7 @@ namespace SceneRenderer::Scene
 			return;
 		}
 		// For the whole pass, since the render thread may switch them while it runs.
-		passSnapshot.inputs = Extensions::SampleClassifyInputs();
+		passClassifyInputs = Extensions::SampleClassifyInputs();
 		ShardScope passScope(*this, false);
 		PartTimer timer(stats.partMs);
 		{
@@ -160,12 +160,12 @@ namespace SceneRenderer::Scene
 			d.entryClass = EntryClassOfLeaf(leaf);
 			entryClassOf = d.entryClass;
 		}
-		const bool entryTaken = entryClassOf != Api::EntryClass::None && Extensions::EntryClassTaken(entryClassOf);
+		const bool entryTaken = entryClassOf != Api::EntryClass::None;
 		// Its records follow its component's per-frame state.
-		const bool classifiedEveryFrame = entryTaken && Extensions::EntryClassRuleOf(entryClassOf).perFrame;
+		const bool classifiedEveryFrame = PerFrameEntryClass(entryClassOf);
 		if (!entry.ownerResolved) {
 			d.ownerSet = true;
-			d.owner = Extensions::OwnerClassOf(*leaf.node);
+			d.actorOwned = Extensions::ActorOwned(*leaf.node);
 		}
 		// A classification stands until an event writes the entry again.
 		const bool cached = !classifiedEveryFrame && entry.candidateFrame != 0;
@@ -209,7 +209,7 @@ namespace SceneRenderer::Scene
 	{
 		auto& d = a_out.delta;
 		LightingDescriptors descriptors;
-		Ineligible reason = Eligibility::Static(leaf, &descriptors, nullptr, RootAdmitted(entry, leaf.Type()));
+		Ineligible reason = Eligibility::Static(leaf, &descriptors);
 		timer.Add(BuildPart::ClassifyStatic);
 		if (reason == Ineligible::None)
 			reason = ClassifyFrame(entry);
@@ -259,7 +259,7 @@ namespace SceneRenderer::Scene
 		else
 			a_out.drawnRanges = LevelRangesOf(leaf);
 		a_out.lodChain = lodChain;
-		if (leaf.Skinned() && Extensions::ObjectClassOn(Api::ObjectClass::Skinned)) {
+		if (leaf.Skinned()) {
 			const std::uint32_t rows = SkinPalettes::RowsOf(*leaf.geometry);
 			if (SkinPalettes::Fits(rows))
 				a_out.boneRows = rows;
@@ -340,7 +340,7 @@ namespace SceneRenderer::Scene
 			ComponentsListed(*geometry, a_tracked, a_tracked.entryClass);
 		if (d.ownerSet) {
 			a_tracked.ownerResolved = true;
-			a_tracked.owner = d.owner;
+			a_tracked.actorOwned = d.actorOwned;
 		}
 		if (d.candidateSet) {
 			a_tracked.candidateFrame = d.candidateFrame;
@@ -531,8 +531,7 @@ namespace SceneRenderer::Scene
 		tables.objectGroup[objectId] = a_tracked.groupIdentity;
 		const std::uint32_t keptPipeline = tables.draws[objectId].pipelineIndex;
 		tables.WriteObject(objectId, object, keepHalf);
-		tables.SetClassMembers(objectId, a_tracked.owner.ownerClass, a_tracked.owner.published ? a_tracked.groupIdentity : 0,
-			a_tracked.identity);
+		tables.SetClassMembers(objectId, a_tracked.actorOwned ? Api::EntryClass::ActorOwned : Api::EntryClass::None, a_tracked.groupIdentity, a_tracked.identity);
 		ComponentsRewritten(objectId, true);
 		tables.drawnRanges[objectId] = drawnRanges;
 		if (a_bucket == Ineligible::None && !shadowOnly)
@@ -1061,7 +1060,7 @@ namespace SceneRenderer::Scene
 	{
 		const auto reason = a_tracked.candidateReason;
 		return a_tracked.slot != kNoObjectSlot || a_tracked.candidateFrame == 0 || reason == Ineligible::None || reason == Ineligible::Hidden ||
-		       reason == Ineligible::Switch || reason == Ineligible::Actor;
+		       reason == Ineligible::Switch;
 	}
 
 	void Coordinator::ScheduleRoot(const RE::NiAVObject* a_root, bool a_whole)
@@ -1102,12 +1101,12 @@ namespace SceneRenderer::Scene
 		a_tracked.bucket = bucket;
 	}
 
-	std::uint32_t Coordinator::MoverTraitsOf(bool a_entryClassTrait, bool a_ownerClassTrait, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const
+	std::uint32_t Coordinator::MoverTraitsOf(bool a_entryClassTrait, bool a_actorOwned, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const
 	{
 		// A static reference never moves in place, so what moves is actor-owned, controller-animated or Havok-simulated.
 		std::uint32_t traits = 0;
 		traits |= a_entryClassTrait ? kTraitEntryClass : 0u;
-		traits |= a_ownerClassTrait ? kTraitOwnerClass : 0u;
+		traits |= a_actorOwned ? kTraitActor : 0u;
 		const auto leaf = mirror.Leaf(&a_geometry);
 		traits |= leaf.Skinned() ? kTraitSkin : 0u;
 		// A geometry type whose objects change every frame unseen by the walk, such as a particle system, is a mover.
@@ -1132,7 +1131,7 @@ namespace SceneRenderer::Scene
 		if (!a_result.mayRecord)
 			return 0;
 		std::uint32_t traits = a_result.traits;
-		if (!(traits & kTraitEntryClass) && !a_tracked.owner.ownMotion && a_tracked.entryRoot) {
+		if (!(traits & kTraitEntryClass) && !a_tracked.actorOwned && a_tracked.entryRoot) {
 			const bool* now = a_tracked.entryRoot == a_result.rootCandidate ? &a_result.rootMovesNow : nullptr;
 			if (RootMoves(a_tracked.entryRoot, now))
 				traits |= kTraitRootMoves;
@@ -1161,11 +1160,11 @@ namespace SceneRenderer::Scene
 		a_out.classified = candidateFrame == PassStamp();
 		if (a_out.classified) {
 			const Api::EntryClass entryClass = d.entryClassSet ? d.entryClass : entry.entryClass;
-			const auto& owner = d.ownerSet ? d.owner : entry.owner;
-			a_out.traits = MoverTraitsOf(PerFrameEntryClass(entryClass), owner.everyFrame, entry.categoryNode, *geometry);
+			const bool actorOwned = d.ownerSet ? d.actorOwned : entry.actorOwned;
+			a_out.traits = MoverTraitsOf(PerFrameEntryClass(entryClass), actorOwned, entry.categoryNode, *geometry);
 			// A hidden part the focus shadow draws is written like any other shadow-only caster, so its palette follows its motion.
 			a_out.mayRecord = reason == Ineligible::None || Eligibility::ShadowOnlyCaster(reason, a_out.leaf) || a_out.focusOnly;
-			if (a_out.mayRecord && !(a_out.traits & kTraitEntryClass) && !owner.ownMotion) {
+			if (a_out.mayRecord && !(a_out.traits & kTraitEntryClass) && !actorOwned) {
 				a_out.rootCandidate = entry.entryRoot;
 				if (a_out.rootCandidate) {
 					const auto [motion, inserted] = a_counters.rootMotion.try_emplace(a_out.rootCandidate, false);
@@ -1345,7 +1344,7 @@ namespace SceneRenderer::Scene
 		};
 		const std::size_t helpers = std::min<std::size_t>(chunks - 1, ::RenderGraph::Frame::SharedExecutor().Workers());
 		for (std::size_t h = 0; h < helpers; ++h)
-			if (!::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu, "CS.DCLF.Scene.EvaluateShards",
+			if (!::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu, "CS.DCLF.Scene.EvaluateShards",
 					[shards](const org::async::TaskContext&) { shards->Work(); }))
 				break;  // this thread takes what no helper does
 		const auto start = std::chrono::steady_clock::now();

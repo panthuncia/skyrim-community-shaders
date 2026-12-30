@@ -40,7 +40,6 @@ namespace SceneRenderer
 			const auto add = [&](const D3D11_RASTERIZER_DESC& a_desc) {
 				if (const std::uint32_t id = pipelines.ShadowRasterStateId(a_desc, renderMode))
 					AddRasterState(states, id);
-			}
 			};
 			for (const auto& desc : engine)
 				add(desc);
@@ -111,8 +110,8 @@ namespace SceneRenderer
 		casterTwins.clear();
 		twoSidedStates.clear();
 		// Without caster clip textures or a culling rule there are no twins.
-		const bool clips = !Extensions::SunCasterClipIds().empty();
-		const bool unculls = Extensions::HasCasterCullingRule();
+		const bool clips = !Extensions::SunCasters().clipIds.empty();
+		const bool unculls = Extensions::SunCasters().culling != nullptr;
 		for (const auto& placement : shadowPlacements) {
 			placementStates.push_back(placement.rasterState);
 			auto twins = std::ranges::find_if(casterTwins,
