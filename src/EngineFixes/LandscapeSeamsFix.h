@@ -122,6 +122,7 @@ struct LandscapeSeamsFix : EngineFix
 	{
 		QuadKey key;
 		uint64_t generation = 0;
+		size_t hash = 0;  // HashBlend of the rest
 		bool active = false;
 		bool pbr = false;
 		uint32_t extraCount = 0;
@@ -187,6 +188,7 @@ private:
 	std::vector<QuadKey> CollectRebuilds(const std::vector<QuadKey>& a_changed);
 	void Heal(const QuadKey& a_key, const Quad& a_quad, Healed& a_out) const;
 	std::shared_ptr<Resources> CreateResources(const Healed& a_healed) const;
+	/** @brief The build lane only: two at a time could install an older blend over a newer one. */
 	void Rebuild(const std::vector<QuadKey>& a_keys);
 	/** @brief Queues a_keys for the build lane. Any thread. */
 	void QueueRebuild(const std::vector<QuadKey>& a_keys);

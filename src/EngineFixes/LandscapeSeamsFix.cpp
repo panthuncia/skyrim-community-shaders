@@ -508,61 +508,46 @@ void LandscapeSeamsFix::Rebuild(const std::vector<QuadKey>& a_keys)
 	std::vector<Healed> pending;
 	pending.reserve(a_keys.size());
 	{
-		const std::unique_lock lock(mutex);
+		const std::shared_lock lock(mutex);
 		for (const auto& key : a_keys) {
 			const auto it = quads.find(key);
 			if (it == quads.end() || !it->second.grid || !it->second.geometry)
 				continue;
 
-			auto& quad = it->second;
+			const auto& quad = it->second;
 			auto& healed = pending.emplace_back();
 			healed.key = key;
-			healed.generation = ++quad.generation;
+			healed.generation = quad.generation;
 			healed.pbr = quad.pbr;
+			Heal(key, quad, healed);
+			healed.hash = HashBlend(healed);
+			// Most rebuilds around a loading cell end in the blend the quad already has: those keep their resources.
+			if (healed.hash == quad.blendHash)
+				pending.pop_back();
 		}
 	}
-
-	{
-		const std::shared_lock lock(mutex);
-		for (auto& healed : pending) {
-			const auto it = quads.find(healed.key);
-			if (it != quads.end() && it->second.grid && it->second.generation == healed.generation)
-				Heal(healed.key, it->second, healed);
-		}
-	}
-
-	// Most rebuilds around a loading cell end in the blend the quad already has: those keep their resources.
-	std::vector<size_t> hashes(pending.size(), 0);
-	{
-		const std::shared_lock lock(mutex);
-		std::erase_if(pending, [&](const Healed& a_healed) {
-			const auto it = quads.find(a_healed.key);
-			return it == quads.end() || it->second.blendHash == HashBlend(a_healed);
-		});
-	}
+	if (pending.empty())
+		return;
 
 	std::vector<std::shared_ptr<Resources>> built(pending.size());
-	for (size_t i = 0; i < pending.size(); ++i) {
+	for (size_t i = 0; i < pending.size(); ++i)
 		if (pending[i].active)
 			built[i] = CreateResources(pending[i]);
-		if (built[i])
-			hashes[i] = HashBlend(pending[i]);
-	}
 
-	{
-		const std::unique_lock lock(mutex);
-		bool changed = false;
-		for (size_t i = 0; i < pending.size(); ++i) {
-			const auto it = quads.find(pending[i].key);
-			if (it != quads.end() && it->second.generation == pending[i].generation) {
-				std::swap(it->second.resources, built[i]);
-				it->second.blendHash = hashes[i];
-				changed = true;
-			}
-		}
-		if (changed)
-			changes.fetch_add(1, std::memory_order_release);
+	// `built` goes after the lock and takes the replaced resources with it.
+	const std::unique_lock lock(mutex);
+	bool changed = false;
+	for (size_t i = 0; i < pending.size(); ++i) {
+		const auto it = quads.find(pending[i].key);
+		// Land that was set up or released meanwhile has another generation, and this blend is of its old data.
+		if (it == quads.end() || it->second.generation != pending[i].generation)
+			continue;
+		it->second.blendHash = built[i] ? pending[i].hash : 0;
+		std::swap(it->second.resources, built[i]);
+		changed = true;
 	}
+	if (changed)
+		changes.fetch_add(1, std::memory_order_release);
 }
 
 void LandscapeSeamsFix::TESObjectLAND_SetupMaterial(RE::TESObjectLAND* a_land)
