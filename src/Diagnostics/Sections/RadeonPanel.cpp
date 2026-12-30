@@ -12,6 +12,7 @@
 #include "RenderGraph/Mode.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
+#include "Utils/Modules.h"
 #include "Utils/Switches.h"
 #include "Utils/UI.h"
 
@@ -507,9 +508,7 @@ namespace Diagnostics::Sections::Radeon
 				logger::info("[AMD capture] native D3D12: the profile has no pass names (RGP reads AMD's marker extension, not D3D12 events)");
 		}
 
-		wchar_t self[MAX_PATH]{};
-		GetModuleFileNameW(nullptr, self, MAX_PATH);
-		const auto processName = std::filesystem::path(self).stem().wstring();
+		const auto processName = std::filesystem::path(Util::ModulePath(::GetModuleHandleW(nullptr))).stem().wstring();
 		std::wstring arguments;
 		const auto quoted = [](const std::filesystem::path& a_path) { return L"\"" + a_path.wstring() + L"\""; };
 		switch (g_session) {

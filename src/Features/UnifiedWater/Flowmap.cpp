@@ -338,11 +338,12 @@ namespace
 		}
 		logger::info("[Unified Water] [Flowmap] Packed {} different tiles in {}x{}", places.size(), packing->width, packing->height);
 
-		if (const auto hr = Util::SaveImageToFile(path, flowmap); FAILED(hr)) {
-			logger::error("[Unified Water] [Flowmap] Failed to save flowmap to {}: hr={:08X}", path.string(), static_cast<uint32_t>(hr));
+		DirectX::Blob file;
+		if (const auto hr = DirectX::SaveToDDSMemory(flowmap.GetImages(), flowmap.GetImageCount(), flowmap.GetMetadata(), DirectX::DDS_FLAGS_NONE, file); FAILED(hr)) {
+			logger::error("[Unified Water] [Flowmap] Failed to encode the flowmap: hr={:08X}", static_cast<uint32_t>(hr));
 			return false;
 		}
-		return true;
+		return Util::FileHelpers::WriteFileAtomically(path, { reinterpret_cast<const char*>(file.GetBufferPointer()), file.GetBufferSize() }, "flowmap");
 	}
 }
 

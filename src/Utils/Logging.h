@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 
 namespace Util
 {
@@ -90,7 +91,12 @@ namespace Util
 		{
 			{
 				std::scoped_lock lock(mutex);
-				if (reported.contains(a_reason))
+				const bool known = reported.contains(a_reason);
+				if (!known)
+					open.store(true, std::memory_order_release);
+				if (open.load(std::memory_order_relaxed))
+					++reports;
+				if (known)
 					return false;
 				reported.emplace(a_reason);
 			}
@@ -101,10 +107,25 @@ namespace Util
 			return true;
 		}
 
+		/**
+		 * @brief What the reports were about works. After a logged reason: how often Report was called since then, for the caller to log.
+		 * Otherwise 0, without a lock.
+		 */
+		std::uint64_t Recovered()
+		{
+			if (!open.load(std::memory_order_acquire))
+				return 0;
+			std::scoped_lock lock(mutex);
+			open.store(false, std::memory_order_relaxed);
+			return std::exchange(reports, 0);
+		}
+
 	private:
 		std::string prefix;
 		spdlog::level::level_enum level;
 		std::mutex mutex;
 		std::set<std::string, std::less<>> reported;
+		std::uint64_t reports = 0;        // since the first reason after the last recovery, that one included
+		std::atomic<bool> open{ false };  // a reason was logged and nothing has recovered since
 	};
 }

@@ -27,6 +27,7 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "Snapshot/Holders.h"
+#include "Utils/Clocks.h"
 #include "Utils/SoleOwner.h"
 #include "Utils/ThreadSide.h"
 #include "Utils/Zones.h"
@@ -38,8 +39,6 @@
 #include <Resources/Buffers/Buffer.h>
 #include <Tracy/Tracy.hpp>
 #include <rhi.h>
-
-#include <intrin.h>
 
 #include <algorithm>
 #include <atomic>
@@ -947,9 +946,8 @@ namespace SceneRenderer::Direct
 		struct ThreadBusy
 		{
 			DWORD thread = 0;  // 0 before the first frame
-			std::uint64_t renderCycles = 0;
-			std::uint64_t tsc0 = 0;
-			Clock::time_point t0{}, last{};
+			std::int64_t renderCycles = 0;
+			Clock::time_point last{};
 
 			/** @brief In microseconds. Zero on the first frame of a thread. */
 			void Sample(double& a_renderUs, double& a_wallUs)
@@ -958,19 +956,12 @@ namespace SceneRenderer::Direct
 				const auto now = Clock::now();
 				const DWORD current = GetCurrentThreadId();
 				const bool first = std::exchange(thread, current) != current;
-				if (!t0.time_since_epoch().count()) {
-					tsc0 = __rdtsc();
-					t0 = now;
-				}
-				const double us = std::chrono::duration<double, std::micro>(now - t0).count();
-				const double perUs = us > 1e5 ? static_cast<double>(__rdtsc() - tsc0) / us : 0.0;
-				ULONG64 r = 0;
-				QueryThreadCycleTime(GetCurrentThread(), &r);
-				if (perUs > 0.0 && !first) {
-					a_renderUs = static_cast<double>(r - renderCycles) / perUs;
+				const auto cycles = Util::ThreadCycles();
+				if (!first) {
+					a_renderUs = Util::CyclesToMs(cycles - renderCycles) * 1e3;
 					a_wallUs = std::chrono::duration<double, std::micro>(now - last).count();
 				}
-				renderCycles = r;
+				renderCycles = cycles;
 				last = now;
 			}
 		};

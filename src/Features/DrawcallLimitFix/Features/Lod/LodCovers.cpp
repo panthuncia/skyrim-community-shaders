@@ -16,6 +16,7 @@
 #include "Snapshot/Holders.h"
 #include "Snapshot/Retire.h"
 #include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <Render/Runtime/PushStack.h>
@@ -52,7 +53,7 @@ namespace DCLF::Features::Lod::Covers
 			std::int32_t x = 0, y = 0;
 			Kind kind = Kind::Cell;
 			std::uint64_t token = 0;  // its serial number
-			std::uint64_t openedNs = 0;
+			std::int64_t openedNs = 0;
 			RE::TESObjectCELL* cell = nullptr;  // Kind::Cell and Land. Detach removes the cover before the cell goes.
 			bool named = false;                 // its references were handed to the scene
 			bool drawn = false;                 // NoteDrawn named it
@@ -327,7 +328,7 @@ namespace DCLF::Features::Lod::Covers
 			cover.kind = a_kind;
 			cover.cell = a_cell;
 			cover.token = ++serial;
-			cover.openedNs = Util::SteadyNowNs();
+			cover.openedNs = Util::ClockNs();
 			// While a load screen is up nobody sees the change, and the player's own surroundings should not wait for all of it.
 			cover.holds = a_kind != Kind::Land && !LoadScreenUp() && HasLodObjects(SegmentedNode(RE::BGSTerrainManager::GetActiveManager(), a_x, a_y), a_x, a_y);
 			opened.fetch_add(1, std::memory_order_relaxed);
@@ -694,7 +695,7 @@ namespace DCLF::Features::Lod::Covers
 				const void* block = SegmentedBlock(node);
 				if (block && !cover.applied) {
 					cover.applied = true;
-					const auto us = static_cast<std::uint64_t>(Gates::GateMs(cover.openedNs, Util::SteadyNowNs()) * 1000.0);
+					const auto us = static_cast<std::uint64_t>(Gates::GateMs(cover.openedNs, Util::ClockNs()) * 1000.0);
 					sumUs.fetch_add(us, std::memory_order_relaxed);
 					Util::AtomicMax(maxUs, us);
 					drawn.fetch_add(1, std::memory_order_relaxed);

@@ -89,8 +89,10 @@ set(ORG_MODULE_SERVICES_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 # The named-slot shader scanner is for hosts of render graph modules, which CS is not.
 set(ORG_MODULE_SERVICES_SHADER_SLOTS OFF CACHE BOOL "" FORCE)
 # The FX compiler, for Effects11's .fx presets (src/Features/Effects11/Passes/FxRuntime.cpp). Its DXC
-# rewrites parse with tree-sitter: the runtime from extern/tree-sitter (cmake/TreeSitter.cmake), the grammar from
-# extern/tree-sitter-hlsl.
+# rewrites parse with tree-sitter: the runtime is vcpkg's, the grammar is extern/tree-sitter-hlsl. The grammar is C,
+# and CMake wants the language enabled where the plugin links it.
+enable_language(C)
+find_package(unofficial-tree-sitter CONFIG REQUIRED)
 set(ORG_MODULE_SERVICES_FX ON CACHE BOOL "" FORCE)
 set(ORG_MODULE_SERVICES_TREE_SITTER_HLSL_DIR
     "${CMAKE_SOURCE_DIR}/extern/tree-sitter-hlsl"
@@ -98,7 +100,6 @@ set(ORG_MODULE_SERVICES_TREE_SITTER_HLSL_DIR
     ""
     FORCE
 )
-include("${CMAKE_SOURCE_DIR}/cmake/TreeSitter.cmake")
 # FlickerScope's gates and output worker, for src/FlickerScope/Analyzer.cpp (development builds).
 set(ORG_MODULE_SERVICES_FLICKER_SCOPE ON CACHE BOOL "" FORCE)
 add_subdirectory(
@@ -178,100 +179,38 @@ target_link_libraries(${PROJECT_NAME} PRIVATE TBB::tbb)
 # CS's executor (src/RenderGraph/Async/Lanes.h): the frame's lanes, graph and program builds, and DCLF's jobs run on it. The scheduler
 # under it is SSETaskSchedulingFramework's (extern/SSETaskSchedulingFramework), shared with every plugin that uses the framework and with
 # Skyrim's job lists. CS's copy is one candidate in its provider election (Scheduling::TaskFramework). It is built on OMS's
-# TbbScheduler, from the target that FrameExecutor defines.
-include(${CMAKE_CURRENT_LIST_DIR}/FrameExecutor.cmake)
+# TbbScheduler, which ORGModuleServices defines above.
 include(
     ${CMAKE_SOURCE_DIR}/extern/SSETaskSchedulingFramework/cmake/TSFEmbed.cmake
 )
-target_link_libraries(${PROJECT_NAME} PRIVATE FrameExecutor tsf::embedded)
+target_link_libraries(
+    ${PROJECT_NAME}
+    PRIVATE ORGModuleServices::AsyncScheduler tsf::embedded
+)
 if(CS_ORG_D3D12)
     # d3d12.h and the DXGI headers of the DirectX-Headers package come with BasicRHI (Microsoft::DirectX-Headers).
     target_compile_definitions(${PROJECT_NAME} PRIVATE CS_ORG_HAS_D3D12=1)
     target_link_libraries(${PROJECT_NAME} PRIVATE d3d12 dxgi)
 
-    # The DirectX 12 Agility SDK's runtime (D3D12Core.dll), shipped in SKSE/Plugins/CommunityShaders/D3D12. Native DirectX 12
-    # loads it through a device factory when Windows' own D3D12 runtime has no enhanced barriers (Windows 10); see
-    # src/RenderGraph/Native/D3D12Device.cpp. It comes from Microsoft's NuGet package, pinned by version and hash. Only the
-    # runtime ships: the package's licence lists D3D12Core.dll as distributable, and the debug layer is left out.
-    # CS_D3D12_AGILITY_NUPKG names a local copy of the package for builds without network access.
-    set(CS_D3D12_AGILITY_VERSION 621)
-    set(_agility_package_version 1.621.0)
-    set(_agility_sha256
-        560fb6b1904812529fb505a71840674ec1f34bbe48fba47729170370cdaf0141
-    )
-    set(CS_D3D12_AGILITY_NUPKG
-        ""
-        CACHE FILEPATH
-        "A local Microsoft.Direct3D.D3D12 ${_agility_package_version} .nupkg (else it is downloaded)"
-    )
-    set(_agility_deps
-        "${CMAKE_BINARY_DIR}/_deps/d3d12-agility-${_agility_package_version}"
-    )
-    set(_agility_nupkg "${CS_D3D12_AGILITY_NUPKG}")
-    if(NOT _agility_nupkg)
-        set(_agility_nupkg
-            "${_agility_deps}/microsoft.direct3d.d3d12.${_agility_package_version}.nupkg"
-        )
-        if(NOT EXISTS "${_agility_nupkg}")
-            file(
-                DOWNLOAD
-                    "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/${_agility_package_version}/microsoft.direct3d.d3d12.${_agility_package_version}.nupkg"
-                "${_agility_nupkg}"
-                EXPECTED_HASH SHA256=${_agility_sha256}
-                STATUS _agility_status
-            )
-            list(GET _agility_status 0 _agility_code)
-            if(NOT _agility_code EQUAL 0)
-                file(REMOVE "${_agility_nupkg}")
-                message(
-                    FATAL_ERROR
-                    "Could not download the D3D12 Agility SDK ${_agility_package_version} (${_agility_status}). "
-                    "Set CS_D3D12_AGILITY_NUPKG to a local copy of the package."
-                )
-            endif()
-        endif()
-    endif()
-    file(SHA256 "${_agility_nupkg}" _agility_actual)
-    if(NOT _agility_actual STREQUAL _agility_sha256)
-        message(
-            FATAL_ERROR
-            "${_agility_nupkg} is not Microsoft.Direct3D.D3D12 ${_agility_package_version} (SHA-256 ${_agility_actual})"
-        )
-    endif()
-    if(
-        NOT EXISTS "${_agility_deps}/extracted/build/native/bin/x64/D3D12Core.dll"
-    )
-        file(
-            ARCHIVE_EXTRACT
-            INPUT "${_agility_nupkg}"
-            DESTINATION "${_agility_deps}/extracted"
-            PATTERNS build/native/bin/x64/D3D12Core.dll LICENSE.txt
-        )
-    endif()
-    # Beside the build, where cs-test's stage picks them up (tools/cs-test/cstest/stage.py).
-    set(CS_D3D12_AGILITY_DIR "${CMAKE_BINARY_DIR}/D3D12Agility")
-    set(CS_D3D12_AGILITY_DLL "${CS_D3D12_AGILITY_DIR}/D3D12Core.dll")
+    # The DirectX 12 Agility SDK's runtime (cmake/ports/directx12-agility), shipped in SKSE/Plugins/CommunityShaders/D3D12. Native
+    # DirectX 12 loads it through a device factory when Windows' own D3D12 runtime has no enhanced barriers (Windows 10); see
+    # src/RenderGraph/Native/D3D12Device.cpp.
+    # Copied beside the build, where cs-test's stage picks it up (tools/cs-test/cstest/stage.py).
+    set(CS_D3D12_AGILITY_DLL "${CMAKE_BINARY_DIR}/D3D12Agility/D3D12Core.dll")
     set(CS_D3D12_AGILITY_LICENSE
-        "${CS_D3D12_AGILITY_DIR}/d3d12-agility.license.txt"
+        "${CMAKE_BINARY_DIR}/D3D12Agility/d3d12-agility.license.txt"
     )
-    file(MAKE_DIRECTORY "${CS_D3D12_AGILITY_DIR}")
+    set(_vcpkg_packages "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/D3D12Agility")
     file(
-        COPY_FILE
-            "${_agility_deps}/extracted/build/native/bin/x64/D3D12Core.dll"
+        COPY_FILE "${_vcpkg_packages}/bin/D3D12Core.dll"
         "${CS_D3D12_AGILITY_DLL}"
         ONLY_IF_DIFFERENT
     )
     file(
-        COPY_FILE "${_agility_deps}/extracted/LICENSE.txt"
+        COPY_FILE "${_vcpkg_packages}/share/directx12-agility/copyright"
         "${CS_D3D12_AGILITY_LICENSE}"
         ONLY_IF_DIFFERENT
-    )
-    # A header of its own (beside FeatureVersions.h), so a new SDK version rebuilds only the file that reads it.
-    file(
-        CONFIGURE
-        OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cmake/D3D12AgilityVersion.h"
-        CONTENT
-            "#pragma once\n#define CS_D3D12_AGILITY_VERSION ${CS_D3D12_AGILITY_VERSION}\n"
     )
 endif()
 # D3D11On12's header brings the Windows SDK's d3d12.h, which clashes with DirectX-Headers' in a unity batch.
@@ -293,17 +232,16 @@ target_link_libraries(
     ${PROJECT_NAME}
     PRIVATE ORGModuleServices::AsyncPrimitives
 )
-# DCLF's CPU publication graph.
-include(${CMAKE_CURRENT_LIST_DIR}/DclfSceneGraph.cmake)
-target_link_libraries(${PROJECT_NAME} PRIVATE DclfSceneGraph)
+# DCLF's CPU publication graph (src/SceneRenderer/Runtime/SceneGraph.h).
+include("${CS_ORG_ROOT}/ORGModuleServices/cmake/AsyncStateGraph.cmake")
+target_link_libraries(
+    ${PROJECT_NAME}
+    PRIVATE ORGModuleServices::AsyncStateGraph
+)
 # The engine's scene writer hooks are SceneWriterFramework's (extern/SceneWriterFramework), shared with every plugin that
 # embeds it or installs its standalone DLL. CS's copy is one candidate in its provider election (DCLF::SceneWriter).
 include(${CMAKE_SOURCE_DIR}/extern/SceneWriterFramework/cmake/SWFEmbed.cmake)
 target_link_libraries(${PROJECT_NAME} PRIVATE swf::embedded)
-# The plugin's source glob also finds SceneGraph.cpp, which only DclfSceneGraph compiles, without the game's PCH.
-get_target_property(_cs_dclf_plugin_sources ${PROJECT_NAME} SOURCES)
-list(FILTER _cs_dclf_plugin_sources EXCLUDE REGEX "/SceneGraph\.cpp$")
-set_property(TARGET ${PROJECT_NAME} PROPERTY SOURCES ${_cs_dclf_plugin_sources})
 # The CPU cull's frustum kernels and CPU detection: ORGModuleServices' sphere cull. Its kernels get the plugin's floating-point and
 # optimisation options, so they build as they did inside the plugin.
 include("${CS_ORG_ROOT}/ORGModuleServices/cmake/SphereCull.cmake")

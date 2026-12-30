@@ -153,9 +153,7 @@ namespace Scheduling::ImportWaits
 
 		std::wstring PathOf(HMODULE a_module)
 		{
-			std::wstring path(1024, L'\0');
-			path.resize(::GetModuleFileNameW(a_module, path.data(), static_cast<DWORD>(path.size())));
-			return Lower(std::move(path));
+			return Lower(Util::ModulePath(a_module));
 		}
 
 		std::wstring_view FileOf(std::wstring_view a_path)

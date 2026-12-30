@@ -11,6 +11,7 @@
 #include "SceneRenderer/Gpu/KeyLists.h"
 #include "ShaderCache.h"
 #include "ShaderTools/StartupStages.h"
+#include "Utils/Hash.h"
 #include "Utils/Logging.h"
 
 #include <algorithm>
@@ -150,10 +151,10 @@ namespace SceneRenderer::Family
 		/** @brief So log lines tell keys of one descriptor apart. */
 		std::uint32_t HashOf(const ProgramKey& a_key)
 		{
-			std::uint32_t hash = 2166136261u;
+			Util::Fnv1a32 hash;
 			for (const auto word : WordsOf(a_key))
-				hash = (hash ^ word) * 16777619u;
-			return hash;
+				hash.Mix(word);
+			return hash.Value();
 		}
 
 		/** @brief Nothing for a malformed line. */

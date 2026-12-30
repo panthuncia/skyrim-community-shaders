@@ -103,7 +103,7 @@ void SceneSettingsManager::CaptureLocation(ContextBlock& a_block)
 	if (!player || !cell)
 		return;
 	a_block.hasPlayerCell = true;
-	a_block.interior = Util::IsInterior();
+	a_block.interior = Util::IsGameInterior();
 	a_block.interiorCell = cell->IsInteriorCell();
 	if (const auto* lighting = cell->GetRuntimeData().lightingTemplate)
 		a_block.lightingTemplateId = lighting->GetFormID();

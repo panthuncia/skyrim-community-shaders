@@ -8,6 +8,7 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
+#include "Utils/Modules.h"
 
 #include <algorithm>
 #include <array>
@@ -188,9 +189,7 @@ namespace Diagnostics::Sections::Recovery
 				if (during(entry.path() / "cli.json"))
 					a_found.amd = entry.path();
 			// Beside the game, where the crash dump helper writes it.
-			std::array<wchar_t, 1024> game{};
-			GetModuleFileNameW(nullptr, game.data(), static_cast<DWORD>(game.size()));
-			if (const auto dump = fs::path(game.data()).parent_path() / L"CommunityShaders.dmp"; during(dump))
+			if (const auto dump = fs::path(Util::ModulePath(::GetModuleHandleW(nullptr))).parent_path() / L"CommunityShaders.dmp"; during(dump))
 				a_found.files.push_back({ dump, End::Crash });
 			std::ranges::sort(a_found.files, {}, &Evidence::kind);
 			if (!AmdDump(a_found.amd).empty())

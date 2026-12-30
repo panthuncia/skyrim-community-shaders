@@ -4,7 +4,7 @@
 
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Step.h"
-#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 
 #include <array>
 #include <atomic>
@@ -98,7 +98,7 @@ namespace Simulation::Lane
 				std::atomic<std::uint64_t> windows{ 0 }, windowsWaited{ 0 };
 			};
 			extern Stats g_stats;
-			extern std::atomic<std::uint64_t> g_releaseNs, g_lastWriterEndNs;
+			extern std::atomic<std::int64_t> g_releaseNs, g_lastWriterEndNs;
 
 			bool OnMainThread();
 			bool InstallBatchQueues();
@@ -120,7 +120,7 @@ namespace Simulation::Lane
 					if (--t_writerDepth != 0)
 						return;
 					if (std::exchange(t_holdsGate, false)) {
-						g_lastWriterEndNs.store(Util::SteadyNowNs(), std::memory_order_relaxed);
+						g_lastWriterEndNs.store(Util::ClockNs(), std::memory_order_relaxed);
 						g_gate.unlock_shared();
 					}
 					// Outside the span, so a reader of what the writer wrote does not hold the read window.

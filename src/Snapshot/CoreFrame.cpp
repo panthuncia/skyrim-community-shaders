@@ -87,10 +87,10 @@ namespace Snapshot
 		if (main.valid) {
 			core.cameraNear = main.frustum.fNear;
 			core.cameraFar = main.frustum.fFar;
-		} else {
-			const auto camera = Util::GetCameraData();
-			core.cameraFar = camera.x;
-			core.cameraNear = camera.y;
+		} else if (const auto* camera = CS_ENGINE_READ(Camera, RE::Main::WorldRootCamera())) {
+			const auto& frustum = camera->GetRuntimeData2().viewFrustum;
+			core.cameraNear = frustum.fNear;
+			core.cameraFar = frustum.fFar;
 		}
 		// Finding a setting by name scans every INI setting, and they live as long as the game.
 		static const RE::Setting* clampSetting = RE::GetINISetting("fDRClampOffset:Display");
@@ -99,8 +99,8 @@ namespace Snapshot
 			core.drClampOffset = clamp->data.f;
 		if (const auto* gamma = CS_ENGINE_READ(Ini, gammaSetting); gamma && gamma->data.f > 0.0f)
 			core.inverseGamma = 1.0f / gamma->data.f;
-		core.fovDegrees = Util::GetWorldFOVDegrees();
-		core.noSky = Util::IsInterior();
+		core.fovDegrees = Util::GetGameWorldFOVDegrees();
+		core.noSky = Util::IsGameInterior();
 		if (const auto* player = CS_ENGINE_READ(Player, RE::PlayerCharacter::GetSingleton()))
 			core.worldspace = player->GetWorldspace();
 		CaptureLight(core, a_builder.Built().menus.loading);

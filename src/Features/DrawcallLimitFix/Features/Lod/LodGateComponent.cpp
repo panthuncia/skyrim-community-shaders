@@ -5,7 +5,7 @@
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
-#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 
 #include <algorithm>
 
@@ -73,7 +73,7 @@ namespace DCLF::Features::Lod::Gates
 		}
 
 		void OpenGate(const Context& a_context, GateState& a_state, std::uint64_t a_token, std::span<const void* const> a_incoming, std::span<const void* const> a_outgoing,
-			std::uint64_t a_stampNs)
+			std::int64_t a_stampNs)
 		{
 			auto& lodGates = a_state.lodGates;
 			const auto [it, inserted] = lodGates.try_emplace(a_token);
@@ -86,7 +86,7 @@ namespace DCLF::Features::Lod::Gates
 			}
 			++a_state.gateStats.opened;
 			auto& gate = it->second;
-			gate.stampNs = a_stampNs ? a_stampNs : Util::SteadyNowNs();
+			gate.stampNs = a_stampNs ? a_stampNs : Util::ClockNs();
 			// The commit runs live while any gate stands.
 			a_context.SetCommitLive(true);
 			auto take = [&](std::span<const void* const> a_roots, std::uint8_t a_side) {

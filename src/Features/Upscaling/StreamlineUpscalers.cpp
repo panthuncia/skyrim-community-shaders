@@ -14,7 +14,7 @@
 #include "../../RenderGraph/RenderGraphRuntime.h"
 #include "../../State.h"
 #include "../../Utils/Game.h"
-#include "../../Utils/RefusalLog.h"
+#include "../../Utils/Logging.h"
 #include "../Upscaling.h"
 #include "UpscalingPasses.h"
 
@@ -67,17 +67,19 @@ namespace
 	}
 
 	/** @brief What was logged about an upscaler's refused frames. Never destroyed: a late recording may use it while the process ends. */
-	Util::RefusalLog& Refusals(SdkKind a_kind)
+	Util::ReasonLog& Refusals(SdkKind a_kind)
 	{
-		static auto* logs = new std::array<Util::RefusalLog, kUpscalers.size()>;
+		constexpr auto logOf = [](SdkKind a_of) {
+			return Util::ReasonLog(fmt::format("[Streamline] {}: frames have no newly upscaled picture while this lasts", SdkOf(a_of).name), spdlog::level::err);
+		};
+		static auto* logs = new std::array<Util::ReasonLog, kUpscalers.size()>{ logOf(SdkKind::DLSS), logOf(SdkKind::FSR), logOf(SdkKind::XeSS) };
 		return (*logs)[static_cast<std::size_t>(a_kind)];
 	}
 
 	/** @brief A driver or a card that cannot run an upscaler fails in every frame, so each cause is logged once. Returns false. */
 	bool Refuse(SdkKind a_kind, std::string_view a_cause)
 	{
-		if (Refusals(a_kind).Refused(a_cause))
-			logger::error("[Streamline] {}: {}. Frames have no newly upscaled picture while this lasts (logged once)", SdkOf(a_kind).name, a_cause);
+		Refusals(a_kind).Report(a_cause);
 		return false;
 	}
 
@@ -287,7 +289,7 @@ namespace StreamlineDetail
 			const sl::Result evalRes = g_sl.slEvaluateFeature(feature, TokenOf(frame), inputs, static_cast<uint32_t>(std::size(inputs)), static_cast<sl::CommandBuffer*>(a_list));
 			if (evalRes != sl::Result::eWarnOutOfVRAM && !Accepts(a_kind, "slEvaluateFeature", evalRes))
 				return false;
-			if (const auto refused = Refusals(a_kind).Accepted())
+			if (const auto refused = Refusals(a_kind).Recovered())
 				logger::info("[Streamline] {} works again after {} refused frames", SdkOf(a_kind).name, refused);
 			if (reset)
 				reset->Served();

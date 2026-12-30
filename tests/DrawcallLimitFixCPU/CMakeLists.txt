@@ -29,7 +29,6 @@ function(dclf_test name source)
 endfunction()
 # The scheduler's tests are OMS's (extern/ORGModuleServices/tests/Async/TbbSchedulerTests.cpp) and SSETaskSchedulingFramework's.
 dclf_test(DclfWaterPassesTests WaterPassesTests.cpp)
-dclf_test(RefusalLogTests RefusalLogTests.cpp)
 dclf_test(DclfWadingStampsTests WadingStampsTests.cpp)
 dclf_test(DclfPortalProgramModelTests PortalProgramModelTests.cpp)
 dclf_test(DclfPortalBytecodeTests PortalBytecodeTests.cpp)

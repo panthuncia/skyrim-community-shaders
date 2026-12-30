@@ -5,7 +5,7 @@
 #include "SceneRenderer/Observe/PoseEvents.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Publication.h"
-#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 #include "Utils/Hash.h"
 
 #include <algorithm>
@@ -361,7 +361,7 @@ namespace PoseCapture
 			}
 			auto& out = a_s.out;
 			const auto at = Open(out, kSample);
-			PutAll(out, a_s.update, a_stage, a_clock, a_seq, a_actor.id, Util::SteadyNowNs(), a_position, static_cast<std::uint16_t>(a_skins.size()));
+			PutAll(out, a_s.update, a_stage, a_clock, a_seq, a_actor.id, Util::ClockNs(), a_position, static_cast<std::uint16_t>(a_skins.size()));
 			for (const auto& skin : a_skins)
 				PutAll(out, skin.skin, skin.flags, skin.palette);
 			Put(out, static_cast<std::uint32_t>(t_ids.size()));
@@ -540,7 +540,7 @@ namespace PoseCapture
 				if (!Room(s))
 					return;
 				++s.update;
-				PutChunk(s.out, kUpdate, s.update, a_builder.Built().id, Util::SteadyNowNs());
+				PutChunk(s.out, kUpdate, s.update, a_builder.Built().id, Util::ClockNs());
 				actors.reserve(s.actors.size());
 				for (const auto& [ref, actor] : s.actors)
 					actors.push_back({ ref, actor.formID, actor.pendingNames });
@@ -606,7 +606,7 @@ namespace PoseCapture
 		void OnDrawn(const Events::PalettesDrawn& a_event)
 		{
 			auto& s = S();
-			const auto start = Util::SteadyNowNs();
+			const auto start = Util::ClockNs();
 			std::scoped_lock lock(s.lock);
 			if (!Recording() || !Room(s))
 				return;

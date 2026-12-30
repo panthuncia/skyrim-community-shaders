@@ -28,6 +28,7 @@
         "clib-util",
         "cppwinrt",
         "directx-headers",
+        "directx12-agility",
         "directxtex",
         "eastl",
         "efsw",
@@ -53,6 +54,7 @@
             "name": "tracy",
             "features": ["on-demand", "delayed-init"]
         },
+        "tree-sitter",
         "unordered-dense",
         "xbyak",
         "xxhash",

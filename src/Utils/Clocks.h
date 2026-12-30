@@ -48,4 +48,7 @@ namespace Util
 		::QueryThreadCycleTime(::GetCurrentThread(), &cycles);
 		return static_cast<std::int64_t>(cycles);
 	}
+
+	/** @brief A span of a thread's cycles (ThreadCycles) in milliseconds. */
+	double CyclesToMs(std::int64_t a_cycles) noexcept;
 }

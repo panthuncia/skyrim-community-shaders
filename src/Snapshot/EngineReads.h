@@ -64,8 +64,6 @@ namespace Snapshot::EngineReads
 		CaptureScope& operator=(const CaptureScope&) = delete;
 	};
 
-	bool InCapture() noexcept;
-
 	/** @brief Writes the misplaced reads to the test report. Development builds. */
 	void Report();
 }

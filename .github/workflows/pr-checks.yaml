@@ -30,7 +30,6 @@ on:
             - "tests/**/CMakeLists.txt"
             - "tools/build-dxvk.ps1"
             - "tools/build-streamline.ps1"
-            - "tools/stage-dxvk-dlls.ps1"
             - "tools/validate-shaders.py"
             - "tools/validate_changed_shaders.py"
             - "tools/dxc.py"
@@ -97,7 +96,6 @@ jobs:
                         - 'tests/**/CMakeLists.txt'
                         - 'tools/build-dxvk.ps1'
                         - 'tools/build-streamline.ps1'
-                        - 'tools/stage-dxvk-dlls.ps1'
                       cmake:
                         - 'CMakeLists.txt'
                         - 'CMakePresets.json'

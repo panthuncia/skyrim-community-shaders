@@ -13,6 +13,7 @@
 #include "Snapshot/Retire.h"
 #include "Testing/Testing.h"
 #include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 
 #include <algorithm>
 
@@ -202,7 +203,7 @@ namespace SceneRenderer::LoadedCapture
 				return;
 			auto entry = Capture(*root);
 			const auto bytes = BytesOf(*entry);
-			const auto now = Util::SteadyNowNs();
+			const std::uint64_t now = Util::ClockNs();
 			g_totals.loads.fetch_add(1, std::memory_order_relaxed);
 			std::vector<std::unique_ptr<Entry>> old;
 			if (auto replaced = Waiting().Put(root, std::move(entry), now, bytes))
@@ -312,7 +313,7 @@ namespace SceneRenderer::LoadedCapture
 	void Update()
 	{
 		static std::uint64_t next = 0;
-		const auto now = Util::SteadyNowNs();
+		const std::uint64_t now = Util::ClockNs();
 		if (now < next)
 			return;
 		next = now + 1'000'000'000;

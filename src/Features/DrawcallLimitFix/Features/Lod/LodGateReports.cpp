@@ -5,7 +5,7 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Scene/Model/Publication.h"
-#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 
 #include <map>
 #include <string>
@@ -34,7 +34,7 @@ namespace DCLF::Features::Lod::Gates
 					  !entry.resident                                                 ? "not resident" :
 																						"a phase or its layer"];
 		}
-		GateWait wait{ .open = true, .openMs = GateMs(gate.stampNs, Util::SteadyNowNs()) };
+		GateWait wait{ .open = true, .openMs = GateMs(gate.stampNs, Util::ClockNs()) };
 		for (const auto& [reason, count] : reasons)
 			wait.waitsFor += fmt::format("{}{} {}", wait.waitsFor.empty() ? "" : "; ", reason, count);
 		return wait;
@@ -58,7 +58,7 @@ namespace DCLF::Features::Lod::Gates
 		a_text += fmt::format("[DCLF] LOD gates: {} opened, {} flipped, {} forced; now {} open", stats.opened, stats.flipped, stats.forced, open);
 		if (oldest)
 			a_text += fmt::format(", the oldest for {:.1f} ms: it waits for {} geometries, {} roots or nodes without a record{}",
-				GateMs(oldest->stampNs, Util::SteadyNowNs()), oldest->pending, oldest->unmirrored,
+				GateMs(oldest->stampNs, Util::ClockNs()), oldest->pending, oldest->unmirrored,
 				oldest->incoming.empty() ? ", and has lost every incoming root" : "");
 		a_text += '\n';
 	}

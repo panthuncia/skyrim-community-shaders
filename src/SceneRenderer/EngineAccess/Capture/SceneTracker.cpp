@@ -8,7 +8,7 @@
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
-#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
@@ -90,7 +90,7 @@ namespace SceneRenderer
 
 		void StampWoken(SceneTracker::Event* a_event)
 		{
-			a_event->stampNs = Util::SteadyNowNs();
+			a_event->stampNs = Util::ClockNs();
 		}
 
 		void OnChildAttached(const SWF_EventHeader* a_event, std::uintptr_t*, void*)

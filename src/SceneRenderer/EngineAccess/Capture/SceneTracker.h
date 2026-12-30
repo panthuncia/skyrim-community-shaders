@@ -66,7 +66,7 @@ namespace SceneRenderer
 			// An unheld root leaving its owner's array. The category capture follows it with a diff, so it forces no full capture.
 			bool unheldExit = false;
 			// Push time (steady clock, ns) and frame, for latency reports.
-			std::uint64_t stampNs = 0;
+			std::int64_t stampNs = 0;
 			// A Stacked event's. The pinned roots are held in `pins`, the named roots are keys the pusher holds.
 			std::uint32_t stackedChannel = ~0u;
 			std::uint64_t stackedToken = 0;

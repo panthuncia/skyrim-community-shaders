@@ -15,8 +15,8 @@
 #include <rhi_shader_abi.h>
 
 #if defined(CS_ORG_HAS_D3D12)
-#	include "D3D12AgilityVersion.h"
 #	include <d3d12.h>
+#	include <directx12-agility/version.h>
 #	include <dxgi.h>
 #	include <winrt/base.h>
 #endif
@@ -32,8 +32,8 @@ namespace RenderGraph::Engine
 		constexpr std::uint32_t kResourceDescriptors = 1'000'000;
 		constexpr std::uint32_t kSamplerDescriptors = 2048;
 
-		// The D3D12SDKVersion of the D3D12Core.dll the package ships in SKSE/Plugins/CommunityShaders/D3D12 (cmake/RenderGraph.cmake).
-		constexpr UINT kShippedSdkVersion = CS_D3D12_AGILITY_VERSION;
+		// The D3D12SDKVersion of the D3D12Core.dll the package ships in SKSE/Plugins/CommunityShaders/D3D12 (cmake/ports/directx12-agility).
+		constexpr UINT kShippedSdkVersion = D3D12_AGILITY_SDK_VERSION;
 
 		/** @brief The runtime the D3D12 device is made on, chosen once per process (ResolveD3D12Runtime). */
 		struct RuntimeChoice

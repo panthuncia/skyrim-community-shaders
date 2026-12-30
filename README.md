@@ -93,8 +93,8 @@ Then from the repository root run:
 
 ```pwsh
 # Build the Vulkan runtime dependencies first
-./tools/build-dxvk.ps1 -Required
-./tools/build-streamline.ps1 -Required
+./tools/build-dxvk.ps1
+./tools/build-streamline.ps1
 
 # Generate the build files (uses the ALL preset)
 cmake --preset ALL

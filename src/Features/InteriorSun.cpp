@@ -177,7 +177,7 @@ void InteriorSun::Capture(Snapshot::Builder& a_builder)
 	block.minimumRimCoverage = static_cast<std::uint32_t>(std::clamp(settings.MinimumRimCoverage.Adopted(), 1, 100));
 	a_builder.Set(block);
 	// Under the world map the engine uses the exterior's distance, though the cell stays loaded.
-	globals::features::interiorSun.UpdateInteriorShadowDistance(block.cellHasSun && Util::IsInterior());
+	globals::features::interiorSun.UpdateInteriorShadowDistance(block.cellHasSun && Util::IsGameInterior());
 }
 
 void InteriorSun::BeginRender()
