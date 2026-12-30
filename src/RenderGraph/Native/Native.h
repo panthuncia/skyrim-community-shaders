@@ -25,7 +25,6 @@ namespace rhi
 	class CommandList;
 	class DevicePtr;
 	class Resource;
-	struct TimelinePoint;
 	struct QueueProgress;
 }
 
@@ -226,10 +225,6 @@ namespace RenderGraph::Engine::Native
 	 * whoever asked may keep the address. Null on failure. Any thread.
 	 */
 	winrt::com_ptr<ID3D11Buffer> WrapGeometry(std::shared_ptr<org::RangeItem> a_item, const D3D11_BUFFER_DESC& a_desc, const char* a_name);
-
-	/** @brief Submits a_record now on the graphics queue, between full memory barriers. It runs exactly once on success. */
-	bool EmitCommands(void (*a_record)(void*, rhi::CommandList&), void* a_user, const rhi::TimelinePoint* a_waits, std::uint32_t a_waitCount,
-		const rhi::TimelinePoint* a_signals, std::uint32_t a_signalCount, const char* a_label);
 
 	/** @brief An image with an allocation of its own, for the memory reports. */
 	struct OwnImage

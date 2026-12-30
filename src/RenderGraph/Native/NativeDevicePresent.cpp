@@ -1,4 +1,4 @@
-// Presentation: the swap chain and its handle's methods, kFRAMEBUFFER's slot, and the queued, paced present. Also EmitCommands.
+// Presentation: the swap chain and its handle's methods, kFRAMEBUFFER's slot, and the queued, paced present.
 
 #include "I18n/I18n.h"
 #include "RenderGraph/Fatal.h"
@@ -717,30 +717,5 @@ namespace RenderGraph::Engine::Native
 	{
 		if (g_device && RenderGraphRuntime::Get().QueuesPresent())
 			g_device->PaceQueuedPresent(FreeSlice::On());
-	}
-
-	bool EmitCommands(void (*a_record)(void*, rhi::CommandList&), void* a_user, const rhi::TimelinePoint* a_waits, std::uint32_t a_waitCount,
-		const rhi::TimelinePoint* a_signals, std::uint32_t a_signalCount, const char* a_label)
-	{
-		if (!g_device)
-			return false;
-		const std::string label = a_label ? a_label : "CS native commands";
-		const Immediate::Work work{ .waits = { a_waits, a_waitCount }, .signals = { a_signals, a_signalCount }, .bindHeaps = false };
-		const auto record = [&](rhi::CommandList& a_list, const Immediate::Descriptors&) {
-			auto full = rhi::FullMemoryBarrier();
-			rhi::BarrierBatch barriers{};
-			barriers.globals = { &full, 1u };
-			a_list.Barriers(barriers);
-			if (a_record)
-				a_record(a_user, a_list);
-			a_list.Barriers(barriers);
-		};
-		// The render owner's commands follow its epochs on the submission thread, and use no context slot.
-		if (RenderGraphRuntime::Get().QueuesSubmissions())
-			return ::RenderGraph::ExternalWork::SubmitInOrder(label, {}, [&](rhi::CommandList& a_list) {
-				BeginLabel(a_list, label);
-				record(a_list, {});
-				EndLabel(a_list); }, {}, work.signals, work.waits);
-		return g_device->immediate.Run(label, work, record, {}) != 0;
 	}
 }
