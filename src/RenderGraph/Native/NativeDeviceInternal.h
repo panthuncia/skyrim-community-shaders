@@ -543,16 +543,13 @@ namespace RenderGraph::Engine::Native
 			uint64_t outputReadAt = 0;
 			// Under presentLock. The output refused HDR10 although it may still offer it. Without this, HDR and SDR would take turns.
 			bool hdr10Refused = false;
-			// The render thread queues a present once the one before has finished.
+			// The render thread queues a present once the one before has finished, so at most one is outstanding.
 			std::atomic<uint64_t> queuedPresents = 0, donePresents = 0;
-			// Each queued present's copy value on the present timeline, which the render thread paces on. 0: it copied nothing.
-			static constexpr uint32_t kPacedPresents = 16;
-			std::array<std::atomic<uint64_t>, kPacedPresents> pacedCopies{};
-			// The number plus one of a queued present that is in its own waits, else 0. The render thread frees queued driver memory
-			// only meanwhile (FreeSlice::Window::PresentWait).
-			std::atomic<uint64_t> waitingPresent = 0;
-			// When each queued present left its waits, in steady_clock nanoseconds.
-			std::array<std::atomic<int64_t>, kPacedPresents> leftWaitingNs{};
+			// The outstanding present is in its own waits. The render thread frees queued driver memory only meanwhile
+			// (FreeSlice::Window::PresentWait).
+			std::atomic<bool> presentWaits = false;
+			// When the last present left its waits, in steady_clock nanoseconds.
+			std::atomic<int64_t> leftWaitsNs = 0;
 
 			bool validation = false;
 
@@ -731,7 +728,7 @@ namespace RenderGraph::Engine::Native
 			/** @brief Under presentLock, with a swap chain. */
 			void ReadHdr10Support();
 
-			/** @brief Submission thread. The queued present's own waits are over (waitingPresent). */
+			/** @brief Submission thread. The queued present's own waits are over (presentWaits). */
 			void LeaveWaiting();
 			/** @brief Under presentLock. */
 			void PublishPresentation(uint64_t a_serial, bool a_vsync);
@@ -752,8 +749,8 @@ namespace RenderGraph::Engine::Native
 			 */
 			void PaceQueuedPresent(bool a_freeSlice = false);
 
-			/** @brief Render owner only. Queues the present after the frame's epochs. */
-			HRESULT QueuePresent(UINT a_syncInterval);
+			/** @brief Render owner only. Queues the present after the frame's epochs. a_held: it shows nothing, and only paces the frames. */
+			HRESULT QueuePresent(UINT a_syncInterval, bool a_held = false);
 
 			/** @brief Every ten seconds, under presentLock on the submission thread. No CPU time readout shows a present that blocks. */
 			void LogPresentStats();

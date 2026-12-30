@@ -97,22 +97,8 @@ namespace FrameGen
 
 	void NativePresenter::HoldPresent()
 	{
-		globals::d3d::context->Flush();
-		auto* device = NativeDevice::g_device;
-		if (!device || !device->graphics)
-			return;
-		// So the CPU cannot free per-frame resources, such as the upscaler's views, while the GPU still reads them.
-		static std::deque<rhi::QueueProgress> frames;
-		const auto progress = device->graphics.Progress();
-		if (!progress.timeline || !progress.submitted)
-			return;
-		frames.push_back(progress);
-		while (frames.size() > device->frameLatency) {
-			auto oldest = frames.front();
-			frames.pop_front();
-			ZoneScopedN("CS.Native.HeldPresentPace");
-			(void)oldest.timeline.HostWait(oldest.submitted, 250);
-		}
+		if (auto* device = NativeDevice::g_device)
+			(void)device->QueuePresent(0, true);
 	}
 
 	std::optional<bool> NativePresenter::LayerVsync() const

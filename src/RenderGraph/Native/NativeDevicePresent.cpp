@@ -296,11 +296,10 @@ namespace RenderGraph::Engine::Native
 
 		void NativeState::LeaveWaiting()
 		{
-			const uint64_t waiting = waitingPresent.load(std::memory_order_relaxed);
-			if (!waiting)
+			if (!presentWaits.load(std::memory_order_relaxed))
 				return;
-			leftWaitingNs[(waiting - 1) % kPacedPresents].store(Util::ClockNs(), std::memory_order_relaxed);
-			waitingPresent.store(0, std::memory_order_release);
+			leftWaitsNs.store(Util::ClockNs(), std::memory_order_relaxed);
+			presentWaits.store(false, std::memory_order_release);
 		}
 
 		void NativeState::PublishPresentation(uint64_t a_serial, bool a_vsync)
@@ -418,7 +417,7 @@ namespace RenderGraph::Engine::Native
 				if (a_freeSlice) {
 					FreeSlice::Begin(FreeSlice::Window::PresentWait);
 					FreeSlice::Run([this, queued] {
-						return donePresents.load(std::memory_order_acquire) >= queued || waitingPresent.load(std::memory_order_acquire) != queued;
+						return donePresents.load(std::memory_order_acquire) >= queued || !presentWaits.load(std::memory_order_acquire);
 					},
 						true);
 				}
@@ -431,32 +430,31 @@ namespace RenderGraph::Engine::Native
 						StallProbe::OnQueuedPresentWait(Util::ClockNs() - began);
 				}
 				if (a_freeSlice)
-					FreeSlice::End(leftWaitingNs[(queued - 1) % kPacedPresents].load(std::memory_order_acquire));
+					FreeSlice::End(leftWaitsNs.load(std::memory_order_relaxed));
 			} else if (a_freeSlice) {
 				FreeSlice::NoWait(FreeSlice::Window::PresentWait);
 			}
-			// Without presentLock, which the submission thread holds while it changes the swap chain.
-			const uint32_t latency = (std::min)(frameLatency.load(std::memory_order_relaxed), FrameLimiter::FollowsGpu() ? 1u : kPacedPresents - 2);
-			if (queued > latency) {
-				const uint64_t paced = queued - 1 - latency;
-				const uint64_t copy = pacedCopies[paced % kPacedPresents].load(std::memory_order_acquire);
+			if (!queued)
+				return;
+			// No present is outstanding now, so nothing changes the presenter's values.
+			const uint32_t latency = frameLatency.load(std::memory_order_relaxed);
+			if (const uint64_t paced = presenter->PaceValue(FrameLimiter::FollowsGpu() ? (std::min)(latency, 1u) : latency)) {
 				// The previous present is recorded by now, so these frees overlap none.
 				auto& presentTimeline = presenter->Timeline();
-				const bool slice = a_freeSlice && copy && presentTimeline;
-				if (slice) {
+				if (a_freeSlice) {
 					FreeSlice::Begin(FreeSlice::Window::Pace);
-					FreeSlice::Run([&presentTimeline, copy] { return presentTimeline->GetCompletedValue() >= copy; });
+					FreeSlice::Run([&presentTimeline, paced] { return presentTimeline->GetCompletedValue() >= paced; });
 				}
-				if (copy && presentTimeline && presentTimeline->GetCompletedValue() < copy) {
+				if (presentTimeline->GetCompletedValue() < paced) {
 					ZoneScopedN("CS.Native.FrameLatencyWait");
-					(void)presentTimeline->HostWait(copy);
+					(void)presentTimeline->HostWait(paced);
 				}
-				if (slice)
+				if (a_freeSlice)
 					FreeSlice::End();
 			}
 		}
 
-		HRESULT NativeState::QueuePresent(UINT a_syncInterval)
+		HRESULT NativeState::QueuePresent(UINT a_syncInterval, bool a_held)
 		{
 			PaceQueuedPresent();
 			// Taken also when nothing presents: a later present must not wait for them.
@@ -475,33 +473,45 @@ namespace RenderGraph::Engine::Native
 			if (Lost() || !backBuffer)
 				return S_OK;
 			// The render thread may adopt the next version before this present runs.
-			PresentSource source = CurrentSource();
-			if (!source.graph)
+			PresentSource source = a_held ? PresentSource{} : CurrentSource();
+			if (!source.graph && !a_held)
 				return S_OK;
 			queuedPresents.store(queued + 1, std::memory_order_relaxed);
-			RenderGraphRuntime::Get().QueueOnSubmitThread([this, source = std::move(source), a_syncInterval, queued, waits = std::move(waits), frame = PresentTrace::Take(),
+			if (a_held) {
+				RenderGraphRuntime::Get().QueueOnSubmitThread([this, waits = std::move(waits)] {
+					ZoneScopedN("CS.Native.HeldPresent");
+					for (const auto& wait : waits)
+						wait();
+					{
+						std::lock_guard guard(presentLock);
+						presenter->Hold();
+					}
+					donePresents.fetch_add(1, std::memory_order_release);
+					donePresents.notify_all();
+				});
+				return S_OK;
+			}
+			RenderGraphRuntime::Get().QueueOnSubmitThread([this, source = std::move(source), a_syncInterval, waits = std::move(waits), frame = PresentTrace::Take(),
 															  asked = std::chrono::steady_clock::now(),
 															  markerFrame = Streamline::GetSingleton()->MarkerFrameId()] {
 				ZoneScopedN("CS.Native.QueuedPresent");
-				waitingPresent.store(queued + 1, std::memory_order_release);
+				presentWaits.store(true, std::memory_order_release);
 				const auto start = std::chrono::steady_clock::now();
 				presentLagStats.Add(start - asked);
 				for (const auto& wait : waits)
 					wait();
 				{
 					std::lock_guard guard(presentLock);
-					const uint64_t before = presenter->PresentValue();
 					// Reflex and DLSS-G read the present's frame from PresentStart.
 					Streamline::GetSingleton()->SetPCLMarkerForFrame(Streamline::PclMarker::PresentStart, markerFrame);
 					lastPresent = {};
 					PresentLocked(a_syncInterval, source);
 					Streamline::GetSingleton()->SetPCLMarkerForFrame(Streamline::PclMarker::PresentEnd, markerFrame);
 					presentTaskStats.Add(std::chrono::steady_clock::now() - start);
-					const uint64_t after = presenter->PresentValue();
 					if (lastPresent.presentedNs)
-						PresentTrace::OnPresent(frame, lastPresent.presentedNs, lastPresent.acquireMs, lastPresent.callMs, presenter->Timeline().Get(), after);
+						PresentTrace::OnPresent(frame, lastPresent.presentedNs, lastPresent.acquireMs, lastPresent.callMs, presenter->Timeline().Get(),
+							presenter->PresentValue());
 					LogPresentStats();
-					pacedCopies[queued % kPacedPresents].store(after != before ? after : 0, std::memory_order_release);
 				}
 				LeaveWaiting();
 				donePresents.fetch_add(1, std::memory_order_release);

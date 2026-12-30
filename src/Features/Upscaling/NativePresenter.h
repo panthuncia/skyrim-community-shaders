@@ -63,7 +63,7 @@ namespace FrameGen
 		/** @brief The latest request. Any thread. */
 		uint64_t RequestedSerial() const { return requested.load(std::memory_order_acquire); }
 
-		/** @brief Sends the frame's work on and waits for the GPU as a present would, so per-frame resources outlive their reads. */
+		/** @brief Render owner: ends the frame as a present does, waits included, and leaves the last picture on the screen. */
 		void HoldPresent();
 		/**
 		 * @brief The vsync the adopted swap chain's presentation layer was made for, which its presents keep. Nothing without a layer, or

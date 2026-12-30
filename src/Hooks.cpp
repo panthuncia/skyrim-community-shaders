@@ -456,7 +456,6 @@ struct IDXGISwapChain_Present
 		if (DrawcallLimitFix::PresentsHeld() && !globals::features::upscaling.IsFrameGenerationActive()) {
 			// A load without a loading menu: the previous frame stays on screen until Drawcall Limit Fix draws the new objects.
 			// Not with frame generation, which presents itself.
-			RenderGraphRuntime::Get().DrainSubmissions("the held present", true);
 			FrameGen::NativePresenter::Get().HoldPresent();
 			// Other plugins go on drawing into their own textures.
 			RenderGraph::Engine::Tripwire::ForeignDraws::RunHeldPresent();
