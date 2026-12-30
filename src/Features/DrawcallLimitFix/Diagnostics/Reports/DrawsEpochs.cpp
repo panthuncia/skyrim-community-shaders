@@ -8,32 +8,9 @@
 
 namespace SceneRenderer
 {
-	std::string IndirectDraws::SharedEpochReport()
+	ForwardStats IndirectDraws::TakeForwardStats()
 	{
-		if (!impl)
-			return {};
-		// Report while an epoch shares a main shape, as the forward epoch does.
-		bool due = false;
-		for (std::uint32_t e = 0; e < EpochCount() && !due; ++e) {
-			const auto& traits = EpochTraitsOf(e);
-			due = traits.sharesWith != kNoEpoch && EpochTraitsOf(traits.sharesWith).shape == ShapeKind::Main;
-		}
-		if (!due)
-			return {};
-		std::string text;
-		Extensions::ReportTextAt(Api::ReportPoint::AsyncWorkForward, text);
-		return text;
-	}
-
-	SharedEpochStats IndirectDraws::TakeSharedEpochStats(std::uint32_t a_epoch)
-	{
-		if (!impl || a_epoch >= EpochCount())
-			return {};
-		auto& f = impl->sharedEpochs[a_epoch];
-		const SharedEpochStats taken = f;
-		f = {};
-		f.submittedFrame = taken.submittedFrame;
-		return taken;
+		return std::exchange(impl->forward, { .submittedFrame = impl->forward.submittedFrame });
 	}
 
 	std::string IndirectDraws::VisibilityReport()

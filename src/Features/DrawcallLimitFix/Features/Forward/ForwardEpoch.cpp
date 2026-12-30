@@ -4,10 +4,8 @@
 #include "Globals.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Main/Resources.h"
-#include "SceneRenderer/Render/Revision/Epochs.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "Snapshot/EngineReads.h"
@@ -29,15 +27,8 @@ namespace DCLF::Features::Forward
 		};
 		RefractionStats refraction;
 
-		// Only after InstallFeatures has resolved the schedule.
-		std::uint32_t ForwardEpoch()
-		{
-			static const std::uint32_t epoch = Draws::EpochById("forward");
-			return epoch;
-		}
-
 		// Whether this recording draws the refraction normals.
-		bool PrepareRefraction(const Draws::Resources* a_resources, const Draws::PassFrame* a_shape)
+		bool PrepareRefraction(const Draws::Resources* a_resources, const Draws::PassFrame& a_shape)
 		{
 			auto& pipelines = DrawPipelines::Get();
 			pipelines.RequestRefraction();
@@ -51,9 +42,9 @@ namespace DCLF::Features::Forward
 				pipelines.SetRefractionInputs(*CS_ENGINE_READ(Shaders, RecordTime, globals::game::utilityShader), a_resources->refractionFormat, writeMask);
 			}
 			bool drawn = false;
-			if (a_shape && a_shape->refractionCapacity) {
-				drawn = a_resources && a_resources->refractionNormals && a_resources->pool && a_shape->indirect.refraction.valid() &&
-				        a_shape->indirect.refractionFormat == a_resources->refractionFormat;
+			if (a_shape.refractionCapacity) {
+				drawn = a_resources && a_resources->refractionNormals && a_resources->pool && a_shape.indirect.refraction.valid() &&
+				        a_shape.indirect.refractionFormat == a_resources->refractionFormat;
 				if (!drawn)
 					++refraction.notReady;
 			}
@@ -62,11 +53,11 @@ namespace DCLF::Features::Forward
 
 		void ReportLines(std::string& a_text)
 		{
-			const auto f = IndirectDraws::Get().TakeSharedEpochStats(ForwardEpoch());
+			const auto f = IndirectDraws::Get().TakeForwardStats();
 			a_text += fmt::format(
 				"[DCLF] forward epoch: reached {} frames, {} epochs; not submitted: {} without this frame's colour epoch, "
 				"{} without a forward recording{}, {} with nothing to draw (no forward or refraction slot), {} failed{}\n",
-				f.reached, f.epochs, f.noSharedPayload, f.noRecording,
+				f.reached, f.epochs, f.noColour, f.noRecording,
 				f.noRecording ? " <- NO FORWARD RECORDING" : "", f.empty, f.failed,
 				f.failed ? " <- EPOCH FAILED" : "");
 			a_text += fmt::format(
@@ -81,13 +72,7 @@ namespace DCLF::Features::Forward
 	bool SubmitForwardEpoch()
 	{
 		DCLF_ZONE("CS.DCLF.ExecuteForward");
-		const std::uint32_t epoch = ForwardEpoch();
-		if (epoch == Draws::kNoEpoch)
-			return false;
-		const auto result = IndirectDraws::Get().SubmitSharedEpoch(epoch, { .prepare = &PrepareRefraction,
-																			  .empty = [](const Draws::PassFrame& a_shape) { return !a_shape.forwardCapacity && !a_shape.refractionCapacity; },
-																			  .forwardSite = true });
-		if (!result.submitted || !result.optional)
+		if (!IndirectDraws::Get().SubmitForward(&PrepareRefraction))
 			return false;
 		++refraction.drawn;
 		return true;

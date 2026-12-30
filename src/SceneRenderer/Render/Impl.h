@@ -172,8 +172,10 @@ namespace SceneRenderer
 		/** @brief Commits a hosted view epoch. Returns NoRevision outside its host's commit or when uncovered. */
 		IndirectDraws::ViewSubmit CommitHostedView(ViewKind a_view, std::uint32_t a_epoch, const IndirectDraws::ViewListed& a_listed, std::span<const ViewFace> a_faces,
 			std::uint32_t* a_drawn, std::array<std::uint64_t, 2>* a_nullTextures);
+		/** @brief Render thread. This frame's colour commit, or null when the frame has none. */
+		const MainPayload* CommittedColour() const;
 		/** @brief What an epoch drawing a_payloads must keep alive until it retires. False without a cleanup lane. */
-		ExecutionOwners EpochOwners(std::span<const MainPayload* const> a_payloads);
+		ExecutionOwners EpochOwners(std::span<const MainPayload* const> a_payloads, bool a_mainTextures = true);
 		/** @brief Render thread. Makes the tables of the scene on the first call. */
 		void EnsureSceneBuffers(rhi::Device a_device);
 		std::shared_ptr<SceneBuffers> ShadowSceneBuffers(rhi::Device a_device) override

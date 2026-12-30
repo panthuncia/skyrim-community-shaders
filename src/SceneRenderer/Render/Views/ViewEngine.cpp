@@ -278,19 +278,6 @@ namespace SceneRenderer
 				a_state.frameTextures[t] = HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], view, t, a_owners);
 			}
 		}
-
-		/** @brief For a view with its own frame constants. */
-		ExecutionOwners OwnFrameOwners(std::span<const MainPayload* const> a_payloads, const std::shared_ptr<const void>& a_snapshot)
-		{
-			auto owners = ExecutionOwners::Make();
-			if (!owners)
-				return owners;
-			for (const auto* payload : a_payloads)
-				if (payload)
-					owners.AddPayload(*payload);
-			owners.Add(a_snapshot);
-			return owners;
-		}
 	}
 
 	IndirectDraws::ViewSubmit IndirectDraws::Impl::CommitHostedView(ViewKind a_view, std::uint32_t a_epoch, const IndirectDraws::ViewListed& a_listed,
@@ -471,7 +458,7 @@ namespace SceneRenderer
 		auto& state = impl->View(a_view);
 		const bool ownFrame = !a_faces.empty() && state.resources && state.resources->frameConstants;
 		const std::span<const MainPayload* const> payloads(a_listed.owners.data(), a_listed.ownerCount);
-		auto owners = ownFrame ? OwnFrameOwners(payloads, impl->adoptedSnapshot) : impl->EpochOwners(payloads);
+		auto owners = impl->EpochOwners(payloads, !ownFrame);
 		if (!owners)
 			return ViewSubmit::NoOwners;
 		if (ownFrame)

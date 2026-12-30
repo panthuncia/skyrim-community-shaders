@@ -1,4 +1,4 @@
-// The main epochs on the render thread: the Z-prepass and colour pass, and the epochs that share a main shape, such as Forward.
+// The main epochs on the render thread: the Z-prepass and colour pass, and the forward epoch, which draws the colour pass's shape.
 
 #include "Diagnostics/History/History.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
@@ -51,89 +51,75 @@ namespace SceneRenderer
 		RunEpoch(false);
 	}
 
-	SharedEpochResult IndirectDraws::SubmitSharedEpoch(std::uint32_t a_epoch, const SharedEpochSubmit& a_submit)
+	const MainPayload* IndirectDraws::Impl::CommittedColour() const
 	{
-		if (a_epoch >= EpochCount())
-			return {};
-		const auto& traits = EpochTraitsOf(a_epoch);
-		auto& f = impl->sharedEpochs[a_epoch];
+		const auto& frame = Scene::FrameView::Get();
+		return committedFrame[kAsyncColour] == frame.SceneStep() && !frame.NotDrawingYet() ? committedPayload[kAsyncColour] : nullptr;
+	}
+
+	bool IndirectDraws::SubmitForward(bool (*a_refraction)(const Draws::Resources* a_resources, const Draws::PassFrame& a_shape))
+	{
+		static const std::uint32_t epoch = EpochById("forward");
+		auto& f = impl->forward;
 		const std::uint32_t frame = Scene::FrameView::Get().SceneStep();
 		// Once a frame: before the water when under it, otherwise after it.
 		if (f.submittedFrame == frame)
-			return {};
+			return false;
 		++f.reached;
-		// Without this frame's commit of the shared epoch there are no claims.
-		const std::uint32_t source = traits.sharesWith;
-		const bool mainSource = source != kNoEpoch && EpochTraitsOf(source).shape == ShapeKind::Main;
-		const std::size_t jobIndex = mainSource && EpochTraitsOf(source).index == kColourShape ? kAsyncColour : kAsyncZPrepass;
-		const MainPayload* shared = mainSource ? impl->committedPayload[jobIndex] : nullptr;
-		if (!shared || impl->committedFrame[jobIndex] != frame || Scene::FrameView::Get().NotDrawingYet()) {
-			++f.noSharedPayload;
-			return {};
+		// Without this frame's colour commit there are no claims.
+		const MainPayload* colour = impl->CommittedColour();
+		if (!colour) {
+			++f.noColour;
+			return false;
 		}
-		const auto revision = impl->RevisionOf(a_epoch);
-		if (!revision) {
-			++f.noRecording;
-			return {};
-		}
+		const auto revision = impl->RevisionOf(epoch);
 		const auto& shape = revision.shape.main;
-		if (a_submit.empty && shape && a_submit.empty(*shape)) {
-			++f.empty;
-			return {};
+		if (!revision || !shape) {
+			++f.noRecording;
+			return false;
 		}
-		// Its draws read what the shared commit bound.
-		const std::array<const MainPayload*, 1> payloads{ shared };
-		auto owners = [&] {
-			DCLF_ZONE("CS.DCLF.Shared.Owners");
-			return impl->EpochOwners(payloads);
-		}();
+		// Nothing to draw, so the submission's boundary is saved too.
+		if (!shape->forwardCapacity && !shape->refractionCapacity) {
+			++f.empty;
+			return false;
+		}
+		// Its draws read what the colour commit bound.
+		const std::array<const MainPayload*, 1> payloads{ colour };
+		auto owners = impl->EpochOwners(payloads);
 		if (!owners) {
 			++f.failed;
-			return {};
+			return false;
 		}
-		SharedEpochResult result{};
-		if (a_submit.prepare) {
-			DCLF_ZONE("CS.DCLF.Shared.Prepare");
-			result.optional = a_submit.prepare(impl->resources.get(), shape.get());
-		}
-		bool drawn = true;
+		const bool refraction = a_refraction(impl->resources.get(), *shape);
 		// The CPU draws the GPU-driven graph's forward family. Its run is handed to the epoch's late pass ahead of its execution.
-		const bool cpuForwardHandOff = a_submit.forwardSite && !Draws::CpuFrame();
-		if (cpuForwardHandOff && ![&] {
-				DCLF_ZONE("CS.DCLF.Shared.ForwardReached");
-				return Direct::ForwardReached(result.optional);
-			}()) {
-			++f.noSharedPayload;
-			return {};
-		}
-		const bool ok = Direct::ExecuteEpoch(traits.segment, [&] {
-			if (Draws::CpuFrame() && a_submit.forwardSite)
-				drawn = Direct::ForwardReached(result.optional);
+		const bool handOff = !Draws::CpuFrame();
+		bool reached = !handOff || Direct::ForwardReached(refraction);
+		const bool ok = reached && Direct::ExecuteEpoch(EpochTraitsOf(epoch).segment, [&] {
+			if (!handOff)
+				reached = Direct::ForwardReached(refraction);
 			if (revision.recordings && !revision.recordings->recordings.empty())
-				impl->SubmitRevisionRecording(a_epoch, *revision.recordings, 0);
+				impl->SubmitRevisionRecording(epoch, *revision.recordings, 0);
 			owners.Seal(impl->scene.get()); }, owners.Handle());
-		if (!drawn) {
-			++f.noSharedPayload;
-			return {};
+		if (!reached) {
+			++f.noColour;
+			return false;
 		}
 		if (!ok) {
-			if (cpuForwardHandOff)
+			if (handOff)
 				Direct::ForwardHandOffCancel();
 			++f.failed;
-			return {};
+			return false;
 		}
 		f.submittedFrame = frame;
 		++f.epochs;
-		result.submitted = true;
-		return result;
+		return refraction;
 	}
 
 	ColourCommit IndirectDraws::TakeColourCommit(std::uint32_t a_range)
 	{
 		ColourCommit out;
-		const std::uint32_t frame = Scene::FrameView::Get().SceneStep();
-		const MainPayload* shared = impl->committedPayload[kAsyncColour];
-		if (!shared || impl->committedFrame[kAsyncColour] != frame || Scene::FrameView::Get().NotDrawingYet() || Draws::CpuFrame())
+		const MainPayload* colour = impl->CommittedColour();
+		if (!colour || Draws::CpuFrame())
 			return out;
 		// The one the colour epoch was submitted from, since a frame adopts only at its start.
 		const auto revision = impl->RevisionOf(EpochOfShape(ShapeKind::Main, static_cast<std::uint32_t>(kColourShape)));
@@ -149,7 +135,7 @@ namespace SceneRenderer
 			out.missing = ColourCommit::Missing::Empty;
 			return out;
 		}
-		const std::array<const MainPayload*, 1> payloads{ shared };
+		const std::array<const MainPayload*, 1> payloads{ colour };
 		auto owners = impl->EpochOwners(payloads);
 		if (!owners) {
 			out.missing = ColourCommit::Missing::NoOwners;

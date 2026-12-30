@@ -25,7 +25,7 @@ namespace SceneRenderer
 		// From the oldest event a publication carried to its adoption, in ms and frames.
 		std::vector<double> eventAdoptionMs;
 		std::vector<std::uint32_t> eventAdoptionFrames;
-		std::array<SharedEpochStats, kMaxEpochs> sharedEpochs{};
+		ForwardStats forward;
 		// Per main epoch, covered frames with no payload for the main resources.
 		std::array<std::uint64_t, 2> unbuilt{};
 	};
