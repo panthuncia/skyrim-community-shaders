@@ -2,7 +2,7 @@
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
-#include "SceneRenderer/Extensions/LatePoses.h"
+#include "SceneRenderer/Api/LatePoses.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/Retire.h"
@@ -199,12 +199,11 @@ namespace SceneRenderer::LatePoses
 			// A load rebuilds the actors' 3D, so a walk can read a freed child and crash, and the player sees none of those frames.
 			if (Scene::FrameView::LoadShownNow())
 				return search;
-			for (const auto& pose : Extensions::LatePoses())
-				if (const void* root = pose.root ? pose.root() : nullptr) {
-					CS_ENGINE_READ_MARK(Scene, CapturePoint);
-					search.rooted = true;
-					SearchRoot(const_cast<RE::NiAVObject*>(static_cast<const RE::NiAVObject*>(root)), search);
-				}
+			if (const void* root = Api::LatePoseRoot()) {
+				CS_ENGINE_READ_MARK(Scene, CapturePoint);
+				search.rooted = true;
+				SearchRoot(const_cast<RE::NiAVObject*>(static_cast<const RE::NiAVObject*>(root)), search);
+			}
 			return search;
 		}
 

@@ -15,7 +15,6 @@ namespace DCLF::Features::Shadows::Sun
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterShadowSource({ .source = Api::ShadowSource::Sun, .camera = &SunCamera });
-			a_context.RegisterSunVolume({ .name = "sun views", .cascades = &SampleSunCascades, .entryPlanes = &SampleSunEntryPlanes });
 			a_context.RegisterFrameData({ .name = "directional shadow light", .textureRegister = kShadowLightRegister, .stride = sizeof(Deferred::DirectionalShadowLightData), .elements = 1, .contents = &ShadowLight });
 		}
 	}

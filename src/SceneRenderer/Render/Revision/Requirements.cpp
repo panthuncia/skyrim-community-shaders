@@ -130,7 +130,7 @@ namespace SceneRenderer
 			buffers.Require(a_build, s.framePools[i], std::max<std::uint64_t>(pools[i].require(requirements), 1));
 		}
 		if (s.visibilityRootReported)
-			buffers.Require(a_build, s.visibilityRootReported, Extensions::TableFamilyRows(a_tables.families, Extensions::RootStatesFamily()));
+			buffers.Require(a_build, s.visibilityRootReported, Extensions::TableFamilyRows(a_tables.families, Api::RootStatesFamily()));
 		// The most a frame wanted, since dropped roots append again.
 		if (s.visibilityEvents && s.visibilityReadback)
 			buffers.Require(a_build, s.visibilityEvents, s.visibilityReadback->list->Wanted());

@@ -12,11 +12,6 @@
 namespace SceneRenderer
 {
 	struct SceneTables;
-	struct FrameGlobals;
-	namespace SceneCapture
-	{
-		struct NodeRecord;
-	}
 	namespace Extensions
 	{
 		class TableFamilies;
@@ -26,7 +21,8 @@ namespace SceneRenderer
 namespace SceneRenderer::Api
 {
 	// The listed roots of one tables, valid while those tables are held. The producer fills rows, nodes and index, and Core the rest.
-	// Empty without a producer or before its family's first write.
+	// Empty before
+	// its family's first write.
 	class RootListView
 	{
 	public:
@@ -49,36 +45,15 @@ namespace SceneRenderer::Api
 		const void* NodeOf(std::uint32_t a_root) const { return a_root < nodes.size() ? nodes[a_root] : nullptr; }
 	};
 
-	// What the root test gets: the fade node's mirror record, never engine memory. Node is null for globalsKey.
-	class RootTestInput
-	{
-	public:
-		const SceneCapture::NodeRecord* node = nullptr;
-		const FrameGlobals& globals;
-	};
 }
 
 namespace SceneRenderer::Extensions
 {
-
-	// Null without a producer.
-	const Api::RootStatesContribution* RootStates();
-
 	// Main thread, from the producer's early hooks, before InstallFeatures. The entry ownership requires them.
 	void NoteRootStatesInstalled();
 	bool RootStatesInstalled();
 
-	// Any thread holding a_tables, never per object. Empty without a producer.
+	// Any thread holding a_tables, never per object.
 	Api::RootListView RootListOf(const SceneTables& a_tables);
 	Api::RootListView RootListOf(const TableFamilies& a_families);
-
-	// Per join, under the accumulate shard. Zero without a producer.
-	void RootStatesTest(const SceneCapture::NodeRecord& a_node, const FrameGlobals& a_globals, Api::RootTestOutput& a_out);
-	// Per membership pass. Mixes the producer's globals into the FNV-1a witness.
-	void RootStatesGlobalsKey(const FrameGlobals& a_globals, std::uint32_t& a_witness);
-	Api::TableFamilyId RootStatesFamily();
-	// Render thread, once per frame.
-	void RootStatesKick();
-	// Render thread, at the depth commit. Without a producer, a zero eye and a {0, +infinity} height.
-	void RootStatesLatchGlobals(float (&a_eye)[4], float (&a_treeHeight)[2]);
 }

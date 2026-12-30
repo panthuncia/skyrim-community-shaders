@@ -296,14 +296,11 @@ namespace SceneRenderer::Draws
 			a_state.shadowMask = FrameAnchors::ShareImage(REX::W32::AsReal(mask.texture), info.image, maskDesc, "DCLF shadow mask");
 		}
 
-		/** @brief The main HZB. Without its producer, culling stays frustum-only with no phase 2 passes. */
-		void SetUpHzb(Resources& a_state, rhi::Device a_device)
+		/** @brief The main HZB. */
+		void SetUpHzb(Resources& a_state)
 		{
-			a_state.hzbState = Extensions::SetUpDepthPyramid(a_device, a_state.width, a_state.height);
-			const auto* producer = Extensions::DepthPyramidOf();
-			if (!producer)
-				return;
-			a_state.hzbPyramid = MakeDepthPyramid(producer->resource, org::services::PlanHzbLayout(a_state.width, a_state.height));
+			a_state.hzbState = Api::SetUpDepthPyramid();
+			a_state.hzbPyramid = MakeDepthPyramid(Extensions::kDepthPyramid, org::services::PlanHzbLayout(a_state.width, a_state.height));
 			if (!a_state.hzbPyramid)
 				return;
 			const auto& layout = a_state.hzbPyramid->layout;
@@ -450,10 +447,10 @@ namespace SceneRenderer
 				auto next = std::make_shared<Resources>();
 				next->width = job->width;
 				next->height = job->height;
-				SetUpHzb(*next, device);
+				SetUpHzb(*next);
 				next->dispatchSignature = CreateDispatchSignature(device, buildDraws->layout->GetHandle());
 				next->portalQuerySignature = CreateDispatchSignature(device, preparePortalQueries->layout->GetHandle());
-				job->failed = !next->dispatchSignature || !next->portalQuerySignature || (Extensions::DepthPyramidOf() && !next->hzbPyramid);
+				job->failed = !next->dispatchSignature || !next->portalQuerySignature || !next->hzbPyramid;
 				job->made = std::move(next);
 				job->done.store(true, std::memory_order_release);
 			};
@@ -568,9 +565,8 @@ namespace SceneRenderer
 		if (!a_state.nativeDepth)
 			return NotReady(11, "the main-pass depth could not be imported");
 		// Terrain Blending's terrain depth, declared so its clear and the blend are ordered with these draws.
-		if (const auto& nearTwin = Extensions::NearTwin(); nearTwin.graph)
-			if (auto owned = nearTwin.graph())
-				a_state.terrainDepth = std::move(owned);
+		if (auto owned = Api::NearTwinDepth())
+			a_state.terrainDepth = std::move(owned);
 		return true;
 	}
 

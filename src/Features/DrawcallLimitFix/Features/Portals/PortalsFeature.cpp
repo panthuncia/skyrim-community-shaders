@@ -203,30 +203,8 @@ namespace DCLF::Features::Portals
 			RoomVisibility::Preflight();
 		}
 
-		void Judge(Api::RootProgramsJudge& a_roots)
-		{
-			auto& portals = PortalViews::Get();
-			const std::size_t count = a_roots.Count();
-			thread_local std::vector<const void*> nodes;
-			thread_local std::vector<std::uint32_t> programs;
-			nodes.resize(count);
-			programs.resize(count);
-			for (std::size_t i = 0; i < count; ++i)
-				nodes[i] = a_roots.Root(i);
-			portals.ProgramsOf(nodes, programs);
-			for (std::size_t i = 0; i < count; ++i)
-				a_roots.Put(i, programs[i]);
-			portals.DumpJudgedRoots(a_roots);
-		}
-
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterMainCullInput({ .name = "portals",
-				.noProgram = kPortalNoProgram,
-				.programsVersion = [] { return PortalViews::Get().ProgramsVersion(); },
-				.judge = &Judge,
-				.test = &PortalViews::Visible,
-				.programWords = [] { return PortalViews::Get().FramePrograms(); } });
 			RegisterTicketPart(TicketPart::Portals, []() -> std::shared_ptr<const void> { return PortalViews::Get().MainContext(); });
 			RegisterPrograms(a_context);
 			a_context.RegisterOwnedRootsObserver({ .updateEntry = &RoomVisibility::SetLive });

@@ -119,9 +119,13 @@ namespace DCLF::Features::Shadows::Sun
 		const auto& board = ReadBoard(frame);
 		a_camera.camera = board.CascadeOf(a_camera.descriptor, frame);
 	}
+}
 
-	void SampleSunCascades(Api::SunCascadeSink& a_sink)
+namespace SceneRenderer::Api
+{
+	void SampleSunCascades(SunCascadeSink& a_sink)
 	{
+		using namespace DCLF::Features::Shadows::Sun;
 		// None when no sun camera was fitted, as in an interior, where no pass has the sun's bits either.
 		std::uint32_t frame = Scene::FrameView::Get().SceneStep();
 		const auto& views = ReadBoard(frame);
@@ -132,8 +136,9 @@ namespace DCLF::Features::Shadows::Sun
 				a_sink.Put(*cascade);
 	}
 
-	bool SampleSunEntryPlanes(Api::SunEntryPlanesSink& a_sink, std::uint32_t a_frame)
+	bool SampleSunEntryPlanes(SunEntryPlanesSink& a_sink, std::uint32_t a_frame)
 	{
+		using namespace DCLF::Features::Shadows::Sun;
 		// The build ahead is posted before this frame's fit, so it takes the frame before's.
 		const auto& views = ReadBoard(a_frame);
 		if (!views.valid || (views.sceneFrame != a_frame && views.sceneFrame + 1 != a_frame) || views.fullFrusta.empty())

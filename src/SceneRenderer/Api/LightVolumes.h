@@ -1,10 +1,9 @@
 #pragma once
 
 // The frame's local shadow lights: cull volumes that BuildDraws tests each object against for its main-pass shadow mask, and the point
-// light table that Lighting reads without Light Limit Fix. One contribution only.
+// light table that Lighting reads without Light Limit Fix. Features/LocalLights defines the functions.
 
 #include <cstdint>
-#include <string_view>
 #include <vector>
 
 namespace SceneRenderer::Draws
@@ -27,20 +26,12 @@ namespace SceneRenderer::Api
 		bool affectsLand = false;
 	};
 
-	/**
-	 * @brief The light volumes contribution.
-	 *
-	 * - landscapeFlags: objects with these property flags take only affectsLand volumes.
-	 * - sample: render thread, once per colour commit. Appends one volume per shadowmap descriptor, in the order their mask bits combine.
-	 * - pointLightsActive: constant for the session.
-	 * - pointLights: shadow lights first, in mask bit order, then plain lights. Returns how many were written.
-	 */
-	struct LightVolumesContribution
-	{
-		std::string_view name;
-		std::uint64_t landscapeFlags = 0;
-		void (*sample)(std::vector<Draws::GpuShadowVolume>& a_out) = nullptr;
-		bool (*pointLightsActive)() = nullptr;
-		std::uint32_t (*pointLights)(PointLight* a_out, std::uint32_t a_capacity) = nullptr;
-	};
+	/** @brief Objects with these property flags take only affectsLand volumes. */
+	std::uint64_t LandscapeLightFlags();
+	/** @brief Render thread, once per colour commit. Appends one volume per shadowmap descriptor, in the order their mask bits combine. */
+	void SampleLightVolumes(std::vector<Draws::GpuShadowVolume>& a_out);
+	/** @brief Whether Lighting draws read the point light table. Constant for the session. */
+	bool PointLightsActive();
+	/** @brief Shadow lights first, in mask bit order, then plain lights. Returns how many were written, at most a_capacity. */
+	std::uint32_t SamplePointLights(PointLight* a_out, std::uint32_t a_capacity);
 }

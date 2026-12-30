@@ -1,7 +1,7 @@
 // The main epochs' commit on the render thread.
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/Commits.h"
-#include "SceneRenderer/Extensions/LightVolumes.h"
+#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Registry.h"
@@ -358,10 +358,9 @@ namespace SceneRenderer
 			LatchMapHide(a_latch);
 			if (depthOnly) {
 				// Captured at frame start (Features/Fades).
-				Extensions::RootStatesLatchGlobals(a_latch.fadeEye, a_latch.treeHeight);
+				Api::LatchRootGlobals(a_latch.fadeEye, a_latch.treeHeight);
 				// For terrain twin buckets. Zero without a test.
-				if (const auto nearTest = Extensions::NearTwin().nearTest)
-					nearTest(a_latch.terrainNear);
+				(void)Api::NearTwinTest(a_latch.terrainNear);
 				DCLF::Diagnostics::Notify(DCLF::Diagnostics::CullLatchWritten{ a_latch, true });
 			}
 			// Both segments read LOD skin levels from them.
@@ -376,7 +375,7 @@ namespace SceneRenderer
 			// Needed every frame, whether or not the entry exclusion ran.
 			sunCascades.clear();
 			Api::SunCascadeSink cascadeSink(sunCascades);
-			Extensions::SampleSunCascades(cascadeSink);
+			Api::SampleSunCascades(cascadeSink);
 			// Without cascades sun-lit passes draw unshadowed, which is only right in interiors.
 			const auto& snapshot = Snapshot::Current();
 			sunTestEmpty += sunCascades.empty() && !(snapshot && snapshot->interior) ? 1 : 0;
@@ -386,7 +385,7 @@ namespace SceneRenderer
 				sunTestEmpty = 0;
 			}
 			shadowVolumes.clear();
-			Extensions::SampleLightVolumes(shadowVolumes);
+			Api::SampleLightVolumes(shadowVolumes);
 		}
 		if (sunCascades.size() > a_shape.latchLayout.cascades || shadowVolumes.size() > a_shape.latchLayout.shadowVolumes) {
 			++revisions.latchClamped[a_revisionEpoch];

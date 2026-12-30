@@ -60,7 +60,7 @@ namespace SceneRenderer::Draws
 	/** @brief The root states' family, or null. Its objectRow gives each object's root slot. */
 	inline const Extensions::TableFamilyColumns* RootFamilyOf(const SceneTables& a_tables)
 	{
-		return a_tables.families.Find(Extensions::RootStatesFamily());
+		return a_tables.families.Find(Api::RootStatesFamily());
 	}
 
 	/** @brief 0 when unbound. */

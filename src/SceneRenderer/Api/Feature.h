@@ -9,25 +9,20 @@
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Api/CullInputs.h"
 #include "SceneRenderer/Api/DeferredRanges.h"
-#include "SceneRenderer/Api/DepthPyramid.h"
 #include "SceneRenderer/Api/DrawFamilies.h"
 #include "SceneRenderer/Api/EngineEvents.h"
 #include "SceneRenderer/Api/Epochs.h"
 #include "SceneRenderer/Api/FrameBindings.h"
 #include "SceneRenderer/Api/FrameValues.h"
-#include "SceneRenderer/Api/LatePoses.h"
-#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/Api/MainRanges.h"
 #include "SceneRenderer/Api/Materials.h"
 #include "SceneRenderer/Api/ObjectContributors.h"
 #include "SceneRenderer/Api/Passes.h"
 #include "SceneRenderer/Api/Payload.h"
 #include "SceneRenderer/Api/Reports.h"
-#include "SceneRenderer/Api/RootStates.h"
 #include "SceneRenderer/Api/SceneResources.h"
 #include "SceneRenderer/Api/ShadingFields.h"
 #include "SceneRenderer/Api/ShadowViews.h"
-#include "SceneRenderer/Api/SunVolume.h"
 #include "SceneRenderer/Api/TableFamilies.h"
 #include "SceneRenderer/Api/VertexStreams.h"
 #include "SceneRenderer/Api/Views.h"
@@ -82,7 +77,6 @@ namespace SceneRenderer::Api
 		virtual void RegisterMainRange(const MainRangeContribution& a_range) = 0;
 		/** @brief Also registers the group's main range. The slot must be an appended one. */
 		virtual void RegisterHeldGroup(const HeldGroupContribution& a_group) = 0;
-		virtual void RegisterNearTwin(const NearTwinContribution& a_twin) = 0;
 		virtual void RegisterDeferredRange(const DeferredRangeContribution& a_range) = 0;
 		/** @brief The stream's scene resources must be registered first. */
 		virtual void RegisterVertexStream(const VertexStreamContribution& a_stream) = 0;
@@ -95,16 +89,9 @@ namespace SceneRenderer::Api
 		/** @brief Frame textures, graph buffers and frame data take free registers from t16 to t127. */
 		virtual void RegisterFrameTexture(const FrameTexture& a_texture) = 0;
 		virtual void RegisterFrameData(const FrameData& a_data) = 0;
-		virtual void RegisterLightVolumes(const LightVolumesContribution& a_volumes) = 0;
-		virtual void RegisterSunVolume(const SunVolumeContribution& a_volume) = 0;
 		virtual void RegisterAncestorValue(const AncestorValueContribution& a_value) = 0;
-		virtual void RegisterLatePose(const LatePoseContribution& a_pose) = 0;
 		virtual void RegisterShadingField(const ShadingFieldContribution& a_field) = 0;
-		virtual void RegisterMainCullInput(const MainCullInputContribution& a_input) = 0;
 		virtual void RegisterCullBinding(const CullBinding& a_binding) = 0;
-		virtual void RegisterDepthPyramid(const DepthPyramidContribution& a_pyramid) = 0;
-		/** @brief The states' table family must be registered first. */
-		virtual void RegisterRootStates(const RootStatesContribution& a_states) = 0;
 		virtual void RegisterMaterialContributor(const MaterialContributor& a_contributor) = 0;
 		virtual ReferenceFactId RegisterReferenceFact(const ReferenceFact& a_fact) = 0;
 		/** @brief Declares an integer extra data whose value the geometry record keeps, read with LightingJoinView::Extra. */

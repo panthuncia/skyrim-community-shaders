@@ -1,6 +1,6 @@
 // The view epochs on the render thread. Their passes are in ViewEpochRecord.cpp, and their captures belong to the view features.
 
-#include "SceneRenderer/Extensions/LightVolumes.h"
+#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/Gpu/NamedRefs.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
@@ -226,7 +226,7 @@ namespace SceneRenderer
 		const auto& label = TraitsOf(a_shape.kind).labels.latches;
 		// The frame's shadow maps are drawn before the main depth, so these are the volumes the colour commit samples later.
 		viewShadowVolumes.clear();
-		Extensions::SampleLightVolumes(viewShadowVolumes);
+		Api::SampleLightVolumes(viewShadowVolumes);
 		if (viewShadowVolumes.size() > layout.shadowVolumes) {
 			if (hostedCommit.host != kNoEpoch)
 				++revisions.latchClamped[hostedCommit.host];

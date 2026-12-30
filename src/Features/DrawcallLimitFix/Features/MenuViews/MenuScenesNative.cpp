@@ -18,7 +18,7 @@
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/SkinMesh.h"
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
-#include "SceneRenderer/Extensions/LightVolumes.h"
+#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/PaletteRows.h"
@@ -810,7 +810,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		void EffectObjectLightRows(const Inputs& a_in, const RE::NiBound& a_bound, bool a_linear, ConstantBlock& a_block, const StageLayout& a_layout)
 		{
 			std::array<Api::PointLight, Draws::kPointLightTableLights> lights;
-			const auto count = Extensions::SamplePointLights(lights.data(), static_cast<std::uint32_t>(lights.size()));
+			const auto count = Api::SamplePointLights(lights.data(), static_cast<std::uint32_t>(lights.size()));
 			struct Reach
 			{
 				float depth;  // how far the light's sphere goes into the bound

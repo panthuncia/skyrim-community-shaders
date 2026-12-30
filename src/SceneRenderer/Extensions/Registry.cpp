@@ -5,12 +5,9 @@
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
-#include "SceneRenderer/Extensions/DepthPyramid.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
-#include "SceneRenderer/Extensions/LatePoses.h"
-#include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/MaterialWrites.h"
@@ -20,10 +17,8 @@
 #include "SceneRenderer/Extensions/PaletteRows.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/Refuse.h"
-#include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
-#include "SceneRenderer/Extensions/SunVolume.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
 #include "SceneRenderer/Extensions/VertexStreams.h"
 #include "SceneRenderer/Extensions/ViewCommon.h"
@@ -89,19 +84,12 @@ namespace SceneRenderer::Extensions
 			// Including the held groups' ranges.
 			std::array<Api::MainRangeContribution, kMainRangeSlots> mainRanges{};
 			std::vector<HeldGroupEntry> heldGroups;
-			Api::NearTwinContribution nearTwin{};
 			std::array<Api::DeferredRangeContribution, kDeferredRanges> deferredRanges{};
 			ClassifyInputSamplers classifyInputs{};
 			std::vector<Api::FrameData> frameData;
-			Api::LightVolumesContribution lightVolumes{};
-			Api::SunVolumeContribution sunVolume{};
 			Api::AncestorValueContribution ancestorValue{};
-			std::vector<Api::LatePoseContribution> latePoses;
 			Api::VertexStreamContribution vertexStream{};
-			Api::MainCullInputContribution mainCullInput{};
 			std::array<Api::CullBinding, kCullBindingSlots> cullBindings{};
-			Api::DepthPyramidContribution depthPyramid{};
-			Api::RootStatesContribution rootStates{};
 			// By palette rows class minus 1.
 			std::array<Api::PaletteRowsContribution, Api::kPaletteRowsClasses> paletteRows{};
 			std::vector<Api::ShadingFieldContribution> shadingFields;
@@ -314,26 +302,6 @@ namespace SceneRenderer::Extensions
 				lists.frameData.push_back(a_data);
 			}
 
-			void RegisterLightVolumes(const Api::LightVolumesContribution& a_volumes) override
-			{
-				if (a_volumes.name.empty() || !a_volumes.sample)
-					Refuse("{} registered an incomplete light volumes contribution", feature);
-				if (!lists.lightVolumes.name.empty())
-					Refuse("{} contributes light volumes {}, which {} has", feature, a_volumes.name, lists.lightVolumes.name);
-				if (!a_volumes.pointLightsActive != !a_volumes.pointLights)
-					Refuse("{}'s point lights need both pointLightsActive and pointLights", a_volumes.name);
-				lists.lightVolumes = a_volumes;
-			}
-
-			void RegisterSunVolume(const Api::SunVolumeContribution& a_volume) override
-			{
-				if (a_volume.name.empty() || !a_volume.cascades || !a_volume.entryPlanes)
-					Refuse("{} registered an incomplete sun volume contribution", feature);
-				if (!lists.sunVolume.name.empty())
-					Refuse("{} contributes sun volume {}, which {} has", feature, a_volume.name, lists.sunVolume.name);
-				lists.sunVolume = a_volume;
-			}
-
 			void RegisterAncestorValue(const Api::AncestorValueContribution& a_value) override
 			{
 				if (a_value.name.empty() || (!a_value.ancestorRtti[0] && !a_value.ancestorRtti[1]) || !a_value.generation || !a_value.fill ||
@@ -342,16 +310,6 @@ namespace SceneRenderer::Extensions
 				if (!lists.ancestorValue.name.empty())
 					Refuse("{} contributes ancestor value {}, which {} has", feature, a_value.name, lists.ancestorValue.name);
 				lists.ancestorValue = a_value;
-			}
-
-			void RegisterLatePose(const Api::LatePoseContribution& a_pose) override
-			{
-				if (a_pose.name.empty() || !a_pose.root)
-					Refuse("{} registered an incomplete late pose", feature);
-				for (const auto& other : lists.latePoses)
-					if (other.name == a_pose.name)
-						Refuse("{} registered late pose {} twice", feature, a_pose.name);
-				lists.latePoses.push_back(a_pose);
 			}
 
 			void RegisterReportLines(const Api::ReportLines& a_lines) override
@@ -643,15 +601,6 @@ namespace SceneRenderer::Extensions
 				lists.heldGroups.push_back({ a_group.heldWhile, group, a_group.propertyFlags });
 			}
 
-			void RegisterNearTwin(const Api::NearTwinContribution& a_twin) override
-			{
-				if (a_twin.name.empty() || a_twin.resource.empty() || !a_twin.nearTest || !a_twin.graph)
-					Refuse("{} registered an incomplete near twin", feature);
-				if (lists.nearTwin.graph)
-					Refuse("{} registered near twin {}, which {} has", feature, a_twin.name, lists.nearTwin.name);
-				lists.nearTwin = a_twin;
-			}
-
 			void RegisterDeferredRange(const Api::DeferredRangeContribution& a_range) override
 			{
 				if (a_range.slot >= Api::DeferredRangeSlot::Count || a_range.name.empty() || a_range.timing.empty() || a_range.family >= Api::ProgramFamily::Count || !a_range.draws ||
@@ -768,15 +717,6 @@ namespace SceneRenderer::Extensions
 				lists.shadingFields.push_back(a_field);
 			}
 
-			void RegisterMainCullInput(const Api::MainCullInputContribution& a_input) override
-			{
-				if (a_input.name.empty() || !a_input.programsVersion || !a_input.judge || !a_input.test)
-					Refuse("{} registered an incomplete main cull input", feature);
-				if (!lists.mainCullInput.name.empty())
-					Refuse("{} contributes main cull input {}, which {} has", feature, a_input.name, lists.mainCullInput.name);
-				lists.mainCullInput = a_input;
-			}
-
 			void RegisterCullBinding(const Api::CullBinding& a_binding) override
 			{
 				if (a_binding.slot >= Api::CullBindingSlot::Count || a_binding.name.empty() || !a_binding.select)
@@ -785,25 +725,6 @@ namespace SceneRenderer::Extensions
 				if (taken.select)
 					Refuse("{}'s cull binding {} takes slot {}, which {} has", feature, a_binding.name, fmt::underlying(a_binding.slot), taken.name);
 				taken = a_binding;
-			}
-
-			void RegisterDepthPyramid(const Api::DepthPyramidContribution& a_pyramid) override
-			{
-				if (a_pyramid.resource.empty() || a_pyramid.scratchResource.empty() || !a_pyramid.setup)
-					Refuse("{} registered an incomplete depth pyramid", feature);
-				if (lists.depthPyramid.setup)
-					Refuse("{} contributes depth pyramid {}, which another feature has", feature, a_pyramid.resource);
-				lists.depthPyramid = a_pyramid;
-			}
-
-			void RegisterRootStates(const Api::RootStatesContribution& a_states) override
-			{
-				// Its table family must be registered first, because its objects' references are the roots Core reads.
-				if (a_states.name.empty() || !a_states.family || a_states.family.index >= lists.tableFamilies.size() || !a_states.view || !a_states.test)
-					Refuse("{} registered incomplete root states", feature);
-				if (!lists.rootStates.name.empty())
-					Refuse("{} contributes root states {}, which {} has", feature, a_states.name, lists.rootStates.name);
-				lists.rootStates = a_states;
 			}
 
 			// Each contributor's registers take consecutive feature texture slots.
@@ -1073,15 +994,8 @@ namespace SceneRenderer::Extensions
 	std::span<const FrameGlobalsEntry> RegisteredFrameGlobals() { return Registered().frameGlobals; }
 	const ClassifyInputSamplers& RegisteredClassifyInputs() { return Registered().classifyInputs; }
 	std::span<const HeldGroupEntry> HeldGroups() { return Registered().heldGroups; }
-	const Api::NearTwinContribution& NearTwin() { return Registered().nearTwin; }
-	const Api::LightVolumesContribution& LightVolumes() { return Registered().lightVolumes; }
-	const Api::SunVolumeContribution& SunVolume() { return Registered().sunVolume; }
-	std::span<const Api::LatePoseContribution> LatePoses() { return Registered().latePoses; }
 	std::span<const Api::ShadingFieldContribution> ShadingFields() { return Registered().shadingFields; }
 	const Api::VertexStreamContribution* VertexStream() { return OrNull(Registered().vertexStream, Registered().vertexStream.entryClass != Api::EntryClass::Count); }
-	const Api::MainCullInputContribution* MainCullInput() { return OrNull(Registered().mainCullInput, !Registered().mainCullInput.name.empty()); }
-	const Api::DepthPyramidContribution* DepthPyramidOf() { return OrNull(Registered().depthPyramid, Registered().depthPyramid.setup); }
-	const Api::RootStatesContribution* RootStates() { return OrNull(Registered().rootStates, !Registered().rootStates.name.empty()); }
 	const Api::CullBinding* CullBindingOf(Api::CullBindingSlot a_slot)
 	{
 		const auto& binding = Registered().cullBindings[static_cast<std::size_t>(a_slot)];

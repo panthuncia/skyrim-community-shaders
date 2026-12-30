@@ -93,10 +93,14 @@ contract's header documents its thread and lifetime.
 | `DrawFamilies.h`                                                   | an instanced draw family (tree LOD, grass), or the shader programs of a material port                                          |
 | `MainRanges.h`, `DeferredRanges.h`                                 | an ordered range after the opaque draws (decals), or objects that a CS stage draws later (water)                               |
 | `Views.h`, `ViewCommon.h`                                          | a view of the scene ([below](#the-view-contract))                                                                              |
-| `ShadowViews.h`, `SunVolume.h`, `LightVolumes.h`                   | shadow views and light volumes ([below](#the-shadow-view-contract))                                                            |
-| `CullInputs.h`, `DepthPyramid.h`, `RootStates.h`                   | the inputs of the main cull: portal programs, the depth pyramid, fade states. One producer each                                |
-| `LatePoses.h`                                                      | a scene graph whose parts a plugin hides between the shadow maps and the later views                                           |
+| `ShadowViews.h`                                                    | shadow views ([below](#the-shadow-view-contract))                                                                              |
+| `CullInputs.h`                                                     | the buffers of the main cull, such as the portal programs                                                                      |
 | `Reports.h`                                                        | lines in the periodic report                                                                                                   |
+
+What only one feature can answer is not registered. Core declares a function in `SceneRenderer/Api`, the feature defines it, and the linker
+connects them: `RootStates.h` (fade states, `Features/Fades`), `LightVolumes.h` (`Features/LocalLights`), `SunVolume.h`
+(`Features/Shadows/Sun`), `DepthPyramid.h` (`Features/GpuOcclusion`), the near twin of `MainRanges.h` (`Integrations/TerrainBlending`) and
+`LatePoses.h` (`Integrations/ImprovedCamera`). The function itself answers for a feature that is switched off or not installed.
 
 A feature that needs an engine hook in place before DCLF's own hooks names it in `Api::Feature::earlyHooks`.
 
@@ -119,7 +123,7 @@ All shadow views are drawn by one engine: one epoch, one payload, one set of buf
 - **Sources** (`ShadowSourceContribution`): sun, spot, point and focus. Each answers with a camera for a view of its light. `Features/Shadows/Sun` has the sun,
   `Features/Shadows/Local` the others.
 - **Occlusion maps** (`OcclusionMapContribution`): the sky map and the precipitation mask, with their camera, target and rule for what occludes.
-- **Volumes**: `SunVolumeContribution` gives the cascades the colour pass tests, and `LightVolumesContribution` the local lights' volumes.
+- **Volumes**: `Api::SampleSunCascades` gives the cascades the colour pass tests, and `Api::SampleLightVolumes` the local lights' volumes.
 
 Casters are sorted by the engine's render mode and not by source, so a source has no phase or view bit of its own.
 

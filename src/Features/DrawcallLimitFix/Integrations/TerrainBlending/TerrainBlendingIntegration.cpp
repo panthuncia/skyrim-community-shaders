@@ -28,23 +28,6 @@ namespace DCLF::Integrations::TerrainBlending
 			return DefersTerrain() && ::TerrainBlendingPasses::Get().Holds() ? ::TerrainBlendingPasses::kMaskId : std::string_view{};
 		}
 
-		FrameAnchors::Texture TerrainDepthGraph()
-		{
-			return globals::features::terrainBlending.loaded ? ::TerrainBlendingPasses::Get().TerrainDepthGraph() : FrameAnchors::Texture();
-		}
-
-		bool NearTest(float (&a_eyeDistance)[4])
-		{
-			if (!DefersTerrain())
-				return false;
-			const auto& terrainEye = globals::features::terrainBlending.eyePosition;
-			a_eyeDistance[0] = terrainEye.x;
-			a_eyeDistance[1] = terrainEye.y;
-			a_eyeDistance[2] = terrainEye.z;
-			a_eyeDistance[3] = ::TerrainBlending::kBlendDistance;
-			return true;
-		}
-
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterClassifyInput({ .input = Api::ClassifyInput::TerrainHeld, .sample = &DefersTerrain });
@@ -54,16 +37,32 @@ namespace DCLF::Integrations::TerrainBlending
 			a_context.RegisterHeldGroup({ .heldWhile = Api::ClassifyInput::TerrainHeld, .slot = kTerrainRange, .name = "terrain", .order = 2, .propertyFlags = static_cast<std::uint64_t>(Flag::kMultiTextureLandscape) });
 			a_context.RegisterHeldGroup({ .heldWhile = Api::ClassifyInput::TerrainHeld, .slot = kNoBlendRange, .name = "terrain-no-blend", .order = 3, .propertyFlags = static_cast<std::uint64_t>(Flag::kNoTransparencyMultiSample) });
 			a_context.RegisterFrameTexture({ .name = "terrain blending mask", .textureRegister = 55, .graphResources = { ::TerrainBlendingPasses::kMaskId }, .graphId = &MaskId });
-			// The near blocks are drawn twice in the depth segment: into the terrain depth and, offset, into the main depth.
-			a_context.RegisterNearTwin({ .name = "Terrain Blending's terrain depth",
-				.resource = "cs.dclf.terrain-blending-depth",
-				.nearTest = &NearTest,
-				.graph = &TerrainDepthGraph });
 		}
 	}
 
 	Api::Feature Integration()
 	{
 		return { .name = "terrain blending", .install = &Install, .status = [] { return FeatureStatus(globals::features::terrainBlending); } };
+	}
+}
+
+namespace SceneRenderer::Api
+{
+	// The near blocks are drawn twice in the depth segment: into the terrain depth and, offset, into the main depth.
+	bool NearTwinTest(float (&a_eyeDistance)[4])
+	{
+		if (!DCLF::Integrations::TerrainBlending::DefersTerrain())
+			return false;
+		const auto& terrainEye = globals::features::terrainBlending.eyePosition;
+		a_eyeDistance[0] = terrainEye.x;
+		a_eyeDistance[1] = terrainEye.y;
+		a_eyeDistance[2] = terrainEye.z;
+		a_eyeDistance[3] = ::TerrainBlending::kBlendDistance;
+		return true;
+	}
+
+	FrameAnchors::Texture NearTwinDepth()
+	{
+		return globals::features::terrainBlending.loaded ? ::TerrainBlendingPasses::Get().TerrainDepthGraph() : FrameAnchors::Texture();
 	}
 }

@@ -5,7 +5,7 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
-#include "SceneRenderer/Extensions/LightVolumes.h"
+#include "SceneRenderer/Api/LightVolumes.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
@@ -30,12 +30,6 @@ namespace SceneRenderer::Scene
 		{
 			static const auto& techniques = Extensions::RegisteredTechniques();
 			return Extensions::TechniqueObjectFlags(techniques, a_technique);
-		}
-
-		std::uint64_t LandscapeLightFlags()
-		{
-			static const std::uint64_t flags = Extensions::LightVolumes().landscapeFlags;
-			return flags;
 		}
 	}
 
@@ -741,10 +735,9 @@ namespace SceneRenderer::Scene
 		}
 		r.pass = membership.pass;
 		if (const auto* fadeNode = r.leaf.fadeNode) {
-			Api::RootTestOutput test;
-			Extensions::RootStatesTest(*fadeNode, FrameGlobals::Current(), test);
+			const auto test = Api::TestRoot(*fadeNode);
 			r.pass.fadeDistance = test.distance;
-			r.pass.heightTest = (test.objectFlags & kObjectHeightTest) != 0;
+			r.pass.heightTest = test.height;
 		}
 		r.kind = JoinPre::Kind::Pass;
 	}
@@ -866,7 +859,7 @@ namespace SceneRenderer::Scene
 		                (descriptors.decalGroup ? kObjectDecal | (descriptors.decalGroup << kObjectDecalGroupShift) : 0u) |
 		                (descriptors.terrainGroup << kObjectTerrainGroupShift) |
 		                (descriptors.forward ? kObjectForward : 0u) |
-		                (!descriptors.port && (a_property.flags & LandscapeLightFlags()) ? kObjectLandscapeLights : 0u) |
+		                (!descriptors.port && (a_property.flags & Api::LandscapeLightFlags()) ? kObjectLandscapeLights : 0u) |
 		                (!descriptors.port ? Extensions::LightingObjectFlagsOf(view) : 0u);  // Integrations/SubsurfaceScattering's kObjectBeastRace
 		r.featureBits = Extensions::FeatureObjectBitsOf(view, descriptors.port != 0);
 	}

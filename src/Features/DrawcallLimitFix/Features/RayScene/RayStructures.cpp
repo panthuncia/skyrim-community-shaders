@@ -1074,7 +1074,7 @@ namespace DCLF::Features::RayScene
 				run->fadeSeedsIndex = Draws::CullBindingIndex(Api::CullBindingSlot::RootSeeds, a_commit.scene, a_commit.frame, a_commit.adopted);
 			}
 			float fadeEye[4], treeHeight[2];
-			Extensions::RootStatesLatchGlobals(fadeEye, treeHeight);
+			Api::LatchRootGlobals(fadeEye, treeHeight);
 			std::copy_n(fadeEye, 4, run->fadeEye.begin());
 			const std::uint64_t others = world.arena.Bytes() + world.fullSize.Bytes();
 			world.bodies.SetLimit(std::min(ArenaLimit() / 2, ArenaLimit() - std::min(ArenaLimit(), others)));

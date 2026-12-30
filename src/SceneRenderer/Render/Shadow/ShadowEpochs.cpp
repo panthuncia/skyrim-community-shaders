@@ -695,7 +695,7 @@ namespace SceneRenderer
 		DCLF_ZONE("CS.DCLF.PrepareShadowCommit");
 		ShadowCommitInputs in;
 		Api::SunEntryPlanesSink entryPlanes(in.sunEntryProcesses);
-		(void)Extensions::SampleSunEntryPlanes(entryPlanes, Scene::FrameView::Get().SceneStep());
+		(void)Api::SampleSunEntryPlanes(entryPlanes, Scene::FrameView::Get().SceneStep());
 		if (auto* csState = globals::state) {
 			const auto* shared = reinterpret_cast<const std::byte*>(&csState->lastSharedData);
 			in.sharedData.assign(shared, shared + sizeof(State::SharedDataCB));

@@ -521,7 +521,7 @@ namespace DCLF
 			Note("scene lists: {} more structure or unreached-room entries not listed", omitted);
 	}
 
-	void PortalViews::DumpJudgedRoots(const Api::RootProgramsJudge& a_roots)
+	void PortalViews::DumpJudgedRoots(const RootPrograms& a_roots)
 	{
 		static const auto value = ::Switches::Value("CS_DCLF_PORTAL_DUMP");
 		// Only a full judge (every root slot asked about) sees every root. It takes the input only a dump leaves.

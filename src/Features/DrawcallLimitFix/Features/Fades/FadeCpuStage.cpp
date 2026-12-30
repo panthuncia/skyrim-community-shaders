@@ -8,6 +8,7 @@
 #include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramsCpu.h"
+#include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Utils/Zones.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -202,9 +203,9 @@ namespace DCLF::Features::Fades
 			(void)::DCLF::Portals::DrawnPlanes(input->camera);
 			TakeAnimated(*input);
 			input->rootPrograms = JudgedRootPrograms(*tables);
-			if (const auto* cull = Extensions::MainCullInput(); cull && cull->programWords) {
+			{
 				DCLF_ZONE("CS.DCLF.FV.Kick.Fade.ProgramWords");
-				const auto words = cull->programWords();
+				const auto words = PortalViews::Get().FramePrograms();
 				ZoneValue(words.size());
 				input->programs.assign(words.begin(), words.end());
 				// Walked at the drawn camera, as the GPU's.
@@ -557,11 +558,9 @@ namespace DCLF::Features::Fades
 	std::shared_ptr<const std::vector<std::uint32_t>> JudgedRootPrograms(const SceneTables& a_tables)
 	{
 		auto& m = programsMirror;
-		const auto* input = Extensions::MainCullInput();
-		if (!input || !input->judge || !input->programsVersion)
-			return m.programs;
+		auto& portals = PortalViews::Get();
 		const auto list = Extensions::RootListOf(a_tables);
-		const std::uint64_t inputVersion = input->programsVersion();
+		const std::uint64_t inputVersion = portals.ProgramsVersion();
 		const std::uint64_t key = list.contentEpoch * 0x9E3779B97F4A7C15ull ^ inputVersion;
 		if (m.judged && m.key == key)
 			return m.programs;
@@ -572,15 +571,13 @@ namespace DCLF::Features::Fades
 			programs->clear();
 		CollectRoots(a_tables, programs->size(), count, m.roots);
 		m.asked.clear();
-		m.answers.assign(m.roots.size(), input->noProgram);
+		m.answers.assign(m.roots.size(), kPortalNoProgram);
 		for (std::size_t k = 0; k < m.roots.size(); ++k)
 			if (list.nodes[m.roots[k]])
 				m.asked.push_back(static_cast<std::uint32_t>(k));
-		if (!m.asked.empty()) {
-			Api::RootProgramsJudge judge{ list.nodes, m.roots, m.asked, m.answers };
-			input->judge(judge);
-		}
-		programs->resize(count, input->noProgram);
+		if (!m.asked.empty())
+			portals.JudgeRoots({ list.nodes, m.roots, m.asked, m.answers });
+		programs->resize(count, kPortalNoProgram);
 		for (std::size_t k = 0; k < m.roots.size(); ++k)
 			(*programs)[m.roots[k]] = m.answers[k];
 		m.programs = std::move(programs);
