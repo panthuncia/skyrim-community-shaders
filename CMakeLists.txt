@@ -997,8 +997,12 @@ cs_ship_terms(dxvk/LICENSE DXVK dxvk.license)
 cs_ship_terms(${_sl_external}/fidelityfx-sdk/LICENSE.txt Streamline fidelityfx.license)
 cs_ship_terms(${_sl_external}/xess/LICENSE.txt Streamline xess.license)
 cs_ship_terms(${_sl_external}/xess/third-party-programs.txt Streamline xess.third-party-programs)
-# Linked into the plugin (cmake/TreeSitter.cmake; the grammar through ORGModuleServices::Fx), both MIT.
-cs_ship_terms(tree-sitter/LICENSE SKSE tree-sitter.license)
+# Linked into the plugin through ORGModuleServices::Fx, both MIT.
+cs_ship_runtime(
+    "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/tree-sitter/copyright"
+    SKSE
+    RENAME tree-sitter.license.txt
+)
 cs_ship_terms(tree-sitter-hlsl/LICENSE SKSE tree-sitter-hlsl.license)
 get_property(CS_RUNTIME_SOURCES GLOBAL PROPERTY CS_RUNTIME_SOURCES)
 get_property(CS_RUNTIME_PATHS GLOBAL PROPERTY CS_RUNTIME_PATHS)

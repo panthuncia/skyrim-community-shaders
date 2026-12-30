@@ -89,8 +89,10 @@ set(ORG_MODULE_SERVICES_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 # The named-slot shader scanner is for hosts of render graph modules, which CS is not.
 set(ORG_MODULE_SERVICES_SHADER_SLOTS OFF CACHE BOOL "" FORCE)
 # The FX compiler, for Effects11's .fx presets (src/Features/Effects11/Passes/FxRuntime.cpp). Its DXC
-# rewrites parse with tree-sitter: the runtime from extern/tree-sitter (cmake/TreeSitter.cmake), the grammar from
-# extern/tree-sitter-hlsl.
+# rewrites parse with tree-sitter: the runtime is vcpkg's, the grammar is extern/tree-sitter-hlsl. The grammar is C,
+# and CMake wants the language enabled where the plugin links it.
+enable_language(C)
+find_package(unofficial-tree-sitter CONFIG REQUIRED)
 set(ORG_MODULE_SERVICES_FX ON CACHE BOOL "" FORCE)
 set(ORG_MODULE_SERVICES_TREE_SITTER_HLSL_DIR
     "${CMAKE_SOURCE_DIR}/extern/tree-sitter-hlsl"
@@ -98,7 +100,6 @@ set(ORG_MODULE_SERVICES_TREE_SITTER_HLSL_DIR
     ""
     FORCE
 )
-include("${CMAKE_SOURCE_DIR}/cmake/TreeSitter.cmake")
 # FlickerScope's gates and output worker, for src/FlickerScope/Analyzer.cpp (development builds).
 set(ORG_MODULE_SERVICES_FLICKER_SCOPE ON CACHE BOOL "" FORCE)
 add_subdirectory(
