@@ -208,8 +208,8 @@ struct DrawRow
 	// Where the displacement texture lies (GrassShared::CollisionConstants).
 	SHARED_FLOAT2(collisionOffset, 0.0f);
 	SHARED_UINT2(collisionOrigin, 0);
-	SHARED_DESCRIPTOR(wrapSampler);  // Skylighting's probe volume
-	uint pad SHARED_DEFAULT(0);
+	SHARED_DESCRIPTOR(wrapSampler);            // Skylighting's probe volume
+	float emissiveScale SHARED_DEFAULT(1.0f);  // times each True PBR bucket's own (SceneRenderer::EmissiveUnits)
 	SHARED_BUFFER(light);
 	SHARED_BUFFER(feedback);  // TextureFeedback::Ref, or null
 	SHARED_BUFFER(indexArena);

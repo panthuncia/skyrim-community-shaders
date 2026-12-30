@@ -90,7 +90,6 @@ namespace DCLF::Features::Grass
 		GrassShared::WindFrame wind;  // stepped with them
 		bool windy = false;
 		std::uint64_t relocationCursor = 0;  // GpuTextures::RelocatedViews
-		float emissiveScale = 1.0f;          // times the True PBR rows' own (SceneRenderer::EmissiveUnits)
 		std::vector<std::uint32_t> unbound;
 		// As of the last commit that fit. An outgrown commit draws these.
 		std::uint32_t sentInstanceSlots = 0, sentShapeSlots = 0, sentBucketSlots = 0;

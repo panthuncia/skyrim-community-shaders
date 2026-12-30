@@ -353,7 +353,6 @@ namespace DCLF::Features::Grass
 			OwnedRow<BucketRow> row(a_bucket.row);
 			const bool samplers = BindSamplers(row, a_bucket.key);
 			auto& plain = row.Plain();
-			plain.pbrParams1[2] *= a_tables.emissiveScale;
 			constexpr std::array<std::uint32_t, kTiers> kTierFlags{ 0u, kBucketTierOne, kBucketTierTwo };
 			for (std::uint32_t t = 0; t < kTiers; ++t) {
 				const auto& tier = a_bucket.tiers[t];
@@ -400,17 +399,6 @@ namespace DCLF::Features::Grass
 				if (moves)
 					a_mirror.MarkBucket(slot);
 			}
-		}
-
-		// Linear Lighting's emissive multiplier is in the True PBR rows.
-		void FollowEmissiveScale(GrassTables& a_tables, Mirror& a_mirror)
-		{
-			const float scale = EmissiveUnitsOf(FrameGlobals::Current().material.contributors).scale;
-			if (std::exchange(a_tables.emissiveScale, scale) == scale)
-				return;
-			for (std::uint32_t slot = 0; slot < a_mirror.BucketSlots(); ++slot)
-				if (const auto* bucket = a_mirror.SlotBucket(slot); bucket && bucket->key.pbr)
-					a_mirror.MarkBucket(slot);
 		}
 
 		const SetupPrograms::Compute kCullProgram{ "DCLF grass cull", [] {
@@ -563,7 +551,6 @@ namespace DCLF::Features::Grass
 			for (const std::uint32_t slot : std::exchange(a_tables.unbound, {}))
 				a_mirror.MarkBucket(slot);
 			FollowRelocatedTextures(a_tables, a_mirror);
-			FollowEmissiveScale(a_tables, a_mirror);
 			Mirror::Changes changes;
 			a_mirror.TakeChanges(changes);
 			for (const auto& [first, count] : changes.freedRanges) {
@@ -691,6 +678,7 @@ namespace DCLF::Features::Grass
 				a_tables.windy = globals::features::grassCollision.StepSharedWind({ eye[0], eye[1], eye[2] }, a_tables.timeBase - a_tables.prevTimeBase, a_tables.wind);
 			}
 			WriteWind(a_tables, row);
+			row.emissiveScale = EmissiveUnitsOf(FrameGlobals::Current().material.contributors).scale;
 			row.timeBase = a_tables.timeBase;
 			row.prevTimeBase = a_tables.prevTimeBase;
 			row.fadeNow = a_mirror.FadeClock();

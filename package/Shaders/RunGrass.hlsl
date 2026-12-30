@@ -572,7 +572,7 @@ void DCLFGrassPixelStatics(PS_INPUT a_input)
 	DCLFGrassEmissive = textures.emissiveIndex;
 	DCLFGrassDisplacement = textures.displacementIndex;
 	DCLFGrassPbrSampler = bucket.pbrSampler;
-	PBRParams1 = bucket.pbrParams1.xyz;
+	PBRParams1 = bucket.pbrParams1.xyz * float3(1.0, 1.0, DCLFGrassDraw().emissiveScale);
 	PBRParams2 = bucket.pbrParams2;
 	PBRParams3 = bucket.pbrParams3;
 	PBRParams4 = bucket.pbrParams4;
