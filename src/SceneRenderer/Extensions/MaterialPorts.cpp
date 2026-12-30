@@ -68,7 +68,7 @@ namespace SceneRenderer::Extensions
 			entry.textureFields = port.textureFields;
 			entry.space.vs = StageOf(port.vs);
 			entry.space.ps = StageOf(port.ps);
-			// The frame's VS floats, at most 4.
+			// The texture transform's floats, at most 4.
 			const auto& vs = entry.space.vs.layout;
 			if (const std::uint32_t variable = port.rules.frameVSVariable; variable < vs.count)
 				for (std::uint32_t c = 0; c < vs.size[variable] && c < 4; ++c)
@@ -78,7 +78,7 @@ namespace SceneRenderer::Extensions
 			entry.frameSpans = { { kTransformsFirst, kTransformsEnd } };
 			for (const auto& variable : port.frameVariables) {
 				const auto& layout = variable.pixel ? entry.space.ps.layout : vs;
-				auto& floats = variable.pixel ? entry.space.declaredPSFloats : entry.space.declaredVSFloats;
+				auto& floats = variable.pixel ? entry.space.framePSFloats : entry.space.frameVSFloats;
 				for (std::uint32_t c = 0; variable.variable < layout.count && c < layout.size[variable.variable] && c < 4; ++c)
 					floats.push_back(layout.offset[variable.variable] + c);
 				entry.frameSpans.push_back({ variable.first, variable.end });

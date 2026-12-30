@@ -19,15 +19,6 @@ namespace SceneRenderer::MaterialSources
 		constexpr std::uint32_t kCharacterLight = 1u << 22;  // a pass descriptor bit
 		constexpr std::uint32_t kCharacterLightSlot = 11;
 
-		std::vector<std::uint32_t> BuildVSPositions()
-		{
-			const auto& layout = LightingVSLayout();
-			std::vector<std::uint32_t> out;
-			for (std::uint32_t c = 0; c < layout.size[kVSTexcoordOffset] && c < 4; ++c)
-				out.push_back(layout.offset[kVSTexcoordOffset] + c);
-			return out;
-		}
-
 		void CopyFloats(const std::vector<std::uint32_t>& a_positions, const ConstantBlock& a_from, ConstantBlock& a_to)
 		{
 			for (const auto position : a_positions)
@@ -36,25 +27,13 @@ namespace SceneRenderer::MaterialSources
 		}
 	}
 
-	const std::vector<std::uint32_t>& FrameVSFloats()
-	{
-		static const std::vector<std::uint32_t> positions = BuildVSPositions();
-		return positions;
-	}
-
 	void KeepFrameVariables(const MaterialRecord& a_from, MaterialRecord& a_to)
 	{
 		if (a_to.kind != a_from.kind)
 			return;
-		if (a_to.kind == kMaterialKindLighting) {
-			CopyFloats(FrameVSFloats(), a_from.vs, a_to.vs);
-			return;
-		}
-		// TexcoordOffset and the port's declared frame variables.
 		const auto& space = Extensions::MaterialSpaceOf(a_to.kind);
 		CopyFloats(space.frameVSFloats, a_from.vs, a_to.vs);
-		CopyFloats(space.declaredVSFloats, a_from.vs, a_to.vs);
-		CopyFloats(space.declaredPSFloats, a_from.ps, a_to.ps);
+		CopyFloats(space.framePSFloats, a_from.ps, a_to.ps);
 	}
 
 	void StripFrameViews(MaterialRecord& a_record, std::uint32_t a_passDescriptor)

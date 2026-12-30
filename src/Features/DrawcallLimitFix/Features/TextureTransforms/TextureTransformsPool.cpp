@@ -95,22 +95,17 @@ namespace DCLF::Features::TextureTransforms
 			const Integrations::LinearLighting::WorkingSpace* a_space)
 		{
 			const auto* bytes = reinterpret_cast<const std::byte*>(a_slot.material);
-			const auto read = [&](std::uint16_t a_offset) {
-				float value;
-				std::memcpy(&value, bytes + a_offset, sizeof(value));
-				return value;
-			};
-			const auto& components = a_variable.ComponentsFor(a_slot.pass);
-			float values[4];
-			for (std::size_t c = 0; c < 4; ++c)
-				values[c] = read(components[c].source);
-			// Linear Lighting converts the colour before the scale, as its upload hook does.
-			if (a_space && a_variable.WorkingColourFor(a_slot.pass))
-				Integrations::LinearLighting::ToWorking(*a_space, values);
-			for (std::size_t c = 0; c < 4; ++c)
-				if (components[c].scale != Api::MaterialFrameComponent::kNoScale)
-					values[c] = read(components[c].scale) * values[c];
-			return { values[0], values[1], values[2], values[3] };
+			return a_variable.Value(
+				a_slot.pass,
+				[&](std::uint16_t a_offset) {
+					float value;
+					std::memcpy(&value, bytes + a_offset, sizeof(value));
+					return value;
+				},
+				[&](float* a_rgb) {
+					if (a_space)
+						Integrations::LinearLighting::ToWorking(*a_space, a_rgb);
+				});
 		}
 
 		void CheckKept(const Values& a_values, std::uint32_t a_buffer, std::uint64_t a_flips)
