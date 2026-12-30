@@ -1,6 +1,5 @@
 // Shadow readiness on the render thread: the rasterizer states, the view placements and per-slot readiness.
 
-#include "EngineFixes/ShadowmapCascadeRasterizerFix.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Shadow/ShadowEpochs.h"
@@ -11,6 +10,20 @@ namespace SceneRenderer
 {
 	namespace
 	{
+		struct DepthBias
+		{
+			int constant;
+			float clamp;
+			float slopeScaled;
+		};
+
+		/**
+		 * @brief By sun cascade, against peter-panning and self-shadowing. The engine draws every cascade with one set of rasterizer states, but
+		 * the near one needs a larger constant bias than the far ones, whose texels are larger. ISVolumetricLightingAccumulateCS.hlsl mirrors
+		 * the constants.
+		 */
+		constexpr std::array<DepthBias, 3> kSunDepthBias{ { { 160, 0.015f, 3.2f }, { 100, 0.015f, 3.8f }, { 100, 0.015f, 3.8f } } };
+
 		/** @brief Whether it is a sun cascade's. */
 		bool SunWindowClips(const Draws::ShadowViewLayout& a_placement)
 		{
@@ -30,7 +43,10 @@ namespace SceneRenderer
 		const auto cascadeState = [&](std::uint32_t a_cascade) {
 			D3D11_RASTERIZER_DESC desc{};
 			plain->GetDesc(&desc);
-			ShadowmapRasterizerFix::CascadeRasterDesc(desc, a_cascade);
+			const auto& bias = kSunDepthBias[std::min<std::size_t>(a_cascade, kSunDepthBias.size() - 1)];
+			desc.DepthBias = bias.constant;
+			desc.DepthBiasClamp = bias.clamp;
+			desc.SlopeScaledDepthBias = bias.slopeScaled;
 			return DrawPipelines::Get().ShadowRasterStateId(desc, kFirstShadowMode + kSunShadowMode);
 		};
 		std::vector<ShadowViewLayout> placements;
