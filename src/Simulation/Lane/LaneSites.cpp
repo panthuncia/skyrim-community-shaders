@@ -375,7 +375,7 @@ namespace Simulation::Lane
 				 tempNodes, timeManager, footIkClear, playerMove, player3D, playerEquips, player3DWait, lists[0], lists[1], lists[2], lists[3], lists[4], lists[5] })
 			if (site.at)
 				Check::RequireChainedCall("simulation lane", site.name, site.at);
-		Check::RequireOpcode("simulation lane", playerAnim.name, playerAnim.at, 0xE9);
+		Check::Require("simulation lane", playerAnim.name, Check::BranchProblem(playerAnim.at, 0xE9));
 		// A plugin that loaded before CS and hooked a site CS skips is inside the thunk's call, so it is skipped too.
 		for (const auto& site : { clear, start, trees, w1, projectiles, hazards, casters, imageSpace, splatter, interfaceEffects, grid, tempEffects, finishProjectiles, tempNodes,
 				 lists[0], lists[1], lists[2], lists[3], lists[4], lists[5] })
