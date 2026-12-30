@@ -74,7 +74,7 @@ void Deferred::ReflectionsPrepasses()
 	state->activeReflections = true;
 	state->UpdateSharedData(false);
 
-	Feature::ForEachLoadedFeature("ReflectionsPrepass", [](Feature* feature) { feature->ReflectionsPrepass(); }, &Feature::FrameCallbacks::reflectionsPrepass);
+	Feature::ForEachLoadedFeature("ReflectionsPrepass", [](Feature* feature) { feature->ReflectionsPrepass(); });
 	FrameAnchors::Run(FrameAnchors::Anchor::ReflectionsPrepass);
 }
 
@@ -121,7 +121,7 @@ void Deferred::EarlyPrepasses()
 
 	LatchSunShadow();
 
-	Feature::ForEachLoadedFeature("EarlyPrepass", [](Feature* feature) { feature->EarlyPrepass(); }, &Feature::FrameCallbacks::earlyPrepass);
+	Feature::ForEachLoadedFeature("EarlyPrepass", [](Feature* feature) { feature->EarlyPrepass(); });
 	FrameAnchors::Run(FrameAnchors::Anchor::EarlyPrepass);
 }
 
@@ -133,7 +133,7 @@ void Deferred::PrepassPasses()
 		ZoneScopedN("CS.ViewAtmosphere.Prepare");
 		globals::features::viewAtmosphere.Prepare();
 	}
-	Feature::ForEachLoadedFeature("Prepass", [](Feature* feature) { feature->Prepass(); }, &Feature::FrameCallbacks::prepass);
+	Feature::ForEachLoadedFeature("Prepass", [](Feature* feature) { feature->Prepass(); });
 	FrameAnchors::Run(FrameAnchors::Anchor::Prepass);
 }
 

@@ -178,7 +178,7 @@ void State::Reset()
 
 void State::BeginRender()
 {
-	Feature::ForEachLoadedFeature("BeginRender", [](Feature* feature) { feature->BeginRender(); }, &Feature::FrameCallbacks::beginRender);
+	Feature::ForEachLoadedFeature("BeginRender", [](Feature* feature) { feature->BeginRender(); });
 }
 
 void State::WriteCsEngineState()
