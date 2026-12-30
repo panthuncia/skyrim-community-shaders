@@ -7,17 +7,17 @@ world-ready  pin SkyrimClear 13
 +30          pov first
 +1           console player.setangle x 10
 +0           [wait=elapsed wait_s=2] cast 12fcd,right,5
-+0           [wait=elapsed wait_s=2.2] shot flames-a
-+0           [wait=elapsed wait_s=1.2] shot flames-b
-+0           [wait=elapsed wait_s=1.8] shot flames-c
++0           [wait=elapsed wait_s=2] shot flames-a
++0           [wait=elapsed wait_s=1] shot flames-b
++0           [wait=elapsed wait_s=2] shot flames-c
 +0           [wait=elapsed wait_s=3] cast 2b96b,right,5
-+0           [wait=elapsed wait_s=2.2] shot frost-a
-+0           [wait=elapsed wait_s=1.2] shot frost-b
-+0           [wait=elapsed wait_s=1.8] shot frost-c
++0           [wait=elapsed wait_s=2] shot frost-a
++0           [wait=elapsed wait_s=1] shot frost-b
++0           [wait=elapsed wait_s=2] shot frost-c
 +0           [wait=elapsed wait_s=3] cast 12fcc,right,5
-+0           [wait=elapsed wait_s=2.2] shot heal-a
-+0           [wait=elapsed wait_s=1.2] shot heal-b
-+0           [wait=elapsed wait_s=1.8] shot heal-c
++0           [wait=elapsed wait_s=2] shot heal-a
++0           [wait=elapsed wait_s=1] shot heal-b
++0           [wait=elapsed wait_s=2] shot heal-c
 +60          exit
 """
 
