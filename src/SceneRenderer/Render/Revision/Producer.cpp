@@ -757,7 +757,7 @@ namespace SceneRenderer
 			for (std::size_t d = 0; traits.trees && d < Extensions::kDrawFamilies; ++d) {
 				const auto family = static_cast<Api::DrawFamily>(d);
 				viewRevisionFaces[d] = viewOn[v] && Extensions::DrawFamilyHasFaces(family) && Extensions::DrawFamilyOn(family) ?
-				                           ForwardPipelineOf(a_make.catalog, ForwardPipelineKey{ 0, 0, FamilySlotOf(family).forwardFlags }, view.targets) :
+				                           ForwardPipelineOf(a_make.catalog, ForwardPipelineKey{ 0, 0, DrawFamilyLaneSlotOf(family).forwardFlags }, view.targets) :
 				                           rhi::PipelineHandle{};
 			}
 			if (!view.resources || (traits.depthPass && !viewOn[v]))

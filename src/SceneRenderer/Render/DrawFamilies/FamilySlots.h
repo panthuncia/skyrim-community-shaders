@@ -1,7 +1,7 @@
 #pragma once
 
-// Core's fixed slot per draw family. A new family needs its enum value, its slot here, its pipeline lane slot (DrawFamilyLaneSlots.h) and
-// the feature's registration. Self-contained so features can include it.
+// What a draw family has in the scene. A new family needs its enum value, its pipeline lane slot (DrawFamilyLaneSlots.h) and the feature's
+// registration. Self-contained so features can include it.
 
 #include "SceneRenderer/Api/DrawFamilies.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
@@ -12,7 +12,6 @@
 
 #include <Render/PreparedPass.h>
 
-#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -20,22 +19,6 @@
 
 namespace SceneRenderer::Draws
 {
-	/** @brief The forward key flags of a trees view's pipeline for the family. */
-	struct FamilySlot
-	{
-		Api::DrawFamily family;
-		std::uint32_t forwardFlags;
-	};
-	inline constexpr std::array<FamilySlot, Extensions::kDrawFamilies> kFamilySlots = { {
-		{ Api::DrawFamily::TreeInstances, DrawFamilyLaneSlotOf(Api::DrawFamily::TreeInstances).forwardFlags },
-		{ Api::DrawFamily::Grass, DrawFamilyLaneSlotOf(Api::DrawFamily::Grass).forwardFlags },
-	} };
-	static_assert(kFamilySlots[static_cast<std::size_t>(Api::DrawFamily::TreeInstances)].family == Api::DrawFamily::TreeInstances &&
-					  kFamilySlots[static_cast<std::size_t>(Api::DrawFamily::Grass)].family == Api::DrawFamily::Grass,
-		"kFamilySlots is by family");
-
-	inline const FamilySlot& FamilySlotOf(Api::DrawFamily a_family) { return kFamilySlots[static_cast<std::size_t>(a_family)]; }
-
 	/** @brief Whether a_family is taken and its scene resources exist. */
 	inline bool FamilySetUp(const SceneBuffers& a_scene, Api::DrawFamily a_family)
 	{

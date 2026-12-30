@@ -106,9 +106,10 @@ namespace SceneRenderer::Direct
 		FocusMark,     // the focus marks (IndirectState::zMarkPipelines by zGroups), with the view's stencil reference
 	};
 
-	/** @brief A draw family's main draw this frame. Null pipelines: not drawn. */
+	/** @brief The main draw of a draw family that the frame draws. */
 	struct FamilyDraw
 	{
+		std::size_t family = 0;
 		std::shared_ptr<const void> pipelines;
 		RenderGraph::BufferRef row;
 		rhi::ResourceHandle arguments{};
@@ -222,6 +223,6 @@ namespace SceneRenderer::Direct
 	/** @brief One decal group's draws, in the decal list's order. */
 	void RecordDecalGroup(RecordContext& a_context, std::uint32_t a_group, std::span<const CulledBatch* const> a_batches);
 
-	/** @brief The draw families' instanced indirect draws. Leaves their pipeline and push data bound. */
-	void RecordFamilyDraws(RecordContext& a_context, std::uint32_t a_families = ~0u);
+	/** @brief Draw families' instanced indirect draws in main depth or colour. Leaves their pipeline and push data bound, so a_context's list ends with them. */
+	void RecordFamilyDraws(RecordContext& a_context, std::span<const FamilyDraw> a_draws);
 }

@@ -1,6 +1,6 @@
 #pragma once
 
-// The pipeline lane's part of each draw family's slot, below the render layer, whose FamilySlots.h has the rest.
+// The pipeline lane's fixed slot per draw family.
 
 #include "SceneRenderer/Api/DrawFamilies.h"
 

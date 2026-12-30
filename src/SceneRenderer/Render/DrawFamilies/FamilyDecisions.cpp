@@ -9,40 +9,37 @@
 
 namespace SceneRenderer
 {
+	/** @brief A family's pipelines in this frame's catalog and in the last published render state. */
+	struct FamilyBuild
+	{
+		bool asked = false;     // the lane was asked this frame
+		bool program = false;   // the engine has a shader for the family
+		bool built = false;     // the catalog has them
+		bool recorded = false;  // the adopted revision draws with them
+		bool failed = false;    // they cannot be built
+		FamilyPipelines pipelines;
+	};
+
 	namespace
 	{
-		/** @brief From this frame's catalog and the last published render state. */
-		struct FamilyBuild
-		{
-			FamilyPipelines pipelines;
-			bool built = false;     // the catalog has them
-			bool recorded = false;  // the adopted revision draws with them
-			bool failed = false;    // they cannot be built
-		};
-
-		/** @brief False while the engine has no shader for the family. */
-		bool AskFamily(Api::DrawFamily a_family)
-		{
-			auto* shader = static_cast<RE::BSShader*>(const_cast<void*>(Extensions::DrawFamilyOf(a_family).contribution.frame.programSource()));
-			if (!shader)
-				return false;
-			auto& drawPipelines = DrawPipelines::Get();
-			drawPipelines.SetFamilyInputs(a_family, *shader);  // the lane only reads it
-			drawPipelines.RequestFamily(a_family);
-			return true;
-		}
-
-		FamilyBuild FamilyBuildOf(Api::DrawFamily a_family)
+		/** @brief Asks the lane for a_family's pipelines and says how far they are. */
+		FamilyBuild AskFamily(Api::DrawFamily a_family)
 		{
 			FamilyBuild build;
+			build.asked = true;
 			const auto f = static_cast<std::size_t>(a_family);
+			if (auto* shader = static_cast<RE::BSShader*>(const_cast<void*>(Extensions::DrawFamilyOf(a_family).contribution.frame.programSource()))) {
+				auto& drawPipelines = DrawPipelines::Get();
+				drawPipelines.SetFamilyInputs(a_family, *shader);  // the lane only reads it
+				drawPipelines.RequestFamily(a_family);
+				build.program = true;
+			}
 			const auto* catalog = FrameCatalog();
 			build.built = CatalogFamilyPipelines(catalog, a_family, build.pipelines);
 			build.failed = catalog && catalog->families[f].failed;
 			const auto* render = IndirectDraws::Get().FamilyInputs();
 			const auto adopted = render ? render->adopted[f] : nullptr;
-			build.recorded = adopted && adopted->depth == build.pipelines.depth && adopted->colour == build.pipelines.colour &&
-			                 adopted->colour2 == build.pipelines.colour2;
+			build.recorded = adopted && *adopted == build.pipelines;
 			return build;
 		}
 	}
@@ -52,21 +49,19 @@ namespace SceneRenderer::Api
 {
 	bool DrawFamilyFrame::Pipelines(bool a_drawable) const
 	{
-		(void)AskFamily(family);
+		*build = AskFamily(family);
 		// The family waits until a revision made from a catalog with these pipelines is adopted, so no frame claims it with nothing to draw it.
-		const auto [pipelines, built, recorded, failed] = FamilyBuildOf(family);
-		const bool owned = built && a_drawable && recorded;
+		const bool owned = build->built && a_drawable && build->recorded;
 		if (owned) {
 			auto& published = scene->familyPipelines[static_cast<std::size_t>(family)];
 			const auto current = published.Load();
-			if (!current || current->depth != pipelines.depth || current->colour != pipelines.colour ||
-				current->colour2 != pipelines.colour2)
-				published.Publish(std::make_shared<const FamilyPipelines>(pipelines));
+			if (!current || *current != build->pipelines)
+				published.Publish(std::make_shared<const FamilyPipelines>(build->pipelines));
 		}
-		DrawPipelines::Get().NoteFamilyWait(family, !built && !failed);
+		DrawPipelines::Get().NoteFamilyWait(family, !build->built && !build->failed);
 		// A failed build's objects are never drawn, so waiting would not help.
 		if (waits)
-			*waits = a_drawable && !owned && !failed;
+			*waits = a_drawable && !owned && !build->failed;
 		return owned;
 	}
 }
@@ -103,14 +98,16 @@ namespace SceneRenderer
 			const auto family = static_cast<Api::DrawFamily>(f);
 			// Without claims no family is drawn.
 			bool owned = false, waits = false, empty = false, expected = false, building = false, failed = false;
+			FamilyBuild build;
 			// The CPU pipeline draws a family only through its main.direct.
 			if (scene && Draws::FamilySetUp(*scene, family) && Extensions::DrawFamilyOn(family) && !Scene::FrameView::Get().NotDrawingYet() &&
 				(!Direct::CpuFrame() || entry.contribution.main.direct)) {
-				owned = entry.contribution.frame.decide({ a_frame, scene, family, &waits, &empty });
+				owned = entry.contribution.frame.decide({ a_frame, scene, family, &build, &waits, &empty });
 				// Asked before there is anything to draw: the engine attaches tree LOD and grass in game updates that an open loading menu stops.
-				expected = exterior && AskFamily(family);
+				if (exterior && !build.asked)
+					build = AskFamily(family);
+				expected = exterior && build.program;
 				if (expected) {
-					const auto build = FamilyBuildOf(family);
 					failed = build.failed;
 					building = !failed && !(build.built && build.recorded);
 				}

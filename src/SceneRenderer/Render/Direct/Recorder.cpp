@@ -726,37 +726,25 @@ namespace SceneRenderer::Direct
 		CountDrawn(a_context, a_context.drawn - before);
 	}
 
-	void RecordFamilyDraws(RecordContext& a_context, std::uint32_t a_families)
+	void RecordFamilyDraws(RecordContext& a_context, std::span<const FamilyDraw> a_draws)
 	{
 		const auto& bindings = a_context.bindings;
 		const bool colour = a_context.pass == RecordPass::Colour;
-		if ((a_context.pass != RecordPass::Depth && !colour) || !bindings.main || !bindings.main->valid)
-			return;
-		const auto& families = Extensions::DrawFamilies();
 		auto& list = a_context.list;
-		std::uint32_t drawn = 0;
-		for (std::size_t f = 0; f < bindings.families.size() && f < Extensions::kDrawFamilies; ++f) {
-			const FamilyDraw& draw = bindings.families[f];
-			const auto& family = families[f];
-			if (!((a_families >> f) & 1u) || !draw.pipelines || !draw.arguments.valid() || !family.taken || !family.contribution.main.record)
-				continue;
+		for (const FamilyDraw& draw : a_draws) {
 			if (colour) {
 				list.BindLayout(bindings.main->zLayout);
 				list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, bindings.framePush.data());
 			}
 			// The CPU pipeline has no HZB, so the depth draw is phase 1's.
-			family.contribution.main.record(
+			Extensions::DrawFamilies()[draw.family].contribution.main.record(
 				{ list, colour ? Api::DrawFamilyPass::Colour : Api::DrawFamilyPass::Depth, draw.pipelines, draw.row, draw.arguments, {}, {}, draw.indices });
 			if (draw.indices.valid())
 				list.SetIndexBuffer(rhi::IndexBufferView{ bindings.indexPool, 0, 0, rhi::Format::R16_UInt });
-			++drawn;
 		}
 		// So a site that drew only families still counts as drawing.
+		const auto drawn = static_cast<std::uint32_t>(a_draws.size());
 		a_context.drawn += drawn;
 		CountDrawn(a_context, drawn);
-		// The families bound their own pipelines and words.
-		a_context.boundBucket = ~0u;
-		a_context.boundPipeline = {};
-		a_context.mainLayoutBound = false;
 	}
 }
